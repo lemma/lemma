@@ -1,7 +1,4 @@
-//! A row binding on a template slot that the template binds to one of its own rules
-//! (`uses s: source -> with base: doubled_rate`). The row's binding wins, and the
-//! value read for the slot does not depend on which row fields were read before it.
-
+//! Sealed template inputs reject outer assignments. An open input reads its row value regardless of read order.
 #[path = "support/document.rs"]
 pub mod document;
 
@@ -20,14 +17,19 @@ uses s: source
 rule shown: s.out
 "#;
 
-fn order(consumer: &str) -> lemma_engine::Answer {
-    document::evaluate(&format!("{TEMPLATE}\n{consumer}"), "order")
+fn open_order(consumer: &str) -> lemma_engine::Answer {
+    let code = format!("{TEMPLATE}\n{consumer}");
+    assert_eq!(
+        document::load_err(&code),
+        "source-1.lemma:127..150: duplicate binding for base"
+    );
+    let open = code.replace("  -> with base: doubled_rate\n", "");
+    document::evaluate(&open, "order")
 }
-
 const LITERAL_ROW: &str = "uses item\ndata items: item list\n  -> with rate: 3, s.base: 5\n";
 #[test]
 fn literal_bound_slot_read_first() {
-    let answer = order(&format!(
+    let answer = open_order(&format!(
         "spec order\n{LITERAL_ROW}rule x_only: (items -> first).s.base\n"
     ));
     assert_eq!(answer["x_only"], 5);
@@ -35,7 +37,7 @@ fn literal_bound_slot_read_first() {
 
 #[test]
 fn literal_bound_slot_read_after_rate() {
-    let answer = order(&format!(
+    let answer = open_order(&format!(
         "spec order\n{LITERAL_ROW}rule rate_then_x: (items -> first).rate + (items -> first).s.base\n"
     ));
     assert_eq!(answer["rate_then_x"], 8);
@@ -43,7 +45,7 @@ fn literal_bound_slot_read_after_rate() {
 
 #[test]
 fn literal_bound_slot_read_after_rule_of_row() {
-    let answer = order(&format!(
+    let answer = open_order(&format!(
         "spec order\n{LITERAL_ROW}rule shown_then_x: (items -> first).shown + (items -> first).s.base\n"
     ));
     assert_eq!(answer["shown_then_x"], 15);
@@ -51,7 +53,7 @@ fn literal_bound_slot_read_after_rule_of_row() {
 
 #[test]
 fn literal_bound_slot_both_orders_in_one_spec() {
-    let answer = order(&format!(
+    let answer = open_order(&format!(
         "spec order\n{LITERAL_ROW}rule rate_then_x: (items -> first).rate + (items -> first).s.base\nrule x_only: (items -> first).s.base\nrule shown: (items -> first).shown\n"
     ));
     assert_eq!(answer["x_only"], 5);
@@ -62,7 +64,7 @@ const DEFERRED_ROW: &str =
     "uses item\ndata seed: 7\nrule given: seed\ndata items: item list\n  -> with rate: 3, s.base: given\n";
 #[test]
 fn deferred_bound_slot_read_first() {
-    let answer = order(&format!(
+    let answer = open_order(&format!(
         "spec order\n{DEFERRED_ROW}rule x_only: (items -> first).s.base\n"
     ));
     assert_eq!(answer["x_only"], 7);
@@ -70,7 +72,7 @@ fn deferred_bound_slot_read_first() {
 
 #[test]
 fn deferred_bound_slot_read_after_rate() {
-    let answer = order(&format!(
+    let answer = open_order(&format!(
         "spec order\n{DEFERRED_ROW}rule rate_then_x: (items -> first).rate + (items -> first).s.base\n"
     ));
     assert_eq!(answer["rate_then_x"], 10);
@@ -78,7 +80,7 @@ fn deferred_bound_slot_read_after_rate() {
 
 #[test]
 fn deferred_bound_slot_read_after_rule_of_row() {
-    let answer = order(&format!(
+    let answer = open_order(&format!(
         "spec order\n{DEFERRED_ROW}rule shown_then_x: (items -> first).shown + (items -> first).s.base\n"
     ));
     assert_eq!(answer["shown_then_x"], 21);
@@ -86,9 +88,7 @@ fn deferred_bound_slot_read_after_rule_of_row() {
 
 #[test]
 fn unbound_row_slot_reads_the_template_rule() {
-    let answer = order(
-        "spec order\nuses item\ndata items: item list\n  -> with rate: 3\nrule rate_then_x: (items -> first).rate + (items -> first).s.base\nrule x_only: (items -> first).s.base\n",
-    );
+    let answer = document::evaluate(&format!("{TEMPLATE}\nspec order\nuses item\ndata items: item list\n  -> with rate: 3\nrule rate_then_x: (items -> first).rate + (items -> first).s.base\nrule x_only: (items -> first).s.base\n"),"order");
     assert_eq!(answer["x_only"], 6);
     assert_eq!(answer["rate_then_x"], 9);
 }
@@ -96,7 +96,7 @@ const ALIAS_ROW: &str =
     "uses item\nuses a: item\n  -> with rate: 3, s.base: 5\ndata items: item list\n  -> with a\n";
 #[test]
 fn alias_copy_bound_slot_read_first() {
-    let answer = order(&format!(
+    let answer = open_order(&format!(
         "spec order\n{ALIAS_ROW}rule x_only: (items -> first).s.base\n"
     ));
     assert_eq!(answer["x_only"], 5);
@@ -104,7 +104,7 @@ fn alias_copy_bound_slot_read_first() {
 
 #[test]
 fn alias_copy_bound_slot_read_after_rule_of_row() {
-    let answer = order(&format!(
+    let answer = open_order(&format!(
         "spec order\n{ALIAS_ROW}rule shown_then_x: (items -> first).shown + (items -> first).s.base\n"
     ));
     assert_eq!(answer["shown_then_x"], 15);

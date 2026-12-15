@@ -13,7 +13,10 @@ rule result: 5 and true
         .and_then(|()| engine.plan("test", "2026").map(drop));
     assert!(result.is_err(), "Should reject non-boolean in 'and'");
     let errs = result.unwrap_err();
-    assert!(errs.to_string().contains("boolean"));
+    let lemma_engine::Error::Source { message, .. } = errs else {
+        panic!("expected operand diagnostic")
+    };
+    assert_eq!(message, "and requires boolean operand 1, got number");
 }
 
 #[test]
@@ -33,9 +36,9 @@ rule result: flag and 5
         "Should reject non-boolean right operand of 'and'"
     );
     let errs = result.unwrap_err();
-    assert!(
-        errs.to_string().contains("boolean right operand"),
-        "expected right-operand error, got: {errs:?}"
+    assert_eq!(
+        errs.to_string(),
+        "source-1.lemma:52..53: and requires boolean operand 2, got number"
     );
 }
 
@@ -57,11 +60,9 @@ rule value: "default"
         "Should reject mixing text and number types"
     );
     let errs = result.unwrap_err();
-    let err_msg = errs.to_string();
-    assert!(
-        err_msg.contains("incompatible") || err_msg.contains("Type mismatch"),
-        "Error message should contain type mismatch info: {}",
-        err_msg
+    assert_eq!(
+        errs.to_string(),
+        "source-1.lemma:68..70: branch result differs from the rule type"
     );
 }
 
@@ -83,7 +84,10 @@ rule result: time1 and time2
         "Should reject time values in logical operators"
     );
     let errs = result.unwrap_err();
-    assert!(errs.to_string().contains("boolean"));
+    let lemma_engine::Error::Source { message, .. } = errs else {
+        panic!("expected operand diagnostic")
+    };
+    assert_eq!(message, "and requires boolean operand 1, got time");
 }
 
 #[test]
@@ -104,9 +108,8 @@ rule bad: sqrt price
         "sqrt(measure) should be rejected at planning"
     );
     let errs = result.unwrap_err();
-    assert!(
-        errs.to_string().contains("number") || errs.to_string().contains("Mathematical"),
-        "Error should mention number operand: {:?}",
-        errs
-    );
+    let lemma_engine::Error::Source { message, .. } = errs else {
+        panic!("expected sqrt diagnostic")
+    };
+    assert_eq!(message, "sqrt requires a number, got measure");
 }

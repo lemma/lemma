@@ -1,40 +1,28 @@
 //! An engine reached through a sequence of edits must expose the same spec versions,
 //! temporal boundaries and run results as an engine loaded once with the final sources.
 
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use lemma::{DateTimeValue, Engine, SourceType};
+use lemma_engine::{Data, Engine};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::str::FromStr;
-use std::sync::Arc;
-
-fn path(name: &str) -> SourceType {
-    SourceType::Path(Arc::new(PathBuf::from(name)))
-}
-
-fn at(date: &str) -> DateTimeValue {
-    DateTimeValue::from_str(date).expect("date")
-}
 
 fn fresh(files: &BTreeMap<&'static str, String>) -> Engine {
     let mut engine = Engine::new();
-    engine
-        .load(files.iter().map(|(name, code)| (path(name), code.clone())))
-        .expect("fresh load of final sources");
+    for (&name, code) in files {
+        engine.load((name, code.as_str())).expect("load source");
+    }
     engine
 }
 
 fn observe(engine: &Engine, specs: &[&str]) -> Vec<String> {
-    let mut versions: Vec<String> = engine
+    let mut versions: Vec<_> = engine
         .specs()
-        .iter()
-        .flat_map(|repository| {
-            repository
-                .specs
-                .iter()
-                .map(|version| format!("{:?} {version:?}", repository.repository))
+        .map(|spec| {
+            format!(
+                "{:?} {} {} {}",
+                spec.repository,
+                spec.declaration.name,
+                spec.declaration.effective_from,
+                spec.source
+            )
         })
         .collect();
     versions.sort();
@@ -42,16 +30,12 @@ fn observe(engine: &Engine, specs: &[&str]) -> Vec<String> {
     for spec in specs {
         for date in ["2025-03-01", "2025-09-01", "2026-02-01"] {
             let response = engine
-                .evaluate(
-                    None,
-                    spec,
-                    Some(&at(date)),
-                    lemma::IndexMap::new(),
-                    None,
-                    false,
-                )
-                .expect("planned spec must evaluate");
-            lines.push(format!("{spec} {date} {:?}", response.results));
+                .evaluate(*spec, date, Data::new())
+                .expect("evaluate selected spec");
+            lines.push(format!(
+                "{spec} {date} {}",
+                serde_json::to_string(&response).unwrap()
+            ));
         }
     }
     lines
@@ -65,8 +49,6 @@ fn assert_same_observations(incremental: &Engine, fresh: &Engine, specs: &[&str]
         assert_eq!(left_line, right_line, "{step}: observation {index} differs");
     }
 }
-}
-unavailable! { "Removing or replacing loaded source documents";
 #[test]
 fn edit_sequence_matches_fresh_engine() {
     let mut files: BTreeMap<&'static str, String> = BTreeMap::new();
@@ -88,10 +70,7 @@ fn edit_sequence_matches_fresh_engine() {
         "spec pinned\nuses b: base 2025-06-01\nrule out: b.r\n".into(),
     );
 
-    let mut engine = Engine::new();
-    engine
-        .load(files.iter().map(|(name, code)| (path(name), code.clone())))
-        .expect("initial load");
+    let mut engine = fresh(&files);
     let mut names = vec!["base", "mid", "root", "pinned"];
     assert_same_observations(&engine, &fresh(&files), &names, "initial load");
 
@@ -100,7 +79,7 @@ fn edit_sequence_matches_fresh_engine() {
         "spec base 2025-06-01\ndata v: 20\nrule r: v\n".into(),
     );
     engine
-        .update(None, files["base_v2.lemma"].clone(), path("base_v2.lemma"))
+        .replace("base_v2.lemma", &files["base_v2.lemma"])
         .expect("edit second version body");
     assert_same_observations(&engine, &fresh(&files), &names, "edit second version body");
 
@@ -109,7 +88,7 @@ fn edit_sequence_matches_fresh_engine() {
         "spec base 2026-01-01\ndata v: 3\nrule r: v\n".into(),
     );
     engine
-        .load([(path("base_v3.lemma"), files["base_v3.lemma"].clone())])
+        .load(("base_v3.lemma", files["base_v3.lemma"].as_str()))
         .expect("add third version");
     assert_same_observations(&engine, &fresh(&files), &names, "add third version");
 
@@ -118,7 +97,7 @@ fn edit_sequence_matches_fresh_engine() {
         "spec mid\nuses b: base\nrule r: b.r + 10\n".into(),
     );
     engine
-        .update(None, files["mid.lemma"].clone(), path("mid.lemma"))
+        .replace("mid.lemma", &files["mid.lemma"])
         .expect("edit consumer body");
     assert_same_observations(&engine, &fresh(&files), &names, "edit consumer body");
 
@@ -127,15 +106,14 @@ fn edit_sequence_matches_fresh_engine() {
         "spec base\ndata v: 100\nrule r: v\n".into(),
     );
     engine
-        .update(None, files["base_v1.lemma"].clone(), path("base_v1.lemma"))
+        .replace("base_v1.lemma", &files["base_v1.lemma"])
         .expect("edit origin version body");
     assert_same_observations(&engine, &fresh(&files), &names, "edit origin version body");
 
     files.remove("pinned.lemma");
     engine
-        .remove(None, "pinned", None)
+        .remove("pinned.lemma")
         .expect("remove pinned consumer");
     names.retain(|name| *name != "pinned");
     assert_same_observations(&engine, &fresh(&files), &names, "remove pinned consumer");
-}
 }

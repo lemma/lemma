@@ -185,10 +185,18 @@ fn find_with_keys_matches_format() {
         "parcel_weight": InputValue::Amount(1.into(), "kilogram".into()),
         "parcel_volume": InputValue::Amount(1.into(), "liter".into()),
     };
-    assert_body_matches_format(
-        &freight_spec("(rates -> find parcel_weight, parcel_volume).price"),
-        data,
+    let freight = freight_spec("(rates -> find parcel_weight, parcel_volume).price");
+    assert_eq!(
+        document::load_err(&freight),
+        "source-1.lemma:265..289: second range key volume_band"
     );
+    let single_range = freight
+        .replace("volume_band: volume range", "volume_band: volume")
+        .replace("0 liter...2 liter", "1 liter");
+    let (body, _) = formatted_out(&single_range);
+    let result = evaluate_out(&single_range, data);
+    assert_eq!(result.format(), Some("6.95 eur"));
+    assert_eq!(result.explain().body(), body);
 }
 
 #[test]

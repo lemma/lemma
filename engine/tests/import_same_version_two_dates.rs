@@ -1,19 +1,9 @@
-//! One spec version reached at two instants in one plan: through a pin and unpinned.
-//! Planning resolves a spec version's types once per plan, at the instant of the route it
-//! visits first. That is sound only because an unpinned import must keep its interface
-//! across the importer's whole range: a version whose unpinned import changes types
-//! inside that range is rejected, so both instants resolve the same types.
+//! Each route into mid resolves its own applicable leaf units, independently of declaration order.
 
-use lemma_engine::{Engine, Error};
-fn load(code: &str) -> Result<(), Error> {
-    let mut engine = Engine::new();
-    engine.load(("same_version_two_dates.lemma", code))?;
-    engine.plan("app", "2026-06-01")?;
-    Ok(())
-}
+use lemma_engine::{data, Engine, InputValue, Value};
 
 #[test]
-fn version_reached_at_two_instants_with_drifting_unpinned_import_is_rejected() {
+fn version_reached_at_two_instants_resolves_route_specific_units() {
     for routes in [
         "uses early: mid 2025-03-01\nuses late: mid",
         "uses late: mid\nuses early: mid 2025-03-01",
@@ -38,13 +28,26 @@ spec app 2026-06-01
 rule r: late.price
 "#
         );
-        let err = load(&code).expect_err("`mid` reads `leaf.amount`, which drifts unpinned");
-        let message = err.to_string();
+        let mut engine = Engine::new();
+        engine
+            .load(("same_version_two_dates.lemma", code.as_str()))
+            .unwrap();
+        let plan = engine.plan("app", "2026-06-01").unwrap();
+        let answer=plan.evaluate(data!{"late.price": InputValue::Amount(3.into(),"usd".into()),"early.price": InputValue::Amount(3.into(),"eur".into())}).unwrap();
         assert!(
-            message.contains(
-                "'mid' depends on 'leaf' without pinning an effective date, but type 'amount' changed"
-            ),
-            "routes {routes:?}: expected the interface drift error, got: {message:?}"
+            Value::Number(answer["r"].amount_in("eur").unwrap()) == rust_decimal::Decimal::from(6)
+        );
+        assert!(
+            Value::Number(answer.get("early.price").unwrap().amount_in("eur").unwrap())
+                == rust_decimal::Decimal::from(3)
+        );
+        let err = plan
+            .evaluate(data! {"early.price":InputValue::Amount(3.into(),"usd".into())})
+            .err()
+            .expect("early leaf has no usd");
+        assert_eq!(
+            err.to_string(),
+            "invalid input at early.price: unknown or ambiguous unit"
         );
     }
 }

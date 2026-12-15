@@ -2,11 +2,8 @@
 
 use crate::document;
 
-unavailable! { fixtures;
-use crate::lists::{assert_contains, data, evaluate, lit, load_err, load_ok, value};
-use lemma::DateTimeValue;
-use rust_decimal::Decimal;
-}
+use crate::lists::*;
+
 #[test]
 fn with_number_evaluates() {
     let engine = document::load_ok(
@@ -24,7 +21,6 @@ rule r: n
     );
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn with_measure_evaluates() {
     let engine = load_ok(
@@ -35,11 +31,12 @@ data age: std.calendar -> with 25 year
 rule r: age as year
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "test", data(&[])), "r"), "25 year");
-}
+    assert_eq!(
+        value(&evaluate(&engine, "test", Data::new()), "r"),
+        "25 year"
+    );
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn with_overridden_by_caller() {
     let engine = load_ok(
@@ -52,12 +49,15 @@ rule r: age as year
     );
     assert_eq!(
         value(
-            &evaluate(&engine, "test", data(&[("age", lit("30 year"))])),
+            &evaluate(
+                &engine,
+                "test",
+                data([("age", InputValue::Amount(30.into(), "year".into()))])
+            ),
             "r"
         ),
         "30 year"
     );
-}
 }
 
 #[test]
@@ -104,7 +104,10 @@ data n: number -> minimum 10 -> with 5
 rule r: n
 "#,
     );
-    document::assert_contains(&joined.to_lowercase(), "minimum");
+    assert_eq!(
+        &joined.to_lowercase(),
+        "source-1.lemma:11..49: literal fallback violates a declared requirement"
+    );
 }
 
 #[test]
@@ -117,7 +120,7 @@ data n: number
   -> with 2
 "#,
     );
-    document::assert_contains(&joined, "with");
+    assert_eq!(&joined, "source-1.lemma:40..49: duplicate fallback");
 }
 
 #[test]
@@ -129,7 +132,10 @@ data rate: ratio
   -> with 5%, 6%
 "#,
     );
-    document::assert_contains(&joined, "ratio");
+    assert_eq!(
+        &joined,
+        "source-1.lemma:30..44: a fallback requires one literal"
+    );
 }
 
 #[test]
@@ -140,20 +146,19 @@ spec test
 data n: number -> fill 42
 "#,
     );
-    document::assert_contains(&joined, "fill");
+    assert_eq!(&joined, "source-1.lemma:3:19: Unknown constraint command 'fill'. Valid commands: help, suggest, with, unit, trait, minimum, maximum, lower, upper, decimals, option, options, length");
 }
 
 #[test]
-fn with_and_suggest_mutually_exclusive() {
-    let joined = document::load_err(
+fn suggestion_does_not_change_fallback() {
+    let engine = load_ok(
         r#"
 spec test
 data n: number -> with 1 -> suggest 2
 rule r: n
 "#,
     );
-    document::assert_contains(&joined.to_lowercase(), "suggest");
-    document::assert_contains(&joined.to_lowercase(), "with");
+    assert_eq!(evaluate(&engine, "test", Data::new())["r"], 1);
 }
 
 #[test]
@@ -168,10 +173,9 @@ uses i: inner
 with i.v: 42
 "#,
     );
-    document::assert_contains(&joined, "with");
+    assert_eq!(&joined, "source-1.lemma:7:1: Standalone `with alias.field: value` is not allowed Use `uses alias: spec -> with field: value`");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn several_field_pairs_on_one_line_for_single_instance() {
     let engine = load_ok(
@@ -190,10 +194,9 @@ rule paid:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "payroll", data(&[])), "paid"),
+        value(&evaluate(&engine, "payroll", Data::new()), "paid"),
         "9000 eur"
     );
-}
 }
 
 #[test]
@@ -262,7 +265,7 @@ uses first_line: line
   -> with qty: 3 sku: "latte"
 "#,
     );
-    document::assert_contains(&joined, "comma");
+    assert_eq!(&joined, "source-1.lemma:8:18: Expected a comma between field pairs Separate field pairs with commas, for example `-> with qty: 3, sku: \"latte\"`");
 }
 
 #[test]
@@ -281,7 +284,7 @@ uses first_line: line
   -> with qty: 3 item.code: "latte"
 "#,
     );
-    document::assert_contains(&joined, "comma");
+    assert_eq!(&joined, "source-1.lemma:11:18: Expected a comma between field pairs Separate field pairs with commas, for example `-> with qty: 3, sku: \"latte\"`");
 }
 
 #[test]
@@ -296,7 +299,7 @@ uses first_line: line
   -> with qty: 3,
 "#,
     );
-    document::assert_contains(&joined, "comma");
+    assert_eq!(&joined, "source-1.lemma:8:1: Trailing or empty comma in list Remove the extra comma, or add the missing field pair");
 }
 
 #[test]
@@ -308,14 +311,13 @@ data n: number
   -> with 1, 000
 "#,
     );
-    assert!(
-        !joined.contains("1_000"),
-        "spaced comma must not be reported as digit grouping, got: {joined}"
+
+    assert_eq!(
+        &joined,
+        "source-1.lemma:28..42: a fallback requires one literal"
     );
-    document::assert_contains(&joined, "with");
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_exposes_value_not_suggestion() {
     let engine = load_ok(
@@ -325,30 +327,19 @@ data n: number -> with 42
 rule r: n
 "#,
     );
-    let now = DateTimeValue::now();
-    let entry = engine
-        .show(None, "test", Some(&now))
-        .expect("show")
-        .data
-        .get("n")
-        .expect("n in show")
-        .clone();
-    assert!(
-        entry.value.is_some(),
-        "-> with must surface as value on show"
-    );
-    assert!(
-        entry.suggestion.is_none(),
-        "-> with must not surface as suggestion"
-    );
+    let plan = engine.plan("test", "2026").unwrap();
+    let shown = lemma_engine::formatting::format_spec_refs(&[&plan.show().declaration]);
     assert_eq!(
-        entry.value.as_ref().and_then(|v| v.number),
-        Some(Decimal::from(42))
+        shown
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("->"))
+            .collect::<Vec<_>>(),
+        ["-> with 42"]
     );
-}
+    assert_eq!(plan.evaluate(Data::new()).unwrap()["r"], 42);
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn with_ratio() {
     let engine = load_ok(
@@ -358,6 +349,5 @@ data rate: ratio -> with 15%
 rule r: rate
 "#,
     );
-    assert_eq!(value(&evaluate(&engine, "test", data(&[])), "r"), "15%");
-}
+    assert_eq!(value(&evaluate(&engine, "test", Data::new()), "r"), "15%");
 }

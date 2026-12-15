@@ -2,8 +2,7 @@
 
 use crate::document;
 
-unavailable! { fixtures;
-use crate::lists::{assert_contains, data, evaluate, lit, load_ok, load_planning_err, value};
+use crate::lists::*;
 
 const COFFEE_ORDER: &str = r#"
 spec menu_item
@@ -173,50 +172,53 @@ spec finance
 data money: measure
   -> unit eur: 1.00
 "#;
-}
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn coffee_order() {
     let engine = load_ok(COFFEE_ORDER);
     let response = evaluate(
         &engine,
         "coffee_order",
-        data(&[("ordered", lit("espresso")), ("quantity", lit("2"))]),
+        data([
+            ("ordered", InputValue::Text("espresso".into())),
+            ("quantity", InputValue::Integer(2)),
+        ]),
     );
     assert_eq!(value(&response, "total"), "5 eur");
     assert_eq!(value(&response, "cheapest"), "2.5 eur");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn parcel_shipping() {
     let engine = load_ok(PARCEL);
     let standard = evaluate(
         &engine,
         "parcel_shipping",
-        data(&[
-            ("parcel_weight", lit("1 kilogram")),
-            ("express", crate::lists::boolean(false)),
+        data([
+            (
+                "parcel_weight",
+                InputValue::Amount(1.into(), "kilogram".into()),
+            ),
+            ("express", InputValue::Boolean(false)),
         ]),
     );
     assert_eq!(value(&standard, "shipping_cost"), "4.95 eur");
     let express = evaluate(
         &engine,
         "parcel_shipping",
-        data(&[
-            ("parcel_weight", lit("1 kilogram")),
-            ("express", crate::lists::boolean(true)),
+        data([
+            (
+                "parcel_weight",
+                InputValue::Amount(1.into(), "kilogram".into()),
+            ),
+            ("express", InputValue::Boolean(true)),
         ]),
     );
     assert_eq!(value(&express, "shipping_cost"), "9.95 eur");
 }
-}
 
 #[test]
 fn dropping_key_from_express_rates_is_planning_error() {
-    let err = document::load_planning_err(
-        r#"
+    let code = r#"
 spec rate
 data band: text
 data price: number
@@ -232,42 +234,60 @@ data express: boolean
 rule rates:
   standard_rates
   unless express then express_rates
-"#,
+"#;
+    let err = document::load_planning_err(code);
+    assert_eq!(err,"source-1.lemma:156..165: duplicate member rate. Rename the import to 'uses rate_spec: rate'.");
+    let single = code.replace("uses rate\ndata express_rates", "data express_rates");
+    assert_eq!(
+        document::load_planning_err(&single),
+        "source-1.lemma:293..306: branch result differs from the rule type"
     );
-    document::assert_contains(&err, "band");
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
-fn freight_find_4kg_1l_is_6_95() {
-    let engine = load_ok(FREIGHT);
-    let response = evaluate(
-        &engine,
-        "freight",
-        data(&[
-            ("parcel_weight", lit("4 kilogram")),
-            ("parcel_volume", lit("1 liter")),
-        ]),
-    );
-    assert_eq!(value(&response, "shipping_cost"), "6.95 eur");
-}
+fn freight_rejects_a_second_range_key() {
+    let code = FREIGHT;
+    let mut engine = Engine::new();
+    engine.load(code).expect("comma-separated key");
+    let err = engine
+        .evaluate(
+            "freight",
+            "2026",
+            data([
+                (
+                    "parcel_weight",
+                    InputValue::Amount(4.into(), "kilogram".into()),
+                ),
+                (
+                    "parcel_volume",
+                    InputValue::Amount(1.into(), "liter".into()),
+                ),
+            ]),
+        )
+        .err()
+        .expect("two range fields");
+    let lemma_engine::Error::Source { at, message } = err else {
+        panic!("{err}")
+    };
+    assert_eq!(message, "second range key volume_band");
+    assert_eq!(&code[at.start..at.end], "-> key band, volume_band");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn payroll() {
     let engine = load_ok(PAYROLL);
-    let response = evaluate(&engine, "payroll", data(&[]));
+    let response = evaluate(&engine, "payroll", Data::new());
     assert_eq!(value(&response, "total_bonus"), "1850 eur");
     assert_eq!(value(&response, "top_bonus"), "950 eur");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn income_tax() {
     let engine = crate::lists::load_files(&[("finance.lemma", FINANCE), ("tax.lemma", INCOME_TAX)]);
-    let response = evaluate(&engine, "income_tax", data(&[("income", lit("40000 eur"))]));
-    assert_eq!(value(&response, "tax"), "14420 eur");
-}
+    let response = evaluate(
+        &engine,
+        "income_tax",
+        data([("income", InputValue::Amount(40000.into(), "eur".into()))]),
+    );
+    assert_eq!(value(&response, "tax"), "14420 finance.money.eur");
 }

@@ -1,12 +1,9 @@
-//! Adversarial: transitive unqualified deps — interface change in `leaf` must surface when
-//! `middle` and `app` only reference names in the chain.
-
+//! Transitive unpinned imports inherit the selected instant.
 use lemma_engine::Engine;
-
 #[test]
-fn transitive_leaf_interface_change_rejected_for_unqualified_chain() {
+fn transitive_interface_follows_unqualified_chain() {
     let mut engine = Engine::new();
-    let err = engine
+    engine
         .load((
             "chain.lemma",
             r#"
@@ -25,12 +22,13 @@ uses M: middle
 rule out: M.m
 "#,
         ))
-        .and_then(|()| engine.plan("app", "2025-01-01").map(drop))
-        .expect_err("leaf rate type changes across slices");
-
-    let msg = err.to_string();
-    assert!(
-        msg.contains("middle") || msg.contains("leaf") || msg.contains("interface"),
-        "unexpected: {msg}"
-    );
+        .unwrap();
+    engine.validate().unwrap();
+    for (at, expected) in [
+        ("2025-01-01", lemma_engine::parsing::PrimitiveKind::Number),
+        ("2025-07-01", lemma_engine::parsing::PrimitiveKind::Text),
+    ] {
+        let plan = engine.plan("app", at).unwrap();
+        assert_eq!(plan.primitive("out"), Some(expected));
+    }
 }

@@ -1,0 +1,134 @@
+[
+  {
+    "path": "amount",
+    "positions": [],
+    "requirement": "Present",
+    "message": null
+  },
+  {
+    "path": "items",
+    "positions": [],
+    "requirement": "Shape",
+    "message": null
+  },
+  {
+    "path": "average",
+    "positions": [],
+    "requirement": "DivisorNotZero",
+    "message": null
+  },
+  {
+    "path": "rounded",
+    "positions": [],
+    "requirement": "StepPositive",
+    "message": null
+  },
+  {
+    "path": "root",
+    "positions": [],
+    "requirement": "InsideDomain",
+    "message": null
+  },
+  {
+    "path": "sum",
+    "positions": [],
+    "requirement": "WithinExactLimit",
+    "message": null
+  },
+  {
+    "path": "distance",
+    "positions": [],
+    "requirement": "PrecisionEnough",
+    "message": null
+  },
+  {
+    "path": "duration",
+    "positions": [],
+    "requirement": "ScalePositive",
+    "message": null
+  },
+  {
+    "path": "first",
+    "positions": [],
+    "requirement": "ListNotEmpty",
+    "message": null
+  },
+  {
+    "path": "average",
+    "positions": [],
+    "requirement": "EmptyAverage",
+    "message": null
+  },
+  {
+    "path": "limit",
+    "positions": [],
+    "requirement": "CountWhole",
+    "message": null
+  },
+  {
+    "path": "price",
+    "positions": [],
+    "requirement": "Match",
+    "message": null
+  },
+  {
+    "path": "product",
+    "positions": [],
+    "requirement": "KeyContainsValue",
+    "message": null
+  },
+  {
+    "path": "inventory",
+    "positions": [],
+    "requirement": "KeysDistinct",
+    "message": null
+  },
+  {
+    "path": "window",
+    "positions": [],
+    "requirement": "Lower",
+    "message": null
+  },
+  {
+    "path": "window",
+    "positions": [],
+    "requirement": "Upper",
+    "message": null
+  },
+  {
+    "path": "quantity",
+    "positions": [],
+    "requirement": "Minimum",
+    "message": null
+  },
+  {
+    "path": "quantity",
+    "positions": [],
+    "requirement": "Maximum",
+    "message": null
+  },
+  {
+    "path": "code",
+    "positions": [],
+    "requirement": "Length",
+    "message": null
+  },
+  {
+    "path": "price",
+    "positions": [],
+    "requirement": "Decimals",
+    "message": null
+  },
+  {
+    "path": "size",
+    "positions": [],
+    "requirement": "Options",
+    "message": null
+  },
+  {
+    "path": "approved",
+    "positions": [],
+    "requirement": "Stated",
+    "message": null
+  }
+]

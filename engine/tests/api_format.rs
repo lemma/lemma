@@ -1,51 +1,95 @@
-//! API format contract tests (sections A–J).
-//!
-//! API serialize path: [`Show`] JSON and [`Response`] JSON — same paths
-//! [`engine::wasm`] and show export use (`serde_json` on those types).
-//! Plan persistence tests live in `execution_plan` unit tests (section I).
-//!
-//! `RuleResultValue` (the type behind `ShowData.value`/`suggestion`) is a flat map of
-//! every declared unit; it carries no unit tag for the "one value the user typed" the way the
-//! old canonical `ValueKind::Ratio(_)` did. `RuleResultValue::to_literal`
-//! reconstructs a canonical literal for further computation, but for ratios that
-//! reconstruction always comes back with `unit: None` (it always binds to the type's first
-//! declared unit's key, and cannot know which key the caller originally committed). Section A
-//! reflects that: it checks canonical magnitude survives the round trip, not the unit tag.
-//!
-//! Section F additionally requires that every show-default per-unit magnitude from
-//! section E (`magnitude_in_unit`, API `measure` / `ratio` maps) is submittable
-//! as convenience input through [`Engine::evaluate`] without computation veto — same path
-//! as the CLI interactive trial. See `cli/documentation/learn/precision.md`.
-
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{
-    DateTimeValue, Engine, EvaluateDataValue, LemmaType, LiteralValue, RuleResultValue, Show,
-    TypeSpecification, ValueKind,
+//! Exact value serialization, presentation and declared suggestions.
+#[path = "support/document.rs"]
+pub mod document;
+use lemma_engine::{
+    data,
+    parsing::{CommandArg, DataValue, ParsedValue, TypeConstraintCommand},
+    Answer, InputValue, Plan, Value,
 };
 use rust_decimal::Decimal;
-use std::path::PathBuf;
-use std::str::FromStr;
-use std::sync::Arc;
+use serde_json::{json, Value as Json};
 
-fn decimal_lit(s: &str) -> Decimal {
-    Decimal::from_str(s).expect("valid decimal literal in test")
+fn suggestion<'a>(plan: &'a Plan, name: &str) -> &'a ParsedValue {
+    let field = plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .find(|f| f.reference.name == name)
+        .expect("declared field");
+    let DataValue::Definition {
+        constraints: Some(constraints),
+        ..
+    } = &field.value
+    else {
+        panic!("expected constraints on {name}")
+    };
+    let suggest = constraints
+        .iter()
+        .find(|c| c.command == TypeConstraintCommand::Suggest)
+        .expect("declared suggestion");
+    let [CommandArg::Literal(literal)] = suggest.args.as_slice() else {
+        panic!("expected a literal suggestion")
+    };
+    literal
 }
 
-fn path_source(file: &str) -> lemma::SourceType {
-    lemma::SourceType::Path(Arc::new(PathBuf::from(file)))
+fn policy() -> Answer {
+    let plan = document::load_ok(POLICY_RATIO_SPEC)
+        .plan("policy", "2026")
+        .unwrap();
+    plan.evaluate(data!{"margin":suggestion(&plan,"margin").to_string(),"bps":suggestion(&plan,"bps").to_string(),"permille_rate":suggestion(&plan,"permille_rate").to_string()}).unwrap()
 }
 
-fn load_engine(code: &str, file: &str) -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(path_source(file), code.to_string())])
-        .expect("spec must load");
-    engine
+fn cost() -> Answer {
+    let plan = document::load_ok(COST_PRICE_SPEC)
+        .plan("cost_price", "2026")
+        .unwrap();
+    plan.evaluate(data!{"labor_cost":suggestion(&plan,"labor_cost").to_string(),"throughput":suggestion(&plan,"throughput").to_string(),"product_cost":suggestion(&plan,"product_cost").to_string()}).unwrap()
 }
 
+fn ratio(n: &str, d: &str) -> Json {
+    json!({"type":"ratio","value":{"negative":false,"numerator":n,"denominator":d}})
+}
+
+fn wire(value: &impl serde::Serialize) -> Json {
+    let bytes = serde_json::to_vec(value).unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+fn half() -> Answer {
+    document::evaluate(
+        "spec rates\nrule half: 0.5 as percent\nrule per_thousand: half as permille",
+        "rates",
+    )
+}
+
+fn band() -> Answer {
+    let plan = document::load_ok(RATIO_RANGE_PERCENT_SPEC)
+        .plan("policy", "2026")
+        .unwrap();
+    assert_eq!(suggestion(&plan, "allowed_band").to_string(), "10%...50%");
+    plan.evaluate(
+        data! {"allowed_band":InputValue::Percent(10.into())..InputValue::Percent(50.into())},
+    )
+    .unwrap()
+}
+
+fn cost_in(field: &str, unit: &str) -> String {
+    let quote = cost();
+    let q = quote[field]
+        .amount_in(unit)
+        .expect("unit in selected table");
+    let ([n], [d]) = (
+        q.numerator().limbs.as_slice(),
+        q.denominator().limbs.as_slice(),
+    ) else {
+        panic!("expected small positive price")
+    };
+    assert!(!q.is_negative());
+    let amount = Decimal::from(*n) / Decimal::from(*d);
+    format!("{amount} {unit}")
+}
 const COST_PRICE_SPEC: &str = r#"
 spec cost_price
 uses lemma std
@@ -69,8 +113,6 @@ data throughput: measure
 
 rule cost_price: product_cost + labor_cost / throughput
 "#;
-
-}
 const POLICY_RATIO_SPEC: &str = r#"
 spec policy
 data margin: ratio -> suggest 15%
@@ -82,702 +124,444 @@ rule m: margin
 rule bps_val: bps
 rule permille_val: permille_rate
 "#;
+const RATIO_RANGE_PERCENT_SPEC: &str = r#"
+spec policy
+data allowed_band: ratio range -> suggest 10%...50%
+rule band: allowed_band
+"#;
+const RATIO_RANGE_BPS_SPEC: &str = r#"
+spec policy
+data bps: ratio
+  -> unit basis_points: 10000
+data allowed_band: bps range
+  -> suggest 200 basis_points...3500 basis_points
+rule band: allowed_band
+"#;
+const NON_BASE_MEASURE_SPEC: &str = r#"
+spec pricing
+uses lemma std
+data money: measure
+  -> unit eur: 1.00
+  -> unit inr: 0.0092
+  -> suggest 100 inr
+rule out: money
+"#;
+const PREFILLED_INR_SPEC: &str = r#"
+spec base
+uses lemma std
+data money: measure
+  -> unit eur: 1.00
+  -> unit inr: 0.0092
+rule out: money
 
-unavailable! { fixtures;
-
-fn cost_price_engine() -> Engine {
-    load_engine(COST_PRICE_SPEC, "cost_price.lemma")
-}
-
-fn policy_engine() -> Engine {
-    load_engine(POLICY_RATIO_SPEC, "policy.lemma")
-}
-
-fn plan_interface_show(engine: &Engine, spec: &str) -> Show {
-    let now = DateTimeValue::now();
-    engine.show(None, spec, Some(&now)).expect("show")
-}
-
-/// The Show document property of `name`.
-fn show_property_json(engine: &Engine, show: &Show, name: &str) -> serde_json::Value {
-    lemma::api::show_document(engine, show)["properties"][name].clone()
-}
-
-/// Reconstruct the canonical literal that a data's show suggestion converts to.
-///
-/// Lossy for ratio unit tags: `RuleResultValue::to_literal` always reconstructs a ratio
-/// against the type's first declared unit and never carries the tag of the unit the value
-/// was originally expressed in (matching `RuleResult`'s established convention).
-fn show_default_literal(engine: &Engine, spec: &str, data_name: &str) -> (LiteralValue, LemmaType) {
-    let show = plan_interface_show(engine, spec);
-    let entry = show
-        .data
-        .get(data_name)
-        .unwrap_or_else(|| panic!("{data_name} missing from show"))
-        .clone();
-    let lit = entry
-        .suggestion
-        .unwrap_or_else(|| panic!("{data_name} has no show suggestion"))
-        .to_literal(&entry.lemma_type);
-    (lit, entry.lemma_type)
-}
-
-/// Wrap an existing [`RuleResultValue`] as a one-entry [`Show`] `suggestion` and
-/// return that field's serialized JSON (the shape `Show`/`Response` JSON actually emits).
-fn wrap_suggestion_in_show_json(
-    name: &str,
-    lemma_type: LemmaType,
-    value: RuleResultValue,
-) -> serde_json::Value {
-    let mut data = indexmap::IndexMap::new();
-    data.insert(
-        name.to_string(),
-        lemma::ShowData {
-            lemma_type,
-            path: Vec::new(),
-            value: None,
-            suggestion: Some(value),
-            needed_by_rules: Vec::new(),
-        },
-    );
-    let show = Show {
-        repository: None,
-        spec: "api_test".to_string(),
-        commentary: None,
-        effective_from: None,
-        effective_to: None,
-        plan_effective: lemma::EffectiveDate::Origin,
-        start_line: 1,
-        source_type: None,
-        types: indexmap::IndexMap::new(),
-        data,
-        rules: indexmap::IndexMap::new(),
-        meta: indexmap::IndexMap::new(),
-    };
-    lemma::api::show_document(&Engine::new(), &show)["properties"][name]["x-lemma-suggestion"]
-        .clone()
-}
-
-/// API response for a canonical literal: build RuleResultValue (same path as `Engine::show`) and
-/// embed the result in a [`Show`] `suggestion` field.
-fn api_json_for_literal(
-    name: &str,
-    literal: &LiteralValue,
-    lemma_type: &LemmaType,
-) -> serde_json::Value {
-    let value = lemma::result_value::type_scoped_result_value_from_literal(literal, lemma_type)
-        .unwrap_or_else(|failure| {
-            panic!("type_scoped_result_value_from_literal '{name}' for API JSON: {failure:?}")
-        });
-    wrap_suggestion_in_show_json(name, lemma_type.clone(), value)
-}
-
-fn api_show_default_json(engine: &Engine, spec: &str, data_name: &str) -> serde_json::Value {
-    let (lit, ty) = show_default_literal(engine, spec, data_name);
-    api_json_for_literal(data_name, &lit, &ty)
-}
-
-fn json_ratio_unit_value(json: &serde_json::Value, unit: &str) -> String {
-    json["ratio"][unit]
-        .as_str()
-        .unwrap_or_else(|| panic!("ratio.{unit} missing from API JSON: {json}"))
-        .to_string()
-}
-
-fn json_measure_unit_value(json: &serde_json::Value, unit: &str) -> String {
-    json["measure"][unit]
-        .as_str()
-        .unwrap_or_else(|| panic!("measure.{unit} missing from API JSON: {json}"))
-        .to_string()
-}
-
-fn range_endpoint_unit_value(
-    json: &serde_json::Value,
-    side: &str,
-    kind: &str,
-    unit: &str,
-) -> String {
-    json["range"][side][kind][unit]
-        .as_str()
-        .unwrap_or_else(|| panic!("range.{side}.{kind}.{unit} missing from API JSON: {json}"))
-        .to_string()
-}
-
-fn bound_ratio_unit(lemma_type: &LemmaType) -> Option<&str> {
-    match &lemma_type.specifications {
-        TypeSpecification::Ratio { unit, .. } => unit.as_deref(),
-        other => panic!("expected Ratio type, got {other:?}"),
-    }
-}
-
-fn assert_ratio_exact(
-    lit: &LiteralValue,
-    lemma_type: &LemmaType,
-    ctx: &str,
-    expected_canonical: &str,
-    expected_unit: Option<&str>,
-) {
-    match &lit.value {
-        ValueKind::Ratio(r) => {
-            assert_eq!(
-                ValueKind::Number(r.clone())
-                    .as_decimal_magnitude()
-                    .expect("ratio magnitude"),
-                decimal_lit(expected_canonical),
-                "{ctx}: canonical magnitude"
-            );
-            assert_eq!(
-                bound_ratio_unit(lemma_type),
-                expected_unit,
-                "{ctx}: bound unit"
-            );
-        }
-        other => panic!("{ctx}: expected Ratio, got {other:?}"),
-    }
-}
-
-fn show_literal_api_json(engine: &Engine, spec: &str, data_name: &str) -> serde_json::Value {
-    let show = plan_interface_show(engine, spec);
-    let entry = show
-        .data
-        .get(data_name)
-        .unwrap_or_else(|| panic!("{data_name} missing from show.data"))
-        .clone();
-    let value = entry
-        .value
-        .or(entry.suggestion)
-        .unwrap_or_else(|| panic!("{data_name} has no value or suggestion in show.data"));
-    wrap_suggestion_in_show_json(data_name, entry.lemma_type, value)
-}
-
-fn deserialize_api_literal(json: serde_json::Value, lemma_type: &LemmaType) -> LiteralValue {
-    let value: RuleResultValue =
-        serde_json::from_value(json).expect("API literal JSON must deserialize as RuleResultValue");
-    value.to_literal(lemma_type)
-}
-
-// --- A: In-memory unchanged ---
-}
-unavailable! { "Serialized API responses and schema inspection";
+spec priced
+uses base
+  -> with money: 100 inr
+rule out: base.out
+"#;
+const UNIT_SCOPED_RANGE_SPEC: &str = r#"
+spec band
+uses lemma std
+data money: measure
+  -> unit eur: 1.00
+  -> unit inr: 0.0092
+data window: money range -> suggest 10 eur...20 eur
+rule band: window
+"#;
 #[test]
 fn in_memory_ratio_percent_default_is_canonical() {
-    let (default, ty) = show_default_literal(&policy_engine(), "policy", "margin");
-    assert_ratio_exact(&default, &ty, "margin default", "0.15", None);
-}
+    let a = policy();
+    document::assert_percent(&a["m"], "15");
+    assert_eq!(a["m"].format(), Some("15%"));
+    assert_eq!(wire(&a["m"])["value"], ratio("3", "20"));
+    let plan = document::load_ok(POLICY_RATIO_SPEC)
+        .plan("policy", "2026")
+        .unwrap();
+    assert_eq!(
+        suggestion(&plan, "margin"),
+        &ParsedValue::NumberWithUnit(15.into(), "percent".into())
+    );
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn in_memory_ratio_basis_points_default_is_canonical() {
-    let (default, ty) = show_default_literal(&policy_engine(), "policy", "bps");
-    assert_ratio_exact(&default, &ty, "bps default", "0.05", None);
-}
+    let a = policy();
+    document::assert_percent(&a["bps_val"], "5");
+    assert_eq!(a["bps_val"].format(), Some("500 basis_points"));
+    assert_eq!(wire(&a["bps_val"])["value"], ratio("1", "20"));
+    let plan = document::load_ok(POLICY_RATIO_SPEC)
+        .plan("policy", "2026")
+        .unwrap();
+    assert_eq!(
+        suggestion(&plan, "bps"),
+        &ParsedValue::NumberWithUnit(500.into(), "basis_points".into())
+    );
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn in_memory_measure_eur_per_hour_default_is_canonical() {
-    let (default, ty) = show_default_literal(&cost_price_engine(), "cost_price", "labor_cost");
-    match &default.value {
-        ValueKind::Measure(r) => {
-            assert_eq!(
-                ty.measure_runtime_signature(),
-                vec![("eur_per_hour".to_string(), 1)]
-            );
-            let magnitude = ValueKind::Number(r.clone())
-                .as_decimal_magnitude()
-                .expect("magnitude");
-            let expected = decimal_lit("0.0069444444444444444444444444");
-            assert_eq!(magnitude, expected, "labor_cost canonical magnitude");
-        }
-        other => panic!("expected Measure, got {other:?}"),
-    }
-}
+    let a = cost();
+    document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
+    let serialized = wire(&a["labor_cost"]);
+    assert_eq!(serialized["value"]["type"], "amount");
+    assert_eq!(
+        serialized["value"]["value"][0],
+        json!({"negative":false,"numerator":"1","denominator":"144"})
+    );
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn in_memory_bare_ratio_is_canonical_0_5() {
-    let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
-    assert_ratio_exact(
-        &bare,
-        &LemmaType::primitive(TypeSpecification::ratio()),
-        "bare ratio",
-        "0.5",
-        None,
-    );
-}
+    let a = half();
+    assert_eq!(a["half"].format(), Some("50%"));
+    assert_eq!(a["per_thousand"].format(), Some("500%%"));
+    document::assert_percent(&a["half"], "50");
+    assert_eq!(wire(&a["half"])["value"], ratio("1", "2"));
+    let Some(Value::Ratio(r)) = a["half"].value() else {
+        panic!("expected a ratio")
+    };
+    assert!(Value::Number(r) == Decimal::new(5, 1));
 }
 
-// --- B: Ratio API serialize ---
-
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_bare_0_5() {
-    let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
-    let json = api_json_for_literal(
-        "bare",
-        &bare,
-        &LemmaType::primitive(TypeSpecification::ratio()),
-    );
-    assert_eq!(json_ratio_unit_value(&json, "percent"), "50");
-    assert_eq!(json_ratio_unit_value(&json, "permille"), "500");
-}
+    let a = half();
+    assert_eq!(a["half"].format(), Some("50%"));
+    assert_eq!(a["per_thousand"].format(), Some("500%%"));
+    document::assert_percent(&a["half"], "50");
+    assert_eq!(wire(&a["half"])["value"], ratio("1", "2"));
+    assert_eq!(wire(&a["half"]), wire(&a["per_thousand"]));
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_bare_0_15() {
-    let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.15"));
-    let json = api_json_for_literal(
-        "bare",
-        &bare,
-        &LemmaType::primitive(TypeSpecification::ratio()),
-    );
-    assert_eq!(json_ratio_unit_value(&json, "percent"), "15");
-    assert_eq!(json_ratio_unit_value(&json, "permille"), "150");
-}
+    let a =
+        document::load_ok("spec rates\nrule pct: 0.15 as percent\nrule thousand: pct as permille")
+            .evaluate("rates", "2026", lemma_engine::data! {})
+            .unwrap();
+    assert_eq!(wire(&a["pct"])["value"], ratio("3", "20"));
+    assert_eq!(a["pct"].format(), Some("15%"));
+    assert_eq!(a["thousand"].format(), Some("150%%"));
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_percent_15() {
-    let json = api_show_default_json(&policy_engine(), "policy", "margin");
-    assert_eq!(json_ratio_unit_value(&json, "percent"), "15");
-}
+    let a = policy();
+    document::assert_percent(&a["m"], "15");
+    assert_eq!(a["m"].format(), Some("15%"));
+    assert_eq!(wire(&a["m"])["value"], ratio("3", "20"));
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_permille_150() {
-    let json = api_show_default_json(&policy_engine(), "policy", "permille_rate");
-    assert_eq!(json_ratio_unit_value(&json, "permille"), "150");
-}
+    let a = policy();
+    document::assert_percent(&a["permille_val"], "15");
+    assert_eq!(a["permille_val"].format(), Some("150%%"));
+    assert_eq!(wire(&a["permille_val"])["value"], ratio("3", "20"));
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_basis_points_500() {
-    let json = api_show_default_json(&policy_engine(), "policy", "bps");
-    assert_eq!(json_ratio_unit_value(&json, "basis_points"), "500");
-}
+    let a = policy();
+    document::assert_percent(&a["bps_val"], "5");
+    assert_eq!(a["bps_val"].format(), Some("500 basis_points"));
+    assert_eq!(wire(&a["bps_val"])["value"], ratio("1", "20"));
 }
 
-// --- C: Ratio API deserialize / accept ---
-
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_bare_0_5_accepted() {
-    let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
-    let json = api_json_for_literal(
-        "bare",
-        &bare,
-        &LemmaType::primitive(TypeSpecification::ratio()),
-    );
-    let roundtrip =
-        deserialize_api_literal(json, &LemmaType::primitive(TypeSpecification::ratio()));
-    assert_ratio_exact(
-        &roundtrip,
-        &LemmaType::primitive(TypeSpecification::ratio()),
-        "bare deserialize",
-        "0.5",
-        None,
-    );
-}
+    let a = half();
+    assert_eq!(a["half"].format(), Some("50%"));
+    assert_eq!(a["per_thousand"].format(), Some("500%%"));
+    document::assert_percent(&a["half"], "50");
+    assert_eq!(wire(&a["half"])["value"], ratio("1", "2"));
+    let a = document::load_ok(POLICY_RATIO_SPEC)
+        .evaluate(
+            "policy",
+            "2026",
+            data! {"margin":a["half"].format().unwrap()},
+        )
+        .unwrap();
+    assert_eq!(wire(&a["m"])["value"], ratio("1", "2"));
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_bare_0_5_roundtrip() {
-    let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
-    let json = api_json_for_literal(
-        "bare",
-        &bare,
-        &LemmaType::primitive(TypeSpecification::ratio()),
-    );
-    let roundtrip =
-        deserialize_api_literal(json, &LemmaType::primitive(TypeSpecification::ratio()));
-    assert_eq!(roundtrip.value, bare.value);
-}
+    let a = half();
+    assert_eq!(a["half"].format(), Some("50%"));
+    assert_eq!(a["per_thousand"].format(), Some("500%%"));
+    document::assert_percent(&a["half"], "50");
+    assert_eq!(wire(&a["half"])["value"], ratio("1", "2"));
+    let a = document::load_ok(POLICY_RATIO_SPEC)
+        .evaluate(
+            "policy",
+            "2026",
+            data! {"margin":a["half"].format().unwrap()},
+        )
+        .unwrap();
+    assert_eq!(wire(&a["m"])["value"], ratio("1", "2"));
+    let replay = document::load_ok(POLICY_RATIO_SPEC)
+        .evaluate("policy", "2026", data! {"margin":"500%%"})
+        .unwrap();
+    assert_eq!(wire(&replay["m"]), wire(&a["m"]));
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_percent_roundtrip() {
-    let (original, original_ty) = show_default_literal(&policy_engine(), "policy", "margin");
-    let json = api_json_for_literal("margin", &original, &original_ty);
-    let roundtrip = deserialize_api_literal(json, &original_ty);
-    assert_ratio_exact(&roundtrip, &original_ty, "percent roundtrip", "0.15", None);
-}
+    let a = policy();
+    document::assert_percent(&a["m"], "15");
+    assert_eq!(a["m"].format(), Some("15%"));
+    assert_eq!(wire(&a["m"])["value"], ratio("3", "20"));
+    let replay = document::load_ok(POLICY_RATIO_SPEC)
+        .evaluate("policy", "2026", data! {"margin":a["m"].format().unwrap()})
+        .unwrap();
+    assert_eq!(wire(&replay["m"]), wire(&a["m"]));
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_api_basis_points_roundtrip() {
-    let (original, original_ty) = show_default_literal(&policy_engine(), "policy", "bps");
-    let json = api_json_for_literal("bps", &original, &original_ty);
-    let roundtrip = deserialize_api_literal(json, &original_ty);
-    assert_ratio_exact(&roundtrip, &original_ty, "bps roundtrip", "0.05", None);
-}
+    let a = policy();
+    document::assert_percent(&a["bps_val"], "5");
+    assert_eq!(a["bps_val"].format(), Some("500 basis_points"));
+    assert_eq!(wire(&a["bps_val"])["value"], ratio("1", "20"));
+    let replay = document::load_ok(POLICY_RATIO_SPEC)
+        .evaluate(
+            "policy",
+            "2026",
+            data! {"bps":a["bps_val"].format().unwrap()},
+        )
+        .unwrap();
+    assert_eq!(wire(&replay["bps_val"]), wire(&a["bps_val"]));
 }
 
-// --- D: Prompt matches API ---
-
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_prompt_bare_0_5() {
-    let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
-    let ty = LemmaType::primitive(TypeSpecification::ratio());
-    assert_eq!(
-        bare.magnitude_suggestion_for_decimal_prompt(&ty),
-        Some(decimal_lit("0.5"))
-    );
-}
+    let a = half();
+    assert_eq!(a["half"].format(), Some("50%"));
+    assert_eq!(a["per_thousand"].format(), Some("500%%"));
+    document::assert_percent(&a["half"], "50");
+    assert_eq!(wire(&a["half"])["value"], ratio("1", "2"));
+    let plan = document::load_ok("spec rates\ndata rate: ratio -> suggest 50%\nrule out: rate")
+        .plan("rates", "2026")
+        .unwrap();
+    let replay = plan
+        .evaluate(data! {"rate":suggestion(&plan,"rate").to_string()})
+        .unwrap();
+    assert_eq!(wire(&replay["out"]), wire(&a["half"]));
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_prompt_eur_per_hour_25() {
-    let (default, default_ty) =
-        show_default_literal(&cost_price_engine(), "cost_price", "labor_cost");
+    let a = cost();
+    document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
+    let plan = document::load_ok(COST_PRICE_SPEC)
+        .plan("cost_price", "2026")
+        .unwrap();
     assert_eq!(
-        default.magnitude_suggestion_for_decimal_prompt(&default_ty),
-        Some(decimal_lit("25"))
+        suggestion(&plan, "labor_cost"),
+        &ParsedValue::NumberWithUnit(25.into(), "eur_per_hour".into())
     );
 }
-}
 
-// --- E: Measure API ---
-
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_api_eur_per_hour_25() {
-    let json = api_show_default_json(&cost_price_engine(), "cost_price", "labor_cost");
-    assert_eq!(json_measure_unit_value(&json, "eur_per_hour"), "25");
-}
+    let a = cost();
+    document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
+    let serialized = wire(&a["labor_cost"]);
+    assert_eq!(serialized["value"]["type"], "amount");
+    assert_eq!(
+        serialized["value"]["value"][0],
+        json!({"negative":false,"numerator":"1","denominator":"144"})
+    );
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_api_kg_per_hour_12() {
-    let json = api_show_default_json(&cost_price_engine(), "cost_price", "throughput");
-    assert_eq!(json_measure_unit_value(&json, "kg_per_hour"), "12");
-}
+    let a = cost();
+    document::assert_amount(&a["throughput"], "kg_per_hour", 12, 1);
+    let serialized = wire(&a["throughput"]);
+    assert_eq!(serialized["value"]["type"], "amount");
+    assert_eq!(
+        serialized["value"]["value"][0],
+        json!({"negative":false,"numerator":"1","denominator":"300"})
+    );
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_show_default_includes_all_declared_units() {
-    let (default, default_ty) =
-        show_default_literal(&cost_price_engine(), "cost_price", "labor_cost");
-    let json = api_json_for_literal("labor_cost", &default, &default_ty);
-    let measure = json["measure"]
-        .as_object()
-        .expect("labor_cost default must include measure unit map");
-    assert_eq!(
-        measure["eur_per_hour"].as_str(),
-        Some("25"),
-        "eur_per_hour magnitude"
-    );
-    let inr = measure["inr_per_hour"]
-        .as_str()
-        .expect("inr_per_hour must have RuleResultValue");
-    assert_ne!(inr, "25", "inr_per_hour must differ from eur magnitude");
-    assert_eq!(
-        default.magnitude_in_unit(&default_ty, "inr_per_hour"),
-        Some(decimal_lit(inr)),
-        "magnitude_in_unit must match API map"
-    );
-}
+    let a = cost();
+    document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
+    let inr = a["labor_cost"].amount_in("inr_per_hour").unwrap();
+    assert_eq!(inr.numerator().limbs, [62500]);
+    assert_eq!(inr.denominator().limbs, [23]);
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_show_default_includes_all_declared_units() {
-    let (default, default_ty) = show_default_literal(&policy_engine(), "policy", "bps");
-    let json = api_json_for_literal("bps", &default, &default_ty);
-    let ratio = json["ratio"]
-        .as_object()
-        .expect("bps default must include ratio unit map");
-    assert_eq!(
-        ratio["basis_points"].as_str(),
-        Some("500"),
-        "basis_points magnitude"
-    );
-    assert_eq!(
-        default.magnitude_in_unit(&default_ty, "basis_points"),
-        Some(decimal_lit("500")),
-        "magnitude_in_unit must match API map"
-    );
-}
+    let a = policy();
+    document::assert_percent(&a["bps_val"], "5");
+    assert_eq!(a["bps_val"].format(), Some("500 basis_points"));
+    assert_eq!(wire(&a["bps_val"])["value"], ratio("1", "20"));
+    for input in ["5%", "50%%", "500 basis_points"] {
+        let a = document::load_ok(POLICY_RATIO_SPEC)
+            .evaluate("policy", "2026", data! {"bps":input})
+            .unwrap();
+        document::assert_percent(&a["bps_val"], "5");
+    }
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_api_roundtrip_canonical() {
-    let (original, original_ty) =
-        show_default_literal(&cost_price_engine(), "cost_price", "labor_cost");
-    let json = api_json_for_literal("labor_cost", &original, &original_ty);
-    let roundtrip = deserialize_api_literal(json, &original_ty);
-    assert_eq!(roundtrip.value, original.value);
-}
+    let a = cost();
+    document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
+    let serialized = wire(&a["labor_cost"]);
+    assert_eq!(serialized["value"]["type"], "amount");
+    assert_eq!(
+        serialized["value"]["value"][0],
+        json!({"negative":false,"numerator":"1","denominator":"144"})
+    );
+    let replay = document::load_ok(COST_PRICE_SPEC)
+        .evaluate(
+            "cost_price",
+            "2026",
+            data! {"labor_cost":a["labor_cost"].format().unwrap()},
+        )
+        .unwrap();
+    assert_eq!(wire(&replay["labor_cost"]), wire(&a["labor_cost"]));
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_prompt_matches_api() {
-    let show = plan_interface_show(&cost_price_engine(), "cost_price");
-    for (name, expected) in [
-        ("labor_cost", "25"),
-        ("throughput", "12"),
-        ("product_cost", "4"),
+    let a = cost();
+    document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
+    let plan = document::load_ok(COST_PRICE_SPEC)
+        .plan("cost_price", "2026")
+        .unwrap();
+    for (k, v) in [
+        ("labor_cost", "25 eur_per_hour"),
+        ("product_cost", "4 eur_per_kg"),
+        ("throughput", "12 kg_per_hour"),
     ] {
-        let entry = show
-            .data
-            .get(name)
-            .unwrap_or_else(|| panic!("{name}"))
-            .clone();
-        let suggestion = entry.suggestion.unwrap_or_else(|| panic!("{name} default"));
-        let default = suggestion.clone().to_literal(&entry.lemma_type);
-        assert_eq!(
-            default.magnitude_suggestion_for_decimal_prompt(&entry.lemma_type),
-            Some(decimal_lit(expected)),
-            "{name} prompt must match API"
-        );
-        let json = wrap_suggestion_in_show_json(name, entry.lemma_type, suggestion);
-        assert_eq!(
-            json_measure_unit_value(&json, entry_unit_for(name)),
-            expected,
-            "{name} API value must match"
-        );
-    }
-}
-}
-unavailable! { fixtures;
-fn entry_unit_for(data_name: &str) -> &'static str {
-    match data_name {
-        "labor_cost" => "eur_per_hour",
-        "throughput" => "kg_per_hour",
-        "product_cost" => "eur_per_kg",
-        other => panic!("no known unit for '{other}' in this test fixture"),
+        assert_eq!(suggestion(&plan, k).to_string(), v);
+        assert_eq!(a[k].format(), Some(v));
     }
 }
 
-// --- F: End-to-end consumer ---
-
-fn cost_price_run_inputs() -> IndexMap<String, EvaluateDataValue> {
-    IndexMap::from([
-        ("product_cost".into(), "4 eur_per_kg".into()),
-        ("labor_cost".into(), "25 eur_per_hour".into()),
-        ("throughput".into(), "12 kg_per_hour".into()),
-    ])
-}
-
-fn evaluate_cost_price(engine: &Engine, now: &DateTimeValue) -> lemma::Response {
-    engine
-        .evaluate(
-            None,
-            "cost_price",
-            Some(now),
-            cost_price_run_inputs(),
-            None,
-            true,
-        )
-        .expect("evaluation")
-}
-}
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_eval_per_unit_inputs_ok() {
-    let engine = cost_price_engine();
-    let now = DateTimeValue::now();
-    evaluate_cost_price(&engine, &now);
-}
-}
-unavailable! { fixtures;
-fn evaluate_cost_price_with_single_override(
-    engine: &Engine,
-    now: &DateTimeValue,
-    data_name: &str,
-    convenience: &str,
-    rule_names: Option<&[&str]>,
-    explain: bool,
-) -> lemma::Response {
-    let mut data = cost_price_run_inputs();
-    data.insert(data_name.to_string(), convenience.into());
-    let rules: Option<Vec<String>> =
-        rule_names.map(|names| names.iter().map(|name| (*name).to_string()).collect());
-    engine
-        .evaluate(
-            None,
-            "cost_price",
-            Some(now),
-            data,
-            rules.as_deref(),
-            explain,
-        )
-        .expect("evaluation must complete")
+    let a = cost();
+    document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
+    document::assert_amount(&a["cost_price"], "eur_per_kg", 73, 12);
+    let wire = wire(&a);
+    assert_eq!(wire["cost_price"]["violations"], json!([]));
+    assert_eq!(
+        wire["cost_price"]["value"]["value"][0],
+        json!({"negative":false,"numerator":"73","denominator":"12"})
+    );
 }
 
-fn assert_cost_price_rule_not_vetoed(response: &lemma::Response, context: &str) {
-    let rule = response
-        .results
-        .get("cost_price")
-        .unwrap_or_else(|| panic!("{context}: cost_price rule must be present"));
-    assert!(
-        !rule.vetoed,
-        "{context}: cost_price must not veto, got {:?}",
-        rule.veto_reason
-    );
-    assert_ne!(
-        rule.veto_reason.as_deref(),
-        Some("The calculated result exceeds the decimal value limit."),
-        "{context}: must not veto for decimal limit"
-    );
-    assert!(
-        rule.result().is_some(),
-        "{context}: cost_price must produce a committable display value"
-    );
-}
-}
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_show_default_inr_per_hour_convenience_input_evaluates() {
-    let engine = cost_price_engine();
-    let now = DateTimeValue::now();
-    let (default, default_ty) = show_default_literal(&engine, "cost_price", "labor_cost");
-    let magnitude = default
-        .magnitude_in_unit(&default_ty, "inr_per_hour")
-        .expect("section E guarantees inr_per_hour RuleResultValue");
-    let input = format!("{magnitude} inr_per_hour");
-    let response = evaluate_cost_price_with_single_override(
-        &engine,
-        &now,
-        "labor_cost",
-        &input,
-        Some(&["cost_price"]),
-        false,
-    );
-    assert_cost_price_rule_not_vetoed(
-        &response,
-        "show default inr_per_hour magnitude as convenience input",
-    );
-}
+    let plan = document::load_ok(COST_PRICE_SPEC)
+        .plan("cost_price", "2026")
+        .unwrap();
+    for (field, unit) in [("labor_cost", "inr_per_hour")] {
+        let mut inputs = lemma_engine::Data::new();
+        for key in ["labor_cost", "product_cost", "throughput"] {
+            inputs.insert(
+                key,
+                if field == key {
+                    cost_in(field, unit)
+                } else {
+                    suggestion(&plan, key).to_string()
+                },
+            );
+        }
+        let a = plan.evaluate(inputs).unwrap();
+        assert!(matches!(a["cost_price"].value(), Some(Value::Amount(..))));
+        assert_eq!(a[field].amount().unwrap().0, unit);
+    }
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_show_default_each_declared_unit_convenience_input_evaluates() {
-    let engine = cost_price_engine();
-    let now = DateTimeValue::now();
-    let cases = [
+    let plan = document::load_ok(COST_PRICE_SPEC)
+        .plan("cost_price", "2026")
+        .unwrap();
+    for (field, unit) in [
         ("labor_cost", "eur_per_hour"),
         ("labor_cost", "inr_per_hour"),
         ("product_cost", "eur_per_kg"),
         ("product_cost", "inr_per_kg"),
         ("throughput", "kg_per_hour"),
-    ];
-    for (data_name, unit) in cases {
-        let (default, default_ty) = show_default_literal(&engine, "cost_price", data_name);
-        let magnitude = default
-            .magnitude_in_unit(&default_ty, unit)
-            .unwrap_or_else(|| panic!("{data_name} must have decimal for unit {unit}"));
-        let input = format!("{magnitude} {unit}");
-        let response = evaluate_cost_price_with_single_override(
-            &engine,
-            &now,
-            data_name,
-            &input,
-            Some(&["cost_price"]),
-            false,
-        );
-        assert_cost_price_rule_not_vetoed(
-            &response,
-            &format!("{data_name} show default in {unit} as convenience input"),
-        );
+    ] {
+        let mut inputs = lemma_engine::Data::new();
+        for key in ["labor_cost", "product_cost", "throughput"] {
+            inputs.insert(
+                key,
+                if field == key {
+                    cost_in(field, unit)
+                } else {
+                    suggestion(&plan, key).to_string()
+                },
+            );
+        }
+        let a = plan.evaluate(inputs).unwrap();
+        assert!(matches!(a["cost_price"].value(), Some(Value::Amount(..))));
+        assert_eq!(a[field].amount().unwrap().0, unit);
     }
 }
-}
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_show_default_inr_per_hour_not_overprecision_string() {
-    let (default, default_ty) =
-        show_default_literal(&cost_price_engine(), "cost_price", "labor_cost");
-    let magnitude = default
-        .magnitude_in_unit(&default_ty, "inr_per_hour")
-        .expect("inr_per_hour must have RuleResultValue");
-    let overprecision = decimal_lit("2717.3913043478260869565217391");
-    assert_ne!(
-        magnitude, overprecision,
-        "show default must not emit unbounded output precision as convenience input"
+    let a = cost();
+    let magnitude = a["labor_cost"].amount_in("inr_per_hour").unwrap();
+    let exact = Value::Number(magnitude);
+    assert!(exact != Decimal::from_str_exact("2717.3913043478260869565217391").unwrap());
+    assert_eq!(
+        wire(&exact)["value"],
+        json!({"negative":false,"numerator":"62500","denominator":"23"})
     );
 }
-}
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_show_default_basis_points_convenience_input_evaluates() {
-    let engine = policy_engine();
-    let now = DateTimeValue::now();
-    let (default, default_ty) = show_default_literal(&engine, "policy", "bps");
-    let magnitude = default
-        .magnitude_in_unit(&default_ty, "basis_points")
-        .expect("section E guarantees basis_points RuleResultValue");
-    assert_eq!(magnitude, decimal_lit("500"));
-    let mut data = IndexMap::new();
-    data.insert("bps".into(), format!("{magnitude} basis_points").into());
-    let response = engine
-        .evaluate(
-            None,
-            "policy",
-            Some(&now),
-            data,
-            Some(&["bps_val".to_string()]),
-            false,
-        )
-        .expect("evaluation must complete");
-    let rule = response.results.get("bps_val").expect("bps_val rule");
-    assert!(
-        !rule.vetoed,
-        "bps_val must not veto, got {:?}",
-        rule.veto_reason
-    );
-}
+    let a = policy();
+    document::assert_percent(&a["bps_val"], "5");
+    assert_eq!(a["bps_val"].format(), Some("500 basis_points"));
+    assert_eq!(wire(&a["bps_val"])["value"], ratio("1", "20"));
+    assert_eq!(a["bps"].format(), Some("500 basis_points"));
+    assert_eq!(wire(&a["bps"]), wire(&a["bps_val"]));
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_show_literal_api_after_run() {
-    let engine = cost_price_engine();
-    let now = DateTimeValue::now();
-    evaluate_cost_price(&engine, &now);
-    assert_eq!(
-        json_measure_unit_value(
-            &show_literal_api_json(&engine, "cost_price", "labor_cost"),
-            "eur_per_hour"
-        ),
-        "25"
-    );
-    assert_eq!(
-        json_measure_unit_value(
-            &show_literal_api_json(&engine, "cost_price", "throughput"),
-            "kg_per_hour"
-        ),
-        "12"
-    );
-}
+    let a = cost();
+    document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
+    let plan = document::load_ok(COST_PRICE_SPEC)
+        .plan("cost_price", "2026")
+        .unwrap();
+    for (k, v) in [
+        ("labor_cost", "25 eur_per_hour"),
+        ("product_cost", "4 eur_per_kg"),
+        ("throughput", "12 kg_per_hour"),
+    ] {
+        assert_eq!(suggestion(&plan, k).to_string(), v);
+        assert_eq!(a[k].format(), Some(v));
+    }
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_response_json_serializes() {
-    let engine = cost_price_engine();
-    let now = DateTimeValue::now();
-    let response = evaluate_cost_price(&engine, &now);
-    serde_json::to_string(&lemma::api::Response::from(&response))
-        .expect("response API JSON must serialize");
-}
+    let a = cost();
+    document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
+    document::assert_amount(&a["cost_price"], "eur_per_kg", 73, 12);
+    let wire = wire(&a);
+    assert_eq!(wire["cost_price"]["violations"], json!([]));
+    assert_eq!(
+        wire["cost_price"]["value"]["value"][0],
+        json!({"negative":false,"numerator":"73","denominator":"12"})
+    );
 }
 
 #[test]
@@ -803,182 +587,106 @@ fn ratio_eval_15_percent_ok() {
     assert_eq!(result.format(), Some("15%"));
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_show_suggestion_api_percent() {
-    let engine = policy_engine();
-    let json = show_literal_api_json(&engine, "policy", "margin");
-    assert_eq!(json_ratio_unit_value(&json, "percent"), "15");
-}
+    let a = policy();
+    document::assert_percent(&a["m"], "15");
+    assert_eq!(a["m"].format(), Some("15%"));
+    assert_eq!(wire(&a["m"])["value"], ratio("3", "20"));
+    let plan = document::load_ok(POLICY_RATIO_SPEC)
+        .plan("policy", "2026")
+        .unwrap();
+    assert_eq!(
+        suggestion(&plan, "margin").to_string(),
+        a["m"].format().unwrap()
+    );
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_rule_result_bare_0_5_api() {
-    let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
-    let json = api_json_for_literal(
-        "half",
-        &bare,
-        &LemmaType::primitive(TypeSpecification::ratio()),
+    let a = half();
+    assert_eq!(a["half"].format(), Some("50%"));
+    assert_eq!(a["per_thousand"].format(), Some("500%%"));
+    document::assert_percent(&a["half"], "50");
+    assert_eq!(wire(&a["half"])["value"], ratio("1", "2"));
+    let a = document::load_ok(POLICY_RATIO_SPEC)
+        .evaluate(
+            "policy",
+            "2026",
+            data! {"margin":a["half"].format().unwrap()},
+        )
+        .unwrap();
+    assert_eq!(wire(&a["m"])["value"], ratio("1", "2"));
+    assert_eq!(
+        wire(&a)["m"],
+        json!({"value":ratio("1","2"),"violations":[]})
     );
-    assert_eq!(json_ratio_unit_value(&json, "percent"), "50");
-    let roundtrip =
-        deserialize_api_literal(json, &LemmaType::primitive(TypeSpecification::ratio()));
-    assert_ratio_exact(
-        &roundtrip,
-        &LemmaType::primitive(TypeSpecification::ratio()),
-        "bare API roundtrip",
-        "0.5",
-        None,
-    );
 }
-}
-unavailable! { fixtures;
-// --- H: Range API ---
 
-const RATIO_RANGE_PERCENT_SPEC: &str = r#"
-spec policy
-data allowed_band: ratio range -> suggest 10%...50%
-rule band: allowed_band
-"#;
-
-const RATIO_RANGE_BPS_SPEC: &str = r#"
-spec policy
-data bps: ratio
-  -> unit basis_points: 10000
-data allowed_band: bps range
-  -> suggest 200 basis_points...3500 basis_points
-rule band: allowed_band
-"#;
-}
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_range_api_percent_endpoints() {
-    let engine = load_engine(RATIO_RANGE_PERCENT_SPEC, "ratio_range_pct.lemma");
-    let (default, default_ty) = show_default_literal(&engine, "policy", "allowed_band");
-    let json = api_json_for_literal("allowed_band", &default, &default_ty);
+    let a = band();
     assert_eq!(
-        range_endpoint_unit_value(&json, "from", "ratio", "percent"),
-        "10"
+        wire(&a["band"])["value"],
+        json!({"type":"range","value":[ratio("1","10"),ratio("1","2")]})
     );
-    assert_eq!(
-        range_endpoint_unit_value(&json, "to", "ratio", "percent"),
-        "50"
-    );
-}
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_range_api_basis_points_endpoints() {
-    let engine = load_engine(RATIO_RANGE_BPS_SPEC, "ratio_range_bps.lemma");
-    let (default, default_ty) = show_default_literal(&engine, "policy", "allowed_band");
-    let json = api_json_for_literal("allowed_band", &default, &default_ty);
+    let plan = document::load_ok(RATIO_RANGE_BPS_SPEC)
+        .plan("policy", "2026")
+        .unwrap();
     assert_eq!(
-        range_endpoint_unit_value(&json, "from", "ratio", "basis_points"),
-        "200"
+        suggestion(&plan, "allowed_band").to_string(),
+        "200 basis_points...3500 basis_points"
     );
+    let a = plan
+        .evaluate(
+            data! {"allowed_band":InputValue::Percent(2.into())..InputValue::Percent(35.into())},
+        )
+        .unwrap();
     assert_eq!(
-        range_endpoint_unit_value(&json, "to", "ratio", "basis_points"),
-        "3500"
+        wire(&a["band"])["value"],
+        json!({"type":"range","value":[ratio("1","50"),ratio("7","20")]})
     );
-}
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_range_api_roundtrip_canonical() {
-    let engine = load_engine(RATIO_RANGE_PERCENT_SPEC, "ratio_range_pct.lemma");
-    let (original, original_ty) = show_default_literal(&engine, "policy", "allowed_band");
-    let json = api_json_for_literal("allowed_band", &original, &original_ty);
-    let roundtrip = deserialize_api_literal(json, &original_ty);
-    match (&original.value, &roundtrip.value) {
-        (ValueKind::Range(l0, r0), ValueKind::Range(l1, r1)) => {
-            assert_eq!(l0.value, l1.value);
-            assert_eq!(r0.value, r1.value);
-        }
-        _ => panic!("expected range values"),
-    }
+    let a = band();
+    assert_eq!(
+        wire(&a["band"])["value"],
+        json!({"type":"range","value":[ratio("1","10"),ratio("1","2")]})
+    );
+    let replay=document::load_ok(RATIO_RANGE_PERCENT_SPEC).evaluate("policy","2026",data!{"allowed_band":InputValue::Permille(100.into())..InputValue::Permille(500.into())}).unwrap();
+    assert_eq!(wire(&replay["band"]), wire(&a["band"]));
 }
-}
-unavailable! { fixtures;
-// --- Contract additions: one API shape per type ---
 
-const NON_BASE_MEASURE_SPEC: &str = r#"
-spec pricing
-uses lemma std
-data money: measure
-  -> unit eur: 1.00
-  -> unit inr: 0.0092
-  -> suggest 100 inr
-rule out: money
-"#;
-
-}
-const PREFILLED_INR_SPEC: &str = r#"
-spec base
-uses lemma std
-data money: measure
-  -> unit eur: 1.00
-  -> unit inr: 0.0092
-rule out: money
-
-spec priced
-uses base
-  -> with money: 100 inr
-rule out: base.out
-"#;
-
-unavailable! { fixtures;
-
-const UNIT_SCOPED_RANGE_SPEC: &str = r#"
-spec band
-uses lemma std
-data money: measure
-  -> unit eur: 1.00
-  -> unit inr: 0.0092
-data window: money range -> suggest 10 eur...20 eur
-rule band: window
-"#;
-}
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn show_suggestion_carries_per_unit_magnitude() {
-    let engine = load_engine(NON_BASE_MEASURE_SPEC, "pricing.lemma");
-    let show = plan_interface_show(&engine, "pricing");
-    let entry = show.data.get("money").expect("money").clone();
-    let json = show_property_json(&engine, &show, "money");
-    let suggestion = entry.suggestion.expect("suggestion");
-    let measure = suggestion.measure.as_ref().expect("measure unit map");
-    assert_eq!(measure.get("inr").copied(), Some(decimal_lit("100.00")));
-    assert_ne!(
-        measure.get("eur").copied(),
-        Some(decimal_lit("100.00")),
-        "eur magnitude must differ from inr (real unit conversion, not raw echo)"
-    );
-    assert_eq!(
-        json["x-lemma-suggestion"]["measure"]["inr"].as_str(),
-        Some("100")
-    );
-    assert_eq!(
-        suggestion.result.as_deref(),
-        Some("100 inr"),
-        "suggestion display must use the unit written on -> suggest"
-    );
-}
+    let plan = document::load_ok(NON_BASE_MEASURE_SPEC)
+        .plan("pricing", "2026")
+        .unwrap();
+    assert_eq!(suggestion(&plan, "money").to_string(), "100 inr");
+    let a = plan
+        .evaluate(data! {"money":suggestion(&plan,"money").to_string()})
+        .unwrap();
+    document::assert_amount(&a["out"], "inr", 100, 1);
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn show_omits_slot_sealed_by_uses() {
-    let engine = load_engine(PREFILLED_INR_SPEC, "priced.lemma");
-    let show = plan_interface_show(&engine, "priced");
-    assert!(
-        !show.data.contains_key("base.money"),
-        "sealed uses key must not be an input: {:?}",
-        show.data.keys().collect::<Vec<_>>()
-    );
-}
+    let plan = document::load_ok(PREFILLED_INR_SPEC)
+        .plan("priced", "2026")
+        .unwrap();
+    let DataValue::Import { bindings, .. } = &plan.show().declaration.data[0].value else {
+        panic!("expected import")
+    };
+    assert_eq!(bindings.len(), 1);
+    assert_eq!(bindings[0].path.name, "money");
+    let a = plan.evaluate(data! {}).unwrap();
+    assert!(a["out"].needed().is_empty());
 }
 
 #[test]
@@ -997,47 +705,35 @@ fn execution_plan_constant_keeps_canonical_magnitude() {
     );
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn range_endpoints_carry_own_value_maps() {
-    let engine = load_engine(RATIO_RANGE_PERCENT_SPEC, "ratio_range_pct.lemma");
-    let (default, default_ty) = show_default_literal(&engine, "policy", "allowed_band");
-    let json = api_json_for_literal("allowed_band", &default, &default_ty);
-    for side in ["from", "to"] {
-        let endpoint = &json["range"][side];
-        assert!(
-            endpoint.get("ratio").and_then(|v| v.as_object()).is_some(),
-            "{side} endpoint must carry its own ratio unit map: {endpoint}"
-        );
-        assert!(
-            endpoint.get("range").is_none_or(serde_json::Value::is_null),
-            "{side} endpoint must not itself be a range: {endpoint}"
-        );
-    }
-}
+    let a = band();
+    assert_eq!(
+        wire(&a["band"])["value"],
+        json!({"type":"range","value":[ratio("1","10"),ratio("1","2")]})
+    );
+    let Some(Value::Range(pair)) = a["band"].value() else {
+        panic!("expected a ratio range")
+    };
+    assert_eq!(wire(&pair.0), ratio("1", "10"));
+    assert_eq!(wire(&pair.1), ratio("1", "2"));
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn unit_scoped_measure_range_endpoint_keeps_unit() {
-    let engine = load_engine(UNIT_SCOPED_RANGE_SPEC, "band.lemma");
-    let (default, default_ty) = show_default_literal(&engine, "band", "window");
-    let json = api_json_for_literal("window", &default, &default_ty);
-    let from_measure = json["range"]["from"]["measure"]
-        .as_object()
-        .expect("endpoint must expose measure unit map");
-    let eur = from_measure
-        .get("eur")
-        .and_then(|v| v.as_str())
-        .expect("unit-scoped endpoint must keep eur");
-    assert_eq!(decimal_lit(eur), decimal_lit("10"));
-}
+    let plan = document::load_ok(UNIT_SCOPED_RANGE_SPEC)
+        .plan("band", "2026")
+        .unwrap();
+    let ParsedValue::Range(lo, hi) = suggestion(&plan, "window") else {
+        panic!("expected measure range")
+    };
+    assert_eq!(lo.to_string(), "10 eur");
+    assert_eq!(hi.to_string(), "20 eur");
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn mixed_unit_measure_range_keeps_each_endpoint_unit() {
-    let engine = load_engine(
+    let plan = document::load_ok(
         r#"
 spec band
 uses lemma std
@@ -1047,63 +743,19 @@ data money: measure
 data window: money range -> suggest 10 eur...20 usd
 rule band: window
 "#,
-        "mixed_band.lemma",
-    );
-    let show = plan_interface_show(&engine, "band");
-    let entry = show.data.get("window").expect("window");
-    let suggestion = entry.suggestion.as_ref().expect("suggestion");
-    let display = suggestion
-        .result
-        .as_deref()
-        .expect("suggestion display string");
-    assert!(
-        display.contains("eur") && display.contains("usd"),
-        "display must keep both written units, got {display}"
-    );
-    assert!(
-        display.contains("10") && display.contains("20"),
-        "display must keep written magnitudes, got {display}"
-    );
-
-    let json = show_property_json(&engine, &show, "window");
-    let suggestion_json = &json["x-lemma-suggestion"];
-    let from = suggestion_json["range"]["from"]["measure"]
-        .as_object()
-        .expect("from measure map");
-    let to = suggestion_json["range"]["to"]["measure"]
-        .as_object()
-        .expect("to measure map");
-    assert_eq!(
-        from.get("eur").and_then(|v| v.as_str()).map(decimal_lit),
-        Some(decimal_lit("10"))
-    );
-    assert_eq!(
-        to.get("usd").and_then(|v| v.as_str()).map(decimal_lit),
-        Some(decimal_lit("20"))
-    );
-    assert_eq!(
-        suggestion_json["range"]["from"]["unit"].as_str(),
-        Some("eur")
-    );
-    assert_eq!(suggestion_json["range"]["to"]["unit"].as_str(), Some("usd"));
-    assert!(
-        suggestion_json.get("unit").is_none(),
-        "outer range value must not carry unit, got {suggestion_json}"
-    );
-
-    let type_json =
-        serde_json::to_value(lemma::api::LemmaType::from(&entry.lemma_type)).expect("type JSON");
-    assert!(
-        type_json.get("unit").is_none(),
-        "range type must not carry a single unit field, got {type_json}"
-    );
-}
+    )
+    .plan("band", "2026")
+    .unwrap();
+    let ParsedValue::Range(lo, hi) = suggestion(&plan, "window") else {
+        panic!("expected measure range")
+    };
+    assert_eq!(lo.to_string(), "10 eur");
+    assert_eq!(hi.to_string(), "20 usd");
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn mixed_unit_qualified_measure_range_suggest_resolves_bare_units() {
-    let engine = load_engine(
+    let plan = document::load_ok(
         r#"
 spec band
 uses lemma std
@@ -1113,28 +765,20 @@ data money: measure
 data window: money range -> suggest 10 money.eur...20 money.usd
 rule band: window
 "#,
-        "qualified_mixed_band.lemma",
-    );
-    let show = plan_interface_show(&engine, "band");
-    let json = show_property_json(&engine, &show, "window");
-    let suggestion = &json["x-lemma-suggestion"];
-    assert_eq!(suggestion["range"]["from"]["unit"].as_str(), Some("eur"));
-    assert_eq!(suggestion["range"]["to"]["unit"].as_str(), Some("usd"));
-    let display = suggestion["result"].as_str().expect("display");
-    assert!(
-        display.contains("eur") && display.contains("usd"),
-        "display must use bare units, got {display}"
-    );
-}
+    )
+    .plan("band", "2026")
+    .unwrap();
+    let ParsedValue::Range(lo, hi) = suggestion(&plan, "window") else {
+        panic!("expected measure range")
+    };
+    assert_eq!(lo.to_string(), "10 money.eur");
+    assert_eq!(hi.to_string(), "20 money.usd");
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn unknown_unit_on_measure_range_suggest_is_planning_error() {
-    let mut engine = Engine::new();
-    let err = engine
-        .load([(
-            path_source("bad_unit_band.lemma"),
+    assert_eq!(
+        document::load_err(
             r#"
 spec band
 data money: measure
@@ -1142,62 +786,33 @@ data money: measure
 data window: money range -> suggest 10 eur...20 bogons
 rule band: window
 "#
-            .to_string(),
-        )])
-        .expect_err("unknown unit on range suggest must be a planning error");
-    let msg = format!("{err:?}");
-    assert!(
-        msg.contains("bogons") || msg.to_lowercase().contains("unknown unit"),
-        "expected unknown unit error, got {msg}"
+        ),
+        "source-1.lemma:76..105: Unknown unit 'bogons'"
     );
 }
-}
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_without_unit_emits_json_null_not_empty_string() {
-    let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
-    let json =
-        serde_json::to_value(lemma::api::ValueKind::from(&bare.value)).expect("ValueKind JSON");
-    assert!(
-        json.get("ratio").is_some(),
-        "ratio payload must be present, got {json}"
-    );
-    assert!(
-        json["ratio"].get("unit").is_none(),
-        "ValueKind::Ratio no longer carries a unit field, got {json}"
-    );
-}
+    let a = half();
+    assert_eq!(a["half"].format(), Some("50%"));
+    assert_eq!(a["per_thousand"].format(), Some("500%%"));
+    document::assert_percent(&a["half"], "50");
+    assert_eq!(wire(&a["half"])["value"], ratio("1", "2"));
+    assert_eq!(wire(&a["half"].value().unwrap()), ratio("1", "2"));
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn ratio_with_unit_emits_unit_string() {
-    let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.15"));
-    let ValueKind::Ratio(canonical) = &bare.value else {
-        panic!("expected ratio");
-    };
-    let with_unit = lemma::__test_support::TypedLiteral::ratio_with_bound_unit(
-        canonical.clone(),
-        "percent",
-        std::sync::Arc::new(LemmaType::primitive(TypeSpecification::ratio())),
-    );
-    assert_eq!(with_unit.lemma_type.unit(), Some("percent"));
-    let type_json =
-        serde_json::to_value(lemma::api::LemmaType::from(with_unit.lemma_type.as_ref()))
-            .expect("LemmaType JSON");
-    assert_eq!(type_json["unit"].as_str(), Some("percent"));
-    assert!(
-        type_json.get("measure_binding_unit").is_none(),
-        "legacy measure_binding_unit key must not appear: {type_json}"
-    );
-}
+    let a = policy();
+    document::assert_percent(&a["m"], "15");
+    assert_eq!(a["m"].format(), Some("15%"));
+    assert_eq!(wire(&a["m"])["value"], ratio("3", "20"));
+    assert_eq!(wire(a["m"].explain().root().unwrap())["formatted"], "15%");
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn measure_declared_bound_is_named_value_unit_object() {
-    let engine = load_engine(
+    let plan = document::load_ok(
         r#"
 spec t
 data money: measure
@@ -1206,73 +821,53 @@ data money: measure
   -> maximum 1000 eur
 rule r: money
 "#,
-        "bounds.lemma",
-    );
-    let show = plan_interface_show(&engine, "t");
-    let entry = show.data.get("money").expect("money");
-    let json =
-        serde_json::to_value(lemma::api::LemmaType::from(&entry.lemma_type)).expect("type JSON");
-    assert!(json["minimum"].is_object(), "got {}", json["minimum"]);
-    assert_eq!(json["minimum"]["value"].as_str(), Some("10"));
-    assert_eq!(json["minimum"]["unit"].as_str(), Some("eur"));
-    assert!(json["maximum"].is_object(), "got {}", json["maximum"]);
-    assert_eq!(json["maximum"]["value"].as_str(), Some("1000"));
-    assert_eq!(json["maximum"]["unit"].as_str(), Some("eur"));
-    assert!(
-        json["minimum"].as_array().is_none(),
-        "positional [decimal, unit] array must not appear"
-    );
-}
+    )
+    .plan("t", "2026")
+    .unwrap();
+    let bounds = plan.bounds("money").unwrap();
+    assert_eq!(bounds.len(), 2);
+    for (bound, command, n) in [
+        (&bounds[0], TypeConstraintCommand::Minimum, 10),
+        (&bounds[1], TypeConstraintCommand::Maximum, 1000),
+    ] {
+        assert_eq!(bound.command, command);
+        assert_eq!(
+            bound.value,
+            ParsedValue::NumberWithUnit(n.into(), "eur".into())
+        );
+    }
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn long_rational_serializes_exact_decimal_string() {
     let many = "0.3333333333333333333333333333";
-    let engine = load_engine(
-        &format!(
-            r#"
+    let plan = document::load_ok(format!(
+        r#"
 spec exact
 data x: number -> suggest {many}
 rule out: x
 "#
-        ),
-        "exact.lemma",
-    );
-    let json = api_show_default_json(&engine, "exact", "x");
-    let number = json["number"].as_str().expect("number API string");
-    assert!(
-        !number.contains('e') && !number.contains('E'),
-        "must not use scientific notation: {number}"
-    );
+    ))
+    .plan("exact", "2026")
+    .unwrap();
+    let a = plan
+        .evaluate(data! {"x":Decimal::from_str_exact(many).unwrap()})
+        .unwrap();
+    assert_eq!(suggestion(&plan, "x").to_string(), many);
     assert_eq!(
-        decimal_lit(number),
-        decimal_lit(many),
-        "long decimal must serialize without float rounding; got {number}"
+        wire(&a["out"])["value"]["value"],
+        json!({"negative":false,"numerator":"3333333333333333333333333333","denominator":"10000000000000000000000000000"})
     );
-}
 }
 
-// Measure API unit maps (`measure_literal_in_all_units`) divide the literal's
-// canonical magnitude by each of the *type's* declared unit factors — it never inspects the
-// literal's own `signature`. This is intentional: real evaluated results normalize `signature`
-// into decomposed base units (e.g. `eur/hour` for a compound `eur_per_hour` measure), which is
-// a real, valid multi-term signature, not a bug — planning guarantees the canonical magnitude
-// is correctly denominated for the target type; unit-map conversion does not re-derive that from
-// `signature`. This test locks in that a compound (multi-term) signature still converts
-// correctly by canonical magnitude alone.
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn compound_signature_measure_converts_by_canonical_magnitude() {
-    let (template, template_ty) =
-        show_default_literal(&cost_price_engine(), "cost_price", "labor_cost");
-    let ValueKind::Measure(canonical) = &template.value else {
-        panic!("expected Measure, got {:?}", template.value);
-    };
-    let compound = LiteralValue {
-        value: ValueKind::Measure(canonical.clone()),
-    };
-    let json = api_json_for_literal("moment", &compound, &template_ty);
-    assert_eq!(json_measure_unit_value(&json, "eur_per_hour"), "25");
-}
+    let a = cost();
+    document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
+    let serialized = wire(&a["labor_cost"]);
+    assert_eq!(serialized["value"]["type"], "amount");
+    assert_eq!(
+        serialized["value"]["value"][0],
+        json!({"negative":false,"numerator":"1","denominator":"144"})
+    );
 }

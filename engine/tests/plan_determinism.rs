@@ -1,23 +1,5 @@
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateGranularity, DateTimeValue, Engine, EvaluateDataValue, TimezoneValue};
-
-fn effective_utc(y: i32, m: u32, d: u32) -> DateTimeValue {
-    DateTimeValue {
-        year: y,
-        month: m,
-        day: d,
-        hour: 12,
-        minute: 0,
-        second: 0,
-        microsecond: 0,
-        timezone: Some(TimezoneValue { offset_minutes: 0 }),
-        granularity: DateGranularity::DateTime,
-    }
-}
-
+use lemma_engine::{data, Engine};
+const EFFECTIVE: &str = "2026-06-15T12:00:00Z";
 const SPEC: &str = r#"
 spec determinism_test
 uses lemma std
@@ -33,73 +15,49 @@ rule over: added > 100
 rule active: echo AND over
 rule label: charlie
 "#;
-}
-unavailable! { "Serialized API responses and schema inspection";
+
 #[test]
 fn repeated_load_produces_identical_json_responses() {
-    let eff = effective_utc(2026, 6, 15);
-    let data: IndexMap<String, EvaluateDataValue> = [
-        ("alpha", "30"),
-        ("bravo", "40"),
-        ("charlie", "hello"),
-        ("delta", "50"),
-        ("echo", "true"),
-    ]
-    .into_iter()
-    .map(|(k, v)| (k.to_string(), v.into()))
-    .collect();
-
-    let mut jsons = Vec::new();
+    let mut runs = Vec::new();
     for _ in 0..5 {
         let mut engine = Engine::new();
-        engine
-            .load([(lemma::SourceType::Volatile, SPEC.to_string())])
+        engine.load(SPEC).unwrap();
+        let plan = engine.plan("determinism_test", EFFECTIVE).unwrap();
+        let answer = plan
+            .evaluate(data! {"alpha":30,"bravo":40,"charlie":"hello","delta":50,"echo":true})
             .unwrap();
-        let response = engine
-            .evaluate(
-                None,
-                "determinism_test",
-                Some(&eff),
-                data.clone(),
-                None,
-                true,
-            )
-            .unwrap();
-        let json = serde_json::to_string_pretty(&lemma::api::Response::from(&response)).unwrap();
-        jsons.push(json);
+        assert_eq!(answer["added"], 120);
+        let traces = plan
+            .show()
+            .declaration
+            .rules
+            .iter()
+            .map(|rule| answer[rule.name.as_str()].explain())
+            .collect::<Vec<_>>();
+        runs.push(serde_json::to_string_pretty(&(&answer, traces)).unwrap());
     }
-
-    for (i, json) in jsons.iter().enumerate().skip(1) {
-        assert_eq!(
-            &jsons[0], json,
-            "Run 0 vs run {i} produced different JSON output"
-        );
+    for (i, current) in runs.iter().enumerate().skip(1) {
+        assert_eq!(&runs[0], current, "run 0 differs from run {i}");
     }
 }
-}
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn repeated_show_is_identical() {
-    let eff = effective_utc(2026, 6, 15);
-
-    let mut shows = Vec::new();
+    let mut runs = Vec::new();
     for _ in 0..5 {
         let mut engine = Engine::new();
-        engine
-            .load([(lemma::SourceType::Volatile, SPEC.to_string())])
-            .unwrap();
-        let show = engine.show(None, "determinism_test", Some(&eff)).unwrap();
-        let json =
-            serde_json::to_string_pretty(&lemma::api::show_document(&engine, &show)).unwrap();
-        shows.push(json);
+        engine.load(SPEC).unwrap();
+        let plan = engine.plan("determinism_test", EFFECTIVE).unwrap();
+        let show = plan.show();
+        assert_eq!(&*show.source, SPEC);
+        runs.push((
+            serde_json::to_string_pretty(show).unwrap(),
+            show.declaration.clone(),
+            show.repository.clone(),
+            show.location.clone(),
+        ));
     }
-
-    for (i, show_json) in shows.iter().enumerate().skip(1) {
-        assert_eq!(
-            &shows[0], show_json,
-            "Show run 0 vs run {i} produced different JSON"
-        );
+    for (i, current) in runs.iter().enumerate().skip(1) {
+        assert_eq!(&runs[0], current, "run 0 differs from run {i}");
     }
-}
 }

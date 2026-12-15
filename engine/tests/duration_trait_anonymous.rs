@@ -89,20 +89,22 @@ rule value: (2 * (2024-01-01...2024-01-02 as hour)) as hour as number"#;
 }
 
 #[test]
-fn anon_datetime_minus_time_to_named_duration() {
+fn anon_datetime_minus_time_requires_explicit_time_conversion() {
     let code = r#"spec test
 uses lemma std
 rule value: (2024-01-01T03:30:00Z - 01:00:00) as minute"#;
-    let value = document::formatted_at(code, "test", "value", "2026-03-08T12:00:00Z");
-    assert_eq!(value, "150 minute");
+    assert_eq!(document::load_err(code), "source-1.lemma:38..69: Cannot subtract a date and a time. Convert the date with 'as time' to compare clock times.");
+    let explicit = code.replace("03:30:00Z", "03:30:00Z as time");
+    let answer = document::evaluate(&explicit, "test");
+    document::assert_amount(&answer["value"], "minute", 150, 1);
 }
 
 #[test]
-fn anon_time_minus_time_rejected_with_datetime_range_suggestion() {
+fn anon_time_minus_time_is_a_duration() {
     let code = r#"spec test
 uses lemma std
 rule value: (14:30:00 - 13:00:00) as minute"#;
-    document::expect_plan_error_insensitive(code, "datetime range");
+    document::assert_amount(&document::evaluate(code, "test")["value"], "minute", 90, 1);
 }
 
 #[test]

@@ -1,0 +1,665 @@
+{
+  "row_keys": {
+    "menu.1": [
+      7
+    ],
+    "menu.2": [
+      10
+    ]
+  },
+  "body": "menu -> find ordered",
+  "steps": [
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "",
+      "synthetic": true,
+      "member": null,
+      "op": "list",
+      "expression": "list",
+      "value": {
+        "type": "list",
+        "value": {
+          "len": 2
+        }
+      },
+      "formatted": null,
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "menu",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 129,
+            "end": 277
+          }
+        ]
+      ],
+      "reads": []
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "menu",
+      "synthetic": false,
+      "member": "menu",
+      "op": "given",
+      "expression": "menu",
+      "value": {
+        "type": "list",
+        "value": {
+          "len": 2
+        }
+      },
+      "formatted": null,
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "menu",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 129,
+            "end": 277
+          }
+        ]
+      ],
+      "reads": [
+        0
+      ]
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "",
+      "synthetic": true,
+      "member": null,
+      "op": "text",
+      "expression": "text",
+      "value": {
+        "type": "text",
+        "value": "latte"
+      },
+      "formatted": "latte",
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "ordered",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 311,
+            "end": 326
+          }
+        ]
+      ],
+      "reads": []
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "ordered",
+      "synthetic": false,
+      "member": "ordered",
+      "op": "given",
+      "expression": "ordered",
+      "value": {
+        "type": "text",
+        "value": "latte"
+      },
+      "formatted": "latte",
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "ordered",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 279,
+            "end": 326
+          }
+        ]
+      ],
+      "reads": [
+        2
+      ]
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "",
+      "synthetic": true,
+      "member": null,
+      "op": "name",
+      "expression": "name",
+      "value": {
+        "type": "list",
+        "value": {
+          "len": 2
+        }
+      },
+      "formatted": null,
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "menu",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 129,
+            "end": 277
+          }
+        ],
+        [
+          "menu",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 129,
+            "end": 277
+          }
+        ]
+      ],
+      "reads": [
+        1
+      ]
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "",
+      "synthetic": true,
+      "member": null,
+      "op": "apply",
+      "expression": "apply",
+      "value": {
+        "type": "instance"
+      },
+      "formatted": null,
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "menu",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 172,
+            "end": 223
+          }
+        ]
+      ],
+      "reads": []
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "",
+      "synthetic": true,
+      "member": null,
+      "op": "text",
+      "expression": "text",
+      "value": {
+        "type": "text",
+        "value": "espresso"
+      },
+      "formatted": "espresso",
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "menu",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 175,
+            "end": 197
+          }
+        ]
+      ],
+      "reads": []
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "menu.1.drink",
+      "synthetic": false,
+      "member": "drink",
+      "op": "given",
+      "expression": "drink",
+      "value": {
+        "type": "text",
+        "value": "espresso"
+      },
+      "formatted": "espresso",
+      "violations": [],
+      "repository": null,
+      "spec": "menu_item",
+      "effective_from": null,
+      "instance": "menu.1",
+      "positions": [],
+      "origins": [
+        [
+          "drink",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 16,
+            "end": 32
+          }
+        ]
+      ],
+      "reads": [
+        6
+      ]
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "",
+      "synthetic": true,
+      "member": null,
+      "op": "apply",
+      "expression": "apply",
+      "value": {
+        "type": "instance"
+      },
+      "formatted": null,
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "menu",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 226,
+            "end": 277
+          }
+        ]
+      ],
+      "reads": []
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "",
+      "synthetic": true,
+      "member": null,
+      "op": "text",
+      "expression": "text",
+      "value": {
+        "type": "text",
+        "value": "latte"
+      },
+      "formatted": "latte",
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "menu",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 229,
+            "end": 248
+          }
+        ]
+      ],
+      "reads": []
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "menu.2.drink",
+      "synthetic": false,
+      "member": "drink",
+      "op": "given",
+      "expression": "drink",
+      "value": {
+        "type": "text",
+        "value": "latte"
+      },
+      "formatted": "latte",
+      "violations": [],
+      "repository": null,
+      "spec": "menu_item",
+      "effective_from": null,
+      "instance": "menu.2",
+      "positions": [],
+      "origins": [
+        [
+          "drink",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 16,
+            "end": 32
+          }
+        ]
+      ],
+      "reads": [
+        9
+      ]
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "",
+      "synthetic": true,
+      "member": null,
+      "op": "unique",
+      "expression": "unique",
+      "value": {
+        "type": "boolean",
+        "value": true
+      },
+      "formatted": "true",
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "menu",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 129,
+            "end": 277
+          }
+        ]
+      ],
+      "reads": [
+        4,
+        5,
+        7,
+        8,
+        10
+      ]
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "",
+      "synthetic": true,
+      "member": null,
+      "op": "not",
+      "expression": "not",
+      "value": {
+        "type": "boolean",
+        "value": false
+      },
+      "formatted": "false",
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "menu",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 129,
+            "end": 277
+          }
+        ]
+      ],
+      "reads": [
+        11
+      ]
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "menu",
+      "synthetic": true,
+      "member": "menu",
+      "op": "choose",
+      "expression": "menu",
+      "value": {
+        "type": "list",
+        "value": {
+          "len": 2
+        }
+      },
+      "formatted": null,
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "menu",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 129,
+            "end": 277
+          }
+        ]
+      ],
+      "reads": [
+        12,
+        4
+      ]
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "",
+      "synthetic": true,
+      "member": null,
+      "op": "name",
+      "expression": "name",
+      "value": {
+        "type": "list",
+        "value": {
+          "len": 2
+        }
+      },
+      "formatted": null,
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "menu",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 405,
+            "end": 409
+          }
+        ]
+      ],
+      "reads": [
+        13
+      ]
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "menu",
+      "synthetic": true,
+      "member": "menu",
+      "op": "index",
+      "expression": "menu",
+      "value": {
+        "type": "keyed",
+        "value": {
+          "len": 2
+        }
+      },
+      "formatted": null,
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "menu",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 405,
+            "end": 425
+          }
+        ]
+      ],
+      "reads": [
+        14,
+        5,
+        7,
+        8,
+        10
+      ]
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "",
+      "synthetic": false,
+      "member": null,
+      "op": "name",
+      "expression": "menu -> find ordered",
+      "value": {
+        "type": "keyed",
+        "value": {
+          "len": 2
+        }
+      },
+      "formatted": null,
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "selected",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 405,
+            "end": 425
+          }
+        ]
+      ],
+      "reads": [
+        15
+      ]
+    },
+    {
+      "pipeline": null,
+      "body": null,
+      "path": "",
+      "synthetic": false,
+      "member": null,
+      "op": "name",
+      "expression": "ordered",
+      "value": {
+        "type": "text",
+        "value": "latte"
+      },
+      "formatted": "latte",
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "selected",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 418,
+            "end": 425
+          }
+        ]
+      ],
+      "reads": [
+        3
+      ]
+    },
+    {
+      "pipeline": {
+        "input": "menu",
+        "commands": [
+          {
+            "op": "find",
+            "stage": "find ordered"
+          }
+        ]
+      },
+      "body": "menu -> find ordered",
+      "path": "selected",
+      "synthetic": false,
+      "member": "selected",
+      "op": "lookup",
+      "expression": "menu -> find ordered",
+      "value": {
+        "type": "instance"
+      },
+      "formatted": null,
+      "violations": [],
+      "repository": null,
+      "spec": "coffee_order",
+      "effective_from": null,
+      "instance": "",
+      "positions": [],
+      "origins": [
+        [
+          "selected",
+          {
+            "file": "coffee_order_lists.lemma",
+            "start": 405,
+            "end": 425
+          }
+        ]
+      ],
+      "reads": [
+        16,
+        17
+      ]
+    }
+  ]
+}

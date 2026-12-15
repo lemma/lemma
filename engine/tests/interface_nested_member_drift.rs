@@ -1,16 +1,8 @@
-//! A consumer reading a member through its dependency's own import (`m.s.r`) is held
-//! to the interface of that member across every version of the inner dependency that
-//! is active in the consumer's range, exactly as a direct read (`m.r`) is.
+//! A fixed selection resolves one nested type. A runtime selection must have one common type.
 
-use lemma_engine::Engine;
+use lemma_engine::{data, Engine};
 
-#[test]
-fn nested_member_type_drift_across_unpinned_versions_is_rejected() {
-    let mut engine = Engine::new();
-    let err = engine
-        .load((
-            "nested_drift.lemma",
-            r#"
+const SOURCE: &str = r#"
 spec sub 2025-01-01
 rule r: 1
 
@@ -23,14 +15,34 @@ uses s: sub
 spec app 2025-01-01
 uses m: mid
 rule out: m.s.r
-"#,
-        ))
-        .and_then(|()| engine.plan("app", "2025-01-01").map(drop))
-        .expect_err("rule `r` of `sub` changes type inside the range `app` reads it in");
+"#;
 
-    let message = err.to_string();
+#[test]
+fn fixed_date_selects_the_nested_member_type() {
+    let mut engine = Engine::new();
+    engine.load(("nested_drift.lemma", SOURCE)).unwrap();
+    assert_eq!(
+        engine.evaluate("app", "2025-01-01", data! {}).unwrap()["out"],
+        1
+    );
     assert!(
-        message.contains("rule 's.r' has type number in mid 2025-01-01 and text in mid 2025-07-01"),
-        "expected the drift of `s.r` through `mid`, got: {message:?}"
+        matches!(engine.evaluate("app","2025-07-01",data!{}).unwrap()["out"].value(),Some(lemma_engine::Value::Text(text)) if text=="one")
+    );
+}
+
+#[test]
+fn nested_member_type_drift_across_dynamic_versions_is_rejected() {
+    let mut engine = Engine::new();
+    let code = SOURCE.replace(
+        "uses m: mid",
+        "data chosen: date\nuses m: mid -> effective chosen",
+    );
+    let err = engine
+        .load(("nested_drift.lemma", code.as_str()))
+        .and_then(|()| engine.plan("app", "2025-01-01").map(drop))
+        .expect_err("nested r has incompatible types");
+    assert_eq!(
+        err.to_string(),
+        "nested_drift.lemma:180..185: selected versions need one common result type"
     );
 }

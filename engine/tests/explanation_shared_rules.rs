@@ -76,10 +76,7 @@ rule b: a + a
 #[test]
 fn self_list_double_read_is_linear_not_exponential() {
     const DEPTH: usize = 12;
-    let mut engine = Engine::with_limits(lemma_engine::Limits {
-        rows: DEPTH,
-        steps: 5000,
-    });
+    let mut engine = Engine::new();
     engine
         .load(
             r#"
@@ -123,11 +120,7 @@ fn ten_thousand_rule_chain_explains_on_small_stack() {
     for i in 2..=N {
         writeln!(code, "rule r{i}: r{} + 1", i - 1).unwrap();
     }
-    // A chain with N additions and N name reads exceeds the default step budget.
-    let mut engine = Engine::with_limits(lemma_engine::Limits {
-        rows: 0,
-        steps: 4 * N,
-    });
+    let mut engine = Engine::new();
     engine.load(&code).expect("load deep chain");
     let tip = format!("r{N}");
     let handle = std::thread::Builder::new()

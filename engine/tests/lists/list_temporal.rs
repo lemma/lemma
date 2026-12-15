@@ -2,14 +2,7 @@
 
 use crate::document;
 
-unavailable! { fixtures;
-use crate::lists::{
-    assert_contains, data, date, evaluate_at, list, lit, load_files, load_files_planning_err, map,
-    value,
-};
-use indexmap::IndexMap;
-}
-unavailable! { "Literal and nested input bindings";
+use crate::lists::*;
 #[test]
 fn pinned_row_spec_body_applies_to_source_and_evaluate_data_rows() {
     let engine = load_files(&[
@@ -43,26 +36,29 @@ rule evaluate_bonus:
 "#,
         ),
     ]);
-    let response = evaluate_at(
-        &engine,
-        "payroll",
-        &date(2026, 1, 1),
-        data(&[(
-            "staff",
-            list(vec![
-                map(&[("name", lit("Ada")), ("salary", lit("100"))]),
-                map(&[("name", lit("Grace")), ("salary", lit("100"))]),
-            ]),
-        )]),
-        None,
-        false,
-    );
+    let response = engine
+        .evaluate(
+            "payroll",
+            &crate::temporal::date(2026, 1, 1),
+            data([(
+                "staff",
+                InputValue::Rows(vec![
+                    data([
+                        ("name", InputValue::Text("Ada".into())),
+                        ("salary", InputValue::Integer(100)),
+                    ]),
+                    data([
+                        ("name", InputValue::Text("Grace".into())),
+                        ("salary", InputValue::Integer(100)),
+                    ]),
+                ]),
+            )]),
+        )
+        .unwrap();
     assert_eq!(value(&response, "source_bonus"), "10");
     assert_eq!(value(&response, "evaluate_bonus"), "10");
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn unpinned_row_spec_follows_consumer_slice() {
     let engine = load_files(&[
@@ -94,19 +90,12 @@ rule source_bonus:
 "#,
         ),
     ]);
-    let response = evaluate_at(
-        &engine,
-        "payroll",
-        &date(2025, 6, 1),
-        IndexMap::new(),
-        None,
-        false,
-    );
+    let response = engine
+        .evaluate("payroll", &crate::temporal::date(2025, 6, 1), Data::new())
+        .unwrap();
     assert_eq!(value(&response, "source_bonus"), "20");
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn source_rows_change_through_consumer_temporal_rows() {
     let engine = load_files(&[(
@@ -130,25 +119,14 @@ rule first_name:
   (staff -> first).name
 "#,
     )]);
-    let in_2024 = evaluate_at(
-        &engine,
-        "payroll",
-        &date(2024, 6, 1),
-        IndexMap::new(),
-        None,
-        false,
-    );
-    let in_2025 = evaluate_at(
-        &engine,
-        "payroll",
-        &date(2025, 6, 1),
-        IndexMap::new(),
-        None,
-        false,
-    );
+    let in_2024 = engine
+        .evaluate("payroll", &crate::temporal::date(2024, 6, 1), Data::new())
+        .unwrap();
+    let in_2025 = engine
+        .evaluate("payroll", &crate::temporal::date(2025, 6, 1), Data::new())
+        .unwrap();
     assert_eq!(value(&in_2024, "first_name"), "Ada");
     assert_eq!(value(&in_2025, "first_name"), "Grace");
-}
 }
 
 #[test]
@@ -176,5 +154,5 @@ data staff: employee list
 "#,
         ),
     ]);
-    document::assert_contains(&err, "salary");
+    assert_eq!(&err, "payroll.lemma:14..27: 'payroll' depends on 'employee', but 'payroll' has no effective date and the first 'employee' starts at 2024-01-01");
 }

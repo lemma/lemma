@@ -1,164 +1,6 @@
-//! Unified ratio units: multiple `ratio` types per spec, shared builtin `percent` /
-//! `permille` in the unit index, unique custom unit names, cross-type
-//! arithmetic/comparison, per-type `as` scoping, and expression-level (anonymous)
-//! ratios. Assertions use canonical `ValueKind` + `RationalInteger`, not display
-//! substrings alone.
-
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 use lemma_engine::InputValue;
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::{Engine, EvaluateDataValue, LemmaType, LiteralValue};
-use lemma::{TypeSpecification, ValueKind};
-use rust_decimal::Decimal;
-use std::path::PathBuf;
-use std::str::FromStr;
-use std::sync::Arc;
-
-fn decimal_lit(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
-
-fn path_source(file: &str) -> lemma::SourceType {
-    lemma::SourceType::Path(Arc::new(PathBuf::from(file)))
-}
-
-fn load_ok(engine: &mut Engine, code: &str, file: &str) {
-    engine
-        .load([(path_source(file), code.to_string())])
-        .unwrap_or_else(|errs| {
-            let joined = errs
-                .errors
-                .iter()
-                .map(|e| e.to_string())
-                .collect::<Vec<_>>()
-                .join("\n");
-            panic!("expected load to succeed ({file}), got: {joined}");
-        });
-}
-
-fn expect_load_error(code: &str, file: &str, fragments: &[&str]) {
-    let mut engine = Engine::new();
-    let result = engine.load([(path_source(file), code.to_string())]);
-    assert!(result.is_err(), "expected load to fail ({file})");
-    let combined = result
-        .unwrap_err()
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
-    for frag in fragments {
-        assert!(
-            combined.contains(frag),
-            "expected error containing '{frag}', got: {combined}"
-        );
-    }
-}
-
-fn evaluate_spec(
-    engine: &Engine,
-    spec: &str,
-    data: IndexMap<String, EvaluateDataValue>,
-) -> lemma::Response {
-    let now = DateTimeValue::now();
-    engine
-        .evaluate(None, spec, Some(&now), data, None, true)
-        .unwrap_or_else(|e| panic!("run({spec}) failed: {e}"))
-}
-
-fn rule_value(response: &lemma::Response, rule: &str) -> LiteralValue {
-    rule_typed(response, rule).0
-}
-
-fn rule_typed(response: &lemma::Response, rule: &str) -> (LiteralValue, LemmaType) {
-    let rr = response
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule '{rule}' missing; keys: {:?}", response.results.keys()));
-    if rr.vetoed {
-        panic!(
-            "rule '{rule}' vetoed: {}",
-            rr.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
-    }
-    let explanation = rr.explanation.as_ref().expect("explanation");
-    (
-        explanation.result.literal_value().expect("value"),
-        explanation.result_type.as_ref().clone(),
-    )
-}
-
-fn bound_ratio_unit(lemma_type: &LemmaType) -> Option<&str> {
-    match &lemma_type.specifications {
-        TypeSpecification::Ratio { unit, .. } => unit.as_deref(),
-        other => panic!("expected Ratio type, got {other:?}"),
-    }
-}
-
-fn assert_ratio_exact(
-    lit: &LiteralValue,
-    lemma_type: &LemmaType,
-    ctx: &str,
-    expected_canonical: &str,
-    expected_unit: Option<&str>,
-) {
-    match &lit.value {
-        ValueKind::Ratio(r) => {
-            assert_eq!(
-                lemma::ValueKind::Number(r.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                decimal_lit(expected_canonical),
-                "{ctx}: canonical magnitude"
-            );
-            assert_eq!(
-                bound_ratio_unit(lemma_type),
-                expected_unit,
-                "{ctx}: bound unit"
-            );
-        }
-        other => panic!("{ctx}: expected ValueKind::Ratio, got {other:?}"),
-    }
-}
-
-fn assert_number_exact(lit: &LiteralValue, ctx: &str, expected: &str) {
-    match &lit.value {
-        ValueKind::Number(n) => {
-            assert_eq!(
-                lemma::ValueKind::Number(n.clone())
-                    .as_decimal_magnitude()
-                    .unwrap(),
-                decimal_lit(expected),
-                "{ctx}"
-            );
-        }
-        other => panic!("{ctx}: expected Number, got {other:?}"),
-    }
-}
-
-fn assert_bool(lit: &LiteralValue, ctx: &str, expected: bool) {
-    match &lit.value {
-        ValueKind::Boolean(b) => assert_eq!(*b, expected, "{ctx}"),
-        other => panic!("{ctx}: expected Boolean, got {other:?}"),
-    }
-}
-
-fn ratio_unit_names(spec: &TypeSpecification) -> Vec<&str> {
-    match spec {
-        TypeSpecification::Ratio { units, .. } => units.iter().map(|u| u.name.as_str()).collect(),
-        other => panic!("expected Ratio spec, got {other:?}"),
-    }
-}
-
-// -----------------------------------------------------------------------------
-// Section 1 — Multi-type spec loads (user regression)
-// -----------------------------------------------------------------------------
-
 const TARGETS_SPEC: &str = r#"
 spec targets
 """
@@ -174,83 +16,6 @@ data default_credit_insurance_pct: ratio
 rule margin: standard_margin_pct
 rule insurance: default_credit_insurance_pct
 "#;
-}
-unavailable! { "Formatted rule result strings";
-#[test]
-fn targets_spec_two_ratio_fields_load_and_run_defaults() {
-    let mut engine = Engine::new();
-    load_ok(&mut engine, TARGETS_SPEC, "targets.lemma");
-
-    let mut data = IndexMap::new();
-    data.insert("standard_margin_pct".to_string(), "15%".into());
-    data.insert("default_credit_insurance_pct".to_string(), "1.5%".into());
-    let response = evaluate_spec(&engine, "targets", data);
-    let (lit, ty) = rule_typed(&response, "margin");
-    assert_ratio_exact(&lit, &ty, "margin default", "0.15", Some("percent"));
-    let (lit, ty) = rule_typed(&response, "insurance");
-    assert_ratio_exact(&lit, &ty, "insurance default", "0.015", Some("percent"));
-}
-}
-
-unavailable! { "Resolved spec, dependency and constraint inspection";
-#[test]
-fn targets_spec_show_both_ratio_types_have_builtin_units() {
-    let mut engine = Engine::new();
-    load_ok(&mut engine, TARGETS_SPEC, "targets_show.lemma");
-
-    let now = DateTimeValue::now();
-    let show = engine.show(None, "targets", Some(&now)).expect("show");
-
-    for name in ["standard_margin_pct", "default_credit_insurance_pct"] {
-        let entry = show.data.get(name).expect(name);
-        let names = ratio_unit_names(&entry.lemma_type.specifications);
-        assert!(
-            names.contains(&"percent"),
-            "{name}: missing percent unit, got {names:?}"
-        );
-        assert!(
-            names.contains(&"permille"),
-            "{name}: missing permille unit, got {names:?}"
-        );
-    }
-
-    let margin = show.data.get("standard_margin_pct").expect("margin");
-    assert_eq!(
-        margin.lemma_type.specifications.minimum_decimal(),
-        Some(decimal_lit("0"))
-    );
-}
-}
-
-unavailable! { "Formatted rule result strings";
-#[test]
-fn three_ratio_fields_builtin_units_load() {
-    let code = r#"
-spec rates
-data margin_pct: ratio -> suggest 10%
-data fee_pct: ratio -> suggest 2%
-data tax_pct: ratio -> suggest 1%
-rule added: margin_pct + fee_pct + tax_pct
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code, "three_ratio.lemma");
-
-    let mut data = IndexMap::new();
-    data.insert("margin_pct".to_string(), "10%".into());
-    data.insert("fee_pct".to_string(), "2%".into());
-    data.insert("tax_pct".to_string(), "1%".into());
-    let response = evaluate_spec(&engine, "rates", data);
-    // 0.10 + 0.02 + 0.01 = 0.13 (left-associative; operands carry percent from supplied values)
-    let (lit, ty) = rule_typed(&response, "added");
-    assert_ratio_exact(&lit, &ty, "added", "0.13", Some("percent"));
-}
-}
-unavailable! { fixtures;
-// -----------------------------------------------------------------------------
-// Section 2 — Cross-type evaluation
-// -----------------------------------------------------------------------------
-
-}
 const FINANCE_SPEC: &str = r#"
 spec finance
 data margin_pct: ratio -> suggest 15%
@@ -263,42 +28,81 @@ rule tier: "low"
     unless margin_pct > 10% then "mid"
     unless margin_pct > 20% then "high"
 "#;
+#[test]
+fn targets_spec_two_ratio_fields_load_and_run_defaults() {
+    let a = document::load_ok(TARGETS_SPEC)
+        .evaluate(
+            "targets",
+            "2026",
+            lemma_engine::data! {"standard_margin_pct":"15%","default_credit_insurance_pct":"1.5%"},
+        )
+        .unwrap();
+    document::assert_percent(&a["margin"], "15");
+    assert_eq!(a["margin"].format(), Some("15%"));
+    document::assert_percent(&a["insurance"], "1.5");
+    assert_eq!(a["insurance"].format(), Some("1.5%"));
+}
 
-unavailable! { fixtures;
-fn finance_suggested_inputs() -> IndexMap<String, EvaluateDataValue> {
-    let mut data = IndexMap::new();
-    data.insert("margin_pct".to_string(), "15%".into());
-    data.insert("insurance_pct".to_string(), "1.5%".into());
-    data
+#[test]
+fn targets_spec_show_both_ratio_types_have_builtin_units() {
+    let plan = document::load_ok(TARGETS_SPEC)
+        .plan("targets", "2026")
+        .unwrap();
+    assert_eq!(
+        plan.bounds("standard_margin_pct").unwrap()[0].to_string(),
+        "minimum: 0%"
+    );
+    for input in ["15%", "150%%"] {
+        let a=plan.evaluate(lemma_engine::data!{"standard_margin_pct":input,"default_credit_insurance_pct":input}).unwrap();
+        document::assert_percent(&a["margin"], "15");
+        document::assert_percent(&a["insurance"], "15");
+    }
 }
+
+#[test]
+fn three_ratio_fields_builtin_units_load() {
+    let a = document::load_ok(
+        r#"
+spec rates
+data margin_pct: ratio -> suggest 10%
+data fee_pct: ratio -> suggest 2%
+data tax_pct: ratio -> suggest 1%
+rule added: margin_pct + fee_pct + tax_pct
+"#,
+    )
+    .evaluate(
+        "rates",
+        "2026",
+        lemma_engine::data! {"margin_pct":"10%","fee_pct":"2%","tax_pct":"1%"},
+    )
+    .unwrap();
+    document::assert_percent(&a["added"], "13");
+    assert_eq!(a["added"].format(), Some("13%"));
 }
-unavailable! { "Formatted rule result strings";
+
 #[test]
 fn cross_type_add_preserves_canonical_sum() {
-    let mut engine = Engine::new();
-    load_ok(&mut engine, FINANCE_SPEC, "finance_add.lemma");
-
-    let response = evaluate_spec(&engine, "finance", finance_suggested_inputs());
-    let (lit, ty) = rule_typed(&response, "total_rate");
-    assert_ratio_exact(&lit, &ty, "total_rate", "0.165", Some("percent"));
+    let a = document::load_ok(FINANCE_SPEC)
+        .evaluate(
+            "finance",
+            "2026",
+            lemma_engine::data! {"margin_pct":"15%","insurance_pct":"1.5%"},
+        )
+        .unwrap();
+    document::assert_percent(&a["total_rate"], "16.5");
+    assert_eq!(a["total_rate"].format(), Some("16.5%"));
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn cross_type_add_result_carries_left_operand_type() {
-    let mut engine = Engine::new();
-    load_ok(&mut engine, FINANCE_SPEC, "finance_type.lemma");
-
-    let response = evaluate_spec(&engine, "finance", finance_suggested_inputs());
-    let rr = response.results.get("total_rate").expect("total_rate");
-    assert_eq!(
-        rr.rule_type.as_str(),
-        "ratio",
-        "ratio + ratio must generalize to primitive ratio"
-    );
-    rule_value(&response, "total_rate");
-}
+    let a = document::load_ok(FINANCE_SPEC)
+        .evaluate(
+            "finance",
+            "2026",
+            lemma_engine::data! {"margin_pct":"15%","insurance_pct":"1.5%"},
+        )
+        .unwrap();
+    document::assert_percent(&a["total_rate"], "16.5");
 }
 
 #[test]
@@ -316,30 +120,29 @@ fn cross_type_compare_with_defaults() {
     ));
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn cross_type_multiply_canonical() {
-    let mut engine = Engine::new();
-    load_ok(&mut engine, FINANCE_SPEC, "finance_mul.lemma");
-
-    let response = evaluate_spec(&engine, "finance", finance_suggested_inputs());
-    let (lit, ty) = rule_typed(&response, "multiplied");
-    assert_ratio_exact(&lit, &ty, "multiplied", "0.00225", Some("percent"));
+    let a = document::load_ok(FINANCE_SPEC)
+        .evaluate(
+            "finance",
+            "2026",
+            lemma_engine::data! {"margin_pct":"15%","insurance_pct":"1.5%"},
+        )
+        .unwrap();
+    document::assert_percent(&a["multiplied"], "0.225");
+    assert_eq!(a["multiplied"].format(), Some("0.225%"));
 }
-}
 
-unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn cross_type_unless_branches() {
-    let mut engine = Engine::new();
-    load_ok(&mut engine, FINANCE_SPEC, "finance_tier.lemma");
-
-    let response = evaluate_spec(&engine, "finance", finance_suggested_inputs());
-    match &rule_value(&response, "tier").value {
-        ValueKind::Text(s) => assert_eq!(s.as_ref(), "mid", "15% > 10% but not > 20%"),
-        other => panic!("tier must be Text, got {other:?}"),
-    }
-}
+    let a = document::load_ok(FINANCE_SPEC)
+        .evaluate(
+            "finance",
+            "2026",
+            lemma_engine::data! {"margin_pct":"15%","insurance_pct":"1.5%"},
+        )
+        .unwrap();
+    assert_eq!(a["tier"].format(), Some("mid"));
 }
 
 #[test]
@@ -363,56 +166,44 @@ rule margin_higher: margin_pct > insurance_pct
     ));
 }
 
-// -----------------------------------------------------------------------------
-// Section 3 — Per-type `as` scoping and unique custom ratio units
-// -----------------------------------------------------------------------------
-
-unavailable! { "Formatted rule result strings";
 #[test]
 fn own_type_as_percent_ok() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec s
 data margin: ratio -> suggest 20%
 data spread: ratio
   -> unit basis_points: 10000
 rule margin_as_pct: margin as percent
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code, "as_percent_ok.lemma");
-
-    let mut data = IndexMap::new();
-    data.insert("margin".to_string(), "20%".into());
-    let response = evaluate_spec(&engine, "s", data);
-    let (lit, ty) = rule_typed(&response, "margin_as_pct");
-    assert_ratio_exact(&lit, &ty, "margin_as_pct", "0.2", Some("percent"));
-}
+"#,
+    )
+    .evaluate("s", "2026", lemma_engine::data! {"margin":"20%"})
+    .unwrap();
+    document::assert_percent(&a["margin_as_pct"], "20");
+    assert_eq!(a["margin_as_pct"].format(), Some("20%"));
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn foreign_unit_as_basis_points_ok_when_unique_in_scope() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec s
 data margin: ratio -> suggest 20%
 data spread: ratio
   -> unit basis_points: 10000
 rule margin_as_bps: margin as basis_points
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code, "foreign_bps.lemma");
-
-    let mut data = IndexMap::new();
-    data.insert("margin".to_string(), "20%".into());
-    let response = evaluate_spec(&engine, "s", data);
-    let (lit, ty) = rule_typed(&response, "margin_as_bps");
-    assert_ratio_exact(&lit, &ty, "margin_as_bps", "0.2", Some("basis_points"));
-}
+"#,
+    )
+    .evaluate("s", "2026", lemma_engine::data! {"margin":"20%"})
+    .unwrap();
+    document::assert_percent(&a["margin_as_bps"], "20");
+    assert_eq!(a["margin_as_bps"].format(), Some("2000 basis_points"));
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn second_custom_ratio_unit_declarer_loads_and_qualified_use_picks_owner() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec s
 data spread_a: ratio
   -> unit basis_points: 10000
@@ -420,62 +211,53 @@ data spread_b: ratio
   -> unit basis_points: 100
 rule from_a: 5 spread_a.basis_points
 rule from_b: 5 spread_b.basis_points
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code, "shared_bps.lemma");
-    let response = evaluate_spec(&engine, "s", IndexMap::new());
-    let (lit, ty) = rule_typed(&response, "from_a");
-    assert_ratio_exact(&lit, &ty, "from_a", "0.0005", Some("basis_points"));
-    let (lit, ty) = rule_typed(&response, "from_b");
-    assert_ratio_exact(&lit, &ty, "from_b", "0.05", Some("basis_points"));
-}
+"#,
+    )
+    .evaluate("s", "2026", lemma_engine::data! {})
+    .unwrap();
+    document::assert_percent(&a["from_a"], "0.05");
+    assert_eq!(a["from_a"].format(), Some("5 spread_a.basis_points"));
+    document::assert_percent(&a["from_b"], "5");
+    assert_eq!(a["from_b"].format(), Some("5 spread_b.basis_points"));
 }
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn bare_ratio_unit_with_two_declarers_must_be_qualified() {
-    let code = r#"
+    assert_eq!(
+        document::load_err(
+            r#"
 spec s
 data spread_a: ratio
   -> unit basis_points: 10000
 data spread_b: ratio
   -> unit basis_points: 10000
 rule out: 5 basis_points
-"#;
-    expect_load_error(
-        code,
-        "bare_shared_bps.lemma",
-        &[
-            "basis_points",
-            "spread_a.basis_points",
-            "spread_b.basis_points",
-        ],
+"#
+        ),
+        "source-1.lemma:120..134: ambiguous unit basis_points, use spread_a.basis_points or spread_b.basis_points"
     );
 }
-}
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn redefining_builtin_percent_with_different_factor_errors() {
-    let code = r#"
+    assert_eq!(
+        document::load_err(
+            r#"
 spec s
 data margin: ratio
 data custom: ratio
   -> unit percent: 50
 rule out: margin
-"#;
-    expect_load_error(
-        code,
-        "redefine_percent.lemma",
-        &["percent", "cannot change factor", "inherited"],
+"#
+        ),
+        "source-1.lemma:48..67: cannot redefine inherited unit percent"
     );
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn ratio_unit_declared_on_three_types_qualifies_each() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec s
 data a: ratio
   -> unit thirds: 3
@@ -485,21 +267,21 @@ data c: ratio
   -> unit thirds: 6
 rule from_a: 3 a.thirds
 rule from_c: 3 c.thirds
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code, "three_types.lemma");
-    let response = evaluate_spec(&engine, "s", IndexMap::new());
-    let (lit, ty) = rule_typed(&response, "from_a");
-    assert_ratio_exact(&lit, &ty, "from_a", "1", Some("thirds"));
-    let (lit, ty) = rule_typed(&response, "from_c");
-    assert_ratio_exact(&lit, &ty, "from_c", "0.5", Some("thirds"));
-}
+"#,
+    )
+    .evaluate("s", "2026", lemma_engine::data! {})
+    .unwrap();
+    document::assert_percent(&a["from_a"], "100");
+    assert_eq!(a["from_a"].format(), Some("3 a.thirds"));
+    document::assert_percent(&a["from_c"], "50");
+    assert_eq!(a["from_c"].format(), Some("3 c.thirds"));
 }
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn bare_ratio_unit_on_three_types_lists_every_qualified_form() {
-    let code = r#"
+    assert_eq!(
+        document::load_err(
+            r#"
 spec s
 data c: ratio
   -> unit thirds: 6
@@ -508,57 +290,46 @@ data a: ratio
 data b: ratio
   -> unit thirds: 3
 rule out: 3 thirds
-"#;
-    expect_load_error(
-        code,
-        "three_types_bare.lemma",
-        &["thirds", "a.thirds", "b.thirds", "c.thirds"],
+"#
+        ),
+        "source-1.lemma:120..128: ambiguous unit thirds, use a.thirds or b.thirds or c.thirds"
     );
 }
-}
 
-// -----------------------------------------------------------------------------
-// Section 4 — Anonymous / expression ratios
-// -----------------------------------------------------------------------------
-
-unavailable! { "Formatted rule result strings";
 #[test]
 fn division_as_percent_is_ratio_not_number() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec calc
 data part: 75
 data whole: 300
 rule savings_ratio: (part / whole) as percent
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code, "anon_div.lemma");
-
-    let response = evaluate_spec(&engine, "calc", IndexMap::new());
-    let (lit, ty) = rule_typed(&response, "savings_ratio");
-    assert_ratio_exact(&lit, &ty, "savings_ratio", "0.25", Some("percent"));
-}
+"#,
+    )
+    .evaluate("calc", "2026", lemma_engine::data! {})
+    .unwrap();
+    document::assert_percent(&a["savings_ratio"], "25");
+    assert_eq!(a["savings_ratio"].format(), Some("25%"));
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn literal_percent_in_rule_is_ratio() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec s
 rule r: 15%
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code, "literal_pct.lemma");
-
-    let response = evaluate_spec(&engine, "s", IndexMap::new());
-    let (lit, ty) = rule_typed(&response, "r");
-    assert_ratio_exact(&lit, &ty, "r", "0.15", Some("percent"));
-}
+"#,
+    )
+    .evaluate("s", "2026", lemma_engine::data! {})
+    .unwrap();
+    document::assert_percent(&a["r"], "15");
+    assert_eq!(a["r"].format(), Some("15%"));
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn anonymous_ratio_arithmetic_in_multi_ratio_spec() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec finance
 data margin_pct: ratio -> suggest 15%
 data insurance_pct: ratio -> suggest 1.5%
@@ -568,195 +339,81 @@ data whole: 40
 rule pct: (part / whole) as percent
 rule plus_five: pct + 5%
 rule compared: plus_five > 25%
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code, "anon_arith.lemma");
-
-    let response = evaluate_spec(&engine, "finance", IndexMap::new());
-    let (lit, ty) = rule_typed(&response, "pct");
-    assert_ratio_exact(&lit, &ty, "pct", "0.25", Some("percent"));
-    let (lit, ty) = rule_typed(&response, "plus_five");
-    assert_ratio_exact(&lit, &ty, "plus_five", "0.30", Some("percent"));
-    assert_bool(&rule_value(&response, "compared"), "compared", true);
+"#,
+    )
+    .evaluate("finance", "2026", lemma_engine::data! {})
+    .unwrap();
+    document::assert_percent(&a["pct"], "25");
+    assert_eq!(a["pct"].format(), Some("25%"));
+    document::assert_percent(&a["plus_five"], "30");
+    assert_eq!(a["plus_five"].format(), Some("30%"));
+    assert!(matches!(
+        a["compared"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
 }
-}
 
-unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn number_as_percent_with_two_named_ratio_fields_present() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec finance
 data margin_pct: ratio -> suggest 15%
 data insurance_pct: ratio -> suggest 1.5%
 rule anon: 0.25 as percent
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code, "number_as_pct.lemma");
-
-    let response = evaluate_spec(&engine, "finance", IndexMap::new());
-    let (lit, ty) = rule_typed(&response, "anon");
-    assert_ratio_exact(&lit, &ty, "anon", "0.25", Some("percent"));
-    assert!(
-        matches!(lit.value, ValueKind::Ratio(_)),
-        "result must remain ratio-typed, got {:?}",
-        lit.value
-    );
-}
+"#,
+    )
+    .evaluate("finance", "2026", lemma_engine::data! {})
+    .unwrap();
+    document::assert_percent(&a["anon"], "25");
+    assert_eq!(a["anon"].format(), Some("25%"));
 }
 
-unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn ratio_display_none_vs_percent_unit() {
-    let bare = LiteralValue::ratio_from_decimal(decimal_lit("0.5"));
-    let display = bare.display_value();
-    assert!(
-        !display.contains("percent") && display.contains("0.5"),
-        "ratio without unit must not show percent label, got: {display}"
-    );
-
-    let ValueKind::Ratio(canonical) = &bare.value else {
-        panic!("expected ratio");
-    };
-    let tagged = lemma::__test_support::TypedLiteral::ratio_with_bound_unit(
-        canonical.clone(),
-        "percent",
-        Arc::new(lemma::LemmaType::primitive(
-            lemma::TypeSpecification::ratio(),
-        )),
-    );
-    let display_tagged = tagged.display_value();
-    assert!(
-        display_tagged.contains('%') || display_tagged.contains("percent"),
-        "ratio with percent unit must show unit, got: {display_tagged}"
-    );
-}
-}
-unavailable! { fixtures;
-// -----------------------------------------------------------------------------
-// Section 5 — Ratio ranges with multiple ratio data fields
-// -----------------------------------------------------------------------------
-
-/// Assert a show suggestion's API `ratio` map carries `expected` for `unit`.
-/// `RuleResultValue` has no canonical magnitude or unit tag of its own — only the flat
-/// per-unit map — so this checks the map value directly.
-fn assert_ratio_unit_value(
-    suggestion: &lemma::RuleResultValue,
-    ctx: &str,
-    unit: &str,
-    expected: &str,
-) {
-    let actual = suggestion
-        .ratio
-        .as_ref()
-        .and_then(|m| m.get(unit))
-        .copied()
-        .unwrap_or_else(|| panic!("{ctx}: missing ratio unit '{unit}'"));
-    assert_eq!(actual, decimal_lit(expected), "{ctx}");
+    let a = document::load_ok("spec rates\nrule tagged: 50%\nrule magnitude: tagged as number")
+        .evaluate("rates", "2026", lemma_engine::data! {})
+        .unwrap();
+    document::assert_percent(&a["tagged"], "50");
+    assert_eq!(a["tagged"].format(), Some("50%"));
+    assert_eq!(a["magnitude"].format(), Some("0.5"));
 }
 
-/// Assert each range endpoint's API `ratio` map carries `expected_left`/`expected_right` for
-/// `unit`. `RuleResultValue` (the type behind `ShowData.suggestion`) has no canonical
-/// magnitude or unit tag of its own — only the flat per-unit map — so this checks the map
-/// value directly rather than reconstructing a canonical `LiteralValue`.
-fn assert_range_endpoints_ratio_unit(
-    suggestion: &lemma::RuleResultValue,
-    ctx: &str,
-    unit: &str,
-    expected_left: &str,
-    expected_right: &str,
-) {
-    let range = suggestion
-        .range
-        .as_ref()
-        .unwrap_or_else(|| panic!("{ctx}: expected a range suggestion"));
-    let left = range
-        .from
-        .ratio
-        .as_ref()
-        .and_then(|m| m.get(unit))
-        .copied()
-        .unwrap_or_else(|| panic!("{ctx}: left endpoint missing ratio unit '{unit}'"));
-    let right = range
-        .to
-        .ratio
-        .as_ref()
-        .and_then(|m| m.get(unit))
-        .copied()
-        .unwrap_or_else(|| panic!("{ctx}: right endpoint missing ratio unit '{unit}'"));
-    assert_eq!(left, decimal_lit(expected_left), "{ctx}: left");
-    assert_eq!(right, decimal_lit(expected_right), "{ctx}: right");
-}
-}
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn ratio_range_default_with_percent_endpoints_canonical() {
-    let code = r#"
+    let plan = document::load_ok(
+        r#"
 spec policy
 data allowed_band: ratio range -> suggest 10%...50%
 rule band: allowed_band
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code, "ratio_range_default_pct.lemma");
-
-    let now = DateTimeValue::now();
-    let show = engine
-        .show(None, "policy", Some(&now))
-        .expect("plan must build with ratio range default");
-    let entry = show.data.get("allowed_band").expect("allowed_band in show");
-    assert!(
-        matches!(
-            &entry.lemma_type.specifications,
-            TypeSpecification::RatioRange { .. }
-        ),
-        "default suggestion lemma_type must be RatioRange, got {:?}",
-        entry.lemma_type.specifications
-    );
-    let suggestion = entry
-        .suggestion
-        .clone()
-        .expect("ratio range typedef must surface declared suggestion");
-    assert_range_endpoints_ratio_unit(
-        &suggestion,
-        "ratio_range_default percent",
-        "percent",
-        "10",
-        "50",
+"#,
+    )
+    .plan("policy", "2026")
+    .unwrap();
+    assert_eq!(
+        lemma_engine::parsing::AsLemmaSource(&plan.show().declaration.data[0].value).to_string(),
+        "ratio range -> suggest 10%...50%"
     );
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn ratio_range_default_with_basis_points_endpoints_canonical() {
-    let code = r#"
+    let plan = document::load_ok(
+        r#"
 spec policy
 data bps: ratio
   -> unit basis_points: 10000
 data allowed_band: bps range
   -> suggest 200 basis_points...3500 basis_points
 rule band: allowed_band
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code, "ratio_range_default_bps.lemma");
-
-    let now = DateTimeValue::now();
-    let suggestion = engine
-        .show(None, "policy", Some(&now))
-        .expect("plan must build with custom-unit ratio range default")
-        .data
-        .get("allowed_band")
-        .expect("allowed_band in show")
-        .suggestion
-        .clone()
-        .expect("ratio range typedef must surface declared suggestion");
-    assert_range_endpoints_ratio_unit(
-        &suggestion,
-        "ratio_range_default basis_points",
-        "basis_points",
-        "200",
-        "3500",
+"#,
+    )
+    .plan("policy", "2026")
+    .unwrap();
+    assert_eq!(
+        lemma_engine::parsing::AsLemmaSource(&plan.show().declaration.data[1].value).to_string(),
+        "bps range -> suggest 200 basis_points...3_500 basis_points"
     );
-}
 }
 
 #[test]
@@ -810,59 +467,35 @@ rule below: margin_pct in 0%...10%
     ));
 }
 
-// -----------------------------------------------------------------------------
-// Section 6 — Schema and runtime input
-// -----------------------------------------------------------------------------
-
-unavailable! { "Formatted rule result strings";
 #[test]
 fn runtime_input_each_ratio_field_independent() {
-    let mut engine = Engine::new();
-    load_ok(&mut engine, TARGETS_SPEC, "targets_runtime.lemma");
-
-    let mut data = IndexMap::new();
-    data.insert("standard_margin_pct".to_string(), "20%".into());
-    data.insert("default_credit_insurance_pct".to_string(), "2%".into());
-
-    let response = evaluate_spec(&engine, "targets", data);
-    let (lit, ty) = rule_typed(&response, "margin");
-    assert_ratio_exact(&lit, &ty, "margin runtime", "0.2", Some("percent"));
-    let (lit, ty) = rule_typed(&response, "insurance");
-    assert_ratio_exact(&lit, &ty, "insurance runtime", "0.02", Some("percent"));
-}
+    let a = document::load_ok(TARGETS_SPEC)
+        .evaluate(
+            "targets",
+            "2026",
+            lemma_engine::data! {"standard_margin_pct":"20%","default_credit_insurance_pct":"2%"},
+        )
+        .unwrap();
+    document::assert_percent(&a["margin"], "20");
+    assert_eq!(a["margin"].format(), Some("20%"));
+    document::assert_percent(&a["insurance"], "2");
+    assert_eq!(a["insurance"].format(), Some("2%"));
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_declared_suggestions_canonical_for_targets() {
-    let mut engine = Engine::new();
-    load_ok(&mut engine, TARGETS_SPEC, "targets_defaults.lemma");
-
-    let now = DateTimeValue::now();
-    let show = engine.show(None, "targets", Some(&now)).expect("show");
-
-    let margin = show.data.get("standard_margin_pct").expect("margin");
-    let default = margin
-        .suggestion
-        .as_ref()
-        .expect("margin declared suggestion");
-    assert_ratio_unit_value(default, "margin show default", "percent", "15");
-
-    let insurance = show
-        .data
-        .get("default_credit_insurance_pct")
-        .expect("insurance");
-    let ins_default = insurance
-        .suggestion
-        .as_ref()
-        .expect("insurance declared suggestion");
-    assert_ratio_unit_value(ins_default, "insurance show default", "percent", "1.5");
+    let plan = document::load_ok(TARGETS_SPEC)
+        .plan("targets", "2026")
+        .unwrap();
+    assert_eq!(
+        lemma_engine::parsing::AsLemmaSource(&plan.show().declaration.data[0].value).to_string(),
+        "ratio -> minimum 0 percent -> suggest 15 percent"
+    );
+    assert_eq!(
+        lemma_engine::parsing::AsLemmaSource(&plan.show().declaration.data[1].value).to_string(),
+        "ratio -> suggest 1.5 percent"
+    );
 }
-}
-
-// -----------------------------------------------------------------------------
-// Section 7 — Discount arithmetic across named ratio types
-// -----------------------------------------------------------------------------
 
 #[test]
 fn number_minus_other_ratio_field_canonical() {

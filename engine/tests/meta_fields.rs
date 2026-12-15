@@ -1,9 +1,5 @@
-include!("support/unavailable.rs");
+use lemma_engine::Engine;
 
-unavailable! { fixtures;
-use lemma::{DateGranularity, DateTimeValue, Engine};
-}
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn test_meta_fields_parsing_and_planning() {
     let mut engine = Engine::new();
@@ -16,48 +12,22 @@ meta author: "Alice"
 
 data x: 1
 "#;
-
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "meta_test.lemma",
-            ))),
-            code.to_string(),
-        )])
-        .expect("Failed to parse meta_test");
-
-    let effective = DateTimeValue {
-        year: 2025,
-        month: 6,
-        day: 1,
-        hour: 0,
-        minute: 0,
-        second: 0,
-        microsecond: 0,
-        timezone: None,
-
-        granularity: DateGranularity::Full,
-    };
-    let show = engine
-        .show(None, "meta_test", Some(&effective))
-        .expect("Plan not found");
-
-    assert_eq!(
-        show.meta.get("title").map(|v| v.to_string()),
-        Some("Test Spec".to_string())
-    );
-    assert_eq!(
-        show.meta.get("version").map(|v| v.to_string()),
-        Some("v1.2.3".to_string())
-    );
-    assert_eq!(
-        show.meta.get("author").map(|v| v.to_string()),
-        Some("Alice".to_string())
-    );
-}
+    let loaded = engine.load(("meta_test.lemma", code));
+    loaded.unwrap();
+    let plan = engine.plan("meta_test", "2025-06-01").unwrap();
+    let meta = &plan.show().declaration.meta_fields;
+    let expected = [
+        ("title", "Test Spec"),
+        ("version", "v1.2.3"),
+        ("author", "Alice"),
+    ];
+    assert_eq!(meta.len(), expected.len());
+    for (field, (name, value)) in meta.iter().zip(expected) {
+        assert_eq!(field.key, name);
+        assert_eq!(field.value.to_string(), value);
+    }
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn test_meta_title_accepts_number_literal() {
     let mut engine = Engine::new();
@@ -68,27 +38,18 @@ meta title: 123
 
 data x: 1
 "#;
-
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "meta_numeric_title.lemma",
-            ))),
-            code.to_string(),
-        )])
-        .expect("numeric meta title must load");
-
-    let show = engine
-        .show(None, "meta_numeric_title", Some(&DateTimeValue::now()))
-        .expect("show");
-    assert_eq!(
-        show.meta.get("title").map(|v| v.to_string()),
-        Some("123".to_string())
-    );
-}
+    let loaded = engine.load(("meta_numeric_title.lemma", code));
+    loaded.unwrap();
+    let plan = engine.plan("meta_numeric_title", "2025-06-01").unwrap();
+    let meta = &plan.show().declaration.meta_fields;
+    let expected = [("title", "123")];
+    assert_eq!(meta.len(), expected.len());
+    for (field, (name, value)) in meta.iter().zip(expected) {
+        assert_eq!(field.key, name);
+        assert_eq!(field.value.to_string(), value);
+    }
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_meta_unquoted_identifier_rejected() {
     let mut engine = Engine::new();
@@ -97,28 +58,18 @@ spec meta_unquoted
 
 meta version: v1.2.3
 "#;
-
-    let errs = engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "meta_unquoted.lemma",
-            ))),
-            code.to_string(),
-        )])
-        .expect_err("unquoted meta identifier must fail");
-    let err_msg = errs
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
-    assert!(
-        err_msg.contains("meta literal"),
-        "expected meta literal parse error, got: {err_msg}"
+    let loaded = engine.load(("meta_unquoted.lemma", code));
+    let err = loaded.expect_err("invalid metadata");
+    let lemma_engine::Error::Parse(parse) = err else {
+        panic!("{err:?}")
+    };
+    assert_eq!(parse.message(), "Expected a meta literal, found 'v1'");
+    assert_eq!(
+        parse.location().unwrap().source_type.to_string(),
+        "meta_unquoted.lemma"
     );
 }
-}
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn test_duplicate_meta_key() {
     let mut engine = Engine::new();
@@ -128,20 +79,14 @@ spec meta_dup
 meta title: "First"
 meta title: "Second"
 "#;
-
-    let errs = engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "meta_dup.lemma",
-            ))),
-            code.to_string(),
-        )])
-        .expect_err("duplicate meta key must fail");
-    let err_msg = errs
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
-    assert!(err_msg.contains("Duplicate meta key 'title'"));
-}
+    let loaded = engine.load(("meta_dup.lemma", code));
+    let err = loaded.expect_err("invalid metadata");
+    let lemma_engine::Error::Parse(parse) = err else {
+        panic!("{err:?}")
+    };
+    assert_eq!(parse.message(), "Duplicate meta key 'title'");
+    assert_eq!(
+        parse.location().unwrap().source_type.to_string(),
+        "meta_dup.lemma"
+    );
 }

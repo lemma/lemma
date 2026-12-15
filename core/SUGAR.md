@@ -427,11 +427,11 @@ Besides the errors stated in sections 1 to 7, the front end reports:
 1. a key that is not in the interface, or that may not be given: it is sealed;
 2. the same key twice, names that canonicalize to the same identifier and two names of one cell included;
 3. no root version in force at the supplied effective date, or an invalid selection date;
-4. more rows and elements of lists than the limit, each of the caller's counted once.
+4. a delivered request whose size exceeds Core’s representable or admitted bounds.
 
 A request error is not an outcome: the request asks no question about this program, and nothing is evaluated. A request is valid by the program, its keys and its numbers of rows and elements, never by another value: a value of the wrong shape is the violation `shape` where it is read.
 
-The limit of 4 is the caller's. The limit `N` that `plan` gets (`Planned`) is the caller's limit times the greatest number of members that one key of the caller is delivered to, below. So `intake` accepts what the request layer makes of a request without a request error.
+The engine counts each supplied list element and row once per destination in the lowered program. This gives the row budget `N` for Core admission. Hosting services can apply their own quotas before passing data to the engine.
 
 **Fixed offsets.** Apply one rule to effective-from declarations, pins, source literals and request data. Use the written offset, or UTC when omitted. Neither the host timezone nor the offset of `now` changes the interpretation. Omission creates no data requirement. Compare effective starts by instant after normalisation.
 

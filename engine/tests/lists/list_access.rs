@@ -2,12 +2,7 @@
 
 use crate::document;
 
-unavailable! { fixtures;
-use crate::lists::{
-    assert_contains, data, evaluate, load_ok, load_planning_err, value, veto_reason,
-};
-}
-unavailable! { "Formatted rule result strings";
+use crate::lists::*;
 #[test]
 fn find_first_last() {
     let engine = load_ok(
@@ -25,14 +20,12 @@ rule second:
   fares -> find 2
 "#,
     );
-    let response = evaluate(&engine, "fares_card", data(&[]));
+    let response = evaluate(&engine, "fares_card", Data::new());
     assert_eq!(value(&response, "cheapest"), "64 eur");
     assert_eq!(value(&response, "dearest"), "120 eur");
     assert_eq!(value(&response, "second"), "120 eur");
 }
-}
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn first_last_on_empty_veto() {
     let engine = load_ok(
@@ -47,13 +40,11 @@ rule end:
   fares -> last
 "#,
     );
-    let response = evaluate(&engine, "fares_card", data(&[]));
-    assert_contains(&veto_reason(&response, "start"), "empty");
-    assert_contains(&veto_reason(&response, "end"), "empty");
-}
+    let response = evaluate(&engine, "fares_card", Data::new());
+    assert_requirement(&response, "start", Requirement::ListNotEmpty);
+    assert_requirement(&response, "end", Requirement::ListNotEmpty);
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn row_dot_reads_field() {
     let engine = load_ok(
@@ -82,16 +73,14 @@ rule total:
             &evaluate(
                 &engine,
                 "coffee_order",
-                data(&[("ordered", crate::lists::lit("espresso"))])
+                data([("ordered", InputValue::Text("espresso".into()))])
             ),
             "total"
         ),
         "2.5 eur"
     );
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn parenthesised_find_then_dot() {
     let engine = load_ok(
@@ -118,16 +107,17 @@ rule shipping:
             &evaluate(
                 &engine,
                 "parcel",
-                data(&[("parcel_weight", crate::lists::lit("1 kilogram"))])
+                data([(
+                    "parcel_weight",
+                    InputValue::Amount(1.into(), "kilogram".into())
+                )])
             ),
             "shipping"
         ),
         "4.95 eur"
     );
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn row_valued_rule_mixes_fixed_instance_with_find() {
     let engine = load_ok(
@@ -156,13 +146,12 @@ rule price:
     let response = evaluate(
         &engine,
         "coffee_order",
-        data(&[
-            ("ordered", crate::lists::lit("espresso")),
-            ("special", crate::lists::boolean(true)),
+        data([
+            ("ordered", InputValue::Text("espresso".into())),
+            ("special", InputValue::Boolean(true)),
         ]),
     );
     assert_eq!(value(&response, "price"), "4 eur");
-}
 }
 
 #[test]
@@ -185,13 +174,15 @@ rule selected:
   unless special then featured
 "#,
     );
-    document::assert_contains(&err, "menu_item");
+    assert_eq!(
+        &err,
+        "source-1.lemma:272..280: branch result differs from the rule type"
+    );
 }
 
 #[test]
 fn list_valued_rule_requires_same_key() {
-    let err = document::load_planning_err(
-        r#"
+    let code = r#"
 spec rate
 data band: text
 data price: number
@@ -207,12 +198,16 @@ data express: boolean
 rule rates:
   standard_rates
   unless express then express_rates
-"#,
+"#;
+    let err = document::load_planning_err(code);
+    assert_eq!(err,"source-1.lemma:147..156: duplicate member rate. Rename the import to 'uses rate_spec: rate'.");
+    let single = code.replace("uses rate\ndata express_rates", "data express_rates");
+    assert_eq!(
+        document::load_planning_err(&single),
+        "source-1.lemma:284..297: branch result differs from the rule type"
     );
-    document::assert_contains(&err, "band");
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn vetoed_row_rule_vetoes_only_where_read() {
     let engine = load_ok(
@@ -237,9 +232,12 @@ rule last_bonus:
   (staff -> last).bonus
 "#,
     );
-    let response = evaluate(&engine, "payroll", data(&[]));
+    let response = evaluate(&engine, "payroll", Data::new());
     assert_eq!(value(&response, "names"), "2");
     assert_eq!(value(&response, "first_bonus"), "900 eur");
-    assert_contains(&veto_reason(&response, "last_bonus"), "negative salary");
-}
+    assert_requirement(&response, "last_bonus", Requirement::Stated);
+    assert_eq!(
+        response["last_bonus"].violations()[0].message.as_deref(),
+        Some("negative salary")
+    );
 }

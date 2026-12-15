@@ -4,83 +4,24 @@
 //! planning must produce one ExecutionPlan per temporal slice and each
 //! slice must independently validate.
 
-include!("support/unavailable.rs");
 #[path = "support/temporal.rs"]
 mod temporal;
 use temporal::{assert_rule_value, date, eval};
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateGranularity, DateTimeValue, Engine, EvaluateDataValue};
-
-fn date(year: i32, month: u32, day: u32) -> DateTimeValue {
-    DateTimeValue {
-        year,
-        month,
-        day,
-        hour: 0,
-        minute: 0,
-        second: 0,
-        microsecond: 0,
-        timezone: None,
-        granularity: DateGranularity::Full,
-    }
-}
-
-fn eval(engine: &Engine, spec_name: &str, effective: &DateTimeValue) -> lemma::Response {
-    engine
-        .evaluate(
-            None,
-            spec_name,
-            Some(effective),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap()
-}
-
+use lemma_engine::Engine;
 fn eval_with(
     engine: &Engine,
-    spec_name: &str,
-    effective: &DateTimeValue,
-    data: Vec<(&str, &str)>,
-) -> lemma::Response {
-    let map: IndexMap<String, EvaluateDataValue> = data
-        .into_iter()
-        .map(|(k, v)| (k.to_string(), v.into()))
-        .collect();
-    engine
-        .evaluate(None, spec_name, Some(effective), map, None, false)
-        .unwrap()
-}
-
-fn assert_rule_value(response: &lemma::Response, rule: &str, expected: &str) {
-    let result = response
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule '{}' not in results", rule));
-    if result.vetoed {
-        panic!(
-            "rule '{}' is Veto: {}",
-            rule,
-            result.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
+    name: &str,
+    effective: &str,
+    data: &[(&str, i64)],
+) -> lemma_engine::Answer {
+    let mut inputs = lemma_engine::Data::new();
+    for &(key, value) in data {
+        inputs.insert(key, value);
     }
-    assert_eq!(
-        result.result(),
-        Some(expected),
-        "rule '{}': expected {}, got {:?}",
-        rule,
-        expected,
-        result.result()
-    );
+    engine.evaluate(name, effective, inputs).unwrap()
 }
 
-// ============================================================================
-// 1. SINGLE DEPENDENCY — NO VERSIONING
-// ============================================================================
-}
 #[test]
 fn single_unversioned_dependency() {
     let mut engine = lemma_engine::Engine::new();
@@ -179,14 +120,13 @@ rule rate: cfg.rate
 // 3. SINGLE DEPENDENCY — MULTIPLE VERSION BOUNDARIES
 // ============================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn three_versions_produce_three_slices() {
     let mut engine = Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("rates.lemma"))),
+        .load((
+            "rates.lemma",
             r#"
 spec rates
 data rate: 10
@@ -196,24 +136,20 @@ data rate: 20
 
 spec rates 2025-07-01
 data rate: 30
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "pricing.lemma",
-            ))),
+        .load((
+            "pricing.lemma",
             r#"
 spec pricing 2025-01-01
 uses r: rates
 data quantity: number
 rule total: quantity * r.rate
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     let cases = [
@@ -223,12 +159,11 @@ rule total: quantity * r.rate
     ];
     for (d, expected) in &cases {
         assert_rule_value(
-            &eval_with(&engine, "pricing", d, vec![("quantity", "10")]),
+            &eval_with(&engine, "pricing", d, &[("quantity", 10)]),
             "total",
             expected,
         );
     }
-}
 }
 
 #[test]
@@ -277,51 +212,42 @@ rule rate: r.rate
 // 4. MULTIPLE DEPENDENCIES — INDEPENDENT BOUNDARIES
 // ============================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn two_deps_boundaries_at_different_times() {
     let mut engine = Engine::new();
 
     // tax_rates: boundary at April
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "tax_rates.lemma",
-            ))),
+        .load((
+            "tax_rates.lemma",
             r#"
 spec tax_rates
 data vat: 19
 
 spec tax_rates 2025-04-01
 data vat: 21
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // shipping_rates: boundary at July
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "shipping_rates.lemma",
-            ))),
+        .load((
+            "shipping_rates.lemma",
             r#"
 spec shipping_rates
 data fee: 5
 
 spec shipping_rates 2025-07-01
 data fee: 8
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // invoice: depends on both → boundaries at {April, July} → three slices
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "invoice.lemma",
-            ))),
+        .load((
+            "invoice.lemma",
             r#"
 spec invoice 2025-01-01
 uses tax: tax_rates
@@ -330,44 +256,27 @@ data price: number
 rule vat_amount: price * tax.vat / 100
 rule shipping_fee: shipping.fee
 rule total: price + vat_amount + shipping_fee
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // Slice 1: [Jan, Apr) — vat=19, fee=5
-    let r = eval_with(
-        &engine,
-        "invoice",
-        &date(2025, 2, 1),
-        vec![("price", "100")],
-    );
+    let r = eval_with(&engine, "invoice", &date(2025, 2, 1), &[("price", 100)]);
     assert_rule_value(&r, "vat_amount", "19");
     assert_rule_value(&r, "shipping_fee", "5");
     assert_rule_value(&r, "total", "124");
 
     // Slice 2: [Apr, Jul) — vat=21, fee=5
-    let r = eval_with(
-        &engine,
-        "invoice",
-        &date(2025, 5, 1),
-        vec![("price", "100")],
-    );
+    let r = eval_with(&engine, "invoice", &date(2025, 5, 1), &[("price", 100)]);
     assert_rule_value(&r, "vat_amount", "21");
     assert_rule_value(&r, "shipping_fee", "5");
     assert_rule_value(&r, "total", "126");
 
     // Slice 3: [Jul, +∞) — vat=21, fee=8
-    let r = eval_with(
-        &engine,
-        "invoice",
-        &date(2025, 9, 1),
-        vec![("price", "100")],
-    );
+    let r = eval_with(&engine, "invoice", &date(2025, 9, 1), &[("price", 100)]);
     assert_rule_value(&r, "vat_amount", "21");
     assert_rule_value(&r, "shipping_fee", "8");
     assert_rule_value(&r, "total", "129");
-}
 }
 
 #[test]
@@ -749,38 +658,33 @@ rule total: l.result + r.result
 // 6. UNRANGED DOC (−∞ to +∞) WITH VERSIONED DEPENDENCY
 // ============================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn unranged_spec_sliced_by_versioned_dep() {
     let mut engine = Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("rates.lemma"))),
+        .load((
+            "rates.lemma",
             r#"
 spec rates
 data tax: 19
 
 spec rates 2026-01-01
 data tax: 21
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "calculator.lemma",
-            ))),
+        .load((
+            "calculator.lemma",
             r#"
 spec calculator
 uses r: rates
 data income: number
 rule tax_amount: income * r.tax / 100
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     assert_rule_value(
@@ -788,7 +692,7 @@ rule tax_amount: income * r.tax / 100
             &engine,
             "calculator",
             &date(2025, 6, 1),
-            vec![("income", "1000")],
+            &[("income", 1000)],
         ),
         "tax_amount",
         "190",
@@ -798,28 +702,24 @@ rule tax_amount: income * r.tax / 100
             &engine,
             "calculator",
             &date(2026, 6, 1),
-            vec![("income", "1000")],
+            &[("income", 1000)],
         ),
         "tax_amount",
         "210",
     );
-}
 }
 
 // ============================================================================
 // 7. DEPENDENCY COVERAGE GAPS — PLANNING ERRORS
 // ============================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn three_versions_seamlessly_chained() {
     let mut engine = Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "policy.lemma",
-            ))),
+        .load((
+            "policy.lemma",
             r#"
 spec policy 2025-01-01
 data limit: 1000
@@ -829,58 +729,38 @@ data limit: 2000
 
 spec policy 2025-08-01
 data limit: 3000
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "contract.lemma",
-            ))),
+        .load((
+            "contract.lemma",
             r#"
 spec contract 2025-01-01
 uses p: policy
 data amount: number
 rule under_limit: amount < p.limit
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // 1500 < 1000 = false, 1500 < 2000 = true, 1500 < 3000 = true
     assert_rule_value(
-        &eval_with(
-            &engine,
-            "contract",
-            &date(2025, 2, 1),
-            vec![("amount", "1500")],
-        ),
+        &eval_with(&engine, "contract", &date(2025, 2, 1), &[("amount", 1500)]),
         "under_limit",
         "false",
     );
     assert_rule_value(
-        &eval_with(
-            &engine,
-            "contract",
-            &date(2025, 5, 1),
-            vec![("amount", "1500")],
-        ),
+        &eval_with(&engine, "contract", &date(2025, 5, 1), &[("amount", 1500)]),
         "under_limit",
         "true",
     );
     assert_rule_value(
-        &eval_with(
-            &engine,
-            "contract",
-            &date(2025, 9, 1),
-            vec![("amount", "1500")],
-        ),
+        &eval_with(&engine, "contract", &date(2025, 9, 1), &[("amount", 1500)]),
         "under_limit",
         "true",
     );
-}
 }
 
 // ============================================================================
@@ -924,110 +804,89 @@ rule result: d.val
 // 10. DEPENDENT SPEC (SpecC) REFERENCES VERSIONED SPEC (SpecB)
 // ============================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn third_level_spec_depends_on_versioned_spec() {
     let mut engine = Engine::new();
 
     // SpecB: versioned
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("rates.lemma"))),
+        .load((
+            "rates.lemma",
             r#"
 spec rates
 data base: 100
 
 spec rates 2025-05-01
 data base: 200
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // SpecA: unversioned, depends on SpecB
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "policy.lemma",
-            ))),
+        .load((
+            "policy.lemma",
             r#"
 spec policy
 uses r: rates
 rule threshold: r.base * 2
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // SpecC: depends on SpecA (which transitively depends on SpecB)
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "contract.lemma",
-            ))),
+        .load((
+            "contract.lemma",
             r#"
 spec contract 2025-01-01
 uses p: policy
 data amount: number
 rule is_over_threshold: amount > p.threshold
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // Before May: threshold = 100*2 = 200. amount=250 > 200 → true
     assert_rule_value(
-        &eval_with(
-            &engine,
-            "contract",
-            &date(2025, 3, 1),
-            vec![("amount", "250")],
-        ),
+        &eval_with(&engine, "contract", &date(2025, 3, 1), &[("amount", 250)]),
         "is_over_threshold",
         "true",
     );
     // After May: threshold = 200*2 = 400. amount=250 > 400 → false
     assert_rule_value(
-        &eval_with(
-            &engine,
-            "contract",
-            &date(2025, 9, 1),
-            vec![("amount", "250")],
-        ),
+        &eval_with(&engine, "contract", &date(2025, 9, 1), &[("amount", 250)]),
         "is_over_threshold",
         "false",
     );
-}
 }
 
 // ============================================================================
 // 11. COMPLEX SCENARIO — REALISTIC MULTI-DOC WITH MULTIPLE BOUNDARIES
 // ============================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn realistic_tax_and_labor_law_scenario() {
     let mut engine = Engine::new();
 
     // Tax rates: change April 1
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("tax.lemma"))),
+        .load((
+            "tax.lemma",
             r#"
 spec tax_law
 data income_tax_rate: 30
 
 spec tax_law 2025-04-01
 data income_tax_rate: 32
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // Labor law: change July 1
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("labor.lemma"))),
+        .load((
+            "labor.lemma",
             r#"
 spec labor_law
 data min_wage_hourly: 12
@@ -1036,17 +895,14 @@ data max_weekly_hours: 40
 spec labor_law 2025-07-01
 data min_wage_hourly: 15
 data max_weekly_hours: 38
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     // Employment contract: depends on both, active from Jan
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "employment.lemma",
-            ))),
+        .load((
+            "employment.lemma",
             r#"
 spec employment 2025-01-01
 uses tax: tax_law
@@ -1059,15 +915,14 @@ rule annual_tax: annual_gross * tax.income_tax_rate / 100
 rule annual_net: annual_gross - annual_tax
 rule min_annual_gross: labor.min_wage_hourly * labor.max_weekly_hours * 52
 rule meets_minimum: annual_gross >= min_annual_gross
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
-    let data = vec![("hourly_rate", "20"), ("weekly_hours", "40")];
+    let data: &[(&str, i64)] = &[("hourly_rate", 20), ("weekly_hours", 40)];
 
     // Slice [Jan, Apr): tax=30%, labor v1 (min=12, max_h=40)
-    let r = eval_with(&engine, "employment", &date(2025, 2, 1), data.clone());
+    let r = eval_with(&engine, "employment", &date(2025, 2, 1), data);
     assert_rule_value(&r, "annual_gross", "41600");
     assert_rule_value(&r, "annual_tax", "12480");
     assert_rule_value(&r, "annual_net", "29120");
@@ -1075,17 +930,16 @@ rule meets_minimum: annual_gross >= min_annual_gross
     assert_rule_value(&r, "meets_minimum", "true");
 
     // Slice [Apr, Jul): tax=32%, labor v1 (min=12, max_h=40)
-    let r = eval_with(&engine, "employment", &date(2025, 5, 1), data.clone());
+    let r = eval_with(&engine, "employment", &date(2025, 5, 1), data);
     assert_rule_value(&r, "annual_tax", "13312");
     assert_rule_value(&r, "annual_net", "28288");
     assert_rule_value(&r, "min_annual_gross", "24960");
 
     // Slice [Jul, +∞): tax=32%, labor v2 (min=15, max_h=38)
-    let r = eval_with(&engine, "employment", &date(2025, 9, 1), data.clone());
+    let r = eval_with(&engine, "employment", &date(2025, 9, 1), data);
     assert_rule_value(&r, "annual_tax", "13312");
     assert_rule_value(&r, "min_annual_gross", "29640");
     assert_rule_value(&r, "meets_minimum", "true");
-}
 }
 
 // ============================================================================
@@ -1145,55 +999,35 @@ rule result: d.val * multiplier
 // Every slice must resolve to a spec that satisfies what the
 // dependent spec actually references (per-slice interface validation).
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn dep_version_removes_referenced_data_rejected() {
     let mut engine = Engine::new();
-
-    // config v1 has base_rate. config v2 renames it to cost.
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "config.lemma",
-            ))),
+        .load((
+            "config.lemma",
             r#"
 spec config
 data base_rate: 100
 
 spec config 2025-04-01
 data cost: 200
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
-    // pricing references config.base_rate → v2 slice fails (no base_rate in v2)
-    let result = engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
+    engine
+        .load((
             "pricing.lemma",
-        ))),
-        r#"
+            r#"
 spec pricing 2025-01-01
 uses cfg: config
 rule rate: cfg.base_rate
-"#
-        .to_string(),
-    )]);
-
-    assert!(
-        result.is_err(),
-        "Must reject: config v2 (April+) removed 'base_rate' that pricing references"
-    );
-    let errs = result.unwrap_err();
-    assert!(
-        errs.iter().any(|e| e.to_string().contains("base_rate")),
-        "Error should mention missing 'base_rate'. Got: {}",
-        errs.iter()
-            .map(|e| e.to_string())
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-}
+"#,
+        ))
+        .unwrap();
+    let errors = engine
+        .validate()
+        .expect_err("incompatible dependency across selection boundaries");
+    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["pricing.lemma:53..66: config effective 2025-04-01T00:00:00Z lacks base_rate required by pricing effective 2025-01-01T00:00:00Z"]);
 }
 
 #[test]
@@ -1311,156 +1145,135 @@ rule fee: c.base_fee
     assert_rule_value(&eval(&engine, "invoice", &date(2025, 6, 1)), "fee", "150");
 }
 
-unavailable! { "Removing or replacing loaded source documents";
 #[test]
 fn removing_resolved_dep_version_replans_consumer() {
     let mut engine = Engine::new();
-
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("dep.lemma"))),
+        .load((
+            "dep.lemma",
             r#"
 spec dep 2024-01-01
 rule r: "fixed"
 
 spec dep 2025-01-01
 rule r: 1
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "consumer.lemma",
-            ))),
+        .load((
+            "consumer.lemma",
             r#"
 spec consumer 2025-03-01
 uses d: dep
 rule c: d.r + 1
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-    assert_rule_value(&eval(&engine, "consumer", &date(2025, 6, 1)), "c", "2");
+    assert_rule_value(&eval(&engine, "consumer", "2025-06-01"), "c", "2");
+    let previous = r#"
+spec dep 2024-01-01
+rule r: "fixed"
 
+"#;
     let err = engine
-        .remove(None, "dep", Some(&date(2025, 1, 1)))
-        .expect_err("consumer now resolves dep 2024, whose 'r' is text");
-    assert_eq!(err.message(), "Cannot apply '+' to text and number.");
-    let source = err.location().expect("type error has a source");
-    assert_eq!(source.source_type.to_string(), "consumer.lemma");
-    assert_eq!(source.span.line, 4);
-
-    assert_rule_value(&eval(&engine, "consumer", &date(2025, 6, 1)), "c", "2");
-}
+        .replace("dep.lemma", previous)
+        .expect_err("consumer requires a number");
+    assert_eq!(
+        err.to_string(),
+        "consumer.lemma:46..53: Cannot apply '+' to text and number."
+    );
+    assert_rule_value(&eval(&engine, "consumer", "2025-06-01"), "c", "2");
 }
 
-unavailable! { "Removing or replacing loaded source documents";
 #[test]
 fn removing_dep_version_replans_the_remaining_version() {
     let mut engine = Engine::new();
-
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("dep.lemma"))),
+        .load((
+            "dep.lemma",
             r#"
 spec dep 2024-01-01
 rule r: 1
 
 spec dep 2025-01-01
 rule r: 2
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "consumer.lemma",
-            ))),
+        .load((
+            "consumer.lemma",
             r#"
 spec consumer 2025-03-01
 uses d: dep
 rule c: d.r + 1
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-    assert_rule_value(&eval(&engine, "consumer", &date(2025, 6, 1)), "c", "3");
+    assert_rule_value(&eval(&engine, "consumer", "2025-06-01"), "c", "3");
+    let previous = r#"
+spec dep 2024-01-01
+rule r: 1
 
+"#;
     engine
-        .remove(None, "dep", Some(&date(2025, 1, 1)))
-        .expect("dep 2024 has the same interface");
-
-    assert_rule_value(&eval(&engine, "consumer", &date(2025, 6, 1)), "c", "2");
-}
+        .replace("dep.lemma", previous)
+        .expect("same interface");
+    assert_rule_value(&eval(&engine, "consumer", "2025-06-01"), "c", "2");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn adding_dep_version_in_consumer_range_replans_consumer() {
     let mut engine = Engine::new();
-
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("dep.lemma"))),
+        .load((
+            "dep.lemma",
             r#"
 spec dep 2024-01-01
 rule r: 1
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "consumer.lemma",
-            ))),
+        .load((
+            "consumer.lemma",
             r#"
 spec consumer 2025-03-01
 uses d: dep
 rule c: d.r + 1
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-    assert_rule_value(&eval(&engine, "consumer", &date(2025, 6, 1)), "c", "2");
-
-    let err = engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "dep_2025.lemma",
-            ))),
+    assert_rule_value(&eval(&engine, "consumer", "2025-06-01"), "c", "2");
+    engine
+        .load((
+            "dep_2025.lemma",
             r#"
 spec dep 2025-02-01
 rule r: "fixed"
-"#
-            .to_string(),
-        )])
-        .expect_err("consumer now resolves dep 2025-02, whose 'r' is text");
-    let errors: Vec<_> = err.iter().collect();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert_eq!(errors[0].message(), "Cannot apply '+' to text and number.");
-    let source = errors[0].location().expect("type error has a source");
-    assert_eq!(source.source_type.to_string(), "consumer.lemma");
-    assert_eq!(source.span.line, 4);
-
-    assert_rule_value(&eval(&engine, "consumer", &date(2025, 6, 1)), "c", "2");
-}
+"#,
+        ))
+        .unwrap();
+    let errors = engine.validate().expect_err("consumer requires a number");
+    assert_eq!(
+        errors.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["consumer.lemma:46..53: Cannot apply '+' to text and number."]
+    );
+    engine.remove("dep_2025.lemma").unwrap();
+    assert_rule_value(&eval(&engine, "consumer", "2025-06-01"), "c", "2");
 }
 
 // Dep changes data interface across time (number → text). Dependent adds temporal specs
 // so each era only binds to the matching dep slice. Target: load + eval succeed; if not,
 // validation is too strict (e.g. one consumer spec checked against every dep slice).
-unavailable! { "Formatted rule result strings";
 #[test]
 fn dependent_versions_track_dep_interface_change() {
     let mut engine = Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("t.lemma"))),
+        .load((
+            "t.lemma",
             r#"
 spec dep
 data x: 10
@@ -1475,9 +1288,8 @@ rule val: d.x
 spec consumer 2025-06-01
 uses d: dep
 rule val: d.x
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     assert_rule_value(&eval(&engine, "consumer", &date(2025, 3, 1)), "val", "10");
@@ -1487,18 +1299,14 @@ rule val: d.x
         "hello",
     );
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn app_temporal_versions_distinct_rules_per_dep_interface_era() {
     let mut engine = Engine::new();
 
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "app_dep.lemma",
-            ))),
+        .load((
+            "app_dep.lemma",
             r#"
 spec dep
 data x: 10
@@ -1513,9 +1321,8 @@ rule total: d.x + 2
 spec app 2025-06-01
 uses d: dep
 rule greeting: d.x
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
 
     assert_rule_value(&eval(&engine, "app", &date(2025, 3, 1)), "total", "12");
@@ -1524,7 +1331,6 @@ rule greeting: d.x
         "greeting",
         "hello",
     );
-}
 }
 
 #[test]
@@ -1593,23 +1399,16 @@ rule t: c.threshold
 }
 
 // ============================================================================
-// SLICE INTERFACE — CATEGORY 2: INCOMPATIBLE INTERFACES (planning rejects)
+// Validate each selection, including intermediate versions.
 // ============================================================================
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn slice_incompat_type_change_skipping_middle_slice() {
-    // The unified-surface check must catch a type change between two slices
-    // even when an intermediate slice does not expose the name at all:
-    // pairwise adjacent comparison would miss it (compatibility of shared
-    // names is not transitive through a slice that shares nothing).
+    // The intermediate version does not expose x.
     let mut engine = Engine::new();
-
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "skipping.lemma",
-            ))),
+        .load((
+            "skipping.lemma",
             r#"
 spec skipping_dep
 data x: 10
@@ -1620,128 +1419,82 @@ data y: 5
 spec skipping_dep 2025-09-01
 data x: "ten"
 data y: 5
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
-    let result = engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
+    engine
+        .load((
             "consumer.lemma",
-        ))),
-        r#"
+            r#"
 spec consumer 2025-01-01
 uses d: skipping_dep
 rule sx: d.x
-"#
-        .to_string(),
-    )]);
-
-    assert!(
-        result.is_err(),
-        "Must reject: skipping_dep.x changes from number to text across the \
-         middle slice that does not expose x"
-    );
-    let errs = result.unwrap_err();
-    let joined = errs
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" | ");
-    assert!(
-        joined.contains("without pinning an effective date"),
-        "Error must come from SliceInterface validation. Got: {}",
-        joined
-    );
-}
+"#,
+        ))
+        .unwrap();
+    let errors = engine
+        .validate()
+        .expect_err("incompatible dependency across selection boundaries");
+    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["consumer.lemma:56..59: skipping_dep effective 2025-06-01T00:00:00Z lacks x required by consumer effective 2025-01-01T00:00:00Z"]);
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
-fn slice_incompat_multiple_deps_one_unstable() {
+fn selection_multiple_deps_one_changes_type() {
     let mut engine = Engine::new();
-
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "stable.lemma",
-            ))),
+        .load((
+            "stable.lemma",
             r#"
 spec stable_dep
 data x: 10
 
 spec stable_dep 2025-06-01
 data x: 20
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "unstable.lemma",
-            ))),
+        .load((
+            "unstable.lemma",
             r#"
 spec unstable_dep
 data y: 5
 
 spec unstable_dep 2025-06-01
 data y: "five"
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
-    let result = engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
+    engine
+        .load((
             "consumer.lemma",
-        ))),
-        r#"
+            r#"
 spec consumer 2025-01-01
 uses a: stable_dep
 uses b: unstable_dep
 rule sx: a.x
 rule sy: b.y
-"#
-        .to_string(),
-    )]);
-
-    assert!(
-        result.is_err(),
-        "Must reject: unstable_dep.y changes from number to text"
-    );
-    let errs = result.unwrap_err();
-    let joined = errs
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" | ");
-    assert!(
-        joined.contains("without pinning an effective date"),
-        "Error must come from SliceInterface validation. Got: {}",
-        joined
-    );
-    assert!(
-        joined.contains("unstable_dep"),
-        "Error must identify unstable_dep as the changed dependency. Got: {}",
-        joined
-    );
-}
+"#,
+        ))
+        .unwrap();
+    engine.validate().unwrap();
+    for (date, x, y) in [("2025-01-01", 10, "5"), ("2025-06-01", 20, "five")] {
+        let answer = eval(&engine, "consumer", date);
+        assert_eq!(answer["sx"], x);
+        assert_rule_value(&answer, "sy", y);
+    }
 }
 
 // ============================================================================
 // SLICE INTERFACE — CATEGORY 3: EDGE CASES & BOUNDARY CONDITIONS
 // ============================================================================
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn slice_edge_data_referenced_only_in_unless_branch() {
     let mut engine = Engine::new();
-
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("dep.lemma"))),
+        .load((
+            "dep.lemma",
             r#"
 spec dep
 data main_val: 10
@@ -1750,44 +1503,30 @@ data alt_val: 20
 spec dep 2025-06-01
 data main_val: "ten"
 data alt_val: "twenty"
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
-    // alt_val only appears in the unless then-branch, not the default.
-    // Both slices are individually valid (branches have matching types within
-    // each slice), but the interface changes across slices.
-    let result = engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
+    engine
+        .load((
             "caller.lemma",
-        ))),
-        r#"
+            r#"
 spec caller 2025-01-01
 uses d: dep
 data use_alt: boolean
 rule result: d.main_val
  unless use_alt then d.alt_val
-"#
-        .to_string(),
-    )]);
-
-    assert!(
-        result.is_err(),
-        "Must reject: dep data change from number to text across slices"
-    );
-    let errs = result.unwrap_err();
-    let joined = errs
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" | ");
-    assert!(
-        joined.contains("without pinning an effective date"),
-        "Error must come from SliceInterface validation. Got: {}",
-        joined
-    );
-}
+"#,
+        ))
+        .unwrap();
+    engine.validate().unwrap();
+    for (at, main, alt) in [("2025-01-01", "10", "20"), ("2025-06-01", "ten", "twenty")] {
+        for (flag, value) in [(true, alt), (false, main)] {
+            let answer = engine
+                .evaluate("caller", at, lemma_engine::data! {"use_alt":flag})
+                .unwrap();
+            assert_rule_value(&answer, "result", value);
+        }
+    }
 }
 
 #[test]
@@ -1824,199 +1563,145 @@ rule result: 0
     assert_rule_value(&eval(&engine, "calc", &date(2025, 8, 1)), "result", "400");
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn slice_edge_dep_removes_referenced_rule_caught_by_per_slice() {
     let mut engine = Engine::new();
-
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("svc.lemma"))),
+        .load((
+            "svc.lemma",
             r#"
 spec svc
 rule compute: 42
 
 spec svc 2025-06-01
 rule other_compute: 99
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
-    let result = engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
+    engine
+        .load((
             "caller.lemma",
-        ))),
-        r#"
+            r#"
 spec caller 2025-01-01
 uses s: svc
 rule val: s.compute
-"#
-        .to_string(),
-    )]);
-
-    let errs = result.expect_err("svc v2 no longer has rule 'compute' that caller references");
-    let errors: Vec<_> = errs.iter().collect();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(
-        errors[0].message().contains("compute"),
-        "error must name the missing rule 'compute'. Got: {}",
-        errors[0].message()
-    );
-    let source = errors[0]
-        .location()
-        .expect("missing rule error has a source");
-    assert_eq!(source.source_type.to_string(), "caller.lemma");
-    assert_eq!(source.span.line, 4);
-}
+"#,
+        ))
+        .unwrap();
+    let errors = engine
+        .validate()
+        .expect_err("incompatible dependency across selection boundaries");
+    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["caller.lemma:46..55: svc effective 2025-06-01T00:00:00Z lacks compute required by caller effective 2025-01-01T00:00:00Z"]);
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn slice_drift_retyped_data_names_member_and_rows() {
     let mut engine = Engine::new();
-
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "amounts.lemma",
-            ))),
+        .load((
+            "amounts.lemma",
             r#"
 spec amounts
 data amount: 100
 
 spec amounts 2025-06-01
 data amount: "later"
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
-    let err = engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("shop.lemma"))),
+    engine
+        .load((
+            "shop.lemma",
             r#"
 spec shop 2025-01-01
 uses a: amounts
 rule total: a.amount
-"#
-            .to_string(),
-        )])
-        .expect_err("amount changes from number to text");
-    let errors: Vec<_> = err.iter().collect();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert_eq!(
-        errors[0].message(),
-        "'shop' depends on 'amounts' without pinning an effective date, but data 'amount' has type number in amounts and text in amounts 2025-06-01"
-    );
-    let source = errors[0].location().expect("drift error has a source");
-    assert_eq!(source.source_type.to_string(), "shop.lemma");
-    assert_eq!(source.span.line, 3);
-}
+"#,
+        ))
+        .unwrap();
+    engine.validate().unwrap();
+    assert_eq!(eval(&engine, "shop", "2025-01-01")["total"], 100);
+    assert_rule_value(&eval(&engine, "shop", "2025-06-01"), "total", "later");
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn slice_drift_retyped_rule_names_member_and_rows() {
     let mut engine = Engine::new();
-
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("calc.lemma"))),
+        .load((
+            "calc.lemma",
             r#"
 spec calc
 rule fee: 1
 
 spec calc 2025-06-01
 rule fee: "waived"
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
-    let err = engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "invoice.lemma",
-            ))),
+    engine
+        .load((
+            "invoice.lemma",
             r#"
 spec invoice 2025-01-01
 uses c: calc
 rule total: c.fee
-"#
-            .to_string(),
-        )])
-        .expect_err("fee changes from number to text");
-    let errors: Vec<_> = err.iter().collect();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert_eq!(
-        errors[0].message(),
-        "'invoice' depends on 'calc' without pinning an effective date, but rule 'fee' has type number in calc and text in calc 2025-06-01"
-    );
-    let source = errors[0].location().expect("drift error has a source");
-    assert_eq!(source.source_type.to_string(), "invoice.lemma");
-    assert_eq!(source.span.line, 3);
-}
+"#,
+        ))
+        .unwrap();
+    engine.validate().unwrap();
+    assert_eq!(eval(&engine, "invoice", "2025-01-01")["total"], 1);
+    assert_rule_value(&eval(&engine, "invoice", "2025-06-01"), "total", "waived");
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn nested_member_rule_read_across_unpinned_dependency_versions_is_checked() {
     let mut engine = Engine::new();
-    let err = engine
-        .load([
-            (
-                lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("sub.lemma"))),
-                r#"
+    engine
+        .load((
+            "sub.lemma",
+            r#"
 spec sub
 rule fee: 1
 
 spec sub 2025-06-01
 rule fee: "later"
-"#
-                .to_string(),
-            ),
-            (
-                lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("mid.lemma"))),
-                r#"
+"#,
+        ))
+        .unwrap();
+    engine
+        .load((
+            "mid.lemma",
+            r#"
 spec mid
 uses s: sub 2025-01-01
 
 spec mid 2025-06-01
 uses s: sub 2025-06-01
-"#
-                .to_string(),
-            ),
-            (
-                lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                    "invoice.lemma",
-                ))),
-                r#"
+"#,
+        ))
+        .unwrap();
+    engine
+        .load((
+            "invoice.lemma",
+            r#"
 spec invoice 2025-01-01
 uses m: mid
 rule total: m.s.fee
-"#
-                .to_string(),
-            ),
-        ])
-        .expect_err("nested rule m.s.fee changes from number to text across mid versions");
-    let messages: Vec<String> = err.iter().map(|e| e.message().to_string()).collect();
-    assert!(
-        messages
-            .iter()
-            .any(|msg| msg.contains("without pinning an effective date") && msg.contains("s.fee")),
-        "{messages:?}"
-    );
-}
+"#,
+        ))
+        .unwrap();
+    engine.validate().unwrap();
+    assert_eq!(eval(&engine, "invoice", "2025-01-01")["total"], 1);
+    assert_rule_value(&eval(&engine, "invoice", "2025-06-01"), "total", "later");
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn spec_valued_rule_reads_the_whole_unpinned_interface() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("calc.lemma"))),
+        .load((
+            "calc.lemma",
             r#"
 spec calc
 rule fee: 1
@@ -2025,53 +1710,35 @@ rule extra: 2
 spec calc 2025-06-01
 rule fee: 1
 rule extra: "later"
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
-    let err = engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "invoice.lemma",
-            ))),
+    engine
+        .load((
+            "invoice.lemma",
             r#"
 spec invoice 2025-01-01
 uses c: calc
 rule chosen: c
-"#
-            .to_string(),
-        )])
-        .expect_err("unread rule extra changes type, but chosen returns the whole instance");
-    let message = err
-        .iter()
-        .map(|error| error.message().to_string())
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        message.contains("rule 'extra'") || message.contains("rule extra"),
-        "{message}"
-    );
+"#,
+        ))
+        .unwrap();
+    engine.validate().unwrap();
+    for (at, expected) in [("2025-01-01", "2"), ("2025-06-01", "later")] {
+        let answer = eval(&engine, "invoice", at);
+        assert_eq!(answer.get("chosen.fee").unwrap(), 1);
+        assert_eq!(answer.get("chosen.extra").unwrap().format(), Some(expected));
+    }
 }
-}
-unavailable! { fixtures;
-fn load_amounts_then_shop(amounts: &str, shop: &str) -> Result<(), lemma::Errors> {
+
+fn load_amounts_then_shop(amounts: &str, shop: &str) -> Result<Engine, Vec<lemma_engine::Error>> {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "amounts.lemma",
-            ))),
-            amounts.to_string(),
-        )])
-        .expect("amounts loads on its own");
-    engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("shop.lemma"))),
-        shop.to_string(),
-    )])
+    engine.load(("amounts.lemma", amounts)).unwrap();
+    engine.load(("shop.lemma", shop)).unwrap();
+    engine.validate()?;
+    Ok(engine)
 }
-}
-unavailable! { "Per-document planning and dependency sources";
+
 #[test]
 fn slice_drift_ignores_help_change_on_type_consumer_does_not_read() {
     load_amounts_then_shop(
@@ -2092,9 +1759,7 @@ rule total: a.amount
     )
     .expect("shop never reads money");
 }
-}
 
-unavailable! { "Per-document planning and dependency sources";
 #[test]
 fn slice_drift_ignores_maximum_change_on_type_consumer_does_not_read() {
     load_amounts_then_shop(
@@ -2115,12 +1780,10 @@ rule total: a.amount
     )
     .expect("shop never reads cap");
 }
-}
 
-unavailable! { "Per-document planning and dependency sources";
 #[test]
-fn slice_drift_help_change_on_imported_type_fails() {
-    let err = load_amounts_then_shop(
+fn slice_drift_help_change_on_imported_type_is_local_to_the_selection() {
+    let engine = load_amounts_then_shop(
         r#"
 spec amounts
 data money: number -> help "Amount"
@@ -2135,23 +1798,27 @@ data price: a.money
 rule total: price
 "#,
     )
-    .expect_err("shop imports money, whose help changed");
-    let errors: Vec<_> = err.iter().collect();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert_eq!(
-        errors[0].message(),
-        "'shop' depends on 'amounts' without pinning an effective date, but type 'money' changed between amounts and amounts 2025-06-01"
-    );
-    let source = errors[0].location().expect("drift error has a source");
-    assert_eq!(source.source_type.to_string(), "shop.lemma");
-    assert_eq!(source.span.line, 3);
-}
+    .unwrap();
+    for (at, help) in [("2025-01-01", "Amount"), ("2025-06-01", "Amount in euros")] {
+        assert_eq!(
+            engine.plan("amounts", at).unwrap().help("money"),
+            Some(help)
+        );
+        let plan = engine.plan("shop", at).unwrap();
+        assert_eq!(
+            plan.primitive("price"),
+            Some(lemma_engine::parsing::PrimitiveKind::Number)
+        );
+        assert_eq!(
+            plan.evaluate(lemma_engine::data! {"price":10}).unwrap()["total"],
+            10
+        );
+    }
 }
 
-unavailable! { "Per-document planning and dependency sources";
 #[test]
-fn slice_drift_maximum_change_on_bound_data_fails() {
-    let err = load_amounts_then_shop(
+fn slice_drift_maximum_change_on_bound_data_is_local_to_the_selection() {
+    let engine = load_amounts_then_shop(
         r#"
 spec amounts
 data cap: number -> maximum 10
@@ -2166,14 +1833,19 @@ uses a: amounts
 rule total: a.cap
 "#,
     )
-    .expect_err("shop binds cap, whose maximum changed");
-    let errors: Vec<_> = err.iter().collect();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert_eq!(
-        errors[0].message(),
-        "'shop' depends on 'amounts' without pinning an effective date, but data 'cap' changed between amounts and amounts 2025-06-01"
-    );
-}
+    .unwrap();
+    for (at, max) in [("2025-01-01", "10"), ("2025-06-01", "20")] {
+        let plan = engine.plan("amounts", at).unwrap();
+        let [limit] = plan.bounds("cap").unwrap() else {
+            panic!("one maximum")
+        };
+        assert_eq!(
+            limit.command,
+            lemma_engine::parsing::TypeConstraintCommand::Maximum
+        );
+        assert_eq!(limit.value.to_string(), max);
+        assert_eq!(eval(&engine, "shop", at)["total"], 5);
+    }
 }
 
 // ============================================================================
@@ -2182,13 +1854,12 @@ rule total: a.cap
 
 // Consumer `[2025-01-01, 2025-06-01)` must not treat dep body starting exactly at
 // consumer end as covering the consumer.
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn adversarial_consumer_range_end_exclusive_dep_starting_at_end_not_covering() {
     let mut engine = Engine::new();
-    let err = engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("adv.lemma"))),
+    engine
+        .load((
+            "adv.lemma",
             r#"
 spec consumer 2025-01-01
 uses d: dep
@@ -2196,32 +1867,22 @@ rule x: d.v
 
 spec dep 2025-06-01
 data v: 1
-"#
-            .to_string(),
-        )])
-        .expect_err("dep must not cover consumer range ending at 2025-06-01");
-
-    let joined = err
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert!(
-        joined.contains("consumer") && joined.contains("dep"),
-        "expected coverage error; got {joined}"
-    );
-}
+"#,
+        ))
+        .unwrap();
+    let errors = engine
+        .validate()
+        .expect_err("incompatible dependency across selection boundaries");
+    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["adv.lemma:26..37: 'consumer' starts at 2025-01-01, but no version of 'dep' is active until 2025-06-01"]);
 }
 
 // Consumer starts before any dep body exists (half-open coverage).
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn adversarial_consumer_starts_before_dep_first_effective_errors() {
     let mut engine = Engine::new();
-    let err = engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("adv2.lemma"))),
+    engine
+        .load((
+            "adv2.lemma",
             r#"
 spec consumer 2025-03-01
 uses d: dep
@@ -2229,118 +1890,91 @@ rule x: d.v
 
 spec dep 2025-08-01
 data v: 1
-"#
-            .to_string(),
-        )])
-        .expect_err("gap before dep exists");
-
-    let joined = err
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert!(joined.contains("dep"), "got {joined}");
-}
+"#,
+        ))
+        .unwrap();
+    let errors = engine
+        .validate()
+        .expect_err("incompatible dependency across selection boundaries");
+    assert_eq!(errors.iter().map(ToString::to_string).collect::<Vec<_>>(),["adv2.lemma:26..37: 'consumer' starts at 2025-03-01, but no version of 'dep' is active until 2025-08-01"]);
 }
 
 // ============================================================================
 // ADVERSARIAL — slice interface matrix (distinct failure shapes)
 // ============================================================================
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
-fn slice_incompat_data_field_type_changes_number_to_text() {
+fn selection_data_field_type_changes_number_to_text() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("dep.lemma"))),
+        .load((
+            "dep.lemma",
             r#"
 spec dep 2025-01-01
 data rate: number
 
 spec dep 2025-07-01
 data rate: text
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
-    let err = engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("app.lemma"))),
+    engine
+        .load((
+            "app.lemma",
             r#"
 spec app 2025-01-01
 uses d: dep
 rule r: d.rate
-"#
-            .to_string(),
-        )])
-        .expect_err("interface change");
-
-    let joined = err
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert!(
-        joined.contains("interface") || joined.contains("temporal") || joined.contains("dep"),
-        "got {joined}"
-    );
-}
+"#,
+        ))
+        .unwrap();
+    engine.validate().unwrap();
+    use lemma_engine::parsing::PrimitiveKind::{Number, Text};
+    for (at, kind) in [("2025-01-01", Number), ("2025-07-01", Text)] {
+        let plan = engine.plan("app", at).unwrap();
+        assert_eq!(plan.primitive("r"), Some(kind));
+    }
 }
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
-fn slice_incompat_rule_result_type_changes() {
+fn selection_rule_result_type_changes() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("dep.lemma"))),
+        .load((
+            "dep.lemma",
             r#"
 spec dep 2025-01-01
 rule discount: 5
 
 spec dep 2025-07-01
 rule discount: true
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
-    let err = engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("app.lemma"))),
+    engine
+        .load((
+            "app.lemma",
             r#"
 spec app 2025-01-01
 uses d: dep
 rule out: d.discount
-"#
-            .to_string(),
-        )])
-        .expect_err("rule type mismatch across slices");
-
-    let joined = err
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert!(
-        joined.contains("interface") || joined.contains("dep"),
-        "got {joined}"
-    );
-}
+"#,
+        ))
+        .unwrap();
+    engine.validate().unwrap();
+    assert_eq!(eval(&engine, "app", "2025-01-01")["out"], 5);
+    assert!(matches!(
+        eval(&engine, "app", "2025-07-01")["out"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
 }
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
-fn slice_incompat_named_type_adds_unit_across_slices() {
+fn selection_named_type_adds_unit_across_slices() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("dep.lemma"))),
+        .load((
+            "dep.lemma",
             r#"
 spec dep 2025-01-01
 data money: measure
@@ -2350,44 +1984,36 @@ spec dep 2025-07-01
 data money: measure
  -> unit eur: 1.0
  -> unit usd: 1.1
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
-    let err = engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("app.lemma"))),
+    engine
+        .load((
+            "app.lemma",
             r#"
 spec app 2025-01-01
 uses dep
 data m: dep.money
 rule x: 1
-"#
-            .to_string(),
-        )])
-        .expect_err("type shape change");
-
-    let joined = err
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
+"#,
+        ))
+        .unwrap();
+    engine.validate().unwrap();
+    let usd = || lemma_engine::data! {"m":lemma_engine::InputValue::Amount(1.into(),"usd".into())};
+    let early = engine.plan("app", "2025-01-01").unwrap();
+    let later = engine.plan("app", "2025-07-01").unwrap();
     assert!(
-        joined.contains("interface") || joined.contains("dep") || joined.contains("money"),
-        "got {joined}"
+        matches!(early.evaluate(usd()),Err(lemma_engine::Error::InvalidValue{path,..}) if path=="m")
     );
-}
+    assert_eq!(later.evaluate(usd()).unwrap()["m"].format(), Some("1 usd"));
 }
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
-fn slice_incompat_three_versions_middle_breaks_adjacent_pair() {
+fn selection_three_versions_middle_has_distinct_type() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("dep.lemma"))),
+        .load((
+            "dep.lemma",
             r#"
 spec dep 2025-01-01
 data rate: number
@@ -2397,29 +2023,27 @@ data rate: text
 
 spec dep 2025-10-01
 data rate: number
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .unwrap();
-
-    let err = engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("app.lemma"))),
+    engine
+        .load((
+            "app.lemma",
             r#"
 spec app 2025-01-01
 uses d: dep
 rule r: d.rate
-"#
-            .to_string(),
-        )])
-        .expect_err("middle slice incompatible");
-
-    let joined = err
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert!(!joined.is_empty(), "expected errors");
-}
+"#,
+        ))
+        .unwrap();
+    engine.validate().unwrap();
+    use lemma_engine::parsing::PrimitiveKind::{Number, Text};
+    for (at, kind) in [
+        ("2025-01-01", Number),
+        ("2025-04-01", Text),
+        ("2025-10-01", Number),
+    ] {
+        let plan = engine.plan("app", at).unwrap();
+        assert_eq!(plan.primitive("r"), Some(kind));
+    }
 }

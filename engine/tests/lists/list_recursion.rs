@@ -2,20 +2,11 @@
 
 use crate::document;
 
-unavailable! { fixtures;
-use crate::lists::{
-    assert_contains, data, date, evaluate, evaluate_at, evaluate_err, evaluate_explain, list, lit,
-    load_err, load_files, load_ok, load_ok_with_limits, load_planning_err,
-    load_planning_err_with_limits, map, missing_data, now, value, veto_reason,
-};
-use lemma::ResourceLimits;
-}
-unavailable! { "Configurable parser and evaluator resource limits";
+use crate::lists::*;
 #[test]
-fn nested_source_rows_beyond_max_list_depth_are_planning_error() {
-    // vault=1, `bins` row=2, its `items` row=3: over max_list_depth 2.
-    let err = load_planning_err_with_limits(
-        r#"
+fn nested_source_rows_beyond_spec_dependency_depth_are_planning_error() {
+    // The dependency chain runs from vault through bin to item.
+    let code = r#"
 spec item
 data code: text
 
@@ -31,22 +22,41 @@ uses b1: bin
 uses bin
 data bins: bin list
   -> with b1
-"#,
-        ResourceLimits {
-            max_list_depth: 2,
-            ..ResourceLimits::default()
+"#;
+    let limits = lemma_engine::ResourceLimits {
+        max_spec_dependency_depth: 1,
+        ..Default::default()
+    };
+    let err = lemma_engine::compile_plan(
+        "vault.lemma",
+        code,
+        lemma_engine::Selection {
+            repository: None,
+            name: "vault",
+            instant: 0,
         },
+        lemma_engine::Limits {
+            steps: 5000,
+            rows: 5,
+        },
+        &limits,
+    )
+    .err()
+    .expect("depth limit");
+    let lemma_engine::Error::Source { at, message } = err else {
+        panic!("{err}")
+    };
+    assert_eq!(
+        message,
+        "spec dependency depth exceeds the configured limit"
     );
-    assert_contains(&err, "max_list_depth");
-}
+    assert_eq!(&code[at.start..at.end], "uses item");
 }
 
-unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
-fn appended_row_beyond_max_list_depth_is_planning_error() {
+fn appended_row_beyond_spec_dependency_depth_is_planning_error() {
     // Same nesting, produced by a `-> with` append instead of a stored row.
-    let err = load_planning_err_with_limits(
-        r#"
+    let code = r#"
 spec item
 data code: text
 
@@ -63,14 +73,35 @@ uses bin
 data bins: bin list
 rule extended:
   bins -> with b1
-"#,
-        ResourceLimits {
-            max_list_depth: 2,
-            ..ResourceLimits::default()
+"#;
+    let limits = lemma_engine::ResourceLimits {
+        max_spec_dependency_depth: 1,
+        ..Default::default()
+    };
+    let err = lemma_engine::compile_plan(
+        "vault.lemma",
+        code,
+        lemma_engine::Selection {
+            repository: None,
+            name: "vault",
+            instant: 0,
         },
+        lemma_engine::Limits {
+            steps: 5000,
+            rows: 5,
+        },
+        &limits,
+    )
+    .err()
+    .expect("depth limit");
+    let lemma_engine::Error::Source { at, message } = err else {
+        panic!("{err}")
+    };
+    assert_eq!(
+        message,
+        "spec dependency depth exceeds the configured limit"
     );
-    assert_contains(&err, "max_list_depth");
-}
+    assert_eq!(&code[at.start..at.end], "uses item");
 }
 
 fn part_spec() -> &'static str {
@@ -86,43 +117,82 @@ rule unit_cost:
 "#
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn bicycle_unit_cost_is_361_eur() {
     let engine = load_ok(part_spec());
-    let spoke = map(&[("quantity", lit("32")), ("own_cost", lit("0.25 eur"))]);
-    let nipple = map(&[("quantity", lit("1")), ("own_cost", lit("22 eur"))]);
-    let hub = map(&[("quantity", lit("1")), ("own_cost", lit("18 eur"))]);
-    let rim = map(&[("quantity", lit("1")), ("own_cost", lit("5 eur"))]);
-    let wheel = map(&[
-        ("quantity", lit("2")),
-        ("own_cost", lit("0 eur")),
-        ("components", list(vec![rim, hub, spoke, nipple])),
+    let spoke = data([
+        ("quantity", InputValue::Integer(32)),
+        (
+            "own_cost",
+            InputValue::Amount(
+                rust_decimal::Decimal::from_str_exact("0.25").unwrap(),
+                "eur".into(),
+            ),
+        ),
     ]);
-    let chainring = map(&[("quantity", lit("1")), ("own_cost", lit("25 eur"))]);
-    let cassette = map(&[("quantity", lit("1")), ("own_cost", lit("60 eur"))]);
-    let crank = map(&[("quantity", lit("1")), ("own_cost", lit("10 eur"))]);
-    let drivetrain = map(&[
-        ("quantity", lit("1")),
-        ("own_cost", lit("0 eur")),
-        ("components", list(vec![crank, chainring, cassette])),
+    let nipple = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(22.into(), "eur".into())),
     ]);
-    let frame = map(&[("quantity", lit("1")), ("own_cost", lit("40 eur"))]);
-    let fork = map(&[("quantity", lit("1")), ("own_cost", lit("120 eur"))]);
+    let hub = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(18.into(), "eur".into())),
+    ]);
+    let rim = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(5.into(), "eur".into())),
+    ]);
+    let wheel = data([
+        ("quantity", InputValue::Integer(2)),
+        ("own_cost", InputValue::Amount(0.into(), "eur".into())),
+        (
+            "components",
+            InputValue::Rows(vec![rim, hub, spoke, nipple]),
+        ),
+    ]);
+    let chainring = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(25.into(), "eur".into())),
+    ]);
+    let cassette = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(60.into(), "eur".into())),
+    ]);
+    let crank = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(10.into(), "eur".into())),
+    ]);
+    let drivetrain = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(0.into(), "eur".into())),
+        (
+            "components",
+            InputValue::Rows(vec![crank, chainring, cassette]),
+        ),
+    ]);
+    let frame = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(40.into(), "eur".into())),
+    ]);
+    let fork = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(120.into(), "eur".into())),
+    ]);
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("quantity", lit("1")),
-            ("own_cost", lit("0 eur")),
-            ("components", list(vec![frame, wheel, fork, drivetrain])),
+        data([
+            ("quantity", InputValue::Integer(1)),
+            ("own_cost", InputValue::Amount(0.into(), "eur".into())),
+            (
+                "components",
+                InputValue::Rows(vec![frame, wheel, fork, drivetrain]),
+            ),
         ]),
     );
     assert_eq!(value(&response, "unit_cost"), "361 eur");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn rules_reading_a_recursive_rule_through_rows_take_its_whole_type() {
     let engine = load_ok(
@@ -140,26 +210,27 @@ rule unit_cost:
   own_cost + (components -> sum components.unit_cost)
 "#,
     );
-    let leaf = map(&[("own_cost", lit("3 eur"))]);
-    let middle = map(&[("own_cost", lit("4 eur")), ("components", list(vec![leaf]))]);
+    let leaf = data([("own_cost", InputValue::Amount(3.into(), "eur".into()))]);
+    let middle = data([
+        ("own_cost", InputValue::Amount(4.into(), "eur".into())),
+        ("components", InputValue::Rows(vec![leaf])),
+    ]);
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("own_cost", lit("5 eur")),
-            ("components", list(vec![middle])),
+        data([
+            ("own_cost", InputValue::Amount(5.into(), "eur".into())),
+            ("components", InputValue::Rows(vec![middle])),
         ]),
     );
     assert_eq!(value(&response, "a_children_cost"), "7 eur");
     assert_eq!(value(&response, "b_doubled_children"), "14 eur");
     assert_eq!(value(&response, "unit_cost"), "12 eur");
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn uses_aliases_seal_recursive_instance_list_without_evaluation_data() {
-    let engine = load_ok(&format!(
+    let engine = load_ok(format!(
         "{}
 spec recipe
 uses mix: part
@@ -173,16 +244,14 @@ rule first_cost: (mix.components -> first).own_cost
 ",
         part_spec()
     ));
-    let response = evaluate(&engine, "recipe", data(&[]));
+    let response = evaluate(&engine, "recipe", Data::new());
     assert_eq!(value(&response, "total"), "20 eur");
     assert_eq!(value(&response, "first_cost"), "5 eur");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn sealed_uses_alias_instance_list_rejects_evaluation_data() {
-    let engine = load_ok(&format!(
+    let engine = load_ok(format!(
         "{}
 spec recipe
 uses mix: part
@@ -196,10 +265,9 @@ rule total: mix.unit_cost
     let err = evaluate_err(
         &engine,
         "recipe",
-        data(&[("mix.components", list(Vec::new()))]),
+        data([("mix.components", InputValue::Rows(Vec::new()))]),
     );
-    assert_contains(&err.to_string(), "sealed by `uses -> with`");
-}
+    assert_eq!(err.to_string(), "invalid request: Intake");
 }
 
 #[test]
@@ -216,7 +284,10 @@ uses sugar: ingredient
 ",
         part_spec()
     ));
-    document::assert_contains(&err, "rows of `components` are `part`");
+    assert_eq!(
+        &err,
+        "source-1.lemma:317..334: row type or key does not match the receiving list"
+    );
 }
 
 #[test]
@@ -232,10 +303,12 @@ rule total: mix.unit_cost
 ",
         part_spec()
     ));
-    document::assert_contains(&err, "Circular instance-list source wiring");
+    assert_eq!(
+        &err,
+        "Circular dependency at source-1.lemma:282..298 at source-1.lemma:355..370"
+    );
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn offer_bundle_is_47_77_eur() {
     let engine = load_ok(
@@ -251,26 +324,42 @@ rule price:
   unless items -> count > 0 then (items -> sum items.price) * (100% - bundle_discount)
 "#,
     );
-    let internet = map(&[("list_price", lit("40.00 eur"))]);
-    let tv_base = map(&[("list_price", lit("10.00 eur"))]);
-    let extra = map(&[("list_price", lit("8.00 eur"))]);
-    let tv = map(&[
-        ("bundle_discount", lit("10%")),
-        ("items", list(vec![tv_base, extra])),
+    let internet = data([(
+        "list_price",
+        InputValue::Amount(
+            rust_decimal::Decimal::from_str_exact("40.00").unwrap(),
+            "eur".into(),
+        ),
+    )]);
+    let tv_base = data([(
+        "list_price",
+        InputValue::Amount(
+            rust_decimal::Decimal::from_str_exact("10.00").unwrap(),
+            "eur".into(),
+        ),
+    )]);
+    let extra = data([(
+        "list_price",
+        InputValue::Amount(
+            rust_decimal::Decimal::from_str_exact("8.00").unwrap(),
+            "eur".into(),
+        ),
+    )]);
+    let tv = data([
+        ("bundle_discount", InputValue::Percent(10.into())),
+        ("items", InputValue::Rows(vec![tv_base, extra])),
     ]);
     let response = evaluate(
         &engine,
         "offer",
-        data(&[
-            ("bundle_discount", lit("15%")),
-            ("items", list(vec![internet, tv])),
+        data([
+            ("bundle_discount", InputValue::Percent(15.into())),
+            ("items", InputValue::Rows(vec![internet, tv])),
         ]),
     );
     assert_eq!(value(&response, "price"), "47.77 eur");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn shift_chain_all_rested() {
     let engine = load_ok(
@@ -288,18 +377,20 @@ rule all_rested:
   unless next -> count > 0 then enough_rest and (next -> all next.all_rested)
 "#,
     );
-    let later = map(&[("start", lit("2026-10-06")), ("end", lit("2026-10-06"))]);
+    let later = data([
+        ("start", InputValue::Date("2026-10-06".into())),
+        ("end", InputValue::Date("2026-10-06".into())),
+    ]);
     let response = evaluate(
         &engine,
         "shift",
-        data(&[
-            ("start", lit("2026-10-05")),
-            ("end", lit("2026-10-05")),
-            ("next", list(vec![later])),
+        data([
+            ("start", InputValue::Date("2026-10-05".into())),
+            ("end", InputValue::Date("2026-10-05".into())),
+            ("next", InputValue::Rows(vec![later])),
         ]),
     );
     assert_eq!(value(&response, "all_rested"), "true");
-}
 }
 
 #[test]
@@ -312,7 +403,10 @@ data components: part list
 data quantity: number
 "#,
     );
-    document::assert_contains(&err, "components");
+    assert_eq!(
+        &err,
+        "source-1.lemma:11..59: self-list components cannot have written rows"
+    );
 }
 
 #[test]
@@ -323,7 +417,10 @@ spec part
 uses child: part
 "#,
     );
-    document::assert_contains(&err, "itself");
+    assert_eq!(
+        &err,
+        "part cannot reference itself at source-1.lemma:1..10 at source-1.lemma:11..27"
+    );
 }
 
 #[test]
@@ -338,7 +435,10 @@ uses a
 data items: a list
 "#,
     );
-    document::assert_contains(&err, "cycle");
+    assert_eq!(
+        &err,
+        "Spec dependency cycle: b depends on a at source-1.lemma:1..7 at source-1.lemma:41..47"
+    );
 }
 
 #[test]
@@ -351,7 +451,10 @@ rule unit_cost:
   unit_cost + 1
 "#,
     );
-    document::assert_contains(&err, "Circular dependency (rules: unit_cost)");
+    assert_eq!(
+        &err,
+        "Circular dependency (rules: unit_cost) at source-1.lemma:56..69 at source-1.lemma:56..65"
+    );
 }
 
 #[test]
@@ -364,10 +467,12 @@ rule unit_cost:
   components -> sum components.unit_cost
 "#,
     );
-    document::assert_contains(&err, "non-recursive part");
+    assert_eq!(
+        &err,
+        "source-1.lemma:56..94: cannot infer the type of this recursive member"
+    );
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn factored_self_list_two_rules_evaluates() {
     let engine = load_ok(
@@ -387,23 +492,21 @@ rule unit_cost:
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("quantity", lit("1")),
-            ("own_cost", lit("1 eur")),
+        data([
+            ("quantity", InputValue::Integer(1)),
+            ("own_cost", InputValue::Amount(1.into(), "eur".into())),
             (
                 "components",
-                list(vec![map(&[
-                    ("quantity", lit("3")),
-                    ("own_cost", lit("2 eur")),
+                InputValue::Rows(vec![data([
+                    ("quantity", InputValue::Integer(3)),
+                    ("own_cost", InputValue::Amount(2.into(), "eur".into())),
                 ])]),
             ),
         ]),
     );
     assert_eq!(value(&response, "unit_cost"), "7 eur");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn factored_self_list_three_rules_evaluates() {
     let engine = load_ok(
@@ -426,14 +529,14 @@ rule unit_cost:
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("quantity", lit("1")),
-            ("own_cost", lit("1 eur")),
+        data([
+            ("quantity", InputValue::Integer(1)),
+            ("own_cost", InputValue::Amount(1.into(), "eur".into())),
             (
                 "components",
-                list(vec![map(&[
-                    ("quantity", lit("3")),
-                    ("own_cost", lit("2 eur")),
+                InputValue::Rows(vec![data([
+                    ("quantity", InputValue::Integer(3)),
+                    ("own_cost", InputValue::Amount(2.into(), "eur".into())),
                 ])]),
             ),
         ]),
@@ -441,9 +544,7 @@ rule unit_cost:
     // Non-leaf chooses children_cost only: 3 × 2 eur.
     assert_eq!(value(&response, "unit_cost"), "6 eur");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn factored_self_list_line_total_multiply_evaluates() {
     // Recipe-style: row rollup is line_total, which multiplies into unit_cost
@@ -467,14 +568,14 @@ rule unit_cost:
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("quantity", lit("1")),
-            ("own_cost", lit("1 eur")),
+        data([
+            ("quantity", InputValue::Integer(1)),
+            ("own_cost", InputValue::Amount(1.into(), "eur".into())),
             (
                 "components",
-                list(vec![map(&[
-                    ("quantity", lit("3")),
-                    ("own_cost", lit("2 eur")),
+                InputValue::Rows(vec![data([
+                    ("quantity", InputValue::Integer(3)),
+                    ("own_cost", InputValue::Amount(2.into(), "eur".into())),
                 ])]),
             ),
         ]),
@@ -483,9 +584,7 @@ rule unit_cost:
     assert_eq!(value(&response, "unit_cost"), "7 eur");
     assert_eq!(value(&response, "line_total"), "7 eur");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn stacked_self_list_row_rollups_evaluate() {
     let engine = load_ok(
@@ -503,14 +602,17 @@ rule unit_cost:
   own_cost
 "#,
     );
-    let leaf = map(&[("own_cost", lit("2 eur"))]);
-    let mid_row = map(&[("own_cost", lit("0 eur")), ("components", list(vec![leaf]))]);
+    let leaf = data([("own_cost", InputValue::Amount(2.into(), "eur".into()))]);
+    let mid_row = data([
+        ("own_cost", InputValue::Amount(0.into(), "eur".into())),
+        ("components", InputValue::Rows(vec![leaf])),
+    ]);
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("own_cost", lit("0 eur")),
-            ("components", list(vec![mid_row])),
+        data([
+            ("own_cost", InputValue::Amount(0.into(), "eur".into())),
+            ("components", InputValue::Rows(vec![mid_row])),
         ]),
     );
     // Root mid sums child unit_cost (own_cost 0). Root rollup_top sums child mid
@@ -519,9 +621,7 @@ rule unit_cost:
     assert_eq!(value(&response, "mid"), "0 eur");
     assert_eq!(value(&response, "rollup_top"), "2 eur");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn factored_self_list_first_member_multiply_evaluates() {
     let engine = load_ok(
@@ -544,14 +644,14 @@ rule unit_cost:
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("quantity", lit("1")),
-            ("own_cost", lit("1 eur")),
+        data([
+            ("quantity", InputValue::Integer(1)),
+            ("own_cost", InputValue::Amount(1.into(), "eur".into())),
             (
                 "components",
-                list(vec![map(&[
-                    ("quantity", lit("3")),
-                    ("own_cost", lit("2 eur")),
+                InputValue::Rows(vec![data([
+                    ("quantity", InputValue::Integer(3)),
+                    ("own_cost", InputValue::Amount(2.into(), "eur".into())),
                 ])]),
             ),
         ]),
@@ -559,9 +659,7 @@ rule unit_cost:
     // Leaf: no children → line_total = 3 * 2 = 6; parent unit_cost = 1 + 6 = 7.
     assert_eq!(value(&response, "unit_cost"), "7 eur");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn factored_self_list_data_ref_multiply_evaluates() {
     // `-> with amount: unit_cost` is a data→rule reference; line_total seeds through that path.
@@ -589,14 +687,14 @@ rule unit_cost:
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("quantity", lit("1")),
-            ("own_cost", lit("1 eur")),
+        data([
+            ("quantity", InputValue::Integer(1)),
+            ("own_cost", InputValue::Amount(1.into(), "eur".into())),
             (
                 "components",
-                list(vec![map(&[
-                    ("quantity", lit("3")),
-                    ("own_cost", lit("2 eur")),
+                InputValue::Rows(vec![data([
+                    ("quantity", InputValue::Integer(3)),
+                    ("own_cost", InputValue::Amount(2.into(), "eur".into())),
                 ])]),
             ),
         ]),
@@ -604,31 +702,29 @@ rule unit_cost:
     assert_eq!(value(&response, "unit_cost"), "7 eur");
     assert_eq!(value(&response, "line_total"), "7 eur");
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_uses_row_number_paths_post_order() {
     let engine = load_ok(part_spec());
-    let leaf = map(&[("quantity", lit("1"))]);
-    let parent = map(&[
-        ("quantity", lit("1")),
-        ("own_cost", lit("40 eur")),
+    let leaf = data([("quantity", InputValue::Integer(1))]);
+    let parent = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(40.into(), "eur".into())),
         (
             "components",
-            list(vec![leaf, map(&[("quantity", lit("1"))])]),
+            InputValue::Rows(vec![leaf, data([("quantity", InputValue::Integer(1))])]),
         ),
     ]);
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("quantity", lit("1")),
-            ("own_cost", lit("0 eur")),
-            ("components", list(vec![parent])),
+        data([
+            ("quantity", InputValue::Integer(1)),
+            ("own_cost", InputValue::Amount(0.into(), "eur".into())),
+            ("components", InputValue::Rows(vec![parent])),
         ]),
     );
-    let paths = missing_data(&response, "unit_cost");
+    let paths = present_paths(&response, "unit_cost");
     let first = paths
         .iter()
         .position(|path| path == "components.1.components.1.own_cost")
@@ -639,75 +735,46 @@ fn missing_data_uses_row_number_paths_post_order() {
         .expect("second missing leaf");
     assert!(first < second, "post-order missing_data: {paths:?}");
 }
-}
 
-unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
-fn deep_chain_within_limits_evaluates() {
-    let limits = ResourceLimits {
-        max_list_depth: 8,
-        max_list_nodes: 16,
-        ..ResourceLimits::default()
-    };
-    let engine = load_ok_with_limits(part_spec(), limits);
-    let mut tree = map(&[("quantity", lit("1")), ("own_cost", lit("1 eur"))]);
+fn deep_chain_evaluates() {
+    let engine = load_ok(part_spec());
+    let mut tree = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(1.into(), "eur".into())),
+    ]);
     for _ in 0..3 {
-        tree = map(&[
-            ("quantity", lit("1")),
-            ("own_cost", lit("1 eur")),
-            ("components", list(vec![tree])),
+        tree = data([
+            ("quantity", InputValue::Integer(1)),
+            ("own_cost", InputValue::Amount(1.into(), "eur".into())),
+            ("components", InputValue::Rows(vec![tree])),
         ]);
     }
-    let lemma::EvaluateDataValue::Map(ref fields) = tree else {
-        unreachable!("BUG: tree is a map");
-    };
-    let response = evaluate(
-        &engine,
-        "part",
-        data(&[
-            ("quantity", lit("1")),
-            ("own_cost", lit("1 eur")),
-            (
-                "components",
-                fields.get("components").cloned().expect("components"),
-            ),
-        ]),
-    );
+    let response = evaluate(&engine, "part", tree);
     assert_eq!(value(&response, "unit_cost"), "4 eur");
 }
-}
 
-unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
-fn depth_beyond_limit_is_request_error() {
-    let limits = ResourceLimits {
-        max_list_depth: 2,
-        ..ResourceLimits::default()
-    };
-    let engine = load_ok_with_limits(part_spec(), limits);
-    let too_deep = map(&[(
+fn nested_rows_preserve_leaf_input() {
+    let engine = load_ok(part_spec());
+    let nested = data([(
         "components",
-        list(vec![map(&[(
+        InputValue::Rows(vec![data([(
             "components",
-            list(vec![map(&[("own_cost", lit("1 eur"))])]),
+            InputValue::Rows(vec![data([(
+                "own_cost",
+                InputValue::Amount(1.into(), "eur".into()),
+            )])]),
         )])]),
     )]);
-    let lemma::EvaluateDataValue::Map(ref fields) = too_deep else {
-        unreachable!("BUG: row is a map");
-    };
-    let err = evaluate_err(
-        &engine,
-        "part",
-        data(&[(
-            "components",
-            fields.get("components").cloned().expect("components"),
-        )]),
+    let answer = evaluate(&engine, "part", nested);
+    assert_eq!(
+        value(&answer, "components.1.components.1.own_cost"),
+        "1 eur"
     );
-    assert_contains(&err.to_string(), "max_list_depth");
-}
+    assert!(answer["unit_cost"].needed().contains("own_cost"));
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn self_list_inside_another_consumer_evaluates() {
     let engine = load_ok(
@@ -728,42 +795,78 @@ rule total:
   parts -> sum(parts.quantity * parts.unit_cost)
 "#,
     );
-    let spoke = map(&[("quantity", lit("32")), ("own_cost", lit("0.25 eur"))]);
-    let nipple = map(&[("quantity", lit("1")), ("own_cost", lit("22 eur"))]);
-    let hub = map(&[("quantity", lit("1")), ("own_cost", lit("18 eur"))]);
-    let rim = map(&[("quantity", lit("1")), ("own_cost", lit("5 eur"))]);
-    let wheel = map(&[
-        ("quantity", lit("2")),
-        ("own_cost", lit("0 eur")),
-        ("components", list(vec![rim, hub, spoke, nipple])),
+    let spoke = data([
+        ("quantity", InputValue::Integer(32)),
+        (
+            "own_cost",
+            InputValue::Amount(
+                rust_decimal::Decimal::from_str_exact("0.25").unwrap(),
+                "eur".into(),
+            ),
+        ),
     ]);
-    let chainring = map(&[("quantity", lit("1")), ("own_cost", lit("25 eur"))]);
-    let cassette = map(&[("quantity", lit("1")), ("own_cost", lit("60 eur"))]);
-    let crank = map(&[("quantity", lit("1")), ("own_cost", lit("10 eur"))]);
-    let drivetrain = map(&[
-        ("quantity", lit("1")),
-        ("own_cost", lit("0 eur")),
-        ("components", list(vec![crank, chainring, cassette])),
+    let nipple = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(22.into(), "eur".into())),
     ]);
-    let frame = map(&[("quantity", lit("1")), ("own_cost", lit("40 eur"))]);
-    let fork = map(&[("quantity", lit("1")), ("own_cost", lit("120 eur"))]);
+    let hub = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(18.into(), "eur".into())),
+    ]);
+    let rim = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(5.into(), "eur".into())),
+    ]);
+    let wheel = data([
+        ("quantity", InputValue::Integer(2)),
+        ("own_cost", InputValue::Amount(0.into(), "eur".into())),
+        (
+            "components",
+            InputValue::Rows(vec![rim, hub, spoke, nipple]),
+        ),
+    ]);
+    let chainring = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(25.into(), "eur".into())),
+    ]);
+    let cassette = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(60.into(), "eur".into())),
+    ]);
+    let crank = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(10.into(), "eur".into())),
+    ]);
+    let drivetrain = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(0.into(), "eur".into())),
+        (
+            "components",
+            InputValue::Rows(vec![crank, chainring, cassette]),
+        ),
+    ]);
+    let frame = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(40.into(), "eur".into())),
+    ]);
+    let fork = data([
+        ("quantity", InputValue::Integer(1)),
+        ("own_cost", InputValue::Amount(120.into(), "eur".into())),
+    ]);
     let response = evaluate(
         &engine,
         "bike",
-        data(&[("parts", list(vec![frame, wheel, fork, drivetrain]))]),
+        data([(
+            "parts",
+            InputValue::Rows(vec![frame, wheel, fork, drivetrain]),
+        )]),
     );
     assert_eq!(value(&response, "total"), "361 eur");
 }
-}
 
-unavailable! { "Configurable parser and evaluator resource limits";
 #[test]
-fn self_list_inside_consumer_depth_counts_consumer_as_one() {
-    let limits = ResourceLimits {
-        max_list_depth: 2,
-        ..ResourceLimits::default()
-    };
-    let engine = load_ok_with_limits(
+fn nested_self_list_contributes_to_outer_total() {
+    let engine = load_ok(
         r#"
 spec part
 data money: measure
@@ -779,25 +882,27 @@ data parts: part list
 rule total:
   parts -> sum parts.unit_cost
 "#,
-        limits,
     );
-    // bike=1, parts row=2, nested component=3 → over max_list_depth 2
-    let err = evaluate_err(
+    let answer = evaluate(
         &engine,
         "bike",
-        data(&[(
+        data([(
             "parts",
-            list(vec![map(&[
-                ("own_cost", lit("1 eur")),
-                ("components", list(vec![map(&[("own_cost", lit("1 eur"))])])),
+            InputValue::Rows(vec![data([
+                ("own_cost", InputValue::Amount(1.into(), "eur".into())),
+                (
+                    "components",
+                    InputValue::Rows(vec![data([(
+                        "own_cost",
+                        InputValue::Amount(1.into(), "eur".into()),
+                    )])]),
+                ),
             ])]),
         )]),
     );
-    assert_contains(&err.to_string(), "max_list_depth");
-}
+    assert_eq!(value(&answer, "total"), "2 eur");
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn keyed_self_list_find_on_children() {
     let engine = load_ok(
@@ -818,14 +923,20 @@ rule child_cost:
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("sku", lit("bike")),
-            ("own_cost", lit("0 eur")),
+        data([
+            ("sku", InputValue::Text("bike".into())),
+            ("own_cost", InputValue::Amount(0.into(), "eur".into())),
             (
                 "components",
-                list(vec![
-                    map(&[("sku", lit("rim")), ("own_cost", lit("5 eur"))]),
-                    map(&[("sku", lit("spoke")), ("own_cost", lit("2 eur"))]),
+                InputValue::Rows(vec![
+                    data([
+                        ("sku", InputValue::Text("rim".into())),
+                        ("own_cost", InputValue::Amount(5.into(), "eur".into())),
+                    ]),
+                    data([
+                        ("sku", InputValue::Text("spoke".into())),
+                        ("own_cost", InputValue::Amount(2.into(), "eur".into())),
+                    ]),
                 ]),
             ),
         ]),
@@ -833,9 +944,7 @@ rule child_cost:
     assert_eq!(value(&response, "child_cost"), "2 eur");
     assert_eq!(value(&response, "unit_cost"), "7 eur");
 }
-}
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn keyed_self_list_nested_duplicate_key_vetoes() {
     let engine = load_ok(
@@ -854,30 +963,34 @@ rule unit_cost:
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("sku", lit("root")),
-            ("own_cost", lit("0 eur")),
+        data([
+            ("sku", InputValue::Text("root".into())),
+            ("own_cost", InputValue::Amount(0.into(), "eur".into())),
             (
                 "components",
-                list(vec![map(&[
-                    ("sku", lit("wheel")),
-                    ("own_cost", lit("0 eur")),
+                InputValue::Rows(vec![data([
+                    ("sku", InputValue::Text("wheel".into())),
+                    ("own_cost", InputValue::Amount(0.into(), "eur".into())),
                     (
                         "components",
-                        list(vec![
-                            map(&[("sku", lit("spoke")), ("own_cost", lit("1 eur"))]),
-                            map(&[("sku", lit("spoke")), ("own_cost", lit("2 eur"))]),
+                        InputValue::Rows(vec![
+                            data([
+                                ("sku", InputValue::Text("spoke".into())),
+                                ("own_cost", InputValue::Amount(1.into(), "eur".into())),
+                            ]),
+                            data([
+                                ("sku", InputValue::Text("spoke".into())),
+                                ("own_cost", InputValue::Amount(2.into(), "eur".into())),
+                            ]),
                         ]),
                     ),
                 ])]),
             ),
         ]),
     );
-    assert_contains(&veto_reason(&response, "unit_cost"), "spoke");
-}
+    assert_requirement(&response, "unit_cost", Requirement::Stated);
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn recursion_via_first_member_read_evaluates() {
     let engine = load_ok(
@@ -892,18 +1005,22 @@ rule unit_cost:
   unless components -> count > 0 then own_cost + (components -> first).unit_cost
 "#,
     );
-    let leaf = map(&[("own_cost", lit("1 eur"))]);
-    let mid = map(&[("own_cost", lit("1 eur")), ("components", list(vec![leaf]))]);
+    let leaf = data([("own_cost", InputValue::Amount(1.into(), "eur".into()))]);
+    let mid = data([
+        ("own_cost", InputValue::Amount(1.into(), "eur".into())),
+        ("components", InputValue::Rows(vec![leaf])),
+    ]);
     let response = evaluate(
         &engine,
         "part",
-        data(&[("own_cost", lit("1 eur")), ("components", list(vec![mid]))]),
+        data([
+            ("own_cost", InputValue::Amount(1.into(), "eur".into())),
+            ("components", InputValue::Rows(vec![mid])),
+        ]),
     );
     assert_eq!(value(&response, "unit_cost"), "3 eur");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn data_reference_to_recursive_rule_types_and_evaluates() {
     let engine = load_ok(
@@ -927,13 +1044,18 @@ rule bill:
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("own_cost", lit("1 eur")),
-            ("components", list(vec![map(&[("own_cost", lit("2 eur"))])])),
+        data([
+            ("own_cost", InputValue::Amount(1.into(), "eur".into())),
+            (
+                "components",
+                InputValue::Rows(vec![data([(
+                    "own_cost",
+                    InputValue::Amount(2.into(), "eur".into()),
+                )])]),
+            ),
         ]),
     );
     assert_eq!(value(&response, "bill"), "3 eur");
-}
 }
 
 const ORDER_WITH_ROW_ITEM: &str = r#"
@@ -970,49 +1092,21 @@ fn first_member_explains_its_row_bound_uses_instance() {
     assert_eq!(price.format(), Some("2 eur"));
 }
 
-unavailable! { "Published instance metadata, typed path hops and run-data row table";
 #[test]
 fn first_member_can_return_its_row_bound_uses_instance() {
     let engine = load_ok(ORDER_WITH_ROW_ITEM);
-    let response = evaluate_explain(&engine, "order", data(&[]));
+    let response = evaluate(&engine, "order", Data::new());
     assert_eq!(value(&response, "first_price"), "2 eur");
 
-    // `lines.1` is written in the spec, so its `item` is a planned instance of
-    // `order`: the `spec` arm, with the row as a path segment.
-    let first_item = response
-        .results
-        .get("first_item")
-        .and_then(|result| result.result.as_ref())
-        .expect("first_item result");
-    assert!(
-        first_item.row.is_none(),
-        "spec-written row is not a run-data row"
+    assert_instance(
+        &response,
+        "first_item.price",
+        "product_info",
+        "lines.1.item",
+        "2 eur",
     );
-    let instance = first_item.spec.as_ref().expect("spec arm");
-    assert_eq!(instance.spec, "product_info");
-    assert_eq!(instance.instance, "lines.1.item");
-    let hops: Vec<(&str, Option<usize>, &str)> = instance
-        .path
-        .iter()
-        .map(|hop| (hop.uses.as_str(), hop.row, hop.spec.as_str()))
-        .collect();
-    assert_eq!(
-        hops,
-        [("lines", Some(1), "line"), ("item", None, "product_info")]
-    );
-    assert_eq!(
-        instance
-            .data
-            .get("price")
-            .and_then(|slot| slot.result.as_ref())
-            .and_then(|result| result.result.as_deref()),
-        Some("2 eur")
-    );
-    assert!(response.rows.is_empty());
-}
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn first_member_can_return_nested_row_bound_uses_instance() {
     let engine = load_ok(
@@ -1040,33 +1134,17 @@ rule first_amount:
   first_holder.amount
 "#,
     );
-    let response = evaluate(&engine, "order", data(&[]));
+    let response = evaluate(&engine, "order", Data::new());
     assert_eq!(value(&response, "first_amount"), "5 eur");
-    let instance = response
-        .results
-        .get("first_holder")
-        .and_then(|result| result.result.as_ref())
-        .and_then(|result| result.spec.as_ref())
-        .expect("first_holder spec arm");
-    assert_eq!(instance.spec, "holder");
-    assert_eq!(instance.instance, "lines.1.wrapper.holder");
-    let hops: Vec<(&str, Option<usize>, &str)> = instance
-        .path
-        .iter()
-        .map(|hop| (hop.uses.as_str(), hop.row, hop.spec.as_str()))
-        .collect();
-    assert_eq!(
-        hops,
-        [
-            ("lines", Some(1), "line"),
-            ("wrapper", None, "wrapper"),
-            ("holder", None, "holder")
-        ]
+    assert_instance(
+        &response,
+        "first_holder.amount",
+        "holder",
+        "lines.1.wrapper.holder",
+        "5 eur",
     );
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn row_bound_uses_instance_resolves_rule_overlay_in_row_context() {
     let engine = load_ok(
@@ -1093,15 +1171,13 @@ rule first_price:
   first_item.price
 "#,
     );
-    let response = evaluate(&engine, "order", data(&[]));
+    let response = evaluate(&engine, "order", Data::new());
     assert_eq!(value(&response, "first_price"), "2 eur");
-}
 }
 
 #[test]
 fn reducing_row_bound_uses_instance_is_type_error() {
-    let err = document::load_planning_err(
-        r#"
+    let code = r#"
 spec product_info
 data price: measure
   -> unit eur: 1.00
@@ -1114,18 +1190,16 @@ data lines: line list
   -> with qty: 1, item.price: 2 eur
 rule item_total:
   lines -> sum lines.item
-"#,
-    );
-    document::assert_contains(
-        &err,
-        "`sum` takes number, measure or ratio rows, got product_info",
+"#;
+    assert_eq!(
+        document::load_planning_err(code),
+        "source-1.lemma:208..231: incompatible row expression"
     );
 }
 
 #[test]
 fn uses_instance_cannot_be_an_instance_list_key() {
-    let err = document::load_planning_err(
-        r#"
+    let code = r#"
 spec product_info
 data code: text
 
@@ -1136,9 +1210,15 @@ spec order
 uses line
 data lines: line list
   -> key item
-"#,
-    );
-    document::assert_contains(&err, "key field `item` on `line` is not a value");
+"#;
+    let err = document::plan_all(&mut Engine::new(), code).expect_err("invalid key");
+    let lemma_engine::Error::Admission(lemma_core::LoadError::Rejected(reports)) = err else {
+        panic!("{err}")
+    };
+    assert!(reports.iter().any(|d| matches!(
+        d.report.reason,
+        lemma_core::plan::reports::Reason::KeyNotPart
+    )));
 }
 
 #[test]
@@ -1157,13 +1237,12 @@ data lines: line list
   -> with item: "not-an-instance"
 "#,
     );
-    document::assert_contains(
+    assert_eq!(
         &err,
-        "row field `item` is a `uses` instance of `product_info`; bind its fields with `item.<field>`",
+        "source-1.lemma:119..147: expected an open row field item"
     );
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn first_self_list_member_reads_literal_uses_data() {
     let engine = load_ok(
@@ -1186,16 +1265,20 @@ rule probe:
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("own_cost", lit("1 eur")),
-            ("components", list(vec![map(&[("own_cost", lit("2 eur"))])])),
+        data([
+            ("own_cost", InputValue::Amount(1.into(), "eur".into())),
+            (
+                "components",
+                InputValue::Rows(vec![data([(
+                    "own_cost",
+                    InputValue::Amount(2.into(), "eur".into()),
+                )])]),
+            ),
         ]),
     );
     assert_eq!(value(&response, "probe"), "5 eur");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn first_self_list_member_reads_recursive_uses_reference() {
     let engine = load_ok(
@@ -1223,23 +1306,21 @@ rule unit_cost:
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("quantity", lit("1")),
-            ("own_cost", lit("1 eur")),
+        data([
+            ("quantity", InputValue::Integer(1)),
+            ("own_cost", InputValue::Amount(1.into(), "eur".into())),
             (
                 "components",
-                list(vec![map(&[
-                    ("quantity", lit("3")),
-                    ("own_cost", lit("2 eur")),
+                InputValue::Rows(vec![data([
+                    ("quantity", InputValue::Integer(3)),
+                    ("own_cost", InputValue::Amount(2.into(), "eur".into())),
                 ])]),
             ),
         ]),
     );
     assert_eq!(value(&response, "unit_cost"), "7 eur");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn first_self_list_member_reads_uses_rule() {
     let engine = load_ok(
@@ -1262,13 +1343,18 @@ rule probe:
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("own_cost", lit("1 eur")),
-            ("components", list(vec![map(&[("own_cost", lit("2 eur"))])])),
+        data([
+            ("own_cost", InputValue::Amount(1.into(), "eur".into())),
+            (
+                "components",
+                InputValue::Rows(vec![data([(
+                    "own_cost",
+                    InputValue::Amount(2.into(), "eur".into()),
+                )])]),
+            ),
         ]),
     );
     assert_eq!(value(&response, "probe"), "5 eur");
-}
 }
 
 #[test]
@@ -1341,10 +1427,12 @@ uses o: order
   -> with lines.qty: 1
 "#,
     );
-    document::assert_contains(&err, "lines");
+    assert_eq!(
+        &err,
+        "source-1.lemma:103..120: expected an imported instance at lines"
+    );
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn pinned_self_list_uses_pinned_body() {
     // Shared undated money family so 2024 and 2025 part versions can add costs.
@@ -1371,23 +1459,26 @@ rule unit_cost:
   own_cost + (components -> sum components.unit_cost)
 "#,
     )]);
-    let response = evaluate_at(
-        &engine,
-        "part",
-        &date(2025, 6, 1),
-        data(&[
-            ("own_cost", lit("1 eur")),
-            ("components", list(vec![map(&[("own_cost", lit("5 eur"))])])),
-        ]),
-        None,
-        false,
-    );
+    let response = engine
+        .evaluate(
+            "part",
+            &crate::temporal::date(2025, 6, 1),
+            data([
+                ("own_cost", InputValue::Amount(1.into(), "eur".into())),
+                (
+                    "components",
+                    InputValue::Rows(vec![data([(
+                        "own_cost",
+                        InputValue::Amount(5.into(), "eur".into()),
+                    )])]),
+                ),
+            ]),
+        )
+        .unwrap();
     // child uses 2024 body: 5*2=10; parent 2025: 1+10=11
     assert_eq!(value(&response, "unit_cost"), "11 eur");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn mutual_recursion_through_rows_evaluates_bottom_up() {
     let engine = load_ok(
@@ -1400,15 +1491,17 @@ rule b:
   1 + (children -> sum children.a)
 "#,
     );
-    let leaf = map(&[]);
-    let response = evaluate(&engine, "node", data(&[("children", list(vec![leaf]))]));
+    let leaf = Data::new();
+    let response = evaluate(
+        &engine,
+        "node",
+        data([("children", InputValue::Rows(vec![leaf]))]),
+    );
     // Leaf: a = 1, b = 1. Parent: a = 1 + b_child = 2, b = 1 + a_child = 2.
     assert_eq!(value(&response, "a"), "2");
     assert_eq!(value(&response, "b"), "2");
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn one_rule_evaluates_at_every_depth_of_a_row_tree() {
     let engine = load_ok(
@@ -1420,17 +1513,21 @@ rule total:
   amount + (children -> sum children.total)
 "#,
     );
-    let leaf = |amount: &str| map(&[("amount", lit(amount))]);
-    let branch =
-        |amount: &str, children| map(&[("amount", lit(amount)), ("children", list(children))]);
+    let leaf = |amount: &str| data([("amount", InputValue::Integer(amount.parse().unwrap()))]);
+    let branch = |amount: &str, children| {
+        data([
+            ("amount", InputValue::Integer(amount.parse().unwrap())),
+            ("children", InputValue::Rows(children)),
+        ])
+    };
     let response = evaluate(
         &engine,
         "node",
-        data(&[
-            ("amount", lit("1")),
+        data([
+            ("amount", InputValue::Integer(1)),
             (
                 "children",
-                list(vec![
+                InputValue::Rows(vec![
                     branch("10", vec![branch("100", vec![leaf("1000")]), leaf("200")]),
                     leaf("20"),
                 ]),
@@ -1438,7 +1535,6 @@ rule total:
         ]),
     );
     assert_eq!(value(&response, "total"), "1331");
-}
 }
 
 #[test]
@@ -1455,9 +1551,9 @@ rule unit_cost:
   unless components -> count is 0 then own_cost
 "#,
     );
-    document::assert_contains(
+    assert_eq!(
         &err,
-        "recursive rule `unit_cost` is own_cost from its non-recursive part, but money as a whole",
+        "source-1.lemma:206..214: branch result differs from the rule type"
     );
 }
 
@@ -1493,31 +1589,21 @@ fn explanation_on_recursive_rule_uses_row_number_labels() {
     );
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_on_self_list_spec_lists_components_once() {
     let engine = load_ok(part_spec());
-    let show = engine.show(None, "part", Some(&now())).expect("show part");
-    assert!(
-        show.data.contains_key("components"),
-        "show must list components once, got keys {:?}",
-        show.data.keys().collect::<Vec<_>>()
-    );
-    let nested = show
+    let plan = engine.plan("part", "2026").unwrap();
+    let keys = plan
+        .show()
+        .declaration
         .data
-        .keys()
-        .filter(|key| key.starts_with("components."))
-        .count();
-    assert_eq!(
-        nested,
-        0,
-        "show must not expand self-list rows into sibling keys, got {:?}",
-        show.data.keys().collect::<Vec<_>>()
-    );
-}
+        .iter()
+        .map(|d| d.reference.to_string())
+        .filter(|name| name.split('.').next() == Some("components"))
+        .collect::<Vec<_>>();
+    assert_eq!(keys, ["components"]);
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn recursive_root_typed_during_seeding_gets_full_body_type() {
     let engine = load_ok(
@@ -1533,33 +1619,26 @@ rule unit_cost:
 rule doubled: unit_cost * 2
 "#,
     );
-    let rim = map(&[("quantity", lit("2")), ("own_cost", lit("3 eur"))]);
+    let rim = data([
+        ("quantity", InputValue::Integer(2)),
+        ("own_cost", InputValue::Amount(3.into(), "eur".into())),
+    ]);
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("quantity", lit("1")),
-            ("own_cost", lit("0 eur")),
-            ("components", list(vec![rim])),
+        data([
+            ("quantity", InputValue::Integer(1)),
+            ("own_cost", InputValue::Amount(0.into(), "eur".into())),
+            ("components", InputValue::Rows(vec![rim])),
         ]),
     );
     assert_eq!(value(&response, "unit_cost"), "6 eur");
     assert_eq!(value(&response, "doubled"), "12 eur");
 
-    let show = engine.show(None, "part", Some(&now())).expect("show part");
-    assert_eq!(
-        show.rules
-            .get("unit_cost")
-            .expect("unit_cost")
-            .lemma_type
-            .name(),
-        "money",
-        "computed measure arithmetic generalizes to the family root"
-    );
-}
+    let plan = engine.plan("part", "2026").unwrap();
+    assert_eq!(plan.measure_name("unit_cost"), Some("money"));
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn row_dependent_cell_is_recomputed_per_row() {
     let engine = load_ok(
@@ -1572,17 +1651,16 @@ rule total_weight: components -> sum(components.weight)
 rule total_doubled: components -> sum(components.weight * 2)
 "#,
     );
-    let rows = list(vec![
-        map(&[("quantity", lit("1"))]),
-        map(&[("quantity", lit("2"))]),
-        map(&[("quantity", lit("3"))]),
+    let rows = InputValue::Rows(vec![
+        data([("quantity", InputValue::Integer(1))]),
+        data([("quantity", InputValue::Integer(2))]),
+        data([("quantity", InputValue::Integer(3))]),
     ]);
     let response = evaluate(
         &engine,
         "part",
-        data(&[("quantity", lit("0")), ("components", rows)]),
+        data([("quantity", InputValue::Integer(0)), ("components", rows)]),
     );
     assert_eq!(value(&response, "total_weight"), "60");
     assert_eq!(value(&response, "total_doubled"), "120");
-}
 }

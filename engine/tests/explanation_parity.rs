@@ -87,17 +87,15 @@ rule huge: 10 ^ 100
 }
 
 #[test]
-fn decimal_limit_veto_is_visible_to_the_explanation() {
+fn large_integer_keeps_exact_digits_in_the_explanation_value() {
     let result = huge_number();
-    let causes = result.violations();
-    let [cause] = causes.as_slice() else {
-        panic!("expected a decimal limit violation")
-    };
-    let message = "The calculated result exceeds the decimal value limit.";
-    assert_eq!(cause.message.as_deref(), Some(message));
+    assert!(result.violations().is_empty());
     let root = result.explain().root().unwrap();
-    assert!(root.value().is_some());
-    assert_eq!(serde_json::to_value(root).unwrap()["formatted"], message);
+    let expected = format!("1{}", "0".repeat(100));
+    assert_eq!(
+        serde_json::to_value(root).unwrap()["value"],
+        serde_json::json!({"type":"number","value":{"negative":false,"numerator":expected,"denominator":"1"}})
+    );
 }
 
 #[test]
@@ -113,7 +111,7 @@ fn exact_large_integer_survives_explanation() {
     assert_eq!(json["formatted"], expected);
 }
 
-fn short_circuit() -> lemma_engine::Outcome {
+fn conjunction(flag: bool) -> lemma_engine::Outcome {
     evaluate(
         r#"
 spec vision
@@ -123,25 +121,26 @@ rule r: flag and expensive_check
 "#,
         "vision",
         "r",
-        data! {"flag":false,"expensive_check":true},
+        data! {"flag":flag,"expensive_check":true},
         "2026",
     )
 }
 
 #[test]
-fn explanation_narrates_operands_the_evaluator_skipped() {
-    let result = short_circuit();
-    assert_eq!(result.format(), Some("false"));
-    assert!(result
-        .explain()
-        .to_string()
-        .lines()
-        .any(|line| line.ends_with("expensive_check: true")));
+fn explanation_narrates_both_operands_when_both_are_read() {
+    let result = conjunction(true);
+    assert_eq!(result.format(), Some("true"));
+    let graph = result.explain();
+    assert_eq!(graph.root().unwrap().reads.len(), 2);
+    assert_eq!(
+        graph.to_string(),
+        "r: true\n└─ flag and expensive_check\n   ├─ flag: true\n   └─ expensive_check: true"
+    );
 }
 
 #[test]
 fn short_circuit_has_no_read_for_skipped_operand() {
-    let result = short_circuit();
+    let result = conjunction(false);
     assert_eq!(result.format(), Some("false"));
     let graph = result.explain();
     assert_eq!(graph.body(), "flag and expensive_check");

@@ -41,11 +41,9 @@ fn imported_type_unit_without_alias_rejected() {
 uses lemma std
 rule r: 5 mass.kilogram"#,
     );
-    assert!(
-        msg.contains("Unknown unit 'mass.kilogram'")
-            || msg.contains("std.mass.kilogram")
-            || msg.contains("std.kilogram"),
-        "got: {msg}"
+    assert_eq!(
+        msg,
+        "source-1.lemma:30..45: Unknown unit 'mass.kilogram', unknown qualifier 'mass'"
     );
 }
 
@@ -101,7 +99,10 @@ fn qualified_as_target_converts_within_its_family() {
     let answer = document::load_ok(BAG_BESIDE_STDLIB)
         .evaluate("t", "2026-03-07", data)
         .expect("evaluate");
-    assert_eq!(answer["gram_as_kilogram"].format(), Some("2 kilogram"));
+    assert_eq!(
+        answer["gram_as_kilogram"].format(),
+        Some("2 std.mass.kilogram")
+    );
 }
 
 #[test]
@@ -112,9 +113,9 @@ uses lemma std
 data bag: measure -> unit kilogram: 999
 rule r: 2000 gram as kilogram"#,
     );
-    assert!(
-        msg.contains("bag.kilogram") && msg.contains("std.mass.kilogram"),
-        "got: {msg}"
+    assert_eq!(
+        msg,
+        "source-1.lemma:70..91: ambiguous unit kilogram, use bag.kilogram or std.mass.kilogram"
     );
 }
 
@@ -126,9 +127,9 @@ uses lemma std
 data bag: measure -> unit kilogram: 999
 rule r: 1 bag.kilogram + 1 std.mass.kilogram"#,
     );
-    assert!(
-        !msg.contains("BUG"),
-        "cross-family add must be a planning Error, got: {msg}"
+    assert_eq!(
+        msg,
+        "source-1.lemma:70..106: Cannot add unrelated measure types: measure and measure."
     );
 }
 
@@ -163,9 +164,7 @@ data rate_b: measure
   -> unit pay: eur/std.duration.hour
 "#,
     );
-    assert!(message.contains("ambiguous unit signature"), "{message}");
-    assert!(message.contains("eur_per_hour"), "{message}");
-    assert!(message.contains("pay"), "{message}");
+    assert_eq!(message, "source-1.lemma:136..170: ambiguous unit signature for 'rate_a.eur_per_hour' and 'rate_b.pay'");
 }
 
 #[test]
@@ -183,10 +182,10 @@ data price_b: measure
   -> unit per_b: eur/bag.kilogram
 "#,
     );
-    assert!(message.contains("ambiguous unit signature"), "{message}");
-    assert!(message.contains("per_a"), "{message}");
-    assert!(message.contains("per_b"), "{message}");
-    assert!(!message.contains("std.mass.kilogram"), "{message}");
+    assert_eq!(
+        message,
+        "source-1.lemma:181..212: ambiguous unit signature for 'price_a.per_a' and 'price_b.per_b'"
+    );
 }
 
 #[test]
@@ -198,9 +197,9 @@ data money: measure -> unit eur: 1
 data bag: measure -> unit kilogram: 999
 data price: measure -> unit eur_per_kilogram: eur/kilogram"#,
     );
-    assert!(
-        msg.contains("bag.kilogram") && msg.contains("std.mass.kilogram"),
-        "got: {msg}"
+    assert_eq!(
+        msg,
+        "source-1.lemma:117..155: ambiguous factor kilogram, use bag.kilogram or std.mass.kilogram"
     );
 }
 const SQUARED_MASS: &str = r#"spec area_mass
@@ -316,5 +315,5 @@ rule packed: 5 bag.kilogram
     let plan = engine.plan("B", "2025-08-01").expect("plan");
     assert_eq!(plan.measure_name("packed"), Some("bag"));
     let answer = plan.evaluate(lemma_engine::data! {}).expect("evaluate");
-    assert_eq!(answer["packed"].format(), Some("5 kilogram"));
+    assert_eq!(answer["packed"].format(), Some("5 bag.kilogram"));
 }

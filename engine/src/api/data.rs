@@ -1,3 +1,4 @@
+mod literal;
 use crate::lower::display::Format;
 use crate::{
     parsing::{parser::selection_date, TimeValue},
@@ -22,6 +23,7 @@ pub(super) type InputStyles = BTreeMap<Vec<Segment>, SuppliedStyle>;
 #[derive(Default)]
 pub struct Data {
     entries: Vec<(String, InputValue)>,
+    pub(super) items: usize,
 }
 
 pub enum InputValue {
@@ -53,6 +55,45 @@ impl<T: Into<InputValue>> From<std::ops::Range<T>> for InputValue {
 }
 
 impl super::Plan {
+    /// Search only the receiving instance's open inputs. Plan references
+    /// name row fields without positions, while requests identify each row.
+    fn input_suggestion(
+        &self,
+        parts: &[Segment],
+        supplied: &Input,
+        pending: &[(String, InputValue)],
+    ) -> Option<String> {
+        let (Segment::Member(name), owner) = parts.split_last()? else {
+            return None;
+        };
+        let mut prefix = String::new();
+        for part in owner {
+            if let Segment::Member(field) | Segment::Application(field) = part {
+                prefix.push_str(field);
+                prefix.push('.');
+            }
+        }
+        let candidates = self.formats.references.inputs.keys().filter_map(|path| {
+            path.strip_prefix(&prefix)
+                .filter(|field| !field.contains('.'))
+        });
+        let field = crate::lower::string_distance::closest_name(name, candidates)?;
+        let mut path = owner.to_vec();
+        path.push(Segment::Member(field.to_owned()));
+        let key = self.execution.key(&path)?;
+        let suggestion = path_string(&path);
+        if supplied.entries.iter().any(|&(i, _)| {
+            supplied.paths[i].len() == key.len()
+                && lemma_core::eval::query::canon::starts_with(&key, &supplied.paths[i])
+        }) || pending
+            .iter()
+            .any(|(path, _)| path.eq_ignore_ascii_case(&suggestion))
+        {
+            return None;
+        }
+        Some(suggestion)
+    }
+
     fn supplied_style(
         &self,
         input: &Input,
@@ -87,6 +128,7 @@ impl super::Plan {
                 Some(SuppliedStyle {
                     owner,
                     style: Arc::new(Format::Amount {
+                        declaration: None,
                         measure: factor.measure,
                         name,
                         receiver: Vec::new(),
@@ -122,21 +164,29 @@ impl super::Plan {
         let Some(Segment::Member(name)) = owner.pop() else {
             return Err("expected a unit name");
         };
-        let bare = owner.is_empty();
-        if bare {
-            owner = segments(path).expect("BUG: checked input path");
-            owner.pop();
+        let in_measure = |prefix: &[lemma_core::eval::heap::Seg], measure| {
+            let site = plan.site_at(prefix)?;
+            plan.sources().definitions[site]
+                .sizes
+                .iter()
+                .find_map(|(&(id, label), decl)| {
+                    (measure == id && decl.name == name).then(|| (prefix.to_vec(), measure, label))
+                })
+        };
+        let mut field = None;
+        if owner.is_empty() {
+            let declaration = self
+                .formats
+                .repository_declarations
+                .get(path)
+                .map_or(path, String::as_str);
+            owner = segments(declaration).expect("BUG: checked input path");
+            field = owner.pop();
         } else if let Some((Segment::Application(measure), instance)) = owner.split_last() {
             if let [prefix] = plan.keys(instance).as_slice() {
                 let site = plan.site_at(prefix).ok_or("invalid unit owner")?;
                 if let Some(&m) = self.formats.measure_names.get(&(site, measure.clone())) {
-                    let sizes = &plan.sources().definitions[site].sizes;
-                    return sizes
-                        .iter()
-                        .find_map(|(&(id, label), decl)| {
-                            (m == id && decl.name == name).then(|| (prefix.clone(), m, label))
-                        })
-                        .ok_or("unknown unit for measure");
+                    return in_measure(prefix, m).ok_or("unknown unit for measure");
                 }
             }
         }
@@ -144,21 +194,51 @@ impl super::Plan {
         let [prefix] = paths.as_slice() else {
             return Err("unit requires one instance");
         };
+        let site = plan.site_at(prefix).ok_or("invalid unit owner")?;
+        // A bare spelling on typed input belongs first to its declared
+        // measure, even when another table in the scope uses that spelling.
+        if let Some(Segment::Member(member)) = &field {
+            let definition = &plan.sources().definitions[site];
+            if let Some((receiver, measure)) = definition
+                .label(member)
+                .and_then(|label| self.measure_receiver(site, label))
+            {
+                if let Some(key) = plan.key(&[owner.as_slice(), receiver].concat()) {
+                    if let Some(unit) = in_measure(&key, measure) {
+                        return Ok(unit);
+                    }
+                }
+            }
+        }
         if let Some((measure, label)) = plan.unit_at(prefix, &name) {
             return Ok((prefix.clone(), measure, label));
         }
-        if !bare {
+        if field.is_none() {
             return Err("unknown or ambiguous unit");
         }
-        let site = plan.site_at(prefix).ok_or("invalid unit owner")?;
         let mut resolved = None;
+        let mut prior_size: Option<std::borrow::Cow<'_, crate::lower::display::Size>> = None;
         for alias in plan.sources().definitions[site].applications.values() {
             owner.push(Segment::Application(alias.clone()));
             for path in plan.keys(&owner) {
                 if let Some((measure, label)) = plan.unit_at(&path, &name) {
-                    if resolved.replace((path, measure, label)).is_some() {
+                    let definition = plan
+                        .site_at(&path)
+                        .expect("BUG: a resolved unit belongs to a definition");
+                    let size = self.formats.unit_size(definition, measure, &name);
+                    if let Some((_, first, _)) = &resolved {
+                        if *first == measure
+                            && prior_size
+                                .as_deref()
+                                .zip(size.as_deref())
+                                .is_some_and(|(a, b)| a.same_static_size(b))
+                        {
+                            continue;
+                        }
                         return Err("ambiguous unit, qualify the instance");
                     }
+                    prior_size = size;
+                    resolved = Some((path, measure, label));
                 }
             }
             owner.pop();
@@ -169,7 +249,7 @@ impl super::Plan {
 
 impl InputValue {
     fn scalar(
-        self,
+        &self,
         plan: &super::Plan,
         input: &mut Input,
         path: &str,
@@ -183,8 +263,8 @@ impl InputValue {
         let value = match self {
             Self::Amount(q, unit) => {
                 use lemma_core::eval::request::ReqFactor;
-                let (prefix, measure, label) = plan.input_unit(path, &unit).map_err(invalid)?;
-                spelling = Some(unit);
+                let (prefix, measure, label) = plan.input_unit(path, unit).map_err(invalid)?;
+                spelling = Some(unit.clone());
                 let value = crate::lower::decimal(q.mantissa(), q.scale());
                 let id = input.paths.len();
                 input.paths.push(prefix);
@@ -202,7 +282,7 @@ impl InputValue {
                 return Err(invalid("a fraction requires a nonzero denominator"))
             }
             Self::Fraction(n, d) => {
-                ReqVal::Num(ratio(n < 0, from_u64(n.unsigned_abs()), from_u64(d)))
+                ReqVal::Num(ratio(*n < 0, from_u64(n.unsigned_abs()), from_u64(*d)))
             }
             Self::Percent(q) => ReqVal::Ratio(
                 crate::lower::decimal(q.mantissa(), q.scale()),
@@ -213,7 +293,7 @@ impl InputValue {
                 RatioUnit::Permille,
             ),
             Self::Date(text) => {
-                let date = selection_date(&text).map_err(|_| invalid("invalid date"))?;
+                let date = selection_date(text).map_err(|_| invalid("invalid date"))?;
                 let at = Span {
                     file: path.into(),
                     start: 0,
@@ -230,8 +310,8 @@ impl InputValue {
                 temporal = Some(Format::Time(time.timezone));
                 input.time(micros)
             }
-            Self::Integer(i) => ReqVal::Num(from_i64(i)),
-            Self::Boolean(b) => ReqVal::Bool(b),
+            Self::Integer(i) => ReqVal::Num(from_i64(*i)),
+            Self::Boolean(b) => ReqVal::Bool(*b),
             Self::Text(s) => ReqVal::Text(s.chars().map(u32::from).collect()),
             Self::Decimal(d) => ReqVal::Num(crate::lower::decimal(d.mantissa(), d.scale())),
             Self::Rows(_) | Self::List(_) | Self::Range(_) => {
@@ -248,7 +328,7 @@ impl InputValue {
     }
 
     fn item(
-        self,
+        &self,
         plan: &super::Plan,
         input: &mut Input,
         path: &str,
@@ -256,7 +336,7 @@ impl InputValue {
         let Self::Range(pair) = self else {
             return self.scalar(plan, input, path);
         };
-        let (lo, hi) = *pair;
+        let (lo, hi) = pair.as_ref();
         let (lo, _) = lo.scalar(plan, input, path)?;
         let (hi, _) = hi.scalar(plan, input, path)?;
         let start = input.values.len();
@@ -302,53 +382,125 @@ impl From<rust_decimal::Decimal> for InputValue {
     }
 }
 
+// Intake may reject an arbitrarily deep host tree before visiting its
+// children. Drain those containers explicitly, including on early errors.
+impl Drop for Data {
+    fn drop(&mut self) {
+        let mut pending = Vec::new();
+        while let Some(value) = pending
+            .pop()
+            .or_else(|| self.entries.pop().map(|(_, value)| value))
+        {
+            match value {
+                InputValue::Rows(rows) => {
+                    for mut row in rows {
+                        self.entries.append(&mut row.entries);
+                    }
+                }
+                InputValue::List(mut items) => pending.append(&mut items),
+                InputValue::Range(pair) => {
+                    let (lo, hi) = *pair;
+                    pending.extend([lo, hi]);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 impl Data {
     pub fn new() -> Self {
         Self::default()
     }
 
     pub fn insert(&mut self, path: impl Into<String>, value: impl Into<InputValue>) {
-        self.entries.push((path.into(), value.into()));
+        let value = value.into();
+        // The owned tree contains each supplied element exactly once.
+        self.items += match &value {
+            InputValue::Rows(rows) => rows.len() + rows.iter().map(|row| row.items).sum::<usize>(),
+            InputValue::List(items) => items.len(),
+            _ => 0,
+        };
+        self.entries.push((path.into(), value));
     }
 
-    pub(super) fn into_input(self, plan: &super::Plan) -> Result<(Input, InputStyles), Error> {
+    pub(super) fn into_input(
+        mut self,
+        plan: &super::Plan,
+    ) -> Result<(Input, InputStyles, usize), Error> {
         let mut styles = InputStyles::new();
+        let mut weight = self.items;
         let mut input = Input::default();
-        let mut entries = self.entries;
-        entries.reverse();
-        while let Some((name, value)) = entries.pop() {
-            let parts = segments(&name).ok_or_else(|| Error::InvalidPath(name.clone()))?;
-            let path = plan
-                .execution
-                .key(&parts)
-                .ok_or_else(|| Error::InvalidPath(name.clone()))?;
-            let (value, style) = match value {
-                InputValue::Rows(rows) => {
-                    let count = rows.len();
-                    for (index, row) in rows.into_iter().enumerate().rev() {
-                        for (field, item) in row.entries.into_iter().rev() {
-                            entries.push((format!("{name}.{}.{field}", index + 1), item));
-                        }
+        // Keep ownership in Data until conversion succeeds. On an error
+        // its iterative destructor also handles the rejected value.
+        self.entries.reverse();
+        while let Some(((name, value), pending)) = self.entries.split_last_mut() {
+            // The root declaration already indexes its public labels. Only
+            // qualified paths and spelling changes need path translation.
+            let (path, parts) = if let Some(&label) = plan.labels.get(name.as_str()) {
+                (vec![lemma_core::eval::heap::Seg::Label(label)], None)
+            } else {
+                let parts = segments(name).ok_or_else(|| Error::InvalidPath(name.clone()))?;
+                let key = plan.execution.key(&parts).ok_or_else(|| {
+                    match plan.input_suggestion(&parts, &input, pending) {
+                        Some(suggestion) => Error::UnknownMember {
+                            path: name.clone(),
+                            suggestion,
+                        },
+                        None => Error::InvalidPath(name.clone()),
                     }
-                    (ReqVal::Rows(count), None)
-                }
+                })?;
+                (key, Some(parts))
+            };
+            let (value, style) = match value {
+                InputValue::Rows(rows) => (ReqVal::Rows(rows.len()), None),
                 InputValue::List(items) => {
                     let mut indices = Vec::with_capacity(items.len());
                     for item in items {
-                        let (value, _) = item.item(plan, &mut input, &name)?;
+                        let (value, _) = item.item(plan, &mut input, name)?;
                         indices.push(input.values.len());
                         input.values.push(value);
                     }
                     (ReqVal::List(indices), None)
                 }
-                other => other.item(plan, &mut input, &name)?,
+                InputValue::Text(text) => {
+                    plan.request_text(&mut input, &path, name, std::mem::take(text))?
+                }
+                other => other.item(plan, &mut input, name)?,
             };
+            let items = match &value {
+                ReqVal::Rows(n) => *n,
+                ReqVal::List(items) => items.len(),
+                _ => 0,
+            };
+            if let Some(parts) = parts.as_deref().filter(|_| items != 0) {
+                // A shared key may be delivered to several selected versions.
+                let extra = plan
+                    .execution
+                    .keys(parts)
+                    .len()
+                    .checked_sub(1)
+                    .expect("BUG: a resolved input has a destination");
+                weight = extra
+                    .checked_mul(items)
+                    .and_then(|n| weight.checked_add(n))
+                    .ok_or(Error::Input(lemma_core::RequestError::TooLarge))?;
+            }
             if let Some(style) = style {
-                styles.insert(parts, style);
+                let key = parts.unwrap_or_else(|| vec![Segment::Member(std::mem::take(name))]);
+                styles.insert(key, style);
             }
             input.supply(path, value);
+            if let Some((name, InputValue::Rows(rows))) = self.entries.pop() {
+                for (index, mut row) in rows.into_iter().enumerate().rev() {
+                    for (field, item) in row.entries.drain(..).rev() {
+                        self.entries
+                            .push((format!("{name}.{}.{field}", index + 1), item));
+                    }
+                }
+            }
         }
-        Ok((input, styles))
+        Ok((input, styles, weight))
     }
 }
 
@@ -396,7 +548,7 @@ pub(super) fn segments(path: &str) -> Option<Vec<Segment>> {
     Some(parts)
 }
 
-pub(super) fn path_string(path: &[Segment]) -> String {
+pub(crate) fn path_string(path: &[Segment]) -> String {
     use std::fmt::Write;
     let mut result = String::new();
     for part in path {

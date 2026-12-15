@@ -8,8 +8,8 @@ pub const MAX_RULE_NAME_LENGTH: usize = 256;
 /// Maximum character length for a text value (data/runtime input).
 pub const MAX_TEXT_VALUE_LENGTH: usize = 1024;
 
-/// Maximum magnitude of a unit exponent, both as written (`meter^3`) and in every
-/// planned measure decomposition (`meter^2 * meter^3`, compound units of compound units).
+/// Maximum magnitude of a written unit exponent, including repeated
+/// factors in the same expression (for example `meter^2 * meter^3`).
 pub const MAX_UNIT_EXPONENT: i32 = 64;
 
 /// Validate that a name does not exceed the given character limit.
@@ -67,6 +67,21 @@ impl Default for ResourceLimits {
             max_normalized_expression_nodes: 30_000,
             max_spec_dependency_depth: 32,
             max_dag_specs: 4096,
+        }
+    }
+}
+
+impl ResourceLimits {
+    /// Source and expression tables use 32-bit indices. Expanded programs
+    /// must also fit Core's checked occurrence and definition bounds.
+    pub(crate) fn representation() -> Self {
+        Self {
+            max_source_size_bytes: u32::MAX as usize,
+            max_expression_depth: u32::MAX as usize,
+            max_expression_count: u32::MAX as usize,
+            max_normalized_expression_nodes: lemma_core::plan::bound::LARGEST,
+            max_spec_dependency_depth: lemma_core::plan::bound::LARGEST,
+            max_dag_specs: lemma_core::plan::bound::LARGEST,
         }
     }
 }

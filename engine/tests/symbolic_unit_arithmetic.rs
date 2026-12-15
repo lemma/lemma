@@ -39,19 +39,7 @@ data length: measure
 data f: 3 newton
 data d: 5 meter
 rule work: f * d"#;
-    let error = document::load_err(code);
-    let lower = error.to_lowercase();
-    assert!(
-        lower.contains("ambiguous") || lower.contains("multiple") || lower.contains("matches"),
-        "expected ambiguity error, got: {}",
-        error
-    );
-    // Both candidate names must appear in the error.
-    assert!(
-        error.contains("torque") && error.contains("energy"),
-        "expected both candidate type names in error, got: {}",
-        error
-    );
+    assert_eq!(document::load_err(code), "source-1.lemma:96..123: ambiguous unit signature for 'torque.newton_meter' and 'energy.joule'");
 }
 
 // Two types with different names but the same base-measure decomposition ({length:1})
@@ -84,11 +72,7 @@ data y: 4 meter
 rule multiplied: x * y"#;
     // Multiplication produces {length:2} — no named type → anonymous boundary rejection
     // OR ambiguity. Either way, it must not panic; it must produce a planning error.
-    let err = document::load_err(cross_code);
-    assert!(
-        !err.is_empty(),
-        "expected a planning error for inch * meter with no length² type, got empty error"
-    );
+    assert_eq!(document::load_err(cross_code), "source-1.lemma:165..170: anonymous intermediate at rule boundary: declare a measure with matching units");
 }
 
 // force / area with no pressure type declared: error must name the decomposition
@@ -103,15 +87,15 @@ data area: measure
 data f: 10 newton
 data a: 2 square_meter
 rule pressure: f / a"#;
-    let error = document::load_err(code);
-    // Must mention that no type matches, not a raw panic or generic "anonymous".
-    assert!(
-        error.to_lowercase().contains("anonymous")
-            || error.to_lowercase().contains("dimension")
-            || error.to_lowercase().contains("no"),
-        "expected clear 'no matching type' error, got: {}",
-        error
+    assert_eq!(
+        document::load_err(code),
+        "source-1.lemma:80..113: Unknown unit 'meter' in the definition of 'square_meter'"
     );
+    let with_length = code.replace(
+        "data area:",
+        "data length: measure -> unit meter: 1\ndata area:",
+    );
+    assert_eq!(document::load_err(with_length), "source-1.lemma:208..213: anonymous intermediate at rule boundary: declare a measure with matching units");
 }
 
 // A rule that only references data nodes (no inline literals) must plan
@@ -143,37 +127,29 @@ rule pay: (rate_value * duration_value)"#;
 }
 
 // ---------------------------------------------------------------------------
-// Date - Date and Time - Time rejection
+// Differences of dates and times give a duration.
 // ---------------------------------------------------------------------------
 
 #[test]
-fn time_minus_time_rejected_with_datetime_range_suggestion() {
+fn time_minus_time_gives_a_duration() {
     let code = r#"spec clock
 uses lemma std
 data start: 09:00:00
 data finish: 17:30:00
 rule worked: (finish - start) as hour"#;
-    let error = document::load_err(code);
-    assert!(
-        error.to_lowercase().contains("datetime range"),
-        "expected datetime range suggestion, got: {}",
-        error
-    );
+    let a = document::evaluate(code, "clock");
+    document::assert_amount(&a["worked"], "hour", 17, 2);
 }
 
 #[test]
-fn date_minus_date_rejected_with_date_range_suggestion() {
+fn date_minus_date_gives_a_duration() {
     let code = r#"spec tenure
 uses lemma std
 data start: 2024-01-01
 data end_date: 2024-04-01
 rule tenure_days: (end_date - start) as day"#;
-    let error = document::load_err(code);
-    assert!(
-        error.to_lowercase().contains("date range"),
-        "expected date range suggestion, got: {}",
-        error
-    );
+    let a = document::evaluate(code, "tenure");
+    document::assert_amount(&a["tenure_days"], "day", 91, 1);
 }
 
 #[test]
@@ -182,12 +158,7 @@ fn date_arithmetic_requires_duration_type_in_scope() {
 data start: 2024-01-01
 data finish: 2024-12-31
 rule gap: finish - start"#;
-    let error = document::load_err(code);
-    assert!(
-        error.to_lowercase().contains("date range"),
-        "expected date range suggestion, got: {}",
-        error
-    );
+    assert_eq!(document::load_err(code), "source-1.lemma:74..88: A duration result needs a named unit. Import 'uses lemma std' to display elapsed time, or use a date range to keep both dates.");
 }
 
 // ---------------------------------------------------------------------------
@@ -269,14 +240,7 @@ data amount: 40 eur
 data h: 2 hour
 data m: 3 minute
 rule compound: amount * h / m"#;
-    let error = document::load_err(code);
-    assert!(
-        error.to_lowercase().contains("anonymous")
-            || error.to_lowercase().contains("cast")
-            || error.to_lowercase().contains("as <"),
-        "expected planning rejection for anonymous rule result, got: {}",
-        error
-    );
+    assert_eq!(document::load_err(code), "source-1.lemma:204..218: anonymous intermediate at rule boundary: declare a measure with matching units");
 }
 
 // ce_per_minute * minute -> Measure(15, [("ce",1)]). Signature cancels; lookup
@@ -312,14 +276,7 @@ data rate: measure
 data r: 40 eur_per_minute
 data h: 2 hour
 rule compound: r * h"#;
-    let error = document::load_err(code);
-    assert!(
-        error.to_lowercase().contains("anonymous")
-            || error.to_lowercase().contains("cast")
-            || error.to_lowercase().contains("as <"),
-        "expected planning rejection for anonymous rule result, got: {}",
-        error
-    );
+    assert_eq!(document::load_err(code), "source-1.lemma:245..250: anonymous intermediate at rule boundary: declare a measure with matching units");
 }
 
 // Two Measure values with identical signatures must sum magnitudes directly,
@@ -416,25 +373,15 @@ rule annual: (monthly * 1 year)"#;
 // Validation: calendar unit name collision
 // ---------------------------------------------------------------------------
 
-// Declaring a measure unit named after a calendar unit must be rejected at
-// plan time (it would shadow the built-in calendar factor table).
 #[test]
-fn user_declared_unit_named_after_calendar_unit_is_rejected() {
+fn local_month_does_not_make_its_measure_a_calendar_period() {
     let code = r#"spec bad_unit
 data duration: measure
   -> unit month: 1"#;
-    let error = document::load_err(code);
-    assert!(
-        error.to_lowercase().contains("month")
-            || error.to_lowercase().contains("calendar")
-            || error.to_lowercase().contains("reserved"),
-        "expected error about reserved calendar name 'month', got: {}",
-        error
-    );
+    let plan = document::load_ok(code).plan("bad_unit", "2026").unwrap();
+    assert_eq!(plan.units("duration").unwrap(), ["month"]);
 }
 
-// Companion to `user_declared_unit_named_after_calendar_unit_is_rejected`:
-// month must be declared on `uses lemma std`, not per-spec.
 #[test]
 fn uses_lemma_calendar_stdlib_loads() {
     let code = r#"spec calendar_smoke
@@ -707,14 +654,7 @@ data force: measure
 data x: 3 meter
 data y: 5 newton
 rule weird: x * y"#;
-    let error = document::load_err(code);
-    assert!(
-        error.to_lowercase().contains("anonymous")
-            || error.to_lowercase().contains("dimension")
-            || error.to_lowercase().contains("no"),
-        "expected rejection of unresolvable result at rule boundary, got: {}",
-        error
-    );
+    assert_eq!(document::load_err(code), "source-1.lemma:136..141: anonymous intermediate at rule boundary: declare a measure with matching units");
 }
 
 #[test]
@@ -750,17 +690,7 @@ data rate: measure
 data balance: 120000 eur
 data burn_rate: 10000 eur_per_month
 rule runway: balance / burn_rate as month"#;
-    let error = document::load_err(code);
-    assert!(
-        error.contains("Cannot convert") || error.contains("different measure families"),
-        "expected conversion error for burn_rate as month, got: {}",
-        error
-    );
-    assert!(
-        !error.contains("Write '("),
-        "must not suggest parenthesization, got: {}",
-        error
-    );
+    assert_eq!(document::load_err(code), "source-1.lemma:200..218: Cannot convert 'burn_rate as month': units belong to different measure families with incompatible unit dimensions");
 }
 
 // Same pattern for multiplication: `fee * shift as eur` where shift is duration
@@ -777,17 +707,7 @@ data rate_type: measure
 data fee: 10 eur_per_hour
 data shift: 8 hour
 rule wages: fee * shift as eur"#;
-    let error = document::load_err(code);
-    assert!(
-        error.contains("Cannot convert") || error.contains("different measure families"),
-        "expected conversion error for shift as eur, got: {}",
-        error
-    );
-    assert!(
-        !error.contains("Write '("),
-        "must not suggest parenthesization, got: {}",
-        error
-    );
+    assert_eq!(document::load_err(code), "source-1.lemma:221..233: Cannot convert 'shift as eur': units belong to different measure families with incompatible unit dimensions");
 }
 
 // Compound operand: `balance / (burn_rate - revenue) as month`.
@@ -804,17 +724,7 @@ data balance: 120000 eur
 data burn_rate: 10000 eur_per_month
 data revenue: 2000 eur_per_month
 rule runway: balance / (burn_rate - revenue) as month"#;
-    let error = document::load_err(code);
-    assert!(
-        !error.contains("<expr>") && !error.contains("<measure>"),
-        "expected readable operand labels in error, got: {}",
-        error
-    );
-    assert!(
-        error.contains("burn_rate") && error.contains("revenue"),
-        "expected operand names in error, got: {}",
-        error
-    );
+    assert_eq!(document::load_err(code), "source-1.lemma:233..263: Cannot convert '(burn_rate - revenue) as month': units belong to different measure families with incompatible unit dimensions");
 }
 
 // `speed * time as hour`: time and hour are same-family (duration).
@@ -842,12 +752,11 @@ data mass_type: measure
 data m: 5 kilogram
 data t: 2 second
 rule weird: m / t as gram"#;
-    let error = document::load_err(code);
-    assert!(
-        !error.contains("Write '("),
-        "must not suggest parenthesization when neither interpretation is valid, got: {}",
-        error
-    );
+    assert_eq!(document::load_err(code), "source-1.lemma:92..110: ambiguous unit kilogram, use mass_type.kilogram or std.mass.kilogram");
+    let qualified = code
+        .replace("5 kilogram", "5 mass_type.kilogram")
+        .replace("as gram", "as mass_type.gram");
+    assert_eq!(document::load_err(qualified), "source-1.lemma:154..173: Cannot convert 't as mass_type.gram': units belong to different measure families with incompatible unit dimensions");
 }
 
 // `mass * acceleration as newton`: acceleration is not same-family as force.
@@ -861,17 +770,7 @@ data acceleration_type: measure
 data m: 10 kilogram
 data a: 5 mps2
 rule f: m * a as newton"#;
-    let error = document::load_err(code);
-    assert!(
-        error.contains("Cannot convert") || error.contains("different measure families"),
-        "expected conversion error for a as newton, got: {}",
-        error
-    );
-    assert!(
-        !error.contains("Write '("),
-        "must not suggest parenthesization, got: {}",
-        error
-    );
+    assert_eq!(document::load_err(code), "source-1.lemma:140..151: Cannot convert 'a as newton': units belong to different measure families with incompatible unit dimensions");
 }
 
 // `(mass * acceleration) as newton` with explicit parentheses must succeed.
@@ -907,7 +806,7 @@ rule runway: (balance / burn_rate) as month"#;
 }
 
 // ---------------------------------------------------------------------------
-// Anonymous dimensional intermediates: cancel-only (* /), not + - < > abs as number
+// Anonymous dimensions may occur inside expressions with a named result.
 // ---------------------------------------------------------------------------
 
 fn length_elapsed_prelude() -> &'static str {
@@ -920,46 +819,30 @@ data elapsed: measure
 }
 
 #[test]
-fn anonymous_measure_addition_rejected_at_planning() {
+fn anonymous_measure_addition_inside_a_named_result() {
     let code = format!(
         "{}rule result: ((10 meter * 2 meter) + (5 meter * 4 meter)) / 2 meter",
         length_elapsed_prelude()
     );
-    let err = document::load_err(&code);
-    assert!(
-        err.to_lowercase().contains("anonymous")
-            || err.to_lowercase().contains("cannot add")
-            || err.to_lowercase().contains("cannot"),
-        "unnamed (meter*meter) + (meter*meter) must fail planning, got: {err}"
-    );
+    assert_eq!(document::formatted(&code, "t", "result"), "20 meter");
 }
 
 #[test]
-fn anonymous_measure_subtraction_rejected_at_planning() {
+fn anonymous_measure_subtraction_inside_a_named_result() {
     let code = format!(
         "{}rule result: ((10 meter * 2 meter) - (5 meter * 4 meter)) / 2 meter",
         length_elapsed_prelude()
     );
-    let err = document::load_err(&code);
-    assert!(
-        err.to_lowercase().contains("anonymous")
-            || err.to_lowercase().contains("cannot subtract")
-            || err.to_lowercase().contains("cannot"),
-        "unnamed (meter*meter) - (meter*meter) must fail planning, got: {err}"
-    );
+    assert_eq!(document::formatted(&code, "t", "result"), "0 meter");
 }
 
 #[test]
-fn anonymous_measure_comparison_rejected_at_planning() {
+fn anonymous_measure_comparison_inside_a_named_result() {
     let code = format!(
         "{}rule result: (10 meter * 2 meter) > (5 meter * 4 meter)",
         length_elapsed_prelude()
     );
-    let err = document::load_err(&code);
-    assert!(
-        err.to_lowercase().contains("anonymous") || err.to_lowercase().contains("cannot compare"),
-        "unnamed (meter*meter) > (meter*meter) must fail planning, got: {err}"
-    );
+    assert_eq!(document::formatted(&code, "t", "result"), "false");
 }
 
 #[test]
@@ -968,28 +851,16 @@ fn anonymous_measure_range_endpoint_rejected_at_planning() {
         "{}rule result: (10 meter * 2 meter)...(5 meter * 4 meter)",
         length_elapsed_prelude()
     );
-    let err = document::load_err(&code);
-    assert!(
-        err.to_lowercase().contains("anonymous")
-            || err.to_lowercase().contains("range")
-            || err.to_lowercase().contains("cannot"),
-        "unnamed (meter*meter)...(meter*meter) must fail planning, got: {err}"
-    );
+    assert_eq!(document::load_err(&code), "source-1.lemma:102..144: anonymous intermediate at rule boundary: declare a measure with matching units");
 }
 
 #[test]
-fn anonymous_measure_unary_math_rejected_at_planning() {
+fn anonymous_measure_unary_math_inside_a_named_result() {
     let code = format!(
         "{}rule result: abs(10 meter * 2 meter) / 2 meter",
         length_elapsed_prelude()
     );
-    let err = document::load_err(&code);
-    assert!(
-        err.to_lowercase().contains("anonymous")
-            || err.to_lowercase().contains("cannot")
-            || err.to_lowercase().contains("mathematical"),
-        "abs of unnamed (meter*meter) must fail planning, got: {err}"
-    );
+    assert_eq!(document::formatted(&code, "t", "result"), "10 meter");
 }
 
 #[test]
@@ -998,11 +869,7 @@ fn anonymous_measure_as_number_rejected_at_planning() {
         "{}rule result: (10 meter * 2 meter) as number",
         length_elapsed_prelude()
     );
-    let err = document::load_err(&code);
-    assert!(
-        err.to_lowercase().contains("anonymous") || err.to_lowercase().contains("as number"),
-        "bare 'as number' on unnamed (meter*meter) must fail planning, got: {err}"
-    );
+    assert_eq!(document::load_err(&code), "source-1.lemma:102..132: Cannot use 'as number' on a measure without a unit. Convert to a unit first, then use 'as number'.");
 }
 
 #[test]

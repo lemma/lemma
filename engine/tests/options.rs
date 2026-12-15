@@ -3,157 +3,31 @@
 //! Inline literals and a single list-valued rule are the two forms. A value
 //! must also satisfy minimum, maximum, decimals (number only), and length.
 
-include!("support/unavailable.rs");
+use document::{load_ok, present_paths};
+use serde_json::{json, to_value};
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, Error, EvaluateDataValue, Response, SourceType};
-use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::Arc;
+use document::{load_err as plan_err, load_ok as assert_plans};
+use lemma_engine::{data, Data, InputValue, Requirement};
 
-fn lit(value: impl Into<String>) -> EvaluateDataValue {
-    EvaluateDataValue::Literal(value.into())
-}
-
-fn map(pairs: &[(&str, EvaluateDataValue)]) -> EvaluateDataValue {
-    EvaluateDataValue::Map(
-        pairs
-            .iter()
-            .map(|(key, value)| (key.to_string(), value.clone()))
-            .collect(),
-    )
-}
-
-fn list(values: Vec<EvaluateDataValue>) -> EvaluateDataValue {
-    EvaluateDataValue::List(values)
-}
-
-fn data(pairs: &[(&str, EvaluateDataValue)]) -> IndexMap<String, EvaluateDataValue> {
-    pairs
-        .iter()
-        .map(|(key, value)| (key.to_string(), value.clone()))
-        .collect()
-}
-
-fn load_ok(code: &str) -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            SourceType::Path(Arc::new(PathBuf::from("options.lemma"))),
-            code.to_string(),
-        )])
-        .unwrap_or_else(|errors| {
-            panic!(
-                "expected load to succeed, got: {}",
-                errors
-                    .iter()
-                    .map(|error| error.to_string())
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            )
-        });
-    engine
-}
-
-fn load_planning_err(code: &str) -> String {
-    let mut engine = Engine::new();
-    let errors = engine
-        .load([(
-            SourceType::Path(Arc::new(PathBuf::from("options.lemma"))),
-            code.to_string(),
-        )])
-        .expect_err("expected load to fail");
-    let parse = errors
-        .iter()
-        .filter(|error| matches!(error, Error::Parsing(_)))
-        .map(|error| error.to_string())
-        .collect::<Vec<_>>();
-    assert!(
-        parse.is_empty(),
-        "expected planning Error, got parse Error: {}",
-        parse.join("\n")
-    );
-    errors
-        .iter()
-        .map(|error| error.to_string())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn evaluate(engine: &Engine, spec: &str, inputs: IndexMap<String, EvaluateDataValue>) -> Response {
-    let now = DateTimeValue::now();
-    engine
-        .evaluate(None, spec, Some(&now), inputs, None, false)
-        .unwrap_or_else(|error| panic!("evaluate {spec}: {error}"))
-}
-
-fn value(response: &Response, rule: &str) -> String {
-    let result = response
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule '{rule}' missing"));
-    if result.vetoed {
-        panic!(
-            "rule '{rule}' vetoed: {}",
-            result.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
-    }
-    result
-        .result()
-        .unwrap_or_else(|| panic!("rule '{rule}' has no result"))
+fn eval_value(code: &str, spec: &str, input: Data) -> String {
+    let answer = document::load_ok(code)
+        .evaluate(spec, "2026", input)
+        .expect("evaluate");
+    answer["picked"]
+        .format()
+        .expect("expected a value")
         .to_string()
 }
 
-fn veto_reason(response: &Response, rule: &str) -> String {
-    let result = response
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule '{rule}' missing"));
-    assert!(result.vetoed, "rule '{rule}' was not vetoed");
-    result
-        .veto_reason
-        .clone()
-        .unwrap_or_else(|| panic!("rule '{rule}' missing veto reason"))
-}
-
-fn assert_contains(haystack: &str, needle: &str) {
-    assert!(
-        haystack.contains(needle),
-        "expected `{needle}` in `{haystack}`"
-    );
-}
-
-fn load_parse_err(code: &str) -> String {
-    let mut engine = Engine::new();
-    let errors = engine
-        .load([(
-            SourceType::Path(Arc::new(PathBuf::from("options.lemma"))),
-            code.to_string(),
-        )])
-        .expect_err("expected load to fail");
-    let parse = errors
-        .iter()
-        .filter(|error| matches!(error, Error::Parsing(_)))
-        .map(|error| error.to_string())
-        .collect::<Vec<_>>();
-    assert!(
-        !parse.is_empty(),
-        "expected parse Error, got: {}",
-        errors
-            .iter()
-            .map(|error| error.to_string())
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-    parse.join("\n")
-}
-
-fn plan_err(code: &str) -> String {
-    load_planning_err(code)
-}
+fn violation(code: &str, spec: &str, input: Data) -> Requirement {
+    let answer = document::load_ok(code)
+        .evaluate(spec, "2026", input)
+        .expect("evaluate");
+    let mut violations = answer["picked"].violations();
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    violations.pop().unwrap().requirement
 }
 
 fn person() -> &'static str {
@@ -164,37 +38,6 @@ data score: number
 "#
 }
 
-unavailable! { fixtures;
-fn assert_plans(code: &str) {
-    load_ok(code);
-}
-
-fn eval_value(code: &str, spec: &str, inputs: &[(&str, lemma::EvaluateDataValue)]) -> String {
-    let engine = load_ok(code);
-    let response = evaluate(&engine, spec, data(inputs));
-    value(&response, "picked")
-}
-
-fn eval_veto(code: &str, spec: &str, inputs: &[(&str, lemma::EvaluateDataValue)]) -> String {
-    let engine = load_ok(code);
-    let response = evaluate(&engine, spec, data(inputs));
-    veto_reason(&response, "picked")
-}
-
-fn show_doc(code: &str, spec: &str) -> Value {
-    let engine = load_ok(code);
-    let now = DateTimeValue::now();
-    let show = engine.show(None, spec, Some(&now)).expect("show");
-    lemma::api::show_document(&engine, &show)
-}
-
-fn property<'a>(document: &'a Value, name: &str) -> &'a Value {
-    &document["properties"][name]
-}
-
-// --- text, unchanged ---
-}
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn text_member_evaluates_and_outsider_vetoes() {
     let code = r#"
@@ -205,17 +48,15 @@ rule picked:
   drink
 "#;
     assert_eq!(
-        eval_value(code, "menu", &[("drink", lit("espresso"))]),
+        eval_value(code, "menu", data! {"drink": "espresso"}),
         "espresso"
     );
-    assert_contains(
-        &eval_veto(code, "menu", &[("drink", lit("mocha"))]),
-        "mocha",
+    assert_eq!(
+        violation(code, "menu", data! {"drink": "mocha"}),
+        Requirement::Options
     );
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn text_without_options_accepts_any_string() {
     let code = r#"
@@ -224,14 +65,9 @@ data drink: text
 rule picked:
   drink
 "#;
-    assert_eq!(
-        eval_value(code, "menu", &[("drink", lit("mocha"))]),
-        "mocha"
-    );
-}
+    assert_eq!(eval_value(code, "menu", data! {"drink": "mocha"}), "mocha");
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn text_option_and_options_both_append() {
     let code = r#"
@@ -243,16 +79,12 @@ data drink: text
 rule picked:
   drink
 "#;
+    assert_eq!(eval_value(code, "menu", data! {"drink": "mocha"}), "mocha");
+    assert_eq!(eval_value(code, "menu", data! {"drink": "a"}), "a");
     assert_eq!(
-        eval_value(code, "menu", &[("drink", lit("mocha"))]),
-        "mocha"
-    );
-    assert_eq!(eval_value(code, "menu", &[("drink", lit("a"))]), "a");
-    assert_eq!(
-        eval_value(code, "menu", &[("drink", lit("espresso"))]),
+        eval_value(code, "menu", data! {"drink": "espresso"}),
         "espresso"
     );
-}
 }
 
 #[test]
@@ -267,10 +99,12 @@ rule picked:
   drink
 "#,
     );
-    document::assert_contains(&err, "ab");
+    assert_eq!(
+        err.split_once(": ").unwrap().1,
+        "option violates the length constraint for drink"
+    );
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn text_length_and_options_both_apply() {
     let code = r#"
@@ -281,10 +115,15 @@ data drink: text
 rule picked:
   drink
 "#;
-    assert_eq!(eval_value(code, "menu", &[("drink", lit("a"))]), "a");
-    assert_contains(&eval_veto(code, "menu", &[("drink", lit("ab"))]), "ab");
-    assert_contains(&eval_veto(code, "menu", &[("drink", lit("c"))]), "c");
-}
+    assert_eq!(eval_value(code, "menu", data! {"drink": "a"}), "a");
+    assert_eq!(
+        violation(code, "menu", data! {"drink": "ab"}),
+        Requirement::Length
+    );
+    assert_eq!(
+        violation(code, "menu", data! {"drink": "c"}),
+        Requirement::Options
+    );
 }
 
 #[test]
@@ -309,7 +148,10 @@ rule picked:
   drink
 "#,
     );
-    document::assert_contains(&suggest, "mocha");
+    assert_eq!(
+        suggest.split_once(": ").unwrap().1,
+        "suggestion is outside the allowed options for drink"
+    );
     document::load_ok(
         r#"
 spec menu
@@ -330,7 +172,10 @@ rule picked:
   drink
 "#,
     );
-    document::assert_contains(&committed, "mocha");
+    assert_eq!(
+        committed.split_once(": ").unwrap().1,
+        "fallback is outside the allowed options for drink"
+    );
 }
 
 #[test]
@@ -347,7 +192,6 @@ rule picked:
     );
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn quoted_text_option_is_not_a_rule_of_the_same_name() {
     let code = r#"
@@ -362,16 +206,17 @@ rule picked:
   drink
 "#;
     assert_eq!(
-        eval_value(code, "menu", &[("drink", lit("offered"))]),
+        eval_value(code, "menu", data! {"drink": "offered"}),
         "offered"
     );
-    assert_contains(&eval_veto(code, "menu", &[("drink", lit("ada"))]), "ada");
-}
+    assert_eq!(
+        violation(code, "menu", data! {"drink": "ada"}),
+        Requirement::Options
+    );
 }
 
 // --- number, measure, ratio, date, boolean ---
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn number_options_accept_a_member_and_reject_an_outsider() {
     let code = r#"
@@ -381,9 +226,11 @@ data tier: number
 rule picked:
   tier
 "#;
-    assert_eq!(eval_value(code, "scale", &[("tier", lit("1"))]), "1");
-    assert_contains(&eval_veto(code, "scale", &[("tier", lit("3"))]), "3");
-}
+    assert_eq!(eval_value(code, "scale", data! {"tier": 1}), "1");
+    assert_eq!(
+        violation(code, "scale", data! {"tier": 3}),
+        Requirement::Options
+    );
 }
 
 #[test]
@@ -398,7 +245,10 @@ rule picked:
   tier
 "#,
     );
-    document::assert_contains(&err, "allowed options");
+    assert_eq!(
+        err.split_once(": ").unwrap().1,
+        "fallback is outside the allowed options for tier"
+    );
 }
 
 #[test]
@@ -412,10 +262,12 @@ rule picked:
   tier
 "#,
     );
-    document::assert_contains(&err, "a");
+    assert_eq!(
+        err.split_once(": ").unwrap().1,
+        "Cannot compare number and text."
+    );
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn number_singular_option_appends() {
     let code = r#"
@@ -426,8 +278,7 @@ data tier: number
 rule picked:
   tier
 "#;
-    assert_eq!(eval_value(code, "scale", &[("tier", lit("3"))]), "3");
-}
+    assert_eq!(eval_value(code, "scale", data! {"tier": 3}), "3");
 }
 
 #[test]
@@ -442,11 +293,12 @@ rule picked:
   tier
 "#,
     );
-    document::assert_contains(&err, "0");
-    document::assert_contains(&err, "minimum");
+    assert_eq!(
+        err.split_once(": ").unwrap().1,
+        "option violates the minimum constraint"
+    );
 }
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn number_options_respect_minimum_and_maximum() {
     let code = r#"
@@ -482,11 +334,17 @@ rule picked:
   tier
 "#,
     );
-    assert_contains(&outside, "7");
-    assert_eq!(eval_value(code, "scale", &[("tier", lit("5"))]), "5");
-    assert_contains(&eval_veto(code, "scale", &[("tier", lit("7"))]), "7");
-    let below = eval_veto(code, "scale", &[("tier", lit("4"))]);
-    assert_contains(&below, "minimum");
+    assert_eq!(
+        outside.split_once(": ").unwrap().1,
+        "fallback is outside the allowed options for tier"
+    );
+    assert_eq!(eval_value(code, "scale", data! {"tier": 5}), "5");
+    assert_eq!(
+        violation(code, "scale", data! {"tier": 7}),
+        Requirement::Options
+    );
+    let below = violation(code, "scale", data! {"tier": 4});
+    assert_eq!(below, Requirement::Options);
     assert_plans(
         r#"
 spec scale
@@ -511,8 +369,10 @@ rule picked:
   tier
 "#,
     );
-    assert_contains(&suggest, "0");
-}
+    assert_eq!(
+        suggest.split_once(": ").unwrap().1,
+        "suggestion is outside the allowed options for tier"
+    );
 }
 
 #[test]
@@ -530,11 +390,12 @@ rule picked:
   tight
 "#,
     );
-    document::assert_contains(&err, "5");
-    document::assert_contains(&err, "minimum");
+    assert_eq!(
+        err.split_once(": ").unwrap().1,
+        "fallback violates the minimum constraint"
+    );
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn number_child_option_appends_to_the_parent_set() {
     let code = r#"
@@ -547,9 +408,9 @@ data tight: tier
 rule picked:
   tight
 "#;
-    assert_eq!(eval_value(code, "scale", &[("tight", lit("10"))]), "10");
-    assert_eq!(eval_value(code, "scale", &[("tight", lit("5"))]), "5");
-    assert_eq!(eval_value(code, "scale", &[("tight", lit("7"))]), "7");
+    assert_eq!(eval_value(code, "scale", data! {"tight": 10}), "10");
+    assert_eq!(eval_value(code, "scale", data! {"tight": 5}), "5");
+    assert_eq!(eval_value(code, "scale", data! {"tight": 7}), "7");
     let duplicate = plan_err(
         r#"
 spec scale
@@ -562,11 +423,12 @@ rule picked:
   tight
 "#,
     );
-    assert_contains(&duplicate, "duplicate");
-}
+    assert_eq!(
+        duplicate.split_once(": ").unwrap().1,
+        "duplicate option literal"
+    );
 }
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn measure_options_combine_with_units_and_bounds() {
     let code = r#"
@@ -608,22 +470,25 @@ rule picked:
   price
 "#,
     );
-    assert_contains(&outside, "5");
     assert_eq!(
-        eval_value(code, "price_list", &[("price", lit("10 eur"))]),
+        outside.split_once(": ").unwrap().1,
+        "fallback is outside the allowed options for price"
+    );
+    assert_eq!(
+        eval_value(code, "price_list", data! {"price": "10 eur"}),
         "10 eur"
     );
     assert_eq!(
-        eval_value(code, "price_list", &[("price", lit("1000 cent"))]),
+        eval_value(code, "price_list", data! {"price": "1000 cent"}),
         "1000 cent"
     );
-    assert_contains(
-        &eval_veto(code, "price_list", &[("price", lit("11 eur"))]),
-        "11",
+    assert_eq!(
+        violation(code, "price_list", data! {"price": "11 eur"}),
+        Requirement::Options
     );
-    assert_contains(
-        &eval_veto(code, "price_list", &[("price", lit("10.001 eur"))]),
-        "10.001",
+    assert_eq!(
+        violation(code, "price_list", data! {"price": "10.001 eur"}),
+        Requirement::Options
     );
     let above = plan_err(
         r#"
@@ -637,12 +502,12 @@ rule picked:
   price
 "#,
     );
-    assert_contains(&above, "60");
-    assert_contains(&above, "maximum");
-}
+    assert_eq!(
+        above.split_once(": ").unwrap().1,
+        "option violates the maximum constraint"
+    );
 }
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn ratio_options_respect_minimum_and_maximum() {
     let code = r#"
@@ -676,7 +541,10 @@ rule picked:
   rate
 "#,
     );
-    assert_contains(&outside, "15");
+    assert_eq!(
+        outside.split_once(": ").unwrap().1,
+        "fallback is outside the allowed options for rate"
+    );
     let above = plan_err(
         r#"
 spec rates
@@ -687,13 +555,13 @@ rule picked:
   rate
 "#,
     );
-    assert_contains(&above, "200");
-    assert_contains(&above, "maximum");
-    assert_eq!(eval_value(code, "rates", &[("rate", lit("10%"))]), "10%");
-}
+    assert_eq!(
+        above.split_once(": ").unwrap().1,
+        "option violates the maximum constraint"
+    );
+    assert_eq!(eval_value(code, "rates", data! {"rate": "10%"}), "10%");
 }
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn date_options_respect_minimum_and_maximum() {
     let code = r#"
@@ -727,7 +595,10 @@ rule picked:
   day
 "#,
     );
-    assert_contains(&outside, "2024-03-01");
+    assert_eq!(
+        outside.split_once(": ").unwrap().1,
+        "fallback is outside the allowed options for day"
+    );
     let before = plan_err(
         r#"
 spec calendar
@@ -738,16 +609,20 @@ rule picked:
   day
 "#,
     );
-    assert_contains(&before, "2023-12-31");
-    assert_contains(&before, "minimum");
     assert_eq!(
-        eval_value(code, "calendar", &[("day", lit("2024-06-01"))]),
+        before.split_once(": ").unwrap().1,
+        "option violates the minimum constraint"
+    );
+    assert_eq!(
+        eval_value(
+            code,
+            "calendar",
+            data! {"day":InputValue::Date("2024-06-01".into())}
+        ),
         "2024-06-01"
     );
 }
-}
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn boolean_options_reject_the_other_value() {
     let code = r#"
@@ -777,12 +652,14 @@ rule picked:
   open
 "#,
     );
-    assert_contains(&committed, "false");
-    assert_contains(
-        &eval_veto(code, "flags", &[("open", lit("false"))]),
-        "false",
+    assert_eq!(
+        committed.split_once(": ").unwrap().1,
+        "fallback is outside the allowed options for open"
     );
-}
+    assert_eq!(
+        violation(code, "flags", data! {"open": false}),
+        Requirement::Options
+    );
 }
 
 // --- specs and lists ---
@@ -806,8 +683,7 @@ uses mocha: drink
 
 #[test]
 fn spec_list_options_are_a_planning_error() {
-    let message = "`-> option` and `-> options` do not apply to a list of spec instances";
-    let imported = document::load_err(&format!(
+    let imported = document::load_err(format!(
         r#"
 {}
 spec contest
@@ -819,7 +695,10 @@ rule picked:
 "#,
         person()
     ));
-    document::assert_contains(&imported, message);
+    assert_eq!(
+        imported.split_once(": ").unwrap().1,
+        "options do not apply to a list of spec instances"
+    );
     let nested = document::load_err(
         r#"
 spec address
@@ -837,7 +716,10 @@ rule picked:
   people -> count
 "#,
     );
-    document::assert_contains(&nested, message);
+    assert_eq!(
+        nested.split_once(": ").unwrap().1,
+        "options do not apply to a list of spec instances"
+    );
     let self_list = document::load_err(
         r#"
 spec person
@@ -849,8 +731,11 @@ rule picked:
   roster -> count
 "#,
     );
-    document::assert_contains(&self_list, message);
-    let rule = document::load_err(&format!(
+    assert_eq!(
+        self_list.split_once(": ").unwrap().1,
+        "options do not apply to a list of spec instances"
+    );
+    let rule = document::load_err(format!(
         r#"
 {}
 spec contest
@@ -866,12 +751,18 @@ rule picked:
 "#,
         person()
     ));
-    document::assert_contains(&rule, message);
-    let aliases = document::load_err(&format!(
+    assert_eq!(
+        rule.split_once(": ").unwrap().1,
+        "options do not apply to a list of spec instances"
+    );
+    let aliases = document::load_err(format!(
         "{}\nuses drink\ndata rows: drink list\n  -> options espresso, latte\nrule picked:\n  rows -> count\n",
         drinks()
     ));
-    document::assert_contains(&aliases, message);
+    assert_eq!(
+        aliases.split_once(": ").unwrap().1,
+        "options do not apply to a list of spec instances"
+    );
     let wrong_spec = document::load_err(
         r#"
 spec other
@@ -892,7 +783,10 @@ rule picked:
   rows -> count
 "#,
     );
-    document::assert_contains(&wrong_spec, message);
+    assert_eq!(
+        wrong_spec.split_once(": ").unwrap().1,
+        "options do not apply to a list of spec instances"
+    );
 }
 
 #[test]
@@ -914,7 +808,7 @@ rule picked:
 
 #[test]
 fn spec_list_rejects_minimum_and_accepts_help() {
-    let err = document::load_err(&format!(
+    let err = document::load_err(format!(
         r#"
 {}
 spec contest
@@ -926,8 +820,11 @@ rule picked:
 "#,
         person()
     ));
-    document::assert_contains(&err, "minimum");
-    document::load_ok(&format!(
+    assert_eq!(
+        err.split_once(": ").unwrap().1,
+        "minimum does not apply to a list of spec instances"
+    );
+    document::load_ok(format!(
         r#"
 {}
 spec contest
@@ -973,7 +870,10 @@ rule picked:
   order -> sum
 "#,
     );
-    document::assert_contains(&one_bad, "3");
+    assert_eq!(
+        one_bad.split_once(": ").unwrap().1,
+        "list item is outside the allowed options for order"
+    );
     let mixed = document::load_err(
         r#"
 spec scale
@@ -984,10 +884,12 @@ rule picked:
   order -> sum
 "#,
     );
-    document::assert_contains(&mixed, "3");
+    assert_eq!(
+        mixed.split_once(": ").unwrap().1,
+        "list item is outside the allowed options for order"
+    );
 }
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn named_type_options_apply_to_its_list() {
     assert_plans(
@@ -1016,7 +918,10 @@ rule picked:
   order -> sum
 "#,
     );
-    assert_contains(&err, "3");
+    assert_eq!(
+        err.split_once(": ").unwrap().1,
+        "list item is outside the allowed options for order"
+    );
     let code = r#"
 spec scale
 data tier: number
@@ -1027,18 +932,13 @@ data order: tier list
 rule picked:
   order -> sum
 "#;
+    assert_eq!(eval_value(code, "scale", data! {"order":[1, 2]}), "3");
     assert_eq!(
-        eval_value(code, "scale", &[("order", list(vec![lit("1"), lit("2")]))]),
-        "3"
+        violation(code, "scale", data! {"order":[1, 3]}),
+        Requirement::Options
     );
-    assert_contains(
-        &eval_veto(code, "scale", &[("order", list(vec![lit("1"), lit("3")]))]),
-        "3",
-    );
-}
 }
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn list_element_options_and_bounds_both_apply() {
     assert_plans(
@@ -1067,7 +967,10 @@ rule picked:
   order -> sum
 "#,
     );
-    assert_contains(&below, "0");
+    assert_eq!(
+        below.split_once(": ").unwrap().1,
+        "list item is outside the allowed options for order"
+    );
     let code = r#"
 spec scale
 data tier: number
@@ -1078,11 +981,10 @@ data order: tier list
 rule picked:
   order -> sum
 "#;
-    assert_contains(
-        &eval_veto(code, "scale", &[("order", list(vec![lit("10"), lit("4")]))]),
-        "minimum",
+    assert_eq!(
+        violation(code, "scale", data! {"order":[10, 4]}),
+        Requirement::Options
     );
-}
 }
 
 #[test]
@@ -1113,7 +1015,10 @@ rule picked:
   order -> sum
 "#,
     );
-    document::assert_contains(&err, "15");
+    assert_eq!(
+        err.split_once(": ").unwrap().1,
+        "list item is outside the allowed options for order"
+    );
 }
 
 #[test]
@@ -1133,7 +1038,10 @@ rule picked:
   rows -> count
 "#,
     );
-    document::assert_contains(&err, "mocha");
+    assert_eq!(
+        err.split_once(": ").unwrap().1,
+        "literal key is outside the declared options"
+    );
 }
 
 #[test]
@@ -1153,7 +1061,10 @@ rule picked:
   rows -> count
 "#,
     );
-    document::assert_contains(&err, "allowed options");
+    assert_eq!(
+        err.split_once(": ").unwrap().1,
+        "literal key is outside the declared options"
+    );
 }
 
 #[test]
@@ -1172,7 +1083,6 @@ rule picked:
 
 // --- rules ---
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn rule_options_use_the_list_from_this_run() {
     let code = r#"
@@ -1186,42 +1096,27 @@ rule picked:
   tier
 "#;
     assert_eq!(
-        eval_value(
-            code,
-            "scale",
-            &[
-                ("numbers", list(vec![lit("1"), lit("2")])),
-                ("tier", lit("1"))
-            ]
-        ),
+        eval_value(code, "scale", data! {"numbers":[1,2],"tier":1}),
         "1"
     );
-    assert_contains(
-        &eval_veto(
+    assert_eq!(
+        violation(code, "scale", data! {"numbers":[1,2],"tier":3}),
+        Requirement::Options
+    );
+    assert_eq!(
+        violation(
             code,
             "scale",
-            &[
-                ("numbers", list(vec![lit("1"), lit("2")])),
-                ("tier", lit("3")),
-            ],
+            data! {"numbers": InputValue::List(Vec::new()),"tier":1}
         ),
-        "3",
+        Requirement::Options
     );
-    assert_contains(
-        &eval_veto(
-            code,
-            "scale",
-            &[("numbers", list(vec![])), ("tier", lit("1"))],
-        ),
-        "1",
+    assert_eq!(
+        violation(code, "scale", data! {"tier":1}),
+        Requirement::Options
     );
-    let missing = eval_veto(code, "scale", &[("tier", lit("1"))]);
-    assert_contains(&missing, "1");
-    assert_contains(&missing, "allowed options");
-}
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn rule_option_row_still_has_to_meet_minimum() {
     let code = r#"
@@ -1236,17 +1131,19 @@ data tier: number
 rule picked:
   tier
 "#;
-    let rows = ("numbers", list(vec![lit("1"), lit("5")]));
+    let rows = [1, 5];
     assert_eq!(
-        eval_value(code, "scale", &[rows.clone(), ("tier", lit("5"))]),
+        eval_value(code, "scale", data! {"numbers": rows, "tier": 5}),
         "5"
     );
-    assert_contains(
-        &eval_veto(code, "scale", &[rows.clone(), ("tier", lit("1"))]),
-        "minimum",
+    assert_eq!(
+        violation(code, "scale", data! {"numbers": rows, "tier": 1}),
+        Requirement::Minimum
     );
-    assert_contains(&eval_veto(code, "scale", &[rows, ("tier", lit("6"))]), "6");
-}
+    assert_eq!(
+        violation(code, "scale", data! {"numbers": rows, "tier": 6}),
+        Requirement::Options
+    );
 }
 
 #[test]
@@ -1262,7 +1159,10 @@ rule picked:
   tier
 "#,
     );
-    document::assert_contains(&scalar, "offered");
+    assert_eq!(
+        scalar.split_once(": ").unwrap().1,
+        "expected a list operand"
+    );
     let other = document::load_err(
         r#"
 spec scale
@@ -1276,7 +1176,10 @@ rule picked:
   tier
 "#,
     );
-    document::assert_contains(&other, "offered");
+    assert_eq!(
+        other.split_once(": ").unwrap().1,
+        "Cannot compare number and text."
+    );
 }
 
 #[test]
@@ -1293,7 +1196,10 @@ rule picked:
   tier
 "#,
     );
-    document::assert_contains(&err, "rule");
+    assert_eq!(
+        err.split_once(": ").unwrap().1,
+        "options requires either a list rule or literal values"
+    );
 }
 
 #[test]
@@ -1307,13 +1213,12 @@ rule picked:
   tier
 "#,
     );
-    document::assert_contains(&err, "duplicate");
+    assert_eq!(err.split_once(": ").unwrap().1, "duplicate option literal");
 }
 
 #[test]
-fn bare_name_that_is_both_a_text_option_and_a_rule_is_a_planning_error() {
-    let err = document::load_err(
-        r#"
+fn bare_option_name_selects_the_list_rule() {
+    let code = r#"
 spec menu
 data names: text list
   -> with "ada"
@@ -1323,12 +1228,14 @@ data drink: text
   -> options offered
 rule picked:
   drink
-"#,
+"#;
+    assert_eq!(eval_value(code, "menu", data! {"drink":"ada"}), "ada");
+    assert_eq!(
+        violation(code, "menu", data! {"drink":"offered"}),
+        Requirement::Options
     );
-    document::assert_contains(&err, "offered");
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn rule_options_add_to_literal_options() {
     let code = r#"
@@ -1342,58 +1249,50 @@ data tier: number
 rule picked:
   tier
 "#;
-    let numbers = ("numbers", list(vec![lit("8"), lit("9")]));
+    let numbers = [8, 9];
     assert_eq!(
-        eval_value(code, "scale", &[numbers.clone(), ("tier", lit("8"))]),
+        eval_value(code, "scale", data! {"numbers": numbers, "tier": 8}),
         "8"
     );
     assert_eq!(
-        eval_value(code, "scale", &[numbers, ("tier", lit("1"))]),
+        eval_value(code, "scale", data! {"numbers": numbers, "tier": 1}),
         "1"
     );
-    assert_contains(
-        &eval_veto(
-            code,
-            "scale",
-            &[("numbers", list(vec![lit("8")])), ("tier", lit("3"))],
-        ),
-        "3",
+    assert_eq!(
+        violation(code, "scale", data! {"numbers":[8],"tier":3}),
+        Requirement::Options
     );
 }
-}
-unavailable! { fixtures;
-// --- show ---
 
-fn document_property(code: &str, spec: &str, name: &str) -> Value {
-    property(&show_doc(code, spec), name).clone()
+fn evaluate(code: &str, spec: &str, data: Data) -> lemma_engine::Answer {
+    load_ok(code).evaluate(spec, "2026", data).unwrap()
 }
+
+fn choices(answer: &lemma_engine::Answer, rule: &str, key: &str) -> serde_json::Value {
+    to_value(answer[rule].options(key).expect("input choices")).unwrap()
 }
-unavailable! { "Document metadata inspection";
+
 #[test]
 fn show_text_options_stay_enum_beside_help() {
-    let drink = document_property(
-        r#"
+    let code = r#"
 spec menu
 data drink: text
   -> help "Which drink."
   -> options "espresso", "latte"
 rule picked:
   drink
-"#,
-        "menu",
-        "drink",
+"#;
+    let plan = load_ok(code).plan("menu", "2026").unwrap();
+    assert_eq!(
+        to_value(plan.options("drink")).unwrap(),
+        json!(["espresso", "latte"])
     );
-    assert_eq!(drink["enum"], json!(["espresso", "latte"]));
-    assert_eq!(drink["description"], json!("Which drink."));
-    assert!(drink["x-lemma-type"].get("options").is_none());
-}
+    assert_eq!(plan.help("drink"), Some("Which drink."));
 }
 
-unavailable! { "Document metadata inspection";
 #[test]
 fn show_number_options_publish_the_set_beside_bounds() {
-    let tier = document_property(
-        r#"
+    let code = r#"
 spec scale
 data tier: number
   -> options 5, 10
@@ -1401,21 +1300,22 @@ data tier: number
   -> maximum 10
 rule picked:
   tier
-"#,
-        "scale",
-        "tier",
+"#;
+    let plan = load_ok(code).plan("scale", "2026").unwrap();
+    assert_eq!(to_value(plan.options("tier")).unwrap(), json!(["5", "10"]));
+    assert_eq!(
+        plan.bounds("tier")
+            .unwrap()
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["minimum: 5", "maximum: 10"]
     );
-    assert_eq!(tier["enum"], json!(["5", "10"]));
-    assert_eq!(tier["x-lemma-type"]["minimum"], json!("5"));
-    assert_eq!(tier["x-lemma-type"]["maximum"], json!("10"));
-}
 }
 
-unavailable! { "Document metadata inspection";
 #[test]
 fn show_measure_options_publish_the_set_beside_units() {
-    let price = document_property(
-        r#"
+    let code = r#"
 spec price_list
 data money: measure
   -> unit eur: 1
@@ -1424,39 +1324,32 @@ data price: money
   -> options 10 eur, 20 eur
 rule picked:
   price
-"#,
-        "price_list",
-        "price",
+"#;
+    let plan = load_ok(code).plan("price_list", "2026").unwrap();
+    assert_eq!(
+        to_value(plan.options("price")).unwrap(),
+        json!(["10 eur", "20 eur"])
     );
-    assert_eq!(price["enum"], json!(["10 eur", "20 eur"]));
-    assert!(price["x-lemma-type"].get("decimals").is_none());
-    assert!(price["x-lemma-type"]["units"].is_array());
-}
+    assert_eq!(plan.units("price").unwrap(), ["eur", "cent"]);
+    assert!(plan.bounds("price").unwrap().is_empty());
 }
 
-unavailable! { "Document metadata inspection";
 #[test]
 fn show_number_list_options_publish_enum_on_items() {
-    let order = document_property(
-        r#"
+    let code = r#"
 spec scale
 data order: number list
   -> options 1, 2
 rule picked:
   order -> count
-"#,
-        "scale",
-        "order",
-    );
-    assert_eq!(order["items"]["enum"], json!(["1", "2"]));
-}
+"#;
+    let plan = load_ok(code).plan("scale", "2026").unwrap();
+    assert_eq!(to_value(plan.options("order")).unwrap(), json!(["1", "2"]));
 }
 
-unavailable! { "Document metadata inspection";
 #[test]
 fn show_rule_options_have_no_enum_and_keep_bounds() {
-    let tier = document_property(
-        r#"
+    let code = r#"
 spec scale
 data numbers: number list
 rule offered:
@@ -1467,31 +1360,19 @@ data tier: number
   -> maximum 10
 rule picked:
   tier
-"#,
-        "scale",
-        "tier",
+"#;
+    let plan = load_ok(code).plan("scale", "2026").unwrap();
+    assert_eq!(to_value(plan.options("tier")).unwrap(), json!(null));
+    assert_eq!(
+        plan.bounds("tier")
+            .unwrap()
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["minimum: 5", "maximum: 10"]
     );
-    assert!(tier.get("enum").is_none());
-    assert_eq!(tier["x-lemma-type"]["minimum"], json!("5"));
-    assert_eq!(tier["x-lemma-type"]["maximum"], json!("10"));
-}
-}
-unavailable! { fixtures;
-fn rule<'a>(response: &'a Response, name: &str) -> &'a lemma::RuleResult {
-    response
-        .results
-        .get(name)
-        .unwrap_or_else(|| panic!("rule '{name}' missing"))
 }
 
-fn options<'a>(response: &'a Response, name: &str, key: &str) -> &'a [EvaluateDataValue] {
-    rule(response, name)
-        .missing_data_options()
-        .get(key)
-        .unwrap_or_else(|| panic!("{name} has no missing_data_options for {key}"))
-}
-}
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_lists_a_static_text_set() {
     let code = r#"
@@ -1501,26 +1382,19 @@ data drink: text
 rule picked:
   drink
 "#;
-    let engine = load_ok(code);
-    let response = evaluate(&engine, "menu", data(&[]));
-    let picked = rule(&response, "picked");
-    assert_eq!(picked.missing_data(), &["drink".to_string()]);
+    let a = evaluate(code, "menu", data! {});
+    assert_eq!(present_paths(&a, "picked"), ["drink"]);
+    assert_eq!(choices(&a, "picked", "drink"), json!(["espresso", "latte"]));
     assert_eq!(
-        options(&response, "picked", "drink"),
-        &[lit("espresso"), lit("latte")]
-    );
-    assert_eq!(
-        eval_value(code, "menu", &[("drink", lit("espresso"))]),
+        eval_value(code, "menu", data! {"drink":"espresso"}),
         "espresso"
     );
-    assert_contains(
-        &eval_veto(code, "menu", &[("drink", lit("mocha"))]),
-        "mocha",
+    assert_eq!(
+        violation(code, "menu", data! {"drink":"mocha"}),
+        Requirement::Options
     );
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_input_without_a_set_has_no_missing_data_options_entry() {
     let code = r#"
@@ -1529,15 +1403,11 @@ data drink: text
 rule picked:
   drink
 "#;
-    let engine = load_ok(code);
-    let response = evaluate(&engine, "menu", data(&[]));
-    let picked = rule(&response, "picked");
-    assert_eq!(picked.missing_data(), &["drink".to_string()]);
-    assert!(picked.missing_data_options().get("drink").is_none());
-}
+    let a = evaluate(code, "menu", data! {});
+    assert_eq!(present_paths(&a, "picked"), ["drink"]);
+    assert!(a["picked"].options("drink").is_none());
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_appends_the_rule_list_after_static_options() {
     let code = r#"
@@ -1553,60 +1423,26 @@ data tier: number
 rule picked:
   tier
 "#;
-    let open = evaluate(&load_ok(code), "scale", data(&[]));
-    let open_missing = rule(&open, "picked").missing_data();
-    assert!(
-        open_missing.iter().any(|key| key == "low"),
-        "{open_missing:?}"
-    );
-    assert!(
-        open_missing.iter().any(|key| key == "high"),
-        "{open_missing:?}"
-    );
-    assert!(
-        open_missing.iter().all(|key| key != "tier"),
-        "{open_missing:?}"
-    );
-    assert!(rule(&open, "picked")
-        .missing_data_options()
-        .get("tier")
-        .is_none());
 
-    let closed = evaluate(
-        &load_ok(code),
-        "scale",
-        data(&[("low", lit("8")), ("high", lit("9"))]),
-    );
+    let a = evaluate(code, "scale", data! {});
+    let mut paths = present_paths(&a, "picked");
+    paths.sort();
+    assert_eq!(paths, ["high", "low", "tier"]);
+    assert!(a["picked"].options("tier").is_none());
+    for (low, high, expected) in [
+        (8, 9, json!(["1", "2", "8", "9"])),
+        (1, 8, json!(["1", "2", "8"])),
+    ] {
+        let a = evaluate(code, "scale", data! {"low":low,"high":high});
+        assert_eq!(present_paths(&a, "picked"), ["tier"]);
+        assert_eq!(choices(&a, "picked", "tier"), expected);
+    }
     assert_eq!(
-        rule(&closed, "picked").missing_data(),
-        &["tier".to_string()]
-    );
-    assert_eq!(
-        options(&closed, "picked", "tier"),
-        vec![lit("1"), lit("2"), lit("8"), lit("9")]
-    );
-
-    let repeated = evaluate(
-        &load_ok(code),
-        "scale",
-        data(&[("low", lit("1")), ("high", lit("8"))]),
-    );
-    assert_eq!(
-        options(&repeated, "picked", "tier"),
-        vec![lit("1"), lit("2"), lit("8")]
-    );
-    assert_eq!(
-        eval_value(
-            code,
-            "scale",
-            &[("low", lit("8")), ("high", lit("9")), ("tier", lit("8"))],
-        ),
+        eval_value(code, "scale", data! {"low":8,"high":9,"tier":8}),
         "8"
     );
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_is_empty_when_the_rule_returns_no_rows() {
     let code = r#"
@@ -1619,24 +1455,17 @@ data tier: number
 rule picked:
   tier
 "#;
-    let response = evaluate(&load_ok(code), "scale", data(&[("numbers", list(vec![]))]));
+
+    let empty = || InputValue::List(vec![]);
+    let a = evaluate(code, "scale", data! {"numbers":empty()});
+    assert_eq!(present_paths(&a, "picked"), ["tier"]);
+    assert_eq!(choices(&a, "picked", "tier"), json!([]));
     assert_eq!(
-        rule(&response, "picked").missing_data(),
-        &["tier".to_string()]
+        violation(code, "scale", data! {"numbers":empty(),"tier":1}),
+        Requirement::Options
     );
-    assert!(options(&response, "picked", "tier").is_empty());
-    assert_contains(
-        &eval_veto(
-            code,
-            "scale",
-            &[("numbers", list(vec![])), ("tier", lit("1"))],
-        ),
-        "1",
-    );
-}
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_is_per_rule() {
     let code = r#"
@@ -1648,20 +1477,16 @@ rule picked:
 rule other:
   "ok"
 "#;
-    let response = evaluate(&load_ok(code), "menu", data(&[]));
-    assert_eq!(
-        options(&response, "picked", "drink"),
-        vec![lit("espresso"), lit("latte")]
-    );
-    assert!(rule(&response, "other").missing_data().is_empty());
-    assert!(rule(&response, "other").missing_data_options().is_empty());
-}
+    let a = evaluate(code, "menu", data! {});
+    assert_eq!(present_paths(&a, "picked"), ["drink"]);
+    assert_eq!(choices(&a, "picked", "drink"), json!(["espresso", "latte"]));
+    assert!(a["other"].needed().is_empty());
+    assert!(a["other"].options("drink").is_none());
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn spec_list_is_an_empty_list_not_missing_data() {
-    let code = format!(
+    let code = &format!(
         r#"
 {}
 spec contest
@@ -1672,20 +1497,7 @@ rule picked:
 "#,
         person()
     );
-    let response = evaluate(&load_ok(&code), "contest", data(&[]));
-    let picked = rule(&response, "picked");
-    assert!(picked.missing_data().is_empty());
-    assert!(picked.missing_data_options().is_empty());
-    assert_contains(
-        &veto_reason(&response, "picked"),
-        "Cannot take the first element of an empty list.",
-    );
-    let row = map(&[("name", lit("Ben")), ("score", lit("54"))]);
-    assert_eq!(
-        eval_value(&code, "contest", &[("guests", list(vec![row]))]),
-        "Ben"
-    );
-    let nested = format!(
+    let nested = &format!(
         r#"
 {}
 spec party
@@ -1699,22 +1511,29 @@ rule picked:
 "#,
         person()
     );
-    let response = evaluate(&load_ok(&nested), "contest", data(&[]));
-    let picked = rule(&response, "picked");
-    assert!(picked.missing_data().is_empty());
-    assert!(picked.missing_data_options().is_empty());
-    assert_contains(
-        &veto_reason(&response, "picked"),
-        "Cannot take the first element of an empty list.",
+
+    for src in [code, nested] {
+        let a = evaluate(src, "contest", data! {});
+        assert_eq!(a["picked"].violations().len(), 1);
+        assert_eq!(
+            a["picked"].violations()[0].requirement,
+            Requirement::ListNotEmpty
+        );
+        assert!(a["picked"].options("guests").is_none());
+    }
+    assert_eq!(
+        eval_value(
+            code,
+            "contest",
+            data! {"guests":vec![data!{"name":"Ben","score":54}]}
+        ),
+        "Ben"
     );
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_lists_an_options_rule_input_under_the_reading_rule() {
-    let document = show_doc(
-        r#"
+    let code = r#"
 spec trip
 data region: number list
 rule offered:
@@ -1724,20 +1543,17 @@ data destination: number
   -> options offered
 rule price:
   destination
-"#,
-        "trip",
+"#;
+    assert_eq!(
+        load_ok(code)
+            .plan("trip", "2026")
+            .unwrap()
+            .needed_by("region")
+            .unwrap(),
+        ["offered", "price"]
     );
-    let needed = document["properties"]["region"]["x-lemma-needed-by-rules"]
-        .as_array()
-        .expect("region needed_by_rules");
-    assert!(
-        needed.iter().any(|rule| rule == "price"),
-        "price should need region, got {needed:?}"
-    );
-}
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_of_a_uses_field_follow_its_options_rule() {
     let code = r#"
@@ -1757,34 +1573,18 @@ uses t: trip
 rule cost:
   t.price
 "#;
-    let closed = evaluate(
-        &load_ok(code),
-        "booking",
-        data(&[("t.region", list(vec![lit("2")])), ("t.extra", lit("3"))]),
-    );
-    assert_eq!(
-        rule(&closed, "cost").missing_data(),
-        &["t.destination".to_string()]
-    );
-    assert_eq!(
-        options(&closed, "cost", "t.destination"),
-        vec![lit("1"), lit("2"), lit("3")]
-    );
 
-    let open = evaluate(&load_ok(code), "booking", data(&[]));
-    assert_eq!(rule(&open, "cost").missing_data(), &["t.extra".to_string()]);
-    assert!(rule(&open, "cost")
-        .missing_data_options()
-        .get("t.destination")
-        .is_none());
-}
+    let a = evaluate(code, "booking", data! {"t.region":[2],"t.extra":3});
+    assert_eq!(present_paths(&a, "cost"), ["t.destination"]);
+    assert_eq!(choices(&a, "cost", "t.destination"), json!(["1", "2", "3"]));
+    let a = evaluate(code, "booking", data! {});
+    assert_eq!(present_paths(&a, "cost"), ["t.destination", "t.extra"]);
+    assert!(a["cost"].options("t.destination").is_none());
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn imported_options_rule_input_is_needed_by_the_reading_rule() {
-    let document = show_doc(
-        r#"
+    let code = r#"
 spec trip
 data region: number list
 rule offered:
@@ -1801,19 +1601,17 @@ rule cost:
   t.price
 rule offered:
   7
-"#,
-        "booking",
+"#;
+    assert_eq!(
+        load_ok(code)
+            .plan("booking", "2026")
+            .unwrap()
+            .needed_by("t.region")
+            .unwrap(),
+        ["cost"]
     );
-    let needed = document["properties"]["t.region"]["x-lemma-needed-by-rules"]
-        .as_array()
-        .expect("t.region needed_by_rules");
-    assert!(
-        needed.iter().any(|rule| rule == "cost"),
-        "cost should need t.region through t.offered, got {needed:?}"
-    );
-    let response = evaluate(
-        &load_ok(
-            r#"
+    let a = evaluate(
+        r#"
 spec trip
 data region: number list
 rule offered:
@@ -1831,23 +1629,13 @@ rule cost:
 rule offered:
   cost + 1
 "#,
-        ),
         "booking",
-        data(&[
-            ("t.region", list(vec![lit("2"), lit("3")])),
-            ("t.destination", lit("3")),
-        ]),
+        data! {"t.region":[2,3],"t.destination":3},
     );
-    assert_eq!(value(&response, "cost"), "3");
-    assert_eq!(value(&response, "offered"), "4");
+    assert_eq!(a["cost"], 3);
+    assert_eq!(a["offered"], 4);
 }
-}
-unavailable! { fixtures;
-fn response_json(response: &Response) -> Value {
-    serde_json::to_value(lemma::api::Response::from(response)).expect("response JSON")
-}
-}
-unavailable! { "Per-rule missing input enumeration";
+
 #[test]
 fn missing_data_options_for_a_measure_is_the_source_spelling() {
     let code = r#"
@@ -1859,29 +1647,15 @@ data price: money
 rule picked:
   price
 "#;
-    let response = evaluate(&load_ok(code), "price_list", data(&[]));
+    let a = evaluate(code, "price_list", data! {});
+    assert_eq!(present_paths(&a, "picked"), ["price"]);
+    assert_eq!(choices(&a, "picked", "price"), json!(["10 eur", "20 eur"]));
     assert_eq!(
-        rule(&response, "picked").missing_data(),
-        &["price".to_string()]
+        eval_value(code, "price_list", data! {"price":"10 eur"}),
+        "10 eur"
     );
-    assert_eq!(
-        options(&response, "picked", "price"),
-        vec![lit("10 eur"), lit("20 eur")]
-    );
-    let submitted = evaluate(
-        &load_ok(code),
-        "price_list",
-        data(&[("price", lit("10 eur"))]),
-    );
-    assert!(
-        !rule(&submitted, "picked").vetoed,
-        "{:?}",
-        rule(&submitted, "picked").veto_reason
-    );
-}
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_for_a_ratio_is_the_source_spelling() {
     let code = r#"
@@ -1891,20 +1665,12 @@ data rate: ratio
 rule picked:
   rate
 "#;
-    let response = evaluate(&load_ok(code), "rates", data(&[]));
-    assert_eq!(
-        rule(&response, "picked").missing_data(),
-        &["rate".to_string()]
-    );
-    assert_eq!(
-        options(&response, "picked", "rate"),
-        vec![lit("10%"), lit("20%")]
-    );
-    assert_eq!(eval_value(code, "rates", &[("rate", lit("10%"))]), "10%");
-}
+    let a = evaluate(code, "rates", data! {});
+    assert_eq!(present_paths(&a, "picked"), ["rate"]);
+    assert_eq!(choices(&a, "picked", "rate"), json!(["10%", "20%"]));
+    assert_eq!(eval_value(code, "rates", data! {"rate":"10%"}), "10%");
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_for_a_date_is_the_source_spelling() {
     let code = r#"
@@ -1914,23 +1680,22 @@ data day: date
 rule picked:
   day
 "#;
-    let response = evaluate(&load_ok(code), "calendar", data(&[]));
+    let a = evaluate(code, "calendar", data! {});
+    assert_eq!(present_paths(&a, "picked"), ["day"]);
     assert_eq!(
-        rule(&response, "picked").missing_data(),
-        &["day".to_string()]
+        choices(&a, "picked", "day"),
+        json!(["2024-01-01", "2024-06-01"])
     );
     assert_eq!(
-        options(&response, "picked", "day"),
-        vec![lit("2024-01-01"), lit("2024-06-01")]
-    );
-    assert_eq!(
-        eval_value(code, "calendar", &[("day", lit("2024-01-01"))]),
+        eval_value(
+            code,
+            "calendar",
+            data! {"day":InputValue::Date("2024-01-01".into())}
+        ),
         "2024-01-01"
     );
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_for_a_boolean_is_a_boolean() {
     let code = r#"
@@ -1940,27 +1705,12 @@ data open: boolean
 rule picked:
   open
 "#;
-    let response = evaluate(&load_ok(code), "flags", data(&[]));
-    assert_eq!(
-        rule(&response, "picked").missing_data(),
-        &["open".to_string()]
-    );
-    assert_eq!(
-        options(&response, "picked", "open"),
-        vec![EvaluateDataValue::Boolean(true)]
-    );
-    assert_eq!(
-        response_json(&response)["results"]["picked"]["missing_data_options"]["open"],
-        json!([true])
-    );
-    assert_eq!(
-        eval_value(code, "flags", &[("open", EvaluateDataValue::Boolean(true))],),
-        "true"
-    );
-}
+    let a = evaluate(code, "flags", data! {});
+    assert_eq!(present_paths(&a, "picked"), ["open"]);
+    assert_eq!(choices(&a, "picked", "open"), json!([true]));
+    assert_eq!(eval_value(code, "flags", data! {"open":true}), "true");
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn missing_data_options_is_the_same_array_on_every_rule_missing_the_key() {
     let code = r#"
@@ -1972,23 +1722,12 @@ rule picked:
 rule also:
   drink
 "#;
-    let response = evaluate(&load_ok(code), "menu", data(&[]));
-    let drinks = vec![lit("espresso"), lit("latte")];
-    assert_eq!(options(&response, "picked", "drink"), drinks);
-    assert_eq!(options(&response, "also", "drink"), drinks);
-    let json = response_json(&response);
-    assert_eq!(
-        json["results"]["picked"]["missing_data_options"]["drink"],
-        json!(["espresso", "latte"])
-    );
-    assert_eq!(
-        json["results"]["also"]["missing_data_options"]["drink"],
-        json!(["espresso", "latte"])
-    );
-}
+    let a = evaluate(code, "menu", data! {});
+    assert_eq!(present_paths(&a, "picked"), ["drink"]);
+    assert_eq!(choices(&a, "picked", "drink"), json!(["espresso", "latte"]));
+    assert_eq!(choices(&a, "also", "drink"), json!(["espresso", "latte"]));
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_options_of_a_uses_field_do_not_depend_on_other_requested_rules() {
     let code = r#"
@@ -2012,28 +1751,21 @@ rule cost:
 rule direct:
   t.price
 "#;
+
     let engine = load_ok(code);
-    let now = DateTimeValue::now();
     let cost = |rules: &[&str]| {
-        let rules: Vec<String> = rules.iter().map(|rule| rule.to_string()).collect();
-        let response = engine
-            .evaluate(
-                None,
-                "booking",
-                Some(&now),
-                data(&[("t.region", list(vec![lit("2")])), ("t.extra", lit("3"))]),
-                Some(&rules),
-                false,
-            )
-            .unwrap_or_else(|error| panic!("evaluate booking: {error}"));
-        let result = rule(&response, "cost");
+        let answer = engine
+            .evaluate("booking", "2026", data! {"t.region":[2],"t.extra":3})
+            .unwrap();
+        for &rule in rules {
+            let _ = answer[rule].needed();
+        }
         (
-            result.missing_data().to_vec(),
-            format!("{:?}", result.missing_data_options()),
+            present_paths(&answer, "cost"),
+            answer["cost"].options("t.destination"),
         )
     };
     let alone = cost(&["cost"]);
     assert_eq!(cost(&["cost", "direct"]), alone);
     assert_eq!(cost(&["direct", "cost"]), alone);
-}
 }

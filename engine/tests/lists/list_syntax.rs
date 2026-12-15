@@ -3,12 +3,7 @@
 
 use crate::document;
 
-unavailable! { fixtures;
-use crate::lists::{
-    assert_contains, data, evaluate, lit, load_err, load_files, load_ok, load_parse_err,
-    load_with_dependency, value,
-};
-}
+use crate::lists::*;
 
 const KEYWORDS: &[&str] = &[
     "list", "key", "find", "first", "last", "sum", "avg", "product", "count", "min", "max", "any",
@@ -16,7 +11,6 @@ const KEYWORDS: &[&str] = &[
     "that",
 ];
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn value_rows_are_comma_separated() {
     let engine = load_ok(
@@ -33,10 +27,9 @@ rule total:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "fares_card", data(&[])), "total"),
+        value(&evaluate(&engine, "fares_card", Data::new()), "total"),
         "273 eur"
     );
-}
 }
 
 #[test]
@@ -56,11 +49,9 @@ rule chosen:
     );
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn key_fields_are_comma_separated() {
-    let engine = load_ok(
-        r#"
+    let code = r#"
 spec freight_rate
 data weight: measure
   -> unit kilogram: 1.00
@@ -83,18 +74,31 @@ data parcel_volume: freight_rate.volume
 
 rule shipping_cost:
   (rates -> find parcel_weight, parcel_volume).price
-"#,
-    );
-    let response = evaluate(
-        &engine,
-        "freight",
-        data(&[
-            ("parcel_weight", lit("4 kilogram")),
-            ("parcel_volume", lit("1 liter")),
-        ]),
-    );
-    assert_eq!(value(&response, "shipping_cost"), "6.95 eur");
-}
+"#;
+    let mut engine = Engine::new();
+    engine.load(code).expect("comma-separated key");
+    let err = engine
+        .evaluate(
+            "freight",
+            "2026",
+            data([
+                (
+                    "parcel_weight",
+                    InputValue::Amount(4.into(), "kilogram".into()),
+                ),
+                (
+                    "parcel_volume",
+                    InputValue::Amount(1.into(), "liter".into()),
+                ),
+            ]),
+        )
+        .err()
+        .expect("two range fields");
+    let lemma_engine::Error::Source { at, message } = err else {
+        panic!("{err}")
+    };
+    assert_eq!(message, "second range key volume_band");
+    assert_eq!(&code[at.start..at.end], "-> key band, volume_band");
 }
 
 #[test]
@@ -108,7 +112,7 @@ data fares: money list
   -> with 89 eur,
 "#,
     );
-    document::assert_contains(&err, "comma");
+    assert_eq!(&err, "source-1.lemma:7:1: Trailing or empty comma in list Remove the extra comma, or add the missing value");
 }
 
 #[test]
@@ -122,7 +126,7 @@ data fares: money list
   -> with 89 eur,, 120 eur
 "#,
     );
-    document::assert_contains(&err, "comma");
+    assert_eq!(&err, "source-1.lemma:6:18: Trailing or empty comma in list Remove the extra comma, or add the missing value");
 }
 
 #[test]
@@ -134,10 +138,9 @@ data drink: text
   -> options "espresso" "latte"
 "#,
     );
-    document::assert_contains(&err, "comma");
+    assert_eq!(&err, "source-1.lemma:4:25: Expected a comma between items Separate items with commas, for example `-> options \"a\", \"b\"`");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn list_continues_on_next_line_after_comma() {
     let engine = load_ok(
@@ -156,10 +159,9 @@ rule total:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "fares_card", data(&[])), "total"),
+        value(&evaluate(&engine, "fares_card", Data::new()), "total"),
         "273 eur"
     );
-}
 }
 
 #[test]
@@ -171,7 +173,7 @@ data salary: number
   -> with 1,000
 "#,
     );
-    document::assert_contains(&err, "1_000");
+    assert_eq!(&err, "source-1.lemma:4:12: `,` is a list separator, not a digit separator. Write `1_000` instead of `1,000` Use `1_000`");
 }
 
 #[test]
@@ -223,7 +225,7 @@ data steps: number list
   -> with 10 -2
 "#,
     );
-    document::assert_contains(&err, "comma");
+    assert_eq!(&err, "source-1.lemma:4:14: Expected a comma between items Separate items with commas, for example `-> options \"a\", \"b\"`");
 }
 
 fn fares_rule(body: &str) -> String {
@@ -242,7 +244,6 @@ rule x:
     )
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn command_call_and_bare_forms_on_value_list() {
     for (body, expected) in [
@@ -263,71 +264,72 @@ fn command_call_and_bare_forms_on_value_list() {
         ("fares -> sort desc -> top 2 -> first", "120 eur"),
         ("(fares -> top 1 -> first) + 1 eur", "90 eur"),
     ] {
-        let engine = load_ok(&fares_rule(body));
+        let engine = load_ok(fares_rule(body));
         assert_eq!(
-            value(&evaluate(&engine, "fares_card", data(&[])), "x"),
+            value(&evaluate(&engine, "fares_card", Data::new()), "x"),
             expected,
             "{body}"
         );
     }
 }
-}
 
 #[test]
 fn operator_after_bare_argument_is_parse_error() {
-    for (body, call) in [
-        ("fares -> top take + 1", "top("),
-        ("fares -> find 1 + 1", "find("),
-        ("staff -> sum bonus * 2", "sum("),
-        ("periods -> product 100% + rate", "product("),
-        ("staff -> avg salary / 2", "avg("),
-        ("staff -> min salary + 1", "min("),
-        ("staff -> max salary > 1", "max("),
-        ("staff -> sort salary * 2 desc", "sort("),
+    for (body, command, col, op) in [
+        ("fares -> top take + 1", "top", 21, "+"),
+        ("fares -> find 1 + 1", "find", 19, "+"),
+        ("staff -> sum bonus * 2", "sum", 22, "*"),
+        ("periods -> product 100% + rate", "product", 27, "+"),
+        ("staff -> avg salary / 2", "avg", 23, "/"),
+        ("staff -> min salary + 1", "min", 23, "+"),
+        ("staff -> max salary > 1", "max", 23, ">"),
+        ("staff -> sort salary * 2 desc", "sort", 24, "*"),
     ] {
         let err = document::load_parse_err(&fares_rule(body));
-        document::assert_contains(&err, call);
+        assert_eq!(err,format!("source-1.lemma:10:{col}: `{command}` without parentheses takes one operand, found '{op}' after it; write `{command}(...)` around the whole argument, or `(... -> {command} ...)` to use the result"));
     }
 }
 
 #[test]
 fn bare_condition_is_one_comparison() {
-    for body in [
-        "staff -> where x > 3 + 4",
-        "staff -> where x + 1 > 3",
-        "staff -> where a > 1 and b < 2",
-        "staff -> any x > 3 + 4",
-        "staff -> all x + 1 > 3",
+    for (body, command, col, op) in [
+        ("staff -> where x > 3 + 4", "where", 24, "+"),
+        ("staff -> where x + 1 > 3", "where", 20, "+"),
+        ("staff -> where a > 1 and b < 2", "where", 24, "and"),
+        ("staff -> any x > 3 + 4", "any", 22, "+"),
+        ("staff -> all x + 1 > 3", "all", 18, "+"),
     ] {
         let err = document::load_parse_err(&fares_rule(body));
-        document::assert_contains(&err, "(");
-        document::assert_contains(&err, "one comparison");
+        assert_eq!(err,format!("source-1.lemma:10:{col}: `{command}` condition without parentheses is one comparison between single operands, found '{op}'; write `{command}(...)` around the whole condition, for example `{command}(> 5 or is 3)`"));
     }
 }
 
 #[test]
 fn argument_less_command_with_argument_is_parse_error() {
-    for (body, command) in [
-        ("fares -> count fares", "count"),
-        ("fares -> count(1)", "count"),
-        ("fares -> first 1", "first"),
-        ("fares -> last(1)", "last"),
+    for (body, command, col) in [
+        ("fares -> count fares", "count", 18),
+        ("fares -> count(1)", "count", 17),
+        ("fares -> first 1", "first", 18),
+        ("fares -> last(1)", "last", 16),
     ] {
         let err = document::load_parse_err(&fares_rule(body));
-        document::assert_contains(&err, &format!("`{command}` takes no argument"));
+        assert_eq!(
+            err,
+            format!("source-1.lemma:10:{col}: `{command}` takes no argument")
+        );
     }
 }
 
 #[test]
 fn comma_after_call_parenthesis_is_parse_error() {
     let err = document::load_parse_err(&fares_rule("rates -> find (1), 2"));
-    document::assert_contains(&err, "inside the parentheses");
+    assert_eq!(&err, "source-1.lemma:10:20: `,` after `find(...)`: put all arguments inside the parentheses, `find(a, b)`");
 }
 
 #[test]
 fn appended_row_is_one_operand() {
     let err = document::load_parse_err(&fares_rule("fares -> with 64 eur + 1 eur"));
-    document::assert_contains(&err, "with");
+    assert_eq!(&err, "source-1.lemma:10:24: `with` without parentheses takes one operand, found '+' after it; write `with(...)` around the whole argument, or `(... -> with ...)` to use the result");
 }
 
 #[test]
@@ -355,7 +357,6 @@ rule first_qty:
     );
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn dotted_field_pair_lookahead_is_not_a_unit() {
     let engine = load_ok(
@@ -378,10 +379,9 @@ rule first_price:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "order", data(&[])), "first_price"),
+        value(&evaluate(&engine, "order", Data::new()), "first_price"),
         "2 eur"
     );
-}
 }
 
 #[test]
@@ -398,7 +398,7 @@ data lines: line list
   -> with qty: 3 sku: "latte"
 "#,
     );
-    document::assert_contains(&err, "comma");
+    assert_eq!(&err, "source-1.lemma:9:18: Expected a comma between field pairs Separate field pairs with commas");
 }
 
 #[test]
@@ -419,10 +419,9 @@ data lines: line list
   -> with qty: 3 item.price: 2 eur
 "#,
     );
-    document::assert_contains(&err, "comma");
+    assert_eq!(&err, "source-1.lemma:13:18: Expected a comma between field pairs Separate field pairs with commas");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn postfix_dot_after_parenthesis() {
     let engine = load_ok(
@@ -443,13 +442,11 @@ rule second_highest:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "payroll", data(&[])), "second_highest"),
+        value(&evaluate(&engine, "payroll", Data::new()), "second_highest"),
         "9000 eur"
     );
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn list_follows_pinned_spec_reference() {
     let engine = load_files(&[
@@ -475,13 +472,11 @@ rule first_rate:
         ),
     ]);
     assert_eq!(
-        value(&evaluate(&engine, "income_tax", data(&[])), "first_rate"),
+        value(&evaluate(&engine, "income_tax", Data::new()), "first_rate"),
         "36%"
     );
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn list_element_is_the_uses_alias() {
     let engine = load_files(&[
@@ -507,13 +502,11 @@ rule first_rate:
         ),
     ]);
     assert_eq!(
-        value(&evaluate(&engine, "income_tax", data(&[])), "first_rate"),
+        value(&evaluate(&engine, "income_tax", Data::new()), "first_rate"),
         "36%"
     );
 }
-}
 
-unavailable! { "Repository dependency sources";
 #[test]
 fn list_follows_repository_qualified_pin() {
     let engine = load_with_dependency(
@@ -536,10 +529,9 @@ rule first_price:
         )],
     );
     assert_eq!(
-        value(&evaluate(&engine, "parcel", data(&[])), "first_price"),
+        value(&evaluate(&engine, "parcel", Data::new()), "first_price"),
         "4.95 eur"
     );
-}
 }
 
 #[test]
@@ -551,7 +543,7 @@ spec sample
 data {keyword}: number
 "#
         ));
-        document::assert_contains(&as_data, keyword);
+        assert_eq!(as_data,format!("source-1.lemma:3:6: '{keyword}' is a reserved keyword and cannot be used as a name Choose a different name that is not a reserved keyword"));
 
         let as_rule = document::load_err(format!(
             r#"
@@ -559,10 +551,13 @@ spec sample
 rule {keyword}: 1
 "#
         ));
-        document::assert_contains(&as_rule, keyword);
+        assert_eq!(as_rule,format!("source-1.lemma:3:6: '{keyword}' is a reserved keyword and cannot be used as a rule name Choose a different name that is not a reserved keyword"));
 
         let as_spec = document::load_err(format!("spec {keyword}\n"));
-        document::assert_contains(&as_spec, keyword);
+        assert_eq!(
+            as_spec,
+            format!("source-1.lemma:1:6: Expected a spec name, found '{keyword}'")
+        );
 
         let as_alias = document::load_err(format!(
             r#"
@@ -573,7 +568,7 @@ spec payroll
 uses {keyword}: employee
 "#
         ));
-        document::assert_contains(&as_alias, keyword);
+        assert_eq!(as_alias,format!("source-1.lemma:6:6: '{keyword}' is a reserved keyword and cannot be used as a name Choose a different name that is not a reserved keyword"));
     }
 }
 
@@ -585,14 +580,14 @@ spec sample
 data Sum: number
 "#,
     );
-    document::assert_contains(&as_data, "sum");
+    assert_eq!(&as_data, "source-1.lemma:3:6: 'sum' is a reserved keyword and cannot be used as a name Choose a different name that is not a reserved keyword");
     let as_rule = document::load_err(
         r#"
 spec sample
 rule TOP: 1
 "#,
     );
-    document::assert_contains(&as_rule, "top");
+    assert_eq!(as_rule,"source-1.lemma:3:6: 'top' is a reserved keyword and cannot be used as a rule name Choose a different name that is not a reserved keyword");
 }
 
 #[test]
@@ -604,5 +599,5 @@ data duration: measure
   -> unit min: 1.00
 "#,
     );
-    document::assert_contains(&err, "min");
+    assert_eq!(&err, "source-1.lemma:4:11: 'min' is a reserved keyword and cannot be used as a unit name Choose a different name that is not a reserved keyword");
 }

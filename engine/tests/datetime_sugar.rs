@@ -1,49 +1,5 @@
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
-
-unavailable! { fixtures;
-#[path = "support/effective.rs"]
-mod effective;
-#[path = "support/eval_rule_bool.rs"]
-mod eval_rule_bool;
-
-use effective::{make_effective, make_effective_tz};
-use eval_rule_bool::eval_rule_bool;
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::{Engine, EvaluateDataValue, ValueKind};
-use rust_decimal::Decimal;
-use std::str::FromStr;
-
-fn decimal_lit(s: &str) -> Decimal {
-    Decimal::from_str(s).expect("BUG: test decimal literal must parse")
-}
-
-fn eval_rule_date(
-    engine: &Engine,
-    spec_name: &str,
-    rule: &str,
-    effective: &DateTimeValue,
-    data: IndexMap<String, EvaluateDataValue>,
-) -> lemma::LiteralValue {
-    let response = engine
-        .evaluate(None, spec_name, Some(effective), data, None, true)
-        .unwrap();
-    response
-        .results
-        .values()
-        .find(|r| r.rule.name == rule)
-        .unwrap_or_else(|| panic!("rule '{}' not found in response", rule))
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .unwrap()
-        .clone()
-}
-}
 
 #[test]
 fn now_comes_from_supplied_data_independently_of_selection() {
@@ -57,7 +13,12 @@ rule exact: current is 2026-03-07T14:30:00Z
     );
     let plan = engine.plan("test", "2024").unwrap();
     let missing = plan.evaluate(lemma_engine::data! {}).unwrap();
-    assert!(missing["current"].needed().contains("std.now"));
+    let sources = missing["current"].violations();
+    let [source] = sources.as_slice() else {
+        panic!("missing clock")
+    };
+    assert_eq!(source.path, "std.now");
+    assert_eq!(source.requirement, lemma_engine::Requirement::Present);
     let supplied = plan
         .evaluate(lemma_engine::data! {
             "std.now": lemma_engine::InputValue::Date(document::instant(2026, 3, 7, 14, 30, 0))
@@ -69,31 +30,16 @@ rule exact: current is 2026-03-07T14:30:00Z
     ));
 }
 
-unavailable! { "Literal result fields and typed temporal inputs";
 #[test]
 fn now_in_arithmetic_subtraction() {
-    let mut engine = Engine::new();
     let code = r#"
 spec test
 uses lemma std
 data birth_date: 2000-01-01
 rule age_duration: birth_date...std.now as second as number
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 1, 1, 0, 0, 0);
-    let lit = eval_rule_date(&engine, "test", "age_duration", &effective, IndexMap::new());
-    if let ValueKind::Number(second) = &lit.value {
-        let day = lemma::ValueKind::Number(second.clone())
-            .as_decimal_magnitude()
-            .unwrap()
-            / rust_decimal::Decimal::from(86_400);
-        assert_eq!(day, rust_decimal::Decimal::from(9497));
-    } else {
-        panic!("expected Number, got {:?}", lit.value);
-    }
-}
+    let answer = document::with_clock(code, "2026-01-01T00:00:00Z");
+    assert_eq!(answer["age_duration"], 9497 * 86_400);
 }
 
 #[test]
@@ -705,10 +651,8 @@ rule this_week_meeting: meeting_date in calendar week
 // unless clauses with date sugar
 // =============================================================================
 
-unavailable! { "Literal result fields and typed temporal inputs";
 #[test]
 fn unless_with_in_past() {
-    let mut engine = Engine::new();
     let code = r#"
 spec test
 uses lemma std
@@ -717,28 +661,12 @@ data order_date: 2026-03-05
 rule shipping_fee: 15
   unless order_date in past 3 day then 0
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    let lit = eval_rule_date(&engine, "test", "shipping_fee", &effective, IndexMap::new());
-    if let ValueKind::Number(n) = &lit.value {
-        assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            decimal_lit("0")
-        );
-    } else {
-        panic!("expected Number, got {:?}", lit.value);
-    }
-}
+    let answer = document::with_clock(code, "2026-03-07T12:00:00Z");
+    assert_eq!(answer["shipping_fee"], 0);
 }
 
-unavailable! { "Literal result fields and typed temporal inputs";
 #[test]
 fn unless_with_in_past_not_matching() {
-    let mut engine = Engine::new();
     let code = r#"
 spec test
 uses lemma std
@@ -747,22 +675,8 @@ data order_date: 2026-02-01
 rule shipping_fee: 15
   unless order_date in past 3 day then 0
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    let lit = eval_rule_date(&engine, "test", "shipping_fee", &effective, IndexMap::new());
-    if let ValueKind::Number(n) = &lit.value {
-        assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            rust_decimal::Decimal::from(15)
-        );
-    } else {
-        panic!("expected Number, got {:?}", lit.value);
-    }
-}
+    let answer = document::with_clock(code, "2026-03-07T12:00:00Z");
+    assert_eq!(answer["shipping_fee"], 15);
 }
 
 #[test]
@@ -853,10 +767,8 @@ rule qualifies: order_date in past 7 day and is_premium
     ));
 }
 
-unavailable! { "Literal result fields and typed temporal inputs";
 #[test]
 fn multiple_date_sugar_in_unless_chain() {
-    let mut engine = Engine::new();
     let code = r#"
 spec test
 uses lemma std
@@ -867,17 +779,8 @@ rule status: "unknown"
   unless event_date in future then "upcoming"
   unless event_date in past 3 day then "recently_completed"
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let effective = make_effective(2026, 3, 7, 12, 0, 0);
-    let lit = eval_rule_date(&engine, "test", "status", &effective, IndexMap::new());
-    if let ValueKind::Text(s) = &lit.value {
-        assert_eq!(s.as_ref(), "recently_completed");
-    } else {
-        panic!("expected Text, got {:?}", lit.value);
-    }
-}
+    let answer = document::with_clock(code, "2026-03-07T12:00:00Z");
+    assert_eq!(answer["status"].format(), Some("recently_completed"));
 }
 
 // =============================================================================
@@ -970,11 +873,9 @@ data event_date: 2026-12-31T23:00:00Z
 rule check: event_date in calendar year
     "#;
     document::plan_all(&mut engine, code).unwrap();
-    // effective timezone is +05:00; year boundary ends at 2026-12-31T23:59:59.999999+05:00
-    // = 2026-12-31T18:59:59.999999 UTC
-    // event is 2026-12-31T23:00:00 UTC which is past the boundary
+    // The supplied offset selects an instant. Calendar boundaries use UTC.
     let effective = "2026-06-15T12:00:00+05:00".to_string();
-    assert!(!document::boolean_with_clock(
+    assert!(document::boolean_with_clock(
         &engine, "test", "check", &effective
     ));
 }
@@ -995,10 +896,7 @@ rule bad: 5 in past
     let err =
         document::plan_all(&mut engine, code).expect_err("number in past must be planning Error");
     let combined = err.to_string();
-    assert!(
-        combined.contains("requires a date expression"),
-        "got: {combined}"
-    );
+    assert_eq!(combined,"source-1.lemma:54..64: Compare or subtract two dates or two times. A shift requires a duration or, for dates, a calendar period.");
 }
 
 #[test]
@@ -1013,9 +911,9 @@ rule bad: "x" in past calendar week
     let err = document::plan_all(&mut engine, code)
         .expect_err("text in calendar sugar must be planning Error");
     let combined = err.to_string();
-    assert!(
-        combined.contains("Calendar sugar requires a date expression"),
-        "got: {combined}"
+    assert_eq!(
+        combined,
+        "source-1.lemma:54..80: calendar membership requires dates"
     );
 }
 

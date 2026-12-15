@@ -11,8 +11,5 @@ pub fn eval(engine: &Engine, name: &str, effective: &str) -> Answer {
 }
 
 pub fn assert_rule_value(answer: &Answer, rule: &str, expected: &str) {
-    assert_eq!(
-        answer[rule],
-        expected.parse::<i64>().expect("integer result")
-    );
+    assert_eq!(answer[rule].format(), Some(expected), "rule {rule}");
 }

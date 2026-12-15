@@ -23,9 +23,9 @@ data x: a.x
         .expect_err("cross-spec data cycle must fail load");
 
     let joined = err.to_string();
-    assert!(
-        joined.to_lowercase().contains("cycle") || joined.to_lowercase().contains("circular"),
-        "expected cycle wording, got: {joined}"
+    assert_eq!(
+        joined,
+        "Spec dependency cycle: b depends on a at cycle.lemma:1..7 at cycle.lemma:35..41"
     );
 }
 
@@ -54,9 +54,9 @@ rule r: y
         .expect_err("must fail");
 
     let joined = err.to_string();
-    assert!(
-        joined.to_lowercase().contains("cycle") || joined.to_lowercase().contains("circular"),
-        "expected cycle in errors: {joined}"
+    assert_eq!(
+        joined,
+        "Spec dependency cycle: a depends on b at cycle2.lemma:28..34 at cycle2.lemma:8..14"
     );
 }
 

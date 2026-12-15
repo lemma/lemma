@@ -2,8 +2,6 @@
 //!
 //! Tests `uses`, qualified parent types, inline type declarations with constraints, and complex rule chains
 
-include!("support/unavailable.rs");
-
 #[path = "support/document.rs"]
 pub mod document;
 use lemma_engine::{data, Engine, Value};
@@ -159,93 +157,45 @@ fn test_coffee_order_latte_large_with_loyalty() {
     assert_euros(&answer, "total", 567, 50);
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn test_coffee_order_ordered_priority() {
     let engine = load_coffee_order();
-    let now = DateTimeValue::now();
-
-    // Test priority mapping
-    let priorities = ["low", "medium", "high"];
-    let expected_values = ["1", "2", "3"];
-
-    for (priority, expected) in priorities.iter().zip(expected_values.iter()) {
-        let data_values = IndexMap::from([("priority".to_string(), (*priority).into())]);
-        let response = engine
-            .evaluate(None, "coffee_order", Some(&now), data_values, None, true)
-            .expect("Evaluation failed");
-
-        let ordered_priority = response
-            .results
-            .values()
-            .find(|r| r.rule.name == "ordered_priority")
-            .expect("ordered_priority rule not found");
-
+    for (priority, expected) in [("low", 1), ("medium", 2), ("high", 3)] {
+        let answer = engine
+            .evaluate("coffee_order", "2026", data! {"priority":priority})
+            .unwrap();
+        assert_eq!(answer["ordered_priority"], expected);
         assert_eq!(
-            ordered_priority.result().expect("result").to_string(),
-            *expected,
-            "priority '{}' should map to {}, got: {}",
-            priority,
-            expected,
-            ordered_priority.result().unwrap_or("")
+            answer["ordered_priority"].format(),
+            Some(expected.to_string().as_str())
         );
     }
 }
-}
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn test_coffee_order_invalid_size_veto() {
     let engine = load_coffee_order();
-    let now = DateTimeValue::now();
-
-    // Size "extra large" is defined in the inline type constraint, but size_multiplier
-    // only handles small/medium/large, so it should veto
-    let data_values = IndexMap::from([
-        ("coffee".to_string(), "espresso".into()),
-        ("size".to_string(), "extra large".into()),
-        ("number_of_cups".to_string(), "1".into()),
-    ]);
-    let response = engine
-        .evaluate(None, "coffee_order", Some(&now), data_values, None, true)
-        .expect("Evaluation should complete (even with veto)");
-
-    let size_multiplier = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "size_multiplier")
-        .expect("size_multiplier rule not found");
-
-    // size_multiplier should veto because "extra large" is not handled
-    assert!(
-        size_multiplier.vetoed,
-        "size_multiplier should veto for 'extra large' size"
-    );
-
-    // price_per_cup and subsequent rules must veto when size_multiplier vetoes
-    let price_per_cup = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "price_per_cup")
-        .expect("price_per_cup");
-    assert!(
-        price_per_cup.vetoed,
-        "price_per_cup should fail when size_multiplier vetoes"
-    );
-    let subtotal = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "subtotal")
-        .expect("subtotal");
-    assert!(
-        subtotal.vetoed,
-        "subtotal should fail when price_per_cup vetoes"
-    );
-    let total = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "total")
-        .expect("total");
-    assert!(total.vetoed, "total should fail when subtotal vetoes");
-}
+    let answer = engine
+        .evaluate(
+            "coffee_order",
+            "2026",
+            data! {"coffee":"espresso","size":"extra large","number_of_cups":1},
+        )
+        .unwrap();
+    for rule in ["size_multiplier", "price_per_cup", "subtotal", "total"] {
+        let failures = answer[rule].violations();
+        if rule == "total" {
+            assert_eq!(failures.len(), 2);
+            assert_eq!(failures[1].path, "has_loyalty_card");
+            assert_eq!(failures[1].requirement, lemma_engine::Requirement::Present);
+        } else {
+            assert_eq!(failures.len(), 1, "{rule}: {failures:?}");
+        }
+        assert_eq!(failures[0].path, "size_multiplier");
+        assert_eq!(failures[0].requirement, lemma_engine::Requirement::Stated);
+        assert_eq!(
+            failures[0].message.as_deref(),
+            Some("Unknown size of coffee")
+        );
+    }
 }

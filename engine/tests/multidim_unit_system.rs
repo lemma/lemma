@@ -1,9 +1,4 @@
-//! Multidimensional unit type system tests — Phase 1 inventory (D1–D12) plus integration
-//! examples covering velocity, acceleration, Newton's law, wage-rate, and PCB reactance.
-//!
-//! Each test is labelled with the inventory item it covers (D1–D12) or the scenario it
-//! demonstrates.  Tests that should succeed use `eval_rule`; tests that must be rejected at
-//! plan time use `expect_plan_error`.
+//! Multidimensional unit arithmetic and planning diagnostics.
 
 #[path = "support/document.rs"]
 pub mod document;
@@ -18,11 +13,6 @@ data price2: 5 eur
 rule price_ratio: price1 / price2"#;
     let val = document::formatted(code, "d1", "price_ratio");
     assert_eq!(val, "2");
-    // The result must be a plain number, not a measure value.
-    assert!(
-        !val.to_lowercase().contains("eur"),
-        "Same-family measure/measure should cancel to number, got: {val}"
-    );
 }
 
 #[test]
@@ -79,7 +69,10 @@ fn d3_inconsistent_unit_decompositions_rejected() {
     let code = r#"spec d3
 uses lemma std
 data velocity: measure -> unit mps: meter/second -> unit just_meters: meter"#;
-    document::expect_plan_error(code, "inconsistent");
+    assert_eq!(
+        document::load_err(code),
+        "source-1.lemma:72..98: inconsistent unit dimensions with the row at source-1.lemma:46..71"
+    );
 }
 
 // =============================================================================
@@ -99,12 +92,9 @@ data velocity: measure -> unit mps: velocity/second"#;
     let mut engine = lemma_engine::Engine::new();
     let result = document::plan_all(&mut engine, code);
     let errors = result.expect_err("self-referential compound unit must fail planning");
-    let combined = errors.to_string();
-    assert!(
-        combined.contains("Unknown unit")
-            || combined.contains("Declare it")
-            || combined.contains("import it with uses"),
-        "expected unknown-unit rejection, got: {combined}"
+    assert_eq!(
+        errors.to_string(),
+        "source-1.lemma:46..74: Unknown unit 'velocity' in the definition of 'mps'"
     );
 }
 
@@ -123,7 +113,10 @@ data length: measure -> unit meter: 1
 spec spec_a
 uses lb: spec_b
 data velocity: measure -> unit mps: meter/second"#;
-    document::expect_plan_error(code, "second");
+    assert_eq!(
+        document::load_err(code),
+        "source-1.lemma:102..127: Unknown unit 'second' in the definition of 'mps'"
+    );
 }
 
 // =============================================================================
@@ -227,7 +220,7 @@ uses lemma std
 data money: measure -> unit eur: 1.00
 data sales: 1200 eur
 rule rate: sales / 1 month"#;
-    document::expect_plan_error(code, "anonymous intermediate");
+    assert_eq!(document::load_err(code), "source-1.lemma:94..109: anonymous intermediate at rule boundary: declare a measure with matching units");
 }
 
 #[test]
@@ -398,7 +391,7 @@ uses lemma std
 data dist: 100 meter
 data elapsed: 20 second
 rule accel: dist / elapsed / elapsed"#;
-    document::expect_plan_error(code, "anonymous intermediate");
+    assert_eq!(document::load_err(code), "source-1.lemma:82..106: anonymous intermediate at rule boundary: declare a measure with matching units");
 }
 
 // =============================================================================
@@ -413,7 +406,7 @@ data money: measure -> unit eur: 1.00
 data a: 10 eur
 data b: 5 eur
 rule multiplied: a * b"#;
-    document::expect_plan_error(code, "anonymous intermediate");
+    assert_eq!(document::load_err(code), "source-1.lemma:91..96: anonymous intermediate at rule boundary: declare a measure with matching units");
 }
 
 #[test]
@@ -441,10 +434,6 @@ data b: 25 eur
 rule price_ratio: a / b"#;
     let val = document::formatted(code, "t", "price_ratio");
     assert_eq!(val, "4");
-    assert!(
-        !val.to_lowercase().contains("eur"),
-        "Result should be dimensionless number, got: {val}"
-    );
 }
 
 // =============================================================================
@@ -460,7 +449,7 @@ data money: measure -> unit eur: 1.00
 data dist: 100 meter
 data elapsed: 20 second
 rule speed_as_eur: (dist / elapsed) as eur"#;
-    document::expect_plan_error(code, "Cannot convert");
+    assert_eq!(document::load_err(code), "source-1.lemma:127..150: Cannot convert '(dist / elapsed) as eur': units belong to different measure families with incompatible unit dimensions");
 }
 
 // =============================================================================
@@ -473,7 +462,7 @@ fn integration_eur_cubed_without_declared_unit_is_rejected() {
 data money: measure -> unit eur: 1.00
 data a: 3 eur
 rule cube: a ^ 3"#;
-    document::expect_plan_error(code, "anonymous intermediate");
+    assert_eq!(document::load_err(code), "source-1.lemma:70..75: anonymous intermediate at rule boundary: declare a measure with matching units");
 }
 
 #[test]
@@ -482,7 +471,7 @@ fn integration_measure_power_fractional_rejected() {
 data money: measure -> unit eur: 1.00
 data a: 4 eur
 rule frac_pow: a ^ 0.5"#;
-    document::expect_plan_error(code, "integer literal");
+    assert_eq!(document::load_err(code), "source-1.lemma:74..81: Cannot apply '^' to a and number. A measure requires an integer literal exponent.");
 }
 
 #[test]
@@ -492,7 +481,7 @@ data money: measure -> unit eur: 1.00
 data a: 4 eur
 data exponent: 2
 rule powered: a ^ exponent"#;
-    document::expect_plan_error(code, "integer literal");
+    assert_eq!(document::load_err(code), "source-1.lemma:90..102: Cannot apply '^' to a and number. A measure requires an integer literal exponent.");
 }
 
 #[test]
@@ -518,7 +507,7 @@ data a: 3 meter
 data b: 3 meter
 data c: 1 meter
 rule bad: ((a * b) mod 2) / c"#;
-    document::expect_plan_error(code, "modulo");
+    assert_eq!(document::load_err(code), "source-1.lemma:81..94: Cannot apply 'mod' to measure and number. Both modulo operands must be numbers.");
 }
 
 // =============================================================================
@@ -526,7 +515,7 @@ rule bad: ((a * b) mod 2) / c"#;
 // =============================================================================
 
 #[test]
-fn dimensionless_derived_measure_referenced_in_compound_type_loads() {
+fn dimensionless_derived_measure_cannot_define_compound_unit() {
     let code = r#"spec units
 data mass_type: measure
   -> unit kg: 1
@@ -538,11 +527,23 @@ data scaled_mass_type: measure
 data base_mass: 10 kg
 data scale: 2 mass_ratio
 rule result: (base_mass * scale) as scaled_kg"#;
-    document::formatted(code, "units", "result");
+    assert_eq!(document::load_err(code), "source-1.lemma:73..125: a derived measure needs a nonempty dimension, but all factors cancel");
+    let with_number = code
+        .replace(
+            "data ratio_type: measure\n  -> unit mass_ratio: kg/kg\n",
+            "",
+        )
+        .replace("scaled_mass_type: measure", "scaled_mass_type: mass_type")
+        .replace("mass_ratio*kg", "kg")
+        .replace("2 mass_ratio", "2");
+    assert_eq!(
+        document::formatted(&with_number, "units", "result"),
+        "20 scaled_kg"
+    );
 }
 
 #[test]
-fn dimensionless_compound_unit_evaluates_to_correct_magnitude() {
+fn dimensionless_ratios_scale_mass_without_a_derived_measure() {
     let code = r#"spec units
 data mass_type: measure
   -> unit kg: 1
@@ -551,6 +552,13 @@ data ratio_type: measure
 data m: 5 kg
 data r: 3 mass_ratio
 rule scaled: (m * r) as kg"#;
-    let result = document::formatted(code, "units", "scaled");
+    assert_eq!(document::load_err(code), "source-1.lemma:51..103: a derived measure needs a nonempty dimension, but all factors cancel");
+    let with_ratio = code
+        .replace(
+            "data ratio_type: measure\n  -> unit mass_ratio: kg/kg\n",
+            "",
+        )
+        .replace("3 mass_ratio", "300%");
+    let result = document::formatted(&with_ratio, "units", "scaled");
     assert_eq!(result, "15 kg");
 }

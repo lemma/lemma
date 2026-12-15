@@ -80,6 +80,14 @@ fn selection_uses_explicit_boundaries_and_load_is_atomic() -> Result<(), Error> 
         Err(Error::DuplicateSpec { .. })
     ));
     assert_eq!(engine.specs().count(), 2);
+    assert_eq!(
+        engine
+            .specs_in("regional")
+            .map(|s| s.declaration.name.as_str())
+            .collect::<Vec<_>>(),
+        ["tax", "tax"]
+    );
+    assert_eq!(engine.specs_in("national").count(), 0);
     Ok(())
 }
 
@@ -241,16 +249,18 @@ rule surcharge: 0 unless clock > 09:00 then 10",
 }
 
 #[test]
-fn reusable_plan_enforces_its_selected_row_limit() -> Result<(), Error> {
-    use lemma_engine::Limits;
-    let mut engine = Engine::with_limits(Limits {
-        rows: 1,
-        steps: 5000,
-    });
+fn reusable_plan_admits_each_request_at_its_actual_size() -> Result<(), Error> {
+    let mut engine = Engine::new();
     engine.load("spec payment\ndata payments: number list\nrule paid: payments -> sum")?;
     let plan = engine.plan("payment", "2026")?;
-    assert!(plan.evaluate(data! {"payments":[10,20]}).is_err());
+    assert_eq!(plan.evaluate(data! {"payments":[10,20]})?["paid"], 30);
     assert_eq!(plan.evaluate(data! {"payments":[10]})?["paid"], 10);
+    for n in [0, 6, 42, 6, 1, 1, 0] {
+        let items =
+            lemma_engine::InputValue::List((0..n).map(lemma_engine::InputValue::Integer).collect());
+        let answer = plan.evaluate(data! {"payments":items})?;
+        assert_eq!(answer["paid"], n * (n - 1) / 2);
+    }
     Ok(())
 }
 

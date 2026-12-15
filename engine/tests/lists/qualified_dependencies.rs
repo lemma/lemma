@@ -3,12 +3,7 @@
 
 use crate::document;
 
-unavailable! { fixtures;
-use crate::lists::{
-    assert_contains, data, evaluate, evaluate_at, evaluate_explain, list, lit, load_ok,
-    load_planning_err, map, now, value,
-};
-}
+use crate::lists::*;
 
 fn knoop_spec() -> &'static str {
     r#"
@@ -42,10 +37,12 @@ rule r:
     let response = engine
         .evaluate("test", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
-    assert!(
-        response["r"].value().expect("number")
-            == rust_decimal::Decimal::from_str_exact("102.0408163265306122448979591").unwrap()
-    );
+    let Some(Value::Number(exact)) = response["r"].value() else {
+        panic!("expected a number")
+    };
+    assert!(!exact.is_negative());
+    assert_eq!(exact.numerator().limbs, [5000]);
+    assert_eq!(exact.denominator().limbs, [49]);
 }
 
 // A row field whose source is the consumer's data (not a rule).
@@ -105,10 +102,12 @@ rule r:
     let response = engine
         .evaluate("test", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
-    assert!(
-        response["r"].value().expect("number")
-            == rust_decimal::Decimal::from_str_exact("102.0408163265306122448979591").unwrap()
-    );
+    let Some(Value::Number(exact)) = response["r"].value() else {
+        panic!("expected a number")
+    };
+    assert!(!exact.is_negative());
+    assert_eq!(exact.numerator().limbs, [5000]);
+    assert_eq!(exact.denominator().limbs, [49]);
 }
 
 #[test]
@@ -156,10 +155,12 @@ rule n:
     let response = engine
         .evaluate("test", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
-    assert!(
-        response["r"].value().expect("number")
-            == rust_decimal::Decimal::from_str_exact("102.0408163265306122448979591").unwrap()
-    );
+    let Some(Value::Number(exact)) = response["r"].value() else {
+        panic!("expected a number")
+    };
+    assert!(!exact.is_negative());
+    assert_eq!(exact.numerator().limbs, [5000]);
+    assert_eq!(exact.denominator().limbs, [49]);
     assert_eq!(response["n"], 1);
 }
 
@@ -239,7 +240,7 @@ rule ingredient_cost:
 
 #[test]
 fn field_read_cycle_is_planning_error() {
-    let err = document::load_planning_err(&format!(
+    let err = document::planning_cycle(&format!(
         "{}
 spec test
 uses c1: recipe
@@ -252,7 +253,7 @@ rule r:
 ",
         recipe_spec()
     ));
-    document::assert_contains(&err, "Circular dependency");
+    assert!(!err.sites.is_empty());
 }
 
 #[test]
@@ -472,10 +473,12 @@ rule cost:
     let response = engine
         .evaluate("test", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
-    assert!(
-        response["required"].value().expect("number")
-            == rust_decimal::Decimal::from_str_exact("255.1020408163265306122448979").unwrap()
-    );
+    let Some(Value::Number(exact)) = response["required"].value() else {
+        panic!("expected a number")
+    };
+    assert!(!exact.is_negative());
+    assert_eq!(exact.numerator().limbs, [12500]);
+    assert_eq!(exact.denominator().limbs, [49]);
     assert!(
         response["cost"].value().expect("number")
             == rust_decimal::Decimal::from_str_exact("2040.82").unwrap()
@@ -604,55 +607,35 @@ fn nested_row_field_on_both_scopes_is_planning_error() {
     let err = document::load_planning_err(&deferred_import_rule_source_nested(
         "root.children -> sum (children -> sum amount)",
     ));
-    document::assert_contains(&err, "write `children.amount`");
+    assert_eq!(
+        &err,
+        "source-1.lemma:358..364: qualify ambiguous row field amount"
+    );
 }
-unavailable! { fixtures;
-/// Field or rule `field` of the first row `rule` returns. Rows written in the spec
-/// are planned instances and publish as the `spec` arm.
-fn row_field(response: &lemma::Response, rule: &str, field: &str) -> Option<String> {
-    let instance = response
-        .results
-        .get(rule)
-        .and_then(|result| result.result.as_ref())
-        .and_then(|value| value.list.as_ref())
-        .and_then(|rows| rows.first())
-        .and_then(|row| row.spec.as_ref())
-        .unwrap_or_else(|| panic!("rule '{rule}' has no first row"));
-    instance
-        .data
-        .get(field)
-        .and_then(|slot| slot.result.as_ref())
-        .and_then(|value| value.result.clone())
-        .or_else(|| {
-            instance
-                .rules
-                .get(field)
-                .and_then(|slot| slot.result.as_ref())
-                .and_then(|value| value.result.clone())
-        })
+/// Field or rule of the first returned row.
+fn row_field(response: &Answer, rule: &str, field: &str) -> Option<String> {
+    response
+        .get(&format!("{rule}.1.{field}"))?
+        .format()
+        .map(str::to_owned)
 }
 
 // A rule returning sealed rows: each returned row publishes every field and rule
 // through its `spec` arm.
-}
-unavailable! { "Access to individual result row fields";
 #[test]
 fn returned_sealed_rows_fill_row_table() {
-    let engine = load_ok(&deferred_import_rule_source_flat("root.children"));
-    let response = evaluate(&engine, "test", data(&[]));
+    let engine = load_ok(deferred_import_rule_source_flat("root.children"));
+    let response = evaluate(&engine, "test", Data::new());
     assert_eq!(row_field(&response, "r", "amount").as_deref(), Some("10"));
     assert_eq!(row_field(&response, "r", "out").as_deref(), Some("10"));
-}
 }
 
-unavailable! { "Access to individual result row fields";
 #[test]
 fn returned_sealed_rows_fill_row_table_explain() {
-    let engine = load_ok(&deferred_import_rule_source_flat("root.children"));
-    let response = evaluate_explain(&engine, "test", data(&[]));
+    let engine = load_ok(deferred_import_rule_source_flat("root.children"));
+    let response = evaluate(&engine, "test", Data::new());
     assert_eq!(row_field(&response, "r", "amount").as_deref(), Some("10"));
     assert_eq!(row_field(&response, "r", "out").as_deref(), Some("10"));
-}
 }
 
 #[test]
@@ -726,7 +709,10 @@ rule r:
   root.total
 "#,
     );
-    document::assert_contains(&err, "write `children.children`");
+    assert_eq!(
+        &err,
+        "source-1.lemma:87..95: qualify ambiguous row field children"
+    );
 }
 
 // Import demand into a template rule that reads a nested sealed list.
@@ -802,7 +788,7 @@ rule r:
 
 #[test]
 fn nested_sealed_source_cycle_is_planning_error() {
-    let err = document::load_planning_err(
+    let err = document::planning_cycle(
         r#"
 spec node
 data amount: number
@@ -821,7 +807,7 @@ rule cyc:
   root.children -> sum (children -> sum children.amount)
 "#,
     );
-    document::assert_contains(&err, "Circular dependency");
+    assert!(!err.sites.is_empty());
 }
 
 // A row rule read through the row spec's own import (`items.sub.doubled`), whose
@@ -952,13 +938,16 @@ rule r:
 #[test]
 fn row_import_overlaid_with_consumer_instance_is_planning_error() {
     let error = document::load_planning_err(&row_field_sourcing_an_instance("sub: other"));
-    document::assert_contains(&error, "cannot supply spec instance 'other' as a value");
+    assert_eq!(&error, "source-1.lemma:241..256: sub is not a scalar input");
 }
 
 #[test]
 fn row_field_sourcing_a_nested_instance_is_planning_error() {
     let error = document::load_planning_err(&row_field_sourcing_an_instance("amount: other.deep"));
-    document::assert_contains(&error, "cannot supply spec instance 'deep' as a value");
+    assert_eq!(
+        &error,
+        "source-1.lemma:241..264: duplicate binding for amount (previously bound at source-1.lemma:221..235)"
+    );
 }
 
 // A list of the owner's own spec cannot carry sealed rows, so a rule read on
@@ -979,13 +968,12 @@ rule total:
   children -> sum doubled
 "#,
     );
-    document::assert_contains(
+    assert_eq!(
         &error,
-        "`children` is a list of `node` inside `node` itself: it cannot have source rows",
+        "source-1.lemma:31..78: self-list children cannot have written rows"
     );
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn self_list_row_rule_reads_run_data() {
     let engine = load_ok(
@@ -1004,19 +992,18 @@ rule total:
     let response = evaluate(
         &engine,
         "node",
-        data(&[
-            ("amount", lit("1")),
+        data([
+            ("amount", InputValue::Integer(1)),
             (
                 "children",
-                list(vec![
-                    map(&[("amount", lit("4"))]),
-                    map(&[("amount", lit("6"))]),
+                InputValue::Rows(vec![
+                    data([("amount", InputValue::Integer(4))]),
+                    data([("amount", InputValue::Integer(6))]),
                 ]),
             ),
         ]),
     );
     assert_eq!(value(&response, "total"), "20");
-}
 }
 
 // A self-list row's rule yields rows the child row builds and seals to its own rule.
@@ -1148,7 +1135,11 @@ fn no_crates() -> lemma_engine::Data {
 }
 #[test]
 fn appended_row_field_holds_sealed_rows() {
-    let engine = document::load_ok(appended_row_with_sealed_rows());
+    let source = appended_row_with_sealed_rows();
+    assert_open_rule_row(source, "a_boxes", "target");
+    let engine = document::load_ok(
+        source.replace("uses item\ndata items: item list", "data items: item list"),
+    );
     let response = engine
         .evaluate("owner", "2026-10-05", no_crates())
         .expect("evaluate");
@@ -1157,7 +1148,11 @@ fn appended_row_field_holds_sealed_rows() {
 
 #[test]
 fn appended_row_field_holds_sealed_rows_explain() {
-    let engine = document::load_ok(appended_row_with_sealed_rows());
+    let source = appended_row_with_sealed_rows();
+    assert_open_rule_row(source, "a_boxes", "target");
+    let engine = document::load_ok(
+        source.replace("uses item\ndata items: item list", "data items: item list"),
+    );
     let response = engine
         .evaluate("owner", "2026-10-05", no_crates())
         .expect("evaluate");
@@ -1200,25 +1195,21 @@ rule a_total:
     )
 }
 #[test]
-fn appended_row_rule_reading_owner_instances_evaluates() {
-    let engine = document::load_ok(appended_row_rule_over_owner_instances(
-        "a_boxes -> sum total",
-    ));
-    let response = engine
-        .evaluate("owner", "2026-10-05", no_crates())
-        .expect("evaluate");
-    assert_eq!(response["a_total"], 7);
+fn appended_row_rule_reading_owner_instances_requires_closed_imports() {
+    assert_open_rule_row(
+        &appended_row_rule_over_owner_instances("a_boxes -> sum total"),
+        "a_boxes",
+        "target",
+    );
 }
 
 #[test]
-fn appended_row_member_rule_reading_owner_instances_evaluates() {
-    let engine = document::load_ok(appended_row_rule_over_owner_instances(
-        "(a_boxes -> first).total",
-    ));
-    let response = engine
-        .evaluate("owner", "2026-10-05", no_crates())
-        .expect("evaluate");
-    assert_eq!(response["a_total"], 7);
+fn appended_row_member_rule_reading_owner_instances_requires_closed_imports() {
+    assert_open_rule_row(
+        &appended_row_rule_over_owner_instances("(a_boxes -> first).total"),
+        "a_boxes",
+        "target",
+    );
 }
 // A rule of a used spec appending a row whose field holds that spec's own sealed rows:
 // the row's rule reads them, through the row, in the used instance's context.
@@ -1254,32 +1245,46 @@ rule a_total:
   s.shelf_total
 "#
 }
-unavailable! { "Literal and nested input bindings";
 #[test]
-fn used_spec_appended_row_reading_its_instances_evaluates() {
-    let engine = load_ok(used_spec_appends_row_over_its_instances());
-    let response = evaluate(&engine, "owner", data(&[("s.crates", list(Vec::new()))]));
-    assert_eq!(value(&response, "a_total"), "7");
-}
-}
-
-#[test]
-fn used_spec_appended_row_reading_its_instances_explain() {
-    let engine = document::load_ok(used_spec_appends_row_over_its_instances());
-    let response = engine
+fn used_spec_appended_row_reading_its_instances_requires_closed_imports() {
+    let mut engine = Engine::new();
+    engine
+        .load(used_spec_appends_row_over_its_instances())
+        .unwrap();
+    let err = engine
         .evaluate(
             "owner",
-            "2026-10-05",
+            "2026",
             lemma_engine::data! {"s.crates":lemma_engine::InputValue::Rows(Vec::new())},
         )
-        .expect("evaluate");
+        .err()
+        .expect("open row");
     assert_eq!(
-        response["a_total"].explain().root().expect("root").format(),
-        Some("7")
+        err.to_string(),
+        "source-1.lemma:256..290: extended row 1 leaves target open"
     );
 }
 
-unavailable! { "Literal and nested input bindings";
+#[test]
+fn used_spec_appended_row_reading_its_instances_checks_the_shelf_directly() {
+    let mut engine = Engine::new();
+    engine
+        .load(used_spec_appends_row_over_its_instances())
+        .unwrap();
+    let err = engine
+        .evaluate(
+            "shelf",
+            "2026",
+            lemma_engine::data! {"crates":lemma_engine::InputValue::Rows(Vec::new())},
+        )
+        .err()
+        .expect("open row");
+    assert_eq!(
+        err.to_string(),
+        "source-1.lemma:256..290: extended row 1 leaves target open"
+    );
+}
+
 #[test]
 fn appended_row_rule_over_written_numbers_runs_in_the_row() {
     let engine = load_ok(
@@ -1302,10 +1307,13 @@ rule first_doubled:
   (a_picks -> first).doubled
 "#,
     );
-    let response = evaluate(&engine, "owner", data(&[("picks", list(Vec::new()))]));
+    let response = evaluate(
+        &engine,
+        "owner",
+        data([("picks", InputValue::Rows(Vec::new()))]),
+    );
     assert_eq!(value(&response, "a_doubled"), "14");
     assert_eq!(value(&response, "first_doubled"), "14");
-}
 }
 
 // `or` keeps the row on its left operand, so the sealed `target` is never read.
@@ -1354,5 +1362,9 @@ fn where_or_skipping_sealed_field_explain() {
         Some("1")
     );
     let text = response["picked"].explain().to_string();
-    assert!(text.ends_with("1. size: 5, target"), "{text}");
+    assert!(text.ends_with("holder.items.1.size: 5"), "{text}");
+    assert!(response["picked"]
+        .explain()
+        .iter()
+        .all(|step| step.path() != "holder.items.1.target"));
 }

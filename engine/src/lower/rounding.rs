@@ -55,7 +55,7 @@ impl Bare {
                 {
                     name.clone()
                 } else {
-                    format!("{}.{name}", receiver.join("."))
+                    format!("{}.{name}", crate::api::path_string(receiver))
                 };
                 ("measure", unit)
             }

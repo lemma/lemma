@@ -9,8 +9,8 @@
 //! [`logistics_external_catalog`] emits the same workspace with empty keyed lists
 //! and puts the catalog rows in [`LogisticsFixture::catalog_json`] for run data.
 
-use indexmap::IndexMap;
-use lemma::{EvaluateDataValue, ResourceLimits};
+use lemma_engine::{Data, InputValue};
+use rust_decimal::Decimal;
 use serde_json::{json, Value};
 use std::fmt::Write;
 
@@ -74,7 +74,6 @@ pub struct LogisticsFixture {
     pub profile: &'static str,
     pub rate_cells: usize,
     pub source: String,
-    pub limits: ResourceLimits,
     /// Present for [`logistics_external_catalog`]: shipment scalars + catalog lists
     /// keyed by `rate_shop` input paths (`q0.r.cells`, …).
     pub catalog_json: Option<Value>,
@@ -85,19 +84,8 @@ impl LogisticsFixture {
     pub const TERMINAL_RULE: &'static str = "cheapest";
 
     /// Shipment inputs for the rate-shop benchmark.
-    pub fn inputs() -> IndexMap<String, EvaluateDataValue> {
-        IndexMap::from([
-            ("length_in".into(), "12".into()),
-            ("width_in".into(), "10".into()),
-            ("height_in".into(), "8".into()),
-            ("actual_lb".into(), "5".into()),
-            ("dest_zip3".into(), "100".into()),
-            ("is_residential".into(), "true".into()),
-            ("is_das".into(), "false".into()),
-            ("diesel_usd".into(), "4.50".into()),
-            ("jet_usd".into(), "2.40".into()),
-            ("discount_pct".into(), "10".into()),
-        ])
+    pub fn inputs() -> Data {
+        catalog_inputs(&shipment_catalog_object())
     }
 }
 
@@ -159,25 +147,6 @@ fn profile(rate_cells: usize) -> Profile {
             LADDER.map(|rung| rung.rate_cells)
         ),
     }
-}
-
-/// Resource limit overrides sized for `scale` rate cells.
-fn limits_for_scale(scale: usize, placement: CatalogPlacement) -> ResourceLimits {
-    let scale = scale.max(1_000);
-    let source_bytes = (16 * 1024 * 1024).max(scale * 256);
-    let mut limits = ResourceLimits {
-        max_source_size_bytes: source_bytes,
-        max_expression_count: 65_536.max(scale * 64),
-        max_normalized_expression_nodes: 100_000.max(scale * 128),
-        max_loaded_bytes: (100 * 1024 * 1024).max(source_bytes * 4),
-        ..ResourceLimits::default()
-    };
-    if placement == CatalogPlacement::External {
-        // Largest single list is one rate card (`GROUND_CELLS` = 1050).
-        limits.max_list_rows = GROUND_CELLS.max(limits.max_list_rows);
-        limits.max_list_nodes = GROUND_CELLS.max(limits.max_list_nodes);
-    }
-    limits
 }
 
 /// Two decimal places. Emitted prices are exact two-decimal values.
@@ -327,15 +296,10 @@ fn build_from(profile: &Profile, placement: CatalogPlacement) -> LogisticsFixtur
     emit_rate_shop(&mut out, &quote_spec_names);
     out.push('\n');
 
-    let limit_scale = profile.rate_cells
-        + profile.carriers.len() * profile.zip_count * profile.service_count
-        + 256;
-
     LogisticsFixture {
         profile: profile.name,
         rate_cells: profile.rate_cells,
         source: out,
-        limits: limits_for_scale(limit_scale, placement),
         catalog_json: catalog,
     }
 }
@@ -740,4 +704,32 @@ fn emit_rate_shop(out: &mut String, quote_spec_names: &[String]) {
         writeln!(out, "rule cheapest: min_{}", quote_spec_names.len() - 1)
             .expect("BUG: writing to String never fails");
     }
+}
+
+/// Read the fixture's JSON schema into the typed request, preserving ZIP codes as text.
+pub fn catalog_inputs(object: &Value) -> Data {
+    let mut data = Data::new();
+    let number = |text: &str| Decimal::from_str_exact(text).expect("catalog decimal");
+    for (name, value) in object.as_object().expect("catalog object") {
+        let item = match value {
+            Value::Array(rows) => InputValue::Rows(rows.iter().map(catalog_inputs).collect()),
+            Value::Bool(flag) => InputValue::Boolean(*flag),
+            Value::String(text) => match name.as_str() {
+                "band" => {
+                    let (lo, hi) = text.split_once("...").expect("band endpoints");
+                    (number(lo)..number(hi)).into()
+                }
+                "dest_zip3" => InputValue::Text(text.clone()),
+                "pct" => {
+                    InputValue::Percent(number(text.strip_suffix('%').expect("fuel percentage")))
+                }
+                "zone" | "price" | "length_in" | "width_in" | "height_in" | "actual_lb"
+                | "diesel_usd" | "jet_usd" | "discount_pct" => InputValue::Decimal(number(text)),
+                _ => panic!("unexpected catalog field {name}"),
+            },
+            _ => panic!("unexpected catalog value {value}"),
+        };
+        data.insert(name, item);
+    }
+    data
 }

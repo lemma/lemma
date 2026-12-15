@@ -1,17 +1,6 @@
-//! Load-time scaling: deep/wide rule DAGs after plan-time bitset needed_by index.
-//!
-//! Measured post-fix debug wall times on this machine (2026-09-05):
-//!   deep N=5000:    594 ms
-//!   wide N=5000:   2008 ms
-//!   unless N=5000:  317 ms
-//! Nested catalog (2026-11-02, spec-written rows planned once and Arc-shared
-//! across nested consumers): rows=2000 consumers=40: 1043 ms
-//! Bounds are 10× those measurements.
+//! Planning time and transitive input dependencies on wide and deep specifications.
 
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use lemma::{Engine, ResourceLimits, SourceType};
+use lemma_engine::Engine;
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
@@ -56,25 +45,13 @@ fn unless_source(n: usize) -> String {
     code
 }
 
-fn load_limits() -> ResourceLimits {
-    ResourceLimits {
-        max_source_size_bytes: 100 * 1024 * 1024,
-        max_expression_count: 500_000,
-        max_normalized_expression_nodes: 500_000,
-        ..ResourceLimits::default()
-    }
-}
-
 fn load_elapsed(code: String) -> Duration {
-    let mut engine = Engine::with_limits(load_limits());
+    let mut engine = Engine::new();
     let start = Instant::now();
-    engine
-        .load([(SourceType::Volatile, code)])
-        .unwrap_or_else(|errs| panic!("load must succeed: {errs:?}"));
+    engine.load(code.as_str()).expect("load source");
+    engine.validate().expect("validate catalog");
     start.elapsed()
 }
-}
-unavailable! { "Plan allocation and source removal instrumentation";
 #[test]
 fn load_deep_5000_under_bound() {
     let elapsed = load_elapsed(deep_source(5000));
@@ -83,9 +60,7 @@ fn load_deep_5000_under_bound() {
         "deep N=5000 load {elapsed:?} exceeded bound {DEEP_5000_MAX:?} (10× measured 594ms)"
     );
 }
-}
 
-unavailable! { "Plan allocation and source removal instrumentation";
 #[test]
 fn load_wide_5000_under_bound() {
     let elapsed = load_elapsed(wide_source(5000));
@@ -94,9 +69,7 @@ fn load_wide_5000_under_bound() {
         "wide N=5000 load {elapsed:?} exceeded bound {WIDE_5000_MAX:?} (10× measured 2008ms)"
     );
 }
-}
 
-unavailable! { "Plan allocation and source removal instrumentation";
 #[test]
 fn load_unless_5000_under_bound() {
     let elapsed = load_elapsed(unless_source(5000));
@@ -105,8 +78,6 @@ fn load_unless_5000_under_bound() {
         "unless N=5000 load {elapsed:?} exceeded bound {UNLESS_5000_MAX:?} (10× measured 317ms)"
     );
 }
-}
-unavailable! { fixtures;
 /// One catalog of `rows` spec-written list rows; `consumers` specs each `uses`
 /// it, and one shop `uses` every consumer. Rows are checked once against the
 /// shared template plan and Arc-shared by every consumer, so load scales with
@@ -137,25 +108,23 @@ fn nested_catalog_source(rows: usize, consumers: usize) -> String {
     code
 }
 
-/// Pins full alphabetical transitive `needed_by_rules` for the wide shape.
-}
-unavailable! { "Plan allocation and source removal instrumentation";
+// Pins full alphabetical transitive `needed_by_rules` for the wide shape.
 #[test]
 fn show_wide_200_needed_by_rules_alphabetical_transitive() {
     const N: usize = 200;
-    let mut engine = Engine::with_limits(load_limits());
+    let mut engine = Engine::new();
     engine
-        .load([(SourceType::Volatile, wide_source(N))])
+        .load(wide_source(N).as_str())
         .expect("wide N=200 must load");
     let show = engine
-        .show(None, "bench_wide", None)
+        .plan("bench_wide", "2026")
         .expect("show must succeed");
 
     let mut expected_d0: Vec<String> = vec!["p0".to_string()];
     expected_d0.extend((0..N).map(|i| format!("s{i}")));
     expected_d0.sort();
     assert_eq!(
-        show.data.get("d0").expect("d0").needed_by_rules,
+        show.needed_by("d0").expect("d0"),
         expected_d0,
         "d0 must list p0 and every s* in byte order"
     );
@@ -163,17 +132,13 @@ fn show_wide_200_needed_by_rules_alphabetical_transitive() {
     let mut expected_d199 = vec!["p199".to_string(), "s199".to_string()];
     expected_d199.sort();
     assert_eq!(
-        show.data.get("d199").expect("d199").needed_by_rules,
+        show.needed_by("d199").expect("d199"),
         expected_d199,
         "d199 must list only p199 and s199"
     );
 }
-}
-unavailable! { fixtures;
 /// 10× measured nested-catalog rows=2000 consumers=40 debug load (1043 ms).
 const NESTED_CATALOG_MAX: Duration = Duration::from_secs(11);
-}
-unavailable! { "Plan allocation and source removal instrumentation";
 #[test]
 fn load_nested_catalog_scales_with_unique_rows() {
     let elapsed = load_elapsed(nested_catalog_source(2000, 40));
@@ -181,5 +146,4 @@ fn load_nested_catalog_scales_with_unique_rows() {
         elapsed < NESTED_CATALOG_MAX,
         "nested catalog rows=2000 consumers=40 load {elapsed:?} exceeded bound {NESTED_CATALOG_MAX:?} (10× measured 1043ms)"
     );
-}
 }

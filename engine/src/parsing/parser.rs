@@ -40,7 +40,7 @@ impl ParseResult {
 pub fn parse_repository_qualifier_str(
     input: &str,
 ) -> Result<crate::parsing::ast::RepositoryQualifier, Error> {
-    let limits = ResourceLimits::default();
+    let limits = ResourceLimits::representation();
     let mut parser = Parser::new(
         input.trim(),
         crate::parsing::source::SourceType::Volatile,
@@ -60,11 +60,22 @@ pub fn parse_repository_qualifier_str(
     Ok(qualifier)
 }
 
+pub(crate) fn input_literal(input: &str) -> Result<Value, Error> {
+    let mut parser = Parser::new(
+        input,
+        crate::parsing::source::SourceType::Volatile,
+        &ResourceLimits::representation(),
+    );
+    let value = parser.parse_scalar_literal_value()?;
+    parser.expect(&TokenKind::Eof)?;
+    Ok(value)
+}
+
 pub(crate) fn selection_date(input: &str) -> Result<DateTimeValue, Error> {
     let mut parser = Parser::new(
         input,
         crate::parsing::source::SourceType::Volatile,
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     );
     let Some(date) = parser.try_parse_effective_from()? else {
         let token = *parser.peek()?;
@@ -394,7 +405,7 @@ impl Parser {
         // linearly, we'll collect all items in one pass.
         let mut data = Vec::new();
         let mut rules = Vec::new();
-        let mut meta_fields = Vec::new();
+        let mut meta_fields = IndexMap::new();
 
         loop {
             let peek_kind = self.peek()?.kind;
@@ -409,7 +420,14 @@ impl Parser {
                 }
                 TokenKind::Meta => {
                     let meta = self.parse_meta()?;
-                    meta_fields.push(meta);
+                    if meta_fields.contains_key(&meta.key) {
+                        return Err(Error::parsing(
+                            format!("Duplicate meta key '{}'", meta.key),
+                            meta.source_location,
+                            None::<String>,
+                        ));
+                    }
+                    meta_fields.insert(meta.key.clone(), meta);
                 }
                 TokenKind::Uses => {
                     let uses_data = self.parse_uses_statement()?;
@@ -444,7 +462,7 @@ impl Parser {
         for rule in rules {
             spec = spec.add_rule(rule);
         }
-        for meta in meta_fields {
+        for meta in meta_fields.into_values() {
             spec = spec.add_meta_field(meta);
         }
 

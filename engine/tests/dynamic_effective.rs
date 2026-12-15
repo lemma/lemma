@@ -1,58 +1,51 @@
 //! `uses … -> effective <date>` selects a temporal dependency body from data.
 
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, EvaluateDataValue};
-use std::str::FromStr;
+use document::load_ok as load;
+use lemma_engine::{
+    data,
+    parsing::{CommandArg, DataValue, ParsedValue, TypeConstraintCommand},
+    Engine, InputValue, Outcome, Requirement,
+};
 
-fn load(source: &str) -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, source.to_string())])
-        .expect("load");
-    engine
+fn assert_violation(outcome: &Outcome, path: &str, requirement: Requirement) {
+    let causes = outcome.violations();
+    let [cause] = causes.as_slice() else {
+        panic!("expected a single violation for {path}: {outcome:?}")
+    };
+    assert_eq!(cause.path, path, "{causes:?}");
+    assert_eq!(cause.requirement, requirement);
 }
 
-fn load_err(source: &str) -> String {
-    let mut engine = Engine::new();
-    let err = engine
-        .load([(lemma::SourceType::Volatile, source.to_string())])
-        .expect_err("expected planning error");
-    err.iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
-fn evaluate(
-    engine: &Engine,
-    spec: &str,
-    effective: &str,
-    data: &[(&str, &str)],
-) -> lemma::Response {
-    let at = DateTimeValue::from_str(effective).expect("effective");
-    let map: IndexMap<String, EvaluateDataValue> = data
+fn code_options(engine: &Engine, name: &str, selection: &str) -> Vec<String> {
+    let plan = engine.plan(name, selection).unwrap();
+    let code = plan
+        .show()
+        .declaration
+        .data
         .iter()
-        .map(|(key, value)| ((*key).to_string(), (*value).into()))
-        .collect();
-    engine
-        .evaluate(None, spec, Some(&at), map, None, false)
-        .expect("evaluate")
+        .find(|field| field.reference.name == "code")
+        .expect("code");
+    let DataValue::Definition {
+        constraints: Some(constraints),
+        ..
+    } = &code.value
+    else {
+        panic!("code options")
+    };
+    constraints
+        .iter()
+        .filter(|c| c.command == TypeConstraintCommand::Option)
+        .map(|c| {
+            let [CommandArg::Literal(ParsedValue::Text(option))] = c.args.as_slice() else {
+                panic!("text option")
+            };
+            option.clone()
+        })
+        .collect()
 }
-
-fn rule_result(response: &lemma::Response, rule: &str) -> String {
-    let entry = response.results.get(rule).expect(rule);
-    if entry.vetoed {
-        return format!("veto:{}", entry.veto_reason.as_deref().unwrap_or_default());
-    }
-    entry.result().unwrap_or_default().to_string()
-}
-}
-unavailable! { "Formatted rule result strings";
 #[test]
 fn parse_effective_on_uses() {
     let source = r#"
@@ -70,17 +63,19 @@ uses iso: alpha2
 rule birth_country_name: iso.name
 "#;
     let engine = load(source);
-    let response = evaluate(
-        &engine,
-        "intake",
-        "2024-01-01",
-        &[("birth_date", "2021-06-01"), ("birth_country", "NL")],
+    let response = engine
+        .evaluate(
+            "intake",
+            "2024-01-01",
+            data! {"birth_date":InputValue::Date("2021-06-01".into()),"birth_country":"NL"},
+        )
+        .unwrap();
+    assert_eq!(
+        response["birth_country_name"].format().unwrap(),
+        "Netherlands"
     );
-    assert_eq!(rule_result(&response, "birth_country_name"), "Netherlands");
-}
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn dynamic_effective_selects_version_by_pin_date() {
     let source = r#"
@@ -111,49 +106,48 @@ uses iso: alpha2
 rule birth_country_name: iso.name
 "#;
     let engine = load(source);
-    let early = evaluate(
-        &engine,
-        "intake",
-        "2024-06-01",
-        &[("birth_date", "2021-06-01"), ("birth_country", "CS")],
-    );
+    let early = engine
+        .evaluate(
+            "intake",
+            "2024-06-01",
+            data! {"birth_date":InputValue::Date("2021-06-01".into()),"birth_country":"CS"},
+        )
+        .unwrap();
     assert_eq!(
-        rule_result(&early, "birth_country_name"),
+        early["birth_country_name"].format().unwrap(),
         "Serbia and Montenegro"
     );
 
-    let late = evaluate(
-        &engine,
-        "intake",
-        "2024-06-01",
-        &[("birth_date", "2023-06-01"), ("birth_country", "RS")],
-    );
-    assert_eq!(rule_result(&late, "birth_country_name"), "Serbia");
+    let late = engine
+        .evaluate(
+            "intake",
+            "2024-06-01",
+            data! {"birth_date":InputValue::Date("2023-06-01".into()),"birth_country":"RS"},
+        )
+        .unwrap();
+    assert_eq!(late["birth_country_name"].format().unwrap(), "Serbia");
 
-    let wrong_code = evaluate(
-        &engine,
-        "intake",
-        "2024-06-01",
-        &[("birth_date", "2023-06-01"), ("birth_country", "CS")],
-    );
-    assert!(
-        rule_result(&wrong_code, "birth_country_name").starts_with("veto:"),
-        "CS must veto against the 2023 options: {}",
-        rule_result(&wrong_code, "birth_country_name")
+    let wrong_code = engine
+        .evaluate(
+            "intake",
+            "2024-06-01",
+            data! {"birth_date":InputValue::Date("2023-06-01".into()),"birth_country":"CS"},
+        )
+        .unwrap();
+    assert_violation(
+        &wrong_code["birth_country_name"],
+        "iso.code",
+        Requirement::Options,
     );
 
-    let before = evaluate(
-        &engine,
-        "intake",
-        "2024-06-01",
-        &[("birth_date", "2019-01-01"), ("birth_country", "NL")],
-    );
-    assert!(
-        rule_result(&before, "birth_country_name").starts_with("veto:"),
-        "pin before first version must veto: {}",
-        rule_result(&before, "birth_country_name")
-    );
-}
+    let before = engine
+        .evaluate(
+            "intake",
+            "2024-06-01",
+            data! {"birth_date":InputValue::Date("2019-01-01".into()),"birth_country":"NL"},
+        )
+        .unwrap();
+    assert_violation(&before["birth_country_name"], "iso", Requirement::Stated);
 }
 
 #[test]
@@ -169,10 +163,7 @@ uses iso: alpha2 2020-01-01
   -> effective birth_date
 "#,
     );
-    assert!(
-        err.contains("Cannot combine") || err.contains("effective"),
-        "{err}"
-    );
+    assert_eq!(err,"source-1.lemma:8:6: Cannot combine a literal effective pin on the `uses` target with `-> effective`. Remove the date after the spec name, or remove `-> effective`.");
 }
 
 #[test]
@@ -190,10 +181,7 @@ uses iso: alpha2
   -> effective other_date
 "#,
     );
-    assert!(
-        err.contains("at most one") || err.contains("effective"),
-        "{err}"
-    );
+    assert_eq!(err,"source-1.lemma:10:6: A `uses` block may have at most one `-> effective`. Remove the extra `-> effective` line.");
 }
 
 #[test]
@@ -204,13 +192,9 @@ spec intake
 data effective: date
 "#,
     );
-    assert!(
-        err.contains("reserved") || err.contains("effective"),
-        "{err}"
-    );
+    assert_eq!(err,"source-1.lemma:3:6: 'effective' is a reserved keyword and cannot be used as a name Choose a different name that is not a reserved keyword");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn dynamic_effective_consumer_not_split_by_dependency_versions() {
     // Unpinned uses of alpha2 would plan separate slices at 2020 and 2023 and
@@ -244,18 +228,17 @@ uses iso: alpha2
 rule birth_country_name: iso.name
 "#;
     let engine = load(source);
-    let data = [("birth_date", "2021-06-01"), ("birth_country", "CS")];
-    let before_boundary = evaluate(&engine, "intake", "2021-06-01", &data);
-    let after_boundary = evaluate(&engine, "intake", "2024-06-01", &data);
+    let inputs = || data! {"birth_date":InputValue::Date("2021-06-01".into()),"birth_country":"CS"};
+    let before_boundary = engine.evaluate("intake", "2021-06-01", inputs()).unwrap();
+    let after_boundary = engine.evaluate("intake", "2024-06-01", inputs()).unwrap();
     assert_eq!(
-        rule_result(&before_boundary, "birth_country_name"),
+        before_boundary["birth_country_name"].format().unwrap(),
         "Serbia and Montenegro"
     );
     assert_eq!(
-        rule_result(&after_boundary, "birth_country_name"),
+        after_boundary["birth_country_name"].format().unwrap(),
         "Serbia and Montenegro"
     );
-}
 }
 
 #[test]
@@ -300,10 +283,7 @@ uses iso: alpha2
 rule chosen: iso.as_of
 "#,
     );
-    assert!(
-        err.contains("cycle") || err.contains("circular") || err.contains("Circular"),
-        "{err}"
-    );
+    assert_eq!(err,"Circular dependency (rules: chosen) at source-1.lemma:90..175 at source-1.lemma:90..175 at source-1.lemma:189..198 at source-1.lemma:189..198");
 }
 
 #[test]
@@ -324,37 +304,30 @@ uses iso: alpha2
   -> with label: "x"
 "#,
     );
-    assert!(
-        err.contains("label") || err.contains("no data field") || err.contains("2023"),
-        "{err}"
+    assert_eq!(
+        err,
+        "source-1.lemma:180..195: unknown input label on alpha2 effective 2023-01-01T00:00:00Z"
     );
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn adding_dependency_version_rebuilds_dynamic_effective_consumer() {
     let mut engine = Engine::new();
-    let dep = lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-        "alpha2.lemma",
-    )));
-    let consumer = lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-        "intake.lemma",
-    )));
     engine
-        .load([
-            (
-                dep.clone(),
-                r#"
+        .load((
+            "alpha2.lemma",
+            r#"
 spec alpha2 2020-01-01
 data code: text
   -> option "NL"
 rule name: "Netherlands"
-"#
-                .to_string(),
-            ),
-            (
-                consumer.clone(),
-                r#"
+"#,
+        ))
+        .unwrap();
+    engine
+        .load((
+            "intake.lemma",
+            r#"
 spec intake
 data birth_date: date
 data birth_country: text
@@ -362,15 +335,12 @@ uses iso: alpha2
   -> effective birth_date
   -> with code: birth_country
 rule birth_country_name: iso.name
-"#
-                .to_string(),
-            ),
-        ])
-        .expect("load");
-
+"#,
+        ))
+        .unwrap();
     engine
-        .update(
-            None,
+        .replace(
+            "alpha2.lemma",
             r#"
 spec alpha2 2020-01-01
 data code: text
@@ -389,25 +359,22 @@ rule name:
   veto "unknown"
   unless code is "NL" then "Netherlands"
   unless code is "RS" then "Serbia"
-"#
-            .to_string(),
-            dep,
+"#,
         )
-        .expect("new dependency version must rebuild the dynamic-effective consumer");
-
-    let late = evaluate(
-        &engine,
-        "intake",
-        "2024-06-01",
-        &[("birth_date", "2023-06-01"), ("birth_country", "RS")],
-    );
-    assert_eq!(rule_result(&late, "birth_country_name"), "Serbia");
-}
+        .unwrap();
+    let late = engine
+        .evaluate(
+            "intake",
+            "2024-06-01",
+            data! {"birth_date":InputValue::Date("2023-06-01".into()),"birth_country":"RS"},
+        )
+        .unwrap();
+    assert_eq!(late["birth_country_name"].format().unwrap(), "Serbia");
 }
 
 #[test]
-fn help_drift_rejected_for_dynamic_effective() {
-    let err = document::load_err(
+fn help_drift_preserves_input_type_for_dynamic_effective() {
+    let engine = load(
         r#"
 spec alpha2 2020-01-01
 data code: text
@@ -426,13 +393,18 @@ uses iso: alpha2
 rule label: iso.code
 "#,
     );
-    assert!(
-        err.contains("without pinning") || err.contains("changed") || err.contains("help"),
-        "{err}"
-    );
+    for pin in ["2021-01-01", "2024-01-01"] {
+        let response = engine
+            .evaluate(
+                "intake",
+                "2024-06-01",
+                data! {"birth_date":InputValue::Date(pin.into()),"iso.code":"NL"},
+            )
+            .unwrap();
+        assert_eq!(response["label"].format(), Some("NL"));
+    }
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn dynamic_effective_type_path_unions_option_values() {
     let source = r#"
@@ -465,63 +437,61 @@ rule birth_country_name: iso.name
     let engine = load(source);
     // Without birth_country, missing_data_options must list the union so either
     // era's codes are promptable before the pin selects a body.
-    let missing = evaluate(
-        &engine,
-        "intake",
-        "2024-06-01",
-        &[("birth_date", "2021-06-01")],
+    let missing = engine
+        .evaluate(
+            "intake",
+            "2024-06-01",
+            data! {"birth_date":InputValue::Date("2021-06-01".into())},
+        )
+        .unwrap();
+    assert_violation(
+        &missing["birth_country_name"],
+        "birth_country",
+        Requirement::Present,
     );
-    let offered = missing
-        .results
-        .get("birth_country_name")
-        .expect("birth_country_name")
-        .missing_data_options()
-        .get("birth_country")
-        .expect("birth_country options");
-    let rendered: Vec<String> = offered.iter().map(|value| format!("{value:?}")).collect();
-    assert!(
-        rendered.iter().any(|value| value.contains("CS"))
-            && rendered.iter().any(|value| value.contains("RS"))
-            && rendered.iter().any(|value| value.contains("NL")),
-        "type path must expose the sorted option union, got {rendered:?}"
-    );
-
-    let early = evaluate(
-        &engine,
-        "intake",
-        "2024-06-01",
-        &[("birth_date", "2021-06-01"), ("birth_country", "CS")],
-    );
+    let options: std::collections::BTreeSet<_> = ["2021", "2023"]
+        .into_iter()
+        .flat_map(|selection| code_options(&engine, "alpha2", selection))
+        .collect();
+    assert_eq!(options.into_iter().collect::<Vec<_>>(), ["CS", "NL", "RS"]);
+    let early = engine
+        .evaluate(
+            "intake",
+            "2024-06-01",
+            data! {"birth_date":InputValue::Date("2021-06-01".into()),"birth_country":"CS"},
+        )
+        .unwrap();
     assert_eq!(
-        rule_result(&early, "birth_country_name"),
+        early["birth_country_name"].format().unwrap(),
         "Serbia and Montenegro"
     );
 
-    let late = evaluate(
-        &engine,
-        "intake",
-        "2024-06-01",
-        &[("birth_date", "2023-06-01"), ("birth_country", "RS")],
-    );
-    assert_eq!(rule_result(&late, "birth_country_name"), "Serbia");
+    let late = engine
+        .evaluate(
+            "intake",
+            "2024-06-01",
+            data! {"birth_date":InputValue::Date("2023-06-01".into()),"birth_country":"RS"},
+        )
+        .unwrap();
+    assert_eq!(late["birth_country_name"].format().unwrap(), "Serbia");
 
-    let wrong_for_selected = evaluate(
-        &engine,
-        "intake",
-        "2024-06-01",
-        &[("birth_date", "2023-06-01"), ("birth_country", "CS")],
+    let wrong_for_selected = engine
+        .evaluate(
+            "intake",
+            "2024-06-01",
+            data! {"birth_date":InputValue::Date("2023-06-01".into()),"birth_country":"CS"},
+        )
+        .unwrap();
+    assert_violation(
+        &wrong_for_selected["birth_country_name"],
+        "birth_country",
+        Requirement::Options,
     );
-    assert!(
-        rule_result(&wrong_for_selected, "birth_country_name").starts_with("veto:"),
-        "binding into the selected body must enforce that body's options: {}",
-        rule_result(&wrong_for_selected, "birth_country_name")
-    );
-}
 }
 
 #[test]
-fn dynamic_effective_type_path_rejects_divergent_options_rule() {
-    let err = document::load_err(
+fn dynamic_effective_type_path_resolves_each_versions_options_rule() {
+    let engine = load(
         r#"
 spec alpha2 2020-01-01
 data codes: text list
@@ -544,12 +514,18 @@ uses iso: alpha2
 data birth_country: iso.code
 "#,
     );
-    assert!(
-        err.contains("options") || err.contains("changed") || err.contains("rule"),
-        "{err}"
-    );
+    let plan = engine.plan("intake", "2024-06-01").unwrap();
+    for pin in ["2021-01-01", "2024-01-01"] {
+        let response=plan.evaluate(data!{"birth_date":InputValue::Date(pin.into()),"birth_country":"NL","iso.codes":["NL"]}).unwrap();
+        assert_eq!(response["birth_country"].format(), Some("NL"));
+        let wrong=plan.evaluate(data!{"birth_date":InputValue::Date(pin.into()),"birth_country":"RS","iso.codes":["NL"]}).unwrap();
+        assert_violation(
+            &wrong["birth_country"],
+            "birth_country",
+            Requirement::Options,
+        );
+    }
 }
-unavailable! { fixtures;
 const TARIEF_FIELDS_DIFFER: &str = r#"
 spec tarief 2020-01-01
 
@@ -579,57 +555,47 @@ rule bedrag:
 "#;
 
 /// Bodies with different data: Show lists the data of every body the pin can select.
-}
-unavailable! { "Resolved spec, dependency and constraint inspection";
+
 #[test]
 fn show_lists_data_of_every_selectable_body() {
     let engine = load(TARIEF_FIELDS_DIFFER);
-    let at = DateTimeValue::from_str("2024-06-01").expect("effective");
-    let show = engine.show(None, "bon", Some(&at)).expect("show");
+    let plan = engine.plan("bon", "2024-06-01").unwrap();
+    let mut inputs = lemma_engine::Data::new();
     for input in ["peildatum", "t.btw", "t.btw_laag"] {
-        assert!(
-            show.data.contains_key(input),
-            "Show must list {input}: {:?}",
-            show.data.keys().collect::<Vec<_>>()
+        inputs.insert(
+            input,
+            if input.ends_with("peildatum") {
+                InputValue::Date("2021-01-01".into())
+            } else {
+                InputValue::Percent(10.into())
+            },
         );
     }
-}
+    let answer = plan
+        .evaluate(inputs)
+        .expect("all selectable inputs are admitted");
+    assert_eq!(answer["bedrag"], 10);
 }
 
 // A dotted key under a `-> effective` slot is data of every body that has the field;
 // the body the pin selects reads it, and its missing data is named by that body.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn dotted_data_reaches_the_selected_body() {
     let engine = load(TARIEF_FIELDS_DIFFER);
-    let early = evaluate(
-        &engine,
-        "bon",
-        "2024-06-01",
-        &[
-            ("peildatum", "2021-01-01"),
-            ("t.btw", "21%"),
-            ("t.btw_laag", "9%"),
-        ],
-    );
-    assert_eq!(rule_result(&early, "bedrag"), "21");
-    let late = evaluate(
-        &engine,
-        "bon",
-        "2024-06-01",
-        &[
-            ("peildatum", "2024-01-01"),
-            ("t.btw", "21%"),
-            ("t.btw_laag", "9%"),
-        ],
-    );
-    assert_eq!(rule_result(&late, "bedrag"), "9");
-    let missing = evaluate(&engine, "bon", "2024-06-01", &[("peildatum", "2024-01-01")]);
-    let bedrag = missing.results.get("bedrag").expect("bedrag");
-    assert_eq!(bedrag.missing_data(), ["t.btw_laag".to_string()]);
+    let early = engine.evaluate("bon","2024-06-01",data!{"peildatum":InputValue::Date("2021-01-01".into()),"t.btw":InputValue::Percent(21.into()),"t.btw_laag":InputValue::Percent(9.into())}).unwrap();
+    assert_eq!(early["bedrag"].format().unwrap(), "21");
+    let late = engine.evaluate("bon","2024-06-01",data!{"peildatum":InputValue::Date("2024-01-01".into()),"t.btw":InputValue::Percent(21.into()),"t.btw_laag":InputValue::Percent(9.into())}).unwrap();
+    assert_eq!(late["bedrag"].format().unwrap(), "9");
+    let missing = engine
+        .evaluate(
+            "bon",
+            "2024-06-01",
+            data! {"peildatum":InputValue::Date("2024-01-01".into())},
+        )
+        .unwrap();
+    assert_violation(&missing["bedrag"], "t.btw_laag", Requirement::Present);
 }
-}
-unavailable! { fixtures;
+
 const NESTED_PIN: &str = r#"
 spec tarief 2020-01-01
 
@@ -680,73 +646,56 @@ rule open_bedrag:
 
 /// A `-> effective` slot of a used spec selects its body per instance, from that
 /// instance's own pin.
-}
-unavailable! { "Formatted rule result strings";
+
 #[test]
 fn nested_pin_selects_per_instance() {
     let engine = load(NESTED_PIN);
-    let response = evaluate(
-        &engine,
-        "bon",
-        "2024-06-01",
-        &[
-            ("vroeg.t.btw", "10%"),
-            ("laat.t.btw", "10%"),
-            ("open.t.btw", "10%"),
-            ("open.peildatum", "2024-01-01"),
-        ],
-    );
-    assert_eq!(rule_result(&response, "vroeg_bedrag"), "10");
-    assert_eq!(rule_result(&response, "laat_bedrag"), "20");
-    assert_eq!(rule_result(&response, "open_bedrag"), "20");
-}
+    let response = engine.evaluate("bon","2024-06-01",data!{"vroeg.t.btw":InputValue::Percent(10.into()),"laat.t.btw":InputValue::Percent(10.into()),"open.t.btw":InputValue::Percent(10.into()),"open.peildatum":InputValue::Date("2024-01-01".into())}).unwrap();
+    assert_eq!(response["vroeg_bedrag"].format().unwrap(), "10");
+    assert_eq!(response["laat_bedrag"].format().unwrap(), "20");
+    assert_eq!(response["open_bedrag"].format().unwrap(), "20");
 }
 
 // A nested pin left unset is missing data of that instance.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn nested_unset_pin_is_missing_data() {
     let engine = load(NESTED_PIN);
-    let response = evaluate(
-        &engine,
-        "bon",
-        "2024-06-01",
-        &[("vroeg.t.btw", "10%"), ("laat.t.btw", "10%")],
+    let response = engine.evaluate("bon","2024-06-01",data!{"vroeg.t.btw":InputValue::Percent(10.into()),"laat.t.btw":InputValue::Percent(10.into())}).unwrap();
+    assert_violation(
+        &response["open_bedrag"],
+        "open.peildatum",
+        Requirement::Present,
     );
-    let open = response.results.get("open_bedrag").expect("open_bedrag");
-    assert!(
-        open.vetoed && open.is_missing_data(),
-        "got {:?}",
-        open.veto_reason
-    );
-    assert_eq!(open.missing_data(), ["open.peildatum".to_string()]);
-}
 }
 
 // One level down, Show lists the pin of the used spec and the data of every body.
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_lists_nested_pin_and_every_body() {
     let engine = load(
-        &TARIEF_FIELDS_DIFFER.replace(
+        TARIEF_FIELDS_DIFFER.replace(
             "spec bon\n\ndata peildatum: date\n\nuses t: tarief\n  -> effective peildatum\n\nrule bedrag:\n  t.bedrag\n",
             "spec regel\n\ndata peildatum: date\n\nuses t: tarief\n  -> effective peildatum\n\nrule bedrag:\n  t.bedrag\n\n\nspec bon\n\nuses r: regel\n\nrule bedrag:\n  r.bedrag\n",
         ),
     );
-    let at = DateTimeValue::from_str("2024-06-01").expect("effective");
-    let show = engine.show(None, "bon", Some(&at)).expect("show");
+    let plan = engine.plan("bon", "2024-06-01").unwrap();
+    let mut inputs = lemma_engine::Data::new();
     for input in ["r.peildatum", "r.t.btw", "r.t.btw_laag"] {
-        assert!(
-            show.data.contains_key(input),
-            "Show must list {input}: {:?}",
-            show.data.keys().collect::<Vec<_>>()
+        inputs.insert(
+            input,
+            if input.ends_with("peildatum") {
+                InputValue::Date("2021-01-01".into())
+            } else {
+                InputValue::Percent(10.into())
+            },
         );
     }
-}
+    let answer = plan
+        .evaluate(inputs)
+        .expect("all selectable inputs are admitted");
+    assert_eq!(answer["bedrag"], 10);
 }
 
 // Run-data rows of a list field under a `-> effective` slot reach the selected body.
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn list_data_reaches_the_selected_body() {
     let engine = load(
@@ -790,34 +739,16 @@ rule totaal:
   t.totaal
 "#,
     );
-    let at = DateTimeValue::from_str("2024-06-01").expect("effective");
     for peildatum in ["2021-01-01", "2024-01-01"] {
-        let row = |bedrag: &str| {
-            let mut fields = IndexMap::new();
-            fields.insert("bedrag".to_string(), EvaluateDataValue::string(bedrag));
-            EvaluateDataValue::Map(fields)
-        };
-        let mut data: IndexMap<String, EvaluateDataValue> = IndexMap::new();
-        data.insert(
-            "peildatum".to_string(),
-            EvaluateDataValue::string(peildatum),
-        );
-        data.insert(
-            "t.regels".to_string(),
-            EvaluateDataValue::List(vec![row("3"), row("4")]),
-        );
-        let response = engine
-            .evaluate(None, "bon", Some(&at), data, None, false)
-            .expect("evaluate");
+        let response=engine.evaluate("bon","2024-06-01",data!{"peildatum":InputValue::Date(peildatum.into()),"t.regels":[{"bedrag":3},{"bedrag":4}]}).unwrap();
         assert_eq!(
-            rule_result(&response, "totaal"),
+            response["totaal"].format().unwrap(),
             "7",
             "peildatum {peildatum}"
         );
     }
 }
-}
-unavailable! { fixtures;
+
 const NESTED_OPTIONS: &str = r#"
 spec tarief 2020-01-01
 
@@ -855,67 +786,39 @@ rule bedrag:
 
 /// A missing field under a nested `-> effective` slot offers the options of the body
 /// that slot's own pin selected.
-}
-unavailable! { "Per-rule missing input enumeration";
+
 #[test]
 fn missing_field_under_a_nested_effective_slot_offers_its_options() {
-    let engine = load(&format!(
+    let engine = load(format!(
         "{NESTED_OPTIONS}\n\nspec bon 2026-01-01\n\nuses open: regel\n  -> with peildatum: 2024-01-01\n\nrule bedrag:\n  open.bedrag\n"
     ));
-    let response = evaluate(&engine, "bon", "2026-06-01", &[]);
-    let offered: Vec<String> = response
-        .results
-        .get("bedrag")
-        .expect("bedrag")
-        .missing_data_options()
-        .get("open.t.code")
-        .expect("open.t.code options")
-        .iter()
-        .map(|value| format!("{value:?}"))
-        .collect();
+    let response = engine.evaluate("bon", "2026-06-01", data! {}).unwrap();
+    assert_violation(&response["bedrag"], "open.t.code", Requirement::Present);
     assert_eq!(
-        offered.len(),
-        3,
-        "the 2023 body's three options, got {offered:?}"
+        code_options(&engine, "tarief", "2024"),
+        ["laag", "hoog", "nul"]
     );
-    assert!(
-        offered.iter().any(|value| value.contains("nul")),
-        "{offered:?}"
-    );
-}
 }
 
 // A missing field of a global with several bodies offers the options of the body a
 // `-> effective` slot read.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_field_of_a_global_with_several_bodies_offers_the_read_body_options() {
     let source = NESTED_OPTIONS.replace("spec tarief ", "global spec tarief ");
-    let engine = load(&format!(
+    let engine = load(format!(
         "{source}\n\nspec bon 2026-01-01\n\nuses open: regel\n  -> with peildatum: 2021-01-01\n\nrule bedrag:\n  open.bedrag\n"
     ));
-    let response = evaluate(&engine, "bon", "2026-06-01", &[]);
-    let offered: Vec<String> = response
-        .results
-        .get("bedrag")
-        .expect("bedrag")
-        .missing_data_options()
-        .get("tarief@63713433600000000.code")
-        .expect("tarief@63713433600000000.code options")
-        .iter()
-        .map(|value| format!("{value:?}"))
-        .collect();
-    assert_eq!(
-        offered.len(),
-        2,
-        "the 2020 body's two options, got {offered:?}"
+    let response = engine.evaluate("bon", "2026-06-01", data! {}).unwrap();
+    assert_violation(
+        &response["bedrag"],
+        "tarief@63713433600000000.code",
+        Requirement::Present,
     );
-}
+    assert_eq!(code_options(&engine, "tarief", "2021"), ["laag", "hoog"]);
 }
 
 // Explaining a rule that reads a slot pinned to a rule whose data is missing reports the
 // missing data: the pin's failure is the slot's value.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn explain_with_a_rule_pin_missing_its_data_reports_the_data() {
     let source = r#"
@@ -936,16 +839,14 @@ uses by_rule: rate
 rule from_rule: by_rule.amount
 "#;
     let engine = load(source);
-    let at = DateTimeValue::from_str("2024-06-01").expect("effective");
-    let response = engine
-        .evaluate(None, "holder", Some(&at), IndexMap::new(), None, true)
-        .expect("evaluate");
-    let result = &response.results["from_rule"];
-    assert!(result.vetoed, "from_rule must veto without `when`");
-    assert_eq!(result.missing_data(), ["when"]);
+    let answer = engine.evaluate("holder", "2024-06-01", data! {}).unwrap();
+    assert_violation(&answer["from_rule"], "when", Requirement::Present);
+    let sources = answer["from_rule"].explain().root().unwrap().violations();
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources[0].path, "when");
+    assert_eq!(sources[0].requirement, Requirement::Present);
 }
-}
-unavailable! { fixtures;
+
 const PIN_WITH_OPTIONS_RULE: &str = r#"
 spec rate 2020-01-01
 data base: number
@@ -975,30 +876,32 @@ rule through: h.checked
 
 /// A pin date outside its options rule's list selects no body: the read vetoes with the
 /// options failure, as a direct read of the date does.
-}
-unavailable! { "Formatted rule result strings";
+
 #[test]
 fn effective_pin_outside_its_options_rule_vetoes() {
     let engine = load(PIN_WITH_OPTIONS_RULE);
-    let outside = evaluate(&engine, "holder", "2024-06-01", &[("when", "2022-06-01")]);
-    assert_eq!(
-        rule_result(&outside, "checked"),
-        "veto:'2022-06-01' is not one of the allowed options: 2020-01-01, 2023-01-01."
-    );
-    let listed = evaluate(&engine, "holder", "2024-06-01", &[("when", "2023-01-01")]);
-    assert_eq!(rule_result(&listed, "checked"), "15");
-}
+    let outside = engine
+        .evaluate(
+            "holder",
+            "2024-06-01",
+            data! {"when":InputValue::Date("2022-06-01".into())},
+        )
+        .unwrap();
+    assert_violation(&outside["checked"], "when", Requirement::Options);
+    let listed = engine
+        .evaluate(
+            "holder",
+            "2024-06-01",
+            data! {"when":InputValue::Date("2023-01-01".into())},
+        )
+        .unwrap();
+    assert_eq!(listed["checked"].format().unwrap(), "15");
 }
 
 // The same check holds for a nested instance, whose pin is bound by its consumer.
-unavailable! { "Formatted rule result strings";
 #[test]
 fn nested_effective_pin_outside_its_options_rule_vetoes() {
     let engine = load(PIN_WITH_OPTIONS_RULE);
-    let response = evaluate(&engine, "outer", "2024-06-01", &[]);
-    assert_eq!(
-        rule_result(&response, "through"),
-        "veto:'2022-06-01' is not one of the allowed options: 2020-01-01, 2023-01-01."
-    );
-}
+    let response = engine.evaluate("outer", "2024-06-01", data! {}).unwrap();
+    assert_violation(&response["through"], "h.when", Requirement::Options);
 }

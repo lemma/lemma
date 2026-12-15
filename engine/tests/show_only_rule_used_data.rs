@@ -1,14 +1,5 @@
-//! Show.types = local data decls; Show.data = inputs rules need only.
+use lemma_engine::Engine;
 
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::Engine;
-use std::collections::BTreeSet;
-}
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_data_lists_only_inputs_rules_need() {
     let code = r#"
@@ -17,27 +8,21 @@ data used: 4
 data unused: 5
 rule r: used
 "#;
-
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let show = engine
-        .show(None, "t", Some(&DateTimeValue::now()))
-        .expect("show");
-
-    let type_keys: BTreeSet<&str> = show.types.keys().map(String::as_str).collect();
-    assert_eq!(type_keys, BTreeSet::from(["used", "unused"]));
-    let data_keys: BTreeSet<&str> = show.data.keys().map(String::as_str).collect();
-    assert_eq!(data_keys, BTreeSet::from(["used"]));
-    assert_eq!(
-        show.data.get("used").expect("used").needed_by_rules,
-        vec!["r".to_string()]
-    );
-}
+    engine.load(code).unwrap();
+    let plan = engine.plan("t", "2026").unwrap();
+    let names = plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .map(|d| d.reference.name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["used", "unused"]);
+    assert_eq!(plan.needed_by("used").unwrap(), ["r"]);
+    assert_eq!(plan.needed_by("unused").unwrap(), Vec::<&str>::new());
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_omits_dead_unless_data_from_data_section() {
     let code = r#"
@@ -47,26 +32,22 @@ data dead: 5
 rule r: used * dead
  unless true then 1
 "#;
-
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let show = engine
-        .show(None, "t", Some(&DateTimeValue::now()))
-        .expect("show");
-
-    let type_keys: BTreeSet<&str> = show.types.keys().map(String::as_str).collect();
-    assert_eq!(type_keys, BTreeSet::from(["used", "dead"]));
-    assert!(
-        show.data.is_empty(),
-        "neither slot is needed by live arms; data empty, keys: {:?}",
-        show.data.keys().collect::<Vec<_>>()
-    );
-}
+    engine.load(code).unwrap();
+    let plan = engine.plan("t", "2026").unwrap();
+    let names = plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .map(|d| d.reference.name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["used", "dead"]);
+    for name in names {
+        assert!(plan.needed_by(name).unwrap().is_empty());
+    }
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_keeps_live_arm_data_under_unless_inlined_divide_rule() {
     let code = r#"
@@ -76,28 +57,20 @@ rule dep: 5 / 2
 rule r: dead
  unless dep < 4 then 1
 "#;
-
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let show = engine
-        .show(None, "t", Some(&DateTimeValue::now()))
-        .expect("show");
-
-    assert!(show.types.contains_key("dead"));
-    assert!(
-        show.data
-            .get("dead")
-            .expect("dead")
-            .needed_by_rules
-            .contains(&"r".to_string()),
-        "dep < 4 does not fold through rule_ref; default arm stays live so dead is needed by r"
-    );
-}
+    engine.load(code).unwrap();
+    let plan = engine.plan("t", "2026").unwrap();
+    let names = plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .map(|d| d.reference.name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["dead"]);
+    assert_eq!(plan.needed_by("dead").unwrap(), ["r"]);
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_dead_under_unless_nested_arithmetic_stays_in_types_only() {
     let code = r#"
@@ -106,24 +79,20 @@ data dead: 5
 rule r: dead
  unless (1 + 2) * 3 / 4 < 10 then 1
 "#;
-
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let show = engine
-        .show(None, "t", Some(&DateTimeValue::now()))
-        .expect("show");
-
-    assert!(show.types.contains_key("dead"));
-    assert!(
-        !show.data.contains_key("dead"),
-        "dead not needed by remaining rules"
-    );
-}
+    engine.load(code).unwrap();
+    let plan = engine.plan("t", "2026").unwrap();
+    let names = plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .map(|d| d.reference.name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["dead"]);
+    assert!(plan.needed_by("dead").unwrap().is_empty());
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_library_spec_with_no_rules_lists_types_not_data() {
     let code = r#"
@@ -134,24 +103,23 @@ data currency: text
 data rate: ratio
   -> maximum 100%
 "#;
-
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let show = engine
-        .show(None, "base_types", Some(&DateTimeValue::now()))
-        .expect("show");
-
-    let type_keys: BTreeSet<&str> = show.types.keys().map(String::as_str).collect();
-    assert_eq!(type_keys, BTreeSet::from(["currency", "rate"]));
-    assert!(show.data.is_empty());
-    assert!(show.rules.is_empty());
+    engine.load(code).unwrap();
+    let plan = engine.plan("base_types", "2026").unwrap();
+    let names = plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .map(|d| d.reference.name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["currency", "rate"]);
+    assert!(plan.show().declaration.rules.is_empty());
+    for name in names {
+        assert!(plan.needed_by(name).unwrap().is_empty());
+    }
 }
-}
 
-// Transitive needed_by_rules through a linear rule-ref chain.
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_needed_by_rules_transitive_through_chain_embeds() {
     let code = r#"
@@ -161,25 +129,21 @@ rule r1: x0 + 1
 rule r2: r1 + 1
 rule r3: r2 + 1
 "#;
-
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let show = engine
-        .show(None, "t", Some(&DateTimeValue::now()))
-        .expect("show");
-
-    assert!(show.types.contains_key("x0"));
-    assert_eq!(
-        show.data.get("x0").expect("x0").needed_by_rules,
-        vec!["r1".to_string(), "r2".to_string(), "r3".to_string()]
-    );
+    engine.load(code).unwrap();
+    let plan = engine.plan("t", "2026").unwrap();
+    let names = plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .map(|d| d.reference.name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["x0"]);
+    assert_eq!(plan.needed_by("x0").unwrap(), ["r1", "r2", "r3"]);
+    assert_eq!(plan.depends_on("r3").unwrap(), ["r2"]);
 }
-}
 
-// Diamond: tip needs both branches' data via two embeds.
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_needed_by_rules_transitive_through_diamond_embeds() {
     let code = r#"
@@ -190,29 +154,22 @@ rule left: a + 1
 rule right: b + 1
 rule tip: left + right
 "#;
-
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let show = engine
-        .show(None, "t", Some(&DateTimeValue::now()))
-        .expect("show");
-
-    assert_eq!(
-        show.data.get("a").expect("a").needed_by_rules,
-        vec!["left".to_string(), "tip".to_string()]
-    );
-    assert_eq!(
-        show.data.get("b").expect("b").needed_by_rules,
-        vec!["right".to_string(), "tip".to_string()]
-    );
-}
+    engine.load(code).unwrap();
+    let plan = engine.plan("t", "2026").unwrap();
+    let names = plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .map(|d| d.reference.name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["a", "b"]);
+    assert_eq!(plan.needed_by("a").unwrap(), ["left", "tip"]);
+    assert_eq!(plan.needed_by("b").unwrap(), ["right", "tip"]);
+    assert_eq!(plan.depends_on("tip").unwrap(), ["left", "right"]);
 }
 
-// Rule-target data via `uses`/`with` lowers to the same `rule_ref` cut as a
-// direct rule ref: consumer's needed set unions the target rule's set.
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_needed_by_rules_through_rule_target_with_binding() {
     let code = r#"
@@ -229,56 +186,24 @@ uses i: inner
 uses src: source_spec
 rule r: i.slot
 "#;
-
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-
-    let show_src = engine
-        .show(None, "source_spec", Some(&DateTimeValue::now()))
-        .expect("show source");
+    engine.load(code).unwrap();
+    let plan = engine.plan("outer", "2026").unwrap();
+    let names = plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .map(|d| d.reference.name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["i", "src"]);
     assert_eq!(
-        show_src.data.get("x0").expect("x0").needed_by_rules,
-        vec!["computed".to_string()]
+        engine
+            .plan("source_spec", "2026")
+            .unwrap()
+            .needed_by("x0")
+            .unwrap(),
+        ["computed"]
     );
-
-    let show_outer = engine
-        .show(None, "outer", Some(&DateTimeValue::now()))
-        .expect("show outer");
-    assert_eq!(
-        show_outer
-            .data
-            .get("src.x0")
-            .expect("src.x0 must appear in outer show data")
-            .needed_by_rules,
-        vec!["r".to_string()],
-        "outer needed_by_rules names local catalog rules only"
-    );
-    assert_eq!(
-        show_outer.rules.keys().cloned().collect::<Vec<_>>(),
-        vec!["r".to_string()]
-    );
-    assert!(
-        !show_outer.rules.contains_key("src.computed"),
-        "imported rules are not on the parent catalog"
-    );
-    assert!(
-        !show_outer.types.contains_key("src.x0"),
-        "imported slots are not local types"
-    );
-
-    let now = DateTimeValue::now();
-    let err = engine
-        .evaluate(
-            None,
-            "outer",
-            Some(&now),
-            IndexMap::new(),
-            Some(&["src.computed".to_string()]),
-            false,
-        )
-        .expect_err("imported rule not selectable on parent");
-    assert!(err.to_string().contains("src.computed"), "error: {err}");
-}
+    assert_eq!(plan.needed_by("src.x0").unwrap(), ["r"]);
 }

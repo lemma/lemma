@@ -1,128 +1,55 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "sample",
   "type": "object",
-  "additionalProperties": true,
-  "properties": {
-    "amount": {
-      "type": "string",
-      "description": "A dimensionless number.",
-      "examples": [
-        "1"
-      ],
-      "x-lemma-type": {
-        "name": "amount",
-        "kind": "number",
-        "minimum": null,
-        "maximum": null,
-        "decimals": null,
-        "extends": {
-          "kind": "custom",
-          "parent": "number",
-          "family": "sample 2024-01-01.amount",
-          "defining_spec": {
-            "kind": "local"
-          }
-        }
-      },
-      "x-lemma-path": [],
-      "x-lemma-needed-by-rules": [
-        "ok"
-      ],
-      "x-lemma-suggestion": {
-        "result": "1",
-        "number": "1"
-      }
-    }
-  },
+  "title": "sample",
+  "additionalProperties": false,
   "required": [
     "amount"
   ],
-  "x-lemma-effective-from": "2024-01-01",
-  "x-lemma-start-line": 2,
-  "x-lemma-source-type": {
-    "path": "sample.lemma"
-  },
-  "x-lemma-meta": {
-    "title": {
-      "text": "t"
-    }
-  },
-  "x-lemma-types": {
+  "properties": {
     "amount": {
-      "name": "amount",
-      "kind": "number",
-      "minimum": null,
-      "maximum": null,
-      "decimals": null,
-      "help": "A dimensionless number.",
-      "extends": {
-        "kind": "custom",
-        "parent": "number",
-        "family": "sample 2024-01-01.amount",
-        "defining_spec": {
-          "kind": "local"
-        }
-      }
+      "type": "string",
+      "pattern": "^[+-]?[0-9]+(?:\\.[0-9]+)?$",
+      "x-lemma-type": {
+        "kind": "number"
+      },
+      "x-lemma-path": [],
+      "examples": [
+        "1"
+      ]
     },
     "money": {
-      "name": "money",
-      "kind": "measure",
-      "minimum": null,
-      "maximum": null,
-      "units": [
-        {
-          "name": "eur",
-          "factor": {
-            "numer": "1",
-            "denom": "1"
-          },
-          "derived_measure_factors": [
-            [
-              "eur",
-              1
-            ]
-          ],
-          "decomposition": {
-            "sample 2024-01-01.money": 1
-          },
-          "suggestion": "10"
+      "type": "string",
+      "pattern": "^[+-]?[0-9]+(?:\\.[0-9]+)? +(?:eur)$",
+      "x-lemma-type": {
+        "kind": "measure",
+        "units": [
+          {
+            "name": "eur",
+            "decomposition": {
+              "sample.money": 1
+            }
+          }
+        ],
+        "decomposition": {
+          "sample.money": 1
         }
-      ],
-      "traits": [],
-      "decomposition": {
-        "sample 2024-01-01.money": 1
       },
-      "help": "A numeric amount in one of this type's units.",
-      "extends": {
-        "kind": "custom",
-        "parent": "measure",
-        "family": "sample 2024-01-01.money",
-        "defining_spec": {
-          "kind": "local"
-        }
-      }
+      "x-lemma-path": [],
+      "examples": [
+        "10 eur"
+      ]
     }
   },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {},
+  "x-lemma-effective-from": "2024-01-01",
   "x-lemma-rules": {
     "ok": {
-      "type": {
-        "name": "amount",
-        "kind": "number",
-        "minimum": null,
-        "maximum": null,
-        "decimals": null,
-        "help": "A dimensionless number.",
-        "extends": {
-          "kind": "custom",
-          "parent": "number",
-          "family": "sample 2024-01-01.amount",
-          "defining_spec": {
-            "kind": "local"
-          }
-        }
-      },
       "path": [],
+      "depends_on_rules": [],
+      "type": {
+        "kind": "number"
+      },
       "branches": [
         {
           "result": {
@@ -130,8 +57,7 @@
             "name": "amount"
           }
         }
-      ],
-      "depends_on_rules": []
+      ]
     }
   }
 }

@@ -20,11 +20,13 @@ rule usage: nonexistent + 1
         "Reference to non-existent name should fail"
     );
     let errs = result.unwrap_err();
-    let err_msg = errs.to_string();
-    assert!(
-        err_msg.contains("nonexistent"),
-        "Error should mention the reference name: {}",
-        err_msg
+    let lemma_engine::Error::Source { at, message } = errs else {
+        panic!("expected a missing reference")
+    };
+    assert_eq!(&lemma_code[at.start..at.end], "nonexistent");
+    assert_eq!(
+        message,
+        "test_validation lacks nonexistent required by test_validation"
     );
 }
 
@@ -49,10 +51,8 @@ rule usage: ambiguous + 1
         "Reference that is both data and rule should fail"
     );
     let errs = result.unwrap_err();
-    let err_msg = errs.to_string();
-    assert!(
-        err_msg.contains("'ambiguous' is both a data and a rule"),
-        "Error should state the name is both a data and a rule: {}",
-        err_msg
+    assert_eq!(
+        errs.to_string(),
+        "source-1.lemma:42..60: duplicate member ambiguous"
     );
 }

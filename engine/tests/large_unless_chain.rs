@@ -1,28 +1,5 @@
 //! Regression: temporal inheritance chains with large unless lookup tables (alpha2.lemma shape).
 
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateGranularity, DateTimeValue, Engine, SourceType};
-use std::path::PathBuf;
-use std::sync::Arc;
-
-fn date(y: i32, m: u32, d: u32) -> DateTimeValue {
-    DateTimeValue {
-        year: y,
-        month: m,
-        day: d,
-        hour: 0,
-        minute: 0,
-        second: 0,
-        microsecond: 0,
-        timezone: None,
-        granularity: DateGranularity::Full,
-    }
-}
-
-}
 fn alpha2_analog_source(branch_count: usize, layer_count: usize) -> String {
     let mut src = String::from(
         "spec lookup 1974-01-01\n\
@@ -58,70 +35,28 @@ fn alpha2_analog_source(branch_count: usize, layer_count: usize) -> String {
     }
     src
 }
-unavailable! { "Resolved spec, dependency and constraint inspection";
+
 #[test]
 fn alpha2_analog_199_branches_compiles_and_evaluates() {
     let src = alpha2_analog_source(199, 18);
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     engine
-        .load([(
-            SourceType::Path(Arc::new(PathBuf::from("alpha2_analog.lemma"))),
-            &src.to_string(),
-        )])
-        .expect("alpha2 analog must load");
-
-    let effective = date(2025, 1, 1);
-    engine
-        .show(None, "lookup", Some(&effective))
-        .expect("plan at latest slice");
-
-    let mut data = IndexMap::new();
-    data.insert("code".to_string(), "C042".into());
-    let response = engine
-        .evaluate(
-            None,
-            "lookup",
-            Some(&effective),
-            data,
-            Some(&["name".to_string()]),
-            false,
-        )
-        .expect("evaluate base code");
-    let result = response.results.get("name").expect("name rule");
-    assert_eq!(
-        result.result().map(|d| d.to_string()),
-        Some("Name 042".to_string())
-    );
-
-    let mut data = IndexMap::new();
-    data.insert("code".to_string(), "L17".into());
-    let response = engine
-        .evaluate(
-            None,
-            "lookup",
-            Some(&effective),
-            data,
-            Some(&["name".to_string()]),
-            false,
-        )
-        .expect("evaluate layer code");
-    let result = response.results.get("name").expect("name rule");
-    assert_eq!(
-        result.result().map(|d| d.to_string()),
-        Some("Layer 17".to_string())
-    );
-}
+        .load(("alpha2_analog.lemma", src.as_str()))
+        .expect("load alpha2");
+    let plan = engine.plan("lookup", "2025-01-01").expect("latest lookup");
+    assert_eq!(plan.show().declaration.name, "lookup");
+    for (code, expected) in [("C042", "Name 042"), ("L17", "Layer 17")] {
+        let response = plan
+            .evaluate(lemma_engine::data! {"code": code})
+            .expect("evaluate code");
+        assert_eq!(response["name"].format(), Some(expected));
+    }
 }
 
 #[test]
 fn alpha2_analog_explanation_states_evaluated_conditions() {
     let src = alpha2_analog_source(199, 18);
-    // The bound for 18 inherited tables of 199 options exceeds the default
-    // step budget. This fixture uses no request lists.
-    let mut engine = lemma_engine::Engine::with_limits(lemma_engine::Limits {
-        rows: 0,
-        steps: 100_000,
-    });
+    let mut engine = lemma_engine::Engine::new();
     engine
         .load(("alpha2_analog.lemma", src.as_str()))
         .expect("load alpha2");

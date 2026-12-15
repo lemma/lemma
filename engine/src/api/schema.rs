@@ -1,0 +1,375 @@
+//! Request schemas are assembled from the selected declarations and resolved Core types.
+use super::{rules, Plan, Spec};
+use crate::parsing::{
+    CommandArg, DataValue, InstanceListRow, ParsedValue, PrimitiveKind, TypeConstraintCommand,
+    WithRhs,
+};
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+
+type Member = (usize, usize);
+
+impl Plan {
+    /// Draft 2020-12 schema for the selected spec's data, including row definitions.
+    pub fn input_schema(&self) -> Value {
+        self.schema(None)
+    }
+
+    /// Apply a caller's list limit to every array in the input document.
+    /// This affects only the schema supplied to the caller's validator.
+    pub fn input_schema_with_max_items(&self, limit: usize) -> Value {
+        self.schema(Some(limit))
+    }
+
+    fn schema(&self, limit: Option<usize>) -> Value {
+        let refs = &self.formats.references;
+        let mut needed = vec![false; refs.edges.len()];
+        let mut pending: Vec<_> = refs.rules.values().copied().collect();
+        while let Some(node) = pending.pop() {
+            if !std::mem::replace(&mut needed[node], true) {
+                pending.extend_from_slice(&refs.edges[node]);
+            }
+        }
+        let mut builder = Builder {
+            needed,
+            plan: self,
+            limit,
+            names: BTreeMap::new(),
+            allocated: BTreeMap::new(),
+            pending: Vec::new(),
+        };
+        let mut document = builder.object(0, false);
+        let mut defs = BTreeMap::new();
+        while let Some(site) = builder.pending.pop() {
+            let row = builder.object(site, true);
+            defs.insert(builder.names[&site].clone(), row);
+        }
+        share_rows(&mut document, &mut defs);
+        document["$schema"] = json!("https://json-schema.org/draft/2020-12/schema");
+        document["$defs"] = Value::Object(defs.into_iter().collect());
+        document["x-lemma-effective-from"] = json!(self
+            .show()
+            .declaration
+            .effective_from
+            .as_ref()
+            .map(ToString::to_string));
+        document["x-lemma-rules"] = rules::rules(self);
+        document
+    }
+
+    fn schema_spec(&self, site: usize) -> &Spec {
+        let id = &self.execution.sources().definitions[site].identity;
+        if id.repository.as_deref() == Some(crate::resolve::STANDARD_REPO) {
+            return crate::resolve::standard();
+        }
+        &self.catalog.specs[&(id.repository.clone(), id.name.clone())][&id.effective_from]
+    }
+}
+
+fn title(spec: &Spec) -> String {
+    let name = &spec.declaration.name;
+    match &spec.repository {
+        Some(repo) => format!("{repo} {name}"),
+        None => name.clone(),
+    }
+}
+
+pub(super) fn member_type(plan: &Plan, member: &str) -> Value {
+    let key = (0, plan.labels[member]);
+    if plan.formats.member_types.contains_key(&key) {
+        resolved_type(plan, key)
+    } else {
+        json!({"kind":"violation"})
+    }
+}
+
+fn resolved_type(plan: &Plan, key: Member) -> Value {
+    let ty = &plan.formats.member_types[&key];
+    let mut result =
+        json!({"kind":ty.kind.map_or_else(||"instance".to_owned(),|kind|kind.to_string())});
+    if matches!(
+        ty.kind,
+        Some(PrimitiveKind::Measure | PrimitiveKind::MeasureRange)
+    ) {
+        let mut decomposition = Map::new();
+        for &(m, power) in &ty.dimension {
+            let family = if m == 0 {
+                "lemma std.duration"
+            } else {
+                &plan.formats.families[&m]
+            };
+            decomposition.insert(family.to_owned(), json!(power));
+        }
+        let mut units = Vec::new();
+        if let Some(declared) = plan.formats.declared_units.get(&key) {
+            units.extend(declared.iter().map(String::as_str));
+        } else if let Some((receiver, measure)) = plan.measure_receiver(key.0, key.1) {
+            let owner = if receiver.is_empty() {
+                Some(key.0)
+            } else {
+                plan.execution
+                    .key(receiver)
+                    .and_then(|path| plan.execution.site_at(&path))
+            };
+            if let Some(table) = owner.and_then(|site| plan.formats.units.get(&(site, measure))) {
+                units.extend(table.keys().map(String::as_str));
+            }
+        }
+        result["units"] = Value::Array(
+            units
+                .into_iter()
+                .map(|name| json!({"name":name,"decomposition":decomposition}))
+                .collect(),
+        );
+        result["decomposition"] = Value::Object(decomposition);
+    }
+    if ty.list {
+        result = json!({"kind":"list","element":result});
+        if let Some(field) = plan.schema_spec(key.0).declaration.data.get(key.1) {
+            if let DataValue::Definition {
+                list: Some(body), ..
+            } = &field.value
+            {
+                if let Some(key) = &body.key {
+                    result["key"] = json!({"fields":key.fields.iter().map(ToString::to_string).collect::<Vec<_>>()});
+                }
+            }
+        }
+    }
+    result
+}
+
+fn literal(value: &ParsedValue) -> Value {
+    match value {
+        ParsedValue::Boolean(b) => json!(bool::from(b)),
+        _ => Value::String(value.to_string()),
+    }
+}
+
+fn fallback(data: &crate::parsing::LemmaData, many: bool) -> Option<Value> {
+    let DataValue::Definition {
+        constraints, list, ..
+    } = &data.value
+    else {
+        return None;
+    };
+    if !many {
+        return crate::resolve::scalar_fallback(data)
+            .expect("BUG: planned scalar fallback")
+            .map(|(value, _)| literal(value));
+    }
+    if let Some(body) = list {
+        if body.rows.is_empty() {
+            return None;
+        }
+        let mut rows = Vec::new();
+        for row in &body.rows {
+            let InstanceListRow::Fields { bindings, .. } = row else {
+                return None;
+            };
+            let mut fields = Map::new();
+            for binding in bindings {
+                let WithRhs::Literal(value) = &binding.rhs else {
+                    return None;
+                };
+                fields.insert(binding.path.to_string(), literal(value));
+            }
+            rows.push(Value::Object(fields));
+        }
+        return Some(Value::Array(rows));
+    }
+    let mut values = Vec::new();
+    for command in constraints
+        .as_ref()?
+        .iter()
+        .filter(|c| c.command == TypeConstraintCommand::With)
+    {
+        for arg in &command.args {
+            let CommandArg::Literal(value) = arg else {
+                return None;
+            };
+            values.push(literal(value));
+        }
+    }
+    (!values.is_empty()).then_some(Value::Array(values))
+}
+
+/// Compare recursive rows modulo their own definition name. Two bindings
+/// of the same spec can leave different fields open to the caller.
+fn share_rows(document: &mut Value, defs: &mut BTreeMap<String, Value>) {
+    fn references(row: &mut Value) -> impl Iterator<Item = &mut Value> {
+        row["properties"]
+            .as_object_mut()
+            .expect("BUG: input properties are an object")
+            .values_mut()
+            .filter_map(|property| property.get_mut("items")?.get_mut("$ref"))
+    }
+    let mut shapes = std::collections::HashMap::new();
+    let mut aliases = BTreeMap::new();
+    defs.retain(|name, row| {
+        let own = format!("#/$defs/{name}");
+        let mut shape = row.clone();
+        for link in references(&mut shape) {
+            if *link == own {
+                *link = json!("#")
+            }
+        }
+        match shapes.entry(shape) {
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(own);
+                true
+            }
+            std::collections::hash_map::Entry::Occupied(slot) => {
+                aliases.insert(own, slot.get().clone());
+                false
+            }
+        }
+    });
+    if !aliases.is_empty() {
+        for row in defs.values_mut().chain(std::iter::once(document)) {
+            for link in references(row) {
+                if let Some(target) =
+                    aliases.get(link.as_str().expect("BUG: row reference is a string"))
+                {
+                    *link = Value::String(target.clone());
+                }
+            }
+        }
+    }
+}
+
+struct Builder<'a> {
+    plan: &'a Plan,
+    needed: Vec<bool>,
+    limit: Option<usize>,
+    names: BTreeMap<usize, String>,
+    allocated: BTreeMap<String, usize>,
+    pending: Vec<usize>,
+}
+
+impl Builder<'_> {
+    fn reference(&mut self, site: usize) -> Value {
+        if !self.names.contains_key(&site) {
+            let title = title(self.plan.schema_spec(site));
+            let base = format!("LemmaRow_{}", title.replace(['@', '/', ' '], "_"));
+            let mut name = base.clone();
+            while self.allocated.contains_key(&name) {
+                let suffix = self
+                    .allocated
+                    .get_mut(&base)
+                    .expect("BUG: duplicate row has an allocated base name");
+                *suffix += 1;
+                name = format!("{base}_{suffix}");
+            }
+            self.allocated.insert(name.clone(), 1);
+            self.names.insert(site, name);
+            self.pending.push(site);
+        }
+        json!({"$ref":format!("#/$defs/{}",self.names[&site])})
+    }
+
+    fn object(&mut self, site: usize, row: bool) -> Value {
+        let plan = self.plan;
+        let mut name = title(plan.schema_spec(site));
+        if row {
+            name.push_str(" row")
+        }
+        let mut properties = Map::new();
+        let mut required = Vec::new();
+        let mut stack = vec![(site, String::new(), Vec::new())];
+        while let Some((d, prefix, path)) = stack.pop() {
+            let spec = plan.schema_spec(d);
+            for (label, data) in spec.declaration.data.iter().enumerate() {
+                let key = (d, label);
+                let field = &data.reference.name;
+                let full = format!("{prefix}{field}");
+                if let Some(&child) = plan.formats.children.get(&key) {
+                    let mut nested = path.clone();
+                    nested.push(
+                        json!({"uses":field,"spec":plan.schema_spec(child).declaration.name}),
+                    );
+                    stack.push((child, format!("{full}."), nested));
+                }
+                if !plan.formats.references.writable.contains(&key) {
+                    continue;
+                }
+                let used = plan
+                    .formats
+                    .references
+                    .inputs
+                    .get(&full)
+                    .is_some_and(|ids| ids.iter().any(|&id| self.needed[id]));
+                let ty = &plan.formats.member_types[&key];
+                let info = resolved_type(plan, key);
+                let mut property = if ty.list {
+                    let mut array = json!({"type":"array"});
+                    if let Some(limit) = self.limit {
+                        array["maxItems"] = limit.into()
+                    }
+                    if let Some(&child) = plan.formats.rows.get(&key) {
+                        array["items"] = self.reference(child);
+                    } else {
+                        let mut item = scalar(ty.kind, &info["element"]);
+                        if let Some(pattern) = item
+                            .as_object_mut()
+                            .expect("BUG: scalar schema is an object")
+                            .remove("pattern")
+                        {
+                            array["allOf"] = json!([{"items":{"pattern":pattern}}]);
+                        }
+                        array["items"] = item;
+                    }
+                    array
+                } else {
+                    scalar(ty.kind, &info)
+                };
+                property["x-lemma-type"] = info;
+                property["x-lemma-path"] = json!(path);
+                if let Some(value) = fallback(data, ty.list) {
+                    property["default"] = value;
+                } else if !ty.list && (row || used) {
+                    required.push(full.clone())
+                }
+                if let Some(suggestion) = plan.formats.suggestions.get(&key) {
+                    property["examples"] = json!([literal(suggestion)]);
+                }
+                properties.insert(full, property);
+            }
+        }
+        required.sort();
+        let mut schema =
+            json!({"type":"object","title":name,"additionalProperties":row,"required":required});
+        if row && !properties.is_empty() {
+            schema["propertyNames"] = json!({"enum":properties.keys().collect::<Vec<_>>()})
+        }
+        schema["properties"] = Value::Object(properties);
+        schema
+    }
+}
+
+fn scalar(kind: Option<PrimitiveKind>, info: &Value) -> Value {
+    const NUMBER: &str = r"[+-]?[0-9]+(?:\.[0-9]+)?";
+    match kind {
+        Some(PrimitiveKind::Boolean) => json!({"type":"boolean"}),
+        Some(PrimitiveKind::Number) => json!({"type":"string","pattern":format!("^{NUMBER}$")}),
+        Some(PrimitiveKind::Measure)
+            if info["units"]
+                .as_array()
+                .is_some_and(|units| !units.is_empty()) =>
+        {
+            let names = info["units"]
+                .as_array()
+                .expect("BUG: units are an array")
+                .iter()
+                .map(|unit| {
+                    unit["name"]
+                        .as_str()
+                        .expect("BUG: unit has a name")
+                        .replace('.', r"\.")
+                })
+                .collect::<Vec<_>>();
+            json!({"type":"string","pattern":format!("^{NUMBER} +(?:{})$",names.join("|"))})
+        }
+        _ => json!({"type":"string"}),
+    }
+}

@@ -1,591 +1,253 @@
 {
-  "spec": "coffee_order",
-  "effective": "2026-01-01",
-  "results": {
-    "all_cheap": {
-      "vetoed": false,
-      "rule_type": "boolean",
-      "result": "true",
-      "boolean": true
+  "menu_item": {
+    "value": {
+      "type": "instance"
     },
-    "any_large": {
-      "vetoed": false,
-      "rule_type": "boolean",
-      "result": "true",
-      "boolean": true
-    },
-    "average": {
-      "vetoed": false,
-      "rule_type": "price",
-      "result": "3 eur",
-      "measure": {
-        "eur": "3"
-      }
-    },
-    "cheapest": {
-      "vetoed": false,
-      "rule_type": "menu_item",
-      "result": "menu.1",
-      "spec": {
-        "spec": "menu_item",
-        "effective": "",
-        "instance": "menu.1",
-        "path": [
-          {
-            "uses": "menu",
-            "row": 1,
-            "spec": "menu_item"
-          }
-        ],
-        "data": {
-          "drink": {
-            "vetoed": false,
-            "rule_type": "drink",
-            "result": {
-              "result": "espresso",
-              "text": "espresso"
-            }
-          },
-          "price": {
-            "vetoed": false,
-            "rule_type": "price",
-            "result": {
-              "result": "2.5 eur",
-              "measure": {
-                "eur": "2.5"
-              },
-              "unit": "eur"
-            }
-          },
-          "size": {
-            "vetoed": false,
-            "rule_type": "size",
-            "result": {
-              "result": "1",
-              "number": "1"
-            }
-          }
-        },
-        "rules": {}
-      }
-    },
-    "drink_count": {
-      "vetoed": false,
-      "rule_type": "number",
-      "result": "2",
-      "number": "2"
-    },
-    "extended": {
-      "vetoed": false,
-      "rule_type": "menu_item list",
-      "result": "menu.1, menu.2, appended row 3",
-      "list": [
-        {
-          "result": "menu.1",
-          "spec": {
-            "spec": "menu_item",
-            "effective": "",
-            "instance": "menu.1",
-            "path": [
-              {
-                "uses": "menu",
-                "row": 1,
-                "spec": "menu_item"
-              }
-            ],
-            "data": {
-              "drink": {
-                "vetoed": false,
-                "rule_type": "drink",
-                "result": {
-                  "result": "espresso",
-                  "text": "espresso"
-                }
-              },
-              "price": {
-                "vetoed": false,
-                "rule_type": "price",
-                "result": {
-                  "result": "2.5 eur",
-                  "measure": {
-                    "eur": "2.5"
-                  },
-                  "unit": "eur"
-                }
-              },
-              "size": {
-                "vetoed": false,
-                "rule_type": "size",
-                "result": {
-                  "result": "1",
-                  "number": "1"
-                }
-              }
-            },
-            "rules": {}
-          }
-        },
-        {
-          "result": "menu.2",
-          "spec": {
-            "spec": "menu_item",
-            "effective": "",
-            "instance": "menu.2",
-            "path": [
-              {
-                "uses": "menu",
-                "row": 2,
-                "spec": "menu_item"
-              }
-            ],
-            "data": {
-              "drink": {
-                "vetoed": false,
-                "rule_type": "drink",
-                "result": {
-                  "result": "latte",
-                  "text": "latte"
-                }
-              },
-              "price": {
-                "vetoed": false,
-                "rule_type": "price",
-                "result": {
-                  "result": "3.5 eur",
-                  "measure": {
-                    "eur": "3.5"
-                  },
-                  "unit": "eur"
-                }
-              },
-              "size": {
-                "vetoed": false,
-                "rule_type": "size",
-                "result": {
-                  "result": "2",
-                  "number": "2"
-                }
-              }
-            },
-            "rules": {}
-          }
-        },
-        {
-          "result": "appended row 3",
-          "row": {
-            "spec": "menu_item",
-            "effective": "",
-            "index": 0
-          }
-        }
-      ]
-    },
-    "high_fares": {
-      "vetoed": false,
-      "rule_type": "fares",
-      "result": "120 eur",
-      "list": [
-        {
-          "result": "120 eur",
-          "measure": {
-            "eur": "120"
-          },
-          "unit": "eur"
-        }
-      ]
-    },
-    "highest": {
-      "vetoed": false,
-      "rule_type": "price",
-      "result": "3.5 eur",
-      "measure": {
-        "eur": "3.5"
-      }
-    },
-    "large": {
-      "vetoed": false,
-      "rule_type": "menu_item list",
-      "result": "menu.2",
-      "list": [
-        {
-          "result": "menu.2",
-          "spec": {
-            "spec": "menu_item",
-            "effective": "",
-            "instance": "menu.2",
-            "path": [
-              {
-                "uses": "menu",
-                "row": 2,
-                "spec": "menu_item"
-              }
-            ],
-            "data": {
-              "drink": {
-                "vetoed": false,
-                "rule_type": "drink",
-                "result": {
-                  "result": "latte",
-                  "text": "latte"
-                }
-              },
-              "price": {
-                "vetoed": false,
-                "rule_type": "price",
-                "result": {
-                  "result": "3.5 eur",
-                  "measure": {
-                    "eur": "3.5"
-                  },
-                  "unit": "eur"
-                }
-              },
-              "size": {
-                "vetoed": false,
-                "rule_type": "size",
-                "result": {
-                  "result": "2",
-                  "number": "2"
-                }
-              }
-            },
-            "rules": {}
-          }
-        }
-      ]
-    },
-    "lowest": {
-      "vetoed": false,
-      "rule_type": "price",
-      "result": "2.5 eur",
-      "measure": {
-        "eur": "2.5"
-      }
-    },
-    "more_fares": {
-      "vetoed": false,
-      "rule_type": "fares",
-      "result": "89 eur, 120 eur, 64 eur",
-      "list": [
-        {
-          "result": "89 eur",
-          "measure": {
-            "eur": "89"
-          },
-          "unit": "eur"
-        },
-        {
-          "result": "120 eur",
-          "measure": {
-            "eur": "120"
-          },
-          "unit": "eur"
-        },
-        {
-          "result": "64 eur",
-          "measure": {
-            "eur": "64"
-          },
-          "unit": "eur"
-        }
-      ]
-    },
-    "newest": {
-      "vetoed": false,
-      "rule_type": "menu_item",
-      "result": "menu.2",
-      "spec": {
-        "spec": "menu_item",
-        "effective": "",
-        "instance": "menu.2",
-        "path": [
-          {
-            "uses": "menu",
-            "row": 2,
-            "spec": "menu_item"
-          }
-        ],
-        "data": {
-          "drink": {
-            "vetoed": false,
-            "rule_type": "drink",
-            "result": {
-              "result": "latte",
-              "text": "latte"
-            }
-          },
-          "price": {
-            "vetoed": false,
-            "rule_type": "price",
-            "result": {
-              "result": "3.5 eur",
-              "measure": {
-                "eur": "3.5"
-              },
-              "unit": "eur"
-            }
-          },
-          "size": {
-            "vetoed": false,
-            "rule_type": "size",
-            "result": {
-              "result": "2",
-              "number": "2"
-            }
-          }
-        },
-        "rules": {}
-      }
-    },
-    "priciest": {
-      "vetoed": false,
-      "rule_type": "menu_item",
-      "result": "menu.2",
-      "spec": {
-        "spec": "menu_item",
-        "effective": "",
-        "instance": "menu.2",
-        "path": [
-          {
-            "uses": "menu",
-            "row": 2,
-            "spec": "menu_item"
-          }
-        ],
-        "data": {
-          "drink": {
-            "vetoed": false,
-            "rule_type": "drink",
-            "result": {
-              "result": "latte",
-              "text": "latte"
-            }
-          },
-          "price": {
-            "vetoed": false,
-            "rule_type": "price",
-            "result": {
-              "result": "3.5 eur",
-              "measure": {
-                "eur": "3.5"
-              },
-              "unit": "eur"
-            }
-          },
-          "size": {
-            "vetoed": false,
-            "rule_type": "size",
-            "result": {
-              "result": "2",
-              "number": "2"
-            }
-          }
-        },
-        "rules": {}
-      }
-    },
-    "selected": {
-      "vetoed": false,
-      "rule_type": "menu_item",
-      "result": "menu.2",
-      "spec": {
-        "spec": "menu_item",
-        "effective": "",
-        "instance": "menu.2",
-        "path": [
-          {
-            "uses": "menu",
-            "row": 2,
-            "spec": "menu_item"
-          }
-        ],
-        "data": {
-          "drink": {
-            "vetoed": false,
-            "rule_type": "drink",
-            "result": {
-              "result": "latte",
-              "text": "latte"
-            }
-          },
-          "price": {
-            "vetoed": false,
-            "rule_type": "price",
-            "result": {
-              "result": "3.5 eur",
-              "measure": {
-                "eur": "3.5"
-              },
-              "unit": "eur"
-            }
-          },
-          "size": {
-            "vetoed": false,
-            "rule_type": "size",
-            "result": {
-              "result": "2",
-              "number": "2"
-            }
-          }
-        },
-        "rules": {}
-      }
-    },
-    "selected_price": {
-      "vetoed": false,
-      "rule_type": "price",
-      "result": "3.5 eur",
-      "measure": {
-        "eur": "3.5"
-      },
-      "unit": "eur"
-    },
-    "size_product": {
-      "vetoed": false,
-      "rule_type": "size",
-      "result": "2",
-      "number": "2"
-    },
-    "top_two": {
-      "vetoed": false,
-      "rule_type": "menu_item list",
-      "result": "menu.1, menu.2",
-      "list": [
-        {
-          "result": "menu.1",
-          "spec": {
-            "spec": "menu_item",
-            "effective": "",
-            "instance": "menu.1",
-            "path": [
-              {
-                "uses": "menu",
-                "row": 1,
-                "spec": "menu_item"
-              }
-            ],
-            "data": {
-              "drink": {
-                "vetoed": false,
-                "rule_type": "drink",
-                "result": {
-                  "result": "espresso",
-                  "text": "espresso"
-                }
-              },
-              "price": {
-                "vetoed": false,
-                "rule_type": "price",
-                "result": {
-                  "result": "2.5 eur",
-                  "measure": {
-                    "eur": "2.5"
-                  },
-                  "unit": "eur"
-                }
-              },
-              "size": {
-                "vetoed": false,
-                "rule_type": "size",
-                "result": {
-                  "result": "1",
-                  "number": "1"
-                }
-              }
-            },
-            "rules": {}
-          }
-        },
-        {
-          "result": "menu.2",
-          "spec": {
-            "spec": "menu_item",
-            "effective": "",
-            "instance": "menu.2",
-            "path": [
-              {
-                "uses": "menu",
-                "row": 2,
-                "spec": "menu_item"
-              }
-            ],
-            "data": {
-              "drink": {
-                "vetoed": false,
-                "rule_type": "drink",
-                "result": {
-                  "result": "latte",
-                  "text": "latte"
-                }
-              },
-              "price": {
-                "vetoed": false,
-                "rule_type": "price",
-                "result": {
-                  "result": "3.5 eur",
-                  "measure": {
-                    "eur": "3.5"
-                  },
-                  "unit": "eur"
-                }
-              },
-              "size": {
-                "vetoed": false,
-                "rule_type": "size",
-                "result": {
-                  "result": "2",
-                  "number": "2"
-                }
-              }
-            },
-            "rules": {}
-          }
-        }
-      ]
-    },
-    "total": {
-      "vetoed": false,
-      "rule_type": "price",
-      "result": "6 eur",
-      "measure": {
-        "eur": "6"
-      }
-    }
+    "violations": []
   },
-  "rows": [
-    {
-      "spec": "menu_item",
-      "effective": "",
-      "data": {
-        "drink": {
-          "vetoed": false,
-          "rule_type": "drink",
-          "result": {
-            "result": "mocha",
-            "text": "mocha"
-          }
+  "menu": {
+    "value": {
+      "type": "list",
+      "value": {
+        "len": 2
+      }
+    },
+    "violations": []
+  },
+  "ordered": {
+    "value": {
+      "type": "text",
+      "value": "latte"
+    },
+    "violations": []
+  },
+  "fares": {
+    "value": {
+      "type": "list",
+      "value": {
+        "len": 2
+      }
+    },
+    "violations": []
+  },
+  "selected": {
+    "value": {
+      "type": "instance"
+    },
+    "violations": []
+  },
+  "selected_price": {
+    "value": {
+      "type": "amount",
+      "value": [
+        {
+          "negative": false,
+          "numerator": "7",
+          "denominator": "2"
         },
-        "price": {
-          "vetoed": false,
-          "rule_type": "price",
-          "result": {
-            "result": "4 eur",
-            "measure": {
-              "eur": "4"
+        [
+          [
+            {
+              "file": "coffee_order_lists.lemma",
+              "start": 33,
+              "end": 72
             },
-            "unit": "eur"
-          }
+            1
+          ]
+        ]
+      ]
+    },
+    "violations": []
+  },
+  "cheapest": {
+    "value": {
+      "type": "instance"
+    },
+    "violations": []
+  },
+  "priciest": {
+    "value": {
+      "type": "instance"
+    },
+    "violations": []
+  },
+  "newest": {
+    "value": {
+      "type": "instance"
+    },
+    "violations": []
+  },
+  "drink_count": {
+    "value": {
+      "type": "number",
+      "value": {
+        "negative": false,
+        "numerator": "2",
+        "denominator": "1"
+      }
+    },
+    "violations": []
+  },
+  "total": {
+    "value": {
+      "type": "amount",
+      "value": [
+        {
+          "negative": false,
+          "numerator": "6",
+          "denominator": "1"
         },
-        "size": {
-          "vetoed": false,
-          "rule_type": "size",
-          "result": {
-            "result": "2",
-            "number": "2"
-          }
-        }
-      },
-      "rules": {}
-    }
-  ]
+        [
+          [
+            {
+              "file": "coffee_order_lists.lemma",
+              "start": 33,
+              "end": 72
+            },
+            1
+          ]
+        ]
+      ]
+    },
+    "violations": []
+  },
+  "average": {
+    "value": {
+      "type": "amount",
+      "value": [
+        {
+          "negative": false,
+          "numerator": "3",
+          "denominator": "1"
+        },
+        [
+          [
+            {
+              "file": "coffee_order_lists.lemma",
+              "start": 33,
+              "end": 72
+            },
+            1
+          ]
+        ]
+      ]
+    },
+    "violations": []
+  },
+  "size_product": {
+    "value": {
+      "type": "number",
+      "value": {
+        "negative": false,
+        "numerator": "2",
+        "denominator": "1"
+      }
+    },
+    "violations": []
+  },
+  "lowest": {
+    "value": {
+      "type": "amount",
+      "value": [
+        {
+          "negative": false,
+          "numerator": "5",
+          "denominator": "2"
+        },
+        [
+          [
+            {
+              "file": "coffee_order_lists.lemma",
+              "start": 33,
+              "end": 72
+            },
+            1
+          ]
+        ]
+      ]
+    },
+    "violations": []
+  },
+  "highest": {
+    "value": {
+      "type": "amount",
+      "value": [
+        {
+          "negative": false,
+          "numerator": "7",
+          "denominator": "2"
+        },
+        [
+          [
+            {
+              "file": "coffee_order_lists.lemma",
+              "start": 33,
+              "end": 72
+            },
+            1
+          ]
+        ]
+      ]
+    },
+    "violations": []
+  },
+  "any_large": {
+    "value": {
+      "type": "boolean",
+      "value": true
+    },
+    "violations": []
+  },
+  "all_cheap": {
+    "value": {
+      "type": "boolean",
+      "value": true
+    },
+    "violations": []
+  },
+  "large": {
+    "value": {
+      "type": "list",
+      "value": {
+        "len": 1
+      }
+    },
+    "violations": []
+  },
+  "top_two": {
+    "value": {
+      "type": "list",
+      "value": {
+        "len": 2
+      }
+    },
+    "violations": []
+  },
+  "extended": {
+    "value": {
+      "type": "list",
+      "value": {
+        "len": 3
+      }
+    },
+    "violations": []
+  },
+  "high_fares": {
+    "value": {
+      "type": "list",
+      "value": {
+        "len": 1
+      }
+    },
+    "violations": []
+  },
+  "more_fares": {
+    "value": {
+      "type": "list",
+      "value": {
+        "len": 3
+      }
+    },
+    "violations": []
+  }
 }

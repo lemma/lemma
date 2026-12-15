@@ -1,0 +1,2454 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/lemma/lemma/blob/main/engine/schemas/api.v1.json",
+  "$defs": {
+    "Span": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "file",
+        "start",
+        "end"
+      ],
+      "additionalProperties": false
+    },
+    "Declaration": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "location": {
+          "$ref": "#/$defs/Span"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "location"
+      ],
+      "additionalProperties": false
+    },
+    "Spec": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "repository": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dependency": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effective_from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "global": {
+          "type": "boolean"
+        },
+        "location": {
+          "$ref": "#/$defs/Span"
+        },
+        "commentary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "metadata": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Declaration"
+          }
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Declaration"
+          }
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Declaration"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "repository",
+        "dependency",
+        "effective_from",
+        "global",
+        "location",
+        "commentary",
+        "metadata",
+        "data",
+        "rules"
+      ],
+      "additionalProperties": false
+    },
+    "Specs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Spec"
+      }
+    },
+    "Error": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "errors": {
+              "$ref": "#/$defs/Errors"
+            },
+            "kind": {
+              "const": "multiple"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "errors",
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "object",
+              "properties": {
+                "attribute": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "column": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "start": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "length": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "attribute",
+                "line",
+                "column",
+                "start",
+                "length"
+              ],
+              "additionalProperties": false
+            },
+            "suggestion": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "parsing"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "object",
+              "properties": {
+                "attribute": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "column": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "start": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "length": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "attribute",
+                "line",
+                "column",
+                "start",
+                "length"
+              ],
+              "additionalProperties": false
+            },
+            "suggestion": {
+              "type": "string"
+            },
+            "limit_name": {
+              "type": "string"
+            },
+            "limit_value": {
+              "type": "string"
+            },
+            "actual_value": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "resource_limit"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "limit_name",
+            "limit_value",
+            "actual_value",
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "$ref": "#/$defs/Span"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "registry_kind": {
+              "enum": [
+                "not_found",
+                "unauthorized",
+                "network_error",
+                "server_error",
+                "other"
+              ]
+            },
+            "kind": {
+              "const": "registry"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source",
+            "repository",
+            "registry_kind",
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "$ref": "#/$defs/Span"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "spec": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "missing_repository"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "spec",
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "request_kind": {
+              "const": "spec_not_found"
+            },
+            "repository": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "spec": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "request"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "request_kind",
+            "repository",
+            "spec",
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "request_kind": {
+              "const": "invalid_path"
+            },
+            "path": {
+              "type": "string"
+            },
+            "suggestion": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "request"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "request_kind",
+            "path",
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "request_kind": {
+              "const": "invalid_value"
+            },
+            "path": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "request"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "request_kind",
+            "path",
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "request_kind": {
+              "enum": [
+                "invalid_path",
+                "invalid_value",
+                "duplicate_key"
+              ]
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "kind": {
+              "const": "request"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "request_kind",
+            "index",
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "request_kind": {
+              "enum": [
+                "selection",
+                "too_large",
+                "intake"
+              ]
+            },
+            "kind": {
+              "const": "request"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "request_kind",
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "$ref": "#/$defs/Span"
+            },
+            "first": {
+              "$ref": "#/$defs/Span"
+            },
+            "kind": {
+              "const": "duplicate_spec"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source",
+            "first",
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "$ref": "#/$defs/Span"
+            },
+            "suggestion": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "validation"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source",
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sources": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Span"
+              }
+            },
+            "rules": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "data": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "kind": {
+              "const": "cycle"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "sources",
+            "rules",
+            "data",
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "admission"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Errors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Error"
+      }
+    },
+    "Rational": {
+      "type": "object",
+      "properties": {
+        "negative": {
+          "type": "boolean"
+        },
+        "numerator": {
+          "type": "string",
+          "format": "lemma-decimal",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "denominator": {
+          "type": "string",
+          "format": "lemma-decimal",
+          "pattern": "^[1-9][0-9]*$"
+        }
+      },
+      "required": [
+        "negative",
+        "numerator",
+        "denominator"
+      ],
+      "additionalProperties": false
+    },
+    "Value": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "boolean"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "number"
+            },
+            "value": {
+              "$ref": "#/$defs/Rational"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "ratio"
+            },
+            "value": {
+              "$ref": "#/$defs/Rational"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "amount"
+            },
+            "value": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Rational"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "$ref": "#/$defs/Span"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ],
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "range"
+            },
+            "value": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Value"
+                },
+                {
+                  "$ref": "#/$defs/Value"
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "list"
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "len": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "len"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "keyed"
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "len": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "len"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "instance"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Violation": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "positions": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requirement": {
+          "enum": [
+            "Present",
+            "Shape",
+            "DivisorNotZero",
+            "StepPositive",
+            "InsideDomain",
+            "WithinExactLimit",
+            "PrecisionEnough",
+            "ScalePositive",
+            "ListNotEmpty",
+            "EmptyAverage",
+            "CountWhole",
+            "Match",
+            "KeyContainsValue",
+            "KeysDistinct",
+            "Lower",
+            "Upper",
+            "Minimum",
+            "Maximum",
+            "Length",
+            "Decimals",
+            "Options",
+            "Stated"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "positions",
+        "message",
+        "requirement"
+      ],
+      "additionalProperties": false
+    },
+    "Outcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/Value"
+            },
+            "violations": {
+              "type": "array",
+              "maxItems": 0
+            }
+          },
+          "required": [
+            "value",
+            "violations"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "null"
+            },
+            "violations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Violation"
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "value",
+            "violations"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Answer": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Outcome"
+      }
+    },
+    "Explanation": {
+      "type": "object",
+      "properties": {
+        "pipeline": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "input": {
+                  "type": "string"
+                },
+                "commands": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "type": "string"
+                      },
+                      "stage": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "stage"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "input",
+                "commands"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "body": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "synthetic": {
+          "type": "boolean"
+        },
+        "member": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "op": {
+          "type": "string"
+        },
+        "expression": {
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "formatted": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "violations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Violation"
+          }
+        },
+        "repository": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "spec": {
+          "type": "string"
+        },
+        "effective_from": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "instance": {
+          "type": "string"
+        },
+        "positions": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "origins": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/Span"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "reads": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "pipeline",
+        "body",
+        "path",
+        "synthetic",
+        "member",
+        "op",
+        "expression",
+        "value",
+        "formatted",
+        "violations",
+        "repository",
+        "spec",
+        "effective_from",
+        "instance",
+        "positions",
+        "origins",
+        "reads"
+      ],
+      "additionalProperties": false
+    },
+    "ExplanationGraph": {
+      "type": "object",
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Explanation"
+          }
+        },
+        "row_keys": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "required": [
+        "body",
+        "steps",
+        "row_keys"
+      ],
+      "additionalProperties": false
+    },
+    "ShowType": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "violation",
+            "list",
+            "instance",
+            "boolean",
+            "text",
+            "number",
+            "measure",
+            "ratio",
+            "date",
+            "time",
+            "number range",
+            "measure range",
+            "ratio range",
+            "date range",
+            "time range"
+          ]
+        },
+        "decomposition": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "decomposition": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer"
+                }
+              }
+            },
+            "required": [
+              "name",
+              "decomposition"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "key": {
+          "type": "object",
+          "properties": {
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "fields"
+          ],
+          "additionalProperties": false
+        },
+        "element": {
+          "$ref": "#/$defs/ShowType"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "ShowProperty": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "array",
+            "string",
+            "boolean"
+          ]
+        },
+        "items": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "string",
+                    "boolean"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "$ref": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "$ref"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "maxItems": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "description": {
+          "type": "string"
+        },
+        "examples": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": [
+                  "string",
+                  "boolean"
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "boolean"
+                  ]
+                }
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "boolean"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "default": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "boolean"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "boolean"
+                ]
+              }
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "boolean"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "x-lemma-path": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uses": {
+                "type": "string"
+              },
+              "spec": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "uses",
+              "spec"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "x-lemma-type": {
+          "$ref": "#/$defs/ShowType"
+        },
+        "pattern": {
+          "type": "string"
+        },
+        "enum": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allOf": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "object",
+                "properties": {
+                  "pattern": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "pattern"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "items"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "type",
+        "x-lemma-path",
+        "x-lemma-type"
+      ],
+      "additionalProperties": false
+    },
+    "ShowRow": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "const": "object"
+        },
+        "additionalProperties": {
+          "const": true
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ShowProperty"
+          }
+        },
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "propertyNames": {
+          "type": "object",
+          "properties": {
+            "enum": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "enum"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "title",
+        "type",
+        "additionalProperties",
+        "properties",
+        "required"
+      ],
+      "additionalProperties": false
+    },
+    "Scalar": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "number": {
+              "type": "string",
+              "format": "lemma-decimal",
+              "pattern": "^-?[0-9]+([.][0-9]+)?$"
+            }
+          },
+          "required": [
+            "result",
+            "number"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "boolean": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "result",
+            "boolean"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "result",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "date": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "result",
+            "date"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "time": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "result",
+            "time"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "measure": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "format": "lemma-decimal",
+                "pattern": "^-?[0-9]+([.][0-9]+)?$"
+              }
+            },
+            "unit": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "result",
+            "measure",
+            "unit"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "ratio": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "format": "lemma-decimal",
+                "pattern": "^-?[0-9]+([.][0-9]+)?$"
+              }
+            },
+            "unit": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "result",
+            "ratio",
+            "unit"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Literal": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "number": {
+              "type": "string",
+              "format": "lemma-decimal",
+              "pattern": "^-?[0-9]+([.][0-9]+)?$"
+            },
+            "type": {
+              "const": "literal"
+            }
+          },
+          "required": [
+            "result",
+            "number",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "boolean": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "literal"
+            }
+          },
+          "required": [
+            "result",
+            "boolean",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "literal"
+            }
+          },
+          "required": [
+            "result",
+            "text",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "date": {
+              "type": "string"
+            },
+            "type": {
+              "const": "literal"
+            }
+          },
+          "required": [
+            "result",
+            "date",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "time": {
+              "type": "string"
+            },
+            "type": {
+              "const": "literal"
+            }
+          },
+          "required": [
+            "result",
+            "time",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "measure": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "format": "lemma-decimal",
+                "pattern": "^-?[0-9]+([.][0-9]+)?$"
+              }
+            },
+            "unit": {
+              "type": "string"
+            },
+            "type": {
+              "const": "literal"
+            }
+          },
+          "required": [
+            "result",
+            "measure",
+            "unit",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "ratio": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "format": "lemma-decimal",
+                "pattern": "^-?[0-9]+([.][0-9]+)?$"
+              }
+            },
+            "unit": {
+              "type": "string"
+            },
+            "type": {
+              "const": "literal"
+            }
+          },
+          "required": [
+            "result",
+            "ratio",
+            "unit",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "list": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "type": {
+              "const": "literal"
+            }
+          },
+          "required": [
+            "result",
+            "list",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string"
+            },
+            "range": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "$ref": "#/$defs/Scalar"
+                },
+                "to": {
+                  "$ref": "#/$defs/Scalar"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ],
+              "additionalProperties": false
+            },
+            "type": {
+              "const": "literal"
+            }
+          },
+          "required": [
+            "result",
+            "range",
+            "type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ShowExpression": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Literal"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "enum": [
+                "rule",
+                "data"
+              ]
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "base": {
+              "type": "string"
+            },
+            "member": {
+              "type": "string"
+            },
+            "type": {
+              "const": "spec_member"
+            }
+          },
+          "required": [
+            "base",
+            "member",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string"
+            },
+            "qualifier": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "const": "row_field"
+            }
+          },
+          "required": [
+            "field",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "type": {
+              "const": "row_field_value"
+            }
+          },
+          "required": [
+            "field",
+            "value",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "row_value"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "type": {
+              "const": "veto"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "list": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ShowExpression"
+              }
+            },
+            "command": {
+              "enum": [
+                "key",
+                "with",
+                "first",
+                "last",
+                "find",
+                "sum",
+                "avg",
+                "product",
+                "min",
+                "max",
+                "count",
+                "any",
+                "all",
+                "where",
+                "top"
+              ]
+            },
+            "type": {
+              "const": "list_command"
+            }
+          },
+          "required": [
+            "list",
+            "args",
+            "command",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "list": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ShowExpression"
+              }
+            },
+            "command": {
+              "const": "sort"
+            },
+            "direction": {
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            "type": {
+              "const": "list_command"
+            }
+          },
+          "required": [
+            "list",
+            "args",
+            "command",
+            "direction",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "enum": [
+                "and",
+                "or"
+              ]
+            },
+            "operands": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ShowExpression"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "operands"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "first": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "add",
+                      "subtract",
+                      "multiply",
+                      "divide",
+                      "modulo",
+                      "power"
+                    ]
+                  },
+                  "operand": {
+                    "$ref": "#/$defs/ShowExpression"
+                  }
+                },
+                "required": [
+                  "op",
+                  "operand"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "type": {
+              "const": "arithmetic"
+            }
+          },
+          "required": [
+            "first",
+            "steps",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "left": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "op": {
+              "enum": [
+                "is",
+                "is_not",
+                "greater_than",
+                "less_than",
+                "greater_than_or_equal",
+                "less_than_or_equal"
+              ]
+            },
+            "right": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "type": {
+              "const": "comparison"
+            }
+          },
+          "required": [
+            "left",
+            "op",
+            "right",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operand": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "targets": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "number",
+                          "boolean",
+                          "measure",
+                          "ratio",
+                          "date",
+                          "time"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "unit": {
+                        "type": "object",
+                        "properties": {
+                          "unit_name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "unit_name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "unit"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "type": {
+              "const": "unit_conversion"
+            }
+          },
+          "required": [
+            "operand",
+            "targets",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "from": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "to": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "type": {
+              "const": "range_literal"
+            }
+          },
+          "required": [
+            "from",
+            "to",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "range": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "type": {
+              "const": "range_containment"
+            }
+          },
+          "required": [
+            "value",
+            "range",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "member": {
+              "type": "string"
+            },
+            "base": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "type": {
+              "const": "member"
+            }
+          },
+          "required": [
+            "member",
+            "base",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": [
+                "round",
+                "floor",
+                "ceil"
+              ]
+            },
+            "operand": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "step": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "type": {
+              "const": "step_rounding"
+            }
+          },
+          "required": [
+            "mode",
+            "operand",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "enum": [
+                "date_relative",
+                "past_future_range"
+              ]
+            },
+            "kind": {
+              "enum": [
+                "in_past",
+                "in_future"
+              ]
+            },
+            "operand": {
+              "$ref": "#/$defs/ShowExpression"
+            }
+          },
+          "required": [
+            "type",
+            "kind",
+            "operand"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "current",
+                "past",
+                "future",
+                "not_in"
+              ]
+            },
+            "unit": {
+              "enum": [
+                "week",
+                "month",
+                "year"
+              ]
+            },
+            "operand": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "type": {
+              "const": "date_calendar"
+            }
+          },
+          "required": [
+            "kind",
+            "unit",
+            "operand",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "bound": {
+              "enum": [
+                "lower",
+                "upper"
+              ]
+            },
+            "operand": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "type": {
+              "const": "range_bound"
+            }
+          },
+          "required": [
+            "bound",
+            "operand",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "enum": [
+                "not",
+                "is_veto"
+              ]
+            },
+            "operand": {
+              "$ref": "#/$defs/ShowExpression"
+            }
+          },
+          "required": [
+            "type",
+            "operand"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "enum": [
+                "abs",
+                "sqrt",
+                "sin",
+                "cos",
+                "tan",
+                "asin",
+                "acos",
+                "atan",
+                "log",
+                "exp"
+              ]
+            },
+            "operand": {
+              "$ref": "#/$defs/ShowExpression"
+            },
+            "type": {
+              "const": "math"
+            }
+          },
+          "required": [
+            "op",
+            "operand",
+            "type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ShowRule": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uses": {
+                "type": "string"
+              },
+              "spec": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "uses",
+              "spec"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "type": {
+          "$ref": "#/$defs/ShowType"
+        },
+        "depends_on_rules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "branches": {
+          "type": "array",
+          "minItems": 1,
+          "prefixItems": [
+            {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "$ref": "#/$defs/ShowExpression"
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "additionalProperties": false
+            }
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "condition": {
+                "$ref": "#/$defs/ShowExpression"
+              },
+              "result": {
+                "$ref": "#/$defs/ShowExpression"
+              }
+            },
+            "required": [
+              "condition",
+              "result"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "path",
+        "type",
+        "depends_on_rules",
+        "branches"
+      ],
+      "additionalProperties": false
+    },
+    "Show": {
+      "type": "object",
+      "properties": {
+        "$schema": {
+          "const": "https://json-schema.org/draft/2020-12/schema"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "const": "object"
+        },
+        "additionalProperties": {
+          "const": false
+        },
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ShowProperty"
+          }
+        },
+        "$defs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ShowRow"
+          }
+        },
+        "x-lemma-rules": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ShowRule"
+          }
+        },
+        "x-lemma-effective-from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "$schema",
+        "title",
+        "type",
+        "additionalProperties",
+        "required",
+        "properties",
+        "$defs",
+        "x-lemma-rules",
+        "x-lemma-effective-from"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "anyOf": [
+    {
+      "$ref": "#/$defs/Show"
+    },
+    {
+      "$ref": "#/$defs/Answer"
+    },
+    {
+      "$ref": "#/$defs/ExplanationGraph"
+    },
+    {
+      "$ref": "#/$defs/Spec"
+    },
+    {
+      "$ref": "#/$defs/Specs"
+    },
+    {
+      "$ref": "#/$defs/Error"
+    },
+    {
+      "$ref": "#/$defs/Errors"
+    }
+  ]
+}

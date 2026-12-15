@@ -15,20 +15,6 @@ fn assert_rejected(engine: &mut Engine, code: &str) -> String {
         .to_string()
 }
 
-fn assert_forward_pin_rejected(joined: &str) {
-    assert!(
-        joined.contains("cannot reference itself")
-            || joined.contains("active at that instant")
-            || joined.contains("does not exist")
-            || joined.contains("depends on"),
-        "expected missing-slice or self-reference planning error, got: {joined}"
-    );
-    assert!(
-        !joined.contains("cycle") && !joined.contains("Cycle"),
-        "forward pin must not be rejected by cycle-only wording, got: {joined}"
-    );
-}
-
 fn load_finance_origin_and_consumer(engine: &mut Engine, consumer_body: &str) -> Result<(), Error> {
     engine.load((
         "finance_origin.lemma",
@@ -102,9 +88,9 @@ uses finance
 rule ok: finance.rate
 "#,
     );
-    assert!(
-        joined.contains("cannot reference itself") && joined.contains("finance"),
-        "expected true self-reference, got: {joined}"
+    assert_eq!(
+        joined,
+        "finance cannot reference itself at source-1.lemma:1..13 at source-1.lemma:28..40"
     );
 }
 
@@ -112,9 +98,9 @@ rule ok: finance.rate
 fn true_self_uses_implicit_alias_on_origin_is_rejected() {
     let mut engine = Engine::new();
     let joined = assert_rejected(&mut engine, "spec finance\nuses finance\nrule ok: 1");
-    assert!(
-        joined.contains("cannot reference itself"),
-        "expected true self-reference, got: {joined}"
+    assert_eq!(
+        joined,
+        "finance cannot reference itself at source-1.lemma:0..12 at source-1.lemma:13..25"
     );
 }
 
@@ -131,9 +117,9 @@ uses finance
 rule ok: finance.rate
 "#,
     );
-    assert!(
-        joined.contains("cannot reference itself") && joined.contains("finance"),
-        "expected cannot reference itself, got: {joined}"
+    assert_eq!(
+        joined,
+        "finance cannot reference itself at source-1.lemma:1..13 at source-1.lemma:28..40"
     );
 }
 
@@ -151,7 +137,7 @@ uses fin: finance 2027
     .err()
     .expect("expected rejection")
     .to_string();
-    assert_forward_pin_rejected(&joined);
+    assert_eq!(joined,"finance effective 2026-05-20T00:00:00Z cannot reference itself at finance_consumer.lemma:1..24 at finance_consumer.lemma:25..47");
 }
 
 #[test]
@@ -168,7 +154,7 @@ uses finance 2027
     .err()
     .expect("expected rejection")
     .to_string();
-    assert_forward_pin_rejected(&joined);
+    assert_eq!(joined,"finance effective 2026-05-20T00:00:00Z cannot reference itself at finance_consumer.lemma:1..24 at finance_consumer.lemma:25..42");
 }
 
 #[test]
@@ -189,22 +175,7 @@ uses prev: finance 2026-05-20
 rule y: prev.x
 "#,
     );
-    assert!(
-        joined.contains("2026") || joined.contains("2027") || joined.contains("not active at"),
-        "consumer or pin context expected, got: {joined}"
-    );
-    assert!(
-        joined.contains("cannot reference itself")
-            || joined.contains("active at that instant")
-            || joined.contains("depends on"),
-        "expected missing-slice or self-reference, got: {joined}"
-    );
-    assert!(
-        !(joined.contains("cycle") || joined.contains("Cycle"))
-            || joined.contains("cannot reference itself")
-            || joined.contains("not active at"),
-        "must not fail with cycle only, got: {joined}"
-    );
+    assert_eq!(joined,"finance effective 2026-05-20T00:00:00Z cannot reference itself at source-1.lemma:46..69 at source-1.lemma:70..92");
 }
 
 #[test]
@@ -228,7 +199,7 @@ spec finance 2026-05-20
 uses fin: finance 2028
 "#,
     );
-    assert_forward_pin_rejected(&joined);
+    assert_eq!(joined,"finance effective 2026-05-20T00:00:00Z cannot reference itself at source-2.lemma:1..24 at source-2.lemma:25..47");
 }
 
 #[test]
@@ -285,10 +256,7 @@ uses finance 2026-01-01
 rule ok: finance.rate
 "#,
     );
-    assert!(
-        joined.contains("cannot reference itself"),
-        "expected same-body pin error, got: {joined}"
-    );
+    assert_eq!(joined,"finance effective 2026-01-01T00:00:00Z cannot reference itself at source-1.lemma:1..24 at source-1.lemma:39..62");
 }
 
 #[test]
@@ -306,8 +274,5 @@ uses f26: finance 2026-01-01
 rule b: 1
 "#,
     );
-    assert!(
-        joined.contains("cycle") || joined.contains("Cycle"),
-        "expected dependency cycle, got: {joined}"
-    );
+    assert_eq!(joined,"Spec dependency cycle: finance effective 2026-01-01T00:00:00Z depends on finance effective 2027-01-01T00:00:00Z at source-1.lemma:65..88 at source-1.lemma:25..53");
 }

@@ -1,64 +1,8 @@
-//! Real-world scenario testing: fresh scenarios that exercise Lemma as a user would.
-//! These cover edge cases in arithmetic, veto propagation, temporal specs, ranges,
-//! compound units, and cross-spec composition.
-
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
-use std::path::PathBuf;
-use std::str::FromStr;
-use std::sync::Arc;
-
-fn src(name: &str) -> SourceType {
-    SourceType::Path(Arc::new(PathBuf::from(name)))
-}
-
-fn evaluate_spec(engine: &Engine, spec: &str, data: &[(&str, &str)]) -> lemma::Response {
-    let now = DateTimeValue::now();
-    let data_map: IndexMap<String, EvaluateDataValue> = data
-        .iter()
-        .map(|(k, v)| (k.to_string(), (*v).into()))
-        .collect();
-    engine
-        .evaluate(None, spec, Some(&now), data_map, None, false)
-        .unwrap()
-}
-
-fn rule_display(response: &lemma::Response, rule_name: &str) -> String {
-    response
-        .results
-        .values()
-        .find(|r| r.rule.name == rule_name)
-        .unwrap_or_else(|| panic!("rule '{}' not found", rule_name))
-        .result()
-        .unwrap_or_else(|| panic!("rule '{}' has no display", rule_name))
-        .to_string()
-}
-
-fn rule_vetoed(response: &lemma::Response, rule_name: &str) -> bool {
-    response
-        .results
-        .values()
-        .find(|r| r.rule.name == rule_name)
-        .unwrap_or_else(|| panic!("rule '{}' not found", rule_name))
-        .vetoed
-}
-
-// ===========================================================================
-// SCENARIO 1: Insurance premium calculator
-// Tests: percentage arithmetic, multi-level unless, veto propagation
-// ===========================================================================
-}
-unavailable! { "Veto status and formatted veto reasons";
+use lemma_engine::{data, Engine};
 #[test]
 fn scenario_insurance_premium_basic() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("insurance.lemma"),
-            r#"
+    let code = r#"
 spec insurance_premium
 
 data age: number -> minimum 18 -> maximum 99
@@ -90,43 +34,31 @@ rule is_high_risk: age >= 60 and smoker
 rule coverage_check: yes
   unless coverage_amount > 500000 and age >= 70
     then veto "Coverage exceeds limit for age group"
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("insurance.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate(
+            "insurance_premium",
+            "2026",
+            data! {"age":25,"smoker":false,"coverage_amount":100000,"pre_existing_condition":false},
+        )
         .unwrap();
-
-    // 25-year-old non-smoker, no conditions, 100k coverage
-    let resp = evaluate_spec(
-        &engine,
-        "insurance_premium",
-        &[
-            ("age", "25"),
-            ("smoker", "false"),
-            ("coverage_amount", "100000"),
-            ("pre_existing_condition", "false"),
-        ],
-    );
 
     // base_rate = 0.5% (age < 30)
     // effective_rate = 0.5% + 0% + 0% = 0.5%
     // annual = 100000 * 0.5% = 500
     // monthly = 500 / 12 ≈ 41.666...
-    assert!(!rule_vetoed(&resp, "annual_premium"));
-    assert!(!rule_vetoed(&resp, "coverage_check"));
+    assert!(resp["annual_premium"].value().is_some());
+    assert!(resp["coverage_check"].value().is_some());
 
-    let display = rule_display(&resp, "annual_premium");
+    let display = resp["annual_premium"].format().unwrap();
     assert_eq!(display, "500", "annual premium for young non-smoker");
 }
-}
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn scenario_insurance_veto_propagation() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("insurance.lemma"),
-            r#"
+    let code = r#"
 spec insurance_premium
 
 data age: number -> minimum 18 -> maximum 99
@@ -156,28 +88,20 @@ rule monthly_premium: annual_premium / 12
 rule coverage_check: yes
   unless coverage_amount > 500000 and age >= 70
     then veto "Coverage exceeds limit for age group"
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("insurance.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate(
+            "insurance_premium",
+            "2026",
+            data! {"age":75,"smoker":false,"coverage_amount":600000,"pre_existing_condition":false},
+        )
         .unwrap();
 
-    // 75-year-old, 600k coverage should veto
-    let resp = evaluate_spec(
-        &engine,
-        "insurance_premium",
-        &[
-            ("age", "75"),
-            ("smoker", "false"),
-            ("coverage_amount", "600000"),
-            ("pre_existing_condition", "false"),
-        ],
-    );
-
     assert!(
-        rule_vetoed(&resp, "coverage_check"),
+        resp["coverage_check"].value().is_none(),
         "should veto for high coverage + old age"
     );
-}
 }
 
 // ===========================================================================
@@ -185,14 +109,10 @@ rule coverage_check: yes
 // Tests: ^ operator, division, mathematical functions
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_compound_interest() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("interest.lemma"),
-            r#"
+    let code = r#"
 spec compound_interest
 
 data principal: number -> minimum 0
@@ -204,21 +124,12 @@ rule growth_factor: (100% + annual_rate) ^ year
 rule future_value: principal * growth_factor
 
 rule total_interest: future_value - principal
-"#
-            .to_string(),
-        )])
-        .unwrap();
+"#;
+    engine.load(("interest.lemma", code)).unwrap();
+    let resp = engine.evaluate("compound_interest","2026",data!{"principal":1000,"annual_rate":lemma_engine::InputValue::Percent(10.into()),"year":3}).unwrap();
 
-    // 1000 at 10% for 3 year = 1000 * 1.1^3 = 1331
-    let resp = evaluate_spec(
-        &engine,
-        "compound_interest",
-        &[("principal", "1000"), ("annual_rate", "10%"), ("year", "3")],
-    );
-
-    let display = rule_display(&resp, "future_value");
+    let display = resp["future_value"].format().unwrap();
     assert_eq!(display, "1331", "1000 * 1.1^3 = 1331");
-}
 }
 
 // ===========================================================================
@@ -226,14 +137,10 @@ rule total_interest: future_value - principal
 // Tests: uses, with, qualified references
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_cross_spec_order_composition() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("invoice.lemma"),
-            r#"
+    let code = r#"
 spec tax_rates
 
 data rate: 21%
@@ -259,19 +166,15 @@ uses items: product_pricing
 rule net_total: items.subtotal
 rule tax_amount: net_total * tax.effective_tax
 rule gross_total: net_total + tax_amount
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    let resp = evaluate_spec(&engine, "invoice", &[]);
+"#;
+    engine.load(("invoice.lemma", code)).unwrap();
+    let resp = engine.evaluate("invoice", "2026", data! {}).unwrap();
 
     // items.subtotal = 50 * 10 = 500
     // tax = 500 * 21% = 105
     // gross = 500 + 105 = 605
-    let display = rule_display(&resp, "gross_total");
+    let display = resp["gross_total"].format().unwrap();
     assert_eq!(display, "605", "50*10 + 21% tax = 605");
-}
 }
 
 // ===========================================================================
@@ -279,14 +182,10 @@ rule gross_total: net_total + tax_amount
 // Tests: veto default, text comparison, last-wins semantics
 // ===========================================================================
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn scenario_veto_lookup_table() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("tax.lemma"),
-            r#"
+    let code = r#"
 spec tax_lookup
 
 data country: text
@@ -304,16 +203,16 @@ rule vat_rate: veto "Unknown country for VAT"
   unless country is "US" then 0%
 
 rule has_vat: vat_rate is not veto
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    let resp = evaluate_spec(&engine, "tax_lookup", &[("country", "DE")]);
-    let display = rule_display(&resp, "vat_rate");
-    assert_eq!(display, "19%", "Germany VAT = 19%");
-    assert!(!rule_vetoed(&resp, "has_vat"));
-}
+"#;
+    engine.load(("tax.lemma", code)).unwrap();
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("tax_lookup", "2026") else {
+        panic!("expected a planning diagnostic")
+    };
+    assert_eq!(&code[at.start..at.end], "vat_rate");
+    assert_eq!(
+        message,
+        "state the condition that prevents the value and guard the read with unless"
+    );
 }
 
 // ===========================================================================
@@ -321,14 +220,10 @@ rule has_vat: vat_rate is not veto
 // Tests: ratio * ratio, percentage subtraction from value
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_stacked_discounts() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("discounts.lemma"),
-            r#"
+    let code = r#"
 spec stacked_discounts
 
 data price: number -> minimum 0
@@ -339,19 +234,13 @@ data coupon_discount: 5%
 rule after_member: price - member_discount * price
 rule after_seasonal: after_member - seasonal_discount * after_member
 rule final_price: after_seasonal - coupon_discount * after_seasonal
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("discounts.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate("stacked_discounts", "2026", data! {"price":1000})
         .unwrap();
-
-    // price = 1000
-    // after_member = 1000 - 0.1*1000 = 900
-    // after_seasonal = 900 - 0.2*900 = 720
-    // final = 720 - 0.05*720 = 684
-    let resp = evaluate_spec(&engine, "stacked_discounts", &[("price", "1000")]);
-    let display = rule_display(&resp, "final_price");
+    let display = resp["final_price"].format().unwrap();
     assert_eq!(display, "684", "1000 * 0.9 * 0.8 * 0.95 = 684");
-}
 }
 
 // ===========================================================================
@@ -359,14 +248,10 @@ rule final_price: after_seasonal - coupon_discount * after_seasonal
 // Tests: uses lemma std, unit conversion with `as`, compound units
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_si_unit_conversion() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("logistics.lemma"),
-            r#"
+    let code = r#"
 spec logistics
 uses lemma std
 
@@ -377,21 +262,17 @@ data speed: 60 kilometer
 rule weight_kg: package_weight as kilogram
 rule is_heavy: package_weight > 20 kilogram
 rule is_light: package_weight < 1 kilogram
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    let resp = evaluate_spec(&engine, "logistics", &[]);
-    let display = rule_display(&resp, "weight_kg");
+"#;
+    engine.load(("logistics.lemma", code)).unwrap();
+    let resp = engine.evaluate("logistics", "2026", data! {}).unwrap();
+    let display = resp["weight_kg"].format().unwrap();
     assert_eq!(display, "2.5 kilogram", "2500g = 2.5kg");
 
-    let heavy = rule_display(&resp, "is_heavy");
+    let heavy = resp["is_heavy"].format().unwrap();
     assert_eq!(heavy, "false", "2.5kg is not > 20kg");
 
-    let light = rule_display(&resp, "is_light");
+    let light = resp["is_light"].format().unwrap();
     assert_eq!(light, "false", "2.5kg is not < 1kg");
-}
 }
 
 // ===========================================================================
@@ -399,14 +280,10 @@ rule is_light: package_weight < 1 kilogram
 // Tests: date range, `in` operator, span calculation
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_date_range_membership() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("employment.lemma"),
-            r#"
+    let code = r#"
 spec employment
 uses lemma std
 
@@ -416,24 +293,20 @@ data review_date: 2024-03-15
 rule tenure_days: (hire_date...review_date) as day
 rule in_first_year: hire_date in 2023-01-01...2024-01-01
 rule in_q1_2023: hire_date in 2023-01-01...2023-04-01
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    let resp = evaluate_spec(&engine, "employment", &[]);
+"#;
+    engine.load(("employment.lemma", code)).unwrap();
+    let resp = engine.evaluate("employment", "2026", data! {}).unwrap();
 
     // 2023-03-15 is in Q1 2023 (Jan 1 - Apr 1)
-    let in_q1 = rule_display(&resp, "in_q1_2023");
+    let in_q1 = resp["in_q1_2023"].format().unwrap();
     assert_eq!(in_q1, "true", "March 15 is in Q1 2023");
 
-    let in_first = rule_display(&resp, "in_first_year");
+    let in_first = resp["in_first_year"].format().unwrap();
     assert_eq!(in_first, "true", "hire_date is in first year");
 
     // tenure: 2023-03-15 to 2024-03-15 = 366 day (2024 is leap year)
-    let tenure = rule_display(&resp, "tenure_days");
+    let tenure = resp["tenure_days"].format().unwrap();
     assert_eq!(tenure, "366 day", "one year including leap day");
-}
 }
 
 // ===========================================================================
@@ -441,14 +314,10 @@ rule in_q1_2023: hire_date in 2023-01-01...2023-04-01
 // Tests: and, not, complex boolean expressions in unless
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_boolean_logic() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("access.lemma"),
-            r#"
+    let code = r#"
 spec access_control
 
 data is_admin: boolean
@@ -470,29 +339,21 @@ rule access_level: 0
   unless is_verified then 1
   unless is_trusted then 2
   unless is_admin then 3
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("access.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate(
+            "access_control",
+            "2026",
+            data! {"is_admin":false,"is_verified":true,"account_age_days":60,"has_2fa":true},
+        )
         .unwrap();
 
-    // Verified non-admin, 60 day, with 2FA
-    let resp = evaluate_spec(
-        &engine,
-        "access_control",
-        &[
-            ("is_admin", "false"),
-            ("is_verified", "true"),
-            ("account_age_days", "60"),
-            ("has_2fa", "true"),
-        ],
-    );
-
-    let can_mod = rule_display(&resp, "can_moderate");
+    let can_mod = resp["can_moderate"].format().unwrap();
     assert_eq!(can_mod, "true", "trusted + 2FA can moderate");
 
-    let level = rule_display(&resp, "access_level");
+    let level = resp["access_level"].format().unwrap();
     assert_eq!(level, "2", "trusted user gets level 2");
-}
 }
 
 // ===========================================================================
@@ -500,14 +361,10 @@ rule access_level: 0
 // Tests: runtime veto from impossible arithmetic
 // ===========================================================================
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn scenario_division_by_zero_vetoes() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("division.lemma"),
-            r#"
+    let code = r#"
 spec division_test
 
 data numerator: number
@@ -515,26 +372,24 @@ data denominator: number
 
 rule division_ratio: numerator / denominator
 rule double_ratio: division_ratio * 2
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("division.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate(
+            "division_test",
+            "2026",
+            data! {"numerator":100,"denominator":0},
+        )
         .unwrap();
 
-    let resp = evaluate_spec(
-        &engine,
-        "division_test",
-        &[("numerator", "100"), ("denominator", "0")],
-    );
-
     assert!(
-        rule_vetoed(&resp, "division_ratio"),
+        resp["division_ratio"].value().is_none(),
         "division by zero should veto"
     );
     assert!(
-        rule_vetoed(&resp, "double_ratio"),
+        resp["double_ratio"].value().is_none(),
         "dependent rule should also veto"
     );
-}
 }
 
 // ===========================================================================
@@ -542,14 +397,10 @@ rule double_ratio: division_ratio * 2
 // Tests: mathematical operations, integer behavior
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_math_operations() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("math.lemma"),
-            r#"
+    let code = r#"
 spec math_ops
 
 data value: number
@@ -559,28 +410,26 @@ rule rounded: value / 3 -> round
 rule floored: value / 3 -> floor
 rule ceiled: value / 3 -> ceil
 rule absolute: abs(0 - value)
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("math.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate("math_ops", "2026", data! {"value":20})
         .unwrap();
 
-    let resp = evaluate_spec(&engine, "math_ops", &[("value", "20")]);
-
-    let rem = rule_display(&resp, "remainder");
+    let rem = resp["remainder"].format().unwrap();
     assert_eq!(rem, "6", "20 mod 7 = 6");
 
-    let rounded = rule_display(&resp, "rounded");
+    let rounded = resp["rounded"].format().unwrap();
     assert_eq!(rounded, "7", "round(20/3) = round(6.666) = 7");
 
-    let floored = rule_display(&resp, "floored");
+    let floored = resp["floored"].format().unwrap();
     assert_eq!(floored, "6", "floor(20/3) = 6");
 
-    let ceiled = rule_display(&resp, "ceiled");
+    let ceiled = resp["ceiled"].format().unwrap();
     assert_eq!(ceiled, "7", "ceil(20/3) = 7");
 
-    let abs_val = rule_display(&resp, "absolute");
+    let abs_val = resp["absolute"].format().unwrap();
     assert_eq!(abs_val, "20", "abs(-20) = 20");
-}
 }
 
 // ===========================================================================
@@ -588,14 +437,10 @@ rule absolute: abs(0 - value)
 // Tests: number range type, in operator with number ranges
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_number_range_bands() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("grading.lemma"),
-            r#"
+    let code = r#"
 spec grading
 
 data score: number -> minimum 0 -> maximum 100
@@ -607,31 +452,34 @@ rule grade: "F"
   unless score in 90...101 then "A"
 
 rule is_passing: score >= 60
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("grading.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate("grading", "2026", data! {"score":85})
         .unwrap();
-
-    // Score of 85 should be "B"
-    let resp = evaluate_spec(&engine, "grading", &[("score", "85")]);
-    let grade = rule_display(&resp, "grade");
+    let grade = resp["grade"].format().unwrap();
     assert_eq!(grade, "B", "score 85 is in [80,90) = B");
 
     // Score of 90 should be "A" (90 is inclusive lower bound of 90...101)
-    let resp = evaluate_spec(&engine, "grading", &[("score", "90")]);
-    let grade = rule_display(&resp, "grade");
+    let resp = engine
+        .evaluate("grading", "2026", data! {"score":90})
+        .unwrap();
+    let grade = resp["grade"].format().unwrap();
     assert_eq!(grade, "A", "score 90 is in [90,101) = A");
 
     // Score of 59 should be "F" (below all bands)
-    let resp = evaluate_spec(&engine, "grading", &[("score", "59")]);
-    let grade = rule_display(&resp, "grade");
+    let resp = engine
+        .evaluate("grading", "2026", data! {"score":59})
+        .unwrap();
+    let grade = resp["grade"].format().unwrap();
     assert_eq!(grade, "F", "score 59 is below all bands = F");
 
     // Boundary: score of 70 is in [70,80) = "C", not "D"
-    let resp = evaluate_spec(&engine, "grading", &[("score", "70")]);
-    let grade = rule_display(&resp, "grade");
+    let resp = engine
+        .evaluate("grading", "2026", data! {"score":70})
+        .unwrap();
+    let grade = resp["grade"].format().unwrap();
     assert_eq!(grade, "C", "score 70 is at boundary [70,80) = C");
-}
 }
 
 // ===========================================================================
@@ -639,14 +487,10 @@ rule is_passing: score >= 60
 // Tests: effective dates, version resolution
 // ===========================================================================
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn scenario_temporal_spec_versions() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("temporal.lemma"),
-            r#"
+    let code = r#"
 spec vat_rates
 
 data rate: 19%
@@ -665,48 +509,14 @@ data amount: number -> minimum 0
 
 rule tax: amount * vat.rate
 rule total: amount + tax
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    // Evaluate at a date after 2024-01-01 — should use 21%
-    let effective = DateTimeValue::from_str("2024-06-15").unwrap();
-    let data_map: IndexMap<String, EvaluateDataValue> =
-        [("amount".to_string(), EvaluateDataValue::from("1000"))].into();
-    let resp = engine
-        .evaluate(
-            None,
-            "invoice_calc",
-            Some(&effective),
-            data_map,
-            None,
-            false,
-        )
-        .unwrap();
-    let tax = rule_display(&resp, "tax");
-    assert_eq!(tax, "210", "after 2024-01-01, VAT is 21% → 1000*21% = 210");
-
-    // Evaluate before 2024-01-01 — should use 19%
-    let effective_old = DateTimeValue::from_str("2023-06-15").unwrap();
-    let data_map2: IndexMap<String, EvaluateDataValue> =
-        [("amount".to_string(), EvaluateDataValue::from("1000"))].into();
-    let resp2 = engine
-        .evaluate(
-            None,
-            "invoice_calc",
-            Some(&effective_old),
-            data_map2,
-            None,
-            false,
-        )
-        .unwrap();
-    let tax2 = rule_display(&resp2, "tax");
-    assert_eq!(
-        tax2, "190",
-        "before 2024-01-01, VAT is 19% → 1000*19% = 190"
-    );
-}
+"#;
+    engine.load(("temporal.lemma", code)).unwrap();
+    for (date, expected) in [("2024-06-15", 210), ("2023-06-15", 190)] {
+        let answer = engine
+            .evaluate("invoice_calc", date, data! {"amount":1000})
+            .unwrap();
+        assert_eq!(answer["tax"], expected);
+    }
 }
 
 // ===========================================================================
@@ -714,14 +524,10 @@ rule total: amount + tax
 // Tests: is veto operator, boolean result from veto check
 // ===========================================================================
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn scenario_is_veto_check() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("validation.lemma"),
-            r#"
+    let code = r#"
 spec validation
 
 data input_value: number
@@ -735,27 +541,16 @@ rule is_invalid: validated is veto
 
 rule safe_value: validated
   unless is_invalid then 0
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    // Valid input
-    let resp = evaluate_spec(&engine, "validation", &[("input_value", "50")]);
-    assert!(!rule_vetoed(&resp, "validated"));
-    let valid = rule_display(&resp, "is_valid");
-    assert_eq!(valid, "true", "50 is valid");
-    let safe = rule_display(&resp, "safe_value");
-    assert_eq!(safe, "50", "safe_value = 50 when valid");
-
-    // Negative input — vetoes
-    let resp = evaluate_spec(&engine, "validation", &[("input_value", "-5")]);
-    assert!(rule_vetoed(&resp, "validated"), "-5 should veto");
-    let valid = rule_display(&resp, "is_valid");
-    assert_eq!(valid, "false", "-5 is invalid");
-    let safe = rule_display(&resp, "safe_value");
-    assert_eq!(safe, "0", "safe_value falls back to 0 when invalid");
-}
+"#;
+    engine.load(("validation.lemma", code)).unwrap();
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("validation", "2026") else {
+        panic!("expected a planning diagnostic")
+    };
+    assert_eq!(&code[at.start..at.end], "validated");
+    assert_eq!(
+        message,
+        "state the condition that prevents the value and guard the read with unless"
+    );
 }
 
 // ===========================================================================
@@ -763,50 +558,40 @@ rule safe_value: validated
 // Tests: number ± ratio is rejected; multiplication stays
 // ===========================================================================
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn scenario_percentage_subtract_rejected() {
     let mut engine = Engine::new();
-    let result = engine.load([(
-        src("pct_ops.lemma"),
-        r#"
+    let code = r#"
 spec percent_ops
 data amount: number
 rule bad: amount - 10%
-"#
-        .to_string(),
-    )]);
-    assert!(result.is_err());
-    let msg = result
-        .unwrap_err()
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
-    assert!(msg.contains("scale explicitly"), "got: {}", msg);
-}
+"#;
+    engine.load(("pct_ops.lemma", code)).unwrap();
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("percent_ops", "2026")
+    else {
+        panic!("expected a planning diagnostic")
+    };
+    assert_eq!(&code[at.start..at.end], "amount - 10%");
+    assert_eq!(
+        message,
+        "Cannot apply '-' to number and ratio. To apply a ratio, scale explicitly with multiplication."
+    );
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_percentage_multiply() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("pct_ops.lemma"),
-            r#"
+    let code = r#"
 spec percent_ops
 data amount: number
 rule times_fifty_pct: amount * 50%
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("pct_ops.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate("percent_ops", "2026", data! {"amount":200})
         .unwrap();
-
-    let resp = evaluate_spec(&engine, "percent_ops", &[("amount", "200")]);
-    let times = rule_display(&resp, "times_fifty_pct");
+    let times = resp["times_fifty_pct"].format().unwrap();
     assert_eq!(times, "100", "200 * 50% = 100");
-}
 }
 
 // ===========================================================================
@@ -814,14 +599,10 @@ rule times_fifty_pct: amount * 50%
 // Tests: unless ordering semantics with overlapping conditions
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn scenario_unless_last_wins() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("priority.lemma"),
-            r#"
+    let code = r#"
 spec priority_rules
 
 data urgency: number -> minimum 1 -> maximum 10
@@ -834,54 +615,40 @@ rule priority: "low"
   unless urgency >= 8 then "critical"
   unless is_vip then "critical"
   unless is_internal then "internal"
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("priority.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate(
+            "priority_rules",
+            "2026",
+            data! {"urgency":9,"is_vip":true,"is_internal":true},
+        )
         .unwrap();
-
-    // urgency=9, vip=true, internal=true → last match is "internal"
-    let resp = evaluate_spec(
-        &engine,
-        "priority_rules",
-        &[
-            ("urgency", "9"),
-            ("is_vip", "true"),
-            ("is_internal", "true"),
-        ],
-    );
-    let priority = rule_display(&resp, "priority");
+    let priority = resp["priority"].format().unwrap();
     assert_eq!(priority, "internal", "last matching clause wins: internal");
 
     // urgency=9, vip=true, internal=false → last match is "critical" (is_vip)
-    let resp = evaluate_spec(
-        &engine,
-        "priority_rules",
-        &[
-            ("urgency", "9"),
-            ("is_vip", "true"),
-            ("is_internal", "false"),
-        ],
-    );
-    let priority = rule_display(&resp, "priority");
+    let resp = engine
+        .evaluate(
+            "priority_rules",
+            "2026",
+            data! {"urgency":9,"is_vip":true,"is_internal":false},
+        )
+        .unwrap();
+    let priority = resp["priority"].format().unwrap();
     assert_eq!(
         priority, "critical",
         "VIP with urgency 9 but not internal = critical"
     );
 
     // urgency=2, vip=false, internal=false → no unless matches → "low"
-    let resp = evaluate_spec(
-        &engine,
-        "priority_rules",
-        &[
-            ("urgency", "2"),
-            ("is_vip", "false"),
-            ("is_internal", "false"),
-        ],
-    );
-    let priority = rule_display(&resp, "priority");
+    let resp = engine
+        .evaluate(
+            "priority_rules",
+            "2026",
+            data! {"urgency":2,"is_vip":false,"is_internal":false},
+        )
+        .unwrap();
+    let priority = resp["priority"].format().unwrap();
     assert_eq!(priority, "low", "nothing matches = low");
-}
-}
-unavailable! { fixtures;
-fn main() {}
 }

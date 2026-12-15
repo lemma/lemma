@@ -21,6 +21,14 @@ pub fn plan_all<'a>(
     Ok(())
 }
 
+pub fn planning_cycle<'a>(source: impl Into<lemma_engine::Document<'a>>) -> lemma_engine::Cycle {
+    let error = plan_all(&mut Engine::new(), source).expect_err("expected a planning cycle");
+    let Error::Cycle(cycle) = error else {
+        panic!("expected a dependency cycle, got {error}");
+    };
+    cycle
+}
+
 pub fn load_ok(code: impl AsRef<str>) -> Engine {
     let mut engine = Engine::new();
     plan_all(&mut engine, code.as_ref()).expect("expected document to plan");
@@ -193,4 +201,73 @@ pub fn assert_amount(
     assert!(!value.is_negative());
     assert_eq!(value.numerator().limbs, [numerator]);
     assert_eq!(value.denominator().limbs, [denominator]);
+}
+
+/// Ordered sources of outcomes blocked solely by missing inputs.
+pub fn present_paths(answer: &lemma_engine::Answer, rule: &str) -> Vec<String> {
+    let outcome = &answer[rule];
+    outcome
+        .violations()
+        .into_iter()
+        .map(|source| {
+            assert_eq!(source.requirement, lemma_engine::Requirement::Present);
+            assert!(outcome.needed().contains(&source.path), "{}", source.path);
+            source.path
+        })
+        .collect()
+}
+
+pub fn assert_uncatchable(code: &str, expression: &str, reported: &str) {
+    let err = plan_all(&mut Engine::new(), code).expect_err("a violation cannot be caught");
+    let Error::Source { at, message } = err else {
+        panic!("{err:?}")
+    };
+    assert_eq!(
+        message,
+        "state the condition that prevents the value and guard the read with unless"
+    );
+    let start = code.find(expression).expect("comparison");
+    assert_eq!(at.start, start);
+    assert_eq!(&code[at.start..at.end], reported);
+}
+
+use rust_decimal::Decimal;
+pub fn assert_close_decimal(actual: &lemma_engine::Outcome, expected: Decimal, tolerance: Decimal) {
+    use lemma_core::math::naturals::{at_most, from_u128, multiply};
+    let Some(Value::Number(parts)) = actual.value() else {
+        panic!("expected number, got {actual:?}");
+    };
+    let lower = expected - tolerance;
+    let upper = expected + tolerance;
+    assert_eq!(lower.is_sign_negative(), upper.is_sign_negative());
+    assert_eq!(parts.is_negative(), expected.is_sign_negative());
+    let (min, max) = if parts.is_negative() {
+        (-upper, -lower)
+    } else {
+        (lower, upper)
+    };
+    // Compare the exact fraction with each decimal bound by cross multiplication.
+    let scaled = |bound: Decimal| {
+        (
+            multiply(parts.numerator(), &from_u128(10u128.pow(bound.scale()))),
+            multiply(
+                parts.denominator(),
+                &from_u128(bound.mantissa().unsigned_abs()),
+            ),
+        )
+    };
+    let (left, right) = scaled(min);
+    assert!(
+        at_most(&right, &left),
+        "expected {expected} ± {tolerance}, got {actual:?}"
+    );
+    let (left, right) = scaled(max);
+    assert!(
+        at_most(&left, &right),
+        "expected {expected} ± {tolerance}, got {actual:?}"
+    );
+}
+
+pub fn tol(decimal_places: u32) -> Decimal {
+    Decimal::new(1, decimal_places)
 }

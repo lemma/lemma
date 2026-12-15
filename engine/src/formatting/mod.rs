@@ -88,7 +88,7 @@ pub fn format_source(
     source: &str,
     source_type: crate::parsing::source::SourceType,
 ) -> Result<String, Error> {
-    let limits = ResourceLimits::default();
+    let limits = ResourceLimits::representation();
     let result = parse(source, source_type, &limits)?;
     Ok(format_parse_result(&result))
 }

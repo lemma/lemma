@@ -1,0 +1,533 @@
+[
+  {
+    "type": "spec_member",
+    "base": "selected",
+    "member": "price"
+  },
+  {
+    "type": "veto",
+    "message": "Order closed"
+  },
+  {
+    "type": "not",
+    "operand": {
+      "type": "data",
+      "name": "approved"
+    }
+  },
+  {
+    "type": "is_veto",
+    "operand": {
+      "type": "rule",
+      "name": "quote"
+    }
+  },
+  {
+    "type": "list_command",
+    "list": {
+      "type": "data",
+      "name": "menu"
+    },
+    "command": "key",
+    "args": [
+      {
+        "type": "data",
+        "name": "drink"
+      }
+    ]
+  },
+  {
+    "type": "range_literal",
+    "from": {
+      "type": "data",
+      "name": "minimum"
+    },
+    "to": {
+      "type": "data",
+      "name": "maximum"
+    }
+  },
+  {
+    "type": "range_containment",
+    "value": {
+      "type": "data",
+      "name": "price"
+    },
+    "range": {
+      "type": "range_literal",
+      "from": {
+        "type": "data",
+        "name": "minimum"
+      },
+      "to": {
+        "type": "data",
+        "name": "maximum"
+      }
+    }
+  },
+  {
+    "type": "date_relative",
+    "kind": "in_future",
+    "operand": {
+      "type": "data",
+      "name": "delivery"
+    }
+  },
+  {
+    "type": "past_future_range",
+    "kind": "in_past",
+    "operand": {
+      "type": "data",
+      "name": "duration"
+    }
+  },
+  {
+    "type": "and",
+    "operands": [
+      {
+        "type": "data",
+        "name": "approved"
+      },
+      {
+        "type": "data",
+        "name": "paid"
+      }
+    ]
+  },
+  {
+    "type": "or",
+    "operands": [
+      {
+        "type": "data",
+        "name": "approved"
+      },
+      {
+        "type": "data",
+        "name": "paid"
+      }
+    ]
+  },
+  {
+    "type": "date_calendar",
+    "kind": "past",
+    "unit": "month",
+    "operand": {
+      "type": "data",
+      "name": "delivery"
+    }
+  },
+  {
+    "type": "date_calendar",
+    "kind": "future",
+    "unit": "year",
+    "operand": {
+      "type": "data",
+      "name": "delivery"
+    }
+  },
+  {
+    "type": "date_calendar",
+    "kind": "current",
+    "unit": "week",
+    "operand": {
+      "type": "data",
+      "name": "delivery"
+    }
+  },
+  {
+    "type": "date_calendar",
+    "kind": "not_in",
+    "unit": "week",
+    "operand": {
+      "type": "data",
+      "name": "delivery"
+    }
+  },
+  {
+    "type": "math",
+    "op": "abs",
+    "operand": {
+      "type": "data",
+      "name": "rate"
+    }
+  },
+  {
+    "type": "math",
+    "op": "sqrt",
+    "operand": {
+      "type": "data",
+      "name": "rate"
+    }
+  },
+  {
+    "type": "math",
+    "op": "sin",
+    "operand": {
+      "type": "data",
+      "name": "rate"
+    }
+  },
+  {
+    "type": "math",
+    "op": "cos",
+    "operand": {
+      "type": "data",
+      "name": "rate"
+    }
+  },
+  {
+    "type": "math",
+    "op": "tan",
+    "operand": {
+      "type": "data",
+      "name": "rate"
+    }
+  },
+  {
+    "type": "math",
+    "op": "asin",
+    "operand": {
+      "type": "data",
+      "name": "rate"
+    }
+  },
+  {
+    "type": "math",
+    "op": "acos",
+    "operand": {
+      "type": "data",
+      "name": "rate"
+    }
+  },
+  {
+    "type": "math",
+    "op": "atan",
+    "operand": {
+      "type": "data",
+      "name": "rate"
+    }
+  },
+  {
+    "type": "math",
+    "op": "log",
+    "operand": {
+      "type": "data",
+      "name": "rate"
+    }
+  },
+  {
+    "type": "math",
+    "op": "exp",
+    "operand": {
+      "type": "data",
+      "name": "rate"
+    }
+  },
+  {
+    "type": "comparison",
+    "op": "is",
+    "left": {
+      "type": "data",
+      "name": "amount"
+    },
+    "right": {
+      "type": "literal",
+      "number": "3",
+      "result": "3"
+    }
+  },
+  {
+    "type": "comparison",
+    "op": "is_not",
+    "left": {
+      "type": "data",
+      "name": "amount"
+    },
+    "right": {
+      "type": "literal",
+      "number": "3",
+      "result": "3"
+    }
+  },
+  {
+    "type": "comparison",
+    "op": "greater_than",
+    "left": {
+      "type": "data",
+      "name": "amount"
+    },
+    "right": {
+      "type": "literal",
+      "number": "3",
+      "result": "3"
+    }
+  },
+  {
+    "type": "comparison",
+    "op": "less_than",
+    "left": {
+      "type": "data",
+      "name": "amount"
+    },
+    "right": {
+      "type": "literal",
+      "number": "3",
+      "result": "3"
+    }
+  },
+  {
+    "type": "comparison",
+    "op": "less_than_or_equal",
+    "left": {
+      "type": "data",
+      "name": "amount"
+    },
+    "right": {
+      "type": "literal",
+      "number": "3",
+      "result": "3"
+    }
+  },
+  {
+    "type": "comparison",
+    "op": "greater_than_or_equal",
+    "left": {
+      "type": "data",
+      "name": "amount"
+    },
+    "right": {
+      "type": "literal",
+      "number": "3",
+      "result": "3"
+    }
+  },
+  {
+    "type": "arithmetic",
+    "first": {
+      "type": "data",
+      "name": "amount"
+    },
+    "steps": [
+      {
+        "op": "add",
+        "operand": {
+          "type": "literal",
+          "number": "2",
+          "result": "2"
+        }
+      }
+    ]
+  },
+  {
+    "type": "arithmetic",
+    "first": {
+      "type": "data",
+      "name": "amount"
+    },
+    "steps": [
+      {
+        "op": "subtract",
+        "operand": {
+          "type": "literal",
+          "number": "2",
+          "result": "2"
+        }
+      }
+    ]
+  },
+  {
+    "type": "arithmetic",
+    "first": {
+      "type": "data",
+      "name": "amount"
+    },
+    "steps": [
+      {
+        "op": "multiply",
+        "operand": {
+          "type": "literal",
+          "number": "2",
+          "result": "2"
+        }
+      }
+    ]
+  },
+  {
+    "type": "arithmetic",
+    "first": {
+      "type": "data",
+      "name": "amount"
+    },
+    "steps": [
+      {
+        "op": "divide",
+        "operand": {
+          "type": "literal",
+          "number": "2",
+          "result": "2"
+        }
+      }
+    ]
+  },
+  {
+    "type": "arithmetic",
+    "first": {
+      "type": "data",
+      "name": "amount"
+    },
+    "steps": [
+      {
+        "op": "modulo",
+        "operand": {
+          "type": "literal",
+          "number": "2",
+          "result": "2"
+        }
+      }
+    ]
+  },
+  {
+    "type": "arithmetic",
+    "first": {
+      "type": "data",
+      "name": "amount"
+    },
+    "steps": [
+      {
+        "op": "power",
+        "operand": {
+          "type": "literal",
+          "number": "2",
+          "result": "2"
+        }
+      }
+    ]
+  },
+  {
+    "type": "step_rounding",
+    "mode": "round",
+    "operand": {
+      "type": "data",
+      "name": "total"
+    },
+    "step": {
+      "type": "literal",
+      "number": "5",
+      "result": "5"
+    }
+  },
+  {
+    "type": "step_rounding",
+    "mode": "ceil",
+    "operand": {
+      "type": "data",
+      "name": "total"
+    },
+    "step": {
+      "type": "literal",
+      "number": "5",
+      "result": "5"
+    }
+  },
+  {
+    "type": "step_rounding",
+    "mode": "floor",
+    "operand": {
+      "type": "data",
+      "name": "total"
+    },
+    "step": {
+      "type": "literal",
+      "number": "5",
+      "result": "5"
+    }
+  },
+  {
+    "type": "range_bound",
+    "bound": "lower",
+    "operand": {
+      "type": "data",
+      "name": "window"
+    }
+  },
+  {
+    "type": "range_bound",
+    "bound": "upper",
+    "operand": {
+      "type": "data",
+      "name": "window"
+    }
+  },
+  {
+    "type": "unit_conversion",
+    "targets": [
+      {
+        "type": "number"
+      }
+    ],
+    "operand": {
+      "type": "data",
+      "name": "amount"
+    }
+  },
+  {
+    "type": "unit_conversion",
+    "targets": [
+      {
+        "type": "date"
+      }
+    ],
+    "operand": {
+      "type": "data",
+      "name": "amount"
+    }
+  },
+  {
+    "type": "unit_conversion",
+    "targets": [
+      {
+        "type": "time"
+      }
+    ],
+    "operand": {
+      "type": "data",
+      "name": "amount"
+    }
+  },
+  {
+    "type": "unit_conversion",
+    "targets": [
+      {
+        "type": "measure"
+      }
+    ],
+    "operand": {
+      "type": "data",
+      "name": "amount"
+    }
+  },
+  {
+    "type": "unit_conversion",
+    "targets": [
+      {
+        "type": "ratio"
+      }
+    ],
+    "operand": {
+      "type": "data",
+      "name": "amount"
+    }
+  },
+  {
+    "type": "unit_conversion",
+    "targets": [
+      {
+        "type": "boolean"
+      }
+    ],
+    "operand": {
+      "type": "data",
+      "name": "amount"
+    }
+  }
+]

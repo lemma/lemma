@@ -66,6 +66,19 @@ pub(super) struct Unit<S = usize> {
     pub label: usize,
     pub size: S,
 }
+pub(super) enum LocalAmount {
+    Fixed(usize),
+    Rows(BTreeMap<String, RowAmount>),
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RowAmount {
+    marker: usize,
+    coefficient: usize,
+    active: usize,
+    value: usize,
+}
+
 #[derive(Default)]
 pub(super) struct Measures {
     pub(super) constants: BTreeMap<usize, Rational>,
@@ -73,13 +86,16 @@ pub(super) struct Measures {
     scale_references: BTreeMap<usize, String>,
     pub month: Option<usize>,
     pub duration: Option<Span>,
-    ratios: BTreeMap<usize, Vec<(String, String, Rational)>>,
-    inherited: BTreeMap<(usize, usize, usize), usize>,
+    pub(super) ratios: BTreeMap<usize, Vec<(String, String, Rational)>>,
+    pub(super) qualified_uses: BTreeSet<usize>,
+    pub(super) declarers: BTreeMap<(usize, usize, usize), String>,
+    pub(super) inherited: BTreeMap<(usize, usize, usize), usize>,
     selected: BTreeMap<(usize, usize), Vec<usize>>,
     next_basis: usize,
     derived: BTreeMap<usize, Vec<(usize, i64)>>,
     dimensions: BTreeMap<usize, Vec<(usize, i64)>>,
     pub spans: Vec<Span>,
+    pub families: BTreeMap<usize, String>,
     pub names: BTreeMap<(usize, String), usize>,
     pub tables: BTreeMap<usize, Vec<(String, Unit)>>,
 }
@@ -139,6 +155,14 @@ fn measure_name<'a>(scopes: &'a [Scope], owner: usize, member: usize) -> Measure
         source.spec.name.as_str(),
         source.spec.data[member].reference.name.as_str(),
     )
+}
+
+pub(crate) fn builtin_ratio_factor(name: &str) -> Option<Rational> {
+    match name {
+        "percent" => Some(from_i64(100)),
+        "permille" => Some(from_i64(1000)),
+        _ => None,
+    }
 }
 
 impl Graph {
@@ -397,6 +421,14 @@ impl Graph {
                     let id = *links.get(&parent_name).unwrap_or(&parent_name);
                     let measure = *identities.entry(id).or_insert_with(|| {
                         self.measures.spans.push(span(&parent.source_location));
+                        let (repo, spec, field) = id;
+                        let family = match repo {
+                            Some(repo) => format!("{repo} {spec}.{field}"),
+                            None => format!("{spec}.{field}"),
+                        };
+                        self.measures
+                            .families
+                            .insert(self.measures.spans.len(), family);
                         self.measures.spans.len()
                     });
                     self.measures.names.insert((d, name.clone()), measure);
@@ -450,6 +482,15 @@ impl Graph {
                                 "a ratio unit needs a positive literal factor",
                             ));
                         }
+                        if let Some(builtin) = builtin_ratio_factor(unit) {
+                            if !same(&builtin, &decimal(n.mantissa(), n.scale())) {
+                                return Err(error(
+                                    &site,
+                                    format!("cannot redefine inherited unit {unit}"),
+                                ));
+                            }
+                            continue;
+                        }
                         self.measures.ratios.entry(d).or_default().push((
                             name.clone(),
                             unit.clone(),
@@ -470,10 +511,13 @@ impl Graph {
                         _ => *labels.entry((measure, unit)).or_insert(next),
                     };
                     let rows = declared.entry((d, unit.clone())).or_default();
-                    if rows
+                    if let Some(inherited) = rows
                         .iter()
-                        .any(|u| u.measure == measure && u.label == label)
+                        .find(|u| u.measure == measure && u.label == label)
                     {
+                        if inherited.size == arg {
+                            continue;
+                        }
                         return Err(error(
                             &site,
                             format!("cannot redefine inherited unit {unit}"),
@@ -484,6 +528,9 @@ impl Graph {
                         label,
                         size: arg,
                     });
+                    self.measures
+                        .declarers
+                        .insert((d, measure, label), name.clone());
                     declarations.push((d, measure, label, unit, site, arg));
                 }
                 if !is_ratio && seen.is_empty() {
@@ -502,8 +549,14 @@ impl Graph {
                 }
                 let rows = declared.entry((d, unit.clone())).or_default();
                 if rows.iter().any(|u| u.measure == m && u.label == label) {
+                    let (_, _, _, _, declared_at, _) = declarations
+                        .iter()
+                        .find(|(owner, family, row, ..)| {
+                            *owner == d && *family == m && *row == label
+                        })
+                        .expect("BUG: conflicting unit was declared on the child");
                     return Err(error(
-                        site,
+                        declared_at,
                         format!("cannot redefine inherited unit {unit}"),
                     ));
                 }
@@ -595,6 +648,12 @@ impl Graph {
                             continue;
                         }
                     }
+                    if path.is_empty() && !scopes[d].labels.contains_key(r.name.as_str()) {
+                        return Err(error(
+                            &site,
+                            format!("Unknown unit '{r}' or number in the definition of '{unit}'"),
+                        ));
+                    }
                     let size = self.reference(scopes, d, r, &site)?;
                     self.measures.scale_references.insert(size, r.to_string());
                     size
@@ -626,12 +685,14 @@ impl Graph {
                 .or_default()
                 .push((unit.clone(), row));
         }
-        for ((d, name), &m) in &self.measures.names {
-            if own.contains(&m) && !anchors.contains_key(&(*d, m)) {
-                return Err(error(
-                    self.measures.span(m),
-                    format!("base measure {name} needs a positive constant unit"),
-                ));
+        self.measures.next_basis = labels.len() + 2;
+        // A table with only computed rates still has a dimension. Its private
+        // basis never reads a rate or links it to another declaration.
+        for (d, measure) in bases {
+            if own.contains(&measure) && !anchors.contains_key(&(d, measure)) {
+                let basis = self.private_basis(d, measure);
+                constants.insert(basis.size, one());
+                anchors.insert((d, measure), basis);
             }
         }
         let pending_ids = pending
@@ -642,6 +703,7 @@ impl Graph {
         let mut dependencies = vec![vec![]; pending.len()];
         let mut rows = Vec::new();
         let mut signatures = BTreeMap::new();
+        let mut derived_families = BTreeSet::new();
         let mut receivers = vec![BTreeMap::new(); scopes.len()];
         for (i, (d, measure, label, name, site, coefficient, fs)) in pending.into_iter().enumerate()
         {
@@ -692,6 +754,7 @@ impl Graph {
             }
             // Compare resolved unit identities, independent of spelling and factor order.
             if terms.len() > 1 || terms.iter().any(|(_, exponent, _)| *exponent != 1) {
+                derived_families.insert(measure);
                 let mut signature = terms
                     .iter()
                     .map(|&(key, exponent, _)| (key, exponent))
@@ -711,7 +774,24 @@ impl Graph {
             rows.push((d, measure, label, name, site, coefficient, terms));
         }
         let order =
-            super::evidence::dependency_order(dependencies, 0..rows.len(), |i| rows[i].4.clone())?;
+            super::evidence::ordered_nodes(dependencies, 0..rows.len()).map_err(|cycle| {
+                let measures = cycle.iter().map(|&i| rows[i].1).collect::<BTreeSet<_>>();
+                let units = cycle
+                    .iter()
+                    .map(|&i| rows[i].3.as_str())
+                    .collect::<Vec<_>>();
+                let kind = if measures.len() > 1 {
+                    "circular compound measure type dependency"
+                } else {
+                    "circular unit dependency"
+                };
+                Error::Cycle(crate::Cycle {
+                    sites: cycle.iter().map(|&i| rows[i].4.clone()).collect(),
+                    rules: Vec::new(),
+                    data: Vec::new(),
+                    context: Some(format!("{kind} ({})", units.join(", "))),
+                })
+            })?;
         let mut mixed = BTreeSet::new();
         let mut ordered = Vec::new();
         for i in order {
@@ -745,6 +825,19 @@ impl Graph {
                     )?
                 }
             } else {
+                // A sole foreign unit extends its family. A genuine compound
+                // can also name an equivalent scale after its factors cancel.
+                if !derived_families.contains(&measure) {
+                    if let [((source, target, unit), 1, _)] = terms.as_slice() {
+                        let source = self
+                            .measures
+                            .inherited
+                            .get(&(*source, *target, *unit))
+                            .unwrap_or(source);
+                        let owner = &self.measures.declarers[&(*source, *target, *unit)];
+                        return Err(error(site,format!("cannot use a single unit from another measure to define {name}; extend {owner} instead")));
+                    }
+                }
                 if own.contains(&measure) {
                     return Err(error(
                         site,
@@ -816,7 +909,6 @@ impl Graph {
             exprs: Exprs::new(),
         };
         if !mixed.is_empty() {
-            self.measures.next_basis = labels.len() + 2;
             self.normalize_sizes(&ordered, &mixed, &constants, &program, &receivers)?;
             program.measures = self.measures.declarations(self.measures.spans.len() + 1);
         }
@@ -1239,6 +1331,33 @@ impl Graph {
         unreachable!("BUG: every base dimension comes from a resolved factor")
     }
 
+    fn private_basis(&mut self, owner: usize, measure: usize) -> Unit {
+        let name = self
+            .measures
+            .names
+            .iter()
+            .find_map(|((definition, name), &m)| {
+                (*definition == owner && m == measure).then_some(name)
+            })
+            .expect("BUG: a base unit has a declaring measure");
+        let name = format!("{}{name}", lemma_core::BASIS_PREFIX);
+        let label = self.measures.next_basis;
+        self.measures.next_basis += 1;
+        let at = self.measures.span(measure).clone();
+        let size = self.push(&at, Form::Number(one()), vec![]);
+        let unit = Unit {
+            measure,
+            label,
+            size,
+        };
+        self.measures
+            .tables
+            .entry(owner)
+            .or_default()
+            .push((name, unit));
+        unit
+    }
+
     // Only the owning table gets a row. Its fresh label cannot link
     // otherwise unlinked versions. No name in Lemma denotes this basis.
     fn unit_basis(
@@ -1256,30 +1375,7 @@ impl Graph {
             }) {
                 *u
             } else {
-                let name = self
-                    .measures
-                    .names
-                    .iter()
-                    .find_map(|((definition, name), &m)| {
-                        (*definition == owner && m == measure).then_some(name)
-                    })
-                    .expect("BUG: a base unit has a declaring measure");
-                let name = format!("{}{name}", lemma_core::BASIS_PREFIX);
-                let label = self.measures.next_basis;
-                self.measures.next_basis += 1;
-                let at = self.measures.span(measure).clone();
-                let size = self.push(&at, Form::Number(one()), vec![]);
-                let unit = Unit {
-                    measure,
-                    label,
-                    size,
-                };
-                self.measures
-                    .tables
-                    .get_mut(&owner)
-                    .expect("BUG: existing base table")
-                    .push((name, unit));
-                unit
+                self.private_basis(owner, measure)
             };
             terms.push(Term {
                 unit,
@@ -1522,11 +1618,58 @@ impl Graph {
                 ..
             } = &scopes[d].spec.data[l].value
             {
-                for command in commands
-                    .iter()
-                    .filter(|c| c.command == TypeConstraintCommand::Suggest)
-                {
+                for command in commands {
                     let site = span(&command.source_location);
+                    match command.command {
+                        TypeConstraintCommand::Length if !matches!(elem, Elem::Text) => {
+                            return Err(error(&site, "length requires text"));
+                        }
+                        TypeConstraintCommand::Decimals if !matches!(elem, Elem::Number) => {
+                            let name = &scopes[d].spec.data[l].reference.name;
+                            let declaration =
+                                &scopes[path.owner].spec.data[path.member.unwrap_or(l)];
+                            let unit = match path.base {
+                                ParentType::Primitive {
+                                    primitive: PrimitiveKind::Ratio,
+                                } => Some(("ratio", "percent")),
+                                ParentType::Primitive {
+                                    primitive: PrimitiveKind::Measure,
+                                } => {
+                                    let DataValue::Definition { constraints, .. } =
+                                        &declaration.value
+                                    else {
+                                        unreachable!(
+                                            "BUG: a measure base must be a data definition"
+                                        )
+                                    };
+                                    constraints.iter().flatten().find_map(|constraint| {
+                                        match constraint.args.as_slice() {
+                                            [CommandArg::Label(unit), CommandArg::UnitExpr(_)] => {
+                                                Some(("measure", unit.as_str()))
+                                            }
+                                            _ => None,
+                                        }
+                                    })
+                                }
+                                _ => None,
+                            };
+                            if let (
+                                Some((kind, unit)),
+                                [CommandArg::Literal(ParsedValue::Number(n))],
+                            ) = (unit, command.args.as_slice())
+                            {
+                                if let Ok(scale) = u32::try_from(*n) {
+                                    if let Ok(step) = rust_decimal::Decimal::try_new(1, scale) {
+                                        let ty = &declaration.reference.name;
+                                        return Err(error(&site, format!("'decimals' is not valid on {kind} type '{ty}': precision depends on the unit. Round in a unit, for example '{name} -> round {step} {unit}'.")));
+                                    }
+                                }
+                            }
+                            return Err(error(&site, "decimals requires a dimensionless number"));
+                        }
+                        TypeConstraintCommand::Suggest => {}
+                        _ => continue,
+                    }
                     let [CommandArg::Literal(value)] = command.args.as_slice() else {
                         return Err(error(&site, "a suggestion requires a literal"));
                     };
@@ -1598,6 +1741,40 @@ impl Graph {
         }
     }
 
+    pub(super) fn value_list_type<'a>(
+        scopes: &[Scope<'a>],
+        d: usize,
+        base: &'a ParentType,
+        at: &Span,
+    ) -> Result<Option<(&'a ParentType, Vec<usize>)>, Error> {
+        if let ParentType::List { inner } = base {
+            return Ok(Some((inner, vec![])));
+        }
+        if !matches!(base, ParentType::Custom { .. }) {
+            return Ok(None);
+        }
+        let path = Self::type_path(scopes, d, None, base, at, 0)?;
+        let ParentType::List { inner } = path.base else {
+            return Ok(None);
+        };
+        if path.range
+            || path
+                .parents
+                .iter()
+                .any(|&((owner, label), _)| owner != d || scopes[owner].rows.contains_key(&label))
+        {
+            return Err(error(at, "expected a local value list"));
+        }
+        Ok(Some((
+            inner,
+            path.parents
+                .into_iter()
+                .rev()
+                .map(|((_, label), _)| label)
+                .collect(),
+        )))
+    }
+
     fn type_path<'a>(
         scopes: &[Scope<'a>],
         d: usize,
@@ -1628,6 +1805,20 @@ impl Graph {
                         .labels
                         .get(spec_alias.as_str())
                         .ok_or_else(|| error(at, format!("unknown type owner {spec_alias}")))?;
+                    // A list used as a type qualifier names its declared
+                    // element type. It does not select a runtime row.
+                    let label = match scope.spec.data.get(label).map(|d| &d.value) {
+                        Some(DataValue::Definition {
+                            base: Some(ParentType::List { inner }),
+                            ..
+                        }) if scope.rows.contains_key(&label) => {
+                            let ParentType::Custom { name } = inner.as_ref() else {
+                                unreachable!("BUG: a row list has an instance type")
+                            };
+                            scope.labels.get(name.as_str()).copied().unwrap_or(label)
+                        }
+                        _ => label,
+                    };
                     if let Some(versions) = scope.alternatives.get(&label) {
                         if selection.is_some() {
                             return Err(error(
@@ -1641,7 +1832,10 @@ impl Graph {
                         owner = *scope
                             .children
                             .get(&label)
-                            .ok_or_else(|| error(at, format!("unknown type owner {spec_alias}")))?;
+                            .or_else(|| scope.rows.get(&label))
+                            .ok_or_else(|| {
+                                error(at, format!("'{spec_alias}' is not a `uses` import alias"))
+                            })?;
                     }
                     ty = inner;
                 }
@@ -1654,18 +1848,57 @@ impl Graph {
                             error(at, format!("unknown type {name}"))
                         }
                     })?;
+                    if parent_label >= s.spec.data.len()
+                        && parent_label < s.spec.data.len() + s.spec.rules.len()
+                    {
+                        return Err(error(
+                            at,
+                            format!("{name} is a local rule, not a data type"),
+                        ));
+                    }
                     member = Some(parent_label);
                     if !visited.insert((owner, parent_label)) {
                         return Err(error(at, "cyclic data type"));
                     }
-                    let Some(DataValue::Definition {
-                        base: Some(parent), ..
-                    }) = s.spec.data.get(parent_label).map(|a| &a.value)
-                    else {
-                        return Err(error(at, format!("{name} does not declare a type")));
+                    ty = match s.spec.data.get(parent_label).map(|a| &a.value) {
+                        Some(DataValue::Definition {
+                            base: Some(parent), ..
+                        }) => parent,
+                        // A literal defines its input kind, not a fallback for
+                        // another declaration that references its type.
+                        Some(DataValue::Definition {
+                            value: Some(ParsedValue::Number(_)),
+                            ..
+                        }) => &ParentType::Primitive {
+                            primitive: PrimitiveKind::Number,
+                        },
+                        Some(DataValue::Definition {
+                            value: Some(ParsedValue::Text(_)),
+                            ..
+                        }) => &ParentType::Primitive {
+                            primitive: PrimitiveKind::Text,
+                        },
+                        Some(DataValue::Definition {
+                            value: Some(ParsedValue::Boolean(_)),
+                            ..
+                        }) => &ParentType::Primitive {
+                            primitive: PrimitiveKind::Boolean,
+                        },
+                        Some(DataValue::Definition {
+                            value: Some(ParsedValue::Date(_)),
+                            ..
+                        }) => &ParentType::Primitive {
+                            primitive: PrimitiveKind::Date,
+                        },
+                        Some(DataValue::Definition {
+                            value: Some(ParsedValue::Time(_)),
+                            ..
+                        }) => &ParentType::Primitive {
+                            primitive: PrimitiveKind::Time,
+                        },
+                        _ => return Err(error(at, format!("{name} does not declare a type"))),
                     };
                     parents.push(((owner, parent_label), range));
-                    ty = parent;
                 }
                 _ => {
                     return Ok(TypePath {
@@ -1714,6 +1947,14 @@ impl Graph {
     ) -> Result<Vec<MemberId>, Error> {
         let mut path = Vec::new();
         while d != owner {
+            if let Some((&label, _)) = scopes[d]
+                .children
+                .iter()
+                .find(|&(_, &child)| child == owner)
+            {
+                path.push((d, label));
+                break;
+            }
             let parent = scopes[owner]
                 .parent
                 .ok_or_else(|| error(at, "expected a static import"))?;
@@ -1854,11 +2095,7 @@ impl Graph {
         path: &str,
         at: &Span,
     ) -> Result<Option<Rational>, Error> {
-        let builtin = match path {
-            "percent" => Some(from_i64(100)),
-            "permille" => Some(from_i64(1000)),
-            _ => None,
-        };
+        let builtin = builtin_ratio_factor(path);
         if self.measures.ratios.is_empty() {
             return Ok(builtin);
         }
@@ -1884,6 +2121,7 @@ impl Graph {
             (d, None)
         };
         let mut factor = builtin;
+        let mut candidates = std::collections::BTreeSet::new();
         let mut amount = false;
         let mut pending = vec![owner];
         while let Some(scope) = pending.pop() {
@@ -1913,7 +2151,20 @@ impl Graph {
                 amount |= ty.is_none() && self.has_unit(v, name);
                 for (t, unit, value) in self.measures.ratios.get(&v).into_iter().flatten() {
                     if unit == name && ty.is_none_or(|wanted| t == wanted) {
-                        if factor.as_ref().is_some_and(|q| !same(q, value)) {
+                        let mut parts = Self::import_path(scopes, d, scope, at)?
+                            .into_iter()
+                            .map(|(scope, label)| {
+                                scopes[scope]
+                                    .labels
+                                    .iter()
+                                    .find_map(|(&alias, &id)| (id == label).then_some(alias))
+                                    .expect("BUG: a resolved ratio unit has an import path")
+                            })
+                            .collect::<Vec<_>>();
+                        parts.extend([t.as_str(), unit.as_str()]);
+                        candidates.insert(parts.join("."));
+                        if candidates.len() == 1 && factor.as_ref().is_some_and(|q| !same(q, value))
+                        {
                             return Err(error(
                                 at,
                                 format!("the ratio unit {path} has multiple possible factors"),
@@ -1932,10 +2183,237 @@ impl Graph {
                 return Err(scopes[v].missing(&scopes[owner], path, at));
             }
         }
+        if candidates.len() > 1 {
+            return Err(error(
+                at,
+                format!(
+                    "ambiguous unit {path}, use {}",
+                    candidates.into_iter().collect::<Vec<_>>().join(" or ")
+                ),
+            ));
+        }
         if amount && factor.is_some() {
             return Err(error(at, format!("ambiguous amount or ratio unit {path}")));
         }
         Ok(factor)
+    }
+
+    // A reference to the receiving instance must not become an argument
+    // of the application that constructs it. Keep foreign unit paths intact.
+    pub(super) fn local_amount(
+        &self,
+        d: usize,
+        alias: &str,
+        value: &ParsedValue,
+    ) -> Option<ParsedValue> {
+        let ParsedValue::NumberWithUnit(n, path) = value else {
+            return None;
+        };
+        let qualified = path
+            .strip_prefix(alias)
+            .and_then(|tail| tail.strip_prefix('.'));
+        let relative = qualified.unwrap_or(path);
+        let (measure, name) = match relative.split_once('.') {
+            Some((measure, name)) => (
+                Some(*self.measures.names.get(&(d, measure.to_owned()))?),
+                name,
+            ),
+            None => (None, relative),
+        };
+        self.measures
+            .tables
+            .get(&d)?
+            .iter()
+            .any(|(key, unit)| {
+                key == name
+                    && measure.is_none_or(|m| m == unit.measure)
+                    && (qualified.is_some() || !self.measures.constants.contains_key(&unit.size))
+            })
+            .then(|| ParsedValue::NumberWithUnit(*n, relative.to_owned()))
+    }
+
+    pub(super) fn bind_local_amount(
+        &mut self,
+        scopes: &[Scope],
+        site: MemberId,
+        path: &Reference,
+        literal: &ParsedValue,
+        at: &Span,
+    ) -> Result<bool, Error> {
+        let (d, l) = site;
+        let Some(&child) = scopes[d]
+            .children
+            .get(&l)
+            .filter(|_| path.segments.is_empty())
+        else {
+            return Ok(false);
+        };
+        let ParsedValue::NumberWithUnit(n, spelling) = literal else {
+            return Ok(false);
+        };
+        if self.ratio_factor(scopes, d, spelling, at)?.is_some() {
+            return Ok(false);
+        }
+        let Some((target, _)) = self.literal_path(scopes, d, spelling, at)? else {
+            return Ok(false);
+        };
+        if target.members.first() != Some(&site) {
+            return Ok(false);
+        }
+        let alias = &scopes[d].spec.data[l].reference.name;
+        let relative = spelling
+            .strip_prefix(alias)
+            .and_then(|tail| tail.strip_prefix('.'))
+            .unwrap_or(spelling);
+        let local = ParsedValue::NumberWithUnit(*n, relative.to_owned());
+        let value = self.literal(scopes, child, &local, at)?;
+        self.bind_local_input(scopes, child, path, value, at)
+    }
+
+    /// The receiving instance owns this expression. Its declaration still
+    /// provides the binding type and all constraints on the resulting value.
+    pub(super) fn bind_local_input(
+        &mut self,
+        scopes: &[Scope],
+        child: usize,
+        path: &Reference,
+        value: usize,
+        at: &Span,
+    ) -> Result<bool, Error> {
+        let Some(&field) = scopes[child].labels.get(path.name.as_str()) else {
+            return Ok(false);
+        };
+        if !matches!(
+            scopes[child].spec.data.get(field).map(|d| &d.value),
+            Some(DataValue::Definition { base, list: None, .. })
+                if !matches!(base, Some(ParentType::List { .. }))
+        ) {
+            return Ok(false);
+        }
+        let key = (child, field);
+        if self.bindings.contains_key(&key) || self.local_amounts.contains_key(&key) {
+            return Err(error(at, format!("duplicate binding for {}", path.name)));
+        }
+        self.local_amounts.insert(key, LocalAmount::Fixed(value));
+        Ok(true)
+    }
+
+    // One pair of ports per field and unit, independent of the number of rows.
+    // The presence bit keeps an omitted amount distinct from a written zero.
+    pub(super) fn row_amount(
+        &mut self,
+        scopes: &[Scope],
+        key: MemberId,
+        application: usize,
+        local: &ParsedValue,
+        at: &Span,
+    ) -> Result<[(usize, usize); 2], Error> {
+        let (row, field) = key;
+        let ParsedValue::NumberWithUnit(n, name) = local else {
+            unreachable!("BUG: local amount has a unit")
+        };
+        let magnitude = self.literal(scopes, row, &ParsedValue::Number(*n), at)?;
+        let existing = match self.local_amounts.get(&key) {
+            Some(LocalAmount::Rows(units)) => units.get(name).copied(),
+            Some(LocalAmount::Fixed(_)) => {
+                return Err(error(at, "a bound field cannot be assigned by a row"))
+            }
+            None => None,
+        };
+        let ports = if let Some(ports) = existing {
+            ports
+        } else {
+            let marker = self.change_label(scopes, &[row]);
+            let no = self.push(at, Form::Boolean(false), vec![]);
+            let flag = self.push(
+                at,
+                Form::Given((row, marker), Some(Elem::Boolean)),
+                vec![no],
+            );
+            self.member(row, marker, format!("#bound{marker}"), flag);
+            let active = self.push(at, Form::Name((row, marker)), vec![]);
+            let coefficient = self.change_label(scopes, &[row]);
+            let input = self.push(
+                at,
+                Form::Given((row, coefficient), Some(Elem::Number)),
+                vec![],
+            );
+            self.member(row, coefficient, format!("#override{coefficient}"), input);
+            let number = self.push(at, Form::Name((row, coefficient)), vec![]);
+            let unit = self.literal_unit(scopes, row, None, name, at)?;
+            let value = self.push(at, Form::Primitive(Op::Mul), vec![number, unit]);
+            self.amount_format(scopes, row, value, name, unit);
+            let ports = RowAmount {
+                marker,
+                coefficient,
+                active,
+                value,
+            };
+            let LocalAmount::Rows(units) = self
+                .local_amounts
+                .entry(key)
+                .or_insert_with(|| LocalAmount::Rows(BTreeMap::new()))
+            else {
+                unreachable!("BUG: fixed binding excluded before creating row ports")
+            };
+            units.insert(name.clone(), ports);
+            ports
+        };
+        self.written_units
+            .insert((row, application, field), ports.value);
+        let yes = self.push(at, Form::Boolean(true), vec![]);
+        Ok([(ports.marker, yes), (ports.coefficient, magnitude)])
+    }
+
+    pub(super) fn amount_input(&mut self, key: MemberId, raw: usize, at: &Span) -> usize {
+        match self.local_amounts.get(&key) {
+            None => raw,
+            Some(LocalAmount::Fixed(value)) => {
+                // Keep the declaration for the binding type check. The fixed
+                // expression becomes the member after validation.
+                self.arguments.push((key, *value));
+                *value
+            }
+            Some(LocalAmount::Rows(units)) => {
+                let mut parts = vec![raw];
+                for unit in units.values() {
+                    parts.extend([unit.active, unit.value]);
+                }
+                self.push(at, Form::Choose, parts)
+            }
+        }
+    }
+
+    // An alias selects a scope. A measure qualifier selects its particular
+    // table. Only the former exposes the units of nested imports.
+    fn scoped_unit_path(
+        &self,
+        scopes: &[Scope],
+        d: usize,
+        segments: &[&str],
+        path: &str,
+        at: &Span,
+    ) -> Result<UnitPath, Error> {
+        let mut target = self.unit_path(scopes, d, segments, path, at)?;
+        let name = path
+            .rsplit('.')
+            .next()
+            .expect("BUG: split has a final segment");
+        if target.measure.is_none()
+            && !self.has_unit(target.owner, name)
+            && !target
+                .members
+                .iter()
+                .any(|&(owner, label)| scopes[owner].alternatives.contains_key(&label))
+        {
+            if let Some((owner, _)) = self.bare_unit(scopes, target.owner, name, at)? {
+                target
+                    .members
+                    .extend(Self::import_path(scopes, target.owner, owner, at)?);
+                target.owner = owner;
+            }
+        }
+        Ok(target)
     }
 
     fn literal_path<'a>(
@@ -1957,7 +2435,7 @@ impl Graph {
                 measure: None,
             }
         } else {
-            self.unit_path(scopes, d, &segments, path, at)?
+            self.scoped_unit_path(scopes, d, &segments, path, at)?
         };
         Ok(Some((target, name)))
     }
@@ -2019,7 +2497,7 @@ impl Graph {
             .tables
             .get(&path.owner)?
             .iter()
-            .filter(|(_, unit)| unit.measure == *id)
+            .filter(|(name, unit)| !name.starts_with('#') && unit.measure == *id)
             .map(|(name, _)| name.as_str())
             .collect::<Vec<_>>();
         (!units.is_empty()).then(|| format!("Valid '{measure}' units are {}.", units.join(", ")))
@@ -2146,8 +2624,12 @@ impl Graph {
         at: &Span,
     ) -> Result<Option<(usize, Unit)>, Error> {
         self.bare_unit_matching(scopes, d, name, at, |a, b| {
-            matches!((&self.nodes[a].form, &self.nodes[b].form),
-                (Form::Number(a), Form::Number(b)) if same(a,b))
+            let sizes = &self.measures.constants;
+            if let (Some(a), Some(b)) = (sizes.get(&a), sizes.get(&b)) {
+                return same(a, b);
+            }
+            let products = &self.measures.display_products;
+            matches!((products.get(&a),products.get(&b)),(Some(a),Some(b)) if a.same_static_size(b))
         })
     }
 
@@ -2171,12 +2653,19 @@ impl Graph {
         {
             return bare.to_owned();
         }
-        // Equal constant sizes permit shorthand on input, but do not
-        // identify which instance an explicit display unit came from.
-        if let Ok(Some((source, resolved))) =
+        // A global declaration reached through multiple aliases still
+        // names one unit when all occurrences have the same static size.
+        // Independent instances keep their qualifiers even at equal sizes.
+        let global = scopes[owner].spec.global;
+        let candidate = if global {
+            self.bare_unit(scopes, d, bare, at)
+        } else {
             self.bare_unit_matching(scopes, d, bare, at, |_, _| false)
-        {
-            if source == owner && resolved.measure == unit.measure && resolved.label == unit.label {
+        };
+        if let Ok(Some((source, resolved))) = candidate {
+            let same_owner = source == owner
+                || (global && std::ptr::eq(scopes[source].spec, scopes[owner].spec));
+            if same_owner && resolved.measure == unit.measure && resolved.label == unit.label {
                 return bare.to_owned();
             }
         }
@@ -2272,44 +2761,64 @@ impl Graph {
     ) -> Result<usize, Error> {
         let mut segments = path.split('.').collect::<Vec<_>>();
         let name = segments.pop().expect("BUG: split has a final segment");
-        let (mut owner, mut receiver, measure) = self.unit_owner(scopes, d, &segments, path, at)?;
-        if segments.is_empty() {
-            let mut candidates = std::collections::BTreeMap::new();
-            let mut pending = vec![value];
-            let mut seen = std::collections::BTreeSet::new();
-            while let Some(i) = pending.pop() {
-                if !seen.insert(i) {
-                    continue;
-                }
-                let o = &self.nodes[i];
-                match o.form {
-                    Form::Projection((v, _)) if self.has_unit(v, name) => {
-                        candidates.insert(v, Some(o.parts[0]));
-                    }
-                    Form::Across(ref defs, _) if self.has_unit(defs[0], name) => {
-                        candidates.insert(defs[0], Some(o.parts[0]));
-                    }
-                    Form::Name((v, _)) if self.has_unit(v, name) => {
-                        candidates.insert(v, None);
-                    }
-                    Form::Additive(..) | Form::Primitive(Op::Add | Op::Sub | Op::Mul | Op::Div) => {
-                        pending.extend(&o.parts)
-                    }
-                    _ => {}
-                }
-            }
-            if candidates.len() > 1 {
-                return Err(error(at, format!("qualify ambiguous unit {name}")));
-            }
-            if let Some((v, r)) = candidates.pop_first() {
-                owner = v;
-                receiver = r;
+        // A list qualifier can select a unit only through the actual row
+        // projected by this operand. Keep the row as the receiver of the path.
+        if let (Some((&list, rest)), Form::Projection((row, _))) =
+            (segments.split_first(), &self.nodes[value].form)
+        {
+            let selected = self.nodes[value].parts[0];
+            let base = &self.nodes[selected];
+            let operand = match base.form {
+                Form::First | Form::Last => Some(base.parts[0]),
+                Form::Binder(operand) | Form::OuterBinder(operand, _) => Some(operand),
+                _ => None,
+            };
+            if operand.is_some_and(|id| {
+                matches!(self.nodes[id].form, Form::Name((owner, label))
+                    if owner == d && scopes[d].labels.get(list) == Some(&label))
+            }) {
+                let target = self.scoped_unit_path(scopes, *row, rest, path, at)?;
+                let receiver = self.unit_receiver(target.members, Some(selected), at);
+                return self.resolve_unit(scopes, target.owner, receiver, target.measure, name, at);
             }
         }
-        if segments.is_empty() && receiver.is_none() && owner == d {
+        if !segments.is_empty() {
             return self.literal_unit(scopes, d, None, path, at);
         }
-        self.resolve_unit(scopes, owner, receiver, measure, name, at)
+
+        let mut candidates = std::collections::BTreeMap::new();
+        let mut pending = vec![value];
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(i) = pending.pop() {
+            if !seen.insert(i) {
+                continue;
+            }
+            let o = &self.nodes[i];
+            match o.form {
+                Form::Projection((v, _)) if self.has_unit(v, name) => {
+                    candidates.insert(v, Some(o.parts[0]));
+                }
+                Form::Across(ref defs, _) if self.has_unit(defs[0], name) => {
+                    candidates.insert(defs[0], Some(o.parts[0]));
+                }
+                Form::Name((v, _)) if self.has_unit(v, name) => {
+                    candidates.insert(v, None);
+                }
+                Form::Additive(..) | Form::Primitive(Op::Add | Op::Sub | Op::Mul | Op::Div) => {
+                    pending.extend(&o.parts)
+                }
+                _ => {}
+            }
+        }
+        if candidates.len() > 1 {
+            return Err(error(at, format!("qualify ambiguous unit {name}")));
+        }
+        if let Some((v, r)) = candidates.pop_first() {
+            if v != d || r.is_some() {
+                return self.resolve_unit(scopes, v, r, None, name, at);
+            }
+        }
+        self.literal_unit(scopes, d, None, path, at)
     }
 
     fn has_unit(&self, d: usize, name: &str) -> bool {
@@ -2378,6 +2887,10 @@ impl Graph {
         });
         let unit = self.lookup_unit(scopes, d, member, measure, name, at)?;
         let receiver = receiver.unwrap_or_else(|| self.push(at, Form::SelfInstance(d), vec![]));
-        Ok(self.push(at, Form::NamedUnit(unit), vec![receiver]))
+        let id = self.push(at, Form::NamedUnit(unit), vec![receiver]);
+        if measure.is_some() {
+            self.measures.qualified_uses.insert(id);
+        }
+        Ok(id)
     }
 }

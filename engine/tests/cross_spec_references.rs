@@ -361,11 +361,11 @@ rule employee_summary: employee.monthly_salary
     result_names.sort();
     assert_eq!(
         result_names,
-        vec!["employee_summary", "salary_with_bonus"],
-        "Only local rules should appear in results; cross-spec dependencies \
-         (annual_salary, is_eligible_for_bonus) must be excluded"
+        vec!["employee", "employee_summary", "salary_with_bonus"]
     );
-
+    assert!(response.get("annual_salary").is_none());
+    assert!(response.get("is_eligible_for_bonus").is_none());
+    assert_eq!(response.get("employee.annual_salary").unwrap(), 60000);
     assert_eq!(response["salary_with_bonus"], 66000);
 }
 

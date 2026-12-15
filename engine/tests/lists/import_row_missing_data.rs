@@ -1,9 +1,6 @@
 //! Missing row fields read by a rule on a named `uses` template are reported in consumer keys.
 
-unavailable! { fixtures;
-use crate::lists::{data, evaluate, list, lit, load_ok, map, missing_data};
-}
-unavailable! { "Per-rule missing input enumeration";
+use crate::lists::*;
 #[test]
 fn template_row_missing_field_under_uses_is_alias_qualified() {
     let engine = load_ok(
@@ -22,13 +19,11 @@ rule names: p.first_name
     let response = evaluate(
         &engine,
         "report",
-        data(&[("p.staff", list(vec![map(&[])]))]),
+        data([("p.staff", InputValue::Rows(vec![Data::new()]))]),
     );
-    assert_eq!(missing_data(&response, "names"), vec!["p.staff.1.name"]);
-}
+    assert_eq!(present_paths(&response, "names"), vec!["p.staff.1.name"]);
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn spec_written_row_missing_field_is_named_in_each_reading_plan() {
     let engine = load_ok(
@@ -46,16 +41,14 @@ uses p: payroll
 rule pay: p.pay
 "#,
     );
-    let own = evaluate(&engine, "payroll", data(&[]));
-    assert_eq!(missing_data(&own, "pay"), vec!["staff.1.salary"]);
-    let consumer = evaluate(&engine, "report", data(&[]));
-    assert_eq!(missing_data(&consumer, "pay"), vec!["p.staff.1.salary"]);
-}
+    let own = evaluate(&engine, "payroll", Data::new());
+    assert_eq!(present_paths(&own, "pay"), vec!["staff.1.salary"]);
+    let consumer = evaluate(&engine, "report", Data::new());
+    assert_eq!(present_paths(&consumer, "pay"), vec!["p.staff.1.salary"]);
 }
 
 // A deferred binding to a rule that misses several inputs asks for all of them,
 // whether the instance read is reached, unreached, or read directly.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn deferred_binding_to_a_rule_asks_every_writer_input() {
     let engine = load_ok(
@@ -76,17 +69,22 @@ rule result: 0
 rule direct: i.total
 "#,
     );
-    let response = evaluate(&engine, "outer", data(&[]));
-    assert_eq!(missing_data(&response, "rate"), ["base", "extra"]);
-    assert_eq!(missing_data(&response, "result"), ["mode", "base", "extra"]);
-    assert_eq!(missing_data(&response, "direct"), ["base", "extra"]);
-    let response = evaluate(&engine, "outer", data(&[("mode", lit("use"))]));
-    assert_eq!(missing_data(&response, "result"), ["base", "extra"]);
-}
+    let response = evaluate(&engine, "outer", Data::new());
+    assert_eq!(present_paths(&response, "rate"), ["base", "extra"]);
+    assert_eq!(present_paths(&response, "result"), ["mode"]);
+    for key in ["mode", "base", "extra"] {
+        assert!(response["result"].needed().contains(key), "{key}");
+    }
+    assert_eq!(present_paths(&response, "direct"), ["base", "extra"]);
+    let response = evaluate(
+        &engine,
+        "outer",
+        data([("mode", InputValue::Text("use".into()))]),
+    );
+    assert_eq!(present_paths(&response, "result"), ["base", "extra"]);
 }
 
 // The same in a list row: the row owns the binding, and the writer's inputs are row keys.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn deferred_binding_in_a_list_row_asks_every_writer_input() {
     let engine = load_ok(
@@ -110,19 +108,21 @@ rule order_t: lines -> sum lines.t
 rule first_t: (lines -> first).t
 "#,
     );
-    let response = evaluate(&engine, "order", data(&[("lines", list(vec![map(&[])]))]));
+    let response = evaluate(
+        &engine,
+        "order",
+        data([("lines", InputValue::Rows(vec![Data::new()]))]),
+    );
     assert_eq!(
-        missing_data(&response, "order_t"),
+        present_paths(&response, "order_t"),
         ["lines.1.base", "lines.1.extra"]
     );
     assert_eq!(
-        missing_data(&response, "first_t"),
+        present_paths(&response, "first_t"),
         ["lines.1.base", "lines.1.extra"]
     );
-}
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn deferred_binding_on_unreached_uses_asks_the_writer_input() {
     let engine = load_ok(
@@ -141,21 +141,13 @@ rule result: 0
   unless mode is "use" then i.total
 "#,
     );
-    let response = evaluate(&engine, "outer", data(&[]));
-    let missing = missing_data(&response, "result");
-    assert!(missing.contains(&"mode".to_string()), "mode: {missing:?}");
-    assert!(
-        missing.contains(&"base".to_string()),
-        "deferred target rate needs base: {missing:?}"
-    );
-    assert!(
-        !missing.contains(&"i.x".to_string()),
-        "sealed deferred field must not be asked: {missing:?}"
-    );
-}
+    let response = evaluate(&engine, "outer", Data::new());
+    let missing = response["result"].needed();
+    assert!(missing.contains("mode"));
+    assert!(missing.contains("base"));
+    assert!(!missing.contains("i.x"));
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn template_row_missing_field_two_hops_under_uses_is_consumer_qualified() {
     let engine = load_ok(
@@ -177,8 +169,7 @@ rule names: p.first_name
     let response = evaluate(
         &engine,
         "report",
-        data(&[("p.q.staff", list(vec![map(&[])]))]),
+        data([("p.q.staff", InputValue::Rows(vec![Data::new()]))]),
     );
-    assert_eq!(missing_data(&response, "names"), vec!["p.q.staff.1.name"]);
-}
+    assert_eq!(present_paths(&response, "names"), vec!["p.q.staff.1.name"]);
 }

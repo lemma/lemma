@@ -26,7 +26,7 @@ use crate::plan::premises::{
 use crate::plan::reports::{Reason, Rejection, Report, Spot};
 use crate::plan::scope::{arguments_given, fits, name_ok};
 use crate::plan::types::{clone_ty, inst_defs, ty_wf};
-use crate::plan::typing::{least_type, Scope, Typer};
+use crate::plan::typing::{check_type, least_type, Scope, Typer};
 use crate::plan::{member_ann, size_ann, Shared};
 
 /// A report of the kind `Typing`.
@@ -397,8 +397,7 @@ fn typed_reasons(
         };
         match least_type(program, &scope, expr) {
             Some(have) => {
-                let typer = Typer::new(program, d);
-                if !typer.check(program, &have, ty) {
+                if !check_type(program, d, &have, ty) {
                     let wf = ty_wf(program, d, ty);
                     out.push(report(spot, Reason::DeclaredTypeMismatch, !wf));
                 }
@@ -553,7 +552,6 @@ pub(super) fn rows_fit(
 
 /// Some row has a size that has a type, and not the type of the sizes of the measure or one below it.
 fn size_mismatch(program: &Program, d: usize, want: &Ty, rows: &[(usize, usize)]) -> bool {
-    let typer = Typer::new(program, d);
     let scope = Scope {
         definition: d,
         binders: Vec::new(),
@@ -563,7 +561,7 @@ fn size_mismatch(program: &Program, d: usize, want: &Ty, rows: &[(usize, usize)]
     while k < rows.len() {
         let size = program.definitions[d].tables[rows[k].0].rows[rows[k].1].size;
         if let Some(have) = least_type(program, &scope, size) {
-            if !typer.check(program, &have, want) {
+            if !check_type(program, d, &have, want) {
                 found = true;
             }
         }

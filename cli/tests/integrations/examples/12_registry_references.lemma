@@ -11,7 +11,7 @@ locally, the engine would call the Registry (e.g. LemmaBase); a
 missing spec would then produce a Registry error.
 """
 
-uses lemma units
+uses lemma std
 
 uses @iso/countries alpha2 2026-01-01
 

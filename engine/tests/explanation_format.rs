@@ -760,7 +760,7 @@ rule out: 2 + 3 + 5
 }
 
 #[test]
-fn explanation_literal_sum_canonical_order() {
+fn explanation_literal_sum_keeps_source_order() {
     let answer = evaluate(
         r#"
 spec t
@@ -779,7 +779,7 @@ rule out: 5 + (1 + 3)
     assert_eq!(
         graph.to_string(),
         "out: 9
-└─ 1 + 3 + 5"
+└─ 5 + 1 + 3"
     );
 }
 
@@ -928,7 +928,7 @@ rule out: 1 + (2 + (3 - 5))
     assert_eq!(
         graph.to_string(),
         "out: 1
-└─ 3 - 5 + 1 + 2"
+└─ 1 + 2 + (3 - 5)"
     );
 }
 
@@ -977,7 +977,7 @@ rule out: 2 + (3 - 5)
     assert_eq!(
         graph.to_string(),
         "out: 0
-└─ 3 - 5 + 2"
+└─ 2 + (3 - 5)"
     );
 }
 

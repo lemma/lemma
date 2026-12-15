@@ -14,6 +14,10 @@ impl Graph {
             for (l, data) in s.spec.data.iter().enumerate() {
                 if !matches!(data.value, DataValue::Definition { .. })
                     || self.bindings.contains_key(&(d, l))
+                    || matches!(
+                        self.local_amounts.get(&(d, l)),
+                        Some(super::units::LocalAmount::Fixed(_))
+                    )
                 {
                     continue;
                 }
@@ -148,6 +152,7 @@ impl Graph {
         if self.durations.contains(&(d, l)) {
             self.durations.insert((0, label));
         }
+        self.repository_declarations.insert(name.clone(), (d, l));
         self.member(0, label, name, value);
         let read = self.push(at, Form::Name((0, label)), vec![]);
         let present = marker.map(|_| {
@@ -179,6 +184,10 @@ impl Graph {
             for (l, data) in s.spec.data.iter().enumerate() {
                 if !matches!(data.value, DataValue::Definition { .. })
                     || self.bindings.contains_key(&(d, l))
+                    || matches!(
+                        self.local_amounts.get(&(d, l)),
+                        Some(super::units::LocalAmount::Fixed(_))
+                    )
                 {
                     continue;
                 }

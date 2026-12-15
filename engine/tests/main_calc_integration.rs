@@ -7,19 +7,14 @@
 //! Rational backbone (exact): crates 3, net_per_unit 105, leftover 10,
 //! crate_gap 1, half_unit 50, discount_gap 5, rounded_ratio 2, geometry_check 0,
 //! so `3 * 105 + 10 - 1 + 50 - 5 + 2 + 0 = 371`.
-//! Inverse trig terms are checked against closed forms of pi. `sin`, `cos`, `exp` and `ln`
-//! are checked against the same `rust_decimal` functions the engine delegates to.
-
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, SourceType, ValueKind};
+//! Compare the numerical results with independent decimal functions and closed forms.
+use chrono::SubsecRound;
+#[path = "support/document.rs"]
+pub mod document;
+use document::{assert_close_decimal, tol};
+use lemma_engine::Engine;
 use rust_decimal::{Decimal, MathematicalOps};
-use std::path::PathBuf;
 use std::str::FromStr;
-use std::sync::Arc;
-
 const MAIN_CALC: &str = r#"
 repo geometry
 
@@ -154,84 +149,24 @@ fn oracle_total() -> Decimal {
         + oracle_growth()
 }
 
-fn tol(decimal_places: u32) -> Decimal {
-    Decimal::new(1, decimal_places)
-}
-
-fn assert_close_decimal(actual: Decimal, expected: Decimal, tolerance: Decimal) {
-    let diff = if actual > expected {
-        actual - expected
-    } else {
-        expected - actual
-    };
-    assert!(
-        diff <= tolerance,
-        "expected ~{expected} (±{tolerance}), got {actual} (diff {diff})"
-    );
-}
-
-fn load_main_calc() -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            SourceType::Path(Arc::new(PathBuf::from("main_calc_integration.lemma"))),
-            MAIN_CALC.to_string(),
-        )])
-        .expect("main calc fixture must plan");
-    engine
-}
-
-fn evaluate_invoice(engine: &Engine) -> lemma::Response {
-    let now = DateTimeValue::now();
-    engine
-        .evaluate(
-            Some("commerce"),
-            "invoice",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .expect("invoice must evaluate")
-}
-
-fn decimal(response: &lemma::Response, rule: &str) -> Decimal {
-    let result = response.results.get(rule).unwrap_or_else(|| {
-        panic!(
-            "rule '{rule}' missing; have {:?}",
-            response.results.keys().collect::<Vec<_>>()
-        )
-    });
-    assert!(
-        !result.vetoed,
-        "rule '{rule}' vetoed: {:?}",
-        result.veto_reason
-    );
-    let literal = result.to_literal();
-    match &literal.value {
-        ValueKind::Number(n) => ValueKind::Number(n.clone())
-            .as_decimal_magnitude()
-            .expect("BUG: number literal must have a decimal magnitude"),
-        other => panic!("rule '{rule}' is not a number: {other:?}"),
-    }
-}
-}
-unavailable! { "Formatted rule result strings";
 #[test]
 fn main_calc_cross_repo_operator_chain() {
-    let engine = load_main_calc();
-    let response = evaluate_invoice(&engine);
+    let mut engine = Engine::new();
+    engine
+        .load(("main_calc_integration.lemma", MAIN_CALC))
+        .unwrap();
+    let response = engine
+        .evaluate(
+            ("commerce", "invoice"),
+            chrono::Utc::now().trunc_subsecs(6),
+            lemma_engine::data! {},
+        )
+        .unwrap();
+    assert_eq!(response["crate_count"], 3);
+    assert_eq!(response["net_unit_price"], 105);
+    assert_eq!(response["leftover_units"], 10);
 
-    assert_eq!(decimal(&response, "crate_count"), Decimal::from(3));
-    assert_eq!(decimal(&response, "net_unit_price"), Decimal::from(105));
-    assert_eq!(decimal(&response, "leftover_units"), Decimal::from(10));
-
-    assert_close_decimal(
-        decimal(&response, "trig_blend"),
-        oracle_trig_blend(),
-        tol(24),
-    );
-    assert_close_decimal(decimal(&response, "growth"), oracle_growth(), tol(12));
-    assert_close_decimal(decimal(&response, "total"), oracle_total(), tol(12));
-}
+    assert_close_decimal(&response["trig_blend"], oracle_trig_blend(), tol(24));
+    assert_close_decimal(&response["growth"], oracle_growth(), tol(12));
+    assert_close_decimal(&response["total"], oracle_total(), tol(12));
 }

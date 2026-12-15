@@ -58,9 +58,14 @@ pub struct Typer {
     memo: Vec<Vec<(usize, Option<Ty>)>>,
 }
 
+/// Test the declared type against a known least type without allocating a type inference memo.
+pub(super) fn check_type(program: &Program, definition: usize, have: &Ty, want: &Ty) -> bool {
+    same_ty(have, want) || (ty_sub(have, want) && ty_wf(program, definition, want))
+}
+
 impl Typer {
     pub fn new(program: &Program, definition: usize) -> Typer {
-        let mut memo = Vec::new();
+        let mut memo = Vec::with_capacity(program.exprs.nodes.len());
         let mut i = 0;
         while i < program.exprs.nodes.len() {
             memo.push(Vec::new());
@@ -177,7 +182,7 @@ impl Typer {
     /// `Typed P Γ e want` for an expression of the least type `have`: `have` is `want`, or is
     /// below it and `want` is well formed (`Typed.sub`).
     pub(super) fn check(&self, program: &Program, have: &Ty, want: &Ty) -> bool {
-        same_ty(have, want) || (ty_sub(have, want) && self.wf(program, want))
+        check_type(program, self.definition, have, want)
     }
 
     /// The least element type `E` such that `Typed P Γ l (list E)` for an operand of the least

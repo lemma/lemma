@@ -1,106 +1,6 @@
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateGranularity, DateTimeValue, Engine, EvaluateDataValue, TimezoneValue, ValueKind};
-
-fn effective(y: i32, m: u32, d: u32, h: u32, min: u32, s: u32) -> DateTimeValue {
-    DateTimeValue {
-        year: y,
-        month: m,
-        day: d,
-        hour: h,
-        minute: min,
-        second: s,
-        microsecond: 0,
-        timezone: Some(TimezoneValue { offset_minutes: 0 }),
-        granularity: DateGranularity::DateTime,
-    }
-}
-
-fn effective_us(y: i32, m: u32, d: u32, h: u32, min: u32, s: u32, us: u32) -> DateTimeValue {
-    DateTimeValue {
-        year: y,
-        month: m,
-        day: d,
-        hour: h,
-        minute: min,
-        second: s,
-        microsecond: us,
-        timezone: Some(TimezoneValue { offset_minutes: 0 }),
-        granularity: DateGranularity::DateTime,
-    }
-}
-
-fn eval_bool(engine: &Engine, spec_name: &str, rule: &str, eff: &DateTimeValue) -> bool {
-    eval_bool_with_datas(engine, spec_name, rule, eff, IndexMap::new())
-}
-
-fn eval_bool_with_datas(
-    engine: &Engine,
-    spec_name: &str,
-    rule: &str,
-    eff: &DateTimeValue,
-    data: IndexMap<String, EvaluateDataValue>,
-) -> bool {
-    let response = engine
-        .evaluate(None, spec_name, Some(eff), data, None, true)
-        .unwrap();
-    let rr = response
-        .results
-        .values()
-        .find(|r| r.rule.name == rule)
-        .unwrap_or_else(|| panic!("rule '{}' not found", rule));
-    if rr.vetoed {
-        panic!(
-            "rule '{}' vetoed: {}",
-            rule,
-            rr.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
-    }
-    rr.result
-        .as_ref()
-        .expect("rule result value")
-        .boolean
-        .expect("boolean rule result")
-}
-
-fn eval_value(
-    engine: &Engine,
-    spec_name: &str,
-    rule: &str,
-    eff: &DateTimeValue,
-) -> lemma::LiteralValue {
-    let response = engine
-        .evaluate(None, spec_name, Some(eff), IndexMap::new(), None, true)
-        .unwrap();
-    let rr = response
-        .results
-        .values()
-        .find(|r| r.rule.name == rule)
-        .unwrap_or_else(|| panic!("rule '{}' not found", rule));
-    if rr.vetoed {
-        panic!(
-            "rule '{}' vetoed: {}",
-            rule,
-            rr.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
-    }
-    rr.explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("BUG: non-vetoed rule missing value")
-        .clone()
-}
-
-// =============================================================================
-// now with itself: self-referential edge cases
-// =============================================================================
-}
 #[test]
 fn now_in_past_is_always_false() {
     let mut engine = lemma_engine::Engine::new();
@@ -138,7 +38,7 @@ rule check: std.now in future
 }
 
 #[test]
-fn now_in_past_0_days_excludes_now() {
+fn now_in_past_0_days_includes_now() {
     let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
@@ -147,7 +47,7 @@ rule now: std.now
 rule check: std.now in past 0 day
     "#;
     document::plan_all(&mut engine, code).unwrap();
-    assert!(!document::boolean_with_clock(
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "check",
@@ -156,7 +56,7 @@ rule check: std.now in past 0 day
 }
 
 #[test]
-fn now_in_future_0_days_excludes_now() {
+fn now_in_future_0_days_includes_now() {
     let mut engine = lemma_engine::Engine::new();
     let code = r#"
 spec test
@@ -165,7 +65,7 @@ rule now: std.now
 rule check: std.now in future 0 day
     "#;
     document::plan_all(&mut engine, code).unwrap();
-    assert!(!document::boolean_with_clock(
+    assert!(document::boolean_with_clock(
         &engine,
         "test",
         "check",
@@ -342,10 +242,29 @@ rule is_past: past_point in past
 // veto propagation through date sugar
 // =============================================================================
 
-unavailable! { "Veto status and formatted veto reasons";
+fn assert_event_violation(code: &str, rules: &[&str]) {
+    let engine = document::load_ok(code);
+    let at = "2026-03-08T12:00:00Z";
+    let plan = engine.plan("test", at).unwrap();
+    assert_eq!(
+        plan.primitive("event_date"),
+        Some(lemma_engine::parsing::PrimitiveKind::Date)
+    );
+    let answer = plan
+        .evaluate(lemma_engine::data! {"std.now":lemma_engine::InputValue::Date(at.into())})
+        .unwrap();
+    assert!(answer["event_date"].needed().is_empty());
+    for &rule in rules {
+        let sources = answer[rule].violations();
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].path, "event_date");
+        assert_eq!(sources[0].requirement, lemma_engine::Requirement::Stated);
+        assert_eq!(sources[0].message.as_deref(), Some("no event"));
+    }
+}
+
 #[test]
-fn vetoed_date_dependency_propagates_through_in_past() {
-    let mut engine = Engine::new();
+fn past_requires_a_date_and_propagates_its_violation() {
     let code = r#"
 spec test
 uses lemma std
@@ -353,38 +272,21 @@ rule now: std.now
 rule event_date: veto "no event"
 rule check: event_date in past
 "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("pure-veto date sugar must plan");
-    let eff = effective(2026, 3, 7, 12, 0, 0);
-    let response = engine
-        .evaluate(None, "test", Some(&eff), IndexMap::new(), None, false)
-        .expect("evaluate");
-    let check = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "check")
-        .expect("check");
-    assert!(
-        check.vetoed,
-        "check must veto when event_date vetoes: {:?}",
-        check.veto_reason
-    );
-    assert!(
-        check
-            .veto_reason
-            .as_deref()
-            .is_some_and(|r| r.contains("no event")),
-        "veto reason must propagate through date sugar: {:?}",
-        check.veto_reason
-    );
-}
+    assert_event_violation(code, &["event_date", "check"]);
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
-fn vetoed_date_dependency_propagates_through_calendar_and_tolerance_sugar() {
-    let mut engine = Engine::new();
+fn future_window_alone_requires_a_date() {
+    let code = r#"spec test
+uses lemma std
+rule now: std.now
+rule event_date: veto "no event"
+rule check: event_date in future 1 day"#;
+    assert_event_violation(code, &["event_date", "check"]);
+}
+
+#[test]
+fn calendar_and_tolerance_require_a_date_and_propagate_its_violation() {
     let code = r#"
 spec test
 uses lemma std
@@ -393,33 +295,7 @@ rule event_date: veto "no event"
 rule calendar_check: event_date in past calendar week
 rule tolerance_check: event_date in past 1 day
 "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("pure-veto calendar/tolerance sugar must plan");
-    let eff = effective(2026, 3, 7, 12, 0, 0);
-    let response = engine
-        .evaluate(None, "test", Some(&eff), IndexMap::new(), None, false)
-        .expect("evaluate");
-    for name in ["calendar_check", "tolerance_check"] {
-        let rule = response
-            .results
-            .values()
-            .find(|r| r.rule.name == name)
-            .unwrap_or_else(|| panic!("{name}"));
-        assert!(
-            rule.vetoed,
-            "{name} must veto when event_date vetoes: {:?}",
-            rule.veto_reason
-        );
-        assert!(
-            rule.veto_reason
-                .as_deref()
-                .is_some_and(|r| r.contains("no event")),
-            "{name} veto reason must propagate: {:?}",
-            rule.veto_reason
-        );
-    }
-}
+    assert_event_violation(code, &["event_date", "calendar_check", "tolerance_check"]);
 }
 
 // =============================================================================
@@ -640,10 +516,8 @@ rule check: event in future
 // date sugar in complex rule chains
 // =============================================================================
 
-unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn date_sugar_result_used_in_unless() {
-    let mut engine = Engine::new();
     let code = r#"
 spec test
 uses lemma std
@@ -654,28 +528,12 @@ rule discount: 0
   unless order_date in past 3 day then 10
   unless order_date in past 3 day and amount > 50 then 20
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let eff = effective(2026, 3, 7, 12, 0, 0);
-    let lit = eval_value(&engine, "test", "discount", &eff);
-    if let ValueKind::Number(n) = &lit.value {
-        assert_eq!(
-            lemma::ValueKind::Number(n.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            rust_decimal::Decimal::from(20)
-        );
-    } else {
-        panic!("expected Number, got {:?}", lit.value);
-    }
-}
+    let answer = document::with_clock(code, "2026-03-07T12:00:00Z");
+    assert_eq!(answer["discount"], 20);
 }
 
-unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn now_arithmetic_in_rule_chain() {
-    let mut engine = Engine::new();
     let code = r#"
 spec test
 uses lemma std
@@ -683,22 +541,8 @@ rule thirty_days_ago: std.now - 30 day
 rule sixty_days_ago: std.now - 60 day
 rule window_size: sixty_days_ago...thirty_days_ago as second as number
     "#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let eff = effective(2026, 3, 7, 12, 0, 0);
-    let lit = eval_value(&engine, "test", "window_size", &eff);
-    if let ValueKind::Number(second) = &lit.value {
-        assert_eq!(
-            lemma::ValueKind::Number(second.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            rust_decimal::Decimal::from(2_592_000)
-        );
-    } else {
-        panic!("expected Number, got {:?}", lit.value);
-    }
-}
+    let answer = document::with_clock(code, "2026-03-07T12:00:00Z");
+    assert_eq!(answer["window_size"], 2_592_000);
 }
 
 // =============================================================================
@@ -748,7 +592,10 @@ uses lemma std\n\nrule current: std.now\n";
         lemma_engine::parsing::source::SourceType::Volatile,
     )
     .unwrap();
-    assert!(formatted.contains("std.now"), "got: {}", formatted);
+    assert_eq!(
+        formatted,
+        "spec test\n\nuses lemma std\n\nrule current:\n  std.now\n"
+    );
     let reparsed = lemma_engine::formatting::format_source(
         &formatted,
         lemma_engine::parsing::source::SourceType::Volatile,

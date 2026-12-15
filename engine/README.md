@@ -53,15 +53,27 @@ Use `outcome.amount()` to read a measurement in its display unit as a unit name 
 
 Inspect a plan before supplying data. `plan.primitive("band")` reports a scalar or range kind. `plan.measure_name("fee")` reports the unambiguous measure name for a result with an amount unit. `plan.bounds("band")` lists the static input limits in their declared units. For a range, inherited scalar limits become `lower` and `upper` endpoint checks. The range’s own `minimum` and `maximum` limit its width. An empty slice means there are no static limits. Unknown names, rules and limits that depend on a version selected by input return `None`.
 
-For a single request, use `engine.evaluate("annual_return", "2026-01-01", data! { "local_tax.income": 100 })?`. A named repository uses a pair such as `("regional", "annual_return")`. Use `engine.specs()` to list declarations and `plan.show()` to inspect the selected declaration.
+For a single request, use `engine.evaluate("annual_return", "2026-01-01", data! { "local_tax.income": 100 })?`. A named repository uses a pair such as `("regional", "annual_return")`. Use `engine.specs()` to list loaded declarations and `plan.show()` to inspect the selected declaration. Use `engine.specs_in("regional")` for all versions in one repository or `engine.specs_in("lemma")` for the embedded standard library.
 
 Use `engine.load(("tax.lemma", source))?` to identify a document in diagnostics. Selection accepts a Lemma date literal or a Chrono date and time with microsecond precision. `plan.effective()` returns the selection instant in UTC. `plan.show()` identifies the declaration in force at that instant.
 
 Use `answer.iter()` to visit root outcomes in declaration order. Use `answer.get(path)` for a dynamic name, an imported member such as `local_tax.net`, or a one-based row path such as `staff.2.net`. An unknown name or row returns `None`. A known member has an outcome. Its `value()` returns the typed value when present and `violations()` returns ordered sources. Both `needed()` and `explain()` compute their results on first use.
 
-The engine uses the frontend resource limits and a planning budget of 5,000 steps and five rows. The row limit applies to the request delivered to Core. Set explicit limits with `Engine::with_limits(Limits { steps: 5000, rows: 20 })`.
+The engine sizes plans automatically. Core checks the program’s execution bound and storage requirements. For lists and rows, the engine counts the elements delivered to Core and reuses the most recent plan for that size. The original plan keeps its catalog snapshot even when documents change. A hosting service can enforce its own request and source quotas before calling the engine.
 
 For typed inputs, supply a fraction as `InputValue::Fraction(1, 3)`, a percentage as `InputValue::Percent(10.into())`, or a date as `InputValue::Date("2026-03-16".into())`. A string alone supplies text. Use `data! { "payments": [100, 50] }` for scalar lists and `data! { "staff": [{"salary": 100}, {}] }` for rows. The second row can ask for its own salary. An empty `[]` supplies zero rows. Use `InputValue::List(Vec::new())` for an empty scalar list.
+
+## Describe inputs and results
+
+Call `plan.input_schema()` to generate a Draft 2020-12 JSON Schema for the selected declaration. The document includes authored branches and direct rule dependencies in `x-lemma-rules`. Its `x-lemma-effective-from` identifies the declaration's start, which can be earlier than the selection instant.
+
+For the annual return above, the input object is `{"local_tax.income":"100"}`. The bound field `federal_tax.income` is absent. Write decimals as strings, amounts as strings such as `"4.50 eur"`, booleans as JSON booleans and lists as arrays. Row fields use paths relative to their row. Recursive lists refer to reusable row definitions in `$defs`. Suggestions appear in `examples` and literal fallbacks in `default`.
+
+The schema describes a form for the selected plan. Use `outcome.needed()` for the actual inputs an individual answer still needs. A partial request can be evaluated even when it omits a field marked required in the form. Unit resolution, constraints and admission still run in the engine. A host that limits array sizes can use `plan.input_schema_with_max_items(7)` to apply that limit to every list in its document.
+
+Use `engine.load_in(repository, document)` to load a dependency bundle. Planning reports `Error::MissingRepository` when a named repository is absent. A caller that fetches bundles can report a failed fetch with `Error::Registry`, its `RegistryErrorKind` and the import location. The engine does no network I/O.
+
+The [JSON Schema](schemas/api.v1.json) and [TypeScript declarations](schemas/api.v1.d.ts) describe the serialized documents. Regenerate both with `nix develop -c cargo run -p xtask -- schema` and verify them with `nix develop -c cargo run -p xtask -- schema --check`.
 
 ## Explain an outcome
 

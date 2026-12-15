@@ -240,6 +240,59 @@ fn rejects_broken_tables_before_planning() {
 }
 
 #[test]
+fn annotation_targets_are_scoped_sparse_and_unique() {
+    use lemma_ir::ir::annotations::{SizeAnn, UnitRank};
+    let mut sparse = taxes();
+    sparse.annotations.members.remove(0);
+    sparse.annotations.members.reverse();
+    sparse
+        .load(HOST)
+        .expect("an unannotated leaf has the default tree");
+
+    let mut missing = taxes();
+    missing.annotations.members.remove(1);
+    assert!(matches!(missing.load(HOST), Err(LoadError::Rejected(_))));
+
+    let mut duplicate = taxes();
+    duplicate.annotations.members[0].definition = 2;
+    assert!(matches!(
+        duplicate.load(HOST),
+        Err(LoadError::Representation("duplicate annotation target"))
+    ));
+
+    let mut invalid = taxes();
+    invalid.annotations.members[0].root = invalid.annotations.nodes.len();
+    assert!(matches!(
+        invalid.load(HOST),
+        Err(LoadError::Representation("invalid annotation target"))
+    ));
+
+    let mut size = taxes();
+    size.annotations.sizes.push(SizeAnn {
+        definition: 1,
+        measure: 0,
+        unit: 0,
+        root: 0,
+    });
+    assert!(matches!(
+        size.load(HOST),
+        Err(LoadError::Representation("invalid annotation target"))
+    ));
+
+    let mut rank = taxes();
+    rank.annotations.unit_ranks.push(UnitRank {
+        definition: 1,
+        measure: 0,
+        unit: 0,
+        rank: 1,
+    });
+    assert!(matches!(
+        rank.load(HOST),
+        Err(LoadError::Representation("invalid annotation target"))
+    ));
+}
+
+#[test]
 fn host_policy_and_core_admission_are_both_required() {
     for host in [
         Limits {
@@ -632,6 +685,25 @@ fn a_history_marker_requires_a_boolean_default_and_a_replaceable_input() {
             ExecutionPlan::from_bytes(&bytes, bytes.len(), HOST),
             Err(CodecError::Admission(LoadError::Representation(
                 "invalid history supply marker"
+            )))
+        ));
+    }
+}
+
+#[test]
+fn written_row_selection_requires_a_matching_list_and_supply_marker() {
+    for name in ["#complete10", "#complete"] {
+        let mut art = taxes();
+        art.sources.definitions[1]
+            .members
+            .get_mut(&INCOME)
+            .expect("income")
+            .name = name.into();
+        let bytes = art.into_bytes().expect("save");
+        assert!(matches!(
+            ExecutionPlan::from_bytes(&bytes, bytes.len(), HOST),
+            Err(CodecError::Admission(LoadError::Representation(
+                "invalid written row selection"
             )))
         ));
     }

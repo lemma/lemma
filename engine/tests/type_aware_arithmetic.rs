@@ -1,43 +1,6 @@
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::Engine;
-
-fn expect_plan_error(code: &str, expected_fragment: &str) {
-    let mut engine = Engine::new();
-    let result = engine.load([(lemma::SourceType::Volatile, code.to_string())]);
-    assert!(result.is_err(), "Expected planning error");
-    let combined = result
-        .unwrap_err()
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
-    assert!(
-        combined.contains(expected_fragment),
-        "Error should contain '{}', got: {}",
-        expected_fragment,
-        combined
-    );
-}
-
-fn assert_display(response: &lemma::Response, rule: &str, expected: &str) {
-    let result = response
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule '{rule}' missing"));
-    if result.vetoed {
-        panic!(
-            "rule '{rule}' vetoed: {}",
-            result.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
-    }
-    assert_eq!(result.result().expect("result").to_string(), expected);
-}
-}
 #[test]
 fn test_money_minus_percentage_rejected() {
     let code = r#"
@@ -48,7 +11,7 @@ data discount_rate: 25%
 
 rule price_after_discount: base_price - discount_rate
 "#;
-    document::expect_plan_error(code, "scale explicitly");
+    assert_eq!(document::load_err(code), "source-1.lemma:108..134: Cannot apply '-' to number and ratio. To apply a ratio, scale explicitly with multiplication.");
 }
 
 #[test]
@@ -61,15 +24,13 @@ data markup: 10%
 
 rule price_with_markup: base + markup
 "#;
-    document::expect_plan_error(code, "scale explicitly");
+    assert_eq!(document::load_err(code), "source-1.lemma:91..104: Cannot apply '+' to number and ratio. To apply a ratio, scale explicitly with multiplication.");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn test_number_times_percentage() {
-    let mut engine = Engine::new();
-
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec test_number_times_percentage
 
 data amount: 1000
@@ -79,37 +40,22 @@ rule result: amount * rate
 rule expected: 150
 
 rule test_passes: result is expected
-"#;
-
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("test"))),
-            code.to_string(),
-        )])
-        .unwrap();
-    let now = lemma::DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "test_number_times_percentage",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap();
-
-    assert_display(&response, "result", "150");
-    assert_display(&response, "test_passes", "true");
-}
+"#,
+    )
+    .evaluate(
+        "test_number_times_percentage",
+        "2026",
+        lemma_engine::data! {},
+    )
+    .unwrap();
+    assert_eq!(a["result"].format(), Some("150"));
+    assert_eq!(a["test_passes"].format(), Some("true"));
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn test_money_minus_percentage_with_rule_reference() {
-    let mut engine = Engine::new();
-
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec test_with_rule_reference
 
 data base_price: 200
@@ -120,29 +66,12 @@ rule final_price: base_price - discount_amount
 rule expected: 150
 
 rule test_passes: final_price is expected
-"#;
-
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("test"))),
-            code.to_string(),
-        )])
-        .unwrap();
-    let now = lemma::DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "test_with_rule_reference",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .unwrap();
-
-    assert_display(&response, "discount_amount", "50");
-    assert_display(&response, "final_price", "150");
-}
+"#,
+    )
+    .evaluate("test_with_rule_reference", "2026", lemma_engine::data! {})
+    .unwrap();
+    assert_eq!(a["discount_amount"].format(), Some("50"));
+    assert_eq!(a["final_price"].format(), Some("150"));
 }
 
 #[test]
@@ -155,13 +84,14 @@ data first_discount: 20%
 
 rule after_first: original_price - first_discount
 "#;
-    document::expect_plan_error(code, "scale explicitly");
+    assert_eq!(document::load_err(code), "source-1.lemma:101..132: Cannot apply '-' to number and ratio. To apply a ratio, scale explicitly with multiplication.");
 }
 
 #[test]
 fn distinct_measure_families_cannot_compare() {
-    document::expect_plan_error(
-        r#"
+    assert_eq!(
+        document::load_err(
+            r#"
 spec mix
 data money: measure
   -> unit eur: 1
@@ -170,16 +100,16 @@ data mass: measure
 data a: 10 eur
 data b: 5 kg
 rule heavier: a > b
-"#,
-        "Cannot compare",
+"#
+        ),
+        "source-1.lemma:124..129: Cannot compare unrelated measure types a and b."
     );
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn measure_siblings_add_generalizes_to_family_root() {
-    let mut engine = Engine::new();
-    let code = r#"
+    let plan = document::load_ok(
+        r#"
 spec cash
 data money: measure
   -> unit eur: 1
@@ -188,22 +118,11 @@ data fee: money -> minimum 1 eur
 data d: deposit
 data f: fee
 rule total: d + f
-"#;
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("spec must load");
-    let mut inputs = IndexMap::new();
-    inputs.insert("d".to_string(), "100 eur".into());
-    inputs.insert("f".to_string(), "5 eur".into());
-    let response = engine
-        .evaluate(None, "cash", None, inputs, None, true)
-        .expect("evaluate");
-    let rr = response.results.get("total").expect("total");
-    assert_eq!(
-        rr.rule_type.as_str(),
-        "money",
-        "deposit + fee must generalize to family root money, got {}",
-        rr.rule_type
-    );
-}
+"#,
+    )
+    .plan("cash", "2026")
+    .unwrap();
+    assert_eq!(plan.measure_name("total"), Some("money"));
+    let a=plan.evaluate(lemma_engine::data!{"d":lemma_engine::InputValue::Amount(100.into(),"eur".into()),"f":lemma_engine::InputValue::Amount(5.into(),"eur".into())}).unwrap();
+    document::assert_amount(&a["total"], "eur", 105, 1);
 }

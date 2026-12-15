@@ -7,8 +7,6 @@
 //! forms of the same expression produce identical evaluation results for all of:
 //! value present, value missing, and operand vetoes.
 
-include!("support/unavailable.rs");
-
 #[path = "support/document.rs"]
 pub mod document;
 use lemma_engine::{data, Data, Requirement, Value};
@@ -40,52 +38,39 @@ rule r: x * 0
     assert_eq!(*result, 0);
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn multiply_measure_data_by_zero_keeps_unit() {
-    let engine = load(
-        r#"
+    let code = r#"
 spec strict_measure_multiply
 data money: measure -> unit eur: 1
 data price: money
 rule r: price * 0
-"#,
-    );
-
-    let response = run(&engine, "strict_measure_multiply", &[("price", "5 eur")]);
-    let result = rule_result(&response, "r");
-    assert!(!result.vetoed);
-    assert_eq!(
-        result.result(),
-        Some("0 eur"),
-        "the runtime multiply must keep the measure's unit"
-    );
-
-    let missing = run(&engine, "strict_measure_multiply", &[]);
-    let result = rule_result(&missing, "r");
-    assert!(result.vetoed, "price is missing: the multiply must veto");
-}
+"#;
+    let a = document::load_ok(code)
+        .evaluate(
+            "strict_measure_multiply",
+            "2026",
+            lemma_engine::data! {"price":lemma_engine::InputValue::Amount(5.into(),"eur".into())},
+        )
+        .unwrap();
+    assert_eq!(a["r"].format(), Some("0 eur"));
+    let missing = document::evaluate(code, "strict_measure_multiply");
+    assert_eq!(document::present_paths(&missing, "r"), ["price"]);
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn multiply_measure_literal_by_zero_folds_to_typed_zero() {
-    let engine = load(
+    let a = document::load_ok(
         r#"
 spec folded_measure_multiply
 data money: measure -> unit eur: 1
 data rate: 5 eur
 rule r: rate * 0
 "#,
-    );
-
-    // `rate` is bound in the spec, so the inlined literal product folds at
-    // planning time; the folded zero must keep the unit signature.
-    let response = run(&engine, "folded_measure_multiply", &[]);
-    let result = rule_result(&response, "r");
-    assert!(!result.vetoed);
-    assert_eq!(result.result(), Some("0 eur"));
-}
+    )
+    .evaluate("folded_measure_multiply", "2026", lemma_engine::data! {})
+    .unwrap();
+    assert_eq!(a["r"].format(), Some("0 eur"));
 }
 
 #[test]
@@ -226,7 +211,7 @@ fn self_doubling_rule_chain_shares_graph_cells() {
 enum Outcome {
     Result(&'static str),
     Missing(Vec<&'static str>),
-    Veto(&'static str),
+    Sources(Vec<&'static str>),
 }
 
 fn assert_outcome(
@@ -271,14 +256,29 @@ fn assert_outcome(
                 );
             }
         }
-        Outcome::Veto(reason) => {
+        Outcome::Sources(names) => {
             assert!(result.value().is_none(), "{context}: expected a violation");
+            let sources = result.violations();
             assert_eq!(
-                result.violations()[0].message.as_deref(),
-                Some(*reason),
+                sources.iter().map(|v| v.path.as_str()).collect::<Vec<_>>(),
+                *names,
                 "{context}"
             );
-            assert!(result.needed().is_empty(), "{context}");
+            for source in sources {
+                if source.path == "blocked" {
+                    assert_eq!(source.requirement, Requirement::Stated, "{context}");
+                    assert_eq!(source.message.as_deref(), Some("blocked"), "{context}");
+                } else {
+                    assert_eq!(source.requirement, Requirement::Present, "{context}");
+                }
+            }
+            for name in inputs {
+                assert_eq!(
+                    result.needed().contains(name),
+                    names.contains(name),
+                    "{context}: {name}"
+                );
+            }
         }
     }
 }
@@ -381,33 +381,31 @@ fn operand_expression(kind: OperandKind, name: &'static str) -> &'static str {
     }
 }
 
-/// Expected outcome of `first and second`, in evaluation order. A false operand
-/// decides regardless of position. Otherwise the first missing or vetoed operand in
-/// source order propagates.
-fn expected_and(
+// A deciding operand discards the other sources. Otherwise all distinct
+// sources survive in operand order, including missing inputs alongside vetoes.
+fn expected_junction(
     first: (OperandKind, &'static str),
     second: (OperandKind, &'static str),
+    deciding: OperandKind,
 ) -> Outcome {
-    let operands = [first, second];
-    if operands.iter().any(|(kind, _)| *kind == OperandKind::False) {
-        return Outcome::Result("false");
-    }
-    for (kind, _) in operands {
+    let and = deciding == OperandKind::False;
+    let mut names = Vec::new();
+    for (kind, name) in [first, second] {
+        if kind == deciding {
+            return Outcome::Result(if and { "false" } else { "true" });
+        }
         match kind {
-            OperandKind::True => {}
-            OperandKind::False => unreachable!("BUG: false operand decided above"),
-            OperandKind::Missing => {
-                let names = operands
-                    .iter()
-                    .filter(|(kind, _)| *kind == OperandKind::Missing)
-                    .map(|(_, name)| *name)
-                    .collect();
-                return Outcome::Missing(names);
-            }
-            OperandKind::Veto => return Outcome::Veto("blocked"),
+            OperandKind::Missing => names.push(name),
+            OperandKind::Veto => names.push("blocked"),
+            OperandKind::True | OperandKind::False => {}
         }
     }
-    Outcome::Result("true")
+    names.dedup();
+    if names.is_empty() {
+        Outcome::Result(if and { "true" } else { "false" })
+    } else {
+        Outcome::Sources(names)
+    }
 }
 #[test]
 fn and_is_order_independent_for_every_operand_kind_pair() {
@@ -449,43 +447,18 @@ rule backward: {} and {}
             let response = engine.evaluate("matrix", "2026", inputs).unwrap();
             assert_outcome(
                 &response["forward"],
-                &expected_and(first, second),
+                &expected_junction(first, second, OperandKind::False),
                 &["a", "b"],
                 &format!("forward {first_kind:?} and {second_kind:?}"),
             );
             assert_outcome(
                 &response["backward"],
-                &expected_and(second, first),
+                &expected_junction(second, first, OperandKind::False),
                 &["a", "b"],
                 &format!("backward {second_kind:?} and {first_kind:?}"),
             );
         }
     }
-}
-/// Expected outcome of `first or second`. A true operand decides regardless of
-/// position. Otherwise the first missing or vetoed operand in source order
-/// propagates.
-fn expected_or(first: (OperandKind, &'static str), second: (OperandKind, &'static str)) -> Outcome {
-    let operands = [first, second];
-    if operands.iter().any(|(kind, _)| *kind == OperandKind::True) {
-        return Outcome::Result("true");
-    }
-    for (kind, _) in operands {
-        match kind {
-            OperandKind::False => {}
-            OperandKind::True => unreachable!("BUG: true operand decided above"),
-            OperandKind::Missing => {
-                let names = operands
-                    .iter()
-                    .filter(|(kind, _)| *kind == OperandKind::Missing)
-                    .map(|(_, name)| *name)
-                    .collect();
-                return Outcome::Missing(names);
-            }
-            OperandKind::Veto => return Outcome::Veto("blocked"),
-        }
-    }
-    Outcome::Result("false")
 }
 #[test]
 fn or_is_order_independent_for_every_operand_kind_pair() {
@@ -527,16 +500,32 @@ rule backward: {} or {}
             let response = engine.evaluate("matrix", "2026", inputs).unwrap();
             assert_outcome(
                 &response["forward"],
-                &expected_or(first, second),
+                &expected_junction(first, second, OperandKind::True),
                 &["a", "b"],
                 &format!("forward {first_kind:?} or {second_kind:?}"),
             );
             assert_outcome(
                 &response["backward"],
-                &expected_or(second, first),
+                &expected_junction(second, first, OperandKind::True),
                 &["a", "b"],
                 &format!("backward {second_kind:?} or {first_kind:?}"),
             );
         }
     }
+}
+
+#[test]
+fn standalone_violation_has_no_declared_primitive() {
+    let engine =
+        document::load_ok("spec underwriting\nrule blocked: veto \"credit check failed\"\n");
+    let plan = engine.plan("underwriting", "2026").unwrap();
+    assert_eq!(plan.primitive("blocked"), None);
+    let response = plan.evaluate(data! {}).unwrap();
+    let result = &response["blocked"];
+    assert!(result.value().is_none());
+    assert_eq!(result.violations().len(), 1);
+    assert_eq!(
+        result.violations()[0].message.as_deref(),
+        Some("credit check failed")
+    );
 }

@@ -111,7 +111,10 @@ fn c2_duration_plus_number_rejected() {
     let code = r#"spec test
 uses lemma std
 rule value: 1 day + (2024-02-15...2024-03-15) as day as number"#;
-    document::expect_plan_error(code, "Cannot apply '+'");
+    assert_eq!(
+        document::load_planning_err(code),
+        "source-1.lemma:37..87: Cannot apply '+' to measure and number."
+    );
 }
 
 #[test]
@@ -452,7 +455,7 @@ fn j3_time_plus_calendar_rejected() {
     let code = r#"spec test
 uses lemma std
 rule total: 1 week + 1 month"#;
-    document::expect_plan_error(code, "duration and calendar");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:37..53: Cannot add unrelated measure types: measure and measure. Combining duration and calendar amounts requires a reference date.");
 }
 
 #[test]
@@ -462,7 +465,7 @@ uses lemma std
 data elapsed: std.duration
 data d: elapsed -> suggest 90 day
 rule total: d as number"#;
-    document::expect_plan_error(code, "Cannot use 'as number' on measure");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:98..109: Cannot use 'as number' on a measure without a unit. Convert to a unit first, then use 'as number'.");
 }
 
 #[test]
@@ -471,7 +474,7 @@ fn j5_calendar_ref_as_days_rejected() {
 uses lemma std
 data span: std.calendar -> suggest 6 month
 rule total: span as day as number"#;
-    document::expect_plan_error(code, "as day");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:80..91: Cannot convert 'span as day': units belong to different measure families with incompatible unit dimensions");
 }
 
 #[test]
@@ -480,8 +483,7 @@ fn j6_duration_slot_rejects_calendar() {
 uses lemma std
 data duration: std.duration
 data x: duration -> suggest 1 month"#;
-    document::expect_plan_error(code, "Unit 'month' is for calendar data");
-    document::expect_plan_error(code, "Valid 'duration' units are");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:70..88: Unit 'month' is for calendar data. suggestion type mismatch: expected a compatible measure unit. Valid 'duration' units are second, millisecond, microsecond, nanosecond, minute, hour, day, week.");
 }
 
 // =============================================================================
@@ -493,7 +495,10 @@ fn k1_duration_slot_rejects_date_range_default() {
     let code = r#"spec test
 uses lemma std
 data elapsed: duration -> suggest 2024-01-01...2024-01-02"#;
-    document::expect_plan_error(code, "duration");
+    assert_eq!(
+        document::load_planning_err(code),
+        "source-1.lemma:25..82: unknown type duration"
+    );
 }
 
 #[test]
@@ -510,7 +515,10 @@ fn k2_rejects_calendar_slot() {
     let code = r#"spec test
 uses lemma std
 data elapsed: std.calendar -> suggest 2024-01-01...2024-06-15"#;
-    document::expect_plan_error(code, "calendar");
+    assert_eq!(
+        document::load_planning_err(code),
+        "source-1.lemma:52..86: a calendar amount cannot have a range suggestion"
+    );
 }
 
 // =============================================================================
@@ -693,7 +701,7 @@ rule check: event in past 3 month"#;
 fn n1_date_minus_date_rejected() {
     let code = r#"spec test
 rule range: 2024-06-15 - 2024-01-01"#;
-    document::expect_plan_error(code, "date range");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:22..45: A duration result needs a named unit. Import 'uses lemma std' to display elapsed time, or use a date range to keep both dates.");
 }
 
 #[test]
@@ -702,7 +710,7 @@ fn n2_with_conversion_rejected() {
 uses lemma std
 data dob: 2000-01-01
 rule age: (std.now - dob) as number"#;
-    document::expect_plan_error(code, "date range");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:56..81: Cannot use 'as number' on measure values without an explicit unit. Use 'as day as number' for elapsed days or a date range for calendar periods.");
 }
 
 #[test]
@@ -711,7 +719,7 @@ fn n3_indirect_rejected() {
 data d1: date
 data d2: date
 rule range: d1 - d2"#;
-    document::expect_plan_error(code, "date range");
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:50..57: A duration result needs a named unit. Import 'uses lemma std' to display elapsed time, or use a date range to keep both dates.");
 }
 
 // =============================================================================
@@ -847,5 +855,8 @@ data start: date
 data length: std.duration
 rule bad: std.now in (start...start) + length
 "#;
-    document::expect_plan_error(code, "Right side of 'in' must be a range");
+    assert_eq!(
+        document::load_planning_err(code),
+        "source-1.lemma:96..131: Right side of 'in' must be a range"
+    );
 }

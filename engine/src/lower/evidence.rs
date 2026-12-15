@@ -10,7 +10,8 @@ use lemma_core::{
         syntax::{Direction, Elem, Meas, Op, RangeOf, Ty},
     },
     plan::types::{
-        callee, clone_elem, elem_sub, key_part_elem, key_part_of, literal_of, op_type, Literal,
+        callee, clone_elem, elem_sub, inst_defs, key_part_elem, key_part_of, literal_of, op_type,
+        union_sets, Literal,
     },
 };
 use lemma_core::{Declaration, DefinitionSource, Identity, Sources, Temporal};
@@ -57,7 +58,7 @@ fn components(deps: &[Vec<usize>], roots: impl Iterator<Item = usize>) -> Vec<us
     groups
 }
 
-pub(super) fn order(g: &Graph, scopes: &[Scope]) -> Result<Ordering, Error> {
+fn dependencies(g: &Graph, scopes: &[Scope]) -> Vec<Vec<usize>> {
     let mut dependencies: Vec<_> = g
         .nodes
         .iter()
@@ -106,14 +107,186 @@ pub(super) fn order(g: &Graph, scopes: &[Scope]) -> Result<Ordering, Error> {
     for (m, arg) in &g.arguments {
         dependencies[g.roots[m]].push(*arg);
     }
+    dependencies
+}
+
+// A bound input that names a caller member can read it at the original
+// receiver. This avoids ranking the read above unrelated arguments.
+fn project_arguments(
+    nodes: &mut [super::Occurrence],
+    roots: &BTreeMap<super::MemberId, usize>,
+    groups: &[usize],
+) -> bool {
+    let mut changed = false;
+    for id in 0..nodes.len() {
+        let Form::Projection((child, label)) = nodes[id].form else {
+            continue;
+        };
+        if groups[id] == usize::MAX
+            || !matches!(
+                nodes[roots[&(child, label)]].form,
+                Form::Given(..) | Form::Argument(_)
+            )
+        {
+            continue;
+        }
+        let receiver = &nodes[nodes[id].parts[0]];
+        let (alias, local) = match receiver.form {
+            Form::Name(m) => (m, true),
+            Form::Projection(m) => (m, false),
+            _ => continue,
+        };
+        let app = roots[&alias];
+        if groups[id] != groups[app] {
+            continue;
+        }
+        let Form::Application(owner, _, ref labels) = nodes[app].form else {
+            continue;
+        };
+        if owner != child {
+            continue;
+        }
+        let Some(index) = labels.iter().position(|&l| l == label) else {
+            continue;
+        };
+        let Form::Name(source) = nodes[nodes[app].parts[index]].form else {
+            continue;
+        };
+        if source.0 != alias.0 {
+            continue;
+        }
+        let parts = receiver.parts.clone();
+        nodes[id].form = if local {
+            Form::Name(source)
+        } else {
+            Form::Projection(source)
+        };
+        nodes[id].parts = parts;
+        changed = true;
+    }
+    changed
+}
+
+/// Keep the resolved edges, without expanding a transitive set per rule.
+#[derive(Default)]
+pub(crate) struct References {
+    pub inputs: BTreeMap<String, Vec<usize>>,
+    pub writable: std::collections::BTreeSet<(usize, usize)>,
+    pub rules: BTreeMap<String, usize>,
+    pub edges: Vec<Vec<usize>>,
+    pub users: std::sync::OnceLock<Vec<Vec<usize>>>,
+}
+
+impl References {
+    fn new(g: &Graph, scopes: &[Scope]) -> Self {
+        let edges = dependencies(g, scopes);
+        let mut refs = Self {
+            edges,
+            ..Self::default()
+        };
+        for (&(d, label), &id) in &g.roots {
+            if label < scopes[d].spec.data.len() {
+                if !matches!(g.nodes[id].form, Form::Given(..) | Form::Rows(_))
+                    || g.bindings.contains_key(&(d, label))
+                    || scopes[d]
+                        .open_fields
+                        .as_ref()
+                        .is_some_and(|open| !open.contains(&label))
+                {
+                    continue;
+                }
+                refs.writable.insert((d, label));
+                if let Some(path) = member_path(scopes, d, label) {
+                    refs.inputs.entry(path).or_default().push(id);
+                }
+            } else if d == 0 {
+                if let Some(rule) = scopes[d].spec.rules.get(label - scopes[d].spec.data.len()) {
+                    refs.rules.insert(rule.name.clone(), id);
+                }
+            }
+        }
+        refs
+    }
+
+    fn prune(&mut self, g: &Graph, results: &[Option<Emitted>], constants: &BTreeMap<usize, bool>) {
+        let edges = &mut self.edges;
+        for (i, node) in g.nodes.iter().enumerate() {
+            if !matches!(node.form, Form::Choose) {
+                continue;
+            }
+            let rest = edges[i].split_off(node.parts.len());
+            edges[i].clear();
+            let mut fallback = true;
+            for branch in node.parts[1..].rchunks_exact(2) {
+                let guard = branch[0];
+                let known = match g.nodes[guard].form {
+                    Form::Boolean(b) => Some(b),
+                    _ => results[guard]
+                        .as_ref()
+                        .and_then(|r| constants.get(&r.expr).copied()),
+                };
+                match known {
+                    Some(false) => continue,
+                    Some(true) => {
+                        edges[i].push(branch[1]);
+                        fallback = false;
+                        break;
+                    }
+                    _ => edges[i].extend_from_slice(branch),
+                }
+            }
+            if fallback {
+                edges[i].push(node.parts[0]);
+            }
+            edges[i].extend(rest);
+        }
+    }
+}
+
+pub(super) fn order(g: &mut Graph, scopes: &[Scope]) -> Result<Ordering, Error> {
+    if !g.polymorphic.is_empty() {
+        for node in &g.nodes {
+            let at = match &node.form {
+                Form::Name(member) | Form::Projection(member) => g.polymorphic.get(member),
+                Form::Across(definitions, label) => definitions
+                    .iter()
+                    .find_map(|&d| g.polymorphic.get(&(d, *label))),
+                _ => None,
+            };
+            if let Some(at) = at {
+                return Err(error(
+                    at,
+                    "a rule needs a value branch to determine its result type",
+                ));
+            }
+        }
+    }
+    let mut dependencies = dependencies(g, scopes);
+    if !g.indexes.is_empty()
+        || !g.copied_lists.is_empty()
+        || (!g.bindings.is_empty() && !g.measures.tables.is_empty())
+    {
+        let groups = components(&dependencies, g.roots.values().copied());
+        let forwarded = project_arguments(&mut g.nodes, &g.roots, &groups);
+        let rows = !g.copied_lists.is_empty() && g.specialize_rows(scopes, &groups);
+        let units = g.static_receivers(scopes, &groups);
+        let lookups = !g.indexes.is_empty() && g.split_lookups(scopes, &groups);
+        if units || rows || forwarded || lookups {
+            dependencies = self::dependencies(g, scopes);
+        }
+    }
     // Supplied amounts may name only unit rows below the input's rank.
     // Visit literal sizes first, then computed sizes and their dependencies
     // before unrelated inputs, even when no fallback mentions the unit.
     let sizes = g.measures.tables.values().flatten().map(|(_, u)| u.size);
-    let roots = sizes
+    let ordered_sizes = sizes
         .clone()
         .filter(|&i| matches!(g.nodes[i].form, Form::Number(_)))
         .chain(sizes)
+        .collect::<Vec<_>>();
+    let roots = ordered_sizes
+        .iter()
+        .copied()
         .chain(g.roots.values().copied());
     let mut recursive = BTreeMap::new();
     let mut groups = Vec::new();
@@ -123,6 +296,10 @@ pub(super) fn order(g: &Graph, scopes: &[Scope]) -> Result<Ordering, Error> {
         .any(|(d, s)| s.rows.values().any(|&r| r == d))
     {
         groups = components(&dependencies, roots.clone());
+        if project_arguments(&mut g.nodes, &g.roots, &groups) {
+            dependencies = self::dependencies(g, scopes);
+            groups = components(&dependencies, roots.clone());
+        }
         for (i, o) in g.nodes.iter().enumerate() {
             if let Form::Projection(m) = o.form {
                 let root = g.roots[&m];
@@ -137,15 +314,35 @@ pub(super) fn order(g: &Graph, scopes: &[Scope]) -> Result<Ordering, Error> {
         let sites = cycle.iter().map(|&i| g.nodes[i].at.clone()).collect();
         let participants: std::collections::BTreeSet<_> = cycle.into_iter().collect();
         let mut rules = Vec::new();
+        let mut data = Vec::new();
         for (&(definition, label), node) in &g.roots {
             if !participants.contains(node) {
                 continue;
             }
-            if let Some(path) = rule_path(scopes, definition, label) {
-                rules.push(path);
+            let label = g.about.get(&(definition, label)).copied().unwrap_or(label);
+            if let Some(path) = member_path(scopes, definition, label) {
+                if label < scopes[definition].spec.data.len() {
+                    data.push(path);
+                } else {
+                    rules.push(path);
+                }
             }
         }
-        Error::Cycle(crate::Cycle { sites, rules })
+        let context = (rules.is_empty()
+            && !data.is_empty()
+            && participants.iter().all(|&i| {
+                matches!(
+                    g.nodes[i].form,
+                    Form::Name(_) | Form::Projection(_) | Form::Given(..)
+                )
+            }))
+        .then(|| format!("Circular data reference ({})", data.join(", ")));
+        Error::Cycle(crate::Cycle {
+            sites,
+            rules,
+            data,
+            context,
+        })
     })?;
     if !recursive.is_empty() {
         nodes.sort_by_key(|&i| groups[i]);
@@ -157,18 +354,25 @@ pub(super) fn order(g: &Graph, scopes: &[Scope]) -> Result<Ordering, Error> {
     })
 }
 
-fn rule_path(scopes: &[Scope], mut definition: usize, label: usize) -> Option<String> {
+fn member_path(scopes: &[Scope], mut definition: usize, label: usize) -> Option<String> {
     let scope = &scopes[definition];
-    let rule = scope
-        .spec
-        .rules
-        .get(label.checked_sub(scope.spec.data.len())?)?;
-    let mut names = vec![rule.name.as_str()];
+    let name = if let Some(field) = scope.spec.data.get(label) {
+        field.reference.name.as_str()
+    } else {
+        scope
+            .spec
+            .rules
+            .get(label - scope.spec.data.len())?
+            .name
+            .as_str()
+    };
+    let mut names = vec![name];
     while let Some(parent) = scopes[definition].parent {
         let owner = &scopes[parent];
         let (&alias, _) = owner
             .children
             .iter()
+            .chain(&owner.rows)
             .find(|&(_, &child)| child == definition)?;
         names.push(&owner.spec.data.get(alias)?.reference.name);
         definition = parent;
@@ -186,7 +390,7 @@ pub(crate) fn dependency_order(
         .map_err(|cycle| Error::cycle(cycle.into_iter().map(span).collect()))
 }
 
-fn ordered_nodes(
+pub(super) fn ordered_nodes(
     mut dependencies: Vec<Vec<usize>>,
     roots: impl IntoIterator<Item = usize>,
 ) -> Result<Vec<usize>, Vec<usize>> {
@@ -232,11 +436,23 @@ struct Emitted {
 }
 
 impl Emitted {
+    fn type_name(&self) -> String {
+        if self.list {
+            return "list".to_owned();
+        }
+        self.primitive_kind()
+            .map_or_else(|| "spec instance".to_owned(), |kind| kind.to_string())
+    }
+
     fn primitive_kind(&self) -> Option<crate::parsing::PrimitiveKind> {
-        use crate::parsing::PrimitiveKind as Kind;
         if self.list {
             return None;
         }
+        self.element_kind()
+    }
+
+    fn element_kind(&self) -> Option<crate::parsing::PrimitiveKind> {
+        use crate::parsing::PrimitiveKind as Kind;
         let temporal = self.temporal;
         let elem = &self.elem;
         Some(match elem {
@@ -347,6 +563,27 @@ fn recursive_type(
             Form::Additive(..) | Form::Primitive(Op::Add | Op::Sub) => {
                 pending.extend(o.parts.iter().rev())
             }
+            Form::Primitive(Op::Mul | Op::Div) => {
+                // A numerical scale leaves the other operand's dimension
+                // unchanged. Follow it through factored row totals.
+                let number = |id: usize| {
+                    matches!(
+                        results[id].as_ref().map(|value| &value.elem),
+                        Some(Elem::Number)
+                    )
+                };
+                if number(o.parts[1]) {
+                    pending.push(o.parts[0]);
+                } else if matches!(o.form, Form::Primitive(Op::Mul)) && number(o.parts[0]) {
+                    pending.push(o.parts[1]);
+                }
+            }
+            Form::Given(m, Some(ref ty)) => {
+                return Ok((
+                    clone_elem(ty),
+                    temporal_type(ty, g.times.contains(&m), g.durations.contains(&m)),
+                ))
+            }
             Form::Items(ref ty) => {
                 return Ok((
                     clone_elem(ty),
@@ -357,8 +594,8 @@ fn recursive_type(
                 pending.push(o.parts[0])
             }
             Form::Append => pending.extend(&o.parts),
-            Form::Map | Form::Sum => pending.push(o.parts[1]),
-            Form::Product | Form::Primitive(Op::ToNumber | Op::TextLength) => {
+            Form::Map | Form::Sum | Form::Product => pending.push(o.parts[1]),
+            Form::Primitive(Op::ToNumber | Op::TextLength) => {
                 return Ok((Elem::Number, Temporal::Plain))
             }
             Form::All
@@ -494,6 +731,73 @@ impl Graph {
     }
 }
 
+// A projection after a choice or append must rank above the member in
+// every possible receiver. Propagate definition sets along the typed edges
+// before assigning ranks. Ordinary single-definition reads need no change.
+fn widen_projections(g: &mut Graph, order: &Ordering) -> bool {
+    let mut receivers = BTreeMap::<usize, Vec<usize>>::new();
+    let mut changed = false;
+    for &i in &order.nodes {
+        let o = &mut g.nodes[i];
+        let first = || o.parts[0];
+        let defs = match &o.form {
+            Form::Items(Elem::Inst(ds)) => ds.clone(),
+            Form::Application(d, ..) => vec![*d],
+            Form::Name(m) | Form::Projection(m) => {
+                let member = *m;
+                if matches!(o.form, Form::Projection(_)) {
+                    if let Some(ds) = receivers
+                        .get(&first())
+                        .filter(|ds| ds.len() > 1 && ds.contains(&member.0))
+                    {
+                        if ds.iter().all(|&d| g.roots.contains_key(&(d, member.1))) {
+                            o.form = Form::Across(ds.clone(), member.1);
+                            changed = true;
+                        }
+                    }
+                }
+                let Some(ds) = receivers.get(&g.roots[&member]) else {
+                    continue;
+                };
+                ds.clone()
+            }
+            Form::Choose | Form::Append => {
+                let stride = if matches!(o.form, Form::Choose) { 2 } else { 1 };
+                o.parts
+                    .iter()
+                    .step_by(stride)
+                    .filter_map(|p| receivers.get(p))
+                    .fold(Vec::new(), |set, ds| union_sets(&set, ds))
+            }
+            _ => {
+                let source = match &o.form {
+                    Form::First
+                    | Form::Last
+                    | Form::Top
+                    | Form::Sort(_)
+                    | Form::Find
+                    | Form::Lookup
+                    | Form::Filter
+                    | Form::Rows(_)
+                    | Form::Index(..) => first(),
+                    Form::Map => o.parts[1],
+                    Form::AddedItems(id) | Form::Binder(id) | Form::OuterBinder(id, _) => *id,
+                    Form::Argument(m) => g.bindings[m],
+                    _ => continue,
+                };
+                let Some(ds) = receivers.get(&source) else {
+                    continue;
+                };
+                ds.clone()
+            }
+        };
+        if !defs.is_empty() {
+            receivers.insert(i, defs);
+        }
+    }
+    changed
+}
+
 fn emit_nodes<'s>(
     scopes: &mut Vec<Scope<'s>>,
     calendar_spec: &'s crate::parsing::LemmaSpec,
@@ -503,8 +807,16 @@ fn emit_nodes<'s>(
     exprs: &mut Exprs,
     a: &mut Annotations,
 ) -> Result<Vec<Option<Emitted>>, Error> {
+    let mut ordering = order(g, scopes)?;
+    if widen_projections(g, &ordering) {
+        ordering = order(g, scopes)?;
+    }
     let mut results: Vec<Option<Emitted>> = (0..g.nodes.len()).map(|_| None).collect();
-    let ordering = order(g, scopes)?;
+    let mut arguments = BTreeMap::<_, Vec<usize>>::new();
+    for &(member, arg) in &g.arguments {
+        arguments.entry(member).or_default().push(arg);
+    }
+    let mut binding_errors = Vec::new();
     let member_roots = g
         .roots
         .values()
@@ -703,7 +1015,7 @@ fn emit_nodes<'s>(
         }
         let temporal = match o.form {
             Form::Across(ref ds, l) => get(g.roots[&(ds[0], l)]).temporal,
-            Form::Date | Form::LocalNow => Temporal::Date,
+            Form::Date | Form::LocalNow | Form::DateViolation(_) => Temporal::Date,
             Form::Time | Form::AsTime(_) => Temporal::Time,
             Form::Shift(_) | Form::Range | Form::Endpoint(_) => get(o.parts[0]).temporal,
             Form::Violation(_, raw) => get(raw).temporal,
@@ -751,6 +1063,34 @@ fn emit_nodes<'s>(
             Form::Name(m) | Form::Projection(m) => inferred.is_none() && get(g.roots[&m]).list,
             _ => false,
         };
+        let mut argument_rank = 0;
+        if let Form::Rows(member) | Form::Given(member, _) | Form::Argument(member) = o.form {
+            for &arg in g
+                .bindings
+                .get(&member)
+                .into_iter()
+                .chain(arguments.get(&member).into_iter().flatten())
+            {
+                let value = get(arg);
+                argument_rank = argument_rank.max(a.nodes[value.ann].rank);
+                let compatible = if matches!(o.form, Form::Argument(_)) {
+                    lemma_core::ir::syntax::same_elem(&value.elem, &elem)
+                } else {
+                    elem_sub(&value.elem, &elem)
+                };
+                if value.list != list || value.temporal != temporal || !compatible {
+                    let message = if matches!(o.form, Form::Argument(_)) {
+                        "incompatible argument types across applications".to_owned()
+                    } else if list {
+                        "binding does not match the list type".to_owned()
+                    } else {
+                        input_mismatch("binding", &elem, temporal)
+                    };
+                    binding_errors.push(error(&g.nodes[arg].at, message));
+                }
+            }
+        }
+
         let length = match o.form {
             Form::Across(ref ds, l) if list => ds
                 .iter()
@@ -769,7 +1109,13 @@ fn emit_nodes<'s>(
                 .max()
                 .expect("BUG: choose has a default"),
             Form::Items(_) | Form::AddedItems(_) => parts.len(),
-            Form::Rows(..) => rows.max(a.nodes[parts[0]].length),
+            Form::Rows(member) => arguments
+                .get(&member)
+                .into_iter()
+                .flatten()
+                .chain(g.bindings.get(&member))
+                .map(|&arg| a.nodes[get(arg).ann].length)
+                .fold(rows.max(a.nodes[parts[0]].length), usize::max),
             Form::Index(..) | Form::Map | Form::Filter | Form::Sort(_) | Form::Top => {
                 a.nodes[parts[0]].length
             }
@@ -824,12 +1170,33 @@ fn emit_nodes<'s>(
                     let (r, l) = at(get(g.roots[member]).ann);
                     (r, l + 1)
                 }
-                (Node::Given(..), _)
-                    if g.arguments.is_empty()
-                        && g.bindings.is_empty()
-                        && g.measures.tables.is_empty() =>
-                {
-                    (below.next().map_or(2, |id| at(id).0 + 2), 0)
+                // Applications require strict descent only into arguments
+                // bound to this member. A fallback is another strict edge.
+                (Node::Given(..), _) if g.measures.tables.is_empty() => {
+                    let fallback = below.next().map_or(0, |id| at(id).0);
+                    (argument_rank.max(fallback) + 2, 0)
+                }
+                (Node::Project(_, label, targets, _), Form::Projection(_) | Form::Across(..)) => {
+                    let target = targets
+                        .iter()
+                        .map(|&d| at(get(g.roots[&(d, *label)]).ann).0)
+                        .max()
+                        .unwrap_or(0);
+                    (target.max(at(parts[0]).0) + 2, 0)
+                }
+                (Node::Binder(_), Form::Binder(operand) | Form::OuterBinder(operand, _)) => {
+                    at(get(*operand).ann)
+                }
+                (
+                    Node::Index(_) | Node::Unique(_),
+                    Form::Index(d, fields) | Form::Unique(d, fields),
+                ) if !g.row_versions.contains_key(d) => {
+                    let key = fields
+                        .iter()
+                        .map(|&l| at(get(g.roots[&(*d, l)]).ann).0)
+                        .max()
+                        .unwrap_or(0);
+                    (key.max(at(parts[0]).0) + 2, 0)
                 }
                 (
                     Node::Given(..)
@@ -891,6 +1258,7 @@ fn emit_nodes<'s>(
             temporal,
         });
     }
+    Error::check_sources(binding_errors)?;
     for (i, root) in ordering.recursive {
         let Some(read) = &results[i] else { continue };
         let member = results[root]
@@ -907,6 +1275,12 @@ fn emit_nodes<'s>(
         }
     }
     Ok(results)
+}
+
+struct CalendarCaller<'a> {
+    definition: usize,
+    subject: &'a str,
+    sites: &'a mut BTreeMap<String, (usize, String)>,
 }
 
 struct Emission<'a> {
@@ -932,6 +1306,21 @@ impl Emission<'_> {
         use crate::parsing::{ArithmeticComputation as Arithmetic, PrimitiveKind as Kind};
         let o = &self.g.nodes[i];
         let [left, right] = o.parts.as_slice() else {
+            if let [operand] = o.parts.as_slice() {
+                let actual = self.get(*operand).type_name();
+                match op {
+                    Op::Not => {
+                        return error(
+                            &o.at,
+                            format!("not requires a boolean operand, got {actual}"),
+                        )
+                    }
+                    Op::Sqrt => {
+                        return error(&o.at, format!("sqrt requires a number, got {actual}"))
+                    }
+                    _ => (),
+                }
+            }
             return error(
                 &o.at,
                 match op {
@@ -964,17 +1353,28 @@ impl Emission<'_> {
                     }
                 }
             }
-            if item.list {
-                return String::from("list");
-            }
-            item.primitive_kind()
-                .map_or_else(|| String::from("spec instance"), |kind| kind.to_string())
+            item.type_name()
         };
         let a = self.get(*left);
         let b = self.get(*right);
         let kinds = (a.primitive_kind(), b.primitive_kind());
         let amounts = matches!(kinds, (Some(Kind::Measure), Some(Kind::Measure)));
         let operator = match op {
+            Op::Round | Op::Floor | Op::Ceil => {
+                let reason = if amounts {
+                    " of a different dimension"
+                } else {
+                    ""
+                };
+                return error(
+                    &o.at,
+                    format!(
+                        "Cannot round {} to a step of {}{reason}.",
+                        describe(*left),
+                        describe(*right)
+                    ),
+                );
+            }
             Op::Add => Arithmetic::Add,
             Op::Sub => Arithmetic::Subtract,
             Op::Mul => Arithmetic::Multiply,
@@ -1079,6 +1479,14 @@ impl Emission<'_> {
             Form::Shift(op) => (Node::Prim(*op, children), duration()),
             Form::DateCount => (Node::Prim(Op::Div, children), Elem::Number),
             Form::Date | Form::Time => (Node::Prim(Op::Mul, children), duration()),
+            Form::DateViolation(goal) => (
+                Node::Violate(*goal, children, Ty::Elem(duration())),
+                duration(),
+            ),
+            Form::BooleanViolation(goal) => (
+                Node::Violate(*goal, children, Ty::Elem(Elem::Boolean)),
+                Elem::Boolean,
+            ),
             Form::Violation(goal, raw) => {
                 let arg = get(*raw);
                 (
@@ -1220,10 +1628,20 @@ impl Emission<'_> {
                 if left.temporal != get(o.parts[1]).temporal {
                     return Err(error(&o.at, "list items must agree on date or duration"));
                 }
-                (
-                    Node::Append(children[0], children[1]),
-                    clone_elem(&left.elem),
-                )
+                let right = get(o.parts[1]);
+                let elem = match (inst_defs(&left.elem), inst_defs(&right.elem)) {
+                    (Some(a), Some(b)) if a != b => {
+                        let definitions = union_sets(&a, &b);
+                        if !definitions.iter().all(|&d| {
+                            std::ptr::eq(self.scopes[d].spec, self.scopes[definitions[0]].spec)
+                        }) {
+                            return Err(error(&o.at, "list item has the wrong type"));
+                        }
+                        Elem::Inst(definitions)
+                    }
+                    _ => clone_elem(&left.elem),
+                };
+                (Node::Append(children[0], children[1]), elem)
             }
             Form::Map => {
                 let body = get(o.parts[1]);
@@ -1234,18 +1652,6 @@ impl Emission<'_> {
             }
             Form::Argument(m) => {
                 let arg = get(g.bindings[m]);
-                for (_, other) in g.arguments.iter().filter(|(key, _)| key == m) {
-                    let candidate = get(*other);
-                    if arg.temporal != candidate.temporal
-                        || arg.list != candidate.list
-                        || !lemma_core::ir::syntax::same_elem(&arg.elem, &candidate.elem)
-                    {
-                        return Err(error(
-                            &g.nodes[*other].at,
-                            "incompatible argument types across applications",
-                        ));
-                    }
-                }
                 (Node::Given(m.1, None), clone_elem(&arg.elem))
             }
             Form::Items(_) | Form::AddedItems(_) => {
@@ -1274,22 +1680,6 @@ impl Emission<'_> {
             }
             Form::Rows(member) => {
                 let fallback = get(o.parts[0]);
-                for &arg in g.bindings.get(member).into_iter().chain(
-                    g.arguments
-                        .iter()
-                        .filter_map(|(m, id)| (m == member).then_some(id)),
-                ) {
-                    let given = get(arg);
-                    if !given.list
-                        || given.temporal != fallback.temporal
-                        || !elem_sub(&given.elem, &fallback.elem)
-                    {
-                        return Err(error(
-                            &g.nodes[arg].at,
-                            "binding does not match the list type",
-                        ));
-                    }
-                }
                 (
                     Node::Given(member.1, Some(children[0])),
                     clone_elem(&fallback.elem),
@@ -1375,8 +1765,8 @@ impl Emission<'_> {
                                     clone_elem(&body.elem),
                                 )
                             }
-                            (Form::Product, Elem::Number) => {
-                                (Node::Product(operand, arg), Elem::Number)
+                            (Form::Product, Elem::Number | Elem::Measure(Meas::Ratio)) => {
+                                (Node::Product(operand, arg), clone_elem(&body.elem))
                             }
                             (Form::Top, Elem::Number) => (Node::Top(operand, arg), item()),
                             (Form::Find, Elem::Boolean) => (Node::Find(operand, arg), item()),
@@ -1446,6 +1836,7 @@ impl Emission<'_> {
             }
             Form::Choose => {
                 let default = get(o.parts[0]);
+                let mut elem = clone_elem(&default.elem);
                 let mut branches = Vec::new();
                 for (pair, args) in o.parts[1..]
                     .chunks_exact(2)
@@ -1456,12 +1847,27 @@ impl Emission<'_> {
                     if guard.list || !matches!(guard.elem, Elem::Boolean) {
                         return Err(error(
                             &g.nodes[pair[0]].at,
-                            "unless requires a boolean condition",
+                            format!(
+                                "unless requires a boolean condition, got {}",
+                                guard.type_name()
+                            ),
                         ));
+                    }
+                    if let (Some(a), Some(b)) = (inst_defs(&elem), inst_defs(&value.elem)) {
+                        if a != b {
+                            let defs = union_sets(&a, &b);
+                            let first = &self.scopes[defs[0]];
+                            if defs.iter().all(|&d| {
+                                std::ptr::eq(first.spec, self.scopes[d].spec)
+                                    && (!default.list || self.scopes[d].fields == first.fields)
+                            }) {
+                                elem = Elem::Inst(defs);
+                            }
+                        }
                     }
                     if value.temporal != default.temporal
                         || value.list != default.list
-                        || !elem_sub(&value.elem, &default.elem)
+                        || !elem_sub(&value.elem, &elem)
                     {
                         return Err(error(
                             &g.nodes[pair[1]].at,
@@ -1473,15 +1879,25 @@ impl Emission<'_> {
                         value: args[1],
                     });
                 }
-                (
-                    Node::Choose(children[0], branches, default.ty()),
-                    clone_elem(&default.elem),
-                )
+                let result = if default.list {
+                    Ty::List(clone_elem(&elem))
+                } else {
+                    Ty::Elem(clone_elem(&elem))
+                };
+                (Node::Choose(children[0], branches, result), elem)
             }
             Form::Junction(op) => {
-                for &p in &o.parts {
+                for (index, &p) in o.parts.iter().enumerate() {
                     if get(p).list || !matches!(get(p).elem, Elem::Boolean) {
-                        return Err(error(&g.nodes[p].at, "logical operands must be boolean"));
+                        return Err(error(
+                            &g.nodes[p].at,
+                            format!(
+                                "{} requires boolean operand {}, got {}",
+                                op.keyword(),
+                                index + 1,
+                                get(p).type_name()
+                            ),
+                        ));
                     }
                 }
                 (
@@ -1512,7 +1928,7 @@ impl Emission<'_> {
                     let advice = if self.date_difference(o.parts[0]) {
                         "Cannot use 'as number' on measure values without an explicit unit. Use 'as day as number' for elapsed days or a date range for calendar periods."
                     } else {
-                        "Cannot use 'as number' on measure values without an explicit unit"
+                        "Cannot use 'as number' on a measure without a unit. Convert to a unit first, then use 'as number'."
                     };
                     return Err(error(&o.at, advice));
                 }
@@ -1590,21 +2006,6 @@ impl Emission<'_> {
                 } else {
                     get(o.parts[0]).temporal
                 };
-                for &arg in g.bindings.get(member).into_iter().chain(
-                    g.arguments
-                        .iter()
-                        .filter_map(|(m, id)| (m == member).then_some(id)),
-                ) {
-                    if get(arg).temporal != date
-                        || get(arg).list
-                        || !elem_sub(&get(arg).elem, &elem)
-                    {
-                        return Err(error(
-                            &g.nodes[arg].at,
-                            input_mismatch("binding", &elem, date),
-                        ));
-                    }
-                }
                 if o.parts
                     .iter()
                     .any(|&p| get(p).temporal != date || !elem_sub(&get(p).elem, &elem))
@@ -1632,8 +2033,9 @@ impl Emission<'_> {
         remaining: &mut usize,
         calendar_start: usize,
         names: &mut BTreeMap<usize, String>,
-        reserved: usize,
+        caller: CalendarCaller<'_>,
     ) -> Result<(usize, Vec<Span>), Error> {
+        let reserved = 2 * self.scopes[caller.definition].labels.len();
         let mut occurrences = Vec::new();
         let mut stack = vec![id];
         let mut calls = Vec::new();
@@ -1658,7 +2060,11 @@ impl Emission<'_> {
                     } else {
                         original
                     };
-                    names.insert(app, format!("#calendar{app}"));
+                    let name = format!("#calendar{}_{}", caller.definition, app);
+                    caller
+                        .sites
+                        .insert(name.clone(), (caller.definition, caller.subject.to_owned()));
+                    names.insert(app, name);
                 }
             }
             calls.push((j, rename));
@@ -1726,7 +2132,10 @@ pub(crate) fn build(
     let mut exprs = Exprs::new();
     let temporal = graph.measures.duration.is_some()
         || !graph.measures.spans.is_empty()
-        || graph.nodes.iter().any(|o| matches!(o.form, Form::Unit(_)));
+        || graph
+            .nodes
+            .iter()
+            .any(|o| matches!(o.form, Form::Unit(_) | Form::DateViolation(_)));
     let mut units = Vec::new();
     if temporal {
         for (name, scale) in [("second", 1), ("microsecond", 1_000_000)] {
@@ -1758,9 +2167,24 @@ pub(crate) fn build(
         &mut exprs,
         &mut annotations,
     )?;
+    for (key, binding) in std::mem::take(&mut graph.local_amounts) {
+        if let super::units::LocalAmount::Fixed(value) = binding {
+            graph.roots.insert(key, value);
+        }
+    }
     let mut formats = formats;
     if let Some(out) = formats.as_mut() {
+        for (input, &(definition, field)) in &graph.repository_declarations {
+            if let Some(path) = member_path(&scopes, definition, field) {
+                out.repository_declarations.insert(input.clone(), path);
+            }
+        }
+        out.choices = std::mem::take(&mut graph.choices);
+        out.references = References::new(&graph, &scopes);
         for (&name, &label) in &scopes[0].labels {
+            if graph.polymorphic.contains_key(&(0, label)) {
+                continue;
+            }
             if let Some(kind) = results[graph.roots[&(0, label)]]
                 .as_ref()
                 .and_then(Emitted::primitive_kind)
@@ -1770,6 +2194,17 @@ pub(crate) fn build(
         }
     }
     for (&key, &id) in &graph.roots {
+        if let (Some(out), Some(kind)) = (
+            formats.as_mut(),
+            results[id].as_ref().and_then(Emitted::primitive_kind),
+        ) {
+            if matches!(
+                kind,
+                crate::parsing::PrimitiveKind::Ratio | crate::parsing::PrimitiveKind::Measure
+            ) {
+                out.input_kinds.insert(key, kind);
+            }
+        }
         if let (Some(out), Some(input)) = (
             formats.as_mut(),
             results[id]
@@ -1777,6 +2212,28 @@ pub(crate) fn build(
                 .and_then(|item| item.format_input.as_ref()),
         ) {
             out.inputs.insert(key, input.clone());
+        }
+        if let (Some(out), Some(item)) = (formats.as_mut(), results[id].as_ref()) {
+            if (key.0 == 0 || out.references.writable.contains(&key))
+                && !graph.polymorphic.contains_key(&key)
+            {
+                let dimension = match &item.elem {
+                    Elem::Measure(Meas::Dimension(v))
+                    | Elem::Range(RangeOf::Measure(Meas::Dimension(v))) => v.clone(),
+                    _ => Vec::new(),
+                };
+                out.member_types.insert(
+                    key,
+                    super::display::MemberType {
+                        list: item.list,
+                        kind: item.element_kind(),
+                        dimension,
+                    },
+                );
+            }
+            if item.temporal != Temporal::Plain && matches!(item.elem, Elem::Range(_)) {
+                out.temporal_ranges.insert(key, item.temporal);
+            }
         }
         if let Some(format) = graph.formats.get(&id) {
             if let Some(out) = formats.as_mut() {
@@ -1803,7 +2260,25 @@ pub(crate) fn build(
         if boundary.is_none() && (formats.is_none() || item.list) {
             continue;
         }
-        let style = graph.dimension_format(&scopes, key.0, elem, boundary)?;
+        if let Some(out) = formats.as_mut() {
+            if let Some(path) = graph.sum_input(&scopes, id) {
+                out.sum_inputs.insert(key, path);
+            }
+        }
+        // A projected row owns its unit table. Its instance path also
+        // selects the scale when the parent has no measure declaration.
+        let owner = match graph.nodes[id].form {
+            Form::Projection((row, _))
+                if item.format_input.as_deref().is_some_and(|path| {
+                    path.iter()
+                        .any(|segment| matches!(segment, lemma_core::Segment::Position(_)))
+                }) =>
+            {
+                row
+            }
+            _ => key.0,
+        };
+        let style = graph.dimension_format(&scopes, owner, elem, boundary)?;
         if let (Some(out), Some(style)) = (formats.as_mut(), style) {
             let style = if matches!(item.elem, Elem::Range(_)) {
                 Arc::new(super::Format::Range(Some(style.clone()), Some(style)))
@@ -1813,7 +2288,8 @@ pub(crate) fn build(
             out.styles.insert(key, style);
         }
     }
-    if let Some(out) = formats {
+    if let Some(out) = formats.as_mut() {
+        out.input_metadata(&graph, &scopes);
         for (&d, units) in &graph.measures.tables {
             for (name, unit) in units {
                 if !name.starts_with('#') {
@@ -1824,12 +2300,20 @@ pub(crate) fn build(
                 }
             }
         }
+        for (&key, id) in &graph.written_units {
+            if let Some(style) = graph.formats.get(id) {
+                out.written_units.insert(key, style.clone());
+            }
+        }
         out.subjects.clone_from(&graph.about);
         out.formulas = super::formulas::Formulas::new(&scopes, &mut graph);
         for (id, result) in results.iter().enumerate() {
             if let Some(item) = result {
                 let style = graph.formats.get(&id);
-                if style.is_none() && item.format_input.is_none() {
+                if style.is_none()
+                    && item.format_input.is_none()
+                    && item.temporal == Temporal::Plain
+                {
                     continue;
                 }
                 let at = &graph.nodes[id].at;
@@ -1844,7 +2328,9 @@ pub(crate) fn build(
                 );
             }
         }
+        out.ratio_units = std::mem::take(&mut graph.measures.ratios);
         out.month = graph.measures.month;
+        out.families = std::mem::take(&mut graph.measures.families);
         out.measure_names = graph.take_measure_names();
     }
     let mut messages = std::mem::take(&mut graph.messages)
@@ -1863,6 +2349,7 @@ pub(crate) fn build(
         definitions: vec![],
     };
     let mut definitions = Vec::new();
+    let mut calendar_subjects = BTreeMap::new();
     for (d, s) in scopes.iter().enumerate() {
         let mut members = Vec::new();
         let mut src = DefinitionSource {
@@ -1920,7 +2407,12 @@ pub(crate) fn build(
                         &graph.measures.element(u.measure),
                     ))
             {
-                return Err(error(at, "expected a numeric unit size"));
+                return Err(error(
+                    at,
+                    format!(
+                        "The size of unit '{name}' must be a number or an amount of its measure"
+                    ),
+                ));
             }
             let (expr, occurrences) = Emission {
                 scopes: &scopes,
@@ -1935,7 +2427,11 @@ pub(crate) fn build(
                 &mut remaining,
                 calendar_start,
                 &mut src.applications,
-                2 * s.labels.len(),
+                CalendarCaller {
+                    definition: d,
+                    subject: &name,
+                    sites: &mut calendar_subjects,
+                },
             )?;
             own.entry(u.measure).or_default().push(UnitRow {
                 name: u.label,
@@ -2008,11 +2504,18 @@ pub(crate) fn build(
             }
             let id = graph.roots[&(d, label)];
             let result = results[id].as_ref().expect("BUG: each root was emitted");
-            let configured = label.checked_sub(s.labels.len()).filter(|l| {
-                s.templates.contains_key(l)
-                    || s.repository_rows.contains(l)
-                    || s.mapped_children.contains_key(l)
-            });
+            let configured = s.mapped_source(label);
+            let about = graph
+                .about
+                .get(&(d, label))
+                .copied()
+                .or(configured)
+                .unwrap_or(label);
+            let subject = if about == label {
+                &name
+            } else {
+                &src.members[&about].name
+            };
             let (expr, occurrences) = Emission {
                 scopes: &scopes,
                 g: &graph,
@@ -2026,16 +2529,15 @@ pub(crate) fn build(
                 &mut remaining,
                 calendar_start,
                 &mut src.applications,
-                2 * s.labels.len(),
+                CalendarCaller {
+                    definition: d,
+                    subject,
+                    sites: &mut calendar_subjects,
+                },
             )?;
             members.push(Member {
                 label,
-                about: graph
-                    .about
-                    .get(&(d, label))
-                    .copied()
-                    .or(configured)
-                    .unwrap_or(label),
+                about,
                 ty: if let Form::Index(row, fields) = &graph.nodes[id].form {
                     let parts = fields
                         .iter()
@@ -2107,6 +2609,9 @@ pub(crate) fn build(
         });
         sources.definitions.push(src);
     }
+    if let Some(out) = formats.as_mut() {
+        out.calendar_subjects = calendar_subjects;
+    }
     let program = Program {
         root: 0,
         definitions,
@@ -2124,7 +2629,8 @@ pub(crate) fn build(
     }
     .admit(limits)
     .map_err(Error::Admission)?;
-    if graph
+    let mut constants = BTreeMap::new();
+    let artifact = if graph
         .range_checks
         .iter()
         .any(|group| !group.samples.is_empty())
@@ -2136,12 +2642,17 @@ pub(crate) fn build(
         let count = source.program.exprs.nodes.len();
         let slots = source.program.exprs.slots.clone();
         let prepared = Prepared::new(source.program, source.annotations);
-        check_constants(Ctx::new(&prepared, &Default::default()), &graph, &results)?;
+        check_constants(
+            Ctx::new(&prepared, &Default::default()),
+            &graph,
+            &results,
+            &mut constants,
+        )?;
         source.program = prepared.program;
         source.annotations = prepared.annotations;
         source.program.exprs.nodes.truncate(count);
         source.program.exprs.slots = slots;
-        source.admit(limits).map_err(Error::Admission)
+        source.admit(limits).map_err(Error::Admission)?
     } else {
         let source = artifact.artifact();
         let program = &source.program;
@@ -2156,9 +2667,14 @@ pub(crate) fn build(
             },
             &graph,
             &results,
+            &mut constants,
         )?;
-        Ok(artifact)
+        artifact
+    };
+    if let Some(out) = formats {
+        out.references.prune(&graph, &results, &constants);
     }
+    Ok(artifact)
 }
 
 // A list literal or projection can run in every enclosing frame. Updating
@@ -2274,13 +2790,7 @@ fn check_ranges(
     };
     use lemma_core::math::rationals::zero;
 
-    fn greater(heap: &mut Heap, a: usize, b: usize) -> bool {
-        let Primitive::Value(v) = apply_primitive(heap, Op::Gt, &[a, b]) else {
-            unreachable!("BUG: comparing two fixed magnitudes")
-        };
-        is_bool_value(heap, v, true)
-    }
-
+    use super::keys::greater;
     for group in &graph.range_checks {
         let (d, label) = group.field;
         let root = graph.roots[&group.field];
@@ -2407,10 +2917,11 @@ fn check_constants(
     ctx: lemma_core::eval::context::Ctx,
     graph: &Graph,
     results: &[Option<Emitted>],
+    constants: &mut BTreeMap<usize, bool>,
 ) -> Result<(), Error> {
     use lemma_core::eval::{
         cells::{make_frame, make_instance},
-        heap::Heap,
+        heap::{Cell, Heap, Req},
         machine::run_place,
         outcome::{Memo, Outcome, Place},
     };
@@ -2450,23 +2961,44 @@ fn check_constants(
     check_ranges(ctx, graph, results)?;
     let mut heap = Heap::new();
     let mut memo = Memo::new();
-    let mut violates = |d, owner, expr| {
+    let mut violation = |d, owner, expr| {
         let instance = make_instance(&mut heap, d, 0, vec![]);
         let frame = make_frame(&mut heap, instance, owner);
         let place = Place { frame, expr };
         run_place(ctx, &mut heap, &mut memo, place);
-        matches!(
-            lemma_core::eval::reads::get(&memo, place)
-                .expect("BUG: evaluated constant has an outcome"),
-            Outcome::Violation(_)
-        )
+        match lemma_core::eval::reads::get(&memo, place)
+            .expect("BUG: evaluated constant has an outcome")
+        {
+            Outcome::Violation(id) => {
+                let first = heap.sources_of(id)[0];
+                let Cell::Source(_, requirement) = heap.cells[first] else {
+                    unreachable!("BUG: a violation holds source cells")
+                };
+                Some(requirement)
+            }
+            Outcome::Val(id) => {
+                if owner.is_none() {
+                    if let Cell::Bool(value) = heap.cells[id] {
+                        constants.insert(expr, value);
+                    }
+                }
+                None
+            }
+        }
     };
     for (expr, at) in checks {
-        if violates(program.root, None, expr) {
-            return Err(error(
-                at,
-                "constant expression violates an operation requirement",
-            ));
+        if let Some(requirement) = violation(program.root, None, expr) {
+            let message = match requirement {
+                Req::DivisorNotZero => "constant expression divides by zero",
+                Req::WithinExactLimit(_) => {
+                    "constant expression exceeds the exact limit of 32768 bits"
+                }
+                Req::InsideDomain(..) => "constant operand is outside the operation's domain",
+                Req::PrecisionEnough(..) => "constant expression requires more precision",
+                Req::StepPositive(_) => "constant rounding step must be positive",
+                _ => "constant expression violates an operation requirement",
+            };
+            return Err(error(at, message));
         }
     }
     // A shared subexpression needs one visit per checked member, even if
@@ -2508,7 +3040,7 @@ fn check_constants(
                 }
             }
         }
-        if fixed && violates(d, Some(checked), result.expr) {
+        if fixed && violation(d, Some(checked), result.expr).is_some() {
             return Err(error(
                 &graph.nodes[raw].at,
                 "literal fallback violates a declared requirement",

@@ -1,226 +1,137 @@
-//! Load/remove must not leave Engine in a half-committed state.
+use lemma_engine::{Data, Engine};
 
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, SourceType};
-use std::sync::Arc;
+fn loaded() -> Engine {
+    let mut engine = Engine::new();
+    engine
+        .load((
+            "dep.lemma",
+            r#"
+spec dep
+data value: 10
+rule out: value"#,
+        ))
+        .unwrap();
+    engine
+        .load((
+            "consumer.lemma",
+            r#"spec consumer
+uses d: dep
+rule total: d.value
+"#,
+        ))
+        .unwrap();
+    engine.validate().unwrap();
+    engine
 }
-unavailable! { "Resolved spec, dependency and constraint inspection";
+
 #[test]
 fn failed_load_leaves_prior_specs_and_plans_intact() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            SourceType::Volatile,
+        .load(
             r#"
 spec good
 data x: 1
 rule y: x
-"#
-            .to_string(),
-        )])
-        .expect("good load");
-
-    let now = DateTimeValue::now();
-    let before = engine
-        .evaluate(None, "good", Some(&now), IndexMap::new(), None, false)
-        .expect("good runs before");
-
-    let bad = engine.load([(
-        SourceType::Path(Arc::new(std::path::PathBuf::from("bad.lemma"))),
-        r#"
+"#,
+        )
+        .unwrap();
+    let before = engine.plan("good", "2026").unwrap();
+    let mut draft = engine.clone();
+    draft
+        .load((
+            "bad.lemma",
+            r#"
 spec consumer
 uses @missing/dep some_spec
 data x: number
 rule y: x + some_spec.value
-"#
-        .to_string(),
-    )]);
-    assert!(bad.is_err(), "load with missing dependency must fail");
-
-    let repositories = engine.specs();
-    let workspace = repositories
-        .iter()
-        .find(|r| r.repository.is_none())
-        .expect("workspace");
-    assert!(
-        workspace.specs.iter().any(|s| s.name == "good"),
-        "good must remain loaded"
-    );
-    assert!(
-        !workspace.specs.iter().any(|s| s.name == "consumer"),
-        "failed consumer must not remain in context"
-    );
-
-    let after = engine
-        .evaluate(None, "good", Some(&now), IndexMap::new(), None, false)
-        .expect("good still runs after failed load");
+"#,
+        ))
+        .unwrap();
+    let errors = draft.validate().expect_err("missing dependency");
+    assert_eq!(errors.len(), 1);
     assert_eq!(
-        before.results.keys().collect::<Vec<_>>(),
-        after.results.keys().collect::<Vec<_>>()
+        engine
+            .specs()
+            .map(|spec| spec.declaration.name.as_str())
+            .collect::<Vec<_>>(),
+        ["good"]
     );
-
-    assert!(
-        engine.show(None, "consumer", Some(&now)).is_err(),
-        "show must not serve rolled-back consumer"
+    assert!(engine.plan("consumer", "2026").is_err());
+    let saved = before.evaluate(Data::new()).unwrap();
+    let after = engine.evaluate("good", "2026", Data::new()).unwrap();
+    assert_eq!(saved["y"].format(), Some("1"));
+    assert_eq!(
+        serde_json::to_value(saved).unwrap(),
+        serde_json::to_value(after).unwrap()
     );
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn remove_rolls_back_when_replan_fails() {
-    let mut engine = Engine::new();
+    let mut engine = loaded();
+    let before = engine.plan("consumer", "2026").unwrap();
     engine
-        .load([(
-            SourceType::Volatile,
-            r#"
-spec dep
-data value: 10
-rule out: value
-
-spec consumer
-uses d: dep
-rule total: d.value
-"#
-            .to_string(),
-        )])
-        .expect("load dep + consumer");
-
-    let now = DateTimeValue::now();
-    engine
-        .evaluate(None, "consumer", Some(&now), IndexMap::new(), None, false)
-        .expect("consumer runs before remove");
-
-    let remove_result = engine.remove(None, "dep", Some(&now));
-    assert!(
-        remove_result.is_err(),
-        "removing dep must fail while consumer still uses it"
+        .remove("dep.lemma")
+        .expect_err("dependent must stay valid");
+    assert_eq!(engine.specs().count(), 2);
+    assert_eq!(
+        engine.plan("dep", "2026").unwrap().show().declaration.name,
+        "dep"
     );
-
-    let repositories = engine.specs();
-    let workspace = repositories
-        .iter()
-        .find(|r| r.repository.is_none())
-        .expect("workspace");
-    assert!(
-        workspace.specs.iter().any(|s| s.name == "dep"),
-        "dep must be restored after failed remove"
-    );
-
-    engine
-        .show(None, "dep", Some(&now))
-        .expect("dep plan still served");
-    engine
-        .evaluate(None, "consumer", Some(&now), IndexMap::new(), None, false)
-        .expect("consumer still runs after failed remove");
-}
+    for plan in [before, engine.plan("consumer", "2026").unwrap()] {
+        assert_eq!(
+            plan.evaluate(Data::new()).unwrap()["total"].format(),
+            Some("10")
+        );
+    }
 }
 
-unavailable! { "Removing or replacing loaded source documents";
 #[test]
 fn update_replaces_spec_with_dependents() {
-    let mut engine = Engine::new();
+    let mut engine = loaded();
+    let before = engine.plan("consumer", "2026").unwrap();
     engine
-        .load([(
-            SourceType::Volatile,
-            r#"
-spec dep
-data value: 10
-rule out: value
-
-spec consumer
-uses d: dep
-rule total: d.value
-"#
-            .to_string(),
-        )])
-        .expect("load dep + consumer");
-
-    let now = DateTimeValue::now();
-    engine
-        .update(
-            None,
+        .replace(
+            "dep.lemma",
             r#"
 spec dep
 data value: 20
 rule out: value
-"#
-            .to_string(),
-            SourceType::Volatile,
+"#,
         )
-        .expect("update dep while consumer depends on it");
-
-    let response = engine
-        .evaluate(None, "consumer", Some(&now), IndexMap::new(), None, false)
-        .expect("consumer runs after update");
-    let total = response
-        .results
-        .get("total")
-        .expect("total rule")
-        .result()
-        .expect("total display");
-    assert_eq!(total, "20", "consumer must see updated dep value");
-}
+        .unwrap();
+    assert_eq!(
+        engine.evaluate("consumer", "2026", Data::new()).unwrap()["total"].format(),
+        Some("20")
+    );
+    assert_eq!(
+        before.evaluate(Data::new()).unwrap()["total"].format(),
+        Some("10")
+    );
 }
 
-unavailable! { "Removing or replacing loaded source documents";
 #[test]
 fn update_rolls_back_when_new_source_invalid() {
-    let mut engine = Engine::new();
+    let mut engine = loaded();
+    let before = engine.evaluate("consumer", "2026", Data::new()).unwrap();
     engine
-        .load([(
-            SourceType::Volatile,
+        .replace(
+            "dep.lemma",
             r#"
-spec dep
-data value: 10
-rule out: value
-
-spec consumer
-uses d: dep
-rule total: d.value
-"#
-            .to_string(),
-        )])
-        .expect("load dep + consumer");
-
-    let now = DateTimeValue::now();
-    let before = engine
-        .evaluate(None, "consumer", Some(&now), IndexMap::new(), None, false)
-        .expect("consumer runs before");
-
-    let bad = engine.update(
-        None,
-        r#"
 spec dep
 uses missing: nonexistent_spec
 data value: 99
 rule out: value + missing.x
-"#
-        .to_string(),
-        SourceType::Volatile,
-    );
-    assert!(bad.is_err(), "update with broken deps must fail");
-
-    let repositories = engine.specs();
-    let workspace = repositories
-        .iter()
-        .find(|r| r.repository.is_none())
-        .expect("workspace");
-    assert!(
-        workspace.specs.iter().any(|s| s.name == "dep"),
-        "dep must remain after failed update"
-    );
-
-    let after = engine
-        .evaluate(None, "consumer", Some(&now), IndexMap::new(), None, false)
-        .expect("consumer still runs after failed update");
+"#,
+        )
+        .expect_err("invalid dependency");
+    let after = engine.evaluate("consumer", "2026", Data::new()).unwrap();
+    assert_eq!(engine.specs().count(), 2);
+    assert_eq!(after["total"].format(), Some("10"));
     assert_eq!(
-        before.results.get("total").and_then(|r| r.result()),
-        after.results.get("total").and_then(|r| r.result()),
-        "old dep value must be restored"
+        serde_json::to_value(before).unwrap(),
+        serde_json::to_value(after).unwrap()
     );
-}
 }

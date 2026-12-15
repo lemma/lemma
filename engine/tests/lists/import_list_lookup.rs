@@ -5,11 +5,7 @@
 
 use crate::document;
 
-unavailable! { fixtures;
-use crate::lists::{
-    assert_contains, data, evaluate, list, lit, load_err, load_ok, map, missing_data, value,
-    veto_reason,
-};
+use crate::lists::*;
 
 const TABLE: &str = r#"
 spec rij
@@ -34,7 +30,6 @@ rule uurloon:
 rule vast:
   2
 "#;
-}
 #[test]
 fn uses_rij_list_is_rejected() {
     let err = document::load_err(
@@ -55,98 +50,99 @@ rule bedrag:
   (tabellen.rijen -> find gekozen).bedrag
 "#,
     );
-    document::assert_contains(&err, "uses");
-    document::assert_contains(&err, "list");
-    document::assert_contains(&err, "data");
+    assert_eq!(&err, "source-1.lemma:7:17: `uses rijen: rij list` is not valid; `uses` imports one sealed item Write `uses rijen: rij` for one item, or `data rijen: rij list` for a caller-owned list, or a list-valued rule for a sealed catalog");
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn imported_source_rows_find_returns_bedrag() {
     let engine = load_ok(TABLE);
     let response = evaluate(
         &engine,
         "loon",
-        data(&[("gekozen", lit("c")), ("schaal", lit("A"))]),
+        data([
+            ("gekozen", InputValue::Text("c".into())),
+            ("schaal", InputValue::Text("A".into())),
+        ]),
     );
-    assert!(missing_data(&response, "bedrag").is_empty());
+    assert!(response["bedrag"].needed().is_empty());
     assert_eq!(value(&response, "bedrag"), "1");
     assert_eq!(value(&response, "uurloon"), "1");
     assert_eq!(value(&response, "vast"), "2");
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn imported_source_rows_find_miss_is_a_veto() {
     let engine = load_ok(TABLE);
     let response = evaluate(
         &engine,
         "loon",
-        data(&[("gekozen", lit("z")), ("schaal", lit("A"))]),
+        data([
+            ("gekozen", InputValue::Text("z".into())),
+            ("schaal", InputValue::Text("A".into())),
+        ]),
     );
-    assert!(missing_data(&response, "bedrag").is_empty());
-    assert_contains(&veto_reason(&response, "bedrag"), "No row found");
-    assert_contains(&veto_reason(&response, "uurloon"), "No row found");
+    assert!(response["bedrag"].needed().is_empty());
+    assert_requirement(&response, "bedrag", Requirement::Match);
+    assert_requirement(&response, "uurloon", Requirement::Match);
     assert_eq!(value(&response, "vast"), "2");
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_find_key_lists_only_that_key() {
     let engine = load_ok(TABLE);
-    let response = evaluate(&engine, "loon", data(&[("schaal", lit("A"))]));
-    let bedrag = response.results.get("bedrag").expect("bedrag");
-    assert!(bedrag.is_missing_data());
+    let response = evaluate(
+        &engine,
+        "loon",
+        data([("schaal", InputValue::Text("A".into()))]),
+    );
+    let bedrag = response.get("bedrag").expect("bedrag");
+    assert!(!bedrag.needed().is_empty());
     assert_eq!(
-        missing_data(&response, "bedrag"),
+        present_paths(&response, "bedrag"),
         vec!["gekozen".to_string()]
     );
-    assert!(!missing_data(&response, "bedrag")
-        .iter()
-        .any(|key| key.contains("rijen")));
-}
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn scale_that_skips_the_table_still_answers() {
     let engine = load_ok(TABLE);
-    let response = evaluate(&engine, "loon", data(&[("schaal", lit("B"))]));
-    assert!(missing_data(&response, "uurloon").is_empty());
+    let response = evaluate(
+        &engine,
+        "loon",
+        data([("schaal", InputValue::Text("B".into()))]),
+    );
+    assert!(response["uurloon"].needed().is_empty());
     assert_eq!(value(&response, "uurloon"), "2");
     assert_eq!(value(&response, "vast"), "2");
-    let bedrag = response.results.get("bedrag").expect("bedrag");
-    assert!(bedrag.is_missing_data());
+    let bedrag = response.get("bedrag").expect("bedrag");
+    assert!(!bedrag.needed().is_empty());
     assert_eq!(
-        missing_data(&response, "bedrag"),
+        present_paths(&response, "bedrag"),
         vec!["gekozen".to_string()]
     );
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn evaluate_data_replaces_imported_source_rows() {
     let engine = load_ok(TABLE);
     let response = evaluate(
         &engine,
         "loon",
-        data(&[
-            ("gekozen", lit("c")),
-            ("schaal", lit("A")),
+        data([
+            ("gekozen", InputValue::Text("c".into())),
+            ("schaal", InputValue::Text("A".into())),
             (
                 "tabellen.rijen",
-                list(vec![map(&[("sleutel", lit("c")), ("bedrag", lit("9"))])]),
+                InputValue::Rows(vec![data([
+                    ("sleutel", InputValue::Text("c".into())),
+                    ("bedrag", InputValue::Integer(9)),
+                ])]),
             ),
         ]),
     );
     assert_eq!(value(&response, "bedrag"), "9");
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn imported_list_without_rows_counts_as_zero() {
     let engine = load_ok(
@@ -166,13 +162,11 @@ rule n:
   tabellen.rijen -> count
 "#,
     );
-    let response = evaluate(&engine, "loon", data(&[]));
-    assert!(missing_data(&response, "n").is_empty());
+    let response = evaluate(&engine, "loon", Data::new());
+    assert!(response["n"].needed().is_empty());
     assert_eq!(value(&response, "n"), "0");
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unbound_row_reference_asks_the_owner_field() {
     let engine = load_ok(
@@ -195,17 +189,19 @@ rule bedrag:
   (tabellen.rijen -> find gekozen).bedrag
 "#,
     );
-    let response = evaluate(&engine, "loon", data(&[("gekozen", lit("c"))]));
-    let bedrag = response.results.get("bedrag").expect("bedrag");
-    assert!(bedrag.is_missing_data(), "{bedrag:?}");
+    let response = evaluate(
+        &engine,
+        "loon",
+        data([("gekozen", InputValue::Text("c".into()))]),
+    );
+    let bedrag = response.get("bedrag").expect("bedrag");
+    assert!(!bedrag.needed().is_empty(), "{bedrag:?}");
     assert_eq!(
-        missing_data(&response, "bedrag"),
+        present_paths(&response, "bedrag"),
         vec!["tabellen.toeslag".to_string()]
     );
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn sealed_rule_list_on_an_import_finds_the_row() {
     let engine = load_ok(
@@ -228,13 +224,15 @@ rule bedrag:
   (tabellen.rijen -> find gekozen).bedrag
 "#,
     );
-    let response = evaluate(&engine, "loon", data(&[("gekozen", lit("c"))]));
-    assert!(missing_data(&response, "bedrag").is_empty());
+    let response = evaluate(
+        &engine,
+        "loon",
+        data([("gekozen", InputValue::Text("c".into()))]),
+    );
+    assert!(response["bedrag"].needed().is_empty());
     assert_eq!(value(&response, "bedrag"), "1");
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn imported_list_find_returns_the_second_row() {
     let engine = load_ok(
@@ -257,13 +255,15 @@ rule amount:
   (sheet.rows -> find chosen).amount
 "#,
     );
-    let response = evaluate(&engine, "reader", data(&[("chosen", lit("d"))]));
-    assert!(missing_data(&response, "amount").is_empty());
+    let response = evaluate(
+        &engine,
+        "reader",
+        data([("chosen", InputValue::Text("d".into()))]),
+    );
+    assert!(response["amount"].needed().is_empty());
     assert_eq!(value(&response, "amount"), "4");
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn imported_list_find_uses_both_key_fields() {
     let engine = load_ok(
@@ -291,14 +291,15 @@ rule amount:
     let response = evaluate(
         &engine,
         "reader",
-        data(&[("group", lit("a")), ("code", lit("2"))]),
+        data([
+            ("group", InputValue::Text("a".into())),
+            ("code", InputValue::Text("2".into())),
+        ]),
     );
-    assert!(missing_data(&response, "amount").is_empty());
+    assert!(response["amount"].needed().is_empty());
     assert_eq!(value(&response, "amount"), "8");
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn omitted_imported_cell_is_the_row_field() {
     let engine = load_ok(
@@ -320,19 +321,19 @@ rule amount:
   (sheet.rows -> find chosen).amount
 "#,
     );
-    let response = evaluate(&engine, "reader", data(&[("chosen", lit("c"))]));
-    let amount = response.results.get("amount").expect("amount");
-    assert!(amount.is_missing_data(), "{amount:?}");
+    let response = evaluate(
+        &engine,
+        "reader",
+        data([("chosen", InputValue::Text("c".into()))]),
+    );
+    let amount = response.get("amount").expect("amount");
+    assert!(!amount.needed().is_empty(), "{amount:?}");
     assert_eq!(
-        missing_data(&response, "amount"),
+        present_paths(&response, "amount"),
         vec!["sheet.rows.1.amount".to_string()]
     );
 }
-}
 
-// The owner's `uses entry -> with amount: 1` seals `sheet.entry.amount` only; the
-// omitted cell is the row's own key.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn owner_seal_fills_an_omitted_imported_cell() {
     let engine = load_ok(
@@ -355,22 +356,21 @@ rule amount:
   (sheet.rows -> find chosen).amount
 "#,
     );
-    let response = evaluate(&engine, "reader", data(&[("chosen", lit("c"))]));
-    assert_eq!(
-        missing_data(&response, "amount"),
-        vec!["sheet.rows.1.amount".to_string()]
-    );
-    let filled = evaluate(
+    let response = evaluate(
         &engine,
         "reader",
-        data(&[("chosen", lit("c")), ("sheet.rows.1.amount", lit("1"))]),
+        data([("chosen", InputValue::Text("c".into()))]),
     );
-    assert!(missing_data(&filled, "amount").is_empty());
-    assert_eq!(value(&filled, "amount"), "1");
-}
+    assert!(response["amount"].needed().is_empty());
+    assert_eq!(response["amount"], 1);
+    let err = evaluate_err(
+        &engine,
+        "reader",
+        lemma_engine::data! {"chosen":"c","sheet.rows.1.amount":1},
+    );
+    assert_eq!(err.to_string(), "unknown input path sheet.rows.1.amount");
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn consumer_seal_does_not_fill_an_imported_cell() {
     let engine = load_ok(
@@ -394,17 +394,19 @@ rule amount:
   (sheet.rows -> find chosen).amount
 "#,
     );
-    let response = evaluate(&engine, "reader", data(&[("chosen", lit("c"))]));
-    let amount = response.results.get("amount").expect("amount");
-    assert!(amount.is_missing_data(), "{amount:?}");
+    let response = evaluate(
+        &engine,
+        "reader",
+        data([("chosen", InputValue::Text("c".into()))]),
+    );
+    let amount = response.get("amount").expect("amount");
+    assert!(!amount.needed().is_empty(), "{amount:?}");
     assert_eq!(
-        missing_data(&response, "amount"),
+        present_paths(&response, "amount"),
         vec!["sheet.rows.1.amount".to_string()]
     );
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn owner_seal_wins_over_the_consumer_seal() {
     let engine = load_ok(
@@ -429,16 +431,15 @@ rule amount:
   (sheet.rows -> find chosen).amount
 "#,
     );
-    let response = evaluate(&engine, "reader", data(&[("chosen", lit("c"))]));
-    assert_eq!(
-        missing_data(&response, "amount"),
-        vec!["sheet.rows.1.amount".to_string()],
-        "neither seal reaches the row"
+    let response = evaluate(
+        &engine,
+        "reader",
+        data([("chosen", InputValue::Text("c".into()))]),
     );
-}
+    assert!(response["amount"].needed().is_empty());
+    assert_eq!(response["amount"], 1);
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn supplied_imported_reference_is_the_cell_value() {
     let engine = load_ok(
@@ -464,14 +465,15 @@ rule amount:
     let response = evaluate(
         &engine,
         "reader",
-        data(&[("chosen", lit("c")), ("sheet.factor", lit("6"))]),
+        data([
+            ("chosen", InputValue::Text("c".into())),
+            ("sheet.factor", InputValue::Integer(6)),
+        ]),
     );
-    assert!(missing_data(&response, "amount").is_empty());
+    assert!(response["amount"].needed().is_empty());
     assert_eq!(value(&response, "amount"), "6");
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn imported_list_two_hops_finds_the_source_row() {
     let engine = load_ok(
@@ -496,12 +498,14 @@ rule amount:
   (sheet.inner.rows -> find chosen).amount
 "#,
     );
-    let response = evaluate(&engine, "reader", data(&[("chosen", lit("c"))]));
-    assert!(missing_data(&response, "amount").is_empty());
+    let response = evaluate(
+        &engine,
+        "reader",
+        data([("chosen", InputValue::Text("c".into()))]),
+    );
+    assert!(response["amount"].needed().is_empty());
     assert_eq!(value(&response, "amount"), "1");
 }
-}
-unavailable! { fixtures;
 const SHEET_ASSIGNED_AMOUNT: &str = r#"
 spec entry
 data code: text
@@ -522,47 +526,40 @@ data chosen: text
 rule amount:
   (sheet.rows -> find chosen).amount
 "#;
-}
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn caller_sent_sheet_rows_keep_sheets_assigned_amount() {
     let engine = load_ok(SHEET_ASSIGNED_AMOUNT);
     let response = evaluate(
         &engine,
         "reader",
-        data(&[
-            ("chosen", lit("d")),
-            ("sheet.rows", list(vec![map(&[("code", lit("d"))])])),
-        ]),
-    );
-    assert_eq!(
-        missing_data(&response, "amount"),
-        vec!["sheet.rows.1.amount".to_string()],
-        "the sheet's `uses entry` literal is not a row default"
-    );
-}
-}
-
-unavailable! { "Per-rule missing input enumeration";
-#[test]
-fn caller_sent_sheet_rows_cannot_supply_sheets_assigned_amount() {
-    let engine = load_ok(SHEET_ASSIGNED_AMOUNT);
-    let response = evaluate(
-        &engine,
-        "reader",
-        data(&[
-            ("chosen", lit("d")),
+        data([
+            ("chosen", InputValue::Text("d".into())),
             (
                 "sheet.rows",
-                list(vec![map(&[("code", lit("d")), ("amount", lit("5"))])]),
+                InputValue::Rows(vec![data([("code", InputValue::Text("d".into()))])]),
             ),
         ]),
     );
-    assert!(missing_data(&response, "amount").is_empty());
-    assert_eq!(
-        value(&response, "amount"),
-        "5",
-        "a caller row's `amount` is its own cell, not the sheet's sealed instance field"
-    );
+    assert!(response["amount"].needed().is_empty());
+    assert_eq!(response["amount"], 1);
 }
+
+#[test]
+fn caller_sent_sheet_rows_cannot_supply_sheets_assigned_amount() {
+    let engine = load_ok(SHEET_ASSIGNED_AMOUNT);
+    let err = evaluate_err(
+        &engine,
+        "reader",
+        data([
+            ("chosen", InputValue::Text("d".into())),
+            (
+                "sheet.rows",
+                InputValue::Rows(vec![data([
+                    ("code", InputValue::Text("d".into())),
+                    ("amount", InputValue::Integer(5)),
+                ])]),
+            ),
+        ]),
+    );
+    assert_eq!(err.to_string(), "unknown input path sheet.rows.1.amount");
 }

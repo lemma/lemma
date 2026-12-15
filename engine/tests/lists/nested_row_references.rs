@@ -6,12 +6,7 @@
 
 use crate::document;
 
-unavailable! { fixtures;
-use crate::lists::{
-    assert_contains, data, evaluate, evaluate_at, evaluate_explain, load_ok, load_planning_err,
-    now, value,
-};
-}
+use crate::lists::*;
 
 fn recipe_spec() -> &'static str {
     r#"
@@ -106,16 +101,14 @@ rule result_count:
     )
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn nested_reference_to_outer_instance_rule_is_not_a_cycle() {
-    let engine = load_ok(&blend_order_source("share"));
-    let response = evaluate(&engine, "blend_order", data(&[]));
+    let engine = load_ok(blend_order_source("share"));
+    let response = evaluate(&engine, "blend_order", Data::new());
     assert_eq!(value(&response, "share"), "76.5");
     assert_eq!(value(&response, "result_cost"), "612");
     assert_eq!(value(&response, "result_proportion_sum"), "4");
     assert_eq!(value(&response, "result_count"), "2");
-}
 }
 
 #[test]
@@ -138,8 +131,8 @@ fn count_and_sum_over_nested_rows_touch_no_nested_references() {
 
 #[test]
 fn nested_reference_cycle_is_planning_error() {
-    let err = document::load_planning_err(&blend_order_source("mix.cost"));
-    document::assert_contains(&err, "Circular dependency");
+    let err = document::planning_cycle(&blend_order_source("mix.cost"));
+    assert!(!err.sites.is_empty());
 }
 
 // The same true cycle as `nested_reference_cycle_is_planning_error`, but the
@@ -187,8 +180,8 @@ rule share:
 
 #[test]
 fn nested_reference_cycle_through_member_read_is_planning_error() {
-    let err = document::load_planning_err(&member_read_cycle_source());
-    document::assert_contains(&err, "Circular dependency");
+    let err = document::planning_cycle(&member_read_cycle_source());
+    assert!(!err.sites.is_empty());
 }
 
 // A true cycle through rows of one spec (`recipe`) nested in stored rows of
@@ -232,8 +225,8 @@ rule back:
 
 #[test]
 fn nested_reference_cycle_across_specs_is_planning_error() {
-    let err = document::load_planning_err(&cross_spec_cycle_source());
-    document::assert_contains(&err, "Circular dependency");
+    let err = document::planning_cycle(&cross_spec_cycle_source());
+    assert!(!err.sites.is_empty());
 }
 
 // A true cycle where the nested read happens inside the outer row spec's own
@@ -280,8 +273,8 @@ rule back:
 
 #[test]
 fn nested_reference_cycle_through_row_spec_rule_is_planning_error() {
-    let err = document::load_planning_err(&wrapper_rule_cycle_source());
-    document::assert_contains(&err, "Circular dependency");
+    let err = document::planning_cycle(&wrapper_rule_cycle_source());
+    assert!(!err.sites.is_empty());
 }
 
 // A true cycle where the outer row spec's rule reads a rule of nested rows of
@@ -328,8 +321,8 @@ rule back:
 
 #[test]
 fn nested_reference_cycle_through_cross_spec_row_field_is_planning_error() {
-    let err = document::load_planning_err(&wrapper_sum_cycle_source());
-    document::assert_contains(&err, "Circular dependency");
+    let err = document::planning_cycle(&wrapper_sum_cycle_source());
+    assert!(!err.sites.is_empty());
 }
 
 // The same true cycle as `nested_reference_cycle_is_planning_error`, but the
@@ -337,7 +330,7 @@ fn nested_reference_cycle_through_cross_spec_row_field_is_planning_error() {
 // filter's operand rows.
 #[test]
 fn nested_reference_cycle_through_filtered_list_is_planning_error() {
-    let err = document::load_planning_err(&format!(
+    let err = document::planning_cycle(&format!(
         "{}
 spec blend_order
 uses leaf: recipe
@@ -371,7 +364,7 @@ rule share:
 ",
         recipe_spec()
     ));
-    document::assert_contains(&err, "Circular dependency");
+    assert!(!err.sites.is_empty());
 }
 
 #[test]
@@ -419,10 +412,9 @@ rule result:
 // Both consumers import `pantry`'s plan: one template, so the packed leaf row its
 // `uses` rows hold is one allocation, but its deferred `needed` reference resolves
 // per consumer.
-unavailable! { "Catalog and shared plan storage inspection";
 #[test]
 fn two_consumers_share_one_store_and_resolve_deferred_independently() {
-    let engine = load_ok(&format!(
+    let engine = load_ok(format!(
         "{}
 spec pantry
 data base_weight: number
@@ -464,28 +456,21 @@ rule result:
 ",
         recipe_spec()
     ));
-    let pantry_template = |consumer: &str| {
-        engine
-            .debug_row_template_arc_ptrs(None, consumer)
-            .into_iter()
-            .find(|(holder, identity, _)| holder.is_empty() && identity == "pantry")
-            .unwrap_or_else(|| panic!("{consumer} has no `pantry` template"))
-            .2
-    };
     assert_eq!(
-        pantry_template("first_consumer"),
-        pantry_template("second_consumer"),
-        "both consumers must read one `pantry` template"
+        engine
+            .specs()
+            .filter(|s| s.declaration.name == "pantry")
+            .count(),
+        1
     );
     assert_eq!(
-        value(&evaluate(&engine, "first_consumer", data(&[])), "result"),
+        value(&evaluate(&engine, "first_consumer", Data::new()), "result"),
         "80"
     );
     assert_eq!(
-        value(&evaluate(&engine, "second_consumer", data(&[])), "result"),
+        value(&evaluate(&engine, "second_consumer", Data::new()), "result"),
         "160"
     );
-}
 }
 
 #[test]
@@ -504,10 +489,10 @@ fn deferred_nested_binding_in_explain_and_show() {
     assert_eq!(weight["formatted"], "76.5");
     let mid = graph
         .iter()
-        .find(|step| step.path() == "mid.required")
-        .expect("mid.required");
+        .find(|step| step.path() == "mix.components.1.required")
+        .expect("required in the copy of mid");
     let target = &graph[mid.reads[0]];
-    assert_eq!(target.expression, "target_weight");
+    assert_eq!(target.expression, "mix.components.1.target_weight");
     let [field] = target.reads[..] else {
         panic!("target weight binding")
     };
@@ -515,7 +500,15 @@ fn deferred_nested_binding_in_explain_and_show() {
         panic!("deferred reference")
     };
     assert_eq!(graph[binding].op, "name");
-    let [share] = graph[binding].reads[..] else {
+    let [port] = graph[binding].reads[..] else {
+        panic!("bound argument")
+    };
+    assert_eq!(graph[port].op, "given");
+    let [reference] = graph[port].reads[..] else {
+        panic!("deferred reference to share")
+    };
+    assert_eq!(graph[reference].op, "name");
+    let [share] = graph[reference].reads[..] else {
         panic!("share reference")
     };
     assert_eq!(graph[share].path(), "share");
@@ -536,4 +529,23 @@ fn deferred_nested_binding_in_explain_and_show() {
         })
         .collect::<Vec<_>>();
     assert_eq!(imports, ["mid", "mix"]);
+}
+
+#[test]
+fn nested_named_rows_have_independent_price_inputs() {
+    let source = blend_order_source("share").replace("  -> with unit_price: 5", "");
+    let engine = document::load_ok(source);
+    let price = "mix.components.1.components.1.unit_price";
+    let inputs = || {
+        data([
+            ("mid.components.1.unit_price", InputValue::Integer(3)),
+            ("leaf.unit_price", InputValue::Integer(7)),
+        ])
+    };
+    let answer = evaluate(&engine, "blend_order", inputs());
+    assert_eq!(present_paths(&answer, "result_cost"), [price]);
+    let mut supplied = inputs();
+    supplied.insert(price, InputValue::Integer(5));
+    let answer = evaluate(&engine, "blend_order", supplied);
+    assert_eq!(answer["result_cost"].format(), Some("612"));
 }

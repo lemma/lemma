@@ -1,66 +1,7 @@
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{format_source, DateTimeValue, Engine, EvaluateDataValue, RuleResult, SourceType};
-use serde_json::Value;
-
 const SMALL_STACK: usize = 256 * 1024;
 
-fn load(source: &str) -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, source.to_string())])
-        .expect("spec must load");
-    engine
-}
-
-fn load_error(source: &str) -> String {
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, source.to_string())])
-        .expect_err("spec must fail to load")
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn evaluate(engine: &Engine, spec: &str, inputs: &[(&str, EvaluateDataValue)]) -> lemma::Response {
-    evaluate_explained(engine, spec, inputs, false)
-}
-
-fn evaluate_explained(
-    engine: &Engine,
-    spec: &str,
-    inputs: &[(&str, EvaluateDataValue)],
-    explain: bool,
-) -> lemma::Response {
-    let data = inputs
-        .iter()
-        .map(|(name, value)| ((*name).to_string(), value.clone()))
-        .collect::<IndexMap<_, _>>();
-    engine
-        .evaluate(None, spec, Some(&DateTimeValue::now()), data, None, explain)
-        .expect("evaluation must succeed")
-}
-
-fn rule<'a>(response: &'a lemma::Response, name: &str) -> &'a RuleResult {
-    response
-        .results
-        .get(name)
-        .unwrap_or_else(|| panic!("rule '{name}' must be present"))
-}
-
-fn result<'a>(response: &'a lemma::Response, name: &str) -> &'a str {
-    let rule = rule(response, name);
-    assert!(!rule.vetoed, "{name} unexpectedly vetoed: {rule:?}");
-    rule.result()
-        .unwrap_or_else(|| panic!("rule '{name}' must have a result"))
-}
-}
 #[test]
 fn global_or_truth_veto_and_precedence_semantics() {
     let engine = document::load_ok(
@@ -133,10 +74,9 @@ rule grouped_or: (false or true) and false
     );
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn global_or_absorbs_or_propagates_missing_data_in_both_orders() {
-    let engine = load(
+    let a = document::evaluate(
         r#"
 spec logical_or_missing
 data missing_flag: boolean
@@ -146,31 +86,20 @@ rule false_expensive: false or expensive
 rule missing_true: missing_flag or true
 rule missing_false: missing_flag or false
 "#,
+        "logical_or_missing",
     );
-    let response = evaluate(&engine, "logical_or_missing", &[]);
-
-    assert_eq!(result(&response, "true_expensive"), "true");
-    assert!(
-        rule(&response, "true_expensive").missing_data().is_empty(),
-        "absorbed operand must not remain live"
-    );
-    assert_eq!(result(&response, "missing_true"), "true");
-    assert!(
-        rule(&response, "missing_true").missing_data().is_empty(),
-        "later true must absorb earlier missing data"
-    );
-
-    assert!(rule(&response, "false_expensive").is_missing_data());
+    for rule in ["true_expensive", "missing_true"] {
+        assert_eq!(a[rule].format(), Some("true"));
+        assert!(document::present_paths(&a, rule).is_empty());
+    }
     assert_eq!(
-        rule(&response, "false_expensive").missing_data(),
-        &["expensive"]
+        document::present_paths(&a, "false_expensive"),
+        ["expensive"]
     );
-    assert!(rule(&response, "missing_false").is_missing_data());
     assert_eq!(
-        rule(&response, "missing_false").missing_data(),
-        &["missing_flag"]
+        document::present_paths(&a, "missing_false"),
+        ["missing_flag"]
     );
-}
 }
 
 #[test]
@@ -258,13 +187,17 @@ rule accepted:
     let response = engine
         .evaluate("applications", "2026", lemma_engine::data! {})
         .unwrap();
-    assert_eq!(
-        response["accepted"]
-            .violations()
-            .first()
-            .and_then(|v| v.message.as_deref()),
-        Some("blocked applicant")
-    );
+    // A successful any is decisive even if a later row has no value.
+    assert!(matches!(
+        response["accepted"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+    assert!(response["accepted"].violations().is_empty());
+    let blocked = response.get("applicants.2.eligible").unwrap();
+    let failures = blocked.violations();
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].path, "applicants.2.eligible");
+    assert_eq!(failures[0].message.as_deref(), Some("blocked applicant"));
 }
 
 #[test]
@@ -331,7 +264,7 @@ rule bad:
 #[test]
 fn value_list_rejects_instance_predicate_form() {
     for predicate in ["where(amount > 5)", "where(amount > 5 or amount is 3)"] {
-        let error = document::load_err(format!(
+        let code = format!(
             r#"
 spec predicates
 data amount: number
@@ -340,18 +273,21 @@ data fares: number list
 rule bad:
   fares -> {predicate}
 "#
-        ));
-        assert!(
-            error.contains("not a field expression"),
-            "{predicate}: expected value-list form error, got: {error}"
         );
+        let error = document::plan_all(&mut lemma_engine::Engine::new(), code.as_str())
+            .expect_err("wrong predicate form");
+        let lemma_engine::Error::Source { at, message } = error else {
+            panic!("{error:?}")
+        };
+        assert_eq!(message, "expected a list of instances");
+        assert_eq!(&code[at.start..at.end], "fares");
     }
 }
 
 #[test]
 fn instance_list_rejects_value_predicate_form() {
-    for predicate in ["where(> 5)", "where(> 5 or is 3)"] {
-        let error = document::load_err(format!(
+    for (predicate, expected) in [("where(> 5)", "> 5"), ("where(> 5 or is 3)", "is 3")] {
+        let code = format!(
             r#"
 spec employee
 data salary: number
@@ -362,11 +298,14 @@ data staff: employee list
 rule bad:
   staff -> {predicate}
 "#
-        ));
-        assert!(
-            error.contains("not a bare comparison"),
-            "{predicate}: expected instance-list form error, got: {error}"
         );
+        let error = document::plan_all(&mut lemma_engine::Engine::new(), code.as_str())
+            .expect_err("wrong predicate form");
+        let lemma_engine::Error::Source { at, message } = error else {
+            panic!("{error:?}")
+        };
+        assert_eq!(message, "Cannot compare spec instance and number.");
+        assert_eq!(&code[at.start..at.end], expected);
     }
 }
 
@@ -451,7 +390,6 @@ rule selected: rows -> where((amount > 5 and amount < 10) or amount is 3)
     );
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn or_chain_of_many_terms_plans_and_evaluates_on_a_small_stack() {
     std::thread::Builder::new()
@@ -460,29 +398,17 @@ fn or_chain_of_many_terms_plans_and_evaluates_on_a_small_stack() {
             let body = std::iter::repeat_n("false", 20_000)
                 .collect::<Vec<_>>()
                 .join(" or ");
-            let engine = load(&format!("spec chain\nrule r: {body}\n"));
-            let response = evaluate(&engine, "chain", &[]);
-            assert_eq!(result(&response, "r"), "false");
+            let engine = document::load_ok(format!("spec chain\nrule r: {body}\n"));
+            let response = engine
+                .evaluate("chain", "2026", lemma_engine::data! {})
+                .unwrap();
+            assert_eq!(response["r"].format(), Some("false"));
         })
         .expect("spawn small-stack thread")
         .join()
         .expect("test body must not panic");
 }
-}
-unavailable! { fixtures;
-fn find_or_node(value: &Value) -> Option<&Value> {
-    match value {
-        Value::Object(object) => {
-            if object.get("type").and_then(Value::as_str) == Some("or") {
-                return Some(value);
-            }
-            object.values().find_map(find_or_node)
-        }
-        Value::Array(values) => values.iter().find_map(find_or_node),
-        _ => None,
-    }
-}
-}
+
 #[test]
 fn true_or_explanation_peels_to_the_deciding_disjunct() {
     let engine = document::load_ok(
@@ -612,21 +538,18 @@ data {name}: boolean
     }
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn unless_or_false_does_not_drop_the_other_operand() {
-    let engine = load(
+    let a = document::evaluate(
         r#"
 spec unless_or
 data flag: boolean
 rule r: 0
   unless flag or false then 1
 "#,
+        "unless_or",
     );
-    let missing = evaluate(&engine, "unless_or", &[]);
-    assert!(rule(&missing, "r").is_missing_data());
-    assert_eq!(rule(&missing, "r").missing_data(), &["flag"]);
-}
+    assert_eq!(document::present_paths(&a, "r"), ["flag"]);
 }
 
 #[test]
@@ -645,10 +568,10 @@ rule r: 0
     assert_eq!(missing["r"], 0);
 }
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn show_wire_uses_or_with_nested_and_operands() {
-    let engine = load(
+    use lemma_engine::parsing::{ExpressionKind, LogicalConnective};
+    let plan = document::load_ok(
         r#"
 spec show_or
 data a: boolean
@@ -656,15 +579,26 @@ data b: boolean
 data c: boolean
 rule decision: a or b and c
 "#,
-    );
-    let show = engine
-        .show(None, "show_or", Some(&DateTimeValue::now()))
-        .expect("show");
-    let json = serde_json::to_value(lemma::api::show_document(&engine, &show))
-        .expect("serialize Show document");
-    let or_node = find_or_node(&json).expect("Show must contain an or node");
-    let operands = or_node["operands"].as_array().expect("or operands");
-    assert_eq!(operands.len(), 2);
-    assert_eq!(operands[1]["type"], "and");
-}
+    )
+    .plan("show_or", "2026")
+    .unwrap();
+    let expr = &plan.show().declaration.rules[0].expression;
+    let ExpressionKind::Logical {
+        connective: LogicalConnective::Or,
+        steps,
+        ..
+    } = expr.table.kind(expr.root)
+    else {
+        panic!("expected or")
+    };
+    assert_eq!(steps.len(), 1);
+    let ExpressionKind::Logical {
+        connective: LogicalConnective::And,
+        steps,
+        ..
+    } = expr.table.kind(steps[0].operand)
+    else {
+        panic!("expected nested and")
+    };
+    assert_eq!(steps.len(), 1);
 }

@@ -1,75 +1,6 @@
-//! TDD tests for the ratio complement idiom: `price * (100% - discount)`,
-//! `(100% + rate) ^ year`, and operand-order correctness for ratio/number
-//! mixed arithmetic.
-
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, EvaluateDataValue};
-
-fn eval(code: &str, spec: &str, rule: &str) -> String {
-    eval_with_data(code, spec, rule, IndexMap::new())
-}
-
-fn eval_with_data(
-    code: &str,
-    spec: &str,
-    rule: &str,
-    data: IndexMap<String, EvaluateDataValue>,
-) -> String {
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap_or_else(|errs| {
-            panic!(
-                "load failed: {}",
-                errs.iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            )
-        });
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(None, spec, Some(&now), data, None, false)
-        .expect("eval failed");
-    let result = resp
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule '{}' not found", rule));
-    assert!(
-        !result.vetoed,
-        "rule '{}' vetoed: {:?}",
-        rule, result.veto_reason
-    );
-    result.result().expect("result").to_string()
-}
-
-fn expect_plan_error(code: &str, fragment: &str) {
-    let mut engine = Engine::new();
-    let result = engine.load([(lemma::SourceType::Volatile, code.to_string())]);
-    assert!(result.is_err(), "expected planning error, got Ok");
-    let msg = result
-        .unwrap_err()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("; ");
-    assert!(
-        msg.contains(fragment),
-        "error should contain '{}', got: {}",
-        fragment,
-        msg
-    );
-}
-
-// ═══════════════════════════════════════════════════════════════════
-// Complement idiom: ratio ± ratio, then used with number/measure
-// ═══════════════════════════════════════════════════════════════════
-}
 #[test]
 fn complement_discount_number() {
     let code = r#"spec t
@@ -88,18 +19,19 @@ rule result: base * (100% + markup)"#;
     assert_eq!(document::evaluate(code, "t")["result"], 250);
 }
 
-unavailable! { "Formatted rule results with ratio inputs";
 #[test]
 fn complement_discount_measure() {
-    let code = r#"spec t
+    let a = document::load_ok(
+        r#"spec t
 uses lemma std
 data money: measure -> unit eur: 1.00
 data price: 100 eur
 data discount: 10%
-rule result: price * (100% - discount)"#;
-    let val = eval(code, "t", "result");
-    assert!(val.contains("90"), "expected 90 eur, got: {}", val);
-}
+rule result: price * (100% - discount)"#,
+    )
+    .evaluate("t", "2026", lemma_engine::data! {})
+    .unwrap();
+    document::assert_amount(&a["result"], "eur", 90, 1);
 }
 
 #[test]
@@ -126,9 +58,7 @@ rule future_value: principal * growth"#;
         "annual_rate": lemma_engine::InputValue::Percent(10.into()),
         "year": 3,
     };
-    let answer = engine
-        .evaluate("t", chrono::Utc::now(), inputs)
-        .expect("evaluate");
+    let answer = engine.evaluate("t", "2026", inputs).expect("evaluate");
     assert_eq!(answer["future_value"], 1331);
 }
 
@@ -144,14 +74,13 @@ rule result: x ^ 50%"#;
     assert_eq!(document::evaluate(code, "t")["result"], 2);
 }
 
-unavailable! { "Formatted rule results with ratio inputs";
 #[test]
 fn number_power_ratio_decimal_fallback() {
     use rust_decimal::Decimal;
     let code = r#"spec t
 data x: 2
 rule result: x ^ 50%"#;
-    let val = eval(code, "t", "result");
+    let val = document::formatted(code, "t", "result");
     let actual: Decimal = val
         .parse()
         .unwrap_or_else(|_| panic!("2^50% display must be decimal, got {val}"));
@@ -166,7 +95,6 @@ rule result: x ^ 50%"#;
         diff <= tol,
         "2^50% ≈ sqrt(2) as Decimal (±{tol}), got {actual} (diff {diff})"
     );
-}
 }
 
 #[test]
@@ -187,15 +115,14 @@ rule result: r ^ 3"#;
     document::assert_percent(&answer["result"], "133.1");
 }
 
-unavailable! { "Formatted rule results with ratio inputs";
 #[test]
 fn ratio_power_day_fraction_compound() {
     use rust_decimal::Decimal;
     let code = r#"spec t
 rule growth: (100% + 4%) ^ (28 / 365)
 rule interest: (100% + 4%) ^ (28 / 365) - 100%"#;
-    let growth = eval(code, "t", "growth");
-    let interest = eval(code, "t", "interest");
+    let growth = document::formatted(code, "t", "growth");
+    let interest = document::formatted(code, "t", "interest");
     assert!(
         !growth.is_empty() && growth.ends_with('%'),
         "ratio power must display as a percentage, got {growth}"
@@ -208,7 +135,6 @@ rule interest: (100% + 4%) ^ (28 / 365) - 100%"#;
         interest_magnitude > Decimal::ZERO,
         "day-fraction compound interest must be positive, got {interest}"
     );
-}
 }
 
 // ═══════════════════════════════════════════════════════════════════

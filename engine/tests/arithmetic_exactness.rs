@@ -1,33 +1,17 @@
-//! Arithmetic and division behavior (planning errors vs runtime Veto vs Decimal results).
+//! Exact arithmetic and arithmetic domain violations.
 
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{Engine, ValueKind};
-use std::path::PathBuf;
-use std::sync::Arc;
-
-fn source() -> lemma::SourceType {
-    lemma::SourceType::Path(Arc::new(PathBuf::from("arithmetic_exactness.lemma")))
-}
-}
 #[test]
 fn literal_division_by_zero_is_planning_error() {
     let code = r#"
         spec exactness
         rule quotient: 1 / 0
     "#;
-    let mut engine = lemma_engine::Engine::new();
-    let errors =
-        document::plan_all(&mut engine, code).expect_err("literal zero divisor must not load");
-    let message = format!("{:?}", errors);
-    assert!(
-        message.to_lowercase().contains("zero"),
-        "expected planning error mentioning zero divisor, got: {}",
-        message
+    assert_eq!(
+        document::load_err(code),
+        "source-1.lemma:47..52: constant expression divides by zero"
     );
 }
 
@@ -37,44 +21,12 @@ fn literal_zero_to_negative_power_is_planning_error() {
         spec exactness
         rule inverse_of_zero: 0 ^ (-1)
     "#;
-    let mut engine = lemma_engine::Engine::new();
-    let errors = document::plan_all(&mut engine, code)
-        .expect_err("literal zero base with negative exponent must not load");
-    let message = format!("{:?}", errors);
-    assert!(
-        message.to_lowercase().contains("zero"),
-        "expected planning error mentioning zero, got: {}",
-        message
+    assert_eq!(
+        document::load_err(code),
+        "source-1.lemma:54..62: constant expression divides by zero"
     );
-}
-unavailable! { fixtures;
-fn evaluate_exactness(code: &str, data: IndexMap<String, String>) -> lemma::Response {
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("spec must load");
-    let data = data
-        .into_iter()
-        .map(|(name, value)| (name, value.into()))
-        .collect();
-    engine
-        .evaluate(None, "exactness", None, data, None, true)
-        .expect("evaluation must complete")
 }
 
-fn rule_display(response: &lemma::Response, rule: &str) -> String {
-    let rule_result = response.results.get(rule).expect("rule missing");
-    assert!(
-        !rule_result.vetoed,
-        "{rule} vetoed: {:?}",
-        rule_result.veto_reason
-    );
-    rule_result
-        .result()
-        .map(|value| value.to_string())
-        .expect("rule value")
-}
-}
 #[test]
 fn rationals_with_magnitude_at_two_pow_127_keep_their_sign() {
     let code = r#"
@@ -131,18 +83,16 @@ fn i128_min_intermediate_divides_without_out_of_memory() {
     ));
 }
 
-const MAGNITUDE_LIMIT_REASON: &str = "The numeric result exceeds the maximum size of 32768 bits.";
-
-unavailable! { fixtures;
-fn assert_magnitude_limit_veto(response: &lemma::Response, rule: &str) {
-    let rule_result = response.results.get(rule).expect("rule missing");
-    assert!(rule_result.vetoed, "{rule} must veto");
+fn assert_magnitude_limit(a: &lemma_engine::Answer, rule: &str) {
+    let result = &a[rule];
+    assert!(result.value().is_none(), "{rule}");
+    let v = result.violations();
+    assert_eq!(v.len(), 1, "{rule}");
     assert_eq!(
-        rule_result.veto_reason.as_deref(),
-        Some(MAGNITUDE_LIMIT_REASON),
-        "{rule} veto reason"
+        v[0].requirement,
+        lemma_engine::Requirement::WithinExactLimit,
+        "{rule}"
     );
-}
 }
 #[test]
 fn constant_beyond_magnitude_limit_is_planning_error() {
@@ -160,13 +110,19 @@ fn constant_beyond_magnitude_limit_is_planning_error() {
     ] {
         let code = format!("spec exactness\ndata x: number\nrule huge: {expression}\n");
         let mut engine = lemma_engine::Engine::new();
-        let errors = document::plan_all(&mut engine, &code)
-            .expect_err(&format!("constant `{expression}` must not load"));
-        let message = format!("{:?}", errors);
-        assert!(
-            message.contains(MAGNITUDE_LIMIT_REASON),
-            "`{expression}`: expected planning error with the magnitude limit, got: {message}"
+        let err = document::plan_all(&mut engine, &code).unwrap_err();
+        let lemma_engine::Error::Source { at, message } = err else {
+            panic!("expected a constant expression error: {err}")
+        };
+        assert_eq!(
+            message,
+            "constant expression exceeds the exact limit of 32768 bits"
         );
+        let offending = match expression {
+            "x + 2 ^ 32768" | "1 / 2 ^ 32768" => "2 ^ 32768",
+            _ => expression,
+        };
+        assert_eq!(&code[at.start..at.end], offending);
     }
 }
 
@@ -188,30 +144,28 @@ fn constant_at_magnitude_limit_and_irrational_constants_load() {
     ));
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
-fn data_power_beyond_magnitude_limit_vetoes() {
-    let code = r#"
+fn data_power_beyond_magnitude_limit_violates() {
+    let a = document::load_ok(
+        r#"
         spec exactness
         data years: number
         rule growth: 2 ^ years
-    "#;
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("spec must load");
-    let data = IndexMap::from([("years".to_string(), "8589934592".into())]);
-    let response = engine
-        .evaluate(None, "exactness", None, data, None, true)
-        .expect("evaluation must complete");
-    assert_magnitude_limit_veto(&response, "growth");
-}
+    "#,
+    )
+    .evaluate(
+        "exactness",
+        "2026",
+        lemma_engine::data! {"years":8589934592i64},
+    )
+    .unwrap();
+    assert_magnitude_limit(&a, "growth");
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
-fn power_at_magnitude_limit_is_exact_and_one_bit_more_vetoes() {
-    let code = r#"
+fn power_at_magnitude_limit_is_exact_and_one_bit_more_violates() {
+    let a = document::load_ok(
+        r#"
         spec exactness
         data two: number
         rule at_limit: two ^ 32767 > 1
@@ -221,14 +175,18 @@ fn power_at_magnitude_limit_is_exact_and_one_bit_more_vetoes() {
         rule negative_exponent_beyond_limit: two ^ (0 - 32768) > 0
         rule sum_beyond_limit: two ^ 32767 + two ^ 32767 > 1
         rule product_beyond_limit: two ^ 32767 * two > 1
-    "#;
-    let response = evaluate_exactness(code, IndexMap::from([("two".to_string(), "2".to_string())]));
-    assert_eq!(
-        rule_display(&response, "at_limit"),
-        "true",
-        "2^32767 has 32768 bits and must evaluate"
-    );
-    assert_eq!(rule_display(&response, "reciprocal_at_limit"), "true");
+    "#,
+    )
+    .evaluate("exactness", "2026", lemma_engine::data! {"two":2})
+    .unwrap();
+    assert!(matches!(
+        a["at_limit"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+    assert!(matches!(
+        a["reciprocal_at_limit"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
     for rule in [
         "beyond_limit",
         "reciprocal_beyond_limit",
@@ -236,15 +194,14 @@ fn power_at_magnitude_limit_is_exact_and_one_bit_more_vetoes() {
         "sum_beyond_limit",
         "product_beyond_limit",
     ] {
-        assert_magnitude_limit_veto(&response, rule);
+        assert_magnitude_limit(&a, rule);
     }
 }
-}
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
-fn calendar_add_subtract_beyond_magnitude_limit_vetoes() {
-    let code = r#"
+fn calendar_add_subtract_beyond_magnitude_limit_violates() {
+    let a = document::load_ok(
+        r#"
         spec exactness
         uses lemma std
         data two: number
@@ -252,54 +209,57 @@ fn calendar_add_subtract_beyond_magnitude_limit_vetoes() {
         rule at_limit: big + 1 month > big
         rule sum_beyond_limit: big + big
         rule difference_beyond_limit: 0 month - big - big
-    "#;
-    let response = evaluate_exactness(code, IndexMap::from([("two".to_string(), "2".to_string())]));
-    assert_eq!(rule_display(&response, "at_limit"), "true");
-    assert_magnitude_limit_veto(&response, "sum_beyond_limit");
-    assert_magnitude_limit_veto(&response, "difference_beyond_limit");
-}
+    "#,
+    )
+    .evaluate("exactness", "2026", lemma_engine::data! {"two":2})
+    .unwrap();
+    assert!(matches!(
+        a["at_limit"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+    assert_magnitude_limit(&a, "sum_beyond_limit");
+    assert_magnitude_limit(&a, "difference_beyond_limit");
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
-fn measure_times_ratio_beyond_magnitude_limit_vetoes() {
-    let code = r#"
+fn measure_times_ratio_beyond_magnitude_limit_violates() {
+    let a = document::load_ok(
+        r#"
         spec exactness
         uses lemma std
         data two: number
         rule big: two ^ 32767 * 1 meter
         rule at_limit: big * 50% < big
         rule scaled_beyond_limit: big * 200%
-    "#;
-    let response = evaluate_exactness(code, IndexMap::from([("two".to_string(), "2".to_string())]));
-    assert_eq!(rule_display(&response, "at_limit"), "true");
-    assert_magnitude_limit_veto(&response, "scaled_beyond_limit");
-}
+    "#,
+    )
+    .evaluate("exactness", "2026", lemma_engine::data! {"two":2})
+    .unwrap();
+    assert!(matches!(
+        a["at_limit"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+    assert_magnitude_limit(&a, "scaled_beyond_limit");
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
-fn repeated_squaring_across_rules_vetoes_at_magnitude_limit() {
+fn repeated_squaring_across_rules_violates_at_magnitude_limit() {
     let mut code = String::from("spec exactness\ndata x: number\nrule r0: x\n");
     for index in 1..=20 {
         let previous = index - 1;
         code.push_str(&format!("rule r{index}: r{previous} * r{previous}\n"));
     }
-    let mut engine = Engine::new();
-    engine.load([(source(), code)]).expect("spec must load");
-    let data = IndexMap::from([("x".to_string(), "3".into())]);
-    let response = engine
-        .evaluate(None, "exactness", None, data, None, true)
-        .expect("evaluation must complete");
-    let r14 = response.results.get("r14").expect("r14 missing");
-    assert_eq!(
-        r14.veto_reason.as_deref(),
-        Some("The calculated result exceeds the decimal value limit."),
-        "3^16384 fits the magnitude limit and only fails decimal output"
-    );
-    assert_magnitude_limit_veto(&response, "r15");
-    assert!(response.results.get("r20").expect("r20 missing").vetoed);
-}
+    let a = document::load_ok(&code)
+        .evaluate("exactness", "2026", lemma_engine::data! {"x":3})
+        .unwrap();
+    let Some(lemma_engine::Value::Number(n)) = a["r14"].value() else {
+        panic!("3^16384 is within the exact limit")
+    };
+    assert!(!n.is_negative());
+    assert_eq!(lemma_core::math::naturals::bit_length(n.numerator()), 25969);
+    assert_eq!(n.denominator().limbs, [1]);
+    assert_magnitude_limit(&a, "r15");
+    assert_magnitude_limit(&a, "r20");
 }
 
 #[test]
@@ -356,10 +316,10 @@ fn integer_division_is_exact_rational_not_truncation() {
     assert_quotient(&response["pos_quot"], false, 7);
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn hourly_rate_times_date_range_yields_eur_total() {
-    let code = r#"spec wage
+    let a = document::load_ok(
+        r#"spec wage
 uses lemma std
 data money: measure
   -> unit eur: 1.00
@@ -369,26 +329,9 @@ data rate: measure
 data hourly_rate: 50 eur_per_hour
 data period_start: 2026-01-01
 data period_end: 2026-01-02
-rule pay: (hourly_rate * (period_start...period_end as hour))"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("spec must load");
-    let response = engine
-        .evaluate(None, "wage", None, IndexMap::new(), None, true)
-        .expect("spec must evaluate");
-    let rr = response.results.get("pay").expect("pay");
-    let measure = rr
-        .result
-        .as_ref()
-        .and_then(|v| v.measure.as_ref())
-        .expect("measure map");
-    assert!(
-        measure.contains_key("eur"),
-        "pay must expose eur, got keys {:?}",
-        measure.keys().collect::<Vec<_>>()
-    );
-    let amount = measure.get("eur").copied().expect("eur");
-    assert_eq!(amount, rust_decimal::Decimal::from(1200));
-}
+rule pay: (hourly_rate * (period_start...period_end as hour))"#,
+    )
+    .evaluate("wage", "2026", lemma_engine::data! {})
+    .unwrap();
+    document::assert_amount(&a["pay"], "eur", 1200, 1);
 }

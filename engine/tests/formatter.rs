@@ -981,3 +981,26 @@ uses rate: @iso/rates eur
         "global spec layout is not idempotent"
     );
 }
+
+#[test]
+fn format_large_rule_catalog_preserves_every_rule_in_order() {
+    use std::fmt::Write;
+    let mut source = String::from("spec rates\n");
+    for i in 0..120_001 {
+        writeln!(source, "rule rate_{i}: {i}").unwrap();
+    }
+    let formatted = format_source(&source, SourceType::Volatile).unwrap();
+    let mut lines = formatted.lines();
+    assert_eq!(lines.next(), Some("spec rates"));
+    for i in 0..120_001 {
+        assert_eq!(lines.next(), Some(""));
+        assert_eq!(lines.next(), Some(format!("rule rate_{i}:").as_str()));
+        let literal = if i < 1_000 {
+            format!("  {i}")
+        } else {
+            format!("  {}_{:03}", i / 1_000, i % 1_000)
+        };
+        assert_eq!(lines.next(), Some(literal.as_str()));
+    }
+    assert_eq!(lines.next(), None);
+}

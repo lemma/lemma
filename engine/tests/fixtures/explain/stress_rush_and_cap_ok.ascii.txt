@@ -21,10 +21,9 @@ rush_and_cap_ok: true
          │     │     │     └─ order.combined_discount_rate: 30%
          │     │     │        ├─ order.tier_discount_rate > order.measure_discount_rate
          │     │     │        │  ├─ order.tier_discount_rate: 30%
-         │     │     │        │  │  └─ order.customer_tier is vip
-         │     │     │        │  │     └─ order.is_vip: true
-         │     │     │        │  │        └─ order.customer_tier is vip
-         │     │     │        │  │           └─ order.customer_tier: vip
+         │     │     │        │  │  └─ order.is_vip: true
+         │     │     │        │  │     └─ order.customer_tier is "vip"
+         │     │     │        │  │        └─ order.customer_tier: vip
          │     │     │        │  └─ order.measure_discount_rate: 5%
          │     │     │        │     ├─ order.quantity < 50
          │     │     │        │     │  └─ order.quantity: 10
@@ -32,8 +31,7 @@ rush_and_cap_ok: true
          │     │     │        │     │  └─ order.quantity: 10
          │     │     │        │     └─ order.quantity >= 10
          │     │     │        │        └─ order.quantity: 10
-         │     │     │        └─ order.tier_discount_rate
-         │     │     │           └─ order.tier_discount_rate: 30% (see above)
+         │     │     │        └─ order.tier_discount_rate: 30% (see above)
          │     │     └─ order.loyalty_discount: 0
          │     │        └─ order.net_price * order.loyalty_discount_rate
          │     │           ├─ order.net_price: 700
@@ -41,11 +39,11 @@ rush_and_cap_ok: true
          │     │           │     ├─ order.subtotal: 1000 (see above)
          │     │           │     └─ order.discount_amount: 300 (see above)
          │     │           └─ order.loyalty_discount_rate: 0%
-         │     │              ├─ order.loyalty_points < 1000
+         │     │              ├─ order.loyalty_points < 1_000
          │     │              │  └─ order.loyalty_points: 0
-         │     │              ├─ order.loyalty_points < 5000
+         │     │              ├─ order.loyalty_points < 5_000
          │     │              │  └─ order.loyalty_points: 0
-         │     │              └─ order.loyalty_points < 10000
+         │     │              └─ order.loyalty_points < 10_000
          │     │                 └─ order.loyalty_points: 0
          │     └─ order.subtotal: 1000 (see above)
          └─ config.max_discount_cap: 35%

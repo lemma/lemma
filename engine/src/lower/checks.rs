@@ -104,6 +104,35 @@ pub(super) struct RangeChecks {
     pub samples: Vec<(usize, &'static str)>,
 }
 
+#[derive(Default)]
+struct OptionChecks<'a> {
+    options: Vec<usize>,
+    matches: Vec<usize>,
+    literals: std::collections::HashSet<&'a crate::parsing::ParsedValue>,
+    position: Option<usize>,
+}
+
+impl OptionChecks<'_> {
+    fn insert(
+        self,
+        graph: &mut Graph,
+        at: &super::Span,
+        raw: usize,
+        tests: &mut Vec<(usize, usize)>,
+    ) {
+        if let Some(position) = self.position {
+            let any = graph.push(at, Form::Junction(LogicalConnective::Or), self.matches);
+            let invalid = graph.push(at, Form::Primitive(Op::Not), vec![any]);
+            let violation = graph.push(
+                at,
+                Form::Violation(lemma_core::goal::OPTIONS, raw),
+                self.options,
+            );
+            tests.insert(position, (invalid, violation));
+        }
+    }
+}
+
 impl Graph {
     fn option_equal(&mut self, at: &super::Span, range: bool, x: usize, y: usize) -> usize {
         if !range {
@@ -128,6 +157,96 @@ impl Graph {
             .unwrap_or(l)
     }
 
+    fn check_scalar_bounds(
+        &self,
+        name: &str,
+        bounds: &[(Command, usize, &CommandArg)],
+        choices: &[usize],
+        samples: &[(usize, &str)],
+    ) -> Result<(), Error> {
+        use super::keys::{fixed, greater};
+        use lemma_core::eval::{cells::num_of, heap::Heap};
+        let mut heap = Heap::new();
+        let mut lengths = Vec::new();
+        let mut lower = None;
+        let mut upper = None;
+        for &(command, id, label) in bounds {
+            let Some(limit) = fixed(self, &mut heap, id)?.filter(|&v| num_of(&heap, v).is_some())
+            else {
+                continue;
+            };
+            match command {
+                Command::Length => lengths.push(limit),
+                Command::Minimum if lower.is_none_or(|(v, _)| greater(&mut heap, limit, v)) => {
+                    lower = Some((limit, label))
+                }
+                Command::Maximum if upper.is_none_or(|(v, _)| greater(&mut heap, v, limit)) => {
+                    upper = Some((limit, label))
+                }
+                Command::Minimum | Command::Maximum => continue,
+                _ => unreachable!("BUG: expected scalar bound"),
+            }
+            if let (Some((a, min)), Some((b, max))) = (&lower, &upper) {
+                if greater(&mut heap, *a, *b) {
+                    return Err(error(&self.nodes[id].at, format!("Type '{name}' has invalid range: minimum {min} is greater than maximum {max}")));
+                }
+            }
+        }
+        let mut allowed = std::collections::BTreeSet::new();
+        for &id in choices {
+            if let Some(value) = fixed(self, &mut heap, id)? {
+                allowed.insert(value);
+            } else {
+                // A request-dependent scale can make this option match.
+                allowed.clear();
+                break;
+            }
+        }
+        let options = choices.iter().map(|&id| (id, "option"));
+        for (id, source) in samples.iter().copied().chain(options) {
+            let Some(value) = fixed(self, &mut heap, id)? else {
+                continue;
+            };
+            if !allowed.is_empty() && !allowed.contains(&value) {
+                return Err(error(
+                    &self.nodes[id].at,
+                    format!("{source} is outside the allowed options for {name}"),
+                ));
+            }
+            if !lengths.is_empty() {
+                use lemma_core::eval::outcomes::{apply_primitive, Primitive};
+                if let Primitive::Value(length) =
+                    apply_primitive(&mut heap, Op::TextLength, &[value])
+                {
+                    if lengths.iter().any(|&bound| length != bound) {
+                        return Err(error(
+                            &self.nodes[id].at,
+                            format!("{source} violates the length constraint for {name}"),
+                        ));
+                    }
+                }
+            }
+            if num_of(&heap, value).is_none() {
+                continue;
+            }
+            for (bound, command) in [(lower, Command::Minimum), (upper, Command::Maximum)] {
+                if bound.is_some_and(|(b, _)| {
+                    if command == Command::Minimum {
+                        greater(&mut heap, b, value)
+                    } else {
+                        greater(&mut heap, value, b)
+                    }
+                }) {
+                    return Err(error(
+                        &self.nodes[id].at,
+                        format!("{source} violates the {command} constraint"),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn check_inputs(&mut self, scopes: &[Scope]) -> Result<(), Error> {
         let mut checked = BTreeMap::new();
         for (&(d, l), &i) in &self.roots {
@@ -148,6 +267,31 @@ impl Graph {
                     }
                     _ => continue,
                 };
+            if let DataValue::Definition {
+                constraints: Some(commands),
+                ..
+            } = &scopes[d].spec.data[l].value
+            {
+                let mut seen = std::collections::HashSet::new();
+                for command in commands {
+                    if matches!(
+                        command.command,
+                        Command::Minimum
+                            | Command::Maximum
+                            | Command::Decimals
+                            | Command::Length
+                            | Command::Lower
+                            | Command::Upper
+                            | Command::Suggest
+                    ) && !seen.insert(command.command)
+                    {
+                        return Err(error(
+                            &span(&command.source_location),
+                            format!("duplicate {} constraint", command.command),
+                        ));
+                    }
+                }
+            }
             let mut groups = Vec::new();
             for &ParentCheck {
                 field: (owner, field),
@@ -187,7 +331,12 @@ impl Graph {
                     groups.push((owner, commands, selection, endpoint));
                 }
             }
-            if date || !groups.is_empty() || self.row_supplied.contains_key(&(d, l)) {
+            if date
+                || !groups.is_empty()
+                || self.row_supplied.contains_key(&(d, l))
+                || self.row_overrides.contains_key(&(d, l))
+                || self.local_amounts.contains_key(&(d, l))
+            {
                 checked.insert((d, l), (scopes[d].labels.len() + l, date, groups));
             }
         }
@@ -207,6 +356,12 @@ impl Graph {
             let raw = if let Some(&present) = self.row_supplied.get(&(d, l)) {
                 let fallback = self.nodes[self.roots[&(d, l)]].parts[0];
                 self.push(at, Form::Choose, vec![fallback, present, raw])
+            } else {
+                raw
+            };
+            let raw = self.amount_input((d, l), raw, at);
+            let raw = if let Some(&(active, value)) = self.row_overrides.get(&(d, l)) {
+                self.push(at, Form::Choose, vec![raw, active, value])
             } else {
                 raw
             };
@@ -250,14 +405,23 @@ impl Graph {
                 checks: vec![],
                 samples: vec![],
             };
+            let mut scalar_bounds = Vec::new();
+            let mut inherited_options = OptionChecks::default();
             for (owner, commands, selection, endpoint) in groups {
                 let start = tests.len();
                 let source = selection.map_or(d, |case| case.version(scopes));
                 let receiver = self.import_receiver(scopes, source, owner, None, at)?;
-                let mut options = vec![];
-                let mut matches = Vec::new();
-                let mut literals = std::collections::HashSet::new();
-                let mut position = None;
+                let mut selected_options = OptionChecks::default();
+                let OptionChecks {
+                    options,
+                    matches,
+                    literals,
+                    position,
+                } = if selection.is_some() {
+                    &mut selected_options
+                } else {
+                    &mut inherited_options
+                };
                 for c in commands {
                     // On a named element type the scalar limits constrain
                     // the endpoints. Only range declarations constrain width.
@@ -289,6 +453,9 @@ impl Graph {
                             .ok_or_else(|| {
                                 error(&site, format!("options requires a list rule named {name}"))
                             })?;
+                        let choices = self.choices.entry((d, l)).or_default();
+                        choices.selected |= selection.is_some();
+                        choices.rules.push((owner, rule));
                         let offered = match receiver {
                             Some(receiver) => {
                                 self.push(&site, Form::Projection((owner, rule)), vec![receiver])
@@ -322,12 +489,23 @@ impl Graph {
                     let mut args = Vec::new();
                     for arg in &c.args {
                         let CommandArg::Literal(v) = arg else {
+                            if command == Command::Options {
+                                return Err(error(
+                                    &site,
+                                    "options requires either a list rule or literal values",
+                                ));
+                            }
                             return Err(error(&site, "expected a literal constraint argument"));
                         };
                         if matches!(command, Command::Option | Command::Options)
                             && !literals.insert(v)
                         {
                             return Err(error(&site, "duplicate option literal"));
+                        }
+                        if matches!(command, Command::Option | Command::Options) {
+                            let choices = self.choices.entry((d, l)).or_default();
+                            choices.selected |= selection.is_some();
+                            choices.literals.push(v.clone());
                         }
                         let imported = receiver.map(|id| (owner, id));
                         let arg = self.literal_in(scopes, source, imported, v, &site)?;
@@ -386,6 +564,8 @@ impl Graph {
                             let condition = self.push(&site, comparison, vec![item, *bound]);
                             if range && selection.is_none() {
                                 bounds.checks.push((command, *bound, condition));
+                            } else if !range && selection.is_none() {
+                                scalar_bounds.push((command, *bound, &c.args[0]));
                             }
                             tests.push((
                                 condition,
@@ -402,6 +582,9 @@ impl Graph {
                                     error(&site, "expected a whole nonnegative number")
                                 })?;
                             let (value, target, goal) = if command == Command::Length {
+                                if selection.is_none() {
+                                    scalar_bounds.push((command, *bound, &c.args[0]));
+                                }
                                 (
                                     self.push(&site, Form::Primitive(Op::TextLength), vec![item]),
                                     *bound,
@@ -444,7 +627,12 @@ impl Graph {
                     if d == 0
                         && matches!(
                             command,
-                            Command::Lower | Command::Upper | Command::Minimum | Command::Maximum
+                            Command::Lower
+                                | Command::Upper
+                                | Command::Minimum
+                                | Command::Maximum
+                                | Command::Decimals
+                                | Command::Length
                         )
                     {
                         let bounds = self.bounds.entry(l).or_insert_with(|| Some(Vec::new()));
@@ -461,31 +649,60 @@ impl Graph {
                         }
                     }
                 }
-                if let Some(i) = position {
-                    if selection.is_none() && !options.is_empty() && options.len() == matches.len()
-                    {
-                        self.key_options
-                            .entry((d, l))
-                            .or_default()
-                            .push(options.clone());
-                    }
-                    let any = self.push(at, Form::Junction(LogicalConnective::Or), matches);
-                    let invalid = self.push(at, Form::Primitive(Op::Not), vec![any]);
-                    tests.insert(
-                        i,
-                        (
-                            invalid,
-                            self.push(at, Form::Violation(lemma_core::goal::OPTIONS, raw), options),
-                        ),
-                    );
-                }
                 if let Some(case) = selection {
+                    selected_options.insert(self, at, raw, &mut tests);
                     let active = case.in_force(self, scopes, d, at)?;
                     let no = self.push(at, Form::Boolean(false), vec![]);
                     for (invalid, _) in &mut tests[start..] {
                         *invalid = self.push(at, Form::Choose, vec![no, active, *invalid]);
                     }
                 }
+            }
+            if !inherited_options.options.is_empty()
+                && inherited_options.options.len() == inherited_options.matches.len()
+            {
+                self.key_options
+                    .insert((d, l), inherited_options.options.clone());
+            }
+            inherited_options.insert(self, at, raw, &mut tests);
+            if !range && (!scalar_bounds.is_empty() || self.key_options.contains_key(&(d, l))) {
+                let mut samples = Vec::new();
+                if let DataValue::Definition {
+                    constraints: Some(commands),
+                    ..
+                } = &scopes[d].spec.data[l].value
+                {
+                    for command in commands.iter().filter(|c| c.command == Command::Suggest) {
+                        if let [CommandArg::Literal(v)] = command.args.as_slice() {
+                            samples.push((
+                                self.literal(scopes, d, v, &span(&command.source_location))?,
+                                "suggestion",
+                            ));
+                        }
+                    }
+                }
+                let choices = self.key_options.get(&(d, l)).map_or(&[][..], Vec::as_slice);
+                if !choices.is_empty() && !self.row_supplied.contains_key(&(d, l)) {
+                    let root = self.roots[&(d, l)];
+                    if let Some(&fallback) = self.nodes[root].parts.first() {
+                        if list && matches!(self.nodes[fallback].form, Form::Items(_)) {
+                            samples.extend(
+                                self.nodes[fallback]
+                                    .parts
+                                    .iter()
+                                    .map(|&item| (item, "list item")),
+                            );
+                        } else if !list {
+                            samples.push((fallback, "fallback"));
+                        }
+                    }
+                }
+                self.check_scalar_bounds(
+                    &scopes[d].spec.data[l].reference.name,
+                    &scalar_bounds,
+                    choices,
+                    &samples,
+                )?;
             }
             if !bounds.checks.is_empty() {
                 if !list && !self.row_supplied.contains_key(&(d, l)) {

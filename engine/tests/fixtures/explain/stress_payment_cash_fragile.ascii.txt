@@ -1,7 +1,9 @@
 payment_allowed: Cash not accepted for fragile shipments
-├─ payment_method is not credit and is_express is false
+├─ payment_method is not "credit" and is_express is false
+│  ├─ payment_method is not "credit"
+│  │  └─ payment_method: cash
 │  └─ is_express: false
-├─ payment_method is cash and is_fragile
+├─ payment_method is "cash" and is_fragile
 │  └─ is_fragile: true
 └─ veto
    └─ veto "Cash not accepted for fragile shipments"

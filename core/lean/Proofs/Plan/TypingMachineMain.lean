@@ -78,9 +78,10 @@ theorem tm_new (rp : ir.program.Program) (definition : Usize) :
       typer.memo.val.length = rp.exprs.nodes.val.length ∧
       ∀ row ∈ typer.memo.val, row.val = [] := by
   apply spec_ex
-  unfold plan.typing.Typer.new plan.typing.Typer.new_loop
+  unfold plan.typing.Typer.new plan.typing.Typer.new_loop alloc.vec.Vec.with_capacity
+  dsimp only
   have hloop : (loop (fun (q : alloc.vec.Vec (alloc.vec.Vec (Usize × Option ir.syntax.Ty)) ×
-          Usize) => plan.typing.Typer.new_loop.body rp q.1 q.2)
+          Usize) => plan.typing.Typer.new_loop.body rp.exprs.nodes q.1 q.2)
         (alloc.vec.Vec.new (alloc.vec.Vec (Usize × Option ir.syntax.Ty)), 0#usize)) ⦃
       memo => memo.val.length = rp.exprs.nodes.val.length ∧ ∀ row ∈ memo.val, row.val = [] ⦄ := by
     apply loop.spec_decr_nat

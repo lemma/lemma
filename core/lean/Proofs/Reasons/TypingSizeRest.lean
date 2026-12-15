@@ -155,17 +155,13 @@ theorem size_mismatch_spec {rp : ir.program.Program} {ra : ir.annotations.Annota
   have hp64 : Platform64 := hI.2.2.2.2.1.1
   have hNd := tyDec_tmNeeds hp64
   have hA : Annotations.Representable P A := hI.2.2.2.2.2
-  obtain ⟨typer, hnew, hdef, -, -, -⟩ := tm_new rp d
-  have htyp : NatRep typer.definition dl := by rw [hdef]; exact hd
   unfold plan.typing_reasons.size_mismatch
-  rw [hnew]
-  simp only [bind_ok]
   unfold plan.typing_reasons.size_mismatch_loop
   have hwf0 : Scope.WF P ⟨dl, []⟩ := fun T hT => nomatch hT
   have hs0 : ScopeRep { definition := d, binders := alloc.vec.Vec.new ir.syntax.Ty } ⟨dl, []⟩ :=
     ⟨hd, by simp [alloc.vec.Vec.new]⟩
   have h := rows_fold_or hdr hrows
-    (fun found k => plan.typing_reasons.size_mismatch_loop.body rp d want rows typer d
+    (fun found k => plan.typing_reasons.size_mismatch_loop.body rp d want rows d
       (alloc.vec.Vec.new ir.syntax.Ty) found k)
     (fun _ r => Typed.Has P ⟨dl, []⟩ r.size ∧ ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml))
     (by
@@ -207,8 +203,7 @@ theorem size_mismatch_spec {rp : ir.program.Program} {ra : ir.annotations.Annota
           · exact absurd h.1 hnot
       | some have' =>
         obtain ⟨T, hTr, hLeast⟩ := hsome have' rfl
-        obtain ⟨b1, hb1, hb1i⟩ := hNd.check rp ra P A typer have' want T (P.sizeTy ml) dl hI htyp
-          hTr hwant
+        obtain ⟨b1, hb1, hb1i⟩ := check_type_proof hNd.types d have' want hI hd hTr hwant
         dsimp only
         rw [hb1]
         simp only [bind_ok]

@@ -1,10 +1,5 @@
-include!("support/unavailable.rs");
+use lemma_engine::{data, parsing::PrimitiveKind, Engine, Requirement};
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine};
-}
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn necessary_data_include_nested_spec_data_for_local_rule_deps() {
     let code = r#"
@@ -32,73 +27,37 @@ rule total: calc.total
 "#;
 
     let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
+    engine.load(code).unwrap();
+    let plan = engine.plan("cashier", "2026").unwrap();
+    let pricing = engine.plan("pricing", "2026").unwrap();
+    assert!(pricing
+        .show()
+        .declaration
+        .data
+        .iter()
+        .any(|entry| entry.reference.name == "price"));
+    assert_eq!(pricing.primitive("price"), Some(PrimitiveKind::Measure));
+    assert_eq!(pricing.measure_name("price"), Some("money"));
+    let answer = plan.evaluate(data! {}).unwrap();
+    let total = &answer["total"];
+    assert!(total.needed().contains("calc.price"));
+    assert!(!total.needed().contains("calc.quantity"));
+    assert!(!total.needed().contains("calc.is_member"));
+    let sources = total.violations();
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources[0].path, "calc.price");
+    assert_eq!(sources[0].requirement, Requirement::Present);
+    let supplied = plan
+        .evaluate(data! {"calc.price":lemma_engine::InputValue::Amount(100.into(),"eur".into())})
         .unwrap();
-    let now = DateTimeValue::now();
-
-    let show_all = engine.show(None, "cashier", Some(&now)).unwrap();
-    assert!(
-        show_all.data.contains_key("calc.price"),
-        "Expected show data to include calc.price, got: {:?}",
-        show_all.data.keys().collect::<Vec<_>>()
-    );
-    let price_type = &show_all.data.get("calc.price").unwrap().lemma_type;
-    assert!(
-        price_type.is_measure(),
-        "Expected calc.price to be a measure type, got {:?}",
-        price_type.name()
-    );
-
-    let response = engine
-        .evaluate(
-            None,
-            "cashier",
-            Some(&now),
-            IndexMap::new(),
-            Some(&["total".to_string()]),
-            false,
-        )
-        .expect("evaluate must succeed");
-    let total = response.results.get("total").expect("total rule");
-    assert_eq!(
-        total.missing_data(),
-        &["calc.price"],
-        "only unbound nested price (quantity/is_member have defaults)"
-    );
-    let show_price_type = &show_all.data.get("calc.price").unwrap().lemma_type;
-    assert_eq!(
-        show_price_type.name(),
-        price_type.name(),
-        "show must preserve nested measure type for calc.price"
-    );
-}
+    assert_eq!(supplied["total"].format(), Some("90 eur"));
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
-fn evaluate_errors_on_unknown_rule() {
+fn lookup_returns_none_for_unknown_rule() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            "spec test\ndata x: 1\nrule y: x".to_string(),
-        )])
-        .unwrap();
-    let now = DateTimeValue::now();
-
-    let result = engine.evaluate(
-        None,
-        "test",
-        Some(&now),
-        IndexMap::new(),
-        Some(&["nonexistent".to_string()]),
-        false,
-    );
-    assert!(result.is_err(), "Expected error for unknown rule");
-    assert!(
-        result.unwrap_err().to_string().contains("not found"),
-        "Error should mention rule not found"
-    );
-}
+    engine.load("spec test\ndata x: 1\nrule y: x").unwrap();
+    let answer = engine.evaluate("test", "2026", data! {}).unwrap();
+    assert!(answer.get("nonexistent").is_none());
+    assert_eq!(answer["y"], 1);
 }

@@ -1,7 +1,8 @@
 membership_active: true
-└─ now in membership_start...(membership_start + membership_length)
+└─ std.now in membership_start...(membership_start + membership_length)
+   ├─ std.now: 2024-06-15
    └─ membership_start...(membership_start + membership_length)
       ├─ membership_start: 2024-01-01
       └─ membership_start + membership_length
-         ├─ membership_start: 2024-01-01
-         └─ membership_length: 1 year
+         ├─ membership_length: 1 year
+         └─ membership_start: 2024-01-01

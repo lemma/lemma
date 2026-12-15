@@ -60,15 +60,18 @@ Every evaluation takes explicit data. An empty request is meaningful. A missing 
 
 | Call | Contract |
 |---|---|
-| `Engine::new()` | Create an empty, in-memory catalog with 5,000 steps and five rows. |
-| `Engine::with_limits(limits)` | Set the step and row limits used for Core admission. |
+| `Engine::new()` | Create an empty, in-memory catalog. Core admission uses the program's execution bound and the size of the delivered request. |
 | `engine.load(source)?` | Add declarations from source text. Accept plain text or a pair such as `("tax.lemma", source)` for labelled diagnostics. No filesystem access. |
-| `engine.specs()` | List every declaration with repository, name, effective-from date or undated base, original source and location. No selection. |
+| `engine.load_in(repository, document)?` | Load a dependency bundle under its repository name. Report missing repositories separately from a missing spec in a loaded repository. |
+| `engine.specs()` | List all loaded declarations with repository, name, effective-from date or undated base, original source and location. No selection. |
+| `engine.specs_in(repository)` | List all versions in one repository. `engine.specs_in("lemma")` exposes the embedded standard library. |
 | `engine.plan(spec, effective)?` | Resolve reachable versions, lower, validate and admit an immutable plan. Expose the requested date and selected identity separately. |
 | `engine.evaluate(spec, effective, data)?` | Exactly the same selection, checks, outcomes and diagnostics as planning and evaluating once. |
 | `plan.evaluate(data)?` | Evaluate a fresh request with the plan’s fixed selection. |
 | `plan.effective()` | Return the selected instant in UTC. |
 | `plan.show()` | Inspect the selected program’s public interface without evaluating it. |
+| `plan.input_schema()` | Produce a Draft 2020-12 form with input paths, row definitions, units, defaults, suggestions and structured rules. Actual missing inputs depend on the requested outcome. |
+| `plan.input_schema_with_max_items(limit)` | Add a caller-selected array bound to the document. The engine’s admission checks are independent of this limit. |
 
 Loading checks syntax and duplicate identities atomically. A failed load leaves the catalog unchanged. A source can refer to a declaration loaded later. Planning resolves those references across documents and validates the selected program before any request runs. Preserve document labels and spans across imports. Reject conflicting identities with both locations. A caller can build a new catalog for edited sources. Existing plans and answers remain valid independently of catalog lifetime.
 

@@ -1,65 +1,8 @@
 //! Postfix rounding: `x -> round`, `x -> floor <step>`, `x -> ceil <step>`.
 
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{Engine, EvaluateDataValue, SourceType};
-use std::path::PathBuf;
-use std::sync::Arc;
-
-fn source() -> SourceType {
-    SourceType::Path(Arc::new(PathBuf::from("step_rounding.lemma")))
-}
-
-fn load_err(code: &str) -> String {
-    let mut engine = Engine::new();
-    match engine.load([(source(), code.to_string())]) {
-        Ok(()) => panic!("expected planning error"),
-        Err(errors) => errors
-            .iter()
-            .map(|error| error.to_string())
-            .collect::<Vec<_>>()
-            .join("; "),
-    }
-}
-
-fn eval_display_with(
-    code: &str,
-    spec: &str,
-    rule: &str,
-    data: IndexMap<String, EvaluateDataValue>,
-) -> String {
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .unwrap_or_else(|errors| panic!("spec must load: {errors:?}"));
-    let response = engine
-        .evaluate(None, spec, None, data, None, false)
-        .expect("spec must evaluate");
-    let result = response
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule '{rule}' missing"));
-    if result.vetoed {
-        panic!(
-            "rule '{rule}' vetoed: {}",
-            result.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
-    }
-    result
-        .result()
-        .expect("rule must have display value")
-        .to_string()
-}
-
-fn eval_display(code: &str, spec: &str, rule: &str) -> String {
-    eval_display_with(code, spec, rule, IndexMap::new())
-}
-
-}
 const RECIPE: &str = r#"spec recipe
 uses lemma std
 data money: measure -> unit eur: 1
@@ -186,7 +129,6 @@ rule promille: r -> floor(1 permille) is 125 permille
     assert!(document::eval_bool(code, "tarief", "promille"));
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn step_rounding_on_supplied_data_rounds_in_the_step_unit() {
     let code = r#"spec gewicht
@@ -195,20 +137,18 @@ data weight: std.mass
 rule in_kilogram: weight -> round 1 kilogram
 rule in_gram: weight -> round 1 gram
 "#;
-    let mut data = IndexMap::new();
-    data.insert(
-        "weight".to_string(),
-        EvaluateDataValue::Literal("2600.4 gram".to_string()),
-    );
-    assert_eq!(
-        eval_display_with(code, "gewicht", "in_kilogram", data.clone()),
-        "3 kilogram"
-    );
-    assert_eq!(
-        eval_display_with(code, "gewicht", "in_gram", data),
-        "2600 gram"
-    );
-}
+    let engine = document::load_ok(code);
+    let response = engine
+        .evaluate(
+            "gewicht",
+            "2026",
+            lemma_engine::data! {"weight":"2600.4 gram"},
+        )
+        .unwrap();
+    assert_eq!(response["in_kilogram"].format(), Some("3 kilogram"));
+    assert_eq!(response["in_gram"].format(), Some("2600 gram"));
+    document::assert_amount(&response["in_kilogram"], "kilogram", 3, 1);
+    document::assert_amount(&response["in_gram"], "gram", 2600, 1);
 }
 
 #[test]
@@ -220,10 +160,7 @@ data money: measure -> unit eur: 1
 data weight: 2 kilogram
 rule r: weight -> round 0.01 eur"#,
     );
-    assert!(
-        error.contains("Cannot round") && error.contains("to a step of"),
-        "{error}"
-    );
+    assert_eq!(error,"source-1.lemma:89..113: Cannot round weight to a step of measure of a different dimension.");
 }
 
 #[test]
@@ -234,9 +171,9 @@ uses lemma std
 data weight: 2 kilogram
 rule r: weight -> round 0.01"#,
     );
-    assert!(
-        error.contains("Cannot round") && error.contains("to a step of"),
-        "{error}"
+    assert_eq!(
+        error,
+        "source-1.lemma:54..74: Cannot round weight to a step of number."
     );
 }
 
@@ -248,9 +185,9 @@ uses lemma std
 data x: 2.5
 rule r: x -> round 1 kilogram"#,
     );
-    assert!(
-        error.contains("Cannot round") && error.contains("to a step of"),
-        "{error}"
+    assert_eq!(
+        error,
+        "source-1.lemma:42..63: Cannot round number to a step of measure."
     );
 }
 
@@ -261,7 +198,10 @@ fn step_on_text_is_a_planning_error() {
 data name: "ada"
 rule r: name -> round 1"#,
     );
-    assert!(error.contains("Cannot round"), "{error}");
+    assert_eq!(
+        error,
+        "source-1.lemma:32..47: Cannot round text to a step of number."
+    );
 }
 
 #[test]
@@ -272,10 +212,7 @@ data money: measure -> unit eur: 1
 data price: 2.6 eur
 rule r: price -> round"#,
     );
-    assert!(
-        error.contains("Cannot use 'round' on measure") && error.contains("'price -> round 1 eur'"),
-        "{error}"
-    );
+    assert_eq!(error,"source-1.lemma:70..84: Cannot use 'round' on measure 'price'. Round to a step instead, for example 'price -> round 1 eur'.");
 }
 
 #[test]
@@ -285,10 +222,7 @@ fn ratio_without_a_step_needs_a_unit() {
 data rate: 12.5 percent
 rule r: rate -> floor"#,
     );
-    assert!(
-        error.contains("Cannot use 'floor' on ratio") && error.contains("-> floor 1"),
-        "{error}"
-    );
+    assert_eq!(error,"source-1.lemma:39..52: Cannot use 'floor' on ratio 'rate'. Round to a step instead, for example 'rate -> floor 1 percent'.");
 }
 
 #[test]
@@ -299,7 +233,10 @@ data money: measure -> unit eur: 1
 data price: 2.5 eur
 rule r: price -> round 0 eur"#,
     );
-    assert!(error.contains("must be greater than zero"), "{error}");
+    assert_eq!(
+        error,
+        "source-1.lemma:85..90: the rounding step must be greater than zero"
+    );
 }
 
 #[test]
@@ -310,7 +247,10 @@ data money: measure -> unit eur: 1
 data price: 2.5 eur
 rule r: price -> round(-0.05 eur)"#,
     );
-    assert!(error.contains("must be greater than zero"), "{error}");
+    assert_eq!(
+        error,
+        "source-1.lemma:85..94: the rounding step must be greater than zero"
+    );
 }
 
 #[test]
@@ -322,7 +262,10 @@ data price: 2.5 eur
 data step: 0.05 eur
 rule r: price -> round step"#,
     );
-    assert!(error.contains("must be a literal"), "{error}");
+    assert_eq!(
+        error,
+        "source-1.lemma:105..109: the rounding step must be a literal"
+    );
 }
 
 #[test]
@@ -332,9 +275,9 @@ fn prefix_round_is_a_parse_error() {
 data x: 2.6
 rule r: round(x)"#,
     );
-    assert!(
-        error.contains("`round` is written after `->`") && error.contains("`x -> round`"),
-        "{error}"
+    assert_eq!(
+        error,
+        "source-1.lemma:3:9: `round` is written after `->`; write `x -> round`"
     );
 }
 
@@ -345,9 +288,9 @@ fn prefix_floor_is_a_parse_error() {
 data x: 2.6
 rule r: floor x"#,
     );
-    assert!(
-        error.contains("`floor` is written after `->`") && error.contains("`x -> floor`"),
-        "{error}"
+    assert_eq!(
+        error,
+        "source-1.lemma:3:9: `floor` is written after `->`; write `x -> floor`"
     );
 }
 
@@ -358,4 +301,16 @@ uses lemma std
 data weight: 2.6 kilogram
 rule r: abs(weight - 3 kilogram)"#;
     assert_eq!(document::formatted(code, "s", "r"), "0.4 kilogram");
+}
+
+#[test]
+fn rounded_number_uses_step_unit_not_increment() {
+    let code = r#"spec mass
+uses lemma std
+data weight: 2600.4 gram
+rule via_grams: (weight -> round 50 gram) as number
+rule via_kilos: (weight -> round 0.1 kilogram) as number"#;
+    let answer = document::evaluate(code, "mass");
+    assert_eq!(answer["via_grams"], 2600);
+    assert!(answer["via_kilos"].value().unwrap() == rust_decimal::Decimal::new(26, 1));
 }

@@ -6,10 +6,12 @@
 //! for each occurrence, which a node of the table does not tell apart. The walk is a depth-first
 //! walk with a stack, parts in the order of `Expr.parts`, as `Expr.occFuel` lists them.
 
+use crate::eval::context::member_ann_table;
+use crate::eval::table::KeyTable;
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Argument, Branch, Factor, Node, Program};
 use crate::plan::bound::sat_add;
-use crate::plan::{ann_part, ann_parts_len, ann_total, member_ann, size_ann, AnnRef};
+use crate::plan::{ann_part, ann_parts_len, ann_total, size_ann, AnnRef};
 
 /// The list of one id.
 fn one(a: usize) -> Vec<usize> {
@@ -241,8 +243,18 @@ fn table_roots(
     }
 }
 
+/// The same first annotation and default as `member_ann`, for a walk over
+/// all members. The table stores positions, even for sparse labels.
+fn root_annotation(annotations: &Annotations, index: &KeyTable, d: usize, label: usize) -> AnnRef {
+    match index.get((d, label, 0)) {
+        Some(i) => AnnRef::Node(annotations.members[i].root),
+        None => AnnRef::Default,
+    }
+}
+
 /// `Definition.rootsOf`: the expression of each member, then the size of each unit of each table.
 pub fn roots_of(program: &Program, annotations: &Annotations, d: usize) -> Vec<Root> {
+    let index = member_ann_table(annotations);
     let mut out = Vec::new();
     let mut i = 0;
     while i < program.definitions[d].members.len() {
@@ -250,7 +262,7 @@ pub fn roots_of(program: &Program, annotations: &Annotations, d: usize) -> Vec<R
         out.push(Root {
             label: Some(label),
             expr: program.definitions[d].members[i].expr,
-            ann: member_ann(annotations, d, label),
+            ann: root_annotation(annotations, &index, d, label),
         });
         i += 1;
     }

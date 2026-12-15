@@ -1,12 +1,6 @@
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{
-    evaluate_data_value_from_json_value, show_document, DateTimeValue, Engine, EvaluateDataValue,
-    SourceType,
-};
-use serde_json::{json, Value};
+//! Runtime input shapes and units must agree with the inspected declaration.
+use lemma_engine::parsing::{DataValue, ParentType, PrimitiveKind};
+use lemma_engine::{data, Data, Engine, Error, InputValue, Requirement, Value};
 
 const SPEC: &str = r#"
 spec test
@@ -26,162 +20,146 @@ rule echo_share: share
 rule echo_fares: fares
 "#;
 
-fn engine() -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, SPEC.to_string())])
-        .expect("load");
-    engine
-}
-
-fn show_property(engine: &Engine, key: &str) -> Value {
-    let now = DateTimeValue::now();
-    let show = engine.show(None, "test", Some(&now)).expect("show");
-    show_document(engine, &show)["properties"][key].clone()
-}
-
-/// Whether run data binds `sample` for `key`: no request error and no veto on the echo rule.
-fn engine_binds(key: &str, sample: &Value) -> bool {
-    let Ok(Some(value)) = evaluate_data_value_from_json_value(sample.clone()) else {
-        return false;
-    };
-    let engine = engine();
-    let now = DateTimeValue::now();
-    let data: IndexMap<String, EvaluateDataValue> = IndexMap::from([(key.to_string(), value)]);
-    let rule = format!("echo_{key}");
-    match engine.evaluate(
-        None,
-        "test",
-        Some(&now),
-        data,
-        Some(std::slice::from_ref(&rule)),
-        false,
-    ) {
-        Ok(response) => response.get(&rule).is_ok_and(|result| !result.vetoed),
-        Err(_) => false,
-    }
-}
-
-fn samples() -> Vec<(&'static str, Vec<Value>)> {
-    vec![
-        (
-            "qty",
-            vec![
-                json!("3"),
-                json!("+3"),
-                json!("-3"),
-                json!(".5"),
-                json!("5."),
-                json!("1_000"),
-                json!("_1"),
-                json!("1__0"),
-                json!("1e3"),
-                json!("1E+3"),
-                json!("1e-3"),
-                json!(" 3 "),
-                json!("1 000"),
-                json!(""),
-                json!("abc"),
-                json!("1234567890123456789012345678"),
-                json!("12345678901234567890123456789"),
-                json!("0.1234567890123456789012345678"),
-                json!("0.12345678901234567890123456789"),
-                json!(3),
-            ],
-        ),
-        (
-            "flag",
-            vec![
-                json!(true),
-                json!("TRUE"),
-                json!(" yes "),
-                json!("maybe"),
-                json!("1"),
-                json!(false),
-            ],
-        ),
-        ("label", vec![json!("hello"), json!("")]),
-        (
-            "money",
-            vec![
-                json!("10 eur"),
-                json!("10eur"),
-                json!("10  eur"),
-                json!("10 usd"),
-                json!({"eur": "84"}),
-                json!({"eur": "1", "gbp": "2"}),
-                json!({"usd": "5"}),
-            ],
-        ),
-        (
-            "share",
-            vec![
-                json!("50%"),
-                json!("50 %"),
-                json!("50%%"),
-                json!("50 percent"),
-                json!("50 permille"),
-                json!("0.5"),
-                json!({"percent": "50"}),
-            ],
-        ),
-        (
-            "fares",
-            vec![
-                json!(["10 eur"]),
-                json!([{"eur": "10"}]),
-                json!(["10 eur", "bogus"]),
-            ],
-        ),
-    ]
-}
-
-/// Show states JSON shape (`type`, `oneOf`, boolean text `pattern`, unit-map keys).
-/// Number, measure and ratio string *content* is validated on evaluate, not by Show.
-/// So Show may accept strings evaluate rejects; it must not reject what evaluate binds.
-}
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn evaluate_bindings_validate_against_show() {
-    let engine = engine();
-    for (key, samples) in samples() {
-        let property = show_property(&engine, key);
-        for sample in samples {
-            if engine_binds(key, &sample) {
-                assert!(
-                    jsonschema::is_valid(&property, &sample),
-                    "{key}: run data binds {sample} but Show rejects it"
-                );
-            }
+    let mut engine = Engine::new();
+    engine.load(SPEC).unwrap();
+    let plan = engine.plan("test", "2026").unwrap();
+    for (name, kind) in [
+        ("qty", PrimitiveKind::Number),
+        ("flag", PrimitiveKind::Boolean),
+        ("label", PrimitiveKind::Text),
+        ("money", PrimitiveKind::Measure),
+        ("share", PrimitiveKind::Ratio),
+    ] {
+        assert_eq!(plan.primitive(name), Some(kind));
+        assert_eq!(plan.primitive(&format!("echo_{name}")), Some(kind));
+    }
+    assert_eq!(plan.units("money").unwrap(), ["eur", "gbp"]);
+    assert_eq!(plan.units("share").unwrap(), ["percent", "permille"]);
+    let fares = plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .find(|field| field.reference.name == "fares")
+        .unwrap();
+    let DataValue::Definition {
+        base: Some(ParentType::List { inner }),
+        ..
+    } = &fares.value
+    else {
+        panic!("fares must be a list")
+    };
+    assert_eq!(inner.to_string(), "money");
+    let typed=plan.evaluate(data!{"qty":3,"flag":true,"label":"hello","money":InputValue::Amount(84.into(),"eur".into()),"share":InputValue::Percent(50.into()),"fares":[InputValue::Amount(10.into(),"eur".into())]}).unwrap();
+    assert_eq!(typed["echo_qty"], 3);
+    assert!(matches!(
+        typed["echo_flag"].value(),
+        Some(Value::Boolean(true))
+    ));
+    assert!(matches!(typed["echo_label"].value(),Some(Value::Text(s)) if s=="hello"));
+    assert_eq!(typed["echo_money"].format(), Some("84 eur"));
+    assert_eq!(typed["echo_share"].format(), Some("50%"));
+    assert!(matches!(
+        typed["echo_fares"].value(),
+        Some(Value::List { len: 1 })
+    ));
+    assert_eq!(typed.get("echo_fares.1").unwrap().format(), Some("10 eur"));
+    let empty = plan.evaluate(data! {"label":"","flag":false}).unwrap();
+    assert!(matches!(empty["echo_label"].value(),Some(Value::Text(s)) if s.is_empty()));
+    assert!(matches!(
+        empty["echo_flag"].value(),
+        Some(Value::Boolean(false))
+    ));
+    for (name, values) in [
+        (
+            "qty",
+            &[
+                "3",
+                "+3",
+                "-3",
+                ".5",
+                "5.",
+                "1_000",
+                "_1",
+                "1__0",
+                "1e3",
+                "1E+3",
+                "1e-3",
+                " 3 ",
+                "1 000",
+                "",
+                "abc",
+                "1234567890123456789012345678",
+                "12345678901234567890123456789",
+                "0.1234567890123456789012345678",
+                "0.12345678901234567890123456789",
+            ][..],
+        ),
+        ("flag", &["TRUE", " yes ", "maybe", "1"][..]),
+    ] {
+        for &sample in values {
+            let mut input = Data::new();
+            input.insert(name, sample);
+            let answer = plan.evaluate(input).unwrap();
+            let failures = answer[format!("echo_{name}").as_str()].violations();
+            assert_eq!(failures.len(), 1, "{sample}");
+            assert_eq!(failures[0].path, name);
+            assert_eq!(failures[0].requirement, Requirement::Shape);
         }
     }
-}
+    for sample in ["10 eur", "10  eur", "10eur"] {
+        let answer = plan.evaluate(data! {"money":sample}).unwrap();
+        assert_eq!(answer["echo_money"].format(), Some("10 eur"));
+    }
+    for sample in ["50%", "50%%", "50 percent", "50 permille"] {
+        let answer = plan.evaluate(data! {"share":sample}).unwrap();
+        assert!(matches!(
+            answer["echo_share"].value(),
+            Some(Value::Ratio(_))
+        ));
+    }
+    for input in [
+        data! {"money":"10 usd"},
+        data! {"money":InputValue::Amount(5.into(),"usd".into())},
+        data! {"share":"50 %"},
+        data! {"share":"0.5"},
+    ] {
+        let error = plan.evaluate(input).err().expect("invalid literal");
+        assert!(
+            matches!(&error,Error::InvalidValue{path,..} if matches!(path.as_str(),"money"|"share")),
+            "{error:?}"
+        );
+    }
+    let error = plan
+        .evaluate(data! {"money":[{"eur":"1","gbp":"2"}]})
+        .err()
+        .expect("a measure accepts a single unit");
+    assert!(
+        matches!(&error, Error::InvalidPath(path) if path=="money.1.eur"),
+        "{error:?}"
+    );
+    for items in [vec!["10 eur"], vec!["10 eur", "bogus"]] {
+        let list = InputValue::List(items.into_iter().map(InputValue::from).collect());
+        let answer = plan.evaluate(data! {"fares":list}).unwrap();
+        let failures = answer["echo_fares"].violations();
+        assert_eq!(failures[0].requirement, Requirement::Shape);
+    }
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn unknown_top_level_key_is_ignored() {
-    let engine = engine();
-    let now = DateTimeValue::now();
-    let data: IndexMap<String, EvaluateDataValue> = IndexMap::from([
-        (
-            "qty".to_string(),
-            EvaluateDataValue::Literal("3".to_string()),
-        ),
-        (
-            "nope".to_string(),
-            EvaluateDataValue::Literal("1".to_string()),
-        ),
-    ]);
-    assert!(engine
-        .evaluate(
-            None,
-            "test",
-            Some(&now),
-            data,
-            Some(&["echo_qty".to_string()]),
-            false
-        )
-        .is_ok());
-}
+    let mut engine = Engine::new();
+    engine.load(SPEC).unwrap();
+    let error = engine
+        .evaluate("test", "2026", data! {"qty":"3","nope":"1"})
+        .err()
+        .expect("unknown path");
+    assert!(
+        matches!(&error,Error::InvalidPath(path) if path=="nope"),
+        "{error:?}"
+    );
+    let answer = engine.evaluate("test", "2026", data! {"qty":3}).unwrap();
+    assert_eq!(answer["echo_qty"], 3);
 }

@@ -228,18 +228,34 @@ rule value: 14:30:00 + 2 eur"#,
 }
 
 #[test]
-fn temporal_past_without_visible_duration_typedef_rejected() {
+fn temporal_past_uses_standard_duration() {
     let code = r#"spec test
 uses lemma std
 rule now: std.now
 rule value: past 7 day"#;
-    document::expect_plan_error_insensitive(code, "Unknown unit");
+    let answer = document::with_clock(code, "2026-03-08T12:00:00Z");
+    assert!(matches!(
+        answer["value"].value(),
+        Some(lemma_engine::Value::Range(_))
+    ));
+    assert_eq!(
+        answer["value"].format(),
+        Some("2026-03-01T12:00:00Z...2026-03-08T12:00:00Z")
+    );
 }
 
 #[test]
-fn temporal_explicit_now_minus_duration_range_without_visible_typedef_rejected() {
+fn temporal_explicit_now_minus_duration_range_uses_standard_duration() {
     let code = r#"spec test
 uses lemma std
 rule value: std.now - 7 day...std.now"#;
-    document::expect_plan_error_insensitive(code, "Unknown unit");
+    let answer = document::with_clock(code, "2026-03-08T12:00:00Z");
+    assert!(matches!(
+        answer["value"].value(),
+        Some(lemma_engine::Value::Range(_))
+    ));
+    assert_eq!(
+        answer["value"].format(),
+        Some("2026-03-01T12:00:00Z...2026-03-08T12:00:00Z")
+    );
 }

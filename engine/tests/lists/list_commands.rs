@@ -2,12 +2,7 @@
 
 use crate::document;
 
-unavailable! { fixtures;
-use crate::lists::{
-    assert_contains, data, evaluate, list, lit, load_ok, load_parse_err, load_planning_err, map,
-    value, veto_reason,
-};
-}
+use crate::lists::*;
 
 fn fares_spec() -> &'static str {
     r#"
@@ -19,10 +14,9 @@ data fares: money list
 "#
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn value_list_commands() {
-    let engine = load_ok(&format!(
+    let engine = load_ok(format!(
         r#"
 {fares}
 rule total: fares -> sum
@@ -39,7 +33,7 @@ rule top_fare: ranked -> first
 "#,
         fares = fares_spec()
     ));
-    let response = evaluate(&engine, "fares_card", data(&[]));
+    let response = evaluate(&engine, "fares_card", Data::new());
     assert_eq!(value(&response, "total"), "273 eur");
     assert_eq!(value(&response, "mean"), "91 eur");
     assert_eq!(value(&response, "n"), "3");
@@ -50,9 +44,7 @@ rule top_fare: ranked -> first
     assert_eq!(value(&response, "cheapest"), "64 eur");
     assert_eq!(value(&response, "dearest"), "120 eur");
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn instance_list_commands() {
     let engine = load_ok(
@@ -91,7 +83,7 @@ rule top_two_n:
   top_two -> count
 "#,
     );
-    let response = evaluate(&engine, "payroll", data(&[]));
+    let response = evaluate(&engine, "payroll", Data::new());
     assert_eq!(value(&response, "total_bonus"), "2650 eur");
     assert_eq!(value(&response, "n"), "3");
     assert_eq!(value(&response, "any_rich"), "true");
@@ -99,7 +91,6 @@ rule top_two_n:
     assert_eq!(value(&response, "high_n"), "2");
     assert_eq!(value(&response, "top_bonus"), "950 eur");
     assert_eq!(value(&response, "top_two_n"), "2");
-}
 }
 
 #[test]
@@ -113,7 +104,7 @@ rule total:
   fares -> sum fares
 "#,
     );
-    document::assert_contains(&err, "sum");
+    assert_eq!(&err, "source-1.lemma:70..75: expected a list of instances");
 }
 
 #[test]
@@ -129,7 +120,7 @@ rule total:
   staff -> sum
 "#,
     );
-    document::assert_contains(&err, "sum");
+    assert_eq!(&err, "source-1.lemma:102..114: incompatible row expression");
 }
 
 #[test]
@@ -152,7 +143,6 @@ rule nonempty:
     ));
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn minus_after_sum_needs_parentheses_around_the_command() {
     let error = load_parse_err(&format!(
@@ -163,8 +153,8 @@ rule leftover:
 "#,
         fares = fares_spec()
     ));
-    assert_contains(&error, "found '-' after `-> sum`");
-    let engine = load_ok(&format!(
+    assert_eq!(&error, "source-1.lemma:10:16: found '-' after `-> sum`; `->` applies to everything on its left, so put parentheses around the command to use its result: `(... -> sum) - ...`");
+    let engine = load_ok(format!(
         r#"
 {fares}
 rule leftover:
@@ -173,13 +163,11 @@ rule leftover:
         fares = fares_spec()
     ));
     assert_eq!(
-        value(&evaluate(&engine, "fares_card", data(&[])), "leftover"),
+        value(&evaluate(&engine, "fares_card", Data::new()), "leftover"),
         "268 eur"
     );
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn sum_call_argument_ends_at_closing_paren() {
     let engine = load_ok(
@@ -199,10 +187,9 @@ rule doubled:
   (lines -> sum(qty * price)) * 2
 "#,
     );
-    let response = evaluate(&engine, "order", data(&[]));
+    let response = evaluate(&engine, "order", Data::new());
     assert_eq!(value(&response, "total"), "10 eur");
     assert_eq!(value(&response, "doubled"), "20 eur");
-}
 }
 
 #[test]
@@ -262,7 +249,7 @@ rule mid_n:
 
 #[test]
 fn value_list_bare_compound_condition_is_error() {
-    for condition in ["where > 0 and < 10", "where > 0 or < 10"] {
+    for (condition, op) in [("where > 0 and < 10", "and"), ("where > 0 or < 10", "or")] {
         let err = document::load_parse_err(&format!(
             r#"
 spec fares_card
@@ -272,11 +259,10 @@ rule bad:
   fares -> {condition}
 "#
         ));
-        document::assert_contains(&err, "one comparison");
+        assert_eq!(err,format!("source-1.lemma:6:22: `where` condition without parentheses is one comparison between single operands, found '{op}'; write `where(...)` around the whole condition, for example `where(> 5 or is 3)`"));
     }
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn sum_avg_on_measure_converts_units() {
     let engine = load_ok(
@@ -292,10 +278,9 @@ rule total:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "weights", data(&[])), "total"),
+        value(&evaluate(&engine, "weights", Data::new()), "total"),
         "1.5 kilogram"
     );
-}
 }
 
 #[test]
@@ -308,7 +293,7 @@ rule times:
 "#,
         fares = fares_spec()
     ));
-    document::assert_contains(&err, "product");
+    assert_eq!(&err, "source-1.lemma:130..146: incompatible row expression");
 }
 
 #[test]
@@ -317,26 +302,24 @@ fn min_max_sort_reject_text_boolean_range() {
         "text list -> with \"a\", \"b\"",
         "boolean list -> with true, false",
     ] {
-        let err = document::load_planning_err(&format!(
+        let code = &format!(
             r#"
 spec sample
 data values: {ty}
 rule ranked:
   values -> sort asc
 "#
-        ));
-        document::assert_contains(&err, "sort");
+        );
+        assert_list_type_error(code, "values -> sort asc");
     }
-    let err = document::load_planning_err(
-        r#"
+    let code = r#"
 spec sample
 data bands: number range list
   -> with 0...1, 1...2
 rule smallest:
   bands -> min
-"#,
-    );
-    document::assert_contains(&err, "min");
+"#;
+    assert_list_type_error(code, "bands -> min");
 }
 
 #[test]
@@ -352,10 +335,9 @@ rule bad:
   staff -> where salary
 "#,
     );
-    document::assert_contains(&err, "boolean");
+    assert_eq!(&err, "source-1.lemma:100..121: incompatible row expression");
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn empty_list_identities_and_vetoes() {
     let engine = load_ok(
@@ -375,17 +357,15 @@ rule cheapest: fares -> min
 rule dearest: fares -> max
 "#,
     );
-    let response = evaluate(&engine, "sample", data(&[]));
+    let response = evaluate(&engine, "sample", Data::new());
     assert_eq!(value(&response, "total"), "0 eur");
     assert_eq!(value(&response, "n"), "0");
     assert_eq!(value(&response, "any_high"), "false");
     assert_eq!(value(&response, "all_high"), "true");
-    assert_contains(&veto_reason(&response, "mean"), "average");
-    assert_contains(&veto_reason(&response, "times"), "product");
-    assert_contains(&veto_reason(&response, "times"), "empty");
-    assert_contains(&veto_reason(&response, "cheapest"), "empty");
-    assert_contains(&veto_reason(&response, "dearest"), "empty");
-}
+    assert_requirement(&response, "mean", Requirement::EmptyAverage);
+    assert_requirement(&response, "times", Requirement::ListNotEmpty);
+    assert_requirement(&response, "cheapest", Requirement::ListNotEmpty);
+    assert_requirement(&response, "dearest", Requirement::ListNotEmpty);
 }
 
 #[test]
@@ -427,7 +407,6 @@ rule all_person: people -> all(adult or guardian)
     ));
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn empty_product_guarded_by_count() {
     let engine = load_ok(
@@ -440,21 +419,25 @@ rule compounded:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "growth", data(&[])), "compounded"),
+        value(&evaluate(&engine, "growth", Data::new()), "compounded"),
         "100%"
     );
     let response = evaluate(
         &engine,
         "growth",
-        data(&[("factors", list(vec![lit("105%"), lit("110%")]))]),
+        data([(
+            "factors",
+            InputValue::List(vec![
+                InputValue::Percent(105.into()),
+                InputValue::Percent(110.into()),
+            ]),
+        )]),
     );
     assert_eq!(value(&response, "compounded"), "115.5%");
 }
-}
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
-fn reduction_vetoes_with_first_row_reason_no_short_circuit() {
+fn reduction_collects_row_violations_in_order() {
     let engine = load_ok(
         r#"
 spec employee
@@ -476,16 +459,24 @@ rule any_paid:
   staff -> any bonus > 0 eur
 "#,
     );
-    let response = evaluate(&engine, "payroll", data(&[]));
-    assert_contains(&veto_reason(&response, "total"), "ada missing bonus");
-    assert_contains(&veto_reason(&response, "any_paid"), "ada missing bonus");
-}
+    let response = evaluate(&engine, "payroll", Data::new());
+    for rule in ["total", "any_paid"] {
+        let sources = response[rule].violations();
+        assert_eq!(sources.len(), 2);
+        for (source, (path, reason)) in sources.iter().zip([
+            ("staff.1.bonus", "ada missing bonus"),
+            ("staff.2.bonus", "grace missing bonus"),
+        ]) {
+            assert_eq!(source.requirement, Requirement::Stated);
+            assert_eq!(source.path, path);
+            assert_eq!(source.message.as_deref(), Some(reason));
+        }
+    }
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn where_no_match_then_sum_is_zero() {
-    let engine = load_ok(&format!(
+    let engine = load_ok(format!(
         r#"
 {fares}
 rule none:
@@ -496,10 +487,9 @@ rule none_total:
         fares = fares_spec()
     ));
     assert_eq!(
-        value(&evaluate(&engine, "fares_card", data(&[])), "none_total"),
+        value(&evaluate(&engine, "fares_card", Data::new()), "none_total"),
         "0 eur"
     );
-}
 }
 
 #[test]
@@ -567,8 +557,8 @@ rule more_n:
 }
 
 #[test]
-fn top_expression_argument_is_planning_error() {
-    let err = document::load_planning_err(
+fn top_evaluates_expression_argument() {
+    let engine = load_ok(
         r#"
 spec fares_card
 data fares: number list
@@ -578,7 +568,8 @@ rule bad:
   fares -> top(take + 1)
 "#,
     );
-    document::assert_contains(&err, "top");
+    let answer = evaluate(&engine, "fares_card", lemma_engine::data! {"take":0});
+    assert_eq!(answer.get("bad.1").unwrap(), 1);
 }
 
 #[test]
@@ -593,12 +584,12 @@ rule bad:
   fares -> top label
 "#,
     );
-    document::assert_contains(&err, "number");
+    assert_eq!(&err, "source-1.lemma:82..100: incompatible row expression");
 }
 
 #[test]
-fn top_non_whole_literal_is_planning_error() {
-    let err = document::load_planning_err(
+fn top_non_whole_literal_violates() {
+    let engine = load_ok(
         r#"
 spec fares_card
 data fares: number list
@@ -607,10 +598,13 @@ rule bad:
   fares -> top 1.5
 "#,
     );
-    document::assert_contains(&err, "1.5");
+    assert_requirement(
+        &evaluate(&engine, "fares_card", Data::new()),
+        "bad",
+        Requirement::CountWhole,
+    );
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn top_non_whole_reference_vetoes() {
     let engine = load_ok(
@@ -623,9 +617,15 @@ rule sliced:
   fares -> top take
 "#,
     );
-    let response = evaluate(&engine, "fares_card", data(&[("take", lit("1.5"))]));
-    assert_contains(&veto_reason(&response, "sliced"), "1.5");
-}
+    let response = evaluate(
+        &engine,
+        "fares_card",
+        data([(
+            "take",
+            InputValue::Decimal(rust_decimal::Decimal::from_str_exact("1.5").unwrap()),
+        )]),
+    );
+    assert_requirement(&response, "sliced", Requirement::CountWhole);
 }
 
 #[test]
@@ -698,7 +698,10 @@ rule total:
   components -> sum(quantity * unit_cost)
 "#,
     );
-    document::assert_contains(&err, "components.quantity");
+    assert_eq!(
+        &err,
+        "source-1.lemma:154..162: qualify ambiguous row field quantity"
+    );
 }
 
 #[test]
@@ -749,7 +752,6 @@ rule total:
     );
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn command_on_vetoed_list_vetoes_with_that_reason() {
     let engine = load_ok(
@@ -769,22 +771,26 @@ rule n:
     let response = evaluate(
         &engine,
         "coffee_order",
-        data(&[(
+        data([(
             "menu",
-            list(vec![
-                map(&[("drink", lit("espresso")), ("price", lit("1"))]),
-                map(&[("drink", lit("espresso")), ("price", lit("2"))]),
+            InputValue::Rows(vec![
+                data([
+                    ("drink", InputValue::Text("espresso".into())),
+                    ("price", InputValue::Integer(1)),
+                ]),
+                data([
+                    ("drink", InputValue::Text("espresso".into())),
+                    ("price", InputValue::Integer(2)),
+                ]),
             ]),
         )]),
     );
-    assert_contains(&veto_reason(&response, "n"), "espresso");
-}
+    assert_requirement(&response, "n", Requirement::Stated);
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn command_results_are_deterministic() {
-    let engine = load_ok(&format!(
+    let engine = load_ok(format!(
         r#"
 {fares}
 rule ranked:
@@ -792,11 +798,10 @@ rule ranked:
 "#,
         fares = fares_spec()
     ));
-    let first = value(&evaluate(&engine, "fares_card", data(&[])), "ranked");
-    let second = value(&evaluate(&engine, "fares_card", data(&[])), "ranked");
+    let first = value(&evaluate(&engine, "fares_card", Data::new()), "ranked");
+    let second = value(&evaluate(&engine, "fares_card", Data::new()), "ranked");
     assert_eq!(first, second);
     assert_eq!(first, "120 eur");
-}
 }
 
 fn assert_only_errors(errors: &str, expected: &[&str]) {
@@ -807,7 +812,7 @@ fn assert_only_errors(errors: &str, expected: &[&str]) {
         "expected exactly {expected:?}, got:\n{errors}"
     );
     for (line, needle) in lines.iter().zip(expected) {
-        document::assert_contains(line, needle);
+        assert_eq!(line, needle);
     }
 }
 
@@ -827,7 +832,10 @@ rule total:
   items -> sum broken
 "#,
     );
-    assert_only_errors(&errors, &["Cannot apply '+' to price and boolean"]);
+    assert_only_errors(
+        &errors,
+        &["source-1.lemma:45..57: Cannot apply '+' to number and boolean."],
+    );
 }
 
 #[test]
@@ -851,7 +859,7 @@ rule total:
     );
     assert_only_errors(
         &errors,
-        &["Cannot use 'round' on measure 'price'. Round to a step instead"],
+        &["source-1.lemma:85..103: Cannot use 'round' on measure 'price * 2'. Round to a step instead, for example 'price * 2 -> round 1 eur'."],
     );
 }
 
@@ -888,6 +896,6 @@ rule total_portion:
     );
     assert_only_errors(
         &errors,
-        &["Cannot use 'ceil' on measure 'cost'. Round to a step instead"],
+        &["source-1.lemma:68..84: Cannot use 'ceil' on measure 'cost * 2'. Round to a step instead, for example 'cost * 2 -> ceil 1 eur'."],
     );
 }

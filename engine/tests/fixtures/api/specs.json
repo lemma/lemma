@@ -1,0 +1,57 @@
+[
+  {
+    "repository": null,
+    "dependency": null,
+    "name": "sample",
+    "effective_from": "2024-01-01",
+    "global": false,
+    "location": {
+      "file": "sample.lemma",
+      "start": 1,
+      "end": 23
+    },
+    "commentary": null,
+    "metadata": [
+      {
+        "name": "title",
+        "source": "meta title: \"t\"",
+        "location": {
+          "file": "sample.lemma",
+          "start": 24,
+          "end": 39
+        }
+      }
+    ],
+    "data": [
+      {
+        "name": "amount",
+        "source": "data amount: number -> suggest 1",
+        "location": {
+          "file": "sample.lemma",
+          "start": 40,
+          "end": 72
+        }
+      },
+      {
+        "name": "money",
+        "source": "data money: measure\n  -> unit eur: 1\n  -> suggest 10 eur",
+        "location": {
+          "file": "sample.lemma",
+          "start": 73,
+          "end": 129
+        }
+      }
+    ],
+    "rules": [
+      {
+        "name": "ok",
+        "source": "rule ok: amount",
+        "location": {
+          "file": "sample.lemma",
+          "start": 130,
+          "end": 145
+        }
+      }
+    ]
+  }
+]

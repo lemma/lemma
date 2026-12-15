@@ -1,13 +1,8 @@
 //! An instance produced inside a row supplied by evaluation data carries that row:
 //! its fields are read in the row's context and it publishes under the row.
 
-unavailable! { fixtures;
-use crate::lists::{
-    data, evaluate, evaluate_at, evaluate_explain, list, lit, load_err, load_ok, map, now, value,
-};
-use lemma::format_explanation;
+use crate::lists::*;
 
-}
 use crate::document;
 const ORDER: &str = r#"
 spec item
@@ -42,26 +37,7 @@ rule low: last_picks -> where target < 15
 fn two_lines() -> lemma_engine::Data {
     lemma_engine::data! {"lines":[{"amount":1},{"amount":2}]}
 }
-unavailable! { fixtures;
-fn row_instances(response: &lemma::Response, rule: &str) -> Vec<(Option<String>, usize)> {
-    response
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule {rule}"))
-        .result
-        .as_ref()
-        .unwrap_or_else(|| panic!("result of {rule}"))
-        .list
-        .as_ref()
-        .expect("list arm")
-        .iter()
-        .map(|item| {
-            let row = item.row.as_ref().expect("row arm");
-            (row.instance.clone(), row.index)
-        })
-        .collect()
-}
-}
+
 #[test]
 fn row_field_on_a_row_bound_instance_reads_in_its_row() {
     let engine = document::load_ok(ORDER);
@@ -81,39 +57,44 @@ fn member_of_a_row_bound_instance_reads_in_its_row() {
     assert_eq!(response["first_target"], 10);
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn row_bound_instances_publish_under_their_row() {
     let engine = load_ok(ORDER);
     let response = evaluate(&engine, "order", two_lines());
-    let picks = row_instances(&response, "last_picks");
-    assert_eq!(picks.len(), 1);
-    let (instance, index) = &picks[0];
-    assert_eq!(instance, &Some("lines.2.holder.items.1".to_string()));
-    let row = &response.rows[*index];
-    assert_eq!(row.spec, "line");
-    let base = row
-        .rules
-        .get("base")
-        .and_then(|entry| entry.result.as_ref())
-        .and_then(|value| value.result.clone())
-        .expect("base of the row");
-    assert_eq!(base, "20");
-}
+    assert!(matches!(
+        response["last_picks"].value(),
+        Some(Value::List { len: 1 })
+    ));
+    assert_instance(
+        &response,
+        "last_picks.1.target",
+        "item",
+        "lines.2.holder.items.1",
+        "20",
+    );
+    assert_eq!(value(&response, "lines.2.base"), "20");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn where_over_row_bound_instances_keeps_the_matching_rows() {
     let engine = load_ok(ORDER);
     let response = evaluate(&engine, "order", two_lines());
-    let high = row_instances(&response, "high");
-    assert_eq!(high.len(), 1);
-    let (instance, index) = &high[0];
-    assert_eq!(instance, &Some("lines.2.holder.items.1".to_string()));
-    assert_eq!(response.rows[*index].spec, "line");
-    assert!(row_instances(&response, "low").is_empty());
-}
+    assert!(matches!(
+        response["high"].value(),
+        Some(Value::List { len: 1 })
+    ));
+    assert_instance(
+        &response,
+        "high.1.target",
+        "item",
+        "lines.2.holder.items.1",
+        "20",
+    );
+    assert_eq!(value(&response, "lines.2.base"), "20");
+    assert!(matches!(
+        response["low"].value(),
+        Some(Value::List { len: 0 })
+    ));
 }
 
 #[test]
@@ -127,15 +108,15 @@ fn explanation_names_the_row_of_a_row_bound_read() {
     assert_eq!(answer["first_target"].format(), Some("10"));
     let text = answer["last_total"].explain().to_string();
     for line in [
-        "last_picks: lines.2.holder.items.1",
-        "2. picked: holder.items.1",
-        "2. base: 20",
-        "amount: 2",
+        "last_picks: list (1)",
+        "lines.2.picked: list (1)",
+        "lines.2.holder.items: lines.2.holder.items.1",
+        "lines.2.base: 20",
+        "lines.2.amount: 2",
     ] {
         assert!(text.lines().any(|s| s.ends_with(line)), "{text}");
     }
 }
-unavailable! { fixtures;
 const NESTED: &str = r#"
 spec item
 data target: number
@@ -158,36 +139,28 @@ data shipments: shipment list
 rule picked: (shipments -> first).first_pick
 rule target: picked.target
 "#;
-}
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn row_bound_instance_of_a_nested_row_reads_in_that_row() {
     let engine = load_ok(NESTED);
     let response = evaluate(
         &engine,
         "order",
-        data(&[(
+        data([(
             "shipments",
-            list(vec![map(&[(
+            InputValue::Rows(vec![data([(
                 "lines",
-                list(vec![map(&[("amount", lit("3"))])]),
+                InputValue::Rows(vec![data([("amount", InputValue::Integer(3))])]),
             )])]),
         )]),
     );
     assert_eq!(value(&response, "target"), "30");
-    let picked = response
-        .results
-        .get("picked")
-        .expect("picked")
-        .result
-        .as_ref()
-        .expect("picked result")
-        .row
-        .as_ref()
-        .expect("row arm");
-    assert_eq!(picked.instance, Some("lines.1.i1".to_string()));
-    assert_eq!(response.rows[picked.index].spec, "line");
-}
+    assert_instance(
+        &response,
+        "picked.target",
+        "item",
+        "shipments.1.lines.1.i1",
+        "30",
+    );
 }
 const DEFAULTED_FIELD_FROM_RULE: &str = r#"
 spec pack
@@ -342,14 +315,12 @@ fn rule_bound_field_is_order_independent_across_all_rules() {
     assert_eq!(response["b_kind_b"], 17);
     assert_eq!(response["c_all_parts"], 17);
 }
-unavailable! { fixtures;
-const MISSING_CALLER_RULE: &str = "Reference 'no_such_rule' not found";
-
 fn assert_missing_caller_rule(code: &str) {
-    let message = load_err(code);
-    assert!(
-        message.contains(MISSING_CALLER_RULE),
-        "expected missing reference, got: {message}"
+    let start = code.find("no_such_rule").unwrap();
+    let end = start + "no_such_rule".len();
+    assert_eq!(
+        load_err(code),
+        format!("source-1.lemma:{start}..{end}: calc lacks no_such_rule required by calc")
     );
 }
 
@@ -421,7 +392,6 @@ rule total: box.primary
 
 /// The same binding, once `label_price` converts, is a Show node. Dividing the sum
 /// does not change that: this form loads.
-}
 const DIVIDED_SUM_WITH_CALLER_RULE: &str = r#"
 spec part
 data price: number
@@ -442,25 +412,19 @@ uses box: assembly
 rule label_price: 2
 rule total: box.primary
 "#;
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn bare_sum_show_edge() {
     assert_missing_caller_rule(BARE_SUM_SHOW_EDGE);
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn where_sum_show_edge() {
     assert_missing_caller_rule(WHERE_SUM_SHOW_EDGE);
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn divided_sum_show_edge() {
     assert_missing_caller_rule(DIVIDED_SUM_SHOW_EDGE);
-}
 }
 
 #[test]

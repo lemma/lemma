@@ -22,16 +22,18 @@ theorem typ_wf_elem (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) (e :
   unfold plan.typing.Typer.wf_elem
   exact N.elemWf rp ra P A self.definition e D E hI hD hE
 
-theorem check_proof (N : TypesNeeds) : Typer.Check := by
-  intro rp ra P A self h w H W D hI hD hH hW
-  unfold plan.typing.Typer.check
+theorem check_type_proof (N : TypesNeeds) {rp ra P A} (d : Usize) (h w : ir.syntax.Ty)
+    {H W : Ty} {D : Nat} (hI : PlanInputs rp ra P A) (hD : NatRep d D)
+    (hH : TyRep h H) (hW : TyRep w W) :
+    Decides (plan.typing.check_type rp d h w) (Typing.check P D H W) := by
+  unfold plan.typing.check_type
   obtain ⟨b, hb, hbi⟩ := N.sameTy h w H W hH hW
   rw [hb]
   by_cases hbt : b = true
   · subst hbt
     exact ⟨true, by simp, by simp [Typing.check, hbi.mp rfl]⟩
   · obtain ⟨b1, hb1, hb1i⟩ := N.tySub h w H W hH hW
-    obtain ⟨b2, hb2, hb2i⟩ := typ_wf N self w hI hD hW
+    obtain ⟨b2, hb2, hb2i⟩ := N.tyWf rp ra P A d w D W hI hD hW
     simp only [hbt, hb1]
     by_cases h1 : b1 = true
     · simp only [h1, hb2]
@@ -43,6 +45,10 @@ theorem check_proof (N : TypesNeeds) : Typer.Check := by
       have : ¬ H = W := fun he => hbt (hbi.mpr he)
       simp only [Bool.false_eq_true, false_iff, Typing.check, this, false_or, not_and]
       exact fun hs => absurd (hb1i.mpr hs) h1
+
+theorem check_proof (N : TypesNeeds) : Typer.Check := by
+  intro rp ra P A self h w H W D hI hD hH hW
+  exact check_type_proof N self.definition h w hI hD hH hW
 
 theorem typ_spec_ok {α : Type} {r : Result α} {p : α → Prop} (h : r ⦃ p ⦄) :
     ∃ x, r = .ok x ∧ p x := by

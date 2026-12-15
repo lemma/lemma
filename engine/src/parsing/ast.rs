@@ -95,7 +95,9 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
-pub use crate::literals::{BooleanValue, DateTimeValue, TimeValue, TimezoneValue, Value};
+pub use crate::literals::{
+    BooleanValue, DateGranularity, DateTimeValue, TimeValue, TimezoneValue, Value,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -585,7 +587,29 @@ impl ExprKind for ExpressionKind {
 }
 
 impl ListCommand {
-    fn for_each_child(&self, mut f: impl FnMut(ExprId)) {
+    pub(crate) fn keyword(&self) -> &'static str {
+        use ListCommand::*;
+        match self {
+            Key { .. } => "key",
+            With { .. } => "with",
+            First => "first",
+            Last => "last",
+            Find { .. } => "find",
+            Sum { .. } => "sum",
+            Avg { .. } => "avg",
+            Product { .. } => "product",
+            Min { .. } => "min",
+            Max { .. } => "max",
+            Count => "count",
+            Any { .. } => "any",
+            All { .. } => "all",
+            Where { .. } => "where",
+            Sort { .. } => "sort",
+            Top { .. } => "top",
+        }
+    }
+
+    pub(crate) fn for_each_child(&self, mut f: impl FnMut(ExprId)) {
         match self {
             ListCommand::First
             | ListCommand::Last

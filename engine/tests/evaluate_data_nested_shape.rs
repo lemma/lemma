@@ -1,127 +1,79 @@
-//! Wrong-shape items nested in a list are request Errors naming the data key, never a panic.
-
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, ErrorKind, EvaluateDataValue, SourceType};
-
+#[path = "support/document.rs"]
+pub mod document;
+use lemma_engine::InputValue;
 const FARES_SPEC: &str = "spec fares\ndata money: measure\n  -> unit eur: 1.00\ndata fares: money list\nrule total: fares -> sum\n";
-
-fn fares_engine() -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, FARES_SPEC.to_string())])
-        .unwrap_or_else(|errs| panic!("load must succeed: {errs:?}"));
-    engine
-}
-
-fn evaluate_fares(items: Vec<EvaluateDataValue>) -> Result<lemma::Response, lemma::Error> {
-    let now = DateTimeValue::now();
-    let mut data = IndexMap::new();
-    data.insert("fares".to_string(), EvaluateDataValue::List(items));
-    fares_engine().evaluate(None, "fares", Some(&now), data, None, false)
-}
-
-fn unit_map(unit: &str, magnitude: &str) -> EvaluateDataValue {
-    let mut map = IndexMap::new();
-    map.insert(
-        unit.to_string(),
-        EvaluateDataValue::Literal(magnitude.to_string()),
-    );
-    EvaluateDataValue::Map(map)
-}
-
-fn assert_request_error_on_fares(result: Result<lemma::Response, lemma::Error>) {
-    let error = match result {
-        Err(error) => error,
-        Ok(_) => panic!("wrong-shape nested item must be a request error"),
-    };
-    assert_eq!(error.kind(), ErrorKind::Request, "{}", error.message());
-    assert_eq!(error.related_data(), Some("fares"));
-}
-}
-unavailable! { "Literal and nested input bindings";
+const ORDER_SPEC: &str = "spec line\ndata money: measure\n  -> unit eur: 1.00\ndata prices: money list\ndata qty: number\n\nspec order\nuses line\ndata lines: line list\n";
 #[test]
-fn nested_boolean_item_is_request_error() {
-    assert_request_error_on_fares(evaluate_fares(vec![
-        EvaluateDataValue::Literal("1 eur".to_string()),
-        EvaluateDataValue::Boolean(true),
-    ]));
-}
+fn nested_boolean_item_violates_list_shape() {
+    let engine = document::load_ok(FARES_SPEC);
+    let fares = InputValue::List(vec![
+        InputValue::Amount(1.into(), "eur".into()),
+        InputValue::Boolean(true),
+    ]);
+    let a = engine
+        .evaluate("fares", "2026", lemma_engine::data! {"fares":fares})
+        .unwrap();
+    let v = a["total"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "fares");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Shape);
+    assert!(a["total"].value().is_none());
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn nested_list_item_is_request_error() {
-    assert_request_error_on_fares(evaluate_fares(vec![EvaluateDataValue::List(vec![
-        EvaluateDataValue::Literal("1 eur".to_string()),
-    ])]));
-}
+    let engine = document::load_ok(FARES_SPEC);
+    let fares = InputValue::List(vec![InputValue::List(vec![InputValue::Amount(
+        1.into(),
+        "eur".into(),
+    )])]);
+    let Err(lemma_engine::Error::InvalidValue { path, message }) =
+        engine.evaluate("fares", "2026", lemma_engine::data! {"fares":fares})
+    else {
+        panic!("expected invalid value")
+    };
+    assert_eq!(path, "fares");
+    assert_eq!(message, "expected a scalar value");
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn nested_multi_unit_map_item_is_request_error() {
-    let mut map = IndexMap::new();
-    map.insert(
-        "eur".to_string(),
-        EvaluateDataValue::Literal("1".to_string()),
-    );
-    map.insert(
-        "usd".to_string(),
-        EvaluateDataValue::Literal("2".to_string()),
-    );
-    assert_request_error_on_fares(evaluate_fares(vec![EvaluateDataValue::Map(map)]));
-}
-}
-unavailable! { fixtures;
-const ORDER_SPEC: &str = "spec line\ndata money: measure\n  -> unit eur: 1.00\ndata prices: money list\ndata qty: number\n\nspec order\nuses line\ndata lines: line list\n";
-}
-unavailable! { "Aggregate document validation diagnostics";
-#[test]
-fn nested_item_in_instance_list_row_is_request_error() {
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, ORDER_SPEC.to_string())])
-        .unwrap_or_else(|errs| panic!("load must succeed: {errs:?}"));
-    let mut row = IndexMap::new();
-    row.insert(
-        "qty".to_string(),
-        EvaluateDataValue::Literal("1".to_string()),
-    );
-    row.insert(
-        "prices".to_string(),
-        EvaluateDataValue::List(vec![EvaluateDataValue::Boolean(true)]),
-    );
-    let mut data = IndexMap::new();
-    data.insert(
-        "lines".to_string(),
-        EvaluateDataValue::List(vec![EvaluateDataValue::Map(row)]),
-    );
-    let now = DateTimeValue::now();
-    let error = match engine.evaluate(None, "order", Some(&now), data, None, false) {
-        Err(error) => error,
-        Ok(_) => panic!("nested wrong-shape row field must be a request error"),
+    let engine = document::load_ok(FARES_SPEC);
+    let fares = InputValue::List(vec![InputValue::Rows(vec![
+        lemma_engine::data! {"eur":1,"usd":2},
+    ])]);
+    let Err(lemma_engine::Error::InvalidValue { path, message }) =
+        engine.evaluate("fares", "2026", lemma_engine::data! {"fares":fares})
+    else {
+        panic!("expected invalid value")
     };
-    assert_eq!(error.kind(), ErrorKind::Request, "{}", error.message());
-    assert!(
-        error.message().contains("boolean input is only valid"),
-        "{}",
-        error.message()
-    );
-}
+    assert_eq!(path, "fares");
+    assert_eq!(message, "expected a scalar value");
 }
 
-unavailable! { "Literal and nested input bindings";
+#[test]
+fn nested_item_in_instance_list_row_violates_shape() {
+    let engine = document::load_ok(ORDER_SPEC);
+    let prices = InputValue::List(vec![InputValue::Boolean(true)]);
+    let data = lemma_engine::data! {"lines":[{"qty":1,"prices":prices}]};
+    let a = engine.evaluate("order", "2026", data).unwrap();
+    let outcome = a.get("lines.1.prices").unwrap();
+    let v = outcome.violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "lines.1.prices");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Shape);
+    assert!(outcome.value().is_none());
+}
+
 #[test]
 fn valid_nested_items_still_evaluate() {
-    match evaluate_fares(vec![
-        unit_map("eur", "1"),
-        EvaluateDataValue::Literal("2 eur".to_string()),
-    ]) {
-        Ok(_) => {}
-        Err(error) => panic!("valid fares must evaluate: {}", error.message()),
-    }
-}
+    let engine = document::load_ok(FARES_SPEC);
+    let fares = InputValue::List(vec![
+        InputValue::Amount(1.into(), "eur".into()),
+        InputValue::Amount(2.into(), "eur".into()),
+    ]);
+    let a = engine
+        .evaluate("fares", "2026", lemma_engine::data! {"fares":fares})
+        .unwrap();
+    document::assert_amount(&a["total"], "eur", 3, 1);
 }

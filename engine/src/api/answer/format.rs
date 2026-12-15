@@ -14,6 +14,37 @@ use lemma_core::{
     Segment, SharedAnswer, Temporal,
 };
 
+impl super::AnswerFormats {
+    pub(super) fn row_unit(
+        &self,
+        answer: &mut SharedAnswer,
+        path: &[Segment],
+        input: &[Segment],
+    ) -> Option<(Vec<Segment>, &std::sync::Arc<Format>, bool)> {
+        let (Segment::Member(field), prefix) = input.split_last()? else {
+            return None;
+        };
+        let owner = [path, prefix].concat();
+        if !matches!(owner.last(), Some(Segment::Position(_))) {
+            return None;
+        }
+        let CoreOutcome::Val(id) = answer.outcome_at(&owner)? else {
+            return None;
+        };
+        let heap = answer.heap();
+        let instance = cells::instance_of_value(heap, id)?;
+        let d = cells::instance_definition(heap, instance);
+        let label = answer.sources().definitions[d].label(field)?;
+        let parts = cells::path_segments(heap, cells::instance_path(heap, instance));
+        if let Some(lemma_core::eval::heap::Seg::Application(app)) = parts.last() {
+            if let Some(unit) = self.written_units.get(&(d, *app, label)) {
+                return Some((owner, unit, true));
+            }
+        }
+        Some((owner, self.styles.get(&(d, label))?, false))
+    }
+}
+
 impl Outcome {
     fn present<'a, T>(
         &'a self,
@@ -40,13 +71,67 @@ impl Outcome {
                         let d = cells::instance_definition(answer.heap(), instance);
                         (path, d, answer.sources().definitions[d].label(name))
                     }
-                    Segment::Position(_) => (path, 0, None),
+                    Segment::Position(_) => {
+                        // A written value retains the unit of its own literal,
+                        // even when a filter changes the item's position.
+                        if let Some(trace) = answer.trace_at(parts) {
+                            if let Some(step) = trace.last() {
+                                if let Some(style) = step.origins.iter().find_map(|origin| {
+                                    self.0.formats.step_styles.get(&origin.span.file)?.get(&(
+                                        step.step.place.expr,
+                                        origin.span.start,
+                                        origin.span.end,
+                                    ))
+                                }) {
+                                    let instance = step.instance.clone();
+                                    return read(
+                                        &mut answer,
+                                        &instance,
+                                        style.format.as_deref(),
+                                        style.temporal,
+                                        value,
+                                    );
+                                }
+                            }
+                        }
+                        let (Segment::Member(name), owner) = path.split_last()? else {
+                            return None;
+                        };
+                        let d = if owner.is_empty() {
+                            0
+                        } else {
+                            let CoreOutcome::Val(id) = answer.outcome_at(owner)? else {
+                                return None;
+                            };
+                            let instance = cells::instance_of_value(answer.heap(), id)?;
+                            cells::instance_definition(answer.heap(), instance)
+                        };
+                        (owner, d, answer.sources().definitions[d].label(name))
+                    }
                 }
             }
         };
         let decl = label.and_then(|l| answer.sources().definitions[definition].members.get(&l));
-        let temporal = decl.map_or(Temporal::Plain, |m| m.temporal);
-        let input = label.and_then(|l| self.0.formats.inputs.get(&(definition, l)));
+        let temporal = label
+            .and_then(|l| {
+                self.0
+                    .formats
+                    .temporal_ranges
+                    .get(&(definition, l))
+                    .copied()
+            })
+            .unwrap_or_else(|| decl.map_or(Temporal::Plain, |m| m.temporal));
+        let input = label.and_then(|l| {
+            let key = (definition, l);
+            if let Some(sum) = self.0.formats.sum_inputs.get(&key) {
+                let list = &sum[..sum.len() - 2];
+                let CoreOutcome::Val(id) = answer.outcome_at(&[path, list].concat())? else {
+                    return None;
+                };
+                return (cells::list_len(answer.heap(), id) == Some(1)).then_some(sum);
+            }
+            self.0.formats.inputs.get(&key)
+        });
         if let Some(supplied) = self.0.formats.supplied(path, input.map(AsRef::as_ref)) {
             return read(
                 &mut answer,
@@ -55,6 +140,11 @@ impl Outcome {
                 temporal,
                 value,
             );
+        }
+        if let Some((owner, style, _)) =
+            input.and_then(|input| self.0.formats.row_unit(&mut answer, path, input))
+        {
+            return read(&mut answer, &owner, Some(style), temporal, value);
         }
         let style = label
             .and_then(|l| self.0.formats.styles.get(&(definition, l)))
@@ -82,40 +172,147 @@ impl Outcome {
     /// Use the local unit name. Unknown units and unavailable sizes return None.
     pub fn amount_in(&self, unit: &str) -> Option<Parts> {
         self.present(|answer, path, style, temporal, value| {
-            let Value::Amount(x, _) = value else {
-                return None;
-            };
             if temporal != Temporal::Plain {
                 return None;
             }
-            let Format::Amount {
-                measure,
-                receiver,
-                name,
-                ..
-            } = style?
-            else {
+            let Value::Amount(x, _) = value else {
                 return None;
             };
-            if name.rsplit('.').next()?.eq_ignore_ascii_case(unit) {
-                let (_, above, below) = magnitude(answer, path, style, &x)?;
-                return Some(q::parts(&q::ratio(x.is_negative(), above, below)));
+            self.convert_amount(answer, path, style, unit, &x)
+                .or_else(|| {
+                    let Target::Root(label) = self.0.target else {
+                        return None;
+                    };
+                    let input = self.0.formats.sum_inputs.get(&(0, label))?;
+                    self.sum_in(answer, input, unit, &x)
+                })
+        })
+    }
+
+    // A row-local unit can express the sum when every row uses the same
+    // scale. Compare one canonical unit so a zero total cannot mask a mismatch.
+    fn sum_in(
+        &self,
+        answer: &mut SharedAnswer,
+        input: &[Segment],
+        unit: &str,
+        x: &Parts,
+    ) -> Option<Parts> {
+        let position = input.len() - 2;
+        let CoreOutcome::Val(list) = answer.outcome_at(&input[..position])? else {
+            return None;
+        };
+        let len = cells::list_len(answer.heap(), list)?;
+        if len < 2 {
+            return None;
+        }
+        let mut row = input.to_vec();
+        let one = q::parts(&q::from_i64(1));
+        let mut scale: Option<Parts> = None;
+        for i in 1..=len {
+            row[position] = Segment::Position(i);
+            let (owner, style, _) = self.0.formats.row_unit(answer, &[], &row)?;
+            let next = self.convert_amount(answer, &owner, Some(style), unit, &one)?;
+            if let Some(first) = &scale {
+                if !n::same(first.numerator(), next.numerator())
+                    || !n::same(first.denominator(), next.denominator())
+                {
+                    return None;
+                }
+            } else {
+                scale = Some(next);
             }
-            let mut owner = path.to_vec();
-            owner.extend(receiver.iter().cloned().map(Segment::Application));
-            let definition = if owner.is_empty() {
+        }
+        let scale = scale?;
+        Some(q::parts(&q::ratio(
+            x.is_negative(),
+            n::multiply(x.numerator(), scale.numerator()),
+            n::multiply(x.denominator(), scale.denominator()),
+        )))
+    }
+
+    /// Convert both endpoints using each endpoint's own instance.
+    pub fn amount_range_in(&self, unit: &str) -> Option<(Parts, Parts)> {
+        self.present(|answer, path, style, temporal, value| {
+            if temporal != Temporal::Plain {
+                return None;
+            }
+            let Value::Range(ends) = value else {
+                return None;
+            };
+            let Format::Range(left, right) = style? else {
+                return None;
+            };
+            let (Value::Amount(low, _), Value::Amount(high, _)) = *ends else {
+                return None;
+            };
+            Some((
+                self.convert_amount(answer, path, left.as_deref(), unit, &low)?,
+                self.convert_amount(answer, path, right.as_deref(), unit, &high)?,
+            ))
+        })
+    }
+
+    fn convert_amount(
+        &self,
+        answer: &mut SharedAnswer,
+        path: &[Segment],
+        style: Option<&Format>,
+        unit: &str,
+        x: &Parts,
+    ) -> Option<Parts> {
+        let Format::Amount {
+            measure,
+            receiver,
+            name,
+            ..
+        } = style?
+        else {
+            return None;
+        };
+        if name.rsplit('.').next()?.eq_ignore_ascii_case(unit) {
+            let (_, above, below) = magnitude(answer, path, style, x)?;
+            return Some(q::parts(&q::ratio(x.is_negative(), above, below)));
+        }
+        let mut owner = path.to_vec();
+        owner.extend_from_slice(receiver);
+        let definition = if owner.is_empty() {
+            0
+        } else {
+            let CoreOutcome::Val(id) = answer.outcome_at(&owner)? else {
+                return None;
+            };
+            let instance = cells::instance_of_value(answer.heap(), id)?;
+            cells::instance_definition(answer.heap(), instance)
+        };
+        let size = self.0.formats.unit_size(definition, *measure, unit)?;
+        let (above, below) = scaled_parts(answer, &owner, &size, x)?;
+        Some(q::parts(&q::ratio(x.is_negative(), above, below)))
+    }
+
+    /// Exact magnitude in a built-in ratio unit or an unambiguous local unit.
+    pub fn ratio_in(&self, unit: &str) -> Option<Parts> {
+        let Value::Ratio(value) = self.value()? else {
+            return None;
+        };
+        let factor = self.present(|answer, path, _, _, _| {
+            let d = if path.is_empty() {
                 0
             } else {
-                let CoreOutcome::Val(id) = answer.outcome_at(&owner)? else {
+                let CoreOutcome::Val(id) = answer.outcome_at(path)? else {
                     return None;
                 };
                 let instance = cells::instance_of_value(answer.heap(), id)?;
                 cells::instance_definition(answer.heap(), instance)
             };
-            let size = self.0.formats.unit_size(definition, *measure, unit)?;
-            let (above, below) = scaled_parts(answer, &owner, &size, &x)?;
-            Some(q::parts(&q::ratio(x.is_negative(), above, below)))
-        })
+            self.0.formats.ratio_factor(d, unit)
+        })?;
+        let factor = q::parts(&factor);
+        Some(q::parts(&q::ratio(
+            value.is_negative(),
+            n::multiply(value.numerator(), factor.numerator()),
+            n::multiply(value.denominator(), factor.denominator()),
+        )))
     }
 
     /// Format a scalar or range on first use. A violation, a structured
@@ -146,7 +343,7 @@ fn magnitude<'a>(
         return None;
     };
     let mut owner = path.to_vec();
-    owner.extend(receiver.iter().cloned().map(Segment::Application));
+    owner.extend_from_slice(receiver);
     let (above, below) = scaled_parts(answer, &owner, size, x)?;
     let m = q::parts(multiple);
     Some((
@@ -187,16 +384,15 @@ fn scaled_parts(
     x: &Parts,
 ) -> Option<(n::Natural, n::Natural)> {
     let size = match size {
-        Size::Fixed(value) => q::parts(value),
-        Size::Compound(coefficient, factors, powers) => {
-            use lemma_core::eval::units::{supplied_product, Product};
-            let Product::Done(value) = supplied_product(coefficient, factors, powers) else {
-                return None;
-            };
-            q::parts(&value)
-        }
-        Size::Instance(measure, unit, ..) => {
-            let CoreOutcome::Val(id) = answer.unit_size(owner, *measure, *unit)? else {
+        Size::Fixed(_) | Size::Compound(..) => q::parts(&size.constant()?),
+        Size::Instance(measure, unit, reference) => {
+            // A rate member can be settled even when no expression read this unit.
+            let outcome = answer.unit_size(owner, *measure, *unit).or_else(|| {
+                let mut path = owner.to_vec();
+                path.extend(super::segments(reference.as_deref()?)?);
+                answer.outcome_at(&path)
+            })?;
+            let CoreOutcome::Val(id) = outcome else {
                 return None;
             };
             q::parts(&cells::num_of(answer.heap(), id).expect("BUG: unit size is numeric"))

@@ -8,13 +8,8 @@ use lemma_ir::ir::{
     syntax::{Elem, KeyPart, Meas, Part, RangeOf, Ty},
 };
 use lemma_ir::math::rationals::Rational;
-use lemma_ir::plan::{
-    bound::LARGEST,
-    measures::dim,
-    occurrences::{node_parts, roots_of},
-    AnnRef,
-};
-use std::collections::BTreeSet;
+use lemma_ir::plan::{bound::LARGEST, measures::dim, occurrences::node_parts};
+use std::collections::{BTreeMap, BTreeSet};
 
 type Checked = Result<(), LoadError>;
 const EXPRESSION_LIMIT: usize = 1 << 28;
@@ -183,69 +178,66 @@ fn evidence(p: &Program, a: &Annotations, expressions: &[usize]) -> Checked {
         }
         sizes.push(tree_size(&node.parts, &sizes).ok_or(LoadError::Annotation(i))?);
     }
-    let mut seen_members = BTreeSet::new();
-    let mut seen_sizes = BTreeSet::new();
-    let mut seen_ranks = BTreeSet::new();
-    if !a
-        .members
+    // Index the sparse evidence once. An annotation names a declaration
+    // exactly once, but a malformed program can declare the same label
+    // twice. Count both occurrences and let Core diagnose the duplicate.
+    let mut members = BTreeMap::new();
+    let mut units = BTreeMap::new();
+    let mut ranks = BTreeSet::new();
+    if !a.members.iter().all(|m| {
+        members
+            .insert((m.definition, m.label), (m.root, false))
+            .is_none()
+    }) || !a.sizes.iter().all(|s| {
+        units
+            .insert((s.definition, s.measure, s.unit), (s.root, false))
+            .is_none()
+    }) || !a
+        .unit_ranks
         .iter()
-        .all(|m| seen_members.insert((m.definition, m.label)))
-        || !a
-            .sizes
-            .iter()
-            .all(|s| seen_sizes.insert((s.definition, s.measure, s.unit)))
-        || !a
-            .unit_ranks
-            .iter()
-            .all(|r| seen_ranks.insert((r.definition, r.measure, r.unit)))
+        .all(|r| ranks.insert((r.definition, r.measure, r.unit)))
     {
         return Err(LoadError::Representation("duplicate annotation target"));
     }
-    let member = |d: usize, l| {
-        p.definitions
-            .get(d)
-            .is_some_and(|def| def.members.iter().any(|m| m.label == l))
+    let mut roots = Vec::new();
+    let mut record = |expr, annotation: Option<&mut (usize, bool)>| {
+        let root = annotation.map(|(id, found)| {
+            *found = true;
+            *id
+        });
+        roots.push((expr, root));
     };
-    let unit = |d: usize, m, u| {
-        p.definitions.get(d).is_some_and(|def| {
-            def.tables
-                .iter()
-                .any(|t| t.measure == m && t.rows.iter().any(|row| row.name == u))
-        })
-    };
-    if !a
-        .members
-        .iter()
-        .all(|m| member(m.definition, m.label) && m.root < sizes.len())
-        || !a
-            .sizes
-            .iter()
-            .all(|s| unit(s.definition, s.measure, s.unit) && s.root < sizes.len())
-        || !a
-            .unit_ranks
-            .iter()
-            .all(|r| unit(r.definition, r.measure, r.unit))
+    for (d, def) in p.definitions.iter().enumerate() {
+        for member in &def.members {
+            record(member.expr, members.get_mut(&(d, member.label)));
+        }
+        for table in &def.tables {
+            for row in &table.rows {
+                let key = (d, table.measure, row.name);
+                ranks.remove(&key);
+                record(row.size, units.get_mut(&key));
+            }
+        }
+    }
+    if !ranks.is_empty()
+        || members
+            .values()
+            .chain(units.values())
+            .any(|&(root, found)| !found || root >= sizes.len())
     {
         return Err(LoadError::Representation("invalid annotation target"));
     }
     let mut occurrences = 0usize;
     let mut nodes = 0usize;
-    for d in 0..p.definitions.len() {
-        for root in roots_of(p, a, d) {
-            let size = expressions
-                .get(root.expr)
-                .ok_or(LoadError::Expression(root.expr))?;
-            occurrences = occurrences.saturating_add(*size);
-            let weight = match root.ann {
-                AnnRef::Default => 1,
-                AnnRef::Node(i) => sizes[i],
-            };
-            nodes = nodes.saturating_add(weight);
-            if occurrences > LARGEST || !named(nodes) {
-                return Err(LoadError::Representation(
-                    "expanded program or evidence exceeds limits",
-                ));
-            }
+    for (expr, root) in roots {
+        let size = expressions.get(expr).ok_or(LoadError::Expression(expr))?;
+        occurrences = occurrences.saturating_add(*size);
+        // Core assigns the one-node default tree to an unannotated root.
+        nodes = nodes.saturating_add(root.map_or(1, |i| sizes[i]));
+        if occurrences > LARGEST || !named(nodes) {
+            return Err(LoadError::Representation(
+                "expanded program or evidence exceeds limits",
+            ));
         }
     }
     Ok(())

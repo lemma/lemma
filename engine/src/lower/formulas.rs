@@ -14,7 +14,7 @@ use std::{collections::BTreeMap, sync::Arc};
 #[derive(Default)]
 pub(crate) struct Formulas {
     definitions: Vec<Arc<Declarations>>,
-    row_references: std::collections::BTreeSet<(usize, usize, usize)>,
+    row_references: BTreeMap<(usize, usize, usize), usize>,
 }
 
 struct Declarations {
@@ -44,6 +44,21 @@ impl Formulas {
             definitions,
             row_references: std::mem::take(&mut graph.row_references),
         }
+    }
+
+    /// Number of leading segments resolving to the row binder. A bare field
+    /// has zero, and references outside a row binding have no entry.
+    pub(crate) fn row_qualifier(
+        &self,
+        definition: usize,
+        start: usize,
+        end: usize,
+    ) -> Option<usize> {
+        self.row_references.get(&(definition, start, end)).copied()
+    }
+
+    pub(crate) fn is_rule(&self, definition: usize, member: usize) -> bool {
+        self.definitions[definition].rules.contains_key(&member)
     }
 
     pub(crate) fn has_guards(&self, definition: usize, member: usize) -> bool {
@@ -91,9 +106,7 @@ impl Formulas {
                 .source()
                 .expect("BUG: authored reference must have a source")
                 .span;
-            !self
-                .row_references
-                .contains(&(definition, at.start, at.end))
+            self.row_qualifier(definition, at.start, at.end).is_none()
         })
     }
 
@@ -103,30 +116,12 @@ impl Formulas {
         member: usize,
         span: &Span,
     ) -> Option<crate::ListPipeline> {
-        use crate::parsing::{ast::display_list_command, ListCommand::*};
+        use crate::parsing::ast::display_list_command;
         let mut node = self.definitions[definition].rules.get(&member)?.at(span)?;
         let mut commands = Vec::new();
         while let ExpressionKind::ListCommand { list, command } = node.kind() {
-            let op = match command {
-                Key { .. } => "key",
-                With { .. } => "with",
-                First => "first",
-                Last => "last",
-                Find { .. } => "find",
-                Sum { .. } => "sum",
-                Avg { .. } => "avg",
-                Product { .. } => "product",
-                Min { .. } => "min",
-                Max { .. } => "max",
-                Count => "count",
-                Any { .. } => "any",
-                All { .. } => "all",
-                Where { .. } => "where",
-                Sort { .. } => "sort",
-                Top { .. } => "top",
-            };
             commands.push(crate::ListStage {
-                op,
+                op: command.keyword(),
                 stage: display_list_command(node.table, command),
             });
             node = node.child(*list);

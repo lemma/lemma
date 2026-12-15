@@ -1,15 +1,7 @@
-//! Replanning must not grow memory. Each cycle edits, re-parses, adds and removes
-//! versions and specs, and fails one batch, then returns the sources to the state the
-//! cycle started from. Heap the engine holds must not grow across cycles. That replaced
-//! specs and plans are freed is pinned by `Weak` handles in the planning tests.
-
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use lemma::{DateGranularity, DateTimeValue, Engine, SourceType};
+//! A complete edit and rollback cycle must release all temporary plans.
+use lemma_engine::Engine;
 use stats_alloc::{Region, StatsAlloc, INSTRUMENTED_SYSTEM};
 use std::alloc::System;
-use std::sync::Arc;
 
 #[global_allocator]
 static GLOBAL: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
@@ -27,39 +19,18 @@ const ROOT: &str = "spec root\nuses b: box\nuses i: item\n  -> with amount: 3\nr
 const PINNED: &str = "spec pinned\nuses l: leaf 2024-06-01\nrule out: l.r\n";
 const EXTRA: &str = "spec extra\nuses i: item\n  -> with amount: 2\nrule out: i.total\n";
 
-fn path(name: &str) -> SourceType {
-    SourceType::Path(Arc::new(std::path::PathBuf::from(name)))
-}
-
-fn day(year: i32, month: u32, day: u32) -> DateTimeValue {
-    DateTimeValue {
-        year,
-        month,
-        day,
-        hour: 0,
-        minute: 0,
-        second: 0,
-        microsecond: 0,
-        timezone: None,
-        granularity: DateGranularity::Full,
-    }
-}
-
-fn workspace_sources() -> Vec<(SourceType, &'static str)> {
-    vec![
-        (path("leaf.lemma"), LEAF),
-        (path("item.lemma"), ITEM),
-        (path("box.lemma"), BOX),
-        (path("root.lemma"), ROOT),
-        (path("pinned.lemma"), PINNED),
-    ]
-}
-
 fn loaded_engine() -> Engine {
     let mut engine = Engine::new();
-    engine
-        .load(workspace_sources())
-        .expect("replan workspace loads");
+    for document in [
+        ("leaf.lemma", LEAF),
+        ("item.lemma", ITEM),
+        ("box.lemma", BOX),
+        ("root.lemma", ROOT),
+        ("pinned.lemma", PINNED),
+    ] {
+        engine.load(document).unwrap();
+    }
+    engine.validate().unwrap();
     engine
 }
 
@@ -89,31 +60,29 @@ const CYCLE: [ReplanStep; 8] = [
 fn apply_step(engine: &mut Engine, step: ReplanStep) {
     match step {
         ReplanStep::EditLeaf => engine
-            .update(None, LEAF_EDITED.to_string(), path("leaf.lemma"))
+            .replace("leaf.lemma", LEAF_EDITED)
             .expect("leaf edit applies"),
         ReplanStep::RevertLeaf => engine
-            .update(None, LEAF.to_string(), path("leaf.lemma"))
+            .replace("leaf.lemma", LEAF)
             .expect("leaf revert applies"),
         ReplanStep::ReparseUnchangedItem => engine
-            .update(None, ITEM.to_string(), path("item.lemma"))
+            .replace("item.lemma", ITEM)
             .expect("unchanged item applies"),
         ReplanStep::LoadLeafVersion => engine
-            .load([(path("leaf_2027.lemma"), LEAF_2027)])
+            .load(("leaf_2027.lemma", LEAF_2027))
             .expect("leaf version loads"),
         ReplanStep::RemoveLeafVersion => engine
-            .remove(None, "leaf", Some(&day(2027, 6, 1)))
+            .remove("leaf_2027.lemma")
             .expect("leaf version removes"),
         ReplanStep::FailedItemBatch => {
             engine
-                .update(None, ITEM_BROKEN.to_string(), path("item.lemma"))
+                .replace("item.lemma", ITEM_BROKEN)
                 .expect_err("an item reading a missing rule fails to plan");
         }
         ReplanStep::LoadExtraSpec => engine
-            .load([(path("extra.lemma"), EXTRA)])
+            .load(("extra.lemma", EXTRA))
             .expect("extra spec loads"),
-        ReplanStep::RemoveExtraSpec => engine
-            .remove(None, "extra", None)
-            .expect("extra spec removes"),
+        ReplanStep::RemoveExtraSpec => engine.remove("extra.lemma").expect("extra spec removes"),
     }
 }
 
@@ -127,8 +96,6 @@ fn net_bytes(stats: stats_alloc::Stats) -> isize {
 }
 
 /// After warmup, further cycles must leave the engine's heap exactly where it was.
-}
-unavailable! { "Plan allocation and source removal instrumentation";
 #[test]
 fn replan_cycles_retain_no_heap() {
     let mut engine = loaded_engine();
@@ -157,5 +124,4 @@ fn replan_cycles_retain_no_heap() {
         "50 replan cycles retained {retained} bytes of heap; by step: {}",
         by_step.join(", ")
     );
-}
 }

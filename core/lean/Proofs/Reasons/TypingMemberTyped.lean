@@ -157,12 +157,9 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
           omega
     | some t =>
       obtain ⟨T, hTr, hLeast⟩ := hsome t rfl
-      obtain ⟨typer, hnew, hdef', -, -, -⟩ := tm_new rp d
-      have htyp : NatRep typer.definition dl := by rw [hdef']; exact E.hd
-      rw [hnew]
-      simp only [Std.bind_ok]
-      obtain ⟨b1, hb1, hb1i⟩ := (tyDec_tmNeeds hp64).check rp ra P A typer t rm.ty T m.ty dl E.hin
-        htyp hTr E.hmr.2.1
+      obtain ⟨b1, hb1, hb1i⟩ := check_type_proof (tyDec_tmNeeds hp64).types d t rm.ty
+        E.hin E.hd hTr E.hmr.2.1
+      dsimp only
       rw [hb1]
       simp only [Std.bind_ok]
       have hcheck : Typing.check P dl T m.ty ↔ Typed P ⟨dl, []⟩ m.expr m.ty :=

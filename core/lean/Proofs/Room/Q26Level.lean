@@ -757,7 +757,7 @@ theorem layer_counts_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
   obtain ⟨rp0, ra0, rows0, keys, ranks, args, fin⟩ := r
   dsimp only at hp ha hrows hk hq hqa harg ⊢
   subst rp ra
-  unfold plan.room.layer_counts plan.room.layer_counts_loop
+  unfold plan.room.layer_counts plan.room.layer_counts_loop alloc.vec.Vec.with_capacity
   dsimp only
   apply loop.spec_decr_nat
     (measure := fun (s : ir.program.Program × alloc.vec.Vec plan.room.Cnt × Usize) =>

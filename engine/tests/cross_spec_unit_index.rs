@@ -1,18 +1,11 @@
-//! Cross-spec plans execute dependency unit conversions. Consumer bare unit
-//! scope includes each direct import's full unit_index (path-prefixed).
-
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
-
+#[path = "support/document.rs"]
+pub mod document;
+use lemma_engine::{Data, Engine, InputValue};
 const UNITS_SPEC: &str = r#"
 spec units
 uses lemma std
 data money: measure
   -> unit eur: 1"#;
-
 const WAREHOUSING_SPEC: &str = r#"
 spec warehousing
 uses units
@@ -60,30 +53,24 @@ rule total_logistics_per_pallet:
 rule total_logistics_per_ce:
   total_logistics_per_pallet / units_per_pallet
 "#;
-
 const QUOTATION_SPEC: &str = r#"
 spec quotation
 uses wh: warehousing
 rule total: wh.total_logistics_per_ce
 "#;
-
 const QUOTATION_MINUTE_SPEC: &str = r#"
 spec quotation_minute
 uses wh: warehousing
 rule via_alias: 5 wh.minute
 rule bare: 5 minute
 "#;
-
-fn load_specs(engine: &mut Engine) {
+fn load_specs() -> Engine {
+    let mut engine = Engine::new();
+    engine.load(UNITS_SPEC).unwrap();
+    engine.load(WAREHOUSING_SPEC).unwrap();
     engine
-        .load([(SourceType::Volatile, UNITS_SPEC.to_string())])
-        .expect("units spec must load");
-    engine
-        .load([(SourceType::Volatile, WAREHOUSING_SPEC.to_string())])
-        .expect("warehousing spec must load");
 }
-
-fn warehousing_default_inputs(prefix: &str) -> IndexMap<String, EvaluateDataValue> {
+fn warehousing_default_inputs(prefix: &str) -> Data {
     let key = |name: &str| {
         if prefix.is_empty() {
             name.to_string()
@@ -91,121 +78,58 @@ fn warehousing_default_inputs(prefix: &str) -> IndexMap<String, EvaluateDataValu
             format!("{prefix}.{name}")
         }
     };
-    IndexMap::from([
-        (key("units_per_pallet"), "1".into()),
-        (key("storage_duration"), "10 day".into()),
-        (key("interbranch_transport_per_pallet"), "0 eur".into()),
-        (key("inbound_handling_per_pallet"), "0 eur".into()),
-        (key("storage_per_pallet_per_week"), "10 eur".into()),
-        (key("labeling_per_pallet"), "0 eur".into()),
-        (key("outbound_handling_per_pallet"), "0 eur".into()),
-    ])
+    let mut data = Data::new();
+    data.insert(key("units_per_pallet"), 1);
+    data.insert(
+        key("storage_duration"),
+        InputValue::Amount(10.into(), "day".into()),
+    );
+    data.insert(
+        key("interbranch_transport_per_pallet"),
+        InputValue::Amount(0.into(), "eur".into()),
+    );
+    data.insert(
+        key("inbound_handling_per_pallet"),
+        InputValue::Amount(0.into(), "eur".into()),
+    );
+    data.insert(
+        key("storage_per_pallet_per_week"),
+        InputValue::Amount(10.into(), "eur".into()),
+    );
+    data.insert(
+        key("labeling_per_pallet"),
+        InputValue::Amount(0.into(), "eur".into()),
+    );
+    data.insert(
+        key("outbound_handling_per_pallet"),
+        InputValue::Amount(0.into(), "eur".into()),
+    );
+    data
 }
-}
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn warehousing_plans_alone() {
-    let mut engine = Engine::new();
-    load_specs(&mut engine);
-    let now = DateTimeValue::now();
-    engine
-        .show(None, "warehousing", Some(&now))
-        .expect("warehousing must plan alone");
-    let response = engine
-        .evaluate(
-            None,
-            "warehousing",
-            Some(&now),
-            warehousing_default_inputs(""),
-            None,
-            false,
-        )
-        .expect("warehousing must evaluate");
-    let display = response
-        .results
-        .get("storage_cost_per_pallet")
-        .expect("storage_cost_per_pallet must be present")
-        .result()
-        .expect("storage_cost_per_pallet must have display")
-        .to_string();
-    assert_eq!(
-        display, "20 eur",
-        "10 eur/week * ceil(10 day as week) must be 20 eur, got: {display}"
-    );
-}
+    let plan = load_specs().plan("warehousing", "2026").unwrap();
+    let a = plan.evaluate(warehousing_default_inputs("")).unwrap();
+    assert_eq!(a["storage_cost_per_pallet"].format(), Some("20 eur"));
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn quotation_evaluates_cross_spec_duration_conversion() {
-    let mut engine = Engine::new();
-    load_specs(&mut engine);
-    engine
-        .load([(SourceType::Volatile, QUOTATION_SPEC.to_string())])
-        .expect("quotation must load");
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "quotation",
-            Some(&now),
-            warehousing_default_inputs("wh"),
-            None,
-            false,
-        )
-        .expect("quotation must evaluate");
-    let display = response
-        .results
-        .get("total")
-        .expect("rule total must be present")
-        .result()
-        .expect("total must have display")
-        .to_string();
-    assert_eq!(
-        display, "20 eur",
-        "10 eur/week * ceil(10 day as week) / 1 CE must be 20 eur, got: {display}"
-    );
-}
+    let mut engine = load_specs();
+    engine.load(QUOTATION_SPEC).unwrap();
+    let a = engine
+        .evaluate("quotation", "2026", warehousing_default_inputs("wh"))
+        .unwrap();
+    assert_eq!(a["total"].format(), Some("20 eur"));
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn quotation_local_rule_can_use_minutes_via_import_scope() {
-    let mut engine = Engine::new();
-    load_specs(&mut engine);
-    engine
-        .load([(SourceType::Volatile, QUOTATION_MINUTE_SPEC.to_string())])
-        .expect("minute reaches quotation via wh unit scope");
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "quotation_minute",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
-        .expect("evaluate");
-    assert_eq!(
-        response
-            .results
-            .get("via_alias")
-            .expect("via_alias")
-            .result()
-            .expect("display")
-            .to_string(),
-        "5 minute"
-    );
-    assert_eq!(
-        response
-            .results
-            .get("bare")
-            .expect("bare")
-            .result()
-            .expect("display")
-            .to_string(),
-        "5 minute"
-    );
-}
+    let mut engine = load_specs();
+    engine.load(QUOTATION_MINUTE_SPEC).unwrap();
+    let a = engine
+        .evaluate("quotation_minute", "2026", Data::new())
+        .unwrap();
+    assert_eq!(a["via_alias"].format(), Some("5 minute"));
+    assert_eq!(a["bare"].format(), Some("5 minute"));
 }

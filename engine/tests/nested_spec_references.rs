@@ -95,10 +95,9 @@ data x: spec other
 
     let errs = engine.load(specs).unwrap_err();
     let msg = errs.to_string();
-    assert!(
-        (msg.contains("uses") && msg.contains("spec"))
-            || msg.contains("Dotted paths require `with`"),
-        "expected spec-import or dotted-LHS rejection, got: {msg}"
+    assert_eq!(
+        msg,
+        "source-1.lemma:3:9: Cannot import a spec with `data`; use `uses` Use `uses <spec_name>` or `uses <alias>: <spec_name>`"
     );
 }
 
@@ -432,17 +431,15 @@ rule yy: cc.y
 
     let errs = engine.load(specs).unwrap_err();
     let msg = errs.to_string();
-    assert!(
-        (msg.contains("uses") && msg.contains("spec"))
-            || msg.contains("Dotted paths require `with`"),
-        "expected spec-import or dotted-LHS rejection, got: {msg}"
+    assert_eq!(
+        msg,
+        "source-1.lemma:11:13: Dotted paths require `uses` with `-> with`; `data` declares types and values on local names only. Use `uses alias: spec` with `  -> with path.to.slot: <value or reference>`."
     );
 }
 
-/// Consumer deep `with` overrides the template's own binding of that nested slot.
-/// Direct path and a template rule that reads the same slot both see the override.
+/// A deep binding may set an open input. The importing spec cannot reopen a sealed one.
 #[test]
-fn consumer_deep_binding_overrides_template_binding_on_every_read() {
+fn consumer_deep_binding_requires_an_open_slot_on_every_read() {
     let mut engine = Engine::new();
     let specs = r#"
 spec leaf
@@ -460,6 +457,18 @@ rule direct: i.j.x
 rule via: i.mx
 "#;
     engine.load(specs).expect("load");
+    let error = engine
+        .plan("outer", "2026-01-01")
+        .err()
+        .expect("inner binding is sealed");
+    assert_eq!(
+        error.to_string(),
+        "source-1.lemma:54..63: duplicate binding for x"
+    );
+
+    let mut engine = Engine::new();
+    let open = specs.replace("  -> with x: 1\n", "");
+    engine.load(open.as_str()).expect("open leaf input");
     let response = engine
         .evaluate("outer", "2026-01-01", data! {})
         .expect("evaluate");
@@ -492,8 +501,8 @@ rule r: s.y
         .err()
         .expect("cycle must be rejected")
         .to_string();
-    assert!(
-        msg.contains("Circular dependency (rules: r, s.y)"),
-        "expected overlay cycle rejection, got: {msg}"
+    assert_eq!(
+        msg,
+        "Circular dependency (rules: r, s.y) at source-1.lemma:68..77 at source-1.lemma:86..89 at source-1.lemma:35..36 at source-1.lemma:12..26"
     );
 }

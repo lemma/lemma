@@ -18,7 +18,7 @@ fn assert_cycle_in(code: &str, spec: &str) {
         .err()
         .expect("planning accepted a cycle through the key scan");
     assert!(
-        err.to_string().contains("Circular dependency"),
+        matches!(err, Error::Cycle(_)),
         "expected circular dependency error, got: {err}"
     );
 }
@@ -59,10 +59,9 @@ rule r: "a"
     );
 }
 
-/// A declared `-> key` closes the path: key fields must be written as literal values.
 #[test]
-fn declared_key_field_bound_to_rule_is_rejected_as_non_literal_key() {
-    let msg = plan(
+fn declared_key_field_bound_to_a_rule_reading_the_same_key_is_a_cycle() {
+    assert_cycle(
         r#"
 spec item
 data code: text
@@ -76,14 +75,6 @@ data items: item list
 rule r: "a"
   unless (items -> find "b").price > 0 then "b"
 "#,
-        "shop",
-    )
-    .err()
-    .expect("declared key bound to a rule must fail planning")
-    .to_string();
-    assert!(
-        msg.contains("key values must be written as values"),
-        "got: {msg}"
     );
 }
 
@@ -115,6 +106,13 @@ rule second_code: "b"
 rule found: (items -> key code -> find "b").price
 "#;
     assert_eq!(value(code, "shop", "found"), 4);
+    let declared = code
+        .replace(
+            "  -> with code: second_code",
+            "  -> key code\n  -> with code: second_code",
+        )
+        .replace("items -> key code -> find", "items -> find");
+    assert_eq!(value(&declared, "shop", "found"), 4);
 }
 
 /// A key scan in a row spec's own rule, over rows that spec writes, read from the
@@ -162,8 +160,7 @@ rule r: "a"
     );
 }
 
-/// A find over a list with a declared key probes the store's index and reads no key
-/// field, so a key whose unit scale is bound to the finding rule is no cycle.
+/// A lookup uses the band and fee. The unused GBP scale may depend on the result.
 #[test]
 fn find_over_a_declared_key_reads_no_key_field() {
     let code = r#"
@@ -183,7 +180,38 @@ data tiers: tier list
   -> with band: 10 eur...20 eur, fee: 3, gbp_rate: s
 rule s: (tiers -> find 5 eur).fee
 "#;
-    assert_eq!(value(code, "shop", "s"), 2);
+    let plan = plan(code, "shop").unwrap();
+    let answer = plan.evaluate(data! {}).unwrap();
+    assert_eq!(answer["s"], 2);
+    assert_eq!(answer.get("tiers.1.gbp_rate").unwrap(), 2);
+    assert_eq!(answer.get("tiers.2.gbp_rate").unwrap(), 2);
+    assert_eq!(answer.get("tiers.2.fee").unwrap(), 3);
+    assert!(plan.evaluate(data! {"tiers.1.gbp_rate":99}).is_err());
+    let eur = |n: i64| lemma_engine::InputValue::Amount(n.into(), "eur".into());
+    let replacement = plan
+        .evaluate(data! {"tiers":[{"band": (eur(0)..eur(10)), "fee": 7, "gbp_rate": 11}]})
+        .unwrap();
+    assert_eq!(replacement["s"], 7);
+    assert_eq!(replacement.get("tiers.1.gbp_rate").unwrap(), 11);
+    let empty = plan
+        .evaluate(data! {"tiers": Vec::<lemma_engine::Data>::new()})
+        .unwrap();
+    assert_eq!(empty["s"].violations().len(), 1);
+    assert_eq!(
+        empty["s"].violations()[0].requirement,
+        lemma_engine::Requirement::Match
+    );
+    let overlapping = plan
+        .evaluate(data! {"tiers":[
+            {"band": (eur(0)..eur(10)), "fee": 7},
+            {"band": (eur(4)..eur(12)), "fee": 8}
+        ]})
+        .unwrap();
+    assert_eq!(overlapping["s"].violations().len(), 1);
+    assert_eq!(
+        overlapping["s"].violations()[0].requirement,
+        lemma_engine::Requirement::Stated
+    );
 }
 
 /// A key scan in a used spec's rule over rows the evaluated spec hands it, whose key is
@@ -212,4 +240,63 @@ rule r: "a"
   unless c.keyed > 5 then "b"
 "#,
     );
+}
+
+#[test]
+fn a_forwarded_key_scan_keeps_the_callers_numbered_lookup() {
+    let code = r#"
+spec item
+data code: text
+data price: number
+
+spec catalog
+uses item
+data items: item list
+rule selected: items -> key code -> find "b"
+rule fee: selected.price
+
+spec shop
+uses item
+data mine: item list
+  -> with code: "a", price: 4
+  -> with code: second_code, price: 7
+uses c: catalog
+  -> with items: mine
+rule second_code: "b"
+rule quoted: c.fee
+rule first_price: (mine -> find 1).price
+"#;
+    let answer = plan(code, "shop")
+        .expect("forwarded rows")
+        .evaluate(data! {})
+        .expect("shop");
+    assert_eq!(answer["quoted"], 7);
+    assert_eq!(answer["first_price"], 4);
+}
+
+#[test]
+fn keyed_projection_keeps_open_inputs_on_the_complete_row() {
+    let code = r#"
+spec tier
+data code: text
+data fee: number
+data rebate: number
+data minimum: number
+rule net: fee - rebate
+
+spec shop
+uses tier
+data tiers: tier list
+  -> key code
+  -> with code: "gold", fee: 6, minimum: selected
+rule selected: (tiers -> find "gold").fee
+rule due: (tiers -> first).net
+"#;
+    let plan = plan(code, "shop").unwrap();
+    let open = plan.evaluate(data! {}).unwrap();
+    assert_eq!(open["selected"], 6);
+    assert_eq!(open["due"].violations()[0].path, "tiers.1.rebate");
+    let supplied = plan.evaluate(data! {"tiers.1.rebate": 2}).unwrap();
+    assert_eq!(supplied["due"], 4);
+    assert_eq!(supplied.get("tiers.1.minimum").unwrap(), 6);
 }

@@ -2,6 +2,8 @@ module
 public import Specification.Link.Plan
 public import Proofs.Plan.Pl2Base
 public import Proofs.Plan.PremisesBasic
+public import Proofs.Table.Access
+public import Proofs.Encode.New
 
 /-! `plan::occurrences::roots_of`: the root expressions of a definition with their evidence, as
 `Definition.rootsOf`. -/
@@ -11,6 +13,30 @@ public import Proofs.Plan.PremisesBasic
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Ir
 
 namespace Lemma.Link
+
+open TableSpec in
+/-- The table returns the first matching annotation, or the default for an absent label. -/
+theorem root_annotation_eq {ra : ir.annotations.Annotations} {index : eval.table.KeyTable}
+    (ht : KeyTableRep index (onTwo (memberAnnAt ra))) (d l : Usize) :
+    plan.occurrences.root_annotation ra index d l = plan.member_ann ra d l := by
+  obtain ⟨ann, ha, hr⟩ := Lemma.Proofs.spec_imp_exists (PremMemberAnn_spec ra d l)
+  unfold plan.occurrences.root_annotation
+  obtain ⟨o, ho, hov⟩ := Lemma.Proofs.spec_imp_exists (get_rep ht d l 0#usize)
+  rw [ho, bind_ok, ha]
+  rw [onTwo_zero] at hov
+  unfold memberAnnAt at hov
+  unfold memberRoot at hr
+  cases o with
+  | none =>
+    rw [find?_none_of_findIdx? hov.symm] at hr
+    change ann = .Default at hr
+    rw [hr]
+  | some i =>
+    obtain ⟨x, hx, hf⟩ := find?_of_findIdx? hov.symm
+    rw [hf] at hr
+    change ann = .Node x.root at hr
+    dsimp only
+    rw [HeapSpec.vec_index_ok hx, bind_ok, hr]
 
 /-- A root of the Rust stands for a root of the Lean: its expression and its evidence. -/
 def RootEntryRep (rp : ir.program.Program) (ra : ir.annotations.Annotations)
@@ -39,10 +65,11 @@ theorem roots_members_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
     (d : Usize) (dl : Nat) (D : Definition) (rd : ir.program.Definition)
     (hd : NatRep d dl) (hD : P.definitions[dl]? = some D)
     (hrd : rp.definitions.val[d.val]? = some rd) (hdr : DefRep rp.exprs.nodes.val rd D)
+    (index : eval.table.KeyTable) (ht : KeyTableRep index (onTwo (memberAnnAt ra)))
     (out : alloc.vec.Vec plan.occurrences.Root) (L0 : List (Option Nat × Expr × Ann))
     (hout : List.Forall₂ (RootEntryRep rp ra) out.val L0)
     (hb : out.val.length + D.members.length ≤ Usize.max) :
-    plan.occurrences.roots_of_loop0 rp ra d out 0#usize ⦃ r =>
+    plan.occurrences.roots_of_loop0 rp ra d index out 0#usize ⦃ r =>
       r.1 = rp.exprs ∧ r.2.1 = rp.definitions ∧ r.2.2.1 = rp.measures ∧ r.2.2.2.1 = rp.root ∧
         List.Forall₂ (RootEntryRep rp ra) r.2.2.2.2.val (L0 ++ memberRoots A dl D) ⦄ := by
   unfold plan.occurrences.roots_of_loop0 plan.occurrences.roots_of_loop0.body
@@ -65,6 +92,7 @@ theorem roots_members_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
       rw [vec_idx i hm]
       simp only [bind_ok]
       have hmem : mm ∈ D.members := List.mem_of_getElem? hmm
+      rw [root_annotation_eq ht]
       step with PremMemberAnn_rep hann d m.label dl D mm hd hD hmem hmrep.1 as ⟨ar, har⟩
       have hpush : cur.val.length < Usize.max := by omega
       step with alloc.vec.Vec.push_spec cur
@@ -245,7 +273,10 @@ theorem roots_of_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hprog hd hD
   have hcount := roots_count_le A dl P hrep D (List.mem_of_getElem? hD)
   unfold plan.occurrences.roots_of
-  have hm := roots_members_spec rp ra P A hann d dl D rd hd hD hrd hdr (alloc.vec.Vec.new _) []
+  obtain ⟨index, hindex, ht⟩ := Lemma.Proofs.spec_imp_exists
+    (TableSpec.member_ann_table_spec ra (Encode.ann_members_room hwa hrep.1))
+  rw [hindex, bind_ok]
+  have hm := roots_members_spec rp ra P A hann d dl D rd hd hD hrd hdr index ht (alloc.vec.Vec.new _) []
     List.Forall₂.nil (by simp; omega)
   obtain ⟨res, hres0, h⟩ := Lemma.Proofs.spec_imp_exists hm
   rw [hres0]

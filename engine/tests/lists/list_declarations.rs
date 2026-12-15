@@ -2,13 +2,7 @@
 
 use crate::document;
 
-unavailable! { fixtures;
-use crate::lists::{
-    assert_contains, data, evaluate, list, lit, load_err, load_ok, load_parse_err,
-    load_planning_err, value,
-};
-}
-unavailable! { "Formatted rule result strings";
+use crate::lists::*;
 #[test]
 fn data_value_list_with_rows() {
     let engine = load_ok(
@@ -23,13 +17,11 @@ rule total:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "fares_card", data(&[])), "total"),
+        value(&evaluate(&engine, "fares_card", Data::new()), "total"),
         "273 eur"
     );
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn derived_measure_list_rows_use_resolved_unit_factors() {
     let engine = load_ok(
@@ -46,13 +38,11 @@ rule fastest:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "trip", data(&[])), "fastest"),
+        value(&evaluate(&engine, "trip", Data::new()), "fastest"),
         "20 mps"
     );
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn list_type_extending_list_type_keeps_named_element() {
     let engine = load_ok(
@@ -69,10 +59,9 @@ rule total:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "fares_card", data(&[])), "total"),
+        value(&evaluate(&engine, "fares_card", Data::new()), "total"),
         "101 eur"
     );
-}
 }
 
 #[test]
@@ -91,7 +80,6 @@ rule first_code:
     );
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn rule_range_list_with_rows() {
     let engine = load_ok(
@@ -107,10 +95,9 @@ rule last_band:
   bands -> last
 "#,
     );
-    let response = evaluate(&engine, "bands", data(&[]));
+    let response = evaluate(&engine, "bands", Data::new());
     assert_eq!(value(&response, "n"), "2");
     assert_eq!(value(&response, "last_band"), "3 eur...5 eur");
-}
 }
 
 #[test]
@@ -153,13 +140,9 @@ rule codes:
   other.code list -> with "local"
 "#,
     );
-    document::assert_contains(
-        &message,
-        "Type 'code' is not defined in spec 'other' (via import 'other')",
-    );
+    assert_eq!(&message, "source-1.lemma:102..117: unknown type code");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn rule_list_imported_element_needs_alias() {
     let engine = load_ok(
@@ -177,10 +160,9 @@ rule total:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "shop", data(&[])), "total"),
+        value(&evaluate(&engine, "shop", Data::new()), "total"),
         "12 eur"
     );
-}
 }
 
 #[test]
@@ -192,7 +174,7 @@ rule fares:
   money list -> with 5 eur
 "#,
     );
-    document::assert_contains(&message, "Unknown parent 'money' for list type in a rule");
+    assert_eq!(&message, "source-1.lemma:11..49: unknown spec money");
 }
 
 #[test]
@@ -215,7 +197,6 @@ rule first_name:
     );
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn list_without_rows_is_empty_never_missing() {
     let engine = load_ok(
@@ -230,10 +211,9 @@ rule n:
   fares -> count
 "#,
     );
-    let response = evaluate(&engine, "fares_card", data(&[]));
+    let response = evaluate(&engine, "fares_card", Data::new());
     assert_eq!(value(&response, "total"), "0 eur");
     assert_eq!(value(&response, "n"), "0");
-}
 }
 
 #[test]
@@ -249,7 +229,7 @@ rule n:
   staff -> count
 "#,
     );
-    document::assert_contains(&err, "uses");
+    assert_eq!(&err, "source-1.lemma:5:22: `uses staff: employee list` is not valid; `uses` imports one sealed item Write `uses staff: employee` for one item, or `data staff: employee list` for a caller-owned list, or a list-valued rule for a sealed catalog");
 }
 
 #[test]
@@ -343,7 +323,10 @@ rule chosen:
   ordered
 "#,
     );
-    document::assert_contains(&err, "menu");
+    assert_eq!(
+        &err,
+        "source-1.lemma:232..256: 'menu' is not a `uses` import alias"
+    );
 }
 
 #[test]
@@ -360,7 +343,10 @@ rule all_salaries:
   staff.salary
 "#,
     );
-    document::assert_contains(&err, "staff");
+    assert_eq!(
+        &err,
+        "source-1.lemma:130..142: staff is not a spec instance"
+    );
 }
 
 #[test]
@@ -374,9 +360,12 @@ rule first_code:
   codes -> first
 "#,
     );
-    let response = engine
+    let err = engine
         .evaluate("codes", "2026-10-05", lemma_engine::data! {"codes": ["Z9"]})
-        .expect("evaluate");
+        .err()
+        .expect("override rejected");
+    assert_eq!(err.to_string(), "invalid request: Intake");
+    let response = evaluate(&engine, "codes", Data::new());
     assert!(
         matches!(response["first_code"].value(), Some(lemma_engine::Value::Text(s)) if s == "A1")
     );
@@ -414,7 +403,7 @@ data staff: employee list
   -> with Ada
 "#,
     );
-    document::assert_contains(&err, "employee");
+    assert_eq!(&err, "source-1.lemma:86..97: expected a named use at ada");
 }
 
 #[test]
@@ -426,7 +415,7 @@ data salaries: number list
   -> min
 "#,
     );
-    document::assert_contains(&err, "data supplies values");
+    assert_eq!(&err, "source-1.lemma:4:3: data supplies values; `-> min` is a query on `salaries`, write it in a rule");
 }
 
 #[test]
@@ -442,7 +431,7 @@ data staff: employee list
   -> min salary
 "#,
     );
-    document::assert_contains(&err, "data supplies values");
+    assert_eq!(&err, "source-1.lemma:8:3: data supplies values; `-> min salary` is a query on `staff`, write it in a rule");
 }
 
 #[test]
@@ -457,7 +446,7 @@ uses staff: employee list
   -> min salary
 "#,
     );
-    document::assert_contains(&err, "uses");
+    assert_eq!(&err, "source-1.lemma:6:22: `uses staff: employee list` is not valid; `uses` imports one sealed item Write `uses staff: employee` for one item, or `data staff: employee list` for a caller-owned list, or a list-valued rule for a sealed catalog");
 }
 
 #[test]
@@ -470,7 +459,7 @@ spec income_tax
 data brackets: tax_bracket 2024 list
 "#,
     );
-    document::assert_contains(&err, "uses");
+    assert_eq!(&err, "source-1.lemma:5:28: An effective pin is not valid on a type or list element Write `uses Spec <pin>`, then `data name: Spec list` or `rule name: Spec list`.");
 }
 
 #[test]
@@ -481,7 +470,7 @@ spec income_tax
 data rates: @carrier/tariffs rate list
 "#,
     );
-    document::assert_contains(&err, "uses");
+    assert_eq!(&err, "source-1.lemma:3:13: A repository qualifier is not valid on a type or list element Write `uses @repo Spec [pin]`, then `data name: Spec list` or `rule name: Spec list`.");
 }
 
 #[test]
@@ -495,7 +484,7 @@ rule brackets:
   tax_bracket 2024 list
 "#,
     );
-    document::assert_contains(&err, "uses");
+    assert_eq!(&err, "source-1.lemma:6:15: An effective pin is not valid on a type or list element Write `uses Spec <pin>`, then `data name: Spec list` or `rule name: Spec list`.");
 }
 
 #[test]
@@ -507,7 +496,7 @@ rule rates:
   @carrier/tariffs rate list
 "#,
     );
-    document::assert_contains(&err, "uses");
+    assert_eq!(&err, "source-1.lemma:4:3: A repository qualifier is not valid on a type or list element Write `uses @repo Spec [pin]`, then `data name: Spec list` or `rule name: Spec list`.");
 }
 
 #[test]
@@ -521,5 +510,8 @@ data fares: money list
   -> key fare
 "#,
     );
-    document::assert_contains(&err, "-> key");
+    assert_eq!(
+        &err,
+        "source-1.lemma:57..93: expected an unkeyed value list without options"
+    );
 }

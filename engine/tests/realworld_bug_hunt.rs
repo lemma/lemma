@@ -1,60 +1,10 @@
-//! Aggressive bug-hunting scenarios
-
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
-use std::path::PathBuf;
-use std::sync::Arc;
-
-fn src(name: &str) -> SourceType {
-    SourceType::Path(Arc::new(PathBuf::from(name)))
-}
-
-fn evaluate_spec(engine: &Engine, spec: &str, data: &[(&str, &str)]) -> lemma::Response {
-    let now = DateTimeValue::now();
-    let data_map: IndexMap<String, EvaluateDataValue> = data
-        .iter()
-        .map(|(k, v)| (k.to_string(), (*v).into()))
-        .collect();
-    engine
-        .evaluate(None, spec, Some(&now), data_map, None, false)
-        .unwrap()
-}
-
-fn rule_display(response: &lemma::Response, rule_name: &str) -> String {
-    response
-        .results
-        .values()
-        .find(|r| r.rule.name == rule_name)
-        .unwrap_or_else(|| panic!("rule '{}' not found", rule_name))
-        .result()
-        .unwrap_or_else(|| panic!("rule '{}' has no display", rule_name))
-        .to_string()
-}
-
-fn rule_vetoed(response: &lemma::Response, rule_name: &str) -> bool {
-    response
-        .results
-        .values()
-        .find(|r| r.rule.name == rule_name)
-        .unwrap_or_else(|| panic!("rule '{}' not found", rule_name))
-        .vetoed
-}
-
-// ===========================================================================
-// BUG HUNT 1: compound rate × hours as money
-// ===========================================================================
-}
-unavailable! { "Formatted rule result strings";
+#[path = "support/document.rs"]
+pub mod document;
+use lemma_engine::{data, Engine};
 #[test]
 fn hunt_compound_rate_times_hours_as_eur() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("as_prec.lemma"),
-            r#"
+    let code = r#"
 spec as_prec
 uses lemma std
 
@@ -68,16 +18,18 @@ data hours_worked: 160 hour
 data hourly_rate: wage -> suggest 50 eur_per_hour
 
 rule total_pay: (hourly_rate * hours_worked) as eur
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("as_prec.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate(
+            "as_prec",
+            "2026",
+            data! {"hourly_rate":lemma_engine::InputValue::Amount(50.into(),"eur_per_hour".into())},
+        )
         .unwrap();
-
-    let resp = evaluate_spec(&engine, "as_prec", &[("hourly_rate", "50 eur_per_hour")]);
-    let display = rule_display(&resp, "total_pay");
+    let display = resp["total_pay"].format().unwrap();
     // 50 eur/hour * 160 hour = 8000 eur
     assert_eq!(display, "8000 eur", "50 eur/hour * 160 hour = 8000 eur");
-}
 }
 
 // ===========================================================================
@@ -86,14 +38,10 @@ rule total_pay: (hourly_rate * hours_worked) as eur
 // That form is a planning error; suggest `(balance / burn_rate) as month`.
 // ===========================================================================
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn hunt_as_precedence_with_division() {
     let mut engine = Engine::new();
-    let err = engine
-        .load([(
-            src("as_div_prec.lemma"),
-            r#"
+    let code = r#"
 spec burn
 uses lemma std
 data money: measure
@@ -103,34 +51,19 @@ data rate: measure
 data balance: 120000 eur
 data burn_rate: 10000 eur_per_month
 rule runway: balance / burn_rate as month
-"#
-            .to_string(),
-        )])
-        .expect_err("unparenthesized / rate as month must fail planning");
-    let joined = err
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ");
-    assert!(
-        joined.contains("Cannot convert") || joined.contains("different measure families"),
-        "expected conversion error for burn_rate as month, got: {joined}"
-    );
-    assert!(
-        !joined.contains("Write '("),
-        "must not suggest parenthesization, got: {joined}"
-    );
-}
+"#;
+    engine.load(("as_div_prec.lemma", code)).unwrap();
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("burn", "2026") else {
+        panic!("expected a planning diagnostic")
+    };
+    assert_eq!(&code[at.start..at.end], "burn_rate as month");
+    assert_eq!(message,"Cannot convert 'burn_rate as month': units belong to different measure families with incompatible unit dimensions");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_as_precedence_division_with_parentheses_evaluates() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("as_div_ok.lemma"),
-            r#"
+    let code = r#"
 spec burn
 uses lemma std
 data money: measure
@@ -140,18 +73,14 @@ data rate: measure
 data balance: 120000 eur
 data burn_rate: 10000 eur_per_month
 rule runway: (balance / burn_rate) as month
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    let resp = evaluate_spec(&engine, "burn", &[]);
-    let display = rule_display(&resp, "runway");
+"#;
+    engine.load(("as_div_ok.lemma", code)).unwrap();
+    let resp = engine.evaluate("burn", "2026", data! {}).unwrap();
+    let display = resp["runway"].format().unwrap();
     assert_eq!(
         display, "12 month",
         "120000 eur / 10000 eur/month = 12 month"
     );
-}
 }
 
 // ===========================================================================
@@ -159,14 +88,10 @@ rule runway: (balance / burn_rate) as month
 // 25% > 10% should be true
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_ratio_comparison() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("ratio_cmp.lemma"),
-            r#"
+    let code = r#"
 spec ratio_cmp
 
 data discount: ratio
@@ -174,23 +99,35 @@ data discount: ratio
 rule big_discount: discount > 20%
 rule small_discount: discount < 5%
 rule exact_ten: discount is 10%
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("ratio_cmp.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate(
+            "ratio_cmp",
+            "2026",
+            data! {"discount":lemma_engine::InputValue::Percent(25.into())},
+        )
         .unwrap();
-
-    let resp = evaluate_spec(&engine, "ratio_cmp", &[("discount", "25%")]);
-    assert_eq!(rule_display(&resp, "big_discount"), "true", "25% > 20%");
+    assert_eq!(resp["big_discount"].format().unwrap(), "true", "25% > 20%");
     assert_eq!(
-        rule_display(&resp, "small_discount"),
+        resp["small_discount"].format().unwrap(),
         "false",
         "25% not < 5%"
     );
-    assert_eq!(rule_display(&resp, "exact_ten"), "false", "25% is not 10%");
+    assert_eq!(
+        resp["exact_ten"].format().unwrap(),
+        "false",
+        "25% is not 10%"
+    );
 
-    let resp = evaluate_spec(&engine, "ratio_cmp", &[("discount", "10%")]);
-    assert_eq!(rule_display(&resp, "exact_ten"), "true", "10% is 10%");
-}
+    let resp = engine
+        .evaluate(
+            "ratio_cmp",
+            "2026",
+            data! {"discount":lemma_engine::InputValue::Percent(10.into())},
+        )
+        .unwrap();
+    assert_eq!(resp["exact_ten"].format().unwrap(), "true", "10% is 10%");
 }
 
 // ===========================================================================
@@ -198,14 +135,10 @@ rule exact_ten: discount is 10%
 // If rule A vetoes, and rule B says "A and something_else", does B veto or false?
 // ===========================================================================
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn hunt_veto_in_boolean_expression() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("veto_bool.lemma"),
-            r#"
+    let code = r#"
 spec veto_bool
 
 data value: number
@@ -215,34 +148,26 @@ rule validated: value
   unless value < 0 then veto "negative"
 
 rule combined: validated > 10 and flag
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("veto_bool.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate("veto_bool", "2026", data! {"value":-5,"flag":true})
         .unwrap();
-
-    // value=-5 makes validated veto. combined depends on validated > 10.
-    // A veto in a comparison should propagate.
-    let resp = evaluate_spec(&engine, "veto_bool", &[("value", "-5"), ("flag", "true")]);
-    assert!(rule_vetoed(&resp, "validated"), "negative value vetoes");
+    assert!(resp["validated"].value().is_none(), "negative value vetoes");
     assert!(
-        rule_vetoed(&resp, "combined"),
+        resp["combined"].value().is_none(),
         "veto should propagate through comparison"
     );
-}
 }
 
 // ===========================================================================
 // BUG HUNT 4: Chained `is veto` on deeply nested veto
 // ===========================================================================
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn hunt_is_veto_on_transitive_veto() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("deep_veto.lemma"),
-            r#"
+    let code = r#"
 spec deep_veto
 
 data input: number
@@ -255,32 +180,16 @@ rule step2: step1 * 2
 rule step3: step2 + 1
 
 rule check_step3: step3 is veto
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    // input=-1: step1 vetoes, step2 vetoes (depends on step1), step3 vetoes
-    let resp = evaluate_spec(&engine, "deep_veto", &[("input", "-1")]);
-    assert!(
-        rule_vetoed(&resp, "step3"),
-        "step3 should veto transitively"
-    );
+"#;
+    engine.load(("deep_veto.lemma", code)).unwrap();
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("deep_veto", "2026") else {
+        panic!("expected a planning diagnostic")
+    };
+    assert_eq!(&code[at.start..at.end], "step3");
     assert_eq!(
-        rule_display(&resp, "check_step3"),
-        "true",
-        "step3 is veto = true"
+        message,
+        "state the condition that prevents the value and guard the read with unless"
     );
-
-    // input=5: everything is fine
-    let resp = evaluate_spec(&engine, "deep_veto", &[("input", "5")]);
-    assert!(!rule_vetoed(&resp, "step3"));
-    assert_eq!(
-        rule_display(&resp, "check_step3"),
-        "false",
-        "step3 is not veto"
-    );
-}
 }
 
 // ===========================================================================
@@ -288,14 +197,10 @@ rule check_step3: step3 is veto
 // 5 kilogram > 3 kilogram (same unit) — should work
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_measure_comparison() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("quantity_cmp.lemma"),
-            r#"
+    let code = r#"
 spec quantity_cmp
 uses lemma std
 
@@ -304,19 +209,27 @@ data weight: std.mass
 rule over_five: weight > 5 kilogram
 rule under_one: weight < 1 kilogram
 rule exactly_three: weight is 3 kilogram
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("quantity_cmp.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate(
+            "quantity_cmp",
+            "2026",
+            data! {"weight":lemma_engine::InputValue::Amount(3.into(),"kilogram".into())},
+        )
         .unwrap();
+    assert_eq!(resp["over_five"].format().unwrap(), "false");
+    assert_eq!(resp["under_one"].format().unwrap(), "false");
+    assert_eq!(resp["exactly_three"].format().unwrap(), "true");
 
-    let resp = evaluate_spec(&engine, "quantity_cmp", &[("weight", "3 kilogram")]);
-    assert_eq!(rule_display(&resp, "over_five"), "false");
-    assert_eq!(rule_display(&resp, "under_one"), "false");
-    assert_eq!(rule_display(&resp, "exactly_three"), "true");
-
-    let resp = evaluate_spec(&engine, "quantity_cmp", &[("weight", "10 kilogram")]);
-    assert_eq!(rule_display(&resp, "over_five"), "true");
-}
+    let resp = engine
+        .evaluate(
+            "quantity_cmp",
+            "2026",
+            data! {"weight":lemma_engine::InputValue::Amount(10.into(),"kilogram".into())},
+        )
+        .unwrap();
+    assert_eq!(resp["over_five"].format().unwrap(), "true");
 }
 
 // ===========================================================================
@@ -324,14 +237,10 @@ rule exactly_three: weight is 3 kilogram
 // Ensure no floating point issues with currency
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_money_precision() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("money.lemma"),
-            r#"
+    let code = r#"
 spec money_test
 
 data money: measure
@@ -343,20 +252,16 @@ data tax_rate: 21%
 rule tax_amount: price * tax_rate
 rule total: price + tax_amount
 rule ten_items: price * 10
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    let resp = evaluate_spec(&engine, "money_test", &[("price", "19.99 eur")]);
-    let tax = rule_display(&resp, "tax_amount");
+"#;
+    engine.load(("money.lemma", code)).unwrap();
+    let resp = engine.evaluate("money_test","2026",data!{"price":lemma_engine::InputValue::Amount(rust_decimal::Decimal::from_str_exact("19.99").unwrap(),"eur".into())}).unwrap();
+    let tax = resp["tax_amount"].format().unwrap();
     // 19.99 * 21% = 4.1979. A rule result is not rounded.
     assert_eq!(tax, "4.1979 eur", "19.99 * 21% = 4.1979 eur");
 
     // 19.99 * 10 = 199.9
-    let ten = rule_display(&resp, "ten_items");
+    let ten = resp["ten_items"].format().unwrap();
     assert_eq!(ten, "199.9 eur", "19.99 * 10 = 199.9 eur");
-}
 }
 
 // ===========================================================================
@@ -364,14 +269,10 @@ rule ten_items: price * 10
 // Last-unless-first: `is veto` last wins; reverse order Propagates the veto.
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_unless_condition_with_veto_rule() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("unless_veto.lemma"),
-            r#"
+    let code = r#"
 spec unless_veto_cond
 
 data input: number
@@ -382,31 +283,23 @@ rule validated: input
 rule result: 0
   unless validated > 50 then 100
   unless validated is veto then 0
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    // input=2000: validated vetoes. Scan last-unless-first: `is veto` wins first;
-    // the compare arm above is never evaluated.
-    let resp = evaluate_spec(&engine, "unless_veto_cond", &[("input", "2000")]);
-    let display = rule_display(&resp, "result");
-    assert_eq!(display, "0", "is veto arm must win when validated vetoes");
-
-    // input=100: validated = 100. 100 > 50 → result = 100
-    let resp = evaluate_spec(&engine, "unless_veto_cond", &[("input", "100")]);
-    assert_eq!(rule_display(&resp, "result"), "100");
-}
+"#;
+    engine.load(("unless_veto.lemma", code)).unwrap();
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("unless_veto_cond", "2026")
+    else {
+        panic!("expected a planning diagnostic")
+    };
+    assert_eq!(&code[at.start..at.end], "validated");
+    assert_eq!(
+        message,
+        "state the condition that prevents the value and guard the read with unless"
+    );
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn hunt_unless_compare_last_propagates_vetoed_condition() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("unless_veto_prop.lemma"),
-            r#"
+    let code = r#"
 spec unless_veto_prop
 
 data input: number
@@ -417,23 +310,17 @@ rule validated: input
 rule result: 0
   unless validated is veto then 0
   unless validated > 50 then 100
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    let resp = evaluate_spec(&engine, "unless_veto_prop", &[("input", "2000")]);
-    let result = resp
-        .results
-        .values()
-        .find(|r| r.rule.name == "result")
-        .expect("result");
-    assert!(
-        result.vetoed,
-        "vetoed compare condition must Propagate when scanned first"
+"#;
+    engine.load(("unless_veto_prop.lemma", code)).unwrap();
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("unless_veto_prop", "2026")
+    else {
+        panic!("expected a planning diagnostic")
+    };
+    assert_eq!(&code[at.start..at.end], "validated");
+    assert_eq!(
+        message,
+        "state the condition that prevents the value and guard the read with unless"
     );
-    assert_eq!(result.veto_reason.as_deref(), Some("too large"));
-}
 }
 
 // ===========================================================================
@@ -441,14 +328,10 @@ rule result: 0
 // rule: a + b * c should be a + (b * c), not (a + b) * c
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_operator_precedence() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("precedence.lemma"),
-            r#"
+    let code = r#"
 spec precedence
 
 data a: number
@@ -458,42 +341,33 @@ data c: number
 rule add_then_mult: a + b * c
 rule explicit_parens: a + (b * c)
 rule mult_first: a * b + c
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("precedence.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate("precedence", "2026", data! {"a":2,"b":3,"c":4})
         .unwrap();
-
-    // a=2, b=3, c=4
-    // add_then_mult = 2 + 3*4 = 2 + 12 = 14 (if precedence correct)
-    //                 vs (2+3)*4 = 20 (if wrong)
-    let resp = evaluate_spec(&engine, "precedence", &[("a", "2"), ("b", "3"), ("c", "4")]);
-    let result = rule_display(&resp, "add_then_mult");
+    let result = resp["add_then_mult"].format().unwrap();
     assert_eq!(
         result, "14",
         "2 + 3*4 = 14 (multiplication before addition)"
     );
 
-    let explicit = rule_display(&resp, "explicit_parens");
+    let explicit = resp["explicit_parens"].format().unwrap();
     assert_eq!(explicit, "14", "2 + (3*4) = 14");
 
     // mult_first: 2*3 + 4 = 10
-    let mult = rule_display(&resp, "mult_first");
+    let mult = resp["mult_first"].format().unwrap();
     assert_eq!(mult, "10", "2*3 + 4 = 10");
-}
 }
 
 // ===========================================================================
 // BUG HUNT 9: Empty string handling in text option
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_text_empty_string() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("empty.lemma"),
-            r#"
+    let code = r#"
 spec empty_text
 
 data label: text
@@ -502,15 +376,13 @@ data label: text
 
 rule is_empty: label is ""
 rule is_hello: label is "hello"
-"#
-            .to_string(),
-        )])
-        .expect("empty string in -> option must be a valid Spec");
-
-    let resp = evaluate_spec(&engine, "empty_text", &[("label", "")]);
-    assert_eq!(rule_display(&resp, "is_empty"), "true");
-    assert_eq!(rule_display(&resp, "is_hello"), "false");
-}
+"#;
+    engine.load(("empty.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate("empty_text", "2026", data! {"label":""})
+        .unwrap();
+    assert_eq!(resp["is_empty"].format().unwrap(), "true");
+    assert_eq!(resp["is_hello"].format().unwrap(), "false");
 }
 
 // ===========================================================================
@@ -518,14 +390,10 @@ rule is_hello: label is "hello"
 // 0.0000001 * 10000000 should = 1
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_small_decimal_precision() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("precision.lemma"),
-            r#"
+    let code = r#"
 spec precision
 
 data tiny: number
@@ -533,28 +401,26 @@ data large: number
 
 rule multiplied: tiny * large
 rule added: tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    let resp = evaluate_spec(
-        &engine,
-        "precision",
-        &[("tiny", "0.0000001"), ("large", "10000000")],
-    );
+"#;
+    engine.load(("precision.lemma", code)).unwrap();
+    let resp = engine.evaluate("precision","2026",data!{"tiny":rust_decimal::Decimal::from_str_exact("0.0000001").unwrap(),"large":10000000}).unwrap();
     assert_eq!(
-        rule_display(&resp, "multiplied"),
+        resp["multiplied"].format().unwrap(),
         "1",
         "0.0000001 * 10000000 = 1 exactly"
     );
 
     // 0.0000001 * 10 = 0.000001
-    let resp = evaluate_spec(&engine, "precision", &[("tiny", "0.1"), ("large", "3")]);
+    let resp = engine
+        .evaluate(
+            "precision",
+            "2026",
+            data! {"tiny":rust_decimal::Decimal::from_str_exact("0.1").unwrap(),"large":3},
+        )
+        .unwrap();
     // sum = 0.1 * 10 = 1.0 (exact rational arithmetic, no float drift)
-    let sum = rule_display(&resp, "added");
+    let sum = resp["added"].format().unwrap();
     assert_eq!(sum, "1", "0.1 added 10 times = 1 (exact rational)");
-}
 }
 
 // ===========================================================================
@@ -562,76 +428,39 @@ rule added: tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny
 // A rule named same as a data field — which wins?
 // ===========================================================================
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn hunt_name_collision_data_rule() {
     let mut engine = Engine::new();
-    let result = engine.load([(
-        src("collision.lemma"),
-        r#"
+    let code = r#"
 spec collision
 
 data value: 10
 
 rule value: value * 2
-"#
-        .to_string(),
-    )]);
-
-    // This should either be a parse error (name collision) or have clear semantics
-    match result {
-        Ok(_) => {
-            panic!("Expected name collision between data 'value' and rule 'value' to be rejected");
-        }
-        Err(e) => {
-            // Good — Lemma rejects name collision at planning time
-            let msg = format!("{:?}", e);
-            assert!(
-                msg.contains("value")
-                    || msg.contains("collision")
-                    || msg.contains("already")
-                    || msg.contains("duplicate"),
-                "Error should mention the conflicting name: {}",
-                msg
-            );
-        }
-    }
-}
+"#;
+    let err = document::plan_all(&mut engine, ("collision.lemma", code)).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "collision.lemma:33..54: duplicate member value"
+    );
 }
 
 // ===========================================================================
 // BUG HUNT 12: Circular dependency detection
 // ===========================================================================
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn hunt_circular_dependency() {
-    let mut engine = Engine::new();
-    let result = engine.load([(
-        src("circular.lemma"),
-        r#"
+    let code = r#"
 spec circular
 
 data seed: 1
 
 rule a: b + 1
 rule b: a + 1
-"#
-        .to_string(),
-    )]);
-
-    match result {
-        Ok(_) => panic!("Circular dependency should be rejected at planning time"),
-        Err(e) => {
-            let msg = format!("{:?}", e);
-            assert!(
-                msg.contains("cycle") || msg.contains("circular") || msg.contains("depend"),
-                "Error should mention circular dependency: {}",
-                msg
-            );
-        }
-    }
-}
+"#;
+    let cycle = document::planning_cycle(("circular.lemma", code));
+    assert_eq!(cycle.rules, ["a", "b"]);
 }
 
 // ===========================================================================
@@ -639,14 +468,10 @@ rule b: a + 1
 // 5 kilogram > 3000 gram — cross-unit comparison
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn hunt_cross_unit_comparison_in_unless() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("cross_unit.lemma"),
-            r#"
+    let code = r#"
 spec cross_unit
 uses lemma std
 
@@ -655,25 +480,35 @@ data weight: std.mass
 rule category: "normal"
   unless weight > 5 kilogram then "heavy"
   unless weight < 100 gram then "tiny"
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("cross_unit.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate(
+            "cross_unit",
+            "2026",
+            data! {"weight":lemma_engine::InputValue::Amount(3.into(),"kilogram".into())},
+        )
         .unwrap();
-
-    // 3 kilogram = 3000 gram, which is > 100g but < 5kg → "normal"
-    let resp = evaluate_spec(&engine, "cross_unit", &[("weight", "3 kilogram")]);
-    assert_eq!(rule_display(&resp, "category"), "normal");
+    assert_eq!(resp["category"].format().unwrap(), "normal");
 
     // 50 gram < 100 gram → "tiny" (last matching)
-    let resp = evaluate_spec(&engine, "cross_unit", &[("weight", "50 gram")]);
-    assert_eq!(rule_display(&resp, "category"), "tiny");
+    let resp = engine
+        .evaluate(
+            "cross_unit",
+            "2026",
+            data! {"weight":lemma_engine::InputValue::Amount(50.into(),"gram".into())},
+        )
+        .unwrap();
+    assert_eq!(resp["category"].format().unwrap(), "tiny");
 
     // 10 kilogram > 5 kilogram → "heavy"
     // But also 10kg > 100g so "tiny" would NOT match (10kg is NOT < 100g)
-    let resp = evaluate_spec(&engine, "cross_unit", &[("weight", "10 kilogram")]);
-    assert_eq!(rule_display(&resp, "category"), "heavy");
-}
-}
-unavailable! { fixtures;
-fn main() {}
+    let resp = engine
+        .evaluate(
+            "cross_unit",
+            "2026",
+            data! {"weight":lemma_engine::InputValue::Amount(10.into(),"kilogram".into())},
+        )
+        .unwrap();
+    assert_eq!(resp["category"].format().unwrap(), "heavy");
 }

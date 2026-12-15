@@ -1,55 +1,15 @@
-//! Regression: stored rule results use Decimal in ValueKind and scalar JSON numbers.
-
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::{Engine, LiteralValue, ValueKind};
-use rust_decimal::Decimal;
-fn rule_number(resp: &lemma::Response, rule: &str) -> Decimal {
-    let rr = resp
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule '{rule}' not found"));
-    if rr.vetoed {
-        panic!(
-            "rule '{rule}' vetoed: {}",
-            rr.veto_reason.as_deref().unwrap_or("Vetoed")
-        );
-    }
-    let lit = rr
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        ValueKind::Number(d) => lemma::ValueKind::Number(d.clone())
-            .as_decimal_magnitude()
-            .unwrap(),
-        other => panic!("rule '{rule}' expected Number, got {:?}", other),
-    }
-}
-
-}
+#[path = "support/document.rs"]
+pub mod document;
 #[path = "support/explain.rs"]
 mod explain;
 use lemma_engine::{data, Explanation, Value};
 use rust_decimal::Decimal;
 
-fn assert_json_number_scalar(root: &Explanation) {
+fn assert_json_number(root: &Explanation, numerator: &str, denominator: &str) {
     let json = serde_json::to_value(root).unwrap();
-    assert_eq!(json["value"]["type"], "number");
-    let number = &json["value"]["value"];
-    assert!(
-        number.is_string(),
-        "stored number must be a JSON string, got {number}"
-    );
-    assert!(
-        !number.is_array(),
-        "stored number must not serialize as a pair"
+    assert_eq!(
+        json["value"],
+        serde_json::json!({"type":"number", "value":{"negative":false,"numerator":numerator,"denominator":denominator}})
     );
 }
 
@@ -69,7 +29,7 @@ rule double: x * 2
     assert!(result.violations().is_empty());
     let root = result.explain().root().unwrap();
     assert!(root.value().unwrap() == Decimal::from(20));
-    assert_json_number_scalar(root);
+    assert_json_number(root, "20", "1");
 }
 
 #[test]
@@ -88,26 +48,22 @@ rule doubled: number_data * 2
     assert!(result.violations().is_empty());
     let root = result.explain().root().unwrap();
     assert!(root.value().unwrap() == Decimal::from(100));
-    assert_json_number_scalar(root);
+    assert_json_number(root, "100", "1");
 }
 
-unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn sqrt_exact_commits_decimal() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec s
 rule root: sqrt 9
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(None, "s", Some(&now), IndexMap::new(), None, true)
-        .expect("evaluate");
-    assert_eq!(rule_number(&resp, "root"), Decimal::from(3));
-}
+"#,
+    )
+    .evaluate("s", "2026", lemma_engine::data! {})
+    .unwrap();
+    let root = a["root"].explain().root().unwrap();
+    assert!(root.value().unwrap() == Decimal::from(3));
+    assert_json_number(root, "3", "1");
 }
 
 #[test]
@@ -128,7 +84,11 @@ rule root: sqrt 2
     let decimal = Decimal::from_str_exact(root.format().unwrap()).unwrap();
     assert!(decimal > Decimal::ONE);
     assert!(decimal < Decimal::from(2));
-    assert_json_number_scalar(root);
+    assert_json_number(
+        root,
+        "7071067811865475244008443621",
+        "5000000000000000000000000000",
+    );
 }
 
 #[test]
@@ -146,7 +106,11 @@ rule s: sin 1
     assert!(result.violations().is_empty());
     let root = result.explain().root().unwrap();
     assert!(matches!(root.value(), Some(Value::Number(_))));
-    assert_json_number_scalar(root);
+    assert_json_number(
+        root,
+        "525919365504935316657813951",
+        "625000000000000000000000000",
+    );
 }
 
 #[test]

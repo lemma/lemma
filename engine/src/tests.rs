@@ -3666,13 +3666,22 @@ rule second_rate: after.rate";
 
 #[test]
 fn closed_primitive_failures_are_reported_before_requests() {
-    for expr in ["1 / (2 - 2)", "sqrt(-1)", "income + (3 / 0)"] {
+    let division = "constant expression divides by zero";
+    for (expr, offending, expected) in [
+        ("1 / (2 - 2)", "1 / (2 - 2)", division),
+        (
+            "sqrt(-1)",
+            "sqrt(-1)",
+            "constant operand is outside the operation's domain",
+        ),
+        ("income + (3 / 0)", "3 / 0", division),
+    ] {
         let source = format!("spec annual_return\ndata income: number\nrule net: {expr}");
-        assert!(
-            matches!(artifact(&source),Err(Error::Source{at,message})
-            if at.end>at.start && at.end<=source.len() && message.contains("constant expression")),
-            "{expr}"
-        );
+        let Err(Error::Source { at, message }) = artifact(&source) else {
+            panic!("expected a planning error for {expr}")
+        };
+        assert_eq!(message, expected, "{expr}");
+        assert_eq!(&source[at.start..at.end], offending);
     }
     let p = load(
         artifact("spec annual_return\ndata income: number\nrule net: 3 / income")

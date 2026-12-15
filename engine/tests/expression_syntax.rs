@@ -1,13 +1,7 @@
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
+use lemma_engine::{data, Requirement, Value};
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::Engine;
-}
-unavailable! { "Formatted rule result strings";
 #[test]
 fn parentheses_syntax_evaluates_correctly() {
     // Integration test: parentheses syntax is accepted by parser and behaves correctly in evaluation.
@@ -24,45 +18,14 @@ rule combined: not(x) and sqrt(16) is 4
 rule with_spaces: not  (  x  )
 "#;
 
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "test", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-
-    let not_x_rule = response.results.get("not_x").unwrap();
-    assert_eq!(
-        not_x_rule
-            .result
-            .as_ref()
-            .expect("rule result value")
-            .boolean,
-        Some(false)
-    );
-
-    let sqrt_rule = response.results.get("sqrt_num").unwrap();
-    assert_eq!(sqrt_rule.result(), Some("4"));
-
-    let sin_rule = response.results.get("sin_zero").unwrap();
-    assert_eq!(sin_rule.result(), Some("0"));
-
-    let combined_rule = response.results.get("combined").unwrap();
-    assert_eq!(
-        combined_rule
-            .result
-            .as_ref()
-            .expect("rule result value")
-            .boolean,
-        Some(false)
-    );
-}
+    let a = document::evaluate(code, "test");
+    for name in ["not_x", "combined", "with_spaces"] {
+        assert!(matches!(a[name].value(), Some(Value::Boolean(false))));
+    }
+    assert_eq!(a["sqrt_num"].format(), Some("4"));
+    assert_eq!(a["sin_zero"].format(), Some("0"));
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn accept_and_reject_are_valid_data_and_rule_names() {
     let code = r#"
@@ -71,31 +34,11 @@ data accept: true
 rule reject: false
 "#;
 
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "test", Some(&now), IndexMap::new(), None, false)
-        .unwrap();
-
-    assert_eq!(
-        response
-            .results
-            .get("reject")
-            .unwrap()
-            .result
-            .as_ref()
-            .expect("rule result value")
-            .boolean,
-        Some(false)
-    );
-}
+    let a = document::evaluate(code, "test");
+    assert!(matches!(a["accept"].value(), Some(Value::Boolean(true))));
+    assert!(matches!(a["reject"].value(), Some(Value::Boolean(false))));
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn accept_and_reject_are_not_boolean_runtime_strings() {
     let code = r#"
@@ -104,32 +47,18 @@ data flag: boolean
 rule r: flag
 "#;
 
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    let now = DateTimeValue::now();
+    let engine = document::load_ok(code);
     for invalid in ["accept", "reject"] {
-        let response = engine
-            .evaluate(
-                None,
-                "test",
-                Some(&now),
-                IndexMap::from([("flag".to_string(), invalid.into())]),
-                None,
-                false,
-            )
-            .expect("evaluate must complete");
-        assert!(
-            response.results.get("r").expect("rule r").vetoed,
-            "'{invalid}' must not parse as boolean"
-        );
+        let a = engine
+            .evaluate("test", "2026", data! {"flag":invalid})
+            .unwrap();
+        let failures = a["r"].violations();
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].path, "flag");
+        assert_eq!(failures[0].requirement, Requirement::Shape);
     }
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn commentary_after_spec_is_accepted() {
     let code = r#"
@@ -140,17 +69,11 @@ This spec determines graduation.
 data score: number
 rule graduates: score > 5
 "#;
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("commentary after spec must load");
-    let now = DateTimeValue::now();
-    let show = engine.show(None, "exam", Some(&now)).expect("show");
+    let plan = document::load_ok(code).plan("exam", "2026-01-01").unwrap();
     assert_eq!(
-        show.commentary.as_deref(),
+        plan.show().declaration.commentary.as_deref(),
         Some("This spec determines graduation.")
     );
-}
 }
 
 #[test]
@@ -191,7 +114,6 @@ bad place
     );
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn keyword_declaration_order_does_not_change_eval() {
     let ordered = r#"
@@ -208,37 +130,17 @@ meta title: "Order"
 data n: 2
 uses lemma std
 "#;
-    let mut engine_a = Engine::new();
-    let mut engine_b = Engine::new();
-    engine_a
-        .load([(lemma::SourceType::Volatile, ordered.to_string())])
-        .expect("ordered");
-    engine_b
-        .load([(lemma::SourceType::Volatile, reordered.to_string())])
-        .expect("reordered");
-    let now = DateTimeValue::now();
-    let a = engine_a
-        .evaluate(None, "s", Some(&now), IndexMap::new(), None, false)
-        .expect("evaluate a");
-    let b = engine_b
-        .evaluate(None, "s", Some(&now), IndexMap::new(), None, false)
-        .expect("evaluate b");
-    assert_eq!(a.results.get("doubled").and_then(|r| r.result()), Some("4"));
-    assert_eq!(
-        a.results
-            .get("doubled")
-            .and_then(|r| r.result().map(str::to_string)),
-        b.results
-            .get("doubled")
-            .and_then(|r| r.result().map(str::to_string))
-    );
-    let show_a = engine_a.show(None, "s", Some(&now)).expect("show a");
-    let show_b = engine_b.show(None, "s", Some(&now)).expect("show b");
-    assert_eq!(show_a.meta.get("title"), show_b.meta.get("title"));
-}
+    for source in [ordered, reordered] {
+        let plan = document::load_ok(source).plan("s", "2026").unwrap();
+        let a = plan.evaluate(data! {}).unwrap();
+        assert_eq!(a["doubled"], 4);
+        let meta = &plan.show().declaration.meta_fields;
+        assert_eq!(meta.len(), 1);
+        assert_eq!(meta[0].key, "title");
+        assert_eq!(meta[0].value.to_string(), "Order");
+    }
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn insignificant_whitespace_one_line_vs_multiline_eval_equal() {
     let multiline = r#"
@@ -247,29 +149,8 @@ data n: 3
 rule r: n * 2
 "#;
     let oneline = "spec s data n: 3 rule r: n * 2";
-    let mut engine_a = Engine::new();
-    let mut engine_b = Engine::new();
-    engine_a
-        .load([(lemma::SourceType::Volatile, multiline.to_string())])
-        .expect("multiline");
-    engine_b
-        .load([(lemma::SourceType::Volatile, oneline.to_string())])
-        .expect("oneline");
-    let now = DateTimeValue::now();
-    let a = engine_a
-        .evaluate(None, "s", Some(&now), IndexMap::new(), None, false)
-        .expect("evaluate a");
-    let b = engine_b
-        .evaluate(None, "s", Some(&now), IndexMap::new(), None, false)
-        .expect("evaluate b");
-    assert_eq!(
-        a.results
-            .get("r")
-            .and_then(|r| r.result().map(str::to_string)),
-        b.results
-            .get("r")
-            .and_then(|r| r.result().map(str::to_string))
-    );
-    assert_eq!(a.results.get("r").and_then(|r| r.result()), Some("6"));
-}
+    for source in [multiline, oneline] {
+        let a = document::evaluate(source, "s");
+        assert_eq!(a["r"].format(), Some("6"));
+    }
 }

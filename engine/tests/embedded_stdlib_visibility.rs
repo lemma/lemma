@@ -3,9 +3,12 @@ use lemma_engine::Engine;
 #[test]
 fn list_includes_embedded_lemma_repository_with_global_std() {
     let engine = Engine::new();
+    assert_eq!(engine.specs().count(), 0);
+    assert_eq!(engine.specs_in("lemma").count(), 1);
+    assert_eq!(engine.specs_in("workspace").count(), 0);
     assert!(
         engine
-            .specs()
+            .specs_in("lemma")
             .any(|s| s.repository.as_deref() == Some("lemma")
                 && s.declaration.name == "std"
                 && s.declaration.global),
@@ -19,11 +22,10 @@ fn source_lemma_repo_contains_std_duration() {
     let plan = engine
         .plan(("lemma", "std"), "2026")
         .expect("embedded standard library");
-    let text = &plan.show().source;
-    assert!(text.contains("repo lemma"));
-    assert!(text.contains("global spec std"));
-    assert!(text.contains("data duration: measure") && text.contains("trait duration"));
-    assert!(text.contains("data now: date"));
+    assert_eq!(
+        plan.show().source.as_ref(),
+        include_str!("../src/std.lemma")
+    );
 }
 
 #[test]
@@ -33,7 +35,10 @@ fn source_unknown_qualifier_errors() {
         .plan(("workspace", "std"), "2026")
         .err()
         .expect("unknown repository");
-    assert!(matches!(err, lemma_engine::Error::Source { .. }), "{err}");
+    assert!(
+        matches!(&err, lemma_engine::Error::MissingRepository {at:None, repository:repo, name,..} if repo=="workspace" && name=="std"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -43,5 +48,5 @@ fn user_workspace_cannot_claim_repo_lemma() {
         .load("repo lemma\nspec x\ndata a: 1")
         .expect_err("user repo lemma must be rejected");
     let msg = err.to_string();
-    assert!(msg.contains("lemma") && msg.contains("reserved"), "{msg}");
+    assert_eq!(msg, "source-1.lemma:11..17: repository lemma is reserved");
 }

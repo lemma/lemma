@@ -1,10 +1,10 @@
 //! Logistics ladder: pin source lengths and smoke-load the ground profile.
 
-unavailable! { fixtures;
-use crate::fixture::{self, LogisticsFixture, LADDER};
-use lemma::{Engine, SourceType};
-}
-unavailable! { "Serialized API responses and schema inspection";
+use crate::{
+    cheapest,
+    fixture::{self, LogisticsFixture, LADDER},
+};
+use lemma_engine::Engine;
 #[test]
 fn logistics_ladder_pins_and_ground_eval() {
     for rung in &LADDER {
@@ -22,29 +22,11 @@ fn logistics_ladder_pins_and_ground_eval() {
         "embedded fixture keeps catalog in source"
     );
     let embedded_source_len = embedded.source.len();
-    let mut engine = Engine::with_limits(embedded.limits.clone());
-    engine
-        .load([(SourceType::Volatile, embedded.source)])
-        .expect("ground logistics source must plan");
-    let response = engine
-        .evaluate(
-            None,
-            LogisticsFixture::SPEC_NAME,
-            None,
-            LogisticsFixture::inputs(),
-            Some(&[LogisticsFixture::TERMINAL_RULE.to_string()]),
-            false,
-        )
-        .expect("ground rate_shop.cheapest must evaluate");
-    response
-        .results
-        .get(LogisticsFixture::TERMINAL_RULE)
-        .expect("cheapest result")
-        .result()
-        .expect("cheapest must produce a value");
-
+    let mut engine = Engine::new();
+    engine.load(&embedded.source).unwrap();
+    let value = cheapest(&engine, LogisticsFixture::inputs());
+    assert_eq!(value, "23.690115");
     let external = fixture::logistics_external_catalog(LADDER[0].rate_cells);
     assert!(external.catalog_json.is_some());
     assert!(external.source.len() < embedded_source_len);
-}
 }

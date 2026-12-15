@@ -1,12 +1,20 @@
 selected: 2
 └─ people -> where(adult or guardian) -> count
-   ├─ name: Ada, age: 40, has_ward: false
-   │  └─ adult: true
-   │     └─ people.1.age >= 18
-   │        └─ people.1.age: 40
-   └─ name: Grace, age: 17, has_ward: true
-      ├─ adult: false
-      │  └─ people.2.age >= 18
-      │     └─ people.2.age: 17
-      └─ guardian: true
-         └─ people.2.has_ward: true
+   └─ people -> where(adult or guardian)
+      ├─ people: list (3)
+      ├─ 1. name: Ada, adult or guardian
+      │  └─ people.1.adult: true
+      │     └─ people.1.age >= 18
+      │        └─ people.1.age: 40
+      ├─ 2. name: Grace, adult or guardian
+      │  ├─ people.2.adult: false
+      │  │  └─ people.2.age >= 18
+      │  │     └─ people.2.age: 17
+      │  └─ people.2.guardian: true
+      │     └─ people.2.has_ward: true
+      └─ 3. name: Edsger, adult or guardian is false
+         ├─ people.3.adult: false
+         │  └─ people.3.age >= 18
+         │     └─ people.3.age: 10
+         └─ people.3.guardian: false
+            └─ people.3.has_ward: false

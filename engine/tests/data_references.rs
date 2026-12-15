@@ -1,76 +1,20 @@
 #[path = "support/document.rs"]
 pub mod document;
-include!("support/unavailable.rs");
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-/// Integration tests for `with` bindings (import-path LHS) and local-with rejection.
-use lemma::DateTimeValue;
-use lemma::Engine;
-
-fn rule_value(result: &lemma::Response, rule_name: &str) -> String {
-    let rr = result
-        .results
-        .get(rule_name)
-        .unwrap_or_else(|| panic!("rule '{}' not found", rule_name));
-    if rr.vetoed {
-        return format!("VETO({})", rr.veto_reason.as_deref().unwrap_or("Vetoed"));
-    }
-    rr.result().expect("result").to_string()
-}
-
-fn load_err_joined(engine_res: Result<(), lemma::Errors>) -> String {
-    let err = engine_res.expect_err("expected load to fail");
-    err.iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-}
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn local_fill_literal_rejected_at_parse() {
-    let mut engine = Engine::new();
-    let joined = load_err_joined(
-        engine.load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "reference.lemma",
-            ))),
-            r#"spec s
-with x: 42"#
-                .to_string(),
-        )]),
-    );
-    assert!(
-        joined.contains("Standalone") || joined.contains("uses"),
-        "local with must be rejected at parse, got: {joined}"
-    );
-}
+    assert_eq!(document::load_err(r#"spec s
+with x: 42"#),"source-1.lemma:2:1: Standalone `with alias.field: value` is not allowed Use `uses alias: spec -> with field: value`");
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn local_fill_import_reference_rejected_at_parse() {
-    let mut engine = Engine::new();
-    let joined = load_err_joined(
-        engine.load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "reference.lemma",
-            ))),
-            r#"spec inner
+    assert_eq!(document::load_err(r#"spec inner
 data v: number
 
 spec outer
 uses i: inner
-with copy: i.v"#
-                .to_string(),
-        )]),
-    );
-    assert!(
-        joined.contains("Standalone") || joined.contains("uses"),
-        "local with must be rejected at parse, got: {joined}"
-    );
-}
+with copy: i.v"#),"source-1.lemma:6:1: Standalone `with alias.field: value` is not allowed Use `uses alias: spec -> with field: value`");
 }
 
 #[test]
@@ -99,7 +43,6 @@ rule answer: lic.slot
     assert_eq!(result["answer"], 99);
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn closed_reference_cycle_is_rejected() {
     let code = r#"
@@ -112,23 +55,10 @@ uses i: inner
   -> with a: i.b
   -> with b: i.a
 "#;
-
-    let mut engine = Engine::new();
-    let joined = load_err_joined(engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-            "reference.lemma",
-        ))),
-        code.to_string(),
-    )]));
-
-    assert!(
-        joined.contains("Circular data reference"),
-        "closed reference cycle must be reported as a circular data reference, got: {joined}"
-    );
-}
+    let cycle = document::planning_cycle(("reference.lemma", code));
+    assert_eq!(cycle.data, ["i.a", "i.b"]);
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn self_referential_binding_reference_is_rejected() {
     let code = r#"
@@ -139,26 +69,15 @@ spec outer
 uses i: inner
   -> with x: i.x
 "#;
-
-    let mut engine = Engine::new();
-    let joined = load_err_joined(engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-            "reference.lemma",
-        ))),
-        code.to_string(),
-    )]));
-
-    assert!(
-        joined.contains("Circular data reference"),
-        "self-referential binding reference must be reported as a circular data reference, got: {joined}"
-    );
-}
+    let cycle = document::planning_cycle(("reference.lemma", code));
+    assert_eq!(cycle.data, ["i.x"]);
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn binding_reference_target_type_incompatible_with_child_declared_type_is_rejected() {
-    let code = r#"
+    assert_eq!(
+        document::load_err(
+            r#"
 spec inner
 data n: number
 
@@ -170,24 +89,12 @@ uses i: inner
   -> with n: src.s
 uses src: source_spec
 rule r: i.n
-"#;
-
-    let mut engine = Engine::new();
-    let joined = load_err_joined(engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-            "reference.lemma",
-        ))),
-        code.to_string(),
-    )]));
-
-    assert!(
-        joined.contains("type mismatch"),
-        "binding reference with target of a different base kind must be rejected, got: {joined}"
+"#
+        ),
+        "source-1.lemma:108..121: binding type mismatch: expected a number"
     );
 }
-}
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn rule_target_binding_reference_cycle_through_self_is_rejected() {
     let code = r#"
@@ -199,26 +106,15 @@ uses i: inner
   -> with slot: r
 rule r: i.slot
 "#;
-
-    let mut engine = Engine::new();
-    let joined = load_err_joined(engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-            "reference.lemma",
-        ))),
-        code.to_string(),
-    )]));
-
-    assert!(
-        joined.to_lowercase().contains("circular") || joined.to_lowercase().contains("cycle"),
-        "rule-target binding forming a cycle must be rejected, got: {joined}"
-    );
-}
+    let cycle = document::planning_cycle(("reference.lemma", code));
+    assert_eq!(cycle.rules, ["r"]);
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn rule_target_binding_reference_lhs_type_mismatch_is_rejected() {
-    let code = r#"
+    assert_eq!(
+        document::load_err(
+            r#"
 spec inner
 data v: number
 
@@ -230,27 +126,16 @@ uses i: inner
   -> with v: src.greeting
 uses src: source_spec
 rule r: i.v
-"#;
-
-    let mut engine = Engine::new();
-    let joined = load_err_joined(engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-            "reference.lemma",
-        ))),
-        code.to_string(),
-    )]));
-
-    assert!(
-        joined.contains("type mismatch"),
-        "rule-target binding with type kind mismatch must be rejected, got: {joined}"
+"#
+        ),
+        "source-1.lemma:99..119: binding type mismatch: expected a number"
     );
 }
-}
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn reference_value_violating_child_declared_max_is_rejected() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec inner
 data limited: number -> maximum 5
 
@@ -262,42 +147,21 @@ uses i: inner
   -> with limited: src.v
 uses src: source_spec
 rule r: i.limited
-"#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "reference.lemma",
-            ))),
-            code.to_string(),
-        )])
-        .expect("plan must succeed; constraint failure is a runtime veto");
-
-    let now = DateTimeValue::now();
-    let mut data = IndexMap::new();
-    data.insert("src.v".to_string(), "10".into());
-    let resp = engine
-        .evaluate(None, "outer", Some(&now), data, None, false)
-        .expect("evaluate must complete with veto, not Error");
-    let rr = resp.results.get("r").expect("rule 'r'");
-    assert!(
-        rr.vetoed,
-        "expected max-constraint veto; got {:?}",
-        rr.result()
-    );
-    let s = rr.veto_reason.as_deref().expect("veto reason");
-    assert!(
-        s.contains("maximum") || s.contains("exceeds"),
-        "expected max-constraint veto, got: {s}"
-    );
-}
+"#,
+    )
+    .evaluate("outer", "2026", lemma_engine::data! {"src.v":10})
+    .unwrap();
+    let v = a["r"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "i.limited");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Maximum);
+    assert!(a["r"].value().is_none());
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn direct_read_of_rule_bound_import_slot_enforces_target_maximum_as_veto() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec inner
 data slot: number -> maximum 100
 rule doubled: slot * 2
@@ -308,43 +172,20 @@ uses i: inner
   -> with slot: big
 rule via_inner: i.doubled
 rule direct_read: i.slot
-"#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "reference.lemma",
-            ))),
-            code.to_string(),
-        )])
-        .expect("plan must succeed; constraint failure is a runtime veto");
-
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(None, "outer", Some(&now), IndexMap::new(), None, false)
-        .expect("evaluate must complete with veto, not Error");
-
-    for rule_name in ["via_inner", "direct_read"] {
-        let rr = resp
-            .results
-            .get(rule_name)
-            .unwrap_or_else(|| panic!("rule '{rule_name}' missing"));
-        assert!(
-            rr.vetoed,
-            "expected max-constraint veto on '{rule_name}'; got {:?}",
-            rr.result()
-        );
-        let s = rr.veto_reason.as_deref().expect("veto reason");
-        assert!(
-            s.contains("maximum")
-                || s.contains("exceeds")
-                || s.contains("above the maximum")
-                || s.contains("violates its declared constraint"),
-            "expected max-constraint veto on '{rule_name}', got: {s}"
-        );
-    }
-}
+"#,
+    )
+    .evaluate("outer", "2026", lemma_engine::data! {})
+    .unwrap();
+    let v = a["via_inner"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "i.slot");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Maximum);
+    assert!(a["via_inner"].value().is_none());
+    let v = a["direct_read"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "i.slot");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Maximum);
+    assert!(a["direct_read"].value().is_none());
 }
 
 #[test]
@@ -371,10 +212,12 @@ rule direct_read: i.slot
         .evaluate("outer", "2026", data)
         .err()
         .expect("sealed uses key is a request error");
-    let text = err.to_string();
     assert!(
-        text.contains("slot") || matches!(err, lemma_engine::Error::Input(..)),
-        "expected request Error, got: {text}"
+        matches!(
+            err,
+            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+        ),
+        "{err:?}"
     );
 }
 
@@ -463,10 +306,11 @@ rule defaulted_total: defaulted.total
     assert_eq!(result["defaulted_total"], 6);
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn binding_reference_measure_family_mismatch_is_rejected() {
-    let code = r#"
+    assert_eq!(
+        document::load_err(
+            r#"
 spec inner
 data money: measure -> unit eur: 1.00
 data payment: money
@@ -480,22 +324,8 @@ uses i: inner
   -> with payment: src.temperature
 uses src: source_spec
 rule r: i.payment
-"#;
-
-    let mut engine = Engine::new();
-    let res = engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-            "reference.lemma",
-        ))),
-        code.to_string(),
-    )]);
-    let joined = load_err_joined(res);
-    assert!(
-        joined.contains("measure family")
-            || joined.contains("measure_family")
-            || joined.contains("family")
-            || joined.contains("type mismatch"),
-        "expected measure-family-mismatch error, got: {joined}"
+"#
+        ),
+        "source-1.lemma:192..221: binding type mismatch: expected a compatible measure unit"
     );
-}
 }

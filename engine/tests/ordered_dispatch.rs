@@ -4,7 +4,6 @@
 //! not change — selected result, veto propagation, released data and narration.
 //! Plan-shape assertions live in `engine-old/src/tests/transitive_normalization_plan_shape.rs`.
 
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 use lemma_engine::{data, Value};
@@ -16,51 +15,7 @@ fn assert_explained_number(result: &lemma_engine::Outcome, expected: i64) {
     assert_eq!(*result, expected);
 }
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{format_explanation, DateTimeValue, Engine, EvaluateDataValue, Response, RuleResult};
-
-fn engine_for(code: &str) -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("spec must load");
-    engine
-}
-
-fn run(engine: &Engine, spec: &str, bindings: &[(&str, &str)], explain: bool) -> Response {
-    let now = DateTimeValue::now();
-    let data: IndexMap<String, EvaluateDataValue> = bindings
-        .iter()
-        .map(|(key, value)| ((*key).to_string(), (*value).into()))
-        .collect();
-    engine
-        .evaluate(None, spec, Some(&now), data, None, explain)
-        .expect("evaluation must succeed")
-}
-
-fn rule<'a>(response: &'a Response, name: &str) -> &'a RuleResult {
-    response.results.get(name).unwrap_or_else(|| {
-        panic!(
-            "rule '{name}' missing from results: {:?}",
-            response.results.keys().collect::<Vec<_>>()
-        )
-    })
-}
-
-fn display(response: &Response, name: &str) -> String {
-    rule(response, name)
-        .result()
-        .map(|d| d.to_string())
-        .unwrap_or_else(|| {
-            panic!(
-                "rule '{name}' produced no value: {:?}",
-                rule(response, name)
-            )
-        })
-}
-
-}
+use document::present_paths;
 const LOOKUP: &str = r#"
 spec lookup
 data code: text
@@ -91,11 +46,9 @@ rule discount: 0
   unless quantity >= 100 then 10
   unless quantity is 50 then 7
 "#;
-unavailable! { fixtures;
 
 /// `tip` borrows the Kind of `alias`, which borrows the Kind of the rule that
 /// owns the fold: the Piecewise pre-image sits two references away, not one.
-}
 const REFERENCE_CHAIN: &str = r#"
 spec chain
 data code: text
@@ -105,7 +58,6 @@ rule country: "other"
 rule alias: country
 rule tip: alias
 "#;
-unavailable! { fixtures;
 
 /// The dispatch rule is reached through a `uses` binding, so inside the
 /// consumer's plan the scrutinee is a rule reference, not a data leaf.
@@ -135,7 +87,6 @@ rule zone: z.zone_of
 rule total: r.rate
 "#;
 
-}
 const RATE_CARD: &str = r#"
 spec rates
 data zone: number
@@ -187,17 +138,15 @@ fn conjunctive_rate_card_releases_weight_when_zone_misses() {
     );
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn conjunctive_rate_card_still_needs_weight_when_zone_hits() {
-    let engine = engine_for(RATE_CARD);
-    let response = run(&engine, "rates", &[("zone", "2")], false);
+    let engine = document::load_ok(RATE_CARD);
+    let response = engine.evaluate("rates", "2026", data! {"zone":2}).unwrap();
     assert_eq!(
-        rule(&response, "rate").missing_data(),
+        present_paths(&response, "rate"),
         vec!["weight".to_string()],
         "a matching zone still needs the weight residual"
     );
-}
 }
 
 #[test]
@@ -262,45 +211,41 @@ rule name: veto "unknown code"
     );
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn an_unbound_scrutinee_propagates_as_missing_data() {
-    let engine = engine_for(LOOKUP);
-    let response = run(&engine, "lookup", &[], false);
-    let result = rule(&response, "name");
+    let engine = document::load_ok(LOOKUP);
+    let response = engine.evaluate("lookup", "2026", data! {}).unwrap();
+    let result = &response["name"];
     assert!(
-        result.vetoed,
+        result.value().is_none(),
         "an unbound scrutinee must veto, got {result:?}"
     );
     assert_eq!(
-        result.missing_data(),
+        present_paths(&response, "name"),
         vec!["code".to_string()],
         "the scrutinee is the only thing the rule still needs"
     );
-}
 }
 
 // Each reference borrows the Kind of the one below it and records no pre-image
 // of its own, so the walk that reports missing data has to follow the chain
 // down to the rule that owns the fold.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_travels_through_a_chain_of_references_to_a_dispatch_rule() {
-    let engine = engine_for(REFERENCE_CHAIN);
-    let response = run(&engine, "chain", &[], false);
+    let engine = document::load_ok(REFERENCE_CHAIN);
+    let response = engine.evaluate("chain", "2026", data! {}).unwrap();
     for name in ["country", "alias", "tip"] {
-        let result = rule(&response, name);
+        let result = &response[name];
         assert!(
-            result.vetoed,
+            result.value().is_none(),
             "'{name}' has no value without a code: {result:?}"
         );
         assert_eq!(
-            result.missing_data(),
+            present_paths(&response, name),
             vec!["code".to_string()],
             "'{name}' still needs the scrutinee the references lead to"
         );
     }
-}
 }
 
 #[test]
@@ -317,30 +262,31 @@ fn a_reference_chain_carries_the_value_it_borrows() {
     }
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn a_bound_rule_scrutinee_reports_the_data_behind_it() {
-    let engine = engine_for(BOUND_SCRUTINEE);
+    let engine = document::load_ok(BOUND_SCRUTINEE);
 
-    let response = run(&engine, "quote", &[("weight", "1")], false);
-    let result = rule(&response, "total");
+    let response = engine
+        .evaluate("quote", "2026", data! {"weight":1})
+        .unwrap();
+    let result = &response["total"];
     assert!(
-        result.vetoed,
+        result.value().is_none(),
         "the rule bound to the scrutinee has no value: {result:?}"
     );
-    assert_eq!(result.missing_data(), vec!["dest".to_string()]);
+    assert_eq!(present_paths(&response, "total"), vec!["dest".to_string()]);
 
-    let response = run(&engine, "quote", &[("dest", "100"), ("weight", "1")], false);
-    assert_eq!(display(&response, "total"), "14.2");
-}
+    let response = engine
+        .evaluate("quote", "2026", data! {"dest":"100","weight":1})
+        .unwrap();
+    assert_eq!(response["total"].format(), Some("14.2"));
 }
 
 // The regions the dispatch did not select must release their data, exactly as the
 // untaken arms of a Piecewise do.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn losing_regions_release_their_data() {
-    let engine = engine_for(
+    let engine = document::load_ok(
         r#"
 spec routing
 data code: text
@@ -351,20 +297,21 @@ rule rate: 0
   unless code is "BE" then belgian_rate
 "#,
     );
-    let response = run(&engine, "routing", &[("code", "NL")], false);
-    let missing = rule(&response, "rate").missing_data();
+    let response = engine
+        .evaluate("routing", "2026", data! {"code":"NL"})
+        .unwrap();
+    assert!(!response["rate"].needed().contains("belgian_rate"));
+    let missing = present_paths(&response, "rate");
     assert_eq!(
         missing,
         ["dutch_rate".to_string()].as_slice(),
         "only the selected region's data is still needed, got {missing:?}"
     );
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn every_region_is_released_when_the_default_wins() {
-    let engine = engine_for(
+    let engine = document::load_ok(
         r#"
 spec routing
 data code: text
@@ -375,20 +322,20 @@ rule rate: 0
   unless code is "BE" then belgian_rate
 "#,
     );
-    let response = run(&engine, "routing", &[("code", "ZZ")], false);
+    let response = engine
+        .evaluate("routing", "2026", data! {"code":"ZZ"})
+        .unwrap();
     assert!(
-        rule(&response, "rate").missing_data().is_empty(),
+        response["rate"].needed().is_empty(),
         "no arm can win, so neither rate is needed: {:?}",
-        rule(&response, "rate").missing_data()
+        present_paths(&response, "rate")
     );
-}
 }
 
 // A result shared by several regions stays live when one of them is selected.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn a_result_reachable_from_two_regions_is_not_released() {
-    let engine = engine_for(
+    let engine = document::load_ok(
         r#"
 spec shared
 data code: text
@@ -398,13 +345,14 @@ rule rate: 0
   unless code is "BE" then special
 "#,
     );
-    let response = run(&engine, "shared", &[("code", "BE")], false);
+    let response = engine
+        .evaluate("shared", "2026", data! {"code":"BE"})
+        .unwrap();
     assert_eq!(
-        rule(&response, "rate").missing_data(),
+        present_paths(&response, "rate"),
         vec!["special".to_string()],
         "the selected region needs it, so it must not be released"
     );
-}
 }
 
 #[test]
@@ -587,28 +535,24 @@ fn issue_92_negated_matrix_agrees_in_value_and_explain_modes() {
     }
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn issue_92_missing_residual_reports_only_the_selected_flag() {
-    let engine = engine_for(ISSUE_NEGATED);
-    let response = run(
-        &engine,
-        "repro",
-        &[("model", "remote"), ("quantity", "1")],
-        false,
+    let engine = document::load_ok(ISSUE_NEGATED);
+    let response = engine
+        .evaluate("repro", "2026", data! {"model":"remote","quantity":1})
+        .unwrap();
+    let negated = &response["negated"];
+    assert!(
+        negated.value().is_none(),
+        "remote_negated is needed: {negated:?}"
     );
-    let negated = rule(&response, "negated");
-    assert!(negated.vetoed, "remote_negated is needed: {negated:?}");
     assert_eq!(
-        negated.missing_data(),
+        present_paths(&response, "negated"),
         vec!["remote_negated".to_string()],
         "only the selected region's residual is needed"
     );
 }
-}
-unavailable! { fixtures;
 /// Residual `n > m` compares two data, so it does not fold into a nested dispatch.
-}
 const TWO_DATA_RESIDUAL: &str = r#"
 spec residual
 data model: text
@@ -634,9 +578,7 @@ fn issue_92_two_data_residual_agrees_in_both_modes() {
         assert_explained_number(&answer["r"], expected);
     }
 }
-unavailable! { fixtures;
 /// Boolean residuals with numeric bodies; no residual is a comparison.
-}
 const BOOLEAN_RESIDUAL: &str = r#"
 spec flags
 data model: text
@@ -666,7 +608,6 @@ fn issue_92_boolean_residual_with_numeric_bodies_agrees_in_both_modes() {
         assert_explained_number(&answer["r"], expected);
     }
 }
-unavailable! { fixtures;
 /// The `b` region decides from `extra` alone; the `c` arm sits above it and its
 /// residual `flag_c` is never read by the evaluator for `model is b`.
 const RESIDUAL_ABOVE_WINNER: &str = r#"
@@ -679,23 +620,18 @@ rule r: 0
   unless model is "b" and extra then amount
   unless flag_c and model is "c" then 3
 "#;
-}
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn issue_92_missing_data_ignores_residuals_of_regions_the_evaluator_does_not_read() {
-    let engine = engine_for(RESIDUAL_ABOVE_WINNER);
-    let response = run(
-        &engine,
-        "above",
-        &[("model", "b"), ("extra", "true")],
-        false,
-    );
-    let result = rule(&response, "r");
-    assert!(result.vetoed, "amount is needed: {result:?}");
+    let engine = document::load_ok(RESIDUAL_ABOVE_WINNER);
+    let response = engine
+        .evaluate("above", "2026", data! {"model":"b","extra":true})
+        .unwrap();
+    let result = &response["r"];
+    assert!(result.value().is_none(), "amount is needed: {result:?}");
+    assert!(!result.needed().contains("flag_c"));
     assert_eq!(
-        result.missing_data(),
+        present_paths(&response, "r"),
         vec!["amount".to_string()],
         "flag_c belongs to the c region, which the b selection never reads"
     );
-}
 }

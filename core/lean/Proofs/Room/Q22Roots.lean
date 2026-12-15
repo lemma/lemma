@@ -22,10 +22,11 @@ theorem lroots_members_spec (rp : ir.program.Program) (ra : ir.annotations.Annot
     (d : Usize) (dl : Nat) (D : Definition) (rd : ir.program.Definition)
     (hd : NatRep d dl) (hD : P.definitions[dl]? = some D)
     (hrd : rp.definitions.val[d.val]? = some rd) (hdr : DefRep rp.exprs.nodes.val rd D)
+    (index : eval.table.KeyTable) (ht : KeyTableRep index (onTwo (memberAnnAt ra)))
     (out : alloc.vec.Vec plan.occurrences.Root) (L0 : List (Option Nat × Expr × Ann))
     (hout : List.Forall₂ (RootLRep rp ra) out.val L0)
     (hb : out.val.length + D.members.length ≤ Usize.max) :
-    plan.occurrences.roots_of_loop0 rp ra d out 0#usize ⦃ r =>
+    plan.occurrences.roots_of_loop0 rp ra d index out 0#usize ⦃ r =>
       r.1 = rp.exprs ∧ r.2.1 = rp.definitions ∧ r.2.2.1 = rp.measures ∧ r.2.2.2.1 = rp.root ∧
         List.Forall₂ (RootLRep rp ra) r.2.2.2.2.val (L0 ++ memberRoots A dl D) ⦄ := by
   unfold plan.occurrences.roots_of_loop0 plan.occurrences.roots_of_loop0.body
@@ -48,6 +49,7 @@ theorem lroots_members_spec (rp : ir.program.Program) (ra : ir.annotations.Annot
       rw [vec_idx i hm]
       simp only [bind_ok]
       have hmem : mm ∈ D.members := List.mem_of_getElem? hmm
+      rw [root_annotation_eq ht]
       step with PremMemberAnn_rep hann d m.label dl D mm hd hD hmem hmrep.1 as ⟨ar, har⟩
       have hpush : cur.val.length < Usize.max := by omega
       step with alloc.vec.Vec.push_spec cur
@@ -198,7 +200,10 @@ theorem lroots_of_spec (rp : ir.program.Program) (ra : ir.annotations.Annotation
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hprog hd hD
   have hcount := roots_count_le A dl P hrep D (List.mem_of_getElem? hD)
   unfold plan.occurrences.roots_of
-  have hm := lroots_members_spec rp ra P A hann d dl D rd hd hD hrd hdr (alloc.vec.Vec.new _) []
+  obtain ⟨index, hindex, ht⟩ := Lemma.Proofs.spec_imp_exists
+    (TableSpec.member_ann_table_spec ra (Encode.ann_members_room hwa hrep.1))
+  rw [hindex, bind_ok]
+  have hm := lroots_members_spec rp ra P A hann d dl D rd hd hD hrd hdr index ht (alloc.vec.Vec.new _) []
     List.Forall₂.nil (by simp; omega)
   obtain ⟨res, hres0, h⟩ := Lemma.Proofs.spec_imp_exists hm
   rw [hres0]

@@ -1,58 +1,15 @@
-//! Per-rule `RuleResult.missing_data` from `Engine::evaluate`.
-//!
-//! Asserts on Rust `Response` / `RuleResult` structures (not JSON).
-
-include!("support/unavailable.rs");
+//! Missing inputs and violation sources per outcome.
 #[path = "support/document.rs"]
 pub mod document;
+use document::present_paths;
+use lemma_engine::{Answer, Data, Engine, Requirement};
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, EvaluateDataValue, ExplanationNode, RuleResult};
-use std::sync::Arc;
-
-fn load(engine: &mut Engine, code: &str) {
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("spec must load");
+fn assert_gate(answer: &Answer, name: &str, decision: &str, possible: &[&str]) {
+    assert_eq!(present_paths(answer, name), [decision]);
+    for path in possible {
+        assert!(answer[name].needed().contains(path), "{path}");
+    }
 }
-
-fn run(
-    engine: &Engine,
-    spec: &str,
-    data: IndexMap<String, EvaluateDataValue>,
-    rules: Option<&[String]>,
-    explain: bool,
-) -> lemma::Response {
-    let now = DateTimeValue::now();
-    engine
-        .evaluate(None, spec, Some(&now), data, rules, explain)
-        .expect("evaluation must succeed")
-}
-
-fn rule<'a>(response: &'a lemma::Response, name: &str) -> &'a RuleResult {
-    response.results.get(name).unwrap_or_else(|| {
-        panic!(
-            "rule '{name}' missing from results: {:?}",
-            response.results.keys().collect::<Vec<_>>()
-        )
-    })
-}
-
-fn missing<'a>(response: &'a lemma::Response, name: &str) -> &'a [String] {
-    rule(response, name).missing_data()
-}
-
-fn show_has(engine: &Engine, spec: &str, key: &str) {
-    let now = DateTimeValue::now();
-    let show = engine.show(None, spec, Some(&now)).expect("show");
-    assert!(
-        show.data.contains_key(key),
-        "show.data must contain {key:?}; keys={:?}",
-        show.data.keys().collect::<Vec<_>>()
-    );
-}
-
 // --- H. AND / Piecewise control release precision ---
 //
 // These cases pin the behavioral invariants tested by the deleted data_releases_* unit tests in
@@ -63,7 +20,6 @@ fn show_has(engine: &Engine, spec: &str, key: &str) {
 /// Porting data_releases_and_does_not_release_path_still_reachable_outside:
 /// When the AND short-circuits (flag=false), `expensive` is still needed for the
 /// default body — it must remain in missing_data.
-}
 #[test]
 fn h1_and_short_circuit_does_not_release_path_reachable_via_default_body() {
     let engine = document::load_ok(
@@ -294,12 +250,9 @@ rule main: a + b
     assert!(main.needed().is_empty(), "{main:?}");
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn a2_no_inputs_lists_all_operands_in_declaration_order() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data a: number
@@ -308,17 +261,13 @@ data c: number
 rule main: a + b + c
 "#,
     );
-    let response = run(&engine, "demo", IndexMap::new(), None, false);
-    assert_eq!(missing(&response, "main"), &["a", "b", "c"]);
-}
+    let response = engine.evaluate("demo", "2026", Data::new()).unwrap();
+    assert_eq!(present_paths(&response, "main"), &["a", "b", "c"]);
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn a3_partial_overlay_omits_supplied_keys() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data a: number
@@ -327,11 +276,10 @@ data c: number
 rule main: a + b + c
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("a".to_string(), "1".into());
-    let response = run(&engine, "demo", data, None, false);
-    assert_eq!(missing(&response, "main"), &["b", "c"]);
-}
+    let mut data = Data::new();
+    data.insert("a", 1);
+    let response = engine.evaluate("demo", "2026", data).unwrap();
+    assert_eq!(present_paths(&response, "main"), &["b", "c"]);
 }
 
 #[test]
@@ -356,12 +304,9 @@ rule main: prefilled + suggested + required
 
 // --- B. Per-rule scoping ---
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn b1_two_rules_do_not_cross_leak_missing_data() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data x: number
@@ -370,24 +315,14 @@ rule r1: x
 rule r2: y
 "#,
     );
-    let response = run(
-        &engine,
-        "demo",
-        IndexMap::new(),
-        Some(&["r1".to_string(), "r2".to_string()]),
-        false,
-    );
-    assert_eq!(missing(&response, "r1"), &["x"]);
-    assert_eq!(missing(&response, "r2"), &["y"]);
-}
+    let response = engine.evaluate("demo", "2026", Data::new()).unwrap();
+    assert_eq!(present_paths(&response, "r1"), &["x"]);
+    assert_eq!(present_paths(&response, "r2"), &["y"]);
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
-fn b2_request_only_r1_excludes_y_from_results() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+fn b2_r1_needs_no_y_and_reads_no_r2() {
+    let engine = document::load_ok(
         r#"
 spec demo
 data x: number
@@ -396,28 +331,19 @@ rule r1: x
 rule r2: y
 "#,
     );
-    let response = run(
-        &engine,
-        "demo",
-        IndexMap::new(),
-        Some(&["r1".to_string()]),
-        false,
-    );
-    assert!(response.results.contains_key("r1"), "r1 must be present");
-    assert!(
-        !response.results.contains_key("r2"),
-        "r2 must not be in results when unrequested"
-    );
-    assert_eq!(missing(&response, "r1"), &["x"]);
-}
+    let response = engine.evaluate("demo", "2026", Data::new()).unwrap();
+    let r1 = response.get("r1").unwrap();
+    assert_eq!(present_paths(&response, "r1"), ["x"]);
+    assert!(!r1.needed().contains("y"));
+    assert!(r1
+        .explain()
+        .iter()
+        .all(|step| !matches!(step.member.as_deref(), Some("r2" | "y"))));
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn b3_shared_unbound_input_listed_on_both_rules() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data s: number
@@ -426,58 +352,20 @@ rule r1: s + 1
 rule r2: s + t
 "#,
     );
-    let response = run(
-        &engine,
-        "demo",
-        IndexMap::new(),
-        Some(&["r1".to_string(), "r2".to_string()]),
-        false,
-    );
-    assert!(
-        missing(&response, "r1").contains(&"s".to_string()),
-        "r1 must list shared s: {:?}",
-        missing(&response, "r1")
-    );
-    assert!(
-        missing(&response, "r2").contains(&"s".to_string()),
-        "r2 must list shared s (memo replay): {:?}",
-        missing(&response, "r2")
-    );
-    assert!(
-        missing(&response, "r2").contains(&"t".to_string()),
-        "r2 must list t: {:?}",
-        missing(&response, "r2")
-    );
-
-    let mut data = IndexMap::new();
-    data.insert("s".to_string(), "3".into());
-    let response = run(
-        &engine,
-        "demo",
-        data,
-        Some(&["r1".to_string(), "r2".to_string()]),
-        false,
-    );
-    assert!(
-        !missing(&response, "r1").contains(&"s".to_string()),
-        "r1 must not list supplied s: {:?}",
-        missing(&response, "r1")
-    );
-    assert!(
-        !missing(&response, "r2").contains(&"s".to_string()),
-        "r2 must not list supplied s: {:?}",
-        missing(&response, "r2")
-    );
-    assert_eq!(missing(&response, "r2"), &["t"]);
-}
+    let response = engine.evaluate("demo", "2026", Data::new()).unwrap();
+    assert_eq!(present_paths(&response, "r1"), ["s"]);
+    assert_eq!(present_paths(&response, "r2"), ["s", "t"]);
+    let response = engine
+        .evaluate("demo", "2026", lemma_engine::data! {"s":3})
+        .unwrap();
+    assert!(response["r1"].needed().is_empty());
+    assert_eq!(present_paths(&response, "r2"), ["t"]);
+    assert!(!response["r2"].needed().contains("s"));
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn b4_only_incomplete_sibling_has_non_empty_missing_data() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data ready: 1
@@ -486,14 +374,13 @@ rule ok: ready
 rule incomplete: need
 "#,
     );
-    let response = run(&engine, "demo", IndexMap::new(), None, false);
+    let response = engine.evaluate("demo", "2026", Data::new()).unwrap();
     assert!(
-        missing(&response, "ok").is_empty(),
+        response["ok"].needed().is_empty(),
         "ok must have empty missing_data: {:?}",
-        missing(&response, "ok")
+        present_paths(&response, "ok")
     );
-    assert_eq!(missing(&response, "incomplete"), &["need"]);
-}
+    assert_eq!(present_paths(&response, "incomplete"), &["need"]);
 }
 // --- C. Unless / piecewise ---
 
@@ -742,44 +629,43 @@ rule main: missing_flag and (loading > 0)
     );
 }
 
-fn assert_settled(
-    engine: &lemma_engine::Engine,
-    data: impl Fn() -> lemma_engine::Data,
-    requirement: lemma_engine::Requirement,
-    message: Option<&str>,
+fn assert_sources(
+    engine: &Engine,
+    data: impl Fn() -> Data,
+    expected: &[(&str, Requirement, Option<&str>)],
 ) {
-    let evaluate = || engine.evaluate("demo", "2026", data()).expect("evaluate");
-    let plain = evaluate();
-    let explained = evaluate();
-    let root = explained["main"].explain().root().expect("main");
-    let expected_sources = serde_json::to_value(root.violations()).expect("step sources");
-    for answer in [&plain, &explained] {
+    for explain in [false, true] {
+        let answer = engine.evaluate("demo", "2026", data()).unwrap();
         let main = &answer["main"];
+        if explain {
+            let root = main.explain().root().expect("main");
+            assert_eq!(
+                serde_json::to_value(root.violations()).unwrap(),
+                serde_json::to_value(main.violations()).unwrap()
+            );
+        }
         assert!(main.value().is_none());
-        let violations = main.violations();
+        let sources = main.violations();
+        assert_eq!(sources.len(), expected.len(), "{sources:?}");
+        for (source, (path, requirement, message)) in sources.iter().zip(expected) {
+            assert_eq!(source.path, *path);
+            assert_eq!(&source.requirement, requirement);
+            assert_eq!(source.message.as_deref(), *message);
+            if *requirement == Requirement::Present {
+                assert!(main.needed().contains(path), "{path}: {main:?}");
+            }
+        }
         assert_eq!(
-            serde_json::to_value(&violations).expect("outcome sources"),
-            expected_sources
-        );
-        // The graph retains every source read. These cases expect a definitive
-        // requirement and an empty set of inputs still needed.
-        let definitive = violations
-            .iter()
-            .filter(|source| source.requirement != lemma_engine::Requirement::Present)
-            .map(|source| (&source.requirement, source.message.as_deref()))
-            .collect::<Vec<_>>();
-        assert_eq!(definitive, [(&requirement, message)], "{violations:?}");
-        assert!(
             main.needed().is_empty(),
-            "expected no remaining inputs: {main:?}"
+            expected
+                .iter()
+                .all(|(_, req, _)| *req != Requirement::Present)
         );
     }
 }
 
-// Dividend still MissingData while the divisor is a present definitive Computation
-// factor: intake must settle and clear the dividend key (same contract as d5).
 #[test]
-fn d5b_divide_present_zero_divisor_clears_missing_dividend() {
+fn d5b_zero_divisor_is_checked_after_the_dividend_is_supplied() {
     let engine = document::load_ok(
         r#"
 spec demo
@@ -788,21 +674,22 @@ data denom: number
 rule main: loading / denom
 "#,
     );
-    assert_settled(
+    assert_sources(
         &engine,
         || lemma_engine::data! {"denom":0},
-        lemma_engine::Requirement::DivisorNotZero,
-        None,
+        &[("loading", Requirement::Present, None)],
+    );
+    assert_sources(
+        &engine,
+        || lemma_engine::data! {"denom":0,"loading":1},
+        &[("main", Requirement::DivisorNotZero, None)],
     );
 }
 
 // Product inverse term is a present zero: clear unbound factors that cannot un-veto.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
-fn d5c_product_inverse_zero_clears_missing_factors() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+fn d5c_zero_divisor_is_checked_after_both_factors_are_supplied() {
+    let engine = document::load_ok(
         r#"
 spec demo
 data a: number
@@ -811,24 +698,23 @@ data c: number
 rule main: a * b / c
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("c".to_string(), "0".into());
-    let response = run(&engine, "demo", data, Some(&["main".to_string()]), false);
-    let main = rule(&response, "main");
-    assert!(main.vetoed, "zero inverse factor must settle Computation");
-    assert!(!main.is_missing_data());
-    assert!(
-        main.missing_data().is_empty(),
-        "intake must clear a and b: {:?}",
-        main.missing_data()
+    assert_sources(
+        &engine,
+        || lemma_engine::data! {"c":0},
+        &[
+            ("a", Requirement::Present, None),
+            ("b", Requirement::Present, None),
+        ],
+    );
+    assert_sources(
+        &engine,
+        || lemma_engine::data! {"a":1,"b":2,"c":0},
+        &[("main", Requirement::DivisorNotZero, None)],
     );
 }
-}
 
-// Definitive Computation veto must not continue sibling walk for missing_data —
-// settled answer ⇒ empty missing_data even if later operands stay unbound.
 #[test]
-fn d5_product_computation_veto_empties_missing_data() {
+fn d5_product_collects_division_and_missing_input_sources() {
     let engine = document::load_ok(
         r#"
 spec demo
@@ -842,21 +728,24 @@ rule loading: 1
 rule main: (1 / denom) * loading
 "#,
     );
-    assert_settled(
+    assert_sources(
         &engine,
         || lemma_engine::data! {"denom":0},
-        lemma_engine::Requirement::DivisorNotZero,
-        None,
+        &[
+            ("main", Requirement::DivisorNotZero, None),
+            ("is_smoker", Requirement::Present, None),
+        ],
+    );
+    assert_sources(
+        &engine,
+        || lemma_engine::data! {"denom":0,"is_smoker":true},
+        &[("main", Requirement::DivisorNotZero, None)],
     );
 }
 
-// UserDefined early factor likewise settles — no leftover loading keys.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
-fn d6_product_user_defined_veto_empties_missing_data() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+fn d6_product_collects_stated_and_missing_input_sources() {
+    let engine = document::load_ok(
         r#"
 spec demo
 data age: number
@@ -871,30 +760,23 @@ rule loading: 1
 rule main: base * loading
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("age".to_string(), "80".into());
-    let response = run(&engine, "demo", data, Some(&["main".to_string()]), false);
-    let main = rule(&response, "main");
-    assert!(main.vetoed);
-    assert!(
-        main.veto_reason
-            .as_deref()
-            .is_some_and(|r| r.contains("no rate")),
-        "{:?}",
-        main.veto_reason
+    assert_sources(
+        &engine,
+        || lemma_engine::data! {"age":80},
+        &[
+            ("base", Requirement::Stated, Some("no rate")),
+            ("is_smoker", Requirement::Present, None),
+        ],
     );
-    assert!(
-        main.missing_data().is_empty(),
-        "settled UserDefined must report empty missing_data: {:?}",
-        main.missing_data()
+    assert_sources(
+        &engine,
+        || lemma_engine::data! {"age":80,"is_smoker":true},
+        &[("base", Requirement::Stated, Some("no rate"))],
     );
-}
 }
 
-// Later definitive veto wins over earlier MissingData during continue-eval
-// (life_plus-shaped: unbound sum factor + age UserDefined via base).
 #[test]
-fn d7_later_definitive_veto_wins_over_earlier_missing_data() {
+fn d7_product_preserves_both_missing_and_stated_sources() {
     let engine = document::load_ok(
         r#"
 spec demo
@@ -905,17 +787,21 @@ rule base: veto "no rate"
 rule main: missing_factor * base
 "#,
     );
-    assert_settled(
+    assert_sources(
         &engine,
         || lemma_engine::data! {"age":80},
-        lemma_engine::Requirement::Stated,
-        Some("no rate"),
+        &[
+            ("missing_factor", Requirement::Present, None),
+            ("base", Requirement::Stated, Some("no rate")),
+        ],
+    );
+    assert_sources(
+        &engine,
+        || lemma_engine::data! {"age":80,"missing_factor":1},
+        &[("base", Requirement::Stated, Some("no rate"))],
     );
 }
 
-// And left MissingData + right definitive: MissingData wins intake (`false` can still answer).
-// The right conjunct's veto does not replace the left MissingData, and `age` is
-// decided by `unless age < 70`, so it is not listed.
 #[test]
 fn d8_and_missing_left_is_missing_data_despite_later_definitive_veto() {
     let engine = document::load_ok(
@@ -938,10 +824,14 @@ rule main: missing_flag and (base > 0)
         let first = sources.first().expect("missing left flag");
         assert_eq!(first.requirement, lemma_engine::Requirement::Present);
         assert_eq!(first.path, "missing_flag");
+        assert_eq!(sources.len(), 2);
+        assert_eq!(sources[1].requirement, Requirement::Stated);
+        assert_eq!(sources[1].path, "base");
+        assert_eq!(sources[1].message.as_deref(), Some("no rate"));
         if explain {
             assert_eq!(
                 main.explain().to_string().lines().next(),
-                Some("main: Required data 'missing_flag' was not provided.")
+                Some("main: Required data 'missing_flag' was not provided., no rate")
             );
         }
         assert!(main.needed().contains("missing_flag"));
@@ -951,12 +841,9 @@ rule main: missing_flag and (base > 0)
 
 // `false and veto` answers false: unbound left is outcome-relevant because a false binding
 // does not need the right conjunct.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn d8c_false_and_later_definitive_veto_answers_false() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data missing_flag: boolean
@@ -966,33 +853,19 @@ rule base: veto "no rate"
 rule main: missing_flag and (base > 0)
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("missing_flag".to_string(), "false".into());
-    data.insert("age".to_string(), "80".into());
-    let response = run(&engine, "demo", data, Some(&["main".to_string()]), false);
-    let main = rule(&response, "main");
-    assert!(
-        !main.vetoed,
-        "false and … must answer false, not inherit right veto: {:?}",
-        main.veto_reason
-    );
-    assert!(!main.is_missing_data(), "false And is settled");
-    assert!(
-        main.missing_data().is_empty(),
-        "settled false must clear missing_data: {:?}",
-        main.missing_data()
-    );
-    assert_eq!(
-        main.result.as_ref().and_then(|v| v.boolean),
-        Some(false),
-        "false and veto must be boolean false, got {:?}",
-        main.result()
-    );
-}
+    let mut data = Data::new();
+    data.insert("missing_flag", false);
+    data.insert("age", 80);
+    let response = engine.evaluate("demo", "2026", data).unwrap();
+    let main = &response["main"];
+    assert!(matches!(
+        main.value(),
+        Some(lemma_engine::Value::Boolean(false))
+    ));
+    assert!(main.violations().is_empty());
+    assert!(main.needed().is_empty());
 }
 
-// The first propagating operand, the left veto, is the value of And; the right
-// veto does not replace it.
 #[test]
 fn d8b_and_left_definitive_veto_is_value_right_is_visited() {
     let engine = document::load_ok(
@@ -1010,6 +883,13 @@ rule z: x and y
         let z = &answer["z"];
         assert!(z.value().is_none());
         assert!(z.needed().is_empty());
+        assert_eq!(
+            z.violations()
+                .iter()
+                .map(|s| s.message.as_deref())
+                .collect::<Vec<_>>(),
+            [Some("left veto"), Some("right veto")]
+        );
         assert_eq!(
             z.violations()
                 .first()
@@ -1075,9 +955,8 @@ rule main: missing_threshold > loading
     );
 }
 
-// Comparison left MissingData + right definitive: definitive must win (parity with d7).
 #[test]
-fn d10_comparison_later_definitive_veto_wins_over_earlier_missing_data() {
+fn d10_comparison_preserves_both_missing_and_stated_sources() {
     let engine = document::load_ok(
         r#"
 spec demo
@@ -1088,17 +967,23 @@ rule base: veto "no rate"
 rule main: missing_threshold > base
 "#,
     );
-    assert_settled(
+    assert_sources(
         &engine,
         || lemma_engine::data! {"age":80},
-        lemma_engine::Requirement::Stated,
-        Some("no rate"),
+        &[
+            ("missing_threshold", Requirement::Present, None),
+            ("base", Requirement::Stated, Some("no rate")),
+        ],
+    );
+    assert_sources(
+        &engine,
+        || lemma_engine::data! {"age":80,"missing_threshold":1},
+        &[("base", Requirement::Stated, Some("no rate"))],
     );
 }
 
-// RangeLiteral left MissingData + right definitive: definitive must win (parity with d10).
 #[test]
-fn d11_range_literal_later_definitive_veto_wins_over_earlier_missing_data() {
+fn d11_range_preserves_both_missing_and_stated_sources() {
     let engine = document::load_ok(
         r#"
 spec demo
@@ -1109,17 +994,23 @@ rule base: veto "no rate"
 rule main: missing_threshold...base
 "#,
     );
-    assert_settled(
+    assert_sources(
         &engine,
         || lemma_engine::data! {"age":80},
-        lemma_engine::Requirement::Stated,
-        Some("no rate"),
+        &[
+            ("missing_threshold", Requirement::Present, None),
+            ("base", Requirement::Stated, Some("no rate")),
+        ],
+    );
+    assert_sources(
+        &engine,
+        || lemma_engine::data! {"age":80,"missing_threshold":1},
+        &[("base", Requirement::Stated, Some("no rate"))],
     );
 }
 
-// RangeContainment left MissingData + right definitive: definitive must win (parity with d10).
 #[test]
-fn d12_range_containment_later_definitive_veto_wins_over_earlier_missing_data() {
+fn d12_containment_preserves_both_missing_and_stated_sources() {
     let engine = document::load_ok(
         r#"
 spec demo
@@ -1130,17 +1021,23 @@ rule base: veto "no rate"
 rule main: missing_threshold in 0...base
 "#,
     );
-    assert_settled(
+    assert_sources(
         &engine,
         || lemma_engine::data! {"age":80},
-        lemma_engine::Requirement::Stated,
-        Some("no rate"),
+        &[
+            ("missing_threshold", Requirement::Present, None),
+            ("base", Requirement::Stated, Some("no rate")),
+        ],
+    );
+    assert_sources(
+        &engine,
+        || lemma_engine::data! {"age":80,"missing_threshold":1},
+        &[("base", Requirement::Stated, Some("no rate"))],
     );
 }
 
-// Settled comparison left + right definitive veto: right veto wins via evaluate_binary compose.
 #[test]
-fn d13_comparison_settled_left_right_definitive_veto() {
+fn d13_comparison_with_known_left_operand_reports_stated_source() {
     let engine = document::load_ok(
         r#"
 spec demo
@@ -1150,17 +1047,15 @@ rule base: veto "no rate"
 rule main: 100 > base
 "#,
     );
-    assert_settled(
+    assert_sources(
         &engine,
         || lemma_engine::data! {"age":80},
-        lemma_engine::Requirement::Stated,
-        Some("no rate"),
+        &[("base", Requirement::Stated, Some("no rate"))],
     );
 }
 
-// Settled RangeLiteral left + right definitive veto (parity with d13).
 #[test]
-fn d14_range_literal_settled_left_right_definitive_veto() {
+fn d14_range_with_known_left_operand_reports_stated_source() {
     let engine = document::load_ok(
         r#"
 spec demo
@@ -1170,17 +1065,15 @@ rule base: veto "no rate"
 rule main: 0...base
 "#,
     );
-    assert_settled(
+    assert_sources(
         &engine,
         || lemma_engine::data! {"age":80},
-        lemma_engine::Requirement::Stated,
-        Some("no rate"),
+        &[("base", Requirement::Stated, Some("no rate"))],
     );
 }
 
-// Settled RangeContainment value + right definitive veto (parity with d13).
 #[test]
-fn d15_range_containment_settled_left_right_definitive_veto() {
+fn d15_containment_with_known_left_operand_reports_stated_source() {
     let engine = document::load_ok(
         r#"
 spec demo
@@ -1190,22 +1083,18 @@ rule base: veto "no rate"
 rule main: 50 in 0...base
 "#,
     );
-    assert_settled(
+    assert_sources(
         &engine,
         || lemma_engine::data! {"age":80},
-        lemma_engine::Requirement::Stated,
-        Some("no rate"),
+        &[("base", Requirement::Stated, Some("no rate"))],
     );
 }
 
 // --- E. Embeds / references ---
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn e1_rule_ref_surfaces_inner_unbound_on_outer_missing_data() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec inner
 data slot: number
@@ -1216,16 +1105,14 @@ uses i: inner
 rule r: i.half + 1
 "#,
     );
-    let response = run(&engine, "outer", IndexMap::new(), None, false);
+    let response = engine.evaluate("outer", "2026", Data::new()).unwrap();
     assert_eq!(
-        missing(&response, "r"),
+        present_paths(&response, "r"),
         &["i.slot"],
         "outer must list unbound slot under import alias"
     );
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn e2_with_rule_ref_binding_omitted_from_missing_data() {
     let code = r#"
@@ -1243,33 +1130,18 @@ rule item_cost: 1
 rule total: bag.total
 "#;
     let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(Arc::new(std::path::PathBuf::from("with_bind.lemma"))),
-            code.to_string(),
-        )])
-        .expect("load");
-    let response = run(
-        &engine,
-        "calc",
-        IndexMap::new(),
-        Some(&["total".to_string()]),
-        false,
-    );
+    engine.load(("with_bind.lemma", code)).unwrap();
+    let response = engine.evaluate("calc", "2026", Data::new()).unwrap();
     assert_eq!(
-        missing(&response, "total"),
+        present_paths(&response, "total"),
         &["bag.weight", "kind"],
         "live unbound inputs; with-bound bag.item_cost omitted"
     );
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn e3_nested_input_key_matches_show_data_key() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec inner
 data slot: number
@@ -1280,13 +1152,20 @@ uses i: inner
 rule r: i.half
 "#,
     );
-    let response = run(&engine, "outer", IndexMap::new(), None, false);
-    let md = missing(&response, "r");
+    let response = engine.evaluate("outer", "2026", Data::new()).unwrap();
+    let md = present_paths(&response, "r");
     assert_eq!(md, &["i.slot"], "nested unbound under uses alias");
-    for key in md {
-        show_has(&engine, "outer", key);
-    }
-}
+    let inner = engine.plan("inner", "2026").unwrap();
+    assert!(inner
+        .show()
+        .declaration
+        .data
+        .iter()
+        .any(|d| d.reference.name == "slot"));
+    let supplied = engine
+        .evaluate("outer", "2026", lemma_engine::data! {"i.slot":6})
+        .unwrap();
+    assert_eq!(supplied["r"], 3);
 }
 
 // --- F. Explain parity ---
@@ -1341,12 +1220,9 @@ rule main: a
 
 // --- G. Structure / show keys / order ---
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn g2_every_missing_data_key_exists_in_show() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data a: number
@@ -1354,13 +1230,18 @@ data b: number
 rule main: a + b
 "#,
     );
-    let response = run(&engine, "demo", IndexMap::new(), None, false);
-    let md = missing(&response, "main");
+    let response = engine.evaluate("demo", "2026", Data::new()).unwrap();
+    let md = present_paths(&response, "main");
     assert_eq!(md, &["a", "b"]);
-    for key in md {
-        show_has(&engine, "demo", key);
-    }
-}
+    let plan = engine.plan("demo", "2026").unwrap();
+    let declared = plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .map(|d| d.reference.to_string())
+        .collect::<Vec<_>>();
+    assert_eq!(md, declared);
 }
 
 // Reference-bound chain: local `code` inherits type from dependency `prev.code`,
@@ -1369,12 +1250,9 @@ rule main: a + b
 //
 // Bug: `show.data` is empty while `missing_data` contains `code`.
 // Both must agree: every key in `missing_data` must exist in `show.data`.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn g2b_reference_bound_chain_missing_data_key_exists_in_show() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec prev
 data code: text -> options "AA", "BB"
@@ -1389,85 +1267,36 @@ data code: prev.code -> option "SS"
 rule name: prev.name
 "#,
     );
-    let response = run(
-        &engine,
-        "current",
-        IndexMap::new(),
-        Some(&["name".to_string()]),
-        false,
-    );
-    let md = missing(&response, "name");
+    let response = engine.evaluate("current", "2026", Data::new()).unwrap();
+    let md = present_paths(&response, "name");
 
-    let now = DateTimeValue::now();
-    let show = engine.show(None, "current", Some(&now)).expect("show");
-    let show_keys: Vec<_> = show.data.keys().collect();
-
-    assert!(
-        md.contains(&"code".to_string()),
-        "promptable input 'code' must appear in missing_data: {md:?}"
-    );
-    assert!(
-        !md.contains(&"prev.code".to_string()),
-        "internal reference 'prev.code' must NOT appear in missing_data: {md:?}"
-    );
-    assert!(
-        show.data.contains_key("code"),
-        "BUG: show.data must contain 'code' (the ultimate promptable target)\n\
-         missing_data={md:?}\n\
-         show.data.keys={show_keys:?}\n\
-         These must agree: every missing_data key must exist in show.data"
-    );
-
-    let name = rule(&response, "name");
-    assert!(name.vetoed, "unbound code must veto name");
-    let reason = name.veto_reason.as_deref().expect("veto reason");
-    assert!(
-        reason.contains("Required data 'code'"),
-        "veto must name promptable input key 'code', not internal reference path; got: {reason}"
-    );
-    assert!(
-        !reason.contains("prev"),
-        "veto must not expose internal reference path; got: {reason}"
-    );
+    assert_eq!(md, ["code"]);
+    let plan = engine.plan("current", "2026").unwrap();
+    assert!(plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .any(|d| d.reference.name == "code"));
+    assert!(!response["name"].needed().contains("prev.code"));
 }
-}
-unavailable! { fixtures;
-fn assert_attach_invariant(response: &lemma::Response) {
-    use lemma::VetoType;
-    for result in response.results.values() {
-        if !result.is_missing_data() {
-            continue;
+fn assert_attach_invariant(response: &Answer) {
+    let mut count = 0;
+    for (name, result) in response.iter() {
+        for source in result.violations() {
+            if source.requirement == Requirement::Present {
+                count += 1;
+                assert!(!result.needed().is_empty(), "{name}");
+                assert!(result.needed().contains(&source.path), "{name}: {source:?}");
+            }
         }
-        assert!(
-            !result.missing_data().is_empty(),
-            "MissingData rule '{}' must not attach empty missing_data",
-            result.rule.name
-        );
-        let VetoType::MissingData { data, .. } = result
-            .veto_detail
-            .as_ref()
-            .expect("BUG: is_missing_data without MissingData veto_detail")
-        else {
-            panic!("BUG: is_missing_data without MissingData veto_detail");
-        };
-        let key = data.input_key();
-        assert!(
-            result.missing_data().iter().any(|listed| listed == &key),
-            "veto path {key} must appear in missing_data {:?} for rule '{}'",
-            result.missing_data(),
-            result.rule.name
-        );
     }
+    assert!(count > 0);
 }
-
 /// Continue-eval paths that still settle MissingData must satisfy attach: veto path ∈ list.
-}
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn g4_attach_invariant_holds_after_continue_eval() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data missing_threshold: number
@@ -1480,19 +1309,17 @@ rule loading: 1
 rule main: missing_threshold > loading
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("is_smoker".to_string(), "true".into());
-    let comparison = run(&engine, "demo", data, Some(&["main".to_string()]), false);
+    let mut data = Data::new();
+    data.insert("is_smoker", true);
+    let comparison = engine.evaluate("demo", "2026", data).unwrap();
     assert_attach_invariant(&comparison);
     assert!(
-        missing(&comparison, "main").contains(&"missing_threshold".to_string()),
+        present_paths(&comparison, "main").contains(&"missing_threshold".to_string()),
         "comparison continue-eval must keep live unbound left: {:?}",
-        missing(&comparison, "main")
+        present_paths(&comparison, "main")
     );
 
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data missing_flag: boolean
@@ -1505,19 +1332,17 @@ rule loading: 1
 rule main: missing_flag and (loading > 0)
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("is_smoker".to_string(), "true".into());
-    let and_case = run(&engine, "demo", data, Some(&["main".to_string()]), false);
+    let mut data = Data::new();
+    data.insert("is_smoker", true);
+    let and_case = engine.evaluate("demo", "2026", data).unwrap();
     assert_attach_invariant(&and_case);
     assert!(
-        missing(&and_case, "main").contains(&"missing_flag".to_string()),
+        present_paths(&and_case, "main").contains(&"missing_flag".to_string()),
         "and continue-eval must keep live unbound left: {:?}",
-        missing(&and_case, "main")
+        present_paths(&and_case, "main")
     );
 
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data a: number
@@ -1526,23 +1351,19 @@ data c: number
 rule main: a + b + c
 "#,
     );
-    let product = run(&engine, "demo", IndexMap::new(), None, false);
+    let product = engine.evaluate("demo", "2026", Data::new()).unwrap();
     assert_attach_invariant(&product);
     assert!(
-        missing(&product, "main").contains(&"a".to_string()),
+        present_paths(&product, "main").contains(&"a".to_string()),
         "product continue-eval must keep first missing operand: {:?}",
-        missing(&product, "main")
+        present_paths(&product, "main")
     );
-}
 }
 
 // Engine::evaluate must never attach MissingData veto with empty or mismatched missing_data.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn g5_engine_run_never_attaches_empty_missing_data() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data a: number
@@ -1550,11 +1371,9 @@ data b: number
 rule main: a + b
 "#,
     );
-    assert_attach_invariant(&run(&engine, "demo", IndexMap::new(), None, false));
+    assert_attach_invariant(&engine.evaluate("demo", "2026", Data::new()).unwrap());
 
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data missing_threshold: number
@@ -1567,19 +1386,11 @@ rule loading: 1
 rule main: missing_threshold > loading
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("is_smoker".to_string(), "true".into());
-    assert_attach_invariant(&run(
-        &engine,
-        "demo",
-        data,
-        Some(&["main".to_string()]),
-        false,
-    ));
+    let mut data = Data::new();
+    data.insert("is_smoker", true);
+    assert_attach_invariant(&engine.evaluate("demo", "2026", data).unwrap());
 
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec inner
 data slot: number
@@ -1590,14 +1401,13 @@ uses i: inner
 rule r: i.half + 1
 "#,
     );
-    let nested = run(&engine, "outer", IndexMap::new(), None, false);
+    let nested = engine.evaluate("outer", "2026", Data::new()).unwrap();
     assert_attach_invariant(&nested);
     assert_eq!(
-        missing(&nested, "r"),
+        present_paths(&nested, "r"),
         &["i.slot"],
         "nested uses arm must pin qualified missing key"
     );
-}
 }
 const TWO_HOP_LOOKUP: &str = r#"
 spec table
@@ -1641,12 +1451,9 @@ fn g6_two_hop_import_rule_attach_invariant() {
 }
 
 // Owner declaring a local `data code` must not steal the nested field's qualify.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn g6b_two_hop_import_rule_name_collision_still_qualifies() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec table
 data code: text
@@ -1662,56 +1469,32 @@ uses h: header
 rule via: h.lookup
 "#,
     );
-    let response = run(
-        &engine,
-        "message",
-        IndexMap::new(),
-        Some(&["via".to_string()]),
-        false,
-    );
+    let response = engine.evaluate("message", "2026", Data::new()).unwrap();
     assert_attach_invariant(&response);
-    let via = rule(&response, "via");
-    assert!(via.is_missing_data());
     assert_eq!(
-        via.missing_data(),
-        &["h.message_type_table.code"],
-        "owner-local data code must not collapse nested MissingData to code"
+        present_paths(&response, "via"),
+        ["h.message_type_table.code"]
     );
-    assert!(
-        !via.missing_data().iter().any(|key| key == "code"),
-        "must not report owner-local code: {:?}",
-        via.missing_data()
-    );
-}
+    assert!(!response["via"].needed().contains("code"));
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn g3_missing_data_order_follows_evaluation_order() {
-    let mut engine = Engine::new();
-    load(&mut engine, CHOOSER);
-    let response = run(
-        &engine,
-        "chooser",
-        IndexMap::new(),
-        Some(&["result".to_string()]),
-        false,
+    let engine = document::load_ok(CHOOSER);
+    let response = engine.evaluate("chooser", "2026", Data::new()).unwrap();
+    assert_gate(
+        &response,
+        "result",
+        "mode",
+        &["complex_input_a", "complex_input_b", "simple_input"],
     );
-    assert_eq!(
-        missing(&response, "result"),
-        &["mode", "complex_input_a", "complex_input_b", "simple_input"]
-    );
-}
 }
 
 // --- Evaluation-order missing_data (decision-tree preorder) ---
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_asks_control_before_gated_body() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data expensive: number
@@ -1719,34 +1502,18 @@ data flag: boolean
 rule main: expensive unless flag then 0
 "#,
     );
-    let unbound = run(&engine, "demo", IndexMap::new(), None, false);
-    assert_eq!(
-        missing(&unbound, "main"),
-        &["flag", "expensive"],
-        "last-match unless: ask flag before gated expensive"
-    );
-
-    let mut data = IndexMap::new();
-    data.insert("flag".to_string(), "true".into());
-    let gated = run(&engine, "demo", data, None, false);
-    assert!(
-        missing(&gated, "main").is_empty(),
-        "flag true takes arm body 0; expensive absent from missing_data: {:?}",
-        missing(&gated, "main")
-    );
-    assert!(
-        !rule(&gated, "main").is_missing_data(),
-        "flag true settles the rule"
-    );
-}
+    let unbound = engine.evaluate("demo", "2026", Data::new()).unwrap();
+    assert_gate(&unbound, "main", "flag", &["expensive"]);
+    let gated = engine
+        .evaluate("demo", "2026", lemma_engine::data! {"flag":true})
+        .unwrap();
+    assert!(gated["main"].needed().is_empty());
+    assert_eq!(gated["main"], 0);
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_last_unless_first_mixed_scrutinees() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data x: number
@@ -1756,21 +1523,13 @@ data b: boolean
 rule r: 0 unless a then x unless b then y
 "#,
     );
-    let response = run(&engine, "demo", IndexMap::new(), None, false);
-    assert_eq!(
-        missing(&response, "r"),
-        &["b", "y", "a", "x"],
-        "reverse unless scan order regardless of declaration order"
-    );
-}
+    let response = engine.evaluate("demo", "2026", Data::new()).unwrap();
+    assert_gate(&response, "r", "b", &["y", "a", "x"]);
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_arithmetic_left_to_right() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data zebra: number
@@ -1778,34 +1537,23 @@ data alpha: number
 rule total: alpha + zebra
 "#,
     );
-    let response = run(&engine, "demo", IndexMap::new(), None, false);
+    let response = engine.evaluate("demo", "2026", Data::new()).unwrap();
     assert_eq!(
-        missing(&response, "total"),
+        present_paths(&response, "total"),
         &["alpha", "zebra"],
         "sum operands in evaluation order, not declaration order"
     );
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_folded_matches_unfolded_piecewise_order() {
     let expected = ["mode", "complex_input_a", "complex_input_b", "simple_input"];
 
-    let mut folded = Engine::new();
-    load(&mut folded, CHOOSER);
-    let folded_response = run(
-        &folded,
-        "chooser",
-        IndexMap::new(),
-        Some(&["result".to_string()]),
-        false,
-    );
-    assert_eq!(missing(&folded_response, "result"), &expected);
+    let folded = document::load_ok(CHOOSER);
+    let folded_response = folded.evaluate("chooser", "2026", Data::new()).unwrap();
+    assert_gate(&folded_response, "result", expected[0], &expected[1..]);
 
-    let mut unfolded = Engine::new();
-    load(
-        &mut unfolded,
+    let unfolded = document::load_ok(
         r#"
 spec chooser
 data mode: text -> options "simple", "complex"
@@ -1817,22 +1565,10 @@ rule result: veto "pick mode"
   unless mode is "complex" then complex_input_a + complex_input_b
 "#,
     );
-    let unfolded_response = run(
-        &unfolded,
-        "chooser",
-        IndexMap::new(),
-        Some(&["result".to_string()]),
-        false,
-    );
-    assert_eq!(
-        missing(&unfolded_response, "result"),
-        &expected,
-        "non-foldable arm condition must keep same evaluation order as OrderedDispatch"
-    );
-}
+    let unfolded_response = unfolded.evaluate("chooser", "2026", Data::new()).unwrap();
+    assert_gate(&unfolded_response, "result", expected[0], &expected[1..]);
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_interleaved_mixed_scrutinees() {
     let code = r#"
@@ -1847,74 +1583,49 @@ rule result: veto "pick mode"
   unless priority is "high" then 100
   unless mode is "complex" then complex_input_a + complex_input_b
 "#;
-    let mut engine = Engine::new();
-    load(&mut engine, code);
+    let engine = document::load_ok(code);
 
-    let unbound = run(
-        &engine,
-        "chooser",
-        IndexMap::new(),
-        Some(&["result".to_string()]),
-        false,
-    );
-    assert_eq!(
-        missing(&unbound, "result"),
+    let unbound = engine.evaluate("chooser", "2026", Data::new()).unwrap();
+    assert_gate(
+        &unbound,
+        "result",
+        "mode",
         &[
-            "mode",
             "complex_input_a",
             "complex_input_b",
             "priority",
-            "simple_input"
-        ]
+            "simple_input",
+        ],
     );
-
-    let mut complex = IndexMap::new();
-    complex.insert("mode".to_string(), "complex".into());
-    let complex_response = run(
-        &engine,
-        "chooser",
-        complex,
-        Some(&["result".to_string()]),
-        false,
-    );
+    let complex = engine
+        .evaluate("chooser", "2026", lemma_engine::data! {"mode":"complex"})
+        .unwrap();
     assert_eq!(
-        missing(&complex_response, "result"),
-        &["complex_input_a", "complex_input_b"]
+        present_paths(&complex, "result"),
+        ["complex_input_a", "complex_input_b"]
     );
-
-    let mut high = IndexMap::new();
-    high.insert("priority".to_string(), "high".into());
-    let high_alone = run(
-        &engine,
-        "chooser",
-        high,
-        Some(&["result".to_string()]),
-        false,
+    assert!(!complex["result"].needed().contains("priority"));
+    assert!(!complex["result"].needed().contains("simple_input"));
+    let high = engine
+        .evaluate("chooser", "2026", lemma_engine::data! {"priority":"high"})
+        .unwrap();
+    assert_gate(
+        &high,
+        "result",
+        "mode",
+        &["complex_input_a", "complex_input_b"],
     );
-    assert_eq!(
-        missing(&high_alone, "result"),
-        &["mode", "complex_input_a", "complex_input_b", "simple_input"],
-        "priority high alone cannot settle: later complex arm still MissingData on unbound mode"
-    );
-
-    let mut middle_wins = IndexMap::new();
-    middle_wins.insert("mode".to_string(), "simple".into());
-    middle_wins.insert("priority".to_string(), "high".into());
-    let middle = run(
-        &engine,
-        "chooser",
-        middle_wins,
-        Some(&["result".to_string()]),
-        false,
-    );
-    assert!(
-        missing(&middle, "result").is_empty(),
-        "mode not complex + priority high: middle arm wins; missing_data empty: {:?}",
-        missing(&middle, "result")
-    );
+    assert!(!high["result"].needed().contains("simple_input"));
+    let middle = engine
+        .evaluate(
+            "chooser",
+            "2026",
+            lemma_engine::data! {"mode":"simple","priority":"high"},
+        )
+        .unwrap();
+    assert!(middle["result"].needed().is_empty());
+    assert_eq!(middle["result"], 100);
 }
-}
-unavailable! { fixtures;
 // --- OrderedDispatch expression-scrutinee missing_data ---
 //
 // Comparison unless-arms fold to OrderedDispatch. A bare DataPath scrutinee leaves
@@ -1933,12 +1644,15 @@ rule z: 0 unless {condition} then y
 }
 
 fn unbound_missing(condition: &str) -> Vec<String> {
-    let mut engine = Engine::new();
-    load(&mut engine, &gated_number_spec(condition));
-    missing(&run(&engine, "demo", IndexMap::new(), None, false), "z").to_vec()
+    let engine = document::load_ok(gated_number_spec(condition));
+    let answer = engine.evaluate("demo", "2026", Data::new()).unwrap();
+    assert_eq!(present_paths(&answer, "z"), ["x"]);
+    ["x", "y"]
+        .into_iter()
+        .filter(|key| answer["z"].needed().contains(key))
+        .map(str::to_owned)
+        .collect()
 }
-}
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn ordered_dispatch_expression_scrutinee_unbound_keeps_then_arm() {
     let cases = [
@@ -1961,9 +1675,7 @@ fn ordered_dispatch_expression_scrutinee_unbound_keeps_then_arm() {
         );
     }
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn ordered_dispatch_bare_and_piecewise_unbound_keep_then_arm() {
     let cases = [
@@ -1981,9 +1693,7 @@ fn ordered_dispatch_bare_and_piecewise_unbound_keep_then_arm() {
         );
     }
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn ordered_dispatch_decided_false_releases_then_arm() {
     let cases = [
@@ -1992,34 +1702,18 @@ fn ordered_dispatch_decided_false_releases_then_arm() {
         ("in_range", "x in 0...3", "5"),
     ];
     for (label, condition, x) in cases {
-        let mut engine = Engine::new();
-        load(&mut engine, &gated_number_spec(condition));
-        let mut data = IndexMap::new();
-        data.insert("x".to_string(), x.into());
-        let response = run(&engine, "demo", data, None, false);
-        let z = rule(&response, "z");
-        assert!(!z.vetoed, "{label}: decided-false must settle, got {z:?}");
-        assert!(
-            z.missing_data().is_empty(),
-            "{label}: decided-false must release y: {:?}",
-            z.missing_data()
-        );
-        assert_eq!(
-            z.result(),
-            Some("0"),
-            "{label}: default body must win, got {:?}",
-            z.result()
-        );
+        let engine = document::load_ok(gated_number_spec(condition));
+        let mut data = Data::new();
+        data.insert("x", x.parse::<i64>().unwrap());
+        let response = engine.evaluate("demo", "2026", data).unwrap();
+        assert_eq!(response["z"], 0, "{label}");
+        assert!(response["z"].needed().is_empty(), "{label}");
     }
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn ordered_dispatch_scrutinee_computation_veto_does_not_ask_then_arm() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec demo
 data x: number
@@ -2028,34 +1722,23 @@ data y: number
 rule z: 0 unless x / denom > 3 then y
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("x".to_string(), "1".into());
-    data.insert("denom".to_string(), "0".into());
-    let response = run(&engine, "demo", data, None, false);
-    let z = rule(&response, "z");
-    assert!(z.vetoed, "div-by-zero scrutinee must veto: {z:?}");
-    assert!(
-        !z.is_missing_data(),
-        "Computation veto must not stay MissingData: {:?}",
-        z.veto_detail
-    );
-    assert!(
-        z.missing_data().is_empty(),
-        "settled Computation must not ask for y: {:?}",
-        z.missing_data()
-    );
-}
+    let mut data = Data::new();
+    data.insert("x", 1);
+    data.insert("denom", 0);
+    let response = engine.evaluate("demo", "2026", data).unwrap();
+    let z = &response["z"];
+    assert!(z.needed().is_empty());
+    let sources = z.violations();
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources[0].requirement, Requirement::DivisorNotZero);
 }
 
 // A rule reading another rule whose value came through nested `uses` rows lists the
 // row keys that rule found: the reference cell holds the rule's value, and its row
 // reads were recorded when the rule itself was evaluated.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn rule_reference_keeps_the_missing_row_keys_of_the_rule_it_reads() {
-    let mut engine = Engine::new();
-    load(
-        &mut engine,
+    let engine = document::load_ok(
         r#"
 spec pricing
 
@@ -2087,10 +1770,9 @@ rule unit_price:
   order_total / line.quantity
 "#,
     );
-    let response = run(&engine, "order", IndexMap::new(), None, false);
+    let response = engine.evaluate("order", "2026", Data::new()).unwrap();
     assert_eq!(
-        missing(&response, "unit_price"),
+        present_paths(&response, "unit_price"),
         ["line.pricing.base_price", "line.quantity"]
     );
-}
 }

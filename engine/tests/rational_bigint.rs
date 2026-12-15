@@ -2,7 +2,7 @@ use lemma_engine::{data, Engine};
 use rust_decimal::Decimal;
 
 #[test]
-fn decimal_max_multiply_vetoes_on_decimal_limit_not_numeric_overflow() {
+fn decimal_max_multiply_preserves_the_exact_integer() {
     let max_decimal = Decimal::MAX.normalize().to_string();
     let code = format!(
         r#"
@@ -24,15 +24,15 @@ rule multiplied: max_val * two
         .get("multiplied")
         .expect("product rule must be present");
 
-    assert!(!rule.violations().is_empty());
+    assert_eq!(rule.violations().len(), 0);
+    assert_eq!(rule.format(), Some("158456325028528675187087900670"));
+    let Some(lemma_engine::Value::Number(n)) = rule.value() else {
+        panic!("expected a number")
+    };
+    assert!(!n.is_negative());
     assert_eq!(
-        rule.violations()[0].message.as_deref(),
-        Some("The calculated result exceeds the decimal value limit."),
-        "rule_result_value_from_literal must veto magnitude overflow, not fail with numeric overflow"
+        n.numerator().limbs.as_slice(),
+        &[u32::MAX - 1, u32::MAX, u32::MAX, 1]
     );
-    assert_ne!(
-        rule.violations()[0].message.as_deref(),
-        Some("The numeric result overflowed."),
-        "must not spuriously veto during exact rational evaluation before building RuleResultValue"
-    );
+    assert_eq!(n.denominator().limbs.as_slice(), &[1]);
 }

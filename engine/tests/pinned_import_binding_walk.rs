@@ -70,11 +70,7 @@ rule r: i.j.x
     )
     .expect_err("`i.j` is `leaf` 2025-01-01, which has no `x`");
 
-    let message = err.to_string();
-    assert!(
-        message.contains("'x'"),
-        "expected `x` not found on `leaf` 2025-01-01, got: {message:?}"
-    );
+    assert_eq!(err.to_string(),"pinned_walk.lemma:160..165: leaf effective 2025-01-01T00:00:00Z lacks x required by app effective 2026-06-01T00:00:00Z");
 }
 
 #[test]
@@ -96,9 +92,5 @@ uses i: mid 2025-03-01 -> with j.x: 5
     )
     .expect_err("`j` in `i` is `leaf` 2025-01-01, which has no `x`");
 
-    let message = err.to_string();
-    assert!(
-        message.contains("`leaf` has no data field `x`"),
-        "expected the binding to miss `x` on `leaf` 2025-01-01, got: {message:?}"
-    );
+    assert_eq!(err.to_string(),"pinned_walk.lemma:155..166: unknown input x on leaf effective 2025-01-01T00:00:00Z. Did you mean `y`?");
 }

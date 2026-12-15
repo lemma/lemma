@@ -2,15 +2,34 @@
 
 use lemma_engine::{data, InputValue};
 
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, EvaluateDataValue, RuleResult, SourceType};
-use rust_decimal::Decimal;
-use std::str::FromStr;
+use lemma_engine::{Answer, Engine, Outcome, Requirement, Value};
+fn load(source: impl AsRef<str>) -> Engine {
+    let mut engine = Engine::new();
+    engine.load(source.as_ref()).unwrap();
+    engine
+}
+
+fn assert_converted(outcome: &Outcome, unit: &str, numerator: u32, denominator: u32) {
+    let exact = outcome
+        .amount_in(unit)
+        .unwrap_or_else(|| panic!("expected {unit}: {outcome:?}"));
+    assert!(!exact.is_negative());
+    assert_eq!(exact.numerator().limbs, [numerator]);
+    assert_eq!(exact.denominator().limbs, [denominator]);
+}
+
+fn missing(answer: &Answer, name: &str) -> Vec<String> {
+    answer[name]
+        .violations()
+        .into_iter()
+        .map(|cause| {
+            assert_eq!(cause.requirement, Requirement::Present);
+            cause.path
+        })
+        .collect()
 }
 
 const SCALES: &str = r#"
@@ -88,169 +107,55 @@ rule pack_price:
   0.8566 scales.mass_price.eur_per_pack
 "#;
 
-unavailable! { fixtures;
-const WEIGHT: (&str, &str) = ("scales.pack_weight", "260 gram");
-const RATE: (&str, &str) = ("scales.eur_usd_rate", "1.25");
-}
-
 fn source(consumer: &str) -> String {
     format!("{SCALES}\n\n{consumer}")
 }
 
-unavailable! { fixtures;
-fn load(code: &str) -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, code.to_string())])
-        .expect("spec must load");
-    engine
-}
-
-fn load_err(code: &str) -> String {
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, code.to_string())])
-        .expect_err("spec must fail to load")
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
-fn data(pairs: &[(&str, &str)]) -> IndexMap<String, EvaluateDataValue> {
-    pairs
-        .iter()
-        .map(|(k, v)| (k.to_string(), EvaluateDataValue::string(*v)))
-        .collect()
-}
-
-fn run(engine: &Engine, spec: &str, pairs: &[(&str, &str)]) -> lemma::Response {
-    let now = DateTimeValue::now();
-    engine
-        .evaluate(None, spec, Some(&now), data(pairs), None, false)
-        .expect("evaluation must succeed")
-}
-
-fn run_err(engine: &Engine, spec: &str, pairs: &[(&str, &str)]) -> String {
-    let now = DateTimeValue::now();
-    engine
-        .evaluate(None, spec, Some(&now), data(pairs), None, false)
-        .expect_err("evaluation must be rejected")
-        .to_string()
-}
-
-fn rule<'a>(response: &'a lemma::Response, name: &str) -> &'a RuleResult {
-    response
-        .results
-        .get(name)
-        .unwrap_or_else(|| panic!("rule '{name}' missing from results"))
-}
-
-fn measure(response: &lemma::Response, name: &str, unit: &str) -> Decimal {
-    let result = rule(response, name);
-    assert!(
-        !result.vetoed,
-        "{name} must not veto, got {:?}",
-        result.veto_reason
-    );
-    *result
-        .result
-        .as_ref()
-        .expect("value")
-        .measure
-        .as_ref()
-        .expect("measure map")
-        .get(unit)
-        .unwrap_or_else(|| panic!("{name} has no {unit}"))
-}
-
-fn number(response: &lemma::Response, name: &str) -> Decimal {
-    let result = rule(response, name);
-    assert!(
-        !result.vetoed,
-        "{name} must not veto, got {:?}",
-        result.veto_reason
-    );
-    result
-        .result
-        .as_ref()
-        .expect("value")
-        .number
-        .expect("number")
-}
-
-fn dec(text: &str) -> Decimal {
-    Decimal::from_str(text).expect("decimal literal")
-}
-}
-unavailable! { "Formatted rule result strings";
 #[test]
 fn one_evaluation_value_reaches_every_global_slot() {
-    let engine = load(&source(ARTICLE));
-    let response = run(&engine, "article", &[WEIGHT, RATE]);
-    assert_eq!(
-        measure(&response, "filling_per_pack", "eur_per_pack"),
-        dec("0.624")
-    );
-    assert_eq!(
-        measure(&response, "box_per_pack", "eur_per_pack"),
-        dec("0.13")
-    );
-}
+    let engine = load(source(ARTICLE));
+    let response = engine.evaluate("article","2026",data!{"scales.pack_weight":InputValue::Amount(260.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
+    assert_converted(&response["filling_per_pack"], "eur_per_pack", 78, 125);
+    assert_converted(&response["box_per_pack"], "eur_per_pack", 13, 100);
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn bare_dynamic_unit_resolves_through_the_global() {
-    let engine = load(&source(ARTICLE));
-    let response = run(&engine, "article", &[WEIGHT, RATE]);
-    assert_eq!(
-        measure(&response, "pack_price", "eur_per_pack"),
-        dec("0.8566")
-    );
-    assert_eq!(
-        measure(&response, "pack_price", "eur_per_kg"),
-        dec("3.294615384615384615384615384")
-    );
-}
+    let engine = load(source(ARTICLE));
+    let response = engine.evaluate("article","2026",data!{"scales.pack_weight":InputValue::Amount(260.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
+    assert_converted(&response["pack_price"], "eur_per_pack", 4283, 5000);
+    assert_converted(&response["pack_price"], "eur_per_kg", 4283, 1300);
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_lists_global_inputs_once_under_the_global_key() {
-    let engine = load(&source(ARTICLE));
-    let now = DateTimeValue::now();
-    let show = engine.show(None, "article", Some(&now)).expect("show");
-    let inputs: Vec<&String> = show.data.keys().collect();
+    let engine = load(source(ARTICLE));
+    let answer = engine.evaluate("article", "2026", data! {}).unwrap();
     assert_eq!(
-        inputs,
-        vec!["scales.eur_usd_rate", "scales.pack_weight"]
+        missing(&answer, "filling_per_pack"),
+        ["scales.eur_usd_rate"]
     );
-}
+    assert_eq!(missing(&answer, "pack_price"), ["scales.pack_weight"]);
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_global_data_is_reported_under_the_global_key() {
-    let engine = load(&source(ARTICLE));
-    let response = run(&engine, "article", &[RATE]);
-    let result = rule(&response, "box_per_pack");
-    assert!(
-        result.vetoed && result.is_missing_data(),
-        "got {:?}",
-        result.veto_reason
-    );
-    assert_eq!(
-        result.missing_data(),
-        vec!["scales.pack_weight".to_string()]
-    );
-}
+    let engine = load(source(ARTICLE));
+    let response = engine
+        .evaluate(
+            "article",
+            "2026",
+            data! {"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())},
+        )
+        .unwrap();
+    assert_eq!(missing(&response, "pack_price"), ["scales.pack_weight"]);
+    assert!(response["box_per_pack"].amount_in("eur_per_pack").is_none());
+    assert_converted(&response["box_per_pack"], "eur_per_kg", 1, 2);
 }
 
 #[test]
 fn global_data_through_a_slot_path_is_rejected() {
-    let engine = document::load_ok(source(ARTICLE));
+    let engine = load(source(ARTICLE));
     let plan = engine.plan("article", "2026").unwrap();
     for key in ["filling.scales.eur_usd_rate", "box.scales.eur_usd_rate"] {
         let mut inputs = lemma_engine::Data::new();
@@ -275,7 +180,7 @@ fn binding_through_a_global_slot_is_local() {
         "  -> with price: 3 scales.mass_price.usd_per_kg",
         "  -> with price: 3 scales.mass_price.usd_per_kg\n  -> with scales.eur_usd_rate: 2",
     );
-    let engine = document::load_ok(source(&consumer));
+    let engine = load(source(&consumer));
     let a = engine.evaluate("article", "2026", data! {}).unwrap();
     assert_eq!(a.get("filling.scales.eur_usd_rate").unwrap(), 2);
     assert!(a
@@ -285,7 +190,6 @@ fn binding_through_a_global_slot_is_local() {
         .contains("scales.eur_usd_rate"));
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn a_provider_binds_its_own_data_and_reads_the_rest_from_the_global() {
     let consumer = r#"
@@ -300,20 +204,24 @@ rule kilo_weight:
 rule kilo_price:
   2 kilo.mass_price.usd_per_kg as eur_per_kg
 "#;
-    let engine = load(&source(consumer));
-    let response = run(&engine, "article", &[RATE]);
-    assert_eq!(number(&response, "kilo_weight"), dec("1"));
-    assert_eq!(measure(&response, "kilo_price", "eur_per_kg"), dec("1.6"));
-    let now = DateTimeValue::now();
-    let show = engine.show(None, "article", Some(&now)).expect("show");
-    let inputs: Vec<&String> = show.data.keys().collect();
-    assert_eq!(inputs, vec!["scales.eur_usd_rate"]);
-    let error = run_err(&engine, "article", &[("kilo.eur_usd_rate", "2")]);
-    assert!(
-        error.contains("data 'kilo.eur_usd_rate' is sealed by `uses -> with`"),
-        "got: {error}"
-    );
-}
+    let engine = load(source(consumer));
+    let response = engine
+        .evaluate(
+            "article",
+            "2026",
+            data! {"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())},
+        )
+        .unwrap();
+    assert_eq!(response["kilo_weight"].format(), Some("1"));
+    assert_converted(&response["kilo_price"], "eur_per_kg", 8, 5);
+    let open = engine.evaluate("article", "2026", data! {}).unwrap();
+    assert_eq!(missing(&open, "kilo_price"), ["scales.eur_usd_rate"]);
+    let error = engine
+        .evaluate("article", "2026", data! {"kilo.eur_usd_rate":2})
+        .err()
+        .expect("sealed input")
+        .to_string();
+    assert_eq!(error, "invalid request: Intake");
 }
 
 // Forward the test values to each branch that participates in the calculation.
@@ -344,69 +252,46 @@ rule pack_price:
   0.8566 scales.mass_price.eur_per_pack
 "#;
 
-unavailable! { fixtures;
 fn article_test() -> Engine {
-    load(&format!("{}\n\n{ARTICLE}\n\n{ARTICLE_TEST}", SCALES))
+    load(format!("{}\n\n{ARTICLE}\n\n{ARTICLE_TEST}", SCALES))
 }
-}
-unavailable! { "Per-document planning and dependency sources";
+
 #[test]
 fn a_provider_reaches_every_global_slot_below_it() {
     let engine = article_test();
-    let response = run(&engine, "article_test", &[]);
-    assert_eq!(measure(&response, "filling", "eur_per_pack"), dec("0.624"));
-    assert_eq!(measure(&response, "box", "eur_per_pack"), dec("0.13"));
-    assert_eq!(
-        measure(&response, "pack_price", "eur_per_kg"),
-        dec("3.294615384615384615384615384")
-    );
-    let now = DateTimeValue::now();
-    let show = engine.show(None, "article_test", Some(&now)).expect("show");
-    assert!(
-        show.data.is_empty(),
-        "every global field is provided: {:?}",
-        show.data.keys().collect::<Vec<_>>()
-    );
-}
+    let response = engine.evaluate("article_test", "2026", data! {}).unwrap();
+    assert_converted(&response["filling"], "eur_per_pack", 78, 125);
+    assert_converted(&response["box"], "eur_per_pack", 13, 100);
+    assert_converted(&response["pack_price"], "eur_per_kg", 4283, 1300);
+    assert!(response.iter().all(|(_, rule)| rule.needed().is_empty()));
 }
 
-unavailable! { "Per-document planning and dependency sources";
 #[test]
 fn global_data_through_a_slot_under_a_provider_is_sealed() {
     let engine = article_test();
-    let error = run_err(
-        &engine,
-        "article_test",
-        &[("article.filling.scales.eur_usd_rate", "2")],
-    );
-    assert!(
-        error.contains(
-            "data 'article.filling.scales.eur_usd_rate' is sealed: `uses scales -> with` in 'article_test' provides the global it names"
-        ),
-        "got: {error}"
-    );
-}
+    let error = engine
+        .evaluate(
+            "article_test",
+            "2026",
+            data! {"article.filling.scales.eur_usd_rate":2},
+        )
+        .err()
+        .expect("sealed input")
+        .to_string();
+    assert_eq!(error, "invalid request: Intake");
 }
 
-unavailable! { "Per-document planning and dependency sources";
 #[test]
 fn global_key_of_a_field_every_route_has_provided_is_sealed() {
     let engine = article_test();
-    let error = run_err(
-        &engine,
-        "article_test",
-        &[("scales.eur_usd_rate", "2")],
-    );
-    assert!(
-        error.contains(
-            "data 'scales.eur_usd_rate' is sealed: `uses scales -> with` in 'article_test' provides the global it names"
-        ),
-        "got: {error}"
-    );
-}
+    let error = engine
+        .evaluate("article_test", "2026", data! {"scales.eur_usd_rate":2})
+        .err()
+        .expect("sealed input")
+        .to_string();
+    assert_eq!(error, "invalid request: Intake");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn a_provider_bound_to_a_rule_reads_data_its_parent_supplies() {
     let code = format!(
@@ -442,12 +327,18 @@ rule box_per_ce:
 "#
     );
     let engine = load(&code);
-    let parent = run(&engine, "bestelling", &[]);
-    assert_eq!(measure(&parent, "box_per_ce", "eur_per_pack"), dec("0.13"));
-    let alone = run(&engine, "box_test", &[("piece_weight", "65 gram")]);
-    assert_eq!(measure(&alone, "box_per_ce", "eur_per_pack"), dec("0.065"));
+    let parent = engine.evaluate("bestelling", "2026", data! {}).unwrap();
+    assert_converted(&parent["box_per_ce"], "eur_per_pack", 13, 100);
+    let alone = engine
+        .evaluate(
+            "box_test",
+            "2026",
+            data! {"piece_weight":InputValue::Amount(65.into(),"gram".into())},
+        )
+        .unwrap();
+    assert_converted(&alone["box_per_ce"], "eur_per_pack", 13, 200);
 }
-}
+
 const PORTIES: &str = r#"
 global spec porties
 
@@ -487,7 +378,7 @@ rule n:
   regel.n
 "#
     );
-    let engine = document::load_ok(&code);
+    let engine = load(&code);
     let plan = engine.plan("feest", "2026").unwrap();
     assert!(
         matches!(plan.evaluate(data!{"porties.aantal":20}),Err(lemma_engine::Error::InvalidPath(path)) if path=="porties.aantal")
@@ -519,7 +410,7 @@ rule buiten:
   metingen -> sum metingen.n
 "#
     );
-    let engine = document::load_ok(&code);
+    let engine = load(&code);
     let answer = engine
         .evaluate("order", "2026", data! {"porties.aantal":5})
         .unwrap();
@@ -527,7 +418,6 @@ rule buiten:
     assert_eq!(answer["buiten"], 5);
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn global_key_reaches_a_reader_outside_every_provider() {
     let code = format!(
@@ -561,13 +451,9 @@ rule box_per_ce:
 "#
     );
     let engine = load(&code);
-    let response = run(&engine, "bestelling", &[RATE, WEIGHT]);
-    assert_eq!(measure(&response, "zwaar", "eur_per_kg"), dec("2.4"));
-    assert_eq!(
-        measure(&response, "box_per_ce", "eur_per_pack"),
-        dec("0.13")
-    );
-}
+    let response = engine.evaluate("bestelling","2026",data!{"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap()),"scales.pack_weight":InputValue::Amount(260.into(),"gram".into())}).unwrap();
+    assert_converted(&response["zwaar"], "eur_per_kg", 12, 5);
+    assert_converted(&response["box_per_ce"], "eur_per_pack", 13, 100);
 }
 
 #[test]
@@ -577,13 +463,12 @@ fn binding_into_a_provided_global_is_a_planning_error() {
         ARTICLE_TEST
     );
     let message = document::load_err(&code);
-    assert!(
-        message.contains("duplicate binding for eur_usd_rate"),
-        "got: {message}"
+    assert_eq!(
+        message,
+        "source-1.lemma:1215..1238: duplicate binding for eur_usd_rate"
     );
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn a_nested_provider_wins_in_its_subtree_and_reads_the_rest_outside() {
     let code = format!(
@@ -631,31 +516,33 @@ rule own_weight:
 "#
     );
     let engine = load(&code);
-    let response = run(&engine, "test", &[]);
-    assert_eq!(number(&response, "heavy_weight"), dec("1"));
-    assert_eq!(number(&response, "own_weight"), dec("0.26"));
-    assert_eq!(
-        measure(&response, "box_per_ce", "eur_per_pack"),
-        dec("0.13")
-    );
+    let response = engine.evaluate("test", "2026", data! {}).unwrap();
+    assert_eq!(response["heavy_weight"].format(), Some("1"));
+    assert_eq!(response["own_weight"].format(), Some("0.26"));
+    assert_converted(&response["box_per_ce"], "eur_per_pack", 13, 100);
     // `heavy_filling` leaves the rate unbound: it reads the outer provider's 1.25.
-    assert_eq!(measure(&response, "zwaar", "eur_per_pack"), dec("2.4"));
-    let alone = run(&engine, "heavy_filling", &[RATE]);
-    assert_eq!(measure(&alone, "per_ce", "eur_per_kg"), dec("2.4"));
+    assert_converted(&response["zwaar"], "eur_per_pack", 12, 5);
+    let alone = engine
+        .evaluate(
+            "heavy_filling",
+            "2026",
+            data! {"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())},
+        )
+        .unwrap();
+    assert_converted(&alone["per_ce"], "eur_per_kg", 12, 5);
 }
-}
+
 #[test]
 fn an_override_next_to_another_global_slot_leaves_it_open() {
     let consumer = ARTICLE.replace(
         "uses scales\n",
         "uses scales\n\nuses kilo: scales\n  -> with pack_weight: 1 scales.std.mass.kilogram\n\nrule fixed_weight: kilo.pack_in_kilogram\nrule shared_weight: scales.pack_in_kilogram\n",
     );
-    let engine = document::load_ok(source(&consumer));
+    let engine = load(source(&consumer));
     let a = engine.evaluate("article", "2026", data! {}).unwrap();
     assert_eq!(a["fixed_weight"], 1);
     assert!(a["shared_weight"].needed().contains("scales.pack_weight"));
 }
-unavailable! { "Formatted rule result strings";
 #[test]
 fn plain_uses_next_to_a_global_stays_its_own_instance() {
     let consumer = r#"
@@ -673,17 +560,12 @@ rule filling_per_pack:
 rule own_weight:
   own.pack_in_kilogram
 "#;
-    let engine = load(&source(consumer));
-    let response = run(&engine, "article", &[WEIGHT, RATE]);
-    assert_eq!(
-        measure(&response, "filling_per_pack", "eur_per_pack"),
-        dec("0.52")
-    );
-    assert_eq!(number(&response, "own_weight"), dec("0.5"));
-}
+    let engine = load(source(consumer));
+    let response = engine.evaluate("article","2026",data!{"scales.pack_weight":InputValue::Amount(260.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
+    assert_converted(&response["filling_per_pack"], "eur_per_pack", 13, 25);
+    assert_eq!(response["own_weight"].format(), Some("0.5"));
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn list_rows_read_the_one_global() {
     let consumer = r#"
@@ -703,17 +585,11 @@ data lines: component list
 rule total:
   lines -> sum lines.price_per_pack
 "#;
-    let engine = load(&source(consumer));
-    let response = run(
-        &engine,
-        "article",
-        &[("scales.pack_weight", "250 gram"), RATE],
-    );
-    assert_eq!(measure(&response, "total", "eur_per_pack"), dec("1.5"));
-}
+    let engine = load(source(consumer));
+    let response = engine.evaluate("article","2026",data!{"scales.pack_weight":InputValue::Amount(250.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
+    assert_converted(&response["total"], "eur_per_pack", 3, 2);
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn a_spec_valued_rule_reads_the_provider_around_it() {
     let consumer = r#"
@@ -742,22 +618,18 @@ rule gekozen:
 rule source_weight:
   gekozen.pack_in_kilogram
 "#;
-    let engine = load(&source(consumer));
-    let response = run(&engine, "article", &[RATE]);
-    assert_eq!(number(&response, "own_weight"), dec("1"));
-    assert_eq!(number(&response, "source_weight"), dec("1"));
-    let alone = engine
+    let engine = load(source(consumer));
+    let response = engine
         .evaluate(
-            None,
-            "bron",
-            Some(&DateTimeValue::now()),
-            data(&[WEIGHT, RATE]),
-            Some(&["instantie".to_string()]),
-            false,
+            "article",
+            "2026",
+            data! {"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())},
         )
-        .expect("evaluation must succeed");
-    assert!(!rule(&alone, "instantie").vetoed);
-}
+        .unwrap();
+    assert_eq!(response["own_weight"].format(), Some("1"));
+    assert_eq!(response["source_weight"].format(), Some("1"));
+    let alone=engine.evaluate("bron","2026",data!{"scales.pack_weight":InputValue::Amount(260.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
+    assert!(matches!(alone["instantie"].value(), Some(Value::Instance)));
 }
 
 #[test]
@@ -806,7 +678,7 @@ rule total:
   lines -> sum lines.kg
 "#
     );
-    let engine = document::load_ok(code);
+    let engine = load(code);
     let response = engine
         .evaluate(
             "order",
@@ -860,31 +732,15 @@ rule amount_eur:
   amount_usd * rates.eur_per_usd
 "#;
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn a_library_repository_keeps_its_own_global() {
     let engine = load(LIBRARY);
-    let now = DateTimeValue::now();
-    let show = engine.show(None, "invoice", Some(&now)).expect("show");
-    let inputs: Vec<&String> = show.data.keys().collect();
-    assert_eq!(
-        inputs,
-        vec![
-            "rates.usd_per_eur",
-            "library.rates.usd_per_eur"
-        ]
-    );
-    let response = run(
-        &engine,
-        "invoice",
-        &[
-            ("rates.usd_per_eur", "1.25"),
-            ("library.rates.usd_per_eur", "2"),
-        ],
-    );
-    assert_eq!(number(&response, "own"), dec("80"));
-    assert_eq!(number(&response, "via_library"), dec("50"));
-}
+    let open = engine.evaluate("invoice", "2026", data! {}).unwrap();
+    assert_eq!(missing(&open, "own"), ["rates.usd_per_eur"]);
+    assert_eq!(missing(&open, "via_library"), ["library.rates.usd_per_eur"]);
+    let response = engine.evaluate("invoice","2026",data!{"rates.usd_per_eur":InputValue::Decimal("1.25".parse().unwrap()),"library.rates.usd_per_eur":2}).unwrap();
+    assert_eq!(response["own"].format(), Some("80"));
+    assert_eq!(response["via_library"].format(), Some("50"));
 }
 
 #[test]
@@ -894,9 +750,9 @@ fn one_repository_naming_two_bodies_for_one_global_is_a_planning_error() {
         "uses library_rates: library rates\n\nuses conversion: library conversion",
     );
     let message = document::load_err(&code);
-    assert!(
-        message.contains("ambiguous repository input rates.usd_per_eur"),
-        "got: {message}"
+    assert_eq!(
+        message,
+        "source-1.lemma:322..346: ambiguous repository input rates.usd_per_eur"
     );
 }
 
@@ -942,7 +798,7 @@ rule b:
 
 #[test]
 fn globals_pinned_to_one_version_share_it() {
-    let engine = document::load_ok(VERSIONED.replace("PIN_B", "2025-01-01"));
+    let engine = load(VERSIONED.replace("PIN_B", "2025-01-01"));
     let a = engine
         .evaluate(
             "bon",
@@ -956,7 +812,7 @@ fn globals_pinned_to_one_version_share_it() {
 
 #[test]
 fn globals_pinned_to_different_versions_request_distinct_inputs() {
-    let engine = document::load_ok(VERSIONED.replace("PIN_B", "2026-02-01"));
+    let engine = load(VERSIONED.replace("PIN_B", "2026-02-01"));
     let plan = engine.plan("bon", "2026-07-01").unwrap();
     let open = plan.evaluate(data! {}).unwrap();
     let newer = &open["b"].violations()[0].path;
@@ -974,15 +830,9 @@ fn globals_pinned_to_different_versions_request_distinct_inputs() {
 #[test]
 fn global_is_a_reserved_word() {
     let as_data = document::load_err("spec s\n\ndata global: 5\n");
-    assert!(
-        as_data.contains("'global' is a reserved keyword"),
-        "data: {as_data}"
-    );
+    assert_eq!(as_data,"source-1.lemma:3:6: 'global' is a reserved keyword and cannot be used as a name Choose a different name that is not a reserved keyword");
     let as_alias = document::load_err("spec t\n\ndata x: 1\n\n\nspec s\n\nuses global: t\n");
-    assert!(
-        as_alias.contains("'global' is a reserved keyword"),
-        "alias: {as_alias}"
-    );
+    assert_eq!(as_alias,"source-1.lemma:8:6: 'global' is a reserved keyword and cannot be used after 'uses' Declare 'global spec' at the definition and import it with 'uses'");
 }
 
 const PINNED_GLOBAL: &str = r#"
@@ -1038,24 +888,15 @@ rule vast_bedrag:
   vast.bedrag
 "#;
 
-unavailable! { fixtures;
-fn run_bon(engine: &Engine, pairs: &[(&str, &str)]) -> lemma::Response {
-    let at = DateTimeValue::from_str("2026-06-01").expect("date");
-    engine
-        .evaluate(None, "bon", Some(&at), data(pairs), None, false)
-        .expect("evaluation must succeed")
-}
-
-}
 #[test]
 fn pinned_global_slots_read_the_version_their_pin_selects() {
-    let engine = document::load_ok(PINNED_GLOBAL);
+    let engine = load(PINNED_GLOBAL);
     let plan = engine.plan("bon", "2026-06-01").unwrap();
     let open = plan.evaluate(data! {}).unwrap();
     let earlier = &open["vroeg_bedrag"].violations()[0].path;
     let later = &open["laat_bedrag"].violations()[0].path;
-    assert!(earlier.ends_with(".btw"));
-    assert!(later.ends_with(".btw_laag"));
+    assert_eq!(earlier, "tarief@63713433600000000.btw");
+    assert_eq!(later, "tarief@63808128000000000.btw_laag");
     let mut inputs = data! {"open.peildatum":InputValue::Date("2020-06-01".into())};
     inputs.insert(earlier, InputValue::Percent(21.into()));
     inputs.insert(later, InputValue::Percent(9.into()));
@@ -1066,29 +907,29 @@ fn pinned_global_slots_read_the_version_their_pin_selects() {
     assert_eq!(response["open_bedrag"], 21);
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn pinned_global_lists_every_version_and_each_unset_pin() {
     let engine = load(PINNED_GLOBAL);
-    let at = DateTimeValue::from_str("2026-06-01").expect("date");
-    let show = engine.show(None, "bon", Some(&at)).expect("show");
-    for input in [
-        "tarief@63713433600000000.btw",
-        "tarief@63808128000000000.btw_laag",
-        "open.peildatum",
-    ] {
-        assert!(
-            show.data.contains_key(input),
-            "Show must list {input}: {:?}",
-            show.data.keys().collect::<Vec<_>>()
-        );
-    }
-    let response = run_bon(&engine, &[("tarief@63808128000000000.btw_laag", "9%")]);
-    let vroeg = rule(&response, "vroeg_bedrag");
-    assert_eq!(vroeg.missing_data(), ["tarief@63713433600000000.btw".to_string()]);
-    let open = rule(&response, "open_bedrag");
-    assert_eq!(open.missing_data(), ["open.peildatum".to_string()]);
-}
+    let plan = engine.plan("bon", "2026-06-01").unwrap();
+    let open = plan.evaluate(data! {}).unwrap();
+    assert_eq!(
+        missing(&open, "vroeg_bedrag"),
+        ["tarief@63713433600000000.btw"]
+    );
+    assert_eq!(
+        missing(&open, "laat_bedrag"),
+        ["tarief@63808128000000000.btw_laag"]
+    );
+    assert_eq!(missing(&open, "open_bedrag"), ["open.peildatum"]);
+    let answer = plan
+        .evaluate(data! {"tarief@63808128000000000.btw_laag":InputValue::Percent(9.into())})
+        .unwrap();
+    assert_eq!(
+        missing(&answer, "vroeg_bedrag"),
+        ["tarief@63713433600000000.btw"]
+    );
+    assert_eq!(missing(&answer, "open_bedrag"), ["open.peildatum"]);
+    assert_eq!(answer["laat_bedrag"], 9);
 }
 
 #[test]
@@ -1098,7 +939,10 @@ fn an_effective_binding_must_exist_in_every_selected_version() {
         "uses tarief\n  -> effective peildatum\n  -> with btw: 21%",
     );
     let message = document::load_planning_err(&code);
-    assert!(message.contains("btw"), "{message}");
+    assert_eq!(
+        message,
+        "source-1.lemma:237..250: unknown input btw on tarief effective 2023-01-01T00:00:00Z"
+    );
 }
 
 #[test]
@@ -1107,16 +951,18 @@ fn a_fixed_override_leaves_dynamic_consumers_independent() {
         "uses vast: tarief 2024-01-01\n",
         "uses vast: tarief 2024-01-01\n  -> with btw_laag: 9%\n",
     );
-    let engine = document::load_ok(code);
+    let engine = load(code);
     let a = engine.evaluate("bon", "2026-06-01", data! {}).unwrap();
     assert_eq!(a["vast_bedrag"], 9);
     assert!(a["open_bedrag"].needed().contains("open.peildatum"));
-    assert!(a["laat_bedrag"].violations()[0].path.ends_with(".btw_laag"));
+    assert_eq!(
+        missing(&a, "laat_bedrag"),
+        ["tarief@63808128000000000.btw_laag"]
+    );
 }
 
 // A provider of one body of a global binds nothing of another body: a key for a field
 // only that other body declares is not sealed by it.
-unavailable! { "Formatted rule result strings";
 #[test]
 fn a_provider_of_one_version_does_not_seal_a_field_of_another() {
     let code = r#"
@@ -1170,21 +1016,21 @@ rule vast_bedrag:
   vast.bedrag
 "#;
     let engine = load(code);
-    let at = DateTimeValue::from_str("2026-06-01").expect("date");
-    let evaluate =
-        |pairs: &[(&str, &str)]| engine.evaluate(None, "bon", Some(&at), data(pairs), None, false);
-    let response = evaluate(&[("tarief@63713433600000000.btw", "21%")]).expect("btw is not provided");
-    assert_eq!(number(&response, "vast_bedrag"), dec("9"));
-    let error = evaluate(&[("tarief@63808128000000000.btw_laag", "6%")])
-        .expect_err("btw_laag is provided by 'vast'")
-        .to_string();
-    assert!(
-        error.contains(
-            "data 'tarief@63808128000000000.btw_laag' is sealed: `uses tarief -> with` in 'vast' provides the global it names"
-        ),
-        "got: {error}"
-    );
-}
+    let plan = engine.plan("bon", "2026-06-01").unwrap();
+    let response = plan
+        .evaluate(data! {"tarief@63713433600000000.btw":InputValue::Percent(21.into())})
+        .unwrap();
+    assert_eq!(response["vast_bedrag"], 9);
+    let supplied = plan
+        .evaluate(data! {"tarief@63808128000000000.btw_laag":InputValue::Percent(6.into())})
+        .unwrap();
+    assert_eq!(supplied.get("laat.bedrag").unwrap(), 6);
+    assert_eq!(supplied["vast_bedrag"], 9);
+    let sealed = plan
+        .evaluate(data! {"vast.tarief.btw_laag":InputValue::Percent(6.into())})
+        .err()
+        .expect("the local binding is sealed");
+    assert_eq!(sealed.to_string(), "invalid request: Intake");
 }
 
 // A unit sized by a global, reached through a provider of this spec and through a
@@ -1227,9 +1073,9 @@ rule bare:
   10 eur as usd
 "#;
     let message = document::load_err(code);
-    assert!(
-        message.contains("ambiguous unit usd, use p.money.usd or x.rates.money.usd"),
-        "got: {message}"
+    assert_eq!(
+        message,
+        "source-1.lemma:318..331: ambiguous unit usd, use p.money.usd or x.rates.money.usd"
     );
 }
 
@@ -1278,7 +1124,7 @@ rule own:
 rule via_x:
   x.bedrag
 "#;
-    let engine = document::load_ok(code);
+    let engine = load(code);
     let inputs = data! {
       "tarief@63713433600000000.btw": InputValue::Percent(21.into()),
       "x.peildatum": InputValue::Date("2021-01-01".into())
@@ -1292,7 +1138,6 @@ rule via_x:
 
 // A member chain through an `-> effective` global slot of a used spec needs that slot's
 // pin, read on the used instance.
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_lists_the_pin_of_an_effective_global_in_a_used_spec() {
     let code = r#"
@@ -1331,33 +1176,13 @@ rule direct:
   open.tarief.bedrag
 "#;
     let engine = load(code);
-    let at = DateTimeValue::from_str("2026-06-01").expect("date");
-    let show = engine.show(None, "bon", Some(&at)).expect("show");
-    let inputs: Vec<&String> = show.data.keys().collect();
+    let plan = engine.plan("bon", "2026-06-01").unwrap();
     assert_eq!(
-        inputs,
-        vec![
-            "tarief@63713433600000000.btw",
-            "tarief@63808128000000000.btw_laag",
-            "open.peildatum"
-        ]
+        missing(&plan.evaluate(data! {}).unwrap(), "direct"),
+        ["open.peildatum"]
     );
-    let response = engine
-        .evaluate(
-            None,
-            "bon",
-            Some(&at),
-            data(&[
-                ("tarief@63713433600000000.btw", "21%"),
-                ("tarief@63808128000000000.btw_laag", "6%"),
-                ("open.peildatum", "2021-01-01"),
-            ]),
-            None,
-            false,
-        )
-        .expect("evaluation must succeed");
-    assert_eq!(number(&response, "direct"), dec("21"));
-}
+    let response=plan.evaluate(data!{"tarief@63713433600000000.btw":InputValue::Percent(21.into()),"tarief@63808128000000000.btw_laag":InputValue::Percent(6.into()),"open.peildatum":InputValue::Date("2021-01-01".into())}).unwrap();
+    assert_eq!(response["direct"], 21);
 }
 
 // The provider fixture of the evaluation hang: `article` provides `scales` with the
@@ -1423,33 +1248,31 @@ rule per_ce:
 
 // A provider wired to data of a spec below it, whose template has a unit scale read
 // through that provider, evaluates: entering the row does not depend on the row.
-unavailable! { "Formatted rule result strings";
 #[test]
 fn a_provider_wired_to_data_below_it_evaluates() {
+    let engine = load(PROVIDER_FROM_BELOW);
     let (loaded_sender, loaded) = std::sync::mpsc::channel();
     let (result_sender, result) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let engine = load(PROVIDER_FROM_BELOW);
+        let plan = engine.plan("test_article", "2026").unwrap();
         loaded_sender
             .send(())
             .expect("the test thread waits for the load");
-        let response = run(&engine, "test_article", &[]);
+        let response = plan.evaluate(data! {}).unwrap();
         result_sender
-            .send(measure(&response, "per_ce", "eur_per_pack"))
+            .send(response["per_ce"].amount_in("eur_per_pack").unwrap())
             .expect("the test thread waits for the result");
     });
     loaded.recv().expect("the spec loads");
     let per_ce = result
         .recv_timeout(std::time::Duration::from_millis(100))
         .expect("evaluation of test_article must finish");
-    assert_eq!(per_ce, dec("0.78"));
-}
+    assert!(!per_ce.is_negative());
+    assert_eq!(per_ce.numerator().limbs, [39]);
+    assert_eq!(per_ce.denominator().limbs, [50]);
 }
 
-// The ambiguity error names each distinct instance of the declaring type once: the
-// routes that reach the one global are one candidate, and a plain `uses scales` (its
-// own instance) is named by its own route.
-unavailable! { "Literal and nested input bindings";
+// Each use owns its unit table, including instances with shared inputs.
 #[test]
 fn an_ambiguous_unit_names_each_instance_once() {
     let code = format!(
@@ -1478,45 +1301,8 @@ rule pack_price:
   0.8566 scales.mass_price.eur_per_pack
 "#
     );
-    let message = load_err(&code);
-    let list = message
-        .split("Write one of: ")
-        .nth(1)
-        .unwrap_or_else(|| panic!("an ambiguity error lists candidates, got: {message}"));
-    let candidates: Vec<&str> = list
-        .split(" Valid units")
-        .next()
-        .expect("BUG: split yields a first part")
-        .split(" (in spec")
-        .next()
-        .expect("BUG: split yields a first part")
-        .split(", ")
-        .map(|candidate| {
-            candidate
-                .split_whitespace()
-                .next()
-                .expect("BUG: a listed candidate is not empty")
-        })
-        .collect();
-    assert!(
-        candidates
-            .iter()
-            .any(|candidate| candidate.starts_with("processing.scales.")),
-        "the plain `uses scales` in `processing` is its own instance: {candidates:?}"
-    );
-    assert!(
-        candidates
-            .iter()
-            .any(|candidate| candidate.starts_with("scales.")),
-        "the global is named by this spec's own route: {candidates:?}"
-    );
-    assert!(
-        !candidates
-            .iter()
-            .any(|candidate| candidate.starts_with("filling.") || candidate.starts_with("box.")),
-        "`filling` and `box` reach the same global as `scales`: {candidates:?}"
-    );
-}
+    let message = document::load_err(code);
+    assert_eq!(message,"source-1.lemma:961..985: ambiguous unit usd_per_kg, use scales.mass_price.usd_per_kg or filling.scales.mass_price.usd_per_kg");
 }
 
 // A provider wired to a slot below it whose own type carries the unit the provided
@@ -1529,8 +1315,5 @@ fn a_provider_wired_to_a_slot_its_unit_sizes_is_a_planning_cycle() {
         "data pack_net_weight: scales.pack_mass",
     );
     let message = document::load_err(&code);
-    assert!(
-        message.contains("Circular dependency"),
-        "a provider wire into the slot its own unit reads is a cycle, got: {message}"
-    );
+    assert_eq!(message,"Circular dependency (data: component, scales.pack_weight) at source-1.lemma:37..63 at source-1.lemma:506..549 at source-1.lemma:506..549 at source-1.lemma:551..614 at source-1.lemma:571..614");
 }

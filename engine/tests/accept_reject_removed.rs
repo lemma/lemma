@@ -1,60 +1,49 @@
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, ErrorKind};
-}
-unavailable! { "Aggregate document validation diagnostics";
+#[path = "support/document.rs"]
+pub mod document;
+use lemma_engine::Engine;
 #[test]
 fn accept_and_reject_are_not_boolean_data_literals() {
     for keyword in ["accept", "reject"] {
         let code = format!("spec test\ndata flag: {keyword}");
-        let mut engine = Engine::new();
-        let err = engine
-            .load([(lemma::SourceType::Volatile, code)])
-            .expect_err("must not load");
-        assert_eq!(err.errors.len(), 1);
-        let e = &err.errors[0];
-        assert_eq!(e.kind(), ErrorKind::Validation);
-        let msg = e.to_string();
-        assert!(
-            msg.contains(keyword) && msg.contains("Unknown parent"),
-            "'{keyword}' must fail as unknown type parent, not boolean literal; got: {msg}"
-        );
+        let err =
+            document::plan_all(&mut Engine::new(), code.as_str()).expect_err("unknown identifier");
+        let lemma_engine::Error::Source { at, message } = err else {
+            panic!("{err:?}")
+        };
+        assert_eq!(message, format!("unknown type {keyword}"));
+        assert_eq!(&code[at.start..at.end], format!("data flag: {keyword}"));
     }
 }
-}
 
-unavailable! { "Aggregate document validation diagnostics";
 #[test]
 fn accept_and_reject_are_not_boolean_rule_literals() {
     for keyword in ["accept", "reject"] {
         let code = format!("spec test\nrule r: {keyword}");
-        let mut engine = Engine::new();
-        let err = engine
-            .load([(lemma::SourceType::Volatile, code)])
-            .expect_err("must not load");
-        assert_eq!(err.errors.len(), 1);
-        let e = &err.errors[0];
-        assert_eq!(e.kind(), ErrorKind::Validation);
-        let msg = e.to_string();
-        assert!(
-            msg.contains(keyword) && msg.contains("not found"),
-            "'{keyword}' must fail as missing reference, not boolean literal; got: {msg}"
-        );
+        let err =
+            document::plan_all(&mut Engine::new(), code.as_str()).expect_err("unknown identifier");
+        let lemma_engine::Error::Source { at, message } = err else {
+            panic!("{err:?}")
+        };
+        assert_eq!(message, format!("test lacks {keyword} required by test"));
+        assert_eq!(&code[at.start..at.end], keyword);
     }
-}
 }
 
 #[test]
 fn accept_and_reject_are_ordinary_identifiers() {
     let mut engine = lemma_engine::Engine::new();
-    engine.load(r#"
+    engine
+        .load(
+            r#"
 spec test
 data accept: number
 rule reject: accept
-"#).expect("accept/reject as identifiers must load");
-    let response = engine.evaluate("test","2026",lemma_engine::data!{"accept":1}).expect("evaluate");
+"#,
+        )
+        .expect("accept/reject as identifiers must load");
+    let response = engine
+        .evaluate("test", "2026", lemma_engine::data! {"accept":1})
+        .expect("evaluate");
     assert!(response["reject"].violations().is_empty());
-    assert_eq!(response["reject"],1);
+    assert_eq!(response["reject"], 1);
 }

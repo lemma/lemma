@@ -1587,7 +1587,7 @@ fn layer_counts(
     row: &[Vec<(usize, Cnt)>],
 ) -> Vec<Cnt> {
     let none: Vec<Cnt> = Vec::new();
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(r.keys.len());
     let mut i = 0;
     while i < r.keys.len() {
         let k = r.keys[i];
@@ -1651,9 +1651,10 @@ fn level(r: Round, prev: &[Vec<(usize, Cnt)>], first: bool) -> Table {
             take_rank(&mut row, prev, r.keys, rank);
         }
         let (mut more, mut layer) = next_layer(r.keys, rank, 0, true);
+        // The preceding row is fixed for the rank. Only lower-layer counts change here.
+        let row_t = table_of(r.keys, &row, n);
         while more {
             let low_t = table_of(r.keys, &low, n);
-            let row_t = table_of(r.keys, &row, n);
             let vals = layer_counts(r, q, layer, &low_t, &row_t);
             put_layer(&mut low, &mut cur, &vals, r.keys, rank, layer);
             let (m, y) = next_layer(r.keys, rank, layer, false);
@@ -2702,7 +2703,7 @@ pub(crate) fn given_reads(
 fn unit_span_fails(ctx: Ctx, d: usize, i: usize) -> bool {
     let mut fails = false;
     let m = &ctx.program.definitions[d].members[i];
-    if is_first_member(ctx.program, d, i) {
+    if ctx.is_first_member(d, m.label, i) {
         if let Some(dim) = amount_dimension(&m.ty) {
             let u = unit_vectors(ctx, d, m.label, dim);
             fails = !member_room(&u.vectors, &u.target);

@@ -1,182 +1,216 @@
 [
   {
-    "kind": "parsing",
-    "message": "unexpected token",
-    "related_data": null,
-    "spec": null,
-    "related_spec": null,
-    "source": { "attribute": "sample.lemma", "line": 3, "column": 5, "length": 4 },
-    "suggestion": null,
-    "repository": null,
-    "registry_kind": null,
-    "request_kind": null,
-    "limit_name": null,
-    "limit_value": null,
-    "actual_value": null
-  },
-  {
-    "kind": "validation",
-    "message": "'x' is not defined",
-    "related_data": "x",
-    "spec": "sample",
-    "related_spec": null,
-    "source": { "attribute": "sample.lemma", "line": 4, "column": 8, "length": 1 },
-    "suggestion": null,
-    "repository": null,
-    "registry_kind": null,
-    "request_kind": null,
-    "limit_name": null,
-    "limit_value": null,
-    "actual_value": null
-  },
-  {
-    "kind": "registry",
-    "message": "spec not found in registry",
-    "related_data": null,
-    "spec": null,
-    "related_spec": null,
-    "source": { "attribute": "sample.lemma", "line": 2, "column": 7, "length": 13 },
-    "suggestion": null,
-    "repository": "@iso/missing",
-    "registry_kind": "not_found",
-    "request_kind": null,
-    "limit_name": null,
-    "limit_value": null,
-    "actual_value": null
-  },
-  {
-    "kind": "registry",
-    "message": "not authorized to fetch this repository",
-    "related_data": null,
-    "spec": null,
-    "related_spec": null,
-    "source": { "attribute": "sample.lemma", "line": 2, "column": 7, "length": 13 },
-    "suggestion": null,
-    "repository": "@acme/private",
-    "registry_kind": "unauthorized",
-    "request_kind": null,
-    "limit_name": null,
-    "limit_value": null,
-    "actual_value": null
-  },
-  {
-    "kind": "registry",
-    "message": "DNS resolution failed",
-    "related_data": null,
-    "spec": null,
-    "related_spec": null,
-    "source": { "attribute": "sample.lemma", "line": 2, "column": 7, "length": 13 },
-    "suggestion": null,
-    "repository": "@acme/pricing",
-    "registry_kind": "network_error",
-    "request_kind": null,
-    "limit_name": null,
-    "limit_value": null,
-    "actual_value": null
-  },
-  {
-    "kind": "registry",
-    "message": "registry returned HTTP 500",
-    "related_data": null,
-    "spec": null,
-    "related_spec": null,
-    "source": { "attribute": "sample.lemma", "line": 2, "column": 7, "length": 13 },
-    "suggestion": null,
-    "repository": "@acme/pricing",
-    "registry_kind": "server_error",
-    "request_kind": null,
-    "limit_name": null,
-    "limit_value": null,
-    "actual_value": null
-  },
-  {
-    "kind": "registry",
-    "message": "malformed response body",
-    "related_data": null,
-    "spec": null,
-    "related_spec": null,
-    "source": { "attribute": "sample.lemma", "line": 2, "column": 7, "length": 13 },
-    "suggestion": null,
-    "repository": "@acme/pricing",
-    "registry_kind": "other",
-    "request_kind": null,
-    "limit_name": null,
-    "limit_value": null,
-    "actual_value": null
-  },
-  {
-    "kind": "missing_repository",
-    "message": "@iso/countries is not loaded in this workspace",
-    "related_data": null,
-    "spec": "sample",
-    "related_spec": null,
-    "source": null,
-    "suggestion": "load the dependency first",
-    "repository": "@iso/countries",
-    "registry_kind": null,
-    "request_kind": null,
-    "limit_name": null,
-    "limit_value": null,
-    "actual_value": null
-  },
-  {
-    "kind": "request",
-    "message": "spec 'absent' has no version effective at the requested time",
-    "related_data": null,
-    "spec": null,
-    "related_spec": null,
-    "source": null,
-    "suggestion": null,
-    "repository": null,
-    "registry_kind": null,
-    "request_kind": "spec_not_found",
-    "limit_name": null,
-    "limit_value": null,
-    "actual_value": null
-  },
-  {
-    "kind": "request",
-    "message": "rule 'total' not found",
-    "related_data": null,
-    "spec": "sample",
-    "related_spec": null,
-    "source": null,
-    "suggestion": null,
-    "repository": null,
-    "registry_kind": null,
-    "request_kind": "rule_not_found",
-    "limit_name": null,
-    "limit_value": null,
-    "actual_value": null
-  },
-  {
-    "kind": "request",
-    "message": "decimal values must be passed as strings",
-    "related_data": null,
-    "spec": null,
-    "related_spec": null,
-    "source": null,
-    "suggestion": null,
-    "repository": null,
-    "registry_kind": null,
-    "request_kind": "invalid_request",
-    "limit_name": null,
-    "limit_value": null,
-    "actual_value": null
-  },
-  {
-    "kind": "resource_limit",
-    "message": "max_source_size_bytes (limit: 100, actual: 512)",
-    "related_data": null,
-    "spec": null,
-    "related_spec": null,
-    "source": null,
-    "suggestion": "split the source into smaller files",
-    "repository": null,
-    "registry_kind": null,
-    "request_kind": null,
+    "suggestion": "Reduce source size or split into multiple specs",
     "limit_name": "max_source_size_bytes",
-    "limit_value": "100",
-    "actual_value": "512"
+    "limit_value": "50 bytes (0 MB)",
+    "actual_value": "340 bytes (0.00 MB)",
+    "kind": "resource_limit",
+    "message": "max_source_size_bytes (limit: 50 bytes (0 MB), actual: 340 bytes (0.00 MB)) Reduce source size or split into multiple specs"
+  },
+  {
+    "source": {
+      "file": "second.lemma",
+      "start": 1,
+      "end": 23
+    },
+    "first": {
+      "file": "sample.lemma",
+      "start": 1,
+      "end": 23
+    },
+    "kind": "duplicate_spec",
+    "message": "duplicate declaration at sample.lemma:1 and second.lemma:1"
+  },
+  {
+    "source": {
+      "attribute": "malformed.lemma",
+      "line": 2,
+      "column": 9,
+      "start": 15,
+      "length": 0
+    },
+    "kind": "parsing",
+    "message": "malformed.lemma:2:9: Expected a value (number, text, boolean, date, etc.), found ''"
+  },
+  {
+    "path": "amount",
+    "request_kind": "invalid_value",
+    "kind": "request",
+    "message": "invalid input at amount: expected number"
+  },
+  {
+    "suggestion": "amount",
+    "path": "amont",
+    "request_kind": "invalid_path",
+    "kind": "request",
+    "message": "unknown input path amont. Did you mean `amount`?"
+  },
+  {
+    "request_kind": "spec_not_found",
+    "repository": null,
+    "spec": "order",
+    "kind": "request",
+    "message": "unknown spec order"
+  },
+  {
+    "kind": "admission",
+    "message": "artifact exceeds host limits"
+  },
+  {
+    "source": {
+      "file": "order.lemma",
+      "start": 16,
+      "end": 40
+    },
+    "kind": "validation",
+    "message": "order.lemma:16..40: Unknown rule total"
+  },
+  {
+    "source": {
+      "file": "order.lemma",
+      "start": 16,
+      "end": 40
+    },
+    "repository": "@iso/countries",
+    "spec": "alpha2",
+    "kind": "missing_repository",
+    "message": "order.lemma:16..40: Repository not loaded"
+  },
+  {
+    "sources": [
+      {
+        "file": "order.lemma",
+        "start": 21,
+        "end": 32
+      },
+      {
+        "file": "order.lemma",
+        "start": 21,
+        "end": 26
+      },
+      {
+        "file": "order.lemma",
+        "start": 45,
+        "end": 52
+      },
+      {
+        "file": "order.lemma",
+        "start": 45,
+        "end": 48
+      }
+    ],
+    "rules": [
+      "tax",
+      "total"
+    ],
+    "data": [],
+    "kind": "cycle",
+    "message": "Circular dependency (rules: tax, total) at order.lemma:21..32 at order.lemma:21..26 at order.lemma:45..52 at order.lemma:45..48"
+  },
+  {
+    "errors": [
+      {
+        "path": "rate",
+        "request_kind": "invalid_path",
+        "kind": "request",
+        "message": "unknown input path rate"
+      },
+      {
+        "path": "tax",
+        "request_kind": "invalid_path",
+        "kind": "request",
+        "message": "unknown input path tax"
+      }
+    ],
+    "kind": "multiple",
+    "message": "unknown input path rate\nunknown input path tax"
+  },
+  {
+    "source": {
+      "file": "order.lemma",
+      "start": 16,
+      "end": 40
+    },
+    "repository": "@iso/countries",
+    "registry_kind": "unauthorized",
+    "kind": "registry",
+    "message": "order.lemma:16..40: Could not load @iso/countries: Unauthorized"
+  },
+  {
+    "source": {
+      "file": "order.lemma",
+      "start": 16,
+      "end": 40
+    },
+    "repository": "@iso/countries",
+    "registry_kind": "not_found",
+    "kind": "registry",
+    "message": "order.lemma:16..40: Could not load @iso/countries: NotFound"
+  },
+  {
+    "source": {
+      "file": "order.lemma",
+      "start": 16,
+      "end": 40
+    },
+    "repository": "@iso/countries",
+    "registry_kind": "network_error",
+    "kind": "registry",
+    "message": "order.lemma:16..40: Could not load @iso/countries: NetworkError"
+  },
+  {
+    "source": {
+      "file": "order.lemma",
+      "start": 16,
+      "end": 40
+    },
+    "repository": "@iso/countries",
+    "registry_kind": "server_error",
+    "kind": "registry",
+    "message": "order.lemma:16..40: Could not load @iso/countries: ServerError"
+  },
+  {
+    "source": {
+      "file": "order.lemma",
+      "start": 16,
+      "end": 40
+    },
+    "repository": "@iso/countries",
+    "registry_kind": "other",
+    "kind": "registry",
+    "message": "order.lemma:16..40: Could not load @iso/countries: Other"
+  },
+  {
+    "request_kind": "selection",
+    "kind": "request",
+    "message": "invalid request: Selection"
+  },
+  {
+    "request_kind": "too_large",
+    "kind": "request",
+    "message": "invalid request: TooLarge"
+  },
+  {
+    "request_kind": "invalid_path",
+    "index": 1,
+    "kind": "request",
+    "message": "invalid request: InvalidPath(1)"
+  },
+  {
+    "request_kind": "invalid_value",
+    "index": 2,
+    "kind": "request",
+    "message": "invalid request: InvalidValue(2)"
+  },
+  {
+    "request_kind": "duplicate_key",
+    "index": 3,
+    "kind": "request",
+    "message": "invalid request: DuplicateKey(3)"
+  },
+  {
+    "request_kind": "intake",
+    "kind": "request",
+    "message": "invalid request: Intake"
   }
 ]

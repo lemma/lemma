@@ -1,56 +1,33 @@
-//! Show.rules is this spec's local catalog. Reachable imports are not catalog keys;
-//! branch Rule leaves may still name them.
+#[path = "support/document.rs"]
+pub mod document;
 
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::RulePath;
-use lemma::{DateTimeValue, Engine, ShowExpression, SourceType};
-use std::path::PathBuf;
-use std::sync::Arc;
-
-fn dep_input_keys(deps: &[RulePath]) -> Vec<String> {
-    deps.iter().map(RulePath::input_key).collect()
-}
-
-fn engine(code: &str) -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            SourceType::Path(Arc::new(PathBuf::from("show_graph.lemma"))),
-            code.to_string(),
-        )])
-        .expect("load");
-    engine
-}
-}
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_rule_default_only_has_one_branch_without_condition() {
-    let engine = engine(
+    let plan = document::load_ok(
         r#"
         spec g
         rule r: 1
         "#,
+    )
+    .plan("g", "2026")
+    .unwrap();
+    let rules = &plan.show().declaration.rules;
+    assert_eq!(
+        rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["r"]
     );
-    let show = engine.show(None, "g", None).expect("show");
-    let rule = show.rules.get("r").expect("r");
-    assert!(rule.path.is_empty());
-    assert_eq!(rule.branches.len(), 1);
-    assert!(rule.branches[0].condition.is_none());
+    assert_eq!(plan.depends_on("r"), Some(vec![]));
+    assert!(rules[0].unless_clauses.is_empty());
     assert!(matches!(
-        rule.branches[0].result,
-        ShowExpression::Literal(_)
+        rules[0].expression.root_kind(),
+        lemma_engine::parsing::ExpressionKind::Literal(_)
     ));
-    assert!(rule.depends_on_rules.is_empty());
-}
+    assert_eq!(rules[0].expression.to_string(), "1");
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_rule_unless_order_and_rule_leaf_in_depends_on_rules() {
-    let engine = engine(
+    let plan = document::load_ok(
         r#"
         spec g
         data is_vip: boolean
@@ -61,34 +38,36 @@ fn show_rule_unless_order_and_rule_leaf_in_depends_on_rules() {
           unless is_vip then vip_rate
           unless quantity >= 50 then bulk_rate
         "#,
-    );
-    let show = engine.show(None, "g", None).expect("show");
-    let discount = show.rules.get("discount").expect("discount");
-    assert_eq!(discount.branches.len(), 3);
-    assert!(discount.branches[0].condition.is_none());
-    assert!(discount.branches[1].condition.is_some());
-    assert!(discount.branches[2].condition.is_some());
-    assert!(matches!(
-        discount.branches[1].result,
-        ShowExpression::Rule { ref name } if name == "vip_rate"
-    ));
-    assert!(matches!(
-        discount.branches[2].result,
-        ShowExpression::Rule { ref name } if name == "bulk_rate"
-    ));
+    )
+    .plan("g", "2026")
+    .unwrap();
+    let rules = &plan.show().declaration.rules;
     assert_eq!(
-        dep_input_keys(&discount.depends_on_rules),
-        vec!["bulk_rate".to_string(), "vip_rate".to_string()]
+        rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["vip_rate", "bulk_rate", "discount"]
     );
-    assert!(show.rules.contains_key("vip_rate"));
-    assert!(show.rules.contains_key("bulk_rate"));
-}
+    assert_eq!(
+        plan.depends_on("discount"),
+        Some(vec!["bulk_rate", "vip_rate"])
+    );
+    let discount = &rules[2];
+    assert_eq!(discount.expression.to_string(), "0%");
+    assert_eq!(
+        discount
+            .unless_clauses
+            .iter()
+            .map(|branch| (branch.condition.to_string(), branch.result.to_string()))
+            .collect::<Vec<_>>(),
+        [
+            ("is_vip".to_string(), "vip_rate".to_string()),
+            ("quantity >= 50".to_string(), "bulk_rate".to_string())
+        ]
+    );
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_local_rule_target_via_with_binding_in_depends_on_rules() {
-    let engine = engine(
+    let plan = document::load_ok(
         r#"
         spec inner
         data slot: number
@@ -99,50 +78,53 @@ fn show_local_rule_target_via_with_binding_in_depends_on_rules() {
         rule computed: 1
         rule r: i.slot
         "#,
-    );
-    let show = engine.show(None, "outer", None).expect("show");
-    let r = show.rules.get("r").expect("r");
+    )
+    .plan("outer", "2026")
+    .unwrap();
+    let rules = &plan.show().declaration.rules;
     assert_eq!(
-        dep_input_keys(&r.depends_on_rules),
-        vec!["computed".to_string()]
+        rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["computed", "r"]
     );
-    assert_eq!(r.lemma_type.name(), "slot");
-    assert!(matches!(
-        &r.branches[0].result,
-        ShowExpression::Data { name } if name == "i.slot"
-    ));
-}
+    assert_eq!(plan.depends_on("r"), Some(vec!["computed"]));
+    assert_eq!(rules[1].expression.to_string(), "i.slot");
+    for name in ["computed", "r"] {
+        assert_eq!(
+            plan.primitive(name),
+            Some(lemma_engine::parsing::PrimitiveKind::Number)
+        );
+    }
 }
 
-// After `+ 0` identity elim, bare `rule out: helper` must still plan with
-// matching validation vs normalize types (no named-leaf stamp leak).
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn identity_elim_plus_zero_then_bare_rule_passthrough_plans() {
-    let engine = engine(
+    let plan = document::load_ok(
         r#"
         spec s
         data money: number
         rule helper: money + 0
         rule out: helper
         "#,
-    );
-    let show = engine.show(None, "s", None).expect("show");
+    )
+    .plan("s", "2026")
+    .unwrap();
+    let rules = &plan.show().declaration.rules;
     assert_eq!(
-        show.rules.get("helper").expect("helper").lemma_type.name(),
-        "number"
+        rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["helper", "out"]
     );
-    assert_eq!(
-        show.rules.get("out").expect("out").lemma_type.name(),
-        "number"
-    );
-}
+    assert_eq!(plan.depends_on("out"), Some(vec!["helper"]));
+    for name in ["helper", "out"] {
+        assert_eq!(
+            plan.primitive(name),
+            Some(lemma_engine::parsing::PrimitiveKind::Number)
+        );
+    }
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_catalog_omits_imported_rules_keeps_branch_leaf() {
-    let engine = engine(
+    let plan = document::load_ok(
         r#"
         spec inner
         rule helper: 1
@@ -152,28 +134,21 @@ fn show_catalog_omits_imported_rules_keeps_branch_leaf() {
         uses i: inner
         rule r: i.helper
         "#,
-    );
-    let show = engine.show(None, "outer", None).expect("show");
+    )
+    .plan("outer", "2026")
+    .unwrap();
+    let rules = &plan.show().declaration.rules;
     assert_eq!(
-        show.rules.keys().cloned().collect::<Vec<_>>(),
-        vec!["r".to_string()]
+        rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["r"]
     );
-    assert!(!show.rules.contains_key("i.helper"));
-    assert!(!show.rules.contains_key("i.other"));
-    assert!(!show.rules.contains_key("helper"));
-    let r = show.rules.get("r").expect("r");
-    assert!(r.depends_on_rules.is_empty());
-    assert!(matches!(
-        &r.branches[0].result,
-        ShowExpression::Rule { name } if name == "i.helper"
-    ));
-}
+    assert_eq!(plan.depends_on("r"), Some(vec![]));
+    assert_eq!(rules[0].expression.to_string(), "i.helper");
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_two_level_import_not_in_parent_catalog() {
-    let engine = engine(
+    let plan = document::load_ok(
         r#"
         spec leaf
         rule target: 1
@@ -187,28 +162,21 @@ fn show_two_level_import_not_in_parent_catalog() {
         uses a: mid
         rule r: a.pass
         "#,
-    );
-    let show = engine.show(None, "outer", None).expect("show");
+    )
+    .plan("outer", "2026")
+    .unwrap();
+    let rules = &plan.show().declaration.rules;
     assert_eq!(
-        show.rules.keys().cloned().collect::<Vec<_>>(),
-        vec!["r".to_string()]
+        rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["r"]
     );
-    assert!(!show.rules.contains_key("a.pass"));
-    assert!(!show.rules.contains_key("a.b.target"));
-    assert!(!show.rules.contains_key("a.b.other"));
-    let r = show.rules.get("r").expect("r");
-    assert!(r.depends_on_rules.is_empty());
-    assert!(matches!(
-        &r.branches[0].result,
-        ShowExpression::Rule { name } if name == "a.pass"
-    ));
-}
+    assert_eq!(plan.depends_on("r"), Some(vec![]));
+    assert_eq!(rules[0].expression.to_string(), "a.pass");
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_two_aliases_not_catalog_keys() {
-    let engine = engine(
+    let plan = document::load_ok(
         r#"
         spec shared
         rule x: 1
@@ -219,32 +187,21 @@ fn show_two_aliases_not_catalog_keys() {
         rule left: a.x
         rule right: b.x
         "#,
+    )
+    .plan("outer", "2026")
+    .unwrap();
+    let rules = &plan.show().declaration.rules;
+    assert_eq!(
+        rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["left", "right"]
     );
-    let show = engine.show(None, "outer", None).expect("show");
-    let mut keys: Vec<_> = show.rules.keys().cloned().collect();
-    keys.sort();
-    assert_eq!(keys, vec!["left".to_string(), "right".to_string()]);
-    assert!(!show.rules.contains_key("a.x"));
-    assert!(!show.rules.contains_key("b.x"));
-    assert!(show
-        .rules
-        .get("left")
-        .expect("left")
-        .depends_on_rules
-        .is_empty());
-    assert!(show
-        .rules
-        .get("right")
-        .expect("right")
-        .depends_on_rules
-        .is_empty());
-}
+    assert_eq!(plan.depends_on("right"), Some(vec![]));
+    assert_eq!(plan.depends_on("left"), Some(vec![]));
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_with_binding_to_imported_rule_omits_import_from_catalog() {
-    let engine = engine(
+    let plan = document::load_ok(
         r#"
         spec inner
         data slot: number
@@ -260,23 +217,21 @@ fn show_with_binding_to_imported_rule_omits_import_from_catalog() {
         uses src: source_spec
         rule r: i.slot
         "#,
+    )
+    .plan("outer", "2026")
+    .unwrap();
+    let rules = &plan.show().declaration.rules;
+    assert_eq!(
+        rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["r"]
     );
-    let show = engine.show(None, "outer", None).expect("show");
-    let r = show.rules.get("r").expect("r");
-    assert!(
-        r.depends_on_rules.is_empty(),
-        "deps: {:?}",
-        dep_input_keys(&r.depends_on_rules)
-    );
-    assert!(!show.rules.contains_key("src.computed"));
-    assert!(!show.rules.contains_key("src.unused"));
-}
+    assert_eq!(plan.depends_on("r"), Some(vec![]));
+    assert_eq!(rules[0].expression.to_string(), "i.slot");
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn public_depends_on_rules_are_show_keys_rule_leaves_may_name_imports() {
-    let engine = engine(
+    let plan = document::load_ok(
         r#"
         spec inner
         rule helper: 1
@@ -287,32 +242,22 @@ fn public_depends_on_rules_are_show_keys_rule_leaves_may_name_imports() {
         rule r: vip
           unless true then i.helper
         "#,
+    )
+    .plan("outer", "2026")
+    .unwrap();
+    let rules = &plan.show().declaration.rules;
+    assert_eq!(
+        rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["vip", "r"]
     );
-    let show = engine.show(None, "outer", None).expect("show");
-    let keys: std::collections::HashSet<&str> = show.rules.keys().map(String::as_str).collect();
-    for (name, rule) in &show.rules {
-        for dep in &rule.depends_on_rules {
-            assert!(
-                keys.contains(dep.input_key().as_str()),
-                "depends_on_rules entry '{}' of '{name}' missing from Show.rules",
-                dep.input_key()
-            );
-        }
-    }
-    let r = show.rules.get("r").expect("r");
-    assert_eq!(dep_input_keys(&r.depends_on_rules), vec!["vip".to_string()]);
-    assert!(matches!(
-        &r.branches[1].result,
-        ShowExpression::Rule { name } if name == "i.helper"
-    ));
-    assert!(!keys.contains("i.helper"));
-}
+    assert_eq!(plan.depends_on("r"), Some(vec![]));
+    assert_eq!(rules[1].expression.to_string(), "vip");
+    assert_eq!(rules[1].unless_clauses[0].result.to_string(), "i.helper");
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
-fn evaluate_rejects_imported_rule_key() {
-    let engine = engine(
+fn imported_rules_are_not_selectable_as_root_rules() {
+    let plan = document::load_ok(
         r#"
         spec inner
         rule helper: 7
@@ -322,38 +267,33 @@ fn evaluate_rejects_imported_rule_key() {
         uses i: inner
         rule r: i.helper
         "#,
+    )
+    .plan("outer", "2026")
+    .unwrap();
+    let rules = &plan.show().declaration.rules;
+    assert_eq!(
+        rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["r"]
     );
-    let now = DateTimeValue::now();
-    let err = engine
-        .evaluate(
-            None,
-            "outer",
-            Some(&now),
-            IndexMap::new(),
-            Some(&["i.helper".to_string()]),
-            false,
-        )
-        .expect_err("imported rule must not be selectable on parent");
-    assert!(err.to_string().contains("i.helper"), "error: {err}");
-
-    let err = engine
-        .evaluate(
-            None,
-            "outer",
-            Some(&now),
-            IndexMap::new(),
-            Some(&["i.unused".to_string()]),
-            false,
-        )
-        .expect_err("unreferenced import name must error");
-    assert!(err.to_string().contains("i.unused"), "error: {err}");
-}
+    assert_eq!(plan.depends_on("r"), Some(vec![]));
+    assert_eq!(rules[0].expression.to_string(), "i.helper");
+    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(a["r"], 7);
+    assert_eq!(
+        a.iter()
+            .filter(|(name, _)| plan.depends_on(name).is_some())
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>(),
+        ["r"]
+    );
+    for imported in ["i.helper", "i.unused"] {
+        assert!(plan.depends_on(imported).is_none());
+    }
 }
 
-unavailable! { "Catalog and shared plan storage inspection";
 #[test]
 fn default_run_returns_only_local_outputs() {
-    let engine = engine(
+    let plan = document::load_ok(
         r#"
         spec inner
         rule helper: 1
@@ -362,23 +302,33 @@ fn default_run_returns_only_local_outputs() {
         uses i: inner
         rule r: i.helper
         "#,
+    )
+    .plan("outer", "2026")
+    .unwrap();
+    let rules = &plan.show().declaration.rules;
+    assert_eq!(
+        rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["r"]
     );
-    let now = DateTimeValue::now();
-    let show = engine.show(None, "outer", Some(&now)).expect("show");
-    let response = engine
-        .evaluate(None, "outer", Some(&now), IndexMap::new(), None, false)
-        .expect("evaluate");
-    let catalog_keys: Vec<_> = show.rules.keys().cloned().collect();
-    let result_keys: Vec<_> = response.results.keys().cloned().collect();
-    assert_eq!(result_keys, catalog_keys);
-    assert!(!response.results.contains_key("i.helper"));
-}
+    assert_eq!(plan.depends_on("r"), Some(vec![]));
+    assert_eq!(rules[0].expression.to_string(), "i.helper");
+    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(a["r"], 1);
+    assert_eq!(
+        a.iter()
+            .filter(|(name, _)| plan.depends_on(name).is_some())
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>(),
+        ["r"]
+    );
+    for imported in ["i.helper", "i.unused"] {
+        assert!(plan.depends_on(imported).is_none());
+    }
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn parent_pass_through_catalog_and_selection_contract() {
-    let engine = engine(
+    let plan = document::load_ok(
         r#"
         spec child
         rule y: 1
@@ -388,46 +338,28 @@ fn parent_pass_through_catalog_and_selection_contract() {
         uses child
         rule x: child.y
         "#,
-    );
-    let now = DateTimeValue::now();
-    let show = engine.show(None, "parent", Some(&now)).expect("show");
+    )
+    .plan("parent", "2026")
+    .unwrap();
+    let rules = &plan.show().declaration.rules;
     assert_eq!(
-        show.rules.keys().cloned().collect::<Vec<_>>(),
-        vec!["x".to_string()]
+        rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["x"]
     );
-    let x = show.rules.get("x").expect("x");
-    assert!(x.depends_on_rules.is_empty());
-    assert!(matches!(
-        &x.branches[0].result,
-        ShowExpression::Rule { name } if name == "child.y"
-    ));
-    assert!(!show.rules.contains_key("child.y"));
-    assert!(!show.rules.contains_key("child.hidden"));
-
-    let err = engine
-        .evaluate(
-            None,
-            "parent",
-            Some(&now),
-            IndexMap::new(),
-            Some(&["child.y".to_string()]),
-            false,
-        )
-        .expect_err("child.y not selectable on parent");
-    assert!(err.to_string().contains("child.y"), "error: {err}");
-
-    let response = engine
-        .evaluate(
-            None,
-            "parent",
-            Some(&now),
-            IndexMap::new(),
-            Some(&["x".to_string()]),
-            false,
-        )
-        .expect("evaluate x");
-    assert_eq!(response.results.get("x").expect("x").result(), Some("1"));
-}
+    assert_eq!(plan.depends_on("x"), Some(vec![]));
+    assert_eq!(rules[0].expression.to_string(), "child.y");
+    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(a["x"], 1);
+    assert_eq!(
+        a.iter()
+            .filter(|(name, _)| plan.depends_on(name).is_some())
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>(),
+        ["x"]
+    );
+    for imported in ["child.y", "child.hidden"] {
+        assert!(plan.depends_on(imported).is_none());
+    }
 }
 
 #[test]

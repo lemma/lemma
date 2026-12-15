@@ -2,8 +2,9 @@
 //! do no file I/O. Only the runtime can admit the resulting artifact.
 mod api;
 pub use api::{
-    Answer, Bound, Data, Document, Effective, Engine, Explanation, ExplanationGraph, InputValue,
-    ListPipeline, ListStage, Needed, Outcome, Plan, Requirement, Spec, SpecName, Value, Violation,
+    Answer, Bound, Choice, Data, Document, Effective, Engine, Explanation, ExplanationGraph,
+    InputValue, ListPipeline, ListStage, Needed, Outcome, Plan, Requirement, Spec, SpecName, Value,
+    Violation,
 };
 mod lower;
 mod resolve;
@@ -16,14 +17,49 @@ pub mod parsing;
 
 pub use error::Error as ParseError;
 pub use lemma_core::plan::reports::Limits;
-use lemma_core::{Artifact, Span};
+use lemma_core::Artifact;
+pub use lemma_core::Span;
 pub use limits::ResourceLimits;
 use parsing::source::SourceType;
 
+/// Failure reported by a caller fetching a repository for the engine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegistryErrorKind {
+    NotFound,
+    Unauthorized,
+    NetworkError,
+    ServerError,
+    Other,
+}
+
 #[derive(Debug)]
 pub enum Error {
+    Registry {
+        at: Span,
+        repository: String,
+        kind: RegistryErrorKind,
+        message: String,
+    },
+    /// A named repository is absent from the loaded declarations. A direct
+    /// request has no authored import to cite.
+    MissingRepository {
+        at: Option<Span>,
+        repository: String,
+        name: String,
+        message: String,
+    },
+    Multiple(Vec<Error>),
+    SpecNotFound {
+        repository: Option<String>,
+        name: String,
+    },
     Input(lemma_core::RequestError),
     InvalidPath(String),
+    UnknownMember {
+        path: String,
+        suggestion: String,
+    },
     InvalidValue {
         path: String,
         message: String,
@@ -46,11 +82,13 @@ pub enum Error {
     Cycle(Cycle),
 }
 
-/// The participating occurrences, with authored rule paths when available.
+/// The participating occurrences and their authored rule and data paths.
 #[derive(Debug)]
 pub struct Cycle {
     pub sites: Vec<Span>,
     pub rules: Vec<String>,
+    pub data: Vec<String>,
+    context: Option<String>,
 }
 
 impl std::ops::Deref for Cycle {
@@ -61,10 +99,30 @@ impl std::ops::Deref for Cycle {
 }
 
 impl Error {
+    fn check_sources(mut errors: Vec<Error>) -> Result<(), Self> {
+        if errors.is_empty() {
+            return Ok(());
+        }
+        errors.sort_by(|a, b| {
+            let (Self::Source { at: a, .. }, Self::Source { at: b, .. }) = (a, b) else {
+                unreachable!("BUG: expected source diagnostics")
+            };
+            (&a.file, a.start, a.end).cmp(&(&b.file, b.start, b.end))
+        });
+        errors.dedup_by(|a,b| matches!((a,b), (Self::Source {at:x,message:first},Self::Source{at:y,message:second}) if x == y && first == second));
+        if errors.len() == 1 {
+            Err(errors.pop().expect("BUG: expected one source diagnostic"))
+        } else {
+            Err(Self::Multiple(errors))
+        }
+    }
+
     fn cycle(sites: Vec<Span>) -> Self {
         Self::Cycle(Cycle {
             sites,
             rules: Vec::new(),
+            data: Vec::new(),
+            context: None,
         })
     }
 }
@@ -72,12 +130,41 @@ impl Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Multiple(errors) => {
+                for (i, error) in errors.iter().enumerate() {
+                    if i != 0 {
+                        writeln!(f)?;
+                    }
+                    error.fmt(f)?;
+                }
+                Ok(())
+            }
             Self::Parse(err) => err.fmt(f),
-            Self::Source { at, message } | Self::DependencyGap { at, message, .. } => {
+            Self::MissingRepository {
+                at: None, message, ..
+            } => f.write_str(message),
+            Self::Registry { at, message, .. }
+            | Self::MissingRepository {
+                at: Some(at),
+                message,
+                ..
+            }
+            | Self::Source { at, message }
+            | Self::DependencyGap { at, message, .. } => {
                 write!(f, "{}:{}..{}: {message}", at.file, at.start, at.end)
+            }
+            Self::SpecNotFound { repository, name } => {
+                write!(f, "unknown spec {name}")?;
+                if let Some(repo) = repository {
+                    write!(f, " in {repo}")?;
+                }
+                Ok(())
             }
             Self::Input(reason) => write!(f, "invalid request: {reason:?}"),
             Self::InvalidPath(path) => write!(f, "unknown input path {path}"),
+            Self::UnknownMember { path, suggestion } => {
+                write!(f, "unknown input path {path}. Did you mean `{suggestion}`?")
+            }
             Self::InvalidValue { path, message } => write!(f, "invalid input at {path}: {message}"),
             Self::DuplicateSpec { first, second } => write!(
                 f,
@@ -86,9 +173,15 @@ impl std::fmt::Display for Error {
             ),
             Self::Admission(reason) => write!(f, "{reason:?}"),
             Self::Cycle(spans) => {
-                f.write_str("Circular dependency")?;
-                if !spans.rules.is_empty() {
-                    write!(f, " (rules: {})", spans.rules.join(", "))?;
+                if let Some(context) = &spans.context {
+                    f.write_str(context)?;
+                } else if spans.rules.is_empty() && !spans.data.is_empty() {
+                    write!(f, "Circular dependency (data: {})", spans.data.join(", "))?;
+                } else {
+                    f.write_str("Circular dependency")?;
+                    if !spans.rules.is_empty() {
+                        write!(f, " (rules: {})", spans.rules.join(", "))?;
+                    }
                 }
                 for span in &spans.sites {
                     write!(f, " at {}:{}..{}", span.file, span.start, span.end)?;

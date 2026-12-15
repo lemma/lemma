@@ -47,7 +47,10 @@ impl fmt::Display for super::Violation {
                 Requirement::Stated => {
                     write!(f, "The requirement for '{}' was not met.", self.path)?
                 }
-                Requirement::EmptyAverage
+                Requirement::Length
+                | Requirement::Decimals
+                | Requirement::Options
+                | Requirement::EmptyAverage
                 | Requirement::Lower
                 | Requirement::Upper
                 | Requirement::Minimum
@@ -178,25 +181,59 @@ impl<'a> Tree<'a> {
         let ("project", &[row, id]) = (projection.op.as_str(), projection.reads.as_slice()) else {
             return None;
         };
-        let field = &self.graph[id];
-        (self.graph[row].op == "binder"
-            && field.op == "given"
-            && field.reads.iter().all(|&id| !self.visible[id]))
-        .then_some(field)
+        let mut field = &self.graph[id];
+        if self.graph[row].op != "binder" {
+            return None;
+        }
+        if field.written_amount {
+            while let ("name", &[source]) = (field.op.as_str(), field.reads.as_slice()) {
+                field = &self.graph[source];
+            }
+            return Some(field);
+        }
+        (field.op == "given" && field.reads.iter().all(|&id| !self.visible[id])).then_some(field)
+    }
+
+    fn key_text(&self, ids: &[usize]) -> Option<String> {
+        let mut parts = Vec::with_capacity(ids.len());
+        for &id in ids {
+            let key = &self.graph[id];
+            parts.push(format!("{}: {}", key.member.as_ref()?, key.format()?));
+        }
+        Some(parts.join(", "))
+    }
+
+    // Only name a predicate's row from a projection on its own binder.
+    // Key checks already read these values, including for rejected rows.
+    fn predicate_key(&self, step: &Explanation) -> Option<String> {
+        let mut instance = None;
+        for &read in &step.reads {
+            let projection = &self.graph[read];
+            let ("project", &[row, id]) = (projection.op.as_str(), projection.reads.as_slice())
+            else {
+                continue;
+            };
+            let binder = &self.graph[row];
+            if binder.op != "binder" || binder.positions != step.positions {
+                continue;
+            }
+            let owner = &self.graph[id].instance;
+            if instance.is_some_and(|prior| prior != owner) {
+                return None;
+            }
+            instance = Some(owner);
+        }
+        self.key_text(self.graph.row_keys.get(instance?)?)
     }
 
     fn keyed_field(&self, field: &'a Explanation) -> Option<Row<'a>> {
-        let mut parts = Vec::new();
-        for &id in self.graph.row_keys.get(&field.instance)? {
-            let key = &self.graph[id];
-            if field.member == key.member {
-                return None;
-            }
-            parts.push(format!("{}: {},", key.member.as_ref()?, key.format()?));
+        let ids = self.graph.row_keys.get(&field.instance)?;
+        if ids.iter().any(|&id| self.graph[id].member == field.member) {
+            return None;
         }
         Some(Row {
             instance: &field.instance,
-            key: parts.join(" "),
+            key: format!("{},", self.key_text(ids)?),
             value: format!("{}: {}", field.member.as_ref()?, field.format()?),
         })
     }
@@ -356,7 +393,11 @@ impl<'a> Tree<'a> {
         let seconds = crate::api::decimal::render(x.is_negative(), x.numerator(), x.denominator());
         Some((
             range,
-            format!("{} − {} = {seconds}", last.format()?, start.format()?),
+            format!(
+                "{} − {} = {seconds} second",
+                last.format()?,
+                start.format()?
+            ),
         ))
     }
 
@@ -376,7 +417,16 @@ impl<'a> Tree<'a> {
                     f.write_str(row.instance)?;
                 }
             } else if let (Some(row), Some(Value::List { len: 1 })) =
-                (self.first_rows.get(name.as_str()), step.value())
+                // Only an authored singleton names its written row. A
+                // one-row request is still a list supplied by the caller.
+                (
+                    self.first_rows.get(name.as_str()).filter(|_| {
+                        step.op == "list"
+                            || step.op == "given"
+                                && step.reads.iter().any(|&id| self.graph[id].op == "list")
+                    }),
+                    step.value(),
+                )
             {
                 write!(f, ": {row}")?;
             } else {
@@ -387,6 +437,21 @@ impl<'a> Tree<'a> {
             branch(f, path, true)?;
             f.write_str(&step.expression)?;
         } else {
+            // A failed "is not" proves equality. Both lowered operators
+            // have the same source span, so use the compared operands.
+            if let ("not", &[id], Some(Value::Boolean(false))) =
+                (step.op.as_str(), step.reads.as_slice(), step.value())
+            {
+                let predicate = &self.graph[id];
+                if let ("is", &[left, right]) = (predicate.op.as_str(), predicate.reads.as_slice())
+                {
+                    return write!(
+                        f,
+                        "{} is {}",
+                        self.graph[left].expression, self.graph[right].expression
+                    );
+                }
+            }
             let inverse = match step.op.as_str() {
                 "lt" => Some(">="),
                 "le" => Some(">"),
@@ -600,6 +665,9 @@ impl fmt::Display for ExplanationGraph {
             } else {
                 if let Some(position) = row {
                     write!(f, "{position}. ")?;
+                    if let Some(key) = tree.predicate_key(&self[id]) {
+                        write!(f, "{key}, ")?;
+                    }
                 }
                 id
             };

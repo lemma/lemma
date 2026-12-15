@@ -59,10 +59,15 @@ rule value: trip as day as number"#;
 }
 
 #[test]
-fn planning_bare_duration_literal_without_visible_typedef_rejected() {
+fn planning_bare_duration_literal_without_visible_typedef() {
     let code = r#"spec test
 rule value: 2 hour"#;
-    document::expect_plan_error_insensitive(code, "hour");
+    document::assert_amount(&document::evaluate(code, "test")["value"], "hour", 2, 1);
+    let unknown = code.replace("2 hour", "2 shift");
+    assert_eq!(
+        document::load_err(unknown),
+        "source-1.lemma:22..29: Unknown unit 'shift'"
+    );
 }
 
 #[test]

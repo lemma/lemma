@@ -61,10 +61,13 @@ fn literal_is_and_is_veto_parse_as_comparisons() {
         run("spec test\nrule r: 1 is 1\n", "r").value(),
         Some(Value::Boolean(true))
     ));
-    assert!(matches!(
-        run("spec test\nrule r: 2 is veto\n", "r").value(),
-        Some(Value::Boolean(false))
-    ));
+    let mut engine = Engine::new();
+    engine.load("spec test\nrule r: 2 is veto\n").unwrap();
+    let err = engine
+        .plan("test", "2026")
+        .err()
+        .expect("violation probes must be rejected");
+    assert_eq!(err.to_string(),"source-1.lemma:18..19: state the condition that prevents the value and guard the read with unless");
 }
 
 #[test]

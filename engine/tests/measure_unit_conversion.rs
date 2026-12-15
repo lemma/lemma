@@ -1,4 +1,3 @@
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 #[path = "support/explain.rs"]
@@ -6,46 +5,69 @@ mod explain;
 use lemma_engine::{data, InputValue::Amount, Value};
 use rust_decimal::Decimal;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::{checked_div, checked_mul, decimal_to_rational, rational_new};
-use lemma::{Engine, EvaluateDataValue, ValueKind};
-use rust_decimal::Decimal;
-use std::str::FromStr;
+const COMPOUND_COST_VALIDATION_SPEC: &str = r#"
+spec s
+data money: measure -> unit eur: 1 -> unit usd: 0.91
+data mass: measure -> unit kilogram: 1 -> unit tonne: 1000
+data cost_per_unit: measure
+  -> unit eur_per_kilo: eur/kilogram
+  -> unit usd_per_tonne: usd/tonne
+  -> maximum 2.00 eur_per_kilo
+rule out: cost_per_unit
+"#;
+const TRI_COMPOUND_COST_VALIDATION_SPEC: &str = r#"
+spec s
+uses lemma std
 
-fn decimal_lit(d: &str) -> Decimal {
-    Decimal::from_str(d).unwrap()
-}
+data money: measure
+  -> unit eur: 1
+  -> unit usd: 0.91
 
-fn evaluate_override_veto_message(
-    engine: &Engine,
-    spec: &str,
-    data: IndexMap<String, EvaluateDataValue>,
-    rule_name: &str,
-) -> String {
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(None, spec, Some(&now), data, None, true)
-        .unwrap_or_else(|err| panic!("run must complete with veto, not Error: {err}"));
-    let rr = resp
-        .results
-        .get(rule_name)
-        .unwrap_or_else(|| panic!("rule '{rule_name}' not found"));
-    assert!(
-        rr.vetoed,
-        "rule '{rule_name}' must veto on invalid override, got {:?}",
-        rr.result()
+data storage_cost: measure
+  -> unit eur_per_kilo_hour: eur/kilogram/hour
+  -> unit usd_per_ton_hour: usd/tonne/hour
+  -> maximum 2.00 eur_per_kilo_hour
+
+rule out: storage_cost
+"#;
+fn prime_precision_spec_header(primes: &[u32]) -> String {
+    let mut spec = String::from(
+        "spec prime_precision\n\
+         data seed: measure\n    -> unit base: 1\n",
     );
-    rr.veto_reason.clone().expect("veto reason")
+    for prime in primes {
+        spec.push_str(&format!("    -> unit p{prime} {prime}\n"));
+    }
+    spec.push_str("data anchor: 37 base\nrule step0: anchor\n");
+    spec
 }
+fn prime_cycles_lemma(cycle_count: usize) -> String {
+    let cycle: &[u32] = &[2, 3, 5, 7, 11];
+    let mut code = String::from(
+        "spec prime_cycles\n\
+         data seed: measure\n    -> unit base: 1\n",
+    );
+    for prime in cycle {
+        code.push_str(&format!("    -> unit p{prime} {prime}\n"));
+    }
+    code.push_str("data anchor: 37 base\nrule step0: anchor\n");
+    let mut previous = String::from("step0");
+    let mut step_number = 0;
+    for _ in 0..cycle_count {
+        for prime in cycle {
+            step_number += 1;
+            let rule = format!("step{step_number}");
+            code.push_str(&format!("rule {rule}: {previous} as p{prime}\n"));
+            previous = rule;
+        }
+    }
+    code.push_str(&format!("rule final_step: {previous} as base\n"));
+    code
 }
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn measure_comparison_converts_units_before_comparing() {
-    // unit usd 0.84: 1 USD = 0.84 EUR (canonical).
-    // 100 USD = 84 EUR in base, so 150 EUR > 100 USD triggers veto.
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec pricing
 data money: measure
     -> unit eur: 1
@@ -55,43 +77,21 @@ data price: money
 
 rule check: true
     unless price > 100 usd then veto "This price is too high."
-"#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "pricing",
-            Some(&now),
-            IndexMap::from([("price".to_string(), "150 eur".into())]),
-            None,
-            true,
-        )
-        .unwrap();
-
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "check")
-        .unwrap();
-
-    assert!(rule_result.vetoed);
-    assert_eq!(
-        rule_result.veto_reason.as_deref(),
-        Some("This price is too high.")
-    );
-}
+"#,
+    )
+    .evaluate("pricing", "2026", lemma_engine::data! {"price":"150 eur"})
+    .unwrap();
+    let v = a["check"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "check");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Stated);
+    assert_eq!(v[0].message.as_deref(), Some("This price is too high."));
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn measure_data_value_rejects_unknown_unit() {
-    let code = r#"
+    let Err(lemma_engine::Error::InvalidValue { path, message }) = document::load_ok(
+        r#"
 spec pricing
 data money: measure
     -> unit eur: 1
@@ -100,21 +100,13 @@ data money: measure
 data price: money
 
 rule check: price
-"#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    let msg = evaluate_override_veto_message(
-        &engine,
-        "pricing",
-        IndexMap::from([("price".to_string(), "100 btc".into())]),
-        "check",
-    );
-    assert!(msg.contains("btc"), "actual veto: {msg}");
-}
+"#,
+    )
+    .evaluate("pricing", "2026", data! {"price":"100 btc"}) else {
+        panic!("expected invalid unit")
+    };
+    assert_eq!(path, "price");
+    assert_eq!(message, "unknown or ambiguous unit");
 }
 
 #[test]
@@ -141,46 +133,27 @@ rule price_eur: amount as eur
     assert!(Value::Number(result.amount_in("eur").unwrap()) == Decimal::from(84));
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn measure_add_subtract_converts_units_when_same_family() {
-    // Measure add/subtract with different units (same measure family) must convert, not Veto.
-    // Regression: previously returned Veto "Cannot apply '-' to values with different units".
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec t
 data money: measure -> unit eur: 1.00 -> unit usd: 0.84
 data gross: 7600 usd
 data pension: 0 eur
 rule taxable: gross - pension
-"#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "t", Some(&now), IndexMap::new(), None, true)
-        .unwrap();
-
-    let rule_result = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "taxable")
-        .unwrap();
-
-    assert!(!rule_result.vetoed);
-    let measure = rule_result
-        .result
-        .as_ref()
-        .expect("rule result value")
-        .measure
-        .as_ref()
-        .expect("measure map");
-    assert_eq!(measure.get("eur").copied(), Some(Decimal::from(6384)));
-    assert_eq!(measure.get("usd").copied(), Some(Decimal::from(7600)));
-}
+"#,
+    )
+    .evaluate("t", "2026", lemma_engine::data! {})
+    .unwrap();
+    let magnitude = a["taxable"].amount_in("eur").unwrap();
+    assert!(!magnitude.is_negative());
+    assert_eq!(magnitude.numerator().limbs, [6384]);
+    assert_eq!(magnitude.denominator().limbs, [1]);
+    let magnitude = a["taxable"].amount_in("usd").unwrap();
+    assert!(!magnitude.is_negative());
+    assert_eq!(magnitude.numerator().limbs, [7600]);
+    assert_eq!(magnitude.denominator().limbs, [1]);
 }
 
 #[test]
@@ -197,9 +170,7 @@ rule price_gbp: 100 as gbp
     let mut engine = lemma_engine::Engine::new();
     let load_err = document::plan_all(&mut engine, code).unwrap_err();
     let msg = load_err.to_string();
-
-    assert!(msg.contains("Unknown unit 'gbp'"), "actual error: {msg}");
-    assert!(msg.contains("Valid units:"), "actual error: {msg}");
+    assert_eq!(msg, "source-1.lemma:92..102: Unknown unit 'gbp'");
 }
 
 #[test]
@@ -251,11 +222,6 @@ rule total: base_fee + surcharge
     };
     assert!(Value::Number(amount) == Decimal::new(799, 2));
 }
-
-// ═══════════════════════════════════════════════════════════════════
-// Regression: convert_unit must use from_factor / to_factor.
-// Measure unit factor = canonical units per 1 unit (gram 0.001 => 1 g = 0.001 kg).
-// ═══════════════════════════════════════════════════════════════════
 
 #[test]
 fn measure_as_converts_kg_to_gram() {
@@ -327,10 +293,10 @@ rule result: mass as gram as number
     assert_eq!(root.format(), Some("453.592"));
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn measure_arithmetic_different_units_converts_correctly() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec physics
 data mass: measure
     -> unit kilogram: 1.0
@@ -340,43 +306,24 @@ data a: 1 kilogram
 data b: 500 gram
 
 rule total: a + b
-"#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "physics", Some(&now), IndexMap::new(), None, true)
-        .unwrap();
-    let rule = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "total")
-        .unwrap();
-
-    assert!(!rule.vetoed);
-    let measure = rule
-        .result
-        .as_ref()
-        .expect("rule result value")
-        .measure
-        .as_ref()
-        .expect("measure map");
-    assert_eq!(
-        measure.get("kilogram").copied(),
-        Some(Decimal::from_str("1.5").expect("1.5"))
-    );
-    assert_eq!(measure.get("gram").copied(), Some(Decimal::from(1500)));
-}
+"#,
+    )
+    .evaluate("physics", "2026", lemma_engine::data! {})
+    .unwrap();
+    let magnitude = a["total"].amount_in("kilogram").unwrap();
+    assert!(!magnitude.is_negative());
+    assert_eq!(magnitude.numerator().limbs, [3]);
+    assert_eq!(magnitude.denominator().limbs, [2]);
+    let magnitude = a["total"].amount_in("gram").unwrap();
+    assert!(!magnitude.is_negative());
+    assert_eq!(magnitude.numerator().limbs, [1500]);
+    assert_eq!(magnitude.denominator().limbs, [1]);
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn measure_comparison_different_units_physical() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec physics
 data mass: measure
     -> unit kilogram: 1.0
@@ -384,41 +331,20 @@ data mass: measure
 
 data package: 1500 gram
 rule heavy: package > 1 kilogram
-"#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "physics", Some(&now), IndexMap::new(), None, true)
-        .unwrap();
-    let rule = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "heavy")
-        .unwrap();
-
-    assert_eq!(
-        rule.result.as_ref().expect("rule result value").boolean,
-        Some(true)
-    );
-}
+"#,
+    )
+    .evaluate("physics", "2026", lemma_engine::data! {})
+    .unwrap();
+    assert!(matches!(
+        a["heavy"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
 }
 
-// ═══════════════════════════════════════════════════════════════════
-// Bug 2: validate_value_against_type compares raw measure value
-// against base-unit bounds without converting. A value like
-// "1500 gram" with maximum "2 kilogram" (stored as 2.0 base)
-// is wrongly rejected because 1500 > 2.
-// ═══════════════════════════════════════════════════════════════════
-
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn measure_validation_respects_unit_for_maximum() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec physics
 data mass: measure
     -> unit kilogram: 1.0
@@ -428,60 +354,21 @@ data mass: measure
 data weight: mass
 
 rule result: weight
-"#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    let now = DateTimeValue::now();
-    // 1500 gram = 1.5 kg, which is under the 2 kg maximum
-    let response = engine.evaluate(
-        None,
+"#,
+    )
+    .evaluate(
         "physics",
-        Some(&now),
-        IndexMap::from([("weight".to_string(), "1500 gram".into())]),
-        None,
-        true,
-    );
-
-    assert!(
-        response.is_ok(),
-        "1500 gram (= 1.5 kg) should pass maximum 2 kg, got: {:?}",
-        response.as_ref().err()
-    );
-    let response = response.expect("evaluate Ok");
-    let rule = response.results.get("result").expect("result");
-    assert!(
-        !rule.vetoed,
-        "1500 gram under maximum 2 kg must not veto, got: {:?}",
-        rule.veto_reason
-    );
-    assert_eq!(
-        rule.result().expect("result"),
-        "1500 gram",
-        "display uses caller unit; family map still lists kilogram"
-    );
-    let measure = rule
-        .result
-        .as_ref()
-        .expect("value")
-        .measure
-        .as_ref()
-        .expect("measure map");
-    assert_eq!(
-        measure.get("gram").copied(),
-        Some(Decimal::from(1500)),
-        "accepted overlay magnitude must remain in measure.gram"
-    );
-}
+        "2026",
+        lemma_engine::data! {"weight":"1500 gram"},
+    )
+    .unwrap();
+    document::assert_amount(&a["result"], "gram", 1500, 1);
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn measure_validation_respects_unit_for_minimum() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec physics
 data mass: measure
     -> unit kilogram: 1.0
@@ -491,60 +378,21 @@ data mass: measure
 data weight: mass
 
 rule result: weight
-"#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    let now = DateTimeValue::now();
-    // 1500 gram = 1.5 kg, which is above the 1 kg minimum
-    let response = engine.evaluate(
-        None,
+"#,
+    )
+    .evaluate(
         "physics",
-        Some(&now),
-        IndexMap::from([("weight".to_string(), "1500 gram".into())]),
-        None,
-        true,
-    );
-
-    assert!(
-        response.is_ok(),
-        "1500 gram (= 1.5 kg) should pass minimum 1 kg, got: {:?}",
-        response.as_ref().err()
-    );
-    let response = response.expect("evaluate Ok");
-    let rule = response.results.get("result").expect("result");
-    assert!(
-        !rule.vetoed,
-        "1500 gram above minimum 1 kg must not veto, got: {:?}",
-        rule.veto_reason
-    );
-    assert_eq!(
-        rule.result().expect("result"),
-        "1500 gram",
-        "display uses caller unit; family map still lists kilogram"
-    );
-    let measure = rule
-        .result
-        .as_ref()
-        .expect("value")
-        .measure
-        .as_ref()
-        .expect("measure map");
-    assert_eq!(
-        measure.get("gram").copied(),
-        Some(Decimal::from(1500)),
-        "accepted overlay magnitude must remain in measure.gram"
-    );
-}
+        "2026",
+        lemma_engine::data! {"weight":"1500 gram"},
+    )
+    .unwrap();
+    document::assert_amount(&a["result"], "gram", 1500, 1);
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn measure_validation_rejects_over_maximum_in_non_base_unit() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec physics
 data mass: measure
     -> unit kilogram: 1.0
@@ -554,35 +402,43 @@ data mass: measure
 data weight: mass
 
 rule result: weight
-"#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    // 3000 gram = 3 kg, which exceeds the 2 kg maximum
-    let message = evaluate_override_veto_message(
-        &engine,
+"#,
+    )
+    .evaluate(
         "physics",
-        IndexMap::from([("weight".to_string(), "3000 gram".into())]),
-        "result",
+        "2026",
+        lemma_engine::data! {"weight":"3000 gram"},
+    )
+    .unwrap();
+    let v = a["result"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "weight");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Maximum);
+    let plan = document::load_ok(
+        r#"
+spec physics
+data mass: measure
+    -> unit kilogram: 1.0
+    -> unit gram: 0.001
+    -> maximum 2 kilogram
+
+data weight: mass
+
+rule result: weight
+"#,
+    )
+    .plan("physics", "2026")
+    .unwrap();
+    assert_eq!(
+        plan.bounds("weight").unwrap()[0].to_string(),
+        "maximum: 2 kilogram"
     );
-    assert!(
-        message.contains("maximum") || message.contains("above"),
-        "3000 gram (= 3 kg) should fail maximum 2 kg, got: {message}"
-    );
-    assert!(
-        !message.to_lowercase().contains("canonical"),
-        "must not mention canonical units, got: {message}"
-    );
-}
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn measure_below_minimum_veto_uses_per_unit_not_canonical() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec s
 data money: measure -> unit eur: 1 -> unit usd: 0.91
 data mass: measure -> unit kilogram: 1
@@ -590,42 +446,41 @@ data cost_per_unit: measure
   -> unit eur_per_kilo: eur/kilogram
   -> minimum 1.20 eur_per_kilo
 rule out: cost_per_unit
-"#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    let message = evaluate_override_veto_message(
-        &engine,
+"#,
+    )
+    .evaluate(
         "s",
-        IndexMap::from([("cost_per_unit".to_string(), "1 eur_per_kilo".into())]),
-        "out",
+        "2026",
+        lemma_engine::data! {"cost_per_unit":"1 eur_per_kilo"},
+    )
+    .unwrap();
+    let v = a["out"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "cost_per_unit");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Minimum);
+    let plan = document::load_ok(
+        r#"
+spec s
+data money: measure -> unit eur: 1 -> unit usd: 0.91
+data mass: measure -> unit kilogram: 1
+data cost_per_unit: measure
+  -> unit eur_per_kilo: eur/kilogram
+  -> minimum 1.20 eur_per_kilo
+rule out: cost_per_unit
+"#,
+    )
+    .plan("s", "2026")
+    .unwrap();
+    assert_eq!(
+        plan.bounds("cost_per_unit").unwrap()[0].to_string(),
+        "minimum: 1.2 eur_per_kilo"
     );
-    assert!(
-        message.contains("below the minimum"),
-        "expected below the minimum, got: {message}"
-    );
-    assert!(
-        message.contains("eur_per_kilo"),
-        "expected user unit in message, got: {message}"
-    );
-    assert!(
-        message.contains("1.2") || message.contains("1.20"),
-        "expected per-unit minimum magnitude, got: {message}"
-    );
-    assert!(
-        !message.to_lowercase().contains("canonical"),
-        "must not mention canonical units, got: {message}"
-    );
-}
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn measure_below_minimum_veto_shows_unrounded_converted_bound() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec s
 data money: measure -> unit eur: 1 -> unit usd: 0.91
 data mass: measure -> unit kilogram: 1 -> unit tonne: 1000
@@ -634,235 +489,110 @@ data cost_per_unit: measure
   -> unit usd_per_tonne: usd/tonne
   -> minimum 1.20 eur_per_kilo
 rule out: cost_per_unit
-"#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    let message = evaluate_override_veto_message(
-        &engine,
+"#,
+    )
+    .evaluate(
         "s",
-        IndexMap::from([("cost_per_unit".to_string(), "2.01 usd_per_tonne".into())]),
-        "out",
-    );
-    assert!(
-        message.contains("below the minimum"),
-        "expected below the minimum, got: {message}"
-    );
-    assert!(
-        message.contains("usd_per_tonne"),
-        "expected user unit in message, got: {message}"
-    );
-    assert!(
-        message.contains("1318.681318681318681318681318"),
-        "expected unrounded converted minimum, got: {message}"
-    );
-}
-}
-unavailable! { fixtures;
-const COMPOUND_COST_VALIDATION_SPEC: &str = r#"
+        "2026",
+        lemma_engine::data! {"cost_per_unit":"2.01 usd_per_tonne"},
+    )
+    .unwrap();
+    let v = a["out"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "cost_per_unit");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Minimum);
+    let plan = document::load_ok(
+        r#"
 spec s
 data money: measure -> unit eur: 1 -> unit usd: 0.91
 data mass: measure -> unit kilogram: 1 -> unit tonne: 1000
 data cost_per_unit: measure
   -> unit eur_per_kilo: eur/kilogram
   -> unit usd_per_tonne: usd/tonne
-  -> maximum 2.00 eur_per_kilo
+  -> minimum 1.20 eur_per_kilo
 rule out: cost_per_unit
-"#;
+"#,
+    )
+    .plan("s", "2026")
+    .unwrap();
+    assert_eq!(
+        plan.bounds("cost_per_unit").unwrap()[0].to_string(),
+        "minimum: 1.2 eur_per_kilo"
+    );
 }
-unavailable! { "Veto status and formatted veto reasons";
+
 #[test]
 fn compound_measure_below_maximum_in_other_unit_passes() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            COMPOUND_COST_VALIDATION_SPEC.to_string(),
-        )])
+    let a = document::load_ok(COMPOUND_COST_VALIDATION_SPEC)
+        .evaluate(
+            "s",
+            "2026",
+            lemma_engine::data! {"cost_per_unit":"2.01 usd_per_tonne"},
+        )
         .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine.evaluate(
-        None,
-        "s",
-        Some(&now),
-        IndexMap::from([("cost_per_unit".to_string(), "2.01 usd_per_tonne".into())]),
-        None,
-        true,
-    );
-
-    assert!(
-        response.is_ok(),
-        "2.01 usd_per_tonne is below converted maximum of 2.00 eur_per_kilo, got: {:?}",
-        response.as_ref().err()
-    );
-    let response = response.expect("evaluate Ok");
-    let rule = response.results.get("out").expect("out");
-    assert!(
-        !rule.vetoed,
-        "2.01 usd_per_tonne under converted maximum must not veto, got: {:?}",
-        rule.veto_reason
-    );
-    let display = rule.result().expect("result");
-    assert!(
-        display.contains("usd_per_tonne"),
-        "display uses caller unit, got: {display}"
-    );
-    let measure = rule
-        .result
-        .as_ref()
-        .expect("value")
-        .measure
-        .as_ref()
-        .expect("measure map");
-    assert_eq!(
-        measure.get("usd_per_tonne").copied(),
-        Some(Decimal::from_str("2.01").expect("2.01")),
-        "overlay magnitude must remain in measure.usd_per_tonne"
-    );
-}
+    document::assert_amount(&a["out"], "usd_per_tonne", 201, 100);
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn compound_measure_above_maximum_shows_converted_bound_in_user_unit() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            COMPOUND_COST_VALIDATION_SPEC.to_string(),
-        )])
+    let a = document::load_ok(COMPOUND_COST_VALIDATION_SPEC)
+        .evaluate(
+            "s",
+            "2026",
+            lemma_engine::data! {"cost_per_unit":"5000 usd_per_tonne"},
+        )
         .unwrap();
-
-    let message = evaluate_override_veto_message(
-        &engine,
-        "s",
-        IndexMap::from([("cost_per_unit".to_string(), "5000 usd_per_tonne".into())]),
-        "out",
-    );
-    assert!(
-        message.contains("above the maximum"),
-        "expected above the maximum, got: {message}"
-    );
-    assert!(
-        message.contains("usd_per_tonne"),
-        "expected user unit in message, got: {message}"
-    );
-    assert!(
-        !message.contains("2 usd_per_tonne"),
-        "must not compare against unconverted maximum 2 usd_per_tonne, got: {message}"
+    let v = a["out"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "cost_per_unit");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Maximum);
+    let plan = document::load_ok(COMPOUND_COST_VALIDATION_SPEC)
+        .plan("s", "2026")
+        .unwrap();
+    assert_eq!(
+        plan.bounds("cost_per_unit").unwrap()[0].to_string(),
+        "maximum: 2 eur_per_kilo"
     );
 }
-}
-unavailable! { fixtures;
-const TRI_COMPOUND_COST_VALIDATION_SPEC: &str = r#"
-spec s
-uses lemma std
 
-data money: measure
-  -> unit eur: 1
-  -> unit usd: 0.91
-
-data storage_cost: measure
-  -> unit eur_per_kilo_hour: eur/kilogram/hour
-  -> unit usd_per_ton_hour: usd/tonne/hour
-  -> maximum 2.00 eur_per_kilo_hour
-
-rule out: storage_cost
-"#;
-}
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn tri_compound_measure_below_maximum_in_other_unit_passes() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            TRI_COMPOUND_COST_VALIDATION_SPEC.to_string(),
-        )])
+    let a = document::load_ok(TRI_COMPOUND_COST_VALIDATION_SPEC)
+        .evaluate(
+            "s",
+            "2026",
+            lemma_engine::data! {"storage_cost":"2.01 usd_per_ton_hour"},
+        )
         .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine.evaluate(
-        None,
-        "s",
-        Some(&now),
-        IndexMap::from([("storage_cost".to_string(), "2.01 usd_per_ton_hour".into())]),
-        None,
-        true,
-    );
-
-    assert!(
-        response.is_ok(),
-        "2.01 usd_per_ton_hour is below converted maximum of 2.00 eur_per_kilo_hour, got: {:?}",
-        response.as_ref().err()
-    );
-    let response = response.expect("evaluate Ok");
-    let rule = response.results.get("out").expect("out");
-    assert!(
-        !rule.vetoed,
-        "2.01 usd_per_ton_hour under converted maximum must not veto, got: {:?}",
-        rule.veto_reason
-    );
-    let display = rule.result().expect("result");
-    assert!(
-        display.contains("usd_per_ton_hour"),
-        "display uses caller unit, got: {display}"
-    );
-    let measure = rule
-        .result
-        .as_ref()
-        .expect("value")
-        .measure
-        .as_ref()
-        .expect("measure map");
-    assert_eq!(
-        measure.get("usd_per_ton_hour").copied(),
-        Some(Decimal::from_str("2.01").expect("2.01")),
-        "overlay magnitude must remain in measure.usd_per_ton_hour"
-    );
-}
+    document::assert_amount(&a["out"], "usd_per_ton_hour", 201, 100);
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn tri_compound_measure_above_maximum_shows_converted_bound_in_user_unit() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            TRI_COMPOUND_COST_VALIDATION_SPEC.to_string(),
-        )])
+    let a = document::load_ok(TRI_COMPOUND_COST_VALIDATION_SPEC)
+        .evaluate(
+            "s",
+            "2026",
+            lemma_engine::data! {"storage_cost":"5000 usd_per_ton_hour"},
+        )
         .unwrap();
-
-    let message = evaluate_override_veto_message(
-        &engine,
-        "s",
-        IndexMap::from([("storage_cost".to_string(), "5000 usd_per_ton_hour".into())]),
-        "out",
-    );
-    assert!(
-        message.contains("above the maximum"),
-        "expected above the maximum, got: {message}"
-    );
-    assert!(
-        message.contains("usd_per_ton_hour"),
-        "expected user unit in message, got: {message}"
-    );
-    assert!(
-        !message.contains("2 usd_per_ton_hour"),
-        "must not compare against unconverted maximum 2 usd_per_ton_hour, got: {message}"
+    let v = a["out"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "storage_cost");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Maximum);
+    let plan = document::load_ok(TRI_COMPOUND_COST_VALIDATION_SPEC)
+        .plan("s", "2026")
+        .unwrap();
+    assert_eq!(
+        plan.bounds("storage_cost").unwrap()[0].to_string(),
+        "maximum: 2 eur_per_kilo_hour"
     );
 }
-}
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn measure_below_minimum_cross_unit_veto_message() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec physics
 data mass: measure
     -> unit kilogram: 1.0
@@ -872,123 +602,39 @@ data mass: measure
 data weight: mass
 
 rule result: weight
-"#;
+"#,
+    )
+    .evaluate("physics", "2026", lemma_engine::data! {"weight":"500 gram"})
+    .unwrap();
+    let v = a["result"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "weight");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Minimum);
+    let plan = document::load_ok(
+        r#"
+spec physics
+data mass: measure
+    -> unit kilogram: 1.0
+    -> unit gram: 0.001
+    -> minimum 1 kilogram
 
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
+data weight: mass
 
-    let message = evaluate_override_veto_message(
-        &engine,
-        "physics",
-        IndexMap::from([("weight".to_string(), "500 gram".into())]),
-        "result",
+rule result: weight
+"#,
+    )
+    .plan("physics", "2026")
+    .unwrap();
+    assert_eq!(
+        plan.bounds("weight").unwrap()[0].to_string(),
+        "minimum: 1 kilogram"
     );
-    assert!(
-        message.contains("500 gram is below the minimum of 1000 gram"),
-        "expected cross-unit bound in user's unit, got: {message}"
-    );
-    assert!(
-        !message.to_lowercase().contains("canonical"),
-        "must not mention canonical units, got: {message}"
-    );
-}
-}
-unavailable! { fixtures;
-// --- precision stress: prime unit chains from seed 37 ---
-
-fn reference_named_unit_conversion(
-    stored: Decimal,
-    from_factor: Decimal,
-    to_factor: Decimal,
-) -> Decimal {
-    let magnitude = decimal_to_rational(stored).expect("reference stored magnitude must lift");
-    let from = decimal_to_rational(from_factor).expect("reference from factor must lift");
-    let to = decimal_to_rational(to_factor).expect("reference to factor must lift");
-    let canonical = checked_mul(&magnitude, &from).expect("reference multiply");
-    let in_unit = checked_div(&canonical, &to).expect("reference divide");
-    in_unit
-        .try_to_decimal()
-        .expect("reference conversion must convert to decimal")
 }
 
-fn eval_rule_measure_magnitude(
-    engine: &Engine,
-    spec_name: &str,
-    rule_name: &str,
-) -> (Decimal, String) {
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, spec_name, Some(&now), IndexMap::new(), None, true)
-        .expect("precision stress evaluation must complete");
-    let rule = response
-        .results
-        .values()
-        .find(|r| r.rule.name == rule_name)
-        .unwrap_or_else(|| panic!("rule '{rule_name}' missing in spec '{spec_name}'"));
-    assert!(
-        !rule.vetoed,
-        "rule '{rule_name}' must not Veto, got {:?}",
-        rule.veto_reason
-    );
-    if let Some(measure) = rule.result.as_ref().and_then(|v| v.measure.as_ref()) {
-        let unit = rule
-            .rule
-            .rule_type
-            .unit()
-            .map(str::to_string)
-            .filter(|u| measure.contains_key(u))
-            .or_else(|| {
-                rule.result().and_then(|display| {
-                    let lower = display.to_lowercase();
-                    measure
-                        .keys()
-                        .find(|u| lower.contains(&u.to_lowercase()))
-                        .cloned()
-                })
-            })
-            .or_else(|| measure.keys().next().cloned())
-            .unwrap_or_else(|| panic!("measure map empty for '{rule_name}'"));
-        let amount = *measure
-            .get(&unit)
-            .unwrap_or_else(|| panic!("measure map missing unit '{unit}'"));
-        return (amount, unit);
-    }
-    let lit = rule
-        .explanation
-        .as_ref()
-        .expect("explanation")
-        .result
-        .literal_value()
-        .expect("value");
-    match &lit.value {
-        ValueKind::Measure(amount) => (
-            lemma::ValueKind::Number(amount.clone())
-                .as_decimal_magnitude()
-                .unwrap(),
-            String::new(),
-        ),
-        other => panic!("expected Measure from '{rule_name}', got {other:?}"),
-    }
-}
-
-fn prime_precision_spec_header(primes: &[u32]) -> String {
-    let mut spec = String::from(
-        "spec prime_precision\n\
-         data seed: measure\n    -> unit base: 1\n",
-    );
-    for prime in primes {
-        spec.push_str(&format!("    -> unit p{prime} {prime}\n"));
-    }
-    spec.push_str("data anchor: 37 base\nrule step0: anchor\n");
-    spec
-}
-}
-unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn precision_baseline_roundtrip_base_p2_base() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec prime_precision
 data seed: measure
     -> unit base: 1
@@ -997,18 +643,13 @@ data anchor: 37 base
 rule step0: anchor
 rule step1: step0 as p2
 rule step2: step1 as base
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let (amount, unit) = eval_rule_measure_magnitude(&engine, "prime_precision", "step2");
-    assert_eq!(unit, "base");
-    assert_eq!(amount, Decimal::from(37));
-}
+"#,
+    )
+    .evaluate("prime_precision", "2026", lemma_engine::data! {})
+    .unwrap();
+    document::assert_amount(&a["step2"], "base", 37, 1);
 }
 
-unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn precision_short_prime_chain_matches_stepwise_reference() {
     let primes: &[u32] = &[2, 3, 5];
@@ -1035,22 +676,10 @@ fn precision_short_prime_chain_matches_stepwise_reference() {
     let final_rule = format!("step{step_index}");
     code.push_str(&format!("rule {final_rule}: {last} as base\n"));
 
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, &code.to_string())])
-        .unwrap();
-
-    let (lemma_amount, unit) = eval_rule_measure_magnitude(&engine, "prime_precision", &final_rule);
-    assert_eq!(unit, "base");
-    assert_eq!(
-        lemma_amount,
-        Decimal::from(37),
-        "37 base through prime unit chain forward and back must stay exactly 37"
-    );
-}
+    let a = document::evaluate(&code, "prime_precision");
+    document::assert_amount(&a[final_rule.as_str()], "base", 37, 1);
 }
 
-unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn precision_prime_ladder_forward_reverse_matches_reference() {
     let primes: &[u32] = &[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 41, 43, 47];
@@ -1077,59 +706,21 @@ fn precision_prime_ladder_forward_reverse_matches_reference() {
     let final_rule = format!("step{step_index}");
     code.push_str(&format!("rule {final_rule}: {last} as base\n"));
 
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, &code.to_string())])
-        .unwrap();
+    let a = document::evaluate(&code, "prime_precision");
+    document::assert_amount(&a[final_rule.as_str()], "base", 37, 1);
+}
 
-    let (lemma_amount, unit) = eval_rule_measure_magnitude(&engine, "prime_precision", &final_rule);
-    assert_eq!(unit, "base");
-    assert_eq!(
-        lemma_amount,
-        Decimal::from(37),
-        "37 base through fourteen prime units forward and back must stay exactly 37"
-    );
-}
-}
-fn prime_cycles_lemma(cycle_count: usize) -> String {
-    let cycle: &[u32] = &[2, 3, 5, 7, 11];
-    let mut code = String::from(
-        "spec prime_cycles\n\
-         data seed: measure\n    -> unit base: 1\n",
-    );
-    for prime in cycle {
-        code.push_str(&format!("    -> unit p{prime} {prime}\n"));
-    }
-    code.push_str("data anchor: 37 base\nrule step0: anchor\n");
-    let mut previous = String::from("step0");
-    let mut step_number = 0;
-    for _ in 0..cycle_count {
-        for prime in cycle {
-            step_number += 1;
-            let rule = format!("step{step_number}");
-            code.push_str(&format!("rule {rule}: {previous} as p{prime}\n"));
-            previous = rule;
-        }
-    }
-    code.push_str(&format!("rule final_step: {previous} as base\n"));
-    code
-}
-unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn precision_many_prime_cycles_deterministic() {
     let code = prime_cycles_lemma(20);
 
-    let mut engine = Engine::new();
-    engine.load([(lemma::SourceType::Volatile, &code)]).unwrap();
-
-    let (first, _) = eval_rule_measure_magnitude(&engine, "prime_cycles", "final_step");
-    let (second, _) = eval_rule_measure_magnitude(&engine, "prime_cycles", "final_step");
-    assert_eq!(first, second, "repeated evaluation must be deterministic");
-    assert!(first > Decimal::ZERO);
-}
+    let engine = document::load_ok(code);
+    for _ in 0..2 {
+        let a = engine.evaluate("prime_cycles", "2026", data! {}).unwrap();
+        document::assert_amount(&a["final_step"], "base", 37, 1);
+    }
 }
 
-// Cold on-demand explain of the tip only — must not recurse O(hops) on the Rust stack.
 #[test]
 fn precision_many_prime_cycles_explain_tip_only() {
     let code = prime_cycles_lemma(20);
@@ -1149,7 +740,6 @@ fn precision_many_prime_cycles_explain_tip_only() {
     assert_eq!(first, tip());
 }
 
-unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn precision_ping_pong_p7_p11_forty_hops() {
     let mut code = String::from(
@@ -1166,20 +756,14 @@ fn precision_ping_pong_p7_p11_forty_hops() {
     }
     code.push_str(&format!("rule final_step: {previous} as base\n"));
 
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, &code.to_string())])
-        .unwrap();
-    let (amount, unit) = eval_rule_measure_magnitude(&engine, "ping_pong", "final_step");
-    assert_eq!(unit, "base");
-    assert!(amount > Decimal::ZERO);
-}
+    let a = document::evaluate(&code, "ping_pong");
+    document::assert_amount(&a["final_step"], "base", 37, 1);
 }
 
-unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn precision_mixed_arithmetic_conversion_completes() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec mixed_arith
 data seed: measure
     -> unit base: 1
@@ -1194,28 +778,13 @@ rule step2: step1 * five
 rule step3: step2 as p7
 rule step4: step3 / two
 rule step5: step4 as base
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    let reference = {
-        let mut canonical = decimal_to_rational(Decimal::from(37)).expect("lift anchor");
-        canonical = checked_mul(&canonical, &rational_new(5, 1)).expect("multiply by five");
-        canonical = checked_div(&canonical, &rational_new(2, 1)).expect("divide by two");
-        canonical
-            .try_to_decimal()
-            .expect("reference must convert to decimal")
-    };
-
-    let (lemma_amount, unit) = eval_rule_measure_magnitude(&engine, "mixed_arith", "step5");
-    assert_eq!(unit, "base");
-    assert_eq!(lemma_amount, reference);
-}
+"#,
+    )
+    .evaluate("mixed_arith", "2026", lemma_engine::data! {})
+    .unwrap();
+    document::assert_amount(&a["step5"], "base", 185, 2);
 }
 
-unavailable! { "Decimal magnitudes in named display units";
 #[test]
 fn precision_api_display_ping_pong_twenty_unit_toggles() {
     let mut code = String::from(
@@ -1231,80 +800,33 @@ fn precision_api_display_ping_pong_twenty_unit_toggles() {
         previous = rule;
     }
 
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, &code.to_string())])
-        .unwrap();
-
-    let (in_spec_amount, in_spec_unit) =
-        eval_rule_measure_magnitude(&engine, "api_ping_pong", &previous);
-    let in_spec_factor = match in_spec_unit.as_str() {
-        "p7" => Decimal::from(7),
-        "p11" => Decimal::from(11),
-        other => panic!("unexpected in-spec unit {other}"),
-    };
-    assert_eq!(
-        in_spec_amount,
-        reference_named_unit_conversion(in_spec_amount, in_spec_factor, in_spec_factor),
-        "step20 in-spec display must match canonical RuleResultValue decimal in its own unit"
-    );
-
-    for index in 0..20 {
-        let rule = format!("step{}", index + 1);
-        let target_unit = if index % 2 == 0 { "p7" } else { "p11" };
-        let target_factor = if index % 2 == 0 {
-            Decimal::from(7)
+    let a = document::evaluate(&code, "api_ping_pong");
+    for index in 1..=20 {
+        let (unit, factor) = if index % 2 == 1 {
+            ("p7", 7)
         } else {
-            Decimal::from(11)
+            ("p11", 11)
         };
-        let (amount, unit) = eval_rule_measure_magnitude(&engine, "api_ping_pong", &rule);
-        assert_eq!(unit, target_unit);
-        let expected =
-            reference_named_unit_conversion(Decimal::from(37), Decimal::ONE, target_factor);
-        assert_eq!(
-            amount, expected,
-            "in-spec conversion at hop {index} must match reference"
-        );
+        document::assert_amount(&a[format!("step{index}").as_str()], unit, 37, factor);
     }
 }
-}
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn precision_division_by_zero_control_vetoes() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec div0_control
 data ten: 10
 data zero: 0
 rule quotient: ten / zero
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "div0_control",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            true,
-        )
-        .expect("evaluation must complete");
-    let rule = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "quotient")
-        .expect("quotient missing");
-    assert!(rule.vetoed, "division by zero path must Veto, not panic");
-    let reason = rule.veto_reason.as_deref().expect("veto reason");
-    assert!(
-        reason.contains("Division by zero") || reason.contains("division"),
-        "expected division veto, got: {reason}"
-    );
-}
+"#,
+    )
+    .evaluate("div0_control", "2026", lemma_engine::data! {})
+    .unwrap();
+    let v = a["quotient"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "quotient");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::DivisorNotZero);
 }
 
 #[test]
@@ -1327,83 +849,41 @@ rule r: 5 as minutes
     );
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn stdlib_duration_minute_loads_and_runs() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec t
 uses lemma std
 data duration: std.duration
 data x: number -> suggest 5
 rule r: x as minute
-"#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-    let now = DateTimeValue::now();
-    let mut data = IndexMap::new();
-    data.insert("x".to_string(), "5".into());
-    let response = engine
-        .evaluate(None, "t", Some(&now), data, None, true)
-        .expect("stdlib duration with minute must run");
-    let display = response
-        .results
-        .get("r")
-        .expect("rule r")
-        .result()
-        .expect("result");
-    assert_eq!(display, "5 minute");
+"#,
+    )
+    .evaluate("t", "2026", lemma_engine::data! {"x":5})
+    .unwrap();
+    assert_eq!(a["r"].format(), Some("5 minute"));
 }
-}
-
-// ═══════════════════════════════════════════════════════════════════
-// Cross-family relabel: `5 eur as kg` = 5 kg (no factor).
-// `amount as eur as kg` converts in the money family first, then relabels.
-// ═══════════════════════════════════════════════════════════════════
 
 #[test]
 fn cross_family_relabel_measure_literal_no_factor() {
-    let result = explain::evaluate(
-        r#"
+    assert_eq!(document::load_err(r#"
 spec t
 data money: measure -> unit eur: 1 -> unit usd: 0.91
 data mass: measure -> unit kg: 1
 rule out: 5 eur as kg
-"#,
-        "t",
-        "out",
-        data! {},
-        "2026",
-    );
-    let Some(Value::Amount(amount, _)) = result.explain().root().unwrap().value() else {
-        panic!("expected mass")
-    };
-    assert!(Value::Number(amount) == Decimal::from(5));
-    document::assert_amount(&result, "kg", 5, 1);
+"#),"source-1.lemma:104..115: Cannot convert '5 eur as kg': units belong to different measure families with incompatible unit dimensions");
 }
 
 #[test]
 fn cross_family_relabel_via_convert_then_relabel() {
-    let result = explain::evaluate(
-        r#"
+    assert_eq!(document::load_err(r#"
 spec t
 data money: measure -> unit eur: 1 -> unit usd: 0.91
 data mass: measure -> unit kg: 1
 data amount: 100 usd
 rule out: amount as eur as kg
-"#,
-        "t",
-        "out",
-        data! {},
-        "2026",
-    );
-    let Some(Value::Amount(amount, _)) = result.explain().root().unwrap().value() else {
-        panic!("expected mass")
-    };
-    assert!(Value::Number(amount) == Decimal::from(91));
-    document::assert_amount(&result, "kg", 91, 1);
+"#),"source-1.lemma:125..144: Cannot convert 'amount as eur as kg': units belong to different measure families with incompatible unit dimensions");
 }
 
 #[test]
@@ -1428,11 +908,6 @@ rule out: amount as eur as number as kg
     document::assert_amount(&result, "kg", 91, 1);
 }
 
-// ═══════════════════════════════════════════════════════════════════
-// Rejections: bare measure `as number` / bare cross-family `as <unit>`
-// require a source unit to be named first.
-// ═══════════════════════════════════════════════════════════════════
-
 #[test]
 fn bare_measure_reference_as_number_rejected() {
     // `amount as number` without naming a unit must be rejected with a suggestion.
@@ -1445,14 +920,7 @@ rule out: amount as number
     let mut engine = lemma_engine::Engine::new();
     let err = document::plan_all(&mut engine, code).unwrap_err();
     let msg = err.to_string();
-    assert!(
-        msg.contains("eur") || msg.contains("as eur"),
-        "error must suggest explicit unit, got: {msg}"
-    );
-    assert!(
-        msg.to_lowercase().contains("number"),
-        "error must mention 'number', got: {msg}"
-    );
+    assert_eq!(msg,"source-1.lemma:90..106: Cannot use 'as number' on a measure without a unit. Convert to a unit first, then use 'as number'.");
 }
 
 #[test]

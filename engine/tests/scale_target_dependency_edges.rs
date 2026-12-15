@@ -4,28 +4,9 @@
 //! rule must be ordered after that bound rule, and a cycle through the binding
 //! must be a planning error.
 
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, SourceType};
-
-fn load(code: &str) -> Result<Engine, String> {
-    let mut engine = Engine::new();
-    match engine.load([(SourceType::Volatile, code.to_string())]) {
-        Ok(_) => Ok(engine),
-        Err(e) => Err(e
-            .errors
-            .iter()
-            .map(|e| e.to_string())
-            .collect::<Vec<_>>()
-            .join("; ")),
-    }
-}
-}
-unavailable! { "Formatted rule result strings";
 #[test]
 fn scale_target_bound_to_later_rule_evaluates() {
     let code = r#"
@@ -43,31 +24,12 @@ data money: measure
 rule a_total: 100 usd as eur
 rule z_rate: 2
 "#;
-    let engine = load(code).expect("spec must load");
-    let now = DateTimeValue::now();
+    let engine = document::load_ok(code);
     let response = engine
-        .evaluate(
-            Some("scale_repo"),
-            "outer",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
+        .evaluate(("scale_repo", "outer"), "2026", lemma_engine::data! {})
         .expect("evaluation must succeed");
-    let total = response.results.get("a_total").expect("a_total result");
-    let value = total
-        .result
-        .as_ref()
-        .unwrap_or_else(|| panic!("a_total must have a value, got veto: {:?}", total));
-    let eur = value
-        .measure
-        .as_ref()
-        .expect("measure map")
-        .get("eur")
-        .expect("eur column");
-    assert_eq!(eur.to_string(), "200");
-}
+    document::assert_amount(&response["a_total"], "eur", 200, 1);
+    assert_eq!(response["a_total"].format(), Some("200 eur"));
 }
 
 #[test]
@@ -87,17 +49,10 @@ data money: measure
 rule a_total: 100 usd as eur
 rule z_rate: a_total as eur as number
 "#;
-    let msg = match document::plan_all(&mut lemma_engine::Engine::new(), code) {
-        Ok(_) => panic!("cycle a_total -> i.x -> z_rate -> a_total must fail to load"),
-        Err(msg) => msg.to_string(),
-    };
-    assert!(
-        msg.contains("Circular dependency"),
-        "cycle through a uses-qualified scale target must be a planning error, got: {msg}"
-    );
+    let cycle = document::planning_cycle(code);
+    assert_eq!(cycle.rules, ["a_total", "z_rate"]);
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn scale_target_bound_to_earlier_rule_evaluates() {
     let code = r#"
@@ -115,29 +70,10 @@ data money: measure
 rule z_total: 100 usd as eur
 rule a_rate: 2
 "#;
-    let engine = load(code).expect("spec must load");
-    let now = DateTimeValue::now();
+    let engine = document::load_ok(code);
     let response = engine
-        .evaluate(
-            Some("scale_repo"),
-            "outer",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            false,
-        )
+        .evaluate(("scale_repo", "outer"), "2026", lemma_engine::data! {})
         .expect("evaluation must succeed");
-    let total = response.results.get("z_total").expect("z_total result");
-    let value = total
-        .result
-        .as_ref()
-        .unwrap_or_else(|| panic!("z_total must have a value, got veto: {:?}", total));
-    let eur = value
-        .measure
-        .as_ref()
-        .expect("measure map")
-        .get("eur")
-        .expect("eur column");
-    assert_eq!(eur.to_string(), "200");
-}
+    document::assert_amount(&response["z_total"], "eur", 200, 1);
+    assert_eq!(response["z_total"].format(), Some("200 eur"));
 }

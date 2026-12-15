@@ -121,7 +121,7 @@ impl LiteralKeys {
                 if empty_part(&heap, part.id) {
                     return Err(error(&row.at, "a literal key range must contain a value"));
                 }
-                for options in graph.key_options.get(&field).into_iter().flatten() {
+                if let Some(options) = graph.key_options.get(&field) {
                     let mut excluded = true;
                     for &option in options {
                         if literal(graph, &mut heap, option)?
@@ -244,4 +244,15 @@ pub(super) fn fixed(graph: &Graph, heap: &mut Heap, expr: usize) -> Result<Optio
         ));
     };
     Ok(Some(value_num(heap, amount)))
+}
+
+pub(super) fn greater(heap: &mut Heap, a: usize, b: usize) -> bool {
+    use lemma_core::eval::{
+        cells::is_bool_value,
+        outcomes::{apply_primitive, Primitive},
+    };
+    let Primitive::Value(v) = apply_primitive(heap, Op::Gt, &[a, b]) else {
+        unreachable!("BUG: comparing two fixed magnitudes")
+    };
+    is_bool_value(heap, v, true)
 }

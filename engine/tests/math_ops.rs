@@ -1,149 +1,10 @@
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::Engine;
-use lemma::ValueKind;
-use rust_decimal::Decimal;
-use rust_decimal::MathematicalOps;
-
-fn run(code: &str, rule: &str) -> Result<String, lemma::Errors> {
-    let mut engine = Engine::new();
-    engine.load([(lemma::SourceType::Volatile, code.to_string())])?;
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(
-            None,
-            "test",
-            Some(&now),
-            IndexMap::new(),
-            Some(&[rule.to_string()]),
-            false,
-        )
-        .expect("evaluate should succeed after load");
-    let v = resp
-        .results
-        .values()
-        .find(|r| r.rule.name == rule)
-        .and_then(|r| r.result().map(str::to_string))
-        .expect("rule value");
-    Ok(v.to_string())
-}
-
-fn evaluate_decimal(code: &str, rule: &str) -> Result<Decimal, lemma::Errors> {
-    let lit = evaluate_literal(code, rule)?;
-    match &lit.value {
-        ValueKind::Number(d) => Ok(lemma::ValueKind::Number(d.clone())
-            .as_decimal_magnitude()
-            .unwrap()),
-        other => panic!("expected stored Number(Decimal), got {:?}", other),
-    }
-}
-
-fn evaluate_literal(code: &str, rule: &str) -> Result<lemma::LiteralValue, lemma::Errors> {
-    let mut engine = Engine::new();
-    engine.load([(lemma::SourceType::Volatile, code.to_string())])?;
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(
-            None,
-            "test",
-            Some(&now),
-            IndexMap::new(),
-            Some(&[rule.to_string()]),
-            false,
-        )
-        .expect("evaluate should succeed after load");
-    let rule_result = resp.get(rule).unwrap_or_else(|_| panic!("rule {rule}"));
-    if rule_result.vetoed {
-        panic!("rule {rule} vetoed");
-    }
-    Ok(rule_result.to_literal())
-}
-
-fn evaluate_authoritative_decimal(code: &str, rule: &str) -> Decimal {
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let now = DateTimeValue::now();
-    let resp = engine
-        .evaluate(
-            None,
-            "test",
-            Some(&now),
-            IndexMap::new(),
-            Some(&[rule.to_string()]),
-            false,
-        )
-        .expect("evaluate");
-    let rule_result = resp.get(rule).unwrap_or_else(|_| {
-        panic!(
-            "rule '{rule}' missing from results; have {:?}",
-            resp.results.keys().collect::<Vec<_>>()
-        )
-    });
-    assert!(
-        !rule_result.vetoed,
-        "rule '{rule}' must not veto; reason={:?}",
-        rule_result.veto_reason
-    );
-    let display = rule_result
-        .result()
-        .expect("authoritative display")
-        .to_string();
-    display.parse().unwrap_or_else(|_| {
-        panic!("authoritative display for '{rule}' must be decimal, got '{display}'")
-    })
-}
-
-}
-
 use lemma_engine::Value;
 use rust_decimal::{Decimal, MathematicalOps};
 
-fn assert_close_decimal(actual: &lemma_engine::Outcome, expected: Decimal, tolerance: Decimal) {
-    use lemma_core::math::naturals::{at_most, from_u128, multiply};
-    let Some(Value::Number(parts)) = actual.value() else {
-        panic!("expected number, got {actual:?}");
-    };
-    let lower = expected - tolerance;
-    let upper = expected + tolerance;
-    assert_eq!(lower.is_sign_negative(), upper.is_sign_negative());
-    assert_eq!(parts.is_negative(), expected.is_sign_negative());
-    let (min, max) = if parts.is_negative() {
-        (-upper, -lower)
-    } else {
-        (lower, upper)
-    };
-    // Compare the exact fraction with each decimal bound by cross multiplication.
-    let scaled = |bound: Decimal| {
-        (
-            multiply(parts.numerator(), &from_u128(10u128.pow(bound.scale()))),
-            multiply(
-                parts.denominator(),
-                &from_u128(bound.mantissa().unsigned_abs()),
-            ),
-        )
-    };
-    let (left, right) = scaled(min);
-    assert!(
-        at_most(&right, &left),
-        "expected {expected} ± {tolerance}, got {actual:?}"
-    );
-    let (left, right) = scaled(max);
-    assert!(
-        at_most(&left, &right),
-        "expected {expected} ± {tolerance}, got {actual:?}"
-    );
-}
+use document::{assert_close_decimal, tol};
 
-fn tol(decimal_places: u32) -> Decimal {
-    Decimal::new(1, decimal_places)
-}
 #[test]
 fn test_exp_and_power() {
     let code = r#"
@@ -221,59 +82,31 @@ fn test_power_with_irrational_exponent_plans_symbolically() {
     assert_close_decimal(approx, Decimal::new(1414213562373095, 15), tol(12));
 }
 
-unavailable! { "Authoritative decimal result access";
 #[test]
 fn test_compound_day_fraction_power_approximates() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
     spec test
     rule interest: 1.04 ^ (28 / 365) - 1
     rule factor: 1.04 ^ (28 / 365)
     rule via_exp_log: exp(log(1.04) * 28 / 365)
     rule exact_cube: 8 ^ (1 / 3)
-    "#;
-    let interest = evaluate_authoritative_decimal(code, "interest");
-    assert!(
-        interest > Decimal::ZERO,
-        "compound day-fraction interest must be positive, got {interest}"
-    );
-    let display = {
-        let mut engine = Engine::new();
-        engine
-            .load([(lemma::SourceType::Volatile, code.to_string())])
-            .expect("load");
-        let now = DateTimeValue::now();
-        let resp = engine
-            .evaluate(
-                None,
-                "test",
-                Some(&now),
-                IndexMap::new(),
-                Some(&["interest".to_string()]),
-                false,
-            )
-            .expect("evaluate");
-        let rule_result = resp.get("interest").expect("interest");
-        assert!(!rule_result.vetoed, "interest must not veto");
-        rule_result.result().expect("display").to_string()
+    "#,
+    )
+    .evaluate("test", "2026", lemma_engine::data! {})
+    .unwrap();
+    let Some(Value::Number(interest)) = a["interest"].value() else {
+        panic!("expected positive interest")
     };
-    assert!(
-        display.contains('.'),
-        "interest must display as a decimal string, got {display}"
-    );
-    let frac_digits = display.split('.').nth(1).map_or(0, str::len);
-    assert!(
-        frac_digits > 0 && frac_digits <= Decimal::MAX_SCALE as usize,
-        "interest display must be within Decimal::MAX_SCALE digits, got {display}"
-    );
-
-    let factor = evaluate_authoritative_decimal(code, "factor");
-    let via_exp_log = evaluate_authoritative_decimal(code, "via_exp_log");
-    assert_close_decimal(factor, via_exp_log, tol(20));
-    assert_eq!(
-        evaluate_authoritative_decimal(code, "exact_cube"),
-        Decimal::from(2)
-    );
-}
+    assert!(!interest.is_negative());
+    assert!(!lemma_core::math::naturals::is_zero(interest.numerator()));
+    let display = a["interest"].format().unwrap();
+    let (whole, digits) = display.split_once('.').expect("decimal interest");
+    assert_eq!(whole, "0");
+    assert!((1..=Decimal::MAX_SCALE as usize).contains(&digits.len()));
+    let via_exp_log = Decimal::from_str_exact(a["via_exp_log"].format().unwrap()).unwrap();
+    assert_close_decimal(&a["factor"], via_exp_log, tol(20));
+    assert_eq!(a["exact_cube"], 2);
 }
 
 #[test]

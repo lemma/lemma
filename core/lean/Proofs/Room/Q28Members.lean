@@ -103,15 +103,15 @@ theorem level_layers_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
     (hrank : ranks.val[q.val] = rank)
     (harg : ∀ d < P.definitions.length, ∀ l,
       CntRep (tget (args.val[q.val]).val d l) (argCnt P A N (finF P A N rank.val) d l))
-    (n : Nat) (row : alloc.vec.Vec plan.room.Cnt)
-    (hrow : KeyRep keys.val row.val (rowF P A N n rank.val))
+    (n : Nat) (rt : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.room.Cnt)))
+    (hrt : TabRep rt.val (rowF P A N n rank.val))
     (cur low : alloc.vec.Vec plan.room.Cnt) (more : Bool) (layer : Usize)
     (hcur : KeyRep keys.val cur.val
       (curL P A N n (ranks.val.map (·.val)) q.val rank.val more layer.val))
     (hlow : KeyRep keys.val low.val
       (lowL P A N n (ranks.val.map (·.val)) q.val Rp rank.val more layer.val)) :
     plan.room.level_loop0_loop0 rp.exprs rp.definitions rp.measures rp.root ra rows keys ranks args
-      fin (alloc.vec.Vec.len rp.definitions) cur low row q rank more layer ⦃ r =>
+      fin (alloc.vec.Vec.len rp.definitions) cur low q rank more layer rt ⦃ r =>
       KeyRep keys.val r.1.val (curL P A N n (ranks.val.map (·.val)) q.val rank.val false 0) ∧
       KeyRep keys.val r.2.val
         (lowL P A N n (ranks.val.map (·.val)) q.val Rp rank.val false 0) ⦄ := by
@@ -150,10 +150,6 @@ theorem level_layers_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
         split_ifs <;> first | rfl | (exfalso; simp_all; omega) | simp_all
       step with table_of_spec P A keys hk (alloc.vec.Vec.deref lo) _ hlowF
         (lowF_zero P A N n rank.val y.val) _ hnl as ⟨lt, hlt, hltl⟩
-      have hrowF : KeyRep keys.val (alloc.vec.Vec.deref row).val (rowF P A N n rank.val) := by
-        rw [deref_val]; exact hrow
-      step with table_of_spec P A keys hk (alloc.vec.Vec.deref row) _ hrowF
-        (rowF_zero P A N n rank.val) _ hnl as ⟨rt, hrt, hrtl⟩
       step with layer_counts_spec P A N rp ra hin
         ⟨⟨rp.exprs, rp.definitions, rp.measures, rp.root⟩, ra, rows, keys, ranks, args, fin⟩ rfl rfl
         hrows hk q hq hqa y (alloc.vec.Vec.deref lt) (alloc.vec.Vec.deref rt)
@@ -324,6 +320,11 @@ theorem level_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
             · unfold rowQ rowF; simp [hn]
         · rintro w1 ⟨hw1, hw1F⟩
           step with next_layer_spec keys ranks.val[q.val] 0#usize true as ⟨m0, y0, hm0⟩
+          have hrowF : KeyRep keys.val (alloc.vec.Vec.deref w1).val
+              (rowF P A N n (ranks.val[q.val]).val) := by
+            rw [deref_val]; exact hw1F
+          step with table_of_spec P A keys hk (alloc.vec.Vec.deref w1) _ hrowF
+            (rowF_zero P A N n (ranks.val[q.val]).val) _ hnl as ⟨rt, hrt, hrtl⟩
           -- no member of the rank at `q` is counted yet
           have hnone : ∀ k ∈ keys.val, ¬ ((A.member k.d.val k.label.val).rank = (ranks.val[q.val]).val ∧
               (m0 = false ∨ (A.member k.d.val k.label.val).layer < y0.val)) := by
@@ -350,7 +351,7 @@ theorem level_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
               simp only [hnone k hk', ↓reduceIte]
           step with level_layers_spec P A N rp0 ra0 hin keys hk ranks Rp hrs args fin rows0 hrows q
             hql' (by omega) ranks.val[q.val] rfl
-            (hargs q.val (by omega) hql') n w1 hw1F c lo m0 y0 hc' hlo' as ⟨c1, l1, hc1, hl1⟩
+            (hargs q.val (by omega) hql') n rt hrt c lo m0 y0 hc' hlo' as ⟨c1, l1, hc1, hl1⟩
           simp only [deref_mut_cnt, bind_ok]
           step with take_rank_spec P A keys hk fin _ hfin l1.slice _ hl1 ranks.val[q.val]
             as ⟨s6, hs6⟩

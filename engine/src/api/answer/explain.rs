@@ -68,7 +68,7 @@ impl Outcome {
             let declared = owner.filter(|_| t.member_root);
             let public =
                 declared.map(|(d, l)| (d, formats.subjects.get(&(d, l)).copied().unwrap_or(l)));
-            declarations.push(public);
+
             let declaration = t.origins[0].declaration;
             let member = declared.and_then(|_| authored_name(declaration).map(str::to_owned));
             let reads: Vec<usize> = t
@@ -78,8 +78,15 @@ impl Outcome {
                 .map(|p| indices[&(p.frame, p.expr)])
                 .collect();
             let op = operation(t.node);
-            let instance = path_string(&t.instance);
-            let internal = instance.starts_with('#') || (declared.is_some() && member.is_none());
+            let calendar = formats.calendar_caller(&t.instance);
+            let (prefix, identity) = calendar
+                .map_or((t.instance.len(), t.identity), |(prefix, identity, _)| {
+                    (prefix, identity)
+                });
+            let instance = path_string(&t.instance[..prefix]);
+            let internal = calendar.is_some()
+                || instance.starts_with('#')
+                || (declared.is_some() && member.is_none());
             let source = owner.and_then(|(d, l)| {
                 t.origins
                     .iter()
@@ -113,6 +120,7 @@ impl Outcome {
                 .or_else(|| public.and_then(|key| formats.inputs.get(&key)))
                 .or_else(|| local.and_then(|s| s.input.as_ref()));
             let supplied = formats.supplied(&t.instance, input.map(AsRef::as_ref));
+            declarations.push((public, input.filter(|_| supplied.is_none())));
             let style = supplied
                 .map(|s| &s.style)
                 .or_else(|| declared.and_then(|key| formats.styles.get(&key)))
@@ -132,6 +140,7 @@ impl Outcome {
                 body: formula,
                 synthetic,
                 internal,
+                written_amount: false,
                 op: if local.is_some_and(|s| s.conversion)
                     || owner.is_some_and(|(d, l)| {
                         t.origins
@@ -147,9 +156,9 @@ impl Outcome {
                 temporal,
                 state: self.0.state.clone(),
                 result: t.step.outcome,
-                repository: t.identity.repository.clone(),
-                spec: t.identity.name.clone(),
-                effective_from: t.identity.effective_from,
+                repository: identity.repository.clone(),
+                spec: identity.name.clone(),
+                effective_from: identity.effective_from,
                 instance,
                 path: supplied.map_or(t.instance, |s| s.owner.clone()),
                 positions: t.positions,
@@ -158,8 +167,10 @@ impl Outcome {
                     .into_iter()
                     .map(|o| {
                         (
-                            authored_name(o.declaration)
-                                .unwrap_or(&t.identity.name)
+                            calendar
+                                .map(|(_, _, subject)| subject)
+                                .or_else(|| authored_name(o.declaration))
+                                .unwrap_or(&identity.name)
                                 .to_owned(),
                             o.span.clone(),
                         )
@@ -170,13 +181,24 @@ impl Outcome {
                 violations: Vec::new(),
             });
         }
-        for (i, key) in declarations.into_iter().enumerate() {
+        for (i, (key, input)) in declarations.into_iter().enumerate() {
             let (prior, rest) = steps.split_at_mut(i);
             let step = &mut rest[0];
             if let Some((d, l)) = key {
                 let member = &answer.sources().definitions[d].members[&l];
                 step.member = authored_name(&member.name).map(str::to_owned);
-                step.temporal = member.temporal;
+                step.temporal = formats
+                    .temporal_ranges
+                    .get(&(d, l))
+                    .copied()
+                    .unwrap_or(member.temporal);
+            }
+            if let Some((owner, style, written)) =
+                input.and_then(|input| formats.row_unit(&mut answer, &step.path, input))
+            {
+                step.written_amount = written;
+                step.path = owner;
+                step.style = Some(style.clone());
             }
             if step.style.is_none() && matches!(step.op.as_str(), "name" | "project" | "binder") {
                 if let Some(&read) = step.reads.last() {

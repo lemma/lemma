@@ -1,62 +1,7 @@
-//! QA coverage for nested LHS paths (`with outer.inner: ...` for values; `data` for slot defs) — the binding
-//! mechanism used to push values into child specs via `with` references.
-
-include!("support/unavailable.rs");
+//! Nested bindings are legal only for open inputs. Each use retains the original RHS scope.
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::Engine;
-
-fn load_ok(engine: &mut Engine, code: &str) {
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "nested.lemma",
-            ))),
-            code.to_string(),
-        )])
-        .unwrap_or_else(|errs| {
-            let joined = errs
-                .iter()
-                .map(|e| e.to_string())
-                .collect::<Vec<_>>()
-                .join("\n");
-            panic!("expected load to succeed, got: {joined}");
-        });
-}
-
-fn load_err_joined(engine: &mut Engine, code: &str) -> String {
-    let err = engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "nested.lemma",
-            ))),
-            code.to_string(),
-        )])
-        .expect_err("expected load to fail");
-    err.iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn rule_value(result: &lemma::Response, name: &str) -> String {
-    let rr = result
-        .results
-        .get(name)
-        .unwrap_or_else(|| panic!("rule '{}' not found", name));
-    if rr.vetoed {
-        format!("VETO({})", rr.veto_reason.as_deref().unwrap_or("Vetoed"))
-    } else {
-        rr.result().expect("result").to_string()
-    }
-}
-
-// ─── Happy path: depth 2 and 3 ────────────────────────────────────────
-}
 #[test]
 fn nested_binding_depth_2_literal() {
     let code = r#"
@@ -96,10 +41,10 @@ rule r: m.l.v
     assert_eq!(resp["r"], 7);
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn nested_binding_depth_3_data_target_reference_through_imported_spec() {
-    let code = r#"
+    let plan = document::load_ok(
+        r#"
 spec zones
 data dest_zip3: text
 rule zone: dest_zip3
@@ -121,38 +66,17 @@ uses r: shop
   -> with dest_zip3: dest_zip3
 data dest_zip3: text
 rule answer: r.zone
-"#;
-    let mut engine = Engine::new();
-    load_ok(&mut engine, code);
-    let now = DateTimeValue::now();
-
-    let missing = engine
-        .evaluate(None, "wrap", Some(&now), IndexMap::new(), None, false)
-        .expect("evaluates");
-    assert_eq!(
-        missing
-            .results
-            .get("answer")
-            .expect("answer")
-            .missing_data(),
-        &["dest_zip3".to_string()]
-    );
-
-    let mut data = IndexMap::new();
-    data.insert("dest_zip3".to_string(), "100".into());
-    let resp = engine
-        .evaluate(None, "wrap", Some(&now), data, None, false)
-        .expect("evaluates");
-    assert_eq!(rule_value(&resp, "answer"), "100");
-
-    let show = engine.show(None, "wrap", Some(&now)).expect("show");
-    let dest = show.data.get("dest_zip3").expect("dest_zip3 in show.data");
-    assert!(
-        dest.needed_by_rules.iter().any(|name| name == "answer"),
-        "wrapper dest_zip3 must be needed by answer, got {:?}",
-        dest.needed_by_rules
-    );
-}
+"#,
+    )
+    .plan("wrap", "2026")
+    .unwrap();
+    let missing = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(document::present_paths(&missing, "answer"), ["dest_zip3"]);
+    let a = plan
+        .evaluate(lemma_engine::data! {"dest_zip3":"100"})
+        .unwrap();
+    assert_eq!(a["answer"].format(), Some("100"));
+    assert_eq!(plan.needed_by("dest_zip3"), Some(vec!["answer"]));
 }
 
 #[test]
@@ -181,8 +105,6 @@ rule answer: s.through
     assert!(matches!(resp["answer"].value(),Some(lemma_engine::Value::Text(s)) if s=="ok"));
 }
 
-// ─── Error cases: structural ─────────────────────────────────────────
-
 #[test]
 fn binding_where_first_segment_is_not_spec_ref_is_rejected() {
     let code = r#"
@@ -191,14 +113,9 @@ data x: number -> suggest 1
 with x.y: 42
 rule r: x
 "#;
-    let mut engine = lemma_engine::Engine::new();
-    let joined = document::plan_all(&mut engine, code)
-        .expect_err("expected failure")
-        .to_string();
-    assert!(
-        joined.contains("uses") || joined.contains("standalone"),
-        "standalone with must be rejected at parse, got: {joined}"
-    );
+    assert_eq!(
+        document::load_err(code),
+        "source-1.lemma:4:1: Standalone `with alias.field: value` is not allowed Use `uses alias: spec -> with field: value`");
 }
 
 #[test]
@@ -209,18 +126,9 @@ uses lemma std
   -> with non_existing_data: 1
 rule r: 1
 "#;
-    let mut engine = lemma_engine::Engine::new();
-    let joined = document::plan_all(&mut engine, code)
-        .expect_err("expected failure")
-        .to_string();
-    assert!(
-        joined.contains("`units` has no data field `non_existing_data`"),
-        "got:\n{joined}"
-    );
-    assert!(!joined.contains("Data binding"), "got:\n{joined}");
-    assert!(
-        !joined.contains("Did you mean"),
-        "no close field — should not suggest Did you mean, got:\n{joined}"
+    assert_eq!(
+        document::load_err(code),
+        "source-1.lemma:32..57: unknown input non_existing_data"
     );
 }
 
@@ -232,17 +140,9 @@ uses lemma std
   -> with durration: 1
 rule r: 1
 "#;
-    let mut engine = lemma_engine::Engine::new();
-    let joined = document::plan_all(&mut engine, code)
-        .expect_err("expected failure")
-        .to_string();
-    assert!(
-        joined.contains("`units` has no data field `durration`"),
-        "got:\n{joined}"
-    );
-    assert!(
-        joined.contains("Did you mean `duration`?"),
-        "expected typo hint for durration → duration, got:\n{joined}"
+    assert_eq!(
+        document::load_err(code),
+        "source-1.lemma:32..49: unknown input durration. Did you mean `duration`?"
     );
 }
 
@@ -257,15 +157,9 @@ uses i: inner
   -> with nonexistent: 42
 rule r: i.x
 "#;
-    let mut engine = lemma_engine::Engine::new();
-    let joined = document::plan_all(&mut engine, code)
-        .expect_err("expected failure")
-        .to_string();
-    assert!(
-        joined.contains("nonexistent")
-            || joined.contains("does not exist")
-            || joined.contains("not found"),
-        "binding to non-existent child data must be rejected and mention the name, got: {joined}"
+    assert_eq!(
+        document::load_err(code),
+        "source-1.lemma:58..78: unknown input nonexistent"
     );
 }
 
@@ -281,22 +175,13 @@ uses i: inner
   -> with x: 2
 rule r: i.x
 "#;
-    let mut engine = lemma_engine::Engine::new();
-    let joined = document::plan_all(&mut engine, code)
-        .expect_err("expected failure")
-        .to_string();
-    assert!(
-        joined.contains("Duplicate")
-            || joined.contains("duplicate")
-            || joined.contains("previously"),
-        "duplicate binding must be rejected and reference prior location, got: {joined}"
-    );
+    assert_eq!(
+        document::load_err(code),
+        "source-1.lemma:73..82: duplicate binding for x (previously bound at source-1.lemma:58..67)");
 }
 
 #[test]
 fn binding_rhs_as_definition_is_rejected() {
-    // Binding to a child data with `number` (schema definition RHS) is semantically
-    // wrong — bindings must supply VALUES, not defs.
     let code = r#"
 spec inner
 data x: number
@@ -306,19 +191,9 @@ uses i: inner
 data i.x: number
 rule r: i.x
 "#;
-    let mut engine = lemma_engine::Engine::new();
-    let joined = document::plan_all(&mut engine, code)
-        .expect_err("expected failure")
-        .to_string();
-    assert!(
-        joined.contains("dotted")
-            || joined.contains("uses")
-            || joined.contains("literal value")
-            || joined.contains("data definition")
-            || joined.contains("Binding paths")
-            || joined.contains("`with`"),
-        "binding with schema definition RHS must be rejected, got: {joined}"
-    );
+    assert_eq!(
+        document::load_err(code),
+        "source-1.lemma:7:11: Dotted paths require `uses` with `-> with`; `data` declares types and values on local names only. Use `uses alias: spec` with `  -> with path.to.slot: <value or reference>`.");
 }
 
 #[test]
@@ -337,17 +212,11 @@ uses i: inner
 uses o: other
 rule r: i.x
 "#;
-    let mut engine = lemma_engine::Engine::new();
-    let joined = document::plan_all(&mut engine, code)
-        .expect_err("expected failure")
-        .to_string();
-    assert!(
-        joined.contains("spec") && joined.contains("Expected a reference"),
-        "with RHS `spec` token must not parse as a value reference, got: {joined}"
+    assert_eq!(
+        document::load_err(code),
+        "source-1.lemma:10:14: Expected a reference or literal after `-> with ...:`, found 'spec'"
     );
 }
-
-// ─── User override via EvaluateData::resolve uses dotted input_key ────────
 
 #[test]
 fn sending_sealed_nested_binding_is_request_error() {
@@ -371,10 +240,12 @@ rule r: i.x
         .evaluate("outer", "2026", data)
         .err()
         .expect("sealed uses key is a request error");
-    let text = err.to_string();
     assert!(
-        text.contains("i.x") && text.contains("sealed"),
-        "expected request error for sealed i.x, got: {text}"
+        matches!(
+            err,
+            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+        ),
+        "{err:?}"
     );
 }
 
@@ -403,14 +274,14 @@ rule r: m.l.v
         .evaluate("outer", "2026", data)
         .err()
         .expect("sealed uses key is a request error");
-    let text = err.to_string();
     assert!(
-        text.contains("m.l.v") && text.contains("sealed"),
-        "expected request error for sealed m.l.v, got: {text}"
+        matches!(
+            err,
+            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+        ),
+        "{err:?}"
     );
 }
-
-// ─── Override key casing: case-insensitive API match ─────────────────
 
 #[test]
 fn user_override_key_is_case_insensitive() {

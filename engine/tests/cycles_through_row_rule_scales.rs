@@ -3,13 +3,16 @@
 //! scaled rule back, planning must report the cycle; when the binding is not
 //! cyclic, evaluation must order the scale target before the rule body.
 
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
+fn assert_rate_cycle(code: &str, nested: &str) {
+    let cycle = document::planning_cycle(code);
+    assert_eq!(cycle.rules, ["r", nested]);
+    assert!(cycle
+        .sites
+        .iter()
+        .any(|at| code[at.start..at.end].starts_with("rule r:")));
 }
 
 const INNER: &str = r#"
@@ -21,46 +24,6 @@ data money: measure
 rule t: 5 usd
 "#;
 
-unavailable! { fixtures;
-fn load_err(code: &str) -> String {
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, code.to_string())])
-        .expect_err("cyclic spec must fail to load")
-        .errors
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
-fn eval_value(code: &str, spec: &str, rule: &str) -> String {
-    let mut engine = Engine::new();
-    engine
-        .load([(SourceType::Volatile, code.to_string())])
-        .expect("spec must load");
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            spec,
-            Some(&now),
-            IndexMap::<String, EvaluateDataValue>::new(),
-            None,
-            false,
-        )
-        .expect("evaluation must succeed");
-    let result = response
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule '{rule}' missing"));
-    result
-        .result
-        .as_ref()
-        .unwrap_or_else(|| panic!("rule '{rule}' vetoed: {:?}", result.veto_reason))
-        .to_string()
-}
-}
 #[test]
 fn cycle_through_scale_dependency_on_uses_is_planning_error() {
     let code = format!(
@@ -72,9 +35,7 @@ rule r: 2
   unless i.t > 100 eur then 3
 "
     );
-    let err = document::load_err(&code);
-    eprintln!("planning error: {err}");
-    assert!(err.contains("Circular dependency"), "got: {err}");
+    assert_rate_cycle(&code, "i.t");
 }
 
 #[test]
@@ -93,9 +54,7 @@ data lines: line list
 rule first_r: (lines -> first).r
 "
     );
-    let err = document::load_err(&code);
-    eprintln!("planning error: {err}");
-    assert!(err.contains("Circular dependency"), "got: {err}");
+    assert_rate_cycle(&code, "i.t");
 }
 
 #[test]
@@ -110,12 +69,9 @@ rule r: 2
   unless (items -> first).t > 100 eur then 3
 "
     );
-    let err = document::load_err(&code);
-    eprintln!("planning error: {err}");
-    assert!(err.contains("Circular dependency"), "got: {err}");
+    assert_rate_cycle(&code, "items.t");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn acyclic_scale_dependency_in_list_row_evaluates() {
     let code = format!(
@@ -134,12 +90,10 @@ data lines: line list
 rule first_t: (lines -> first).t_eur
 "
     );
-    let value = eval_value(&code, "order", "first_t");
-    assert!(value.starts_with("30 eur"), "got: {value}");
-}
+    let answer = document::evaluate(&code, "order");
+    assert_eq!(answer["first_t"].format(), Some("30 eur"));
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn acyclic_scale_dependency_on_row_rule_evaluates() {
     let code = format!(
@@ -154,7 +108,6 @@ rule first_t: (items -> first).t as eur
 rule total: items -> sum items.t
 "
     );
-    let value = eval_value(&code, "order", "first_t");
-    assert!(value.starts_with("30 eur"), "got: {value}");
-}
+    let answer = document::evaluate(&code, "order");
+    assert_eq!(answer["first_t"].format(), Some("30 eur"));
 }

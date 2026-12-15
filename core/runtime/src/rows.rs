@@ -13,6 +13,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) type Replacements = BTreeSet<Vec<Segment>>;
 
+pub(super) struct WrittenRow {
+    pub owner: usize,
+    pub list: usize,
+    pub position: usize,
+    parent: Option<usize>,
+}
+
 #[derive(Default)]
 pub(super) struct Rows {
     pub children: BTreeMap<(usize, usize), usize>,
@@ -23,13 +30,56 @@ pub(super) struct Rows {
     pub alias: BTreeMap<(usize, usize), usize>,
     pub fixed: BTreeMap<(usize, usize, usize), usize>,
     forward: BTreeMap<(usize, usize, usize), usize>,
-    pub reverse: BTreeMap<(usize, usize), (usize, usize)>,
+    pub reverse: BTreeMap<(usize, usize), WrittenRow>,
+    pub nested: BTreeMap<(usize, usize, usize, usize), usize>,
 }
 
 impl Rows {
+    pub fn ancestry(&self, d: usize, app: usize) -> impl Iterator<Item = &WrittenRow> {
+        std::iter::successors(self.reverse.get(&(d, app)), move |row| {
+            self.reverse.get(&(d, row.parent?))
+        })
+    }
+
+    fn nested_rows(&mut self, p: &Program, d: usize, item: usize) {
+        // Applications in a list argument share the caller's
+        // physical instance. Public paths retain every row.
+        let mut pending = vec![item];
+        while let Some(expr) = pending.pop() {
+            let Node::Apply(owner, parent, args) = &p.exprs.nodes[expr] else {
+                unreachable!("BUG: written row is an application")
+            };
+            for arg in args {
+                let Node::List(children, _) = &p.exprs.nodes[arg.expr] else {
+                    continue;
+                };
+                for (i, &child) in children.iter().enumerate() {
+                    let Node::Apply(_, id, _) = p.exprs.nodes[child] else {
+                        continue;
+                    };
+                    if self.reverse.contains_key(&(d, id)) {
+                        continue;
+                    }
+                    self.nested.insert((d, *parent, arg.label, i + 1), id);
+                    self.reverse.insert(
+                        (d, id),
+                        WrittenRow {
+                            owner: *owner,
+                            list: arg.label,
+                            position: i + 1,
+                            parent: Some(*parent),
+                        },
+                    );
+                    pending.push(child);
+                }
+            }
+        }
+    }
+
     pub fn new(p: &Program, sources: &super::Sources) -> Result<Self, LoadError> {
         let mut rows = Self::default();
         for (d, def) in p.definitions.iter().enumerate() {
+            let mut selections = Vec::new();
             for m in &def.members {
                 if matches!(p.exprs.nodes[m.expr], Node::Given(..)) {
                     if let Some(child) = Ctx::row_definition(&m.ty) {
@@ -37,7 +87,9 @@ impl Rows {
                     }
                 }
                 let name = &sources.definitions[d].members[&m.label].name;
-                if let Some(target) = name.strip_prefix("#supplied") {
+                if let Some(target) = name.strip_prefix("#complete") {
+                    selections.push((target, m.expr));
+                } else if let Some(target) = name.strip_prefix("#supplied") {
                     let invalid = || LoadError::Representation("invalid history supply marker");
                     let label = target.parse::<usize>().map_err(|_| invalid())?;
                     if !matches!(p.exprs.nodes[m.expr], Node::Given(_, Some(v)) if matches!(p.exprs.nodes[v], Node::Boolean(false)))
@@ -94,11 +146,33 @@ impl Rows {
                         rows.alternatives.insert((d, m.label), apps);
                     }
                 }
-                if let Node::List(items, _) = &p.exprs.nodes[m.expr] {
-                    for (i, &item) in items.iter().enumerate() {
-                        if let Node::Apply(_, app, _) = p.exprs.nodes[item] {
-                            rows.fixed.insert((d, m.label, i + 1), app);
-                            rows.reverse.insert((d, app), (m.label, i + 1));
+                // A rule can append a sequence of written rows to a caller's
+                // list. Their application names count only written positions,
+                // independent of the number of rows supplied at evaluation.
+                let mut lists = Vec::new();
+                let mut base = m.expr;
+                while let Node::Append(left, right) = p.exprs.nodes[base] {
+                    lists.push(right);
+                    base = left;
+                }
+                let mut position = 0;
+                for list in std::iter::once(base).chain(lists.into_iter().rev()) {
+                    if let Node::List(items, _) = &p.exprs.nodes[list] {
+                        for &item in items {
+                            if let Node::Apply(_, app, _) = p.exprs.nodes[item] {
+                                position += 1;
+                                rows.fixed.insert((d, m.label, position), app);
+                                rows.reverse.insert(
+                                    (d, app),
+                                    WrittenRow {
+                                        owner: d,
+                                        list: m.label,
+                                        position,
+                                        parent: None,
+                                    },
+                                );
+                                rows.nested_rows(p, d, item);
+                            }
                         }
                     }
                 }
@@ -111,8 +185,63 @@ impl Rows {
                 for (i, &item) in items.iter().enumerate() {
                     if let Node::Apply(_, app, _) = p.exprs.nodes[item] {
                         rows.forward.insert((d, m.label, i + 1), app);
-                        rows.reverse.insert((d, app), (m.label, i + 1));
+                        rows.reverse.insert(
+                            (d, app),
+                            WrittenRow {
+                                owner: d,
+                                list: m.label,
+                                position: i + 1,
+                                parent: None,
+                            },
+                        );
                     }
+                }
+            }
+            // A key scan may use a subset of the written arguments. Deliver
+            // caller fields to the complete application, including on sealed
+            // inputs, so intake sees every binding made by the author.
+            for (target, expr) in selections {
+                let invalid = || LoadError::Representation("invalid written row selection");
+                let label = target.parse::<usize>().map_err(|_| invalid())?;
+                let Node::Choose(base, arms, _) = &p.exprs.nodes[expr] else {
+                    return Err(invalid());
+                };
+                let [arm] = arms.as_slice() else {
+                    return Err(invalid());
+                };
+                if !matches!(p.exprs.nodes[arm.value], Node::Name(l) if l==label)
+                    || !matches!(p.exprs.nodes[arm.condition], Node::Name(l) if rows.supplied.get(&(d,label))==Some(&l))
+                {
+                    return Err(invalid());
+                }
+                let Node::List(items, _) = &p.exprs.nodes[*base] else {
+                    return Err(invalid());
+                };
+                if items.is_empty() || rows.forward.contains_key(&(d, label, items.len() + 1)) {
+                    return Err(invalid());
+                }
+                for (i, &item) in items.iter().enumerate() {
+                    let Node::Apply(owner, app, _) = p.exprs.nodes[item] else {
+                        return Err(invalid());
+                    };
+                    let position = i + 1;
+                    if rows.children.get(&(d, label)) != Some(&owner) {
+                        return Err(invalid());
+                    }
+                    let slot = rows
+                        .forward
+                        .get_mut(&(d, label, position))
+                        .ok_or_else(invalid)?;
+                    *slot = app;
+                    rows.reverse.insert(
+                        (d, app),
+                        WrittenRow {
+                            owner: d,
+                            list: label,
+                            position,
+                            parent: None,
+                        },
+                    );
                 }
             }
         }
@@ -236,9 +365,7 @@ impl ExecutionPlan {
             match s {
                 Seg::Application(id) => {
                     // A fixed row application consumes a list name and position in the caller path.
-                    if self.rows.reverse.contains_key(&(d, id)) {
-                        fixed_rows += 1;
-                    }
+                    fixed_rows += (2 * self.rows.ancestry(d, id).count()).saturating_sub(1);
                     d = ctx.applied_definition(d, id)?;
                 }
                 Seg::Position(pos) => {

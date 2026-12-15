@@ -1,84 +1,57 @@
-//! Show.repository and ShowData/ShowRule.path carry resolved path identity.
+#[path = "support/document.rs"]
+pub mod document;
 
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use lemma::{DateTimeValue, Engine, PathSegment, SourceType};
-use std::path::PathBuf;
-use std::sync::Arc;
-
-fn path_source(path: &str) -> SourceType {
-    SourceType::Path(Arc::new(PathBuf::from(path)))
-}
-}
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_omits_repository_for_unnamed_workspace_local_paths_empty() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     engine
-        .load([(
-            path_source("local.lemma"),
+        .load((
+            "local.lemma",
             r#"
 spec s
 data n: number
 rule r: n
-"#
-            .to_string(),
-        )])
-        .expect("load");
-    let show = engine.show(None, "s", None).expect("show");
-    assert!(show.repository.is_none());
-    assert_eq!(
-        show.data.get("n").expect("n").path,
-        Vec::<PathSegment>::new()
-    );
-    assert_eq!(
-        show.rules.get("r").expect("r").path,
-        Vec::<PathSegment>::new()
-    );
-    let json = lemma::api::show_document(&engine, &show);
-    assert!(json.get("x-lemma-repository").is_none());
-}
+"#,
+        ))
+        .unwrap();
+    let plan = engine.plan("s", "2026").unwrap();
+    assert!(plan.show().repository.is_none());
+    assert_eq!(plan.show().declaration.data[0].reference.to_string(), "n");
+    assert_eq!(plan.show().declaration.rules[0].name, "r");
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_interns_named_repository() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     engine
-        .load([(
-            path_source("alpha.lemma"),
+        .load((
+            "alpha.lemma",
             r#"repo alpha
 spec duped
 rule answer: 1
-"#
-            .to_string(),
-        )])
-        .expect("load");
+"#,
+        ))
+        .unwrap();
     engine
-        .load([(
-            path_source("beta.lemma"),
+        .load((
+            "beta.lemma",
             r#"repo beta
 spec duped
 rule answer: 99
-"#
-            .to_string(),
-        )])
-        .expect("load");
-    let show = engine
-        .show(Some("alpha"), "duped", Some(&DateTimeValue::now()))
-        .expect("show alpha");
-    assert_eq!(show.repository.as_deref(), Some("alpha"));
-}
+"#,
+        ))
+        .unwrap();
+    let plan = engine.plan(("alpha", "duped"), "2026").unwrap();
+    assert_eq!(plan.show().repository.as_deref(), Some("alpha"));
+    assert_eq!(plan.evaluate(lemma_engine::data! {}).unwrap()["answer"], 1);
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_data_path_one_level_same_repo_import() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     engine
-        .load([(
-            path_source("compose.lemma"),
+        .load((
+            "compose.lemma",
             r#"
 spec pricing
 data price: number
@@ -86,31 +59,22 @@ data price: number
 spec cashier
 uses calc: pricing
 rule total: calc.price
-"#
-            .to_string(),
-        )])
-        .expect("load");
-    let show = engine.show(None, "cashier", None).expect("show");
-    let entry = show.data.get("calc.price").expect("calc.price");
-    assert_eq!(
-        entry.path,
-        vec![PathSegment {
-            uses: Arc::from("calc"),
-            row: None,
-            repository: None,
-            spec: Arc::from("pricing"),
-        }]
-    );
-}
+"#,
+        ))
+        .unwrap();
+    let plan = engine.plan("cashier", "2026").unwrap();
+    let id = plan.identity_at("calc").unwrap();
+    assert_eq!(id.name, "pricing");
+    assert_eq!(id.repository.as_deref(), None);
+    assert_eq!(plan.needed_by("calc.price"), Some(vec!["total"]));
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_data_path_two_level_unnamed_import() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     engine
-        .load([(
-            path_source("nested.lemma"),
+        .load((
+            "nested.lemma",
             r#"
 spec leaf
 data x: number
@@ -121,125 +85,87 @@ uses b: leaf
 spec outer
 uses a: mid
 rule r: a.b.x
-"#
-            .to_string(),
-        )])
-        .expect("load");
-    let show = engine.show(None, "outer", None).expect("show");
-    let entry = show.data.get("a.b.x").expect("a.b.x");
-    assert_eq!(
-        entry.path,
-        vec![
-            PathSegment {
-                uses: Arc::from("a"),
-                row: None,
-                repository: None,
-                spec: Arc::from("mid"),
-            },
-            PathSegment {
-                uses: Arc::from("b"),
-                row: None,
-                repository: None,
-                spec: Arc::from("leaf"),
-            },
-        ]
-    );
-}
+"#,
+        ))
+        .unwrap();
+    let plan = engine.plan("outer", "2026").unwrap();
+    let id = plan.identity_at("a").unwrap();
+    assert_eq!(id.name, "mid");
+    assert_eq!(id.repository.as_deref(), None);
+    let id = plan.identity_at("a.b").unwrap();
+    assert_eq!(id.name, "leaf");
+    assert_eq!(id.repository.as_deref(), None);
+    assert_eq!(plan.needed_by("a.b.x"), Some(vec!["r"]));
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_data_path_cross_repo_same_spec_basename() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     engine
-        .load([(
-            path_source("alpha.lemma"),
+        .load((
+            "alpha.lemma",
             r#"repo alpha
 spec duped
 data n: number
-"#
-            .to_string(),
-        )])
-        .expect("alpha");
+"#,
+        ))
+        .unwrap();
     engine
-        .load([(
-            path_source("beta.lemma"),
+        .load((
+            "beta.lemma",
             r#"repo beta
 spec duped
 data n: number
-"#
-            .to_string(),
-        )])
-        .expect("beta");
+"#,
+        ))
+        .unwrap();
     engine
-        .load([(
-            path_source("consumer.lemma"),
+        .load((
+            "consumer.lemma",
             r#"
 spec consumer
 uses a: alpha duped
 uses b: beta duped
 rule left: a.n
 rule right: b.n
-"#
-            .to_string(),
-        )])
-        .expect("consumer");
-    let show = engine.show(None, "consumer", None).expect("show");
-    let a = show.data.get("a.n").expect("a.n");
-    let b = show.data.get("b.n").expect("b.n");
-    assert_eq!(
-        a.path,
-        vec![PathSegment {
-            uses: Arc::from("a"),
-            row: None,
-            repository: Some(Arc::from("alpha")),
-            spec: Arc::from("duped"),
-        }]
-    );
-    assert_eq!(
-        b.path,
-        vec![PathSegment {
-            uses: Arc::from("b"),
-            row: None,
-            repository: Some(Arc::from("beta")),
-            spec: Arc::from("duped"),
-        }]
-    );
-}
+"#,
+        ))
+        .unwrap();
+    let plan = engine.plan("consumer", "2026").unwrap();
+    let id = plan.identity_at("a").unwrap();
+    assert_eq!(id.name, "duped");
+    assert_eq!(id.repository.as_deref(), Some("alpha"));
+    let id = plan.identity_at("b").unwrap();
+    assert_eq!(id.name, "duped");
+    assert_eq!(id.repository.as_deref(), Some("beta"));
+    assert_eq!(plan.needed_by("a.n"), Some(vec!["left"]));
+    assert_eq!(plan.needed_by("b.n"), Some(vec!["right"]));
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_lemma_units_segment_has_lemma_repository() {
-    let mut engine = Engine::new();
+    let mut engine = lemma_engine::Engine::new();
     engine
-        .load([(
-            path_source("units_user.lemma"),
+        .load((
+            "units_user.lemma",
             r#"
 spec s
 uses u: lemma std
 data elapsed: u.duration
 rule r: elapsed
-"#
-            .to_string(),
-        )])
-        .expect("load");
-    let show = engine.show(None, "s", None).expect("show");
-    let elapsed = show
-        .types
-        .get("elapsed")
-        .expect("local elapsed is in Types");
-    let api_type = lemma::api::LemmaType::from(elapsed);
-    match &api_type.extends {
-        lemma::api::TypeExtends::Custom { parent, family, .. } => {
-            assert_eq!(parent, "u.duration");
-            assert!(
-                family.contains("lemma") && family.contains("std"),
-                "family must name lemma std: {family}"
-            );
-        }
-        other => panic!("expected custom extends from lemma std, got {other:?}"),
-    }
-    assert!(show.data.contains_key("elapsed"), "elapsed is needed by r");
-}
+"#,
+        ))
+        .unwrap();
+    let plan = engine.plan("s", "2026").unwrap();
+    let id = plan.identity_at("u").unwrap();
+    assert_eq!(id.name, "std");
+    assert_eq!(id.repository.as_deref(), Some("lemma"));
+    assert_eq!(plan.needed_by("elapsed"), Some(vec!["r"]));
+    let lemma_engine::parsing::DataValue::Definition {
+        base: Some(base), ..
+    } = &plan.show().declaration.data[1].value
+    else {
+        panic!("elapsed type")
+    };
+    assert_eq!(base.to_string(), "u.duration");
 }

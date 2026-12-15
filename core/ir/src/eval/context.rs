@@ -159,7 +159,7 @@ fn size_of_table(program: &Program) -> KeyTable {
 }
 
 /// The first annotation of each member.
-fn member_ann_table(annotations: &Annotations) -> KeyTable {
+pub(crate) fn member_ann_table(annotations: &Annotations) -> KeyTable {
     let mut table = KeyTable::new();
     let mut i = 0;
     while i < annotations.members.len() {

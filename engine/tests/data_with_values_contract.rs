@@ -1,66 +1,8 @@
-//! QA coverage for caller-data binding on every `DataDefinition` variant.
-//!
-//! Matrix:
-//!   - unknown key → ignored
-//!   - SpecRef override → evaluation completes (import alias ignored like unknown)
-//!   - schema-backed [`DataDefinition::TypeDeclaration`] → success
-//!   - Value → replaces literal
-//!   - ImportOverlay::Reference (`uses … -> with x: base` or a rule) → evaluate may
-//!     override like a literal default; no `cannot be supplied` seal
-//!   - typedef `data x: y` is an evaluate key (not a value-copy wire; historical
-//!     `DataDefinition::Reference` evaluate seal removed)
-//!   - validation failures per primitive → Veto on dependent rules
-//!   - invalid override reasons surface in rule veto text
-
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::Engine;
-use lemma::{DateTimeValue, EvaluateDataValue};
-
-fn assert_rule_vetoed(
-    result: Result<lemma::Response, lemma::Error>,
-    rule_name: &str,
-    reason_contains: &str,
-) -> String {
-    let resp = result.unwrap_or_else(|err| {
-        panic!("run must complete with veto, not abort with Error — got: {err}")
-    });
-    let rr = resp
-        .results
-        .get(rule_name)
-        .unwrap_or_else(|| panic!("rule '{rule_name}' not found"));
-    assert!(
-        rr.vetoed,
-        "rule '{rule_name}' must veto on invalid override, got {:?}",
-        rr.result()
-    );
-    let reason = rr.veto_reason.clone().expect("veto reason");
-    if !reason_contains.is_empty() {
-        assert!(
-            reason.contains(reason_contains),
-            "expected '{reason_contains}' in veto reason, got: {reason}"
-        );
-    }
-    reason
-}
-
-fn rule_value(result: &lemma::Response, name: &str) -> String {
-    let rr = result
-        .results
-        .get(name)
-        .unwrap_or_else(|| panic!("rule '{}' not found", name));
-    if rr.vetoed {
-        return format!("VETO({})", rr.veto_reason.as_deref().unwrap_or("Vetoed"));
-    }
-    rr.result().expect("result").to_string()
-}
-}
 #[test]
-fn unknown_key_is_ignored() {
+fn unknown_key_is_rejected() {
     let code = r#"
 spec s
 data x: number
@@ -72,56 +14,40 @@ rule r: x
     data.insert("x", 1);
     data.insert("does_not_exist", 42);
 
+    let Err(lemma_engine::Error::InvalidPath(path)) = engine.evaluate("s", "2026", data) else {
+        panic!("expected invalid path")
+    };
+    assert_eq!(path, "does_not_exist");
     let response = engine
-        .evaluate("s", "2026", data)
-        .expect("unknown keys must not abort evaluation");
+        .evaluate("s", "2026", lemma_engine::data! {"x":1})
+        .unwrap();
     assert_eq!(response["r"], 1);
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn override_spec_reference_completes_evaluation() {
-    let code = r#"
+    let engine = document::load_ok(
+        r#"
 spec inner
 data x: number -> suggest 1
 
 spec outer
 uses i: inner
 rule r: i.x
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("w.lemma"))),
-            code.to_string(),
-        )])
+"#,
+    );
+    assert!(matches!(
+        engine.evaluate("outer", "2026", lemma_engine::data! {"i":42}),
+        Err(lemma_engine::Error::Input(lemma_core::RequestError::Intake))
+    ));
+    let a = engine
+        .evaluate("outer", "2026", lemma_engine::data! {})
         .unwrap();
-
-    let mut data = IndexMap::new();
-    // `i` is a SpecRef, not a data value — overriding it is meaningless.
-    data.insert("i".to_string(), "42".into());
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "outer", Some(&now), data, None, false)
-        .expect("spec-ref override must not abort evaluation");
-    let r = response.results.get("r").expect("r");
-    assert!(
-        r.vetoed,
-        "import override ignored; i.x unbound (default never commits)"
-    );
-    assert_eq!(
-        r.missing_data(),
-        &["i.x"],
-        "unbound nested slot under uses alias"
-    );
-    assert_eq!(
-        r.veto_reason.as_deref(),
-        Some("Required data 'i.x' was not provided."),
-        "got: {:?}",
-        r.veto_reason
-    );
-}
+    let v = a["r"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "i.x");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Present);
+    assert!(a["r"].value().is_none());
 }
 
 #[test]
@@ -143,39 +69,19 @@ rule r: person
     assert_eq!(resp["r"], 30);
 }
 
-unavailable! { "Document loading with aggregate planning diagnostics";
 #[test]
 fn local_typedef_supply_does_not_emit_bound_to_cannot_be_supplied() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec s
 data age: number
 data person: age
 rule r: person
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("w.lemma"))),
-            code.to_string(),
-        )])
-        .expect("loads");
-
-    let mut data = IndexMap::new();
-    data.insert("person".to_string(), "30".into());
-
-    let now = DateTimeValue::now();
-    match engine.evaluate(None, "s", Some(&now), data, None, false) {
-        Ok(_) => {}
-        Err(err) => {
-            let text = err.to_string();
-            assert!(
-                !text.contains("cannot be supplied"),
-                "typedef `data x: y` must not emit seal error; got: {text}"
-            );
-            panic!("unexpected evaluate Err: {text}");
-        }
-    }
-}
+"#,
+    )
+    .evaluate("s", "2026", lemma_engine::data! {"person":30})
+    .unwrap();
+    assert_eq!(a["r"], 30);
 }
 
 #[test]
@@ -203,10 +109,12 @@ rule r: i.slot
         .evaluate("outer", "2026", data)
         .err()
         .expect("sealed uses wire is a request error");
-    let text = err.to_string();
     assert!(
-        text.contains("slot") || matches!(err, lemma_engine::Error::Input(..)),
-        "expected request Error for sealed i.slot, got: {text}"
+        matches!(
+            err,
+            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+        ),
+        "{err:?}"
     );
 }
 
@@ -267,155 +175,95 @@ rule r: x
     assert_eq!(resp["r"], 99);
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn override_wrong_primitive_kind_fails_with_related_data() {
-    let code = r#"
+    let engine = document::load_ok(
+        r#"
 spec s
 data age: number
 rule r: age
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("w.lemma"))),
-            code.to_string(),
-        )])
-        .unwrap();
-
-    let mut data = IndexMap::new();
-    data.insert("age".to_string(), "thirty".into());
-
-    let now = DateTimeValue::now();
-    assert_rule_vetoed(
-        engine.evaluate(None, "s", Some(&now), data, None, false),
-        "r",
-        "number",
+"#,
     );
-}
+    let a = engine
+        .evaluate("s", "2026", lemma_engine::data! {"age":"thirty"})
+        .unwrap();
+    let v = a["r"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "age");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Shape);
+    assert!(a["r"].value().is_none());
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn override_violating_minimum_fails() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec s
 data n: number -> minimum 10
 rule r: n
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("w.lemma"))),
-            code.to_string(),
-        )])
-        .unwrap();
-
-    let mut data = IndexMap::new();
-    data.insert("n".to_string(), "5".into());
-
-    let now = DateTimeValue::now();
-    assert_rule_vetoed(
-        engine.evaluate(None, "s", Some(&now), data, None, false),
-        "r",
-        "minimum",
-    );
-}
+"#,
+    )
+    .evaluate("s", "2026", lemma_engine::data! {"n":5})
+    .unwrap();
+    let v = a["r"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "n");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Minimum);
+    assert!(a["r"].value().is_none());
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn override_violating_maximum_fails() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec s
 data n: number -> maximum 5
 rule r: n
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("w.lemma"))),
-            code.to_string(),
-        )])
-        .unwrap();
-
-    let mut data = IndexMap::new();
-    data.insert("n".to_string(), "10".into());
-
-    let now = DateTimeValue::now();
-    assert_rule_vetoed(
-        engine.evaluate(None, "s", Some(&now), data, None, false),
-        "r",
-        "maximum",
-    );
-}
+"#,
+    )
+    .evaluate("s", "2026", lemma_engine::data! {"n":10})
+    .unwrap();
+    let v = a["r"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "n");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Maximum);
+    assert!(a["r"].value().is_none());
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn override_violating_length_fails() {
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec s
 data msg: text -> length 3
 rule r: msg
-"#;
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("w.lemma"))),
-            code.to_string(),
-        )])
-        .unwrap();
-
-    let mut data = IndexMap::new();
-    data.insert("msg".to_string(), "way too long".into());
-
-    let now = DateTimeValue::now();
-    assert_rule_vetoed(
-        engine.evaluate(None, "s", Some(&now), data, None, false),
-        "r",
-        "length",
-    );
-}
+"#,
+    )
+    .evaluate("s", "2026", lemma_engine::data! {"msg":"way too long"})
+    .unwrap();
+    let v = a["r"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "msg");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Length);
+    assert!(a["r"].value().is_none());
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn override_violating_options_fails() {
-    // `options` should restrict to a set.
-    let code = r#"
+    let a = document::load_ok(
+        r#"
 spec s
 data color: text -> options "red", "green", "blue"
 rule r: color
-"#;
-    let mut engine = Engine::new();
-    let load_result = engine.load([(
-        lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("w.lemma"))),
-        code.to_string(),
-    )]);
-    if let Err(errors) = &load_result {
-        // If `options` on text is not yet supported, this test pins the gap.
-        panic!(
-            "`text -> options ...` must be supported or rejected with a clear error at load; \
-             got load errors: {}",
-            errors
-                .iter()
-                .map(|e| e.to_string())
-                .collect::<Vec<_>>()
-                .join("\n")
-        );
-    }
-
-    let mut data = IndexMap::new();
-    data.insert("color".to_string(), "purple".into());
-
-    let now = DateTimeValue::now();
-    assert_rule_vetoed(
-        engine.evaluate(None, "s", Some(&now), data, None, false),
-        "r",
-        "option",
-    );
-}
+"#,
+    )
+    .evaluate("s", "2026", lemma_engine::data! {"color":"purple"})
+    .unwrap();
+    let v = a["r"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "color");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Options);
+    assert!(a["r"].value().is_none());
 }
 
 #[test]
@@ -457,39 +305,15 @@ rule r: i.v
         .evaluate("outer", "2026", data)
         .err()
         .expect("sealed uses literal is a request error");
-    let text = err.to_string();
     assert!(
-        text.contains("v") || matches!(err, lemma_engine::Error::Input(..)),
-        "expected request Error, got: {text}"
+        matches!(
+            err,
+            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+        ),
+        "{err:?}"
     );
-}
-unavailable! { fixtures;
-fn load(code: &str) -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from("w.lemma"))),
-            code.to_string(),
-        )])
-        .expect("must plan");
-    engine
 }
 
-fn assert_overlay_override_is_request_error(engine: &Engine, spec: &str, key: &str, value: &str) {
-    let mut data = IndexMap::new();
-    data.insert(key.to_string(), value.into());
-    let now = DateTimeValue::now();
-    let err = engine
-        .evaluate(None, spec, Some(&now), data, None, false)
-        .expect_err("sealed uses binding is a request error");
-    let text = err.to_string();
-    assert!(
-        text.contains(key.split('.').next_back().unwrap_or(key))
-            || matches!(err, lemma::Error::Request { .. }),
-        "expected request Error for sealed `{key}`, got: {text}"
-    );
-}
-}
 #[test]
 fn evaluate_data_cannot_override_slot_bound_to_data() {
     let engine = document::load_ok(
@@ -508,14 +332,15 @@ rule r: i.n
     let mut inputs = lemma_engine::Data::new();
     inputs.insert(key, 4);
     let err = engine
-        .evaluate("outer", chrono::Utc::now(), inputs)
+        .evaluate("outer", "2026", inputs)
         .err()
         .expect("sealed uses binding is a request error");
-    let text = err.to_string();
     assert!(
-        text.contains(key.split('.').next_back().expect("member"))
-            || matches!(err, lemma_engine::Error::Input(_)),
-        "expected request Error for sealed {key}, got: {text}"
+        matches!(
+            err,
+            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+        ),
+        "{err:?}"
     );
 }
 
@@ -537,21 +362,21 @@ rule r: i.n
     let mut inputs = lemma_engine::Data::new();
     inputs.insert(key, 10);
     let err = engine
-        .evaluate("outer", chrono::Utc::now(), inputs)
+        .evaluate("outer", "2026", inputs)
         .err()
         .expect("sealed uses binding is a request error");
-    let text = err.to_string();
     assert!(
-        text.contains(key.split('.').next_back().expect("member"))
-            || matches!(err, lemma_engine::Error::Input(_)),
-        "expected request Error for sealed {key}, got: {text}"
+        matches!(
+            err,
+            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+        ),
+        "{err:?}"
     );
 }
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn evaluate_data_wire_source_wins_sealed_lhs_is_request_error() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec inner
 data n: number
@@ -563,25 +388,15 @@ uses i: inner
 rule r: i.n
 "#,
     );
-    let mut data = IndexMap::new();
-    data.insert("i.v".to_string(), "3".into());
-    data.insert("i.n".to_string(), "10".into());
-    let now = DateTimeValue::now();
-    let err = engine
-        .evaluate(None, "outer", Some(&now), data, None, false)
-        .expect_err("sealed i.n is a request error");
-    let text = err.to_string();
-    assert!(
-        text.contains("n") || matches!(err, lemma::Error::Request { .. }),
-        "expected request Error, got: {text}"
-    );
-}
+    assert!(matches!(
+        engine.evaluate("outer", "2026", lemma_engine::data! {"i.v":3,"i.n":10}),
+        Err(lemma_engine::Error::Input(lemma_core::RequestError::Intake))
+    ));
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn copied_value_still_validates_against_merged_type() {
-    let engine = load(
+    let a = document::load_ok(
         r#"
 spec inner
 data n: number -> maximum 5
@@ -592,16 +407,14 @@ uses i: inner
   -> with n: i.v
 rule r: i.n
 "#,
-    );
-    let mut data = IndexMap::new();
-    data.insert("i.v".to_string(), "10".into());
-    let now = DateTimeValue::now();
-    assert_rule_vetoed(
-        engine.evaluate(None, "outer", Some(&now), data, None, false),
-        "r",
-        "maximum",
-    );
-}
+    )
+    .evaluate("outer", "2026", lemma_engine::data! {"i.v":10})
+    .unwrap();
+    let v = a["r"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "i.n");
+    assert_eq!(v[0].requirement, lemma_engine::Requirement::Maximum);
+    assert!(a["r"].value().is_none());
 }
 
 #[test]
@@ -626,21 +439,21 @@ rule r: i.slot
     let mut inputs = lemma_engine::Data::new();
     inputs.insert(key, 10);
     let err = engine
-        .evaluate("outer", chrono::Utc::now(), inputs)
+        .evaluate("outer", "2026", inputs)
         .err()
         .expect("sealed uses binding is a request error");
-    let text = err.to_string();
     assert!(
-        text.contains(key.split('.').next_back().expect("member"))
-            || matches!(err, lemma_engine::Error::Input(_)),
-        "expected request Error for sealed {key}, got: {text}"
+        matches!(
+            err,
+            lemma_engine::Error::Input(lemma_core::RequestError::Intake)
+        ),
+        "{err:?}"
     );
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn evaluate_data_cannot_override_row_field_bound_in_row_spec() {
-    let engine = load(
+    let engine = document::load_ok(
         r#"
 spec rate
 data base: number
@@ -658,22 +471,12 @@ data lines: line list
 rule all_totals: lines -> sum total
 "#,
     );
-    let mut row = IndexMap::new();
-    row.insert("price".to_string(), EvaluateDataValue::from("4"));
-    row.insert("r.amount".to_string(), EvaluateDataValue::from("9"));
-    let mut data = IndexMap::new();
-    data.insert(
-        "lines".to_string(),
-        EvaluateDataValue::List(vec![EvaluateDataValue::Map(row)]),
-    );
-    let now = DateTimeValue::now();
-    let err = engine
-        .evaluate(None, "order", Some(&now), data, None, false)
-        .expect_err("sealed row uses binding is a request error");
-    let text = err.to_string();
-    assert!(
-        text.contains("amount") || matches!(err, lemma::Error::Request { .. }),
-        "expected request Error, got: {text}"
-    );
-}
+    assert!(matches!(
+        engine.evaluate(
+            "order",
+            "2026",
+            lemma_engine::data! {"lines":[{"price":4,"r.amount":9}]}
+        ),
+        Err(lemma_engine::Error::Input(lemma_core::RequestError::Intake))
+    ));
 }

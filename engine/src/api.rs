@@ -1,10 +1,16 @@
 //! Source selection, immutable plans and independent answers.
 mod answer;
 mod data;
+mod metadata;
+mod rules;
+mod schema;
+mod validation;
+pub(crate) use data::path_string;
 mod decimal;
+mod dependencies;
 pub use answer::{
-    Answer, Explanation, ExplanationGraph, ListPipeline, ListStage, Needed, Outcome, Requirement,
-    Value, Violation,
+    Answer, Choice, Explanation, ExplanationGraph, ListPipeline, ListStage, Needed, Outcome,
+    Requirement, Value, Violation,
 };
 pub use data::{Data, InputValue};
 
@@ -88,7 +94,10 @@ impl<'a> From<(&'a str, &'a str)> for SpecName<'a> {
 }
 
 /// One declaration, with its source document and declaration range.
+#[derive(Clone)]
 pub struct Spec {
+    /// Dependency bundle that supplied this declaration, if any.
+    pub dependency: Option<String>,
     pub repository: Option<String>,
     pub declaration: parsing::LemmaSpec,
     pub source: Arc<str>,
@@ -97,44 +106,155 @@ pub struct Spec {
 
 type Family = (Option<String>, String);
 
+type Catalog = BTreeMap<Family, BTreeMap<Option<u64>, Arc<Spec>>>;
+
+#[derive(Clone, Default)]
 pub struct Engine {
-    limits: Limits,
-    specs: BTreeMap<Family, BTreeMap<Option<u64>, Arc<Spec>>>,
-    resources: ResourceLimits,
+    specs: Arc<Catalog>,
     documents: usize,
 }
 
-impl Default for Engine {
-    fn default() -> Self {
-        Self::with_limits(Limits {
-            steps: 5000,
-            rows: 5,
-        })
-    }
-}
-
 impl Engine {
-    /// Set the admission bounds for plans prepared by this engine.
-    pub fn with_limits(limits: Limits) -> Self {
-        Self {
-            limits,
-            specs: BTreeMap::new(),
-            resources: ResourceLimits::default(),
-            documents: 0,
-        }
-    }
-
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Check every loaded root at every selection boundary in the catalog.
+    /// Independent field and binding errors are returned in source order.
+    pub fn validate(&self) -> Result<(), Vec<Error>> {
+        let errors: Vec<_> = self
+            .validation_errors()
+            .flat_map(|error| match error {
+                Error::Multiple(errors) => errors,
+                single => vec![single],
+            })
+            .collect();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
+    fn validation_errors(&self) -> impl Iterator<Item = Error> + '_ {
+        let starts = self
+            .specs
+            .values()
+            .flat_map(|versions| versions.keys())
+            .map(|start| start.unwrap_or(0))
+            .collect::<std::collections::BTreeSet<_>>();
+        self.specs.iter().flat_map(move |((repo, name), versions)| {
+            let (start, spec) = versions.first_key_value().expect("BUG: empty spec family");
+            let at = &spec.location;
+            let first = start.unwrap_or(0);
+            starts
+                .range(first..)
+                .filter_map(move |&instant| {
+                    let root = Selection {
+                        repository: repo.as_deref(),
+                        name,
+                        instant,
+                    };
+                    self.plan_selected(root, at)
+                        .err()
+                        .map(|error| self.independent_rules(root, at, error))
+                })
+                .collect::<Vec<_>>()
+        })
+    }
+
+    /// Replace a named document atomically. Previously prepared plans remain independent.
+    pub fn replace(&mut self, label: &str, source: &str) -> Result<(), Error> {
+        self.edit(label, Some(source))
+    }
+
+    /// Remove a document only when every remaining selection still plans.
+    pub fn remove(&mut self, label: &str) -> Result<(), Error> {
+        self.edit(label, None)
+    }
+
+    fn edit(&mut self, label: &str, source: Option<&str>) -> Result<(), Error> {
+        let mut next = self.clone();
+        let mut found = false;
+        let mut dependency = None;
+        Arc::make_mut(&mut next.specs).retain(|_, versions| {
+            versions.retain(|_, spec| {
+                let matches = spec.location.file == label;
+                if matches {
+                    found = true;
+                    dependency = spec.dependency.clone();
+                }
+                !matches
+            });
+            !versions.is_empty()
+        });
+        if !found {
+            return Err(crate::error(
+                &Span {
+                    file: label.into(),
+                    start: 0,
+                    end: 0,
+                },
+                "unknown source document",
+            ));
+        }
+        if let Some(text) = source {
+            next.load_document(dependency, (label, text).into())?;
+        }
+        if let Some(error) = next.validation_errors().next() {
+            return Err(error);
+        }
+        *self = next;
+        Ok(())
+    }
+
     /// Add all declarations atomically. Imports resolve when selecting a plan.
     pub fn load<'a>(&mut self, document: impl Into<Document<'a>>) -> Result<(), Error> {
-        let Document { label, source } = document.into();
+        self.load_document(None, document.into())
+    }
+
+    /// Load a dependency bundle. Its identifier supplies the repository for
+    /// unnamed sections. Explicit sections keep their declared repository.
+    pub fn load_in<'a>(
+        &mut self,
+        repository: &str,
+        document: impl Into<Document<'a>>,
+    ) -> Result<(), Error> {
+        let qualifier = parsing::parse_repository_qualifier_str(repository)
+            .map_err(|error| Error::Parse(Box::new(error)))?;
+        self.load_document(Some(qualifier.name.to_ascii_lowercase()), document.into())
+    }
+
+    fn load_document(
+        &mut self,
+        dependency: Option<String>,
+        Document { label, source }: Document<'_>,
+    ) -> Result<(), Error> {
         let file = format!("source-{}.lemma", self.documents + 1);
-        let (program, parsed) = parse(label.unwrap_or(&file), source, &self.resources)?;
-        let additions = resolve::user_catalog(&parsed, source, &program)?;
+        let (program, parsed) = parse(
+            label.unwrap_or(&file),
+            source,
+            &ResourceLimits::representation(),
+        )?;
+        let additions = resolve::user_catalog(&parsed, source, &program, dependency.as_deref())?;
         for (family, versions) in &additions {
+            if let Some(repo) = &family.0 {
+                let first = self
+                    .specs
+                    .range((Some(repo.clone()), String::new())..)
+                    .next();
+                if let Some(((owner, _), loaded)) = first {
+                    let spec = loaded.values().next().expect("BUG: empty spec family");
+                    if owner == &family.0 && spec.dependency != dependency {
+                        let existing = spec.dependency.as_deref().unwrap_or("the workspace");
+                        let (_, at) = versions.values().next().expect("BUG: empty spec family");
+                        return Err(crate::error(
+                            at,
+                            format!("repository {repo} already belongs to {existing}"),
+                        ));
+                    }
+                }
+            }
             if let Some(existing) = self.specs.get(family) {
                 for (start, (_, at)) in versions {
                     if let Some(first) = existing.get(start) {
@@ -149,11 +269,12 @@ impl Engine {
         let source: Arc<str> = source.into();
         for (family, versions) in additions {
             let repository = family.0.clone();
-            let entries = self.specs.entry(family).or_default();
+            let entries = Arc::make_mut(&mut self.specs).entry(family).or_default();
             for (start, (spec, location)) in versions {
                 entries.insert(
                     start,
                     Arc::new(Spec {
+                        dependency: dependency.clone(),
                         repository: repository.clone(),
                         declaration: spec.clone(),
                         source: source.clone(),
@@ -166,10 +287,18 @@ impl Engine {
         Ok(())
     }
 
+    /// Declarations loaded into this catalog, without version selection.
     pub fn specs(&self) -> impl Iterator<Item = &Spec> {
         self.specs
             .values()
             .flat_map(|versions| versions.values().map(Arc::as_ref))
+    }
+
+    /// All versions in a named repository, including the built-in Lemma library.
+    pub fn specs_in<'a>(&'a self, repository: &'a str) -> impl Iterator<Item = &'a Spec> {
+        self.specs()
+            .filter(move |s| s.repository.as_deref() == Some(repository))
+            .chain((repository == resolve::STANDARD_REPO).then(|| resolve::standard().as_ref()))
     }
 
     /// Select a root at an explicit Lemma date. Unpinned uses inherit that date.
@@ -178,8 +307,16 @@ impl Engine {
         spec: impl Into<SpecName<'a>>,
         effective: impl Into<Effective<'b>>,
     ) -> Result<Plan, Error> {
-        let SpecName { repository, name } = spec.into();
-        let effective = effective.into();
+        self.plan_request(spec.into(), effective.into(), 0)
+    }
+
+    fn plan_request(
+        &self,
+        spec: SpecName<'_>,
+        effective: Effective<'_>,
+        rows: usize,
+    ) -> Result<Plan, Error> {
+        let SpecName { repository, name } = spec;
         let at = Span {
             file: "selection".into(),
             start: 0,
@@ -201,6 +338,14 @@ impl Engine {
             name,
             instant,
         };
+        self.plan_for_rows(root, &at, rows)
+    }
+
+    fn plan_selected(&self, root: Selection<'_>, at: &Span) -> Result<Plan, Error> {
+        self.plan_for_rows(root, at, 0)
+    }
+
+    fn plan_for_rows(&self, root: Selection<'_>, at: &Span, rows: usize) -> Result<Plan, Error> {
         let catalog = self
             .specs
             .iter()
@@ -214,7 +359,8 @@ impl Engine {
                 )
             })
             .collect();
-        let scopes = resolve::resolve_catalog(catalog, &at, root, &self.resources)?;
+        let scopes =
+            resolve::resolve_catalog(catalog, at, root, &ResourceLimits::representation())?;
         let selected = &scopes[0];
         let declaration = if selected.repo.as_deref() == Some(resolve::STANDARD_REPO) {
             resolve::standard().clone()
@@ -246,12 +392,17 @@ impl Engine {
             graph,
             scopes,
             declaration.location.clone(),
-            self.limits,
-            &self.resources,
+            Limits {
+                steps: lemma_core::plan::bound::LONGEST,
+                rows,
+            },
+            &ResourceLimits::representation(),
             Some(&mut formats),
         )?;
         let execution = admitted.prepare().map_err(Error::Admission)?;
         Ok(Plan {
+            catalog: self.clone(),
+            sized: std::sync::Mutex::new(None),
             formats: Arc::new(formats),
             bounds,
             labels,
@@ -266,7 +417,8 @@ impl Engine {
         effective: impl Into<Effective<'b>>,
         data: Data,
     ) -> Result<Answer, Error> {
-        self.plan(spec, effective)?.evaluate(data)
+        self.plan_request(spec.into(), effective.into(), data.items)?
+            .evaluate(data)
     }
 }
 
@@ -284,6 +436,7 @@ impl std::fmt::Display for Bound {
 }
 
 struct AnswerFormats {
+    execution: Arc<ExecutionPlan>,
     plan: Arc<lower::display::Formats>,
     supplied: data::InputStyles,
 }
@@ -313,6 +466,8 @@ impl AnswerFormats {
 }
 
 pub struct Plan {
+    catalog: Engine,
+    sized: std::sync::Mutex<Option<Arc<ExecutionPlan>>>,
     formats: Arc<lower::display::Formats>,
     bounds: BTreeMap<usize, Option<Vec<Bound>>>,
     labels: Arc<indexmap::IndexMap<String, usize>>,
@@ -342,11 +497,17 @@ impl Plan {
     /// The unambiguous measure name of a root member with a resolved amount unit.
     pub fn measure_name(&self, member: &str) -> Option<&str> {
         let label = *self.labels.get(&member.to_ascii_lowercase())?;
-        let lower::display::Format::Amount { measure, .. } =
-            self.formats.styles.get(&(0, label))?.as_ref()
+        let lower::display::Format::Amount {
+            measure,
+            declaration,
+            ..
+        } = self.formats.styles.get(&(0, label))?.as_ref()
         else {
             return None;
         };
+        if let Some(name) = declaration {
+            return Some(name);
+        }
         let mut names = self
             .formats
             .measure_names
@@ -354,6 +515,43 @@ impl Plan {
             .filter_map(|((_, name), id)| (id == measure).then_some(name.as_str()));
         let first = names.next()?;
         names.all(|name| name == first).then_some(first)
+    }
+
+    /// Authored input guidance, or the description of its resolved primitive.
+    pub fn help(&self, input: &str) -> Option<&str> {
+        use parsing::{
+            CommandArg, DataValue, ParsedValue, PrimitiveKind::*, TypeConstraintCommand,
+        };
+        let label = *self.labels.get(&input.to_ascii_lowercase())?;
+        let data = self.declaration.declaration.data.get(label)?;
+        if let DataValue::Definition {
+            constraints: Some(commands),
+            ..
+        } = &data.value
+        {
+            for command in commands {
+                if command.command == TypeConstraintCommand::Help {
+                    if let [CommandArg::Literal(ParsedValue::Text(text))] = command.args.as_slice()
+                    {
+                        return Some(text);
+                    }
+                }
+            }
+        }
+        Some(match self.primitive(input)? {
+            Boolean => "Whether this holds (true or false).",
+            Number => "A dimensionless number.",
+            NumberRange => "The lower and upper bound of the number range.",
+            Text => "A text value.",
+            Measure => "A numeric amount in one of this type's units.",
+            MeasureRange => "The lower and upper bound of the measure range.",
+            Ratio => "A ratio in one of this type's units (e.g. percent).",
+            RatioRange => "The lower and upper bound of the ratio range.",
+            Date => "A date, or a date and time with optional timezone.",
+            DateRange => "The start date and end date of the date range.",
+            Time => "A time of day, with optional timezone.",
+            TimeRange => "The start time and end time of the time range.",
+        })
     }
 
     /// Static limits of a root input, including inherited endpoint bounds.
@@ -367,15 +565,42 @@ impl Plan {
         }
     }
 
+    /// Each row count needs its own length evidence. Retain the most recent
+    /// nonempty specialization without retaining any request or answer.
+    fn execution_for(&self, rows: usize) -> Result<Arc<ExecutionPlan>, Error> {
+        if rows == self.execution.limits().rows {
+            return Ok(self.execution.clone());
+        }
+        let mut cached = self
+            .sized
+            .lock()
+            .expect("BUG: interrupted plan specialization");
+        if let Some(plan) = cached.as_ref().filter(|plan| plan.limits().rows == rows) {
+            return Ok(plan.clone());
+        }
+        let root = Selection {
+            repository: self.declaration.repository.as_deref(),
+            name: &self.declaration.declaration.name,
+            instant: self.execution.sources().selection,
+        };
+        let plan = self
+            .catalog
+            .plan_for_rows(root, &self.declaration.location, rows)?;
+        *cached = Some(plan.execution.clone());
+        Ok(plan.execution)
+    }
+
     /// A rejected input is an error. Missing data can produce a valid violation.
     pub fn evaluate(&self, data: Data) -> Result<Answer, Error> {
-        let (input, supplied) = data.into_input(self)?;
-        let answer = self
-            .execution
+        let (input, supplied, rows) = data.into_input(self)?;
+        let execution = self.execution_for(rows)?;
+        let answer = execution
+            .clone()
             .evaluate_shared(input)
             .map_err(Error::Input)?;
         Ok(Answer::new(
             Arc::new(AnswerFormats {
+                execution,
                 plan: self.formats.clone(),
                 supplied,
             }),

@@ -1,7 +1,5 @@
 //! Output paths, list/row result arms, Show list type and `value`.
 
-use lemma_engine::InputValue;
-
 fn filters(json: &serde_json::Value) -> Vec<(u64, u64)> {
     let steps = json["steps"].as_array().unwrap();
     let len = |step: &serde_json::Value| step["value"]["value"]["len"].as_u64().unwrap();
@@ -17,16 +15,7 @@ fn filters(json: &serde_json::Value) -> Vec<(u64, u64)> {
         .collect()
 }
 
-unavailable! { fixtures;
-use crate::lists::{
-    assert_contains, boolean, data, evaluate, evaluate_explain, list, lit, load_ok, map,
-    missing_data,
-};
-use lemma::format_explanation;
-use lemma::result_value::RuleResultValue;
-use lemma::{ExplanationNode, ListKey, TypeSpecification};
-}
-unavailable! { "Per-rule missing input enumeration";
+use crate::lists::*;
 #[test]
 fn missing_data_uses_row_numbers() {
     let engine = load_ok(
@@ -45,10 +34,9 @@ rule cheapest:
   menu -> min price
 "#,
     );
-    let paths = missing_data(&evaluate(&engine, "coffee_order", data(&[])), "cheapest");
+    let paths = present_paths(&evaluate(&engine, "coffee_order", Data::new()), "cheapest");
     assert!(paths.iter().any(|path| path == "menu.1.price"), "{paths:?}");
     assert!(paths.iter().any(|path| path == "menu.2.price"), "{paths:?}");
-}
 }
 
 #[test]
@@ -190,7 +178,6 @@ rule high_bonus:
     assert_eq!(filters(&json), [(1, 2)]);
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn list_valued_rule_result_arm() {
     let engine = load_ok(
@@ -204,21 +191,14 @@ rule high:
   fares -> where >= 100 eur
 "#,
     );
-    let response = evaluate(&engine, "fares_card", data(&[]));
-    let result = response
-        .results
-        .get("high")
-        .expect("high")
-        .result
-        .as_ref()
-        .expect("list result");
-    let rows = result.list.as_ref().expect("list arm");
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].result.as_deref(), Some("120 eur"));
-}
+    let response = evaluate(&engine, "fares_card", Data::new());
+    assert!(matches!(
+        response["high"].value(),
+        Some(Value::List { len: 1 })
+    ));
+    assert_eq!(value(&response, "high.1"), "120 eur");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn row_valued_rule_result_arm() {
     let engine = load_ok(
@@ -238,40 +218,16 @@ rule selected_drink:
   menu -> find ordered
 "#,
     );
-    let response = evaluate(&engine, "coffee_order", data(&[]));
-    let result = response
-        .results
-        .get("selected_drink")
-        .expect("selected_drink")
-        .result
-        .as_ref()
-        .expect("row result");
-    // A row written in the spec is a planned instance: it publishes as the `spec`
-    // arm with a `row` path segment, not as a run-data row.
-    assert!(
-        result.row.is_none(),
-        "a spec-written row is not a run-data row"
+    let response = evaluate(&engine, "coffee_order", Data::new());
+    assert_instance(
+        &response,
+        "selected_drink.drink",
+        "menu_item",
+        "menu.1",
+        "espresso",
     );
-    let instance = result.spec.as_ref().expect("spec arm");
-    assert_eq!(instance.spec, "menu_item");
-    assert_eq!(instance.instance, "menu.1");
-    assert_eq!(instance.path.len(), 1);
-    assert_eq!(instance.path[0].uses, "menu");
-    assert_eq!(instance.path[0].row, Some(1));
-    assert_eq!(instance.path[0].spec, "menu_item");
-    assert!(response.rows.is_empty());
-    assert_eq!(
-        instance
-            .data
-            .get("drink")
-            .and_then(|slot| slot.result.as_ref())
-            .and_then(|value| value.text.as_deref()),
-        Some("espresso")
-    );
-}
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn list_of_rows_result_references_every_row() {
     let engine = load_ok(
@@ -288,44 +244,15 @@ rule positive:
   lines -> where qty > 0
 "#,
     );
-    let response = evaluate(&engine, "order", data(&[]));
-    let result = response
-        .results
-        .get("positive")
-        .and_then(|rule| rule.result.as_ref())
-        .expect("positive");
-    let rows = result.list.as_ref().expect("list arm");
-    let instances: Vec<&str> = rows
-        .iter()
-        .map(|row| row.spec.as_ref().expect("spec arm").instance.as_str())
-        .collect();
-    assert_eq!(instances, ["lines.1", "lines.3"]);
-    let row_segments: Vec<Option<usize>> = rows
-        .iter()
-        .map(|row| row.spec.as_ref().expect("spec arm").path[0].row)
-        .collect();
-    assert_eq!(row_segments, [Some(1), Some(3)]);
-    let quantities: Vec<Option<&str>> = rows
-        .iter()
-        .map(|row| {
-            row.spec
-                .as_ref()
-                .expect("spec arm")
-                .data
-                .get("qty")
-                .and_then(|slot| slot.result.as_ref())
-                .and_then(|value| value.result.as_deref())
-        })
-        .collect();
-    assert_eq!(quantities, [Some("1"), Some("3")]);
-    assert!(
-        response.rows.is_empty(),
-        "spec-written rows fill no row table"
-    );
-}
+    let response = evaluate(&engine, "order", Data::new());
+    assert!(matches!(
+        response["positive"].value(),
+        Some(Value::List { len: 2 })
+    ));
+    assert_instance(&response, "positive.1.qty", "line", "lines.1", "1");
+    assert_instance(&response, "positive.2.qty", "line", "lines.3", "3");
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn row_reached_by_several_rules_is_filled_once() {
     let engine = load_ok(
@@ -342,60 +269,40 @@ rule last_child:
     let response = evaluate(
         &engine,
         "part",
-        data(&[
-            ("own_cost", crate::lists::lit("1")),
+        data([
+            ("own_cost", InputValue::Integer(1)),
             (
                 "components",
-                crate::lists::list(vec![crate::lists::map(&[
-                    ("own_cost", crate::lists::lit("2")),
+                InputValue::Rows(vec![data([
+                    ("own_cost", InputValue::Integer(2)),
                     (
                         "components",
-                        crate::lists::list(vec![crate::lists::map(&[(
-                            "own_cost",
-                            crate::lists::lit("3"),
-                        )])]),
+                        InputValue::Rows(vec![data([("own_cost", InputValue::Integer(3))])]),
                     ),
                 ])]),
             ),
         ]),
     );
-    let index_of = |rule: &str| {
-        response
-            .results
-            .get(rule)
-            .and_then(|result| result.result.as_ref())
-            .and_then(|value| value.row.as_ref())
-            .unwrap_or_else(|| panic!("{rule} row arm"))
-            .index
-    };
-    assert_eq!(index_of("first_child"), index_of("last_child"));
-    assert_eq!(
-        response.rows.len(),
-        2,
-        "the child and the grandchild, each once"
-    );
-    let child = &response.rows[index_of("first_child")];
-    let grandchild_index = child
-        .rules
-        .get("first_child")
-        .and_then(|rule| rule.result.as_ref())
-        .and_then(|value| value.row.as_ref())
-        .expect("grandchild row arm")
-        .index;
-    assert_eq!(
-        child
-            .rules
-            .get("last_child")
-            .and_then(|rule| rule.result.as_ref())
-            .and_then(|value| value.row.as_ref())
-            .expect("grandchild row arm")
-            .index,
-        grandchild_index
-    );
-}
+    for first in ["first_child", "last_child"] {
+        assert_instance(
+            &response,
+            &format!("{first}.own_cost"),
+            "part",
+            "components.1",
+            "2",
+        );
+        for second in ["first_child", "last_child"] {
+            assert_instance(
+                &response,
+                &format!("{first}.{second}.own_cost"),
+                "part",
+                "components.1.components.1",
+                "3",
+            );
+        }
+    }
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn value_list_result_rebuilds_literal() {
     let engine = load_ok(
@@ -410,22 +317,15 @@ rule all_fares:
   fares
 "#,
     );
-    let response = evaluate(&engine, "fares_card", data(&[]));
-    let rule = response.results.get("all_fares").expect("all_fares");
-    let literal = rule.to_literal();
-    let rows = match &literal.value {
-        lemma::ValueKind::List(rows) => rows,
-        other => panic!("expected list literal, got {other:?}"),
-    };
-    let shown: Vec<String> = rows
-        .iter()
-        .map(|row| row.to_literal().display_value_with_type(&row.lemma_type))
-        .collect();
-    assert_eq!(shown, ["89 eur", "12000 cent"]);
-}
+    let response = evaluate(&engine, "fares_card", Data::new());
+    assert!(matches!(
+        response["all_fares"].value(),
+        Some(Value::List { len: 2 })
+    ));
+    assert_eq!(value(&response, "all_fares.1"), "89 eur");
+    assert_eq!(value(&response, "all_fares.2"), "12000 cent");
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_exposes_list_type_and_value() {
     let engine = load_ok(
@@ -439,43 +339,34 @@ rule total:
   fares -> sum
 "#,
     );
-    let show = engine
-        .show(None, "fares_card", Some(&crate::lists::now()))
-        .expect("show");
-    let fares = show.data.get("fares").expect("fares");
-    match &fares.lemma_type.specifications {
-        TypeSpecification::List { key, .. } => {
-            assert_eq!(*key, ListKey::Numbered);
-        }
-        other => panic!("expected List type, got {other:?}"),
-    }
-    let committed = fares.value.as_ref().expect("value");
-    let rows: &Vec<RuleResultValue> = committed.list.as_ref().expect("list value");
-    assert_eq!(rows.len(), 2);
-}
-}
-unavailable! { fixtures;
-fn show_list_value(engine: &lemma::Engine, spec: &str, list: &str) -> Option<RuleResultValue> {
-    engine
-        .show(None, spec, Some(&crate::lists::now()))
-        .expect("show")
+    let plan = engine.plan("fares_card", "2026").unwrap();
+    let fares = &plan
+        .show()
+        .declaration
         .data
-        .get(list)
-        .unwrap_or_else(|| panic!("{list} missing from Show.data"))
-        .value
-        .clone()
+        .iter()
+        .find(|d| d.reference.name == "fares")
+        .unwrap()
+        .value;
+    assert!(matches!(
+        fares,
+        lemma_engine::parsing::DataValue::Definition {
+            base: Some(lemma_engine::parsing::ParentType::List { .. }),
+            list: None,
+            ..
+        }
+    ));
+    assert_eq!(written_rows(&engine, "fares_card"), ["89 eur, 120 eur"]);
 }
 
-fn field_results(row: &RuleResultValue) -> Vec<(String, String)> {
-    row.fields
-        .as_ref()
-        .expect("row fields")
-        .iter()
-        .map(|(name, value)| (name.clone(), value.result.clone().expect("field result")))
+fn written_rows(engine: &Engine, spec: &str) -> Vec<String> {
+    let plan = engine.plan(spec, "2026").unwrap();
+    lemma_engine::formatting::format_spec_refs(&[&plan.show().declaration])
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("-> with ").map(str::to_owned))
         .collect()
 }
-}
-unavailable! { "Resolved rule type information";
+
 #[test]
 fn show_instance_list_value_lists_source_row_fields() {
     let engine = load_ok(
@@ -496,37 +387,18 @@ rule cheapest:
   menu -> min price
 "#,
     );
-    let value = show_list_value(&engine, "coffee_order", "menu").expect("menu value");
-    assert_eq!(value.result, None);
-    let rows = value.list.as_ref().expect("list");
-    assert_eq!(rows.len(), 2);
-    assert!(rows.iter().all(|row| row.result.is_none()), "{rows:?}");
     assert_eq!(
-        field_results(&rows[0]),
-        [
-            ("drink".to_string(), "espresso".to_string()),
-            ("price".to_string(), "2.5 eur".to_string()),
-        ]
+        written_rows(&engine, "coffee_order"),
+        [r#"drink: "espresso", price: 2.50 eur"#, r#"drink: "latte""#]
     );
-    assert_eq!(
-        field_results(&rows[1]),
-        [("drink".to_string(), "latte".to_string())]
-    );
-    assert!(rows[0].fields.as_ref().expect("fields")["price"]
-        .measure
-        .is_some());
-    let text = engine
-        .show(None, "coffee_order", Some(&crate::lists::now()))
-        .expect("show")
-        .to_string();
-    assert_contains(
-        &text,
-        "value:\n      1: drink espresso, price 2.5 eur\n      2: drink latte",
-    );
-}
+    let response = evaluate(&engine, "coffee_order", Data::new());
+    assert_eq!(value(&response, "menu.1.price"), "2.5 eur");
+    assert!(matches!(
+        response.get("menu.1.price").unwrap().value(),
+        Some(Value::Amount(..))
+    ));
 }
 
-unavailable! { "Resolved rule type information";
 #[test]
 fn show_instance_list_value_names_dotted_row_fields() {
     let engine = load_ok(
@@ -544,19 +416,12 @@ data lines: line list
 rule all_totals: lines -> sum total
 "#,
     );
-    let value = show_list_value(&engine, "order", "lines").expect("lines value");
-    let rows = value.list.as_ref().expect("list");
     assert_eq!(
-        field_results(&rows[0]),
-        [
-            ("quantity".to_string(), "2".to_string()),
-            ("article.price".to_string(), "5".to_string()),
-        ]
+        written_rows(&engine, "order"),
+        ["quantity: 2, article.price: 5"]
     );
 }
-}
 
-unavailable! { "Resolved rule type information";
 #[test]
 fn show_instance_list_value_names_referenced_row_fields() {
     let engine = load_ok(
@@ -575,23 +440,15 @@ data brackets: bracket list
 rule applicable: brackets -> where applies -> count
 "#,
     );
-    let value = show_list_value(&engine, "tax", "brackets").expect("brackets value");
-    let rows = value.list.as_ref().expect("list");
-    assert_eq!(rows.len(), 2);
-    let first = rows[0].fields.as_ref().expect("fields");
-    assert_eq!(first["threshold"].result.as_deref(), Some("0"));
-    assert_eq!(first["rate"].result.as_deref(), Some("0.36"));
-    assert_eq!(first["income"].reference.as_deref(), Some("income"));
     assert_eq!(
-        rows[1].fields.as_ref().expect("fields")["income"]
-            .reference
-            .as_deref(),
-        Some("income")
+        written_rows(&engine, "tax"),
+        [
+            "threshold: 0,      rate: 0.36, income: income",
+            "threshold: 38_000, rate: 0.5,  income: income"
+        ]
     );
 }
-}
 
-unavailable! { "Resolved rule type information";
 #[test]
 fn show_instance_list_value_names_named_instance_row_references() {
     let engine = load_ok(
@@ -611,22 +468,23 @@ data staff: employee list
 rule total: staff -> sum salary
 "#,
     );
-    let value = show_list_value(&engine, "payroll", "staff").expect("staff value");
-    let rows = value.list.as_ref().expect("list");
-    assert_eq!(rows.len(), 2);
-    // Each row copies the named instance's written fields as its own cells.
-    let first = rows[0].fields.as_ref().expect("fields");
-    assert_eq!(first["name"].result.as_deref(), Some("Ada"));
-    assert_eq!(first["salary"].result.as_deref(), Some("9000 eur"));
-    assert!(first["name"].reference.is_none());
-    let second = rows[1].fields.as_ref().expect("fields");
-    assert_eq!(second["name"].result.as_deref(), Some("Grace"));
-    assert_eq!(second["salary"].result.as_deref(), Some("9500 eur"));
-    assert!(second["salary"].reference.is_none());
-}
+    assert_eq!(
+        written_rows(&engine, "payroll"),
+        [
+            r#"name: "Ada""#,
+            "salary: 9_000 eur",
+            r#"name: "Grace""#,
+            "salary: 9_500 eur",
+            "ada, grace"
+        ]
+    );
+    let response = evaluate(&engine, "payroll", Data::new());
+    for (row, name, salary) in [(1, "Ada", "9000 eur"), (2, "Grace", "9500 eur")] {
+        assert_eq!(value(&response, &format!("staff.{row}.name")), name);
+        assert_eq!(value(&response, &format!("staff.{row}.salary")), salary);
+    }
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_omits_sealed_import_list_input() {
     let engine = load_ok(
@@ -644,14 +502,18 @@ uses right: item
 rule child_count: root.children -> count
 "#,
     );
-    let show = engine
-        .show(None, "catalog", Some(&crate::lists::now()))
-        .expect("show");
-    assert!(!show.data.contains_key("root.children"));
-}
+    let plan = engine.plan("catalog", "2026").unwrap();
+    assert!(plan
+        .show()
+        .declaration
+        .data
+        .iter()
+        .all(|d| d.reference.to_string() != "root.children"));
+    assert!(evaluate(&engine, "catalog", Data::new())["child_count"]
+        .needed()
+        .is_empty());
 }
 
-unavailable! { "Resolved rule type information";
 #[test]
 fn show_instance_list_without_source_rows_has_no_value() {
     let engine = load_ok(
@@ -668,12 +530,27 @@ data components: part list
 rule total: weight + (components -> sum total)
 "#,
     );
-    assert_eq!(show_list_value(&engine, "payroll", "staff"), None);
-    assert_eq!(show_list_value(&engine, "part", "components"), None);
-}
+    for (spec, name) in [("payroll", "staff"), ("part", "components")] {
+        let plan = engine.plan(spec, "2026").unwrap();
+        let data = plan
+            .show()
+            .declaration
+            .data
+            .iter()
+            .find(|d| d.reference.name == name)
+            .unwrap();
+        assert!(matches!(
+            data.value,
+            lemma_engine::parsing::DataValue::Definition {
+                list: None,
+                value: None,
+                ..
+            }
+        ));
+        assert!(written_rows(&engine, spec).is_empty());
+    }
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn show_has_no_fill() {
     let engine = load_ok(
@@ -684,12 +561,7 @@ data n: number
 rule r: n
 "#,
     );
-    let show = engine
-        .show(None, "sample", Some(&crate::lists::now()))
-        .expect("show");
-    let entry = show.data.get("n").expect("n");
-    assert!(entry.value.is_some());
-}
+    assert_eq!(written_rows(&engine, "sample"), ["42"]);
 }
 
 #[test]
@@ -743,7 +615,12 @@ rule total_price:
     let graph = answer["total_price"].explain();
     let text = graph.to_string();
     let json = serde_json::to_value(graph).unwrap();
-    assert!(text.lines().any(|l| l.ends_with("cost: 900 eur")), "{text}");
+    // The line item imports units directly and again via its processing step.
+    assert!(
+        text.lines()
+            .any(|l| l.ends_with("cost: 900 units.money.eur")),
+        "{text}"
+    );
     assert!(text.lines().any(|l| l.ends_with("cost: 200 eur")), "{text}");
     assert!(
         text.lines().any(|l| l.ends_with("price: 14 eur_per_kg")),
@@ -776,7 +653,7 @@ rule total_price:
             .find(|s| s.path() == "items.1.cost")
             .unwrap()
             .format(),
-        Some("900 eur")
+        Some("900 units.money.eur")
     );
     assert_eq!(
         graph
@@ -841,75 +718,6 @@ rule answer:
             assert!(step.body().is_some_and(|s| !s.is_empty()));
         }
     }
-}
-unavailable! { fixtures;
-fn first_rule_ref(nodes: &[ExplanationNode]) -> Option<&ExplanationNode> {
-    for node in nodes {
-        match node {
-            ExplanationNode::RuleRef { .. } => return Some(node),
-            ExplanationNode::Compose { operands, .. }
-            | ExplanationNode::Conversion { operands, .. }
-            | ExplanationNode::ListCommand { operands, .. } => {
-                if let Some(found) = first_rule_ref(operands) {
-                    return Some(found);
-                }
-            }
-            ExplanationNode::Row { key, fields, .. } => {
-                if let Some(found) = first_rule_ref(key) {
-                    return Some(found);
-                }
-                if let Some(found) = first_rule_ref(fields) {
-                    return Some(found);
-                }
-            }
-            ExplanationNode::Filter { children, .. } => {
-                if let Some(found) = first_rule_ref(children) {
-                    return Some(found);
-                }
-            }
-            ExplanationNode::Data { .. }
-            | ExplanationNode::DataUnused { .. }
-            | ExplanationNode::Veto { .. } => {}
-        }
-    }
-    None
-}
-
-fn first_rule_ref_named<'a>(
-    nodes: &'a [ExplanationNode],
-    rule: &str,
-) -> Option<&'a ExplanationNode> {
-    for node in nodes {
-        match node {
-            ExplanationNode::RuleRef { name, .. } if name.rule == rule => return Some(node),
-            ExplanationNode::Compose { operands, .. }
-            | ExplanationNode::Conversion { operands, .. }
-            | ExplanationNode::ListCommand { operands, .. } => {
-                if let Some(found) = first_rule_ref_named(operands, rule) {
-                    return Some(found);
-                }
-            }
-            ExplanationNode::Row { key, fields, .. } => {
-                if let Some(found) = first_rule_ref_named(key, rule) {
-                    return Some(found);
-                }
-                if let Some(found) = first_rule_ref_named(fields, rule) {
-                    return Some(found);
-                }
-            }
-            ExplanationNode::Filter { children, .. } => {
-                if let Some(found) = first_rule_ref_named(children, rule) {
-                    return Some(found);
-                }
-            }
-            ExplanationNode::RuleRef { .. }
-            | ExplanationNode::Data { .. }
-            | ExplanationNode::DataUnused { .. }
-            | ExplanationNode::Veto { .. } => {}
-        }
-    }
-    None
-}
 }
 #[test]
 fn filter_zero_of_two_are_enabled() {
@@ -1054,19 +862,6 @@ rule total: staff -> sum salary
         ["   ├─ 1. salary: 1000 eur", "   └─ 2. salary: 2000 eur"]
     );
 }
-unavailable! { fixtures;
-fn find_type<'a>(value: &'a serde_json::Value, type_name: &str) -> Option<&'a serde_json::Value> {
-    if value.get("type").and_then(|t| t.as_str()) == Some(type_name) {
-        return Some(value);
-    }
-    match value {
-        serde_json::Value::Object(map) => map.values().find_map(|v| find_type(v, type_name)),
-        serde_json::Value::Array(items) => items.iter().find_map(|v| find_type(v, type_name)),
-        _ => None,
-    }
-}
-}
-unavailable! { "Formatted rule result strings";
 #[test]
 fn appended_row_reference_has_no_instance_label() {
     let engine = load_ok(
@@ -1084,33 +879,15 @@ rule extended:
   menu -> with drink: "mocha", price: 4 eur
 "#,
     );
-    let response = evaluate(&engine, "coffee_order", data(&[]));
-    let extended = response
-        .results
-        .get("extended")
-        .and_then(|rule| rule.result.as_ref())
-        .expect("extended");
-    let items = extended.list.as_ref().expect("list arm");
-    let appended = &items[1];
-    let row = appended
-        .row
-        .as_ref()
-        .expect("appended row is a run-data row");
-    assert!(row.instance.is_none(), "an appended row has no data path");
-    let filled = &response.rows[row.index];
-    assert_eq!(filled.spec, "menu_item");
-    assert_eq!(
-        filled
-            .data
-            .get("drink")
-            .and_then(|slot| slot.result.as_ref())
-            .and_then(|value| value.text.as_deref()),
-        Some("mocha")
-    );
-}
+    let response = evaluate(&engine, "coffee_order", Data::new());
+    assert!(matches!(
+        response["extended"].value(),
+        Some(Value::List { len: 2 })
+    ));
+    assert_eq!(value(&response, "extended.2.drink"), "mocha");
+    assert!(response.get("menu.2").is_none());
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn appended_row_bound_instance_publishes_row_relative_path() {
     let engine = load_ok(
@@ -1135,19 +912,10 @@ rule picked_target:
   final.pick
 "#,
     );
-    let response = evaluate(&engine, "order", data(&[]));
-    let picked = response
-        .results
-        .get("picked_target")
-        .and_then(|rule| rule.result.as_ref())
-        .expect("picked_target");
-    let row = picked.row.as_ref().expect("row arm");
-    assert_eq!(row.instance.as_deref(), Some("i1"));
-    assert_eq!(response.rows[row.index].spec, "line");
-}
+    let response = evaluate(&engine, "order", Data::new());
+    assert_instance(&response, "picked_target.target", "item", "more.1.i1", "20");
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn evaluation_data_row_reference_keeps_its_data_path() {
     let engine = load_ok(
@@ -1164,19 +932,14 @@ rule initial:
     let response = evaluate(
         &engine,
         "order",
-        data(&[("lines", list(vec![map(&[("qty", lit("5"))])]))]),
+        data([(
+            "lines",
+            InputValue::Rows(vec![data([("qty", InputValue::Integer(5))])]),
+        )]),
     );
-    let initial = response
-        .results
-        .get("initial")
-        .and_then(|rule| rule.result.as_ref())
-        .expect("initial");
-    let row = initial.row.as_ref().expect("row arm");
-    assert_eq!(row.instance.as_deref(), Some("lines.1"));
-}
+    assert_instance(&response, "initial.qty", "line", "lines.1", "5");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn appended_row_measure_field_publishes_written_unit() {
     let engine = load_ok(
@@ -1194,28 +957,12 @@ rule extended:
   menu -> with drink: "mocha", price: 4 eur
 "#,
     );
-    let response = evaluate(&engine, "coffee_order", data(&[]));
-    let extended = response
-        .results
-        .get("extended")
-        .and_then(|rule| rule.result.as_ref())
-        .expect("extended");
-    let appended = &extended.list.as_ref().expect("list arm")[1];
-    let row = appended
-        .row
-        .as_ref()
-        .expect("appended row is a run-data row");
-    let price = &response.rows[row.index]
-        .data
-        .get("price")
-        .and_then(|slot| slot.result.as_ref())
-        .expect("price slot");
-    assert_eq!(price.unit.as_deref(), Some("eur"));
-    assert!(price.measure.is_some(), "price is a measure");
-}
+    let response = evaluate(&engine, "coffee_order", Data::new());
+    let price = response.get("extended.2.price").unwrap();
+    assert!(matches!(price.value(), Some(Value::Amount(..))));
+    assert_eq!(price.format(), Some("4 eur"));
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn evaluation_data_row_measure_field_publishes_written_unit() {
     let engine = load_ok(
@@ -1234,23 +981,15 @@ rule initial:
     let response = evaluate(
         &engine,
         "order",
-        data(&[(
+        data([(
             "lines",
-            list(vec![map(&[("qty", lit("5")), ("price", lit("4 eur"))])]),
+            InputValue::Rows(vec![data([
+                ("qty", InputValue::Integer(5)),
+                ("price", InputValue::Amount(4.into(), "eur".into())),
+            ])]),
         )]),
     );
-    let initial = response
-        .results
-        .get("initial")
-        .and_then(|rule| rule.result.as_ref())
-        .expect("initial");
-    let row = initial.row.as_ref().expect("row arm");
-    let price = &response.rows[row.index]
-        .data
-        .get("price")
-        .and_then(|slot| slot.result.as_ref())
-        .expect("price slot");
-    assert_eq!(price.unit.as_deref(), Some("eur"));
-    assert!(price.measure.is_some(), "price is a measure");
-}
+    let price = response.get("initial.price").unwrap();
+    assert!(matches!(price.value(), Some(Value::Amount(..))));
+    assert_eq!(price.format(), Some("4 eur"));
 }

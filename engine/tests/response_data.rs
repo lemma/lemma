@@ -1,21 +1,8 @@
-//! Per-rule `missing_data` from `Engine::evaluate` (structural − bound − released).
-//! Types/suggestions stay on `Engine::show`.
-
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, VetoType};
-
-fn missing(response: &lemma::Response, rule: &str) -> Vec<String> {
-    response
-        .results
-        .get(rule)
-        .unwrap_or_else(|| panic!("rule {rule}"))
-        .missing_data()
-        .to_vec()
-}
-
+//! Report the current missing inputs and distinguish possible future reads.
+#[path = "support/document.rs"]
+pub mod document;
+use document::{load_ok, present_paths};
+use lemma_engine::{data, Requirement};
 const CHOOSER_LEMMA: &str = r#"
 spec chooser
 
@@ -28,15 +15,11 @@ rule result: veto "pick mode"
   unless mode is "simple" then simple_input
   unless mode is "complex" then complex_input_a + complex_input_b
 "#;
-}
-unavailable! { "Per-rule missing input enumeration";
+
 #[test]
 fn missing_data_only_for_requested_rules_live_inputs() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let plan = load_ok(
+        r#"
 spec demo
 uses lemma std
 data expensive: 10
@@ -45,114 +28,61 @@ data unrelated: 5
 rule main: expensive * 2
   unless std.now > 1970-01-01 then threshold + 1
 rule other: unrelated * 2
-"#
-            .to_string(),
-        )])
-        .expect("spec must load");
-
-    let now = DateTimeValue::now();
-    let mut inputs = IndexMap::new();
-    inputs.insert("std.now".to_string(),"2026-03-07".into());
-    inputs.insert("threshold".to_string(), "4".into());
-    let response = engine
+"#,
+    )
+    .plan("demo", "2026-03-07")
+    .unwrap();
+    let answer = plan
         .evaluate(
-            None,
-            "demo",
-            Some(&now),
-            inputs,
-            Some(&["main".to_string()]),
-            false,
+            data! {"std.now":lemma_engine::InputValue::Date("2026-03-07".into()),"threshold":4},
         )
-        .expect("evaluation must succeed");
-
-    let md = missing(&response, "main");
-    assert!(
-        md.is_empty(),
-        "unless win + threshold bound releases expensive: {md:?}"
-    );
-    assert!(
-        !response.results.contains_key("other"),
-        "unrequested rule must not appear"
-    );
-}
+        .unwrap();
+    assert_eq!(answer["main"], 5);
+    assert!(present_paths(&answer, "main").is_empty());
+    assert!(answer["main"]
+        .explain()
+        .iter()
+        .all(|s| !matches!(s.path().as_str(), "expensive" | "unrelated" | "other")));
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_lists_unbound_reachable_inputs() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let plan = load_ok(
+        r#"
 spec demo
 data supplied: number
 data missing: number
 rule main: supplied + missing
-"#
-            .to_string(),
-        )])
-        .expect("spec must load");
-
-    let now = DateTimeValue::now();
-    let mut inputs = IndexMap::new();
-    inputs.insert("supplied".to_string(), "4".into());
-    let response = engine
-        .evaluate(None, "demo", Some(&now), inputs, None, false)
-        .expect("evaluation must succeed");
-
-    assert_eq!(missing(&response, "main"), vec!["missing".to_string()]);
-}
+"#,
+    )
+    .plan("demo", "2026-03-07")
+    .unwrap();
+    let answer = plan.evaluate(data! {"supplied":4}).unwrap();
+    assert_eq!(present_paths(&answer, "main"), ["missing"]);
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_reports_all_unbound_operands() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let plan = load_ok(
+        r#"
 spec demo
 data a: number
 data b: number
 data c: number
 rule main: a + b + c
-"#
-            .to_string(),
-        )])
-        .expect("spec must load");
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "demo", Some(&now), IndexMap::new(), None, false)
-        .expect("evaluation must succeed");
-
-    assert_eq!(
-        missing(&response, "main"),
-        vec!["a".to_string(), "b".to_string(), "c".to_string()]
-    );
-    let main = response.results.get("main").expect("main rule result");
-    assert!(main.vetoed, "main must veto when operands are missing");
-    assert!(
-        matches!(
-            main.veto_detail.as_ref(),
-            Some(VetoType::MissingData { data, .. }) if data.input_key() == "a"
-        ),
-        "rule execution stops at first missing operand: {:?}",
-        main.veto_detail
-    );
-}
+"#,
+    )
+    .plan("demo", "2026-03-07")
+    .unwrap();
+    let answer = plan.evaluate(data! {}).unwrap();
+    assert!(answer["main"].value().is_none());
+    assert_eq!(present_paths(&answer, "main"), ["a", "b", "c"]);
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_follows_rule_target_reference() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let plan = load_ok(
+        r#"
 spec inner
 data slot: number
 
@@ -165,228 +95,109 @@ uses i: inner
   -> with slot: src.computed
 uses src: source_spec
 rule r: i.slot
-"#
-            .to_string(),
-        )])
-        .expect("spec must load");
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "outer", Some(&now), IndexMap::new(), None, false)
-        .expect("evaluation must succeed");
-
-    let md = missing(&response, "r");
-    assert!(
-        md.is_empty(),
-        "src.v prefilled via reference chain; got {md:?}"
-    );
-}
+"#,
+    )
+    .plan("outer", "2026-03-07")
+    .unwrap();
+    let answer = plan.evaluate(data! {}).unwrap();
+    assert!(present_paths(&answer, "r").is_empty());
+    assert_eq!(answer["r"], 10);
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn suggest_does_not_bind_prefill_does() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let plan = load_ok(
+        r#"
 spec demo
 data prefilled: 10
 data suggested: number -> suggest 5
 data required: number
 rule main: prefilled + suggested + required
-"#
-            .to_string(),
-        )])
-        .expect("spec must load");
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "demo", Some(&now), IndexMap::new(), None, false)
-        .expect("evaluation must succeed");
-
-    let md = missing(&response, "main");
-    assert!(
-        !md.contains(&"prefilled".to_string()),
-        "prefill binds: {md:?}"
-    );
-    assert!(
-        md.contains(&"suggested".to_string()),
-        "suggest does not bind: {md:?}"
-    );
-    assert!(
-        md.contains(&"required".to_string()),
-        "required unbound: {md:?}"
-    );
-
-    let show = engine.show(None, "demo", Some(&now)).expect("show");
-    let suggested = show.data.get("suggested").expect("suggested in show");
-    assert!(suggested
-        .suggestion
-        .as_ref()
-        .is_some_and(|s| s.number == Some(rust_decimal::Decimal::from(5))));
-    assert!(suggested.value.is_none());
-
-    let main = response.results.get("main").expect("main rule");
-    assert!(main.vetoed, "required operand missing");
-}
+"#,
+    )
+    .plan("demo", "2026-03-07")
+    .unwrap();
+    let answer = plan.evaluate(data! {}).unwrap();
+    assert_eq!(present_paths(&answer, "main"), ["suggested", "required"]);
+    assert_eq!(plan.suggestion("suggested").unwrap().to_string(), "5");
+    assert!(answer["suggested"].value().is_none());
+    assert_eq!(answer["prefilled"], 10);
+    assert!(answer["main"].value().is_none());
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn invalid_overlay_veto_binds_path_not_missing() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let plan = load_ok(
+        r#"
 spec demo
 data amount: number -> minimum 0
 rule main: amount * 2
-"#
-            .to_string(),
-        )])
-        .expect("spec must load");
-
-    let now = DateTimeValue::now();
-    let mut inputs = IndexMap::new();
-    inputs.insert("amount".to_string(), "-5".into());
-    let response = engine
-        .evaluate(None, "demo", Some(&now), inputs, None, false)
-        .expect("evaluation must succeed");
-
-    assert!(
-        missing(&response, "main").is_empty(),
-        "veto-bound path is not missing: {:?}",
-        missing(&response, "main")
-    );
-    let main = response.results.get("main").expect("main rule");
-    assert!(main.vetoed);
-    assert!(matches!(
-        main.veto_detail.as_ref(),
-        Some(VetoType::Computation { .. })
-    ));
-}
+"#,
+    )
+    .plan("demo", "2026-03-07")
+    .unwrap();
+    let answer = plan.evaluate(data! {"amount":-5}).unwrap();
+    let v = answer["main"].violations();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].path, "amount");
+    assert_eq!(v[0].requirement, Requirement::Minimum);
+    assert!(answer["main"].value().is_none());
+    assert!(answer["main"].needed().is_empty());
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_prunes_dead_branch_after_unless_discriminator() {
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, CHOOSER_LEMMA.to_string())])
-        .expect("spec must load");
-
-    let now = DateTimeValue::now();
-    let mut inputs = IndexMap::new();
-    inputs.insert("mode".to_string(), "simple".into());
-    let response = engine
-        .evaluate(
-            None,
-            "chooser",
-            Some(&now),
-            inputs,
-            Some(&["result".to_string()]),
-            false,
-        )
-        .expect("evaluation must succeed");
-
-    assert_eq!(
-        missing(&response, "result"),
-        vec!["simple_input".to_string()]
-    );
-}
+    let plan = load_ok(CHOOSER_LEMMA)
+        .plan("chooser", "2026-03-07")
+        .unwrap();
+    let answer = plan.evaluate(data! {"mode":"simple"}).unwrap();
+    assert_eq!(present_paths(&answer, "result"), ["simple_input"]);
+    for key in ["complex_input_a", "complex_input_b"] {
+        assert!(!answer["result"].needed().contains(key));
+    }
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_prunes_simple_branch_when_mode_is_complex() {
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, CHOOSER_LEMMA.to_string())])
-        .expect("spec must load");
-
-    let now = DateTimeValue::now();
-    let mut inputs = IndexMap::new();
-    inputs.insert("mode".to_string(), "complex".into());
-    let response = engine
-        .evaluate(
-            None,
-            "chooser",
-            Some(&now),
-            inputs,
-            Some(&["result".to_string()]),
-            false,
-        )
-        .expect("evaluation must succeed");
-
+    let plan = load_ok(CHOOSER_LEMMA)
+        .plan("chooser", "2026-03-07")
+        .unwrap();
+    let answer = plan.evaluate(data! {"mode":"complex"}).unwrap();
     assert_eq!(
-        missing(&response, "result"),
-        vec!["complex_input_a".to_string(), "complex_input_b".to_string(),]
+        present_paths(&answer, "result"),
+        ["complex_input_a", "complex_input_b"]
     );
-}
+    assert!(!answer["result"].needed().contains("simple_input"));
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn missing_data_order_follows_evaluation_order() {
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, CHOOSER_LEMMA.to_string())])
-        .expect("spec must load");
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "chooser",
-            Some(&now),
-            IndexMap::new(),
-            Some(&["result".to_string()]),
-            false,
-        )
-        .expect("evaluation must succeed");
-
-    assert_eq!(
-        missing(&response, "result"),
-        vec![
-            "mode".to_string(),
-            "complex_input_a".to_string(),
-            "complex_input_b".to_string(),
-            "simple_input".to_string(),
-        ]
-    );
-}
+    let plan = load_ok(CHOOSER_LEMMA)
+        .plan("chooser", "2026-03-07")
+        .unwrap();
+    let answer = plan.evaluate(data! {}).unwrap();
+    assert_eq!(present_paths(&answer, "result"), ["mode"]);
+    for key in ["complex_input_a", "complex_input_b", "simple_input"] {
+        assert!(answer["result"].needed().contains(key));
+    }
+    assert!(answer["result"].explain().iter().all(|s| !matches!(
+        s.path().as_str(),
+        "complex_input_a" | "complex_input_b" | "simple_input"
+    )));
 }
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn suggest_metadata_lives_on_show_not_run() {
-    let mut engine = Engine::new();
-    engine
-        .load([(
-            lemma::SourceType::Volatile,
-            r#"
+    let plan = load_ok(
+        r#"
 spec demo
 data n: number -> suggest 42
 rule main: n
-"#
-            .to_string(),
-        )])
-        .expect("spec must load");
-
-    let now = DateTimeValue::now();
-    let show = engine.show(None, "demo", Some(&now)).expect("show");
-    let show_n = show.data.get("n").expect("n in show");
-    assert!(show_n
-        .suggestion
-        .as_ref()
-        .is_some_and(|s| s.number == Some(rust_decimal::Decimal::from(42))));
-
-    let response = engine
-        .evaluate(None, "demo", Some(&now), IndexMap::new(), None, false)
-        .expect("evaluate");
-    assert_eq!(missing(&response, "main"), vec!["n".to_string()]);
-}
+"#,
+    )
+    .plan("demo", "2026-03-07")
+    .unwrap();
+    let answer = plan.evaluate(data! {}).unwrap();
+    assert_eq!(plan.suggestion("n").unwrap().to_string(), "42");
+    assert_eq!(present_paths(&answer, "main"), ["n"]);
 }

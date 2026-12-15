@@ -1,47 +1,9 @@
-//! Unit exponents stay within `MAX_UNIT_EXPONENT` (64): written exponents, compound units of
-//! compound units, and measure products across rules are rejected at load, never overflowed.
+//! The written exponent limit applies to one unit expression.
+//! Composing valid units can produce dimensions with larger exponents.
 
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::Engine;
-use std::path::PathBuf;
-use std::sync::Arc;
-
-fn source() -> lemma::SourceType {
-    lemma::SourceType::Path(Arc::new(PathBuf::from("unit_exponent_limit.lemma")))
-}
-
-fn load_error(code: &str) -> String {
-    let mut engine = Engine::new();
-    let errors = engine
-        .load([(source(), code.to_string())])
-        .expect_err("load must reject the spec");
-    errors
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn eval_rule(code: &str, rule_name: &str) -> String {
-    let mut engine = Engine::new();
-    engine
-        .load([(source(), code.to_string())])
-        .expect("spec must load");
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "physics", Some(&now), IndexMap::new(), None, false)
-        .expect("evaluate must complete");
-    let result = response.results.get(rule_name).expect("rule in response");
-    assert!(!result.vetoed, "rule vetoed: {:?}", result.veto_reason);
-    result.result().expect("result").to_string()
-}
-}
 #[test]
 fn written_exponent_above_limit_is_rejected() {
     let joined = document::load_err(
@@ -53,10 +15,7 @@ data hyper: measure
   -> unit hyper_meter: meter^65
 "#,
     );
-    assert!(
-        joined.contains("maximum unit exponent of 64"),
-        "got: {joined}"
-    );
+    assert_eq!(joined, "source-1.lemma:6:24: Unit 'meter' exceeds the maximum unit exponent of 64 in this unit expression");
 }
 
 #[test]
@@ -74,10 +33,7 @@ data a: 2 hyper_meter_cubed
 rule r: a * a
 "#,
     );
-    assert!(
-        joined.contains("maximum unit exponent of 64"),
-        "got: {joined}"
-    );
+    assert_eq!(joined, "source-1.lemma:6:24: Unit 'meter' exceeds the maximum unit exponent of 64 in this unit expression");
 }
 
 #[test]
@@ -91,16 +47,12 @@ data hyper: measure
   -> unit hyper_meter: meter^40 * meter^40
 "#,
     );
-    assert!(
-        joined.contains("maximum unit exponent of 64"),
-        "got: {joined}"
-    );
+    assert_eq!(joined, "source-1.lemma:6:35: Unit 'meter' exceeds the maximum unit exponent of 64 in this unit expression");
 }
 
 #[test]
-fn compound_of_compound_above_limit_is_rejected() {
-    let joined = document::load_err(
-        r#"
+fn compound_of_compound_preserves_the_expanded_exponent() {
+    let code = r#"
 spec physics
 data length: measure
   -> unit meter: 1
@@ -108,16 +60,18 @@ data hyper: measure
   -> unit hyper_meter: meter^32
 data hyper_cubed: measure
   -> unit hyper_meter_cubed: hyper_meter^3
-"#,
-    );
-    assert!(
-        joined.contains("hyper_meter_cubed") && joined.contains("maximum of 64"),
-        "got: {joined}"
+"#;
+    let plan = document::load_ok(code).plan("physics", "2026").unwrap();
+    assert_eq!(plan.units("hyper_cubed").unwrap(), ["hyper_meter_cubed"]);
+    let product = format!("{code}rule volume: 2 hyper_meter * 2 hyper_meter * 2 hyper_meter\n");
+    assert_eq!(
+        document::formatted(&product, "physics", "volume"),
+        "8 hyper_meter_cubed"
     );
 }
 
 #[test]
-fn rule_products_doubling_exponent_past_limit_are_rejected() {
+fn rule_products_doubling_exponent_require_named_result_types() {
     let joined = document::load_err(
         r#"
 spec physics
@@ -133,10 +87,7 @@ rule e64: e32 * e32
 rule e128: e64 * e64
 "#,
     );
-    assert!(
-        joined.contains("resulting unit exponent exceeds the maximum of 64"),
-        "got: {joined}"
-    );
+    assert_eq!(joined, "source-1.lemma:82..93: anonymous intermediate at rule boundary: declare a measure with matching units");
 }
 
 #[test]

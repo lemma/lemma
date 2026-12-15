@@ -1,12 +1,6 @@
-include!("support/unavailable.rs");
 #[path = "support/document.rs"]
 pub mod document;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::DateTimeValue;
-use lemma::{ValueKind, *};
-}
 #[test]
 fn test_percentage_subtract_rejected() {
     let code = r#"
@@ -22,14 +16,9 @@ rule net_multiplier: 1 - discount
         "number - ratio should be rejected at planning"
     );
     let msg = result.unwrap_err().to_string();
-    assert!(
-        msg.contains("scale explicitly"),
-        "expected hint, got: {}",
-        msg
-    );
+    assert_eq!(msg,"source-1.lemma:54..66: Cannot apply '-' to number and ratio. To apply a ratio, scale explicitly with multiplication.");
 }
 
-unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_duration_operations() {
     let code = r#"
@@ -38,30 +27,16 @@ uses lemma std
 data meeting_length: 30 minute
 rule double_meeting: meeting_length * 2
 "#;
-
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "scheduling", Some(&now), IndexMap::new(), None, true)
-        .unwrap();
-    let rule = response.results.get("double_meeting").unwrap();
-    let measure = rule
-        .result
-        .as_ref()
-        .expect("rule result value")
-        .measure
-        .as_ref()
-        .expect("measure map");
+    let response = document::evaluate(code, "scheduling");
+    document::assert_amount(&response["double_meeting"], "minute", 60, 1);
     assert_eq!(
-        measure.get("minute").copied(),
-        Some(rust_decimal::Decimal::from(60)),
-        "30 minute * 2 = 60 minute"
+        response["double_meeting"]
+            .explain()
+            .root()
+            .unwrap()
+            .format(),
+        Some("60 minute")
     );
-}
 }
 
 #[test]

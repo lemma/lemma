@@ -3,49 +3,18 @@
 //! `PartialEq` / `Ord` / `Hash` for [`DateTimeValue`] ignore `granularity`, so every
 //! case asserts the granularity discriminant explicitly.
 //!
-//! Semantic midnight without timezone canonicalizes to the date form — same value.
+//! Explicit midnight retains its time precision.
 
-include!("support/unavailable.rs");
 use lemma_engine::parsing::{DateTimeValue, TimeValue, TimezoneValue};
 use std::str::FromStr;
 
-unavailable! { fixtures;
+#[path = "support/document.rs"]
+pub mod document;
 use chrono::{Datelike, NaiveDate, Weekday};
-use lemma::__test_support::{SemanticDateTime, SemanticTime, SemanticTimezone, TimeValue};
-use lemma::{DateGranularity, DateTimeValue, TimezoneValue};
-use std::str::FromStr;
+use lemma_engine::parsing::DateGranularity;
 
 fn assert_granularity(dt: &DateTimeValue, expected: DateGranularity) {
-    assert_eq!(
-        std::mem::discriminant(&dt.granularity),
-        std::mem::discriminant(&expected),
-        "granularity discriminant: got {:?}, expected {:?}",
-        dt.granularity,
-        expected
-    );
-    match (&dt.granularity, &expected) {
-        (
-            DateGranularity::IsoWeek {
-                iso_year: a_y,
-                week: a_w,
-            },
-            DateGranularity::IsoWeek {
-                iso_year: e_y,
-                week: e_w,
-            },
-        ) => {
-            assert_eq!(a_y, e_y, "IsoWeek iso_year");
-            assert_eq!(a_w, e_w, "IsoWeek week");
-        }
-        (DateGranularity::Year, DateGranularity::Year)
-        | (DateGranularity::YearMonth, DateGranularity::YearMonth)
-        | (DateGranularity::Full, DateGranularity::Full)
-        | (DateGranularity::DateTime, DateGranularity::DateTime) => {}
-        _ => panic!(
-            "granularity variant mismatch: got {:?}, expected {:?}",
-            dt.granularity, expected
-        ),
-    }
+    assert_eq!(dt.granularity, expected);
 }
 
 fn roundtrip_datetime(input: &str, expected_granularity: DateGranularity) -> DateTimeValue {
@@ -97,8 +66,7 @@ where
     let restored: T = serde_json::from_value(json).expect("deserialize");
     assert_eq!(&restored, value);
 }
-}
-unavailable! { "Temporal literal types and effective-date resolution";
+
 #[test]
 fn datetime_year_granularity_roundtrip() {
     let dt = roundtrip_datetime("2025", DateGranularity::Year);
@@ -106,9 +74,7 @@ fn datetime_year_granularity_roundtrip() {
     assert_eq!(dt.month, 1);
     assert_eq!(dt.day, 1);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_year_month_granularity_roundtrip() {
     let dt = roundtrip_datetime("2025-03", DateGranularity::YearMonth);
@@ -116,9 +82,7 @@ fn datetime_year_month_granularity_roundtrip() {
     assert_eq!(dt.month, 3);
     assert_eq!(dt.day, 1);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_full_granularity_roundtrip() {
     let dt = roundtrip_datetime("2025-03-04", DateGranularity::Full);
@@ -126,9 +90,7 @@ fn datetime_full_granularity_roundtrip() {
     assert_eq!(dt.month, 3);
     assert_eq!(dt.day, 4);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_datetime_granularity_roundtrip() {
     let dt = roundtrip_datetime("2025-03-04T12:30:45", DateGranularity::DateTime);
@@ -138,25 +100,19 @@ fn datetime_datetime_granularity_roundtrip() {
     assert_eq!(dt.microsecond, 0);
     assert!(dt.timezone.is_none());
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_microseconds_roundtrip() {
     let dt = roundtrip_datetime("2025-03-04T12:30:45.123456", DateGranularity::DateTime);
     assert_eq!(dt.microsecond, 123456);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_microseconds_trailing_nonzero_zeros_roundtrip() {
     let dt = roundtrip_datetime("2025-03-04T12:30:45.100000", DateGranularity::DateTime);
     assert_eq!(dt.microsecond, 100000);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_iso_week_2026_w01_calendar_year_differs() {
     let dt = roundtrip_datetime(
@@ -171,9 +127,7 @@ fn datetime_iso_week_2026_w01_calendar_year_differs() {
     assert_eq!(dt.month, 12);
     assert_eq!(dt.day, 29);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_iso_week_2019_w01_begins_previous_year() {
     let dt = roundtrip_datetime(
@@ -188,9 +142,7 @@ fn datetime_iso_week_2019_w01_begins_previous_year() {
     assert_eq!(dt.month, 12);
     assert_eq!(dt.day, 31);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_iso_week_53_week_years() {
     for (s, iso_year, week) in [("2020-W53", 2020, 53), ("2015-W53", 2015, 53)] {
@@ -198,54 +150,42 @@ fn datetime_iso_week_53_week_years() {
         assert_iso_week_calendar_agrees(&dt, iso_year, week);
     }
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_offset_z() {
     let dt = roundtrip_datetime("2025-03-04T12:30:45Z", DateGranularity::DateTime);
     let tz = dt.timezone.expect("Z timezone");
     assert_eq!(tz.offset_minutes, 0);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_offset_plus_two_hours() {
     let dt = roundtrip_datetime("2025-03-04T12:30:45+02:00", DateGranularity::DateTime);
     let tz = dt.timezone.expect("+02:00");
     assert_eq!(tz.offset_minutes, 120);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_offset_minus_five_hours() {
     let dt = roundtrip_datetime("2025-03-04T12:30:45-05:00", DateGranularity::DateTime);
     let tz = dt.timezone.expect("-05:00");
     assert_eq!(tz.offset_minutes, -300);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_offset_non_hour_plus() {
     let dt = roundtrip_datetime("2025-03-04T12:30:45+05:45", DateGranularity::DateTime);
     let tz = dt.timezone.expect("+05:45");
     assert_eq!(tz.offset_minutes, 345);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_offset_non_hour_minus() {
     let dt = roundtrip_datetime("2025-03-04T12:30:45-03:30", DateGranularity::DateTime);
     let tz = dt.timezone.expect("-03:30");
     assert_eq!(tz.offset_minutes, -210);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_offset_across_date_boundary() {
     let dt = roundtrip_datetime("2025-01-01T01:00:00+10:00", DateGranularity::DateTime);
@@ -255,40 +195,31 @@ fn datetime_offset_across_date_boundary() {
     let tz = dt.timezone.expect("timezone");
     assert_eq!(tz.offset_minutes, 600);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_leap_day_2024() {
     let dt = roundtrip_datetime("2024-02-29", DateGranularity::Full);
     assert_eq!(dt.day, 29);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_non_leap_feb_28_2023() {
     let dt = roundtrip_datetime("2023-02-28", DateGranularity::Full);
     assert_eq!(dt.day, 28);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_end_of_year_with_max_microseconds() {
     let dt = roundtrip_datetime("2025-12-31T23:59:59.999999", DateGranularity::DateTime);
     assert_eq!(dt.microsecond, 999999);
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_start_of_year() {
     let dt = roundtrip_datetime("2025-01-01T00:00:00", DateGranularity::DateTime);
     assert_eq!(dt.hour, 0);
     assert_eq!(dt.minute, 0);
     assert_eq!(dt.second, 0);
-}
 }
 
 #[test]
@@ -317,13 +248,12 @@ fn datetime_malformed_returns_err_never_panics() {
     }
 }
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn datetime_serde_is_iso_string() {
     let dt = DateTimeValue::from_str("2025-03-04T12:30:45+02:00").expect("parse");
     assert_serde_string_roundtrip(&dt, "2025-03-04T12:30:45+02:00");
 }
-}
+
 fn roundtrip_time(input: &str) -> TimeValue {
     let parsed =
         TimeValue::from_str(input).unwrap_or_else(|e| panic!("parse {input:?} must succeed: {e}"));
@@ -402,13 +332,12 @@ fn time_malformed_returns_err_never_panics() {
     }
 }
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn time_serde_is_iso_string() {
     let t = TimeValue::from_str("12:30:45+02:00").expect("parse");
     assert_serde_string_roundtrip(&t, "12:30:45+02:00");
 }
-}
+
 fn roundtrip_timezone(input: &str) -> TimezoneValue {
     let parsed = TimezoneValue::from_str(input)
         .unwrap_or_else(|e| panic!("parse {input:?} must succeed: {e}"));
@@ -432,29 +361,27 @@ fn timezone_offsets_roundtrip() {
     }
 }
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn timezone_serde_is_iso_string() {
     let tz = TimezoneValue::from_str("+02:00").expect("parse");
     assert_serde_string_roundtrip(&tz, "+02:00");
 }
-}
-unavailable! { fixtures;
-fn roundtrip_semantic_datetime_canonical(input: &str, canonical: &str) -> SemanticDateTime {
-    let parsed = SemanticDateTime::from_str(input)
+
+fn roundtrip_semantic_datetime_canonical(input: &str, canonical: &str) -> DateTimeValue {
+    let parsed = DateTimeValue::from_str(input)
         .unwrap_or_else(|e| panic!("parse {input:?} must succeed: {e}"));
-    let displayed = parsed.to_string();
+    let source = format!("spec calendar\nrule shown: {input}");
+    let displayed = document::formatted(source, "calendar", "shown");
     assert_eq!(
         displayed, canonical,
-        "SemanticDateTime Display must be canonical form"
+        "DateTimeValue Display must be canonical form"
     );
-    let again = SemanticDateTime::from_str(&displayed)
+    let again = DateTimeValue::from_str(&displayed)
         .unwrap_or_else(|e| panic!("re-parse {displayed:?} must succeed: {e}"));
     assert_eq!(again, parsed);
     parsed
 }
-}
-unavailable! { "Temporal literal types and effective-date resolution";
+
 #[test]
 fn semantic_datetime_date_form_roundtrip() {
     let dt = roundtrip_semantic_datetime_canonical("2025-03-04", "2025-03-04");
@@ -464,21 +391,17 @@ fn semantic_datetime_date_form_roundtrip() {
     assert_eq!(dt.hour, 0);
     assert!(dt.timezone.is_none());
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
-fn semantic_datetime_midnight_without_timezone_canonicalizes_to_date() {
-    let dt = roundtrip_semantic_datetime_canonical("2025-01-01T00:00:00", "2025-01-01");
+fn semantic_datetime_midnight_without_timezone_retains_clock_precision() {
+    let dt = roundtrip_semantic_datetime_canonical("2025-01-01T00:00:00", "2025-01-01T00:00:00");
     assert_eq!(dt.year, 2025);
     assert_eq!(dt.month, 1);
     assert_eq!(dt.day, 1);
     assert_eq!(dt.hour, 0);
     assert!(dt.timezone.is_none());
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn semantic_datetime_with_time_roundtrip() {
     let dt = roundtrip_semantic_datetime_canonical(
@@ -488,28 +411,25 @@ fn semantic_datetime_with_time_roundtrip() {
     assert_eq!(dt.hour, 12);
     assert_eq!(dt.timezone.as_ref().map(|z| z.offset_minutes), Some(120));
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn semantic_datetime_serde_is_iso_string() {
-    let dt = SemanticDateTime::from_str("2025-03-04T12:30:45Z").expect("parse");
+    let dt = DateTimeValue::from_str("2025-03-04T12:30:45Z").expect("parse");
     assert_serde_string_roundtrip(&dt, "2025-03-04T12:30:45Z");
 }
-}
-unavailable! { fixtures;
-fn roundtrip_semantic_time(input: &str) -> SemanticTime {
-    let parsed = SemanticTime::from_str(input)
-        .unwrap_or_else(|e| panic!("parse {input:?} must succeed: {e}"));
-    let displayed = parsed.to_string();
-    assert_eq!(displayed, input, "SemanticTime Display must match input");
-    let again = SemanticTime::from_str(&displayed)
+
+fn roundtrip_semantic_time(input: &str) -> TimeValue {
+    let parsed =
+        TimeValue::from_str(input).unwrap_or_else(|e| panic!("parse {input:?} must succeed: {e}"));
+    let displayed =
+        document::formatted(format!("spec clock\nrule shown: {input}"), "clock", "shown");
+    assert_eq!(displayed, input, "TimeValue Display must match input");
+    let again = TimeValue::from_str(&displayed)
         .unwrap_or_else(|e| panic!("re-parse {displayed:?} must succeed: {e}"));
     assert_eq!(again, parsed);
     parsed
 }
-}
-unavailable! { "Temporal literal types and effective-date resolution";
+
 #[test]
 fn semantic_time_roundtrip() {
     roundtrip_semantic_time("00:00:00");
@@ -517,32 +437,25 @@ fn semantic_time_roundtrip() {
     roundtrip_semantic_time("12:30:45Z");
     roundtrip_semantic_time("12:30:45+02:00");
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn semantic_time_serde_is_iso_string() {
-    let t = SemanticTime::from_str("12:30:45-05:00").expect("parse");
+    let t = TimeValue::from_str("12:30:45-05:00").expect("parse");
     assert_serde_string_roundtrip(&t, "12:30:45-05:00");
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn semantic_timezone_roundtrip() {
     for input in ["Z", "+02:00", "-05:00", "+05:45"] {
-        let parsed = SemanticTimezone::from_str(input).expect("parse");
+        let parsed = TimezoneValue::from_str(input).expect("parse");
         assert_eq!(parsed.to_string(), input);
-        let again = SemanticTimezone::from_str(&parsed.to_string()).expect("re-parse");
+        let again = TimezoneValue::from_str(&parsed.to_string()).expect("re-parse");
         assert_eq!(again, parsed);
     }
 }
-}
 
-unavailable! { "Temporal literal types and effective-date resolution";
 #[test]
 fn semantic_timezone_serde_is_iso_string() {
-    let tz = SemanticTimezone::from_str("Z").expect("parse");
+    let tz = TimezoneValue::from_str("Z").expect("parse");
     assert_serde_string_roundtrip(&tz, "Z");
-}
 }

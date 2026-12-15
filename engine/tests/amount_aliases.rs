@@ -145,3 +145,182 @@ rule price: shop.billed as eur",
     assert!(missing["price"].needed().is_empty());
     Ok(())
 }
+
+#[test]
+fn unused_rates_are_local_to_each_import_and_stay_out_of_the_trace() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "spec exchange
+data rate: number
+data money: measure
+  -> unit eur: 1
+  -> unit gbp: rate
+spec order
+uses bank: exchange -> with rate: 2
+uses broker: exchange -> with rate: 3
+uses closed: exchange -> with rate: 0
+rule bank_fee: 12 bank.money.eur
+rule broker_fee: 12 broker.money.eur
+rule closed_fee: 12 closed.money.eur",
+    )?;
+    let answer = engine.evaluate("order", "2026", data! {})?;
+    for (name, expected) in [("bank_fee", 6), ("broker_fee", 4)] {
+        let fee = &answer[name];
+        let pounds = fee.amount_in("gbp").expect("settled rate");
+        assert_eq!(pounds.numerator().limbs, [expected]);
+        assert_eq!(pounds.denominator().limbs, [1]);
+        assert!(fee
+            .explain()
+            .iter()
+            .all(|step| step.member.as_deref() != Some("rate")));
+    }
+    assert!(answer["closed_fee"].amount_in("gbp").is_none());
+    assert!(answer["closed_fee"].violations().is_empty());
+    Ok(())
+}
+
+#[test]
+fn written_amounts_follow_their_row_and_not_the_replacement() -> Result<(), Error> {
+    use lemma_engine::InputValue::{Amount, Rows};
+    let mut engine = Engine::new();
+    engine.load(
+        "spec line
+data rate: number
+data money: measure
+  -> unit eur: 1
+  -> unit gbp: rate
+data amount: money
+spec order
+uses line
+data lines: line list
+  -> with amount: 10 lines.money.gbp, rate: 2
+  -> with rate: 3, amount: 4 gbp
+  -> with rate: 5, amount: 0 gbp
+rule total: lines -> sum amount
+rule first_amount: (lines -> first).amount
+rule expensive: lines -> where(amount > 5 lines.money.gbp) -> count",
+    )?;
+    let plan = engine.plan("order", "2026")?;
+    let answer = plan.evaluate(data! {})?;
+    assert_eq!(answer["total"].format(), Some("32 eur"));
+    assert_eq!(answer["expensive"], 1);
+    assert_eq!(answer["first_amount"].format(), Some("10 gbp"));
+    assert_eq!(
+        answer.get("lines.2.amount").unwrap().format(),
+        Some("4 gbp")
+    );
+    assert_eq!(
+        answer.get("lines.3.amount").unwrap().format(),
+        Some("0 gbp")
+    );
+    let replaced = plan.evaluate(
+        data! {"lines": Rows(vec![data! {"rate": 7, "amount": Amount(9.into(),"eur".into())}])},
+    )?;
+    assert_eq!(replaced["first_amount"].format(), Some("9 eur"));
+    assert_eq!(replaced["total"].format(), Some("9 eur"));
+    Ok(())
+}
+
+#[test]
+fn rate_can_be_a_rule_of_the_receiving_instance() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "spec exchange
+data money: measure
+  -> unit eur: 1
+  -> unit gbp: rate
+data base: number
+data price: money
+rule rate: base * 2
+spec invoice
+uses bank: exchange -> with base: 3, price: 5 bank.money.gbp
+rule due: bank.price as eur",
+    )?;
+    let answer = engine.evaluate("invoice", "2026", data! {})?;
+    assert_eq!(answer["due"].format(), Some("30 eur"));
+    assert!(answer["due"].needed().is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_rate_depending_on_its_own_price_is_a_cycle() {
+    let mut engine = Engine::new();
+    let result = engine.load(
+        "spec exchange
+data money: measure
+  -> unit eur: 1
+  -> unit gbp: rate
+data price: money
+rule rate: price as eur as number
+spec invoice
+uses bank: exchange -> with price: 5 gbp
+rule due: bank.price",
+    );
+    assert!(matches!(
+        result.and_then(|_| engine.plan("invoice", "2026").map(|_| ())),
+        Err(Error::Cycle(_))
+    ));
+}
+
+#[test]
+fn independent_bindings_use_their_own_rate_and_enforce_the_price_limit() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "spec exchange
+data money: measure
+  -> unit eur: 1
+  -> unit gbp: rate
+data rate: number
+data price: money -> maximum 10 eur
+spec invoice
+uses bank: exchange -> with price: 4 bank.gbp, rate: 3
+uses broker: exchange -> with rate: 2, price: 4 broker.gbp
+rule high: bank.price
+rule low: broker.price as broker.money.eur",
+    )?;
+    let answer = engine.evaluate("invoice", "2026", data! {})?;
+    assert_eq!(answer["high"].violations()[0].path, "bank.price");
+    assert_eq!(answer["low"].format(), Some("8 broker.money.eur"));
+    let override_price = lemma_engine::InputValue::Amount(1.into(), "eur".into());
+    let err = engine
+        .evaluate("invoice", "2026", data! {"broker.price": override_price})
+        .err()
+        .expect("a bound price cannot be supplied");
+    assert!(
+        matches!(err, Error::Input(lemma_core::RequestError::Intake)),
+        "{err:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_named_selection_keeps_the_matched_rows_rate() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "spec line
+data code: text
+data rate: number
+data money: measure
+  -> unit eur: 1
+  -> unit gbp: rate
+data amount: money
+spec order
+uses line
+data lines: line list
+  -> key code
+  -> with code: \"A\", amount: 12 eur, rate: 2
+  -> with code: \"B\", amount: 12 eur, rate: 3
+data wanted: text
+rule selected: lines -> find wanted
+rule price: selected.amount as gbp
+rule total: lines -> sum amount",
+    )?;
+    let plan = engine.plan("order", "2026")?;
+    for (code, price) in [("A", "6 gbp"), ("B", "4 gbp")] {
+        let answer = plan.evaluate(data! {"wanted": code})?;
+        assert_eq!(answer["price"].format(), Some(price));
+        assert_eq!(answer["total"].format(), Some("24 eur"));
+        assert!(answer["total"].amount_in("gbp").is_none());
+    }
+    Ok(())
+}

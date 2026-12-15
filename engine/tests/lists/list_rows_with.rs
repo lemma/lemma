@@ -2,12 +2,7 @@
 
 use crate::document;
 
-unavailable! { fixtures;
-use crate::lists::{
-    assert_contains, data, evaluate, evaluate_explain, list, lit, load_ok, load_planning_err, map,
-    missing_data, value, veto_reason,
-};
-}
+use crate::lists::*;
 #[test]
 fn inline_row_one_line() {
     let engine = crate::document::load_ok(
@@ -106,7 +101,6 @@ rule x:
     }
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn inline_row_one_field_per_line() {
     let engine = load_ok(
@@ -127,13 +121,14 @@ rule first_price:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "coffee_order", data(&[])), "first_price"),
+        value(
+            &evaluate(&engine, "coffee_order", Data::new()),
+            "first_price"
+        ),
         "3.5 eur"
     );
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn dotted_row_path_through_row_spec_uses() {
     let engine = load_ok(
@@ -153,10 +148,9 @@ rule unit_price:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "order", data(&[])), "unit_price"),
+        value(&evaluate(&engine, "order", Data::new()), "unit_price"),
         "3 eur"
     );
-}
 }
 
 #[test]
@@ -171,10 +165,12 @@ data staff: employee list
   -> with bonus: 1
 "#,
     );
-    document::assert_contains(&err, "bonus");
+    assert_eq!(
+        &err,
+        "source-1.lemma:89..102: expected an open row field bonus"
+    );
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn a_dotted_field_written_on_every_row_binds_each_row() {
     let engine = load_ok(
@@ -198,15 +194,14 @@ rule total:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "order", data(&[])), "total"),
+        value(&evaluate(&engine, "order", Data::new()), "total"),
         "32 eur"
     );
-}
 }
 
 #[test]
 fn an_out_of_range_row_value_is_rejected_once_at_its_binding() {
-    let err = document::load_planning_err(
+    let engine = load_ok(
         r#"
 spec employee
 data salary: number
@@ -220,18 +215,19 @@ uses ada: employee
   -> with salary: -7
 "#,
     );
-    let row: Vec<&str> = err.lines().filter(|line| line.contains("-5")).collect();
-    assert_eq!(row.len(), 1, "the row value is reported once: {err}");
-    document::assert_contains(row[0], "test.lemma:9:6");
-    let import: Vec<&str> = err.lines().filter(|line| line.contains("-7")).collect();
-    assert_eq!(import.len(), 1, "the `uses` value is reported once: {err}");
-    document::assert_contains(import[0], "test.lemma:11:");
+    let answer = evaluate(&engine, "payroll", Data::new());
+    for path in ["staff.2.salary", "ada.salary"] {
+        let sources = answer.get(path).unwrap().violations();
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].path, path);
+        assert_eq!(sources[0].requirement, Requirement::Minimum);
+    }
+    assert_eq!(answer.get("staff.1.salary").unwrap(), 1);
 }
 
 #[test]
 fn a_misspelled_row_field_is_reported_at_every_row_that_writes_it() {
-    let err = document::load_planning_err(
-        r#"
+    let code = r#"
 spec employee
 data name: text
 data salary: number
@@ -242,19 +238,21 @@ data staff: employee list
   -> with name: "Bo", salry: 2
   -> with name: "Cy", salary: 3
   -> with name: "Di", salry: 4
-"#,
-    );
-    let reports: Vec<&str> = err
-        .lines()
-        .filter(|line| line.contains("row field `salry` is not data on `employee`"))
-        .collect();
-    assert_eq!(reports.len(), 2, "one report per row that writes it: {err}");
-    document::assert_contains(reports[0], "test.lemma:9:23");
-    document::assert_contains(reports[1], "test.lemma:11:23");
-    assert!(
-        !err.contains("`salary`") && !err.contains("`name`"),
-        "the rows' other fields resolve: {err}"
-    );
+"#;
+    let mut engine = Engine::new();
+    engine.load(code).unwrap();
+    let errors = engine.validate().unwrap_err();
+    let paths = errors
+        .iter()
+        .map(|error| {
+            let lemma_engine::Error::Source { at, message } = error else {
+                panic!("{error}")
+            };
+            assert_eq!(message, "expected an open row field salry");
+            &code[at.start..at.end]
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(paths, ["salry: 2", "salry: 4"]);
 }
 
 #[test]
@@ -269,7 +267,7 @@ data staff: employee list
   -> with name: "Ada", name: "Grace"
 "#,
     );
-    document::assert_contains(&err, "name");
+    assert_eq!(&err, "source-1.lemma:107..120: duplicate row assignment");
 }
 
 #[test]
@@ -286,10 +284,9 @@ data lines: line list
   -> key item.sku
 "#,
     );
-    document::assert_contains(&err, "key");
+    assert_eq!(&err, "source-1.lemma:113..128: unknown key field sku");
 }
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn named_instance_rows_follow_their_sources() {
     let engine = load_ok(
@@ -311,13 +308,11 @@ rule total:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "payroll", data(&[])), "total"),
+        value(&evaluate(&engine, "payroll", Data::new()), "total"),
         "18500 eur"
     );
 }
-}
 
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn named_instance_field_stays_an_ordinary_input() {
     let engine = load_ok(
@@ -337,21 +332,22 @@ rule paid:
 "#,
     );
     // The row copied from `ada` has its own key; `ada.salary` is the instance's.
-    let open = evaluate(&engine, "payroll", data(&[]));
+    let open = evaluate(&engine, "payroll", Data::new());
     assert_eq!(
-        missing_data(&open, "paid"),
+        present_paths(&open, "paid"),
         vec!["staff.1.salary".to_string()]
     );
     let response = evaluate(
         &engine,
         "payroll",
-        data(&[("staff.1.salary", lit("9000 eur"))]),
+        data([(
+            "staff.1.salary",
+            InputValue::Amount(9000.into(), "eur".into()),
+        )]),
     );
     assert_eq!(value(&response, "paid"), "9000 eur");
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn rule_head_with_starts_empty() {
     let engine = load_ok(
@@ -368,13 +364,11 @@ rule extra_total:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "fares_card", data(&[])), "extra_total"),
+        value(&evaluate(&engine, "fares_card", Data::new()), "extra_total"),
         "64 eur"
     );
 }
-}
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn expression_with_appends_to_current_including_evaluate_data() {
     let engine = load_ok(
@@ -393,10 +387,12 @@ rule total:
     let response = evaluate(
         &engine,
         "fares_card",
-        data(&[("fares", list(vec![lit("120 eur")]))]),
+        data([(
+            "fares",
+            InputValue::List(vec![InputValue::Amount(120.into(), "eur".into())]),
+        )]),
     );
     assert_eq!(value(&response, "total"), "184 eur");
-}
 }
 
 #[test]
@@ -425,7 +421,6 @@ rule n:
     );
 }
 
-unavailable! { "Literal and nested input bindings";
 #[test]
 fn data_copy_uses_declaration_defaults_not_evaluate_data() {
     let engine = load_ok(
@@ -443,13 +438,14 @@ rule extra_total:
     let response = evaluate(
         &engine,
         "fares_card",
-        data(&[("fares", list(vec![lit("120 eur")]))]),
+        data([(
+            "fares",
+            InputValue::List(vec![InputValue::Amount(120.into(), "eur".into())]),
+        )]),
     );
     assert_eq!(value(&response, "extra_total"), "153 eur");
 }
-}
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn numbered_append_continues_at_n_plus_one() {
     let engine = load_ok(
@@ -466,15 +462,14 @@ rule third:
 "#,
     );
     assert_eq!(
-        value(&evaluate(&engine, "fares_card", data(&[])), "third"),
+        value(&evaluate(&engine, "fares_card", Data::new()), "third"),
         "64 eur"
     );
 }
-}
 
 #[test]
-fn append_key_collision_on_source_rows_is_planning_error() {
-    let err = document::load_planning_err(
+fn append_key_collision_with_replaceable_fallback_violates_uniqueness() {
+    let engine = load_ok(
         r#"
 spec menu_item
 data drink: text
@@ -489,10 +484,13 @@ rule extended:
   menu -> with drink: "espresso", price: 3.00 eur
 "#,
     );
-    document::assert_contains(&err, "espresso");
+    assert_requirement(
+        &evaluate(&engine, "coffee_order", Data::new()),
+        "extended",
+        Requirement::Stated,
+    );
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn append_key_collision_on_evaluate_data_vetoes() {
     let engine = load_ok(
@@ -514,14 +512,19 @@ rule n:
     let response = evaluate(
         &engine,
         "coffee_order",
-        data(&[(
+        data([(
             "menu",
-            list(vec![map(&[
-                ("drink", lit("espresso")),
-                ("price", lit("2.50 eur")),
+            InputValue::Rows(vec![data([
+                ("drink", InputValue::Text("espresso".into())),
+                (
+                    "price",
+                    InputValue::Amount(
+                        rust_decimal::Decimal::from_str_exact("2.50").unwrap(),
+                        "eur".into(),
+                    ),
+                ),
             ])]),
         )]),
     );
-    assert_contains(&veto_reason(&response, "n"), "espresso");
-}
+    assert_requirement(&response, "n", Requirement::Stated);
 }

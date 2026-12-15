@@ -491,9 +491,14 @@ impl ExecutionPlan {
                     result.push(Segment::Application(src.members.get(l)?.name.clone()));
                     return Some(*s);
                 }
-                if let Some(&(list, pos)) = self.rows.reverse.get(&(d, *id)) {
-                    result.push(Segment::Member(src.members.get(&list)?.name.clone()));
-                    result.push(Segment::Position(pos));
+                let start = result.len();
+                for row in self.rows.ancestry(d, *id) {
+                    let owner = &self.sources.definitions[row.owner];
+                    result.push(Segment::Position(row.position));
+                    result.push(Segment::Member(owner.members.get(&row.list)?.name.clone()));
+                }
+                if result.len() > start {
+                    result[start..].reverse();
                     return Some(*s);
                 }
             }
@@ -524,6 +529,7 @@ impl ExecutionPlan {
         let mut d = ctx.program.root;
         let mut out = Vec::new();
         let mut mapped = false;
+        let mut caller = d;
         for part in path {
             let mut s = segment(d, part)?;
             if (mapped || matches!(out.last(), Some(Seg::Label(_))))
@@ -532,13 +538,24 @@ impl ExecutionPlan {
                 return None;
             }
             if let (Some(Seg::Label(list)), Seg::Position(pos)) = (out.last(), s) {
-                if let Some(&app) = self.rows.fixed.get(&(d, *list, pos)) {
+                let nested = match out.as_slice() {
+                    [.., Seg::Application(parent), _] => {
+                        self.rows.nested.get(&(caller, *parent, *list, pos))
+                    }
+                    _ => None,
+                };
+                if let Some(&app) = nested {
+                    out.truncate(out.len() - 2);
+                    d = caller;
+                    s = Seg::Application(app);
+                } else if let Some(&app) = self.rows.fixed.get(&(d, *list, pos)) {
                     out.pop();
                     s = Seg::Application(app);
                 }
             }
             match s {
                 Seg::Application(n) => {
+                    caller = d;
                     if let Some(&(_, target)) = self.rows.mapped.get(&(d, n)) {
                         if !public {
                             return None;

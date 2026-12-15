@@ -1,6 +1,7 @@
 use super::*;
 use crate::ir::annotations::{AnnNode, MemberAnn};
 use crate::ir::syntax::{Direction, Elem, Ty};
+use crate::plan::member_ann;
 use crate::plan::typing::fixtures::*;
 
 fn node(total: usize, parts: Vec<usize>) -> AnnNode {
@@ -113,4 +114,34 @@ fn applications_are_listed_by_definition() {
         (1, 0, call)
     );
     assert_eq!(argument_labels(&p, &apps[0]), vec![0]);
+}
+
+#[test]
+fn roots_use_the_first_annotation_of_each_scoped_label() {
+    let mut p = base();
+    let one = number(&mut p, 1);
+    let members = [7, 9, 7]
+        .into_iter()
+        .map(|label| member(label, Ty::Elem(Elem::Number), 0, one))
+        .collect();
+    p.definitions.push(definition(members));
+    let a = Annotations {
+        nodes: vec![node(0, vec![]), node(0, vec![]), node(0, vec![])],
+        members: [(1, 7), (0, 7), (0, 7)]
+            .into_iter()
+            .enumerate()
+            .map(|(root, (definition, label))| MemberAnn {
+                definition,
+                label,
+                root,
+            })
+            .collect(),
+        sizes: vec![],
+        unit_ranks: vec![],
+    };
+    let roots = roots_of(&p, &a, 0);
+    assert_eq!(roots.len(), 3);
+    assert!(matches!(roots[0].ann, AnnRef::Node(1)));
+    assert!(matches!(roots[1].ann, AnnRef::Default));
+    assert!(matches!(roots[2].ann, AnnRef::Node(1)));
 }

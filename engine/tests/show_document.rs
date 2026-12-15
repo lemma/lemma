@@ -1,12 +1,10 @@
 //! The Show document is a Draft 2020-12 JSON Schema for the spec's run-data inputs.
 
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use lemma::{DateTimeValue, Engine, ResourceLimits, SourceType};
+#[path = "support/input_json.rs"]
+mod input_json;
+use lemma_engine::Engine;
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::Arc;
 
 const SOURCE: &str = r#"
 spec article
@@ -55,25 +53,14 @@ rule supplier_price: supplier.price
 rule part_cost: parts -> sum unit_cost
 "#;
 
-fn load(engine: &mut Engine) {
-    engine
-        .load([(
-            SourceType::Path(Arc::new(PathBuf::from("show_document.lemma"))),
-            SOURCE.to_string(),
-        )])
-        .expect("load");
-}
-
 fn engine() -> Engine {
     let mut engine = Engine::new();
-    load(&mut engine);
+    engine.load(("show_document.lemma", SOURCE)).expect("load");
     engine
 }
 
 fn document(engine: &Engine, spec: &str) -> Value {
-    let now = DateTimeValue::now();
-    let show = engine.show(None, spec, Some(&now)).expect("show");
-    lemma::api::show_document(engine, &show)
+    engine.plan(spec, "2026").expect("plan").input_schema()
 }
 
 fn payload() -> Value {
@@ -106,8 +93,7 @@ fn api_show_def() -> Value {
         "$ref": "#/$defs/Show",
     })
 }
-}
-unavailable! { "Resolved spec, dependency and constraint inspection";
+
 #[test]
 fn real_payload_validates_and_run_accepts_it() {
     let engine = engine();
@@ -116,17 +102,21 @@ fn real_payload_validates_and_run_accepts_it() {
     let errors = schema_errors(&document, &payload);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 
-    let data = lemma::api::parse_evaluate_data_object(Some(payload)).expect("evaluation data");
-    let response = engine
-        .evaluate(None, "order", None, data, None, false)
-        .expect("evaluate accepts the payload");
-    for (name, result) in &response.results {
-        assert!(!result.vetoed, "{name} vetoed: {result:?}");
+    let data = input_json::input_data(&document, payload).expect("evaluation data");
+    let plan = engine.plan("order", "2026").unwrap();
+    let response = plan.evaluate(data).expect("evaluate accepts the payload");
+    for rule in &plan.show().declaration.rules {
+        let name = rule.name.as_str();
+        assert_eq!(response[name].violations().len(), 0, "{name}");
     }
-}
+    assert_eq!(response["total"], 6);
+    assert_eq!(response["fee"].format(), Some("4.5 eur"));
+    assert_eq!(response["fast"].format(), Some("true"));
+    assert_eq!(response["discount_total"], 3);
+    assert_eq!(response["supplier_price"], 7);
+    assert_eq!(response["part_cost"], 3);
 }
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn invalid_payloads_are_rejected_by_the_document() {
     let engine = engine();
@@ -148,9 +138,7 @@ fn invalid_payloads_are_rejected_by_the_document() {
         );
     }
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn uses_alias_is_not_a_property_but_its_fields_are() {
     let engine = engine();
@@ -168,9 +156,7 @@ fn uses_alias_is_not_a_property_but_its_fields_are() {
         .expect("required")
         .contains(&json!("supplier.price")));
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn value_list_is_array_of_element_literals() {
     let engine = engine();
@@ -179,9 +165,7 @@ fn value_list_is_array_of_element_literals() {
     assert_eq!(discounts["items"], json!({ "type": "string" }));
     assert_eq!(discounts["default"], json!(["5", "10"]));
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn instance_list_rows_are_defs_objects_and_lists_are_never_required() {
     let engine = engine();
@@ -211,9 +195,7 @@ fn instance_list_rows_are_defs_objects_and_lists_are_never_required() {
         .collect();
     assert_eq!(defs, ["LemmaRow_line", "LemmaRow_part"]);
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn instance_list_without_source_rows_has_no_default_and_is_not_required() {
     let engine = engine();
@@ -226,9 +208,7 @@ fn instance_list_without_source_rows_has_no_default_and_is_not_required() {
         .expect("required")
         .contains(&json!("parts")));
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn self_list_row_schema_refers_to_itself() {
     let engine = engine();
@@ -242,9 +222,7 @@ fn self_list_row_schema_refers_to_itself() {
         json!({ "$ref": "#/$defs/LemmaRow_part" })
     );
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn keyed_instance_list_keeps_key_in_x_lemma_type() {
     let engine = engine();
@@ -256,17 +234,20 @@ fn keyed_instance_list_keeps_key_in_x_lemma_type() {
     assert_eq!(row["properties"]["name"]["type"], "string");
     assert_eq!(row["properties"]["price"]["type"], "string");
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn max_items_is_max_list_rows() {
-    let mut engine = Engine::with_limits(ResourceLimits {
-        max_list_rows: 7,
-        ..ResourceLimits::default()
-    });
-    load(&mut engine);
-    let document = document(&engine, "order");
+    let plan = engine().plan("order", "2026").unwrap();
+    let document = plan.input_schema_with_max_items(7);
+    let mut input = payload();
+    input["discounts"] = json!(["1", "2", "3", "4", "5", "6", "7"]);
+    assert_eq!(schema_errors(&document, &input), Vec::<String>::new());
+    input["discounts"].as_array_mut().unwrap().push(json!("8"));
+    assert_eq!(schema_errors(&document, &input).len(), 1);
+    let unrestricted = plan.input_schema();
+    assert_eq!(schema_errors(&unrestricted, &input), Vec::<String>::new());
+    let data = input_json::input_data(&unrestricted, input).unwrap();
+    assert_eq!(plan.evaluate(data).unwrap()["discount_total"], 36);
     assert_eq!(document["properties"]["discounts"]["maxItems"], 7);
     assert_eq!(document["properties"]["lines"]["maxItems"], 7);
     assert_eq!(
@@ -274,9 +255,7 @@ fn max_items_is_max_list_rows() {
         7
     );
 }
-}
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn output_is_byte_identical_across_engines() {
     let first = serde_json::to_string(&document(&engine(), "order")).expect("serialize");
@@ -285,9 +264,7 @@ fn output_is_byte_identical_across_engines() {
         assert_eq!(first, again);
     }
 }
-}
 
-unavailable! { "Serialized API responses and schema inspection";
 #[test]
 fn documents_validate_against_api_show_def_and_metaschema() {
     let engine = engine();
@@ -300,9 +277,7 @@ fn documents_validate_against_api_show_def_and_metaschema() {
             .unwrap_or_else(|e| panic!("{spec} must be a 2020-12 schema: {e}"));
     }
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn measure_decomposition_is_keyed_by_declaring_spec() {
     let engine = engine();
@@ -317,15 +292,13 @@ fn measure_decomposition_is_keyed_by_declaring_spec() {
         json!({ "order.money": 1 })
     );
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn compound_measure_and_instance_list_serialize() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            SourceType::Path(Arc::new(PathBuf::from("compound.lemma"))),
+        .load((
+            "compound.lemma",
             r#"
 spec line
 uses lemma std
@@ -340,9 +313,8 @@ uses line
 data items: line list
   -> with weight: 2 kilogram, price: 3 eur_per_kg
 rule total: items -> sum cost
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .expect("load");
     let document = document(&engine, "order");
     let items = &document["properties"]["items"];
@@ -353,15 +325,13 @@ rule total: items -> sum cost
         json!({ "line.money": 1, "lemma std.mass": -1 })
     );
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn same_named_families_from_two_specs_keep_separate_decomposition_keys() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            SourceType::Path(Arc::new(PathBuf::from("two_money.lemma"))),
+        .load((
+            "two_money.lemma",
             r#"
 spec a
 data money: measure -> unit eur: 1
@@ -375,9 +345,8 @@ uses b
 data fx: measure -> unit eur_per_usd: eur/usd
 data rate: fx
 rule r: rate
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .expect("load");
     let document = document(&engine, "t");
     let rate = &document["properties"]["rate"]["x-lemma-type"];
@@ -390,15 +359,13 @@ rule r: rate
         json!({ "a.money": 1, "b.money": -1 })
     );
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn local_and_imported_money_keep_separate_decomposition_keys() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            SourceType::Path(Arc::new(PathBuf::from("local_imported_money.lemma"))),
+        .load((
+            "local_imported_money.lemma",
             r#"
 spec pricing
 data money: measure -> unit usd: 1
@@ -408,9 +375,8 @@ uses pricing
 data money: measure -> unit eur: 1
 data rate: measure -> unit usd_per_eur: pricing.money.usd / eur
 rule r: rate
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .expect("load");
     let document = document(&engine, "shop");
     assert_eq!(
@@ -418,34 +384,33 @@ rule r: rate
         json!({ "pricing.money": 1, "shop.money": -1 })
     );
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn dependency_row_spec_is_titled_and_keyed_with_repository_then_spec() {
     let mut engine = Engine::new();
     engine
-        .load([(
-            SourceType::Dependency("@acme/catalog".to_string()),
-            r#"
+        .load_in(
+            "@acme/catalog",
+            (
+                "catalog.lemma",
+                r#"
 spec item
 data money: measure -> unit eur: 1
 data price: money
-"#
-            .to_string(),
-        )])
+"#,
+            ),
+        )
         .expect("dependency loads");
     engine
-        .load([(
-            SourceType::Path(Arc::new(PathBuf::from("basket.lemma"))),
+        .load((
+            "basket.lemma",
             r#"
 spec basket
 uses @acme/catalog item
 data items: item list
 rule total: items -> sum price
-"#
-            .to_string(),
-        )])
+"#,
+        ))
         .expect("workspace loads");
     let document = document(&engine, "basket");
     let row_ref = document["properties"]["items"]["items"]["$ref"]
@@ -461,9 +426,7 @@ rule total: items -> sum price
         json!({ "@acme/catalog item.money": 1 })
     );
 }
-}
 
-unavailable! { "Resolved spec, dependency and constraint inspection";
 #[test]
 fn api_show_def_rejects_malformed_documents() {
     let engine = engine();
@@ -494,4 +457,60 @@ fn api_show_def_rejects_malformed_documents() {
         );
     }
 }
+
+#[test]
+fn separate_imports_only_expose_their_unbound_fields() {
+    let mut engine = Engine::new();
+    engine
+        .load(
+            r#"
+spec tax
+data income: number
+rule net: income * 80%
+
+spec annual_return
+uses local_tax: tax
+uses federal_tax: tax -> with income: local_tax.net
+rule result: federal_tax.net
+"#,
+        )
+        .unwrap();
+    let plan = engine.plan("annual_return", "2026").unwrap();
+    let schema = plan.input_schema();
+    assert_eq!(schema["required"], json!(["local_tax.income"]));
+    assert_eq!(
+        schema["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        ["local_tax.income"]
+    );
+    let valid = json!({"local_tax.income":"100"});
+    assert_eq!(schema_errors(&schema, &valid), Vec::<String>::new());
+    let answer = plan
+        .evaluate(input_json::input_data(&schema, valid).unwrap())
+        .unwrap();
+    assert_eq!(answer["result"], 64);
+    let invalid = json!({"local_tax.income":"100","federal_tax.income":"200"});
+    assert_eq!(schema_errors(&schema, &invalid).len(), 1);
+}
+
+#[test]
+fn malformed_inputs_are_rejected_even_when_all_other_fields_are_present() {
+    let doc = document(&engine(), "order");
+    for (field, invalid) in [
+        ("shipping", json!("4eur")),
+        ("shipping", json!("4 usd")),
+        ("discounts", json!(["1,000"])),
+        ("supplier.price", json!(7)),
+        (
+            "lines",
+            json!([{"article.price":"5","qty":"2","price":"1"}]),
+        ),
+    ] {
+        let mut input = payload();
+        input[field] = invalid;
+        assert_eq!(schema_errors(&doc, &input).len(), 1, "{field}: {input}");
+    }
 }

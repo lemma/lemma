@@ -1,5 +1,3 @@
-include!("support/unavailable.rs");
-
 use lemma_engine::{data, Engine, Value};
 #[test]
 fn test_employee_contract_comprehensive() {
@@ -107,7 +105,7 @@ rule effective_rate: (tax_amount / income) * 100%
     assert_eq!(rate.numerator().limbs, [1]);
     assert_eq!(rate.denominator().limbs, [5]);
 }
-unavailable! { "Removing or replacing loaded source documents";
+
 #[test]
 fn test_cli_data_values_integration() {
     let mut engine = Engine::new();
@@ -124,54 +122,22 @@ rule status: "LOW"
   unless exceeds_threshold then "HIGH"
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, config_spec.to_string())])
-        .unwrap();
-
-    let mut data = IndexMap::new();
-    data.insert("threshold".to_string(), "500".into());
-    data.insert("multiplier".to_string(), "2".into());
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "dynamic_config", Some(&now), data, None, true)
-        .unwrap();
-
-    let calculated = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "calculated_value")
-        .unwrap();
-    assert_eq!(calculated.result().expect("result").to_string(), "200");
-
-    let status = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "status")
-        .unwrap();
-    assert_eq!(status.result().expect("result").to_string(), "LOW");
-
-    let mut data2 = IndexMap::new();
-    data2.insert("threshold".to_string(), "150".into());
-    data2.insert("multiplier".to_string(), "2".into());
-    let response2 = engine
-        .evaluate(None, "dynamic_config", Some(&now), data2, None, true)
-        .unwrap();
-
-    let status2 = response2
-        .results
-        .values()
-        .find(|r| r.rule.name == "status")
-        .unwrap();
-    assert_eq!(status2.result().expect("result").to_string(), "HIGH");
-
-    engine
-        .remove(None, "dynamic_config", Some(&now))
-        .expect("BUG: dynamic_config loaded in this test");
-}
+    engine.load(("dynamic_config.lemma", config_spec)).unwrap();
+    for (threshold, status) in [(500, "LOW"), (150, "HIGH")] {
+        let a = engine
+            .evaluate(
+                "dynamic_config",
+                "2026",
+                data! {"threshold":threshold,"multiplier":2},
+            )
+            .unwrap();
+        assert_eq!(a["calculated_value"], 200);
+        assert!(matches!(a["status"].value(),Some(Value::Text(s)) if s==status));
+    }
+    engine.remove("dynamic_config.lemma").unwrap();
+    assert!(engine.specs().next().is_none());
 }
 
-unavailable! { "Removing or replacing loaded source documents";
 #[test]
 fn test_date_arithmetic_comprehensive() {
     let mut engine = Engine::new();
@@ -199,56 +165,20 @@ rule is_on_schedule: elapsed_time <= phase1_duration + phase2_duration
 "#;
 
     engine
-        .load([(lemma::SourceType::Volatile, timeline_spec.to_string())])
+        .load(("project_timeline.lemma", timeline_spec))
         .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(
-            None,
-            "project_timeline",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            true,
-        )
+    let a = engine
+        .evaluate("project_timeline", "2026", data! {})
         .unwrap();
-
-    let phase1_complete = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "is_phase1_complete")
-        .unwrap();
-    assert_eq!(
-        phase1_complete.result().expect("result").to_string(),
-        "true"
-    );
-
-    let phase2_complete = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "is_phase2_complete")
-        .unwrap();
-    assert_eq!(
-        phase2_complete
-            .result
-            .as_ref()
-            .expect("rule result value")
-            .boolean,
-        Some(false)
-    );
-
-    engine
-        .remove(None, "project_timeline", Some(&now))
-        .expect("BUG: project_timeline loaded in this test");
-}
+    assert_eq!(a["is_phase1_complete"].format(), Some("true"));
+    assert!(matches!(
+        a["is_phase2_complete"].value(),
+        Some(Value::Boolean(false))
+    ));
+    engine.remove("project_timeline.lemma").unwrap();
+    assert!(engine.specs().next().is_none());
 }
 
-// ============================================================================
-// Spec reference field access tests
-// ============================================================================
-
-unavailable! { "Formatted rule result strings";
 #[test]
 fn test_spec_ref_field_access_with_units() {
     let mut engine = Engine::new();
@@ -267,31 +197,12 @@ data salary: 75000
 rule is_valid: salary >= base_contract.min_salary and salary <= base_contract.max_salary
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, child_spec.to_string())])
-        .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "child", Some(&now), IndexMap::new(), None, true)
-        .unwrap();
-
-    let is_valid = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "is_valid")
-        .unwrap();
-    assert_eq!(
-        is_valid.result.as_ref().expect("rule result value").boolean,
-        Some(true)
-    );
-}
+    engine.load(("base.lemma", base_spec)).unwrap();
+    engine.load(("child.lemma", child_spec)).unwrap();
+    let a = engine.evaluate("child", "2026", data! {}).unwrap();
+    assert!(matches!(a["is_valid"].value(), Some(Value::Boolean(true))));
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn test_spec_ref_field_access_arithmetic() {
     let mut engine = Engine::new();
@@ -311,34 +222,8 @@ uses base_contract: base
 rule probation_end: base_contract.project_start + base_contract.probation_period
 "#;
 
-    engine
-        .load([(lemma::SourceType::Volatile, base_spec.to_string())])
-        .unwrap();
-    engine
-        .load([(lemma::SourceType::Volatile, child_spec.to_string())])
-        .unwrap();
-
-    let now = DateTimeValue::now();
-    let response = engine
-        .evaluate(None, "child", Some(&now), IndexMap::new(), None, true)
-        .unwrap();
-
-    let probation_end = response
-        .results
-        .values()
-        .find(|r| r.rule.name == "probation_end")
-        .unwrap();
-
-    assert!(!probation_end.vetoed);
-    let date = probation_end
-        .result
-        .as_ref()
-        .expect("rule result value")
-        .date
-        .as_ref()
-        .expect("date");
-    assert_eq!(date.year, 2024);
-    assert_eq!(date.month, 4);
-    assert_eq!(date.day, 14);
-}
+    engine.load(("base.lemma", base_spec)).unwrap();
+    engine.load(("child.lemma", child_spec)).unwrap();
+    let a = engine.evaluate("child", "2026", data! {}).unwrap();
+    assert_eq!(a["probation_end"].format(), Some("2024-04-14"));
 }

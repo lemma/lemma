@@ -1,45 +1,23 @@
-//! A MissingRepository error on ONE temporal row of a consumer must not
-//! suppress dependency interface validation for the consumer's OTHER
-//! (healthy) temporal rows. The skip exists so a row that cannot resolve its
-//! repository does not cascade noise; it must be scoped per row, not per
-//! spec name.
-
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use lemma::{Engine, ErrorKind, SourceType};
-}
-unavailable! { "Aggregate document validation diagnostics";
+use lemma_engine::{data, Engine};
 #[test]
-fn missing_repository_row_does_not_suppress_sibling_row_interface_error() {
+fn missing_repository_is_reported_and_sibling_rows_select_their_own_interfaces() {
     let mut engine = Engine::new();
-
-    // Dependency whose interface changes between temporal slices:
-    // y is number before 2025-06-01, text after.
     engine
-        .load([(
-            SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
-                "unstable.lemma",
-            ))),
+        .load((
+            "unstable.lemma",
             r#"
 spec unstable_dep
 data y: 5
 
 spec unstable_dep 2025-06-01
 data y: "five"
-"#
-            .to_string(),
-        )])
-        .expect("dep alone must load; interface change only matters to consumers");
-
-    // Consumer with two temporal rows:
-    // - 2024 row references an absent registry repository (MissingRepository),
-    // - 2025 row uses unstable_dep unpinned across its interface change.
-    let result = engine.load([(
-        SourceType::Path(std::sync::Arc::new(std::path::PathBuf::from(
+"#,
+        ))
+        .unwrap();
+    engine
+        .load((
             "consumer.lemma",
-        ))),
-        r#"
+            r#"
 spec consumer 2024-01-01
 uses ext: @org/absent helper
 rule v: ext.value
@@ -47,28 +25,26 @@ rule v: ext.value
 spec consumer 2025-01-01
 uses b: unstable_dep
 rule sy: b.y
-"#
-        .to_string(),
-    )]);
-
-    let errs = result.expect_err("both consumer rows carry errors");
-    let joined = errs
-        .iter()
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(" | ");
-
-    assert!(
-        errs.iter()
-            .any(|e| e.kind() == ErrorKind::MissingRepository),
-        "2024 row must report the missing '@org/absent' repository. Got: {joined}"
+"#,
+        ))
+        .unwrap();
+    let errors = engine.validate().unwrap_err();
+    assert_eq!(
+        errors.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["consumer.lemma:26..54: unknown spec helper required by consumer"]
     );
-
-    assert!(
-        joined.contains("without pinning an effective date"),
-        "2025 row must still report unstable_dep's interface change; a \
-         MissingRepository error on the 2024 row must not disable interface \
-         validation for the whole spec name. Got: {joined}"
+    assert_eq!(
+        serde_json::to_value(&errors[0]).unwrap(),
+        serde_json::json!({
+            "kind":"missing_repository",
+            "message":"consumer.lemma:26..54: unknown spec helper required by consumer",
+            "repository":"@org/absent",
+            "spec":"helper",
+            "source":{"file":"consumer.lemma","start":26,"end":54}
+        })
     );
-}
+    for (at, sy) in [("2025-01-01", "5"), ("2025-06-01", "five")] {
+        let answer = engine.evaluate("consumer", at, data! {}).unwrap();
+        assert_eq!(answer["sy"].format(), Some(sy));
+    }
 }

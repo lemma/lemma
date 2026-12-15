@@ -1,89 +1,25 @@
-//! Observable behaviour a visiting order or a filled-or-not decision fixes: the order of
-//! `missing_data`, which veto is reported, what an explanation narrates, and the exact
-//! cycle messages. Evaluation must keep all of it whatever schedules the work.
-
-include!("support/unavailable.rs");
+//! Observable order of reads, violations, explanations and cycle diagnostics.
 #[path = "support/document.rs"]
 pub mod document;
+use document::{load_ok, present_paths};
+use lemma_engine::data;
 
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, EvaluateDataValue, Response};
-
-fn load(code: &str) -> Engine {
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .unwrap_or_else(|errors| panic!("load: {errors:?}"));
-    engine
-}
-
-fn load_err(code: &str) -> String {
-    let mut engine = Engine::new();
-    engine
-        .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect_err("planning error")
-        .errors
-        .iter()
-        .map(|error| error.to_string())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn lit(value: &str) -> EvaluateDataValue {
-    EvaluateDataValue::Literal(value.to_string())
-}
-
-fn row(fields: &[(&str, &str)]) -> EvaluateDataValue {
-    EvaluateDataValue::Map(
-        fields
-            .iter()
-            .map(|(name, value)| (name.to_string(), lit(value)))
-            .collect(),
-    )
-}
-
-fn run(engine: &Engine, spec: &str, data: &[(&str, EvaluateDataValue)], explain: bool) -> Response {
-    let data: IndexMap<String, EvaluateDataValue> = data
-        .iter()
-        .map(|(key, value)| (key.to_string(), value.clone()))
-        .collect();
-    engine
-        .evaluate(None, spec, Some(&DateTimeValue::now()), data, None, explain)
-        .expect("evaluate")
-}
-
-fn missing<'r>(response: &'r Response, rule: &str) -> &'r [String] {
-    response.results[rule].missing_data()
-}
-
-fn veto(response: &Response, rule: &str) -> Option<String> {
-    response.results[rule].veto_reason.clone()
-}
-
-/// Both operands of `or` are missing: they are asked in operand order.
-}
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn or_asks_its_missing_operands_in_order() {
-    let engine = load("spec s\ndata a: boolean\ndata b: boolean\nrule r: a or b\nrule q: b or a\n");
-    let response = run(&engine, "s", &[], false);
-    assert_eq!(missing(&response, "r"), ["a", "b"]);
-    assert_eq!(missing(&response, "q"), ["b", "a"]);
+    let engine =
+        load_ok("spec s\ndata a: boolean\ndata b: boolean\nrule r: a or b\nrule q: b or a\n");
+    let answer = engine.evaluate("s", "2026", data! {}).unwrap();
+    assert_eq!(present_paths(&answer, "r"), ["a", "b"]);
+    assert_eq!(present_paths(&answer, "q"), ["b", "a"]);
     assert_eq!(
-        veto(&response, "r").as_deref(),
-        Some("Required data 'a' was not provided.")
+        answer["r"].violations()[0].to_string(),
+        "Required data 'a' was not provided."
     );
 }
-}
 
-// `x > 5` is one cell in a condition and in a body another condition guards. The last
-// `unless` is decided first; with `m` missing, the first condition still decides
-// whether `y` is live: `x > 5` holds for `x = 10`, so `y` is not asked.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn a_cell_shared_by_a_condition_and_a_guarded_body() {
-    let engine = load(
+    let engine = load_ok(
         r#"
 spec s
 data x: number
@@ -94,20 +30,22 @@ rule r: false
   unless m then x > 5
 "#,
     );
-    let response = run(&engine, "s", &[("x", lit("10"))], false);
-    assert_eq!(missing(&response, "r"), ["m"]);
-    let response = run(&engine, "s", &[("x", lit("10"))], true);
-    assert_eq!(missing(&response, "r"), ["m"]);
-    let response = run(&engine, "s", &[("x", lit("1"))], false);
-    assert_eq!(missing(&response, "r"), ["m", "y"]);
-}
+    for explain in [false, true] {
+        let answer = engine.evaluate("s", "2026", data! {"x":10}).unwrap();
+        if explain {
+            assert!(answer["r"].explain().iter().all(|s| s.path() != "y"));
+        }
+        assert_eq!(present_paths(&answer, "r"), ["m"]);
+        assert!(!answer["r"].needed().contains("y"));
+    }
+    let answer = engine.evaluate("s", "2026", data! {"x":1}).unwrap();
+    assert_eq!(present_paths(&answer, "r"), ["m"]);
+    assert!(answer["r"].needed().contains("y"));
 }
 
-// Missing fields of list rows are asked row by row, in row order.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn list_rows_ask_missing_fields_in_row_order() {
-    let engine = load(
+    let engine = load_ok(
         r#"
 spec line
 data price: number
@@ -120,17 +58,19 @@ data lines: line list
 rule order_total: lines -> sum lines.total
 "#,
     );
-    let rows = EvaluateDataValue::List(vec![row(&[("quantity", "1")]), row(&[("price", "2")])]);
-    let response = run(&engine, "order", &[("lines", rows)], false);
+    let answer = engine
+        .evaluate(
+            "order",
+            "2026",
+            data! {"lines":[{"quantity":1},{"price":2}]},
+        )
+        .unwrap();
     assert_eq!(
-        missing(&response, "order_total"),
+        present_paths(&answer, "order_total"),
         ["lines.1.price", "lines.2.quantity"]
     );
 }
-}
 
-// A key scan stops at the first row whose key is missing: later rows, and the wanted
-// key, are not read.
 #[test]
 fn a_key_scan_stops_at_a_missing_key() {
     let engine = document::load_ok(
@@ -173,12 +113,9 @@ rule found: (items -> key code -> find "c").price
     }
 }
 
-// A rule a deferred binding reads asks every input it misses, in its own order, after
-// the condition that decides whether the instance is read.
-unavailable! { "Per-rule missing input enumeration";
 #[test]
 fn a_forced_deferred_target_asks_its_inputs_in_order() {
-    let engine = load(
+    let engine = load_ok(
         r#"
 spec inner
 data x: number
@@ -195,13 +132,16 @@ rule result: 0
   unless mode is "use" then i.total
 "#,
     );
-    let response = run(&engine, "outer", &[], false);
-    assert_eq!(missing(&response, "result"), ["mode", "base", "extra"]);
-    let response = run(&engine, "outer", &[("mode", lit("use"))], false);
-    assert_eq!(missing(&response, "result"), ["base", "extra"]);
+    let answer = engine.evaluate("outer", "2026", data! {}).unwrap();
+    assert_eq!(present_paths(&answer, "result"), ["mode"]);
+    for key in ["base", "extra"] {
+        assert!(answer["result"].needed().contains(key));
+    }
+    let answer = engine
+        .evaluate("outer", "2026", data! {"mode":"use"})
+        .unwrap();
+    assert_eq!(present_paths(&answer, "result"), ["base", "extra"]);
 }
-}
-
 // A dispatch over a scrutinee rule that vetoes reports that veto, and the explanation
 // narrates the condition the reverse scan was evaluating.
 #[test]
@@ -251,17 +191,22 @@ fn a_parent_read_by_two_children_is_explained_once_in_each() {
 
 #[test]
 fn a_rule_cycle_names_its_rules() {
+    let code = "spec s\nrule a: b + 1\nrule b: a + 1\n";
+    let cycle = document::planning_cycle(code);
+    assert_eq!(cycle.rules, ["a", "b"]);
     assert_eq!(
-        document::load_err("spec s\nrule a: b + 1\nrule b: a + 1\n"),
-        "In spec 's': Validation error: Circular dependency (rules: a, b) at volatile:2:1\n\
-         In spec 's': Validation error: Circular dependency (rules: a, b) at volatile:3:1"
+        cycle
+            .sites
+            .iter()
+            .map(|at| &code[at.start..at.end])
+            .collect::<Vec<_>>(),
+        ["b + 1", "b", "a + 1", "a"]
     );
 }
 
 #[test]
 fn a_binding_reference_cycle_names_its_data() {
-    let message = document::load_err(
-        r#"
+    let code = r#"
 spec inner
 data a: number
 data b: number
@@ -270,10 +215,15 @@ spec outer
 uses i: inner
   -> with a: i.b
   -> with b: i.a
-"#,
-    );
+"#;
+    let cycle = document::planning_cycle(code);
+    assert_eq!(cycle.data, ["i.a", "i.b"]);
     assert_eq!(
-        message,
-        "In spec 'outer': Validation error: Circular data reference (i.a, i.b) at volatile:7:1"
+        cycle
+            .sites
+            .iter()
+            .map(|at| &code[at.start..at.end])
+            .collect::<Vec<_>>(),
+        ["with a: i.b", "with b: i.a"]
     );
 }

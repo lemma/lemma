@@ -2,7 +2,8 @@
 //!
 //! Ensures all example files in cli/tests/integrations/examples/ are valid and can be evaluated
 
-include!("support/unavailable.rs");
+#[path = "support/document.rs"]
+pub mod document;
 
 use lemma_engine::{data, Engine, Value};
 fn load_examples() -> Engine {
@@ -63,160 +64,74 @@ fn test_03_spec_references() {
         matches!(response["employee_summary"].value(), Some(Value::Text(s)) if s=="Alice Smith")
     );
 }
-unavailable! { "Veto status and formatted veto reasons";
+
 #[test]
 fn test_04_unit_conversions() {
     let engine = load_examples();
-    let now = DateTimeValue::now();
-
-    // Spec has all data defined, no type annotations needed
-    let response = engine
-        .evaluate(
-            None,
-            "unit_conversions",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            true,
-        )
-        .expect("Evaluation failed");
-
-    assert_eq!(response.spec_name, "unit_conversions");
-
-    let duration_hours = response.results.get("duration_hours").unwrap();
-    assert!(!duration_hours.vetoed);
+    let a = engine
+        .evaluate("unit_conversions", "2026", data! {})
+        .unwrap();
     assert_eq!(
-        duration_hours
-            .result
-            .as_ref()
-            .and_then(|v| v.measure.as_ref())
-            .and_then(|m| m.get("hour"))
-            .copied(),
-        Some(rust_decimal::Decimal::new(15, 1))
+        a["duration_hours"].explain().root().unwrap().spec,
+        "unit_conversions"
     );
-
-    let duration_seconds = response.results.get("duration_seconds").unwrap();
-    assert!(!duration_seconds.vetoed);
-    assert_eq!(
-        duration_seconds
-            .result
-            .as_ref()
-            .and_then(|v| v.measure.as_ref())
-            .and_then(|m| m.get("second"))
-            .copied(),
-        Some(rust_decimal::Decimal::from(5400))
-    );
-
-    let is_quick_processing = response.results.get("is_quick_processing").unwrap();
-    assert_eq!(
-        is_quick_processing.result().expect("result").to_string(),
-        lemma::LiteralValue::from_bool(true).to_string(),
-    );
-}
+    document::assert_amount(&a["duration_hours"], "hour", 3, 2);
+    document::assert_amount(&a["duration_seconds"], "second", 5400, 1);
+    assert!(matches!(
+        a["is_quick_processing"].value(),
+        Some(Value::Boolean(true))
+    ));
 }
 
-unavailable! { "Typed literal results with presentation metadata";
 #[test]
 fn test_05_date_handling() {
     let engine = load_examples();
-    let now = DateTimeValue::now();
-
-    let mut data = IndexMap::new();
-    data.insert("current_date".to_string(), "2024-06-15".into());
-    let response = engine
-        .evaluate(None, "date_handling", Some(&now), data, None, true)
-        .expect("Evaluation failed");
-
-    // Spec evaluates successfully
-    assert_eq!(response.spec_name, "date_handling");
-
-    let probation_end = response.results.get("probation_end_date").unwrap();
-    let date = probation_end
-        .result
-        .as_ref()
-        .expect("rule result value")
-        .date
-        .as_ref()
-        .expect("date");
-    assert_eq!(date.year, 2024);
-    assert_eq!(date.month, 5);
-    assert_eq!(date.day, 30);
-
-    let is_probation_complete = response.results.get("is_probation_complete").unwrap();
+    let a = engine
+        .evaluate(
+            "date_handling",
+            "2026",
+            data! {"current_date":lemma_engine::InputValue::Date("2024-06-15".into())},
+        )
+        .unwrap();
     assert_eq!(
-        is_probation_complete.result().expect("result").to_string(),
-        lemma::LiteralValue::from_bool(true).to_string(),
+        a["probation_end_date"].explain().root().unwrap().spec,
+        "date_handling"
     );
-}
+    assert_eq!(a["probation_end_date"].format(), Some("2024-05-30"));
+    assert!(matches!(
+        a["is_probation_complete"].value(),
+        Some(Value::Boolean(true))
+    ));
 }
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn test_08_rule_references() {
     let engine = load_examples();
-    let now = DateTimeValue::now();
-
-    // Test examples/rule_references spec
-    let response = engine
-        .evaluate(
-            None,
-            "rule_references",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            true,
-        )
-        .expect("Evaluation failed");
-
-    assert_eq!(response.spec_name, "rule_references");
+    let rules = engine
+        .evaluate("rule_references", "2026", data! {})
+        .unwrap();
     assert_eq!(
-        response
-            .results
-            .get("can_drive_legally")
-            .unwrap()
-            .result
-            .as_ref()
-            .expect("rule result value")
-            .boolean,
-        Some(true)
+        rules["driving_status"].explain().root().unwrap().spec,
+        "rule_references"
     );
-
-    let driving_status = response.results.get("driving_status").unwrap();
-    assert_eq!(
-        driving_status
-            .result
-            .as_ref()
-            .expect("rule result value")
-            .text
-            .as_deref(),
-        Some("Can drive legally")
+    assert!(matches!(
+        rules["can_drive_legally"].value(),
+        Some(Value::Boolean(true))
+    ));
+    assert!(
+        matches!(rules["driving_status"].value(),Some(Value::Text(s)) if s=="Can drive legally")
     );
-
-    // Test examples/eligibility_check spec (also in the same file)
-    let response = engine
-        .evaluate(
-            None,
-            "eligibility_check",
-            Some(&now),
-            IndexMap::new(),
-            None,
-            true,
-        )
-        .expect("Evaluation failed");
-
-    assert_eq!(response.spec_name, "eligibility_check");
-    let can_travel = response.results.get("can_travel_internationally").unwrap();
-    assert!(can_travel.vetoed);
-    assert_eq!(
-        can_travel.veto_reason.as_deref(),
-        Some("Valid travel documents required")
-    );
-
-    let eligibility_message = response.results.get("eligibility_message").unwrap();
-    assert!(eligibility_message.vetoed);
-    assert_eq!(
-        eligibility_message.veto_reason.as_deref(),
-        Some("Valid travel documents required")
-    );
-}
+    let a = engine
+        .evaluate("eligibility_check", "2026", data! {})
+        .unwrap();
+    for name in ["can_travel_internationally", "eligibility_message"] {
+        assert_eq!(a[name].explain().root().unwrap().spec, "eligibility_check");
+        let failures = a[name].violations();
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].path, "can_travel_internationally");
+        assert_eq!(
+            failures[0].message.as_deref(),
+            Some("Valid travel documents required")
+        );
+    }
 }

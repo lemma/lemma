@@ -47,11 +47,16 @@ rule value: (2024-01-01T00:00:00.000003Z...2024-01-01T00:00:00.000001Z) as micro
 }
 
 #[test]
-fn precision_time_minus_time_rejected_with_datetime_range_suggestion() {
+fn precision_time_minus_time_keeps_microsecond() {
     let code = r#"spec test
 uses lemma std
 rule value: (00:00:00.000001 - 00:00:00.000000) as microsecond"#;
-    document::expect_plan_error_insensitive(code, "datetime range");
+    document::assert_amount(
+        &document::evaluate(code, "test")["value"],
+        "microsecond",
+        1,
+        1,
+    );
 }
 
 #[test]
@@ -116,14 +121,21 @@ rule ok: event in std.now - 1 microsecond...std.now"#;
 }
 
 #[test]
-fn precision_future_one_microsecond_excludes_upper_boundary() {
+fn precision_future_one_microsecond_includes_upper_boundary() {
     let code = r#"spec test
 uses lemma std
 rule now: std.now
 data event: 2026-03-08T12:00:00.000001Z
 rule ok: event in future 1 microsecond"#;
+    let engine = document::load_ok(code);
     assert!(!document::boolean_with_clock(
-        &document::load_ok(code),
+        &engine,
+        "test",
+        "ok",
+        "2026-03-08T11:59:59.999999Z"
+    ));
+    assert!(document::boolean_with_clock(
+        &engine,
         "test",
         "ok",
         "2026-03-08T12:00:00.000000Z"

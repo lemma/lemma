@@ -1,7 +1,4 @@
-//! Inside a spec only the local names of its `uses` lines exist. `uses a: b` names
-//! spec `b` as its target, even when another line `uses b: c` gives the local name `b`
-//! to spec `c`. Everywhere else in the spec (list elements, member reads) a name is a
-//! local name.
+//! A row can name its spec directly or by a local import. A uses target names the spec.
 
 use lemma_engine::{data, Engine, Error, Plan};
 fn load(code: &str) -> Result<Plan, Error> {
@@ -30,8 +27,8 @@ rule headcount: staff -> count
 }
 
 #[test]
-fn list_element_naming_a_spec_without_a_local_name_is_rejected() {
-    load(
+fn list_element_naming_a_spec_independently_of_an_alias() {
+    let plan = load(
         r#"
 spec employee
 data salary: number
@@ -42,13 +39,14 @@ data staff: employee list
   -> with salary: 10
 "#,
     )
-    .err()
-    .expect("`employee` is no name inside `team`; only `e` is");
+    .expect("direct row spec");
+    let answer = plan.evaluate(data! {}).unwrap();
+    assert_eq!(answer.get("staff.1.salary").unwrap(), 10);
 }
 
 #[test]
-fn list_element_naming_a_spec_that_is_not_imported_is_rejected() {
-    load(
+fn list_element_naming_a_spec_without_a_separate_import() {
+    let plan = load(
         r#"
 spec employee
 data salary: number
@@ -58,8 +56,9 @@ data staff: employee list
   -> with salary: 10
 "#,
     )
-    .err()
-    .expect("`team` has no `uses` line for `employee`");
+    .expect("direct row spec");
+    let answer = plan.evaluate(data! {}).unwrap();
+    assert_eq!(answer.get("staff.1.salary").unwrap(), 10);
 }
 
 #[test]

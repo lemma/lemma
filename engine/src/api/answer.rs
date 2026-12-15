@@ -1,3 +1,5 @@
+mod options;
+pub use options::Choice;
 mod explain;
 pub use explain::ExplanationGraph;
 mod format;
@@ -27,6 +29,22 @@ pub struct Answer {
     state: State,
     labels: Arc<indexmap::IndexMap<String, usize>>,
     roots: Vec<OnceCell<Outcome>>,
+}
+
+impl serde::Serialize for Answer {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.iter())
+    }
+}
+
+impl serde::Serialize for Outcome {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut result = serializer.serialize_struct("Outcome", 2)?;
+        result.serialize_field("value", &self.value())?;
+        result.serialize_field("violations", &self.violations())?;
+        result.end()
+    }
 }
 
 impl Answer {
@@ -98,6 +116,27 @@ impl Index<&str> for Answer {
     }
 }
 
+impl AnswerFormats {
+    /// Calendar helpers are applications in Core. Their public owner is the
+    /// authored expression in the calling instance, including any row prefix.
+    fn calendar_caller(&self, path: &[Segment]) -> Option<(usize, &lemma_core::Identity, &str)> {
+        if self.calendar_subjects.is_empty() {
+            return None;
+        }
+        path.iter().enumerate().find_map(|(i, part)| {
+            let Segment::Application(name) = part else {
+                return None;
+            };
+            let (definition, subject) = self.calendar_subjects.get(name)?;
+            Some((
+                i,
+                &self.execution.sources().definitions[*definition].identity,
+                subject.as_str(),
+            ))
+        })
+    }
+}
+
 enum Target {
     Root(usize),
     Nested(Vec<Segment>),
@@ -156,6 +195,7 @@ pub struct Explanation {
     /// The compiler introduced this step to implement a surface construct.
     pub synthetic: bool,
     internal: bool,
+    written_amount: bool,
     body: Option<String>,
     pub member: Option<String>,
     pub op: String,
@@ -211,6 +251,9 @@ pub enum Requirement {
     Upper,
     Minimum,
     Maximum,
+    Length,
+    Decimals,
+    Options,
     Stated,
 }
 
@@ -222,6 +265,9 @@ impl Requirement {
             Some(NumberRange | MeasureRange | DateRange | TimeRange | RatioRange)
         );
         match self {
+            Self::Length => Some("The text must have the specified length."),
+            Self::Decimals => Some("The number exceeds the permitted decimal places."),
+            Self::Options => Some("The value must be one of the available options."),
             Self::EmptyAverage => Some("Cannot compute the average of an empty list."),
             Self::Lower => Some("The lower endpoint is below the minimum"),
             Self::Upper => Some("The upper endpoint is above the maximum"),
@@ -255,6 +301,9 @@ impl From<&Req> for Requirement {
             Req::Stated(lemma_core::goal::UPPER, _) => Self::Upper,
             Req::Stated(lemma_core::goal::MINIMUM, _) => Self::Minimum,
             Req::Stated(lemma_core::goal::MAXIMUM, _) => Self::Maximum,
+            Req::Stated(lemma_core::goal::LENGTH, _) => Self::Length,
+            Req::Stated(lemma_core::goal::DECIMALS, _) => Self::Decimals,
+            Req::Stated(lemma_core::goal::OPTIONS, _) => Self::Options,
             Req::Stated(..) => Self::Stated,
         }
     }
@@ -345,6 +394,29 @@ impl Outcome {
         decode_result(&self.0.state, self.0.result)
     }
 
+    /// The selected spec name and caller-visible instance path.
+    pub fn instance(&self) -> Option<(String, String)> {
+        use lemma_core::eval::cells;
+        let CoreOutcome::Val(id) = self.0.result else {
+            return None;
+        };
+        let state = self.0.state.borrow();
+        let heap = state.heap();
+        let instance = cells::instance_of_value(heap, id)?;
+        let d = cells::instance_definition(heap, instance);
+        let path = cells::path_segments(heap, cells::instance_path(heap, instance));
+        let parts = self
+            .0
+            .formats
+            .execution
+            .caller_path(&path)
+            .expect("BUG: admitted instance has a caller path");
+        Some((
+            state.sources().definitions[d].identity.name.clone(),
+            path_string(&parts),
+        ))
+    }
+
     pub fn violations(&self) -> Vec<Violation> {
         let state = self.0.state.borrow();
         self.decode_violations(&state, self.0.result)
@@ -358,7 +430,11 @@ impl Outcome {
         let sources = state.outcome_sources(outcome);
         sources
             .into_iter()
-            .map(|v| {
+            .map(|mut v| {
+                if let Some((prefix, _, subject)) = self.0.formats.calendar_caller(&v.path) {
+                    v.path.truncate(prefix);
+                    v.path.push(Segment::Member(subject.to_owned()));
+                }
                 let requirement = Requirement::from(v.requirement);
                 let kind = match v.path.as_slice() {
                     [Segment::Member(name)] => self.0.formats.primitives.get(name),

@@ -209,11 +209,9 @@ fn parenthesis_nesting_beyond_limit_is_error_on_small_stack() {
             "(".repeat(depth),
             ")".repeat(depth)
         );
-        let mut engine = Engine::new();
-        assert!(
-            engine.load(code.as_str()).is_err(),
-            "nesting beyond max_expression_depth must return Error, not overflow"
-        );
+        assert_depth_policy(&code);
+        let engine = load_source(&code);
+        assert_eq!(rule_value(&engine), 1);
     });
 }
 
@@ -225,10 +223,21 @@ fn not_nesting_beyond_limit_is_error_on_small_stack() {
             "not(".repeat(20_000),
             ")".repeat(20_000)
         );
-        let mut engine = Engine::new();
-        assert!(
-            engine.load(code.as_str()).is_err(),
-            "nesting beyond max_expression_depth must return Error, not overflow"
-        );
+        assert_depth_policy(&code);
+        let engine = load_source(&code);
+        assert!(matches!(
+            rule_value(&engine).value(),
+            Some(Value::Boolean(true))
+        ));
     });
+}
+
+fn assert_depth_policy(code: &str) {
+    use lemma_engine::{
+        parsing::{parse, source::SourceType},
+        ParseError, ResourceLimits,
+    };
+    assert!(
+        matches!(parse(code, SourceType::Volatile, &ResourceLimits::default()), Err(ParseError::ResourceLimitExceeded {limit_name, ..}) if limit_name == "max_expression_depth")
+    );
 }

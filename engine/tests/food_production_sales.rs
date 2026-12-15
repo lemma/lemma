@@ -1,98 +1,8 @@
-//! Food production sales scenarios: a sales unit manager's test drive of Lemma.
-//!
-//! Exercises dimensional analysis (compound units, unit conversions),
-//! real-world business rules (volume discounts, MOQ, shelf life),
-//! and cross-spec composition (ingredient → batch → order pipeline).
-
-include!("support/unavailable.rs");
-
-unavailable! { fixtures;
-use indexmap::IndexMap;
-use lemma::{DateTimeValue, Engine, EvaluateDataValue, SourceType};
-use rust_decimal::Decimal;
-use std::path::PathBuf;
-use std::str::FromStr;
-use std::sync::Arc;
-
-fn src(name: &str) -> SourceType {
-    SourceType::Path(Arc::new(PathBuf::from(name)))
-}
-
-fn run(engine: &Engine, spec: &str, data: &[(&str, &str)]) -> lemma::Response {
-    let now = DateTimeValue::now();
-    let data_map: IndexMap<String, EvaluateDataValue> = data
-        .iter()
-        .map(|(k, v)| (k.to_string(), (*v).into()))
-        .collect();
-    engine
-        .evaluate(None, spec, Some(&now), data_map, None, false)
-        .unwrap()
-}
-
-fn evaluate_at(
-    engine: &Engine,
-    spec: &str,
-    data: &[(&str, &str)],
-    effective: &str,
-) -> lemma::Response {
-    let dt = DateTimeValue::from_str(effective).unwrap();
-    let data_map: IndexMap<String, EvaluateDataValue> = data
-        .iter()
-        .map(|(k, v)| (k.to_string(), (*v).into()))
-        .collect();
-    engine
-        .evaluate(None, spec, Some(&dt), data_map, None, false)
-        .unwrap()
-}
-
-fn result<'a>(resp: &'a lemma::Response, rule: &str) -> &'a lemma::RuleResult {
-    resp.results
-        .values()
-        .find(|r| r.rule.name == rule)
-        .unwrap_or_else(|| panic!("rule '{}' not found", rule))
-}
-
-fn display(resp: &lemma::Response, rule: &str) -> String {
-    result(resp, rule)
-        .result()
-        .unwrap_or_else(|| panic!("rule '{}' has no display", rule))
-        .to_string()
-}
-
-fn quantity_unit(resp: &lemma::Response, rule: &str, unit: &str) -> Decimal {
-    *result(resp, rule)
-        .result
-        .as_ref()
-        .expect("rule result value")
-        .measure
-        .as_ref()
-        .unwrap_or_else(|| panic!("rule '{}' is not a measure", rule))
-        .get(unit)
-        .unwrap_or_else(|| panic!("rule '{}' has no unit '{}'", rule, unit))
-}
-
-fn vetoed(resp: &lemma::Response, rule: &str) -> bool {
-    result(resp, rule).vetoed
-}
-
-// ===========================================================================
-// SCENARIO 1: Ingredient costing with unit conversions
-//
-// A bakery buys flour in 25kg bags at €18.75/bag. Sugar at €0.95/kg.
-// A batch of cookies needs 2.4 kg flour + 800 gram sugar.
-// What's the ingredient cost per batch?
-//
-// Exercises: compound units (eur/kilogram), dimensional arithmetic (€/kg × kg → €)
-// ===========================================================================
-}
-unavailable! { "Formatted rule result strings";
+use lemma_engine::{data, Engine};
 #[test]
 fn ingredient_cost_per_batch() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("ingredient_costing.lemma"),
-            r#"
+    let code = r#"
 spec ingredient_costing
 uses lemma std
 
@@ -116,29 +26,27 @@ rule flour_cost: flour_needed * flour_price_per_kg
 rule sugar_cost: sugar_needed * sugar_price_per_kg
 
 rule batch_ingredient_cost: flour_cost + sugar_cost
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("ingredient_costing.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate("ingredient_costing", "2026", data! {})
         .unwrap();
 
-    let resp = run(&engine, "ingredient_costing", &[]);
-
     // flour_price_per_kg = 18.75 eur / 25 kg = 0.75 eur/kg
-    let flour_ppkg = display(&resp, "flour_price_per_kg");
+    let flour_ppkg = resp["flour_price_per_kg"].format().unwrap();
     assert_eq!(flour_ppkg, "0.75 eur_per_kg", "flour €0.75/kg");
 
     // flour_cost = 2.4 kg * 0.75 eur/kg = 1.80 eur
-    let fc = display(&resp, "flour_cost");
+    let fc = resp["flour_cost"].format().unwrap();
     assert_eq!(fc, "1.8 eur", "flour cost for 2.4kg");
 
     // sugar_cost = 800 g * 0.95 eur/kg = 0.76 eur (cross-unit mass multiply)
-    let sc = display(&resp, "sugar_cost");
+    let sc = resp["sugar_cost"].format().unwrap();
     assert_eq!(sc, "0.76 eur", "sugar cost for 800g");
 
     // batch total = 1.80 eur + 0.76 eur = 2.56 eur
-    let total = display(&resp, "batch_ingredient_cost");
+    let total = resp["batch_ingredient_cost"].format().unwrap();
     assert_eq!(total, "2.56 eur", "total ingredient cost per batch");
-}
 }
 
 // ===========================================================================
@@ -150,14 +58,10 @@ rule batch_ingredient_cost: flour_cost + sugar_cost
 // Exercises: yield percentage, floor for whole-box count, modulo
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn batch_yield_and_packaging() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("batch_packaging.lemma"),
-            r#"
+    let code = r#"
 spec batch_packaging
 
 data batch_size: 120
@@ -167,25 +71,23 @@ data cookies_per_box: 12
 rule good_cookies: batch_size - reject_rate * batch_size
 rule full_boxes: good_cookies / cookies_per_box -> floor
 rule leftover_cookies: good_cookies mod cookies_per_box
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("batch_packaging.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate("batch_packaging", "2026", data! {})
         .unwrap();
 
-    let resp = run(&engine, "batch_packaging", &[]);
-
     // good = 120 - 0.05*120 = 114
-    let good = display(&resp, "good_cookies");
+    let good = resp["good_cookies"].format().unwrap();
     assert_eq!(good, "114", "120 - 5%*120 = 114 good cookies");
 
     // boxes = floor(114 / 12) = floor(9.5) = 9
-    let boxes = display(&resp, "full_boxes");
+    let boxes = resp["full_boxes"].format().unwrap();
     assert_eq!(boxes, "9", "9 full boxes of 12");
 
     // leftover = 114 % 12 = 6
-    let left = display(&resp, "leftover_cookies");
+    let left = resp["leftover_cookies"].format().unwrap();
     assert_eq!(left, "6", "6 leftover cookies");
-}
 }
 
 // ===========================================================================
@@ -198,14 +100,10 @@ rule leftover_cookies: good_cookies mod cookies_per_box
 // Exercises: duration arithmetic, as-conversion, compound calculation
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn production_throughput_per_shift() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("throughput.lemma"),
-            r#"
+    let code = r#"
 spec production_throughput
 uses lemma std
 
@@ -218,24 +116,22 @@ rule productive_time: shift_length - changeover_time - break_time
 rule productive_hours: productive_time as hour as number
 rule units_per_shift: productive_hours * units_per_hour
 rule meets_daily_target: units_per_shift >= 1400
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("throughput.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate("production_throughput", "2026", data! {})
         .unwrap();
 
-    let resp = run(&engine, "production_throughput", &[]);
-
     // productive_time = 8h - 30min - 15min = 7h15m = 7.25h
-    let ph = display(&resp, "productive_hours");
+    let ph = resp["productive_hours"].format().unwrap();
     assert_eq!(ph, "7.25", "8h - 30min - 15min = 7.25h");
 
     // units = 7.25 * 200 = 1450
-    let ups = display(&resp, "units_per_shift");
+    let ups = resp["units_per_shift"].format().unwrap();
     assert_eq!(ups, "1450", "7.25h * 200/h = 1450 units");
 
-    let target = display(&resp, "meets_daily_target");
+    let target = resp["meets_daily_target"].format().unwrap();
     assert_eq!(target, "true", "1450 >= 1400");
-}
 }
 
 // ===========================================================================
@@ -248,14 +144,10 @@ rule meets_daily_target: units_per_shift >= 1400
 // Exercises: date + duration, date comparison, date ranges
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn shelf_life_check() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("shelf_life.lemma"),
-            r#"
+    let code = r#"
 spec shelf_life
 uses lemma std
 
@@ -268,32 +160,28 @@ rule expiry_date: production_date + shelf_life_days
 rule arrival_date: production_date + delivery_days
 rule days_remaining_at_arrival: (arrival_date...expiry_date) as day
 rule meets_shelf_requirement: days_remaining_at_arrival >= min_remaining_days
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    let resp = run(&engine, "shelf_life", &[]);
+"#;
+    engine.load(("shelf_life.lemma", code)).unwrap();
+    let resp = engine.evaluate("shelf_life", "2026", data! {}).unwrap();
 
     // expiry = 2025-06-01 + 90 day = 2025-08-30
     // QUIRK: date + duration displays as datetime with time component
-    let expiry = display(&resp, "expiry_date");
-    assert_eq!(expiry, "2025-08-30T00:00:00Z", "production + 90 day");
+    let expiry = resp["expiry_date"].format().unwrap();
+    assert_eq!(expiry, "2025-08-30", "production + 90 day");
 
     // arrival = 2025-06-01 + 3 day = 2025-06-04
-    let arrival = display(&resp, "arrival_date");
-    assert_eq!(arrival, "2025-06-04T00:00:00Z", "production + 3 day");
+    let arrival = resp["arrival_date"].format().unwrap();
+    assert_eq!(arrival, "2025-06-04", "production + 3 day");
 
     // remaining = (2025-06-04...2025-08-30) as day = 87 day
-    let remaining = display(&resp, "days_remaining_at_arrival");
+    let remaining = resp["days_remaining_at_arrival"].format().unwrap();
     assert_eq!(
         remaining, "87 day",
         "87 day shelf life remaining at arrival"
     );
 
-    let meets = display(&resp, "meets_shelf_requirement");
+    let meets = resp["meets_shelf_requirement"].format().unwrap();
     assert_eq!(meets, "true", "87 >= 60 day remaining");
-}
 }
 
 // ===========================================================================
@@ -306,14 +194,10 @@ rule meets_shelf_requirement: days_remaining_at_arrival >= min_remaining_days
 // Exercises: weight-based unless tiers, percentage surcharge, mass units
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn freight_cost_weight_tiers() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("freight.lemma"),
-            r#"
+    let code = r#"
 spec freight
 uses lemma std
 
@@ -333,53 +217,27 @@ rule refrigeration_surcharge: 0%
 
 rule surcharge_amount: base_freight * refrigeration_surcharge
 rule total_freight: base_freight + surcharge_amount
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    // 750kg non-refrigerated: rate = 6, freight = 7.5 * 6 = 45
-    let resp = run(
-        &engine,
-        "freight",
-        &[
-            ("shipment_weight", "750 kilogram"),
-            ("is_refrigerated", "false"),
-        ],
-    );
-    let rate = display(&resp, "rate_per_100kg");
+"#;
+    engine.load(("freight.lemma", code)).unwrap();
+    let resp = engine.evaluate("freight","2026",data!{"shipment_weight":lemma_engine::InputValue::Amount(750.into(),"kilogram".into()),"is_refrigerated":false}).unwrap();
+    let rate = resp["rate_per_100kg"].format().unwrap();
     assert_eq!(rate, "6", "750kg falls in 500-2000 tier");
-    let base = display(&resp, "base_freight");
+    let base = resp["base_freight"].format().unwrap();
     assert_eq!(base, "45", "750/100 * 6 = 45");
-    let total = display(&resp, "total_freight");
+    let total = resp["total_freight"].format().unwrap();
     assert_eq!(total, "45", "no refrigeration surcharge");
 
     // 750kg refrigerated: 45 + 45*0.4 = 63
-    let resp = run(
-        &engine,
-        "freight",
-        &[
-            ("shipment_weight", "750 kilogram"),
-            ("is_refrigerated", "true"),
-        ],
-    );
-    let total = display(&resp, "total_freight");
+    let resp = engine.evaluate("freight","2026",data!{"shipment_weight":lemma_engine::InputValue::Amount(750.into(),"kilogram".into()),"is_refrigerated":true}).unwrap();
+    let total = resp["total_freight"].format().unwrap();
     assert_eq!(total, "63", "45 + 45*40% = 63");
 
     // 300kg: rate = 8, freight = 3 * 8 = 24
-    let resp = run(
-        &engine,
-        "freight",
-        &[
-            ("shipment_weight", "300 kilogram"),
-            ("is_refrigerated", "false"),
-        ],
-    );
-    let rate = display(&resp, "rate_per_100kg");
+    let resp = engine.evaluate("freight","2026",data!{"shipment_weight":lemma_engine::InputValue::Amount(300.into(),"kilogram".into()),"is_refrigerated":false}).unwrap();
+    let rate = resp["rate_per_100kg"].format().unwrap();
     assert_eq!(rate, "8", "300kg is under 500 tier");
-    let base = display(&resp, "base_freight");
+    let base = resp["base_freight"].format().unwrap();
     assert_eq!(base, "24", "300/100 * 8 = 24");
-}
 }
 
 // ===========================================================================
@@ -394,14 +252,10 @@ rule total_freight: base_freight + surcharge_amount
 //            percentage discount, boolean eligibility
 // ===========================================================================
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn volume_discount_and_moq() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("wholesale.lemma"),
-            r#"
+    let code = r#"
 spec wholesale_order
 
 data unit_price: 2.40
@@ -423,39 +277,42 @@ rule order_value: effective_price * order_measure
 rule free_shipping: order_value >= 2000
 rule shipping_cost: 35
   unless free_shipping then 0
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("wholesale.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate("wholesale_order", "2026", data! {"order_measure":750})
         .unwrap();
-
-    // Order 750 units: discount = 12%, effective = 2.40 * 0.88 = 2.112
-    // order_value = 2.112 * 750 = 1584
-    let resp = run(&engine, "wholesale_order", &[("order_measure", "750")]);
-    let disc = display(&resp, "volume_discount");
+    let disc = resp["volume_discount"].format().unwrap();
     assert_eq!(disc, "12%", "750 units → 12% discount");
-    let ep = display(&resp, "effective_price");
+    let ep = resp["effective_price"].format().unwrap();
     assert_eq!(ep, "2.112", "2.40 - 12% = 2.112");
-    let ov = display(&resp, "order_value");
+    let ov = resp["order_value"].format().unwrap();
     assert_eq!(ov, "1584", "2.112 * 750 = 1584");
-    let fs = display(&resp, "free_shipping");
+    let fs = resp["free_shipping"].format().unwrap();
     assert_eq!(fs, "false", "1584 < 2000 → no free shipping");
 
     // Order 1200 units: discount = 18%, effective = 2.40 * 0.82 = 1.968
     // order_value = 1200 * 1.968 = 2361.6
-    let resp = run(&engine, "wholesale_order", &[("order_measure", "1200")]);
-    let disc = display(&resp, "volume_discount");
+    let resp = engine
+        .evaluate("wholesale_order", "2026", data! {"order_measure":1200})
+        .unwrap();
+    let disc = resp["volume_discount"].format().unwrap();
     assert_eq!(disc, "18%", "1200 → 18%");
-    let ov = display(&resp, "order_value");
+    let ov = resp["order_value"].format().unwrap();
     assert_eq!(ov, "2361.6", "1200 * 1.968 = 2361.6");
-    let fs = display(&resp, "free_shipping");
+    let fs = resp["free_shipping"].format().unwrap();
     assert_eq!(fs, "true", "2361.6 >= 2000 → free shipping");
-    let sc = display(&resp, "shipping_cost");
+    let sc = resp["shipping_cost"].format().unwrap();
     assert_eq!(sc, "0", "free shipping → 0");
 
     // Below MOQ: 30 units → veto
-    let resp = run(&engine, "wholesale_order", &[("order_measure", "30")]);
-    assert!(vetoed(&resp, "measure_check"), "30 < 50 MOQ should veto");
-}
+    let resp = engine
+        .evaluate("wholesale_order", "2026", data! {"order_measure":30})
+        .unwrap();
+    assert!(
+        resp["measure_check"].value().is_none(),
+        "30 < 50 MOQ should veto"
+    );
 }
 
 // ===========================================================================
@@ -468,14 +325,10 @@ rule shipping_cost: 35
 //            as-conversion between units, percentage markup
 // ===========================================================================
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn multi_currency_pricing() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("currency.lemma"),
-            r#"
+    let code = r#"
 spec currency_pricing
 
 data money: measure
@@ -494,35 +347,39 @@ rule us_markup_amount: price_usd * us_markup
 rule uk_markup_amount: price_gbp * uk_markup
 rule us_retail: price_usd + us_markup_amount
 rule uk_retail: price_gbp + uk_markup_amount
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("currency.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate("currency_pricing", "2026", data! {})
         .unwrap();
-
-    let resp = run(&engine, "currency_pricing", &[]);
 
     // EUR → USD: 24.50 / 0.91 = 26.923...  (eur=1.00, usd=0.91 → 1 eur = 1/0.91 usd)
     // Actually: the unit factor for usd is 0.91 relative to eur=1.00
     // So 24.50 eur in canonical = 24.50. Converting to usd: 24.50 / 0.91 = 26.92...
-    display(&resp, "price_usd");
+    resp["price_usd"].format().unwrap();
     // Let's just check it's not vetoed and has a value
-    assert!(!vetoed(&resp, "price_usd"), "USD conversion should work");
+    assert!(
+        resp["price_usd"].value().is_some(),
+        "USD conversion should work"
+    );
 
     // EUR → GBP: 24.50 / 1.17 = 20.94...
-    display(&resp, "price_gbp");
-    assert!(!vetoed(&resp, "price_gbp"), "GBP conversion should work");
+    resp["price_gbp"].format().unwrap();
+    assert!(
+        resp["price_gbp"].value().is_some(),
+        "GBP conversion should work"
+    );
 
     // US retail = usd_price + 8%
     assert!(
-        !vetoed(&resp, "us_retail"),
+        resp["us_retail"].value().is_some(),
         "US retail price should compute"
     );
     // UK retail = gbp_price + 5%
     assert!(
-        !vetoed(&resp, "uk_retail"),
+        resp["uk_retail"].value().is_some(),
         "UK retail price should compute"
     );
-}
 }
 
 // ===========================================================================
@@ -534,14 +391,10 @@ rule uk_retail: price_gbp + uk_markup_amount
 // Exercises: uses, with, qualified references, ceil for rounding up batches
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn production_planning_cross_spec() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("production.lemma"),
-            r#"
+    let code = r#"
 spec recipe
 
 data yield_per_batch: 500
@@ -559,30 +412,28 @@ data customer_order_quantity: number -> minimum 1
 rule batches_needed: customer_order_quantity / r.net_yield -> ceil
 rule total_production: batches_needed * r.yield_per_batch
 rule expected_waste: total_production * r.reject_rate
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("production.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate(
+            "production_order",
+            "2026",
+            data! {"customer_order_quantity":1200},
+        )
         .unwrap();
-
-    let resp = run(
-        &engine,
-        "production_order",
-        &[("customer_order_quantity", "1200")],
-    );
 
     // net_yield = 500 - 3% = 485
     // batches = ceil(1200 / 485) = ceil(2.474...) = 3
-    let batches = display(&resp, "batches_needed");
+    let batches = resp["batches_needed"].format().unwrap();
     assert_eq!(batches, "3", "need 3 batches for 1200 units");
 
     // total_production = 3 * 500 = 1500
-    let total = display(&resp, "total_production");
+    let total = resp["total_production"].format().unwrap();
     assert_eq!(total, "1500", "3 batches × 500 = 1500");
 
     // expected_waste = 1500 * 3% = 45
-    let waste = display(&resp, "expected_waste");
+    let waste = resp["expected_waste"].format().unwrap();
     assert_eq!(waste, "45", "3% of 1500 = 45 wasted");
-}
 }
 
 // ===========================================================================
@@ -595,14 +446,10 @@ rule expected_waste: total_production * r.reject_rate
 //            dimensional consistency
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn compound_unit_cost_per_kg() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("cost_per_weight.lemma"),
-            r#"
+    let code = r#"
 spec cost_per_weight
 uses lemma std
 
@@ -616,17 +463,13 @@ data shipment_weight: 340 kilogram
 data rate: cost_rate -> suggest 1.85 eur_per_kg
 
 rule total_cost: (rate * shipment_weight) as eur
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    let resp = run(&engine, "cost_per_weight", &[("rate", "1.85 eur_per_kg")]);
+"#;
+    engine.load(("cost_per_weight.lemma", code)).unwrap();
+    let resp = engine.evaluate("cost_per_weight","2026",data!{"rate":lemma_engine::InputValue::Amount(rust_decimal::Decimal::from_str_exact("1.85").unwrap(),"eur_per_kg".into())}).unwrap();
 
     // 1.85 eur/kg * 340 kg = 629 eur
-    let cost = display(&resp, "total_cost");
+    let cost = resp["total_cost"].format().unwrap();
     assert_eq!(cost, "629 eur", "1.85 * 340 = 629 eur");
-}
 }
 
 // ===========================================================================
@@ -638,14 +481,10 @@ rule total_cost: (rate * shipment_weight) as eur
 // Exercises: ratio calculation, mass conversion, threshold comparison
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn nutritional_density() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("nutrition.lemma"),
-            r#"
+    let code = r#"
 spec nutrition
 uses lemma std
 
@@ -655,25 +494,21 @@ data batch_weight: 2 kilogram
 rule sugar_fraction: (sugar_per_batch as kilogram as number) / (batch_weight as kilogram as number)
 rule sugar_per_100g: sugar_fraction * 100
 rule high_sugar_label: sugar_per_100g > 22.5
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    let resp = run(&engine, "nutrition", &[]);
+"#;
+    engine.load(("nutrition.lemma", code)).unwrap();
+    let resp = engine.evaluate("nutrition", "2026", data! {}).unwrap();
 
     // sugar_fraction = 0.45 / 2 = 0.225
-    let frac = display(&resp, "sugar_fraction");
+    let frac = resp["sugar_fraction"].format().unwrap();
     assert_eq!(frac, "0.225", "450g / 2kg = 0.225");
 
     // per 100g = 0.225 * 100 = 22.5
-    let per100 = display(&resp, "sugar_per_100g");
+    let per100 = resp["sugar_per_100g"].format().unwrap();
     assert_eq!(per100, "22.5", "22.5g sugar per 100g");
 
     // 22.5 > 22.5 is false (not strictly greater)
-    let label = display(&resp, "high_sugar_label");
+    let label = resp["high_sugar_label"].format().unwrap();
     assert_eq!(label, "false", "22.5 is not > 22.5");
-}
 }
 
 // ===========================================================================
@@ -685,12 +520,10 @@ rule high_sugar_label: sugar_per_100g > 22.5
 // Exercises: min of two constraints (weight vs count), multiplication chain
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn pallet_loading() {
     let mut engine = Engine::new();
-    engine
-        .load([(src("pallet_truck.lemma"), r#"
+    let code = r#"
 spec pallet_truck
 uses lemma std
 
@@ -709,35 +542,33 @@ rule boxes_per_pallet: boxes_by_count
 
 rule boxes_per_truck: boxes_per_pallet * pallets_per_truck
 rule weight_per_truck: boxes_per_truck * (box_weight as kilogram as number)
-"#.to_string())])
-        .unwrap();
-
-    let resp = run(&engine, "pallet_truck", &[]);
+"#;
+    engine.load(("pallet_truck.lemma", code)).unwrap();
+    let resp = engine.evaluate("pallet_truck", "2026", data! {}).unwrap();
 
     // boxes_by_weight = floor(500 / 18) = floor(27.77) = 27
-    let bw = display(&resp, "boxes_by_weight");
+    let bw = resp["boxes_by_weight"].format().unwrap();
     assert_eq!(bw, "27", "500kg / 18kg = 27 boxes by weight");
 
     // boxes_by_count = 24
     // weight_is_limiting = 27 < 24 = false (count is more limiting!)
-    let limiting = display(&resp, "weight_is_limiting");
+    let limiting = resp["weight_is_limiting"].format().unwrap();
     assert_eq!(
         limiting, "false",
         "count limit (24) is tighter than weight (27)"
     );
 
     // boxes_per_pallet = 24 (count wins since weight allows 27)
-    let bpp = display(&resp, "boxes_per_pallet");
+    let bpp = resp["boxes_per_pallet"].format().unwrap();
     assert_eq!(bpp, "24", "24 boxes per pallet (count-limited)");
 
     // boxes_per_truck = 24 * 26 = 624
-    let bpt = display(&resp, "boxes_per_truck");
+    let bpt = resp["boxes_per_truck"].format().unwrap();
     assert_eq!(bpt, "624", "24 * 26 = 624 boxes per truck");
 
     // weight = 624 * 18 = 11232
-    let wpt = display(&resp, "weight_per_truck");
+    let wpt = resp["weight_per_truck"].format().unwrap();
     assert_eq!(wpt, "11232", "624 * 18 = 11232 kg per truck");
-}
 }
 
 // ===========================================================================
@@ -749,14 +580,10 @@ rule weight_per_truck: boxes_per_truck * (box_weight as kilogram as number)
 // Exercises: temporal spec versions, effective date resolution
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn seasonal_pricing() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("seasonal.lemma"),
-            r#"
+    let code = r#"
 spec ingredient_prices
 
 data cream_price: 3.20
@@ -785,25 +612,24 @@ rule cream_per_serving: prices.cream_cost / 4
 rule berry_per_serving: prices.berry_cost / 8
 rule dessert_cost: cream_per_serving + berry_per_serving
 rule menu_line_total: dessert_cost * servings
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("seasonal.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate("summer_menu", "2025-03-15", data! {"servings":100})
         .unwrap();
-
-    // Winter pricing (before June)
-    let resp = evaluate_at(&engine, "summer_menu", &[("servings", "100")], "2025-03-15");
-    let cream = display(&resp, "cream_per_serving");
+    let cream = resp["cream_per_serving"].format().unwrap();
     assert_eq!(cream, "0.8", "winter cream: 3.20 / 4 = 0.80");
-    let berry = display(&resp, "berry_per_serving");
+    let berry = resp["berry_per_serving"].format().unwrap();
     assert_eq!(berry, "1.0625", "winter berry: 8.50 / 8 = 1.0625");
 
     // Summer pricing (after June 1)
-    let resp = evaluate_at(&engine, "summer_menu", &[("servings", "100")], "2025-07-15");
-    let cream = display(&resp, "cream_per_serving");
+    let resp = engine
+        .evaluate("summer_menu", "2025-07-15", data! {"servings":100})
+        .unwrap();
+    let cream = resp["cream_per_serving"].format().unwrap();
     assert_eq!(cream, "0.92", "summer cream: 3.68 / 4 = 0.92");
-    let berry = display(&resp, "berry_per_serving");
+    let berry = resp["berry_per_serving"].format().unwrap();
     assert_eq!(berry, "1.32875", "summer berry: 10.63 / 8 = 1.32875");
-}
 }
 
 // ===========================================================================
@@ -816,14 +642,10 @@ rule menu_line_total: dessert_cost * servings
 // Exercises: time range, span as hour, duration comparison
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn temperature_danger_zone_hold_time() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("food_safety.lemma"),
-            r#"
+    let code = r#"
 spec food_safety
 uses lemma std
 
@@ -834,23 +656,19 @@ data max_hold_time: 2 hour
 rule time_in_zone: (danger_zone_entry...danger_zone_exit) as hour
 rule hold_exceeded: time_in_zone > max_hold_time
 rule is_safe: not hold_exceeded
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    let resp = run(&engine, "food_safety", &[]);
+"#;
+    engine.load(("food_safety.lemma", code)).unwrap();
+    let resp = engine.evaluate("food_safety", "2026", data! {}).unwrap();
 
     // 14:30 to 16:15 = 1h45m = 1.75 hour (signature hour → display uses hour)
-    let tiz = display(&resp, "time_in_zone");
+    let tiz = resp["time_in_zone"].format().unwrap();
     assert_eq!(tiz, "1.75 hour", "14:30 to 16:15 = 1.75h");
 
-    let exceeded = display(&resp, "hold_exceeded");
+    let exceeded = resp["hold_exceeded"].format().unwrap();
     assert_eq!(exceeded, "false", "1.75h < 2h → not exceeded");
 
-    let safe = display(&resp, "is_safe");
+    let safe = resp["is_safe"].format().unwrap();
     assert_eq!(safe, "true", "product is safe");
-}
 }
 
 // ===========================================================================
@@ -862,14 +680,10 @@ rule is_safe: not hold_exceeded
 //            real costing pipeline
 // ===========================================================================
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn full_order_pipeline() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("order_pipeline.lemma"),
-            r#"
+    let code = r#"
 spec batch_recipe
 
 data ingredient_cost: 12.50
@@ -894,25 +708,23 @@ rule gross_profit: order_revenue - production_cost
 rule actual_margin: gross_profit / order_revenue
 rule margin_pct: actual_margin as percent
 rule margin_check: margin_pct >= target_margin
-"#
-            .to_string(),
-        )])
+"#;
+    engine.load(("order_pipeline.lemma", code)).unwrap();
+    let resp = engine
+        .evaluate("sales_order", "2026", data! {"order_quantity":500})
         .unwrap();
 
-    let resp = run(&engine, "sales_order", &[("order_quantity", "500")]);
-
     // unit_cost = (12.50 + 8.00) / 200 = 20.50 / 200 = 0.1025
-    display(&resp, "unit_sell_price");
+    resp["unit_sell_price"].format().unwrap();
     // unit_sell_price = 0.1025 / (1 - 0.35) = 0.1025 / 0.65 ≈ 0.15769...
-    assert!(!vetoed(&resp, "unit_sell_price"));
+    assert!(resp["unit_sell_price"].value().is_some());
 
     // production_cost = 0.1025 * 500 = 51.25
-    let pc = display(&resp, "production_cost");
+    let pc = resp["production_cost"].format().unwrap();
     assert_eq!(pc, "51.25", "500 units at 0.1025 = 51.25");
 
-    let margin_ok = display(&resp, "margin_check");
+    let margin_ok = resp["margin_check"].format().unwrap();
     assert_eq!(margin_ok, "true", "margin should meet target");
-}
 }
 
 // ===========================================================================
@@ -924,14 +736,10 @@ rule margin_check: margin_pct >= target_margin
 // Exercises: multi-condition veto, veto propagation through pipeline
 // ===========================================================================
 
-unavailable! { "Veto status and formatted veto reasons";
 #[test]
 fn allergen_compliance_veto() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("allergen.lemma"),
-            r#"
+    let code = r#"
 spec allergen_check
 
 data destination: text
@@ -952,47 +760,17 @@ rule can_ship: allergen_a_clearance and allergen_b_clearance
 
 rule shipment_status: "Cleared for export"
   unless can_ship is veto then "BLOCKED"
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    // Allergen A product to Japan → veto
-    let resp = run(
-        &engine,
-        "allergen_check",
-        &[
-            ("destination", "JP"),
-            ("contains_allergen_a", "true"),
-            ("contains_allergen_b", "false"),
-        ],
+"#;
+    engine.load(("allergen.lemma", code)).unwrap();
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("allergen_check", "2026")
+    else {
+        panic!("expected a planning diagnostic")
+    };
+    assert_eq!(&code[at.start..at.end], "can_ship");
+    assert_eq!(
+        message,
+        "state the condition that prevents the value and guard the read with unless"
     );
-    assert!(
-        vetoed(&resp, "allergen_a_clearance"),
-        "allergen A to JP should veto"
-    );
-    assert!(
-        vetoed(&resp, "can_ship"),
-        "veto should propagate to can_ship"
-    );
-
-    // Allergen A product to EU → fine
-    let resp = run(
-        &engine,
-        "allergen_check",
-        &[
-            ("destination", "EU"),
-            ("contains_allergen_a", "true"),
-            ("contains_allergen_b", "false"),
-        ],
-    );
-    assert!(
-        !vetoed(&resp, "allergen_a_clearance"),
-        "allergen A to EU is fine"
-    );
-    let status = display(&resp, "shipment_status");
-    assert_eq!(status, "Cleared for export");
-}
 }
 
 // ===========================================================================
@@ -1004,14 +782,10 @@ rule shipment_status: "Cleared for export"
 // Exercises: multi-step unit conversion within mass family
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn mass_conversion_chain() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("warehouse.lemma"),
-            r#"
+    let code = r#"
 spec warehouse
 uses lemma std
 
@@ -1028,44 +802,36 @@ rule total_tonnes: total_kg / 1000
 rule warehouse_capacity_tonnes: 50
 rule utilization: total_tonnes / warehouse_capacity_tonnes
 rule is_near_capacity: utilization > 0.8
-"#
-            .to_string(),
-        )])
-        .unwrap();
-
-    let resp = run(&engine, "warehouse", &[]);
+"#;
+    engine.load(("warehouse.lemma", code)).unwrap();
+    let resp = engine.evaluate("warehouse", "2026", data! {}).unwrap();
 
     // delivery_a = 2500 kg
     // delivery_b = 750000g = 750 kg
     // delivery_c = 1.8 tonne = 1800 kg
     // total = 2500 + 750 + 1800 = 5050 kg
-    let total = display(&resp, "total_kg");
+    let total = resp["total_kg"].format().unwrap();
     assert_eq!(total, "5050", "2500 + 750 + 1800 = 5050 kg");
 
-    let tonne = display(&resp, "total_tonnes");
+    let tonne = resp["total_tonnes"].format().unwrap();
     assert_eq!(tonne, "5.05", "5050 / 1000 = 5.05 tonne");
 
     // utilization = 5.05 / 50 = 0.101
-    let util = display(&resp, "utilization");
+    let util = resp["utilization"].format().unwrap();
     assert_eq!(util, "0.101", "5.05 / 50 = 0.101");
 
-    let near_cap = display(&resp, "is_near_capacity");
+    let near_cap = resp["is_near_capacity"].format().unwrap();
     assert_eq!(near_cap, "false", "10.1% utilization is not near capacity");
-}
 }
 
 // ===========================================================================
 // Display uses measure signature when it names a single declared unit
 // ===========================================================================
 
-unavailable! { "Formatted rule result strings";
 #[test]
 fn display_uses_signature_unit_after_as_cast() {
     let mut engine = Engine::new();
-    engine
-        .load([(
-            src("mass_convert.lemma"),
-            r#"
+    let code = r#"
 spec mass_convert
 uses lemma std
 
@@ -1073,30 +839,20 @@ data sugar: 800 gram
 
 rule sugar_kg: sugar as kilogram
 rule sugar_chain: sugar as kilogram as number
-"#
-            .to_string(),
-        )])
-        .unwrap();
+"#;
+    engine.load(("mass_convert.lemma", code)).unwrap();
+    let resp = engine.evaluate("mass_convert", "2026", data! {}).unwrap();
 
-    let resp = run(&engine, "mass_convert", &[]);
-
-    let d = display(&resp, "sugar_kg");
+    let d = resp["sugar_kg"].format().unwrap();
     assert_eq!(
         d, "0.8 kilogram",
         "as kilogram → signature kilogram → display"
     );
 
-    let kg = quantity_unit(&resp, "sugar_kg", "kilogram");
-    assert_eq!(
-        kg,
-        Decimal::from_str("0.8").expect("0.8"),
-        "measure map still has all units"
+    assert!(
+        lemma_engine::Value::Number(resp["sugar_kg"].amount_in("kilogram").unwrap())
+            == rust_decimal::Decimal::new(8, 1)
     );
-
-    let n = display(&resp, "sugar_chain");
+    let n = resp["sugar_chain"].format().unwrap();
     assert_eq!(n, "0.8", "as kilogram as number = 0.8");
-}
-}
-unavailable! { fixtures;
-fn main() {}
 }

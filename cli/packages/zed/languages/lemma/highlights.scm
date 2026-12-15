@@ -2,7 +2,7 @@
 ; Keywords are case-insensitive (engine lexer: eq_ignore_ascii_case), so
 ; identifiers are classified with (?i) regexes. Keep the word lists in sync
 ; with COMPLETION_KEYWORD_LABELS and TypeConstraintCommand (drift test:
-; engine-old/lsp/src/zed_drift.rs).
+; engine/packages/bindings/lsp/src/zed_drift.rs).
 
 (identifier) @variable
 

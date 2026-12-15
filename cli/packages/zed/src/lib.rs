@@ -1,7 +1,7 @@
 //! Zed extension for Lemma: resolves the `lemma` binary and starts `lemma lsp` over stdio.
 //!
 //! Lookup order mirrors `resolveServerCommand` in the VS Code extension
-//! (`engine-old/lsp/editors/vscode/src/extension.ts`):
+//! (`cli/packages/vscode/src/extension.ts`):
 //! 1. `lsp.lemma.binary.path` from Zed settings (with `arguments` / `env` if set)
 //! 2. `<worktree>/target/release/lemma`, then `target/debug/lemma`, preferring the
 //!    binary whose `--version` matches this extension's version

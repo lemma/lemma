@@ -1,6 +1,6 @@
 # RFC-002. Selection domains for spec families
 
-**Selection contract.** [SUGAR §7](SUGAR.md#7-temporal-versions) defines the settled selection rules. The [roadmap](ROADMAP.md#temporal-conformance-tests) records the required behaviour.
+**Selection contract.** [SUGAR §7](SUGAR.md#7-temporal-versions) defines the selection rules. The [roadmap](ROADMAP.md#temporal-conformance-tests) records the required behaviour.
 
 ## 1. Decision
 
@@ -75,11 +75,11 @@ Use the existing IR and Core operations. The proposed implementation has three p
 2. Start from the consuming expression. Follow actual reads from the requested result, including only the members that expression demands. Core's [explanation](../src/core/eval/machine.rs) exposes the places reached through those reads under [ExplainLaw](../verification/lean/Specification/Ir/Answers.lean). A constant rule can introduce a version boundary even when it asks for no data. The `query` and `must` key sets alone cannot identify that case. Use the actual reads as a reference for testing the lowering.
 3. For each period, advance to the earliest change among the consulted selections that vary with the interval. Clip to the requested end and rediscover demand at the next start. Keep pin expressions and their dependencies distinct from the subtree selected by a fixed pin. Use the resulting rows in ordinary list expressions, including a consumer inside the compiled program.
 
-Demonstrate the full path with the [history conformance tests](ROADMAP.md#history-conformance-tests). Verify that the consumer can use the list during evaluation, that discovery advances within admitted bounds and that partial requests preserve the correct missing keys. Exercise a branch that becomes active only after a parent change. Ensure a missing condition never makes a merely possible dependency contribute a confirmed boundary.
+The [history conformance tests](ROADMAP.md#history-conformance-tests) check that the consumer can use the list during evaluation, that discovery advances within admitted bounds and that partial requests preserve the correct missing keys. Exercise a branch that becomes active only after a parent change. Ensure a missing condition never makes a merely possible dependency contribute a confirmed boundary.
 
 ### History row keys
 
-Prototype the period start as a stable key within the consuming calculation and instance path. Compare starts by instant, including equivalent fixed-offset spellings. Keep ordinary positional indexing inside the list. Validate the candidate against the [history tests](ROADMAP.md#history-conformance-tests) before fixing the external key format.
+Use the period start as a stable key within the consuming calculation and instance path. Compare starts by instant, including equivalent fixed-offset spellings. Keep ordinary positional indexing inside the list. The [history tests](ROADMAP.md#history-conformance-tests) check that inserting a boundary preserves the identities of later periods.
 
 Exercise insertion of an earlier boundary, two histories with the same start, a clipped interval and a split or removed period. Verify that surviving periods keep their inputs. Never transfer an input by position or copy it to a newly discovered period. If a missing condition prevents establishing the period, preserve its `present` requirement and defer the unresolved mapping.
 
@@ -91,7 +91,7 @@ The existing [application and projection rules](../verification/lean/Specificati
 
 ## 7. Conformance and future proofs
 
-Test these properties during implementation. Formalising the source semantics and translation in Lean is deferred under the [roadmap](ROADMAP.md). The eventual proof obligations are
+The [roadmap](ROADMAP.md) separates translation from Core verification. The compiler proof obligations are
 
 1. Domain operations preserve membership and narrowing retains every reachable definition.
 2. Selection and transitive composition agree with the source semantics under each binding, including pins and shared inputs.

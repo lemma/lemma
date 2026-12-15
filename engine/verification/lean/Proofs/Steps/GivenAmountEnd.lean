@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenAmountState
 
-/-! Package F2-C2: the end of `amount_sizes`, after the outcomes of the sizes: the strict operator,
+/-! The end of `amount_sizes`, after the outcomes of the sizes: the strict operator,
 the dimension of the factors, the sizes and the supplied amount. -/
 
 @[expose] public section

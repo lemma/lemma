@@ -4,7 +4,7 @@ public import Proofs.Steps.ListsOperand
 public import Proofs.Steps.PureGets
 public import Proofs.Steps.ListsBKeep
 
-/-! Package S3 part B: the loop `element_reads` of `engine/src/core/eval/steps_lists.rs`: the elements of a
+/-! The loop `element_reads` of `engine/src/core/eval/steps_lists.rs`: the elements of a
 list with the outcomes at the places of an expression in their frames, in order, up to the first
 place that the memo has no outcome of (Lean `elementPlaces` and `Gets`). The heap is unchanged while
 the places have an outcome (the frame of an element that the memo has is in the heap, so interning

@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.TypesSame3
 public import Proofs.Plan.TypesBuiltin
 
-/-! Package PT-T: the clones of `engine/src/core/plan/types.rs` return their argument
+/-! The clones of `engine/src/core/plan/types.rs` return their argument
 (`TypesCloneElem`, `TypesCloneTy`, `TypesCloneKeyParts`), and `single`. -/
 
 @[expose] public section

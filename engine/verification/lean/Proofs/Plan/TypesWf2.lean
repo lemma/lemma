@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesWf1
 
-/-! Package PT-T: `meas_wf` is `Meas.WF`. -/
+/-! `meas_wf` is `Meas.WF`. -/
 
 @[expose] public section
 

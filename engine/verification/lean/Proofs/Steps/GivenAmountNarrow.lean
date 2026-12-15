@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenAmountLoops
 
-/-! Package F2-C2: `narrow_dimension` of a dimension in `i128` whose exponents fit an `i64`. -/
+/-! `narrow_dimension` of a dimension in `i128` whose exponents fit an `i64`. -/
 
 @[expose] public section
 

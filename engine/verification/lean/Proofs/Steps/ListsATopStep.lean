@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsATop
 
-/-! Package S3 (part A): `StepRefines.top`, the rule of `top`: both operands are read (`gather`), then
+/-! `StepRefines.top`, the rule of `top`: both operands are read (`gather`), then
 `top_out`. -/
 
 @[expose] public section

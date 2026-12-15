@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.ListsCIter
 public import Proofs.Steps.ListsBReads
 
-/-! Package S3 (part C): the loop of `find` (`step_find_loop0`) is `findScan` of the memo of the
+/-! The loop of `find` (`step_find_loop0`) is `findScan` of the memo of the
 entries: it gives the places read and the outcome, or the first place that the memo has none of,
 and when `findScan` is stuck (a condition that is a value and no boolean) the loop panics. The heap
 is not changed by an element whose condition the memo has. -/

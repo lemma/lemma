@@ -4,7 +4,7 @@ public import Proofs.QueryOutcomeReach
 public import Proofs.Steps.PinnedTyped
 public import Proofs.ReadsSupExists
 
-/-! Part OE of goal 5, run 4a: **`WorldProgress` and `StepCompletes` are false as stated.**
+/-! **`WorldProgress` and `StepCompletes` are false as stated.**
 
 A place that may still change may have any rigid value (`MayOut.opened`, `free`, `split`,
 `unknown`, `pickFree`, `changing`), also one of another type than its expression's. A strict
@@ -31,9 +31,7 @@ So for a program with a member `x: given` of a number type and a member `r: x + 
 reached (the place of an entry of `total`) `WorldProgress` fails. Not checked in Lean: that some
 `Setup c A L` has such a program and an entry at that place.
 
-Run 6 removed both statements from `QueryOutcomeReach.lean` (replaced by `StepThrough`, which keeps
-no prefix outcome, and the typed progress of `QueryOutcomeProgress.lean`); they are stated here, as
-they were, for the counterexample. -/
+`StepThrough` keeps no prefix outcome. The typed progress result is in `QueryOutcomeProgress.lean`. -/
 
 @[expose] public section
 
@@ -43,9 +41,9 @@ open Classical QueryDepthW.TS QueryDepthW.Family
 
 variable {w : World} {A : Annotations}
 
-/-! ## The two statements refuted (run 3's, removed from `QueryOutcomeReach.lean` in run 6) -/
+/-! ## The two statements refuted -/
 
-/-- **Step completion at `π`** (run 3): every step of the rule of `π` (no unknown element, no list
+/-- **Step completion at `π`**: every step of the rule of `π` (no unknown element, no list
 operator whose list may change) whose reads before the position `k` have outcomes of the world in
 its memo completes: a rule step `AStep` over a memo of outcomes of the world (`Valid`) reads the
 same places up to and with the position `k`, with the same outcomes before it. -/
@@ -56,7 +54,7 @@ def StepCompletes (w : World) (π : Place) : Prop :=
     ∃ (M' : Memo) (rs' : List Place) (o' : Outcome), AStep w M' π rs' o' ∧ Valid w M' rs' ∧
       rs'.take (k + 1) = rs.take (k + 1) ∧ ∀ j < k, ∀ r, rs[j]? = some r → M' r = M r
 
-/-- **World progress** (run 3): at a reached place that is no unknown element and no list operator
+/-- **World progress**: at a reached place that is no unknown element and no list operator
 whose list may change, and whose possible reads after outcomes of the world (`ReadsAfter`) have
 outcomes, the rule has a step, and every step prefix over outcomes of the world completes to a step
 over outcomes of the world that reads the same places up to and with the position `k`, with the

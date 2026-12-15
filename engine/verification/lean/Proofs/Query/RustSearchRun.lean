@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustSearchLoop
 
-/-! Part C7a of goal 5: `search` of `astep.rs` as a whole, over the tree of `LoopEnv.K`.
+/-! `search` of `astep.rs` as a whole, over the tree of `LoopEnv.K`.
 
 `search_spec`: the memo of the fixed entries is made (`search_loop0_spec`), the loop visits every
 leaf (`search_loop1_spec`), and then:

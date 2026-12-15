@@ -3,7 +3,7 @@ module
 public import Specification.Ir.Reports
 public import Proofs.Plan.TypingLeastNarrow
 
-/-! The scope of a body of a list operator, for the reports (package Q6). The binder of a body has
+/-! The scope of a body of a list operator, for the reports. The binder of a body has
 any element type `E` such that the operand is typed at `list E`; a body typed in the scope of a larger
 `E` is typed in the scope of a smaller one (`Typed.mono_binder`, `Ranked.mono_binder`), so that the
 scope of the least element type (`Typed.LeastElem`) is the one that decides. -/

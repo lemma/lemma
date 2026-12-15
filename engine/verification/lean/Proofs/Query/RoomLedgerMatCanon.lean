@@ -1,10 +1,10 @@
 module
 public import Proofs.Query.RoomCountCntRunFams
 
-/-! Part of goal 5 (route B), rd-run-27: **LCN's `MatCanon` from the world ledger's `FamInv`**.
+/-! **`MatCanon` from the world ledger's `FamInv`**.
 `MatOf` (RoomLedgerFams) carries the canonical index of the record a decided place copies
 (world.rs `materialize` copies the record of `canon[id]`, and `canonicalize` decided that id as
-its own canonical place), so `MatOf` is LCN's `MatOfC` and `MatCanon` follows from `FamInv` on
+its own canonical place), so `MatOf` is `MatOfC` and `MatCanon` follows from `FamInv` on
 places without duplicates (`famInv_matOf`). -/
 
 @[expose] public section

@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearchFold
 public import Proofs.Query.RustSearchChoices
 
-/-! Part C7a of goal 5 (the `search` loop): `Gathered::add` of `astep.rs`, a branch that gives an
+/-! `Gathered::add` of `astep.rs`, a branch that gives an
 outcome from the places it read: the rep joined with the outcome, the reads added each once in the
 order read (`readsAdd`), and `any` set. -/
 

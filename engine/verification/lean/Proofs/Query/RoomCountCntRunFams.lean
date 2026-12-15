@@ -3,11 +3,11 @@ public import Proofs.Query.RoomCountCntFamRec
 public import Proofs.Query.RoomCountCntReach
 public import Proofs.Query.RoomCountCntFamRen
 
-/-! Layer 9 of the room (route B), CNT: **the families of the run's records are reached from their
+/-! **The families of the run's records are reached from their
 places by `FamStep`s** (`reachRec_finRec`), so a record of the run at `π` has at most `fa` families
 of a count of `π` (`CntOK.fams`, `finRec_fams_le`).
 
-The Rust sets a record at two kinds of places (RD's `FamInv`, a field of the world ledger):
+The Rust sets a record at two kinds of places (`FamInv`, a field of the world ledger):
 - at a canonical place (`canon[i] = Some(i)`) the record `compute` built, whose families are the
   place or families of the records of finished places it reaches by one `FamStep` (`FamOk`);
 - at a decided place (`canon[i] = Some(c)`, `c ≠ i`) the record of a finished place `τc`,
@@ -16,7 +16,7 @@ The Rust sets a record at two kinds of places (RD's `FamInv`, a field of the wor
 The induction is on the measure `μ` of the place (a `FamStep` from a good place goes down,
 `famStep_ltH`). At a canonical place the families come by one step from places of lower `μ`. At a
 decided place the record copies the record of `τc`, and `τc` must be at a canonical index for that
-record to have its families by `FamOk`: that is `MatCanon` (named premise, RD's `MatOf` gains it).
+record to have its families by `FamOk`: that is `MatCanon` (named premise, `MatOf` gains it).
 The swaps keep `μ` and goodness (`μ_ren`, `goodP_ren`), so `τc` has the measure of the place, and
 `FamStep` survives them (`materialize_reach`). -/
 
@@ -86,7 +86,7 @@ def MatOfC (nodes : List ir.program.Node) (w : World) (W : eval.query.world.Worl
     FinRec nodes W heap ps τc a0 ∧ a = Ren.materialize ks a0 ∧
     ∃ (j : Nat) (cj : Usize), ps[j]? = some τc ∧ W.canon.val[j]? = some (some cj) ∧ cj.val = j
 
-/-- **Named premise for RD (`MatOf` gains it)**: the record of every finished decided place
+/-- **Premise of `MatOf`**: the record of every finished decided place
 (`canon[i] = Some(c)`, `c ≠ i`) is `materialize`d from the record of a finished place at a
 canonical index (world.rs `materialize` copies the record of `canon[id]`, which `canonicalize`
 decided as its own canonical place). -/

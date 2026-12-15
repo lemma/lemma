@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustSearchGather
 
-/-! Part C7a of goal 5 (proof plan 2.5, design B.2): the strict makers folded per operand
+/-! The strict makers folded per operand
 (`strict_fold` of `astep.rs`), the abstract side.
 
 The fold reads the sets of its operands (`operand_kind`): if one has no outcome the maker has none;

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldDemand
 
-/-! Part HK of goal 5: the premise `KidsSpec` of the world (`RustWorldDemand.lean`) holds, with the
+/-! The premise `KidsSpec` of the world (`RustWorldDemand.lean`) holds, with the
 bound `kidsG`. The cells that a cell holds (`kidsAt`) are kept by an extension of a well formed heap,
 for the ranges of its cells lie in their chunks (`kids_transfer`); so the cells held after a function
 that adds cells are those held before and those held by the new cells, which the specs of the

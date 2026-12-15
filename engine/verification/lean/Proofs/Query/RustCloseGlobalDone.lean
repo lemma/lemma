@@ -3,7 +3,7 @@ public import Proofs.Query.RustCloseCompose
 public import Proofs.Query.RustWorldGlobalExact
 public import Proofs.Query.RustWorldGlobalComplete
 
-/-! Part C10a of goal 5, run 5: **the canonical place of a global read is the place of its
+/-! **The canonical place of a global read is the place of its
 `Globals`** (`Done w T τ x`, the premise `hx` of `Asked.global`).
 
 A place `x` of a `Globals` is at the first root `R` of its class (its innermost root); a global read

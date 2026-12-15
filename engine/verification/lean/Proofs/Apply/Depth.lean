@@ -1,7 +1,7 @@
 module
 public import Proofs.TypeSound.Main5
 
-/-! Package R4: the binders in scope at a place of an answer are fewer than 2^32: a scope of an
+/-! The binders in scope at a place of an answer are fewer than 2^32: a scope of an
 occurrence has a binder for some of the expressions that enclose it, which are distinct expressions
 of the program, and the program has fewer than 2^32 of them (`Program.Counted`). -/
 

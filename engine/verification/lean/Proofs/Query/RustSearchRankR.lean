@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearchTree
 public import Proofs.Query.RustSearchRank
 
-/-! sl-run-7, decision B: **the search by its real tree**.
+/-! **The search by its real tree**.
 
 `RustSearchRank.lean` places a node of the search at its preorder position in the full tree of
 branching `B` and height `h` (`rankAux`, `treeSize B h` nodes). That is the measure of the loop, and

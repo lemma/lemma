@@ -3,8 +3,8 @@ module
 public import Proofs.Query.RustLists2LookTop
 public import Proofs.Query.RustAStepSpec
 
-/-! Part C8 of goal 5 (proof plan 2.5), run 2: the results of `lookup` of `astep/lists.rs` as
-`AStepSets` (RustAStepSpec.lean, part C7c), the general case with `S = StepOut` but at a `Top`
+/-! The results of `lookup` of `astep/lists.rs` as
+`AStepSets` (RustAStepSpec.lean), the general case with `S = StepOut` but at a `Top`
 table:
 
 - `lookup_empty_sets`: a place read with no outcome (`any_empty`): the empty result.

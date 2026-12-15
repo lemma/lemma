@@ -3,7 +3,7 @@ public import Proofs.Steps.WitnessTyped
 public import Proofs.Steps.StepLookupDistinct
 public import Proofs.QueryAbsStepKeys
 
-/-! Part S3 of proof plan q5 (`pinned_keyed`, for `StepSide.lookupRangeLast`): in a world of a plan
+/-! In a world of a plan
 (`Hyp`: the widening world and the accepting world), a table of a good place that may have no
 `present` source has keys with a range at most at their last part.
 

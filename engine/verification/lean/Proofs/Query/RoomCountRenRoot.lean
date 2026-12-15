@@ -4,7 +4,7 @@ public import Proofs.Query.RoomCountLegitMust
 public import Proofs.Query.RoomCountRho
 public import Proofs.Query.RoomCountRun
 
-/-! Layer 9 of the room (route B), REN, item 1: **the length of a root met.**
+/-! **The length of a root met.**
 
 A key at a site of `g` (`Site`) is made of applications and rows: each application goes to a
 definition of a smaller number (`Program.dnum`), each row adds a label and a position. So its parts

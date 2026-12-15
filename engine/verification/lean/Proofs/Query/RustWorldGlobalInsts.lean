@@ -4,7 +4,7 @@ public import Proofs.QueryRenameOpen
 public import Proofs.QueryDemandReached
 public import Proofs.QueryDemandWalk
 
-/-! Part C9d of goal 5: the canonical instances of a global walk (`global_walk`). Each is an
+/-! The canonical instances of a global walk (`global_walk`). Each is an
 instance that `AInstanceAt` reaches at a sited key whose roots are the first of the roots met with
 their keys (`CanonInst`); the canonical child of `canonical_child` is one (`childOut_canon`); and
 they are finitely many (`canonInsts_finite`), so a walk over distinct cells of them has at most

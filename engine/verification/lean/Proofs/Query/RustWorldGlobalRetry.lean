@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldGlobalUnit
 public import Proofs.Query.RustWorldEnsure8
 
-/-! Part C9d of goal 5: the loops that retry a walk of the world after `ensure` (`unit_reads`,
+/-! The loops that retry a walk of the world after `ensure` (`unit_reads`,
 `global_reads`, `instance_at`): a walk that gives `Err` names a place it demands that is not
 finished; `ensure` finishes it, so the places of a finite set of demands that are not finished
 (`unfinCount`) drop at every turn, and the walk gives `Ok` after at most as many turns as the set

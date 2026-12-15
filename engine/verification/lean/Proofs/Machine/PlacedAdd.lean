@@ -4,7 +4,7 @@ public import Proofs.Steps.ListsElement
 public import Proofs.Steps.ListsFrame
 public import Proofs.Steps.ListsOperand
 
-/-! Package M (the machine): the loops of `placed_from` that add places to the places found so far:
+/-! The loops of `placed_from` that add places to the places found so far:
 a list of places (`rule_places`, `add_value_places`), the parts of an expression in a frame, and the
 body of a list operator in the frame of each element of its list. -/
 

@@ -7,7 +7,7 @@ public import Proofs.Encode.IntakeReach
 public import Proofs.Encode.IntakeParts
 public import Proofs.Plan.OccRep
 
-/-! Package M (the machine): `placed_from`, the run from a place of the request and the places that
+/-! `placed_from`, the run from a place of the request and the places that
 it gives (`PlacedStep`): the places its rule reads, which the machine kept when it made the entry,
 and the parts of its expression in its frame (`rule_places`), the body of a list operator in the
 frame of each element of its list (`add_element_places`), and the places that its value gives and

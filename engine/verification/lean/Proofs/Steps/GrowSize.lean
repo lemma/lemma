@@ -4,7 +4,7 @@ public import Proofs.Steps.GrowWalk
 public import Proofs.Steps.GrowPrim
 public import Proofs.Apply.UnitCells
 
-/-! sl-run-16: the cells `size_places` (units.rs) adds, relative to the objects it interns: the size
+/-! The cells `size_places` (units.rs) adds, relative to the objects it interns: the size
 frame of each instance among the outcomes (`make_frame(j, None)`, `Instance.sizeFrame`), and nothing
 else. -/
 

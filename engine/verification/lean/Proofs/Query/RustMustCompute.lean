@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustMustFormSet
 public import Proofs.Query.RustMustParts
 
-/-! Part C10b of goal 5, run 2: **`Musts::compute`** (`machine.rs`): the rule of the form of a place
+/-! **`Musts::compute`** (`machine.rs`): the rule of the form of a place
 (`form_set`), joined with the sets of its strict parts (`strict_parts`, `union_of`): `mustRule`, or
 the canonical place (not computed) of a place it needs, with those of the other member places of a
 projection on `wanted`. The bound: `compB`. -/

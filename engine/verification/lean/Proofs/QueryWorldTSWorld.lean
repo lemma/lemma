@@ -2,7 +2,7 @@ module
 public import Proofs.QueryWorldTSStepList
 public import Proofs.QueryWorldTSStepRead
 
-/-! Part TS of the finite world (`sim_plan.md` section F): the rules of the world that are not those of
+/-! The rules of the world that are not those of
 `Step` keep the types, each given what the induction proves of its premises: the supplied rows at the
 position `0`, the members, elements and keys read on their own, the unknown element, the picks and the
 product of a list that may change, forcing, the elements of lists, the reads at the unknown element,

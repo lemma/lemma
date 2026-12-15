@@ -3,7 +3,7 @@ public import Proofs.Query.SupplySpace
 public import Proofs.Query.RoomLedgerWalkGlobMembers
 public import Proofs.Query.RoomLedgerWalkGlobCover
 
-/-! The room of the walks, route B, layer 5 (rw-run-4, job 2): **`World::global_children` in the
+/-! **`World::global_children` in the
 ledger** (`global_children_L`, the port of `global_children_spec`).
 
 `zero_to_one` interns the prefixes of the key of the instance with its positions `0` made `1`

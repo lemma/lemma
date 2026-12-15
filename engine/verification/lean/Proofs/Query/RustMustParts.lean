@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.OccParts
 public import Specification.Ir.Query
 
-/-! Part C10b of goal 5, run 1: **`strict_parts`** (`machine.rs`) gives the ids of the strict parts
+/-! **`strict_parts`** (`machine.rs`) gives the ids of the strict parts
 of the expression of a node (`Expr.strictParts`): `strictIds` of the node, each the node of the
 matching part (`strictIds_rep`). -/
 

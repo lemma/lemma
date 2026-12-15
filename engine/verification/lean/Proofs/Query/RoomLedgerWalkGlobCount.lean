@@ -4,14 +4,14 @@ public import Proofs.Query.RustWorldGlobalChildIn
 public import Proofs.TypeSound.P_ReadsSup
 public import Proofs.Query.RustWorldGlobalCount
 
-/-! The room of the walks, route B, layer 5 (rw-run-4, job 1): **the children of one canonical
+/-! **The children of one canonical
 instance of a global walk, counted.**
 
 `global_children` (world.rs) gives the children of a canonical instance `I` of the definition `q`:
 per entry of `application_of` of `q` whose applied definition leads to a unit, the instances of
 `app_children` at that application; per first member of a label that is a `given` list of rows
 leading to a unit, the rows of `row_children` at any position. `global_steps` pushes one step per
-child (rw-run-3), so the steps of a walk are the sum of these counts. Here:
+child, so the steps of a walk are the sum of these counts. Here:
 - the instances an application may be are one instance (`mayOut_apply`), and the instances of a
   rep are distinct (`repRep_insts_nodup`), so `app_children` gives at most one
   (`apply_insts_le_one`);

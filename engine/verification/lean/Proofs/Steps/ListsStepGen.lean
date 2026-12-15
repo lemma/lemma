@@ -4,7 +4,7 @@ public import Proofs.Explains
 public import Proofs.Defined
 public import Proofs.Determinism
 
-/-! Package S3: what `StepAt` follows from: the rule of a place gives, for the memo of the entries,
+/-! What `StepAt` follows from: the rule of a place gives, for the memo of the entries,
 a rule that the Lean has (`Step`) with the places and the outcome that it reads, or the first place
 that it reads that the memo has not. -/
 

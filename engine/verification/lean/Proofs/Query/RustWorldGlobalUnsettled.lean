@@ -12,7 +12,7 @@ public import Proofs.Steps.GivenCopy
 public import Proofs.Memo.Index
 public import Proofs.Query.RustCanonBuild
 
-/-! Part C9d of goal 5: `World::unsettled` and `World::unsettled_given` of `world.rs` against
+/-! `World::unsettled` and `World::unsettled_given` of `world.rs` against
 `World.Unsettled`: the units that a request value names (`named`, `ReqVal.Names`), the loop of
 `path_pending` over them (`Ctx.PathPending`), and the premise `UnsettledSpec` of C9b. -/
 
@@ -762,7 +762,7 @@ def ProbeTrace (W : eval.query.world.World) (h : eval.heap.Heap) (frame l : Usiz
 
 /-- **`World::unsettled`**: `World.Unsettled` of the member `l` of the instance of the frame, of the
 type of the member; the world is kept, the heap grows by `guF` and stays small, and by at most
-`|Φ.instance.path| + 3` cells (rd-run-12: `supplies`, then one `path_push`; `classify` interns
+`|Φ.instance.path| + 3` cells (`supplies`, then one `path_push`; `classify` interns
 nothing). -/
 theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : Bool} {L : Limits}
     (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann L)

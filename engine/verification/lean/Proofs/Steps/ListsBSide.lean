@@ -4,7 +4,7 @@ public import Proofs.TypeSound.Main5
 public import Proofs.F1.Answer
 public import Proofs.Plan.TypingFormsHead
 
-/-! Package S3 part B: what an answer says of the operands of a `sum` and of a `product`: the values
+/-! What an answer says of the operands of a `sum` and of a `product`: the values
 of the bodies of its elements are of the type `T` of the fold, whose dimensions are within 1,024, so
 that every partial result of the fold is (`FoldSide`). Of a `sort`, the keys are of one ordered
 type. -/

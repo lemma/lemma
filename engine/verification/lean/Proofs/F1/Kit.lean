@@ -4,9 +4,9 @@ public import Proofs.Steps.PureHas
 public import Proofs.Steps.PureOutcomes
 public import Proofs.Steps.PureReads
 
-/-! Package F1: small facts about the functions that the rules call (`places_of`, the node of a
-place, the values of a vector), as package S1 has them, kept here so that the rules of package F1 do
-not depend on the files of the other rules. -/
+/-! Small facts about the functions that the rules call (`places_of`, the node of a
+place, the values of a vector). These facts let the rules share helpers without depending on
+one another. -/
 
 @[expose] public section
 

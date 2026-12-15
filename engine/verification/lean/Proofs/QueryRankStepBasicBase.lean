@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankWorldBase
 
-/-! Part R of the finite world (`sim_plan.md` section F), the rules of a place of the basic group:
+/-! The rules of a place of the basic group:
 the facts they share. A part of a good place that is no list operator, no `given`, no size and no
 application is good and below it; what a strict operator gives from good values below a place is
 below it; the elements of a good list are good. -/

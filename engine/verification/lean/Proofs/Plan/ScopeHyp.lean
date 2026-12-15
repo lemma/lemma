@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.OccRep
 
-/-! What the proofs of the scope and the ranking take from the typing (package PT), and the facts
+/-! What the proofs of the scope and the ranking take from the typing, and the facts
 about `Ty.Sub` and `Typed.Least` they use. -/
 
 @[expose] public section

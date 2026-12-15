@@ -2,8 +2,8 @@ module
 public import Proofs.Query.RoomCountRenOwn
 public import Proofs.Query.RoomCountMustRows
 
-/-! Layer 9 of the room (route B), lc-run-23: **the region G14 of the own region of a root in the
-world of `must`**, and from it `GivenRelCount` for the places of `must` (rp-run-11's premise of the
+/-! **The region G14 of the own region of a root in the
+world of `must`**, and from it `GivenRelCount` for the places of `must` (premise of the
 third sum of `Hglob`, in the form `UnivRun.robj_card` takes).
 
 The places of the table of `must` are in frames of `CWM` (`ids_cwm_accepting`), not of `CW`: their
@@ -12,7 +12,7 @@ and their binders are legit in the accepting world or binders of the answer (`En
 whose instance path has no position `0`). In the own region of a root `R` every key a frame holds
 is below `R` (`regionL_frame`), so it has the position `0` of `R`, and no binder there is a binder of
 the answer: a frame of `LPM` in the own region is a frame of `Legit` (`legit_of_lpm_own`). With
-that, the count of lc-run-22 (`RoomCountRenOwn`, section 3 and 4) holds for `must` with `ancLM`,
+that, the count (`RoomCountRenOwn`, section 3 and 4) holds for `must` with `ancLM`,
 `instSM`, `MadeLM`, `AppMadeLM` in place of `ancL`, `instS`, `MadeL`, `AppMadeL`, the request of
 `w'` (a row the request gives is below no root):
 
@@ -479,7 +479,7 @@ theorem givenRelObjs_card_ownM (E : Env w A L)
   simp only [B]
   ring
 
-/-- **`GivenRelCount` (rp-run-11's premise of the third sum of `Hglob`)**, in the form
+/-- **`GivenRelCount` (premise of the third sum of `Hglob`)**, in the form
 `UnivRun.robj_card` takes: the roots `X` on the way (`RootsWay`), sited and within the rows, and
 places `Ps` in frames of `CW` (the places of the table of `query`: `ids_cw_widening`), in a world
 whose request has no position `0` (`req_noZero`). -/

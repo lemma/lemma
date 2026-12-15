@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountRenRoot
 
-/-! Layer 9 of the room (route B), REN, item 2: **finding (lc-run-16): the keys a swap renames are
+/-! **Finding: the keys a swap renames are
 not at most `Kq` long.**
 
 The ledger charges the renamer `Bren = 1 + 3 * Kq` cells per entry of its memo (`LedgerInv.cells`),
@@ -14,7 +14,7 @@ binders, and nothing bounds `k` by the definitions or the rows. So a key below a
 than `Kq` by about the depth of the nested bodies, and one `Renamer::cell` of an instance value at
 such a key makes about `k` path cells for three memo entries.
 
-Resolved in rp-run-4: `Kq` is now `Kb (bmax) (rhoMax)`, which counts one position per binder of the
+Resolved in `Kq` is now `Kb (bmax) (rhoMax)`, which counts one position per binder of the
 frame after each application (`Room.Kb`, `Room.bmax`), and the planner's `Hq` charges the renamer
 `1 + 3 * Kq` per entry. The theorems below keep the finding for the bound it was about, the parts
 of the key of a site `Kd (rhoMax)` (the former `Kq`; `Bren` was `1 + 3 * Kd (rhoMax)`).

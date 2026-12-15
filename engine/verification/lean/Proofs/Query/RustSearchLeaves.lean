@@ -5,7 +5,7 @@ public import Proofs.Machine.PrefixStep
 public import Proofs.Explains
 public import Proofs.Defined
 
-/-! Part C7a of goal 5 (item 4a): the done leaves of the tree of `search` are the steps over memos of
+/-! The done leaves of the tree of `search` are the steps over memos of
 witnesses (`WitOut`, `WitRead`).
 
 The tree is `kindOf c R ps m (stepRes c π) []`: at a node, `stepRes` takes a step of the rule over

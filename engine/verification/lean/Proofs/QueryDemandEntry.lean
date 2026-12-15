@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryDemandRegionDem
 
-/-! The entry premise of the demand (part B3c, item 1): the place of every entry of an answer of
+/-! The entry premise of the demand (item 1): the place of every entry of an answer of
 `total` is in a frame that satisfies the check of the regions (`Region`), in the world of the
 requests that widen the request and in the world of the requests that a plan may accept.
 

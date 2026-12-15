@@ -6,7 +6,7 @@ public import Proofs.QueryWorldTS
 public import Proofs.QueryStepFacts
 public import Proofs.QueryBasic
 
-/-! What `AInstanceAt` finds, inverted (design A.7, revision 3): an application is the instance
+/-! What `AInstanceAt` finds, inverted: an application is the instance
 that the rule of its place makes (`mayOut_apply`); a row of a list that reading a unit along a path
 reads is a row with no arguments that the request gives or the row at the position `0`
 (`given_elem`); so every instance on the way to a key holds only prefixes of the key, and so do the

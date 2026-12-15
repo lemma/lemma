@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryDemandOrderWf
 
-/-! The regions of the roots (part B3c, G5 and the `IsRoot` premise of `Canon.swap`): every root on
+/-! The regions of the roots (G5 and the `IsRoot` premise of `Canon.swap`): every root on
 the path of an instance of the world is a root (`IsRoot`), and an instance, or a frame, whose path
 has a root `R` holds only keys below `R` (`oI (Below R R)`, the Rust's `all_below`). The check
 `Region` says so of each instance and of each binder of a frame; the world keeps it

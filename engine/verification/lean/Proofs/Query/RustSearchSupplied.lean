@@ -10,7 +10,7 @@ public import Proofs.Steps.ListsIntern
 public import Proofs.Encode.IntakePaths2
 public import Proofs.Heap.Copy
 
-/-! Part C7a of goal 5 (proof plan 2.5): the `given` rules of `astep.rs` that do not search.
+/-! The `given` rules of `astep.rs` that do not search.
 
 - `unbound_given_spec`: none exactly when an argument binds the member; else its label and type.
 - `supplied_outcomes_spec`: the outcomes are exactly `Supplied` (`AStep.supplied`), the violation

@@ -110,7 +110,7 @@ theorem asT_two_reads {w : World} {A : Annotations} {π p : Place} {cap : Nat}
     omega
 
 /-- **The count the planner's cells must cover at `project`, `first`/`last` and the body
-operators** (sl-run-21, a named premise for LC/LCN), at an occurrence `o` of `π.expr`. -/
+operators**, at an occurrence `o` of `π.expr`. -/
 def OtherCount (w : World) (A : Annotations) (N : Nat) (Cost Db : Place → Nat) (π : Place)
     (o : Room.Occ) : Prop :=
   match π.expr with

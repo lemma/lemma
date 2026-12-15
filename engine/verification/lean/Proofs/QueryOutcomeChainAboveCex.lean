@@ -2,11 +2,11 @@ module
 
 public import Proofs.QueryOutcomeChainFork
 
-/-! Part OE of goal 5, run 12: **`AboveInside` is false as run 11 stated it** (`AboveInsideAll`, without
-`Prov` of the frame of the place; Lean-checked counterexample). Run 14 restricted `AboveInside` to
+/-! **`AboveInside` is false** (`AboveInsideAll`, without
+`Prov` of the frame of the place; Lean-checked counterexample). `AboveInside` requires
 places whose frame has `Prov`.
 
-The risk recorded in run 11: two occurrences of one operator (same operators, same owner) whose
+The risk recorded in two occurrences of one operator (same operators, same owner) whose
 bodies type the element differently. `OccR.body` takes any element type `E` of the list operand,
 and the ranking of the body (`Ranked`) depends on the scope: a projection of a member of a row of the
 scope's own definition may have the rank of that member (`Ranked.project`, row case), any other only
@@ -451,8 +451,7 @@ theorem tied_κ_inv (hP : w.ctx.prog = P0) {r l : Nat} (h : TiedW w A0 ⟨Ψ, bo
 
 /-! ## `AboveInside` without `Prov` fails -/
 
-/-- The statement of `AboveInside` as run 11 had it, without `Prov` of the frame of the place (run 14
-restricted `AboveInside` to such frames). -/
+/-- The statement of `AboveInside`, without `Prov` of the frame of the place. -/
 def AboveInsideAll (w : World) (A : Annotations) : Prop :=
   ∀ (κ : Place) (X : Frame) (op : Expr), GoodP w A κ → Inside κ X op → HeldGood w A X op →
     ¬ μ w A ⟨X, op⟩ < μ w A κ

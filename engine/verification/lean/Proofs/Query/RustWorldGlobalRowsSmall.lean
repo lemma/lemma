@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldRulesComputeR
 
-/-! Part C9d of goal 5: the premise `RowsGivenSmall` of `compute` (C9b) holds:
+/-! The premise `RowsGivenSmall` of `compute` (C9b) holds:
 `World::rows_given` keeps the heap small (`rows_given_spec_small`: it interns at most the key of
 the member, `path_push_small`). -/
 

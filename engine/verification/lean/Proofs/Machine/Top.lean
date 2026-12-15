@@ -9,7 +9,7 @@ public import Proofs.Steps.ListsSrcFun
 public import Proofs.RankFinal
 public import Proofs.TotalExists
 
-/-! Package M (the machine): what `eval`, `sweep` and `explain` start from, and the facts about the
+/-! What `eval`, `sweep` and `explain` start from, and the facts about the
 answer of reference that all three use. -/
 
 @[expose] public section

@@ -1,8 +1,7 @@
 module
 public import Specification.Link.Functions
 
-/-! `query` and `must` of the Rust as the functions of the specification (theorem 0, design q5 C.1,
-C.4).
+/-! `query` and `must` of the Rust as the functions of the specification.
 
 A key graph of the Rust is the Lean key graph of its numbers (`decodeGraph`). `query` and `must` of
 the Rust run on the place of the answer of `total` that stands for the place, on the memo and in the

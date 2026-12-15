@@ -2,13 +2,13 @@ module
 public import Proofs.Query.RoomCountRenCount
 public import Proofs.Query.RoomCountReqObjs
 
-/-! Layer 9 of the room (route B), lc-run-17 job 2 (WALK): **the field `obj` of `UnivFits`,
+/-! **The field `obj` of `UnivFits`,
 `obj ≤ Hsup + Hureq + Hpath + Hglob`**, from its parts:
 - the objects of the request, `Sreq` (`sreq_le`: at most `Hsup + Hureq`);
 - the objects `class_root` makes for the roots met (`rootObjs`, `rootObjs_card_le_Hpath`: at most
   `Hpath`);
 - the objects of the global walks, at most `Hglob` (`hG`, the premise left: the model of the
-  walks of layer 5, not in the tree). -/
+  walks, not in the tree). -/
 
 @[expose] public section
 

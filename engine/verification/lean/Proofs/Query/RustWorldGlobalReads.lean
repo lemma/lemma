@@ -3,7 +3,7 @@ public import Proofs.Query.RustWorldGlobalSizes
 public import Proofs.Query.RustWorldGlobalReq
 public import Proofs.Steps.GivenSizeNodes
 
-/-! Part C9d of goal 5: the target of the global reads of `world.rs` (`global_reads_of`,
+/-! The target of the global reads of `world.rs` (`global_reads_of`,
 `global_walk`, `global_children`, `global_steps`): what a `Globals` of the Rust stands for
 (`GlobalsHold`), and the global reads of a member in the world of the model (`GlobalRead`, the
 places of `OpenRead` but its premises on the frame). -/
@@ -93,7 +93,7 @@ world, when `G` takes in every root that the global walk of the member meets (`G
 `Err` names a place that the global walk demands (`GlobalDem`), not finished. The keys of the
 edges of an `Ok` are `EdgesWf` (of the walk, no empty path; C10a's facts (a), (b)) and go to first roots under the
 roots met after the call (`EdgesFirstMet`, C10a's `EdgesFirst`). The roots met grow
-within `G` (`GrowPost`): `canonical_child` calls `class_root` (c9_split.md, C9d run 7, the
+within `G` (`GrowPost`): `canonical_child` calls `class_root` (the
 finding on `GlobalReadsOfSpec`). -/
 def GlobalReadsOfSpec (nodes : List ir.program.Node) (w : World) (wid : Bool) (F : Nat → Nat)
     (G : List Key → Prop) : Prop :=

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldGlobalReads
 
-/-! Part C9d of goal 5: `World::canonical_child`, one step of the global walk from a canonical
+/-! `World::canonical_child`, one step of the global walk from a canonical
 instance to a child one part below it. When the part makes a root deeper than the innermost root
 of the parent (a row at the position `0`), `class_root` meets it (`GlobalRootAt`, so the roots met
 grow within `G`), and the representative row instance is interned with no arguments; the

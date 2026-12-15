@@ -1,6 +1,6 @@
 # Running a compiled Lemma calculation
 
-The [lemma_engine::runtime](../src/runtime/mod.rs) runtime loads an artifact, checks it with the IR planner and evaluates independent requests against one immutable plan. It has no dependency on the parser or compiler. See the [compiler guide](../README.md) for source syntax and history calculations.
+[`lemma_engine::runtime`](../src/runtime/mod.rs) loads an artifact, checks it with the Core planner and evaluates independent requests against one immutable plan. It has no dependency on the parser or compiler. See the [compiler guide](../README.md) for source syntax and history calculations.
 
 ## Loading
 

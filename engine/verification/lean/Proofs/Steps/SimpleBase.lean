@@ -2,7 +2,7 @@ module
 public import Specification.Link.Steps
 public import Proofs.Math.Link
 
-/-! Package S1: the loops and copies that the simple rules use. -/
+/-! The loops and copies that the simple rules use. -/
 
 @[expose] public section
 

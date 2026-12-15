@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustSearchReadPlace
 
-/-! sl-run-19, job 1: **the objects of a `given` at every node of a search are those of one memo of
+/-! **The objects of a `given` at every node of a search are those of one memo of
 the world** (the field `hOb` of `SearchStatic`).
 
 The objects that reading a supplied value interns (`GrowObjs.given`, `reqObjs`) depend on the memo

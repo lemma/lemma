@@ -2,20 +2,19 @@ module
 
 public import Proofs.QueryOutcomeChainPin
 
-/-! Part OE of goal 5, run 22: **`ChainMadeX` holds** (`OutcomeReach.chainMadeX`, no premise): the
+/-! **`ChainMadeX` holds** (`OutcomeReach.chainMadeX`, no premise): the
 instances of the chains of a reached place are made by the world (`MadeX`), with the sources of one
 setup (`SrcC`).
 
-The induction is that of `reachedHoldI` (run 18, `Reaching`), with a `FrameHold` check that the world
-keeps (`madeXC`): every instance is made (`MadeX`) and in the regions without their roots (`RegionL`,
-run 19), and every binder at a position `j + 1` is the element `j` of a source value (`SrcI`) of the
+The induction is that of `reachedHoldI` (`Reaching`), with a `FrameHold` check that the world
+keeps (`madeXC`): every instance is made (`MadeX`) and in the regions without their roots (`RegionL`), and every binder at a position `j + 1` is the element `j` of a source value (`SrcI`) of the
 list place of its operator in the frame outside it, and holds only keys below each root of the path of
 its frame. The sources: a list outcome of a good place that does not change in the world; in the
 accepting world of the setup also one of its widening world, at a list place in a frame whose
 instance path has no position `0` (the frames of the entries of `total`, `entry_path`).
 
 - The world keeps it (`worldCheckX`): `FrameHold.WorldCheck.list` gives the index of the element and
-  that the list place does not change (run 22's change of `QueryOutcomeFrameHold`).
+  that the list place does not change (change of `QueryOutcomeFrameHold`).
 - The entries (`entry_holdX`): a binder of an entry frame is an element of a list of the answer at a
   place of the answer, whose value is an outcome of the widening world there (`entries_mayOut_widening`)
   that does not change there (`not_mayBePresent_total`).
@@ -42,7 +41,7 @@ variable {w : World} {A : Annotations} {L : Limits}
 /-! ## The check -/
 
 /-- **The check of the made instances of the widening world** with its own sources (`SrcW`): the
-frames of the entries of the answer satisfy it (run 28: a binder of an entry frame of the accepting
+frames of the entries of the answer satisfy it (a binder of an entry frame of the accepting
 world is an element of a list of the widening world, whose frame satisfies it). -/
 def madeXW (A : Annotations) (c : Ctx) (L : Limits) : FrameHold.Check :=
   ⟨fun i => MadeX (c.widening A L) A (SrcW (c.widening A L) A) i ∧ (RegionL (c.widening A L)).inst i,
@@ -564,7 +563,7 @@ open OutcomeChain OutcomeChain.MadeXProof FrameHold Demand
 variable {w : World} {A : Annotations}
 
 /-- **The frames of every chain in what the rule of a reached place takes from its frame or makes
-satisfy `madeXC`** of a setup of the world (run 28; `chainMadeX` takes their instances). -/
+satisfy `madeXC`** of a setup of the world (`chainMadeX` takes their instances). -/
 theorem chainHoldX (π : Place) (M : Memo) (rs : List Place) (o : Outcome) (hπ : Reached w A π)
     (hel : ¬ π.IsElement) (hch : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩)
     (hs : Step w.ctx M π rs o) (hv : QueryDepthW.Family.Valid w M rs) :
@@ -598,7 +597,7 @@ theorem chainHoldX (π : Place) (M : Memo) (rs : List Place) (o : Outcome) (hπ 
     exact hP _ cs hc (HoldT.pending (HoldF.extend hF hT (H.list hgl hF hnc hmo hvl ht _ b rfl)))
   | _ => trivial
 
-/-- **`ChainMadeX` holds** (run 22, no premise): the instances of every chain in what the rule of a
+/-- **`ChainMadeX` holds**: the instances of every chain in what the rule of a
 reached place takes from its frame or makes are made by the world, with the sources of its setup. -/
 theorem chainMadeX : ChainMadeX w A := by
   intro π M rs o hπ hel hch hs hv
@@ -606,7 +605,7 @@ theorem chainMadeX : ChainMadeX w A := by
   exact ⟨c, L', hS, hw, hH.imp fun cs h ρ hρ =>
     (madeX_of (h ρ hρ)).mono fun _ _ h => srcC_of_srcI h⟩
 
-/-- **`WorldDepth` from the cross pinning and (F2)** (`ChainMadeX` holds, run 22). -/
+/-- **`WorldDepth` from the cross pinning and (F2)** (`ChainMadeX` holds). -/
 theorem worldDepth_of_pin (hX : PinCross A) (h2 : ChainF2 w A) : WorldDepth w A :=
   worldDepth_of_madeX chainMadeX hX h2
 

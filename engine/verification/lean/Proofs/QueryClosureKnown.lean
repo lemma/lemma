@@ -2,7 +2,7 @@ module
 public import Proofs.QueryClosure
 public import Proofs.QueryClosureWalk
 
-/-! G13 for `known` (proof plan sections 2.7 and 2.8, part B4b): the reach graph and the known graph
+/-! G13 for `known`: the reach graph and the known graph
 that `reach_graph` and `known_graph` of `graph.rs` build from the closure `Reaches` of the place of
 an entry of an answer spell exactly the keys of `Reach` and of `Known` (`closed_reach`,
 `closed_known`).
@@ -224,7 +224,7 @@ theorem no_zero_rowKey {d l : Nat} {T : Ty} {rv : ReqVal} {κ : Key} (hsh : Shap
   obtain ⟨-, -, -, -, -, -, -, h0⟩ := finP_rowKey_prefix hsh h
   exact h0
 
-/-- **G13 for the reach** (proof plan 2.8): the reach graph that `reach_graph` builds from the
+/-- **G13 for the reach**: the reach graph that `reach_graph` builds from the
 closure `Reaches` of the place of an entry of an answer spells exactly the keys of `Reach`. -/
 theorem closed_reach (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (hcl : ClosedSem (c.widening A L) cl e.place .reaches) :
@@ -443,7 +443,7 @@ theorem own_fallback (E : Env (c.widening A L) A L) {π₀ : Place} {kind : Clos
     exact keyOfFallback_shift hZL hZs has
       (finP_fallback_move (matches_join hZ0 hb) (matches_join hZ0 (matches_zeroToOne _)) h)
 
-/-- **G13 for `known`** (proof plan 2.7, 2.8): the known graph that `known_graph` builds from the
+/-- **G13 for `known`**: the known graph that `known_graph` builds from the
 closure `Reaches` of the place of an entry of an answer spells exactly the keys of `Known`. -/
 theorem closed_known (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (hcl : ClosedSem (c.widening A L) cl e.place .reaches) :

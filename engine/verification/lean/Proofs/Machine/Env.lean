@@ -3,7 +3,7 @@ public import Proofs.Machine.Reps
 public import Proofs.Steps.ListsDown
 public import Proofs.Bytes.MemoSlots
 
-/-! Package M (the machine): what the rule of a place starts from is kept when the heap grows: the
+/-! What the rule of a place starts from is kept when the heap grows: the
 representation of the request, the context, and the memo (`StepEnv`). -/
 
 @[expose] public section

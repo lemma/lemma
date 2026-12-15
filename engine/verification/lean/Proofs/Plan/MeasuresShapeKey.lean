@@ -3,7 +3,7 @@ public import Proofs.Plan.MeasuresLookupSize
 public import Proofs.Plan.MeasuresShapeScan
 
 /-! The key of a definition (`only_last_range`, `key_part_of`, `key_parts`, `key_ok` of
-`engine/src/core/plan/measures.rs` and `engine/src/core/plan/types.rs`) as `Program.KeyOk` (package PM-A). -/
+`engine/src/core/plan/measures.rs` and `engine/src/core/plan/types.rs`) as `Program.KeyOk`. -/
 
 @[expose] public section
 

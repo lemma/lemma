@@ -1,8 +1,7 @@
 module
 public import Proofs.Plan.MeasuresShapeKeyOk
 
-/-! `shape_ok` and `program_root_ok` decide `Program.ShapeOk` and `P.root < P.definitions.length`
-(package PM-A). -/
+/-! `shape_ok` and `program_root_ok` decide `Program.ShapeOk` and `P.root < P.definitions.length`. -/
 
 @[expose] public section
 

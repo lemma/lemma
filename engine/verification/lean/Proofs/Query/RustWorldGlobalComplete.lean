@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldGlobalSound
 public import Proofs.Room.U8AppAgree
 
-/-! Part C9d of goal 5: toward the completeness of a finished global walk (`GlobalRead ->
+/-! Toward the completeness of a finished global walk (`GlobalRead ->
 GlobalsHold`). A step of the model from a walked instance (at an application that leads to a unit,
 or at a row of a member walked) is a step that the walk recorded, and the canonical id of every
 place it reads is in the set of the step (`walked_complete`): `global_children` gives every such

@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRenameRoots
 
-/-! The places that the query demands (proof plan G1, part B3a): the places whose records the Rust
+/-! The places that the query demands: the places whose records the Rust
 world computes (`world.rs` `ensure`), from an entry, for `query` (`machine.rs` `close`, both
 closures) and for `must` (`machine.rs` `must`), in the world of the requests that widen the request
 and in the world of the requests that a plan may accept.
@@ -25,7 +25,7 @@ rule and of the abstract step) is:
 Canonicalizing a place demands the walk to every root it meets (`class_root`, `root_reached`).
 `must` demands the places its rules need (`MustNeeds`, `Musts::form_set`) and, at each, its record.
 The Rust panics where these relations have no step (a root at no site, a place not below the root
-it is swapped at); those are bugs that the order lemmas of part B3b show impossible. -/
+it is swapped at); those are bugs that the order lemmas show impossible. -/
 
 @[expose] public section
 

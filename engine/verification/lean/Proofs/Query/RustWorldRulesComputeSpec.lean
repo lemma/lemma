@@ -4,7 +4,7 @@ public import Proofs.Query.RustWorldRulesComputeRun
 public import Proofs.Query.RustWorldRulesHyp
 public import Proofs.Query.RustWorldEnsure8
 
-/-! Part C9b of goal 5, run 16: **`World::compute` has its `ComputeSpec`** (`computeSpec_R`). The
+/-! **`World::compute` has its `ComputeSpec`** (`computeSpec_R`). The
 record that `compute_R` returns is exact (`aRecord_rep` with `Record.Hyp`, its `Uses` from
 `uses_of`); the world parts of the post come from `AStp`; the bound is `compRoom` of the places of a
 finite set `D` that holds every place that a place of `P` demands (`F := D`). -/
@@ -103,7 +103,7 @@ theorem compOk_record {A : Annotations} {L : Limits} (hFU : FamilyUnobserved w A
   exact hgl
 
 /-- **The record of `CompOk` at the size of a unit has the place alone as family** (`SizeFams` of
-LC's RoomCountSupRecs, for a record that `compute` builds). -/
+RoomCountSupRecs, for a record that `compute` builds). -/
 theorem compOk_sizeFams {A : Annotations} {L : Limits} (hFU : FamilyUnobserved w A)
     (FW : FamWorld w A L) (hrows : RowsPinned w) {T : List Key} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (h : WorldRep nodes heap W w wid ps T) {π : Place}
@@ -116,7 +116,7 @@ theorem compOk_sizeFams {A : Annotations} {L : Limits} (hFU : FamilyUnobserved w
   subst hπ
   exact aCompute_families_sizeOf w C rds _ _ Φ m u σ (hfa σ hσ)
 
-/-- **The families of a record come from its element sources** (rd-run-12, for lcn-run-1's `mat`):
+/-- **The families of a record come from its element sources** (for `mat`):
 each is the place itself or a family of the record, in `R`, of one of the element sources of the
 place (`srcs`: the fallback, the places read it flows from, the members, the picked elements, the
 head and tail, the found elements), the reads being those of the record. `SizeFams` is the case of a

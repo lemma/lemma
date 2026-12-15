@@ -5,7 +5,7 @@ public import Proofs.QueryRankGood
 public import Proofs.RankSpec
 public import Proofs.QueryWorldTS
 
-/-! Part OE of goal 5, run 14: **`AboveInside` (restricted to `Prov` frames) holds** in every world
+/-! **`AboveInside` (restricted to `Prov` frames) holds** in every world
 of a plan (`TS.Hyp`), with no premise.
 
 The operand case is `operand_lt`, once the operator is tied (`tied_of_level`: the occurrence of the
@@ -269,7 +269,7 @@ end Replay
 
 /-- **`AboveInsideE` holds in every world of a plan** for binders whose elements have the element
 types of their list (`ElOK`): a good place whose frame has its binders from `E`, inside the body of an
-operator or its list operand, is below the operator (run 18: `aboveInside_of_hyp` for any `E`). -/
+operator or its list operand, is below the operator (`aboveInside_of_hyp` for any `E`). -/
 theorem aboveInsideE_of_hyp (H : QueryDepthW.TS.Hyp w A L) {E : Place → Thunk → Prop}
     (hE : ∀ κ t, E κ t → QueryDepthW.TS.ElOK w A κ t) : AboveInsideE E w A := by
   intro κ X op hg hPκ' hin hH hlt
@@ -340,14 +340,14 @@ theorem chainNoFork_of_prov (hP : ChainProv w A) (h2 : ∀ κ, GoodP w A κ → 
   obtain ⟨L, H⟩ := RankPrefix.reached_hyp hπ
   exact chainNoFork_of hP h2 (aboveInside_of_hyp H) π M rs o hπ hel hch hs hv
 
-/-- **`ChainSlots` from the premises left** (run 14): the binders of the reached frames and of the
+/-- **`ChainSlots` from the premises left**: the binders of the reached frames and of the
 frames in elements come from the world (`ReachedProv`, `ElemProv`), the elements of good places nest
 only frames whose levels are below them (`ElemsBelow`), and Claim B (`ChainFrames`). -/
 theorem chainSlots_of_parts (hR : ReachedProv w A) (hE : ElemProv w A)
     (h2 : ∀ κ, GoodP w A κ → ElemsBelow w A κ) (hB : ChainFrames w A) : ChainSlots w A :=
   chainSlots_of (chainNoFork_of_prov (chainProv_of hR hE) h2) hB
 
-/-- **`WorldDepth` from the premises left** (run 14). -/
+/-- **`WorldDepth` from the premises left**. -/
 theorem worldDepth_of_parts (hR : ReachedProv w A) (hE : ElemProv w A)
     (h2 : ∀ κ, GoodP w A κ → ElemsBelow w A κ) (hB : ChainFrames w A) : WorldDepth w A :=
   worldDepth_of_chainSlots (chainSlots_of_parts hR hE h2 hB)

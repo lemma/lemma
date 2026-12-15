@@ -4,7 +4,7 @@ public import Proofs.QueryRecordRename
 public import Proofs.Query.RustPlaceTable
 public import Proofs.Heap.Mono
 
-/-! Part C9d of goal 5: the global reads of a member in the world of the model (`GlobalRead`),
+/-! The global reads of a member in the world of the model (`GlobalRead`),
 what a `Globals` of the Rust stands for (`GlobalsHold`), and the memo of the global reads of a
 world (`globals`, `global_sets`) as an invariant of the world (`GlobalsMemo`, the field `globals` of
 `WorldRep`). -/
@@ -168,7 +168,7 @@ at the empty key or at a root of `T` (the innermost root of the parent instance,
 the entry was written, and `T` only grows). Its edges are distinct (`World::global_steps` pushes an
 edge only when `made.insert` adds it, world.rs 1630) and each goes to a root a global walk meets
 (`GlobalRootAt` of `F ++ rel`, the innermost root of the child that `canonical_child` hands to
-`class_root`, rw-run-6: what counts the edges against the roots reached). One `Globals` per entry, and every entry at a member of the
+`class_root`, what counts the edges against the roots reached). One `Globals` per entry, and every entry at a member of the
 program (what bounds the memo: `globals_room`). -/
 def GlobalsMemo (heap : eval.heap.Heap) (W : eval.query.world.World) (w : World)
     (ps : List Place) (T : List Key) : Prop :=

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustCloseLoop
 
-/-! Part C10a of goal 5, run 7: **`close`** (`close_specL`).
+/-! **`close`** (`close_specL`).
 
 `close` makes node 0 (no entry, the empty root), follows the entry when the closure has it
 (`starts_specL`), routes it from node 0 (`route_specL`, node 0 needs no place: its root is empty),

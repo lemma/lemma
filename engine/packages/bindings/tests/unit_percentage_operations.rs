@@ -257,7 +257,7 @@ fn test_percentage_arithmetic() -> Result<(), lemma::Errors> {
                     .unwrap(),
                 decimal_lit("4")
             );
-            // Binding unit is on the rule type after migration, not LiteralValue.
+            // The rule type carries the binding unit.
         }
         _ => panic!(
             "Expected ratio for 20% / 5% (ratio / ratio = ratio), got {:?}",

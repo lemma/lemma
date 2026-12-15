@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomLedgerWalkGlobRetry
 
-/-! The room of the walks, route B (rw-run-6): **the choice of `CI T` and `Xr T` of `UnivRun`**.
+/-! **The choice of `CI T` and `Xr T` of `UnivRun`**.
 
 `walkCI w T` is the set of the instances of the walks (`WalkInst`) whose roots are the first of the
 table `T` with their keys (`RootsFirst`), finite by `walkInsts_finite`. It is both what

@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomLedgerElemsG
 public import Proofs.Query.RustWorldGlobalReq
 
-/-! The room of `compute`, route B, layer 4 (rd-run-13): **the tail of `compute`** (`Dr_rg`).
+/-! **The tail of `compute`** (`Dr_rg`).
 `rows_given` interns the key of the member (`path_push`, at most one cell) exactly when the place is
 `given l fb` with no argument for `l` and a member `l` of a list type of rows (`RgPush`); otherwise
 it interns nothing (`rows_given_cells`). The id of the place interns no cell (`id_L`). -/

@@ -1,8 +1,8 @@
 module
 public import Proofs.Query.RustRep
 
-/-! Part C1 of goal 5, the reps and records of `engine/src/core/eval/query/table.rs`: every function of
-`Rep` and `Record` returns `ok` and refines `RepRep` and `RecordRep` (proof plan 2.1). `Rep::join`
+/-! The reps and records of `engine/src/core/eval/query/table.rs`: every function of
+`Rep` and `Record` returns `ok` and refines `RepRep` and `RecordRep`. `Rep::join`
 is `ARep.join eqv` for an `eqv` that decides the equality of the ids of rigid values (by
 hash-consing, the equality of the values: `rep_join_spec_wf`), up to the members of the lists of
 the parts (`ARep.Same`); `Record::join` is the join of the reps, the unions of the lists and either

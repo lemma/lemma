@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustMustLoop
 
-/-! Part C10b of goal 5, run 2: **the steps of the loop of `must` keep its invariant** (`LI`),
+/-! **The steps of the loop of `must` keep its invariant** (`LI`),
 apart from the code: a pop of a top with a set (`LI_pop`). -/
 
 @[expose] public section

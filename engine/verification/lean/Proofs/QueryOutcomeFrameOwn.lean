@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryOutcomeFrameHold
 
-/-! Part OE of goal 5, run 27, step (1): **the frame-hold lemma with the owners of frames**
+/-! Step (1): **the frame-hold lemma with the owners of frames**
 (`FrameOwn`).
 
 `FrameHold.Check` sees the instances in a value and the binders of its frames, but not the member a

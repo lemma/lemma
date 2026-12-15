@@ -2,7 +2,7 @@ module
 
 public import Proofs.QueryOutcomeChain
 
-/-! Part OE of goal 5, run 10: **one place of a chain per slot** (Claim A of the count of one
+/-! **One place of a chain per slot** (Claim A of the count of one
 chain).
 
 The slot of a place is the instance of its frame, the owner of its frame, the operators its frame

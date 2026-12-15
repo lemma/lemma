@@ -2,7 +2,7 @@ module
 public import Proofs.QueryDemand
 public import Proofs.Query.RoomCountBase
 
-/-! Layer 9 of the room (route B): the run kinds, and B3a's demand sets of a run with their
+/-! The run kinds, and B3a's demand sets of a run with their
 finiteness (`Proofs/QueryDemandDefs.lean`):
 - `Asked`: the places whose records B3a's demand asks for, `DemRaw` for `query` and `MustDem` for
   `must`;
@@ -13,7 +13,7 @@ Each is finite from a good place (`demRaw_finite`, `mustDem_finite`, `canon_fini
 `meets_finite`).
 
 The universe of the ledger is not built on these: the Rust ensures the places of `Ens`
-(`RoomCountPlaces`, lc-run-5 and lc-run-7), and `RoomCountUnivEns` builds `RoomLedger.Univ` on them. -/
+(`RoomCountPlaces`), and `RoomCountUnivEns` builds `RoomLedger.Univ` on them. -/
 
 @[expose] public section
 

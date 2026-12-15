@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenMemo
 public import Proofs.Machine.Intern
 
-/-! Package S2: the functions of `cells.rs` that add a cell to the heap, from the specification of
+/-! The functions of `cells.rs` that add a cell to the heap, from the specification of
 `Heap::intern` (`GvInternAt`): each ends, adds at most one cell, keeps the heap well formed, and gives
 an id that stands for what it should. -/
 

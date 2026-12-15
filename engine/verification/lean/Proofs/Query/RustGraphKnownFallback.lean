@@ -9,7 +9,7 @@ public import Proofs.QueryDemandOrderClass
 public import Proofs.EvidenceOfPlan
 public import Proofs.Steps.GivenRequest
 
-/-! Part C6b of goal 5: `graph::has_fallback`, whether the member `l` of `d` is a `given` with a
+/-! `graph::has_fallback`, whether the member `l` of `d` is a `given` with a
 fallback (`Closure.HasFallback`, `has_fallback_spec`). -/
 
 @[expose] public section

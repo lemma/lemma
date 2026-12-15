@@ -2,14 +2,13 @@ module
 public import Proofs.QueryWorldTSDefs
 public import Proofs.QueryDepth
 
-/-! Part TS of the finite world (`sim_plan.md` section F): a frame typed by `FrameTy` is typed by
+/-! a frame typed by `FrameTy` is typed by
 `FrameTyW` when every binder in it, and in every frame nested in its thunks and instances, is bound at
 a position of `1` or more (`Frame.PositionsPos`); and the places and outcomes of an answer of `total`
 are such (`answer_positionsPos`), so the places of an answer start well typed in the world.
 
 Without the premise the statement is false: a binder at the position `0` bound to an element is typed
-by `FrameTy` as an element, by `FrameTyW.hz` as a list
-(`scratchpad/ts/FrameTyCex.lean`, `CexFrameTy.frameTy_to_frameTyW_false`). -/
+by `FrameTy` as an element, by `FrameTyW.hz` as a list. -/
 
 @[expose] public section
 

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomLedgerElemsA
 
-/-! The room of `compute`, route B, layer 4 (rd-run-13): **the parts of `elements` in the ledger**,
+/-! **The parts of `elements` in the ledger**,
 part B: `picked_elements` (`picked_elements_L`), which interns no cell of its own (it recalls the
 list place and the places of its pending elements), and `member_elements` (`member_elements_L`),
 which makes the place of the member of each instance of the operand that has the member

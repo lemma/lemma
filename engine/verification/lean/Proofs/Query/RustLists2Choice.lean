@@ -5,7 +5,7 @@ public import Proofs.Query.RustLists2LookCopy
 public import Proofs.Steps.KeyedPlaces
 public import Proofs.Steps.KeyedRaiseAllR
 
-/-! Part C8 of goal 5, run 5: **`choice_of`** of `astep/lists.rs`, the choice of one instance value
+/-! **`choice_of`** of `astep/lists.rs`, the choice of one instance value
 of an element of `unique` or `index`.
 
 - `KR`: the abstract state of a `KeyRun` (the places read, the flags, the starts and the pool);

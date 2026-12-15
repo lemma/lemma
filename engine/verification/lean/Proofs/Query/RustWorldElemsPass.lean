@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldElemsEnd
 
-/-! Part C9c of goal 5, run 2: **`flows`** (`world.rs`) is `Place.Flows`, exactly, and
+/-! **`flows`** (`world.rs`) is `Place.Flows`, exactly, and
 **`pass_elements`** (`ElemFromE.pass`) against `passSrc` (QueryRecord.lean): over the places read,
 each one that the place passes on (`Place.Flows`) recalled, the elements and families of its record
 added. -/

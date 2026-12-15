@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.ScanSwept
 public import Proofs.Machine.ScanValue
 
-/-! Package M3 (the sweep scan): `swept_by_value` gives the places of `FoundBy`, each once. -/
+/-! `swept_by_value` gives the places of `FoundBy`, each once. -/
 
 @[expose] public section
 

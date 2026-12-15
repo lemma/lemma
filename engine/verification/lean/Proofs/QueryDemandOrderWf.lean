@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryDemandOrderClass
 
-/-! G3 `demand_wf` (part B3b): the "needs itself" panics of `World::ensure` and of `must` are
+/-! G3 `demand_wf`: the "needs itself" panics of `World::ensure` and of `must` are
 unreachable.
 
 `ensure` keeps a stack of places under way (`waiting`); a place under way asks for a place

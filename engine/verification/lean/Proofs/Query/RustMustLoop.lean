@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustMustPush
 
-/-! Part C10b of goal 5, run 2: **the invariant of the loop of `must`** (`machine.rs`).
+/-! **The invariant of the loop of `must`** (`machine.rs`).
 
 The stack holds ids of canonical places of places on the stack of the run (`StackOK`, `Stk`). An
 id under way (`waiting`) has no set and an occurrence on the stack with every entry above it lower in

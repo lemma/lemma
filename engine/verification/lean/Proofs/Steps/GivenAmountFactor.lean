@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenAmountDefs
 
-/-! Package F2-C2: `read_factor`, what an amount reads of the path of one factor: `classify`, then
+/-! `read_factor`, what an amount reads of the path of one factor: `classify`, then
 `path_read` of a path that is made or may yet be made, or the violation `shape` of the amount. -/
 
 @[expose] public section

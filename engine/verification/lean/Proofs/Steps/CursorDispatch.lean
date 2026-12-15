@@ -3,7 +3,7 @@ public import Proofs.Steps.CursorKeyed
 public import Proofs.Steps.GivenCursor
 public import Proofs.Steps.StepJunction
 
-/-! Package CURSOR (part F): the rule of a place stepped with a cursor. Only junctions and the rules of `given` and
+/-! The rule of a place stepped with a cursor. Only junctions and the rules of `given` and
 of the list operators that read the elements of their list one at a time are given the cursor; every
 other rule is the same program for every cursor. A rule stepped with the cursor of its `Need` from
 the cursor 0, in a heap and a memo that extend those of the `Need`, gives what it gives with the

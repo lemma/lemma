@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustHnf
 
-/-! Part C2 of goal 5, the Hermite normal form of `engine/src/core/eval/query/hnf.rs` (proof plan 2.2):
+/-! The Hermite normal form of `engine/src/core/eval/query/hnf.rs`:
 `hnf` refines the Lean `hnf` of `Specification/Ir/Hnf.lean` (its copy of the vectors, then the
 column loop of `RustHnf.lean`), `reduces` refines the Lean `reduces` on the copied row, and `member`
 refines the Lean `member` (`member_spec`), so it decides the integer span (`member_iff_span`, from

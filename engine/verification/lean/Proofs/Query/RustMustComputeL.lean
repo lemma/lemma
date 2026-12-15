@@ -2,9 +2,9 @@ module
 public import Proofs.Query.RustMustFormSetL
 public import Proofs.Query.RustMustCompute
 
-/-! Route B, layer 6 (rd-run-19): **`Musts::compute` in the ledger** (`compute_specL`): the rule of
+/-! **`Musts::compute` in the ledger** (`compute_specL`): the rule of
 the form of a place joined with the sets of its strict parts; no bound on the world, the places
-added to `wanted` at most `nd π` (rd-run-23). -/
+added to `wanted` at most `nd π`. -/
 
 @[expose] public section
 

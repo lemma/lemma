@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearchTotal
 public import Proofs.Query.RustSearchMakers
 
-/-! Part C7a of goal 5 (items 4b, 4c): `search` in the mode `values` of a folded maker is `Ok` and
+/-! `search` in the mode `values` of a folded maker is `Ok` and
 gives what `strict_fold` needs of it (`SearchOk`, the premise `hs` of `strict_fold_spec`).
 
 - `step_reads_fold`: a step of a folded maker reads its operands.

@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldGlobalLead
 public import Proofs.Steps.KeyedBasics
 
-/-! Part C9d of goal 5: `graph::leads_to_units`, the definitions from whose sites a site of the
+/-! `graph::leads_to_units`, the definitions from whose sites a site of the
 definition of a unit is reached along the site edges, as the least fixed point of the edges
 (`LeadsE`). The first loop marks the definitions of the units; the second repeats a pass over the
 definitions not marked, marking one with an edge to a marked one, until a pass marks none. Then the

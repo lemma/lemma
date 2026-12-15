@@ -3,7 +3,7 @@ module
 public import Proofs.QueryOutcomeChainBelow
 public import Proofs.BoundFrames
 
-/-! Part OE of goal 5, run 15b: **Claim B (`ChainFrames`) from a closure of the instances of a chain**.
+/-! **Claim B (`ChainFrames`) from a closure of the instances of a chain**.
 
 The count of Claim B (`framesOf d` instances of each definition `d` on one chain) is counted one level
 up, at the makers, over a set `S` of instances that holds the instances of the chain and the maker of
@@ -324,7 +324,7 @@ theorem chainFrames_of_closure (h : ChainClosure w A) : ChainFrames w A := by
   have hsc := H.setup.planned.haccepted.hscope
   exact (h π M rs o hπ hel hch hs hv).imp fun cs ⟨S, T, hC, hin⟩ => framesOn_of_closure hsc hC hin
 
-/-- **`WorldDepth` from the premises left** (run 15b): `ReachedHold` and `ChainClosure`. -/
+/-- **`WorldDepth` from the premises left**: `ReachedHold` and `ChainClosure`. -/
 theorem worldDepth_of_closure (hRH : ReachedHold w A) (hC : ChainClosure w A) : WorldDepth w A :=
   worldDepth_of_reachedHold hRH (chainFrames_of_closure hC)
 

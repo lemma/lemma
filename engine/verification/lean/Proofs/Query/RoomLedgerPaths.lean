@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomLedger
 
-/-! The ledger of hash-consed keys (route B, layer 1): the cells that `path_of`, `zero_to_one` and
+/-! The ledger of hash-consed keys: the cells that `path_of`, `zero_to_one` and
 `swap_path` add (`NewPrefixes`) are one per key, each a prefix of the key made that no cell of the
 heap had. So a key made twice adds its cells once, and the cells added are counted by distinct new
 objects of the ledger (`LedgerInv.obj`, `objNodup`), whatever the number of calls. -/

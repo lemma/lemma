@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustCloseLoopInv
 public import Proofs.Query.RustCloseRouteClass
 
-/-! Part C10a of goal 5, run 8: **the order in which `close` meets its places and makes its edges**
+/-! **The order in which `close` meets its places and makes its edges**
 (a ghost clock, `CloseOrd`), and **the edges it makes** (`EdgeOK`).
 
 The clock `clk` counts the visits. A place met, or an edge made, in the visit `clk + 1` gets the

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustGraphKnownConsults
 
-/-! Part C6b of goal 5: one `given` of the loops of `reach_graph` and `known_graph`. What the
+/-! One `given` of the loops of `reach_graph` and `known_graph`. What the
 direct runs (`DirSem`) and the walks (`WalkSem`) of the `given`s so far spell, and the members
 walked (`WalkedSem`); `consults_rows` of the next `given` keeps them for the `given`s with it
 (`cons_step`). -/

@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresDimSem
 
-/-! Package PM-C: one step of `dim_wide`: `dim_of_step`, `dim_step`. -/
+/-! One step of `dim_wide`: `dim_of_step`, `dim_step`. -/
 
 @[expose] public section
 

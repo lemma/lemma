@@ -3,7 +3,7 @@ public import Proofs.Query.RustWorldRulesBody
 public import Proofs.Query.RustWorldRulesElems
 public import Proofs.Query.RustWorldEnsure
 
-/-! Part C9b of goal 5: **`World::astep`** (`world.rs`), the runs of the abstract step for a place:
+/-! **`World::astep`** (`world.rs`), the runs of the abstract step for a place:
 first the sets of the places that earlier runs needed (loop 0, each finished), then runs of
 `abstract_step` until it gives a result or needs a place that is not finished (loop 1), each run
 giving the sets of the places the run before needed (the inner loop). -/
@@ -304,7 +304,7 @@ theorem AStp.of_stpR {T : List Key} {id : Nat} {W W' : eval.query.world.World}
   ⟨h.1.ext, h.1.wf, h.1.ctx, h.1.keeps.1.1, h.1.keeps.2.2, h.1.keeps.2.1, askedKeep_sub h.1.keeps.1.2 (fun _ _ => trivial),
     h.1.classes, h.1.reached, h.1.pre, h.1.rep⟩
 
-/-- **`AStp` with the flags of the places decided and finished** (rd-run-26): every place finished
+/-- **`AStp` with the flags of the places decided and finished**: every place finished
 on the way was materialized (`FinMat`) and no place is decided (`NoDec`), as `StpF`. -/
 structure AStpF (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : List Key) (id : Nat)
     (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place)
@@ -1454,7 +1454,7 @@ theorem astep_spec (hR : RecallFSpec nodes w wid g) (hg : Grows g) {ga : Nat →
     | none => exact herr x hst
     | some r => exact herr x hst
 
-/-! ## The steps of `astep` with the flags of the places decided and finished (rd-run-26) -/
+/-! ## The steps of `astep` with the flags of the places decided and finished -/
 
 theorem stpF_gives {T : List Key} {W0 W : eval.query.world.World} {heap0 heap : eval.heap.Heap}
     {ps0 ps : List Place} (h : StpF nodes w wid T W0 heap0 ps0 W heap ps) (s : Usize) :

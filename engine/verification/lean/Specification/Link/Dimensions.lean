@@ -2,7 +2,7 @@ module
 public import Specification.Link.Steps
 
 /-! The dimensions that the rules of units compute (`engine/src/core/eval/context.rs`) as the dimensions of
-the specification (package F1).
+the specification.
 
 `Ctx::dimension_of_measure` and `Ctx::factors_dimension` give a dimension in `i128`: a sum of up to
 2^32 factors, each an exponent of an `i64` to the dimension of a measure (exponents within 1,024),

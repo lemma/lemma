@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.StepName
 
-/-! Package S1: the rule of `project` (`StepRefines.project`): the member of the instance that the
+/-! The rule of `project` (`StepRefines.project`): the member of the instance that the
 operand is, or the operand that is no value. -/
 
 @[expose] public section

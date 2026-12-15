@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankWorldBase
 
-/-! Part R of the finite world (`sim_plan.md` section F), the read group: forcing a thunk below a place,
+/-! The read group: forcing a thunk below a place,
 the member that a projection reads, the members of the key of an instance that `unique` and `index`
 read, the keys that the world rule `keys` reads (`RKR.Keys`, `RKR.keys_nil`, `RKR.keys_cons`,
 `RKR.keys_none`) and the table that `unique` and `index` give. -/

@@ -4,8 +4,8 @@ public import Proofs.Query.AStepErrRead
 public import Proofs.Query.RustAStepSpec
 public import Proofs.QueryOutcomeChainSibAll
 
-/-! Part OE of goal 5, runs 3 and 6: **the demand of what `abstract_step` reports**, from
-`OutcomeReach.ReachedThrough` (run 6: at every reached place a read after outcomes of the world is
+/-! **The demand of what `abstract_step` reports**, from
+`OutcomeReach.ReachedThrough` (at every reached place a read after outcomes of the world is
 read by a complete step over outcomes of the world, `StepThrough`, and the place has an outcome;
 proven from its parts by `reachedThrough_of`, `Proofs/QueryOutcomeProgress.lean`).
 
@@ -19,7 +19,7 @@ proven from its parts by `reachedThrough_of`, `Proofs/QueryOutcomeProgress.lean`
   `more`): when every place the rule may read after outcomes of the world has an outcome, the rule
   reads the place after outcomes of the world. EP's `AStepErrRead` gives it
   (`AStepErrRead.readIf`); it holds also for a place reported after one whose set given is empty
-  (EP run 1; since EP run 2 the strict rules stop at such a place, `readPrefix`) and for the places
+  (the strict rules stop at such a place, `readPrefix`) and for the places
   that `need_all` adds to `more` after the reported one.
 - `ErrPost`, `AStepErrPost`: the post of an error, per place: demanded at once (a read that is no
   step of the rule: the list of a list operator whose list may change, its body at the unknown
@@ -134,7 +134,7 @@ theorem firstMissing_demands (hπ : Reached w A π) {ps gs : List Place}
 to `more`): when every place the rule of `π` may read after outcomes of the world has an outcome,
 a step of the rule of `π` reads `σ` at the position `k` after outcomes of the world. EP's
 `AStepErrRead` gives it (`AStepErrRead.readIf`). It holds also where `AStepErrRead` does not
-(EP run 1; since EP run 2 the strict rules stop at an empty set, `readPrefix`): a rule that reads
+(the strict rules stop at an empty set, `readPrefix`): a rule that reads
 every place of a list (`Gets`, `Keys`) and reports the first place without a set even after a place
 whose set given is empty; under the condition that place has an outcome, which its exact set holds,
 so it is not empty. And for a place that
@@ -207,7 +207,7 @@ theorem forall₂_placeRep_eq {nodes : List ir.program.Node} {heap : eval.heap.H
     rw [QueryTable.placeRep_eq h h', forall₂_placeRep_eq hs hs']
 
 /-- **(c) The error of `abstract_step` is demanded**: at a reached place, with the post of
-`abstract_step` (`AStepPost`, part C7c) and the post of its error per place (`AStepErrPost`), the
+`abstract_step` (`AStepPost`) and the post of its error per place (`AStepErrPost`), the
 place of the error and the places added to `more` are places that `π` demands, no two equal: the
 last conjunct of `AbstractStepSpec`. -/
 theorem astepErr_demanded {nodes : List ir.program.Node} {w : World} {A : Annotations}

@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.Order
 public import Proofs.Defined
 
-/-! Package M1 (cost): the places that the rule of an entry reads are places of the answer, so the
+/-! The places that the rule of an entry reads are places of the answer, so the
 distinct ones are at most as many as the entries. (The list `reads` itself may repeat a place: the
 rule of `unique` and of `index` reads the key places of an instance again for every element that is
 that instance.) -/

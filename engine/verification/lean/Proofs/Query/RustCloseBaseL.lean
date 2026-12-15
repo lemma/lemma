@@ -4,9 +4,9 @@ public import Proofs.Query.RustCloseNodeOf
 public import Proofs.Query.RoomCountRenCount
 public import Proofs.Query.RustCloseInv
 
-/-! Route B, layer 6 (rd-run-20): **the heap of `close` in the ledger**. `close` interns keys
+/-! **The heap of `close` in the ledger**. `close` interns keys
 (`path_of`, `zero_to_one`, `path_push`); in the ledger every new cell is an object of the universe
-(`U.obj`) or an object charged against the table of roots met (`U.robj T`, rd-run-22), so each
+(`U.obj`) or an object charged against the table of roots met (`U.robj T`), so each
 call takes the keys it may intern as such objects (`KeysCover`), and gives a step of the world of
 the run (`MStepL`) that changes only the heap. -/
 
@@ -27,8 +27,7 @@ def KeysCover (U : Univ) (T : List Key) (k : Key) : Prop :=
   ∀ k', k' <+: k → k' ≠ [] → SObj.key k' ∈ U.obj ∨ SObj.key k' ∈ U.robj T
 
 /-- **The objects of every root of the table `T` are charged against it** (`rootObjs`: the
-prefixes of the root, those of its key with positions `0` made `1`, the instance at it), rd-run-21,
-against the table rd-run-22. -/
+prefixes of the root, those of its key with positions `0` made `1`, the instance at it). -/
 def TabCover (U : Univ) (w : World) (T : List Key) : Prop :=
   ∀ R ∈ T, RoomCount.rootObjs w R ⊆ U.robj T
 
@@ -124,7 +123,7 @@ theorem MStepL.heap {W W1 : eval.query.world.World} {heap heap1 heap2 : eval.hea
     MStepL nodes Λ ctx w wid G W heap ps T W1 heap2 ps1 T1 :=
   h.trans h2
 
-/-! ## Interning held keys (rd-run-24)
+/-! ## Interning held keys
 
 The keys `supplies` interns at a canonical place are held by the heap once `compute` finished the
 place (`GivenHeld`, a clause of `FamInv`). Interning a held key adds no cell: the heap is
@@ -189,7 +188,7 @@ theorem path_of_specL {W : eval.query.world.World} {heap : eval.heap.Heap} {ps :
   exact ⟨hp, mstepL_prefixes hM he hw' (hsm hM.small) hn hU⟩
 
 /-- **`path_of`** of a key the heap holds, in the ledger: its path, in a step of the world that adds
-no cell (rd-run-25: at node `0` of a closure `visit_given` interns the path of the instance of the
+no cell (at node `0` of a closure `visit_given` interns the path of the instance of the
 place itself). -/
 theorem path_of_heldL {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     {T : List Key} (hM : MWorldL nodes Λ ctx w wid G W heap ps T) (segs : Slice eval.heap.Seg)

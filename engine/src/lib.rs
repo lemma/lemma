@@ -1,5 +1,11 @@
 //! Lemma's verified Core, execution runtime and compiler.
-//! Each Cargo feature includes the layers below it. The compiler is enabled by default.
+//!
+//! - `compiler` (default) provides `Engine` for loading source and preparing reusable plans.
+//! - `runtime` loads compiled artifacts and checks them against local limits.
+//! - `core` provides direct access to the verified program representation and evaluator.
+//!
+//! Each feature includes the layers below it. Set `default-features = false` and enable
+//! `runtime` to deploy without a parser, or `core` to use no external dependencies.
 
 // The extraction harness uses this same module tree as its crate root.
 #[cfg(feature = "core")]

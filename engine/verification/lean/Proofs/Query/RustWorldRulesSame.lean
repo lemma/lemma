@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustRep
 
-/-! Part C9b of goal 5, run 11: **the transfer of exactness between records that are the same but
+/-! **The transfer of exactness between records that are the same but
 for the order and repeats of their lists** (`ARec.Same`). `compute` builds the record of a place by
 joins in the order of its rules; the model record (`aCompute`) gathers the same sets in another
 order. A record that is the same as an exact record is exact. -/

@@ -2,7 +2,7 @@ module
 public import Proofs.QueryOutcomeChainSibDef
 public import Proofs.QueryOutcomeChainReachHoldEnd
 
-/-! Part OE of goal 5, run 28, step (c), second part: **a frame holds nothing made on the path of an
+/-! Step (c), second part: **a frame holds nothing made on the path of an
 application of a frame parallel to it** (`OutcomeSib.noHold_all`).
 
 `NoHold F`: for an application instance `Y` made (`MakerOf`, the makers of the accepting world) in a

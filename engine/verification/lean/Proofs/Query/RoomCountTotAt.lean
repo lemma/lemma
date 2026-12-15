@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountTot
 
-/-! Layer 9 of the room (route B), G14 for `must` (lc-run-15): **the length rules of the expressions
+/-! **The length rules of the expressions
 at one place of a world, for any memo that holds the one outcome of every good place with no
 `present` source of the frame** (`PinAt`).
 

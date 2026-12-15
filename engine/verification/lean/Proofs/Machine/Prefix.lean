@@ -2,7 +2,7 @@ module
 public import Proofs.Defined
 public import Proofs.Explains
 
-/-! Package M (the machine): the rule of a place reads its places one after the other, and what it
+/-! The rule of a place reads its places one after the other, and what it
 reads next depends on the outcomes of what it read before. Two memos that agree on
 the places the rule has read so far make it read the same next place. -/
 

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldCanon
 
-/-! Part C9a of goal 5, continued: the premise `CanonModel` of `canonicalize_spec` from the run of
+/-! The premise `CanonModel` of `canonicalize_spec` from the run of
 the model (`run_query`, `run_must` of `Proofs/QueryDemandRunLoop.lean`).
 
 The set of tables is that of the run with the place asked for: `G T := Run w Ask T ∧ Ask T ρ`. A turn

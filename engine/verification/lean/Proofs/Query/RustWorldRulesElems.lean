@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldRulesPrem
 
-/-! Part C9b of goal 5: `World::rep`, `force_rep` and `by_elements` (`world.rs`) against the map of
+/-! `World::rep`, `force_rep` and `by_elements` (`world.rs`) against the map of
 the records of the world (`recOf`), `forceRep` and `joinForced` (QueryRecordJoin.lean). -/
 
 @[expose] public section

@@ -5,7 +5,7 @@ public import Proofs.QueryOutcomeChainReach
 public import Proofs.TypeSound.P_OccB
 public import Proofs.QueryOutcomeProgressGood
 
-/-! Part OE of goal 5, run 10: **the count of one chain** (the injection of a chain into the slots
+/-! **The count of one chain** (the injection of a chain into the slots
 that `Program.bound` counts).
 
 A place tied to an occurrence (`TiedW`) has a slot: the instance of its frame and the key of its
@@ -435,7 +435,7 @@ def ChainSlots (w : World) (A : Annotations) : Prop :=
       FramesOn w.ctx.prog A w.rowLimit cs) M π
 
 /-- **Every reached place is good, in a frame made by the world** (`reached_made` with its
-premise `ReadsGood` discharged by OE run 9's `readsGood`). -/
+premise `ReadsGood` discharged by `readsGood`). -/
 theorem reached_made_good {π : Place} (h : Reached w A π) :
     GoodP w A π ∧ FramesSitedProof.HoldF (Made w A) π.frame :=
   reached_made (fun π σ => readsGood π σ) h

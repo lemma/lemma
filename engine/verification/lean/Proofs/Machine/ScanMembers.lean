@@ -4,7 +4,7 @@ public import Proofs.Machine.Intern
 public import Proofs.Machine.ScanSem
 public import Proofs.Steps.GivenAccess
 
-/-! Package M3 (the sweep scan): `with_member_places`, the places of the members of an instance,
+/-! `with_member_places`, the places of the members of an instance,
 each once, and the cells that they add to the heap. -/
 
 @[expose] public section

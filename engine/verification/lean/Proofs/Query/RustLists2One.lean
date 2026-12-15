@@ -8,7 +8,7 @@ public import Proofs.Query.RustOutcome
 public import Proofs.Steps.StepKeyedOut
 public import Proofs.Query.RustSearchLoopAcc
 
-/-! Part C8 of goal 5, run 6: **`keyed_values` over one row** (`astep/lists.rs`).
+/-! **`keyed_values` over one row** (`astep/lists.rs`).
 
 When every element has one choice whose key places may all be values (`spans` of length one each)
 and every key place one value (`key_values_of` of length one), the odometers of `keyed_values`

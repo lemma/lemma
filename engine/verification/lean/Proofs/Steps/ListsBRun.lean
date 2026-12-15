@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsBEw
 
-/-! Package S3 part B: what `step_elementwise` does, for the four kinds at once. -/
+/-! What `step_elementwise` does, for the four kinds at once. -/
 
 @[expose] public section
 

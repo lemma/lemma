@@ -2,8 +2,7 @@ module
 public import Proofs.KeyGraphChain
 public import Proofs.QueryRenameSup
 
-/-! The closure of the query as Lean data, and the key graph built from it (proof plan section 2.7,
-part B4a). `AClosed` mirrors `Closed` of `machine.rs`: node 0 holds the places with no root on the
+/-! The closure of the query as Lean data, and the key graph built from it. `AClosed` mirrors `Closed` of `machine.rs`: node 0 holds the places with no root on the
 path of their instance, every other node is a region whose canonical root is `base n`, entered at
 the canonical place `entry n` (none for node 0 and for the node of the first root of a class met in
 the global reads); an edge `(from, path, to)` is a region entered from a node, its root the root of

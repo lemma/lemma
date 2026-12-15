@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustAStepSearch
 public import Proofs.Query.RustLists1ErrRead
 
-/-! Part C7c of goal 5: **`abstract_step` at `first` and `last`**: `end` (`end_spec`). Over a list
+/-! **`abstract_step` at `first` and `last`**: `end` (`end_spec`). Over a list
 place that may still change, the result is the second case of `AStepSets` (`TopPick`). -/
 
 @[expose] public section

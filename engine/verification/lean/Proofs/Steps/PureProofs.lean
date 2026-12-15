@@ -4,7 +4,7 @@ public import Proofs.Steps.StepViolate
 public import Proofs.Steps.StepJunction
 public import Proofs.Steps.StepChoose
 
-/-! Package S1: the propositions of `Specification.Link.Steps` that are proven here. `Pure.junction`
+/-! The propositions of `Specification.Link.Steps` that are proven here. `Pure.junction`
 and `Pure.orderedRange` (and every rule that adds a cell) are proven for a heap with room, which
 `PureEnv` and `StepEnv` do not yet say: `pure_junction_room`, `pure_orderedRange_room`,
 `stepAt_leaf_room`, `stepAt_nameBinder_room`, `stepAt_project_room` (`S1StepAt` is `StepAt` with the

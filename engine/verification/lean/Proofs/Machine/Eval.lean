@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.Start
 public import Proofs.Machine.SuppliedSum
 
-/-! Package M (the machine): `eval` and `sweep` refine their laws. -/
+/-! `eval` and `sweep` refine their laws. -/
 
 @[expose] public section
 

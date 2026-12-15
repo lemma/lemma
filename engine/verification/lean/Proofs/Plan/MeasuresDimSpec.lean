@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresDimDecide
 
-/-! Package PM-C: `dim_wide` of `engine/src/core/plan/measures.rs`, as the packages of the measures use it
+/-! `dim_wide` of `engine/src/core/plan/measures.rs`, as the packages of the measures use it
 (proved in `Proofs/Plan/MeasuresDim*.lean`). -/
 
 @[expose] public section

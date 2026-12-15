@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountS
 
-/-! Layer 9 of the room (route B), lc-run-21: **the planner's terms of the closure and the musts**
+/-! **The planner's terms of the closure and the musts**
 (`Program.queryRoom`, `Specification/Ir/Room.lean`) and the sums the machine's rooms ask.
 
 - `queryRoom_close_terms`: the entries of `queryRoom` for the closure, the musts and the global

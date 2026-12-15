@@ -1,7 +1,7 @@
 module
 public import Specification.Link.Steps
 
-/-! Package S3 part B: the places that a rule over the elements of a list reads are distinct (the
+/-! The places that a rule over the elements of a list reads are distinct (the
 frame of an element holds its position), so the distinct places that it reads are as many as the
 elements and the list. -/
 

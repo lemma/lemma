@@ -2,7 +2,7 @@ module
 public import Specification.Link.Steps
 public import Proofs.Plan.TypesDim1
 
-/-! Package F1: the sum of dimensions of `i128` exponents (`dimension_plus_multiple` of
+/-! The sum of dimensions of `i128` exponents (`dimension_plus_multiple` of
 `engine/src/core/eval/context.rs`). -/
 
 @[expose] public section

@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresOk9
 
-/-! Package PM-D: the decision `measure_ok` (`Decide.measureOk`). -/
+/-! The decision `measure_ok` (`Decide.measureOk`). -/
 
 @[expose] public section
 

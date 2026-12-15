@@ -4,7 +4,7 @@ public import Proofs.Query.RustSearchTree
 public import Proofs.Query.RustSearchRank
 public import Proofs.Query.RustSearchAdd
 
-/-! Part C7a of goal 5 (the `search` loop of `astep.rs`): the tree that the loop walks, in the Lean,
+/-! The tree that the loop walks, in the Lean,
 and what the loop keeps of the leaves it has visited.
 
 - `SRes`: what the rule of the place searched gives over a memo of entries, as the Lean: done with

@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankStepBasicUnit
 
-/-! Part R of the finite world (`sim_plan.md` section F), the rules of a place of the basic group
+/-! The rules of a place of the basic group
 (`RKB.stepR_*`): the leaves, an application, a unit, the size of a unit, the primitives, ranges and
 their ends, `member`, `and`, `or`, `choose`, `violate`, a list, `append`, `top` and `lookup`. A good
 place reads good places below it, and gives values below it (`RKStep`). The rules of `boolean`,

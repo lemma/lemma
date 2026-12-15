@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryDemandRegionRen
 
-/-! The regions along the demand (part B3c, G5 and the `IsRoot` premise of `Canon.swap`): from a
+/-! The regions along the demand (G5 and the `IsRoot` premise of `Canon.swap`): from a
 good place in a frame that satisfies `Region`, every place that `query` asks for is in such a frame
 (`region_demRaw`), and so is every place that `must` asks for (`region_mustDem`); canonicalizing such
 a place never meets a root that is not a root, at no site, or that the place is not below

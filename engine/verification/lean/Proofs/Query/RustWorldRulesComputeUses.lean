@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldRulesComputeOk
 
-/-! Part C9b of goal 5, run 16: **the records `compute` recalls are exact** (`Uses`, of
+/-! **The records `compute` recalls are exact** (`Uses`, of
 `Record.Hyp`) at the map of the world `compute` leaves, from the places its rules finish (`cFin`)
 and the exact pending elements of a `Top` list of `unique`/`index` (`KeyExact`): a finished place
 has an exact record (`finRec_of`). The places of the lists come first (`usesL_of`); with them the

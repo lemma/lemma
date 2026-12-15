@@ -4,7 +4,7 @@ public import Proofs.Steps.WorldSide
 public import Proofs.Stability
 public import Proofs.QueryFamilyRows
 
-/-! Part S3 of proof plan q5 (G2a, `pinned_typed`): in a world of a plan (`Hyp`: the widening world
+/-! In a world of a plan (`Hyp`: the widening world
 and the accepting world), a good place that may have no `present` source has values that are typed,
 rigid ones included.
 

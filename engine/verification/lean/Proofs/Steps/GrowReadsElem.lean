@@ -3,7 +3,7 @@ public import Proofs.Steps.GrowReadsLeaf
 public import Proofs.Steps.GrowStrict
 public import Proofs.Steps.GivenReadsRangeMain
 
-/-! sl-run-16: the cells of reading a supplied value of an element type (`reads_elem`): a range
+/-! The cells of reading a supplied value of an element type (`reads_elem`): a range
 reads both ends (`reads_leaf`), then interns the violation of the ends (`strict`) or the range
 (`range_out`), relative to the objects of its reading (`supObjs`) and the raises of the frame
 (`givenRaises`). -/

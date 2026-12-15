@@ -2,7 +2,7 @@ module
 
 public import Proofs.QueryRecord
 
-/-! Part B6b of proof plan q5 (design L.3, C.2; proof plan 2.6), continued: the elements, families
+/-! The elements, families
 and covered ready elements of the record that `compute` builds, and **`aRecord_rep`**: the record is
 exact (`ARec.Rep`) for its place, when the rep and the reads of the abstract step are exact, the
 places that reading supplied units reads are given, and the records that `compute` recalls are
@@ -757,7 +757,7 @@ theorem rowsPinned_accepting {c : Ctx} {A : Annotations} {L : Limits} :
   intro Φ l fb n m hb hr
   cases hr
 
-/-- **`aRecord_rep`** (B6b, proof plan 2.6): the record that `compute` builds is exact for its
+/-- **`aRecord_rep`**: the record that `compute` builds is exact for its
 place, every field of `ARec.Rep`, when the rep `st` of the abstract step is exact for the closure of
 a set `S` of outcomes of the place that holds every outcome of `AStep` but those of `given_rules`,
 `sr` are the reads of `AStepOwn`, `ur` those of `MayRead'.supplied`, the records `compute` recalls

@@ -3,7 +3,7 @@ public import Proofs.Query.RustGraphKnownOpen
 public import Proofs.Query.RustClose
 public import Proofs.Query.RustWorldRulesGiven
 
-/-! Part C6b of goal 5: `consults_rows` (`consults_rows_spec`). For a `given` met (`GivenAt`, as
+/-! `consults_rows` (`consults_rows_spec`). For a `given` met (`GivenAt`, as
 `AGiven` by `GivenRep`) of a member of its definition: the row keys of the value the request
 supplies, of the shape of the member, with at most the rows of the limits and kept by the ends
 (`SupKeys`, `EndsF`), as direct runs; and when a request of the world may yet supply it and its

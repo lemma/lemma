@@ -3,9 +3,9 @@ module
 public import Proofs.QueryOutcomeChainAbove
 public import Proofs.QueryOutcomeFrameHold
 
-/-! Part OE of goal 5, run 14: **`Prov` as a check that the world keeps** (`provCheck`), so that the
+/-! **`Prov` as a check that the world keeps** (`provCheck`), so that the
 binders of every frame nested in what a reached place takes or makes come from the world, from one
-premise on the reached frames (`ReachedHold`) instead of the two of run 11 (`ReachedProv`,
+premise on the reached frames (`ReachedHold`) instead of the two (`ReachedProv`,
 `ElemProv`).
 
 `provCheck` asks of a binder at a position other than `0`, with the frame outside it and its operator,
@@ -108,7 +108,7 @@ variable {w : World} {A : Annotations}
 
 /-- **Premise (the reached frames satisfy `provCheck`)**: the binders at positions other than `0` of
 every frame nested in the frame of a reached place, through instances, binders and values, come from
-the world. It replaces `ReachedProv` and `ElemProv` (run 11). -/
+the world. It replaces `ReachedProv` and `ElemProv`. -/
 def ReachedHold (w : World) (A : Annotations) : Prop :=
   ∀ π, Reached w A π → HoldF (provCheck w A) π.frame
 
@@ -144,25 +144,25 @@ theorem chainProv_of_hold (hRH : ReachedHold w A) : ChainProv w A := by
     exact ⟨l, b, rfl, hgl, .list hmo hvl (List.mem_of_getElem? ht)⟩
   | _ => trivial
 
-/-- **`ChainSlots` from the premises left** (run 14): the reached frames satisfy `provCheck`
+/-- **`ChainSlots` from the premises left**: the reached frames satisfy `provCheck`
 (`ReachedHold`), the elements of good places nest only frames whose levels are below them
 (`ElemsBelow`), and Claim B (`ChainFrames`). -/
 theorem chainSlots_of_hold (hRH : ReachedHold w A) (h2 : ∀ κ, GoodP w A κ → ElemsBelow w A κ)
     (hB : ChainFrames w A) : ChainSlots w A :=
   chainSlots_of (chainNoFork_of_prov (chainProv_of_hold hRH) h2) hB
 
-/-- **`WorldDepth` from the premises left** (run 14). -/
+/-- **`WorldDepth` from the premises left**. -/
 theorem worldDepth_of_hold (hRH : ReachedHold w A) (h2 : ∀ κ, GoodP w A κ → ElemsBelow w A κ)
     (hB : ChainFrames w A) : WorldDepth w A :=
   worldDepth_of_chainSlots (chainSlots_of_hold hRH h2 hB)
 
 end OutcomeReach
 
-/-! ## Run 18: the provenance check widened by the elements of the widening world
+/-! ## the provenance check widened by the elements of the widening world
 
 In the accepting world of a setup, the frames of the entries of the answer of `total` bind elements of
 the concrete lists of the answer (rows of the request and what the list operators make of them), which
-no outcome of the accepting world holds (runs 15a and 17). They are elements of the widening world of
+no outcome of the accepting world holds. They are elements of the widening world of
 the same setup, at list places that are good there. `ElemW` admits them; `provCheckW` and `ProvW` are
 `provCheck` and `Prov` with `ElemW`. `NoFork` follows as before: the elements of the widening world
 have their element types (`TS.elemFrom_ok` in the widening world, of the same program), and nest only
@@ -257,7 +257,7 @@ open OutcomeChain FrameHold QueryDepthW.Family
 
 variable {w : World} {A : Annotations}
 
-/-- **Premise (run 18: the reached frames satisfy `provCheckW`).** -/
+/-- **Premise (the reached frames satisfy `provCheckW`).** -/
 def ReachedHoldW (w : World) (A : Annotations) : Prop :=
   ∀ π, Reached w A π → HoldF (provCheckW w A) π.frame
 
@@ -327,13 +327,13 @@ theorem chainNoFork_ofW (hP : ChainProvW w A) (h2 : ∀ κ, GoodP w A κ → Ele
     fun _ hc ρ hρ => noFork_of_provE h2E (aboveInsideE_of_hyp H hE) _ ρ.frame rfl (hc.1 ρ hρ)
       ⟨ρ.frame, ρ.expr, [], hc.2 ρ hρ, rfl, rfl, rfl⟩
 
-/-- **`ChainSlots` from `ReachedHoldW`** (run 18), `ElemsBelow` at good places, `ElemsBelowWiden`
+/-- **`ChainSlots` from `ReachedHoldW`**, `ElemsBelow` at good places, `ElemsBelowWiden`
 and Claim B (`ChainFrames`). -/
 theorem chainSlots_of_holdW (hRH : ReachedHoldW w A) (h2 : ∀ κ, GoodP w A κ → ElemsBelow w A κ)
     (h2w : ElemsBelowWiden w A) (hB : ChainFrames w A) : ChainSlots w A :=
   chainSlots_of (chainNoFork_ofW (chainProvW_of_hold hRH) h2 h2w) hB
 
-/-- **`WorldDepth` from `ReachedHoldW`** (run 18). -/
+/-- **`WorldDepth` from `ReachedHoldW`**. -/
 theorem worldDepth_of_holdW (hRH : ReachedHoldW w A) (h2 : ∀ κ, GoodP w A κ → ElemsBelow w A κ)
     (h2w : ElemsBelowWiden w A) (hB : ChainFrames w A) : WorldDepth w A :=
   worldDepth_of_chainSlots (chainSlots_of_holdW hRH h2 h2w hB)

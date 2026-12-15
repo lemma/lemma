@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresWide4
 
-/-! Package PM-B: one step of the merge loop of `wide_dim_axpy` (`engine/src/core/plan/measures.rs`). -/
+/-! One step of the merge loop of `wide_dim_axpy` (`engine/src/core/plan/measures.rs`). -/
 
 @[expose] public section
 

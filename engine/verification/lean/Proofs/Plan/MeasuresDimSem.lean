@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresDimReach
 
-/-! Package PM-C: `Program.dimFuel` at a measure, and the shapes of the lists of `dim_wide`. -/
+/-! `Program.dimFuel` at a measure, and the shapes of the lists of `dim_wide`. -/
 
 @[expose] public section
 

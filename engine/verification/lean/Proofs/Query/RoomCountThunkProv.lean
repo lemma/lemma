@@ -1,8 +1,8 @@
 module
 public import Proofs.QueryOutcomeFrameHold
 
-/-! Layer 9 of the room (route B), lc-run-24, job 1 step 1: **the provenance of the pending thunks of
-list values** (lc-run-23, (P1)).
+/-! **The provenance of the pending thunks of
+list values** ((P1)).
 
 A list value holds thunks. A pending one is made in two rules only: `Step.list` (an element of a
 `list` literal, pending in the frame of the literal) and `Step.map` (the body of a `map`, pending in

@@ -2,7 +2,7 @@ module
 public import Proofs.Explains
 public import Proofs.ReadsSupExists
 
-/-! Part F1 of the finite world (`sim_plan.md` section F), the merge of two runs of a rule, the
+/-! The merge of two runs of a rule, the
 parts that read one run: a memo that keeps the outcomes of a run on its reads, or has an outcome
 with no value there (`Keeps`), still runs every rule that stops at an outcome with no value
 (forcing, `Gets`, `Chooses`, `Finds`, `Keys`, the sizes of a unit), and a strict operator over it

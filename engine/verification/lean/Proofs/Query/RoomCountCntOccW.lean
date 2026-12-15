@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountCntArg
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 14: **the counts of every occurrence of
+/-! **The counts of every occurrence of
 `occW`**, abstract (`W`) and concrete (`C`).
 
 `occWF` lists every occurrence of a root with two environments: `W`, the operands pushed with their

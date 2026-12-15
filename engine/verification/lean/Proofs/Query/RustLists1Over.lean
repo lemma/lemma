@@ -4,7 +4,7 @@ public import Proofs.Query.RustLists1Body
 public import Proofs.Query.RustLists1BodyAbs
 public import Proofs.Query.RustLists1Comp
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 6, item 1: **`over_list_spec`**, `over_list` of
+/-! Item 1: **`over_list_spec`**, `over_list` of
 `astep/lists.rs` (the rule of a list operator with a body but `map`, over one list `v` of its list
 place, a place pinned to `v`), one post for the three rules:
 

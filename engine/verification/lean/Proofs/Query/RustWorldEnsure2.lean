@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldAdvance
 public import Proofs.Query.RustWorldRuns
 
-/-! Part C9a of goal 5, continued: the parts of `World::ensure` (`engine/src/core/eval/query/world.rs`)
+/-! The parts of `World::ensure` (`engine/src/core/eval/query/world.rs`)
 below its loop: `push_need`, the loop that pushes the places wanted, the `advance` of a finished
 place, a loop lemma with ghost data, and the order of the stack.
 

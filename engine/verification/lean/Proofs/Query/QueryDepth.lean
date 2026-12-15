@@ -5,7 +5,7 @@ public import Proofs.Plan.ReportsShared
 public import Proofs.Plan.OccDef
 public import Proofs.Reasons.TypingDecisions
 
-/-! Part C11 of goal 5: **`eval::depth_limit`**, the depth of the world of `query` and `must`: the
+/-! **`eval::depth_limit`**, the depth of the world of `query` and `must`: the
 bound of the program (`plan::bound_of`, `Program.bound`), which the plan keeps within `longest`
 (`Planned.hlimit`), so the assert of `depth_limit` holds and the cast keeps the value. -/
 

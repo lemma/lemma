@@ -4,7 +4,7 @@ public import Proofs.Query.RoomCountLegitEns
 public import Proofs.QueryPinnedUnique
 public import Proofs.Query.RoomCountCntFamStep
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 1: **what a count bounds** (`CntOK`).
+/-! **What a count bounds** (`CntOK`).
 
 A count `k : Room.Cnt` bounds a place `π` of a world when
 - `v`: the instances `π` may be (`InstS`) are at most `k.v`;
@@ -12,7 +12,7 @@ A count `k : Room.Cnt` bounds a place `π` of a world when
 - `el`: the places of its pending elements (`ElemPl`) are at most `k.el`;
 - `ee`: the instances one element may force to (`TInst`) are at most `k.ee`.
 
-These are the counts of the world that the planner's node weights use (lcn-run-4 section 4 (a)):
+These are the counts of the world that the planner's node weights use:
 the members a projection reads are at the instances of its operand, the elements a pick or a binder
 reads are pending elements of a list. A set of at most `n` elements is `AtMost` (a finset holds it).
 

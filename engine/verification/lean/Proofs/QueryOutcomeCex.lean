@@ -2,7 +2,7 @@ module
 
 public import Specification.Ir.QueryWorld
 
-/-! Part OE of goal 5, run 1: **a good place of a world may have no outcome.**
+/-! **a good place of a world may have no outcome.**
 
 The abstract counterpart of theorem 2 asked for "every good place of the world of a query has an
 outcome" (`∃ o, MayOut w π o` for every `GoodP w A π`). It is false. A good instance (`GoodI`) only

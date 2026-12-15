@@ -2,11 +2,11 @@ module
 
 public import Proofs.QueryOutcomeChainPin
 
-/-! Part OE of goal 5, run 24a: **`ChainF2` is false** in a ranked program (Lean-checked: the ranking
+/-! **`ChainF2` is false** in a ranked program (Lean-checked: the ranking
 `rankedProgram_PX`, the shape `shaped_PX`, the typing of the members `es`, `m` and `r`, and that
 `ChainF2` fails in every world in which the place `πX` is reached, `not_chainF2_of_reached`).
 
-Run 23 refuted run 22's program: an argument of an application in the body of a list operator `op`
+An argument of an application in the body of a list operator `op`
 is below `op`, so it cannot read `op`. It can read `self`, whose rank is free, and the instance it
 makes can read `op` through it by a projection, whose rank only has to be above `op`. The program
 (labels in brackets):

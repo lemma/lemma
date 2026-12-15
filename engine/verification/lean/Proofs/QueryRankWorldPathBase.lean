@@ -5,7 +5,7 @@ public import Proofs.RankFields2
 public import Proofs.Steps.GivenPathReadSite
 public import Proofs.SiteInv
 
-/-! Part R of the finite world (`sim_plan.md` section F), the `given` and path group (prefix `RKP`),
+/-! The `given` and path group (prefix `RKP`),
 the facts it starts from: the arguments of a good instance, the fallback and the size of a unit
 below a `given`, the sites of the prefixes of a path, the units that a supplied value names, and
 the places of applications. -/

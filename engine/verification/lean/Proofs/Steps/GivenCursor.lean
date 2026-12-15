@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenStable
 public import Proofs.Steps.GivenAmountLoopEq
 
-/-! Package S3 (cursor): `reads_top` from a cursor. The first pass over the items of a list starts at
+/-! `reads_top` from a cursor. The first pass over the items of a list starts at
 the cursor; the items before it are read again by the pass from 0. When each of them gives `Done` and
 leaves the heap, the pass from the cursor is the pass from 0 (`gvc_reads_top_cursor`).
 

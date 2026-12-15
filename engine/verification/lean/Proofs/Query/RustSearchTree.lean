@@ -1,6 +1,6 @@
 module
 
-/-! Part C7a of goal 5 (the `search` loop of `astep.rs`): the tree of the search and the order in
+/-! The tree of the search and the order in
 which the loop visits its leaves, as pure Lean.
 
 A node of the tree is a list of frames: a place read, its witnesses and the index of the one taken.

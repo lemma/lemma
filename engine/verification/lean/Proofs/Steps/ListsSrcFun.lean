@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.ListsHeapFun
 public import Proofs.Memo.Index
 
-/-! Package S3: an id stands for one subject, source, outcome and place; the memo gives the outcome
+/-! An id stands for one subject, source, outcome and place; the memo gives the outcome
 of the entry of a place (`memo_get_spec`). -/
 
 @[expose] public section

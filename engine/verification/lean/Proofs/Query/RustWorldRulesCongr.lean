@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldRulesCompute
 
-/-! Part C9b of goal 5, run 16: **what each rule of `compute` reads of the map of the records**.
+/-! **What each rule of `compute` reads of the map of the records**.
 `compute` (world.rs) runs its rules one after the other; each rule's model is stated at the map of
 the world it leaves (`recOf`). A rule reads the map only at the places it finishes, which keep their
 records while the world grows (`fin_stable`), so its model is the same at the map of the end

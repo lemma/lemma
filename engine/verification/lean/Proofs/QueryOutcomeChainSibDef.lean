@@ -2,7 +2,7 @@ module
 public import Proofs.QueryOutcomeChainSibBind
 public import Proofs.QueryClosureKnown
 
-/-! Part OE of goal 5, run 28, step (c), first part: **made instances with one skeleton path have one
+/-! Step (c), first part: **made instances with one skeleton path have one
 definition** (`OutcomeSib.madeX_def`), and the tools of the argument case.
 
 `madeX_def`: two made instances (`MadeX`) whose paths are equal up to their positions (`finPZero`)

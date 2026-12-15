@@ -3,7 +3,7 @@ public import Proofs.Steps.ListsElement
 public import Proofs.Steps.GivenAccess
 public import Proofs.Heap.Complete
 
-/-! Package S3 (part A): the lazy list rules intern the frame and the thunk of an element when they
+/-! The lazy list rules intern the frame and the thunk of an element when they
 read it. The elements that an earlier read reached are in the heap already (the places of the memo
 are represented in the heap), and `Heap::intern` of a draft that a cell of the heap is finds it and
 adds no cell: `intern_found`, `frame_extend_found`, `element_place_found`, `element_found`. The

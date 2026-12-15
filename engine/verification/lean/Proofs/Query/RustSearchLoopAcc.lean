@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearchLoopBase
 public import Proofs.Query.RustSearchMember
 
-/-! Part C7a of goal 5 (the `search` loop of `astep.rs`): what the loop keeps of the leaves it has
+/-! What the loop keeps of the leaves it has
 visited (`AccAt`), and what visiting one leaf does to it.
 
 - `acc_skip`: a done leaf past the depth limit and a leaf with no witness change nothing in the Rust.

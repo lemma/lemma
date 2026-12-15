@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryFiniteReadsChain
 
-/-! Part Fin (b) of the finite world, the `given`: its argument, the value the request supplies
+/-! The `given`: its argument, the value the request supplies
 (`ReadsSup`, finitely many places by `QueryFiniteReadsChain`), its fallback, and what reading a unit
 that a value of its shape may name may read (`UnitReads`): the places on the way to an instance, of
 which there are finitely many chains (`finChains`, part (c)), the size of a unit of the program in

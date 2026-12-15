@@ -3,11 +3,11 @@ module
 public import Proofs.QueryOutcomeChainReachHold
 public import Proofs.QueryOutcomeChainBelow
 
-/-! Part OE of goal 5, run 18: **`ChainSlots` and `WorldDepth` from Claim B alone**
+/-! **`ChainSlots` and `WorldDepth` from Claim B alone**
 (`chainSlots_of_frames`, `worldDepth_of_frames`).
 
 The reached frames satisfy `provCheckW` (`reachedHoldW`); the elements of good places nest only frames
-whose levels are below them, in every ranked world (`elemsBelow_of_ranked`, run 15b), so in the world
+whose levels are below them, in every ranked world (`elemsBelow_of_ranked`), so in the world
 of a reached place and in the widening world of every setup (`elemsBelowWiden`). -/
 
 @[expose] public section

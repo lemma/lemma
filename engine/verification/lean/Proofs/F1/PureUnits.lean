@@ -2,7 +2,7 @@ module
 public import Proofs.F1.UnitOut
 public import Specification.Link.Dimensions
 
-/-! Package F1: `Pure.unitOut`, `Pure.sizeOut` and `Pure.sizePlaces` (for units that the table has). -/
+/-! `Pure.unitOut`, `Pure.sizeOut` and `Pure.sizePlaces` (for units that the table has). -/
 
 @[expose] public section
 

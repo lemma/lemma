@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.ScanWith
 
-/-! Package M3 (the sweep scan): `add_member_places` of an instance of a definition of the
+/-! `add_member_places` of an instance of a definition of the
 program, and the loop of `swept_by_value` over the instances. -/
 
 @[expose] public section

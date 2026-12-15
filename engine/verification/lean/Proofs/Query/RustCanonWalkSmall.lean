@@ -3,7 +3,7 @@ public import Proofs.Query.RustCanonWalk
 public import Proofs.Query.RustCanonPath
 public import Proofs.Steps.GivenOps
 
-/-! Part RN of goal 5: `canonicalize` keeps the heap small (`CellsSmall`). The functions of
+/-! `canonicalize` keeps the heap small (`CellsSmall`). The functions of
 `engine/src/core/eval/query/canon.rs` and `cells.rs` that add cells in `canonicalize` each keep it:
 `path_of` and `zero_to_one` add cells of keys only (`cellsSmall_of_paths`), `make_instance` with no
 arguments adds an instance with no arguments (`gv_make_instance_small`), and `Renamer::cell` and
@@ -57,7 +57,7 @@ theorem make_instance_small_spec {nodes : List ir.program.Node} (hwe : WfExprs n
   rw [e, spec_ok]
   exact ⟨hext, hlen, hwf, hrep, hsm⟩
 
-/-- **`make_instance` with no arguments, route B**: as `make_instance_small_spec`, and the cell it
+/-- **`make_instance` with no arguments**: as `make_instance_small_spec`, and the cell it
 adds, if any, is the one it returns (the instance `(d, k)`, hash-consed: making it again adds no
 cell), holding one cell (its key). -/
 theorem make_instance_new_spec {nodes : List ir.program.Node} (hwe : WfExprs nodes)

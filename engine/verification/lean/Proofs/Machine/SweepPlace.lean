@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.Value
 public import Proofs.Machine.Roots
 
-/-! Package M (the machine): `sweep_place`, the run from a swept place and the places its value
+/-! `sweep_place`, the run from a swept place and the places its value
 gives. -/
 
 @[expose] public section

@@ -4,7 +4,7 @@ public import Proofs.Query.RustWorldGlobalWanted
 public import Proofs.QueryRenameRead
 public import Proofs.QueryClosure
 
-/-! Part C9d of goal 5: toward the exactness of `World::global_reads_of` (`GlobalRead ↔
+/-! Toward the exactness of `World::global_reads_of` (`GlobalRead ↔
 GlobalsHold`). The global reads of a member are closed under the swap of two roots of one class
 (`globalRead_swap`) and so under the swaps of a canonical place, both ways (`globalRead_canonOf`,
 `globalRead_of_canonOf`); the roots that the edges of a walk spell for a first root are of its

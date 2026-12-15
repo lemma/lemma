@@ -2,7 +2,7 @@ module
 public import Proofs.QueryFamilyElems
 public import Proofs.QuerySimGiven3
 
-/-! L2d, part 3c (design q5, revision 3, L.2, the last row of the table): a ready element of a good
+/-! A ready element of a good
 place is rigid or an instance, so it is consumed only through its forced value.
 
 - `fam_ready_kind`: `ElemFrom ρ (.ready x)` at a good `ρ` gives `x.Rigid ∨ ∃ r, x = .inst r`.
@@ -23,7 +23,7 @@ open QueryTwo Rank
 
 variable {w : World} {A : Annotations} {L : Limits}
 
-/-- A ready element of a good place is rigid or an instance (design L.2, the last row). -/
+/-- A ready element of a good place is rigid or an instance (the last row). -/
 theorem fam_ready_kind (F : FamWorld w A L) {ρ : Place} (hg : GoodP w A ρ) {x : Value}
     (h : ElemFrom w ρ (.ready x)) : x.Rigid ∨ ∃ r, x = .inst r := by
   by_cases hs : ρ.expr.IsSizeOf

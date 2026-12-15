@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GrowWalk
 public import Proofs.Steps.ListsIntern
 
-/-! sl-run-16: the cells of a ready thunk and of a list value (`thunk_ready`, `value_list`),
+/-! The cells of a ready thunk and of a list value (`thunk_ready`, `value_list`),
 relative to the object each interns. -/
 
 @[expose] public section

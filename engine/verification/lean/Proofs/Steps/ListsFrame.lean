@@ -3,7 +3,7 @@ public import Proofs.Steps.ListsIntern
 public import Proofs.Math.LinkExact
 public import Proofs.Encode.TyReps
 
-/-! Package S3: `Heap::intern` for numbers, amounts and frames, and `frame_extend`. -/
+/-! `Heap::intern` for numbers, amounts and frames, and `frame_extend`. -/
 
 @[expose] public section
 

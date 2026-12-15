@@ -3,9 +3,9 @@ module
 public import Proofs.QueryOutcomeReach
 public import Proofs.Query.RustSearchTotalExt
 
-/-! Part OE of goal 5, run 6: **`ReachedThrough` from typed progress** (`reachedThrough_of`).
+/-! **`ReachedThrough` from typed progress** (`reachedThrough_of`).
 
-Run 4a (`QueryOutcomeProgressCex.lean`) showed that a step prefix over outcomes of the world need
+(`QueryOutcomeProgressCex.lean`) shows that a step prefix over outcomes of the world need
 not complete over outcomes of the world: an unsettled place may have an ill-typed rigid value
 (`x + 5` with `x = true`). What the demand of a read needs is weaker (`StepThrough`): some complete
 step over outcomes of the world reads the place, whatever its prefix. It rests on four parts:
@@ -21,7 +21,7 @@ step over outcomes of the world reads the place, whatever its prefix. It rests o
   outcomes through the place read at its end (the totals of `RustSearchTotal*`, over the memo that
   keeps the prefix and has such an outcome elsewhere, and `Step.read_forced`). The outcome is one
   the completion can take at the place (`OutOk`).
-- `WorldDepth` (run 4b: exactly `NestRoom`) and `ReadsBelow`, as before.
+- `WorldDepth` (exactly `NestRoom`) and `ReadsBelow`, as before.
 
 The induction on `μ` gives every reached place an outcome the completion can take, so its reads
 after such outcomes have them, which is the premise of `WorldProgressTyped`. -/

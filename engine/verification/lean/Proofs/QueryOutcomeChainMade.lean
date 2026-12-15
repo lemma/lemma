@@ -4,7 +4,7 @@ public import Proofs.QueryOutcomeChain
 public import Proofs.QueryDemand
 public import Specification.Link.Objects
 
-/-! Part OE of goal 5, run 7: **what a chain is made of** (the cover of the world, for the count of
+/-! **What a chain is made of** (the cover of the world, for the count of
 one chain).
 
 A chain (`OutcomeChain.ChainF`) in the frame of a good place (`GoodP`) is a chain of good places

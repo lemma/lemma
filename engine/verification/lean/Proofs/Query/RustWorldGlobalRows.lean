@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldGlobalRecall
 public import Proofs.Query.RustWorldGlobalKey
 
-/-! Part C9d of goal 5: the instances of a set of outcomes (`insts_of`) and of an element of a list
+/-! The instances of a set of outcomes (`insts_of`) and of an element of a list
 (`forced_insts`), as the walk of `world.rs` reads them. -/
 
 @[expose] public section

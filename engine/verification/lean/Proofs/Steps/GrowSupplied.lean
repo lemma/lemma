@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenCloseSupplied
 public import Proofs.Steps.GrowPrim
 
-/-! sl-run-16: the cells `supplied_out` (units.rs) adds, relative to the objects of its outcome
+/-! The cells `supplied_out` (units.rs) adds, relative to the objects of its outcome
 (`optObjs`): the amount it interns, or the raise of `withinExactLimit`. -/
 
 @[expose] public section

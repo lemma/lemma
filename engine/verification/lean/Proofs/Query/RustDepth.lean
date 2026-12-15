@@ -4,7 +4,7 @@ public import Proofs.Steps.HeapReads
 public import Proofs.Steps.ListsMemo
 public import Proofs.Machine.History
 
-/-! Part C1 of goal 5, the table of depths of `engine/src/core/eval/query/table.rs` against `DepthRep`:
+/-! The table of depths of `engine/src/core/eval/query/table.rs` against `DepthRep`:
 `DepthLE` is monotone (`thunk_depth_mono` and the others), so the least depth of a cell is
 `Least (CellDepthLE i)`, and that of a cell that stands for a value, a thunk, an instance or a frame
 is the greatest of those of the cells it is made from (`readParts`, which `part` reads), one more

@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustMustChoose
 public import Proofs.Query.RustCloseRecord
 
-/-! Part C10b of goal 5, run 2: **the step bound of the run of `must`** and the pieces of
+/-! **The step bound of the run of `must`** and the pieces of
 `project_set` that touch the world.
 
 One step of the run of `must` reads a place (`get`: `canonical_of`, bound `canF`), reads the
@@ -10,7 +10,7 @@ record of a place (`World::record`, bound `recF g (canF ..) + canF ..`, C10a's `
 makes the frame of a member place and then reads it (`member_place`: two cells at most, then
 `canonical_of`). `mF` bounds each of them (`canF_le_mF`, `canF2_le_mF`, `rec_le_mF`), so a run of
 `n` steps from a world `W0` stays below `(mF ..)^[n]` of the measure of `W0` (`get_runF`; the specs
-of run 1 over `canF` carry over by `iterate_le_of_le`). `insts_of` gives the instances of a record
+over `canF` carry over by `iterate_le_of_le`). `insts_of` gives the instances of a record
 (`insts_of_spec`), `member_place` is a step of the world (`member_place_mstep`). -/
 
 @[expose] public section

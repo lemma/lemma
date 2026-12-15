@@ -3,7 +3,7 @@ public import Proofs.Machine.TypedFacts
 public import Proofs.Machine.Run
 public import Proofs.Apply.Depth
 
-/-! Package R7: `PlaceCostBound`. A place of an answer costs at most `2^29` cells to read the value
+/-! `PlaceCostBound`. A place of an answer costs at most `2^29` cells to read the value
 that the request supplies or to make its arguments, positions and factors: a request value is at
 most `2^29` cells (`Ctx.RequestRepresentable`), an expression has at most `2^28` parts, and a frame
 has a binder for some of the at most `2^28` expressions of the program that enclose the place

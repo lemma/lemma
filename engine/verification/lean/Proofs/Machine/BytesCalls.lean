@@ -3,7 +3,7 @@ public import Proofs.Machine.BytesScanStates
 public import Proofs.Machine.Top
 public import Proofs.Machine.BytesStep
 
-/-! Package M (the machine): the calls of the loops of `eval`, `sweep` and `total`.
+/-! The calls of the loops of `eval`, `sweep` and `total`.
 
 The theorems of `BytesTotal`, `BytesPlaced` and `BytesScanStates` bound every state of a loop from
 what holds where the loop is called: the heap it starts from is within `CallCells`, the memo is an

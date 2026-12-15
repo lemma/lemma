@@ -3,7 +3,7 @@ public import Proofs.QueryRank
 public import Proofs.QueryStepFacts
 public import Proofs.QueryElemReads
 
-/-! Part F2 of the finite world (`sim_plan.md` section F): the places that may change, as a
+/-! The places that may change, as a
 fixpoint. `chOfW w A` decides the places in the order of the measure `μ` of part R, each once: a
 good place changes when it may have a `present` source in the world in which the places below it
 change as decided; a place that is not good never changes. It is a fixpoint (`fixW_exists`) and the

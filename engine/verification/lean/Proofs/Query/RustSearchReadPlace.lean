@@ -6,7 +6,7 @@ public import Proofs.Query.RustSearchLeaves
 public import Proofs.Steps.GivenPathReadSite
 public import Proofs.QueryClosureWalk
 
-/-! sl-run-11, job 1: **every place the search at a supplied `given` opens a frame at is a place that
+/-! **Every place the search at a supplied `given` opens a frame at is a place that
 reading a supplied value reads** (`ReadPlace`), the premise `hrd` of `nodeMemo_agrees_pass`.
 
 The search opens a frame at the place a node needs (`kindOf_branch`): the first place that the memo of

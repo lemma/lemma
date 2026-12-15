@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustMustStep
 
-/-! Part C10b of goal 5, run 2: **`Musts::member_lacks`** and **`Musts::member_set`**
+/-! **`Musts::member_lacks`** and **`Musts::member_set`**
 (`machine.rs`).
 
 The member `l` of an instance `J` has the place `memberPlace? w l J` (`member_place`, a step of

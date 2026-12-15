@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRoomCount
 
-/-! The room of the query (proof plan G14, part B7), the cover: a place tied to an occurrence of the
+/-! The room of the query, the cover: a place tied to an occurrence of the
 program (`OccR`) is, with the position `0` of its binders moved to `1` (`liftF`), a place of the nodes
 of the roots (`rootPlaces`) or of the sizes (`sizeOfPlaces`), when the instance of its frame is one of
 the instances counted and each binder is bound to an element of the list of the memo at the frame

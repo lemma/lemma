@@ -1,22 +1,11 @@
-//! Load-time scaling: deep/wide rule DAGs after plan-time bitset needed_by index.
-//!
-//! Measured post-fix debug wall times on this machine (2026-09-05):
-//!   deep N=5000:    594 ms
-//!   wide N=5000:   2008 ms
-//!   unless N=5000:  317 ms
-//! Nested catalog (2026-11-02, spec-written rows planned once and Arc-shared
-//! across nested consumers): rows=2000 consumers=40: 1043 ms
-//! Bounds are 10× those measurements.
+//! Loading deep and wide rule graphs and nested catalogs.
 
 use lemma::{Engine, ResourceLimits, SourceType};
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
-/// 10× measured deep N=5000 debug load (594 ms).
 const DEEP_5000_MAX: Duration = Duration::from_secs(6);
-/// 10× measured wide N=5000 debug load (2008 ms).
 const WIDE_5000_MAX: Duration = Duration::from_secs(21);
-/// 10× measured unless N=5000 debug load (317 ms).
 const UNLESS_5000_MAX: Duration = Duration::from_secs(4);
 
 fn deep_source(n: usize) -> String {
@@ -76,7 +65,7 @@ fn load_deep_5000_under_bound() {
     let elapsed = load_elapsed(deep_source(5000));
     assert!(
         elapsed < DEEP_5000_MAX,
-        "deep N=5000 load {elapsed:?} exceeded bound {DEEP_5000_MAX:?} (10× measured 594ms)"
+        "deep N=5000 load {elapsed:?} exceeded bound {DEEP_5000_MAX:?}"
     );
 }
 
@@ -85,7 +74,7 @@ fn load_wide_5000_under_bound() {
     let elapsed = load_elapsed(wide_source(5000));
     assert!(
         elapsed < WIDE_5000_MAX,
-        "wide N=5000 load {elapsed:?} exceeded bound {WIDE_5000_MAX:?} (10× measured 2008ms)"
+        "wide N=5000 load {elapsed:?} exceeded bound {WIDE_5000_MAX:?}"
     );
 }
 
@@ -94,7 +83,7 @@ fn load_unless_5000_under_bound() {
     let elapsed = load_elapsed(unless_source(5000));
     assert!(
         elapsed < UNLESS_5000_MAX,
-        "unless N=5000 load {elapsed:?} exceeded bound {UNLESS_5000_MAX:?} (10× measured 317ms)"
+        "unless N=5000 load {elapsed:?} exceeded bound {UNLESS_5000_MAX:?}"
     );
 }
 
@@ -158,7 +147,6 @@ fn show_wide_200_needed_by_rules_alphabetical_transitive() {
     );
 }
 
-/// 10× measured nested-catalog rows=2000 consumers=40 debug load (1043 ms).
 const NESTED_CATALOG_MAX: Duration = Duration::from_secs(11);
 
 #[test]
@@ -166,6 +154,6 @@ fn load_nested_catalog_scales_with_unique_rows() {
     let elapsed = load_elapsed(nested_catalog_source(2000, 40));
     assert!(
         elapsed < NESTED_CATALOG_MAX,
-        "nested catalog rows=2000 consumers=40 load {elapsed:?} exceeded bound {NESTED_CATALOG_MAX:?} (10× measured 1043ms)"
+        "nested catalog rows=2000 consumers=40 load {elapsed:?} exceeded bound {NESTED_CATALOG_MAX:?}"
     );
 }

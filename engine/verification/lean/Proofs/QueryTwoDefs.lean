@@ -1,7 +1,7 @@
 module
 public import Proofs.Determinism
 
-/-! Part F1 of the finite world (`sim_plan.md` section F), the memo of two runs of one rule
+/-! The memo of two runs of one rule
 (`mergeMemo`): at a place that both runs read with different outcomes it is a chosen outcome, at
 any other place that a run reads it is that run's outcome. -/
 

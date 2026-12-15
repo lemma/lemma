@@ -5,11 +5,11 @@ public import Proofs.Query.RustAStepDet
 public import Proofs.Query.RustAStepRealTree
 public import Proofs.Query.RustSearchGivenObjs
 
-/-! sl-run-3: **`abstract_step` in the additive room** (decision A of sl-run-2). One run of
+/-! **`abstract_step` in the additive room**. One run of
 `abstract_step` at `π` grows the heap and `more` by at most `Dr π` (`AStepGrow`), with the heap
 within the ledger bound `B = H0 + Hq` of the plan (`heap.cells + Dr π ≤ B`) and the room
 `B + |more| + Dr π + 2 ≤ Usize.max`. `AbstractStepSpecA` is the new form of `AbstractStepSpec`
-(RustWorldRulesPrem.lean, RD's area): `Grows ga` and the `ga` room are gone.
+(RustWorldRulesPrem.lean, area): `Grows ga` and the `ga` room are gone.
 
 - `aStepEnv_of`: the facts of the world that every rule uses (`AStepEnv`), from the hypotheses of
   `AbstractStepSpecA` and the facts of the context (`CtxFacts` of QueryClose.lean, field by field).
@@ -35,7 +35,7 @@ are those of `AbstractStepSpec` without the `ga` room, with `WfRequest` of the h
 it by `wfRequest_of`), the heap within the ledger bound less the growth of this run
 (`heap.cells + Dr π ≤ B`, what `KeyedPlan`/`LookupPlan` ask), and the room
 `B + |more| + Dr π + 2 ≤ Usize.max`. The post: `AStepPost`, the growth `AStepGrow` by `Dr π`,
-the post of an error `AStepErrPost`, and the determinism of the step (sl-run-9): `Ok` gives
+the post of an error `AStepErrPost`, and the determinism of the step: `Ok` gives
 `StepDone w π gs`, `Err` gives `¬ StepDone w π gs`. -/
 def AbstractStepSpecA (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (w : World)
     (A : Annotations) (N : Nat) (Dr : Place → Nat) : Prop :=
@@ -53,7 +53,7 @@ def AbstractStepSpecA (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (w
       (∀ q, r.1 = .Err q → AStepErrPost nodes w π r.2.1 more r.2.2.2 q) ∧
       (∀ x, r.1 = .Ok x → StepDone w π gs) ∧ (∀ q, r.1 = .Err q → ¬ StepDone w π gs) ⦄
 
-/-- **`abstract_step` in the additive room, against objects** (sl-run-18, the Grow form of
+/-- **`abstract_step` in the additive room, against objects** (the Grow form of
 `AbstractStepSpecA`). `Og π` are the objects a run at `π` is charged against besides `Dr π`: for
 every list `S` that holds them, with the heap, `Dr π` and the objects of `S` the heap does not
 hold within the ledger bound (`heap.cells + Dr π + unheld heap S ≤ B`), the run adds at most
@@ -126,14 +126,14 @@ theorem reached_ann {w : World} {A : Annotations} {π : Place} (h : OutcomeReach
   · exact hS.ann
   · exact hS.ann
 
-/-- **The objects a run at `π` is charged against** (sl-run-19): those of a supplied `given` at
+/-- **The objects a run at `π` is charged against**: those of a supplied `given` at
 `π`, read at the world's memo (`QuerySearch.worldMemo`), which depends on the world only; none
 away from a `given`, at a `given` an argument binds, or where the request supplies nothing. -/
 noncomputable def givenOg (w : World) (π : Place) : List RoomLedger.SObj :=
   GrowObjs.given w.ctx (QuerySearch.worldMemo w) π
 
 /-- **The objects of a `given` at every node of the search at a reached place are in `givenOg`**
-(sl-run-19, the former field `SearchStatic.hOb`): the memo of every node is below the world's memo
+(the former field `SearchStatic.hOb`): the memo of every node is below the world's memo
 (`nodeMemo_le_world`), and the objects are monotone in the memo (`growObjs_given_mono`). In the
 world of `must` the request supplies nothing, so there are no objects. -/
 theorem searchStatic_hOb {w : World} {A : Annotations} {π : Place}
@@ -200,9 +200,7 @@ theorem aStepEnv_of {w : World} {A : Annotations} {N : Nat} {ctx : eval.context.
 
 /-- **The premise of a searched rule at `π` that does not depend on the heap**: the fields of
 `SearchRest` but the rooms, for every set of exact records `R` of distinct places `gs` that `π`
-demands. `hCost` is asked only at the nodes the search reaches. The cost has no `suppliedCost`
-(sl-run-18): the objects of a `given` at every node are in `givenOg w π` (`searchStatic_hOb`,
-sl-run-19), charged once against the objects of the run. -/
+demands. `hCost` is asked only at the nodes the search reaches. The cost has no `suppliedCost`: the objects of a `given` at every node are in `givenOg w π` (`searchStatic_hOb`), charged once against the objects of the run. -/
 structure SearchStatic (w : World) (π : Place) (Cr Cost : Nat) : Prop where
   hfits : ∀ q, π.expr = .number q → Fits q
   hx : w.ctx.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u
@@ -229,17 +227,17 @@ theorem leaf_reads_le_asDem {w : World} {π : Place} {R : Place → ARec} {gs : 
   exact gs_le_asDem hfin (List.nodup_dedup rs) fun ρ hρ => hd ρ (hgs ρ (List.mem_dedup.mp hρ))
 
 /-- **The growth charged to one run of a searched rule at `π`** in the mode `m`: the nodes of the
-real tree of the search (`asT`, sl-run-10) times the cells of a node (`Cost + 5`), the reads of a
+real tree of the search (`asT`) times the cells of a node (`Cost + 5`), the reads of a
 leaf, and the places `π` demands. Only `asT * (Cost + 5)` is growth of the heap; `Cr` and `asDem`
 are the rooms of the search (`LoopRoom.reads`, `LoopRoom.fixed`) that the ledger bound covers.
-sl-run-20: the reads the search keeps are distinct places of the memo (`DoneDom`,
+the reads the search keeps are distinct places of the memo (`DoneDom`,
 `doneDom_stepRes`), so their room is `asDem + Cr`, not `asT * Cr`, and it is no growth of the heap.
 The pool of the search is within the real tree too (`path_ws_le_tsize`). -/
 noncomputable def searchDr (w : World) (π : Place) (m : Mode) (Cr Cost : Nat) : Nat :=
   asT w π m * (Cost + 5) + Cr + asDem w π
 
-/-- The charge of sl-run-3 to sl-run-9 by the full tree of the counts (`asTree`), kept for the
-counterexample of sl-run-4 (`coverTree_fails`): `searchDr` is within it (`searchDr_le_tree`). -/
+/-- The charge based on the full tree of the counts (`asTree`), kept for the
+counterexample (`coverTree_fails`): `searchDr` is within it (`searchDr_le_tree`). -/
 noncomputable def searchDrTree (w : World) (π : Place) (Cr Cost : Nat) : Nat :=
   asTree w π * (Cost + Cr + 5) + Cr + asDem w π
 

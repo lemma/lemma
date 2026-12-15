@@ -3,7 +3,7 @@ public import Specification.Ir.QueryMeasure
 public import Proofs.Bound
 public import Proofs.PlacedLaw
 
-/-! Part D of the finite world (`sim_plan.md` section F): how deep thunks nest.
+/-! How deep thunks nest.
 
 - D1 `answer_depth`: an outcome of an answer of `total` nests at most `Program.bound` deep. Every
   pending thunk in it is a place of the cover of the answer (`BoundProof.VC`), the places of a chain

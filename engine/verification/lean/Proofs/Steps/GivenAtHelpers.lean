@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenAt
 
-/-! Package S2: `Helper.instanceAt` and `Helper.instanceAtNeed` from `gv_instance_at_need`. -/
+/-! `Helper.instanceAt` and `Helper.instanceAtNeed` from `gv_instance_at_need`. -/
 
 @[expose] public section
 

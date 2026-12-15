@@ -5,7 +5,7 @@ public import Proofs.Query.RustWorldGlobalRead
 public import Proofs.Steps.ListsElement
 public import Proofs.Encode.IntakeCtx
 
-/-! Part C9c of goal 5, run 1: the element functions of `world.rs` that read no record:
+/-! The element functions of `world.rs` that read no record:
 `add_elements` (the elements of a value that is a list or a table, none of another value),
 `add_list_elements` (the elements of every list of a set of outcomes, `elemsOfVals (listsOf A)`) and
 `given_rows` (`givenRowsEls`: at a `given` of a list of rows that the request supplies with rows, the
@@ -101,7 +101,7 @@ theorem element_grow {heap : eval.heap.Heap} {value k : Usize} {x : Value} {ts :
 /-- The elements of a value: those of its list, none of a value that is no list. -/
 def valEls (x : Value) : List Thunk := (x.asList?).getD []
 
-/-- **The cells `element` makes at an element of the value `x`** (rd-run-12): the value and the
+/-- **The cells `element` makes at an element of the value `x`**: the value and the
 ready thunk of the instance of the row for a table, none for a list (its thunk is a part of it). -/
 def elemCost : Value → Nat
   | .keyed _ => 2
@@ -223,7 +223,7 @@ theorem add_elements_loop_spec (heap0 : eval.heap.Heap) {v n : Usize} {x : Value
 
 /-- **`add_elements`**: the elements of the value `x` (`valEls`: of its list, none of a value that
 is no list) added to the set of elements; the families kept; exactly two cells a row of a table and
-none for a list (`Grew` of `2 * keyedLen x`, rd-run-12), and four cells and cells held (`HeapGrow`)
+none for a list (`Grew` of `2 * keyedLen x`), and four cells and cells held (`HeapGrow`)
 an element. -/
 theorem add_elements_spec {heap : eval.heap.Heap} (hwf : WfHeap nodes heap) {v : Usize} {x : Value}
     (hx : ValueRep nodes heap v.val x) {el : eval.query.world.Elems} {E0 : Thunk → Prop}
@@ -349,8 +349,7 @@ theorem add_list_elements_loop_spec (heap0 : eval.heap.Heap) {ls : alloc.vec.Vec
 
 /-- **`add_list_elements`**: the elements of every list of the set of outcomes `A`
 (`elemsOfVals (listsOf A)`: none of a set that is not `Plain`) added to the set of elements; the
-families kept; two cells a row of a table and none for a list (`Grew` of `2 * keyedSum`,
-rd-run-12), and four cells and cells held (`HeapGrow`) an element. -/
+families kept; two cells a row of a table and none for a list (`Grew` of `2 * keyedSum`), and four cells and cells held (`HeapGrow`) an element. -/
 theorem add_list_elements_spec {heap : eval.heap.Heap} (hwf : WfHeap nodes heap)
     {rep : eval.query.table.Rep} {A : ARep} (hA : RepRep nodes heap rep A)
     {el : eval.query.world.Elems} {E0 : Thunk → Prop} (hE : ThunksOf nodes heap el.elems E0)

@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankStatic
 
-/-! Part R of the finite world (`sim_plan.md` section F): the fields `operand`, `body` and `element`
+/-! The fields `operand`, `body` and `element`
 of `RankedWorld` for good places, with the operator of a binder in the frame outside it and its
 scope. -/
 

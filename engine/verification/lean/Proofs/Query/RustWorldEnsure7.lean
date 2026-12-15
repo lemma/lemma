@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldEnsure6
 
-/-! Part C9a of goal 5, the end: **`World::ensure` finishes the place asked for.**
+/-! The end: **`World::ensure` finishes the place asked for.**
 
 From a world of the model whose places waiting are higher than the entry `π` and whose places
 wanted are none, `ensure` gives the id of `π`, finished, in a world of the model (so its record is

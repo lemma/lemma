@@ -7,21 +7,21 @@ public import Proofs.Room.RouteObjs
 public import Proofs.Room.GivenRelCover
 public import Proofs.Query.RustCloseVisitLoopL
 
-/-! Route B, layer 8 (rd-run-21, rd-run-22): **the objects of the universe of a run** and the covers
+/-! **the objects of the universe of a run** and the covers
 of the keys of the roots.
 
 - `U.obj` holds the request objects and matching wildcard objects and is fixed for the run; the
   objects of the roots and of the global walks are charged against the table of roots met
-  (`U.robj T`, rd-run-22): `RObjs w A X CI pb`, the objects of the roots `X` (`rootObjs`: their
+  (`U.robj T`): `RObjs w A X CI pb`, the objects of the roots `X` (`rootObjs`: their
   prefixes, those of their keys with positions `0` made `1`, the instance at each) and of the global
   walks (`globObjs`), with `X = Xr T` and `CI = CI T` given per table. `UnivRun U ..` says so. It
   gives `LedgOk.reqSub` (`UnivRun.reqSub`), `UnivFits.obj` (`UnivRun.obj_card`) and the field
-  `LedgerInv.robj` for a table (`UnivRun.robj_card`, from rw-run-2's `globObjs_card_le_walk` and
+  `LedgerInv.robj` for a table (`UnivRun.robj_card`, from `globObjs_card_le_walk` and
   `rootObjs_card_le_Hpath`). The roots of the table `reached` are charged per table too
-  (`U.reached T = Xr T`, rd-run-24), counted by `UnivRun.reached_card` (`roots_card_le`).
-- Why the roots are not a fixed part of `U.obj` (rd-run-21, finding 1): the universe is fixed for
+  (`U.reached T = Xr T`), counted by `UnivRun.reached_card` (`roots_card_le`).
+- Why the roots are not a fixed part of `U.obj`: the universe is fixed for
   the run, the roots met depend on the order the run meets them. Why `Xr T` holds more than the
-  roots of `T` (rd-run-22): `World::class_root` interns the keys of `zero_to_one(root)` and the
+  roots of `T`: `World::class_root` interns the keys of `zero_to_one(root)` and the
   instance at the root (`make_instance` in `root_reached`) before the root is in the table, and
   `root_reached` may then give a place on the walk with the table unchanged
   (`class_root_ledger_spec`, case `Err`); so `Xr T` must hold the roots the run meets next from `T`
@@ -47,11 +47,11 @@ open Lemma.Link Lemma.Ir Lemma.Ir.Room Lemma.Ir.Demand Lemma.Link.RoomLedger Lem
 
 /-! ## The objects of a run -/
 
-/-- **The objects charged against a table** (rw-run-2's form, rd-run-22): of the roots `X`
+/-- **The objects charged against a table** (form): of the roots `X`
 (`rootObjs`), of the global walks over the canonical instances `CI` (`globObjs`), of the edges
-to the roots `X` from the empty key or a root on them (`routeObjs`, rp-run-10: the keys
+to the roots `X` from the empty key or a root on them (`routeObjs`, the keys
 `Machine::route` interns, which may span more than one region), and the keys below the roots `X`
-at the places `Ps` (`givenRelObjs`, rp-run-11: the keys `Machine::visit_given` interns at a free
+at the places `Ps` (`givenRelObjs`, the keys `Machine::visit_given` interns at a free
 `given`). -/
 noncomputable def RObjs (w : World) (A : Annotations) (X : Finset Key) (CI : Finset Instance)
     (pb : Key → Nat) (Ps : Finset Place) : Finset SObj :=
@@ -68,7 +68,7 @@ structure UnivRun (U : Univ) (w : World) (A : Annotations) (M : Memo) (atOf : Ke
   req : U.req = (Sreq w.ctx M atOf ks).toFinset
   obj : ∀ x, x ∈ U.obj ↔ x ∈ U.req ∨ x ∈ UnitObjects w
   robj : ∀ T, U.robj T = RObjs w A (Xr T) (CI T) pb U.places ∪ U.rawRoutes
-  /-- The roots reached charged against `T` are the roots `Xr T` (rd-run-24). -/
+  /-- The roots reached charged against `T` are the roots `Xr T`. -/
   reached : ∀ T, U.reached T = Xr T
 
 variable {U : Univ} {w : World} {A : Annotations} {M : Memo} {atOf : Key → ReadAt}
@@ -100,7 +100,7 @@ theorem UnivRun.glob (h : UnivRun U w A M atOf ks Xr CI pb) (T : List Key) :
   unfold RObjs
   exact Finset.mem_union_right _ (Finset.mem_union_left _ (Finset.mem_union_left _ ho))
 
-/-- The keys of the edges to the roots of `Xr T` are charged against `T` (rp-run-10). -/
+/-- The keys of the edges to the roots of `Xr T` are charged against `T`. -/
 theorem UnivRun.route (h : UnivRun U w A M atOf ks Xr CI pb) (T : List Key) :
     (Xr T).biUnion routeObjs ⊆ U.robj T := by
   intro o ho
@@ -109,8 +109,7 @@ theorem UnivRun.route (h : UnivRun U w A M atOf ks Xr CI pb) (T : List Key) :
   unfold RObjs
   exact Finset.mem_union_right _ (Finset.mem_union_left _ (Finset.mem_union_right _ ho))
 
-/-- The keys below the roots of `Xr T` at the places of the universe are charged against `T`
-(rp-run-11). -/
+/-- The keys below the roots of `Xr T` at the places of the universe are charged against `T`. -/
 theorem UnivRun.given (h : UnivRun U w A M atOf ks Xr CI pb) (T : List Key) :
     (Xr T).biUnion (givenRelObjs U.places) ⊆ U.robj T := by
   intro o ho
@@ -119,7 +118,7 @@ theorem UnivRun.given (h : UnivRun U w A M atOf ks Xr CI pb) (T : List Key) :
   unfold RObjs
   exact Finset.mem_union_right _ (Finset.mem_union_right _ ho)
 
-/-- **`RelCover` from the run** (rd-run-25, by rp-run-11's `relCover_of`): a place of the universe
+/-- **`RelCover` from the run** (by `relCover_of`): a place of the universe
 whose innermost root, when it has one, is a root of `Xr T`. -/
 theorem UnivRun.relCover (h : UnivRun U w A M atOf ks Xr CI pb) {T : List Key} {σ : Place}
     (hσ : σ ∈ U.places)
@@ -127,7 +126,7 @@ theorem UnivRun.relCover (h : UnivRun U w A M atOf ks Xr CI pb) {T : List Key} {
     RelCover U T σ :=
   relCover_of (h.given T) hσ hX
 
-/-- **A route covered by the run** (`RouteCover`, from rp-run-10's `route_key_mem`): when the root
+/-- **A route covered by the run** (`RouteCover`, from `route_key_mem`): when the root
 of the node is the empty key or a root on the path of the read, and every innermost root of the
 read is at least as long and a root of `Xr T`, the keys `route` interns are charged against `T`. -/
 theorem UnivRun.routeCover (h : UnivRun U w A M atOf ks Xr CI pb) {T : List Key} {b : Nat}
@@ -155,7 +154,7 @@ theorem rootAt_of_take_prefix {k k' : Key} {b : Nat} (hb : RootAt k b) (hp : k.t
     rw [← List.getElem?_take_of_lt (l := k') hi, ← ht, List.getElem?_take_of_lt hi]
   exact ⟨h2, l, by rw [hg _ (by omega)]; exact hl, by rw [hg _ (by omega)]; exact hz⟩
 
-/-- **The roots of a visited place in the roots charged against the table** (rd-run-25, the
+/-- **The roots of a visited place in the roots charged against the table** (the
 premise left of `RelCover` and `ReadsCover`): the place is a place of the universe, and its
 innermost root and the innermost root of each of its own reads, when they have one, are roots of
 `Xr T`. -/
@@ -166,7 +165,7 @@ def VisitRoots (U : Univ) (w : World) (G : List Key → Prop) (Xr : List Key →
       ∀ Tf π', T <+: Tf → G Tf → Done w Tf ρ π' → ∀ n, RootAt ρ.frame.instance.path n →
       (∀ m, RootAt ρ.frame.instance.path m → m ≤ n) → ρ.frame.instance.path.take n ∈ Xr Tf
 
-/-- **`ReadsCover` from the run** (rd-run-25): the root of the node of a visited place (its
+/-- **`ReadsCover` from the run**: the root of the node of a visited place (its
 innermost root) is the empty key or a root on the path of each of its own reads (`read_below`, the
 check of the regions), no longer than the innermost root of the read; so the keys `route` interns
 for the read are charged against `T` when that innermost root is a root of `Xr T`
@@ -193,7 +192,7 @@ theorem UnivRun.readsCover {G : List Key → Prop} (h : UnivRun U w A M atOf ks 
   · omega
   · exact hmax b hr
 
-/-- **`PlaceCover` from the run** (rd-run-25): `RelCover` by `UnivRun.relCover`, `ReadsCover` by
+/-- **`PlaceCover` from the run**: `RelCover` by `UnivRun.relCover`, `ReadsCover` by
 `UnivRun.readsCover`, for a visited place whose roots are in `Xr T` (`VisitRoots`). -/
 theorem UnivRun.placeCover {G : List Key → Prop} (h : UnivRun U w A M atOf ks Xr CI pb) {L : Limits}
     (E : Demand.Env w A L) {T : List Key} {σ : Place} (hF : HoldF (Region w) σ.frame)
@@ -216,8 +215,7 @@ theorem UnivRun.obj_card {L : Limits} (h : UnivRun U w A M atOf ks Xr CI pb)
 on the way under the first root met of each class of `T` (`RootsWay`), sited and within the rows,
 within `Hpath` (`rootObjs_card_le_Hpath`); the canonical instances of `CI T` instances of the walks
 with their roots first met in `T`, within `Hglob` with the keys `rel` of the roots, the edges to the
-roots and the keys below the roots at the places of the universe (`globRouteGiven_card_le_walk`,
-rw-run-2, rp-run-10, rp-run-11; the last under LC's count `GivenRelCount`). -/
+roots and the keys below the roots at the places of the universe (`globRouteGiven_card_le_walk`, under `GivenRelCount`). -/
 theorem legacy_robj_card {L : Limits} (E : Env w A L)
     {r : Key → Option ReqVal} (hrq : ∀ k v, w.ctx.req k = some v → r k = some v)
     (hreq : ReqRowsIn r L.rows) {T : List Key} (hGM : GoodMet w T)
@@ -244,8 +242,7 @@ theorem UnivRun.robj_card {L : Limits} (h : UnivRun U w A M atOf ks Xr CI pb) (E
   exact (Finset.card_union_le _ _).trans
     (Nat.add_le_add (legacy_robj_card E hrq hreq hGM hX hs hrows hCI hpb hc) hraw)
 
-/-- **The count of the roots reached charged against a table** (`LedgerInv.reachedCard`,
-rd-run-24): the roots of `Xr T`, on the way under the first root met of each class of `T`
+/-- **The count of the roots reached charged against a table** (`LedgerInv.reachedCard`): the roots of `Xr T`, on the way under the first root met of each class of `T`
 (`RootsWay`) and sited, are at most `Sw` (`roots_card_le`). -/
 theorem UnivRun.reached_card {L : Limits} (h : UnivRun U w A M atOf ks Xr CI pb) (E : Env w A L)
     {r : Key → Option ReqVal} (hreq : ReqRowsIn r L.rows) {T : List Key} (hGM : GoodMet w T)

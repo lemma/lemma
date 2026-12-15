@@ -1,20 +1,14 @@
 # Lemma
 
-![CI](https://github.com/lemma/lemma/workflows/CI/badge.svg)
+![CI](https://github.com/lemma/lemma/actions/workflows/quality.yml/badge.svg)
 ![Crates.io CLI](https://img.shields.io/crates/v/lemma.svg?label=lemma)
 ![Crates.io Engine](https://img.shields.io/crates/v/lemma-engine.svg?label=lemma-engine)
 ![Documentation](https://docs.rs/lemma-engine/badge.svg)
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)
 
-## **A pure, declarative language for business rules**
+Lemma is a declarative language for business rules. A **spec** declares the data it accepts and the rules it calculates. Each use of a spec creates an isolated instance, including each row of a list.
 
-Lemma is a language for business rules, such as pricing, product terms, tax legislation, etc. AI agents and application embed Lemma to ask it for deterministic answers. Lemma provides those quickly, together with explanations that prove which rules applied and why.
-
-A **Spec** is a set of **Data** (inputs) and **Rules** (expressions). Specs can be composed neatly to facilitate even the most complex rulesets, modeled around business domains.
-
-When loading Specs into the engine, Lemma analyses them and verifies that they are valid. When loading succeeds, the specs and rules can be **evaluated** to compute each requested rule. Evaluation does not error and always returns a value, but that value might be a **veto** result, which explains why a certain rule had no valid outcome.
-
-Evaluate Lemma with `--explain` or `explain: true`, to make the engine return explanations.
+Select a spec by repository, name and date. Planning resolves imports and validates the calculation. Each evaluation starts with its own inputs. An invalid request returns an error. For an accepted request, each rule produces a value or a violation that identifies the unmet requirements.
 
 ```lemma
 spec pricing 2026-01-01
@@ -37,27 +31,7 @@ rule discounted_price:
 
 The last matching `unless` wins, mirroring how business rules, legal documents, and SOPs are written: "In principle X applies, unless Y, then Z..."
 
-## Why Lemma?
-
-Laws, policies, and business rules traditionally exist in natural language. While humans must understand these rules, we rely on systems to enforce them. Over time, organizations have built massive IT infrastructures to house these rules; however, as both the regulations and the systems evolve, they become harder to manage and the disconnect between them grows.
-
-Lemma provides a single source of truth. Rules written in Lemma are human-readable, time-aware, and pure. Its logic engine guarantees deterministic and logically consistent outcomes through static analysis. Invalid specs are rejected before evaluation ever runs. Furthermore, Lemma provides unrivaled auditability: when explanations are requested, each result includes a structured tree of how rules were applied.
-
-This allows you to implement policy changes rapidly without compromising compliance. Lemma requires no database and maintains no state; by design, it is secure, able to run within existing applications and yes, it is blazingly fast.
-
-### Direction
-
-Lemma aims to combine **deterministic evaluation**, **transparent explanations**, **temporal versioning** (rules that evolve on a timeline, separate from how you deploy code), **registry-style sharing** of specs, and **interop** (CLI, HTTP, MCP, and stable language bindings). Planned work includes **inversion** (constraint-style “what inputs satisfy this outcome?”) and **performance** competitive with high performance programming languages.
-
-### What about AI?
-
-AI models operate on approximations. The complexity of their neural networks makes tracing decisions ("explaining") practically impossible. While they excel at natural language, they are ill-suited for mathematics, strict protocols, or compliance.
-
-Lemma provides certainty and transparency. Every result is exact, verifiable, and delivered in microseconds. Lemma offers seamless interoperability, allowing you to ground your AI systems in deterministic logic.
-
-## Quick Start
-
-
+## Quick start
 
 ### Installation
 
@@ -81,10 +55,29 @@ cargo add lemma-engine --rename lemma
 
 The [engine](engine/README.md) includes the compiler by default. Choose the
 `runtime` feature alone to deploy compiled artifacts, or `core` alone to use
-the [verified IR](engine/verification/VERIFIED.md) without external dependencies.
+the [verified Core](engine/verification/VERIFIED.md) without external dependencies.
 The [CLI](cli/README.md) includes the HTTP server, LSP, OpenAPI and MCP.
 
+### Use the Rust API
 
+```rust
+use lemma::{data, Engine};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut engine = Engine::new();
+    engine.load("spec tax\ndata income: number\nrule net: income * 80%")?;
+    let plan = engine.plan("tax", "2026-01-01")?;
+
+    let answer = plan.evaluate(data! { "income": 100 })?;
+    assert_eq!(answer["net"], 80);
+
+    let incomplete = plan.evaluate(data! {})?;
+    assert!(incomplete["net"].needed().contains("income"));
+    Ok(())
+}
+```
+
+Reuse the plan across requests. Call `answer["net"].explain()` to trace that result. The [Rust guide](cli/documentation/tools/rust.md) covers typed values, list inputs and runtime-only deployment.
 
 ### Your first spec
 
@@ -122,10 +115,10 @@ Run it:
 ```
 $ lemma evaluate shipping
 ┌───────────────┬───────────┐
-│ base_shipping ┆ 8.99 eur  │
-├───────────────┼───────────┤
 │ express_fee   ┆ 4.99 eur  │
-├───────────────┼───────────┤
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌┤
+│ base_shipping ┆ 8.99 eur  │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌┤
 │ total_cost    ┆ 13.98 eur │
 └───────────────┴───────────┘
 ```
@@ -135,10 +128,10 @@ Override data from the command line:
 ```
 $ lemma evaluate shipping is_express=false package_weight="6 kilogram"
 ┌───────────────┬───────────┐
-│ base_shipping ┆ 15.99 eur │
-├───────────────┼───────────┤
 │ express_fee   ┆ 0 eur     │
-├───────────────┼───────────┤
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌┤
+│ base_shipping ┆ 15.99 eur │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌┤
 │ total_cost    ┆ 15.99 eur │
 └───────────────┴───────────┘
 ```
@@ -162,7 +155,7 @@ $ lemma evaluate shipping --rules=total_cost -x
 │    │  └─ package_weight > 1 kilogram     │
 │    │     └─ package_weight: 2.5 kilogram │
 │    └─ express_fee: 4.99 eur              │
-│       └─ is_express                      │
+│       └─ is_express: true                │
 └──────────────────────────────────────────┘
 ```
 
@@ -285,7 +278,7 @@ rule bonus_percentage:
     then veto "Review date must be after start date"
 ```
 
-A vetoed rule produces no result. See [veto](cli/documentation/learn/types_and_units.md#veto).
+A rule that reaches `veto` returns a violation with the stated requirement. See [veto](cli/documentation/learn/types_and_units.md#veto).
 
 ### Lists
 
@@ -361,11 +354,11 @@ lemma install @iso/countries -f   # force re-install if content changed
 
 ```bash
 lemma evaluate pricing                         # evaluate all rules
-lemma evaluate pricing --rules=total,tax       # specific rules only
+lemma evaluate pricing --rules=price,discount  # specific rules only
 lemma evaluate pricing quantity=10 is_vip=true # override data
 lemma evaluate --interactive                   # interactive mode
 
-lemma evaluate pricing --effective 2025-01-01  # temporal query
+lemma evaluate pricing --effective 2026-01-01  # temporal query
 cat data.json | lemma evaluate pricing -       # data as JSON from stdin
 lemma evaluate pricing --json                  # JSON output
 lemma evaluate pricing -x                      # show reasoning
@@ -438,7 +431,7 @@ See [engine/packages/npm/README.md](engine/packages/npm/README.md).
 
 ```elixir
 # mix.exs
-{:lemma_engine, "~> 0.10"}
+{:lemma_engine, "~> 0.12.0"}
 ```
 
 See [engine/packages/elixir/README.md](engine/packages/elixir/README.md) and [cli/documentation/tools/elixir.md](cli/documentation/tools/elixir.md).
@@ -489,7 +482,7 @@ cargo nextest run --workspace
 cargo precommit
 ```
 
-`nix develop` provides Rust, Node, Elixir, wasm-pack, samply, and the rest of the gate. Do not mix host mise/pacman/`cargo install` toolchains. With [direnv](https://direnv.net) and [nix-direnv](https://github.com/nix-community/nix-direnv), the checked-in `.envrc` (`use flake`) enters the shell on `cd` and keeps it safe from Nix garbage collection. CI runs every toolchain step inside `nix develop` too. `cargo install --path cli` inside the shell installs to `~/.cargo/bin`. Details: [AGENTS.md](AGENTS.md) (Toolchain), [flake.nix](flake.nix).
+`nix develop` provides Rust, Node, Elixir, wasm-pack, samply, and the rest of the gate. Do not mix host mise/pacman/`cargo install` toolchains. With [direnv](https://direnv.net) and [nix-direnv](https://github.com/nix-community/nix-direnv), the checked-in `.envrc` (`use flake`) enters the shell on `cd` and keeps it safe from Nix garbage collection. CI uses the same shell for quality checks. `cargo install --path cli` inside the shell installs to `~/.cargo/bin`. Details: [AGENTS.md](AGENTS.md) (Toolchain), [flake.nix](flake.nix).
 
 Profiling: build with debug info via `cargo build --profile profiling -p lemma`, then `samply record target/profiling/lemma <args>` (opens the Firefox Profiler). On Linux, samply needs `kernel.perf_event_paranoid` at 1 or lower: `echo 1 | sudo tee /proc/sys/kernel/perf_event_paranoid`. samply is not available on x86_64-darwin.
 

@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesSame2
 
-/-! Package PT-T: equality of representatives: `TypesSameDimension`, `TypesSameKeyParts`,
+/-! Equality of representatives: `TypesSameDimension`, `TypesSameKeyParts`,
 `TypesSameElem`, `TypesSameTy`. -/
 
 @[expose] public section

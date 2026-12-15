@@ -2,7 +2,7 @@ module
 public import Proofs.F1.Dims
 public import Proofs.Steps.GivenSpecs
 
-/-! Package R6: `GvFactorsDim` from `Helper.factorsDim_proof` (F1). -/
+/-! `GvFactorsDim` from `Helper.factorsDim_proof` (F1). -/
 
 @[expose] public section
 

@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustAStepSpec
 public import Proofs.QueryRecordElems
 
-/-! Part C9b of goal 5: **what the result of `abstract_step` gives to `Record.Hyp`.** Both cases of
+/-! **What the result of `abstract_step` gives to `Record.Hyp`.** Both cases of
 `AStepSets` (C7c) give the fields `st`, `S1`, `S2`, `sr`, `srAll` of `Record.Hyp` (B6) with the
 reads of the result as `sr`: the general case directly; the case `TopPick` (`first`/`last` over a
 list place that may be present) with `S` the outcomes of the abstract step with a `present` source,

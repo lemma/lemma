@@ -1,4 +1,4 @@
-//! The decisions of the query over one concrete list or table (design q5, revision 3, L.5): how
+//! The decisions of the query over one concrete list or table: how
 //! many conditions of `any`, `all` and `find` may be read, which elements `find` may find, and
 //! which rows `lookup` may give. Each function is the Lean function of the same name in
 //! `Specification/Ir/QueryAbs.lean`, one to one: `ARep.mayNot`, `ARep.mayBool`, `junctionReads`,
@@ -7,7 +7,7 @@
 //!
 //! The list is the one list of a place that is not `Top`, so its element places differ by
 //! position and are distinct places: each has its own rep, in the order of the elements. The key
-//! places of a `lookup` are given once per distinct place (design L.4), with the index of its place
+//! places of a `lookup` are given once per distinct place, with the index of its place
 //! for every position of the key.
 
 use crate::eval::heap::{Cell, Heap};
@@ -157,7 +157,7 @@ fn is_range(heap: &Heap, value: usize) -> bool {
 
 /// The scalar that a key place that may be any value tries against its parts: the scalar of the
 /// first part that is no range, if there is one, else the greatest lower end of the range parts
-/// (design L.5). Lean `freeCandidate`.
+/// as specified by `freeCandidate`.
 pub fn free_candidate(heap: &Heap, parts: &[usize]) -> Option<Sc> {
     let mut point = None;
     let mut i = 0;
@@ -224,7 +224,7 @@ pub fn place_matches(heap: &Heap, rep: &Rep, parts: &[usize]) -> bool {
     }
 }
 
-/// A row of a concrete table, with the parts of its key, may be what `lookup` gives (design L.5):
+/// A row of a concrete table, with the parts of its key, may be what `lookup` gives:
 /// every distinct key place (`places[g]`, the rep of the place with index `g`) matches the parts of
 /// the key at the positions it is read at. `keys[i]` is the index of the place read at the position
 /// `i` of the key. Lean `lookupRow`.

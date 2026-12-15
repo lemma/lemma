@@ -2,18 +2,18 @@ module
 public import Proofs.Query.CanonVisit
 public import Proofs.Query.RoomLedgerCanonPrefix
 
-/-! The room of the canonical places, route B, layer 3 (rd-run-7): `World::root_reached`,
+/-! The room of the canonical places: `World::root_reached`,
 `World::class_root` and `World::canonicalize` in the ledger form. Each takes the ledger of the world
 (`WorldLedger`), the static count of its universes (`UnivFits`) and `4 * S + 2 ≤ Usize.max`, and
 gives the ledger back; nothing composes numerically.
 
-What the ledger needs of the model is stated as premises in the terms of the model, for layer 9 to
+What the ledger needs of the model is stated as premises in the terms of the model, for the counting proof to
 count (`CoverAt`, `CanonCover`): the keys and the instance that a root met makes are objects of the
 universe, the root is a root of the table `reached` charged against the table of roots met, at most
-`U.rmax` for each table (rd-run-24), the tables of the run are at
+`U.rmax` for each table, the tables of the run are at
 most `Sw` long, a swap's roots are at most `Kq` long and what it renames is covered (`ObjCover`,
 `RecCover`), and the places given ids are places of the universe. The walk to a root is a premise in
-the ledger form (`WalkLedger`, layer 5). -/
+the ledger form (`WalkLedger`). -/
 
 @[expose] public section
 
@@ -26,7 +26,7 @@ namespace Lemma.Link.QueryWorld
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Link.QueryTable
   Lemma.Link.QueryCanon Lemma.Link.RoomLedger Lemma.Ir.Room
 
-/-- **`id` stays unfinished** (rd-run-17): if `id` was neither finished nor decided in `W0`, it is
+/-- **`id` stays unfinished**: if `id` was neither finished nor decided in `W0`, it is
 not finished in `W`. -/
 def FinId (id : Usize) (W0 W : eval.query.world.World) : Prop :=
   W0.finished.val[id.val]? = some false → W0.canon.val[id.val]? = some none →
@@ -53,12 +53,12 @@ theorem cpost_of_keepsF {id : Usize} {W0 W : eval.query.world.World} (hk : Keeps
 
 /-! ## Premises -/
 
-/-- **Premise (layer 5): the walk to a root, in the ledger.** From a world with its ledger and a root
+/-- **Premise: the walk to a root, in the ledger.** From a world with its ledger and a root
 of `Wk` (the roots the walks start at), `walk` (not `wild`) gives the instances that `AInstanceAt`
 reaches at the root, or a place on the walk (`WalkDem`) whose record it needs, which is not finished;
 the heap grows and stays small, the world keeps its ledger with more places, runs and objects and
 the same roots met, its context and tables `classes` and `reached` are kept, and what `ensure`
-relies on (`KeepsR`); the places it finishes are materialized (`FinMat`). Layer 5 proves it under
+relies on (`KeepsR`); the places it finishes are materialized (`FinMat`). The walk proof establishes it under
 `UnivFits` and `4 * S + 2 ≤ Usize.max`. -/
 def WalkLedger (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : Nat) (U : Univ)
     (heap1 : eval.heap.Heap) (ctx : eval.context.Ctx) (w : World) (wid : Bool)
@@ -90,7 +90,7 @@ against `T` (the keys `path_of` and `zero_to_one` make, before `R` is in the tab
 makes them, then may give a place on the walk with the table unchanged), the instance with no
 arguments of its site definition at it is one (`make_instance`), and it is a root of the table
 `reached` charged against `T`, with the roots reached charged against the table with it at most
-`U.rmax` (rd-run-24). -/
+`U.rmax`. -/
 def RootCover (U : Univ) (w : World) (Wk : Key → Prop) (T : List Key) (R : Key) : Prop :=
   Wk R ∧ (∀ k, k <+: R → SObj.key k ∈ U.robj T) ∧
   (∀ k, k <+: Demand.zeroToOne R → SObj.key k ∈ U.robj T) ∧
@@ -118,7 +118,7 @@ theorem CanonEnd.done {w initial raw T ps c} (stop : CanonEnd w initial raw T ps
   let ⟨_,_,s,trace,last⟩ := stop
   ⟨s,trace.loop,last⟩
 
-/-- **Premise (the model, layer 9): the ledger of canonicalizing `ρ`.** Under a table of `G`, at
+/-- **Premise (the model): the ledger of canonicalizing `ρ`.** Under a table of `G`, at
 every state of the loop of `ρ`, the root met next is covered (`RootCover`) and, when its
 representative differs, the swap (`SwapCover`); the tables have bounded length and object charge. -/
 def CanonCover (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : Nat) (U : Univ)
@@ -1050,7 +1050,7 @@ theorem canon_end_ledger (hn : WfExprs nodes) {w : World} {wid : Bool} {Dr : Pla
 /-- **`World::canonicalize` in the ledger** of the place `ρ` of `id`: the loop of the model from
 `ρ`; it decides `ρ` as the place the loop of the model ends at (`Done`), or gives a place on the
 walk to the root met at a state of it. The world keeps its ledger: what the loop makes is covered
-by the premises `CanonCover` (the model, layer 9) and `WalkLedger` (layer 5); the room is
+by the premises `CanonCover` (the model) and `WalkLedger`; the room is
 `4 * S + 2 ≤ Usize.max`. -/
 theorem canonicalize_ledger_spec (hn : WfExprs nodes) {w : World} {A' : Annotations} {L : Limits}
     (E : Demand.Env w A' L) {wid : Bool} {Dr : Place → Nat} (h64 : Usize.max = 2 ^ 64 - 1)

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldRulesRec
 
-/-! Part C9a of goal 5, continued: the bridge from the run of the model over the table `T` of the
+/-! The bridge from the run of the model over the table `T` of the
 roots met (`Loop`, `Done`, `Asked` of `Proofs/QueryDemandRunLoop.lean`, which `canonicalize_spec`
 gives) to the steps of `ensure` under the representatives of that table (`EnsureStep` with
 `ch := firstMet w T`, `Proofs/QueryDemandOrderWf.lean`), in which `ensure_step` and the finiteness
@@ -216,13 +216,12 @@ def CompP (w : World) (A : Annotations) (Ask : List Key → Place → Prop) (π 
   ν w A σ ≤ ν w A π ∧ ∃ ρ, Ask T ρ ∧ Done w T ρ σ
 
 /-- What `compute` of a place `π` may stop with: a place that `π` demands, or, at an unknown
-element, the list place it recalls (`element_rules`, `elemList?`), which `π` does not demand
-(C9b run 10) but which is asked for when the list operator of the element is the canonical place of
+element, the list place it recalls (`element_rules`, `elemList?`), which `π` does not demand but which is asked for when the list operator of the element is the canonical place of
 a place asked for (`elem_step`, RustWorldElemOp.lean). -/
 def DemE (w : World) (π σ : Place) : Prop :=
   Demands w π σ ∨ RecordJoin.elemList? π = some σ
 
-/-- **Premise (part C9b): `compute`** of a place `π` of `P` that is its own canonical place, in a
+/-- **Premise: `compute`** of a place `π` of `P` that is its own canonical place, in a
 world of the model with the context `ctx`, whose request is that of `w` (as `WalkSpec`: nothing
 else ties the context of the Rust to `w`), under a table of `G`, whose places waiting are at least as high in `ν` as `π`
 (so the `ensure` that `compute` runs for a place lower than `π` (`World::record`) does not meet a

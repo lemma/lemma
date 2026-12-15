@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountWalk
 
-/-! Layer 9 of the room (route B), the field `sup` of `PlaceCounts`: **the rows on a site are
+/-! **The rows on a site are
 within `rho`** (`Room.lean`, `rhoF`, `rho`, `rhoU`).
 
 `rhoStep` follows the edges of `Site`: an application keeps the rows of its scope (a definition

@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.Prefix
 
-/-! Package M (the machine): the reads of a supplied value are a decision tree (the instances at a
+/-! The reads of a supplied value are a decision tree (the instances at a
 path, the paths of an amount, the supplied values). -/
 
 @[expose] public section

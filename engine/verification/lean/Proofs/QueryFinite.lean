@@ -2,7 +2,7 @@ module
 public import Proofs.QueryFiniteWorlds
 public import Proofs.QueryFiniteNeeded
 
-/-! Part Fin: the reach, `needed` and `known` of a place of an answer are finitely many patterns of
+/-! The reach, `needed` and `known` of a place of an answer are finitely many patterns of
 keys (`Key.Matches`), and the worlds it is followed in are finite from it (`QueryFiniteWorlds`). -/
 
 @[expose] public section

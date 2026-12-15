@@ -4,7 +4,7 @@ public import Proofs.Query.RustLists2Model
 public import Proofs.Query.RustSearchMember
 public import Proofs.Query.RustLists2Spans
 
-/-! Part C8 of goal 5, run 7: **one pick** of `keyed_values`. In a query world a place that may not
+/-! **One pick** of `keyed_values`. In a query world a place that may not
 be `present` has at most one outcome (`qWorld_pinned`), and the Rust holds each id of a set once
 (`repRep_parts_nodup`, from `valueRep_inj`). So, when no set read is `Top`, the instance values of
 an element and the values of a key place are at most one each.

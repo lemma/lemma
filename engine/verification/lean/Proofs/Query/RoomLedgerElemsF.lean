@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomLedgerElemsE
 public import Proofs.Query.RustWorldElemsFindAll
 
-/-! The room of `compute`, route B, layer 4 (rd-run-13): **`found_elements` and `find_elements` in
+/-! **`found_elements` and `find_elements` in
 the ledger** (`found_elements_L`, `find_elements_L`). `found_elements` over one list `v` of
 `find l c` is `conditions` (`conditions_L`: `condCount w π c ts 0 * (elemCost v + 1)` cells),
 then the recall of each pending element that may be found, which interns no cell of its own.

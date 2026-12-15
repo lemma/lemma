@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldRulesCongr
 public import Proofs.Query.RustWorldRulesHyp
 
-/-! Part C9b of goal 5, run 16: **`World::compute`** (world.rs) as a chain of its parts: `astep`, the
+/-! **`World::compute`** (world.rs) as a chain of its parts: `astep`, the
 reads of the abstract step (`compute_loop`), `given_rules`, `element_rules`, `pick_rules`,
 `body_rules`, `key_rules`, `elements`, and the family of a `Top` record. Each part's model is stated
 at the map of the world it leaves; the places each part finishes keep their records
@@ -175,7 +175,7 @@ def CompPost (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : List K
         ∀ v : alloc.vec.Vec eval.outcome.Place, r.2.1.asked.val[id]? = some v →
           FinOr nodes r.2.2 r.2.1 ps' v.val (x :: r.2.1.wanted.val)
 
-/-- **Premise (part C9d, `rows_given_spec` of RustWorldGlobalReq.lean): `World::rows_given` keeps the
+/-- **Premise (`rows_given_spec` of RustWorldGlobalReq.lean): `World::rows_given` keeps the
 heap small** (it interns one path cell, `gv_path_push_small`). -/
 def RowsGivenSmall (nodes : List ir.program.Node) (w : World) : Prop :=
   ∀ (W : eval.query.world.World) (heap : eval.heap.Heap) (pi : eval.outcome.Place) (π : Place),

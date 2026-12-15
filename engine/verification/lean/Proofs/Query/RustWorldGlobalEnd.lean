@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldGlobalWay
 public import Proofs.Plan.TypesBuiltin
 
-/-! Part C9d of goal 5: the exactness of a finished global walk. The places of the own sets and of
+/-! The exactness of a finished global walk. The places of the own sets and of
 the steps to wanted instances, with the edges of the walk, stand for exactly the global reads of
 the member (`globals_sound`, `globals_complete`). -/
 
@@ -69,7 +69,7 @@ theorem edgesFirstMet_of_rep {T : List Key} {heap : eval.heap.Heap}
       exact ⟨h7, h8.1⟩
     · exact ih (fun e he => hk e (by simp [he])) F rel F' hm
 
-/-! ## The edges of a walk: distinct, each to a root a global walk meets (rw-run-6) -/
+/-! ## The edges of a walk: distinct, each to a root a global walk meets -/
 
 /-- **The edges `World::global_steps` pushed are distinct**: the table `made` holds them, in order
 (`made.insert` adds an edge only when it is new, world.rs 1630). -/

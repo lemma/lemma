@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.BytesMustSets
 public import Proofs.Query.RustMustUnion
 
-/-! Route B, layer 6 (rd-run-19): **`Musts::union_of` in the ledger** (`union_of_specL`): the
+/-! **`Musts::union_of` in the ledger** (`union_of_specL`): the
 union of the sets of the places of some expressions in a frame, or the canonical place, not
 computed, of the first place whose set is not computed (`GetErr`). No room premise: the ledger
 bounds the world (`MWorldL.small_le`). -/

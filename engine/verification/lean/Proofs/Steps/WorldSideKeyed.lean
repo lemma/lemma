@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.WorldSide
 
-/-! Part S3 of proof plan q5 (the fields of `StepSide` for tables), for a memo of typed values
+/-! For a memo of typed values
 (`MemoTyW`, which the memos of witnesses have, `memoTyW_witnesses`).
 
 - `side_lookupDistinct`: the table of a well-typed `lookup` is typed at a table type, so a table

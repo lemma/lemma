@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustLists1Over
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 6, item 2: **`body_operator_spec`**, the whole
+/-! Item 2: **`body_operator_spec`**, the whole
 `body_operator` of `astep/lists.rs` (`map`, `filter`, `sort`, `find`, `any`, `all`, `sum`,
 `product`).
 

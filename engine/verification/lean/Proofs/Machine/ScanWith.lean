@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.ScanMembers
 
-/-! Package M3 (the sweep scan): `add_member_places` and the loop over the members. -/
+/-! `add_member_places` and the loop over the members. -/
 
 @[expose] public section
 

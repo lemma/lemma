@@ -5,8 +5,8 @@ public import Proofs.Query.RustLists1EndSpec
 public import Proofs.QueryPinnedUnique
 public import Proofs.QueryFamily
 
-/-! Part C7c of goal 5 (proof plan 2.5): **what `abstract_step` (`astep.rs`) gives**, the shape that
-`compute` (`world.rs`, part C9b) uses, and the facts of the world that discharge the premises of
+/-! **What `abstract_step` (`astep.rs`) gives**, the shape that
+`compute` (`world.rs`) uses, and the facts of the world that discharge the premises of
 the per-rule theorems.
 
 - `AStepErr`: an error names a place `q` that has no set given (`σ ∉ ps`), and `more` grows by
@@ -161,7 +161,7 @@ theorem qWorld_rowsFixed {w : World} {A : Annotations} (hW : QWorld w A) : TS.Ro
   · exact TS.rowsFixed_widening hS _
   · exact TS.rowsFixed_accepting _
 
-/-- The families of the world of a query are unobserved (design L.2). -/
+/-- The families of the world of a query are unobserved. -/
 theorem qWorld_family {w : World} {A : Annotations} (hW : QWorld w A) : FamilyUnobserved w A := by
   obtain ⟨c, L, hS, rfl | rfl⟩ := hW
   · exact family_unobserved_widening hS

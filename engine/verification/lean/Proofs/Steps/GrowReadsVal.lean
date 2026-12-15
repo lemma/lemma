@@ -5,7 +5,7 @@ public import Proofs.QuerySimStepStrict1
 public import Proofs.ReadsSupExists
 public import Proofs.Query.RoomCountReqObjs
 
-/-! sl-run-16: the value a reading of a supplied value gives is the one `supVal` names
+/-! The value a reading of a supplied value gives is the one `supVal` names
 (`amountVal` for an amount), when the instances that its paths find are those of `instPath`
 (`InstOk`, from `iOk_of_site`). -/
 

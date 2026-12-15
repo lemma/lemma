@@ -4,7 +4,7 @@ public import Proofs.QueryFamilyLists
 public import Proofs.Encode.IntakeKey
 public import Proofs.Query.RustGraphKnownPrefix
 
-/-! Part C9d of goal 5: the request functions of `world.rs` (`rows_given` against `RowsGiven`). The
+/-! The request functions of `world.rs` (`rows_given` against `RowsGiven`). The
 context of the world agrees with the program of the world of the model (`CtxAgree`), and its request
 is that of the world (`RequestRep`). -/
 
@@ -730,7 +730,7 @@ theorem supplies_cells_paid {nodes : List ir.program.Node} (hwe : WfExprs nodes)
                 cases h
 
 /-- **`World::supplies`**: `World.Supplies` of the member `l` of the instance of the frame; the world
-is kept and the heap grows by keys: at most `|Φ.instance.path| + 2` cells (rd-run-12: `zero_to_one`
+is kept and the heap grows by keys: at most `|Φ.instance.path| + 2` cells (`zero_to_one`
 at most one a part of the path, and two `path_push`). -/
 theorem supplies_cells_spec {nodes : List ir.program.Node} (hwe : WfExprs nodes) {w : World} {wid : Bool}
     {W : eval.query.world.World} {heap : eval.heap.Heap}

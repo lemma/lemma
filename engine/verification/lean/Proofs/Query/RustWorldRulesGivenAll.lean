@@ -7,7 +7,7 @@ public import Proofs.QueryOutcomeProgressTyped
 public import Proofs.QueryFamilyBase
 public import Proofs.QueryWorldTSStepGiven
 
-/-! Part C9b of goal 5, run 9: **`World::given_rules`** (`world.rs`) against the model of `compute`
+/-! **`World::given_rules`** (`world.rs`) against the model of `compute`
 (`givenRep`, `suppliedEls`, `givenRowsEls`, `fallbackSrc`, `SupRead`, `OpenGiven` of
 QueryRecordJoin.lean, QueryRecord.lean), and the facts of the model it needs: the member of a
 `given` at a reached place exists (from typing: a reached place is good, so well typed), and the

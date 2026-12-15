@@ -2,9 +2,9 @@ module
 public import Proofs.Query.RustCloseRouteL
 public import Proofs.Query.RustCloseGiven
 
-/-! Route B, layer 6 (rd-run-20): **`World::supplies` and `Machine::visit_given` in the ledger**.
+/-! **`World::supplies` and `Machine::visit_given` in the ledger**.
 `supplies` interns the prefixes of the path of the instance with positions `0` made `1` and two
-keys of the member; at a place `compute` finished these are held (`GivenHeld`, rd-run-24), so they
+keys of the member; at a place `compute` finished these are held (`GivenHeld`), so they
 add no cell (`supplies_specL`). `visit_given` interns the path below the root of the node, covered
 (`hUK`), and, at node `0`, the key of the member, held. -/
 
@@ -51,7 +51,7 @@ theorem path_push_heldL (hwe : WfExprs nodes) {W : eval.query.world.World} {heap
   exact hH
 
 /-- **`World::supplies`** in the ledger at a frame whose keys of the member `l` the heap holds
-(`GivenHeld`, rd-run-24): `World.Supplies` of the member `l` of the instance of the frame; the world
+(`GivenHeld`): `World.Supplies` of the member `l` of the instance of the frame; the world
 is kept, and the heap adds no cell. -/
 theorem supplies_specL (hwe : WfExprs nodes) {W : eval.query.world.World} {heap : eval.heap.Heap}
     {ps : List Place} {T : List Key} (hM : MWorldL nodes Λ ctx w wid G W heap ps T)
@@ -220,8 +220,7 @@ theorem supplies_specL (hwe : WfExprs nodes) {W : eval.query.world.World} {heap 
 the heap larger, and the closure with the `given` of `π` when it is one that no argument binds
 (`givenAt`). The panic `has_zero(rel)` is excluded by `hz`. The key below the root of the node
 (`rel`) is covered (`hUK`) at a node with a root; at a node with the empty root it is the path of the
-instance of the place, which the heap holds (rd-run-25); the keys of the member are held (`hHs`,
-rd-run-24). -/
+instance of the place, which the heap holds; the keys of the member are held (`hHs`). -/
 theorem visit_given_specL (hwe : WfExprs nodes) (hN : ctx.program.exprs.nodes.val = nodes)
     (hca : Encode.CtxAgree ctx w.ctx.prog w.ctx.ann) (ho : OpenOf w wid)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}

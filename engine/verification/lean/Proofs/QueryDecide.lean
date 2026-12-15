@@ -2,7 +2,7 @@ module
 public import Proofs.QueryFamily
 public import Proofs.PrimitiveDefined
 
-/-! G7 (design q5, revision 3, L.5; proof plan B1): the decisions of `QueryAbs.lean` over one
+/-! G7: the decisions of `QueryAbs.lean` over one
 concrete list or table are exact against the world.
 
 The reps are records exact for their places (`ARec.Rep`). The conditions of a list operator over

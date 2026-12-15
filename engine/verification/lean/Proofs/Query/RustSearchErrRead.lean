@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.OutcomeDemand
 
-/-! Part EP of goal 5, run 3: **the error reads of the search** (`search` of `astep.rs`), and of the
+/-! **The error reads of the search** (`search` of `astep.rs`), and of the
 member part of a projection.
 
 A leaf of the search that misses a place `q` is a node whose step reads `q` first among the places

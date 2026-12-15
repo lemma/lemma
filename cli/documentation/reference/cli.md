@@ -250,4 +250,4 @@ The `max_list_*` limits are checked when evaluation data is bound, before any ru
 - [CLI test coverage](coverage/cli.md)
 - [CLI benchmarks](benchmarks/cli.md)
 - [Logistics benchmarks](benchmarks/logistics.md)
-- [Engine benchmarks](benchmarks/engine.md)
+- [Core benchmarks](benchmarks/core.md)

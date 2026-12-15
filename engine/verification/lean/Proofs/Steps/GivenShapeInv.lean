@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenShapeUnits
 
-/-! Package F2-B: what `Shape` says of each element type and value, as an equivalence. -/
+/-! What `Shape` says of each element type and value, as an equivalence. -/
 
 @[expose] public section
 

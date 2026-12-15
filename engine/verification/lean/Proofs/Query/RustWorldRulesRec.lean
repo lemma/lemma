@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldSwap
 
-/-! Part C9b of goal 5: **the records that the rule functions read.**
+/-! **The records that the rule functions read.**
 
 Two exact records of one place need not be the same (`ARec.Rep` fixes the elements of a place only
 up to the ready elements of its families), so the rule functions of `compute` are stated against
@@ -215,7 +215,7 @@ theorem recOf_of_record {nodes : List ir.program.Node} {W : eval.query.world.Wor
 
 /-! ## The places finished by `materialize` -/
 
-/-- **A place finished on the way was materialized** (rd-run-16): every place finished in `W'` was
+/-- **A place finished on the way was materialized**: every place finished in `W'` was
 finished in `W` or has a canonical place other than itself in `W'`. In the Rust the flag
 `finished` is set by `materialize` (from `recall` and `advance`, at a place whose canonical place
 is another place) and by `advance` after `compute`; the walk and `canonicalize` call only the
@@ -224,7 +224,7 @@ def FinMat (W W' : eval.query.world.World) : Prop :=
   ∀ i : Nat, W'.finished.val[i]? = some true →
     W.finished.val[i]? = some true ∨ ∃ c : Usize, W'.canon.val[i]? = some (some c) ∧ c.val ≠ i
 
-/-- **No place is decided on the way** (rd-run-17): a place with a canonical place in `W'` had it
+/-- **No place is decided on the way**: a place with a canonical place in `W'` had it
 in `W`. The walk and the turns of `canonicalize` decide no place; only its last turn does. -/
 def NoDec (W W' : eval.query.world.World) : Prop :=
   ∀ (i : Nat) (c : Usize), W'.canon.val[i]? = some (some c) → W.canon.val[i]? = some (some c)
@@ -253,7 +253,7 @@ theorem keepsF_same {W W' : eval.query.world.World} (h1 : W'.finished = W.finish
 
 /-- `FinMat` from `NoDec`: a place finished after a step that decides no place had its canonical
 place before, so it had a flag; if the flag was `false`, the step finished it (`hnew`). The same
-fact as RW's `finMat_of_dec` (RoomLedgerWalkBase), stated here for the compute chain, which comes
+fact as `finMat_of_dec` (RoomLedgerWalkBase), stated here for the compute chain, which comes
 before the walk in the imports. -/
 theorem finMat_of_noDec {W W' : eval.query.world.World} (hdec : NoDec W W')
     (hfc : ∀ i : Nat, W'.finished.val[i]? = some true → ∃ j : Usize, W'.canon.val[i]? = some (some j))

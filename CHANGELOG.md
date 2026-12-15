@@ -1,6 +1,11 @@
 # Changelog
 
-Releases cover the Lemma engine, `lemma` CLI, OpenAPI crate, LSP, SDKs and VS Code extension. They all follow the same version everywhere. The release version is `[workspace.package] version` in the root `Cargo.toml`. Git tags follow `lemma-v{version}` (for example `lemma-v0.8.20`); releases before the rename used `cli-v{version}`. Draft notes for the next version quickly by running `cargo changelog` to print `git diff` / `git log` since the latest release tag (`xtask` `versions-diff`). Tip: feed that into an LLM to create a summary for this changelog.
+## [0.12.0]
+
+- `lemma-engine` includes the source compiler by default. Enable just `runtime` to load compiled artifacts, or just `core` for dependency-free planning and evaluation.
+- `Engine::plan` selects a specification and its imports for repeated, independent evaluations. Results expose typed values, ordered violations, missing inputs and explanations on demand.
+- The Core proof covers admitted programs. Source lowering and artifact decoding are tested separately.
+- `lemma` includes the command line, HTTP server, OpenAPI generation, language server and MCP server.
 
 ## [0.11.4] - 2026-11-15
 
@@ -559,7 +564,7 @@ Sans-IO registries and SDK `install`, engine binary snapshot across Rust/npm/Mav
 
 ### Changed
 
-- **API schema**: sole consumer wire schema is [`api.v1.json`](documentation/schemas/api.v1.json) (Show, Response, list, errors, explanation trees). Removed standalone `explanation.v1.json`.
+- **API schema**: sole consumer wire schema is [`api.v1.json`](engine/packages/bindings/schemas/api.v1.json) (Show, Response, list, errors, explanation trees). Removed standalone `explanation.v1.json`.
 - **[breaking] NPM TypeScript SDK**: `Engine.run()` takes an options object (`RunOptions`) instead of positional arguments. Response type renamed `EvaluationResponse` → `Response`; adds `spec_effective_from`/`spec_effective_to`. Rule results extend `RuleResultValue` (flattened value fields). `TypeExtends` is now a discriminated union with `kind`. Temporal fields are ISO strings (removed `DateTimeValueJson`). Renamed: `DataEntry` → `ShowData`, `ExplanationCause` → `Cause`, `ListedSpecJson` → `ListedSpec`, `ResolvedRepositoryJson` → `ResolvedRepository`, `ResourceLimitsJson` → `ResourceLimits`, `UnitDef` → `MeasureUnit`, `RatioUnitDef` → `RatioUnit`. `EngineError` expands with `registry_kind`, `request_kind`, and resource-limit detail fields.
 - **Hex Elixir SDK**: Error maps now include canonical fields (`source`, `related_data`, `registry_kind`, `request_kind`, limit fields). Added typed struct modules: `Lemma.EngineError`, `Lemma.Response`, `Lemma.RuleResult`, `Lemma.Show`, `Lemma.ShowData`, `Lemma.ShowVersion`.
 - **Java Maven SDK**: typed `Show` / `ExplanationNode` / `LemmaType` surface on JDK 21; rule magnitudes and schema `DecimalString` fields map to `BigDecimal`; `RangeResult` endpoints are `RuleResultValueEndpoint` (no nested range); `RuleResult.explanation` is `ExplanationNode.Rule`; `Cause.value` is required `String` end-to-end; Engine is internally thread-safe (`ReentrantLock`); Maven Central / quality CI use JDK 21. Jackson-core is shaded/relocated; no transitive dependencies except `jspecify` (provided scope).

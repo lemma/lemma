@@ -9,7 +9,7 @@ public import Proofs.Query.RustWorldGlobalReq
 public import Proofs.QueryOutcomeReach
 public import Proofs.Query.OutcomeDemand
 
-/-! Part C9b of goal 5: **the named premises of the rule functions of `compute`** (`world.rs`), each
+/-! **The named premises of the rule functions of `compute`** (`world.rs`), each
 defined once, each naming the part that discharges it. Only specs that do not exist yet are
 premises; the specs that exist (C7a, C7b, C9d) are used as they are. -/
 
@@ -49,7 +49,7 @@ theorem StpR.keepsR {nodes : List ir.program.Node} {w : World} {wid : Bool} {T :
     (h : StpR nodes w wid T W heap ps W' heap' ps') : KeepsR W W' :=
   ⟨h.1.keeps.1, h.2, h.1.keeps.2.2⟩
 
-/-- **`StpR` with the flags of the places decided and finished** (rd-run-26): what a function of the
+/-- **`StpR` with the flags of the places decided and finished**: what a function of the
 world keeps (`Stp`), the records of the finished places (`RecKeep`), every place finished on the
 way was materialized (`FinMat`) and no place is decided (`NoDec`). `World::compute` is such a
 function: in the Rust only `canonicalize` decides a place (`canon[id] = Some(c)`), and only
@@ -107,7 +107,7 @@ theorem StpF.of_stp_same {W : eval.query.world.World} {heap heap' : eval.heap.He
 
 end StpF
 
-/-- **Premise (part C9d, `recall_walk` of RustWorldGlobalRecall.lean): `World::recall` keeps the
+/-- **Premise (`recall_walk` of RustWorldGlobalRecall.lean): `World::recall` keeps the
 records of the finished places, and its record is that of the place, finished.** `recall_walk`
 with `StpR` for `Stp` (the padding of `World::id`: `keepsR_padded`; `materialize`: `keepsR_grown`
 then `keepsR_finish`, the id not finished before) and, for an `Ok`, the record of the place in the
@@ -123,7 +123,7 @@ def RecallRSpec (nodes : List ir.program.Node) (w : World) (wid : Bool) (g : Nat
       (∀ r, q.1 = .Ok r → ∃ a, RecordRep nodes q.2.2 ps' r a ∧ FinRec nodes q.2.1 q.2.2 ps' π a) ∧
       (∀ e, q.1 = .Err e → e = p ∧ Unfin q.2.1 ps' π) ⦄
 
-/-- **Premise (part C9d, from `recall_walk`): `World::recall` as `World::astep` needs it.**
+/-- **Premise (from `recall_walk`): `World::recall` as `World::astep` needs it.**
 `RecallRSpec`, and: the only id that it finishes is that of the place (`materialize` sets
 `finished[id]` of the place only; `World::astep` needs it so that a place missing in one round
 stays not finished after the places after it are recalled), and it keeps `CellsSmall` (the
@@ -148,7 +148,7 @@ theorem recallRSpec_of_F {nodes : List ir.program.Node} {w : World} {wid : Bool}
   rintro q ⟨ps', a1, a2, a3, a4, a5, -, -⟩
   exact ⟨ps', a1, a2, a3, a4, a5⟩
 
-/-- **Premise (part C7c, RustAStep*.lean): `abstract_step`** (`astep.rs`) as `World::astep` calls
+/-- **Premise (RustAStep*.lean): `abstract_step`** (`astep.rs`) as `World::astep` calls
 it. The context `ctx` is that of the world (the request of `w` on the heap); `depths` and `limit`
 are the world's (`WorldRep.depths`, `WorldRep.depthLimit`); the sets given (`reps`) are the reps of
 the records `R` of the places `gs`, each finished in the world, so exact (`ARec.Rep`), each a place
@@ -183,7 +183,7 @@ def AbstractStepSpec (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (w 
         ga (heap.cells.val.length + kidsSum heap heap.cells.val.length + gs.length) ∧
       ∀ q, r.1 = .Err q → QueryAStep.AStepErrPost nodes w π r.2.1 more r.2.2.2 q ⦄
 
-/-- **Premise (part C9d, beside `supplies_spec` of RustWorldGlobalReq.lean):
+/-- **Premise (beside `supplies_spec` of RustWorldGlobalReq.lean):
 `World::unsettled_given`**, as the given rules call it: the member `l` of the definition `d` of the
 instance of the frame (`D.member l = some m`), and whether its value may still change
 (`World.Unsettled` at the type of the member). The world is kept, the heap grows by `gu` of its

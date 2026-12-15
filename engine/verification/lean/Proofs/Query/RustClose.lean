@@ -4,7 +4,7 @@ public import Proofs.QueryClosure
 public import Proofs.Query.RustWorldDemand
 public import Proofs.Steps.GivenAccess
 
-/-! Part C10a of goal 5, run 1: the data of `close` of `machine.rs` as the Lean closure `AClosed`
+/-! The data of `close` of `machine.rs` as the Lean closure `AClosed`
 of B4 (`ClosedRep`), the state of the machine with its indexes (`MachRep`), and the functions of
 the machine that only build the closure: `meet` and the parts of a place (`place_segments`) here,
 `class_node`, the edge index and `class_edge` in RustCloseNode.lean, `node_of` in
@@ -99,10 +99,10 @@ structure MachRep (vals : List eval.request.ReqVal) (heap : eval.heap.Heap) (ps 
   ctx0 : ∃ x, M.out.contexts.val[0]? = some x ∧ x.entry = none ∧ x.base.val = 0
   work : ∀ q ∈ M.work.val, ∃ s xs, M.out.places.val[q.1.val]? = some s ∧ IdSetRep s xs ∧
     q.2.val ∈ xs
-  /-- The classes are of nonempty roots (rd-run-27): `class_node` returns node 0 for the path id 0
+  /-- The classes are of nonempty roots: `class_node` returns node 0 for the path id 0
   and inserts only other roots. -/
   classesNz : ∀ r b d n, keyGet M.classes r b d = some n → r ≠ 0
-  /-- The edges are distinct (rd-run-27): `route` and `class_edge` push an edge only when the
+  /-- The edges are distinct: `route` and `class_edge` push an edge only when the
   index of edges lacks it (`cEdge`). -/
   edgesNd : a.edges.Nodup
 

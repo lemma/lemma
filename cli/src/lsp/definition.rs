@@ -3,8 +3,7 @@
 //! A reference under the cursor opens the data, rule, or spec it names.
 //! A type path does the same: `bedragen` opens the `uses` alias and `money`
 //! opens that type's data declaration. Same-file data and rule names use the
-//! open buffer's parse. Imported specs use [`Engine::spec_declaration`], the
-//! same lookup completion uses.
+//! open buffer's parse. Imported specs use the same declaration lookup as completion.
 
 use super::Lookup;
 use crate::lsp::completion::enclosing_spec;

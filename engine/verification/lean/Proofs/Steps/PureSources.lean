@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.PureLoops
 
-/-! Package S1: `dedup` against the Lean (`Sources.dedup`). -/
+/-! `dedup` against the Lean (`Sources.dedup`). -/
 
 @[expose] public section
 

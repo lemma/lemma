@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustCloseMain
 
-/-! Part C10a of goal 5, run 7: **the fields of `ClosedCore` that `CloseInv` with an empty work list
+/-! **The fields of `ClosedCore` that `CloseInv` with an empty work list
 gives** (`closed_done`).
 
 With the work list empty every place met is `Visited`. Then: the kind (`kindEq`), node 0 (`base0`,
@@ -10,7 +10,7 @@ With the work list empty every place met is `Visited`. Then: the kind (`kindEq`)
 `givenAt_givenOf` and `givenOf_givenAt`), and none with a position `0` below the root of its node
 (`noZero`, by `met_noZero`). The fields `graph` (edges), `edgeRoot`, `below`, `start`, `routed`,
 `why`, `edgeWhy` and `reach` need facts of the edges made and an order of meeting that
-`visit_specL` does not export yet (see c10_split.md, `c10a-run-7`). -/
+`visit_specL` does not export yet. -/
 
 @[expose] public section
 

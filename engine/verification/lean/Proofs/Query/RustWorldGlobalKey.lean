@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.QueryWorld
 
-/-! Part C9d of goal 5: what `AInstanceAt` is at the keys that a walk of `world.rs` follows from the
+/-! What `AInstanceAt` is at the keys that a walk of `world.rs` follows from the
 front (`walk_steps`), one application or one row `[label, position]` at a time.
 
 - `walkable`: the keys made of such parts; every key of `AInstanceAt` is one (`ainst_walkable`), and

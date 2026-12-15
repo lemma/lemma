@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustAStepUnfold
 public import Proofs.Query.RustSearchErrRead
 
-/-! Part C7c of goal 5: **the branches of `abstract_step` that search**, and the element.
+/-! **The branches of `abstract_step` that search**, and the element.
 
 - `missed_notMem`: a place that a leaf of the search misses has no set given.
 - `astep_element_spec`: at an element `abstract_step` gives the empty result, which is `AStepOk`
@@ -35,7 +35,7 @@ abbrev AStepFull (nodes : List ir.program.Node) (w : World) (ps : List Place) (�
   AStepPost nodes w ps π heap more r ∧
     ∀ q, r.1 = .Err q → AStepErrPost nodes w π r.2.1 more r.2.2.2 q
 
-/-- **The growth of one run of `abstract_step`** (sl-run-3, the additive room): the heap gains at
+/-- **The growth of one run of `abstract_step`** (the additive room): the heap gains at
 most `D` cells and `more` at most `D` places. -/
 def AStepGrow (heap : eval.heap.Heap) (more : alloc.vec.Vec eval.outcome.Place) (D : Nat)
     (r : (core.result.Result eval.query.astep.AResult eval.outcome.Place) × eval.heap.Heap ×
@@ -48,7 +48,7 @@ theorem AStepGrow.mono {heap : eval.heap.Heap} {more : alloc.vec.Vec eval.outcom
     (h : AStepGrow heap more D r) (hD : D ≤ D') : AStepGrow heap more D' r :=
   ⟨by have := h.1; omega, by have := h.2; omega⟩
 
-/-- **The growth of one run of `abstract_step` against the objects `S`** (sl-run-18, the Grow
+/-- **The growth of one run of `abstract_step` against the objects `S`** (the Grow
 form): the heap gains at most `D` cells besides the objects of `S` it did not hold before
 (`Grow`), and `more` at most `D` places. -/
 def AStepGrowS (nodes : List ir.program.Node) (S : List RoomLedger.SObj) (heap : eval.heap.Heap)

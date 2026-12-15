@@ -4,7 +4,7 @@ public import Proofs.Query.RustGraphKnownRowKeys
 public import Proofs.Query.RustWorldDemand
 public import Proofs.Query.RustWorldGlobalDet
 
-/-! Part C6b of goal 5: the loop of `consults_rows` over the row keys of a supplied value
+/-! The loop of `consults_rows` over the row keys of a supplied value
 (`rows_loop_spec`). Each key with at most `rows_limit` rows that the ends keep (every key for
 `Ends::All`, a key of a member with a fallback for `Ends::Fallback`, `key_of_fallback`) is a direct
 run from the start to the end node (`direct_step`); the direct runs added spell exactly these keys. -/

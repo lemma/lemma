@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearch
 public import Proofs.Query.RustSearchJunction
 
-/-! Part C7b of goal 5 (proof plan 2.5, design B.2, L.5): the abstract side of `junction` of
+/-! The abstract side of `junction` of
 `astep/lists.rs`, the scan of `and`, `or`, `any` and `all` over distinct places.
 
 - `jScan b R ps`: the places that the scan looks at, each while every earlier one may be another

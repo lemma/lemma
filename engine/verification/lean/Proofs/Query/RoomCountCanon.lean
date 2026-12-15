@@ -2,11 +2,11 @@ module
 public import Proofs.Query.RoomCountLegitEns
 public import Proofs.Query.RoomCountLift
 
-/-! Layer 9 of the room (route B), G14 for `query`: **the field `canon` of `PlaceCounts` from the
+/-! **The field `canon` of `PlaceCounts` from the
 cover of the bound**. `liftP` is injective on the canonical places of the table (`KCanon ⊆ Ids`,
 `ids_liftP_injOn`), so `finLe_bound` holds them by a finset of at most `P.bound A N ≤ Dc` places
 once the instances `I` and the memo `M` of the bound are given with the three premises of
-`room_le_bound` (`hI`, `hn`, the cover `hX`): gap 4 of lc-run-8 is exactly those premises
+`room_le_bound` (`hI`, `hn`, the cover `hX`): the required premises are
 (`canon_widening`). -/
 
 @[expose] public section

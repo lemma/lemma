@@ -3,7 +3,7 @@ public import Proofs.Steps.GrowStrict
 public import Proofs.Steps.StepJunction
 public import Proofs.Steps.PureJunctionMain
 
-/-! sl-run-15: the cells of `and` and `or` (`StepRefinesGrow.junction`), relative to the objects
+/-! The cells of `and` and `or` (`StepRefinesGrow.junction`), relative to the objects
 of their outcome: `junction_reads` takes the heap unchanged, and `junction` interns the boolean
 (`value_bool`) or the violation of the operands (`combined`). -/
 

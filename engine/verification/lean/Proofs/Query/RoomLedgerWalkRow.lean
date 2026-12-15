@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomLedgerWalkBase
 
-/-! The room of the walks, route B, layer 5 (rd-run-18): the lists of rows a walk reads
+/-! The room of the walks: the lists of rows a walk reads
 (`rows_read`, `rows_place`, `list_read`) in the ledger. The key of a member no argument binds and
 the frame of a list read are objects of the universe (`RowsCover`). -/
 

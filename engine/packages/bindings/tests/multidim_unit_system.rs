@@ -1,9 +1,4 @@
-//! Multidimensional unit type system tests — Phase 1 inventory (D1–D12) plus integration
-//! examples covering velocity, acceleration, Newton's law, wage-rate, and PCB reactance.
-//!
-//! Each test is labelled with the inventory item it covers (D1–D12) or the scenario it
-//! demonstrates.  Tests that should succeed use `eval_rule`; tests that must be rejected at
-//! plan time use `expect_plan_error`.
+//! Dimensional arithmetic for velocity, acceleration, force, wage rates and reactance.
 
 use indexmap::IndexMap;
 use lemma::DateTimeValue;

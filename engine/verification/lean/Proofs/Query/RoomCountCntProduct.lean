@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountCntMap
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 8b: **the scalar forms that pass families
+/-! **The scalar forms that pass families
 on**: `range`, `lower`, `upper` and `product`.
 
 Each has no instance and no element (a scalar), and a record of its place has its own place and the

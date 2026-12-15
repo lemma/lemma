@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.PinnedKeyed
 public import Proofs.Steps.WorldSideKeyed
 
-/-! Part S4 of proof plan q5 (G2): what a step of `search` of `astep.rs` needs of its memo of
+/-! What a step of `search` of `astep.rs` needs of its memo of
 witnesses (`WitMemo`), in a world of a plan (`Hyp`: the widening world and the accepting world).
 
 - `apply_mayOut`: an application may only be the instance its rule makes.
@@ -245,7 +245,7 @@ theorem pendingOk_witnesses {R : Place → ARec} {m : Mode} {rs : List Place} {M
 
 /-- The field `cost` of `StepSide`: the distinct places that the rule reads and the elements of what
 it gives are within `longest`. For a memo of witnesses it rests on the room of the query, which the
-planner bounds (in design, `q5/room_design.md`); it is a premise of `stepSide_witnesses`. -/
+planner bounds; it is a premise of `stepSide_witnesses`. -/
 def SideCost (c : Ctx) (M : Memo) (π : Place) : Prop :=
   ∀ rs o, Step c M π rs o → rs.dedup.length ≤ longest ∧ o.listLen ≤ longest
 

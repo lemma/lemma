@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GrowLists
 public import Proofs.Steps.ListsATop
 
-/-! sl-run-16: the cells of `top` (`StepRefinesGrow.top`), relative to the objects it interns: the
+/-! The cells of `top` (`StepRefinesGrow.top`), relative to the objects it interns: the
 elements of the list that it keeps (`as_list_prefix`, `element`), and the objects of the outcome
 (the list, or the raise of `countWhole`). -/
 

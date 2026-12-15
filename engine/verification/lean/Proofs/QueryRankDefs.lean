@@ -2,7 +2,7 @@ module
 public import Proofs.QueryWorldTSDefs
 public import Proofs.RankOcc
 
-/-! Part R of the finite world (`sim_plan.md` section F), the definitions and the statement: the
+/-! The definitions and the statement: the
 measure `μ` of the places of the world, the places that are good (`GoodP`: tied to their frame, with
 frames, instances and values whose thunks are below what binds or holds them), and `RankedWorld`: every
 place that a rule at a good place reads, or takes as a premise, is good and below it. -/
@@ -21,7 +21,7 @@ namespace Rank
 def OutRk (w : World) (A : Annotations) (π : Place) (o : Outcome) : Prop :=
   ∀ v, o = .val v → GoodV w A π v
 
-/-- Part R: every place that a rule at a good place reads, or takes as a premise, is good and below
+/-- Every place that a rule at a good place reads, or takes as a premise, is good and below
 it (`π` itself only for `free`, `split` and `ElemFrom.list`; the operand of a projection for
 `ElemFrom.member`), and `w.Changes` is consulted only at
 the list operand, below the place. -/

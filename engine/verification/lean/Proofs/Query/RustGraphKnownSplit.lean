@@ -4,7 +4,7 @@ public import Proofs.KeyGraphChain
 public import Proofs.QueryFinitePatternBase
 public import Proofs.QueryStepFacts
 
-/-! Part C6b of goal 5: what a builder has been given (`Built`), split into parts. The known graph
+/-! What a builder has been given (`Built`), split into parts. The known graph
 of `known_graph` (and the reach graph of `reach_graph`) is one builder that is given the chains of
 the closure, the chains of the row keys and of the request from the start, and the site walks, all
 from the start `0` and all to one end node. The nodes of the closure and of each walk are apart, so

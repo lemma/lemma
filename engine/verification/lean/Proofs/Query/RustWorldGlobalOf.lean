@@ -4,7 +4,7 @@ public import Proofs.Query.RustWorldGlobalPlaces
 public import Proofs.Query.RustWorldEnsure3
 public import Proofs.Query.RustWorldGlobalRetry
 
-/-! Part C9d of goal 5: `World::global_reads_of` (`GlobalReadsOfSpec`). A hit of the memo copies
+/-! `World::global_reads_of` (`GlobalReadsOfSpec`). A hit of the memo copies
 its set (`globals_hit`); otherwise the units of the member (`nameable_units`), the edges of the
 sites (`site_edges`) and the definitions that lead to a unit (`leads_to_units`); with no unit, no
 global read (`globalRead_of_empty`); else the walk from the root instance (`global_walk_spec`), the

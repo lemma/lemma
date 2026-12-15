@@ -3,7 +3,7 @@ public import Proofs.Steps.KeyedOut
 public import Proofs.Steps.KeyedRaiseAllR
 public import Proofs.Steps.StepKeyedElement
 
-/-! Package K2: `keyed_rows` and `keyed_out` with the cells that they add counted by the distinct
+/-! `keyed_rows` and `keyed_out` with the cells that they add counted by the distinct
 sources that they raise: one for the subject and one for each source (a requirement that is raised
 twice makes one source). The weaker count by requirements (`KdRowsGrowth`) does not give the growth
 of the rule of a place (`StepAt`), which counts the distinct places read. -/

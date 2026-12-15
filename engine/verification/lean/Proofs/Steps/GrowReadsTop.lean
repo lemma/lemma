@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GrowReadsList
 public import Proofs.Steps.GrowGiven
 
-/-! sl-run-16: the cells of `reads_top`, the reading of a supplied value at the type of the member
+/-! The cells of `reads_top`, the reading of a supplied value at the type of the member
 (`GrowHelper.readsTop`): an element (`reads_elem_grow`), a list (`reads_list_grow`), the rows of a
 list (`rows_list`: the key of the member again, and per row its path, instance, value and ready
 thunk, then the list), or `wrong`. -/

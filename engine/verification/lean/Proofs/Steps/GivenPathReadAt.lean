@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenPathReadAtBase
 public import Proofs.Steps.GrowWalk
 
-/-! Package F2-C1: `instance_at` is sound. Whenever it ends, the instance it gives is the instance
+/-! `instance_at` is sound. Whenever it ends, the instance it gives is the instance
 that `InstanceAt` finds in the memo, with the places it read, and the place it needs is a place. It
 is proven without an instance that the memo is known to have (`gv_instance_at_need` has one): where
 the memo has an outcome that is no instance, the Rust panics, and a panic is no result. -/

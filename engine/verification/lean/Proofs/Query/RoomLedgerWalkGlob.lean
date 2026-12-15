@@ -4,7 +4,7 @@ public import Proofs.Query.RustWorldGlobalInsts
 public import Proofs.Query.RoomCountSupKeys
 public import Proofs.Query.RoomCountRun
 
-/-! The room of the walks, route B, layer 5 (rw-run-1): **the objects of the global walks against
+/-! **The objects of the global walks against
 `Hglob`** (the premise `hG` of `obj_card_le`, RoomCountWalkObj.lean).
 
 What `global_walk` (world.rs, called by `global_reads_of` inside `compute`) interns, read off the
@@ -188,7 +188,7 @@ theorem walkInst_site (E : Env w A L) {J : Instance} (hJ : QueryWorld.WalkInst w
   exact hdd
 
 /-- **The path of an instance of the global walks whose roots are the first met is `KeyOK`**
-(rw-run-2, job 1) under the first root met of each class (`firstMet T`): its roots are roots of the
+under the first root met of each class (`firstMet T`): its roots are roots of the
 world with at most `rowLimit` rows (`globalRoot_good`) and their own representatives
 (`RootsFirst`); its rows at positions other than `0` are rows the request gives and the member of
 each of its rows is open to the request, since `AInstanceAt` reaches it at a sited key, where the
@@ -208,7 +208,7 @@ theorem walkInst_keyOK (E : Env w A L) (hrq : ∀ k v, w.ctx.req k = some v → 
 rows the request gives; the member of each row is open to the request). An instance of the walks is
 the only one at its path (`aInst_unique`), so they are counted by their paths; the keys counted
 are the prefixes of their paths at sites (`keys_card_le_two`), a family closed under the parents of
-applications since a prefix of a prefix is one (rw-run-2: no parent closure of the walk needed). -/
+applications since a prefix of a prefix is one (no parent closure of the walk needed). -/
 theorem walkInsts_card_le_two (E : Env w A L) (hch : ClassChoice w ch)
     (hreq : ReqRowsIn r L.rows) (CI : Finset Instance)
     (hW : ∀ J ∈ CI, QueryWorld.WalkInst w J) (hok : ∀ J ∈ CI, KeyOK w A r ch J.path) (q : Nat) :
@@ -404,7 +404,7 @@ theorem globObjs_card_le (E : Env w A L) (hch : ClassChoice w ch) (hreq : ReqRow
   unfold globObjs Hglob
   exact ((Finset.card_union_le _ _).trans (Nat.add_le_add h1 h2)).trans (Nat.le_add_right _ _)
 
-/-! ## `hG` closed (rw-run-2, job 3) -/
+/-! ## `hG` closed -/
 
 /-- **`hG` from the walk**: the objects of the global walks are at most `Hglob` when their
 canonical instances are instances of the walks whose roots are the first of the roots met `T`

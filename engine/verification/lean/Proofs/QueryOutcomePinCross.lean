@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryOutcomePinCrossBase
 
-/-! Part OE of goal 5, run 24b: **`PinCross`**. Every outcome of a good place of the widening world
+/-! **`PinCross`**. Every outcome of a good place of the widening world
 (`Ctx.widening`) is an outcome of the place in the accepting world (`Ctx.accepting`), or a value that
 is not rigid at a place that may have a `present` source there (`cov`). By induction on `μ` of the
 widening world (`RankedWorld`: what a good place reads is good and below it), and, at one place, on

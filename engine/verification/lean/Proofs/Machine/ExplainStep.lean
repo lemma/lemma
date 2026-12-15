@@ -5,7 +5,7 @@ public import Proofs.Machine.ExplainSub
 public import Proofs.Machine.OrderKeys
 public import Proofs.Bytes.StepLookups
 
-/-! Package M (the machine): what the explanation of a place reads of the finished memo. The rule of
+/-! What the explanation of a place reads of the finished memo. The rule of
 an entry of the memo, stepped on the memo with the cursor 0, is done and gives the reads of the entry
 again (`explain_step`), since every place that it reads has an earlier entry; the cells it adds are
 at most the cost of the entry (`explCost`), and the costs of distinct entries sum to at most those of

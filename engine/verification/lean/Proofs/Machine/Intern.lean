@@ -1,7 +1,7 @@
 module
 public import Proofs.Heap.Intern
 
-/-! Package M (the machine): `Heap::intern` as the machine uses it, for the table of expressions of
+/-! `Heap::intern` as the machine uses it, for the table of expressions of
 its context. The machine takes the table of its context, which is well formed (`WfExprs`): in a table
 in which an expression has two ids, the interned thunk or frame would be a second id of what the
 heap already holds, and the heap would not be well formed. -/

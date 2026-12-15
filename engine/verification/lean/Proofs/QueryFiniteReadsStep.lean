@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryFiniteReadsBase
 
-/-! Part Fin (b) of the finite world, the rule of a good place other than a `given`: the places it
+/-! The rule of a good place other than a `given`: the places it
 reads are its parts, the member of an instance that a part below it may be, the unit sizes of such
 instances, the elements of a list that its list operand may have (at positions up to its length),
 and the places and keys that forcing such an element reads. Each set is finite when the places below

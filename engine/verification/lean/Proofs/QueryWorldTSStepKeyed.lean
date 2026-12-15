@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryWorldTSStepSeek
 
-/-! Part TS of the finite world (`sim_plan.md` section F): the keyed forms `unique`, `index` and
+/-! The keyed forms `unique`, `index` and
 `lookup` read well-typed places, and a value that is not rigid that they give has every type of
 their expression. `RowsOK` is what the outcomes that `unique` and `index` read give the rows of a table,
 for `Keys` (`keys_ok`) and for the world rule `keys` (`rowsOK_nil`, `rowsOK_cons`, `rowsOK_none`);

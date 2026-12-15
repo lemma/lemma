@@ -3,9 +3,9 @@ module
 public import Proofs.Query.QueryAStepAdd
 public import Proofs.Query.QueryAStepCover0
 
-/-! sl-run-4: **the coverage of the full-tree charge by `Occ.cells` is false** (job 3 of sl-run-4).
-sl-run-10 introduced the real tree of the search (`searchDr`, `asT`). The counterexample
-below is about the charge of sl-run-3 to sl-run-9 by the full tree of the counts (`searchDrTree`),
+/-! **The coverage of the full-tree charge by `Occ.cells` is false**.
+The bound uses the actual search tree (`searchDr`, `asT`). The counterexample
+below is about the charge based on the full tree of the counts (`searchDrTree`),
 which bounds `searchDr` (`searchDr_le_tree`). At a `violate`, `foldNodes` now charges zero search
 visits. `RoomLedgerFold` proves coverage for the scan at both public entries.
 

@@ -2,7 +2,7 @@ module
 public import Proofs.F1.Units
 public import Proofs.Steps.GivenAmountBase
 
-/-! Package R6: `size_places` (`engine/src/core/eval/units.rs`) with the growth of the heap and the cells
+/-! `size_places` (`engine/src/core/eval/units.rs`) with the growth of the heap and the cells
 small, from the loop of F1 (`size_places_loop_spec`). -/
 
 @[expose] public section

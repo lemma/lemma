@@ -2,7 +2,7 @@ module
 public import Proofs.QueryFiniteParts
 public import Proofs.TypeSound.P_ReadsSup
 
-/-! Part Fin (a), the tools: finite sets of lists of bounded length, the finitely many values that a
+/-! The tools: finite sets of lists of bounded length, the finitely many values that a
 supplied value may be read as, and what the list operators keep of the elements of their lists
 (`keep`, `sortThunks`, the rows of `keyedOut`, the outcomes of `Keys` and `KeysW`, the outcomes of
 `Chooses`, `Finds` and `Forces`). -/

@@ -4,7 +4,7 @@ public import Proofs.Query.RustLists2KeysList
 public import Proofs.Query.RustLists1EndSpec
 public import Proofs.Query.RustLists1BodySpec
 
-/-! Part C8 of goal 5, run 8: **`keyed`** of `astep/lists.rs` (lines 566 to 603), `unique` and
+/-! **`keyed`** of `astep/lists.rs` (lines 566 to 603), `unique` and
 `index`.
 
 - `hideR`: the records of the places given, the others hidden (`ARep.empty`); `keys_of_list_spec`
@@ -197,7 +197,7 @@ theorem keyedErr_not {nodes : List ir.program.Node} {heap' : eval.heap.Heap} {w 
     · exact ⟨ρ, hq, hn⟩
     · exact ⟨σ, hq, hn⟩
 
-/-- **What `keyed` looked up when it ends `Ok`** (sl-run-9, determinism): the list place is given,
+/-- **What `keyed` looked up when it ends `Ok`** (determinism): the list place is given,
 and, when it is not `Top`, over each list it may be `keys_of_list` looked up what `KeysDone` says,
 with the records off `ps` hidden. -/
 def KeyedDone (w : World) (ps : List Place) (R : Place → ARec) (Φ : Ir.Frame) (l : Expr) : Prop :=

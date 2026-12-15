@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustGraphKnownStep
 
-/-! Part C6b of goal 5: `reach_graph` (`reach_graph_spec`). For every `given` of the closure, the
+/-! `reach_graph` (`reach_graph_spec`). For every `given` of the closure, the
 chain of its own key to the end node (`own_step_k`), then what `consults_rows` adds with every end
 (`Ends::All`). The graph spells exactly `ReachSpells`. -/
 

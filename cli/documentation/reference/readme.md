@@ -1288,5 +1288,5 @@ Regenerate with `cargo coverage all` (requires `[cargo-llvm-cov](https://github.
 
 - [CLI benchmarks](benchmarks/cli.md)
 - [Logistics benchmarks](benchmarks/logistics.md)
-- [Engine benchmarks](benchmarks/engine.md)
+- [Core benchmarks](benchmarks/core.md)
 

@@ -2,7 +2,7 @@ module
 public import Proofs.QueryDemand
 public import Proofs.QueryRenameSup
 
-/-! Classes of roots (part B3b):
+/-! Classes of roots:
 
 - the site check: a key is at a site (`Sited`, a match with a site) exactly when the key with every
   position `0` made `1` is a site (`sited_iff`), the check of `class_root` (`zero_to_one`); both have

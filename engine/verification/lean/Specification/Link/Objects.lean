@@ -250,7 +250,7 @@ value, the Rust interns one violation cell of the sources of its operands (`comb
 outcomes.rs:70-75, `Draft::Violation`), which is the outcome of the node (`Outcome.combined`). An
 amount whose operands are all values may instead raise (`supplied_out`, `raise`), and then the
 violation is that of the raise. So the violation object of such a node is the `.srcs` of its own
-outcome, when that is a violation (sl-run-10: one per violated item and one for the list). The
+outcome, when that is a violation (one per violated item and one for the list). The
 outcome is the one `ReadsSup` gives (unique, `ReadsSup.det`), read in the frame of the `given`. -/
 
 /-- Where the value at a key is read: the frame of the `given`, the label of the member and its
@@ -290,7 +290,7 @@ def itemTy : Ty → Ty
 mutual
 
 /-- **The objects reading a supplied value of the type `T` may intern** (`given.rs`, the list of
-sl-run-6, and the violation of each strict node, sl-run-10). Rows are made only when the member
+and the violation of each strict node). Rows are made only when the member
 has a definition of its rows (`rows_list` runs only after `shape_top` accepted a type
 `.list (.inst {dd})` or `.list (.row dd)`); otherwise the reading raises `shape` (`wrong`), whose
 objects are those of the raise. -/

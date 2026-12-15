@@ -3,7 +3,7 @@ public import Proofs.Query.RustGraphKnownFallback
 public import Proofs.Query.RustWorldGlobalUnsettled
 public import Proofs.Query.RustGraphKnownPrefix
 
-/-! Part C6b of goal 5: `graph::row_keys`, the row keys of a request value (`ReqVal.RowKey`): for
+/-! `graph::row_keys`, the row keys of a request value (`ReqVal.RowKey`): for
 every path of an amount (also in a range and in a list), every beginning `q ++ [label l]` of it
 that a position follows (`row_keys_spec`). -/
 

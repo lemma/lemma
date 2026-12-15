@@ -4,7 +4,7 @@ public import Proofs.QueryRoomCover
 public import Proofs.QueryPinnedUnique
 public import Proofs.Query.RoomCountLegitMust
 
-/-! Layer 9 of the room (route B), G14 for `query`, the first piece of lc-run-9's gap 1: **the memo
+/-! **The memo
 `M` of the bound and the cover `hX`**, and the premise `hrec` of `canon_widening` from the records
 of the run.
 
@@ -325,7 +325,7 @@ theorem canonL_accepting {c : Ctx} {es : List Entry} {e : Entry} {rec : Place �
 in a legit frame are at most `2 * bound` when their instances lie in two families `I₁`, `I₂` of at
 most `framesOf` instances per definition each (`canonL_accepting`; the accepting world has up to
 `2 * N` representatives of the rows of a definition and the rows the entry reaches, against
-`framesOf`'s `2 * N`, g14.md G14 run 1), so with the places in a frame with a binder of the entry
+`framesOf`'s `2 * N`), so with the places in a frame with a binder of the entry
 at most `bound` (`hE`) they are at most `Dc = Cm * bound`, `Cm = 3`. -/
 theorem canon_accepting_split {c : Ctx} {es : List Entry} {e : Entry} {rec : Place → ARec → Prop}
     (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)

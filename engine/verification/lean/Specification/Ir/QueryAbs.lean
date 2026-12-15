@@ -1,14 +1,14 @@
 module
 public import Specification.Ir.QueryWorld
 
-/-! The records of the query (design q5, revision 3, A.1, L.3, C.2) as Lean models, the relation
+/-! The records of the query as Lean models, the relation
 that says a record is exact for a place of a world, and the decisions of L.5 as Lean functions.
 
 The models mirror the Rust of `engine/src/core/eval/query/table.rs` one to one: a set of ids is a list,
 an id of the heap is the Lean value it stands for, and an id of the table of places is the place.
 
 A place without a `present` source has at most one outcome, and no rule of the world looks into
-the lists of a place that may have one (design L.1, L.2). So a record holds the list values of a
+the lists of a place that may have one. So a record holds the list values of a
 place that is not `Top`, and none of a `Top` place: those lists are the family of the place
 (`ARep.Lists`), exact by what they are. The ready elements of such a family are held by the place
 (`ARec.families`, `ReadyOf`), not one by one. -/
@@ -304,7 +304,7 @@ def partMatchesB (part : Value) (x : Sc) : Bool :=
   | v => scOf v == some x
 
 /-- The scalar that a free key place tries against its parts: a point part's scalar, if there is
-one, else the greatest lower end of its range parts (design L.5). -/
+one, else the greatest lower end of its range parts. -/
 def freeCandidate (parts : List Value) : Option Sc :=
   match parts.find? (fun v => match v with | .range _ _ => false | _ => true) with
   | some v => scOf v
@@ -332,7 +332,7 @@ def placeMatches (r : ARep) (parts : List Value) : Bool :=
     | none => false
   | .plain _ _ => false
 
-/-- A row of a concrete table, with its key parts, may be what `lookup` gives (design L.5): every
+/-- A row of a concrete table, with its key parts, may be what `lookup` gives: every
 distinct key place (by its index `g` among the distinct places, with its rep) matches the parts of
 the key at the positions it is read at. `keys` lists, per position, the index of its place. -/
 def lookupRow (places : List ARep) (keys : List Nat) (parts : List Value) : Bool :=

@@ -1,7 +1,5 @@
 # RFC-001. Violations in the Lemma IR
 
-**Implemented.**
-
 The [Lean definitions](../verification/lean/Specification/Ir/Query.lean) and [proved contract](../verification/VERIFIED.md) govern the IR. The core implements violations, the partial-request query and `must`. Section 5 describes static analysis. The public operations are `query` and `must`. A standalone static `may` operation remains outside the contract.
 
 ## 1. Summary

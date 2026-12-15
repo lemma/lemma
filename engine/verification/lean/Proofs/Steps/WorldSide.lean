@@ -4,7 +4,7 @@ public import Proofs.Steps.SideAnswer
 public import Proofs.RankFamA6
 public import Proofs.ReadsSupExists
 
-/-! Part S2 of proof plan q5 (G2): the fields of `StepSide` that follow from types, for a memo whose
+/-! The fields of `StepSide` that follow from types, for a memo whose
 values are typed in the world (`MemoTyW`) and that gives the place of a literal number that number
 (`LitMemo`), at a place that is well typed in the world (`PlaceTyW`): the positions of the frame of
 an application (`side_positions`), the dimension of a unit (`side_unitFits`), the units of the

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.GivenTrace
 
-/-! The room of `compute`, route B, layer 4 (rd-run-12): **`given_rules` in the ledger**
+/-! **`given_rules` in the ledger**
 (`given_rules_L`), charged by its exact count of cells per call (`givenDr`).
 
 At a `given` that no argument binds, `given_rules` calls `supplies` twice (once inside `unsettled`),
@@ -11,7 +11,7 @@ when the path contains a zero position (`supplies_cells_paid`). It also calls `p
 opened (`supplied_outcomes`, `9`: `supplied_rules_cells`), and `given_rows` when the request gives
 rows to a list of rows (two cells a row of a table among the lists of the abstract step,
 `given_rows_spec`). These are charged to the open run. The reads (`given_reads`) make no cell of
-the run: the units a supplied value names are walked (`WalkWildL`, a premise of layer 5: the walk
+the run: the units a supplied value names are walked (`WalkWildL`, a walk premise: the walk
 makes hash-consed objects and places, not run cells), the size frames are hash-consed objects
 (`make_frame_new`, `wl_newObjs`), the places are ids (`id_L`), and the fallback is recalled
 (`recall_L`, the renamer's cells). -/
@@ -30,7 +30,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
 variable {nodes : List ir.program.Node} {P : Program} {A : Annotations} {N : Nat} {U : Univ}
   {heapB : eval.heap.Heap} {w : World} {wid : Bool} {rs : Runs}
 
-/-- **Premise (layer 5): the walk of a unit in the ledger, with the flags** (rd-run-26):
+/-- **Premise: the walk of a unit in the ledger, with the flags**:
 `WalkWildL` with `StpF` for `Stp`: the walk also keeps the records of the finished places, finishes
 only the places `recall` materializes (`FinMat`) and decides no place (`NoDec`). The compute chain
 takes this form, so that `compute` keeps `FinMat` and `NoDec` (`ComputeLedger`). -/

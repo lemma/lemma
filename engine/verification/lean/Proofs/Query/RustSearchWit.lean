@@ -4,7 +4,7 @@ public import Proofs.Query.RustSearch
 public import Proofs.Query.RustDepth
 public import Proofs.Steps.ListsATop
 
-/-! Part C7a of goal 5 (proof plan 2.5): the witnesses of `astep.rs` and the table of depths on a
+/-! The witnesses of `astep.rs` and the table of depths on a
 grown heap.
 
 - `depthRep_extend`: the table of depths of a heap holds for every heap that extends it
@@ -37,7 +37,7 @@ theorem cellDepth_extend {nodes : List ir.program.Node} {heap heap' : eval.heap.
   · rw [cellDepth_instance (Lists.instanceMono hx hI), cellDepth_instance hI]
   · rw [cellDepth_frame (Lists.frameMono hx hΦ), cellDepth_frame hΦ]
 
-/-- **`DepthRep` on a grown heap** (proof plan section 6): a table of depths of a heap is one of
+/-- **`DepthRep` on a grown heap**: a table of depths of a heap is one of
 every heap that extends it. -/
 theorem depthRep_extend {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
     {d : eval.query.table.DepthTable} (hx : HeapExtends heap heap') (h : DepthRep nodes heap d) :

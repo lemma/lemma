@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustLists1End
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 4, item 2: the sets of `end` of `astep/lists.rs`.
+/-! Item 2: the sets of `end` of `astep/lists.rs`.
 
 `end` joins what its search in the mode `Pass` gathers (`WitOut`: `Step.first`, `firstEmpty`,
 `firstNone` and the same of `last`, over witnesses) with what forcing the end element of each list

@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankBase
 
-/-! Part R of the finite world (`sim_plan.md` section F): the fields `operand`, `body` and `element`
+/-! The fields `operand`, `body` and `element`
 of `RankedWorld`, which follow from the program alone: the list operand of a good place and its body
 at the unknown element are good and below it, and so is the list that a binder at the position `0`
 is bound to. -/

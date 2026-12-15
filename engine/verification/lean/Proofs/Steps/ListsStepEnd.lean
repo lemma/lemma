@@ -4,7 +4,7 @@ public import Proofs.Steps.ListsFound
 public import Proofs.Steps.GivenSpecs
 public import Proofs.Steps.GivenStep
 
-/-! Package S3 (part A): the rule of `first` and `last` (`step_end`): the first or the last thunk of
+/-! The rule of `first` and `last` (`step_end`): the first or the last thunk of
 the list, taken with `element`, then forced. -/
 
 @[expose] public section

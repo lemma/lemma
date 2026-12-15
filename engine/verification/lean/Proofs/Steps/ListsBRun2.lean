@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsBRun
 
-/-! Package S3 part B: `step_elementwise` in its cases (`ew_run`). -/
+/-! `step_elementwise` in its cases (`ew_run`). -/
 
 @[expose] public section
 

@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryFinitePatternReach
 
-/-! Part Fin, the patterns of the query. `reach` and `known` are in `QueryFinitePatternReach`. Here
+/-! The patterns of the query. `reach` and `known` are in `QueryFinitePatternReach`. Here
 `needed` is reduced to one fact about the world (`finPOpenRows`): the first row at the position `0`
 on the path of the instance of a `given` that a `present` source may come from is a row of a list
 that the request gives no rows of. Then no request key below it is supplied (`Ctx.Intake`), so a

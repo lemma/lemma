@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustGraphKnownKnown
 
-/-! Part C6b of goal 5: the bound `TW` of a site walk by a Lean size, and `known_graph` refines
+/-! The bound `TW` of a site walk by a Lean size, and `known_graph` refines
 `Known` with a room of Lean sizes only (`known_graph_closed`).
 
 The entries of the table of applications (`application_of`) are exactly the pairs of a definition

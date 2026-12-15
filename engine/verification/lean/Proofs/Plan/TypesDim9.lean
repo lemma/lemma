@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesDim8
 
-/-! Package PT-T: `dim_scale` scales a dimension, or gives none when an exponent is beyond an
+/-! `dim_scale` scales a dimension, or gives none when an exponent is beyond an
 `i64`. -/
 
 @[expose] public section

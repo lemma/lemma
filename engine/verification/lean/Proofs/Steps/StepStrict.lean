@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.StepViolate
 
-/-! Package S1: `range_out`, `end_out`, `member_out` with the growth of the heap, and the rule of
+/-! `range_out`, `end_out`, `member_out` with the growth of the heap, and the rule of
 `range`, `lower`, `upper` and `member` (`StepRefines.strictOps`). -/
 
 @[expose] public section

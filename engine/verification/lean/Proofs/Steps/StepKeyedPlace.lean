@@ -5,7 +5,7 @@ public import Proofs.Steps.ListsOperand
 public import Proofs.Steps.PureGets
 public import Proofs.ListKeys
 
-/-! Package K2: the places of the key of an instance that the rule of `unique` and `index` reads, one
+/-! The places of the key of an instance that the rule of `unique` and `index` reads, one
 at a time. A place that the memo has is made without a new cell: the heap has the frame already
 (`key_place_char`, `get_found`). -/
 

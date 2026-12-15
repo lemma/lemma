@@ -8,7 +8,7 @@ public import Proofs.Query.RoomCountReqObjs
 public import Proofs.QueryOutcomeProgressShift
 public import Proofs.Steps.GrowWalk
 
-/-! sl-run-8, decision A: **the one-`Pass`-witness fact** and **the memo of a node agrees with the
+/-! **The one-`Pass`-witness fact** and **the memo of a node agrees with the
 world's outcomes `M0`**.
 
 A supplied value is read by `step_given` (`given.rs`). The places that reading reads are the places
@@ -359,7 +359,7 @@ theorem nodeMemo_agrees_pass {w : World} {A : Annotations} (hP : PinPresent w A)
     exact readPlace_wit_le_one hP c (hA _ hp) (partOuts_nodup_of_repRep hwf hr (hA _ hp)) (hg _ hp)
       (hrd _ hp)) h
 
-/-! ## The instance at a path is the one `instPath` walks to (lc-run-17) -/
+/-! ## The instance at a path is the one `instPath` walks to -/
 
 open Lemma.Link.RoomCount (instWalk instPath rowDef)
 
@@ -444,7 +444,7 @@ theorem instWalk_of_instanceAt {c : Ctx} {M : Memo} (hL : OutcomeShift.Labeled c
         | scalar hview => simp [view] at hview
         )
 
-/-- **`instPath` is the instance `InstanceAt` finds** (lc-run-17, the first fact). -/
+/-- **`instPath` is the instance `InstanceAt` finds** (the first fact). -/
 theorem instPath_of_instanceAt {c : Ctx} {M : Memo} (hL : OutcomeShift.Labeled c.prog)
     (hW : WalkMemo c M) {q : Key} {i : Instance} {rs : List Place} (h : InstanceAt c M q i rs) :
     instPath c q = some i := by

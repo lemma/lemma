@@ -3,7 +3,7 @@ public import Proofs.F1.PrimOut
 public import Specification.Link.Dimensions
 public import Proofs.Steps.GivenReadsPure
 
-/-! Package F1: `Pure.primOut` for bounded values, and `GvPrimOutS`. -/
+/-! `Pure.primOut` for bounded values, and `GvPrimOutS`. -/
 
 @[expose] public section
 

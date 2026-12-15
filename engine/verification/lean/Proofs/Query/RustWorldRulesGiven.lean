@@ -7,7 +7,7 @@ public import Proofs.Query.RustWorldGlobalUnsettled
 public import Proofs.Query.RustWorldRulesPrem
 public import Proofs.Query.RustWorldElemsBase
 
-/-! Part C9b of goal 5, run 8: **the `given` rules of `compute`** (`world.rs`): `unit_reads_all`
+/-! **The `given` rules of `compute`** (`world.rs`): `unit_reads_all`
 (what reading each named unit reads, `UnitReads`), `request_reads`, `fallback_elements`,
 `given_reads` and `given_rules`, against `givenRep`, `suppliedEls`, `givenRowsEls`, `fallbackSrc`
 and `SupRead` (QueryRecordJoin.lean, QueryRecord.lean). -/

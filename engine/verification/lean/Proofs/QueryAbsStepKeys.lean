@@ -4,7 +4,7 @@ public import Proofs.QueryAbsStepLists
 public import Proofs.ProgressKeyed
 public import Proofs.Fails
 
-/-! Part B2b-2 of proof plan q5 (design L.2, L.5, `astep/lists.rs`): `unique` and `index`, the rep
+/-! `unique` and `index`, the rep
 forms of `find`, and `lookup` over a concrete table with a `Top` key place, against the world.
 
 - `unique`, `index` over the one list `v` of the list place (`hpin`): every run is a run of `KeysW`

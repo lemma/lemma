@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenAmountBase
 
-/-! Package F2-C2: the small loops of `reads_amount` and of what it calls: they copy lists. -/
+/-! The small loops of `reads_amount` and of what it calls: they copy lists. -/
 
 @[expose] public section
 

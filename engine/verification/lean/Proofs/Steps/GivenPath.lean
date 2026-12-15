@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenAt
 
-/-! Package S2: `path_segments`, the parts of the key of a path. -/
+/-! `path_segments`, the parts of the key of a path. -/
 
 @[expose] public section
 

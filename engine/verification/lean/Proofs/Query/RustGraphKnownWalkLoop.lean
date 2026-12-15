@@ -4,7 +4,7 @@ public import Proofs.Query.RustGraphFinish
 public import Proofs.Plan.MeasuresBuiltin
 import all Aeneas.Data.List.List
 
-/-! Part C6b of goal 5: the loops of `graph::site_walk`. The inner loop does every edge of `d` from
+/-! The loops of `graph::site_walk`. The inner loop does every edge of `d` from
 the node of `(d, rows)` (`inner_loop_spec`, measure: the edges left). The outer loop pops a node
 of `(d, rows)` from the stack and does it (`outer_loop_spec`): the done `(d, rows)` grow by one
 in the box of the definitions and the rows up to `rows_limit` (measure: the box less the done).

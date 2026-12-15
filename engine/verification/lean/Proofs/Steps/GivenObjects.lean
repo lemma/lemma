@@ -4,8 +4,8 @@ public import Proofs.Steps.ListsMono
 public import Proofs.Query.RoomLedgerStep
 public import Proofs.Steps.GrowBase
 
-/-! sl-run-6, decision A, the base: **the objects a heap holds**, and the intern of an object.
-(sl-run-7: the objects are those of the ledger, `RoomLedger.SObj`, so that the violations a reading
+/-! **The objects a heap holds**, and the intern of an object.
+(the objects are those of the ledger, `RoomLedger.SObj`, so that the violations a reading
 raises are objects too; the growth of a heap relative to a list of objects, `Grow`, and the new
 objects of the ledger (`NewObjs`) as such a growth.)
 
@@ -107,7 +107,7 @@ theorem path_push_held {nodes : List ir.program.Node} (hI : GvInternAt nodes) {h
       subst hpp hss
       exact hfound ⟨j, _, hj2, (HeapSpec.view_eq_ok_iff _ _ _).mpr (by simp [HeapSpec.CellDraft])⟩
 
-/-! ## The growth of a heap relative to a list of objects (sl-run-7, decision A) -/
+/-! ## The growth of a heap relative to a list of objects (decision A) -/
 
 /-- Distinct members of `S` that satisfy `q` are at most `S.countP q`. -/
 theorem nodup_length_le_countP {α : Type} {os S : List α} {q : α → Bool} (hn : os.Nodup)

@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustLists2OneRow
 public import Proofs.Query.RustAStepSpec
 
-/-! Part C8 of goal 5, run 8: **the abstract facts of `keys_of_list`** over the places it looked
+/-! **The abstract facts of `keys_of_list`** over the places it looked
 up, in a query world, with the records of the places not given hidden (`R ρ` empty off `gv`).
 
 - `keysLooked_upto`, `keyLookP_gv`: what `element_keys` looked up (`ElemLooked`) holds every place

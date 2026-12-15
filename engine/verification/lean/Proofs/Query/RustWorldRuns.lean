@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryDemandRunLoop
 
-/-! Part C9a of goal 5, continued: the bound `K` on the classes that a run meets, and the places
+/-! The bound `K` on the classes that a run meets, and the places
 that `ensure` puts on its stack in a run are finitely many.
 
 The table of a run (`Run`) holds no two roots of one class: `ins` adds a root only when no root of

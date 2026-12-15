@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustLists1Base
 
-/-! Part C7b of goal 5 (proof plan 2.5): the loops of `junction` of `astep/lists.rs` after the scan.
+/-! The loops of `junction` of `astep/lists.rs` after the scan.
 
 - `gathered_join_rep_spec`: `Gathered::join_rep` keeps the reads, sets `any`, and a rep exact for the
   closure of `T` joined with one exact for the closure of `X` is exact for the closure of their union.

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustMustMember
 
-/-! Part C10b of goal 5, run 2: **the loops of `Musts::project_set`** (`machine.rs`).
+/-! **The loops of `Musts::project_set`** (`machine.rs`).
 
 Over the instances `Js` that the operand may be (`insts_of`): the first loop (`member_lacks`)
 gathers the canonical places, with no set, of the member places (`MemIn`); when it gathers none,

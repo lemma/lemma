@@ -3,7 +3,7 @@ public import Proofs.Machine.Claimed
 public import Proofs.Machine.Order
 public import Proofs.PlacedLaw
 
-/-! Package M (the machine): what `placed_from` gives from a place (`PlacedStep`): the places its
+/-! What `placed_from` gives from a place (`PlacedStep`): the places its
 rule may read (`MayRead`), the places its value gives as a swept value (`FoundBy`) and the sizes of
 the units of the instances inside its value (`SizedBy`); the places of the request as the closure of
 the root places under it; and what the runs from a place keep. -/

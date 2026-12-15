@@ -3,7 +3,7 @@ public import Proofs.Machine.Claimed
 public import Proofs.TypeSound.Main5
 public import Proofs.BoundCoverMain
 
-/-! Package M2: the two premises of the machine that type soundness gives: the amounts of an answer
+/-! The two premises of the machine that type soundness gives: the amounts of an answer
 have dimensions within the bound (`hDB`), and the instances inside the values of an answer have a
 definition in the program (`hTF`). -/
 

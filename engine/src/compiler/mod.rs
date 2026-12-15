@@ -260,6 +260,7 @@ pub struct History<'a> {
     pub consumer: Option<Selection<'a>>,
 }
 
+/// Compile a rule over the selected interval into one artifact with periods and a total.
 pub fn compile_history(
     file: &str,
     text: &str,
@@ -279,6 +280,7 @@ pub struct HistoryOutput<'a> {
     pub total: &'a str,
 }
 
+/// Compile several rules over one interval. Each rule discovers its own period boundaries.
 pub fn compile_histories(
     file: &str,
     text: &str,

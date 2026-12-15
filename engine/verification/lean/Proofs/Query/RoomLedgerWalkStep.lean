@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomLedgerWalkApp
 
-/-! The room of the walks, route B, layer 5 (rd-run-18): the rows a walk goes through (`row_step`)
+/-! The room of the walks: the rows a walk goes through (`row_step`)
 in the ledger. -/
 
 @[expose] public section

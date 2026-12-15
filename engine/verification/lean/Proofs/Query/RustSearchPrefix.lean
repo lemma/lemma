@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearchLeavesF
 public import Proofs.QueryAbsStepSup
 
-/-! Part C7a of goal 5 (run 6, item 2): the premise `hA` of `searched_exact`, the records exact at
+/-! The premise `hA` of `searched_exact`, the records exact at
 every place that a valid step reads, from an `Ok` of `search` (no leaf misses a place).
 
 The prefix form of witness sufficiency (`PartSufficient`): a valid step whose reads have exact

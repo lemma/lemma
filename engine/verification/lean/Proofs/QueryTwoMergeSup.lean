@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryTwoMergeBase
 
-/-! Part F1 of the finite world (`sim_plan.md` section F), the merge of two runs of a supplied
+/-! The merge of two runs of a supplied
 value (`ReadsSup`): the paths that an amount names are read alike in both runs (the premise `hq`,
 which the world gives by pinning the places on a path), so the merge reads them as the first run
 does; the sizes and the parts of a range or a list keep the outcomes of the first run or have no

@@ -4,7 +4,7 @@ public import Proofs.BoundCoverMain
 public import Proofs.Determinism
 public import Specification.Link.Steps
 
-/-! Package F1: what an answer of a planned program says of the places that a rule reads: the
+/-! What an answer of a planned program says of the places that a rule reads: the
 values of an answer have dimensions within the bound (type soundness), and the outcome of a place
 that two answers share is the same (determinism). `Proofs.Machine.TypedFacts` has the first fact
 (`dimBounded_answer`); it is proven there with the machine, which these rules do not import. -/

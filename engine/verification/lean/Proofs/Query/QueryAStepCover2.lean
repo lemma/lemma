@@ -2,12 +2,12 @@ module
 
 public import Proofs.Query.QueryAStepAdd
 
-/-! sl-run-6: **coverage of `drAS` by `Occ.cells`** for the rules whose charge is now local.
+/-! **Coverage of `drAS` by `Occ.cells`** for the rules whose charge is now local.
 
 - `unique`/`index` (decision C): `drAS = Ck π`; with `Ck π ≤ keyedOcc o` for the occurrence `o` of
   `π` (`keyedLocal_le_occ` gives `keyedLocal ≤ keyedOcc o` from `KeyedLocalCount`), `drAS π ≤
   Occ.cells o` (`cover_keyed`, from `keyedOcc_le_cells`).
-- `and`/`or`: `cover_junction` (sl-run-4).
+- `and`/`or`: `cover_junction`.
 - One leaf of a search (item 3 of decision B): the fixed charge of a step, `16 + shapeCost`, is
   within the planner's `s0` of the occurrence when the frame has at most as many positions as the
   occurrence has list operators around it (`step_fixed_le_s0`). -/

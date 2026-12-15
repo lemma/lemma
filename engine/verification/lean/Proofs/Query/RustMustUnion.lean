@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustMustRun
 public import Proofs.Steps.ListsMemo
 
-/-! Part C10b of goal 5, run 1: **`Musts::union_of`** (`machine.rs`): the union of the sets of the
+/-! **`Musts::union_of`** (`machine.rs`): the union of the sets of the
 places of some expressions in a frame (`unionUpTo` of all of them), or the canonical place, not
 computed, of the first place whose set is not computed (`GetErr`). Each `get` is a step of the world
 whose measure grows by at most `canF` (`grows_canF`). -/

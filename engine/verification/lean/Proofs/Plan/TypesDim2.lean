@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesDim1
 
-/-! Package PT-T: the pure facts of the merge of two dimensions by `dim_combine`: what has been read
+/-! The pure facts of the merge of two dimensions by `dim_combine`: what has been read
 is below what is left (`Tt_Sep`), and the exponent of the measure that is being merged. -/
 
 @[expose] public section

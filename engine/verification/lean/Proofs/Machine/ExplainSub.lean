@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.CostReads
 
-/-! Package M (the machine): the entries of an answer at a set of indices, in the order of the
+/-! The entries of an answer at a set of indices, in the order of the
 answer, are the explanation of a place (`ExplainLaw`) when the set holds the place, every place
 that its entries read and only places reached from the place. This is what `explain_place` gives:
 the entries that its walk reaches, ordered by their indices in the memo. -/

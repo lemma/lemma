@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustLists1BodyAbs
 public import Proofs.Query.RustLists2Small
 
-/-! Part C8 of goal 5 (proof plan 2.5), run 2: the abstract side of `lookup` of `astep/lists.rs`.
+/-! The abstract side of `lookup` of `astep/lists.rs`.
 
 A run of `lookup` reads the table and every key (`opRule_lookup`), and applies `lookupOut`
 strictly. Over places none of which may have a `present` source, a witness is its outcome up to the

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomLedgerElemsD
 
-/-! The room of `compute`, route B, layer 4 (rd-run-13): **`conditions` in the ledger**
+/-! **`conditions` in the ledger**
 (`conditions_L`). Over one list of `find l c` at `π`, each turn takes an element (`element`,
 `elemCost` cells of the list's value) and makes the place of its condition in the frame of the
 element (`element_place`: one frame, at most one cell, `element_place_cells`), both charged to the

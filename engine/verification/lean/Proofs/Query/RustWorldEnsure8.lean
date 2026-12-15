@@ -3,7 +3,7 @@ public import Proofs.Query.RustWorldEnsure7
 public import Proofs.Query.RustWorldModel
 public import Proofs.Query.RustWorldElemOp
 
-/-! Part C9a of goal 5, run 5: **`ensure` for the places that the run asks for, and the induction
+/-! **`ensure` for the places that the run asks for, and the induction
 on `ν` that joins it with `compute`.**
 
 1. The premises of `ensure_spec` on the places asked for (`AskOk`: they stay asked for under a
@@ -15,7 +15,7 @@ on `ν` that joins it with `compute`.**
 
 2. `compute` runs `ensure` (through `World::record`) for places that the place demands, lower in
    `ν`. So `compute` and `ensure` are proven together, by induction on the rank of a place in the
-   finite set `D` (`rk`: the places of `D` lower in `ν`). Part C9b proves the step
+   finite set `D` (`rk`: the places of `D` lower in `ν`). The computation proof establishes the step
    (**`ComputeStep`**): `compute` of a place of rank `n` is right (`ComputeAt`, with the bound
    `gcs n`), given that `ensure` is right for every place of a lower rank (`EnsureAt`, with the
    bound `gcs m` for a rank at most `m < n`). From the step, `compute` is right for every place
@@ -319,7 +319,7 @@ theorem rk_lt {σ π : Place} (hσ : σ ∈ D) (h : ν w A σ < ν w A π) : rk 
     rw [Finset.mem_filter] at this
     exact lt_irrefl _ this.2
 
-/-- **What a place computed in a run demands is a place of `D`** (C9b run 14, the room of
+/-- **What a place computed in a run demands is a place of `D`** (the room of
 `compute`): the canonical place `π` of a place asked for demands only places asked for
 (`AskSteps.demand`), which are in `D` (`AskOk.inD`). So the places that `World::astep` at `π` asks
 for, distinct and demanded, are at most `D.card` (`astep_spec` with `F := D`). -/
@@ -361,7 +361,7 @@ theorem computeSpec_mono {gc gc' : Nat → Nat} {P P' : List Key → Place → P
     obtain ⟨σ, a1, a2, a3, a4, a5, a6⟩ := h11
     exact ⟨σ, a1, a2, a3, a4.trans hl, a5, a6⟩
 
-/-- **The step that part C9b proves**: `compute` of a place `π` of `D` of rank `n`, with the bound
+/-- **The computation step**: `compute` of a place `π` of `D` of rank `n`, with the bound
 `gcs n`, given `ensure` for every place of a rank at most `m < n`, with the bound `gcs m` (a place
 that `π` demands is in `D` and lower in `ν`, so of a lower rank, `rk_lt`; the places waiting are at
 least as high as `π`, `WaitLe`, so higher than it). -/
@@ -458,7 +458,7 @@ theorem ensure_askedM_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L
     (walkSpec_kidsG (env_accepting hS) hn hc false) hsite (askOk_must hS hT he hP)
 
 /-- **`World::ensure` finishes a place that the run of `query` asks for, from the step of
-`compute`** (part C9b), with the bound of the rank of the place. -/
+`compute`**, with the bound of the rank of the place. -/
 theorem ensure_asked_step (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (hn : WfExprs nodes) (hmono : ∀ n, Monotone (gcs n))
     (h64 : Usize.max = 2 ^ 64 - 1)

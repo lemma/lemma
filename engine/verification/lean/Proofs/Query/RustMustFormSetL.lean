@@ -4,7 +4,7 @@ public import Proofs.Query.RustMustStepL
 public import Proofs.Query.RustMustFormSet
 public import Proofs.Query.RustCloseGivenL
 
-/-! Route B, layer 6 (rd-run-19): **`Musts::form_set` in the ledger** (`form_set_specL`). A finished canonical record supplies
+/-! **`Musts::form_set` in the ledger** (`form_set_specL`). A finished canonical record supplies
 the held frame of a member read by a name or projection and the held key of an unbound given. -/
 
 @[expose] public section

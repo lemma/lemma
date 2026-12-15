@@ -2,7 +2,7 @@ module
 public import Proofs.QueryOutcomeFrameOwnStep
 public import Proofs.QueryOutcomeChainBelow
 
-/-! Part OE of goal 5, run 27, step (2): **the world below a place, for a check with owners**
+/-! Step (2): **the world below a place, for a check with owners**
 (`FrameOwn.Below`).
 
 As `OutcomeChain.Below` (`QueryOutcomeChainBelow`), for `FrameOwn.Check`: what the induction on `μ`

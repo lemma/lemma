@@ -4,7 +4,7 @@ public import Proofs.F1.Answer
 public import Proofs.F1.UnitOut
 public import Proofs.Steps.PureGets
 
-/-! Package R4: what an answer says of a unit that a rule reads: its dimension is within the bound
+/-! What an answer says of a unit that a rule reads: its dimension is within the bound
 (the type of the unit is well formed), and the unit that a factor names for an instance operand
 is a unit of a table, so that the node of its size is in the table of the program. -/
 

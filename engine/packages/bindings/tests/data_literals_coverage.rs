@@ -662,7 +662,7 @@ rule out: r
                     .unwrap(),
                 rust_decimal::Decimal::new(25, 2)
             );
-            // bare ratio has no unit on LiteralValue after migration
+            // A bare ratio has no unit on LiteralValue.
         }
         other => panic!("expected Number or Ratio, got: {:?}", other),
     }

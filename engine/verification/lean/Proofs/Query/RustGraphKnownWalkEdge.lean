@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustGraphKnownWalkStep
 public import Proofs.Query.RustGraphKnownEdges
 
-/-! Part C6b of goal 5: one edge of the inner loop of `graph::site_walk` (`edge_step_spec`). From
+/-! One edge of the inner loop of `graph::site_walk` (`edge_step_spec`). From
 the node `x` of `(d, rows)`, the edge `(seg, f)` of `d` into a definition that leads to the units
 is done (`DoneE`): a label gets its run to the end node when the ends take it (`fin_spec`) and,
 while `rows < rows_limit`, its run to the node after it and the run of any position from there to

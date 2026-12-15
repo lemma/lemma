@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldGlobalInsts
 public import Proofs.Query.RustWorldGlobalFacts
 
-/-! Part C9d of goal 5: `World::global_walk`, the walk over the canonical instances of the global
+/-! `World::global_walk`, the walk over the canonical instances of the global
 reads of a member: for each instance `k` of `insts` in turn, its children (`global_children`) and
 the steps to them (`global_steps`), which add the new canonical instances at the end. The invariant
 (`TourInv`) keeps every instance an instance of the walks (`WalkInst`) whose roots are the first

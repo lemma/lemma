@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.PrefixSup
 
-/-! Package M (the machine): the rule of a place is a decision tree on the outcomes of the places
+/-! The rule of a place is a decision tree on the outcomes of the places
 it reads (`Step.div`), so a place that the rule needs is read by every rule from a memo with the
 outcomes read before. -/
 

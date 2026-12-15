@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenReadsRange
 
-/-! Package F2-C3: the reading of a supplied range. -/
+/-! The reading of a supplied range. -/
 
 @[expose] public section
 

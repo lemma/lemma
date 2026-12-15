@@ -2,7 +2,7 @@ module
 public import Proofs.QueryOutcomeChainSibWA
 public import Proofs.QueryOutcomeChainSkel
 
-/-! Part OE of goal 5, run 28, step (b): **the binder case of the siblings** (`OutcomeSib.sib_step`).
+/-! Step (b): **the binder case of the siblings** (`OutcomeSib.sib_step`).
 
 `SibG K`: a frame `K` that holds (`HeldO`, the failure of `avoidO` with the makers of the accepting
 world) a frame of an instance `i'` with its owner, or an instance made on the path of an instance made

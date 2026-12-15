@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsOperand
 
-/-! Package S3: the rule of a place, for an expression of a list operator, is the rule of that
+/-! The rule of a place, for an expression of a list operator, is the rule of that
 operator (`eval.steps.step` and `step_list_operator` dispatch on the node), for every cursor. -/
 
 @[expose] public section

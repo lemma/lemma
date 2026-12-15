@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.RunPlaced
 
-/-! Package M (the machine): `run` from the roots, without and with the sweep. -/
+/-! `run` from the roots, without and with the sweep. -/
 
 @[expose] public section
 

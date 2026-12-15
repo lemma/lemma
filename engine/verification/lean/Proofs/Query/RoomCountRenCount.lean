@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountRenKb
 
-/-! Layer 9 of the room (route B), REN and WALK (lc-run-17): **the counts per definition of the roots
+/-! **The counts per definition of the roots
 met.**
 
 `roots_card_le` counts the roots of a table on the way against `Sw = Σ_dd rootsMet dd`; its proof

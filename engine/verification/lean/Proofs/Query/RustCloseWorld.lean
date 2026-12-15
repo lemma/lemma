@@ -4,7 +4,7 @@ public import Proofs.Query.RustMustGet
 public import Proofs.Query.RustWorldModel
 public import Proofs.Query.RustWorldRuns
 
-/-! Part C10a of goal 5, run 2: **the world of the run of `close`** and `canonical_of`.
+/-! **The world of the run of `close`** and `canonical_of`.
 
 `CWorld` is the world between two calls of the machine: what C10b's `MWorld` is for the run of
 `must`, over a world that widens or accepts (`wid`): the world of the Rust stands for the world of

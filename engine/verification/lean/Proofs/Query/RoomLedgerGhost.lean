@@ -6,7 +6,7 @@ public import Proofs.Query.RustWorldRulesAStep
 public import Proofs.Query.RustWorldAdvance
 public import Proofs.Query.RustWorldEnsure
 
-/-! The room of `compute`, route B, layer 4 (rd-run-16): **the runs at a place** (`GhostInv`).
+/-! **The runs at a place** (`GhostInv`).
 
 The ledger counts the runs of the abstract step at each place (`LedgerInv.runCount`) and a run may
 open at `π` only while they are below `U.mult π` (`ledger_open`). The Rust keeps them within
@@ -138,7 +138,7 @@ theorem ownAsked_bound {w π} {gs eg : List Place} {F : Finset Place}
 
 /-! ## The ghost of the runs -/
 
-/-- **The runs at the places not finished** (rd-run-16), with `eg π` the places the rule errors of
+/-- **The runs at the places not finished**, with `eg π` the places the rule errors of
 the earlier runs at `π` stopped at (a ghost) and `SD` the determinism of the step (a run at `π` with
 the places `gs` given ends `Ok` exactly when `SD π gs`). A place of `ex` is exempt from `run` (the
 place `compute` has just computed, before `advance` marks it finished). At a place not finished:

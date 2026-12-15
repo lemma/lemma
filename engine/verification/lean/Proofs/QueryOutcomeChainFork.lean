@@ -2,7 +2,7 @@ module
 
 public import Proofs.QueryOutcomeChainTied
 
-/-! Part OE of goal 5, run 11: **`NoFork` from where the binders of a frame come from** (the second
+/-! **`NoFork` from where the binders of a frame come from** (the second
 part of `ChainSlots`, reduced to three properties of the world).
 
 A frame `Φ` has its binders from the world (`Prov`) when every binder at a position other than `0`
@@ -78,7 +78,7 @@ def HeldGood (w : World) (A : Annotations) (X : Frame) (op : Expr) : Prop :=
   ∃ (Y : Frame) (e : Expr) (ys : List ((Thunk × Nat) × Expr)) (β : Thunk × Nat),
     GoodP w A ⟨Y, e⟩ ∧ Y.instance = X.instance ∧ Y.owner = X.owner ∧ Y.bound = ys ++ (β, op) :: X.bound
 
-/-- **The binders of `Φ` come from `E`** (run 18): a binder at a position other than `0` is, by `E`,
+/-- **The binders of `Φ` come from `E`**: a binder at a position other than `0` is, by `E`,
 an element of the list place of its operator in the frame outside it, a good place. -/
 def ProvE (E : Place → Thunk → Prop) (w : World) (A : Annotations) (Φ : Frame) : Prop :=
   ∀ (k : Nat) (t : Thunk) (j : Nat) (op : Expr), Φ.bound[k]? = some ((t, j), op) → j ≠ 0 →
@@ -91,20 +91,20 @@ the list place of its operator in the frame outside it, a good place. -/
 def Prov (w : World) (A : Annotations) (Φ : Frame) : Prop :=
   ProvE (ElemFrom w) w A Φ
 
-/-- **`AboveInside` for the binders that come from `E`** (run 18). -/
+/-- **`AboveInside` for the binders that come from `E`**. -/
 def AboveInsideE (E : Place → Thunk → Prop) (w : World) (A : Annotations) : Prop :=
   ∀ (κ : Place) (X : Frame) (op : Expr), GoodP w A κ → ProvE E w A κ.frame → Inside κ X op →
     HeldGood w A X op → ¬ μ w A ⟨X, op⟩ < μ w A κ
 
 /-- **Premise shape (a place inside an operator is not above it)**, for a good place whose frame has
 its binders from the world (`Prov`), and an operator that is a level of the frame of a good place.
-(Run 14: restricted to `Prov` frames; without it the statement is false,
+(restricted to `Prov` frames; without it the statement is false,
 `QueryOutcomeChainAboveCex.aboveInside_false`.) -/
 def AboveInside (w : World) (A : Annotations) : Prop :=
   ∀ (κ : Place) (X : Frame) (op : Expr), GoodP w A κ → Prov w A κ.frame → Inside κ X op →
     HeldGood w A X op → ¬ μ w A ⟨X, op⟩ < μ w A κ
 
-/-- **`LevelsBelow` at the levels of a list operator** (run 18): what `noFork_of_provE` uses of a
+/-- **`LevelsBelow` at the levels of a list operator**: what `noFork_of_provE` uses of a
 level, whose operator is a level of the frame of a good place, so a list operator. -/
 def LevelsBelowOp (w : World) (A : Annotations) (κ : Place) (Ψ : Frame) : Prop :=
   ∀ (ys : List ((Thunk × Nat) × Expr)) (β : Thunk × Nat) (op : Expr)
@@ -189,7 +189,7 @@ theorem suffix_eq_of_length {α : Type} {a b c : List α} (ha : a <:+ c) (hb : b
 /-! ## `NoFork` -/
 
 /-- **No place of a chain in a frame whose binders come from `E` forks from the frame**, given
-`LevelsBelowOp` for the elements by `E` of good places and `AboveInsideE` (run 18: `noFork_of_prov`
+`LevelsBelowOp` for the elements by `E` of good places and `AboveInsideE` (`noFork_of_prov`
 for any `E`). -/
 theorem noFork_of_provE {E : Place → Thunk → Prop}
     (h2 : ∀ κ t, GoodP w A κ → E κ t → ∀ Ψ, InT t Ψ → LevelsBelowOp w A κ Ψ)

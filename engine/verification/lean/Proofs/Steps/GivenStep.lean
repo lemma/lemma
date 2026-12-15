@@ -3,7 +3,7 @@ public import Proofs.Steps.GivenArg
 public import Proofs.Steps.GivenReadsSpecs
 public import Proofs.Steps.GivenSizeNodes
 
-/-! Package S2: the rule of `given` (`StepRefines.given`). -/
+/-! The rule of `given` (`StepRefines.given`). -/
 
 @[expose] public section
 

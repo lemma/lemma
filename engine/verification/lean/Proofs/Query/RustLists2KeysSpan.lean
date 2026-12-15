@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustLists2KeysAbs
 
-/-! Part C8 of goal 5, run 8: **the spans of `keys_of_list`** over the pool of `elems_fields`, and
+/-! **The spans of `keys_of_list`** over the pool of `elems_fields`, and
 what the full spans make of the rows.
 
 - `kOut_none`: an element with no choice that may give values (its span empty) leaves no rows
@@ -262,7 +262,7 @@ theorem kd2OutGrowth_rows1_le (c : Ctx) (Φ : Frame) (b : Bool) (Rp : Place → 
   omega
 
 /-- **The flat row of `rows1`** with at most one choice per element and keys of at most `K`
-parts (sl-run-6: one row per element, each the instance and its key). -/
+parts (one row per element, each the instance and its key). -/
 theorem flat_rows1_len_K {P : Program} {Rp : Place → ARep} {ts : List Thunk} (K : Nat)
     (hkey : ∀ j ps, keyPlaces P j = some ps → ps.length ≤ K)
     (h1 : ∀ t ∈ ts, (elemEs P Rp t).length ≤ 1) :

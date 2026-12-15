@@ -6,20 +6,20 @@ nav_order: 55
 
 # Engine test coverage
 
-Numbers are produced by `cargo coverage engine`.
+These measurements cover the private [binding workspace](../../../../engine/packages/bindings). Run `cargo coverage engine` to measure the public [engine](../../../../engine).
 
 ## Methodology
 
 - Tool: [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov) driving [`cargo-nextest`](https://nexte.st/) on native (non-wasm) targets.
-- Scope: `lemma-engine` library unit tests (`engine-old/src/**`) plus integration tests (`engine-old/tests/**`) via `cargo llvm-cov nextest -p lemma-engine --lib --tests`.
+- Scope: the binding library and its integration tests.
 - Line, function, and region percentages come from LLVM source-based coverage.
 - Each run starts with `cargo llvm-cov clean` on the target crate so repeated measurements stay deterministic.
 - Tests run single-threaded (`NEXTEST_TEST_THREADS=1`) so coverage counters stay stable across runs.
 
 ### Out of scope
 
-- `engine-old/src/wasm.rs` (built for `wasm32-unknown-unknown` only)
-- Fuzz targets under `engine-old/fuzz/`
+- `engine/packages/bindings/src/wasm.rs` (built for `wasm32-unknown-unknown` only)
+- Fuzz targets under `engine/packages/bindings/fuzz/`
 - Hex NIF (`lemma_hex`), LSP, OpenAPI, and CLI crates
 
 ## Environment
@@ -131,7 +131,7 @@ Sorted by line coverage ascending (weakest first). Only files under `src/` for t
 
 ## Related docs
 
-- [Engine integration test catalog](../../../engine-old/tests/README.md) — qualitative map of scenarios and subsystem overlap clusters
+- [Binding integration tests](../../../../engine/packages/bindings/tests/README.md)
 - [CLI test coverage](cli.md)
 - [Engine benchmarks](../benchmarks/engine.md)
 <!-- coverage-input-digest: 43a07d1469db469a -->

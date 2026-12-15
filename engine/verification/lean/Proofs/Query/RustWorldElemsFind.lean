@@ -4,12 +4,12 @@ public import Proofs.Query.RustWorldElemsEnd
 public import Proofs.Query.RustWorldRulesBody
 public import Proofs.Steps.ListsFound
 
-/-! Part C9c of goal 5, run 2: **`conditions`** (`world.rs`): over the elements of one list of
+/-! **`conditions`** (`world.rs`): over the elements of one list of
 `find l c` at `π`, the thunk of each, the set of its condition place (`element_place`) and, where
 the condition may be `true`, whether it may be forced (a ready thunk, or a pending one whose place
 has an outcome; `true` elsewhere), up to the first condition that may not be `false`. Against the
 map `R` of the records of the world after it: the conditions are `findPrefix (condReps R π c ts)`,
-whether each may be forced `maskF` of them and `forcedB R` (C9b run 15: the pending place is
+whether each may be forced `maskF` of them and `forcedB R` (the pending place is
 recalled only where the condition may be `true`; `foundAt_maskF`, `findCompletes_maskF`,
 `findReads_maskF`: the same answers as `forcedB R`), and the places it finishes `condFinL R`. -/
 

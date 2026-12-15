@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.Env
 
-/-! Package M (the machine): the rule of every place (`StepRefines` for all the families) and the
+/-! The rule of every place (`StepRefines` for all the families) and the
 context that it starts from, kept when the heap grows and entries are added. -/
 
 @[expose] public section

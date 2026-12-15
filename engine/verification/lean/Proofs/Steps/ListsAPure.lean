@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.ListsFound
 public import Proofs.Steps.PureProofs
 
-/-! Package S3 (part A): the pure functions of ranges (`engine/src/core/eval/lists.rs`): `range_out`,
+/-! The pure functions of ranges (`engine/src/core/eval/lists.rs`): `range_out`,
 `end_out`, `member_out`. -/
 
 @[expose] public section

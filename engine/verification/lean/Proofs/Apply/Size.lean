@@ -4,7 +4,7 @@ public import Proofs.F1.Units
 public import Proofs.Steps.GivenCtxRanks
 public import Proofs.Steps.GivenContext
 
-/-! Package R4: what the rule of `sizeOf` reads: the size frame, the row of the table. -/
+/-! What the rule of `sizeOf` reads: the size frame, the row of the table. -/
 
 @[expose] public section
 

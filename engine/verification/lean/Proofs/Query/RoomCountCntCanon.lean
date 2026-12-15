@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountWithin
 public import Proofs.QueryDemandRun
 
-/-! Layer 9 of the room (route B), CNT for `query`, job 3 of lc-run-6: **the places of `KRead` are
+/-! **The places of `KRead` are
 the reads of canonical places that are not canonical.**
 
 `kRead_cases` gives seven cases for a place of `KRead`. With the run's choice of representatives

@@ -3,7 +3,7 @@ public import Proofs.Machine.CostReads
 public import Proofs.Machine.CostList
 public import Proofs.Machine.Run
 
-/-! Package M1 (cost): the cost of a rule, for the entries of a reference answer.
+/-! The cost of a rule, for the entries of a reference answer.
 
 `CostOk` of `Run.lean` bounds the distinct places that a rule reads (`e.reads.length` would be false): the rule of
 `unique` and of `index` reads the places of the key of an instance for every element that is that

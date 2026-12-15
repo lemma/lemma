@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustCloseGlobalsEdges
 
-/-! Part C10a of goal 5, run 3: **`Machine::globals`**: the four loops together, and what they give
+/-! **`Machine::globals`**: the four loops together, and what they give
 the closure: every place of the global reads that the closure follows is a place of a node at the
 end of a walk from node 0 along the path that the edges spell for its innermost root, so it is
 `unfoldP` of a place of a node (the field `globals` of `ClosedCore`). -/

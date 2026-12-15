@@ -3,7 +3,7 @@ public import Proofs.Query.RustRep
 public import Proofs.Steps.KeyedOrders
 public import Proofs.QueryAbsStepKeys
 
-/-! Part C3 of goal 5, the decisions of `engine/src/core/eval/query/decide.rs` (proof plan 2.3): every
+/-! The decisions of `engine/src/core/eval/query/decide.rs`: every
 public function returns `ok` and is the Lean function of the same name in
 `Specification/Ir/QueryAbs.lean`, exactly, on Rust reps that stand for the Lean reps (`RepRep`) and
 heap ids of values (`ValueRep`). `may_not`, `may_bool`, `may_violation` are `ARep.mayNot`,
@@ -614,7 +614,7 @@ theorem found_at_fail (reps : Slice eval.query.table.Rep) (forced : Slice Bool) 
 The Rust of `find` (`astep/lists.rs`) passes the conditions while every earlier one may be `false`
 (`findPrefix`) and, for the elements, whether each condition may be `true` and its element may be
 forced (`findForced`). Over them `find_reads` and `found_at` are `findReads` and `foundAt` of all
-the conditions (`findReads_prefix`, `foundAt_prefix` of part B2b). -/
+the conditions (`findReads_prefix`, `foundAt_prefix`). -/
 
 /-- The elements of `findForced` are as many as the shorter list. -/
 theorem findForced_length_min : ∀ (rs : List ARep) (fs : List Bool),

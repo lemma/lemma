@@ -2,7 +2,7 @@ module
 
 public import Proofs.QueryRenameSit
 
-/-! Part OE of goal 5, run 8: **what a step reads after a prefix** (the prefix form of `step_hold`
+/-! **What a step reads after a prefix** (the prefix form of `step_hold`
 and of the ranks of `RankedWorld.step`).
 
 A step `Step c M π rs o` reads `rs[k]` from the place `π` and the outcomes in `M` of the reads

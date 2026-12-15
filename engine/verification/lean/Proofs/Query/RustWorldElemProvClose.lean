@@ -3,7 +3,7 @@ public import Proofs.Query.RustWorldElemProvLoop
 public import Proofs.QueryRenameRead
 public import Proofs.QueryOutcomeChainClosure
 
-/-! Part EV of goal 5, run 1: **the canonical place of a read is computed when that of the reader
+/-! **The canonical place of a read is computed when that of the reader
 is** (toward `ElemProv`).
 
 Fix a table `T` and the places asked for `Ask`, closed under what the canonical place of a place

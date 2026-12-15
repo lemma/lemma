@@ -3,7 +3,7 @@ public import Proofs.Query.RustMustGet
 public import Proofs.Query.RoomLedgerEnsureAt
 public import Proofs.Query.RoomLedgerWalkBase
 
-/-! Route B, layer 6 (rd-run-19): **the world of the runs of `close` and `must` in the ledger**.
+/-! **The world of the runs of `close` and `must` in the ledger**.
 
 `MWorldL` is `MWorld` with the world ledger and the ghost of the runs (`LG`: `WorldLedger` and
 `GhostInv`, the pre and post of `EnsureAtL`) and the static facts of the universe (`LedgOk`: the

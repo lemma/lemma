@@ -3,7 +3,7 @@ module
 public import Proofs.QueryAbsStepSim
 public import Proofs.QueryTwoPin
 
-/-! Part B2a-2 of proof plan q5: G11 for the `given` of a key that the request supplies
+/-! G11 for the `given` of a key that the request supplies
 (`Step.givenSupplied`), in the widening world, and with no premise on the request in the accepting
 world (whose request supplies nothing).
 

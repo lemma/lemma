@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsCFind
 
-/-! Package S3 (part C): the loop of `any` and `all` (`junction_stop_loop`) is `quantScan` of the
+/-! The loop of `any` and `all` (`junction_stop_loop`) is `quantScan` of the
 memo of the entries: from the element `k` on, the number of elements it reads up to the first that
 decides, or the first place that the memo has none of, and the index of its element. The heap is not
 changed when it ends with a number. -/

@@ -2,8 +2,7 @@ module
 public import Proofs.Query.RoomCountMustRoom
 public import Proofs.Query.MustEntry
 
-/-! Layer 9 of the room (route B), lc-run-21: **`MustCount` of the run of `must`** (MustEntry,
-rd-run-23) from `must_stack_count`: the canonical places of the run (`MDc`) are canonical places of
+/-! **`MustCount` of the run of `must`** (MustEntry) from `must_stack_count`: the canonical places of the run (`MDc`) are canonical places of
 the table of `must` (`KCanon`) for a class choice of the run, and the projections at the nodes of
 the bound have at most the planner's concrete count of instances of their operands
 (`MustExtraNodes`). -/

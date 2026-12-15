@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldGlobalWild
 
-/-! Part C9d of goal 5: the walk of `world.rs` (`position_after`, `walk_step`, `walk_steps`, `walk`)
+/-! The walk of `world.rs` (`position_after`, `walk_step`, `walk_steps`, `walk`)
 from the root along a key, one application or one row at a time, and the instances at its end
 (`AInstanceAt`, at the keys that match it when `wild`) with what the ways to them read, the lists of
 rows read on the way (`UnitReads.list`), or a place on the way that is not finished (`WalkDem`). -/

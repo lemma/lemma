@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GrowLists
 
-/-! sl-run-16: the cells of `map` (`StepRefinesGrow.map`), relative to the objects it interns: the
+/-! The cells of `map` (`StepRefinesGrow.map`), relative to the objects it interns: the
 elements of the list (`element`), the frame of each element (`frame_extend`) and the pending thunk
 of the body there (`thunk_pending`), and the list of those thunks (`value_list`). -/
 

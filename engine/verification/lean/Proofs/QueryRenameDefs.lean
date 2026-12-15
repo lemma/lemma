@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.QueryWorld
 
-/-! The renaming of a world (design A.7, revision 3): a map of keys applied to every key of a value,
+/-! The renaming of a world: a map of keys applied to every key of a value,
 a thunk, an instance, a frame, a source, an outcome and a place, structurally. For two region roots
 `R1` and `R2` the map of keys swaps their prefixes (`swapK`); it is an involution when neither root
 is a prefix of the other. -/

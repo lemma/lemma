@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldRulesPick
 public import Proofs.Query.RustWorldRulesBody
 
-/-! Part C9b of goal 5, run 7: **`body_rules`** (`world.rs`; `MayRead'.listOf`, `body`;
+/-! **`body_rules`** (`world.rs`; `MayRead'.listOf`, `body`;
 `MayOut.product`, `changing`; `ElemFrom.map`) against `bodyRep`, `bodyReads` and `mapEls`
 (QueryRecordJoin.lean, QueryRecord.lean) at the map of the records of the world (`recOf`).
 

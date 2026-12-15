@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenAmountEnd
 
-/-! Package F2-C2: `amount_sizes`, after the paths: the places of the sizes, their outcomes and the
+/-! `amount_sizes`, after the paths: the places of the sizes, their outcomes and the
 strict operator. -/
 
 @[expose] public section

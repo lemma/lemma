@@ -2,8 +2,8 @@ module
 
 public import Proofs.Query.RustLists1Join
 
-/-! Part C7b of goal 5 (proof plan 2.5): **`junction`** of `astep/lists.rs` (the scan of `and`, `or`,
-`any` and `all`, design B.2).
+/-! **`junction`** of `astep/lists.rs` (the scan of `and`, `or`,
+`any` and `all`).
 
 - `jrust_iff`: what the Rust joins after the scan (`JRust`) is the hits (`JHit`) and, when every place
   may be another outcome than the absorbing boolean, the other boolean when every place may be a value

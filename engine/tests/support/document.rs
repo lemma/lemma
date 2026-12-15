@@ -233,7 +233,7 @@ pub fn assert_uncatchable(code: &str, expression: &str, reported: &str) {
 
 use rust_decimal::Decimal;
 pub fn assert_close_decimal(actual: &lemma_engine::Outcome, expected: Decimal, tolerance: Decimal) {
-    use lemma_engine::runtime::math::naturals::{at_most, from_u128, multiply};
+    use lemma_engine::core::math::naturals::{at_most, from_u128, multiply};
     let Some(Value::Number(parts)) = actual.value() else {
         panic!("expected number, got {actual:?}");
     };

@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenReadsSpecs
 public import Proofs.Math.LinkExact
 
-/-! Package F2-B: the loop that tests a text (`valid_text`), and the bound on the length of a text. -/
+/-! The loop that tests a text (`valid_text`), and the bound on the length of a text. -/
 
 @[expose] public section
 

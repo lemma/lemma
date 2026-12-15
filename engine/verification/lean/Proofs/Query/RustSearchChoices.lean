@@ -3,7 +3,7 @@ public import Proofs.Query.RustSearchMemo
 public import Proofs.Bytes.MemoHigh
 import all Aeneas.Data.List.List
 
-/-! The choices of the search (part C7a): `Choices::open` and `Choices::advance` of
+/-! The choices of the search: `Choices::open` and `Choices::advance` of
 `engine/src/core/eval/query/astep.rs` as an odometer over frames.
 
 A frame is a place read, its witnesses, and the index of the witness taken. The choices hold the

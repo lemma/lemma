@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustLists1Elem
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 2, item 2: the loops of `find` of `astep/lists.rs`.
+/-! Item 2: the loops of `find` of `astep/lists.rs`.
 
 - `fScan_drop`: one step of the conditions that `find` looks at.
 - `find_loop0_spec` (lines 407 to 415): the conditions looked at (`fScan`): the first one not given

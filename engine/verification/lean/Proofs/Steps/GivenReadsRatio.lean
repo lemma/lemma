@@ -3,7 +3,7 @@ public import Proofs.Steps.GivenReadsBase
 public import Proofs.F1.PrimPure
 public import Proofs.Encode.IntakeTop
 
-/-! Package F2-C3: `reads_ratio` (a ratio is supplied as an amount of one of its units). -/
+/-! `reads_ratio` (a ratio is supplied as an amount of one of its units). -/
 
 @[expose] public section
 

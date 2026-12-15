@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.Run
 public import Proofs.Steps.SideAnswer
 
-/-! Package M (the machine): what the rule of the place on top of the stack gives, as the Lean says
+/-! What the rule of the place on top of the stack gives, as the Lean says
 it. The reference answer `E` has a `Step` for the place, so the rule is done when the memo has what
 the reference reads, and otherwise it needs the first place that the memo has not, which is read
 by every rule from the memo. The place is stepped with a cursor that it may be stepped with

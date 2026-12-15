@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountInst
 public import Proofs.QueryDemandReached
 
-/-! Layer 9 of the room (route B), G14 for `query`, lc-run-12's gap 1 (`hrep0`): **a row at the
+/-! **a row at the
 position `0` among the instances `instS` of a finite set of canonical places of the table of `query`
 is the representative of its class and reached.**
 

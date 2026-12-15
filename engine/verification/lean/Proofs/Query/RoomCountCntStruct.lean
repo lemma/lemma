@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountCntEnv
 public import Proofs.Query.RoomCountCntProduct
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 11: **the abstract count of an expression
+/-! **The abstract count of an expression
 bounds its place** (`cnt_struct`), by induction on the fuel of `cntF`, form by form (parts 2 to
 8), with the environment bounding what the count reads (`EnvOK`) and the request giving at most `N`
 rows to a key (`hN`). -/

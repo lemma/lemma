@@ -4,7 +4,7 @@ public import Proofs.Query.RustSearchRun
 public import Proofs.Steps.ListsATop
 public import Proofs.Steps.GrowChoose
 
-/-! Part C7a of goal 5: the rule of the place searched at a node of the tree (`NodeOk`), from the
+/-! The rule of the place searched at a node of the tree (`NodeOk`), from the
 refinement of the rule (`StepAt`).
 
 `stepRes c π es` is what the rule of `π` gives over the memo of the entries `es`, as the Lean: some
@@ -233,7 +233,7 @@ theorem searchStep_cells (hProj : StepRefinesGrow.project)
     omega
   | _ => exact hk
 
-/-- **The cost of a node that needs a place** (sl-run-20): `16 + shapeCost π` away from a
+/-- **The cost of a node that needs a place**: `16 + shapeCost π` away from a
 `given`; at a `given` the cells of a node are the flat `7` of `StepRefinesGrow.given` besides its
 objects, so `7` is all a `given` asks. -/
 def NeedCost (π : Place) (Cost : Nat) : Prop :=
@@ -243,7 +243,7 @@ def NeedCost (π : Place) (Cost : Nat) : Prop :=
 theorem needCost_of {π : Place} {Cost : Nat} (h : 16 + shapeCost π ≤ Cost) : NeedCost π Cost :=
   ⟨fun _ => (searchStepCost_le _ _).trans h, by omega⟩
 
-/-- **`NodeOk` from `StepAt` and the objects of `given`** (sl-run-18, the fold of `StepGrowAt`):
+/-- **`NodeOk` from `StepAt` and the objects of `given`** (the fold of `StepGrowAt`):
 as `nodeOk_of_stepAt`, but the cost `Cost` has no `suppliedCost`. At a `given` the cells of a node
 are those of `StepRefinesGrow.given` (`7` besides its objects), and the objects of the `given` at
 the memo of every node are in the objects `Ob` of the loop; away from a `given` the cells are

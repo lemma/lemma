@@ -3,7 +3,7 @@ public import Proofs.QueryDemandDefs
 public import Proofs.QueryRankWorldPathInv
 public import Proofs.SiteInv
 
-/-! The keys of the demand (part B3a): the rows of a prefix of a key are at most those of the key,
+/-! The keys of the demand: the rows of a prefix of a key are at most those of the key,
 and the keys that a walk passes have fewer rows than the root it walks to (`rows_lt_root_app`,
 `rows_lt_root_row`); a prefix of a site that ends at an instance is a site (`sited_prefix`); the
 first root of a key is unique. -/

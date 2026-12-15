@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.Bytes
 public import Proofs.Query.RoomLedger
 
-/-! Layer 9 of the room (route B), the field `base` of `UnivFits`: the heap that `query` and `must`
+/-! The field `base` of `UnivFits`: the heap that `query` and `must`
 start with, the heap that `total` returns, has at most `H0` cells.
 
 `total_run_cells` bounds it by `2^40 + 2^32 + 1 + (2^29 + 2^27 + 2^22 + 28) |es| + supSum + 3 |E| +

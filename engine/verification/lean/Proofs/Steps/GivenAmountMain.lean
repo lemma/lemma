@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenAmountLoop
 
-/-! Package F2-C2: `reads_amount` (Lean `ReadsSup.amount`), `Helper.readsAmountNamed` of
+/-! `reads_amount` (Lean `ReadsSup.amount`), `Helper.readsAmountNamed` of
 `GivenReadsSpecs.lean`. -/
 
 @[expose] public section

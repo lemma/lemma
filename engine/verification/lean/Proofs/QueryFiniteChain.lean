@@ -2,7 +2,7 @@ module
 public import Proofs.ApplicationFirst
 public import Proofs.QueryFiniteChainLen
 
-/-! Part Fin (c), the chains (`finChains`): the chains of `AInstanceAt` whose places a good place
+/-! The chains (`finChains`): the chains of `AInstanceAt` whose places a good place
 reads are finitely many. A chain is the root, or a shorter chain with one step more; a step is fixed
 by finitely many choices: the application of a name in the definition of the instance (finitely
 many in a program) and an instance that it may be, or a member of the definition, an element of its

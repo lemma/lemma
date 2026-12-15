@@ -4,7 +4,7 @@ public import Proofs.Query.RustLists2OneLen
 public import Proofs.Query.RustLists2KeyedSets
 public import Proofs.ProgressKeyed
 
-/-! Part C8 of goal 5, run 8: **the one row** of `unique` and `index` over a pinned list, on the
+/-! **The one row** of `unique` and `index` over a pinned list, on the
 abstract side. When every element has one choice (`elemEs` of length one) whose key places each
 have one value, the rows that `keyed_values` enumerates (`KRows`) are one table, `rows1`, and its
 `keyedOut` is the only outcome of the rows (`KOut`).

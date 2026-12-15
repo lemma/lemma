@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.BytesTotal
 public import Proofs.Machine.ScanCore
 
-/-! Package M (the machine): every state of the loops of the scan of a value and of the places that
+/-! Every state of the loops of the scan of a value and of the places that
 it gives as a swept value fits in bytes.
 
 `scan_value` walks the ready values inside a value in a heap it does not change: its loops

@@ -1,4 +1,4 @@
-//! The tables of the query (design A.1, B.5): sets of ids, the record of a place with its `Rep`
+//! The tables of the query: sets of ids, the record of a place with its `Rep`
 //! and the join of two of them, the table of the records of places, and the table of the depth
 //! of the values of the heap (`Value.DepthLE`). No `std` `HashMap`: every index is a `KeyTable`,
 //! and every set keeps the order its ids were added in.
@@ -93,7 +93,7 @@ impl Default for IdSet {
 /// What a set of outcomes holds besides violations and rigid values: its lists and tables, its
 /// instance values, and its other values that are not rigid (ranges with an end that is not rigid).
 /// Every id is a value id of the heap. A `Top` set holds no lists: its lists are the family of its
-/// place, which no rule looks into (design L.2, L.3), so they are not stored (`Parts::at_top`).
+/// place, which no rule looks into, so they are not stored (`Parts::at_top`).
 pub struct Parts {
     pub lists: IdSet,
     pub insts: IdSet,
@@ -154,7 +154,7 @@ impl Default for Parts {
     }
 }
 
-/// The outcomes a place may have, closed under `MayOut.free` and `MayOut.split` (design A.1, A.2).
+/// The outcomes a place may have, closed under `MayOut.free` and `MayOut.split`.
 ///
 /// - `Top(p)`: every violation, every rigid value, the instances and other values of `p`, and the
 ///   lists of the place (its family, not stored: `p.lists` is empty): the place may have a
@@ -325,9 +325,9 @@ pub fn has_present(heap: &Heap, violation: usize) -> bool {
     found
 }
 
-/// The record of a canonical place (design A.1): its outcomes, the elements of its lists
+/// The record of a canonical place: its outcomes, the elements of its lists
 /// (`ElemFrom`): the thunks `elems` and the ready elements of the lists of the `Top` places
-/// `families` (ids of the `PlaceTable`, design L.3), the places it may read (`MayRead'`, ids of the
+/// `families` (ids of the `PlaceTable`), the places it may read (`MayRead'`, ids of the
 /// `PlaceTable`), and whether it reads places outside its region (the global reads of A.7).
 pub struct Record {
     pub rep: Rep,

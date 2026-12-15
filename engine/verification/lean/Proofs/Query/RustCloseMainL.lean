@@ -4,7 +4,7 @@ public import Proofs.Query.RoomLedgerOrdinary
 public import Proofs.Query.RustCloseLoopL
 public import Proofs.Query.RustCloseRouteL
 
-/-! Route B, layer 6 (rd-run-20): **`close` in the ledger** (`close_specL`): node 0, the entry
+/-! **`close` in the ledger** (`close_specL`): node 0, the entry
 followed (`starts_specL`) and routed from node 0 (`route_specL`, its keys covered by `RouteCover` at
 the base `0`), then the loop (`close_loop_specL`). -/
 

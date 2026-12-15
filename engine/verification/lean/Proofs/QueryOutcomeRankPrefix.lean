@@ -4,7 +4,7 @@ public import Proofs.QueryOutcomeStepPrefix
 public import Proofs.QueryRank
 public import Proofs.QueryOutcomeReach
 
-/-! Part OE of goal 5, run 9: **the prefix form of part R** (`RankedWorld.step` for a read after a
+/-! **The prefix form of part R** (`RankedWorld.step` for a read after a
 prefix).
 
 `RankedWorld.step` (and `stepR`) asks for outcomes of the world at every read of a step. A read after
@@ -17,8 +17,7 @@ which `ReadVia.part` does not record; the sizes of a unit are read after all its
 reads of a supplied value after a prefix are `readsSup_pre`, the prefix form of
 `RKP.readsSup_good`.
 
-`readsAfter_rank` is the statement both `ReadsGood` (OE run 8, `reached_made`) and `ReadsBelow`
-(OE run 6) need, at a good place. -/
+`readsAfter_rank` is the statement both `ReadsGood` (`reached_made`) and `ReadsBelow` need, at a good place. -/
 
 @[expose] public section
 
@@ -483,7 +482,7 @@ theorem reached_hyp {π : Place} (h : OutcomeReach.Reached w A π) : ∃ L, TS.H
   · exact ⟨L, TS.hyp_accepting hS _⟩
 
 /-- **A read after outcomes of the world at a reached place that is good is good and below it**:
-the form `ReadsGood` (OE run 8) and `ReadsBelow` (OE run 6) rest on. -/
+the form `ReadsGood` and `ReadsBelow` rest on. -/
 theorem readsAfter_rank_reached {π σ : Place} (h : OutcomeReach.Reached w A π) (hg : GoodP w A π)
     (hr : OutcomeReach.ReadsAfter w π σ) : GoodP w A σ ∧ μ w A σ < μ w A π :=
   let ⟨_, H⟩ := reached_hyp h

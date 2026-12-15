@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustSearchChoices
 
-/-! Part C7a of goal 5: the measure of the loop of `search` (`astep.rs`).
+/-! The measure of the loop of `search` (`astep.rs`).
 
 The frames of the choices are a path in the tree of the search: a frame is a node at its depth, and
 its index the child taken. With at most `B` witnesses per frame and at most `h` frames (the places

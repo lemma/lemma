@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldEnsure8
 public import Proofs.QueryOutcomeReach
 
-/-! Part C9b of goal 5, run 7: **the place that `compute` runs is reached and good** (coordinator
+/-! **The place that `compute` runs is reached and good** (coordinator
 decision 3, items (ii) and (iii)).
 
 `compute` runs at a place `π` that is the canonical place (`Done`) of a place asked for (`Ask`)

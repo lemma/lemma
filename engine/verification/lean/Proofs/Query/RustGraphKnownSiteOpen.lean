@@ -7,7 +7,7 @@ public import Proofs.QueryFinitePatternBase
 public import Proofs.QueryClosureKnown
 public import Proofs.QueryStepFacts
 
-/-! Part C6b of goal 5: the site walk of `consults_rows` as a part of the builder. The edges of
+/-! The site walk of `consults_rows` as a part of the builder. The edges of
 `site_edges` with the marks of `leads_to_units` are the site edges into definitions that lead to
 the units (`edOk_of`), an application lowers the number of the definition (`ed_dnum`), and what
 `site_walk` gives from node 0 is a walk part (`walk_part`): its runs those of the walk, its nodes

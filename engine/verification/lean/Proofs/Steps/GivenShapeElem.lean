@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenShapeLeaf
 public import Proofs.Steps.GivenCopy
 
-/-! Package F2-B: `shape_elem` decides `Shape` for an element type, a range included. -/
+/-! `shape_elem` decides `Shape` for an element type, a range included. -/
 
 @[expose] public section
 

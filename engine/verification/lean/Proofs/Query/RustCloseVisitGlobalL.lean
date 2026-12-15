@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomLedgerOrdinary
 
-/-! Route B, layer 6 (rd-run-20): **the branch of the global reads of `Machine::visit` in the
+/-! **The branch of the global reads of `Machine::visit` in the
 ledger** (`visit_global_specL`). `World::global_reads` (engine/src/core/eval/query/machine.rs, `visit`) is
 taken in the ledger by the named premise `GlobLedger`: from a world of the run, a step of the world
 of the run with the `Globals` that `global_reads_spec` gives, the keys that `globals` interns from
@@ -74,7 +74,7 @@ def GlobLedgerPrefix (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.cont
 /-- **The rooms of `Machine::globals` in the ledger** for the `Globals` `gl` with the edges `Es`, for
 the machine `M` standing for `a` (the rooms of `globals_specL`): the vectors of the machine. The
 heap of the keys of the edges and of the places met takes its room from the ledger. They are asked
-of the `Globals` of `GlobLedger` only (at most `Sw` edges and `Dc` places, rd-run-25). -/
+of the `Globals` of `GlobLedger` only (at most `Sw` edges and `Dc` places). -/
 def GRoomL (M : eval.query.machine.Machine) (a : AClosed) (gl : eval.query.world.Globals)
     (Es : List (Key × Key × Key)) : Prop :=
   a.nodes + 2 * Es.length + gl.places.items.val.length + 2 < Usize.max ∧

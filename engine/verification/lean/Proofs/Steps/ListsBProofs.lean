@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.ListsBStep
 public import Proofs.Steps.ListsAPure
 
-/-! Package S3 part B: the propositions of `Specification.Link.Steps` that are proven here:
+/-! The propositions of `Specification.Link.Steps` that are proven here:
 `Pure.keep`, `Pure.sortThunks`, `StepRefines.filter`, `StepRefines.sort`,
 `StepRefines.sumProduct`, and what `sum_out` and `product_out` make (`Pure.sumOut`,
 `Pure.productOut`). -/

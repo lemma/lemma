@@ -4,7 +4,7 @@ public import Proofs.Math.NaturalsMachine
 public import Proofs.Math.ApproximateNaturals
 public import Proofs.Heap.Slots
 
-/-! Part C2 of goal 5, the integers and the loops of rows of `engine/src/core/eval/query/hnf.rs` (proof
+/-! The integers and the loops of rows of `engine/src/core/eval/query/hnf.rs` (proof
 plan 2.2). An `Integer` (a sign and a `Natural`, zero not negative) stands for an `Int` (`IntRep`),
 and `signed`, `zero`, `from_i128`, `is_zero`, `is_negative`, `same`, `negate`, `opposite`, `add`,
 `subtract`, `multiply` and `divide` (Euclidean, `Int.ediv` and `Int.emod`) refine the operations of

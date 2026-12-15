@@ -1,7 +1,7 @@
 module
 public import Proofs.AnswerExtend
 
-/-! Package M (the machine): the places that the value of a swept place gives (`FoundBy`), and the
+/-! The places that the value of a swept place gives (`FoundBy`), and the
 swept places as the closure of the root places under it. -/
 
 @[expose] public section

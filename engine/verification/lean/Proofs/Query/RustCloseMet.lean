@@ -4,7 +4,7 @@ public import Proofs.Query.RustCloseGlobalDone
 public import Proofs.Query.RustWorldEnsure
 public import Proofs.QueryRecordRename
 
-/-! Part C10a of goal 5, run 5: **what a place met by the closure is** in the run of `query`.
+/-! **What a place met by the closure is** in the run of `query`.
 
 A place met in a node is the canonical place of a place asked for (`MetOK`: `Done` of an `Asked`
 place), its innermost root is the root of its node, a prefix of its path. From the run:

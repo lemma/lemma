@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenReadsSpecs
 public import Proofs.Steps.GivenContext
 
-/-! Package F2: `SizeNodes` (`Specification/Link/Reads.lean`) from the fourth conjunct of
+/-! `SizeNodes` (`Specification/Link/Reads.lean`) from the fourth conjunct of
 `ProgramRep` (`SizeNodesRust`, `Specification/Link/Static.lean`): every table row of the program
 has its `sizeOf` expression in the table of the program. -/
 

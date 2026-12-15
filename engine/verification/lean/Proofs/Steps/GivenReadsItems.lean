@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenReadsBase
 
-/-! Package F2-C3: the items of a supplied list (`ReadsItems`): appending an item, splitting at a
+/-! The items of a supplied list (`ReadsItems`): appending an item, splitting at a
 position. -/
 
 @[expose] public section

@@ -5,7 +5,7 @@ public import Proofs.Query.RustLists2KeyedErr
 public import Proofs.Steps.PinnedKeyed
 public import Proofs.QueryOutcomeProgress
 
-/-! Part C8 of goal 5, run 8: the typing premises of `keyed` from the world (`TS.Hyp`) and a good
+/-! The typing premises of `keyed` from the world (`TS.Hyp`) and a good
 `unique`/`index` place: an instance an element of a list of the list place may be forced to has
 key places (`hKP` of `KeyedPrem`), and an element that may be forced may be forced to an outcome
 that fits (`KeyedTyped`, the premise of `keyedErrPost_holds`). -/
@@ -433,7 +433,7 @@ theorem keyedListGrow_le_rrmax {P : Program} {A : Annotations} {N : Nat} {l : Ex
   unfold keyedListGrow
   omega
 
-/-! ## The local count of `keyed` (sl-run-6, decision C) -/
+/-! ## The local count of `keyed` (decision C) -/
 
 /-- **The local count of `keyed` at a list `ts`**: per element its two cells and the row of the
 one pick (the instance and at most `κ` key values), per instance value of an element its key
@@ -450,7 +450,7 @@ theorem keyedListGrow_le_local (P : Program) (Rp : Place → ARep) (ts : List Th
   unfold keyedListGrow keyedLocal
   omega
 
-/-- **Premise for LC (sl-run-6)**: at the occurrence `o` of the `unique l`/`index l` place, the
+/-- **Premise for LC**: at the occurrence `o` of the `unique l`/`index l` place, the
 list `ts` has at most `o.L false` elements (the evidence fact `al.length ≤ al.total` gives it from
 `Room.len o.al`), and the instance values of its elements are at most `ei` of the operand. -/
 def KeyedLocalCount (P : Program) (A : Annotations) (N : Nat) (o : Room.Occ) (ts : List Thunk)

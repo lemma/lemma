@@ -2,7 +2,7 @@ module
 public import Proofs.QueryFiniteReadsList
 public import Proofs.QueryRankWorldPathInv
 
-/-! Part Fin (b) of the finite world, the paths of a supplied value: the instance at a path that the
+/-! The paths of a supplied value: the instance at a path that the
 rule of a `given` finds (`InstanceAt`), with what it reads, is one of finitely many for each path,
 by induction on its length; so a supplied value, which names finitely many units, reads finitely many
 places (`ReadsSup`). -/

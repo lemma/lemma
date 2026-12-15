@@ -3,7 +3,7 @@ public import Proofs.Steps.ListsCQuant
 public import Proofs.Steps.ListsDispatch
 public import Proofs.Steps.StepKit
 
-/-! Package S3 (part C): the rule of a place whose rule reads a list operand and then the
+/-! The rule of a place whose rule reads a list operand and then the
 conditions of its elements in order (`find`, `any`, `all`). When `Scan` is what the rule reads and
 gives as a function of the memo, and the loop of the rule is `Scan` (`ScanPost`), the rule
 refines `StepAt`: this file proves that for any such scan (`lc_body_of_scan`), then for `find`. -/

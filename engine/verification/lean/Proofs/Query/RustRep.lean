@@ -3,9 +3,8 @@ public import Proofs.Query.RustIdSet
 public import Proofs.Steps.ListsHeapFun
 public import Specification.Link.Plan
 
-/-! Part C1 of goal 5, the parts, reps and records of `engine/src/core/eval/query/table.rs`: every function
-of `Parts`, `Rep` and `Record` returns `ok` and refines `PartsRep`, `RepRep` and `RecordRep`
-(proof plan 2.1). A set of ids holds each id once, so a join of the Rust stands for the join of the
+/-! The parts, reps and records of `engine/src/core/eval/query/table.rs`: every function
+of `Parts`, `Rep` and `Record` returns `ok` and refines `PartsRep`, `RepRep` and `RecordRep`. A set of ids holds each id once, so a join of the Rust stands for the join of the
 Lean up to the members of its lists (`AParts.Same`, `ARep.Same`, `ARec.Same`): the Lean lists of
 `AParts.join` may repeat a value, the Rust sets do not. `Parts::at_top` is exact. The comparisons
 (`same`) decide `Same` on a heap whose ids are one to one (`WfHeap`). -/

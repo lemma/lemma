@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountMustWithin
 
-/-! Layer 9 of the room (route B), G14 for `must` (lc-run-15): **the count by depth, and `canon` for
+/-! **The count by depth, and `canon` for
 `must` with only the exact records**.
 
 - The instances of a finite set of places of `must` (`instSM`) fall in two families, by the instance

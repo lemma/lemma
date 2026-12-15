@@ -3,7 +3,7 @@ module
 public import Proofs.QueryOutcomeReach
 public import Proofs.QueryDepthW
 
-/-! Part OE of goal 5, run 4b: **the premise `WorldDepth`** (`Proofs/QueryOutcomeReach.lean`).
+/-! **The premise `WorldDepth`** (`Proofs/QueryOutcomeReach.lean`).
 
 A step of the rule of a place (`Step`) gives an outcome that nests no deeper than what it reads and
 what it makes: every value in it is a value read (an outcome in the memo, a ready element of a list

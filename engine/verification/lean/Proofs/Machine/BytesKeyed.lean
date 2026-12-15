@@ -5,8 +5,7 @@ public import Proofs.Steps.KeyedOut
 public import Proofs.Steps.KeyedSweep
 public import Proofs.Steps.StepKeyedItems
 
-/-! Package M (the machine): the vectors of the loops of `unique` and `index` (the kind K3 of the
-classification in the notes: `engine/src/core/eval/keyed.rs` and `item_outcomes` of
+/-! The vectors of the loops of `unique` and `index` (`engine/src/core/eval/keyed.rs` and `item_outcomes` of
 `engine/src/core/eval/steps_lists.rs`), each from the invariant of its loop, with the bounds that the run
 gives at the call:
 

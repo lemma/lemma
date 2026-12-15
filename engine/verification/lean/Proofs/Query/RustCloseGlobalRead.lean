@@ -3,7 +3,7 @@ public import Proofs.Query.RustCloseMet
 public import Proofs.Query.RustWorldGlobalFirst
 public import Proofs.Query.RustWorldGlobalReads
 
-/-! Part C10a of goal 5, run 6: **the places of a `Globals` read by a visited `given`.**
+/-! **The places of a `Globals` read by a visited `given`.**
 
 A place `σ` of the `Globals` of an open `given` `π` (ids `P`, edges `Es`, after `global_reads`) with
 its innermost root `R` spelled as `C` stands for the global read `τ = rP (swapK R C) σ` of `π`

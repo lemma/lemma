@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresDimLoops
 
-/-! Package PM-C: `reachable_measures`: the measures a measure is declared from, directly or through
+/-! `reachable_measures`: the measures a measure is declared from, directly or through
 others, and itself: closed under the factors that are measures of the program. -/
 
 @[expose] public section

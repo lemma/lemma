@@ -1,4 +1,4 @@
-//! The list operators of the abstract step (design L.2 to L.5, revision 3).
+//! The list operators of the abstract step.
 //!
 //! A place that is not `Top` has at most one outcome in a world (L.1), so each list of its set is
 //! one concrete list, looked at on its own; a `Top` place holds no list (its lists are its family,
@@ -327,7 +327,7 @@ fn elementwise(
 /// A junction (`GetJunction`, `junction`), absorbing `true` (`or`, `any`) or `false` (`and`,
 /// `all`), over distinct places `ps` in order: the operands of `and` and `or` (their first
 /// occurrences, `abstract_step`), or the conditions of the elements of one list of `any` and `all`
-/// after that list, `list`, read first. A left-to-right scan (design B.2): the places read while
+/// after that list, `list`, read first. A left-to-right scan: the places read while
 /// every earlier one may be another outcome and the run completes (`junction_reads`); the
 /// absorbing boolean when one read may be it; after every place, each another outcome, the other
 /// boolean when each may be a value, and a violation when one may be one. `Err(q)` for the first

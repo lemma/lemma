@@ -3,7 +3,7 @@ public import Proofs.Steps.StepViolate
 public import Proofs.Steps.GrowS1
 public import Proofs.Determinism
 
-/-! sl-run-14: the cells of a raise and of the violation of the operands, relative to the objects
+/-! The cells of a raise and of the violation of the operands, relative to the objects
 they intern (`raiseObjs`, `outObjs`, Specification/Link/Objects.lean), and the rules that read
 their places, apply a strict operator and finish (`S1Phase`): `prim`, `range`, `lower`, `upper`,
 `member`, `violate` (`StepRefinesGrow.*`). -/

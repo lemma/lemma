@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustAStepPlanned
 public import Proofs.QueryDemandStep
 
-/-! sl-run-3: **the static counts of one run of `abstract_step`** at a place `π`, in the world alone
+/-! **The static counts of one run of `abstract_step`** at a place `π`, in the world alone
 (no heap): the places `π` demands (`asDem`), the witnesses of an exact record of a place
 (`asWit`: three and the values of its parts, `AsPartV`), their most over the places `π` demands
 (`asWitMax`), and the tree of a search over them (`asTree`). The tree of the search of a rule at

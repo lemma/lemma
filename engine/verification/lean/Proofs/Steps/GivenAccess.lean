@@ -3,7 +3,7 @@ public import Proofs.Steps.GivenOps
 public import Proofs.Steps.GivenWalk
 public import Proofs.Heap.Mono
 
-/-! Package S2: the accessors of the cells of the heap against the representations. -/
+/-! The accessors of the cells of the heap against the representations. -/
 
 @[expose] public section
 

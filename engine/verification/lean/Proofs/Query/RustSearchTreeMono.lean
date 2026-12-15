@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearchRankR
 public import Proofs.Query.RustSearchLoopBase
 
-/-! sl-run-10, decision B: **the real tree of a search, compared**.
+/-! **The real tree of a search, compared**.
 
 - `tsize_mono`: a tree whose branches are branches of another, with the same witnesses, has at most
   as many nodes (down to fewer frames). For the trees of a search (`kindOf`), more places given

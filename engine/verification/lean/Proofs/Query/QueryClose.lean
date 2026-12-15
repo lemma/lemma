@@ -15,8 +15,8 @@ public import Proofs.Query.RoomLedgerClassWalk
 public import Proofs.Query.RoomLedgerWildF
 public import Proofs.Query.RoomLedgerUniv
 
-/-! Part C11 of goal 5: **`close` at the place of an entry of an answer of `total`**, in the world of
-`query` (`c.widening A L`), in the ledger (rd-run-20), with every world premise of `close_closedL`
+/-! **`close` at the place of an entry of an answer of `total`**, in the world of
+`query` (`c.widening A L`), in the ledger, with every world premise of `close_closedL`
 discharged but those of the ledger (`close_entry`): `Demand.Env` (`env_widening`), the context
 (`CtxAgree`, `WCtx`, `SiteSpec` from the program the context stands for), the run
 (`run_goodMet`, `askOk_query'`), `ensure` (`ensure_asked_L`), the entry (`answer_good_widening`,

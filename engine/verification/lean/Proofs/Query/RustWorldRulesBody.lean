@@ -4,7 +4,7 @@ public import Proofs.Query.RustWorldRulesPrem
 public import Proofs.Steps.ListsFrame
 public import Proofs.Steps.ListsIntern
 
-/-! Part C9b of goal 5: **the heap growth of `thunk_pending` and `frame_extend`** (`HeapGrow`: the
+/-! **The heap growth of `thunk_pending` and `frame_extend`** (`HeapGrow`: the
 cells and the cells they hold), which `body_rules` of `compute` calls, beside their `Grew` specs
 (`thunk_pending_spec`, `frame_extend_spec`, which give what the new cell stands for). -/
 

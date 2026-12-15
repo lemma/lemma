@@ -2,9 +2,9 @@ module
 public import Proofs.Query.RustMustBodyL
 public import Proofs.Query.RustMustMain
 
-/-! Route B, layer 6 (rd-run-19): **`must` of the machine in the ledger** (`must_specL`): the
+/-! **`must` of the machine in the ledger** (`must_specL`): the
 world a world of the ledger (`MWorldL`), `ensure` in the ledger (`EnsureAtL`); the room is that of
-the stack and the sets, `4 Σ_{π ∈ D} (1 + nd π) + 3 ≤ Usize.max` (rd-run-23), and `K ≤ Usize.max`
+the stack and the sets, `4 Σ_{π ∈ D} (1 + nd π) + 3 ≤ Usize.max`, and `K ≤ Usize.max`
 for the strict parts, both static; the objects `form_set` makes at the places of the stack are of the universe (`hU`). -/
 
 @[expose] public section

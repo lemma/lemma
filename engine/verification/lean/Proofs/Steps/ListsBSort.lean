@@ -3,7 +3,7 @@ public import Proofs.Steps.ListsMemo
 public import Proofs.Steps.ListsBMerge
 public import Proofs.Steps.ListsBKeep
 
-/-! Package S3 part B: `Pure.sortThunks`, the stable sort of the thunks by the operand values of
+/-! `Pure.sortThunks`, the stable sort of the thunks by the operand values of
 their keys (`eval.lists.sort_thunks`: a check that the keys are of one kind, then a bottom-up merge
 sort of the positions, `Merge.sort_thunks_spec`). -/
 

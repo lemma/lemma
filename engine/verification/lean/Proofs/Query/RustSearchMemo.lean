@@ -2,7 +2,7 @@ module
 public import Proofs.Memo.Index
 import all Aeneas.Data.List.List
 
-/-! The memo of the search as a stack (part C7a): `Memo::pop` gives back the memo before the last
+/-! The memo of the search as a stack: `Memo::pop` gives back the memo before the last
 `Memo::push`.
 
 `MemoIndexAgrees` does not say enough for `pop`: emptying the slot of the last entry keeps every

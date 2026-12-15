@@ -4,7 +4,7 @@ public import Proofs.Query.RustCloseMet
 public import Proofs.Query.RustCloseGiven
 public import Proofs.Query.RustCloseEnsure
 
-/-! Part C10a of goal 5, run 5: **`Machine::visit` of a place met that reads no global reads.**
+/-! **`Machine::visit` of a place met that reads no global reads.**
 
 The place `π` of the id `c`, met in the node `node` and finished, has its record (`record_finL`),
 its `given` added when no argument binds it (`visit_given_specL`, its premise `hz` from

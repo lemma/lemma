@@ -6,8 +6,8 @@ public import Proofs.Steps.ListsHeapFun
 public import Proofs.Steps.PureOutcomes
 public import Proofs.F1.Answer
 
-/-! Package F1: the rule of a place that reads places and applies a strict operator
-(`s1_stepAt_phase` of package S1), when what the operator does is stated of the values that the
+/-! The rule of a place that reads places and applies a strict operator
+(`s1_stepAt_phase`), when what the operator does is stated of the values that the
 answer gives the places, not of all values: `Side` holds of the values of the operands. -/
 
 @[expose] public section

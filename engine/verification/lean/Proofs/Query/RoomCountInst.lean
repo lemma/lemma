@@ -4,14 +4,13 @@ public import Proofs.QueryOutcomeChainMadeX
 public import Proofs.QueryOutcomeChainClosureReach
 public import Proofs.SiteInv
 
-/-! Layer 9 of the room (route B), G14 for `query`, lc-run-11's gap 1: **the instances the bound
+/-! **The instances the bound
 counts, with makers whose frames the bound counts**.
 
 `card_instances_le_gen` counts an instance of a definition as the root, a row, or the instance that
 an application at a place of the nodes makes. In a world, the place of the application must be one
 whose lift the cover holds (`lift_cover_g`): good, in a legit frame (`Legit`) whose binders at
-positions other than `0` are over good lists (`Pin`), whose instance is again counted. `MadeI`
-(run 19) does not say that of its makers, so the check of this file (`CW`) carries it:
+positions other than `0` are over good lists (`Pin`), whose instance is again counted. `MadeI` does not say that of its makers, so the check of this file (`CW`) carries it:
 
 - `LP`: the regions without their roots (`RegionL`), `Legit` and `Pin` on the binders.
 - `MadeL`: the root; a row of a definition whose rows a request may give, at the position `0` or a

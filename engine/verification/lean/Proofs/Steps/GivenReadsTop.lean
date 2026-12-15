@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenReadsRows
 
-/-! Package F2-C3: `reads_top`, the reading of a supplied value of the type of the member. -/
+/-! `reads_top`, the reading of a supplied value of the type of the member. -/
 
 @[expose] public section
 

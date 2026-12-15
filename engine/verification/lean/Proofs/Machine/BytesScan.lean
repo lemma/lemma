@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.ScanValue
 public import Proofs.Machine.ExplainWalk
 
-/-! Package M (the machine): the set of places of a scan and the memo `seen` of `explain_place` fit
+/-! The set of places of a scan and the memo `seen` of `explain_place` fit
 in bytes. The places of the scan of a value are the places of its pending elements, distinct, so
 at most one per pending cell of the heap (`scan_places_length_le`); a set of places has at most 16
 slots or four times its places (`PlaceSetRep`). The memo `seen` of the walk of an explanation holds

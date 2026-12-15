@@ -4,7 +4,7 @@ public import Proofs.Query.RustCanonWalk
 public import Proofs.Query.RoomLedger
 import all Aeneas.Data.List.List
 
-/-! Part C4 of goal 5, `Renamer::cell` and `Renamer::place` of `engine/src/core/eval/query/canon.rs`: the
+/-! `Renamer::cell` and `Renamer::place` of `engine/src/core/eval/query/canon.rs`: the
 swap of a cell, by a walk in depth over the cells not yet swapped, memoised.
 
 The walk keeps only its path: the cells from the cell to the one on top, each with the index of its
@@ -235,7 +235,7 @@ def CellGrows (nodes : List ir.program.Node) (H0 : eval.heap.Heap)
       r0.memo.entries.val.length + missing r0 s (id + 1) ∧
     NewKidsLe H0 H (kidsSum H0 (id + 1)) ∧ (CellsSmall H0 → CellsSmall H)
 
-/-- The ledger of the loop of `cell` (route B), from the heap `H0` and the memo `r0` it starts
+/-- The ledger of the loop of `cell`, from the heap `H0` and the memo `r0` it starts
 with: each entry added to the memo adds at most `B` cells, an entry is added for a cell that the
 cell `id` reaches and the memo had not, and every key added is the key of such a cell. -/
 def CellLedger (H0 : eval.heap.Heap) (r0 : eval.query.canon.Renamer)
@@ -863,7 +863,7 @@ theorem cell_loop_spec {nodes : List ir.program.Node} {H0 : eval.heap.Heap}
 
 /-! ## `Renamer::cell` and `Renamer::place` -/
 
-/-- **`Renamer::cell`, route B**: the cell renamed by the swap of the roots, with a memo that keeps
+/-- **`Renamer::cell`**: the cell renamed by the swap of the roots, with a memo that keeps
 every entry it had. Each entry it adds to the memo is the key of a cell that the cell reaches and
 the memo had not (`missingR`), and adds at most `Kp + max |Ra| |Rb| + 1` cells, for `Kp` a bound on
 the keys the cell reaches (`PathsLe`); each cell added holds at most as many cells as the cells up
@@ -943,8 +943,8 @@ theorem cell_ledger_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} 
 it had; each cell up to the cell adds at most `id + |Ra| + |Rb| + 1` cells and one entry, and each
 cell added holds at most as many cells as the cells up to the cell hold (`kids`). The room of the
 walk is the cell count; each cell up to the cell needs only that its kids fit (`KidsFit`).
-Transitional (load-relative): `cell_ledger_spec` with `Kp := id` (`pathsLe_self`) and
-`missingR ≤ id + 1`; it goes once layer 2 no longer reads it. -/
+Load-relative bound: `cell_ledger_spec` with `Kp := id` (`pathsLe_self`) and
+`missingR ≤ id + 1`. -/
 theorem cell_kids_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (hw : WfHeap nodes heap)
     (hwe : WfExprs nodes) {r : eval.query.canon.Renamer} (hr : RenamerRep nodes heap r)
     {s : eval.query.canon.Swap} {Ra Rb : Key} (ha : PathRep heap s.a.val Ra)
@@ -1025,7 +1025,7 @@ theorem place_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} (hw : 
   exact ⟨he1, hw1, hr1, hgrow, ⟨renamed_frame hcr (heapExtends_frame he1 hp.1), hp.2⟩, hcells,
     hent, hcs⟩
 
-/-- **`Renamer::place`, route B**: the place with its frame renamed by the swap of the roots
+/-- **`Renamer::place`**: the place with its frame renamed by the swap of the roots
 (`rP`), as `cell_ledger_spec` counts it. -/
 theorem place_ledger_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) (hwe : WfExprs nodes) {r : eval.query.canon.Renamer}

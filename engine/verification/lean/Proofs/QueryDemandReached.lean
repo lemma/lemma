@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryDemandEntry
 
-/-! G4 (part B3c, item 2): in the world of the requests that widen the request, every root that
+/-! In the world of the requests that widen the request, every root that
 canonicalizing a place that `query` asks for meets is reached (`Reached`): the panic of
 `World::class_root` ("in the widening world a place below a root is below a reached root") is
 unreachable.

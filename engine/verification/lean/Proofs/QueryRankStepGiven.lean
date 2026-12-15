@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankStepGivenSup
 
-/-! Part R, the `given` and path group (prefix `RKP`): the rule of a `given` (`Step.givenBound`,
+/-! The `given` and path group (prefix `RKP`): the rule of a `given` (`Step.givenBound`,
 `givenSupplied`, `givenFallback`, `givenPresent`), the rules `AStep.supplied` and
 `AStep.openReads`, and `MayRead'.supplied`. What a good `given` reads is good and below it: the
 argument and the fallback have a lower rank than the member, the places read on the way to a unit

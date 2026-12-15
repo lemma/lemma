@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesDim7
 
-/-! Package PT-T: `dim_combine` merges two dimensions, or gives none when an exponent is beyond an
+/-! `dim_combine` merges two dimensions, or gives none when an exponent is beyond an
 `i64`. -/
 
 @[expose] public section

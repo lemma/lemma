@@ -3,9 +3,9 @@ public import Proofs.Query.RustMustComputeL
 public import Proofs.Query.RustMustTransErr
 public import Mathlib.Combinatorics.Enumerative.DoubleCounting
 
-/-! Route B, layer 6 (rd-run-19): **the invariant of the loop of `must` in the ledger** (`LIL`):
+/-! **The invariant of the loop of `must` in the ledger** (`LIL`):
 that of `LI` (RustMustLoop.lean) with the world a step of the ledger (`MStepL`) and without the
-bound on the world (`wlb`). The length of the stack (rd-run-23): every position past the first is
+bound on the world (`wlb`). The length of the stack: every position past the first is
 at most `1 + nd` above a position of an id under way, lower than it in the order (`cov`); one top
 pushes at most `1 + nd` places (`compute_specL`), so the stack below a top `t` holds at most
 `Σ (1 + nd)` over the places of `D` other than the place of `t` (`LIL.top_len`). The transitions:
@@ -113,7 +113,7 @@ theorem card_le_sum_nd (D : Finset Place) : D.card ≤ ∑ π ∈ D, (1 + nd w �
   rw [Finset.card_eq_sum_ones]
   exact Finset.sum_le_sum fun _ _ => by omega
 
-/-- **The length of the stack under its top** (rd-run-23, rd-run-27): below a top `t` with place
+/-- **The length of the stack under its top**: below a top `t` with place
 `πt`, the stack together with the `1 + nd πt` places `t` may push holds at most `Σ (1 + nd)` over
 any set `D'` that holds the places of the stack of the table `T` of the state (for `must`, the
 places of the stack of the one run, `MDcT`): the positions past the first are covered by the places
@@ -150,7 +150,7 @@ theorem LIL.top_len {W : eval.query.world.World}
   have := Finset.add_sum_erase D' (fun π => 1 + nd w π) htD
   omega
 
-/-- **The potential against a set that holds the places of the stack** (rd-run-27): a place with a
+/-- **The potential against a set that holds the places of the stack**: a place with a
 set or under way is the place of an id of the stack of the table `T` of the state (`cmp`, `wtg`,
 `stk`), so in `D'`; no place has both (`pot_le`). -/
 theorem LIL.pot_le_of {W : eval.query.world.World}

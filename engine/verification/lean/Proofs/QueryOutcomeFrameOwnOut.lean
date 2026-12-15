@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryOutcomeFrameOwn
 
-/-! Part OE of goal 5, run 27, step (1): **what the functions of the rules give** for the check with
+/-! Step (1): **what the functions of the rules give** for the check with
 owners (`QueryOutcomeFrameOwn`): the outcome functions, the keys of a keyed operation and the reads of a
 supplied value keep the check. Split from `QueryOutcomeFrameOwn` for size. -/
 

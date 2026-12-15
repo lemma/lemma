@@ -7,7 +7,7 @@ public import Proofs.Plan.TypesDim1
 public import Proofs.Dimension
 public import Proofs.Steps.PureHas
 
-/-! Package F1: `Ctx::dimension_of_measure`, `Ctx::factors_dimension` and
+/-! `Ctx::dimension_of_measure`, `Ctx::factors_dimension` and
 `Ctx::factors_dimension_narrow` against `Program.dim` and `Program.factorsDim`. -/
 
 @[expose] public section

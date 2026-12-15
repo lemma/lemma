@@ -4,8 +4,8 @@ public import Proofs.Query.RoomCountRenKb
 public import Proofs.Query.RoomCountCntLen
 public import Proofs.Room.GivenRelObjs
 
-/-! Layer 9 of the room (route B), lc-run-22: **the region G14 of the own region of a root, on the
-paths of its instances**, and from it rp-run-11's `GivenRelCount`.
+/-! **The region G14 of the own region of a root, on the
+paths of its instances**, and from it `GivenRelCount`.
 
 1. `occAl`: the planner's region occurrences (`occWF .. true`) with the evidence of the operand of
    each list operator around them; the frames of an occurrence are those of the root times
@@ -34,7 +34,7 @@ open Classical
 open Lemma.Ir Lemma.Ir.Room Lemma.Ir.Demand Lemma.Ir.BoundProof Lemma.Ir.FrameHold Lemma.Ir.Ren
   Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.OutcomeChain Lemma.Link.QueryWorld
 
-/-! ## Frames one binder out (LCN's `holdF_tail`, `frameW_tail` of RoomCountCntArg, mirrored here so
+/-! ## Frames one binder out (`holdF_tail`, `frameW_tail` of RoomCountCntArg, mirrored here so
 that this file does not import the CNT chain) -/
 
 theorem holdF_tailO {C : Check} {i : Instance} {x : (Thunk × Nat) × Expr}
@@ -828,7 +828,7 @@ theorem givenRelObjs_card_own (E : Env w A L)
   simp only [B]
   ring
 
-/-- **`GivenRelCount` (rp-run-11's premise of the third sum of `Hglob`)**, in the form
+/-- **`GivenRelCount` (premise of the third sum of `Hglob`)**, in the form
 `UnivRun.robj_card` takes: the roots `X` on the way (`RootsWay`), sited and within the rows, and
 places `Ps` in frames of `CW` (the places of the table of `query`: `ids_cw_widening`), in a world
 whose request has no position `0` (`req_noZero`). -/

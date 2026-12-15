@@ -3,7 +3,7 @@ public import Proofs.Steps.ListsMono
 public import Proofs.Steps.PureJunction
 public import Proofs.Steps.PureGets
 
-/-! Package S3 part B: `Pure.keep`, the elements of a filter whose condition is true. -/
+/-! `Pure.keep`, the elements of a filter whose condition is true. -/
 
 @[expose] public section
 

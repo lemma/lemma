@@ -4,10 +4,10 @@ public import Proofs.QueryOutcomeChainFrames
 public import Proofs.QueryDemandEntry
 public import Proofs.QueryDemandReached
 
-/-! Part OE of goal 5, run 19: **the instance check of `ChainClosure`, step (a)**.
+/-! **The instance check of `ChainClosure`, step (a)**.
 
-`Made` (run 7) says only that an instance has no argument or is made by an application at a good
-place. The closure of the instances of a chain (`Closure`, run 15b) needs more of every instance it
+`Made` says only that an instance has no argument or is made by an application at a good
+place. The closure of the instances of a chain (`Closure`) needs more of every instance it
 holds: that it is the root, a row of a definition whose rows a request may give
 (`Program.RequestRows`), or made by an application at a good place in a frame whose instance is
 again such an instance (`MadeI`), so that the makers of an instance can be followed up to the root or

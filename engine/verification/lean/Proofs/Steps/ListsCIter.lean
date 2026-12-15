@@ -9,7 +9,7 @@ public import Proofs.Steps.PureJunctionMain
 public import Proofs.Steps.StepRaise
 public import Proofs.Steps.GivenAccess
 
-/-! Package S3 (part C): one element of the loops of `find`, `any` and `all`: the thunk and the
+/-! One element of the loops of `find`, `any` and `all`: the thunk and the
 frame of the element are made when the loop reaches it, and when the memo has the place of the
 element, the heap has them already and the loop adds no cell. The loops are unfolded with
 `lc_loop_cont`, `lc_loop_done` and `lc_loop_fail`. -/

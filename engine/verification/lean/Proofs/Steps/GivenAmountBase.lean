@@ -8,7 +8,7 @@ public import Proofs.Steps.PureOutcomes
 public import Proofs.Steps.ListsSrcFun
 public import Specification.Link.Objects
 
-/-! Package F2-C2: what the proof of `reads_amount` takes from the functions it calls and from the
+/-! What the proof of `reads_amount` takes from the functions it calls and from the
 heap, and the small facts about `PathRead`, `PathsReadW` and `Gets` that it uses.
 
 `GvClassifyGrow` and `GvPathReadGrow` are the growth of the heap that `classify` and `path_read`

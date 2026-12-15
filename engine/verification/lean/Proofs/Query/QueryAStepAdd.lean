@@ -3,15 +3,14 @@ module
 public import Proofs.Query.QueryAStepCtx
 public import Proofs.Query.QueryAStepUnit
 
-/-! sl-run-3: **`AbstractStepSpecA` for the world of `query` and of `must`**. The growth of one run
+/-! **`AbstractStepSpecA` for the world of `query` and of `must`**. The growth of one run
 of `abstract_step` at `π` is `drAS` (by the rule at `π`, see its doc); the premise of the rule
 comes from the ledger bound `heap.cells + drAS π ≤ H0 + Hq` of a plan within `roomCap` and from
 premises that do not depend on the heap (`StepStatic`), but at `project`, the body operators and
 `first`/`last`, whose premise (`RulePremG` at `Dx π`) is a premise of the theorem (`OtherPrem`).
 
-sl-run-18: the theorem is `AbstractStepSpecG` (the Grow form): the cost of a node of a search has
-no `suppliedCost`; the objects of a `given` at every node are in `givenOg w π` (sl-run-19:
-`searchStatic_hOb`, no longer a premise), and the run is charged against every list `S` that holds
+the theorem is `AbstractStepSpecG` (the Grow form): the cost of a node of a search has
+no `suppliedCost`; the objects of a `given` at every node are in `givenOg w π` (`searchStatic_hOb`, no longer a premise), and the run is charged against every list `S` that holds
 them. `AbstractStepSpecA` follows at `drAS π + |givenOg w π|` (`abstractStepSpecA_of_G`). -/
 
 @[expose] public section
@@ -47,7 +46,7 @@ element the run adds nothing, `astep_element_spec`, and any bound holds):
 - the folds: `foldDr π (Cr π) (Cost π)` (`foldRest_of`), the search in the mode `values`;
 - every other rule (the searched rules): `searchDr π (modeOf π.expr) (Cr π) (Cost π)`
   (`searchRest_of`).
-`searchDr` charges the real tree of the search (`asT`, sl-run-10), at most the full tree of the
+`searchDr` charges the real tree of the search (`asT`), at most the full tree of the
 counts (`searchDr_le_tree`). -/
 noncomputable def drAS (w : World) (Cr Cost Dx Ck : Place → Nat)
     (π : Place) : Nat :=
@@ -98,7 +97,7 @@ structure ProjectStatic (w : World) (Φ : Ir.Frame) (e : Expr) (lab : Nat) (ds :
 /-- **The premise at `π` that does not depend on the heap**, by the expression at `π`: the counts
 of the pinned positions at `unique`/`index`, the temporary room for typed rows at `lookup`;
 `FoldStatic` at a fold; `SearchStatic` at a
-searched rule; nothing at `and`/`or`. sl-run-21: at `project` `ProjectStatic`, at `first`, `last`
+searched rule; nothing at `and`/`or`. at `project` `ProjectStatic`, at `first`, `last`
 and `map` `SearchStatic` (their premise `OtherPrem` comes from it, `otherPrem_of`); nothing at the
 other body operators. The public entries construct the fixed-list search of `filter`, `sort`,
 `sum` and `product` with `ew_loop`. -/
@@ -356,7 +355,7 @@ def OtherRule : Expr → Prop
 
 /-- **The premise left at `project`, the body operators and `first`/`last`**: at a reached place
 not an element, with the facts of the world (`AStepEnv`) and the ledger bound at `Dx π`, the premise
-of its rule with its growth within `Dx π` (`RulePremG`). sl-run-20: discharged at `project` and
+of its rule with its growth within `Dx π` (`RulePremG`). discharged at `project` and
 `first`/`last` (`otherPrem_of`, `QueryAStepOther`) at `Dx = dxOf`; the body operators keep it
 (`BodyPrem`). -/
 def OtherPrem (ctx : eval.context.Ctx) (w : World) (A : Annotations) (N : Nat) (Dx : Place → Nat) :
@@ -371,10 +370,10 @@ def OtherPrem (ctx : eval.context.Ctx) (w : World) (A : Annotations) (N : Nat) (
     ledgerB w A N + more.val.length + Dx π + 2 ≤ Usize.max →
     RulePremG w A LL ctx heap depths limit reps gs R p π.frame π.expr more (Dx π) []
 
-/-- **`AbstractStepSpecG` at `drAS`** (sl-run-18): from the facts of the context (`AStepCtx`), a
+/-- **`AbstractStepSpecG` at `drAS`**: from the facts of the context (`AStepCtx`), a
 plan within `roomCap` at `N`, the static premise of every reached place not an element
 (`StepStatic`), and the premise left at `project`, the body operators and `first`/`last`
-(`OtherPrem`). The objects of a `given` are `givenOg w π` (sl-run-19, `searchStatic_hOb`). The
+(`OtherPrem`). The objects of a `given` are `givenOg w π` (`searchStatic_hOb`). The
 search of a rule holds the objects `S` the run is charged against (`premG_search`); every other
 rule adds at most its cells whatever `S` (`AStepGrow.toS`). -/
 theorem abstractStepSpecG_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : Nat}
@@ -482,7 +481,7 @@ theorem abstractStepSpecG_must {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {
       (drAS (c.accepting c.ann L) Cr Cost Dx Ck) (givenOg (c.accepting c.ann L)) :=
   abstractStepSpecG_of (aStepCtx_accepting F c.ann L) hplan hmax hS hO
 
-/-- **`stepQ` in the additive room** (`AbstractStepSpecA`, the form RD's ledger takes now): from
+/-- **`stepQ` in the additive room** (`AbstractStepSpecA`, the ledger form): from
 `abstractStepSpecG_query`, the objects `givenOg` charged as cells. -/
 theorem abstractStepSpecA_query {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {N : Nat}
     {Cr Cost Dx Ck : Place → Nat} (F : CtxFacts ctx c)

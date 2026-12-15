@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountRho
 
-/-! Layer 9 of the room (route B), lc-run-23: **the premises of `entR_le_entMax` for a root on the
+/-! **The premises of `entR_le_entMax` for a root on the
 way** (`RoomCountCloseMeets`).
 
 A root `R` of a set of roots on the way (`RootsWay`) at the site of `dd` is the row at the position

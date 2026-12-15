@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryOutcomeChainSibArg
 
-/-! Part OE of goal 5, run 28, step (c), third part: **`NoHold` of every frame of the world**
+/-! Step (c), third part: **`NoHold` of every frame of the world**
 (`OutcomeSib.noHold_all`), **the argument case** (`OutcomeSib.sib_arg`) and **`SibG` of every
 frame of the world** (`OutcomeSib.sib_all`).
 

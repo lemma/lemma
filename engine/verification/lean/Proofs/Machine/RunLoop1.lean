@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.RunLoop0
 
-/-! Package M (the machine): the second loop of `run`, from the swept places, taken from a queue. -/
+/-! The second loop of `run`, from the swept places, taken from a queue. -/
 
 @[expose] public section
 

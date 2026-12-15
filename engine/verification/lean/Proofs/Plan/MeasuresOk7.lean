@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.MeasuresOk6
 public import Proofs.Plan.MeasuresDimDecide
 
-/-! Package PM-D: `measure_ok` is `Program.MeasureOk` (`engine/src/core/plan/measures.rs`). -/
+/-! `measure_ok` is `Program.MeasureOk` (`engine/src/core/plan/measures.rs`). -/
 
 @[expose] public section
 

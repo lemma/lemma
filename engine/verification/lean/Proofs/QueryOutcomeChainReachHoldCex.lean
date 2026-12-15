@@ -4,7 +4,7 @@ public import Proofs.QueryOutcomeChainHold
 public import Proofs.QuerySimStepStrict3
 public import Proofs.Determinism
 
-/-! Part OE of goal 5, run 15a: **`ReachedHold` is false in the accepting world** when the request of
+/-! **`ReachedHold` is false in the accepting world** when the request of
 the setup gives rows of a list that a list operator reads element by element.
 
 `Reached w A` starts, in the accepting world `c.accepting A L` too, at the places of the answer of

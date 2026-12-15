@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountCntStruct
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 12: **the member counts bound the member
+/-! **The member counts bound the member
 places** (`mc_ok`), by induction on the measure of `Room.mc`: the rank of the member, the rows left
 and its layer. A name of a member below it lowers the layer or the rank, a row lowers the rows left,
 a lower read the rank. The counts of the arguments (`argCnt`) are a premise (`ArgSound`). -/

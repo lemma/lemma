@@ -2,12 +2,12 @@ module
 public import Proofs.QueryOutcomeChainSibOwn
 public import Proofs.QueryOutcomePinCross
 
-/-! Part OE of goal 5, run 28, step (a): **the check of a place of the widening world with the makers of
+/-! Step (a): **the check of a place of the widening world with the makers of
 the accepting world** (`OutcomeSib.sib_hold_wa`).
 
 In the accepting world, a binder of a frame of an entry of the answer is an element of a list of the
 widening world (`MadeXProof.SrcI`, second disjunct), whose frame satisfies the check of the widening
-world (`madeXW`, run 28). The element is an outcome of the widening world there, not of the accepting
+world (`madeXW`). The element is an outcome of the widening world there, not of the accepting
 world (the list may change in the accepting world, `cov`), so its check is taken in the widening world
 (`below_all` there), with the makers of the applications of the accepting world (`relCheck`'s `wm`), so
 that what it gives is what the accepting world asks.

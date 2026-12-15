@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRenameRead
 
-/-! Part B6c of proof plan q5 (design A.7, revision 3): `materialize` of `world.rs`. The record of a
+/-! `materialize` of `world.rs`. The record of a
 place that is not canonical is the record of its canonical place, swapped back (`swap_record`, last
 swap first). A renaming of the keys of two regions keeps records exact (`rep_ren`, `rep_swap`), so
 the record that `materialize` gives is exact for its place (`materialize_rep`).

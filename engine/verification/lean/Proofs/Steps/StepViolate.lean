@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.StepPhase
 public import Proofs.Steps.StepLeaf
 
-/-! Package S1: the rule of `violate` (`StepRefines.violate`). -/
+/-! The rule of `violate` (`StepRefines.violate`). -/
 
 @[expose] public section
 

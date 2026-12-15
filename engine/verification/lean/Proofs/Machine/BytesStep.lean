@@ -2,8 +2,7 @@ module
 public import Proofs.Machine.BytesKeyed
 public import Proofs.F1.UnitOut
 
-/-! Package M (the machine): one statement of the bytes of the states of `step` (the K1 and K3
-kinds of the classification in the notes): at every call of `step` (`StepEnv`) on a heap that fits
+/-! One statement of the bytes of the states of `step`: at every call of `step` (`StepEnv`) on a heap that fits
 in bytes (`HeapBytes`), the chains of earlier cells (K1) fit, and the bounds that
 the loops of `unique` and `index` (K3, `Proofs.Machine.BytesKeyed`) take hold, with the vectors of
 their Lean lengths fitting. The heap of every call of `step` that the machine makes fits: those of

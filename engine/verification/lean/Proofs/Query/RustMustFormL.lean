@@ -3,8 +3,8 @@ public import Proofs.Machine.BytesChains
 public import Proofs.Query.RustMustProjectSetL
 public import Proofs.Query.RustMustForm
 
-/-! Route B, layer 6 (rd-run-19): **what `form_set` gives, in the ledger** (`FPostL`): no bound on
-the world; the places wanted added are at most `nd π` (rd-run-23). -/
+/-! **What `form_set` gives, in the ledger** (`FPostL`): no bound on
+the world; the places wanted added are at most `nd π`. -/
 
 @[expose] public section
 

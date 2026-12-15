@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.RunBody
 
-/-! Package M (the machine): `run_place` ends, and what it leaves is the state `RunDone`. -/
+/-! `run_place` ends, and what it leaves is the state `RunDone`. -/
 
 @[expose] public section
 

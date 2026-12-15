@@ -3,7 +3,7 @@ public import Proofs.Query.RustSearchTotalExt
 public import Proofs.Steps.WitnessTyped
 public import Proofs.QueryAbsStepSup
 
-/-! Part C7a of goal 5 (`SearchTotal`), the memo of witnesses: a memo of witnesses of exact records
+/-! The memo of witnesses: a memo of witnesses of exact records
 of good places (the memo of a node of the search) is what the step over its extension needs
 (`NodeOk`, typed values, booleans at the conditions of `choose`), and so a place that `search` steps
 has a step over an extension of it, of bounded dimension (`witnesses_ext_step`).

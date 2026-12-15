@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountCntOccW
 
-/-! Layer 9 of the room (route B), CNT: **what `CntOK`'s family bounds say of the places `FamStep`
+/-! **What `CntOK`'s family bounds say of the places `FamStep`
 reaches**, and **the lists of a place with no `present` source**.
 
 `CntOK.fa` bounds the families of a record of `π` for every relation of records whose families come
@@ -10,7 +10,7 @@ one (`famsAt_reach`: a family other than the place is reached through a first st
 `π` bounds every finite set of places `FamStep` reaches from `π` (`CntOK.reach`), and a count of the
 places of the elements of `π` every such set from one of them (`CntOK.reachE`). A record of the run
 whose families are so reached (`compute` adds only the families of the records of its `FamStep`
-places, RD's `FamOk`) has at most `fa` families.
+places, `FamOk`) has at most `fa` families.
 
 A good place with no `present` source has one outcome (`pinned`), so at most one list value; a
 count of it has `1 ≤ v` when it has one (`CntOK.pos`): its lists are at most `v` (`CntOK.lists`). -/

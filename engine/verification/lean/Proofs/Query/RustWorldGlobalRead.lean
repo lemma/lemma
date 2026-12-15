@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldGlobalRows
 
-/-! Part C9d of goal 5: the lists of rows a walk of `world.rs` reads (`rows_read`, `rows_place`,
+/-! The lists of rows a walk of `world.rs` reads (`rows_read`, `rows_place`,
 against `World.RowsRead`) and the rows it keeps (`row_at`). The context of the world agrees with the
 program of the world of the model (`CtxAgree`), and its request is that of the world
 (`RequestRep`). -/

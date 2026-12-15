@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankWorldPathInv
 
-/-! Part R, the `given` and path group (prefix `RKP`): the rules `AInstanceAt` and `UnitReads` of the
+/-! The `given` and path group (prefix `RKP`): the rules `AInstanceAt` and `UnitReads` of the
 world. The instance at a key that matches a site is good and of the definition of the site, and the
 places read to find it are good leaves (`RKP.Inst`); what reading a unit at a site that has it reads
 is good, a leaf or the size of the unit in an instance of the definition of the site (`RKP.Unit`).

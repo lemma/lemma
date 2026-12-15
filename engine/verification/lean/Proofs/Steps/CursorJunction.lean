@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.CursorElemsRule
 
-/-! Package CURSOR (part C): `junction_stop`, the first pass of `any` and `all`. A pass from 0 that
+/-! `junction_stop`, the first pass of `any` and `all`. A pass from 0 that
 stops at the element `k` for want of an outcome has, for the place of every element before `k`, an
 outcome that is not the absorbing boolean (`js_trace`). In a memo that has these outcomes, the pass
 from 0 steps over those elements without a new cell (`js_replay`), so the rule stepped with the

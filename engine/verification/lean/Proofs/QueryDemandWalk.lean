@@ -2,7 +2,7 @@ module
 public import Proofs.QueryDemandCanon
 public import Proofs.QueryRenameInv
 
-/-! Walks (part B3a): the chains of `AInstanceAt` at sited keys of a bounded length are finitely many
+/-! Walks: the chains of `AInstanceAt` at sited keys of a bounded length are finitely many
 (`chains_finite`), so a walk over sited keys demands finitely many places
 (`walk_finite`), as every chain whose places are good is at most `finCBound` long; each is a good leaf at an instance on the way (`walk_props`). The walks to a root
 that canonicalizing meets and the walks of a unit that a `given` reads have such keys

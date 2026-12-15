@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryFamilyReady
 
-/-! L2d (design q5, revision 3, L.2): a family is never looked into.
+/-! A family is never looked into.
 
 `FamilyUnobserved w A` has one field per row of the table of L.2; `family_unobserved` proves it in
 every world of `FamWorld`, so in the widening and in the accepting world of a setup. A good place that
@@ -34,7 +34,7 @@ namespace Family
 
 open QueryTwo Rank
 
-/-- The rows of the table of design L.2. -/
+/-- The rows of the table of element families. -/
 structure FamilyUnobserved (w : World) (A : Annotations) : Prop where
   changes : ∀ π : Place, GoodP w A π → MayBePresent w π → w.Changes π
   blocked : ∀ (Φ : Frame) (e l b : Expr), e.bodyOp? = some (l, b) → GoodP w A ⟨Φ, l⟩ →
@@ -67,7 +67,7 @@ structure FamilyUnobserved (w : World) (A : Annotations) : Prop where
   insts : ∀ ρ : Place, GoodP w A ρ → ∀ r, ElemFrom w ρ (.ready (.inst r)) →
     ∃ t, ElemFromE w ρ t ∧ ForceOut w t (.val (.inst r))
 
-/-- Design L.2, in every world of `FamWorld`. -/
+/-- Element families in every world of `FamWorld`. -/
 theorem family_unobserved {w : World} {A : Annotations} {L : Limits} (F : FamWorld w A L) :
     FamilyUnobserved w A where
   changes _ hg hm := top_changes F hg hm
@@ -83,12 +83,12 @@ theorem family_unobserved {w : World} {A : Annotations} {L : Limits} (F : FamWor
   ready _ hg _ h := fam_ready_kind F hg h
   insts := fam_insts F
 
-/-- Design L.2 in the widening world. -/
+/-- Element families in the widening world. -/
 theorem family_unobserved_widening {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
     FamilyUnobserved (c.widening A L) A :=
   family_unobserved (famW_widening hS)
 
-/-- Design L.2 in the accepting world. -/
+/-- Element families in the accepting world. -/
 theorem family_unobserved_accepting {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
     FamilyUnobserved (c.accepting A L) A :=
   family_unobserved (famW_accepting hS)

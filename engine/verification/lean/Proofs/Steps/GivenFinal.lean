@@ -18,7 +18,7 @@ public import Proofs.Steps.GivenCloseSize
 public import Proofs.Steps.GivenCloseSupplied
 public import Proofs.Steps.GivenCloseDims
 
-/-! Package F2: the rule of `given` (`StepRefines.given`) from the statements about the Rust that
+/-! The rule of `given` (`StepRefines.given`) from the statements about the Rust that
 this package does not prove. Each hypothesis is one function of the Rust that another package
 proves; every other fact is proven in `Proofs/Steps/Given*.lean`. -/
 

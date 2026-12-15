@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountCntCanon
 public import Proofs.Query.RoomCountCntFamStep
 
-/-! Layer 9 of the room (route B), CNT for `query`, job 2 of lc-run-6: **what the places of `KMat`
+/-! **What the places of `KMat`
 are**, and why the records of the run must say more about their families than `ARec.Rep` does.
 
 - `kMat_cases`: a place of `KMat` of `query` is a non-canonical place that an element rule of a

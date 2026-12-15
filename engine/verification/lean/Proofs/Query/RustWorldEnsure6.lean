@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldEnsure5
 
-/-! Part C9a of goal 5, continued: a turn of the loop of `World::ensure`, as the generated code has
+/-! a turn of the loop of `World::ensure`, as the generated code has
 it, keeps the invariant `EnsInv` and lowers the measure, or ends with the entry finished. -/
 
 @[expose] public section

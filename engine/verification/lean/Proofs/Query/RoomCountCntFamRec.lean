@@ -2,15 +2,15 @@ module
 public import Proofs.Query.RoomLedgerFams
 public import Proofs.QueryDemandRunLoop
 
-/-! Layer 9 of the room (route B), CNT: **the families of the records of a world at the canonical
-places** (`famsRec_finRec`): RD's families invariant (`FamInv`, a field of the world ledger) gives
+/-! **The families of the records of a world at the canonical
+places** (`famsRec_finRec`): families invariant (`FamInv`, a field of the world ledger) gives
 `FamsRec` over the records of the finished places (`FinRec`) for the run's choice of representatives.
 
 A finished place `τ` at the id `i` has its canonical place decided (`WorldRep.finCanon`), at an id
 `j` whose place is the end of canonicalizing `τ` (`WorldRep.canon`, `Done`); that end is the
 canonical place of `τ` in the model (`done_canon`), so when `τ` is its own canonical place
 (`Canon w ch 0 τ τ`) it is `τ` (`canon_unique`), and `j = i` as the places of the table are distinct.
-Then `famsRec_canon` (rd-run-17) applies. -/
+Then `famsRec_canon` applies. -/
 
 @[expose] public section
 

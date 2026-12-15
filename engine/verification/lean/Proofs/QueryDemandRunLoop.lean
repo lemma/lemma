@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryDemandRun
 
-/-! The run of `World::ensure` (part B3d, items 3 and 4): a model of the table `classes` and of the
+/-! The run of `World::ensure`: a model of the table `classes` and of the
 loop of `World::canonicalize`, and what the run computes.
 
 The model follows `world.rs`:

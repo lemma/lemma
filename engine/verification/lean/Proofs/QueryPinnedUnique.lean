@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryTwo
 
-/-! L2d, part 1 (design q5, revision 3, L.1): a good place that may have no `present` source has at
+/-! A good place that may have no `present` source has at
 most one outcome, in the world of the requests that widen an accepted request (`Ctx.widening`) and
 in the world of the requests that a plan may accept (`Ctx.accepting`): `pinned_unique`.
 

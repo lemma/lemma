@@ -6,7 +6,7 @@ public import Proofs.Steps.GrowPhase
 public import Proofs.Steps.GrowCells
 public import Proofs.Steps.GrowApply
 
-/-! sl-run-16: the cells of `list` and `append` (`StepRefinesGrow.listAppend`), relative to the
+/-! The cells of `list` and `append` (`StepRefinesGrow.listAppend`), relative to the
 objects they intern: the pending thunk of each element of `list`, the elements of the lists of
 `append` (`element` interns the value and the ready thunk of a row of a table), and the objects of
 the outcome. -/

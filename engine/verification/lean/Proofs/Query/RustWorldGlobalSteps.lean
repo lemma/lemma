@@ -4,7 +4,7 @@ public import Proofs.Query.RustWorldGlobalMerge
 public import Proofs.Query.RustWorldGlobalSizes
 public import Proofs.Machine.Has
 
-/-! Part C9d of goal 5: `World::global_steps`, the steps of a global walk from the instance `k` at
+/-! `World::global_steps`, the steps of a global walk from the instance `k` at
 the path `Kp` to its children: each child made canonical (`canonical_child`), added once to the
 instances of the walk (`index`), its edge of `Globals` added once (`made`), and the canonical ids of
 the places the step reads (`canonical_ids`). -/

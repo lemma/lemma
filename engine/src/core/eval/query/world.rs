@@ -2,7 +2,7 @@
 //! every place that a query computes, for the world of the requests that widen the request
 //! (`Ctx.widening`, for `query`) or of those that a plan may accept (`Ctx.accepting`, for `must`).
 //!
-//! A record is computed for a canonical place only (design A.7, `canon.rs`): the place with the
+//! A record is computed for a canonical place only (`canon.rs`): the place with the
 //! root of each region on its path, outermost first, swapped for the first root met of its class
 //! (`OneClass`: definition, rows, and whether `AInstanceAt` reaches it). The record of another
 //! place is the record of its canonical place, swapped back (`world_rename`, `openRead_iff`: the
@@ -81,7 +81,7 @@ pub struct Reached {
     pub reads: IdSet,
 }
 
-/// The global reads of a member (`OpenRead`), over canonical places (design A.7, `openRead_iff`:
+/// The global reads of a member (`OpenRead`), over canonical places (`openRead_iff`:
 /// they are a set that the swap of two roots of one class maps onto itself). `places` are
 /// canonical place ids. A place with no root on the path of its instance stands for itself; one
 /// whose innermost root is `r` (the first root of its class) stands for the place with `r` swapped

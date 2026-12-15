@@ -5,7 +5,7 @@ public import Proofs.QueryTwoMerge
 public import Proofs.StepAgree
 public import Proofs.QuerySim
 
-/-! Part OE of goal 5, run 24b: `PinCross`, the rule of a place. An outcome of the world of the
+/-! `PinCross`, the rule of a place. An outcome of the world of the
 requests that widen an accepted request (`Ctx.widening`) is one of the world of the requests that a
 plan may accept (`Ctx.accepting`), or a value that is not rigid at a place that may have a `present`
 source there (`Cov`).

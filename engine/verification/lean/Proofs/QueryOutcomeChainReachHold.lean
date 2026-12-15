@@ -8,7 +8,7 @@ public import Proofs.QueryOwner
 public import Proofs.QueryRankWorldAnswer
 public import Proofs.QueryDemandMust
 
-/-! Part OE of goal 5, run 18: **`ReachedHoldW` holds** (`reachedHoldW`, no premise): every frame of
+/-! **`ReachedHoldW` holds** (`reachedHoldW`, no premise): every frame of
 a place that the query reaches satisfies the provenance check widened by the elements of the widening
 world (`provCheckW`), in the widening world and in the accepting world of every setup.
 
@@ -474,7 +474,7 @@ open OutcomeChain
 
 variable {w : World} {A : Annotations}
 
-/-- **`ReachedHoldW` holds** (run 18, no premise): every frame of a place that the query reaches, in
+/-- **`ReachedHoldW` holds**: every frame of a place that the query reaches, in
 the widening world or the accepting world of a setup, satisfies `provCheckW`. -/
 theorem reachedHoldW : ReachedHoldW w A :=
   fun _ h => ReachHold.holdW_of_holdI (ReachHold.reachedHoldI h)

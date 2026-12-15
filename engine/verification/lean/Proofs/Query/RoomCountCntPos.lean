@@ -6,7 +6,7 @@ public import Proofs.QueryRankStatic
 public import Proofs.Query.RoomCountMustLift
 public import Proofs.Query.RoomCountCntNodes
 
-/-! Layer 9 of the room (route B), CNT: **the occurrence at the position of a node** (`occS_pos`).
+/-! **The occurrence at the position of a node** (`occS_pos`).
 
 `occW_chain` gives, for a place tied to its frame, some entry of `occW` with its expression and
 evidence whose environments bound what it reads. A node of the bound (`Expr.occS`) and the planner's

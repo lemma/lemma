@@ -4,11 +4,11 @@ public import Proofs.Steps.GrowS1
 public import Proofs.Query.QueryAStepAdd
 public import Proofs.Query.RustSearchOneWit
 
-/-! sl-run-20, job 3: **`OtherPrem` at `project` and at `first`/`last`, discharged.**
+/-! **`OtherPrem` at `project` and at `first`/`last`, discharged.**
 
-sl-run-19 showed that `OtherPrem` could not hold at a projection or at `first`/`last` whose operand
+`OtherPrem` cannot hold at a projection or at `first`/`last` whose operand
 is not given: `ProjectRest` and `EndRest` bounded the record of the operand (and those of the member
-places) for every `R`, while `AStepEnv` constrains `R` only at the places given. sl-run-20 guards
+places) for every `R`, while `AStepEnv` constrains `R` only at the places given. The guard restricts
 those rooms and growth bounds by the conditions under which the Rust reads the records (the operand
 given: `abstract_member`, `end`; the member places given: `need_all`), and makes the rooms of the
 joins come from the cells of the heap (`repRep_size_le_cells`: a rep of the heap has at most three
@@ -259,7 +259,7 @@ theorem premG_end {w : World} {A : Annotations} {LL : Limits} {N : Nat}
     omega
 
 
-/-! ## The body operators (sl-run-21) -/
+/-! ## The body operators -/
 
 /-- A project reads its operand and at most one member. -/
 theorem project_read_tail {c : Ctx} {M : Memo} {Φ : Ir.Frame} {e : Expr} {lab ds ty rs o}
@@ -659,7 +659,7 @@ theorem otherPrem_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N :
       hroom hEw
   | _ => exact hO.elim
 
-/-- **`AbstractStepSpecG` at `drAS` with `Dx = dxOf`** (sl-run-21): from the facts of the context,
+/-- **`AbstractStepSpecG` at `drAS` with `Dx = dxOf`**: from the facts of the context,
 a plan within `roomCap`, the static premise of every reached place not an element (`StepStatic`,
 which holds the premises of `project`, `first`/`last` and `map`), and the loop of `elementwise`
 (`EwLoopPrem`). -/

@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.StepJunction
 
-/-! Package S1: the rule of `choose` (`StepRefines.choose`): the conditions are read from the last
+/-! The rule of `choose` (`StepRefines.choose`): the conditions are read from the last
 down (`Chooses`). -/
 
 @[expose] public section

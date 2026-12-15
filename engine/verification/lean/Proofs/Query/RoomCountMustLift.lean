@@ -3,8 +3,8 @@ public import Proofs.Query.RoomCountMustRows
 public import Proofs.QueryOutcomeChainSibWA
 public import Proofs.Query.RoomCountWithin
 
-/-! Layer 9 of the room (route B), G14 for `must` (lc-run-15): **the one memo of `must` and its
-lift**, the route of lc-run-14 section 3.
+/-! **The one memo of `must` and its
+lift**.
 
 The frames of the table of `must` bind, besides the binders of the accepting world (`wa`), binders
 of the answer (`EntryBind`): at positions `j + 1`, elements of lists of the widening world (`ww`).

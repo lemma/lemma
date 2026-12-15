@@ -5,7 +5,7 @@ public import Proofs.Steps.ListsOperand
 public import Proofs.Steps.PureJunction
 public import Proofs.Explains
 
-/-! Package CURSOR (part A): what a rule stepped again with the cursor of its `Need` uses. A loop
+/-! What a rule stepped again with the cursor of its `Need` uses. A loop
 whose body steps over the first elements without changing its state but the index runs from the
 cursor as from 0 (`cursor_loop_skip`). A memo whose entries extend those of another (as a prefix),
 in a heap that extends the other heap, has every outcome of the other (`cursor_memo_ext`). A place

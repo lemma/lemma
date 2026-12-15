@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryFamilyRows
 
-/-! L2d, part 4 (design q5, revision 3, L.4): at `unique` and `index`, a place read that may have a
+/-! At `unique` and `index`, a place read that may have a
 `present` source makes the place `Top` (`fam_keys_read_top`): the list (row 4), an element, or a
 member of a key. The run that reads the `present` outcome there still completes: by the memo
 (`keys_upd`) or each on its own (`keysW_upd`). -/

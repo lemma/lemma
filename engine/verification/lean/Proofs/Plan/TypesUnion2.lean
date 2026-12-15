@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesUnion
 
-/-! Package PT-T: the loop of `union_sets`. -/
+/-! The loop of `union_sets`. -/
 
 @[expose] public section
 

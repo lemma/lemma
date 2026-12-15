@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenAmountFactor
 
-/-! Package F2-C2: the invariant of the loop over the factors of an amount, and what the loop and
+/-! The invariant of the loop over the factors of an amount, and what the loop and
 the rest of the reading must give: soundness (`AmSound`) and completeness (`AmCompl`). -/
 
 @[expose] public section

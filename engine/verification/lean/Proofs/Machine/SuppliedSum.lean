@@ -3,7 +3,7 @@ public import Proofs.Machine.ShapeCost
 public import Proofs.Bound
 public import Proofs.QueryOwner
 
-/-! Package M (the machine): the places of an answer read the values that the request supplies at
+/-! The places of an answer read the values that the request supplies at
 most once for each key, so that the costs of reading them add up to at most the size of the request
 (`supSum_le`, `2^40`). A place that reads a supplied value is a `given` in the frame of its member,
 with no binder (`given_owner_of_answer`, `OccGivenRoot`), of an instance at the site of its path

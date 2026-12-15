@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldElemsBase
 
-/-! Part C9c of goal 5, run 2: the lists that `conditions`, `found_elements` and `find_elements`
+/-! The lists that `conditions`, `found_elements` and `find_elements`
 (`world.rs`) build, against `foundIn` and `foundSrc` (QueryRecord.lean).
 
 The Rust computes the conditions of `find` only up to the first that may not be `false`

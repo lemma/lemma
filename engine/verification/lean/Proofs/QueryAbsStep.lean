@@ -3,7 +3,7 @@ module
 public import Proofs.QueryDecide
 public import Proofs.Stability
 
-/-! Part B2a of proof plan q5 (design B.2, L.1, L.4): the witnesses of the abstract step and the
+/-! The witnesses of the abstract step and the
 strict fold, against the world.
 
 - `Mode`, `witnesses`: the witnesses of a rep by how a rule reads its place (`push_witnesses` of

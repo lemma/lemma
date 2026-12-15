@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.Eval
 public import Proofs.Machine.ExplainWalk
 
-/-! Package M (the machine): `explain` refines its law, and the machine meets the laws of the
+/-! `explain` refines its law, and the machine meets the laws of the
 functions when the rule of every place does (`MachineOfStep`). -/
 
 @[expose] public section

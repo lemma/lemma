@@ -5,7 +5,7 @@ public import Proofs.QueryOutcomeProgress
 public import Proofs.QueryOutcomeProgressGood
 public import Proofs.Steps.WorldSideMemo
 
-/-! Part OE of goal 5, run 13: **`TypedPrefix` from three named facts of the world**
+/-! **`TypedPrefix` from three named facts of the world**
 (`typedPrefix_of`).
 
 A read `σ` of the rule of a reached place after outcomes of the world (`ReadsAfter`) is also read

@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.ListsBTail
 public import Proofs.Steps.ListsStepGen
 
-/-! Package S3 part B: facts about `EWRule` that the rule of `filter`, `sort`, `sum` and `product`
+/-! Facts about `EWRule` that the rule of `filter`, `sort`, `sum` and `product`
 uses, and the small loops of `step_elementwise`. -/
 
 @[expose] public section

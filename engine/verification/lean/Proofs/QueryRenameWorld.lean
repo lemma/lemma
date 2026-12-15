@@ -2,7 +2,7 @@ module
 public import Proofs.QueryRenameWorldBasics
 public import Specification.Ir.QueryAbs
 
-/-! The world relations at the places of two regions, renamed (design A.7, revision 3): what a place
+/-! The world relations at the places of two regions, renamed: what a place
 of the regions may be, hold and read is what the renamed place may be, hold and read, renamed. The
 reads of `openReads` (`OpenRead`) are the one exception: they are the places on the way of a unit
 that a supplied value may name, global places that are read as they are, from the place and from the

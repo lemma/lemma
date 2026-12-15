@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.CursorElems
 
-/-! Package CURSOR (part B): the rule of `filter`, `sort`, `sum` and `product` stepped with the cursor
+/-! The rule of `filter`, `sort`, `sum` and `product` stepped with the cursor
 of its `Need`, in a heap and a memo that extend those of the `Need`, gives what it gives with the
 cursor 0. -/
 

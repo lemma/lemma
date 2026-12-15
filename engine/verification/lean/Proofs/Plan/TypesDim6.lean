@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.TypesDim4
 public import Proofs.Plan.TypesDim5
 
-/-! Package PT-T: the invariant of the loop of `dim_combine` after a step. -/
+/-! The invariant of the loop of `dim_combine` after a step. -/
 
 @[expose] public section
 

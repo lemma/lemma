@@ -521,6 +521,7 @@ impl Data {
     }
 }
 
+/// Build ordered input data from named entries, for example `data! { "income": 75000 }`.
 #[macro_export]
 macro_rules! data {
     () => { $crate::Data::new() };

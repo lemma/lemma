@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustLists1Junction
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 2, item 1: `junction` of `astep/lists.rs` at the
+/-! Item 1: `junction` of `astep/lists.rs` at the
 rules that call it, composed with the abstract step.
 
 - `jscan_read_iff`, `jscan_run_iff`: the places below `junctionReads` of the places looked at are the

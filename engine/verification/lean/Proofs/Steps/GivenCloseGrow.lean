@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenPathRead
 public import Proofs.Steps.GivenAmountBase
 
-/-! Package R6: the growth of the heap by `classify` (none) and by `path_read` (at most three cells
+/-! The growth of the heap by `classify` (none) and by `path_read` (at most three cells
 for each part of the key and three more, the cells staying small). -/
 
 @[expose] public section

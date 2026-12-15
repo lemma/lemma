@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresOk4
 
-/-! Package PM-D: `linked` is `Program.Linked`. -/
+/-! `linked` is `Program.Linked`. -/
 
 @[expose] public section
 

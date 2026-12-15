@@ -3,7 +3,7 @@ public import Proofs.QueryTwoFind
 public import Proofs.QueryTwoMerge
 public import Proofs.QueryTwoPin
 
-/-! Part F1 of the finite world (`sim_plan.md` section F), two outcomes (`two_outcomes`): a good place
+/-! Two outcomes (`two_outcomes`): a good place
 of the widening world that may have two different outcomes may have a `present` source, for every
 set `Ch` of places that may change.
 

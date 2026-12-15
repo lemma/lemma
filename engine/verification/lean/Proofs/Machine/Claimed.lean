@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.SweepPlace
 
-/-! Package M (the machine): every entry of the answer is for a place of a kind, or read by a later
+/-! Every entry of the answer is for a place of a kind, or read by a later
 one (the last conjunct of `EvalLaw` and of `SweepLaw`), kept by the runs from a place. -/
 
 @[expose] public section

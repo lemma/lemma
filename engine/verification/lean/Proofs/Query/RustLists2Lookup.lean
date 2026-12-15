@@ -4,8 +4,8 @@ public import Proofs.Query.RustLists2ErrRead
 public import Proofs.Query.RustLists2LookCopy
 public import Proofs.Query.RustAStepKeyed
 
-/-! Part C8 of goal 5 (proof plan 2.5), run 2: **`lookup`** of `astep/lists.rs`, the post
-`LookupPost` (RustAStepKeyed.lean, part C7c) of `abstract_step` at a `lookup`; run 3: the `Top`
+/-! **`lookup`** of `astep/lists.rs`, the post
+`LookupPost` (RustAStepKeyed.lean) of `abstract_step` at a `lookup`; the `Top`
 table too.
 
 The table place or a key place not given is the error (no place added to `more`). Then:
@@ -68,7 +68,7 @@ def LookGate (w : World) (gv : List Place) (R : Place → ARec) (Φ : Ir.Frame) 
     (m = (lookupKeys ks).1.length ∨
       ∃ σ ∈ ((lookupKeys ks).1.map fun e => (⟨Φ, e⟩ : Place)).take m, ∀ x, ¬ MayOut w σ x)
 
-/-- sl-run-9, determinism: **what `lookup` looked up when it ends `Ok`**: the table place given and,
+/-- Determinism: **what `lookup` looked up when it ends `Ok`**: the table place given and,
 when it may have an outcome, the distinct key places as `reps_in_order` looks them up. The search of
 `lookup` misses no place (`lookup_no_miss`, `lookup_no_miss_all`). -/
 def LookupDone (gv : List Place) (R : Place → ARec) (Φ : Ir.Frame) (t : Expr) (ks : List Expr) :

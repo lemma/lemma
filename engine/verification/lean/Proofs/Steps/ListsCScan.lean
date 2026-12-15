@@ -2,7 +2,7 @@ module
 public import Proofs.Defined
 public import Proofs.Determinism
 
-/-! Package S3 (part C): `find`, `any` and `all` read the conditions of the elements of a list in
+/-! `find`, `any` and `all` read the conditions of the elements of a list in
 order, from the first, up to the first that decides. `findScan` and `quantScan` are that reading as
 a function of the memo: the places read and the outcome, or the first place that the memo has no
 outcome of (`need`), or the point where the rule has no rule (`stuck`: a condition that is a value

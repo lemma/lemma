@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.QueryAbs
 
-/-! Layer 9 of the room (route B), CNT: **the places whose records' families `compute` adds to the
+/-! **The places whose records' families `compute` adds to the
 families of a record** (`FamStep`), and the families of a relation of records (`FamsAt`).
 
 The Rust (`World::compute`, world.rs) gives the record of a place its own place when its rep is

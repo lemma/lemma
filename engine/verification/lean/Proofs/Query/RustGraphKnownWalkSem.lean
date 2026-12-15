@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustGraphKnownSplit
 
-/-! Part C6b of goal 5: the keys that the runs of the site walk (`graph::site_walk`) spell. The walk
+/-! The keys that the runs of the site walk (`graph::site_walk`) spell. The walk
 gives a node to each (definition, rows) it meets (`Mk`) and to each label of a list of rows of such
 a node (`Nk`, the node after the label); from the node of `(d, r)` it gives, for every edge of `d`
 into a definition that leads to the units (`Ed`): an application to the node of `(f, r)`; a label to

@@ -1,8 +1,7 @@
 module
 public import Proofs.Query.RoomCountSupKeys
 
-/-! Layer 9 of the room (route B): **the field `sup` of `PlaceCounts`, `KSup ≤ 3 * Rreq`**
-(lc-run-6, job 4).
+/-! **The field `sup` of `PlaceCounts`, `KSup ≤ 3 * Rreq`**.
 
 Per factor `f` the request names (at most `factors`, `reqFactors_le`), the places on the reads of
 its unit are one per key (`SupPlace`, `RoomCountSupKeys`). The keys of the instances the walk

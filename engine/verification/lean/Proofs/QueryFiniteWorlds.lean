@@ -4,7 +4,7 @@ public import Proofs.QueryFiniteReads
 public import Proofs.QueryFiniteChain
 public import Proofs.QueryFinitePatternReach
 
-/-! Part Fin, assembled: in the world of the requests that widen an accepted request, and in the
+/-! Assembled: in the world of the requests that widen an accepted request, and in the
 world of the requests that a plan may accept, a place of an answer reaches finitely many places,
 and each of them has finitely many instances, elements and lists; the keys of the `given`s it
 reaches are finitely many; and the reach and `known` of the place are finitely many patterns of

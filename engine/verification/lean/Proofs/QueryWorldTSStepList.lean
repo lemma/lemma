@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryWorldTSParts
 
-/-! Part TS of the finite world (`sim_plan.md` section F): the rules of `and`, `or`, `choose` and
+/-! The rules of `and`, `or`, `choose` and
 `append` (`Fam.logic`), of `map`, `filter` and `sort` (`Fam.iter`), and of `sum` and `product`
 (`Fam.fold`) read well-typed places and give values that are not rigid only of the types of their
 expressions. -/

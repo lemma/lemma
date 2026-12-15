@@ -4,7 +4,7 @@ public import Aeneas.Std.Core.Core
 public import Aeneas.Std.Primitives
 
 /-! `BuiltinClone` of Aeneas has no exposed body: its `clone` is `ok`, stated here once for the
-`module` files of `Proofs.Plan.Measures*` (package PM-A). -/
+`module` files of `Proofs.Plan.Measures*`. -/
 
 @[expose] public section
 

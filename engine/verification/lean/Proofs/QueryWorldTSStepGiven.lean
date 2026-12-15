@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryWorldTSParts
 
-/-! Part TS of the finite world (`sim_plan.md` section F): the rules of `given`, of a unit and of the
+/-! The rules of `given`, of a unit and of the
 primitives (`prim`, `range`, `lower`, `upper`, `member`) read well-typed places, and a value they give
 that is not rigid has every type of the place: a `given` gives what its argument, the request or its
 fallback gives; the others give only rigid values. -/

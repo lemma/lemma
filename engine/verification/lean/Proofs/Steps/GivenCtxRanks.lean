@@ -4,7 +4,7 @@ public import Proofs.Steps.GivenSpecs
 public import Proofs.Steps.GivenContext
 
 /-! The tables and the ranks of `engine/src/core/eval/context.rs` (`size_row`, `unit_rank`,
-`member_rank`) against `Definition.size` and the annotations of the evidence (package F2-A). -/
+`member_rank`) against `Definition.size` and the annotations of the evidence. -/
 
 @[expose] public section
 

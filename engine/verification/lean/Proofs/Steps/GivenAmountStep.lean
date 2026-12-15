@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenAmountLoopEq
 
-/-! Package F2-C2: one step of the loop over the factors of an amount: the invariant is kept
+/-! One step of the loop over the factors of an amount: the invariant is kept
 (soundness), and the step ends or goes on as the reading of an extension of the memo says
 (completeness). -/
 

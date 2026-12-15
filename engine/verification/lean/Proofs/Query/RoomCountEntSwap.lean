@@ -2,8 +2,8 @@ module
 public import Proofs.Query.RoomCountEntKind
 public import Proofs.Query.RoomCountLegitEns
 
-/-! Layer 9 of the room (route B), lc-run-24, job 1 step 3: **the canonical swap keeps the kind of a
-place** (lc-run-23, (P3)).
+/-! **The canonical swap keeps the kind of a
+place** ((P3)).
 
 A swap of a root `R` for a root `R'` of its class (`next`, `rP (swapK R R')`) renames keys only:
 the instance of a member, size or application place keeps its definition, so the renamed place is

@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustCloseBaseL
 public import Proofs.Query.RoomLedgerWalkAllocation
 
-/-! The room of the walks, route B (rw-run-8, job 1): **the keys `Machine::route` interns at a node
+/-! **The keys `Machine::route` interns at a node
 whose root is the empty key** (`base_len = 0`, `b = 0`) are held by the heap.
 
 `route` (machine.rs 203) interns `path_of(segs[base_len..len])`, the part of the path of the read

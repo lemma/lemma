@@ -3,7 +3,7 @@ public import Proofs.Query.RoomCountCntRest
 public import Proofs.Room.O1Frames
 public import Proofs.Query.RoomCountSupRecs
 
-/-! Layer 9 of the room (route B), CNT for `query`: **the weighted G14**. The weights of a finite set
+/-! **The weighted G14**. The weights of a finite set
 of canonical places of the table of `query` sum to at most the sum over the planner's occurrences
 (`Room.occs`) of any weight `Wt` per occurrence, when the weights of the places that lift into each
 node of the bound sum to at most `Wt` of the occurrence of that node (`canon_weight_widening`).
@@ -295,7 +295,7 @@ theorem places_fit_widening (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A 
 
 /-- The families of the record of the size of a unit are the place or its row (the Rust: the place,
 when its rep is `Top`; `compute` adds no family of another record, as a size recalls no element
-source). RD's `FamSrc` at a size place, where `srcs` is empty (`aCompute_families_sizeOf`), for
+source). `FamSrc` at a size place, where `srcs` is empty (`aCompute_families_sizeOf`), for
 every record of the run; `SizeFams` is its case on the reads of a supplied amount. The count no
 longer needs it: the far places (`RestOf`) hold no family of the record of the canonical place
 itself, and the families of the records are `FamsRec`. -/

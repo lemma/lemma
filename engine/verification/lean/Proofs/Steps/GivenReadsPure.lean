@@ -5,7 +5,7 @@ public import Proofs.Steps.PureIntern
 public import Proofs.Steps.GivenSpecs
 public import Proofs.Math.LinkExact
 
-/-! Package F2-C3: `range_out` with the growth of the heap (`GvRangeOut`), `fits` for a number of
+/-! `range_out` with the growth of the heap (`GvRangeOut`), `fits` for a number of
 a request (`GvFits`, `gvFitsWf_proof`) and `strict` for the readings of a supplied value, whose
 environment (`GvPure`) has no room for the heap. -/
 

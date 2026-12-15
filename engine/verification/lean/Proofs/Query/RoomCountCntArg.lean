@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountCntMc
 public import Proofs.Query.RoomCountKeys
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 13: **the counts of the arguments**
+/-! **The counts of the arguments**
 (`argSound`) and **the counts of every occurrence** (`cnt_sound`).
 
 `occE` lists every occurrence of a root with the environment of its counts: the operands of the

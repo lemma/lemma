@@ -27,6 +27,15 @@ exact values and violations, and request explanations or dependencies without a 
 lemma-engine = { version = "0.12", default-features = false, features = ["runtime"] }
 ```
 
+To run the paired examples from the engine directory, create the artifact first.
+
+```bash
+cargo run --example compile_tax -- tax.artifact
+cargo run --no-default-features --features runtime --example run_tax -- tax.artifact
+```
+
+The low-level `compile` function accepts one source document and a `Selection` whose instant is measured in UTC microseconds from 0001-01-01. The [runtime guide](documentation/runtime.md) describes admission and execution.
+
 Keep compilation and deployment in separate builds. Cargo combines features requested
 by dependencies in one build. The runtime excludes source lowering when no dependency
 enables `compiler`.
@@ -38,9 +47,11 @@ For direct access to planning and evaluation, see [core_tax](examples/core_tax.r
 lemma-engine = { version = "0.12", default-features = false, features = ["core"] }
 ```
 
-## Compiling a calculation
+## Load and select a specification
 
-[lemma-engine](src/lib.rs) turns one source document into an unprepared [runtime artifact](src/runtime/mod.rs). The caller chooses the repository, root name and selection instant. Each unpinned import inherits that instant. A literal pin sets it for the imported subtree. The instant is measured in UTC microseconds from 0001-01-01. It is private to selection.
+Load one or more documents with `Engine::load`. Use `Engine::validate` to check every root at every selection boundary, or `Engine::plan` to prepare a particular root. Pass a name or a `(repository, name)` pair and a selection date. Unpinned imports inherit that date. A literal pin selects the imported subtree at its own date. A calculation that uses `std.now` receives it as data.
+
+Save this document as `return.lemma` beside `main.rs`.
 
 ```lemma
 spec tax
@@ -74,17 +85,20 @@ Pass the source above to `load`. Select the spec at an explicit date. A prepared
 ```rust
 use lemma_engine::{data, Engine};
 
-let mut engine = Engine::new();
-engine.load(source)?;
-let plan = engine.plan("annual_return", "2026-01-01")?;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut engine = Engine::new();
+    engine.load(("return.lemma", include_str!("return.lemma")))?;
+    let plan = engine.plan("annual_return", "2026-01-01")?;
 
-let answer = plan.evaluate(data! { "local_tax.income": 100 })?;
-assert_eq!(answer["result"], 64);
-assert_eq!(answer["result"].format(), Some("64"));
-let explanation = answer["result"].explain();
+    let answer = plan.evaluate(data! { "local_tax.income": 100 })?;
+    assert_eq!(answer["result"], 64);
+    assert_eq!(answer["result"].format(), Some("64"));
+    assert!(!answer["result"].explain().steps().is_empty());
 
-let incomplete = plan.evaluate(data! {})?;
-assert!(incomplete["result"].needed().contains("local_tax.income"));
+    let incomplete = plan.evaluate(data! {})?;
+    assert!(incomplete["result"].needed().contains("local_tax.income"));
+    Ok(())
+}
 ```
 
 Use `outcome.value()` for the typed value. For a scalar or range, `outcome.format()` produces text on first use and caches it. Finite decimals retain every digit. Repeating fractions round to 28 decimal places for display. Amounts use the requested unit where available. When arithmetic produces a new dimension, the formatter uses the first declared unit of a uniquely identified measure, preferring local declarations. Formatting returns `None` for violations, structured collections, instances and amounts without a usable display unit. Formatting leaves the value and its dependencies unchanged.
@@ -164,7 +178,7 @@ A datum with minimum, maximum, decimal, text length or option constraints keeps 
 
 Use `compile_history` to calculate the history of one numeric rule over a finite interval. The selection instant is the inclusive start and `end` is exclusive. Declare shared input names explicitly in `History::shared`. An unshared input belongs to a particular period. Its application segment is the selected name followed by `@` and the period start in UTC microseconds. A July payment keeps the same key if March becomes relevant.
 
-The compiled root exposes `periods` and `total`. Each row contains `start` and `end` in microseconds, the date range `period`, the selected instance `version` and the number, ratio or measured contribution `amount`. Use `Answer::row_field` for one-based access. The total is the sum of the contributions. A rules-only consumer selected with `History::consumer` can apply its own calculation, for instance `periods -> sum (amount * ((upper(period) - lower(period)) / 1 day))`.
+The compiled root exposes `periods` and `total`. Each row contains `start` and `end` in microseconds, the date range `period`, the selected instance `version` and the number, ratio or measured contribution `amount`. Use `answer.get("periods.1.amount")` for the first contribution. The total is the sum of the contributions. A rules-only consumer selected with `History::consumer` can apply its own calculation, for instance `periods -> sum (amount * ((upper(period) - lower(period)) / 1 day))`.
 
 Use `compile_histories` with additional `HistoryOutput` declarations to read several rules of the same calculation in one plan. Give each list and total a unique name. A consumer can combine the totals while each list keeps its own boundaries. For instance, an annual fee can have one period while tax has three. Inside a period calculation, `version.annual_rate` reads the selected rate when the list requests `annual_rate`. Request a separate history for a rule with different dependencies.
 
@@ -286,13 +300,13 @@ Date arithmetic uses UTC. Adding a month or year keeps the time of day and clamp
 
 ## Supported scope
 
-The compiler takes one source document. It handles scalar numbers, ratios, text, booleans, dates, times, measures, numeric, ratio, time and date ranges, arithmetic, explicit rounding, mathematical functions, comparisons, conditions, local and qualified imports, nested bindings and projections. Inherited input checks run before local checks. Range checks can constrain the endpoints and the span separately.
+The compiler handles scalar numbers, ratios, text, booleans, dates, times, measures, numeric, ratio, time and date ranges, arithmetic, explicit rounding, mathematical functions, comparisons, conditions, local and qualified imports, nested bindings and projections. Inherited input checks run before local checks. Range checks can constrain the endpoints and the span separately.
 
 A configured row can bind a nested member and still request its siblings independently. A row can select a nested spec from a local date. A selectable spec can declare a request list. A configured child can compute its binding from a shared parent value and an open row value. Lists using the same selectable template can have different keys. Key fields must stay open. A selectable row can add or drop inputs and nested imports. Each version applies its own defaults and constraints. A referenced member must resolve in every reachable version. Common nested imports must agree on which paths are bound. Nested imports inside the selectable input tree must have fixed or inherited selection. Nested lists can use scalar defaults, keyed child rows, and configured children that read their own parent’s fields. Written child rows must agree on positions and bindings across versions. A request can replace one parent’s children independently. Recursive configured row layouts and dynamic pins on child templates inside a selectable row are unsupported.
 
 History accepts explicitly shared scalar inputs. Each requested contribution must be summable. Row conditions are evaluated in the selected row. If missing data prevents the calculation from determining which version it consulted, period discovery can remain unresolved. When the request replaces a scalar or list default, changes read only by the default do not split the period, even if the supplied and default values agree. A list prefix depends only on the items that the calculation actually reads. A history starting before the first version returns `VERSIONS_DO_NOT_COVER` with the requested start. Written spec rows can bind changing values independently. History is available through the compiler functions above.
 
-The [frontend plan](documentation/FRONTEND.md) describes the language work. The [Core proof](verification/VERIFIED.md) applies to admitted IR. The source translation and artifact codec are tested separately.
+The [compiler contracts](documentation/FRONTEND.md) describe selection, data paths and outcomes. The [Core proof](https://github.com/lemma/lemma/blob/main/engine/verification/VERIFIED.md) applies to admitted IR. The source translation and artifact codec are tested separately.
 
 ## Measuring performance
 

@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenShapeInv
 public import Proofs.Steps.GivenMemo
 
-/-! Package F2-B: the test of an amount in `shape_leaf`. -/
+/-! The test of an amount in `shape_leaf`. -/
 
 @[expose] public section
 

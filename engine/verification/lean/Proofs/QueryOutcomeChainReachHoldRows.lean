@@ -2,7 +2,7 @@ module
 
 public import Proofs.QueryOutcomeChainReachHoldCex
 
-/-! Part OE of goal 5, run 17: **`provCheck` widened by the rows of a request is still not kept by the
+/-! **`provCheck` widened by the rows of a request is still not kept by the
 reached places of the accepting world** (Lean-checked counterexample).
 
 The Rust steps the entry places as given in the accepting world (`must` in `mod.rs` calls

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountMustRoomL
 
-/-! Layer 9 of the room (route B), lc-run-22: **the places of the stack of `must` are canonical
+/-! **The places of the stack of `must` are canonical
 places of the table of `must`**, for the class choice of one run (`firstMet` of its table).
 
 `MDc` (RustMustEntry) takes the places `Done` from a place `AskedMust` under any table of

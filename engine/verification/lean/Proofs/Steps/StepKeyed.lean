@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.StepKeyedRule
 
-/-! Package K2: `StepRefines.keyed`, the rule of `unique` and `index` (`step_keyed` of
+/-! `StepRefines.keyed`, the rule of `unique` and `index` (`step_keyed` of
 `engine/src/core/eval/steps_lists.rs`). -/
 
 @[expose] public section

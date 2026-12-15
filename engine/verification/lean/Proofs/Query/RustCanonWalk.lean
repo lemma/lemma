@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustCanonBuild
 import all Aeneas.Data.List.List
 
-/-! Part RN of goal 5, the walks of `Renamer::cell` and `all_below` of
+/-! The walks of `Renamer::cell` and `all_below` of
 `engine/src/core/eval/query/canon.rs`: the cells a cell holds, one at a time (`kid_count`, `kid_at`), and
 the path of a walk in depth.
 

@@ -6,7 +6,7 @@ public import Proofs.Machine.BytesStacks
 public import Proofs.Bytes.Reads
 public import Proofs.Machine.BytesStep
 
-/-! Package M (the machine): the heap of `explain`, in bytes.
+/-! The heap of `explain`, in bytes.
 
 `explain` steps the rule of every entry it reaches once more, in the heap that `total` returned
 (`explain_place_spec`: at most `explCost` cells for each entry). Its cost is at most

@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustLists1EndSets
 public import Proofs.Query.RustLists1EwAbs
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 6: the abstract side of `body_operator` of
+/-! The abstract side of `body_operator` of
 `astep/lists.rs` over a list place that is not `Top`.
 
 - `ListBody`: the operators of `over_list` (`filter`, `sort`, `sum`, `product`, `find`, `any`,

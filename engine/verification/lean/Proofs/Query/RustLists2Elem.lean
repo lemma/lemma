@@ -5,7 +5,7 @@ public import Proofs.Query.RustLists1Elem
 public import Proofs.Query.RustRecord
 public import Proofs.Machine.History
 
-/-! Part C8 of goal 5, run 5: **`element_keys`** of `astep/lists.rs`, one element of the list of
+/-! **`element_keys`** of `astep/lists.rs`, one element of the list of
 `unique` or `index`.
 
 - `KR.addAll`: `choice_of` over the instance values of an element, in order (`choices_loop_spec`,

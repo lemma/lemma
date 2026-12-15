@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresWide2
 
-/-! Package PM-B: the pure facts about sorted lists of measures and exponents that the merge loop
+/-! The pure facts about sorted lists of measures and exponents that the merge loop
 `wide_dim_axpy` (`engine/src/core/plan/measures.rs`) needs. -/
 
 @[expose] public section

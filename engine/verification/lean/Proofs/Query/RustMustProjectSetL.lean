@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustMustProjectL
 public import Proofs.Query.RustMustProjectSet
 
-/-! Route B, layer 6 (rd-run-19): **`Musts::project_set` in the ledger** (`project_set_specL`); the frames of the member places of the instances the operand may be are objects of the universe (`hU`); the places wanted added are at most `nd` of the projection (rd-run-23): the instances the operand may give. -/
+/-! **`Musts::project_set` in the ledger** (`project_set_specL`); the frames of the member places of the instances the operand may be are objects of the universe (`hU`); the places wanted added are at most `nd` of the projection: the instances the operand may give. -/
 
 @[expose] public section
 

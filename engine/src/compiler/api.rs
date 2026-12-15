@@ -19,6 +19,7 @@ use crate::compiler::{lower, parsing, resolve, Error, ResourceLimits, Selection}
 use crate::runtime::{plan::reports::Limits, ExecutionPlan, Span};
 use std::{collections::BTreeMap, sync::Arc};
 
+/// Source text with an optional label for diagnostics. Pass the text or a `(label, text)` pair.
 pub struct Document<'a> {
     label: Option<&'a str>,
     source: &'a str,
@@ -48,6 +49,7 @@ impl<'a> From<(&'a str, &'a str)> for Document<'a> {
     }
 }
 
+/// The instant used to select declarations. A calculation that reads `std.now` receives it as data.
 pub enum Effective<'a> {
     Literal(&'a str),
     Instant(chrono::DateTime<chrono::Utc>),
@@ -71,6 +73,7 @@ impl<T: chrono::TimeZone> From<chrono::DateTime<T>> for Effective<'_> {
     }
 }
 
+/// A specification name, optionally qualified by repository.
 pub struct SpecName<'a> {
     repository: Option<&'a str>,
     name: &'a str,
@@ -110,6 +113,20 @@ type Family = (Option<String>, String);
 type Catalog = BTreeMap<Family, BTreeMap<Option<u64>, Arc<Spec>>>;
 
 #[derive(Clone, Default)]
+/// A catalog of source declarations. Load documents in any order, then
+/// select a root with [`Engine::plan`]. Use [`Engine::validate`] to check the entire catalog.
+///
+/// ```
+/// use lemma_engine::{data, Engine};
+///
+/// let mut engine = Engine::new();
+/// engine.load("spec tax\ndata income: number\nrule net: income * 80%")?;
+/// let plan = engine.plan("tax", "2026-01-01")?;
+/// assert_eq!(plan.evaluate(data! { "income": 100 })?["net"], 80);
+/// let incomplete = plan.evaluate(data! {})?;
+/// assert!(incomplete["net"].needed().contains("income"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct Engine {
     specs: Arc<Catalog>,
     documents: usize,
@@ -461,6 +478,7 @@ impl Engine {
         })
     }
 
+    /// Plan and evaluate one request. For repeated evaluations, reuse [`Engine::plan`].
     pub fn evaluate<'a, 'b>(
         &self,
         spec: impl Into<SpecName<'a>>,
@@ -515,6 +533,7 @@ impl AnswerFormats {
     }
 }
 
+/// A validated selection with fixed imports. Reuse it across independent [`Plan::evaluate`] calls.
 pub struct Plan {
     catalog: Engine,
     sized: std::sync::Mutex<Option<Arc<ExecutionPlan>>>,

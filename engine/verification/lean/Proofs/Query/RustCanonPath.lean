@@ -2,9 +2,9 @@ module
 public import Proofs.Encode.IntakePaths2
 public import Proofs.QueryDemandDefs
 
-/-! Part C4 of goal 5, the keys of `engine/src/core/eval/query/canon.rs`: `same_seg`, `starts_with`,
+/-! The keys of `engine/src/core/eval/query/canon.rs`: `same_seg`, `starts_with`,
 `path_of`, `first_root`, `innermost_root`, `has_zero`, `zero_to_one` and `swap_path` return `ok`
-and refine the Lean of the keys (proof plan 2.4): equality of parts, `<+:`, the cell of a key
+and refine the Lean of the keys: equality of parts, `<+:`, the cell of a key
 (`PathRep`), the first root longer than a length (`Demand.FirstRoot`), the innermost root
 (`Demand.RootAt`), the position `0`, the key with every position `0` made `1`, and the swap of two
 roots (`Ren.swapK`). The room is a bound on the number of cells (`Usize.max`). -/

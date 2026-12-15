@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.ListsBRun2
 public import Proofs.Steps.ListsBSide
 
-/-! Package S3 part B: `StepRefines.filter`, `StepRefines.sort` and `StepRefines.sumProduct`. -/
+/-! `StepRefines.filter`, `StepRefines.sort` and `StepRefines.sumProduct`. -/
 
 @[expose] public section
 

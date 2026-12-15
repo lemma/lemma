@@ -20,13 +20,13 @@ public import Proofs.Query.RustCloseClosed
 public import Proofs.Query.RustCloseTab
 public import Proofs.Query.RoomLedgerWorld
 
-/-! Part C10a of goal 5, run 1: **the run model `QueryRun`** (proof plan section 6, RO1), defined
+/-! **The run model `QueryRun`**, defined
 from the state that `close` keeps, not as a parallel model. A run of `query` (`close` over the
 widening world) or of `must` (the accepting world) is a sequence of states of the world of the Rust,
 its heap and the Lean data that stand for them: the places of the table `ps`, the roots met `T`
 (a table of the run `G`: `QRun` for `query`, `MRun` for `must`), and, for `close`, the machine with
 the Lean closure `a` built so far. Every field is a premise or a post of a proven spec (`EnsureAt`,
-`global_reads_spec`, `meet_spec`, `class_node_spec`, `node_of_specL`, `machRep_edge`, run 2:
+`global_reads_spec`, `meet_spec`, `class_node_spec`, `node_of_specL`, `machRep_edge`
 `canonical_of_specC`, `route_specL`, `record_specC`), so a state of the run is exactly a state that
 those specs carry from one call to the next. -/
 

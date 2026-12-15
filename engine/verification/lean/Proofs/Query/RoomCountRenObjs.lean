@@ -3,7 +3,7 @@ public import Proofs.Query.RoomCountRenCount
 public import Proofs.Query.RustCanonBelow
 public import Proofs.Query.RoomLedgerWorld
 
-/-! Layer 9 of the room (route B), REN (lc-run-18): **the objects a swap renames, as sub-objects of
+/-! **The objects a swap renames, as sub-objects of
 the model**, and the premise `hOb` of `memoU_card_le_Hren` from two counts of them.
 
 `Renamer::cell` (canon.rs) walks every cell that the cell it renames reaches through `kids`

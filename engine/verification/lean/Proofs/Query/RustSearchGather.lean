@@ -4,7 +4,7 @@ public import Proofs.Query.RustSearchWit
 public import Proofs.Query.RustPlaceTable
 public import Proofs.Query.RustWorldDemand
 
-/-! Part C7a of goal 5 (proof plan 2.5): the places and sets of `astep.rs` that the search reads and
+/-! The places and sets of `astep.rs` that the search reads and
 gathers.
 
 - `SeenRep v t ps`: a vector of places, each once, with a table that finds each by its ids: the reads

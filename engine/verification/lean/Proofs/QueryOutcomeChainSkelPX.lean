@@ -3,7 +3,7 @@ module
 public import Proofs.QueryOutcomeChainSkel
 public import Proofs.QueryOutcomeChainF2SelfCex
 
-/-! Part OE of goal 5, run 25: the chain of run 24a's counterexample to (F2) (`PX`,
+/-! The chain of counterexample to (F2) (`PX`,
 `QueryOutcomeChainF2SelfCex`) is told apart by skeleton slots, so it satisfies `ChainSkel`'s
 condition and `ChainSibling`'s, where it fails (F2). -/
 

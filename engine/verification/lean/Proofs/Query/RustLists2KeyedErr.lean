@@ -5,7 +5,7 @@ public import Proofs.Query.RustLists1ErrRead
 public import Proofs.ProgressKeyed
 public import Proofs.Fails
 
-/-! Part C8 of goal 5, run 8: **`keyedErrPost_holds`**, the premise `KeyedErrPost` of
+/-! **`keyedErrPost_holds`**, the premise `KeyedErrPost` of
 `astep_keyed_spec` (C7c): an error of `keyed` is `AStepErrPost`. The place of the error is read by a
 step of `unique` or `index` (`Step.uniqueNone`/`indexNone` when the list place is not given;
 `Step.unique`/`Step.index` over all the elements of the pinned list otherwise) under a memo of the

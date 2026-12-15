@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresOk5
 
-/-! Package PM-D: `made_of_itself` is `Relation.TransGen P.MadeOf i i`. -/
+/-! `made_of_itself` is `Relation.TransGen P.MadeOf i i`. -/
 
 @[expose] public section
 

@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenShapeDim
 public import Proofs.Steps.GivenContext
 
-/-! Package F2-B: `measure_exponents` and `units_ok`, the loops over the factors of an amount. -/
+/-! `measure_exponents` and `units_ok`, the loops over the factors of an amount. -/
 
 @[expose] public section
 

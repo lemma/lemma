@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustLists1EwAbs
 
-/-! Part C7a of goal 5 (`SearchTotal` with fixed entries): the search of `elementwise`
+/-! The search of `elementwise`
 (`astep/lists.rs`), in the mode `values` at the place of the operator (`filter`, `sort`, `sum`,
 `product`: `EwX`) with the one fixed entry of its list (`ewF`), has a step at every node of its tree.
 

@@ -3,12 +3,11 @@ public import Proofs.Query.RecallChain
 public import Proofs.Query.RustWorldRulesBodyRule
 public import Proofs.Steps.ListsWf
 
-/-! The room of `compute`, route B, layer 4 (rd-run-9, rd-run-10): the cells a run makes.
+/-! The room of `compute`: the cells a run makes.
 
 A run of `compute` at a place `π` interns cells of three kinds: the cells of the abstract step and of
 the rules at `π`, the cells of the renamer (`recall` materializes a decided place; counted by its
-memo), and the places of the table (`World::id`). The ledger charges the first kind by count
-(option A of sl-run-2, decided 2026-12-10): a run opens at `π` (`ledger_open`, at most `U.mult π`
+memo), and the places of the table (`World::id`). The ledger charges the first kind by count: a run opens at `π` (`ledger_open`, at most `U.mult π`
 runs at `π`) and every cell it makes is charged to it (`ledger_bump`, `wl_bump`), at most `U.dr π`.
 
 This file gives that bookkeeping, the leaves that intern one object with the count of their new

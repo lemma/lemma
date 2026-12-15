@@ -3,11 +3,11 @@ module
 public import Proofs.Query.RustAStepSpec
 public import Proofs.QueryRecordElems
 
-/-! Part C8 of goal 5: **the `Top` cases of `AStepSets`**.
+/-! **The `Top` cases of `AStepSets`**.
 
-`AStepSets` (RustAStepSpec.lean, part C7c) has a case for a pick from a list place that may still
-change for `first`/`last` (`TopPick`), for `lookup` (`TopLookup`, run 3) and for `unique`/`index`
-(`TopKeys`, run 4). The Rust (`astep/lists.rs`) gives:
+`AStepSets` (RustAStepSpec.lean) has a case for a pick from a list place that may still
+change for `first`/`last` (`TopPick`), for `lookup` (`TopLookup`) and for `unique`/`index`
+(`TopKeys`). The Rust (`astep/lists.rs`) gives:
 
 - `lookup` over a table rep that is `Top`: the rep `top_rep()` (`topR`); the case `TopLookup`.
   `topR_inst`: outside `TopPick` and `TopLookup`, when a run of `AStep` at the place gives an

@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.StepTop
 
-/-! Package M (the machine): one round of the loop of `run_place`. -/
+/-! One round of the loop of `run_place`. -/
 
 @[expose] public section
 

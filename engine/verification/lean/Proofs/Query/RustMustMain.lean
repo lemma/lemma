@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustMustBody
 
-/-! Part C10b of goal 5, run 2: **`must` of the machine** (`must`, `machine.rs`). The loop ends with
+/-! **`must` of the machine** (`must`, `machine.rs`). The loop ends with
 the entry id holding its set (`must_loop_spec`); `Musts::get` of the place then gives the set of its
 canonical place, never its `Err` (that place is the entry's: `done_unique`, `Nodup` of the table),
 and so `mustSet` of the place (`must_specL`). `mustKeys_of_kSet`: the keys returned spell the set. -/

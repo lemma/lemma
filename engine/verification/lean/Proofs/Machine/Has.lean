@@ -4,7 +4,7 @@ public import Proofs.Machine.Reps
 public import Proofs.Table.Insert
 public import Proofs.Bytes.TableSlots
 
-/-! Package M (the machine): the tables of keys of the sweep (`engine/src/core/eval/machine.rs`): a
+/-! The tables of keys of the sweep (`engine/src/core/eval/machine.rs`): a
 `KeyTable` that holds the keys of a list of places or of ids, each once, in the order they were
 added (`TableHolds`); `KeyTable::insert` adds a key that it does not hold (`tableHolds_insert`),
 and `PlaceSet::add` adds a place that it does not have (`placeSet_add_spec`). -/

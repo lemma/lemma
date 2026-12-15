@@ -4,7 +4,7 @@ public import Proofs.QueryWorldTSStepGiven
 public import Proofs.QueryWorldTSStepKeyed
 public import Proofs.QueryWorldTSPos
 
-/-! Part TS of the finite world (`sim_plan.md` section F): world type soundness. In the world of every
+/-! World type soundness. In the world of every
 `Ch`, for `Ctx.wideningCh` and for `Ctx.acceptingCh`, a value that is not rigid of a well-typed place
 has every type of its expression (`tsOut`), an element of the lists of a well-typed place has the
 type of their elements, and a place of a type of an element has none (`tsElem`, `tsElem_none`), and a

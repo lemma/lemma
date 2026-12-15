@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.StepKit
 public import Proofs.Steps.ListsFrame
 
-/-! Package S1: the rule of `boolean`, `number`, `text` and `self` (`StepRefines.leaf`). -/
+/-! The rule of `boolean`, `number`, `text` and `self` (`StepRefines.leaf`). -/
 
 @[expose] public section
 

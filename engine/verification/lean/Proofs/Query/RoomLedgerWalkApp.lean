@@ -2,7 +2,7 @@ module
 public import Proofs.Query.KeyChildren
 public import Proofs.Query.RoomLedgerWalkChildren
 
-/-! The room of the walks, route B, layer 5 (rd-run-18): the applications a walk goes through
+/-! The room of the walks: the applications a walk goes through
 (`app_children`, `app_step`) in the ledger. The frame and the place of an application and the key
 of its instances are of the universe (`AppCover`). -/
 

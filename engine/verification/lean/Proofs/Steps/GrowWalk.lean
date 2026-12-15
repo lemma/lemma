@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GrowApply
 public import Proofs.Steps.GivenObjects
 
-/-! sl-run-16: the objects that the walk of `instance_at` to the instance at a key interns
+/-! The objects that the walk of `instance_at` to the instance at a key interns
 (`walkObjs`, the part of `factorObjs` before the instance at the key), the premise that the
 instance `InstanceAt` finds at a prefix of the key is the one `instPath` walks to (`IOk`), and the
 growth of a heap by a frame with no binder (`make_frame`, `member_place`), relative to a list of

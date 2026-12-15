@@ -4,7 +4,7 @@ public import Proofs.Defined
 public import Proofs.Determinism
 public import Proofs.Explains
 
-/-! Package K2: facts about `Keys` (`Specification/Ir/Steps.lean`) that the rule of `unique` and
+/-! Facts about `Keys` (`Specification/Ir/Steps.lean`) that the rule of `unique` and
 `index` uses: the reads of the elements of a list put together, and cut at the first element. -/
 
 @[expose] public section

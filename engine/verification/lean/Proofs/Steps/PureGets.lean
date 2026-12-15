@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.PureReads
 public import Proofs.Steps.SimpleSyntax
 
-/-! Package S1: reading the places of a rule in order: `gather`, `force`. -/
+/-! Reading the places of a rule in order: `gather`, `force`. -/
 
 @[expose] public section
 

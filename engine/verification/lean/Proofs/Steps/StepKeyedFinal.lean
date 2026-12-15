@@ -6,7 +6,7 @@ public import Proofs.Machine.Cost
 public import Proofs.TypeSound.F_Keyed
 public import Proofs.ProgressKeyed
 
-/-! Package K2: `StepRefines.keyed` without hypotheses. The table that `unique` and `index` read is
+/-! `StepRefines.keyed` without hypotheses. The table that `unique` and `index` read is
 the table of the reachable answer `E` (`determinism`), so it has distinct rows with keys of the length
 of the key of their definition; the places that the rule reads are those of the entry of `E`
 (`costOkDistinct`), so its sources have room. -/

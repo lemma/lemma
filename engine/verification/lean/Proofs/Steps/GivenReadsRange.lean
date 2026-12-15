@@ -3,7 +3,7 @@ public import Proofs.Steps.GivenReadsElem
 public import Proofs.Steps.GivenAt
 public import Proofs.Steps.GivenReadsLen
 
-/-! Package F2-C3: the end of the reading of a range: the places of both ends, the outcome of
+/-! The end of the reading of a range: the places of both ends, the outcome of
 both ends as a strict operator, and `range_out`. -/
 
 @[expose] public section

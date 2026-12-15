@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.ListsMemo
 public import Proofs.Steps.ListsElement
 
-/-! Package S3: the room that the rules of the list operators need, and the list operand of a rule. -/
+/-! The room that the rules of the list operators need, and the list operand of a rule. -/
 
 @[expose] public section
 

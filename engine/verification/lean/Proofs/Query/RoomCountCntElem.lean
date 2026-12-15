@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountCntInv
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 3: **where the elements of a place come
+/-! **Where the elements of a place come
 from**.
 
 `elem_cases`: an element of a good place is

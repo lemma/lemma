@@ -7,7 +7,7 @@ public import Proofs.RankFamC1
 public import Proofs.Determinism
 public import Proofs.QueryOutcomeChainClosure
 
-/-! Route B, layer 8 (rd-run-27): **the objects of a `given` at a run are objects of the request**
+/-! **The objects of a `given` at a run are objects of the request**
 (`givenOg w π ⊆ Sreq`, the premise of `RunLedger` for the objects the abstract step charges against
 the universe, `AbstractStepSpecG` at `givenOg`).
 

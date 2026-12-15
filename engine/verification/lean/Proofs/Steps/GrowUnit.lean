@@ -4,7 +4,7 @@ public import Proofs.Apply.SizeRule
 public import Proofs.Steps.GrowPhase
 public import Proofs.Steps.GrowSize
 
-/-! sl-run-16: the cells of `unit` and `sizeOf` (`StepRefinesGrow.unitSize`), relative to the size
+/-! The cells of `unit` and `sizeOf` (`StepRefinesGrow.unitSize`), relative to the size
 frames of the instances among the operands of `unit` (`GrowObjs.unitFrames`) and the objects of the
 outcome (`stepObjs`).
 

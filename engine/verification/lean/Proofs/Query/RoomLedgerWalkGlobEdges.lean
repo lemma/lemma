@@ -3,7 +3,7 @@ public import Proofs.Query.RustWorldGlobalMemo
 public import Proofs.QueryDemandReached
 public import Proofs.QueryDemandOrderClass
 
-/-! The room of the walks, route B, layer 5 (rw-run-6, `GlobCountL` (a)): **the edges of a
+/-! **The edges of a
 `Globals` are at most the roots they go to.**
 
 An edge `(F, rel, F')` of a `Globals` (`EdgesWf`, `EdgesFirstMet`) is fixed by the root `F ++ rel`

@@ -1,4 +1,4 @@
-//! The query and must of the core (design q5): what the answer for a place may still need and
+//! The query and must of the core: what the answer for a place may still need and
 //! what it knows.
 
 pub mod astep;

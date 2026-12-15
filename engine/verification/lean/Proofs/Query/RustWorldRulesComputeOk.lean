@@ -3,7 +3,7 @@ public import Proofs.Query.RustWorldRulesComputeR
 public import Proofs.Query.RustWorldRulesSame
 public import Proofs.Query.RustWorldRulesDemFind
 
-/-! Part C9b of goal 5, run 16: the record that `World::compute` builds, from what each rule gives
+/-! The record that `World::compute` builds, from what each rule gives
 at the map of the world it leaves, is that of `aCompute` at the map of the end, but for the order
 and repeats of its lists (`compOk_model`). The maps of the rules agree with the map of the end on
 the places each rule finishes (`recOf_agree`); the reads given to `elements` are a list with the

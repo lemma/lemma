@@ -4,7 +4,7 @@ public import Proofs.Query.RustWorldGlobalSteps
 public import Proofs.Query.RustWorldGlobalUnits
 public import Proofs.QueryDemandRegionDem
 
-/-! Part C9d of goal 5: the children of `global_children` are what `global_steps` asks of them
+/-! The children of `global_children` are what `global_steps` asks of them
 (`ChildIn`): an instance that `AInstanceAt` reaches one part below the parent, at a site, on the
 way to a unit that a value of the shape of the member names, reading ids decided in `canon`. -/
 

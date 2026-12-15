@@ -3,7 +3,7 @@ public import Proofs.QueryFinitePattern
 public import Proofs.QueryFiniteNeededWorld
 public import Proofs.PlacedLaw
 
-/-! Part Fin, the pattern of `needed` (prefix `finN`). The first row at the position `0` on the path
+/-! The pattern of `needed` (prefix `finN`). The first row at the position `0` on the path
 of an instance (`finPOpenRows`) is of a list that the request gives no rows of: at the root, under
 a row at a position of `1` or more and under an application the first such row stays where it was,
 and a row at the position `0` is made only for a `given` whose value may still change

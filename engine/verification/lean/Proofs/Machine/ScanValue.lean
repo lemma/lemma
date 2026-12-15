@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.ScanSem
 
-/-! Package M3 (the sweep scan): `scan_value`, the places of the pending elements of a list and the
+/-! `scan_value`, the places of the pending elements of a list and the
 instances that the value reaches, each once. -/
 
 @[expose] public section

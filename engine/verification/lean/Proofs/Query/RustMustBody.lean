@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustMustTransErr
 
-/-! Part C10b of goal 5, run 2: **the loop of `must`** (`must_loop`, `machine.rs`): one turn keeps
+/-! **The loop of `must`** (`must_loop`, `machine.rs`): one turn keeps
 the invariant `LI` and lowers `(4 |D| + 2 - pot, length of the stack)` (`must_body_spec`); at the
 end the entry id has its set (`must_loop_spec`). The panic of `push_needs` is impossible
 (`no_wait`). The room: `(4 |D| + 3) (B + 1) + 2 B + 4 ≤ Usize.max` with `B = H^[4 |D| + 2]` of the

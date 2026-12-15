@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountPlaces
 public import Proofs.QueryRoomCount
 
-/-! Layer 9 of the room (route B), G14, gap 3 of lc-run-8 (`Ens` finite): **no measure is needed**.
+/-! **No measure is needed**.
 The count of G14 (`room_le_bound`) asks its set to be finite, but the set is finite already when
 `liftP` is injective on it and its lifted places are among the finitely many places that the bound
 counts (`rootPlaces`, `sizeOfPlaces`): `finLe_bound` is `room_le_bound` in the `FinLe` form of

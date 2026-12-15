@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearchRule
 public import Proofs.Query.RustSearchMember
 
-/-! Part C7a of goal 5 (run 9): the rule of a projection (`abstract_step` at `Node::Project` in
+/-! The rule of a projection (`abstract_step` at `Node::Project` in
 `astep.rs`): the search in the mode `Pass` (`search_part`), then `abstract_member`
 (`abstract_member_spec`), the second joined into the first by `Gathered::join`.
 
@@ -132,7 +132,7 @@ theorem abstract_step_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   simp only [bind_ok]
   rfl
 
-/-- sl-run-9, determinism: **what the rule of a projection looked up when it ends `Ok`**: its
+/-- Determinism: **what the rule of a projection looked up when it ends `Ok`**: its
 search missed no place, its operand is given, and every member place of the instances the operand
 may be is given. -/
 def ProjectDone (w : World) (ps : List Place) (R : Place → ARec) (Φ : Ir.Frame) (e : Expr)

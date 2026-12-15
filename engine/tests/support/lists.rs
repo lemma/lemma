@@ -70,7 +70,7 @@ pub fn assert_list_type_error(code: &str, expression: &str) {
     let diagnostic = &reports[0];
     assert!(matches!(
         diagnostic.report.rejection,
-        lemma_engine::runtime::plan::reports::Rejection::Typing
+        lemma_engine::core::plan::reports::Rejection::Typing
     ));
     assert_eq!(
         &code[diagnostic.span.start..diagnostic.span.end],

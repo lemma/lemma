@@ -3,12 +3,12 @@ public import Proofs.QueryDepth
 public import Specification.Ir.QueryWorld
 public import Specification.Ir.Soundness
 
-/-! Part TS of the finite world (`sim_plan.md` section F), the definitions: the types of values in
+/-! The definitions: the types of values in
 the world (`ValTyW`, `ThunkTyW`, `InstTyW`, `FrameTyW`, `RowOfW`, `PlaceTyW`), the three statements
 `TsOut`, `TsElem` and `TsRead` for `Ctx.wideningCh` and for `Ctx.acceptingCh`, and the premise
 `Frame.PositionsPos` under which a frame typed by `FrameTy` is typed by `FrameTyW`.
 
-The types are a copy of the draft `scratchpad/design/WorldCh.lean`; the world is that of
+The world is defined in
 `Proofs/QueryDepthWDefs.lean` (namespace `QueryDepthW`), so that part R imports one world. Part W
 moves both to `Specification/`. -/
 

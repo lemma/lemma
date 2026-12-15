@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomLedgerElemsF
 public import Proofs.Query.RustWorldRulesComputeR
 
-/-! The room of `compute`, route B, layer 4 (rd-run-13): **`elements` in the ledger**
+/-! **`elements` in the ledger**
 (`elements_L`). The elements of the lists of the rep `A` added (`add_list_elements`:
 `2 * keyedSum (listsOf A)` cells), then `pass_elements` (no cell), `member_elements` (`Dm`),
 `picked_elements` (no cell), `end_elements` (`De`) and `find_elements` (`Df`), each charged to the

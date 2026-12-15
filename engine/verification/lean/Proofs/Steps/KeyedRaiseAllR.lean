@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.KeyedRaiseAll
 
-/-! Package K2: `raise_all` against `Ctx.raiseAll` for a heap that is not known to have the room of
+/-! `raise_all` against `Ctx.raiseAll` for a heap that is not known to have the room of
 `HeapRoom`. The rule of `unique` and `index` makes cells (the values of the instances of the rows of
 its table) before it raises the violation of its keys, and the room of the heap is used once, where
 the rule starts: the heap that `raise_all` starts from has the room that the sources need

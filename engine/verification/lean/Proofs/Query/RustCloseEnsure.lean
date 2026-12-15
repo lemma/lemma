@@ -3,7 +3,7 @@ public import Proofs.Query.RustCloseRecord
 public import Proofs.Query.RoomLedgerWorld
 public import Proofs.Query.PrivateEnsure
 
-/-! Part C10a of goal 5, run 3: **`World::ensure` of a place already finished**, and `record` and
+/-! **`World::ensure` of a place already finished**, and `record` and
 `follows` of such a place, with no place asked for.
 
 `ensure` of a place whose id is finished: `id` finds it (no padding), the loop runs once, `advance`
@@ -14,7 +14,7 @@ and the heap are those it started from. `record` of it is then `recall` alone (`
 it is the canonical place of is finished: `advance` finishes a place either by `compute` (the place
 is its own canonical place) or by `materialize` (its canonical place is finished). The post of
 `EnsureAt` (C9a) does not say it; `EnsureFinCanon` is that conjunct, the named premise of
-`canonical_of_specF` (requested of C9a in c9_split.md). -/
+`canonical_of_specF`. -/
 
 @[expose] public section
 

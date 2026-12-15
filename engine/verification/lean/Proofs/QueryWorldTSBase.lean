@@ -4,7 +4,7 @@ public import Proofs.TypeSound.Placed
 public import Proofs.TypeSound.Assembly
 public import Proofs.QueryStepFacts
 
-/-! Part TS of the finite world (`sim_plan.md` section F), the basic lemmas: the types of the world
+/-! The basic lemmas: the types of the world
 are kept by subsumption, by longer lengths, by frames of one instance and by transport; frames of
 instances and extended frames are well typed; what the elements of a type are (`ElemTy`); and the
 facts about occurrences that the world needs (their binders are of element types, their lengths are

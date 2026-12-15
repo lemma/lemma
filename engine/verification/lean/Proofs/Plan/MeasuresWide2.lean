@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresWide1
 
-/-! Package PM-B: `wide_same`, `wide_to_i64`, `wide_dim_same` and `narrow_dim`
+/-! `wide_same`, `wide_to_i64`, `wide_dim_same` and `narrow_dim`
 (`engine/src/core/plan/measures.rs`). -/
 
 @[expose] public section

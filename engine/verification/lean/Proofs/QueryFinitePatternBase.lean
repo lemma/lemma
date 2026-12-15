@@ -5,7 +5,7 @@ public import Proofs.QueryStepFacts
 public import Proofs.EvidenceOfPlan
 public import Proofs.Order
 
-/-! Part Fin, the patterns of the query: facts about keys with their positions forgotten
+/-! The patterns of the query: facts about keys with their positions forgotten
 (`finPZero`). A site does not depend on the positions of the rows on its path, so neither does the
 shape of a value that names units at sites; the paths of sites through a bounded number of rows are
 of bounded length (`Program.Acyclic`) and of finitely many parts, so with their positions forgotten

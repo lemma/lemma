@@ -2,7 +2,7 @@ module
 public import Specification.Link.Steps
 
 /-! The small functions of `engine/src/core/eval/cells.rs` that the rule of `given` uses: what they give
-for a cell of the heap (package S2). -/
+for a cell of the heap. -/
 
 @[expose] public section
 

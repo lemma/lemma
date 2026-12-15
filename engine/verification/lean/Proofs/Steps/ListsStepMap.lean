@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsDispatch
 
-/-! Package S3: the rule of `map`. -/
+/-! The rule of `map`. -/
 
 @[expose] public section
 

@@ -2,8 +2,8 @@ module
 public import Proofs.Query.RoomCountThunkProv
 public import Proofs.QueryRenameWorld
 
-/-! Layer 9 of the room (route B), lc-run-24, job 1 step 2: **the kinds of the places a read may
-meet** (lc-run-23, (P2)).
+/-! **The kinds of the places a read may
+meet** ((P2)).
 
 `entR` counts the entries of the region of a root by four kinds of places of its instances: member
 places, size places, application places, and element places (an element of a `list` literal or the

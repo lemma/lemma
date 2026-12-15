@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.QueryAStepCover0
 
-/-! sl-run-5: three facts that stop the tightening of `drAS` decided after sl-run-4.
+/-! Three facts that stop the tightening of `drAS`.
 
 1. **The supplied values are not in the heap under `RequestRep`** (`reqValRep_num_heap_free`): the
    value of a request entry is an index into `rq.values`, a vector of the Rust request that holds

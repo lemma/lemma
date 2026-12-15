@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankGood
 
-/-! Part R of the finite world (`sim_plan.md` section F): what the induction over the world proves
+/-! What the induction over the world proves
 (`RKOut`, `RKEl`, `RKRead`, `RKForce`, `RKMemo`, `RKStep`; the keys, instances and units are
 `RKR.Keys`, `RKP.Inst` and `RKP.Unit` in their groups), and the facts that
 every group of rules uses: good values below a place are below every place above it, rigid values

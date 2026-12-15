@@ -10,7 +10,7 @@ public import Proofs.Determinism
 public import Proofs.Machine.PrefixStep
 public import Proofs.PlacedIn
 
-/-! Part OE of goal 5, run 16: **`WorldProgressTyped` holds** (`worldProgressTyped`), so
+/-! **`WorldProgressTyped` holds** (`worldProgressTyped`), so
 `ReachedThrough` follows from the world depth alone (`reachedThrough_of_depth`).
 
 The completion of a step prefix: the memo `compMemo` keeps the prefix and holds, at every other place

@@ -2,10 +2,10 @@ module
 
 public import Proofs.Query.RustLists1Find
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 3, item 1: the places that `find` reads, by the
+/-! Item 1: the places that `find` reads, by the
 conditions that `find` of `astep/lists.rs` looks at (`fScan`).
 
-`find_exact` (part B2b) gives the reads of `AStep` at `find` from exact records of all the
+`find_exact` gives the reads of `AStep` at `find` from exact records of all the
 conditions; the Rust has records only of the conditions it looks at. Over them:
 
 - `findCompletes_forced`, `findReads_forced`, `foundAt_forced`, `findForced_congr`: the decisions

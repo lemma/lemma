@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenReadsRatio
 public import Specification.Link.Reads
 
-/-! Package F2-C3: the dimensions that the outcomes of a reading have are those of its element
+/-! The dimensions that the outcomes of a reading have are those of its element
 type: if the exponents of the type are within `2^40`, so are those of every outcome of a reading of
 an item of that type (`Outcome.DimBounded`). -/
 

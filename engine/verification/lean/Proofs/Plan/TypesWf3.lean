@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesWf2
 
-/-! Package PT-T: the loop of `ty_wf` over the parts of a key. -/
+/-! The loop of `ty_wf` over the parts of a key. -/
 
 @[expose] public section
 

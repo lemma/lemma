@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesOp7
 
-/-! Package PT-T: `Decide.opType` for the literals that `literal_of` makes.
+/-! `Decide.opType` for the literals that `literal_of` makes.
 
 `Decide.opType` (`Specification/Link/Plan.lean`) holds of every `Literal.Whole k` that `LitRep` allows,
 and that is more than the Rust makes: `literal_of` gives `Whole` only for a number of at most 64

@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.SimpleSame
 
-/-! Package S1: equality of the types of the IR (`engine/src/core/ir/syntax.rs`). -/
+/-! Equality of the types of the IR (`engine/src/core/ir/syntax.rs`). -/
 
 @[expose] public section
 

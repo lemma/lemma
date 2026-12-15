@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustCloseEnsure
 public import Proofs.Query.RustMustGetL
 
-/-! Route B, layer 6 (rd-run-20): **`record`, `follows` and `starts` of `close` in the ledger**.
+/-! **`record`, `follows` and `starts` of `close` in the ledger**.
 The world of the run of `close` is that of `must` in the ledger (`MWorldL`, `MStepL`): no room
 premise on the world, the ledger bounds it. `record_specL` (RustMustGetL) gives the record of a
 place asked for; `record_finL` that of a finished place, with no place asked for (`ensure` does

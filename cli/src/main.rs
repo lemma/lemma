@@ -69,7 +69,7 @@ enum Commands {
     ///   cat order.json | lemma evaluate pricing -
     #[command(name = "evaluate", alias = "run", verbatim_doc_comment)]
     Evaluate {
-        /// [repo] [spec] [-] [name=value ...] — optional repository qualifier (e.g. `@org/pkg`), then spec name; `-` reads JSON data from stdin
+        /// Enter an optional repository (such as @org/pkg), a spec name and name=value inputs. Use - to read JSON from stdin.
         args: Vec<String>,
         /// Workspace directory or `.lemma` file (default: current directory)
         #[arg(long, value_name = "PATH")]

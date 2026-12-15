@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustGraphKnownSiteOpen
 
-/-! Part C6b of goal 5: the state of the builder of `reach_graph` and `known_graph` between two
+/-! The state of the builder of `reach_graph` and `known_graph` between two
 steps (`PState`): what it stands for, in parts (`Parts`), with the end node `E` (the node of the
 key `(NODE_END, 0, 0)`, or the next node while there is none), the walks below its nodes and the
 nodes of the contexts no suffix. A walk part keeps what it is when the ends change from none to an

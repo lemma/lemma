@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountCntNodes
 
-/-! Layer 9 of the room (route B), CNT for `query`, premise `hfin` of `places_fit_widening_ncard`:
+/-! CNT for `query`, premise `hfin` of `places_fit_widening_ncard`:
 **the far places of a canonical place of the table of `query` are finitely many**
 (`restOf_finite`).
 

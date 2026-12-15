@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryOutcomeChainSibNoHold
 
-/-! Part OE of goal 5, run 28, steps (c) and (d): **the argument case** (`OutcomeSib.sib_arg`),
+/-! Steps (c) and (d): **the argument case** (`OutcomeSib.sib_arg`),
 **`SibG` of every frame of the world** (`OutcomeSib.sib_all`) and **`ChainSibling` holds**
 (`OutcomeReach.chainSibling`, no premise).
 
@@ -214,7 +214,7 @@ open OutcomeChain OutcomeChain.MadeXProof OutcomeSib
 
 variable {w : World} {A : Annotations}
 
-/-- **`ChainSibling` holds** (run 28, no premise): two places of a chain in what the rule of a
+/-- **`ChainSibling` holds**: two places of a chain in what the rule of a
 reached place takes from its frame or makes with one skeleton slot have one path. -/
 theorem chainSibling : ChainSibling w A := by
   intro π M rs o hπ hel hch hs hv
@@ -239,11 +239,11 @@ theorem chainSibling : ChainSibling w A := by
   · exact (key xs ρ ys σ he h hsl).symm
   · exact key xs σ ys ρ he h hsl.symm
 
-/-- **`WorldDepth` holds** (run 28, no premise). -/
+/-- **`WorldDepth` holds**. -/
 theorem worldDepth : WorldDepth w A :=
   worldDepth_of_sibling chainSibling
 
-/-- **What the demand of the query rests on holds** (run 28, no premise). -/
+/-- **What the demand of the query rests on holds**. -/
 theorem reachedThrough : ReachedThrough w A :=
   reachedThrough_of_sibling chainSibling
 

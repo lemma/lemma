@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountInst
 
-/-! Layer 9 of the room (route B), G14 for `must` (lc-run-14): **the counted instances of the run of
+/-! **The counted instances of the run of
 `must`**, the check `CW` of `RoomCountInst` with `LegitM` in place of `Legit` on the binders.
 
 The entry of `must` is an entry of the answer of `total` (a run of the request `c`); its frame binds

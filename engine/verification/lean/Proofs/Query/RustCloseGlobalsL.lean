@@ -4,7 +4,7 @@ public import Proofs.Query.RustCloseGlobalsRun
 public import Proofs.Query.RustCloseBaseL
 public import Proofs.Query.RustCloseKeys
 
-/-! Route B, layer 6 (rd-run-20): **`Machine::globals` in the ledger**. The first loop
+/-! **`Machine::globals` in the ledger**. The first loop
 (`globals_follow_specL`) asks the world whether the closure follows each place of the global reads
 and interns the path of its innermost root; the other loops (`globals_edges_spec`,
 `globals_meet_spec`) intern only keys `zeroToOne` of the roots they meet (`NewKeysIn`). Each new key

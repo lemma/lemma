@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustCloseGlobals
 
-/-! Part C10a of goal 5, run 3: **`Machine::globals`, its four loops together** (`globals_specL`):
+/-! **`Machine::globals`, its four loops together** (`globals_specL`):
 in a step of the world, the closure after `GEdge` and `GMeet`, and every place of the global
 reads that the closure follows a place of a node at the end of a walk from node 0 along each path
 that the edges spell for its innermost root (`globals_walks`). -/

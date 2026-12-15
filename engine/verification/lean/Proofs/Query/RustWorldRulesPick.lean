@@ -3,7 +3,7 @@ public import Proofs.Query.RustWorldRulesElems
 public import Proofs.Apply.Cells
 public import Proofs.Steps.StepBinder
 
-/-! Part C9b of goal 5: `element_rules` and `pick_rules` (`world.rs`) against `elementRep`,
+/-! `element_rules` and `pick_rules` (`world.rs`) against `elementRep`,
 `pickRep`, `elemReads` and `pickReads` (QueryRecordJoin.lean, QueryRecord.lean) at the map of the
 records of the world (`recOf`). -/
 

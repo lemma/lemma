@@ -6,7 +6,7 @@ public import Proofs.Query.RustWorldRulesGrow
 public import Proofs.Query.RustSearchSupplied
 public import Proofs.Query.RustWorldGlobalReq
 
-/-! Part C9b of goal 5: **the loop of `World::supplied_rules`.** Over the outcomes `outs` that
+/-! **The loop of `World::supplied_rules`.** Over the outcomes `outs` that
 `supplied_outcomes` gives, the rep gains each (`Rep::add`, `supAdd`) and the elements gain those of
 each value (`add_elements`, `valEls`). Then `supplied_rules` itself (`supplied_rules_R`: the outcomes
 are exactly `Supplied`, at most two, and `Top` is joined), and the two facts of the model that match
@@ -36,7 +36,7 @@ def outKeyed : Outcome → Nat
   | .val x => keyedLen x
   | .violation _ _ => 0
 
-/-- The rows of the tables among the values of a list of outcomes (rd-run-12): the cells
+/-- The rows of the tables among the values of a list of outcomes: the cells
 `add_elements` makes are two a row (`add_elements_spec`). -/
 def supKeyed (Os : List Outcome) : Nat := (Os.map outKeyed).sum
 
@@ -267,7 +267,7 @@ theorem supplied_rules_R {w : World} {wid : Bool} {T : List Key} {W : eval.query
     rw [hOs, h.rowsLimit]
   · exact ARep.Same.trans' hC2s (ARep.Same.join' eqvV hC1s (ARep.Same.refl _))
 
-/-- What `supplied_rules` gives, with its exact count of cells (rd-run-12): the world kept, at most
+/-- What `supplied_rules` gives, with its exact count of cells: the world kept, at most
 `9` new cells (`supplied_outcomes`; the values `Supplied` hold no table, so `add_elements` makes
 none, `supKeyed_supplied`), and the outcomes of `SupRPost`. -/
 def SupCPost (nodes : List ir.program.Node) (w : World) (W : eval.query.world.World)
@@ -298,7 +298,7 @@ def SupTrace (W : eval.query.world.World) (h : eval.heap.Heap) (p : eval.outcome
     eval.query.table.Parts.empty = ok empty ∧ RepRep nodes q.2.1 mid C ∧
     RepRep nodes q.2.1 (.Top empty) topR ∧ mid.join (.Top empty) = ok q.2.2.1
 
-/-- **`World::supplied_rules` with its exact count of cells** (rd-run-12, for the ledger): at most
+/-- **`World::supplied_rules` with its exact count of cells** (for the ledger): at most
 `9` cells, those of `supplied_outcomes`. -/
 theorem supplied_rules_cells {w : World} {wid : Bool} {T : List Key} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place}

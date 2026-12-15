@@ -5,7 +5,7 @@ public import Proofs.Steps.PureOutcomes
 public import Proofs.Steps.PureOutcomesR
 public import Proofs.Steps.StepKeyedTable
 
-/-! Package K2: the loop of `step_keyed` of `engine/src/core/eval/steps_lists.rs` (the elements of the list,
+/-! The loop of `step_keyed` of `engine/src/core/eval/steps_lists.rs` (the elements of the list,
 one at a time) and what it does when every element is read: the outcomes of the items, `strict`,
 and `keyed_out`. -/
 

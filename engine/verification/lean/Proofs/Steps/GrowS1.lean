@@ -3,7 +3,7 @@ public import Proofs.Steps.PureProofs
 public import Proofs.Steps.GrowChoose
 public import Proofs.Steps.GivenObjects
 
-/-! sl-run-13: the cells the rules of `boolean`, `number`, `text`, `self`, `name`, `binder` and
+/-! The cells the rules of `boolean`, `number`, `text`, `self`, `name`, `binder` and
 `project` add, relative to the objects they intern (`StepRefinesGrow.leaf`, `.nameBinder`,
 `.project`): each interns at most one object (`GrowObjs.*`), and adds no other cell. -/
 

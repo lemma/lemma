@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustGraphKnownWalkSpells
 
-/-! Part C6b of goal 5: what the builder of `reach_graph` and `known_graph` has been given, in parts
+/-! What the builder of `reach_graph` and `known_graph` has been given, in parts
 (`Parts`): the runs of the closure (the chains of its edges and of the selected `given`s to the end
 node `E`, as `needed_graph` gives them), runs from the start straight to `E` (the chains of the row
 keys and of the request), and site walks from the start, each with nodes of its own. The keys that

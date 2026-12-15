@@ -1,7 +1,7 @@
 module
 public import Proofs.Heap.Mono
 
-/-! sl-run-18: **the growth of a heap relative to a list of objects** (`Grow`, Objects.lean), its
+/-! **The growth of a heap relative to a list of objects** (`Grow`, Objects.lean), its
 algebra (moved here from GivenObjects.lean, statements unchanged), low enough that the loop of the
 search (`RustSearchLoop.lean`) counts its cells in this form: an object of the list is paid once,
 whatever the number of steps that intern it. -/

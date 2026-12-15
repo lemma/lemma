@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearchFold
 public import Proofs.Query.AStepErrRead
 
-/-! Part C7a of goal 5 (proof plan 2.5): the premises of `strict_fold_spec` per folded maker.
+/-! The premises of `strict_fold_spec` per folded maker.
 
 `abstract_step` folds `prim`, `violate`, `range`, `member`, `lower`, `upper` and `sizeOf` (its
 `folded` match), with the operand places `foldOperands` and the flag `violate` (`foldViolate`).

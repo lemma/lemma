@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankWorldPath
 
-/-! Part R, the `given` and path group (prefix `RKP`): what a supplied value reads, in the rule of a
+/-! The `given` and path group (prefix `RKP`): what a supplied value reads, in the rule of a
 `given` (`Step.givenSupplied`, `ReadsSup`). The instance at a path that the request makes, at a site,
 is good, of the definition of the site, and bound by arguments only where its application seals
 them; the places read to find it are good leaves; and the sizes of the units read are good and of

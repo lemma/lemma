@@ -2,7 +2,7 @@ module
 
 public import Proofs.Reports.ScopeOf
 
-/-! The canonical walks of the reports (package Q6): `Program.TypeStep` and `Program.RankStep` choose
+/-! The canonical walks of the reports: `Program.TypeStep` and `Program.RankStep` choose
 the scope of a body by the least element type of the operand (`Typed.LeastElem`). The failure at the
 end of such a walk is a failure in the scope of every element type (`ranked_canon_genuine`), the
 existence of an innermost failure is as for any walk (`exists_failsAt`), and what an innermost failure

@@ -5,7 +5,7 @@ public import Proofs.Query.RustCloseVisitLoopL
 public import Proofs.Query.RustCloseGivenL
 public import Proofs.Query.RoomCountCntReadBounds
 
-/-! Route B, layer 6 (rd-run-20): **`Machine::visit`, both branches, in the ledger**
+/-! **`Machine::visit`, both branches, in the ledger**
 (`visit_specL`): the record of the place visited (`record_metL`), its `given`
 (`visit_given_specL`), its reads (`visit_loop_specL`) and, when it is an open `given`, its global
 reads (`visit_global_specL`, `World::global_reads` by the named premise `GlobLedger`). No room
@@ -47,7 +47,7 @@ theorem record_metL {Ask : List Key → Place → Prop} (hwe : WfExprs nodes)
     exact ⟨out,tf,a,step.toMStepL,step.trail,.inr ⟨src,id,hM.hctx ▸ step.allocations⟩,
       List.mem_of_getElem? slot,rep,exactRecord,fin⟩
 
-/-- **The keys `compute` interned at a canonical place it finished are held** (rd-run-24): a
+/-- **The keys `compute` interned at a canonical place it finished are held**: a
 finished place is decided (`finCanon`); its canonical place is itself (`done_self`, `done_unique`),
 so `FamInv` gives `GivenHeld` of its clause at a canonical place. -/
 theorem givenHeld_of_fin (E : Demand.Env w A L) {π₀ : Place} (hGM : ∀ T, GR w π₀ T → GoodMet w T)

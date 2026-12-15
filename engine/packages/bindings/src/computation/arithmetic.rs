@@ -1238,13 +1238,7 @@ mod tests {
     }
 
     // ---------------------------------------------------------------------------
-    // Phase 0 — Q*Q signature behaviour for the rewritten arithmetic arm.
-    //
-    // These tests use ValueKind::Measure with the OLD (RationalInteger, String,
-    // BaseMeasureVector) shape today. After rewrite_measure_value_kind_shape lands,
-    // they will be updated to (RationalInteger, Vec<(String,i32)>). They will fail today
-    // because the Q*Q arm uses canonical magnitudes (not direct multiply), and the result
-    // emission paths differ from the rewrite spec.
+    // Multiplication, addition and division of measured values.
     // ---------------------------------------------------------------------------
 
     fn build_engine_and_get_value(code: &str, spec: &str, rule: &str) -> (LiteralValue, String) {
@@ -1271,10 +1265,7 @@ mod tests {
         (rule_result.to_literal(), rule_result.rule_type.clone())
     }
 
-    /// Phase 0 — Q*Q producing a signature hit must emit a named lemma_type.
-    /// Today the arithmetic arm uses canonical pre-conversion (not direct multiply),
-    /// so the magnitude may differ. After the rewrite, the magnitude must equal the
-    /// direct product of operand magnitudes.
+    /// The product of a rate and its time unit has the signature of money.
     #[test]
     fn q_times_q_signature_hit_emits_named_lemma_type() {
         let code = r#"spec t
@@ -1295,14 +1286,13 @@ rule pay: r * h
             ValueKind::Measure(_) => {}
             other => panic!("expected Measure result, got {:?}", other),
         }
-        // Type lives on the rule / NormalForm after Change 5, not on LiteralValue.
         assert!(
             matches!(&value.value, ValueKind::Measure(_)),
             "result must be a Measure promoted via signature hit"
         );
     }
 
-    /// Phase 0 — Q*Q producing a signature miss must emit anonymous lemma_type.
+    /// A product without a matching named signature cannot cross the rule boundary.
     /// e.g., `eur_per_minute * hour` does not cancel; signature is
     /// [(eur,1),(hour,1),(minute,-1)] which has no signature_index entry.
     #[test]
@@ -1318,10 +1308,6 @@ data r: 40 eur_per_minute
 data h: 2 hour
 rule weird: r * h
 "#;
-        // The full evaluation will be rejected today by the rule boundary check (anonymous
-        // intermediate). After the rewrite, planning either accepts (no matching named type
-        // -> rejected with precise message) or accepts when the signature combines to a known
-        // type. For this test, the expectation is that the rule is rejected today.
         use crate::engine::Engine;
         use std::path::PathBuf;
         use std::sync::Arc;
@@ -1336,7 +1322,7 @@ rule weird: r * h
         );
     }
 
-    /// Phase 0 — Q + Q with identical signatures sums magnitudes directly.
+    /// Q + Q with identical signatures sums magnitudes directly.
     #[test]
     fn q_plus_q_same_signature() {
         let code = r#"spec t
@@ -1356,7 +1342,7 @@ rule total: a + b
         }
     }
 
-    /// Phase 0 — Q + Q with different but dimensionally-compatible signatures converts
+    /// Q + Q with different but dimensionally-compatible signatures converts
     /// via signature_factor before summing.
     /// 10 eur_per_second + 20 eur_per_minute = 10 + (20/60) eur_per_second
     #[test]
@@ -1389,7 +1375,7 @@ rule total_rate: (a + b) as eur_per_second
         }
     }
 
-    /// Phase 0 — `number / measure` must produce a Measure whose signature is the
+    /// `number / measure` must produce a Measure whose signature is the
     /// negation of the rhs signature, and lemma_type from signature_index lookup or
     /// anonymous marker.
     #[test]

@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesWf3
 
-/-! Package PT-T: `Decide.elemWf` and `Decide.tyWf`. -/
+/-! `Decide.elemWf` and `Decide.tyWf`. -/
 
 @[expose] public section
 

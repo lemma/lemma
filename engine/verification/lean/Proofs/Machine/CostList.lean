@@ -6,7 +6,7 @@ public import Proofs.Determinism
 public import Proofs.Bound
 public import Specification.Link.Steps
 
-/-! Package M1 (cost): the list or table that an entry of an answer holds has at most `longest`
+/-! The list or table that an entry of an answer holds has at most `longest`
 elements. The places of an answer are places of the nodes of the roots or sizes (the cover), and a node
 holds a list of at most the length that its evidence says (`within_answer`), which no program that is
 not too large has above `longest`. -/

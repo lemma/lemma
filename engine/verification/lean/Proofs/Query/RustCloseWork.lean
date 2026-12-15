@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustCloseInv
 
-/-! Part C10a of goal 5, run 5: **how the closure grows and what goes on the work list.**
+/-! **How the closure grows and what goes on the work list.**
 
 - `AExt a a'`: the closure `a'` extends `a`: the kind kept, the nodes of `a` kept with their roots
   and entries and their places as a prefix, the edges and the `given`s as a prefix. Each step of the

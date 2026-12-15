@@ -4,7 +4,7 @@ public import Proofs.QueryFamilyLists
 public import Proofs.RankFamA2
 public import Proofs.Steps.RigidStep
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 2: **what the type of a place says of its
+/-! **What the type of a place says of its
 count**.
 
 A good place that is no size has a type (`occTyped`), and its principal type is that of its form

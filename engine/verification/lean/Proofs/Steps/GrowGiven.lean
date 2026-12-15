@@ -3,7 +3,7 @@ public import Proofs.Steps.GivenStep
 public import Proofs.Steps.GrowRaise
 public import Proofs.Steps.GrowCells
 
-/-! sl-run-15: the cells the rule of `given` adds, relative to the objects it interns
+/-! The cells the rule of `given` adds, relative to the objects it interns
 (`StepRefinesGrow.given`, `flat = 7`).
 
 `step_given` (eval/given.rs) forces the thunk of an argument (no cell); otherwise it interns the key

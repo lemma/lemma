@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.Top
 
-/-! Package M (the machine): the root places of a context, and the context that the run starts from. -/
+/-! The root places of a context, and the context that the run starts from. -/
 
 @[expose] public section
 

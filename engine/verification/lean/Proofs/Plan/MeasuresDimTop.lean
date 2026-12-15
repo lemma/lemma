@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresDimMain
 
-/-! Package PM-C: `dim_wide` is `Program.dim`. -/
+/-! `dim_wide` is `Program.dim`. -/
 
 @[expose] public section
 

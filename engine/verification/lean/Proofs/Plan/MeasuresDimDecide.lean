@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresDimTop
 
-/-! Package PM-C: `dim` and `comb_dim` as `i64` dimensions (`Decide.dim`, `Decide.combDim`). -/
+/-! `dim` and `comb_dim` as `i64` dimensions (`Decide.dim`, `Decide.combDim`). -/
 
 @[expose] public section
 

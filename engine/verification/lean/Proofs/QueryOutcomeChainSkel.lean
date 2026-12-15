@@ -5,9 +5,9 @@ public import Proofs.QueryOutcomePinCross
 public import Proofs.QueryFinitePatternBase
 public import Proofs.QueryOutcomeProgressWorld
 
-/-! Part OE of goal 5, run 25: **the chains counted by skeletons** (`worldDepth_of_sibling`).
+/-! **The chains counted by skeletons** (`worldDepth_of_sibling`).
 
-Run 24a showed that one chain may hold two instances made by one application at one maker instance
+One chain may hold two instances made by one application at one maker instance
 at two positions (`QueryOutcomeChainF2SelfCex`, program `PX`), so that no closure of the instances of
 a chain has one instance per maker and key (`Closure.one`, `ClosureP.one`, (F2) are false there).
 The count of a chain is therefore made one level coarser: an instance is counted by its skeleton, its

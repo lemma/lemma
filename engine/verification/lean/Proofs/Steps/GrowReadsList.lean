@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GrowReadsElem
 public import Proofs.Steps.GivenReadsTop
 
-/-! sl-run-16: the cells of reading a supplied list (`reads_top` at a list type): each item
+/-! The cells of reading a supplied list (`reads_top` at a list type): each item
 (`reads_elem`) in a first pass, none in the second pass (the items give `Done` again and leave the
 heap), then the violation of the items (`strict`) or a ready thunk of each value and the list
 (`value_list`), relative to the objects of its reading (`supObjs`) and the raises of the frame

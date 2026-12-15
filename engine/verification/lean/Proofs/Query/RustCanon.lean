@@ -5,7 +5,7 @@ public import Proofs.Table.Insert
 public import Proofs.Table.Get
 public import Proofs.Steps.ListsHeapFun
 
-/-! Part C4 of goal 5, the renaming of `engine/src/core/eval/query/canon.rs` (proof plan 2.4): the swap of
+/-! The renaming of `engine/src/core/eval/query/canon.rs`: the swap of
 two roots (`Swap`, Lean `swapK`) applied to the cells of the heap (Lean `rV`, `rT`, `rI`, `rF`,
 `rP`), memoised per pair of roots (`Renamer`).
 

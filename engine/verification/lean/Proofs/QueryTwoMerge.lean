@@ -2,7 +2,7 @@ module
 public import Proofs.QueryTwoDefs
 public import Proofs.QueryTwoMergeSup
 
-/-! Part F1 of the finite world (`sim_plan.md` section F), the merge of two runs of a rule
+/-! The merge of two runs of a rule
 (`Step.merge`): the rule of a place runs on `mergeMemo` of two runs of it, which has at a place both
 read with different outcomes an outcome with no value. A rule that reads a place with no value
 stops there or reads less (`*None`, `other`, `Keys.none`, the sizes of no instance), save a

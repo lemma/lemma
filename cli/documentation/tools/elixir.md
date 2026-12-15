@@ -15,7 +15,7 @@ Add to `mix.exs`:
 
 ```elixir
 def deps do
-  [{:lemma_engine, "~> 0.10"}]
+  [{:lemma_engine, "~> 0.12.0"}]
 end
 ```
 

@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.PureJunction
 
-/-! Package S1: the loop of `junction`. -/
+/-! The loop of `junction`. -/
 
 @[expose] public section
 

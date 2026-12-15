@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.MeasuresBase
 
 /-! Lists and lookups of `engine/src/core/plan/measures.rs`: the first index of a list that has a
-property, the loops that find it, and `find_member`, `find_size` (package PM-A). -/
+property, the loops that find it, and `find_member`, `find_size`. -/
 
 @[expose] public section
 

@@ -2,9 +2,8 @@ module
 public import Proofs.Query.RustMustTransL
 public import Proofs.Query.RustMustBody
 
-/-! Route B, layer 6 (rd-run-19): **one turn of the loop of `must` in the ledger**
-(`must_body_specL`). The room: `4 Σ_{π ∈ D} (1 + nd π) + 3` for the stack and the sets
-(rd-run-23), and `K` for the strict parts; the objects `form_set` makes at the places of the stack are of the universe (`hU`). -/
+/-! **One turn of the loop of `must` in the ledger**
+(`must_body_specL`). The room: `4 Σ_{π ∈ D} (1 + nd π) + 3` for the stack and the sets, and `K` for the strict parts; the objects `form_set` makes at the places of the stack are of the universe (`hU`). -/
 
 @[expose] public section
 

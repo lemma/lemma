@@ -1,4 +1,4 @@
-//! Library surface for workspace tooling (LSP) that shares CLI filesystem helpers.
+//! Shared services for the Lemma CLI, language server and OpenAPI tools.
 pub mod deps;
 
 pub mod catalog;

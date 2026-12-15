@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.TypesDim9
 public import Proofs.Plan.TypesBuiltin
 
-/-! Package PT-T: the kinds of the operands (`kind_of`, `of_dim`) and the shape of what `op_type`
+/-! The kinds of the operands (`kind_of`, `of_dim`) and the shape of what `op_type`
 says. -/
 
 @[expose] public section

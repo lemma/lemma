@@ -2,7 +2,7 @@ module
 
 public import Proofs.QueryTwoMergeBase
 
-/-! Part OE of goal 5, run 13: **a rule reads the same places over a memo that changes outcomes it
+/-! **a rule reads the same places over a memo that changes outcomes it
 does not read on past** (`step_shift`), the rule-by-rule part of `TypedPrefix`.
 
 `Shift c B M M'`: every outcome of `M` is kept in `M'` or changed for one with no value, and a

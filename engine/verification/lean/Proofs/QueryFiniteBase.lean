@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRank
 
-/-! Part Fin of the finite world (`sim_plan.md` section F), the reduction: in a ranked world
+/-! The reduction: in a ranked world
 (`RankedWorld`, part R) every read goes from a good place to a good place strictly below it in the
 well-founded order `μ`, so the places reached from a good place are finitely many as soon as every
 good place reads finitely many places (`finBranch`). The outcomes, elements and keys of the reached

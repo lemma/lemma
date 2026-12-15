@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenAt
 
-/-! Package F2-C1: the parts of the proof that `instance_at` is sound (it gives an instance that
+/-! The parts of the proof that `instance_at` is sound (it gives an instance that
 `InstanceAt` finds in the memo, whenever it ends): partial correctness of loops, and the functions
 that the loop calls, for a cell that is known to stand for a value. -/
 

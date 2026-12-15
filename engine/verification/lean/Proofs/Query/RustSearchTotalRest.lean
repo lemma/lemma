@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustSearchTotalBase
 
-/-! Part C7a of goal 5 (`SearchTotal`), continued: the step over a memo that has an outcome at every
+/-! The step over a memo that has an outcome at every
 place (`Total`) for `and`, `or`, `choose`, `append`, `top`, the size of a unit, a `given`, `first`
 and `last`.
 

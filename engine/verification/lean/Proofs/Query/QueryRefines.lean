@@ -49,7 +49,7 @@ theorem qBounds_holds {c : Ctx} {L : Limits} {es : List Entry} {e : Entry} (hS :
     QBounds c L e (2 ^ 20) (2 ^ 20) (2 ^ 28) :=
   ⟨keyFit_widening hS, keyFit_accepting hS, mustLen_holds hS hT he hc⟩
 
-/-- **The roots charged against the tables of the run of `query`** (rd-run-27): the premises of
+/-- **The roots charged against the tables of the run of `query`**: the premises of
 `UnivRun.robj_card` that the context does not give, at every table of the run: the roots `Xr T` on
 the way under the first root met of each class of `T` (`RootsWay`), sited and within the rows, the
 canonical instances `CI T` instances of the walks with their roots first met in `T`, and `pb` a

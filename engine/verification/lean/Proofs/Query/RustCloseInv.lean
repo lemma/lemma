@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustCloseWorld
 public import Proofs.Query.RustWorldElemProvLoop
 
-/-! Part C10a of goal 5, run 2: **what the machine of `close` keeps besides its representation**,
+/-! **What the machine of `close` keeps besides its representation**,
 and the facts of the world it needs.
 
 - `NodesFixed w T a`: the root of every used node is fixed by the table `T` (its roots are the first of

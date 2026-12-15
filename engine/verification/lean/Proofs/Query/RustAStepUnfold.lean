@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustAStepSpec
 
-/-! Part C7c of goal 5: **the branches of `abstract_step`** (`astep.rs`), each as the code it runs.
+/-! **The branches of `abstract_step`** (`astep.rs`), each as the code it runs.
 
 - `searchNode`: the nodes whose rule is the search alone, with its mode (`Pass`, at `Choose`
   `Cond`); `searchRule`: that branch as extracted; `abstract_step_search`.

@@ -2,7 +2,7 @@ module
 public import Proofs.QueryOutcomeChainSibAt
 public import Proofs.QueryOutcomeChainAbove
 
-/-! Part OE of goal 5, run 27, step (4), first part: **a place of a member is not above that member
+/-! Step (4), first part: **a place of a member is not above that member
 of a sibling** (`not_rk_own`), and the check of every good place whose frame satisfies `madeXC`
 (`sib_hold`).
 

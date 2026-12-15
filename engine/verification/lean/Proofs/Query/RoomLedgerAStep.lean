@@ -5,7 +5,7 @@ public import Proofs.Query.RoomLedgerGhost
 public import Proofs.Query.RustWorldRulesComputeSpec
 public import Proofs.Query.RoomLedgerStepOwn
 
-/-! The room of `compute`, route B, layer 4 (rd-run-14): **`World::astep` and `compute_loop` in
+/-! **`World::astep` and `compute_loop` in
 the ledger** (`astep_L`, `compute_loop_L`).
 
 `astep` gives the sets of the places earlier runs asked for (loop 0, `rep`: no cell of a run, the
@@ -58,7 +58,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
 variable {nodes : List ir.program.Node} {P : Program} {A : Annotations} {N : Nat} {U : Univ}
   {heapB : eval.heap.Heap} {w : World} {wid : Bool}
 
-/-! ## The growth of a run relative to objects (rd-run-26, `AbstractStepSpecG`) -/
+/-! ## The growth of a run relative to objects (`AbstractStepSpecG`) -/
 
 theorem held_eq_card {nodes : List ir.program.Node} {heap : eval.heap.Heap} {L : List SObj}
     (hn : L.Nodup) :
@@ -142,7 +142,7 @@ theorem held_newHeld {heap heap' : eval.heap.Heap} (he : HeapExtends heap heap')
       · simp only [h0, h1, false_and, decide_false]
         simp
 
-/-- **The cells of the open run, relative to objects** (rd-run-26, the Grow form): a heap grown by
+/-- **The cells of the open run, relative to objects** (the Grow form): a heap grown by
 at most `c` cells besides the objects of `S` it newly holds (`Grow`), charged to the run at `π` that
 made `u` cells so far, keeps the ledger with those objects added to `G`, while the run stays within
 `U.dr π` and every object of `S` is of the universe or charged against the table. -/

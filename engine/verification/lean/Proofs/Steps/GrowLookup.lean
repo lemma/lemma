@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.StepLookup
 public import Proofs.Steps.GrowPhase
 
-/-! sl-run-17: the cells of `lookup` (`StepRefinesGrow.lookup`), relative to the objects of its
+/-! The cells of `lookup` (`StepRefinesGrow.lookup`), relative to the objects of its
 outcome. `step_lookup` makes the list of its expressions and places, gathers their outcomes and
 applies `strict` (`F1Phase`); `lookup_out` reads the table through its index, which the heap keeps,
 and interns at most the value of the instance of the row found (`value_inst`) or the raise of

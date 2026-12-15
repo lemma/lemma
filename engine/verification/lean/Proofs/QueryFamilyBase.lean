@@ -4,7 +4,7 @@ public import Proofs.QueryWorldTS
 public import Proofs.QueryFix
 public import Proofs.RankOcc
 
-/-! L2d, the setting of part 2 (design q5, revision 3, L.2 to L.4): the facts of the two worlds that
+/-! The facts of the two worlds that
 the lemmas of a family use, and the tools they share.
 
 `FamWorld w A L` collects them: the world is ranked (part R), typed (part TS), its places that may
@@ -12,7 +12,7 @@ change are its good places that may have a `present` source (`World.IsFix`), and
 two outcomes may have a `present` source (F1, `QueryPinnedUnique`). Both `Ctx.widening` and
 `Ctx.accepting` are such worlds (`famW_widening`, `famW_accepting`).
 
-A place that may have a `present` source is called `Top` (design A.1). The tools: a memo that gives
+A place that may have a `present` source is called `Top`. The tools: a memo that gives
 one read a `present` outcome and keeps the others (`upd`), a strict operator with such an operand
 (`strict_present`), and the outcomes of a place that only its rule gives (`stepOnly`). -/
 

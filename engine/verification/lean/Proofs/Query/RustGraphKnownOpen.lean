@@ -4,7 +4,7 @@ public import Proofs.Query.RustGraphKnownRows
 public import Proofs.Query.RustWorldGlobalCount
 public import Proofs.Query.RustWorldGlobalUnits
 
-/-! Part C6b of goal 5: the site walk of a member in `consults_rows` (`open_walk_spec`): when the
+/-! The site walk of a member in `consults_rows` (`open_walk_spec`): when the
 `given` may yet be supplied (`GivenAt::open`) and its member is not yet `walked`, the walk of the
 units that `nameable_units` gives; the walks added spell exactly `OpenWalk` of the member, unless it
 was walked before (`walked`). The environment of the graphs (`CEnv`): the Rust world stands for the

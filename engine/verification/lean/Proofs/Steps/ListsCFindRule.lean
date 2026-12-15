@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsCStep
 
-/-! Package S3 (part C): the rule of `find` (`step_find`) refines `StepAt`. -/
+/-! The rule of `find` (`step_find`) refines `StepAt`. -/
 
 @[expose] public section
 

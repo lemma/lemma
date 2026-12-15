@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.ListsSrcFun
 public import Proofs.Heap.Mono
 
-/-! Package S3: the representations of the heap do not change when the heap is extended
+/-! The representations of the heap do not change when the heap is extended
 (`HeapExtends`). The proofs are those of `Proofs.Heap.Mono`. -/
 
 @[expose] public section

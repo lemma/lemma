@@ -2,8 +2,8 @@ module
 
 public import Proofs.Query.RustAStepSearch
 
-/-! Part C7c of goal 5: **`abstract_step` at `unique`, `index` and `lookup`**: `keyed` and
-`lookup` (`astep/lists.rs`, part C8). C8 proves them; until then their posts are the premises
+/-! **`abstract_step` at `unique`, `index` and `lookup`**: `keyed` and
+`lookup` (`astep/lists.rs`). C8 proves them; until then their posts are the premises
 `KeyedPost` and `LookupPost`, each the post of `abstract_step` (`AStepPost`) at the call
 `abstract_step` makes, and `KeyedErrPost` and `LookupErrPost`, the post of its error
 (`AStepErrPost`). -/
@@ -53,7 +53,7 @@ theorem abstract_step_lookup {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   rw [s1_node_index ctx place _ hnode, bind_ok]
   simp only [bind_ok]
 
-/-- **Premise (part C8, `keyed`)**: the post of `abstract_step` at `π` (`unique` or `index` of
+/-- **Premise (`keyed`)**: the post of `abstract_step` at `π` (`unique` or `index` of
 the list node `lI`), the table of depths and the places `more` unchanged. -/
 def KeyedPost (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (depths : eval.query.table.DepthTable) (limit : Usize) (rr : eval.query.astep.ReadReps)
@@ -62,7 +62,7 @@ def KeyedPost (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
   eval.query.astep.lists.keyed ctx heap { ctx, reps := rr, limit } place lI ⦃ r =>
     AStepPost ctx.program.exprs.nodes.val w ps π heap more (r.1, r.2, depths, more) ⦄
 
-/-- **Premise (part C8, `lookup`)**: the post of `abstract_step` at `π` (a `lookup`). -/
+/-- **Premise (`lookup`)**: the post of `abstract_step` at `π` (a `lookup`). -/
 def LookupPost (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (depths : eval.query.table.DepthTable) (limit : Usize) (rr : eval.query.astep.ReadReps)
     (place : eval.outcome.Place) (more : alloc.vec.Vec eval.outcome.Place)
@@ -70,14 +70,14 @@ def LookupPost (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
   eval.query.astep.lists.lookup ctx heap depths { ctx, reps := rr, limit } place more ⦃ r =>
     AStepPost ctx.program.exprs.nodes.val w ps π heap more r ⦄
 
-/-- **Premise (part C8, `keyed`)**: the error of `keyed` is `AStepErrPost` (`more` unchanged). -/
+/-- **Premise (`keyed`)**: the error of `keyed` is `AStepErrPost` (`more` unchanged). -/
 def KeyedErrPost (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (limit : Usize)
     (rr : eval.query.astep.ReadReps) (place : eval.outcome.Place) (lI : Usize)
     (more : alloc.vec.Vec eval.outcome.Place) (w : World) (π : Place) : Prop :=
   eval.query.astep.lists.keyed ctx heap { ctx, reps := rr, limit } place lI ⦃ r =>
     ∀ q, r.1 = .Err q → AStepErrPost ctx.program.exprs.nodes.val w π r.2 more more q ⦄
 
-/-- **Premise (part C8, `lookup`)**: the error of `lookup` is `AStepErrPost`. -/
+/-- **Premise (`lookup`)**: the error of `lookup` is `AStepErrPost`. -/
 def LookupErrPost (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (depths : eval.query.table.DepthTable) (limit : Usize) (rr : eval.query.astep.ReadReps)
     (place : eval.outcome.Place) (more : alloc.vec.Vec eval.outcome.Place)
@@ -85,14 +85,14 @@ def LookupErrPost (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
   eval.query.astep.lists.lookup ctx heap depths { ctx, reps := rr, limit } place more ⦃ r =>
     ∀ q, r.1 = .Err q → AStepErrPost ctx.program.exprs.nodes.val w π r.2.1 more r.2.2.2 q ⦄
 
-/-- **The growth of `keyed`** (sl-run-3, the additive room): at most `G` cells; `keyed` adds no
+/-- **The growth of `keyed`** (the additive room): at most `G` cells; `keyed` adds no
 place to `more`. -/
 def KeyedGrow (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (limit : Usize)
     (rr : eval.query.astep.ReadReps) (place : eval.outcome.Place) (lI : Usize) (G : Nat) : Prop :=
   eval.query.astep.lists.keyed ctx heap { ctx, reps := rr, limit } place lI ⦃ r =>
     r.2.cells.val.length ≤ heap.cells.val.length + G ⦄
 
-/-- **The growth of `lookup`** (sl-run-3, the additive room): at most `G` cells and `G` places
+/-- **The growth of `lookup`** (the additive room): at most `G` cells and `G` places
 added to `more`. -/
 def LookupGrow (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (depths : eval.query.table.DepthTable) (limit : Usize) (rr : eval.query.astep.ReadReps)
@@ -131,7 +131,7 @@ theorem astep_lookup_spec {w : World} {ctx : eval.context.Ctx} {heap : eval.heap
   rw [abstract_step_lookup hie hnode]
   exact spec_and hL hLe
 
-/-- **`abstract_step` at `unique`/`index` with its growth** (sl-run-3): `AStepFull` and at most
+/-- **`abstract_step` at `unique`/`index` with its growth**: `AStepFull` and at most
 `G` new cells, `more` unchanged. -/
 theorem astep_keyed_grow_spec {w : World} {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {depths : eval.query.table.DepthTable} {limit : Usize} {rr : eval.query.astep.ReadReps}
@@ -152,7 +152,7 @@ theorem astep_keyed_grow_spec {w : World} {ctx : eval.context.Ctx} {heap : eval.
   rw [spec_ok]
   exact ⟨⟨hr, he⟩, hg, Nat.le_add_right _ _⟩
 
-/-- **`abstract_step` at `lookup` with its growth** (sl-run-3): `AStepFull` and `AStepGrow` at
+/-- **`abstract_step` at `lookup` with its growth**: `AStepFull` and `AStepGrow` at
 `G`. -/
 theorem astep_lookup_grow_spec {w : World} {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {depths : eval.query.table.DepthTable} {limit : Usize} {rr : eval.query.astep.ReadReps}

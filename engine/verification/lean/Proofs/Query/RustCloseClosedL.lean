@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustCloseClosed
 public import Proofs.Query.RustCloseMainL
 
-/-! Route B, layer 6 (rd-run-20): **`close` establishes `ClosedSem`, in the ledger**
+/-! **`close` establishes `ClosedSem`, in the ledger**
 (`close_closedL`): `close_specL`, then `closed_sem` of the state of the loop, which forgets the
 ledger (`CloseInvL.toCloseInv`). -/
 

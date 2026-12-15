@@ -2,8 +2,8 @@ module
 
 public import Proofs.QueryOutcomeChainHold
 
-/-! Part OE of goal 5, run 15b: **`ElemsBelow` at every good place** (the premise
-`∀ κ, GoodP w A κ → ElemsBelow w A κ` of run 11), from `RankedWorld` alone.
+/-! **`ElemsBelow` at every good place** (the premise
+`∀ κ, GoodP w A κ → ElemsBelow w A κ`), from `RankedWorld` alone.
 
 For a place `κ`, `belowCheck κ` asks of a binder (the frame `Φ` outside it, its operator `op`, its
 thunk and its position) what `LevelsBelow` asks of a level: the place `⟨Φ, op⟩` is below `κ` in `μ`, or
@@ -648,11 +648,11 @@ theorem chainNoFork_of_chainProv (hP : ChainProv w A) : ChainNoFork w A := by
   exact chainNoFork_of hP (elemsBelow_of_ranked (QueryDepthW.Rank.ranked_world H))
     (aboveInside_of_hyp H) π M rs o hπ hel hch hs hv
 
-/-- **`ChainSlots` from the premises left** (run 15b): `ReachedHold` and Claim B (`ChainFrames`). -/
+/-- **`ChainSlots` from the premises left**: `ReachedHold` and Claim B (`ChainFrames`). -/
 theorem chainSlots_of_reachedHold (hRH : ReachedHold w A) (hB : ChainFrames w A) : ChainSlots w A :=
   chainSlots_of (chainNoFork_of_chainProv (chainProv_of_hold hRH)) hB
 
-/-- **`WorldDepth` from the premises left** (run 15b). -/
+/-- **`WorldDepth` from the premises left**. -/
 theorem worldDepth_of_reachedHold (hRH : ReachedHold w A) (hB : ChainFrames w A) : WorldDepth w A :=
   worldDepth_of_chainSlots (chainSlots_of_reachedHold hRH hB)
 

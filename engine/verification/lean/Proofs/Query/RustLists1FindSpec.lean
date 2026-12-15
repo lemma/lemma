@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustLists1FindRead
 public import Proofs.Query.RustLists1FindScan
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 3, item 1: **the whole `find`** of `astep/lists.rs`
+/-! Item 1: **the whole `find`** of `astep/lists.rs`
 (lines 400 to 471) over one list of its list place.
 
 - `foundAt_findForced`, `mem_fReadsL`: what the read loop meets.

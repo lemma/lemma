@@ -6,7 +6,7 @@ public import Proofs.Query.RustSearchWit
 public import Proofs.Heap.Lookups
 public import Proofs.Machine.History
 
-/-! Part C8 of goal 5 (proof plan 2.5), run 2: the loops of `lookup` of `astep/lists.rs` over the
+/-! The loops of `lookup` of `astep/lists.rs` over the
 rows of the tables of a concrete table rep (`lookup_loop3_loop0` and `lookup_loop3`; the copies
 `lookup_loop5_loop0` and `lookup_loop5` are the same functions).
 
@@ -85,7 +85,7 @@ theorem rowsRep_length {heap : eval.heap.Heap} {vs : List Nat} :
     cases h with
     | cons _ _ _ hrest => simp [ih hrest]
 
-/-- sl-run-12, job 3: **the instance of every row of a table has its value cell**: the values of a
+/-- **The instance of every row of a table has its value cell**: the values of a
 table laid out by its rows (`KeyedLayout`) hold, for each row, a cell `Inst` of its instance. -/
 theorem keyedLayout_inst {heap : eval.heap.Heap} :
     ∀ {rs : List eval.heap.Row} {o : Nat} {vs : List Nat}, KeyedLayout heap o rs vs →
@@ -118,7 +118,7 @@ theorem keyed_rows_inst {heap : eval.heap.Heap} (hw : WfHeap nodes heap) {t : Na
     ∀ row ∈ spanOf heap.rows.val rows, ∃ j : Nat, heap.cells.val[j]? = some (eval.heap.Cell.Inst row.instance) :=
   keyedLayout_inst (hw.2.2.2.2.2.2.2.2.2.2.1 t _ hc)
 
-/-- sl-run-12, job 3: **`value_inst` of an instance whose value cell the heap has adds no cell**
+/-- **`value_inst` of an instance whose value cell the heap has adds no cell**
 (`Heap::intern` finds the cell, `intern_found`). -/
 theorem value_inst_found_spec (heap : eval.heap.Heap) (i : Usize) (I : Instance)
     (hwf : WfHeap nodes heap) {j : Nat} (hj : heap.cells.val[j]? = some (eval.heap.Cell.Inst i))
@@ -177,7 +177,7 @@ def TableTrace (ns : List ir.program.Node) (limit : Usize) (keys : alloc.vec.Vec
 
 open Classical in
 /-- **The rows of one table** (`lookup_loop3_loop0`): the rep is joined with the instance of every
-row that `lookup_row` keeps within the depth limit, and the heap gains no cell (sl-run-12: the value
+row that `lookup_row` keeps within the depth limit, and the heap gains no cell (the value
 cell of the instance of each row is in the heap, `hInst`, so `value_inst` finds it). -/
 theorem lookup_rows_loop_spec (heap0 : eval.heap.Heap) (depths0 : eval.query.table.DepthTable)
     (i : Usize) (keys : alloc.vec.Vec Usize) (key_reps : alloc.vec.Vec eval.query.table.Rep)

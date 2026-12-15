@@ -3,7 +3,7 @@ public import Proofs.Steps.GrowMap
 public import Proofs.Steps.GrowJunction
 public import Proofs.Steps.ListsCQuantRule
 
-/-! sl-run-16: the cells of `any` and `all` (`StepRefinesGrow.anyAll`), relative to the objects
+/-! The cells of `any` and `all` (`StepRefinesGrow.anyAll`), relative to the objects
 they intern: the elements of the list (`element`), the frame of each element that the condition is
 read in (`element_place`), and the objects of the outcome (`junction`). -/
 

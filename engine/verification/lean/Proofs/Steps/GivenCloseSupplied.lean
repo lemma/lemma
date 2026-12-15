@@ -2,7 +2,7 @@ module
 public import Proofs.F1.UnitOut
 public import Proofs.Steps.GivenReadsPure
 
-/-! Package R6: `supplied_product` and `supplied_out` of `engine/src/core/eval/units.rs`
+/-! `supplied_product` and `supplied_out` of `engine/src/core/eval/units.rs`
 (`Ir.suppliedProduct`, `Ir.suppliedOut`), like `unit_out` of F1. -/
 
 @[expose] public section

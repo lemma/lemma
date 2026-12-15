@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustSearchTotalRest
 public import Proofs.Query.RustSearchFold
 
-/-! Part C7a of goal 5 (`SearchTotal`), the extension: a memo `N` (the memo of a node of the search)
+/-! The extension: a memo `N` (the memo of a node of the search)
 is extended at every place it has not by an outcome that the rule of the place gives from any memo
 reading nothing (`fill`), or else by a violation. Over the extension, a place of the families that
 `search` steps (`SearchFam`) has a step, and its outcome is of bounded dimension, when `N`

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldEnsure4
 
-/-! Part C9a of goal 5, continued: the invariant after a turn of `World::ensure` whose `advance`
+/-! The invariant after a turn of `World::ensure` whose `advance`
 stopped with a place, the places wanted and the place `q` pushed.
 
 The top stays on the stack, now waiting and fresh (its count is the count now); the places pushed
@@ -327,7 +327,7 @@ theorem turn_err (hAskP : ∀ T T' σ, T <+: T' → Ask T σ → Ask T' σ)
     show D.card - (fresh W0 Wf psf aw' cf).card < D.card - (fresh W0 W ps aw cnt).card
     omega
 
-/-- **Transitional** (load-relative; route B form: the ledger room of RoomLedgerEnsure). The room
+/-- **Load-relative bound.** The room
 `loadRm` after a turn whose `advance` stopped, with the places pushed. -/
 theorem turn_err_load {gc : Nat → Nat} {Q0 : Nat} (hgc : Monotone gc)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {st : List Usize} {t : Usize}

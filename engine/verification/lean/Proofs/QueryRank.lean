@@ -5,7 +5,7 @@ public import Proofs.QueryRankStepIter
 public import Proofs.QueryRankStepGiven
 public import Proofs.QueryRankWorldAnswer
 
-/-! Part R of the finite world (`sim_plan.md` section F): the rank of world places. In the world of
+/-! The rank of world places. In the world of
 every `Ch`, for `Ctx.wideningCh` and for `Ctx.acceptingCh`, a good place reads good places below it
 in `μ`, the elements of its lists are below it, and its values are below it (`RankedWorld`,
 `ranked_widening`, `ranked_accepting`); the places of an answer are good in both worlds

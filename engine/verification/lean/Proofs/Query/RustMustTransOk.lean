@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustMustTrans2
 
-/-! Part C10b of goal 5, run 2: **a set computed keeps the invariant of the loop of `must`**
+/-! **a set computed keeps the invariant of the loop of `must`**
 (`LI_ok`): the top gets its set, is no more under way and is popped; the potential goes up. -/
 
 @[expose] public section

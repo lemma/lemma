@@ -101,7 +101,7 @@ fn test_compound_day_fraction_power_approximates() {
         panic!("expected positive interest")
     };
     assert!(!interest.is_negative());
-    assert!(!lemma_engine::runtime::math::naturals::is_zero(
+    assert!(!lemma_engine::core::math::naturals::is_zero(
         interest.numerator()
     ));
     let display = a["interest"].format().unwrap();
@@ -128,7 +128,7 @@ fn test_general_irrational_powers_approximate() {
         };
         assert!(
             !parts.is_negative()
-                && !lemma_engine::runtime::math::naturals::at_most(
+                && !lemma_engine::core::math::naturals::at_most(
                     parts.numerator(),
                     parts.denominator()
                 ),

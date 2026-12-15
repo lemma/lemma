@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenPathReadMade
 public import Proofs.Steps.GivenArg
 
-/-! Package F2-C1: `path_read` of a path that passes through a row of a list nobody gives, which may
+/-! `path_read` of a path that passes through a row of a list nobody gives, which may
 yet be given (`PathClass::Pending`). -/
 
 @[expose] public section

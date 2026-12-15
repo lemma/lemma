@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryFamilyBase
 
-/-! L2d, part 2 (design q5, revision 3, L.2): the rows of the table of `family_unobserved`, each a
+/-! The rows of the table of `family_unobserved`, each a
 lemma. `ρ` is a place that may have a `present` source (`Top`).
 
 - Row 1, `fam_blocked`: a list operator over `ρ` (good) takes no outcome of its rule; `found` neither.

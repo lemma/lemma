@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustKids
 public import Proofs.Query.RustWorldGlobalBase
 
-/-! Part C9b of goal 5: **the cells held after a function that adds cells, from `CellsSmall`.** A
+/-! **The cells held after a function that adds cells, from `CellsSmall`.** A
 small cell (`CellSmall n`) holds at most `2^52 + n` cells (`cellKids`): a list or a table at most
 `2^30 + 2^51`, an instance `1 + 2^28`, a source `1 + 2^51`, a violation `n`. So a function whose
 spec bounds only the cells it adds (`Lists.Grew`) and keeps the heap small bounds the cells held

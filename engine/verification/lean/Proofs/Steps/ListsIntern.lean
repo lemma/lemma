@@ -7,7 +7,7 @@ public import Proofs.Steps.GivenCells
 public import Proofs.Steps.SimpleSameHeap
 public import Proofs.Heap.Intern
 
-/-! Package S3: `Heap::intern` for the cells that the list rules make (a list, an instance, a
+/-! `Heap::intern` for the cells that the list rules make (a list, an instance, a
 boolean, a ready or pending thunk): the cell found or added, the heap that is well formed and at
 most one cell larger, and what the cell stands for. Each is `heap_intern_spec` of the draft of the
 cell, read back through the view of the new cell (`valueRep_iff_view`, `thunkRep_iff_view`). -/

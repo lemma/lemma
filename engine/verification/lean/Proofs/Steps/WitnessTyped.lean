@@ -3,7 +3,7 @@ public import Proofs.Steps.RigidStep
 public import Proofs.QueryAbsStepSim
 public import Proofs.QueryOutcomeProgressScope
 
-/-! Part S3 of proof plan q5 (the memo of witnesses): in a world of a plan (`Hyp`: the widening world
+/-! In a world of a plan (`Hyp`: the widening world
 and the accepting world), a memo of witnesses of
 the reads of a rule (`AbsStep.WitMemo`, `search` of `astep.rs`) holds typed values (`MemoTyW`), and
 the number at the place of a literal number (`LitMemo`).

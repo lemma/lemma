@@ -3,7 +3,7 @@ module
 public import Proofs.QueryAbsStepKeys
 public import Proofs.QueryFamilyReady
 
-/-! Part B6a of proof plan q5 (design A.2, B.5, C.2; proof plan 2.6, gap G10): the join of
+/-! The join of
 records, and the outcomes of the record that `compute` of `world.rs` builds.
 
 - `Clo S`: the closure of a set of outcomes under `MayOut.free` and `MayOut.split`, in closed form:

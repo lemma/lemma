@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustMustStepL
 public import Proofs.Query.RustMustMember
 
-/-! Route B, layer 6 (rd-run-19): **`Musts::member_lacks` and `Musts::member_set` in the ledger**; the frame of the member place made is an object of the universe (`hU`). -/
+/-! **`Musts::member_lacks` and `Musts::member_set` in the ledger**; the frame of the member place made is an object of the universe (`hU`). -/
 
 @[expose] public section
 

@@ -6,10 +6,10 @@ public import Proofs.Query.RoomCountCloseMeets
 public import Proofs.Query.RoomLedgerEntryUniv
 public import Proofs.Query.RoomCountEntClose
 
-/-! Route B, layers 6 and 9 (rd-run-25): **the rooms of `close` from the counts of its states**
+/-! **the rooms of `close` from the counts of its states**
 (`closeRoomL_of`). `CloseRoomL` asks `VRoomL` at every visit of the loop of `close`; it follows from
 the planner's acceptance (`queryRoom ≤ roomCap`) on a 64-bit platform and the counts of a state of
-the loop in the planner's terms (`CloseCounts`, LC's forms, lc-run-21 items 2 to 6), by LC's
+the loop in the planner's terms (`CloseCounts`), by LC's
 `nodes_le_room`, `close_sums_lt` and `groom_sums_lt`:
 
 - every closure entry belongs to a visited node and has a visit origin at the current table
@@ -17,7 +17,7 @@ the loop in the planner's terms (`CloseCounts`, LC's forms, lc-run-21 items 2 to
   (`CloseCounts.canon`);
 - the roots of the other nodes but node `0` lie in a set of at most `Sw` keys
   (`CloseCounts.classes`);
-- the givens and the work list are at most `meets` (rd-run-27: LC's `givens_le_meets`,
+- the givens and the work list are at most `meets` (`givens_le_meets`,
   `work_le_meets` on the loop invariants `CloseInvL.wnd`, `gone`, `gwork`, the roots of the nodes
   `NodeBases` from `MachRep`, the places met in the `Dc` set of `canon`, and the entries of the nodes
   of each root in a set of at most `entMax` places, `CloseCounts.ents`); the edges at most `edgesC`;
@@ -39,8 +39,7 @@ open Lemma.Link Lemma.Ir Lemma.Ir.Room Lemma.Ir.Demand Lemma.Ir.Closure Lemma.Li
 /-- **The counts of a state of the loop of `close`** in the planner's terms (named premises in LC's
 forms): every finite set of canonical places with a visit origin at the current table has at most `Dc`
 places; the roots of the nodes without an entry, but node `0`, lie in a set of at most `Sw` keys;
-the entries of the nodes of each root lie in a set of at most `entMax` places (LC's `hen`, lc-run-23
-item 5); the edges at most `edgesC`. The givens and the work list are at most `meets` by LC's
+the entries of the nodes of each root lie in a set of at most `entMax` places (`hen`); the edges at most `edgesC`. The givens and the work list are at most `meets` by LC's
 `givens_le_meets` and `work_le_meets` (`closeCounts_givens`, `closeCounts_work`). -/
 structure CloseCounts (P : Program) (A : Annotations) (N : Nat) (w : World) (π₀ : Place)
     (T : List Key) (M : eval.query.machine.Machine) (a : AClosed) : Prop where
@@ -51,14 +50,14 @@ structure CloseCounts (P : Program) (A : Annotations) (N : Nat) (w : World) (π�
 
 variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {w : World}
 
-/-- **The work list of `close` has no duplicates** (LC's `WorkNodup`): `CloseInvL.wnd`. -/
+/-- **The work list of `close` has no duplicates** (`WorkNodup`): `CloseInvL.wnd`. -/
 theorem _root_.Lemma.Link.QueryClose.CloseInvL.workNodup {π₀ : Place} {kind : ClosureKind} {vals : List eval.request.ReqVal}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}
     {M : eval.query.machine.Machine} {a : AClosed} {wid : Bool}
     (hI : CloseInvL nodes Λ ctx w wid π₀ vals kind W heap ps T M a) : RoomCount.WorkNodup M :=
   hI.wnd
 
-/-- **One `given` per visited pair** (LC's `GivensOne`): `CloseInvL.gone`, and the pair of a
+/-- **One `given` per visited pair** (`GivensOne`): `CloseInvL.gone`, and the pair of a
 `given` is a place met in its node (`CloseInvL.givens`, `givenAt_mem`). -/
 theorem _root_.Lemma.Link.QueryClose.CloseInvL.givensOne {π₀ : Place} {kind : ClosureKind} {vals : List eval.request.ReqVal}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}
@@ -70,7 +69,7 @@ theorem _root_.Lemma.Link.QueryClose.CloseInvL.givensOne {π₀ : Place} {kind :
   rw [e1, e2]
   exact ⟨hn, hσ⟩
 
-/-- **The roots of the nodes** (LC's `NodeBases`): node 0 has the empty root (`node0`); a node
+/-- **The roots of the nodes** (`NodeBases`): node 0 has the empty root (`node0`); a node
 with an entry a nonempty one (`EntryBase`); a node without an entry, but node 0, is a class node
 (`MachRep.classesAll`) of a root whose path id is not 0 (`MachRep.classesNz`), so not empty. -/
 theorem _root_.Lemma.Link.QueryClose.CloseInvL.nodeBases {π₀ : Place} {kind : ClosureKind} {vals : List eval.request.ReqVal}
@@ -281,7 +280,7 @@ theorem vroomL_of {π₀ : Place} {kind : ClosureKind} {vals : List eval.request
   exact ⟨by rw [hpl]; omega, by rw [hpl]; omega, g3, g4, by rw [hpl]; omega⟩
 
 /-- **The counts of every state of the loop of `close`** from the state `W0 heap0 ps0 T0` (the
-premise `hC` of `closeRoomL_of`, rd-run-26): the named counts in LC's forms at each state of the
+premise `hC` of `closeRoomL_of`): the named counts in forms at each state of the
 loop that `CloseInvL` describes. -/
 def CloseCountsL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (w : World)
     (π₀ : Place) (kind : ClosureKind) (W0 : eval.query.world.World) (heap0 : eval.heap.Heap)
@@ -291,7 +290,7 @@ def CloseCountsL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.
     (∀ s : Finset Place, (∀ σ ∈ s, ∃ ρ, VisitOrigin w π₀ T ρ σ) → s.card ≤ Dc Λ.P Λ.A Λ.N) ∧
       M.out.edges.val.length ≤ edgesC Λ.P Λ.A Λ.N
 
-/-- **`CloseRoomL` from the counts of the states of the loop** (rd-run-25): the rooms of `close` in
+/-- **`CloseRoomL` from the counts of the states of the loop**: the rooms of `close` in
 the ledger hold when every state of the loop has its counts (`CloseCounts`), the distinct reads of each finished
 record at a visit are at most `rrmax`, and the planner accepts the program on a 64-bit platform. -/
 theorem closeRoomL_of {π₀ : Place} {kind : ClosureKind} {W0 : eval.query.world.World}

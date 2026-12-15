@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountCntSite
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 10: **what an environment bounds**
+/-! **What an environment bounds**
 (`EnvOK`), and the body of a list operator (`site_body`, `envOK_push`). -/
 
 @[expose] public section

@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomLedgerUniv
 public import Proofs.Query.QueryClose
 
-/-! Layer 9 of the room (route B), lc-run-23: **the universe of a run per table** (rd-run-24 job 2).
+/-! **The universe of a run per table**.
 
 The roots reached are charged against the table of roots met (`Univ.reached`), so the universe sets
 `reached T := Xr T` and `rmax := Sw`; the objects charged against a table are `RObjs` of `Xr T`, the

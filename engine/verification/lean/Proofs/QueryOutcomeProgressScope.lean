@@ -4,7 +4,7 @@ public import Proofs.TypeSound.Defs
 public import Proofs.Steps.RigidStep
 public import Specification.Ir.QueryWorld
 
-/-! Part OE of goal 5, run 9: **the scopes that type one place agree** (the open point of
+/-! **The scopes that type one place agree** (the open point of
 `TypedPrefix` and `hcond` of `memoTyW_witnesses`).
 
 Two scopes of one definition whose binders have the same types up to the definitions of instances

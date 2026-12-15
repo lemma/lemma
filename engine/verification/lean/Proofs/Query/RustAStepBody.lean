@@ -4,7 +4,7 @@ public import Proofs.Query.RustAStepSearch
 public import Proofs.Query.RustLists1BodySpec
 public import Proofs.Query.RustLists1ErrRead
 
-/-! Part C7c of goal 5: **`abstract_step` at a list operator with a body** (`map`, `filter`,
+/-! **`abstract_step` at a list operator with a body** (`map`, `filter`,
 `sort`, `find`, `any`, `all`, `sum`, `product`): `body_operator` (`body_operator_spec`), with the
 facts of the world of a query discharged (`FamilyUnobserved`, a list that changes may have a
 `present` source, `pinned_unique`, `GoodP` of the list place from the places given). Its error is

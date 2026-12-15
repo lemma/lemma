@@ -2,7 +2,7 @@ module
 public import Proofs.F1.StepPrim
 public import Proofs.Steps.GrowPrim
 
-/-! sl-run-15: the cells of a rule that reads places, gathers their outcomes, applies a strict
+/-! The cells of a rule that reads places, gathers their outcomes, applies a strict
 operator and finishes (`F1Phase`), relative to the objects of its outcome (`stepObjs`); and the
 rule of `prim` (`StepRefinesGrow.prim`).
 

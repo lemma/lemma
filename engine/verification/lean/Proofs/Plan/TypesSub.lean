@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesWf5
 
-/-! Package PT-T: `Decide.tySub`, with `elem_sub` the Rust of `Elem.Sub`. -/
+/-! `Decide.tySub`, with `elem_sub` the Rust of `Elem.Sub`. -/
 
 @[expose] public section
 

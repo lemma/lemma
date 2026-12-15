@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenShapeText
 
-/-! Package F2-B: `same_wide_dimension` decides whether a dimension in `i128` is a dimension of `i64`,
+/-! `same_wide_dimension` decides whether a dimension in `i128` is a dimension of `i64`,
 and the dimensions that two such lists stand for are equal exactly when the lists are. -/
 
 @[expose] public section

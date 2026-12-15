@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.ListsStepGen
 public import Proofs.Steps.ListsStepMap
 
-/-! Package S3: the rules of `list` and `append`. -/
+/-! The rules of `list` and `append`. -/
 
 @[expose] public section
 

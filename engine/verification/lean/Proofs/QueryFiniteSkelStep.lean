@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryFiniteSkelBase
 
-/-! Part Fin (a), the rules (`Step`): every list that the rule of a place gives is a list of at most
+/-! The rules (`Step`): every list that the rule of a place gives is a list of at most
 a bound of thunks of the lists that the places it reads pass on (`finAG`), the `map` of such a
 list (`finAMaps`), a list that its expression alone gives (`finAConst`), or a list that a supplied
 value is read as (`finASup`). -/

@@ -3,8 +3,8 @@ module
 public import Proofs.QueryOutcomeRankPrefix
 public import Proofs.QueryDemand
 
-/-! Part OE of goal 5, run 9: **every place that the query reaches is good** (`reached_good`), and
-from it `ReadsGood` (`readsGood`, the premise `hRG` of OE run 8's `reached_made`) and `ReadsBelow`
+/-! **Every place that the query reaches is good** (`reached_good`), and
+from it `ReadsGood` (`readsGood`, the premise `hRG` of `reached_made`) and `ReadsBelow`
 (`readsBelow`, a premise of `reachedThrough_of`).
 
 By induction on `Reaching`, as `OutcomeChain.reaching_made` without the frames: the entry

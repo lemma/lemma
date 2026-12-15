@@ -10,7 +10,7 @@ public import Proofs.PrimitiveSound
 public import Proofs.TypeSound.F_Fold
 public import Proofs.F1.PrimOut
 
-/-! Package S3 part B: `fold_out`, `sum_out` and `product_out` of `engine/src/core/eval/lists.rs` against
+/-! `fold_out`, `sum_out` and `product_out` of `engine/src/core/eval/lists.rs` against
 `Ir.foldOut`, `Ir.sumOut` and `Ir.productOut`. The fold keeps what each step makes as an operand
 (`F1.applied_to_spec` for the first step, `lb_fold_step_spec` for the others) and makes a value of
 the heap of it only at the end, or for the requirement of a failing step. A fold of values of the

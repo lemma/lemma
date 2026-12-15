@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustLists2Lookup
 public import Proofs.Query.RustLists2Room
 
-/-! Part C8 of goal 5, run 7: **the premises of `lookupPost_holds`** that the query world and the
+/-! **The premises of `lookupPost_holds`** that the query world and the
 room of the query give. `hpu` is `qWorld_pinned` at the table place (given, so good); `hroomR`,
 `hroomH` and `hks` are `lookup_rooms`, from `queryRoom ≤ roomCap` (`Planned.hroom`), the count at the
 place (`LookupCount`) and the heap within the query's cells. Left as premises: `hTab` (a value of a

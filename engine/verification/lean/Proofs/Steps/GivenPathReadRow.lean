@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenPathReadAt
 
-/-! Package F2-C1: `instance_at` is sound, the part of a key that is a row of a list. -/
+/-! `instance_at` is sound, the part of a key that is a row of a list. -/
 
 @[expose] public section
 

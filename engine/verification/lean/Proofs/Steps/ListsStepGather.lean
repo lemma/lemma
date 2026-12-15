@@ -4,7 +4,7 @@ public import Proofs.Steps.ListsStepMap
 public import Proofs.Steps.ListsStepList
 public import Proofs.Steps.ListsAAppend
 
-/-! Package S3: what the rules of the list operators take from the helpers of the simple rules
+/-! What the rules of the list operators take from the helpers of the simple rules
 (`gather`, `force`, `strict`), and the rule of `append`. -/
 
 @[expose] public section

@@ -3,7 +3,7 @@ public import Proofs.QueryRoomCount
 public import Proofs.ApplicationFirst
 public import Specification.Ir.Room
 
-/-! Layer 9 of the room (route B), gap 1 of lc-run-1: **the roots a run meets are at most `Sw`**,
+/-! **The roots a run meets are at most `Sw`**,
 the counting part.
 
 A root is a key `κ ++ [.label l, .position 0]` at a site (`Sited`). Its key `κ` is the path of an

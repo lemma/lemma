@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustSearchMember
 public import Proofs.Query.RoomLedgerElemsB
 
-/-! The room of `compute`, route B, layer 4 (rd-run-13): **`member_elements` in the ledger**
+/-! **`member_elements` in the ledger**
 (`member_elements_L`). For each instance of the record of the operand, in order, when its
 definition has the member, `member_place` makes the root frame of the member (`make_frame`, at most
 one cell: `gv_make_frame_small`), charged to the open run; the place gets an id (`id_L`) and, when

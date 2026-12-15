@@ -1,7 +1,7 @@
 module
 public import Specification.Link.Plan
 
-/-! Package PT-T: the statements of the helpers of `engine/src/core/ir/syntax.rs` (`same_*`) and
+/-! The statements of the helpers of `engine/src/core/ir/syntax.rs` (`same_*`) and
 `engine/src/core/plan/types.rs` that the typer (`plan/typing/forms.rs`) uses. Each is a `Prop`; the proofs
 are in `Proofs/Plan/Types*.lean` as `<name>_proof`.
 

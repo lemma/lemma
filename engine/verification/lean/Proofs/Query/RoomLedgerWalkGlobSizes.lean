@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomLedgerWalkApp
 public import Proofs.Query.RustWorldGlobalSizes
 
-/-! The room of the walks, route B, layer 5 (rw-run-2): the size places of the units at a canonical
+/-! The room of the walks: the size places of the units at a canonical
 instance of a global walk (`insert_size`, `site_sizes`, `own_sizes`) in the ledger. The size frame
 of the instance is an object of the universe and each size place a place of the universe
 (`SizeCover`); nothing else is made. -/
@@ -20,8 +20,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Link.QueryCanon Lemma.Link.RoomLedger Lemma.Ir.Room Lemma.Link.Lists
 
 /-- **What the ledger needs of the sizes of the units at the site `sd` of an instance `I`** under
-the table `T`: its size frame is an object of the universe or charged against the table
-(rd-run-22), and the size place of every unit of `units` at `sd` a place of the universe
+the table `T`: its size frame is an object of the universe or charged against the table, and the size place of every unit of `units` at `sd` a place of the universe
 (`insert_size`: `make_frame(i, None)`, `World::insert_id`). -/
 def SizeCover (U : WalkBudget) (T : List Key) (I : Instance) (sd : Usize)
     (units : List (Usize × Usize × Usize)) : Prop :=

@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.ListsMemo
 public import Proofs.Steps.ListsFrame
 
-/-! Package S3 (part A): the lazy access to the elements of a list or a table (`engine/src/core/eval/cells.rs`):
+/-! The lazy access to the elements of a list or a table (`engine/src/core/eval/cells.rs`):
 `list_len`, `element` and `as_list_prefix`. A rule takes the thunk of the element `k` of its operand
 when it reads it; for a list it is the thunk of the list, for a table the ready thunk of the instance
 of the row, which costs at most two cells. -/

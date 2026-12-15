@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldElemProv
 
-/-! Part C9b of goal 5, run 15: **the eight theorems of RustWorldEnsure8 without the premise
+/-! **The eight theorems of RustWorldEnsure8 without the premise
 `ElemProv`**, discharged by part EV (`elemProv_query`, `elemProv_must`, RustWorldElemProv.lean).
 Downstream uses these. -/
 

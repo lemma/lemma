@@ -5,7 +5,7 @@ public import Proofs.Query.RustAStepPlanned
 public import Proofs.Query.RustAStepDoneFam
 public import Proofs.Query.RustLists2KeyedPost
 
-/-! sl-run-3: **`abstract_step` with its growth** (the additive room, decision A of sl-run-2). The
+/-! **`abstract_step` with its growth** (the additive room). The
 rule of every place gives `AStepFull` and `AStepGrow` by its own bound; `RulePremG` asks the premise
 of the rule (`RulePrem`) and that bound within `D`, and `abstract_step_grow_spec` gives
 `AStepFull ∧ AStepGrow heap more D`. -/
@@ -21,7 +21,7 @@ open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family Lemma.Ir.RecordJoin
 open Lemma.Link.QuerySearch Lemma.Link.QueryLists
 open Classical
 
-/-! ## The error model of every rule (sl-run-9) -/
+/-! ## The error model of every rule -/
 
 /-- The error of a fold: an operand it reads in order (`readPrefix`) has no set given. -/
 def FoldErr (w : World) (ps : List Place) (R : Place → ARec) (π : Place) : Prop :=
@@ -108,7 +108,7 @@ theorem astep_lookup_det {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
 /-- **The premise of the rule of `abstract_step` at `⟨Φ, x⟩` with its growth within `D`**: the
 premise of `RulePrem` and the bound of the growth of the rule (`AStepGrow`) at most `D`. At
 `unique`/`index` and `lookup` the growth is `KeyedGrow`/`LookupGrow` at `D`. At a searched rule
-the loop holds the objects `S` (sl-run-18): its growth is against `S` (`AStepGrowS`). -/
+the loop holds the objects `S`: its growth is against `S` (`AStepGrowS`). -/
 def RulePremG (w : World) (A : Annotations) (LL : Limits) (ctx : eval.context.Ctx)
     (heap : eval.heap.Heap) (depths : eval.query.table.DepthTable) (limit : Usize)
     (rr : eval.query.astep.ReadReps) (ps : List Place) (R : Place → ARec)

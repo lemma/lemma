@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustSearchHyp
 
-/-! Part C7a of goal 5 (item 6, folded makers): `strict_fold` with its search discharged.
+/-! `strict_fold` with its search discharged.
 
 `strict_fold_rule` is `strict_fold_facts_spec` with `FoldFacts` from `foldFacts_of` and the premise
 `hs` from `strict_fold_hs`: the rep is exact for the closure of `StepOut`, the reads are those of

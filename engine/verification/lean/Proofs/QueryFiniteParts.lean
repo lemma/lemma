@@ -2,7 +2,7 @@ module
 public import Proofs.QueryFiniteBase
 public import Proofs.QueryElemReads
 
-/-! Part Fin of the finite world (`sim_plan.md` section F), split into parts. `finBranch` of a ranked
+/-! Split into parts. `finBranch` of a ranked
 world follows by well-founded induction on `μ` (part (d), `fin_branch_of_parts`) from:
 
 - (a) `finStepSkel`: the lists that a rule (`AStep`) at a good place may give are finitely many, when

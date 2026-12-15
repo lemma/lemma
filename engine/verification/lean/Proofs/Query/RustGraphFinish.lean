@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustGraphCore
 import all Aeneas.Data.List.List
 
-/-! Part C5 of goal 5, `GraphBuilder::finish` of `engine/src/core/eval/query/graph.rs` (G9, proof plan 2.8):
+/-! `GraphBuilder::finish` of `engine/src/core/eval/query/graph.rs`:
 the graph it returns is well formed and spells exactly the keys that the graph of the builder spells
 (`finish_spec`), so exactly those that what the builder has been given spells
 (`finish_spells`).

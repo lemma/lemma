@@ -5,7 +5,7 @@ public import Proofs.Machine.PrefixSup
 public import Proofs.Steps.ListsIntern
 public import Proofs.Steps.GrowSite
 
-/-! Package F2-C1: `path_read` of a path that the request makes (`PathClass::Made`). -/
+/-! `path_read` of a path that the request makes (`PathClass::Made`). -/
 
 @[expose] public section
 
@@ -59,7 +59,7 @@ def PrSound (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : Lis
 
 /-- `PrSound` with the growth of the heap (three cells for each part of the key and three more), the
 cells small, and no cell besides the objects of the factor (`factorObjs`) when the key is the path of
-a site (sl-run-16: then the instances the walk finds are those `instPath` walks to, `iOk_of_site`). -/
+a site (then the instances the walk finds are those `instPath` walks to, `iOk_of_site`). -/
 def PrSoundG (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : List Entry) (k : Key)
     (r : core.result.Result ((alloc.vec.Vec eval.outcome.Place) × eval.outcome.Outcome)
       eval.outcome.Place) (heap' : eval.heap.Heap) : Prop :=

@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.PlaceCost
 
-/-! Package M (the machine): the shape of a place of an answer costs at most `2 * largest` cells. An
+/-! The shape of a place of an answer costs at most `2 * largest` cells. An
 application has at most `largest` arguments and a unit at most `largest` factors (`TooLarge`: no
 occurrence has more operands), and the frame of an occurrence has a binder for each list operator with a
 body that encloses it, which are distinct occurrences of its definition, at most `largest` of them

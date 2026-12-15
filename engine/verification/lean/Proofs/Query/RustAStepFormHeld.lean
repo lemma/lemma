@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustAStepDet
 public import Proofs.QueryRecord
 
-/-! sl-run-19, job 4: **the member places of a finished `name` or `project` have ids** (for RD's
+/-! **The member places of a finished `name` or `project` have ids** (for RD's
 `FormCover`). A run of `abstract_step` that ends `Ok` gives `StepDone w π gs` (`AbstractStepSpecA`,
 `AbstractStepSpecG`). At a projection that is `ProjectDone`: the operand and every member place of
 an instance it may give are places given (`gs`). At a name the search misses no place, so the
@@ -99,7 +99,7 @@ theorem stepDone_members {w : World} {gs : List Place} {R : Place → ARec}
       obtain ⟨D, hD, m, hm, rfl⟩ := memberPlace_some hσ
       exact ⟨j, D, m, hj, hD, hm, rfl⟩))
 
-/-- **Job 4 (RD's `FormCover`): the frames `form_set` interns at a finished `name` or `project`
+/-- **`FormCover`: the frames `form_set` interns at a finished `name` or `project`
 are held** in the heap the finishing run of `abstract_step` starts from (`ReadRepsRep` of the
 places given `gs`, `StepDone` from its `Ok`), and so in every heap that extends it. At a name,
 the frame of its member; at a projection, the frame of the member of every instance the operand

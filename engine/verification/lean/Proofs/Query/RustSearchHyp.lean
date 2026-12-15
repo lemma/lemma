@@ -4,7 +4,7 @@ public import Proofs.Query.RustSearchOk
 public import Proofs.Query.RustSearchModes
 public import Proofs.Machine.Env
 
-/-! Part C7a of goal 5 (item 4d, and `hs` of `strict_fold_spec`): the fields of `LoopHyp` from the
+/-! The fields of `LoopHyp` from the
 context of a search with no fixed entries.
 
 - `witB`, `witB_le`: a bound `B` on the witnesses of the places with a set (the field `wit`).
@@ -90,7 +90,7 @@ theorem nodeOk_search {fam : Expr → Prop} (hSA : StepAt fam) {A : Annotations}
   nodeOk_of_stepAt (LL := LL) hSA hnodes hSdef hp hfam hfits hx hTot
     (node_env H hann hc hfx hnodes hC hWf hR hδ hLim hA hg hgπ hst hcost) hCost hCostN
 
-/-- **The field `node`** of `LoopHyp` with the cost free of `suppliedCost` (sl-run-18): from
+/-- **The field `node`** of `LoopHyp` with the cost free of `suppliedCost`: from
 `StepAt` of the family of `π` and `StepRefinesGrow.given`, the objects of a `given` at every node
 in `L.Ob` (`nodeOk_of_stepGrow`). -/
 theorem nodeOk_searchG {fam : Expr → Prop} (hSA : StepAt fam) (hGG : StepRefinesGrow.given) (hProj : StepRefinesGrow.project)

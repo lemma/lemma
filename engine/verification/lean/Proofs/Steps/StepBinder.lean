@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.StepLeaf
 
-/-! Package S1: the rule of `binder` (`StepRefines.nameBinder`, the binder half): `force` of the
+/-! The rule of `binder` (`StepRefines.nameBinder`, the binder half): `force` of the
 thunk that the frame binds, and the place it reads. -/
 
 @[expose] public section

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldGlobalRead
 
-/-! Part C9d of goal 5: the rows of one element of a list that a walk of `world.rs` keeps
+/-! The rows of one element of a list that a walk of `world.rs` keeps
 (`rows_of_element`), with the ids of places (`World::id`, `insert_id`) it adds to the reads. -/
 
 @[expose] public section

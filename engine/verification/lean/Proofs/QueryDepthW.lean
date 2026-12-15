@@ -3,7 +3,7 @@ public import Proofs.QueryDepth
 public import Specification.Ir.QueryWorld
 public import Proofs.BoundCoverVal4
 
-/-! Part D3 of the finite world (`sim_plan.md` section F): every value that a place may have in a
+/-! Every value that a place may have in a
 world nests at most `World.depthLimit` deep, for every world, so for `Ctx.wideningCh c A L Ch` and
 `Ctx.acceptingCh c A L Ch` with every `Ch`. A rule of a place gives a value within the limit
 (`AStep.step` has it as a premise), a value out of nothing is rigid (depth `0`), a supplied value

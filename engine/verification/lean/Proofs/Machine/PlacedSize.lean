@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.ScanSwept
 public import Proofs.F1.Units
 
-/-! Package M (the machine): `add_size_places`, the places of the size of each unit of the tables of
+/-! `add_size_places`, the places of the size of each unit of the tables of
 an instance (`PlacedIn.size`), added to the places found so far, and the loop of `add_value_places`
 over the instances inside a value. -/
 

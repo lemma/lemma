@@ -1,13 +1,13 @@
 module
 public import Proofs.Query.RoomCountUniv
 
-/-! Layer 9 of the room (route B), gap 2 of lc-run-2: **the places of the place table**, the
+/-! **The places of the place table**, the
 universe `U.places` of the ledger, as a set of the Lean model, with the membership of each kind of
 `World::id` call and the finite count of their union.
 
 The Rust gives an id (`World::id`, `world.rs`, `machine.rs`) at 21 call sites that run in `query`
 and `must` (`global_places`, `world.rs` 1706, is `#[cfg(test)]`). Each place it gives an id to is
-one of (notes `lc-run-5` maps every call site to a constructor):
+one of:
 
 - a place the run ensures (`Ens`): the entry, and every place one step of the run asks for from a
   place it ensures (`IdStep`): what `StepOwn` asks (the reads of the canonical place but the global
@@ -20,13 +20,13 @@ one of (notes `lc-run-5` maps every call site to a constructor):
   (`MustStep`);
 - the canonical place of a place it ensures (`World::canonicalize`);
 - a read or a family of the record of a place it ensures (`World::materialize`, `ids_of`: only the
-  final images, mz-run-1), with the record of the run (`rec`).
+  final images), with the record of the run (`rec`).
 
 The universe is what the Rust gives ids to, not B3a's `DemRaw`: the Rust reads the global reads of an
 open `given` only through `Machine::globals`, at canonical instances (`global_reads_of`), and walks
 the units of the value the request supplies only (`given_reads`, `request_reads`: the value of
 `ctx.request.lookup(key)`), so `IdStep` has no `AStep.openReads` read and no walk of a unit a request
-may yet supply (notes lc-run-6, decided in lc-run-7). It also has what `DemRaw` lacks: the heads,
+may yet supply. It also has what `DemRaw` lacks: the heads,
 tails, found elements and conditions of `elements`, the lists the rules of `compute` recall before
 they check `Top`, the places of the global walk at instances on no way to a unit.
 
@@ -85,7 +85,7 @@ def CanonKey (ch : Key → Key) (k : Key) : Prop :=
   ∀ n, RootAt k n → ch (k.take n) = k.take n
 
 /-- An instance that a global walk visits (`global_walk`): `AInstanceAt` reaches it at its path, a
-sited key (`WalkInst` of layer 8), and the walk keeps it canonical (`canonical_child`). -/
+sited key (`WalkInst`), and the walk keeps it canonical (`canonical_child`). -/
 def WalkC (w : World) (ch : Key → Key) (I : Instance) : Prop :=
   (∃ rs, AInstanceAt w I.path I rs) ∧ Sited w I.path ∧ CanonKey ch I.path
 

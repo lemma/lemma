@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldGlobalWalk
 
-/-! Part C9d of goal 5: what reading a unit along a path reads (`World::unit_reads_of`): a `wild`
+/-! What reading a unit along a path reads (`World::unit_reads_of`): a `wild`
 walk to the instances at the keys that match the key of the unit, the size of the unit at each, and
 the lists of rows read on the way (`UnitReads`). -/
 

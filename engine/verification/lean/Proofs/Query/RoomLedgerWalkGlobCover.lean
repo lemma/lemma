@@ -2,14 +2,14 @@ module
 public import Proofs.Query.RoomLedgerWalkGlob
 public import Proofs.Query.RoomLedgerWalkGlobSizes
 
-/-! The room of the walks, route B, layer 5 (rw-run-2): **the cover premise of the global walks**.
+/-! **The cover premise of the global walks**.
 
 What the ledger needs of a canonical instance `J` of a global walk under the table `T`
 (`GlobInstCover`): the objects `global_children` interns at it are of the universe or charged
 against the table (`instObjs`: its size frame, the frame and key of each application, the frame and
 key of each member list), and the places it gives ids are places of the universe (`GlobPlace`: the
 size places of its units, the place of each application, the place of each list of rows read). It
-follows from `globObjs ⊆ U.robj T` (rd-run-22) and the places of `GlobPlace` in `U.places`
+follows from `globObjs ⊆ U.robj T` and the places of `GlobPlace` in `U.places`
 (`globInstCover_of`), so the ledger's universe sets `U.robj T ⊇ globObjs w A (CI T) (Xr T) pb`
 (`RObjs`, counted by `Hglob`, `globObjs_card_le_walk`). -/
 
@@ -108,7 +108,7 @@ theorem instObjs_row {J : Instance} {l D m}
     ⟨l, List.mem_toFinset.mpr (mem_memLabels hD hm), by simp⟩))
 
 /-- **The cover of a canonical instance from the universe**: the objects of the global walks
-charged against the table `T` (`U.robj T`, rd-run-22) and its places in `U.places`. -/
+charged against the table `T` (`U.robj T`) and its places in `U.places`. -/
 theorem globInstCoverAt_of (E : Env w A L) {U : Univ} {T : List Key} {CI : Finset Instance}
     {X : Finset Key} {pb : Key → Nat} (hG : globObjs w A CI X pb ⊆ U.robj T)
     {units : List (Usize × Usize × Usize)} {J : Instance} (hJ : J ∈ CI)

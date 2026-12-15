@@ -2,7 +2,7 @@ module
 public import Proofs.QueryDemand
 public import Proofs.QueryRenameKeys
 
-/-! **G12, the sets of `must`** (part B5): the set of keys that `must` gives for a place
+/-! **G12, the sets of `must`**: the set of keys that `must` gives for a place
 (`machine.rs`, `Musts::compute`), defined by well-founded recursion on `μ` in the accepting world
 with the clauses of `Musts::form_set` (`formSet`, `chooseSet`) and of `strict_parts` (`mustRule`),
 is exactly `Must` at every good place (`must_set_iff`), so at the place of every entry of an answer

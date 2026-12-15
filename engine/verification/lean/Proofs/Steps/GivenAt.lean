@@ -3,7 +3,7 @@ public import Proofs.Steps.GivenAccess
 public import Proofs.Steps.GivenOps
 public import Proofs.Steps.HeapReads
 
-/-! Package S2: `instance_at` (Lean `InstanceAt`): the instance at a path, with the
+/-! `instance_at` (Lean `InstanceAt`): the instance at a path, with the
 places read to find it, or the first place that the memo has no outcome of. -/
 
 @[expose] public section

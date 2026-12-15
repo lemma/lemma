@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesDim2
 
-/-! Package PT-T: the body of the loop of `dim_combine`, without the repeated code. -/
+/-! The body of the loop of `dim_combine`, without the repeated code. -/
 
 @[expose] public section
 

@@ -3,7 +3,7 @@ public import Proofs.FramesSited
 public import Proofs.Explains
 public import Specification.Ir.QueryWorld
 
-/-! Part Fin, the invariant behind `needed` (prefix `finN`), in a world: when `G` holds at the root,
+/-! The invariant behind `needed` (prefix `finN`), in a world: when `G` holds at the root,
 is kept by a row at a position of `1` or more and by an application, and holds at the row at the
 position `0` that a `given` whose value may still change may have (`Supplied.rows`), every outcome
 that a place in a frame whose instances satisfy `G` may have, every element its lists may hold and

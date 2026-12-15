@@ -6,7 +6,7 @@ public import Proofs.Bytes.MemoHigh
 public import Specification.Ir.Room
 public import Proofs.Steps.ListsATop
 
-/-! Part C8 of goal 5, run 7: **the rooms of `keyed` and `lookup` from the room of the query**
+/-! **The rooms of `keyed` and `lookup` from the room of the query**
 (`Program.queryRoom`, which planning checks: `Planned.hroom`, `queryRoom ≤ roomCap`).
 
 What `keyed` makes at a place of `unique l` or `index l` grows with the elements of the list and,
@@ -20,7 +20,7 @@ charged by its first entry (`(H0 + Hq) * bCell`).
 
 The link from the run to the count at the place (`KeyedCount`: an occurrence that covers the
 place, the list at most its length, the instance values at most its `ei`) and the cells of the
-heap at most `H0 + Hq` are the obligations O3, O4 and O12 of the room (`q5/run2_b.md`), stated
+heap at most `H0 + Hq` are the obligations O3, O4 and O12 of the room, stated
 over the run that C10a's `QueryRun` models; they stay named premises here.
 
 - `kappa_pos`: a key of `unique`/`index` (`KeyParts`) makes `κ ≥ 1`.
@@ -62,7 +62,7 @@ theorem kappa_pos {P : Program} {s : Finset Nat} {ps : List KeyPart} (h : KeyPar
   have : 0 < D.key.length := List.length_pos_iff.mpr hk
   omega
 
-/-- The key places of an instance: at most `κ` (sl-run-6). -/
+/-- The key places of an instance: at most `κ`. -/
 theorem keyPlaces_len_le_kappa {P : Program} {j : Instance} {ps : List Place}
     (hk : keyPlaces P j = some ps) : ps.length ≤ Room.κ P := by
   have hl := keyLen_of_keyPlaces hk

@@ -4,10 +4,10 @@ public import Proofs.QueryOutcomeChainClosureRows
 public import Proofs.QueryOutcomeChainClosureReach
 public import Proofs.QueryOutcomeChainReachHoldEnd
 
-/-! Part OE of goal 5, run 20: **Claim B from the paths of the chains** (`chainFrames_of_paths`,
+/-! **Claim B from the paths of the chains** (`chainFrames_of_paths`,
 `worldDepth_of_paths`), with no choice of makers.
 
-Run 19 found that a no-argument instance does not determine its maker, so that a closure built from
+A no-argument instance does not determine its maker, so that a closure built from
 any maker of it may hold two instances made at one slot. This file counts one level up by the path
 and the definition of the maker instead of the maker instance (`ClosureP`): every instance of `S` is
 the root, a row of `T`, or made by an application at a good place whose instance has the path and the

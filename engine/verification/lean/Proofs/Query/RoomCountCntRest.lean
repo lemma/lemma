@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountCntFar
 
-/-! Layer 9 of the room (route B), CNT for `query`: **the places of `KMat` and `KRead` together
+/-! **The places of `KMat` and `KRead` together
 are, per canonical place of the table, its far places (`RestOf`)**, and their count reduces to
 weights per canonical place (`rest_of_weights`).
 
@@ -20,7 +20,7 @@ A non-canonical place of `KMat ∪ KRead` is, for a canonical place `π'` of the
   of a supplied amount (`ens_far`), whose reads and families are `SupOrigin`.
 
 A family of the record of a canonical place is not one of its far places: `compute` adds to the
-families of a record the families of the records of its sources (`FamsRec`, RD's `FamSrc`), so
+families of a record the families of the records of its sources (`FamsRec`, `FamSrc`), so
 such a family is a far place of the last canonical place on the way of sources to it (`fam_far`).
 Counting it at the first one would count it at every canonical place that passes it on (a `name`
 of a projection of many instances has their members as families, which its occurrence does not
@@ -47,7 +47,7 @@ def RestOf (w : World) (ch : Key → Key) (π₀ : Place) (rec : Place → ARec 
       ∃ τ a, (MayReadOwn w π' τ ∨ ElemFar w π' τ) ∧ ¬ Canon w ch 0 τ τ ∧ rec τ a ∧
         σ ∈ a.reads ++ a.families)}
 
-/-- **The families of the records of the run at the canonical places** (RD's `FamSrc` for every
+/-- **The families of the records of the run at the canonical places** (`FamSrc` for every
 record of a place of a region that is its own canonical place under `ch`, with the records as a
 relation): a family of the record of such a `τ` is `τ` or a family of the record of a place whose
 families `compute` adds (`FamStep`). `ARec.Rep` alone does not bound them (`rep_add_family`). -/

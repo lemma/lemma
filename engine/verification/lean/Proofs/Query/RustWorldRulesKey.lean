@@ -6,7 +6,7 @@ public import Proofs.Steps.KeyedPlaces
 public import Proofs.Steps.GrowWalk
 public import Proofs.Query.RustWorldGlobalSizes
 
-/-! Part C9b of goal 5: `key_rules` of `world.rs` (`key_reads` at each element of a `Top` list of
+/-! `key_rules` of `world.rs` (`key_reads` at each element of a `Top` list of
 `unique`/`index`) against `keyReads` (QueryRecord.lean). -/
 
 @[expose] public section

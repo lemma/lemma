@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryDemandReached
 
-/-! The representatives that a run chooses (part B3d, item 3): the premises `RepsOK` and
+/-! The representatives that a run chooses: the premises `RepsOK` and
 `RepsFixed` on the roots met hold for the first root met of each class (`firstMet`) of a table of
 classes that the run keeps (`GoodMet`).
 

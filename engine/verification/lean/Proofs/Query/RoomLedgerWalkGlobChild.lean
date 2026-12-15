@@ -3,7 +3,7 @@ public import Proofs.Query.RoomLedgerWalkGlobChildren
 public import Proofs.Query.RoomLedgerWalkGlobClass
 public import Proofs.Encode.IntakeKey
 
-/-! The room of the walks, route B, layer 5 (rw-run-4, job 2): **`World::canonical_child` in the
+/-! **`World::canonical_child` in the
 ledger** (`canonical_child_L`, the port of `canonical_child_spec`).
 
 When the child makes a root deeper than the innermost root of its parent, `class_root` meets it
@@ -62,7 +62,7 @@ def ChildRootCover (P : Program) (A : Annotations) (N : Nat)
     SObj.inst (.mk I.definition (firstMet w (ins w T R) R) []) ∈ U.robj (ins w T R)
 
 /-- **What the ledger needs of a child `I` of the instance at `Kp`** under the table `T`
-(`canonical_child`, rw-run-7: what the Rust interns). Only when the innermost root `cb` of the
+(`canonical_child`, what the Rust interns). Only when the innermost root `cb` of the
 child is deeper than the innermost root `pb` of its parent does `canonical_child` make keys: the
 root `I.path.take cb` met (`ChildRootCover`), and the key `rel = segs[pb..cb]`, whose prefixes are
 objects of the universe or charged against the table. -/

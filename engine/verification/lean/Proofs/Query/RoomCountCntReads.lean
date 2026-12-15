@@ -6,7 +6,7 @@ public import Proofs.Query.RoomCountCntLen
 public import Proofs.Bytes.Reads
 public import Proofs.Bytes.MemoHigh
 
-/-! Layer 9 of the room (route B), CNT, lcn-run-13 job 2: **the reads of a record against `rd` and
+/-! **The reads of a record against `rd` and
 `Occ.rrOne`**, the read count of every form.
 
 A read of a place (`MayReadOwn`) is of one of the kinds of `RC` (`read_class`, by the rule of the

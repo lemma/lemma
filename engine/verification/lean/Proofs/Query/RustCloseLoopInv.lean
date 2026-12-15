@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustCloseVisitFull
 
-/-! Part C10a of goal 5, run 7: **what the loop of `close` keeps** (`CloseInv`) and **why it ends**
+/-! **What the loop of `close` keeps** (`CloseInv`) and **why it ends**
 (`pcount_le`).
 
 - `Met`: a place met in a node is the canonical place of a place asked for in the run of the entry

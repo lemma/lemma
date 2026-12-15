@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustAStepGrow
 
-/-! sl-run-9: **the step is done** (`StepDone`). The error model of the rule at `π` (`AErr`) is the
+/-! **The step is done** (`StepDone`). The error model of the rule at `π` (`AErr`) is the
 same for any two sets of records exact for the places given (`aErr_records_iff`), so by
 `stepDone_of_det` a run of `abstract_step` that ends `Ok` gives `StepDone w π gs` and one that ends
 `Err` gives `¬ StepDone w π gs`, whatever the exact records of the run (`stepDone_of_astepDet`). -/

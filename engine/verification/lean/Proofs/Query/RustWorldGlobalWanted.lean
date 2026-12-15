@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldGlobalLeads
 
-/-! Part C9d of goal 5: the `wanted` closure of `World::global_reads_of` over the instances of a
+/-! The `wanted` closure of `World::global_reads_of` over the instances of a
 global walk: the own places of every instance go into the global reads and mark it wanted when not
 empty (`global_reads_of_loop0`); the marks spread back along the steps to a least fixed point
 (`Wanted`, `global_reads_of_loop1`); the places a step reads go into the global reads when its

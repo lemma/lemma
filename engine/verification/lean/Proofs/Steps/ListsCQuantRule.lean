@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsCFindRule
 
-/-! Package S3 (part C): the rule of `any` and `all` (`step_quantifier`) refines `StepAt`. -/
+/-! The rule of `any` and `all` (`step_quantifier`) refines `StepAt`. -/
 
 @[expose] public section
 

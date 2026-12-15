@@ -4,7 +4,7 @@ public import Proofs.BoundAssemble1
 public import Proofs.QueryWorldTSParts
 public import Proofs.Steps.RigidStep
 
-/-! Layer 9 of the room (route B), G14 for `query`, lc-run-12's gap 2 (`hwithin`): **type soundness at
+/-! **Type soundness at
 the lifted nodes**: the value that `tMemo` holds at a place of a node of the bound over `gMemo` has
 at most as many elements as the evidence of the node says.
 

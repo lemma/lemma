@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesSame
 
-/-! Package PT-T: the `same_*` functions on types are equality of the Rust values, and for
+/-! The `same_*` functions on types are equality of the Rust values, and for
 representatives it is equality of what they stand for. -/
 
 @[expose] public section

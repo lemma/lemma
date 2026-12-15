@@ -3,7 +3,7 @@ public import Proofs.QueryRenameSit
 public import Proofs.QueryRenameWorld
 public import Proofs.QueryFinitePatternBase
 
-/-! Two roots of one class and the renaming that swaps them (design A.7, revision 3).
+/-! Two roots of one class and the renaming that swaps them.
 
 A root is the path `R = Φ.keyOf l ++ [.position 0]` of the row at the position `0` that
 `Supplied.rows` gives at a `given` whose frame is sited (`IsRoot`), of the definition `dd` of its

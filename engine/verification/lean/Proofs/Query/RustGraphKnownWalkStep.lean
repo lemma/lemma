@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustGraphKnownWalkInv
 
-/-! Part C6b of goal 5: the parts of the body of the inner loop of `graph::site_walk`. What the
+/-! The parts of the body of the inner loop of `graph::site_walk`. What the
 loops keep besides `WC` (`WQ`): the stack holds nodes of `(d, r)` of distinct `(d, r)`, none done
 (`P`) and none the one being done (`cur`); every node of `(d, r)` is done, on the stack or being
 done; a done `(d, r)` has every edge of `d` done (`DoneE`): its runs and the nodes they lead to.

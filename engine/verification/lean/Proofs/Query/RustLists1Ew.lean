@@ -4,7 +4,7 @@ public import Proofs.Query.RustLists1EwAbs
 public import Proofs.Query.RustLists1Elem
 public import Proofs.Query.RustSearchOk
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 5: the parts of `elementwise` of `astep/lists.rs`.
+/-! The parts of `elementwise` of `astep/lists.rs`.
 
 - `final_flag_spec`, `no_values_spec`: the flags of a rep.
 - `ew_loop0_spec`: the loop over the element places gives the four flags `foldFlags` of their

@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustLists1EwSpec
 public import Proofs.Query.RustLists1FindAll
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 5, item 4 started: the glue of `body_operator` of
+/-! Item 4 started: the glue of `body_operator` of
 `astep/lists.rs`.
 
 - `bloop1_eq` .. `bloop34_eq`: the 34 copies of the loop over the lists (one per arm of the match

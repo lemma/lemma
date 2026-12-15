@@ -1,4 +1,4 @@
-//! The abstract step (design B.2): what the rule of a place may give in a world, from the records
+//! The abstract step: what the rule of a place may give in a world, from the records
 //! of the places it reads (Lean `AStep`).
 //!
 //! `AStep.step` is the concrete `step` over every memo whose entries are outcomes that the places
@@ -15,13 +15,13 @@
 //!   or reads it as a strict operand, as a `present` source is passed on by `strict`, `junction`,
 //!   `choose`, `projectNone` and every rule that passes a read on;
 //! - a violation whose sources are all final when the set is `Plain(true, _)`: only that flag of a
-//!   set without a `present` source is seen (design A.2);
+//!   set without a `present` source is seen;
 //! - the rigid value of `Single`, and the instances, lists and other values of the parts;
 //! - for a condition of `choose` (`Mode::Cond`), also `true` and `false` when the set is `Top`: a
 //!   condition reads only booleans and violations (`Chooses`).
 //!
 //! `and` and `or` are not searched: a junction is a left-to-right scan over the distinct places of
-//! its operands (design B.2, `lists::junction`), as `any` and `all` over one list. A memo gives one
+//! its operands (`lists::junction`), as `any` and `all` over one list. A memo gives one
 //! outcome per place, so a junction over operands with a place repeated is the junction over their
 //! first occurrences.
 //!
@@ -30,11 +30,11 @@
 //! rule there, and a size gives any number, already in `Top`.
 //!
 //! The strict makers (`prim`, `range`, `lower`, `upper`, `member`, `violate`, `sizeOf`) are folded
-//! per operand (design B.2): `Top` when an operand is `Top`, the `final` flag when an operand may be
+//! per operand: `Top` when an operand is `Top`, the `final` flag when an operand may be
 //! a final violation, and the values from the product of the values of the operands by the concrete
 //! `step` (one step when every operand is `Single`).
 //!
-//! The list operators are in the module `lists` (design L.2 to L.5, revision 3).
+//! The list operators are in the module `lists`.
 
 use crate::eval::cells::{
     frame_instance, frame_positions, instance_argument, instance_definition, instance_of_value,

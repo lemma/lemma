@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenAmountStep
 
-/-! Package F2-C2: the loop over the factors of an amount, by induction on the factors that are
+/-! The loop over the factors of an amount, by induction on the factors that are
 left. -/
 
 @[expose] public section

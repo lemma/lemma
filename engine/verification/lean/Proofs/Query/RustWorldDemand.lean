@@ -10,7 +10,7 @@ public import Proofs.Machine.Roots
 public import Proofs.Query.RustWorldGlobalMemo
 public import Proofs.Query.RustCanonWalkSmall
 
-/-! Part C9a of goal 5, the demand of `engine/src/core/eval/query/world.rs` (proof plan 2.6): the world of
+/-! The demand of `engine/src/core/eval/query/world.rs`: the world of
 the Rust as the state of the Lean model of the run (`Proofs/QueryDemandRunLoop.lean`).
 
 `WorldRep` relates a `World` of the Rust to a Lean world `w`, the places of its table `ps` (by id)
@@ -22,16 +22,16 @@ and the table `T` of the roots that `class_root` met, in the order met (the mode
 - every finished place has a record that is exact for it (`ARec.Rep`);
 - the table `classes` holds the first root of `T` of each key of a class (`ClassesRep`), and the table
   `reached` whether `AInstanceAt` reaches the row of a root (`ReachedRep`);
-- the memo of the renamer holds renamed cells (`RenamerRep`, part C4).
+- the memo of the renamer holds renamed cells (`RenamerRep`).
 - every place that the runs of the abstract step of a place asked for (`asked`) is one that the place
   demands, and is finished when the place is neither finished nor waiting (`AllFin`);
 - the table of depths holds least depths (`DepthRep`), and the limits of the world are those of `w`;
 - the memo of the global reads (`globals`, `global_sets`) gives at a member a `Globals` that stands
-  for exactly its global reads (`GlobalsMemo`, part C9d).
+  for exactly its global reads (`GlobalsMemo`).
 
 The functions of the Rust that this part does not cover are premises, each a named `Prop`: the site
-of a key (`SiteSpec`) and the walk to a root (`WalkSpec`, part C9d). `Renamer::place` and `all_below`
-(part C4) are used by their proven specs. The room is explicit: `Usize.max` bounds on the `load` of
+of a key (`SiteSpec`) and the walk to a root (`WalkSpec`). `Renamer::place` and `all_below`
+are used by their proven specs. The room is explicit: `Usize.max` bounds on the `load` of
 a world (its cells, the cells they hold, the memo of the renamer and its places), and a bound `g`
 (`Grows`) on the growth of the load by the walk and of the cells held (`kidsSum`) by the functions
 that add cells (`KidsSpec`): neither the heap invariant nor `HeapBytes` bounds the cells a cell
@@ -905,7 +905,7 @@ theorem iterate_le_iterate {f : Nat → Nat} (hf : Grows f) {k k' : Nat} (h : k 
     rw [Function.iterate_succ_apply']
     exact le_trans ih (hf.2 _)
 
-/-- **Premise (part C4, and the cells of `cells.rs`): the cells held by new cells.** The functions
+/-- **Premise (the cells of `cells.rs`): the cells held by new cells.** The functions
 that add cells to the heap in `canonicalize` (`path_of`, `zero_to_one`, `make_instance` of an
 instance with no arguments, `Renamer::cell`), under the premises of their proven specs, grow the
 cells held (`kidsSum`) to at most `g` of the cells and the cells held before. Proven for
@@ -1119,7 +1119,7 @@ instance {W : eval.query.world.World} {ps : List Place} {σ : Place} :
     CoeFun (Unfin W ps σ) (fun _ => ∀ i : Nat, ps[i]? = some σ → W.finished.val[i]? = some false) :=
   ⟨Unfin.flag⟩
 
-/-- **Premise (part C9d): the walk to a root.** From a world of the model, `walk` (not `wild`) gives
+/-- **Premise: the walk to a root.** From a world of the model, `walk` (not `wild`) gives
 the instances that `AInstanceAt` reaches at the root, or a place on the walk (`WalkDem`) whose record
 it needs, which is not finished (`recall` gave `Err`); the heap grows, the world stays a world of the model with more places and the same roots
 met, and its context and tables `classes` and `reached` are kept, and what `ensure` relies on

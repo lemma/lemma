@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearchLoopBase
 public import Proofs.QueryAbsStep
 
-/-! sl-run-8, determinism of `abstract_step`: the base facts.
+/-! Determinism of `abstract_step`: the base facts.
 
 `abstract_step` at a place `π` is given the sets of the places `gs` as records. Whether it ends `Err`
 depends on the sets of the places given, not on how a record lists them:

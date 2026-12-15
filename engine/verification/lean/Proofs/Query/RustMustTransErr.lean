@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustMustTransOk
 
-/-! Part C10b of goal 5, run 2: **the places a top needs, pushed, keep the invariant of the loop of
+/-! **The places a top needs, pushed, keep the invariant of the loop of
 `must`** (`LI_err`): the top is under way below them, each lower than it in `m`; the new top has no
 set and is not under way; the potential goes up. -/
 

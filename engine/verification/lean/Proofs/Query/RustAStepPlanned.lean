@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustLists2LookTyped
 public import Proofs.Steps.KeyedRaiseAllR
 
-/-! Part C9b of goal 5, run 11: **`abstract_step` with the keyed rules and `lookup` from the
+/-! **`abstract_step` with the keyed rules and `lookup` from the
 planner**. `abstract_step_spec` (RustAStep.lean) takes, at `unique`, `index` and `lookup`, the posts
 of C8's rules as its premise (`RulePrem`). C8 proves them at a good place from the environment of
 `abstract_step` and the planner's premises (`keyedPosts_of_good`, `lookupPosts_of_good`,
@@ -12,7 +12,7 @@ are joined here, above both). `RulePremP` is `RulePrem` with those posts replace
 theorems need: the planner's room (`queryRoom ≤ roomCap`), the cells within `H0 + Hq`, the counts
 (`KeyedCount` at each list a keyed rule may read, `LookupCount`). The rooms of the search of
 `lookup` (`LookupRoom`) follow from the room of `abstract_step` when `ga` is at least `lookG`
-(`lookupRoom_of_ga`, run 14: linear, `lookG`): the search of `lookup` has at most one witness per
+(`lookupRoom_of_ga`, linear, `lookG`): the search of `lookup` has at most one witness per
 branch (`lookup_witBound`), so `|places given| + 1` nodes. `searchT_le` bounds the tree of any
 searched rule by the state (exponential in it: `treeSize (3 * n + 3) n`). -/
 

@@ -6,7 +6,7 @@ public import Proofs.Steps.ListsCells
 public import Proofs.Steps.ListsIntern
 public import Proofs.F1.Operands
 
-/-! Package F1: `apply_primitive`, `cause_requirement` and `prim_out` against `Op.apply`,
+/-! `apply_primitive`, `cause_requirement` and `prim_out` against `Op.apply`,
 `Cause.requirement` and `primOut`, for operands and a result whose dimensions are bounded
 (`Value.DimBounded`: the exponents of the values of a typed answer are within 2^40; of an unbounded
 dimension the Rust may have none, `Applied.Undefined`, where the Lean has a value). -/

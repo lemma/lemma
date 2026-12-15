@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldElemsFindAll
 public import Proofs.Query.RustWorldElemsMember
 
-/-! Part C9c of goal 5, run 2: **`elements`** (`world.rs`) composed of `add_list_elements`,
+/-! **`elements`** (`world.rs`) composed of `add_list_elements`,
 `pass_elements`, `member_elements`, `picked_elements`, `end_elements` and `find_elements`, against
 `srcs` (QueryRecord.lean) without `fallbackSrc` (which `compute` adds itself).
 

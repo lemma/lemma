@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustMustGetL
 
-/-! Route B, layer 8 (rd-run-21): **the ledger at the world that `World::new` makes**.
+/-! **The ledger at the world that `World::new` makes**.
 
 `World::new` (world.rs 458) makes a world with no place, no root met, an empty memo of the renamer
 and an empty table `reached`, on the heap the run starts with. On that heap, taken as the base heap

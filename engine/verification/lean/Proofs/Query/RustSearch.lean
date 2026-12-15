@@ -3,9 +3,9 @@ module
 public import Proofs.QueryRecordJoin
 public import Proofs.Query.RustRecord
 
-/-! Part C7a of goal 5 (proof plan 2.5, design B.2, L.4): what `search` of `astep.rs` gathers is
+/-! What `search` of `astep.rs` gathers is
 exact for the rule `AStep.step` of a place that it searches, as `aComputeRep_exact` of
-`QueryRecordJoin.lean` (part B6) takes it: `Exact (Clo S) st`, `S ⊆ MayOut`, `StepOut ⊆ S ∪ GivenOut`,
+`QueryRecordJoin.lean` takes it: `Exact (Clo S) st`, `S ⊆ MayOut`, `StepOut ⊆ S ∪ GivenOut`,
 and the reads of `AStepOwn`.
 
 The search runs the concrete `step` over memos of witnesses, one witness per place read (`WitMemo`),

@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsCQuantRule
 
-/-! Package S3 (part C): `StepRefines.find` and `StepRefines.anyAll`. -/
+/-! `StepRefines.find` and `StepRefines.anyAll`. -/
 
 @[expose] public section
 

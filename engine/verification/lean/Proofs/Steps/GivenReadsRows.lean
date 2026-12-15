@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenReadsListComp
 
-/-! Package F2-C3: the rows that a request makes (`rows_list`): `n` instances of a definition, each
+/-! The rows that a request makes (`rows_list`): `n` instances of a definition, each
 at a position of the list, as the thunks of a list. -/
 
 @[expose] public section

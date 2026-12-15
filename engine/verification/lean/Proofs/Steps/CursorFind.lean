@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.CursorJunction
 
-/-! Package CURSOR (part D): `find`. The rule reads the conditions in order and stops at the first
+/-! `find`. The rule reads the conditions in order and stops at the first
 that is true, or that is no value; it needs a place either for a condition with no outcome, or when
 forcing the element of the first true condition. Either way the conditions of the elements before
 the cursor are false in the memo (`find_trace`), and with those the loop from 0 steps over them

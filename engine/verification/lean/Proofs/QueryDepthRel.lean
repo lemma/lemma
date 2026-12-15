@@ -2,7 +2,7 @@ module
 public import Proofs.QueryDepth
 public import Proofs.QuerySimDefs
 
-/-! D2 of part D (`sim_plan.md` section F), under fix C: a related value, thunk, instance, frame or
+/-! A related value, thunk, instance, frame or
 outcome (`VRel`, `TRel`, `IRel`, `FRel`, `ORel`) nests at most as deep as the one it relates to.
 `FRel.elem` relates a binder at a position `j ≠ 0` to a binder at the position `0`, which
 `Frame.DepthLE` does not count, and every other relation keeps the binders and their positions.

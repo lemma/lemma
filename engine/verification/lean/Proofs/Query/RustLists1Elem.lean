@@ -5,7 +5,7 @@ public import Proofs.Steps.CursorBase
 public import Proofs.Steps.ListsFound
 public import Proofs.Steps.ListsOperand
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 2: the element places and forcing of
+/-! The element places and forcing of
 `astep/lists.rs`.
 
 - `length_spec`: `length` is the number of elements of the list.

@@ -2,7 +2,7 @@ module
 public import Proofs.Query.ChildBatches
 public import Proofs.Query.RoomLedgerWalkGlobCount
 
-/-! The room of the walks, route B, layer 5 (rw-run-4, job 2): **`World::global_apps` in the
+/-! **`World::global_apps` in the
 ledger** (`global_apps_W`, the port of `global_apps_loop_spec`).
 
 Over the entries of `application_of`, the instances at the applications of the definition of a

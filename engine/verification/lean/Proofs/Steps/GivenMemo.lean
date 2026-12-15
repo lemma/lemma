@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenSpecs
 public import Proofs.Steps.GivenContext
 
-/-! Package S2: the base of the proofs of the `given` family: the memo, `force` and the heap
+/-! The base of the proofs of the `given` family: the memo, `force` and the heap
 functions on cells. -/
 
 @[expose] public section

@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustLists1BodySpec
 public import Proofs.Query.RustLists2Small
 
-/-! Part C8 of goal 5 (proof plan 2.5), run 2: `rep_copy` of `astep/lists.rs`; run 4:
+/-! `rep_copy` of `astep/lists.rs`:
 `reps_in_order` (it replaced `reps_copy`), the copies of the reps of given places read in order up
 to and with the first empty one, which `lookup` and `choice_of` read. -/
 
@@ -58,7 +58,7 @@ theorem rep_copy_lists_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
 def NonEmptyBefore (R : Place → ARec) (πs : List Place) (m : Nat) : Prop :=
   ∀ j σ, πs[j]? = some σ → j + 1 < m → (R σ).rep.isEmptyB = false
 
-/-- sl-run-9, determinism: **what `reps_in_order` looked up when it ends `Ok`**: the places up to
+/-- Determinism: **what `reps_in_order` looked up when it ends `Ok`**: the places up to
 `m`, the end or the first whose set is empty, are given, every one before the last holding an
 outcome. -/
 def RIODone (ps : List Place) (R : Place → ARec) (πs : List Place) : Prop :=

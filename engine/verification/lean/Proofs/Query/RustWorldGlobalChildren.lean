@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldGlobalApp
 
-/-! Part C9d of goal 5: the rows of a list of an instance reached by a walk of `world.rs`
+/-! The rows of a list of an instance reached by a walk of `world.rs`
 (`rows_of_element`, `row_children`, `AInstanceAt.row`). -/
 
 @[expose] public section

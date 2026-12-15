@@ -3,7 +3,7 @@ public import Proofs.Query.RoomLedgerCanon
 public import Proofs.Query.KeyWalk
 public import Proofs.Query.RoomLedgerWalkStep
 
-/-! The room of the walks, route B, layer 5 (rd-run-18): `World::walk` (`walk_step`, `walk_steps`,
+/-! The room of the walks: `World::walk` (`walk_step`, `walk_steps`,
 `walk`) in the ledger. -/
 
 @[expose] public section
@@ -452,9 +452,9 @@ theorem walk_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {Dr : Pla
     refine ⟨fun plan => ⟨segs,rid,heap1,is,st,.Err q,lists,segments,placed plan,fresh,hst,call,path plan,rfl⟩,?_⟩
     exact ⟨ps2, hS, herr q rfl⟩
 
-/-! ## The premises of layer 5 -/
+/-! ## Walk invariants -/
 
-/-- **`WalkLedger` holds** (layer 5, rd-run-18): the walk to a root in the ledger, from the Rust
+/-- **`WalkLedger` holds**: the walk to a root in the ledger, from the Rust
 walk (`walk_W`), with `KeepsF` (`WS.keepsF`: the walk decides no place and finishes only the places
 `recall` materializes). Premises: the universe fits (`UnivFits`), the room `4 * S + 2`, a 64-bit
 `usize`, and every root the walks start at covered (`WalkCover`). The elements of the lists a walk
@@ -496,7 +496,7 @@ theorem walkLedger_holds {U : Univ} {A' : Annotations} {L : Limits} {Dr : Place 
   walkLedger_transfer (B := (U : WalkBudget)) E h64 hf hwe hc hroom hcov
     (fun _ _ _ _ _ pre _ => pre)
 
-/-- **`WalkWildL` holds** (layer 5, rd-run-18): the walk of a unit in the ledger, from the Rust walk
+/-- **`WalkWildL` holds**: the walk of a unit in the ledger, from the Rust walk
 (`walk_W`, `wild`). Premises as `walkLedger_holds`, every key of a unit walked covered. -/
 theorem walkWildL_holds {U : Univ} {A' : Annotations} {L : Limits} {Dr : Place → Nat}
     {ctx : eval.context.Ctx} {Wu : Key → Prop}

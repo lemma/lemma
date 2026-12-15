@@ -4,7 +4,7 @@ public import Proofs.Room.Q46RegC
 /-! `plan::room::regions`, the loop over the definitions whose roots the query may meet
 (`regions_loop2_spec`) and `regions` (`regions_spec`): `Room.Hpath`, `Room.Hren`, `Room.Sw`,
 `Room.entMax`, the parts of the paths of the global walks (the second sum of `Room.Hglob`) and the
-instances of the own regions of the roots met (the third sum of `Room.Hglob`, rp-run-11). -/
+instances of the own regions of the roots met (the third sum of `Room.Hglob`). -/
 
 @[expose] public section
 

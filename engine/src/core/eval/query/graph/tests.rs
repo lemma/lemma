@@ -4,7 +4,7 @@
 //! definition: the keys that the chains added match (`Key.Matches`), and for the site walk the keys
 //! that `nameable_iff` names, from every site path below them (`Evidence.site`). `Consults` is
 //! checked through the closures of the machine, with an amount whose dimension is or is not in the
-//! integer span of the units it may name. The 0.3.1 programs give the sizes of design G.5.
+//! integer span of the units it may name.
 
 use super::{
     key_of_fallback, known_graph, nameable_units, needed_graph, reach_graph, seg_spells, site_walk,
@@ -655,7 +655,7 @@ fn a_supplied_amount_consults_the_rows_it_names() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The 0.3.1 examples (design G.5)
+// Recursive row graphs
 
 /// One definition, the root: `rows` (0) and, with `two`, `more` (2), lists of its own rows with no
 /// fallback, and `total` (1), the sum of `total` over the rows of each.

@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.ListsMono
 public import Proofs.Heap.Same
 
-/-! Package S3: a representation of an old id in an extension of a heap is a representation in the
+/-! a representation of an old id in an extension of a heap is a representation in the
 old heap, when the parts of every old cell are earlier cells and its ranges lie in chunks of the
 old heap (`CellSpans`). -/
 

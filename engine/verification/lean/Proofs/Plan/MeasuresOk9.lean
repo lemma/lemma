@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.MeasuresOk7
 public import Proofs.Plan.MeasuresDimSpec
 
-/-! Package DM: `wide_within` and `dimension_ok` of `engine/src/core/plan/measures.rs`. -/
+/-! `wide_within` and `dimension_ok` of `engine/src/core/plan/measures.rs`. -/
 
 @[expose] public section
 

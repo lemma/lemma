@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountCntVisits
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 4: **the count of a form from the counts of
+/-! **The count of a form from the counts of
 its parts**, the forms whose elements are those of their parts.
 
 - `cntOK_list`: the elements of `list es` are its items, each pending in the frame;

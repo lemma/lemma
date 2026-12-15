@@ -3,7 +3,7 @@ public import Proofs.Query.CloseScans
 public import Proofs.Query.RustCloseEnsure
 public import Proofs.Room.U13Vectors
 
-/-! Part C10a of goal 5, run 3: **the second loop of `Machine::globals`**: the first roots that the
+/-! **The second loop of `Machine::globals`**: the first roots that the
 roots of the class nodes needed are spelled from. From the roots `N0` of the places followed, the
 list `needed` grows by the `from` of every edge whose `to` is in it (not the empty root `0`), each
 once, until it is closed: the result is the least list closed under the edges that holds `N0`

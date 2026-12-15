@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountPlaces
 
-/-! Layer 9 of the room (route B): **the concrete universe of the ledger** (`RoomLedger.Univ`) on
+/-! **The concrete universe of the ledger** (`RoomLedger.Univ`) on
 the places the run ensures (`Ens`, `RoomCountPlaces`), and `UnivFits` from the counts of its sets.
 
 - `ComputedE`: the canonical places of the places the run ensures, the places whose abstract step
@@ -10,8 +10,8 @@ the places the run ensures (`Ens`, `RoomCountPlaces`), and `UnivFits` from the c
 - `MetE`: the roots that canonicalizing a place the run ensures meets; `MetReachedE`: those reached
   (`reached`).
 - The cells charged to one run at a place (`dr`), the runs at a place (`mult`, the planner's
-  `Occ.runs = 1 + Occ.rrOne`, rp-run-3), the hash-consed objects (`obj`), the objects of the
-  renamer's memo (`memo`) and the places of the table (`places`) are arguments (rd-run-10's `Univ`).
+  `Occ.runs = 1 + Occ.rrOne`), the hash-consed objects (`obj`), the objects of the
+  renamer's memo (`memo`) and the places of the table (`places`) are arguments (`Univ`).
 - `runCount_lt`: the premise of `ledger_open` (`count π < U.mult π`) from the run facts of the step
   at `π` (every earlier run at `π` ended at a distinct place it named by `Err`, each read by the
   record at `π`, at most `rrOne` of them).
@@ -97,7 +97,7 @@ theorem mem_univ_runs (hE : {σ | Ens k w ch π₀ σ}.Finite) (obj : Finset SOb
     {π : Place} : π ∈ (univ hE obj dr mult memo places).runs ↔ ComputedE k w ch π₀ π := by
   simp [univ]
 
-/-- **The open counts of layer 9** for a universe (room_design 4.3: G14W, CNT, REN, WALK): the runs
+/-- **The open counts** for a universe: the runs
 weighted by their number and `Dr`, the cells of one run at a place, the hash-consed objects, the
 memo objects, the places of the table, the roots reached. -/
 structure UnivCounts (P : Program) (A : Annotations) (N : Nat) (U : Univ) (Dr : Place → Nat) :
@@ -130,9 +130,9 @@ theorem univFits_of_counts (hSR : StepRefines) (hC : StepCursor)
   places := hn.places
   reached := hn.reached
 
-/-- **The places of a set held by a finset of at most `n`, exactly** (lc-run-22): its members are
+/-- **The places of a set held by a finset of at most `n`, exactly**: its members are
 the places of the set and no other (`placesOf` may hold others, so no count over its members, such
-as rp-run-11's `GivenRelCount`, follows from the set). -/
+as `GivenRelCount`, follows from the set). -/
 noncomputable def placesE {S : Set Place} {n : Nat} (h : FinLe S n) : Finset Place :=
   (Set.Finite.subset (Classical.choose h).finite_toSet
     (fun _ hπ => (Classical.choose_spec h).1 _ hπ)).toFinset
@@ -160,8 +160,7 @@ end Univ
 
 /-- **A run at `π` may open while the runs at `π` are below `1 + m`**: when every run at `π` so far
 ended `Err` at a place that no other run at `π` named (`errs`, no duplicates), each read by the
-record at `π` (a finset `R` of at most `m` places, `m = Occ.rrOne` of the occurrence of `π`,
-rp-run-3), the runs at `π` so far are at most `m`, so one more keeps them within `1 + m`. -/
+record at `π` (a finset `R` of at most `m` places, `m = Occ.rrOne` of the occurrence of `π`), the runs at `π` so far are at most `m`, so one more keeps them within `1 + m`. -/
 theorem runCount_lt (rs : Runs) (π : Place) (errs : List Place) (R : Finset Place) (m : Nat)
     (hrun : (rs.map Prod.fst).count π ≤ errs.length) (hnd : errs.Nodup) (hsub : ∀ x ∈ errs, x ∈ R)
     (hcard : R.card ≤ m) : (rs.map Prod.fst).count π < 1 + m := by

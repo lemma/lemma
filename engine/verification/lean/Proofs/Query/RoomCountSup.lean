@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountPlaces
 
-/-! Layer 9 of the room (route B), the field `sup` of `PlaceCounts` (`3 * Rreq`), its first factor:
+/-! The field `sup` of `PlaceCounts` (`3 * Rreq`), its first factor:
 **the units the request names are at most `factors`** (`reqCap / 24`).
 
 `Rreq = factors * ((rhoU + 2) * (Kd rhoU + 1))` (when the program has an amount `given`) counts,

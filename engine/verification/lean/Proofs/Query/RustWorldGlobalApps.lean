@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldGlobalApp
 
-/-! Part C9d of goal 5: the first parts of the global walk of `world.rs`: `push_reached` (copies of
+/-! The first parts of the global walk of `world.rs`: `push_reached` (copies of
 states), `applies_lead` (an application whose applied definition leads to a unit), and
 `global_apps` (the instances at those applications of a canonical instance). -/
 

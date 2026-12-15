@@ -3,7 +3,7 @@ public import Proofs.Query.MustEntry
 public import Proofs.Query.RustLists2KeyedTyped
 public import Proofs.Query.MustParts
 
-/-! Part C11 of goal 5, run SL 1: **the search facts `KeyFit` and `MustLen` of `QSearch`**.
+/-! **The search facts `KeyFit` and `MustLen` of `QSearch`**.
 
 - `KeyFit w A K` (RustWorldRulesKey.lean): the instances that an element of the list of a good
   `unique` or `index` may force to have at most `K` key places. It holds with `K = 2^20` in a world

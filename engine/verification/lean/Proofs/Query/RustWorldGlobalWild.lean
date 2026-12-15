@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldGlobalStep
 public import Proofs.Query.RustWorldGlobalKey
 
-/-! Part C9d of goal 5: the keys a walk of `world.rs` follows when it is `wild` (`Key.Matches`: the
+/-! The keys a walk of `world.rs` follows when it is `wild` (`Key.Matches`: the
 position `0` of a key of the model stands for every position of at least 1 of the key walked), and
 what the walk reads on the way: the places of `AInstanceAt` at the keys that match a prefix, and the
 lists of rows that `UnitReads.list` reads. -/

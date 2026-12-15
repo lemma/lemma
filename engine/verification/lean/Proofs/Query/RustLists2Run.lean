@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustLists2Elem
 
-/-! Part C8 of goal 5, run 5: **the loop of `keys_of_list`** over the elements of one list
+/-! **The loop of `keys_of_list`** over the elements of one list
 (`keys_of_list_loop0`), which stops at the first `Err` and once `run.every` is false.
 
 - `KR.elems`: `element_keys` over elements, in order, from the empty run.

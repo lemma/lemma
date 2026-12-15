@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenReadsItems
 
-/-! Package F2-C3: a sequence of readings, each at the heap that the readings before it leave: the
+/-! a sequence of readings, each at the heap that the readings before it leave: the
 state after `k` of them (`SoundSt`: what the readings are; `CompSt`: what a derivation says of
 them), and one step of each. A range reads two ends in turn and a list reads its items in turn. -/
 

@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.MeasuresLookupBase
 
 /-! Loops of `engine/src/core/plan/measures.rs` that check every index or every pair of indexes, as far
-as `MeasuresBase` does not give them (package PM-A): a loop that ends with more than the flag, and
+as `MeasuresBase` does not give them: a loop that ends with more than the flag, and
 a loop over pairs that starts with any flag. -/
 
 @[expose] public section

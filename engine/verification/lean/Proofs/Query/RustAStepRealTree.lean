@@ -3,11 +3,11 @@ module
 public import Proofs.Query.RustAStepCount
 public import Proofs.Query.RustSearchTreeMono
 
-/-! sl-run-10, decision B, item 3: **the nodes of the search of one run, in the world**.
+/-! **The nodes of the search of one run, in the world**.
 
 `asTree w π` is the full tree of branching `asWitMax` and height `asDem`: exponential in the places
 `π` demands whatever the tree. A run of the search at `π` visits the nodes of its real tree
-(`LoopEnv.T = tsize`, sl-run-7). `asT w π m` is the most nodes the real tree of a run at `π` in the
+(`LoopEnv.T = tsize`). `asT w π m` is the most nodes the real tree of a run at `π` in the
 mode `m` may have: over every set of distinct places `π` demands (`gs`) with exact records (`R`) whose
 parts hold each value once (`RunGiven`, what the reps of the Rust give). It depends on the world
 only.

@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldGlobalExact
 public import Proofs.Query.RustWorldGlobalDet
 
-/-! Part C9d of goal 5: the places of a finished global walk are global reads. The canonical child
+/-! The places of a finished global walk are global reads. The canonical child
 of a step is the child itself or a root of the class of its root (`childOut_rel`); a recorded step
 gives a way from its instance to its child and the canonical places of what it reads
 (`walked_step`); a wanted instance is on the way to a unit (`down_of_tour`); so the own places of

@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustLists2Odo
 public import Proofs.Plan.OccParts
 
-/-! Part C8 of goal 5 (proof plan 2.5): the small functions and loops of `keyed`, `keys_of_list`,
+/-! The small functions and loops of `keyed`, `keys_of_list`,
 `choice_of`, `keyed_values` and `lookup` of `astep/lists.rs`.
 
 - `has_values` is `ARep.hasValues`; `values_of` gives the values of a rep that is not `Top`, in

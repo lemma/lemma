@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryDemandStep
 
-/-! What `must` needs (part B3a): the places that the rules of `Must` need at a good place are
+/-! What `must` needs: the places that the rules of `Must` need at a good place are
 finitely many good places below it (`mustNeeds_finite`, `mustNeeds_props`). -/
 
 @[expose] public section

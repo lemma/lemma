@@ -2,7 +2,7 @@ module
 
 public import Proofs.QueryOutcomeNest
 
-/-! Part OE of goal 5, run 7: **depth by chains**.
+/-! **Depth by chains**.
 
 How deep a value nests (`Thunk.DepthLE`, `Value.DepthLE`, `Instance.DepthLE`, `Frame.DepthLE`) is the
 length of one chain of nested pending thunks in it: a pending thunk, then a pending thunk in its frame

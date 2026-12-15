@@ -3,7 +3,7 @@ public import Proofs.Machine.Found
 public import Proofs.Machine.Roots
 public import Proofs.Steps.HeapReads
 
-/-! Package M (the machine): what a value of the heap is made of, for the sweep
+/-! What a value of the heap is made of, for the sweep
 (`engine/src/core/eval/machine.rs`, `absorb`), and `element`, the kind of a thunk. -/
 
 @[expose] public section

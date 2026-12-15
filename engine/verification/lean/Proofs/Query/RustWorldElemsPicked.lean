@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldElemsEnd
 
-/-! Part C9c of goal 5, run 1: **`picked_elements`** (`world.rs`; `ElemFromE.picked`) against
+/-! **`picked_elements`** (`world.rs`; `ElemFromE.picked`) against
 `pickedSrc` (QueryRecord.lean): at an expression that picks from a list `l` (`Expr.picksFrom?`),
 when the record of the list place is `Top`, the elements and families of the record of every
 pending element of it added. -/

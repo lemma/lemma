@@ -2,7 +2,7 @@ module
 public import Proofs.QueryOutcomeChainSibRank
 public import Proofs.QueryOutcomeChainMadeX
 
-/-! Part OE of goal 5, run 27, step (3): **the obligations of the rules for the check of a place**
+/-! Step (3): **the obligations of the rules for the check of a place**
 (`OutcomeSib.at_rel`), with the base check `madeXC` and the rank part `Rk`.
 
 At a good place `κ` whose frame satisfies `madeXC`, the rules ask (`FrameOwn.At`):

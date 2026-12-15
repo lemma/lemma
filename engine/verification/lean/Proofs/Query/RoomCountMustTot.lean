@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountMustLift
 public import Proofs.Query.RoomCountTotAt
 
-/-! Layer 9 of the room (route B), G14 for `must` (lc-run-15): **the local fields of `TotG` for the
+/-! **The local fields of `TotG` for the
 memos of `must`, and the cover**.
 
 - A value `MtM` holds at a lifted frame is the one outcome of a good place with no `present` source

@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesSets
 
-/-! Package PT-T: `union_sets` of `engine/src/core/plan/types.rs` (`TypesUnionSets`): the merge of two
+/-! `union_sets` of `engine/src/core/plan/types.rs` (`TypesUnionSets`): the merge of two
 sorted sets, by the invariant that the output is the sorted union of what has been read, below
 everything that is left. -/
 

@@ -5,7 +5,7 @@ public import Proofs.Query.RustLists2LookSets
 public import Proofs.Query.RustSearchLeavesF
 public import Proofs.Query.RustSearchTotal
 
-/-! Part C8 of goal 5, run 4: **the error reads of `lookup`** (`AStepErrRead`, part EP), and its
+/-! **The error reads of `lookup`** (`AStepErrRead`, part EP), and its
 search over a key place whose set is empty.
 
 `lookup` reports the table place when its set is not given (read first), or the first distinct key

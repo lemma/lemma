@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldElemProvClose
 public import Proofs.QueryOutcomeFrameHold
 
-/-! Part EV of goal 5, run 1: **the frame-hold lemma with a place predicate** (toward `ElemProv`).
+/-! **The frame-hold lemma with a place predicate** (toward `ElemProv`).
 
 `FrameHold.hold_mayOut`, `hold_elem`, `hold_mayRead` (OE) ask `C.bind Φ op (.pending l Φ) 0` of every
 frame `Φ` that satisfies `C` (`WorldCheck.pend`). The check of `ElemProv` holds at the position `0`

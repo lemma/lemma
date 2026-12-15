@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldElemsFound
 
-/-! Part C9c of goal 5, run 2: **`find_elements`** (`world.rs`; `ElemFromE.found`) against `foundSrc`
+/-! **`find_elements`** (`world.rs`; `ElemFromE.found`) against `foundSrc`
 (QueryRecord.lean): at `find l c`, the set of the list place, then `found_elements` over each of its
 lists. The places it finishes: the list place and `condFin` of each list (`findFin`).
 

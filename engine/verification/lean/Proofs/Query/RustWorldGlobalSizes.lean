@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldGlobalUnit
 
-/-! Part C9d of goal 5: the leaves of the global reads of `world.rs`: the size places of units at an
+/-! The leaves of the global reads of `world.rs`: the size places of units at an
 instance (`insert_size`, `site_sizes`, `own_sizes`: `UnitReads.size`) and the canonical ids of a set
 of ids (`canonical_ids`). -/
 

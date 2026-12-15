@@ -3,7 +3,7 @@ public import Proofs.QueryStepFacts
 public import Proofs.QueryDepth
 public import Specification.Ir.QueryWorld
 
-/-! Part F1 of the finite world (`sim_plan.md` section F), the instances at a made path: two memos
+/-! The instances at a made path: two memos
 whose reads are outcomes of the widening world find the same instance at a path that the request
 makes, by the same places, with the same outcomes there (`instanceAt_pin`). An application place
 has one outcome, the instance its rule makes, and a list of rows that the request gives has one

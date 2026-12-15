@@ -3,7 +3,7 @@ module
 public import Proofs.QueryAbsStepLists
 public import Proofs.QueryAbsStep
 
-/-! Part C7a of goal 5 (room_parts.md R1): `and` and `or` are a scan over their distinct operand
+/-! `and` and `or` are a scan over their distinct operand
 places (`distinct` and `lists::junction` of `astep.rs`), as `any` and `all` are over their
 conditions.
 

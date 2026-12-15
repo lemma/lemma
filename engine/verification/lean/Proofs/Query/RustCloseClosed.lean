@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustCloseSem
 public import Proofs.QueryOwner
 
-/-! Part C10a of goal 5, run 8: **`close` establishes `ClosedSem`** (`closed_sem`, `close_closedL`).
+/-! **`close` establishes `ClosedSem`** (`closed_sem`, `close_closedL`).
 
 With the work list empty, `CloseInv` (every place met `Met` and `Visited`, `closed_done`) and the
 order `CloseOrd` (the reasons, the edges and the walks, with the times of meeting) give every field

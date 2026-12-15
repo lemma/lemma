@@ -32,25 +32,11 @@ Use these principles to review every language feature, lowering rule and optimis
 - **Keep Core small and universal.** Put surface syntax, convenience inputs, presentation and integration in the surrounding layers. Optimisations must preserve all observable semantics.
 - **Prove the guarantees.** Design for correctness by construction, verify the implementation against the specification and test the boundaries. Document assumptions and distinguish proved guarantees from planned work.
 
-## Work plan
+## Verification scope
 
-The [frontend implementation plan](FRONTEND.md) gives the build order and acceptance cases for the initial release.
+The [Core contract](../verification/VERIFIED.md) applies to admitted programs and requests. The [runtime](runtime.md) checks compiled artifacts before preparing a plan. The [compiler](FRONTEND.md) lowers source into that representation. Tests cover both boundaries.
 
-Work from the top down. Reorder rows when priorities change. RFC numbers are permanent identifiers.
-
-| Priority | Work | Status | Completion criterion |
-|---|---|---|---|
-| 1 | Core IR correctness | In progress | Finish the current fixes and pass the [verified gate](../verification/VERIFIED.md). |
-| 2 | [RFC-003. Compiled artifacts and execution plans](RFC-003-compiled-artifacts.md) | [Runtime implemented](runtime.md) | Agree on the artifact contract and demonstrate loading, planning once and evaluating independent requests. |
-| 3 | Rust compiler and surface language lowering | [Initial lowering implemented](../README.md#supported-scope) | Compile ordinary data, rules and composed instances into checked programs. Pass the composition tests below. Reconcile [RFC-001. Violations](RFC-001-violations.md) with the final Core contract and test caller-visible outcomes. |
-| 4 | [Temporal selection and history](RFC-002-selection-domains.md) | [Initial histories implemented](../README.md#histories) | Validate interfaces across reachable versions. Implement [demand-driven history lists](SUGAR.md#demand-driven-temporal-history) and pass both the selection and history tests below. |
-| 5 | Language conformance and integration | [In progress](../src/compiler/tests.rs) | Extend tests alongside each compiler feature. Exercise compiled artifacts in the products that consume them. |
-| 6 | [Runtime verification](#runtime-verification) | Planned | Prove that the public runtime preserves the IR contract from artifact admission through result retrieval. |
-| 7 | Compiler verification | Deferred | Revisit proofs of individual translations once the language and lowering stabilise. |
-
-The first production milestone relies on Core checking every compiled program and accepting each request. Conformance tests cover the translation from authored source to observable results. Formal verification of the compiler is deferred.
-
-[VERIFIED.md](../verification/VERIFIED.md) describes the proved contract. [SUGAR.md](SUGAR.md) describes surface language lowering, including deferred proposals. A proposed RFC changes neither document.
+The next proof target is the runtime. Compiler verification depends on a stable [lowering contract](SUGAR.md) and a formal semantics for the surface language.
 
 ## Runtime verification
 
@@ -63,9 +49,7 @@ Extend the [verified IR contract](../verification/VERIFIED.md) to the [public ru
 
 State the assumptions for JSON decoding, calendar conversion and host resources explicitly. Source translation belongs to the separate compiler verification milestone.
 
-## Frontend composition milestone
-
-Next implement [repository inputs and lemma std](FRONTEND.md#repository-inputs-and-lemma-std). First demonstrate one physical Core input across two uses. Then cover explicit overrides, repository crossings, row copies, selection and history before extending range arithmetic. Keep the existing Core admission and proof contracts.
+## Composition conformance tests
 
 [Local instances](SUGAR.md#4-uses) and [row copies](SUGAR.md#3-lists-instance-lists-and-keyed-lists) have value semantics. Implement the caller key mapping in both directions alongside lowering. Exercise these cases through planning, intake, dependency discovery, evaluation and diagnostics.
 
@@ -86,7 +70,7 @@ For dynamically sized lists with shared bindings and open descendants, the [comp
 
 ## History conformance tests
 
-The initial frontend must expose the history of a requested calculation over a finite interval as an ordinary chronological list. Each period is an isolated instance. Discover boundaries through the same demand that determines which rules and data the calculation reads.
+Expose the history of a requested calculation over a finite interval as an ordinary chronological list. Each period is an isolated instance. Discover boundaries through the same demand that determines which rules and data the calculation reads.
 
 Use the 2026 tax year. The child allowance changes on 1 March and the mortgage deduction changes on 1 July. The tax rule consults each spec only when the taxpayer qualifies. Assume no other changes.
 

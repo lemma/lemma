@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsFunBase
 
-/-! Package S3: an id of the table of expressions stands for one expression. -/
+/-! An id of the table of expressions stands for one expression. -/
 
 @[expose] public section
 

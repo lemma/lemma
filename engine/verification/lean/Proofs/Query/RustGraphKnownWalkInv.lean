@@ -3,7 +3,7 @@ public import Proofs.Machine.Inserts
 public import Proofs.Query.RustGraphKnownWalkSem
 public import Proofs.Query.RustGraphClosedCommon
 
-/-! Part C6b of goal 5: what the loops of `graph::site_walk` keep (`WC`), and the steps of their
+/-! What the loops of `graph::site_walk` keep (`WC`), and the steps of their
 body, each keeping it: an edge that is a run of the walk (`wc_edge`), a new node of `(d, r)`
 (`wc_fresh_at`), a new node after a label (`wc_fresh_after`), and the end node (`wc_end`). The
 nodes of `(d, r)` are those of the table `at` (`Mk`), the nodes after a label those of `after`

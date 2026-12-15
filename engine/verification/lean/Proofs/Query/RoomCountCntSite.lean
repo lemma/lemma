@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountCntMap
 public import Proofs.TypeSound.P_OccB
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 9: **where an expression is counted**.
+/-! **Where an expression is counted**.
 
 A place is counted at an occurrence of its expression with the evidence `a` (`Site`): the
 occurrence in the definition of its instance, with the operators and the owner of its frame, at which

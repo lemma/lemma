@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountPath
 
-/-! Layer 9 of the room (route B), gap 1 of lc-run-2, the run-level part: **the roots of every table
+/-! **The roots of every table
 of a run of `query` or `must` are at most `Sw`** (`run_roots_query`, `run_roots_must`).
 
 For a table `T` of a run (`Demand.Run`), with the class choice `firstMet T`:

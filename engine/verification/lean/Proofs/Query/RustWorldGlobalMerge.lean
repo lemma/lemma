@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.History
 public import Proofs.Query.RustWorldGlobalRow
 
-/-! Part C9d of goal 5: `World::merge` of `world.rs`, the instances reached that a step of a walk
+/-! `World::merge` of `world.rs`, the instances reached that a step of a walk
 keeps, one per instance, with an index from the instance to its state. -/
 
 @[expose] public section

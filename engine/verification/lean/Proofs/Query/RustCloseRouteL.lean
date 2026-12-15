@@ -3,7 +3,7 @@ public import Proofs.Query.RustCloseNodeOfL
 public import Proofs.Query.RustCloseRoute
 public import Proofs.Query.RoomLedgerWalkRoute
 
-/-! Route B, layer 6 (rd-run-20): **`Machine::route` in the ledger** (`route_specL`). `canonical_of`
+/-! **`Machine::route` in the ledger** (`route_specL`). `canonical_of`
 in the ledger (`canonical_of_specLF`), the path of the edge (`path_of_specL`) and the node
 (`node_of_specL`); the keys they intern are objects of the universe (`hUρ`, and the innermost root
 of the canonical place, a root of a covered table: `hTC`, `done_cover`). -/
@@ -23,7 +23,7 @@ variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {w 
   {A : Annotations} {L : Limits} {wid : Bool} {G : List Key → Prop}
 
 /-- **The keys `route` interns for the read `ρ` from a node whose root is `b` long**, besides the
-innermost root of its canonical place (a root of the table, `TabCover`, rd-run-21): the parts of the
+innermost root of its canonical place (a root of the table, `TabCover`): the parts of the
 path of `ρ` after the root of the node up to its innermost root (the path of the edge), objects of
 the universe or charged against the table `T`. -/
 def RouteCover (U : Univ) (T : List Key) (b : Nat) (ρ : Place) : Prop :=

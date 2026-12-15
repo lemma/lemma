@@ -17,7 +17,7 @@ public import Proofs.Steps.GrowEnd
 public import Proofs.Steps.GrowKeyed
 public import Proofs.Steps.GrowLookup
 
-/-! sl-run-18: **the cells of the rule of every place, relative to the objects it interns**
+/-! **The cells of the rule of every place, relative to the objects it interns**
 (`StepRefinesGrow`, `StepGrowAll`): the 22 families together, and at any place the objects
 `GrowObjs.all` with the flat charge `growFlat` (7 at a `given`, none elsewhere). -/
 

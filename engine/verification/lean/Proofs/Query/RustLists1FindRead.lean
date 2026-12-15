@@ -3,12 +3,12 @@ module
 public import Proofs.Query.RustLists1FindLoops
 public import Proofs.Query.RustSearchLoopAcc
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 2, item 2: the read loop of `find` of
+/-! Item 2: the read loop of `find` of
 `astep/lists.rs` (lines 447 to 464; `find_loop2`, and its copy `find_loop3`, `find_loop3_eq`).
 
 Over the conditions below `m` it reads each condition; an element that may be found (`FA`) gives
 what forcing it may give (`FFound`), read on its own; a condition that may be a violation gives its
-violations (`FViol`). The heap does not change. sl-run-21: the room of every join comes from the
+violations (`FViol`). The heap does not change. the room of every join comes from the
 cells of the heap (`repRep_size_le_cells`: both reps are reps of the heap), not from the sizes of
 the reps joined (`FSz`), which have no bound of their own; the size of the result is still within
 `A.size + FSz`. -/

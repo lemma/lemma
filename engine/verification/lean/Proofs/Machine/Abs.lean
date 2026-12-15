@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.Order
 
-/-! Package M (the machine): the two steps of the stack machine, as the Lean says them. A place on
+/-! The two steps of the stack machine, as the Lean says them. A place on
 top of the stack whose rule is done leaves the stack and has an entry; a place whose rule needs
 another place has it pushed on top of itself. -/
 

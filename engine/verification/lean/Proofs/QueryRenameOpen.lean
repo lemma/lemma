@@ -1,8 +1,7 @@
 module
 public import Proofs.QueryRenameAInst
 
-/-! The global reads of `openReads` under the swap of two roots of one class (design A.7,
-revision 3): the swap maps the set that a `given` of the regions reads onto the set that the
+/-! The global reads of `openReads` under the swap of two roots of one class: the swap maps the set that a `given` of the regions reads onto the set that the
 renamed `given` reads (`openRead_swap`). Three facts make it so: the units that `Shape` allows are
 the same below either root (`shape_swap`, `key_shift`); the way to an instance below one root is a
 way below the other (`aInst_swap`), as `reached` holds for both or neither; and a way that passes

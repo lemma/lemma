@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountCloseRoom
 public import Proofs.Query.RoomCountEntRoots
 
-/-! Layer 9 of the room (route B), lc-run-22: **the places met, the work list and the `given`s of a
+/-! **The places met, the work list and the `given`s of a
 closure against `meets`** (`machine.rs`, `close`; `Room.meets = Dc + entMax * Dc`).
 
 A place met in a node has the root of the node as its innermost root (`Met`), so its node is node 0
@@ -14,9 +14,9 @@ entry of its region (`entR`, at most `entMax` for a root met).
   `Dc` places and the entries of the nodes of each root `R` lie in a set `Ent R` of at most `entMax`
   places (the region G14 of the entries of a region), and node 0 alone has the empty root
   (`NodeBases`).
-- `work_le_meets`: a work list without duplicates (RD's loop invariant `WorkNodup`) has at most
+- `work_le_meets`: a work list without duplicates (loop invariant `WorkNodup`) has at most
   `pcount` pairs, so at most `meets`.
-- `givens_le_meets`: one `given` per visited pair (RD's loop invariant `GivensOne`) gives at most
+- `givens_le_meets`: one `given` per visited pair (loop invariant `GivensOne`) gives at most
   `pcount` `given`s, so at most `meets`. -/
 
 @[expose] public section
@@ -35,17 +35,17 @@ section Meets
 variable {nodes : List ir.program.Node} {vals : List eval.request.ReqVal} {heap : eval.heap.Heap}
   {ps : List Place} {M : eval.query.machine.Machine} {a : AClosed}
 
-/-- **The roots of the nodes** (RD's invariant of the machine): node 0 has the empty root, every
+/-- **The roots of the nodes** (invariant of the machine): node 0 has the empty root, every
 other node a nonempty one (`node_of` panics on an entry below no root; `class_node` returns node 0
 for the empty root). -/
 def NodeBases (a : AClosed) : Prop :=
   a.base 0 = [] ∧ ∀ n, n ≠ 0 → n < a.nodes → a.base n ≠ []
 
-/-- **The work list has no duplicates** (RD's loop invariant: `meet` pushes a pair only when it adds
+/-- **The work list has no duplicates** (loop invariant: `meet` pushes a pair only when it adds
 the place to the node). -/
 def WorkNodup (M : eval.query.machine.Machine) : Prop := M.work.val.Nodup
 
-/-- **One `given` per visited pair** (RD's loop invariant: `visit_given` runs once per pair taken
+/-- **One `given` per visited pair** (loop invariant: `visit_given` runs once per pair taken
 from the work list, and a pair is pushed once): the pairs of the `given`s have no duplicates, and
 each is a place met in its node. -/
 def GivensOne (a : AClosed) : Prop :=
@@ -320,7 +320,7 @@ theorem fiber_card_le (h : MachRep vals heap ps M a) (hw : WfHeap nodes heap) (h
     have := Finset.card_image_le (s := entsOf Ent σ) (f := some)
     omega
 
-/-- **Where the edges of a closure come from** (RD's invariant of `close`): an edge of `route`,
+/-- **Where the edges of a closure come from** (invariant of `close`): an edge of `route`,
 fixed by the node, a place met in it and the index of a read of its record (`Er`); a class edge of
 `global_reads` (`Cls`); or the edge of the entry of the closure (`e0`). -/
 def EdgeOrigin (a : AClosed) (nR : Place → Nat) (Er : Nat → Place → Nat → Nat × Key × Nat)
@@ -331,7 +331,7 @@ def EdgeOrigin (a : AClosed) (nR : Place → Nat) (Er : Nat → Place → Nat �
 /-- **`edges ≤ edgesC`**: an edge is a read of a place met in a node, a class edge or the entry's.
 A place below no root is met in node 0 alone, a place of a region in at most `1 + entMax` nodes;
 the reads of the places together are at most `SumRR`, of the places of regions at most
-`Cm * rrSum` (LCN's read counts `hR0`, `hRr`); the class edges at most `Sw`. -/
+`Cm * rrSum` (read counts `hR0`, `hRr`); the class edges at most `Sw`. -/
 theorem edges_le_edgesC (h : MachRep vals heap ps M a) (hw : WfHeap nodes heap)
     (hnd : ps.Nodup) {P : Program} {A : Annotations} {N : Nat} {D : Finset Place}
     (hD : ∀ n σ, n < a.nodes → σ ∈ a.places n →

@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.WorldSideMemo
 public import Proofs.Progress
 
-/-! Part C7a of goal 5 (`SearchTotal`): the rule of a place that is well typed in the world has a step
+/-! The rule of a place that is well typed in the world has a step
 over a memo that has an outcome at every place and whose values are typed in the world.
 
 Progress (`step_exists`, theorem 2) is stated for the typing of an answer (`FrameTy`, `OkO`). A place

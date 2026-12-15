@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesOp1
 
-/-! Package PT-T: the sum, the difference and the multiple of dimensions of `op_type`. -/
+/-! The sum, the difference and the multiple of dimensions of `op_type`. -/
 
 @[expose] public section
 

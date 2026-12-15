@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenPathReadRow
 
-/-! Package F2-C1: `instance_at` is sound: the loop, and the function. -/
+/-! `instance_at` is sound: the loop, and the function. -/
 
 @[expose] public section
 

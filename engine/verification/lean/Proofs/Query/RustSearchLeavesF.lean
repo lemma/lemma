@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustSearchOk
 
-/-! Part C7a of goal 5 (run 6): the done leaves of the tree of `search` with fixed entries, for
+/-! The done leaves of the tree of `search` with fixed entries, for
 `elementwise` (C7b: `fixed = [ρ ↦ val v]`), `end` and `map` (no fixed entries), and any rule of a
 place, `Searched` or not.
 

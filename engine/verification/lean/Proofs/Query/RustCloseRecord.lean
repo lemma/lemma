@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustCloseRoute
 
-/-! Part C10a of goal 5, run 2: **`World::record` in the run of `close`**, and `Machine::follows`
+/-! **`World::record` in the run of `close`**, and `Machine::follows`
 and `starts`, which read whether a record is `Top`.
 
 `record` is `ensure` (`EnsureAt`, for a place asked for) and then `recall` (`RecallFSpec`): in a step

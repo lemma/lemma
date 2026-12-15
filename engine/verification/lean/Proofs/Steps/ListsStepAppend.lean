@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.ListsStepGather
 public import Proofs.Machine.CostList
 
-/-! Package S3: `StepRefines.listAppend`. -/
+/-! `StepRefines.listAppend`. -/
 
 @[expose] public section
 

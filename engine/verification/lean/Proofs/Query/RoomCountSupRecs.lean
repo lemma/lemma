@@ -3,7 +3,7 @@ public import Proofs.Query.RoomCountSupCount
 public import Proofs.QueryOutcomeProgressTyped
 public import Proofs.QueryRecord
 
-/-! Layer 9 of the room (route B), job 2 of lc-run-10: **the premise `SupRecs` of `sup_count` from
+/-! **The premise `SupRecs` of `sup_count` from
 exact records**, but for the families of the size of a unit.
 
 A place on the reads of a supplied amount (`SupWalk`) is a leaf (`LeafW`: an application or a list

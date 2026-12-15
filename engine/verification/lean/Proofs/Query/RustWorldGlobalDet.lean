@@ -2,7 +2,7 @@ module
 public import Proofs.Encode.ExprFun
 public import Specification.Link.Heap
 
-/-! Part C9d of goal 5: a cell of the heap stands for one thing. `ValueRep`, `ThunkRep`,
+/-! a cell of the heap stands for one thing. `ValueRep`, `ThunkRep`,
 `InstanceRep`, `FrameRep`, `InstArgsRep` and `RowsRep` are functional (`instanceRep_functional`):
 the global walk names an instance by its cell, and two facts about one cell are about one
 instance. -/

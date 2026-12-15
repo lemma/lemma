@@ -3,7 +3,7 @@ public import Proofs.Steps.ListsStepEnd
 public import Proofs.Primitives.Dimensions
 public import Proofs.Steps.PureProofs
 
-/-! Package S3 (part A): `top_out` (`engine/src/core/eval/lists.rs`) and the rule of `top` (`step_top`): the
+/-! `top_out` (`engine/src/core/eval/lists.rs`) and the rule of `top` (`step_top`): the
 first elements of a list, so many as a whole number of at least zero says. The count is read first
 (`count_of`), and only the thunks that are kept are taken from the list. -/
 
@@ -16,7 +16,7 @@ namespace Lemma.Link.Lists
 open Lemma.Ir
 open Classical
 
-/-- `raise`, from the proof of package S1 (`s1_raise`). -/
+/-- `raise`, from the scalar rules (`s1_raise`). -/
 theorem gvRaise_proof : GvRaise := by
   intro ctx heap c frame Φ r q hp hΦ hreq hrs hlen hsm
   obtain ⟨hP, hWP, hwf, hδ, hT⟩ := hp

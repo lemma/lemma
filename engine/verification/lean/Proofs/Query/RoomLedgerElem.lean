@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomLedgerBody
 
-/-! The room of `compute`, route B, layer 4 (rd-run-10): **`force_rep`, `by_elements`,
+/-! **`force_rep`, `by_elements`,
 `element_rules` and `pick_rules` in the ledger** (`force_rep_L`, `by_elements_L`,
 `element_rules_L`, `pick_rules_L`). These functions intern no cell of their own: `force_rep` reads
 a ready thunk (`Rep::of_outcome` takes the heap by reference) or the rep of a pending one

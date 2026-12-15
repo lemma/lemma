@@ -7,7 +7,7 @@ public import Proofs.Steps.PureLoops
 public import Proofs.F1.Answer
 public import Proofs.Steps.StepProject
 
-/-! Package F1: the rule of `prim` (`StepRefines.prim`). -/
+/-! The rule of `prim` (`StepRefines.prim`). -/
 
 @[expose] public section
 

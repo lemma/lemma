@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustCloseNode
 
-/-! Part C10a of goal 5: `Machine::node_of`, the node of the region entered at a canonical place. -/
+/-! `Machine::node_of`, the node of the region entered at a canonical place. -/
 
 @[expose] public section
 

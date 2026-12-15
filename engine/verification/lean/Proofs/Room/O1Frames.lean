@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.Room
 
-/-! The room of the query, obligation O1 (t2.md R2.3): the frames of the occurrences of `Room.occs`
+/-! The room of the query, obligation O1: the frames of the occurrences of `Room.occs`
 and the size places are those of `Program.bound`. The walk `occWF` without regions (`reg = false`)
 gives a body `al.total + F` frames, as `Expr.children` does. -/
 
@@ -74,7 +74,7 @@ theorem sum_range_zipIdx {α : Type} (L : List α) (g : Nat → Nat) (f : α →
   · simp [h, hg i h]
   · simp [h]
 
-/-- **O1** (t2.md R2.3): the frames of the walk are those of the bound. -/
+/-- **O1**: the frames of the walk are those of the bound. -/
 theorem occs_frames (P : Program) (A : Annotations) (N : Nat) :
     ((Room.occs P A N).map (·.F)).sum + Room.sized P (P.framesOf A N) = P.bound A N := by
   simp only [Room.occs, occW, Room.sized, Program.bound, List.map_flatMap, sum_flatMap_nat]

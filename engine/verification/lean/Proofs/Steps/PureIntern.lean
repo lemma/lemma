@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.PureOutcomes
 public import Proofs.Heap.Intern
 
-/-! Package S1: interning a draft, as the functions of `engine/src/core/eval/cells.rs` and the rules use
+/-! Interning a draft, as the functions of `engine/src/core/eval/cells.rs` and the rules use
 it: the heap is extended, it stays well formed, and the cell at the id is the draft; the cells stand
 for what their parts stand for (`heap_intern_spec` and the views of `Proofs/Heap/Draft.lean`). -/
 

@@ -7,7 +7,7 @@ public import Proofs.QueryRank
 public import Proofs.QueryRoomCount
 public import Proofs.QueryRecord
 
-/-! Layer 9 of the room (route B), G14, the first items of lc-run-7's order: **the frames of the
+/-! **The frames of the
 places the run ensures are legit** (`ens_legit`), the swap of a root keeps a legit frame
 (`legit_swap`, `canon_legit`), the frame of an entry of `total` is legit in the widening world
 (`entry_legit_widening`), and **`liftF` keeps legit frames apart** when each binder at the position

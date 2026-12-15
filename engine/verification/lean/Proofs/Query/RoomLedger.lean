@@ -4,12 +4,11 @@ public import Proofs.Query.RustCanon
 public import Specification.Link.Objects
 public import Proofs.QueryDemandOrderClass
 
-/-! The room of `query` and `must`, route B (rd-run-1): an absolute invariant of the world, the
+/-! The room of `query` and `must`: an absolute invariant of the world, the
 ledger (`LedgerInv`), with a static bound `S` on the measure of the world (`wlR`).
 
 The cells of the heap fall in three kinds, and the ledger counts each by its own rule:
-- the cells of the runs of the abstract step and the rules of `compute`, charged by count
-  (rd-run-10, option A of sl-run-2): each run at a place `π` makes at most `Univ.dr π ≤ Dr π`
+- the cells of the runs of the abstract step and the rules of `compute`, charged by count: each run at a place `π` makes at most `Univ.dr π ≤ Dr π`
   cells (`UnivFits.step`), and there are at most `Univ.mult π` runs at `π` (`rs`, `runCount`);
 - the cells of the renamer: at most `Bren` per entry of its memo (`cell_ledger_spec`), and the memo
   keys stand for distinct members of a finite set of objects of the model (`Univ.memo`, `MemoRel`:
@@ -18,10 +17,10 @@ The cells of the heap fall in three kinds, and the ledger counts each by its own
   supplied amounts): one per object made (`SObj`, what the cell stands for), the objects distinct
   members of a finite set (`Univ.obj`).
 The universes are sets of objects of the model, not of cells, so one universe serves every heap of
-a run, and layer 9 counts them without the heap.
+a run, and the static bound counts them without the heap.
 The places of the table and the roots reached are distinct members of finite sets too; the roots
 met are counted against the run's table (`LedgerInv.roots`). Nothing composes numerically: a spec takes `LedgerInv` and `S + c ≤ Usize.max` and gives
-`LedgerInv` back. The sizes of the sets are the static count of layer 9 (`UnivFits`), whose terms
+`LedgerInv` back. The sizes of the sets are the static count (`UnivFits`), whose terms
 sum to the heap bound of `Program.queryRoom`. A swapped path contains at most one replacement
 root. Each memo entry uses at most `1 + 2 * Kq` cells. The remaining `Hren * Kq` cells fund the
 raw route prefixes across both closures. -/
@@ -101,8 +100,7 @@ def ReachRel (heap : eval.heap.Heap) (x : Nat × Nat × Nat) (R : Key) : Prop :=
 
 /-! ## The ledger -/
 
-/-- **The runs of the abstract step charged so far** (rd-run-10, additive charge, option A of
-sl-run-2): the place of each run and the cells it has made, one entry per run, so a place run again
+/-- **The runs of the abstract step charged so far**: the place of each run and the cells it has made, one entry per run, so a place run again
 has one entry per run. -/
 abbrev Runs : Type := List (Place × Nat)
 
@@ -114,9 +112,9 @@ a run: the hash-consed objects (`obj`), the places whose step may run (`runs`) w
 run at each may make (`dr`) and the runs at each (`mult`), the objects of the keys of the renamer's
 memo (`memo`: a pair of roots and the object of a cell renamed), the places of the table (`places`),
 the roots of the table `reached` charged against the table of roots met (`reached T`, at most
-`rmax` for each table, rd-run-24). A key of a table of the Rust, a number of cells, is
+`rmax` for each table). A key of a table of the Rust, a number of cells, is
 counted by the object it stands for (`MemoRel`, `ReachRel`), which a well formed heap gives once.
-The runs are charged by count (sl-run-2, option A): every run at `π` adds at most `dr π` cells, and
+The runs are charged by count (option A): every run at `π` adds at most `dr π` cells, and
 there are at most `mult π` runs at `π`. The roots met are counted against the run's table itself
 (`LedgerInv.roots`), not a universe fixed in advance. -/
 structure Univ where
@@ -143,7 +141,7 @@ structure Univ where
     intro _ _ _
     exact Finset.Subset.rfl
   /-- **The roots of the table `reached` charged against the table of roots met `T`**
-  (rd-run-24): those the run reaches from `T`, the roots of `T` and the roots met next
+ : those the run reaches from `T`, the roots of `T` and the roots met next
   (`root_reached` inserts a root before `class_root` puts it in the table). They are counted per
   table (`LedgerInv.reachedCard`), as the objects of `robj` are: the roots reached depend on the
   order the run meets the roots, so no set fixed before the run is within `Sw`. -/
@@ -155,13 +153,13 @@ structure Univ where
   /-- The bound on the roots reached charged against each table the run holds
   (`LedgerInv.reachedCard`), at most `Sw` (`UnivFits.reached`). -/
   rmax : Nat
-  /-- The objects reading the request may intern (`Sreq` of layer 9, as a set), counted by the
-  cells that hold them, not per run (sl-run-6: a `given` interns them, once each, whatever the
+  /-- The objects reading the request may intern (`Sreq`, as a set), counted by the
+  cells that hold them, not per run (a `given` interns them, once each, whatever the
   number of runs). Empty unless given. -/
   req : Finset SObj := ∅
   /-- The fixed positive-base route prefixes covered across both closures. -/
   rawRoutes : Finset SObj := ∅
-  /-- **The objects charged against the table of roots met `T`** (rd-run-22): those of the roots
+  /-- **The objects charged against the table of roots met `T`**: those of the roots
   the run meets from `T` (`rootObjs` of the roots of `T` and of the roots met next) and of the
   global walks under `T`. They are counted against the table the world holds, not fixed before the
   run (`LedgerInv.robj`), as the roots met are (`LedgerInv.roots`). Empty unless given. -/
@@ -246,7 +244,7 @@ structure LedgerInv (nodes : List ir.program.Node) (P : Program) (A : Annotation
   reachedNodup : (tableKeys W.reached).Nodup
   reachedCard : (U.reached T).card ≤ U.rmax
 
-/-- **The static count of the universes** (layer 9, a pure count against the entries of
+/-- **The static count of the universes** (a pure count against the entries of
 `Program.queryRoom`): the machine's heap, the runs weighted by `Dr` (one run's cells at a place)
 times their number at the place, the cells of one run at a place at most `Dr` of it, and the sizes
 of the sets. -/

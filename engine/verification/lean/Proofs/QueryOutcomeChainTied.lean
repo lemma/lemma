@@ -2,7 +2,7 @@ module
 
 public import Proofs.QueryOutcomeChainCount
 
-/-! Part OE of goal 5, run 11: **the places of the chains that `ChainSlots` counts are good**, so
+/-! **The places of the chains that `ChainSlots` counts are good**, so
 tied (`TiedW`), the first of the three parts of `ChainSlots`.
 
 At a reached place (good, `reached_good`), a step over outcomes of the world gives an outcome below

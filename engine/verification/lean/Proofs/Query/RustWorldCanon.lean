@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldDemand
 
-/-! Part C9a of goal 5, continued: `World::canonicalize` of `engine/src/core/eval/query/world.rs` against
+/-! `World::canonicalize` of `engine/src/core/eval/query/world.rs` against
 the loop of the model (`Loop`, `Done` of `Proofs/QueryDemandRunLoop.lean`).
 
 The loop of the Rust is at a state `(start, cur, swaps)` of the loop of the model from the place
@@ -12,7 +12,7 @@ puts in the table, and moves `start` past its representative, swapping the root 
 differ (`Renamer::place`); it ends when no root is after `start` (`Done`), and stops with the place
 of the walk to the root that `class_root` needs (`Asked.walk`).
 
-`Renamer::place` and `all_below` (part C4) are used by their proven specs (`place_spec`,
+`Renamer::place` and `all_below` are used by their proven specs (`place_spec`,
 `all_below_spec`, with `allBelow_of_oP`); what the model gives at a state of the loop of a place asked
 for (`CanonModel`: the facts of `state_panics`, `run_query`, `run_must`) is a premise over a set `G`
 of tables that a turn keeps. The room is explicit: `g` bounds the growth of the load by the walk and

@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.Run
 public import Proofs.Machine.ScanAbsorb
 
-/-! Package M (the machine): the stacks fit in bytes. A stack keeps at most as many items as its
+/-! The stacks fit in bytes. A stack keeps at most as many items as its
 bound (`StackOk`, `IdStackOk`: `push` reuses the items below the top and pushes only above them), so
 its `Vec` fits when the bound does (`StackOk.bytes`, `IdStackOk.bytes`). The stack of the loop of
 `run_place` is bounded by the entries of the answer of reference (`StackInv`), at most `longest`

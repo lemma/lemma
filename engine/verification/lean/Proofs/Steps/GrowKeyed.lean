@@ -4,7 +4,7 @@ public import Proofs.Steps.GrowFind
 public import Proofs.Steps.GrowLookup
 public import Proofs.Query.RustWorldGlobalDet
 
-/-! sl-run-17: the cells of `unique` and `index` (`StepRefinesGrow.keyed`), relative to the objects
+/-! The cells of `unique` and `index` (`StepRefinesGrow.keyed`), relative to the objects
 they intern (`GrowObjs.keyed`, `GrowObjs.raiseAll`, `stepObjs`). `step_keyed` reads its operand and
 the elements with the members of their keys: a read that needs a place makes at most the frame of
 the member of a key (`key_place`), the other reads make no cell. Its end interns the value of the

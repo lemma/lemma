@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresOk1
 
-/-! Package PM-D: `defines_constant_unit` and `has_constant_unit` (`engine/src/core/plan/measures.rs`). -/
+/-! `defines_constant_unit` and `has_constant_unit` (`engine/src/core/plan/measures.rs`). -/
 
 @[expose] public section
 

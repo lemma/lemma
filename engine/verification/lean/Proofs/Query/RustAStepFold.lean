@@ -5,7 +5,7 @@ public import Proofs.Query.RustSearchFoldRule
 public import Proofs.Apply.Size
 public import Proofs.Steps.StepName
 
-/-! Part C7c of goal 5: **`abstract_step` at a folded maker** (`prim`, `violate`, `range`,
+/-! **`abstract_step` at a folded maker** (`prim`, `violate`, `range`,
 `member`, `lower`, `upper`, `sizeOf`): the places of the operands (`places_of`; at `sizeOf` the
 row of the table of the definition of the instance, in its size frame), then `strict_fold`
 (`strict_fold_rule`). -/

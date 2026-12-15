@@ -7,8 +7,7 @@
 //! fixpoint directly and the records of the world are compared with it, place by place.
 //!
 //! Programs with `Top` places, regions and the global reads are checked against what the rules give
-//! by hand, among them the counterexamples of design revision 3 (scratchpad `q5`), with neutral
-//! names.
+//! by hand. The fixtures cover region renaming and open reads.
 
 use super::{Kind, Reached, World};
 use crate::eval::cells::{
@@ -877,7 +876,7 @@ fn concrete_globals(w: &mut World, heap: &mut Heap, d: usize, l: usize) -> IdSet
 }
 
 // ---------------------------------------------------------------------------------------------
-// The counterexamples of revision 3, with neutral names
+// Region and read counterexamples
 
 /// The root has `a` (a list of rows of `1`, with a fallback when `a_fallback`) and `b` (no
 /// fallback); the definition `1` has the unit `0` of the measure `0` and `g`, an amount with a
@@ -1162,7 +1161,7 @@ fn the_global_walk_reads_no_place_off_a_way_to_a_unit() {
 // Growth in the rows limit
 
 /// The root has `r`, a list of rows of `1`; a row has `a` and `b`, lists of rows of `1`, and `g`,
-/// an amount ranked above the unit `0` of the row, none with a fallback (design 0.3.1).
+/// an amount ranked above the unit `0` of the row, none with a fallback.
 fn two_recursive_lists() -> Prepared {
     let mut e = Exprs::new();
     let se = num(&mut e, 100);
@@ -1220,7 +1219,7 @@ fn global_reads_grow_polynomially_in_the_rows_limit() {
 // ---------------------------------------------------------------------------------------------
 // The stack of `ensure`
 
-/// The quote of a shipment priced in tiers (rd-run-4, with `r = 1`): one member `quote` whose
+/// The quote of a shipment priced in tiers (with `r = 1`): one member `quote` whose
 /// expression nests the tiers `tier_1 > ... > tier_d`, so that every tier is a place of the one
 /// frame of `quote` and the tiers read the same places. Each tier but the last is the next tier
 /// when the shipment is express, else the freight; `express` is a flag that no request supplies
@@ -1316,8 +1315,7 @@ fn the_stack_of_ensure_holds_each_place_once() {
 /// of the line definition `2` (`x = 3`, `y = x`), and `u = s + t` with `s` the `y` of the first
 /// line of `k2` of the first item of `a` and `t` the `y` of the first line of `k1` of the first
 /// item of `b`. The first item of `a` and its first line of `k2` are met first, so the first line
-/// of `k1` of the first item of `b` is two swaps from its canonical place (scratchpad `q5`,
-/// c10_split.md lc-run-4).
+/// of `k1` of the first item of `b` is two swaps from its canonical place.
 fn two_swap_program() -> Prepared {
     let mut e = Exprs::new();
     // root 0: a (0), b (1), s (2), t (3), u (4)

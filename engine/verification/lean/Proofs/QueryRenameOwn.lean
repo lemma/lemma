@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRenameFns
 
-/-! The places of a region (design A.7, revision 3): every instance in a place, a thunk or a value is
+/-! The places of a region: every instance in a place, a thunk or a value is
 at a key that `K` holds (below the root of the region), recursively through arguments, binders and
 values, and every keyed table in it has distinct rows. A rule at such a place reads such places, and
 gives such values (`QueryRenameStep.lean`). -/

@@ -4,13 +4,13 @@ public import Proofs.Query.QueryEntry
 public import Proofs.Query.RustMustEntry
 public import Proofs.QueryFamily
 
-/-! Part C11 of goal 5: **`eval::must` at the place of an entry of an answer of `total`**
+/-! **`eval::must` at the place of an entry of an answer of `total`**
 (`must_top_spec`): `Memo::index_of` finds the entry, `Request::new` is the request that supplies
 nothing, `depth_limit` is the bound of the program, `World::new` on the context with that request
 is the world `c.accepting A L`, and `must` there gives the keys of `Must` (`must_entry_spec`, with
 every world premise discharged: `qWorld_accepting`, `family_unobserved_accepting`,
 `famW_accepting`, `rowsPinned_accepting`, `setup_none`, `env_accepting`, `recallFSpec_holds`,
-`siteSpec_holds`), in the ledger (rd-run-20). Left: `KeyFit` of the accepting world, the bound `K` of
+`siteSpec_holds`), in the ledger. Left: `KeyFit` of the accepting world, the bound `K` of
 the forms of the places `must` finishes (`hlen`), the ledger of the run (`RunLedger`, initialized by
 `lg_new`), and the room (`MustRoom`). -/
 
@@ -77,7 +77,7 @@ theorem representable_none {c : Ctx} (h : c.Representable) :
 
 variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
 
-/-- **The count of the stack of `must`** (named premise, rd-run-23, in the form LC run 21 proves):
+/-- **The count of the stack of `must`**:
 over the canonical places of the run of `must` of the entry `e` (`MDc`), `Σ (1 + nd)` (each place
 on the stack, and the places past the first its top may push: the instances of the operand of a
 projection, `nd`) is at most the planner's term of the stack of the musts, `Dc + Cm * rrSum`
@@ -87,8 +87,8 @@ def MustCount (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (h
   ∑ π ∈ MDc hS hT he, (1 + nd (c.accepting A L) π) ≤
     Room.Dc c.prog A L.rows + Room.Cm * Room.rrSum c.prog A L.rows
 
-/-- **The count of the stack of `must` under the tables of each run** (rd-run-27): `MustCount`
-for the places of one run (`MDcR Tf`, the form of LC's `MDcT`), for every table `Tf` of a run. The
+/-- **The count of the stack of `must` under the tables of each run**: `MustCount`
+for the places of one run (`MDcR Tf`, the form of `MDcT`), for every table `Tf` of a run. The
 Rust runs one order, so its stack holds the places of that run only. -/
 def MustCountT (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es) :
     Prop :=

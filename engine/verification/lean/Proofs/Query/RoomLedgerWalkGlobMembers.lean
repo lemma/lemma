@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomLedgerReadSlots
 public import Proofs.Query.RoomLedgerWalkGlobApps
 
-/-! The room of the walks, route B, layer 5 (rw-run-4, job 2): **the rows of the members of a
+/-! **The rows of the members of a
 canonical instance of the global walk in the ledger** (`first_rows_L`, `global_rows_L`,
 `global_member_rows_L`: the ports of `first_rows_spec`, `global_rows_spec` and
 `global_member_rows_spec`).

@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.IdStacks
 
-/-! Package M (the machine): `value_of_place`, the value that a place of the memo has. -/
+/-! `value_of_place`, the value that a place of the memo has. -/
 
 @[expose] public section
 

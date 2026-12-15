@@ -3,7 +3,7 @@ public import Proofs.Steps.StepKeyed
 public import Proofs.FinalIsFinal
 public import Proofs.PassedList
 
-/-! Package K2: the cells that the end of the rule of `unique` and `index` makes are within the bound
+/-! The cells that the end of the rule of `unique` and `index` makes are within the bound
 of `StepAt` (`KeyedCount`): the subject, one source for each distinct key part that is a range
 containing no value (at most the places that the rule reads) and one for each distinct key that
 conflicts with the key of another row (at most one more than the places that the rule reads: a key

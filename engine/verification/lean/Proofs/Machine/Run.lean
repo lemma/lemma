@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.StepUse
 public import Proofs.Machine.Stacks
 
-/-! Package M (the machine): `run_place`. The loop keeps the state of `Abs` (the stack against the
+/-! `run_place`. The loop keeps the state of `Abs` (the stack against the
 reference answer `E`), and the heap, memo and stack of the Rust that stand for it. -/
 
 @[expose] public section

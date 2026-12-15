@@ -2,8 +2,7 @@ module
 public import Proofs.QueryRenameOpen
 public import Proofs.QueryRenameWorld
 
-/-! `MayRead'` of a place of the regions under the swap of two roots of one class, both ways
-(design A.7, revision 3): a read inside the regions is renamed with the place, and the global reads
+/-! `MayRead'` of a place of the regions under the swap of two roots of one class, both ways: a read inside the regions is renamed with the place, and the global reads
 of `openReads` form a set that the swap maps onto the set of the renamed place (`openRead_swap`),
 so `MayRead' w π ρ ↔ MayRead' w (σ π) (σ ρ)` for every `ρ` (`mayRead_iff`). The worlds of `query`
 and `must` (`mayRead_iff_widening`, `mayRead_iff_accepting`), and one definition at a root

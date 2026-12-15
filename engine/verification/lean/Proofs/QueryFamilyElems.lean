@@ -2,7 +2,7 @@ module
 public import Proofs.QueryFamilyLists
 public import Specification.Ir.QueryAbs
 
-/-! L2d, part 3b (design q5, revision 3, L.3): what a record holds of the elements of a place.
+/-! What a record holds of the elements of a place.
 
 `ElemFromE` is the explicit part: the rules of `ElemFrom`, where `list` is taken only at a place that
 may have no `present` source (its one list, L.1), the lists of rows a `given` makes itself
@@ -30,7 +30,7 @@ open QueryTwo Rank
 
 variable {w : World} {A : Annotations} {L : Limits}
 
-/-- The explicit elements of a place (design L.3). -/
+/-- The explicit elements of a place. -/
 inductive ElemFromE (w : World) : Place → Thunk → Prop where
   | list {π : Place} {v : Value} {ts : List Thunk} {t : Thunk} (h : MayOut w π (.val v))
       (hv : v.asList? = some ts) (ht : t ∈ ts) (hn : ¬ MayBePresent w π) : ElemFromE w π t
@@ -69,7 +69,7 @@ inductive ElemFromE (w : World) : Place → Thunk → Prop where
       (ho : MayOut w ⟨Φ, e⟩ o) (ht : ElemFromE w ⟨Φ, e⟩ t) :
       ElemFromE w ⟨Φ, .given l (some e)⟩ t
 
-/-- The `Top` places whose families a place takes the ready elements of (design L.3). -/
+/-- The `Top` places whose families a place takes the ready elements of. -/
 inductive FamOf (w : World) : Place → Place → Prop where
   | self {π : Place} (hm : MayBePresent w π) (hn : ¬ RowsGiven w π) : FamOf w π π
   | pass {π ρ σ : Place} (hr : MayRead' w π ρ) (hf : Place.Flows π ρ) (h : FamOf w ρ σ) :

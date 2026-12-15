@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenStable
 
-/-! Package F2-C3: the loop that reads the items of a supplied list in order (`reads_top`):
+/-! The loop that reads the items of a supplied list in order (`reads_top`):
 soundness (what the loop gives when it ends is a `ReadsSup`) and completeness (it ends with what a
 derivation says). -/
 

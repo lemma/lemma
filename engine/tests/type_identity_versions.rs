@@ -23,7 +23,7 @@ fn assert_unit_type_error(code: &str) {
     };
     assert!(matches!(
         report.report.rejection,
-        lemma_engine::runtime::plan::reports::Rejection::Typing
+        lemma_engine::core::plan::reports::Rejection::Typing
     ));
     assert_eq!(report.span.file, "source-1.lemma");
     assert_eq!(

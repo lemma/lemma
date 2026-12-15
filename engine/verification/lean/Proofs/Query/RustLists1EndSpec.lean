@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustLists1EndSets
 public import Proofs.Query.RustSearchOk
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 4, item 2: **`end_spec`**, the whole `end` of
+/-! Item 2: **`end_spec`**, the whole `end` of
 `astep/lists.rs` (`first` and `last`).
 
 The list place not given is the error. Else the search in the mode `Pass` (`search_spec`): its

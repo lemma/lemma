@@ -5,9 +5,9 @@ public import Proofs.Query.RustCloseVisitGlobalL
 public import Proofs.Query.RoomCountRenRegion
 public import Proofs.Query.RoomLedgerWalkRaw
 
-/-! The room of the walks, route B (rw-run-7): **the children of a global walk covered**
+/-! **The children of a global walk covered**
 (`ChildrenCover`) and **the cover of the walks** (`WalkGCover`) from the universe of the run, under
-RW's choice `CI := walkCI w`, `Xr := walkXr w A r L.rows`, `pb := rootPb`.
+choice `CI := walkCI w`, `Xr := walkXr w A r L.rows`, `pb := rootPb`.
 
 `canonical_child` makes keys only when the innermost root `cb` of the child is deeper than the
 innermost root `pb` of its parent (`GlobCoverAt`, restated to that in RoomLedgerWalkGlobChild). Then
@@ -42,7 +42,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
 
 /-! ## The innermost root as a function, and `pb` -/
 
-/-- **`pb` of the universe** (RW's choice): the innermost root of a root before its last row, the
+/-- **`pb` of the universe** (the first representative choice): the innermost root of a root before its last row, the
 root of the parent from which `canonical_child` makes the key `rel` of the root. -/
 noncomputable def rootPb (R : Key) : Nat := innerOf R.dropLast
 
@@ -192,7 +192,7 @@ theorem childRootCover_of (E : Demand.Env w A L) (hreq : ReqRowsIn r L.rows)
 
 /-! ## `ChildrenCover` -/
 
-/-- **`ChildrenCover` from the universe of the run** under RW's choice, at every instance `Kp`
+/-- **`ChildrenCover` from the universe of the run** under the first representative choice, at every instance `Kp`
 of a walk, over the tables `G` of the run. -/
 theorem childrenCover_of (E : Demand.Env w A L) (hreq : ReqRowsIn r L.rows)
     (hrq : ∀ k v, w.ctx.req k = some v → r k = some v) {U : Univ}
@@ -214,7 +214,7 @@ theorem childrenCover_of (E : Demand.Env w A L) (hreq : ReqRowsIn r L.rows)
 /-! ## `WalkGCover` -/
 
 /-- **The cover of the walks over the tables `G` of the run** (`WalkGCover`, what
-`global_reads_of_L` and `globLedger_holds` take) from the universe of the run under RW's choice
+`global_reads_of_L` and `globLedger_holds` take) from the universe of the run under the first representative choice
 (`CI := walkCI w`, `Xr := walkXr w A r L.rows`, `pb := rootPb`, `rmax ≥ Sw`): the instances by
 `walkCI_cover`, their prefixes by `zcover_of_walkCI`, their children by `childrenCover_of`; the
 physical allowance for each extending table by `fund`, and the table counts by `hGl` and `hGo`. -/
@@ -238,7 +238,7 @@ theorem walkGCover_of_run (E : Demand.Env w A L) (hreq : ReqRowsIn r L.rows)
 
 /-! ## The choice in `UnivRootsQ`, the roots of a table, the root of a visited place -/
 
-/-- **The body of RD's `UnivRootsQ` at RW's choice** (`Xr := walkXr w A r L.rows`,
+/-- **The body of `UnivRootsQ` at the first representative choice** (`Xr := walkXr w A r L.rows`,
 `CI := walkCI w`, `pb := rootPb`), at every table: `walkXr_way`, `walkCI_sub`, `rootPb_cases`. -/
 theorem walkChoice_rootsQ (E : Demand.Env w A L) (hreq : ReqRowsIn r L.rows) (T : List Key) :
     RootsWay w A r (firstMet w T) (walkXr w A r L.rows T) ∧
@@ -275,7 +275,7 @@ theorem root_mem_walkXr (E : Demand.Env w A L) (hreq : ReqRowsIn r L.rows) {T : 
 
 /-- **The roots of a good table whose roots are `PathOK` with at most `rowLimit` rows are roots
 charged against it** (`T ⊆ walkXr T`; the facts of `RoomCount.run_paths` for the tables of a run):
-`UnivRun.tabCover`'s premise at RW's choice. -/
+`UnivRun.tabCover`'s premise at the first representative choice. -/
 theorem table_sub_walkXr (E : Demand.Env w A L) (hreq : ReqRowsIn r L.rows) {T : List Key}
     (hG : GoodMet w T) (hP : ∀ x ∈ T, PathOK w A r x ∧ Key.rows x ≤ w.rowLimit) :
     ∀ R ∈ T, R ∈ walkXr w A r L.rows T := by
@@ -284,7 +284,7 @@ theorem table_sub_walkXr (E : Demand.Env w A L) (hreq : ReqRowsIn r L.rows) {T :
   exact root_mem_walkXr E hreq root hok hfx (hP R hR).1 (hP R hR).2
 
 /-- **The innermost root of a place that canonicalizing ends at is a root charged against the
-table** (`VisitRoots`' second clause at RW's choice): every root of the canonical place is the first
+table** (`VisitRoots`' second clause at the first representative choice): every root of the canonical place is the first
 of `T` with its key (`loop_inv`, `FixedIn`), so a root of `T`, so in `walkXr T`
 (`table_sub_walkXr`). -/
 theorem done_root_walkXr (E : Demand.Env w A L) (hreq : ReqRowsIn r L.rows) {T : List Key}
@@ -305,9 +305,9 @@ theorem done_root_walkXr (E : Demand.Env w A L) (hreq : ReqRowsIn r L.rows) {T :
 
 variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {wid : Bool}
 
-/-- **`GlobLedgerRun` holds** (the theorem RD plugs in, rw-run-7): `global_reads_L` with the cover of
+/-- **`GlobLedgerRun` holds**: `global_reads_L` with the cover of
 the walks over the tables of the call from `walkGCover_of_run`, under the universe of the run in
-RW's choice (`hU`: `Xr := walkXr w A r L.rows`, `CI := walkCI w`, `pb := rootPb`), `Sw ≤ U.rmax`,
+choice (`hU`: `Xr := walkXr w A r L.rows`, `CI := walkCI w`, `pb := rootPb`), `Sw ≤ U.rmax`,
 and the counts of the tables of the run of `π₀` (`hGl`: `run_roots_query`; `hGo`:
 `RunLedger.robj`); the counts of the `Globals` by `glob_counts_at`, with `GlobRootsReached` from the
 choice (`globRootsReached_of`). The input balance and the retry prefix supply the actual lookup

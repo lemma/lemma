@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.Explain
 public import Proofs.Bytes.KeyedSize
 
-/-! Package M (the machine): the heap and the memo that `eval`, `sweep` and `total` return fit in the
+/-! The heap and the memo that `eval`, `sweep` and `total` return fit in the
 bytes of a Rust `Vec` (`HeapBytes`). The cells that the machine adds are bounded by the entries of
 the answer, at most `longest`, each by at most `2^29 + 2^27 + 2^22 + 28` and together by the
 supplied values they read, at most `2^40` (`total_run_cells`, `sweep_run_cells`, `supSum_le`); every

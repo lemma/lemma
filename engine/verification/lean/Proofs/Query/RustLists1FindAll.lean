@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustLists1FindSpec
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 3, item 1: **`find_spec`**, the whole `find` of
+/-! Item 1: **`find_spec`**, the whole `find` of
 `astep/lists.rs` over one list `v` of its list place, a place with the one outcome `v` (`hpin`).
 
 The element places (`element_places_spec`), the scan (`find_loop0_spec`), the forced elements
@@ -27,7 +27,7 @@ variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 that the scan or the forcing needs and that is not given (`FindErr`), with the gathered set
 unchanged; otherwise `FindOk`: the rep is exact for the closure of what it had joined with the
 outcomes of the abstract step at `find`, and the reads are those it had and the reads of the
-abstract step. The heap grows by at most three cells per element and three more. sl-run-21: the
+abstract step. The heap grows by at most three cells per element and three more. the
 room of the joins is that of the cells of the heap (`hroomC`), not the sizes of the reps joined. -/
 theorem find_spec {w : World} {«at» : eval.query.astep.lists.At}
     (hN : nodes = «at».ctx.program.exprs.nodes.val)

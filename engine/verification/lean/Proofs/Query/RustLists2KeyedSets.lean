@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustLists2TopCases
 public import Proofs.Query.RustLists1BodyAbs
 
-/-! Part C8 of goal 5, run 4: **the sets of `keyed`** (`unique`, `index` of `astep/lists.rs`)
+/-! **The sets of `keyed`** (`unique`, `index` of `astep/lists.rs`)
 against the abstract step, case by case of the rep of the list place.
 
 - `keyed_inv`: a run reads a list place that may be a list, or gives a violation of the list and

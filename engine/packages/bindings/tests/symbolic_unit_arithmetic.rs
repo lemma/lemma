@@ -129,7 +129,6 @@ fn assert_loads(code: &str) {
 // ---------------------------------------------------------------------------
 
 /// rule pay: rate * hour — must plan to `money` without an `as eur` cast.
-/// Today planning rejects this with "anonymous intermediate at rule boundary".
 #[test]
 fn cross_type_arithmetic_promotes_without_as_cast() {
     let code = r#"spec pay_calc
@@ -272,8 +271,6 @@ data duration_value: {DURATION}
 rule pay: (rate_value * duration_value)"#;
 
     // Expected values in eur after `as eur` conversion.
-    // Today the middle case (60 eur_per_hour * 90 minute) returns 5400 (wrong:
-    // magnitude pre-normalization bug). After implementation it must return 90.
     let cases: &[(&str, &str, i64)] = &[
         ("30 eur_per_hour", "2 hour", 60),
         ("60 eur_per_hour", "90 minute", 90),
@@ -880,11 +877,7 @@ rule hourly: (fee / hrs)"#;
 }
 
 // ---------------------------------------------------------------------------
-// Pre-existing tests preserved from the original symbolic_unit_arithmetic suite.
-// These test behavior that must continue to work through and after the rewrite.
-// Pattern matches on ValueKind::Measure use the OLD (RationalInteger, String,
-// BaseMeasureVector) shape; they will be updated to (RationalInteger, Vec<(String,i32)>)
-// when the rewrite_measure_value_kind_shape todo lands.
+// Composition and cancellation of unit signatures
 // ---------------------------------------------------------------------------
 
 #[test]

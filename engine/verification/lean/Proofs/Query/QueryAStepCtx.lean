@@ -3,7 +3,7 @@ module
 public import Proofs.Query.MustEntry
 public import Proofs.Query.RustAStepAdd
 
-/-! sl-run-3: **the facts of the context that `AbstractStepSpecA` needs** (`AStepCtx`), in the world
+/-! **The facts of the context that `AbstractStepSpecA` needs** (`AStepCtx`), in the world
 of `query` (`c.widening` on `ctx`) and in the world of `must` (`c.accepting` on `mustCtx ctx`), from
 `CtxFacts`. -/
 

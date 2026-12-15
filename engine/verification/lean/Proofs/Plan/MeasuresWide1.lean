@@ -3,7 +3,7 @@ public import Proofs.Plan.MeasuresWideDefs
 public import Proofs.Math.Naturals
 public import Proofs.Math.Rationals
 
-/-! Package PM-B: the arithmetic on `Wide` (`engine/src/core/plan/measures.rs`). -/
+/-! The arithmetic on `Wide` (`engine/src/core/plan/measures.rs`). -/
 
 @[expose] public section
 

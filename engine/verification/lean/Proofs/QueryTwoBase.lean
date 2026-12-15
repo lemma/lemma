@@ -5,7 +5,7 @@ public import Proofs.Defined
 public import Proofs.ReadsSupExists
 public import Proofs.QueryTwoDefs
 
-/-! Part F1 of the finite world (`sim_plan.md` section F), the common facts: what F1 says of a place
+/-! The common facts: what F1 says of a place
 (`Two`), outcomes with a `present` source, the ways a place may be that give it a `present` source at
 once (`classify`), and an element forced on its own (`ElemOut`). -/
 

@@ -3,7 +3,7 @@ public import Proofs.Query.RoomCountCntRest
 public import Proofs.Query.RustWorldRulesRec
 public import Proofs.Query.RustWorldSwap
 
-/-! Route B, layer 4 (rd-run-17, job 4): **the families the Rust keeps in the records of a world**
+/-! **the families the Rust keeps in the records of a world**
 (`FamInv`), a field of the world ledger.
 
 The Rust sets a record at two places only (world.rs): `advance` sets the record `compute` built at a
@@ -16,7 +16,7 @@ place, every family is the place or a family of the record of a finished place i
 by swaps that take the place to it (`MatOf`, the closure of the records under the swaps of
 `materialize`). `famStep_of_srcs` is the step from `srcs` to `FamStep` for an exact record.
 
-rd-run-24: at a canonical place the clause also holds the keys that `compute` interned there
+at a canonical place the clause also holds the keys that `compute` interned there
 through `given_rules` (`GivenHeld`): the key of the member with positions `0` made `1`
 (`supplies`) and the key of the member (`given_rules`). A later visit of the place by `close`
 interns those keys again, and they are then held (`supplies` adds no cell). -/
@@ -181,7 +181,7 @@ theorem famStep_of_srcs {R : Place → ARec} (hR : ∀ x, ARec.Rep w x (R x) ∨
 
 /-! ## The invariant -/
 
-/-- **The keys `compute` interned at a free `given` place `τ`, held by the heap** (rd-run-24): at a
+/-- **The keys `compute` interned at a free `given` place `τ`, held by the heap**: at a
 `given l` that no argument binds, `given_rules` calls `supplies`, which interns the key of the
 member with positions `0` made `1` (`zero_to_one`, `path_push`), and then interns the key of the
 member (`path_push`), before `given_reads` may stop. The prefixes of a key held are held
@@ -221,7 +221,7 @@ def FamOk (nodes : List ir.program.Node) (w : World) (W : eval.query.world.World
 
 /-- **The record `a` of `τ` is a record of a finished place, materialized**: swaps that take `τ` to
 that place, each of two roots of one class at a place of their regions, undone on its record. The
-place copied is at a canonical index (`MatCanon`, the form of LCN's `MatOfC`): world.rs
+place copied is at a canonical index (`MatCanon`, the form of `MatOfC`): world.rs
 `materialize` copies the record of `canon[id] = Some(c)`, and `canonicalize` decided `c` as its own
 canonical place (`canon[c] = Some(c)`, `WorldRep.canon`). -/
 def MatOf (nodes : List ir.program.Node) (w : World) (W : eval.query.world.World)
@@ -425,8 +425,7 @@ end Finish
 
 /-! ## What LCN reads (`FamsRec` at the canonical places) -/
 
-/-- **The families of the record of a finished place that is its own canonical place** (rd-run-17,
-for LCN's `FamsRec`/`fam_far`): with the places nodup, a finished place `τ` whose id is its own
+/-- **The families of the record of a finished place that is its own canonical place** (for `FamsRec`/`fam_far`): with the places nodup, a finished place `τ` whose id is its own
 canonical place has, in its record, only `τ` or families of the records of finished places it
 reaches by one `FamStep`. -/
 theorem famsRec_canon (h : FamInv nodes w W heap ps) (hnd : ps.Nodup) {τ : Place} {a : ARec}
@@ -444,7 +443,7 @@ theorem famsRec_canon (h : FamInv nodes w W heap ps) (hnd : ps.Nodup) {τ : Plac
   exact ((hcl c hci).1 hce).1
 
 /-- **The record of every finished decided place is `materialize`d from a finished place at a
-canonical index** (for LCN's `MatCanon`): with the places nodup, a finished place `τ` whose id is
+canonical index** (for `MatCanon`): with the places nodup, a finished place `τ` whose id is
 decided for another place (`canon[i] = Some(c)`, `c ≠ i`) has, for each of its records, `MatOf`,
 whose last clause puts the place copied at a canonical index. -/
 theorem famInv_matOf (h : FamInv nodes w W heap ps) (hnd : ps.Nodup) {i : Nat} {τ : Place}

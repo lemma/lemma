@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustMustGet
 
-/-! Part C10b of goal 5, run 1: **the Lean facts of the run of `must`** that the machine uses. A
+/-! **The Lean facts of the run of `must`** that the machine uses. A
 place asked for in the run (`AskedM`) and the canonical place that `canonicalize` ends at (`Done`)
 have the same set of `must` (`mustSet_canon`), the same rank `μ`, and both are good
 (`mustM_done`); a place that the rules of the canonical place of a place on the stack need is asked

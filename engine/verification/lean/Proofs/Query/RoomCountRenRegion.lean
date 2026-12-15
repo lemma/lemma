@@ -3,7 +3,7 @@ public import Proofs.Query.RoomCountRenObjs
 public import Proofs.Query.RoomCountMemo
 public import Proofs.Room.O1Frames
 
-/-! Layer 9 of the room (route B), REN (lc-run-19).
+/-! Bounds on keys and objects visited by the renamer.
 
 1. **`hK`: the sub-keys of what a swap renames have at most `Kq` parts.** A check `C` holds of an
    object (`SHold`) when it holds of every instance in it (`HoldV`, `HoldT`, `HoldI`; a frame: its
@@ -15,7 +15,7 @@ public import Proofs.Room.O1Frames
    (`sHold_recObjs`: its values and elements are outcomes and elements of the place, its families
    and reads are reads, `hold_mayOut`, `hold_elem`, `rep_hold`). So `hK` of `objCover_renOb` and
    `recCover_renOb` holds (`renOb_kq`, `objCover_renOb_kb`, `recCover_renOb_kb`).
-2. **The region G14, weighted** (mirrors LCN's `occS_occWF`, `rootPlaces_sum_le`, `sum_le_occs`
+2. **The region G14, weighted** (mirrors `occS_occWF`, `rootPlaces_sum_le`, `sum_le_occs`
    for the regions, without importing them): the nodes of the bound (`Expr.occS`) and the planner's
    occurrences of the regions (`occWF .. true`, any frames) are one list, expression and evidence
    at each index (`occS_occWFR`; the frames differ: a region's body has `F * (len al + 1)` frames,

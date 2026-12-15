@@ -2,7 +2,7 @@ module
 public import Proofs.F1.PrimOut
 public import Proofs.Steps.GrowRaise
 
-/-! sl-run-15: the cells a primitive adds, relative to the objects it interns.
+/-! The cells a primitive adds, relative to the objects it interns.
 
 `apply_primitive` (outcomes.rs) interns the value of its result (`value_of_operand`), or, for the
 fault `StepNotPositive`, the value of the step (`cause_requirement`): one object, what

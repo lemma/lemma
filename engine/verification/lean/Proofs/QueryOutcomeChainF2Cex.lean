@@ -2,10 +2,10 @@ module
 
 public import Specification.Ir.Static
 
-/-! Part OE of goal 5, run 23: **the program of run 22's suspected counterexample to `ChainF2` has no
+/-! **The program of suspected counterexample to `ChainF2` has no
 ranking** (Lean-checked), so it is no counterexample.
 
-Run 22 suspected `ChainF2` false with this program (labels in brackets):
+Consider this candidate counterexample to `ChainF2` (labels in brackets):
 
 - the root (definition `0`): `xs` [0] `:= [3, 5]`, `es` [1] `:= map(xs, x => E(a := x, b := q))`,
   `q` [2] `:= first(es).m`;
@@ -15,8 +15,7 @@ Run 22 suspected `ChainF2` false with this program (labels in brackets):
 
 A chain from the body of `r` in `E` at the position `2` through the element of `q`, which is pending in
 the frame of `m` of `E` at the position `1`, holds two instances made by one application at the
-positions `[2]` and `[1]`, which `ChainF2` excludes. Run 21 and run 22 ranked the program by hand with
-the rank of `es` below the rank of `q`. That misses that the argument `b := q` is a part of the
+positions `[2]` and `[1]`, which `ChainF2` excludes. Ranking `es` below `q` would miss that the argument `b := q` is a part of the
 application, which is a part of the body of `es`: `Ranked.apply` puts each argument below the
 application (`hb`), `Ranked.body` the body below the operator (`hbb`), and `Ranked.name` the member
 `q` below the name that reads it. So `q` is below `es`; and `q := first(es).m` puts `es` below `q`
@@ -25,7 +24,7 @@ planning rejects the program (`Accepted.hranked`), so no setup has it.
 
 What the refutation shows in general: the body of a list operator is ranked below the operator, so no
 argument of an application in it reads a value that holds an instance the operator makes. That is the
-ranking fact run 20's plan for (F2) rests on. -/
+ranking fact plan for (F2) rests on. -/
 
 @[expose] public section
 
@@ -123,7 +122,7 @@ theorem q_ranked {A : Annotations} {Γ : Scope} {ops : List (Nat × Nat)} {a : A
     | body ho => simp [Expr.bodyOp?] at ho
     | keyed hx => rcases hx with hx | hx <;> cases hx
 
-/-- **No annotations rank the program of run 22's suspected counterexample.** -/
+/-- **No annotations rank the program of suspected counterexample.** -/
 theorem not_rankedProgram (A : Annotations) : ¬ RankedProgram P A := by
   intro hR
   have h0 := (hR 0 D0 rfl).1

@@ -3,7 +3,7 @@ public import Proofs.Query.RustWorldGlobalComplete
 public import Proofs.Query.RustWorldGlobalLeadBack
 public import Proofs.SiteInv
 
-/-! Part C9d of goal 5: the pieces of the completeness of a finished global walk along a way of the
+/-! The pieces of the completeness of a finished global walk along a way of the
 model. A way of one part from an instance is an application or a row (`aRel_app_one`,
 `aRel_row_one`); the innermost root of a key is unique (`innermost_unique`); a walked instance has
 one index (`idx_unique`); a key on the way to a named unit is sited (`sited_of_toUnit`). -/

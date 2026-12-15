@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomLedgerAdvance
 public import Proofs.Query.PrivateEnsure
 
-/-! The room of the pushes of `ensure`, route B, layer 3 (rd-run-7): `push_need` and the loop that
+/-! The room of the pushes of `ensure`: `push_need` and the loop that
 pushes the places wanted, in the ledger form. Every retry has a slot in the current table. The push keeps that table
 and the stack holds each id once and only ids of places of the table, so it is at most as long as
 the table (`nodup_lt_length_le`), which the ledger bounds by `S`. The room is `4 * S + 2 ≤

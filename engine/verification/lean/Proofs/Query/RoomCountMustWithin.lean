@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountMustTot
 
-/-! Layer 9 of the room (route B), G14 for `must` (lc-run-15): **type soundness at the lifted nodes
+/-! **Type soundness at the lifted nodes
 of `must`** (`within` of `TotG` for `MfM` and `MtM`).
 
 As `RoomCountWithin` for `query`, with the lift of `must` (`liftFM`) and its preimages (`SrcM`):

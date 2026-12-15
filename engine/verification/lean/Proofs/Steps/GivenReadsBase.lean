@@ -7,7 +7,7 @@ public import Proofs.Steps.GivenArg
 public import Proofs.Steps.ListsIntern
 public import Proofs.Steps.ListsFrame
 
-/-! Package F2-C3: what the readings of a supplied value share. -/
+/-! What the readings of a supplied value share. -/
 
 @[expose] public section
 

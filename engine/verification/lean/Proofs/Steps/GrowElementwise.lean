@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GrowQuant
 public import Proofs.Steps.ListsBStep
 
-/-! sl-run-16: the cells of `filter` and `sort` (`StepRefinesGrow.filter`, `StepRefinesGrow.sort`),
+/-! The cells of `filter` and `sort` (`StepRefinesGrow.filter`, `StepRefinesGrow.sort`),
 relative to the objects they intern: the elements of the list (`element`), the frame of each
 element that the body is read in (`element_place`), and the objects of the outcome (`strict`,
 `value_list`). The rule of the four kinds of `step_elementwise` is `ew_grow`; what each kind does

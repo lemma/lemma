@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustCloseInv
 
-/-! Part C10a of goal 5, run 5: **the loop of `canonicalize` of a place below its innermost root
+/-! **The loop of `canonicalize` of a place below its innermost root
 renames only that root.** A place whose keys are all below its innermost root `R` (the check of the
 regions, `region_frame`) ends, after the loop, at the place with `R` replaced by a root `R'` on
 each key (`loop_compose`): each step swaps a prefix of the current root, so the swaps compose to

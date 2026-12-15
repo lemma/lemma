@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryFiniteParts
 
-/-! Part Fin (b) of the finite world, the base: the places that the rule of a good place reads
+/-! The base: the places that the rule of a good place reads
 (`finBReads`), the places good and below it (`finBLow`), the instances and lists of such a place,
 finite when the places below it are (`finIH`), and where the reads of the parts of a rule (`Forces`,
 `GetJunction`, `Chooses`, `Finds`, `Keys`, `KeysW`) come from. -/

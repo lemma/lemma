@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomLedgerElemsC
 
-/-! The room of `compute`, route B, layer 4 (rd-run-13): **`end_elements` in the ledger**
+/-! **`end_elements` in the ledger**
 (`end_elements_L`). At `first l` or `last l`, over the lists of the record of the list place, the
 end element of each list that is not empty is taken (`element`: none for a list, the value and the
 ready thunk of the instance of the row for a table, `elemCost`), charged to the open run, then

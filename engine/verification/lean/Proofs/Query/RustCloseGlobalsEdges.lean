@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustCloseGlobalsFollow
 
-/-! Part C10a of goal 5, run 3: **the third loop of `Machine::globals`**: each edge of the global
+/-! **The third loop of `Machine::globals`**: each edge of the global
 reads whose `to` is needed made between the class nodes of its two roots (`class_edge`). The world
 is kept; the closure grows by class nodes with no entry and no place, and by edges (`GEdge`). -/
 

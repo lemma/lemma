@@ -3,7 +3,7 @@ public import Proofs.Query.RustClose
 public import Proofs.Query.RustCanonWalkSmall
 public import Proofs.Query.RustCloseKeys
 
-/-! Part C10a of goal 5: the functions of the machine of `close` that make nodes and edges of the
+/-! The functions of the machine of `close` that make nodes and edges of the
 global reads: `class_node`, the edge index (`machRep_edge`) and `class_edge`. -/
 
 @[expose] public section

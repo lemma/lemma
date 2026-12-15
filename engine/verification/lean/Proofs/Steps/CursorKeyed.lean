@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.CursorFind
 public import Proofs.Steps.StepKeyedElement
 
-/-! Package CURSOR (part E): `unique` and `index`. The first pass reads the elements one at a time
+/-! `unique` and `index`. The first pass reads the elements one at a time
 from the cursor, up to the first that needs a place; an element that needs none leaves the heap as
 it is (`ElemReadPost`). A pass from 0 that needs a place at the element `k` has read every element
 before `k` in full (`keyed_trace`); in a memo with more entries these elements are read in full again,

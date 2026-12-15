@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomLedgerGiven
 public import Proofs.Query.RoomLedgerClassWalk
 
-/-! The walk of a unit in the ledger with the flags (rd-run-26): `WalkWildF` from the Rust walk
+/-! The walk of a unit in the ledger with the flags: `WalkWildF` from the Rust walk
 (`walk_W`, `wild`). The walk keeps `FinMat` and `NoDec` (`WS`), so the compute chain does not need
 the premise that `compute` finishes no place. -/
 
@@ -22,7 +22,7 @@ section Ledger
 variable {nodes : List ir.program.Node} {P : Program} {A : Annotations} {N : Nat} {U : Univ}
   {heapB : eval.heap.Heap} {w : World} {wid : Bool} {T : List Key}
 
-/-- **`WalkWildF` holds** (rd-run-26): the walk of a unit in the ledger, from the Rust walk
+/-- **`WalkWildF` holds**: the walk of a unit in the ledger, from the Rust walk
 (`walk_W`, `wild`), with the records kept and the flags of `WS` (`FinMat`, `NoDec`). Premises as
 `walkWildL_holds`. -/
 theorem walkWildF_holds {A' : Annotations} {L : Limits} {Dr : Place → Nat}

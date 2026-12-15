@@ -4,10 +4,10 @@ public import Proofs.Query.RoomLedgerEnsure
 public import Proofs.Query.RoomLedgerCompute
 public import Proofs.Query.RustWorldEnsure9
 
-/-! The room of `ensure` and `compute` together, route B (rd-run-16): `ensure` in the ledger for a
+/-! The room of `ensure` and `compute` together: `ensure` in the ledger for a
 place that the run of `query` or `must` asks for, with `compute` from `computeLedger_L`
 (RoomLedgerCompute.lean). `compute` in the Rust does not call `ensure`, so no induction on the rank
-is needed (the induction of RustWorldEnsure8 and its rd-run-8 ledger form are gone). The room is
+is needed. The room is
 `18 * S + 2 ^ 34 ≤ Usize.max`, the same for every place. -/
 
 @[expose] public section
@@ -132,7 +132,7 @@ def RunCover (U : Univ) (T : List Key) (w : World) (Da Kg Kel Dk Dm De Df : Plac
 
 /-- **`World::ensure` finishes a place that the run of `query` asks for, in the ledger**
 (in the ledger form): `compute` from `computeLedger_L`, the abstract step in the
-growing room (`AbstractStepSpecG`, its objects in `U.obj`), whose determinism is `StepDone` (sl-run-9). -/
+growing room (`AbstractStepSpecG`, its objects in `U.obj`), whose determinism is `StepDone`. -/
 theorem ensure_asked_L (hS : Setup c A' L) (hT : TotalLaw c (c.prog.bound A' L.rows) es)
     (he : e ∈ es) (hn : WfExprs nodes) {Dr : Place → Nat} (h64 : Usize.max = 2 ^ 64 - 1)
     (hf : StaticFits P A' N U Dr heapB) (bound : SlotBound P A' N U) (hPw : (c.widening A' L).ctx.prog = P)

@@ -4,8 +4,8 @@ public import Proofs.Steps.StepRaise
 public import Proofs.Steps.GivenPath
 public import Proofs.Steps.KeyedRows
 
-/-! Package M (the machine): the vectors of the loops of `step` and of the heap functions that no
-earlier bytes fact bounds (the kinds K1 and K3 of the classification in the notes).
+/-! The vectors of the loops of `step` and of the heap functions that no
+earlier bytes fact bounds.
 
 - **K1, a chain of earlier cells**: the parts of a key (`path_segments`) and the binders of a
   frame (`frame_binds`, and `frame_positions`, `frame_enclosing` over them). Every link is a cell

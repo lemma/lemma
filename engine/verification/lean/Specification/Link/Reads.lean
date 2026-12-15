@@ -2,7 +2,7 @@ module
 public import Specification.Link.Steps
 
 /-! The reading of a supplied value of a `given` (`eval.given.reads_top`, `reads_elem`,
-`reads_leaf`) as refinements of the Lean `ReadsSup`, in the form that is true (package F2-C3).
+`reads_leaf`) as refinements of the Lean `ReadsSup`, in the form that is true.
 
 A reading adds at most the cells that the value of the request is worth (`ReqVal.cost`): the
 elements of a list are read one after the other and each interns its value before the next is read.

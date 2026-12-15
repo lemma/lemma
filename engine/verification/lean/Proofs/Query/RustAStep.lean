@@ -10,7 +10,7 @@ public import Proofs.Query.RustWorldRulesPick
 public import Proofs.StepRefinesAll
 public import Proofs.Steps.GrowGivenFinal
 
-/-! Part C7c of goal 5: **the whole `abstract_step`** (`astep.rs`), by cases on the node, from the
+/-! **The whole `abstract_step`** (`astep.rs`), by cases on the node, from the
 rules of C7a, C7b and C8. `is_element` (C9b's `is_element_spec`) splits the elements off; at any
 other place the node picks the rule.
 
@@ -59,7 +59,7 @@ structure AStepEnv (w : World) (A : Annotations) (LL : Limits) (ctx : eval.conte
   hsz : ∀ ρ ∈ ps, (R ρ).rep.size + 2 ≤ Usize.max
 
 /-- The premises of `search_rule` (C7a) beyond `AStepEnv`: the costs, the objects `Ob` of the
-loop (sl-run-18: they hold the objects of a `given` at every node, and `Cost` has no
+loop (they hold the objects of a `given` at every node, and `Cost` has no
 `suppliedCost`) and the rooms. -/
 structure SearchRest (w : World) (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (rr : eval.query.astep.ReadReps) (ps : List Place) (R : Place → ARec) (π : Place)

@@ -3,8 +3,7 @@ public import Proofs.QueryClosureGraph
 public import Proofs.QueryDemandReached
 public import Proofs.QueryRenameKeys
 
-/-! What `close` of `machine.rs` establishes (`ClosedSem`), and G13 for `needed` (proof plan
-section 2.7, part B4a): the key graph that `needed_graph` builds from the closure `Pending` of the
+/-! What `close` of `machine.rs` establishes (`ClosedSem`), and G13 for `needed`: the key graph that `needed_graph` builds from the closure `Pending` of the
 place of an entry of an answer spells exactly the keys of `Needed` (`closed_needed`).
 
 `ClosedSem` is the state of the closure when the work list is empty, as the Rust builds it, over
@@ -27,7 +26,7 @@ canonical places:
 A node stands for every root that a walk from node 0 to it spells (`Corr`: a root of the class of
 its root): the places it holds, renamed to such a root (`unfoldP`), are exactly the places the
 closure reaches (`sound`, `complete`), by the renaming of the world (`mayRead_iff`,
-`mayBePresent_iff`, `openRead_swap`, design A.7). -/
+`mayBePresent_iff`, `openRead_swap`). -/
 
 @[expose] public section
 
@@ -306,7 +305,7 @@ structure ClosedCore (w : World) (cl : AClosed) (π₀ : Place) (kind : ClosureK
   givens : ∀ g, g ∈ cl.givens ↔ GivenOf w cl g
   noZero : ∀ g ∈ cl.givens, Segment.position 0 ∉ g.inst
 
-/-- **What `close` establishes** (proof plan 2.7): the closure of the kind `kind` from the entry
+/-- **What `close` establishes**: the closure of the kind `kind` from the entry
 `π₀` over canonical places, closed and justified in some order of meeting. -/
 def ClosedSem (w : World) (cl : AClosed) (π₀ : Place) (kind : ClosureKind) : Prop :=
   ∃ time etime, ClosedCore w cl π₀ kind time etime
@@ -643,7 +642,7 @@ theorem req_below_root (hS : Setup c A L) {Φ : Frame}
   obtain ⟨a, b, rfl, ha, -⟩ := matches_append hm
   exact free_of_reached hS hR' hre a b ha
 
-/-- **G13 for `needed`** (proof plan 2.7): the graph that `needed_graph` builds from the closure
+/-- **G13 for `needed`**: the graph that `needed_graph` builds from the closure
 `Pending` of the place of an entry of an answer spells exactly the keys of `Needed`. -/
 theorem closed_needed (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (hcl : ClosedSem (c.widening A L) cl e.place .pending) :

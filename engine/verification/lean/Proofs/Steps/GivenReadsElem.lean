@@ -3,7 +3,7 @@ public import Proofs.Steps.GivenReadsLeaf
 public import Proofs.Steps.GivenReadsSeq
 public import Proofs.Steps.GivenReadsDim
 
-/-! Package F2-C3: `reads_elem`, the reading of a supplied value of an element type, a range
+/-! `reads_elem`, the reading of a supplied value of an element type, a range
 included (a range reads both ends in turn). -/
 
 @[expose] public section

@@ -4,7 +4,7 @@ public import Proofs.Machine.Inserts
 public import Proofs.Query.RoomLedgerReadSlots
 public import Proofs.Query.RoomLedgerWalkGlobChild
 
-/-! The room of the walks, route B, layer 5 (rw-run-4, job 2): **`World::global_steps` in the
+/-! **`World::global_steps` in the
 ledger** (`global_steps_L`, the port of `global_steps_spec`).
 
 One step per child, the child made canonical (`canonical_child_L`): the world keeps its ledger with

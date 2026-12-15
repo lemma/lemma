@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankStepIterBase
 
-/-! Part R of the finite world (`sim_plan.md` section F), the rules of `map`, `filter`, `sort`,
+/-! The rules of `map`, `filter`, `sort`,
 `find`, `any`, `all`, `sum` and `product` (`Step`), and `AStep.found`: at a good place they read
 good places below it (the list operand, and the body at elements of its list), and give values
 below it (`RKStep`). -/

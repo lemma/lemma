@@ -5,7 +5,7 @@ public import Proofs.QueryOutcomeChainReachHold
 public import Proofs.QueryDemandWalk
 public import Proofs.QueryRenameInv
 
-/-! Part EV of goal 5, run 1: **the check of `ElemProv`, along the loop, the walks and the entries**.
+/-! **The check of `ElemProv`, along the loop, the walks and the entries**.
 
 The check `CS`: no condition on an instance; a binder at the position `0` whose thunk is pending
 `⟨Ψ, l⟩` with the operator `op` has `SP ⟨Ψ, op⟩` (canonicalizing `⟨Ψ, op⟩` ends at a computed place).

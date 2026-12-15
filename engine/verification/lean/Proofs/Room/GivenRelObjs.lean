@@ -1,12 +1,12 @@
 module
 public import Proofs.Room.RouteObjs
 
-/-! rp-run-11: **the keys below the root of a node at its `given`s**, within the third sum of
+/-! **The keys below the root of a node at its `given`s**, within the third sum of
 `Room.Hglob`.
 
 `Machine::visit_given` (machine.rs) runs at a canonical place of a node at a `given` that no
 argument binds and interns `rel`, the parts of the path of the instance of the place after the root
-of the node (its innermost root), with their prefixes (rd-run-23: no other step interns those keys,
+of the node (its innermost root), with their prefixes (no other step interns those keys,
 `compute` interns absolute keys only). Those keys are below the root, not on it, so they are not
 among the keys of the edges to it (`routeObjs`): the keys of the edges to a root `R` are prefixes of
 the parts of `R` after a root on it, those of `rel` extend `R`.
@@ -69,7 +69,7 @@ theorem givenRel_key_mem {Ps : Finset Place} {σ : Place} (hσ : σ ∈ Ps) {b :
 noncomputable def ownSum (P : Program) (A : Annotations) (N dd : Nat) : Nat :=
   ((List.range P.definitions.length).map (ownFrames P A N dd)).sum
 
-/-- **Premise (rp-run-11, for LC): the keys below a root met at the `given`s of its node** are at
+/-- **Premise (for LC): the keys below a root met at the `given`s of its node** are at
 most `1 + bmax` per instance of the own region of the root: for every root `R` of `X` at the site of
 `dd`, `givenRelObjs Ps R` has at most `(1 + bmax) * Σ_g ownFrames dd g` members. -/
 def GivenRelCount (w : World) (A : Annotations) (L : Limits) (Ps : Finset Place) (X : Finset Key) :

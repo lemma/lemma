@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryTwoBase
 
-/-! Part F1 of the finite world (`sim_plan.md` section F), the rules that read a value through a value
+/-! The rules that read a value through a value
 they read: `project` (`Step.project`, `projectNone`, `AStep.member`), `first` and `last` (`Step.first`,
 `last`, their `Empty` and `None` rules, `AStep.head`, `tail`), and `unique` and `index` (`Step.unique`,
 `index`, their `None` rules, `AStep.keys`). Two different outcomes of such a place differ first at

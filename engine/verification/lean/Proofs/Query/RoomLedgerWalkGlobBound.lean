@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomLedgerWalkGlob
 public import Proofs.Room.GstBound
 
-/-! The room of the walks, route B, layer 5 (rw-run-4, job 1): **the steps of a global walk within
+/-! **The steps of a global walk within
 `Gst` and its instances within `Ins`**.
 
 The canonical instances of a global walk are distinct instances of the walks whose roots are the
@@ -50,7 +50,7 @@ theorem sum_fibres (CI : Finset Instance) (n : Nat) (c : Nat → Nat)
   rw [Finset.sum_congr rfl fun J hJ => by rw [(Finset.mem_filter.mp hJ).2], Finset.sum_const,
     smul_eq_mul]
 
-/-- **The steps of a global walk are at most `Gst`** (job 1): over distinct canonical instances of
+/-- **The steps of a global walk are at most `Gst`**: over distinct canonical instances of
 the walks whose roots are the first met, the children each may have sum to at most `Gst`. -/
 theorem walk_cost_le_Gst (E : Env w A L) (hrq : ∀ k v, w.ctx.req k = some v → r k = some v)
     (hreq : ReqRowsIn r L.rows) {T : List Key} (hGM : GoodMet w T) (Js : List Instance)

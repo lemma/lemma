@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustSearchLeaves
 public import Proofs.Query.RustSearchTotalWit
 
-/-! Part C7a of goal 5: **`SearchTotal`** of the tree of a search, from the step over the extension of
+/-! **`SearchTotal`** of the tree of a search, from the step over the extension of
 the memo of every node (`witnesses_ext_step`), and the done leaves of the tree with it discharged.
 
 - `node_wit`: the memo of a node is a memo of witnesses of places of `ps`.

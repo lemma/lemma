@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryFinitePatternBase
 
-/-! Part Fin, the patterns of `reach` and `known`: the keys that the keys a place consults match are
+/-! The patterns of `reach` and `known`: the keys that the keys a place consults match are
 the keys that finitely many keys of the world match. The key of its `given` is one; the row keys of
 values that the request supplies are finitely many; and the row keys of values that a request that
 widens it may supply at a key it does not supply are, with their positions forgotten, beginnings of

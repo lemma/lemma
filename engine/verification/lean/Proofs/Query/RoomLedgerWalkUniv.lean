@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomLedgerWalk
 
-/-! The room of the walks, route B, layer 5 (rw-run-1): **the walk part of the universe**. What
+/-! **The walk part of the universe**. What
 `World::walk` interns and gives ids, read off the Rust (world.rs `walk`, `app_children`,
 `rows_place`, `rows_read`, `row_children`, `list_read`):
 

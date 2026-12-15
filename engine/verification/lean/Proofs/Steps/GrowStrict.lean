@@ -3,7 +3,7 @@ public import Proofs.Steps.GrowPhase
 public import Proofs.Steps.StepStrict
 public import Proofs.Steps.StepViolate
 
-/-! sl-run-15: the cells of `range`, `lower`, `upper`, `member` (`StepRefinesGrow.strictOps`) and
+/-! The cells of `range`, `lower`, `upper`, `member` (`StepRefinesGrow.strictOps`) and
 `violate` (`StepRefinesGrow.violate`), relative to the objects of their outcome.
 
 After the phase (`f1_phase_grow`): `range_out` interns the range (`ordered_range`), `end_out`

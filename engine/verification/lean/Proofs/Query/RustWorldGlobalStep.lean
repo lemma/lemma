@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldGlobalChildren
 
-/-! Part C9d of goal 5: one step of a walk of `world.rs` (`list_read`, `app_step`, `row_step`), the
+/-! One step of a walk of `world.rs` (`list_read`, `app_step`, `row_step`), the
 instances at an application or a row of every state, merged. -/
 
 @[expose] public section

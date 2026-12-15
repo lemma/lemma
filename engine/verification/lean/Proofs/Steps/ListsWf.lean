@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsDown
 
-/-! Package S3: a cell that no old cell equals can be added to a well formed heap. -/
+/-! a cell that no old cell equals can be added to a well formed heap. -/
 
 @[expose] public section
 

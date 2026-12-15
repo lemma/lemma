@@ -1,7 +1,7 @@
 module
 public import Specification.Link.Steps
 
-/-! Package S3: the representations of the static data are partial functions (an id stands for at
+/-! The representations of the static data are partial functions (an id stands for at
 most one Lean value). -/
 
 @[expose] public section

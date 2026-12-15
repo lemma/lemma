@@ -6,7 +6,7 @@ public import Proofs.Steps.GivenRequest
 public import Proofs.Steps.GivenAccess
 public import Proofs.Steps.GivenAt
 
-/-! Package F2-C1: `classify` (Lean `PathMade`, `PathPending`). -/
+/-! `classify` (Lean `PathMade`, `PathPending`). -/
 
 @[expose] public section
 

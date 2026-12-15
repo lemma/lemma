@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.ChildTrace
 
-/-! The room of the walks, route B, layer 5 (rd-run-18): the rows of a list a walk reads
+/-! The room of the walks: the rows of a list a walk reads
 (`forced_insts`, `rows_of_element`, `row_children`) in the ledger.
 
 The elements of a list a walk reads are ready (`ReadReady`): forcing an element changes neither
@@ -274,7 +274,7 @@ theorem rows_of_element_R {nodes : List ir.program.Node} {w : World}
     rw [spec_ok]
     exact ⟨rfl, rfl, hrs, new, hov, builds, hnew, hcov, hnl, hhr⟩
 
-/-! ## Counting the children (rw-run-4) -/
+/-! ## Counting the children -/
 
 /-- **Distinct instances that an application may be are at most one.** -/
 theorem apply_insts_le_one {w : World} {Φ : Frame} {e : Expr} {d n : Nat} {o : Option Nat}

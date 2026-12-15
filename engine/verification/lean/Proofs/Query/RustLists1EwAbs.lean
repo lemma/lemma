@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearchLeavesF
 public import Proofs.QueryAbsStepLists
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 5, the abstract side of `elementwise` of
+/-! The abstract side of `elementwise` of
 `astep/lists.rs` (`filter`, `sort`, `sum`, `product` over the one list `v` of a list place pinned
 to it).
 

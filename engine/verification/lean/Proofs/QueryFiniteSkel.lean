@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryFiniteSkelStep
 
-/-! Part Fin (a): the lists that a rule (`AStep`) at a good place may give are finitely many
+/-! The lists that a rule (`AStep`) at a good place may give are finitely many
 (`finStepSkel`), when the places below it are finite (`finIH`) and the places that a rule at a good
 place reads are finitely many (`finStepReads`, part (b)). Every such list is a list of boundedly
 many thunks of the lists that the places it reads pass on, the `map` of such a list, a list that the

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustGraphKnownWalkLoop
 
-/-! Part C6b of goal 5: **`graph::site_walk`** (`site_walk_spec`). With no units, or when the root
+/-! **`graph::site_walk`** (`site_walk_spec`). With no units, or when the root
 does not lead to them, the builder is kept. Otherwise the walk from the node `fr` of `(root, 0)`
 gives the builder the runs `R` that are exactly the runs of the walk (`WRun`) with the tables of
 the walk, its nodes apart (`WApart`) and every node met with its successors (`WClosed`), so by

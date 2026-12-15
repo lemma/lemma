@@ -2,8 +2,8 @@ module
 
 public import Proofs.Query.RustLists2KeyedSets
 
-/-! Part C8 of goal 5, run 6: **the rep forms of `unique` and `index` over the places the Rust looks
-up**, a prefix of the places of `KeyLook` (finding of run 5).
+/-! **The rep forms of `unique` and `index` over the places the Rust looks
+up**, a prefix of the places of `KeyLook`.
 
 `choice_of` looks up the key places of an instance in order, up to and with the first whose set is
 empty (`reps_in_order`); places after it need not be given. `keysUpto A ps` are those places, and

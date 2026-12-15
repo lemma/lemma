@@ -4,7 +4,7 @@ public import Proofs.Query.RoomLedgerCanonPrefix
 public import Proofs.Query.RustWorldGlobalWalk
 public import Proofs.Query.RustWorldGlobalComplete
 
-/-! The room of the walks, route B, layer 5 (rd-run-18): what the functions of `World::walk` keep
+/-! The room of the walks: what the functions of `World::walk` keep
 in the ledger, and the leaves of the walk.
 
 A function of the walk keeps the world of the model (`Stp`), finishes only places it materializes
@@ -109,7 +109,7 @@ theorem WalkState.fixed {nodes P A N B base w wid T rs W heap ps π}
 
 /-- **What the ledger needs of the application `n` of an instance `I` a walk reaches** under the
 table `T`: the frame of the application and the key of its instances are objects of the universe or
-charged against the table (rd-run-22), its place a place of the universe (`app_children`:
+charged against the table, its place a place of the universe (`app_children`:
 `make_frame`, `path_push`, `World::id`). -/
 def AppCover (U : WalkBudget) (w : World) (T : List Key) (I : Instance) (n : Nat) : Prop :=
   ∀ l e, w.ctx.evidence.application I.definition n = some (l, e) →
@@ -120,7 +120,7 @@ def AppCover (U : WalkBudget) (w : World) (T : List Key) (I : Instance) (n : Nat
 
 /-- **What the ledger needs of the list of rows `l` of an instance `I` a walk reaches** under the
 table `T`: the key of the member (when no argument binds it) and the frame of the list are objects
-of the universe or charged against the table (rd-run-22), the place of the list a place of the
+of the universe or charged against the table, the place of the list a place of the
 universe (`rows_read`, `rows_place`, `row_children`). -/
 def RowsCover (U : WalkBudget) (w : World) (T : List Key) (I : Instance) (l : Nat) : Prop :=
   (I.argument l = none → SObj.key (I.path ++ [.label l]) ∈ U.obj ∨
@@ -141,7 +141,7 @@ def ReadReady (w : World) : Prop :=
     D.member l = some m → w.RowsRead I l m → ∀ a, ARec.Rep w ⟨I.frame l, m.expr⟩ a →
       ∀ τ ∈ a.elems, ∃ v, τ = .ready v
 
-/-- **`ReadReady` holds in every world of the demand** (rw-run-1): the request is accepted
+/-- **`ReadReady` holds in every world of the demand**: the request is accepted
 (`Setup.intake`), so a list read at an instance that `AInstanceAt` reaches is a `given` that reads
 neither a fallback nor an argument, whose elements are ready. -/
 theorem readReady_of {w : World} {A : Annotations} {L : Limits} (E : Demand.Env w A L) :

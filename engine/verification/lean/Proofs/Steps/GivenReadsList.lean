@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenReadsRangeMain
 
-/-! Package F2-C3: the end of the reading of a list: the thunks of the values (`thunk_ready` for
+/-! The end of the reading of a list: the thunks of the values (`thunk_ready` for
 each), the list value, and the outcome of the items as a strict operator. -/
 
 @[expose] public section

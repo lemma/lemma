@@ -4,7 +4,7 @@ public import Proofs.Steps.GrowReadsVal
 public import Proofs.Steps.GivenReadsLeaf
 public import Proofs.Steps.GivenAmountMain
 
-/-! sl-run-16: the cells of reading a supplied value that is no range and no list (`wrong`,
+/-! The cells of reading a supplied value that is no range and no list (`wrong`,
 `reads_ratio`, `reads_amount`, `reads_leaf`), relative to the objects of its reading (`supObjs`)
 and the raises of the frame (`givenRaises`). -/
 

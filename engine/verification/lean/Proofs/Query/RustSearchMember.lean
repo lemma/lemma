@@ -5,7 +5,7 @@ public import Proofs.Machine.Roots
 public import Proofs.Steps.GivenContext
 public import Proofs.Steps.GivenAccess
 
-/-! Part C7a of goal 5 (proof plan 2.5, design B.2): `abstract_member` of `astep.rs`, the rule
+/-! `abstract_member` of `astep.rs`, the rule
 `AStep.member` at a projection.
 
 - `join_parts_sub`, `forall₂_valueRep_nodup`, `repRep_parts_nodup`, `same_join_size`: the rep that
@@ -34,7 +34,7 @@ theorem forall₂_ids_le {α : Type} {P : Nat → α → Prop} {xs : List Nat} {
     obtain ⟨b, -, hb⟩ := forall₂_mem_left h hi
     exact hlt _ _ hb
 
-/-- **A rep has at most three ids per cell of the heap** (sl-run-20): its lists, instances and
+/-- **A rep has at most three ids per cell of the heap**: its lists, instances and
 other values are distinct cells each. So the room of a join of two reps of the heap comes from the
 cells, not from the sizes of the reps it joins. -/
 theorem repRep_size_le_cells {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -972,7 +972,7 @@ theorem memT_exact {w : World} {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Na
   rfl
 
 open Classical in
-/-- **The instances a projection interns the member places of** (sl-run-20): those of the record
+/-- **The instances a projection interns the member places of**: those of the record
 of its operand when the operand is given, none otherwise (`abstract_member` reads the record of the
 operand only when it is given). -/
 noncomputable def opInsts (ps : List Place) (R : Place → ARec) (σ : Place) : Nat :=

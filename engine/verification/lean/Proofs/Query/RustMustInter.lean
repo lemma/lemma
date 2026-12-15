@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustMustUnion
 
-/-! Part C10b of goal 5, run 1: **`Musts::inter_of`** (`machine.rs`): the intersection of the sets
+/-! **`Musts::inter_of`** (`machine.rs`): the intersection of the sets
 of the places of some expressions in a frame (`interUpTo` of all of them, every key for none), or
 the canonical place, not computed, of the first place whose set is not computed (`GetErr`). -/
 

@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesOp6
 
-/-! Package PT-T: `Decide.opType`. -/
+/-! `Decide.opType`. -/
 
 @[expose] public section
 

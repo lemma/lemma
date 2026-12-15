@@ -2,8 +2,7 @@ module
 public import Proofs.QueryRenameRead
 public import Proofs.QuerySimBasic
 
-/-! The keys of a place of the regions under the swap of two roots of one class (design A.7 and
-G.4, revision 3), so that one graph node stands for a region class: what `must` gives is the same
+/-! The keys of a place of the regions under the swap of two roots of one class, so that one graph node stands for a region class: what `must` gives is the same
 (`must_iff`); what `needed` and `known` give is the same, but for the keys of the `given`s of the
 regions, which are the same keys below the other root (`needed_class`, `known_class`). The places
 that may change are renamed with the place (`changes_iff_widening`, `changes_iff_accepting`). -/

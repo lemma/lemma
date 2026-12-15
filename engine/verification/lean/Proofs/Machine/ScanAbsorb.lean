@@ -3,7 +3,7 @@ public import Proofs.Machine.ScanIds
 public import Proofs.Machine.Parts
 public import Proofs.Heap.Slots
 
-/-! Package M3 (the sweep scan): `absorb`, what a value is made of, read in place and added to the
+/-! `absorb`, what a value is made of, read in place and added to the
 walk: `add_instance`, `add_element`, and the loops over the elements of a list and the rows of a
 table. -/
 

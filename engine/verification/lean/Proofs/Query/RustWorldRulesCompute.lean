@@ -3,7 +3,7 @@ public import Proofs.Query.RustWorldRulesDemFind
 public import Proofs.Query.RustWorldRulesAStep
 public import Proofs.Query.RustWorldRulesGivenAll
 
-/-! Part C9b of goal 5, run 15: the pieces of **`compute`** (world.rs).
+/-! The pieces of **`compute`** (world.rs).
 
 - `compute_loop`: the ids of the reads of the abstract step inserted into the set of reads
   (**`compute_loop_spec`**). -/

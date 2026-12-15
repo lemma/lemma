@@ -7,7 +7,7 @@ public import Proofs.QueryStepFacts
 public import Proofs.QueryFamilyBase
 public import Proofs.Query.RustWorldGlobalMemo
 
-/-! Part C10a of goal 5, run 4: **no position `0` below the root of a node** (the panic of
+/-! **No position `0` below the root of a node** (the panic of
 `visit_given`, `has_zero(rel)`, and `ClosedCore.noZero`), from the plan (`Scoped`, third clause:
 an application in a body is closed below, `Program.ClosedBelow`).
 

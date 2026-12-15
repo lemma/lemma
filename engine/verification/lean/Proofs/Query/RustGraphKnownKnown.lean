@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustGraphKnownKnown0
 public import Proofs.Query.RustGraphSpells
 
-/-! Part C6b of goal 5: `known_graph` (`known_graph_spec`, `known_graph_closed`). The reach graph
+/-! `known_graph` (`known_graph_spec`, `known_graph_closed`). The reach graph
 (`reach_graph_spec`); then the contexts, the first loop (`known_loop0_spec`: the own keys that
 `knownSel` keeps and what `consults_rows` adds with the fallback ends), and the second loop
 (`known_loop1_spec`): for the first entry of each key id of the request, the chain of its key from

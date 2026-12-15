@@ -1218,7 +1218,7 @@ data lines: line list
     };
     assert!(reports.iter().any(|d| matches!(
         d.report.reason,
-        lemma_engine::runtime::plan::reports::Reason::KeyNotPart
+        lemma_engine::core::plan::reports::Reason::KeyNotPart
     )));
 }
 

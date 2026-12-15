@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldEnsure3
 
-/-! Part C9a of goal 5, continued: a turn of `World::ensure` whose `advance` stops with a place.
+/-! a turn of `World::ensure` whose `advance` stops with a place.
 
 The places pushed (the places wanted, then the place `q`) are lower than the top (`Pushable`): lower
 in `ν`, or the canonical place of the top, decided as itself, while the top is decided as another.

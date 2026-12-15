@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryFiniteReadsGiven
 
-/-! Part Fin (b) of the finite world: in the world of the requests that widen a request and in the
+/-! In the world of the requests that widen a request and in the
 world of the requests that a plan may accept, a good place whose places below are finite reads
 finitely many places by its rule (`finStepReads`) and by reading a supplied value
 (`finSupReads`), when the chains of `AInstanceAt` that a good place reads are finitely many

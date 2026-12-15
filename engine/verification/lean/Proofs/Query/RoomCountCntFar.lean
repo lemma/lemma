@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountCntMat
 public import Proofs.QueryOutcomeStepPrefix
 
-/-! Layer 9 of the room (route B), CNT for `query`: **which reads of a place leave its path**
+/-! **Which reads of a place leave its path**
 (`FarRead`), the kinds that the count of the non-canonical reads of the canonical places (`NCR`,
 `read_of_weights`) has to bound per occurrence.
 

@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustMustUnionL
 public import Proofs.Query.RustMustInter
 
-/-! Route B, layer 6 (rd-run-19): **`Musts::inter_of` in the ledger** (`inter_of_specL`). -/
+/-! **`Musts::inter_of` in the ledger** (`inter_of_specL`). -/
 
 @[expose] public section
 

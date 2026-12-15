@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsATopStep
 
-/-! Package S3 (part A): the propositions of `Specification.Link.Steps` that are proven here: the
+/-! The propositions of `Specification.Link.Steps` that are proven here: the
 rules of `map`, `first` and `last`, `top`, `list` and `append`; the pure functions `rangeOut`, `endOut`, `memberOut`,
 `appendOut` and `topOut`. -/
 

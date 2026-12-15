@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresDimStep
 
-/-! Package PM-C: `dim_wide` and `dim` (`engine/src/core/plan/measures.rs`). -/
+/-! `dim_wide` and `dim` (`engine/src/core/plan/measures.rs`). -/
 
 @[expose] public section
 

@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesClone
 
-/-! Package PT-T: sets of definitions: `contains`, `is_subset` (`TypesContains`, `TypesIsSubset`). -/
+/-! Sets of definitions: `contains`, `is_subset` (`TypesContains`, `TypesIsSubset`). -/
 
 @[expose] public section
 

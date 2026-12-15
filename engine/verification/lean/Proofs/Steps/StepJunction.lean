@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.StepStrict
 public import Proofs.Steps.CursorBase
 
-/-! Package S1: the rule of `and` and `or` (`StepRefines.junction`): the places are read in order up
+/-! The rule of `and` and `or` (`StepRefines.junction`): the places are read in order up
 to and including the first that is the absorbing boolean (`GetJunction`). -/
 
 @[expose] public section

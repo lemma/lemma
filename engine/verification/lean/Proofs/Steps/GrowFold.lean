@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GrowElementwise
 public import Proofs.Steps.GrowPrim
 
-/-! sl-run-16: the cells of `sum` and `product` (`StepRefinesGrow.sumProduct`), relative to the
+/-! The cells of `sum` and `product` (`StepRefinesGrow.sumProduct`), relative to the
 objects they intern: the elements of the list and their frames (`ew_grow`), the zero of a sum
 (`zero_of`), the accumulator of the fold at its failing step (`value_of_operand`), what the
 requirement of that step interns (`cause_requirement`), and the objects of the outcome

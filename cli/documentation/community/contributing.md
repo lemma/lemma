@@ -81,7 +81,7 @@ Hex NIF (ExUnit):
 cd engine/packages/elixir && mix test
 ```
 
-See [engine/packages/bindings/tests/README.md](https://github.com/lemma/lemma/blob/main/engine/packages/bindings/tests/README.md) (catalog + semantics audit) and [cli/tests/README.md](https://github.com/lemma/lemma/blob/main/cli/tests/README.md).
+The [engine tests](https://github.com/lemma/lemma/tree/main/engine/tests) exercise the public Rust API. The [CLI tests](https://github.com/lemma/lemma/blob/main/cli/tests/README.md) cover command output and protocols.
 
 ### Fuzz testing
 

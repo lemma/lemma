@@ -5,7 +5,7 @@ public import Proofs.Query.RustSearchRankR
 public import Proofs.Query.RustSearchTreeMono
 public import Proofs.Steps.GrowBase
 
-/-! Part C7a of goal 5: the main loop of `search` (`search_loop1` of `astep.rs`).
+/-! The main loop of `search` (`search_loop1` of `astep.rs`).
 
 The loop walks the tree of `LoopEnv.K` (`kindOf`) in preorder: the frames of the choices are a node
 (`Live`), and what it has gathered and missed is what the leaves before that node give (`AccAt` of
@@ -17,7 +17,7 @@ The rule of the place over the memo of a node is a premise (`NodeOk`): it gives,
 The measure is the position of the node in the preorder of the full tree of branching `B` and height
 `D = |ps|` (`RustSearchRank.lean`). The cells and the leaves visited are counted by the position of
 the node in the real tree (`rankR`, `RustSearchRankR.lean`), so the loop ends within `T = tsize K [] D`
-nodes, the nodes of the tree it searches (sl-run-7, decision B). The rooms are explicit bounds
+nodes, the nodes of the tree it searches (decision B). The rooms are explicit bounds
 (`LoopRoom`), in `T`.
 
 In every state the memo has had at most the fixed entries and one entry per place of `ps`
@@ -38,7 +38,7 @@ open Classical
 /-- What the loop of a search is about: the heap it starts from, the tree (`c`, `R`, `ps`, `m`,
 `S`, the fixed entries in the Rust and in the Lean), the depth limit, a bound `Cr` on the reads of a
 done leaf, a bound `Cost` on the cells that a rule adds besides the objects of `Ob` it newly holds,
-a bound `B` on the witnesses of a place, and the objects `Ob` (sl-run-18: the cells of a node are
+a bound `B` on the witnesses of a place, and the objects `Ob` (the cells of a node are
 counted relative to them, `Grow`, so that an object of `Ob` is paid once over the search; with no
 objects, `Cost` bounds the cells of a node). -/
 structure LoopEnv where
@@ -64,7 +64,7 @@ noncomputable def K (L : LoopEnv) : List LFrame → TNode Place Outcome Lbl :=
 
 def D (L : LoopEnv) : Nat := L.ps.length
 
-/-- The nodes of the tree of the search (sl-run-7, decision B: the real tree, `tsize`). -/
+/-- The nodes of the tree of the search (decision B: the real tree, `tsize`). -/
 noncomputable def T (L : LoopEnv) : Nat := tsize L.K [] L.D
 
 /-- The full tree of branching `B` and height `D`: the measure of the loop only. -/
@@ -129,7 +129,7 @@ def NodeOk (L : LoopEnv) (ctx : eval.context.Ctx) (place : eval.outcome.Place) (
           L.S (nodeEntries L.fixedL fs) = .need πq ∧
           Memo.ofEntries (nodeEntries L.fixedL fs) πq = none
 
-/-- **The reads of every done leaf are places of the memo of its node** (sl-run-20): the fixed
+/-- **The reads of every done leaf are places of the memo of its node**: the fixed
 places and the places given. The reads `Gathered` keeps are distinct (`SeenRep`), so with this
 there are at most `|fixedL| + D` of them, whatever the number of leaves (`doneDom_stepRes`: every
 loop whose rule is `stepRes`). -/
@@ -139,7 +139,7 @@ def DoneDom (L : LoopEnv) : Prop :=
 
 /-- The rooms of the loop, as bounds below `Usize.max`. The reads `Gathered` keeps are within
 `T * Cr` (each leaf adds at most `Cr`), or, when the reads of the done leaves are places of the
-memo (`DoneDom`), within the fixed places and the places given (sl-run-20: the Rust keeps each
+memo (`DoneDom`), within the fixed places and the places given (the Rust keeps each
 read once). -/
 structure LoopRoom (L : LoopEnv) (Lim : Nat) (reps : eval.query.astep.ReadReps) : Prop where
   lim : L.heap0.cells.val.length + L.T * (L.Cost + 5) + unheld L.nodes L.heap0 L.Ob ≤ Lim

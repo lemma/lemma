@@ -3,9 +3,9 @@ public import Proofs.Query.RustRecord
 public import Proofs.Steps.ListsSrcFun
 public import Proofs.Machine.Reps
 
-/-! Part C1 of goal 5, the table of places of `engine/src/core/eval/query/table.rs`: `PlaceTable::new`,
+/-! The table of places of `engine/src/core/eval/query/table.rs`: `PlaceTable::new`,
 `len`, `is_empty`, `place`, `record`, `set`, `id_of` and `add` return `ok` and refine
-`PlaceTableRep` (proof plan 2.1). `id_of` finds the id of a place exactly when the table has it, on a
+`PlaceTableRep`. `id_of` finds the id of a place exactly when the table has it, on a
 heap and a table of expressions that are well formed (an id stands for one place), and `add` adds a
 place that the table lacks, after its places, with the empty record. -/
 

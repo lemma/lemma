@@ -5,7 +5,7 @@ public import Proofs.Query.RustWorldGlobalPlaces
 public import Proofs.Query.RustPlaceTable
 public import Proofs.Query.RustMustUnion
 
-/-! Part C10a of goal 5, run 3: **the first loop of `Machine::globals`**: each place of the global
+/-! **The first loop of `Machine::globals`**: each place of the global
 reads that the closure follows (`follows`), paired with the path of its innermost root (`met`),
 and the nonempty roots once (`needed`). Each turn is a step of the world, its measure grown by at
 most `gF`. -/

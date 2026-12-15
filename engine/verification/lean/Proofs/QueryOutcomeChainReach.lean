@@ -5,7 +5,7 @@ public import Proofs.QueryOutcomeStepPrefix
 public import Proofs.QueryOutcomeReach
 public import Proofs.QueryDemandRegionDem
 
-/-! Part OE of goal 5, run 8: **every place that the query reaches is good, in a frame made by the
+/-! **Every place that the query reaches is good, in a frame made by the
 world** (`reached_made`), the first lemma of the count of one chain.
 
 By induction on `Reaching`: the entry (`entry_made_*`, `answer_good_*`); what a place demands
@@ -17,7 +17,7 @@ path of the frame of the application that made an instance below it, and the swa
 of `step_hold` (`StepPrefix.step_hold_prefix`; the reads before it have outcomes of the world, so
 `made_mayOut` at good places), and its goodness, and that of the reads before it, from the premise
 `ReadsGood`, the goodness half of the prefix form of `RankedWorld.step`
-(which OE run 6 needs for `ReadsBelow` too; both from `StepPrefix.step_readVia`). -/
+(also needed for `ReadsBelow` too; both from `StepPrefix.step_readVia`). -/
 
 @[expose] public section
 

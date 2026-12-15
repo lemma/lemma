@@ -2,14 +2,14 @@ module
 public import Proofs.Query.RustWorldModel
 public import Proofs.Query.RoomLedgerIdPrefix
 
-/-! Part C9a of goal 5, continued: the swaps of records of `engine/src/core/eval/query/world.rs`
+/-! The swaps of records of `engine/src/core/eval/query/world.rs`
 (`swap_ids`, `swap_places`, `swap_parts`, `swap_rep`, `ids_of`, `materialize`, `recall`) against
 the model of `Proofs/QueryRecordRename.lean` (`renParts`, `renRep`, `renRec`).
 
 A swap of two roots that are equal or incomparable renames every key by `swapK`, an involution, so
 it renames distinct values, thunks and places to distinct ones: the sets of ids that a swap gives
 are the renamed lists, no id dropped as a duplicate. Each cell is renamed by `Renamer::cell`
-(`cell_spec`, part C4), each place by `Renamer::place` (`place_spec`); `materialize` gives ids
+(`cell_spec`), each place by `Renamer::place` (`place_spec`); `materialize` gives ids
 (`World::id`) only to the final images of the families and reads (`ids_of`). The room is
 explicit: each renaming grows the load by at most one `stepF` (`cell_step`). -/
 
@@ -59,7 +59,7 @@ theorem nodup_length_le {xs : List Nat} (hnd : xs.Nodup) {n : Nat} (hlt : ∀ x 
 /-! ## One cell -/
 
 /-- **`Renamer::cell` of one cell of the world**: renamed, within one `stepF` of the load.
-Transitional (load-relative; route B form: `cell_ledger_step`). -/
+Ledger bound: `cell_ledger_step`. -/
 theorem cell_step {nodes : List ir.program.Node} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
@@ -311,7 +311,7 @@ theorem swap_ids_loop_spec {nodes : List ir.program.Node} {α : Type} (K : IdKin
 
 /-- **`World::swap_ids`**: the set of the cells of a set renamed, in order, none dropped; only the
 renamer of the world changes, and the load grows by at most one `stepF` a cell.
-Transitional (load-relative; route B form: `swap_ids_ledger_spec`). -/
+Ledger bound: `swap_ids_ledger_spec`. -/
 theorem swap_ids_spec {nodes : List ir.program.Node} {α : Type} (K : IdKind nodes α)
     {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g) (hwe : WfExprs nodes)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
@@ -407,7 +407,7 @@ theorem keepsA_grown {W W' : eval.query.world.World} (h : Grown W W') : KeepsA W
 /-! ## One place -/
 
 /-- **`Renamer::place` of one place of the world**: renamed, within one `stepF` of the load.
-Transitional (load-relative; route B form: `place_ledger_step`). -/
+Ledger bound: `place_ledger_step`. -/
 theorem place_step {nodes : List ir.program.Node} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hw : WfHeap nodes heap) (hwe : WfExprs nodes) (hr : RenamerRep nodes heap W.renamer)
@@ -518,8 +518,7 @@ theorem swap_places_loop_spec {nodes : List ir.program.Node} {g : Nat → Nat} (
   · exact hI
 
 /-- **`World::swap_places`**: the places of a list renamed, in order; only the renamer of the world
-changes, and the load grows by at most one `stepF` a place. Transitional (load-relative; route B
-form: `swap_places_ledger_spec`). -/
+changes, and the load grows by at most one `stepF` a place. Ledger bound: `swap_places_ledger_spec`. -/
 theorem swap_places_spec {nodes : List ir.program.Node} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hw : WfHeap nodes heap)
@@ -764,7 +763,7 @@ theorem iterate_after {f : Nat → Nat} (hf : Grows f) {L x m n k : Nat} (hx : x
     _ ≤ f^[k] L := iterate_le_iterate hf hk L
 
 /-- **`World::swap_parts`**: the three sets of values renamed; only the renamer changes.
-Transitional (load-relative; route B form: `swap_parts_ledger_spec`). -/
+Ledger bound: `swap_parts_ledger_spec`. -/
 theorem swap_parts_spec {nodes : List ir.program.Node} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hw : WfHeap nodes heap)
@@ -818,7 +817,7 @@ theorem swap_parts_spec {nodes : List ir.program.Node} {g : Nat → Nat} (hg : G
     ⟨js2, hjs2, hjf2.imp fun _ _ h => (instK nodes).mono he3 h⟩, ⟨js3, hjs3, hjf3⟩⟩
 
 /-- **`World::swap_rep`**: the parts of a rep renamed; a rigid value stays.
-Transitional (load-relative; route B form: `swap_rep_ledger_spec`). -/
+Ledger bound: `swap_rep_ledger_spec`. -/
 theorem swap_rep_spec {nodes : List ir.program.Node} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hw : WfHeap nodes heap)
@@ -1176,7 +1175,7 @@ theorem mat_recordRep {nodes : List ir.program.Node} {heap : eval.heap.Heap} {ps
 /-- **`World::materialize`**: the record of a decided place, from the finished record of its
 canonical place with its swaps undone, last swap first, is exact for the place
 (`Ren.materialize_rep`); only the final images of its families and reads get ids; the place is
-finished. Transitional (load-relative; route B form: `materialize_ledger_spec`). -/
+finished. Ledger bound: `materialize_ledger_spec`. -/
 theorem materialize_spec {nodes : List ir.program.Node} {w : World} {A : Annotations} {L : Limits}
     (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g)
     (hwe : WfExprs nodes) {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
@@ -1385,7 +1384,7 @@ theorem placeRep_path_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 /-- **`World::recall`**: the record of a place when it is known, exact for the place: its own
 when finished, else that of its finished canonical place with its swaps undone (`materialize`).
 The swaps of the place are at most its path (`WorldRep.swapsLe`), so fewer than the load.
-Transitional (load-relative; route B form: `recall_ledger_spec`). -/
+Ledger bound: `recall_ledger_spec`. -/
 theorem recall_spec {nodes : List ir.program.Node} {w : World} {A : Annotations} {L : Limits}
     (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g)
     (hwe : WfExprs nodes) {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}

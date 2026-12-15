@@ -2,7 +2,7 @@ module
 
 public import Proofs.QueryOutcomeChainClosure
 
-/-! Part OE of goal 5, run 20: **the rows of a closure, step (b) of `ChainClosure`**.
+/-! **The rows of a closure, step (b) of `ChainClosure`**.
 
 The rows `T` of a closure of the instances of a chain are at most `2 * N` of each definition, and
 none unless a member open to the request is a list of them (`Closure.rows`), when every row of `T`

@@ -278,9 +278,8 @@ impl WorkspaceModel {
 
     /// Owned snapshot of every tracked file, keyed the way declarations name their source.
     ///
-    /// Each file is recorded under [`Self::source_type_for_url`] (what the engine
-    /// stored) and, when that differs, under `Path(attribute)` (what the buffer
-    /// parse stored). Two files for one source type means the workspace model is wrong.
+    /// Each file is recorded under the engine's source identifier and, when it differs,
+    /// the buffer parser's `Path(attribute)`. Each identifier must resolve to one file.
     pub fn definition_sources(&self) -> Vec<LoadedSource> {
         let urls: Vec<Uri> = self.files.values().map(|file| file.url.clone()).collect();
         let mut located = Vec::new();

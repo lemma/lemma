@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountCntGiven
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 8: **`map`**, counted abstractly.
+/-! **`map`**, counted abstractly.
 
 The elements of `map l b` are its body in the frame of an element: at the position `j + 1` of the one
 list value of `l` when `l` does not change (`l` is then pinned, so every element is of one list, at

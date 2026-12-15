@@ -5,7 +5,7 @@ public import Proofs.Plan.ReportsSpots
 public import Proofs.Query.RustWorldGlobalSizes
 public import Proofs.Query.RustWorldGlobalReq
 
-/-! Part C9d of goal 5: the rows of the members of a canonical instance of the global walk of
+/-! The rows of the members of a canonical instance of the global walk of
 `world.rs` (`member_at`, `global_rows`, `first_rows`, `lead_rows`, `global_member_rows`). -/
 
 @[expose] public section

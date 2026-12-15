@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustMustCompute
 public import Proofs.Query.PrivateEnsure
 
-/-! Part C10b of goal 5, run 2: **`Musts::wait`** and **`push_needs`** (`machine.rs`).
+/-! **`Musts::wait`** and **`push_needs`** (`machine.rs`).
 
 `wait` marks an id as under way (`wait_spec`). `push_needs` puts the ids of the places that a place
 under way needs on the stack, the first place `q` on top (`push_needs_spec`); the places are in the

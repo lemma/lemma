@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustWorldModel
 
-/-! Part EV of goal 5, run 1: **the loop of `canonicalize` along a meeting of a root** (toward
+/-! **The loop of `canonicalize` along a meeting of a root** (toward
 `ElemProv`).
 
 - `loop_trans`, `loop_split`: runs of the loop compose, and a run that ends (`Done`) passes every

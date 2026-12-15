@@ -4,7 +4,7 @@ public import Proofs.Steps.GrowSite
 public import Proofs.Steps.GrowSize
 public import Proofs.Steps.GrowSupplied
 
-/-! Package F2-C2: what the proof of `reads_amount` fixes and keeps (the data of the call, the
+/-! What the proof of `reads_amount` fixes and keeps (the data of the call, the
 hypotheses about the functions it calls), the reading of one factor (`ReadW`), the invariant of the
 loop over the factors (`AmState`) and what the loop and the rest of the rule must give (`AmSound`,
 `AmCompl`). -/

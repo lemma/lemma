@@ -2,7 +2,7 @@ module
 public import Proofs.F1.UnitOut
 public import Proofs.F1.Units
 
-/-! Package R4: `size_places` for a unit whose factors name a unit of a table for the instance
+/-! `size_places` for a unit whose factors name a unit of a table for the instance
 operands only (`Pure.sizePlacesNodes` asks for every name, which a factor of an operand that is no
 instance need not satisfy). -/
 

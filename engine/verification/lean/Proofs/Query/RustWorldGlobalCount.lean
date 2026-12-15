@@ -4,7 +4,7 @@ public import Proofs.Query.RustWorldGlobalUnits
 public import Proofs.Room.U7Tables
 public import Proofs.Room.U9SiteDefs
 
-/-! Part C9d of goal 5: the quantities of `global_reads_of` that are of the program, not of the
+/-! The quantities of `global_reads_of` that are of the program, not of the
 world of the Rust. The table of applications of any context whose tables agree with the program
 (`ApplicationsRep`) has at most `2^60` entries (each entry is a pair of a definition and a node
 its roots reach, at most `2^28` per root by `SearchOk`, and the roots are at most the nodes of the

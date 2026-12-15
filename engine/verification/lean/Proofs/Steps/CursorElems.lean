@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.CursorBase
 
-/-! Package CURSOR (part B): `first_missing`, the first pass of `filter`, `sort`, `sum` and
+/-! `first_missing`, the first pass of `filter`, `sort`, `sum` and
 `product`. A pass from 0 that stops at the element `k` has an outcome in the memo for the place of
 every element before `k` (`fm_trace`). In a memo that has these outcomes, the pass from 0 steps over
 those elements without a new cell, so it gives what the pass from `k` gives (`fm_replay`). -/

@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.StepKeyedKeys
 public import Proofs.Steps.StepKeyedPlace
 
-/-! Package K2: the reading of `unique` and `index` as a function of the memo (`listScan`): for every
+/-! The reading of `unique` and `index` as a function of the memo (`listScan`): for every
 element in order the thunk, then the members of the key of its instance, each place read as far as
 the memo has an outcome of it. The reads and outcomes of `Keys` (`Specification/Ir/Steps.lean`) are
 what it gives when it ends (`listScan_done_iff`), the first place the memo has no outcome of is what

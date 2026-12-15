@@ -38,6 +38,10 @@ rule total: base_salary + bonus
 }
 ```
 
+`load` adds declarations to the catalog. Use `engine.validate()` to check the entire catalog
+or `engine.plan` to resolve imports and check a selected root. A rejected input returns
+an error. A valid request with missing data can return a violation, as in the second call.
+
 The selection date picks the applicable declaration. A calculation that reads
 `std.now` receives it as input. Each call starts with its own data.
 
@@ -53,7 +57,7 @@ with `outcome.violations()`. Use `outcome.format()` for display.
 
 ## Deploy compiled specifications
 
-The default `compiler` feature includes the runtime and verified IR. To ship
+The default `compiler` feature includes the runtime and verified Core. To ship
 only a compiled artifact, build it in CI and use a separate runtime application.
 
 ```toml
@@ -67,4 +71,4 @@ The [compiler](../../../engine/examples/compile_tax.rs) and
 [runtime](../../../engine/examples/run_tax.rs) examples use the same artifact.
 
 For direct program construction and evaluation with zero external dependencies,
-select only `core` and import `lemma::core`. See the [IR example](../../../engine/examples/core_tax.rs).
+select only `core` and import `lemma::core`. See the [Core example](../../../engine/examples/core_tax.rs).

@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountCntPos
 public import Proofs.Query.RoomCountMustRoom
 
-/-! Layer 9 of the room (route B), CNT for `must`: **`MustExtraNodes` from the occurrence at the
+/-! **`MustExtraNodes` from the occurrence at the
 position of the node** (`mustExtraNodes_of`), up to one named premise (`MustSites`).
 
 A place of `must` lifted (`liftFM`) into a node of the bound over `MfM` is a frame of `PosInv` at the

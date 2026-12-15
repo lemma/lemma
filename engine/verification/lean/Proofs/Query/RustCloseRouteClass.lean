@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustCloseCompose
 public import Proofs.Query.RustWorldGlobalExact
 
-/-! Part C10a of goal 5, run 8: **the root a read is routed by and the root of the node it enters
+/-! **The root a read is routed by and the root of the node it enters
 are of one class** (`loop_class`, `done_route`).
 
 The loop of `canonicalize` of a place of a region below its innermost root `R` swaps, at each step,

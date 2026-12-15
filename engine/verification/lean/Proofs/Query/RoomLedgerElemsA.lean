@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomLedgerGiven
 public import Proofs.Query.ElementsBuffers
 
-/-! The room of `compute`, route B, layer 4 (rd-run-13): **the parts of `elements` in the ledger**,
+/-! **The parts of `elements` in the ledger**,
 part A: the post of a part in the ledger (`ElemsPostL`), a part then the rest (`thenE_L`), and
 `pass_elements` (`pass_elements_L`), which interns no cell of its own: it reads the place table and
 the frames (`flows` takes the heap by reference), recalls the places read that the place passes on

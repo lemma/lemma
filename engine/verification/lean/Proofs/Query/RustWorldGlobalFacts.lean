@@ -5,7 +5,7 @@ public import Proofs.EvidenceOfPlan
 public import Proofs.Plan.Pl2Occ
 public import Proofs.Query.RustWorldGlobalApp
 
-/-! Part C9d of goal 5: the facts of the program that the global walk uses, derived from the
+/-! The facts of the program that the global walk uses, derived from the
 program's invariants rather than taken as premises: a site is of a definition (`site_def`, from
 `WellTyped`: the root and the row definitions of member types are definitions, and from `Scoped`:
 an applied definition is one), the labels of members and the names of applications are below

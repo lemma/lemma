@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustCloseLoopL
 public import Proofs.Query.RoomCountCloseTerms
 
-/-! Layer 9 of the room (route B), lc-run-21: **the counts of the closure** (`machine.rs`, `close`)
+/-! **The counts of the closure** (`machine.rs`, `close`)
 from the machine's representation (`MachRep`), for the planner's terms of `RoomCountCloseTerms`.
 
 - `nodes_le_entries_classes`: the nodes of a closure that the machine stands for are node 0, at most
@@ -207,10 +207,10 @@ theorem groomL_all_false (M : eval.query.machine.Machine) (a : AClosed) {heap : 
   have := (hall heap gl P0 _ hrep).2.2.2.1
   simp at this
 
-/-- **`VRoomL` as lc-run-21 found it fails at every place with an open `given`** over a heap with a
+/-- **`VRoomL` fails at every place with an open `given`** over a heap with a
 `GlobalsRep` and the end of a path at cell `0`: its last clause asked `GRoomL` of every
 `GlobalsRep`, with the machine and the closure of the state itself (`groomL_all_false`). The
-statement is that definition, unfolded; rd-run-25 restated `VRoomL` to the `Globals` of
+statement is that definition, unfolded; `VRoomL` uses the `Globals` of
 `GlobLedger`. -/
 theorem vroomL_false_open {w : World} {M : eval.query.machine.Machine} {a : AClosed} {π : Place}
     (hog : OpenGiven w π) {heap : eval.heap.Heap} {gl0 : eval.query.world.Globals} {P0 : List Nat}

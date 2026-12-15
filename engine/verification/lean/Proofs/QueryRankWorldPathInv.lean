@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankWorldPathBase
 
-/-! Part R, the `given` and path group (prefix `RKP`): what the world gives at a path. The keys that a
+/-! The `given` and path group (prefix `RKP`): what the world gives at a path. The keys that a
 key with unknown positions matches; the site of the row a path passes through; the units that a
 supplied value names; the instance that an application may be; and the lists that a `given` that
 reads no fallback and no argument may have: ready rows with no argument, of the definition of its

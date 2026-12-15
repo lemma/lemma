@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldElemsFind
 public import Proofs.Query.RustWorldElemsPicked
 
-/-! Part C9c of goal 5, run 2: **`found_elements`** (`world.rs`; `ElemFromE.found` over one list of
+/-! **`found_elements`** (`world.rs`; `ElemFromE.found` over one list of
 `find l c`) against `foundIn` (QueryRecord.lean): `conditions`, then over the elements up to the
 first condition that may not be `false`, the record of each pending element that may be found
 (`found_at`, `foundAt`) recalled and its elements and families added.

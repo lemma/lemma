@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustLists1Abs
 
-/-! Part C7b of goal 5 (proof plan 2.5, design L.5): the abstract side of `find` of
+/-! The abstract side of `find` of
 `astep/lists.rs`, over the one list `v` of its list place.
 
 The Rust looks at the conditions while every earlier one may be `false` (`fScan`, its `reps`), and
@@ -10,7 +10,7 @@ only those have records that it reads. Over them:
 
 - `fScan_map`: their reps are `findPrefix` of the reps of all the conditions, so `find_reads`,
   `found_at` and `none_matches` over them are `findReads`, `foundAt`, `noneMatches` of all
-  (`findReads_prefix`, `foundAt_prefix`, part B2b).
+  (`findReads_prefix`, `foundAt_prefix`).
 - `earlier_scan`: every condition before `j` may be `false` exactly when its rep says so, when the
   records of the conditions looked at are exact.
 - `FRust`: what the Rust joins, as a set of outcomes: what forcing an element that may be found

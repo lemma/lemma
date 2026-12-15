@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryWorldTSParts
 
-/-! Part TS of the finite world (`sim_plan.md` section F): the rules of the forms that seek in a list
+/-! The rules of the forms that seek in a list
 (`find`, `any`, `all`, `first`, `last`, `top`) read well-typed places, and a value that is not rigid
 that they give has every type of their expression. -/
 

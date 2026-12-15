@@ -2,7 +2,7 @@ module
 
 public import Proofs.QueryOutcomeDepth
 
-/-! Part OE of goal 5, run 5: **the premise `NestRoom`** (`Proofs/QueryOutcomeDepth.lean`), the
+/-! **The premise `NestRoom`** (`Proofs/QueryOutcomeDepth.lean`), the
 interface of a count.
 
 D1 (`answer_depth`) bounds the depth of a value by the number of the places of the pending thunks

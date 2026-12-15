@@ -9,7 +9,7 @@ public import Proofs.Steps.KeyedBasics
 public import Proofs.Primitives.Apply
 public import Proofs.Plan.TypesDim1
 
-/-! Package F1: what a primitive reads of a value of the heap (`operand_of`) and the value it
+/-! What a primitive reads of a value of the heap (`operand_of`) and the value it
 makes of an operand (`value_of_operand`), and the dimensions of the operands. -/
 
 @[expose] public section

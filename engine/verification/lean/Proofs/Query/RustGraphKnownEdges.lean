@@ -1,7 +1,7 @@
 module
 public import Proofs.Room.U6SiteEdgesLoops
 
-/-! Part C6b of goal 5: `graph::site_edges` with the parts of the edges. `site_edges_spec` (Room)
+/-! `graph::site_edges` with the parts of the edges. `site_edges_spec` (Room)
 says that every site edge of the Lean has an edge of the Rust to the same definition; the site walk
 of `known` reads the part of each edge too, so here: every application of a definition has an edge
 with its name, and every `given` list of rows has an edge with its label (`site_edges_seg_spec`).

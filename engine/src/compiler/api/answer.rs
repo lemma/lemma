@@ -20,6 +20,7 @@ use std::{
 
 type State = Rc<RefCell<crate::runtime::SharedAnswer>>;
 
+/// Results of one evaluation. Index a declared root or use [`Answer::get`] for a nested path.
 pub struct Answer {
     formats: Arc<AnswerFormats>,
     state: State,
@@ -142,6 +143,7 @@ enum Target {
 }
 
 #[derive(Clone)]
+/// A member result with on-demand dependency and explanation queries.
 pub struct Outcome(Rc<ResultData>);
 
 struct ResultData {
@@ -154,12 +156,14 @@ struct ResultData {
     explanation: OnceCell<ExplanationGraph>,
 }
 
+/// Input paths that could supply missing data for this outcome.
 pub struct Needed {
     state: State,
     graph: KeyGraph,
 }
 
 impl Needed {
+    /// Test a caller-visible path such as `staff.2.salary`. Row numbers start at one.
     pub fn contains(&self, path: &str) -> bool {
         segments(path).is_some_and(|parts| {
             self.state
@@ -286,6 +290,7 @@ impl Outcome {
         }))
     }
 
+    /// Read the typed result. Inspect [`Outcome::violations`] if there is no value.
     pub fn value(&self) -> Option<Value> {
         decode_result(&self.0.state, self.0.result)
     }
@@ -313,6 +318,7 @@ impl Outcome {
         ))
     }
 
+    /// Return the ordered sources of a violation, or an empty list for a value.
     pub fn violations(&self) -> Vec<Violation> {
         let state = self.0.state.borrow();
         self.decode_violations(&state, self.0.result)
@@ -345,6 +351,7 @@ impl Outcome {
             .collect()
     }
 
+    /// Compute missing dependencies on first use and reuse the graph on subsequent calls.
     pub fn needed(&self) -> &Needed {
         self.0.needed.get_or_init(|| {
             let mut answer = self.0.state.borrow_mut();

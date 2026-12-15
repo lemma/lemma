@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.TypesWf4
 public import Proofs.Plan.MeasuresShapeParts
 
-/-! Package PT-T: `Decide.tyWf`. -/
+/-! `Decide.tyWf`. -/
 
 @[expose] public section
 

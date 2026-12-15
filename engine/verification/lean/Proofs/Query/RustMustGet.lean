@@ -3,7 +3,7 @@ public import Proofs.Query.RustMustSet
 public import Proofs.Query.RustWorldEnsure9
 public import Proofs.QueryMustSet
 
-/-! Part C10b of goal 5, run 1: **the world in the run of `must`, `canonical_of` and
+/-! **The world in the run of `must`, `canonical_of` and
 `Musts::get`** (`machine.rs`).
 
 The world of the run of `must` (`MWorld .. false`) is a world of the model (`WorldRep`, accepting;

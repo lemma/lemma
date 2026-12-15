@@ -3,11 +3,11 @@ public import Proofs.Query.RoomLedger
 public import Proofs.QueryOutcomeChainMade
 public import Proofs.Determinism
 
-/-! Layer 9 of the room (route B), lc-run-17 job 3: **the objects the reading of a supplied value
-may intern (`reqObjs`), and their count `Sreq.length ≤ Hsup + Hureq`** (sl-run-6, "What RD's ledger
+/-! **The objects the reading of a supplied value
+may intern (`reqObjs`), and their count `Sreq.length ≤ Hsup + Hureq`** ("What ledger
 must add").
 
-`reqObjs c M rd key` follows the Rust `eval/given.rs` (the list of sl-run-6):
+`reqObjs c M rd key` follows the Rust `eval/given.rs`:
 - the key (`step_given`, `path_push(base, Label(l))`);
 - a row count `n` (`rows_list`, :379-391): the row paths `key ++ [.position (j+1)]`, the row
   instances `.mk rd path []`, `Value.inst` of each, its ready thunk, and the list;
@@ -23,14 +23,14 @@ must add").
 
 - the violation of each amount, range and list whose outcome is one (`strict` then `combined`,
   outcomes.rs:70-75 and :118-135; or the `raise` of `supplied_out`): `.srcs` of the outcome that
-  `ReadsSup` gives the node (`readOut`, `srcsOf`; lc-run-20 after sl-run-10).
+  `ReadsSup` gives the node (`readOut`, `srcsOf`).
 
 The instance at a path that an amount names is the one the world makes there (`instPath`): the
 root, then the instance an application makes in the frame of its owner (`Step.apply`,
 `appInstW`), or the row `.mk dd path []` that the request makes (`ReadsSup.rowsInst`, `rowsRow`).
 The other violations a reading raises (`raise` of `shape`, and of `withinExactLimit` of `mul` and
 `pow`: a subject, a source and a violation each, all about the frame of the `given`) are not in
-`reqObjs`: they are the `16` of the step (sl-run-6). The size values of the units are those of the
+`reqObjs`: they are the `16` of the step. The size values of the units are those of the
 memo `M`; where the value is read (`ReadAt`): the definition of the rows of the member `rd` (from
 the type of the member), the frame of the `given`, the label and the type of the member. The count
 holds for every `M` and `ReadAt`.
@@ -122,7 +122,7 @@ theorem srcs_mem_supObjs {c : Ctx} {M : Memo} {a : ReadAt} {T : Ty} {key : Key} 
     simp [supObjs, h, srcsOf]
 
 /-- **The objects of the request**: of each of the keys `ks`, read where `atOf` says. `Sreq` need
-not be distinct (sl-run-6). -/
+not be distinct. -/
 noncomputable def Sreq (c : Ctx) (M : Memo) (atOf : Key → ReadAt) (ks : List Key) : List SObj :=
   ks.flatMap fun k => reqObjs c M (atOf k) k
 
@@ -208,7 +208,7 @@ theorem sreq_length (c : Ctx) (M : Memo) (atOf : Key → ReadAt) (ks : List Key)
     simp only [Sreq, List.flatMap_cons, List.length_append, List.map_cons, List.sum_cons] at ih ⊢
     omega
 
-/-- **`Sreq.length ≤ Hsup`** (sl-run-6, sl-run-10): a request of the plan has a list of its keys
+/-- **`Sreq.length ≤ Hsup`**: a request of the plan has a list of its keys
 whose cells together are at most `2^40 = reqCap` (`Ctx.RequestRepresentable`); its objects, the
 violations of its strict nodes included, are at most `Hsup` when the program has a `given` (a
 supplied value is read only at a `given`). -/

@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountLegitEns
 public import Proofs.QueryOwner
 
-/-! Layer 9 of the room (route B), G14, gap 2 of lc-run-8: **the frames of the places `must`
+/-! **The frames of the places `must`
 ensures**, in the accepting world. The entry of `must` is an entry of the answer of `total`; its
 frame binds, at the positions `j + 1`, elements of concrete list values whose list places may change
 in the accepting world (no request), so it is not legit there (`Legit`). The invariant is

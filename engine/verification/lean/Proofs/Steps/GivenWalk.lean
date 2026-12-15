@@ -1,7 +1,7 @@
 module
 public import Specification.Link.Steps
 
-/-! Package S2: `InstanceAt` read from the left. The Lean `InstanceAt` adds the last step of a
+/-! `InstanceAt` read from the left. The Lean `InstanceAt` adds the last step of a
 key; the Rust reads the steps of a key from the first (`instance_at`). `ReadFrom` is `InstanceAt`
 from the instance at a prefix of a key, and `instanceAt_append` says that the two are one. -/
 

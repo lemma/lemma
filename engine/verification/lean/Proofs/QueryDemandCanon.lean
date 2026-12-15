@@ -4,7 +4,7 @@ public import Proofs.QueryRenameClass
 public import Proofs.QueryFiniteWorlds
 public import Proofs.QueryRenameInv
 
-/-! Canonical places (part B3a): canonicalizing a place keeps whether it is good, its measure `μ`,
+/-! Canonical places: canonicalizing a place keeps whether it is good, its measure `μ`,
 whether it is a leaf and the rows of the path of its instance (`canon_props`); a place has at most
 one canonical place (`canon_unique`); canonicalizing meets finitely many roots (`meets_finite`),
 each at a site and with at most the rows of the place (`meets_props`). -/

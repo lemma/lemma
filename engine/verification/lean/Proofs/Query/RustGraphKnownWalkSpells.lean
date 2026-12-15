@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustGraphKnownFallback
 
-/-! Part C6b of goal 5: the keys that the site walk spells from the node of `(root, 0)` (`WSem`) are
+/-! The keys that the site walk spells from the node of `(root, 0)` (`WSem`) are
 those of the Lean walk (`Closure.WalkSpells`), when the edges of the Rust (`Ed`) are the site edges
 into definitions that lead to the units (`wsem_iff`); and the walk never comes back to `(root, 0)`:
 an application lowers the number of the definition (`Program.dnum`) and a row adds a row

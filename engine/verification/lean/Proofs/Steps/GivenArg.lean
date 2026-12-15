@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenAtHelpers
 public import Proofs.Steps.GivenRequest
 
-/-! Package S2: the argument of an instance, and the request in an extended heap. -/
+/-! The argument of an instance, and the request in an extended heap. -/
 
 @[expose] public section
 

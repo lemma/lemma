@@ -2,7 +2,7 @@ module
 
 public import Proofs.QueryAbsStep
 
-/-! Part B2a of proof plan q5, G11 (design B.2, L.4): the witnesses of the reads suffice for the
+/-! The witnesses of the reads suffice for the
 rules that the abstract step searches (`search` of `astep.rs`, the rules that are not list
 operators and not folded strict makers).
 

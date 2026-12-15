@@ -4,7 +4,7 @@ public import Proofs.Room.U14UnitSpan
 public import Proofs.Steps.GivenContext
 public import Proofs.Room.U6SiteEdgesLoops
 
-/-! Part C9d of goal 5: `graph::nameable_units`, the units that an amount of the shape of a member
+/-! `graph::nameable_units`, the units that an amount of the shape of a member
 may name (`Hnf.nameableUnits`), when the dimension of the member is in the integer span of the
 dimensions of their measures (`NUGate`, decided by `member`), and none otherwise. With units, an
 amount of the shape exists (`Closure.Gate`, `gate_of_units`), and the definitions of the units are

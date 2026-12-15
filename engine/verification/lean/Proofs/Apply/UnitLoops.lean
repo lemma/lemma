@@ -3,7 +3,7 @@ public import Proofs.Apply.Rule
 public import Proofs.Steps.ListsMemo
 public import Proofs.F1.Kit
 
-/-! Package R4: the loops of `step_unit`. -/
+/-! The loops of `step_unit`. -/
 
 @[expose] public section
 

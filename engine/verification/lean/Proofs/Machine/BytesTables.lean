@@ -3,7 +3,7 @@ public import Proofs.Machine.RunLoop1
 public import Proofs.Machine.RunPlaced
 public import Proofs.Machine.ScanAbsorb
 
-/-! Package M (the machine): the table of the processed places of the loops over the queue
+/-! The table of the processed places of the loops over the queue
 (`run` with the sweep, `run_total`) fits in bytes. It holds one entry for each processed place,
 which is a place of the answer of reference (`places_le`), and its index has at most 16 slots or
 four times its entries (kept by `Loop1Inv` and `PlacedInv` from `SlotsAdd` of every insert). The

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustCloseLoopInv
 
-/-! Part of goal 5 (route B), rd-run-27: **the pairs a visit pushes are distinct and new**
+/-! **The pairs a visit pushes are distinct and new**
 (`workMet_fresh`). `meet` pushes a pair (node, place) only when it adds the place to the node
 (machine.rs `meet`: `places[node].insert(id)` returns whether it was new), so the pairs pushed by
 one visit are as many as the places it met (`WorkMet`), and each is a place met in its node; with

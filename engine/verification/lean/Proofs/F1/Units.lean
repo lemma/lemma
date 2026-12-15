@@ -7,7 +7,7 @@ public import Proofs.Steps.GivenCells
 public import Proofs.Steps.GivenAccess
 public import Proofs.Encode.Exprs
 
-/-! Package F1: `num_of`, `size_out`, `size_place` and `size_places` of `engine/src/core/eval/units.rs`
+/-! `num_of`, `size_out`, `size_place` and `size_places` of `engine/src/core/eval/units.rs`
 (`Ir.numOf`, `Ir.sizeOut`, `Ir.sizePlaces`). -/
 
 @[expose] public section

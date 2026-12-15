@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.PlacedFrom
 
-/-! Package M (the machine): the sets of places of `placed_from` fit in bytes in every state of
+/-! The sets of places of `placed_from` fit in bytes in every state of
 their loops. Every loop over the places that a rule may read (`rule_places_loop0`,
 `rule_places_loop1`, `add_value_places_loop0`, `add_element_places_loop`,
 `add_size_places_loop0_loop0`, `add_size_places_loop0`, `add_value_places_loop1`) keeps a

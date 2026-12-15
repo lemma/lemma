@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.ExplainStep
 
-/-! Package M (the machine): the walk of `explain_place` over the finished memo. It visits each entry
+/-! The walk of `explain_place` over the finished memo. It visits each entry
 reached from the root once: `seen` holds the entries visited or on the stack, the stack holds the
 indices still to visit, and each visit steps the rule of the entry (`explain_step`) and pushes the
 reads not seen yet (`walk_reads_spec`, `walk_spec`). -/

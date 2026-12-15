@@ -1,7 +1,7 @@
-//! The demand machine of the query (design B.3, G.4; Lean `Specification/Ir/QueryWorld.lean`
+//! The demand machine of the query (G.4; Lean `Specification/Ir/QueryWorld.lean`
 //! `Reaches`, `Pending`, and `Specification/Ir/Query.lean` `Must`).
 //!
-//! `close` follows `Reaches` or `Pending` from an entry place over canonical places (design A.7).
+//! `close` follows `Reaches` or `Pending` from an entry place over canonical places.
 //! The places are grouped in contexts: node 0 holds the places with no root on the path of their
 //! instance, whose keys are absolute; every other node is a region of one class entered at one
 //! canonical place, and holds the places reached from it in the region, whose keys are relative to
@@ -40,7 +40,7 @@ pub enum Closure {
 }
 
 /// A context of places. Node 0: the places with no root on the path of their instance. Every other
-/// node: the places of a region of one class, entered at one canonical place (design G.4).
+/// node: the places of a region of one class, entered at one canonical place.
 pub struct Context {
     /// The canonical entry place (a world place id); `None` for node 0 and for the node of the
     /// first root of a class met in the global reads (`Globals`), whose roots its edges spell.

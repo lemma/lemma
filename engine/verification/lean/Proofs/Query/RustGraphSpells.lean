@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustGraphCore
 public import Proofs.Plan.OccParts
 
-/-! Part C5 of goal 5, the key graphs of `engine/src/core/eval/query/graph.rs` (proof plan 2.8):
+/-! The key graphs of `engine/src/core/eval/query/graph.rs`:
 `KeyGraph::size` is `KeyGraph.size`, `KeyGraph::chain` is `KeyGraph.chain` (`chain_spec`), and
 `KeyGraph::spells` decides `KeyGraph.Spells` on a well formed graph (G8, `spells_spec`): the set of
 nodes it keeps after the first `i` parts of the key is the set of nodes that a walk from the start

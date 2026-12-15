@@ -4,7 +4,7 @@ public import Proofs.Query.RustSearchGather
 public import Proofs.Query.RustSearchMember
 public import Proofs.Query.RustSearchJunction
 
-/-! Part C7a of goal 5 (room_parts.md R1): `distinct` of `astep.rs` gives the places of a list
+/-! `distinct` of `astep.rs` gives the places of a list
 each once, in the order of their first occurrences: `List.eraseDups` (`andOrPlaces` for the
 operands of `and` and `or`). -/
 

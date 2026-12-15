@@ -4,9 +4,9 @@ public import Proofs.QueryOutcomeChainClosurePaths
 public import Proofs.QueryPinnedUnique
 public import Proofs.QueryFix
 
-/-! Part OE of goal 5, run 21: **(F1) of `PathsOK` from pinning** (`madeX_unique`).
+/-! **(F1) of `PathsOK` from pinning** (`madeX_unique`).
 
-Run 20 left (F1): two instances of a chain with one path and one definition are one. The plan of run
+Two instances of a chain with one path and one definition are one. The plan of run
 20 was a `μ`-based provenance (an instance-relative `ElemsBelow`). That cannot give (F1): two
 instances of one application at one path differ only when the binders of their maker frames differ at
 one position of one list place, and `μ` orders levels, not outcomes: the list place may have had two
@@ -323,7 +323,7 @@ theorem apply_key_unique {P : Program} (hsc : Scoped P A) {d : Nat} {Γ Γ' : Sc
 
 /-- **The instances the world makes**: the root; a row of a member of a made instance of the regions
 that is a list of rows of its definition; a root of the world (`IsRoot`: the row at the position `0`
-of an unsettled `given`, which the swap of a root for the representative of its class makes, run 22);
+of an unsettled `given`, which the swap of a root for the representative of its class makes);
 an application at a good place in a frame of the regions whose binders are the elements at their
 positions, of a made instance. -/
 inductive MadeX (w : World) (A : Annotations) (Src : Place → Value → Prop) : Instance → Prop where
@@ -483,7 +483,7 @@ variable {w : World} {A : Annotations}
 
 /-- **The sources of the binders of the chains of a setup**: a list outcome of a good place that does
 not change in `w`, or, when `w` is the accepting world of the setup, in its widening world (the
-frames of the entries of the answer bind the concrete lists of the request, run 18). -/
+frames of the entries of the answer bind the concrete lists of the request). -/
 def SrcC (w : World) (A : Annotations) (c : Ctx) (L : Limits) (κ : Place) (v : Value) : Prop :=
   SrcW w A κ v ∨ (w = c.accepting A L ∧ SrcW (c.widening A L) A κ v)
 

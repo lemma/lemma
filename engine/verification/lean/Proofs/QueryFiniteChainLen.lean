@@ -5,7 +5,7 @@ public import Proofs.QueryTwoPin
 public import Proofs.Order
 public import Proofs.QueryDepthW
 
-/-! Part Fin (c), the length of a chain (`finChainLen`): the key of an instance that `AInstanceAt`
+/-! The length of a chain (`finChainLen`): the key of an instance that `AInstanceAt`
 reaches passes through at most one row more than a good place's path may (`World.rowLimit`), and
 between two rows it applies definitions of strictly smaller numbers (`Program.dnum`, from
 `Program.Acyclic`), so at most as many as the program has definitions. -/

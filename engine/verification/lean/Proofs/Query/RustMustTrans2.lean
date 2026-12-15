@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustMustTrans
 
-/-! Part C10b of goal 5, run 2: **the steps of the loop of `must` that call `compute` keep its
+/-! **The steps of the loop of `must` that call `compute` keep its
 invariant**: a set computed (`LI_ok`), or the places it needs pushed (`LI_err`); and a place that
 the top needs is never under way (`no_wait`: the panic of `push_needs` is impossible). In both the
 potential goes up. -/

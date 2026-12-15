@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustLists1FindAll
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 3, item 2: the loop of `end` of `astep/lists.rs`
+/-! Item 2: the loop of `end` of `astep/lists.rs`
 (lines 512 to 529): over each list of the list place, its first or last element (`endT`) forced on
 its own (`AStep.head`, `AStep.tail`).
 

@@ -3,7 +3,7 @@ public import Proofs.Machine.History
 
 public import Proofs.Query.RustLists2One
 
-/-! Part C8 of goal 5, run 6: **the spans of `keys_of_list`** (`astep/lists.rs`, lines 655 to 672).
+/-! **The spans of `keys_of_list`** (`astep/lists.rs`, lines 655 to 672).
 
 Per element `k`, the span is the pool indices from `starts[k]` to `starts[k+1]` whose choice may
 give values; the loop stops at the first empty span (`full` false).

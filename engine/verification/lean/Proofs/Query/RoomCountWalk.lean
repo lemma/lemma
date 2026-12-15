@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountSup
 public import Proofs.Query.RoomCountPath
 
-/-! Layer 9 of the room (route B), the field `sup` of `PlaceCounts`, its second factor: **the keys
+/-! **The keys
 of the instances a walk of a unit reaches.**
 
 An instance that `AInstanceAt` reaches is at a key made of applications and rows

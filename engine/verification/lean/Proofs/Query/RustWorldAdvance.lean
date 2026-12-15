@@ -1,12 +1,12 @@
 module
 public import Proofs.Query.RustWorldEnsure
 
-/-! Part C9a of goal 5, continued: `World::advance` of `engine/src/core/eval/query/world.rs` (`APost`).
+/-! `World::advance` of `engine/src/core/eval/query/world.rs` (`APost`).
 
 A finished place is done. An undecided place is canonicalized (`canonicalize_spec`), which stops with
 a place on the walk to a root, or decides it. A decided place whose canonical place `c` is another
 place takes the record of `c` when `c` is finished (`materialize_spec`), else asks for `c`; a place
-that is its own canonical place is computed (`ComputeSpec`, part C9b) and finished. -/
+that is its own canonical place is computed (`ComputeSpec`) and finished. -/
 
 @[expose] public section
 
@@ -369,7 +369,7 @@ theorem advM_ge {g : Nat → Nat} (hg : Grows g) (L : Nat) : 2 * L + 1 ≤ advM 
   omega
 
 /-- **`World::advance`** of the place `ρ` of `id`: one move of the demand for it (`APost`). With
-`ComputeSpec` (part C9b) and the premises of `canonicalize_spec`; the rooms are explicit, in the load
+`ComputeSpec` and the premises of `canonicalize_spec`; the rooms are explicit, in the load
 `L` of the world: `advB g gc L` for the load, `|T| + L + 3` for the roots met and `reached + L + 3`
 for the table `reached`. The place waits and the places asked for by it are finished (`ensure`
 gives both). -/

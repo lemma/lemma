@@ -5,7 +5,7 @@ public import Proofs.Query.RustLists1Join
 public import Proofs.Query.RustSearchTotalEw
 public import Proofs.Query.RustSearchMakers
 
-/-! Part C7b of goal 5 (proof plan 2.5), run 5: **`elementwise_spec`**, the whole `elementwise` of
+/-! **`elementwise_spec`**, the whole `elementwise` of
 `astep/lists.rs` (`filter`, `sort`, `sum`, `product`) over the one list `v` of a list place pinned
 to it.
 

@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.StepKeyedElement
 
-/-! Package K2: the instances of the rows of a table that `unique` and `index` read are few: a row
+/-! The instances of the rows of a table that `unique` and `index` read are few: a row
 whose key has a part has the place of its first part among the places that the rule reads, and the
 places of different instances are different; a table has at most one row whose key has no part (two
 such rows conflict). So the cells that make the values of the instances of the rows (`item_outcomes`)

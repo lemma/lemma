@@ -3,7 +3,7 @@ public import Proofs.Query.RustMustForm
 public import Proofs.Apply.Cells
 public import Proofs.Query.RustCanonPath
 
-/-! Part C10b of goal 5, run 2: **`Musts::form_set`**, case by case (RustMustForm.lean). -/
+/-! **`Musts::form_set`**, case by case (RustMustForm.lean). -/
 
 @[expose] public section
 

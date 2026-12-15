@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.RunLoop1
 public import Proofs.Machine.PlacedFrom
 
-/-! Package M (the machine): the loop of `run_total` over the queue, for every place of the request:
+/-! The loop of `run_total` over the queue, for every place of the request:
 from the places of a queue, the run of each and the places that it gives (`placed_from`), until
 every place of the request (`PlacedIn`) has an entry. The reads of the rule of each entry are kept
 beside the memo (`KeptRep`), so that no rule is stepped again. -/

@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsExprFun
 
-/-! Package S3: an id of the heap stands for one value, thunk, instance, frame, path, subject,
+/-! An id of the heap stands for one value, thunk, instance, frame, path, subject,
 source and outcome. -/
 
 @[expose] public section

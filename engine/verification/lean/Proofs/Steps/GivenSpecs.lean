@@ -6,7 +6,7 @@ public import Proofs.Steps.ListsExprFun
 public import Proofs.Steps.ListsSrcFun
 public import Proofs.Heap.Draft
 
-/-! Package S2 (continuation): what the proofs of the `given` family take from other packages.
+/-! What the proofs of the `given` family take from other packages.
 
 Each proposition here is a statement about a function of the Rust that another package proves (or
 that this package proves in its own files); a theorem of this package that needs one takes it as a
@@ -27,7 +27,7 @@ namespace Lemma.Link
 open Lemma.Ir
 
 /-- `raise` of a requirement in a frame: the violation `Ctx.raise`, with at most three new cells (the
-subject, the source and the violation). (Package S1.) -/
+subject, the source and the violation). -/
 def GvRaise : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (frame : Usize) (Φ : Frame)
     (r : eval.heap.Requirement) (q : Requirement),
@@ -60,7 +60,7 @@ def GvGives (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     WfHeap ctx.program.exprs.nodes.val heap' ∧
     OptOutcomeRep ctx.program.exprs.nodes.val heap' r l
 
-/-- `range_out`: a range of two values, at most one new cell. (Package S3, `Pure.rangeOut` with the
+/-- `range_out`: a range of two values, at most one new cell. (`Pure.rangeOut` with the
 growth.) -/
 def GvRangeOut : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (vs : Slice Usize) (xs : List Value),
@@ -69,7 +69,7 @@ def GvRangeOut : Prop :=
     GvGives ctx heap (eval.lists.range_out heap vs) (Ir.rangeOut xs) 1
 
 /-- `supplied_out`: a supplied amount from the values of the sizes of its units, like `Pure.unitOut`,
-at most eight new cells. (Package S1.) -/
+at most eight new cells. -/
 def GvSuppliedOut : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (frame : Usize) (Φ : Frame)
     (n : math.rationals.Rational) (nq : ℚ) (exps : Slice I64) (dim : Slice (Usize × I64))
@@ -83,7 +83,7 @@ def GvSuppliedOut : Prop :=
       GvGives ctx heap (eval.units.supplied_out ctx heap frame n exps dim vs)
         (Ir.suppliedOut c Φ names nq es d xs) 8
 
-/-- `size_places`: the places of the sizes, at most one new cell for each name. (Package S1,
+/-- `size_places`: the places of the sizes, at most one new cell for each name. (
 `Pure.sizePlaces` with the growth.) -/
 def GvSizePlaces : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
@@ -102,11 +102,11 @@ def GvSizePlaces : Prop :=
         List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap') r.val
           (Ir.sizePlaces nl os')
 
-/-- A number of a request that is valid fits (`rationals::fits`). (Package MA.) -/
+/-- A number of a request that is valid fits (`rationals::fits`). -/
 def GvFits : Prop :=
   ∀ r : math.rationals.Rational, Rational.Valid r → math.rationals.fits r = .ok true
 
-/-- The size of a ratio unit (`ratio_unit_size`). (Package MA.) -/
+/-- The size of a ratio unit (`ratio_unit_size`). -/
 def GvRatioUnitSize : Prop :=
   ∀ u : eval.request.RatioUnit, ∃ r, eval.request.ratio_unit_size u = .ok r ∧ Rational.Valid r ∧
     Rational.toQ r = (ratioUnitIr u).size
@@ -196,7 +196,7 @@ def GvPathSegments : Prop :=
     WfHeap nodes heap → PathRep heap q.val k →
     eval.cells.path_segments heap q ⦃ r => List.Forall₂ SegRep r.val k ⦄
 
-/-- `copy_ty` copies a type. (Package S2, `copies.rs`.) -/
+/-- `copy_ty` copies a type. See `copies.rs`. -/
 def GvCopyTy : Prop := ∀ t : ir.syntax.Ty, eval.copies.copy_ty t = .ok t
 
 /-- The heap has room for a step: the cells that the rule of a place adds are fewer than the room

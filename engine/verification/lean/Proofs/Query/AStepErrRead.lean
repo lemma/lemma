@@ -2,7 +2,7 @@ module
 
 public import Proofs.QueryOutcomeReach
 
-/-! Part EP of goal 5, run 1: **the read that an error of a rule of `abstract_step` reports**.
+/-! **The read that an error of a rule of `abstract_step` reports**.
 
 Every rule of `abstract_step` (`astep.rs`, `astep/lists.rs`) reports, on `Err(q)`, a place that has
 no set given. The demand proof of the error (`astepErr_demanded`, part OE) needs more than

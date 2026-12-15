@@ -4,7 +4,7 @@ public import Proofs.Query.RustCloseGivenL
 public import Proofs.Query.RustCloseVisitLoop
 public import Proofs.Query.RoomLedgerEntryOrigin
 
-/-! Route B, layer 6 (rd-run-20): **the loop of `Machine::visit` over the reads of a record, in the
+/-! **The loop of `Machine::visit` over the reads of a record, in the
 ledger** (`visit_loop_specL`): `follows` (`follows_specL`) and `route` (`route_specL`) of each read;
 no room on the world, the keys `route` interns covered (`RouteCover`). -/
 

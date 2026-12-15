@@ -2,7 +2,7 @@ module
 public import Proofs.QueryOutcomeFrameOwnBelow
 public import Proofs.QueryOutcomeChainPin
 
-/-! Part OE of goal 5, run 27, step (3): **the check of a place with owners** (`OutcomeSib.relCheck`)
+/-! Step (3): **the check of a place with owners** (`OutcomeSib.relCheck`)
 and its transfer, toward `ChainSibling`.
 
 For a place `κ`, a base check `B` (a `FrameHold.Check` that the world keeps, such as `madeXC`) and a
@@ -198,7 +198,7 @@ def OwnOK (Rk : Place → Instance → Option Nat → Prop) (κ : Place) (i : In
   Rk κ i o ∨ HeldOwn w A Src κ i o
 
 /-- **The check of `κ`** with the base check `B` and the rank part `Rk`; the makers of the
-applications (`MakerOf`) are those of the world `wm` (run 28: in the widening world, the makers of
+applications (`MakerOf`) are those of the world `wm` (in the widening world, the makers of
 the accepting world, for the binders of the entry frames of the accepting world). -/
 def relCheck (wm : World) (B : FrameHold.Check) (Rk : Place → Instance → Option Nat → Prop)
     (κ : Place) : FrameOwn.Check :=

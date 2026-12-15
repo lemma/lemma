@@ -3,7 +3,7 @@ public import Proofs.Primitives.Apply
 public import Proofs.Steps.PureHas
 public import Proofs.F1.Operands
 
-/-! Package F1: `primitives::apply` for operands whose dimensions have at most `nameLimit`
+/-! `primitives::apply` for operands whose dimensions have at most `nameLimit`
 measures (`Proofs.primitives_apply` takes `2^31`), on a machine word that holds `2 * nameLimit`. -/
 
 @[expose] public section

@@ -2,7 +2,7 @@ module
 public import Proofs.Apply.Rule
 public import Proofs.Steps.GrowS1
 
-/-! sl-run-13: the cells the rule of `apply` adds, relative to the objects it interns
+/-! The cells the rule of `apply` adds, relative to the objects it interns
 (`StepRefinesGrow.apply`): the paths of the frame's instance with the application and with each
 of the positions of the frame, the pending thunk of each argument, the instance and its value
 (`GrowObjs.apply`), and no other cell. -/

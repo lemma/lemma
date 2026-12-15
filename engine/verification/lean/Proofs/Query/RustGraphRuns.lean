@@ -1,7 +1,7 @@
 module
 public import Specification.Link.QueryReps
 
-/-! Part C5 of goal 5, the semantics of a key graph builder (`engine/src/core/eval/query/graph.rs`,
+/-! The semantics of a key graph builder (`engine/src/core/eval/query/graph.rs`,
 `GraphBuilder`): the keys that the graph of a builder spells from a node that is not of a suffix
 are exactly those that what it has been given spells (`builderRep_from`, `builderRep_spells`). The
 nodes of suffixes of chains each have exactly one edge out, to a lower node, and are no end

@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustCloseNeeded
 public import Proofs.Query.RustCloseWork
 
-/-! Part C10a of goal 5, run 3: **the last loop of `Machine::globals`**: each place followed of the
+/-! **The last loop of `Machine::globals`**: each place followed of the
 global reads is met in the class node of its innermost root (node 0 for the empty root). The world
 is kept; the closure grows by class nodes (no entry) and meets only (`GMeet`). -/
 

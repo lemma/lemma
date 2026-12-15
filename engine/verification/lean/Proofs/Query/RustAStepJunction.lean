@@ -5,7 +5,7 @@ public import Proofs.Query.RustLists1Comp
 public import Proofs.Query.RustSearchDistinct
 public import Proofs.Query.RustLists1ErrRead
 
-/-! Part C7c of goal 5: **`abstract_step` at `and` and `or`**: the places of the operands, each once
+/-! **`abstract_step` at `and` and `or`**: the places of the operands, each once
 (`distinct`), then `junction` with no list from an empty `Gathered` (`andOr_junction_spec`).
 
 The place it reports is read by a step of `and`/`or` after places given that may not decide

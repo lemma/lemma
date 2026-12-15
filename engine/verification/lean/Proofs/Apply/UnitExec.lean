@@ -3,7 +3,7 @@ public import Proofs.Apply.UnitLoops
 public import Proofs.Apply.UnitCells
 public import Proofs.Apply.SizeRule
 
-/-! Package R4: what `step_unit` does, after the loop that reads the factors and the places of the
+/-! What `step_unit` does, after the loop that reads the factors and the places of the
 instances. -/
 
 @[expose] public section

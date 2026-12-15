@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenReadsRatio
 public import Proofs.Steps.KeyedBasics
 
-/-! Package F2-C3: `reads_leaf`, the reading of a supplied value that is no range and no list. -/
+/-! `reads_leaf`, the reading of a supplied value that is no range and no list. -/
 
 @[expose] public section
 

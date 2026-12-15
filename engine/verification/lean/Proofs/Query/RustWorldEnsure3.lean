@@ -3,7 +3,7 @@ public import Proofs.Query.RustWorldEnsure2
 public import Proofs.Query.RustKids
 public import Proofs.Query.RustWorldGlobalWalk
 
-/-! Part C9a of goal 5, continued: the invariant of the loop of `World::ensure` and what each turn
+/-! The invariant of the loop of `World::ensure` and what each turn
 keeps of it.
 
 The ghost data: the places `ps` and the roots met `T` of the model, `aw` (for each place waiting
@@ -113,11 +113,11 @@ def ensN (n : Nat) : Nat := (n + 1) * n + n
 
 /-- The room of the loop of `ensure` at a state (world, heap, stack, places, roots met, turns that
 grew the world): a parameter of the invariant. The load-relative form is `loadRm`; the ledger form
-(route B) is in RoomLedgerEnsure. -/
+is in RoomLedgerEnsure. -/
 abbrev ERoom : Type :=
   eval.query.world.World → eval.heap.Heap → List Usize → List Place → List Key → Nat → Prop
 
-/-- **Transitional** (load-relative; route B form: the ledger room of RoomLedgerEnsure). The load,
+/-- **Load-relative bound.** The load,
 the stack, the roots met and the table `reached` within `(ensH gc)^[e] Q0`. -/
 def loadRm (gc : Nat → Nat) (Q0 : Nat) : ERoom := fun W heap st ps T e =>
   load W heap ps + st.length + T.length + W.reached.entries.val.length ≤ (ensH gc)^[e] Q0
@@ -643,7 +643,7 @@ theorem turn_ok (hAskP : ∀ T T' σ, T <+: T' → Ask T σ → Ask T' σ)
     exact ⟨ρ', j, placeRep_mono (nodesMono_refl nodes) hext h1, getElem?_of_prefix hps h2,
       above_pop kf hfy h3⟩
 
-/-- **Transitional** (load-relative; route B form: the ledger room of RoomLedgerEnsure). The room
+/-- **Load-relative bound.** The room
 `loadRm` after a turn at a finished top. -/
 theorem turn_fin_load {gc : Nat → Nat} {Q0 : Nat} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {st : List Usize} {t : Usize} {ps : List Place} {T : List Key}
@@ -657,7 +657,7 @@ theorem turn_fin_load {gc : Nat → Nat} {Q0 : Nat} {W : eval.query.world.World}
   simp only at this ⊢
   omega
 
-/-- **Transitional** (load-relative; route B form: the ledger room of RoomLedgerEnsure). The room
+/-- **Load-relative bound.** The room
 `loadRm` after a turn whose `advance` finished the top. -/
 theorem turn_ok_load {gc : Nat → Nat} {Q0 : Nat} (hgc : Monotone gc) {W : eval.query.world.World}
     {heap : eval.heap.Heap} {st : List Usize} {t : Usize} {ps : List Place} {T : List Key}

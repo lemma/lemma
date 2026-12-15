@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryFiniteReadsStep
 
-/-! Part Fin (b) of the finite world, the rules that read a list: a list operator reads its list and
+/-! The rules that read a list: a list operator reads its list and
 its body at the elements of a list its list may have, at positions up to its length; `find` also
 forces the element found; `first` and `last` force an element; `unique` and `index` force every
 element and read the members of the key of the instance it may be. -/

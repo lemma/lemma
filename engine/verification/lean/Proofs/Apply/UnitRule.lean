@@ -6,7 +6,7 @@ public import Proofs.Steps.PureOutcomesR
 public import Proofs.Steps.GivenAmountBase
 public import Proofs.F1.Dims
 
-/-! Package R4: the rule of `unit` (`StepRefines.unitSize`, the unit half). -/
+/-! The rule of `unit` (`StepRefines.unitSize`, the unit half). -/
 
 @[expose] public section
 

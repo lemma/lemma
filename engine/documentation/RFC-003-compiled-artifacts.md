@@ -1,6 +1,6 @@
 # RFC-003. Compiled artifacts and execution plans
 
-**Implemented in the [runtime](runtime.md).** The compiler produces a portable artifact. A runtime can load it without the compiler or source files, check it once, then evaluate independent requests. The runtime keeps the Core IR unchanged. See the [roadmap](ROADMAP.md) for priorities.
+The compiler produces a portable artifact. The [runtime](runtime.md) can load it without the compiler or source files, check it once, then evaluate independent requests. The runtime keeps the Core IR unchanged.
 
 ## 1. Core contract
 
@@ -47,7 +47,7 @@ The current representation assumes a 64-bit platform. Assess other targets, incl
 - Omit a required income and check the `present` source and requested key. Check that supplying it on the next request gives the expected value.
 - Run the [history tests](ROADMAP.md#history-conformance-tests) after loading without source files. Reuse one plan for different requested rules and data. Verify independent periods and caller-visible row paths. Repeat the missing eligibility and July payment cases to check that loading preserves the missing key and the payment’s period across row renumbering.
 - Replay the [temporal conformance tests](ROADMAP.md#temporal-conformance-tests) after loading. Check version choices, independent local `now` inputs across pins and rows, and equivalent fixed-offset spellings.
-- Repeat the [row isolation tests](ROADMAP.md#frontend-composition-milestone) after loading without source files. Check that missing inputs and violation subjects identify the correct row and nested member.
+- Repeat the [row isolation tests](ROADMAP.md#composition-conformance-tests) after loading without source files. Check that missing inputs and violation subjects identify the correct row and nested member.
 - Reject unsupported versions, malformed references, invalid evidence and limits above host policy. Check that failed intake never reaches evaluation.
 
 ## 6. Artifact format

@@ -4,7 +4,7 @@ public import Proofs.QueryOutcomeProgressTyped
 public import Proofs.QueryOutcomeProgressScope
 public import Proofs.RankOcc
 
-/-! Part OE of goal 5, run 16: **`CondTyped` holds** (`condTyped`), so `TypedPrefix` holds with no
+/-! **`CondTyped` holds** (`condTyped`), so `TypedPrefix` holds with no
 premise (`typedPrefix`) and `ReachedThrough` follows from typed progress and the world depth
 (`reachedThrough_of_progress`).
 

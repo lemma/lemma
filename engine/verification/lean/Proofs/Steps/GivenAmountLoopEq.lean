@@ -1,6 +1,6 @@
 module
 public import Proofs.Steps.GivenAmountTail
-/-! Package F2-C2: `loop`, one step at a time, and the body of the loop over the factors of an
+/-! `loop`, one step at a time, and the body of the loop over the factors of an
 amount. -/
 
 @[expose] public section

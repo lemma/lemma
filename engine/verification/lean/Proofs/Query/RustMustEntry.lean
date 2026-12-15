@@ -4,10 +4,10 @@ public import Proofs.Query.RustMustMainL
 public import Proofs.Query.RustMustRun
 public import Proofs.Query.RoomLedgerEnsureAt
 
-/-! Part C10b of goal 5, run 2: **`must` of the machine at the place of an entry of an answer**. The
+/-! **`must` of the machine at the place of an entry of an answer**. The
 premises of the loop (`MPrem`) for the run of `must` of the entry `e`: the stack holds places that
 `AskedMust` reaches, the order is `μ`, the places are those of `MDc` (`mprem_must`); `ensure` is
-`ensure_askedM_L` (the ledger, rd-run-20), and a place asked for and its canonical place have one
+`ensure_askedM_L` (the ledger), and a place asked for and its canonical place have one
 set (`mustM_done`). Then the keys that `must` returns are exactly those of `Must` at the place
 (`must_entry_spec`, `must_specL`). Left for C11: `hlen` (the parts and branches of the expressions
 of the canonical places of the run are at most `K`), the premises of `ensure_askedM_L`, the world
@@ -40,7 +40,7 @@ theorem askedM_prefix {w : World} {T T' : List Key} (hp : T <+: T') {π₀ σ : 
   let ⟨ρ, h1, h2⟩ := h
   ⟨ρ, askedMust_prefix hp h1, asked_prefix hp h2⟩
 
-/-- **The canonical places of the run of `must` of the entry `e`** (rd-run-23): the places of `MD`
+/-- **The canonical places of the run of `must` of the entry `e`**: the places of `MD`
 that are the canonical place of a place `AskedMust` reaches in a table of the run. The stack of
 `must` holds exactly such places (`mprem_must`). -/
 noncomputable def MDc (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
@@ -48,7 +48,7 @@ noncomputable def MDc (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
   (MD hS hT he).filter fun π => ∃ T σ, MRun c A L e T ∧ AskedMust (c.accepting A L) T e.place σ ∧
     Done (c.accepting A L) T σ π
 
-/-- **The places of the stack of `must` under the tables of one run** (rd-run-27, the form of LC's
+/-- **The places of the stack of `must` under the tables of one run** (the form of LC's
 `MDcT`): those of `MDc` whose table is a prefix of `Tf`. The Rust runs one order, so its stack
 holds the places of its own run only: at a state with the table `T`, the places of `MDcR T`. -/
 noncomputable def MDcR (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)

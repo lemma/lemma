@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearchErrRead
 public import Proofs.Query.RustLists1BodySpec
 
-/-! Part EP of goal 5, run 3: **the error reads of the list operators** (`astep/lists.rs`), as
+/-! **The error reads of the list operators** (`astep/lists.rs`), as
 `AStepErrPost` (part OE).
 
 Each place a rule of a list operator reports (the error, and the places added to `more`) is read by

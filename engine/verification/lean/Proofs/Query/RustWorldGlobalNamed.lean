@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldGlobalUnits
 public import Proofs.Query.RustWorldGlobalReads
 
-/-! Part C9d of goal 5, toward the completeness of `World::global_reads_of`: a unit that a value of
+/-! Toward the completeness of `World::global_reads_of`: a unit that a value of
 the shape of a member names is one of `nameable_units`, and `NUGate` holds (`named_units`). A value
 of a shape of amounts names what an amount of its dimension names (`names_amount`), and the
 dimension of such an amount is in the integer span of the dimensions of the measures of the units

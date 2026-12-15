@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsCells
 
-/-! Package S3: reading the memo (`get`), and the places of a rule (`places_of`, `element_places`). -/
+/-! Reading the memo (`get`), and the places of a rule (`places_of`, `element_places`). -/
 
 @[expose] public section
 

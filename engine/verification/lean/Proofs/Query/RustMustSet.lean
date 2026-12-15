@@ -4,7 +4,7 @@ public import Proofs.Query.RustWorldGlobalDet
 public import Proofs.Heap.Mono
 public import Proofs.Heap.Parts
 
-/-! Part C10b of goal 5, run 1: **the sets of keys of `must`** (`machine.rs`, `KeySet`, `meet`).
+/-! **The sets of keys of `must`** (`machine.rs`, `KeySet`, `meet`).
 
 A `KeySet` stands for a set of keys (`KSet`): every key, or the keys of its path ids, each a path
 id of the heap. `KeySet::none` is the empty set, `copy` the same set, `union` the union, and `inter`

@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldGlobalMerge
 public import Proofs.Steps.GivenCtxAgree
 
-/-! Part C9d of goal 5: the instances at an application of an instance reached by a walk of
+/-! The instances at an application of an instance reached by a walk of
 `world.rs` (`app_children`, `AInstanceAt.app`). -/
 
 @[expose] public section

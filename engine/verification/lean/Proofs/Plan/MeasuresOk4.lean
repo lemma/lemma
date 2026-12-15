@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.MeasuresOk3
 
-/-! Package PM-D: the breadth-first search of `linked` (`engine/src/core/plan/measures.rs`). -/
+/-! The breadth-first search of `linked` (`engine/src/core/plan/measures.rs`). -/
 
 @[expose] public section
 

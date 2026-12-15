@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryOutcomeFrameOwnOut
 
-/-! Part OE of goal 5, run 27, step (1): **`FrameOwn.step_hold`**, the 54 rules of `Step` once, for the
+/-! Step (1): **`FrameOwn.step_hold`**, the 54 rules of `Step` once, for the
 check with owners (`QueryOutcomeFrameOwn`). As `FrameHold.step_hold`, with `own` asked of the owner
 pairs of the members that a name, a projection and a keyed operation read (`hname`, `hproj`, `hkey`),
 and the reads concluded for the places the outcome flows from (`Place.Flows`). -/

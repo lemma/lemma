@@ -4,7 +4,7 @@ public import Proofs.Query.RustCloseCoverL
 public import Proofs.Query.RustCloseVisitFullL
 public import Proofs.Query.RustCloseWorkFresh
 
-/-! Route B, layer 6 (rd-run-20): **the loop of `close` in the ledger** (`close_loop_specL`). The
+/-! **The loop of `close` in the ledger** (`close_loop_specL`). The
 state of the loop is `CloseInvL`: `CloseInv` with the world of the run in the ledger. The rooms of the
 vectors of the machine at each visit are the premise `VRoomL` on the states of the loop (no room on
 the world: the ledger bounds it); the keys interned by a visit are covered by `PlaceCover` of the
@@ -28,8 +28,8 @@ variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {w 
 /-- **The rooms of `visit_specL`** at a state of the loop, for the place `π` visited, with the
 machine `M` before the pair is taken off its work list: the vectors of the machine; at an open
 `given`, those of `Machine::globals` for the `Globals` that `global_reads` returns (at most `Sw`
-edges and `Dc` places of the program `P`, the annotations `A` and the rows `N`; rd-run-25, after
-lc-run-21's finding that no state has them for every `Globals` that stands for keys). -/
+edges and `Dc` places of the program `P`, the annotations `A` and the rows `N`; after
+finding that no state has them for every `Globals` that stands for keys). -/
 def VRoomL (P : Program) (A : Annotations) (N : Nat) (w : World) (M : eval.query.machine.Machine)
     (a : AClosed) (π : Place) (reads : Nat → Prop) : Prop :=
   ∃ nR : Nat, reads nR ∧
@@ -82,10 +82,10 @@ structure CloseInvL (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.conte
   todo : ∀ n σ, n < a.nodes → σ ∈ a.places n →
     (∃ x ∈ M.work.val, x.1.val = n ∧ ps[x.2.val]? = some σ) ∨ Visited w kind T a n σ
   givens : ∀ g ∈ a.givens, ∃ n σ, n < a.nodes ∧ σ ∈ a.places n ∧ g ∈ givenAt w a n σ
-  /-- The work list has no duplicates (rd-run-27, LC's `WorkNodup`): `meet` pushes a pair only
+  /-- The work list has no duplicates (`WorkNodup`): `meet` pushes a pair only
   when it adds the place to the node (`workMet_fresh`). -/
   wnd : M.work.val.Nodup
-  /-- One `given` per visited pair (rd-run-27, LC's `GivensOne` with `givens`): `visit_given` runs
+  /-- One `given` per visited pair (`GivensOne` with `givens`): `visit_given` runs
   once per pair taken from the work list. -/
   gone : (a.givens.map fun g => (g.node, g.place)).Nodup
   /-- The pair of a `given` is not on the work list: it was taken from it. -/

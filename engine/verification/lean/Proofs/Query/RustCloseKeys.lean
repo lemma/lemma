@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustCanonPath
 
-/-! Route B, layer 6 (rd-run-20): **the keys a function of `close` interns** (`NewKeysIn`): every
+/-! **The keys a function of `close` interns** (`NewKeysIn`): every
 new cell of the heap is the cell of a key of a set `X`. `NewPrefixes` is the case of the prefixes of
 one key. A well formed heap grown this way is grown by distinct new keys of `X`, one a cell
 (`newKeysIn_count`), so the ledger counts them as objects of the universe when `X` is covered. -/

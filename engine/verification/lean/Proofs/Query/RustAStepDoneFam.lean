@@ -5,7 +5,7 @@ public import Proofs.Query.RustAStepDone
 public import Proofs.Query.RustAStepJunction
 public import Proofs.Query.RustAStepFold
 
-/-! sl-run-8, determinism of `abstract_step` per family: `Err` exactly when the Lean model of the
+/-! Determinism of `abstract_step` per family: `Err` exactly when the Lean model of the
 error of the rule holds (`AStepDet`), over the sets of the places given. -/
 
 @[expose] public section

@@ -3,7 +3,7 @@ public import Proofs.Query.GlobalTrace
 public import Proofs.Query.RoomLedgerWalkGlobBound
 public import Proofs.Query.RustWorldGlobalTour
 
-/-! The room of the walks, route B, layer 5 (rw-run-4, jobs 1 and 2): **`World::global_walk` in the
+/-! **`World::global_walk` in the
 ledger** (`global_walk_L`, the port of `global_walk_spec`).
 
 The invariant (`TourInvL`) is `TourInv` with the world ledger for the bound of the size, and two

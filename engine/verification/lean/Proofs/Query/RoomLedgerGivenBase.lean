@@ -90,9 +90,9 @@ theorem make_frame_new (hwe : WfExprs nodes) {heap : eval.heap.Heap} {i : Usize}
   obtain ⟨rfl, rfl⟩ := e1
   exact ⟨_, _, by rw [e3, e2], hst, hfr, newObjs_one hw'' hst.1 hcase hfr⟩
 
-/-! ## The walk of a unit, a premise of layer 5 -/
+/-! ## The walk of a unit, a walk premise -/
 
-/-- **Premise (layer 5): the walk of a unit in the ledger** (`wild`). From a world with its ledger
+/-- **Premise: the walk of a unit in the ledger** (`wild`). From a world with its ledger
 and a key `R` of `Wu` (the keys of units named by supplied values) with no position `0`, `walk`
 gives the states at the keys that match `R` and the lists of rows read on the way (as
 `walk_spec`'s `WalkOut`), or a place on the way that is not finished; the heap stays small and the

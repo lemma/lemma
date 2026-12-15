@@ -4,7 +4,7 @@ public import Proofs.Query.RustWorldGlobalRows
 public import Proofs.Query.RustWorldGlobalApp
 public import Proofs.Steps.GivenContext
 
-/-! Part C9c of goal 5, run 2: **`member_elements`** (`world.rs`, `ElemFromE.member`) against
+/-! **`member_elements`** (`world.rs`, `ElemFromE.member`) against
 `memberSrc` (QueryRecord.lean): at `project e l ..`, for every instance that the set of outcomes of
 the operand place `⟨π.frame, e⟩` holds, in order, the place of its member `l` (`memberPlace?`), when
 its definition has the member; when that place is read (`rd`), it is recalled and the elements and

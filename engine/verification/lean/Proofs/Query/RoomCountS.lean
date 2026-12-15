@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomLedger
 
-/-! Layer 9 of the room (route B), the room of the measure: the planner's acceptance
+/-! The room of the measure: the planner's acceptance
 (`Program.queryRoom ≤ roomCap`, in bytes) bounds the static bound `S` of the ledger
 (`RoomLedger.S`) far below `Usize.max`.
 
@@ -29,7 +29,7 @@ section Static
 
 variable (P : Program) (A : Annotations) (N : Nat)
 
-/-- The ledger's heap is the planner's: `Hcells = H0 + Hq` (rp-run-1). -/
+/-- The ledger's heap is the planner's: `Hcells = H0 + Hq`. -/
 theorem Hcells_eq : Hcells P A N = H0 P A N + Hq P A N := by
   unfold Hcells routeRoom Bren Kq Hq
   ring

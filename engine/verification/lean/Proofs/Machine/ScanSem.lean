@@ -5,7 +5,7 @@ public import Proofs.Machine.Found
 public import Proofs.Steps.ListsHeapFun
 public import Proofs.Steps.ListsExprFun
 
-/-! Package M3 (the sweep scan): the ids that a value of the heap reaches through the ready
+/-! The ids that a value of the heap reaches through the ready
 elements of its lists (`ReadyReach`), and how they stand for `Inside` of the Lean. -/
 
 @[expose] public section

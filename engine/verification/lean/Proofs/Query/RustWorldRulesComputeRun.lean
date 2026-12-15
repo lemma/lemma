@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldRulesComputeOk
 public import Proofs.Query.RustWorldGlobalRowsSmall
 
-/-! Part C9b of goal 5, run 16: **`World::compute`** (world.rs) as a chain of its parts (`compute_R`):
+/-! **`World::compute`** (world.rs) as a chain of its parts (`compute_R`):
 `astep`, the reads of the abstract step (`compute_loop`), `given_rules`, `element_rules`,
 `pick_rules`, `body_rules`, `key_rules`, `elements`, and the family of a `Top` record
 (`rows_given`, `id`). Each part's post is stated at the map of the world it leaves; the places each

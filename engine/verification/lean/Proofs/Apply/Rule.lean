@@ -3,7 +3,7 @@ public import Proofs.Apply.Cells
 public import Proofs.Apply.Depth
 public import Proofs.F1.Kit
 
-/-! Package R4: the rule of `apply` (`StepRefines.apply`). -/
+/-! The rule of `apply` (`StepRefines.apply`). -/
 
 @[expose] public section
 

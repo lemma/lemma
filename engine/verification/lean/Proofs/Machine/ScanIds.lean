@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.Has
 public import Proofs.Machine.IdStacks
 
-/-! Package M3 (the sweep scan): reads of vectors. -/
+/-! Reads of vectors. -/
 
 @[expose] public section
 

@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesOp4
 
-/-! Package PT-T: `add_type` of `op_type`. -/
+/-! `add_type` of `op_type`. -/
 
 @[expose] public section
 

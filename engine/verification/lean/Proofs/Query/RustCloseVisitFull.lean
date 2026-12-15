@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustCloseVisit
 public import Proofs.Query.RustCloseVisitGlobal
 
-/-! Part C10a of goal 5, run 6: **`Machine::visit`, both branches** (`visit_specL`).
+/-! **`Machine::visit`, both branches** (`visit_specL`).
 
 The visited place `π` of the id `c`, met in the node `node`, is the canonical place of a place `ρ`
 asked for in the run of the entry `π₀` (`Asked`, `Done`); it is finished (met by `route`) or asked

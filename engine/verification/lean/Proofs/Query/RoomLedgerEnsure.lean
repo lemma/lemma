@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomLedgerPush
 public import Proofs.Query.RustWorldEnsure7
 
-/-! The room of `World::ensure`, route B, layer 3 (rd-run-8): the loop of `ensure` in the ledger form.
+/-! The room of `World::ensure`: the loop of `ensure` in the ledger form.
 The room of the invariant `EInv` is the ledger of the world (`ledgerRm`: `LedgerInv`, `DecCover` and `FamInv`;
 with `EInv.rep` it is `WorldLedger`). A turn takes the static count of the universes (`UnivFits`) and
 `4 * S + 2 ≤ Usize.max`, and gives the ledger back: `advance_ledger_spec` for the step, then
@@ -25,7 +25,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
 def Above (st : List Usize) (a j : Nat) : Prop :=
   ∃ u v : Usize, u.val = a ∧ v.val = j ∧ List.Sublist [u, v] st
 
-/-- **The order of `ensure` for the ghost** (rd-run-16, fact 2 of rd-run-15): every ghost place of a
+/-- **The order of `ensure` for the ghost**: every ghost place of a
 waiting entry of the stack that is not finished is finished or above it on the stack (the place a
 rule error of the entry stopped at was pushed above it, and stays above it until `advance`
 finishes it; `EInv.askTop` for the places asked). -/

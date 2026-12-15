@@ -2,7 +2,7 @@ module
 public import Proofs.QueryDemandRunLoop
 public import Proofs.Bound
 
-/-! The room of the query (proof plan G14, part B7), the counting: the canonical places that `query`
+/-! The room of the query, the counting: the canonical places that `query`
 and `must` compute are at most `Program.bound` when they are covered by the places that the bound
 counts.
 

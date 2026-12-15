@@ -6,7 +6,7 @@ public import Proofs.QueryRenameWorld
 public import Proofs.QueryDemandCanon
 public import Proofs.Query.RustCloseVisitGlobal
 
-/-! Part DK of goal 5, run 1: **the tables of the places asked for are distinct** (`tab_of_clean`,
+/-! **The tables of the places asked for are distinct** (`tab_of_clean`,
 `tab_entry`), the premise `hTab` of `close_closedL` (`RustCloseClosed.lean`).
 
 The check is the clean values of theorem 9 (`ListKeysProof.CleanV`: every keyed table has distinct

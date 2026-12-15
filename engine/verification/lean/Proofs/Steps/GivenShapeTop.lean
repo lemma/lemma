@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenShapeElem
 
-/-! Package F2-B: `shape_top` decides `Shape` for the type of the member. -/
+/-! `shape_top` decides `Shape` for the type of the member. -/
 
 @[expose] public section
 

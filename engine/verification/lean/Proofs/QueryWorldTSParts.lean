@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryWorldTSBase
 
-/-! Part TS of the finite world (`sim_plan.md` section F): the places that a rule reads and that are
+/-! The places that a rule reads and that are
 parts of its expression, members of instances, elements of lists and the places of thunks are well
 typed, and what forcing a thunk gives. -/
 

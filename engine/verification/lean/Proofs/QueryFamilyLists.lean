@@ -4,10 +4,10 @@ public import Proofs.TypeSound.F_Iter
 public import Proofs.PrimitiveSound
 public import Proofs.QuerySimStepList2
 
-/-! L2d, part 3a (design q5, revision 3, L.2 rows 6 and 7, L.3): the lists that a place may have.
+/-! The lists that a place may have.
 
 - `elemExpr_noList`: a place of an expression whose types are those of an element has no list.
-- `rowsGiven_lists`: a `given` whose lists are concrete (`RowsGiven`, design L.3) has only the lists
+- `rowsGiven_lists`: a `given` whose lists are concrete (`RowsGiven`) has only the lists
   of rows it makes itself (`GivenRows`).
 - `fam_pending` (row 6): a pending element of a list of a `Top` place is an element of the place by
   a rule that reads no list of the place (`ElemStep`: `pass`, `member`, `fallback`). -/
@@ -178,7 +178,7 @@ theorem readsSup_ready {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat
 
 /-! ## `given`s whose lists are concrete -/
 
-/-- A `given` whose lists are concrete (design L.3, `World.RowsRead`, `LeafW`): of a list of
+/-- A `given` whose lists are concrete (`World.RowsRead`, `LeafW`): of a list of
 instances or rows, that no argument binds, whose rows the request gives or that has no
 fallback. -/
 def RowsGiven (w : World) (ρ : Place) : Prop :=

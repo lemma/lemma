@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.PureIntern
 
-/-! Package S1: `junction` of `engine/src/core/eval/outcomes.rs` against `Ir.junction`. The cells that it
+/-! `junction` of `engine/src/core/eval/outcomes.rs` against `Ir.junction`. The cells that it
 adds need room in the heap (`S1Room`). -/
 
 @[expose] public section

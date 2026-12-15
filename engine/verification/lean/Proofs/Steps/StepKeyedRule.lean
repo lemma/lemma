@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.StepKeyedLoop
 public import Proofs.ListKeys
 
-/-! Package K2: the rule of `unique` and `index` (`step_keyed`) against the scan of its operand
+/-! The rule of `unique` and `index` (`step_keyed`) against the scan of its operand
 (`ruleScan`), and `Step` of `Specification/Ir/Steps.lean` against the scan. -/
 
 @[expose] public section

@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.Claimed
 
-/-! Package M (the machine): the first loop of `run`, from the roots. -/
+/-! The first loop of `run`, from the roots. -/
 
 @[expose] public section
 

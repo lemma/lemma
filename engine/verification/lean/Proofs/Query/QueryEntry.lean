@@ -11,15 +11,14 @@ public import Proofs.Query.RustGraphKnownTW
 public import Proofs.Machine.Reps
 public import Proofs.Query.RoomLedgerStart
 
-/-! Part C11 of goal 5: **`eval::query` at the place of an entry of an answer of `total`**
+/-! **`eval::query` at the place of an entry of an answer of `total`**
 (`query_entry_spec`): `Memo::index_of` finds the entry, `depth_limit` is the bound of the program,
 `World::new` is the world of `query`, `close` of the kind `Pending` gives the closure of `Needed`
 (`close_entry`, `needed_graph_closed`, `closed_needed`), and `close` of the kind `Reaches` on the
-world after it gives the closure of `Known` (`close_entry`, `known_graph_closed`), in the ledger
-(rd-run-20).
+world after it gives the closure of `Known` (`close_entry`, `known_graph_closed`), in the ledger.
 Both graphs derive suffix and first-edge room from the terminal machine and intake. Known also
 charges the distinct supplied paths and walked members. The ledger holds at
-the new world on the heap after `total`, the base heap of the ledger (`lg_new`, rd-run-21).
+the new world on the heap after `total`, the base heap of the ledger (`lg_new`).
 Both closures derive their loop counts from their current states (`closeCountsL_query`). -/
 
 @[expose] public section

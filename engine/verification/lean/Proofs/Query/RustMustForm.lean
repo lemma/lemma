@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustMustProjectSet
 
-/-! Part C10b of goal 5, run 2: **`Musts::form_set`** (`machine.rs`): the set by the rule of the
+/-! **`Musts::form_set`** (`machine.rs`): the set by the rule of the
 form of a place (`formSet`), or the canonical place (not computed) of a place it needs
 (`MustNeeds`), with those of the other member places of a projection after `wanted`. Case by case:
 `given` (bound: `pending_place` and `get`; given: the key of the place, `path_push`, when there is

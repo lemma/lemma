@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRenameInv
 
-/-! `AInstanceAt` below a root (design A.7, revision 3): the way to a key below a root passes
+/-! `AInstanceAt` below a root: the way to a key below a root passes
 through the root (`aInst_split`), and from there it is a way that starts at the instance of the
 root (`ARel`), which the swap of two roots of one class renames (`aRel_ren`). The instance at a
 root is the row with no arguments of the definition of the root (`root_inst`), so a way from one

@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustAStepAdd
 
-/-! sl-run-4: the two sides of the coverage counterexample (`QueryAStepCover`): the world side at a
+/-! The two sides of the coverage counterexample (`QueryAStepCover`): the world side at a
 `violate` of number literals and the planner's cells of its occurrence.
 
 At a `violate g es ty` whose operands are `k` distinct number literals, in any world and any frame:

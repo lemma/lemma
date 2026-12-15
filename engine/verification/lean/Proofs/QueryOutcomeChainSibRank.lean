@@ -2,7 +2,7 @@ module
 public import Proofs.QueryOutcomeChainSib
 public import Proofs.QueryRank
 
-/-! Part OE of goal 5, run 27, step (3): **the rank part of the check of a place** (`OutcomeSib.Rk`).
+/-! Step (3): **the rank part of the check of a place** (`OutcomeSib.Rk`).
 
 The owner pair `(i, some Y)` is read from above `κ` by rank when `κ` is not a leaf and the member `Y`
 of the definition of `i`, with the rows left on the path of `i`, is below `κ` in the order of `μ`

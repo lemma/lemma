@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldGlobalBase
 public import Proofs.Query.RustWorldEnsure
 
-/-! Part C9d of goal 5: `World::recall` and `World::rep` (`world.rs`) as the functions of the walk
+/-! `World::recall` and `World::rep` (`world.rs`) as the functions of the walk
 use them: besides the exact record of `recall_spec`, the world keeps what `ensure` relies on
 (`Stp`), and an `Err` names the place itself, which is not finished (`Unfin`). -/
 

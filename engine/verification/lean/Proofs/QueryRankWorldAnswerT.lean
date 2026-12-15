@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankWorldBase
 
-/-! Part R of the finite world (`sim_plan.md` section F): good places of one world are good places of
+/-! Good places of one world are good places of
 another world with the same program and rows whose leaves differ at most at a `given` of a list
 (`RKA.Twin`): the world of another `Ch`, and the accepting world against the widening one. The thunks
 that a good place holds below another (`GoodT`) are of a type of an element, so a `given` they are

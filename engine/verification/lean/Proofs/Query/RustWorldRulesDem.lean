@@ -6,7 +6,7 @@ public import Proofs.Query.RustWorldRulesPick
 public import Proofs.ReadsSupExists
 public import Proofs.Query.RustWorldElemsAll
 
-/-! Part C9b of goal 5, run 13: **the places on which the rules of `compute` stop are demanded**
+/-! **The places on which the rules of `compute` stop are demanded**
 (`DemE`). `compute` (world.rs) stops with the place a rule recalls when that place is not finished.
 At a reached place under `ReachedThrough`:
 

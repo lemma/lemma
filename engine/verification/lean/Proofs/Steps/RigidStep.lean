@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.PinnedTyped
 
-/-! Part S3 of proof plan q5 (G2a, part c): rigid step type soundness. A rigid value that a rule
+/-! Rigid step type soundness. A rigid value that a rule
 gives is typed at its place: for the rules that `Step.keep` leaves out (`Special`) from any memo
 (`rigidSpecialTS`): a junction gives a boolean, and a supplied value has the type of its member
 (`readsSup_ty`). -/

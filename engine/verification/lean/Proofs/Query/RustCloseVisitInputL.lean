@@ -49,8 +49,8 @@ for and right in the ledger, `global_reads` is a step of the world of the run, a
 are those of `global_reads_spec` (`GlobalsRep`, `EdgesWf`, `PlacesWf`, `EdgesFirstMet`, the global
 reads exactly those that the `Globals` hold), and every edge starts at the empty key or at a root of
 the table. The keys that `globals` interns from them are objects of the universe when the tables of
-the run are covered (`rootsCover_of`, `edgesCover_of`, rd-run-21). The `Globals` has at most `Sw`
-edges and `Dc` places (rd-run-25, lc-run-21 finding 1: the rooms of `Machine::globals` hold only for
+the run are covered (`rootsCover_of`, `edgesCover_of`). The `Globals` has at most `Sw`
+edges and `Dc` places (the rooms of `Machine::globals` hold only for
 the `Globals` that `global_reads` returns, not for every one that stands for keys). -/
 def GlobLedger (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ctx) (w : World)
     (wid : Bool) : Prop :=
@@ -71,7 +71,7 @@ def GlobLedger (nodes : List ir.program.Node) (Λ : Ledg) (ctx : eval.context.Ct
 
 /-- **The open `given` at which `Machine::visit` calls `global_reads`** under the table `T` of the
 run of the entry `π₀` (`visit_global_specL`: `hog`, `hπ`, `hu`, `hρ`, `hd`): an open `given` of the
-member `l` of `d`, the canonical place of a place asked for under `T` (rw-run-7). -/
+member `l` of `d`, the canonical place of a place asked for under `T`. -/
 def OpenGivenAt (w : World) (π₀ : Place) (T : List Key) (d l : Nat) : Prop :=
   ∃ π ρ, OpenGiven w π ∧ π.frame.instance.definition = d ∧ (∃ fb, π.expr = .given l fb) ∧
     Asked w T π₀ ρ ∧ Done w T ρ π

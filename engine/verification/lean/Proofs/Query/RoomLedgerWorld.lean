@@ -5,7 +5,7 @@ public import Proofs.Query.RoomLedgerIdPrefix
 public import Proofs.Query.RoomLedgerPaths
 public import Proofs.Query.RoomLedgerMatCanon
 
-/-! The room of the world swaps, route B, layer 2 (rd-run-3, rd-run-6): `World::swap_ids`,
+/-! The room of the world swaps: `World::swap_ids`,
 `swap_places`, `swap_parts`, `swap_rep`, `materialize`, `recall` and `World::id` in the ledger form.
 Each takes the ledger of the world (`WorldLedger`: `WorldRep` and `LedgerInv`), the static count of
 its universes (`UnivFits`) and `S + 1 ≤ Usize.max`, and gives the ledger back, with the same runs
@@ -18,7 +18,7 @@ the swap, are in the universe of the memo (`RenCover`). These are facts of the o
 model, not of a heap (`ObjCover`, quantified over every well formed heap): the records that the
 swaps rename (`RecCover`), the roots of the swaps (`Kq` long at most) and the final images of the
 places of a record that `materialize` gives ids (`MatCover`) are premises, which the canonical
-places of layer 3 give and layer 9 counts. -/
+places give and the static bound counts. -/
 
 @[expose] public section
 
@@ -227,7 +227,7 @@ theorem InverseSource.reach {w π a} (src : InverseSource w π a) : ReachableFam
   exact materialize_reach ks π ok (reachRec_finRec H rep fam
     (matCanon_of fam rep.table.2.1) _ (canonOf_good ks π ok good).1 b fin)
 
-/-- **The decided places of a world are covered by the ledger** (route B, layer 3): every place
+/-- **The decided places of a world are covered by the ledger**: every place
 decided for another canonical place has swaps whose undoing on the finished record of the canonical
 place the ledger covers (`MatCover`). A fact of the decisions and of the model, not of the records
 of the table, so finishing the canonical place later keeps it. -/
@@ -239,9 +239,9 @@ def DecCover (nodes : List ir.program.Node) (U : Univ) (Kp : Nat) (w : World)
       W.swaps.val[i]? = some v ∧ SwapsRep heap v.val ks ∧ ps[c.val]? = some π' ∧
       ∀ a0, ARec.Rep w π' a0 → InverseSource w π' a0 → MatCover nodes U Kp ks a0 images
 
-/-- **The ledger of a world of the model** (route B): `WorldRep` and `LedgerInv` of one world, heap,
+/-- **The ledger of a world of the model**: `WorldRep` and `LedgerInv` of one world, heap,
 places and roots met, the decided places covered (`DecCover`), and the families of the finished
-records as the Rust keeps them (`FamInv`, rd-run-17). -/
+records as the Rust keeps them (`FamInv`). -/
 structure WorldLedger (nodes : List ir.program.Node) (P : Program) (A : Annotations) (N : Nat)
     (U : Univ) (heap1 : eval.heap.Heap) (heap : eval.heap.Heap)
     (W : eval.query.world.World) (w : World) (wid : Bool) (ps : List Place) (T : List Key)

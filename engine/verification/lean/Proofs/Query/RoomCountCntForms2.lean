@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountCntForms
 public import Proofs.QuerySimStepStrict2
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 5: **the count of a form from the counts it
+/-! **The count of a form from the counts it
 reads**, the forms that pass on instances.
 
 - `cntOK_pick`: `first`, `last`, `find` and `lookup` are instances of elements of their list

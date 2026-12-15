@@ -3,7 +3,7 @@ public import Proofs.Plan.MeasuresShapeKey
 public import Proofs.Plan.MeasuresBuiltin
 
 /-! The parts of a key (`key_part_of`, `key_part_of_label`, `key_parts`) as `Elem.keyPart?` and
-`Definition.keyParts` (package PM-A). -/
+`Definition.keyParts`. -/
 
 @[expose] public section
 

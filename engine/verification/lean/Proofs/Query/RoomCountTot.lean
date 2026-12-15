@@ -4,7 +4,7 @@ public import Proofs.Steps.PinnedTyped
 public import Proofs.BoundTotalsGen
 public import Proofs.QueryFamilyBase
 
-/-! Layer 9 of the room (route B), G14 for `query`, lc-run-10's item 2: **the memos of the totals
+/-! **The memos of the totals
 and the per-expression length rules of the places with one outcome** (the local fields of
 `BoundProof.TotG`).
 

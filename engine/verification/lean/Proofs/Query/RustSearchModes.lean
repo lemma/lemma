@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearchMakers
 public import Proofs.Steps.WorldSideMemo
 
-/-! Part C7a of goal 5 (S4 premises): the modes in which `astep.rs` searches satisfy `SearchStep`.
+/-! The modes in which `astep.rs` searches satisfy `SearchStep`.
 
 `abstract_step` searches in the mode `values` at a folded strict maker (`strict_fold`), in the mode
 `cond` at `choose` only, and in the mode `pass` at a projection and at every expression it sends to

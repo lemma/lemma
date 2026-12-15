@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankWorldBase
 
-/-! Part R of the finite world (`sim_plan.md` section F), the rules of the list operators with a
+/-! The rules of the list operators with a
 body: the elements of the list of the operand of a good operator are good thunks below the operand,
 typed as elements (`RKI.ElemOK`); the body at such an element, at a position other than `0`, is good
 and below the operator (`RKI.body_pos`); forcing a good thunk reads good places and gives values below

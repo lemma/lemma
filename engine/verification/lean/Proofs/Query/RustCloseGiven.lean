@@ -4,7 +4,7 @@ public import Proofs.Query.RustWorldGlobalReq
 public import Proofs.Steps.GivenRequest
 public import Proofs.Steps.GivenArg
 
-/-! Part C10a of goal 5, run 4: **`Machine::visit_given`**, the `given` of a canonical place of a
+/-! **`Machine::visit_given`**, the `given` of a canonical place of a
 node that no argument binds, as an `AGiven` of the closure (`givenAt`): its node, its place, the path
 of its instance below the root of the node, its definition, label and fallback, the value the
 request supplies at its key (node 0 only) and whether a request of the world may supply it

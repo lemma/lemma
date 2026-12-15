@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldRulesPrem
 
-/-! Part C9d of goal 5: the premise `RecallRSpec` of the rule functions (part C9b), from
+/-! The premise `RecallRSpec` of the rule functions, from
 `recall_walk`: `Stp` keeps the records of the finished places (`KeepsR`), and an `Ok` is the record
 of the place, finished (`FinRec`). -/
 

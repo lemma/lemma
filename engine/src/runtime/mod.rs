@@ -4,7 +4,9 @@
 /// The first microsecond outside the supported UTC calendar.
 pub const END_OF_DATES: u64 = 315_537_897_600_000_000;
 
-pub use crate::verified::{eval, ir, math, plan, primitives};
+pub(crate) use crate::verified::eval;
+#[cfg(feature = "compiler")]
+pub(crate) use crate::verified::{ir, math, plan};
 
 mod codec;
 pub use codec::CodecError;
@@ -43,6 +45,7 @@ fn root_replay_fits(cells: usize, entries: usize) -> bool {
     cells <= INITIAL_CELLS && entries <= (INITIAL_CELLS - cells) / REPLAY_CELLS
 }
 
+/// A compiled program with source mappings and proposed limits. Use [`Artifact::load`] to admit it.
 pub struct Artifact {
     pub program: Program,
     pub sources: Sources,
@@ -50,6 +53,7 @@ pub struct Artifact {
     pub limits: Limits,
 }
 
+/// Why a compiled artifact could not be admitted or prepared.
 pub enum LoadError {
     Platform,
     HostLimits,
@@ -74,6 +78,7 @@ impl std::fmt::Debug for LoadError {
     }
 }
 
+/// An admitted, prepared program. Each evaluation creates independent request storage.
 pub struct ExecutionPlan {
     prepared: Prepared,
     rows: Rows,
@@ -177,7 +182,9 @@ impl ExecutionPlan {
     }
 }
 
+/// A response that borrows its execution plan.
 pub type Answer<'a> = Response<&'a ExecutionPlan>;
+/// A response that keeps its execution plan alive.
 pub type SharedAnswer = Response<std::sync::Arc<ExecutionPlan>>;
 
 impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
@@ -399,6 +406,7 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         eval::query(ctx, &mut self.heap, &self.memo, root, self.plan.limits.rows)
     }
 
+    /// Compute the required keys for a root label. An unknown label returns `None`.
     pub fn must(&mut self, label: usize) -> Option<MustKeys> {
         let root = self.root(label)?;
         self.ensure_total();

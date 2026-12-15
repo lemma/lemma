@@ -2,7 +2,7 @@ module
 
 public import Proofs.QueryDemandDefs
 
-/-! Part C7c of goal 5, run 2: **what the error of `abstract_step` needs to be a demand.**
+/-! **What the error of `abstract_step` needs to be a demand.**
 
 `AbstractStepSpec` (C9b) asks that the place an error of `abstract_step` names, and the places it
 adds to `more`, satisfy `AStepErrPost` (OutcomeDemand): each is demanded by the place stepped

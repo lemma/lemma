@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustCloseBaseL
 
-/-! Route B, layer 6 (rd-run-20): **`Machine::node_of` in the ledger** (`node_of_specL`). The keys it
+/-! **`Machine::node_of` in the ledger** (`node_of_specL`). The keys it
 interns (`path_of` of the innermost root of the path of the entry, `zero_to_one` of it) are
 objects of the universe (`hU`); the step is a step of the world of the run that changes only the
 heap. -/

@@ -5,7 +5,7 @@ public import Proofs.Query.RustKids
 public import Proofs.Encode.IntakeSite
 public import Proofs.EvidenceOfPlan
 
-/-! Part C9d of goal 5, the walks of `engine/src/core/eval/query/world.rs` (proof plan 2.6): what the
+/-! The walks of `engine/src/core/eval/query/world.rs`: what the
 proofs of the walk share.
 
 - The premise `SiteSpec` of the world holds for a context that agrees with the plan of the world
@@ -266,7 +266,7 @@ theorem path_push_small {nodes : List ir.program.Node} {heap heap' : eval.heap.H
     (by simp [draftParts]; exact hp.lt) (by simp [DraftInRange]) (by simp [KeysFit]) he hs
     (by simp [DraftSmall])
 
-/-- `path_push` adds at most one cell (rd-run-12: the exact count the ledger charges). -/
+/-- `path_push` adds at most one cell (the exact count the ledger charges). -/
 theorem path_push_len {nodes : List ir.program.Node} (hwe : WfExprs nodes) {heap heap' : eval.heap.Heap}
     {p id : Usize} {s : eval.heap.Seg} {k : Key} {g : Segment} (hw : WfHeap nodes heap)
     (hroom : heap.cells.val.length + 2 ≤ Usize.max) (hp : PathRep heap p.val k) (hs : SegRep s g)

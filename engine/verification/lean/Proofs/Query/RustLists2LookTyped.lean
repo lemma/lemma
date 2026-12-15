@@ -6,13 +6,13 @@ public import Proofs.Query.RustSearchRule
 public import Proofs.Query.RustAStep
 public import Proofs.Machine.TypedFacts
 
-/-! Part C8 of goal 5, runs 8 and 9: **`hTab` of `lookupPost_of_room`** from the world (`TS.Hyp`) and a
+/-! **`hTab` of `lookupPost_of_room`** from the world (`TS.Hyp`) and a
 good `lookup` place: a value of the table place, given and with no `present` source, is a table
 without repeated keys. The place of the table is typed at a table type (the typing of `lookup`), and
 its value, pinned, is typed (`pinned_typed`): a typed value of a table type is a table of distinct
 rows (`ValTyW.keyed`).
 
-Run 9: the costs of the search of `lookup` from the world (`lookupMapPrem_of`: `HasExpr`,
+the costs of the search of `lookup` from the world (`lookupMapPrem_of`: `HasExpr`,
 `SideCost`, the reads `lookupCr`, the cost `lookupCost`, `Lim`, `Hb`, `Sz`), its rooms reduced to
 `LookupRoom`; and the error post `LookupErrPost` (`lookupErrPost_of_good`, `lookupPosts_of_good`). -/
 
@@ -539,7 +539,7 @@ theorem lookupGrow_of_read {w : World} {ctx : eval.context.Ctx}
   exact Nat.le_add_right _ _
 
 /-- **The growth of `lookup`** at a good `lookup` place (`LookupGrow`): at most
-`lookupHb (lookupEnv ..)` new cells (the search; the rows of a table add none, sl-run-12: the value
+`lookupHb (lookupEnv ..)` new cells (the search; the rows of a table add none, the value
 cell of the instance of a row is a value of the table, `keyed_rows_inst`), and `more` unchanged. -/
 theorem lookupGrow_of_good {w : World} {A : Annotations} {LL : Limits} {ctx : eval.context.Ctx}
     {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable} {limit : Usize}
@@ -557,7 +557,7 @@ theorem lookupGrow_of_good {w : World} {A : Annotations} {LL : Limits} {ctx : ev
       (lookupHb (lookupEnv ctx heap w R gv Φ t ks)) :=
   lookupGrow_of_read (lookupRead_of_good E hp hgπ hroomQ hcount hcells hR)
 
-/-- sl-run-9: **`lookup` ends `Err` exactly when what it looks up is not given** (`LookupDone`). -/
+/-- **`lookup` ends `Err` exactly when what it looks up is not given** (`LookupDone`). -/
 def LookupDet (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (depths : eval.query.table.DepthTable) (limit : Usize) (rr : eval.query.astep.ReadReps)
     (place : eval.outcome.Place) (more : alloc.vec.Vec eval.outcome.Place) (gv : List Place)

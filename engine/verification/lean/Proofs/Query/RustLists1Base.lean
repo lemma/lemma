@@ -6,7 +6,7 @@ public import Proofs.Query.RustSearchFold
 public import Proofs.Query.RustSearchMember
 public import Proofs.Steps.ListsIntern
 
-/-! Part C7b of goal 5 (proof plan 2.5): the small functions of `astep/lists.rs` that `junction`,
+/-! The small functions of `astep/lists.rs` that `junction`,
 `find`, `elementwise`, `over_list`, `body_operator` and `end` call. Each returns `ok` and is the
 Lean function or rep it stands for:
 

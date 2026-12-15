@@ -1,7 +1,4 @@
 //! `lemma show --json` output must be byte-identical across separate process invocations.
-//!
-//! Lives here (not `engine/packages/bindings/tests/`) because it needs `CARGO_BIN_EXE_lemma`, which Cargo only
-//! injects into test binaries of the crate that owns the `[[bin]]` target — i.e. `cli`.
 
 use std::path::PathBuf;
 use std::process::Command;

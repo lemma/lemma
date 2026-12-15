@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustLists2Small
 
-/-! Part C8 of goal 5 (proof plan 2.5): the loops of `keyed_values` of `astep/lists.rs` that build,
+/-! The loops of `keyed_values` of `astep/lists.rs` that build,
 for one choice of an instance per element, the key values (`loop1_loop0`), and for one choice of a
 value per key place, the flat row (`loop1_loop1_loop0`).
 

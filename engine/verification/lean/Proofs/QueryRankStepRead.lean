@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankWorldKeys
 
-/-! Part R of the finite world (`sim_plan.md` section F), the read group: the rules of a member, a
+/-! The read group: the rules of a member, a
 binder, a projection, `first`, `last`, `unique` and `index` (`Step`), and the world rules `member`,
 `head`, `tail` and `keys` (`AStep`) and `keyPlace` (`MayRead'`) of a good place read good places below
 it and give values below it. -/

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustGraphKnownReach
 
-/-! Part C6b of goal 5: the first loop of `known_graph` (`known_loop0_spec`). For every `given` of
+/-! The first loop of `known_graph` (`known_loop0_spec`). For every `given` of
 the closure: the key at the root of its node followed by its own key (`whole_loop_spec`), the chain
 of its own key when that key, with every position `0` made `1`, is of a member with a fallback
 (`key_of_fallback`, `knownSel`), then what `consults_rows` adds with the fallback ends

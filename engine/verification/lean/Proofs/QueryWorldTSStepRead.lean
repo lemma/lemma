@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryWorldTSParts
 
-/-! Part TS of the finite world (`sim_plan.md` section F): the rules of the leaves, of the forms that
+/-! The rules of the leaves, of the forms that
 read (a member, a binder at a position of `1` or more, a projection), of an application and of the
 size of a unit read what is well typed and give values of the types of their places. -/
 

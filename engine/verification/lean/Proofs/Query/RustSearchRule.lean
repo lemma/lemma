@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustSearchPrefix
 public import Proofs.Query.RustSearchHyp
 
-/-! Part C7a of goal 5 (run 6, item 6): the rule of a searched place that is not a projection
+/-! The rule of a searched place that is not a projection
 (`abstract_step`: `search` in the mode `Pass`, `Cond` for `choose`), with B6's premises
 (`searched_exact`).
 
@@ -33,7 +33,7 @@ theorem searchStep_searched {π : Place} (hk : Searched π.expr) : TS.SearchStep
   · cases e <;> simp_all [modeOf]
 
 /-- The loop of the search of a searched rule at `π`: the mode of the rule, no fixed entries, the
-reads of a done leaf bounded by `Cr`, the witnesses by `witB`, the objects `Ob` (sl-run-18: those
+reads of a done leaf bounded by `Cr`, the witnesses by `witB`, the objects `Ob` (those
 the cells of a node are charged against besides `Cost`; none by default). -/
 noncomputable def searchEnv (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (w : World)
     (R : Place → ARec) (ps : List Place) (π : Place) (Cr Cost : Nat)

@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenSpecs
 public import Specification.Link.Reads
 
-/-! Package F2: the statements about the reading of a supplied value that the proofs of this package
+/-! The statements about the reading of a supplied value that the proofs of this package
 prove, in the form that is true.
 
 `ReadsSupAt` of `Specification/Link/Steps.lean` says that a reading adds at most

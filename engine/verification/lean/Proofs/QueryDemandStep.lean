@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryDemandWalk
 
-/-! One step of the demand (part B3a): a leaf reads nothing (`leaf_noRead`); what a good place
+/-! One step of the demand: a leaf reads nothing (`leaf_noRead`); what a good place
 demands is finitely many good places (`demands_finite`, `demands_props`); and one step of the
 demand from a good place goes to finitely many good places (`step_finite`), each below it in the
 order `ν` (`step_props`): leaves first, then, among leaves, the rows of the path of their instance,

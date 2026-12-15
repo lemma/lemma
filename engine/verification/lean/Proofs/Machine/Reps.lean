@@ -6,7 +6,7 @@ public import Proofs.Steps.ListsSrcFun
 public import Proofs.Steps.ListsHeapFun
 public import Proofs.Steps.ListsExprFun
 
-/-! Package M (the machine): `same_place` and `Memo::index_of` against the places of the Lean, on a
+/-! `same_place` and `Memo::index_of` against the places of the Lean, on a
 heap that is well formed (an id stands for one place and a place has one id). -/
 
 @[expose] public section

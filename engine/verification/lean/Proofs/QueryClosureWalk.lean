@@ -5,7 +5,7 @@ public import Proofs.Hnf
 
 /-! The keys that a request that widens the request may consult through a value it supplies for a
 `given` (the second disjunct of `Ctx.Consults` where the request supplies nothing), as the site walk
-of `graph.rs` spells them (part B4b).
+of `graph.rs` spells them.
 
 `site_walk` walks the sites from the root along the parts one part below a site (`SiteEdge`:
 `site_edges`, `row_edge`), only into definitions from whose sites a site of the definition of a unit

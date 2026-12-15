@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesElems
 
-/-! Package PT-T: well-formed measures (`meas_wf`) and the definitions of a set (`all_defined`). -/
+/-! Well-formed measures (`meas_wf`) and the definitions of a set (`all_defined`). -/
 
 @[expose] public section
 

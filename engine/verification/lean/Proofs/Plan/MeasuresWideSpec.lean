@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.MeasuresWide2
 public import Proofs.Plan.MeasuresWide7
 
-/-! Package PM-B: the wide arithmetic of `engine/src/core/plan/measures.rs` (`Wide`, `wide_of`,
+/-! The wide arithmetic of `engine/src/core/plan/measures.rs` (`Wide`, `wide_of`,
 `wide_is_zero`, `wide_dim_same`, `narrow_dim`, `wide_dim_axpy`). The proofs live in
 `Proofs/Plan/MeasuresWide1.lean` to `MeasuresWide7.lean`. -/
 

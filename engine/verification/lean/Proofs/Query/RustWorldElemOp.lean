@@ -3,12 +3,12 @@ public import Proofs.Query.RustWorldEnsure
 public import Proofs.Query.RustLists1ErrRead
 public import Proofs.Query.OutcomeDemand
 
-/-! Part C9b of goal 5, run 12: **the list place of a computed unknown element is asked for**, from
+/-! **The list place of a computed unknown element is asked for**, from
 the provenance invariant (`ElemProv`).
 
 `compute` of an unknown element `c` (world.rs `element_rules`) recalls the list place
 `elemList? c`, and stops with it when it is not finished. `Demands` does not reach that place from
-`c` (C9b run 10, `element_demands`), so `ensure` may push it only when it is asked for some other
+`c` (`element_demands`), so `ensure` may push it only when it is asked for some other
 way: the list operator `⟨Ψ, op⟩` that binds the binder of `c` at the position `0` reads its list
 first, so the list place is asked for when the operator is the canonical place of a place asked for
 (`Asked.demand`).

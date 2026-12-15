@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryDemandMust
 
-/-! **G1 for the demand** (part B3a, `demand_finite`): in the world of the requests that widen a
+/-! **G1 for the demand** (`demand_finite`): in the world of the requests that widen a
 request a plan accepts, and in the world of the requests that a plan may accept, for every place of
 an answer and every choice of one root per class, the places whose records `query` asks for
 (`DemRaw`), the canonical places whose records it computes (`DemCanon`), and the places whose

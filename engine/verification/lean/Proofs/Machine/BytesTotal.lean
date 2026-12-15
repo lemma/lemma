@@ -6,7 +6,7 @@ public import Proofs.Machine.BytesPlaced
 public import Proofs.Machine.BytesStacks
 public import Proofs.Machine.RunLoop0
 
-/-! Package M (the machine): every state of the loop of `run_total` over the queue fits in bytes.
+/-! Every state of the loop of `run_total` over the queue fits in bytes.
 
 `total_bytes` bounds what `total` returns; `placedInv_bytes` bounds every state of its loop over the
 queue (`PlacedInv`): the heap (`HeapBytes`), the memo (entries and slots), the reads it keeps (one

@@ -1,7 +1,7 @@
 module
 public import Proofs.Heap.Slots
 
-/-! Package M (the machine): `order_by_keys` gives the positions of a list of keys ordered by their
+/-! `order_by_keys` gives the positions of a list of keys ordered by their
 keys (`order_by_keys_spec`): a merge sort from runs of one, without recursion. -/
 
 @[expose] public section

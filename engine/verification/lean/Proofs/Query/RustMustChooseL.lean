@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustMustInterL
 public import Proofs.Query.RustMustChoose
 
-/-! Route B, layer 6 (rd-run-19): **`Musts::branch_set` and `Musts::choose_set` in the ledger**. -/
+/-! **`Musts::branch_set` and `Musts::choose_set` in the ledger**. -/
 
 @[expose] public section
 

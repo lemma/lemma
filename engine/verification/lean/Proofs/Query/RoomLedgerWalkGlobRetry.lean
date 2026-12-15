@@ -5,7 +5,7 @@ public import Proofs.Query.RustCloseVisitInputL
 public import Proofs.Query.RoomLedgerUniv
 public import Proofs.Query.RoomLedgerWalkGlobEdges
 
-/-! The room of the walks, route B, layer 5 (rw-run-5): **`World::global_reads` in the ledger**
+/-! **`World::global_reads` in the ledger**
 (`global_reads_L`), the loop that retries `global_reads_of` after `ensure` (machine.rs `visit`,
 world.rs `global_reads`), and the named premise `GlobLedger` of the close files from it
 (`globLedger_holds`).
@@ -340,17 +340,17 @@ theorem global_reads_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
 /-! ## The named premise `GlobLedger` -/
 
 /-- **The roots a global walk meets under a table are roots reached charged against it** (the
-named premise of `globLedger_holds` for the edges, rw-run-6): every root `GlobalRootAt` names
+named premise of `globLedger_holds` for the edges): every root `GlobalRootAt` names
 under a table whose roots are first met is in `U.reached T`. `canonical_child` hands every such
 root to `class_root`, whose `root_reached` puts it in the table `reached`, and `RootCover` already
 asks `R ∈ U.reached T` of it (`ChildRootCover`). With `UnivRun.reached` (`U.reached T = Xr T`) it is
-a condition on the choice of `Xr T` (rw-run-6, job 3). -/
+a condition on the choice of `Xr T`. -/
 def GlobRootsReached (Λ : Ledg) (w : World) : Prop :=
   ∀ (d l : Nat) (T : List Key) (R : Key), GoodMet w T → GlobalRootAt w d l T R →
     R ∈ Λ.U.reached T
 
 /-- **The canonical places of the global reads of a member are at most `Dc`** (the named premise
-of `globLedger_holds` for the places, rw-run-6, for LC): under a table whose roots are first met,
+of `globLedger_holds` for the places): under a table whose roots are first met,
 the places whose roots are the first of the table with their keys (`RootsFirst`) and whose
 innermost root swapped for some root is a global read of the member `l` of `d` lie in a set of at
 most `Dc` places. These are exactly what `PlacesWf` and `GlobalsHold` say of the places of a
@@ -408,7 +408,7 @@ theorem glob_counts_at {A : Annotations} {L : Limits} (E : Demand.Env w A L) {G 
     exact (ids_length_le hl.ledger.psNodup hR.1.2.1 hmem).trans hs
 
 /-- **The counts of a `Globals` that `global_reads` returns** (the last two clauses of
-`GlobLedger`, rd-run-25), from what `GReadsOk` gives at the world after the call: its edges are
+`GlobLedger`), from what `GReadsOk` gives at the world after the call: its edges are
 distinct, each fixed by the root it reaches (`edges_length_le`), a root a global walk meets, so a
 root reached charged against the table (`GlobRootsReached`), at most `rmax ≤ Sw` of them
 (`LedgerInv.reachedCard`, `UnivFits.reached`); its places are distinct ids of distinct places of
@@ -435,7 +435,7 @@ every table of a `GlobLedger` call is one), the ledger of the program, annotatio
 walk (`hΛ`), the planner's room (`queryRoom ≤ roomCap`, `walk_room_of_queryRoom`), and for the
 counts of the `Globals` returned (`glob_counts`) the roots the global walks meet charged against
 the tables (`GlobRootsReached`) and the canonical places of the global reads at most `Dc`
-(`GlobPlacesFin`, for LC). -/
+(`GlobPlacesFin`). -/
 theorem globLedger_holds {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
     {r : Key → Option ReqVal} (hrq : ∀ k v, w.ctx.req k = some v → r k = some v)
     (hrr : ReqRowsIn r L.rows)

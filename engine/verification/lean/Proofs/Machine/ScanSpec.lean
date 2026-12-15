@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.SweepPlace
 public import Proofs.Machine.ScanCore
 
-/-! Package M3 (the sweep scan): `SweptValSpec`, the specification of `swept_by_value` that
+/-! `SweptValSpec`, the specification of `swept_by_value` that
 `sweep_place_spec` takes, from the specification of `Heap::intern` (`GvIntern`). -/
 
 @[expose] public section

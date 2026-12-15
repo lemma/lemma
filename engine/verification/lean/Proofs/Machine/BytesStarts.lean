@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.BytesCalls
 
-/-! Package M (the machine): the sets that the inner loops of `placed_from` start with. The
+/-! The sets that the inner loops of `placed_from` start with. The
 statements of `BytesCalls` (`PlacedFromFit`, `ValuePlacesFit`) quantify each loop over a start set
 with a property: the places of the rule of `π0` (`RulePlaces`), the places that `placed_from` gives
 (`PlacedStep`), the places found in a swept value (`FoundBy`). `start_sets` shows, in one theorem,

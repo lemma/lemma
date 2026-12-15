@@ -3,7 +3,7 @@ public import Proofs.Machine.RunPlace
 public import Proofs.Machine.Intern
 public import Proofs.Steps.GivenOps
 
-/-! Package M (the machine): `Ctx::root_places` gives the places of the members of the root
+/-! `Ctx::root_places` gives the places of the members of the root
 definition at the root instance (`Ctx.RootPlace`). -/
 
 @[expose] public section

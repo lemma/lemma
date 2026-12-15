@@ -6,7 +6,7 @@ public import Proofs.Steps.StepKit
 public import Proofs.Machine.Intern
 public import Proofs.Steps.StepRaise
 
-/-! Package R4: the cells that the rule of `apply` makes: a path with the application and the
+/-! The cells that the rule of `apply` makes: a path with the application and the
 positions, a thunk for each argument, the instance, and its value. -/
 
 @[expose] public section

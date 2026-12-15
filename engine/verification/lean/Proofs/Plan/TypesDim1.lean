@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.TypesSub
 public import Proofs.Primitives.DimensionsMerge
 
-/-! Package PT-T: dimensions as lists: `DimListRep` is `DimShape` and `dimOf`, and the values of a
+/-! Dimensions as lists: `DimListRep` is `DimShape` and `dimOf`, and the values of a
 shaped list. -/
 
 @[expose] public section

@@ -3,7 +3,7 @@ public import Proofs.Query.RustCloseGlobalRead
 public import Proofs.Query.RustCloseGlobalsRun
 public import Proofs.Query.RustWorldGlobalExact
 
-/-! Part C10a of goal 5, run 6: **the branch of the global reads of `Machine::visit`**: for a
+/-! **The branch of the global reads of `Machine::visit`**: for a
 visited open `given` `π` (the canonical place of a place asked for), `World::global_reads` of its
 member (`global_reads_spec`, over the tables of the run that extend the table of the call), then
 `Machine::globals` of the `Globals` (`globals_specL`, its places asked for by `globals_asked`). The

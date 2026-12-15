@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountCntForms3
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 7: **a `given`**.
+/-! **a `given`**.
 
 A `given` that an argument binds is its argument (`Karg`). One that no argument binds is its
 fallback (`K₀`) or a value the request supplies, which has no instance; its elements are those of its

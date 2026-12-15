@@ -1,4 +1,4 @@
-//! Canonical places (design A.7, revision 3, and `scratchpad/q5/class.md`): the roots of regions,
+//! Canonical places: the roots of regions,
 //! and the swap of the prefixes of two roots on the cells of the heap (Lean `swapK`, `rP`, `rV`,
 //! `rT`, `rI`, `rF` of `Proofs/QueryRenameDefs.lean`).
 //!

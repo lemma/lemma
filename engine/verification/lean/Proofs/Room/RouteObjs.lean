@@ -2,11 +2,11 @@ module
 public import Proofs.Query.RoomLedgerWalkGlob
 public import Proofs.QueryOutcomeChainClosureRows
 
-/-! rp-run-10: **the keys of the edges of a closure**, within the second sum of `Room.Hglob`.
+/-! **The keys of the edges of a closure**, within the second sum of `Room.Hglob`.
 
 `Machine::route` (machine.rs) interns, for a place read from a node whose root is `b` parts long,
 the parts of its path after the root of the node up to its innermost root, with their prefixes (the
-path of an edge). That path may cross several regions (rd-run-22, finding 2: a place of a region
+path of an edge). That path may cross several regions (finding 2: a place of a region
 reads `first(first(self.kids).grandkids).name`), so its keys are not the keys `rel` of one root
 (`relObjs`, from the root above it). Per root `R` met, the keys of every edge to `R` are the
 nonempty prefixes of `R.drop i` for `i` the empty key or a root on `R` (`routeObjs`): at most

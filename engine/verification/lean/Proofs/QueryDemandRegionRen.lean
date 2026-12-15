@@ -2,7 +2,7 @@ module
 public import Proofs.QueryDemandRegion
 public import Proofs.QueryRenameOpen
 
-/-! The check of the regions under the swap of a root for its representative (part B3c): a frame
+/-! The check of the regions under the swap of a root for its representative: a frame
 that satisfies `Region` and holds only keys below a root `R` satisfies it after `R` is swapped for a
 root `R'` of its class whose own roots are roots (`region_swap`). Its sites are those of the same
 parts below `R'` (`ms_shift`), a root below `R` is a root below `R'` (`isRoot_shift`), and a key

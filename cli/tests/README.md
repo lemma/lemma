@@ -31,17 +31,12 @@ cargo nextest run -p lemma --test integration integrations::lsp
 
 Unit tests in `cli/src/formatter.rs` and `cli/src/mcp/server.rs` cover private formatting/MCP helpers.
 
-## Overlap with engine tests
+## Test boundaries
 
-| CLI | Engine |
-|-----|--------|
-| `integrations/examples/*.lemma` | [engine/packages/bindings/tests/integration_examples.rs](../../engine/packages/bindings/tests/integration_examples.rs) loads the same files via `Engine` |
-| MCP `list` / `evaluate` | [engine/packages/bindings/tests/](../../engine/packages/bindings/tests) exercise the same engine APIs in-process |
+CLI tests assert exit codes, rendered output, JSON shapes and protocol behavior. The [engine integration cases](../../engine/tests/integration_examples.rs) evaluate the same [example files](integrations/examples) through the public Rust API.
 
-CLI tests assert process boundaries (binary exit codes, JSON shapes, HTTP). Engine tests assert semantics. Change engine behavior in both places when user-visible output changes.
+Registry tests use [FixtureTransport](support/fixture_transport.rs) and [local fixtures](../../engine/tests/registry_fixtures) without network access.
 
-Install and registry reference tests inject `FixtureTransport` over `engine/packages/bindings/tests/registry_fixtures` (no network).
+## Benchmarks
 
-## Ignored / bench
-
-Criterion benches: `cli/benches/http_evaluate.rs`, `engine_profile.rs`. Regenerate numbers with `cargo benchmarks cli` (writes `cli/documentation/reference/benchmarks/cli.md`). CI also runs them via `cargo nextest run --run-ignored all`.
+Run `cargo benchmarks cli` for the [HTTP](../benches/http_evaluate.rs) and [engine profile](../benches/engine_profile.rs) benchmarks.

@@ -4,7 +4,7 @@ public import Proofs.QueryOutcomeChainClosure
 public import Proofs.QueryDemandRunLoop
 public import Proofs.QueryRenameSup
 
-/-! Layer 9 of the room (route B), gap 1 of lc-run-2, the run-level part: **the paths of the places
+/-! **The paths of the places
 a run asks for pass only through rows the request gives and members open to it.**
 
 `PathOK w A r k`: every row of the key `k` at a position other than `0` is a row that the request

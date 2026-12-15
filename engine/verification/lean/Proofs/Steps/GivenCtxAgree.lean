@@ -6,7 +6,7 @@ public import Proofs.Encode.IntakeSealed
 public import Proofs.Encode.IntakeTop
 
 /-! The lookups of `engine/src/core/eval/context.rs` that read the program (`site`, `application`,
-`sealed`) against the evidence of the plan (package F2-A). The proofs are those of the intake
+`sealed`) against the evidence of the plan. The proofs are those of the intake
 (`Proofs/Encode`): a context of a step environment satisfies what they need. -/
 
 @[expose] public section

@@ -3,7 +3,7 @@ public import Proofs.Steps.GrowLists
 public import Proofs.Steps.ListsStepEnd
 public import Proofs.Steps.PureProofs
 
-/-! sl-run-16: the cells of `first` and `last` (`StepRefinesGrow.firstLast`), relative to the
+/-! The cells of `first` and `last` (`StepRefinesGrow.firstLast`), relative to the
 objects they intern: the element they take (`element`), and the raise of `listNotEmpty` of an empty
 list. Forcing the thunk of the element takes the heap unchanged. -/
 

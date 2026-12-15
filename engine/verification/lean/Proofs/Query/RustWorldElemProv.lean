@@ -3,7 +3,7 @@ public import Proofs.Query.RustWorldElemProvSwap
 public import Proofs.Query.RustWorldEnsure8
 public import Proofs.Query.RustWorldRulesDem
 
-/-! Part EV of goal 5, run 1: **`ElemProv` for the runs of `query` and `must`.**
+/-! **`ElemProv` for the runs of `query` and `must`.**
 
 For a table `T` of a run and the places asked for `Ask`, every place asked for is in a frame of the
 check `CS` (`asked_holdC`, `askedMust_holdC`): a binder at the position `0` with the pending thunk

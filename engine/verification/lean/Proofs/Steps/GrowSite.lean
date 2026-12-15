@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GrowWalk
 public import Proofs.Steps.GivenPathReadSite
 
-/-! sl-run-16: **the instance that `InstanceAt` finds at the path of a site, in a memo of
+/-! **The instance that `InstanceAt` finds at the path of a site, in a memo of
 `MemoOk`, is the one `instPath` walks to** (`IOk`). An application is the instance its rule makes
 (`Step.apply`); a row is the instance the request makes (`Step.givenSupplied`, `ReadsSup.rowsInst`,
 `rowsRow`): the member of a row of a site is a `given` of a list of rows (`Site.inv_row`) that no

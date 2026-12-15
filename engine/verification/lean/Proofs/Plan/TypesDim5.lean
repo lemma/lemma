@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.TypesDim3
 
-/-! Package PT-T: the front of the step of `dim_combine` merges the next measure. -/
+/-! The front of the step of `dim_combine` merges the next measure. -/
 
 @[expose] public section
 

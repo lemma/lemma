@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GrowQuant
 public import Proofs.Steps.ListsCFindRule
 
-/-! sl-run-16: the cells of `find` (`StepRefinesGrow.find`), relative to the objects it interns:
+/-! The cells of `find` (`StepRefinesGrow.find`), relative to the objects it interns:
 the elements of the list (`element`), the frame of each element that the condition is read in
 (`frame_extend`, `find_reads`), and the raise of `match` when no element matches. The proof follows
 the run of the Rust forward from its result: every call it makes either fails, which the result

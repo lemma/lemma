@@ -1,12 +1,12 @@
 module
 public import Proofs.Query.BodyBuffers
 
-/-! The room of `compute`, route B, layer 4 (rd-run-9, rd-run-10): **`body_rules` in the ledger**
+/-! **`body_rules` in the ledger**
 (`body_rules_L`). The rule reads the list place and, at a `Top` list, the body at the unknown
 element (`recall`, counted by the renamer's memo), gives both places ids (`World::id`, places of the
 universe), and interns at most three cells: the pending thunk of the list, the frame of the unknown
 element, and for `map` the pending thunk of the body there. They are charged by count to the open
-run at the place (`wl_bump`, option A of sl-run-2): `3` of its `U.dr`. The room is
+run at the place (`wl_bump`): `3` of its `U.dr`. The room is
 `8 * S + 2 ≤ Usize.max` (two sets of outcomes joined: `repSize_le` gives `3` per cell each). -/
 
 @[expose] public section

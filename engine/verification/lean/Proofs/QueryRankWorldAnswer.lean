@@ -2,7 +2,7 @@ module
 public import Proofs.QueryRankWorldAnswerT
 public import Proofs.QueryOwner
 
-/-! Part R of the finite world (`sim_plan.md` section F): the places of an answer are good places, in
+/-! The places of an answer are good places, in
 the widening world and in the accepting world of every `Ch` (`RKA.answer_good_widening`,
 `RKA.answer_good_accepting`).
 

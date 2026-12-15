@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryRankStepBasicBase
 
-/-! Part R of the finite world (`sim_plan.md` section F), the rules of a place of the basic group that
+/-! The rules of a place of the basic group that
 make or read instances: an application makes a good instance (its path passes through the rows of
 the frame, its arguments are good and of a lower rank than the members they bind); a unit reads the
 sizes of its units in the instances of its operands, of the unit rank, below it; the size of a unit

@@ -3,7 +3,7 @@ public import Proofs.Query.RustCloseLoopInv
 public import Proofs.Query.RustCloseOrd
 public import Proofs.Plan.MeasuresBuiltin
 
-/-! Part C10a of goal 5, run 7: **the loop of `close`** (`close_loop_specL`).
+/-! **The loop of `close`** (`close_loop_specL`).
 
 The loop takes the last pair `(node, c)` of the work list and visits the place `π` of `c` in
 `node` (`visit_specL`). It keeps `CloseInv`: the place visited is `Met` (so every premise of

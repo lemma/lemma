@@ -5,7 +5,7 @@ public import Proofs.SiteInv
 public import Proofs.QueryRenameSit
 public import Proofs.QueryRank
 
-/-! Part OE of goal 5, run 14: **the frame-hold lemma** (`step_hold`, the 54 rules of `Step` once) and
+/-! **The frame-hold lemma** (`step_hold`, the 54 rules of `Step` once) and
 its world form (`hold_mayOut`, `hold_elem`, `hold_mayRead`), for a check whose binder predicate sees
 the whole binder: the frame outside it, its operator, its thunk and its position
 (`Check.bind : Frame → Expr → Thunk → Nat → Prop`).

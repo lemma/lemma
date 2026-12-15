@@ -7,11 +7,11 @@ public import Proofs.Query.RoomLedgerGhost
 public import Proofs.Query.RustWorldRulesComputeSpec
 public import Proofs.Query.RustWorldAdvance
 
-/-! The room of `World::advance`, route B, layer 3 (rd-run-7): `advance` in the ledger form. It takes
+/-! The room of `World::advance`: `advance` in the ledger form. It takes
 the ledger of the world (`WorldLedger`), the static count of its universes (`UnivFits`) and
 `4 * S + 2 ≤ Usize.max`, and gives the ledger back (`APostL`): `APost` with the ledger for the bounds
 on the load, the roots met and the table `reached`. `compute` is a premise in the ledger form
-(`ComputeLedger`, part C9b). -/
+(`ComputeLedger`). -/
 
 @[expose] public section
 
@@ -29,13 +29,13 @@ def EgFin (W : eval.query.world.World) (ps : List Place) (eg : Place → List Pl
     Prop :=
   ∀ x ∈ eg π, ∃ j : Nat, ps[j]? = some x ∧ W.finished.val[j]? = some true
 
-/-- **Premise (part C9b): `compute` in the ledger** (rd-run-16). `ComputeSpec` with the ledger of
+/-- **Premise: `compute` in the ledger**. `ComputeSpec` with the ledger of
 the world for the load and its room `18 * S + 2 ^ 34 ≤ Usize.max`: the world keeps its ledger, with
 more places, under the same representative table of `G`; the rest as `ComputeSpec`, the record has its families
 from its element sources (`FamSrc`) and the record of the size of a unit has the place alone as
-family (`compOk_sizeFams`; LC's `SizeFams`, lc-run-10), and the keys `given_rules` interned at
-`π` are held (`GivenHeld`, rd-run-24). `compute` finishes only places it materializes (`FinMat`)
-and decides no place (`NoDec`, rd-run-26): in the Rust only `canonicalize` decides a place and
+family (`compOk_sizeFams`; `SizeFams`), and the keys `given_rules` interned at
+`π` are held (`GivenHeld`). `compute` finishes only places it materializes (`FinMat`)
+and decides no place (`NoDec`): in the Rust only `canonicalize` decides a place and
 only `materialize` (at an id whose canonical place is another, finished place) and `advance` set
 `finished`; `compute` calls neither `canonicalize` nor `advance` nor `ensure`. The runs of the
 step are counted by the
@@ -215,7 +215,7 @@ section Advance
 variable {nodes : List ir.program.Node} {P : Program} {A : Annotations} {N : Nat} {U : Univ}
   {heap1 : eval.heap.Heap}
 
-/-- **The families of a computed record step to finished records** (rd-run-17): `FamSrc` over the
+/-- **The families of a computed record step to finished records**: `FamSrc` over the
 records of the world gives `FamOk`; a source with no record has no families (`noRec`). -/
 theorem famOk_of_famSrc {w : World} {wid : Bool} {T : List Key} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hr : WorldRep nodes heap W w wid ps T) {π : Place}
@@ -601,7 +601,7 @@ theorem decided_ledger_spec {w : World} {A' : Annotations} {L : Limits} (E : Dem
           firstMet_find ((rootsFirst_prefix hpre fixed) n hr)))).elim
 
 /-- **`World::advance` in the ledger** of the place `ρ` of `id`: one move of the demand for it
-(`APostL`). With `ComputeLedger` (part C9b), the walk in the ledger (`WalkLedger`, layer 5) and, when
+(`APostL`). With `ComputeLedger`, the walk in the ledger (`WalkLedger`) and, when
 the place is not decided, the model and the cover of its canonicalization (`CanonModel`,
 `CanonCover`); the room is `4 * S + 2 ≤ Usize.max`. The place waits and the places asked for by it
 are finished (`ensure` gives both). -/

@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.GivenPathReadPending
 public import Proofs.Steps.GivenPathReadClassify
 
-/-! Package F2-C1: `Helper.classify` and `Helper.pathRead`. -/
+/-! `Helper.classify` and `Helper.pathRead`. -/
 
 @[expose] public section
 

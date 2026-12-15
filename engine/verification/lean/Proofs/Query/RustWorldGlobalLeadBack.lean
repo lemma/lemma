@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldGlobalNamed
 public import Proofs.Query.RustWorldGlobalFacts
 
-/-! Part C9d of goal 5, toward the completeness of `World::global_reads_of`: the pruning of the
+/-! Toward the completeness of `World::global_reads_of`: the pruning of the
 walk by `leads_to_units` keeps every instance on a way to a unit that the shape of the member
 names. A prefix of a site key that does not end in a label is a site, from which the site walk
 leads where the longer one leads (`site_back`); so the definition of the site of a key on the way to

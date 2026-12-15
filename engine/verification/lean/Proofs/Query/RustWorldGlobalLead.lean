@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldGlobalChild
 public import Proofs.QueryClosureWalk
 
-/-! Part C9d of goal 5: the instances that the pruned global walk visits are on the way to a unit
+/-! The instances that the pruned global walk visits are on the way to a unit
 that the shape of the member names (the premise `hnamed` of `canonical_child_spec`). The walk goes
 only into definitions that lead to a unit of `nameable_units` (`leads_to_units`, Lean
 `Closure.Leads` of `Closure.OpenUnits`), and `nameable_units` gives units only when an amount of the

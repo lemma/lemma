@@ -2,7 +2,7 @@ module
 public import Proofs.QueryRenameOwn
 public import Proofs.QueryRenameOpen
 
-/-! Part C9d of goal 5, toward the completeness of `World::global_reads_of`: two renamings in turn
+/-! Toward the completeness of `World::global_reads_of`: two renamings in turn
 act as one on the places whose keys they agree on (`rP_comp_on`), and so the swap of a root `J`
 for the first root `F'` of its class, followed by the swap of `F'` for `C ++ rel`, acts on the
 places below `J = F ++ rel` as the swap of `F` for `C` (`swap_compose_below`). -/

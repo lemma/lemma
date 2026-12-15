@@ -3,7 +3,7 @@ public import Proofs.Query.RustCloseInv
 public import Proofs.Query.RustMustUnion
 public import Proofs.Query.RustCloseWork
 
-/-! Part C10a of goal 5, run 2: **`Machine::route`**, a read routed to its node.
+/-! **`Machine::route`**, a read routed to its node.
 
 The read `ρ` of a place of the node `n` (whose root `B` is a prefix of the path of `ρ`) has its
 canonical place `π'` computed (`canonical_of`). When the innermost root of `ρ` is `B`, `ρ` is its

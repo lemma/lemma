@@ -3,7 +3,7 @@ public import Proofs.Machine.BytesStep
 public import Proofs.Machine.Bytes
 public import Proofs.Query.RustSearchLoop
 
-/-! Package M (the machine): the call of `step` that the query makes (`search`, astep.rs:431), in the
+/-! The call of `step` that the query makes (`search`, astep.rs:431), in the
 form of `StepStatesFit`. Every state of the loop of `search` that still searches (`LoopInv`) holds a
 well formed heap with small cells (`WfHeap`, `CellsSmall`) and at most
 `heap0 + T * (Cost + 5)` cells besides the objects of `Ob` not held at the start (`Grow`), at most
@@ -11,7 +11,7 @@ the room `Lim` of the search (`LoopRoom.lim`, `cells_le_lim`); so the heap
 fits in bytes (`heapBytes_of_cells`) once `Lim` cells fit at the bytes of a `KeyedIndex`, and at the
 call of `step` on it (`StepEnv`) the states of `step` fit (`stepStatesBytes`).
 
-What the query parts give at that call (`c9_split.md`, "For C10a"): `LoopHyp L Lim ..` of the search
+What the query parts give at that call: `LoopHyp L Lim ..` of the search
 (its fields `wit` and `room`), `StepEnv` at every node (`node_env`), and the room in bytes
 `VecFits Lim keyedIndexBytes`.
 

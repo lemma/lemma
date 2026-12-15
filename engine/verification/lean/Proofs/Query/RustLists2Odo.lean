@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustLists1Base
 
-/-! Part C8 of goal 5 (proof plan 2.5): the odometer of `keyed_values` of `astep/lists.rs`.
+/-! The odometer of `keyed_values` of `astep/lists.rs`.
 
 `advance(pick, lens)` steps a mixed-radix counter whose digit `i` runs below `lens[i]`, digit `0`
 the least significant. Its value is `odoRank pick lens`. Over a valid pick (every digit below its

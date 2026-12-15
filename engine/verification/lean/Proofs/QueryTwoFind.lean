@@ -1,7 +1,7 @@
 module
 public import Proofs.QueryTwoFam
 
-/-! Part F1 of the finite world (`sim_plan.md` section F), `find` (`Step.find`, `findNone`,
+/-! `find` (`Step.find`, `findNone`,
 `AStep.found`). Both ways read the conditions in order from the first element, each on its own in
 the world (`FindsW`); two different outcomes differ first at the list, at a condition, or at the
 element found, whose place F1 then gives a `present` source, and `find` gives one too: through

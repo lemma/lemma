@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountMust
 public import Proofs.Query.RoomCountRep0
 
-/-! Layer 9 of the room (route B), G14 for `must` (lc-run-14): **the instances of a finite set of
+/-! **The instances of a finite set of
 places of `must`, with their makers, and their rows**.
 
 As `ancL`/`instS`/`rowsS` of `RoomCountInst` for `MadeLM`: `ancLM` follows the chosen maker (a frame

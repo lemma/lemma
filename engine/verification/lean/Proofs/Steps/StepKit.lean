@@ -1,9 +1,9 @@
 module
 public import Proofs.Steps.PureJunctionMain
 
-/-! Package S1: what every rule of a place has to show (`StepAt`), as one proposition `S1Body`, and
+/-! What every rule of a place has to show (`StepAt`), as one proposition `S1Body`, and
 the lemma for the rules that read nothing and give one value. A rule that adds cells to the heap
-needs room in it (`S1Room`), which `StepEnv` does not say (the report of package S1). -/
+needs room in it (`S1Room`), which `StepEnv` does not say (the report). -/
 
 @[expose] public section
 

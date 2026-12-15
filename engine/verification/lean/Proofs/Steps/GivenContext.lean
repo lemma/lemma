@@ -4,7 +4,7 @@ public import Proofs.Steps.GivenCells
 public import Proofs.Table.Access
 
 /-! The lookups of `engine/src/core/eval/context.rs` that the rule of `given` uses, against the Lean
-`Definition.member` (package S2). -/
+`Definition.member`. -/
 
 @[expose] public section
 

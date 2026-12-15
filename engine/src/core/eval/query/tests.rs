@@ -1894,7 +1894,7 @@ fn many_cost(n: usize) -> [usize; 4] {
     [w.runs, w.gives, wa.runs, wa.gives]
 }
 
-/// Design L.5: deciding an operator over one concrete list is `O(n)`, and `many_program` has a
+/// Deciding an operator over one concrete list is `O(n)`, and `many_program` has a
 /// fixed number of operator places over its `n` applications, so the work of `query` and `must`
 /// is linear in `n`: three times the applications cost at most four times the runs and the sets
 /// given (a quadratic cost would be nine times).
@@ -2336,7 +2336,7 @@ fn empty_query_cannot_see_a_unit_path_supplied_over_a_fallback() {
     }
 }
 
-/// `and` over 40 `given`s that may each be `present` (design B.2: a junction is a left-to-right
+/// `and` over 40 `given`s that may each be `present` (a junction is a left-to-right
 /// scan, so this is quick; a search over the witnesses `present`, `true` and `false` of each would
 /// have more than `2^40` leaves, as two of them go on). By
 /// `GetJunction`, a run reads `g_k` exactly when every earlier one is other than `false`, and a run
@@ -2494,7 +2494,7 @@ fn an_amount_of_many_units_whose_sizes_may_change() {
     assert!(check_covering(&prepared, &mut heap, &supplied, &one_size, 0) > 0);
 }
 
-/// room_design section 2 row 6 bounds `asked` of a place by `rd` (`Room.rd`, `reads` in
+/// The planner bounds `asked` of a place by `rd` (`Room.rd`, `reads` in
 /// `plan/room.rs`). The step of a supplied amount reads the size of every unit it names
 /// (`ReadsSup.amount`), so the abstract step at `g` needs all 40 sizes, each once; `rd` of a `given`
 /// counts the size of every unit an amount of its type may name in every instance (`Room.supRd`):
@@ -2527,11 +2527,11 @@ fn the_places_a_supplied_amount_needs_are_within_the_reads_of_its_given() {
     );
 }
 
-/// The program of room_design section 5: the root (0) has `items` (0), instances of 1, and `r` (1),
+/// The root (0) has `items` (0), instances of 1, and `r` (1),
 /// `map(items, x => x.m)`. The item (1) has `kids` (0) and `kids2` (1), rows of 1, `c1` (2) and
 /// `c2` (3), booleans, and `m` (4), `choose(c1: self, c2: first(kids).m, else first(kids2).m)`: the
 /// record of `m` may hold `2^N - 1` instances.
-fn section5_program() -> Program {
+fn recursive_member_program() -> Program {
     let mut e = Exprs::new();
     let kids = e.intern(Node::Given(0, None));
     let kids2 = e.intern(Node::Given(1, None));
@@ -2587,12 +2587,12 @@ fn inst_ty(d: usize) -> Ty {
     Ty::Elem(Elem::Inst(vec![d]))
 }
 
-/// The room of the section 5 program grows with the rows: it is planned up to three rows, and from
+/// The room of the recursive member program grows with the rows: it is planned up to three rows, and from
 /// four on it is rejected for its room alone (the renamer's cells per entry of its memo included).
 #[test]
 fn the_room_rejects_records_that_grow_with_the_rows() {
     for rows in [1usize, 2, 3, 4, 5, 6, 10] {
-        let program = section5_program();
+        let program = recursive_member_program();
         let a = evidence(&program, rows, &[]);
         let found = plan(&program, &a, &limits(rows));
         if rows <= 3 {
@@ -2641,7 +2641,7 @@ fn the_sum_over_a_million_rows_is_planned() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// RQ run 1: the leaves of a search against the planner's `Room.Λ`
+// The leaves of a search against the planner's `Room.Λ`
 
 /// The witnesses that `search` branches over at a place read in `Mode::Pass` (`push_witnesses`):
 /// a `Top` set gives its `present` witness and its parts, `Single` its value, `Plain` its final
@@ -2739,11 +2739,8 @@ fn append_over_elements_program() -> Program {
     )
 }
 
-/// Finding 1 of C10a run 2: `Room.Λ` of `append` and `top` is 1 (`Room.lean` `Λ`, `_ => 1`;
-/// `plan/room.rs` `leaves`, `_ => 1`), while `search` (`abstract_step`, `_` arm) branches over the
-/// `Mode::Pass` witnesses of both operands. On a planned program whose operands may each be one of
-/// several lists (and numbers), at concrete and at unknown elements, the leaves of the search at
-/// every `append` and `top` place the query's world meets are within the planner's count.
+/// `append` and `top` branch over the witnesses of both operands. Check the planner's
+/// leaf bound at every reached place, including concrete and unknown elements.
 #[test]
 fn append_and_top_search_within_the_planned_leaves() {
     let rows = 1;
@@ -2807,7 +2804,7 @@ fn append_and_top_search_within_the_planned_leaves() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// PL run 1: an application in the body of a list operator is closed below (`Program.ClosedBelow`)
+// An application in the body of a list operator is closed below (`Program.ClosedBelow`)
 
 /// The root has `as` (0), instances of 1 that a request supplies, with no fallback, and `s` (1),
 /// `sum(as, a => apply(2).h)` (the application at the path `[1, 0]`). Definition 1 has no member.
@@ -2894,9 +2891,8 @@ fn an_open_application_in_a_body_is_rejected() {
     assert_open_in_body(&rejected(&p, 1));
 }
 
-/// Finding 2 of C10a run 2 (RQ run 1): the application in the body binds every `given` of its
-/// definition 2, and the one in 2 does not bind `g` of 3. The plan rejects it at the application in
-/// the body; before, it planned it and `close` (`visit_given`) panicked on that `g`.
+/// The body binds every input of definition 2, but its nested application leaves
+/// `g` of definition 3 open. Planning must reject the outer application.
 #[test]
 fn an_open_application_below_an_application_in_a_body_is_rejected() {
     assert_open_in_body(&rejected(&apply_chain_program(1, false), 1));
@@ -2908,8 +2904,7 @@ fn an_open_application_two_levels_below_an_application_in_a_body_is_rejected() {
     assert_open_in_body(&rejected(&apply_chain_program(2, false), 1));
 }
 
-/// The program of the finding with `g` bound below the application in the body is planned, and the
-/// query of `s` with nothing supplied returns: it needs the list `as`.
+/// Binding `g` in the nested application leaves only the list `as` to supply.
 #[test]
 fn a_bound_given_below_an_application_in_a_body_is_queried() {
     let rows = 1;
@@ -3555,10 +3550,8 @@ fn chains_of_delegates_through_more_rows_are_within_the_record_bound() {
     delegates_within_the_record_bound(60, 5);
 }
 
-/// The chains of lcn-run-7 (its test `lcn7_same_rank_names_through_rows`): where the planner plans
-/// the program, every record of its world is within the planner's counts.
 #[test]
-fn the_chains_of_lcn_run_7_are_within_the_record_bound_where_planned() {
+fn same_rank_delegation_chains_obey_the_planned_record_bound() {
     for &(c, rows) in &[(10, 6), (20, 6), (30, 6), (40, 6), (60, 6), (60, 12)] {
         let program = delegation_program(c);
         let annotations = evidence(&program, rows, &[]);
@@ -3684,7 +3677,7 @@ fn many_lists_program(m: usize) -> Program {
 /// child is canonical to one it met before; so the steps of the walk of `r` are the requested rows
 /// plus, per canonical row, the rows of each of its `m` unsettled lists. With 8 lists and 2 rows the
 /// walk makes 18 steps, more than the canonical instances the planner counts (`Room.Ins`, 15); the
-/// planner charges the steps vector `Room.Gst` elements (rw-run-3).
+/// planner charges the steps vector `Room.Gst` elements.
 #[test]
 fn the_steps_of_a_global_walk_are_within_the_planners_count() {
     let rows = 2;
@@ -3712,7 +3705,7 @@ fn the_steps_of_a_global_walk_are_within_the_planners_count() {
 /// label `10 + j`), instances of `j + 1`; the definition 1 has `out` (0), which reads
 /// `first(.. first(first(self.kids).kids) ..).name` through the `k` lists; the definition `k + 1`
 /// has `name` (0), a number with no fallback. The place `out` of a row of `items` reads `name` `k`
-/// regions below the root of its node (rd-run-22, finding 2).
+/// regions below the root of its node.
 fn deep_read_program(k: usize) -> Program {
     let mut e = Exprs::new();
     let items = e.intern(Node::Given(0, None));
@@ -3747,7 +3740,7 @@ fn deep_read_program(k: usize) -> Program {
 /// `Machine::route` interns the path of an edge from the root of a node to the innermost root of
 /// the place read, with its prefixes, and that path may cross several regions: on
 /// `deep_read_program(k)` with nothing supplied, the place `out` of a row of `items` reads `name`
-/// across `k` regions, and the keys after the first region are new cells (rd-run-22, finding 2).
+/// across `k` regions, and the keys after the first region are new cells.
 /// The planner charges per root met `rho + 1` keys of at most `Kd` parts (the second sum of
 /// `Room.Hglob`), one for each root on its key and the empty key.
 #[test]
@@ -3785,7 +3778,7 @@ fn the_paths_of_edges_across_regions_are_within_the_planners_charge() {
 /// through the `k` applications; the definition `k + 1` has `name` (0), a number with no fallback.
 /// The place `name` at the end of the chain of a row is a `given` below the root `[items, 0]` of
 /// its node, and the keys below that root, `[sub]`, `[sub, sub]`, .., are held by no cell before
-/// `visit_given` interns them (rd-run-23: `k = 1`).
+/// `visit_given` interns them for `k = 1`.
 fn given_below_root_program(k: usize) -> Program {
     let mut e = Exprs::new();
     let items = e.intern(Node::Given(0, None));
@@ -3818,7 +3811,7 @@ fn given_below_root_program(k: usize) -> Program {
 /// `Machine::visit_given` interns the key below the root of the node of a `given` that no argument
 /// binds, with its prefixes, and those keys may be new cells: on `given_below_root_program(k)` with
 /// nothing supplied, the `k` keys `[sub]`, .., `[sub, .., sub]` below the root `[items, 0]` are
-/// (rd-run-23). The planner charges per root met, per instance of its own region, the application
+///. The planner charges per root met, per instance of its own region, the application
 /// and at most `bmax` positions after it (the third sum of `Room.Hglob`): `rootsMet 1 = 3`, the own
 /// region of a root of 1 has the instance of 1 and the `k` instances of the chain, and `bmax = 0`,
 /// so `(1 + 0) * 3 * (k + 1)`.

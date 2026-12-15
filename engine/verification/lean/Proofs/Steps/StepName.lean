@@ -2,7 +2,7 @@ module
 public import Proofs.Steps.StepBinder
 public import Proofs.Steps.GivenContext
 
-/-! Package S1: the rule of `name` (`StepRefines.nameBinder`, the name half): the outcome of the
+/-! The rule of `name` (`StepRefines.nameBinder`, the name half): the outcome of the
 member's place in the frame of the instance. -/
 
 @[expose] public section

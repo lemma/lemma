@@ -3,7 +3,7 @@ public import Proofs.QueryRankDefs
 public import Proofs.QueryWorldTS
 public import Proofs.RankSpec
 
-/-! Part R of the finite world (`sim_plan.md` section F): the order of `μ`, the occurrences tied to a
+/-! The order of `μ`, the occurrences tied to a
 frame (`TiedW`) of parts, operands and bodies, and the operator of a binder in the frame outside, with
 its scope. -/
 

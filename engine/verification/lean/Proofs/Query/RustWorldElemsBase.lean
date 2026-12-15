@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustWorldElemsAdd
 public import Proofs.Query.RustWorldRulesAStep
 
-/-! Part C9c of goal 5, run 1: what the element functions of `world.rs` that recall records share.
+/-! What the element functions of `world.rs` that recall records share.
 
 - `elems_add_spec`: `Elems::add` of a record adds its elements (`ThunksOf`) and its families
   (`PlacesOf`).

@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountCntFamStep
 public import Proofs.QueryRecordRename
 
-/-! Layer 9 of the room (route B), CNT: **`FamStep` survives the swaps** of `materialize`.
+/-! **`FamStep` survives the swaps** of `materialize`.
 
 A renaming of the keys of two regions with `WLaws` keeps the reads other than `openReads`
 (`mayReadOwn_ren`), the flow of a read into a value (`flows_ren`), the outcomes (`mayOut_ren`) and

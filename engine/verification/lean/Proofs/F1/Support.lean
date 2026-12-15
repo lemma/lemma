@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.Primitives
 
-/-! Package F1: the measures that the result of a primitive holds are those of its operands. -/
+/-! The measures that the result of a primitive holds are those of its operands. -/
 
 @[expose] public section
 

@@ -2,7 +2,7 @@ module
 public import Proofs.Apply.Size
 public import Proofs.Steps.StepName
 
-/-! Package R4: the rule of `sizeOf` (`StepRefines.unitSize`, the size half). -/
+/-! The rule of `sizeOf` (`StepRefines.unitSize`, the size half). -/
 
 @[expose] public section
 

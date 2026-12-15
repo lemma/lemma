@@ -3,7 +3,7 @@ public import Proofs.Query.RoomLedgerLeafCompute
 public import Proofs.Query.RoomLedgerAdvance
 public import Proofs.Query.RustAStepFormHeld
 
-/-! The room of `compute`, route B, layer 4 (rd-run-14): **`World::compute` in the ledger**
+/-! **`World::compute` in the ledger**
 (`compute_L`). The chain of `compute_R` with the ledger forms of its parts: `astep_L` (the runs of
 the abstract step, each charged `Da π`), `compute_loop_L`, `given_rules_L` (`givenDr`),
 `element_rules_L`, `pick_rules_L` (no cell), `body_rules_L` (`3`), `key_rules_L` (`Dk`),
@@ -35,7 +35,7 @@ def ElemsRep (w : World) (π : Place) (CB : ARep) : Prop :=
     ARep.Same CB (bodyRep R5 π CP) ∧ (∀ ρ ∈ elemFin R3 π, ARec.Rep w ρ (R3 ρ)) ∧
     (∀ ρ ∈ pickFin R4 π, ARec.Rep w ρ (R4 ρ)) ∧ (∀ ρ ∈ bodyFin R5 π, ARec.Rep w ρ (R5 ρ))
 
-/-- **The charge of one run of `compute` at `π`** (`Dr π` of rd-run-10, as proven): the abstract
+/-- **The charge of one run of `compute` at `π`** (`Dr π`): the abstract
 step `Da π`, the given rules within `Kg π` (`givenDr` at a rep of the step), the body rules `3`, the
 keys `Dk π`, the elements within `Kel π` (`2 * keyedSum` of the lists of `CB`) and `Dm`, `De`, `Df`,
 and the key of the rows given `rgCost`; all within `U.dr π`. The reps are those with their lists
@@ -789,7 +789,7 @@ theorem compute_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
             ⟨fun h => Or.inl h, fun h => h.resolve_right fun ⟨⟨ht, _⟩, _⟩ => hntop ht⟩)
           hP6 hb) hgv7 leafSlots
 
-/-- **The ghost set at `π`** (rd-run-16): a ghost exempt at `π` with the ghost of `π` replaced by
+/-- **The ghost set at `π`**: a ghost exempt at `π` with the ghost of `π` replaced by
 `L`, when the runs at `π` are within the places asked and `L`, distinct, `L` holds no place asked and
 places `π` may stop at, and a ghost at `π` means a run at the places asked ended `Ok`. -/
 theorem ghost_at {SD : Place → List Place → Prop} {heap : eval.heap.Heap}
@@ -821,7 +821,7 @@ theorem ghost_at {SD : Place → List Place → Prop} {heap : eval.heap.Heap}
     · rw [Function.update_of_ne e] at hn; exact h.wait i ρ hi hf hn
 
 open Lemma.Ir.OutcomeReach in
-/-- **`World::compute` meets `ComputeLedger`** (rd-run-16, `computeSpec_R` in the ledger): for the
+/-- **`World::compute` meets `ComputeLedger`** (`computeSpec_R` in the ledger): for the
 places of `Pc` that are their own canonical places, reached, good, with the distinct stops and
 completion covered by `U.mult`, with the charge of a run (`RunCharge`)
 and funding for its operand reads. The runs left come from the ghost
@@ -830,7 +830,7 @@ at `π` on `Ok`; on a step error the ghost of `π` is empty (no run at the place
 on a rule error it gains the place of the error, which is not asked and not finished. The record's
 families come from its element sources (`compOk_famSrc`), and at the size of a unit they are the
 place alone (`aCompute_families_sizeOf`). The determinism of the step is the conjunct `StepDone w`
-of `AbstractStepSpecG` (sl-run-9, sl-run-18). -/
+of `AbstractStepSpecG`. -/
 theorem computeLedger_L {L : Limits} (E : Demand.Env w A L) {Dr : Place → Nat}
     (h64 : Usize.max = 2 ^ 64 - 1) (hf : StaticFits P A N U Dr heapB) (bound : SlotBound P A N U) (hPw : w.ctx.prog = P)
     (hQW : QueryAStep.QWorld w A) (hFU : QueryDepthW.Family.FamilyUnobserved w A)

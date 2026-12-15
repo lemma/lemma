@@ -3,7 +3,7 @@ module
 public import Proofs.Query.RustLists2Prefix
 public import Proofs.Query.RustLists2Run
 
-/-! Part C8 of goal 5, run 6: **the model of a `KeyRun`** (`KR`) against the rep forms of
+/-! **The model of a `KeyRun`** (`KR`) against the rep forms of
 `unique` and `index` (`keysEvery`, `keysAnyTop`, `keysAnyViolation`).
 
 - `choiceE`: the entry `choice_of` adds to the pool for a value, if any.

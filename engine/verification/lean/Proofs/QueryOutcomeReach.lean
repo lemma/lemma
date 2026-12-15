@@ -4,9 +4,9 @@ public import Proofs.QueryDemandDefs
 public import Specification.Ir.Theorems
 public import Proofs.QueryFamilyBase
 
-/-! Part OE of goal 5, run 2: **the places that the query reaches** (`OutcomeReach.Reached`; `Lemma.Ir.Reached` is the reach of an answer).
+/-! **The places that the query reaches** (`OutcomeReach.Reached`; `Lemma.Ir.Reached` is the reach of an answer).
 
-Run 1 (`Proofs/QueryOutcomeCex.lean`) showed that a good place (`GoodP`) of the world of a query
+(`Proofs/QueryOutcomeCex.lean`) shows that a good place (`GoodP`) of the world of a query
 may have no outcome: a good instance need not be one that the query builds. `Reached` keeps the
 places that the Rust `query` and `must` (`machine.rs` `close`, `must`; `world.rs` `ensure`,
 `advance`, `compute`) can pass to `abstract_step`, from the place of an entry of the answer of
@@ -156,7 +156,7 @@ theorem read_step_outcome {M : Memo} {rs : List Place} {o : Outcome} (h : AStep 
     (hr : ∀ r ∈ rs, ∀ o', M r = some o' → MayOut w r o') : MayOut w π o :=
   MayOut.step h hr
 
-/-! ## Run 6: the read through a complete step, and what it rests on
+/-! ## the read through a complete step, and what it rests on
 
 `reached_has_outcome` alone does not give the demand of a read that `abstract_step` reports: a
 demand of a read by the rule (`MayRead'.step`) needs a complete step of the rule through it, over
@@ -164,7 +164,7 @@ outcomes of the world, within the depth limit (`read_step_outcome`). `StepThroug
 the rule of `π` reads `σ` after outcomes of the world (`ReadsAfter`), some complete step of the
 rule (`AStep`) over outcomes of the world (`Valid`) reads `σ`. The outcomes of the prefix need not
 be kept: an unsettled place may have an ill-typed rigid value, after which the rule may have no
-complete step (`QueryOutcomeProgressCex.lean`, run 4a).
+complete step (`QueryOutcomeProgressCex.lean`).
 
 `ReachedThrough` is what the demand of the query uses (`Proofs/Query/OutcomeDemand.lean`): at every
 reached place, `StepThrough` for every place and some outcome. It is proven from four parts in
@@ -215,7 +215,7 @@ theorem stepThrough_mayRead (hT : StepThrough w π σ) (hr : ReadsAfter w π σ)
   obtain ⟨M, rs, o, hA, hV, hσ⟩ := hT hr
   exact MayRead'.step hA hV hσ
 
-/-- **A reached place has an outcome** (run 2's goal). -/
+/-- **A reached place has an outcome** (goal). -/
 theorem reached_has_outcome (hR : ReachedThrough w A) (h : Reached w A π) : ∃ o, MayOut w π o :=
   (hR π h).2
 

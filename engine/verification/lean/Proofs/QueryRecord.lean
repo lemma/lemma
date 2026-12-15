@@ -3,7 +3,7 @@ module
 public import Proofs.QueryRecordJoin
 public import Proofs.QueryRenameRead
 
-/-! Part B6b of proof plan q5 (design A.1, L.3, C.2; proof plan 2.6): the record that `compute` of
+/-! The record that `compute` of
 `world.rs` builds, as a Lean function `aCompute` of the rep `st` and the reads `sr` of the abstract
 step, the places `ur` that reading the units a supplied value names reads, and the records `R` of the
 places it recalls; and its reads.

@@ -3,7 +3,7 @@ public import Proofs.Machine.BytesStep
 public import Proofs.Apply.Rule
 public import Proofs.Steps.GivenAmountDefs
 
-/-! Package M (the machine): the sizes of units that `sizes_of` (units.rs:54) pushes, at its two
+/-! The sizes of units that `sizes_of` (units.rs:54) pushes, at its two
 calls, fit in bytes with no premise beyond the context of the call. The loop pushes a size only while
 the values are as many as the exponents (`count`), so it pushes at most `count`; at both calls
 `count` is the number of factors, below `nameLimit`:

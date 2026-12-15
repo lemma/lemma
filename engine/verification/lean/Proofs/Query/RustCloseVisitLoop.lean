@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RustCloseRoute
 public import Proofs.Query.RustCloseRecord
 
-/-! Part C10a of goal 5, run 5: **the loop of `Machine::visit` over the reads of a record.**
+/-! **The loop of `Machine::visit` over the reads of a record.**
 
 Each read `ρ` of the record (an id of the table of places) is followed (`follows`) and, when it
 follows, routed from the node `node` (`route`). The loop keeps a step of the world, the closure

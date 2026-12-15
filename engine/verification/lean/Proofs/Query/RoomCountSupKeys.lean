@@ -1,8 +1,8 @@
 module
 public import Proofs.Query.RoomCountRho
 
-/-! Layer 9 of the room (route B), the field `sup` of `PlaceCounts`: **one place per key** of the
-walk of a unit (lc-run-6, gaps 2 and 4).
+/-! **One place per key** of the
+walk of a unit (gaps 2 and 4).
 
 - One instance per sited key (`aInst_unique`): an application at an instance is the instance its
   rule makes (`mayOut_apply`), and a row is the instance of the site of its key with no arguments

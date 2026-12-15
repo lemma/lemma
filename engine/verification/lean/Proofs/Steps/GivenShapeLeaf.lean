@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenShapeAmount
 
-/-! Package F2-B: `shape_leaf` decides `Shape` for an element type that is no range. -/
+/-! `shape_leaf` decides `Shape` for an element type that is no range. -/
 
 @[expose] public section
 

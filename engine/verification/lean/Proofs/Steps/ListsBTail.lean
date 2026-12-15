@@ -7,7 +7,7 @@ public import Proofs.Steps.ListsBNodup
 public import Proofs.Steps.ListsElement
 public import Proofs.Steps.PureOutcomes
 
-/-! Package S3 part B: the rules `filter`, `sort`, `sum` and `product` read the list and the
+/-! The rules `filter`, `sort`, `sum` and `product` read the list and the
 condition, key or body at each element (`step_elementwise`). The Lean rule of the four is the same
 (`EWRule`); what they do with the values read is their tail (`ewTail`). -/
 

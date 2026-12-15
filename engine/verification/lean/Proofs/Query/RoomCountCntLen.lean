@@ -3,7 +3,7 @@ public import Proofs.QueryWorldTS
 public import Proofs.TypeSound.P_OccTyped
 public import Proofs.RankOcc
 
-/-! Layer 9 of the room (route B), CNT, the list lengths (`world_listLen_le` of `room_design`): in a
+/-! The list lengths (`world_listLen_le`): in a
 world of a plan (`TS.Hyp`: the widening and the accepting world), every list or table a place may
 have is at most as long as the evidence of every occurrence the place is well typed at. So the
 reads per element of a list operator (`rd1 * len al`) and the frames of its body count the

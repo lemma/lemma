@@ -7,14 +7,14 @@
 //! - `GraphBuilder` makes a graph with every node of a key, every edge and every end once, and
 //!   drops at the end the nodes that are not on a path from the start to an end, which spell no
 //!   key.
-//! - The site walk (design G.4, `known`): the keys of the lists whose rows an amount of the shape
+//! - The site walk (`known`): the keys of the lists whose rows an amount of the shape
 //!   of a member may name (`nameable_iff`, second conjunct), as a graph over (definition, rows).
 //! - `consults_rows`: the keys that the rule of a `given` place consults besides its own key
 //!   (`Ctx.Consults`, second disjunct): the row keys of the value of the shape of the member
 //!   supplied at its key, and, when a request that widens the request may supply one, the site walk
 //!   of the units that such an amount may name (`nameable_units`, decided with `hnf::member` as
 //!   `nameable_iff` states).
-//! - `needed_graph`, `reach_graph`, `known_graph` (design G.4): from the closures of the machine
+//! - `needed_graph`, `reach_graph`, `known_graph`: from the closures of the machine
 //!   (`machine::close`), a node per context, the parts of each region entered as a chain between
 //!   the nodes, and the keys of the `given`s met (and what they consult) as chains to the end node.
 //!   A node of a context stands for every path of edges from node 0 to it, so a graph of the size
@@ -522,7 +522,7 @@ pub(crate) fn leads_to_units(
     leads
 }
 
-/// The site walk (design G.4): from the node `from`, which stands for the root path, the keys
+/// The site walk: from the node `from`, which stands for the root path, the keys
 /// `q ++ [label l]` such that some site path `q ++ [label l, position j] ++ rest` is a site of the
 /// definition of a unit of `units`, through at most `rows_limit` rows (`Key.rows`), each ending at
 /// the end node. With `Ends::Fallback`, only those whose member has a fallback. Nodes are
@@ -859,7 +859,7 @@ pub fn consults_rows(
 }
 
 // ---------------------------------------------------------------------------------------------
-// The graphs of `needed` and `known` (design G.4)
+// The graphs of `needed` and `known`
 
 /// The node of each context of a closure, the start for node 0, and an edge chain for each region
 /// entered: its parts from the node it is entered from to its node.

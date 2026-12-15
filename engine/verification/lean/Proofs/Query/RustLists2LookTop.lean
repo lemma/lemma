@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustLists2LookRows
 
-/-! Part C8 of goal 5 (proof plan 2.5), run 2: `lookup` of `astep/lists.rs` with a key place that
+/-! `lookup` of `astep/lists.rs` with a key place that
 may have a `present` source and a table that may not (the branch `any_top`).
 
 Every place read has an outcome there (else `any_empty`). Then a run passes on the `present`

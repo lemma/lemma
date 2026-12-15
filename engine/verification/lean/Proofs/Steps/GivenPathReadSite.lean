@@ -3,7 +3,7 @@ public import Specification.Link.Steps
 public import Proofs.EvidenceOfPlan
 public import Proofs.Steps.GivenWalk
 
-/-! Package F2-C1: what an instance that a memo of an answer holds at the path of a site is: it is
+/-! What an instance that a memo of an answer holds at the path of a site is: it is
 of the definition of the site, and an argument that binds one of its members is one that the
 application of the site binds (`Evidence.Sealed`). The proof is by the rules of the places that the
 walk to the instance reads (`Step.apply`, `Step.given...`). -/

@@ -259,7 +259,7 @@ fn repeated_squaring_across_rules_violates_at_magnitude_limit() {
     };
     assert!(!n.is_negative());
     assert_eq!(
-        lemma_engine::runtime::math::naturals::bit_length(n.numerator()),
+        lemma_engine::core::math::naturals::bit_length(n.numerator()),
         25969
     );
     assert_eq!(n.denominator().limbs, [1]);

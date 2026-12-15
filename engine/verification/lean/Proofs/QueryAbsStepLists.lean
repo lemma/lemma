@@ -3,7 +3,7 @@ module
 public import Proofs.QueryAbsStepSup
 public import Proofs.QueryFamily
 
-/-! Part B2b of proof plan q5 (design L.2 to L.5, `astep/lists.rs`): the outcomes and the reads of
+/-! The outcomes and the reads of
 the list operators in the abstract step, against the world.
 
 The list place `⟨Φ, l⟩` of a list operator is, by the record of the place:

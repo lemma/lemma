@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenReadsListLoop
 
-/-! Package F2-C3: the completeness of the loop that reads the items of a supplied list. -/
+/-! The completeness of the loop that reads the items of a supplied list. -/
 
 @[expose] public section
 

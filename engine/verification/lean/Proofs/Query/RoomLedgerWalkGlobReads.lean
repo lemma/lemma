@@ -2,7 +2,7 @@ module
 public import Proofs.Query.GlobalAttempts
 public import Proofs.Query.RustMustGetL
 
-/-! The room of the walks, route B, layer 5 (rw-run-4, job 2): **`World::global_reads_of` in the
+/-! **`World::global_reads_of` in the
 ledger** (`global_reads_of_L`, the port of `globalReadsOfSpec_holds`), a step of the world of the
 run (`MStepL`).
 

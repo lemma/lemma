@@ -4,15 +4,15 @@ public import Proofs.Query.RoomCountCntNodes
 public import Proofs.Query.RoomCountCloseTerms
 public import Proofs.Query.RustMustProjectSetL
 
-/-! Layer 9 of the room (route B), lc-run-21: **the stack of `must` in the planner's terms**
+/-! **The stack of `must` in the planner's terms**
 (`machine.rs`, `must`, `push_needs`; the room entry `(Dc + Cm * rrSum) * bPlace` of
 `Program.queryRoom`).
 
 A run of `compute` at a place `t` that ends `Err` pushes the place it names and the places of
 `wanted`: only a projection fills `wanted` (`project_set`), with at most one place per instance the
 operand may be (`missing`, one per instance of `insts_of`). So the extra places of one push at `t`
-are at most `nd t` (`RustMustProjectSetL`, rd-run-23): the instances the operand of a projection
-may be, and `0` at every other place. The segment invariant of the stack (rd-run-22) bounds the stack by `1 + Σ (1 + extra)` over
+are at most `nd t` (`RustMustProjectSetL`): the instances the operand of a projection
+may be, and `0` at every other place. The segment invariant of the stack bounds the stack by `1 + Σ (1 + extra)` over
 the waiting places, which are canonical places of `must`.
 
 - `sum_le_occsF`: the weighted count of `sum_le_occs` (RoomCountCntNodes) for any lift of places;

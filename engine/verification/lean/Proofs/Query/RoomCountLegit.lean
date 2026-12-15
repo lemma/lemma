@@ -2,7 +2,7 @@ module
 public import Proofs.Query.RoomCountPlaces
 public import Proofs.QueryOutcomeFrameHold
 
-/-! Layer 9 of the room (route B), G14: **the binders of the frames of the run are bound where the
+/-! **The binders of the frames of the run are bound where the
 world binds them** (`bindAt`). A list operator binds, at the position `0`, its list pending in the
 frame outside it, and at the position `j + 1` the element `j` of a list value that its list place,
 which does not change, may have. `Legit` states this as a `FrameHold.Check` (whose `bind` sees the

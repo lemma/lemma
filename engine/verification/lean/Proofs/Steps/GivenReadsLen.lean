@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.GivenReadsBase
 
-/-! Package F2-C3: a reading of a supplied value reads at most as many places as the value is
+/-! a reading of a supplied value reads at most as many places as the value is
 worth (`ReqVal.cost`), so that the vector of the places it reads has room for them. -/
 
 @[expose] public section

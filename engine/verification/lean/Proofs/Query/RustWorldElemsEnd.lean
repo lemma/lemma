@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldElemsBase
 
-/-! Part C9c of goal 5, run 1: **`end_elements`** (`world.rs`; `ElemFromE.head`, `tail`) against
+/-! **`end_elements`** (`world.rs`; `ElemFromE.head`, `tail`) against
 `endSrc` (QueryRecord.lean): at `first l` or `last l`, for each list of the set of outcomes of the
 list place, its first or last element; when pending and its place has an outcome, the elements and
 families of the record of that place added.

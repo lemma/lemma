@@ -3,7 +3,7 @@ public import Proofs.Machine.BytesMustVectors
 public import Proofs.Query.RustMustMemberL
 public import Proofs.Query.RustMustProject
 
-/-! Route B, layer 6 (rd-run-19): **the loops of `member_lacks` and `member_set` in the ledger**. -/
+/-! **The loops of `member_lacks` and `member_set` in the ledger**. -/
 
 @[expose] public section
 

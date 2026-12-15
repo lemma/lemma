@@ -1,12 +1,12 @@
 module
 public import Proofs.Query.RustWorldRulesDem
 
-/-! Part C9b of goal 5, run 15: **the error of `elements` at `find` is demanded** (`findFin`).
+/-! **The error of `elements` at `find` is demanded** (`findFin`).
 
 `find_elements` (world.rs) stops on the list place of `find l c`, or, over a list the step may read
 (`listsOf` of its record), on a place `conditions` finishes (`condFin`): the condition place of an
 element up to the first that may not be `false`, or the place of a pending element whose condition
-may be `true` (C9b run 15, the Rust recalls it only there). Each is a read of `Step.find`
+may be `true` (the Rust recalls it only there). Each is a read of `Step.find`
 (`Finds`) after the list and the conditions before it, which may be `false`, and for the element,
 its own condition, which may be `true`: so each is demanded (`readIf_demands`). A list that may
 change has a `present` source (`qWorld_fix`), so its record is `Top` and has no lists. -/

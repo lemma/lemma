@@ -2,10 +2,10 @@ module
 
 public import Proofs.QueryOutcomeChainClosure
 
-/-! Part OE of goal 5, run 19: **every place that the query reaches is in a frame of made
+/-! **Every place that the query reaches is in a frame of made
 instances** (`reached_madeC`), step (a) of `ChainClosure`.
 
-By induction on `Reaching`, as `reached_made` (run 8): the entry (`entry_madeC_*`); what a place
+By induction on `Reaching`, as `reached_made`: the entry (`entry_madeC_*`); what a place
 demands (`demands_hold` with `worldCheck_madeC`); a read after outcomes of the world (the prefix form
 of `step_hold`, with the goodness of the reads from `readsGood`); the walk to a root (`walk_hold`);
 what `must` needs; and a canonical place: the swap of a root keeps the check (`madeC_swap`). The swap

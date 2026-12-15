@@ -6,7 +6,7 @@ public import Proofs.TypeSound.Main4
 public import Proofs.ProvenanceTheorem
 public import Proofs.Machine.CostList
 
-/-! Package M (the machine): the facts about answers that the stack machine rests on.
+/-! The facts about answers that the stack machine rests on.
 
 A reference answer `E` (the answer that theorem 2 gives) holds every place that the machine makes an
 entry for. A place that the rule needs is read by the rule in `E`, so it is earlier than the place in

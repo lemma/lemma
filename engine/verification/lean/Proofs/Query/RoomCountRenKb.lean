@@ -3,7 +3,7 @@ public import Proofs.Query.RoomCountRenRoot
 public import Proofs.Query.RoomCountMust
 public import Proofs.TypeSound.P_OccB
 
-/-! Layer 9 of the room (route B), REN, item 1 (lc-run-17): **every key below a root has at most
+/-! **Every key below a root has at most
 `Kb (bmax) (rho dd)` parts**, so at most `Kq = Kb (bmax) (rhoMax)`.
 
 A key below a root is a prefix of the path of an instance that the run makes (the instance of a

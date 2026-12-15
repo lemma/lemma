@@ -5,7 +5,7 @@ public import Proofs.Query.RustLists2Run
 public import Proofs.Query.RustLists2One
 public import Proofs.Query.RustLists2Room
 
-/-! Part C8 of goal 5, run 8: **`keys_of_list_spec`**, `keys_of_list` of `astep/lists.rs` (lines
+/-! **`keys_of_list_spec`**, `keys_of_list` of `astep/lists.rs` (lines
 609 to 678) over the one list of a pinned list place, in a query world, with the records of the
 places not given hidden (`R ρ` empty off `gv`).
 
@@ -41,7 +41,7 @@ theorem forall₂_mem_left {α β : Type} {R : α → β → Prop} {l : List α}
     · obtain ⟨b, hb, hab⟩ := ih ha
       exact ⟨b, List.mem_cons_of_mem _ hb, hab⟩
 
-/-- The cells `keys_of_list` adds over the list `ts` at most (sl-run-6): the cells of its elements
+/-- The cells `keys_of_list` adds over the list `ts` at most: the cells of its elements
 (`elemGrow`, `elems_loop_spec`) and those of the keyed value of its rows (`Kd2OutGrowth`, at most
 `2` and one per item of the flat rows, `kd2OutGrowth_rows1_le`). The keyed value is made only when
 every element has one choice (the spans full), so the flat rows are one row per element, the
@@ -49,7 +49,7 @@ instance and at most `κ` key values (`flat_rows1_len_K`, `keyPlaces_len_le_kapp
 def keyedListGrow (P : Program) (Rp : Place → ARep) (ts : List Thunk) : Nat :=
   (ts.map (elemGrow P Rp)).sum + 2 + (1 + Room.κ P) * ts.length
 
-/-- **What `keys_of_list` looked up when it ends `Ok`** (sl-run-9, determinism): the loop over the
+/-- **What `keys_of_list` looked up when it ends `Ok`** (determinism): the loop over the
 elements stopped at `k`, the end of the list or an element with no choice and no violation (`every`
 false), and every element before `k` had what it looked up given (`ElemLooked`). -/
 def KeysDone (gv : List Place) (R : Place → ARec) (P : Program) (ts : List Thunk) : Prop :=

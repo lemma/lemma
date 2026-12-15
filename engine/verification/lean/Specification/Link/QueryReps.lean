@@ -4,7 +4,7 @@ public import Specification.Ir.QueryAbs
 public import Specification.Link.Query
 
 /-! The data of the query of the Rust (`engine/src/core/eval/query/table.rs`, `machine.rs`) as the Lean
-models of `QueryAbs.lean` (design q5, proof plan 1.3). The nodes are those of the table of the
+models of `QueryAbs.lean`. The nodes are those of the table of the
 program of the context, `ctx.program.exprs.nodes.val`. -/
 
 @[expose] public section
@@ -91,7 +91,7 @@ inductive KeySetRep (heap : eval.heap.Heap) : eval.query.machine.KeySet → (Key
       (hk : ∀ i ∈ xs, ∃ k, PathRep heap i k) :
       KeySetRep heap (.Keys s) (fun k => ∃ i ∈ xs, PathRep heap i k)
 
-/-! ## Key graphs (part C5)
+/-! ## Key graphs
 
 A Rust key graph stands for the Lean key graph of its numbers (`decodeGraph`) when its edges and
 ends are between its nodes. A builder (`GraphBuilder`) stands for what it has been given (`Built`):

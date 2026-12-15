@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustMustInter
 
-/-! Part C10b of goal 5, run 1: **`Musts::branch_set`** and **`Musts::choose_set`** (`machine.rs`):
+/-! **`Musts::branch_set`** and **`Musts::choose_set`** (`machine.rs`):
 `MustChoose` over the branches as read, the last first (`chooseSet_reverse`), or the canonical
 place, not computed, of the first place whose set is not computed (`GetErr`). `get_run` is one `get`
 in a run of steps from a world `W0`. -/

@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RoomCountCntForms2
 
-/-! Layer 9 of the room (route B), CNT, `cnt_sound` part 6: **projections, binders and `choose`**.
+/-! **Projections, binders and `choose`**.
 
 - `cntOK_project`: a projection is its member in each instance its operand may be
   (`(Cnt.sup (Cnt.scale k₀.v P) Cnt.one).own`);

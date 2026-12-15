@@ -5,7 +5,7 @@ public import Proofs.QueryDemandCanon
 public import Proofs.QueryRenameWorld
 public import Proofs.QueryRenameGood
 
-/-! Part OE of goal 5, run 15a: **the canon risk of `ReachedHold`**: the swap of a root for its
+/-! **The canon risk of `ReachedHold`**: the swap of a root for its
 representative keeps `provCheck` (`canon_prov`).
 
 A renaming keeps a `FrameHold` check when it keeps `C.inst` and `C.bind` on what holds only keys of

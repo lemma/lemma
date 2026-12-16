@@ -21,6 +21,6 @@ pub mod openapi;
 pub mod workspace;
 
 pub(crate) use commands::ServerArgs;
-pub use commands::{command, dispatch, select_plan};
+pub use commands::{command, dispatch, select_plan, select_request};
 /// Engine types used in CLI workspace, plan and evaluation APIs.
 pub use lemma_engine as engine;

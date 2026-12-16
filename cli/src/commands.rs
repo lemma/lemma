@@ -397,13 +397,45 @@ pub fn select_plan(
     })
 }
 
-fn evaluate_command(options: EvaluateOptions<'_>) -> Result<()> {
-    let mut payload = if options.stdin_data {
+/// Select the same plan and fixed input object as non-interactive evaluation.
+/// Read stdin at most once, even when a host will evaluate many assignments.
+pub fn select_request(
+    source: &Path,
+    arguments: &[String],
+    effective: Option<&str>,
+) -> Result<(lemma_engine::Plan, serde_json::Value)> {
+    let args = parse_evaluate_args(arguments)?;
+    let payload = request_payload(args.stdin_data, &args.data)?;
+    let plan = positional_plan(source, &args.positionals, effective)?;
+    Ok((plan, payload))
+}
+
+fn positional_plan(
+    source: &Path,
+    positionals: &[String],
+    effective: Option<&str>,
+) -> Result<lemma_engine::Plan> {
+    let (repo, name) = match positionals {
+        [] => (None, None),
+        [spec] => (Some(spec.as_str()), None),
+        [repo, spec] => (Some(repo.as_str()), Some(spec.as_str())),
+        _ => unreachable!("BUG: positional count checked by parser"),
+    };
+    select_plan(source, repo, name, effective)
+}
+
+fn request_payload(stdin_data: bool, data: &[String]) -> Result<serde_json::Value> {
+    let mut payload = if stdin_data {
         read_stdin_data()?
     } else {
         serde_json::json!({})
     };
-    crate::evaluation::merge_arguments(&mut payload, options.data)?;
+    crate::evaluation::merge_arguments(&mut payload, data)?;
+    Ok(payload)
+}
+
+fn evaluate_command(options: EvaluateOptions<'_>) -> Result<()> {
+    let mut payload = request_payload(options.stdin_data, options.data)?;
     let mut rules = options
         .rules
         .map(|names| parse_rule_names(names))
@@ -417,16 +449,9 @@ fn evaluate_command(options: EvaluateOptions<'_>) -> Result<()> {
         interactive::prompt_data(&plan, &rules, &mut payload)?;
         plan
     } else {
-        let (repo, name) = match options.positionals {
-            [] => (None, None),
-            [spec] => (Some(spec.as_str()), None),
-            [repo, spec] => (Some(repo.as_str()), Some(spec.as_str())),
-            _ => unreachable!("BUG: positional count checked by parser"),
-        };
-        select_plan(
+        positional_plan(
             options.source,
-            repo,
-            name,
+            options.positionals,
             options.effective.map(String::as_str),
         )?
     };

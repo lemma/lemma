@@ -1,4 +1,8 @@
-pub mod http;
-pub mod server;
-use lemma_cli::mcp::{catalog, error, tools};
-pub use server::McpConfig;
+use crate::documentation;
+pub mod catalog;
+pub mod error;
+pub(crate) mod http;
+pub mod quality;
+pub(crate) mod server;
+pub mod tools;
+pub(crate) use server::McpConfig;

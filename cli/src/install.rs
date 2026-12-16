@@ -434,7 +434,7 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
-    use super::fixture_transport::FixtureTransport;
+    use crate::fixture_transport::FixtureTransport;
 
     #[test]
     fn install_validates_transitive_repositories_together() {
@@ -722,7 +722,3 @@ mod tests {
         );
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/support/fixture_transport.rs"]
-mod fixture_transport;

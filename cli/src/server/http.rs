@@ -1,3 +1,4 @@
+use crate::evaluation::{bind, Evaluation};
 use axum::{
     body::Bytes,
     extract::{Path, Query, RawQuery, State},
@@ -6,7 +7,6 @@ use axum::{
     routing::get,
     Router,
 };
-use lemma_cli::evaluation::{bind, Evaluation};
 use lemma_engine::parsing::DateTimeValue;
 use lemma_engine::Engine;
 use serde::Deserialize;
@@ -88,7 +88,7 @@ fn resolve_effective(
 ) -> Result<DateTimeValue, (StatusCode, Json<ErrorResponse>)> {
     match raw.map(str::trim).filter(|s| !s.is_empty()) {
         Some(value) => lemma_engine::parsing::parser::selection_date(value).map_err(bad_request),
-        None => Ok(lemma_cli::openapi::now()),
+        None => Ok(crate::openapi::now()),
     }
 }
 
@@ -303,7 +303,7 @@ async fn specs(
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ErrorResponse>)> {
     let engine = engine_read(&state).await;
-    Ok(Json(serde_json::json!(lemma_cli::catalog::repositories(
+    Ok(Json(serde_json::json!(crate::catalog::repositories(
         &engine, false
     ))))
 }
@@ -332,15 +332,14 @@ async fn openapi_spec(
 ) -> Result<impl IntoResponse, (StatusCode, Json<ErrorResponse>)> {
     let effective = resolve_effective(q.effective.as_deref())?;
     let engine = engine_read(&state).await;
-    let spec =
-        lemma_cli::openapi::try_generate_openapi_effective(&engine, state.explain, &effective)
-            .map_err(bad_request)?;
+    let spec = crate::openapi::try_generate_openapi_effective(&engine, state.explain, &effective)
+        .map_err(bad_request)?;
     Ok(Json(spec))
 }
 
 async fn scalar_docs(State(state): State<AppState>) -> impl IntoResponse {
     let engine = engine_read(&state).await;
-    let sources = lemma_cli::openapi::temporal_api_sources(&engine);
+    let sources = crate::openapi::temporal_api_sources(&engine);
 
     let shared_opts = r#"layout: 'modern',
       theme: 'solarized',
@@ -500,7 +499,7 @@ async fn spec_get_show(
 
     let selected = plan(&engine, &spec_name, &effective)?;
     let effective_from = selected.show().declaration.effective_from();
-    let mut response = Json(lemma_cli::openapi::show_document(&selected)).into_response();
+    let mut response = Json(crate::openapi::show_document(&selected)).into_response();
     let headers_mut = response.headers_mut();
     for (k, v) in spec_response_headers(effective_from) {
         headers_mut.insert(k, v);
@@ -700,58 +699,57 @@ fn start_file_watcher(
     shared_engine: SharedEngine,
     workdir: PathBuf,
     fatal: tokio::sync::mpsc::UnboundedSender<anyhow::Error>,
-) -> anyhow::Result<lemma_cli::workspace::WatchGuard> {
+) -> anyhow::Result<crate::workspace::WatchGuard> {
     let watch_dir = workdir.clone();
-    let on_watch_event =
-        move |watch_result: Result<(), lemma_cli::workspace::WorkspaceDiskError>| {
-            match watch_result {
-                Ok(()) => {}
-                Err(error) => {
-                    if let Err(send_error) =
-                        fatal.send(anyhow::anyhow!("workspace watch failed: {error}"))
-                    {
+    let on_watch_event = move |watch_result: Result<(), crate::workspace::WorkspaceDiskError>| {
+        match watch_result {
+            Ok(()) => {}
+            Err(error) => {
+                if let Err(send_error) =
+                    fatal.send(anyhow::anyhow!("workspace watch failed: {error}"))
+                {
+                    info!("server already stopped; {}", send_error.0);
+                }
+                return;
+            }
+        }
+        info!("Detected .lemma file changes, refreshing...");
+        let engine_clone = shared_engine.clone();
+        let workdir_clone = workdir.clone();
+        let fatal_clone = fatal.clone();
+
+        // Spawn a dedicated OS thread for reloading. The notify
+        // callback is synchronous, so we create a fresh tokio
+        // runtime on a new thread to run the async reload.
+        std::thread::spawn(move || {
+            let runtime = match tokio::runtime::Runtime::new() {
+                Ok(rt) => rt,
+                Err(err) => {
+                    if let Err(send_error) = fatal_clone.send(anyhow::anyhow!(
+                        "failed to create tokio runtime for reload: {err}"
+                    )) {
                         info!("server already stopped; {}", send_error.0);
                     }
                     return;
                 }
-            }
-            info!("Detected .lemma file changes, refreshing...");
-            let engine_clone = shared_engine.clone();
-            let workdir_clone = workdir.clone();
-            let fatal_clone = fatal.clone();
+            };
 
-            // Spawn a dedicated OS thread for reloading. The notify
-            // callback is synchronous, so we create a fresh tokio
-            // runtime on a new thread to run the async reload.
-            std::thread::spawn(move || {
-                let runtime = match tokio::runtime::Runtime::new() {
-                    Ok(rt) => rt,
+            runtime.block_on(async {
+                // Build scratch outside the write lock so HTTP readers
+                // are not blocked for the full workspace load.
+                match crate::workspace::compile_workspace(&workdir_clone) {
+                    Ok(scratch) => {
+                        let spec_count = crate::catalog::workspace_names(&scratch).len();
+                        *engine_clone.write().await = scratch;
+                        info!("Refreshed engine with {} spec(s)", spec_count);
+                    }
                     Err(err) => {
-                        if let Err(send_error) = fatal_clone.send(anyhow::anyhow!(
-                            "failed to create tokio runtime for reload: {err}"
-                        )) {
-                            info!("server already stopped; {}", send_error.0);
-                        }
-                        return;
+                        warn!("Refresh failed (keeping previous engine): {}", err);
                     }
-                };
-
-                runtime.block_on(async {
-                    // Build scratch outside the write lock so HTTP readers
-                    // are not blocked for the full workspace load.
-                    match lemma_cli::workspace::compile_workspace(&workdir_clone) {
-                        Ok(scratch) => {
-                            let spec_count = lemma_cli::catalog::workspace_names(&scratch).len();
-                            *engine_clone.write().await = scratch;
-                            info!("Refreshed engine with {} spec(s)", spec_count);
-                        }
-                        Err(err) => {
-                            warn!("Refresh failed (keeping previous engine): {}", err);
-                        }
-                    }
-                });
+                }
             });
-        };
+        });
+    };
 
     let (on_change, changes) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -760,7 +758,7 @@ fn start_file_watcher(
         }
     });
 
-    let guard = lemma_cli::workspace::watch_lemma_workspace(watch_dir.clone(), on_change)
+    let guard = crate::workspace::watch_lemma_workspace(watch_dir.clone(), on_change)
         .map_err(|error| anyhow::Error::msg(error.to_string()))?;
 
     info!("Watching {:?} for .lemma file changes", watch_dir);
@@ -774,7 +772,7 @@ fn cold_load_into_live_or_keep(
     engine: &mut Engine,
     workdir: &std::path::Path,
 ) -> anyhow::Result<()> {
-    *engine = lemma_cli::workspace::compile_workspace(workdir)
+    *engine = crate::workspace::compile_workspace(workdir)
         .map_err(|err| anyhow::anyhow!("{err}; previous engine kept"))?;
     Ok(())
 }
@@ -796,8 +794,7 @@ mod refresh_tests {
             "good.lemma",
             "spec good\ndata v: 1\nrule r: v\n",
         );
-        let mut engine =
-            lemma_cli::workspace::compile_workspace(root.path()).expect("initial load");
+        let mut engine = crate::workspace::compile_workspace(root.path()).expect("initial load");
         assert!(engine.plan("good", "2026").is_ok());
 
         write_lemma(root.path(), "bad.lemma", "this is not valid lemma!!!\n");
@@ -822,15 +819,14 @@ mod refresh_tests {
             "good.lemma",
             "spec good\ndata v: 1\nrule r: v\n",
         );
-        let mut engine =
-            lemma_cli::workspace::compile_workspace(root.path()).expect("initial load");
+        let mut engine = crate::workspace::compile_workspace(root.path()).expect("initial load");
 
         write_lemma(
             root.path(),
             "broken.lemma",
             "spec broken\nuses missing: nonexistent\nrule r: 1\n",
         );
-        let result = lemma_cli::workspace::compile_workspace(root.path());
+        let result = crate::workspace::compile_workspace(root.path());
         assert!(result.is_err(), "broken dependency must fail refresh");
         assert!(engine.plan("good", "2026").is_ok());
 
@@ -847,8 +843,7 @@ mod refresh_tests {
     fn successful_scratch_swap_replaces_engine() {
         let root = tempfile::tempdir().expect("tempdir");
         write_lemma(root.path(), "a.lemma", "spec a\ndata v: 1\nrule r: v\n");
-        let mut engine =
-            lemma_cli::workspace::compile_workspace(root.path()).expect("initial load");
+        let mut engine = crate::workspace::compile_workspace(root.path()).expect("initial load");
 
         fs::remove_file(root.path().join("a.lemma")).expect("remove a");
         write_lemma(root.path(), "b.lemma", "spec b\ndata v: 2\nrule r: v\n");

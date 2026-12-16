@@ -197,7 +197,7 @@ mod imp {
         }
     }
 
-    struct McpServer<T: lemma_cli::install::HttpTransport> {
+    struct McpServer<T: crate::install::HttpTransport> {
         engine: Engine,
         config: McpConfig,
         /// Workspace directory for write persist (add / update / remove / clear / install).
@@ -279,10 +279,10 @@ mod imp {
 
     /// Atomic write: temp file in same directory, fsync, rename.
     fn atomic_write(path: &Path, contents: &str) -> io::Result<()> {
-        lemma_cli::install::atomic_write(path, contents)
+        crate::install::atomic_write(path, contents)
     }
 
-    impl<T: lemma_cli::install::HttpTransport> McpServer<T> {
+    impl<T: crate::install::HttpTransport> McpServer<T> {
         fn new(engine: Engine, config: McpConfig, workdir: PathBuf, transport: T) -> Self {
             Self {
                 engine,
@@ -325,7 +325,7 @@ mod imp {
                     ))
                 }
                 SourceType::Dependency(id) => {
-                    Ok(lemma_cli::deps::dependency_cache_file(&self.workdir, id))
+                    Ok(crate::deps::dependency_cache_file(&self.workdir, id))
                 }
                 SourceType::Volatile => Err(McpError::invalid_params(
                     "volatile sources cannot be persisted".to_string(),
@@ -875,7 +875,7 @@ mod imp {
                 })?,
             };
 
-            let outcome = lemma_cli::install::install_registry_dependency(
+            let outcome = crate::install::install_registry_dependency(
                 &self.workdir,
                 repository,
                 force,
@@ -883,38 +883,38 @@ mod imp {
             );
 
             let (relative_path, freshly_written) = match outcome {
-                Ok(lemma_cli::install::InstallOutcome::AlreadyUpToDate {
-                    relative_path, ..
-                }) => (relative_path, false),
-                Ok(lemma_cli::install::InstallOutcome::Written { relative_path, .. }) => {
+                Ok(crate::install::InstallOutcome::AlreadyUpToDate { relative_path, .. }) => {
+                    (relative_path, false)
+                }
+                Ok(crate::install::InstallOutcome::Written { relative_path, .. }) => {
                     (relative_path, true)
                 }
-                Err(lemma_cli::install::InstallError::Plan(load_err)) => {
+                Err(crate::install::InstallError::Plan(load_err)) => {
                     return map_tool_result(Err(ToolError::diagnostics(
                         lemma_engine::Error::Multiple(load_err),
                         &[],
                     )));
                 }
-                Err(lemma_cli::install::InstallError::Registry(error)) => {
+                Err(crate::install::InstallError::Registry(error)) => {
                     return Err(McpError::internal_error(format!(
                         "LemmaBase error for {repository}: {error}"
                     )));
                 }
-                Err(lemma_cli::install::InstallError::UnparseableRegistry(error)) => {
+                Err(crate::install::InstallError::UnparseableRegistry(error)) => {
                     return Err(McpError::internal_error(format!(
                         "LemmaBase returned unparseable repository: {error}"
                     )));
                 }
                 Err(
-                    error @ (lemma_cli::install::InstallError::Conflict { .. }
-                    | lemma_cli::install::InstallError::Io(_)
-                    | lemma_cli::install::InstallError::Workspace(_)),
+                    error @ (crate::install::InstallError::Conflict { .. }
+                    | crate::install::InstallError::Io(_)
+                    | crate::install::InstallError::Workspace(_)),
                 ) => {
                     return Err(McpError::invalid_params(error.to_string()));
                 }
             };
 
-            self.engine = lemma_cli::workspace::compile_workspace(&self.workdir)
+            self.engine = crate::workspace::compile_workspace(&self.workdir)
                 .map_err(|error| McpError::internal_error(error.to_string()))?;
             let message = if freshly_written {
                 format!("Installed {} -> {}", repository, relative_path.display())
@@ -1035,7 +1035,7 @@ mod imp {
         pub(crate) fn spawn(engine: Engine, config: McpConfig, workdir: PathBuf) -> Self {
             let request_timeout = config.request_timeout;
 
-            let transport = lemma_cli::install::ReqwestTransport::new();
+            let transport = crate::install::ReqwestTransport::new();
             let (work_tx, work_rx) = std::sync::mpsc::channel::<McpWork>();
             std::thread::spawn(move || {
                 let mut server = McpServer::new(engine, config, workdir, transport);

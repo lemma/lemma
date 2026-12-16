@@ -1,19 +1,26 @@
-//! Shared services for the Lemma CLI, language server and OpenAPI tools.
-pub mod deps;
+//! Command dispatch and shared services for the Lemma CLI and its consumers.
+mod commands;
+mod data_json;
+mod error_formatter;
+#[cfg(test)]
+#[path = "../tests/support/fixture_transport.rs"]
+mod fixture_transport;
+mod interactive;
+mod server;
+mod unit_value_prompt;
 
 pub mod catalog;
+pub mod deps;
 pub mod doc_fences;
 pub mod documentation;
 pub mod evaluation;
 pub mod install;
 pub mod lsp;
+pub mod mcp;
 pub mod openapi;
 pub mod workspace;
 
-pub mod mcp {
-    use crate::documentation;
-    pub mod catalog;
-    pub mod error;
-    pub mod quality;
-    pub mod tools;
-}
+pub(crate) use commands::ServerArgs;
+pub use commands::{command, dispatch, select_plan};
+/// Engine types used in CLI workspace, plan and evaluation APIs.
+pub use lemma_engine as engine;

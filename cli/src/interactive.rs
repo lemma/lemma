@@ -1,7 +1,7 @@
+use crate::evaluation::{bind, Evaluation};
 use anyhow::{Context, Result};
 use chrono::NaiveDate;
 use inquire::{validator::Validation, Confirm, DateSelect, MultiSelect, Select, Text};
-use lemma_cli::evaluation::{bind, Evaluation};
 use lemma_engine::{
     parsing::{
         DataValue, ParentType, ParsedValue, PrimitiveKind, TimezoneValue, TypeConstraintCommand,
@@ -28,7 +28,7 @@ fn spec_picker_label(spec: &Spec) -> String {
 pub fn select_plan(engine: &Engine, args: &[String], effective: Option<&String>) -> Result<Plan> {
     let date = match effective {
         Some(raw) => lemma_engine::parsing::parser::selection_date(raw)?,
-        None => lemma_cli::openapi::now(),
+        None => crate::openapi::now(),
     };
     let (repo, name) = match args {
         [] => (None, None),

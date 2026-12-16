@@ -346,7 +346,7 @@ theorem keyedErrPost_holds (hraise : KdRaiseAllR) {w : World} {A : Annotations} 
     (hxb : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
     (hp : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, x⟩)
     (hl : ExprRep ctx.program.exprs.nodes.val lI.val l)
-    (K : KeyedPrem w heap ps R Φ l) (hT : KeyedTyped w Φ l) :
+    (K : KeyedScan w ps R Φ l (KeyScanRoom w.ctx.prog heap (repOf (hideR ps R)))) (hT : KeyedTyped w Φ l) :
     KeyedErrPost ctx heap limit rr place lI more w ⟨Φ, x⟩ := by
   unfold KeyedErrPost
   refine spec_mono (keyed_spec hraise E.hW (astepEnv_pureEnvR E) E.hn E.hrr E.hA E.hg E.hsz hxb

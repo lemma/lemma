@@ -178,7 +178,7 @@ theorem choices_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.He
     {run : eval.query.astep.lists.KeyRun} {S : KR}
     (hrun : KeyRunRep atc.ctx.program.exprs.nodes.val heap run S)
     (hKP : ∀ u ∈ us, ∀ j, u = .inst j → ∃ ps, keyPlaces c.prog j = some ps)
-    (hroomH : heap.cells.val.length + (us.map (keyGrow c.prog)).sum + 2 ^ 45 ≤ Usize.max)
+    (hroomH : heap.cells.val.length + (us.map (keyGrow c.prog)).sum + 1 ≤ Usize.max)
     (hroomR : S.reads.length + (us.map (keyGrow c.prog)).sum ≤ Usize.max)
     (hroomP : S.pool.length + us.length < Usize.max) :
     eval.query.astep.lists.element_keys_loop0 heap atc.ctx.program atc.ctx.annotations
@@ -241,7 +241,7 @@ theorem choices_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.He
             atc.look.limit) atc.place atc.rho = atc := rfl
       rw [hat]
       have hKPu : ∀ j', u = .inst j' → ∃ ps, keyPlaces P j' = some ps ∧
-          h.cells.val.length + ps.length + 2 ^ 45 ≤ Usize.max ∧
+          h.cells.val.length + ps.length + 1 ≤ Usize.max ∧
           (S.addAll P RA (us.take j.val)).reads.length + ps.length ≤ Usize.max := by
         intro j' hj'
         obtain ⟨ps, hps⟩ := hKP u (List.mem_of_getElem? hu) j' hj'
@@ -372,7 +372,7 @@ theorem element_keys_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.He
       ∀ u ∈ elemVals (fun p => (R p).rep) t, ∀ j, u = .inst j → ∃ ps, keyPlaces c.prog j = some ps)
     (hroom : (∀ ρ ∈ t.reads, ρ ∈ gv) →
       heap.cells.val.length + 2 + ((elemVals (fun p => (R p).rep) t).map (keyGrow c.prog)).sum +
-        2 ^ 45 ≤ Usize.max ∧
+        1 ≤ Usize.max ∧
       S.reads.length + 1 + ((elemVals (fun p => (R p).rep) t).map (keyGrow c.prog)).sum ≤
         Usize.max ∧
       S.pool.length + (elemVals (fun p => (R p).rep) t).length < Usize.max ∧
@@ -427,7 +427,7 @@ theorem element_keys_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.He
     simp only [elemVals, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero,
       List.length_cons, List.length_nil, Nat.zero_add] at hrH hrR hrP hKP ⊢
     have hc1 : heap1.cells.val.length ≤ heap.cells.val.length + 2 := hg1.2.2.1
-    have hH1 : heap1.cells.val.length + ([u].map (keyGrow c.prog)).sum + 2 ^ 45 ≤ Usize.max := by
+    have hH1 : heap1.cells.val.length + ([u].map (keyGrow c.prog)).sum + 1 ≤ Usize.max := by
       simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]; omega
     have hR1 : S.reads.length + ([u].map (keyGrow c.prog)).sum ≤ Usize.max := by
       simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]; omega
@@ -555,7 +555,7 @@ theorem element_keys_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.He
         rw [element_keys_loop1_eq]
         have hc1 : heap1.cells.val.length ≤ heap.cells.val.length + 2 := hg1.2.2.1
         have hH1 : heap1.cells.val.length +
-            (((R ⟨Ψ, e⟩).rep.parts.insts.map Value.inst).map (keyGrow c.prog)).sum + 2 ^ 45 ≤ Usize.max := by
+            (((R ⟨Ψ, e⟩).rep.parts.insts.map Value.inst).map (keyGrow c.prog)).sum + 1 ≤ Usize.max := by
           omega
         have hR1 : (S.reads ++ [(⟨Ψ, e⟩ : Place)]).length +
             (((R ⟨Ψ, e⟩).rep.parts.insts.map Value.inst).map (keyGrow c.prog)).sum ≤ Usize.max := by

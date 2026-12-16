@@ -3,7 +3,7 @@ use super::{
     error::ToolError,
     quality::{quality, Recommendation},
 };
-use lemma_cli::{
+use crate::{
     catalog,
     evaluation::{bind, Evaluation},
 };
@@ -26,7 +26,7 @@ fn target(args: &Value) -> Result<SpecName<'_>, ToolError> {
 
 pub fn resolve_effective(args: &Value) -> Result<DateTimeValue, ToolError> {
     match args.get("effective") {
-        None | Some(Value::Null) => Ok(lemma_cli::openapi::now()),
+        None | Some(Value::Null) => Ok(crate::openapi::now()),
         Some(Value::String(raw)) => {
             lemma_engine::parsing::parser::selection_date(raw).map_err(|error| {
                 ToolError::Diagnostics(
@@ -107,10 +107,10 @@ pub fn specs(engine: &Engine, args: &Value) -> Result<String, ToolError> {
 pub fn show(engine: &Engine, args: &Value) -> Result<String, ToolError> {
     let plan = plan(engine, args)?;
     if optional_bool(args, "text")? {
-        return Ok(crate::show_text(&plan));
+        return Ok(crate::catalog::show_text(&plan));
     }
     Ok(
-        serde_json::to_string_pretty(&lemma_cli::openapi::show_document(&plan))
+        serde_json::to_string_pretty(&crate::openapi::show_document(&plan))
             .expect("BUG: schema must serialize"),
     )
 }

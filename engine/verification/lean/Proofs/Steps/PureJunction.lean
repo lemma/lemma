@@ -13,7 +13,7 @@ namespace Lemma.Link
 open Lemma.Ir
 
 /-- The heap has room for the cells that one pure function or one rule adds (`2^40`). -/
-abbrev S1Room (heap : eval.heap.Heap) : Prop := HeapRoom heap
+abbrev S1Room (heap : eval.heap.Heap) : Prop := HeapStepRoom heap
 
 theorem s1_is_bool_value {nodes : List ir.program.Node} (heap : eval.heap.Heap) {v : Usize}
     {x : Value} (h : ValueRep nodes heap v.val x) (b : Bool) :

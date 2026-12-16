@@ -2,8 +2,8 @@
 //!
 //! Charon extracts `engine/src/core` through the `engine/verification/extraction` harness to LLBC under `target/verified`, Aeneas
 //! translates the LLBC to Lean in `engine/verification/lean/Generated`, and Lake builds the
-//! specification and the proofs in `engine/verification/lean`. The gate fails when Charon or Aeneas reports an
-//! error or an unsupported item, when the translation contains `sorry` or an axiom, when
+//! specification and the proofs in `engine/verification/lean`. The gate fails when Charon or Aeneas reports a
+//! warning, error or unsupported item, when the translation contains `sorry` or an axiom, when
 //! a Lean file outside `Generated` warns, and when a proven theorem depends on an axiom
 //! beyond `propext`, `Classical.choice` and `Quot.sound`.
 //!
@@ -19,9 +19,8 @@ const GENERATED_DIR: &str = "Generated";
 const CORE_REL: &str = "engine/verification/extraction";
 const CORE_LLBC_REL: &str = "target/verified/lemma_ir.llbc";
 const CORE_DEST_REL: &str = "target/verified/ir";
-/// The file Aeneas writes for crate `lemma_ir`; any other file means unsupported items
-/// (Aeneas writes templates for external definitions it cannot translate).
-const CORE_FILE: &str = "LemmaIr.lean";
+/// Any additional output, including an external definition template, fails extraction.
+const CORE_FILES: [&str; 2] = ["Funs.lean", "Types.lean"];
 const CORE_NAMESPACE: &str = "Lemma";
 const STANDARD_AXIOMS: &[&str] = &["propext", "Classical.choice", "Quot.sound"];
 
@@ -36,7 +35,7 @@ pub fn run(workspace: &Path) -> Result<(), String> {
         CORE_NAMESPACE,
         &["-warnings-as-errors", "-abort-on-error"],
     )?;
-    check_generated(&verified.join(GENERATED_DIR), CORE_FILE)?;
+    check_generated(&verified.join(GENERATED_DIR))?;
 
     eprintln!("xtask: verified lake exe cache get");
     run_tool(
@@ -63,10 +62,7 @@ pub fn run_translate(workspace: &Path) -> Result<(), String> {
         CORE_NAMESPACE,
         &["-warnings-as-errors"],
     )?;
-    check_generated(
-        &workspace.join(CORE_DEST_REL).join(GENERATED_DIR),
-        CORE_FILE,
-    )
+    check_generated(&workspace.join(CORE_DEST_REL).join(GENERATED_DIR))
 }
 
 /// Keep the extractor on the exact module included by the published engine.
@@ -111,7 +107,7 @@ fn extract(workspace: &Path, crate_rel: &str, llbc_rel: &str) -> Result<PathBuf,
         fs::remove_file(&llbc).map_err(|e| format!("remove {}: {e}", llbc.display()))?;
     }
     eprintln!("xtask: charon ({crate_rel} to {llbc_rel})");
-    run_tool(
+    let output = run_tool(
         Command::new("charon")
             .args([
                 "cargo",
@@ -123,6 +119,7 @@ fn extract(workspace: &Path, crate_rel: &str, llbc_rel: &str) -> Result<PathBuf,
             .current_dir(workspace.join(crate_rel)),
         "charon",
     )?;
+    crate::warnings::reject_warnings_in_output("charon", &output)?;
     if !llbc.is_file() {
         return Err(format!("charon wrote no {}", llbc.display()));
     }
@@ -145,17 +142,23 @@ fn translate_llbc(
     }
     fs::create_dir_all(&dest).map_err(|e| format!("create {}: {e}", dest.display()))?;
     eprintln!("xtask: aeneas (to {dest_rel}/{GENERATED_DIR})");
-    run_tool(
+    let output = run_tool(
         Command::new("aeneas")
             .args(["-backend", "lean", "-dest", utf8(&dest)?])
-            .args(["-subdir", GENERATED_DIR, "-namespace", namespace])
+            .args([
+                "-split-files",
+                "-subdir",
+                GENERATED_DIR,
+                "-namespace",
+                namespace,
+            ])
             .args(flags)
             .arg("-no-progress-bar")
             .arg(utf8(llbc)?)
             .current_dir(workspace),
         "aeneas",
     )?;
-    Ok(())
+    crate::warnings::reject_warnings_in_output("aeneas", &output)
 }
 
 fn utf8(path: &Path) -> Result<&str, String> {
@@ -183,8 +186,8 @@ fn run_tool(cmd: &mut Command, label: &str) -> Result<String, String> {
     Ok(combined)
 }
 
-/// The translation is the one expected file, with no `sorry` and no axiom.
-fn check_generated(generated: &Path, expected: &str) -> Result<(), String> {
+/// Check every module before Lean can import it.
+fn check_generated(generated: &Path) -> Result<(), String> {
     let entries =
         fs::read_dir(generated).map_err(|e| format!("read {}: {e}", generated.display()))?;
     let mut names = Vec::new();
@@ -193,15 +196,19 @@ fn check_generated(generated: &Path, expected: &str) -> Result<(), String> {
         names.push(entry.file_name().to_string_lossy().into_owned());
     }
     names.sort();
-    if names != [expected] {
+    if names != CORE_FILES {
         return Err(format!(
-            "aeneas wrote {names:?} into {}; expected only {expected} (other files are templates for items it could not translate)",
+            "aeneas wrote {names:?} into {}; expected only {CORE_FILES:?} (other files are templates for items it could not translate)",
             generated.display()
         ));
     }
-    let path = generated.join(expected);
-    let text = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    check_translation(&text).map_err(|e| format!("{}: {e}", path.display()))
+    for name in CORE_FILES {
+        let path = generated.join(name);
+        let text =
+            fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        check_translation(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(())
 }
 
 fn check_translation(text: &str) -> Result<(), String> {
@@ -275,7 +282,7 @@ mod tests {
 
     #[test]
     fn generated_warnings_pass_and_others_fail() {
-        let generated = format!("warning: Generated/LemmaIr.lean:5:0: unused\n{AXIOMS_OK}");
+        let generated = format!("warning: Generated/Funs.lean:5:0: unused\n{AXIOMS_OK}");
         assert_eq!(check_lean_output(&generated), Ok(()));
         let ours = format!("warning: Proofs/Analysis.lean:5:0: unused\n{AXIOMS_OK}");
         assert!(check_lean_output(&ours)
@@ -293,6 +300,30 @@ mod tests {
         assert!(check_lean_output("Build completed successfully.\n")
             .unwrap_err()
             .contains("no `#print axioms` report"));
+    }
+
+    #[test]
+    fn split_translation_rejects_external_templates_and_incomplete_modules() {
+        let dir = crate::versions::workspace_root()
+            .join("target")
+            .join(format!("translation-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let types = dir.join("Types.lean");
+        let funs = dir.join("Funs.lean");
+        fs::write(&types, "abbrev Label := Nat\n").unwrap();
+        assert!(check_generated(&dir).is_err());
+        fs::write(&funs, "def root : Label := 0\n").unwrap();
+        assert_eq!(check_generated(&dir), Ok(()));
+        let external = dir.join("FunsExternal_Template.lean");
+        fs::write(&external, "def root : Label := 0\n").unwrap();
+        assert!(check_generated(&dir).is_err());
+        fs::remove_file(external).unwrap();
+        fs::write(&types, "opaque Label : Type\n").unwrap();
+        assert!(check_generated(&dir).is_err());
+        fs::write(&types, "abbrev Label := Nat\n").unwrap();
+        fs::write(&funs, "axiom root : Label\n").unwrap();
+        assert!(check_generated(&dir).is_err());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

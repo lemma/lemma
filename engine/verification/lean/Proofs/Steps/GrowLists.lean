@@ -241,7 +241,7 @@ theorem append_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ct
     (hS : ∀ y ∈ appendElems xs ++ optObjs c Φ (Ir.appendOut xs), y ∈ S) :
     eval.lists.append_out heap vs ⦃ r => Grow ctx.program.exprs.nodes.val S 0 heap r.2 ⦄ := by
   obtain ⟨hP, hWP, hwf, hδ, hroom, hsm, -⟩ := henv
-  have hRoom : ListRoom heap := ⟨by unfold HeapRoom at hroom; omega, hsm⟩
+  have hRoom := ListRoom.of_stepRoom hroom hsm
   unfold eval.lists.append_out
   by_cases h2 : vs.val.length = 2
   · obtain ⟨a, b, x, y, hvab, rfl, hx, hy⟩ := valuesRep_two hvs h2
@@ -273,7 +273,8 @@ theorem append_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ct
             simp only
             have hlx : tx.length ≤ 2 ^ 30 := hRoom.asList_len hx hxa
             have hly : ty.length ≤ 2 ^ 30 := hRoom.asList_len hy hya
-            have hl0 := hRoom.len (2 * 2 ^ 30 + 2 * 2 ^ 30 + 4) (by norm_num)
+            have xroom := hRoom.traversal hx hxa
+            have yroom := hRoom.traversal hy hya
             have hSx : ∀ z ∈ GrowObjs.elems tx, z ∈ S := fun z hz => hS z (by
               simp only [appendElems, asTs_of hxa]
               exact List.mem_append_left _ (List.mem_append_left _ hz))

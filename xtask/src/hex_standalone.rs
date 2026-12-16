@@ -7,7 +7,7 @@ use std::path::Path;
 use toml_edit::{DocumentMut, Item, Value};
 
 const HEX_CARGO_REL: &str = "engine/packages/elixir/native/lemma_hex/Cargo.toml";
-const ROOT_CARGO_REL: &str = "engine/packages/bindings/Cargo.toml";
+const ROOT_CARGO_REL: &str = "Cargo.toml";
 
 pub fn run(root: &Path) -> Result<(), String> {
     let hex_path = root.join(HEX_CARGO_REL);
@@ -253,7 +253,7 @@ mod tests {
     fn workspace_fixture() -> &'static str {
         r#"
 [workspace]
-members = ["engine-old"]
+members = ["lemma-engine"]
 
 [workspace.package]
 version = "0.8.12"
@@ -287,8 +287,8 @@ path = "src/lib.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
-engine-old = { path = "../../../bindings" }
-lemma-openapi = { path = "../../../bindings/openapi" }
+lemma-engine = { path = "../../../.." }
+lemma = { path = "../../../../../cli" }
 rustler = "0.37"
 rust_decimal = "1"
 serde_json.workspace = true
@@ -312,7 +312,7 @@ serde_json.workspace = true
             manifest["profile"]["release"]["overflow-checks"].as_bool(),
             Some(true)
         );
-        for dependency in ["engine-old", "lemma-openapi"] {
+        for dependency in ["lemma-engine", "lemma"] {
             let item = &manifest["dependencies"][dependency];
             assert_eq!(
                 item["git"].as_str(),
@@ -358,7 +358,7 @@ serde_json.workspace = true
     fn pins_path_deps_to_workspace_version() {
         let out = rewrite(hex_fixture(), workspace_fixture()).unwrap();
         let parsed: DocumentMut = out.parse().unwrap();
-        for name in ["engine-old", "lemma-openapi"] {
+        for name in ["lemma-engine", "lemma"] {
             let dep = &parsed["dependencies"][name];
             assert_eq!(dep["git"].as_str(), Some("https://github.com/lemma/lemma"));
             assert_eq!(dep["rev"].as_str(), Some("2b781dcc"));
@@ -449,7 +449,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-engine-old = { path = "../../../bindings", features = ["wasm"] }
+lemma-engine = { path = "../../../..", features = ["wasm"] }
 "#;
         let out = rewrite(hex, workspace).unwrap();
         assert!(!out.contains("path"), "path key dropped:\n{out}");

@@ -121,7 +121,7 @@ theorem turn_object_count (D : RegionData w A L r B dd)
     · exact .inr (regional_record_sub other (sites _ _ h).2.2 ha src hz sub)
   · omega
 
-theorem swap_region_bound (E : Demand.Env w A L) (V : ChWorld w A L)
+theorem swap_region_bound [policy : ReadPolicy w.ctx.prog] (E : Demand.Env w A L) (V : ChWorld w A L)
     (pin : OutcomeChain.PinW w A) (hz : ∀ k, r k ≠ none → Segment.position 0 ∉ k)
     (req : ∀ k v, w.ctx.req k = some v → r k = some v)
     (sites : ∀ t, Demand.Run w Ask t → TurnSites w A r Ask t) :
@@ -142,16 +142,18 @@ theorem swap_region_bound (E : Demand.Env w A L) (V : ChWorld w A L)
 
 variable {c : Ctx} {es : List Entry} {e : Entry}
 
-theorem swap_region_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem swap_region_query [policy : ReadPolicy c.prog] (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) :
-    SwapRegionBound (c.widening A L) A c.req L.rows (QAsk c A L e) :=
-  swap_region_bound (env_widening hS) (chWorld_widening hS) (pin_widening hS)
+    @SwapRegionBound (c.widening A L) policy A c.req L.rows (QAsk c A L e) :=
+  swap_region_bound (w := c.widening A L) (Ask := QAsk c A L e) (policy := policy)
+    (env_widening hS) (chWorld_widening hS) (pin_widening hS)
     (req_noZero hS) (fun _ _ h => h) (fun _ run => turn_sites_query hS hT he run)
 
-theorem swap_region_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem swap_region_must [policy : ReadPolicy c.prog] (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) :
-    SwapRegionBound (c.accepting A L) A c.req L.rows (MAsk c A L e) :=
-  swap_region_bound (env_accepting hS) (chWorld_accepting hS) (pin_accepting hS)
+    @SwapRegionBound (c.accepting A L) policy A c.req L.rows (MAsk c A L e) :=
+  swap_region_bound (w := c.accepting A L) (Ask := MAsk c A L e) (policy := policy)
+    (env_accepting hS) (chWorld_accepting hS) (pin_accepting hS)
     (req_noZero hS) (fun _ _ h => nomatch h) (fun _ run => turn_sites_must hS hT he run)
 
 end Lemma.Link.QueryTop

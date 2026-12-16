@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q46RegC
 
 /-! `plan::room::regions`, the loop over the definitions whose roots the query may meet
@@ -20,7 +21,7 @@ variable (P : Program) (A : Annotations) (N : Nat)
 noncomputable def KDx (x : Nat) : Nat := Kd P (rho P A N x)
 
 /-- What `regions` sums and maximizes over the definitions `< k`. -/
-structure RegAcc (k : Nat) (a1 a2 a3 a4 a5 a6 : U128) : Prop where
+structure RegAcc [ReadPolicy P] (k : Nat) (a1 a2 a3 a4 a5 a6 : U128) : Prop where
   hpath : a1.val = cl ((List.range k).map fun x => rootsMet P A N x * (3 * KDx P A N x + 4)).sum
   hren : a2.val = cl ((List.range k).map fun x => 3 * rootsMet P A N x * regC P A N x).sum
   sw : a3.val = cl ((List.range k).map (rootsMet P A N)).sum
@@ -72,7 +73,7 @@ theorem total_spec (xs : Slice U128) (n : Nat) (f : Nat → Nat) (hx : VRep xs.v
   · exact ⟨by simp, by simp [cl_zero]⟩
 
 /-- The loop of `regions` over the definitions. -/
-theorem regions_loop2_spec (ra : ir.annotations.Annotations) (M : Nat → Nat → Nat) (e1 mm : Nat)
+theorem regions_loop2_spec [ReadPolicy P] (ra : ir.annotations.Annotations) (M : Nat → Nat → Nat) (e1 mm : Nat)
     (w : plan.room.Walk) (h2 : W2 P A N ra M e1 mm w)
     (rho : Slice U128) (hrho : VRep rho.val P.definitions.length (Room.rho P A N))
     (n : Usize) (hn : n.val = P.definitions.length) (dn : U128) (hdn : dn.val = cl P.definitions.length)
@@ -96,7 +97,7 @@ theorem regions_loop2_spec (ra : ir.annotations.Annotations) (M : Nat → Nat �
   have hwrows := h2.rows
   have hproj := h2.proj
   dsimp only at hlow hrowt harg hwrows
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have h3 : (3#u128 : U128).val = cl 3 := lit_cl 3 _ rfl (by unfold planCap; omega)
   have h4 : (4#u128 : U128).val = cl 4 := lit_cl 4 _ rfl (by unfold planCap; omega)
   have h2c : (2#u128 : U128).val = cl 2 := lit_cl 2 _ rfl (by unfold planCap; omega)
@@ -133,7 +134,7 @@ theorem regions_loop2_spec (ra : ir.annotations.Annotations) (M : Nat → Nat �
           P.definitions.length hdn as ⟨kd, hkd⟩
         have hkd' : kd.val = cl (KDx P A N dd.val) := hkd
         step with region_rf_spec P A N shapes rows places.val hr dd hdd fuel hfuel as ⟨rf, hrf⟩
-        step with new_folds_spec n as ⟨folds, hfolds⟩
+        step with new_folds_spec P n as ⟨folds, hfolds⟩
         rw [hn] at hfolds
         have hwr : WalkRep ra P A N true M e1 mm
             ⟨⟨ex, defs, meas, root⟩, ann, wrows, low, row, arg, true, keys, we1, mem, wmm, wsup⟩ :=
@@ -211,7 +212,7 @@ theorem regions_loop2_spec (ra : ir.annotations.Annotations) (M : Nat → Nat �
 
 /-- `regions`: the cells of the paths and of the renamer, the swaps, the most entries of a region
 and the parts of the paths of the global walks, over the definitions whose roots the query meets. -/
-theorem regions_spec (ra : ir.annotations.Annotations) (M : Nat → Nat → Nat) (e1 mm : Nat)
+theorem regions_spec [ReadPolicy P] (ra : ir.annotations.Annotations) (M : Nat → Nat → Nat) (e1 mm : Nat)
     (w : plan.room.Walk) (h2 : W2 P A N ra M e1 mm w) (hN : N < 2 ^ 64)
     (frames : Slice U128) (hfr : VRep frames.val P.definitions.length (P.framesOf A N))
     (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
@@ -222,7 +223,7 @@ theorem regions_spec (ra : ir.annotations.Annotations) (M : Nat → Nat → Nat)
     plan.room.regions w frames occs rho ⦃ r =>
       RegAcc P A N P.definitions.length r.hpath r.hren r.sw r.ent_max r.rel r.given ⦄ := by
   have hin := h2.hin
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hdl : w.program.definitions.val.length = P.definitions.length := hin.1.1.length_eq
   have hnd := hrep.2.2.1.1
   unfold nameLimit at hnd

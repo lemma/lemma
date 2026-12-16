@@ -117,7 +117,7 @@ Machine-readable output.
 lemma evaluate shipping -x
 ```
 
-Show how each Rule was evaluated (human reasoning table; with `--json`, per-rule `explanation` objects per [api.v1.json](../../../engine/packages/bindings/schemas/api.v1.json)).
+Show how each Rule was evaluated (human reasoning table; with `--json`, per-rule `explanation` objects per [api.v1.json](../../../engine/schemas/api.v1.json)).
 
 ```bash
 lemma show shipping

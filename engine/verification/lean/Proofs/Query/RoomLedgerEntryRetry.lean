@@ -1,6 +1,7 @@
 module
 public import Proofs.Query.RustWorldRulesReach
 public import Proofs.Query.RoomLedgerNormalized
+public import Proofs.Query.RoomLedgerRequestSite
 public import Proofs.Query.RoomLedgerKeyed
 public import Proofs.Query.RoomLedgerFold
 public import Proofs.Query.RoomLedgerUnitSite
@@ -180,19 +181,32 @@ def mustCharges (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
 
 /-- All sizes on this history fit the existing size term, including both
 families of accepting instances. -/
+theorem size_charges_at (limited : Bool) (M : Memo) (E : Demand.Env w A L) (s : Finset Place)
+    (good : ∀ p ∈ s, GoodP w A p)
+    (count : (s.filter fun p => p.expr.IsSizeOf).card ≤ 2 * sized w.ctx.prog (w.ctx.prog.framesOf A L.rows))
+    (Cr Cost Ck Db Kg Kel Dk Dm De Df : Place → Nat) :
+    (∑ p ∈ s.filter (fun p => p.expr.IsSizeOf),
+      readDr w limited M (entryDr w Cr Cost Ck Db Kg Kel Dk Dm De Df) p) ≤
+      Cm * sized w.ctx.prog (w.ctx.prog.framesOf A L.rows) * cellsSize w.ctx.prog A L.rows := by
+  refine LE.le.trans (Finset.sum_le_card_nsmul _ _ 55 ?_) ?_
+  · intro p h
+    obtain ⟨mem,size⟩ := Finset.mem_filter.mp h
+    rw [readDr_ordinary _ _ _ _ (p := p) (by
+      obtain ⟨m,u,form⟩ := RKA.sizeOf_of size
+      rw [form]
+      exact id)]
+    exact entryDr_size E (good p mem) size
+  · rw [smul_eq_mul,cellsSize_eq]
+    unfold Cm
+    omega
+
 theorem size_charges (E : Demand.Env w A L) (s : Finset Place)
     (good : ∀ p ∈ s, GoodP w A p)
     (count : (s.filter fun p => p.expr.IsSizeOf).card ≤ 2 * sized w.ctx.prog (w.ctx.prog.framesOf A L.rows))
     (Cr Cost Ck Db Kg Kel Dk Dm De Df : Place → Nat) :
     (∑ p ∈ s.filter (fun p => p.expr.IsSizeOf), entryDr w Cr Cost Ck Db Kg Kel Dk Dm De Df p) ≤
-      Cm * sized w.ctx.prog (w.ctx.prog.framesOf A L.rows) * cellsSize w.ctx.prog A L.rows := by
-  refine LE.le.trans (Finset.sum_le_card_nsmul _ _ 55 ?_) ?_
-  · intro p h
-    obtain ⟨mem,size⟩ := Finset.mem_filter.mp h
-    exact entryDr_size E (good p mem) size
-  · rw [smul_eq_mul,cellsSize_eq]
-    unfold Cm
-    omega
+      Cm * sized w.ctx.prog (w.ctx.prog.framesOf A L.rows) * cellsSize w.ctx.prog A L.rows :=
+  size_charges_at false (fun _ => none) E s good count Cr Cost Ck Db Kg Kel Dk Dm De Df
 
 /-- A prefix reserved on an earlier table remains a prefix of a
 canonical ordinary site at every compatible extension. -/
@@ -216,7 +230,11 @@ theorem reserved_norm {N : Nat} {kind : RunKind} {entry : Place} {G : List Key �
     ⟨Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr ⟨inside,ordinary⟩,pay u ext ok⟩,given⟩,key⟩⟩
 
 /-- Charge the ordinary and synthetic portions of Hq0 separately. -/
-theorem entry_runs_le {N : Nat} {Dr : Place → Nat} {kind : RunKind} {entry : Place}
+noncomputable def chargedRuns (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) :=
+  Cm * (((occs P A N).map fun o => o.runs P A N * o.cells P A N false).sum +
+    sized P (P.framesOf A N) * (runsSize P A N * cellsSize P A N))
+
+theorem entry_runs_at [policy : ReadPolicy w.ctx.prog] {N : Nat} {Dr : Place → Nat} {kind : RunKind} {entry : Place}
     {G : List Key → Prop} (all : Finset Place) (T : List Key)
     (sizes : (∑ p ∈ (all.filter (RunReserved kind w entry G (ChargeableRecord w A) T)).filter
       (fun p => p.expr.IsSizeOf), Dr p) ≤
@@ -228,10 +246,10 @@ theorem entry_runs_le {N : Nat} {Dr : Place → Nat} {kind : RunKind} {entry : P
         Cm * ((occs w.ctx.prog A N).map pathShare).sum) :
     (∑ p ∈ all.filter (RunReserved kind w entry G (ChargeableRecord w A) T),
       retryMult w p * Dr p) +
-      (normObjs (all.filter (RunReserved kind w entry G (ChargeableRecord w A) T))).card ≤ Hq0 w.ctx.prog A N := by
+      (normObjs (all.filter (RunReserved kind w entry G (ChargeableRecord w A) T))).card ≤ chargedRuns w.ctx.prog A N := by
   let P := w.ctx.prog
   rw [← Finset.sum_filter_add_sum_filter_not _ (fun π => π.expr.IsSizeOf), Nat.add_comm _ (∑ _ ∈ _, _), Nat.add_right_comm,
-    Hq0, Nat.mul_add]
+    chargedRuns, Nat.mul_add]
   apply Nat.add_le_add
   · rw [Finset.filter_filter, Finset.filter_congr (s := all)
       (fun _ _ => and_comm), ← Finset.filter_filter]
@@ -251,7 +269,24 @@ theorem entry_runs_le {N : Nat} {Dr : Place → Nat} {kind : RunKind} {entry : P
     subst x
     exact Nat.mul_le_mul_right _ (retry_size w A N)
 
-theorem query_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem entry_runs_le {N : Nat} {Dr : Place → Nat} {kind : RunKind} {entry : Place}
+    {G : List Key → Prop} (all : Finset Place) (T : List Key)
+    (sizes : (∑ p ∈ (all.filter (RunReserved kind w entry G (ChargeableRecord w A) T)).filter
+      (fun p => p.expr.IsSizeOf), Dr p) ≤
+      Cm * sized w.ctx.prog (w.ctx.prog.framesOf A N) * cellsSize w.ctx.prog A N)
+    (ordinary : ∀ t, G t →
+      (∑ p ∈ ordinaryAt kind w A entry all t, retryMult w p * Dr p) ≤
+        Cm * ((occs w.ctx.prog A N).map (runShare w.ctx.prog A N)).sum ∧
+      (normObjs (ordinaryAt kind w A entry all t)).card ≤
+        Cm * ((occs w.ctx.prog A N).map pathShare).sum) :
+    (∑ p ∈ all.filter (RunReserved kind w entry G (ChargeableRecord w A) T),
+      retryMult w p * Dr p) +
+      (normObjs (all.filter (RunReserved kind w entry G (ChargeableRecord w A) T))).card ≤ Hq0 w.ctx.prog A N :=
+  entry_runs_at all T sizes ordinary
+
+theorem query_runs_at (chunks : Option Nat)
+    (coverage : ReadCoverage (c.widening A L) ⟨chunks⟩)
+    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) {Cr Cost : Place → Nat}
     (charges : queryCharges hS hT he
       (QueryAStep.drAS (c.widening A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr (c.widening A L) (projectCr (pairCr (unitCr Cr))))))))
@@ -264,15 +299,16 @@ theorem query_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
     let w := c.widening A L
     (∑ p ∈ (queryRuns hS hT he).filter
       (RunReserved .query w e.place (QRun c A L e) (ChargeableRecord w A) T),
-      retryMult w p * producerDr w (queryLengths c A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr w (projectCr (pairCr (unitCr Cr))))))))
+      retryMult w p * readDr w chunks.isSome (queryLengths c A L)
+        (producerDr w (queryLengths c A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr w (projectCr (pairCr (unitCr Cr))))))))
         (foldCost (listCost w (immediateCost (nameBinderCost (givenCost (projectCost (pairCost w (unitCost Cost))))))))
-        (QueryAStep.keyedCost w) (QueryAStep.ewDb w) p) +
+        (QueryAStep.keyedCost w) (QueryAStep.ewDb w)) p) +
       (normObjs ((queryRuns hS hT he).filter
-        (RunReserved .query w e.place (QRun c A L e) (ChargeableRecord w A) T))).card ≤ Hq0 c.prog A L.rows := by
+        (RunReserved .query w e.place (QRun c A L e) (ChargeableRecord w A) T))).card ≤ @chargedRuns c.prog ⟨chunks⟩ A L.rows := by
   let w := c.widening A L
   let all := queryRuns hS hT he
-  refine entry_runs_le (w := w) (kind := .query) (entry := e.place) (G := QRun c A L e)
-    all T (size_charges (env_widening hS) _ (fun _ h => (queryRuns_frame hS hT he
+  refine entry_runs_at (w := w) (policy := ⟨chunks⟩) (kind := .query) (entry := e.place) (G := QRun c A L e)
+    all T (size_charges_at chunks.isSome (queryLengths c A L) (env_widening hS) _ (fun _ h => (queryRuns_frame hS hT he
       (Finset.mem_filter.mp h).1).1) ((query_size_sites hS hT he T all).trans
         (Nat.le_mul_of_pos_left _ (by decide))) ..) ?_
   intro t run
@@ -295,7 +331,7 @@ theorem query_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
       (fun p h => instS_self h) (query_origin hS held)
       (fun d D hd ro hr x node => (close_frame_budgets hS hT he choice rep canon hd hr node).1)
   rw [← Nat.one_mul (∑ p ∈ s, _)]
-  refine ordinary_family_le hS w (gMemo w A) (tMemo w A) (instS w A s) liftP s 1 _ inj ?_
+  refine @ordinary_family_le c ⟨chunks⟩ A L hS w (gMemo w A) (tMemo w A) (instS w A s) liftP s 1 _ inj ?_
     (fun d D hd => totals_sumG totals 0 (fun d D h _ => frames d D h) d D hd (Nat.zero_le _)) ?_
   · intro p h
     rcases cover p h with root | size
@@ -315,9 +351,18 @@ theorem query_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
   have lifted : liftF π.frame = Φ := congrArg Place.frame lift
   have site := pos.2.2 Φ frame π.frame lifted good.inv.2 (legitA_of_cw cw) (goodP_instTyW good)
   have form : π.expr = x.2.e := (congrArg Place.expr lift).trans pos.1
+  obtain ⟨_,_,_,rt,ask,done⟩ := Finset.mem_filter.mp (mem π inside).1
+  have reach := reached_qAsk hS hT he rt ask done
+  have outputs := cntOK_pos (famW_widening hS) L.rows (hN_of_reqRowsIn hS.intake.2.2) pos frame lifted
+    (congrArg Place.expr lift) good (legitA_of_cw cw) (mem π inside).2
   have bound := retry_query_occ hS site good.inv.2 cw
   rw [← form] at bound
-  refine ⟨fun z => lifted ▸ hasFirst_query z,bound,?_⟩
+  have defs : x.2.W.d = π.frame.instance.definition ∧ (Concrete π.frame → x.2.C.d = π.frame.instance.definition) := by
+    obtain ⟨_,_,_,_,_,_,wide,conc⟩ := site
+    exact ⟨(wide x.2.a).d,fun h => (conc h x.2.a).d⟩
+  refine ⟨fun z => lifted ▸ hasFirst_query z,
+    readSite (M := tMemo w A) (families := 1) ⟨chunks⟩ coverage (famW_widening hS) reach liftF lifted (by decide)
+      form defs outputs ⟨bound,?_⟩⟩
   by_cases scan : Junction π.expr
   · exact junction_cells _ _ _ _ _ _ (by decide) scan form
   obtain ⟨ends,counts⟩ := query_helper_counts hS site form good cw
@@ -336,20 +381,14 @@ theorem query_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
     exact ew_site F good pin (by decide) form hx
   by_cases fold : AbsStep.Folded π.expr
   · exact fold_site (env_widening hS) good (by decide) form (mem π inside).2 fold
-  obtain ⟨_,_,_,rt,ask,done⟩ := Finset.mem_filter.mp (mem π inside).1
-  have reach := reached_qAsk hS hT he rt ask done
   by_cases unit : Fam.unit π.expr
   · exact unit_site F reach (by decide) form unit (query_unit_counts hS site form good cw)
   by_cases pair : QueryAStep.ListPair π.expr
   · exact pair_site reach pin (by decide) form pair
   by_cases project : Fam.project π.expr
   · exact project_site F reach (by decide) form project (query_project_counts hS site form good cw)
-  have outputs := cntOK_pos F L.rows (hN_of_reqRowsIn hS.intake.2.2) pos frame lifted
-    (congrArg Place.expr lift) good (legitA_of_cw cw) (mem π inside).2
   by_cases given : π.expr.IsGiven
-  · obtain ⟨_,_,_,_,_,_,wide,conc⟩ := site
-    exact given_site F reach (by decide) form given
-      ⟨(wide x.2.a).d,fun h => (conc h x.2.a).d⟩ outputs
+  · exact given_site F reach (by decide) form given defs outputs
   by_cases nb : Fam.nameBinder π.expr
   · exact nameBinder_site F reach (by decide) form nb outputs
   by_cases imm : Immediate π.expr
@@ -361,7 +400,29 @@ theorem query_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
       (mem_occW defn (List.mem_map_of_mem root) (List.of_mem_zip node).2)) ends rule
   exact (charges t run).site π inside scan ew key fold rule imm nb given project pair unit d D defn ro root x node Φ frame lift
 
-theorem must_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem query_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+    (he : e ∈ es) {Cr Cost : Place → Nat}
+    (charges : queryCharges hS hT he
+      (QueryAStep.drAS (c.widening A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr (c.widening A L) (projectCr (pairCr (unitCr Cr))))))))
+        (foldCost (listCost (c.widening A L) (immediateCost (nameBinderCost (givenCost (projectCost (pairCost (c.widening A L) (unitCost Cost))))))))
+        (QueryAStep.dxOf (c.widening A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr (c.widening A L) (projectCr (pairCr (unitCr Cr))))))))
+          (foldCost (listCost (c.widening A L) (immediateCost (nameBinderCost (givenCost (projectCost (pairCost (c.widening A L) (unitCost Cost))))))))
+          (QueryAStep.ewDb (c.widening A L)))
+        (QueryAStep.keyedCost (c.widening A L))))
+    (T : List Key) :
+    let w := c.widening A L
+    (∑ p ∈ (queryRuns hS hT he).filter
+      (RunReserved .query w e.place (QRun c A L e) (ChargeableRecord w A) T),
+      retryMult w p * producerDr w (queryLengths c A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr w (projectCr (pairCr (unitCr Cr))))))))
+        (foldCost (listCost w (immediateCost (nameBinderCost (givenCost (projectCost (pairCost w (unitCost Cost))))))))
+        (QueryAStep.keyedCost w) (QueryAStep.ewDb w) p) +
+      (normObjs ((queryRuns hS hT he).filter
+        (RunReserved .query w e.place (QRun c A L e) (ChargeableRecord w A) T))).card ≤ Hq0 c.prog A L.rows :=
+  query_runs_at none ⟨fun _ h => by cases h⟩ hS hT he charges T
+
+theorem must_runs_at (chunks : Option Nat)
+    (coverage : ReadCoverage (c.accepting A L) ⟨chunks⟩)
+    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) {Cr Cost : Place → Nat}
     (charges : mustCharges hS hT he
       (QueryAStep.drAS (c.accepting A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr (c.accepting A L) (projectCr (pairCr (unitCr Cr))))))))
@@ -374,24 +435,26 @@ theorem must_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
     let w := c.accepting A L
     (∑ p ∈ (mustRuns hS hT he).filter
       (RunReserved .must w e.place (MRun c A L e) (ChargeableRecord w A) T),
-      retryMult w p * producerDr w (mustLengths c A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr w (projectCr (pairCr (unitCr Cr))))))))
+      retryMult w p * readDr w chunks.isSome (mustLengths c A L)
+        (producerDr w (mustLengths c A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr w (projectCr (pairCr (unitCr Cr))))))))
         (foldCost (listCost w (immediateCost (nameBinderCost (givenCost (projectCost (pairCost w (unitCost Cost))))))))
-        (QueryAStep.keyedCost w) (QueryAStep.ewDb w) p) +
+        (QueryAStep.keyedCost w) (QueryAStep.ewDb w)) p) +
       (normObjs ((mustRuns hS hT he).filter
-        (RunReserved .must w e.place (MRun c A L e) (ChargeableRecord w A) T))).card ≤ Hq0 c.prog A L.rows := by
+        (RunReserved .must w e.place (MRun c A L e) (ChargeableRecord w A) T))).card ≤ @chargedRuns c.prog ⟨chunks⟩ A L.rows := by
   let w := c.accepting A L
   let u := c.widening A L
   let all := mustRuns hS hT he
-  refine entry_runs_le (w := w) (kind := .must) (entry := e.place) (G := MRun c A L e)
-    all T (size_charges (env_accepting hS) _ (fun _ h => (mustRuns_frame hS hT he
+  refine entry_runs_at (w := w) (policy := ⟨chunks⟩) (kind := .must) (entry := e.place) (G := MRun c A L e)
+    all T (size_charges_at chunks.isSome (mustLengths c A L) (env_accepting hS) _ (fun _ h => (mustRuns_frame hS hT he
       (Finset.mem_filter.mp h).1).1) (must_size_sites hS hT he T all) ..) ?_
   intro t run
   let s := ordinaryAt .must w A e.place all t
   let family := fun p : Place => decide (Fam0 w u A p.frame.instance)
   let cost := fun p => retryMult w p *
-    producerDr w (mustLengths c A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr w (projectCr (pairCr (unitCr Cr))))))))
+    readDr w chunks.isSome (mustLengths c A L)
+        (producerDr w (mustLengths c A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr w (projectCr (pairCr (unitCr Cr))))))))
       (foldCost (listCost w (immediateCost (nameBinderCost (givenCost (projectCost (pairCost w (unitCost Cost))))))))
-      (QueryAStep.keyedCost w) (QueryAStep.ewDb w) p
+      (QueryAStep.keyedCost w) (QueryAStep.ewDb w)) p
   have canon := fun p (h : p ∈ s) => (Finset.mem_filter.mp h).2
   have mem := fun p (h : p ∈ s) => Finset.mem_filter.mp (Finset.mem_filter.mp h).1
   have choice := (run_must hS hT he run).2.1
@@ -404,7 +467,7 @@ theorem must_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
     obtain ⟨fr,ex⟩ := Place.mk.inj eq
     exact (Place.mk.injEq ..).mpr ⟨liftFM_inj (zero p hp) (zero q hq) fr,ex⟩
   have paid (b : Bool) : 2 * (∑ p ∈ s.filter (fun p => family p = b), cost p) ≤
-      Cm * ((occs c.prog A L.rows).map (runShare c.prog A L.rows)).sum ∧
+      Cm * ((occs c.prog A L.rows).map (@runShare c.prog ⟨chunks⟩ A L.rows)).sum ∧
       (normObjs (s.filter fun p => family p = b)).card ≤
         ((occs c.prog A L.rows).map pathShare).sum := by
     let I := instSMb w u A b s
@@ -428,10 +491,11 @@ theorem must_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
       (fun _ _ hd _ _ ht => instSM_supp hS made hd ht _ fun _ hi => instSMb_sub hi)
       (fun d l => instSMb_args hS L.rows made b d l)
       (within_must hS I (instSMb_defn b s) typed)
-    refine ordinary_family_le hS w (MfM c A L) (MtM c A L) I (liftPM w) sb 2
-      (producerDr w (mustLengths c A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr w (projectCr (pairCr (unitCr Cr))))))))
+    refine @ordinary_family_le c ⟨chunks⟩ A L hS w (MfM c A L) (MtM c A L) I (liftPM w) sb 2
+      (readDr w chunks.isSome (mustLengths c A L)
+        (producerDr w (mustLengths c A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr w (projectCr (pairCr (unitCr Cr))))))))
         (foldCost (listCost w (immediateCost (nameBinderCost (givenCost (projectCost (pairCost w (unitCost Cost))))))))
-        (QueryAStep.keyedCost w) (QueryAStep.ewDb w))
+        (QueryAStep.keyedCost w) (QueryAStep.ewDb w)))
       (inj.mono (Finset.filter_subset ..)) ?_
       (fun d D hd => totals_sumG totals 0 (fun d D h _ => frames d D h) d D hd (Nat.zero_le _)) ?_
     · intro p h
@@ -455,9 +519,15 @@ theorem must_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
       (typed d) (c.prog.framesOf A L.rows d) x node
     have lifted : liftFM w π.frame = Φ := congrArg Place.frame lift
     have form : π.expr = x.2.e := (congrArg Place.expr lift).trans (pos false).1
+    obtain ⟨_,_,_,rt,ask,done⟩ := Finset.mem_filter.mp (mem π (Finset.mem_filter.mp inside).1).1
+    have reach := reached_mAsk hS hT he rt ask done
+    obtain ⟨defs,outputs⟩ := nameBinder_must_counts hS hT (fun mode => (pos mode).2)
+      (lifted.symm ▸ frame) form good force
     have bound := retry_must_occ hS hT (pos false).2 (lifted.symm ▸ frame) good.inv.2 force
     rw [← form] at bound
-    refine ⟨fun z => lifted ▸ hasFirst_of_zero w π.frame z,bound,?_⟩
+    refine ⟨fun z => lifted ▸ hasFirst_of_zero w π.frame z,
+      readSite (M := MtM c A L) (families := 2) ⟨chunks⟩ coverage (famW_accepting hS) reach (liftFM w) lifted (by decide)
+        form defs outputs ⟨bound,?_⟩⟩
     by_cases scan : Junction π.expr
     · exact junction_cells _ _ _ _ _ _ (by decide) scan form
     obtain ⟨ends,counts⟩ := must_helper_counts hS hT (fun mode => (pos mode).2)
@@ -476,8 +546,6 @@ theorem must_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
       exact ew_site (famW_accepting hS) good pin (by decide) form hx
     by_cases fold : AbsStep.Folded π.expr
     · exact fold_site (env_accepting hS) good (by decide) form (mem π (Finset.mem_filter.mp inside).1).2 fold
-    obtain ⟨_,_,_,rt,ask,done⟩ := Finset.mem_filter.mp (mem π (Finset.mem_filter.mp inside).1).1
-    have reach := reached_mAsk hS hT he rt ask done
     by_cases unit : Fam.unit π.expr
     · exact unit_site (famW_accepting hS) reach (by decide) form unit
         (must_unit_counts hS hT (fun mode => (pos mode).2) (lifted.symm ▸ frame) form good force)
@@ -486,8 +554,6 @@ theorem must_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
     by_cases project : Fam.project π.expr
     · exact project_site (famW_accepting hS) reach (by decide) form project
         (must_project_counts hS hT (fun mode => (pos mode).2) (lifted.symm ▸ frame) form good force)
-    obtain ⟨defs,outputs⟩ := nameBinder_must_counts hS hT (fun mode => (pos mode).2)
-      (lifted.symm ▸ frame) form good force
     by_cases given : π.expr.IsGiven
     · exact given_site (famW_accepting hS) reach (by decide) form given defs outputs
     by_cases nb : Fam.nameBinder π.expr
@@ -521,5 +587,25 @@ theorem must_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
   have both := Nat.add_le_add (paid true).1 (paid false).1
   rw [← Nat.mul_add,split,← two_mul] at both
   exact Nat.le_of_mul_le_mul_left both (by decide)
+
+theorem must_runs_le (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+    (he : e ∈ es) {Cr Cost : Place → Nat}
+    (charges : mustCharges hS hT he
+      (QueryAStep.drAS (c.accepting A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr (c.accepting A L) (projectCr (pairCr (unitCr Cr))))))))
+        (foldCost (listCost (c.accepting A L) (immediateCost (nameBinderCost (givenCost (projectCost (pairCost (c.accepting A L) (unitCost Cost))))))))
+        (QueryAStep.dxOf (c.accepting A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr (c.accepting A L) (projectCr (pairCr (unitCr Cr))))))))
+          (foldCost (listCost (c.accepting A L) (immediateCost (nameBinderCost (givenCost (projectCost (pairCost (c.accepting A L) (unitCost Cost))))))))
+          (QueryAStep.ewDb (c.accepting A L)))
+        (QueryAStep.keyedCost (c.accepting A L))))
+    (T : List Key) :
+    let w := c.accepting A L
+    (∑ p ∈ (mustRuns hS hT he).filter
+      (RunReserved .must w e.place (MRun c A L e) (ChargeableRecord w A) T),
+      retryMult w p * producerDr w (mustLengths c A L) (foldCr (listCr (immediateCr (nameBinderCr (givenCr w (projectCr (pairCr (unitCr Cr))))))))
+        (foldCost (listCost w (immediateCost (nameBinderCost (givenCost (projectCost (pairCost w (unitCost Cost))))))))
+        (QueryAStep.keyedCost w) (QueryAStep.ewDb w) p) +
+      (normObjs ((mustRuns hS hT he).filter
+        (RunReserved .must w e.place (MRun c A L e) (ChargeableRecord w A) T))).card ≤ Hq0 c.prog A L.rows :=
+  must_runs_at none ⟨fun _ h => by cases h⟩ hS hT he charges T
 
 end Lemma.Link.QueryTop

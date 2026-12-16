@@ -170,11 +170,28 @@ theorem binv_next {rp : ir.program.Program} {d : Nat} {D : ir.program.Definition
 
 /-! ## The loops of the search -/
 
-/-- The bounds of the search for the applications of a program: a 64-bit `usize`, fewer than
-`2^32` definitions, at most `2^28` nodes reached from the roots of each definition and at most
-`2^28` parts outside bodies of each of those nodes, well formed nodes, and roots that are nodes. -/
+/-- The search keeps one stack and one entry per application. On narrow
+targets both bounds depend on the program being prepared. -/
+def SearchRoom (rp : ir.program.Program) : Prop :=
+  Usize.max = 2 ^ 64 - 1 ∨
+    (1 + partsTotal rp.exprs.nodes.val ≤ Usize.max ∧
+     ∀ d D, rp.definitions.val[d]? = some D →
+       prefixCount rp d + reachedCount rp.exprs.nodes.val (defRoots D) + 2 ≤ Usize.max)
+
+theorem SearchRoom.of_counts {rp : ir.program.Program}
+    (parts : 1 + partsTotal rp.exprs.nodes.val ≤ Usize.max)
+    (count : prefixCount rp rp.definitions.val.length + 2 ≤ Usize.max) : SearchRoom rp := by
+  refine Or.inr ⟨parts, fun d D hD => ?_⟩
+  rw [← prefixCount_succ hD]
+  apply Nat.le_trans _ count
+  apply Nat.add_le_add_right
+  unfold prefixCount
+  rw [List.take_length]
+  conv_rhs => rw [← List.take_append_drop (d + 1) rp.definitions.val, List.map_append, List.sum_append]
+  exact Nat.le_add_right _ _
+
 def SearchOk (rp : ir.program.Program) : Prop :=
-  Usize.max = 2 ^ 64 - 1 ∧ rp.definitions.val.length < 2 ^ 32 ∧
+  SearchRoom rp ∧ rp.definitions.val.length < 2 ^ 32 ∧
   (∀ D ∈ rp.definitions.val, reachedCount rp.exprs.nodes.val (defRoots D) ≤ 2 ^ 28) ∧
   (∀ D ∈ rp.definitions.val, ∀ (e : Nat) (n : ir.program.Node),
     Reached rp.exprs.nodes.val (defRoots D) e → rp.exprs.nodes.val[e]? = some n →
@@ -197,8 +214,18 @@ theorem walk_root_spec (rp : ir.program.Program) (hok : SearchOk rp) {d k : Nat}
   have hdl : d < rp.definitions.val.length := (List.getElem?_eq_some_iff.mp hD).1
   have hpre := prefixCount_le hcount d
   have hdB : d * 2 ^ 28 ≤ 2 ^ 32 * 2 ^ 28 := Nat.mul_le_mul_right _ (by omega)
+  have hd : d < Usize.max := hdl.trans_le rp.definitions.property
+  have stackRoom : stackCap ≤ Usize.max ∨ 1 + partsTotal rp.exprs.nodes.val ≤ Usize.max := by
+    rcases hmax with h | h
+    · left; unfold stackCap; omega
+    · exact Or.inr h.1
+  have tableRoom : prefixCount rp d + reachedCount rp.exprs.nodes.val (defRoots D) + 2 ≤ Usize.max := by
+    rcases hmax with h | h
+    · have := hcount D hDm
+      omega
+    · exact h.2 d D hD
   refine walk_spec rp S _ (deref_val _) du hdu hR (hroots D hDm _ (List.mem_of_getElem? hR))
-    (Encode.partsBelow_of_wf hwf) (prefixCount rp d) hmax (by omega) (by omega) (hcount D hDm) (fun e n he hn => ⟨hpw D hDm e n he hn,
+    (Encode.partsBelow_of_wf hwf) (prefixCount rp d) hd stackRoom tableRoom (hcount D hDm) (fun e n he hn => ⟨hpw D hDm e n he hn,
       fun j hj => ?_⟩) hB
   have hlt := hwf.1 e n hn j (partsOutside_sub n j hj)
   have := (List.getElem?_eq_some_iff.mp hn).1

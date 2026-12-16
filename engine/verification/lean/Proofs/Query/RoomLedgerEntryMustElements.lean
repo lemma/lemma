@@ -48,7 +48,8 @@ theorem entry_element_lp {w u : World} {Φ : Frame} (hm : HoldF (CWM w u A) Φ)
       exact .mk (ihi hi) (fun b h => iht b h (ht b h)) (fun k b h => ⟨(checks k b h).1,hb k b h,(checks k b h).2.2.1⟩)
 
 
-theorem must_marked_outputs {τ : Place} (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem must_marked_outputs [policy : ReadPolicy c.prog] [ReadCoverage (c.accepting A L) policy]
+    {τ : Place} (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (choice : ClassChoice (c.accepting A L) ch)
     (rep : ∀ τ a, rec τ a → ARec.Rep (c.accepting A L) τ a)
     (id : Ids .must (c.accepting A L) ch e.place rec τ) (nc : ¬ Canon (c.accepting A L) ch 0 τ τ)
@@ -65,7 +66,7 @@ theorem must_marked_outputs {τ : Place} (hS : Setup c A L) (hT : TotalLaw c (c.
   cases τ with | mk Φ x =>
     change p.e = x at same
     subst x
-    exact sourceOutputs_marked F E rfl req hp mark site env
+    exact sourceOutputs_marked (w := c.accepting A L) (policy := policy) F E rfl req hp mark site env
 
 /-- If a positive slot is foreign, its actual indexed pending thunk has an entry
 of total. Its path contains no zero, so it needs no noncanonical source slot. -/

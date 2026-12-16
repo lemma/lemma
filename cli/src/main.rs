@@ -472,31 +472,9 @@ fn show_command(
     if json {
         println!("{}", serde_json::to_string_pretty(&plan.input_schema())?);
     } else {
-        print!("{}", show_text(&plan));
+        print!("{}", lemma_cli::catalog::show_text(&plan));
     }
     Ok(())
-}
-
-fn show_text(plan: &lemma_engine::Plan) -> String {
-    use std::fmt::Write;
-    let mut output = String::new();
-    let selected = plan.show();
-    let spec = &selected.declaration;
-    writeln!(output, "{}", spec.name).unwrap();
-    if let Some(commentary) = &spec.commentary {
-        writeln!(output, "{commentary}").unwrap();
-    }
-    writeln!(output, "\nData").unwrap();
-    for field in &spec.data {
-        let span = field.source_location.span;
-        writeln!(output, "{}", &selected.source[span.start..span.end]).unwrap();
-    }
-    writeln!(output, "\nRules").unwrap();
-    for rule in &spec.rules {
-        let span = rule.source_location.span;
-        writeln!(output, "{}", &selected.source[span.start..span.end]).unwrap();
-    }
-    output
 }
 
 fn specs_command(source_path: &Path, json: bool, all: bool) -> Result<()> {

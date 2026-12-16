@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q34Lists1
 public import Proofs.Plan.BoundSum
 public import Proofs.Room.U14UnitSpan
@@ -28,25 +29,25 @@ theorem sum_range_succ' (f : Nat → Nat) (n : Nat) :
 
 /-- The rows of the tables of a definition of the Rust are `rowsAt`. -/
 theorem rows_rust {rp : ir.program.Program} {P : Program} (hprog : ProgramRep rp P)
-    (hp : Platform64) (hc : P.Counted) (q : Nat) (hq : q < rp.definitions.val.length) :
+    (hc : P.Counted) (q : Nat) (hq : q < rp.definitions.val.length) :
     ∃ D, rp.definitions.val[q]? = some D ∧
       (D.tables.val.map fun t => t.rows.val.length).sum = rowsAt P q ∧ rowsAt P q ≤ Usize.max := by
   have hq' : q < P.definitions.length := by rw [← hprog.1.length_eq]; exact hq
   obtain ⟨D, hD⟩ : ∃ D, P.definitions[q]? = some D := ⟨P.definitions[q], by simp [hq']⟩
   obtain ⟨D', hD', hdr⟩ := forall₂_getElem?' hprog.1 hD
-  refine ⟨D', hD', ?_, rowsAt_le P hc q hp⟩
+  refine ⟨D', hD', ?_, rowsAt_le P hc q⟩
   unfold rowsAt
   rw [hD]
   simp only [Option.elim]
   rw [forall₂_map_eq hdr.2.2 (fun t : ir.program.Table => t.rows.val.length)
     (fun t : Table => t.rows.length) (fun a b h => h.2.length_eq)]
 
-theorem rowsAt_cl (P : Program) (hc : P.Counted) (hp : Platform64) (q : Nat) :
+theorem rowsAt_cl (P : Program) (hc : P.Counted) (q : Nat) :
     cl (rowsAt P q) = rowsAt P q := by
   apply cl_of_le
-  have := rowsAt_le P hc q hp
-  rw [pl2_usize_max_64 hp] at this
-  unfold planCap
+  have := rowsAt_le P hc q
+  have : Usize.max < planCap := by
+    rcases System.Platform.numBits_eq with h|h <;> simp [Usize.max, UScalarTy.numBits, Usize.numBits, planCap, h]
   omega
 
 theorem sized_range (P : Program) (Fr : Nat → Nat) :
@@ -67,11 +68,11 @@ theorem U_range (P : Program) :
 
 /-- `sized`: the size places of the frames `Fr`. -/
 theorem sized_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
-    (A : Annotations) (hin : PlanInputs rp ra P A) (frames : Slice U128) (Fr : Nat → Nat)
+    (A : Annotations) (hin : BudgetInputs rp ra P A) (frames : Slice U128) (Fr : Nat → Nat)
     (hfr : VRep frames.val P.definitions.length Fr) :
     plan.room.sized rp frames ⦃ s => s.val = cl (Room.sized P Fr) ⦄ := by
   have hprog : ProgramRep rp P := hin.1
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hn : rp.definitions.val.length = P.definitions.length := hprog.1.length_eq
   rw [sized_range]
   unfold plan.room.sized plan.room.sized_loop
@@ -88,11 +89,11 @@ theorem sized_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (
       have hfl : d.val < frames.val.length := by rw [hfr.1]; exact hdn'
       rw [slice_at d (List.getElem?_eq_getElem hfl)]
       simp only [bind_ok]
-      obtain ⟨D, hD, hsum, hle⟩ := rows_rust hprog hrep.1 hrep.2.2.1 d.val (by omega)
+      obtain ⟨D, hD, hsum, hle⟩ := rows_rust hprog hrep.2.2.1 d.val (by omega)
       step with row_count_spec rp d D hD (by rw [hsum]; exact hle) as ⟨rc, hrc⟩
       step as ⟨c, hc⟩
       have hc' : c.val = cl (rowsAt P d.val) := by
-        rw [hc, cast_usize_u128, hrc, rowsAt_cl P hrep.2.2.1 hrep.1, hsum]
+        rw [hc, cast_usize_u128, hrc, rowsAt_cl P hrep.2.2.1, hsum]
       step with sat_mul_cl frames.val[d.val] c (Fr d.val) (rowsAt P d.val) (hfr.2 _ hfl) hc' as
         ⟨m, hm⟩
       step with sat_add_cl s m _ _ hs hm as ⟨s1, hs1⟩
@@ -109,10 +110,10 @@ theorem sized_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (
 
 /-- `units`: the units of the program, `Room.U`. -/
 theorem units_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
-    (A : Annotations) (hin : PlanInputs rp ra P A) :
+    (A : Annotations) (hin : BudgetInputs rp ra P A) :
     plan.room.units rp ⦃ s => s.val = cl (Room.U P) ⦄ := by
   have hprog : ProgramRep rp P := hin.1
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hn : rp.definitions.val.length = P.definitions.length := hprog.1.length_eq
   rw [U_range]
   unfold plan.room.units plan.room.units_loop
@@ -126,11 +127,11 @@ theorem units_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (
     · have hdn' : d.val < P.definitions.length := by
         have := alloc.vec.Vec.len_val rp.definitions; scalar_tac
       simp only [hdn, ↓reduceIte]
-      obtain ⟨D, hD, hsum, hle⟩ := rows_rust hprog hrep.1 hrep.2.2.1 d.val (by omega)
+      obtain ⟨D, hD, hsum, hle⟩ := rows_rust hprog hrep.2.2.1 d.val (by omega)
       step with row_count_spec rp d D hD (by rw [hsum]; exact hle) as ⟨rc, hrc⟩
       step as ⟨c, hc⟩
       have hc' : c.val = cl (rowsAt P d.val) := by
-        rw [hc, cast_usize_u128, hrc, rowsAt_cl P hrep.2.2.1 hrep.1, hsum]
+        rw [hc, cast_usize_u128, hrc, rowsAt_cl P hrep.2.2.1, hsum]
       step with sat_add_cl s c _ _ hs hc' as ⟨s1, hs1⟩
       step as ⟨d1, hd1⟩
       refine ⟨by omega, ?_, by omega⟩

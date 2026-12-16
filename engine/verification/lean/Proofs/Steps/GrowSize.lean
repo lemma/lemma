@@ -98,8 +98,8 @@ theorem size_places_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       obtain ⟨oj, hoj⟩ : ∃ x, os.val[j.val]? = some x := ⟨_, List.getElem?_eq_getElem hjol⟩
       obtain ⟨nlj, hnlj⟩ : ∃ x, nl[j.val]? = some x := ⟨_, List.getElem?_eq_getElem (by omega)⟩
       obtain ⟨osj, hosj⟩ : ∃ x, os'[j.val]? = some x := ⟨_, List.getElem?_eq_getElem (by omega)⟩
-      have hrn := forall₂_getElem?' hn hnj hnlj
-      have hro := forall₂_getElem?' hos hoj hosj
+      have hrn := F1.forall₂_getElem?' hn hnj hnlj
+      have hro := F1.forall₂_getElem?' hos hoj hosj
       have ixn : Slice.index_usize names j = ok nj := by simp [Slice.index_usize, hnj]
       have ixo : Slice.index_usize os j = ok oj := by simp [Slice.index_usize, hoj]
       simp only [ixn, ixo, bind_ok]

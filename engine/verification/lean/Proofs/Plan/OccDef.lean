@@ -16,7 +16,7 @@ open Lemma.Ir Lemma.Proofs
 
 /-- The loop that copies the occurrences of one root to the end of the output. -/
 theorem copy_occ_loop_spec (occ out : alloc.vec.Vec plan.occurrences.Occurrence) (k : Usize)
-    (hk : k.val ≤ occ.val.length) (hb : out.val.length + (occ.val.length - k.val) < Usize.max) :
+    (hk : k.val ≤ occ.val.length) (hb : out.val.length + (occ.val.length - k.val) ≤ Usize.max) :
     plan.occurrences.definition_occurrences_loop0_loop0 out occ k ⦃ r =>
       r.val = out.val ++ occ.val.drop k.val ⦄ := by
   unfold plan.occurrences.definition_occurrences_loop0_loop0
@@ -69,11 +69,11 @@ theorem rootsOcc_take_length_le (Rs : List (Option Nat × Expr × Ann)) (F j : N
 
 /-- The loop over the roots of a definition. -/
 theorem def_occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A) (F : Nat) (frames : U128)
+    {P : Program} {A : Annotations} (hin : BudgetInputs rp ra P A) (F : Nat) (frames : U128)
     (hF : frames.val = Nat.min F planCap) (roots : alloc.vec.Vec plan.occurrences.Root)
     (Rs : List (Option Nat × Expr × Ann))
     (hR : List.Forall₂ (RootEntryRep rp ra) roots.val Rs) (hH : ∀ x ∈ Rs, P.HasExpr x.2.1)
-    (hB : (Rs.map fun x => x.2.2.size).sum < Usize.max)
+    (hB : (Rs.map fun x => x.2.2.size).sum ≤ Usize.max)
     (out : alloc.vec.Vec plan.occurrences.Occurrence) (i : Usize)
     (hi : i.val ≤ roots.val.length)
     (hout : List.Forall₂ (OccurrenceRep rp ra) out.val
@@ -100,7 +100,7 @@ theorem def_occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
       have hjR : j.val < Rs.length := by omega
       have hrep := forall₂_getElem hR hj' hjR
       have hxm : Rs[j.val] ∈ Rs := List.getElem_mem hjR
-      obtain ⟨v, hv, hvrel⟩ := Produce.occurrences_proof rp ra P A frames roots.val[j.val].expr
+      obtain ⟨v, hv, hvrel⟩ := Produce.occurrences_budget rp ra P A frames roots.val[j.val].expr
         roots.val[j.val].ann F Rs[j.val].2.1 Rs[j.val].2.2 hin (hH _ hxm) hF hrep.1 hrep.2
       rw [hv]
       simp only [bind_ok]
@@ -132,26 +132,6 @@ theorem def_occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
   · exact ⟨hi, hout⟩
 
 
-theorem sum_flatMap_nat {α β : Type _} (l : List α) (g : α → List β) (f : β → Nat) :
-    ((l.flatMap g).map f).sum = (l.map fun a => ((g a).map f).sum).sum := by
-  induction l with
-  | nil => simp
-  | cons a rest ih => simp [List.flatMap_cons, ih]
-
-/-- The nodes of the evidence of the roots of one definition are among those of the program. -/
-theorem rootsOf_size_le_spot {P : Program} {A : Annotations} {dl : Nat} {D : Definition}
-    (hD : P.definitions[dl]? = some D) :
-    ((D.rootsOf A dl).map fun x => x.2.2.size).sum ≤ Annotations.spotNodes P A := by
-  have hmem : (D, dl) ∈ P.definitions.zipIdx := List.mem_zipIdx_iff_getElem?.mpr hD
-  have hle := List.le_sum_of_mem (List.mem_map_of_mem (f := fun p : Definition × Nat =>
-    (p.1.members.map fun m => (A.member p.2 m.label).size).sum +
-      (p.1.tables.map fun t => (t.rows.map fun r => (A.size p.2 t.measure r.name).size).sum).sum)
-    hmem)
-  refine le_trans (le_of_eq ?_) hle
-  simp only [Definition.rootsOf, List.map_append, List.sum_append, List.map_map]
-  rw [sum_flatMap_nat]
-  simp [List.map_map, Function.comp_def]
-
 theorem rootsOf_hasExpr {P : Program} {A : Annotations} {dl : Nat} {D : Definition}
     (hD : P.definitions[dl]? = some D) : ∀ x ∈ D.rootsOf A dl, P.HasExpr x.2.1 := by
   intro x hx
@@ -165,19 +145,18 @@ theorem rootsOf_hasExpr {P : Program} {A : Annotations} {dl : Nat} {D : Definiti
     exact ⟨D, hDm, Or.inr ⟨t, ht, r, hr, Or.inl Relation.ReflTransGen.refl⟩⟩
 
 /-- `Produce.definitionOccurrences`, as it is stated. -/
-theorem Produce.definitionOccurrences_proof : Produce.definitionOccurrences := by
+theorem Produce.definitionOccurrences_budget : Produce.definitionOccurrences BudgetInputs := by
   intro rp ra P A d frames F dl D hin hd hD hF
   have hspot := rootsOf_size_le_spot (A := A) hD
-  have hrep := hin.2.2.2.2.1
-  have hsn := hin.2.2.2.2.2.2
-  have hmax := pl2_usize_max_64 hrep.1
-  have hB : ((D.rootsOf A dl).map fun x => x.2.2.size).sum < Usize.max := by
+  have hsn := hin.2.2.2.2.2.1.2.1
+  have hmax : 4294967295 ≤ Usize.max := by scalar_tac
+  have hB : ((D.rootsOf A dl).map fun x => x.2.2.size).sum ≤ Usize.max := by
     unfold nameLimit at hsn
     omega
   have key : plan.occurrences.definition_occurrences rp ra d frames ⦃ r =>
       List.Forall₂ (OccurrenceRep rp ra) r.val (D.occs A dl F) ⦄ := by
     unfold plan.occurrences.definition_occurrences
-    step with roots_of_spec rp ra P A hin d dl D hd hD as ⟨roots, hroots⟩
+    step with roots_budget_spec rp ra P A hin d dl D hd hD as ⟨roots, hroots⟩
     have := def_occ_loop_spec hin F frames hF roots (D.rootsOf A dl) hroots
       (rootsOf_hasExpr hD) hB (alloc.vec.Vec.new plan.occurrences.Occurrence) 0#usize
       (Nat.zero_le _) (by simp)
@@ -185,5 +164,9 @@ theorem Produce.definitionOccurrences_proof : Produce.definitionOccurrences := b
     rw [List.flatMap_map]
     exact this
   exact spec_ex key
+
+theorem Produce.definitionOccurrences_proof : Produce.definitionOccurrences :=
+  fun rp ra P A d fr F dl D hin =>
+    Produce.definitionOccurrences_budget rp ra P A d fr F dl D hin.budget
 
 end Lemma.Link

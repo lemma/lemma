@@ -39,15 +39,6 @@ theorem elemScan_of_forces {c : Ctx} {M : Memo} {t : Thunk} {rt : List Place} {o
 theorem KScan.prepend_nil (S : KScan) : S.prepend [] [] = S := by
   cases S <;> simp [KScan.prepend]
 
-theorem key_len_lt {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
-    {d : Nat} {D : Definition} (hD : c.prog.definitions[d]? = some D) :
-    D.key.length < 2 ^ 32 := by
-  have h := hE.2.2.1.1.2.2.1.2.2.2.1 D (List.mem_of_getElem? hD)
-  have h2 := h.2.1
-  have : nameLimit = 2 ^ 32 := rfl
-  omega
-
 /-- The key of a definition of a planned program has at most `largest` parts: they are distinct
 labels of its members (`Program.KeyOk`), at most `largest` (`TooLarge`). -/
 theorem key_len_le_largest {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
@@ -168,7 +159,7 @@ theorem forces_len_le' {M : Memo} {T : Ir.Thunk} {rt : List Place} {o : Outcome}
 theorem keyScanI_done_len {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
     {M : Memo} {j : Instance} {ps : List Place} {oks : List Outcome}
-    (h : keyScanI c M j = .done ps oks) : ps.length < 2 ^ 32 := by
+    (h : keyScanI c M j = .done ps oks) : ps.length ≤ largest := by
   unfold keyScanI at h
   cases hD : c.prog.definitions[j.definition]? with
   | none => rw [hD] at h; cases h
@@ -176,7 +167,7 @@ theorem keyScanI_done_len {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     rw [hD] at h
     have h1 := ((keyScan_done_iff M _ _ ps oks).mp h).1
     have h2 := ListKeysProof.mapM_length_some h1
-    have h3 := key_len_lt hE hD
+    have h3 := key_len_le_largest hE hD
     omega
 
 /-- What an item that `unique` and `index` read of an element is: its outcomes. -/
@@ -305,10 +296,11 @@ theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
                 | done ps oks =>
                   rw [hks] at hm1
                   obtain ⟨rfl, hpl, hou⟩ := hm1
-                  have hpsl : ps.length < 2 ^ 32 := keyScanI_done_len hE hks
+                  have hpsl : ps.length ≤ largest := keyScanI_done_len hE hks
                   have hpl1 := hpl.length_eq
                   have hcap : rs.val.length + places.val.length ≤ Usize.max := by
-                    have := hroom.1
+                    have := hroom.slack
+                    unfold largest at hpsl
                     omega
                   obtain ⟨reads1, hr1, hr1v⟩ := spec_imp_exists (element_read_loop_spec rs places hcap)
                   simp only [hr1, Std.bind_ok]

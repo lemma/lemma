@@ -176,8 +176,7 @@ theorem step_map_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
           rw [hm] at hmatch
           obtain ⟨hpp, hvx, ts', hx', hn, hlts⟩ := hmatch
           have hlen1 : heap1.cells.val.length + 4 * ts'.length < Usize.max := by
-            have := hroom.1
-            have : 4 * ts'.length ≤ 2 ^ 32 := by omega
+            have := hroom.traversal hvx hx'
             omega
           have hloop := step_map_loop_spec heap1 place.frame place.expr b v n x ts' (.map le be) be Φ
             hprog hlen1 (by unfold nameLimit; omega) hΦ hop hbe hvx hx' hn heap1
@@ -186,8 +185,7 @@ theorem step_map_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
           step with hloop as ⟨heap2, thunks, hg2, hth⟩
           step with one_read_spec p as ⟨v1, hv1⟩
           have hl2 : heap2.cells.val.length + 2 ≤ Usize.max := by
-            have := hroom.1; have := hg2.2.2.1
-            have : 4 * ts'.length ≤ 2 ^ 32 := by omega
+            have := hroom.traversal hvx hx'; have := hg2.2.2.1
             omega
           have hlt2 := hth.length_eq
           simp only [ids, List.length_map, List.length_mapIdx] at hlt2

@@ -42,14 +42,6 @@ defmodule Lemma.Mcp do
     Lemma.Native.mcp_evaluate(engine, Jason.encode!(args))
   end
 
-  @deprecated "Use evaluate/2"
-  @spec run(engine(), args()) ::
-          {:ok, String.t()}
-          | {:error, :invalid_arguments | :not_found | :diagnostics, String.t()}
-  def run(engine, args) when is_map(args) do
-    evaluate(engine, args)
-  end
-
   @spec specs(engine(), args()) ::
           {:ok, String.t()}
           | {:error, :invalid_arguments | :not_found | :diagnostics, String.t()}

@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q22All
 
 /-! `plan::room` (`query_room`), `walk_all`: the loop over the roots of a definition, with the row
@@ -12,7 +13,7 @@ namespace Lemma.Link.RoomQ
 
 open Room
 
-variable (P : Program) (A : Annotations) (N : Nat) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat)
+variable (P : Program) [policy : ReadPolicy P] (A : Annotations) (N : Nat) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat)
 
 /-- The two loops over the roots are the same loop. -/
 theorem walk_roots_loops_eq (program : ir.program.Program) (a : ir.annotations.Annotations)
@@ -71,7 +72,7 @@ theorem rfind_none_of_first (E : Nat → Env) (d F : Nat) (D : Definition)
 
 /-- The loop over the roots of the definition `p`: their occurrences folded, and the row of `p`. -/
 theorem walk_roots_spec {ra : ir.annotations.Annotations} {reg : Bool} (w : plan.room.Walk)
-    (hin : PlanInputs w.program ra P A) (hw : WalkRep ra P A N reg M e1 mm w)
+    (hin : BudgetInputs w.program ra P A) (hw : WalkRep ra P A N reg M e1 mm w)
     (L R G : Nat → Nat → Cnt) (hlow : TabRep w.low.val L) (hrow : TabRep w.row.val R)
     (harg : ∀ d < P.definitions.length, ∀ l, CntRep (tget w.arg.val d l) (G d l))
     (hrows : w.rows.val = cl N)
@@ -81,13 +82,13 @@ theorem walk_roots_spec {ra : ir.annotations.Annotations} {reg : Bool} (w : plan
     (f : U128) (hf : frames.val[p.val]? = some f) (F : Nat) (hF : f.val = cl F)
     (roots : alloc.vec.Vec plan.occurrences.Root)
     (hroots : List.Forall₂ (RootLRep w.program ra) roots.val (D.rootsOf A p.val))
-    (out : plan.room.Folds) (X : FoldsN) (hX : FoldsRep out n X) :
+    (out : plan.room.Folds) (X : FoldsN) (hX : FoldsRep P out n X) :
     plan.room.walk_all_loop0_loop0 w.program w.annotations w.rows w.low w.row w.arg w.reg w.keys
       w.e1 w.mem w.mem_max w.sup frames out members p (alloc.vec.Vec.new (Usize × U128)) roots 0#usize ⦃ r =>
-      FoldsRep r.1 n (stepL P A N reg n M e1 mm X
+      FoldsRep P r.1 n (stepL P A N reg n M e1 mm X
         ((D.roots A p.val).flatMap fun x => occO P A N reg (rootO (envG L R G p.val) p.val F x))) ∧
       RowOK P A N (envG L R G) p.val F D r.2.val (D.rootsOf A p.val).length ∧ RowIn D r.2.val ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hpd : p.val < P.definitions.length := by
     by_contra h; rw [List.getElem?_eq_none (by omega)] at hD; cases hD
   have hplt : p.val < nameLimit := by
@@ -107,7 +108,7 @@ theorem walk_roots_spec {ra : ir.annotations.Annotations} {reg : Bool} (w : plan
     (measure := fun (q : plan.room.Folds × alloc.vec.Vec (Usize × U128) × Usize) =>
       roots.val.length - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ roots.val.length ∧
-      FoldsRep q.1 n (stepL P A N reg n M e1 mm X
+      FoldsRep P q.1 n (stepL P A N reg n M e1 mm X
         (((D.rootsOf A p.val).take q.2.2.val).flatMap fun x => occO P A N reg (rootO (E p.val) p.val F x.2))) ∧
       q.2.1.val.length ≤ q.2.2.val ∧ RowOK P A N E p.val F D q.2.1.val q.2.2.val ∧
       RowIn D q.2.1.val)
@@ -130,7 +131,7 @@ theorem walk_roots_spec {ra : ir.annotations.Annotations} {reg : Bool} (w : plan
         (rootO (E p.val) p.val F (D.rootsOf A p.val)[r.val].2) ⟨hx.1.1, hx.1.2, hF⟩
         (rootsOf_has P A p.val D hDm _ hxm) rfl rfl rfl rfl o1 _ hXo)
       rintro o2 ⟨hX2, hroot⟩
-      have hfold : FoldsRep o2 n (stepL P A N reg n M e1 mm X
+      have hfold : FoldsRep P o2 n (stepL P A N reg n M e1 mm X
           (((D.rootsOf A p.val).take (r.val + 1)).flatMap
             fun x => occO P A N reg (rootO (E p.val) p.val F x.2))) := by
         rw [List.take_add_one, List.getElem?_eq_getElem hrlt]

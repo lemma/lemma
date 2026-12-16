@@ -20,7 +20,7 @@ theorem s1_node_index (ctx : eval.context.Ctx) (place : eval.outcome.Place) (n :
 
 theorem s1_room_succ {heap : eval.heap.Heap} (h : S1Room heap) :
     heap.cells.val.length + 2 ≤ Usize.max := by
-  unfold S1Room HeapRoom at h; omega
+  have := h.slack; omega
 
 /-- The rule of `boolean`, `number`, `text` and `self`, for a heap with room. -/
 theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
@@ -81,7 +81,7 @@ theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
         rfl
       have hlen : ps.length < nameLimit := by
         rcases hHas with hH | ⟨m, u, hmu⟩
-        · exact (henv.2.2.1.1.2.2.1.2.2.2.2.2.2.1 _ hH).2
+        · exact (henv.2.2.1.1.2.1.2.2.2.2.2.2.1 _ hH).2
         · cases hmu
       have hsm : HeapSpec.DraftSmall heap.cells.val.length (.Text (alloc.vec.Vec.deref s)) := by
         simp only [HeapSpec.DraftSmall, s1_deref_val]

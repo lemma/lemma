@@ -1,5 +1,7 @@
 //! Deterministic lowering of a selected calculation. Parsing and lowering
 //! do no file I/O. Only the runtime can admit the resulting artifact.
+mod analysis;
+pub use analysis::Analysis;
 mod api;
 pub use api::{
     Answer, Bound, Choice, Data, Document, Effective, Engine, Explanation, ExplanationGraph,

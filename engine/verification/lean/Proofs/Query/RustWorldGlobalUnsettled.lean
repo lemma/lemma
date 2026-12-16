@@ -624,7 +624,7 @@ theorem stepEnvCore_of {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
     ∃ memo, StepEnvCore ctx heap w.ctx L memo [] := by
   obtain ⟨memo, -, hm0, hmi⟩ := spec_imp_exists MemoSpec.new_spec
   refine ⟨memo, ⟨hca.prog, hH.ann, hreq⟩, ⟨hH.wfProg, hH.wfAnn, hH.nodes ▸ hw, hH.wfReq,
-    hca.tables⟩, hrep, hδ, hset, ⟨by rw [hm0]; exact .nil, hmi⟩, by simp [MemoOk]⟩
+    hca.tables⟩, .of_representable hrep, hδ, hset, ⟨by rw [hm0]; exact .nil, hmi⟩, by simp [MemoOk]⟩
 
 /-- `path_pending` of a key whose class `classify` gives: pending for `Pending` only. -/
 theorem path_pending_spec {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {q : Usize}
@@ -857,7 +857,7 @@ theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : B
       refine spec_bind (with_call hsh) ?_
       rintro b1 ⟨shape,hb1⟩
       have work := Machine.GlobalBytes.shapeMember ⟨w.ctx,F1.envParts hE⟩ hst2.2.1
-        (memberTypeSpace hrep hD hm hT) hRV hcost shape
+        (memberTypeSpace hrep.1.2 hD hm hT) hRV hcost shape
       cases b1 with
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]

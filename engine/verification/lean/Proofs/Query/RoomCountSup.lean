@@ -113,16 +113,14 @@ theorem names_cover_keys (c : Ctx) (ks : List Key) :
           List.length_append]
         omega
 
-/-- **The units the request names are at most `factors`**: a finset of at most `reqCap / 24`
-factors holds every factor of every value of the request. -/
-theorem reqFactors_le {c : Ctx} (h : c.RequestRepresentable) :
-    ∃ s : Finset (Key × Nat × Nat × Int), (∀ f, ReqFactor c f → f ∈ s) ∧ s.card ≤ factors := by
-  obtain ⟨ks, hks, hsum⟩ := h.2.2.2.2.2.1
+/-- Every named factor consumes at least 24 cells, including its path. -/
+theorem reqFactors_le {c : Ctx} {cells : Nat} (h : c.RequestCostWithin cells) :
+    ∃ s : Finset (Key × Nat × Nat × Int), (∀ f, ReqFactor c f → f ∈ s) ∧ s.card ≤ cells / 24 := by
+  obtain ⟨ks, hks, hsum⟩ := h
   obtain ⟨L, hL, hLc⟩ := names_cover_keys c ks
   refine ⟨L.toFinset, fun f ⟨k, rv, hk, hf⟩ => ?_, ?_⟩
   · exact List.mem_toFinset.mpr (hL k (hks k (by rw [hk]; exact Option.some_ne_none rv)) rv hk f hf)
   · have h1 := L.toFinset_card_le
-    simp only [factors, reqCap]
     omega
 
 

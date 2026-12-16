@@ -119,13 +119,12 @@ theorem sum_map_filter_ne_zero {α : Type} (l : List α) (g : α → Nat) :
     · simp [hx, ih]
     · simp [hx, ih]
 
-/-- The places of an answer of a plan read supplied values that add up to at most the size of the
-request, `2^40`. -/
-theorem supSum_le {c : Ctx} {L : Limits} (hS : Setup c c.ann L) (hR : c.Representable)
-    {E : List Entry} (hE : IsAnswer c E)
+/-- The distinct supplied keys read by the answer fit the admitted request budget. -/
+theorem supSum_le_budget {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {cells : Nat}
+    (budget : c.RequestCostWithin cells) {E : List Entry} (hE : IsAnswer c E)
     (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) :
-    supSum c E ≤ 2 ^ 40 := by
-  obtain ⟨ks, hks, hsum⟩ := hR.2.2.2.2.2.2.2.1
+    supSum c E ≤ cells := by
+  obtain ⟨ks, hks, hsum⟩ := budget
   let f : Key → Nat := fun k => ((c.req k).map ReqVal.cost).getD 0
   let F := E.filter fun e => suppliedCost c e.place ≠ 0
   have hnodupE : E.Nodup := List.Nodup.of_map _ hE.1
@@ -150,8 +149,14 @@ theorem supSum_le {c : Ctx} {L : Limits} (hS : Setup c c.ann L) (hR : c.Represen
     exact hks _ (by rw [hr]; simp)
   unfold supSum
   rw [sum_map_filter_ne_zero E (fun e => suppliedCost c e.place)]
-  change (F.map fun e => suppliedCost c e.place).sum ≤ 2 ^ 40
+  change (F.map fun e => suppliedCost c e.place).sum ≤ cells
   rw [hF]
   exact le_trans (sum_le_of_nodup_subset f hK hsub) hsum
+
+theorem supSum_le {c : Ctx} {L : Limits} (hS : Setup c c.ann L) (hR : c.Representable)
+    {E : List Entry} (hE : IsAnswer c E)
+    (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) :
+    supSum c E ≤ 2 ^ 40 :=
+  supSum_le_budget hS hR.2.2.2.2.2.2.2.1 hE hall
 
 end Lemma.Machine

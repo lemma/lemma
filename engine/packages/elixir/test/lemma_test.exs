@@ -33,51 +33,20 @@ defmodule LemmaTest do
     groups |> workspace_groups() |> spec_count()
   end
 
-  defp date_iso(nil), do: nil
-
-  defp date_iso(iso) when is_binary(iso), do: iso
-
-  # Explanation trees embed source paths (e.g. original vs formatted); compare evaluation payloads only.
-  defp comparable_rule_result(rule) when is_map(rule) do
-    Map.drop(rule, ["explanation"])
-  end
-
   describe "version/0" do
-    test "returns engine semver" do
-      version = Lemma.version()
-      assert is_binary(version)
-      assert Regex.match?(~r/^\d+\.\d+\.\d+/, version)
+    test "native version matches the package" do
+      assert Lemma.version() == Mix.Project.config()[:version]
     end
   end
 
   describe "new/0" do
-    test "creates engine with default limits" do
+    test "creates an engine with an empty workspace" do
       assert {:ok, engine} = Lemma.new()
       assert is_reference(engine)
-    end
 
-    test "creates engine with custom limits" do
-      assert {:ok, engine} = Lemma.new(%{"max_sources" => 50})
-      assert is_reference(engine)
-    end
-
-    test "creates engine with max_normalized_expression_nodes" do
-      assert {:ok, engine} = Lemma.new(%{"max_normalized_expression_nodes" => 99})
-      assert {:ok, limits} = Lemma.limits(engine)
-      assert limits["max_normalized_expression_nodes"] == 99
-    end
-
-    test "creates engine with nil limits (defaults)" do
-      assert {:ok, engine} = Lemma.new(nil)
-      assert is_reference(engine)
-    end
-  end
-
-  describe "limits/1" do
-    test "returns configured limits" do
-      assert {:ok, engine} = Lemma.new(%{"max_sources" => 12})
-      assert {:ok, limits} = Lemma.limits(engine)
-      assert limits["max_sources"] == 12
+      assert {:ok,
+              [%{"specs" => []}, %{"repository" => "lemma", "specs" => [%{"name" => "std"}]}]} =
+               Lemma.specs(engine)
     end
   end
 
@@ -118,68 +87,116 @@ defmodule LemmaTest do
         """)
 
       assert {:ok, recs} = Lemma.quality(engine)
-      hit = Enum.find(recs, fn r -> String.contains?(r["message"], "no `-> help`") end)
-      assert hit
-      assert hit["spec"] == "pricing"
-      assert hit["effective_from"] == "2026-01-01"
-      assert is_map(hit["source"])
-      assert is_binary(hit["source"]["attribute"])
-      assert is_integer(hit["source"]["line"])
+      assert [help, bounds] = recs
+
+      assert help["message"] ==
+               "`qty` has no `-> help`. Consider adding a message to help users understand this data."
+
+      assert help["spec"] == "pricing"
+      assert help["effective_from"] == "2026-01-01"
+
+      assert help["source"] == %{
+               "attribute" => "source-1.lemma",
+               "line" => 6,
+               "column" => 1,
+               "length" => 16
+             }
+
+      assert bounds["source"] == help["source"]
     end
   end
 
   describe "update/3" do
-    test "replaces a temporal spec slice" do
+    test "updates by label, pruning siblings and keeping the last valid document on error" do
       {:ok, engine} = Lemma.new()
 
       :ok =
-        Lemma.load(engine, """
-        spec pricing
-        data quantity: 1
-        rule total: quantity * 10
-        """)
+        Lemma.load(engine, %{"pricing.lemma" => @simple_spec <> "\nspec fee\nrule amount: 5\n"})
 
       :ok =
-        Lemma.update(engine, nil, """
+        Lemma.update(engine, "pricing.lemma", """
         spec pricing
         data quantity: 1
         rule total: quantity * 20
         """)
 
-      assert {:ok, response} = Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{}})
+      assert {:error, %{"kind" => "parsing"}} =
+               Lemma.update(engine, "pricing.lemma", "spec invalid\ndata x: [bogus]")
+
+      assert {:ok, response} = Lemma.evaluate(engine, %{spec: "pricing"})
       assert response["results"]["total"]["number"] == "20"
+
+      assert {:error, %{"request_kind" => "spec_not_found", "spec" => "fee"}} =
+               Lemma.show(engine, nil, "fee")
+    end
+
+    test "creates a new document and rejects a duplicate load" do
+      {:ok, engine} = Lemma.new()
+      assert :ok = Lemma.update(engine, "pricing.lemma", @simple_spec)
+
+      assert {:error,
+              [%{"kind" => "request", "message" => "Duplicate document label 'pricing.lemma'"}]} =
+               Lemma.load(engine, %{"pricing.lemma" => "spec unrelated\nrule cost: 1"})
+
+      assert {:ok, groups} = Lemma.specs(engine)
+      assert workspace_groups(groups) == [%{"specs" => [%{"name" => "pricing"}]}]
     end
   end
 
-  describe "new/1 error cases" do
-    test "rejects non-integer limit value" do
-      assert_raise ErlangError, fn ->
-        Lemma.new(%{"max_sources" => "not_a_number"})
+  describe "representation limits" do
+    for {kind, limit} <- [{"spec", 128}, {"data", 256}, {"rule", 256}] do
+      test "#{kind} names accept #{limit} characters and reject #{limit + 1}" do
+        kind = unquote(kind)
+        limit = unquote(limit)
+
+        code = fn count ->
+          name = String.duplicate("a", count)
+
+          case kind do
+            "spec" -> "spec #{name}\nrule rate: 1"
+            "data" -> "spec rate\ndata #{name}: number"
+            "rule" -> "spec rate\nrule #{name}: 1"
+          end
+        end
+
+        {:ok, engine} = Lemma.new()
+        assert :ok = Lemma.load(engine, %{"rate.lemma" => code.(limit)})
+        assert {:error, [error]} = Lemma.load(engine, %{"large.lemma" => code.(limit + 1)})
+        typed = Lemma.EngineError.from_map(error)
+        assert typed.kind == "resource_limit"
+        assert typed.limit_name == "max_#{kind}_name_length"
+        assert typed.limit_value == "#{limit} characters"
+        assert typed.actual_value == "#{limit + 1} characters"
+        assert typed.source["attribute"] == "large.lemma"
+        assert typed.suggestion == "Shorten the #{kind} name to at most #{limit} characters"
       end
     end
 
-    test "rejects unknown limit key" do
-      assert_raise ErlangError, fn ->
-        Lemma.new(%{"bogus_key" => 10})
-      end
+    test "text literals respect the 1024 character limit" do
+      {:ok, engine} = Lemma.new()
+      title = String.duplicate("a", 1024)
+      assert :ok = Lemma.load(engine, "spec label\nrule title: \"#{title}\"")
+      assert {:ok, response} = Lemma.evaluate(engine, %{spec: "label"})
+      assert response["results"]["title"]["text"] == title
+
+      assert {:error, [error]} =
+               Lemma.load(engine, %{"label.lemma" => "spec label\nrule title: \"#{title}a\""})
+
+      assert error["kind"] == "parsing"
+
+      assert error["message"] ==
+               "label.lemma:2:13: Text literal exceeds maximum length of 1024 characters (found 1025)"
+
+      assert error["source"] == %{
+               "attribute" => "label.lemma",
+               "line" => 2,
+               "column" => 13,
+               "start" => 23,
+               "length" => 1027
+             }
     end
 
-    test "rejects negative limit value" do
-      assert_raise ErlangError, fn ->
-        Lemma.new(%{"max_sources" => -1})
-      end
-    end
-  end
-
-  describe "new/1 max_normalized_expression_nodes" do
-    test "accepts max_normalized_expression_nodes limit" do
-      assert {:ok, engine} = Lemma.new(%{"max_normalized_expression_nodes" => 1000})
-      assert is_reference(engine)
-    end
-
-    test "enforces max_normalized_expression_nodes during planning" do
-      # Wide unless over distinct data — many unique NormalForm cells, no Rule-overlay
-      # sharing. Shared self-doubling chains stay linear and no longer trip this limit.
+    test "evaluates a wide unless across independent inputs" do
       arm_count = 40
 
       data =
@@ -195,17 +212,11 @@ defmodule LemmaTest do
       #{arms}
       """
 
-      {:ok, engine} = Lemma.new(%{"max_normalized_expression_nodes" => 50})
-      result = Lemma.load(engine, %{"blowup.lemma" => blowup})
-      assert {:error, errors} = result
-      assert is_list(errors)
-
-      error = hd(errors)
-      assert error[:kind] == "resource_limit"
-      assert error[:message] =~ "expression nodes" or error[:message] =~ "normal-form"
-      assert is_binary(error[:limit_name])
-      assert is_binary(error[:limit_value])
-      assert is_binary(error[:actual_value])
+      {:ok, engine} = Lemma.new()
+      assert :ok = Lemma.load(engine, %{"blowup.lemma" => blowup})
+      inputs = Map.new(0..(arm_count - 1), fn i -> {"d#{i}", i == 39} end)
+      assert {:ok, response} = Lemma.evaluate(engine, %{spec: "blowup"}, %{data: inputs})
+      assert response["results"]["r"]["number"] == "39"
     end
   end
 
@@ -218,21 +229,19 @@ defmodule LemmaTest do
     test "returns errors for invalid inline source" do
       {:ok, engine} = Lemma.new()
       assert {:error, errors} = Lemma.load(engine, "spec bad\ndata x: [bogus]")
-      assert is_list(errors)
-      assert length(errors) > 0
-      first = hd(errors)
-      assert is_map(first)
-      assert Map.has_key?(first, :message)
-      assert first[:kind] == "parsing"
-      # Unified error API: `source` (not Hex-only `location`), with attribute + length.
-      assert Map.has_key?(first, :source), "error must use source key, not location"
-      refute Map.has_key?(first, :location)
-      assert is_map(first[:source])
-      assert is_binary(first[:source][:attribute])
-      assert is_integer(first[:source][:length])
-      assert Map.has_key?(first, :related_data)
-      assert Map.has_key?(first, :spec)
-      assert Map.has_key?(first, :related_spec)
+      assert [error] = errors
+
+      assert %Lemma.EngineError{
+               kind: "parsing",
+               message: "source-1.lemma:2:9: Unexpected character '['",
+               source: %{
+                 "attribute" => "source-1.lemma",
+                 "line" => 2,
+                 "column" => 9,
+                 "start" => 17,
+                 "length" => 1
+               }
+             } = Lemma.EngineError.from_map(error)
     end
   end
 
@@ -251,7 +260,7 @@ defmodule LemmaTest do
                ])
     end
 
-    test "path label volatile loads as Path not Volatile" do
+    test "the literal label volatile identifies a removable document" do
       {:ok, engine} = Lemma.new()
 
       assert :ok =
@@ -259,8 +268,8 @@ defmodule LemmaTest do
                  "volatile" => "spec inline_test\ndata x: 1\nrule y: x + 1"
                })
 
-      {:ok, show} = Lemma.show(engine, nil, "inline_test")
-      assert show["x-lemma-source-type"] == %{"path" => "volatile"}
+      assert {:ok, [%{"source" => %{"attribute" => "volatile"}}]} = Lemma.quality(engine)
+      assert :ok = Lemma.remove(engine, "volatile")
     end
 
     test "rejects empty source label" do
@@ -271,7 +280,39 @@ defmodule LemmaTest do
                  "" => "spec inline_test\ndata x: 1\nrule y: x + 1"
                })
 
-      assert hd(errors)[:kind] == "request"
+      assert hd(errors)["kind"] == "request"
+    end
+
+    test "inline labels skip names already in use and edits preserve document order" do
+      {:ok, engine} = Lemma.new()
+      assert :ok = Lemma.load(engine, %{"source-2.lemma" => "spec zebra\nrule amount: 1"})
+      assert :ok = Lemma.load(engine, "spec alpha\nrule amount: 2")
+      assert :ok = Lemma.update(engine, "source-2.lemma", "spec zebra\nrule amount: 3")
+      assert {:ok, groups} = Lemma.specs(engine)
+
+      assert workspace_groups(groups) == [
+               %{"specs" => [%{"name" => "zebra"}, %{"name" => "alpha"}]}
+             ]
+
+      assert :ok = Lemma.remove(engine, "source-2.lemma")
+      assert {:ok, response} = Lemma.evaluate(engine, %{spec: "alpha"})
+      assert response["results"]["amount"]["number"] == "2"
+      assert :ok = Lemma.remove(engine, "source-3.lemma")
+    end
+
+    test "a repeated label rejects the entire batch and leaves its label available" do
+      {:ok, engine} = Lemma.new()
+
+      assert {:error,
+              [%{"kind" => "request", "message" => "Duplicate document label 'prices.lemma'"}]} =
+               Lemma.load(engine, [
+                 {"prices.lemma", @simple_spec},
+                 {"prices.lemma", "spec tariff\nrule rate: 1"}
+               ])
+
+      assert {:ok, groups} = Lemma.specs(engine)
+      assert workspace_spec_count(groups) == 0
+      assert :ok = Lemma.load(engine, %{"prices.lemma" => @simple_spec})
     end
 
     test "list of tuples preserves caller order in specs/1" do
@@ -302,8 +343,7 @@ defmodule LemmaTest do
 
       attrs =
         errors
-        |> Enum.map(fn err -> get_in(err, [:source, :attribute]) end)
-        |> Enum.reject(&is_nil/1)
+        |> Enum.map(fn err -> get_in(err, ["source", "attribute"]) end)
 
       assert attrs == ["zebra.lemma", "xray.lemma"]
     end
@@ -337,8 +377,7 @@ defmodule LemmaTest do
 
       attrs =
         errors
-        |> Enum.map(fn err -> get_in(err, [:source, :attribute]) end)
-        |> Enum.reject(&is_nil/1)
+        |> Enum.map(fn err -> get_in(err, ["source", "attribute"]) end)
 
       assert attrs == ["xray.lemma", "zebra.lemma"]
     end
@@ -359,9 +398,8 @@ defmodule LemmaTest do
       refute Map.has_key?(spec, "start_line")
       refute Map.has_key?(spec, "source_type")
 
-      {:ok, show} = Lemma.show(engine, nil, "pricing")
-      assert show["x-lemma-start-line"] == 1
-      assert show["x-lemma-source-type"] == %{"path" => "pricing.lemma"}
+      assert {:ok, [%{"source" => %{"attribute" => "pricing.lemma", "line" => 2}} | _]} =
+               Lemma.quality(engine)
     end
 
     test "fresh engine lists embedded stdlib repository" do
@@ -370,7 +408,7 @@ defmodule LemmaTest do
       embedded = embedded_stdlib_group(groups)
       assert embedded != nil
       assert embedded["repository"] == @embedded_repo
-      assert hd(embedded["specs"])["name"] == "units"
+      assert hd(embedded["specs"])["name"] == "std"
     end
 
     test "effective_from is nil when not set" do
@@ -411,9 +449,9 @@ defmodule LemmaTest do
       assert length(entries) == 2
 
       [earlier, latest] = entries
-      assert date_iso(earlier["effective_from"]) == "2025-01-01"
-      assert date_iso(earlier["effective_to"]) == "2026-01-01"
-      assert date_iso(latest["effective_from"]) == "2026-01-01"
+      assert earlier["effective_from"] == "2025-01-01"
+      assert earlier["effective_to"] == "2026-01-01"
+      assert latest["effective_from"] == "2026-01-01"
       assert latest["effective_to"] == nil
     end
   end
@@ -422,27 +460,32 @@ defmodule LemmaTest do
     test "returns embedded lemma repo source" do
       {:ok, engine} = Lemma.new()
       assert {:ok, source} = Lemma.source(engine, @embedded_repo, nil, nil)
-      assert source =~ "spec units"
-      assert source =~ "trait duration"
+      assert {:ok, "global spec std\n" <> _ = std} = Lemma.source(engine, @embedded_repo, "std")
+      assert source == "repo lemma\n\n" <> std
+      assert "data duration: measure" in String.split(std, "\n")
+      assert "  -> unit hour: 3600" in String.split(std, "\n")
+      assert "  -> trait duration" in String.split(std, "\n")
     end
 
     test "nil repository returns default repository source after load" do
       {:ok, engine} = Lemma.new()
       :ok = Lemma.load(engine, %{"ws.lemma" => @simple_spec})
       assert {:ok, source} = Lemma.source(engine, nil, nil, nil)
-      assert source =~ "spec pricing"
+      assert {:ok, ^source} = Lemma.format(@simple_spec)
     end
 
     test "spec slice source" do
       {:ok, engine} = Lemma.new()
       :ok = Lemma.load(engine, %{"ws.lemma" => @simple_spec})
       assert {:ok, source} = Lemma.source(engine, nil, "pricing", nil)
-      assert source =~ "spec pricing"
+      assert {:ok, ^source} = Lemma.format(@simple_spec)
     end
 
     test "unknown qualifier returns error" do
       {:ok, engine} = Lemma.new()
-      assert {:error, _} = Lemma.source(engine, "workspace", nil, nil)
+
+      assert {:error, %{"kind" => "request", "message" => "unknown repository workspace"}} =
+               Lemma.source(engine, "workspace", nil, nil)
     end
   end
 
@@ -454,7 +497,7 @@ defmodule LemmaTest do
       assert show["$schema"] == "https://json-schema.org/draft/2020-12/schema"
       assert show["title"] == "pricing"
       assert show["type"] == "object"
-      assert show["additionalProperties"] == true
+      assert show["additionalProperties"] == false
       assert is_map(show["properties"])
       assert is_map(show["x-lemma-rules"])
       assert Map.has_key?(show["properties"], "quantity")
@@ -470,12 +513,15 @@ defmodule LemmaTest do
       assert typed.spec == "pricing"
       assert typed.schema == show
       refute Map.has_key?(typed.data["quantity"].type, "help")
-      assert is_binary(typed.data["quantity"].schema["description"])
+      assert typed.data["quantity"].schema["description"] == "A dimensionless number."
     end
 
     test "returns error for unknown spec" do
       {:ok, engine} = Lemma.new()
-      assert {:error, _} = Lemma.show(engine, nil, "nonexistent")
+
+      assert {:error,
+              %{"kind" => "request", "request_kind" => "spec_not_found", "spec" => "nonexistent"}} =
+               Lemma.show(engine, nil, "nonexistent")
     end
   end
 
@@ -495,7 +541,13 @@ defmodule LemmaTest do
       total = results["total"]
       assert total["result"] == "50"
       assert total["number"] == "50"
-      refute Map.has_key?(total, "missing_data")
+      assert total["missing_data"] == []
+      assert total["violations"] == []
+
+      assert total["value"] == %{
+               "type" => "number",
+               "value" => %{"negative" => false, "numerator" => "50", "denominator" => "1"}
+             }
 
       typed = Lemma.Response.from_map(response)
       assert %Lemma.Response{spec: "pricing"} = typed
@@ -546,19 +598,27 @@ defmodule LemmaTest do
 
       %Lemma.RuleResult{list: items} = typed.results["all_lines"]
       assert length(items) == 2
-      assert Enum.all?(items, &match?(%{"row" => %{"index" => _}}, &1))
+
+      assert Enum.map(items, & &1["row"]) == [
+               %{"instance" => "lines.1", "spec" => "line", "index" => 1},
+               %{"instance" => "lines.2", "spec" => "line", "index" => 0}
+             ]
 
       {:ok, show} = Lemma.show(engine, nil, "order")
       typed = Lemma.Show.from_map(show)
       lines = typed.data["lines"]
 
-      assert %{"kind" => "list", "element" => %{"kind" => "spec"}, "key" => "numbered"} =
+      assert %{"kind" => "list", "element" => %{"kind" => "instance"}} ==
                lines.type
 
       assert %{"type" => "array", "items" => %{"$ref" => "#/$defs/" <> row_name}} =
                lines.schema
 
-      assert %Lemma.ShowRow{title: "line row"} = Map.fetch!(typed.rows, row_name)
+      assert %Lemma.ShowRow{title: "line row", required: ["price", "qty"]} =
+               row = Map.fetch!(typed.rows, row_name)
+
+      assert row.data["price"].needed_by_rules == []
+      assert typed.data["line.price"].path == [%Lemma.PathSegment{uses: "line", spec: "line"}]
     end
 
     test "accepts elixir integers and single-unit maps" do
@@ -599,9 +659,9 @@ defmodule LemmaTest do
       assert {:error, err} =
                Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"quantity" => 1.5}})
 
-      assert err[:kind] == "request"
-      assert err[:related_data] == "quantity"
-      assert err[:message] =~ "pass as string: \"1.5\""
+      assert err["kind"] == "request"
+      assert err["path"] == "quantity"
+      assert err["message"] == "Pass an exact decimal string instead of a float"
     end
 
     test "rejects nil list items as request error" do
@@ -624,9 +684,9 @@ defmodule LemmaTest do
                  data: %{"fares" => ["89 eur", nil, "120 eur"]}
                })
 
-      assert err[:kind] == "request"
-      assert err[:related_data] == "fares"
-      assert err[:message] == "list item 2 is null"
+      assert err["kind"] == "request"
+      assert err["path"] == "fares.2"
+      assert err["message"] == "Expected a list item, got nil"
     end
 
     test "deeply nested data is a request error, not a crash" do
@@ -642,16 +702,16 @@ defmodule LemmaTest do
       assert {:error, err} =
                Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"amount" => deep_list}})
 
-      assert err[:kind] == "request"
-      assert err[:related_data] == "amount"
+      assert err["kind"] == "request"
+      assert err["path"] == "amount"
 
       deep_map = Enum.reduce(1..100_000, "1", fn _, acc -> %{"n" => acc} end)
 
       assert {:error, err} =
                Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"amount" => deep_map}})
 
-      assert err[:kind] == "request"
-      assert err[:related_data] == "amount"
+      assert err["kind"] == "request"
+      assert err["path"] == "amount"
     end
 
     test "nested wrong-shape list item is a request error, not a crash" do
@@ -667,8 +727,8 @@ defmodule LemmaTest do
         assert {:error, err} =
                  Lemma.evaluate(engine, %{spec: "fares"}, %{data: %{"fares" => [bad_item]}})
 
-        assert err[:kind] == "request"
-        assert err[:related_data] == "fares"
+        assert err["kind"] == "request"
+        assert err["path"] == "fares"
       end
     end
 
@@ -694,13 +754,43 @@ defmodule LemmaTest do
       {:ok, show} = Lemma.show(engine, nil, "cafe")
       menu = show["properties"]["menu"]
       assert menu["default"] == [%{"drink" => "espresso", "size" => "1"}, %{"drink" => "latte"}]
-      value = menu["x-lemma-value"]
-      refute Map.has_key?(value, "result")
-      [espresso, latte] = value["list"]
-      assert Map.keys(espresso) == ["fields"]
-      assert espresso["fields"]["drink"]["text"] == "espresso"
-      assert espresso["fields"]["size"]["result"] == "1"
-      assert Map.keys(latte["fields"]) == ["drink"]
+      assert Lemma.Show.from_map(show).data["menu"].default == menu["default"]
+      refute Map.has_key?(menu, "x-lemma-value")
+    end
+
+    test "show keeps source row references distinct from literal bindings" do
+      {:ok, engine} = Lemma.new()
+
+      :ok =
+        Lemma.load(engine, """
+        spec menu_item
+        data drink: text
+        data size: number
+
+        spec cafe
+        uses menu_item
+        data order: text
+        data menu: menu_item list
+          -> with drink: "espresso", size: 1
+          -> with drink: order
+        rule drinks: menu -> count
+        """)
+
+      {:ok, show} = Lemma.show(engine, nil, "cafe")
+      menu = Lemma.Show.from_map(show).data["menu"]
+      assert menu.default == nil
+
+      assert menu.value == %{
+               "list" => [
+                 %{
+                   "fields" => %{
+                     "drink" => %{"result" => "espresso"},
+                     "size" => %{"result" => "1"}
+                   }
+                 },
+                 %{"fields" => %{"drink" => %{"reference" => "order"}}}
+               ]
+             }
     end
 
     test "rejects evaluation data for a slot sealed by uses" do
@@ -723,8 +813,8 @@ defmodule LemmaTest do
       assert {:error, err} =
                Lemma.evaluate(engine, %{spec: "outer"}, %{data: %{"i.slot" => "5"}})
 
-      assert err[:kind] == "request"
-      assert err[:related_data] == "i.slot"
+      assert err["kind"] == "request"
+      assert err["path"] == "i.slot"
     end
 
     test "rejects nested floats, non-boolean atoms, and colliding keys" do
@@ -744,20 +834,24 @@ defmodule LemmaTest do
                  data: %{"weight" => %{"kilogram" => 1.5}}
                })
 
-      assert nested[:kind] == "request"
-      assert nested[:related_data] == "weight"
+      assert nested["kind"] == "request"
+      assert nested["path"] == "weight.kilogram"
 
       assert {:error, atom_err} =
                Lemma.evaluate(engine, %{spec: "shipping"}, %{data: %{"quantity" => :five}})
 
-      assert atom_err[:message] =~ "atom :five"
+      assert atom_err == %{
+               "kind" => "request",
+               "path" => "quantity",
+               "message" => "Expected a boolean atom"
+             }
 
       assert {:error, dup} =
                Lemma.evaluate(engine, %{spec: "shipping"}, %{
                  data: %{"quantity" => "1", quantity: "2"}
                })
 
-      assert dup[:message] =~ "Duplicate data key 'quantity'"
+      assert dup["message"] == "Duplicate data key 'quantity'"
     end
 
     test "exposes per-rule missing_data when inputs unbound" do
@@ -768,8 +862,21 @@ defmodule LemmaTest do
 
       refute Map.has_key?(response, "data")
       total = response["results"]["total"]
-      assert is_list(total["missing_data"])
-      assert "quantity" in total["missing_data"]
+      assert total["missing_data"] == ["quantity"]
+
+      assert total["violations"] == [
+               %{
+                 "path" => "quantity",
+                 "positions" => [],
+                 "requirement" => "Present",
+                 "message" => nil
+               }
+             ]
+
+      assert {:ok, omitted} =
+               Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{quantity: nil}})
+
+      assert omitted["results"] == response["results"]
     end
 
     test "runs spec with measure triggering unless clause" do
@@ -795,18 +902,21 @@ defmodule LemmaTest do
 
     test "returns error for unknown spec" do
       {:ok, engine} = Lemma.new()
-      assert {:error, _} = Lemma.evaluate(engine, %{spec: "nonexistent"})
+
+      assert {:error,
+              %{"kind" => "request", "request_kind" => "spec_not_found", "spec" => "nonexistent"}} =
+               Lemma.evaluate(engine, %{spec: "nonexistent"})
     end
   end
 
-  describe "remove/3" do
+  describe "remove/2" do
     test "removes a loaded spec" do
       {:ok, engine} = Lemma.new()
       :ok = Lemma.load(engine, %{"rm.lemma" => "spec removable\ndata x: 1\nrule y: x + 1"})
       {:ok, groups} = Lemma.specs(engine)
       assert workspace_spec_count(groups) == 1
 
-      assert :ok = Lemma.remove(engine, nil, "removable", "2025-01-01")
+      assert :ok = Lemma.remove(engine, "rm.lemma")
 
       {:ok, specs} = Lemma.specs(engine)
       assert workspace_spec_count(specs) == 0
@@ -815,7 +925,12 @@ defmodule LemmaTest do
 
     test "returns error for unknown spec" do
       {:ok, engine} = Lemma.new()
-      assert {:error, _} = Lemma.remove(engine, nil, "ghost", "2025-01-01")
+
+      assert {:error,
+              %{
+                "kind" => "validation",
+                "source" => %{"file" => "ghost.lemma", "start" => 0, "end" => 0}
+              }} = Lemma.remove(engine, "ghost.lemma")
     end
   end
 
@@ -836,18 +951,15 @@ defmodule LemmaTest do
     test "formats valid lemma source" do
       input = "spec foo\ndata   x:  1\nrule y: x +  1"
       assert {:ok, formatted} = Lemma.format(input)
-      assert is_binary(formatted)
-      assert formatted =~ "spec foo"
-      assert formatted =~ "data x"
-      assert formatted =~ "rule y:"
-      assert formatted =~ "x + 1"
+      assert formatted == "spec foo\n\ndata x: 1\n\nrule y:\n  x + 1\n"
+      assert {:ok, ^formatted} = Lemma.format(formatted)
     end
 
     test "returns error for invalid source" do
       assert {:error, err} = Lemma.format("not valid lemma at all !!!")
       assert is_map(err)
-      assert Map.has_key?(err, :message)
-      assert err[:kind] == "parsing"
+      assert Map.has_key?(err, "message")
+      assert err["kind"] == "parsing"
       typed = Lemma.EngineError.from_map(err)
       assert %Lemma.EngineError{kind: "parsing"} = typed
       assert is_binary(typed.message)
@@ -855,7 +967,7 @@ defmodule LemmaTest do
 
     test "parses api fixtures into typed show shape" do
       fixture_path =
-        Path.expand("../../bindings/tests/fixtures/api/show_minimal.json", __DIR__)
+        Path.expand("../../../tests/fixtures/api/show_minimal.json", __DIR__)
 
       assert {:ok, raw} = File.read(fixture_path)
       assert {:ok, show_map} = Jason.decode(raw)
@@ -870,20 +982,20 @@ defmodule LemmaTest do
       assert show.effective_from == show_map["x-lemma-effective-from"]
       assert show.required == ["amount"]
       assert show.rows == %{}
-      assert show.row_field_needed_by_rules == %{}
-      assert show.meta == %{"title" => %{"text" => "t"}}
+      assert show.data["money"].examples == ["10 eur"]
+      assert show.effective_from == "2024-01-01"
 
       amount = Map.fetch!(show.data, "amount")
       assert %Lemma.ShowData{} = amount
       assert amount.type["kind"] == "number"
       refute Map.has_key?(amount.type, "help")
-      assert amount.schema["description"] == "A dimensionless number."
+      assert amount.schema == show_map["properties"]["amount"]
       assert amount.path == []
-      assert amount.suggestion == %{"result" => "1", "number" => "1"}
+      assert amount.examples == ["1"]
       assert amount.schema["examples"] == ["1"]
-      assert amount.needed_by_rules == ["ok"]
-
       ok = Map.fetch!(show.rules, "ok")
+      assert ok.branches == [%{"result" => %{"type" => "data", "name" => "amount"}}]
+
       assert %Lemma.ShowRule{} = ok
       assert ok.type["kind"] == "number"
       assert ok.path == []
@@ -892,18 +1004,33 @@ defmodule LemmaTest do
     end
 
     test "reads row field consumers from the list fixture" do
-      fixture_path = Path.expand("../../bindings/tests/fixtures/api/show_list.json", __DIR__)
+      fixture_path = Path.expand("../../../tests/fixtures/api/show_list.json", __DIR__)
       assert {:ok, raw} = File.read(fixture_path)
       assert {:ok, show_map} = Jason.decode(raw)
 
       show = Lemma.Show.from_map(show_map)
-      row = Map.fetch!(show.rows, "LemmaRow_menu__item")
-      assert Map.fetch!(row.data, "drink").needed_by_rules == []
+      row = Map.fetch!(show.rows, "LemmaRow_menu_item")
+      assert row.required == ["drink", "price", "size"]
+      assert row.data["drink"].type == %{"kind" => "text"}
 
-      consumers = Map.fetch!(show.row_field_needed_by_rules, "LemmaRow_menu__item")
-      assert Map.keys(consumers) == ["drink", "price", "size"]
-      assert consumers["drink"] == ["extended", "selected", "selected_price"]
-      assert consumers["size"] == ["any_large", "large", "size_product"]
+      assert [
+               %{
+                 "result" => %{
+                   "type" => "member",
+                   "member" => "price",
+                   "base" => %{"command" => "find", "list" => %{"name" => "menu"}}
+                 }
+               }
+             ] = show.rules["selected_price"].branches
+
+      assert [
+               %{
+                 "result" => %{
+                   "command" => "product",
+                   "args" => [%{"type" => "row_field", "field" => "size"}]
+                 }
+               }
+             ] = show.rules["size_product"].branches
     end
 
     test "preserves semantics after formatting" do
@@ -918,11 +1045,33 @@ defmodule LemmaTest do
       {:ok, r1} = Lemma.evaluate(e1, %{spec: "fmt"}, %{data: %{"x" => "5"}})
       {:ok, r2} = Lemma.evaluate(e2, %{spec: "fmt"}, %{data: %{"x" => "5"}})
 
-      assert comparable_rule_result(r1["results"]["y"]) ==
-               comparable_rule_result(r2["results"]["y"])
+      assert r1["results"] == r2["results"]
+      assert r2["results"]["z"]["number"] == "11"
+    end
+  end
 
-      assert comparable_rule_result(r1["results"]["z"]) ==
-               comparable_rule_result(r2["results"]["z"])
+  describe "OpenAPI" do
+    test "documents the selected version and its effective date" do
+      {:ok, engine} = Lemma.new()
+
+      :ok =
+        Lemma.load(
+          engine,
+          "spec pricing 2025-06-01\ndata quantity: number\nrule cost: quantity * 5"
+        )
+
+      assert {:ok,
+              [
+                %{"title" => "Now", "slug" => "now"},
+                %{"title" => "Effective 2025-06-01", "slug" => "2025-06-01"}
+              ]} = Lemma.OpenAPI.temporal_api_sources(engine)
+
+      assert {:ok, doc} =
+               Lemma.OpenAPI.generate_openapi(engine, effective: "2025-07-01", explain: true)
+
+      assert doc["paths"]["/pricing"]["get"]["operationId"] == "get_pricing"
+      assert doc["paths"]["/pricing"]["post"]["operationId"] == "post_pricing"
+      assert doc["paths"]["/pricing"]["x-effective-from"] == "2025-06-01"
     end
   end
 
@@ -948,19 +1097,17 @@ defmodule LemmaTest do
                  "data" => %{"quantity" => "3"}
                })
 
-      assert text =~ "total: 30"
-
-      assert {:ok, alias_text} =
-               Lemma.Mcp.evaluate(engine, %{
-                 "spec" => "pricing",
-                 "rules" => "total",
-                 "data" => %{"quantity" => "3"}
-               })
-
-      assert alias_text == text
+      assert String.split(text, "\n", trim: true) == [
+               "total: 30",
+               "└─ quantity * price",
+               "   ├─ quantity: 3",
+               "   └─ price: 10"
+             ]
 
       assert {:ok, specs} = Lemma.Mcp.specs(engine, %{})
-      assert specs =~ "pricing"
+      assert Jason.decode!(specs) == [%{"specs" => [%{"name" => "pricing"}]}]
+      assert {:ok, source} = Lemma.Mcp.source(engine, %{"spec" => "pricing"})
+      assert {:ok, ^source} = Lemma.format(@simple_spec)
     end
 
     test "check success returns quality JSON array" do
@@ -970,7 +1117,7 @@ defmodule LemmaTest do
                })
 
       recs = Jason.decode!(text)
-      assert is_list(recs)
+      assert recs == []
     end
 
     test "text: true returns the CLI views of specs, show and check" do
@@ -982,7 +1129,20 @@ defmodule LemmaTest do
 
       assert {:ok, show_text} = Lemma.Mcp.show(engine, %{"spec" => "pricing", "text" => true})
       assert {:error, _} = Jason.decode(show_text)
-      assert show_text =~ "pricing"
+
+      assert show_text == """
+             pricing
+
+             Data
+             data quantity: number
+             data price: 10
+
+             Rules
+             rule total: quantity * price
+             rule discount: 0
+               unless quantity >= 10 then 5
+               unless quantity >= 50 then 15
+             """
 
       assert {:ok, show_json} = Lemma.Mcp.show(engine, %{"spec" => "pricing"})
       assert Jason.decode!(show_json)["title"] == "pricing"
@@ -1006,13 +1166,19 @@ defmodule LemmaTest do
       assert {:error, :diagnostics, json} =
                Lemma.Mcp.check(%{"sources" => [["bad.lemma", "not lemma"]]})
 
-      assert Jason.decode!(json) |> is_list()
+      assert [%{"source" => %{"attribute" => "bad.lemma", "line" => 1, "column" => 1}}] =
+               Jason.decode!(json)
     end
 
     test "guide default is evaluate guide" do
       assert {:ok, text} = Lemma.Mcp.guide(%{})
-      assert text =~ "Talk like a consultant"
-      assert text =~ "`evaluate`"
+      assert {:ok, ^text} = Lemma.Mcp.read_resource("lemma://guide")
+      assert {:ok, ^text} = Lemma.Mcp.guide(%{"topic" => "evaluate"})
+
+      assert {:ok, [%{"uri" => "lemma://guide", "name" => "Lemma evaluate guide"} | _]} =
+               Lemma.Mcp.list_resources()
+
+      assert String.split(text, "\n") |> hd() == "**Evaluating loaded specs**"
     end
   end
 
@@ -1020,14 +1186,12 @@ defmodule LemmaTest do
     {:ok, engine} = Lemma.new()
     assert {:error, errors} = Lemma.install(engine, "   ")
 
-    assert Enum.any?(errors, fn err ->
-             (err["kind"] || err[:kind]) == "registry"
-           end)
+    assert [%{"kind" => "registry", "registry_kind" => "other", "repository" => ""}] = errors
   end
 
   describe "install with injected transport" do
     defp fixtures_dir do
-      Path.expand("../../bindings/tests/registry_fixtures", __DIR__)
+      Path.expand("../../../tests/registry_fixtures", __DIR__)
     end
 
     defp fixture_transport(expected_url, status, body) do
@@ -1044,8 +1208,12 @@ defmodule LemmaTest do
 
       assert {:ok, result} = Lemma.install(engine, "@iso/countries", transport)
       assert result["id"] == "@iso/countries"
-      assert is_binary(result["source"])
-      assert result["source"] =~ "spec alpha2"
+      assert result["source"] == body
+      assert {:ok, groups} = Lemma.specs(engine)
+      assert workspace_spec_count(groups) == 0
+      assert :ok = Lemma.load(engine, %{result["id"] => result["source"]})
+      assert {:ok, groups} = Lemma.specs(engine)
+      assert %{"repository" => "@iso/countries", "specs" => [%{"name" => "alpha2"}]} in groups
     end
 
     test "404 returns registry error" do
@@ -1054,8 +1222,15 @@ defmodule LemmaTest do
 
       {:ok, engine} = Lemma.new()
       assert {:error, errors} = Lemma.install(engine, "@iso/missing", transport)
-      assert is_list(errors)
-      assert Enum.any?(errors, fn err -> err[:kind] == "registry" end)
+
+      assert errors == [
+               %{
+                 "kind" => "registry",
+                 "registry_kind" => "not_found",
+                 "repository" => "@iso/missing",
+                 "message" => "LemmaBase returned HTTP 404 for '@iso/missing'"
+               }
+             ]
     end
 
     test "transport error returns registry network error" do
@@ -1066,42 +1241,112 @@ defmodule LemmaTest do
 
       {:ok, engine} = Lemma.new()
       assert {:error, errors} = Lemma.install(engine, "@iso/countries", transport)
-      assert is_list(errors)
-      assert Enum.any?(errors, fn err -> err[:registry_kind] == "network_error" end)
+
+      assert errors == [
+               %{
+                 "kind" => "registry",
+                 "registry_kind" => "network_error",
+                 "repository" => "@iso/countries",
+                 "message" => "connection refused"
+               }
+             ]
+    end
+
+    test "rejects a repository that does not match the requested ID" do
+      {:ok, engine} = Lemma.new()
+
+      transport =
+        fixture_transport(
+          "https://lemmabase.com/@iso/countries.lemma",
+          200,
+          "repo @iso/languages\nspec alpha2\ndata code: text"
+        )
+
+      assert {:error,
+              [
+                %{
+                  "kind" => "registry",
+                  "registry_kind" => "other",
+                  "message" =>
+                    "Registry bundle declares repo '@iso/languages' but '@iso/countries' was requested"
+                }
+              ]} = Lemma.install(engine, "@iso/countries", transport)
     end
   end
 
-  test "rule result keeps a spec instance" do
-    result =
-      Lemma.RuleResult.from_map(%{
-        "vetoed" => false,
-        "rule_type" => "tax_bracket",
-        "result" => "basic",
-        "spec" => %{
-          "spec" => "tax_bracket",
-          "effective" => "",
-          "instance" => "basic",
-          "data" => %{
-            "income" => %{
-              "vetoed" => false,
-              "rule_type" => "money",
-              "result" => %{"result" => "30000 eur"}
-            }
-          },
-          "rules" => %{
-            "tax" => %{
-              "vetoed" => false,
-              "rule_type" => "money",
-              "result" => %{"result" => "10800 eur"}
-            }
-          }
-        }
-      })
+  test "rule result keeps a spec instance and its projected values" do
+    {:ok, engine} = Lemma.new()
 
-    assert result.spec["spec"] == "tax_bracket"
-    assert result.spec["instance"] == "basic"
-    assert result.spec["data"]["income"]["result"]["result"] == "30000 eur"
-    assert result.rule_type == "tax_bracket"
+    :ok =
+      Lemma.load(engine, """
+      spec tax_bracket
+      data income: number
+      rule tax: income * 0.36
+
+      spec filing
+      uses basic: tax_bracket
+      rule selected: basic
+      rule income: basic.income
+      rule tax: basic.tax
+      """)
+
+    assert {:ok, raw} =
+             Lemma.evaluate(engine, %{spec: "filing"}, %{data: %{"basic.income" => "30000"}})
+
+    results = Lemma.Response.from_map(raw).results
+
+    assert %Lemma.RuleResult{
+             rule_type: "instance",
+             value: %{"type" => "instance"},
+             spec: %{"spec" => "tax_bracket", "instance" => "basic"}
+           } = results["selected"]
+
+    assert results["income"].number == "30000"
+    assert results["tax"].number == "10800"
+  end
+
+  test "typed results preserve exact fractions, violations and explanation reads" do
+    {:ok, engine} = Lemma.new()
+    :ok = Lemma.load(engine, "spec split\ndata people: number\nrule share: 1 / people")
+
+    assert {:ok, raw} =
+             Lemma.evaluate(engine, %{spec: "split"}, %{data: %{people: 3}, explain: true})
+
+    share = Lemma.Response.from_map(raw).results["share"]
+
+    assert share.value == %{
+             "type" => "number",
+             "value" => %{"negative" => false, "numerator" => "1", "denominator" => "3"}
+           }
+
+    assert %{
+             "type" => "rule",
+             "name" => "share",
+             "graph" => %{"body" => "1 / people", "steps" => steps}
+           } = share.explanation
+
+    assert %{"op" => "div", "reads" => [a, b]} = List.last(steps)
+    assert Enum.at(steps, a)["formatted"] == "1"
+    assert Enum.at(steps, b)["formatted"] == "3"
+    assert {:ok, raw} = Lemma.evaluate(engine, %{spec: "split"}, %{data: %{people: 0}})
+    share = Lemma.Response.from_map(raw).results["share"]
+
+    assert %Lemma.RuleResult{
+             vetoed: true,
+             result: nil,
+             value: nil,
+             missing_data: [],
+             explanation: nil
+           } = share
+
+    assert share.violations == [
+             %{
+               "path" => "share",
+               "positions" => [],
+               "requirement" => "DivisorNotZero",
+               "message" => nil
+             }
+           ]
   end
 
   describe "evaluate/3 conjunctive boolean residual (issue #92)" do

@@ -44,8 +44,7 @@ theorem intake_loop_spec {nodes : List ir.program.Node} (p : ir.program.Program)
     (v1 : alloc.vec.Vec Usize) (heap : eval.heap.Heap)
     (hw : WfHeap nodes heap) {P : Program} {A : Annotations}
     (hca : CtxAgree ⟨p, a, t, ⟨v, entries, v1⟩⟩ P A) {req : Key → Option ReqVal}
-    (hr : RequestRep heap ⟨v, entries, v1⟩ req)
-    (hplat : Usize.max = 2 ^ 64 - 1) :
+    (hr : RequestRep heap ⟨v, entries, v1⟩ req) :
     eval.intake.intake_loop p a t v entries v1 heap entries true 0#u128 0#usize ⦃ r =>
       r.1 = heap ∧
       (r.2.1 = true → AllGood P A heap ⟨v, entries, v1⟩ req ∧
@@ -138,7 +137,6 @@ theorem intake_loop_spec {nodes : List ir.program.Node} (p : ir.program.Program)
               intro i3 hi3
               simp only [lift, Std.bind_ok]
               have hcast := cast_usize_u128' i3
-              have hM := hplat
               have hmax : i3.val ≤ Usize.max := by scalar_tac
               have htb : total.val + (UScalar.cast UScalarTy.U128 i3).val ≤ U128.max := by
                 rw [hcast]
@@ -149,8 +147,9 @@ theorem intake_loop_spec {nodes : List ir.program.Node} (p : ir.program.Program)
                 have h2 : entries.val.length * Usize.max ≤ Usize.max * Usize.max :=
                   Nat.mul_le_mul_right _ hl
                 have h128 : U128.max = 2 ^ 128 - 1 := by simp [U128.max, U128.numBits]
-                rw [h128, hM] at *
-                have : (2 ^ 64 - 1) * (2 ^ 64 - 1) + (2 ^ 64 - 1) ≤ 2 ^ 128 - 1 := by norm_num
+                have space : Usize.max * Usize.max + Usize.max ≤ U128.max := by
+                  rw [h128]
+                  rcases Usize.bounds_eq with h | h <;> rw [h] <;> norm_num [U32.max_eq, U64.max_eq]
                 omega
               step as ⟨tt, htt⟩
               refine ⟨hok3, ?_⟩

@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.KeyedRows
+public import Proofs.Steps.KeyedRaiseAllR
 public import Proofs.Steps.ListsFrame
 public import Proofs.Steps.ListsMemo
 
@@ -158,10 +159,17 @@ theorem kd_mapM_getElem {α β : Type} (f : α → Option β) :
           obtain ⟨hl, hf⟩ := ih r' hr m (by simpa using hm)
           exact ⟨by simpa using hl, by simpa using hf⟩
 
-theorem keyPlace_proof : Pure.keyPlace := by
-  intro ctx heap c i m I ps hpe hI hps hm
-  obtain ⟨hP, -, hwf, -, hroomH, hsm, hT⟩ := hpe
-  have hroom : heap.cells.val.length + 2 ≤ Usize.max := by unfold HeapRoom at hroomH; omega
+/-- A key member needs room for its frame at the current heap position. -/
+theorem keyPlace_at {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {i m : Usize}
+    {I : Instance} {ps : List Place} (hpe : PureEnvR ctx heap c)
+    (hroom : heap.cells.val.length + 2 ≤ Usize.max)
+    (hI : InstanceRep ctx.program.exprs.nodes.val heap i.val I)
+    (hps : keyPlaces c.prog I = some ps) (hm : m.val < ps.length) :
+    ∃ p heap', eval.keyed.key_place ctx heap i m = .ok (p, heap') ∧ HeapExtends heap heap' ∧
+      WfHeap ctx.program.exprs.nodes.val heap' ∧ CellsSmall heap' ∧
+      heap'.cells.val.length ≤ heap.cells.val.length + 1 ∧
+      ∀ q, ps[m.val]? = some q → PlaceRep ctx.program.exprs.nodes.val heap' p q := by
+  obtain ⟨hP, -, hwf, -, hsm, hT⟩ := hpe
   unfold eval.keyed.key_place
   cases hI with
   | @mk _ dd pp args dl kk al hcell hd hpath hs ha =>
@@ -227,5 +235,10 @@ theorem keyPlace_proof : Pure.keyPlace := by
           rw [List.getElem?_eq_getElem hm] at hq; exact (Option.some.inj hq).symm
         rw [hq', this]
         exact hpp
+
+theorem keyPlace_proof : Pure.keyPlace := by
+  intro ctx heap c i m I ps hpe hI hps hm
+  have room := hpe.2.2.2.2.1.slack
+  exact keyPlace_at (PureEnv.noRoom hpe) (by omega) hI hps hm
 
 end Lemma.Proofs

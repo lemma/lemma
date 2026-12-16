@@ -86,7 +86,7 @@ def SourceAt (w : World) (A : Annotations) (origins : Set Place) (o : Occ) (Φ :
 
 /-- A source assigned to an occurrence. Unit reads use the unit's own read
 budget. Member and element sources use the original member or producer site. -/
-inductive OccSource (w : World) (A : Annotations) (N : Nat) (origins : Set Place) (o : Occ) :
+inductive OccSource (w : World) [ReadPolicy w.ctx.prog] (A : Annotations) (N : Nat) (origins : Set Place) (o : Occ) :
     Place → Nat → Prop where
   | unit {Φ Ψ fs m u} (fromEntry : SourceAt w A origins o Φ) (form : o.e = .unit fs)
       (read : MayReadOwn w ⟨Φ, o.e⟩ ⟨Ψ, .sizeOf m u⟩) :
@@ -114,28 +114,28 @@ inductive DirectSource (w : World) : Place → Place → Prop where
       (inst : MayOut w ⟨Φ,x⟩ (.val (.inst j))) (defn : w.ctx.prog.definitions[j.definition]? = some D)
       (member : D.member l = some m) : DirectSource w ⟨Φ, .project x l ds ty⟩ ⟨j.frame l, m.expr⟩
 
-noncomputable def directWeight (P : Program) (A : Annotations) (N : Nat) (o : Occ) (b : Bool) : Nat :=
+noncomputable def directWeight (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) (b : Bool) : Nat :=
   let env := if b then o.C else o.W
   match o.e with
   | .unit _ => 2 * rd0 P A N b env o.e o.a
   | .project _ l ds _ => (kidCnt P A N b env o.e o.a 0).v * (1 + ds.sup fun d => memRF P A N d l)
   | _ => 0
 
-noncomputable def directReserve (P : Program) (A : Annotations) (N : Nat) (o : Occ) : Nat :=
+noncomputable def directReserve (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) : Nat :=
   o.F * directWeight P A N o true + o.sa * directWeight P A N o false
 
 /-- The factor two covers the size and its row at a unit. The projection
 reserve is the planner's existing member-materialization term. -/
-theorem directReserve_unit (P : Program) (A : Annotations) (N : Nat) (o : Occ) {fs}
+theorem directReserve_unit (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) {fs}
     (unit : o.e = .unit fs) : directReserve P A N o = 2 * o.rr P A N := by
   simp [directReserve,directWeight,Occ.rr,Occ.rdC,Occ.rdW,unit,rd1,Expr.bodyOp?,
     Nat.mul_add,Nat.mul_left_comm]
 
-theorem directReserve_project (P : Program) (A : Annotations) (N : Nat) (o : Occ) {x l ds ty}
+theorem directReserve_project (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) {x l ds ty}
     (project : o.e = .project x l ds ty) : directReserve P A N o = o.mat P A N := by
   simp [directReserve,directWeight,Occ.mat,Occ.kidC,Occ.kidW,project,Nat.add_mul,Nat.mul_assoc]
 
-theorem directReserve_le (P : Program) (A : Annotations) (N : Nat) (o : Occ) :
+theorem directReserve_le (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) :
     directReserve P A N o ≤ Cm * (o.rr P A N + o.mat P A N) := by
   by_cases unit : ∃ fs, o.e = .unit fs
   · obtain ⟨fs,eq⟩ := unit
@@ -153,7 +153,7 @@ theorem directReserve_le (P : Program) (A : Annotations) (N : Nat) (o : Occ) :
 
 /-- The second accepting family has a separate instance catalogue. Its
 projections spend a second copy of the materialization allocation. -/
-noncomputable def familyReserve (P : Program) (A : Annotations) (N : Nat) (o : Occ) : Nat :=
+noncomputable def familyReserve (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) : Nat :=
   match o.e with
   | .project .. => directReserve P A N o
   | _ => 0
@@ -178,36 +178,36 @@ def paidSource (kind : RunKind) (w : World) : Place → Place → Prop :=
   match kind with
   | .query | .must => fun π τ => DirectSource w π τ ∨ KeySource w π τ ∨ PendingSource w π τ ∨ PositiveSource π τ
 
-noncomputable def keyWeight (P : Program) (A : Annotations) (N : Nat) (o : Occ) : Nat :=
+noncomputable def keyWeight (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) : Nat :=
   cKey P (o.kidW P A N) o.e * (1 + memMax P A N)
 
-noncomputable def keyReserve (P : Program) (A : Annotations) (N : Nat) (o : Occ) : Nat :=
+noncomputable def keyReserve (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) : Nat :=
   o.F * keyWeight P A N o
 
-noncomputable def pendingReserve (P : Program) (A : Annotations) (N : Nat) (o : Occ) : Nat :=
+noncomputable def pendingReserve (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) : Nat :=
   (cElem0 o.absT o.e + o.F * cPick (o.kidW P A N) o.e) * (1 + rrfaE P A N)
 
-noncomputable def positiveReserve (P : Program) (A : Annotations) (N : Nat) (o : Occ) : Nat :=
+noncomputable def positiveReserve (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) : Nat :=
   cElem0 o.absT o.e * (1 + rrfaE P A N)
 
 /-- The budget used by each pair of maker classes before counting every
 canonical origin twice. A unit size pays for itself and its declared row. -/
-noncomputable def mustDirectPrice (P : Program) (A : Annotations) (N : Nat) (o : Occ) : Nat :=
+noncomputable def mustDirectPrice (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) : Nat :=
   match o.e with
   | .unit _ => o.rr P A N
   | .project .. => o.mat P A N
   | _ => 0
 
-noncomputable def pickReserve (P : Program) (A : Annotations) (N : Nat) (o : Occ) : Nat :=
+noncomputable def pickReserve (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) : Nat :=
   o.F * (cPick (o.kidW P A N) o.e * (1 + rrfaE P A N))
 
-noncomputable def entryReserve (kind : RunKind) (P : Program) (A : Annotations) (N : Nat) (o : Occ) : Nat :=
+noncomputable def entryReserve (kind : RunKind) (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) : Nat :=
   match kind with
   | .query => directReserve P A N o + (keyReserve P A N o + pendingReserve P A N o + positiveReserve P A N o)
   | .must => 3 * (mustDirectPrice P A N o + keyReserve P A N o) +
       (3 * pickReserve P A N o + 2 * positiveReserve P A N o)
 
-theorem entryReserve_le (kind : RunKind) (P : Program) (A : Annotations) (N : Nat) (o : Occ) :
+theorem entryReserve_le (kind : RunKind) (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) :
     entryReserve kind P A N o ≤ Cm * (o.rr P A N + o.mat P A N) := by
   cases kind with
   | query =>
@@ -232,7 +232,7 @@ def directOutputs (kind : RunKind) (w : World) (ch : Key → Key) (π₀ : Place
 
 /-- The only finite data needed are original sources at their paying occurrences.
 The budget sums source charges, never lists of finished endpoints. -/
-def EntrySourceBudget (kind : RunKind) (w : World) (A : Annotations) (N : Nat)
+def EntrySourceBudget (kind : RunKind) (w : World) [ReadPolicy w.ctx.prog] (A : Annotations) (N : Nat)
     (ch : Key → Key) (π₀ : Place) (rec : Place → ARec → Prop) (eligible : Set Place) : Prop :=
   ∃ sources : Occ → List (Place × Nat),
     (∀ τ, (Ens kind w ch π₀ τ ∨ ∃ ρ, Ens kind w ch π₀ ρ ∧ Canon w ch 0 ρ τ) →
@@ -244,14 +244,14 @@ def EntrySourceBudget (kind : RunKind) (w : World) (A : Annotations) (N : Nat)
 
 /-- If the occurrence reserves cover every noncanonical, nonsupplied raw source,
 the residual source list at each occurrence is empty. -/
-theorem EntrySourceBudget.of_paid {eligible : Set Place} {N : Nat}
+theorem EntrySourceBudget.of_paid [policy : ReadPolicy w.ctx.prog] {eligible : Set Place} {N : Nat}
     (direct : ∀ τ, (Ens kind w ch π₀ τ ∨ ∃ ρ, Ens kind w ch π₀ ρ ∧ Canon w ch 0 ρ τ) →
       ¬ Canon w ch 0 τ τ → ¬ SupWalk w τ → τ ∈ directSources kind w ch π₀ rec eligible (paidSource kind w)) :
     EntrySourceBudget kind w A N ch π₀ rec eligible :=
   ⟨fun _ => [], fun τ raw nc ns no => (no (direct τ raw nc ns)).elim,
     fun o _ => by simpa using entryReserve_le kind w.ctx.prog A N o⟩
 
-theorem EntrySourceBudget.of_direct {eligible : Set Place} {N : Nat}
+theorem EntrySourceBudget.of_direct [policy : ReadPolicy w.ctx.prog] {eligible : Set Place} {N : Nat}
     (direct : ∀ τ, (Ens kind w ch π₀ τ ∨ ∃ ρ, Ens kind w ch π₀ ρ ∧ Canon w ch 0 ρ τ) →
       ¬ Canon w ch 0 τ τ → ¬ SupWalk w τ → τ ∈ directSources kind w ch π₀ rec eligible) :
     EntrySourceBudget kind w A N ch π₀ rec eligible := by
@@ -260,7 +260,7 @@ theorem EntrySourceBudget.of_direct {eligible : Set Place} {N : Nat}
   obtain ⟨π,k,src⟩ := direct τ raw nc ns
   exact ⟨π,k,by cases kind with | query => exact Or.inl src | must => exact Or.inl src⟩
 
-theorem sourceOutputs_marked {p : Occ} {Ψ : Frame} {os : List (Nat × Nat)}
+theorem sourceOutputs_marked [policy : ReadPolicy w.ctx.prog] [ReadCoverage w policy] {p : Occ} {Ψ : Frame} {os : List (Nat × Nat)}
     (F : FamWorld w A L) (E : Demand.Env w A L) (rows : w.rowLimit = L.rows)
     (req : ReqRowsIn w.ctx.req L.rows) (producer : p ∈ occs w.ctx.prog A L.rows)
     (prod : p.prod = true) (site : Site w A Ψ os p.e p.a) (env : EnvOK w A p.W Ψ os p.a True) :
@@ -269,7 +269,7 @@ theorem sourceOutputs_marked {p : Occ} {Ψ : Frame} {os : List (Nat × Nat)}
   have rr : AtMost {σ | MayReadOwn w ⟨Ψ,p.e⟩ σ} (p.rrOne w.ctx.prog A L.rows) := by
     by_cases given : ∃ l fb, p.e = .given l fb
     · obtain ⟨l,fb,eq⟩ := given
-      exact given_reads_at_occurrence E rows.le req eq env.d
+      exact given_reads_covered E rows.le req eq env.d
     · exact reads_le_rrOne F L.rows hn site (notAbove_refl _) env (fun l fb h => given ⟨l,fb,h⟩)
   have count := cnt_struct F L.rows hn _ p.e p.a p.W Ψ os p.a True
     (Nat.lt_succ_self _) site (notAbove_refl _) env (Or.inl trivial)
@@ -279,7 +279,7 @@ theorem sourceOutputs_marked {p : Occ} {Ψ : Frame} {os : List (Nat × Nat)}
   apply Lemma.Bytes.le_foldr_max_of_mem
   exact List.mem_map.mpr ⟨p, producer, by simp only [prod, ite_true]; rfl⟩
 
-theorem OccSource.outputs {origins : Set Place} {o : Occ} {τ : Place} {n : Nat} (src : OccSource w A L.rows origins o τ n)
+theorem OccSource.outputs [policy : ReadPolicy w.ctx.prog] [ReadCoverage w policy] {origins : Set Place} {o : Occ} {τ : Place} {n : Nat} (src : OccSource w A L.rows origins o τ n)
     (F : FamWorld w A L) (E : Demand.Env w A L) (rows : w.rowLimit = L.rows)
     (req : ReqRowsIn w.ctx.req L.rows) (good : GoodP w A τ) (legit : HoldF (LegitA w A) τ.frame) :
     FinLe (sourceOutputs w τ) n := by
@@ -292,7 +292,7 @@ theorem OccSource.outputs {origins : Set Place} {o : Occ} {τ : Place} {n : Nat}
 
 /-- Deduplicate all endpoint images by finite union across occurrences and source
 slots. Every actual record supplies only its own family path and own reads. -/
-theorem EntrySourceBudget.joint {eligible : Set Place} (budget : EntrySourceBudget kind w A L.rows ch π₀ rec eligible)
+theorem EntrySourceBudget.joint [policy : ReadPolicy w.ctx.prog] [ReadCoverage w policy] {eligible : Set Place} (budget : EntrySourceBudget kind w A L.rows ch π₀ rec eligible)
     (paid : FinLe (directOutputs kind w ch π₀ rec eligible (paidSource kind w))
       (((occs w.ctx.prog A L.rows).map (entryReserve kind w.ctx.prog A L.rows)).sum))
     (F : FamWorld w A L) (E : Demand.Env w A L) (rows : w.rowLimit = L.rows)

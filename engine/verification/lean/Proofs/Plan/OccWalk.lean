@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Machine.History
 public import Proofs.Plan.OccChildren
 public import Proofs.Plan.Pl2Base
@@ -162,11 +163,11 @@ theorem occ_step (T O Lr0 : List (Expr × Nat × Bool × Ann)) (it : Expr × Nat
 
 
 /-- The parts of an expression of a program are no more than a `Vec` of the Rust holds. -/
-theorem hasExpr_parts_le {P : Program} (hrep : P.Representable) {e : Expr} (h : P.HasExpr e) :
+theorem hasExpr_parts_of_counted {P : Program} (hc : P.Counted) {e : Expr} (h : P.HasExpr e) :
     e.parts.length ≤ Usize.max := by
-  obtain ⟨-, -, -, -, -, -, hex, -⟩ := hrep.2.2.1
+  obtain ⟨-, -, -, -, -, -, hex, -⟩ := hc
   have hc := (hex e h).1
-  have hm := pl2_usize_max_64 hrep.1
+  have hm : 4294967295 ≤ Usize.max := by scalar_tac
   unfold nameLimit at hc
   omega
 
@@ -219,8 +220,8 @@ def OccPending (rp : ir.program.Program) (ra : ir.annotations.Annotations)
 
 /-- The stack of the walk stands for the occurrences that are left. -/
 theorem occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : PlanInputs rp ra P A) (T : List (Expr × Nat × Bool × Ann))
-    (hTb : T.length < Usize.max) (hH : ∀ it ∈ T, P.HasExpr it.1)
+    {A : Annotations} (hin : BudgetInputs rp ra P A) (T : List (Expr × Nat × Bool × Ann))
+    (hTb : T.length ≤ Usize.max) (hH : ∀ it ∈ T, P.HasExpr it.1)
     (out stack : alloc.vec.Vec plan.occurrences.Occurrence) (top : Usize)
     (O Lr : List (Expr × Nat × Bool × Ann))
     (hO : List.Forall₂ (OccurrenceRep rp ra) out.val O)
@@ -270,7 +271,7 @@ theorem occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
       simp only at hE hF hb hX
       have hit : (e', F', b', a') ∈ T := mem_of_mem_pending hT (by simp)
       have hHE : P.HasExpr e' := hH _ hit
-      have hpl := hasExpr_parts_le hrep hHE
+      have hpl := hasExpr_parts_of_counted hrep.2.2.1 hHE
       -- the counts
       have hTlen : O.length + (Lr0.length + 1) ≤ T.length := by
         have h1 := flatMap_occOf_length (Lr0 ++ [(e', F', b', a')]).reverse
@@ -281,7 +282,7 @@ theorem occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
       have hOl : out.val.length = O.length := hO.length_eq
       have hol : out.val.length < Usize.max := by omega
       step as ⟨out1, hout1⟩
-      obtain ⟨kv, hkv, hkrel⟩ := children_spec ⟨hprog, hwf, hann, hwa, hrep, harep⟩
+      obtain ⟨kv, hkv, hkrel⟩ := children_of_annotations (rp := rp) hwa
         stack.val[top1.val] e' a' hE hX hpl F' hF
       rw [hkv]
       simp only [bind_ok]
@@ -345,18 +346,18 @@ theorem hasExpr_of_sub {P : Program} {e e' : Expr} (h : P.HasExpr e) (hs : e'.Su
 
 /-- The occurrences that the stack holds are those of the evidence of the expression. -/
 theorem occ_list_bound {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : PlanInputs rp ra P A) {a : plan.AnnRef} {x : Ann}
+    {A : Annotations} (hin : BudgetInputs rp ra P A) {a : plan.AnnRef} {x : Ann}
     (hX : AnnRefRep ra a x) (F : Nat) (e : Expr) :
-    (Expr.occ F x e).length < Usize.max := by
-  obtain ⟨-, -, -, hwa, hrep, -⟩ := hin
+    (Expr.occ F x e).length ≤ Usize.max := by
+  have hwa := hin.2.2.2.1
   have h1 := occ_length_le F x e
   have h2 := AnnRefRep.size_lt hwa hX
-  have h3 := pl2_usize_max_64 hrep.1
+  have h3 : 4294967295 ≤ Usize.max := by scalar_tac
   omega
 
 /-- Start the history with the push of this root into the empty stack. -/
-theorem occurrences_history {rp ra P A} {frames : U128} {expr : Usize} {a F e x}
-    (hin : PlanInputs rp ra P A) (hHE : P.HasExpr e) (hF : frames.val = Nat.min F planCap)
+theorem occurrences_budget_history {rp ra P A} {frames : U128} {expr : Usize} {a F e x}
+    (hin : BudgetInputs rp ra P A) (hHE : P.HasExpr e) (hF : frames.val = Nat.min F planCap)
     (hE : ExprRep rp.exprs.nodes.val expr.val e) (hX : AnnRefRep ra a x) :
     ∃ v, plan.occurrences.occurrences rp ra frames expr a = ok v ∧
       List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ F x e) ∧
@@ -381,9 +382,28 @@ theorem occurrences_history {rp ra P A} {frames : U128} {expr : Usize} {a F e x}
   exact ⟨v, by unfold plan.occurrences.occurrences; rw [init, bind_ok]; exact run,
     rep, stack, init, path⟩
 
-theorem Produce.occurrences_proof : Produce.occurrences := by
+theorem Produce.occurrences_budget : Produce.occurrences BudgetInputs := by
   intro rp ra P A frames expr a F e x hin hHE hF hE hX
-  obtain ⟨v, run, rep, -⟩ := occurrences_history hin hHE hF hE hX
+  obtain ⟨v, run, rep, -⟩ := occurrences_budget_history hin hHE hF hE hX
   exact ⟨v, run, rep⟩
+
+theorem hasExpr_parts_le {P : Program} (hrep : P.Representable) {e : Expr} (h : P.HasExpr e) :
+    e.parts.length ≤ Usize.max :=
+  hasExpr_parts_of_counted hrep.2.2.1 h
+
+theorem occurrences_history {rp ra P A} {frames : U128} {expr : Usize} {a F e x}
+    (hin : PlanInputs rp ra P A) (hHE : P.HasExpr e) (hF : frames.val = Nat.min F planCap)
+    (hE : ExprRep rp.exprs.nodes.val expr.val e) (hX : AnnRefRep ra a x) :
+    ∃ v, plan.occurrences.occurrences rp ra frames expr a = ok v ∧
+      List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ F x e) ∧
+      ∃ stack, (alloc.vec.Vec.new plan.occurrences.Occurrence).push
+          ⟨expr,frames,false,a⟩ = ok stack ∧
+        Lemma.Machine.History (occBody rp ra) (fun q _ => OccPending rp ra (Expr.occ F x e) q)
+          (alloc.vec.Vec.new _,stack,1#usize) v :=
+  occurrences_budget_history hin.budget hHE hF hE hX
+
+theorem Produce.occurrences_proof : Produce.occurrences :=
+  fun rp ra P A fr e a F E x hin =>
+    Produce.occurrences_budget rp ra P A fr e a F E x hin.budget
 
 end Lemma.Link

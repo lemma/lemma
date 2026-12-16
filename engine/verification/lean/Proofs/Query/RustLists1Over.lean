@@ -232,7 +232,7 @@ theorem over_list_anyAll_spec (hN : «at».ctx.program.exprs.nodes.val = nodes)
     eval.query.astep.lists.over_list heap depths «at» vI g more ⦃ r =>
       OverPost nodes w heap gv R Φ x l e ts g Ag rs T more Hb Sz r ⦄ := by
   have hn30 : ts.length ≤ 2 ^ 30 := hroom.asList_len hx hv
-  have hr40 := hroom.1
+  have htraversal := hroom.traversal hx hv
   obtain ⟨lI, eI, hnode, he⟩ : ∃ lI eI : Usize,
       nodes[«at».place.expr.val]? = some (if b then .Any lI eI else .All lI eI) ∧
       ExprRep nodes eI.val e := by

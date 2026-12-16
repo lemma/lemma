@@ -1,5 +1,6 @@
 module
 public import Proofs.Machine.Bytes
+public import Proofs.Bytes.Address
 public import Proofs.Machine.BytesTables
 public import Proofs.Bytes.Reads
 public import Proofs.Machine.BytesPlaced
@@ -52,6 +53,7 @@ theorem placedInv_bytes {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {E : Lis
   have hp := placedInv_processed_bytes hE hEl h
   have hk := Lemma.Bytes.placedInv_kept_bytes hdet hE (Lemma.Bytes.readsLen_of_plan hR hS hE hall) h
   obtain ⟨-, es, qL, pL, eL, -, hcells, heL, heLE, -, henv, -, hsub, -, -, -, hpnd, -, hpE, -⟩ := h
+  simp only [RunRates.native] at hcells
   have hA : IsAnswer c es := henv.2.2.2.2.2.2.1
   have hes := entries_le hE hA hsub
   have heLl : eL.length ≤ E.length := places_le hE heL heLE
@@ -119,6 +121,7 @@ theorem placedInv_callCells {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {E :
     ∃ es, AnswerEnv ctx st.1 c L st.2.1 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧
       CallCells c E es 3 st.1.cells.val.length := by
   obtain ⟨-, es, qL, pL, eL, -, hcells, heL, heLE, -, henv, -, hsub, -, -, -, hpnd, -, hpE, -⟩ := h
+  simp only [RunRates.native] at hcells
   have heLl : eL.length ≤ E.length := places_le hE heL heLE
   have hpl_le : pL.length ≤ E.length := by
     refine places_le hE hpnd (fun π hπ => ?_)
@@ -181,6 +184,48 @@ def RunFits (keep : Bool)
     (keep = true → VecFits st.2.2.1.val.length chunkBytes ∧ ChunksFit st.2.2.1.val placeBytes) ∧
     VecFits st.2.2.2.items.val.length pendingBytes
 
+/-- Finished entries and pending places occupy disjoint positions of the same
+reference answer. Previously paid entries and supplied keys keep their credit. -/
+theorem RunInv.heap_le {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {E : List Entry}
+    {heap0 : eval.heap.Heap} {es0 : List Entry} {π0 : Place} {keep : Bool}
+    {kept0 : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)}
+    {st : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place) ×
+      eval.stacks.PlaceStack}
+    {rates : RunRates} (h : RunInv ctx c L E heap0 es0 π0 keep kept0 st rates)
+    (hE : IsAnswer c E) (push : rates.push ≤ rates.entry)
+    (values : supSum c E ≤ rates.supplied) :
+    st.1.cells.val.length + rates.entry * es0.length + supSum c es0 ≤
+      heap0.cells.val.length + rates.entry * E.length + rates.supplied := by
+  obtain ⟨es, ps, is, -, growth, -, state, -⟩ := h
+  have before : es0.length ≤ es.length := by
+    obtain ⟨new, eq⟩ := state.ext
+    rw [eq]
+    simp
+  have expanded := supSum_ext (c := c) state.ext
+  have total := supSum_le_of_ref state.ans state.sub values
+  have entry := Nat.mul_le_mul_left rates.entry (abs_len_le hE state)
+  rw [Nat.mul_add] at entry
+  have pushed := Nat.mul_le_mul_right ps.length push
+  have paid : rates.entry * (es.length - es0.length) + rates.entry * es0.length =
+      rates.entry * es.length := by rw [← Nat.mul_add, Nat.sub_add_cancel before]
+  omega
+
+theorem RunInv.heap_fits {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {E : List Entry}
+    {heap0 : eval.heap.Heap} {es0 : List Entry} {π0 : Place} {keep : Bool}
+    {kept0 : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)}
+    {st : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place) ×
+      eval.stacks.PlaceStack}
+    {rates : RunRates} (h : RunInv ctx c L E heap0 es0 π0 keep kept0 st rates)
+    (hE : IsAnswer c E) (push : rates.push ≤ rates.entry)
+    (values : supSum c E ≤ rates.supplied) {w : Lemma.Bytes.AddressWidth} {bytes : Nat}
+    (size : bytes < 2 ^ (w.bits - 4))
+    (room : (heap0.cells.val.length + rates.entry * E.length + rates.supplied -
+      (rates.entry * es0.length + supSum c es0)) * bytes ≤ w.roomLimit) :
+    w.fits st.1.cells.val.length bytes := by
+  have := h.heap_le hE push values
+  exact Lemma.Bytes.AddressWidth.fits_of_room
+    ((Nat.mul_le_mul_right bytes (by omega)).trans room) size
+
 /-- Every state of the loop of `run_place_keeping` fits in bytes, when it starts from a heap within
 `CallCells` (`a` up to `64`) of the answer it starts from: the cells that the places on the stack
 have taken for their needs are at most those of entries of the answer of reference that are not
@@ -196,20 +241,12 @@ theorem runInv_bytes {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {E : List E
     (h0 : CallCells c E es0 a heap0.cells.val.length)
     (h : RunInv ctx c L E heap0 es0 π0 keep kept0 st) : RunFits keep st := by
   have hst := runInv_stack_bytes h hEl
-  obtain ⟨es, ps, is, -, hgrow, henv, hA, -, hkept⟩ := h
-  have hlen := abs_len_le hE hA
-  have hes0 : es0.length ≤ es.length := by
-    obtain ⟨new, hnew⟩ := hA.ext
-    rw [hnew]; simp
-  have hS0 : supSum c es0 ≤ supSum c es := supSum_ext hA.ext
-  have hSes := supSum_le_of_ref hA.ans hA.sub hSupE
+  have peak := h.heap_le hE (by decide) hSupE
+  simp only [RunRates.native] at peak
+  obtain ⟨es, ps, is, -, -, henv, hA, -, hkept⟩ := h
   have hes := entries_le hE hA.ans hA.sub
-  have hK : (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es.length - es0.length) +
-      (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * es0.length =
-      (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * es.length := by
-    rw [← Nat.mul_add]; congr 1; omega
   have hfits : VecFits st.1.cells.val.length keyedIndexBytes := by
-    refine callCells_fits (x := es.length + ps.length) (a := a) hEl hlen hSes (by omega) ?_
+    refine callCells_fits (x := E.length) (a := a) hEl le_rfl (le_refl (2 ^ 40)) (by omega) ?_
     unfold CallCells at h0
     omega
   refine ⟨heapBytes_of_cells henv.2.1.2.2.1 henv.2.2.2.2.2.2.2.2.1 hfits,
@@ -455,6 +492,7 @@ theorem loop1Inv_bytes {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {E : List
   have hq := loop1Inv_queue_bytes hdet hE hEL hEl hpsR h
   have hp := loop1Inv_processed_bytes hdet hE hEL hEl h
   obtain ⟨-, es, qL, pL, -, hgrow, henv, hsub, -, -, -, hpnd, hsw, hpE, -⟩ := h
+  simp only [RunRates.native] at hgrow
   have hA : IsAnswer c es := henv.2.2.2.2.2.2.1
   have hes := entries_le hE hA hsub
   have hlesE := ofEntries_le_ref hdet hA hE hsub

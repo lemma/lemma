@@ -203,7 +203,7 @@ theorem endHyp_of {w : World} {A : Annotations} {LL : Limits}
       room := B.hroom
       node := nodeOk_searchG (LL := LL) stepAtAll StepRefinesGrow.given_proof stepGrow_project stepGrow_nameBinder E.H E.hann
         (L := searchEnv ctx heap w R gs ⟨Φ, endX first l⟩ Cr Cost) (ctx := ctx) rfl rfl rfl rfl hp
-        trivial B.hfits B.hx hTot E.hC E.hWf E.hR E.hδ B.hLim E.hA E.hg hgπ hst B.hcost B.hCost
+        trivial B.hfits B.hx hTot E.hC E.hWf (.of_representable E.hR) E.hδ (.of_wide B.hLim) E.hA E.hg hgπ hst B.hcost B.hCost
         B.hCostN B.hOb }
 
 /-- Given places use temporary read room. The tree pays for heap growth. Keep
@@ -411,7 +411,7 @@ theorem mapHyp_of {w : World} {A : Annotations} {LL : Limits}
       room := B.hroom
       node := nodeOk_searchG (LL := LL) stepAtAll StepRefinesGrow.given_proof stepGrow_project stepGrow_nameBinder E.H E.hann
         (L := searchEnv ctx heap w R gs ⟨Φ, .map l e⟩ Cr Cost) (ctx := ctx) rfl rfl rfl rfl hp
-        trivial B.hfits B.hx hTot E.hC E.hWf E.hR E.hδ B.hLim E.hA E.hg hgπ hst B.hcost B.hCost
+        trivial B.hfits B.hx hTot E.hC E.hWf (.of_representable E.hR) E.hδ (.of_wide B.hLim) E.hA E.hg hgπ hst B.hcost B.hCost
         B.hCostN B.hOb }
 
 /-- **`BodyRest` from its parts**: the growth `Hb` within the ledger bound and at least four cells
@@ -438,7 +438,7 @@ theorem bodyRest_mk {w : World} {A : Annotations} {LL : Limits} {N : Nat}
   have h55 : ledgerB w A N ≤ 2 ^ 55 := QueryLists.room_cells hplan
   exact
     { hE := ⟨E.hC.1, E.hWf.1, E.hδ, E.hWf.2.2.2.2⟩
-      hroom := ⟨by rw [hmax]; omega, E.hcs⟩
+      hroom := Lists.ListRoom.of_room (by unfold HeapRoom; rw [hmax]; omega) E.hcs
       hMap := hMap
       hEw := hEw
       hFz := fun _ => ⟨by rw [hmax]; omega, by omega⟩

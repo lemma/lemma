@@ -160,21 +160,29 @@ end Loop
 
 /-! ## `keyed` -/
 
-/-- The machine width and key lengths are uniform. The remaining bounds
-apply to the pinned operand scanned by the producer, with records outside
-`ps` hidden. They cover length, key places, ranges, cells, reads and pool. -/
-def KeyedPrem (w : World) (heap : eval.heap.Heap) (ps : List Place) (R : Place → ARec)
-    (Φ : Ir.Frame) (l : Expr) : Prop :=
-  Usize.max = 2 ^ 64 - 1 ∧
+/-- The scan only needs storage for the pinned operand and its visible records. -/
+def KeyedScan (w : World) (ps : List Place) (R : Place → ARec)
+    (Φ : Ir.Frame) (l : Expr) (room : List Thunk → Prop) : Prop :=
   (∀ j qs, keyPlaces w.ctx.prog j = some qs → qs.length ≤ 2 ^ 20) ∧
   ∀ v ts, (∀ o, MayOut w ⟨Φ,l⟩ o ↔ o = .val v) → v.asList? = some ts →
     ts.length ≤ 2 ^ 30 ∧
     (∀ t ∈ ts, (∀ ρ ∈ t.reads, ρ ∈ ps) → ∀ u ∈ elemVals (repOf (hideR ps R)) t, ∀ j,
       u = .inst j → ∃ qs, keyPlaces w.ctx.prog j = some qs) ∧
     (∀ r ∈ rows1 w.ctx.prog (repOf (hideR ps R)) ts, KeyRangeLast r.2) ∧
+    room ts
+
+def KeyedPrem (w : World) (heap : eval.heap.Heap) (ps : List Place) (R : Place → ARec)
+    (Φ : Ir.Frame) (l : Expr) : Prop :=
+  Usize.max = 2 ^ 64 - 1 ∧ KeyedScan w ps R Φ l (fun ts =>
     heap.cells.val.length + (ts.map (elemGrow w.ctx.prog (repOf (hideR ps R)))).sum ≤ 2 ^ 58 ∧
     (ts.map (elemReads w.ctx.prog (repOf (hideR ps R)))).sum ≤ 2 ^ 56 ∧
-    (ts.map fun t => (elemVals (repOf (hideR ps R)) t).length).sum ≤ 2 ^ 56
+    (ts.map fun t => (elemVals (repOf (hideR ps R)) t).length).sum ≤ 2 ^ 56)
+
+theorem KeyedPrem.scan {w heap ps R Φ l} (K : KeyedPrem w heap ps R Φ l) :
+    KeyedScan w ps R Φ l (KeyScanRoom w.ctx.prog heap (repOf (hideR ps R))) := by
+  refine ⟨K.2.1, fun v ts pin hv => ?_⟩
+  obtain ⟨len, keys, last, cells, reads, pool⟩ := K.2.2 v ts pin hv
+  exact ⟨len, keys, last, .of_wide K.1 cells reads pool len⟩
 
 /-- **The error of `keyed`**: the list place not given, or (the list place given and pinned to the
 list `v`) the error of an element after elements each with a choice. -/
@@ -276,7 +284,7 @@ theorem keyed_spec (hraise : KdRaiseAllR) {w : World} {A : Annotations} {ctx : e
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hop : ExprRep ctx.program.exprs.nodes.val place.expr.val x)
     (hl : ExprRep ctx.program.exprs.nodes.val lI.val l)
-    (K : KeyedPrem w heap ps R Φ l) :
+    (K : KeyedScan w ps R Φ l (KeyScanRoom w.ctx.prog heap (repOf (hideR ps R)))) :
     eval.query.astep.lists.keyed ctx heap { ctx, reps := rr, limit } place lI ⦃ r =>
       HeapExtends heap r.2 ∧ WfHeap ctx.program.exprs.nodes.val r.2 ∧ CellsSmall r.2 ∧
       (∀ q, r.1 = .Err q → KeyedErr ctx.program.exprs.nodes.val r.2 w ps R Φ l q) ∧
@@ -290,7 +298,8 @@ theorem keyed_spec (hraise : KdRaiseAllR) {w : World} {A : Annotations} {ctx : e
   set nodes := ctx.program.exprs.nodes.val with hnodes
   have hw : WfHeap nodes heap := hpe.2.2.1
   have hcs : CellsSmall heap := hpe.2.2.2.2.1
-  obtain ⟨hmax, hkey, hlist⟩ := K
+  have word : 2 ^ 30 ≤ Usize.max := by scalar_tac
+  obtain ⟨hkey, hlist⟩ := K
   have hxb' : x = .unique l ∨ x = .index l := by
     rcases hxb with ⟨h, -⟩ | ⟨h, -⟩
     · exact Or.inl h
@@ -332,9 +341,9 @@ theorem keyed_spec (hraise : KdRaiseAllR) {w : World} {A : Annotations} {ctx : e
       intro r1 hr1
       rw [htp] at hr1
       refine spec_bind (gathered_join_rep_spec hw hg0 (B := topR) hr1
-        (by rw [size_empty, size_topR, hmax]; norm_num) exact_empty topR_exact) ?_
+        (by rw [size_empty, size_topR]; omega) exact_empty topR_exact) ?_
       rintro g2 ⟨C, hg2, hC, -⟩
-      refine spec_mono (gathered_read_spec hn hw hg2 hrho (by rw [hmax]; simp)) ?_
+      refine spec_mono (gathered_read_spec hn hw hg2 hrho (by simp only [List.length_nil]; omega)) ?_
       rintro g3 ⟨hg3, -⟩
       simp only [List.not_mem_nil, ↓reduceIte, List.nil_append] at hg3
       exact ⟨C, hg3, hC⟩
@@ -381,10 +390,10 @@ theorem keyed_spec (hraise : KdRaiseAllR) {w : World} {A : Annotations} {ctx : e
           rw [hnt] at hr1
           simp only [Bool.false_eq_true, ↓reduceIte] at hr1
           refine spec_bind (gathered_join_rep_spec hw hg0 hr1
-            (by rw [size_empty, size_final, hmax]; norm_num) exact_empty
+            (by rw [size_empty, size_final]; omega) exact_empty
             (noneOut_exact hmp hpu hs)) ?_
           rintro g2 ⟨C, hg2, hC, -⟩
-          refine spec_mono (gathered_read_spec hn hw hg2 hrho (by rw [hmax]; simp)) ?_
+          refine spec_mono (gathered_read_spec hn hw hg2 hrho (by simp only [List.length_nil]; omega)) ?_
           rintro g3 ⟨hg3, -⟩
           simp only [List.not_mem_nil, ↓reduceIte, List.nil_append] at hg3
           exact ⟨C, hg3, hC⟩
@@ -472,7 +481,7 @@ theorem keyed_spec (hraise : KdRaiseAllR) {w : World} {A : Annotations} {ctx : e
         obtain ⟨vI, rest', hvI, hrest, he⟩ := List.forall₂_cons_right_iff.mp hls
         rw [List.forall₂_nil_right_iff.mp hrest] at he
         exact ⟨vI, hvI, he⟩
-      obtain ⟨hlen30, hKP, hlast, hcellsG, hreadsN, hpoolN⟩ := hlist v ts hpin hts
+      obtain ⟨hlen30, hKP, hlast, scanRoom⟩ := hlist v ts hpin hts
       have hK := keys_of_list_spec hraise
         (loopAt ctx.program.exprs.nodes ctx.program.exprs.slots ctx.program.definitions
           ctx.program.measures ctx.program.root ctx.annotations ctx.tables ctx.request ctx.program
@@ -480,7 +489,7 @@ theorem keyed_spec (hraise : KdRaiseAllR) {w : World} {A : Annotations} {ctx : e
         hn hpe (readRepsRep_hide hrr) hW
         (fun ρ hρ => by rw [hideR_of_mem hρ]; exact hA ρ hρ) hg (hide_nodup hw hrr)
         (fun ρ h => hideR_hid h) (fun ρ hρ => by rw [hideR_of_mem hρ]; exact hsz ρ hρ)
-        hxb hpin hts hvI hΦ hrho hKP hkey hlast hmax hcellsG hreadsN hpoolN hlen30 hg0
+        hxb hpin hts hvI hΦ hrho hKP hkey hlast scanRoom hlen30 hg0
       refine spec_bind (keyed_loop_one (lists := lists) (hl := hlv) (hK := hK) ..) ?_
       rintro ⟨heap1, g1, need⟩ ⟨⟨y1, heapy, gy⟩, ⟨-, hgr, herr, hok, hkd⟩, hx⟩
       simp only [Prod.mk.injEq] at hx

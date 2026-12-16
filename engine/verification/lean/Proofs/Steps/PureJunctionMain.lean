@@ -34,7 +34,7 @@ theorem pure_junction_room (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c :
       OptOutcomeRep ctx.program.exprs.nodes.val heap' (some o) (Ir.junction b os') := by
   have henv' := henv
   obtain ⟨_, hwe, hwf, _, _, hsm, -⟩ := henv
-  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by unfold S1Room HeapRoom at hroom; omega
+  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by have := hroom.slack; omega
   obtain ⟨P, hP⟩ := s1_pred_of_rep (R := OutcomeRep ctx.program.exprs.nodes.val heap)
     (fun a x y hx hy => Lists.outcomeFun hx hy) (fun x => x.IsBool b)
   have hPall : ∀ o ∈ os.val, eval.outcomes.is_bool heap b o = ok (P o) := by
@@ -104,7 +104,7 @@ theorem pure_orderedRange_room (ctx : eval.context.Ctx) (heap : eval.heap.Heap) 
       WfHeap ctx.program.exprs.nodes.val heap' ∧
       ValueRep ctx.program.exprs.nodes.val heap' r.val (Ir.orderedRange x y) := by
   obtain ⟨_, hwe, hwf, _⟩ := henv
-  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by unfold S1Room HeapRoom at hroom; omega
+  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by have := hroom.slack; omega
   obtain ⟨o, ho, hoo⟩ := s1_spec_exists (s1_op_cmp_spec heap a b x y _ hx hy)
   unfold eval.orders.ordered_range
   rw [ho]

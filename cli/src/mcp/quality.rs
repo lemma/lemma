@@ -37,6 +37,27 @@ impl fmt::Display for Recommendation {
     }
 }
 
+pub fn recommendations(engine: &Engine) -> Vec<serde_json::Value> {
+    quality(engine)
+        .into_iter()
+        .map(|r| {
+            let source = r.source_location;
+            serde_json::json!({
+                "message": r.message,
+                "spec": r.spec,
+                "repository": r.repository,
+                "effective_from": r.effective_from,
+                "source": {
+                    "attribute": source.source_type.to_string(),
+                    "line": source.span.line,
+                    "column": source.span.col,
+                    "length": source.span.end - source.span.start
+                }
+            })
+        })
+        .collect()
+}
+
 pub fn quality(engine: &Engine) -> Vec<Recommendation> {
     let mut out = Vec::new();
     for spec in engine.specs().filter(|spec| spec.dependency.is_none()) {

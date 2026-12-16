@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q3Fix
 public import Proofs.Plan.OccAnn
 public import Proofs.Plan.LengthsBase
@@ -226,7 +227,7 @@ def ProjOk (P : Program) (E : Room.Env) (dd l : Nat) : Prop :=
 
 /-- `project_count`: `Room.projCnt`, for the definitions of a `Vec`. -/
 theorem project_count_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
-    (A : Annotations) (hin : PlanInputs rp ra P A) (env : plan.room.Env) (hra : env.annotations = ra)
+    (A : Annotations) (hin : BudgetInputs rp ra P A) (env : plan.room.Env) (hra : env.annotations = ra)
     (E : Room.Env) (hlow : TabRep env.low.val E.low) (hrow : TabRep env.row.val E.row)
     (ds : Slice Usize) (l : Usize) (hok : ∀ dd ∈ ds.val, ProjOk P E dd.val l.val)
     (a : plan.AnnRef) (x : Ann) (ha : AnnRefRep ra a x) :
@@ -287,7 +288,10 @@ theorem project_count_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
             | none => simp [hD, hDm] at hm
             | some m => exact ⟨D, rfl, m, hDm⟩
         obtain ⟨hmD, hml⟩ := def_member_mem hDm
-        have hma := SC.member_ann_rep hin hD hmD (ds.val[i.val]) l rfl hml.symm
+        have hdlt := lt_trans (List.getElem?_eq_some_iff.mp hD).1 hin.2.2.2.2.1.2.2.1.1
+        have hllt := (hin.2.2.2.2.1.2.1.2.2.1 D (List.mem_of_getElem? hD)).1 m hmD
+        have hma := PremMemberAnn_rep hin.2.2.1 ds.val[i.val] l _ D m ⟨rfl, hdlt⟩ hD hmD
+          ⟨hml.symm, hllt.1⟩
         step with hma as ⟨ar, har⟩
         rw [hml] at har
         obtain ⟨r1, hr1, hr1v⟩ := AnnRefRep.rank har

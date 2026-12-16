@@ -429,7 +429,7 @@ order. -/
 theorem kd_conflict_rows_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
     (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
-    (hsq : rows.val.length * rows.val.length ≤ Usize.max)
+    (hroom : rows.val.length + 1 ≤ Usize.max)
     (hlast : ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) :
     eval.keyed.conflict_rows heap rows vs ⦃ r => r.val.map (·.val) = kdConflicting rl ⦄ := by
   have hn := kd_rowsRep_length hrows
@@ -441,9 +441,9 @@ theorem kd_conflict_rows_spec (heap : eval.heap.Heap) {nodes : List ir.program.N
     | some r => exact hlast r (List.mem_of_getElem? hm)
   unfold eval.keyed.conflict_rows
   step with Lemma.Bytes.table_new_slots_spec as ⟨marks, hm0, hw0, hs0⟩
-  step with kd_keep_spec heap rows vs rl hrows hlast' hsq marks hm0 hw0 hs0 as
+  step with kd_keep_spec heap rows vs rl hrows hlast' hroom marks hm0 hw0 hs0 as
     ⟨kept, marks1, hK, hwm, hok, _⟩
-  step with kd_groups_spec heap rows vs rl hrows hsq kept marks1 hK hwm hok marks hm0 hw0 hs0 as
+  step with kd_groups_spec heap rows vs rl hrows hroom kept marks1 hK hwm hok marks hm0 hw0 hs0 as
     ⟨groups, hne, hperm, hsame, hapart⟩
   have hok' : KdMarksOk rl marks1 rl.length := by rw [← hn]; exact hok
   have hKnd : (kept.val.map (·.val)).Nodup := by rw [hK]; exact List.nodup_range.filter _

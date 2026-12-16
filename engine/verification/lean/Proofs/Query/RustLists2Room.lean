@@ -5,6 +5,7 @@ public import Proofs.Query.RustLists2Run
 public import Proofs.Bytes.MemoHigh
 public import Specification.Ir.Room
 public import Proofs.Steps.ListsATop
+public import Proofs.Steps.StepKeyedLoop
 
 /-! **The rooms of `keyed` and `lookup` from the room of the query**
 (`Program.queryRoom`, which planning checks: `Planned.hroom`, `queryRoom ≤ roomCap`).
@@ -44,14 +45,6 @@ def KeyedCount (P : Program) (A : Annotations) (N : Nat) (l : Expr) (ts : List T
     (R : Place → ARep) : Prop :=
   ∃ o ∈ Room.occs P A N, (o.e = .unique l ∨ o.e = .index l) ∧ 1 ≤ o.F ∧ ts.length ≤ Room.len o.al ∧
     (ts.map fun t => (elemVals R t).length).sum ≤ (o.kidW P A N 0).ei
-
-/-- A definition of the program with a key makes `κ` at least its length. -/
-theorem key_le_kappa {P : Program} {d : Nat} {D : Definition} (hD : P.definitions[d]? = some D) :
-    D.key.length ≤ Room.κ P := by
-  unfold Room.κ
-  have hm : D.key.length ∈ P.definitions.map (·.key.length) :=
-    List.mem_map.mpr ⟨D, List.mem_of_getElem? hD, rfl⟩
-  exact Lemma.Bytes.le_foldr_max_of_mem hm
 
 /-- The key of `unique` and `index` (`KeyParts`) makes `κ` positive. -/
 theorem kappa_pos {P : Program} {s : Finset Nat} {ps : List KeyPart} (h : KeyParts P s ps) :
@@ -309,17 +302,31 @@ def LookupCount (P : Program) (A : Annotations) (N : Nat) (w : World) (Φ : Fram
 /-- **The rooms of `lookup`** (`hroomR`, `hroomH`, `hks` of `lookup_read_spec`) from the room of
 the query, the count at the place and the heap within the query's cells. -/
 theorem lookup_rooms {P : Program} {A : Annotations} {N : Nat} {w : World} {Φ : Frame} {t : Expr}
-    {ks : List Expr} {cells : Nat} (hbig : 2 ^ 45 ≤ Usize.max)
-    (hroom : P.queryRoom A N ≤ Room.roomCap) (hcount : LookupCount P A N w Φ t ks)
-    (hcells : cells ≤ Room.H0 P A N + Room.Hq P A N) :
+    {ks : List Expr} {cells base cost : Nat}
+    (hroom : P.queryRoom A N cost base ≤ Usize.max) (hcount : LookupCount P A N w Φ t ks)
+    (hcells : cells ≤ base + Room.Hq P A N cost) :
     (∀ rows, MayOut w ⟨Φ, t⟩ (.val (.keyed rows)) → cells + rows.length + 8 ≤ Usize.max) ∧
       cells + 8 ≤ Usize.max ∧ ks.length + 4 ≤ Usize.max := by
   obtain ⟨⟨o, ho, hoe⟩, hrows⟩ := hcount
-  rw [usize_max_eq hbig]
-  have hc := room_cells hroom
-  have hL := Lmax_le_room hroom
+  have hc : (base + Room.Hq P A N cost) * Room.bCell ≤ Usize.max := by
+    apply Nat.le_trans _ hroom
+    unfold Program.queryRoom
+    exact Lemma.Bytes.le_foldr_max_of_mem (by simp)
+  have hL : Room.Lmax P A N * (1 + Room.κ P) * Room.bOutcome ≤ Usize.max := by
+    apply Nat.le_trans _ hroom
+    unfold Program.queryRoom
+    exact Lemma.Bytes.le_foldr_max_of_mem (by simp)
+  have rowsBound : Room.Lmax P A N ≤ Room.Lmax P A N * (1 + Room.κ P) :=
+    Nat.le_mul_of_pos_right _ (by omega)
+  have word : 4294967295 ≤ Usize.max := by scalar_tac
   have hrd : o.rdW P A N ≤ Room.rdmax P A N := Room.rdW_le_rdmax ho
-  have hrm := Lemma.Bytes.rdmax_succ_le hroom
+  have hrm : (Room.rdmax P A N + 1) * Room.bEntry ≤ Usize.max := by
+    apply Nat.le_trans _ hroom
+    unfold Program.queryRoom
+    exact Lemma.Bytes.le_foldr_max_of_mem (by simp)
+  unfold Room.bCell at hc
+  unfold Room.bOutcome at hL
+  unfold Room.bEntry at hrm
   have hk := rdW_lookup P A N hoe
   refine ⟨fun rows h => ?_, by omega, by omega⟩
   have := hrows rows h

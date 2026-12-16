@@ -113,7 +113,7 @@ theorem leafRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : PendingOk 
     rw [slot] at get
     obtain rfl := Option.some.inj get
     have fit : Fits q := by cases trueShape; assumption
-    exact ratioPath env rep small (by simp [ReqVal.cost] at cells; omega)
+    exact ratioPath env rep small (by simp [ReqVal.cost] at room; omega) (by simp [ReqVal.cost] at cells; omega)
       (Rational.valid_iff.mpr ⟨valid,by rw [rat]; exact fit⟩) bytes call
   | @amount i n fs nq fl get valid rat factors =>
     rw [slot] at get
@@ -263,9 +263,9 @@ theorem elementRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : Pending
             have both := Replay.vec_push_ok_val two
             refine ⟨w,one,os,fin,appended (by omega) append,push,two,by simp [both,first],
               rawRoom (by simp [first]) (by decide),rawRoom (by simp [both,first]) (by decide),
-              result,h3,test,strictSources (Encode.usize_max_64 env.2.2.1.1.1) test
+              result,h3,test,strictSources test
                 (fun _ _ => ⟨_,h2,heapExtends_refl _,wf2,le_trans (by omega : h2.cells.val.length ≤ visitCells) (by decide),
-                  .inr ⟨wf2,small2,by omega⟩⟩),
+                  .inr ⟨wf2,small2,by omega,by omega⟩⟩),
               ?_⟩
             rintro vs rfl
             refine ⟨valuePath (by simp [both,first]) test,?_⟩

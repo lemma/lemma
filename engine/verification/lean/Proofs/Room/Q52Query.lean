@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q51Room
 public import Proofs.Room.Q51Sup
 public import Proofs.Room.SiteFrames
@@ -16,23 +17,25 @@ namespace Lemma.Link.RoomQ
 
 open Room
 
-theorem query_room_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
+theorem query_room_with_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
     (A : Annotations) (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
-    (frames : Slice U128) (rows : Usize) (hin : PlanInputs rp ra P A)
+    (frames : Slice U128) (rows : Usize) (hin : BudgetInputs rp ra P A)
     (hoccs : List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
         List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) occs.val P.definitions.zipIdx)
     (hfr0 : List.Forall₂ (fun (f : U128) (d : Nat) => f.val = Nat.min (P.framesOf A rows.val d) planCap)
-      frames.val (List.range P.definitions.length)) :
-    plan.room.query_room rp ra occs frames rows ⦃ r => r.val = cl (P.queryRoom A rows.val) ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
+      frames.val (List.range P.definitions.length))
+    (input : RoomInput) (base : Nat)
+    (hbase : BaseCharge rp ra occs input P A rows.val base) :
+    plan.room.query_room_with rp ra occs frames rows input false ⦃ r => r.val = cl (P.queryRoom A rows.val (requestCells input)
+      (base + 2 * (P.bound A rows.val * P.bound A rows.val))) ⦄ := by
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hprog : ProgramRep rp P := hin.1
   have hdl : rp.definitions.val.length = P.definitions.length := hprog.1.length_eq
   have hnd := hrep.2.2.1.1
   unfold nameLimit at hnd
   have hN : rows.val < 2 ^ 64 := by
     have := rows.hmax
-    rw [show UScalarTy.Usize.numBits = 64 from hrep.1] at this
-    omega
+    rcases System.Platform.numBits_eq with h | h <;> simp [UScalarTy.numBits, h] at this <;> omega
   have hfr : VRep frames.val P.definitions.length (P.framesOf A rows.val) :=
     frames_vrep frames _ _ hfr0
   have hfr' : ∀ p < P.definitions.length, ∃ f, frames.val[p]? = some f ∧
@@ -51,7 +54,7 @@ theorem query_room_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
   step as ⟨big_n, hbig⟩
   have hbig' : big_n.val = rows.val := by rw [hbig, cast_usize_u128]
   have hbigc : big_n.val = cl rows.val := by rw [hbig', cl_of_le (by unfold planCap; omega)]
-  step with most_keys_spec P rp hprog hrep.1 as ⟨keys, hkeys⟩
+  step with most_keys_spec P rp hprog as ⟨keys, hkeys⟩
   step with definition_edges_spec rp ra P A hin occs hoccs as ⟨applies, rows_of, hL⟩
   obtain ⟨ha, hr⟩ := siteEdges_of_lists hL
   step with site_frames_spec (alloc.vec.Vec.deref applies) (alloc.vec.Vec.deref rows_of)
@@ -59,7 +62,7 @@ theorem query_room_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
   step with supplied_reads_spec rp ra P A rows.val hin occs hoccs (alloc.vec.Vec.deref sites)
     (by simpa only [deref_val] using hsites) as ⟨sup, hsup0⟩
   have hsup : ∀ dd l, (mgetU (alloc.vec.Vec.deref sup).val dd l).val =
-      cl (supRd P A rows.val dd l) := by
+      cl (readSupply P A rows.val dd l) := by
     rw [deref_val]; exact hsup0
   step with member_counts_spec P A rows.val rp ra hin big_n hbig' hN
     (alloc.vec.Vec.deref sup) hsup as
@@ -71,7 +74,7 @@ theorem query_room_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
   have hargs : ∀ d < P.definitions.length, ∀ l, CntRep (tget (alloc.vec.Vec.deref args).val d l)
       (argCnt P A rows.val (member P A rows.val) d l) := by
     rw [deref_val]; exact hargs0
-  step with new_folds_spec (alloc.vec.Vec.len rp.definitions) as ⟨folds1, hf1⟩
+  step with new_folds_spec P (alloc.vec.Vec.len rp.definitions) as ⟨folds1, hf1⟩
   rw [hnv] at hf1
   have hw1 : WalkRep ra P A rows.val false (fun _ _ => 0) 0 0
       (walkOf rp ra big_n keys 0#u128 0#u128 members args
@@ -90,7 +93,7 @@ theorem query_room_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
   have hmm' : mm.val = cl (memMax P A rows.val) := hmm
   step with sat_add_cl 1#u128 folds11.rrfa 1 (rrfaE P A rows.val) h1
     (walk1_rrfa P A rows.val _ folds11 hF1) as ⟨i, hi⟩
-  step with new_folds_spec (alloc.vec.Vec.len rp.definitions) as ⟨folds0, hf0⟩
+  step with new_folds_spec P (alloc.vec.Vec.len rp.definitions) as ⟨folds0, hf0⟩
   rw [hnv] at hf0
   have hvalD : ∀ dd l, (mgetU (alloc.vec.Vec.deref mem).val dd l).val =
       cl (memRF P A rows.val dd l) := by
@@ -105,7 +108,19 @@ theorem query_room_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
     ⟨mem2, folds2, hF2, hl2, hm2, hr2⟩
   exact qrB_spec rp ra P A occs frames rows.val hN hin hoccs hfr0 dn big_n keys i mm members args
     mem sup folds2 applies rows_of hL hdn' hbig' hkeys ⟨hin, hw2, hmem, hmem, hargs, hbigc, hproj⟩
-    (walk2_of P A rows.val _ folds2 hF2)
+    (walk2_of P A rows.val _ folds2 hF2) input base hbase
+
+theorem query_room_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
+    (A : Annotations) (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
+    (frames : Slice U128) (rows : Usize) (hin : PlanInputs rp ra P A)
+    (hoccs : List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
+        List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) occs.val P.definitions.zipIdx)
+    (hfr0 : List.Forall₂ (fun (f : U128) (d : Nat) => f.val = Nat.min (P.framesOf A rows.val d) planCap)
+      frames.val (List.range P.definitions.length)) :
+    plan.room.query_room rp ra occs frames rows ⦃ r => r.val = cl (P.queryRoom A rows.val) ⦄ := by
+  unfold plan.room.query_room
+  exact query_room_with_spec rp ra P A occs frames rows hin.budget hoccs hfr0 none _
+    (staticBase rp ra occs P A rows.val)
 
 /-- `query_room` is the room of the query saturated at `planCap` (`query_room_spec` holds for any
 evidence: the ranking premise of `Decide.queryRoom` is not read). -/

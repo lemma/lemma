@@ -143,7 +143,7 @@ theorem search_part {fam : Expr → Prop} (hSA : StepAt fam) (hGG : StepRefinesG
       reads := hCr
       room := hroom
       node := pay.elim (fun bill => nodeOk_searchG (LL := LL) hSA hGG hProj hNB H hann
-        (L := L) (ctx := ctx) rfl rfl rfl rfl hp hfam hfits hx hTot hC hWf hR hδ hLim hA hg hgπ
+        (L := L) (ctx := ctx) rfl rfl rfl rfl hp hfam hfits hx hTot hC hWf (.of_representable hR) hδ (.of_wide hLim) hA hg hgπ
         (searchStep_searched hk) hcost bill.done bill.need bill.objects) id }
   have hfx' : List.Forall₂ (EntryRep L.nodes L.heap0) L.fixedR L.fixedL := .nil
   refine spec_mono (search_spec HL depths _ more (by simp [Array.to_slice, Std.Array.empty]; rfl)

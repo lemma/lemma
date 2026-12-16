@@ -1,6 +1,6 @@
 module
 public import Specification.Link.Plan
-public import Generated.LemmaIr
+public import Generated.Funs
 
 /-! What the proofs of `Typer.combine`, `Typer.list_base` and `Typer.check` need of the other
 helpers of `plan::types` (`engine/src/core/plan/types.rs`) and of the numbers, as named propositions. They

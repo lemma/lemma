@@ -1,6 +1,6 @@
 defmodule Lemma.OpenAPI do
   @moduledoc """
-  OpenAPI and temporal API docs helpers (`lemma_openapi` crate). Separate from core [`Lemma`] runtime.
+  OpenAPI documents and version selection for the Lemma HTTP API.
   """
 
   @doc """
@@ -11,10 +11,7 @@ defmodule Lemma.OpenAPI do
   """
   @spec temporal_api_sources(Lemma.engine()) :: {:ok, [map()]} | {:error, term()}
   def temporal_api_sources(engine) do
-    case Lemma.Native.lemma_temporal_api_sources(engine) do
-      {:ok, binary} -> {:ok, Jason.decode!(binary)}
-      err -> err
-    end
+    Lemma.Native.lemma_temporal_api_sources(engine) |> Lemma.Native.decode_json()
   end
 
   @doc """
@@ -27,9 +24,6 @@ defmodule Lemma.OpenAPI do
     explain = Keyword.get(opts, :explain, false)
     effective = Keyword.get(opts, :effective)
 
-    case Lemma.Native.lemma_generate_openapi(engine, explain, effective) do
-      {:ok, binary} -> {:ok, Jason.decode!(binary)}
-      err -> err
-    end
+    Lemma.Native.lemma_generate_openapi(engine, explain, effective) |> Lemma.Native.decode_json()
   end
 end

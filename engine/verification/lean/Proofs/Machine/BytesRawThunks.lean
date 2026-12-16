@@ -101,7 +101,7 @@ def RowsRaw (h : eval.heap.Heap) (sup : Sup) (d n : Usize) (y : SupplyResult) :=
     DraftCall out.1 (.List out.2.deref) id y.2 ∧ y.1 = .Done (alloc.vec.Vec.new _) (.Val id)
 
 theorem rowsRaw {h sup d n nodes} {y : SupplyResult} (le : (n : Usize).val ≤ 2^30)
-    (wf : WfHeap nodes h) (word : Usize.max = 2^64-1) (post : DoneStorage y.1 y.2)
+    (wf : WfHeap nodes h) (spare : y.2.cells.val.length < Usize.max) (post : DoneStorage y.1 y.2)
     (call : rows_list h sup d n = ok y) : RowsRaw h sup d n y := by
   refine ⟨call,le,?_⟩
   unfold rows_list at call
@@ -136,7 +136,7 @@ theorem rowsRaw {h sup d n nodes} {y : SupplyResult} (le : (n : Usize).val ≤ 2
   unfold eval.cells.path_push at make
   unfold eval.cells.value_list at put
   have history := (StoreRun.intern make).join (built.join (.intern put) And.intro) And.intro
-  obtain ⟨label,work,done⟩ := history.paid wf word (post _ _ rfl)
+  obtain ⟨label,work,done⟩ := history.finish wf spare (post _ _ rfl)
   exact ⟨base,path,h1,(last,ts),id,read,make,label,work,done,rfl⟩
 
 abbrev readyBody (vs : alloc.vec.Vec Usize) (z : ThunkCursor) :=
@@ -152,13 +152,16 @@ def ListFinish (h : eval.heap.Heap) (os : OutcomeVec) (y : SupplyResult) : Prop 
       DraftCall out.1 (.List out.2.deref) id y.2 ∧ ∃ reads, y.1 = .Done reads (.Val id)
 
 theorem listFinish {γ : Type} {h v os} {y : SupplyResult} (le : (os : OutcomeVec).val.length ≤ 2^30)
-    {nodes} (word : Usize.max = 2^64-1) (wf : WfHeap nodes h) (small : CellsSmall h)
-    (limit : h.cells.val.length ≤ visitCells) (post : DoneStorage y.1 y.2)
+    {nodes} (wf : WfHeap nodes h) (limit : h.cells.val.length ≤ visitCells) (spare : y.2.cells.val.length < Usize.max) (post : DoneStorage y.1 y.2)
     (call : gvrListFin (γ := γ) h v os = ok (.done y)) : ListFinish h os y := by
   unfold gvrListFin at call
   obtain ⟨⟨strict,hv⟩,test,call⟩ := (bind_eq_ok ..).mp call
-  refine ⟨strict,hv,test,strictSources word test (fun _ _ =>
-    ⟨nodes,h,heapExtends_refl _,wf,limit.trans (by decide),.inr ⟨wf,small,limit⟩⟩),?_⟩
+  refine ⟨strict,hv,test,strictSources test ?_,?_⟩
+  · rintro o rfl
+    simp only [Std.uncurry_apply_pair] at call
+    cases Result.ok_injective call
+    exact ⟨nodes,h,heapExtends_refl _,wf,limit.trans (by decide),
+      .inl (storePrefix (heapExtends_refl _) (post _ _ rfl))⟩
   rintro vs rfl
   have same := s1_strict_values_heap test
   subst hv
@@ -171,7 +174,7 @@ theorem listFinish {γ : Type} {h v os} {y : SupplyResult} (le : (os : OutcomeVe
   unfold eval.cells.value_list at put
   refine ⟨path,(last,ts),id,?_⟩
   suffices built : StoreRun h last (ThunkPath (readyBody vs) vs.val.length h (last,ts) (ReadyWrite vs)) by
-    obtain ⟨work,done⟩ := (built.join (.intern put) And.intro).paid wf word (post _ _ rfl)
+    obtain ⟨work,done⟩ := (built.join (.intern put) And.intro).finish wf spare (post _ _ rfl)
     exact ⟨work,done,v,rfl⟩
   refine (thunkPath (body := readyBody vs) (ReadyWrite vs) (len.le.trans le) run ?_).2
   intro heap u i cf body

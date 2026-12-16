@@ -123,10 +123,10 @@ theorem valuesRun (word : Usize.max = 2^64-1) (plan : P.queryRoom A' N ≤ roomC
     have grown := heapExtends_trans ext more
     have typed := TS.memoTyW_of_outAll (ew_typed E.H (m := .values) (by decide)
       ((pin _).mpr rfl) list E.hA E.hg reach)
-    have input : HeapRoom heap → BodyInput ctx p heap memo := by
+    have input : HeapStepRoom heap → BodyInput ctx p heap memo := by
       intro room
       exact ⟨w,A,LL,_,Φ,x,
-        ⟨Machine.ctxRep_mono grown E.hWf E.hC,Machine.wfCtx_mono grown wf' E.hWf,E.hR,E.hδ,
+        ⟨Machine.ctxRep_mono grown E.hWf E.hC,Machine.wfCtx_mono grown wf' E.hWf,.of_representable E.hR,E.hδ,
           E.hann ▸ E.H.setup,hm,ew_memo pin E.hA reach nd,room,small'⟩,
         Lists.placeMono grown place,hyp,site,typed⟩
     have expr := place.2

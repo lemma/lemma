@@ -161,7 +161,8 @@ theorem count_le (seen : List Usize) (st : Nat) :
 theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize × Usize)}
     {owner : Option Usize} {ρ : Usize} (du stamp : Usize) (hdu : du.val = d)
     (hst : stamp.val = d + 1) (hR : R[k]? = some (owner, ρ)) (base : Nat)
-    (hmax : Usize.max = 2 ^ 64 - 1) (hbase : base ≤ 2 ^ 60)
+    (stackRoom : stackCap ≤ Usize.max ∨ 1 + partsTotal rp.exprs.nodes.val ≤ Usize.max)
+    (tableRoom : base + reachedCount rp.exprs.nodes.val R + 2 ≤ Usize.max)
     (hcap : reachedCount rp.exprs.nodes.val R ≤ 2 ^ 28)
     (hnodes : ∀ (e : Nat) (n : ir.program.Node), Reached rp.exprs.nodes.val R e →
       rp.exprs.nodes.val[e]? = some n →
@@ -245,6 +246,9 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
     | some n => simpa using (hnodes e n (hrS e he) hn).1
   have hPW' : stampW (seen.val.set id.val stamp) (d + 1) (fun _ => 1) * 2 ^ 28 ≤ 2 ^ 28 * 2 ^ 28 :=
     Nat.mul_le_mul_right _ (by omega)
+  have word : 2 ^ 32 - 1 ≤ Usize.max := by
+    rcases Usize.bounds_eq with h | h <;> rw [h] <;> simp [U32.max_eq, U64.max_eq]
+  unfold stackCap at stackRoom
   -- the parts
   obtain ⟨parts, hp, hpv⟩ := spec_imp_exists (parts_outside_bodies_spec node (by omega))
   rw [hp, bind_ok]

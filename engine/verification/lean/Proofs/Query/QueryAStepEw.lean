@@ -61,7 +61,7 @@ theorem ew_loop (hplan : w.ctx.prog.queryRoom A N ≤ Room.roomCap)
   have nodes : L.T ≤ ts.length + 1 := ew_nodes E hx hv total run
   have given := ew_given E.hW hx pin hv E.hrr.1.2.1 dem
   have h55 : ledgerB w A N ≤ 2 ^ 55 := QueryLists.room_cells hplan
-  have lr : Lists.ListRoom heap := ⟨by omega,E.hcs⟩
+  have lr : Lists.ListRoom heap := .of_room (by unfold HeapRoom; omega) E.hcs
   have small : ts.length ≤ 2 ^ 30 := lr.asList_len val hv
   have cost : L.Cost = 16 + 4 * (ts.length + 1) := rfl
   have tmp : Lim + 2 ^ 45 ≤ Usize.max := by
@@ -96,8 +96,8 @@ theorem ew_loop (hplan : w.ctx.prog.queryRoom A N ≤ Room.roomCap)
         (eval.steps.step ctx heap' memo p 0#usize) heap' := by
     intro fs heap' memo hr ext hw hcs hlen hm nd
     exact ew_body E.H hx good
-      ⟨Machine.ctxRep_mono ext E.hWf E.hC,Machine.wfCtx_mono ext hw E.hWf,E.hR,E.hδ,
-        E.hann ▸ E.H.setup,hm,ew_memo pin E.hA hr nd,by unfold HeapRoom; omega,hcs⟩
+      ⟨Machine.ctxRep_mono ext E.hWf E.hC,Machine.wfCtx_mono ext hw E.hWf,.of_representable E.hR,E.hδ,
+        E.hann ▸ E.H.setup,hm,ew_memo pin E.hA hr nd,.inl (by unfold HeapRoom; omega),hcs⟩
       (Lists.placeMono ext hp) (typed fs hr)
   have done (fs rs o) (hr : Reach L.K fs)
       (hs : L.S (nodeEntries L.fixedL fs) = .done rs o) :

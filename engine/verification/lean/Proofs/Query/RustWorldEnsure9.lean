@@ -49,32 +49,31 @@ variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {gc : Nat → N
 /-- **`World::ensure` finishes a place that the run of `query` asks for**, when `compute` is
 right. -/
 theorem ensure_asked_spec' (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) (hn : WfExprs nodes) (hgc : Monotone gc) (h64 : Usize.max = 2 ^ 64 - 1)
+    (he : e ∈ es) (hn : WfExprs nodes) (hgc : Monotone gc)
     {π : Place}
     (hC : ComputeSpec nodes ctx (c.widening A L) A true gc (QRun c A L e)
       (CompP (c.widening A L) A (QAsk c A L e) π))
     (hc : WCtx nodes ctx (c.widening A L))
     (hsite : SiteSpec nodes ctx (c.widening A L)) :
     EnsureAt nodes ctx (c.widening A L) A true gc (QRun c A L e) (QAsk c A L e) (QD hS hT he) π :=
-  ensure_asked_spec hS hT he hn hgc h64 hC hc hsite (elemProv_query hS hT he)
+  ensure_asked_spec hS hT he hn hgc hC hc hsite (elemProv_query hS hT he)
 
 /-- **`World::ensure` finishes a place that the run of `must` asks for**, when `compute` is
 right. -/
 theorem ensure_askedM_spec' (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) (hn : WfExprs nodes) (hgc : Monotone gc) (h64 : Usize.max = 2 ^ 64 - 1)
+    (he : e ∈ es) (hn : WfExprs nodes) (hgc : Monotone gc)
     {π : Place}
     (hC : ComputeSpec nodes ctx (c.accepting A L) A false gc (MRun c A L e)
       (CompP (c.accepting A L) A (MAsk c A L e) π))
     (hc : WCtx nodes ctx (c.accepting A L))
     (hsite : SiteSpec nodes ctx (c.accepting A L)) :
     EnsureAt nodes ctx (c.accepting A L) A false gc (MRun c A L e) (MAsk c A L e) (MD hS hT he) π :=
-  ensure_askedM_spec hS hT he hn hgc h64 hC hc hsite (elemProv_must hS hT he)
+  ensure_askedM_spec hS hT he hn hgc hC hc hsite (elemProv_must hS hT he)
 
 /-- **`World::ensure` finishes a place that the run of `query` asks for, from the step of
 `compute`**, with the bound of the rank of the place. -/
 theorem ensure_asked_step' (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (hn : WfExprs nodes) (hmono : ∀ n, Monotone (gcs n))
-    (h64 : Usize.max = 2 ^ 64 - 1)
     (hlev : ∀ m n, m ≤ n → ∀ x, gcs m x ≤ gcs n x)
     (hc : WCtx nodes ctx (c.widening A L))
     (hsite : SiteSpec nodes ctx (c.widening A L))
@@ -82,13 +81,12 @@ theorem ensure_asked_step' (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L
       (QD hS hT he) gcs) (π : Place) :
     EnsureAt nodes ctx (c.widening A L) A true (gcs (rk (c.widening A L) A (QD hS hT he) π))
       (QRun c A L e) (QAsk c A L e) (QD hS hT he) π :=
-  ensure_asked_step hS hT he hn hmono h64 hlev hc hsite hstep (elemProv_query hS hT he) π
+  ensure_asked_step hS hT he hn hmono hlev hc hsite hstep (elemProv_query hS hT he) π
 
 /-- **`World::ensure` finishes a place that the run of `must` asks for, from the step of
 `compute`**, with the bound of the rank of the place. -/
 theorem ensure_askedM_step' (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (hn : WfExprs nodes) (hmono : ∀ n, Monotone (gcs n))
-    (h64 : Usize.max = 2 ^ 64 - 1)
     (hlev : ∀ m n, m ≤ n → ∀ x, gcs m x ≤ gcs n x)
     (hc : WCtx nodes ctx (c.accepting A L))
     (hsite : SiteSpec nodes ctx (c.accepting A L))
@@ -96,6 +94,6 @@ theorem ensure_askedM_step' (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A 
       (MD hS hT he) gcs) (π : Place) :
     EnsureAt nodes ctx (c.accepting A L) A false (gcs (rk (c.accepting A L) A (MD hS hT he) π))
       (MRun c A L e) (MAsk c A L e) (MD hS hT he) π :=
-  ensure_askedM_step hS hT he hn hmono h64 hlev hc hsite hstep (elemProv_must hS hT he) π
+  ensure_askedM_step hS hT he hn hmono hlev hc hsite hstep (elemProv_must hS hT he) π
 
 end Lemma.Link.QueryWorld

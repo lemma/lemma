@@ -201,15 +201,20 @@ theorem UnivRun.placeCover {G : List Key → Prop} (h : UnivRun U w A M atOf ks 
 
 /-- The literal request and its wildcard walks spend distinct parts of the
 fixed allowance. Their intersection is charged only once. -/
-theorem UnivRun.obj_card {L : Limits} (h : UnivRun U w A M atOf ks Xr CI pb)
-    (units : UnitBudget w A L.rows) (hS : (Sreq w.ctx M atOf ks).length ≤ Hsup w.ctx.prog) :
-    U.obj.card ≤ Hsup w.ctx.prog + Hureq w.ctx.prog A L.rows := by
+theorem UnivRun.obj_card_at {cells : Nat} {L : Limits} (h : UnivRun U w A M atOf ks Xr CI pb)
+    (units : UnitBudget w A L.rows cells) (hS : (Sreq w.ctx M atOf ks).length ≤ Hsup w.ctx.prog cells) :
+    U.obj.card ≤ Hsup w.ctx.prog cells + Hureq w.ctx.prog A L.rows (cells / 24) := by
   obtain ⟨S,exactSet,card⟩ := units
   have eq : U.obj = U.req ∪ S := by
     ext x
     rw [h.obj,Finset.mem_union,exactSet]
   rw [eq,h.req]
   exact (Finset.card_union_le ..).trans (Nat.add_le_add ((List.toFinset_card_le _).trans hS) card)
+
+theorem UnivRun.obj_card {L : Limits} (h : UnivRun U w A M atOf ks Xr CI pb)
+    (units : UnitBudget w A L.rows) (hS : (Sreq w.ctx M atOf ks).length ≤ Hsup w.ctx.prog) :
+    U.obj.card ≤ Hsup w.ctx.prog + Hureq w.ctx.prog A L.rows :=
+  h.obj_card_at (L := L) (cells := reqCap) units hS
 
 /-- **The count of the objects charged against a table** (`LedgerInv.robj`): the roots of `Xr T`
 on the way under the first root met of each class of `T` (`RootsWay`), sited and within the rows,

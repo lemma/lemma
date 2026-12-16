@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q24Args
 
 /-! `plan::room` (`query_room`), `argument_counts` is `Room.argCnt`: the arguments that the walk of
@@ -76,7 +77,7 @@ noncomputable def contrib (d l : Nat) (o : Env × Expr × Ann) : Cnt :=
     else Cnt.zero
   | _ => Cnt.zero
 
-theorem step_args_at (reg : Bool) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat) (X : FoldsN)
+theorem step_args_at [policy : ReadPolicy P] (reg : Bool) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat) (X : FoldsN)
     (o : Occ) (d l : Nat) (hd : d < n) :
     (X.step P A N reg n M e1 mm o).args d l = Cnt.sup (X.args d l) (contrib P A N d l (tri o)) := by
   rw [step_args]
@@ -94,7 +95,7 @@ theorem step_args_at (reg : Bool) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : N
       simp [hg, this, cnt_sup_zero]
   all_goals simp [cnt_sup_zero]
 
-theorem stepL_args_at (reg : Bool) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat) (d l : Nat)
+theorem stepL_args_at [policy : ReadPolicy P] (reg : Bool) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat) (d l : Nat)
     (hd : d < n) (L : List Occ) (X : FoldsN) :
     (stepL P A N reg n M e1 mm X L).args d l =
       Cnt.sup (X.args d l) (Cnt.supL (L.map fun o => contrib P A N d l (tri o))) := by
@@ -182,20 +183,19 @@ theorem argCnt_eq (reg : Bool) (Mf : Nat → Nat → Cnt) (Fr : Nat → Nat) (d 
 
 /-- `argument_counts`: `Room.argCnt` of the members `Mf` that `m` holds, at every definition (a
 definition that is not one of the program has no row). -/
-theorem argument_counts_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (hin : PlanInputs rp ra P A) (rows : U128) (hrows : rows.val = cl N)
+theorem argument_counts_spec [policy : ReadPolicy P] (rp : ir.program.Program) (ra : ir.annotations.Annotations)
+    (hin : BudgetInputs rp ra P A) (rows : U128) (hrows : rows.val = cl N)
     (m : Slice (alloc.vec.Vec (Usize × plan.room.Cnt))) (Mf : Nat → Nat → Cnt) (hm : TabRep m.val Mf)
     (hz : ∀ dd l, ((P.definitions[dd]?).bind (·.member l)).isSome ∨ Mf dd l = Cnt.zero)
     (sup : Slice (alloc.vec.Vec (Usize × U128)))
-    (hsup : ∀ dd l, (mgetU sup.val dd l).val = cl (supRd P A N dd l)) :
+    (hsup : ∀ dd l, (mgetU sup.val dd l).val = cl (readSupply P A N dd l)) :
     plan.room.argument_counts rp ra rows m sup ⦃ r =>
       (∀ d < P.definitions.length, ∀ l, CntRep (tget r.val d l) (argCnt P A N Mf d l)) ∧
-      r.val.length = P.definitions.length ∧ ArgsOk r.val ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
+      r.val.length = P.definitions.length ∧ ArgsOk P r.val ⦄ := by
   have hdl : rp.definitions.val.length = P.definitions.length := hin.1.1.length_eq
   unfold plan.room.argument_counts
-  step with most_keys_spec P rp hin.1 hrep.1 as ⟨keys, hkeys⟩
-  step with new_folds_spec (alloc.vec.Vec.len rp.definitions) as ⟨folds, hfolds⟩
+  step with most_keys_spec P rp hin.1 as ⟨keys, hkeys⟩
+  step with new_folds_spec P (alloc.vec.Vec.len rp.definitions) as ⟨folds, hfolds⟩
   step with zeros_spec (alloc.vec.Vec.len rp.definitions) as ⟨v, hv⟩
   have hlen : (alloc.vec.Vec.len rp.definitions).val = P.definitions.length := by simp [hdl]
   rw [hlen] at hfolds hv

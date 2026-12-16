@@ -41,9 +41,14 @@ noncomputable def entryRouteObjs (places : Finset Place) (P : Program) (A : Anno
   | .query =>
     rawReadObjs places (rhoMax P A N) (Kd P (rhoMax P A N)) ∩ regionalRouteObjs P A N
 
+theorem entryRouteObjs_card_at (places : Finset Place) (P : Program) [ReadPolicy P]
+    (A : Annotations) (N : Nat) :
+    (entryRouteObjs places P A N).card ≤ Hren P A N * Kq P A N :=
+  (Finset.card_le_card Finset.inter_subset_right).trans (regionalRouteObjs_card_at ..)
+
 theorem entryRouteObjs_card (places : Finset Place) (P : Program) (A : Annotations) (N : Nat) :
     (entryRouteObjs places P A N).card ≤ routeRoom P A N :=
-  (Finset.card_le_card Finset.inter_subset_right).trans (regionalRouteObjs_card ..)
+  entryRouteObjs_card_at places P A N
 
 /-- The actual read at each used key, the request objects and the table-dependent charges. -/
 noncomputable def EntrySets.universe (s : EntrySets) (places : Finset Place) {w : World} {A : Annotations} {L : Limits}
@@ -76,9 +81,9 @@ theorem EntrySets.reached_le (s : EntrySets) (places : Finset Place) {w : World}
 
 /-- The request key list with its planner count, including programs with no given member. -/
 theorem entry_request_keys {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (hr : c.RequestRepresentable) :
+    {cells : Nat} (hr : c.RequestCostWithin cells) :
     ∃ ks : List Key, (∀ k, c.req k ≠ none → k ∈ ks) ∧ ∀ M atOf,
-      (Sreq c M atOf ks).length ≤ Hsup c.prog := by
+      (Sreq c M atOf ks).length ≤ Hsup c.prog cells := by
   by_cases used : ∃ k, c.req k ≠ none
   · obtain ⟨k, hk⟩ := used
     obtain ⟨p, l, d, D, m, -, -, hd, hm, hg, -⟩ := hS.intake.1 k hk
@@ -128,6 +133,19 @@ theorem EntrySets.countedPlaces (s : EntrySets) {kind : RunKind} {w : World} {A 
       (s.universe (countedIds counts) E hr ks units kind) :=
   ⟨ch, rec, counts, choice, rep, rfl⟩
 
+theorem EntrySets.reservedRuns_le (s : EntrySets) {kind : RunKind} {w : World} (A : Annotations)
+    {π : Place} {G : List Key → Prop} {rec : Place → ARec → Prop} {t : List Key} {bound : Nat}
+    (hcharges : (∑ p ∈ s.runs.filter (RunReserved kind w π G rec t),
+      retryMult w p * s.dr p) + (normObjs (s.runs.filter (RunReserved kind w π G rec t))).card ≤ bound) :
+  (∑ p ∈ (s.sites w A).filter (RunReserved kind w π G rec t),
+    retryMult w p * s.dr p) +
+  (normObjs ((s.sites w A).filter (RunReserved kind w π G rec t))).card ≤ bound := by
+  have sub : (s.sites w A).filter (RunReserved kind w π G rec t) ⊆
+      s.runs.filter (RunReserved kind w π G rec t) :=
+    Finset.filter_subset_filter _ (Finset.filter_subset _ s.runs)
+  exact (Nat.add_le_add (Finset.sum_le_sum_of_subset sub)
+    (Finset.card_le_card (normObjs_mono sub))).trans hcharges
+
 theorem EntrySets.ledgerOk (s : EntrySets) (places : Finset Place) {w : World} {A : Annotations} {L : Limits}
     (E : Env w A L) {r : Key → Option ReqVal} (hr : ReqRowsIn r L.rows) (ks : List Key)
     (units : UnitBudget w A L.rows)
@@ -145,16 +163,7 @@ theorem EntrySets.ledgerOk (s : EntrySets) (places : Finset Place) {w : World} {
       Hsup w.ctx.prog) :
     LedgOk (lΛ w A L.rows (reserveSlots (reserveMemo (s.universe places E hr ks units kind) E hr met bound) counts) heap s.dr) := by
   have hU := s.univRun places E hr ks units kind
-  have runCost (t : List Key) :
-      (∑ p ∈ (s.sites w A).filter (RunReserved kind w π (Demand.Run w Ask) rec t),
-        retryMult w p * s.dr p) +
-      (normObjs ((s.sites w A).filter (RunReserved kind w π (Demand.Run w Ask) rec t))).card ≤ Hq0 w.ctx.prog A L.rows :=
-    by
-      have sub : (s.sites w A).filter (RunReserved kind w π (Demand.Run w Ask) rec t) ⊆
-          s.runs.filter (RunReserved kind w π (Demand.Run w Ask) rec t) :=
-        Finset.filter_subset_filter _ (Finset.filter_subset _ s.runs)
-      exact (Nat.add_le_add (Finset.sum_le_sum_of_subset sub)
-        (Finset.card_le_card (normObjs_mono sub))).trans (hcharges t)
+  have runCost := fun t => s.reservedRuns_le A (hcharges t)
   refine ⟨h64, reserveSlots_bound _ counts, ⟨hbase, runCost, fun _ _ => le_rfl, hU.obj_card (L := L) units hobj,
     reserveMemo_card (s.universe places E hr ks units kind) E hr met bound, le_rfl⟩, ?_, hU.reqSub,hq⟩
   change 18 * S w.ctx.prog A L.rows + 2 ^ 34 ≤ Usize.max

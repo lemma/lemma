@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q30Shape
 
 /-! `plan::room` (`query_room`), `shape_of`: the loop of the stack. The items at and below the top
@@ -63,7 +64,7 @@ def ShPost (T : List Occ) (r : alloc.vec.Vec (Usize × U128) × alloc.vec.Vec U1
     r.2.val.map (·.val) = (V.filterMap prodF).map cl
 
 /-- One step after the applications: the producer, the children put on the stack. -/
-theorem shape_rest (hin : PlanInputs rp ra P A) (T : List Occ) (hT : T.length ≤ Usize.max)
+theorem shape_rest (hin : BudgetInputs rp ra P A) (T : List Occ) (hT : T.length ≤ Usize.max)
     (V S' : List Occ) (x : Occ) (k : plan.occurrences.Occurrence) (b : Bool)
     (hSR : SR rp ra P (k, b) x) (node : ir.program.Node)
     (hnode : rp.exprs.nodes.val[k.expr.val]? = some node)
@@ -86,7 +87,7 @@ theorem shape_rest (hin : PlanInputs rp ra P A) (T : List Occ) (hT : T.length �
       | .cont y => ∃ m', m' < ((S' ++ [x]).flatMap (occO P A N true)).length ∧
           ShInv rp ra P A N T m' y
       | .done _ => False ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   obtain ⟨hk, hb0, hhas⟩ := hSR
   have hb : b = x.prod := hb0
   have hpl := hperm.length_eq
@@ -120,8 +121,7 @@ theorem shape_rest (hin : PlanInputs rp ra P A) (T : List Occ) (hT : T.length �
   step with pushes_spec hk.1 hnode k.ann x.a hk.2.1 as ⟨body, hbody⟩
   have hpl' : x.e.parts.length ≤ Usize.max := by
     have := hasExpr_parts_28 hrep hhas
-    have := pl2_usize_max_64 hrep.1
-    omega
+    scalar_tac
   step with kids_of_spec P A N true hin k x hk hpl' as ⟨kids, hkids⟩
   have hkdl := hkids.length_eq
   have hS'len := hst.length_eq

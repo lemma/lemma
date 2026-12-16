@@ -89,7 +89,6 @@ theorem kd_keyed_rows_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hrows : RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) rows.val rl)
     (hlay : KeyedLayout heap 0 rows.val (vs.val.map (·.val)))
-    (hsq : rows.val.length * rows.val.length ≤ Usize.max)
     (hl30 : rows.val.length ≤ 2 ^ 30) (hvl : vs.val.length ≤ 2 ^ 51)
     (hparts : (rl.flatMap (·.2)).length ≤ Usize.max) (hp51 : (rl.flatMap (·.2)).length ≤ 2 ^ 51)
     (hroom : heap.cells.val.length + KdRowsGrowth index rl < Usize.max)
@@ -105,7 +104,7 @@ theorem kd_keyed_rows_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
   step with kd_empty_parts_spec heap (alloc.vec.Vec.deref rows) vs rl hrows' (by simpa using hparts)
     as ⟨empties, hE⟩
   step with kd_conflict_rows_spec heap (alloc.vec.Vec.deref rows) vs rl hrows'
-    (by simpa [hd1] using hsq) hlast as ⟨conflicting, hconf⟩
+    (by rw [hd1]; have : 2 ^ 30 + 1 ≤ Usize.max := (by scalar_tac); omega) hlast as ⟨conflicting, hconf⟩
   have hkeys : conflictKeys rl = (conflicting.val.map (·.val)).map (kdKeyOf rl) := by
     rw [hconf, kd_conflictKeys_eq]
   have hclt : ∀ i ∈ conflicting.val, i.val < rows.val.length := by
@@ -253,15 +252,6 @@ theorem kd_flat_le_sum (rl : List (Instance × List Value)) :
   | cons r rest ih =>
     simp only [List.flatMap_cons, List.length_append, List.map_cons, List.sum_cons]; omega
 
-theorem kd_usize_max_big {heap : eval.heap.Heap} (h : HeapRoom heap) : 2 ^ 60 ≤ Usize.max := by
-  unfold HeapRoom at h
-  have h45 : 2 ^ 45 ≤ Usize.max := by omega
-  have hb : Usize.max = 2 ^ System.Platform.numBits - 1 := by
-    simp [Usize.max, UScalarTy.numBits, Usize.numBits]
-  rcases System.Platform.numBits_eq with h32 | h64
-  · rw [hb, h32] at h45; norm_num at h45
-  · rw [hb, h64]; norm_num
-
 /-- The number of new cells that `keyed_out` makes at most. -/
 noncomputable def KdOutGrowth (P : Program) (index : Bool) (xs : List Value) : Nat :=
   match P.parseRows xs.length xs with
@@ -274,7 +264,7 @@ theorem kd_keyed_out_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
     (hvl : vs.val.length ≤ 2 ^ 30)
-    (hgr : KdOutGrowth c.prog index xs < 2 ^ 45)
+    (hgr : heap.cells.val.length + KdOutGrowth c.prog index xs < Usize.max)
     (hlast : ∀ rl, c.prog.parseRows xs.length xs = some rl → ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) :
     eval.keyed.keyed_out ctx heap frame index vs ⦃ r =>
       Grew ctx.program.exprs.nodes.val heap r.2 (KdOutGrowth c.prog index xs) ∧
@@ -282,13 +272,7 @@ theorem kd_keyed_out_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
   unfold eval.keyed.keyed_out
   have hlen : xs.length = vs.val.length := by simpa using hvs.length_eq.symm
   have hmax := Slice.length_ineq vs
-  have hroomH : HeapRoom heap := hpe.2.2.2.2.1
-  have hbig := kd_usize_max_big hroomH
-  have hsq : vs.val.length * vs.val.length ≤ Usize.max :=
-    le_trans (Nat.mul_le_mul hvl hvl) (by calc 2 ^ 30 * 2 ^ 30 = 2 ^ 60 := by norm_num
-                                              _ ≤ Usize.max := hbig)
-  have hroom : heap.cells.val.length + KdOutGrowth c.prog index xs < Usize.max := by
-    unfold HeapRoom at hroomH; omega
+  have hroom := hgr
   refine spec_bind (kd_parse_rows_spec ctx heap c.prog hpe.1 vs xs hvs) ?_
   intro o ho
   rw [kd_keyedOut_eq]
@@ -314,12 +298,8 @@ theorem kd_keyed_out_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
         rw [← hpl]; exact kd_flat_le_sum rl
       have hroom' : heap.cells.val.length + KdRowsGrowth index rl < Usize.max := by
         unfold KdOutGrowth at hroom; rw [hpr] at hroom; exact hroom
-      have hsq' : rows.val.length * rows.val.length ≤ Usize.max := by
-        rw [hrl]; calc rl.length * rl.length ≤ vs.val.length * vs.val.length :=
-              Nat.mul_le_mul (by omega) (by omega)
-          _ ≤ Usize.max := hsq
       have hl := hlast rl hpr
-      have := kd_keyed_rows_spec ctx heap c frame Φ index rows vs rl hpe hΦ ho.1 ho.2 hsq'
+      have := kd_keyed_rows_spec ctx heap c frame Φ index rows vs rl hpe hΦ ho.1 ho.2
         (by rw [hrl]; omega) (le_trans hvl (by norm_num)) (by omega)
         (le_trans hfl (by rw [hlen]; exact le_trans hvl (by norm_num))) hroom' hl
       refine spec_mono this ?_

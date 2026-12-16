@@ -321,13 +321,11 @@ theorem stepGrow_apply : StepRefinesGrow.apply := by
     have hwe : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1.1
     have hwf : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
     have hroomE := henv.2.2.2.2.2.2.2.1
-    unfold HeapRoom at hroomE
+    have := hroomE.slack
     have hR := henv.2.2.1
-    have hcnt := Apply.counted_expr hR hh
-    have harsl : ars.length < nameLimit := by
-      have := hcnt.1
-      simpa [Expr.parts] using this
-    have hpos : Φ.positions.length < nameLimit := hE.positions _ _ _ rfl
+    have harsl : ars.length ≤ 2 ^ 28 := by
+      simpa [Expr.parts] using hR.1.2.1.2.2.2.2.2.2.2.1 _ hh
+    have hpos : Φ.positions.length ≤ 2 ^ 28 := hE.positions _ _ _ rfl
     cases hex with
     | @apply i d n args _ _ _ hn hd hnn ha =>
       have hal : args.val.length = ars.length := by
@@ -336,7 +334,6 @@ theorem stepGrow_apply : StepRefinesGrow.apply := by
       have hlen : heap.cells.val.length + (alloc.vec.Vec.deref args).val.length +
           Φ.positions.length + 4 < Usize.max := by
         rw [s1_deref_val]
-        unfold nameLimit at harsl hpos
         omega
       obtain ⟨⟨s1, heap1⟩, hrun, hgS⟩ := s1_spec_exists
         (Apply.step_apply_grow heap place d n (alloc.vec.Vec.deref args) fl nl ars Φ
@@ -344,7 +341,7 @@ theorem stepGrow_apply : StepRefinesGrow.apply := by
           (by simpa [s1_deref_val] using ha)
           (by
             rw [s1_deref_val, hal]
-            simpa [Expr.parts] using hR.1.2.2.1.2.2.2.2.2.2.2.1 _ hh))
+            simpa [Expr.parts] using hR.1.2.1.2.2.2.2.2.2.2.1 _ hh))
       have hexec : eval.steps.step ctx heap memo place 0#usize = ok (s1, heap1) := by
         unfold eval.steps.step
         rw [f1_node_index ctx place _ hn]

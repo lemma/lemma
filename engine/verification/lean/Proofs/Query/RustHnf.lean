@@ -1,5 +1,6 @@
 module
 public import Proofs.Hnf
+public import Proofs.Bytes.Address
 public import Proofs.Math.NaturalsMachine
 public import Proofs.Math.ApproximateNaturals
 public import Proofs.Heap.Slots
@@ -367,9 +368,14 @@ open Lemma.Ir.Hnf Lemma.Link.HeapSpec
 def RowRep (v : List eval.query.hnf.Integer) (r : List Int) : Prop := List.Forall₂ IntRep v r
 
 theorem roomLimbs_lt : 2 * roomLimbs + 2 < Usize.max := by
-  have : (2 : Nat) ^ 32 - 1 ≤ Usize.max := by scalar_tac
-  rw [roomLimbs_def]
-  omega
+  have fit := Lemma.Bytes.AddressWidth.hnfScratch (w := .current)
+    (n := 2 * roomLimbs + 2) (by rw [roomLimbs_def])
+  have width : Lemma.Bytes.AddressWidth.current.bits = System.Platform.numBits := by
+    rcases System.Platform.numBits_eq with h | h <;>
+      simp [Lemma.Bytes.AddressWidth.current, h, Lemma.Bytes.AddressWidth.bits]
+  have idx := fit.index (by decide)
+  rw [width] at idx
+  simpa only [Usize.max, Usize.numBits, UScalarTy.numBits] using idx
 
 theorem IntRep.length_room {a : eval.query.hnf.Integer} {z : Int} (h : IntRep a z) (hr : Roomy z) :
     a.magnitude.limbs.val.length ≤ roomLimbs := h.length_le.mpr hr

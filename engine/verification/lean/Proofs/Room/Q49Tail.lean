@@ -91,19 +91,19 @@ def qrD (program : ir.program.Program) (kk keys rho_max v dc pid meets edges rr_
         ]))
   plan.room.greatest s12
 
-theorem qrD_spec (rp : ir.program.Program) (P : Program) (A : Annotations) (N : Nat)
+theorem qrD_spec (rp : ir.program.Program) (P : Program) (A : Annotations) (N cells heap : Nat)
     (hms : rp.measures.val.length = P.measures.length)
     (kk keys rho_max v dc pid meets edges rr_static mg ins1 gst1 i4 : U128)
     (folds2 : plan.room.Folds) (reg : plan.room.Regions)
     (hkk' : kk.val = cl (Kd P (rhoMax P A N))) (hkeys : keys.val = cl (κ P))
-    (hrm : rho_max.val = cl (rhoMax P A N)) (hv : v.val = cl (H0 P A N + Hq P A N))
-    (hdc : dc.val = cl (Dc P A N)) (hpid : pid.val = cl (Pid P A N))
-    (hmeets : meets.val = cl (Room.meets P A N)) (hedges : edges.val = cl (edgesC P A N))
+    (hrm : rho_max.val = cl (rhoMax P A N)) (hv : v.val = cl (heap + Hq P A N cells))
+    (hdc : dc.val = cl (Dc P A N)) (hpid : pid.val = cl (Pid P A N cells))
+    (hmeets : meets.val = cl (Room.meets P A N)) (hedges : edges.val = cl (edgesC P A N cells))
     (hrr : rr_static.val = cl (Cm * rrSum P A N)) (hmg : mg.val = cl (Mg P))
     (hins : ins1.val = cl (Ins P A N)) (hgst : gst1.val = cl (Gst P A N)) (hi4 : i4.val = cl (U P)) (hW : Walk2 P A N folds2)
     (hren : reg.hren.val = cl (Hren P A N)) (hsw : reg.sw.val = cl (Sw P A N)) :
     qrD rp kk keys rho_max v dc pid meets edges rr_static mg ins1 gst1 i4 folds2 reg ⦃ r =>
-      r.val = cl (P.queryRoom A N) ⦄ := by
+      r.val = cl (P.queryRoom A N cells heap) ⦄ := by
   have h1 : (1#u128 : U128).val = cl 1 := lit_cl 1 _ rfl (by unfold planCap; omega)
   have h2 : (2#u128 : U128).val = cl 2 := lit_cl 2 _ rfl (by unfold planCap; omega)
   have h3 : (3#u128 : U128).val = cl 3 := lit_cl 3 _ rfl (by unfold planCap; omega)
@@ -180,7 +180,7 @@ theorem qrD_spec (rp : ir.program.Program) (P : Program) (A : Annotations) (N : 
   step with RoomUnit.ROOM_LIMBS_spec as ⟨i84, hi84⟩
   step as ⟨i85, hi85⟩
   have hi85' : i85.val = cl Hnf.roomLimbs := by
-    rw [hi85, cast_usize_u128, hi84, cl_of_le (by rw [Hnf.roomLimbs_def]; unfold planCap; omega)]
+    rw [hi85, cast_usize_u128, hi84, cl_of_le (by have := Hnf.roomLimbs_le; unfold planCap; omega)]
   step with sat_mul_cl _ _ _ _ hi85' bLimb_val as ⟨i86, hi86⟩
   simp only [lift, bind_ok]
   apply spec_mono (greatest_spec _)

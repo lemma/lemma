@@ -1118,9 +1118,9 @@ theorem kd_lookup_out_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
       Grew ctx.program.exprs.nodes.val heap r.2 3 ∧
         OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1 (lookupOut c Φ xs) ⦄ := by
   have hwf : WfHeap ctx.program.exprs.nodes.val heap := hpe.2.2.1
-  have hroomH : HeapRoom heap := hpe.2.2.2.2.1
+  have hroomH : HeapStepRoom heap := hpe.2.2.2.2.1
   have hsm : CellsSmall heap := hpe.2.2.2.2.2.1
-  have hlen : heap.cells.val.length + 2 < Usize.max := by unfold HeapRoom at hroomH; omega
+  have hlen : heap.cells.val.length + 2 < Usize.max := by have := hroomH.slack; omega
   have hgrew0 : Grew ctx.program.exprs.nodes.val heap heap 3 := (Grew.refl hwf).mono (by omega)
   unfold eval.keyed.lookup_out
   step as ⟨b, hb⟩

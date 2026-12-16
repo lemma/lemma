@@ -109,7 +109,7 @@ theorem Occ.kids_len_lt (o : Occ) (h : o.2.Named) : o.kids.length < nameLimit :=
 
 open Classical in
 /-- The table of annotation nodes that stands for the trees of a list of entries. -/
-theorem exists_annNodes (hpl : Platform64) (ents : List Ann) (hN : ∀ t ∈ ents, t.Named)
+theorem exists_annNodes (ents : List Ann) (hN : ∀ t ∈ ents, t.Named)
     (hfit : (allOccs ents).length < nameLimit) :
     ∃ (nodes : List ir.annotations.AnnNode) (g : ℕ → Usize), nodes.length < nameLimit ∧
       (∀ i n, nodes[i]? = some n → ∀ j ∈ ids n.parts, j < i) ∧
@@ -162,8 +162,8 @@ theorem exists_annNodes (hpl : Platform64) (ents : List Ann) (hN : ∀ t ∈ ent
       obtain ⟨r, l, n', t', ps⟩ := a
       cases hn with
       | node hr hl hn' ht hc hp =>
-        refine AnnTreeRep.node hnd' ⟨uz_val_word hpl hr, hr⟩ ⟨uz_val_word hpl hl, hl⟩ ⟨uz_val_word hpl hn', hn'⟩
-          ⟨uz_val_word hpl ht, ht⟩ ?_
+        refine AnnTreeRep.node hnd' ⟨uz_val_word hr, hr⟩ ⟨uz_val_word hl, hl⟩ ⟨uz_val_word hn', hn'⟩
+          ⟨uz_val_word ht, ht⟩ ?_
         rw [hids']
         have hsn : ((Occ.kids (π, Ann.node r l n' t' ps)).map Prod.snd) = ps :=
           Occ.kids_map_snd (π, Ann.node r l n' t' ps)

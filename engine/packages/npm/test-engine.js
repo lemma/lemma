@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Engine, initSync } from './dist/lemma.js';
+
+initSync({ module: readFileSync(new URL('./dist/lemma_bg.wasm', import.meta.url)) });
+const engine = new Engine();
+assert.equal(engine.version, JSON.parse(readFileSync(new URL('./dist/package.json', import.meta.url))).version);
+
+const ordered = new Engine();
+ordered.load({ 'source-2.lemma': 'spec zebra\nrule amount: 1' });
+ordered.load('spec alpha\nrule amount: 2');
+ordered.update(null, 'spec zebra\nrule amount: 3', 'source-2.lemma');
+assert.deepEqual(ordered.specs()[0].specs, [{ name: 'zebra' }, { name: 'alpha' }]);
+assert.equal(ordered.evaluate({ spec: 'alpha' }).results.amount.number, '2');
+assert.equal(ordered.evaluate({ spec: 'zebra' }).results.amount.number, '3');
+assert.throws(
+  () => ordered.load([['rates.lemma', 'spec rate\nrule amount: 1'], ['rates.lemma', 'spec fee\nrule rate: 2']]),
+  errors => errors.length === 1 && errors[0].kind === 'request'
+    && errors[0].message === "Duplicate document label 'rates.lemma'",
+);
+assert.deepEqual(ordered.specs()[0].specs, [{ name: 'zebra' }, { name: 'alpha' }]);
+ordered.load({ 'rates.lemma': 'spec rate\nrule amount: 1' });
+assert.throws(
+  () => ordered.load({ 'rates.lemma': 'spec fee\nrule rate: 2' }),
+  errors => errors.length === 1 && errors[0].message === "Duplicate document label 'rates.lemma'",
+);
+assert.deepEqual(ordered.specs()[0].specs, [{ name: 'zebra' }, { name: 'alpha' }, { name: 'rate' }]);
+ordered.free();
+
+const payroll = 'spec payroll\ndata hours: number\nrule pay: hours * 20';
+engine.load({ 'payroll.lemma': payroll });
+const spec = 'payroll';
+const effective = '2026-03-01';
+const pay = hours => engine.evaluate({ spec, effective, rules: 'pay', data: { hours } }).results.pay;
+assert.equal(pay('7.5').number, '150');
+assert.equal(pay(0n).number, '0');
+assert.equal(pay(9007199254740993n).number, '180143985094819860');
+assert.equal(pay('0.0000000000000000000000000001').number, '0.000000000000000000000000002');
+assert.throws(() => pay(7.5), error => error.kind === 'request' && error.related_data === 'hours');
+assert.deepEqual(engine.evaluate({ spec, effective }).results.pay.missing_data, ['hours']);
+const explained = engine.evaluate({ spec, effective, explain: true, data: { hours: '3' } });
+assert.equal(explained.results.pay.number, '60');
+assert.ok(explained.results.pay.explanation.graph.steps.length > 0);
+assert.deepEqual(
+  engine.specs().find(group => group.repository == null).specs.map(row => row.name),
+  ['payroll'],
+);
+assert.equal(engine.source(null, spec, effective), engine.format(payroll));
+assert.equal(engine.show(null, spec, effective).title, spec);
+
+assert.throws(
+  () => engine.load([['extra.lemma', 'spec extra\nrule amount: 1'], ['bad.lemma', 'spec bad\ndata hours:']]),
+  errors => errors.length === 1 && errors[0].kind === 'parsing' && errors[0].source.attribute === 'bad.lemma',
+);
+assert.throws(() => engine.show(null, 'extra', effective), error => error.request_kind === 'spec_not_found');
+assert.throws(() => engine.update(null, 'spec payroll\ndata hours:', 'payroll.lemma'),
+  errors => errors.length === 1 && errors[0].kind === 'parsing');
+assert.equal(pay('7.5').number, '150');
+engine.update(null, 'spec payroll\ndata hours: number\nrule pay: hours * 24', 'payroll.lemma');
+assert.equal(pay('7.5').number, '180');
+
+engine.load('spec shift\ndata hours: number\nspec week\ndata shifts: shift list\nrule total: shifts -> sum hours');
+const week = engine.evaluate({
+  spec: 'week', effective,
+  data: { shifts: [{ hours: 2n }, { hours: '3.25' }] },
+});
+assert.equal(week.results.total.number, '5.25');
+const diagnostics = engine.quality();
+assert.ok(diagnostics.some(item => item.spec === 'payroll' && item.source.attribute === 'payroll.lemma'));
+assert.throws(
+  () => engine.load({ 'z.lemma': 'spec z\ndata x:', 'a.lemma': 'spec a\ndata y:' }),
+  errors => {
+    assert.deepEqual(errors.map(error => error.source.attribute), ['z.lemma', 'a.lemma']);
+    return true;
+  },
+);
+for (const value of [() => {}, Symbol('hours')]) {
+  assert.throws(() => pay(value), error => error.kind === 'request' && error.related_data === 'hours');
+}
+
+const countries = readFileSync(new URL('../../tests/registry_fixtures/@iso/countries.lemma', import.meta.url), 'utf8');
+const originalFetch = globalThis.fetch;
+try {
+  const id = '@iso/countries';
+  let calls = 0;
+  globalThis.fetch = async request => {
+    calls++;
+    assert.equal(request.url, 'https://lemmabase.com/@iso/countries.lemma');
+    assert.equal(request.method, 'GET');
+    assert.equal(request.signal.aborted, false);
+    return new Response(countries);
+  };
+  await assert.rejects(engine.install('   '), errors => errors[0].kind === 'registry');
+  assert.equal(calls, 0);
+  assert.deepEqual(await engine.install(id), { id, source: countries });
+  assert.equal(calls, 1);
+  assert.equal(engine.specs().some(group => group.repository === id), false);
+  globalThis.fetch = async () => new Response('repo @iso/languages\nspec languages\ndata code: text');
+  await assert.rejects(engine.install(id), errors => errors[0].registry_kind === 'other');
+  globalThis.fetch = async () => new Response('spec partial\ndata name:');
+  await assert.rejects(engine.install(id), errors => errors[0].kind === 'parsing');
+  for (const [status, kind] of [[404, 'not_found'], [403, 'unauthorized'], [500, 'server_error']]) {
+    globalThis.fetch = async () => new Response(null, { status });
+    await assert.rejects(engine.install(id), errors => errors[0].registry_kind === kind);
+  }
+  globalThis.fetch = async () => { throw new Error('connection refused'); };
+  await assert.rejects(engine.install(id), errors => errors[0].registry_kind === 'network_error');
+} finally {
+  globalThis.fetch = originalFetch;
+}
+engine.free();
+console.log('  ok  browser Engine loading, planning, exact inputs, rows, explanations, edits and registry');

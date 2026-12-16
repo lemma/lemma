@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q4Node
 public import Proofs.Plan.OccRep
 
@@ -419,7 +420,7 @@ theorem setRep_finset {v : alloc.vec.Vec Usize} {s : Finset Nat} (h : SetRep v s
 
 /-- `node_count`: `cntNode` of the counts of the parts that it reads. -/
 theorem node_count_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
-    (A : Annotations) (N : Nat) (hin : PlanInputs rp ra P A) (env : plan.room.Env) (E : Env)
+    (A : Annotations) (N : Nat) (hin : BudgetInputs rp ra P A) (env : plan.room.Env) (E : Env)
     (henv : EnvRep rp ra P N env E) (ops : Slice plan.room.Cnt) (hops : OpsRep ops.val E.ops)
     {id : Nat} {node : ir.program.Node} (hn : rp.exprs.nodes.val[id]? = some node) {e : Expr}
     (he : ExprRep rp.exprs.nodes.val id e)

@@ -116,10 +116,11 @@ theorem PendingSource.producer {w : World} {A : Annotations} {π τ : Place}
   | binder hk item => exact elem_site rank (rank.element good hk).1 item
   | pick form item => exact elem_site rank (rank.operand good (Or.inr form)).1 item
 
-noncomputable def pendingWeight (P : Program) (A : Annotations) (N : Nat) (o : Occ) (Φ : Frame) : Nat :=
+noncomputable def pendingWeight (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) (Φ : Frame) : Nat :=
   (cElem0 (slotRead o Φ) o.e + cPick (o.kidW P A N) o.e) * (1 + rrfaE P A N)
 
-theorem pending_site_outputs {c : Ctx} {A : Annotations} {L : Limits} {o : Occ} {Φ : Frame}
+theorem pending_site_outputs {c : Ctx} {A : Annotations} {L : Limits} [policy : ReadPolicy c.prog] [ReadCoverage (c.widening A L) policy]
+    {o : Occ} {Φ : Frame}
     {safe : Place → Prop} (setup : Setup c A L) (pos : PosOK (c.widening A L) A o Φ)
     (good : GoodF (c.widening A L) A Φ) (legit : HoldF (LegitA (c.widening A L) A) Φ)
     (frames : ∀ τ, safe τ → GoodP (c.widening A L) A τ ∧ HoldF (CW (c.widening A L) A) τ.frame) :
@@ -154,12 +155,13 @@ theorem pending_site_outputs {c : Ctx} {A : Annotations} {L : Limits} {o : Occ} 
       obtain ⟨p,hp,mark,eq,ops,prodSite,env⟩ := widening_marked_element setup hg held
         (src.producer E.ranked (site.good exampleSrc.not_size))
       subst y
-      exact sourceOutputs_marked F E rfl setup.intake.2.2 hp mark prodSite env
+      exact sourceOutputs_marked (w := w) (policy := policy) F E rfl setup.intake.2.2 hp mark prodSite env
   · apply AtMost.none
     rintro σ ⟨τ,h,-⟩
     exact present ⟨τ,h⟩
 
-theorem widening_pending_outputs {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
+theorem widening_pending_outputs {c : Ctx} {A : Annotations} {L : Limits} [policy : ReadPolicy c.prog] [ReadCoverage (c.widening A L) policy]
+    {es : List Entry}
     {e : Entry} {ch : Key → Key} {rec : Place → ARec → Prop}
     (setup : Setup c A L) (total : TotalLaw c (c.prog.bound A L.rows) es) (entry : e ∈ es)
     (choice : ClassChoice (c.widening A L) ch) (rep : ∀ τ a, rec τ a → ARec.Rep (c.widening A L) τ a) :

@@ -31,27 +31,39 @@ variable (P : Program) (A : Annotations) (N : Nat)
 
 /-- The ledger's heap is the planner's: `Hcells = H0 + Hq`. -/
 theorem Hcells_eq : Hcells P A N = H0 P A N + Hq P A N := by
-  unfold Hcells routeRoom Bren Kq Hq
+  unfold Hcells routeRoom Bren Kq Hq factors
   ring
 
 /-- **The entries of `queryRoom` that bound the terms of `S`**, each times its byte weight. -/
+theorem queryRoom_terms_for (cells base : Nat) :
+    (base + Hq P A N cells) * bCell ≤ P.queryRoom A N cells base ∧
+    Hren P A N * bKeyEntry ≤ P.queryRoom A N cells base ∧
+    Pid P A N cells * bRecord ≤ P.queryRoom A N cells base ∧
+    Sw P A N * bClassEdge ≤ P.queryRoom A N cells base := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;>
+    (unfold Program.queryRoom; apply le_foldr_max; simp)
+
 theorem queryRoom_terms :
     Hcells P A N * bCell ≤ P.queryRoom A N ∧ Hren P A N * bKeyEntry ≤ P.queryRoom A N ∧
       Pid P A N * bRecord ≤ P.queryRoom A N ∧ Sw P A N * bClassEdge ≤ P.queryRoom A N := by
   rw [Hcells_eq]
-  refine ⟨?_, ?_, ?_, ?_⟩ <;>
-    (unfold Program.queryRoom; apply le_foldr_max; simp)
+  exact queryRoom_terms_for P A N reqCap (H0 P A N)
+
+theorem load_within_room {cells base cap : Nat} (minimum : 32 ≤ cap)
+    (admit : P.queryRoom A N cells base ≤ cap) :
+    4 * S P A N (base + Hq P A N cells) cells + 2 ≤ cap := by
+  obtain ⟨h1, h2, h3, h4⟩ := queryRoom_terms_for P A N cells base
+  unfold S
+  unfold bCell bKeyEntry bRecord bClassEdge at *
+  omega
 
 variable {P A N}
 
 /-- **The static bound of the ledger fits a quarter of the room cap**: `4 * S + 2 ≤ roomCap`, from
 the planner's acceptance. -/
 theorem four_S_le_roomCap (h : P.queryRoom A N ≤ roomCap) : 4 * S P A N + 2 ≤ roomCap := by
-  obtain ⟨h1, h2, h3, h4⟩ := queryRoom_terms P A N
-  unfold S
-  unfold bCell bKeyEntry bRecord bClassEdge at *
-  unfold roomCap at *
-  omega
+  rw [S, Hcells_eq]
+  exact load_within_room P A N (by decide) h
 
 /-- `S < 2^61`. -/
 theorem S_lt (h : P.queryRoom A N ≤ roomCap) : S P A N < 2 ^ 61 := by

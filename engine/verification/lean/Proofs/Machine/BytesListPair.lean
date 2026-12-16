@@ -26,7 +26,7 @@ def ListAppendPath (h : eval.heap.Heap) (vs : Slice Usize) (o : eval.outcome.Out
     BuilderPath (rightBody vs n) n.val idBytes h1 u (h2,w) (AppendWrite vs 1#usize) ∧
     w.val.length = m.val + n.val ∧ DraftCall h2 (.List w.deref) id hv ∧ o = .Val id
 
-theorem listAppendPath {h vs o hv nodes} (wf : WfHeap nodes h) (word : Usize.max = 2^64-1)
+theorem listAppendPath {h vs o hv nodes} (wf : WfHeap nodes h) (spare : hv.cells.val.length < Usize.max)
     (small : CellsSmall h) (bytes : HeapBytes hv)
     (call : append_out h vs = ok (some o,hv)) : ListAppendPath h vs o hv := by
   refine ⟨call,?_⟩
@@ -78,7 +78,7 @@ theorem listAppendPath {h vs o hv nodes} (wf : WfHeap nodes h) (word : Usize.max
         (elementWrites elt).map fun paid => ⟨y,get,paid⟩⟩
     cases Result.ok_injective body
     exact ⟨by scalar_tac,rfl⟩
-  obtain ⟨one,two,done⟩ := (first.2.join (last.2.join (.intern put) And.intro) And.intro).paid wf word bytes
+  obtain ⟨one,two,done⟩ := (first.2.join (last.2.join (.intern put) And.intro) And.intro).finish wf spare bytes
   exact ⟨a,b,m,n,h1,u,h2,w,id,ia,ib,la,lb,one,two,by rw [last.1,first.1],done,rfl⟩
 
 abbrev takeBody (v wanted n : Usize) (z : ThunkCursor) :=

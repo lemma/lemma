@@ -5,92 +5,86 @@ nav_order: 20
 
 # Elixir
 
-`lemma_engine` provides precompiled NIFs for Elixir (>= 1.14). Erlang and Gleam use the same package.
+The `lemma_engine` package runs Lemma in the BEAM using a native extension. Use Elixir 1.14 or newer. The package provides precompiled binaries for macOS, GNU/Linux and Windows on x86-64 and ARM64.
 
-Precompiled binaries are downloaded automatically for macOS (arm64/x86_64), Linux (gnu x86_64 and arm64), and Windows (arm64/x86_64).
-
-## Install
-
-Add to `mix.exs`:
+Add the dependency to `mix.exs`.
 
 ```elixir
-def deps do
-  [{:lemma_engine, "~> 0.12.0"}]
-end
+{:lemma_engine, "~> 0.12.0"}
 ```
 
-Or from git:
-
-```elixir
-{:lemma_engine, git: "https://github.com/lemma/lemma", sparse: "engine/packages/elixir"}
-```
-
-## Usage
+## Load and evaluate
 
 ```elixir
 {:ok, engine} = Lemma.new()
-
-:ok = Lemma.load(engine, """
+pricing = """
 spec pricing
 data quantity: number
 data price: 10
 rule total: quantity * price
-rule discount: 0
-  unless quantity >= 10 then 5
-  unless quantity >= 50 then 15
-""")
+"""
 
-{:ok, response} = Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"quantity" => 25}})
+:ok = Lemma.load(engine, %{"pricing.lemma" => pricing})
+
+{:ok, raw} =
+  Lemma.evaluate(engine, %{spec: "pricing"}, %{
+    rules: ["total"],
+    data: %{quantity: 25},
+    explain: true
+  })
+
+total = Lemma.Response.from_map(raw).results["total"]
+"250" = total.number
+%{"name" => "total", "graph" => graph} = total.explanation
 ```
 
-Integers (any size) and binaries are exact. Elixir floats and atoms other than `true` / `false` / `nil` return `{:error, %{kind: "request"}}` (`pass as string`). `nil` omits a map value; a `nil` list item is rejected. Measure data also accepts `%{"eur" => "84"}`. Keys differing only in case (including `"qty"` and `:qty`) are rejected.
+The target requires a spec name. Add `repository: "sales"` for a named repository and `effective: "2026-03-01"` to select a version by date. Omitting `:rules` evaluates all rules. Each evaluation takes independent inputs.
 
-A list is passed as an Elixir list that replaces every source row: binaries for a value list (`%{"fares" => ["89 eur", "120 eur"]}`), maps keyed by row data names for an instance list (`%{"staff" => [%{"name" => "Ada", "salary" => "9000 eur"}]}`), and/or dotted keys matching ask keys (`"staff.2.salary"`). In results, `Lemma.RuleResult.list` holds a list value's items. `Lemma.RuleResult.row` is a row reference whose `"index"` points into `Lemma.Response.rows`, where each referenced row appears once with its `"data"` and `"rules"`. In `Lemma.show/4`, an instance list with source rows has a `"value"` whose `"list"` items, in row order, carry only `"fields"`, the fields the row sets. Evaluation data for a slot bound by `uses -> with` (literal or reference) is a request error (sealed).
+Use integers, decimal strings, booleans and single-unit maps such as `%{"eur" => "12.50"}`. Lists accept values or maps for individual rows. Use `"items.2.price"` to address the second row's price. An omitted or `nil` field supplies no value. A float, a `nil` list item or an attempt to override a field sealed by `with` produces a request error.
 
-Introspect loaded Specs:
+## Read the result
+
+Results have string keys. For a numeric rule, `"number"` is a decimal string. The tagged `"value"` preserves the exact rational as a sign and two integer strings. A row reference's `"index"` points to a zero-based entry in `raw["rows"]`. Explanations include the operation and earlier steps each calculation read.
+
+Missing inputs and violations are part of the evaluation result.
+
+```elixir
+{:ok, response} = Lemma.evaluate(engine, %{spec: "pricing"})
+["quantity"] = response["results"]["total"]["missing_data"]
+[%{"requirement" => "Present", "path" => "quantity"}] =
+  response["results"]["total"]["violations"]
+```
+
+Invalid source, selection or input returns `{:error, diagnostic}`. Loading and installation return a list of diagnostics. Use `Lemma.EngineError.from_map/1` for typed access to each diagnostic.
+
+## Manage documents
+
+`Lemma.load/2` accepts inline text, a list of `{label, text}` pairs in caller order or a map in lexicographic label order. Each label identifies one document, including all its spec versions. If a batch fails, the engine keeps its original documents.
 
 ```elixir
 {:ok, groups} = Lemma.specs(engine)
-{:ok, show} = Lemma.show(engine, nil, "pricing")
-{:ok, workspace_source} = Lemma.source(engine, nil, nil, nil)
-{:ok, stdlib} = Lemma.source(engine, "lemma", nil, nil)
+{:ok, schema} = Lemma.show(engine, nil, "pricing")
+["quantity"] = Lemma.Show.from_map(schema).required
+{:ok, source} = Lemma.source(engine, nil, "pricing")
+{:ok, formatted} = Lemma.format(source)
+{:ok, recommendations} = Lemma.quality(engine)
+:ok = Lemma.update(engine, "pricing.lemma", formatted)
+:ok = Lemma.remove(engine, "pricing.lemma")
 ```
 
-Format source code (no engine needed):
+`Lemma.specs/1` groups versions by repository and includes the embedded `lemma std` spec. `Lemma.show/4` returns the input schema, the selected version's time window and its rule definitions. `Lemma.Show.from_map/1` exposes the properties, row schemas and rules as typed structs.
+
+## Install from LemmaBase
+
+Fetch a dependency and load it using its repository ID. To supply a custom transport, pass a function accepting the URL and headers to `Lemma.install/3`.
 
 ```elixir
-{:ok, formatted} = Lemma.format("spec foo\ndata x: 1\nrule y: x + 1")
+{:ok, %{"id" => id, "source" => code}} = Lemma.install(engine, "@iso/countries")
+:ok = Lemma.load(engine, [{id, code}])
 ```
 
-Install a repository from LemmaBase (download only; then `load`). Default transport is Req; pass a 2-arity fun for tests or custom HTTP:
+## MCP and OpenAPI
 
-```elixir
-{:ok, result} = Lemma.install(engine, "@iso/countries")
-:ok = Lemma.load(engine, [{result[:id], result[:source]}])
-```
+`Lemma.Mcp` exposes the read-only tools `evaluate`, `specs`, `show`, `source`, `check`, `guide` and the resource catalog. Evaluation returns a formatted explanation. Specs, show and check return JSON text by default. Pass `%{"text" => true}` for the CLI view.
 
-## API
-
-| Function | Description |
-|----------|-------------|
-| `Lemma.version/0` | Semver of the loaded native engine (e.g. `"0.9.12"`) |
-| `Lemma.new/1` | Create engine (optional limits map) |
-| `Lemma.limits/1` | Current resource limits |
-| `Lemma.load/2` | Load sources: binary (volatile); map (lexicographic label order) or `[{label, code}, ...]` (caller order) |
-| `Lemma.install/2-3` | Download a repository from LemmaBase (`{:ok, map}` with `:source` / `:id`); optional `(url, headers) -> …` transport (default `Lemma.Transport.get/2`); does not load and does not write `lemma_deps/` |
-| `Lemma.specs/1` | Loaded Specs grouped by repository (includes embedded `lemma` / `spec units`) |
-| `Lemma.source/4` | Formatted Lemma source (`repository`, `spec`, `effective`; omit `spec` for repo-wide) |
-| `Lemma.show/4` | Evaluation-data JSON Schema (Draft 2020-12) + this spec's own rules + temporal window (`repository`, `spec`, `effective`); Lemma metadata under `x-lemma-*`. `Lemma.Show.from_map/1` reads it: `types` is `x-lemma-types` (local declarations), `data` values are `Lemma.ShowData` (inputs rules need; full `type`, raw `schema`), `rows` are `Lemma.ShowRow`, `row_field_needed_by_rules` per row schema the row fields parent rules need through a list (`x-lemma-row-field-needed-by-rules`), `schema` is the document. `Show.data` / `Show.rules` carry `path` (`[]` = this spec). Branch Rule leaves may name imports outside `Show.rules`. |
-| `Lemma.evaluate/3` | Evaluate: `target` map (`repo`, `spec`, `effective`), `options` map (`data`, `rules`, `explain`). Each rule result may include `missing_data` (unbound input keys). Non-veto results carry flattened `result` + typed keys (`Lemma.RuleResult`). With `explain: true`, `explanation` matches [api.v1.json](../../../engine/packages/bindings/schemas/api.v1.json) (`RuleResult.explanation` / `ExplanationNode`). Types and suggestions are on `Lemma.show/4` only. |
-| `Lemma.remove/4` | Remove temporal slice: `repository`, `spec`, `effective` |
-| `Lemma.update/3-4` | Upsert identities from code; optional source `attribute` |
-| `Lemma.quality/1` | Structural quality recommendations across loaded specs (advisory only) |
-| `Lemma.format/1` | Format Lemma source code (no engine needed) |
-
-`Lemma.Mcp` wraps the engine MCP catalog (`evaluate`, `specs`, `show`, `source`, `check`, `guide`, resources). `evaluate` returns formatted ASCII explanation trees (always on). `specs`, `show` and `check` return JSON; pass `"text" => true` for the CLI view. Write tools (`add_spec`, …) are CLI-only (`lemma mcp --write`).
-
-`Lemma.OpenAPI` is a separate module (HTTP OpenAPI document helpers via `lemma_openapi`). It is not part of the core `Lemma` engine table above.
-
-## Engine lifecycle
-
-Each `Lemma.new/1` call creates an independent engine. The engine reference is safe to use from a single process. For shared access across processes, wrap it in a GenServer.
+`Lemma.OpenAPI.generate_openapi/2` generates an OpenAPI document for the loaded workspace. Select a version with `:effective` and include explanations with `explain: true`. Use `Lemma.OpenAPI.temporal_api_sources/1` to list version boundaries.

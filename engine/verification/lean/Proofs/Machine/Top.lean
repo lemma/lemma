@@ -82,8 +82,8 @@ theorem reference {c : Ctx} {L : Limits} (hdet : Determinism c)
 
 /-- The answer of reference of the machine for every place of the request, and what the rules of
 the machine need to know of it. -/
-theorem reference_total {c : Ctx} {L : Limits} (hdet : Determinism c)
-    (hR : c.Representable) (hS : Setup c c.ann L) :
+theorem reference_total_input {c : Ctx} {L : Limits} (hdet : Determinism c)
+    (hR : StepInput c) (hS : Setup c c.ann L) :
     ∃ E : List Entry, TotalLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
       (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
       PlacesInProgram c E ∧ PlaceCostOk c E := by
@@ -96,7 +96,14 @@ theorem reference_total {c : Ctx} {L : Limits} (hdet : Determinism c)
   exact ⟨E, hE, hlen, dimBounded_answer hS hE.1 hE.placedIn,
     numsFit_answer hS hE.1 hE.placedIn, costOkDistinct hS hdet hE.1 hE.placedIn,
     placesInProgram_answer hS hE.1 hE.placedIn,
-    placeCostBound_proof c L hR hS E hE.1 hE.placedIn⟩
+    placeCostBound_of_input hR hS hE.1 hE.placedIn⟩
+
+theorem reference_total {c : Ctx} {L : Limits} (hdet : Determinism c)
+    (hR : c.Representable) (hS : Setup c c.ann L) :
+    ∃ E : List Entry, TotalLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
+      (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
+      PlacesInProgram c E ∧ PlaceCostOk c E :=
+  reference_total_input hdet (.of_representable hR) hS
 
 /-- A value of an answer each entry of which is for a place of the request, or read by a later one,
 is made of instances of defined definitions. -/

@@ -130,7 +130,7 @@ theorem sa_noFrames (o : Occ) (h : NoFrames o) : o.sa = 0 := by
   exact h.2 y hy
 
 /-- An occurrence of a region with no frames has no cells. -/
-theorem cells_noFrames (o : Occ) (h : NoFrames o) : o.cells P A N true = 0 := by
+theorem cells_noFrames [ReadPolicy P] (o : Occ) (h : NoFrames o) : o.cells P A N true = 0 := by
   have hs := sa_noFrames o h
   have hF := h.1
   unfold Occ.cells Occ.rcC Occ.rdC Occ.R Occ.L Occ.keyFrames

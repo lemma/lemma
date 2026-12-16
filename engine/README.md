@@ -87,6 +87,10 @@ For typed inputs, supply a fraction as `InputValue::Fraction(1, 3)`, a percentag
 
 ## Describe inputs and results
 
+Use `plan.analysis()` to inspect the compiled program and its source locations without evaluating a request. Start at `root_member` and use `member` for references within a definition. Keep the instance path and caller arguments when following an application. Two instances can share an expression while receiving different inputs.
+
+For a writable scalar, `plan.static_options(path)` returns literal options when the caller path and choices are fixed. An empty slice means unrestricted choices. A missing result means the path needs further inspection. For choices that depend on data, use `Outcome::options` on an evaluated answer.
+
 Call `plan.input_schema()` to generate a Draft 2020-12 JSON Schema for the selected declaration. The document includes authored branches and direct rule dependencies in `x-lemma-rules`. Its `x-lemma-effective-from` identifies the declaration's start, which can be earlier than the selection instant.
 
 For the annual return above, the input object is `{"local_tax.income":"100"}`. The bound field `federal_tax.income` is absent. Write decimals as strings, amounts as strings such as `"4.50 eur"`, booleans as JSON booleans and lists as arrays. Row fields use paths relative to their row. Recursive lists refer to reusable row definitions in `$defs`. Suggestions appear in `examples` and literal fallbacks in `default`.
@@ -151,7 +155,7 @@ Use `compile_plan` to prepare a plan in the same process. For deployment, use `c
 
 Use `ExecutionPlan::from_bytes(bytes, max_bytes, host)` to load a saved artifact. Set the byte ceiling and the host’s step and row ceilings at the receiving boundary. The artifact records its required limits. A host that cannot admit them rejects the program. For an in-memory artifact use `Artifact::load(host)`.
 
-Loading requires a 64-bit target. The reader checks the format and Core versions, numeric representations, table references, expression and evidence order, occurrence counts and caller mappings. Core checks the resulting program and annotations. A rejection includes the Core report and the relevant source location. The reader builds derived indexes only for the local plan. A saved program includes no request, memo, heap or admission decision.
+Loading supports 32-bit and 64-bit targets. The [end-to-end verification guarantee](verification/VERIFIED.md) currently applies to 64-bit targets. On 32-bit targets, the runtime checks vector sizes at admission and again before evaluation using the supplied input. A plan admitted on a 64-bit host can exceed the limits of a WebAssembly runtime. The reader checks the format and Core versions, numeric representations, table references, expression and evidence order, occurrence counts and caller mappings. Core checks the resulting program and annotations. A rejection includes the Core report and the relevant source location. The reader builds derived indexes only for the local plan. A saved program includes no request, memo, heap or admission decision.
 
 Admission establishes properties of the IR. It cannot certify who supplied the artifact, whether a source map is authentic or whether the compiler preserved the author's intent. Use a trusted distribution channel for programs.
 

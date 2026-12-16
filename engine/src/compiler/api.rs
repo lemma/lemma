@@ -545,6 +545,11 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Inspect the prepared base program for this selection, independent of request data.
+    pub fn analysis(&self) -> super::Analysis<'_> {
+        super::Analysis::new(&self.execution, &self.labels)
+    }
+
     /// The selection instant in UTC, independent of the declaration start.
     pub fn effective(&self) -> chrono::DateTime<chrono::FixedOffset> {
         crate::runtime::date_at(self.execution.sources().selection as i64)

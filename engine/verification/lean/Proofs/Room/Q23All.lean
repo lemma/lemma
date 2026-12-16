@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q23Roots
 
 /-! `plan::room` (`query_room`), `walk_all`: the loop over the definitions. -/
@@ -11,7 +12,7 @@ namespace Lemma.Link.RoomQ
 
 open Room
 
-variable (P : Program) (A : Annotations) (N : Nat) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat)
+variable (P : Program) [policy : ReadPolicy P] (A : Annotations) (N : Nat) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat)
 
 /-! ## The rows of the definitions -/
 
@@ -75,33 +76,33 @@ the definitions with no frames when `skip`) folded, and the row of each definiti
 `rrOne` and the families of the first member of each label (`memG`, `Room.memRF` for
 `Room.rootEnv` and `Program.framesOf`). -/
 theorem walk_all_spec {ra : ir.annotations.Annotations} {reg : Bool} (w : plan.room.Walk)
-    (hin : PlanInputs w.program ra P A) (hw : WalkRep ra P A N reg M e1 mm w)
+    (hin : BudgetInputs w.program ra P A) (hw : WalkRep ra P A N reg M e1 mm w)
     (L R G : Nat → Nat → Cnt) (hlow : TabRep w.low.val L) (hrow : TabRep w.row.val R)
     (harg : ∀ d < P.definitions.length, ∀ l, CntRep (tget w.arg.val d l) (G d l))
     (hrows : w.rows.val = cl N)
     (hproj : ∀ d dd l, ProjOk P (envG L R G d) dd l)
     (frames : Slice U128) (Fr : Nat → Nat)
     (hfr : ∀ p < P.definitions.length, ∃ f, frames.val[p]? = some f ∧ f.val = cl (Fr p))
-    (skip : Bool) (out : plan.room.Folds) (X : FoldsN) (hX : FoldsRep out n X) :
+    (skip : Bool) (out : plan.room.Folds) (X : FoldsN) (hX : FoldsRep P out n X) :
     plan.room.walk_all w frames skip (alloc.vec.Vec.new _) out ⦃ r =>
-      FoldsRep r.2 n (stepL P A N reg n M e1 mm X (occWG P A N reg (envG L R G) skip Fr)) ∧
+      FoldsRep P r.2 n (stepL P A N reg n M e1 mm X (occWG P A N reg (envG L R G) skip Fr)) ∧
       r.1.val.length = P.definitions.length ∧
       (∀ dd l, (skip = false ∨ 0 < Fr dd) →
         (mgetU r.1.val dd l).val = cl (memG P A N (envG L R G) Fr dd l)) ∧
       ∀ dd D, P.definitions[dd]? = some D → RowIn D (trow r.1.val dd) ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hnd : P.definitions.length < nameLimit := hrep.2.2.1.1
   have hdl : w.program.definitions.val.length = P.definitions.length := hin.1.1.length_eq
   let E := envG L R G
   let g : Nat → List Occ := fun d => if skip && Fr d == 0 then [] else occDG P A N reg E d (Fr d)
   unfold plan.room.walk_all
-  step with TableSpec.member_table_spec w.program (Encode.members_room hin.1 hrep) as ⟨members, ht⟩
+  step with TableSpec.member_table_spec w.program hin.2.2.2.2.2.2.members as ⟨members, ht⟩
   unfold plan.room.walk_all_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec (Usize × U128)) × plan.room.Folds × Usize) =>
       P.definitions.length - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ P.definitions.length ∧ q.1.val.length = q.2.2.val ∧
-      FoldsRep q.2.1 n (stepL P A N reg n M e1 mm X ((List.range q.2.2.val).flatMap g)) ∧
+      FoldsRep P q.2.1 n (stepL P A N reg n M e1 mm X ((List.range q.2.2.val).flatMap g)) ∧
       (∀ dd < q.2.2.val, ∀ l, (skip = false ∨ 0 < Fr dd) →
         (mgetU q.1.val dd l).val = cl (memG P A N E Fr dd l)) ∧
       ∀ dd < q.2.2.val, ∀ D, P.definitions[dd]? = some D → RowIn D (trow q.1.val dd))
@@ -132,7 +133,7 @@ theorem walk_all_spec {ra : ir.annotations.Annotations} {reg : Bool} (w : plan.r
               (alloc.vec.Vec (alloc.vec.Vec (Usize × U128)) × plan.room.Folds × Usize)
               (alloc.vec.Vec (alloc.vec.Vec (Usize × U128)) × plan.room.Folds))) ⦃ r => match r with
               | ControlFlow.cont q => (q.2.2.val ≤ P.definitions.length ∧ q.1.val.length = q.2.2.val ∧
-                  FoldsRep q.2.1 n (stepL P A N reg n M e1 mm X ((List.range q.2.2.val).flatMap g)) ∧
+                  FoldsRep P q.2.1 n (stepL P A N reg n M e1 mm X ((List.range q.2.2.val).flatMap g)) ∧
                   (∀ dd < q.2.2.val, ∀ l, (skip = false ∨ 0 < Fr dd) →
                     (mgetU q.1.val dd l).val = cl (memG P A N E Fr dd l)) ∧
                   ∀ dd < q.2.2.val, ∀ D, P.definitions[dd]? = some D → RowIn D (trow q.1.val dd)) ∧
@@ -144,7 +145,7 @@ theorem walk_all_spec {ra : ir.annotations.Annotations} {reg : Bool} (w : plan.r
           rcases hc with h | h
           · simp [h]
           · simp [Nat.pos_iff_ne_zero.mp h]
-        have hin' : PlanInputs w.program w.annotations P A := by rw [hw.ann]; exact hin
+        have hin' : BudgetInputs w.program w.annotations P A := by rw [hw.ann]; exact hin
         step with lroots_of_spec w.program w.annotations P A hin' p p.val D ⟨rfl, by omega⟩ hD
           as ⟨roots, hroots⟩
         apply spec_bind (walk_roots_spec P A N n M e1 mm w hin hw L R G hlow hrow harg hrows hproj

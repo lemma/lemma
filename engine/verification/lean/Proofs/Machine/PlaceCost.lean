@@ -16,9 +16,11 @@ namespace Lemma.Machine
 
 open Lemma.Link Lemma.Ir
 
-theorem placeCostBound_proof : PlaceCostBound := by
-  intro c L hR hS E hE hall e he
-  have hC := hR.1.2.2.1
+theorem placeCostBound_of_input {c : Ctx} {L : Limits} (hR : StepInput c) (hS : Setup c c.ann L)
+    {E : List Entry} (hE : IsAnswer c E)
+    (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) : PlaceCostOk c E := by
+  intro e he
+  have hC := hR.1.2.1
   have hparts : ∀ x, c.prog.HasExpr x → x.parts.length ≤ 2 ^ 28 := hC.2.2.2.2.2.2.2.1
   have hes : ∃ es : List Expr, (∀ x, c.prog.HasExpr x → x ∈ es) ∧ es.length ≤ 2 ^ 28 := by
     obtain ⟨es, h1, -, h3⟩ := hC.2.2.2.2.2.2.2.2
@@ -66,5 +68,8 @@ theorem placeCostBound_proof : PlaceCostBound := by
   have hone : suppliedCost c e.place = 0 ∨ shapeCost e.place = 0 := by
     cases hx : e.place.expr <;> simp [suppliedCost, shapeCost, hx]
   omega
+
+theorem placeCostBound_proof : PlaceCostBound :=
+  fun _ _ hR hS _ hE hall => placeCostBound_of_input (.of_representable hR) hS hE hall
 
 end Lemma.Machine

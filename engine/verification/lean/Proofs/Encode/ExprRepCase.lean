@@ -17,7 +17,7 @@ theorem text_enc {ps : List ℕ} (hn : ∀ p ∈ ps, p < nameLimit) (hc : ps.len
   conv_rhs => rw [← List.map_id ps]
   exact List.map_congr_left fun a ha => uw_val (hn a ha)
 
-theorem rep_case (hpl : Platform64) (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (e : Expr)
+theorem rep_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (e : Expr)
     (hg : Good e) (hn : nodes[i]? = some (enc f e))
     (hp : ∀ p ∈ e.parts, ExprRep nodes (f p).val p) : ExprRep nodes i e := by
   obtain ⟨hnm, ⟨-, hc⟩, hl⟩ := hg
@@ -25,7 +25,7 @@ theorem rep_case (hpl : Platform64) (nodes : List ir.program.Node) (f : Expr →
   | boolean b => exact .boolean hn
   | number q =>
     have hs : NumSized q := hnm
-    exact .number hn (ratOf_spec hpl hs).1 (ratOf_spec hpl hs).2 hs
+    exact .number hn (ratOf_spec hs).1 (ratOf_spec hs).2 hs
   | text ps => exact .text hn (text_enc hnm hc)
   | given l fb =>
     cases fb with

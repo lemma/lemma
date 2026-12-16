@@ -231,8 +231,7 @@ theorem f1_stepAt_prim {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
   have hp : ProgramRep ctx.program c.prog := henv.1.1
   have hroomE := henv.2.2.2.2.2.2.2.1
-  have hroom : heap.cells.val.length + 16 < Usize.max := by unfold HeapRoom at hroomE; omega
-  have h2 : 2 * nameLimit < Usize.max := by unfold HeapRoom at hroomE; unfold nameLimit; omega
+  have hroom : heap.cells.val.length + 16 < Usize.max := by have := hroomE.slack; omega
   cases hex with
   | @prim _ o v es' hn he =>
     obtain ⟨reads, hreads, hrl⟩ := s1_spec_exists (f1_places_of place.frame (alloc.vec.Vec.deref v))
@@ -251,8 +250,8 @@ theorem f1_stepAt_prim {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
     · intro vs xs' hvs hside
       have hvs' := f1_vals_of hvs
       obtain ⟨⟨r, heap'⟩, hr, hg, hrep⟩ := s1_spec_exists
-        (prim_out_spec hp henv.2.1.2.2.2.2 henv.2.1.1 hwf henv.2.2.2.1 (f1_env_small henv) (by omega) h2 hfr o
-          (alloc.vec.Vec.deref vs) xs' hvs' hside.1 (fun v hv => hside.2 _ hv))
+        (prim_out_spec hp henv.2.1.2.2.2.2 henv.2.1.1 hwf henv.2.2.2.1 (f1_env_small henv) (by omega) hfr o
+          (alloc.vec.Vec.deref vs) xs' (dimensionRoom_of_values hroomE hvs') hvs' hside.1 (fun v hv => hside.2 _ hv))
       refine ⟨?_, ?_⟩
       · intro o2 heap2 h2e
         rw [hr] at h2e

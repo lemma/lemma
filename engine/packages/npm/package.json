@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node test.js",
-    "typecheck:fixtures": "tsc --noEmit -p tsconfig.fixtures.json"
+    "typecheck:fixtures": "node fixtures/check.mjs"
   },
   "devDependencies": {
     "typescript": "^7.0.2"

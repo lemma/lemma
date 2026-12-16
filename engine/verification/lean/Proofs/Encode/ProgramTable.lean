@@ -36,11 +36,11 @@ noncomputable def encMeasureDecl : MeasureDecl → ir.program.MeasureDecl
   | .own => .Own
   | .derived fs => .Derived (vecOf (fs.map fun p => (uz p.1, iz p.2)))
 
-theorem exists_program (hpl : Platform64) (P : Program) (hN : P.Named) (hC : P.Counted) :
+theorem exists_program (P : Program) (hN : P.Named) (hC : P.Counted) :
     ∃ rp : ir.program.Program, ProgramRep rp P ∧ WfProgram rp ∧
       rp.exprs.nodes.val.length < nameLimit ∧
       rp.exprs.slots.val.length ≤ max 16 (4 * rp.exprs.nodes.val.length) := by
-  obtain ⟨nodes, f, hlen, hwf, hrep⟩ := exists_exprTable hpl P hN hC
+  obtain ⟨nodes, f, hlen, small, hwf, hrep⟩ := exists_exprTable P hN hC
   obtain ⟨hroot, hmeas, hdefs, -⟩ := hN
   obtain ⟨cdefs, cmeas, cmeasC, cdefsC, -, -, -, -⟩ := hC
   have hle : ∀ {α : Type} (l : List α), l.length < nameLimit → l.length ≤ Usize.max :=
@@ -50,9 +50,9 @@ theorem exists_program (hpl : Platform64) (P : Program) (hN : P.Named) (hC : P.C
     rw [mkVec_val]
     exact hrep e he
   have hsz : nodes.length + 1 < 2 ^ UScalarTy.Usize.numBits := by
-    have h2 : UScalarTy.Usize.numBits = 64 := (hpl : System.Platform.numBits = 64)
-    simp only [nameLimit] at hlen
-    rw [h2]; omega
+    have bits : UScalarTy.Usize.numBits = 32 ∨ UScalarTy.Usize.numBits = 64 :=
+      System.Platform.numBits_eq
+    rcases bits with h | h <;> rw [h] <;> omega
   obtain ⟨s, hsl, hsf⟩ := exists_exprSlots (mkVec nodes (length_le_max hlen))
     (UScalar.ofNatCore (nodes.length + 1) hsz) (by simp)
   refine ⟨⟨⟨mkVec nodes (length_le_max hlen), s⟩, vecOf (P.definitions.map (encDef f)),

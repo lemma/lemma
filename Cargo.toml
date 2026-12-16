@@ -1,7 +1,15 @@
 [workspace]
 resolver = "3"
-members = ["engine", "cli", "engine/verification/extraction", "xtask"]
-exclude = ["engine/packages", "cli/packages"]
+members = [
+    "engine",
+    "cli",
+    "engine/packages/npm",
+    "engine/packages/elixir/native/lemma_hex",
+    "engine/verification/extraction",
+    "engine/verification/wasm",
+    "xtask",
+]
+exclude = ["cli/packages"]
 
 [workspace.package]
 version = "0.12.0"

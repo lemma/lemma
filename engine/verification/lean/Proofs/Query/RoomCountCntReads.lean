@@ -560,7 +560,7 @@ theorem reads_atMost {Φ : Frame} {e : Expr} (hng : ∀ l fb, e ≠ .given l fb)
 
 /-- **`readCnt` with the counts of the planner is at most `Occ.rrOne`**, for every form but
 `given`. -/
-theorem readCnt_le_rrOne (P : Program) (A : Annotations) (N : Nat) (o : Occ)
+theorem readCnt_le_rrOne (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ)
     (hng : ∀ l fb, o.e ≠ .given l fb) :
     readCnt P (o.kidW P A N) (fun k => (o.W.ops.getD k Cnt.zero).el) o.al.length o.e ≤
       o.rrOne P A N := by
@@ -572,7 +572,7 @@ theorem readCnt_le_rrOne (P : Program) (A : Annotations) (N : Nat) (o : Occ)
 
 /-- The ranked operand is pinned when it does not change and its list
 length fits the evidence. Both kinds of entry share this part of the proof. -/
-theorem classified_site (F : FamWorld w A L) (N : Nat)
+theorem classified_site [ReadPolicy w.ctx.prog] (F : FamWorld w A L) (N : Nat)
     {o : Occ} {Φ : Frame} {ops : List (Nat × Nat)} {C : Check}
     (S : Site w A Φ ops o.e o.a C)
     (hng : ∀ l fb, o.e ≠ .given l fb)
@@ -603,7 +603,7 @@ theorem classified_site (F : FamWorld w A L) (N : Nat)
 parts it reads within their counts (`cnt_structC`, abstract), the elements of the list of a binder
 at the position `0` within the count of the operand in the environment, the elements of a list
 operand that does not change within the evidence of the operand (`pinned`, the typing). -/
-theorem reads_le_rrOne (F : FamWorld w A L) (N : Nat)
+theorem reads_le_rrOne [ReadPolicy w.ctx.prog] (F : FamWorld w A L) (N : Nat)
     (hN : ∀ (key : Key) n, w.ctx.req key = some (.rows n) → n ≤ N)
     {o : Occ} {Φ : Frame} {ops : List (Nat × Nat)} {X : Ann} {ga : Prop}
     (S : Site w A Φ ops o.e o.a) (hX : NotAbove o.a X) (hE : EnvOK w A o.W Φ ops X ga)
@@ -746,13 +746,18 @@ theorem given_unsupplied_reads_atMost {Φ : Frame} {l : Nat} {fb : Option Expr}
     cases hfe'
     rfl
 
-theorem rrOne_given (P : Program) (A : Annotations) (N : Nat) (o : Occ) {l : Nat}
+theorem rrOne_given_at (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) {l : Nat}
     {fb : Option Expr} (he : o.e = .given l fb) :
-    o.rrOne P A N = max 1 (supRd P A N o.W.d l) := by
+    o.rrOne P A N = max 1 (readSupply P A N o.W.d l) := by
   obtain ⟨d, W, C, e, a, F, abs, pr⟩ := o
   simp only at he
   subst he
   simp [Occ.rrOne, Occ.rdW, rd0, rd, rd1, Expr.bodyOp?]
+
+theorem rrOne_given (P : Program) (A : Annotations) (N : Nat) (o : Occ) {l : Nat}
+    {fb : Option Expr} (he : o.e = .given l fb) :
+    o.rrOne P A N = max 1 (supRd P A N o.W.d l) :=
+  rrOne_given_at P A N o he
 
 /-- **The reads of a `given` at a site are at most `Occ.rrOne`**: one place (its argument, or its
 fallback) when nothing is supplied for it; what a supplied value reads, at most `supRd`, when a

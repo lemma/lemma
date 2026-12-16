@@ -150,7 +150,7 @@ pub(super) fn counts(program: &Program, occs: &[Vec<Occurrence>]) -> (u128, u128
 }
 
 /// The number of occurrences of a list operator with a body.
-fn bodies(program: &Program, occs: &[Occurrence]) -> usize {
+pub(super) fn bodies(program: &Program, occs: &[Occurrence]) -> usize {
     let mut n = 0;
     let mut i = 0;
     while i < occs.len() {

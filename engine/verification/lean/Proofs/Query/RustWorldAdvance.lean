@@ -375,7 +375,6 @@ for the table `reached`. The place waits and the places asked for by it are fini
 gives both). -/
 theorem advance_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) (E : Demand.Env w A L)
     {wid : Bool} {g gc : Nat → Nat} (hg : Grows g) (hgc : Monotone gc) (hK : KidsSpec nodes g)
-    (h64 : Usize.max = 2 ^ 64 - 1)
     {G : List Key → Prop} {P : List Key → Place → Prop}
     {ρ : Place} {W : eval.query.world.World} {heap : eval.heap.Heap}
     (hC : ComputeSpec nodes W.ctx w A wid gc G P)
@@ -425,7 +424,7 @@ theorem advance_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) (E : De
       have hk1 : (Place.path ρ).length + 1 ≤ load W heap ps + 1 := by omega
       have hcan : (turnF g)^[(Place.path ρ).length + 1] (load W heap ps) ≤
           advM g (load W heap ps) := iterate_le_iterate hF hk1 _
-      step with canonicalize_spec hn hg hK h64 (canonModel_prefix hMH T) hwalk hreq hsite hw hcs h
+      step with canonicalize_spec hn hg hK (canonModel_prefix hMH T) hwalk hreq hsite hw hcs h
         ⟨hHT, List.prefix_refl T⟩ hid (by unfold advB at hroom; omega) (by omega) (by omega) as
         ⟨r, W1, heap1, hpost⟩
       obtain ⟨hext1, hw1, hcs1, hctx1, hkp1, ps1, T1, hps1, ⟨hH1, hpre1⟩, h1, hl1, hT1, hR1, hres⟩ :=

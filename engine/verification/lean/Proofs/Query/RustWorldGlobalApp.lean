@@ -46,7 +46,7 @@ theorem app_lookup {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {w : 
       subst hl
       refine ⟨rfl, ?_⟩
       obtain ⟨D, hD, r, hr, hrl, _⟩ := (Evidence.ofPlan_application hca.shaped hca.nodup _ _ _ _).mp hev
-      exact gvOwner_name hc.repr hD hr hrl
+      exact gvOwner_name hc.repr.2 hD hr hrl
 
 /-- The instances at the application `n` of the instance `I` (`AInstanceAt.app`). -/
 def AppOf (w : World) (I : Instance) (n : Nat) (J : Instance) : Prop :=

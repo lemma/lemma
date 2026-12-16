@@ -299,7 +299,7 @@ theorem rho_out_spec (rows : U128) (N : Nat) (hN : rows.val = cl N) (n : Usize)
   · exact ⟨by simp, by simp, fun i h => by simp at h⟩
 
 /-- `row_depths`: the rows on the key of each definition, at most `N`, by `depthFuel` rounds. -/
-theorem row_depths_spec (hp : Platform64) (ap rw : Slice (alloc.vec.Vec Usize)) (rows : U128)
+theorem row_depths_spec (ap rw : Slice (alloc.vec.Vec Usize)) (rows : U128)
     (N : Nat) (hN : rows.val = N) (hNc : N ≤ planCap) (hlen : rw.val.length = ap.val.length)
     (hfuel : (N + 1) * (ap.val.length + 1) ≤ planCap) :
     plan.room.row_depths ap rw rows ⦃ r =>
@@ -312,14 +312,7 @@ theorem row_depths_spec (hp : Platform64) (ap rw : Slice (alloc.vec.Vec Usize)) 
   step with sat_add_cl rows 1#u128 N 1 hN' h1 as ⟨a, ha⟩
   step as ⟨c, hc⟩
   have hc' : c.val = cl ap.val.length := by
-    have hpl := ap.property
-    have hum : Usize.max < 2 ^ 100 := by rw [pl2_usize_max_64 hp]; omega
-    rw [cl_of_le (by unfold planCap; omega), hc, UScalar.cast_val_eq]
-    rw [hnl]
-    apply Nat.mod_eq_of_lt
-    have : (2 : Nat) ^ UScalarTy.U128.numBits = 2 ^ 128 := by simp [UScalarTy.numBits]
-    rw [this]
-    omega
+    rw [hc, cast_usize_u128, ← hnl, cl_of_le (usize_le_cap _)]
   step with sat_add_cl c 1#u128 ap.val.length 1 hc' h1 as ⟨b, hb⟩
   step with sat_mul_cl a b (N + 1) (ap.val.length + 1) ha hb as ⟨fuel, hfu⟩
   have hfv : fuel.val = (N + 1) * (ap.val.length + 1) := by rw [hfu, cl_of_le hfuel]

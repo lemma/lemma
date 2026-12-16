@@ -71,11 +71,11 @@ def SearchTotal (c : Ctx) (π : Place) (K : List LFrame → TNode Place Outcome 
 
 /-- Factor the memo extension and first missing read argument so a rule can
 supply exactly the typed body it needs at each node, including fixed entries. -/
-theorem nodeOk_of_body {L : LoopEnv} {Lim : Nat} {ctx : eval.context.Ctx}
+theorem nodeOkAt_of_body {L : LoopEnv} {Lim : Nat} {ctx : eval.context.Ctx}
     {place : eval.outcome.Place} {π : Place}
     (hSdef : L.S = stepRes L.c π)
     (hTot : SearchTotal L.c π L.K L.fixedL)
-    (hEnv : ∀ (fs : List LFrame) (heap : eval.heap.Heap) (memo : eval.outcome.Memo), Reach L.K fs →
+    {heap : eval.heap.Heap} (hEnv : ∀ (fs : List LFrame) (memo : eval.outcome.Memo), Reach L.K fs →
       HeapExtends L.heap0 heap → WfHeap L.nodes heap → CellsSmall heap →
       heap.cells.val.length ≤ Lim →
       MemoEntriesRep L.nodes heap memo (nodeEntries L.fixedL fs) →
@@ -85,9 +85,9 @@ theorem nodeOk_of_body {L : LoopEnv} {Lim : Nat} {ctx : eval.context.Ctx}
     (hCost : ∀ fs rs o, Reach L.K fs → L.S (nodeEntries L.fixedL fs) = .done rs o →
       16 + 4 * max rs.dedup.length o.listLen + suppliedCost L.c π + shapeCost π ≤ L.Cost)
     (hCostN : 16 + suppliedCost L.c π + shapeCost π ≤ L.Cost) :
-    NodeOk L ctx place Lim := by
-  intro fs heap memo hre hx0 hw hcs hcl hME hnd
-  obtain ⟨hsound, hcomp⟩ := hEnv fs heap memo hre hx0 hw hcs hcl hME hnd
+    NodeOkAt L ctx place Lim heap := by
+  intro fs memo hre hx0 hw hcs hcl hME hnd
+  obtain ⟨hsound, hcomp⟩ := hEnv fs memo hre hx0 hw hcs hcl hME hnd
   set es := nodeEntries L.fixedL fs with hes
   have hex : ∃ x : Memo × List Place × Outcome, ExtOf es x.1 ∧ Step L.c x.1 π x.2.1 x.2.2 ∧
       x.2.2.DimBounded := by
@@ -135,9 +135,55 @@ theorem nodeOk_of_body {L : LoopEnv} {Lim : Nat} {ctx : eval.context.Ctx}
     refine ⟨.Need q' k, heap', hst, hxt, hwf, hcs', grow_of_len hxt (by have := hneed.2; omega),
       ⟨q, hq', hSes, hnone⟩⟩
 
+theorem nodeOk_of_body {L : LoopEnv} {Lim : Nat} {ctx : eval.context.Ctx}
+    {place : eval.outcome.Place} {π : Place}
+    (hSdef : L.S = stepRes L.c π)
+    (hTot : SearchTotal L.c π L.K L.fixedL)
+    (hEnv : ∀ (fs : List LFrame) (heap : eval.heap.Heap) (memo : eval.outcome.Memo), Reach L.K fs →
+      HeapExtends L.heap0 heap → WfHeap L.nodes heap → CellsSmall heap →
+      heap.cells.val.length ≤ Lim →
+      MemoEntriesRep L.nodes heap memo (nodeEntries L.fixedL fs) →
+      ((nodeEntries L.fixedL fs).map (·.place)).Nodup →
+      Lists.StepBody L.nodes L.c (nodeEntries L.fixedL fs) π
+        (eval.steps.step ctx heap memo place 0#usize) heap)
+    (hCost : ∀ fs rs o, Reach L.K fs → L.S (nodeEntries L.fixedL fs) = .done rs o →
+      16 + 4 * max rs.dedup.length o.listLen + suppliedCost L.c π + shapeCost π ≤ L.Cost)
+    (hCostN : 16 + suppliedCost L.c π + shapeCost π ≤ L.Cost) :
+    NodeOk L ctx place Lim :=
+  fun fs heap => nodeOkAt_of_body hSdef hTot
+    (fun frames => hEnv frames heap) hCost hCostN fs
+
 /-- **`NodeOk` from `StepAt`**: with `S = stepRes c π`, a step at every node (`SearchTotal`), the
 environment and side of the rule at the nodes (`hEnv`, discharged by `witnesses_stepReady`), and a
 bound `Cost` on the cells the rule adds over what `S` says. -/
+theorem nodeOkAt_of_stepAt {fam : Expr → Prop} (hS : StepAt fam) {L : LoopEnv} {Lim : Nat}
+    {ctx : eval.context.Ctx} {LL : Limits} {place : eval.outcome.Place} {π : Place}
+    (hnodes : ctx.program.exprs.nodes.val = L.nodes) (hSdef : L.S = stepRes L.c π)
+    (hp : PlaceRep L.nodes L.heap0 place π) (hfam : fam π.expr)
+    (hfits : ∀ q, π.expr = .number q → Fits q)
+    (hx : L.c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u)
+    (hTot : SearchTotal L.c π L.K L.fixedL)
+    {heap : eval.heap.Heap} (hEnv : ∀ (fs : List LFrame) (memo : eval.outcome.Memo), Reach L.K fs →
+      HeapExtends L.heap0 heap → WfHeap L.nodes heap → CellsSmall heap →
+      heap.cells.val.length ≤ Lim →
+      MemoEntriesRep L.nodes heap memo (nodeEntries L.fixedL fs) →
+      ((nodeEntries L.fixedL fs).map (·.place)).Nodup →
+      StepEnv ctx heap L.c LL memo (nodeEntries L.fixedL fs) ∧
+        StepSide L.c (Memo.ofEntries (nodeEntries L.fixedL fs)) π)
+    (hCost : ∀ fs rs o, Reach L.K fs → L.S (nodeEntries L.fixedL fs) = .done rs o →
+      16 + 4 * max rs.dedup.length o.listLen + suppliedCost L.c π + shapeCost π ≤ L.Cost)
+    (hCostN : 16 + suppliedCost L.c π + shapeCost π ≤ L.Cost) :
+    NodeOkAt L ctx place Lim heap := by
+  refine nodeOkAt_of_body hSdef hTot ?_ hCost hCostN
+  intro fs memo hre hx0 hw hcs hcl hME hnd
+  obtain ⟨hE, hSide⟩ := hEnv fs memo hre hx0 hw hcs hcl hME hnd
+  have hp' : PlaceRep ctx.program.exprs.nodes.val heap place π := by
+    rw [hnodes]; exact Lists.placeMono hx0 hp
+  obtain ⟨hsound, hcomp⟩ := hS ctx heap L.c LL memo (nodeEntries L.fixedL fs) place π hE hp' hfam
+    hfits hx hSide
+  rw [← hnodes]
+  exact ⟨hsound, hcomp⟩
+
 theorem nodeOk_of_stepAt {fam : Expr → Prop} (hS : StepAt fam) {L : LoopEnv} {Lim : Nat}
     {ctx : eval.context.Ctx} {LL : Limits} {place : eval.outcome.Place} {π : Place}
     (hnodes : ctx.program.exprs.nodes.val = L.nodes) (hSdef : L.S = stepRes L.c π)
@@ -155,16 +201,9 @@ theorem nodeOk_of_stepAt {fam : Expr → Prop} (hS : StepAt fam) {L : LoopEnv} {
     (hCost : ∀ fs rs o, Reach L.K fs → L.S (nodeEntries L.fixedL fs) = .done rs o →
       16 + 4 * max rs.dedup.length o.listLen + suppliedCost L.c π + shapeCost π ≤ L.Cost)
     (hCostN : 16 + suppliedCost L.c π + shapeCost π ≤ L.Cost) :
-    NodeOk L ctx place Lim := by
-  refine nodeOk_of_body hSdef hTot ?_ hCost hCostN
-  intro fs heap memo hre hx0 hw hcs hcl hME hnd
-  obtain ⟨hE, hSide⟩ := hEnv fs heap memo hre hx0 hw hcs hcl hME hnd
-  have hp' : PlaceRep ctx.program.exprs.nodes.val heap place π := by
-    rw [hnodes]; exact Lists.placeMono hx0 hp
-  obtain ⟨hsound, hcomp⟩ := hS ctx heap L.c LL memo (nodeEntries L.fixedL fs) place π hE hp' hfam
-    hfits hx hSide
-  rw [← hnodes]
-  exact ⟨hsound, hcomp⟩
+    NodeOk L ctx place Lim :=
+  fun fs heap => nodeOkAt_of_stepAt (LL := LL) hS hnodes hSdef hp hfam hfits hx hTot
+    (fun frames => hEnv frames heap) hCost hCostN fs
 
 /-- `suppliedCost` is `0` away from a `given`. -/
 theorem suppliedCost_of_not_given {c : Ctx} {π : Place} (h : ∀ l fb, π.expr ≠ .given l fb) :
@@ -248,7 +287,7 @@ as `nodeOk_of_stepAt`, but the cost `Cost` has no `suppliedCost`. At a `given` t
 are those of `StepRefinesGrow.given` (`7` besides its objects), and the objects of the `given` at
 the memo of every node are in the objects `Ob` of the loop; away from a `given` the cells are
 those of `StepAt`, where `suppliedCost` is `0`. -/
-theorem nodeOk_of_stepGrow {fam : Expr → Prop} (hS : StepAt fam) (hGG : StepRefinesGrow.given) (hProj : StepRefinesGrow.project)
+theorem nodeOkAt_of_stepGrow {fam : Expr → Prop} (hS : StepAt fam) (hGG : StepRefinesGrow.given) (hProj : StepRefinesGrow.project)
     (hNB : StepRefinesGrow.nameBinder)
     {L : LoopEnv} {Lim : Nat}
     {ctx : eval.context.Ctx} {LL : Limits} {place : eval.outcome.Place} {π : Place}
@@ -257,7 +296,7 @@ theorem nodeOk_of_stepGrow {fam : Expr → Prop} (hS : StepAt fam) (hGG : StepRe
     (hfits : ∀ q, π.expr = .number q → Fits q)
     (hx : L.c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u)
     (hTot : SearchTotal L.c π L.K L.fixedL)
-    (hEnv : ∀ (fs : List LFrame) (heap : eval.heap.Heap) (memo : eval.outcome.Memo), Reach L.K fs →
+    {heap : eval.heap.Heap} (hEnv : ∀ (fs : List LFrame) (memo : eval.outcome.Memo), Reach L.K fs →
       HeapExtends L.heap0 heap → WfHeap L.nodes heap → CellsSmall heap →
       heap.cells.val.length ≤ Lim →
       MemoEntriesRep L.nodes heap memo (nodeEntries L.fixedL fs) →
@@ -270,9 +309,9 @@ theorem nodeOk_of_stepGrow {fam : Expr → Prop} (hS : StepAt fam) (hGG : StepRe
     (hCostN : NeedCost π L.Cost)
     (hOb : ∀ fs, Reach L.K fs →
       ∀ x ∈ GrowObjs.given L.c (Memo.ofEntries (nodeEntries L.fixedL fs)) π, x ∈ L.Ob) :
-    NodeOk L ctx place Lim := by
-  intro fs heap memo hre hx0 hw hcs hcl hME hnd
-  obtain ⟨hE, hSide⟩ := hEnv fs heap memo hre hx0 hw hcs hcl hME hnd
+    NodeOkAt L ctx place Lim heap := by
+  intro fs memo hre hx0 hw hcs hcl hME hnd
+  obtain ⟨hE, hSide⟩ := hEnv fs memo hre hx0 hw hcs hcl hME hnd
   have hp' : PlaceRep ctx.program.exprs.nodes.val heap place π := by
     rw [hnodes]; exact Lists.placeMono hx0 hp
   obtain ⟨hsound, hcomp⟩ := hS ctx heap L.c LL memo (nodeEntries L.fixedL fs) place π hE hp' hfam
@@ -340,6 +379,32 @@ theorem nodeOk_of_stepGrow {fam : Expr → Prop} (hS : StepAt fam) (hGG : StepRe
     refine ⟨.Need q' k, heap', hst, hxt, hnodes ▸ hwf, hcs',
       hcell (16 + shapeCost π) _ heap' hst hxt (by have := hneed.2; omega) hCostN.1,
       ⟨q, hnodes ▸ hq', hSes, hnone⟩⟩
+
+theorem nodeOk_of_stepGrow {fam : Expr → Prop} (hS : StepAt fam) (hGG : StepRefinesGrow.given) (hProj : StepRefinesGrow.project)
+    (hNB : StepRefinesGrow.nameBinder)
+    {L : LoopEnv} {Lim : Nat}
+    {ctx : eval.context.Ctx} {LL : Limits} {place : eval.outcome.Place} {π : Place}
+    (hnodes : ctx.program.exprs.nodes.val = L.nodes) (hSdef : L.S = stepRes L.c π)
+    (hp : PlaceRep L.nodes L.heap0 place π) (hfam : fam π.expr)
+    (hfits : ∀ q, π.expr = .number q → Fits q)
+    (hx : L.c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u)
+    (hTot : SearchTotal L.c π L.K L.fixedL)
+    (hEnv : ∀ (fs : List LFrame) (heap : eval.heap.Heap) (memo : eval.outcome.Memo), Reach L.K fs →
+      HeapExtends L.heap0 heap → WfHeap L.nodes heap → CellsSmall heap →
+      heap.cells.val.length ≤ Lim →
+      MemoEntriesRep L.nodes heap memo (nodeEntries L.fixedL fs) →
+      ((nodeEntries L.fixedL fs).map (·.place)).Nodup →
+      StepEnv ctx heap L.c LL memo (nodeEntries L.fixedL fs) ∧
+        StepSide L.c (Memo.ofEntries (nodeEntries L.fixedL fs)) π)
+    (hCost : (∀ l fb, π.expr ≠ .given l fb) → ∀ fs rs o, Reach L.K fs →
+      L.S (nodeEntries L.fixedL fs) = .done rs o →
+      searchStepCost π (16 + 4 * max rs.dedup.length o.listLen + shapeCost π) ≤ L.Cost)
+    (hCostN : NeedCost π L.Cost)
+    (hOb : ∀ fs, Reach L.K fs →
+      ∀ x ∈ GrowObjs.given L.c (Memo.ofEntries (nodeEntries L.fixedL fs)) π, x ∈ L.Ob) :
+    NodeOk L ctx place Lim :=
+  fun fs heap => nodeOkAt_of_stepGrow (LL := LL) hS hGG hProj hNB hnodes hSdef hp hfam hfits hx hTot
+    (fun frames => hEnv frames heap) hCost hCostN hOb fs
 
 /-- **The reads of a done leaf of `stepRes` are places of the memo of its node**: `stepRes` is done
 only when the memo has every place the step reads (`firstMissing`), and the memo of a node has the

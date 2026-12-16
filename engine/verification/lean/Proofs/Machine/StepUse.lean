@@ -44,12 +44,12 @@ theorem stepAny (hS : StepRefines) : StepAt (fun _ => True) := by
 
 /-- The context of the rule of a place is kept when the heap grows and the memo gets entries, with
 the room of the new heap. -/
-theorem stepEnv_extend {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c : Ctx}
+theorem stepEnv_extend {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c : Ctx} [RunLayout c]
     {L : Limits} {memo memo' : eval.outcome.Memo} {es es' : List Entry}
     (h : AnswerEnv ctx heap c L memo es) (hext : HeapExtends heap heap')
     (hw : WfHeap ctx.program.exprs.nodes.val heap')
     (hm : MemoRep c ctx.program.exprs.nodes.val heap' memo' es') (ha : IsAnswer c es')
-    (hr : HeapRoom heap') (hs : CellsSmall heap') (hd : Lemma.Bytes.MemoDoubled memo') :
+    (hr : RunLayout.room c heap') (hs : CellsSmall heap') (hd : Lemma.Bytes.MemoDoubled memo') :
     AnswerEnv ctx heap' c L memo' es' :=
   ⟨ctxRep_mono hext h.2.1 h.1, wfCtx_mono hext hw h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, hm, ha,
     hr, hs, hd⟩

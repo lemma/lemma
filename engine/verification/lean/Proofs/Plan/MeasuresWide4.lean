@@ -45,7 +45,7 @@ def axpy_stage2 (e : Slice (Usize × plan.measures.Wide)) (k : plan.measures.Wid
     ok (j2, sum2)
   else ok (j, sum)
 
-theorem axpy_stage1_spec (hp : Lemma.Ir.Platform64) (d : Slice (Usize × plan.measures.Wide))
+theorem axpy_stage1_spec (d : Slice (Usize × plan.measures.Wide))
     (i : Usize) (fd : Bool) (n : math.naturals.Natural) (hn : Natural.Wf n)
     (hnv : Natural.value n = 0) (Bd : Nat) (hsd : Small Bd)
     (hfd : fd = true → i.val < d.val.length)
@@ -64,7 +64,7 @@ theorem axpy_stage1_spec (hp : Lemma.Ir.Platform64) (d : Slice (Usize × plan.me
     obtain ⟨hw, hwb⟩ := hd _ hmem
     have hsw : Small (Natural.value w.magnitude) := by
       rw [← wint_natAbs]; exact small_le hsd hwb
-    step with wide_add_spec hp { negative := false, magnitude := n } w hn hw
+    step with wide_add_spec { negative := false, magnitude := n } w hn hw
       (by simp only; rw [hnv]; exact small_le hsd (Nat.zero_le _)) hsw as ⟨s, hs1, hs2, hs3⟩
     step as ⟨i5, hi5⟩
     have hwd : wd d.val i.val = wint w := by
@@ -83,7 +83,7 @@ theorem axpy_stage1_spec (hp : Lemma.Ir.Platform64) (d : Slice (Usize × plan.me
     simp only [hf', Bool.false_eq_true, ite_false, spec_ok]
     refine ⟨by simp, hn, by simp [hz], by simp [hz]⟩
 
-theorem axpy_stage2_spec (hp : Lemma.Ir.Platform64) (e : Slice (Usize × plan.measures.Wide))
+theorem axpy_stage2_spec (e : Slice (Usize × plan.measures.Wide))
     (k : plan.measures.Wide) (j : Usize) (fe : Bool) (sum : plan.measures.Wide)
     (hk : Natural.Wf k.magnitude) (K Be Bd : Nat) (hK : (wint k).natAbs ≤ K) (hsk : Small K)
     (hse : Small Be) (hs : Small (Bd + K * Be))
@@ -106,14 +106,14 @@ theorem axpy_stage2_spec (hp : Lemma.Ir.Platform64) (e : Slice (Usize × plan.me
       rw [← wint_natAbs]; exact small_le hse hwb
     have hsk' : Small (Natural.value k.magnitude) := by
       rw [← wint_natAbs]; exact small_le hsk hK
-    step with wide_mul_spec hp k w hk hw hsk' hsw as ⟨w1, hw1, hw2, hw3⟩
+    step with wide_mul_spec k w hk hw hsk' hsw as ⟨w1, hw1, hw2, hw3⟩
     have hb1 : (wint w1).natAbs ≤ K * Be := by
       rw [hw3]; exact Nat.mul_le_mul hK hwb
     have hs1 : Small (Natural.value sum.magnitude) := by
       rw [← wint_natAbs]; exact small_le hs (by omega)
     have hs2 : Small (Natural.value w1.magnitude) := by
       rw [← wint_natAbs]; exact small_le hs (by omega)
-    step with wide_add_spec hp sum w1 hsum hw1 hs1 hs2 as ⟨s, hs3, hs4, hs5⟩
+    step with wide_add_spec sum w1 hsum hw1 hs1 hs2 as ⟨s, hs3, hs4, hs5⟩
     step as ⟨j2, hj2⟩
     have hwd : wd e.val j.val = wint w := by
       rw [wd_of_lt hj]

@@ -77,11 +77,11 @@ theorem appParts_le (x : Expr) (depth : Nat) : appParts x depth ≤ 1 + depth :=
 
 def pathShare (o : Occ) : Nat := o.F * appParts o.e o.W.ops.length
 
-noncomputable def runShare (P : Program) (A : Annotations) (N : Nat) (o : Occ) : Nat :=
+noncomputable def runShare (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) : Nat :=
   o.runs P A N * (o.cells P A N false - pathShare o)
 
 /-- Restore the reserved cells just once, independently of retries. -/
-theorem shares_le (P : Program) (A : Annotations) (N : Nat) (os : List Occ) :
+theorem shares_le (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (os : List Occ) :
     (os.map (runShare P A N)).sum + (os.map pathShare).sum ≤
       (os.map fun o => o.runs P A N * o.cells P A N false).sum := by
   induction os with
@@ -102,7 +102,7 @@ theorem shares_le (P : Program) (A : Annotations) (N : Nat) (os : List Occ) :
 
 /-- At every frame, the two variable lengths use the totals memo at the
 lifted frame. The extra unit in each is the planner's per-frame allowance. -/
-noncomputable def frameCells (P : Program) (A : Annotations) (N : Nat) (Mt : Memo)
+noncomputable def frameCells (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (Mt : Memo)
     (o : Occ) (Φ : Frame) : Nat :=
   let extra := rd1 P o.e * (operandLength Mt o.e Φ + 1)
   Λ P A N true o.C o.e o.a * (s0 o.W o.e + 4 * (rc P A N true o.C o.e o.a + extra) +
@@ -111,15 +111,15 @@ noncomputable def frameCells (P : Program) (A : Annotations) (N : Nat) (Mt : Mem
     (16 + o.W.ops.length - appParts o.e o.W.ops.length) + cKey P (o.kidW P A N) o.e
 
 /-- A frame with a zero binder also has the abstract search and read terms. -/
-noncomputable def abstractCells (P : Program) (A : Annotations) (N : Nat) (o : Occ) : Nat :=
+noncomputable def abstractCells (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) : Nat :=
   Λ P A N false o.W o.e o.a * (s0 o.W o.e + 4 * o.rcW P A N + 4 * len o.a) +
     3 * (5 + o.W.ops.length) * o.rdW P A N
 
-noncomputable def siteCells (P : Program) (A : Annotations) (N : Nat) (Mt : Memo)
+noncomputable def siteCells (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (Mt : Memo)
     (o : Occ) (original lifted : Frame) : Nat :=
   frameCells P A N Mt o lifted + if Concrete original then 0 else abstractCells P A N o
 
-theorem frameCells_sum (P : Program) (A : Annotations) (N : Nat) (Mt : Memo)
+theorem frameCells_sum (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (Mt : Memo)
     (o : Occ) (S : Finset Frame) (frames : S.card ≤ o.F)
     (marked : (S.filter HasFirst).card ≤ o.sa)
     (result : ∑ Φ ∈ S, lenOf (Mt ⟨Φ,o.e⟩) ≤ o.a.total)
@@ -156,7 +156,7 @@ theorem frameCells_sum (P : Program) (A : Annotations) (N : Nat) (Mt : Memo)
 /-- A family contributes at most one original place at each lifted frame.
 Only an original zero needs the marked-frame term. Multiplying both sides
 by the family count avoids rounding the per-site share of Cm. -/
-theorem ordinary_family_le {c : Ctx} {A : Annotations} {L : Limits}
+theorem ordinary_family_le {c : Ctx} [ReadPolicy c.prog] {A : Annotations} {L : Limits}
     (hS : Setup c A L) (w : World) (M Mt : Memo) (I : Nat → Finset Instance)
     (lf : Place → Place) (s : Finset Place) (families : Nat) (Dr : Place → Nat)
     (inj : Set.InjOn lf (↑s : Set Place))

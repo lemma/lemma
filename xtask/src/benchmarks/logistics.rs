@@ -153,13 +153,13 @@ fn compose_report(
     out.push_str("## Methodology\n\n");
     out.push_str(
         "- Embedded ladder: `cargo bench -p lemma-engine --bench logistics` (embedded table). \
-         One `load`, then 1 warmup + 10 measured eval (`shipment inputs` + `Engine::evaluate` → \
+         One `load` and `plan`, then 1 warmup + 10 measured eval (`shipment inputs` + `Plan::evaluate` → \
          `cheapest`; catalog already in the plan). Loaded heap is `stats_alloc` net bytes \
          retained by the loaded engine.\n",
     );
     out.push_str(
         "- External catalog: same bench (external table) with empty keyed lists in source and \
-         catalog rows held as JSON. Timed eval = `parse_evaluate_data_object` + `Engine::evaluate` \
+         catalog rows held as JSON. Timed eval = `catalog_inputs` + `Plan::evaluate` \
          (1 warmup + 10 measured); that includes JSON parse, unlike embedded eval. Load measures \
          the skeleton only. Each rung must match embedded `rate_shop.cheapest`.\n\n",
     );

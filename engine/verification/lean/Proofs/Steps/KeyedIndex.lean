@@ -938,14 +938,6 @@ theorem kd_placesOk_span {rl : List (Instance × List Value)} {K : List Nat}
       · exact hpx
     · exact H.lt q hq
 
-theorem kd_room_of_sq2 {n : Nat} (hsq : n * n ≤ Usize.max) : n + 2 ≤ Usize.max := by
-  have h4 : 4 ≤ Usize.max := by scalar_tac
-  rcases Nat.lt_or_ge n 3 with h | h
-  · omega
-  · have : n * 3 ≤ n * n := Nat.mul_le_mul_left n h
-    omega
-
-
 /-! ## The first loop of `keyed_index` -/
 
 /-- The index after the rows below `i`: the groups of the kept rows below `i` (`KdIdxInv`), the

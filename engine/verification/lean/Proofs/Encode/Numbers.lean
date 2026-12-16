@@ -156,14 +156,25 @@ theorem usize_max_of_platform (h : Platform64) : 2 ^ 33 ≤ Usize.max := by
   rw [hn]
   norm_num
 
-/-- A number that is data (`NumSized`) has a well formed representation, on a platform of 64 bits. -/
-theorem exists_rational_sized {q : ℚ} (hp : Platform64) (h : NumSized q) :
+theorem usize_max_word : Usize.max = wordLimit - 1 := by
+  rw [Usize.max_def]
+  simp [Usize.numBits, UScalarTy.numBits, wordLimit]
+
+theorem usize_max_64 (hp : Platform64) : Usize.max = 2 ^ 64 - 1 := by
+  rw [usize_max_word, wordLimit, (hp : System.Platform.numBits = 64)]
+
+theorem numBitLimit_native (hp : Platform64) : numBitLimit = 32 * nameLimit := by
+  rw [numBitLimit, wordLimit, (hp : System.Platform.numBits = 64)]
+  norm_num [nameLimit]
+
+/-- The largest possible numerator and denominator each fit their target vector. -/
+theorem exists_rational_sized {q : ℚ} (h : NumSized q) :
     ∃ r : math.rationals.Rational, Rational.Wf r ∧ Rational.toQ r = q := by
-  have hu := usize_max_of_platform hp
-  refine exists_rational_wf (k := nameLimit) ?_ ?_ ?_
-  · simp only [nameLimit]; omega
-  · have := h.1; simp only [nameLimit] at this ⊢; omega
-  · have := h.2; simp only [nameLimit] at this ⊢; omega
+  obtain ⟨hn, hd⟩ := h
+  have bound : numBitLimit ≤ 32 * Usize.max + 1 := by
+    rw [usize_max_word]
+    exact min_le_right _ _
+  exact exists_rational_wf (k := Usize.max) le_rfl (by omega) (by omega)
 
 open Classical in
 /-- A number of the program or of a request, as a number of the Rust: well formed, when it is data. -/
@@ -171,11 +182,11 @@ noncomputable def ratOf (q : ℚ) : math.rationals.Rational :=
   if h : ∃ r : math.rationals.Rational, Rational.Wf r ∧ Rational.toQ r = q then h.choose
   else .Large ⟨false, ⟨alloc.vec.Vec.from [] (by simp)⟩, ⟨alloc.vec.Vec.from [] (by simp)⟩⟩
 
-theorem ratOf_spec {q : ℚ} (hp : Platform64) (h : NumSized q) :
+theorem ratOf_spec {q : ℚ} (h : NumSized q) :
     Rational.Wf (ratOf q) ∧ Rational.toQ (ratOf q) = q := by
   unfold ratOf
-  simp only [exists_rational_sized hp h, _root_.dite_true]
-  exact (exists_rational_sized hp h).choose_spec
+  simp only [exists_rational_sized h, _root_.dite_true]
+  exact (exists_rational_sized h).choose_spec
 
 /-- Every number that fits has a valid representation. -/
 theorem exists_rational {q : ℚ} (hq : Fits q) :

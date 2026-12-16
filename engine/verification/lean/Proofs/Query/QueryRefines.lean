@@ -6,7 +6,7 @@ public import Proofs.Machine.Eval
 public import Proofs.Query.RoomLedgerEntryReads
 public import Proofs.Query.RoomLedgerChooseSite
 public import Proofs.Query.RoomCountRenOwn
-public import Proofs.Query.RoomLedgerEntryMustOrigins
+public import Proofs.Query.RoomLedgerRequestPlaces
 public import Proofs.Query.RoomCountCntMustSplitComputed
 public import Proofs.Query.RoomCountCntMustSplitReceiver
 public import Proofs.Query.QueryAStepOther
@@ -159,56 +159,12 @@ structure QLedgerM (c : Ctx) (L : Limits)
         (QueryAStep.keyedCost (c.accepting c.ann L)) π
 
 open RoomCount in
-theorem queryRecordCounts {A : Annotations} {records : Place → ARec → Prop} (hS : Setup c A L)
-    (hr : c.RequestRepresentable) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
-    {T : List Key} (run : QRun c A L e T)
-    (charge : ∀ τ a, records τ a → ChargeableRecord (c.widening A L) A τ a) :
-    let w := c.widening A L
-    PlaceCounts .query w (firstMet w T) e.place records c.prog A L.rows := by
-  let w := c.widening A L
-  have choice := (run_query hS hT he run).2.1
-  have rep : ∀ τ a, records τ a → ARec.Rep w τ a := fun _ _ h => (charge _ _ h).1
-  refine ⟨canon_widening_exact hS hT he choice rep,
-    widening_sup_of_size_origin hS hr hT he choice rep (fun _ _ h => (charge _ _ h).2), ?_⟩
-  apply (widening_source_budget hS hT he run rep).joint (widening_paid_outputs hS hT he choice rep)
-    (QueryDepthW.Family.famW_widening hS) (env_widening hS) rfl hS.intake.2.2 rep
-  · intro τ a ens selected
-    exact (charge _ _ selected).2
-      (ids_cw_widening hS hT he choice rep (ids_of_ens ens)).1
-  · intro τ id nc
-    obtain ⟨good, frame⟩ := ids_cw_widening hS hT he choice rep id
-    exact ⟨good, CntS.legitA_of_cw frame⟩
-
-open RoomCount in
 theorem queryEntryCounts {ctx : eval.context.Ctx} (hS : Setup c c.ann L)
     (hr : c.RequestRepresentable) (hT : TotalLaw c (c.prog.bound c.ann L.rows) es) (he : e ∈ es)
     {T : List Key} (run : QRun c c.ann L e T) :
     let w := c.widening c.ann L
     PlaceCounts .query w (firstMet w T) e.place (EntryFinRec ctx c c.ann L e) c.prog c.ann L.rows :=
   queryRecordCounts hS hr hT he run (fun _ _ h => EntryRunRec.chargeable h (env_widening hS))
-
-open RoomCount in
-theorem mustRecordCounts {records : Place → ARec → Prop} (hS : Setup c c.ann L)
-    (hT : TotalLaw c (c.prog.bound c.ann L.rows) es) (he : e ∈ es)
-    {T : List Key} (run : MRun c c.ann L e T)
-    (charge : ∀ τ a, records τ a → ChargeableRecord (c.accepting c.ann L) c.ann τ a) :
-    let w := c.accepting c.ann L
-    PlaceCounts .must w (firstMet w T) e.place records
-      c.prog c.ann L.rows := by
-  let w := c.accepting c.ann L
-  have choice := (run_must hS hT he run).2.1
-  have rep : ∀ τ a, records τ a → ARec.Rep w τ a := fun _ _ h => (charge _ _ h).1
-  refine ⟨canon_accepting_exact hS hT he choice rep,
-    (accepting_sup_zero c c.ann L e _ records).le (Nat.zero_le _), ?_⟩
-  apply (must_source_budget hS hT he run rep).joint (must_paid_outputs hS hT he choice rep)
-    (QueryDepthW.Family.famW_accepting hS) (env_accepting hS) rfl
-    (accepting_request_rows c c.ann L) rep
-  · intro τ a ens selected
-    exact (charge _ _ selected).2
-      (ids_cwm_accepting hS hT he choice rep (ids_of_ens ens)).1
-  · intro τ id nc
-    obtain ⟨good, frame⟩ := ids_cwm_accepting hS hT he choice rep id
-    exact ⟨good, noncanonical_must_site frame nc⟩
 
 open RoomCount in
 theorem mustEntryCounts {ctx : eval.context.Ctx} (hS : Setup c c.ann L)
@@ -317,7 +273,8 @@ theorem queryWithBytes (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Dete
   have stat := entry_static E (key_static E (fold_static E
     (list_static (QueryDepthW.Family.famW_widening hS) (immediate_static E.hyp (nameBinder_static E.hyp (given_static E.hyp (project_static E.hyp
       (pair_static (QueryDepthW.Family.famW_widening hS) (unit_static E.hyp hQ.stat)))))))))
-  let ks := (entry_request_keys hS hc.2.2).choose
+  have budget : c.RequestCostWithin Room.reqCap := hc.2.2.2.2.2.2.2.1
+  let ks := (entry_request_keys hS budget).choose
   let places : Finset Place := routeSites hS hT he
   have counts := fun t (r : QRun c c.ann L e t) => queryRecordCounts hS hc.2.2 hT he r (fun _ _ h => h)
   have units := unitBudget_query hS hc.2.2
@@ -332,7 +289,7 @@ theorem queryWithBytes (hSR : StepRefines) (hC : StepCursor) (hdet : ∀ c, Dete
       (walkXr (c.widening c.ann L) c.ann c.req L.rows) (walkCI (c.widening c.ann L)) rootPb :=
     {s.univRun places E hS.intake.2.2 ks units .query with}
   have hB := qBounds_holds hS hT he hc
-  obtain ⟨hks, hobj⟩ := (entry_request_keys hS hc.2.2).choose_spec
+  obtain ⟨hks, hobj⟩ := (entry_request_keys hS budget).choose_spec
   have hok := s.ledgerOk places E hS.intake.2.2 ks units
     (RoomCount.total_heap_le_H0 (c := c) hSR hC hdet hr hw hi hc hδ hS htot) hS.planned.hroom
     (Lemma.Machine.usizeMax_of hc) (query_runs_le hS hT he hCq) met region counts (hobj _ _)

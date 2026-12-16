@@ -43,7 +43,7 @@ theorem unit_node (E : AStepEnv w A LL ctx heap depths limit rr gs R)
   have node : NodeOk L ctx p Lim :=
     nodeOk_searchG (LL := LL) stepAtAll StepRefinesGrow.given_proof stepGrow_project
       stepGrow_nameBinder E.H E.hann (L := L) (ctx := ctx) rfl rfl rfl rfl hp trivial
-      stat.hfits stat.hx total E.hC E.hWf E.hR E.hδ margin E.hA E.hg good step side
+      stat.hfits stat.hx total E.hC E.hWf (.of_representable E.hR) E.hδ (.of_wide margin) E.hA E.hg good step side
       (stat.hCost R gs E.hA dem) stat.hCostN (by
         intro fs hr x hx
         rw [show L.c = w.ctx from rfl,forms.2.2] at hx
@@ -51,7 +51,7 @@ theorem unit_node (E : AStepEnv w A LL ctx heap depths limit rr gs R)
   intro fs h m hr ext wf cs len memo nd
   obtain ⟨st,h',eq,hx,hw,hcs,_,answer⟩ := node fs h m hr ext wf cs len memo nd
   obtain ⟨ready,valid⟩ := node_env E.H E.hann (L := L) (ctx := ctx) rfl rfl rfl E.hC E.hWf
-    E.hR E.hδ margin E.hA E.hg good step side fs h m hr ext wf cs len memo nd
+    (.of_representable E.hR) E.hδ (.of_wide margin) E.hA E.hg good step side fs h m hr ext wf cs len memo nd
   refine ⟨st,h',eq,hx,hw,hcs,?_,answer⟩
   exact stepGrow_unitSize ctx h w.ctx LL m _ p π ready (Lists.placeMono ext hp) forms.2.1
     stat.hfits stat.hx valid st h' eq s (fun _ hx => cover fs hr nd hx)
@@ -127,8 +127,8 @@ theorem unit_abstract (E : AStepEnv w A LL ctx heap depths limit rr gs R)
   obtain ⟨n,m,slot,kind,md⟩ := searchNode_of_expr hp.2 hk np ao
   have H := searchHyp E md leaves room node
   refine ⟨⟨n,m,L,Lim,_,hb,slot,directMode_of_search kind,H,uniform_searchCharge _ _ _,.inl rfl,rfl,rfl,rfl,rfl,
-    E.hw,E.hcs,E.hD,doneDom_stepRes rfl,rawLeaves E.hR stat.hx (.inl hk),
-      visitOther (visitDimensions E) (rawSite E.hR stat.hx hp.2) hp.2 (by cases hx : π.expr <;> rw [hx] at rule <;> trivial),?_⟩,full,⟨by omega,by omega⟩,det⟩
+    E.hw,E.hcs,E.hD,doneDom_stepRes rfl,rawLeaves (StepInput.of_representable E.hR) stat.hx (.inl hk),
+      visitOther (visitDimensions E) (rawSite (StepInput.of_representable E.hR) stat.hx hp.2) hp.2 (by cases hx : π.expr <;> rw [hx] at rule <;> trivial),?_⟩,full,⟨by omega,by omega⟩,det⟩
   have un := unheld_le_length L.nodes heap s
   change heap.cells.val.length + L.T * (0 + 5) + unheld L.nodes heap s ≤ Lim
   omega

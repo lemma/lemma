@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q12Occ
 import all Aeneas.Data.List.List
 
@@ -163,13 +164,13 @@ theorem part_id {nodes : List ir.program.Node} {id : Nat} {node : ir.program.Nod
 /-- The count made again of the part `i5`: of the part in the environment, the body of a `map`
 with the operand pushed (the first count, at `0`). -/
 theorem recount_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (hin : PlanInputs rp ra P A) (rows : U128) (d : Usize)
+    (hin : BudgetInputs rp ra P A) (rows : U128) (d : Usize)
     (low row arg : Slice (alloc.vec.Vec (Usize × plan.room.Cnt))) (W C : Env)
     (hW : EnvRep rp ra P N ⟨rp, ra, rows, d, low, row, arg⟩ W)
     (hC : EnvRep rp ra P N ⟨rp, ra, rows, d, low, row, arg⟩ C)
     (ops_w ops_c : alloc.vec.Vec plan.room.Cnt) (hopw : OpsRep ops_w.val W.ops)
-    (hopc : OpsRep ops_c.val C.ops) (hlw : ops_w.val.length < 2 ^ 61)
-    (hlc : ops_c.val.length < 2 ^ 61) {id : Nat} {node : ir.program.Node}
+    (hopc : OpsRep ops_c.val C.ops) (hlw : ops_w.val.length < 2 ^ 29)
+    (hlc : ops_c.val.length < 2 ^ 29) {id : Nat} {node : ir.program.Node}
     (hn : rp.exprs.nodes.val[id]? = some node) {e : Expr} (he : ExprRep rp.exprs.nodes.val id e)
     (hhas : P.HasExpr e) (a1 : plan.AnnRef) (x : Ann) (hx : AnnRefRep ra a1 x)
     (parts : alloc.vec.Vec Usize) (hparts : ids parts = nodeParts node) (pushed : Bool)
@@ -205,7 +206,7 @@ theorem recount_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
       ok (kw2, kc2) : Result (alloc.vec.Vec plan.room.Cnt × alloc.vec.Vec plan.room.Cnt)) ⦃ r =>
       KidsInv P A N W C e x pushed count (i5.val + 1) r.1.val r.2.val ⦄ := by
   have hwa : WfAnnotations ra := hin.2.2.2.1
-  have hm64 := pl2_usize_max_64 hin.2.2.2.2.1.1
+  have hword : 4294967295 ≤ Usize.max := by scalar_tac
   step with extend_cnt_spec (alloc.vec.Vec.new plan.room.Cnt) ops_w.deref (by simp)
     as ⟨inner_w, hiw⟩
   step with extend_cnt_spec (alloc.vec.Vec.new plan.room.Cnt) ops_c.deref (by simp)
@@ -222,7 +223,7 @@ theorem recount_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
       (W.push (kidCnt P A N false W e x 0)).ops else W.ops) ∧
     OpsRep q.2.val (if bodyE e = true ∧ i5.val = 1 then
       (C.push (kidCnt P A N true C e x 0)).ops else C.ops) ∧
-    q.1.val.length < 2 ^ 62 ∧ q.2.val.length < 2 ^ 62)
+    q.1.val.length < 2 ^ 29 + 1 ∧ q.2.val.length < 2 ^ 29 + 1)
   · split
     · rename_i hmb'
       have hm1 : bodyE e = true ∧ i5.val = 1 := by
@@ -367,13 +368,13 @@ theorem body_bool {nodes : List ir.program.Node} {id : Nat} {e : Expr} (he : Exp
 /-- The loop of the counts of the parts (`loop2` of `walk_root`, with the operand of a body
 pushed). -/
 theorem kids_loop2_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (hin : PlanInputs rp ra P A) (rows : U128) (d : Usize)
+    (hin : BudgetInputs rp ra P A) (rows : U128) (d : Usize)
     (low row arg : Slice (alloc.vec.Vec (Usize × plan.room.Cnt))) (W C : Env)
     (hW : EnvRep rp ra P N ⟨rp, ra, rows, d, low, row, arg⟩ W)
     (hC : EnvRep rp ra P N ⟨rp, ra, rows, d, low, row, arg⟩ C)
     (ops_w ops_c : alloc.vec.Vec plan.room.Cnt) (hopw : OpsRep ops_w.val W.ops)
-    (hopc : OpsRep ops_c.val C.ops) (hlw : ops_w.val.length < 2 ^ 61)
-    (hlc : ops_c.val.length < 2 ^ 61) (vals_w vals_c : alloc.vec.Vec plan.room.Cnt)
+    (hopc : OpsRep ops_c.val C.ops) (hlw : ops_w.val.length < 2 ^ 29)
+    (hlc : ops_c.val.length < 2 ^ 29) (vals_w vals_c : alloc.vec.Vec plan.room.Cnt)
     (count vals : Usize) {id : Nat} {node : ir.program.Node}
     (hn : rp.exprs.nodes.val[id]? = some node) {e : Expr} (he : ExprRep rp.exprs.nodes.val id e)
     (hhas : P.HasExpr e) (a1 : plan.AnnRef) (x : Ann) (hx : AnnRefRep ra a1 x)
@@ -392,8 +393,8 @@ theorem kids_loop2_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
       rp.measures rp.root ra rows d low row arg ops_w ops_c vals_w vals_c count vals node a1 parts
       pushed (alloc.vec.Vec.new plan.room.Cnt) (alloc.vec.Vec.new plan.room.Cnt) 0#usize ⦃ r =>
       KidsInv P A N W C e x pushed count.val e.parts.length r.1.val r.2.val ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
-  have hm64 := pl2_usize_max_64 hrep.1
+  have hrep : Walkable P := hin.2.2.2.2.1
+  have hword : 4294967295 ≤ Usize.max := by scalar_tac
   have hpl : e.parts.length ≤ 2 ^ 28 := hasExpr_parts_28 hrep hhas
   have hPR := ExprRep.parts_rep he hn
   have hpartsl : parts.val.length = e.parts.length := by

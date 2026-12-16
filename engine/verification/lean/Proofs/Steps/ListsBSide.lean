@@ -131,7 +131,8 @@ theorem sum_side {c : Ctx} {L : Limits} {es E : List Entry} {Φ : Frame} {l b : 
           rcases hT' with rfl | ⟨m, rfl⟩
           · exact Or.inl rfl
           · exact Or.inr ⟨m, rfl, by simpa [Ty.WF, Elem.WF] using hw⟩
-        exact ⟨FFold.opType_add hwf, ofElem_dimBounded hwf, hxs⟩
+        exact ⟨FFold.opType_add hwf, ⟨ofElem_dimBounded hwf, c.prog,
+          Nat.le_of_not_gt (fun h => hS.planned.hsmall (Or.inr (Or.inl h))), hwf⟩, hxs⟩
   · exact absurd (congrArg Place.expr hp) (by simp)
 
 /-- The same for a `product`: the type of the fold is a number or a ratio. -/
@@ -182,7 +183,8 @@ theorem product_side {c : Ctx} {L : Limits} {es E : List Entry} {Φ : Frame} {l 
           rcases hT' with rfl | rfl
           · exact Or.inl rfl
           · exact Or.inr ⟨.ratio, rfl, trivial⟩
-        exact ⟨T', FFold.opType_mul hT', ofElem_dimBounded hwf, hxs⟩
+        exact ⟨T', FFold.opType_mul hT', ⟨ofElem_dimBounded hwf, c.prog,
+          Nat.le_of_not_gt (fun h => hS.planned.hsmall (Or.inr (Or.inl h))), hwf⟩, hxs⟩
   · exact absurd (congrArg Place.expr hp) (by simp)
 
 /-- The keys that the memo `es` of an answer reads for a `sort` are values of one ordered type

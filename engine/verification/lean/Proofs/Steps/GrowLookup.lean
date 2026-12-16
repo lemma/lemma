@@ -33,9 +33,9 @@ theorem kd_lookup_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
   have hWP : WfProgram ctx.program := hpe.2.1
   have hT : TablesRep ctx.program ctx.annotations ctx.tables := hpe.2.2.2.2.2.2
   have hwf : WfHeap ctx.program.exprs.nodes.val heap := hpe.2.2.1
-  have hroomH : HeapRoom heap := hpe.2.2.2.2.1
+  have hroomH : HeapStepRoom heap := hpe.2.2.2.2.1
   have hsm : CellsSmall heap := hpe.2.2.2.2.2.1
-  have hlen : heap.cells.val.length + 2 < Usize.max := by unfold HeapRoom at hroomH; omega
+  have hlen : heap.cells.val.length + 2 < Usize.max := by have := hroomH.slack; omega
   unfold eval.keyed.lookup_out
   step as ⟨b, hb⟩
   cases xs with
@@ -181,7 +181,7 @@ theorem kd_lookup_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
               rw [hv1]
               exact hkv
             obtain ⟨o1, heap1, hr1', hg1⟩ := s1_spec_exists_pair
-              (s1_raise_grow (c := c) hP hT rfl hwf hWP.1 (by unfold HeapRoom at hroomH; omega) hΦ
+              (s1_raise_grow (c := c) hP hT rfl hwf hWP.1 (by have := hroomH.slack; omega) hΦ
                 hreq)
             rw [hr1']
             refine spec_bind (Pₘ := fun x => x = (o1, heap1)) ((spec_ok _).mpr rfl) ?_

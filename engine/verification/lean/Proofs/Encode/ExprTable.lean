@@ -47,11 +47,11 @@ theorem parts_sizeOf (e : Expr) : ∀ p ∈ e.parts, sizeOf p < sizeOf e := by
 open Classical in
 /-- The expressions of a program, once each, with the parts of an expression before it. -/
 theorem exists_exprs (P : Program) (hC : P.Counted) :
-    ∃ (es : List Expr) (idx : Expr → ℕ), es.Nodup ∧ es.length < nameLimit ∧
+    ∃ (es : List Expr) (idx : Expr → ℕ), es.Nodup ∧ es.length < nameLimit ∧ es.length ≤ 2 ^ 28 ∧
       (∀ e, e ∈ es ↔ P.HasExpr e) ∧ (∀ a ∈ es, ∃ h : idx a < es.length, es[idx a] = a) ∧
       (∀ i (h : i < es.length), idx es[i] = i) ∧ ∀ e ∈ es, ∀ p ∈ e.parts, idx p < idx e := by
   classical
-  obtain ⟨_, _, _, _, _, _, _, _, ⟨es0, h0, hl0, _⟩⟩ := hC
+  obtain ⟨_, _, _, _, _, _, _, _, ⟨es0, h0, hl0, small⟩⟩ := hC
   let S := es0.filter fun e => decide (P.HasExpr e)
   have hS : ∀ a ∈ S, ∀ p ∈ a.parts, p ∈ S := by
     intro a ha p hp
@@ -60,10 +60,11 @@ theorem exists_exprs (P : Program) (hC : P.Counted) :
     exact List.mem_filter.mpr ⟨h0 p hp', by simpa using hp'⟩
   obtain ⟨es, idx, hnd, hlen, hmem, hget, hidx, hord⟩ :=
     exists_table Expr.parts sizeOf parts_sizeOf S hS
-  refine ⟨es, idx, hnd, ?_, ?_, hget, hidx, hord⟩
+  refine ⟨es, idx, hnd, ?_, ?_, ?_, hget, hidx, hord⟩
   · calc es.length ≤ S.length := hlen
       _ ≤ es0.length := List.length_filter_le _ _
       _ < nameLimit := hl0
+  · exact hlen.trans ((List.length_filter_le _ _).trans small)
   · intro e
     rw [hmem]
     constructor
@@ -74,10 +75,10 @@ theorem exists_exprs (P : Program) (hC : P.Counted) :
 
 open Classical in
 /-- The table of the expressions of a program: well formed, and it represents each of them. -/
-theorem exists_exprTable (hpl : Platform64) (P : Program) (hN : P.Named) (hC : P.Counted) :
-    ∃ (nodes : List ir.program.Node) (f : Expr → Usize), nodes.length < nameLimit ∧ WfExprs nodes ∧
+theorem exists_exprTable (P : Program) (hN : P.Named) (hC : P.Counted) :
+    ∃ (nodes : List ir.program.Node) (f : Expr → Usize), nodes.length < nameLimit ∧ nodes.length ≤ 2 ^ 28 ∧ WfExprs nodes ∧
       ∀ e, P.HasExpr e → ExprRep nodes (f e).val e := by
-  obtain ⟨es, idx, hnd, hlen, hmem, hget, hix, hord⟩ := exists_exprs P hC
+  obtain ⟨es, idx, hnd, hlen, small, hmem, hget, hix, hord⟩ := exists_exprs P hC
   let f : Expr → Usize := fun p => uz (idx p)
   let nodes : List ir.program.Node := es.map (enc f)
   have hgood : ∀ e ∈ es, Good e := fun e he =>
@@ -100,7 +101,7 @@ theorem exists_exprTable (hpl : Platform64) (P : Program) (hN : P.Named) (hC : P
     induction i using Nat.strong_induction_on with
     | _ i ih =>
       intro hi
-      refine rep_case hpl nodes f i es[i] (hgood _ (List.getElem_mem hi)) (hnode i hi) ?_
+      refine rep_case nodes f i es[i] (hgood _ (List.getElem_mem hi)) (hnode i hi) ?_
       intro p hp
       obtain ⟨hpm, hlt⟩ := hord' i hi p hp
       rw [hfval p hpm]
@@ -111,13 +112,13 @@ theorem exists_exprTable (hpl : Platform64) (P : Program) (hN : P.Named) (hC : P
     induction i using Nat.strong_induction_on with
     | _ i ih =>
       intro hi e' hr
-      refine fun_case hpl nodes f i es[i] e' (hgood _ (List.getElem_mem hi)) (hnode i hi) ?_ hr
+      refine fun_case nodes f i es[i] e' (hgood _ (List.getElem_mem hi)) (hnode i hi) ?_ hr
       intro p hp y hy
       obtain ⟨hpm, hlt⟩ := hord' i hi p hp
       rw [hfval p hpm] at hy
       have h2 := ih (idx p) hlt (hidx p hpm) y hy
       rwa [(hget p hpm).2] at h2
-  refine ⟨nodes, f, by simpa [nodes] using hlen, ⟨?_, ?_, ?_⟩, ?_⟩
+  refine ⟨nodes, f, by simpa [nodes] using hlen, by simpa [nodes] using small, ⟨?_, ?_, ?_⟩, ?_⟩
   · intro i n hn j hj
     have hi : i < es.length := by
       by_contra hcon
@@ -156,7 +157,7 @@ theorem exists_exprTable (hpl : Platform64) (P : Program) (hN : P.Named) (hC : P
     obtain ⟨hn, -, -⟩ := hg
     cases e <;> simp [enc, NodeValid]
     rename_i q
-    exact (ratOf_spec hpl (show NumSized _ from hn)).1
+    exact (ratOf_spec (show NumSized _ from hn)).1
   · intro e he
     have hm := (hmem e).mpr he
     rw [hfval e hm]

@@ -170,7 +170,7 @@ theorem member_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
   have hlen := hvs.length_eq
   simp only [List.length_map] at hlen
   obtain ⟨_, _, hwf, _, hroom, -, -⟩ := henv
-  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by unfold HeapRoom at hroom; omega
+  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by have := hroom.slack; omega
   have hnone : ok ((none : Option eval.outcome.Outcome), heap) ⦃ r => ∀ S : List SObj,
       (∀ x ∈ optObjs c Φ (Ir.memberOut xs), x ∈ S) → Grow ctx.program.exprs.nodes.val S 0 heap r.2 ⦄ := by
     simp only [spec_ok]
@@ -216,7 +216,7 @@ theorem strict_finish_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
   cases kind with
   | Range =>
     obtain ⟨_, _, hwf, _, hroom, -, -⟩ := henv
-    exact grow_of_spec (range_out_grow hwf (by unfold HeapRoom at hroom; omega) _ xs
+    exact grow_of_spec (range_out_grow hwf (by have := hroom.slack; omega) _ xs
       (s1_vals_of hvs))
   | Member => exact grow_of_spec (member_out_grow henv _ xs (s1_vals_of hvs))
   | Lower =>
@@ -308,7 +308,7 @@ theorem stepGrow_violate : StepRefinesGrow.violate := by
     have hp : ProgramRep ctx.program c.prog := henv.1.1
     have hT : TablesRep ctx.program ctx.annotations ctx.tables := henv.2.1.2.2.2.2
     have hroom : heap.cells.val.length + 4 ≤ Usize.max := by
-      have := henv.2.2.2.2.2.2.2.1; unfold HeapRoom at this; omega
+      have := henv.2.2.2.2.2.2.2.1; have := this.slack; omega
     cases hex with
     | @violate _ g v t _ _ _ hn hg he ht =>
       obtain ⟨reads, hreads, hrl⟩ :=

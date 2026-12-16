@@ -25,7 +25,7 @@ def axpy_tail (d : Slice (Usize × plan.measures.Wide)) (k : plan.measures.Wide)
     let out1 ← alloc.vec.Vec.push out (measure, sum1)
     ok (cont (out1, i4, j1))
 
-theorem axpy_tail_spec (hp : Lemma.Ir.Platform64) (d e : Slice (Usize × plan.measures.Wide))
+theorem axpy_tail_spec (d e : Slice (Usize × plan.measures.Wide))
     (k : plan.measures.Wide) (out : alloc.vec.Vec (Usize × plan.measures.Wide)) (i j : Usize)
     (fd fe : Bool) (mk : Usize) (Bd Be K : Nat) (hk : Natural.Wf k.magnitude)
     (hK : (wint k).natAbs ≤ K) (hsd : Small Bd) (hsk : Small K) (hse : Small Be)
@@ -43,8 +43,8 @@ theorem axpy_tail_spec (hp : Lemma.Ir.Platform64) (d e : Slice (Usize × plan.me
       ((wint s = 0 ∧ out'.val = out.val) ∨ (wint s ≠ 0 ∧ out'.val = out.val ++ [(mk, s)])) ⦄ := by
   unfold axpy_tail
   step as ⟨n, hn, hnv⟩
-  step with axpy_stage1_spec hp d i fd n hn hnv Bd hsd hfd hd as ⟨i4, sum, h1, h2, h3, h4⟩
-  step with axpy_stage2_spec hp e k j fe sum hk K Be Bd hK hsk hse hs h2 h4 hfe he
+  step with axpy_stage1_spec d i fd n hn hnv Bd hsd hfd hd as ⟨i4, sum, h1, h2, h3, h4⟩
+  step with axpy_stage2_spec e k j fe sum hk K Be Bd hK hsk hse hs h2 h4 hfe he
     as ⟨j1, sum1, g1, g2, g3, g4⟩
   step with wide_is_zero_proof sum1 g2 as ⟨b, hb⟩
   have hw : wint sum1 = (if fd then wd d.val i.val else 0) + wint k * (if fe then wd e.val j.val else 0) := by

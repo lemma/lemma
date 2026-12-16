@@ -2,6 +2,7 @@ module
 public import Specification.Link.ReasonsSize
 public import Proofs.Plan.Pl2Base
 public import Proofs.Math.Basic
+public import Proofs.Encode.New
 
 /-! `plan::room::unit_span_failures`: the loops over the definitions and their members. Given that
 `unit_span_fails` decides, for a member by its index, that it is the first with its label, holds
@@ -11,6 +12,22 @@ by its definition and label, which is `Decide.unitSpan`. -/
 @[expose] public section
 
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma Lemma.Ir Lemma.Link
+
+namespace Lemma.Link.RoomUnit
+
+/-- The members of the first `d` definitions. -/
+def memBefore (P : Program) (d : Nat) : Nat :=
+  ((P.definitions.take d).map fun D => D.members.length).sum
+
+theorem memberPrefix_room (P : Program) {rp : ir.program.Program} (hr : ProgramRep rp P)
+    (hb : (rp.definitions.val.map fun D => D.members.val.length).sum + 1 ≤ Usize.max)
+    (n : Nat) : memBefore P n < Usize.max := by
+  have he := Encode.sum_forall₂_length (f := fun D : ir.program.Definition => D.members.val.length)
+    (g := fun D : Definition => D.members.length) (fun _ _ hab => hab.1.length_eq) hr.1
+  rw [he] at hb
+  exact lt_of_le_of_lt (TableSpec.sum_take_le _ _ n) hb
+
+end Lemma.Link.RoomUnit
 
 namespace Lemma.Link.RoomSpan
 
@@ -57,57 +74,20 @@ theorem inner_length (P : Program) (A : Annotations) (d n : Nat) : (inner P A d 
   simp only [List.length_map]
   exact (List.length_filter_le _ _).trans (by simp)
 
-theorem outer_length (P : Program) (A : Annotations) (k : Nat) :
-    (outer P A k).length ≤ ((List.range k).map (memLen P)).sum := by
+/-- Each failure consumes one of the member positions already paid for by the table. -/
+theorem outer_room (P : Program) (A : Annotations) {rp : ir.program.Program}
+    (hr : ProgramRep rp P) (hP : P.Representable) (k : Nat)
+    (hk : k ≤ P.definitions.length) : (outer P A k).length < Usize.max := by
+  refine lt_of_le_of_lt ?_ (RoomUnit.memberPrefix_room P hr (Encode.members_room hr hP) k)
+  unfold RoomUnit.memBefore
   induction k with
   | zero => simp [outer]
   | succ k ih =>
-    rw [outer_succ, List.range_succ]
-    simp only [List.length_append, List.map_append, List.sum_append, List.map_cons, List.map_nil,
-      List.sum_cons, List.sum_nil]
-    have := inner_length P A k (memLen P k)
-    omega
-
-theorem sum_le_mul (f : Nat → Nat) (b : Nat) (hf : ∀ d, f d ≤ b) :
-    ∀ k, ((List.range k).map f).sum ≤ k * b
-  | 0 => by simp
-  | k + 1 => by
-    rw [List.range_succ]
-    simp only [List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons,
-      List.sum_nil]
-    have := sum_le_mul f b hf k
-    have := hf k
-    rw [Nat.succ_mul]
-    omega
-
-theorem usize_max_64' (hp : Platform64) : Usize.max = 2 ^ 64 - 1 := by
-  have : System.Platform.numBits = 64 := hp
-  rw [Usize.max_def]
-  have hn : Usize.numBits = 64 := by simp [Usize.numBits, UScalarTy.numBits, this]
-  rw [hn]
-
-/-- The failures of a representable program fit a `Vec`. -/
-theorem outer_room (P : Program) (A : Annotations) (hP : P.Representable) (k : Nat)
-    (hk : k ≤ P.definitions.length) : (outer P A k).length < Usize.max := by
-  obtain ⟨hplat, -, hcount, -⟩ := hP
-  have hm : ∀ d, memLen P d ≤ nameLimit - 1 := by
-    intro d
-    unfold memLen
-    cases hD : P.definitions[d]? with
-    | none => simp
-    | some D =>
-      have := (hcount.2.2.2.1 D (List.mem_of_getElem? hD)).1
-      simp only [Option.map_some, Option.getD_some]
-      omega
-  have h1 := outer_length P A k
-  have h2 := sum_le_mul (memLen P) (nameLimit - 1) hm k
-  have h3 : k ≤ nameLimit - 1 := by have := hcount.1; omega
-  have h4 : k * (nameLimit - 1) ≤ (nameLimit - 1) * (nameLimit - 1) := Nat.mul_le_mul_right _ h3
-  have h5 : (nameLimit - 1) * (nameLimit - 1) < Usize.max := by
-    rw [usize_max_64' hplat]
-    unfold nameLimit
-    omega
-  omega
+    have hd : P.definitions[k]? = some P.definitions[k] :=
+      List.getElem?_eq_getElem (by omega)
+    rw [outer_succ, List.length_append, TableSpec.sum_take_succ _ _ hd]
+    have hm : memLen P k = P.definitions[k].members.length := by simp [memLen, hd]
+    exact Nat.add_le_add (ih (by omega)) ((inner_length _ _ _ _).trans hm.le)
 
 /-- The values of a list of pairs of `usize`. -/
 def vals (p : Usize × Usize) : Nat × Nat := (p.1.val, p.2.val)
@@ -166,7 +146,7 @@ theorem inner_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
           have := congrArg List.length ho
           simp only [List.length_map, List.length_append] at this
           exact this
-        have h2 := outer_room P A hP (d.val + 1) (by omega)
+        have h2 := outer_room P A hprog hP (d.val + 1) (by omega)
         have h3 : (inner P A d.val j.val).length ≤ (inner P A d.val (memLen P d.val)).length := by
           unfold inner
           simp only [List.length_map]

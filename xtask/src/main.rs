@@ -119,7 +119,7 @@ fn run_versions_verify() {
 
 const HEX_PACKAGE_DIR: &str = "engine/packages/elixir";
 const NPM_WASM_DIR: &str = "engine/packages/npm";
-const FUZZ_PACKAGE_DIR: &str = "engine/packages/bindings/fuzz";
+const FUZZ_PACKAGE_DIR: &str = "engine/fuzz";
 const FUZZ_TARGETS: &[&str] = &[
     "fuzz_parser",
     "fuzz_expressions",
@@ -144,12 +144,12 @@ const FUZZ_MAX_LEN: &str = "-max_len=65536";
 /// hanging input would spend it without a report.
 const FUZZ_TIMEOUT: &str = "-timeout=10";
 /// Skip catalogs that would dominate a campaign. `iso_countries.lemma` is about 775KiB.
-/// Directory list matches `FIXTURE_ROOTS` in `engine/packages/bindings/fuzz/build.rs`.
+/// Directory list matches `FIXTURE_ROOTS` in `engine/fuzz/build.rs`.
 const FIXTURE_MAX_BYTES: u64 = 32 * 1024;
 const FIXTURE_ROOTS: &[&str] = &[
-    "engine/packages/bindings/tests/fixtures",
+    "engine/tests/fixtures",
     "cli/documentation/mcp/examples",
-    "engine/packages/bindings/benches/specs",
+    "engine/benches/specs",
     "cli/tests/integrations/examples",
 ];
 
@@ -224,7 +224,7 @@ fn run_npm_wasm_precommit() {
     require_wasm_pack();
     let root = versions::workspace_root();
     let npm_dir = root.join(NPM_WASM_DIR);
-    for script in ["build.js", "test.js"] {
+    for script in ["build.js", "test-package.js", "test-engine.js", "test.js"] {
         eprintln!("xtask: npm wasm (node {script})");
         let status = Command::new("node")
             .arg(script)
@@ -583,6 +583,19 @@ fn precommit(flags: PrecommitFlags) {
         "warnings",
     ]);
     for feature in ["core", "runtime"] {
+        eprintln!("xtask: isolated engine targets ({feature})");
+        run(&[
+            "clippy",
+            "-p",
+            "lemma-engine",
+            "--no-default-features",
+            "--features",
+            feature,
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ]);
         eprintln!("xtask: isolated engine tests ({feature})");
         run(&[
             "nextest",
@@ -617,12 +630,11 @@ fn precommit(flags: PrecommitFlags) {
         "clippy",
         "--target",
         "wasm32-unknown-unknown",
-        "--manifest-path",
-        "engine/packages/bindings/Cargo.toml",
         "-p",
-        "lemma-lsp",
+        "lemma-wasm-smoke",
         "-p",
-        "engine-old",
+        "lemma-wasm",
+        "--lib",
         "--",
         "-D",
         "warnings",
@@ -637,6 +649,15 @@ fn precommit(flags: PrecommitFlags) {
         "-D",
         "warnings",
     ]);
+    eprintln!("xtask: native compiler to wasm32 runtime");
+    let smoke = Command::new("node")
+        .arg("engine/verification/wasm/smoke.mjs")
+        .current_dir(versions::workspace_root())
+        .status()
+        .expect("failed to start the wasm32 runtime test");
+    if !smoke.success() {
+        exit_for_child_status(smoke, "wasm32 runtime test");
+    }
     eprintln!("xtask: versions-verify");
     run_versions_verify();
     eprintln!("xtask: mix precommit");
@@ -693,7 +714,7 @@ fn precommit(flags: PrecommitFlags) {
 
 fn usage() {
     eprintln!(
-        "usage:\n  cargo precommit [--coverage] [--fuzz] | cargo run -p xtask -- [precommit] [--coverage] [--fuzz]\n  cargo fuzzing [--seconds <n>] | cargo run -p xtask -- fuzzing [--seconds <n>]\n  cargo verify   | cargo run -p xtask -- versions-verify\n  cargo bump <version> | cargo run -p xtask -- versions-bump <version>\n  cargo changelog | cargo run -p xtask -- versions-diff [semver]\n  cargo lsp | cargo run -p xtask -- lsp [vsix|prepare|package|publish-marketplace|publish-openvsx|--help]\n  cargo run -p xtask -- zed <check|grammar-rev|verify-grammar-rev>\n  cargo run -p xtask -- hex-standalone\n  cargo benchmarks <engine|logistics|cli|all> | cargo run -p xtask -- benchmarks <engine|logistics|cli|all>\n  cargo coverage <engine|cli|all> [--check] | cargo run -p xtask -- coverage <engine|cli|all> [--check]\n  cargo run -p xtask -- schema [--check]\n  cargo run -p xtask -- llms\n  cargo run -p xtask -- recursion-check\n  cargo run -p xtask -- todo-check\n  cargo run -p xtask -- verified\n  cargo run -p xtask -- translate\n\n  --coverage  after the gate, run coverage all --check (CI uses this)\n  --fuzz      after the gate, run engine/packages/bindings/fuzz for 5 minutes total (split across targets; CI push uses this)\n  cargo fuzzing  run engine/packages/bindings/fuzz only (default 1 hour total; fuzz_parser gets half, the other targets share the rest; optional --seconds <n>)"
+        "usage:\n  cargo precommit [--coverage] [--fuzz] | cargo run -p xtask -- [precommit] [--coverage] [--fuzz]\n  cargo fuzzing [--seconds <n>] | cargo run -p xtask -- fuzzing [--seconds <n>]\n  cargo verify   | cargo run -p xtask -- versions-verify\n  cargo bump <version> | cargo run -p xtask -- versions-bump <version>\n  cargo changelog | cargo run -p xtask -- versions-diff [semver]\n  cargo lsp | cargo run -p xtask -- lsp [vsix|prepare|package|publish-marketplace|publish-openvsx|--help]\n  cargo run -p xtask -- zed <check|grammar-rev|verify-grammar-rev>\n  cargo run -p xtask -- hex-standalone\n  cargo benchmarks <engine|logistics|cli|all> | cargo run -p xtask -- benchmarks <engine|logistics|cli|all>\n  cargo coverage <engine|cli|all> [--check] | cargo run -p xtask -- coverage <engine|cli|all> [--check]\n  cargo run -p xtask -- schema [--check]\n  cargo run -p xtask -- llms\n  cargo run -p xtask -- recursion-check\n  cargo run -p xtask -- todo-check\n  cargo run -p xtask -- verified\n  cargo run -p xtask -- translate\n\n  --coverage  after the gate, run coverage all --check (CI uses this)\n  --fuzz      after the gate, run engine/fuzz for 5 minutes total (split across targets; CI push uses this)\n  cargo fuzzing  run engine/fuzz only (default 1 hour total; fuzz_parser gets half, the other targets share the rest; optional --seconds <n>)"
     );
 }
 

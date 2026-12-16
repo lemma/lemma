@@ -121,7 +121,7 @@ def TurnObject (w : World) (Ask : List Key → Place → Prop) (T : List Key) (R
 
 /-- The inequality proved for both entry modes in RoomLedgerRegionCount.
 No choice of memo universe or cover is required. -/
-def SwapRegionBound (w : World) (A : Annotations) (r : Key → Option ReqVal) (N : Nat)
+def SwapRegionBound (w : World) [ReadPolicy w.ctx.prog] (A : Annotations) (r : Key → Option ReqVal) (N : Nat)
     (Ask : List Key → Place → Prop) : Prop :=
   ∀ T, Demand.Run w Ask T → ∀ R ∈ walkXr w A r N T,
     ∀ dd, w.ctx.evidence.site (zeroToOne R) = some dd →
@@ -173,7 +173,7 @@ theorem SwapRegionBound.of_regions {N : Nat}
   · exact Finset.mem_union_right _ (mem_subClo.mpr
       ⟨x,Finset.mem_biUnion.mpr ⟨a,h,List.mem_toFinset.mpr hx⟩,sub⟩)
 
-theorem turnObjects_finite (E : Env w A L) (rows : ReqRowsIn r L.rows)
+theorem turnObjects_finite [ReadPolicy w.ctx.prog] (E : Env w A L) (rows : ReqRowsIn r L.rows)
     (bound : SwapRegionBound w A r L.rows Ask) (run : Demand.Run w Ask T)
     (mem : R ∈ walkXr w A r L.rows T) : {o | TurnObject w Ask T R o}.Finite := by
   obtain ⟨dd,site⟩ := sited_iff.mp ((walkXr_way E rows L.rows T).2.1 R mem)
@@ -202,7 +202,7 @@ theorem turnMemo_mono (E : Env w A L) (rows : ReqRowsIn r L.rows)
   · obtain ⟨new,same⟩ := move turn
     exact ⟨.inr ⟨a,⟨π,new,by rwa [same]⟩,sub⟩,by rwa [same]⟩
 
-theorem turnMemo_charge (E : Env w A L) (rows : ReqRowsIn r L.rows)
+theorem turnMemo_charge [ReadPolicy w.ctx.prog] (E : Env w A L) (rows : ReqRowsIn r L.rows)
     (met : ∀ t, Demand.Run w Ask t → GoodMet w t)
     (bound : SwapRegionBound w A r L.rows Ask) (t : List Key) (run : Demand.Run w Ask t) :
     ∃ s : Finset (Sym2 Key × SObj), (∀ x, TurnMemo w A r L.rows Ask t x → x ∈ s) ∧
@@ -246,12 +246,22 @@ noncomputable def reserveMemo (U : Univ) (E : Env w A L) (rows : ReqRowsIn r L.r
       obtain ⟨a,prior,run,pay⟩ := (Set.Finite.mem_toFinset _).mp mem
       exact (Set.Finite.mem_toFinset _).mpr ⟨a,prior.trans pre,run,pay⟩ }
 
+/-- The selected memo depends on the run history alone. A finer estimate
+can therefore charge its entries without changing the universe. -/
+theorem reserveMemo_card_for [policy : ReadPolicy w.ctx.prog] (U : Univ)
+    (E : Env w A L) (rows : ReqRowsIn r L.rows)
+    (met : ∀ t, Demand.Run w Ask t → GoodMet w t)
+    (bound : @SwapRegionBound w (.prepared w.ctx.prog) A r L.rows Ask)
+    (charge : SwapRegionBound w A r L.rows Ask) (t : List Key) :
+    ((reserveMemo U E rows met bound).memoAt t).card ≤ Hren w.ctx.prog A L.rows := by
+  obtain ⟨s,sub,cap⟩ := prefix_charge (turnMemo_charge E rows met charge) t
+  exact (Finset.card_le_card (fun x mem => sub x ((Set.Finite.mem_toFinset _).mp mem))).trans cap
+
 theorem reserveMemo_card (U : Univ) (E : Env w A L) (rows : ReqRowsIn r L.rows)
     (met : ∀ t, Demand.Run w Ask t → GoodMet w t)
     (bound : SwapRegionBound w A r L.rows Ask) (t : List Key) :
-    ((reserveMemo U E rows met bound).memoAt t).card ≤ Hren w.ctx.prog A L.rows := by
-  obtain ⟨s,sub,cap⟩ := prefix_charge (turnMemo_charge E rows met bound) t
-  exact (Finset.card_le_card (fun x mem => sub x ((Set.Finite.mem_toFinset _).mp mem))).trans cap
+    ((reserveMemo U E rows met bound).memoAt t).card ≤ Hren w.ctx.prog A L.rows :=
+  reserveMemo_card_for U E rows met bound bound t
 
 theorem reserveMemo_paid (U : Univ) (E : Env w A L) (rows : ReqRowsIn r L.rows)
     (met : ∀ t, Demand.Run w Ask t → GoodMet w t)

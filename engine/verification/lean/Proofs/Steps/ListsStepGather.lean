@@ -56,7 +56,7 @@ theorem strict_needed {os : List Outcome} (h : ¬ os.all Outcome.IsVal = true)
 theorem pureEnv_of {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
     {heap' : eval.heap.Heap} (hw : WfHeap ctx.program.exprs.nodes.val heap')
-    (hr : HeapRoom heap') (hs : CellsSmall heap') : PureEnv ctx heap' c :=
+    (hr : HeapStepRoom heap') (hs : CellsSmall heap') : PureEnv ctx heap' c :=
   ⟨hE.1.1, hE.2.1.1, hw, hE.2.2.2.1, hr, hs, hE.2.1.2.2.2.2⟩
 
 theorem pureEnv_self {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}

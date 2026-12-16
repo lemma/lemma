@@ -153,9 +153,9 @@ noncomputable def regionalRouteObjs (P : Program) (A : Annotations) (N : Nat) : 
       relObjs (fun _ => 0) (k.take (Kq P A N))
     else ∅
 
-theorem regionalRouteObjs_card (P : Program) (A : Annotations) (N : Nat) :
-    (regionalRouteObjs P A N).card ≤ routeRoom P A N := by
-  unfold regionalRouteObjs routeRoom Hren
+theorem regionalRouteObjs_card_at (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) :
+    (regionalRouteObjs P A N).card ≤ Hren P A N * Kq P A N := by
+  unfold regionalRouteObjs Hren
   rw [← List.sum_map_mul_right]
   refine (card_listUnion ..).trans (List.sum_le_sum fun dd _ => ?_)
   split
@@ -171,6 +171,10 @@ theorem regionalRouteObjs_card (P : Program) (A : Annotations) (N : Nat) :
     intro k _
     exact (relObjs_card ..).trans (by simp)
   · simp
+
+theorem regionalRouteObjs_card (P : Program) (A : Annotations) (N : Nat) :
+    (regionalRouteObjs P A N).card ≤ routeRoom P A N :=
+  regionalRouteObjs_card_at P A N
 
 /-- Follow a sited path back to a specified root. Below that root every row position
 is zero. A row consumes a row of the budget and an application decreases the

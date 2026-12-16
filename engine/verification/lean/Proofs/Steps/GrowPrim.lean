@@ -146,15 +146,16 @@ def primInterns (op : Op) (xs : List Value) : Option Res → List SObj
 /-- **`apply_primitive` interns the objects of `primInterns` and nothing else.** -/
 theorem apply_primitive_grow {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hwf : WfHeap nodes heap)
-    (hlen : heap.cells.val.length + 2 ≤ Usize.max) (h2 : 2 * nameLimit < Usize.max)
+    (hlen : heap.cells.val.length + 2 ≤ Usize.max)
     (op : ir.syntax.Op) (vs : Slice Usize) (xs : List Value)
+    (h2 : ∀ x ∈ xs, DimensionRoom x)
     (hvs : ValuesRep nodes heap vs xs) (hsm : CellsSmall heap) (hxb : ∀ x ∈ xs, x.DimBounded)
     (hrb : ∀ v, Op.apply δRust op.toIr xs = some (.ok v) → v.DimBounded) :
     eval.outcomes.apply_primitive heap op vs ⦃ r => ∀ S : List SObj,
       (∀ x ∈ primInterns (opIr op) xs (Op.apply δRust op.toIr xs), x ∈ S) →
         Grow nodes S 0 heap r.2 ⦄ := by
   unfold eval.outcomes.apply_primitive
-  step with applied_to_spec h2 op vs xs hvs hsm hxb hrb as ⟨a, ha⟩
+  step with applied_to_spec op vs xs h2 hvs hsm hxb hrb as ⟨a, ha⟩
   obtain ⟨ha, hka, hkf⟩ := ha
   cases a with
   | Done x =>
@@ -198,9 +199,10 @@ theorem prim_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hT : TablesRep ctx.program ctx.annotations ctx.tables) (hW : WfProgram ctx.program)
     (hwf : WfHeap ctx.program.exprs.nodes.val heap) (hδ : c.δ = δRust)
     (hsm : CellsSmall heap) (hroom : heap.cells.val.length + 5 ≤ Usize.max)
-    (h2 : 2 * nameLimit < Usize.max) {frame : Usize} {Φ : Frame}
+    {frame : Usize} {Φ : Frame}
     (hfr : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (op : ir.syntax.Op) (vs : Slice Usize) (xs : List Value)
+    (h2 : ∀ x ∈ xs, DimensionRoom x)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
     (hxb : ∀ x ∈ xs, x.DimBounded)
     (hrb : ∀ v, primOut c Φ (opIr op) xs = some (.val v) → v.DimBounded) :
@@ -221,8 +223,8 @@ theorem prim_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     rw [hδ, opIr_eq]
     rfl
   unfold eval.outcomes.prim_out
-  step with grow_spec_and (apply_primitive_grow hwf (by omega) h2 op vs xs hvs hsm hxb hrb')
-      (apply_primitive_spec hwf (by omega) h2 op vs xs hvs hsm hxb hrb') as ⟨p, heap1, hg, hgrew, hrep⟩
+  step with grow_spec_and (apply_primitive_grow hwf (by omega) op vs xs h2 hvs hsm hxb hrb')
+      (apply_primitive_spec hwf (by omega) op vs xs h2 hvs hsm hxb hrb') as ⟨p, heap1, hg, hgrew, hrep⟩
   have hext1 := hgrew.1
   have hwf1 := hgrew.2.1
   have hlen1 := hgrew.2.2.1

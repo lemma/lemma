@@ -35,13 +35,12 @@ def DimCall (rp : ir.program.Program) (P : Program)
   plan.measures.dim_wide rp x.2.1 = ok w ∧ DimOk P w x
 
 theorem dims_loop_spec (ctx : eval.context.Ctx) {P : Program} (hrep : ProgramRep ctx.program P)
-    (hP : P.Representable) (out : alloc.vec.Vec (Usize × Usize × Usize))
+    (hP : P.Encodable) (space : DimRoom P.measures.length) (out : alloc.vec.Vec (Usize × Usize × Usize))
     (dims : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.measures.Wide))) (i : Usize)
     (hi : i.val ≤ out.val.length) (hd : List.Forall₂ (DimCall ctx.program P) dims.val (out.val.take i.val)) :
-    eval.query.graph.unit_vectors_loop1 ctx.program.exprs ctx.program.definitions
-      ctx.program.measures ctx.program.root out dims i ⦃ ds =>
+    eval.query.graph.unit_vectors_loop0 ctx.program out dims i ⦃ ds =>
       List.Forall₂ (DimCall ctx.program P) ds.val out.val ⦄ := by
-  unfold eval.query.graph.unit_vectors_loop1
+  unfold eval.query.graph.unit_vectors_loop0
   have hol : out.val.length ≤ Usize.max := out.property
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.measures.Wide)) × Usize =>
@@ -50,7 +49,7 @@ theorem dims_loop_spec (ctx : eval.context.Ctx) {P : Program} (hrep : ProgramRep
       List.Forall₂ (DimCall ctx.program P) q.1.val (out.val.take q.2.val))
   · rintro ⟨ds, k⟩ ⟨hk, hd⟩
     dsimp only at hk hd ⊢
-    unfold eval.query.graph.unit_vectors_loop1.body
+    unfold eval.query.graph.unit_vectors_loop0.body
     by_cases hlt : k < alloc.vec.Vec.len out
     · simp only [hlt, ↓reduceIte]
       have hlt' : k.val < out.val.length := (vec_len_lt out k).mp hlt
@@ -59,9 +58,8 @@ theorem dims_loop_spec (ctx : eval.context.Ctx) {P : Program} (hrep : ProgramRep
       have hxv : out.val[k.val] = (a, b, c) := (List.getElem?_eq_some_iff.mp hx).2
       rw [vec_index_ok hx, bind_ok]
       simp only [uncurry_apply_pair]
-      rw [program_eta]
-      obtain ⟨w, hw, hwv⟩ := spec_imp_exists (dim_wide_spec ctx.program P hrep hP.1
-        hP.2.2.1.2.1 hP.2.2.1.2.2.1 b)
+      obtain ⟨w, hw, hwv⟩ := spec_imp_exists (dim_wide_proof hrep space
+        hP.2.1.2.1 hP.2.1.2.2.1 b)
       rw [hw, bind_ok]
       have hdl : ds.val.length = k.val := by
         have := hd.length_eq; simp at this; omega
@@ -88,9 +86,9 @@ def TgtOk (w : Usize × plan.measures.Wide) (p : Usize × I64) : Prop :=
 theorem target_loop_spec (dim : Slice (Usize × I64))
     (target : alloc.vec.Vec (Usize × plan.measures.Wide)) (i : Usize)
     (hi : i.val ≤ dim.val.length) (ht : List.Forall₂ TgtOk target.val (dim.val.take i.val)) :
-    eval.query.graph.unit_vectors_loop2 dim target i ⦃ t =>
+    eval.query.graph.unit_vectors_loop1 dim target i ⦃ t =>
       List.Forall₂ TgtOk t.val dim.val ⦄ := by
-  unfold eval.query.graph.unit_vectors_loop2
+  unfold eval.query.graph.unit_vectors_loop1
   have hdl : dim.val.length ≤ Usize.max := dim.property
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec (Usize × plan.measures.Wide) × Usize =>
@@ -98,7 +96,7 @@ theorem target_loop_spec (dim : Slice (Usize × I64))
     (inv := fun q => q.2.val ≤ dim.val.length ∧ List.Forall₂ TgtOk q.1.val (dim.val.take q.2.val))
   · rintro ⟨t, k⟩ ⟨hk, ht⟩
     dsimp only at hk ht ⊢
-    unfold eval.query.graph.unit_vectors_loop2.body
+    unfold eval.query.graph.unit_vectors_loop1.body
     by_cases hlt : k < Slice.len dim
     · simp only [hlt, ↓reduceIte]
       have hlt' : k.val < dim.val.length := by scalar_tac
@@ -129,9 +127,11 @@ theorem target_loop_spec (dim : Slice (Usize × I64))
 /-! ## `columns` -/
 
 /-- The columns so far: each measure of `L` once, in the order of its first occurrence, all below
-`nameLimit`. -/
-def CInv (L : List Nat) (cols : List Usize) : Prop :=
-  cols.map (·.val) = L.eraseDups ∧ (cols.map (·.val)).Nodup ∧ ∀ c ∈ cols, c.val < nameLimit
+`bound`. -/
+def CInvWithin (bound : Nat) (L : List Nat) (cols : List Usize) : Prop :=
+  cols.map (·.val) = L.eraseDups ∧ (cols.map (·.val)).Nodup ∧ ∀ c ∈ cols, c.val < bound
+
+abbrev CInv := CInvWithin nameLimit
 
 theorem nodup_bound_length {l : List Nat} (hn : l.Nodup) {n : Nat} (hb : ∀ x ∈ l, x < n) :
     l.length ≤ n := by
@@ -140,9 +140,9 @@ theorem nodup_bound_length {l : List Nat} (hn : l.Nodup) {n : Nat} (hb : ∀ x �
         Finset.card_le_card (fun x hx => by simpa using hb x (List.mem_toFinset.mp hx))
     _ = n := Finset.card_range n
 
-theorem cinv_length {L : List Nat} {cols : List Usize} (h : CInv L cols) :
-    cols.length ≤ nameLimit := by
-  have := nodup_bound_length h.2.1 (n := nameLimit) (by
+theorem cinv_length {bound : Nat} {L : List Nat} {cols : List Usize} (h : CInvWithin bound L cols) :
+    cols.length ≤ bound := by
+  have := nodup_bound_length h.2.1 (n := bound) (by
     intro x hx
     obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hx
     exact h.2.2 c hc)
@@ -160,9 +160,9 @@ theorem contains_usize (s : Slice Usize) (x : Usize) :
     · subst h; simp [core.cmp.impls.PartialEqUsize.eq]; rfl
     · simp [core.cmp.impls.PartialEqUsize.eq, h, ih]
 
-theorem cinv_snoc {L : List Nat} {cols : List Usize} (h : CInv L cols) (x : Usize)
-    (hx : x.val < nameLimit) :
-    CInv (L ++ [x.val]) (if x ∈ cols then cols else cols ++ [x]) := by
+theorem cinv_snoc {bound : Nat} {L : List Nat} {cols : List Usize} (h : CInvWithin bound L cols) (x : Usize)
+    (hx : x.val < bound) :
+    CInvWithin bound (L ++ [x.val]) (if x ∈ cols then cols else cols ++ [x]) := by
   obtain ⟨h1, h2, h3⟩ := h
   have hmem : x ∈ cols ↔ x.val ∈ L := by
     have hv : x ∈ cols ↔ x.val ∈ cols.map (·.val) := by
@@ -196,21 +196,20 @@ theorem cinv_snoc {L : List Nat} {cols : List Usize} (h : CInv L cols) (x : Usiz
       · simp only [List.mem_singleton] at hc'; subst hc'; exact hx
 
 /-- The inner loop of `columns`: the measures of one dimension. -/
-theorem cols_inner_spec (hp : Platform64) (v : alloc.vec.Vec (Usize × plan.measures.Wide))
-    (hv : ∀ p ∈ v.val, p.1.val < nameLimit) (columns : alloc.vec.Vec Usize) (j : Usize)
-    (hj : j.val ≤ v.val.length) (L : List Nat) (hI : CInv L columns.val) :
-    eval.query.graph.unit_vectors_loop3_loop0 columns v j ⦃ cs =>
-      CInv (L ++ (keysN v.val).drop j.val) cs.val ⦄ := by
-  unfold eval.query.graph.unit_vectors_loop3_loop0
+theorem cols_inner_spec {bound : Nat} (hp : bound ≤ Usize.max) (v : alloc.vec.Vec (Usize × plan.measures.Wide))
+    (hv : ∀ p ∈ v.val, p.1.val < bound) (columns : alloc.vec.Vec Usize) (j : Usize)
+    (hj : j.val ≤ v.val.length) (L : List Nat) (hI : CInvWithin bound L columns.val) :
+    eval.query.graph.unit_vectors_loop2_loop0 columns v j ⦃ cs =>
+      CInvWithin bound (L ++ (keysN v.val).drop j.val) cs.val ⦄ := by
+  unfold eval.query.graph.unit_vectors_loop2_loop0
   have hvl : v.val.length ≤ Usize.max := v.property
-  have hmax := room_usize_max hp
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec Usize × Usize => v.val.length - q.2.val)
     (inv := fun q => ∃ L', j.val ≤ q.2.val ∧ q.2.val ≤ v.val.length ∧
-      L' ++ (keysN v.val).drop q.2.val = L ++ (keysN v.val).drop j.val ∧ CInv L' q.1.val)
+      L' ++ (keysN v.val).drop q.2.val = L ++ (keysN v.val).drop j.val ∧ CInvWithin bound L' q.1.val)
   · rintro ⟨cs, k⟩ ⟨L', hk1, hk2, hL', hI'⟩
     dsimp only at hk1 hk2 hL' hI' ⊢
-    unfold eval.query.graph.unit_vectors_loop3_loop0.body
+    unfold eval.query.graph.unit_vectors_loop2_loop0.body
     by_cases hlt : k < alloc.vec.Vec.len v
     · simp only [hlt, ↓reduceIte]
       have hlt' : k.val < v.val.length := (vec_len_lt v k).mp hlt
@@ -220,19 +219,17 @@ theorem cols_inner_spec (hp : Platform64) (v : alloc.vec.Vec (Usize × plan.meas
       rw [vec_index_ok hx, bind_ok]
       simp only [uncurry_apply_pair]
       rw [contains_usize, bind_ok]
-      have ha : a.val < nameLimit := hv (a, w) (List.mem_of_getElem? hx)
+      have ha : a.val < bound := hv (a, w) (List.mem_of_getElem? hx)
       have hdrop : (keysN v.val).drop k.val = a.val :: (keysN v.val).drop (k.val + 1) := by
         unfold keysN
         rw [List.drop_eq_getElem_cons (by simpa using hlt')]
         simp [hxv]
       have hnext := cinv_snoc hI' a ha
-      have hlen := cinv_length hI'
-      unfold nameLimit at hlen
       have hcont : ∀ (cs1 : alloc.vec.Vec Usize) (k1 : Usize), k1.val = k.val + 1 →
           cs1.val = (if a ∈ cs.val then cs.val else cs.val ++ [a]) →
           (∃ L'', j.val ≤ k1.val ∧ k1.val ≤ v.val.length ∧
             L'' ++ (keysN v.val).drop k1.val = L ++ (keysN v.val).drop j.val ∧
-            CInv L'' cs1.val) ∧ v.val.length - k1.val < v.val.length - k.val := by
+            CInvWithin bound L'' cs1.val) ∧ v.val.length - k1.val < v.val.length - k.val := by
         intro cs1 k1 hk1v hcs1
         refine ⟨⟨L' ++ [a.val], by omega, by omega, ?_, by rw [hcs1]; exact hnext⟩, by omega⟩
         rw [hk1v, List.append_assoc, List.singleton_append, ← hdrop, hL']
@@ -240,6 +237,8 @@ theorem cols_inner_spec (hp : Platform64) (v : alloc.vec.Vec (Usize × plan.meas
       · simp only [deref_val, hc, decide_true, ↓reduceIte, bind_ok]
         exact step_tail2 k (by omega) cs (fun k1 hk1v => hcont cs k1 hk1v (by simp [hc]))
       · simp only [deref_val, hc, decide_false, Bool.false_eq_true, ↓reduceIte]
+        have hlen := cinv_length hnext
+        simp [hc] at hlen
         obtain ⟨cs1, hcs1, hcs1v⟩ := spec_imp_exists
           (alloc.vec.Vec.push_spec cs a (by omega))
         rw [hcs1, bind_ok]
@@ -260,23 +259,23 @@ def colKeys (dims : List (alloc.vec.Vec (Usize × plan.measures.Wide)))
   (dims.take i).flatMap (fun w => keysN w.val) ++ (if dims.length < i then keysN target else [])
 
 /-- The outer loop of `columns`: the dimensions, then the target. -/
-theorem cols_outer_spec (hp : Platform64)
+theorem cols_outer_spec {bound : Nat} (hp : bound ≤ Usize.max)
     (dims : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.measures.Wide)))
     (target : alloc.vec.Vec (Usize × plan.measures.Wide))
-    (hdk : ∀ w ∈ dims.val, ∀ p ∈ w.val, p.1.val < nameLimit)
-    (htk : ∀ p ∈ target.val, p.1.val < nameLimit) (hdl : dims.val.length < Usize.max)
+    (hdk : ∀ w ∈ dims.val, ∀ p ∈ w.val, p.1.val < bound)
+    (htk : ∀ p ∈ target.val, p.1.val < bound) (hdl : dims.val.length < Usize.max)
     (columns : alloc.vec.Vec Usize) (i : Usize) (hi : i.val ≤ dims.val.length + 1)
-    (hI : CInv (colKeys dims.val target.val i.val) columns.val) :
-    eval.query.graph.unit_vectors_loop3 dims target columns i ⦃ cs =>
-      CInv (dims.val.flatMap (fun w => keysN w.val) ++ keysN target.val) cs.val ⦄ := by
-  unfold eval.query.graph.unit_vectors_loop3
+    (hI : CInvWithin bound (colKeys dims.val target.val i.val) columns.val) :
+    eval.query.graph.unit_vectors_loop2 dims target columns i ⦃ cs =>
+      CInvWithin bound (dims.val.flatMap (fun w => keysN w.val) ++ keysN target.val) cs.val ⦄ := by
+  unfold eval.query.graph.unit_vectors_loop2
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec Usize × Usize => dims.val.length + 1 - q.2.val)
     (inv := fun q => q.2.val ≤ dims.val.length + 1 ∧
-      CInv (colKeys dims.val target.val q.2.val) q.1.val)
+      CInvWithin bound (colKeys dims.val target.val q.2.val) q.1.val)
   · rintro ⟨cs, k⟩ ⟨hk, hI'⟩
     dsimp only at hk hI' ⊢
-    unfold eval.query.graph.unit_vectors_loop3.body
+    unfold eval.query.graph.unit_vectors_loop2.body
     by_cases hle : k ≤ alloc.vec.Vec.len dims
     · simp only [hle, ↓reduceIte]
       have hle' : k.val ≤ dims.val.length := by
@@ -347,9 +346,9 @@ theorem vectors_loop_spec (dims : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.me
     (hi : i.val ≤ dims.val.length)
     (hv : List.Forall₂ (DenseCall columns) vectors.val
       (dims.val.take i.val)) :
-    eval.query.graph.unit_vectors_loop4 dims columns vectors i ⦃ vs =>
+    eval.query.graph.unit_vectors_loop3 dims columns vectors i ⦃ vs =>
       List.Forall₂ (DenseCall columns) vs.val dims.val ⦄ := by
-  unfold eval.query.graph.unit_vectors_loop4
+  unfold eval.query.graph.unit_vectors_loop3
   have hdl : dims.val.length ≤ Usize.max := dims.property
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec (alloc.vec.Vec eval.query.hnf.Integer) × Usize =>
@@ -359,7 +358,7 @@ theorem vectors_loop_spec (dims : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.me
         (dims.val.take q.2.val))
   · rintro ⟨vs, k⟩ ⟨hk, hv⟩
     dsimp only at hk hv ⊢
-    unfold eval.query.graph.unit_vectors_loop4.body
+    unfold eval.query.graph.unit_vectors_loop3.body
     by_cases hlt : k < alloc.vec.Vec.len dims
     · simp only [hlt, ↓reduceIte]
       have hlt' : k.val < dims.val.length := (vec_len_lt dims k).mp hlt

@@ -218,10 +218,8 @@ theorem world_counts (h : MWorldL nodes Λ ctx w wid G W heap ps T account) :
     fun _ _ _ _ _ a b => reachRel_inj h.wf a b).trans (l.reachedCard.trans hf.reached)
 
 set_option maxRecDepth 4096 in
-theorem recordVecFits {n : Nat} (h : n * bRecord ≤ roomCap) : VecFits n bRecord := by
-  unfold VecFits bRecord isizeMax
-  unfold bRecord roomCap at h
-  omega
+theorem recordVecFits {n : Nat} (h : n * bRecord ≤ roomCap) : VecFits n bRecord :=
+  Lemma.Bytes.AddressWidth.fits_of_room (w := .w64) (n := n) (b := bRecord) h (by decide)
 
 theorem worldBytes (h : MWorldL nodes Λ ctx w wid G W heap ps T account)
     (hn : WfExprs nodes) (repr : w.ctx.Representable)

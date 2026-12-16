@@ -115,9 +115,8 @@ theorem top_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (hS : ∀ y ∈ topElems xs ++ optObjs c Φ (Ir.topOut c Φ xs), y ∈ S) :
     eval.lists.top_out ctx heap frame vs ⦃ r => Grow ctx.program.exprs.nodes.val S 0 heap r.2 ⦄ := by
   obtain ⟨hP, hWP, hwf, hδ, hroom, hsm, hT⟩ := henv
-  have hRoom : ListRoom heap := ⟨by unfold HeapRoom at hroom; omega, hsm⟩
-  have hroom' : heap.cells.val.length + 2 ^ 45 ≤ Usize.max := hroom
-  have h64 : UScalarTy.Usize.numBits = 64 := usize_numBits_64 (by omega)
+  have hRoom := ListRoom.of_stepRoom hroom hsm
+  have hroom' := hRoom.slack
   unfold eval.lists.top_out
   by_cases h2 : vs.val.length = 2
   · obtain ⟨a, b, x, y, hvab, rfl, hx, hy⟩ := valuesRep_two hvs h2
@@ -179,7 +178,7 @@ theorem top_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
           have hlts : ts.length ≤ 2 ^ 30 := hRoom.asList_len hx hxa
           have hSe : ∀ z ∈ GrowObjs.elems ts, z ∈ S := fun z hz => hS z
             (List.mem_append_left _ (by simpa [topElems, asTs_of hxa] using hz))
-          obtain ⟨cnt, hcnt, hcm⟩ := spec_imp_exists (count_of_spec r hv h64)
+          obtain ⟨cnt, hcnt, hcm⟩ := spec_imp_exists (count_of_spec r hv)
           rw [hcnt]
           simp only [Std.bind_ok]
           have hqx : Rational.toQ r = q := hq

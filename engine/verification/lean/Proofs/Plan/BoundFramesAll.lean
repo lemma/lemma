@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Specification.Link.Plan
 public import Proofs.Plan.BoundFrames
 
@@ -41,13 +42,11 @@ theorem frames_succ_range (P : Program) (A : Annotations) (N k d : Nat) :
   simp only [decide_eq_true_eq]
   omega
 
-theorem Decide.framesOfAll_proof : Decide.framesOfAll := by
+theorem Decide.framesOfAll_budget : Decide.framesOfAll BudgetInputs := by
   classical
   intro rp ra P A occs rows n N hin hn hocc hrows
-  obtain ⟨hprog, hwp, hann, hwa, hrep, harep⟩ := hin
+  obtain ⟨hprog, hwp, hann, hwa, hrep, harep, room⟩ := hin
   have hpl : rp.definitions.val.length = P.definitions.length := hprog.1.length_eq
-  have hnd : P.definitions.length < nameLimit := hrep.2.2.1.1
-  have hmax := pl2_usize_max_64 hrep.1
   have hlenv : (alloc.vec.Vec.len rp.definitions).val = P.definitions.length := by
     rw [alloc.vec.Vec.len_val]; exact hpl
   have hroot : n.val = N := hn.1
@@ -92,7 +91,7 @@ theorem Decide.framesOfAll_proof : Decide.framesOfAll := by
   rw [hfr]
   simp only [bind_ok]
   have hnlt : (alloc.vec.Vec.len rp.definitions).val < Usize.max := by
-    rw [hlenv, hmax]; unfold nameLimit at hnd; omega
+    rw [alloc.vec.Vec.len_val]; exact room.fuel
   have hloop := fa_fuel_spec rp.exprs rp.definitions rp.measures rp.root ra occs rows
     n (alloc.vec.Vec.len rp.definitions) frames (occsAt P A) (fun d => decide (P.RequestRows A d)) (fun k d => P.frames A N k d)
     hnlt (fun q hq => hocc' q (by rw [← hlenv]; exact hq))
@@ -112,5 +111,9 @@ theorem Decide.framesOfAll_proof : Decide.framesOfAll := by
     exact (Option.some.inj this).symm
   rw [this, hxv, hlenv]
   rfl
+
+theorem Decide.framesOfAll_proof : Decide.framesOfAll :=
+  fun rp ra P A occs rows n N hin =>
+    Decide.framesOfAll_budget rp ra P A occs rows n N hin.budget
 
 end Lemma.Link

@@ -658,9 +658,9 @@ pub struct UnitVectors {
     pub target: Vec<Integer>,
 }
 
-/// The units that an amount of the shape of the member `l` of `d`, of the dimension `dim`, may
-/// name, and their vectors (`UnitVectors`).
-pub fn unit_vectors(ctx: Ctx, d: usize, l: usize, dim: &[(usize, i64)]) -> UnitVectors {
+/// Distinct unit rows reachable from a site and ranked below the member.
+/// Keep the declaration order used by the integer span test.
+pub fn unit_candidates(ctx: Ctx, d: usize, l: usize) -> Vec<(usize, usize, usize)> {
     let mut out = Vec::new();
     let rank = ctx.member_rank(d, l);
     let edges = site_edges(ctx);
@@ -686,6 +686,13 @@ pub fn unit_vectors(ctx: Ctx, d: usize, l: usize, dim: &[(usize, i64)]) -> UnitV
         }
         dd += 1;
     }
+    out
+}
+
+/// The units that an amount of the shape of the member `l` of `d`, of the dimension `dim`, may
+/// name, and their vectors (`UnitVectors`).
+pub fn unit_vectors(ctx: Ctx, d: usize, l: usize, dim: &[(usize, i64)]) -> UnitVectors {
+    let out = unit_candidates(ctx, d, l);
     // the measures that occur, as the columns of the vectors
     let mut dims: Vec<WideDim> = Vec::new();
     let mut i = 0;

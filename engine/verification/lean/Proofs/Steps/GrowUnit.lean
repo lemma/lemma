@@ -183,7 +183,7 @@ theorem grow_sizeOf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
   have hW : WfProgram ctx.program := henv.2.1.1
   have hT : TablesRep ctx.program ctx.annotations ctx.tables := henv.2.1.2.2.2.2
   have hroomE := henv.2.2.2.2.2.2.2.1
-  unfold HeapRoom at hroomE
+  have := hroomE.slack
   intro s heap' h S hS
   cases hex with
   | @sizeOf i m u ml' ul' hn hm' hu' =>
@@ -294,13 +294,11 @@ theorem grow_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
   have hp : ProgramRep ctx.program c.prog := henv.1.1
   have hW : WfProgram ctx.program := henv.2.1.1
   have hroomE := henv.2.2.2.2.2.2.2.1
-  unfold HeapRoom at hroomE
+  have := hroomE.slack
   have hsm := s1_env_small henv
   have hR := henv.2.2.1
-  have hcnt := counted_expr hR hhas
-  have hfllen : fl.length < nameLimit := by
-    have := hcnt.1
-    simpa [Expr.parts] using this
+  have hfllen : fl.length ≤ 2 ^ 28 := by
+    simpa [Expr.parts] using hR.1.2.1.2.2.2.2.2.2.2.1 _ hhas
   have hfit := hE.unitFits fl rfl
   intro s heap' h S hS
   cases hex with
@@ -355,9 +353,7 @@ theorem grow_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
       obtain ⟨⟨sizes, heap1⟩, hsz, hgrew, hsizesRep⟩ := s1_spec_exists
         (size_places_loop_spec' hwf henv.2.1.2.2.2.2 (alloc.vec.Vec.deref names)
           (alloc.vec.Vec.deref os) (fl.map fun f => (f.2.1, f.2.2.1)) os' hnamesRep
-          (by simpa [s1_deref_val] using hosrep) hexS (by
-            unfold nameLimit at hfllen
-            omega))
+          (by simpa [s1_deref_val] using hosrep) hexS (by omega))
       simp only at hgrew hsizesRep
       have hszp : eval.units.size_places ctx heap (alloc.vec.Vec.deref names)
           (alloc.vec.Vec.deref os) = ok (sizes, heap1) := by
@@ -367,9 +363,7 @@ theorem grow_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
         spec_at (P := fun r => Grow ctx.program.exprs.nodes.val S 0 heap r.2)
           (size_places_grow hwf henv.2.1.2.2.2.2 (alloc.vec.Vec.deref names)
             (alloc.vec.Vec.deref os) (fl.map fun f => (f.2.1, f.2.2.1)) os' hnamesRep
-            (by simpa [s1_deref_val] using hosrep) hexS (by
-              unfold nameLimit at hfllen
-              omega) S
+            (by simpa [s1_deref_val] using hosrep) hexS (by omega) S
             (fun I hI => hS _ (List.mem_append_left _ (unitFrames_mem hgets I hI)))) hszp
       rw [hzl] at hgrew
       have hE1 := ga_stepEnv_ext henv.core hgrew.1 hgrew.2.1
@@ -409,11 +403,10 @@ theorem grow_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
           have := hosrep.length_eq
           have hosl : os'.length = fl.length := by rw [s1_gets_length hgets]; simp
           omega
-        have hmax : 2 ^ 45 ≤ Usize.max := by omega
         obtain ⟨reads1, hr1, -⟩ := s1_spec_exists
-          (unit_loop1_spec reads sizes 0#usize (by simp) (by unfold nameLimit at hfllen; omega))
+          (unit_loop1_spec reads sizes 0#usize (by simp) (by omega))
         obtain ⟨all, ha, hav⟩ := s1_spec_exists
-          (unit_loop2_spec x os 0#usize (by simp) (by unfold nameLimit at hfllen; omega))
+          (unit_loop2_spec x os 0#usize (by simp) (by omega))
         replace hav : all.val = os.val ++ x.val := by simpa using hav
         have hpeR : PureEnvR ctx heap1 c :=
           ⟨hp, hW, hgrew.2.1, henv.2.2.2.1, hgrew.2.2.2 hsm, henv.2.1.2.2.2.2⟩
@@ -424,7 +417,7 @@ theorem grow_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
           rw [s1_deref_val, hav]
           exact List.rel_append hosM hxrep
         have hroom1 : heap1.cells.val.length + 2 ≤ Usize.max := by
-          have := hgrew.2.2.1; unfold nameLimit at hfllen; omega
+          have := hgrew.2.2.1; omega
         obtain ⟨sr, heapS, hsr, -, hspec⟩ := pure_strict_r ctx heap1 c (alloc.vec.Vec.deref all)
           (os' ++ osS') hpeR hroom1 hrepAll
         obtain ⟨sr', heapS', hsr', hgS⟩ := s1_spec_exists_pair
@@ -491,6 +484,7 @@ theorem grow_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
             rw [s1_deref_val, hmexps]
             exact forall₂_map_imp _ _ (fun f x h => ⟨h.2.1, h.2.2.2⟩) hFR
           have hmexpsl : (alloc.vec.Vec.deref mexps).val.length < nameLimit := by
+            unfold nameLimit
             have := hfl'.length_eq
             simp only [List.length_map] at this
             omega
@@ -511,7 +505,7 @@ theorem grow_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
             Lists.frameMono hgrew.1 hfr
           have hexpsE : (alloc.vec.Vec.deref exps).val.map (·.val) = fl.map (·.2.2.2) := by
             rw [s1_deref_val, hexps, List.map_map]
-            exact forall₂_map_eq _ _ (fun f x h => h.2.2.2.1) hFR
+            exact Apply.forall₂_map_eq _ _ (fun f x h => h.2.2.2.1) hFR
           have hvs : ValuesRep ctx.program.exprs.nodes.val heap1
               (alloc.vec.Vec.deref so) (xs.drop fl.length) := by
             unfold ValuesRep
@@ -521,7 +515,7 @@ theorem grow_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
               (fl.map fun f => f.2.2.2).length := by simp
           obtain ⟨⟨out, heap2⟩, huo, hg2⟩ := s1_spec_exists
             (unit_out_grow (c := c) (heap := heap1) hp henv.2.1.2.2.2.2 hW hgrew.2.1
-              (by have := hgrew.2.2.1; unfold nameLimit at hfllen; omega) hfr1
+              (by have := hgrew.2.2.1; omega) hfr1
               hexpsE (by rw [s1_deref_val]; exact hdimRep) hvs hnl)
           have hstrict : strict (os' ++ osS') (fun vs => unitOut c Φ
               (fl.map fun f => (f.2.1, f.2.2.1)) (fl.map fun f => f.2.2.2)

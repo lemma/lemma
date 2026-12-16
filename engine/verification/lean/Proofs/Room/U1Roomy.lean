@@ -15,24 +15,39 @@ namespace Lemma.Link.RoomUnit
 
 open Lemma.Ir.Hnf Lemma.Link.HeapSpec Lemma.Link.QueryHnf
 
-theorem ROOM_LIMBS_spec : eval.query.hnf.ROOM_LIMBS ⦃ r => r.val = roomLimbs ⦄ := by
-  unfold eval.query.hnf.ROOM_LIMBS
-  have hnb : 30 < System.Platform.numBits := by
+theorem usize_max_is_u32 : core.num.Usize.MAX = UScalar.cast .Usize core.num.U32.MAX ↔
+    System.Platform.numBits = 32 := by
+  rw [UScalar.eq_equiv, UScalar.cast_val_eq]
+  change Usize.max = 4294967295 % 2 ^ UScalarTy.Usize.numBits ↔ _
+  rcases System.Platform.numBits_eq with h | h <;>
+    simp [Usize.max, Usize.numBits, UScalarTy.numBits, h]
+
+theorem limb_shift (b : I32) (hb : 0 ≤ b.val) (hb' : b.val ≤ 30) :
+    (1#usize <<< b) ⦃ r => r.val = 2 ^ b.val.toNat ⦄ := by
+  have hnb : b.val < System.Platform.numBits := by
     rcases System.Platform.numBits_eq with h | h <;> omega
-  have h := UScalar.ShiftLeft_IScalar_spec (1#usize) (30#i32) (UScalar.size .Usize) (by simp)
+  have h := UScalar.ShiftLeft_IScalar_spec (1#usize) b (UScalar.size .Usize) hb
     (by simpa using hnb) rfl
   simp only [HShiftLeft.hShiftLeft] at h ⊢
   refine spec_mono h ?_
   intro z hz
-  rw [hz.1, roomLimbs_def]
+  rw [hz.1]
   have hs : (2 : Nat) ^ 32 ≤ UScalar.size .Usize := by
     rw [UScalar.size]
     rcases System.Platform.numBits_eq with h | h <;>
       simp [UScalarTy.numBits, h]
-  have h1 : ShiftLeft.shiftLeft ((1#usize : Usize).val) (30#i32 : I32).toNat = 2 ^ 30 := by
-    simp [ShiftLeft.shiftLeft, Nat.shiftLeft_eq]
-  rw [h1]
-  exact Nat.mod_eq_of_lt (by omega)
+  have lt : 2 ^ b.val.toNat < UScalar.size .Usize :=
+    lt_of_lt_of_le (Nat.pow_lt_pow_right (by decide) (by omega)) hs
+  simp [ShiftLeft.shiftLeft, Nat.shiftLeft_eq]
+  apply Nat.mod_eq_of_lt
+  simpa using lt
+
+theorem ROOM_LIMBS_spec : eval.query.hnf.ROOM_LIMBS ⦃ r => r.val = roomLimbs ⦄ := by
+  unfold eval.query.hnf.ROOM_LIMBS
+  simp only [lift, bind_ok, usize_max_is_u32, roomLimbs_def, Lemma.Bytes.AddressWidth.current]
+  split
+  · exact limb_shift (26#i32) (by decide) (by decide)
+  · exact limb_shift (30#i32) (by decide) (by decide)
 
 /-- An entry is `Roomy` exactly when its magnitude has at most `roomLimbs` limbs. -/
 theorem roomy_iff_limbs {a : eval.query.hnf.Integer} {z : Int} (h : QueryHnf.IntRep a z) :

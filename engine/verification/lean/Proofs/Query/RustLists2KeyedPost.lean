@@ -33,7 +33,7 @@ theorem keyedPost_holds (hraise : KdRaiseAllR) {w : World} {A : Annotations} {LL
     (hxb : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
     (hp : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, x⟩)
     (hl : ExprRep ctx.program.exprs.nodes.val lI.val l)
-    (K : KeyedPrem w heap ps R Φ l) :
+    (K : KeyedScan w ps R Φ l (KeyScanRoom w.ctx.prog heap (AbsStep.repOf (hideR ps R)))) :
     KeyedPost ctx heap depths limit rr place lI more w ps ⟨Φ, x⟩ := by
   unfold KeyedPost
   refine spec_mono (keyed_spec hraise E.hW (astepEnv_pureEnvR E) E.hn E.hrr E.hA E.hg E.hsz hxb
@@ -53,7 +53,7 @@ theorem keyedGrow_holds (hraise : KdRaiseAllR) {w : World} {A : Annotations} {LL
     (hxb : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
     (hp : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, x⟩)
     (hl : ExprRep ctx.program.exprs.nodes.val lI.val l)
-    (K : KeyedPrem w heap ps R Φ l)
+    (K : KeyedScan w ps R Φ l (KeyScanRoom w.ctx.prog heap (AbsStep.repOf (hideR ps R))))
     (hG : ∀ v ts, (∀ o, MayOut w ⟨Φ,l⟩ o ↔ o = .val v) → v.asList? = some ts →
       keyedListGrow w.ctx.prog (AbsStep.repOf (hideR ps R)) ts ≤ G) :
     KeyedGrow ctx heap limit rr place lI G :=
@@ -76,7 +76,7 @@ theorem keyedDet_holds (hraise : KdRaiseAllR) {w : World} {A : Annotations} {LL 
     (hxb : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
     (hp : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, x⟩)
     (hl : ExprRep ctx.program.exprs.nodes.val lI.val l)
-    (K : KeyedPrem w heap ps R Φ l) :
+    (K : KeyedScan w ps R Φ l (KeyScanRoom w.ctx.prog heap (AbsStep.repOf (hideR ps R)))) :
     KeyedDet ctx heap limit rr place lI w ps R Φ l :=
   spec_mono (keyed_spec hraise E.hW (astepEnv_pureEnvR E) E.hn E.hrr E.hA E.hg E.hsz hxb
     hp.1 hp.2 hl K) fun _ h => h.2.2.2.2.2.2

@@ -25,7 +25,7 @@ theorem within_step {b : Int} {l : List (Usize × plan.measures.Wide)} {k : Nat}
   rw [hdrop]
   simp
 
-theorem wide_within_loop_spec (hp : Lemma.Ir.Platform64) (d : Slice (Usize × plan.measures.Wide))
+theorem wide_within_loop_spec (d : Slice (Usize × plan.measures.Wide))
     (bound : I64) (hb : 0 ≤ bound.val)
     (ha : ∀ p ∈ d.val, Natural.Wf p.2.magnitude)
     (hs : ∀ p ∈ d.val, Small (Natural.value p.2.magnitude)) :
@@ -48,7 +48,7 @@ theorem wide_within_loop_spec (hp : Lemma.Ir.Platform64) (d : Slice (Usize × pl
         step as ⟨pp, hpp, hpe⟩
         have e1 : d.val[k.val] = (pp, hpp) := hpe.symm
         have hmem : (pp, hpp) ∈ d.val := by rw [← e1]; exact List.getElem_mem _
-        step with wide_to_i64_spec hp hpp (ha _ hmem) (hs _ hmem) as ⟨o, ho⟩
+        step with wide_to_i64_spec hpp (ha _ hmem) (hs _ hmem) as ⟨o, ho⟩
         have hst := within_step (b := bound.val) hc e1
         cases o with
         | none =>
@@ -149,7 +149,7 @@ theorem dimension_ok_spec {rp : ir.program.Program} {P : Program} (h : ProgramRe
       b = true ↔ (P.dim i.val ≠ 0 ∧ ∀ m, ((P.dim i.val) m).natAbs ≤ 1024) ⦄ := by
   obtain ⟨hp, hn, hC⟩ := rep_parts hP
   unfold plan.measures.dimension_ok
-  step with dim_wide_proof h hp hn hC i as ⟨w, hw1, hw2⟩
+  step with dim_wide_proof h (.of_wide hp hn) hn hC i as ⟨w, hw1, hw2⟩
   step as ⟨be, hbe0⟩
   have hbe : be = true ↔ w.val.length = 0 := by simpa using Iff.of_eq hbe0
   have hdim : P.dim i.val ≠ 0 ↔ ¬ be = true := by
@@ -178,8 +178,8 @@ theorem dimension_ok_spec {rp : ir.program.Program} {P : Program} (h : ProgramRe
     · rintro ⟨hd, -⟩; exact absurd hb (hdim.mp hd)
   · simp only [hb, Bool.false_eq_true, ↓reduceIte]
     have hs : ∀ p ∈ (alloc.vec.Vec.deref w).val, Small (Natural.value p.2.magnitude) := by
-      intro p hpm; exact small_wide hn hw1 p (by simpa using hpm)
-    have hsp := wide_within_loop_spec hp (alloc.vec.Vec.deref w) 1024#i64 (by scalar_tac)
+      intro p hpm; exact small_wide (.of_wide hp hn) hw1 p (by simpa using hpm)
+    have hsp := wide_within_loop_spec (alloc.vec.Vec.deref w) 1024#i64 (by scalar_tac)
       (by intro p hpm; exact (hw1.2 p (by simpa using hpm)).2.1) hs
     unfold plan.measures.wide_within
     refine spec_mono hsp ?_

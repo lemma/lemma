@@ -1,5 +1,6 @@
 module
 public import Proofs.Encode.IntakeBounds
+public import Proofs.Encode.Numbers
 
 /-! `intake` and `IntakeRefines`. -/
 
@@ -15,7 +16,7 @@ open Classical in
 theorem intake_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (hw : WfHeap nodes heap) {P : Program} {A : Annotations}
     (hca : CtxAgree ctx P A) {req : Key → Option ReqVal}
-    (hr : RequestRep heap ctx.request req) (hplat : Usize.max = 2 ^ 64 - 1)
+    (hr : RequestRep heap ctx.request req)
     (rows : Usize) :
     eval.intake ctx heap rows ⦃ r => r.2 = heap ∧ (r.1 = true ↔
       AllGood P A heap ctx.request req ∧
@@ -23,7 +24,7 @@ theorem intake_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx) (hea
           (FirstEntry ctx.request.entries.val), entWt ctx.request t) ≤ rows.val) ⦄ := by
   unfold eval.intake eval.intake.intake
   refine spec_bind (intake_loop_spec ctx.program ctx.annotations ctx.tables ctx.request.values
-    ctx.request.entries ctx.request.first heap hw hca hr hplat) ?_
+    ctx.request.entries ctx.request.first heap hw hca hr) ?_
   rintro ⟨h1, ok1, total⟩ ⟨rfl, hT, hF⟩
   simp only [] at hT hF ⊢
   cases ok1 with
@@ -51,25 +52,32 @@ theorem intake_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx) (hea
       show total.val ≤ (UScalar.cast .U128 rows).val
       omega
 
-theorem usize_max_64 (hp : Platform64) : Usize.max = 2 ^ 64 - 1 := by
-  have h : System.Platform.numBits = 64 := hp
-  have h2 : UScalarTy.Usize.numBits = 64 := h
-  simp [Usize.max, Usize.numBits, h2]
-
 /-- `intake` accepts exactly the requests that the Lean accepts, for a planned program. -/
-theorem intakeRefines : IntakeRefines := by
-  intro ctx heap c rl L hrep hwf hrepr hlim hL hplan
+theorem intake_preserves {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {rows : Usize} {L : Limits} (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap)
+    (hN : rows.val = L.rows) (hplan : Planned c.prog c.ann L) :
+    ∃ b, eval.intake ctx heap rows = .ok (b, heap) ∧ (b = true ↔ c.Intake L.rows) := by
   obtain ⟨hprog, hann, hreq⟩ := hrep
   obtain ⟨hwp, hwa, hwh, hwr, hwt⟩ := hwf
-  have hplat := usize_max_64 hrepr.1.1
   have hca : CtxAgree ctx c.prog c.ann :=
     ⟨hprog, hwt, hplan.haccepted.hshaped, hplan.haccepted.hscope.1, Encode.partsBelow_of_wf hwp.1⟩
-  obtain ⟨⟨b, heap'⟩, heq, hb, hpost⟩ := spec_imp_exists (intake_spec ctx heap hwh hca hreq hplat rl.rows)
-  refine ⟨b, heap', heq, ?_⟩
+  obtain ⟨⟨b, heap'⟩, heq, hb, hpost⟩ := spec_imp_exists (intake_spec ctx heap hwh hca hreq rows)
+  change heap' = heap at hb
+  subst heap'
+  refine ⟨b, heq, ?_⟩
   rw [hpost]
-  have hN : rl.rows.val = L.rows := hlim.2.1
   rw [hN]
   rw [intake_iff hwh hreq L.rows]
   rfl
+
+theorem intake_of_plan {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {rl : plan.reports.Limits} {L : Limits} (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap)
+    (hlim : LimitsRep rl L) (hplan : Planned c.prog c.ann L) :
+    ∃ b heap', eval.intake ctx heap rl.rows = .ok (b, heap') ∧ (b = true ↔ c.Intake L.rows) := by
+  obtain ⟨b,call,result⟩ := intake_preserves hrep hwf hlim.2.1 hplan
+  exact ⟨b,heap,call,result⟩
+
+theorem intakeRefines : IntakeRefines :=
+  fun _ _ _ _ _ hrep hwf _ hlim _ hplan => intake_of_plan hrep hwf hlim hplan
 
 end Lemma.Link.Encode

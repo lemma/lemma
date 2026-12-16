@@ -112,20 +112,25 @@ theorem readStorage {src id dst} (word : Usize.max = 2^64-1)
 def CopiedIndex (s : IdSet) : Prop :=
   ∃ src : IdSet, src.copy = ok s ∧ ∃ first, KeyTable.new = ok first ∧ IndexHistory first s.index
 
-theorem indexOfRoom {t : KeyTable} {first : KeyTable} (word : Usize.max = 2^64-1)
+theorem indexAtCapacity {t : KeyTable} {first : KeyTable} (space : t.entries.val.length + 1 ≤ Usize.max)
     (new : KeyTable.new = ok first) (path : Inserts first t)
     (room : IndexRoom t) : IndexHistory first t := by
   have bound : ∀ u, Inserts first u → Inserts u t → GraphIndex u := by
     intro u pre post
     have le := post.length
-    have cap := room.1
-    unfold VecFits keyEntryBytes isizeMax at cap
-    have slots := (pre.slotsOfCount new (by omega) word).2
+    have slots := (pre.slotsOfRoom new (by omega)).2
     have entries := VecFits.mono room.1 le le_rfl
     have size := VecFits.mono room.2 (max_le_max (le_refl 16) (Nat.mul_le_mul_left 4 le)) le_rfl
     exact ⟨⟨entries,size⟩,graphRoom entries (by decide),
       graphRoom (VecFits.mono size slots le_rfl) (by decide)⟩
   exact ⟨path,bound _ path .refl,bound⟩
+
+theorem indexOfRoom {t : KeyTable} {first : KeyTable} (word : Usize.max = 2^64-1)
+    (new : KeyTable.new = ok first) (path : Inserts first t)
+    (room : IndexRoom t) : IndexHistory first t := by
+  have cap := room.1
+  unfold VecFits keyEntryBytes isizeMax at cap
+  exact indexAtCapacity (by omega) new path room
 
 theorem builtIndex {t : IdSet} {first : KeyTable} (word : Usize.max = 2^64-1)
     (new : KeyTable.new = ok first) (path : Inserts first t.index)

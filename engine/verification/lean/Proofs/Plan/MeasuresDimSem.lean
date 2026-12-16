@@ -54,8 +54,8 @@ theorem WDimOk.mono {n B B' : Nat} {l : List (Usize × plan.measures.Wide)} (h :
     obtain ⟨a, b, c, d⟩ := h.2 p hp
     exact ⟨a, b, c, d.trans hb⟩⟩
 
-theorem small_of_le {B e : Nat} (h : B ≤ 2 ^ e) (he : e < 2 ^ 39) : Small B := by
-  have h2 : 2 ^ e < 2 ^ (2 ^ 39) := pow_lt_pow_right₀ (by decide) he
+theorem small_of_le {B e : Nat} (h : B ≤ 2 ^ e) (he : e < 32 * wideLimbs) : Small B := by
+  have h2 : 2 ^ e < 2 ^ (32 * wideLimbs) := pow_lt_pow_right₀ (by decide) he
   exact Nat.lt_of_le_of_lt h h2
 
 /-- The lists of the dimensions of the measures `ids` with fuel `k`. -/

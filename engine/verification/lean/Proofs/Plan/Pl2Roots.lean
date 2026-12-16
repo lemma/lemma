@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Specification.Link.Plan
 public import Proofs.Plan.Pl2Base
 public import Proofs.Plan.PremisesBasic
@@ -243,38 +244,57 @@ theorem roots_tables_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
   · refine ⟨by simp, ?_⟩
     simpa using hout
 
-/-- The roots of a definition of a representable program are fewer than a `usize` counts. -/
-theorem roots_count_le (A : Annotations) (dl : Nat) (P : Program) (hrep : P.Representable)
-    (D : Definition) (hD : D ∈ P.definitions) :
+theorem sum_flatMap_nat {α β : Type _} (l : List α) (g : α → List β) (f : β → Nat) :
+    ((l.flatMap g).map f).sum = (l.map fun a => ((g a).map f).sum).sum := by
+  induction l with
+  | nil => simp
+  | cons a rest ih => simp [List.flatMap_cons, ih]
+
+/-- The nodes of the evidence of the roots of one definition are among those of the program. -/
+theorem rootsOf_size_le_spot {P : Program} {A : Annotations} {dl : Nat} {D : Definition}
+    (hD : P.definitions[dl]? = some D) :
+    ((D.rootsOf A dl).map fun x => x.2.2.size).sum ≤ Annotations.spotNodes P A := by
+  have hmem : (D, dl) ∈ P.definitions.zipIdx := List.mem_zipIdx_iff_getElem?.mpr hD
+  have hle := List.le_sum_of_mem (List.mem_map_of_mem (f := fun p : Definition × Nat =>
+    (p.1.members.map fun m => (A.member p.2 m.label).size).sum +
+      (p.1.tables.map fun t => (t.rows.map fun r => (A.size p.2 t.measure r.name).size).sum).sum)
+    hmem)
+  refine le_trans (le_of_eq ?_) hle
+  simp only [Definition.rootsOf, List.map_append, List.sum_append, List.map_map]
+  rw [sum_flatMap_nat]
+  simp [List.map_map, Function.comp_def]
+
+/-- Each root has at least one node of evidence at its declaration. -/
+theorem roots_count_le (A : Annotations) (dl : Nat) (P : Program)
+    (ha : Annotations.Representable P A) (D : Definition) (hD : P.definitions[dl]? = some D) :
     D.members.length + (D.tables.flatMap (tableRoots A dl)).length ≤ Usize.max := by
-  rw [pl2_usize_max_64 hrep.1]
-  obtain ⟨_, _, _, hall, _⟩ := hrep.2.2.1
-  obtain ⟨hml, _, htl, _, htr⟩ := hall D hD
-  have h1 : ∀ x ∈ D.tables.map (fun t => (tableRoots A dl t).length), x ≤ nameLimit - 1 := by
-    intro x hx
-    obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hx
-    have := htr t ht
-    rw [tableRoots_length]
-    omega
-  have h2 := List.sum_le_length_nsmul _ _ h1
-  simp only [List.length_map, smul_eq_mul] at h2
-  rw [List.length_flatMap]
-  unfold nameLimit at hml htl h2
-  have h3 : D.tables.length * (4294967296 - 1) ≤ (4294967296 - 1) * (4294967296 - 1) :=
-    Nat.mul_le_mul_right _ (by omega)
+  have count : ∀ xs : List (Option Nat × Expr × Ann),
+      xs.length ≤ (xs.map fun x => x.2.2.size).sum := by
+    intro xs
+    induction xs with
+    | nil => simp
+    | cons x xs ih =>
+      have hx : 0 < x.2.2.size := by cases x.2.2; simp [Ann.size]
+      simp only [List.length_cons, List.map_cons, List.sum_cons]
+      omega
+  have hs := (count (D.rootsOf A dl)).trans (rootsOf_size_le_spot hD)
+  rw [rootsOf_eq, List.length_append, memberRoots, memberRootsL, List.length_map] at hs
+  have hb := ha.2.1
+  unfold nameLimit at hb
+  have : 4294967295 ≤ Usize.max := by scalar_tac
   omega
 
 /-- `roots_of` gives the roots of the definition. -/
-theorem roots_of_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
-    (A : Annotations) (hin : PlanInputs rp ra P A) (d : Usize) (dl : Nat) (D : Definition)
+theorem roots_budget_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
+    (A : Annotations) (hin : BudgetInputs rp ra P A) (d : Usize) (dl : Nat) (D : Definition)
     (hd : NatRep d dl) (hD : P.definitions[dl]? = some D) :
     plan.occurrences.roots_of rp ra d ⦃ r => List.Forall₂ (RootEntryRep rp ra) r.val (D.rootsOf A dl) ⦄ := by
-  obtain ⟨hprog, hwp, hann, hwa, hrep, harep⟩ := hin
+  obtain ⟨hprog, hwp, hann, hwa, hrep, harep, room⟩ := hin
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hprog hd hD
-  have hcount := roots_count_le A dl P hrep D (List.mem_of_getElem? hD)
+  have hcount := roots_count_le A dl P harep D hD
   unfold plan.occurrences.roots_of
   obtain ⟨index, hindex, ht⟩ := Lemma.Proofs.spec_imp_exists
-    (TableSpec.member_ann_table_spec ra (Encode.ann_members_room hwa hrep.1))
+    (TableSpec.member_ann_table_spec ra room.annotations)
   rw [hindex, bind_ok]
   have hm := roots_members_spec rp ra P A hann d dl D rd hd hD hrd hdr index ht (alloc.vec.Vec.new _) []
     List.Forall₂.nil (by simp; omega)
@@ -291,5 +311,11 @@ theorem roots_of_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations
     (memberRoots A dl D) h5 (by omega) as ⟨res, hres⟩
   rw [rootsOf_eq]
   simpa using hres
+
+theorem roots_of_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
+    (A : Annotations) (hin : PlanInputs rp ra P A) (d : Usize) (dl : Nat) (D : Definition)
+    (hd : NatRep d dl) (hD : P.definitions[dl]? = some D) :
+    plan.occurrences.roots_of rp ra d ⦃ r => List.Forall₂ (RootEntryRep rp ra) r.val (D.rootsOf A dl) ⦄ :=
+  roots_budget_spec rp ra P A hin.budget d dl D hd hD
 
 end Lemma.Link

@@ -589,6 +589,7 @@ theorem OrdinaryBalance.walkFunds {ctx wid old ps nodes attempt budget P N}
   · apply (Finset.card_union_le ..).trans
     have cap := placesE_card counts.canon
     unfold Pid
+    rw [← show factors = reqCap / 24 from rfl]
     dsimp only [canon]
     omega
   · intro p mem
@@ -631,6 +632,7 @@ theorem ordinary_physical_return {ctx : eval.context.Ctx} {Λ : QueryMust.Ledg}
   have canonical := placesE_card counts.canon
   refine ⟨step.toMStep,⟨⟨rs,ob,eg,ledger.withSlots (fun _ h => List.mem_toFinset.mpr h),ghost⟩,?_⟩,step.ok⟩
   unfold Pid
+  rw [← show factors = reqCap / 24 from rfl]
   omega
 
 /-- The caller and physical balance at the input of an executed global read. -/

@@ -16,13 +16,10 @@ theorem usize_max_64 (hp : Lemma.Ir.Platform64) : Usize.max = 2 ^ 64 - 1 := by
   have h2 : UScalarTy.Usize.numBits = 64 := h
   simp [Usize.max, Usize.numBits, h2]
 
-/-- A natural number below `2^(2^39)` has at most `2^34` limbs. -/
 theorem wide_len_le {a : math.naturals.Natural} (ha : Natural.Wf a)
-    (h : Small (Natural.value a)) : a.limbs.val.length ≤ 2 ^ 34 := by
+    (h : Small (Natural.value a)) : a.limbs.val.length ≤ wideLimbs := by
   rw [Natural.length_iff ha, base_pow]
-  have : (2 : Nat) ^ 39 = 32 * 2 ^ 34 := by norm_num
-  unfold Small at h
-  rwa [← this]
+  exact h
 
 theorem wint_natAbs (w : plan.measures.Wide) : (wint w).natAbs = Natural.value w.magnitude := by
   unfold wint; split_ifs <;> simp
@@ -52,14 +49,14 @@ theorem wide_is_zero_proof (a : plan.measures.Wide) (ha : Natural.Wf a.magnitude
   step with is_zero_spec ha as ⟨b, hb⟩
   rw [hb, wint_eq_zero]
 
-theorem wide_add_core (hp : Lemma.Ir.Platform64) (a b : plan.measures.Wide)
+theorem wide_add_core (a b : plan.measures.Wide)
     (ha : Natural.Wf a.magnitude) (hb : Natural.Wf b.magnitude)
     (hla : Small (Natural.value a.magnitude)) (hlb : Small (Natural.value b.magnitude)) :
     plan.measures.wide_add a b ⦃ r => Natural.Wf r.magnitude ∧ wint r = wint a + wint b ⦄ := by
   unfold plan.measures.wide_add
   have la := wide_len_le ha hla
   have lb := wide_len_le hb hlb
-  have hm := usize_max_64 hp
+  have hm := wideLimbs_bounds.2.2
   obtain ⟨na, ma⟩ := a
   obtain ⟨nb, mb⟩ := b
   simp only at ha hb la lb ⊢
@@ -90,15 +87,15 @@ theorem wide_add_core (hp : Lemma.Ir.Platform64) (a b : plan.measures.Wide)
       simp only [wint, hv]
       cases na <;> cases nb <;> simp_all <;> omega
 
-theorem wide_add_spec (hp : Lemma.Ir.Platform64) (a b : plan.measures.Wide)
+theorem wide_add_spec (a b : plan.measures.Wide)
     (ha : Natural.Wf a.magnitude) (hb : Natural.Wf b.magnitude)
     (hla : Small (Natural.value a.magnitude)) (hlb : Small (Natural.value b.magnitude)) :
     plan.measures.wide_add a b ⦃ r => Natural.Wf r.magnitude ∧ wint r = wint a + wint b ∧
       (wint r).natAbs ≤ (wint a).natAbs + (wint b).natAbs ⦄ := by
-  refine spec_mono (wide_add_core hp a b ha hb hla hlb) fun r ⟨h1, h2⟩ => ⟨h1, h2, ?_⟩
+  refine spec_mono (wide_add_core a b ha hb hla hlb) fun r ⟨h1, h2⟩ => ⟨h1, h2, ?_⟩
   rw [h2]; exact Int.natAbs_add_le _ _
 
-theorem wide_mul_spec (hp : Lemma.Ir.Platform64) (a b : plan.measures.Wide)
+theorem wide_mul_spec (a b : plan.measures.Wide)
     (ha : Natural.Wf a.magnitude) (hb : Natural.Wf b.magnitude)
     (hla : Small (Natural.value a.magnitude)) (hlb : Small (Natural.value b.magnitude)) :
     plan.measures.wide_mul a b ⦃ r => Natural.Wf r.magnitude ∧ wint r = wint a * wint b ∧
@@ -106,7 +103,7 @@ theorem wide_mul_spec (hp : Lemma.Ir.Platform64) (a b : plan.measures.Wide)
   unfold plan.measures.wide_mul
   have la := wide_len_le ha hla
   have lb := wide_len_le hb hlb
-  have hm := usize_max_64 hp
+  have hm := wideLimbs_bounds.2.2
   step with multiply_natural_spec a.magnitude b.magnitude (by omega) as ⟨m, hmw, hmv⟩
   have hmv' : Natural.value m = Natural.value a.magnitude * Natural.value b.magnitude := hmv
   have hnat : ∀ r : plan.measures.Wide, r.magnitude = m → (wint r).natAbs =

@@ -64,6 +64,21 @@ def NeedOk (c : Ctx) (M : Memo) (π q : Place) : Prop :=
 The machine keeps it (the cells made are bounded by the bound). -/
 def HeapRoom (heap : eval.heap.Heap) : Prop := heap.cells.val.length + 2 ^ 45 ≤ Usize.max
 
+/-- On a narrow target the vector capacity bound also limits the length of a list traversal. -/
+def HeapStepRoom (heap : eval.heap.Heap) : Prop :=
+  HeapRoom heap ∨
+    (heap.cells.val.length + 3 * 2 ^ 30 + 64 ≤ Usize.max ∧
+     (∀ c ∈ heap.ids.val, (2 * c.val.length + 4) * 4 ≤ 2 ^ 31 - 1) ∧
+     (∀ c ∈ heap.rows.val, (2 * c.val.length + 4) * 4 ≤ 2 ^ 31 - 1) ∧
+     (∀ c ∈ heap.dims.val, (2 * c.val.length + 4) * 4 ≤ 2 ^ 31 - 1))
+
+theorem HeapStepRoom.slack {heap : eval.heap.Heap} (h : HeapStepRoom heap) :
+    heap.cells.val.length + 3 * 2 ^ 30 + 64 ≤ Usize.max := by
+  rcases h with h | h
+  · unfold HeapRoom at h
+    omega
+  · exact h.1
+
 /-- The dimension of an amount has exponents of at most 2^40: the values of a typed answer have the
 exponents of their types, within 1,024 (`Ty.WF`). -/
 def _root_.Lemma.Ir.Value.DimBounded : Value → Prop
@@ -136,7 +151,10 @@ is of bounded dimension, and the values are of `T` (the partial results of a `su
 of a typed answer are of the type of its elements; for a `product` the exponents of the dimension
 add, so that without the bound the Rust gives `Undefined` where `Ir.productOut` gives a value). -/
 def Lists.FoldSide (op : Op) (T : Elem) (xs : List Value) : Prop :=
-  opType op [(T, none), (T, none)] = some T ∧ (∀ w : Value, Ir.Value.OfElem w T → w.DimBounded) ∧
+  opType op [(T, none), (T, none)] = some T ∧
+    ((∀ w : Value, Ir.Value.OfElem w T → w.DimBounded) ∧
+      ∃ P : Program, P.measures.length ≤ largest ∧
+        (T = .number ∨ ∃ m, T = .measure m ∧ m.WF P)) ∧
     ∀ x ∈ xs, Ir.Value.OfElem x T
 
 /-- What the rule of the place `π` needs of the memo `M` and of the place, besides what `StepEnv`
@@ -149,7 +167,7 @@ structure StepSide (c : Ctx) (M : Memo) (π : Place) : Prop where
   /-- The distinct places that the rule reads and the elements of what it gives. -/
   cost : ∀ rs o, Step c M π rs o → rs.dedup.length ≤ longest ∧ o.listLen ≤ longest
   /-- The binders of the frame of an application. -/
-  positions : ∀ f n args, π.expr = .apply f n args → π.frame.positions.length < nameLimit
+  positions : ∀ f n args, π.expr = .apply f n args → π.frame.positions.length ≤ 2 ^ 28
   /-- The dimension of a unit. -/
   unitFits : ∀ fl, π.expr = .unit fl →
     (c.prog.factorsDim (fl.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2))).Fits64
@@ -182,6 +200,10 @@ structure StepSide (c : Ctx) (M : Memo) (π : Place) : Prop where
   keyedTable : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ rl,
     M ⟨π.frame, le⟩ = some (.val (.keyed rl)) →
     Distinct rl ∧ ∀ r ∈ rl, c.prog.keyLen r.1.definition = some r.2.length
+  /-- A key scan can visit each field and its owning row before deduplication. -/
+  keyedRaw : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ v ts,
+    M ⟨π.frame, le⟩ = some (.val v) → v.asList? = some ts →
+    ts.length * (1 + Room.κ c.prog) < Usize.max
   /-- The keys of the rows that `unique` and `index` make have a range at most at their last part. -/
   keyedRangeLast : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ (v : Value)
     (ts : List Thunk) (rs : List Place) (os : List Outcome) (xs : List Value),
@@ -197,18 +219,28 @@ structure StepSide (c : Ctx) (M : Memo) (π : Place) : Prop where
   /-- A `given` reads pending paths only through the violation `present`. -/
   pending : ∀ l fb, π.expr = .given l fb → PendingOk c M
 
+/-- The input tables and limits used by a step, independently of the machine word width. -/
+def StepInput (c : Ctx) : Prop :=
+  c.prog.Encodable ∧ Annotations.Representable c.prog c.ann ∧ c.RequestRepresentable
+
+theorem StepInput.of_representable {c : Ctx} (h : c.Representable) : StepInput c :=
+  ⟨h.1.2, h.2⟩
+
+theorem StepInput.of_encodable {c : Ctx} (h : c.Encodable) : StepInput c :=
+  ⟨h.1, h.2.1, h.2.2.1⟩
+
 /-- What a rule starts from: a context of the Lean and of the Rust, a plan and an accepted request,
 the working precision of the Rust, and a memo of the Rust for the entries `es` (`MemoOk`). -/
 def StepEnv (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
     (memo : eval.outcome.Memo) (es : List Entry) : Prop :=
-  CtxRep ctx heap c ∧ WfCtx ctx heap ∧ c.Representable ∧ c.δ = δRust ∧ Setup c c.ann L ∧
-    MemoEntriesRep ctx.program.exprs.nodes.val heap memo es ∧ MemoOk c es ∧ HeapRoom heap ∧ CellsSmall heap
+  CtxRep ctx heap c ∧ WfCtx ctx heap ∧ StepInput c ∧ c.δ = δRust ∧ Setup c c.ann L ∧
+    MemoEntriesRep ctx.program.exprs.nodes.val heap memo es ∧ MemoOk c es ∧ HeapStepRoom heap ∧ CellsSmall heap
 
 /-- `StepEnv` without the room of the heap: it is kept when the heap is extended by the cells that a
 rule adds (the room is used once, where a rule starts). -/
 def StepEnvCore (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
     (memo : eval.outcome.Memo) (es : List Entry) : Prop :=
-  CtxRep ctx heap c ∧ WfCtx ctx heap ∧ c.Representable ∧ c.δ = δRust ∧ Setup c c.ann L ∧
+  CtxRep ctx heap c ∧ WfCtx ctx heap ∧ StepInput c ∧ c.δ = δRust ∧ Setup c c.ann L ∧
     MemoEntriesRep ctx.program.exprs.nodes.val heap memo es ∧ MemoOk c es
 
 theorem StepEnv.core {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
@@ -1048,7 +1080,7 @@ def ValuesRep (nodes : List ir.program.Node) (heap : eval.heap.Heap)
 the tables of the context agree with its program and annotations. -/
 def PureEnv (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) : Prop :=
   ProgramRep ctx.program c.prog ∧ WfProgram ctx.program ∧
-    WfHeap ctx.program.exprs.nodes.val heap ∧ c.δ = δRust ∧ HeapRoom heap ∧ CellsSmall heap ∧
+    WfHeap ctx.program.exprs.nodes.val heap ∧ c.δ = δRust ∧ HeapStepRoom heap ∧ CellsSmall heap ∧
     TablesRep ctx.program ctx.annotations ctx.tables
 
 /-- A function that gives an optional outcome and a heap that extends the heap and is well formed,
@@ -1322,7 +1354,7 @@ up in the table, which `Prepared::new` fills for the units of the tables only. -
 def Pure.sizePlacesNodes : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (names : Slice (Usize × Usize)) (os : Slice eval.outcome.Outcome) (os' : List Outcome),
-    PureEnv ctx heap c → names.val.length ≤ 2 ^ 44 →
+    PureEnv ctx heap c → heap.cells.val.length + names.val.length + 1 ≤ Usize.max →
     List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap) os.val os' →
     ∀ nl : List (Nat × Nat), List.Forall₂ (fun (p : Usize × Usize) (q : Nat × Nat) =>
         NatRep p.1 q.1 ∧ NatRep p.2 q.2) names.val nl →

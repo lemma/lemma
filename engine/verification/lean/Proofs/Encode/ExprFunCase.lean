@@ -12,7 +12,7 @@ namespace Lemma.Link.Encode
 
 open Lemma.Ir
 
-theorem fun_case (hpl : Platform64) (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (e e' : Expr)
+theorem fun_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (e e' : Expr)
     (hg : Good e) (hn : nodes[i]? = some (enc f e))
     (hp : ∀ p ∈ e.parts, ∀ y, ExprRep nodes (f p).val y → y = p)
     (hr : ExprRep nodes i e') : e' = e := by
@@ -31,7 +31,7 @@ theorem fun_case (hpl : Platform64) (nodes : List ir.program.Node) (f : Expr →
     rename_i q
     simp only [enc, ir.program.Node.Number.injEq] at h2
     subst h2
-    rw [← hq, (ratOf_spec hpl (show NumSized q from hnm)).2]
+    rw [← hq, (ratOf_spec (show NumSized q from hnm)).2]
   | text h hp' =>
     have h2 := key _ h
     cases e <;> try (simp [enc] at h2; done)

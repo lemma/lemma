@@ -46,10 +46,10 @@ theorem part_valTyW (H : Hyp w A L) {M : Memo} (hM : MemoTyW w.ctx.prog A M) {Φ
 /-! ## The frame of an application and the units -/
 
 /-- The binders of the frame of a well-typed place are fewer than `nameLimit`. -/
-theorem side_positions (hR : w.ctx.Representable) {π : Place} {d : Nat} {Γ : Scope}
+theorem side_positions (hR : Lemma.Link.StepInput w.ctx) {π : Place} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} (hP : PlaceTyW w.ctx.prog A π d Γ ns a) :
-    π.frame.positions.length < nameLimit := by
-  have h1 := occ_binders_lt hP.1 (counted_es hR)
+    π.frame.positions.length ≤ 2 ^ 28 := by
+  have h1 := occ_binders_le hP.1 (counted_es hR)
   have hl := (frameW_inv hP.2).2.2.2.1
   have : π.frame.positions.length = π.frame.bound.length := by simp [Frame.positions]
   omega
@@ -197,7 +197,8 @@ theorem side_sum (H : Hyp w A L) {M : Memo} (hM : MemoTyW w.ctx.prog A M) {Φ : 
     rcases hT with rfl | ⟨m, rfl⟩
     · exact Or.inl rfl
     · exact Or.inr ⟨m, rfl, by simpa [Ty.WF, Elem.WF] using hw⟩
-  exact ⟨FFold.opType_add hwf, ofElem_dimBounded hwf,
+  exact ⟨FFold.opType_add hwf, ⟨ofElem_dimBounded hwf, w.ctx.prog,
+          Nat.le_of_not_gt (fun h => H.setup.planned.hsmall (Or.inr (Or.inl h))), hwf⟩,
     body_elems_ofElem H hM hP rfl hlT hbT hT hx hva hg hm⟩
 
 /-- The values of the bodies of a well-typed `product` (`StepSide.product`). -/
@@ -220,7 +221,8 @@ theorem side_product (H : Hyp w A L) {M : Memo} (hM : MemoTyW w.ctx.prog A M) {�
     rcases hT with rfl | rfl
     · exact Or.inl rfl
     · exact Or.inr ⟨_, rfl⟩
-  exact ⟨T, FFold.opType_mul hT, ofElem_dimBounded hwf,
+  exact ⟨T, FFold.opType_mul hT, ⟨ofElem_dimBounded hwf, w.ctx.prog,
+          Nat.le_of_not_gt (fun h => H.setup.planned.hsmall (Or.inr (Or.inl h))), hwf⟩,
     body_elems_ofElem H hM hP rfl hlT hbT hT' hx hva hg hm⟩
 
 /-- The keys of a well-typed `sort` are of one ordered type (`StepSide.sort`). -/

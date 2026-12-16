@@ -323,7 +323,7 @@ def KdRaise1 : Prop :=
 theorem kdRaise1_proof : KdRaise1 := by
   intro ctx heap c frame Φ r q hpe hΦ hreq hrs
   obtain ⟨hP, hWP, hwf, hδ, hroom, hsm, hT⟩ := hpe
-  have h := s1_raise hP hT rfl hwf hWP.1 (by unfold HeapRoom at hroom; omega) hsm hΦ hreq hrs
+  have h := s1_raise hP hT rfl hwf hWP.1 (by have := hroom.slack; omega) hsm hΦ hreq hrs
   obtain ⟨o, heap', hr, hx⟩ := s1_spec_exists_pair h
   exact ⟨o, heap', hr, ⟨hx.1, hx.2.1, hx.2.2.1, fun _ => hx.2.2.2.1⟩, hx.2.2.2.2⟩
 

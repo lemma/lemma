@@ -220,7 +220,8 @@ theorem entry_pair_site_outputs (hS : Setup c A L) (hT : TotalLaw c (c.prog.boun
     · exact (cost true π h (fun _ => con)).trans (le_max_left ..)
     · exact (cost false π h (fun eq => by cases eq)).trans (le_max_right ..)
 
-theorem must_member_unit_outputs (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem must_member_unit_outputs [policy : ReadPolicy c.prog] [ReadCoverage (c.accepting A L) policy]
+    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (choice : ClassChoice (c.accepting A L) ch)
     (rep : ∀ τ a, rec τ a → ARec.Rep (c.accepting A L) τ a) :
     let w := c.accepting A L
@@ -243,14 +244,14 @@ theorem must_member_unit_outputs (hS : Setup c A L) (hT : TotalLaw c (c.prog.bou
         | rw [directReserve_project _ _ _ _ form]; simp [mustDirectPrice,form]; omega
         | simp [directReserve,directWeight,mustDirectPrice,form]) (fun o mode S Φ pos frame good held con => by
       obtain ⟨Γ,ns,os,site,-,-,-,kids⟩ := entry_mixed_kids hS hT (pos mode) frame good held con
-      exact direct_site_of_kids F E rfl req site target mode (fun _ => kids))
+      exact direct_site_of_kids (w := w) (policy := policy) F E rfl req site target mode (fun _ => kids))
   have keys := entry_pair_site_outputs hS hT he choice rep (KeySource w)
     (by rintro π τ ⟨l,t,j,ps,form,-⟩ m u h; rcases form with eq | eq <;> rw [eq] at h <;> cases h)
     (fun o _ => keyWeight c.prog A L.rows o) (keyReserve c.prog A L.rows)
     (fun o => (min_le_left ..).trans (by simp [keyReserve]; omega)) (fun o mode S Φ pos frame good held con => by
       -- Key members always use the aggregate element count in the abstract environment.
       obtain ⟨Γ,ns,os,-,-,-,-,kids⟩ := entry_mixed_kids hS hT (pos false) frame good held (fun h => by cases h)
-      exact key_outputs_of_kids F E rfl req target (fun _ => kids))
+      exact key_outputs_of_kids (w := w) (policy := policy) F E rfl req target (fun _ => kids))
   rw [List.sum_map_mul_left,List.sum_map_add,Nat.mul_add]
   apply (direct.union keys).mono
   rintro σ ⟨τ,⟨π,k,src | src⟩,ok,out⟩

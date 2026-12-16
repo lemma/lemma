@@ -182,7 +182,7 @@ theorem measurePiece_proof : MeasurePiece := by
         plan.reports.Reason.MeasureCycle bm
       rw [ho3]
       simp only [bind_ok]
-      obtain ⟨w, hwEq, hw1, hw2⟩ := spec_imp_exists (dim_wide_proof hprog hp hn hC i)
+      obtain ⟨w, hwEq, hw1, hw2⟩ := spec_imp_exists (dim_wide_proof hprog (.of_wide hp hn) hn hC i)
       rw [hwEq]
       simp only [bind_ok]
       rw [hi.1] at hw2
@@ -209,8 +209,8 @@ theorem measurePiece_proof : MeasurePiece := by
       have hww : plan.measures.wide_within (alloc.vec.Vec.deref w) 1024#i64 ⦃ r =>
           r = true ↔ ∀ m, ((P.dim il) m).natAbs ≤ 1024 ⦄ := by
         have hs : ∀ p ∈ (alloc.vec.Vec.deref w).val, Small (Natural.value p.2.magnitude) := by
-          intro p hpm; exact small_wide hn hw1 p (by simpa using hpm)
-        have hsp := wide_within_loop_spec hp (alloc.vec.Vec.deref w) 1024#i64 (by scalar_tac)
+          intro p hpm; exact small_wide (.of_wide hp hn) hw1 p (by simpa using hpm)
+        have hsp := wide_within_loop_spec (alloc.vec.Vec.deref w) 1024#i64 (by scalar_tac)
           (by intro p hpm; exact (hw1.2 p (by simpa using hpm)).2.1) hs
         unfold plan.measures.wide_within
         refine spec_mono hsp ?_

@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q19Pop
 
 /-! `plan::room` (`query_room`), the walk of `walk_root`: every occurrence has its segment
@@ -12,7 +13,7 @@ namespace Lemma.Link.RoomQ
 
 open Room
 
-variable (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
+variable (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program) [policy : ReadPolicy P]
   (A : Annotations) (N : Nat) (reg : Bool) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat)
   (E0 : Env)
 
@@ -22,7 +23,7 @@ theorem chain_last_mem {anc : List Expr} {a b : Expr}
   exact h.2.2 a (by simp) b (by simp)
 
 /-- The children of the item, one after the other, given the segment of each child. -/
-theorem mid_run (hin : PlanInputs rp ra P A) (w : plan.room.Walk)
+theorem mid_run (hin : BudgetInputs rp ra P A) (w : plan.room.Walk)
     (hw : WalkRep ra P A N reg M e1 mm w) (d : Usize) (anc : List Expr) (o : Occ) (X : FoldsN)
     (s0 : WS) (pre : List plan.room.Visit) (V : plan.room.Visit) (post : plan.room.Folds → Prop)
     (hkid : ∀ c : Occ, c.e ∈ o.e.parts → SegOK rp ra P A N reg n M e1 mm E0 w d c)
@@ -47,7 +48,7 @@ theorem mid_run (hin : PlanInputs rp ra P A) (w : plan.room.Walk)
       (fun t' hp => ih (j + 1) t' (by omega) (hback t' hp))
 
 /-- Every occurrence of an expression smaller than `k` has its segment. -/
-theorem seg_lt (hin : PlanInputs rp ra P A) (w : plan.room.Walk)
+theorem seg_lt (hin : BudgetInputs rp ra P A) (w : plan.room.Walk)
     (hw : WalkRep ra P A N reg M e1 mm w) (d : Usize)
     (henv : EnvRep rp ra P N ⟨rp, ra, w.rows, d, w.low, w.row, w.arg⟩ E0) (k : Nat) :
     ∀ o : Occ, SizeOf.sizeOf o.e < k → SegOK rp ra P A N reg n M e1 mm E0 w d o := by
@@ -65,7 +66,7 @@ theorem seg_lt (hin : PlanInputs rp ra P A) (w : plan.room.Walk)
     rintro y ⟨t', rfl, hP⟩
     exact hk t' hP
 
-theorem seg_all (hin : PlanInputs rp ra P A) (w : plan.room.Walk)
+theorem seg_all (hin : BudgetInputs rp ra P A) (w : plan.room.Walk)
     (hw : WalkRep ra P A N reg M e1 mm w) (d : Usize)
     (henv : EnvRep rp ra P N ⟨rp, ra, w.rows, d, w.low, w.row, w.arg⟩ E0) (o : Occ) :
     SegOK rp ra P A N reg n M e1 mm E0 w d o :=

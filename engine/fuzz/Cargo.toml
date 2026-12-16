@@ -1,0 +1,59 @@
+[package]
+name = "lemma-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[lib]
+name = "lemma_fuzz"
+path = "src/lib.rs"
+test = false
+doc = false
+bench = false
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+
+lemma-engine = { path = ".." }
+lemma = { path = "../../cli" }
+
+[[bin]]
+name = "fuzz_parser"
+path = "fuzz_targets/fuzz_parser.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_expressions"
+path = "fuzz_targets/fuzz_expressions.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_literals"
+path = "fuzz_targets/fuzz_literals.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_data_bindings"
+path = "fuzz_targets/fuzz_data_bindings.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_lists_uses"
+path = "fuzz_targets/fuzz_lists_uses.rs"
+test = false
+doc = false
+bench = false

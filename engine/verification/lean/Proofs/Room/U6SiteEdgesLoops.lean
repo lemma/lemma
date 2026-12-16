@@ -302,10 +302,6 @@ theorem site_edges_loop2_loop0_spec (ctx : eval.context.Ctx) (P : Program) (A : 
       exact ⟨hI, by omega⟩
   · exact ⟨hi, hinv, hcount⟩
 
-/-- The members of the first `d` definitions. -/
-def memBefore (P : Program) (d : Nat) : Nat :=
-  ((P.definitions.take d).map fun D => D.members.length).sum
-
 /-- The loop over the definitions: the edges of the rows. -/
 theorem site_edges_loop2_spec (ctx : eval.context.Ctx) (P : Program) (A : Annotations)
     (hT : TablesRep ctx.program ctx.annotations ctx.tables) (hprog : ProgramRep ctx.program P)

@@ -822,6 +822,16 @@ fn emit_nodes<'s>(
         .values()
         .copied()
         .collect::<std::collections::BTreeSet<_>>();
+    // Keep unit eligibility fixed while the sizes and their dependencies
+    // are emitted. Subsequent independent inputs can share one planner round.
+    let mut sizes = g
+        .measures
+        .tables
+        .values()
+        .flatten()
+        .map(|(_, u)| u.size)
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut size_rank = 0;
     let mut group_ranks = BTreeMap::new();
     let mut calendar_widths = BTreeMap::new();
     let mut pending = ordering.nodes;
@@ -1172,9 +1182,13 @@ fn emit_nodes<'s>(
                 }
                 // Applications require strict descent only into arguments
                 // bound to this member. A fallback is another strict edge.
-                (Node::Given(..), _) if g.measures.tables.is_empty() => {
+                (Node::Given(..), _) if sizes.is_empty() => {
                     let fallback = below.next().map_or(0, |id| at(id).0);
-                    (argument_rank.max(fallback) + 2, 0)
+                    (argument_rank.max(fallback).max(size_rank) + 2, 0)
+                }
+                (Node::Unit(_), _) if sizes.is_empty() => {
+                    let operand = below.map(|id| at(id).0).max().unwrap_or(0);
+                    (operand.max(size_rank) + 2, 0)
                 }
                 (Node::Project(_, label, targets, _), Form::Projection(_) | Form::Across(..)) => {
                     let target = targets
@@ -1249,6 +1263,9 @@ fn emit_nodes<'s>(
                     g.formats.insert(i, style);
                 }
             }
+        }
+        if sizes.remove(&i) {
+            size_rank = size_rank.max(rank);
         }
         results[i] = Some(Emitted {
             format_input,

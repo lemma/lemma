@@ -111,14 +111,8 @@ noncomputable def loopMeasure (L : LoopEnv) : LState → Nat
   | (_, _, _, choices, _, _, _, searching) =>
     if searching then L.TB + 1 - rankC L.B L.D choices else 0
 
-/-- The rule of the place over the memo of a node, as the Lean (`S`), in a heap that extends the
-first one and is within the room `Lim`. -/
-def NodeOk (L : LoopEnv) (ctx : eval.context.Ctx) (place : eval.outcome.Place) (Lim : Nat) : Prop :=
-  ∀ (fs : List LFrame) (heap : eval.heap.Heap) (memo : eval.outcome.Memo), Reach L.K fs →
-    HeapExtends L.heap0 heap → WfHeap L.nodes heap → CellsSmall heap →
-    heap.cells.val.length ≤ Lim →
-    MemoEntriesRep L.nodes heap memo (nodeEntries L.fixedL fs) →
-    ((nodeEntries L.fixedL fs).map (·.place)).Nodup →
+def NodeResult (L : LoopEnv) (ctx : eval.context.Ctx) (place : eval.outcome.Place)
+    (fs : List LFrame) (heap : eval.heap.Heap) (memo : eval.outcome.Memo) : Prop :=
     ∃ s heap', eval.steps.step ctx heap memo place 0#usize = .ok (s, heap') ∧
       HeapExtends heap heap' ∧ WfHeap L.nodes heap' ∧ CellsSmall heap' ∧
       Grow L.nodes L.Ob L.Cost heap heap' ∧
@@ -128,6 +122,29 @@ def NodeOk (L : LoopEnv) (ctx : eval.context.Ctx) (place : eval.outcome.Place) (
       | .Need q _ => ∃ πq, PlaceRep L.nodes heap' q πq ∧
           L.S (nodeEntries L.fixedL fs) = .need πq ∧
           Memo.ofEntries (nodeEntries L.fixedL fs) πq = none
+
+/-- The step obligation at the current heap, for a reachable choice stack. -/
+def NodeOkAt (L : LoopEnv) (ctx : eval.context.Ctx) (place : eval.outcome.Place) (Lim : Nat)
+    (heap : eval.heap.Heap) : Prop :=
+  ∀ (fs : List LFrame) (memo : eval.outcome.Memo), Reach L.K fs →
+    HeapExtends L.heap0 heap → WfHeap L.nodes heap → CellsSmall heap →
+    heap.cells.val.length ≤ Lim →
+    MemoEntriesRep L.nodes heap memo (nodeEntries L.fixedL fs) →
+    ((nodeEntries L.fixedL fs).map (·.place)).Nodup →
+    NodeResult L ctx place fs heap memo
+
+/-- The rule of the place over the memo of a node, as the Lean (`S`), in a heap that extends the
+first one and is within the room `Lim`. -/
+def NodeOk (L : LoopEnv) (ctx : eval.context.Ctx) (place : eval.outcome.Place) (Lim : Nat) : Prop :=
+  ∀ (fs : List LFrame) (heap : eval.heap.Heap) (memo : eval.outcome.Memo),
+    Reach L.K fs → HeapExtends L.heap0 heap → WfHeap L.nodes heap → CellsSmall heap →
+    heap.cells.val.length ≤ Lim →
+    MemoEntriesRep L.nodes heap memo (nodeEntries L.fixedL fs) →
+    ((nodeEntries L.fixedL fs).map (·.place)).Nodup →
+    NodeResult L ctx place fs heap memo
+
+theorem NodeOk.atHeap {L ctx place Lim} (node : NodeOk L ctx place Lim) (heap : eval.heap.Heap) :
+    NodeOkAt L ctx place Lim heap := fun fs memo => node fs heap memo
 
 /-- **The reads of every done leaf are places of the memo of its node**: the fixed
 places and the places given. The reads `Gathered` keeps are distinct (`SeenRep`), so with this
@@ -499,8 +516,8 @@ def LoopPostAt (L : LoopEnv) (paid : Nat → Nat) : eval.heap.Heap × eval.query
 abbrev LoopPost (L : LoopEnv) := LoopPostAt L (uniformCharge L)
 
 /-- The premises of the loop that do not change. -/
-structure LoopHyp (L : LoopEnv) (Lim : Nat) (p : ir.program.Program) (a : ir.annotations.Annotations)
-    (t : eval.context.Tables) (r : eval.request.Request) (place : eval.outcome.Place)
+structure LoopFacts (L : LoopEnv) (Lim : Nat) (p : ir.program.Program) (a : ir.annotations.Annotations)
+    (t : eval.context.Tables) (r : eval.request.Request)
     (mode : eval.query.astep.Mode) (reps : eval.query.astep.ReadReps) (limit : Usize) : Prop where
   nodes : p.exprs.nodes.val = L.nodes
   wfe : WfExprs L.nodes
@@ -513,6 +530,11 @@ structure LoopHyp (L : LoopEnv) (Lim : Nat) (p : ir.program.Program) (a : ir.ann
   wit : WitBound L
   reads : ∀ fs rs o, Reach L.K fs → L.K fs = .leaf (.done rs o) → rs.dedup.length ≤ L.Cr
   room : LoopRoom L Lim reps
+
+structure LoopHyp (L : LoopEnv) (Lim : Nat) (p : ir.program.Program) (a : ir.annotations.Annotations)
+    (t : eval.context.Tables) (r : eval.request.Request) (place : eval.outcome.Place)
+    (mode : eval.query.astep.Mode) (reps : eval.query.astep.ReadReps) (limit : Usize) : Prop
+    extends LoopFacts L Lim p a t r mode reps limit where
   node : NodeOk L { program := p, annotations := a, tables := t, request := r } place Lim
 
 theorem body_cells {L : LoopEnv} {heap heap1 : eval.heap.Heap} {n : Nat}
@@ -591,16 +613,18 @@ theorem afterRoot_searchCharge {L : LoopEnv} {ctx : eval.context.Ctx}
       omega
 
 /-- **The body of the loop**: one round keeps the invariant and lowers the measure. -/
-theorem search_loop1_body_spec_charged {L : LoopEnv} {Lim : Nat} {p : ir.program.Program}
+theorem search_loop1_body_spec_charged_at {L : LoopEnv} {Lim : Nat} {p : ir.program.Program}
     {a : ir.annotations.Annotations} {t : eval.context.Tables} {r : eval.request.Request}
     {place : eval.outcome.Place} {mode : eval.query.astep.Mode} {reps : eval.query.astep.ReadReps}
-    {limit : Usize} (H : LoopHyp L Lim p a t r place mode reps limit)
+    {limit : Usize} (H : LoopFacts L Lim p a t r mode reps limit)
     {paid : Nat → Nat} (C : SearchCharge L
       { program := p, annotations := a, tables := t, request := r } place paid)
     (heap : eval.heap.Heap) (depths : eval.query.table.DepthTable) (memo : eval.outcome.Memo)
     (choices : eval.query.astep.Choices) (g : eval.query.astep.Gathered)
     (missing : alloc.vec.Vec eval.outcome.Place) (seen : eval.table.KeyTable) (searching : Bool)
-    (hx : LoopInvAt L paid (heap, depths, memo, choices, g, missing, seen, searching)) :
+    (hx : LoopInvAt L paid (heap, depths, memo, choices, g, missing, seen, searching))
+    (node : searching = true → NodeOkAt L
+      { program := p, annotations := a, tables := t, request := r } place Lim heap) :
     eval.query.astep.search_loop1.body place mode p a t r reps limit heap depths memo choices g
       missing seen searching ⦃ res => match res with
         | .done y => LoopPostAt L paid y
@@ -617,7 +641,7 @@ theorem search_loop1_body_spec_charged {L : LoopEnv} {Lim : Nat} {p : ir.program
     obtain ⟨hin, hfR, hME, hnd, ⟨hltB, hlt, hlenL⟩, hl⟩ := live_facts H.wit hlive
     have hre := hlive.2.2.2.1
     have hcl : heap.cells.val.length ≤ Lim := cells_le_lim H.room (le_of_lt hlt) (grow_mono_c hcells (C.room _ (le_of_lt hlt)))
-    obtain ⟨s, heap1, hst, hx1, hw1, hcs1, hc1, hs⟩ := H.node lfs heap memo hre hx0 hw hcs hcl hME hnd
+    obtain ⟨s, heap1, hst, hx1, hw1, hcs1, hc1, hs⟩ := node rfl lfs memo hre hx0 hw hcs hcl hME hnd
     obtain ⟨delta, hdelta, hbill⟩ := C.next lfs heap memo s heap1 hre hw hME hx0 hcs hnd hcells hlt hst hc1
     have hstep := grow_mono_c (grow_trans hcells hdelta)
       (show paid (rankR L.K [] L.D lfs) + delta ≤ paid (rankR L.K [] L.D lfs + 1) by omega)
@@ -768,6 +792,24 @@ theorem search_loop1_body_spec_charged {L : LoopEnv} {Lim : Nat} {p : ir.program
           simp only [hlenn, decide_false, Bool.false_eq_true, ↓reduceIte, hop, bind_ok,
             Std.uncurry_apply_pair]
           exact (spec_ok _).mpr hpo
+
+theorem search_loop1_body_spec_charged {L : LoopEnv} {Lim : Nat} {p : ir.program.Program}
+    {a : ir.annotations.Annotations} {t : eval.context.Tables} {r : eval.request.Request}
+    {place : eval.outcome.Place} {mode : eval.query.astep.Mode} {reps : eval.query.astep.ReadReps}
+    {limit : Usize} (H : LoopHyp L Lim p a t r place mode reps limit)
+    {paid : Nat → Nat} (C : SearchCharge L
+      { program := p, annotations := a, tables := t, request := r } place paid)
+    (heap : eval.heap.Heap) (depths : eval.query.table.DepthTable) (memo : eval.outcome.Memo)
+    (choices : eval.query.astep.Choices) (g : eval.query.astep.Gathered)
+    (missing : alloc.vec.Vec eval.outcome.Place) (seen : eval.table.KeyTable) (searching : Bool)
+    (hx : LoopInvAt L paid (heap, depths, memo, choices, g, missing, seen, searching)) :
+    eval.query.astep.search_loop1.body place mode p a t r reps limit heap depths memo choices g
+      missing seen searching ⦃ res => match res with
+        | .done y => LoopPostAt L paid y
+        | .cont x' => LoopInvAt L paid x' ∧
+            loopMeasure L x' < loopMeasure L (heap, depths, memo, choices, g, missing, seen, searching) ⦄ :=
+  search_loop1_body_spec_charged_at H.toLoopFacts C heap depths memo choices g missing seen searching
+    hx (fun _ => H.node.atHeap heap)
 
 theorem search_loop1_body_spec {L : LoopEnv} {Lim : Nat} {p : ir.program.Program}
     {a : ir.annotations.Annotations} {t : eval.context.Tables} {r : eval.request.Request}

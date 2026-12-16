@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q50Mid
 public import Proofs.Room.U14UnitSpan
 
@@ -49,7 +50,7 @@ theorem row_members_len_spec (rp : ir.program.Program) (P : Program) (hrep : Pro
 
 /-- `path_places`: `Room.pathPlaces`. -/
 theorem path_places_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
-    (A : Annotations) (N : Nat) (hin : PlanInputs rp ra P A)
+    (A : Annotations) (N : Nat) (hin : BudgetInputs rp ra P A)
     (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
     (hoccs : List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
         List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) occs.val P.definitions.zipIdx)
@@ -134,32 +135,32 @@ theorem nameableUnits_lt (P : Program) (A : Annotations) (d l : Nat) (x : Nat ×
 
 /-- `unit_places`: `Room.unitPlaces`. -/
 theorem unit_places_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} (N : Nat)
-    (V : VEnv ctx P A) (frames : Slice U128)
+    {R : Program → Prop} (V : VectorEnv ctx P A R) (frames : Slice U128)
     (hfr : VRep frames.val P.definitions.length (siteFrames P A N)) (d l : Usize)
     (hm : ∃ D m, P.definitions[d.val]? = some D ∧ D.member l.val = some m)
-    (dim : Slice (Usize × I64)) {D : Dimension} (hdim : DimListRep dim.val D) :
-    plan.room.unit_places ctx frames d l dim ⦃ s => s.val = cl (unitPlaces P A N d.val l.val) ⦄ := by
+    (hroom : defRowsFrom ctx.program.definitions.val 0 + 1 ≤ Usize.max) :
+    plan.room.unit_places ctx frames d l ⦃ s => s.val = cl (unitPlaces P A N d.val l.val) ⦄ := by
   unfold plan.room.unit_places
-  obtain ⟨u, hu, hu1, -, -⟩ := spec_imp_exists (unit_vectors_spec V d l hm dim hdim)
+  obtain ⟨u, hu, hu1, -, -⟩ := spec_imp_exists (unit_candidates_spec V d l hm hroom)
   rw [hu, bind_ok]
   unfold unitPlaces
   rw [← hu1]
-  have hlt : ∀ x ∈ u.units.val, x.1.val < P.definitions.length := fun x hx =>
+  have hlt : ∀ x ∈ u.val, x.1.val < P.definitions.length := fun x hx =>
     nameableUnits_lt P A d.val l.val (vals3 x) (by rw [← hu1]; exact List.mem_map_of_mem hx)
   unfold plan.room.unit_places_loop
-  apply loop.spec_decr_nat (measure := fun (q : U128 × Usize) => u.units.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ u.units.val.length ∧
-      q.1.val = cl (((u.units.val.take q.2.val).map vals3 |>.map fun x => siteFrames P A N x.1).sum))
+  apply loop.spec_decr_nat (measure := fun (q : U128 × Usize) => u.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ u.val.length ∧
+      q.1.val = cl (((u.val.take q.2.val).map vals3 |>.map fun x => siteFrames P A N x.1).sum))
   · rintro ⟨s, i⟩ ⟨hi, hs⟩
     dsimp only at hi hs ⊢
     unfold plan.room.unit_places_loop.body
-    by_cases hil : i < alloc.vec.Vec.len u.units
-    · have hil' : i.val < u.units.val.length := by
-        have := alloc.vec.Vec.len_val u.units; scalar_tac
+    by_cases hil : i < alloc.vec.Vec.len u
+    · have hil' : i.val < u.val.length := by
+        have := alloc.vec.Vec.len_val u; scalar_tac
       simp only [hil, ↓reduceIte]
-      have hx : u.units.val[i.val]? = some u.units.val[i.val] := List.getElem?_eq_getElem hil'
+      have hx : u.val[i.val]? = some u.val[i.val] := List.getElem?_eq_getElem hil'
       have hmem := hlt _ (List.getElem_mem hil')
-      rcases hxe : u.units.val[i.val] with ⟨i2, b2, c2⟩
+      rcases hxe : u.val[i.val] with ⟨i2, b2, c2⟩
       rw [hxe] at hmem hx
       dsimp only at hmem
       rw [HeapSpec.vec_index_ok hx]
@@ -177,10 +178,10 @@ theorem unit_places_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations
       refine ⟨by omega, ?_, by omega⟩
       rw [hs1, hi1, List.take_add_one, hx]
       simp [vals3]
-    · have hil' : ¬ i.val < u.units.val.length := by
-        have := alloc.vec.Vec.len_val u.units; scalar_tac
+    · have hil' : ¬ i.val < u.val.length := by
+        have := alloc.vec.Vec.len_val u; scalar_tac
       simp only [hil, ↓reduceIte, spec_ok]
-      have hie : i.val = u.units.val.length := by omega
+      have hie : i.val = u.val.length := by omega
       rw [hs, hie, List.take_length]
   · refine ⟨by simp, ?_⟩
     simp [cl_zero]
@@ -196,16 +197,38 @@ noncomputable def supEntry (P : Program) (A : Annotations) (N d : Nat) (m : Memb
 
 /-- `member_reads`: the label of the member and its entry. -/
 theorem member_reads_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (P : Program) (A : Annotations) (N : Nat) (hin : PlanInputs rp ra P A)
+    (P : Program) (A : Annotations) (N : Nat) (hin : BudgetInputs rp ra P A)
     (t : eval.context.Tables) (hT : TablesRep rp ra t)
-    (hcnt : t.application_of.entries.val.length < 2 ^ 60) (req : eval.request.Request)
+    (hcnt : t.application_of.entries.val.length ≤ TableSpec.prefixCount rp rp.definitions.val.length) (req : eval.request.Request)
     (frames : Slice U128) (hfr : VRep frames.val P.definitions.length (siteFrames P A N))
     (paths : U128) (hp : paths.val = cl (pathPlaces P A N)) (d i : Usize)
     (D : Definition) (hD : P.definitions[d.val]? = some D) (m : MemberDecl)
     (hm : D.members[i.val]? = some m) :
     plan.room.member_reads (RoomSpan.spanCtx rp ra t req) frames paths d i ⦃ r =>
       (r.1.val, r.2.val) = supEntry P A N d.val m ⦄ := by
-  have V := vEnv_of hin hT hcnt req
+  have space := hin.2.2.2.2.2.2
+  have V : VectorEnv (RoomSpan.spanCtx rp ra t req) P A Walkable := by
+    refine ⟨hin.1, hin.2.2.2.2.1, hin.2.2.1, hin.2.2.2.1, hT,
+      appAgree_of (RoomSpan.spanCtx rp ra t req) hin.1 hin.2.1.1 hT, ?_⟩
+    show t.application_of.entries.val.length + memBefore P P.definitions.length + 1 < Usize.max
+    have hm := Encode.sum_forall₂_length (f := fun D : ir.program.Definition => D.members.val.length)
+      (g := fun D : Definition => D.members.length) (fun _ _ h => h.1.length_eq) hin.1.1
+    unfold memBefore
+    rw [List.take_length, ← hm]
+    rcases space.sites with h | h
+    · have := room_usize_max h
+      have := prefixCount_le_roots
+        (Encode.searchOk_of_room hin.1 hin.2.1.1 hin.2.2.2.2.1.2.2.1 A space.search)
+        rp.definitions.val.length
+      rw [List.take_length] at this
+      have := roots_le_spotNodes hin.1 A
+      have hlen := hin.2.2.2.2.2.1.2.1
+      have hmem := memBefore_le_spotNodes P A
+      unfold memBefore at hmem
+      rw [List.take_length, ← hm] at hmem
+      unfold nameLimit at hlen
+      omega
+    · omega
   have hprog := hin.1
   obtain ⟨rd, hrd, hdr⟩ := forall₂_getElem?' hprog.1 hD
   obtain ⟨rm, hrm, hmrep⟩ := Lemma.Link.forall₂_getElem?' hdr.1 hm
@@ -215,34 +238,28 @@ theorem member_reads_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
   rw [amount_dimension_eq, bind_ok]
   have hlab : rm.label.val = m.label := hmrep.1.1
   have hdr' := amount_dimension_rep hmrep.2.1
+  have shape : (rTyDim rm.ty).isSome = (Hnf.amountDim m.ty).isSome := by
+    cases ho : rTyDim rm.ty <;> cases hdm : Hnf.amountDim m.ty <;>
+      first | rfl | rw [ho, hdm] at hdr'; exact hdr'.elim
   unfold supEntry
-  cases ho : rTyDim rm.ty with
-  | none =>
-    rw [ho] at hdr'
-    cases hdm : Hnf.amountDim m.ty with
-    | some Dm => rw [hdm] at hdr'; exact hdr'.elim
-    | none =>
-      simp only [spec_ok, hlab, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, cl_zero]
-      rfl
-  | some dimv =>
-    rw [ho] at hdr'
-    cases hdm : Hnf.amountDim m.ty with
-    | none => rw [hdm] at hdr'; exact hdr'.elim
-    | some Dm =>
-      rw [hdm] at hdr'
-      dsimp only
-      have hmem : ∃ D' m', P.definitions[d.val]? = some D' ∧ D'.member rm.label.val = some m' := by
-        refine ⟨D, ?_, hD, ?_⟩
-        · exact (D.members.find? fun y => decide (y.label = rm.label.val)).get (by
-            rw [List.find?_isSome]
-            exact ⟨m, List.mem_of_getElem? hm, by simp [hlab]⟩)
-        · simp [Definition.member]
-      step with unit_places_spec N V frames hfr d rm.label hmem (alloc.vec.Vec.deref dimv)
-        (by rw [Proofs.deref_val]; exact hdr') as ⟨u1, hu1⟩
-      step with sat_add_cl u1 paths _ _ hu1 hp as ⟨s1, hs1⟩
-      simp only [Option.isSome_some, ↓reduceIte]
-      rw [hs1, hlab]
-      exact ⟨rfl, rfl⟩
+  simp only [core.option.Option.is_some, shape]
+  by_cases holds : (Hnf.amountDim m.ty).isSome = true
+  · simp only [holds, ↓reduceIte]
+    have hmem : ∃ D' m', P.definitions[d.val]? = some D' ∧ D'.member rm.label.val = some m' := by
+      refine ⟨D, ?_, hD, ?_⟩
+      · exact (D.members.find? fun y => decide (y.label = rm.label.val)).get (by
+          rw [List.find?_isSome]
+          exact ⟨m, List.mem_of_getElem? hm, by simp [hlab]⟩)
+      · simp [Definition.member]
+    have rows : defRowsFrom rp.definitions.val 0 + 1 ≤ Usize.max := by
+      unfold defRowsFrom
+      rw [List.drop_zero]
+      exact space.rows
+    step with unit_places_spec N V frames hfr d rm.label hmem rows as ⟨u1, hu1⟩
+    step with sat_add_cl u1 paths _ _ hu1 hp as ⟨s1, hs1⟩
+    rw [hs1, hlab]
+    exact ⟨rfl, rfl⟩
+  · simp [holds, hlab, cl_zero]
 
 /-- The value of a label in a row whose entries stand for the entries of the members. -/
 theorem rfind_rows (row : List (Usize × U128)) (ms : List MemberDecl) (g : MemberDecl → Nat × Nat)
@@ -264,9 +281,9 @@ theorem rfind_rows (row : List (Usize × U128)) (ms : List MemberDecl) (g : Memb
 
 /-- The loop over the members of `d`: a row with the entry of each member. -/
 theorem sup_row_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (P : Program) (A : Annotations) (N : Nat) (hin : PlanInputs rp ra P A)
+    (P : Program) (A : Annotations) (N : Nat) (hin : BudgetInputs rp ra P A)
     (t : eval.context.Tables) (hT : TablesRep rp ra t)
-    (hcnt : t.application_of.entries.val.length < 2 ^ 60) (req : eval.request.Request)
+    (hcnt : t.application_of.entries.val.length ≤ TableSpec.prefixCount rp rp.definitions.val.length) (req : eval.request.Request)
     (frames : Slice U128) (hfr : VRep frames.val P.definitions.length (siteFrames P A N))
     (paths : U128) (hp : paths.val = cl (pathPlaces P A N)) (d : Usize)
     (D : Definition) (hD : P.definitions[d.val]? = some D)
@@ -319,9 +336,9 @@ def SupRows (P : Program) (A : Annotations) (N : Nat) (out : List (alloc.vec.Vec
     ∃ r, out[k]? = some r ∧ r.val.map (fun p => (p.1.val, p.2.val)) = D.members.map (supEntry P A N k)
 
 theorem supplied_reads_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (P : Program) (A : Annotations) (N : Nat) (hin : PlanInputs rp ra P A)
+    (P : Program) (A : Annotations) (N : Nat) (hin : BudgetInputs rp ra P A)
     (t : eval.context.Tables) (hT : TablesRep rp ra t)
-    (hcnt : t.application_of.entries.val.length < 2 ^ 60) (req : eval.request.Request)
+    (hcnt : t.application_of.entries.val.length ≤ TableSpec.prefixCount rp rp.definitions.val.length) (req : eval.request.Request)
     (frames : Slice U128) (hfr : VRep frames.val P.definitions.length (siteFrames P A N))
     (paths : U128) (hp : paths.val = cl (pathPlaces P A N)) :
     plan.room.supplied_reads_loop0 rp frames t req rp ra paths
@@ -371,14 +388,14 @@ theorem supplied_reads_loop_spec (rp : ir.program.Program) (ra : ir.annotations.
 
 /-- **`supplied_reads`**: `Room.supRd` by definition and label. -/
 theorem supplied_reads_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (P : Program) (A : Annotations) (N : Nat) (hin : PlanInputs rp ra P A)
+    (P : Program) (A : Annotations) (N : Nat) (hin : BudgetInputs rp ra P A)
     (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
     (hoccs : List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
         List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) occs.val P.definitions.zipIdx)
     (frames : Slice U128) (hfr : VRep frames.val P.definitions.length (siteFrames P A N)) :
     plan.room.supplied_reads rp ra occs frames ⦃ out =>
       ∀ dd l, (mgetU out.val dd l).val = cl (supRd P A N dd l) ⦄ := by
-  obtain ⟨t, ht, hT, hcnt⟩ := tables_of_ok hin
+  obtain ⟨t, ht, hT, hcnt⟩ := tables_of_budget hin
   unfold plan.room.supplied_reads
   rw [ht, bind_ok]
   simp only [eval.request.Request.new, bind_ok]

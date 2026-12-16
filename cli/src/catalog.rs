@@ -74,6 +74,89 @@ pub fn repositories(engine: &Engine, all: bool) -> Vec<Repository<'_>> {
         .collect()
 }
 
+/// Ordered source labels supplied by a host SDK.
+#[derive(Clone, Default)]
+pub struct DocumentOrder {
+    labels: indexmap::IndexSet<String>,
+    sequence: usize,
+}
+
+pub enum LoadError {
+    Label(String),
+    Engine(lemma_engine::Error),
+}
+
+impl DocumentOrder {
+    pub fn contains(&self, label: &str) -> bool {
+        self.labels.contains(label)
+    }
+
+    pub fn remove(&mut self, label: &str) {
+        self.labels.shift_remove(label);
+    }
+
+    /// Register the origin only after the engine has accepted the document.
+    pub fn load(
+        &mut self,
+        engine: &mut Engine,
+        label: Option<&str>,
+        code: &str,
+    ) -> Result<(), LoadError> {
+        use lemma_engine::parsing::source::SourceType;
+        let mut next = self.sequence + 1;
+        let generated;
+        let label = match label {
+            Some(label) => label,
+            None => {
+                generated = loop {
+                    let name = format!("source-{next}.lemma");
+                    if !self.contains(&name) {
+                        break name;
+                    }
+                    next += 1;
+                };
+                &generated
+            }
+        };
+        if self.contains(label) {
+            return Err(LoadError::Label(format!(
+                "Duplicate document label '{label}'"
+            )));
+        }
+        match SourceType::from_binding_label(label).map_err(LoadError::Label)? {
+            SourceType::Dependency(id) => engine.load_in(&id, (label, code)),
+            _ => engine.load((label, code)),
+        }
+        .map_err(LoadError::Engine)?;
+        self.labels.insert(label.to_owned());
+        self.sequence = next;
+        Ok(())
+    }
+}
+
+/// Keep editions chronological within each spec family. The family's first
+/// declaration determines its position in the host's document order.
+pub fn in_document_order<'a>(engine: &'a Engine, documents: &DocumentOrder) -> Vec<Repository<'a>> {
+    let mut groups = repositories(engine, true);
+    let mut order = BTreeMap::new();
+    for spec in engine.specs() {
+        let document = documents
+            .labels
+            .get_index_of(&spec.location.file)
+            .expect("BUG: missing source document for loaded spec");
+        let position = (document, spec.location.start);
+        let name = (spec.repository.as_deref(), spec.declaration.name.as_str());
+        let first = order.entry(name).or_insert(position);
+        *first = (*first).min(position);
+    }
+    for group in &mut groups {
+        group
+            .specs
+            .sort_by_key(|spec| order.get(&(group.repository, spec.name)).copied());
+    }
+    groups
+}
+
 pub fn listing(repositories: &[Repository], all: bool) -> String {
     let mut output = String::new();
     for group in repositories.iter().filter(|group| !group.specs.is_empty()) {
@@ -122,4 +205,26 @@ pub fn workspace_names(engine: &Engine) -> std::collections::BTreeSet<&str> {
         .filter(|spec| spec.repository.is_none())
         .map(|spec| spec.declaration.name.as_str())
         .collect()
+}
+
+pub fn show_text(plan: &lemma_engine::Plan) -> String {
+    use std::fmt::Write;
+    let mut output = String::new();
+    let selected = plan.show();
+    let spec = &selected.declaration;
+    writeln!(output, "{}", spec.name).unwrap();
+    if let Some(commentary) = &spec.commentary {
+        writeln!(output, "{commentary}").unwrap();
+    }
+    writeln!(output, "\nData").unwrap();
+    for field in &spec.data {
+        let span = field.source_location.span;
+        writeln!(output, "{}", &selected.source[span.start..span.end]).unwrap();
+    }
+    writeln!(output, "\nRules").unwrap();
+    for rule in &spec.rules {
+        let span = rule.source_location.span;
+        writeln!(output, "{}", &selected.source[span.start..span.end]).unwrap();
+    }
+    output
 }

@@ -326,13 +326,11 @@ theorem supWalk_amountGiven {σ : Place} (h : SupWalk w σ) : AmountGiven w.ctx.
   obtain ⟨π, f, hf, -⟩ := h
   exact hf.amountGiven
 
-/-- **`sup` of `PlaceCounts`: the other places on the reads of the supplied amounts are at most
-`3 * Rreq`**, for a request of at most `2^40` cells (`Ctx.RequestRepresentable`) whose keys have no
-position `0` (`Ctx.Intake`, `ReqPos`), rows at most `N`, and the run's records `SupRecs`. -/
+/-- Count supplied places against the admitted request, including size-to-row reads. -/
 theorem sup_count {k : RunKind} {ch : Key → Key} {π₀ : Place} {rec : Place → ARec → Prop}
-    (E : Env w A L) (hrep : w.ctx.RequestRepresentable) (hI2 : ReqPos w.ctx.req) {N : Nat}
+    (E : Env w A L) {cells : Nat} (hrep : w.ctx.RequestCostWithin cells) (hI2 : ReqPos w.ctx.req) {N : Nat}
     (hN : w.rowLimit ≤ N) (hrec : SupRecs w rec) :
-    FinLe (KSup k w ch π₀ rec) (3 * Rreq w.ctx.prog A N) := by
+    FinLe (KSup k w ch π₀ rec) (3 * Rreq w.ctx.prog A N (cells / 24)) := by
   set P := w.ctx.prog
   set r := rhoU P A N
   have hcov : ∀ σ ∈ KSup k w ch π₀ rec, ∃ f, ReqFactor w.ctx f ∧ GoodFactor w f ∧
@@ -364,7 +362,7 @@ theorem sup_count {k : RunKind} {ch : Key → Key} {π₀ : Place} {rec : Place 
       have : 1 ≤ P.definitions.length := List.length_pos_of_mem hD
       unfold Kd
       nlinarith
-    have hRreq : Rreq P A N = factors * ((r + 2) * (Kd P r + 1)) := by
+    have hRreq : Rreq P A N (cells / 24) = cells / 24 * ((r + 2) * (Kd P r + 1)) := by
       unfold Rreq
       simp only [hA, ↓reduceIte, r]
     rw [hRreq]
@@ -372,8 +370,8 @@ theorem sup_count {k : RunKind} {ch : Key → Key} {π₀ : Place} {rec : Place 
       _ ≤ ∑ _f ∈ F, 2 * ((Kd P r + 1) * (r + 1) + (r + 1)) := Finset.sum_le_sum fun f _ => hTc f
       _ = F.card * (2 * ((Kd P r + 1) * (r + 1) + (r + 1))) := by
           rw [Finset.sum_const, smul_eq_mul]
-      _ ≤ factors * (2 * ((Kd P r + 1) * (r + 1) + (r + 1))) := Nat.mul_le_mul_right _ hFc
-      _ ≤ 3 * (factors * ((r + 2) * (Kd P r + 1))) := by
+      _ ≤ cells / 24 * (2 * ((Kd P r + 1) * (r + 1) + (r + 1))) := Nat.mul_le_mul_right _ hFc
+      _ ≤ 3 * (cells / 24 * ((r + 2) * (Kd P r + 1))) := by
           have : 2 * ((Kd P r + 1) * (r + 1) + (r + 1)) ≤ 3 * ((r + 2) * (Kd P r + 1)) := by
             nlinarith
           nlinarith

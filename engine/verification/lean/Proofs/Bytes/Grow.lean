@@ -1,4 +1,5 @@
 module
+public import Proofs.Bytes.Address
 public import Specification.Link.Functions
 
 /-! The slots of an open-addressing index of the Rust (`Heap::intern`, `Memo::push`,
@@ -69,8 +70,7 @@ theorem Doubled.add {n s s' : Nat} (hd : Doubled n s) (hpos : 0 < s) (h : SlotsA
 /-- The slots of an index with the upper bound of `Doubled`, of at most `2^56` entries, fit in
 bytes. -/
 theorem vecFits_slots {n s : Nat} (hs : s ≤ max 16 (4 * n)) (hn : n ≤ 2 ^ 56) :
-    VecFits s slotBytes := by
-  unfold VecFits slotBytes isizeMax
-  omega
+    VecFits s slotBytes :=
+  AddressWidth.slots (w := .w64) hs hn
 
 end Lemma.Bytes

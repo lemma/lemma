@@ -102,9 +102,9 @@ theorem aRep_empty_size : ARep.empty.size = 0 := by
   simp [ARep.size, ARep.empty, ARep.parts, AParts.size, AParts.empty]
 
 /-- The state before the first visit, with the five generated initializers. -/
-theorem search_initial {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
-    {place : eval.outcome.Place} {mode : eval.query.astep.Mode}
-    (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request place
+theorem search_initial_at {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
+    {mode : eval.query.astep.Mode}
+    (H : LoopFacts L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
       mode look.reps look.limit)
     {paid : Nat → Nat}
     (depths : eval.query.table.DepthTable) (fixed : Slice eval.outcome.Entry)
@@ -164,25 +164,50 @@ theorem search_initial {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
     · simp
   exact ⟨m0,m1,c0,g0,k0,hm0,hm1,hc0e,hg0,hk0,hinv⟩
 
-/-- **`search`**: over the tree of `L.K`, from the heap `L.heap0`. -/
-theorem search_spec_charged {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
+theorem search_initial {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
     {place : eval.outcome.Place} {mode : eval.query.astep.Mode}
     (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request place
       mode look.reps look.limit)
-    {paid : Nat → Nat} (C : SearchCharge L look.ctx place paid)
+    {paid : Nat → Nat}
+    (depths : eval.query.table.DepthTable) (fixed : Slice eval.outcome.Entry)
+    (hfR : fixed.val = L.fixedR) (hw : WfHeap L.nodes L.heap0) (hcs : CellsSmall L.heap0)
+    (hD : DepthRep L.nodes L.heap0 depths)
+    (hfx : List.Forall₂ (EntryRep L.nodes L.heap0) L.fixedR L.fixedL)
+    (hnd : (L.fixedL.map (·.place)).Nodup) :
+    ∃ m0 m1 c0 g0 k0, eval.outcome.Memo.new = ok m0 ∧
+      eval.query.astep.search_loop0 fixed m0 0#usize = ok m1 ∧
+      eval.query.astep.Choices.new = ok c0 ∧ eval.query.astep.Gathered.new = ok g0 ∧
+      eval.table.KeyTable.new = ok k0 ∧
+      LoopInvAt L paid (L.heap0, depths, m1, c0, g0, alloc.vec.Vec.new _, k0, true) :=
+  search_initial_at (look := look) H.toLoopFacts depths fixed hfR hw hcs hD hfx hnd
+
+/-- **`search`**: over the tree of `L.K`, from the heap `L.heap0`. -/
+theorem search_spec_charged_at {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
+    {place : eval.outcome.Place} {mode : eval.query.astep.Mode}
+    (H : LoopFacts L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request
+      mode look.reps look.limit)
+    {paid : Nat → Nat}
     (depths : eval.query.table.DepthTable) (fixed : Slice eval.outcome.Entry)
     (more : alloc.vec.Vec eval.outcome.Place)
     (hfR : fixed.val = L.fixedR) (hw : WfHeap L.nodes L.heap0) (hcs : CellsSmall L.heap0)
     (hD : DepthRep L.nodes L.heap0 depths)
     (hfx : List.Forall₂ (EntryRep L.nodes L.heap0) L.fixedR L.fixedL)
     (hnd : (L.fixedL.map (·.place)).Nodup)
-    (hmore : more.val.length + L.T ≤ Usize.max) :
+    (hmore : more.val.length + L.T ≤ Usize.max)
+    (run : ∀ m0 m c g t, eval.outcome.Memo.new = ok m0 →
+      eval.query.astep.search_loop0 fixed m0 0#usize = ok m →
+      eval.query.astep.Choices.new = ok c → eval.query.astep.Gathered.new = ok g →
+      eval.table.KeyTable.new = ok t →
+      LoopInvAt L paid (L.heap0, depths, m, c, g, alloc.vec.Vec.new _, t, true) →
+      eval.query.astep.search_loop1 L.heap0 depths place mode look.ctx.program look.ctx.annotations
+        look.ctx.tables look.ctx.request look.reps look.limit m c g (alloc.vec.Vec.new _) t true
+          ⦃ LoopPostAt L paid ⦄) :
     eval.query.astep.search L.heap0 depths look place mode fixed more ⦃ SearchPostAt L paid more ⦄ := by
   unfold eval.query.astep.search
   obtain ⟨m0,m1,c0,g0,k0,hm0,hm1,hc0e,hg0,hk0,hinv⟩ :=
-    search_initial (look := look) (paid := paid) H depths fixed hfR hw hcs hD hfx hnd
+    search_initial_at (look := look) (paid := paid) H depths fixed hfR hw hcs hD hfx hnd
   simp only [hm0, hm1, hc0e, bind_ok, hg0, hk0]
-  refine spec_bind (search_loop1_spec_charged H C _ _ _ _ _ _ _ _ hinv) ?_
+  refine spec_bind (run m0 m1 c0 g0 k0 hm0 hm1 hc0e hg0 hk0 hinv) ?_
   rintro ⟨heap1, depths1, g1, missing⟩ ⟨hx1, hw1, hcs1, hD1, seen1, hfin, hcells⟩
   obtain ⟨a, rs, any, ms, hg, hex, hrd, hany, hseen, hmiss, hsz, hrl, hml⟩ := hfin
   simp only [alloc.vec.Vec.is_empty, bind_ok]
@@ -215,6 +240,22 @@ theorem search_spec_charged {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.L
     · rw [hm] at this
       cases this with
       | cons _ hrest => simpa using hrest
+
+theorem search_spec_charged {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
+    {place : eval.outcome.Place} {mode : eval.query.astep.Mode}
+    (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request place
+      mode look.reps look.limit)
+    {paid : Nat → Nat} (C : SearchCharge L look.ctx place paid)
+    (depths : eval.query.table.DepthTable) (fixed : Slice eval.outcome.Entry)
+    (more : alloc.vec.Vec eval.outcome.Place)
+    (hfR : fixed.val = L.fixedR) (hw : WfHeap L.nodes L.heap0) (hcs : CellsSmall L.heap0)
+    (hD : DepthRep L.nodes L.heap0 depths)
+    (hfx : List.Forall₂ (EntryRep L.nodes L.heap0) L.fixedR L.fixedL)
+    (hnd : (L.fixedL.map (·.place)).Nodup)
+    (hmore : more.val.length + L.T ≤ Usize.max) :
+    eval.query.astep.search L.heap0 depths look place mode fixed more ⦃ SearchPostAt L paid more ⦄ :=
+  search_spec_charged_at (look := look) H.toLoopFacts depths fixed more hfR hw hcs hD hfx hnd hmore
+    (fun _ _ _ _ _ _ _ _ _ _ inv => search_loop1_spec_charged H C _ _ _ _ _ _ _ _ inv)
 
 theorem search_spec {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
     {place : eval.outcome.Place} {mode : eval.query.astep.Mode}

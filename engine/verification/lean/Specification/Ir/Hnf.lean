@@ -2,6 +2,7 @@ module
 public import Mathlib.Data.Finset.Sort
 public import Mathlib.Tactic.IrreducibleDef
 public import Specification.Ir.Plan
+public import Specification.Ir.Address
 
 /-! The Hermite normal form of integer vectors and the membership of a vector in their integer
 span (`engine/src/core/eval/query/hnf.rs`, `hnf`, `member`), as a computable model of the same loops and
@@ -175,7 +176,11 @@ def reducesRows (n : Nat) : List Pivot → List Int → List (List Int)
 /-! ## The room -/
 
 /-- The limbs that the magnitude of an integer the Hermite normal form meets may have. -/
-irreducible_def roomLimbs : Nat := 2 ^ 30
+irreducible_def roomLimbs : Nat := Lemma.Bytes.AddressWidth.current.hnfLimbs
+
+theorem roomLimbs_le : roomLimbs ≤ 2 ^ 30 := by
+  rw [roomLimbs_def]
+  cases Lemma.Bytes.AddressWidth.current <;> decide
 
 /-- An integer whose magnitude has at most `roomLimbs` limbs (of `u32`, base `2 ^ 32`). -/
 def Roomy (z : Int) : Prop := z.natAbs < (2 ^ 32) ^ roomLimbs

@@ -199,13 +199,6 @@ def GvPathSegments : Prop :=
 /-- `copy_ty` copies a type. See `copies.rs`. -/
 def GvCopyTy : Prop := ∀ t : ir.syntax.Ty, eval.copies.copy_ty t = .ok t
 
-/-- The heap has room for a step: the cells that the rule of a place adds are fewer than the room
-that is left, which the machine keeps (`HeapRoom` of the machine package). The reading of a supplied
-value adds at most `ReqVal.cost` cells, and its texts are below `nameLimit` (`ReqVal.Named`). -/
-def GvHeapRoom (heap : eval.heap.Heap) (c : Ctx) : Prop :=
-  heap.cells.val.length + 2 ^ 40 ≤ Usize.max ∧ (∀ k rv, c.req k = some rv → rv.cost + 64 ≤ 2 ^ 32) ∧
-    ∀ k rv, c.req k = some rv → rv.Named
-
 /-- The factors of a request amount that costs at most `2^32` are fewer than `nameLimit`. -/
 theorem gs_amount_len {n : ℚ} {fs : List (Key × Nat × Nat × Int)}
     (h : (ReqVal.amount n fs).cost + 64 ≤ 2 ^ 32) : fs.length < nameLimit := by

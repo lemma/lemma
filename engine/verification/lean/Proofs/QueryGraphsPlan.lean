@@ -72,7 +72,7 @@ theorem unitsEq : Hnf.nameableUnits prog ann 0 0 = [(0, 0, 0)] := by
     show Hnf.tableUnits prog 0 = [(0, 0, 0)] from rfl, List.filter_cons, unit, decide_true]
   rfl
 
-theorem supEq : supRd prog ann 1 = fun d l => if d = 0 ∧ l = 0 then 12 else 0 := by
+theorem supEq : readSupply prog ann 1 = fun d l => if d = 0 ∧ l = 0 then 12 else 0 := by
   funext d l
   match d, l with
   | 0, 0 =>
@@ -110,7 +110,7 @@ theorem rootsEq : rootsMet prog ann 1 0 = 9 := by
 
 theorem rds : rrSum prog ann 1 = 39 := by
   delta rrSum occs Occ.rr Occ.rdC Occ.rdW rd0 rd
-  simp only [framesEq, supEq]
+  rw [framesEq, supEq]
   rfl
 
 theorem rhoUnit : rhoU prog ann 1 = 1 := by
@@ -149,7 +149,7 @@ theorem room : prog.queryRoom ann 1 ≤ roomCap := by
     Gst, Ins, edgesC, meets, entMax, Sw, Dc, Pid, SumRR, rds, rhoUnit, rhoMax, boundEq, Hnf.roomLimbs,
     show prog.definitions.length = 1 from rfl, show List.range 1 = [0] from rfl, List.map_cons,
     List.map_nil, listsEq, rhoEq, rootsEq, hsteps, ren, rdM, rrM, mat, framesEq]
-  decide +kernel
+  cases Lemma.Bytes.AddressWidth.current <;> decide +kernel
 
 theorem hnf : prog.HnfRoom ann := by
   intro d l D m dim hd hm h
@@ -168,7 +168,7 @@ theorem hnf : prog.HnfRoom ann := by
     simp only [List.map_cons, List.map_nil, Finsupp.single_eq_same]
     change Hnf.MemberRoom [[1]] [1]
     have one : Hnf.Roomy 1 := by
-      exact Nat.one_lt_pow (by rw [Hnf.roomLimbs]; decide) (by decide)
+      exact Nat.one_lt_pow (by rw [Hnf.roomLimbs]; cases Lemma.Bytes.AddressWidth.current <;> decide) (by decide)
     have zero : Hnf.Roomy 0 := by
       exact Nat.pow_pos (by decide)
     have a : Hnf.hnfRows 1 [[1]] = [[0], [1], [0], [1], [1]] := by decide +kernel

@@ -5,7 +5,7 @@ public import Proofs.Query.RustLists2Room
 
 /-! **The premises of `lookupPost_holds`** that the query world and the
 room of the query give. `hpu` is `qWorld_pinned` at the table place (given, so good); `hroomR`,
-`hroomH` and `hks` are `lookup_rooms`, from `queryRoom ≤ roomCap` (`Planned.hroom`), the count at the
+`hroomH` and `hks` are `lookup_rooms`, from `queryRoom ≤ Usize.max` (`Planned.hroom`), the count at the
 place (`LookupCount`) and the heap within the query's cells. Left as premises: `hTab` (a value of a
 table place is a table without repeated keys) and `MapPrem` (the search). -/
 
@@ -34,9 +34,9 @@ theorem lookupRead_of_room (Lm : LoopEnv) (Lim : Nat) {w : World} {A : Annotatio
     (hW : QWorld w A) (hgp : ∀ ρ ∈ gv, GoodP w A ρ)
     (hTab : ¬ MayBePresent w ⟨Φ, t⟩ → (⟨Φ, t⟩ : Place) ∈ gv → ∀ v, MayOut w ⟨Φ, t⟩ (.val v) →
       ∃ rows, v = .keyed rows ∧ Distinct rows)
-    (hbig : 2 ^ 45 ≤ Usize.max) (hroom : P.queryRoom A N ≤ Room.roomCap)
+    {base cost : Nat} (hroom : P.queryRoom A N cost base ≤ Usize.max)
     (hcount : LookupCount P A N w Φ t ks)
-    (hcells : heap.cells.val.length ≤ Room.H0 P A N + Room.Hq P A N)
+    (hcells : heap.cells.val.length ≤ base + Room.Hq P A N cost)
     (hMap : LookGate w gv R Φ t ks → MapPrem Lm Lim { ctx, reps := rr, limit } place w A LL
       ctx.program.exprs.nodes.val heap gv R ⟨Φ, .lookup t ks⟩ more Hb Sz) :
     eval.query.astep.lists.lookup ctx heap depths { ctx, reps := rr, limit } place more ⦃ r =>
@@ -47,7 +47,7 @@ theorem lookupRead_of_room (Lm : LoopEnv) (Lim : Nat) {w : World} {A : Annotatio
         r.2.1.cells.val.length ≤ heap.cells.val.length + G) ∧
       (∀ q, r.1 = .Err q → ¬ LookupDone gv R Φ t ks) ∧
       (∀ res, r.1 = .Ok res → LookupDone gv R Φ t ks) ⦄ := by
-  obtain ⟨hR, hH, hK⟩ := lookup_rooms hbig hroom hcount hcells
+  obtain ⟨hR, hH, hK⟩ := lookup_rooms hroom hcount hcells
   exact lookup_read_spec Lm Lim hn hw hcs hD hrr hEx hsz hΦ hop hlim
     (fun hnp hin o o' h h' => qWorld_pinned hW (hgp _ hin) hnp h h') hTab
     (fun _ rows h => hR rows h) hH hK hMap
@@ -69,13 +69,13 @@ theorem lookupPost_of_room (Lm : LoopEnv) (Lim : Nat) {w : World} {A : Annotatio
     (hW : QWorld w A) (hgp : ∀ ρ ∈ gv, GoodP w A ρ)
     (hTab : ¬ MayBePresent w ⟨Φ, t⟩ → (⟨Φ, t⟩ : Place) ∈ gv → ∀ v, MayOut w ⟨Φ, t⟩ (.val v) →
       ∃ rows, v = .keyed rows ∧ Distinct rows)
-    (hbig : 2 ^ 45 ≤ Usize.max) (hroom : P.queryRoom A N ≤ Room.roomCap)
+    {base cost : Nat} (hroom : P.queryRoom A N cost base ≤ Usize.max)
     (hcount : LookupCount P A N w Φ t ks)
-    (hcells : heap.cells.val.length ≤ Room.H0 P A N + Room.Hq P A N)
+    (hcells : heap.cells.val.length ≤ base + Room.Hq P A N cost)
     (hMap : LookGate w gv R Φ t ks → MapPrem Lm Lim { ctx, reps := rr, limit } place w A LL
       ctx.program.exprs.nodes.val heap gv R ⟨Φ, .lookup t ks⟩ more Hb Sz) :
     LookupPost ctx heap depths limit rr place more w gv ⟨Φ, .lookup t ks⟩ :=
-  spec_mono (lookupRead_of_room Lm Lim hn hw hcs hD hrr hEx hsz hΦ hop hlim hW hgp hTab hbig hroom
+  spec_mono (lookupRead_of_room Lm Lim hn hw hcs hD hrr hEx hsz hΦ hop hlim hW hgp hTab hroom
     hcount hcells hMap) fun _ h => h.1
 
 end Lemma.Link.QueryLists

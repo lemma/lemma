@@ -314,7 +314,7 @@ theorem wl_room_cells {Dr : Place → Nat} {T : List Key} {rs : Runs} {W : eval.
 /-- The cells of the plan are the ledger bound of the abstract step. -/
 theorem hcells_eq_ledgerB (hP : w.ctx.prog = P) : Hcells P A N = QueryAStep.ledgerB w A N := by
   subst hP
-  unfold Hcells QueryAStep.ledgerB Room.Hq routeRoom Bren Kq
+  unfold Hcells QueryAStep.ledgerB Room.Hq routeRoom Bren Kq factors
   ring
 
 /-! ## Loop 0 in the ledger -/

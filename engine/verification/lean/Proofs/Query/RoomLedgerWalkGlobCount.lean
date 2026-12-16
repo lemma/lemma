@@ -145,7 +145,7 @@ theorem appKeys_le (E : Env w A L) {es : List eval.table.KeyEntry}
     (p : eval.table.KeyEntry → Prop)
     (hp : ∀ e ∈ es, p e → e.key.1.val = d ∧
       ∃ o x, w.ctx.evidence.application d e.key.2.1.val = some (o, x)) :
-    (es.filter fun e => decide (p e)).length ≤ appsOf w.ctx.prog A d := by
+    (es.filter fun e => decide (p e)).length ≤ Lemma.Ir.Room.appsOf w.ctx.prog A d := by
   set F := es.filter fun e => decide (p e)
   have hF : (F.map fun e => (e.key.1.val, e.key.2.1.val)).Nodup :=
     List.Nodup.sublist ((List.filter_sublist (l := es)).map _) hnd

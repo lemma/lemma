@@ -54,7 +54,7 @@ theorem denseRoom {columns : alloc.vec.Vec Usize} {v w}
     rw [← eq,RoomUnit.wval_of_mem nd hp]
     exact bound p hp
   rw [RoomUnit.wval_of_not_mem mem]
-  exact small_of_le (e := 0) (by simp) (by decide)
+  exact small_of_le (e := 0) (by simp) (by have := wideLimbs_bounds.1; omega)
 
 theorem targetRoom {dim : Slice (Usize × I64)} {D} (rep : DimListRep dim.val D)
     {t : Sparse} (run : List.Forall₂ TgtOk t.val dim.val) :
@@ -69,7 +69,7 @@ theorem targetRoom {dim : Slice (Usize × I64)} {D} (rep : DimListRep dim.val D)
     obtain ⟨x,hx,key,wf,val⟩ := tgt_mem run hp
     refine ⟨by rw [key]; exact (rep.2.1 x hx).1,wf,?_⟩
     rw [val]
-    apply small_of_le (e := 63) _ (by decide)
+    apply small_of_le (e := 63) _ (by have := wideLimbs_bounds.1; omega)
     scalar_tac
   have le := order.length_le (fun p hp => (info p hp).1)
   exact ⟨⟨le,nameRoom le (by decide),fun p hp =>
@@ -84,13 +84,12 @@ def VectorStorage (W : eval.query.world.World) (c : Ctx) (d l : Usize)
     GraphRoom flags.val.length 1 ∧ KeyTable.new = ok first ∧
     UInv (nq c.prog c.ann d.val l.val) (siteRest flags.val W.ctx.program.definitions.val 0)
       u.units.val seen ∧ IndexHistory first seen ∧
-    unit_vectors_loop1 W.ctx.program.exprs W.ctx.program.definitions W.ctx.program.measures
-      W.ctx.program.root u.units (alloc.vec.Vec.new _) 0#usize = ok dims ∧
+    unit_vectors_loop0 W.ctx.program u.units (alloc.vec.Vec.new _) 0#usize = ok dims ∧
     dims.val.length = u.units.val.length ∧ GraphRoom dims.val.length 24 ∧
     List.Forall₂ (fun v x => WideWork W.ctx.program c.prog x.2.1 v) dims.val u.units.val ∧
-    unit_vectors_loop2 dim (alloc.vec.Vec.new _) 0#usize = ok target ∧
+    unit_vectors_loop1 dim (alloc.vec.Vec.new _) 0#usize = ok target ∧
     SparseRoom nameLimit target.val ∧
-    unit_vectors_loop3 dims target (alloc.vec.Vec.new _) 0#usize = ok columns ∧
+    unit_vectors_loop2 dims target (alloc.vec.Vec.new _) 0#usize = ok columns ∧
     CInv (dims.val.flatMap (fun w => keysN w.val) ++ keysN target.val) columns.val ∧
     columns.val.length ≤ nameLimit ∧ GraphRoom columns.val.length 8 ∧
     u.vectors.val.length = u.units.val.length ∧ GraphRoom u.vectors.val.length 24 ∧
@@ -108,8 +107,8 @@ theorem vectorStorage (env : CEnv nodes W w L heap ps) {edges} (sites : SiteStor
     (run : VectorRun W.ctx w.ctx.prog w.ctx.ann d l dim u) :
     VectorStorage W w.ctx d l dim u := by
   have V := vEnv_of_w env.wc env.wh env.rep.2.1
-  obtain ⟨rank,e,flags,first,seen,dims,target,cols,-,eq,mark,new,-,inv,ds,wide,ts,tgt,cs,cinv,
-    -,rows,final⟩ := run
+  obtain ⟨-,⟨rank,e,flags,first,seen,-,eq,mark,new,-,inv⟩,dims,target,cols,ds,wide,ts,tgt,
+    cs,cinv,-,rows,final⟩ := run
   rw [sites.call,Result.ok.injEq] at eq
   subst e
   obtain ⟨flags',marked,-,flagRoom⟩ := sites.definitions
@@ -136,7 +135,7 @@ theorem vectorStorage (env : CEnv nodes W w L heap ps) {edges} (sites : SiteStor
     exact ⟨final,by simpa using rr⟩
   refine ⟨num,nameRoom size (by decide),edges,flags,first,seen,dims,target,cols,sites,mark,
     flagRoom,new,inv,history,ds,wide.length_eq,nameRoom (wide.length_eq.le.trans size) (by decide),
-    wide.imp (fun _ _ h => wideWork V.prog V.rep h.1 h.2.1),ts,sparse,cs,cinv,width,
+    wide.imp (fun _ _ h => wideWork V.prog V.rep.2 (.of_wide V.rep.1 V.rep.2.2.1.2.1) h.1 h.2.1),ts,sparse,cs,cinv,width,
     nameRoom width (by decide),len,nameRoom (len.le.trans size) (by decide),rows,?_,
     targetCall,denseRoom width targetCall nd small⟩
   have all : ∀ v ∈ dims.val, ∃ x ∈ u.units.val, DimOk w.ctx.prog v x :=
@@ -145,7 +144,7 @@ theorem vectorStorage (env : CEnv nodes W w L heap ps) {edges} (sites : SiteStor
     intro v hv x call
     obtain ⟨unit,-,ok,-⟩ := all v hv
     exact denseRoom width call (ok.1.imp (fun h => Nat.ne_of_lt h))
-      (fun p hp => small_le (fuelSmall V.rep.2.2.1.2.1 le_rfl) (ok.2 p hp).2.2.2)
+      (fun p hp => small_le (fuelSmall (.of_wide V.rep.1 V.rep.2.2.1.2.1) le_rfl) (ok.2 p hp).2.2.2)
   intro x hx
   obtain ⟨i,hi⟩ := List.getElem?_of_mem hx
   obtain ⟨v,hv,call⟩ := Lemma.Link.forall₂_getElem? rows hi

@@ -1,5 +1,4 @@
 /target
-/engine/packages/bindings/target
 result
 result-*
 
@@ -11,13 +10,13 @@ engine/packages/npm/dist/
 cli/packages/npm/dist/
 
 # Fuzz testing artifacts
-engine/packages/bindings/fuzz/artifacts/
-engine/packages/bindings/fuzz/corpus/
-engine/packages/bindings/fuzz/target/
+engine/fuzz/artifacts/
+engine/fuzz/corpus/
+engine/fuzz/target/
 # Curated seeds are *.txt; libfuzzer hash dumps must not be committed
-engine/packages/bindings/fuzz/seeds/**
-!engine/packages/bindings/fuzz/seeds/**/
-!engine/packages/bindings/fuzz/seeds/**/*.txt
+engine/fuzz/seeds/**
+!engine/fuzz/seeds/**/
+!engine/fuzz/seeds/**/*.txt
 
 # Coverage artifacts (repo-root llvm-cov output only; not cli/documentation/reference/coverage/)
 /coverage/
@@ -25,7 +24,7 @@ coverage.info
 lcov.info
 *.profraw
 
-# Python bytecode (benchmark harness in engine/packages/bindings/benches/python/)
+# Python bytecode (benchmark harness in engine/benches/python/)
 __pycache__/
 *.pyc
 

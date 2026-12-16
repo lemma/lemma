@@ -227,7 +227,7 @@ with a place of the walk to it, or swaps it for its representative when they dif
 after the representative. -/
 theorem canon_turn {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World} {wid : Bool}
     {g : Nat → Nat} {G : List Key → Prop} {ρ : Place} (hg : Grows g)
-    (hK : KidsSpec nodes g) (h64 : Usize.max = 2 ^ 64 - 1)
+    (hK : KidsSpec nodes g)
     (hM : CanonModel w wid G ρ) {W0 : eval.query.world.World} {heap0 : eval.heap.Heap}
     {ps0 : List Place} {T0 : List Key} (hwalk : WalkSpec nodes W0.ctx w wid g)
     (hreq : RequestRep heap0 W0.ctx.request w.ctx.req) (hsite : SiteSpec nodes W0.ctx w)
@@ -416,7 +416,7 @@ theorem canon_turn {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : Worl
         have hkF : kidsSum heap2 (cur.frame.val + 1) ≤ kidsSum heap2 heap2.cells.val.length :=
           kidsSum_mono heap2 (show cur.frame.val + 1 ≤ heap2.cells.val.length from stands_lt hs2)
         step with all_below_spec hw2 cur.frame root hs2 hroot2
-          (kidsFit_mono (kidsFit_of_small h64 hcs2 _) le_rfl (Nat.zero_le 2)) as ⟨b, belowRun, hb⟩
+          (kidsFit_of_kidsSum (by omega)) as ⟨b, belowRun, hb⟩
         have hbt : b = true := hb.mpr (allBelow_of_oP hw2 hcur2 hbR)
         subst hbt
         simp only [massert, ↓reduceIte, bind_ok]
@@ -448,7 +448,7 @@ theorem canon_turn {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : Worl
         have hrM : self.renamer.memo.entries.val.length + cur.frame.val + 2 ≤ Usize.max := by omega
         have hinc := Ren.incomparable hOne
         refine spec_bind (spec_and (place_spec (s := { a := root, b := val }) hw2 hn h2.renamer
-          hroot2 hval hinc hcur2 (kidsFit_of_small h64 hcs2 _) hrC hrM) (kids_place hK (s := { a := root, b := val }) hw2 hn
+          hroot2 hval hinc hcur2 (kidsFit_of_kidsSum (by omega)) hrC hrM) (kids_place hK (s := { a := root, b := val }) hw2 hn
           h2.renamer hroot2 hval hinc hcur2 hrS hrC hrM)) ?_
         rintro ⟨cur2, r3, heap4⟩ ⟨⟨hext4, hw4, hr4, -, hcur4, hlen4, hmem4, hcs4⟩, hk4⟩
         have hval4 := heapExtends_path hext4 hval
@@ -893,7 +893,7 @@ theorem canon_end {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World
 met at a state of it, within the room. -/
 theorem canonicalize_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World}
     {wid : Bool} {g : Nat → Nat} {G : List Key → Prop} {ρ : Place} (hg : Grows g)
-    (hK : KidsSpec nodes g) (h64 : Usize.max = 2 ^ 64 - 1)
+    (hK : KidsSpec nodes g)
     (hM : CanonModel w wid G ρ) {W : eval.query.world.World} {heap : eval.heap.Heap}
     {ps : List Place} {T : List Key} (hwalk : WalkSpec nodes W.ctx w wid g)
     (hreq : RequestRep heap W.ctx.request w.ctx.req)
@@ -913,7 +913,7 @@ theorem canonicalize_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) {w
     dsimp only [ctup]
     cases more' with
     | true =>
-      refine spec_mono (canon_turn hn hg hK h64 hM hwalk hreq hsite hroomF hroomT hroomR id hI) ?_
+      refine spec_mono (canon_turn hn hg hK hM hwalk hreq hsite hroomF hroomT hroomR id hI) ?_
       rintro (y | x') hr
       · exact hr
       · dsimp only [ctup] at hr

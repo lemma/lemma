@@ -2,7 +2,7 @@
 //!
 //! Install = download + persist into `lemma_deps/`.
 
-use crate::deps::{lemma_deps_dir, relative_dependency_cache_path};
+use crate::deps::{self, lemma_deps_dir, relative_dependency_cache_path, BundleError};
 use crate::workspace::{self, WorkspaceDiskError};
 use lemma_engine::{
     parsing::{self, source::SourceType},
@@ -38,7 +38,9 @@ pub struct ReqwestTransport {
 impl ReqwestTransport {
     pub fn new() -> Self {
         let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(30))
+            .timeout(std::time::Duration::from_secs(
+                deps::REGISTRY_TIMEOUT_SECONDS.into(),
+            ))
             .build()
             .expect("BUG: reqwest client builder must succeed with default TLS");
         Self { http }
@@ -58,7 +60,7 @@ pub trait HttpTransport {
 impl HttpTransport for ReqwestTransport {
     fn get(&self, repository: &str) -> Result<String, String> {
         block_on_registry(async {
-            let url = format!("{}/{}.lemma", crate::deps::REGISTRY_URL, repository);
+            let url = deps::registry_url(repository);
             let response = self.http.get(url).send().await.map_err(|error| {
                 format!("Failed to reach LemmaBase for '{repository}': {error}")
             })?;
@@ -74,29 +76,12 @@ impl HttpTransport for ReqwestTransport {
 }
 
 fn download(id: &str, transport: &impl HttpTransport) -> Result<String, InstallError> {
-    let repo = parsing::parse_repository_qualifier_str(id)
-        .map_err(|error| InstallError::Registry(error.to_string()))?;
-    if !repo.is_registry() {
-        return Err(InstallError::Registry(format!(
-            "Registry identifier must start with '@' (got '{id}')"
-        )));
-    }
-    let source = transport.get(&repo.name).map_err(InstallError::Registry)?;
-    let parsed = parsing::parse(
-        &source,
-        SourceType::Dependency(repo.name.clone()),
-        &ResourceLimits::representation(),
-    )
-    .map_err(InstallError::UnparseableRegistry)?;
-    for (section, _) in parsed.repositories {
-        if let Some(name) = section.name.as_deref() {
-            if name != repo.name {
-                return Err(InstallError::Registry(format!(
-                    "Registry bundle declares repo '{name}' but '{id}' was requested"
-                )));
-            }
-        }
-    }
+    let repo = deps::registry_id(id).map_err(InstallError::Registry)?;
+    let source = transport.get(&repo).map_err(InstallError::Registry)?;
+    deps::check_bundle(&repo, &source).map_err(|error| match error {
+        BundleError::Parse(parse) => InstallError::UnparseableRegistry(parse),
+        BundleError::Repository(message) => InstallError::Registry(message),
+    })?;
     Ok(source)
 }
 

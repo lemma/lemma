@@ -126,7 +126,6 @@ theorem bot_pop {st : List Usize} {t : Usize} {f : List Bool} {P : Prop}
 
 /-- **A turn of the loop of `ensure`.** -/
 theorem ensure_body_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Monotone gc)
-    (h64 : Usize.max = 2 ^ 64 - 1)
     (hC : ComputeSpec nodes W0.ctx w A wid gc G (CompP w A Ask π))
     (hwalk : WalkSpec nodes W0.ctx w wid ensG) (hsite : SiteSpec nodes W0.ctx w)
     (hAskP : ∀ T T' σ, T <+: T' → Ask T σ → Ask T' σ) (hS : AskSteps w A G Ask)
@@ -250,7 +249,7 @@ theorem ensure_body_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Mono
           rcases h3 with h3 | ⟨q, hq, hkq, -⟩
           · exact h3
           · simp at hq; omega
-      step with advance_spec hn E grows_ensG hgc (kidsSpec_ensG nodes) h64 (ρ := ρ) hC'
+      step with advance_spec hn E grows_ensG hgc (kidsSpec_ensG nodes) (ρ := ρ) hC'
         (W := { W with waiting := W.waiting.set t true }) (heap := heap) (ps := ps) (T := T) hPa
         (by show WalkSpec nodes W.ctx w wid ensG; rw [I.ctx]; exact hwalk)
         (by show RequestRep heap W.ctx.request w.ctx.req; rw [I.ctx]; exact I.req)

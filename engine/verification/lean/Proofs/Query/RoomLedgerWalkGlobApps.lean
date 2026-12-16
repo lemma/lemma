@@ -83,7 +83,7 @@ entries that lead to a unit are of distinct names of the definition (`appKeys_le
 theorem appLeads_le (E : Demand.Env w A L) {ctx : eval.context.Ctx} (hc : WCtx nodes ctx w)
     (leads : List Bool) {d : Usize} {I : Instance} (hd : d.val = I.definition) :
     (ctx.tables.application_of.entries.val.filter fun e => decide (AppLeadE w leads d I e)).length ≤
-      appsOf w.ctx.prog A I.definition := by
+      Lemma.Ir.Room.appsOf w.ctx.prog A I.definition := by
   refine appKeys_le E (app_pairs_nodup hc.agree.tables.2.2.2.2.1) I.definition _ ?_
   rintro e - ⟨he, l, f, args, ha, -⟩
   exact ⟨by rw [he, hd], l, _, ha⟩
@@ -110,7 +110,7 @@ theorem global_apps_loop_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' 
       W0.ctx.tables.application_of.slots W0.ctx.tables.applications W0.ctx.tables.member_anns
       W0.ctx.tables.unit_ranks W0.ctx.request
       (alloc.vec.Vec.len W0.ctx.tables.application_of.entries) 0#usize ⦃ fun q =>
-      AppHistory W0 heap0 d s leads (appsOf w.ctx.prog A' I.definition) q ∧
+      AppHistory W0 heap0 d s leads (Lemma.Ir.Room.appsOf w.ctx.prog A' I.definition) q ∧
       AppsPostL nodes P A N U heapB w wid T rs leads.val W0.ctx.tables.application_of.entries.val d
         W0 heap0 ps0 I s q ⦄ := by
   set ents := W0.ctx.tables.application_of.entries with hents'
@@ -123,7 +123,7 @@ theorem global_apps_loop_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' 
     (inv := AppsInvL nodes P A N U heapB w wid T rs leads.val ents.val d W0 heap0 ps0 I s)
   · rintro ⟨W, heap, ch, a⟩ ⟨ps, ha, hS, pref, hra, hch, hcov, hrf, hcnt⟩
     dsimp only at ha hS hra hch hcov hrf hcnt ⊢
-    have part : PartialReads (appsOf w.ctx.prog A' I.definition) ch :=
+    have part : PartialReads (Lemma.Ir.Room.appsOf w.ctx.prog A' I.definition) ch :=
       ⟨hcnt.trans (((List.take_sublist _ _).filter _).length_le.trans
         (appLeads_le E hc leads.val hd)),ps,(walkCounts plan hf hS.wl hS.stp.wf).2,hra⟩
     rw [← hNE] at ha
@@ -280,7 +280,7 @@ theorem global_apps_W {A' : Annotations} {L : Limits} (E : Demand.Env w A' L)
     (hents : W0.ctx.tables.application_of.entries.val.length < 2 ^ 60)
     (hU : ∀ n, AppliesLead w leads.val I.definition n → AppCover U w T I n) :
     eval.query.world.World.global_apps W0 heap0 d s leads (alloc.vec.Vec.new _) ⦃ fun q =>
-      AppHistory W0 heap0 d s leads (appsOf w.ctx.prog A' I.definition) q ∧
+      AppHistory W0 heap0 d s leads (Lemma.Ir.Room.appsOf w.ctx.prog A' I.definition) q ∧
       AppsPostL nodes P A N U heapB w wid T rs leads.val W0.ctx.tables.application_of.entries.val d
         W0 heap0 ps0 I s q ⦄ := by
   unfold eval.query.world.World.global_apps

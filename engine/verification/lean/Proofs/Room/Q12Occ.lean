@@ -177,6 +177,8 @@ theorem argsStep_comm (n : Nat) (o o' : Occ) (f : Nat → Nat → Cnt) :
   unfold argsStep
   split <;> split <;> (try split) <;> (try split) <;> first | rfl | exact argsFold_comm _ _ _ _ _
 
+variable [policy : ReadPolicy P]
+
 theorem step_args (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat) (X : FoldsN) (o : Occ) :
     (X.step P A N reg n M e1 mm o).args = argsStep P A N n o X.args := by
   unfold FoldsN.step argsStep

@@ -1,5 +1,5 @@
 module
-public import Proofs.Encode.New
+public import Proofs.Plan.WidthInputs
 public import Specification.Link.Plan
 
 /-! The tables of a program and its annotations (`tables_of`) for any input of the plan
@@ -248,21 +248,29 @@ theorem roots_le_spotNodes {rp : ir.program.Program} {P : Program} (h : ProgramR
     calc t.rows.length = (t.rows.map fun _ => 1).sum := by simp
       _ ≤ _ := List.sum_le_sum fun r _ => ann_size_pos _
 
+theorem tables_of_budget {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
+    {A : Annotations} (hin : BudgetInputs rp ra P A) :
+    ∃ t, eval.context.tables_of rp ra = ok t ∧ TablesRep rp ra t ∧
+      t.application_of.entries.val.length ≤ prefixCount rp rp.definitions.val.length := by
+  obtain ⟨hprog, hwp, -, -, hP, -, space⟩ := hin
+  have hok := searchOk_of_room hprog hwp.1 hP.2.2.1 A space.search
+  have hnodes : rp.exprs.nodes.val.length + 1 ≤ Usize.max := by
+    have h1 := hwp.2.1
+    have h2 : rp.exprs.slots.val.length ≤ Usize.max := rp.exprs.slots.property
+    omega
+  obtain ⟨t, ht, hT, hc⟩ := spec_imp_exists (tables_of_count_spec ra rp hok
+    space.members space.tables space.rows hnodes space.annotations)
+  exact ⟨t, ht, hT, hc⟩
+
 /-- `tables_of` of the input of a plan gives the tables that `TablesRep` says, with fewer than
 `2^60` entries in the table of applications. -/
 theorem tables_of_ok {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hin : PlanInputs rp ra P A) :
     ∃ t, eval.context.tables_of rp ra = ok t ∧ TablesRep rp ra t ∧
       t.application_of.entries.val.length < 2 ^ 60 := by
-  obtain ⟨hprog, hwp, -, hwa, hP, hA⟩ := hin
+  obtain ⟨t, ht, hT, hc⟩ := tables_of_budget hin.budget
+  obtain ⟨hprog, hwp, -, -, hP, hA⟩ := hin
   have hok := searchOk_of hprog hwp.1 hP A
-  have hnodes : rp.exprs.nodes.val.length + 1 ≤ Usize.max := by
-    have h1 := hwp.2.1
-    have h2 : rp.exprs.slots.val.length ≤ Usize.max := rp.exprs.slots.property
-    omega
-  obtain ⟨t, ht, hT, hc⟩ := spec_imp_exists (tables_of_count_spec ra rp hok
-    (members_room hprog hP) (tables_room hprog hP) (rows_room hprog hP) hnodes
-    (ann_members_room hwa hP.1))
   refine ⟨t, ht, hT, ?_⟩
   have h1 := prefixCount_le_roots hok rp.definitions.val.length
   rw [List.take_length] at h1

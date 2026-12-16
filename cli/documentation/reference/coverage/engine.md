@@ -6,7 +6,7 @@ nav_order: 55
 
 # Engine test coverage
 
-These measurements cover the private [binding workspace](../../../../engine/packages/bindings). Run `cargo coverage engine` to measure the public [engine](../../../../engine).
+The table records the source revision shown below. Run `cargo coverage engine` to measure the current [engine](../../../../engine).
 
 ## Methodology
 
@@ -18,8 +18,8 @@ These measurements cover the private [binding workspace](../../../../engine/pack
 
 ### Out of scope
 
-- `engine/packages/bindings/src/wasm.rs` (built for `wasm32-unknown-unknown` only)
-- Fuzz targets under `engine/packages/bindings/fuzz/`
+- `engine/packages/npm/src/lib.rs` (built for `wasm32-unknown-unknown` only)
+- Fuzz targets under `engine/fuzz/`
 - Hex NIF (`lemma_hex`), LSP, OpenAPI, and CLI crates
 
 ## Environment
@@ -131,7 +131,7 @@ Sorted by line coverage ascending (weakest first). Only files under `src/` for t
 
 ## Related docs
 
-- [Binding integration tests](../../../../engine/packages/bindings/tests/)
+- [Engine integration tests](../../../../engine/tests/)
 - [CLI test coverage](cli.md)
 - [Engine benchmarks](../benchmarks/engine.md)
 <!-- coverage-input-digest: 43a07d1469db469a -->

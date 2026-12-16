@@ -44,14 +44,14 @@ theorem arrayAfter {α : Type} {v u : Chunks α} {width ns}
   · exact (requestRoom (by omega) item).1
   · exact VecFits.mono (paid n occurs) le le_rfl
 
-theorem violationStore {h hv : Heap} {v i nodes} (word : Usize.max = 2^64-1)
+theorem violationStore {h hv : Heap} {v i nodes} (room : h.cells.val.length + 2 ≤ Usize.max)
     (wf : WfHeap nodes h) (small : CellsSmall h) (limit : h.cells.val.length ≤ visitCells)
     (ids : VecFits v.val.length idBytes) (call : h.intern (.Violation v) = ok (i,hv)) :
     StoreBytes hv := by
   unfold visitCells at limit
   have before := storePrefix (heapExtends_refl _) (visitBytes wf small (by unfold visitCells; omega))
   obtain ⟨r,eq,light,-,step⟩ := spec_imp_exists (intern_slots_spec h (.Violation v) wf.inv.index
-    wf.inv.few (by omega) (by trivial))
+    wf.inv.few room (by trivial))
   cases Result.ok_injective (eq.symm.trans call)
   rcases light.2.2.2.2.2.1 with same | ⟨c,added,-,view,-⟩
   · change hv = h at same

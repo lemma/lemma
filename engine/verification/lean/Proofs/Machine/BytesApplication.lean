@@ -62,7 +62,7 @@ def ApplicationRaw (h : eval.heap.Heap) (p : eval.outcome.Place) (f n : Usize)
     s = .Done (alloc.vec.Vec.new _) (.Val id)
 
 theorem applicationRaw {h p f n args s hv nodes Φ nl ars}
-    (wf : WfHeap nodes h) (we : WfExprs nodes) (word : Usize.max = 2^64-1)
+    (wf : WfHeap nodes h) (we : WfExprs nodes) (room : HeapStepRoom h) (spare : hv.cells.val.length < Usize.max)
     (limit : h.cells.val.length ≤ visitCells) (cap : args.val.length ≤ 2^28)
     (frame : FrameRep nodes h p.frame.val Φ) (label : NatRep n nl) (rep : ArgsRep nodes args.val ars)
     (post : DoneStorage s hv) (call : step_apply h p f n args = ok (s,hv)) :
@@ -82,6 +82,7 @@ theorem applicationRaw {h p f n args s hv nodes Φ nl ars}
   have baseRep := spec_at (gv_instance_path (i := inst) instRep) get
   have hi := gvInternAt_of we
   unfold visitCells at limit
+  have slack := room.slack
   obtain ⟨g1,pathRep⟩ := spec_at (Apply.path_push_grew hi wf (by omega) baseRep
     (s := .Application n) (g := .application nl) label) start
   dsimp only at g1 pathRep
@@ -94,6 +95,14 @@ theorem applicationRaw {h p f n args s hv nodes Φ nl ars}
   have lt := Lists.frame_lt frame
   have le := s1_frame_bound_le wf.2.1 _ frame
   have small : Φ.positions.length ≤ h.cells.val.length := by rw [Frame.positions,List.length_map]; omega
+  have allocation : h.cells.val.length + Φ.positions.length + args.val.length + 4 < Usize.max := by
+    rcases System.Platform.numBits_eq with h32 | h64
+    · have h2 : UScalarTy.Usize.numBits = 32 := h32
+      have : Usize.max = 2 ^ 32 - 1 := by simp [Usize.max, Usize.numBits, h2]
+      omega
+    · have h2 : UScalarTy.Usize.numBits = 64 := h64
+      have : Usize.max = 2 ^ 64 - 1 := by simp [Usize.max, Usize.numBits, h2]
+      omega
   obtain ⟨g2,-⟩ := spec_at (Apply.apply_loop0_spec hi h1 ps Φ.positions pp
     (Φ.instance.path ++ [.application nl]) (by omega) h1 path 0#usize (by simp)
     ((Lists.Grew.refl g1.2.1).mono (by simp)) (by simpa using pathRep)) walk
@@ -105,12 +114,8 @@ theorem applicationRaw {h p f n args s hv nodes Φ nl ars}
   dsimp only at g3
   unfold eval.cells.make_instance at make
   unfold eval.cells.value_inst at put
-  have room : hv.cells.val.length < Usize.max := by
-    have := bytes.1
-    unfold VecFits cellBytes isizeMax at this
-    omega
-  have im := Replay.intern_ok_light (Replay.lightInv_of_wf g3.2.1) make ((Replay.intern_ok_len put).trans_lt room)
-  have iv := Replay.intern_ok_light (Replay.lightInv_of_internLight im) put room
+  have im := Replay.intern_ok_light (Replay.lightInv_of_wf g3.2.1) make ((Replay.intern_ok_len put).trans_lt spare)
+  have iv := Replay.intern_ok_light (Replay.lightInv_of_internLight im) put spare
   have ext := heapExtends_trans g2.1 (heapExtends_trans g3.1 (heapExtends_trans im.1 iv.1))
   have mid := heapExtends_trans im.1 iv.1
   have positionsPaid := ((positionWrites walk).extend (Replay.lightInv_of_wf g1.2.1)

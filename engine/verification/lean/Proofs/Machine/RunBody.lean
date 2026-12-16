@@ -33,23 +33,23 @@ theorem index_of_none {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap
   intro r hr
   exact hr.1.mpr (ofEntries_none hdup hnone)
 
-theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
+theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} [RunLayout c] {L : Limits}
     {E es0 : List Entry} {π0 : Place} {heap0 : eval.heap.Heap} (hdet : Determinism c)
-    (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E)
-    (hSh : ShapeCostOk E) (hSupE : supSum c E ≤ 2 ^ 40)
+    (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u)
+    {rates : RunRates} (valid : rates.Valid c E)
     (hB : E.length < Usize.max)
-    (hbud : heap0.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (E.length - es0.length) +
-      (16 + 2 ^ 29 + 2 ^ 21) * E.length + 2 ^ 42 + 2 ^ 45 ≤ Usize.max)
+    (hbud : heap0.cells.val.length + rates.entry * (E.length - es0.length) +
+      rates.push * E.length + (rates.supplied - supSum c es0) + RunLayout.reserve c ≤ Usize.max)
     (keep : Bool) (kept0 : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place))
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
     (kept : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)) (stack : eval.stacks.PlaceStack)
-    (hinv : RunInv ctx c L E heap0 es0 π0 keep kept0 (heap, memo, kept, stack)) :
+    (hinv : RunInv ctx c L E heap0 es0 π0 keep kept0 (heap, memo, kept, stack) rates) :
     eval.machine.run_on_stack_loop.body ctx.program ctx.annotations ctx.tables ctx.request
       keep heap memo kept stack ⦃ r =>
       match r with
-      | .done y => RunPostK ctx c L E heap0 es0 π0 keep kept0 (y.1, y.2.1, y.2.2.1) ∧
+      | .done y => RunPostK ctx c L E heap0 es0 π0 keep kept0 (y.1, y.2.1, y.2.2.1) rates ∧
           StackOk y.2.2.2 E.length ∧ y.2.2.2.top.val = 0
-      | .cont x' => RunInv ctx c L E heap0 es0 π0 keep kept0 x' ∧
+      | .cont x' => RunInv ctx c L E heap0 es0 π0 keep kept0 x' rates ∧
           RunMeasure E x' < RunMeasure E (heap, memo, kept, stack) ⦄ := by
   obtain ⟨es, ps, is, hext0, hgrow, henv, hA, hsi, hkept⟩ := hinv
   simp only at hext0 hgrow henv hsi hkept
@@ -104,24 +104,42 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
     have hprep' : PlaceRep ctx.program.exprs.nodes.val heap p.place p' := hprep
     have hcur' : CursorFrom ctx c L p.place heap memo p.cursor := hcur
     have hsi1' : StackInv ctx c L heap memo stack1 ps' E.length := hsi1
-    have hSC : suppliedCost c p' + shapeCost p' ≤ 2 ^ 29 := by
+    have hSC : 16 + suppliedCost c p' + shapeCost p' ≤ rates.push := by
       obtain ⟨ep, hep, hpp⟩ := hA.onref.head
-      have := hPC ep (List.mem_of_getElem? hep)
-      rw [hpp] at this
-      exact this
-    have hShp : shapeCost p' ≤ 2 * largest := by
-      obtain ⟨ep, hep, hpp⟩ := hA.onref.head
-      have := hSh ep (List.mem_of_getElem? hep)
-      rw [hpp] at this
-      exact this
-    unfold largest at hShp
+      rw [← hpp]
+      exact valid.need ep (List.mem_of_getElem? hep)
+    have room : ∀ n k, n ≤ E.length → k ≤ E.length →
+        heap0.cells.val.length + rates.entry * (n - es0.length) + (rates.supplied - supSum c es0) +
+          rates.push * k + RunLayout.reserve c ≤ Usize.max := by
+      intro n k hn hk
+      have := Nat.mul_le_mul_left rates.entry (Nat.sub_le_sub_right hn es0.length)
+      have := Nat.mul_le_mul_left rates.push hk
+      omega
     have hS0 : supSum c es0 ≤ supSum c es := by
       obtain ⟨new, hnew⟩ := hA.ext
       rw [hnew, supSum_append]
       omega
-    have hSes : supSum c es ≤ 2 ^ 40 :=
-      le_trans (supSum_le_ref hA.ans.1 hA.sub) hSupE
-    obtain ⟨heap1, hext1, hcs1, hwf1, hcase⟩ := step_on_top hS hC hdet hE hEall hDB hNum hHas henv hA hprep' hcur'
+    have hSes : supSum c es ≤ rates.supplied :=
+      le_trans (supSum_le_ref hA.ans.1 hA.sub) valid.values
+    obtain ⟨heap1, hext1, hcs1, side, hwf1, hcase⟩ := step_on_top hS hC hdet hE hEall hDB hNum hHas henv hA hprep' hcur'
+    have updated : heap1.cells.val.length + RunLayout.reserve c ≤ Usize.max → RunLayout.room c heap1 := by
+      intro len
+      refine RunLayout.room_of henv.2.2.1 henv.2.2.2.2.2.2.2.1 hwf1 len ?_
+      intro writes prior used
+      obtain ⟨ep, hep, hpp⟩ := hA.onref.head
+      have hfits : ∀ q, p'.expr = .number q → Fits q :=
+        fun q hq => hNum ep (List.mem_of_getElem? hep) q (by rw [hpp]; exact hq)
+      have hhas : c.prog.HasExpr p'.expr ∨ ∃ m u, p'.expr = .sizeOf m u := by
+        rw [← hpp]; exact hHas ep (List.mem_of_getElem? hep)
+      have cursor := hC ctx heap c L memo es p.place p' p.cursor henv.step hprep' hfits hhas side hcur'
+      have call : ∃ s, eval.steps.step ctx heap memo p.place 0#usize = ok (s,heap1) := by
+        rw [← cursor]
+        rcases hcase with ⟨rs,o,_,_,eq,_⟩ | ⟨q,k,_,_,eq,_⟩
+        · exact ⟨_,eq⟩
+        · exact ⟨_,eq⟩
+      obtain ⟨s,eq⟩ := call
+      exact writes.step henv.step hA.ans hE hEall hA.sub ⟨ep,List.mem_of_getElem? hep,hpp⟩
+        side hprep' prior eq hext1 hwf1 hcs1 used
     have hext01 : HeapExtends heap0 heap1 := HeapSpec.heapExtends_trans hext0 hext1
     have hlt_es : es.length < E.length := Abs.length_lt hA
     have hmlen : memo.entries.val.length = es.length := List.Forall₂.length_eq hm.1
@@ -157,28 +175,32 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
       have hesl : es0.length ≤ es.length := by
         obtain ⟨new, hnew⟩ := hA.ext
         rw [hnew]; simp
-      have hcost := hCost (es ++ [(⟨p', o', rs'⟩ : Entry)]) hA2.ans
+      have hcost := valid.done (es ++ [(⟨p', o', rs'⟩ : Entry)]) hA2.ans
         (fun e he => hA2.sub e he) ⟨p', o', rs'⟩ (List.mem_append_right _ (by simp))
       simp only at hcost
-      unfold longest at hcost
       have hsn := supSum_snoc c es ⟨p', o', rs'⟩
       simp only at hsn
       have hgrow2 : heap1.cells.val.length ≤ heap0.cells.val.length +
-          (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * ((es ++ [(⟨p', o', rs'⟩ : Entry)]).length - es0.length) +
+          rates.entry * ((es ++ [(⟨p', o', rs'⟩ : Entry)]).length - es0.length) +
             (supSum c (es ++ [(⟨p', o', rs'⟩ : Entry)]) - supSum c es0) +
-            (16 + 2 ^ 29 + 2 ^ 21) * ps'.length := by
+            rates.push * ps'.length := by
         have h1 : (es ++ [(⟨p', o', rs'⟩ : Entry)]).length - es0.length =
             (es.length - es0.length) + 1 := by simp; omega
         rw [h1, hsn]
-        simp only [List.length_cons] at hgrow
+        simp only [List.length_cons, Nat.mul_succ] at hgrow ⊢
         generalize es.length - es0.length = n at hgrow ⊢
         omega
-      have hSes2 : supSum c (es ++ [(⟨p', o', rs'⟩ : Entry)]) ≤ 2 ^ 40 :=
-        le_trans (supSum_le_ref hA2.ans.1 hA2.sub) hSupE
+      have hSes2 : supSum c (es ++ [(⟨p', o', rs'⟩ : Entry)]) ≤ rates.supplied :=
+        le_trans (supSum_le_ref hA2.ans.1 hA2.sub) valid.values
       have hl2 : (es ++ [(⟨p', o', rs'⟩ : Entry)]).length = es.length + 1 := by simp
+      have pushRoom := Nat.mul_le_mul_right E.length (show 16 ≤ rates.push by omega)
       have hmd2 : Lemma.Bytes.MemoDoubled m' :=
         henv.doubled.push hm.2.2 hv hsadd (by rw [hmlen]; omega)
-      have henv2 := stepEnv_extend henv hext1 hwf1 hmemo hA2.ans (show HeapRoom heap1 by unfold HeapRoom; have := hA2.height; have := Abs.length_lt hA; omega) hcs1 hmd2
+      have hroom2 : RunLayout.room c heap1 := by
+        apply updated
+        have := room _ _ (show (es ++ [(⟨p', o', rs'⟩ : Entry)]).length ≤ E.length by omega) hA2.height
+        omega
+      have henv2 := stepEnv_extend henv hext1 hwf1 hmemo hA2.ans hroom2 hcs1 hmd2
       have hmeas : (E.length - (memo.entries.val ++ [({ place := p.place, outcome := o } :
             eval.outcome.Entry)]).length) * (E.length + 1) + (E.length - stack1.top.val) <
           (E.length - memo.entries.val.length) * (E.length + 1) + (E.length - stack.top.val) := by
@@ -232,13 +254,13 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
       step with stack_push stack2 E.length { place := q, cursor := 0#usize } hs2ok (by omega) hB as
         ⟨stack3, hs3ok, hs3top, hs3⟩
       have hgrow2 : heap1.cells.val.length ≤ heap0.cells.val.length +
-          (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es.length - es0.length) + (supSum c es - supSum c es0) +
-            (16 + 2 ^ 29 + 2 ^ 21) * (πq :: p' :: ps').length := by
-        simp only [List.length_cons] at hgrow ⊢
+          rates.entry * (es.length - es0.length) + (supSum c es - supSum c es0) +
+            rates.push * (πq :: p' :: ps').length := by
+        simp only [List.length_cons, Nat.mul_succ] at hgrow ⊢
         generalize es.length - es0.length = n at hgrow ⊢
         omega
       refine ⟨⟨es, πq :: p' :: ps', j :: i0 :: is', hext01, hgrow2,
-        stepEnv_extend henv hext1 hwf1 hm1 hA.ans (show HeapRoom heap1 by unfold HeapRoom; have := hA'.height; have := Abs.length_lt hA; omega) hcs1
+        stepEnv_extend henv hext1 hwf1 hm1 hA.ans (updated (by have := room _ _ hlt_es.le hA'.height; omega)) hcs1
           henv.doubled, hA',
         stackInv_push2 (p := { p with cursor := k' }) (q := { place := q, cursor := 0#usize })
           hsi1h (placeMono hext1 hprep')

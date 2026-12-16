@@ -271,7 +271,7 @@ theorem global_walk_loop_L (hn : WfExprs nodes) {w : World} {A' : Annotations} {
       have hstl : gw.steps.val.length = gw0.steps.val.length + Ls.flatten.length := by
         rw [hst]; simp
       have hcI : stepCost w.ctx.prog A' L.rows I.definition ≤ Ng := by omega
-      have hcIe : stepCost w.ctx.prog A' L.rows I.definition = appsOf w.ctx.prog A' I.definition +
+      have hcIe : stepCost w.ctx.prog A' L.rows I.definition = Lemma.Ir.Room.appsOf w.ctx.prog A' I.definition +
           rowLists w.ctx.prog I.definition * (L.rows + 1) := rfl
       step with (with_call (gv_instance_path hIr)) as ⟨path, pathCall, hpath⟩
       step with (with_call idSet_new_spec) as ⟨mine, fresh, hmine⟩

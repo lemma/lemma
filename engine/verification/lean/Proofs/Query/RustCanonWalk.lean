@@ -1,5 +1,6 @@
 module
 public import Proofs.Query.RustCanonBuild
+public import Proofs.Steps.ListsOperand
 import all Aeneas.Data.List.List
 
 /-! The walks of `Renamer::cell` and `all_below` of
@@ -105,9 +106,10 @@ theorem spanOf_length_le {α : Type} (xs : List (alloc.vec.Vec α)) (s : eval.he
   · simp only [List.length_take]; omega
   · simp
 
-theorem cellKids_le {heap : eval.heap.Heap} (hs : CellsSmall heap) {j : Nat} {c : eval.heap.Cell}
-    (hc : heap.cells.val[j]? = some c) (hk : KidsOk heap c) :
-    (cellKids heap c).length ≤ 2^30 + 2^51 := by
+private theorem cellKids_le_of_span {bound : Nat} {heap : eval.heap.Heap} (hs : CellsSmall heap) {j : Nat} {c : eval.heap.Cell}
+    (hc : heap.cells.val[j]? = some c) (hk : KidsOk heap c)
+    (keyed : ∀ r v, c = .Keyed r v → v.len.val ≤ bound) :
+    (cellKids heap c).length ≤ 2^30 + bound := by
   have hsm := hs c (List.mem_of_getElem? hc)
   cases c <;> simp only [KidsOk] at hk
   case List sp =>
@@ -115,6 +117,7 @@ theorem cellKids_le {heap : eval.heap.Heap} (hs : CellsSmall heap) {j : Nat} {c 
     simp only [cellKids, cellParts, CellSmall, spanIds, List.length_map] at hsm ⊢
     omega
   case Keyed r v =>
+    have := keyed r v rfl
     have h1 := spanOf_length_le heap.rows.val r
     have h2 := spanOf_length_le heap.ids.val v
     simp only [cellKids, cellParts, CellSmall, spanIds, List.length_map,
@@ -125,6 +128,14 @@ theorem cellKids_le {heap : eval.heap.Heap} (hs : CellsSmall heap) {j : Nat} {c 
     simp only [cellKids, cellParts, CellSmall, List.length_map, List.length_cons] at hsm ⊢
     omega
   all_goals simp [cellKids, cellParts]
+  all_goals omega
+
+theorem cellKids_le {heap : eval.heap.Heap} (hs : CellsSmall heap) {j : Nat} {c : eval.heap.Cell}
+    (hc : heap.cells.val[j]? = some c) (hk : KidsOk heap c) :
+    (cellKids heap c).length ≤ 2^30 + 2^51 := by
+  apply cellKids_le_of_span hs hc hk
+  rintro r v rfl
+  exact (hs _ (List.mem_of_getElem? hc)).2
 
 /-- On a 64-bit platform a small heap (`CellsSmall`) gives the room of each cell: a cell holds at
 most `2^30 + 2^51` cells. -/
@@ -132,6 +143,24 @@ theorem kidsFit_of_small {heap : eval.heap.Heap} (h64 : Usize.max = 2 ^ 64 - 1)
     (hs : CellsSmall heap) (n : Nat) : KidsFit heap n 2 := by
   intro j _ c hc hk
   have := cellKids_le hs hc hk
+  omega
+
+/-- The values of a keyed list occupy a single admitted ID chunk. -/
+theorem kidsFit_of_stepRoom {heap : eval.heap.Heap} (room : HeapStepRoom heap)
+    (hs : CellsSmall heap) (n : Nat) : KidsFit heap n 2 := by
+  rcases room with wide | ⟨slack, ids, -, -⟩
+  · rcases System.Platform.numBits_eq with h32 | h64
+    · have h2 : UScalarTy.Usize.numBits = 32 := h32
+      have : Usize.max = 2 ^ 32 - 1 := by simp [Usize.max, Usize.numBits, h2]
+      unfold HeapRoom at wide
+      omega
+    · have h2 : UScalarTy.Usize.numBits = 64 := h64
+      exact kidsFit_of_small (by simp [Usize.max, Usize.numBits, h2]) hs n
+  intro j hj c hc hk
+  have bound : (cellKids heap c).length ≤ 2^30 + 2^28 := by
+    apply cellKids_le_of_span hs hc hk
+    rintro r v rfl
+    exact Lists.span_len_of_chunks ids hk.2
   omega
 
 /-! ## `kid_count` and `kid_at` -/

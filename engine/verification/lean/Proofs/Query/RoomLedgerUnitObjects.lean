@@ -208,15 +208,15 @@ theorem factor_object_count (E : Env w A L) (absent : ∀ k, w.Open k → w.ctx.
         omega
 
 /-- A proof of this charge fixes the set extensionally. -/
-def UnitBudget (w : World) (A : Annotations) (N : Nat) : Prop :=
-  ∃ S : Finset SObj, (∀ x, x ∈ S ↔ x ∈ UnitObjects w) ∧ S.card ≤ Hureq w.ctx.prog A N
+def UnitBudget (w : World) (A : Annotations) (N : Nat) (cells : Nat := reqCap) : Prop :=
+  ∃ S : Finset SObj, (∀ x, x ∈ S ↔ x ∈ UnitObjects w) ∧ S.card ≤ Hureq w.ctx.prog A N (cells / 24)
 
 /-- The extra objects are exactly those of actual matching factors. The
 cardinality argument can use a larger index set of all request names, even
 when some shapes mismatch or the same factor occurs in several values. -/
 theorem unit_object_bound (E : Env w A L) (absent : ∀ k, w.Open k → w.ctx.req k = none)
-    (rep : w.ctx.RequestRepresentable) :
-    UnitBudget w A L.rows := by
+    {cells : Nat} (rep : w.ctx.RequestCostWithin cells) :
+    UnitBudget w A L.rows cells := by
   by_cases used : AmountGiven w.ctx.prog
   swap
   · refine ⟨∅,fun x => ⟨fun h => (Finset.notMem_empty x h).elim,?_⟩,by simp⟩
@@ -237,11 +237,11 @@ theorem unit_object_bound (E : Env w A L) (absent : ∀ k, w.Open k → w.ctx.re
       all.card ≤ ∑ f ∈ F, (S f).card := Finset.card_biUnion_le
       _ ≤ ∑ _ ∈ F, (2 * (B+1) + 1) := Finset.sum_le_sum fun f _ => cost f
       _ = F.card * (2 * (B+1) + 1) := by rw [Finset.sum_const,smul_eq_mul]
-      _ ≤ factors * ((r+1) * (B+4) + 4 * (B+1)) := Nat.mul_le_mul card (by omega)
+      _ ≤ cells / 24 * ((r+1) * (B+4) + 4 * (B+1)) := Nat.mul_le_mul card (by omega)
 
 theorem unitBudget_query {c : Ctx} (setup : Setup c A L) (rep : c.RequestRepresentable) :
     UnitBudget (c.widening A L) A L.rows :=
-  unit_object_bound (env_widening setup) (fun _ op => op.1) rep
+  unit_object_bound (env_widening setup) (fun _ op => op.1) rep.2.2.2.2.2.1
 
 theorem unitBudget_must (c : Ctx) (A : Annotations) (L : Limits) :
     UnitBudget (c.accepting A L) A L.rows :=

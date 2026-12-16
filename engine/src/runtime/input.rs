@@ -1,7 +1,7 @@
 use crate::runtime::representation::{exponent, named, number};
 use crate::verified::eval::{
-    cells::path_of_prefix,
-    heap::{Heap, Seg},
+    cells::{path_of_prefix, path_push},
+    heap::{Draft, Heap, Seg},
     request::{ReqVal, Request},
 };
 
@@ -83,27 +83,36 @@ impl Input {
         self.values.push(value);
     }
 
-    pub(super) fn finish(self) -> Result<(Heap, Request), RequestError> {
+    pub(super) fn finish(self) -> Result<(Heap, Request, u64), RequestError> {
+        self.finish_with_budget(super::INITIAL_CELLS)
+    }
+
+    fn finish_with_budget(self, cells: u64) -> Result<(Heap, Request, u64), RequestError> {
         if !named(self.entries.len()) || !named(self.values.len()) {
             return Err(RequestError::TooLarge);
         }
         // Keep short-lived path IDs and expansion costs on the stack for small
         // requests. Larger requests use the same checks with exact-size slices.
         if self.paths.len() <= 32 && self.values.len() <= 32 {
-            return self.finish_with(&mut [0; 32], &mut [0; 32]);
+            return self.finish_with(&mut [0; 32], &mut [0; 32], cells);
         }
         let mut paths = vec![0; self.paths.len()];
         let mut costs = vec![0; self.values.len()];
-        self.finish_with(&mut paths, &mut costs)
+        self.finish_with(&mut paths, &mut costs, cells)
     }
 
     fn finish_with(
         self,
         paths: &mut [usize],
         costs: &mut [u64],
-    ) -> Result<(Heap, Request), RequestError> {
+        cells: u64,
+    ) -> Result<(Heap, Request, u64), RequestError> {
         let paths = &mut paths[..self.paths.len()];
         let mut heap = Heap::new();
+        let path_limit = cells.min(u32::MAX as u64) as usize;
+        if heap.cells.len() > path_limit {
+            return Err(RequestError::TooLarge);
+        }
         for (i, key) in self.paths.iter().enumerate() {
             if !named(key.len())
                 || key.iter().any(|s| match s {
@@ -112,10 +121,18 @@ impl Input {
             {
                 return Err(RequestError::InvalidPath(i));
             }
-            paths[i] = path_of_prefix(&mut heap, key, key.len());
-            if !named(heap.cells.len()) {
-                return Err(RequestError::TooLarge);
+            // A prefix can hit an existing cell even with no free slots.
+            let prefix = key.len().min(path_limit - heap.cells.len());
+            let mut path = path_of_prefix(&mut heap, key, prefix);
+            for &segment in &key[prefix..] {
+                path = if heap.cells.len() == path_limit {
+                    heap.find(Draft::PathPush(path, segment))
+                        .ok_or(RequestError::TooLarge)?
+                } else {
+                    path_push(&mut heap, path, segment)
+                };
             }
+            paths[i] = path;
         }
         let mut request = Request::new();
         request.values = self.values;
@@ -124,7 +141,7 @@ impl Input {
         for (i, value) in request.values.iter_mut().enumerate() {
             let cost = value_cost(value, &costs[..i], &self.paths, paths)
                 .ok_or(RequestError::InvalidValue(i))?;
-            if cost > 1 << 29 {
+            if cost > cells.min(1 << 29) {
                 return Err(RequestError::TooLarge);
             }
             costs[i] = cost;
@@ -136,12 +153,12 @@ impl Input {
                 return Err(RequestError::DuplicateKey(path));
             }
             total += costs.get(value).ok_or(RequestError::InvalidValue(value))?;
-            if total > 1 << 40 {
+            if total > cells {
                 return Err(RequestError::TooLarge);
             }
             request.supply(key, value);
         }
-        Ok((heap, request))
+        Ok((heap, request, total))
     }
 }
 
@@ -176,5 +193,50 @@ fn value_cost(value: &mut ReqVal, costs: &[u64], paths: &[Vec<Seg>], ids: &[usiz
                 .iter()
                 .try_fold(16u64, |sum, &i| Some(sum + 2 + costs.get(i)?))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_path_table_allows_shared_prefixes_and_rejects_new_cells() {
+        let path = vec![Seg::Label(1), Seg::Position(2)];
+        let input = Input {
+            paths: vec![path.clone(), path.clone()],
+            ..Input::default()
+        };
+        let (heap, _, _) = input.finish_with_budget(3).expect("two segments plus root");
+        assert_eq!(heap.cells.len(), 3);
+        let input = Input {
+            paths: vec![path, vec![Seg::Label(1), Seg::Position(3)]],
+            ..Input::default()
+        };
+        assert!(matches!(
+            input.finish_with_budget(3),
+            Err(RequestError::TooLarge)
+        ));
+    }
+
+    #[test]
+    fn expanded_values_and_distinct_keys_share_the_request_budget() {
+        let request = || Input {
+            paths: vec![vec![Seg::Label(1)], vec![Seg::Label(2)]],
+            values: vec![ReqVal::Bool(true), ReqVal::List(vec![0, 0])],
+            entries: vec![(0, 1), (1, 1)],
+        };
+        // Each list costs 16 + 2 * (2 + 4), even with shared value IDs.
+        assert!(request().finish_with_budget(56).is_ok());
+        assert!(matches!(
+            request().finish_with_budget(55),
+            Err(RequestError::TooLarge)
+        ));
+        let mut one = request();
+        one.entries.pop();
+        assert!(matches!(
+            one.finish_with_budget(27),
+            Err(RequestError::TooLarge)
+        ));
     }
 }

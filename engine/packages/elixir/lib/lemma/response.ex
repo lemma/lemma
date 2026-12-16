@@ -7,8 +7,6 @@ defmodule Lemma.Response do
   map with `"spec"`, `"effective"`, `"data"` and `"rules"`. A row reference's
   `"index"` points into it. Absent from the JSON when no result reaches a row.
 
-  `Lemma.evaluate/3` itself still returns the plain decoded JSON map for backward
-  compatibility; call `from_map/1` on that map to get a typed struct.
   """
 
   alias Lemma.RuleResult
@@ -32,12 +30,6 @@ defmodule Lemma.Response do
     rows: []
   ]
 
-  @doc """
-  Builds a `Lemma.Response` from the map decoded from `Lemma.evaluate/3`'s JSON.
-
-  Raises `KeyError` if a required field (`spec`, `effective`, `results`) is
-  missing — that shape never comes from a real `Lemma.evaluate/3` call.
-  """
   @spec from_map(map()) :: t()
   def from_map(map) when is_map(map) do
     %__MODULE__{

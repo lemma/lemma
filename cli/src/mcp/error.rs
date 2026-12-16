@@ -16,11 +16,11 @@ impl ToolError {
     }
 
     pub fn diagnostics(error: lemma_engine::Error, documents: &[(&str, &str)]) -> Self {
-        let errors:Vec<_>=lemma_cli::lsp::diagnostics::diagnostics(error).into_iter().map(|error|{
+        let errors:Vec<_>=crate::lsp::diagnostics::diagnostics(error).into_iter().map(|error|{
             let source=error.location.map(|span|{
                 let mut value=serde_json::json!({"attribute":span.file,"start":span.start,"end":span.end});
                 if let Some((_,text))=documents.iter().find(|(label,_)| *label==span.file){
-                    let pos=lemma_cli::lsp::diagnostics::span_to_range(text,span.start,span.end).start;
+                    let pos=crate::lsp::diagnostics::span_to_range(text,span.start,span.end).start;
                     value["line"]=(pos.line+1).into();
                     value["column"]=(pos.character+1).into();
                 }

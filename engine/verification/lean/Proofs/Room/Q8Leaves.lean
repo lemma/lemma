@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q7Count
 
 /-! `plan::room` (`query_room`), the quantities of one occurrence from the counts of its parts:
@@ -107,7 +108,7 @@ theorem leaves_loop1_spec (bs : alloc.vec.Vec ir.program.Branch) (kids : Slice p
 
 /-- `leaves`: `Room.Λ`. -/
 theorem leaves_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
-    (A : Annotations) (N : Nat) (hin : PlanInputs rp ra P A) (env : plan.room.Env) (E : Env)
+    (A : Annotations) (N : Nat) (hin : BudgetInputs rp ra P A) (env : plan.room.Env) (E : Env)
     (henv : EnvRep rp ra P N env E) {id : Nat} {node : ir.program.Node}
     (hn : rp.exprs.nodes.val[id]? = some node) {e : Expr} (he : ExprRep rp.exprs.nodes.val id e)
     (a : plan.AnnRef) (x : Ann) (hx : AnnRefRep ra a x) (conc : Bool) (kids : Slice plan.room.Cnt)
@@ -209,13 +210,13 @@ theorem cast_len_cl {T : Type} (v : alloc.vec.Vec T) (n : Nat) (h : v.val.length
   rw [h]
 
 /-- `reads`: `Room.rd`. -/
-theorem reads_spec (ra : ir.annotations.Annotations) (hwa : WfAnnotations ra) (P : Program)
+theorem reads_spec (ra : ir.annotations.Annotations) (hwa : WfAnnotations ra) (P : Program) [policy : ReadPolicy P]
     (A : Annotations) (N : Nat) (conc : Bool) (E : Env) (keys : U128) (hk : keys.val = cl (κ P))
     {nodes : List ir.program.Node} {id : Nat} {node : ir.program.Node} (hn : nodes[id]? = some node)
     {e : Expr} (he : ExprRep nodes id e) (hpm : e.parts.length ≤ Usize.max)
     (a : plan.AnnRef) (x : Ann) (hx : AnnRefRep ra a x) (kids : Slice plan.room.Cnt)
     (hK : QKids kids.val e (kidCnt P A N conc E e x)) (sup : U128)
-    (hs : ∀ l fb, e = .given l fb → sup.val = cl (supRd P A N E.d l)) :
+    (hs : ∀ l fb, e = .given l fb → sup.val = cl (readSupply P A N E.d l)) :
     plan.room.reads ra keys node a kids sup ⦃ r => r.val = cl (rd P A N conc E e x) ⦄ := by
   have hPR := ExprRep.parts_rep he hn
   have hplen := hPR.length_eq
@@ -290,13 +291,13 @@ theorem reads_per_element_spec (P : Program) (keys : U128) (hk : keys.val = cl (
   all_goals simp [cl_zero]
 
 /-- `reads_fixed`: `Room.rd0`. -/
-theorem reads_fixed_spec (ra : ir.annotations.Annotations) (hwa : WfAnnotations ra) (P : Program)
+theorem reads_fixed_spec (ra : ir.annotations.Annotations) (hwa : WfAnnotations ra) (P : Program) [policy : ReadPolicy P]
     (A : Annotations) (N : Nat) (conc : Bool) (E : Env) (keys : U128) (hk : keys.val = cl (κ P))
     {nodes : List ir.program.Node} {id : Nat} {node : ir.program.Node} (hn : nodes[id]? = some node)
     {e : Expr} (he : ExprRep nodes id e) (hpm : e.parts.length ≤ Usize.max)
     (a : plan.AnnRef) (x : Ann) (hx : AnnRefRep ra a x) (kids : Slice plan.room.Cnt)
     (hK : QKids kids.val e (kidCnt P A N conc E e x)) (sup : U128)
-    (hs : ∀ l fb, e = .given l fb → sup.val = cl (supRd P A N E.d l)) :
+    (hs : ∀ l fb, e = .given l fb → sup.val = cl (readSupply P A N E.d l)) :
     plan.room.reads_fixed ra keys node a kids sup ⦃ r => r.val = cl (rd0 P A N conc E e x) ⦄ := by
   have hr := reads_spec ra hwa P A N conc E keys hk hn he hpm a x hx kids hK sup hs
   cases he <;> (simp only [hn, Option.some.injEq] at *) <;> subst node <;>
@@ -305,7 +306,7 @@ theorem reads_fixed_spec (ra : ir.annotations.Annotations) (hwa : WfAnnotations 
   all_goals exact hr
 
 /-- `call_reads`: `Room.rc`, from `rd0`. -/
-theorem call_reads_spec (P : Program) (A : Annotations) (N : Nat) (conc : Bool) (E : Env)
+theorem call_reads_spec (P : Program) [policy : ReadPolicy P] (A : Annotations) (N : Nat) (conc : Bool) (E : Env)
     {nodes : List ir.program.Node} {id : Nat} {node : ir.program.Node} (hn : nodes[id]? = some node)
     {e : Expr} (he : ExprRep nodes id e) (x : Ann) (fixed : U128)
     (hf : fixed.val = cl (rd0 P A N conc E e x)) :

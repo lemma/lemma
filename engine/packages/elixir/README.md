@@ -1,124 +1,93 @@
-# Lemma
+# Lemma for Elixir
 
-Elixir client for the [Lemma](https://github.com/lemma/lemma) rules engine, via precompiled NIFs.
-
-## Requirements
-
-- Elixir >= 1.14
-
-Precompiled NIF binaries are downloaded automatically for macOS (arm64/x86_64), Linux (gnu x86_64 and arm64), and Windows (arm64/x86_64).
-
-## Development
-
-To compile the NIF from source (contributors), set `LEMMA_BUILD_NIF=1` and have Rust stable on `PATH`:
-
-```bash
-LEMMA_BUILD_NIF=1 mix compile
-```
-
-Pre-commit check (format, locked deps, compile, ExUnit):
-
-```bash
-mix precommit
-```
-
-Builds the NIF from source when no checksum file is present (typical in this repo).
+Evaluate [Lemma](https://github.com/lemma/lemma) specifications in the BEAM with the native Lemma engine.
 
 ## Installation
 
-Add to `mix.exs`:
+Use Elixir 1.14 or newer and add the package to your Mix dependencies.
 
 ```elixir
-def deps do
-  [
-    {:lemma_engine, "~> 0.10"}
-  ]
-end
+{:lemma_engine, "~> 0.12.0"}
 ```
 
-Or from git:
+The package downloads a precompiled NIF for macOS, GNU/Linux or Windows on x86-64 or ARM64.
+
+## Evaluate a rule
 
 ```elixir
-{:lemma_engine, git: "https://github.com/lemma/lemma", sparse: "engine/packages/elixir"}
-```
-
-## Usage
-
-```elixir
-# Create an engine
 {:ok, engine} = Lemma.new()
 
-# Load inline source
-:ok = Lemma.load(engine, """
+pricing = """
 spec pricing
 data quantity: number
 data price: 10
 rule total: quantity * price
-rule discount: 0
-  unless quantity >= 10 then 5
-  unless quantity >= 50 then 15
-""")
+"""
 
-# Or load labeled paths / dependencies in one planning pass
-:ok = Lemma.load(engine, %{"pricing.lemma" => pricing_source})
+:ok = Lemma.load(engine, %{"pricing.lemma" => pricing})
 
-# Evaluate with data
 {:ok, response} =
-  Lemma.evaluate(
-    engine,
-    %{spec: "pricing"},
-    %{data: %{"quantity" => "25"}, explain: false}
-  )
+  Lemma.evaluate(engine, %{spec: "pricing"}, %{
+    rules: ["total"],
+    data: %{quantity: 25},
+    explain: true
+  })
 
-# Loaded specs (grouped by repository)
-{:ok, groups} = Lemma.specs(engine)
-# [%{repository: nil, specs: [...]}, %{repository: "lemma", specs: [...]}, ...]
-{:ok, show} = Lemma.show(engine, nil, "pricing")
+%{"number" => "250", "violations" => [], "missing_data" => []} =
+  response["results"]["total"]
 
-# Canonical Lemma source
-{:ok, source} = Lemma.source(engine, nil, "pricing")
-
-# Format source code (no engine needed)
-{:ok, formatted} = Lemma.format("spec foo\ndata x: 1\nrule y: x + 1")
-
-# Clean up
-:ok = Lemma.remove(engine, nil, "pricing", "2025-01-01")
+total = Lemma.Response.from_map(response).results["total"]
+%{"type" => "number", "value" => %{"numerator" => "250", "denominator" => "1"}} = total.value
+%{"name" => "total", "graph" => graph} = total.explanation
 ```
 
-## API
+Each evaluation receives independent inputs. Use strings for decimals, integers for whole numbers, booleans for flags, single-unit maps such as `%{"eur" => "84.50"}` for amounts, and lists for repeated values or rows. A field set to `nil` is omitted. Floats and `nil` list items produce request errors.
 
-| Function | Description |
-|----------|-------------|
-| `Lemma.new/1` | Create engine (optional limits map) |
-| `Lemma.limits/1` | Current resource limits |
-| `Lemma.load/2` | Load sources: binary (volatile); map (lexicographic label order) or list of `{label, code}` (caller order) |
-| `Lemma.install/2-3` | Download a repository from LemmaBase (`{:ok, map}` with `:source` / `:id`); optional transport fun; does not load |
-| `Lemma.specs/1` | Loaded specs grouped by repository (includes embedded `lemma` / `spec units`) |
-| `Lemma.show/4` | Spec interface and temporal window (`repository`, `spec`, `effective`) |
-| `Lemma.source/4` | Formatted canonical Lemma source |
-| `Lemma.evaluate/3` | Evaluate a spec (`target` + `options` maps; `explain: true` adds per-rule explanation trees) |
-| `Lemma.remove/4` | Remove a spec from the engine |
-| `Lemma.update/3-4` | Upsert identities from `code`; Path/Dependency prune siblings |
-| `Lemma.quality/1` | Structural quality recommendations across loaded specs (advisory only) |
-| `Lemma.format/1` | Format Lemma source code (no engine needed) |
-
-See `Lemma` module docs for full typespecs and options.
-
-## Data values
-
-Data values passed to `Lemma.evaluate/3` are binaries, booleans, integers (any size, exact), single-unit maps (`%{"eur" => "84"}`), or lists. `nil` is omitted. Elixir floats (IEEE 754 doubles) and other atoms are rejected with a request error to prevent silent precision loss: pass decimal values as strings instead:
+A target can include `:repository` and `:effective` to select a version. Omitting `:rules` evaluates all rules. The result map uses string keys. Each rule has display text in `"result"`, a tagged `"value"` when available, and separate lists of violations and missing inputs. A row reference's zero-based `"index"` selects an entry in the response's `"rows"` array.
 
 ```elixir
-Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"rate" => "0.075"}, explain: false})   # correct
-Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"quantity" => 42}, explain: false})     # correct (integer)
-Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{"rate" => 0.075}, explain: false})      # {:error, %{kind: "request", ...}}
+{:ok, incomplete} = Lemma.evaluate(engine, %{spec: "pricing"})
+["quantity"] = incomplete["results"]["total"]["missing_data"]
+
+{:error, %{"kind" => "request", "path" => "quantity"}} =
+  Lemma.evaluate(engine, %{spec: "pricing"}, %{data: %{quantity: 1.5}})
 ```
 
-With `explain: true`, each rule result may include an `explanation` object matching [`api.v1.json`](../bindings/schemas/api.v1.json) (`RuleResult.explanation`).
+Use `Lemma.EngineError.from_map/1` for typed diagnostics. Loading and installation return a list of diagnostics on failure. Other operations return a single diagnostic.
 
-## Engine lifecycle
+## Documents and interfaces
 
-Each `Lemma.new/1` call creates an independent engine. The engine reference is safe to use from a single process. For shared access across processes, wrap it in a GenServer.
+`Lemma.load/2` accepts a source string, a list of `{label, source}` pairs in caller order, or a map processed by label in lexicographic order. Use labels when you intend to update or remove a document. Each engine has an independent workspace and includes the embedded `lemma std` spec.
+
+```elixir
+{:ok, groups} = Lemma.specs(engine)
+{:ok, schema} = Lemma.show(engine, nil, "pricing")
+["quantity"] = Lemma.Show.from_map(schema).required
+{:ok, source} = Lemma.source(engine, nil, "pricing")
+{:ok, formatted} = Lemma.format(source)
+{:ok, recommendations} = Lemma.quality(engine)
+:ok = Lemma.update(engine, "pricing.lemma", formatted)
+:ok = Lemma.remove(engine, "pricing.lemma")
+```
+
+Download a repository from LemmaBase with `Lemma.install/2`. Load the returned document explicitly to make it available to your specs. For a custom HTTP transport, pass a function accepting the URL and request headers to `Lemma.install/3`.
+
+```elixir
+{:ok, %{"id" => id, "source" => code}} = Lemma.install(engine, "@iso/countries")
+:ok = Lemma.load(engine, %{id => code})
+```
+
+`Lemma.Mcp` exposes the read-only MCP tools and resources. `Lemma.OpenAPI` generates an OpenAPI document and lists available version boundaries.
+
+## Development
+
+From the repository root, run the Elixir checks inside the development shell.
+
+```bash
+nix develop -c bash -c 'cd engine/packages/elixir && mix precommit'
+```
+
+The checkout builds the NIF from source when no release checksum file is present.
 
 ## License
 

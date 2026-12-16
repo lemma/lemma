@@ -27,7 +27,7 @@ theorem literal_item_le (P : Program) (A : Annotations) (N : Nat) (mode : Bool)
   have he : K i = cntB P A N mode E x (a.parts.getD i default) := by
     simp [K, kidB, partB, Expr.parts, hi]
   rw [← he]
-  exact ⟨le_foldr_max hm, List.le_sum_of_mem hm⟩
+  exact ⟨CntS.le_foldr_max hm, List.le_sum_of_mem hm⟩
 
 /-- For a captured map body use its operand's count in the pushed environment.
 The single body count fits either element allowance, including at a zero

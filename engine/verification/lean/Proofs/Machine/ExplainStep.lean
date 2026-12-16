@@ -49,7 +49,8 @@ theorem explain_step (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.he
   have hhas : c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u := by
     rw [← hpe]; exact hHas e' he'
   have hans : StepSide c (Memo.ofEntries es) e.place :=
-    stepSide_of_answer henv.2.2.2.2.1 henv.2.2.1 hA hE hEall ⟨e', he', hpe⟩
+    stepSide_of_answer henv.2.2.2.2.1 (.of_representable henv.2.2.1) hA hE hEall ⟨e', he', hpe⟩
+      (keyedRaw_of_wide henv.2.2.2.2.1 (by have := Encode.usize_max_64 henv.2.2.1.1.1; omega))
   obtain ⟨hsound, hcomp⟩ := stepAny hS ctx heap c L memo es p e.place henv.step hp trivial hfits hhas
     hans
   have hstep := step_of_answer hA hk

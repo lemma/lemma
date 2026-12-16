@@ -62,10 +62,11 @@ theorem sweep_place_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.contex
     {c : Ctx} {L : Limits} {E es0 : List Entry} {π0 : Place} {heap : eval.heap.Heap}
     {memo : eval.outcome.Memo} {p : eval.outcome.Place} (hdet : Determinism c)
     (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) (hEL : ∀ π, Swept c (Memo.ofEntries E) π → HasEntry E π)
-    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E) (hSh : ShapeCostOk E) (hSupE : supSum c E ≤ 2 ^ 40) (hB : E.length < Usize.max)
+    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u)
+    {rates : RunRates} (valid : rates.Valid c E) (hB : E.length < Usize.max)
     (hE30 : E.length ≤ 2 ^ 30)
-    (hbud : heap.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * E.length + (16 + 2 ^ 29 + 2 ^ 21) * E.length +
-      E.length + 2 ^ 42 + 2 ^ 45 ≤ Usize.max)
+    (hbud : heap.cells.val.length + rates.entry * (E.length - es0.length) + rates.push * E.length +
+      E.length + (rates.supplied - supSum c es0) + 2 ^ 45 ≤ Usize.max)
     (hsv : SweptValSpec ctx c E)
     (hid : ∀ es', RunDone c E es0 es' π0 → ∀ w, Memo.ofEntries es' π0 = some (.val w) →
       InstDefinedIn c w)
@@ -75,7 +76,7 @@ theorem sweep_place_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.contex
     eval.machine.sweep_place ctx heap memo p ⦃ r =>
       ∃ es, RunDone c E es0 es π0 ∧ HeapExtends heap r.2.1 ∧
         r.2.1.cells.val.length ≤ heap.cells.val.length +
-          (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es.length - es0.length) + (supSum c es - supSum c es0) +
+          rates.entry * (es.length - es0.length) + (supSum c es - supSum c es0) +
             E.length ∧
         AnswerEnv ctx r.2.1 c L r.2.2 es ∧
         ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) r.1.val ps ∧
@@ -88,7 +89,7 @@ theorem sweep_place_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.contex
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
     exact ⟨i, e, hi, hep⟩
   unfold eval.machine.sweep_place
-  have hrun := run_place_spec hS hC hdet hE hEall hDB hNum hCost hHas hPC hSh hSupE hB (by omega) henv hsub hp hπE
+  have hrun := run_place_spec hS hC hdet hE hEall hDB hNum hHas valid hB (by omega) henv hsub hp hπE
   step with hrun as ⟨heap1, memo1, hr⟩
   obtain ⟨es, hext, hlen, henv1, hdone⟩ := hr
   simp only at hext hlen henv1
@@ -97,8 +98,8 @@ theorem sweep_place_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.contex
   have hm : MemoRep c ctx.program.exprs.nodes.val heap1 memo1 es := henv1.2.2.2.2.2.1
   have hA : IsAnswer c es := henv1.2.2.2.2.2.2.1
   have hp1 : PlaceRep ctx.program.exprs.nodes.val heap1 p π0 := placeMono hext hp
-  have hSes := supSum_le_of_ref hA hdone.2.2.1 hSupE
-  have hnewle : es.length - es0.length ≤ E.length := by
+  have hSes := supSum_le_of_ref hA hdone.2.2.1 valid.values
+  have hnewle : es.length - es0.length ≤ E.length - es0.length := by
     have := entries_le hE hA hdone.2.2.1
     omega
   have hval := value_of_place_spec hn hw hm hA.1 hp1
@@ -127,7 +128,7 @@ theorem sweep_place_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.contex
       (by unfold HeapRoom at hroom1; omega) as ⟨v1, heap2, hext2, hlen2, hwf2, hcs2, ps, hps, hnd, hiff⟩
     have hroom2 : HeapRoom heap2 := by
       unfold HeapRoom
-      have := hnewle
+      have := Nat.mul_le_mul_left rates.entry hnewle
       omega
     refine ⟨es, hdone, HeapSpec.heapExtends_trans hext hext2, by omega,
       stepEnv_extend henv1 hext2 hwf2 (memoRep_mono' hext2 hm) hA hroom2 hcs2

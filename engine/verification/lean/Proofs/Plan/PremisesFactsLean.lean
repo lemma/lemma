@@ -112,8 +112,9 @@ theorem PremLean_of_rust {rp : ir.program.Program} {P : Program} (hP : ProgramRe
   obtain ⟨m, hm, hmr⟩ := PremForall₂_getElem?' hDr.1 i rm h2
   exact ⟨D, m, hD, hm, hmr⟩
 
-theorem PremFacts_lean (hApps : Produce.applications) {rp : ir.program.Program}
-    {ra : ir.annotations.Annotations} {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A) :
+theorem PremFacts_from_apps {I : PlanRelation} (hApps : Produce.applications I) {rp : ir.program.Program}
+    {ra : ir.annotations.Annotations} {P : Program} {A : Annotations} (hI : I rp ra P A)
+    (hP : ProgramRep rp P) :
     ∃ F : plan.premises.Facts, plan.premises.Facts.new rp ra = .ok F ∧
       List.Forall₂ (ApplicationRep rp ra) F.applications.val (P.applications A) ∧
       F.labels.val.length = F.applications.val.length ∧
@@ -121,7 +122,6 @@ theorem PremFacts_lean (hApps : Produce.applications) {rp : ir.program.Program}
       ∀ d i D m, P.definitions[d]? = some D → D.members[i]? = some m →
         (PremOn F.open.val d i ↔ m.expr.IsGiven ∧ P.OpenTo A d m.label) := by
   obtain ⟨apps, happs, hrep⟩ := hApps rp ra P A hI
-  have hP := hI.1
   have hw : PremWf rp := PremWf_of_rep hP
   have hA : PremAppsOk rp apps.val := PremAppsOk_of_rep hrep
   have hcore := PremFactsNew_core rp ra hw apps happs hA (PremInv P A)
@@ -178,6 +178,16 @@ theorem PremFacts_lean (hApps : Produce.applications) {rp : ir.program.Program}
           have hgv := (PremGv_iff hP hD hm).mpr hg
           exact hF7 d'' hdlt rd a1 j hjl hon d' hrows idx hgv
       exact key d m.label ho D m i hD hm rfl hg
+
+theorem PremFacts_lean (hApps : Produce.applications) {rp : ir.program.Program}
+    {ra : ir.annotations.Annotations} {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A) :
+    ∃ F : plan.premises.Facts, plan.premises.Facts.new rp ra = .ok F ∧
+      List.Forall₂ (ApplicationRep rp ra) F.applications.val (P.applications A) ∧
+      F.labels.val.length = F.applications.val.length ∧
+      (∀ k, PremLabelsAt rp F.applications.val F.labels.val k) ∧ PremShape rp F.open.val ∧
+      ∀ d i D m, P.definitions[d]? = some D → D.members[i]? = some m →
+        (PremOn F.open.val d i ↔ m.expr.IsGiven ∧ P.OpenTo A d m.label) :=
+  PremFacts_from_apps hApps hI hI.1
 
 /-- `Facts.new` decides `Program.Sealed` of every definition. -/
 theorem PremFacts_sealed (hApps : Produce.applications) {rp : ir.program.Program}

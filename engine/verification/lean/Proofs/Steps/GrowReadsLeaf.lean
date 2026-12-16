@@ -116,12 +116,11 @@ theorem reads_ratio_grow (hRU : GvRatioUnitSize)
       subst hv'
       simp [Value.DimBounded]
     · simp [Ctx.raise] at hv'
-  have h45 := gvr_usize_big hE
   obtain ⟨o, heap3, hpr, hext3, hlen3, hcs3, hwf3, hrep3⟩ :=
     gvPrimOutSBounded_proof ctx heap2 c s.frame Φ ir.syntax.Op.Mul (alloc.vec.Vec.deref v) _
-      ⟨hP, hWP, hwf2, hδ, hcs2, hT⟩ hfr2 hvals (by omega) h45 (by simp [Value.DimBounded]) hrb
+      ⟨hP, hWP, hwf2, hδ, hcs2, hT⟩ hfr2 hvals (by omega) ratio_dimension_room (by simp [Value.DimBounded]) hrb
   have hg3 := spec_at (prim_out_grow hP hT hWP hwf2 hδ hcs2 (by omega)
-    (by unfold nameLimit; omega) hfr2 ir.syntax.Op.Mul (alloc.vec.Vec.deref v) _ hvals
+    hfr2 ir.syntax.Op.Mul (alloc.vec.Vec.deref v) _ ratio_dimension_room hvals
     (by simp [Value.DimBounded]) hrb) hpr
   rw [hpr] at hrun
   simp only [bind_ok, uncurry] at hrun

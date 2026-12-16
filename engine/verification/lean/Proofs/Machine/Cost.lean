@@ -17,6 +17,20 @@ namespace Lemma.Machine
 
 open Lemma.Link Lemma.Ir Classical
 
+/-- Use the program's answer bound for distinct reads and its annotations for list outputs. -/
+theorem stepCostWithin {c : Ctx} {A : Annotations} {L : Limits} {E : List Entry}
+    (hS : Setup c A L) (hdet : Determinism c) (hE : IsAnswer c E)
+    (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
+    {limit : Nat} (roots : RootListsWithin c.prog A limit) :
+    ∀ es : List Entry, IsAnswer c es → (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) → ∀ e ∈ es,
+      max e.reads.dedup.length e.outcome.listLen ≤ max (c.prog.bound A L.rows) limit := by
+  intro es hes hsub e he
+  obtain ⟨e', he', hp⟩ := hsub e he
+  obtain ⟨ho, hr⟩ := hdet es E hes hE e he e' he' hp.symm
+  rw [hr, ho]
+  exact max_le_max ((reads_dedup_le hE he').trans (answerWithinBound c A L hS E hE hall))
+    (listLen_le_limit hS hE hall roots e' he')
+
 /-- The cost of a rule is within the room, for a reference answer in which every entry is swept or
 read by a later one (an answer of `eval` or of `sweep`). -/
 theorem costOkDistinct {c : Ctx} {A : Annotations} {L : Limits} {E : List Entry}
@@ -24,16 +38,8 @@ theorem costOkDistinct {c : Ctx} {A : Annotations} {L : Limits} {E : List Entry}
     (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) :
     CostOk c E := by
   intro es hes hsub e he
-  obtain ⟨e', he', hp⟩ := hsub e he
-  obtain ⟨ho, hr⟩ := hdet es E hes hE e he e' he' hp.symm
-  have h1 : e.reads.dedup.length ≤ longest := by
-    rw [hr]
-    exact (reads_dedup_le hE he').trans
-      ((answerWithinBound c A L hS E hE hall).trans hS.planned.hlimit)
-  have h2 : e.outcome.listLen ≤ longest := by
-    rw [ho]
-    exact listLen_le_longest hS hE hall e' he'
-  have h3 : max e.reads.dedup.length e.outcome.listLen ≤ longest := max_le h1 h2
+  have bound := stepCostWithin hS hdet hE hall (rootListsWithin_plan hS) es hes hsub e he
+  have := hS.planned.hlimit
   omega
 
 /-- The distinct places that a rule from the memo of an answer reads and the elements of what it

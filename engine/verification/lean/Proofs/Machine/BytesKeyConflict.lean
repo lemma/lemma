@@ -112,8 +112,7 @@ theorem conflictPath {h rows vs result nodes rl} (word : Usize.max = 2^64-1)
     (limit : vs.val.length ≤ 2^51) (len : rows.val.length ≤ 2^30)
     (last : ∀ r ∈ rl, KeyRangeLast r.2)
     (call : conflict_rows h rows vs = ok result) : ConflictPath h rows vs result := by
-  have sq : rows.val.length * rows.val.length ≤ Usize.max :=
-    (Nat.mul_le_mul len len).trans (by omega)
+  have room : rows.val.length + 1 ≤ Usize.max := by omega
   have last' : ∀ m, KeyRangeLast (kdKeyOf rl m) := by
     intro m
     unfold kdKeyOf
@@ -129,11 +128,11 @@ theorem conflictPath {h rows vs result nodes rl} (word : Usize.max = 2^64-1)
   obtain ⟨marked,mark,collect⟩ := (bind_eq_ok ..).mp call
   obtain ⟨empty,wf,slots⟩ := spec_at Bytes.table_new_slots_spec new
   obtain ⟨order,valid,okMarks,-⟩ := spec_at
-    (kd_keep_spec h rows vs rl rep last' sq first empty wf slots) keep
+    (kd_keep_spec h rows vs rl rep last' room first empty wf slots) keep
   have used : (kept.val.map (·.val)).length ≤ 2^30 := by
     rw [order]
     exact (List.length_filter_le _ _).trans (by simpa)
-  obtain ⟨ne,perm,same,apart⟩ := spec_at (kd_groups_spec h rows vs rl rep sq kept marks order
+  obtain ⟨ne,perm,same,apart⟩ := spec_at (kd_groups_spec h rows vs rl rep room kept marks order
     valid okMarks first empty wf slots) build
   have grouped : KdGroupsOk rl marks (kept.val.map (·.val)) (kdGs groups.val) := by
     refine ⟨by rw [order]; exact List.nodup_range.filter _,?_,?_,ne,perm,same,apart⟩

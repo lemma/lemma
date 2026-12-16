@@ -188,6 +188,7 @@ theorem global_insert_ordinary {ctx : eval.context.Ctx} {Λ : QueryMust.Ledg}
     have debt := (global_prefix_debt physical
       chosen (met budget run) counts.canon kept state.rep.table.2.1 fresh cand).2
     unfold Pid
+    rw [← show factors = reqCap / 24 from rfl]
     omega
   obtain ⟨xs,repr,valid⟩ := reads
   have small := state.small_le

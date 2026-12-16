@@ -45,7 +45,8 @@ theorem must_lift_slot (w : World) {Φ : Frame} {t : Thunk} {j : Nat} {op : Expr
       obtain ⟨v,hv,opEq,tail⟩ := ih slot
       exact ⟨v,hv,opEq,tail⟩
 
-theorem must_binder_pair (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem must_binder_pair [policy : ReadPolicy c.prog] [ReadCoverage (c.accepting A L) policy]
+    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (choice : ClassChoice (c.accepting A L) ch)
     (rep : ∀ τ a, rec τ a → ARec.Rep (c.accepting A L) τ a) (omitClass : Option Bool) :
     let w := c.accepting A L
@@ -156,7 +157,8 @@ def EntryPickSource (w : World) (π τ : Place) : Prop :=
   ∃ l, (π.expr.picksFrom? = some l ∨ π.expr = .unique l ∨ π.expr = .index l) ∧
     ElemFrom w ⟨π.frame,l⟩ (.pending τ.expr τ.frame)
 
-theorem must_pick_outputs (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem must_pick_outputs [policy : ReadPolicy c.prog] [ReadCoverage (c.accepting A L) policy]
+    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (choice : ClassChoice (c.accepting A L) ch)
     (rep : ∀ τ a, rec τ a → ARec.Rep (c.accepting A L) τ a) :
     let w := c.accepting A L
@@ -181,7 +183,8 @@ theorem must_pick_outputs (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.
     ((pending _ _ h.1).producer (env_accepting hS).ranked (site.good (pending _ _ h.1).not_size))
   exact (bound.biUnion per).mono (fun σ ⟨τ,src,ok,out⟩ => ⟨τ,⟨src,ok⟩,out⟩) le_rfl
 
-theorem must_paid_outputs (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem must_paid_outputs [policy : ReadPolicy c.prog] [ReadCoverage (c.accepting A L) policy]
+    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (choice : ClassChoice (c.accepting A L) ch)
     (rep : ∀ τ a, rec τ a → ARec.Rep (c.accepting A L) τ a) :
     let w := c.accepting A L

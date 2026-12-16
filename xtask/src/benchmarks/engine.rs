@@ -1,7 +1,7 @@
 //! Engine evaluation benchmark report.
 //!
 //! Run via `cargo benchmarks engine`. Keep [`FIXTURES`] in sync with
-//! `engine/packages/bindings/benches/common/mod.rs`.
+//! `engine/benches/common/mod.rs`.
 
 use super::common::{
     capture_environment, capture_stdout, format_latency_ns, format_ratio, github_source_link,
@@ -15,67 +15,13 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::str::FromStr;
 
-/// Spec metadata for the engine benchmark report.
-/// Order here is the order rendered in the report.
-pub const FIXTURES: &[Fixture] = &[
-    Fixture {
-        spec_name: "bench_shipping",
-        lemma_path: "engine/packages/bindings/benches/specs/shipping.lemma",
-        python_module: "business_rules.shipping",
-        inputs: &[
-            ("weight", "3"),
-            ("destination", "domestic"),
-            ("is_member", "false"),
-        ],
-    },
-    Fixture {
-        spec_name: "bench_pricing",
-        lemma_path: "engine/packages/bindings/benches/specs/pricing.lemma",
-        python_module: "business_rules.pricing",
-        inputs: &[
-            ("product_type", "premium"),
-            ("quantity", "25"),
-            ("unit_price", "100"),
-            ("coupon_percent", "5"),
-            ("loyalty_years", "2"),
-            ("is_member", "true"),
-            ("is_loyalty", "true"),
-            ("is_tax_exempt", "false"),
-        ],
-    },
-    Fixture {
-        spec_name: "bench_order_pipeline",
-        lemma_path: "engine/packages/bindings/benches/specs/order_pipeline.lemma",
-        python_module: "business_rules.order_pipeline",
-        inputs: &[
-            ("customer_tier", "gold"),
-            ("payment_method", "credit"),
-            ("shipping_zone", "national"),
-            ("quantity", "12"),
-            ("unit_price", "85"),
-            ("package_weight", "3.5"),
-            ("delivery_distance", "180"),
-            ("loyalty_points", "6500"),
-            ("coupon_percent", "10"),
-            ("is_fragile", "true"),
-            ("is_express", "true"),
-            ("is_hazardous", "false"),
-            ("is_gift", "false"),
-            ("is_first_time", "false"),
-        ],
-    },
-];
-
-pub struct Fixture {
-    pub spec_name: &'static str,
-    pub lemma_path: &'static str,
-    pub python_module: &'static str,
-    pub inputs: &'static [(&'static str, &'static str)],
-}
+#[path = "../../../engine/benches/common/inputs.rs"]
+mod inputs;
+use inputs::FIXTURES;
 
 const BENCH_EFFECTIVE_ISO: &str = "2026-01-01T00:00:00Z";
 pub const RESULTS_RELATIVE: &str = "cli/documentation/reference/benchmarks/engine.md";
-const PYTHON_BENCH_RELATIVE: &str = "engine/packages/bindings/benches/python/benchmark.py";
+const PYTHON_BENCH_RELATIVE: &str = "engine/benches/python/benchmark.py";
 
 #[derive(Debug, Deserialize)]
 struct PythonReport {
@@ -125,11 +71,16 @@ pub fn run(root: &Path) -> Result<(), String> {
     let mut explain_latency_rows: BTreeMap<&'static str, LatencyRow> = BTreeMap::new();
     let mut compile_rows: BTreeMap<&'static str, LatencyRow> = BTreeMap::new();
     for fixture in FIXTURES {
-        let untraced = read_latency_estimate(root, fixture.spec_name, "evaluate")?;
+        let untraced =
+            read_latency_estimate(root, &format!("core_{}", fixture.spec_name), "evaluate")?;
         latency_rows.insert(fixture.spec_name, untraced);
-        let explain = read_latency_estimate(root, fixture.spec_name, "evaluate_explain")?;
+        let explain = read_latency_estimate(
+            root,
+            &format!("core_{}", fixture.spec_name),
+            "evaluate_explain",
+        )?;
         explain_latency_rows.insert(fixture.spec_name, explain);
-        let compile = read_latency_estimate(root, fixture.spec_name, "plan")?;
+        let compile = read_latency_estimate(root, &format!("core_{}", fixture.spec_name), "plan")?;
         compile_rows.insert(fixture.spec_name, compile);
     }
 
@@ -159,7 +110,11 @@ pub fn run(root: &Path) -> Result<(), String> {
     }
 
     let accuracy = compute_accuracy(&outputs_by_spec, &python_by_spec)?;
-    let (memory_rows, plan_memory_rows) = parse_memory_bench_stdout(&memory_stdout)?;
+    let MemoryTables {
+        eval: memory_rows,
+        explain: explain_memory_rows,
+        plan: plan_memory_rows,
+    } = parse_memory_bench_stdout(&memory_stdout)?;
     let env = capture_environment(root)?;
     let python_version = capture_stdout("python3", &["--version"], None)?;
 
@@ -171,6 +126,7 @@ pub fn run(root: &Path) -> Result<(), String> {
         compile_rows: &compile_rows,
         python_by_spec: &python_by_spec,
         accuracy: &accuracy,
+        explain_memory_rows: &explain_memory_rows,
         memory_rows: &memory_rows,
         plan_memory_rows: &plan_memory_rows,
     })?;
@@ -214,7 +170,13 @@ fn run_memory_bench(root: &Path) -> Result<String, String> {
 
 /// Eval rows, then plan rows. The memory bench prints the eval table before the plan table;
 /// each table's header names its unit (`Allocations/eval`, `Allocations/plan`).
-fn parse_memory_bench_stdout(stdout: &str) -> Result<(Vec<MemoryRow>, Vec<MemoryRow>), String> {
+struct MemoryTables {
+    eval: Vec<MemoryRow>,
+    explain: Vec<MemoryRow>,
+    plan: Vec<MemoryRow>,
+}
+fn parse_memory_bench_stdout(stdout: &str) -> Result<MemoryTables, String> {
+    let mut explain_rows = Vec::new();
     let mut eval_rows = Vec::new();
     let mut plan_rows = Vec::new();
     let mut current: Option<&mut Vec<MemoryRow>> = None;
@@ -223,6 +185,7 @@ fn parse_memory_bench_stdout(stdout: &str) -> Result<(Vec<MemoryRow>, Vec<Memory
         if line.starts_with("| Spec |") {
             current = match line.split('|').nth(3).map(str::trim) {
                 Some("Allocations/eval") => Some(&mut eval_rows),
+                Some("Allocations/evaluate_explain") => Some(&mut explain_rows),
                 Some("Allocations/plan") => Some(&mut plan_rows),
                 other => return Err(format!("BUG: unknown memory bench table header {other:?}")),
             };
@@ -255,6 +218,11 @@ fn parse_memory_bench_stdout(stdout: &str) -> Result<(Vec<MemoryRow>, Vec<Memory
             .iter()
             .find(|fixture| fixture.spec_name == spec_name)
             .ok_or_else(|| format!("memory bench reported unknown spec '{spec_name}'"))?;
+        if rows.iter().any(|row| row.spec_name == spec_name) {
+            return Err(format!(
+                "memory bench repeated spec '{spec_name}' in one table"
+            ));
+        }
         rows.push(MemoryRow {
             spec_name: fixture.spec_name,
             iterations,
@@ -263,7 +231,11 @@ fn parse_memory_bench_stdout(stdout: &str) -> Result<(Vec<MemoryRow>, Vec<Memory
             reallocations_per_iteration,
         });
     }
-    for (unit, rows) in [("eval", &eval_rows), ("plan", &plan_rows)] {
+    for (unit, rows) in [
+        ("eval", &eval_rows),
+        ("evaluate_explain", &explain_rows),
+        ("plan", &plan_rows),
+    ] {
         if rows.len() != FIXTURES.len() {
             return Err(format!(
                 "memory bench reported {} {unit} rows, expected {}",
@@ -272,7 +244,11 @@ fn parse_memory_bench_stdout(stdout: &str) -> Result<(Vec<MemoryRow>, Vec<Memory
             ));
         }
     }
-    Ok((eval_rows, plan_rows))
+    Ok(MemoryTables {
+        eval: eval_rows,
+        explain: explain_rows,
+        plan: plan_rows,
+    })
 }
 
 fn run_outputs_bench(root: &Path) -> Result<String, String> {
@@ -463,6 +439,7 @@ struct ComposeReportContext<'a> {
     compile_rows: &'a BTreeMap<&'static str, LatencyRow>,
     python_by_spec: &'a BTreeMap<String, &'a PythonFixture>,
     accuracy: &'a (AccuracyStats, Vec<AccuracyDeviation>),
+    explain_memory_rows: &'a [MemoryRow],
     memory_rows: &'a [MemoryRow],
     plan_memory_rows: &'a [MemoryRow],
 }
@@ -511,6 +488,7 @@ fn compose_report(ctx: ComposeReportContext<'_>) -> Result<String, String> {
         compile_rows,
         python_by_spec,
         accuracy,
+        explain_memory_rows,
         memory_rows,
         plan_memory_rows,
     } = ctx;
@@ -530,18 +508,12 @@ fn compose_report(ctx: ComposeReportContext<'_>) -> Result<String, String> {
          on identical inline inputs.\n",
     );
     out.push_str(
-        "- Cross-language latency compares per-request evaluation only: like comparing \
-         optimized C execution to Python, not C compile time to Python runtime.\n",
-    );
-    out.push_str(
-        "- Lemma: compile (`Engine::new()` + `load(in_memory_source)`, parse + plan) once \
-         before measurement; timed loop = inline input literals + `Engine::evaluate` → terminal rule. \
-         Terminal rule is `total` (shipping, pricing) or `grand_total` (order_pipeline).\n",
+        "- Lemma compiles the source and loads the resulting artifact once per fixture. Each timed request constructs its inputs, runs `ExecutionPlan::evaluate` and reads the terminal rule. Shipping and pricing use `total`. The order pipeline uses `grand_total`.\n",
     );
     out.push_str(
         "- Python: import module once before measurement; timed loop = inline input literals + \
          `build_inputs(raw)` + `compute_terminal(inputs)`. `compute_terminal` evaluates only the \
-         terminal rule's dependency closure, matching Lemma's requested-rule walk.\n",
+         terminal rule's dependency closure, using the same terminal rule.\n",
     );
     out.push_str(
         "- Literal constants are parsed once: Lemma at plan time, Python at import time \
@@ -552,7 +524,7 @@ fn compose_report(ctx: ComposeReportContext<'_>) -> Result<String, String> {
         "- No disk I/O, no JSON input sidecars, no pre-built input maps outside the timed loop.\n",
     );
     out.push_str(&format!(
-        "- Effective pinned to `{BENCH_EFFECTIVE_ISO}` (no timezone) on the Lemma side; Python rules carry no temporal logic.\n",
+        "- Effective pinned to `{BENCH_EFFECTIVE_ISO}` on the Lemma side; Python rules carry no temporal logic.\n",
     ));
     out.push_str(
         "- Latency: Criterion (3s warmup, 30s measurement) for Lemma; \
@@ -570,14 +542,14 @@ fn compose_report(ctx: ComposeReportContext<'_>) -> Result<String, String> {
     out.push_str(
         "- Memory: `stats_alloc` over 100 warmup + 1_000 measured eval-only `evaluate` calls per fixture \
          (`cargo bench -p lemma-engine --bench memory`). Engine loaded once per fixture; each iteration \
-         wraps inline inputs + `Engine::evaluate` in a fresh region. Plan memory: same bench, 5 warmup + \
-         50 measured compiles (`Engine::new()` + `load`, parse + plan) per fixture, each in a fresh \
+         wraps inline inputs + `ExecutionPlan::evaluate` in a fresh region. Plan memory: same bench, 5 warmup + \
+         50 measured compiles (source compilation and artifact loading) per fixture, each in a fresh \
          region.\n\n",
     );
 
     push_environment_block(&mut out, env, Some(python_version));
 
-    out.push_str("## Compile (Lemma, parse + plan)\n\n");
+    out.push_str("## Compile and load\n\n");
     out.push_str(
         "One-time cost per spec load. Not included in the Python/Lemma latency ratio; \
          amortized across requests in production.\n\n",
@@ -625,7 +597,7 @@ fn compose_report(ctx: ComposeReportContext<'_>) -> Result<String, String> {
 
     out.push_str("## Explain latency (`evaluate_explain`)\n\n");
     out.push_str(
-        "Same fixtures and terminal rules as the latency table, with `explain: true`. \
+        "Same fixtures and terminal rules as the latency table, with `Answer::explain` on the terminal rule. \
          Ratio is explain median divided by `evaluate` median on the same machine run.\n\n",
     );
     out.push_str(
@@ -657,7 +629,10 @@ fn compose_report(ctx: ComposeReportContext<'_>) -> Result<String, String> {
 
     out.push_str("## Memory (per `evaluate` call)\n\n");
     push_memory_table(&mut out, memory_rows, "eval");
-    out.push_str("## Memory (per compile, parse + plan)\n\n");
+    out.push_str("## Memory with an explanation\n\n");
+    push_memory_table(&mut out, explain_memory_rows, "evaluate_explain");
+    out.push('\n');
+    out.push_str("## Memory per compile and load\n\n");
     push_memory_table(&mut out, plan_memory_rows, "plan");
 
     out.push_str("## Numerical accuracy\n\n");
@@ -690,21 +665,13 @@ fn compose_report(ctx: ComposeReportContext<'_>) -> Result<String, String> {
          Standard library only (`fractions`, `dataclasses`, `importlib`, `time`, \
          `gc`, `pathlib`, `statistics`). \
          The Python benchmark harness is {}.\n\n",
-        github_source_link(
-            &env.git_sha,
-            "engine/packages/bindings/benches/python/business_rules",
-            true,
-        ),
-        github_source_link(
-            &env.git_sha,
-            "engine/packages/bindings/benches/python/benchmark.py",
-            false
-        ),
+        github_source_link(&env.git_sha, "engine/benches/python/business_rules", true,),
+        github_source_link(&env.git_sha, "engine/benches/python/benchmark.py", false),
     ));
 
     out.push_str("## Inputs\n\n");
     out.push_str(&format!(
-        "All fixtures share `effective = {BENCH_EFFECTIVE_ISO}` (no timezone). \
+        "All fixtures share `effective = {BENCH_EFFECTIVE_ISO}`. \
          Input values are inline string literals built inside every timed iteration on both sides.\n\n",
     ));
     for fixture in FIXTURES {
@@ -746,6 +713,28 @@ fn latency_table_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_tables_keep_planning_evaluation_and_explanations_separate() {
+        let mut output = String::new();
+        for (stage, iterations) in [("plan", 50), ("eval", 1000), ("evaluate_explain", 500)] {
+            output.push_str(&format!(
+                "| Spec | Iterations | Allocations/{stage} | Bytes | Reallocations |\n"
+            ));
+            for fixture in FIXTURES {
+                output.push_str(&format!(
+                    "| {} | {iterations} | 76.00 | 10906 | 16.00 |\n",
+                    fixture.spec_name
+                ));
+            }
+        }
+        let tables = parse_memory_bench_stdout(&output).unwrap();
+        assert_eq!(tables.plan[0].iterations, 50);
+        assert_eq!(tables.eval[0].iterations, 1000);
+        assert_eq!(tables.explain[0].iterations, 500);
+        let repeated = output.replacen(FIXTURES[1].spec_name, FIXTURES[0].spec_name, 1);
+        assert!(parse_memory_bench_stdout(&repeated).is_err());
+    }
 
     fn sample_python() -> PythonFixture {
         PythonFixture {
@@ -826,21 +815,22 @@ mod tests {
             compile_rows: &compile_rows,
             python_by_spec: &python_by_spec,
             accuracy: &accuracy,
+            explain_memory_rows: &[],
             memory_rows: &[],
             plan_memory_rows: &[],
         })
         .expect("compose");
 
         assert!(report.contains("cargo benchmarks engine"));
-        assert!(report.contains("Compile (Lemma, parse + plan)"));
+        assert!(report.lines().any(|line| line == "## Compile and load"));
         assert!(!report.contains("logistics ladder"));
         assert!(report.contains(
-            "[`engine/packages/bindings/benches/specs/shipping.lemma`](https://github.com/lemma/lemma/blob/abc123/engine/packages/bindings/benches/specs/shipping.lemma)"
+            "[`engine/benches/specs/shipping.lemma`](https://github.com/lemma/lemma/blob/abc123/engine/benches/specs/shipping.lemma)"
         ));
         assert!(report.contains(
-            "[`engine/packages/bindings/benches/python/business_rules`](https://github.com/lemma/lemma/tree/abc123/engine/packages/bindings/benches/python/business_rules)"
+            "[`engine/benches/python/business_rules`](https://github.com/lemma/lemma/tree/abc123/engine/benches/python/business_rules)"
         ));
-        assert!(!report.contains("../../engine/packages/bindings/benches/"));
+        assert!(!report.contains("../../engine/benches/"));
     }
 
     #[test]

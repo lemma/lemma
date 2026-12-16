@@ -217,10 +217,12 @@ theorem must_source_paid (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
       · exact (nc (gWalk_canonical walk)).elim
   · exact (nc (canonical_of_canon E met (region ρ ens) can)).elim
 
-theorem must_source_budget (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem must_source_budget [policy : ReadPolicy c.prog]
+    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
     (he : e ∈ es) (run : MRun c A L e T) (rep : ∀ τ a, rec τ a → ARec.Rep (c.accepting A L) τ a) :
     let w := c.accepting A L
+    letI : ReadPolicy w.ctx.prog := policy
     EntrySourceBudget .must w A L.rows (firstMet w T) e.place rec Set.univ :=
-  EntrySourceBudget.of_paid (must_source_paid hS hT he run rep)
+  EntrySourceBudget.of_paid (policy := policy) (must_source_paid hS hT he run rep)
 
 end Lemma.Link.QueryTop

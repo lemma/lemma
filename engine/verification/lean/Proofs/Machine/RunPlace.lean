@@ -31,13 +31,13 @@ theorem Abs.init {c : Ctx} {E es0 : List Entry} {π0 : Place} {i : Nat} {e0 : En
     exact absurd (List.getElem?_eq_some_iff.mp hk).1 (by omega)
   root := Or.inl ⟨List.cons_ne_nil _ _, rfl⟩
 
-theorem run_on_stack_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
+theorem run_on_stack_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} [RunLayout c] {L : Limits}
     {E es0 : List Entry} {π0 : Place} {heap : eval.heap.Heap} {memo : eval.outcome.Memo}
     {root : eval.outcome.Place} (hdet : Determinism c) (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
-    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E)
-    (hSh : ShapeCostOk E) (hSupE : supSum c E ≤ 2 ^ 40) (hB : E.length < Usize.max)
-    (hbud : heap.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (E.length - es0.length) +
-      (16 + 2 ^ 29 + 2 ^ 21) * E.length + 2 ^ 42 + 2 ^ 45 ≤ Usize.max)
+    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u)
+    {rates : RunRates} (valid : rates.Valid c E) (hB : E.length < Usize.max)
+    (hbud : heap.cells.val.length + rates.entry * (E.length - es0.length) +
+      rates.push * E.length + (rates.supplied - supSum c es0) + RunLayout.reserve c ≤ Usize.max)
     (henv : AnswerEnv ctx heap c L memo es0)
     (hsub : ∀ e ∈ es0, ∃ e' ∈ E, e'.place = e.place)
     (hroot : PlaceRep ctx.program.exprs.nodes.val heap root π0)
@@ -46,7 +46,7 @@ theorem run_on_stack_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.conte
     (hkept : keep = true → KeptRep ctx.program.exprs.nodes.val heap kept es0)
     (stack : eval.stacks.PlaceStack) (hok0 : StackOk stack E.length) (hs2 : stack.top.val = 0) :
     eval.machine.run_on_stack ctx heap memo kept keep root stack ⦃ r =>
-      RunPostK ctx c L E heap es0 π0 keep kept (r.1, r.2.1, r.2.2.1) ∧
+      RunPostK ctx c L E heap es0 π0 keep kept (r.1, r.2.1, r.2.2.1) rates ∧
       StackOk r.2.2.2 E.length ∧ r.2.2.2.top.val = 0 ⦄ := by
   have hn : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1.1
   have hw : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
@@ -77,10 +77,10 @@ theorem run_on_stack_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.conte
       ⟨stack1, hok1, htop1, hstk1⟩
     have hA := Abs.init hA0 hsub hi hp0 hnone'
     unfold eval.machine.run_on_stack_loop
-    apply loop.spec_decr_nat (measure := RunMeasure E) (inv := RunInv ctx c L E heap es0 π0 keep kept)
+    apply loop.spec_decr_nat (measure := RunMeasure E) (inv := fun st => RunInv ctx c L E heap es0 π0 keep kept st rates)
     · rintro ⟨h, m, kp, st⟩ hinv
       dsimp only
-      refine spec_mono (run_place_body hS hC hdet hE hEall hDB hNum hCost hHas hPC hSh hSupE hB hbud keep
+      refine spec_mono (run_place_body hS hC hdet hE hEall hDB hNum hHas valid hB hbud keep
         kept h m kp st hinv) ?_
       intro r hr
       cases r with
@@ -95,13 +95,13 @@ theorem run_on_stack_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.conte
         subst hit
         exact CursorFrom.start _ _
 
-theorem run_place_keeping_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
+theorem run_place_keeping_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} [RunLayout c] {L : Limits}
     {E es0 : List Entry} {π0 : Place} {heap : eval.heap.Heap} {memo : eval.outcome.Memo}
     {root : eval.outcome.Place} (hdet : Determinism c) (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
-    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E)
-    (hSh : ShapeCostOk E) (hSupE : supSum c E ≤ 2 ^ 40) (hB : E.length < Usize.max)
-    (hbud : heap.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (E.length - es0.length) +
-      (16 + 2 ^ 29 + 2 ^ 21) * E.length + 2 ^ 42 + 2 ^ 45 ≤ Usize.max)
+    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u)
+    {rates : RunRates} (valid : rates.Valid c E) (hB : E.length < Usize.max)
+    (hbud : heap.cells.val.length + rates.entry * (E.length - es0.length) +
+      rates.push * E.length + (rates.supplied - supSum c es0) + RunLayout.reserve c ≤ Usize.max)
     (henv : AnswerEnv ctx heap c L memo es0)
     (hsub : ∀ e ∈ es0, ∃ e' ∈ E, e'.place = e.place)
     (hroot : PlaceRep ctx.program.exprs.nodes.val heap root π0)
@@ -109,30 +109,31 @@ theorem run_place_keeping_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.
     (kept : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place))
     (hkept : keep = true → KeptRep ctx.program.exprs.nodes.val heap kept es0) :
     eval.machine.run_place_keeping ctx heap memo kept keep root ⦃ r =>
-      RunPostK ctx c L E heap es0 π0 keep kept r ⦄ := by
+      RunPostK ctx c L E heap es0 π0 keep kept r rates ⦄ := by
   unfold eval.machine.run_place_keeping
   step with stack_new as ⟨stack, hs1, hs2, hs3⟩
   have hok0 : StackOk stack E.length := by
     refine ⟨?_, ?_⟩ <;> simp [hs2, hs3]
-  refine spec_bind (run_on_stack_spec hS hC hdet hE hEall hDB hNum hCost hHas hPC hSh hSupE hB
-    hbud henv hsub hroot hπ0 keep kept hkept stack hok0 hs2) ?_
+  refine spec_bind (run_on_stack_spec hS hC hdet hE hEall hDB hNum hHas
+    valid hB hbud henv hsub hroot hπ0 keep kept hkept stack hok0 hs2) ?_
   rintro ⟨h, m, kp, st⟩ ⟨post, -⟩
   exact (spec_ok _).mpr post
 
 theorem run_place_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
     {E es0 : List Entry} {π0 : Place} {heap : eval.heap.Heap} {memo : eval.outcome.Memo}
     {root : eval.outcome.Place} (hdet : Determinism c) (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
-    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E)
-    (hSh : ShapeCostOk E) (hSupE : supSum c E ≤ 2 ^ 40) (hB : E.length < Usize.max)
-    (hbud : heap.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (E.length - es0.length) +
-      (16 + 2 ^ 29 + 2 ^ 21) * E.length + 2 ^ 42 + 2 ^ 45 ≤ Usize.max)
+    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u)
+    {rates : RunRates} (valid : rates.Valid c E) (hB : E.length < Usize.max)
+    (hbud : heap.cells.val.length + rates.entry * (E.length - es0.length) +
+      rates.push * E.length + (rates.supplied - supSum c es0) + 2 ^ 45 ≤ Usize.max)
     (henv : AnswerEnv ctx heap c L memo es0)
     (hsub : ∀ e ∈ es0, ∃ e' ∈ E, e'.place = e.place)
     (hroot : PlaceRep ctx.program.exprs.nodes.val heap root π0)
     (hπ0 : ∃ (i : Nat) (e : Entry), E[i]? = some e ∧ e.place = π0) :
-    eval.machine.run_place ctx heap memo root ⦃ r => RunPost ctx c L E heap es0 π0 r ⦄ := by
+    eval.machine.run_place ctx heap memo root ⦃ r => RunPost ctx c L E heap es0 π0 r rates ⦄ := by
   unfold eval.machine.run_place
-  have h := run_place_keeping_spec hS hC hdet hE hEall hDB hNum hCost hHas hPC hSh hSupE hB hbud henv
+  have h := run_place_keeping_spec hS hC hdet hE hEall hDB hNum hHas
+    valid hB hbud henv
     hsub hroot hπ0 false (alloc.vec.Vec.new _) (fun h => absurd h (by decide))
   refine spec_bind h ?_
   rintro ⟨heap1, memo1, kept1⟩ ⟨es, h1, h2, h3, h4, -⟩

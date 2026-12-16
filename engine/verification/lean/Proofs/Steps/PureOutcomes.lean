@@ -296,7 +296,7 @@ theorem s1_combined {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 theorem s1_pure_room {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (henv : PureEnv ctx heap c) : heap.cells.val.length + 2 ≤ Usize.max := by
   have := henv.2.2.2.2.1
-  unfold HeapRoom at this
+  have := this.slack
   omega
 
 theorem pure_combined : Pure.combined := by

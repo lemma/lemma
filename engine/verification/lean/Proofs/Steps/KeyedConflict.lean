@@ -225,26 +225,18 @@ theorem kd_mark_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     · dsimp only; split <;> omega
     · simp
 
-theorem kd_room_of_sq {n : Nat} (hsq : n * n ≤ Usize.max) : n + 1 ≤ Usize.max := by
-  have h2 : 2 ≤ Usize.max := by scalar_tac
-  rcases Nat.lt_or_ge n 2 with h | h
-  · omega
-  · have : n * 2 ≤ n * n := Nat.mul_le_mul_left n h
-    omega
-
 /-- The first loop of `conflict_rows`: the kept rows, in order, and their marks. -/
 theorem kd_keep_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
     (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
     (hlast : ∀ m, Lemma.Link.KeyRangeLast (kdKeyOf rl m))
-    (hsq : rows.val.length * rows.val.length ≤ Usize.max) (marks : eval.table.KeyTable)
+    (hroom : rows.val.length + 1 ≤ Usize.max) (marks : eval.table.KeyTable)
     (hm0 : marks.entries.val = []) (hw0 : WfKeyTable marks) (hs0 : marks.slots.val.length = 16) :
     eval.keyed.conflict_rows_loop0 heap rows vs (alloc.vec.Vec.new Usize) marks 0#usize ⦃ r =>
       r.1.val.map (·.val) = (List.range rows.val.length).filter (kdKeptB rl) ∧
       WfKeyTable r.2 ∧ KdMarksOk rl r.2 rows.val.length ∧
       r.2.slots.val.length ≤ max 16 (4 * r.2.entries.val.length) ⦄ := by
   have hn := kd_rowsRep_length hrows
-  have hroom := kd_room_of_sq hsq
   unfold eval.keyed.conflict_rows_loop0
   apply loop.spec_decr_nat
     (measure := fun (s : alloc.vec.Vec Usize × eval.table.KeyTable × Usize) =>
@@ -1008,7 +1000,7 @@ never so. -/
 theorem kd_groups_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
     (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
-    (hsq : rows.val.length * rows.val.length ≤ Usize.max)
+    (hroom : rows.val.length + 1 ≤ Usize.max)
     (kept : alloc.vec.Vec Usize) (marks : eval.table.KeyTable)
     (hK : kept.val.map (·.val) = (List.range rows.val.length).filter (kdKeptB rl))
     (hwm : WfKeyTable marks) (hok : KdMarksOk rl marks rows.val.length)
@@ -1023,7 +1015,6 @@ theorem kd_groups_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
         (∀ g g', g < (kdGs groups.val).length → g' < (kdGs groups.val).length → g ≠ g' →
           ¬ kdSame rl marks (kdFirst (kdGs groups.val) g) (kdFirst (kdGs groups.val) g')) ⦄ := by
   have hn := kd_rowsRep_length hrows
-  have hroom := kd_room_of_sq hsq
   have hok' : KdMarksOk rl marks rl.length := by rw [← hn]; exact hok
   set K := kept.val.map (·.val) with hKdef
   have hKl : kept.val.length = K.length := by simp [K]

@@ -17,9 +17,16 @@ defmodule Lemma.Native do
       aarch64-pc-windows-msvc
     )
 
+  def decode_json({:ok, json}), do: {:ok, Jason.decode!(json)}
+  def decode_json({:error, json}), do: decode_error({:error, json})
+
+  def decode_error(:ok), do: :ok
+  def decode_error({:ok, value}), do: {:ok, value}
+  def decode_error({:error, json}), do: {:error, Jason.decode!(json)}
+
   def lemma_version, do: :erlang.nif_error(:nif_not_loaded)
 
-  def lemma_new(_limits), do: :erlang.nif_error(:nif_not_loaded)
+  def lemma_new(), do: :erlang.nif_error(:nif_not_loaded)
   def lemma_load(_resource, _sources), do: :erlang.nif_error(:nif_not_loaded)
   def lemma_specs(_resource), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -31,13 +38,11 @@ defmodule Lemma.Native do
 
   def lemma_run(_resource, _target, _options), do: :erlang.nif_error(:nif_not_loaded)
 
-  def lemma_remove(_resource, _repository, _spec_name, _effective),
+  def lemma_remove(_resource, _label),
     do: :erlang.nif_error(:nif_not_loaded)
 
-  def lemma_update(_resource, _repository, _code, _attribute),
+  def lemma_update(_resource, _label, _code),
     do: :erlang.nif_error(:nif_not_loaded)
-
-  def lemma_limits(_resource), do: :erlang.nif_error(:nif_not_loaded)
 
   def lemma_quality(_resource), do: :erlang.nif_error(:nif_not_loaded)
 

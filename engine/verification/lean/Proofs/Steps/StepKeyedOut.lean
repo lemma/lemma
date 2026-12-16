@@ -34,7 +34,6 @@ theorem kd2_keyed_rows_spec (hraise : KdRaiseAllR) (ctx : eval.context.Ctx) (hea
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hrows : RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) rows.val rl)
     (hlay : KeyedLayout heap 0 rows.val (vs.val.map (·.val)))
-    (hsq : rows.val.length * rows.val.length ≤ Usize.max)
     (hl30 : rows.val.length ≤ 2 ^ 30) (hvl : vs.val.length ≤ 2 ^ 51)
     (hparts : (rl.flatMap (·.2)).length ≤ Usize.max) (hp51 : (rl.flatMap (·.2)).length ≤ 2 ^ 51)
     (hroom : heap.cells.val.length + Kd2Growth c Φ index rl + 1 < Usize.max)
@@ -51,7 +50,7 @@ theorem kd2_keyed_rows_spec (hraise : KdRaiseAllR) (ctx : eval.context.Ctx) (hea
   step with kd_empty_parts_spec heap (alloc.vec.Vec.deref rows) vs rl hrows' (by simpa using hparts)
     as ⟨empties, hE⟩
   step with kd_conflict_rows_spec heap (alloc.vec.Vec.deref rows) vs rl hrows'
-    (by simpa [hd1] using hsq) hlast as ⟨conflicting, hconf⟩
+    (by rw [hd1]; have : 2 ^ 30 + 1 ≤ Usize.max := (by scalar_tac); omega) hlast as ⟨conflicting, hconf⟩
   have hkeys : conflictKeys rl = (conflicting.val.map (·.val)).map (kdKeyOf rl) := by
     rw [hconf, kd_conflictKeys_eq]
   have hclt : ∀ i ∈ conflicting.val, i.val < rows.val.length := by
@@ -184,7 +183,7 @@ noncomputable def Kd2OutGrowth (c : Ctx) (Φ : Frame) (index : Bool) (xs : List 
 
 theorem kd2_keyed_out_spec (hraise : KdRaiseAllR) (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (c : Ctx) (frame : Usize) (Φ : Frame) (index : Bool) (vs : Slice Usize) (xs : List Value)
-    (hpe : PureEnvR ctx heap c) (hbig : 2 ^ 60 ≤ Usize.max)
+    (hpe : PureEnvR ctx heap c)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) (hx51 : xs.length ≤ 2 ^ 51)
     (hrl : ∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ 2 ^ 30)
@@ -222,11 +221,6 @@ theorem kd2_keyed_out_spec (hraise : KdRaiseAllR) (ctx : eval.context.Ctx) (heap
       have hroom' : heap.cells.val.length + Kd2Growth c Φ index rl + 1 < Usize.max := by
         unfold Kd2OutGrowth at hroom; rw [hpr] at hroom; exact hroom
       have := kd2_keyed_rows_spec hraise ctx heap c frame Φ index rows vs rl hpe hΦ ho.1 ho.2
-        (by
-          rw [hrlen]
-          have h1 : rl.length * rl.length ≤ 2 ^ 30 * 2 ^ 30 := Nat.mul_le_mul hrl30 hrl30
-          have h2 : (2 : ℕ) ^ 30 * 2 ^ 30 = 2 ^ 60 := by norm_num
-          omega)
         (by rw [hrlen]; exact hrl30) (by omega) (by omega) (le_trans hfl hx51) hroom' (hcap rl hpr)
         (hlast rl hpr)
       refine spec_mono this ?_

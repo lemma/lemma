@@ -94,7 +94,6 @@ theorem keyedRoom_proof : KeyedGrowthRoom := by
   have hcount := keyed_count_rows (le := le) hk hxs hp ho'
   -- the room of the rule
   have hcost := hEx.cost _ _ hstep
-  have hl : longest ≤ 2 ^ 30 - 1 := by unfold longest; norm_num
   have hgrow : Kd2OutGrowth c Φ index xs = Kd2Growth c Φ index rl := by
     unfold Kd2OutGrowth; rw [hp]
   have hmax : max (⟨Φ, le⟩ :: rs).dedup.length O.listLen ≤ longest := max_le hcost.1 hcost.2

@@ -345,8 +345,13 @@ fn dim_step(program: &Program, ids: &[usize], cur: &[WideDim]) -> Vec<WideDim> {
 /// `Program.dim` with exponents of any size: `dimFuel` with the fuel of the number of measures.
 /// The fuel gives the same result as more once a step changes nothing, so the steps stop there.
 pub fn dim_wide(program: &Program, m: usize) -> WideDim {
+    let mut direct = Vec::new();
     if m >= program.measures.len() {
-        return Vec::new();
+        return direct;
+    }
+    if is_own(program, m) {
+        direct.push((m, wide_of(1)));
+        return direct;
     }
     let ids = reachable_measures(program, m);
     let mut cur: Vec<WideDim> = Vec::new();

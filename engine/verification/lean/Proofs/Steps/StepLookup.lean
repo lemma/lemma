@@ -17,9 +17,9 @@ namespace Lemma.Link.Lists
 open Lemma.Ir
 
 /-- The keys of a `lookup` of the program are fewer than `nameLimit` (`Program.Counted`). -/
-theorem lookup_arity {c : Ctx} (hr : c.Representable) {t : Expr} {ks : List Expr}
+theorem lookup_arity {c : Ctx} (hr : StepInput c) {t : Expr} {ks : List Expr}
     (hH : c.prog.HasExpr (.lookup t ks)) : ks.length < nameLimit := by
-  have h := hr.1.2.2.1.2.2.2.2.2.2.1 _ hH
+  have h := hr.1.2.1.2.2.2.2.2.2.1 _ hH
   have h1 := h.1
   simp only [Expr.parts, List.length_cons] at h1
   omega
@@ -321,19 +321,15 @@ theorem step_lookup_fail (hG : Helper.gather)
     rw [hnone] at hor
     exact hor.elim
 
-/-- The keys of a `lookup` of the program fit a `usize` (`Program.Counted`, 64-bit platform). -/
-theorem lookup_keys_small {c : Ctx} (hr : c.Representable) {xt : Expr} {xks : List Expr}
+/-- The keys of a `lookup` of the program fit a `usize` by the limit on expression parts. -/
+theorem lookup_keys_small {c : Ctx} (hr : StepInput c) {xt : Expr} {xks : List Expr}
     (hH : c.prog.HasExpr (.lookup xt xks)) {nodes : List ir.program.Node}
     {ks : alloc.vec.Vec Usize}
     (hks : List.Forall₂ (ExprRep nodes) (ks.val.map (·.val)) xks) : ks.val.length < Usize.max := by
-  have h1 := lookup_arity hr hH
+  have h1 := hr.1.2.1.2.2.2.2.2.2.2.1 _ hH
+  simp only [Expr.parts, List.length_cons] at h1
   have h2 : ks.val.length = xks.length := by simpa using hks.length_eq
-  have h3 : System.Platform.numBits = 64 := hr.1.1
-  have hb : Usize.max = 2 ^ System.Platform.numBits - 1 := by
-    simp [Usize.max, UScalarTy.numBits, Usize.numBits]
-  have hn : nameLimit = 2 ^ 32 := rfl
-  rw [hb, h3]
-  rw [hn] at h1
+  have word : 2 ^ 30 ≤ Usize.max := by scalar_tac
   omega
 
 /-- `StepRefines.lookup`: the expression of a place of the family `lookup` is an expression of the

@@ -12,11 +12,17 @@ open Lemma.eval.query.table Lemma.eval.table
 
 namespace Lemma.Machine.GlobalBytes
 
-theorem retainSet {s : IdSet} (word : Usize.max = 2^64-1) (room : SetRoom s) (built : Built s) :
+theorem retainSetAtCapacity {s : IdSet} (space : s.index.entries.val.length + 1 ≤ Usize.max) (room : SetRoom s) (built : Built s) :
     Retained s := by
   obtain ⟨t,new,path⟩ := built
   exact ⟨⟨room,graphRoom room.1 (by decide),graphRoom room.2.1 (by decide),
-    graphRoom room.2.2 (by decide)⟩,t,new,builtIndex word new path room⟩
+    graphRoom room.2.2 (by decide)⟩,t,new,indexAtCapacity space new path room.2⟩
+
+theorem retainSet {s : IdSet} (word : Usize.max = 2^64-1) (room : SetRoom s) (built : Built s) :
+    Retained s := by
+  have cap := room.2.1
+  unfold VecFits keyEntryBytes isizeMax at cap
+  exact retainSetAtCapacity (by omega) room built
 
 /-- A new index is appended only by a successful PlaceTable.add miss. -/
 inductive Padding : List Record → List Record → Prop

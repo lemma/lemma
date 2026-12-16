@@ -131,7 +131,6 @@ theorem stepGrow_prim : StepRefinesGrow.prim := by
     obtain ⟨hwf, -, -⟩ := s1_step_env_parts henv.core
     have hp : ProgramRep ctx.program c.prog := henv.1.1
     have hroomE := henv.2.2.2.2.2.2.2.1
-    have h2 : 2 * nameLimit < Usize.max := by unfold HeapRoom at hroomE; unfold nameLimit; omega
     cases hex with
     | @prim _ o v es' hn he =>
       obtain ⟨reads, hreads, hrl⟩ := s1_spec_exists (f1_places_of place.frame (alloc.vec.Vec.deref v))
@@ -151,7 +150,7 @@ theorem stepGrow_prim : StepRefinesGrow.prim := by
         have hvs' := f1_vals_of hvs
         obtain ⟨⟨r1, heap1⟩, hr1, hg⟩ := s1_spec_exists
           (prim_out_grow hp henv.2.1.2.2.2.2 henv.2.1.1 hwf henv.2.2.2.1 (f1_env_small henv)
-            (by unfold HeapRoom at hroomE; omega) h2 hfr o (alloc.vec.Vec.deref vs) xs' hvs'
+            (by have := hroomE.slack; omega) hfr o (alloc.vec.Vec.deref vs) xs' (dimensionRoom_of_values hroomE hvs') hvs'
             hside.1 (fun v hv => hside.2 _ hv))
         rw [hr1] at hr
         obtain ⟨-, rfl⟩ := Prod.mk.inj (s1_ok_inj hr)

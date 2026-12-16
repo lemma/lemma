@@ -56,7 +56,8 @@ theorem gv_step_given_grow (hRaise : GvRaise) (hTopG : GrowHelper.readsTop)
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
     {l : Nat} {fb : Option Expr} {lU : Usize} {fbU : Option Usize}
     (hE : StepEnvCore ctx heap c L memo es) (hPd : PendingOk c (Memo.ofEntries es))
-    (hRm : GvHeapRoom heap c) (hcs : CellsSmall heap)
+    (hroom : heap.cells.val.length + suppliedCost c ⟨Φ, .given l fb⟩ + 10 ≤ Usize.max)
+    (hcs : CellsSmall heap)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hl : NatRep lU l) {st : eval.outcome.Stepped} {heap' : eval.heap.Heap}
     (hrun : eval.given.step_given ctx heap memo place lU fbU 0#usize = .ok (st, heap'))
@@ -91,10 +92,6 @@ theorem gv_step_given_grow (hRaise : GvRaise) (hTopG : GrowHelper.readsTop)
     obtain ⟨base, hbaseEq, hbase⟩ := gv_spec_ok (gv_instance_path hinst)
     rw [hbaseEq] at hrun
     simp only [bind_ok] at hrun
-    have h40 : (2 : Nat) ^ 40 = 1099511627776 := by norm_num
-    have h32 : (2 : Nat) ^ 32 = 4294967296 := by norm_num
-    have hroom := hRm.1
-    rw [h40] at hroom
     have hr1 : heap.cells.val.length + 2 ≤ Usize.max := by omega
     obtain ⟨key, heap1, hpp, hext1, hlen1, hcs1, hwf1, hkey, -⟩ :=
       gv_path_push_small hI hWH hr1 hbase
@@ -170,8 +167,7 @@ theorem gv_step_given_grow (hRaise : GvRaise) (hTopG : GrowHelper.readsTop)
             Φ Φ.instance l md.ty := ⟨hΦ1, hinst1, rfl, hd, hl, hmr.2.1⟩
         have hE1 := gv_stepEnv_ext hE' hext1 hwf1
         have hroomT : heap1.cells.val.length + rv.cost + 8 < Usize.max := by
-          have := hRm.2.1 _ _ hreqrv
-          rw [h32] at this
+          simp only [suppliedCost, hreqrv, Option.map_some, Option.getD_some] at hroom
           omega
         have hobjs : GrowObjs.given c (Memo.ofEntries es) ⟨Φ, .given l fb⟩ =
             SObj.key (Φ.instance.path ++ [.label l]) ::
@@ -192,7 +188,8 @@ theorem gv_step_given_grow (hRaise : GvRaise) (hTopG : GrowHelper.readsTop)
         have g2 := hTopG ctx heap1 c L memo es _ v Φ l md.ty rv hE1 hPd
           (sizeNodes_of_program hP) ⟨D, md, hD, hmmd, rfl⟩ hsup hrvrep
           (gv_dimTy_of_wf ((hSet.planned.haccepted.htyped.2.2 _ D hD).2.1 md
-            (List.mem_of_find?_eq_some hmmd)).1) (hRm.2.1 _ _ hreqrv) (hRm.2.2 _ _ hreqrv)
+            (List.mem_of_find?_eq_some hmmd)).1) (hRepr.2.2.2.2.1 _ _ hreqrv)
+            (hRepr.2.2.2.1 _ _ hreqrv).2.2
           hroomT hcs1 st heap' hrun (S ++ givenRaises c Φ md.ty) (by
             intro x hx
             rcases List.mem_cons.mp hx with rfl | hx
@@ -212,12 +209,7 @@ theorem stepGrow_given (hRaise : GvRaise) (hTopG : GrowHelper.readsTop) (hCopy :
   have hg : ∃ l fb, e = .given l fb := by
     cases e <;> simp only [Fam.given] at hfam; exact ⟨_, _, rfl⟩
   obtain ⟨l, fb, rfl⟩ := hg
-  have hRm : GvHeapRoom heap c := by
-    obtain ⟨-, -, hRepr, -, -, -, -, hRoom, -⟩ := hE
-    refine ⟨?_, fun k rv h => hRepr.2.2.2.2.1 k rv h, fun k rv h => (hRepr.2.2.2.1 k rv h).2.2⟩
-    unfold HeapRoom at hRoom
-    have : (2 : Nat) ^ 40 ≤ 2 ^ 45 := by norm_num
-    omega
+  have hRm := given_room hE (Φ := Φ) (l := l) (fb := fb)
   obtain ⟨hΦ, hexpr⟩ := hπ
   have key : ∀ (lU : Usize) (fbU : Option Usize), ctx.program.exprs.nodes.val[place.expr.val]? =
       some (ir.program.Node.Given lU fbU) → NatRep lU l →

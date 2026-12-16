@@ -162,8 +162,8 @@ theorem lookup_charged {w : World} {A : Annotations} {LL : Limits}
   refine ⟨H,a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,⟨by unfold lookupBill; omega,ewPaid L.T ks.length,?_,?_⟩,r⟩
   · have st : TS.SearchStep L.m ⟨Φ,.lookup t ks⟩ :=
       ⟨fun le => ⟨by simp,by simp⟩,fun h => by cases h⟩
-    have env := node_env E.H E.hann (L := L) (ctx := ctx) rfl rfl rfl E.hC E.hWf E.hR E.hδ
-      room.cells E.hA E.hg good st (fun _ _ => lookup_sideCost keys)
+    have env := node_env E.H E.hann (L := L) (ctx := ctx) rfl rfl rfl E.hC E.hWf (.of_representable E.hR) E.hδ
+      (.of_wide room.cells) E.hA E.hg good st (fun _ _ => lookup_sideCost keys)
     refine ew_charge (L := L) (π := ⟨Φ,.lookup t ks⟩) (scan := 0) cost rfl H.wit
       (by rw [Nat.add_zero]; exact Nat.add_le_add_left (Nat.mul_le_mul_right _ visits) _)
       H.node rfl ?_ heap (heapExtends_refl _) le_rfl

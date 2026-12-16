@@ -52,8 +52,8 @@ theorem Inserts.length {t u : KeyTable} (path : Inserts t u) :
   | refl => exact le_rfl
   | step _ eq ih => exact ih.trans (insertLength eq).1
 
-theorem Inserts.slotsOfCount {t u : KeyTable} (path : Inserts t u) (new : KeyTable.new = ok t)
-    (room : u.entries.val.length ≤ 2^57) (word : Usize.max = 2 ^ 64 - 1) :
+theorem Inserts.slotsOfRoom {t u : KeyTable} (path : Inserts t u) (new : KeyTable.new = ok t)
+    (room : u.entries.val.length + 1 ≤ Usize.max) :
     WfKeyTable u ∧ u.slots.val.length ≤ max 16 (4 * u.entries.val.length) := by
   induction path with
   | refl =>
@@ -62,13 +62,18 @@ theorem Inserts.slotsOfCount {t u : KeyTable} (path : Inserts t u) (new : KeyTab
     subst b
     exact ⟨wf,by omega⟩
   | @step x y key value added path eq ih =>
-    have bound := (insertLength eq).1.trans room
+    have bound := Nat.add_le_add_right (insertLength eq).1 1 |>.trans room
     obtain ⟨wf,sz⟩ := ih bound
     obtain ⟨p,hp,ins,wf',slots⟩ := spec_imp_exists
       (Lemma.Bytes.insert_slots_spec x key value wf (by omega))
     rw [eq,Result.ok.injEq] at hp
     subst p
     exact ⟨wf', Lemma.Bytes.Inserted.slots_le ins slots sz⟩
+
+theorem Inserts.slotsOfCount {t u : KeyTable} (path : Inserts t u) (new : KeyTable.new = ok t)
+    (room : u.entries.val.length ≤ 2^57) (word : Usize.max = 2 ^ 64 - 1) :
+    WfKeyTable u ∧ u.slots.val.length ≤ max 16 (4 * u.entries.val.length) := by
+  exact path.slotsOfRoom new (by omega)
 
 theorem Inserts.slots {t u : KeyTable} (path : Inserts t u) (new : KeyTable.new = ok t)
     (room : u.entries.val.length ≤ graphLimit) (word : Usize.max = 2 ^ 64 - 1) :

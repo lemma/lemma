@@ -329,14 +329,16 @@ theorem ids_cover :
 
 /-- The exact partition shares one occurrence budget between its two unsupplied,
 noncanonical parts. -/
-structure PlaceCounts (P : Program) (A : Annotations) (N : Nat) : Prop where
+structure PlaceCounts (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat)
+    (cells : Nat := reqCap) : Prop where
   canon : FinLe (KCanon k w ch π₀ rec) (Dc P A N)
-  sup : FinLe (KSup k w ch π₀ rec) (3 * Rreq P A N)
+  sup : FinLe (KSup k w ch π₀ rec) (3 * Rreq P A N (cells / 24))
   joint : FinLe (KMat k w ch π₀ rec ∪ KRead k w ch π₀ rec) (Cm * (rrSum P A N + matSum P A N))
 
-/-- The finite cover of all IDs at the public planner bound. -/
-theorem places_fit {P : Program} {A : Annotations} {N : Nat}
-    (h : PlaceCounts k w ch π₀ rec P A N) : FinLe {π | Ids k w ch π₀ rec π} (Pid P A N) := by
+/-- Union the three component covers using the request budget that paid for them. -/
+theorem places_fit_at {P : Program} [ReadPolicy P] {A : Annotations} {N cells : Nat}
+    (h : PlaceCounts k w ch π₀ rec P A N cells) : FinLe {π | Ids k w ch π₀ rec π}
+      (Dc P A N + Cm * (rrSum P A N + matSum P A N) + 3 * Rreq P A N (cells / 24)) := by
   apply ((h.canon.union h.joint).union h.sup).mono
   intro σ id
   rcases ids_cover k w ch π₀ rec id with ((hc | hs) | hm) | hr
@@ -344,6 +346,11 @@ theorem places_fit {P : Program} {A : Annotations} {N : Nat}
   · exact Or.inr hs
   · exact Or.inl (Or.inr (Or.inl hm))
   · exact Or.inl (Or.inr (Or.inr hr))
+
+/-- The finite cover of all IDs at the public planner bound. -/
+theorem places_fit {P : Program} {A : Annotations} {N : Nat}
+    (h : PlaceCounts k w ch π₀ rec P A N) : FinLe {π | Ids k w ch π₀ rec π} (Pid P A N) :=
+  places_fit_at k w ch π₀ rec h
 
 end Counts
 

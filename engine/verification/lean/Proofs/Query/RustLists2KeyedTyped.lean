@@ -277,6 +277,23 @@ theorem keyPlaces_len_largest {c : Ctx} (hS : Setup c A L) {j : Instance} {qs : 
 
 /-- The typed premises apply to every physical scan. The numerical bounds
 are only needed when the operand is pinned. -/
+theorem keyedScan_of_rooms (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
+    (hx : x = .unique l ∨ x = .index l) (hg : GoodP w A ⟨Φ, x⟩) {ps : List Place}
+    {R : Place → ARec} (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hgs : ∀ ρ ∈ ps, GoodP w A ρ)
+    {room : List Thunk → Prop}
+    (rooms : 1 ≤ Room.κ w.ctx.prog → ∀ v ts, (∀ o, MayOut w ⟨Φ,l⟩ o ↔ o = .val v) →
+      v.asList? = some ts → room ts) :
+    KeyedScan w ps R Φ l room := by
+  obtain ⟨d, Γ, ns, pa, E, s, kps, hPl, hlT, hs, hk⟩ := keyed_listTy H hx hg
+  refine ⟨fun j qs hq => keyPlaces_len_largest H.setup hq, fun v ts pin hv => ?_⟩
+  have hm := (pin _).mpr rfl
+  have hlen : ts.length ≤ pa.length :=
+    (valTyW_elems (mayOut_ok H hm v rfl (not_rigid_of_asList hv) d Γ ns pa hPl _ hlT) hv).1
+  have hpa : pa.length ≤ longest := occ_longest H.setup hPl.1
+  have hlong : longest ≤ 2 ^ 30 := by decide
+  exact ⟨by omega, keyedKP_of H hx hg hA hm hv, keyedLast_of H hx hg hA hgs hm hv,
+    rooms (kappa_pos hk) v ts pin hv⟩
+
 theorem keyedPrem_of_rooms (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
     (hx : x = .unique l ∨ x = .index l) (hg : GoodP w A ⟨Φ, x⟩) {ps : List Place}
     {R : Place → ARec} (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hgs : ∀ ρ ∈ ps, GoodP w A ρ)
@@ -287,16 +304,20 @@ theorem keyedPrem_of_rooms (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
       heap.cells.val.length + (ts.map (elemGrow w.ctx.prog (repOf (hideR ps R)))).sum ≤ 2 ^ 58 ∧
       (ts.map (elemReads w.ctx.prog (repOf (hideR ps R)))).sum ≤ 2 ^ 56 ∧
       (ts.map fun t => (elemVals (repOf (hideR ps R)) t).length).sum ≤ 2 ^ 56) :
-    KeyedPrem w heap ps R Φ l := by
-  obtain ⟨d, Γ, ns, pa, E, s, kps, hPl, hlT, hs, hk⟩ := keyed_listTy H hx hg
-  refine ⟨hmax, fun j qs hq => keyPlaces_len_largest H.setup hq, fun v ts pin hv => ?_⟩
-  have hm := (pin _).mpr rfl
-  have hlen : ts.length ≤ pa.length :=
-    (valTyW_elems (mayOut_ok H hm v rfl (not_rigid_of_asList hv) d Γ ns pa hPl _ hlT) hv).1
-  have hpa : pa.length ≤ longest := occ_longest H.setup hPl.1
-  have hlong : longest ≤ 2 ^ 30 := by decide
-  obtain ⟨h1, h2, h3⟩ := rooms (kappa_pos hk) v ts pin hv
-  exact ⟨by omega, keyedKP_of H hx hg hA hm hv, keyedLast_of H hx hg hA hgs hm hv, h1, h2, h3⟩
+    KeyedPrem w heap ps R Φ l :=
+  ⟨hmax, keyedScan_of_rooms H hx hg hA hgs rooms⟩
+
+theorem keyedScan_of_plan (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
+    (hx : x = .unique l ∨ x = .index l) (hg : GoodP w A ⟨Φ, x⟩) {ps : List Place}
+    {R : Place → ARec} (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hgs : ∀ ρ ∈ ps, GoodP w A ρ)
+    {heap : eval.heap.Heap} {N : Nat}
+    {cells base : Nat} (plan : w.ctx.prog.queryRoom A N cells base ≤ 2 ^ 29)
+    (hcells : heap.cells.val.length ≤ base + Room.Hq w.ctx.prog A N cells)
+    (hcount : ∀ v ts, MayOut w ⟨Φ, l⟩ (.val v) → v.asList? = some ts →
+      KeyedCount w.ctx.prog A N l ts (repOf (hideR ps R))) :
+    KeyedScan w ps R Φ l (KeyScanRoom w.ctx.prog heap (repOf (hideR ps R))) :=
+  keyedScan_of_rooms H hx hg hA hgs fun hk v ts pin hv =>
+    KeyScanRoom.of_room plan hcells (hcount v ts ((pin _).mpr rfl) hv) hk
 
 /-- **`KeyedPrem`** at a good `unique`/`index` place, from the world (`TS.Hyp`): the keys by
 `largest`, the length of a list by its annotation (`longest`), `hKP` by `keyedKP_of`, the rooms by
@@ -333,7 +354,7 @@ theorem keyedErrPost_of_good (hraise : KdRaiseAllR) {w : World} {A : Annotations
     (hxb : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
     (hp : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, x⟩)
     (hl : ExprRep ctx.program.exprs.nodes.val lI.val l)
-    (K : KeyedPrem w heap ps R Φ l) (hgπ : GoodP w A ⟨Φ, x⟩) :
+    (K : KeyedScan w ps R Φ l (KeyScanRoom w.ctx.prog heap (repOf (hideR ps R)))) (hgπ : GoodP w A ⟨Φ, x⟩) :
     KeyedErrPost ctx heap limit rr place lI more w ⟨Φ, x⟩ :=
   keyedErrPost_holds hraise E hxb hp hl K (keyedTyped_of E.H (keyed_hx hxb) hgπ)
 
@@ -357,7 +378,7 @@ theorem keyedPosts_of_good (hraise : KdRaiseAllR) {w : World} {A : Annotations} 
     KeyedPost ctx heap depths limit rr place lI more w ps ⟨Φ, x⟩ ∧
       KeyedErrPost ctx heap limit rr place lI more w ⟨Φ, x⟩ := by
   have K := keyedPrem_of E.H (keyed_hx hxb) hgπ E.hA E.hg hmax hroom hcells hcount
-  exact ⟨keyedPost_holds hraise E hxb hp hl K, keyedErrPost_of_good hraise E hxb hp hl K hgπ⟩
+  exact ⟨keyedPost_holds hraise E hxb hp hl K.scan, keyedErrPost_of_good hraise E hxb hp hl K.scan hgπ⟩
 
 /-- A choice of an instance value has as many key places as `keyGrow` counts. -/
 theorem choiceE_keyGrow {P : Program} {Rp : Place → ARep} {u : Value}
@@ -487,7 +508,7 @@ theorem keyedGrow_of_good (hraise : KdRaiseAllR) {w : World} {A : Annotations} {
     KeyedGrow ctx heap limit rr place lI (3 * Room.rrmax w.ctx.prog A N) := by
   have K := keyedPrem_of E.H (keyed_hx hxb) hgπ E.hA E.hg hmax hroom hcells hcount
   obtain ⟨_, _, _, _, _, _, _, -, -, -, hk⟩ := keyed_listTy E.H (keyed_hx hxb) hgπ
-  exact keyedGrow_holds hraise E hxb hp hl K fun v ts pin hv =>
+  exact keyedGrow_holds hraise E hxb hp hl K.scan fun v ts pin hv =>
     keyedListGrow_le_rrmax (kappa_pos hk) (hcount v ts ((pin _).mpr rfl) hv)
 
 end Lemma.Link.QueryLists

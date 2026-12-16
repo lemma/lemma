@@ -59,19 +59,13 @@ theorem rep_valid {r : primitives.Applied} {x : Option Ir.Res} (h : r.Rep x)
     | none => trivial
     | some y => exact h.elim
 
-/-- **`primitives::apply` is `Op.apply`.** For operands that are valid (valid rationals, shaped
-dimensions within plus or minus 2^40, empty for what is not a number), on which the specification
-gives no value with an exponent beyond plus or minus 2^40 (the Rust has `Undefined` there), the
-Rust ends and gives what the specification gives: nothing, the cause, or the value, again valid. -/
-theorem primitives_apply (op : ir.syntax.Op) (operands : Slice primitives.Operand)
+theorem primitives_apply_room (op : ir.syntax.Op) (operands : Slice primitives.Operand)
     (hv : ∀ o ∈ operands.val, o.Valid)
-    (hl : ∀ o ∈ operands.val, o.dimension.val.length < 2 ^ 31)
+    (hl : ∀ o ∈ operands.val, 2 * o.dimension.val.length < Usize.max)
     (hb : ∀ v, Ir.Op.apply δRust op.toIr (operands.val.map primitives.Operand.toValue) =
       some (.ok v) → ValueBounded v) :
     primitives.apply op operands ⦃ r =>
       r.RepValid (Ir.Op.apply δRust op.toIr (operands.val.map primitives.Operand.toValue)) ⦄ := by
-  have hmax : 2 ^ 32 - 1 ≤ Usize.max := by
-    rcases Usize.bounds_eq with h | h <;> rw [h] <;> simp [U32.max_eq, U64.max_eq]
   unfold primitives.apply
   have hlen : (Slice.len operands).val = operands.val.length := Slice.len_val operands
   by_cases h1 : operands.val.length = 1
@@ -105,7 +99,6 @@ theorem primitives_apply (op : ir.syntax.Op) (operands : Slice primitives.Operan
       have hlx := hl o (by simp [hxy])
       have hly := hl o1 (by simp [hxy])
       have hlen2 : o.dimension.val.length + o1.dimension.val.length < Usize.max := by
-        have : (2 : ℕ) ^ 32 = 2 * 2 ^ 31 := by norm_num
         omega
       refine spec_mono (binary_spec op o o1 hx hy hlen2 ?_) ?_
       · simpa [hxy] using hb
@@ -121,5 +114,23 @@ theorem primitives_apply (op : ir.syntax.Op) (operands : Slice primitives.Operan
       simp only [spec_ok]
       rw [apply_length _ _ (by simpa using h1) (by simpa using h2)]
       trivial
+
+/-- **`primitives::apply` is `Op.apply`.** For operands that are valid (valid rationals, shaped
+dimensions within plus or minus 2^40, empty for what is not a number), on which the specification
+gives no value with an exponent beyond plus or minus 2^40 (the Rust has `Undefined` there), the
+Rust ends and gives what the specification gives: nothing, the cause, or the value, again valid. -/
+theorem primitives_apply (op : ir.syntax.Op) (operands : Slice primitives.Operand)
+    (hv : ∀ o ∈ operands.val, o.Valid)
+    (hl : ∀ o ∈ operands.val, o.dimension.val.length < 2 ^ 31)
+    (hb : ∀ v, Ir.Op.apply δRust op.toIr (operands.val.map primitives.Operand.toValue) =
+      some (.ok v) → ValueBounded v) :
+    primitives.apply op operands ⦃ r =>
+      r.RepValid (Ir.Op.apply δRust op.toIr (operands.val.map primitives.Operand.toValue)) ⦄ := by
+  have hmax : 2 ^ 32 - 1 ≤ Usize.max := by
+    rcases Usize.bounds_eq with h | h <;> rw [h] <;> simp [U32.max_eq, U64.max_eq]
+  apply primitives_apply_room op operands hv _ hb
+  intro o ho
+  have := hl o ho
+  omega
 
 end Lemma.Proofs

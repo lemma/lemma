@@ -112,7 +112,7 @@ theorem pure_dedup : Pure.dedup := by
     obtain ⟨s, hs⟩ := s1_forall₂_mem (s1_srcs_of h) hx
     exact Lists.source_lt hs
   obtain ⟨out, hout, hp⟩ := s1_spec_exists
-    (s1_dedup_spec vs heap.cells.val.length (by unfold HeapRoom at hroom; omega) hsrc)
+    (s1_dedup_spec vs heap.cells.val.length (by have := hroom.slack; omega) hsrc)
   refine ⟨out, hout, ?_⟩
   have hr := s1_dedup_rep (s1_wf_source_inj hwf) (s1_srcs_of h) (accU := []) (accS := []) .nil
   rw [s1_dedup_fold_eq]

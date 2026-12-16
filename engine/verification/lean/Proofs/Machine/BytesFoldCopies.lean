@@ -120,8 +120,8 @@ theorem foldCopies {ctx h f op acc vs o hv nodes} (wf : WfHeap nodes h) (small :
   induction trace with
   | stop call work =>
     cases endEq
-    exact .stop call (paid call work (by intro y eq; cases eq; rfl))
+    exact .stop call (paid call work.2 (by intro y eq; cases eq; rfl))
   | more call work tail ih =>
-    exact .more call (paid call work (by intro y eq; cases eq)) (ih endEq)
+    exact .more call (paid call work.2 (by intro y eq; cases eq)) (ih endEq)
 
 end Lemma.Machine.GlobalBytes

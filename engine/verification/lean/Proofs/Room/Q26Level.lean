@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q26Mc
 public import Proofs.Room.Q26Ranks
 public import Proofs.Room.SpanLoop
@@ -573,18 +574,18 @@ theorem key_member_mem {D : Definition} {l : Nat} {m : MemberDecl}
 
 /-- The loop over the members of `d` in `member_keys`. -/
 theorem member_keys_inner_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (hin : PlanInputs rp ra P A)
+    (hin : BudgetInputs rp ra P A)
     (members evidence : eval.table.KeyTable)
     (ht : KeyTableRep members (onTwo (memberAt rp)))
     (he : KeyTableRep evidence (onTwo (memberAnnAt ra)))
     (d : Usize) (D : Definition) (hD : P.definitions[d.val]? = some D)
     (out : alloc.vec.Vec plan.room.Key) (hout : ∀ k ∈ out.val, KeyOk P A k)
-    (hlen : out.val.length ≤ d.val * 4294967296) :
+    (hlen : out.val.length ≤ RoomUnit.memBefore P d.val) :
     plan.room.member_keys_loop0_loop0 rp.definitions ra members evidence out d 0#usize
-      ⦃ r => (∀ k ∈ r.val, KeyOk P A k) ∧ r.val.length ≤ d.val * 4294967296 + D.members.length ∧
+      ⦃ r => (∀ k ∈ r.val, KeyOk P A k) ∧ r.val.length ≤ RoomUnit.memBefore P d.val + D.members.length ∧
         (∀ k ∈ out.val, k ∈ r.val) ∧
         ∀ l, (D.member l).isSome → ∃ k ∈ r.val, k.d.val = d.val ∧ k.label.val = l ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hpd : d.val < P.definitions.length := by
     by_contra h; rw [List.getElem?_eq_none (by omega)] at hD; cases hD
   have hnd : P.definitions.length < nameLimit := hrep.2.2.1.1
@@ -597,7 +598,7 @@ theorem member_keys_inner_spec (rp : ir.program.Program) (ra : ir.annotations.An
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec plan.room.Key × Usize) => D.members.length - q.2.val)
     (inv := fun q => q.2.val ≤ D.members.length ∧ (∀ k ∈ q.1.val, KeyOk P A k) ∧
-      q.1.val.length ≤ d.val * 4294967296 + q.2.val ∧ (∀ k ∈ out.val, k ∈ q.1.val) ∧
+      q.1.val.length ≤ RoomUnit.memBefore P d.val + q.2.val ∧ (∀ k ∈ out.val, k ∈ q.1.val) ∧
       ∀ j (hj : j < q.2.val) (hjm : j < D.members.length),
         D.members.findIdx? (fun y => decide (y.label = D.members[j].label)) = some j →
         ∃ k ∈ q.1.val, k.d.val = d.val ∧ k.label.val = D.members[j].label)
@@ -636,8 +637,9 @@ theorem member_keys_inner_spec (rp : ir.program.Program) (ra : ir.annotations.An
         rw [hr1, hy1]
         simp only [bind_ok]
         have hpush : o.val.length < Usize.max := by
-          have hm64 := pl2_usize_max_64 hrep.1
-          unfold nameLimit at hnd hDm
+          have hb := RoomUnit.memberPrefix_room P hin.1 hin.2.2.2.2.2.2.members (d.val + 1)
+          unfold RoomUnit.memBefore at hb hl
+          rw [TableSpec.sum_take_succ _ _ hD] at hb
           omega
         step with alloc.vec.Vec.push_spec o _ hpush as ⟨o1, ho1⟩
         step as ⟨i3, hi3⟩
@@ -686,20 +688,20 @@ theorem member_keys_inner_spec (rp : ir.program.Program) (ra : ir.annotations.An
 
 /-- `member_keys`: a key for the first member of each label of each definition. -/
 theorem member_keys_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (hin : PlanInputs rp ra P A) :
+    (hin : BudgetInputs rp ra P A) :
     plan.room.member_keys rp ra ⦃ r => KeysOk P A r.val ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hnd : P.definitions.length < nameLimit := hrep.2.2.1.1
   have hdl : rp.definitions.val.length = P.definitions.length := hin.1.1.length_eq
   unfold plan.room.member_keys
-  step with TableSpec.member_table_spec rp (Encode.members_room hin.1 hrep) as ⟨members, ht⟩
-  step with TableSpec.member_ann_table_spec ra (Encode.ann_members_room hin.2.2.2.1 hrep.1)
+  step with TableSpec.member_table_spec rp hin.2.2.2.2.2.2.members as ⟨members, ht⟩
+  step with TableSpec.member_ann_table_spec ra hin.2.2.2.2.2.2.annotations
     as ⟨evidence, he⟩
   unfold plan.room.member_keys_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec plan.room.Key × Usize) => P.definitions.length - q.2.val)
     (inv := fun q => q.2.val ≤ P.definitions.length ∧ (∀ k ∈ q.1.val, KeyOk P A k) ∧
-      q.1.val.length ≤ q.2.val * 4294967296 ∧
+      q.1.val.length ≤ RoomUnit.memBefore P q.2.val ∧
       ∀ dd < q.2.val, ∀ l, ((P.definitions[dd]?).bind (·.member l)).isSome →
         ∃ k ∈ q.1.val, k.d.val = dd ∧ k.label.val = l)
   · rintro ⟨o, d⟩ ⟨hd, hok, hl, hall⟩
@@ -718,11 +720,9 @@ theorem member_keys_spec (rp : ir.program.Program) (ra : ir.annotations.Annotati
       have hd1 : d.val + 1 ≤ Usize.max := by have := rp.definitions.property; scalar_tac
       step as ⟨d1, hd1'⟩
       refine ⟨by omega, hok1, ?_, fun dd hdd l hs => ?_, by omega⟩
-      · unfold nameLimit at hDm
-        rw [hd1']
-        have : d.val * 4294967296 + D.members.length ≤ (d.val + 1) * 4294967296 := by
-          rw [Nat.add_mul]; omega
-        omega
+      · unfold RoomUnit.memBefore at hl1 ⊢
+        rw [hd1', TableSpec.sum_take_succ _ _ hD]
+        exact hl1
       · by_cases hdd' : dd < d.val
         · obtain ⟨k, hk, h1, h2⟩ := hall dd hdd' l hs
           exact ⟨k, hsub1 k hk, h1, h2⟩
@@ -753,7 +753,7 @@ noncomputable def layerF (Lo Ro Ar : Nat → Nat → Cnt) (R L : Nat) (d l : Nat
 /-- `layer_counts`: the count of each key of the rank `ranks[q]` and the layer `layer` in the
 environment of the tables `low`, `row` and the arguments `args[q]`, zero for every other key. -/
 theorem layer_counts_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (hin : PlanInputs rp ra P A) (r : plan.room.Round) (hp : r.program = rp)
+    (hin : BudgetInputs rp ra P A) (r : plan.room.Round) (hp : r.program = rp)
     (ha : r.annotations = ra) (hrows : r.rows.val = cl N) (hk : KeysOk P A r.keys.val)
     (q : Usize) (hq : q.val < r.ranks.val.length) (hqa : q.val < r.args.val.length)
     (layer : Usize) (low row : Slice (alloc.vec.Vec (Usize × plan.room.Cnt)))
@@ -762,7 +762,7 @@ theorem layer_counts_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
     (hzl : ZeroOff P Lo) (hzr : ZeroOff P Ro) :
     plan.room.layer_counts r q layer low row ⦃ v =>
       KeyRep r.keys.val v.val (layerF P A N Lo Ro Ar r.ranks.val[q.val].val layer.val) ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hnd : P.definitions.length < nameLimit := hrep.2.2.1.1
   obtain ⟨rp0, ra0, rows0, keys, ranks, args, fin⟩ := r
   dsimp only at hp ha hrows hk hq hqa harg ⊢

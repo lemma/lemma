@@ -105,7 +105,8 @@ theorem entryNodes_occs (P : Program) (A : Annotations) (N : Nat) (M : Memo) (I 
 
 /-- Deduplicate positive selections in each enclosing operand before charging
 the outputs of its original marked children. -/
-theorem widening_positive_outputs {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
+theorem widening_positive_outputs {c : Ctx} {A : Annotations} {L : Limits} [policy : ReadPolicy c.prog] [ReadCoverage (c.widening A L) policy]
+    {es : List Entry}
     {e : Entry} {ch : Key → Key} {rec : Place → ARec → Prop}
     (setup : Setup c A L) (total : TotalLaw c (c.prog.bound A L.rows) es) (entry : e ∈ es)
     (choice : ClassChoice (c.widening A L) ch) (rep : ∀ τ a, rec τ a → ARec.Rep (c.widening A L) τ a) :
@@ -145,7 +146,7 @@ theorem widening_positive_outputs {c : Ctx} {A : Annotations} {L : Limits} {es :
         cases τ with | mk Θ y =>
           change p.e = y at same
           subst y
-          exact sourceOutputs_marked (famW_widening setup) (env_widening setup) rfl setup.intake.2.2 hp mark site env
+          exact sourceOutputs_marked (w := w) (policy := policy) (famW_widening setup) (env_widening setup) rfl setup.intake.2.2 hp mark site env
       apply (bound.biUnion per).mono
       · rintro σ ⟨⟨Φ,y⟩,inK,hf,ex,τ,⟨k',j,op,eq,slot⟩,id,out⟩
         have atOcc : y = n.2.e := ex.trans pos.1
@@ -176,7 +177,8 @@ theorem widening_positive_outputs {c : Ctx} {A : Annotations} {L : Limits} {es :
     obtain ⟨k,j,op,form,-⟩ := src
     cases form.symm.trans sz
 
-theorem widening_paid_outputs {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
+theorem widening_paid_outputs {c : Ctx} {A : Annotations} {L : Limits} [policy : ReadPolicy c.prog] [ReadCoverage (c.widening A L) policy]
+    {es : List Entry}
     {e : Entry} {ch : Key → Key} {rec : Place → ARec → Prop}
     (setup : Setup c A L) (total : TotalLaw c (c.prog.bound A L.rows) es) (entry : e ∈ es)
     (choice : ClassChoice (c.widening A L) ch) (rep : ∀ τ a, rec τ a → ARec.Rep (c.widening A L) τ a) :
@@ -217,12 +219,14 @@ theorem widening_source_paid {c : Ctx} {A : Annotations} {L : Limits} {es : List
   obtain ⟨π,k,src,-⟩ := widening_residual_binder setup total entry run rep raw nc ns residual
   exact ⟨π,⟨k,trivial⟩,.inr (.inr (.inr src))⟩
 
-theorem widening_source_budget {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
+theorem widening_source_budget {c : Ctx} {A : Annotations} {L : Limits} [policy : ReadPolicy c.prog]
+    {es : List Entry}
     {e : Entry} {T : List Key} {records : Place → ARec → Prop}
     (setup : Setup c A L) (total : TotalLaw c (c.prog.bound A L.rows) es) (entry : e ∈ es)
     (run : QRun c A L e T) (rep : ∀ τ a, records τ a → ARec.Rep (c.widening A L) τ a) :
     let w := c.widening A L
+    letI : ReadPolicy w.ctx.prog := policy
     EntrySourceBudget .query w A L.rows (firstMet w T) e.place records Set.univ :=
-  EntrySourceBudget.of_paid (widening_source_paid setup total entry run rep)
+  EntrySourceBudget.of_paid (policy := policy) (widening_source_paid setup total entry run rep)
 
 end Lemma.Link.QueryTop

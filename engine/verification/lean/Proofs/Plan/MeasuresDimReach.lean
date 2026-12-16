@@ -27,7 +27,7 @@ theorem Covered.mono {P : Program} {l l' : List Usize} {x j : Nat} (h : Covered 
 def Nd (n : Nat) (l : List Usize) : Prop := (l.map (·.val)).Nodup ∧ ∀ x ∈ l, x.val < n
 
 theorem reach_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hp : Platform64) (hn : P.measures.length < nameLimit) (i : Usize)
+    (hp : DimRoom P.measures.length) (hn : P.measures.length < nameLimit) (i : Usize)
     (seen : alloc.vec.Vec Usize) (x : Usize) (hix : seen.val[i.val]? = some x) (j : Usize)
     (hnd : Nd P.measures.length seen.val) (hj : j.val ≤ fcount P x.val)
     (hdone : ∀ j' < j.val, Covered P seen.val x.val j') :
@@ -57,7 +57,7 @@ theorem reach_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P
       have hfm := factor_measure_spec h x k hkc'
       step with hfm as ⟨f, fs, y, hfs, hfy, hf⟩
       have hn1 : s1.val.length ≤ P.measures.length := nd_len hnd1.1 hnd1.2
-      have hmax := dim_usize_max hp
+      have hmax := hp.1
       have hxk : Covered P s1.val x.val k.val → ∀ j' < k.val + 1, Covered P s1.val x.val j' := by
         intro hk1 j' hj'
         rcases Nat.lt_or_ge j' k.val with hl | hl
@@ -148,7 +148,7 @@ def Closed (P : Program) (l : List Usize) : Prop :=
   ∀ x ∈ l, ∀ j < fcount P x.val, Covered P l x.val j
 
 theorem reach_outer {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hp : Platform64) (hn : P.measures.length < nameLimit) (seen : alloc.vec.Vec Usize)
+    (hp : DimRoom P.measures.length) (hn : P.measures.length < nameLimit) (seen : alloc.vec.Vec Usize)
     (i : Usize) (hnd : Nd P.measures.length seen.val) (hi : i.val ≤ seen.val.length)
     (hproc : ∀ x ∈ seen.val.take i.val, ∀ j < fcount P x.val, Covered P seen.val x.val j) :
     plan.measures.reachable_measures_loop0 rp seen i ⦃ ids =>
@@ -196,7 +196,7 @@ theorem reach_outer {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P
   · refine ⟨rfl, hi, List.prefix_refl _, hnd, hproc⟩
 
 theorem reachable_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hp : Platform64) (hn : P.measures.length < nameLimit) (m : Usize)
+    (hp : DimRoom P.measures.length) (hn : P.measures.length < nameLimit) (m : Usize)
     (hm : m.val < P.measures.length) :
     plan.measures.reachable_measures rp m ⦃ ids =>
       ids.val.head? = some m ∧ Nd P.measures.length ids.val ∧ Closed P ids.val ⦄ := by

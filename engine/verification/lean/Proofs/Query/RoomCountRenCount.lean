@@ -187,7 +187,7 @@ theorem mem_memoU {X : Finset Key} {Ob : Key → Finset SObj} {R : Key} (hR : R 
 
 /-- **The memo of the renamer is at most `Hren`**, when the objects renamed below a root met of `dd`
 are at most `3 regC dd` (`hOb`). -/
-theorem memoU_card_le_Hren (E : Demand.Env w A L) (hch : ClassChoice w ch)
+theorem memoU_card_le_Hren [ReadPolicy w.ctx.prog] (E : Demand.Env w A L) (hch : ClassChoice w ch)
     (hreq : ReqRowsIn r L.rows) {X : Finset Key} (hX : RootsWay w A r ch X)
     (hs : ∀ R ∈ X, Sited w R) (Ob : Key → Finset SObj)
     (hOb : ∀ R ∈ X, ∀ dd, w.ctx.evidence.site (zeroToOne R) = some dd →

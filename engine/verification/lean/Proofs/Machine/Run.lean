@@ -133,11 +133,11 @@ theorem supSum_le_ref {c : Ctx} {E es : List Entry}
   rw [← (hp.map _).sum_eq]
   exact (hsb.map _).sum_le_sum (fun _ _ => Nat.zero_le _)
 
-/-- The supplied values that an answer within the answer of reference reads add up to at most
-`2^40` when those of the answer of reference do. -/
+/-- A subanswer inherits the expanded request budget of its reference answer. -/
 theorem supSum_le_of_ref {c : Ctx} {E es : List Entry} (hA : IsAnswer c es)
-    (hsub : ∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) (hSupE : supSum c E ≤ 2 ^ 40) :
-    supSum c es ≤ 2 ^ 40 :=
+    (hsub : ∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) {cells : Nat}
+    (hSupE : supSum c E ≤ cells) :
+    supSum c es ≤ cells :=
   le_trans (supSum_le_ref hA.1 hsub) hSupE
 
 /-- The supplied values of an answer that extends another add up to theirs and those of the new
@@ -172,34 +172,65 @@ def PlaceCostBound : Prop :=
   ∀ (c : Ctx) (L : Limits), c.Representable → Setup c c.ann L → ∀ E : List Entry, IsAnswer c E →
     (∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) → PlaceCostOk c E
 
-/-- The state of the loop of `run_place`: the heap has grown by the cost of the new entries, the
-supplied values that their places read (`supSum`), and `16 + 2^29 + 2^21` for each place on the stack
-(a place is pushed once, and has an entry when it leaves). An entry costs at most
-`2^29 + 2^27 + 2^22 + 28 = 2^29 + 4 * longest + 2^22 + 32` besides its supplied value:
-`16 + 4 * longest` for the reads and the list of its rule (`CostOk`), `2^21` for the shape of the place
-when its rule is done (`ShapeCostOk`), and `16 + 2^29 + 2^21` for the need of its parent that pushed it
-(the supplied value and the shape of the parent, `PlaceCostOk`, `ShapeCostOk`). -/
-def RunInv (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
+/-- Cells per completed entry, per live dependency and for all supplied values. -/
+structure RunRates where
+  entry : Nat
+  push : Nat
+  supplied : Nat
+
+def RunRates.native : RunRates :=
+  ⟨2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28, 16 + 2 ^ 29 + 2 ^ 21, 2 ^ 40⟩
+
+open Classical in
+/-- On completion the entry absorbs the charge for its stack slot. The supplied
+value is charged separately, once per distinct finished place. -/
+structure RunRates.Valid (r : RunRates) (c : Ctx) (E : List Entry) : Prop where
+  need : ∀ e ∈ E, 16 + suppliedCost c e.place + shapeCost e.place ≤ r.push
+  done : ∀ es : List Entry, IsAnswer c es → (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) →
+    ∀ e ∈ es, r.push + 16 + 4 * max e.reads.dedup.length e.outcome.listLen +
+      shapeCost e.place ≤ r.entry
+  values : supSum c E ≤ r.supplied
+
+theorem RunRates.native_valid {c : Ctx} {E : List Entry}
+    (cost : CostOk c E) (place : PlaceCostOk c E) (shape : ShapeCostOk E)
+    (values : supSum c E ≤ 2 ^ 40) : RunRates.native.Valid c E := by
+  refine ⟨?_, ?_, values⟩
+  · intro e he
+    have := place e he
+    simp only [native]
+    omega
+  · intro es ans sub e he
+    obtain ⟨f, hf, eq⟩ := sub e he
+    have hs := shape f hf
+    rw [eq] at hs
+    have hc := cost es ans sub e he
+    unfold largest at hs
+    unfold longest at hc
+    simp only [native]
+    omega
+
+/-- The state of the loop of `run_place`. -/
+def RunInv (ctx : eval.context.Ctx) (c : Ctx) [RunLayout c] (L : Limits) (E : List Entry)
     (heap0 : eval.heap.Heap) (es0 : List Entry) (π0 : Place) (keep : Bool)
     (kept0 : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place))
     (st : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place) ×
-      eval.stacks.PlaceStack) : Prop :=
+      eval.stacks.PlaceStack) (rates : RunRates := .native) : Prop :=
   ∃ (es : List Entry) (ps : List Place) (is : List Nat), HeapExtends heap0 st.1 ∧
     st.1.cells.val.length ≤
-      heap0.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es.length - es0.length) +
-        (supSum c es - supSum c es0) + (16 + 2 ^ 29 + 2 ^ 21) * ps.length ∧
+      heap0.cells.val.length + rates.entry * (es.length - es0.length) +
+        (supSum c es - supSum c es0) + rates.push * ps.length ∧
     AnswerEnv ctx st.1 c L st.2.1 es ∧ Abs c E es0 es π0 ps is ∧
     StackInv ctx c L st.1 st.2.1 st.2.2.2 ps E.length ∧
     KeptOk ctx.program.exprs.nodes.val st.1 keep kept0 st.2.2.1 es
 
 /-- What the loop ends with, the reads kept included. -/
-def RunPostK (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
+def RunPostK (ctx : eval.context.Ctx) (c : Ctx) [RunLayout c] (L : Limits) (E : List Entry)
     (heap0 : eval.heap.Heap) (es0 : List Entry) (π0 : Place) (keep : Bool)
     (kept0 : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place))
-    (r : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)) :
-    Prop :=
+    (r : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place))
+    (rates : RunRates := .native) : Prop :=
   ∃ es, HeapExtends heap0 r.1 ∧
-    r.1.cells.val.length ≤ heap0.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es.length - es0.length) +
+    r.1.cells.val.length ≤ heap0.cells.val.length + rates.entry * (es.length - es0.length) +
       (supSum c es - supSum c es0) ∧
     AnswerEnv ctx r.1 c L r.2.1 es ∧ RunDone c E es0 es π0 ∧
     KeptOk ctx.program.exprs.nodes.val r.1 keep kept0 r.2.2 es
@@ -207,9 +238,9 @@ def RunPostK (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
 /-- What the loop ends with. -/
 def RunPost (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
     (heap0 : eval.heap.Heap) (es0 : List Entry) (π0 : Place)
-    (r : eval.heap.Heap × eval.outcome.Memo) : Prop :=
+    (r : eval.heap.Heap × eval.outcome.Memo) (rates : RunRates := .native) : Prop :=
   ∃ es, HeapExtends heap0 r.1 ∧
-    r.1.cells.val.length ≤ heap0.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es.length - es0.length) +
+    r.1.cells.val.length ≤ heap0.cells.val.length + rates.entry * (es.length - es0.length) +
       (supSum c es - supSum c es0) ∧
     AnswerEnv ctx r.1 c L r.2 es ∧ RunDone c E es0 es π0
 

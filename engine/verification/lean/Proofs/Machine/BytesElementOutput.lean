@@ -23,7 +23,8 @@ def ElementOutput (ctx : eval.context.Ctx) (h : eval.heap.Heap) (p : eval.outcom
   | .Sort desc => ∃ sorted id, OrderedThunks h desc ts.deref vs.deref sorted ∧
       DraftCall h (.List sorted.deref) id hv ∧ o = .Val id
   | .Sum ty => sum_out ctx h p.frame ty vs.deref = ok (some o,hv) ∧
-      ∃ z h1, ZeroPath h ty z h1 ∧ FoldCopies ctx h1 p.frame .Add z vs.deref o hv ∧
+      ∃ z h1, ZeroPath h ty z h1 ∧ (∃ T xs, ElemRep ty T ∧ Lists.FoldSide .add T xs) ∧
+        FoldCopies ctx h1 p.frame .Add z vs.deref o hv ∧
         FoldExit ctx h1 p.frame .Add z vs.deref o hv
   | .Product => product_out ctx h p.frame vs.deref = ok (some o,hv) ∧
       ((vs.val.length = 0 ∧ RaisePath ctx h p.frame .ListNotEmpty o hv) ∨
@@ -56,20 +57,20 @@ theorem elementOutput {ctx h p kind ts vs o hv rs reads c Φ xs}
     · simp [uncurry] at call
     cases Result.ok_injective call
     obtain ⟨T,rep,side⟩ := types
-    have hist := spec_at (Lists.lb_sum_out_history (Lists.lb_purePre env) (Lists.lb_room36 env)
-      p.frame Φ ty T vs.deref xs (Lists.lb_h45 env) side frame rep values) sum
+    have hist := spec_at (Lists.lb_sum_out_history (Lists.lb_purePre env) (Lists.fold_room env)
+      p.frame Φ ty T vs.deref xs side (Lists.fold_dimensions side) frame rep values) sum
     obtain ⟨z,heap,zero,wf,small,trace⟩ := hist.1 _ rfl
     have copies := foldCopies wf small trace
-    obtain ⟨ext,finish⟩ := foldExit wf hist.2.1.2.1 bytes copies
-    exact ⟨rfl,sum,z,heap,zeroPath (storePrefix ext bytes) zero,copies,finish⟩
+    obtain ⟨ext,finish⟩ := foldExit wf hist.2.1.2.1 bytes copies trace
+    exact ⟨rfl,sum,z,heap,zeroPath (storePrefix ext bytes) zero,⟨T,xs,rep,side⟩,copies,finish⟩
   | Product =>
     obtain ⟨⟨out,h1⟩,prod,call⟩ := (bind_eq_ok ..).mp call
     obtain _ | y := out
     · simp [uncurry] at call
     cases Result.ok_injective call
     obtain ⟨T,side⟩ := types
-    have hist := spec_at (Lists.lb_product_out_history (Lists.lb_purePre env) (Lists.lb_room36 env)
-      p.frame Φ vs.deref xs (Lists.lb_h45 env) T side frame values) prod
+    have hist := spec_at (Lists.lb_product_out_history (Lists.lb_purePre env) (Lists.fold_room env)
+      p.frame Φ vs.deref xs T side (Lists.fold_dimensions side) frame values) prod
     refine ⟨rfl,prod,?_⟩
     rcases hist.1 with ⟨empty,x,eq,raise⟩ | ⟨i,rest,first,tail,trace⟩
     · cases eq
@@ -77,6 +78,6 @@ theorem elementOutput {ctx h p kind ts vs o hv rs reads c Φ xs}
         (Replay.wf_room hist.2.1.2.1) (by intro t eq; cases eq) raise⟩
     have copies := foldCopies env.2.2.1 env.2.2.2.2.2.1 trace
     exact .inr ⟨i,rest,first,by simpa using tail,copies,
-      (foldExit env.2.2.1 hist.2.1.2.1 bytes copies).2⟩
+      (foldExit env.2.2.1 hist.2.1.2.1 bytes copies trace).2⟩
 
 end Lemma.Machine.GlobalBytes

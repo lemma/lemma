@@ -11,7 +11,7 @@ open Classical Lemma.Ir Lemma.Ir.Room Lemma.Ir.Demand Lemma.Ir.FrameHold Lemma.I
   Lemma.Ir.QueryDepthW.Rank Lemma.Ir.QueryDepthW.Family Lemma.Link.RoomCount
   Lemma.Link.RoomCount.CntS Lemma.Link.QueryWorld
 
-theorem memRF_le_memMax {P : Program} {d l : Nat} {D : Definition} {m : MemberDecl}
+theorem memRF_le_memMax {P : Program} [ReadPolicy P] {d l : Nat} {D : Definition} {m : MemberDecl}
     (defn : P.definitions[d]? = some D) (mem : D.member l = some m) (A : Annotations) (N : Nat) :
     memRF P A N d l ≤ memMax P A N := by
   obtain ⟨hm,rfl⟩ := member_mem_label mem
@@ -21,7 +21,8 @@ theorem memRF_le_memMax {P : Program} {d l : Nat} {D : Definition} {m : MemberDe
 
 /-- Count distinct key places across all element choices in this frame, then all
 semantic outputs of each declared member. No single record or table is fixed. -/
-theorem key_outputs_of_kids {w : World} {A : Annotations} {L : Limits} {o : Occ} {Φ : Frame}
+theorem key_outputs_of_kids {w : World} [policy : ReadPolicy w.ctx.prog] [ReadCoverage w policy]
+    {A : Annotations} {L : Limits} {o : Occ} {Φ : Frame}
     {safe : Place → Prop} (F : FamWorld w A L) (E : Demand.Env w A L) (rows : w.rowLimit = L.rows)
     (req : ReqRowsIn w.ctx.req L.rows)
     (frames : ∀ τ, safe τ → GoodP w A τ ∧ HoldF (LegitA w A) τ.frame)
@@ -44,7 +45,8 @@ theorem key_outputs_of_kids {w : World} {A : Annotations} {L : Limits} {o : Occ}
     rintro σ ⟨τ,⟨l,t,j,ps,form,-⟩,-⟩
     exact key ⟨l,form⟩
 
-theorem key_site_outputs {c : Ctx} {A : Annotations} {L : Limits} {o : Occ} {Φ : Frame}
+theorem key_site_outputs {c : Ctx} {A : Annotations} {L : Limits} [policy : ReadPolicy c.prog] [ReadCoverage (c.widening A L) policy]
+    {o : Occ} {Φ : Frame}
     {safe : Place → Prop} (setup : Setup c A L) (pos : PosOK (c.widening A L) A o Φ)
     (good : GoodF (c.widening A L) A Φ) (legit : HoldF (LegitA (c.widening A L) A) Φ)
     (frames : ∀ τ, safe τ → GoodP (c.widening A L) A τ ∧ HoldF (LegitA (c.widening A L) A) τ.frame) :
@@ -52,11 +54,12 @@ theorem key_site_outputs {c : Ctx} {A : Annotations} {L : Limits} {o : Occ} {Φ 
       (keyWeight c.prog A L.rows o) := by
   obtain ⟨d,Γ,ns,os,occ,ty,wide,-⟩ := pos
   have site : Site (c.widening A L) A Φ os o.e o.a := ⟨⟨Γ,ns,d ▸ occ,ty⟩,good,legit⟩
-  exact key_outputs_of_kids (famW_widening setup) (env_widening setup) rfl setup.intake.2.2 frames
+  exact key_outputs_of_kids (w := c.widening A L) (o := o) (Φ := Φ) (policy := policy) (famW_widening setup) (env_widening setup) rfl setup.intake.2.2 frames
     (fun ng => routeKids (famW_widening setup) L.rows (hN_of_reqRowsIn setup.intake.2.2)
       site ng (wide _) (conc := false) (fun h => by cases h))
 
-theorem widening_key_outputs {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
+theorem widening_key_outputs {c : Ctx} {A : Annotations} {L : Limits} [policy : ReadPolicy c.prog] [ReadCoverage (c.widening A L) policy]
+    {es : List Entry}
     {e : Entry} {ch : Key → Key} {rec : Place → ARec → Prop}
     (setup : Setup c A L) (total : TotalLaw c (c.prog.bound A L.rows) es) (entry : e ∈ es)
     (choice : ClassChoice (c.widening A L) ch) (rep : ∀ τ a, rec τ a → ARec.Rep (c.widening A L) τ a) :

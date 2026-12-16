@@ -349,7 +349,6 @@ theorem keyed_rows_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hrows : RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) rows.val rl)
     (hlay : KeyedLayout heap 0 rows.val (vs.val.map (·.val)))
-    (hsq : rows.val.length * rows.val.length ≤ Usize.max)
     (hl30 : rows.val.length ≤ 2 ^ 30) (hvl : vs.val.length ≤ 2 ^ 51)
     (hparts : (rl.flatMap (·.2)).length ≤ Usize.max) (hp51 : (rl.flatMap (·.2)).length ≤ 2 ^ 51)
     (hroom : heap.cells.val.length + Kd2Growth c Φ index rl + 1 < Usize.max)
@@ -367,7 +366,7 @@ theorem keyed_rows_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
   step with kd_empty_parts_spec heap (alloc.vec.Vec.deref rows) vs rl hrows' (by simpa using hparts)
     as ⟨empties, hE⟩
   step with kd_conflict_rows_spec heap (alloc.vec.Vec.deref rows) vs rl hrows'
-    (by simpa [hd1] using hsq) hlast as ⟨conflicting, hconf⟩
+    (by rw [hd1]; have : 2 ^ 30 + 1 ≤ Usize.max := (by scalar_tac); omega) hlast as ⟨conflicting, hconf⟩
   have hkeys : conflictKeys rl = (conflicting.val.map (·.val)).map (kdKeyOf rl) := by
     rw [hconf, kd_conflictKeys_eq]
   have hclt : ∀ i ∈ conflicting.val, i.val < rows.val.length := by
@@ -488,7 +487,7 @@ theorem keyed_rows_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
 /-- **`keyed_out` adds no cell relative to the objects of its outcome `keyedOut`.** -/
 theorem keyed_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (c : Ctx) (frame : Usize) (Φ : Frame) (index : Bool) (vs : Slice Usize) (xs : List Value)
-    (hpe : PureEnvR ctx heap c) (hbig : 2 ^ 60 ≤ Usize.max)
+    (hpe : PureEnvR ctx heap c)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) (hx51 : xs.length ≤ 2 ^ 51)
     (hrl : ∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ 2 ^ 30)
@@ -527,11 +526,6 @@ theorem keyed_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
       have hroom' : heap.cells.val.length + Kd2Growth c Φ index rl + 1 < Usize.max := by
         unfold Kd2OutGrowth at hroom; rw [hpr] at hroom; exact hroom
       exact keyed_rows_grow ctx heap c frame Φ index rows vs rl hpe hΦ ho.1 ho.2
-        (by
-          rw [hrlen]
-          have h1 : rl.length * rl.length ≤ 2 ^ 30 * 2 ^ 30 := Nat.mul_le_mul hrl30 hrl30
-          have h2 : (2 : ℕ) ^ 30 * 2 ^ 30 = 2 ^ 60 := by norm_num
-          omega)
         (by rw [hrlen]; exact hrl30) (by omega) (by omega) (le_trans hfl hx51) hroom' (hcap rl hpr)
         (hlast rl hpr) (fun o' h' => hS o' (by rw [kd_keyedOut_eq, hpr]; exact h'))
 
@@ -797,9 +791,7 @@ theorem keyed_tail_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   intro rr hz
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hpe := kk_pureEnv hE
-  have hroomH : HeapRoom heap := hE.2.2.2.2.2.2.2.1
-  have hbig := usize_max_big' (heap := heap) hroomH
-  unfold HeapRoom at hroomH
+  have hroomH := (listRoom_of_env hE).slack
   have hcl : (rowIds items.val).toFinset.card ≤ 2 ^ 30 := by
     have := rowIds_card_le_length items.val
     have := hitems.length_eq
@@ -848,7 +840,7 @@ theorem keyed_tail_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     dsimp only at hz
     obtain ⟨⟨out, heap2⟩, hr, hgo⟩ := spec_imp_exists
       (keyed_out_grow ctx heap1 c frame Φ index (alloc.vec.Vec.deref vs) xs hpe1
-        (by omega) hΦ1 hvr hx51 hrl hcap (by omega) hlast (S := S)
+        hΦ1 hvr hx51 hrl hcap (by unfold longest at hgr; omega) hlast (S := S)
         (fun o ho => hO o (by rw [hval]; exact ho)))
     rw [hr] at hz
     cases out with
@@ -969,7 +961,7 @@ theorem keyed_tail_grow_at {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
     (hts : x.asList? = some ts) (hn : n.val = ts.length) (hn30 : n.val ≤ 2 ^ 30)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p p0)
-    (hOk : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os → TailOk c Φ index os)
+    (hOk : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os → ScanRoom c Φ index rs os)
     (hge : ¬ i1 < n) (PP : List Place) (OS : List Outcome)
     (hscan : listScan c (Memo.ofEntries es) ts = .done PP OS) {S : List SObj}
     (hSr : ∀ rl, x = .keyed rl → ∀ r ∈ rl, SObj.val (.inst r.1) ∈ S)
@@ -979,25 +971,24 @@ theorem keyed_tail_grow_at {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       match rr with
       | .done z => Grow ctx.program.exprs.nodes.val S 0 heap z.2
       | .cont _ => False := by
-  have hmax := usize_max_big' (heap := heap) (hE.2.2.2.2.2.2.2.1)
+  have limits := (hOk PP OS hscan).1
   obtain ⟨-, hwf, -⟩ := stepEnv_parts hE
   obtain ⟨reads0, hone, hreads0⟩ := spec_imp_exists (one_read_spec p)
   have hrd0 : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) reads0.val [p0] := by
     rw [show reads0.val = [p] from hreads0]; exact .cons hp .nil
-  have hinner := keyed_read_loop hE v n x ts hx hts hn hn30 n.val 0#usize reads0
+  have hinner := keyed_read_loop hE v n x ts hx hts hn n.val 0#usize reads0
     (alloc.vec.Vec.new eval.steps_lists.Item) [p0] [] PP OS (by simp) (by simp) hrd0
-    (by simp [alloc.vec.Vec.new]) (by simp) (by simp [hreads0]) (by simp)
+    (by simp [alloc.vec.Vec.new]) (by simp) (by simpa [hreads0] using limits.1)
     (by simp [alloc.vec.Vec.new]) (by simpa using hscan)
-  obtain ⟨⟨heap1, reads, items⟩, hrl, hh1, iss, hreads, hitems, hil, hflat, hci, hfrom⟩ :=
+  obtain ⟨⟨heap1, reads, items⟩, hrl, hh1, iss, hreads, hitems, hil, hflat, hfrom⟩ :=
     spec_imp_exists hinner
   dsimp only at hh1 hreads hitems hfrom
   subst heap1
   simp only [List.flatten_nil, List.nil_append] at hflat
   have hil30 : iss.length ≤ 2 ^ 30 := by omega
   have hcapI : iss.flatten.length < Usize.max := by
-    have : n.val * (2 ^ 32 + 1) ≤ 2 ^ 30 * (2 ^ 32 + 1) := Nat.mul_le_mul (by omega) le_rfl
-    omega
-  have hok : TailOk c Φ index iss.flatten := by rw [hflat]; exact hOk PP OS hscan
+    rw [hflat]; exact limits.2
+  have hok : TailOk c Φ index iss.flatten := by rw [hflat]; exact (hOk PP OS hscan).2
   refine keyed_tail_grow hE frame v n i1 Φ index p hΦ reads0 reads items iss hge hone hrl hitems
     hil30 hcapI hok ?_ ?_
   · intro ii outs hmem jj hI
@@ -1022,7 +1013,7 @@ theorem keyed_loop_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
     (hts : x.asList? = some ts) (hn : n.val = ts.length) (hn30 : n.val ≤ 2 ^ 30)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p p0)
-    (hOk : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os → TailOk c Φ index os)
+    (hOk : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os → ScanRoom c Φ index rs os)
     {S : List SObj}
     (hSf : ∀ t ∈ ts, ∀ j, GrowObjs.forcedInst (Memo.ofEntries es) t = some j →
       ∀ f ∈ GrowObjs.keyFrames c j, SObj.frame f ∈ S)
@@ -1164,9 +1155,11 @@ theorem stepGrow_keyed : StepRefinesGrow.keyed := by
             finish c Φ index [⟨Φ, le⟩] [] (listScan c (Memo.ofEntries es) ts) := by
           unfold ruleScan; rw [hm]; simp [hts]
         have hOk : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os →
-            TailOk c Φ index os := by
+            ScanRoom c Φ index rs os := by
           intro rs os hscan
-          exact tailOk_of hE (by omega) ((listScan_done_iff c _ ts rs os).mp hscan)
+          exact tailOk_of hE (by omega)
+            (hEx.keyedRaw le (by cases index <;> simp [keyedExpr]) x ts hm hts)
+            ((listScan_done_iff c _ ts rs os).mp hscan)
             (fun xs hxs => keyedRoom_proof ctx heap c L memo es place Φ le index x ts rs os xs hE
               hpl hEx hm hts hscan hxs)
             (fun xs hxs => hEx.keyedRangeLast le (by cases index <;> simp [keyedExpr]) x ts rs os

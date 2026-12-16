@@ -47,7 +47,7 @@ theorem gvSealed_proof : GvSealed := by
   exact Encode.sealed_agree ctx heap h.2.1.2.2.1 q label k (gvCtxAgree h) hp
 
 /-- The label of a member of the program is a name. -/
-theorem gvOwner_name {c : Ctx} (hP : c.prog.Representable) {d : Nat} {l : Nat} {D : Definition}
+theorem gvOwner_name {c : Ctx} (hP : c.prog.Encodable) {d : Nat} {l : Nat} {D : Definition}
     (hD : c.prog.definitions[d]? = some D) {r : Option Nat × Expr × Ann}
     (hr : r ∈ D.rootsOf c.ann d) (hl : r.1 = some l) : l < nameLimit := by
   have hDm : D ∈ c.prog.definitions := List.mem_of_getElem? hD
@@ -55,7 +55,7 @@ theorem gvOwner_name {c : Ctx} (hP : c.prog.Representable) {d : Nat} {l : Nat} {
   rcases hr with ⟨m, hm, rfl⟩ | ⟨t, _, row, _, rfl⟩
   · simp only [Option.some.injEq] at hl
     subst hl
-    exact (hP.2.1.2.2.1 D hDm).1 m hm |>.1
+    exact (hP.1.2.2.1 D hDm).1 m hm |>.1
   · simp at hl
 
 theorem gvApplication_proof : GvApplication := by
@@ -73,7 +73,7 @@ theorem gvApplication_proof : GvApplication := by
     obtain ⟨o, e⟩ := p
     obtain ⟨l, x, hx, hev, hl⟩ := hs o e rfl
     refine ⟨l, x, ?_, hx, hev⟩
-    have hP : c.prog.Representable := h.2.2.1.1
+    have hP : c.prog.Encodable := h.2.2.1.1
     cases o with
     | none => simp only [Option.map_none] at hl; subst hl; trivial
     | some u =>

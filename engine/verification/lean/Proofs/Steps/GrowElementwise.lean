@@ -264,7 +264,7 @@ theorem ewTailGrow_filter {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     omega
   have hl1 : heap.cells.val.length + 2 ≤ Usize.max := by
     have := hP.2.2.2.2.1
-    unfold HeapRoom at this
+    have := this.slack
     omega
   step with value_list_grow heap kept (keep ts' xs) hP.2.2.1 hl1 hl30 hkr
     (hS _ (by simp [optObjs, outObjs])) as ⟨i, heap3, hg, hv, hgr⟩
@@ -291,7 +291,7 @@ theorem ewTailGrow_sort {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     omega
   have hl1 : heap.cells.val.length + 2 ≤ Usize.max := by
     have := hP.2.2.2.2.1
-    unfold HeapRoom at this
+    have := this.slack
     omega
   step with value_list_grow heap sorted (sortThunks desc ts' xs) hP.2.2.1 hl1 hl30 hkr
     (hS _ (by simp [optObjs, outObjs])) as ⟨i, heap3, hg, hv, hgr⟩

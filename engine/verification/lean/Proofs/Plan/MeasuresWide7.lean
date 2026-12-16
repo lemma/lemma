@@ -29,9 +29,9 @@ theorem axpy_body_eq (d : Slice (Usize × plan.measures.Wide)) (k : plan.measure
     axpy_tail axpy_stage1 axpy_stage2
   rfl
 
-theorem axpy_core_spec (hp : Lemma.Ir.Platform64) (d e : Slice (Usize × plan.measures.Wide))
+theorem axpy_core_spec (d e : Slice (Usize × plan.measures.Wide))
     (k : plan.measures.Wide) (out : alloc.vec.Vec (Usize × plan.measures.Wide)) (i j : Usize)
-    (n Bd Be K : Nat) (hn : n ≤ 2 ^ 32) (hd : WDimOk n Bd d.val) (he : WDimOk n Be e.val)
+    (n Bd Be K : Nat) (hn : 2 * n < Usize.max) (hd : WDimOk n Bd d.val) (he : WDimOk n Be e.val)
     (hk : Natural.Wf k.magnitude) (hK : (wint k).natAbs ≤ K) (hsd : Small Bd) (hsk : Small K)
     (hse : Small Be) (hs : Small (Bd + K * Be))
     (inv : AxInv n (Bd + K * Be) d.val e.val k out.val i.val j.val)
@@ -41,7 +41,6 @@ theorem axpy_core_spec (hp : Lemma.Ir.Platform64) (d e : Slice (Usize × plan.me
       (d.val.length - i'.val) + (e.val.length - j'.val) <
         (d.val.length - i.val) + (e.val.length - j.val) ⦄ := by
   unfold axpy_core
-  have hm := usize_max_64 hp
   have hsrd : Srt d.val := hd.1
   have hsre : Srt e.val := he.1
   have hld := hsrd.length_le (fun p hp => (hd.2 p hp).1)
@@ -60,14 +59,14 @@ theorem axpy_core_spec (hp : Lemma.Ir.Platform64) (d e : Slice (Usize × plan.me
   step with axpy_pick_m_spec d e i j fd hne hfd as ⟨mk, hmk, hfdi, hfdj⟩
   have hfdi' : fd = true → i.val < d.val.length := fun h => kk_le_pos hne (hfd.mp h)
   have hfej : fe = true → j.val < e.val.length := fun h => kk_le_pos (Or.symm hne) (hfe.mp h)
-  step with axpy_tail_spec hp d e k out i j fd fe mk Bd Be K hk hK hsd hsk hse hs hfdi' hfej hd' he'
+  step with axpy_tail_spec d e k out i j fd fe mk Bd Be K hk hK hsd hsk hse hs hfdi' hfej hd' he'
     hout as ⟨r0, out', s, i', j', hr, h1, h2, h3, h4, h5, h6⟩
   subst hr
   obtain ⟨hinv', hmeas⟩ := axInv_step hsrd hsre hd he inv hfd hfe hmk hfdi' hfej h1 h2 h3 h4 h5 h6
   exact ⟨out', i', j', rfl, hinv', hmeas⟩
 
-theorem axpy_loop_spec (hp : Lemma.Ir.Platform64) (d e : Slice (Usize × plan.measures.Wide))
-    (k : plan.measures.Wide) (n Bd Be K : Nat) (hn : n ≤ 2 ^ 32) (hd : WDimOk n Bd d.val)
+theorem axpy_loop_spec (d e : Slice (Usize × plan.measures.Wide))
+    (k : plan.measures.Wide) (n Bd Be K : Nat) (hn : 2 * n < Usize.max) (hd : WDimOk n Bd d.val)
     (he : WDimOk n Be e.val) (hk : Natural.Wf k.magnitude) (hK : (wint k).natAbs ≤ K)
     (hsd : Small Bd) (hsk : Small K) (hse : Small Be) (hs : Small (Bd + K * Be)) :
     plan.measures.wide_dim_axpy_loop d k e (alloc.vec.Vec.new (Usize × plan.measures.Wide))
@@ -84,14 +83,14 @@ theorem axpy_loop_spec (hp : Lemma.Ir.Platform64) (d e : Slice (Usize × plan.me
     by_cases hi : i < Slice.len d
     · simp only [hi, ite_true]
       have hne : i.val < d.val.length ∨ j.val < e.val.length := Or.inl (by scalar_tac)
-      refine spec_mono (axpy_core_spec hp d e k out i j n Bd Be K hn hd he hk hK hsd hsk hse hs
+      refine spec_mono (axpy_core_spec d e k out i j n Bd Be K hn hd he hk hK hsd hsk hse hs
         hinv hne) fun r ⟨o, i', j', hr, h1, h2⟩ => ?_
       subst hr
       exact ⟨h1, h2⟩
     · by_cases hj : j < Slice.len e
       · simp only [hi, hj, ite_true, ite_false]
         have hne : i.val < d.val.length ∨ j.val < e.val.length := Or.inr (by scalar_tac)
-        refine spec_mono (axpy_core_spec hp d e k out i j n Bd Be K hn hd he hk hK hsd hsk hse hs
+        refine spec_mono (axpy_core_spec d e k out i j n Bd Be K hn hd he hk hK hsd hsk hse hs
           hinv hne) fun r ⟨o, i', j', hr, h1, h2⟩ => ?_
         subst hr
         exact ⟨h1, h2⟩
@@ -105,12 +104,12 @@ theorem axpy_loop_spec (hp : Lemma.Ir.Platform64) (d e : Slice (Usize × plan.me
   · refine ⟨by simp, by simp, by simp, ⟨by simp, by simp⟩, by simp, fun m => by simp [wval_nil]⟩
 
 theorem wide_dim_axpy_proof (d e : Slice (Usize × plan.measures.Wide)) (k : plan.measures.Wide)
-    (hp : Lemma.Ir.Platform64) (n Bd Be K : Nat) (hn : n ≤ 2 ^ 32) (hd : WDimOk n Bd d.val)
+    (n Bd Be K : Nat) (hn : 2 * n < Usize.max) (hd : WDimOk n Bd d.val)
     (he : WDimOk n Be e.val) (hk : Natural.Wf k.magnitude) (hK : (wint k).natAbs ≤ K)
     (hsd : Small Bd) (hsk : Small K) (hse : Small Be) (hs : Small (Bd + K * Be)) :
     plan.measures.wide_dim_axpy d k e ⦃ out =>
       WDimOk n (Bd + K * Be) out.val ∧ ∀ m, wval out.val m = wval d.val m + wint k * wval e.val m ⦄ := by
   unfold plan.measures.wide_dim_axpy
-  exact axpy_loop_spec hp d e k n Bd Be K hn hd he hk hK hsd hsk hse hs
+  exact axpy_loop_spec d e k n Bd Be K hn hd he hk hK hsd hsk hse hs
 
 end Lemma.Link.Meas

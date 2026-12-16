@@ -83,12 +83,12 @@ theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     (hHas : c.prog.HasExpr (.violate gl xs ty)) :
     S1Body ctx heap c memo es place ⟨Φ, .violate gl xs ty⟩ := by
   have hxs : xs.length ≤ 2 ^ 28 := by
-    simpa [Expr.parts] using henv.2.2.1.1.2.2.1.2.2.2.2.2.2.2.1 _ hHas
+    simpa [Expr.parts] using henv.2.2.1.1.2.1.2.2.2.2.2.2.2.1 _ hHas
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
   have hp : ProgramRep ctx.program c.prog := henv.1.1
   have hT : TablesRep ctx.program ctx.annotations ctx.tables := henv.2.1.2.2.2.2
   have hroom : heap.cells.val.length + 4 ≤ Usize.max := by
-    have := henv.2.2.2.2.2.2.2.1; unfold HeapRoom at this; omega
+    have := henv.2.2.2.2.2.2.2.1; have := this.slack; omega
   cases hex with
   | @violate _ g v t _ _ _ hn hg he ht =>
     obtain ⟨reads, hreads, hrl⟩ := s1_spec_exists (s1_places_of place.frame (alloc.vec.Vec.deref v))

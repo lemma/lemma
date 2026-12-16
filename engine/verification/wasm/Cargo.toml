@@ -1,0 +1,22 @@
+[package]
+name = "lemma-wasm-smoke"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "compile-smoke"
+path = "src/main.rs"
+required-features = ["compiler"]
+
+[features]
+compiler = ["lemma-engine/compiler"]
+
+[dependencies]
+lemma-engine = { path = "../..", default-features = false, features = ["runtime"] }
+
+[lints]
+workspace = true

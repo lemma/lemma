@@ -81,10 +81,12 @@ def ElementRawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outco
   (∀ q k, s = .Need q k → ElementNeed h m p l e q k hv) ∧
   ∀ rs o, s = .Done rs o → ElementDone ctx h m p l e kind rs o hv
 
-theorem readTail (word : Usize.max = 2^64-1) {a head ps rs} (one : SingleRead a head) (le : ps.val.length ≤ 2^30)
+theorem readTail {a head ps rs} (one : SingleRead a head) (le : ps.val.length ≤ 2^30)
     (call : step_elementwise_loop ps head 0#usize = ok rs) :
     CountedPushPath (readTailBody ps) ps.val.length placeBytes head rs ∧ rs.val = a :: ps.val := by
   have cap : head.val.length + ps.val.length ≤ 2^32 := by rw [one.2.1,List.length_singleton]; omega
+  have space : 2^30 + 1 ≤ Usize.max := by scalar_tac
+  have width : head.val.length + ps.val.length ≤ Usize.max := by rw [one.2.1,List.length_singleton]; omega
   refine ⟨pushPathWide cap (by decide) call ?_,?_⟩
   · intro u i r body
     dsimp only [readTailBody,step_elementwise_loop.body] at body
@@ -96,11 +98,11 @@ theorem readTail (word : Usize.max = 2^64-1) {a head ps rs} (one : SingleRead a 
       exact ⟨by scalar_tac,by simpa using (usize_add_eq_ok.mp inc).2,_,push⟩
     cases Result.ok_injective body
     exact ⟨by scalar_tac,rfl⟩
-  · have eq := spec_at (Lists.lb_ew_loop_spec ps head (by omega)) call
+  · have eq := spec_at (Lists.lb_ew_loop_spec ps head width) call
     simpa [one.2.1] using eq
 
 set_option maxHeartbeats 600000 in
-theorem elementRawWork {ctx h m p l e kind s hv} (word : Usize.max = 2^64-1)
+theorem elementRawWork {ctx h m p l e kind s hv} (spare : hv.cells.val.length < Usize.max)
     (limit : h.cells.val.length ≤ visitCells) (ready : ElementInput ctx h m p l e kind)
     (bytes : HeapBytes hv)
     (call : step_elementwise ctx h m p ⟨l,e⟩ kind 0#usize = ok (s,hv)) :
@@ -109,7 +111,7 @@ theorem elementRawWork {ctx h m p l e kind s hv} (word : Usize.max = 2^64-1)
   obtain ⟨memo,wf,we⟩ := Lists.lb_stepEnv_parts env
   have room := Lists.listRoom_of_env env
   have pure := Lists.lb_pureEnv_self env
-  refine ⟨fun _ _ eq => elementNeed wf room.2 word bytes (eq ▸ call),?_⟩
+  refine ⟨fun _ _ eq => elementNeed wf room.2 spare bytes (eq ▸ call),?_⟩
   rintro rs o rfl
   unfold step_elementwise at call
   obtain ⟨⟨lr,h1⟩,read,call⟩ := (bind_eq_ok ..).mp call
@@ -150,7 +152,7 @@ theorem elementRawWork {ctx h m p l e kind s hv} (word : Usize.max = 2^64-1)
         right val list count.le cap (fun j hj _ => all j hj (Nat.zero_le _))) build
     subst h3
     have initial := visitBytes wf room.2 (by omega)
-    have scanned := missingScan wf word initial scan
+    have scanned := missingScan wf (Replay.wf_room wf) initial scan
     have written := elementReadWrites wf initial build
     rw [count,List.take_length] at thunks
     rw [count,List.take_of_length_le (by rw [Lists.lb_elementPlaces_length])] at places gets
@@ -167,9 +169,9 @@ theorem elementRawWork {ctx h m p l e kind s hv} (word : Usize.max = 2^64-1)
     obtain ⟨⟨result,heap⟩,test,call⟩ := (bind_eq_ok ..).mp call
     simp only [Std.uncurry_apply_pair] at call
     have first := singleRead one
-    obtain ⟨paid,eq⟩ := readTail word first (by omega) tail
-    have sources := strictSources word test (fun _ _ =>
-      ⟨_,h,heapExtends_refl _,wf,limit.trans (by decide),.inr ⟨wf,room.2,limit⟩⟩)
+    obtain ⟨paid,eq⟩ := readTail first (by omega) tail
+    have sources := strictSources test (fun _ _ =>
+      ⟨_,h,heapExtends_refl _,wf,limit.trans (by decide),.inr ⟨wf,room.2,limit,by have := room.slack; omega⟩⟩)
     cases result with
     | Violation u =>
       cases Result.ok_injective call

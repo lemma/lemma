@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q18Down
 
 /-! `plan::room` (`query_room`), the walk of `walk_root`: the pop of an item after its last child.
@@ -83,7 +84,7 @@ theorem pushesL_bodyOp {e : Expr} {a : Ann} (h : pushesL e a = true) : e.bodyOp?
   rw [hb]; rfl
 
 /-- The premises of `kids_loop2_spec` after the walk of every child. -/
-theorem mid_loop_hyps (anc : List Expr) (o : Occ) (X : FoldsN) (s0 : WS)
+theorem mid_loop_hyps [policy : ReadPolicy P] (anc : List Expr) (o : Occ) (X : FoldsN) (s0 : WS)
     (pre : List plan.room.Visit) (V : plan.room.Visit) (s : WS)
     (hM : MidI rp ra P A N reg n M e1 mm E0 anc o X s0 pre V V.count.val s) (V' : plan.room.Visit)
     (hVv : V'.vals.val = s0.vals_w.val.length) (hcount : V'.count = V.count) :
@@ -115,13 +116,13 @@ theorem cnt_resize_spec (v : alloc.vec.Vec plan.room.Cnt) (k : Usize) :
       r.val = v.val.resize k.val zeroC ⦄ :=
   alloc.vec.Vec.resize_spec plan.room.Cnt.Insts.CoreCloneClone v k zeroC (cnt_clone zeroC)
 
-theorem foldsRep_root {out : plan.room.Folds} {n : Nat} {X : FoldsN} (h : FoldsRep out n X)
-    (r : U128) : FoldsRep { out with root := r } n X :=
+theorem foldsRep_root {out : plan.room.Folds} {n : Nat} {X : FoldsN} (h : FoldsRep P out n X)
+    (r : U128) : FoldsRep P { out with root := r } n X :=
   ⟨h.vmax, h.eimax, h.elmax, h.famax, h.lmax, h.partsmax, h.binmax, h.rdmax, h.rrmax, h.cells, h.rr, h.mat,
     h.places, h.rrfa, h.args, h.len, h.ok, h.cellsRuns⟩
 
 /-- The state after the pop. -/
-theorem pop_ok (anc : List Expr) (o : Occ) (X : FoldsN) (s0 : WS)
+theorem pop_ok [policy : ReadPolicy P] (anc : List Expr) (o : Occ) (X : FoldsN) (s0 : WS)
     (pre : List plan.room.Visit) (V : plan.room.Visit) (s : WS)
     (hM : MidI rp ra P A N reg n M e1 mm E0 anc o X s0 pre V V.count.val s) (V' : plan.room.Visit)
     (hst : s.stack.val.take s.top.val = pre ++ [V']) (hVk : V'.kids = V.kids)
@@ -132,7 +133,7 @@ theorem pop_ok (anc : List Expr) (o : Occ) (X : FoldsN) (s0 : WS)
     (hvw : CntRep vw (cnt P A N o.W o.e o.a)) (hvc : CntRep vc (cntB P A N true o.C o.e o.a))
     (rr_fa : U128) (hrr : rr_fa.val = cl (o.rrOne P A N + (cnt P A N o.W o.e o.a).fa))
     (out1 : plan.room.Folds)
-    (hX1 : FoldsRep out1 n ((stepL P A N reg n M e1 mm X
+    (hX1 : FoldsRep P out1 n ((stepL P A N reg n M e1 mm X
       ((kidOccs P A N reg o).flatMap (occO P A N reg))).step P A N reg n M e1 mm o))
     (hroot1 : out1.root = s.out.root) (i8 : Usize) (hi8 : i8.val + 1 = s.top.val)
     (vals_w1 vals_c1 : alloc.vec.Vec plan.room.Cnt) (kids1 : alloc.vec.Vec plan.occurrences.Occurrence)
@@ -146,7 +147,7 @@ theorem pop_ok (anc : List Expr) (o : Occ) (X : FoldsN) (s0 : WS)
         ⟨out1, ops_w1, ops_c1, abs2, saved1, kids1, vals_w2, vals_c2, s.stack, i8⟩) := by
   have hF := hM.fresh
   have htop : s.top = s0.top := hM.top
-  have hfold : FoldsRep out1 n (stepL P A N reg n M e1 mm X (occO P A N reg o)) := by
+  have hfold : FoldsRep P out1 n (stepL P A N reg n M e1 mm X (occO P A N reg o)) := by
     rw [occO_eq, stepL_perm P A N reg n M e1 mm X (List.perm_append_singleton _ _).symm,
       stepL_concat]
     exact hX1
@@ -166,7 +167,7 @@ theorem pop_ok (anc : List Expr) (o : Occ) (X : FoldsN) (s0 : WS)
   have hs28 : s.stack.val.length ≤ 2 ^ 28 := hM.stl
   have htop0 : i8.val + 1 = s0.top.val := by rw [← htop]; exact hi8
   refine ⟨fun hz => ⟨htop0, hpre, by dsimp only; omega, hs28, h1, h2, h3, h4, hkt, fun _ => ⟨hv1, hv2, hrr⟩,
-    fun hne => (hne (by rw [hz]; rfl)).elim, foldsRep_root hfold rr_fa⟩,
+    fun hne => (hne (by rw [hz]; rfl)).elim, foldsRep_root P hfold rr_fa⟩,
     fun vw2 vc2 hw2 hc2 hnz => ⟨htop0, hpre, by dsimp only; omega, hs28, h1, h2, h3, h4, hkt, fun hz => ?_,
       fun _ => ⟨vw, vc, by rw [hw2, hv1], by rw [hc2, hv2], hvw, hvc, by rw [hroot1, hM.root]⟩,
       hfold⟩⟩
@@ -174,7 +175,7 @@ theorem pop_ok (anc : List Expr) (o : Occ) (X : FoldsN) (s0 : WS)
 
 /-- The concrete count of the occurrence: for a `map`, the body is counted again with `binder 0`
 taken abstractly, as the third part. -/
-theorem vc_spec (hin : PlanInputs rp ra P A) (rows : U128) (d : Usize)
+theorem vc_spec (hin : BudgetInputs rp ra P A) (rows : U128) (d : Usize)
     (low row arg : Slice (alloc.vec.Vec (Usize × plan.room.Cnt))) (E : Env)
     (henv : EnvRep rp ra P N ⟨rp, ra, rows, d, low, row, arg⟩ E) (ops : alloc.vec.Vec plan.room.Cnt) (hops : OpsRep ops.val E.ops)
     (hol : ops.val.length ≤ 2 ^ 28) {id : Nat} {node : ir.program.Node}
@@ -199,7 +200,7 @@ theorem vc_spec (hin : PlanInputs rp ra P A) (rows : U128) (d : Usize)
       plan.room.node_count ⟨rp, ra, rows, d, low, row, arg⟩ (alloc.vec.Vec.deref ops) node a (alloc.vec.Vec.deref kx1) 0#usize true
     else plan.room.node_count ⟨rp, ra, rows, d, low, row, arg⟩ (alloc.vec.Vec.deref ops) node a (alloc.vec.Vec.deref kc) 0#usize
       true) ⦃ vc => CntRep vc (cntNode P A N true E e x (kidB P A N true E e x)) ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hwa : WfAnnotations ra := hin.2.2.2.1
   split
   · rename_i hme
@@ -249,7 +250,7 @@ theorem vc_spec (hin : PlanInputs rp ra P A) (rows : U128) (d : Usize)
       (by rw [deref_val]; exact hops) hn he a x hx (alloc.vec.Vec.deref kc) 0#usize _
       (by rw [deref_val]; exact hKc) true (fun _ hb => by simp [hb] at hme)
 
-theorem pop_spec (hin : PlanInputs rp ra P A) (w : plan.room.Walk)
+theorem pop_spec [policy : ReadPolicy P] (hin : BudgetInputs rp ra P A) (w : plan.room.Walk)
     (hw : WalkRep ra P A N reg M e1 mm w) (d : Usize)
     (henv : EnvRep rp ra P N ⟨rp, ra, w.rows, d, w.low, w.row, w.arg⟩ E0)
     (anc : List Expr) (o : Occ) (X : FoldsN) (s0 : WS) (pre : List plan.room.Visit)
@@ -257,9 +258,14 @@ theorem pop_spec (hin : PlanInputs rp ra P A) (w : plan.room.Walk)
     (hM : MidI rp ra P A N reg n M e1 mm E0 anc o X s0 pre V V.count.val s) :
     WB rp ra w d s.tup ⦃ r => ∃ y, r = .cont y ∧ ∃ t : WS, y = t.tup ∧
       PopI P A N reg n M e1 mm o X s0 pre V t ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
-  have hm64 := pl2_usize_max_64 hrep.1
+  have hrep : Walkable P := hin.2.2.2.2.1
+  have hword : 4294967295 ≤ Usize.max := by scalar_tac
   have hF := hM.fresh
+  have hvb : 4 * s0.vals_w.val.length ≤ Usize.max := by
+    have hc := hF.chain.left_of_append
+    have hlen := chain_length_le hrep _ hc hF.hasA
+    exact le_trans (Nat.mul_le_mul_left 4 hF.valsl) (pathSlots_bound (hrep.1) _ hc
+      hF.hasA hlen (fun e he => hasExpr_parts_28 hrep (hF.hasA e he)))
   obtain ⟨V', hst, hocc, hkids, hcount, hvals, hprod, hnext, hpushed, hsaved⟩ := hM.item
   have htopv : s.top.val = anc.length + 1 := by rw [hM.top]; exact hF.depth
   have hLH := mid_loop_hyps rp ra P A N reg n M e1 mm E0 anc o X s0 pre V s hM V'
@@ -366,10 +372,6 @@ theorem pop_spec (hin : PlanInputs rp ra P A) (w : plan.room.Walk)
       V'.kids V'.occ (occ_clone _) as ⟨kids1, hkids1⟩
     have hPO' := hPO ops_w ops_c abs saved hpw hpc hpa hps vw vc hvw' hvc' rr_fa hrr out1 hX1 hroot1
       i8 (by omega) vals_w1 vals_c1 kids1 hvw1 hvc1 hkids1
-    have hvb : s0.vals_w.val.length ≤ 2 ^ 56 := by
-      have h1 := hF.valsl; have h2 := hF.depth
-      have : anc.length * 2 ^ 28 ≤ 2 ^ 28 * 2 ^ 28 := Nat.mul_le_mul_right _ (by omega)
-      omega
     have hvw1l : vals_w1.val.length < Usize.max := by
       have hVv' : V'.vals.val = s0.vals_w.val.length := by rw [hvals, hF.vals]
       have hl := hM.valsl
@@ -409,6 +411,7 @@ theorem pop_spec (hin : PlanInputs rp ra P A) (w : plan.room.Walk)
         List.drop_left, List.take_length]
     have hsaved1v : saved1.val = s0.saved.val := by
       rw [hsaved1, resize_take' _ _ _ (by rw [hsvd, hsv]; simp), hsvd, hsv, List.take_left]
+    have hnonempty : 1 ≤ ops_w.val.length := by simp [hw1]
     step as ⟨i10, hi10⟩
     have hi10v : i10.val = s0.ops_w.val.length := by rw [hi10]; simp [hw1]
     simp only [plan.room.cnt_zero, bind_ok]
@@ -466,10 +469,6 @@ theorem pop_spec (hin : PlanInputs rp ra P A) (w : plan.room.Walk)
       V'.kids V'.occ (occ_clone _) as ⟨kids1, hkids1⟩
     have hPO' := hPO ops_w1 ops_c1 abs2 saved1 hopw1v hopc1v habs2v hsaved1v vw vc hvw' hvc' rr_fa
       hrr out1 hX1 hroot1 i8 (by omega) vals_w1 vals_c1 kids1 hvw1 hvc1 hkids1
-    have hvb : s0.vals_w.val.length ≤ 2 ^ 56 := by
-      have h1 := hF.valsl; have h2 := hF.depth
-      have : anc.length * 2 ^ 28 ≤ 2 ^ 28 * 2 ^ 28 := Nat.mul_le_mul_right _ (by omega)
-      omega
     have hvw1l : vals_w1.val.length < Usize.max := by
       have hVv' : V'.vals.val = s0.vals_w.val.length := by rw [hvals, hF.vals]
       have hl := hM.valsl

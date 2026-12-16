@@ -31,21 +31,30 @@ def DimensionPath (ctx : eval.context.Ctx) (fs : Factors) (v : Expanded) :=
 
 /-- Only the structural and magnitude parts of the semantic invariant
 are needed here. In particular a rejected shape need not match its type. -/
-def Accum (v : Expanded) (i : Nat) :=
-  KSorted (conv v.val) ∧ (∀ p ∈ v.val, p.1.val < nameLimit) ∧
+def Accum (count : Nat) (v : Expanded) (i : Nat) :=
+  KSorted (conv v.val) ∧ (∀ p ∈ v.val, p.1.val < count) ∧
     ∀ p ∈ v.val, p.2.val.natAbs ≤ i * (2^63 * 1024)
 
 theorem accumNext {ctx : eval.context.Ctx} {c : Ctx} {m d a k v i}
-    (rep : ProgramRep ctx.program c.prog) (good : c.prog.Representable)
-    (checks : ∀ j, c.prog.MeasureOk j) (before : Accum a i) (lt : i < nameLimit)
+    (rep : ProgramRep ctx.program c.prog) (good : c.prog.Encodable)
+    (space : Meas.DimRoom c.prog.measures.length)
+    (checks : ∀ j, c.prog.MeasureOk j) (before : Accum c.prog.measures.length a i) (lt : i < nameLimit)
     (dim : ctx.dimension_of_measure m = ok d)
     (sum : eval.context.dimension_plus_multiple a.deref d.deref k = ok v) :
-    Accum v (i+1) ∧ CombinePath a d k v := by
-  have info := dimension_of_measure_spec rep good m
+    Accum c.prog.measures.length v (i+1) ∧ CombinePath a d k v := by
+  have info := dimension_of_measure_spec rep good space m
   rw [dim,spec_ok] at info
   obtain ⟨ds,keys,values⟩ := conv_of_dimWide info
   have da := dim_length before.1 before.2.1
-  have dd := dim_length ds (fun p h => (keys p h).1)
+  have support : ∀ p ∈ d.val, p.1.val < c.prog.measures.length := by
+    intro p hp
+    have nonzero : c.prog.dim m.val p.1.val ≠ 0 := by
+      rw [values, valOf_of_mem ds (mem_conv hp)]
+      exact (keys p hp).2
+    exact (List.getElem?_eq_some_iff.mp
+      (Primary.support_dimFuel c.prog c.prog.measures.length m.val p.1.val
+        (Finsupp.mem_support_iff.mpr nonzero))).1
+  have dd := dim_length ds support
   have bound : ∀ p ∈ d.val, p.2.val.natAbs ≤ 1024 := by
     intro p hp
     have eq : valOf (conv d.val) p.1.val = p.2.val := valOf_of_mem ds (mem_conv hp)
@@ -56,14 +65,15 @@ theorem accumNext {ctx : eval.context.Ctx} {c : Ctx} {m d a k v i}
     have : k.val ≤ 2^63 := by scalar_tac
     omega
   have prod := Nat.mul_le_mul_right 1024 factor
-  have word := Meas.dim_usize_max good.1
+  have room := space.1
+  have names := good.2.1.2.1.le
   have sem := dimension_plus_multiple_spec a.deref d.deref k (i * (2^63 * 1024)) 1024
     (by simpa using before.2.2) (by simpa using bound)
     (by unfold nameLimit at lt; omega)
-    (by simp only [deref_val]; unfold nameLimit at da dd; omega)
+    (by simp only [deref_val]; omega)
   rw [sum,spec_ok,deref_val,deref_val] at sem
   have sorted : KSorted (conv v.val) := by rw [sem]; exact mergeD_sorted _ _ _ before.1 ds
-  have limit : ∀ p ∈ v.val, p.1.val < nameLimit := by
+  have limit : ∀ p ∈ v.val, p.1.val < c.prog.measures.length := by
     intro p hp
     have mem := mem_conv hp
     rw [sem] at mem
@@ -71,8 +81,9 @@ theorem accumNext {ctx : eval.context.Ctx} {c : Ctx} {m d a k v i}
     · obtain ⟨r,hr,rfl⟩ := exists_of_mem_conv hq
       exact (show r.1.val = p.1.val from e) ▸ before.2.1 r hr
     · obtain ⟨r,hr,rfl⟩ := exists_of_mem_conv hq
-      exact (show r.1.val = p.1.val from e) ▸ (keys r hr).1
-  refine ⟨⟨sorted,limit,?_⟩,combinePath da dd sum (dim_length sorted limit)⟩
+      exact (show r.1.val = p.1.val from e) ▸ support r hr
+  refine ⟨⟨sorted,limit,?_⟩,combinePath (da.trans names) (dd.trans names) sum
+    ((dim_length sorted limit).trans names)⟩
   intro p hp
   have mem := mem_conv hp
   rw [sem] at mem
@@ -85,14 +96,14 @@ theorem accumNext {ctx : eval.context.Ctx} {c : Ctx} {m d a k v i}
 theorem dimensionPath {ctx : eval.context.Ctx} {fs : Factors} {v}
     (env : DimensionEnv ctx) (size : fs.val.length ≤ 2^28)
     (call : ctx.factors_dimension fs = ok v) : DimensionPath ctx fs v := by
-  obtain ⟨c,rep,good,checks⟩ := env
+  obtain ⟨c,rep,good,space,checks⟩ := env
   refine historyOfCall (body := dimensionBody ctx fs) (s := (alloc.vec.Vec.new _,0#usize)) (t := v)
-    (fun z => z.2.val ≤ fs.val.length ∧ Accum z.1 z.2.val)
+    (fun z => z.2.val ≤ fs.val.length ∧ Accum c.prog.measures.length z.1 z.2.val)
     (fun y => y.val.length ≤ nameLimit ∧ GraphRoom y.val.length 32) call
     (by simp [Accum,KSorted,conv]) ?_
   rintro ⟨a,i⟩ ⟨hi,inv⟩ r body
   dsimp only at hi inv
-  have le := dim_length inv.1 inv.2.1
+  have le := (dim_length inv.1 inv.2.1).trans good.2.1.2.1.le
   have room := nameRoom le (show 32 ≤ 40 by decide)
   dsimp only [dimensionBody,eval.context.Ctx.factors_dimension_loop.body] at body
   split at body
@@ -103,10 +114,10 @@ theorem dimensionPath {ctx : eval.context.Ctx} {fs : Factors} {v}
     obtain ⟨j,inc,body⟩ := (bind_eq_ok ..).mp body
     cases Result.ok_injective body
     have step : j.val = i.val+1 := by simpa using (usize_add_eq_ok.mp inc).2
-    obtain ⟨next,paid⟩ := accumNext (ctx := ctx) (c := c) (a := a) rep good checks inv
+    obtain ⟨next,paid⟩ := accumNext (ctx := ctx) (c := c) (a := a) rep good space checks inv
       (by unfold nameLimit; omega) dim sum
     exact ⟨⟨room,m,k,d,QueryCanon.slice_index_eq_ok get,step,dim,
-      measurePath (ctx := ctx) (c := c) rep good dim,paid⟩,by dsimp only; omega,step.symm ▸ next⟩
+      measurePath (ctx := ctx) (c := c) rep good space dim,paid⟩,by dsimp only; omega,step.symm ▸ next⟩
   cases Result.ok_injective body
   exact ⟨⟨room,rfl,by dsimp only; scalar_tac⟩,le,room⟩
 

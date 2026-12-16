@@ -129,8 +129,8 @@ theorem amount_given_spec (i4 : U128) (hi4 : i4.val = cl (U P)) (am : Bool)
     simp [hu]
 
 /-- `Room.Hsup`. -/
-theorem hsup_spec (mg : U128) (hmg : mg.val = cl (Mg P)) :
-    (if mg > 0#u128 then plan.room.REQ_CAP else ok 0#u128) ⦃ r => r.val = cl (Hsup P) ⦄ := by
+theorem hsup_spec (request : U128) (cells : Nat) (hc : request.val = cl cells) (mg : U128) (hmg : mg.val = cl (Mg P)) :
+    (if mg > 0#u128 then ok request else ok 0#u128) ⦃ r => r.val = cl (Hsup P cells) ⦄ := by
   unfold Hsup
   by_cases h : mg > 0#u128
   · simp only [h, ↓reduceIte]
@@ -139,7 +139,7 @@ theorem hsup_spec (mg : U128) (hmg : mg.val = cl (Mg P)) :
       rw [hmg] at this
       exact cl_pos.mp this
     simp only [hu, ↓reduceIte]
-    exact req_cap_spec
+    simpa only [spec_ok] using hc
   · simp only [h, ↓reduceIte, spec_ok]
     have hu : ¬ 0 < Mg P := by
       intro hu
@@ -148,7 +148,8 @@ theorem hsup_spec (mg : U128) (hmg : mg.val = cl (Mg P)) :
     simp [hu, cl_zero]
 
 /-- `Room.Hureq`. -/
-theorem hureq_spec (ag : Bool) (hag : ag = true ↔ AmountGiven P) (rho_u ku : U128)
+theorem hureq_spec (fs : U128) (count : Nat) (hf : fs.val = cl count)
+    (ag : Bool) (hag : ag = true ↔ AmountGiven P) (rho_u ku : U128)
     (hru : rho_u.val = cl (rhoU P A N)) (hku : ku.val = cl (Kd P (rhoU P A N))) :
     (if ag then do
       let i5 ← plan.bound.sat_add rho_u 1#u128
@@ -157,9 +158,8 @@ theorem hureq_spec (ag : Bool) (hag : ag = true ↔ AmountGiven P) (rho_u ku : U
       let i8 ← plan.bound.sat_add ku 1#u128
       let i9 ← plan.bound.sat_mul 4#u128 i8
       let i10 ← plan.bound.sat_add i7 i9
-      let i11 ← plan.room.FACTORS
-      plan.bound.sat_mul i11 i10
-    else ok 0#u128) ⦃ r => r.val = cl (Hureq P A N) ⦄ := by
+      plan.bound.sat_mul fs i10
+    else ok 0#u128) ⦃ r => r.val = cl (Hureq P A N count) ⦄ := by
   unfold Hureq
   have h1 : (1#u128 : U128).val = cl 1 := lit_cl 1 _ rfl (by unfold planCap; omega)
   have h4 : (4#u128 : U128).val = cl 4 := lit_cl 4 _ rfl (by unfold planCap; omega)
@@ -175,20 +175,19 @@ theorem hureq_spec (ag : Bool) (hag : ag = true ↔ AmountGiven P) (rho_u ku : U
     step with sat_add_cl ku 1#u128 _ _ hku h1 as ⟨i8, hi8⟩
     step with sat_mul_cl 4#u128 i8 _ _ h4 hi8 as ⟨i9, hi9⟩
     step with sat_add_cl i7 i9 _ _ hi7 hi9 as ⟨i10, hi10⟩
-    step with factors_spec as ⟨i11, hi11⟩
-    step with sat_mul_cl i11 i10 _ _ hi11 hi10 as ⟨r, hr⟩
+    step with sat_mul_cl fs i10 _ _ hf hi10 as ⟨r, hr⟩
     exact hr
 
 /-- `Room.Rreq`. -/
-theorem rreq_spec (ag : Bool) (hag : ag = true ↔ AmountGiven P) (rho_u ku : U128)
+theorem rreq_spec (fs : U128) (count : Nat) (hf : fs.val = cl count)
+    (ag : Bool) (hag : ag = true ↔ AmountGiven P) (rho_u ku : U128)
     (hru : rho_u.val = cl (rhoU P A N)) (hku : ku.val = cl (Kd P (rhoU P A N))) :
     (if ag then do
       let i5 ← plan.bound.sat_add rho_u 2#u128
       let i6 ← plan.bound.sat_add ku 1#u128
       let i7 ← plan.bound.sat_mul i5 i6
-      let i8 ← plan.room.FACTORS
-      plan.bound.sat_mul i8 i7
-    else ok 0#u128) ⦃ r => r.val = cl (Rreq P A N) ⦄ := by
+      plan.bound.sat_mul fs i7
+    else ok 0#u128) ⦃ r => r.val = cl (Rreq P A N count) ⦄ := by
   unfold Rreq
   have h1 : (1#u128 : U128).val = cl 1 := lit_cl 1 _ rfl (by unfold planCap; omega)
   have h2 : (2#u128 : U128).val = cl 2 := lit_cl 2 _ rfl (by unfold planCap; omega)
@@ -201,8 +200,7 @@ theorem rreq_spec (ag : Bool) (hag : ag = true ↔ AmountGiven P) (rho_u ku : U1
     step with sat_add_cl rho_u 2#u128 _ _ hru h2 as ⟨i5, hi5⟩
     step with sat_add_cl ku 1#u128 _ _ hku h1 as ⟨i6, hi6⟩
     step with sat_mul_cl i5 i6 _ _ hi5 hi6 as ⟨i7, hi7⟩
-    step with factors_spec as ⟨i8, hi8⟩
-    step with sat_mul_cl i8 i7 _ _ hi8 hi7 as ⟨r, hr⟩
+    step with sat_mul_cl fs i7 _ _ hf hi7 as ⟨r, hr⟩
     exact hr
 
 /-! ## The walks of `query_room` -/
@@ -213,9 +211,11 @@ theorem occWG_root :
   rw [envG_root, ← occW_eq]
   rfl
 
+variable [policy : ReadPolicy P]
+
 /-- The first walk: the most reads and families of the record of an element (`Room.rrfaE`). -/
 theorem walk1_rrfa (n : Nat) (f : plan.room.Folds)
-    (h : FoldsRep f n (stepL P A N false n (fun _ _ => 0) 0 0 FoldsN.zero
+    (h : FoldsRep P f n (stepL P A N false n (fun _ _ => 0) 0 0 FoldsN.zero
       (occWG P A N false (envG (member P A N) (member P A N) (argCnt P A N (member P A N))) false
         (P.framesOf A N)))) :
     f.rrfa.val = cl (rrfaE P A N) := by
@@ -239,7 +239,7 @@ structure Walk2 (f : plan.room.Folds) : Prop where
     cl (((Room.occs P A N).map fun o => o.runs P A N * o.cells P A N false).sum)
 
 theorem walk2_of (n : Nat) (f : plan.room.Folds)
-    (h : FoldsRep f n (stepL P A N false n (memRF P A N) (1 + rrfaE P A N) (memMax P A N)
+    (h : FoldsRep P f n (stepL P A N false n (memRF P A N) (1 + rrfaE P A N) (memMax P A N)
       FoldsN.zero (occWG P A N false (envG (member P A N) (member P A N)
         (argCnt P A N (member P A N))) false (P.framesOf A N)))) :
     Walk2 P A N f := by

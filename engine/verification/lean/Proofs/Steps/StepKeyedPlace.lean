@@ -112,7 +112,7 @@ theorem key_place_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx
         r.1.frame.val = heap.cells.val.length)) ∧
       PlaceRep ctx.program.exprs.nodes.val r.2 r.1 ⟨I.frame D.key[m.val], md.expr⟩ ⦄ := by
   obtain ⟨hP, -, hwf, -, hroomH, hsm, hT⟩ := hpe
-  have hroom : heap.cells.val.length + 2 ≤ Usize.max := by unfold HeapRoom at hroomH; omega
+  have hroom : heap.cells.val.length + 2 ≤ Usize.max := by have := hroomH.slack; omega
   unfold eval.keyed.key_place
   cases hI with
   | @mk _ dd pp args dl kk al hcell hd hpath hs ha =>

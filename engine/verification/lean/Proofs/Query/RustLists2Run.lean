@@ -142,7 +142,7 @@ theorem elems_loop_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap
     {n : Usize} (hnl : n.val = ts.length)
     (hKP : ∀ t ∈ ts, (∀ ρ ∈ t.reads, ρ ∈ gv) →
       ∀ u ∈ elemVals (fun p => (R p).rep) t, ∀ j, u = .inst j → ∃ ps, keyPlaces c.prog j = some ps)
-    (hroomH : heap.cells.val.length + (ts.map (elemGrow c.prog fun p => (R p).rep)).sum + 2 ^ 45 + 1 ≤
+    (hroomH : heap.cells.val.length + (ts.map (elemGrow c.prog fun p => (R p).rep)).sum + 2 ≤
       Usize.max)
     (hroomR : (ts.map (elemReads c.prog fun p => (R p).rep)).sum ≤ Usize.max)
     (hroomP : (ts.map fun t => (elemVals (fun p => (R p).rep) t).length).sum < Usize.max)

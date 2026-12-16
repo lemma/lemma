@@ -13,13 +13,12 @@ import {
 } from 'fs';
 import { join, dirname, resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = join(__dirname, '..', '..', '..');
-const LSP_ROOT = join(PROJECT_ROOT, 'engine', 'packages', 'bindings', 'lsp');
-const WASM_DIR = join(PROJECT_ROOT, 'engine', 'packages', 'npm');
-const PKG = join(PROJECT_ROOT, 'engine', 'packages', 'npm', 'dist');
+const WASM_DIR = __dirname;
+const PKG = join(WASM_DIR, 'dist');
 
 /** wasm-pack --out-name lemma */
 const PACK_JS = 'lemma.js';
@@ -96,7 +95,7 @@ export async function init() {
 }
 
 export function initSync(module) {
-  const m = module ?? decodeEmbeddedWasm();
+  const m = module ?? { module: decodeEmbeddedWasm() };
   return bindings.initSync(m);
 }
 
@@ -142,7 +141,6 @@ export function build() {
   }
 
   const licenseSrc = join(PROJECT_ROOT, 'LICENSE');
-  copyFileSync(licenseSrc, join(LSP_ROOT, 'LICENSE'));
 
   if (existsSync(PKG)) {
     rmSync(PKG, { recursive: true });
@@ -156,9 +154,11 @@ export function build() {
     CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '1',
   };
   try {
-    execSync(`wasm-pack build --target web --out-dir ${PKG} --out-name lemma`, {
+    execFileSync('wasm-pack', [
+      'build', '--no-pack', '--target', 'web', '--out-dir', PKG, '--out-name', 'lemma', '--locked',
+    ], {
       stdio: 'inherit',
-      cwd: LSP_ROOT,
+      cwd: WASM_DIR,
       env,
     });
   } catch {
@@ -188,9 +188,11 @@ export function build() {
   copyFileSync(join(WASM_DIR, 'lemma-entry.js'), join(PKG, 'lemma.js'));
   copyFileSync(join(WASM_DIR, 'lsp-entry.js'), join(PKG, 'lsp.js'));
   copyFileSync(join(WASM_DIR, 'lemma.d.ts'), join(PKG, 'lemma.d.ts'));
+  copyFileSync(join(WASM_DIR, 'lemma.iife.d.ts'), join(PKG, 'lemma.iife.d.ts'));
   copyFileSync(join(WASM_DIR, 'lsp.d.ts'), join(PKG, 'lsp.d.ts'));
 
   copyFileSync(join(WASM_DIR, 'lsp-client.js'), join(PKG, 'lsp-client.js'));
+  copyFileSync(join(WASM_DIR, 'lsp-client.d.ts'), join(PKG, 'lsp-client.d.ts'));
   copyFileSync(join(WASM_DIR, 'monaco.js'), join(PKG, 'monaco.js'));
   copyFileSync(join(WASM_DIR, 'esbuild.js'), join(PKG, 'esbuild.js'));
   writeIifeEntry();
@@ -209,10 +211,12 @@ export function build() {
       BINDINGS_DTS,
       'lemma.js',
       'lemma.d.ts',
+      'lemma.iife.d.ts',
       'lsp.js',
       'lsp.d.ts',
       'lemma_bg.wasm.d.ts',
       'lsp-client.js',
+      'lsp-client.d.ts',
       'monaco.js',
       'esbuild.js',
       IIFE_ENTRY_JS,

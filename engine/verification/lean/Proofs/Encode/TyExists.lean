@@ -25,15 +25,9 @@ theorem uz_val {k : ℕ} (h : k < nameLimit) : (uz k).val = k := by
   have h' : k ≤ Usize.max := by simp only [nameLimit] at h; scalar_tac
   simp [uz, h']
 
-theorem usize_max_64 (hp : Platform64) : Usize.max = 2 ^ 64 - 1 := by
-  have : System.Platform.numBits = 64 := hp
-  rw [Usize.max_def]
-  have hn : Usize.numBits = 64 := by simp [Usize.numBits, UScalarTy.numBits, this]
-  rw [hn]
-
-/-- A number below `2^64` is the value of its `usize`, on a platform of 64 bits. -/
-theorem uz_val_word (hp : Platform64) {k : ℕ} (h : k < wordLimit) : (uz k).val = k := by
-  have h' : k ≤ Usize.max := by rw [usize_max_64 hp]; simp only [wordLimit] at h; omega
+/-- The value of a target-word annotation survives encoding. -/
+theorem uz_val_word {k : ℕ} (h : k < wordLimit) : (uz k).val = k := by
+  have h' : k ≤ Usize.max := by rw [usize_max_word]; omega
   simp [uz, h']
 
 theorem uz_natRep {k : ℕ} (h : k < nameLimit) : NatRep (uz k) k := ⟨uz_val h, h⟩

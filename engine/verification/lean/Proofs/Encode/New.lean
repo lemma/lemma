@@ -565,17 +565,21 @@ theorem defsPairs_length (ds : List ir.program.Definition) :
     simp only [defsPairs, List.flatMap_cons, List.length_append, List.map_cons, List.sum_cons] at ih ⊢
     omega
 
-theorem defsPairs_lt {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hc : (P.definitions.map fun D => (D.tables.map fun t => t.rows.length).sum).sum < nameLimit) :
-    (defsPairs rp.definitions.val).length < nameLimit := by
+theorem defsPairs_count {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P) :
+    (defsPairs rp.definitions.val).length =
+      (P.definitions.map fun D => (D.tables.map fun t => t.rows.length).sum).sum := by
   rw [defsPairs_length]
-  have := sum_forall₂_length (R := DefRep rp.exprs.nodes.val)
+  exact sum_forall₂_length (R := DefRep rp.exprs.nodes.val)
     (f := fun D => (D.tables.val.map fun t => t.rows.val.length).sum)
     (g := fun D => (D.tables.map fun t => t.rows.length).sum)
     (fun D D' hd => sum_forall₂_length (R := TableRep rp.exprs.nodes.val)
       (f := fun t => t.rows.val.length) (g := fun t => t.rows.length)
       (fun t t' ht => ht.2.length_eq) hd.2.2) h.1
-  rw [this]
+
+theorem defsPairs_lt {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
+    (hc : (P.definitions.map fun D => (D.tables.map fun t => t.rows.length).sum).sum < nameLimit) :
+    (defsPairs rp.definitions.val).length < nameLimit := by
+  rw [defsPairs_count h]
   exact hc
 
 /-- The sizes of units that `intern_sizes` has to hold: the Rust table can hold them. -/
@@ -714,16 +718,16 @@ theorem exprRep_index_lt {nodes : List ir.program.Node} {i : Nat} {e : Expr}
 
 /-- The search for the applications of a representable program, whose table of expressions is well
 formed, is within its bounds. -/
-theorem searchOk_of {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hw : WfExprs rp.exprs.nodes.val) (hP : P.Representable) (A : Annotations) :
+theorem searchOk_of_room {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
+    (hw : WfExprs rp.exprs.nodes.val) (hc : P.Counted) (A : Annotations)
+    (room : TableSpec.SearchRoom rp) :
     TableSpec.SearchOk rp := by
-  have hc := hP.2.2.1
   obtain ⟨es, hes, -, hes28⟩ := hc.2.2.2.2.2.2.2.2
   have hreach : ∀ D ∈ rp.definitions.val, ∀ e, TableSpec.Reached rp.exprs.nodes.val (defRoots D) e →
       ∃ x, ExprRep rp.exprs.nodes.val e x ∧ P.HasExpr x := by
     rintro D hD e ⟨r, hr, hre⟩
     exact reached_hasExpr A h hD hr hre
-  refine ⟨usize_max_64 hP.1, ?_, ?_, ?_, hw, ?_⟩
+  refine ⟨room, ?_, ?_, ?_, hw, ?_⟩
   · rw [h.1.length_eq]
     simpa [nameLimit] using hc.1
   · intro D hD
@@ -738,6 +742,11 @@ theorem searchOk_of {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P
     obtain ⟨Dl, hDl, h1⟩ := List.Forall₂.exists_of_mem_left' h.1 hD
     obtain ⟨rl, -, hex, -⟩ := defRoots_rep (A := A) (d := 0) h1 hr
     exact exprRep_index_lt hex
+
+theorem searchOk_of {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
+    (hw : WfExprs rp.exprs.nodes.val) (hP : P.Representable) (A : Annotations) :
+    TableSpec.SearchOk rp :=
+  searchOk_of_room h hw hP.2.2.1 A (Or.inl (usize_max_64 hP.1))
 
 /-- The spots of the units of the tables of a program: the definition, the measure and the unit. -/
 def spotKeys (P : Program) : List (Nat × Nat × Nat) :=
@@ -793,9 +802,20 @@ theorem defsPairs_names {rp : ir.program.Program} {P : Program} (h : ProgramRep 
   obtain ⟨R, -, hR⟩ := new_forall₂_left hT.2 hr
   exact ⟨hT.1.1 ▸ hT.1.2, hR.1.1 ▸ hR.1.2⟩
 
-theorem newRefines_of (hb : NewBound) : NewRefines := by
-  intro d c hrep hc
-  have hcap := hb d c hrep hc
+/-- The extra workspace used when preparing the encoded program and its application table. -/
+structure PreparedRoom (d : CtxData) : Prop where
+  nodes : d.program.exprs.nodes.val.length + (defsPairs d.program.definitions.val).length + 1 ≤
+    Usize.max
+  members : (d.program.definitions.val.map fun D => D.members.val.length).sum + 1 ≤ Usize.max
+  tables : (d.program.definitions.val.map fun D => D.tables.val.length).sum + 1 ≤ Usize.max
+  annotations : d.annotations.members.val.length + 1 ≤ Usize.max
+  search : ∀ p, eval.context.intern_sizes d.program = ok p → TableSpec.SearchRoom p
+
+theorem new_of_room {d : CtxData} {c : Ctx} (hrep : CtxDataRep d c) (hc : c.prog.Counted)
+    (room : PreparedRoom d) :
+    ∃ p ctx, eval.context.Prepared.new d.program d.annotations = .ok p ∧
+      eval.context.Ctx.new p d.request = .ok ctx ∧ CtxRep ctx d.heap c ∧ WfCtx ctx d.heap := by
+  have hcap := room.nodes
   obtain ⟨hpr, hwp, hann, hwa, hspots, hreq, hwr, hwh, hnl, hsl⟩ := hrep
   have hv : ∀ n ∈ d.program.exprs.nodes.val, NodeValid n := fun n hn => by
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hn
@@ -804,24 +824,26 @@ theorem newRefines_of (hb : NewBound) : NewRefines := by
     spec_imp_exists (intern_sizes_spec d.program hv hwp.1 (defsPairs_names hpr) hwp.2 hsl hcap)
   have hwE : WfExprs E.nodes.val := wfExprs_new hwp.1 hinv hvE
   have hprE := programRep_mono hpr hpre
-  have hP : c.prog.Representable := hc.1
-  have hmax := usize_max_of_platform hP.1
-  have hd2 := defsPairs_lt hpr hP.2.2.1.2.2.2.2.1
-  simp only [nameLimit] at hnl hd2
+  have hrows : (defsPairs d.program.definitions.val).length + 1 ≤ Usize.max := by omega
   have hS : (spotKeys c.prog).length + 1 ≤ Usize.max := by
-    have := hP.2.2.1.2.2.2.2.1
-    rw [spotKeys_length]
-    simp only [nameLimit] at this
-    omega
+    rw [spotKeys_length, ← defsPairs_count hpr]
+    exact hrows
+  rw [defsPairs_length] at hrows
   obtain ⟨p, hp, hpp, hpa, hT⟩ := spec_imp_exists (TableSpec.prepared_new_spec d.program
-    d.annotations hp1 (searchOk_of hprE hwE hP c.ann) (members_room hprE hP)
-    (tables_room hprE hP) (rows_room hprE hP) (by simp only; omega) (ann_members_room hwa hP.1)
+    d.annotations hp1 (searchOk_of_room hprE hwE hc c.ann (room.search _ hp1)) room.members
+    room.tables hrows (by simp only; omega) room.annotations
     (spotKeys c.prog) (unitRanks_in_spots hspots) hS)
   refine ⟨p, _, hp, rfl, ?_, ?_⟩
   · simp only [hpp, hpa]
     exact ⟨hprE, hann, hreq⟩
   · simp only [hpp, hpa]
     exact ⟨⟨hwE, hinv.index⟩, hwa, HeapSpec.wfHeap_extend_nodes hwh hpre hwE, hwr, hT⟩
+
+theorem newRefines_of (hb : NewBound) : NewRefines := by
+  intro d c hrep hc
+  exact new_of_room hrep hc.1.2.2.1
+    ⟨hb d c hrep hc, members_room hrep.1 hc.1, tables_room hrep.1 hc.1,
+      ann_members_room hrep.2.2.2.1 hc.1.1, fun _ _ => Or.inl (usize_max_64 hc.1.1)⟩
 
 theorem newRefines : NewRefines := newRefines_of newBound
 

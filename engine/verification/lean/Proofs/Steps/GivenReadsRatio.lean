@@ -28,14 +28,16 @@ theorem gvr_mul_nums (c : Ctx) (Φ : Frame) (a b : ℚ) :
   by_cases h : Fits (a * b) <;> simp [h]
 
 
-/-- The word of the machine holds `2^45` (a 64-bit platform, from the representability of the
-program). -/
-theorem gvr_usize_big {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnvCore ctx heap c L memo es) :
-    2 ^ 45 ≤ Usize.max := by
-  have hplat := Encode.usize_max_64 h.2.2.1.1.1
-  rw [hplat]
-  norm_num
+/-- The factor and unit size are scalars with empty dimensions. -/
+theorem ratio_dimension_room {a b : ℚ} : ∀ x ∈ [Value.num a, .num b], F1.DimensionRoom x := by
+  have scalar : ∀ q : ℚ, F1.DimensionRoom (.num q) := by
+    rintro q o ⟨p, hv, valid, rfl, -⟩
+    have empty : o.dimension.val = [] := by
+      apply (dimOf_eq_zero_iff valid.2.1).mp
+      exact (congrArg Prod.snd (Option.some.inj hv)).symm
+    rw [empty, List.length_nil, Nat.mul_zero]
+    rcases Usize.bounds_eq with h | h <;> rw [h] <;> simp [U32.max_eq, U64.max_eq]
+  simp [scalar]
 
 /-- `reads_ratio`: the number times the size of the unit, by `mul`, as an amount of the ratio. -/
 theorem gvr_ratio (hPrim : GvPrimOutSBounded) (hRU : GvRatioUnitSize)
@@ -87,7 +89,7 @@ theorem gvr_ratio (hPrim : GvPrimOutSBounded) (hRU : GvRatioUnitSize)
   obtain ⟨o, heap3, hpr, hext3, hlen3, hcs3, hwf3, hrep3⟩ :=
     hPrim ctx heap2 c s.frame Φ ir.syntax.Op.Mul (alloc.vec.Vec.deref v) _
       ⟨hP, hWP, hg2.2.1, hδ, hcs2, hT⟩ (Lists.frameMono hext2 hS.1) hvals (by omega)
-      (gvr_usize_big hE) (by simp [Value.DimBounded]) (by
+      ratio_dimension_room (by simp [Value.DimBounded]) (by
         intro v hv
         have hv' : Ir.primOut c Φ .mul [.num q, .num (ratioUnitIr u).size] = some (.val v) := hv
         rw [gvr_mul_nums] at hv'

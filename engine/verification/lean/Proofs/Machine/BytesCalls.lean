@@ -66,7 +66,8 @@ theorem elemPost_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.C
     (hnd : ps0.Nodup) (hps0E : ∀ π ∈ ps0, ∃ e ∈ E, e.place = π) :
     eval.machine.add_element_places ctx heap memo kept places p ⦃ r =>
       ElemPost ctx c L E heap es0 π0 ps0 r ⦄ :=
-  add_element_places_spec hS hC hdet hE hEall hEP hDB hNum hCost hHas hPC hSh hSupE hB hbud henv
+  add_element_places_spec hS hC hdet hE hEall hEP hDB hNum hHas
+    (RunRates.native_valid hCost hPC hSh hSupE) hB (by change _ + 2 ^ 45 ≤ Usize.max; simp only [RunRates.native]; omega) henv
     hsub hcl hπ0 he0 hk hp hps hnd hps0E
 
 /-- The post of `swept_by_value_spec`, from the heap `heap` and the value `w`. -/
@@ -142,7 +143,8 @@ theorem placedFromPost_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.con
     (hk : KeptRep ctx.program.exprs.nodes.val heap kept es0)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p π0) :
     eval.machine.placed_from ctx heap memo kept p ⦃ r => PlacedFromPost ctx c L E heap es0 π0 r ⦄ :=
-  placed_from_spec hS hC hdet hE hEall hEP hDB hNum hCost hHas hPC hSh hSupE hB hbud hTF henv hsub
+  placed_from_spec hS hC hdet hE hEall hEP hDB hNum hHas
+    (RunRates.native_valid hCost hPC hSh hSupE) hB (by change _ + 2 ^ 45 ≤ Usize.max; simp only [RunRates.native]; omega) hTF henv hsub
     hcl hπ0 hk hp
 
 /-- The post of `sweep_place_spec`, from the heap `heap`, the answer `es0` and the place `π0`. -/
@@ -177,7 +179,11 @@ theorem sweepPlacePost_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.con
     (hswept : Swept c (Memo.ofEntries es0) π0)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p π0) :
     eval.machine.sweep_place ctx heap memo p ⦃ r => SweepPlacePost ctx c L E heap es0 π0 r ⦄ :=
-  sweep_place_spec hS hC hdet hE hEall hEL hDB hNum hCost hHas hPC hSh hSupE hB hE30 hbud hsv hid
+  sweep_place_spec hS hC hdet hE hEall hEL hDB hNum hHas (RunRates.native_valid hCost hPC hSh hSupE)
+    hB hE30 (by
+      have := Nat.mul_le_mul_left RunRates.native.entry (Nat.sub_le E.length es0.length)
+      simp only [RunRates.native] at this ⊢
+      omega) hsv hid
     henv hsub hswept hp
 
 /-! ## Facts at the calls -/
@@ -600,7 +606,7 @@ theorem total_states_bytes (hdet : ∀ c, Determinism c) {ctx : eval.context.Ctx
       List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1) roots.val psR ∧
       TotalStatesFit ctx c L E heap1 roots psR := by
   obtain ⟨E, hEl, -, -, -, -, -, -⟩ := reference_total (hdet c) hrepr hset
-  obtain ⟨roots, heap1, psR, hrp, -, -, -, hlen1, hpsR, hF, -⟩ :=
+  obtain ⟨roots, heap1, psR, hrp, -, -, -, hlen1, -, hpsR, hF, -⟩ :=
     start_roots hrep hwf hinit hrepr hset
   have hE : E.length ≤ longest := le_trans hEl.2.2.1 hset.planned.hlimit
   have hSupE := supSum_le hset hrepr hEl.1 hEl.placedIn
@@ -662,7 +668,7 @@ theorem run_states_bytes (hdet : ∀ c, Determinism c) {ctx : eval.context.Ctx}
       List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1) roots.val psR ∧
       RunStatesFit ctx c L E heap1 roots psR false ∧ RunStatesFit ctx c L E heap1 roots psR true := by
   obtain ⟨E, hEl, -, -, -, -, -, -⟩ := reference (hdet c) hrepr hset
-  obtain ⟨roots, heap1, psR, hrp, -, -, -, hlen1, hpsR, hF, -⟩ :=
+  obtain ⟨roots, heap1, psR, hrp, -, -, -, hlen1, -, hpsR, hF, -⟩ :=
     start_roots hrep hwf hinit hrepr hset
   have hE : E.length ≤ longest := le_trans hEl.2.2.1 hset.planned.hlimit
   have hSupE := supSum_le hset hrepr hEl.1 hEl.placedIn

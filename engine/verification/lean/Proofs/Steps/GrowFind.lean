@@ -44,7 +44,7 @@ theorem usize_succ_val {k i : Usize} (hk : k.val < 2 ^ 31) (h : k + 1#usize = ok
 frames. -/
 theorem find_reads_loop_grow {nodes : List ir.program.Node} (heap0 : eval.heap.Heap)
     (place : eval.outcome.Place) (v n cond : Usize) (x : Value) (ts : List Ir.Thunk) (Φ : Frame)
-    (op : Expr) (hprog : WfExprs nodes) (hroom : heap0.cells.val.length + 2 ^ 39 ≤ Usize.max)
+    (op : Expr) (hprog : WfExprs nodes) (hroom : heap0.cells.val.length + 3 * ts.length + 8 ≤ Usize.max)
     (hΦ : FrameRep nodes heap0 place.frame.val Φ) (hop : ExprRep nodes place.expr.val op)
     (hx : ValueRep nodes heap0 v.val x) (hts : x.asList? = some ts) (hn : n.val ≤ ts.length)
     (h30 : ts.length ≤ 2 ^ 30) {S : List SObj} (hSe : ∀ y ∈ GrowObjs.elems ts, y ∈ S)
@@ -93,7 +93,7 @@ theorem find_reads_loop_grow {nodes : List ir.program.Node} (heap0 : eval.heap.H
 theorem find_reads_grow {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (place p : eval.outcome.Place) (v n cond : Usize) (x : Value) (ts : List Ir.Thunk)
     (Φ : Frame) (op : Expr) (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
-    (hroom : heap.cells.val.length + 2 ^ 39 ≤ Usize.max)
+    (hroom : heap.cells.val.length + 3 * ts.length + 8 ≤ Usize.max)
     (hΦ : FrameRep nodes heap place.frame.val Φ) (hop : ExprRep nodes place.expr.val op)
     (hx : ValueRep nodes heap v.val x) (hts : x.asList? = some ts) (hn : n.val ≤ ts.length)
     (h30 : ts.length ≤ 2 ^ 30) {S : List SObj} (hSe : ∀ y ∈ GrowObjs.elems ts, y ∈ S)
@@ -169,7 +169,8 @@ theorem find_body_done {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ct
   have hΦh := frameMono hg.1 hΦ
   have hxh := repMono hg.1 hx
   have hlen : heap.cells.val.length ≤ heap0.cells.val.length + 3 * k.val := hg.2.2.1
-  have hr39 : heap.cells.val.length + 2 ^ 39 ≤ Usize.max := by have := hroom.1; omega
+  have hscan := hroom.traversal hx hts
+  have reads_room : heap.cells.val.length + 3 * ts.length + 8 ≤ Usize.max := by omega
   unfold eval.steps_lists.step_find_loop0.body at hb
   cases stop with
   | Found k1 =>
@@ -212,7 +213,7 @@ theorem find_body_done {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ct
     subst hr
     have hfg := spec_at (P := fun q => Grew ctx.program.exprs.nodes.val heap q.2 (3 * i2.val) ∧
       Grow ctx.program.exprs.nodes.val S 0 heap q.2)
-      (find_reads_grow heap { frame := i, expr := i1 } p v i2 cond x ts Φ op hwf hprog hr39 hΦh
+      (find_reads_grow heap { frame := i, expr := i1 } p v i2 cond x ts Φ op hwf hprog reads_room hΦh
         hop hxh hts (by omega) h30 hSe hSf) hfr
     exact grow_trans hgr hfg.2
   | Nothing =>
@@ -253,7 +254,7 @@ theorem find_body_done {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ct
       obtain ⟨⟨reads, heap1⟩, hfr, hb1⟩ := f1_bind_ok_inv hb
       have hfg := spec_at (P := fun q => Grew ctx.program.exprs.nodes.val heap q.2 (3 * n.val) ∧
         Grow ctx.program.exprs.nodes.val S 0 heap q.2)
-        (find_reads_grow heap { frame := i, expr := i1 } p v n cond x ts Φ op hwf hprog hr39 hΦh
+        (find_reads_grow heap { frame := i, expr := i1 } p v n cond x ts Φ op hwf hprog reads_room hΦh
           hop hxh hts hnl h30 hSe hSf) hfr
       simp only at hfg hb1
       obtain ⟨⟨o, heap2⟩, hra, hb2⟩ := f1_bind_ok_inv hb1

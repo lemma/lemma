@@ -117,7 +117,7 @@ theorem routeBinder {Φ : Frame} {o : Occ} {ops : List (Nat × Nat)}
     omega
 
 /-- The per-frame part of the read budget uses only the step's fixed reads. -/
-theorem route_base_le (P : Program) (A : Annotations) (N : Nat) (b : Bool) (env : Room.Env)
+theorem route_base_le (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (b : Bool) (env : Room.Env)
     (x : Expr) (a : Ann) :
     cBind x + cMember (kidCnt P A N b env x a) x + cUsize (kidCnt P A N b env x a) x ≤
       rd0 P A N b env x a := by
@@ -161,6 +161,7 @@ theorem routeWeight_at_site {c : Ctx} {o : Occ} {Φ : Frame}
     rw [rrOne_given c.prog A L.rows o hg, hg]
     simp only [rd0, rd]
     rw [(wide o.a).d, hok.d]
+    exact le_rfl
   · have ng := fun l fb h => given ⟨l, fb, h⟩
     have raw := otherPath_reads ng (routeKids F L.rows hn site ng hok hc)
       (routeKids (conc := false) F L.rows hn site ng (wide o.a) (fun h => by cases h))

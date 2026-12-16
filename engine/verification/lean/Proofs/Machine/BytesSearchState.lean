@@ -83,29 +83,29 @@ theorem SearchSchedule.bounds {L : LoopEnv} {paid : Nat → Nat} (schedule : Sea
 
 variable {P : Program} {A : Annotations} {N : Nat} {L : LoopEnv} {paid : Nat → Nat}
 
-theorem searchBuffersBound (plan : P.queryRoom A N ≤ roomCap)
+theorem searchBuffersAt {cap : Nat} (hc : cap * bCell ≤ roomCap)
+    (fits : VecFits cap keyedIndexBytes)
     (state : LState) (inv : LoopInvAt L paid state) (mono : Monotone paid)
     (tree : L.T ≤ 2 ^ 56)
     (wit : WitBound L) (dom : DoneDom L)
     (fixed : L.fixedR.length ≤ 1) (fixed' : L.fixedL.length ≤ 1)
-    (places : L.ps.length ≤ Pid P A N)
-    (budget : L.heap0.cells.val.length + paid L.T + unheld L.nodes L.heap0 L.Ob ≤ Hcells P A N) :
+    (places : L.ps.length ≤ 2^55)
+    (budget : L.heap0.cells.val.length + paid L.T + unheld L.nodes L.heap0 L.Ob ≤ cap) :
     SearchBuffers L state := by
   obtain ⟨heap,depths,memo,choices,g,missing,seen,searching⟩ := state
   obtain ⟨-,wf,small,-,live,final,mark⟩ := inv
   have limit (i : Nat) (hi : i ≤ L.T) (grow : Grow L.nodes L.Ob (paid i) L.heap0 heap) :
-      heap.cells.val.length ≤ Hcells P A N :=
+      heap.cells.val.length ≤ cap :=
     (grow_len_unheld (grow_mono_c grow (mono hi))).trans budget
-  have size : heap.cells.val.length ≤ Hcells P A N := by
+  have size : heap.cells.val.length ≤ cap := by
     cases searching with
     | false => exact limit _ le_rfl (final rfl).2
     | true =>
       obtain ⟨fs,gs,h,-,grow⟩ := live rfl
       exact limit _ (live_facts wit h).2.2.2.2.1.2.1.le grow
-  have bytes := prefixBytes wf small (VecFits.mono (ledgerIndexFits plan) size le_rfl)
-  obtain ⟨hc,-,hp,-⟩ := RoomCount.queryRoom_terms P A N
+  have bytes := prefixBytes wf small (VecFits.mono fits size le_rfl)
   have hd : L.D = L.ps.length := rfl
-  simp only [bCell,bRecord,roomCap] at hc hp plan
+  unfold bCell roomCap at hc
   have count : L.fixedR.length + L.D ≤ 2 ^ 56 := by omega
   have count' : L.fixedL.length + L.D ≤ 2 ^ 56 := by omega
   have acc : RepRoom g.rep ∧ SeenRoom g.reads g.seen ∧ SeenRoom missing seen := by
@@ -131,6 +131,20 @@ theorem searchBuffersBound (plan : P.queryRoom A N ≤ roomCap)
     VecFits.mono frames (t.le.trans len) (by decide),VecFits.mono pool ?_ le_rfl⟩
   rw [cf,flatten_len_eq fr]
   exact pool_le_tree reach (fr.length_eq.symm.le.trans len)
+
+theorem searchBuffersBound (plan : P.queryRoom A N ≤ roomCap)
+    (state : LState) (inv : LoopInvAt L paid state) (mono : Monotone paid)
+    (tree : L.T ≤ 2 ^ 56)
+    (wit : WitBound L) (dom : DoneDom L)
+    (fixed : L.fixedR.length ≤ 1) (fixed' : L.fixedL.length ≤ 1)
+    (places : L.ps.length ≤ Pid P A N)
+    (budget : L.heap0.cells.val.length + paid L.T + unheld L.nodes L.heap0 L.Ob ≤ Hcells P A N) :
+    SearchBuffers L state := by
+  obtain ⟨hc,-,hp,-⟩ := RoomCount.queryRoom_terms P A N
+  refine searchBuffersAt (hc.trans plan) (ledgerIndexFits plan) state inv mono tree wit dom
+    fixed fixed' ?_ budget
+  simp only [bRecord,roomCap] at hp plan
+  omega
 
 theorem searchBuffers (plan : P.queryRoom A N ≤ roomCap)
     (state : LState) (inv : LoopInvAt L paid state) (schedule : SearchSchedule L paid)

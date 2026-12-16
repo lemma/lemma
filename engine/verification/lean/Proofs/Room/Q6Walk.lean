@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q5Node
 public import Proofs.Plan.OccWalk
 
@@ -217,13 +218,13 @@ def frameM (nodes : List ir.program.Node) (f : plan.room.Part) : Nat :=
   1 + (((partsAt nodes f.expr.val f.conc).drop f.next.val).map fun u => 2 * wt u).sum
 
 /-- The parts of an item of the walk are of an expression of the program: no more than `2^28`. -/
-theorem hasExpr_parts_28 {P : Program} (hrep : P.Representable) {e : Expr} (h : P.HasExpr e) :
+theorem hasExpr_parts_28 {P : Program} (hrep : Walkable P) {e : Expr} (h : P.HasExpr e) :
     e.parts.length ≤ 2 ^ 28 := by
   obtain ⟨-, -, -, -, -, -, -, hp, -⟩ := hrep.2.2.1
   exact hp e h
 
 /-- Expressions of the program, each a part of the one before: no more than `2^28`. -/
-theorem chain_length_le {P : Program} (hrep : P.Representable) (L : List Expr)
+theorem chain_length_le {P : Program} (hrep : Walkable P) (L : List Expr)
     (hc : L.IsChain (fun a b => b ∈ a.parts)) (hH : ∀ e ∈ L, P.HasExpr e) : L.length ≤ 2 ^ 28 := by
   obtain ⟨-, -, -, -, -, -, -, -, es, hes, -, hes28⟩ := hrep.2.2.1
   have : Trans (fun a b : Expr => SizeOf.sizeOf b < SizeOf.sizeOf a)
@@ -236,6 +237,28 @@ theorem chain_length_le {P : Program} (hrep : P.Representable) (L : List Expr)
   have hsub : L ⊆ es := fun e he => hes e (hH e he)
   have := (hnd.subperm hsub).length_le
   omega
+
+theorem pathSlots_bound {P : Program} (h : Platform64 ∨ NarrowWalk P) (xs : List Expr)
+    (hc : xs.IsChain (fun a b => b ∈ a.parts)) (hh : ∀ e ∈ xs, P.HasExpr e)
+    (hl : xs.length ≤ 2 ^ 28) (hp : ∀ e ∈ xs, e.parts.length ≤ 2 ^ 28) :
+    4 * pathSlots xs ≤ Usize.max := by
+  rcases h with hw | hn
+  · have hs : pathSlots xs ≤ xs.length * 2 ^ 28 := by
+      clear hc hh hl
+      induction xs with
+      | nil => simp [pathSlots]
+      | cons e es ih =>
+        have ht := ih (fun p h => hp p (by simp [h]))
+        have hh := hp e (by simp)
+        change e.parts.length + pathSlots es ≤ (es.length + 1) * _
+        rw [Nat.add_mul]
+        omega
+    rw [pl2_usize_max_64 hw]
+    omega
+  · have := hn.path xs hc hh
+    unfold largest at this
+    have : 4294967295 ≤ Usize.max := by scalar_tac
+    omega
 
 /-! ## The invariant of the walk -/
 
@@ -270,7 +293,7 @@ theorem linked_parts {p q : plan.room.Part × LFr} (h : Linked P A N E0 p q) :
 
 /-- Items linked one to the next: at most `2^28`. -/
 theorem items_length_le {rp : ir.program.Program} {ra : ir.annotations.Annotations} {B : Nat}
-    (hrep : P.Representable) (Z : List (plan.room.Part × LFr))
+    (hrep : Walkable P) (Z : List (plan.room.Part × LFr))
     (hc : Z.IsChain (Linked P A N E0)) (hf : ∀ p ∈ Z, FrOk P rp ra B p.1 p.2) :
     Z.length ≤ 2 ^ 28 := by
   have hc' : (Z.map (·.2.e)).IsChain (fun a b => b ∈ a.parts) :=
@@ -281,27 +304,32 @@ theorem items_length_le {rp : ir.program.Program} {ra : ir.annotations.Annotatio
     exact (hf p hp).has)
   simpa using this
 
-/-- The parts of the items: no more than `2^28` for each item. -/
-theorem items_start_le {rp : ir.program.Program} {ra : ir.annotations.Annotations} {B : Nat}
-    (hrep : P.Representable) :
+/-- Each slot before the last item is a part of an ancestor. The concrete
+count walk can visit a body twice. -/
+theorem items_start_le {rp : ir.program.Program} {ra : ir.annotations.Annotations} {B : Nat} :
     ∀ (Z : List (plan.room.Part × LFr)) (z : plan.room.Part × LFr),
       (Z ++ [z]).IsChain (Linked P A N E0) → (∀ p ∈ Z ++ [z], FrOk P rp ra B p.1 p.2) →
-      ∀ h ∈ (Z ++ [z]).head?, z.1.start.val ≤ h.1.start.val + 2 ^ 28 * Z.length := by
+      ∀ h ∈ (Z ++ [z]).head?,
+        z.1.start.val ≤ h.1.start.val + 2 * pathSlots (Z.map (·.2.e)) := by
   intro Z
   induction Z with
-  | nil => intro z _ _ h hh; simp at hh; subst hh; simp
+  | nil => intro z _ _ h hh; simp at hh; subst hh; simp [pathSlots]
   | cons a Z ih =>
     intro z hc hf h hh
     simp only [List.cons_append, List.head?_cons, Option.mem_def, Option.some.injEq] at hh
     subst hh
+    have hcnt := (hf a (by simp)).count
+    have hparts : a.1.count.val ≤ 2 * a.2.e.parts.length := by
+      rw [hcnt]
+      unfold xparts
+      split
+      · simp only [List.length_append, List.length_drop]; omega
+      · omega
+    change z.1.start.val ≤ a.1.start.val + 2 * (a.2.e.parts.length + pathSlots (Z.map (·.2.e)))
     cases Z with
     | nil =>
       simp only [List.nil_append, List.cons_append, List.isChain_cons_cons] at hc
-      have hl := hc.1
-      have hcnt := (hf a (by simp)).count
-      have h28 := xparts_len_28 (c := a.2.c) (hasExpr_parts_28 hrep (hf a (by simp)).has)
-      simp only [List.length_cons, List.length_nil]
-      have := hl.2.2.2.2.2.1
+      have := hc.1.2.2.2.2.2.1
       omega
     | cons b Z =>
       have hc' : (b :: Z ++ [z]).IsChain (Linked P A N E0) := by
@@ -310,14 +338,7 @@ theorem items_start_le {rp : ir.program.Program} {ra : ir.annotations.Annotation
         simp only [List.cons_append, List.isChain_cons_cons] at hc; exact hc.1
       have := ih z hc' (fun p hp => hf p (by simp only [List.cons_append, List.mem_cons] at hp ⊢; tauto))
         b (by simp)
-      have hcnt := (hf a (by simp)).count
-      have h28 := xparts_len_28 (c := a.2.c) (hasExpr_parts_28 hrep (hf a (by simp)).has)
       have h3 := hl.2.2.2.2.2.1
-      simp only [List.length_cons] at this ⊢
-      have hm : 2 ^ 28 * (Z.length + 1 + 1) = 2 ^ 28 * (Z.length + 1) + 2 ^ 28 := by ring
-      rw [hm]
-      generalize 2 ^ 28 * (Z.length + 1) = K at this ⊢
-      generalize (2 : Nat) ^ 28 = M at *
       omega
 
 /-- The operands in scope after an item: at most one more than before it. -/

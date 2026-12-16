@@ -40,7 +40,8 @@ theorem must_zero_projection {c : Ctx} {A : Annotations} {L : Limits} {π : Plac
   exact ⟨_,(rootAt_append (Nat.le_refl _)).mpr (OutcomeChain.rootAt_self q label)⟩
 
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family in
-theorem unit_operand_reads {w : World} {A : Annotations} {N : Nat} {o : Occ} {Φ : Frame}
+theorem unit_operand_reads {w : World} [ReadPolicy w.ctx.prog]
+    {A : Annotations} {N : Nat} {o : Occ} {Φ : Frame}
     {fs : List (Expr × Nat × Nat × Int)} {b : Bool} (unit : o.e = .unit fs)
     (kids : ∀ i p, o.e.parts[i]? = some p → (o.e.bodyOp? = none ∨ i = 0) →
       CntB w ⟨Φ,p⟩ (kidCnt w.ctx.prog A N b (if b then o.C else o.W) o.e o.a i)) :
@@ -54,7 +55,8 @@ theorem unit_operand_reads {w : World} {A : Annotations} {N : Nat} {o : Occ} {Φ
     (route_base_le w.ctx.prog A N b (if b then o.C else o.W) o.e o.a)
 
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family in
-theorem unit_site_reads {w : World} {A : Annotations} {L : Limits} {o : Occ} {Φ : Frame}
+theorem unit_site_reads {w : World} [ReadPolicy w.ctx.prog]
+    {A : Annotations} {L : Limits} {o : Occ} {Φ : Frame}
     {fs : List (Expr × Nat × Nat × Int)} (F : FamWorld w A L)
     (req : ReqRowsIn w.ctx.req L.rows) (unit : o.e = .unit fs)
     (pos : PosOK w A o Φ) (good : GoodF w A Φ) (legit : HoldF (LegitA w A) Φ)
@@ -77,7 +79,8 @@ open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.QueryDepthW.Family
 def directAt (w : World) (safe : Place → Prop) (π : Place) (source : Place → Place → Prop := DirectSource w) : Set Place :=
   {σ | ∃ τ, source π τ ∧ safe τ ∧ σ ∈ sourceOutputs w τ}
 
-theorem direct_site_of_kids {w : World} {A : Annotations} {L : Limits} {o : Occ} {Φ : Frame}
+theorem direct_site_of_kids {w : World} [policy : ReadPolicy w.ctx.prog] [ReadCoverage w policy]
+    {A : Annotations} {L : Limits} {o : Occ} {Φ : Frame}
     {safe : Place → Prop} (F : FamWorld w A L) (E : Demand.Env w A L) (rows : w.rowLimit = L.rows)
     (req : ReqRowsIn w.ctx.req L.rows) {K : Check} {os : List (Nat × Nat)}
     (site : Site w A Φ os o.e o.a K) (frames : ∀ τ, safe τ → GoodP w A τ ∧ HoldF (LegitA w A) τ.frame)
@@ -138,7 +141,8 @@ theorem direct_site_of_kids {w : World} {A : Annotations} {L : Limits} {o : Occ}
     | member => exact project ⟨_,_,_,_,h⟩
 
 
-theorem direct_site {w : World} {A : Annotations} {L : Limits} {o : Occ} {Φ : Frame}
+theorem direct_site {w : World} [policy : ReadPolicy w.ctx.prog] [ReadCoverage w policy]
+    {A : Annotations} {L : Limits} {o : Occ} {Φ : Frame}
     {safe : Place → Prop} (F : FamWorld w A L) (E : Demand.Env w A L) (rows : w.rowLimit = L.rows)
     (req : ReqRowsIn w.ctx.req L.rows) (pos : PosOK w A o Φ) (good : GoodF w A Φ)
     (legit : HoldF (LegitA w A) Φ) (frames : ∀ τ, safe τ → GoodP w A τ ∧ HoldF (LegitA w A) τ.frame)
@@ -251,7 +255,8 @@ theorem widening_occurrence_outputs {c : Ctx} {A : Annotations} {L : Limits} {es
       exact (Finset.card_le_card fun σ ht => hu σ (Finset.mem_filter.mp ht).2).trans card
 
 open Lemma.Link.RoomCount.MustSplit in
-theorem widening_direct_outputs {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
+theorem widening_direct_outputs {c : Ctx} {A : Annotations} {L : Limits} [policy : ReadPolicy c.prog] [ReadCoverage (c.widening A L) policy]
+    {es : List Entry}
     {e : Entry} {ch : Key → Key} {rec : Place → ARec → Prop}
     (setup : Setup c A L) (total : TotalLaw c (c.prog.bound A L.rows) es) (entry : e ∈ es)
     (choice : ClassChoice (c.widening A L) ch) (rep : ∀ τ a, rec τ a → ARec.Rep (c.widening A L) τ a) :
@@ -269,7 +274,7 @@ theorem widening_direct_outputs {c : Ctx} {A : Annotations} {L : Limits} {es : L
     simpa [pay, Finset.sum_add_distrib, ← Finset.sum_filter, directReserve, cost] using
       Nat.add_le_add (Nat.mul_le_mul_right (cost o true) frames) (Nat.mul_le_mul_right (cost o false) marked)
   · intro o Ψ hpos good legit
-    have cap := direct_site (safe := safe) (famW_widening setup) (env_widening setup) rfl
+    have cap := direct_site (policy := policy) (safe := safe) (famW_widening setup) (env_widening setup) rfl
       setup.intake.2.2 hpos good legit (fun τ h => by
         obtain ⟨hp,hf⟩ := ids_cw_widening setup total entry choice rep h.1
         exact ⟨hp,legitA_of_cw hf⟩)
@@ -280,7 +285,8 @@ theorem widening_direct_outputs {c : Ctx} {A : Annotations} {L : Limits} {es : L
       simp [pay,hasFirst_query con]
 
 open Lemma.Link.RoomCount.MustSplit in
-theorem must_family_outputs (family : Bool) {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
+theorem must_family_outputs (family : Bool) {c : Ctx} {A : Annotations} {L : Limits} [policy : ReadPolicy c.prog] [ReadCoverage (c.accepting A L) policy]
+    {es : List Entry}
     {e : Entry} {ch : Key → Key} {rec : Place → ARec → Prop}
     (setup : Setup c A L) (total : TotalLaw c (c.prog.bound A L.rows) es) (entry : e ∈ es)
     (choice : ClassChoice (c.accepting A L) ch) (rep : ∀ τ a, rec τ a → ARec.Rep (c.accepting A L) τ a) :
@@ -335,7 +341,7 @@ theorem must_family_outputs (family : Bool) {c : Ctx} {A : Annotations} {L : Lim
         (outputs π).card ≤ directWeight c.prog A L.rows x.2 b := by
       have good := (held π (mem hπ).1).1
       have legit := (hs π (mem hπ).1).1.2.2.1
-      have cap := direct_site (safe := safe) (famW_accepting setup) (env_accepting setup) rfl
+      have cap := direct_site (policy := policy) (safe := safe) (famW_accepting setup) (env_accepting setup) rfl
         (accepting_request_rows c A L)
         (pos.2.2 _ (mem hπ).2.2 π.frame rfl good.inv.2 legit (goodP_instTyW good))
         good.inv.2 legit (fun τ h => by
@@ -369,7 +375,8 @@ theorem must_family_outputs (family : Bool) {c : Ctx} {A : Annotations} {L : Lim
         rw [Finset.not_nonempty_iff_eq_empty.mp existsPlace]
         simp
 
-theorem must_direct_outputs {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
+theorem must_direct_outputs {c : Ctx} {A : Annotations} {L : Limits} [policy : ReadPolicy c.prog] [ReadCoverage (c.accepting A L) policy]
+    {es : List Entry}
     {e : Entry} {ch : Key → Key} {rec : Place → ARec → Prop}
     (setup : Setup c A L) (total : TotalLaw c (c.prog.bound A L.rows) es) (entry : e ∈ es)
     (choice : ClassChoice (c.accepting A L) ch) (rep : ∀ τ a, rec τ a → ARec.Rep (c.accepting A L) τ a) :

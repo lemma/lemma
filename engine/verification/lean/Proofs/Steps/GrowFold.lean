@@ -104,8 +104,9 @@ theorem zero_of_grow {nodes : List ir.program.Node} (heap : eval.heap.Heap) (ty 
 its failing step.** -/
 theorem fold_loop_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hpre : PurePre ctx heap c) (hroom : heap.cells.val.length + 16 < Usize.max)
-    (h45 : 2 ^ 45 ≤ Usize.max) (frame : Usize) (Φ : Frame) (op : ir.syntax.Op) (vs : Slice Usize)
+    (frame : Usize) (Φ : Frame) (op : ir.syntax.Op) (vs : Slice Usize)
     (xs : List Value) (T : Elem) (hside : FoldSide (opIr op) T xs)
+    (dims : ∀ x : Value, x.OfElem T → F1.DimensionRoom x)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
     (acc : Usize) (a : Value) (hacc : ValueRep ctx.program.exprs.nodes.val heap acc.val a)
@@ -119,7 +120,6 @@ theorem fold_loop_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
   have hlv : xs.length = vs.val.length := by simpa using hvs.length_eq.symm
   have hwf := hpre.2.2.1
   have hδ : c.δ = δRust := hpre.2.2.2.1
-  have h2 : 2 * nameLimit < Usize.max := by unfold nameLimit; omega
   have hopE : opIr op = op.toIr := F1.opIr_eq op
   have hsm := hpre.2.2.2.2.1
   unfold eval.lists.fold_out_loop
@@ -144,15 +144,22 @@ theorem fold_loop_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       have hjx : j.val < xs.length := by omega
       have hxj := lb_elem_rep hvs hjx hlt'
       have hxjT : xs[j.val].OfElem T := hside.2.2 _ (List.getElem_mem hjx)
+      have h2 : ∀ y ∈ [bk, xs[j.val]], F1.DimensionRoom y := by
+        intro y hy
+        apply dims
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
+        rcases hy with rfl | rfl
+        · exact hbkT
+        · exact hxjT
       have hxb : ∀ y ∈ [bk, xs[j.val]], y.DimBounded := by
         intro y hy
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
         rcases hy with rfl | rfl
-        · exact hside.2.1 _ hbkT
-        · exact hside.2.1 _ hxjT
+        · exact hside.2.1.1 _ hbkT
+        · exact hside.2.1.1 _ hxjT
       have hrb : ∀ v, Op.apply δRust op.toIr [bk, xs[j.val]] = some (.ok v) → v.DimBounded := by
         intro v hv
-        apply hside.2.1
+        apply hside.2.1.1
         apply lb_primOut_ofElem (c := c) (Φ := Φ) hside.1 hbkT hxjT
         simp [primOut, hδ, hopE, hv]
       have hdrop : xs.drop j.val = xs[j.val] :: xs.drop (j.val + 1) :=
@@ -170,7 +177,7 @@ theorem fold_loop_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
             [bk, xs[j.val]] := by
           rw [ValuesRep, deref_val, hv2]
           exact .cons (by simpa using hacc) (.cons (by rw [hxj']; simpa using hxj) .nil)
-        step with F1.applied_to_spec h2 op (alloc.vec.Vec.deref v2) [bk, xs[j.val]] hvs2 hsm hxb hrb
+        step with F1.applied_to_spec op (alloc.vec.Vec.deref v2) [bk, xs[j.val]] h2 hvs2 hsm hxb hrb
           as ⟨ap, hap⟩
         obtain ⟨hap, hka, hkf⟩ := hap
         cases ap with
@@ -241,8 +248,8 @@ theorem fold_loop_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
         have hj1 : 1 ≤ j.val := hmj rfl
         simp only
         step as ⟨xj, hxj'⟩
-        step with lb_fold_step_spec h2 op m hmo hmk' xj xs[j.val] hsm (by rw [hxj']; simpa using hxj)
-          hxb hrb as ⟨ap, hap⟩
+        step with lb_fold_step_spec op m hmo hmk' xj xs[j.val] hsm (by rw [hxj']; simpa using hxj)
+          h2 hxb hrb as ⟨ap, hap⟩
         obtain ⟨hap, hka, hkf⟩ := hap
         cases ap with
         | Done r =>
@@ -339,10 +346,10 @@ theorem fold_loop_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
 /-- **`sum_out` adds no cell besides the outcome of the sum, its zero and the accumulator at its
 failing step.** -/
 theorem sum_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    {c : Ctx} (hpre : PurePre ctx heap c) (hroom : heap.cells.val.length + 2 ^ 36 ≤ Usize.max)
+    {c : Ctx} (hpre : PurePre ctx heap c) (hroom : heap.cells.val.length + 18 ≤ Usize.max)
     (frame : Usize) (Φ : Frame) (ty : ir.syntax.Elem) (T : Elem) (vs : Slice Usize)
-    (xs : List Value) (h45 : 2 ^ 45 ≤ Usize.max)
-    (hside : FoldSide .add T xs)
+    (xs : List Value)
+    (hside : FoldSide .add T xs) (dims : ∀ x : Value, x.OfElem T → F1.DimensionRoom x)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ) (hT : ElemRep ty T)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) {S : List SObj}
     (hS : ∀ y ∈ optObjs c Φ (sumOut c Φ T xs) ++ GrowObjs.sumObjs c T xs, y ∈ S) :
@@ -392,8 +399,8 @@ theorem sum_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
         simp only [GrowObjs.sumObjs, hx0]
         exact List.mem_cons_of_mem _ hy
     unfold eval.lists.fold_out
-    apply spec_mono (fold_loop_grow hpre1 hroom1 h45 frame Φ .Add vs xs T
-      (by simpa [opIr] using hside) hΦ1 hvs1 z x0 hzr none 0#usize x0 (by simp) (by simp) rfl
+    apply spec_mono (fold_loop_grow hpre1 hroom1 frame Φ .Add vs xs T
+      (by simpa [opIr] using hside) dims hΦ1 hvs1 z x0 hzr none 0#usize x0 (by simp) (by simp) rfl
       (FFold.zeroOf_ofElem hx0) hS')
     intro r hr
     exact grow_trans hgr1 hr
@@ -401,9 +408,10 @@ theorem sum_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
 /-- **`product_out` adds no cell besides the outcome of the product and the accumulator at its
 failing step.** -/
 theorem product_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    {c : Ctx} (hpre : PurePre ctx heap c) (hroom : heap.cells.val.length + 2 ^ 36 ≤ Usize.max)
+    {c : Ctx} (hpre : PurePre ctx heap c) (hroom : heap.cells.val.length + 18 ≤ Usize.max)
     (frame : Usize) (Φ : Frame) (vs : Slice Usize) (xs : List Value)
-    (h45 : 2 ^ 45 ≤ Usize.max) (T : Elem) (hside : FoldSide .mul T xs)
+    (T : Elem) (hside : FoldSide .mul T xs)
+    (dims : ∀ x : Value, x.OfElem T → F1.DimensionRoom x)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) {S : List SObj}
     (hS : ∀ y ∈ optObjs c Φ (productOut c Φ xs) ++ GrowObjs.productObjs c xs, y ∈ S) :
@@ -481,7 +489,7 @@ theorem product_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       rw [h0, List.drop_zero, hop] at hy
       exact hS y hy
     unfold eval.lists.fold_out
-    exact fold_loop_grow hpre hroom1 h45 frame Φ .Mul s rest T hside' hΦ hvr
+    exact fold_loop_grow hpre hroom1 frame Φ .Mul s rest T hside' dims hΦ hvr
       i0 x0 hx0 none 0#usize x0 (by simp) (by simp) rfl (hside.2.2 x0 List.mem_cons_self) hS'
 
 /-- The tail of `sum`. -/
@@ -495,10 +503,10 @@ theorem ewTailGrow_sum {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   intro ts vs reads1 ts' xs hts hvs hn hxl hside S hS
   unfold ewTail
   obtain ⟨⟨out, heap3⟩, hr, hg, hrep⟩ := spec_imp_exists
-    (lb_sum_out_spec (lb_purePre hP) (lb_room36 hP) place.frame Φ ty T
-      (alloc.vec.Vec.deref vs) xs (lb_h45 hP) hside hΦ hT (lb_vals_rep hvs))
-  have hgrow := sum_out_grow (lb_purePre hP) (lb_room36 hP) place.frame Φ ty T
-    (alloc.vec.Vec.deref vs) xs (lb_h45 hP) hside hΦ hT (lb_vals_rep hvs) hS
+    (lb_sum_out_spec (lb_purePre hP) (fold_room hP) place.frame Φ ty T
+      (alloc.vec.Vec.deref vs) xs hside (fold_dimensions hside) hΦ hT (lb_vals_rep hvs))
+  have hgrow := sum_out_grow (lb_purePre hP) (fold_room hP) place.frame Φ ty T
+    (alloc.vec.Vec.deref vs) xs hside (fold_dimensions hside) hΦ hT (lb_vals_rep hvs) hS
   rw [hr] at hgrow
   have hgr := (spec_ok _).1 hgrow
   simp only at hgr hrep
@@ -527,10 +535,10 @@ theorem ewTailGrow_product {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   obtain ⟨T, hside⟩ := hside
   unfold ewTail
   obtain ⟨⟨out, heap3⟩, hr, hg, hrep⟩ := spec_imp_exists
-    (lb_product_out_spec (lb_purePre hP) (lb_room36 hP) place.frame Φ
-      (alloc.vec.Vec.deref vs) xs (lb_h45 hP) T hside hΦ (lb_vals_rep hvs))
-  have hgrow := product_out_grow (lb_purePre hP) (lb_room36 hP) place.frame Φ
-    (alloc.vec.Vec.deref vs) xs (lb_h45 hP) T hside hΦ (lb_vals_rep hvs) hS
+    (lb_product_out_spec (lb_purePre hP) (fold_room hP) place.frame Φ
+      (alloc.vec.Vec.deref vs) xs T hside (fold_dimensions hside) hΦ (lb_vals_rep hvs))
+  have hgrow := product_out_grow (lb_purePre hP) (fold_room hP) place.frame Φ
+    (alloc.vec.Vec.deref vs) xs T hside (fold_dimensions hside) hΦ (lb_vals_rep hvs) hS
   rw [hr] at hgrow
   have hgr := (spec_ok _).1 hgrow
   simp only at hgr hrep

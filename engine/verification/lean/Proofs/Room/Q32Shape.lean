@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q31ShapeWalk
 
 /-! `plan::room` (`query_room`), `shape_of`: a step of its stack and the whole walk. -/
@@ -15,7 +16,7 @@ variable (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Progra
   (A : Annotations) (N : Nat)
 
 /-- A step of the loop of `shape_of`. -/
-theorem shape_step (hin : PlanInputs rp ra P A) (T : List Occ) (hT : T.length ≤ Usize.max) :
+theorem shape_step (hin : BudgetInputs rp ra P A) (T : List Occ) (hT : T.length ≤ Usize.max) :
     ∀ m (q : ShSt), ShInv rp ra P A N T m q →
       (fun ((apps1, prods1, stack1, top1) : ShSt) => plan.room.shape_of_loop1.body rp.exprs.nodes
         rp.exprs.slots rp.definitions rp.measures rp.root ra rp.exprs.nodes apps1 prods1 stack1 top1) q
@@ -152,14 +153,14 @@ theorem shape_init_spec (p : Usize) (D : Definition) (hD : P.definitions[p.val]?
 
 /-- `shape_of`: the applications, with their frames, and the frames of the producers of the
 occurrences of the roots of `p` with one frame each, in some order. -/
-theorem shape_of_spec (hin : PlanInputs rp ra P A) (p : Usize) (D : Definition)
+theorem shape_of_spec (hin : BudgetInputs rp ra P A) (p : Usize) (D : Definition)
     (hD : P.definitions[p.val]? = some D) (E : Env)
     (hT : ((D.roots A p.val).flatMap fun x => occO P A N true (rootO E p.val 1 x)).length ≤
       Usize.max) :
     plan.room.shape_of rp ra p ⦃ s =>
       ShPost ((D.roots A p.val).flatMap fun x => occO P A N true (rootO E p.val 1 x))
         (s.apps, s.prods) ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hpd : p.val < P.definitions.length := (List.getElem?_eq_some_iff.mp hD).1
   have hplt : p.val < nameLimit := by have := hrep.2.2.1.1; omega
   unfold plan.room.shape_of

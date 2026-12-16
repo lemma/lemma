@@ -9,3 +9,11 @@ pub mod install;
 pub mod lsp;
 pub mod openapi;
 pub mod workspace;
+
+pub mod mcp {
+    use crate::documentation;
+    pub mod catalog;
+    pub mod error;
+    pub mod quality;
+    pub mod tools;
+}

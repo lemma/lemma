@@ -51,12 +51,12 @@ theorem requestSized_of {c : Ctx} (hc : c.RequestRepresentable) : RequestSized c
   obtain ⟨_, _, _, ⟨ps, hpl, hps⟩, ⟨vs, hvl, hvs⟩, _⟩ := hc
   exact ⟨⟨ps, hps, (length_le_max hpl)⟩, ⟨vs, hvs, length_le_max hvl⟩⟩
 
-theorem exists_good_vals {c : Ctx} (hp : Platform64) (hc : c.RequestRepresentable) (hs : RequestSized c)
+theorem exists_good_vals {c : Ctx} (hc : c.RequestRepresentable) (hs : RequestSized c)
     {T : List Key} (hTm : ∀ k, k ∈ T ↔ k ∈ reqPaths c) :
     ∃ V, GoodVals T V ∧ ∀ y, y ∈ V ↔ y ∈ reqVals c := by
   obtain ⟨vs, hvs, hl⟩ := hs.2
   obtain ⟨V, hnd, hmem, hlen, hsort⟩ := exists_sorted (fun x : ReqVal => sizeOf x) (reqVals c) vs hvs
-  refine ⟨V, ⟨hnd, fun x hx => reqVals_named hc ((hmem x).mp hx), ?_, ?_, by omega, hp⟩, hmem⟩
+  refine ⟨V, ⟨hnd, fun x hx => reqVals_named hc ((hmem x).mp hx), ?_, ?_, by omega⟩, hmem⟩
   · intro x hx y hy
     have hy' : y ∈ V := (hmem y).mpr (reqVals_part ((hmem x).mp hx) hy)
     exact ⟨hy', hsort.lt_of_key_lt (posOf_spec hy') (posOf_spec hx) (sizeOf_lt_of_part hy)⟩
@@ -204,20 +204,18 @@ theorem requestRep_of {c : Ctx} {T : List Key} {V : List ReqVal} {Es : List Key}
 
 /-- The Rust data that stand for a context exist (`EncodeRequest`), from data of the plan whose index
 of expressions has at most 16 slots or four times its nodes. -/
-theorem encodeRequest_of_plan (hE : ∀ P A L, P.Representable → Annotations.Representable P A →
+theorem encodeRequest_of_plan (hE : ∀ P A L, P.Encodable → Annotations.Representable P A →
     L.Representable → ∃ d : PlanData, PlanRep d P A L ∧ d.program.exprs.nodes.val.length < nameLimit ∧
-      d.program.exprs.slots.val.length ≤ max 16 (4 * d.program.exprs.nodes.val.length)) :
-    EncodeRequest := by
-  intro c hc
-  have hs : RequestSized c := requestSized_of hc.2.2
-  obtain ⟨hP, hA, hR⟩ := hc
+      d.program.exprs.slots.val.length ≤ max 16 (4 * d.program.exprs.nodes.val.length))
+    (c : Ctx) (hc : c.Encodable) : ∃ d : CtxData, CtxDataRep d c ∧ InitialHeap d.heap := by
+  have hs : RequestSized c := requestSized_of hc.2.2.1
+  obtain ⟨hP, hA, hR, ps, hpl', hroom, hps⟩ := hc
   obtain ⟨d0, hd0, hn0, hs0⟩ := hE c.prog c.ann ⟨0, 0⟩ hP hA
     (by simp [Limits.Representable, nameLimit])
-  obtain ⟨ps, hpl', hps⟩ := hR.2.2.2.1
   have hpl : ps.length ≤ Usize.max := length_le_max hpl'
   obtain ⟨T, hT, hTm, hTl⟩ := exists_good_paths (reqPaths c) (reqPaths_nil c)
     (fun k hk => reqPaths_named hR hk) (fun k hk _ => reqPaths_parent hk) ps hps hpl
-  obtain ⟨V, hV, hVm⟩ := exists_good_vals hP.1 hR hs hTm
+  obtain ⟨V, hV, hVm⟩ := exists_good_vals hR hs hTm
   obtain ⟨ks, hkl, hks⟩ := hR.1
   obtain ⟨Es, hEnd, hEm, hEl, -⟩ := exists_sorted (fun _ : Key => 0)
     {k | c.req k ≠ none} ks (fun k hk => hks k hk)
@@ -229,8 +227,7 @@ theorem encodeRequest_of_plan (hE : ∀ P A L, P.Representable → Annotations.R
   have hl2 : (Es.map (entryOf c T V)).length ≤ Usize.max := by
     simpa using length_le_max (lt_of_le_of_lt hEl hkl)
   have hlT : T.length < Usize.max := by
-    have : ps.length < 2 ^ 32 := by simpa [nameLimit] using hpl'
-    have := usize_max_of_platform hV.platform
+    rw [usize_max_word]
     omega
   have hl3 : (firstSlots (Es.map (entryOf c T V)) T.length).length ≤ Usize.max := by
     simp only [firstSlots, List.length_map, List.length_range]

@@ -1,161 +1,96 @@
 # @lemmabase/lemma-engine
 
-> [Lemma](https://github.com/lemma/lemma) is a declarative language for business rules. **This package is the Lemma engine for JavaScript and TypeScript**: browser, Node, Bun, Deno, Cloudflare Workers, Vercel Edge, etc.
+Compile and evaluate Lemma specifications in JavaScript and TypeScript with WebAssembly.
 
-Pricing tiers, tax brackets, leave entitlement, eligibility checks, discount stacks: the rules that change, that auditors ask about, that legal writes in PDFs and engineers re-implement in operational code... Lemma is a language built specifically for your business rules. It is readable by stakeholders, executable anywhere, and impossible to drift out of sync.
-
-```lemma
-spec pricing 2026-01-01
-
-data money: measure
-  -> unit eur: 1.00
-
-data quantity: number
-data is_vip:   false
-
-rule unit_price:
-  20 eur
-  unless quantity >= 10 then 18 eur
-  unless quantity >= 50 then 16 eur
-  unless is_vip         then 15 eur
-
-rule total:
-  unit_price * quantity
-```
-
-```javascript
-import { Lemma } from '@lemmabase/lemma-engine';
-
-const engine = await Lemma();
-await engine.load({ 'pricing.lemma': pricing });
-
-const response = engine.evaluate({ spec: 'pricing', data: { quantity: 50n, is_vip: false } });
-// response.results.unit_price → 16 eur
-// response.results.total      → 800 eur
-```
-
-The `Response` carries every rule's value (or `veto` if no result could be computed). When inputs are still unbound, that rule includes `missing_data` (`string[]` input keys). Types, filled literals, and suggestions are on `engine.show(...)` only, not on the evaluate response. `Show` is a Draft 2020-12 JSON Schema for the evaluation data: validate evaluation data against it as is; Lemma metadata sits under `x-lemma-*` (`Show.properties[key]["x-lemma-type"]`, `["x-lemma-suggestion"]`, `Show["x-lemma-rules"]`).
-
-## Why use it from JavaScript?
-
-- **Deterministic.** `(spec, data, effective_date) → result`. No DB, no clock, no ambient state. Same inputs → same outputs, every time.
-- **Explainable.** Pass `explain: true` in your `evaluate()` options to get a per-rule explanation tree; see [api.v1.json](https://github.com/lemma/lemma/blob/main/engine/packages/bindings/schemas/api.v1.json). Pair with the [CLI](https://github.com/lemma/lemma) for human reasoning tables.
-- **Time-aware.** Multiple versions of the same spec coexist. Pass an `effective` date and the engine resolves the version in force on that day.
-- **Statically checked.** Type errors, missing data, cycles, measure-family mismatches - all caught at `load()` time. Bad specs never reach `evaluate()`.
-- **Runs anywhere JavaScript does.** ~2 MB package, no native binary, no postinstall script.
-- **Editor in a tab.** Includes an in-process language server and a Monaco adapter, so you can build a real Lemma editor experience client-side - diagnostics, completion, formatting... even without setting up a server.
-
-## Install
-
-```bash
+```sh
 npm install @lemmabase/lemma-engine
 ```
 
 ## Browser
 
-```javascript
+Serve the JavaScript modules and `lemma_bg.wasm` over HTTP or HTTPS. The browser entry loads the Wasm asset relative to the module.
+
+```js
 import { Lemma } from '@lemmabase/lemma-engine';
 
 const engine = await Lemma();
+try {
+  engine.load({
+    'payroll.lemma': `spec payroll
+data hours: number
+rule pay: hours * 20`,
+  });
+  const response = engine.evaluate({
+    spec: 'payroll',
+    effective: '2026-03-01',
+    rules: 'pay',
+    data: { hours: '7.5' },
+    explain: true,
+  });
+  console.log(response.results.pay.number); // "150"
+  console.log(response.results.pay.explanation.graph.steps);
+} finally {
+  engine.free();
+}
 ```
 
-`Lemma()` initializes the engine once and returns an `Engine`. Serve over **http(s)**, not `file://`. For manual control: `init()` then `new Engine()`.
+## Node and bundled deployments
 
-If your bundler emits IIFE, can't resolve `import.meta.url`, or refuses to ship the engine module as a separate asset, use the inlined entry. Everything ships in one JS bundle:
+The `/iife` entry embeds the Wasm bytes. It works without fetching a separate file.
 
-```javascript
+```js
 import { Lemma } from '@lemmabase/lemma-engine/iife';
-```
-
-esbuild users get an auto-rewriting plugin:
-
-```javascript
-import { lemmaEngineEsbuildPlugin } from '@lemmabase/lemma-engine/esbuild';
-
-esbuild.build({ /* ... */ plugins: [lemmaEngineEsbuildPlugin()] });
-```
-
-## Node
-
-Identical to the browser path:
-
-```javascript
-import { Lemma } from '@lemmabase/lemma-engine';
 
 const engine = await Lemma();
 ```
 
-For zero-fetch startup: `initSync({ module })` then `new Engine()`.
+For synchronous Node startup from the separate asset, use the package's main entry.
 
-## In-process LSP + Monaco
+```js
+import { readFileSync } from 'node:fs';
+import { Engine, initSync } from '@lemmabase/lemma-engine';
 
-```javascript
-import { init } from '@lemmabase/lemma-engine';
-import { LspClient } from '@lemmabase/lemma-engine/lsp-client';
-
-await init();
-const client = new LspClient(monaco);
-await client.start();
-await client.initialize();
-
-client.onDiagnostics((uri, diagnostics) => { /* render */ });
-client.didOpen('file:///pricing.lemma', 'lemma', 1, source);
+const entry = import.meta.resolve('@lemmabase/lemma-engine');
+initSync({ module: readFileSync(new URL('./lemma_bg.wasm', entry)) });
+const engine = new Engine();
 ```
 
-A pre-wired Monaco adapter ships at `@lemmabase/lemma-engine/monaco`.
+The `lemmaEngineEsbuildPlugin()` plugin from `@lemmabase/lemma-engine/esbuild` redirects main package imports to the embedded entry. Other subpaths are left intact.
 
-## API
+## Evaluation
 
-`Engine` (returned by `Lemma()` or `new Engine()`):
+Use `engine.evaluate(options)` or its alias `engine.run(options)`. Each call takes independent input data.
 
-| Method | Description |
-|--------|-------------|
-| `load(code)` | Load inline Lemma source as a volatile source in the default repository |
-| `load(sources)` | Load multiple sources in one planning pass (`Record<label, text>` or `[label, code][]`; object keys keep insertion order; `@org/pkg` keys tag LemmaBase repositories) |
-| `Engine.withLimits(limits)` | Static: create engine with named limit overrides (unknown keys throw) |
-| `install(name)` | Download a repository from LemmaBase; resolves with `{ source, id }`. Does not load. Rejects with `EngineError[]`. |
-| `specs()` | Loaded specs: `Repository[]` with `repository` and temporal `specs` rows (`SpecVersion`). Always includes embedded `lemma` / `spec units`. |
-| `show(repo, name, effective?)` | Spec interface + temporal window; `repo` null for the default repository. |
-| `source(repo, spec?, effective?)` | Canonical Lemma source text. Omit `spec` for whole repository. |
-| `evaluate({ spec, repository?, effective?, data?, rules?, explain? })` | Evaluate. `data` is a tree: strings, booleans, `bigint`, single-unit maps, arrays. JS `number` is rejected. Omit `rules` for all rules; pass a non-empty array to scope. `[]` errors. Returns a `Response`. `explain: true` adds per-rule explanation trees. |
-| `remove(repo, name, effective?)` | Remove a temporal spec slice. |
-| `update(repo, code, attribute?)` | Upsert identities from `code`; Path/Dependency prune siblings with that label. |
-| `limits()` | Resource limits for this engine. |
-| `quality()` | Structural quality recommendations across loaded specs (advisory only). |
-| `format(code, attribute?)` | Canonical formatting; throws `EngineError` on parse error. |
-| `version` | Semver of the loaded WASM build (e.g. `"0.9.12"`). |
+- `spec` selects a specification by name. Supply `repository` for a named repository.
+- `effective` selects the version in force at that instant. An omitted instant uses the current UTC time. Supply an explicit instant for reproducible selection. Time used in a calculation is ordinary input data.
+- `rules` selects a single rule or an array of names. Omit it to evaluate all rules.
+- `data` accepts strings, booleans, integers as `bigint`, lists and row objects. Use decimal strings for fractions. JavaScript numbers are rejected, including inside arrays. A top-level field set to `null` or `undefined` is omitted.
+- Set `explain: true` to include each rule's explanation graph. A step's `reads` are indexes into earlier steps.
 
-Full TypeScript types are bundled - see `lemma.d.ts`.
+Read `response.results[rule]` for the formatted `result`, typed `value`, `missing_data` paths and `violations`. A number's exact rational value has a sign flag and decimal strings for its numerator and denominator. A violated rule has `vetoed: true` and reports the requirements that prevented a value. A row result's `row.index` points into `response.rows`. Its `row.instance` uses one-based paths such as `menu.2`.
 
-### Install from LemmaBase
+## Documents and metadata
 
-Specs that reference `uses … @org/pkg` need that repository available. `install` downloads via the host `fetch` (LemmaBase at `https://lemmabase.com`); call `load` with the repository id as the source label, then load your workspace:
+- `engine.load(sources)` accepts source text, an object mapping labels to source text, or an array of label and text pairs. A duplicate label or invalid document rejects the entire batch.
+- `engine.update(repository, code, label)` replaces a labeled document. Pass `null` for the workspace. A new workspace label adds a document.
+- `engine.specs()` lists spec families in document order within each repository and versions chronologically within each family. `engine.show(repository, spec, effective)` returns a JSON Schema with input types under `x-lemma-type` and rule descriptions under `x-lemma-rules`.
+- `engine.source(repository, spec, effective)` returns formatted source. Omit the spec for the whole repository. `engine.format(code, label)` formats source without loading it.
+- `engine.quality()` returns recommendations with source locations.
 
-```javascript
-import { Lemma } from '@lemmabase/lemma-engine';
+Fetch a repository from LemmaBase and load it explicitly.
 
-const engine = await Lemma();
-const { source, id } = await engine.install('@iso/countries');
-await engine.load({ [id]: source, 'app.lemma': sourceThatUsesStd });
+```js
+const { id, source } = await engine.install('@iso/countries');
+engine.load([[id, source]]);
 ```
 
-In the browser, LemmaBase must allow your origin (CORS). Use `https` or `http://localhost` when using `install`.
+## Diagnostics
 
-## Status
+Loading and updating throw arrays of diagnostics. Installation rejects with an array. A planning or input error can throw a diagnostic or multiple diagnostics. Check `kind`, `message` and `source` when reporting them. Planning happens when selecting a plan, so a document can load successfully and fail on `show` or `evaluate`. Wasm uses 32-bit vector bounds. A program that fits on a 64-bit target can fail admission in Wasm.
 
-Lemma is pre-1.0. The JavaScript API is stable for most use cases, but breaking changes may occur between minor versions. Pin your dependency version and review the [changelog](https://github.com/lemma/lemma/blob/main/CHANGELOG.md) before upgrading.
+## Editor integration
 
-### Runtime traps (internal bugs)
-
-An internal invariant violation (a bug in the engine) traps the runtime. The call throws a `RuntimeError` which you can catch with `try/catch`, but the loaded module is poisoned: constructing a new `Engine()` from the same initialization is not safe. To recover, call `init()` again or run the engine in a Web Worker and respawn the worker on trap. Domain failures (invalid specs, bad data, impossible rules) are reported as `EngineError[]` or vetoes and never cause traps.
-
-## Related
-
-- [`lemmabase.com`](https://lemmabase.com): public database for Lemma Specs
-- [`lemma`](https://crates.io/crates/lemma): REPL, HTTP server, MCP server, formatter
-- [`lemma-engine`](https://crates.io/crates/lemma-engine): same engine as a Rust crate
-- [`lemma_engine` on Hex](https://hex.pm/packages/lemma_engine): Elixir bindings via Rustler
-- VS Code / Cursor extension: search "Lemma Language" in the marketplace
+Call `await init()` from the main entry before using `ServerConfig` and `serve` from `@lemmabase/lemma-engine/lsp`. The package also exports `LspClient` from `/lsp-client` and Monaco registration helpers from `/monaco`.
 
 ## License
 

@@ -36,11 +36,11 @@ structure FoldsN where
   cellsRuns : Nat
 
 /-- The rows of a table of arguments have distinct labels, each a name. -/
-def ArgsOk (t : List (alloc.vec.Vec (Usize × plan.room.Cnt))) : Prop :=
-  ∀ dd, ((trow t dd).map (·.1)).Nodup ∧ ∀ x ∈ (trow t dd).map (·.1), x.val < nameLimit
+def ArgsOk (P : Program) (t : List (alloc.vec.Vec (Usize × plan.room.Cnt))) : Prop :=
+  ∀ dd, ((trow t dd).map (·.1)).Nodup ∧ ∀ x ∈ (trow t dd).map (·.1), x.val < nameLimit ∧ ArgumentLabel P x.val
 
 /-- The Rust `Folds` stands for the record, saturated at `planCap`, with `n` rows of arguments. -/
-structure FoldsRep (out : plan.room.Folds) (n : Nat) (X : FoldsN) : Prop where
+structure FoldsRep (P : Program) (out : plan.room.Folds) (n : Nat) (X : FoldsN) : Prop where
   vmax : out.vmax.val = cl X.vmax
   eimax : out.eimax.val = cl X.eimax
   elmax : out.elmax.val = cl X.elmax
@@ -57,7 +57,7 @@ structure FoldsRep (out : plan.room.Folds) (n : Nat) (X : FoldsN) : Prop where
   rrfa : out.rrfa.val = cl X.rrfa
   args : TabRep out.args.val X.args
   len : out.args.val.length = n
-  ok : ArgsOk out.args.val
+  ok : ArgsOk P out.args.val
   cellsRuns : out.cells_runs.val = cl X.cellsRuns
 
 /-- The count of the label `l` of `d` raised to `C`. -/
@@ -99,7 +99,7 @@ def appBinders (o : Occ) : Nat :=
   | _ => 0
 
 /-- What `fold` adds for the occurrence `o`, with `n` rows of arguments. -/
-noncomputable def FoldsN.step (P : Program) (A : Annotations) (N : Nat) (reg : Bool) (n : Nat)
+noncomputable def FoldsN.step (P : Program) [policy : ReadPolicy P] (A : Annotations) (N : Nat) (reg : Bool) (n : Nat)
     (M : Nat → Nat → Nat) (e1 mm : Nat) (X : FoldsN) (o : Occ) : FoldsN :=
   let V := cnt P A N o.W o.e o.a
   { vmax := if reg then X.vmax else max X.vmax V.v
@@ -145,7 +145,7 @@ structure SiteRep (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P
 
 /-- The walk: with `reg`, the most keys, `M`, `e1`, `mm` for what `matG` reads, and `Room.supRd`
 by definition and label. -/
-structure WalkRep (ra : ir.annotations.Annotations) (P : Program) (A : Annotations) (N : Nat)
+structure WalkRep (ra : ir.annotations.Annotations) (P : Program) [policy : ReadPolicy P] (A : Annotations) (N : Nat)
     (reg : Bool) (M : Nat → Nat → Nat) (e1 mm : Nat) (w : plan.room.Walk) : Prop where
   ann : w.annotations = ra
   reg : w.reg = reg
@@ -153,7 +153,7 @@ structure WalkRep (ra : ir.annotations.Annotations) (P : Program) (A : Annotatio
   e1 : w.e1.val = cl e1
   mm : w.mem_max.val = cl mm
   mem : ∀ dd l, (mgetU w.mem.val dd l).val = cl (M dd l)
-  sup : ∀ dd l, (mgetU w.sup.val dd l).val = cl (supRd P A N dd l)
+  sup : ∀ dd l, (mgetU w.sup.val dd l).val = cl (readSupply P A N dd l)
 
 /-! ## The loops of `fold` -/
 
@@ -189,26 +189,32 @@ theorem fold_loop1_spec (mem : Slice (alloc.vec.Vec (Usize × U128))) (M : Nat �
       exact hb
   · exact ⟨by simp, by simp [cl_zero]⟩
 
-/-- A list of distinct names is at most `nameLimit` long. -/
-theorem nodup_names_length (xs : List Usize) (hn : xs.Nodup) (hb : ∀ x ∈ xs, x.val < nameLimit) :
-    xs.length ≤ nameLimit := by
+/-- Each row contains distinct names from the program's application arguments. -/
+theorem argument_row_room {P : Program} (hw : Platform64 ∨ NarrowWalk P)
+    (xs : List Usize) (hn : xs.Nodup)
+    (hb : ∀ x ∈ xs, x.val < nameLimit ∧ ArgumentLabel P x.val) : xs.length < Usize.max := by
   have hinj : (xs.map (·.val)).Nodup := by
     refine List.Nodup.map_on ?_ hn
     intro a _ b _ h
     scalar_tac
-  have hsub : (xs.map (·.val)).toFinset ⊆ Finset.range nameLimit := by
+  obtain ⟨labels, hcard, hsub⟩ : ∃ labels : Finset Nat, labels.card < Usize.max ∧
+      ∀ x ∈ xs, x.val ∈ labels := by
+    rcases hw with hw | hn
+    · refine ⟨Finset.range nameLimit, ?_, fun x hx => Finset.mem_range.mpr (hb x hx).1⟩
+      rw [Finset.card_range, pl2_usize_max_64 hw]
+      norm_num [nameLimit]
+    · obtain ⟨labels, hcard, hsub⟩ := hn.labels
+      refine ⟨labels, ?_, fun x hx => hsub _ (hb x hx).2⟩
+      unfold largest at hcard
+      have : 4294967295 ≤ Usize.max := by scalar_tac
+      omega
+  have h : (xs.map (·.val)).toFinset ⊆ labels := by
     intro y hy
-    simp only [List.mem_toFinset, List.mem_map] at hy
-    obtain ⟨x, hx, rfl⟩ := hy
-    simpa using hb x hx
-  have := Finset.card_le_card hsub
-  rw [List.toFinset_card_of_nodup hinj, List.length_map, Finset.card_range] at this
-  exact this
-
-theorem name_lt_usize (hp : Platform64) : nameLimit < Usize.max := by
-  rw [pl2_usize_max_64 hp]
-  simp only [nameLimit]
-  norm_num
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp hy)
+    exact hsub x hx
+  have := Finset.card_le_card h
+  rw [List.toFinset_card_of_nodup hinj, List.length_map] at this
+  omega
 
 /-- The labels of the arguments, with `K` the counts of their parts. -/
 def argsAt (args : List ir.program.Argument) (K : Nat → Cnt) (m : Nat) : List (Nat × Cnt) :=
@@ -219,12 +225,12 @@ theorem argsAt_succ (args : List ir.program.Argument) (K : Nat → Cnt) (m : Nat
   simp [argsAt, List.range_succ]
 
 /-- One step of the loops over the arguments: `sup_into` at the label of the argument `i`. -/
-theorem args_step (s : Slice plan.room.Cnt) (v : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.room.Cnt)))
+theorem args_step {P : Program} (s : Slice plan.room.Cnt) (v : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.room.Cnt)))
     (g : Usize) (args : alloc.vec.Vec ir.program.Argument) (i : Usize) (n : Nat) (f : Nat → Nat → Cnt)
     (K : Nat → Cnt) (hv : TabRep v.val (argsFold f g.val (argsAt args.val K i.val)))
-    (hlen : v.val.length = n) (hg : g.val < n) (hok : ArgsOk v.val)
-    (hlab : ∀ a ∈ args.val, a.label.val < nameLimit) (hi : i.val < args.val.length)
-    (hp : Platform64) (hk : ∃ h : i.val < s.val.length, CntRep s.val[i.val] (K i.val)) :
+    (hlen : v.val.length = n) (hg : g.val < n) (hok : ArgsOk P v.val)
+    (hlab : ∀ a ∈ args.val, a.label.val < nameLimit ∧ ArgumentLabel P a.label.val) (hi : i.val < args.val.length)
+    (hp : Platform64 ∨ NarrowWalk P) (hk : ∃ h : i.val < s.val.length, CntRep s.val[i.val] (K i.val)) :
     (do
       let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut v)
       let a ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Argument) args i
@@ -236,7 +242,7 @@ theorem args_step (s : Slice plan.room.Cnt) (v : alloc.vec.Vec (alloc.vec.Vec (U
         plan.room.Cnt))) × Usize) (alloc.vec.Vec (alloc.vec.Vec (Usize × plan.room.Cnt))))) ⦃ r =>
       ∃ v1 i3, r = cont (v1, i3) ∧ i3.val = i.val + 1 ∧
         TabRep v1.val (argsFold f g.val (argsAt args.val K i3.val)) ∧ v1.val.length = n ∧
-        ArgsOk v1.val ⦄ := by
+        ArgsOk P v1.val ⦄ := by
   obtain ⟨hks, hkr⟩ := hk
   have hx : args.val[i.val]? = some args.val[i.val] := List.getElem?_eq_getElem hi
   have hai : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Argument) args i =
@@ -252,10 +258,7 @@ theorem args_step (s : Slice plan.room.Cnt) (v : alloc.vec.Vec (alloc.vec.Vec (U
   simp only [bind_ok, hai, hci]
   have hrow : (trow v.val g.val).length < Usize.max := by
     obtain ⟨hnd, hb⟩ := hok g.val
-    have := nodup_names_length _ hnd hb
-    rw [List.length_map] at this
-    have := name_lt_usize hp
-    omega
+    simpa using argument_row_room hp _ hnd hb
   step with sup_into_spec v.slice g args.val[i.val].label s.val[i.val] _ (K i.val) hv hkr
     (by show g.val < v.val.length; omega) hrow as ⟨t, ht1, ht2, ht3, ht4, ht5, ht6⟩
   step as ⟨i3, hi3⟩
@@ -267,7 +270,7 @@ theorem args_step (s : Slice plan.room.Cnt) (v : alloc.vec.Vec (alloc.vec.Vec (U
   · show t.val.length = n
     rw [ht2]; exact hlen
   · intro dd
-    show ((trow t.val dd).map (·.1)).Nodup ∧ ∀ x ∈ (trow t.val dd).map (·.1), x.val < nameLimit
+    show ((trow t.val dd).map (·.1)).Nodup ∧ ∀ x ∈ (trow t.val dd).map (·.1), x.val < nameLimit ∧ ArgumentLabel P x.val
     by_cases hdd : dd = g.val
     · subst hdd
       obtain ⟨hnd, hb⟩ := hok g.val
@@ -279,22 +282,22 @@ theorem args_step (s : Slice plan.room.Cnt) (v : alloc.vec.Vec (alloc.vec.Vec (U
       exact hok dd
 
 /-- The loop loop0 of `fold`: `sup_into` at the label of each argument with a count. -/
-theorem fold_loop0_spec (s : Slice plan.room.Cnt) (cnt : Usize)
+theorem fold_loop0_spec {P : Program} (s : Slice plan.room.Cnt) (cnt : Usize)
     (v : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.room.Cnt))) (g : Usize)
     (args : alloc.vec.Vec ir.program.Argument) (n : Nat) (f : Nat → Nat → Cnt) (K : Nat → Cnt)
-    (hv : TabRep v.val f) (hlen : v.val.length = n) (hg : g.val < n) (hok : ArgsOk v.val)
-    (hlab : ∀ a ∈ args.val, a.label.val < nameLimit) (hp : Platform64)
+    (hv : TabRep v.val f) (hlen : v.val.length = n) (hg : g.val < n) (hok : ArgsOk P v.val)
+    (hlab : ∀ a ∈ args.val, a.label.val < nameLimit ∧ ArgumentLabel P a.label.val) (hp : Platform64 ∨ NarrowWalk P)
     (hK : ∀ j < min args.val.length cnt.val, ∃ h : j < s.val.length, CntRep s.val[j] (K j)) :
     plan.room.fold_loop0 s cnt v g args 0#usize ⦃ r =>
       TabRep r.val (argsFold f g.val (argsAt args.val K (min args.val.length cnt.val))) ∧
-      r.val.length = n ∧ ArgsOk r.val ⦄ := by
+      r.val.length = n ∧ ArgsOk P r.val ⦄ := by
   unfold plan.room.fold_loop0 plan.room.fold_loop0.body
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.room.Cnt)) × Usize) =>
       args.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ min args.val.length cnt.val ∧
       TabRep q.1.val (argsFold f g.val (argsAt args.val K q.2.val)) ∧ q.1.val.length = n ∧
-      ArgsOk q.1.val)
+      ArgsOk P q.1.val)
   · rintro ⟨u, i⟩ ⟨hi, hu, hul, huo⟩
     dsimp only at hi hu hul huo ⊢
     by_cases ha : i < alloc.vec.Vec.len args
@@ -321,22 +324,22 @@ theorem fold_loop0_spec (s : Slice plan.room.Cnt) (cnt : Usize)
   · exact ⟨by simp, by simpa [argsAt, argsFold] using hv, hlen, hok⟩
 
 /-- The loop loop2 of `fold`: `sup_into` at the label of each argument with a count. -/
-theorem fold_loop2_spec (s : Slice plan.room.Cnt) (cnt : Usize)
+theorem fold_loop2_spec {P : Program} (s : Slice plan.room.Cnt) (cnt : Usize)
     (v : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.room.Cnt))) (g : Usize)
     (args : alloc.vec.Vec ir.program.Argument) (n : Nat) (f : Nat → Nat → Cnt) (K : Nat → Cnt)
-    (hv : TabRep v.val f) (hlen : v.val.length = n) (hg : g.val < n) (hok : ArgsOk v.val)
-    (hlab : ∀ a ∈ args.val, a.label.val < nameLimit) (hp : Platform64)
+    (hv : TabRep v.val f) (hlen : v.val.length = n) (hg : g.val < n) (hok : ArgsOk P v.val)
+    (hlab : ∀ a ∈ args.val, a.label.val < nameLimit ∧ ArgumentLabel P a.label.val) (hp : Platform64 ∨ NarrowWalk P)
     (hK : ∀ j < min args.val.length cnt.val, ∃ h : j < s.val.length, CntRep s.val[j] (K j)) :
     plan.room.fold_loop2 s cnt v g args 0#usize ⦃ r =>
       TabRep r.val (argsFold f g.val (argsAt args.val K (min args.val.length cnt.val))) ∧
-      r.val.length = n ∧ ArgsOk r.val ⦄ := by
+      r.val.length = n ∧ ArgsOk P r.val ⦄ := by
   unfold plan.room.fold_loop2 plan.room.fold_loop2.body
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.room.Cnt)) × Usize) =>
       args.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ min args.val.length cnt.val ∧
       TabRep q.1.val (argsFold f g.val (argsAt args.val K q.2.val)) ∧ q.1.val.length = n ∧
-      ArgsOk q.1.val)
+      ArgsOk P q.1.val)
   · rintro ⟨u, i⟩ ⟨hi, hu, hul, huo⟩
     dsimp only at hi hu hul huo ⊢
     by_cases ha : i < alloc.vec.Vec.len args
@@ -372,7 +375,7 @@ noncomputable def extraOne (P : Program) (A : Annotations) (N : Nat) (o : Occ) :
   | .unique _ | .index _ => (o.kidW P A N 0).el + (o.kidW P A N 0).ei * κ P
   | _ => 0
 
-theorem rrOne_eq (P : Program) (A : Annotations) (N : Nat) (o : Occ) :
+theorem rrOne_eq (P : Program) [policy : ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) :
     o.rrOne P A N = o.rdW P A N + extraOne P A N o + (if o.e.bodyOp?.isSome then 2 else 0) := rfl
 
 /-- The reads of the records outside `rdC`, `rdW` and the bodies. -/
@@ -383,7 +386,7 @@ noncomputable def extraRR (P : Program) (A : Annotations) (N : Nat) (o : Occ) : 
   | .unique _ | .index _ => o.elS P A N + o.F * ((o.kidW P A N 0).ei * κ P)
   | _ => 0
 
-theorem rr_eq (P : Program) (A : Annotations) (N : Nat) (o : Occ) :
+theorem rr_eq (P : Program) [policy : ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) :
     o.rr P A N = o.rdC P A N false + o.sa * o.rdW P A N + extraRR P A N o +
       (if o.e.bodyOp?.isSome then 2 * o.F else 0) := rfl
 
@@ -410,6 +413,19 @@ theorem argsRep_names {nodes : List ir.program.Node} :
     rcases List.mem_cons.mp hx with h | h
     · subst h; exact hl.1 ▸ hl.2
     · exact argsRep_names hr x h
+
+theorem argsRep_labels {nodes : List ir.program.Node} {P : Program} {d n : Nat}
+    {args : List ir.program.Argument} {ars : List (Nat × Expr)}
+    (hh : P.HasExpr (.apply d n ars)) (ha : ArgsRep nodes args ars) :
+    ∀ a ∈ args, a.label.val < nameLimit ∧ ArgumentLabel P a.label.val := by
+  intro a h
+  refine ⟨argsRep_names ha a h, d, n, ars, hh, ?_⟩
+  obtain ⟨i, hi, hget⟩ := List.mem_iff_getElem.mp h
+  obtain ⟨hl, hm⟩ := argsRep_label ha
+  have hi' : i < ars.length := by omega
+  refine ⟨ars[i].2, ?_⟩
+  rw [← hget, hm i hi hi']
+  exact List.getElem_mem hi'
 
 /-- The labels and counts that the loop over the arguments raises are those of `argList`. -/
 theorem argsAt_eq {nodes : List ir.program.Node} {args : List ir.program.Argument}

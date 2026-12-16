@@ -114,10 +114,6 @@ theorem keyLen_of_keyPlaces {P : Program} {j : Instance} {ps : List Place}
     simp only [hD, Option.bind_some] at h
     simp [mapM_some_length _ _ _ h]
 
-theorem pureEnv_of_r {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    (h : PureEnvR ctx heap c) (hr : HeapRoom heap) : PureEnv ctx heap c :=
-  ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, hr, h.2.2.2.2.1, h.2.2.2.2.2⟩
-
 /-! ## The loop of `key_place` -/
 
 /-- **The key places of an instance** (lines 744 to 749): one `key_place` per position, the heap
@@ -126,7 +122,7 @@ theorem choice_keys_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
     (hpe : PureEnvR ctx heap c) {inst : Usize} {I : Instance}
     (hI : InstanceRep ctx.program.exprs.nodes.val heap inst.val I) {ps : List Place}
     (hps : keyPlaces c.prog I = some ps) {len : Usize} (hlen : len.val = ps.length)
-    (hroom : heap.cells.val.length + ps.length + 2 ^ 45 ≤ Usize.max) :
+    (hroom : heap.cells.val.length + ps.length + 1 ≤ Usize.max) :
     eval.query.astep.lists.choice_of_loop0 heap ctx.program ctx.annotations ctx.tables ctx.request
       inst len (alloc.vec.Vec.new eval.outcome.Place) 0#usize ⦃ x =>
       Grew ctx.program.exprs.nodes.val heap x.1 ps.length ∧
@@ -146,10 +142,9 @@ theorem choice_keys_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
     by_cases hlt : m < len
     · have hlt' : m.val < ps.length := by scalar_tac
       simp only [hlt, ↓reduceIte]
-      have hpe' : PureEnv ctx h c :=
-        pureEnv_of_r (hpe.grew hg) (by unfold HeapRoom; have := hg.2.2.1; omega)
       obtain ⟨p, h', hkp, hx, hw', hcs', hl', hp⟩ :=
-        keyPlace_proof ctx h c inst m I ps hpe' (instanceRep_mono (nodesMono_refl _) hg.1 hI) hps hlt'
+        keyPlace_at (hpe.grew hg) (by have := hg.2.2.1; omega)
+          (instanceRep_mono (nodesMono_refl _) hg.1 hI) hps hlt'
       have hkp' : eval.keyed.key_place (eval.context.Ctx.mk ctx.program ctx.annotations ctx.tables
           ctx.request) h inst m = ok (p, h') := hkp
       rw [hkp', bind_ok]
@@ -230,7 +225,7 @@ theorem choice_of_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap}
     {run : eval.query.astep.lists.KeyRun} {S : KR}
     (hrun : KeyRunRep atc.ctx.program.exprs.nodes.val heap run S)
     (hKP : ∀ j, u = .inst j → ∃ ps, keyPlaces c.prog j = some ps ∧
-      heap.cells.val.length + ps.length + 2 ^ 45 ≤ Usize.max ∧
+      heap.cells.val.length + ps.length + 1 ≤ Usize.max ∧
       S.reads.length + ps.length ≤ Usize.max)
     (hpool : S.pool.length < Usize.max) :
     eval.query.astep.lists.choice_of heap atc x run ⦃ r =>

@@ -222,9 +222,9 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.job.use-cross }}" == "true" ]; then
-            cross build --manifest-path engine/packages/bindings/Cargo.toml --target-dir target --locked --profile release-stripped -p lemma_hex --target ${{ matrix.job.target }}
+            cross build --locked --profile release-stripped -p lemma_hex --target ${{ matrix.job.target }}
           else
-            cargo build --manifest-path engine/packages/bindings/Cargo.toml --target-dir target --locked --profile release-stripped -p lemma_hex --target ${{ matrix.job.target }}
+            cargo build --locked --profile release-stripped -p lemma_hex --target ${{ matrix.job.target }}
           fi
 
       - name: Package NIF library

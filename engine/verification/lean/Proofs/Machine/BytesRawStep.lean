@@ -84,7 +84,8 @@ def RawWork (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
 
 set_option maxHeartbeats 1500000 in
 theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : DimensionEnv ctx)
-    {nodes} (nodeEq : ctx.program.exprs.nodes.val = nodes) (word : Usize.max = 2^64-1) (wf : WfHeap nodes h) (small : CellsSmall h)
+    {nodes} (nodeEq : ctx.program.exprs.nodes.val = nodes) (room : HeapStepRoom h)
+    (wf : WfHeap nodes h) (small : CellsSmall h)
     (budget : 96 * h.cells.val.length ≤ 2^61)
     (valid : WfHeap nodes hv) (bytes : HeapBytes hv) (bound : hv.cells.val.length ≤ 2^56)
     (call : eval.steps.step ctx h m p 0#usize = ok (s,hv))
@@ -94,6 +95,8 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
   subst nodes
   refine ⟨call,orderReads wf small,?_⟩
   have store : DoneStorage s hv := fun _ _ _ => bytes
+  have spare := Replay.wf_room valid
+  have space : h.cells.val.length + 2 ≤ Usize.max := by have := room.slack; omega
   have run := call
   unfold eval.steps.step at call
   obtain ⟨n,index,call⟩ := (bind_eq_ok ..).mp call
@@ -111,12 +114,12 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     obtain ⟨⟨v,h1⟩,put,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
     exact ⟨v,draftCall put (storePrefix (heapExtends_refl _) (store _ _ rfl)),rfl⟩
-  | List es ty => exact literalList word wf (by simpa [nodeParts,ids] using size) store call
+  | List es ty => exact literalList spare wf (by simpa [nodeParts,ids] using size) store call
   | Apply f n args =>
     obtain ⟨we,Φ,nl,ars,frame,label,rep⟩ := input
-    exact applicationRaw wf we word limit (by simpa [nodeParts] using size) frame label
+    exact applicationRaw wf we room spare limit (by simpa [nodeParts] using size) frame label
       (by simpa using rep) store call
-  | Unit fs => exact unitRaw dims (by simpa [nodeParts] using size) word wf limit (fun _ _ _ => ⟨valid,bound,bytes⟩) call
+  | Unit fs => exact unitRaw dims (by simpa [nodeParts] using size) wf limit (fun _ _ _ => ⟨valid,bound,bytes⟩) call
   | Choose d bs ty =>
     obtain ⟨y,choose,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
@@ -133,7 +136,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     obtain ⟨g,get,call⟩ := (bind_eq_ok ..).mp run
     simp only [nodeParts,ids,List.length_map] at size
     have cap : es.deref.val.length ≤ 2^30 := by simpa using (show es.val.length ≤ 2^30 by omega)
-    refine ⟨rawOperands word wf small limit cap make get ?_,valueFinish cap make get ?_⟩
+    refine ⟨rawOperands space wf small limit cap make get ?_,valueFinish cap make get ?_⟩
     · rintro os rfl
       obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
       exact ⟨t,test⟩
@@ -143,13 +146,13 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     obtain _ | o := out
     · exact (fail_not_ok call).elim
     cases Result.ok_injective call
-    exact ⟨o,primitivePath word wf small (by simpa using count) valid bytes bound put,rfl⟩
+    exact ⟨o,primitivePath wf small (by simpa using count) valid bytes bound put,rfl⟩
   | Violate op es _ =>
     obtain ⟨ps,make,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨g,get,call⟩ := (bind_eq_ok ..).mp call
     simp only [nodeParts,ids,List.length_map] at size
     have cap : es.deref.val.length ≤ 2^30 := by simpa using (show es.val.length ≤ 2^30 by omega)
-    refine ⟨rawOperands word wf small limit cap make get ?_,valueFinish cap make get ?_⟩
+    refine ⟨rawOperands space wf small limit cap make get ?_,valueFinish cap make get ?_⟩
     · rintro os rfl
       obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
       exact ⟨t,test⟩
@@ -165,7 +168,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     obtain ⟨ps,places,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨g,get,call⟩ := (bind_eq_ok ..).mp call
     refine ⟨⟨v,make,one,rawRoom (by simp [one]) (by decide),
-      rawOperands word wf small limit (by simp [one]) places get ?_⟩,?_⟩
+      rawOperands space wf small limit (by simp [one]) places get ?_⟩,?_⟩
     · rintro os rfl
       obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
       exact ⟨t,test⟩
@@ -187,7 +190,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     obtain ⟨ps,places,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨g,get,call⟩ := (bind_eq_ok ..).mp call
     have fixed : FixedRaw h m p.frame (eval.copies.two_ids a b) [a,b] := by
-      refine ⟨v,make,two,rawRoom (by simp [two]) (by decide),rawOperands word wf small limit (by simp [two]) places get ?_⟩
+      refine ⟨v,make,two,rawRoom (by simp [two]) (by decide),rawOperands space wf small limit (by simp [two]) places get ?_⟩
       rintro os rfl
       obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
       exact ⟨t,test⟩
@@ -204,11 +207,11 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     first
     | exact ⟨o,put,rangeOrder wf bytes put,rfl⟩
     | exact ⟨o,memberWrite wf bytes put,rfl⟩
-    | exact ⟨o,listAppendPath wf word small bytes put,rfl⟩
+    | exact ⟨o,listAppendPath wf spare small bytes put,rfl⟩
     | exact ⟨o,topPath wf small limit valid bytes put,rfl⟩
   | Lookup t ks =>
     simp only [step_list_operator,index,bind_ok] at call
-    exact lookupRaw word wf small limit (by simpa [nodeParts,ids] using size) (fun _ _ _ => ⟨valid,bound,bytes⟩) call
+    exact lookupRaw space wf small limit (by simpa [nodeParts,ids] using size) (fun _ _ _ => ⟨valid,bound,bytes⟩) call
   | First l | Last l =>
     simp only [step_list_operator,index,bind_ok] at call
     refine ⟨endWrites wf small limit valid bytes call,?_⟩
@@ -216,14 +219,15 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     exact endNeed call
   | Map l e =>
     simp only [step_list_operator,index,bind_ok] at call
-    exact mapRaw word wf small store call
+    exact mapRaw spare wf small store call
   | Filter l e | Sum l e _ | Product l e =>
     simp only [step_list_operator,index,bind_ok] at call
-    exact elementRawWork word limit (inputsOf (input (by unfold HeapRoom; omega)) slot) bytes call
+    exact elementRawWork spare limit (inputsOf (input room) slot) bytes call
   | «Sort» l e dir =>
     cases dir <;> simp only [step_list_operator,index,bind_ok] at call <;>
-      exact elementRawWork word limit (inputsOf (input (by unfold HeapRoom; omega)) slot _) bytes call
-  | Given u fb => exact givenRaw input budget store call
+      exact elementRawWork spare limit (inputsOf (input room) slot _) bytes call
+  | Given u fb =>
+    exact givenRaw (input room) budget (Replay.wf_room valid) store call
   | And | Or | Any | All | Find | Unique | Index => exact False.elim input
   | SelfInstance =>
     obtain ⟨inst,read,call⟩ := (bind_eq_ok ..).mp call
@@ -239,7 +243,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     obtain ⟨⟨mp,h1⟩,make,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨s',-,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
-    exact ⟨i,inst,d,member,mp,defn,mem,make,(memberStore make).paid wf word bytes⟩
+    exact ⟨i,inst,d,member,mp,defn,mem,make,(memberStore make).finish wf spare bytes⟩
   | Project e l _ _ =>
     obtain ⟨x,read,call⟩ := (bind_eq_ok ..).mp call
     refine ⟨x,read,?_⟩
@@ -254,7 +258,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
       obtain ⟨x,-,call⟩ := (bind_eq_ok ..).mp call
       have paid : h1 = hv → RawMember ctx h i l hv := by
         rintro rfl
-        exact ⟨d,member,mp,defn,mem,make,(memberStore make).paid wf word bytes⟩
+        exact ⟨d,member,mp,defn,mem,make,(memberStore make).finish wf spare bytes⟩
       refine ⟨i,inst,paid ?_⟩
       cases x with
       | none => cases Result.ok_injective call; rfl

@@ -40,13 +40,20 @@ theorem nat_two_limbs {l : List U32} (h : l.length ≤ 2) : nat l = limbAt l 0 +
   | [x, y], _ => simp [nat, limbAt]
 
 /-- What `count_of` says of a valid number. -/
-theorem count_of_spec (q : math.rationals.Rational) (hq : Rational.Valid q)
-    (h64 : UScalarTy.Usize.numBits = 64) :
+theorem count_of_spec (q : math.rationals.Rational) (hq : Rational.Valid q) :
     eval.lists.count_of q ⦃ r =>
       match r with
       | .Not => ¬ ∃ n : ℕ, (n : ℚ) = Rational.toQ q
       | .Some n => (n.val : ℚ) = Rational.toQ q
-      | .More => ∃ N : ℕ, (N : ℚ) = Rational.toQ q ∧ 2 ^ 64 ≤ N ⦄ := by
+      | .More => ∃ N : ℕ, (N : ℚ) = Rational.toQ q ∧ Usize.max < N ⦄ := by
+  have hbits : UScalarTy.Usize.numBits = 32 ∨ UScalarTy.Usize.numBits = 64 :=
+    System.Platform.numBits_eq
+  have hmax : Usize.max ≤ 2 ^ 64 - 1 := by
+    rcases hbits with h | h <;> simp [Usize.max, Usize.numBits, h]
+  have hcast : (UScalar.hcast .I128 core.num.Usize.MAX).val = (Usize.max : ℤ) := by
+    rw [UScalar.hcast_val_eq]
+    simp only [core.num.Usize.MAX, UScalar.ofNatCore_val_eq, IScalarTy.numBits, Int.bmod]
+    split_ifs <;> omega
   have hw := hq.wf
   unfold eval.lists.count_of
   obtain ⟨b, hb, hbi⟩ := rationals_is_integer_ok hw
@@ -74,20 +81,17 @@ theorem count_of_spec (q : math.rationals.Rational) (hq : Rational.Valid q)
         rw [hqm, ← Int.cast_natCast, Int.toNat_of_nonneg hm0]
       step with rationals_small_integer_spec hw hm as ⟨o, ho⟩
       rcases ho with ⟨x, rfl, hx⟩ | ⟨rfl, hr⟩
-      · simp only
+      · simp only [lift, Std.bind_ok]
         split_ifs with h1
-        · simp only [lift, Std.bind_ok, spec_ok]
-          have hlt : x.val < 2 ^ 64 := by scalar_tac
+        · simp only [spec_ok]
+          have hlt : x.val ≤ (Usize.max : ℤ) := by rw [← hcast]; exact h1
           have hx0 : 0 ≤ x.val := by rw [hx]; exact hm0
-          have : (UScalarTy.Usize.numBits) = 64 := h64
-          rw [UScalar.cast_val_eq, IScalar.hcast_val_eq, this]
-          simp only [UScalarTy.numBits]
-          rw [Int.emod_eq_of_lt hx0 (by omega), hx]
-          rw [Nat.mod_eq_of_lt (by omega)]
-          exact hmN
+          rw [IScalar.hcast_val_eq, Int.emod_eq_of_lt hx0, hx]
+          · exact hmN
+          rcases hbits with h | h <;> simp [Usize.max, Usize.numBits, h] at hlt ⊢ <;> omega
         · simp only [spec_ok]
           refine ⟨m.toNat, hmN, ?_⟩
-          have : 18446744073709551616 ≤ x.val := by scalar_tac
+          have : ¬ x.val ≤ (UScalar.hcast .I128 core.num.Usize.MAX).val := h1
           omega
       · simp only [spec_ok]
         refine ⟨m.toNat, hmN, ?_⟩
@@ -113,9 +117,8 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       ∀ o', Ir.topOut c Φ xs = some o' →
         r.2.cells.val.length ≤ heap.cells.val.length + 3 + 2 * o'.listLen ∧ CellsSmall r.2 ⦄ := by
   obtain ⟨hP, hWP, hwf, hδ, hroom, hsm, hT⟩ := henv
-  have hRoom : ListRoom heap := ⟨by unfold HeapRoom at hroom; omega, hsm⟩
-  have hroom' : heap.cells.val.length + 2 ^ 45 ≤ Usize.max := hroom
-  have h64 : UScalarTy.Usize.numBits = 64 := usize_numBits_64 (by omega)
+  have hRoom := ListRoom.of_stepRoom hroom hsm
+  have hroom' := hRoom.slack
   unfold eval.lists.top_out
   by_cases h2 : vs.val.length = 2
   · obtain ⟨a, b, x, y, hvab, rfl, hx, hy⟩ := valuesRep_two hvs h2
@@ -186,7 +189,7 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
         | some ts =>
           rw [hxa] at hlm
           have hlts : ts.length ≤ 2 ^ 30 := hRoom.asList_len hx hxa
-          obtain ⟨cnt, hcnt, hcm⟩ := spec_imp_exists (count_of_spec r hv h64)
+          obtain ⟨cnt, hcnt, hcm⟩ := spec_imp_exists (count_of_spec r hv)
           rw [hcnt]
           simp only [Std.bind_ok]
           have hqx : Rational.toQ r = q := hq

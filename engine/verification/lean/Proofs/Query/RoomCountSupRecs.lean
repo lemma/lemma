@@ -122,6 +122,6 @@ theorem sup_count_rep {k : RunKind} {ch : Key → Key} {π₀ : Place} {rec : Pl
     (E : Env w A L) (hrep : w.ctx.RequestRepresentable) (hI2 : ReqPos w.ctx.req) {N : Nat}
     (hN : w.rowLimit ≤ N) (hex : ∀ τ a, rec τ a → ARec.Rep w τ a) (hsize : SizeFams w rec) :
     FinLe (KSup k w ch π₀ rec) (3 * Rreq w.ctx.prog A N) :=
-  sup_count E hrep hI2 hN (supRecs_of_rep E hex hsize)
+  sup_count E hrep.2.2.2.2.2.1 hI2 hN (supRecs_of_rep E hex hsize)
 
 end Lemma.Link.RoomCount

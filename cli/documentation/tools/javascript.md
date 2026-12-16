@@ -5,125 +5,93 @@ nav_order: 30
 
 # JavaScript / TypeScript
 
-`@lemmabase/lemma-engine` runs in the browser, Node, Bun, Deno, and edge runtimes.
+Install the WebAssembly engine and its TypeScript declarations.
 
-## Install
-
-```bash
+```sh
 npm install @lemmabase/lemma-engine
 ```
 
-## Usage
+## Load and evaluate in a browser
+
+Serve the JavaScript modules and `lemma_bg.wasm` over HTTP or HTTPS. The main entry locates the Wasm asset relative to the module.
 
 ```javascript
 import { Lemma } from '@lemmabase/lemma-engine';
 
 const engine = await Lemma();
-await engine.load({ 'pricing.lemma': pricing });
-
-const response = engine.evaluate({ spec: 'pricing', data: { quantity: 50n, is_vip: false } });
-// response.results.unit_price → 16 eur
-// response.results.total      → 800 eur
+try {
+  engine.load({
+    'pricing.lemma': `spec pricing
+data quantity: number
+data price: 10
+rule total: quantity * price`,
+  });
+  const response = engine.evaluate({
+    spec: 'pricing',
+    data: { quantity: 25n },
+    rules: ['total'],
+    explain: true,
+  });
+  console.log(response.results.total.number); // "250"
+  console.log(response.results.total.explanation.graph.steps);
+} finally {
+  engine.free();
+}
 ```
 
-`Lemma()` initializes the engine once and returns an `Engine`. Evaluation `data` is a tree: strings, booleans, `bigint`, single-unit maps (`{ eur: "84" }`), arrays. JS `number` is always a double and is rejected (`pass as string: "84"`). `null` / `undefined` omit an object value; as an array item they are rejected (`list item 2 is null`). Keys differing only in case are rejected. Rejections throw an `EngineError` object (`kind: "request"`, `related_data` set to the top-level key). The response carries each rule's value (or veto), per-rule `missing_data` when inputs are still unbound, and optional explanation trees when `evaluate` is called with `explain: true` ([api.v1.json](../../../engine/packages/bindings/schemas/api.v1.json)). Types and suggestions are on `engine.show(...)`: a Draft 2020-12 JSON Schema for the evaluation data (`Show.properties` values are `ShowProperty`, row schemas in `Show.$defs`) with Lemma metadata under `x-lemma-*`. Validate evaluation data against it as is. Non-veto results flatten `RuleResultValue` (`result` + typed field) onto each `RuleResult`.
+Each call takes independent inputs. Use `repository` for a named repository and `effective` to select a version at a particular instant. An omitted instant uses the current UTC time. Supply dates used in calculations as input data. Omit `rules` to evaluate all rules.
 
-## Browser
+## Node and bundled deployments
 
-```javascript
-import { Lemma } from '@lemmabase/lemma-engine';
-
-const engine = await Lemma();
-```
-
-Serve over http(s), not `file://`. For manual control: `init()` then `new Engine()`.
-
-If your bundler emits IIFE, can't resolve `import.meta.url`, or refuses to ship the engine module as a separate asset, use the inlined entry:
+For startup without a separate Wasm fetch, import the entry with embedded bytes.
 
 ```javascript
 import { Lemma } from '@lemmabase/lemma-engine/iife';
-```
-
-esbuild users get an auto-rewriting plugin:
-
-```javascript
-import { lemmaEngineEsbuildPlugin } from '@lemmabase/lemma-engine/esbuild';
-
-esbuild.build({ /* ... */ plugins: [lemmaEngineEsbuildPlugin()] });
-```
-
-## Node
-
-Identical to the browser path:
-
-```javascript
-import { Lemma } from '@lemmabase/lemma-engine';
 
 const engine = await Lemma();
 ```
 
-For zero-fetch startup: `initSync({ module })` then `new Engine()`.
-
-## In-process LSP + Monaco
+To load the asset synchronously in Node, use the main entry.
 
 ```javascript
-import { init } from '@lemmabase/lemma-engine';
-import { LspClient } from '@lemmabase/lemma-engine/lsp-client';
+import { readFileSync } from 'node:fs';
+import { Engine, initSync } from '@lemmabase/lemma-engine';
 
-await init();
-const client = new LspClient(monaco);
-await client.start();
-await client.initialize();
-
-client.onDiagnostics((uri, diagnostics) => { /* render */ });
-client.didOpen('file:///pricing.lemma', 'lemma', 1, source);
+const entry = import.meta.resolve('@lemmabase/lemma-engine');
+initSync({ module: readFileSync(new URL('./lemma_bg.wasm', entry)) });
+const engine = new Engine();
 ```
 
-A pre-wired Monaco adapter ships at `@lemmabase/lemma-engine/monaco`.
+The `lemmaEngineEsbuildPlugin()` plugin from `@lemmabase/lemma-engine/esbuild` redirects main imports to the embedded entry.
 
-## API
+## Inputs and results
 
-`Engine` (returned by `Lemma()` or `new Engine()`):
+Use strings, booleans, `bigint`, single-unit objects such as `{ eur: "84" }`, or arrays. Use decimal strings for fractions. JavaScript numbers are rejected, including inside arrays. A top-level field set to `null` or `undefined` is omitted. An attempt to supply a field sealed by `with` produces a request error.
 
-| Method | Description |
-|--------|-------------|
-| `Engine.withLimits(limits)` | Static: create engine with named limit overrides (unknown keys throw) |
-| `load(code)` | Load inline Lemma source as a volatile source in the default repository |
-| `load(sources)` | Load multiple sources in one planning pass (object or `[label, code][]`; object keys keep insertion order, array form is the explicit ordered API; `@owner/name` keys tag LemmaBase repositories) |
-| `install(name)` | Download a repository from LemmaBase; resolves with `{ source, id }`. Does not load and does not write `lemma_deps/`. |
-| `specs()` | JSON array of `Repository`: each has `repository` and `specs` (`SpecVersion` rows: name, window, `dependencies`). |
-| `show(repo?, spec, effective?)` | `Show`: evaluation-data JSON Schema (`properties` = inputs rules need, `required`, `$defs`, `x-lemma-row-field-needed-by-rules` = parent rules per `$defs` row field) + local types (`x-lemma-types`) + this spec's own rules (`x-lemma-rules`: `ShowRule` with `type`, `path`, `branches`, `depends_on_rules` as `input_key`) + temporal window of the shown version (`x-lemma-effective-from` / `-to`; all versions via `specs()`); no Lemma text. Branch Rule leaves may name imports outside `x-lemma-rules`. |
-| `source(repo?, spec?, effective?)` | Formatted Lemma source (omit `spec` for whole repo) |
-| `evaluate({ spec, repository?, effective?, data?, rules?, explain? })` | Evaluate. Omit `rules` for all rules; pass a non-empty array to scope. `[]` errors. Returns a `Response`. With `explain: true`, per-rule `explanation` matches [api.v1.json](../../../engine/packages/bindings/schemas/api.v1.json). |
-| `remove(repo?, name, effective?)` | Remove a temporal spec slice. |
-| `update(repo?, code, attribute?)` | Upsert identities from `code`; Path/Dependency prune siblings with that label. |
-| `limits()` | Resource limits for this engine. |
-| `quality()` | Structural quality recommendations across loaded specs (advisory only). |
-| `format(code, attribute?)` | Canonical formatting; throws `EngineError` on parse error. |
-| `version` | Semver of the loaded WASM build (e.g. `"0.9.12"`). |
+A result has display text in `result`, the tagged value in `value` when available, and separate arrays for `violations` and `missing_data`. Numbers and ratios preserve a sign flag and exact numerator and denominator strings. If `vetoed` is true, inspect the requirements in `violations`. With `explain: true`, each step's `reads` lists indices into earlier steps of the explanation graph.
 
-Full TypeScript types are bundled (see `lemma.d.ts`).
+For a value list, supply an array such as `{ fares: ['89 eur', '120 eur'] }`. For a list of specs, use row objects such as `{ staff: [{ name: 'Ada', salary: '9000 eur' }] }`. A returned list exposes its items in `list`. A row reference's `row.index` points into `response.rows`, where each reached row appears once. Its `row.instance` uses one-based positions such as `staff.2`.
 
-**API values (`RuleResultValue`):** when present, always `result`, plus exactly one typed field (`measure` / `ratio` / `number` / …) or `range` instead. Same shape on `ShowProperty["x-lemma-value"]` / `ShowProperty["x-lemma-suggestion"]`; non-veto rule results flatten those fields onto `RuleResult` (no `value` wrapper). Measure and ratio maps hold every declared unit name → magnitude string so interactive prompts can switch units.
+## Documents and metadata
 
-**Lists:**
+- `engine.load(sources)` accepts inline text, an object mapping labels to source text, or an array of label and text pairs. A batch with a duplicate label or invalid source leaves the catalog unchanged.
+- `engine.update(repository, code, label)` replaces a labeled document. Pass `null` for the workspace. A new workspace label adds a document.
+- `engine.specs()` groups spec versions by repository. Families retain document order and versions are chronological within a family.
+- `engine.show(repository, spec, effective)` returns a JSON Schema. Inputs appear in `properties`, row schemas in `$defs`, rule expressions in `x-lemma-rules`, and the selected version window in `x-lemma-effective-from` and `x-lemma-effective-to`.
+- `engine.source(repository, spec, effective)` returns formatted source. Omit the spec for the whole repository. `engine.format(code, label)` formats source without loading it.
+- `engine.quality()` reports recommendations with source locations.
 
-- Evaluation data takes an array for a list: strings for a value list (`{ fares: ['89 eur', '120 eur'] }`), objects keyed by row data names for an instance list (`{ staff: [{ name: 'Ada', salary: '9000 eur' }] }`). The array replaces every source row.
-- A list-valued result has `list`, a `RuleResultValue[]`. A row-valued result has `row` (`RowReference`: `spec`, `effective`, `instance` such as `staff.2`, `index`).
-- `index` points into `response.rows`, where each referenced row appears once with its `data` and `rules`. `rows` is absent when no result reaches a row.
-- `SpecResult.path` lists each `uses` hop. Show `x-lemma-type` has `kind: 'list'` with `element` and `key` (`'numbered'` or `{ fields: [...] }`); the property is `type: 'array'` with `items` (an element literal schema, or a `$ref` into `Show.$defs`). An instance list with source rows has an `x-lemma-value` whose `list` items, in row order, carry only `fields`, the fields the row sets (no `result` on the list or its rows).
-- Evaluation data for a slot bound by `uses -> with` (literal or reference) is a request error (sealed). List inputs accept a whole-array replace and/or dotted `list.N.field` keys matching ask keys.
+Loading and updating throw arrays of diagnostics. A planning error can surface on `show` or `evaluate`. Check the diagnostic's `kind`, `message` and `source`. A spec admitted on a 64-bit platform may exceed the 32-bit Wasm allocation bounds.
 
 ## Install from LemmaBase
 
-Specs that `uses` a repository id such as `@iso/countries` need that repository available. `install` downloads via the host `fetch` (LemmaBase is hard-bound to `https://lemmabase.com`); call `load` with the repository id as the source label, then load your workspace:
+`engine.install` uses the host's `fetch`. Browser requests require LemmaBase to allow the origin. Pass the returned ID as the document label.
 
 ```javascript
-import { Lemma } from '@lemmabase/lemma-engine';
-
-const engine = await Lemma();
-const { source, id } = await engine.install('@iso/countries');
-await engine.load({ [id]: source, 'app.lemma': sourceThatUsesStd });
+const { id, source } = await engine.install('@iso/countries');
+engine.load([[id, source]]);
 ```
 
-In the browser, LemmaBase must allow your origin (CORS).
+## In-process LSP and Monaco
+
+Call `await init()` from the main entry before using `ServerConfig` and `serve` from `@lemmabase/lemma-engine/lsp`. The package also exports `LspClient` from `/lsp-client` and Monaco registration helpers from `/monaco`.

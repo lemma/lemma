@@ -67,7 +67,8 @@ noncomputable def Hcells : Nat :=
 
 /-- **The static bound of the measure of the world** (`wlR`): the cells, the entries of the memo
 (`Hren`), the places (`Pid`), the roots met and the roots reached (`Sw` each). -/
-noncomputable def S : Nat := Hcells P A N + Hren P A N + Pid P A N + 2 + Sw P A N + Sw P A N
+noncomputable def S (heap : Nat := Hcells P A N) (cells : Nat := reqCap) : Nat :=
+  heap + Hren P A N + Pid P A N cells + 2 + Sw P A N + Sw P A N
 
 end Static
 
@@ -423,23 +424,37 @@ theorem ledger_memo (h : LedgerInv nodes P A N U heap1 W heap ps T rs G)
   (ledger_memo_card h hw).trans (hf.memo T)
 
 /-- The cells of the heap are at most those of the ledger with the memo at its universe. -/
-theorem ledger_cells_le (h : LedgerInv nodes P A N U heap1 W heap ps T rs G)
-    (hf : StaticFits P A N U Dr heap1) {m : Nat}
+theorem ledger_cells_for (h : LedgerInv nodes P A N U heap1 W heap ps T rs G)
+    (hf : StaticFits P A N U Dr heap1) {m base cells : Nat}
+    (initial : heap1.cells.val.length ≤ base)
+    (request : U.obj.card ≤ Hsup P cells + Hureq P A N (cells / 24))
     (hm : W.renamer.memo.entries.val.length + m ≤ (U.memoAt T).card) :
-    heap.cells.val.length + m * Bren P A N ≤ Hcells P A N := by
+    heap.cells.val.length + m * Bren P A N ≤ base + Hq P A N cells := by
   have h1 := h.cells
   have h2 := (Nat.add_le_add_right (runs_le h.runs h.runCount hf.step) _).trans (hf.runs T)
   have h3 := Nat.mul_le_mul_right (Bren P A N) (hm.trans (hf.memo T))
   rw [Nat.add_mul] at h3
   have h4 := objs_req_le h.objNodup h.obj h.reqSub (nodes := nodes) (heap := heap)
-  have h4' := hf.obj
   have h4'' := h.robj
-  have h5 := hf.base
   have union : (U.paidObjs T).card ≤ (U.robj T).card + (normObjs (U.activeRuns T)).card :=
     Finset.card_union_le _ _
   unfold objectRoom at h4''
-  unfold Hcells
+  have renames : Hren P A N * (1 + 3 * Kb P (bmax P A N) (rhoMax P A N)) =
+      Hren P A N * Bren P A N + routeRoom P A N := by
+    unfold Bren routeRoom Kq
+    ring
+  rw [Hq, renames]
   omega
+
+theorem ledger_cells_le (h : LedgerInv nodes P A N U heap1 W heap ps T rs G)
+    (hf : StaticFits P A N U Dr heap1) {m : Nat}
+    (hm : W.renamer.memo.entries.val.length + m ≤ (U.memoAt T).card) :
+    heap.cells.val.length + m * Bren P A N ≤ Hcells P A N := by
+  have eq : Hcells P A N = H0 P A N + Hq P A N reqCap := by
+    unfold Hcells routeRoom Bren Kq Hq factors
+    ring
+  rw [eq]
+  exact ledger_cells_for h hf hf.base hf.obj hm
 
 /-- **The cells of the heap are at most `Hcells`.** -/
 theorem ledger_cells (h : LedgerInv nodes P A N U heap1 W heap ps T rs G)
@@ -449,10 +464,14 @@ theorem ledger_cells (h : LedgerInv nodes P A N U heap1 W heap ps T rs G)
   omega
 
 /-- **The ledger bounds the measure of the world by `S`.** -/
-theorem ledger_load_of_place_count (h : LedgerInv nodes P A N U heap1 W heap ps T rs G)
+theorem ledger_load_for (h : LedgerInv nodes P A N U heap1 W heap ps T rs G)
     (hw : WfHeap nodes heap) (hf : StaticFits P A N U Dr heap1)
-    (count : ps.length ≤ Pid P A N) : wlR W heap ps T ≤ S P A N := by
-  have h1 := ledger_cells h hw hf
+    {base cells : Nat} (initial : heap1.cells.val.length ≤ base)
+    (request : U.obj.card ≤ Hsup P cells + Hureq P A N (cells / 24))
+    (count : ps.length ≤ Pid P A N cells) :
+    wlR W heap ps T ≤ S P A N (base + Hq P A N cells) cells := by
+  have h1 := ledger_cells_for h hf initial request (m := 0)
+    (by have := ledger_memo_card h hw; omega)
   have h2 := ledger_memo h hw hf
   have h4 := h.roots
   have h6 := (length_le_card_rel h.reachedNodup h.reached
@@ -460,6 +479,15 @@ theorem ledger_load_of_place_count (h : LedgerInv nodes P A N U heap1 W heap ps 
   rw [tableKeys_length] at h6
   unfold wlR S
   omega
+
+theorem ledger_load_of_place_count (h : LedgerInv nodes P A N U heap1 W heap ps T rs G)
+    (hw : WfHeap nodes heap) (hf : StaticFits P A N U Dr heap1)
+    (count : ps.length ≤ Pid P A N) : wlR W heap ps T ≤ S P A N := by
+  have eq : Hcells P A N = H0 P A N + Hq P A N reqCap := by
+    unfold Hcells routeRoom Bren Kq Hq factors
+    ring
+  rw [eq]
+  exact ledger_load_for h hw hf hf.base hf.obj count
 
 theorem ledger_load (h : LedgerInv nodes P A N U heap1 W heap ps T rs G)
     (hw : WfHeap nodes heap) (hf : UnivFits P A N U Dr heap1) : wlR W heap ps T ≤ S P A N :=

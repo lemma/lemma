@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 mod external_catalog;
 mod fixture;
 mod import_template_arc_sharing;

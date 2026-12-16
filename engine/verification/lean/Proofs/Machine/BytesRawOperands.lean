@@ -23,7 +23,7 @@ def RawOperands (h : eval.heap.Heap) (m : eval.outcome.Memo) (frame : Usize) (es
     CountedPushPath (placesBody frame es) es.val.length placeBytes (alloc.vec.Vec.new _) ps ∧
     eval.reads.gather m ps.deref = ok g ∧ RawGatherPath m ps.deref g ∧ GatherFinish h g
 
-theorem rawOperands {h nodes m frame es ps g} (word : Usize.max = 2^64-1)
+theorem rawOperands {h nodes m frame es ps g} (space : h.cells.val.length + 2 ≤ Usize.max)
     (wf : WfHeap nodes h) (small : CellsSmall h) (limit : h.cells.val.length ≤ visitCells)
     (size : (es : Slice Usize).val.length ≤ 2^30)
     (make : eval.reads.places_of frame es = ok ps) (call : eval.reads.gather m ps.deref = ok g)
@@ -36,7 +36,7 @@ theorem rawOperands {h nodes m frame es ps g} (word : Usize.max = 2^64-1)
   rintro os rfl
   obtain ⟨⟨result,hv⟩,test⟩ := finish os rfl
   have count : os.val.length = ps.val.length := by simpa using gather.2.1
-  refine ⟨result,hv,test,strictSources word test (fun _ _ => ⟨nodes,h,heapExtends_refl _,wf,limit.trans (by decide),.inr ⟨wf,small,limit⟩⟩),?_⟩
+  refine ⟨result,hv,test,strictSources test (fun _ _ => ⟨nodes,h,heapExtends_refl _,wf,limit.trans (by decide),.inr ⟨wf,small,limit,space⟩⟩),?_⟩
   rintro vs rfl
   exact valuePath (by simpa [count,len] using size) test
 
@@ -77,7 +77,7 @@ def LookupRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Me
     ValueFinish h m p.frame es.deref
       (fun ps vs => ∃ o, LookupPath ctx h p.frame vs.deref o hv ∧ s = .Done ps o)
 
-theorem lookupRaw {ctx h m p t ks s hv nodes} (word : Usize.max = 2^64-1)
+theorem lookupRaw {ctx h m p t ks s hv nodes} (space : h.cells.val.length + 2 ≤ Usize.max)
     (wf : WfHeap nodes h) (small : CellsSmall h) (limit : h.cells.val.length ≤ visitCells)
     (size : (ks : Slice Usize).val.length + 1 ≤ 2^28)
     (post : ∀ v o, s = eval.outcome.Stepped.Done v o → WfHeap nodes hv ∧ hv.cells.val.length ≤ 2^56 ∧ HeapBytes hv)
@@ -103,7 +103,7 @@ theorem lookupRaw {ctx h m p t ks s hv nodes} (word : Usize.max = 2^64-1)
   have len := path.2.1
   have cap : es.deref.val.length ≤ 2^30 := by simpa using (show es.val.length ≤ 2^30 by omega)
   refine ⟨head,es,put,rawRoom (by omega) (by decide),run,path,
-    rawOperands word wf small limit cap make get ?_,valueFinish cap make get ?_⟩
+    rawOperands space wf small limit cap make get ?_,valueFinish cap make get ?_⟩
   · rintro os rfl
     obtain ⟨t,test,-⟩ := (bind_eq_ok ..).mp call
     exact ⟨t,test⟩

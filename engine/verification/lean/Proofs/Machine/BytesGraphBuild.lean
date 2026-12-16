@@ -229,7 +229,7 @@ theorem shapeVisit {ps ends v} (env : CEnv nodes W w L base ps)
   rename_i md hm
   obtain ⟨mr,eq,rep⟩ := decl
   cases Option.some.inj eq
-  have space := memberTypeSpace env.rep hd hm rep.2.1
+  have space := memberTypeSpace env.rep.1.2 hd hm rep.2.1
   simp only [supplied] at call
   obtain ⟨p,atPlace,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨b,check,call⟩ := (bind_eq_ok ..).mp call
@@ -242,7 +242,9 @@ theorem shapeVisit {ps ends v} (env : CEnv nodes W w L base ps)
     obtain ⟨k,req⟩ := issued.source x present
     have cap := env.rep.2.2.2.2.1 k x req
     refine ⟨p,b,atPlace,check,GlobalBytes.shapeMember
-      ⟨w.ctx,V.prog,V.rep,env.set.planned.haccepted.htyped.2.1⟩ issued.wf space val cap check,?_⟩
+      ⟨w.ctx,V.prog,V.rep.2,
+      .of_small (Nat.le_of_not_gt fun lt => env.set.planned.hsmall (Or.inr (Or.inl lt))),
+      env.set.planned.haccepted.htyped.2.1⟩ issued.wf space val cap check,?_⟩
     rintro rfl
     simp only [↓reduceIte] at call
     obtain ⟨⟨keys,h⟩,rows,-⟩ := (bind_eq_ok ..).mp call

@@ -390,7 +390,7 @@ theorem walk_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {memo : eval.o
           cost_sub_le es (explCost c) (List.nodup_append.mp hnd).1
             (fun k hk => hbd k (List.mem_append_left _ hk))
         have henv : AnswerEnv ctx heap c L memo es :=
-          stepEnv_extend F.env hext hw hm hA (by unfold HeapRoom; omega) hcs F.env.doubled
+          stepEnv_extend F.env hext hw hm hA (by change heap.cells.val.length + 2 ^ 45 ≤ Usize.max; omega) hcs F.env.doubled
         obtain ⟨rs, o, heap1, hst, hext1, hw1, hcs1, hrs, hout1, hlen1⟩ :=
           explain_step F.step F.det F.ansE F.allE F.db F.num F.has F.sub henv hj hpe
         have hlk1 : heap1.lookups = h0.lookups :=

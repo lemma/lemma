@@ -41,18 +41,6 @@ theorem keyed_vec_fits {n b : Nat} (hn : n ≤ 2 ^ 52) (hb : b ≤ cellBytes) : 
 
 /-! ## The bounds at the call -/
 
-/-- The rows of a table and the parts of their keys are its values. -/
-theorem rows_flat_eq (P : Program) (xs : List Value) (rl : List (Instance × List Value))
-    (h : P.parseRows xs.length xs = some rl) :
-    rl.length + (rl.flatMap (·.2)).length = xs.length := by
-  have hs := kd_pr_length P xs.length xs rl (le_refl _) h
-  rw [← hs]
-  clear hs h
-  induction rl with
-  | nil => simp
-  | cons r rl ih => simp only [List.length_cons, List.flatMap_cons, List.length_append,
-      List.map_cons, List.sum_cons]; omega
-
 /-- **The link of K3**: the operand of `unique` or `index` is a list of at most `2 ^ 30` elements
 (`CellsSmall`, through `ListRoom`); the outcomes that the rule reads are at most `2 ^ 51` (each
 element its instance and the parts of its key, at most `largest`: `Program.KeyOk` and `TooLarge`

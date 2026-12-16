@@ -20,21 +20,48 @@ impl From<&ParsedValue> for Choice {
     }
 }
 
+impl crate::compiler::lower::display::Choices {
+    fn static_literals(&self) -> Option<&[ParsedValue]> {
+        (!self.selected && self.rules.is_empty()).then_some(&self.literals)
+    }
+}
+
 impl Plan {
     /// The complete set of literal choices, when independent of the request.
     pub fn options(&self, input: &str) -> Option<Vec<Choice>> {
         self.literal_choices(self.input_member(input)?)
     }
 
+    /// Exact option literals for a writable scalar with a single static caller path.
+    /// An empty slice means there is no option constraint. Unknown, bound, row,
+    /// request-selected and rule-constrained inputs return `None`. Use
+    /// [`Outcome::options`] for choices that depend on the evaluation.
+    pub fn static_options(&self, input: &str) -> Option<&[ParsedValue]> {
+        if !matches!(self.input_kind(input), Ok(crate::InputKind::Scalar(_))) {
+            return None;
+        }
+        let path = segments(input)?;
+        if path.iter().any(|part| matches!(part, Segment::Position(_))) {
+            return None;
+        }
+        let keys = self.execution.keys(&path);
+        let [key] = keys.as_slice() else { return None };
+        let (Seg::Label(label), prefix) = key.split_last()? else {
+            return None;
+        };
+        let key = (self.execution.site_at(prefix)?, *label);
+        match self.formats.choices.get(&key) {
+            None => Some(&[]),
+            Some(choices) => choices.static_literals(),
+        }
+    }
+
     pub(in crate::compiler::api) fn literal_choices(
         &self,
         key: (usize, usize),
     ) -> Option<Vec<Choice>> {
-        let choices = self.formats.choices.get(&key)?;
-        if choices.selected || !choices.rules.is_empty() {
-            return None;
-        }
-        Some(choices.literals.iter().map(Choice::from).collect())
+        let choices = self.formats.choices.get(&key)?.static_literals()?;
+        Some(choices.iter().map(Choice::from).collect())
     }
 }
 

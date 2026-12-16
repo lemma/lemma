@@ -19,12 +19,12 @@ theorem nameRoom {n width} (le : n ≤ nameLimit) (small : width ≤ 40) : Graph
   graphRoomOf (le.trans (by decide)) small
 
 def MagnitudeRoom (m : math.naturals.Natural) : Prop :=
-  m.limbs.val.length ≤ 2 ^ 34 ∧ GraphRoom m.limbs.val.length 4
+  m.limbs.val.length ≤ wideLimbs ∧ GraphRoom m.limbs.val.length 4
 
 theorem magnitudeRoom {m : math.naturals.Natural} (wf : Natural.Wf m)
     (bound : Small (Natural.value m)) : MagnitudeRoom m :=
   have le := wide_len_le wf bound
-  ⟨le,graphRoomOf (le.trans (by decide)) (by decide)⟩
+  ⟨le,graphRoomOf (le.trans (wideLimbs_bounds.2.1.trans (by decide))) (by decide)⟩
 
 theorem wideRoom {w : plan.measures.Wide} {B : Nat} (wf : Natural.Wf w.magnitude)
     (le : (wint w).natAbs ≤ B) (small : Small B) : MagnitudeRoom w.magnitude := by
@@ -62,15 +62,16 @@ theorem wideInput (x : I64) : ∃ w, WideInput x w := by
   exact ⟨n,lo,hi,first,raw,mag,fromN,push,l1,room,push2,l2,
     LimbBytes.normalSpace (l2.le.trans (by decide)) normal⟩
 
-theorem wideProduct {a b r : plan.measures.Wide} (hp : Platform64)
+theorem wideProduct {a b r : plan.measures.Wide}
     (la : MagnitudeRoom a.magnitude) (lb : MagnitudeRoom b.magnitude)
     (call : plan.measures.wide_mul a b = ok r) :
     LimbBytes.ProductSpace a.magnitude b.magnitude r.magnitude := by
-  have limit := usize_max_64 hp
+  have limit := wideLimbs_bounds.2.2
+  have cap := wideLimbs_bounds.2.1
   have count := Nat.add_le_add la.1 lb.1
   unfold plan.measures.wide_mul at call
   obtain ⟨m,mul,tail⟩ := (HeapSpec.bind_eq_ok _ _ _).mp call
-  have space := LimbBytes.productSpace (count.trans (by decide)) (by omega) mul
+  have space := LimbBytes.productSpace (count.trans ((Nat.add_le_add cap cap).trans (by decide))) (by omega) mul
   split_ifs at tail
   · obtain ⟨z,-,eq⟩ := (HeapSpec.bind_eq_ok _ _ _).mp tail
     rw [Result.ok.injEq] at eq
@@ -80,11 +81,12 @@ theorem wideProduct {a b r : plan.measures.Wide} (hp : Platform64)
   subst r
   exact space
 
-theorem wideSum {a b r : plan.measures.Wide} (hp : Platform64)
+theorem wideSum {a b r : plan.measures.Wide}
     (la : MagnitudeRoom a.magnitude) (lb : MagnitudeRoom b.magnitude)
     (call : plan.measures.wide_add a b = ok r) :
     LimbBytes.SumSpace a.negative b.negative a.magnitude b.magnitude r.magnitude := by
-  have limit := usize_max_64 hp
+  have limit := wideLimbs_bounds.2.2
+  have cap := wideLimbs_bounds.2.1
   have ma := la.1
   have mb := lb.1
   have hi : 2^34 + 1 ≤ graphLimit := by decide
@@ -134,20 +136,21 @@ def MergeWork (n Bd Be K : Nat) (d e : Slice (Usize × plan.measures.Wide))
         LimbBytes.SumSpace a.negative prod.negative a.magnitude prod.magnitude sum.magnitude
 
 theorem mergeWork {n Bd Be K : Nat} {d e : Slice (Usize × plan.measures.Wide)}
-    {k : plan.measures.Wide} (hp : Platform64) (limit : n ≤ nameLimit)
+    {k : plan.measures.Wide} (space : DimRoom n) (limit : n ≤ nameLimit)
     (hd : WDimOk n Bd d.val) (he : WDimOk n Be e.val)
     (hk : Natural.Wf k.magnitude) (le : (wint k).natAbs ≤ K)
     (sk : Small K) (se : Small Be) (s : Small (Bd + K * Be)) :
     ∃ r, MergeWork n Bd Be K d e k r := by
   have sd := small_le s (Nat.le_add_right ..)
   obtain ⟨r,call,ok,-⟩ := spec_imp_exists
-    (wide_dim_axpy_spec d e k hp n Bd Be K limit hd he hk le sd sk se s)
+    (wide_dim_axpy_spec d e k n Bd Be K
+      space.1 hd he hk le sd sk se s)
   refine ⟨r,call,sparseRoom limit hd sd,sparseRoom limit he se,wideRoom hk le sk,
     sparseRoom limit ok s,fun _ _ _ inv => sparseRoom limit inv.2.2.2.1 s,?_,?_⟩
   · obtain ⟨z,zero,wz,eq⟩ := spec_imp_exists zero_spec
     refine ⟨z,zero,magnitudeRoom wz (by rw [eq]; exact small_le sd (Nat.zero_le _)),?_⟩
     intro i fromD valid
-    obtain ⟨a,step,-,wa,-,la⟩ := spec_imp_exists (axpy_stage1_spec hp d i fromD z wz eq Bd sd
+    obtain ⟨a,step,-,wa,-,la⟩ := spec_imp_exists (axpy_stage1_spec d i fromD z wz eq Bd sd
       valid (fun p h => ⟨(hd.2 p h).2.1,(hd.2 p h).2.2.2⟩))
     refine ⟨a,step,wa,la,wideRoom wa la sd,?_⟩
     intro active
@@ -160,22 +163,22 @@ theorem mergeWork {n Bd Be K : Nat} {d e : Slice (Usize × plan.measures.Wide)}
     obtain ⟨j,-,ea⟩ := (HeapSpec.bind_eq_ok _ _ _).mp tail
     rw [Result.ok.injEq] at ea
     subst a
-    exact ⟨_,get,add,wideSum hp (magnitudeRoom wz (by rw [eq]; exact small_le sd (Nat.zero_le _)))
+    exact ⟨_,get,add,wideSum (magnitudeRoom wz (by rw [eq]; exact small_le sd (Nat.zero_le _)))
       (wideRoom (hd.2 _ mem).2.1 (hd.2 _ mem).2.2.2 sd) add⟩
   intro p mem
   obtain ⟨-,wf,-,bound⟩ := he.2 p mem
-  obtain ⟨prod,mul,wp,-,eq⟩ := spec_imp_exists (wide_mul_spec hp k p.2 hk wf
+  obtain ⟨prod,mul,wp,-,eq⟩ := spec_imp_exists (wide_mul_spec k p.2 hk wf
     (by rw [← wint_natAbs]; exact small_le sk le)
     (by rw [← wint_natAbs]; exact small_le se bound))
   have lp := eq.le.trans (Nat.mul_le_mul le bound)
   have sp := small_le s (lp.trans (Nat.le_add_left ..))
   have sm := wideRoom wp le_rfl sp
-  refine ⟨prod,mul,sm,wideProduct hp (wideRoom hk le sk) (wideRoom wf bound se) mul,?_⟩
+  refine ⟨prod,mul,sm,wideProduct (wideRoom hk le sk) (wideRoom wf bound se) mul,?_⟩
   intro a wa la
-  obtain ⟨sum,add,ws,-,ls⟩ := spec_imp_exists (wide_add_spec hp a prod wa wp
+  obtain ⟨sum,add,ws,-,ls⟩ := spec_imp_exists (wide_add_spec a prod wa wp
     (by rw [← wint_natAbs]; exact small_le sd la) (by rw [← wint_natAbs]; exact sp))
   exact ⟨sum,add,wideRoom ws (ls.trans (Nat.add_le_add la lp)) s,
-    wideSum hp (wideRoom wa la sd) sm add⟩
+    wideSum (wideRoom wa la sd) sm add⟩
 
 def GenerationRoom (n : Nat) (ids : alloc.vec.Vec Usize) (cur : Generation) : Prop :=
   cur.val.length = ids.val.length ∧ GraphRoom cur.val.length 24 ∧
@@ -184,11 +187,11 @@ def GenerationRoom (n : Nat) (ids : alloc.vec.Vec Usize) (cur : Generation) : Pr
 variable {P : Program} {rp : ir.program.Program} {ids : alloc.vec.Vec Usize}
   {cur : Generation} {fuel : Nat}
 
-theorem fuelSmall {n k : Nat} (limit : n < nameLimit) (bound : k ≤ n) :
+theorem fuelSmall {n k : Nat} (space : DimRoom n) (bound : k ≤ n) :
     Small (2 ^ (63 * k)) :=
-  small_of_le (e := 63 * k) le_rfl (by unfold nameLimit at limit; omega)
+  small_of_le (e := 63 * k) le_rfl (by have := space.2; omega)
 
-theorem generationRoom (limit : P.measures.length < nameLimit) (bound : fuel ≤ P.measures.length)
+theorem generationRoom (space : DimRoom P.measures.length) (limit : P.measures.length < nameLimit) (bound : fuel ≤ P.measures.length)
     (count : ids.val.length ≤ P.measures.length)
     (inv : CurOk P P.measures.length fuel ids.val cur.val) :
     GenerationRoom P.measures.length ids cur := by
@@ -197,7 +200,7 @@ theorem generationRoom (limit : P.measures.length < nameLimit) (bound : fuel ≤
   obtain ⟨i,eq⟩ := List.getElem?_of_mem hv
   have lt : i < ids.val.length := by rw [← inv.1]; exact (List.getElem?_eq_some_iff.mp eq).1
   exact sparseRoom limit.le (inv.2 i _ v (List.getElem?_eq_getElem lt) eq).1
-    (fuelSmall limit bound)
+    (fuelSmall space bound)
 
 /-- All prefixes of the factor loop, with precisely the accumulator bound
 from Meas.step_inner. The coefficient is a represented factor exponent. -/
@@ -208,7 +211,7 @@ def FactorMerges (n fuel : Nat) (cur : Generation) : Prop :=
       ∃ k r, plan.measures.wide_of z = ok k ∧ MergeWork n (j * (2 ^ 31 * 2 ^ (63 * fuel))) (2 ^ (63 * fuel)) (2 ^ 31)
         d.deref v.deref k r
 
-theorem factorMerges (hp : Platform64) (limit : P.measures.length < nameLimit)
+theorem factorMerges (space : DimRoom P.measures.length) (limit : P.measures.length < nameLimit)
     (bound : fuel < P.measures.length) (inv : CurOk P P.measures.length fuel ids.val cur.val) :
     FactorMerges P.measures.length fuel cur := by
   intro v hv d j hj hd z hz
@@ -221,10 +224,10 @@ theorem factorMerges (hp : Platform64) (limit : P.measures.length < nameLimit)
       (2 ^ (63 * fuel)) (2 ^ 31) d.deref v.deref k r by
     obtain ⟨r,work⟩ := run
     exact ⟨k,r,call,work⟩
-  refine mergeWork hp limit.le (by simpa using hd) (by simpa using he) wk lk
-    (small_of_le (e := 31) le_rfl (by decide)) (fuelSmall limit bound.le) ?_
+  refine mergeWork space limit.le (by simpa using hd) (by simpa using he) wk lk
+    (small_of_le (e := 31) le_rfl (by have := wideLimbs_bounds.1; omega)) (fuelSmall space bound.le) ?_
   rw [← Nat.succ_mul]
-  apply small_le (fuelSmall limit (show fuel + 1 ≤ P.measures.length from bound))
+  apply small_le (fuelSmall space (show fuel + 1 ≤ P.measures.length from bound))
   refine (Nat.mul_le_mul_right _ (show j + 1 ≤ 2 ^ 32 from hj)).trans ?_
   rw [← pow_add, ← pow_add, Nat.mul_succ]
   exact Nat.pow_le_pow_right (by decide) (by omega)
@@ -242,6 +245,9 @@ def FuelWork (rp : ir.program.Program) (P : Program) (ids : alloc.vec.Vec Usize)
 def WideWork (rp : ir.program.Program) (P : Program) (m : Usize) (r : Sparse) : Prop :=
   plan.measures.dim_wide rp m = ok r ∧ SparseRoom P.measures.length r.val ∧
   ((P.measures.length ≤ m.val ∧ r.val = []) ∨
+    (∃ one, plan.measures.is_own rp m = ok true ∧
+      WideInput 1#i64 one ∧
+      (alloc.vec.Vec.new _).push (m,one) = ok r) ∨
     ∃ ids init last fuel p v one,
       plan.measures.reachable_measures rp m = ok ids ∧
       ids.val.length ≤ P.measures.length ∧ GraphRoom ids.val.length 8 ∧
@@ -257,14 +263,13 @@ def WideWork (rp : ir.program.Program) (P : Program) (m : Usize) (r : Sparse) : 
       MergeWork P.measures.length 0 (2 ^ (63 * fuel)) 1
         (Std.Array.empty (Usize × plan.measures.Wide)).to_slice v.deref one r)
 
-theorem wideWork (rep : ProgramRep rp P) (counted : P.Representable)
+theorem wideWork (rep : ProgramRep rp P) (counted : P.Encodable) (space : DimRoom P.measures.length)
     {m : Usize} {r : Sparse} (call : plan.measures.dim_wide rp m = ok r)
     (ok : WDimOk P.measures.length (2 ^ (63 * P.measures.length)) r.val) :
     WideWork rp P m r := by
-  have hp := counted.1
-  have limit := counted.2.2.1.2.1
-  have hc := counted.2.2.1.2.2.1
-  refine ⟨call,sparseRoom limit.le ok (fuelSmall limit le_rfl),?_⟩
+  have limit := counted.2.1.2.1
+  have hc := counted.2.1.2.2.1
+  refine ⟨call,sparseRoom limit.le ok (fuelSmall space le_rfl),?_⟩
   unfold plan.measures.dim_wide at call
   dsimp only at call
   split at call
@@ -272,11 +277,21 @@ theorem wideWork (rep : ProgramRep rp P) (counted : P.Representable)
     cases Result.ok_injective call
     exact .inl ⟨by scalar_tac,rfl⟩
   · have hm : m.val < P.measures.length := by have := meas_len rep; scalar_tac
-    obtain ⟨ids,reach,head,nd,closed⟩ := spec_imp_exists (reachable_spec rep hp limit m hm)
+    obtain ⟨own,check,-⟩ := spec_imp_exists (is_own_spec rep m)
+    rw [check,bind_ok] at call
+    refine .inr ?_
+    by_cases direct : own = true
+    · subst own
+      obtain ⟨one,input⟩ := wideInput 1#i64
+      have oneEq := input.1
+      simp only [↓reduceIte,oneEq,bind_ok] at call
+      exact .inl ⟨one,check,input,call⟩
+    simp only [direct,Bool.false_eq_true,↓reduceIte] at call
+    obtain ⟨ids,reach,head,nd,closed⟩ := spec_imp_exists (reachable_spec rep space limit m hm)
     have size := nd_len nd.1 nd.2
     obtain ⟨init,start,initial⟩ := spec_imp_exists (init_spec P ids)
     obtain ⟨last,loop,fuel,bound,final,-⟩ := spec_imp_exists
-      (Meas.loop1_spec rep hp limit hc ids closed nd.2 init 0#usize false initial
+      (Meas.loop1_spec rep space hc ids closed nd.2 init 0#usize false initial
         (by simp) (by simp))
     obtain ⟨o,pos,found⟩ := spec_imp_exists (position_spec ids.deref m)
     rw [reach,bind_ok,start,bind_ok,loop,bind_ok,pos,bind_ok] at call
@@ -299,20 +314,20 @@ theorem wideWork (rep : ProgramRep rp P) (counted : P.Representable)
       have empty : WDimOk P.measures.length 0
           (Std.Array.empty (Usize × plan.measures.Wide)).to_slice.val := by
         simp [WDimOk,Array.to_slice,Std.Array.empty]
-      have se := fuelSmall limit bound
-      obtain ⟨out,merge⟩ := mergeWork (e := v.deref) (K := 1) hp limit.le empty
+      have se := fuelSmall space bound
+      obtain ⟨out,merge⟩ := mergeWork (e := v.deref) (K := 1) space limit.le empty
         (by rw [deref_val]; exact (final.2 _ _ _ hit hv).1) wf (by rw [val]; simp)
-        (small_of_le (e := 0) (by simp) (by decide)) se (by simpa using se)
+        (small_of_le (e := 0) (by simp) (by have := wideLimbs_bounds.1; omega)) se (by simpa using se)
       rw [merge.1,Result.ok.injEq] at call
       subst out
       refine .inr ⟨ids,init,last,fuel,p,v,one,reach,size,nameRoom (size.trans limit.le) (by decide),
-        start,initial,generationRoom limit (Nat.zero_le _) size initial,?_,loop,bound,final,
-        generationRoom limit bound size final,pos,hv,oneEq,merge⟩
+        start,initial,generationRoom space limit (Nat.zero_le _) size initial,?_,loop,bound,final,
+        generationRoom space limit bound size final,pos,hv,oneEq,merge⟩
       intro k old hk inv
-      obtain ⟨next,step,after⟩ := spec_imp_exists (dim_step_spec rep hp limit hc k hk.le
+      obtain ⟨next,step,after⟩ := spec_imp_exists (dim_step_spec rep space hc k hk.le
         ids.deref old.deref (by simpa using closed) (by simpa using nd.2) (by simpa using inv))
       rw [deref_val] at after
-      exact ⟨generationRoom limit hk.le size inv, factorMerges hp limit hk inv,
-        next,step,after,generationRoom limit hk size after⟩
+      exact ⟨generationRoom space limit hk.le size inv, factorMerges space limit hk inv,
+        next,step,after,generationRoom space limit hk size after⟩
 
 end Lemma.Machine

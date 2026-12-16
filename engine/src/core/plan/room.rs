@@ -31,7 +31,7 @@
 //! (`Shape`), as `clamp(F * w) = clamp(F * clamp(w))`.
 
 use crate::eval::context::{member_ann_table, member_table, tables_of, Ctx};
-use crate::eval::query::graph::{amount_dimension, unit_vectors};
+use crate::eval::query::graph::{amount_dimension, unit_candidates, unit_vectors};
 use crate::eval::query::hnf::{member_room, ROOM_LIMBS};
 use crate::eval::request::Request;
 use crate::ir::annotations::Annotations;
@@ -2177,6 +2177,97 @@ pub fn query_room(
     frames: &[u128],
     rows: usize,
 ) -> u128 {
+    query_room_with(program, annotations, occs, frames, rows, None, false)
+}
+
+/// One pass over the already collected occurrences obtains the local shape
+/// and list bounds for the machine. Body slots are local to a definition.
+fn run_bounds(
+    program: &Program,
+    annotations: &Annotations,
+    occs: &[Vec<Occurrence>],
+) -> (u128, u128) {
+    let mut shape = 0;
+    let mut lists = 0;
+    let mut d = 0;
+    while d < occs.len() {
+        let mut i = 0;
+        while i < occs[d].len() {
+            let occ = &occs[d][i];
+            let node = &program.exprs.nodes[occ.expr];
+            shape = max(shape, crate::plan::bound::operand_count(node) as u128);
+            lists = max(lists, ann_length(annotations, occ.ann) as u128);
+            i += 1;
+        }
+        shape = max(shape, crate::plan::bound::bodies(program, &occs[d]) as u128);
+        d += 1;
+    }
+    (shape, lists)
+}
+
+/// `RunRates.ofBounds` pays for each completed place and its pending
+/// dependency. Replay visits each completed place at most once.
+fn total_and_explanation(
+    program: &Program,
+    annotations: &Annotations,
+    occs: &[Vec<Occurrence>],
+    bound: u128,
+    initial: u64,
+    request_cost: u64,
+    must: u128,
+) -> u128 {
+    let (shape, lists) = run_bounds(program, annotations, occs);
+    let supplied = request_cost as u128;
+    let push = sat_add(16, min(1 << 29, sat_add(supplied, sat_mul(2, shape))));
+    let step = sat_add(
+        sat_add(16, sat_mul(4, max(bound, lists))),
+        sat_mul(2, shape),
+    );
+    let entry = sat_add(push, step);
+    let members = program.definitions[program.root].members.len() as u128;
+    let roots = sat_add(1, members);
+    let start = sat_add(initial as u128, roots);
+    let run = sat_add(sat_mul(sat_add(entry, 3), bound), supplied);
+    let replay = sat_add(sat_mul(step, bound), supplied);
+    // A caller may retain the keys of every root. Each output path and
+    // all its prefixes are already in the starting heap or the accepting
+    // run's allocation. Repeated calls intern the same prefixes.
+    let retained = sat_mul(members, must);
+    sat_add(sat_add(sat_add(start, run), replay), retained)
+}
+
+/// The static and request-specific estimates use the same walks and vector sizes.
+/// A named unit reads at most one place per path segment and its size.
+/// Each factor pays eight cells per segment plus another twenty-four,
+/// including repeated occurrences in lists and range endpoints.
+fn request_reads(
+    mut reads: Vec<Vec<(usize, u128)>>,
+    input: Option<(u64, u64)>,
+) -> Vec<Vec<(usize, u128)>> {
+    if let Some((_, cost)) = input {
+        let cap = (cost / 8) as u128;
+        let mut d = 0;
+        while d < reads.len() {
+            let mut i = 0;
+            while i < reads[d].len() {
+                reads[d][i].1 = min(reads[d][i].1, cap);
+                i += 1;
+            }
+            d += 1;
+        }
+    }
+    reads
+}
+
+pub(super) fn query_room_with(
+    program: &Program,
+    annotations: &Annotations,
+    occs: &[Vec<Occurrence>],
+    frames: &[u128],
+    rows: usize,
+    input: Option<(u64, u64)>,
+    isolated: bool,
+) -> u128 {
     let n = program.definitions.len();
     let dn = n as u128;
     let big_n = rows as u128;
@@ -2185,6 +2276,11 @@ pub fn query_room(
     let (applies, rows_of) = definition_edges(program, occs);
     let sites = site_frames(&applies, &rows_of, frames, big_n);
     let sup = supplied_reads(program, annotations, occs, &sites);
+    let sup = if isolated {
+        request_reads(sup, input)
+    } else {
+        sup
+    };
     let members = member_counts(program, annotations, big_n, &sup);
     let args = argument_counts(program, annotations, big_n, &members, &sup);
     let mem_none: Vec<Vec<(usize, u128)>> = Vec::new();
@@ -2288,11 +2384,15 @@ pub fn query_room(
     let (mg, amount_member) = given_members(program);
     let unit_count = units(program);
     let amount_given = unit_count > 0 && amount_member;
-    let hsup = if mg > 0 { REQ_CAP } else { 0 };
+    let (request, factors) = match input {
+        Some((_, cost)) => (cost as u128, cost as u128 / 24),
+        None => (REQ_CAP, FACTORS),
+    };
+    let hsup = if mg > 0 { request } else { 0 };
     let ku = key_parts(rho_u, dn);
     let hureq = if amount_given {
         sat_mul(
-            FACTORS,
+            factors,
             sat_add(
                 sat_mul(sat_add(rho_u, 1), sat_add(ku, 4)),
                 sat_mul(4, sat_add(ku, 1)),
@@ -2302,7 +2402,7 @@ pub fn query_room(
         0
     };
     let rreq = if amount_given {
-        sat_mul(FACTORS, sat_mul(sat_add(rho_u, 2), sat_add(ku, 1)))
+        sat_mul(factors, sat_mul(sat_add(rho_u, 2), sat_add(ku, 1)))
     } else {
         0
     };
@@ -2333,10 +2433,21 @@ pub fn query_room(
         ),
         hglob,
     );
-    let h0 = sat_add(
-        sat_add((1 << 41) + (1 << 32) + 1, sat_mul(K_HEAP, bound)),
-        sat_mul(2, sat_mul(bound, bound)),
-    );
+    let base = match input {
+        Some((initial, cost)) => {
+            // The accepting world has an empty request.
+            let must = sat_add(sat_add(sat_add(hq0, reg.hpath), hren_cells), hglob);
+            // Isolated must calls retain only the paths of returned keys.
+            let retained = if isolated {
+                min(must, sat_mul(dc, sat_add(kk, 1)))
+            } else {
+                must
+            };
+            total_and_explanation(program, annotations, occs, bound, initial, cost, retained)
+        }
+        None => sat_add((1 << 41) + (1 << 32) + 1, sat_mul(K_HEAP, bound)),
+    };
+    let h0 = sat_add(base, sat_mul(2, sat_mul(bound, bound)));
     let v = sat_add(h0, hq);
     // A synthetic size reads its declared row in both the step and the finished record.
     let size_reads = min(1, unit_count);
@@ -2522,12 +2633,12 @@ fn path_places(program: &Program, occs: &[Vec<Occurrence>], frames: &[u128]) -> 
 /// `Room.unitPlaces`: the size places of the units that an amount of the shape of the member `l`
 /// of `d` may name (`Hnf.nameableUnits`, the units of `unit_vectors`), one for every instance of
 /// the definition of each (`Room.siteFrames`).
-fn unit_places(ctx: Ctx, frames: &[u128], d: usize, l: usize, dim: &[(usize, i64)]) -> u128 {
-    let u = unit_vectors(ctx, d, l, dim);
+fn unit_places(ctx: Ctx, frames: &[u128], d: usize, l: usize) -> u128 {
+    let units = unit_candidates(ctx, d, l);
     let mut s: u128 = 0;
     let mut i = 0;
-    while i < u.units.len() {
-        s = sat_add(s, frames[u.units[i].0]);
+    while i < units.len() {
+        s = sat_add(s, frames[units[i].0]);
         i += 1;
     }
     s
@@ -2538,8 +2649,8 @@ fn unit_places(ctx: Ctx, frames: &[u128], d: usize, l: usize, dim: &[(usize, i64
 fn member_reads(ctx: Ctx, frames: &[u128], paths: u128, d: usize, i: usize) -> (usize, u128) {
     let m = &ctx.program.definitions[d].members[i];
     let mut s: u128 = 0;
-    if let Some(dim) = amount_dimension(&m.ty) {
-        s = sat_add(unit_places(ctx, frames, d, m.label, dim), paths);
+    if amount_dimension(&m.ty).is_some() {
+        s = sat_add(unit_places(ctx, frames, d, m.label), paths);
     }
     (m.label, s)
 }

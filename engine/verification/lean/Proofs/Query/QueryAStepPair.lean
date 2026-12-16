@@ -126,10 +126,10 @@ theorem pair_growth (E : AStepEnv w A LL ctx heap depths limit rr gs R)
   have H : LoopHyp L Lim ctx.program ctx.annotations ctx.tables ctx.request p mode rr limit :=
     searchHyp E hmode B.hCr B.hroom (nodeOk_searchG (LL := LL) stepAtAll StepRefinesGrow.given_proof stepGrow_project
         stepGrow_nameBinder E.H E.hann (L := L) (ctx := ctx) rfl rfl rfl rfl hp trivial
-        B.hfits B.hx total E.hC E.hWf E.hR E.hδ B.hLim E.hA E.hg good step B.hcost B.hCost
+        B.hfits B.hx total E.hC E.hWf (.of_representable E.hR) E.hδ (.of_wide B.hLim) E.hA E.hg good step B.hcost B.hCost
         B.hCostN B.hOb)
-  have env := node_env E.H E.hann (L := L) (ctx := ctx) rfl rfl rfl E.hC E.hWf E.hR E.hδ
-    B.hLim E.hA E.hg good step B.hcost
+  have env := node_env E.H E.hann (L := L) (ctx := ctx) rfl rfl rfl E.hC E.hWf (.of_representable E.hR) E.hδ
+    (.of_wide B.hLim) E.hA E.hg good step B.hcost
   have paid : SearchCharge L ctx p (unaryPaid L.T (Cost - 16)) := by
     refine unary_charge (L := L) (π := π) (scan := 0)
       (show Cost = 16 + (Cost - 16) by omega) rfl
@@ -142,8 +142,8 @@ theorem pair_growth (E : AStepEnv w A LL ctx heap depths limit rr gs R)
       B.hfits B.hx side
   have start : Launch ctx heap depths limit rr p gs.length budget := by
     refine ⟨n,mode,L,Lim,_,hb,hnode,directMode_of_search hs,H,paid,.inr ⟨_,rfl⟩,rfl,rfl,rfl,rfl,
-      E.hw,E.hcs,E.hD,doneDom_stepRes rfl,rawLeaves E.hR B.hx (.inl hk),
-      visitOther (visitDimensions E) (rawSite E.hR B.hx hp.2) hp.2 (by cases hx : π.expr <;> rw [hx] at rule <;> trivial),?_⟩
+      E.hw,E.hcs,E.hD,doneDom_stepRes rfl,rawLeaves (StepInput.of_representable E.hR) B.hx (.inl hk),
+      visitOther (visitDimensions E) (rawSite (StepInput.of_representable E.hR) B.hx hp.2) hp.2 (by cases hx : π.expr <;> rw [hx] at rule <;> trivial),?_⟩
     have visits : L.T ≤ asT w π (modeOf π.expr) := searchEnv_T_le_asT Cr Cost E.hw E.hrr E.hA fin dem
     change heap.cells.val.length + unaryPaid L.T (Cost - 16) L.T + unheld L.nodes heap [] ≤ budget
     simp only [unheld_nil,pairDr,unaryPaid,le_refl,↓reduceIte] at cells ⊢

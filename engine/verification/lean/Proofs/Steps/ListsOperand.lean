@@ -13,37 +13,31 @@ namespace Lemma.Link.Lists
 open Lemma.Ir
 
 
-/-- The room that a rule of a list operator uses: `HeapRoom` (at least `2^40`, as `Usize.max` is) and
-`CellsSmall`. -/
-def ListRoom (heap : eval.heap.Heap) : Prop :=
-  heap.cells.val.length + 2 ^ 40 ≤ Usize.max ∧ CellsSmall heap
+/-- The scan allowance includes the second traversal that recovers a find's reads. -/
+structure ListRoom (heap : eval.heap.Heap) : Prop where
+  slack : heap.cells.val.length + 3 * 2 ^ 30 + 64 ≤ Usize.max
+  small : CellsSmall heap
+  traversal : ∀ {nodes : List ir.program.Node} {v : Nat} {x : Value} {ts : List Ir.Thunk},
+    ValueRep nodes heap v x → x.asList? = some ts →
+    heap.cells.val.length + 6 * ts.length + 16 ≤ Usize.max
 
-theorem listRoom_of_env {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c L memo es) :
-    ListRoom heap := by
-  have h1 : HeapRoom heap := h.2.2.2.2.2.2.2.1
-  have h2 : CellsSmall heap := h.2.2.2.2.2.2.2.2
-  exact ⟨by unfold HeapRoom at h1; omega, h2⟩
-
-theorem ListRoom.len {heap : eval.heap.Heap} (h : ListRoom heap) (k : Nat) (hk : k ≤ 2 ^ 39) :
-    heap.cells.val.length + k < Usize.max := by
-  have := h.1
-  omega
-
-theorem ListRoom.keyed {heap : eval.heap.Heap} (h : ListRoom heap) {i : Nat}
+theorem small_keyed_len {heap : eval.heap.Heap} (h : CellsSmall heap) {i : Nat}
     {s : eval.heap.Span} {v : eval.heap.Span} (hi : heap.cells.val[i]? = some (.Keyed s v)) :
     s.len.val ≤ 2 ^ 30 :=
-  (h.2 _ (List.mem_of_getElem? hi)).1
+  (h _ (List.mem_of_getElem? hi)).1
 
-theorem ListRoom.list {heap : eval.heap.Heap} (h : ListRoom heap) {i : Nat}
+theorem small_list_len {heap : eval.heap.Heap} (h : CellsSmall heap) {i : Nat}
     {s : eval.heap.Span} (hi : heap.cells.val[i]? = some (.List s)) :
     s.len.val ≤ 2 ^ 30 :=
-  h.2 _ (List.mem_of_getElem? hi)
+  h _ (List.mem_of_getElem? hi)
 
-/-- A list or a table of a heap with room has at most `2^30` elements. -/
-theorem ListRoom.asList_len {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (h : ListRoom heap) {v : Nat} {x : Value} (hx : ValueRep nodes heap v x)
-    {ts : List Ir.Thunk} (hts : x.asList? = some ts) : ts.length ≤ 2 ^ 30 := by
+/-- List and table lengths are the lengths of their represented spans. -/
+theorem asList_len_of_spans {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {n : Nat}
+    (lists : ∀ (i : Nat) s, heap.cells.val[i]? = some (.List s) → SpanIn heap.ids.val s → s.len.val ≤ n)
+    (tables : ∀ (i : Nat) s v, heap.cells.val[i]? = some (.Keyed s v) → SpanIn heap.rows.val s → s.len.val ≤ n)
+    {v : Nat} {x : Value} (hx : ValueRep nodes heap v x)
+    {ts : List Ir.Thunk} (hts : x.asList? = some ts) : ts.length ≤ n := by
   cases hx
   case bool => simp [Value.asList?] at hts
   case num => simp [Value.asList?] at hts
@@ -56,16 +50,78 @@ theorem ListRoom.asList_len {nodes : List ir.program.Node} {heap : eval.heap.Hea
     subst hts
     have := ht.length_eq
     rw [HeapSpec.spanIds_length hs] at this
-    have := h.list hc
+    have := lists _ _ hc hs
     omega
   case keyed s v rl hs hv hr hc =>
     simp only [Value.asList?, Option.some.injEq] at hts
     subst hts
     have := rowsRep_length _ rl hr
     rw [HeapSpec.spanOf_length hs] at this
-    have := h.keyed hc
+    have := tables _ _ _ hc hs
     simp only [List.length_map]
     omega
+
+theorem asList_len_of_small {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (h : CellsSmall heap) {v : Nat} {x : Value} (hx : ValueRep nodes heap v x)
+    {ts : List Ir.Thunk} (hts : x.asList? = some ts) : ts.length ≤ 2 ^ 30 :=
+  asList_len_of_spans (fun _ _ hc _ => small_list_len h hc)
+    (fun _ _ _ hc _ => small_keyed_len h hc) hx hts
+
+theorem ListRoom.asList_len {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (h : ListRoom heap) {v : Nat} {x : Value} (hx : ValueRep nodes heap v x)
+    {ts : List Ir.Thunk} (hts : x.asList? = some ts) : ts.length ≤ 2 ^ 30 :=
+  asList_len_of_small h.small hx hts
+
+theorem ListRoom.of_limit {heap : eval.heap.Heap} {n : Nat} (small : CellsSmall heap)
+    (limit : ∀ {nodes : List ir.program.Node} {v : Nat} {x : Value} {ts : List Ir.Thunk},
+      ValueRep nodes heap v x → x.asList? = some ts → ts.length ≤ n)
+    (room : heap.cells.val.length + max (3 * 2 ^ 30 + 64) (6 * n + 16) ≤ Usize.max) :
+    ListRoom heap := by
+  refine ⟨by omega, small, ?_⟩
+  intro nodes v x ts hx hts
+  have := limit hx hts
+  omega
+
+/-- Even a four-byte item has fewer than 2^28 slots under the 32-bit growth bound. -/
+theorem span_len_of_chunks {α : Type} {chunks : List (alloc.vec.Vec α)}
+    (fit : ∀ chunk ∈ chunks, (2 * chunk.val.length + 4) * 4 ≤ 2 ^ 31 - 1)
+    {s : eval.heap.Span} (hs : SpanIn chunks s) : s.len.val ≤ 2 ^ 28 := by
+  obtain ⟨chunk, hc, hlen⟩ := hs
+  have := fit chunk (List.mem_of_getElem? hc)
+  omega
+
+theorem ListRoom.of_chunks {heap : eval.heap.Heap}
+    (room : heap.cells.val.length + 3 * 2 ^ 30 + 64 ≤ Usize.max) (small : CellsSmall heap)
+    (ids : ∀ c ∈ heap.ids.val, (2 * c.val.length + 4) * 4 ≤ 2 ^ 31 - 1)
+    (rows : ∀ c ∈ heap.rows.val, (2 * c.val.length + 4) * 4 ≤ 2 ^ 31 - 1) :
+    ListRoom heap := by
+  apply ListRoom.of_limit (n := 2 ^ 28) small _ (by omega)
+  intro nodes v x ts hx hts
+  exact asList_len_of_spans (fun _ _ _ hs => span_len_of_chunks ids hs)
+    (fun _ _ _ _ hs => span_len_of_chunks rows hs) hx hts
+
+theorem ListRoom.of_room {heap : eval.heap.Heap} (room : HeapRoom heap) (small : CellsSmall heap) :
+    ListRoom heap :=
+  .of_limit (n := 2 ^ 30) small (fun hx hts => asList_len_of_small small hx hts)
+    (by unfold HeapRoom at room; omega)
+
+theorem ListRoom.of_stepRoom {heap : eval.heap.Heap} (room : HeapStepRoom heap)
+    (small : CellsSmall heap) : ListRoom heap := by
+  rcases room with wide | ⟨slack, ids, rows, -⟩
+  · exact .of_room wide small
+  · exact .of_chunks slack small ids rows
+
+theorem listRoom_of_env {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c L memo es) :
+    ListRoom heap := by
+  have h1 : HeapStepRoom heap := h.2.2.2.2.2.2.2.1
+  have h2 : CellsSmall heap := h.2.2.2.2.2.2.2.2
+  exact .of_stepRoom h1 h2
+
+theorem ListRoom.len {heap : eval.heap.Heap} (h : ListRoom heap) (k : Nat) (hk : k ≤ 3 * 2 ^ 30 + 63) :
+    heap.cells.val.length + k < Usize.max := by
+  have := h.1
+  omega
 
 theorem list_operand_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (memo : eval.outcome.Memo) (es : List Entry) (frame l : Usize) (Φ : Frame) (le : Expr)

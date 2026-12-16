@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q16Walk
 
 /-! `plan::room` (`query_room`), the walk of `walk_root`: the item of the next child pushed on the
@@ -22,13 +23,23 @@ theorem env_shape_push {E E0 : Env} (h : E = { E0 with ops := E.ops }) (K : Cnt)
   rw [h]; rfl
 
 /-- The children of an occurrence: no more than `2^28`. -/
-theorem kidOccs_length_le (hrep : P.Representable) (o : Occ) (h : P.HasExpr o.e) :
+theorem kidOccs_length_le (hrep : Walkable P) (o : Occ) (h : P.HasExpr o.e) :
     (kidOccs P A N reg o).length ≤ 2 ^ 28 := by
   have h28 := hasExpr_parts_28 hrep h
   rw [kidOccs_length]
   split
   · omega
   · exact le_trans (min_le_left _ _) h28
+
+theorem kidOccs_len_parts (o : Occ) :
+    (kidOccs P A N reg o).length ≤ o.e.parts.length := by
+  rw [kidOccs_length]
+  split
+  · rename_i h
+    obtain ⟨l,b,al,ab,he,hp,ha⟩ := pushesL_body h
+    rw [hp]
+    simp
+  · exact min_le_left _ _
 
 /-- Before the pop, the item of an occurrence with an operand pushed has visited both parts. -/
 theorem mid_plain (o : Occ) (j : Nat) (hj : j < (kidOccs P A N reg o).length) :
@@ -40,7 +51,7 @@ theorem mid_plain (o : Occ) (j : Nat) (hj : j < (kidOccs P A N reg o).length) :
     simp only [Bool.true_and, decide_eq_false_iff_not]
     omega
 
-theorem child_ok (hrep : P.Representable) (anc : List Expr) (o : Occ) (X : FoldsN) (s0 : WS)
+theorem child_ok [policy : ReadPolicy P] (hrep : Walkable P) (anc : List Expr) (o : Occ) (X : FoldsN) (s0 : WS)
     (pre : List plan.room.Visit) (V : plan.room.Visit) (j : Nat) (s : WS)
     (hM : MidI rp ra P A N reg n M e1 mm E0 anc o X s0 pre V j s) (hj : j < V.count.val)
     (c : Occ) (hc : (kidOccs P A N reg o)[j]? = some c)
@@ -99,15 +110,15 @@ theorem child_ok (hrep : P.Representable) (anc : List Expr) (o : Occ) (X : Folds
   have hdep := hF.depth
   have htop : s.top = s0.top := hM.top
   have htopv : s.top.val = anc.length + 1 := by rw [htop]; exact hdep
-  have hgl : grand.length ≤ 2 ^ 28 := by
-    rw [hgrand.length_eq]; exact kidOccs_length_le P A N reg hrep c hhas
-  have hcnt28 : V.count.val ≤ 2 ^ 28 := by
-    rw [hF.count]; exact kidOccs_length_le P A N reg hrep o hF.has
-  have hkidsl : s.kids.val.length ≤ (anc.length + 1) * 2 ^ 28 := by
+  have hgl : grand.length ≤ c.e.parts.length := by
+    rw [hgrand.length_eq]; exact kidOccs_len_parts P A N reg c
+  have hcnt : V.count.val ≤ o.e.parts.length := by
+    rw [hF.count]; exact kidOccs_len_parts P A N reg o
+  have hkidsl : s.kids.val.length ≤ pathSlots anc + o.e.parts.length := by
     rw [hM.kids]; exact hF.kidsl
   obtain ⟨hgo, hgk, hgc, hgn, hgv, hgp, hgpr⟩ := hg
   refine ⟨⟨?_, ?_, ?_, ?_, ?_, hhas, ?_, hgn, hgp, hgpr, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    ?_, ?_, ?_, ?_, hch, ?_, ?_, ?_⟩, ?_⟩
+    ?_, ?_, ?_, ?_, hch, ?_, ?_, ?_, ?_⟩, ?_⟩
   · rw [h1st]
   · rw [h1stl, h1top]; omega
   · rw [h1stl]; have := hM.stl; omega
@@ -151,21 +162,18 @@ theorem child_ok (hrep : P.Representable) (anc : List Expr) (o : Occ) (X : Folds
     by_cases hb : pushesL o.e o.a = true ∧ j = 1
     · rw [(hpush hb.1 hb.2).choose_spec.choose_spec.2.2.2.2.2.2]; have := hF.absl; omega
     · rw [(hplain hb).2.2.1, hpa]; have := hF.absl; omega
-  · simp only [List.length_append, List.length_singleton]
-    have hsq : (anc.length + 1) * (anc.length + 1) =
-        anc.length * anc.length + 2 * anc.length + 1 := by ring
-    rw [hsq]
-    by_cases hb : pushesL o.e o.a = true ∧ j = 1
-    · rw [(hpush hb.1 hb.2).choose_spec.choose_spec.2.2.2.2.1, List.length_append]
-      have := hF.savedl; have := hF.absl; omega
-    · rw [(hplain hb).2.2.2, hps]; have := hF.savedl; omega
-  · rw [h1kids, List.length_append]
-    simp only [List.length_append, List.length_singleton]
-    have : (anc.length + 1 + 1) * 2 ^ 28 = (anc.length + 1) * 2 ^ 28 + 2 ^ 28 := by ring
+  · by_cases hb : pushesL o.e o.a = true ∧ j = 1
+    · obtain ⟨cw, cc, hw, hc, hrw, hrc, hs, ha, hl⟩ := hpush hb.1 hb.2
+      rw [hs, List.length_append, hl, Nat.add_mul, Nat.mul_add]
+      have := hF.savedl
+      omega
+    · rw [(hplain hb).2.2.2, hps, (hplain hb).2.2.1, hpa]
+      exact hF.savedl
+  · rw [h1kids, List.length_append, pathSlots_append]
+    have : pathSlots [o.e] = o.e.parts.length := by simp [pathSlots]
     omega
-  · rw [h1vw, hM.valsl]
-    simp only [List.length_append, List.length_singleton]
-    have : (anc.length + 1) * 2 ^ 28 = anc.length * 2 ^ 28 + 2 ^ 28 := by ring
+  · rw [h1vw, hM.valsl, pathSlots_append]
+    have : pathSlots [o.e] = o.e.parts.length := by simp [pathSlots]
     have := hF.valsl
     omega
   · intro e he
@@ -178,6 +186,21 @@ theorem child_ok (hrep : P.Representable) (anc : List Expr) (o : Occ) (X : Folds
     · obtain ⟨cw, cc, hw, hc', -⟩ := hpush hb.1 hb.2
       rw [hw, hc', List.length_append, List.length_append, hF.opsl]; rfl
     · rw [(hplain hb).1, (hplain hb).2.1, hpw, hpc]; exact hF.opsl
+  · rcases hF.scope with h64 | hs
+    · exact Or.inl h64
+    right
+    cases hs with
+    | node depth part body =>
+      by_cases hb : pushesL o.e o.a = true ∧ j = 1
+      · obtain ⟨cw, cc, hw, hc', hrw, hrc, hs, ha, hl⟩ := hpush hb.1 hb.2
+        obtain ⟨l,b,al,ab,he,hp,ha'⟩ := pushesL_body hb.1
+        have hce := hKF.e
+        rw [hp, hb.2] at hce
+        have hbe : b = c.e := Option.some.inj hce
+        rw [hl, ← hbe]
+        exact body l b he
+      · rw [(hplain hb).2.2.1, hpa]
+        exact part c.e hmem
   · -- the pop of the child
     intro t hT
     have httop : t.top.val = s.top.val := by have := hT.top; omega

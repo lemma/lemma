@@ -35,9 +35,9 @@ theorem occsRep_zipIdx {rp : ir.program.Program} {ra : ir.annotations.Annotation
   simpa using this
 
 /-- The loop of `Shared::new`: the occurrences and `request_rows` of every definition. -/
-theorem shared_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (P : Program) (A : Annotations) (hin : PlanInputs rp ra P A)
-    (hocc : Produce.definitionOccurrences) (F : plan.premises.Facts)
+theorem shared_loop_for {I : PlanRelation} (rp : ir.program.Program) (ra : ir.annotations.Annotations)
+    (P : Program) (A : Annotations) (hin : I rp ra P A) (data : BudgetInputs rp ra P A)
+    (hocc : Produce.definitionOccurrences I) (F : plan.premises.Facts)
     (hF : ∀ (d : Usize) (dl : Nat), NatRep d dl → dl < P.definitions.length →
       Decides (plan.premises.Facts.request_rows F rp d) (P.RequestRows A dl)) :
     plan.Shared.new_loop rp.exprs rp.definitions rp.measures rp.root ra
@@ -46,7 +46,7 @@ theorem shared_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annotati
         List.Forall₂ (fun (b : Bool) (d : Nat) => b = true ↔ P.RequestRows A d) r.2.val
           (List.range P.definitions.length) ⦄ := by
   have hin' := hin
-  obtain ⟨hprog, hwp, hann, hwa, hrep, harep⟩ := hin
+  obtain ⟨hprog, hwp, hann, hwa, hrep, harep⟩ := data
   have hpl : rp.definitions.val.length = P.definitions.length := hprog.1.length_eq
   have hnd : P.definitions.length < nameLimit := hrep.2.2.1.1
   have hmax : 4294967295 ≤ Usize.max := by scalar_tac
@@ -98,6 +98,18 @@ theorem shared_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annotati
       exact ⟨hoc, hrr⟩
   · exact ⟨by simp, by simp [OccsRep], by simp⟩
 
+theorem shared_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
+    (P : Program) (A : Annotations) (hin : PlanInputs rp ra P A)
+    (hocc : Produce.definitionOccurrences) (F : plan.premises.Facts)
+    (hF : ∀ (d : Usize) (dl : Nat), NatRep d dl → dl < P.definitions.length →
+      Decides (plan.premises.Facts.request_rows F rp d) (P.RequestRows A dl)) :
+    plan.Shared.new_loop rp.exprs rp.definitions rp.measures rp.root ra
+      (alloc.vec.Vec.len rp.definitions) (alloc.vec.Vec.new _) (alloc.vec.Vec.new Bool) F 0#usize
+      ⦃ r => OccsRep rp ra P A r.1.val P.definitions.length ∧
+        List.Forall₂ (fun (b : Bool) (d : Nat) => b = true ↔ P.RequestRows A d) r.2.val
+          (List.range P.definitions.length) ⦄ :=
+  shared_loop_for rp ra P A hin hin.budget hocc F hF
+
 /-- What the checks of the spots share, as the Lean data. -/
 structure SharedRep (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
     (A : Annotations) (L : Limits) (sh : plan.Shared) : Prop where
@@ -111,19 +123,25 @@ structure SharedRep (rp : ir.program.Program) (ra : ir.annotations.Annotations) 
     Decides (plan.premises.member_ok_with rp ra sh.facts d mi) (P.MemberOk A dl m)
   sealed : SealedRep sh.facts.sealed.val P A
 
-theorem shared_new_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
+/-- The portion of Shared used by request admission needs occurrence and frame
+counts. Checking the types of members is independent of these two tables. -/
+theorem shared_counts {I : PlanRelation} (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (P : Program) (A : Annotations) (L : Limits) (rl : plan.reports.Limits)
-    (hin : PlanInputs rp ra P A) (hL : LimitsRep rl L)
-    (hocc : Produce.definitionOccurrences) (hfacts : Decide.facts) (hfr : Decide.framesOfAll) :
-    ∃ sh, plan.Shared.new rp ra rl = .ok sh ∧ SharedRep rp ra P A L sh := by
-  have hin' := hin
-  obtain ⟨F, hF1, hF2, hFs, hF3, hF4⟩ := hfacts rp ra P A hin
+    (hin : I rp ra P A) (data : BudgetInputs rp ra P A) (hL : LimitsRep rl L)
+    (hocc : Produce.definitionOccurrences I) (hfr : Decide.framesOfAll I)
+    (F : plan.premises.Facts) (hF1 : plan.premises.Facts.new rp ra = .ok F)
+    (hF3 : ∀ (d : Usize) (dl : Nat), NatRep d dl → dl < P.definitions.length →
+      Decides (plan.premises.Facts.request_rows F rp d) (P.RequestRows A dl)) :
+    ∃ sh, plan.Shared.new rp ra rl = .ok sh ∧ sh.facts = F ∧
+      OccsRep rp ra P A sh.occs.val P.definitions.length ∧
+      List.Forall₂ (fun (f : U128) (d : Nat) => f.val = Nat.min (P.framesOf A L.rows d) planCap)
+        sh.frames.val (List.range P.definitions.length) := by
   unfold plan.Shared.new
   dsimp only
   rw [hF1]
   simp only [bind_ok]
   obtain ⟨res, hres, hocr, hrrr⟩ := Lemma.Proofs.spec_imp_exists
-    (shared_loop_spec rp ra P A hin hocc F hF3)
+    (shared_loop_for rp ra P A hin data hocc F hF3)
   rw [hres]
   simp only [bind_ok]
   obtain ⟨oc, rr⟩ := res
@@ -131,12 +149,20 @@ theorem shared_new_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
   have hfr' := hfr rp ra P A (alloc.vec.Vec.deref oc) (alloc.vec.Vec.deref rr) rl.rows L.rows hin
     hL.2 (by simpa using occsRep_zipIdx hocr) (by simpa using hrrr)
   obtain ⟨fr, hfr1, hfr2⟩ := hfr'
-  show ∃ sh, (do
-      let frames ← plan.lengths.frames_of_all rp oc.deref rr.deref rl.rows
-      ok ({ occs := oc, facts := F, frames := frames } : plan.Shared)) = ok sh ∧
-    SharedRep rp ra P A L sh
+  refine ⟨⟨oc,F,fr⟩, ?_, rfl, hocr, hfr2⟩
+  simp only [uncurry_apply_pair]
   rw [hfr1]
   simp only [bind_ok]
-  exact ⟨_, rfl, ⟨hocr, hF2, hfr2, hF4, hFs⟩⟩
+
+theorem shared_new_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
+    (P : Program) (A : Annotations) (L : Limits) (rl : plan.reports.Limits)
+    (hin : PlanInputs rp ra P A) (hL : LimitsRep rl L)
+    (hocc : Produce.definitionOccurrences) (hfacts : Decide.facts) (hfr : Decide.framesOfAll) :
+    ∃ sh, plan.Shared.new rp ra rl = .ok sh ∧ SharedRep rp ra P A L sh := by
+  obtain ⟨F, hF1, hF2, hFs, hF3, hF4⟩ := hfacts rp ra P A hin
+  obtain ⟨sh, hr, hF, hocr, hfr2⟩ :=
+    shared_counts rp ra P A L rl hin hin.budget hL hocc hfr F hF1 hF3
+  subst F
+  exact ⟨sh, hr, ⟨hocr, hF2, hfr2, hF4, hFs⟩⟩
 
 end Lemma.Link

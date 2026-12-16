@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q17Child
 
 /-! `plan::room` (`query_room`), the walk of `walk_root`: one step down, the item of the next child
@@ -65,7 +66,7 @@ theorem kid_cnt_eq (o : Occ) (i : Nat) (hi : i < (kidOccs P A N reg o).length)
     kidCnt_part P A N true o.C o.e o.a KF.e, hgd]
   exact ⟨rfl, rfl⟩
 
-theorem down_spec (hin : PlanInputs rp ra P A) (w : plan.room.Walk) (hwreg : w.reg = reg)
+theorem down_spec [policy : ReadPolicy P] (hin : BudgetInputs rp ra P A) (w : plan.room.Walk) (hwreg : w.reg = reg)
     (d : Usize) (anc : List Expr) (o : Occ) (X : FoldsN) (s0 : WS) (pre : List plan.room.Visit)
     (V : plan.room.Visit) (j : Nat) (s : WS)
     (hM : MidI rp ra P A N reg n M e1 mm E0 anc o X s0 pre V j s) (hj : j < V.count.val) :
@@ -76,9 +77,9 @@ theorem down_spec (hin : PlanInputs rp ra P A) (w : plan.room.Walk) (hwreg : w.r
       ∀ t', PopI P A N reg n M e1 mm c
         (stepL P A N reg n M e1 mm X (((kidOccs P A N reg o).take j).flatMap (occO P A N reg)))
         t (pre ++ [V2]) g t' → MidI rp ra P A N reg n M e1 mm E0 anc o X s0 pre V (j + 1) t' ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hwa : WfAnnotations ra := hin.2.2.2.1
-  have hm64 := pl2_usize_max_64 hrep.1
+  have hword : 4294967295 ≤ Usize.max := by scalar_tac
   have hF := hM.fresh
   obtain ⟨V', hst, hocc, hkids, hcount, hvals, hprod, hnext, hpushed, hsaved⟩ := hM.item
   have htopv : s.top.val = anc.length + 1 := by rw [hM.top]; exact hF.depth
@@ -121,7 +122,6 @@ theorem down_spec (hin : PlanInputs rp ra P A) (w : plan.room.Walk) (hwreg : w.r
   have hcnt28 : V.count.val ≤ 2 ^ 28 := by
     rw [hF.count]; exact kidOccs_length_le P A N reg hrep o hF.has
   have hkl0 : V.kids.val + V.count.val = s0.kids.val.length := hF.kidl
-  have hkidsl : s0.kids.val.length ≤ (anc.length + 1) * 2 ^ 28 := hF.kidsl
   have hanc : anc.length + 1 ≤ 2 ^ 28 := by
     have := chain_length_le hrep _ hF.chain (fun e he => by
       simp only [List.mem_append, List.mem_singleton] at he
@@ -129,9 +129,17 @@ theorem down_spec (hin : PlanInputs rp ra P A) (w : plan.room.Walk) (hwreg : w.r
       · exact hF.hasA e he
       · exact hF.has)
     simpa using this
-  have hkb : s0.kids.val.length ≤ 2 ^ 56 := by
-    have : (anc.length + 1) * 2 ^ 28 ≤ 2 ^ 28 * 2 ^ 28 := Nat.mul_le_mul_right _ hanc
-    omega
+  have hkb : 4 * s0.kids.val.length ≤ Usize.max := by
+    have hh : ∀ e ∈ anc ++ [o.e], P.HasExpr e := by
+      intro e he
+      simp only [List.mem_append, List.mem_singleton] at he
+      rcases he with he | rfl
+      · exact hF.hasA e he
+      · exact hF.has
+    have hh' := pathSlots_bound (hrep.1) _ hF.chain hh (by simpa using hanc)
+      (fun e he => hasExpr_parts_28 hrep (hh e he))
+    rw [pathSlots_append, show pathSlots [o.e] = o.e.parts.length by simp [pathSlots]] at hh'
+    exact le_trans (Nat.mul_le_mul_left 4 hF.kidsl) hh'
   obtain ⟨child, hchg, hkc⟩ := forall₂_drop_get hF.kids j hjk
   generalize hcg : (kidOccs P A N reg o)[j] = c at hkc
   have hKF := kidOccs_facts P A N reg o j hjk
@@ -155,10 +163,18 @@ theorem down_spec (hin : PlanInputs rp ra P A) (w : plan.room.Walk) (hwreg : w.r
   have hopwl : ops_w.val.length ≤ 2 ^ 28 := by rw [hpw]; have := hF.opwl; omega
   have hopcl : ops_c.val.length ≤ 2 ^ 28 := by rw [hpc]; have := hF.opcl; omega
   have habsl : abs.val.length ≤ 2 ^ 28 := by rw [hpa]; have := hF.absl; omega
-  have hsavl : saved.val.length ≤ 2 ^ 56 := by
-    rw [hps]; have := hF.savedl
-    have : anc.length * anc.length ≤ 2 ^ 28 * 2 ^ 28 := Nat.mul_le_mul (by omega) (by omega)
-    omega
+  have hsavl : 4 * saved.val.length ≤ Usize.max := by
+    rw [hps]
+    have hs := hF.savedl
+    rcases hF.scope with h64 | h32
+    · have hsmall : s0.abs.val.length ≤ 2 ^ 28 := by have := hF.absl; omega
+      have := Nat.mul_le_mul hsmall hsmall
+      rw [pl2_usize_max_64 h64]
+      omega
+    · cases h32 with
+      | node depth part body =>
+        have := Nat.mul_le_mul depth depth
+        omega
   by_cases hb : pushesL o.e o.a = true ∧ j = 1
   · obtain ⟨hpl1, hj1⟩ := hb
     subst hj1

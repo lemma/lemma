@@ -340,7 +340,7 @@ fn request_scratch_only_exposes_existing_paths_and_previous_values() {
             }
             input
         };
-        let (_, request) = input().finish().expect("distinct keys");
+        let (_, request, _) = input().finish().expect("distinct keys");
         assert_eq!(request.entries.len(), count);
         let mut invalid = input();
         invalid.entries.push((count, 0));
@@ -785,12 +785,14 @@ fn inspecting_roots_extends_the_same_answer_once() {
 
 #[test]
 fn root_replay_respects_the_initial_heap_ceiling() {
-    let charge = 16 + 4 * crate::verified::plan::bound::LONGEST + (1 << 29);
-    let at_limit = INITIAL_CELLS - 3 * charge;
-    assert!(root_replay_fits(at_limit, 3));
-    assert!(!root_replay_fits(at_limit + 1, 3));
+    let charge = 16 + 4 * crate::verified::plan::bound::LONGEST as u64 + (1 << 29);
+    let entries = (INITIAL_CELLS / charge).min(3);
+    let at_limit = INITIAL_CELLS - entries * charge;
+    assert!(root_replay_fits(at_limit, entries));
+    assert!(!root_replay_fits(at_limit + 1, entries));
+    assert!(!root_replay_fits(at_limit, entries + 1));
     assert!(!root_replay_fits(INITIAL_CELLS + 1, 0));
-    assert!(!root_replay_fits(1, usize::MAX));
+    assert!(!root_replay_fits(1, u64::MAX));
 }
 
 #[test]

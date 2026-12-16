@@ -2,6 +2,15 @@
 
 pub fn line_is_warning(line: &str) -> bool {
     let trimmed = line.trim_start();
+    // Aeneas colors its bracketed log level even when stderr is piped.
+    if let Some((level, _)) = trimmed.strip_prefix('[').and_then(|s| s.split_once(']')) {
+        let label = level
+            .strip_prefix("\x1b[")
+            .and_then(|s| s.split_once('m'))
+            .and_then(|(_, s)| s.split_once('\x1b'))
+            .map_or(level.trim(), |(text, _)| text);
+        return label == "Warn";
+    }
     trimmed.starts_with("WARNING")
         || trimmed.starts_with("Warning:")
         || trimmed.starts_with("warning:")
@@ -23,6 +32,25 @@ pub fn reject_warnings_in_output(label: &str, combined: &str) -> Result<(), Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_aeneas_warnings_with_and_without_color() {
+        for level in ["[Warn ]", "[Warn]", "[\x1b[93mWarn\x1b[39m ]"] {
+            let line =
+                format!("{level} The crate contains extracted external, unknown definitions");
+            let output = format!("[Info ] Imported: lemma_ir.llbc\n{line}\n");
+            assert_eq!(
+                reject_warnings_in_output("aeneas", &output),
+                Err(format!(
+                    "aeneas emitted warning (warnings are errors): {line}"
+                ))
+            );
+        }
+        assert_eq!(
+            reject_warnings_in_output("aeneas", "[\x1b[92mInfo\x1b[0m ] Generated: Types.lean"),
+            Ok(())
+        );
+    }
 
     #[test]
     fn rejects_npm_warn_and_warning() {

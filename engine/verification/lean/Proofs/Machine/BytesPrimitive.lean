@@ -198,7 +198,7 @@ def PrimitivePath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize) (op 
     | .Done x => ∃ id, OperandWrite h x id hv ∧ o = .Val id
     | .Fault c => ∃ req h1, CausePath h op vs c req h1 ∧ RaisePath ctx h1 f req o hv
 
-theorem primitivePath {ctx h f op vs o hv nodes} (word : Usize.max = 2^64-1)
+theorem primitivePath {ctx h f op vs o hv nodes}
     (wf : WfHeap nodes h) (small : CellsSmall h) (le : (vs : Slice Usize).val.length ≤ 2^30)
     (post : WfHeap nodes hv) (bytes : HeapBytes hv) (limit : hv.cells.val.length ≤ 2^56)
     (call : prim_out ctx h f op vs = ok (some o,hv)) : PrimitivePath ctx h f op vs o hv := by
@@ -236,8 +236,8 @@ theorem primitivePath {ctx h f op vs o hv nodes} (word : Usize.max = 2^64-1)
       have pre := Replay.runs_cause_requirement (nodes := nodes) op vs c (fun _ => True) h _ make
       have after := Replay.runs_raise (nodes := nodes) ctx f req (fun _ => True) h1 _ raised
       have len : h1.cells.val.length ≤ hv.cells.val.length := after.2.1
-      have light := (pre.2.2 (Replay.lightInv_of_wf wf) (by change h1.cells.val.length < _; omega)).1
-      have ext := (after.2.2 light (by change hv.cells.val.length < _; omega)).2.1
+      have light := (pre.2.2 (Replay.lightInv_of_wf wf) (len.trans_lt (Replay.wf_room post))).1
+      have ext := (after.2.2 light (Replay.wf_room post)).2.1
       exact ⟨req,h1,causePath (storePrefix ext bytes) le make,
         raisePathExt ext post (len.trans limit) light bytes (Replay.wf_room post) (causeSpace make) raised⟩
 

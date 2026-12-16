@@ -106,14 +106,14 @@ theorem wide_finish_spec (x : I128) (w : Int) (hx : x.val = w) :
     intro h2
     exact h (hb.mpr (by omega))
 
-theorem wide_to_i64_spec (hp : Lemma.Ir.Platform64) (a : plan.measures.Wide)
+theorem wide_to_i64_spec (a : plan.measures.Wide)
     (ha : Natural.Wf a.magnitude) (hs : Small (Natural.value a.magnitude)) :
     plan.measures.wide_to_i64 a ⦃ o => match o with
       | some x => x.val = wint a
       | none => ¬ (-(2 ^ 63 : Int) ≤ wint a ∧ wint a < 2 ^ 63) ⦄ := by
   unfold plan.measures.wide_to_i64
   have la := wide_len_le ha hs
-  have hm := usize_max_64 hp
+  have hm := wideLimbs_bounds.2.2
   have hn := wint_natAbs a
   step with bit_length_spec ha (by omega) as ⟨i, hi⟩
   by_cases h : i > 64#usize
@@ -236,7 +236,7 @@ theorem wide_dim_same_proof (a b : Slice (Usize × plan.measures.Wide))
 def NEntry (p : Usize × plan.measures.Wide) (q : Usize × I64) : Prop :=
   q.1 = p.1 ∧ q.2.val = wint p.2
 
-theorem narrow_dim_loop_spec (hp : Lemma.Ir.Platform64) (a : Slice (Usize × plan.measures.Wide))
+theorem narrow_dim_loop_spec (a : Slice (Usize × plan.measures.Wide))
     (ha : ∀ p ∈ a.val, Natural.Wf p.2.magnitude)
     (hs : ∀ p ∈ a.val, Small (Natural.value p.2.magnitude)) :
     plan.measures.narrow_dim_loop a (alloc.vec.Vec.new (Usize × I64)) true 0#usize ⦃ r =>
@@ -261,7 +261,7 @@ theorem narrow_dim_loop_spec (hp : Lemma.Ir.Platform64) (a : Slice (Usize × pla
         step as ⟨pp, hpp, hpe⟩
         have e1 : a.val[k.val] = (pp, hpp) := hpe.symm
         have hmem : (pp, hpp) ∈ a.val := by rw [← e1]; exact List.getElem_mem _
-        step with wide_to_i64_spec hp hpp (ha _ hmem) (hs _ hmem) as ⟨o, ho⟩
+        step with wide_to_i64_spec hpp (ha _ hmem) (hs _ hmem) as ⟨o, ho⟩
         have hlen : out.val.length = k.val := by
           have := hf.length_eq
           simpa [List.length_take, Nat.min_eq_left hk] using this.symm
@@ -292,7 +292,7 @@ theorem narrow_dim_loop_spec (hp : Lemma.Ir.Platform64) (a : Slice (Usize × pla
   · exact ⟨by simp, fun h => by simp, fun h => by simp at h⟩
 
 
-theorem narrow_dim_proof (hp : Lemma.Ir.Platform64) (a : Slice (Usize × plan.measures.Wide))
+theorem narrow_dim_proof (a : Slice (Usize × plan.measures.Wide))
     (ha : ∀ p ∈ a.val, Natural.Wf p.2.magnitude)
     (hs : ∀ p ∈ a.val, Small (Natural.value p.2.magnitude)) :
     plan.measures.narrow_dim a ⦃ o => match o with
@@ -300,7 +300,7 @@ theorem narrow_dim_proof (hp : Lemma.Ir.Platform64) (a : Slice (Usize × plan.me
           q.1 = p.1 ∧ q.2.val = wint p.2) a.val v.val
       | none => ∃ p ∈ a.val, ¬ (-(2 ^ 63 : Int) ≤ wint p.2 ∧ wint p.2 < 2 ^ 63) ⦄ := by
   unfold plan.measures.narrow_dim
-  step with narrow_dim_loop_spec hp a ha hs as ⟨out, ok1, hr1, hr2⟩
+  step with narrow_dim_loop_spec a ha hs as ⟨out, ok1, hr1, hr2⟩
   by_cases h : ok1 = true
   · simp only [h, ite_true, spec_ok]
     exact hr1 h

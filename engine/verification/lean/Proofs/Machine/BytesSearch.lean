@@ -207,8 +207,8 @@ theorem searchCalls (plan : P.queryRoom A N ≤ roomCap) (w : World) : SearchCal
     rw [usizeMax_of E.hR]
     omega
   have env : StepEnv ctx h w.ctx LL memo (nodeEntries loop.fixedL fs) :=
-    ⟨ctxRep_mono grew E.hWf E.hC,wfCtx_mono grew (nodes ▸ wf) E.hWf,E.hR,E.hδ,
-      E.hann ▸ E.H.setup,nodes ▸ me,valid fs rep.2.2.2.1 nd,margin,small⟩
+    ⟨ctxRep_mono grew E.hWf E.hC,wfCtx_mono grew (nodes ▸ wf) E.hWf,.of_representable E.hR,E.hδ,
+      E.hann ▸ E.H.setup,nodes ▸ me,valid fs rep.2.2.2.1 nd,Or.inl margin,small⟩
   exact ⟨stepStatesBytes ctx h w.ctx LL memo _ env buffers.heap.heap,_,env⟩
 
 end Lemma.Machine

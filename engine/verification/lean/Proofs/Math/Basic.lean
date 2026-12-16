@@ -1,6 +1,6 @@
 module
 public import Aeneas
-public import Generated.LemmaIr
+public import Generated.Funs
 public import Specification.Link.Numbers
 public import Mathlib.Data.Nat.Size
 public import Mathlib.Data.Rat.Lemmas

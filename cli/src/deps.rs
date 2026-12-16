@@ -1,5 +1,6 @@
 //! Dependency layout under `<workdir>/lemma_deps/`, shared by CLI install and LSP.
 
+use lemma_engine::{parsing, ParseError, ResourceLimits};
 use std::path::{Path, PathBuf};
 
 /// Workspace-relative directory name holding fetched registry bundles. Committed
@@ -51,6 +52,46 @@ pub fn dependency_cache_file(workdir: &Path, registry_qualifier: &str) -> PathBu
 }
 
 pub const REGISTRY_URL: &str = "https://lemmabase.com";
+pub const REGISTRY_TIMEOUT_SECONDS: u32 = 30;
+
+pub fn registry_id(id: &str) -> Result<String, String> {
+    let repo = parsing::parse_repository_qualifier_str(id).map_err(|error| error.to_string())?;
+    if !repo.is_registry() {
+        return Err(format!(
+            "Registry identifier must start with '@' (got '{id}')"
+        ));
+    }
+    Ok(repo.name)
+}
+
+pub fn registry_url(repository: &str) -> String {
+    format!("{REGISTRY_URL}/{repository}.lemma")
+}
+
+pub enum BundleError {
+    Parse(ParseError),
+    Repository(String),
+}
+
+/// Registry bundles may omit their repository or declare the requested one.
+pub fn check_bundle(repository: &str, source: &str) -> Result<(), BundleError> {
+    let parsed = parsing::parse(
+        source,
+        parsing::source::SourceType::Dependency(repository.to_string()),
+        &ResourceLimits::representation(),
+    )
+    .map_err(BundleError::Parse)?;
+    for (section, _) in parsed.repositories {
+        if let Some(name) = section.name.as_deref() {
+            if name != repository {
+                return Err(BundleError::Repository(format!(
+                    "Registry bundle declares repo '{name}' but '{repository}' was requested"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {

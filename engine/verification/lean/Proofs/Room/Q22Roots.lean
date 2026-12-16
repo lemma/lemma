@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Plan.Pl2Roots
 
 /-! `plan::occurrences::roots_of` with the labels: `roots_of_spec` of `Proofs.Plan.Pl2Roots` with
@@ -193,15 +194,15 @@ theorem lroots_tables_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
 
 /-- `roots_of` gives the roots of the definition. -/
 theorem lroots_of_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
-    (A : Annotations) (hin : PlanInputs rp ra P A) (d : Usize) (dl : Nat) (D : Definition)
+    (A : Annotations) (hin : BudgetInputs rp ra P A) (d : Usize) (dl : Nat) (D : Definition)
     (hd : NatRep d dl) (hD : P.definitions[dl]? = some D) :
     plan.occurrences.roots_of rp ra d ⦃ r => List.Forall₂ (RootLRep rp ra) r.val (D.rootsOf A dl) ⦄ := by
-  obtain ⟨hprog, hwp, hann, hwa, hrep, harep⟩ := hin
+  obtain ⟨hprog, hwp, hann, hwa, hrep, harep, hrm⟩ := hin
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hprog hd hD
-  have hcount := roots_count_le A dl P hrep D (List.mem_of_getElem? hD)
+  have hcount := roots_count_le A dl P harep D hD
   unfold plan.occurrences.roots_of
   obtain ⟨index, hindex, ht⟩ := Lemma.Proofs.spec_imp_exists
-    (TableSpec.member_ann_table_spec ra (Encode.ann_members_room hwa hrep.1))
+    (TableSpec.member_ann_table_spec ra hrm.annotations)
   rw [hindex, bind_ok]
   have hm := lroots_members_spec rp ra P A hann d dl D rd hd hD hrd hdr index ht (alloc.vec.Vec.new _) []
     List.Forall₂.nil (by simp; omega)

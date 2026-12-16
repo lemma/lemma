@@ -53,8 +53,7 @@ theorem rule_sizeOf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
   have hp : ProgramRep ctx.program c.prog := henv.1.1
   have hW : WfProgram ctx.program := henv.2.1.1
   have hT : TablesRep ctx.program ctx.annotations ctx.tables := henv.2.1.2.2.2.2
-  have hroomE := henv.2.2.2.2.2.2.2.1
-  unfold HeapRoom at hroomE
+  have hroomE := henv.2.2.2.2.2.2.2.1.slack
   have hsm := s1_env_small henv
   cases hex with
   | @sizeOf i m u ml' ul' hn hm' hu' =>

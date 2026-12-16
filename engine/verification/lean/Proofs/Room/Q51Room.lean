@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q50Mid
 
 /-! `plan::room::query_room`, the first parts: the counts of the members and of the arguments, the
@@ -19,7 +20,7 @@ def qrB (program : ir.program.Program) (annotations : ir.annotations.Annotations
     (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence)) (frames : Slice U128)
     (dn big_n keys i mem_max : U128) (members args : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.room.Cnt)))
     (mem sup : alloc.vec.Vec (alloc.vec.Vec (Usize × U128))) (folds2 : plan.room.Folds)
-    (applies rows_of : alloc.vec.Vec (alloc.vec.Vec Usize)) :
+    (applies rows_of : alloc.vec.Vec (alloc.vec.Vec Usize)) (input : RoomInput) :
     Result U128 := do
   let bound ← plan.bound.program_bound program occs frames
   let dc ← plan.bound.sat_mul plan.room.CM bound
@@ -32,7 +33,7 @@ def qrB (program : ir.program.Program) (annotations : ir.annotations.Annotations
   let s10 := alloc.vec.Vec.deref rows_of
   let rho ← plan.room.row_depths s9 s10 big_n
   let (rho_max, rho_u) ←
-    plan.room.query_room_loop1 program.exprs program.definitions
+    plan.room.query_room_with_loop1 program.exprs program.definitions
       program.measures program.root (alloc.vec.Vec.len program.definitions) rho 0#u128 0#u128 0#usize
   let s11 := alloc.vec.Vec.deref rho
   let reg ←
@@ -52,13 +53,13 @@ def qrB (program : ir.program.Program) (annotations : ir.annotations.Annotations
         sup := alloc.vec.Vec.deref sup
       } frames occs s11
   let (ins, gst, hglob) ←
-    plan.room.query_room_loop2 program.definitions frames (alloc.vec.Vec.len program.definitions) big_n
+    plan.room.query_room_with_loop2 program.definitions frames (alloc.vec.Vec.len program.definitions) big_n
       applies rows_of 0#u128 0#u128 0#u128 0#usize
-  qrC program dn keys rho_max rho_u bound dc hq0 ins gst hglob folds2 reg
+  qrC program annotations occs input dn keys rho_max rho_u bound dc hq0 ins gst hglob folds2 reg
 
 /-- The code of `query_room` up to the walk over `Room.occs`. -/
 def qrA (program : ir.program.Program) (annotations : ir.annotations.Annotations)
-    (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence)) (frames : Slice U128) (rows : Usize) :
+    (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence)) (frames : Slice U128) (rows : Usize) (input : RoomInput) :
     Result U128 := do
   let n := alloc.vec.Vec.len program.definitions
   let dn ← lift (UScalar.cast .U128 n)
@@ -97,7 +98,7 @@ def qrA (program : ir.program.Program) (annotations : ir.annotations.Annotations
         sup := s7
       } frames false (alloc.vec.Vec.new (alloc.vec.Vec (Usize ×
       U128))) folds1
-  let mem_max ← plan.room.query_room_loop0 n mem 0#u128 0#usize
+  let mem_max ← plan.room.query_room_with_loop0 n mem 0#u128 0#usize
   let s8 := alloc.vec.Vec.deref members
   let s9 := alloc.vec.Vec.deref members
   let s10 := alloc.vec.Vec.deref args
@@ -122,12 +123,17 @@ def qrA (program : ir.program.Program) (annotations : ir.annotations.Annotations
         sup := s12
       } frames false (alloc.vec.Vec.new (alloc.vec.Vec (Usize ×
       U128))) folds
-  qrB program annotations occs frames dn big_n keys i mem_max members args mem sup folds2 applies rows_of
+  qrB program annotations occs frames dn big_n keys i mem_max members args mem sup folds2 applies rows_of input
 
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
 theorem qrA_eq (program : ir.program.Program) (annotations : ir.annotations.Annotations)
-    (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence)) (frames : Slice U128) (rows : Usize) :
-    plan.room.query_room program annotations occs frames rows =
-      qrA program annotations occs frames rows := rfl
+    (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence)) (frames : Slice U128) (rows : Usize) (input : RoomInput) :
+    plan.room.query_room_with program annotations occs frames rows input false =
+      qrA program annotations occs frames rows input := by
+  unfold plan.room.query_room_with qrA qrB qrC requestParams queryBase qrD
+  simp only [Bool.false_eq_true, ite_false, bind_ok]
+  rfl
 
 /-- The walk of `query_room` after `mem_max`. -/
 abbrev walkOf (program : ir.program.Program) (annotations : ir.annotations.Annotations)
@@ -139,7 +145,7 @@ abbrev walkOf (program : ir.program.Program) (annotations : ir.annotations.Annot
 
 theorem qrB_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
     (A : Annotations) (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
-    (frames : Slice U128) (N : Nat) (hN : N < 2 ^ 64) (hin : PlanInputs rp ra P A)
+    (frames : Slice U128) (N : Nat) (hN : N < 2 ^ 64) (hin : BudgetInputs rp ra P A)
     (hoccs : List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
         List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) occs.val P.definitions.zipIdx)
     (hfr0 : List.Forall₂ (fun (f : U128) (d : Nat) => f.val = Nat.min (P.framesOf A N d) planCap)
@@ -151,14 +157,16 @@ theorem qrB_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P 
     (hdn : dn.val = cl P.definitions.length) (hbig : big_n.val = N) (hkeys : keys.val = cl (κ P))
     (h2 : W2 P A N ra (memRF P A N) (1 + rrfaE P A N) (memMax P A N)
       (walkOf rp ra big_n keys i mem_max members args mem sup))
-    (hW : Walk2 P A N folds2) :
-    qrB rp ra occs frames dn big_n keys i mem_max members args mem sup folds2 applies rows_of ⦃ r =>
-      r.val = cl (P.queryRoom A N) ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
+    (hW : Walk2 P A N folds2) (input : RoomInput) (base : Nat)
+    (hbase : BaseCharge rp ra occs input P A N base) :
+    qrB rp ra occs frames dn big_n keys i mem_max members args mem sup folds2 applies rows_of input ⦃ r =>
+      r.val = cl (P.queryRoom A N (requestCells input) (base + 2 * (P.bound A N * P.bound A N))) ⦄ := by
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hnd := hrep.2.2.1.1
   unfold nameLimit at hnd
   have hfr : VRep frames.val P.definitions.length (P.framesOf A N) := frames_vrep frames _ _ hfr0
-  obtain ⟨b, hb, hbv⟩ := Decide.programBound_proof rp ra P A occs frames N hin hoccs hfr0
+  obtain ⟨b, hb, hbv⟩ :=
+    Decide.programBound_of_encodable rp ra P A occs frames N hin.1 hrep.2 hoccs hfr0
   rw [nat_min_cl] at hbv
   unfold qrB
   rw [hb]
@@ -180,7 +188,7 @@ theorem qrB_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P 
     have : (N + 1) * (P.definitions.length + 1) ≤ 2 ^ 64 * 2 ^ 32 :=
       Nat.mul_le_mul (by omega) (by omega)
     unfold planCap; omega
-  step with row_depths_spec hrep.1 (alloc.vec.Vec.deref applies) (alloc.vec.Vec.deref rows_of)
+  step with row_depths_spec (alloc.vec.Vec.deref applies) (alloc.vec.Vec.deref rows_of)
     big_n N hbig (by unfold planCap; omega) (by simpa [hL.2.1] using hL.1.symm) hfuel as
     ⟨rho, hrho⟩
   have hrho' : VRep rho.val P.definitions.length (Room.rho P A N) := by
@@ -195,7 +203,7 @@ theorem qrB_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P 
   step with global_sizes_spec rp ra P A N hin frames hfr big_n
     (by rw [hbig, cl_of_le (by unfold planCap; omega)]) applies.val rows_of.val hL
     applies rows_of rfl rfl as ⟨ins, gst, hglob, hins, hgst, hhg⟩
-  exact qrC_spec rp ra P A N hin dn keys rho_max rho_u b dc hq0 ins gst hglob folds2 reg hdn hkeys
+  exact qrC_spec rp ra P A N hin occs input base hbase dn keys rho_max rho_u b dc hq0 ins gst hglob folds2 reg hdn hkeys
     hrm hru hbv hdc' hhq0' hins hgst hhg hW hreg
 
 end Lemma.Link.RoomQ

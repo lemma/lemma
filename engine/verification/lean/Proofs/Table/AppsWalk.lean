@@ -16,7 +16,8 @@ theorem walk_loop_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option U
     {owner : Option Usize} {ρ : Usize} (s : Slice ir.program.Node)
     (hs : s.val = rp.exprs.nodes.val) (du stamp : Usize) (hdu : du.val = d)
     (hst : stamp.val = d + 1) (hR : R[k]? = some (owner, ρ)) (base : Nat)
-    (hmax : Usize.max = 2 ^ 64 - 1) (hbase : base ≤ 2 ^ 60)
+    (stackRoom : stackCap ≤ Usize.max ∨ 1 + partsTotal rp.exprs.nodes.val ≤ Usize.max)
+    (tableRoom : base + reachedCount rp.exprs.nodes.val R + 2 ≤ Usize.max)
     (hcap : reachedCount rp.exprs.nodes.val R ≤ 2 ^ 28)
     (hnodes : ∀ (e : Nat) (n : ir.program.Node), Reached rp.exprs.nodes.val R e →
       rp.exprs.nodes.val[e]? = some n →
@@ -71,7 +72,7 @@ theorem walk_loop_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option U
         have hun : ¬ Stamped seen.val (d + 1) id.val := by
           simp only [Stamped, hx, Option.map_some, Option.some.injEq]
           intro h; apply hxs; exact usize_ext (by omega)
-        have ht := tail_spec rp du stamp hdu hst hR base hmax hbase hcap hnodes kt v seen st st1 id
+        have ht := tail_spec rp du stamp hdu hst hR base stackRoom tableRoom hcap hnodes kt v seen st st1 id
           node ⟨hT, hcnt, hW, hok, htopW, hits, hO⟩ hok1 hitems hit htop hnode hun
         cases node
         all_goals
@@ -118,7 +119,9 @@ theorem walk_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
     (s : Slice ir.program.Node) (hs : s.val = rp.exprs.nodes.val) (du : Usize) (hdu : du.val = d)
     (hR : R[k]? = some (owner, ρ)) (hρ : ρ.val < rp.exprs.nodes.val.length)
     (hb : PartsBelow rp.exprs.nodes.val) (base : Nat)
-    (hmax : Usize.max = 2 ^ 64 - 1) (hd : d < 2 ^ 32) (hbase : base ≤ 2 ^ 60)
+    (hd : d < Usize.max)
+    (stackRoom : stackCap ≤ Usize.max ∨ 1 + partsTotal rp.exprs.nodes.val ≤ Usize.max)
+    (tableRoom : base + reachedCount rp.exprs.nodes.val R + 2 ≤ Usize.max)
     (hcap : reachedCount rp.exprs.nodes.val R ≤ 2 ^ 28)
     (hnodes : ∀ (e : Nat) (n : ir.program.Node), Reached rp.exprs.nodes.val R e →
       rp.exprs.nodes.val[e]? = some n →
@@ -167,7 +170,7 @@ theorem walk_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
       | some x => exact (List.getElem?_eq_some_iff.mp hx).1
   have hI : WInv rp d R k ρ.val base S.table S.applications.val S.seen.val st :=
     ⟨tabInv_succ hT, hcnt, hW, hok1, by omega, by unfold stackCap at hits ⊢; omega, hO⟩
-  step with walk_loop_spec rp s hs du stamp hdu hstv' hR base hmax hbase hcap hnodes S.table
+  step with walk_loop_spec rp s hs du stamp hdu hstv' hR base stackRoom tableRoom hcap hnodes S.table
     S.applications S.seen st hI as ⟨kt, v, seen, st2, hI2, htop2⟩
   obtain ⟨hT2, hcnt2, hW2, hok2, -, hits2, -⟩ := hI2
   rw [stackItems_zero htop2] at hW2

@@ -14,12 +14,12 @@ namespace Lemma.Link.Apply
 open Lemma.Ir Lemma.Link Lemma.Link.Lists Lemma.Machine
 
 /-- The counts of a program that a place of it has: what `Program.Counted` says of an expression. -/
-theorem counted_expr {c : Ctx} (hR : c.Representable) {e : Expr} (h : c.prog.HasExpr e) :
-    e.Counted := hR.1.2.2.1.2.2.2.2.2.2.1 e h
+theorem counted_expr {c : Ctx} (hR : StepInput c) {e : Expr} (h : c.prog.HasExpr e) :
+    e.Counted := hR.1.2.1.2.2.2.2.2.2.1 e h
 
-theorem counted_es {c : Ctx} (hR : c.Representable) :
-    ∃ es : List Expr, (∀ e, c.prog.HasExpr e → e ∈ es) ∧ es.length < nameLimit := by
-  obtain ⟨es, h1, h2, -⟩ := hR.1.2.2.1.2.2.2.2.2.2.2.2
+theorem counted_es {c : Ctx} (hR : StepInput c) :
+    ∃ es : List Expr, (∀ e, c.prog.HasExpr e → e ∈ es) ∧ es.length ≤ 2 ^ 28 := by
+  obtain ⟨es, h1, -, h2⟩ := hR.1.2.1.2.2.2.2.2.2.2.2
   exact ⟨es, h1, h2⟩
 
 theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
@@ -33,15 +33,12 @@ theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L
   have hwe : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1.1
   have hwf : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
   have hI := gvInternAt_of hwe
-  have hroomE := henv.2.2.2.2.2.2.2.1
-  unfold HeapRoom at hroomE
+  have hroomE := henv.2.2.2.2.2.2.2.1.slack
   have hR := henv.2.2.1
   -- the sizes: arguments and positions
-  have hcnt := counted_expr hR hhas
-  have harsl : ars.length < nameLimit := by
-    have := hcnt.1
-    simpa [Expr.parts] using this
-  have hpos : Φ.positions.length < nameLimit := hE.positions _ _ _ rfl
+  have harsl : ars.length ≤ 2 ^ 28 := by
+    simpa [Expr.parts] using hR.1.2.1.2.2.2.2.2.2.2.1 _ hhas
+  have hpos : Φ.positions.length ≤ 2 ^ 28 := hE.positions _ _ _ rfl
   cases hex with
   | @apply i d n args _ _ _ hn hd hnn ha =>
     have hal : args.val.length = ars.length := by
@@ -50,14 +47,13 @@ theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L
     have hlen : heap.cells.val.length + (alloc.vec.Vec.deref args).val.length +
         Φ.positions.length + 4 < Usize.max := by
       rw [s1_deref_val]
-      unfold nameLimit at harsl hpos
       omega
     obtain ⟨⟨s, heap1⟩, hrun, hgrew, rs, o, hs, hdone⟩ := s1_spec_exists
       (step_apply_char hI heap place d n (alloc.vec.Vec.deref args) fl nl ars Φ hwf hwe
         (by simpa using hlen) hfr hd hnn (by simpa [s1_deref_val] using ha)
         (by
           rw [s1_deref_val, hal]
-          simpa [Expr.parts] using hR.1.2.2.1.2.2.2.2.2.2.2.1 _ hhas))
+          simpa [Expr.parts] using hR.1.2.1.2.2.2.2.2.2.2.1 _ hhas))
     simp only at hgrew hs hdone
     subst hs
     have hexec : eval.steps.step ctx heap memo place 0#usize = ok (.Done rs o, heap1) := by

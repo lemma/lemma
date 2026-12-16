@@ -195,9 +195,10 @@ theorem foldSearch (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roomC
   rw [full] at given flags
   have gate : FoldGate R π ops := ⟨maker,flags.2.1.symm⟩
   let L := foldEnv ctx h w R gs π ops cost
-  have H := foldLoopHyp stepAtAll F.hH F.hann F.hC F.hWf F.hR F.hδ F.hn F.hreps F.hlimit
+  have input := StepInput.of_representable F.hR
+  have H := foldLoopHyp stepAtAll F.hH F.hann F.hC F.hWf input F.hδ F.hn F.hreps F.hlimit
     F.hfo F.hp F.hfam F.hfits F.hx F.hsz F.hA F.hg F.hgπ F.hRF F.hcost F.hCost F.hCostN
-    (F.hroomL gate) F.hLim gate.2
+    (F.hroomL gate) (.of_wide F.hLim) gate.2
   have bill : L.heap0.cells.val.length + uniformCharge L L.T + unheld L.nodes L.heap0 L.Ob ≤ Hcells P A N := by
     rw [foldGrowth,ite_eq_left gate] at budget
     change h.cells.val.length + L.T * (cost + 5) + unheld _ _ [] ≤ _
@@ -208,15 +209,16 @@ theorem foldSearch (word : Usize.max = 2^64-1) (plan : P.queryRoom A N ≤ roomC
     searchBuffers plan s inv (.inl rfl) H.wit dom (by exact Nat.zero_le _)
       (by exact Nat.zero_le _) cap bill
   obtain ⟨⟨a,hv,dv,more⟩,call,values,okv,-⟩ := spec_imp_exists
-    (strict_fold_hs stepAtAll F.hH F.hann F.hC F.hWf F.hR F.hδ F.hn F.hcs F.hD F.hreps F.hlimit
+    (strict_fold_hs stepAtAll F.hH F.hann F.hC F.hWf input F.hδ F.hn F.hcs F.hD F.hreps F.hlimit
       F.hfo F.hp F.hfam F.hfits F.hx F.hsz F.hA F.hg F.hgπ F.hRF F.hcost F.hCost F.hCostN
-      F.hroomL F.hLim maker given gate.2)
+      F.hroomL (.of_wide F.hLim) maker given gate.2)
   change a = .Ok values at okv
   subst a
   exact ⟨values,hv,dv,more,call,searchRun (look := ⟨ctx,rr,limit⟩) word H
-    (uniform_searchCharge _ _ _) (rawLeaves F.hR F.hx (.inr (folded_of_operands F.hfo)))
-    (visitOther ⟨w.ctx,F.hC.1,F.hR.1,F.hH.setup.planned.haccepted.htyped.2.1⟩
-      (rawSite F.hR F.hx F.hp.2) F.hp.2 (by
+    (uniform_searchCharge _ _ _) (rawLeaves (StepInput.of_representable F.hR) F.hx (.inr (folded_of_operands F.hfo)))
+    (visitOther ⟨w.ctx,F.hC.1,input.1,
+      .of_wide F.hR.1.1 input.1.2.1.2.1,F.hH.setup.planned.haccepted.htyped.2.1⟩
+      (rawSite (StepInput.of_representable F.hR) F.hx F.hp.2) F.hp.2 (by
       have folded := folded_of_operands F.hfo
       cases eq : π.expr <;> rw [eq] at folded <;> trivial)) space
     (cap.trans (limitsFit plan).places) dom rfl rfl F.hWf.2.2.1 F.hcs F.hD call⟩

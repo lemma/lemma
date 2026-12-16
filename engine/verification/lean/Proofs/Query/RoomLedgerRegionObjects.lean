@@ -103,18 +103,18 @@ theorem RegionData.instances (D : RegionData w A L r B dd) :
     rw [ancL_cons h]
     exact List.mem_cons_of_mem _ (self_mem_ancL _)
 
-theorem regional_weight_cells (P : Program) (A : Annotations) (N d : Nat) :
+theorem regional_weight_cells (P : Program) [ReadPolicy P] (A : Annotations) (N d : Nat) :
     17 * regionalWeight P A N d ≤ regC P A N d ∧ regB P A N d ≤ 2 * regionalWeight P A N d := by
   let F := regionFrames P A N d
   let os := occW P A N true F
-  have per (reg : Bool) (o : Occ) : 16 * o.F ≤ o.cells P A N reg := by
+  have per [perPolicy : ReadPolicy P] (reg : Bool) (o : Occ) : 16 * o.F ≤ o.cells P A N reg := by
     unfold Occ.cells
     exact (Nat.mul_le_mul_right _ (Nat.le_add_right 16 _)).trans
       ((Nat.le_add_left _ _).trans (Nat.le_add_right _ _))
   have sum : 16 * (os.map (·.F)).sum ≤ (os.map (Occ.cells P A N true)).sum := by
     rw [← List.sum_map_mul_left]
     exact List.sum_le_sum (fun o _ => per true o)
-  have size : 16 ≤ cellsSize P A N := per false
+  have size : 16 ≤ cellsSize P A N := per (perPolicy := .prepared P) false
     ⟨P.root,rootEnv P A N P.root,rootEnv P A N P.root,.sizeOf 0 0,default,1,[],false⟩
   have hs := Nat.mul_le_mul_left (sized P F) size
   unfold regC regB regionalWeight

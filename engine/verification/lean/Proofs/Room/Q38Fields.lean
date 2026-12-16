@@ -13,7 +13,7 @@ namespace Lemma.Link.RoomQ
 
 open Room
 
-variable (P : Program) (A : Annotations) (N : Nat) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat)
+variable (P : Program) [policy : ReadPolicy P] (A : Annotations) (N : Nat) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat)
 
 /-- A sum field of the folds. -/
 theorem stepL_sum (reg : Bool) (L : List Occ) (X : FoldsN) (f : FoldsN → Nat) (g : Occ → Nat)

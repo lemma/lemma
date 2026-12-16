@@ -368,16 +368,34 @@ noncomputable def supRd (P : Program) (A : Annotations) (N d l : Nat) : Nat :=
   | some m => if (Hnf.amountDim m.ty).isSome then unitPlaces P A N d l + pathPlaces P A N else 0
   | none => 0
 
+/-- The shared plan uses the entire supplied read table. An isolated request
+uses the same table clipped to the number of eight-cell chunks it admits. -/
+class ReadPolicy (P : Program) where
+  chunks : Option Nat
+
+instance (priority := low) ReadPolicy.prepared (P : Program) : ReadPolicy P := ⟨none⟩
+
+abbrev ReadPolicy.request (P : Program) (cells : Nat) : ReadPolicy P := ⟨some (cells / 8)⟩
+
+noncomputable abbrev readSupply (P : Program) [policy : ReadPolicy P] (A : Annotations)
+    (N d l : Nat) : Nat :=
+  match policy.chunks with
+  | none => supRd P A N d l
+  | some chunks => min (supRd P A N d l) chunks
+
+@[simp] theorem readSupply_prepared (P : Program) (A : Annotations) (N d l : Nat) :
+    readSupply P A N d l = supRd P A N d l := rfl
+
 /-- The distinct places one run of the abstract step may read; at a `given`, its argument or its
 fallback, or what reading a supplied value may read (`supRd`). -/
-noncomputable def rd (P : Program) (A : Annotations) (N : Nat) (conc : Bool) (E : Env) (e : Expr)
+noncomputable def rd (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (conc : Bool) (E : Env) (e : Expr)
     (a : Ann) : Nat :=
   let kid := kidCnt P A N conc E e a
   let al := a.parts.getD 0 default
   match e with
   | .boolean _ | .number _ | .text _ | .self | .apply _ _ _ | .list _ _ => 0
   | .name _ | .binder _ | .sizeOf _ _ | .map _ _ => 1
-  | .given l _ => max 1 (supRd P A N E.d l)
+  | .given l _ => max 1 (readSupply P A N E.d l)
   | .project _ _ _ _ => 1 + (kid 0).v
   | .unit fs => fs.length + ((List.range fs.length).map fun j => (kid j).v).sum
   | .prim _ _ | .violate _ _ _ | .range _ _ | .lower _ | .upper _ | .member _ _ | .and _ | .or _
@@ -396,7 +414,7 @@ def rd1 (P : Program) : Expr → Nat
   | _ => 0
 
 /-- The reads of `rd` that do not depend on the length of the operand. -/
-noncomputable def rd0 (P : Program) (A : Annotations) (N : Nat) (conc : Bool) (E : Env) (e : Expr)
+noncomputable def rd0 (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (conc : Bool) (E : Env) (e : Expr)
     (a : Ann) : Nat :=
   match e with
   | .filter _ _ | .sort _ _ _ | .sum _ _ _ | .product _ _ | .any _ _ | .all _ _ | .find _ _
@@ -405,7 +423,7 @@ noncomputable def rd0 (P : Program) (A : Annotations) (N : Nat) (conc : Bool) (E
 
 /-- The reads of one `step` call (a leaf of the search), the per element reads aside: a projection
 reads its operand and one member of one instance, a unit its factors and one size each. -/
-noncomputable def rc (P : Program) (A : Annotations) (N : Nat) (conc : Bool) (E : Env) (e : Expr)
+noncomputable def rc (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (conc : Bool) (E : Env) (e : Expr)
     (a : Ann) : Nat :=
   match e with
   | .project _ _ _ _ => 2
@@ -488,7 +506,7 @@ def sized (P : Program) (Fr : Nat → Nat) : Nat :=
 
 namespace Occ
 
-variable (P : Program) (A : Annotations) (N : Nat) (reg : Bool) (o : Occ)
+variable (P : Program) [policy : ReadPolicy P] (A : Annotations) (N : Nat) (reg : Bool) (o : Occ)
 
 /-- The evidence of the operand. -/
 def al : Ann := o.a.parts.getD 0 default
@@ -572,7 +590,7 @@ noncomputable def rootOcc (P : Program) (A : Annotations) (N d : Nat) (e : Expr)
   ⟨d, rootEnv P A N d, rootEnv P A N d, e, a, P.framesOf A N d, [], false⟩
 
 /-- The reads and families of the record of the member `l` of `d`. -/
-noncomputable def memRF (P : Program) (A : Annotations) (N d l : Nat) : Nat :=
+noncomputable def memRF (P : Program) [ReadPolicy P] (A : Annotations) (N d l : Nat) : Nat :=
   match (P.definitions[d]?).bind (·.member l) with
   | some m =>
     (rootOcc P A N d m.expr (A.member d l)).rrOne P A N +
@@ -580,20 +598,20 @@ noncomputable def memRF (P : Program) (A : Annotations) (N d l : Nat) : Nat :=
   | none => 0
 
 /-- The most reads and families of the record of a member. -/
-noncomputable def memMax (P : Program) (A : Annotations) (N : Nat) : Nat :=
+noncomputable def memMax (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) : Nat :=
   ((P.definitions.zipIdx).flatMap fun p => p.1.members.map fun m => memRF P A N p.2 m.label).foldr
     max 0
 
 /-- The most reads and families of the record of an element: of an element of a list expression
 or of the body of a `map`. -/
-noncomputable def rrfaE (P : Program) (A : Annotations) (N : Nat) : Nat :=
+noncomputable def rrfaE (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) : Nat :=
   ((occW P A N false (P.framesOf A N)).map fun o =>
     if o.prod then o.rrOne P A N + (cnt P A N o.W o.e o.a).fa else 0).foldr max 0
 
 /-- The ids that the places of an occurrence materialize, with their reads and families: the
 members of the instances a projection reads, the elements a binder or a pick reads, and the keys and
 their rows of `unique` and `index`. -/
-noncomputable def Occ.mat (P : Program) (A : Annotations) (N : Nat) (o : Occ) : Nat :=
+noncomputable def Occ.mat (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) (o : Occ) : Nat :=
   let e1 := 1 + rrfaE P A N
   match o.e with
   | .project _ l s _ =>
@@ -693,7 +711,7 @@ noncomputable def regB (P : Program) (A : Annotations) (N dd : Nat) : Nat :=
   ((occW P A N true (regionFrames P A N dd)).map (·.F)).sum + 2 * sized P (regionFrames P A N dd)
 
 /-- The cells of the region of one root of `dd` and its places: what one swap may copy. -/
-noncomputable def regC (P : Program) (A : Annotations) (N dd : Nat) : Nat :=
+noncomputable def regC (P : Program) [ReadPolicy P] (A : Annotations) (N dd : Nat) : Nat :=
   ((occW P A N true (regionFrames P A N dd)).map (Occ.cells P A N true)).sum +
     sized P (regionFrames P A N dd) * cellsSize P A N + regB P A N dd
 
@@ -783,21 +801,23 @@ noncomputable def Mg (P : Program) : Nat :=
   (P.definitions.map fun D => (D.members.filter fun m => decide m.expr.IsGiven).length).sum
 
 /-- The supplied values, interned once over the run. -/
-noncomputable def Hsup (P : Program) : Nat := if 0 < Mg P then reqCap else 0
+noncomputable def Hsup (P : Program) (cells : Nat := reqCap) : Nat := if 0 < Mg P then cells else 0
 
 /-- The factors a request may supply: each costs at least 24 (`ReqVal.cost`). -/
 def factors : Nat := reqCap / 24
 
 /-- The cells of the size reads of the supplied amounts: per factor, the instances on its path and
 the path of each, and the size place of its unit. -/
-noncomputable def Hureq (P : Program) (A : Annotations) (N : Nat) : Nat :=
+noncomputable def Hureq (P : Program) (A : Annotations) (N : Nat)
+    (factorCount : Nat := factors) : Nat :=
   if AmountGiven P then
-    factors * ((rhoU P A N + 1) * (Kd P (rhoU P A N) + 4) + 4 * (Kd P (rhoU P A N) + 1))
+    factorCount * ((rhoU P A N + 1) * (Kd P (rhoU P A N) + 4) + 4 * (Kd P (rhoU P A N) + 1))
   else 0
 
 /-- The reads of the supplied amounts. -/
-noncomputable def Rreq (P : Program) (A : Annotations) (N : Nat) : Nat :=
-  if AmountGiven P then factors * ((rhoU P A N + 2) * (Kd P (rhoU P A N) + 1)) else 0
+noncomputable def Rreq (P : Program) (A : Annotations) (N : Nat)
+    (factorCount : Nat := factors) : Nat :=
+  if AmountGiven P then factorCount * ((rhoU P A N + 2) * (Kd P (rhoU P A N) + 1)) else 0
 
 /-- The bytes of the elements of the vectors of the query, as `size_of` gives them on x86-64. -/
 def bUsize : Nat := 8
@@ -858,17 +878,18 @@ noncomputable def Dc : Nat := Cm * P.bound A N
 
 /-- The read sum over ordinary program occurrences. A synthetic size reads its own row in the
 same region, so that read contributes no route edge. -/
-noncomputable def rrSum : Nat := ((occs P A N).map (Occ.rr P A N)).sum
+noncomputable def rrSum [ReadPolicy P] : Nat := ((occs P A N).map (Occ.rr P A N)).sum
 
 /-- The ids that the canonical places materialize together. -/
-noncomputable def matSum : Nat := ((occs P A N).map (Occ.mat P A N)).sum
+noncomputable def matSum [ReadPolicy P] : Nat := ((occs P A N).map (Occ.mat P A N)).sum
 
 /-- The ids of the place table: canonical places, the places their steps and rules read, the places
 materialized from them with their reads and families, and the places the supplied amounts read. -/
-noncomputable def Pid : Nat := Dc P A N + Cm * (rrSum P A N + matSum P A N) + 3 * Rreq P A N
+noncomputable def Pid (cells : Nat := reqCap) : Nat :=
+  Dc P A N + Cm * (rrSum P A N + matSum P A N) + 3 * Rreq P A N (cells / 24)
 
 /-- The ordinary and supplied read contributions to the closure edge budget. -/
-noncomputable def SumRR : Nat := Cm * rrSum P A N + Rreq P A N
+noncomputable def SumRR (cells : Nat := reqCap) : Nat := Cm * rrSum P A N + Rreq P A N (cells / 24)
 
 /-- A synthetic unit size reads its declared row. A program with no unit rows has no such site. -/
 def sizeReads (P : Program) : Nat := min 1 (U P)
@@ -891,7 +912,8 @@ noncomputable def meets : Nat := Dc P A N + entMax P A N * Dc P A N
 /-- The edges of a closure: one per read of a place met in a node, the reads of a region (no
 supplied amount below a root) once per node of the region; the class edges of the global reads; the
 entry. -/
-noncomputable def edgesC : Nat := SumRR P A N + entMax P A N * (Cm * rrSum P A N) + Sw P A N + 1
+noncomputable def edgesC (cells : Nat := reqCap) : Nat :=
+  SumRR P A N cells + entMax P A N * (Cm * rrSum P A N) + Sw P A N + 1
 
 /-- The query's cells of the steps: the cells at the places of each occurrence for every run of the
 step at a place (`Occ.runs`). -/
@@ -905,15 +927,15 @@ noncomputable def Hpath : Nat :=
     rootsMet P A N dd * (3 * Kd P (rho P A N dd) + 4)).sum
 
 /-- The entries of the renamer's memo: for each root met, the images of its region. -/
-noncomputable def Hren : Nat :=
+noncomputable def Hren [ReadPolicy P] : Nat :=
   ((List.range P.definitions.length).map fun dd => 3 * rootsMet P A N dd * regC P A N dd).sum
 
 /-- The query's heap cells. The renamer adds at most `1 + 3 * Kb P (bmax P A N) (rhoMax P A N)`
 cells per entry of its memo: the cell renamed and, for a key, the parts of the two roots of the swap
 and of the key renamed, at most `Kb P (bmax P A N) (rhoMax P A N)` each (a key below a root has the
 positions of the binders after its applications). -/
-noncomputable def Hq : Nat :=
-  Hq0 P A N + Hsup P + Hureq P A N + Hpath P A N +
+noncomputable def Hq (cells : Nat := reqCap) : Nat :=
+  Hq0 P A N + Hsup P cells + Hureq P A N (cells / 24) + Hpath P A N +
     Hren P A N * (1 + 3 * Kb P (bmax P A N) (rhoMax P A N)) + Hglob P A N
 
 /-- The cells of the machine's heap per entry and per entry of the law (`total_run_cells`,
@@ -925,6 +947,17 @@ def kHeap : Nat := 2 ^ 30 + 2 ^ 26 + 28 + 3
 at most the bound: `2^40 + 2^32 + 1 + (2^29 + 2^27 + 2^22 + 28) |es| + supSum + 3 |E| + 2 |E|^2`,
 with `supSum ≤ 2^40`. -/
 noncomputable def H0 : Nat := 2 ^ 41 + 2 ^ 32 + 1 + kHeap * P.bound A N + 2 * (P.bound A N * P.bound A N)
+
+/-- Evaluation from the supplied heap, one replay per completed place, and the paths
+retained from the accepting run of each root member. Each accepting request is empty. -/
+noncomputable def requestBase (initial cells shape lists members : Nat) : Nat :=
+  let bound := P.bound A N
+  let push := 16 + min (2 ^ 29) (cells + 2 * shape)
+  let step := 16 + 4 * max bound lists + 2 * shape
+  let start := initial + (1 + members)
+  let run := (push + step + 3) * bound + cells
+  let replay := step * bound + cells
+  start + run + replay + members * Hq P A N 0
 
 /-- The longest list of an occurrence. -/
 noncomputable def Lmax : Nat := maxOcc P A N fun _ _ a => len a
@@ -942,18 +975,19 @@ world's vectors per id; a walk (states, reads, lists); a record's sets; the clos
 places of a node, the givens, the edges and their index, the work); the musts; the global sets and
 a global walk (instances, their own places, the steps, the index; the places met); the Hermite
 normal form. -/
-noncomputable def Program.queryRoom (P : Program) (A : Annotations) (N : Nat) : Nat :=
-  let V := H0 P A N + Hq P A N
+noncomputable def Program.queryRoom (P : Program) (A : Annotations) (N : Nat)
+    (cells : Nat := reqCap) (heap : Nat := H0 P A N) : Nat :=
+  let V := heap + Hq P A N cells
   let rdm := rdmax P A N
   let vm := vmax P A N
   let rrm := rrmax P A N
   let Dc := Dc P A N
-  let Pid := Pid P A N
+  let Pid := Pid P A N cells
   let ρ := rhoMax P A N
   let K := Kd P ρ
   let nodes := 1 + 2 * Dc
   let M := meets P A N
-  let E := edgesC P A N
+  let E := edgesC P A N cells
   let I := Ins P A N
   let recSet := max (max rrm (elmax P A N)) (max (famax P A N) vm)
   [ -- the heap

@@ -87,6 +87,55 @@ def KeyStages (P : Program) (R : Place → ARep) (ts : List Thunk)
           else r.2 = (h,g3)
       else r.2 = (h,g)
 
+/-- The scan reserves the frames of the elements and the flat row of the result.
+Each key contributes at most the program key width and the declared key limit. -/
+def KeyScanRoom (P : Program) (h : eval.heap.Heap) (R : Place → ARep) (ts : List Thunk) : Prop :=
+  h.cells.val.length + (ts.map (elemGrow P R)).sum +
+    ts.length * (1 + min (Room.κ P) (2 ^ 20)) + 4 ≤ Usize.max ∧
+  (ts.map (elemReads P R)).sum + 3 ≤ Usize.max ∧
+  (ts.map fun t => (elemVals R t).length).sum < Usize.max
+
+theorem KeyScanRoom.of_wide {P : Program} {h : eval.heap.Heap} {R : Place → ARep} {ts : List Thunk}
+    (word : Usize.max = 2 ^ 64 - 1)
+    (cells : h.cells.val.length + (ts.map (elemGrow P R)).sum ≤ 2 ^ 58)
+    (reads : (ts.map (elemReads P R)).sum ≤ 2 ^ 56)
+    (pool : (ts.map fun t => (elemVals R t).length).sum ≤ 2 ^ 56)
+    (len : ts.length ≤ 2 ^ 30) : KeyScanRoom P h R ts := by
+  have bound := Nat.mul_le_mul len (Nat.add_le_add_left (min_le_right (Room.κ P) (2 ^ 20)) 1)
+  unfold KeyScanRoom
+  omega
+
+/-- The request-specific heap and record charges already cover a full keyed scan. -/
+theorem KeyScanRoom.of_room {P : Program} {A : Annotations} {N cells base : Nat}
+    {h : eval.heap.Heap} {l : Expr} {R : Place → ARep} {ts : List Thunk}
+    (plan : P.queryRoom A N cells base ≤ 2 ^ 29)
+    (heap : h.cells.val.length ≤ base + Room.Hq P A N cells)
+    (count : KeyedCount P A N l ts R) (positive : 1 ≤ Room.κ P) :
+    KeyScanRoom P h R ts := by
+  have heapCharge : (base + Room.Hq P A N cells) * Room.bCell ≤ P.queryRoom A N cells base := by
+    unfold Program.queryRoom
+    exact Lemma.Bytes.le_foldr_max_of_mem (by simp)
+  have readCharge : Room.tableBytes (max (max (Room.rrmax P A N) (Room.elmax P A N))
+      (max (Room.famax P A N) (Room.vmax P A N))) ≤ P.queryRoom A N cells base := by
+    unfold Program.queryRoom
+    exact Lemma.Bytes.le_foldr_max_of_mem (by simp)
+  obtain ⟨o, ho, kind, -, len, values⟩ := count
+  have reads := Room.rrOne_le_rrmax ho
+  have keyed := rrOne_keyed P A N kind
+  have costs := keys_sum_le P R ts
+  have vals := Nat.mul_le_mul_left (Room.κ P) values
+  have many := Nat.le_mul_of_pos_left (ts.map fun t => (elemVals R t).length).sum positive
+  have enough := Nat.le_mul_of_pos_left (Room.len o.al) (Nat.succ_pos (Room.κ P))
+  rw [Nat.succ_eq_add_one, Nat.add_comm (Room.κ P) 1] at enough
+  have flat := Nat.mul_le_mul (Nat.add_le_add_left (min_le_left (Room.κ P) (2 ^ 20)) 1) len
+  rw [Nat.mul_comm (Room.κ P) (o.kidW P A N 0).ei] at vals
+  have word : 2 ^ 30 ≤ Usize.max := by scalar_tac
+  unfold Room.bCell at heapCharge
+  unfold Room.tableBytes Room.bUsize at readCharge
+  unfold KeyScanRoom
+  rw [elemGrow_sum, elemReads_sum, Nat.mul_comm ts.length]
+  omega
+
 /-- **`keys_of_list`** over the one list `v` of a pinned list place `⟨Φ, l⟩`. -/
 theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.At)
     {heap : eval.heap.Heap} {w : World} {A : Annotations}
@@ -108,10 +157,7 @@ theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.A
       ∀ u ∈ elemVals (repOf R) t, ∀ j, u = .inst j → ∃ ps, keyPlaces w.ctx.prog j = some ps)
     (hkey : ∀ j ps, keyPlaces w.ctx.prog j = some ps → ps.length ≤ 2 ^ 20)
     (hlast : ∀ r ∈ rows1 w.ctx.prog (repOf R) ts, KeyRangeLast r.2)
-    (hmax : Usize.max = 2 ^ 64 - 1)
-    (hcellsG : heap.cells.val.length + (ts.map (elemGrow w.ctx.prog (repOf R))).sum ≤ 2 ^ 58)
-    (hreadsN : (ts.map (elemReads w.ctx.prog (repOf R))).sum ≤ 2 ^ 56)
-    (hpoolN : (ts.map fun t => (elemVals (repOf R) t).length).sum ≤ 2 ^ 56)
+    (room : KeyScanRoom w.ctx.prog heap (repOf R) ts)
     (hlen30 : ts.length ≤ 2 ^ 30)
     {g : eval.query.astep.Gathered}
     (hg : GatheredRep atc.ctx.program.exprs.nodes.val heap g ARep.empty [] false) :
@@ -131,7 +177,8 @@ theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.A
   classical
   set nodes := atc.ctx.program.exprs.nodes.val with hnodes
   have hw : WfHeap nodes heap := hpe.2.2.1
-  have hbig : 2 ^ 45 ≤ Usize.max := by rw [hmax]; norm_num
+  obtain ⟨hcellsG, hreadsN, hpoolN⟩ := room
+  have hmin : 2 ^ 30 + 8 ≤ Usize.max := by scalar_tac
   have hxb' : x = .unique l ∨ x = .index l := by
     rcases hxb with ⟨h, -⟩ | ⟨h, -⟩
     · exact Or.inl h
@@ -141,8 +188,8 @@ theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.A
   rintro n ⟨len,hnl⟩
   have hRq : (fun p => (R p).rep) = repOf R := rfl
   have hEL := elems_loop_spec atc hn hpe hrr hsz hv hts hnl hKP
-    (by rw [hRq, hmax]; omega) (by rw [hRq, hmax]; omega) (by rw [hRq, hmax]; omega)
-    (by rw [hmax]; omega)
+    (by rw [hRq]; omega) (by rw [hRq]; omega) (by rw [hRq]; omega)
+    (by omega)
   refine spec_bind (QueryWorld.with_call hEL) ?_
   rintro ⟨heap1, run, need⟩ ⟨scan,visits, k, hk, hgrew, hnone, hsome⟩
   dsimp only at hgrew hnone hsome ⊢
@@ -176,7 +223,7 @@ theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.A
   have hsl : run.starts.val.length < Usize.max := by
     have h1 : run.starts.val.length = (KR.empty.elems w.ctx.prog (repOf R) (ts.take k)).starts.length := by
       rw [← hrun.2.2.2.2.1]; simp
-    rw [h1, (elems_len w.ctx.prog (repOf R) (ts.take k)).2.2, hmax]
+    rw [h1, (elems_len w.ctx.prog (repOf R) (ts.take k)).2.2]
     simp only [List.length_take]
     omega
   obtain ⟨v1, hv1e, hv1⟩ := spec_imp_exists
@@ -219,12 +266,12 @@ theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.A
   have hrho1 : PlaceRep nodes heap1 atc.rho ⟨Φ, l⟩ := placeRep_mono (nodesMono_refl _) hx1 hrho
   have hg1 := gatheredRep_mono hx1 hg
   -- read the list place
-  refine spec_bind (QueryWorld.with_call (gathered_read_spec hn hw1 hg1 hrho1 (by simp; rw [hmax]; norm_num))) ?_
+  refine spec_bind (QueryWorld.with_call (gathered_read_spec hn hw1 hg1 hrho1 (by simp; omega))) ?_
   rintro g1 ⟨read,hg1', -⟩
   simp only [List.not_mem_nil, ↓reduceIte, List.nil_append] at hg1'
   -- read the reads of the run
-  have hrl : S.reads.length ≤ 2 ^ 56 := le_trans (elems_len w.ctx.prog (repOf R) ts).1 hreadsN
-  refine spec_bind (QueryWorld.with_call (reads_loop_spec hn hw1 hrun.1 hg1' (by simp; rw [hmax]; omega))) ?_
+  have hrl := (elems_len w.ctx.prog (repOf R) ts).1
+  refine spec_bind (QueryWorld.with_call (reads_loop_spec hn hw1 hrun.1 hg1' (by simp [hS]; omega))) ?_
   rintro g2 ⟨reads,hg2, -⟩
   set rds := readsAdd [⟨Φ, l⟩] S.reads with hrds
   have hrdsW : ∀ ρ, ρ ∈ rds ↔ ∃ M rs o, AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs := by
@@ -239,7 +286,7 @@ theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.A
     simp only [↓reduceIte]
     refine spec_bind (QueryWorld.with_call (top_rep_spec nodes heap1)) ?_
     rintro r ⟨top,hr⟩
-    refine spec_bind (QueryWorld.with_call (gathered_join_rep_spec hw1 hg2 hr (by rw [size_empty, size_topR, hmax]; norm_num)
+    refine spec_bind (QueryWorld.with_call (gathered_join_rep_spec hw1 hg2 hr (by rw [size_empty, size_topR]; omega)
       exact_empty topR_exact)) ?_
     rintro g3 ⟨join,C, hg3, hC, hCs⟩
     rw [spec_ok]
@@ -270,7 +317,7 @@ theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.A
       intro r hr
       have hVt : keysAnyViolation w.ctx.prog (repOf R) ts = true := by rw [← hviolr, hvl]
       refine spec_mono (gathered_join_rep_spec hw1 hg2 hr
-        (by rw [size_empty, size_final, hmax]; norm_num) exact_empty
+        (by rw [size_empty, size_final]; omega) exact_empty
         (keyed_final_exact' hR hxb hpin hts hevS hTf hVt)) ?_
       rintro g3 ⟨C, hg3, hC, hCs⟩
       refine ⟨C, _, true, hg3, hC, by rw [size_empty, size_final] at hCs; omega, fun o => ?_⟩
@@ -317,10 +364,7 @@ theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.A
         List.any_eq_true.mpr ⟨t, ht, by simp [h]⟩
       rw [hTf] at this
       cases this
-  have hcells1 : heap1.cells.val.length + (ts.map (elemGrow w.ctx.prog (repOf R))).sum ≤ 2 ^ 58 +
-      (ts.map (elemGrow w.ctx.prog (repOf R))).sum := by
-    have := hgrew.2.2.1
-    omega
+  have hcells1 := hgrew.2.2.1
   cases hf : full with
   | false =>
     simp only [Std.uncurry_apply_pair, Bool.false_eq_true, ↓reduceIte]
@@ -370,13 +414,16 @@ theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.A
     refine List.map_congr_left fun k hk => ?_
     exact span_range hvals hone' (by rw [List.mem_range] at hk; omega)
   -- the keys
-  have hkeys20 : ∀ ch ∈ run.pool.val, ch.keys.val.length ≤ 2 ^ 20 := by
+  let width := min (Room.κ w.ctx.prog) (2 ^ 20)
+  have keyWidth : ∀ j ps, keyPlaces w.ctx.prog j = some ps → ps.length ≤ width :=
+    fun j ps h => le_min (keyPlaces_len_le_kappa h) (hkey j ps h)
+  have hkeys : ∀ ch ∈ run.pool.val, ch.keys.val.length ≤ width := by
     intro ch hch
     obtain ⟨e, he, hce⟩ := forall₂_mem_left hpoolR hch
     obtain ⟨t, -, het⟩ := List.mem_flatMap.mp he
     obtain ⟨-, hk, -, -⟩ := mem_filterMap_choiceE.mp het
     rw [hce.2.1.length_eq]
-    exact hkey _ _ hk
+    exact keyWidth _ _ hk
   let KVv : eval.outcome.Place → alloc.vec.Vec Usize := fun q =>
     if h : ∃ v, eval.query.astep.lists.key_values_of atc q = ok v then h.choose
     else alloc.vec.Vec.new Usize
@@ -420,6 +467,9 @@ theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.A
   have hxsR : List.Forall₂ (ValueRep nodes heap1) (oneRow run.pool.val spans.val KVv) xs := by
     rw [hxs, flat_rows1]
     exact oneRow_rep KVv hpoolR hids fun ch hch q hq q' hq' => (hKVall ch hch q hq).2.2 q' hq'
+  have bounded : xs.length ≤ ts.length * (1 + width) := by
+    rw [hxs]
+    exact flat_rows1_len_K _ keyWidth h1E
   have hxl : xs.length ≤ 2 ^ 51 := by
     have := flat_rows1_len hkey h1E
     have h2 : ts.length * (1 + 2 ^ 20) ≤ 2 ^ 30 * (1 + 2 ^ 20) := Nat.mul_le_mul_right _ hlen30
@@ -432,22 +482,24 @@ theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.A
   rw [← hxs] at hKdG
   have hdp : (alloc.vec.Vec.deref run.pool).val = run.pool.val := by simp [alloc.vec.Vec.deref]
   have hds : (alloc.vec.Vec.deref spans).val = spans.val := by simp [alloc.vec.Vec.deref]
-  have hkvl : (oneKVs run.pool.val spans.val KVv).length ≤ ts.length * 2 ^ 20 := by
+  have hkvl : (oneKVs run.pool.val spans.val KVv).length ≤ ts.length * width := by
     unfold oneKVs
     rw [oneChosen_range hids]
-    refine le_trans (flatMap_len_le _ (2 ^ 20) _ fun c hc => ?_) (by rw [List.length_range, hplen1])
+    refine le_trans (flatMap_len_le _ width _ fun c hc => ?_) (by rw [List.length_range, hplen1])
     have hc' : c < run.pool.val.length := List.mem_range.mp hc
     rw [poolKeys_eq hc', List.length_map]
-    exact hkeys20 _ (List.getElem_mem hc')
+    exact hkeys _ (List.getElem_mem hc')
   have hspl : spans.val.length = ts.length := by
     have := congrArg List.length hids
     rw [idsOf_length, List.length_map, List.length_range, hplen1] at this
     exact this
-  have hkv30 : ts.length * 2 ^ 20 ≤ 2 ^ 30 * 2 ^ 20 := Nat.mul_le_mul_right _ hlen30
+  have raw : ts.length + ts.length * width = ts.length * (1 + width) := by
+    rw [Nat.mul_add, Nat.mul_one]
+  rw [← raw] at hcellsG
   refine spec_bind (QueryWorld.with_call (keyed_values_one_spec hraise heap1 atc (alloc.vec.Vec.deref run.pool)
-    (alloc.vec.Vec.deref spans) b g3 w.ctx Φ xs KVv (hpe.grew hgrew) (by rw [hmax]; norm_num)
+    (alloc.vec.Vec.deref spans) b g3 w.ctx Φ xs KVv (hpe.grew hgrew)
     (frameRep_mono (nodesMono_refl _) hx1 hΦ) ?_ ?_ ?_ ?_ ?_ (by rw [hdp, hds]; exact hxsR) hxl ?_ ?_ ?_ ?_
-    (rows1_some w.ctx Φ b (repOf R) ts) hg3 hC1 (by rw [hC1s, hmax]; norm_num))) ?_
+    (rows1_some w.ctx Φ b (repOf R) ts) hg3 hC1 (by rw [hC1s]; omega))) ?_
   · simp only [hds]
     intro s hs
     have hm : s.val.map (·.val) ∈ idsOf spans.val := List.mem_map.mpr ⟨s, hs, rfl⟩
@@ -471,7 +523,7 @@ theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.A
   · simp only [hds, hdp]
     intro s _ c _ hc q hq
     exact (hKVall _ (List.getElem_mem hc) q hq).2.1
-  · rw [hds, hdp, hspl, hmax]
+  · rw [hds, hdp, hspl]
     omega
   · intro rl hrl
     rw [hparse] at hrl
@@ -482,10 +534,8 @@ theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.A
     cases hrl
     have := kdReqs_len_le b (rows1 w.ctx.prog (repOf R) ts)
     rw [← hxs] at this
-    rw [hmax]
     omega
-  · rw [hmax]
-    omega
+  · omega
   · intro rl hrl
     rw [hparse] at hrl
     cases hrl
@@ -507,7 +557,7 @@ theorem keys_of_list_spec (hraise : KdRaiseAllR) (atc : eval.query.astep.lists.A
     simp only [htop,Bool.false_eq_true,↓reduceIte]
     rw [hf] at spanCall spanVisits
     refine ⟨g3,spans,true,finalCall,spanCall,spanVisits,_,?_,productCall,productData,hgr2.1⟩
-    rw [hdp,hds]; exact hkvl
+    rw [hdp,hds]; exact hkvl.trans (Nat.mul_le_mul_left _ (min_le_right _ _))
   have hk1 : ∀ t ∈ ts, (elemInsts (repOf R) t).length ≤ 1 := fun t ht =>
     elemInsts_len_le_one hW hEx hgd hnd hhid (hTt t ht)
   have hk2 : ∀ t ∈ ts, ∀ j ∈ elemInsts (repOf R) t, ∀ ps, keyPlaces w.ctx.prog j = some ps →

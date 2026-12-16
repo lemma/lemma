@@ -29,9 +29,9 @@ def RatioPath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (s : Sup)
 theorem ratioPath {ctx h c L m es s Φ l T n u y}
     (env : StepEnvCore ctx h c L m es)
     (rep : SupRep ctx.program.exprs.nodes.val h s Φ Φ.instance l T)
-    (small : CellsSmall h) (cells : h.cells.val.length + 24 ≤ visitCells)
+    (small : CellsSmall h) (spare : h.cells.val.length + 24 < Usize.max)
+    (cells : h.cells.val.length + 24 ≤ visitCells)
     (valid : Rational.Valid n) (bytes : HeapBytes (Prod.snd y)) (call : reads_ratio ctx h s n u = ok y) : RatioPath ctx h s n u y := by
-  have word := Encode.usize_max_64 env.2.2.1.1.1
   have limit : visitCells ≤ 2^56 := by decide
   obtain ⟨prog,wp,wf,δ,tables⟩ := gvr_env_parts env
   refine ⟨call,?_⟩
@@ -56,7 +56,7 @@ theorem ratioPath {ctx h c L m es s Φ l T n u y}
     exact .cons (Lists.repMono g2.1 num) (.cons sz .nil)
   obtain ⟨opt,h3,mul,-,len3,sm3,wf3,-⟩ := gvPrimOutSBounded_proof ctx h2 c s.frame Φ .Mul ids.deref _
     ⟨prog,wp,g2.2.1,δ,sm,tables⟩ (Lists.frameMono (heapExtends_trans g1.1 g2.1) rep.1)
-    vals (by omega) (gvr_usize_big env) (by simp [Value.DimBounded]) (by
+    vals (by omega) ratio_dimension_room (by simp [Value.DimBounded]) (by
       intro v hit
       change Ir.primOut c Φ .mul _ = some (.val v) at hit
       rw [gvr_mul_nums] at hit
@@ -72,7 +72,7 @@ theorem ratioPath {ctx h c L m es s Φ l T n u y}
     refine ⟨number,h1,r,size,h2,ids,o,h3,rational_clone_eq n,clonePath (rationalRoom valid),
       numberCall valid (visitBytes g1.2.1 (g1.2.2.2 small) (by omega)) one,unit,unitRatioPath unit,
       numberCall vr (visitBytes g2.2.1 sm (by omega)) two,pair,both,rawRoom (by simp [both]) (by decide),
-      primitivePath word g2.2.1 sm (by simp [both]) wf3 (visitBytes wf3 sm3 (by omega)) (le_trans (by omega : h3.cells.val.length ≤ visitCells) (by decide)) mul,?_⟩
+      primitivePath g2.2.1 sm (by simp [both]) wf3 (visitBytes wf3 sm3 (by omega)) (le_trans (by omega : h3.cells.val.length ≤ visitCells) (by decide)) mul,?_⟩
     cases o with
     | Violation => exact (Result.ok_injective call).symm
     | Val v =>

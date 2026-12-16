@@ -1,9 +1,9 @@
 module
 public import Proofs.Room.U10Ranks
 
-/-! The first loops of `graph::unit_vectors`: over the definitions, the tables of a site definition
+/-! The loops of `graph::unit_candidates`: over the definitions, the tables of a site definition
 and their rows, the units that have a size and a rank below the member, each once at its first
-occurrence (`seen`). They are the units that `Hnf.nameableUnits` lists (`units_loop_spec`). -/
+occurrence (`seen`). They are the units that `Hnf.nameableUnits` lists (`defs_loop_spec`). -/
 
 @[expose] public section
 
@@ -150,11 +150,11 @@ theorem rows_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} 
     (S : List (Nat × Nat × Nat)) (r1 : Usize) (hr : r1.val ≤ tb.rows.val.length)
     (hI : UInv (nq P A d l) S out.val seen)
     (hroom : S.length + (tb.rows.val.length - r1.val) < Usize.max) :
-    eval.query.graph.unit_vectors_loop0_loop0_loop0 ctx.program.exprs ctx.program.definitions
+    eval.query.graph.unit_candidates_loop0_loop0_loop0 ctx.program.exprs ctx.program.definitions
       ctx.program.measures ctx.program.root ctx.annotations ctx.tables ctx.request out rank seen
       dd tables t1 r1 ⦃ p =>
       UInv (nq P A d l) (S ++ (rowUnits dd.val tb).drop r1.val) p.1.val p.2 ⦄ := by
-  unfold eval.query.graph.unit_vectors_loop0_loop0_loop0
+  unfold eval.query.graph.unit_candidates_loop0_loop0_loop0
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec (Usize × Usize × Usize) × eval.table.KeyTable × Usize =>
       tb.rows.val.length - q.2.2.val)
@@ -163,7 +163,7 @@ theorem rows_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} 
       UInv (nq P A d l) S' q.1.val q.2.1 ∧ S'.length + (tb.rows.val.length - q.2.2.val) < Usize.max)
   · rintro ⟨o, sn, j⟩ ⟨S', hj1, hj2, hS', hI', hr'⟩
     dsimp only at hj1 hj2 hS' hI' hr' ⊢
-    unfold eval.query.graph.unit_vectors_loop0_loop0_loop0.body
+    unfold eval.query.graph.unit_candidates_loop0_loop0_loop0.body
     rw [vec_index_ok htb, bind_ok]
     by_cases hlt : j < alloc.vec.Vec.len tb.rows
     · simp only [hlt, ↓reduceIte]
@@ -283,11 +283,11 @@ theorem tables_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations
     (S : List (Nat × Nat × Nat)) (t1 : Usize) (ht1 : t1.val ≤ tables.val.length)
     (hI : UInv (nq P A d l) S out.val seen)
     (hroom : S.length + tabRows b0 tables.val t1.val < Usize.max) :
-    eval.query.graph.unit_vectors_loop0_loop0 ctx.program.exprs ctx.program.definitions
+    eval.query.graph.unit_candidates_loop0_loop0 ctx.program.exprs ctx.program.definitions
       ctx.program.measures ctx.program.root ctx.annotations ctx.tables ctx.request out rank is_site
       seen dd tables t1 ⦃ p =>
       UInv (nq P A d l) (S ++ tabUnits b0 dd.val tables.val t1.val) p.1.val p.2 ⦄ := by
-  unfold eval.query.graph.unit_vectors_loop0_loop0
+  unfold eval.query.graph.unit_candidates_loop0_loop0
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec (Usize × Usize × Usize) × eval.table.KeyTable × Usize =>
       tables.val.length - q.2.2.val)
@@ -296,7 +296,7 @@ theorem tables_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations
       UInv (nq P A d l) S' q.1.val q.2.1 ∧ S'.length + tabRows b0 tables.val q.2.2.val < Usize.max)
   · rintro ⟨o, sn, t⟩ ⟨S', ht1', ht2, hS', hI', hr'⟩
     dsimp only at ht1' ht2 hS' hI' hr' ⊢
-    unfold eval.query.graph.unit_vectors_loop0_loop0.body
+    unfold eval.query.graph.unit_candidates_loop0_loop0.body
     rw [vec_index_ok hb0, bind_ok]
     cases b0 with
     | false =>
@@ -377,14 +377,12 @@ theorem defs_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} 
     (S : List (Nat × Nat × Nat)) (dd : Usize) (hdd : dd.val ≤ ctx.program.definitions.val.length)
     (hI : UInv (nq P A d l) S out.val seen)
     (hroom : S.length + defRowsFrom ctx.program.definitions.val dd.val < Usize.max) :
-    eval.query.graph.unit_vectors_loop0 ctx.program ctx.annotations ctx.tables ctx.request out rank
+    eval.query.graph.unit_candidates_loop0 ctx.program ctx.annotations ctx.tables ctx.request out rank
       is_site seen dd ⦃ r =>
       (∃ seen', UInv (nq P A d l) (S ++ siteRest is_site.val ctx.program.definitions.val dd.val)
-        r.2.2.2.2.val seen') ∧
-      (S ++ siteRest is_site.val ctx.program.definitions.val dd.val).length < Usize.max ∧
-      r.1 = ctx.program.exprs ∧ r.2.1 = ctx.program.definitions ∧
-      r.2.2.1 = ctx.program.measures ∧ r.2.2.2.1 = ctx.program.root ⦄ := by
-  unfold eval.query.graph.unit_vectors_loop0
+        r.val seen') ∧
+      (S ++ siteRest is_site.val ctx.program.definitions.val dd.val).length < Usize.max ⦄ := by
+  unfold eval.query.graph.unit_candidates_loop0
   have hn : ctx.program.definitions.val.length ≤ Usize.max := ctx.program.definitions.property
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec (Usize × Usize × Usize) × eval.table.KeyTable × Usize =>
@@ -396,7 +394,7 @@ theorem defs_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} 
       S'.length + defRowsFrom ctx.program.definitions.val q.2.2.val < Usize.max)
   · rintro ⟨o, sn, k⟩ ⟨S', hk1, hk2, hS', hI', hr'⟩
     dsimp only at hk1 hk2 hS' hI' hr' ⊢
-    unfold eval.query.graph.unit_vectors_loop0.body
+    unfold eval.query.graph.unit_candidates_loop0.body
     by_cases hlt : k < alloc.vec.Vec.len ctx.program.definitions
     · simp only [hlt, ↓reduceIte]
       have hlt' : k.val < ctx.program.definitions.val.length :=
@@ -454,7 +452,7 @@ theorem defs_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} 
       have hdn : siteRest is_site.val ctx.program.definitions.val k.val = [] := by
         simp [siteRest, this]
       rw [hdn, List.append_nil] at hS'
-      refine ⟨⟨sn, ?_⟩, ?_, by simp⟩
+      refine ⟨⟨sn, ?_⟩, ?_⟩
       · rw [← hS']
         exact hI'
       · rw [← hS']

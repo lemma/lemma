@@ -124,33 +124,34 @@ theorem forall₂_map_eq {α β γ : Type} {R : α → β → Prop} {l : List α
 noncomputable def rowsAt (P : Program) (q : Nat) : Nat :=
   (P.definitions[q]?).elim 0 (fun D => (D.tables.map fun t => t.rows.length).sum)
 
-theorem rowsAt_le (P : Program) (hc : P.Counted) (q : Nat) (hp : Platform64) :
+/-- The row count of any definition is bounded by the program-wide row count. -/
+theorem rowsAt_le (P : Program) (hc : P.Counted) (q : Nat) :
     rowsAt P q ≤ Usize.max := by
-  rw [pl2_usize_max_64 hp]
   unfold rowsAt
   cases hq : P.definitions[q]? with
   | none => simp
   | some D =>
     simp only [Option.elim]
     have hD : D ∈ P.definitions := List.mem_of_getElem? hq
-    obtain ⟨_, _, _, hall, _⟩ := hc
-    obtain ⟨_, _, htl, _, htr⟩ := hall D hD
-    have h1 : ∀ x ∈ D.tables.map (fun t => t.rows.length), x ≤ nameLimit - 1 := by
-      intro x hx
-      obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hx
-      have := htr t ht
-      omega
-    have h2 := List.sum_le_length_nsmul _ _ h1
-    simp only [List.length_map, smul_eq_mul] at h2
-    unfold nameLimit at htl h2
-    have h3 : D.tables.length * (4294967296 - 1) ≤ (4294967296 - 1) * (4294967296 - 1) :=
-      Nat.mul_le_mul_right _ (by omega)
+    have hsum := List.le_sum_of_mem (List.mem_map_of_mem (f := fun E : Definition =>
+      (E.tables.map fun t => t.rows.length).sum) hD)
+    have htotal := hc.2.2.2.2.1
+    have hm : 4294967295 ≤ Usize.max := by scalar_tac
+    unfold nameLimit at htotal
     omega
 
-theorem Decide.programBound_proof : Decide.programBound := by
+theorem Decide.programBound_of_encodable :
+    ∀ (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program) (A : Annotations) (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
+    (frames : Slice U128) (N : Nat),
+    ProgramRep rp P → P.Encodable →
+    List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
+        List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) occs.val P.definitions.zipIdx →
+    List.Forall₂ (fun (f : U128) (d : Nat) => f.val = Nat.min (P.framesOf A N d) planCap)
+      frames.val (List.range P.definitions.length) →
+    ∃ b, plan.bound.program_bound rp occs frames = .ok b ∧
+      b.val = Nat.min (P.bound A N) planCap := by
   classical
-  intro rp ra P A occs frames N hin hocc hframes
-  obtain ⟨hprog, hwp, hann, hwa, hrep, harep⟩ := hin
+  intro rp ra P A occs frames N hprog hrep hocc hframes
   have hpl : rp.definitions.val.length = P.definitions.length := hprog.1.length_eq
   have hocc' : ∀ q, q < rp.definitions.val.length → ∃ v2, occs.val[q]? = some v2 ∧
       List.Forall₂ (OccurrenceRep rp ra) v2.val (occsAt P A q) := by
@@ -175,7 +176,7 @@ theorem Decide.programBound_proof : Decide.programBound := by
     have hq' : q < P.definitions.length := by omega
     obtain ⟨D, hD⟩ : ∃ D, P.definitions[q]? = some D := ⟨P.definitions[q], by simp [hq']⟩
     obtain ⟨D', hD', hdr⟩ := forall₂_getElem?' hprog.1 hD
-    refine ⟨D', hD', ?_, rowsAt_le P hrep.2.2.1 q hrep.1⟩
+    refine ⟨D', hD', ?_, rowsAt_le P hrep.2.1 q⟩
     unfold rowsAt
     rw [hD]
     simp only [Option.elim]
@@ -199,5 +200,9 @@ theorem Decide.programBound_proof : Decide.programBound := by
   intro q _
   unfold occsAt rowsAt
   cases P.definitions[q]? <;> simp
+
+theorem Decide.programBound_proof : Decide.programBound := by
+  intro rp ra P A occs frames N hin
+  exact Decide.programBound_of_encodable rp ra P A occs frames N hin.1 hin.2.2.2.2.1.2
 
 end Lemma.Link

@@ -1,4 +1,4 @@
-//! Admission and execution of in-memory Lemma IR on 64-bit hosts.
+//! Admission and execution of in-memory Lemma IR on 32-bit and 64-bit hosts.
 //! A plan owns its checked program. Each answer owns its request-local storage.
 
 /// The first microsecond outside the supported UTC calendar.
@@ -37,11 +37,39 @@ use crate::verified::plan::plan;
 pub use crate::verified::{eval::request::ReqVal, plan::reports::Limits};
 pub use input::{Input, RequestError};
 
-const INITIAL_CELLS: usize = 1 << 40;
+// Core's vector room reserves one eighth of the address space before growth.
+const HEAP_ROOM: u64 = (1u64 << (usize::BITS - 3)) / size_of::<eval::heap::Cell>() as u64;
+const INITIAL_CELLS: u64 = if HEAP_ROOM < 1 << 40 {
+    HEAP_ROOM
+} else {
+    1 << 40
+};
+
+fn fits_wasm(
+    program: &Program,
+    annotations: &Annotations,
+    rows: usize,
+    initial: u64,
+    cost: u64,
+) -> bool {
+    crate::verified::plan::query_room_for(program, annotations, rows, initial, cost, true)
+        <= 1 << 29
+}
+
+fn request_heap(heap: &Heap, paths: usize) -> Heap {
+    let mut initial = Heap::new();
+    for cell in &heap.cells[1..paths] {
+        let eval::heap::Cell::PathPush(before, part) = cell else {
+            unreachable!("BUG: request heap holds only paths")
+        };
+        eval::cells::path_push(&mut initial, *before, *part);
+    }
+    initial
+}
 
 /// The RootExplain bound is checked by division to avoid overflowing the product.
-fn root_replay_fits(cells: usize, entries: usize) -> bool {
-    const REPLAY_CELLS: usize = 16 + 4 * crate::verified::plan::bound::LONGEST + (1 << 29);
+fn root_replay_fits(cells: u64, entries: u64) -> bool {
+    const REPLAY_CELLS: u64 = 16 + 4 * crate::verified::plan::bound::LONGEST as u64 + (1 << 29);
     cells <= INITIAL_CELLS && entries <= (INITIAL_CELLS - cells) / REPLAY_CELLS
 }
 
@@ -66,7 +94,7 @@ pub enum LoadError {
 impl std::fmt::Debug for LoadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Platform => f.write_str("Core requires a 64-bit target"),
+            Self::Platform => f.write_str("Core requires a 32-bit or 64-bit target"),
             Self::HostLimits => f.write_str("artifact exceeds host limits"),
             Self::Representation(reason) => f.write_str(reason),
             Self::Expression(i) => write!(f, "invalid expression node {i}"),
@@ -100,7 +128,7 @@ impl Artifact {
 
     /// Check once and retain ownership until preparation.
     pub fn admit(mut self, host: Limits) -> Result<Admitted, LoadError> {
-        if usize::BITS != 64 {
+        if !matches!(usize::BITS, 32 | 64) {
             return Err(LoadError::Platform);
         }
         let limits = self.limits;
@@ -117,6 +145,11 @@ impl Artifact {
                     .collect(),
             )
         })?;
+        if usize::BITS == 32 && !fits_wasm(&self.program, &self.annotations, limits.rows, 1, 0) {
+            return Err(LoadError::Representation(
+                "program exceeds 32-bit vector bounds",
+            ));
+        }
         Ok(Admitted(self))
     }
 
@@ -155,6 +188,11 @@ impl Admitted {
 }
 
 impl ExecutionPlan {
+    #[cfg(feature = "compiler")]
+    pub(crate) fn prepared(&self) -> &Prepared {
+        &self.prepared
+    }
+
     pub fn limits(&self) -> Limits {
         self.limits
     }
@@ -198,37 +236,51 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             }
         }
         let replacements = plan.deliver(&mut input)?;
-        let (mut heap, request) = input.finish()?;
+        let (mut heap, request, cost) = input.finish()?;
         let ctx = Ctx::new(&plan.prepared, &request);
+        let paths = heap.cells.len();
+        if usize::BITS == 32
+            && !fits_wasm(
+                ctx.program,
+                ctx.annotations,
+                plan.limits.rows,
+                paths as u64,
+                cost,
+            )
+        {
+            return Err(RequestError::TooLarge);
+        }
         if !eval::intake(ctx, &mut heap, plan.limits.rows) {
             return Err(RequestError::Intake);
         }
         // Every root run interns the root instance and one frame per member.
         let root = &ctx.program.definitions[ctx.program.root];
         heap.cells.reserve_exact(1 + root.members.len());
-        let paths = heap.cells.len();
-        let result = eval::eval_with_roots(ctx, &mut heap);
-        // A second machine call requires InitialHeap. If the root run
-        // crossed its cell ceiling, restart from the request paths before
-        // publishing any IDs. Intake only reads already interned prefixes.
-        let total = heap.cells.len() > INITIAL_CELLS;
-        let (memo, roots) = if total {
-            let mut initial = Heap::new();
-            for cell in &heap.cells[1..paths] {
-                let eval::heap::Cell::PathPush(before, part) = cell else {
-                    unreachable!("BUG: request heap holds only paths")
-                };
-                eval::cells::path_push(&mut initial, *before, *part);
-            }
-            heap = initial;
-            (eval::total(ctx, &mut heap), ctx.root_places(&mut heap))
+        let (memo, roots, total) = if usize::BITS == 32 {
+            (
+                eval::total(ctx, &mut heap),
+                ctx.root_places(&mut heap),
+                true,
+            )
         } else {
-            result
+            let (memo, roots) = eval::eval_with_roots(ctx, &mut heap);
+            if heap.cells.len() as u64 > INITIAL_CELLS {
+                // Restart from the admitted paths before publishing any IDs.
+                heap = request_heap(&heap, paths);
+                (
+                    eval::total(ctx, &mut heap),
+                    ctx.root_places(&mut heap),
+                    true,
+                )
+            } else {
+                (memo, roots, false)
+            }
         };
         Ok(Self {
             plan,
             replacements,
             request,
+            paths,
             heap,
             memo,
             total,
@@ -242,6 +294,7 @@ pub struct Response<P> {
     plan: P,
     replacements: Replacements,
     request: Request,
+    paths: usize,
     heap: Heap,
     memo: Memo,
     total: bool,
@@ -369,14 +422,25 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         Some(self.explain_place(root))
     }
 
+    // A query budget starts at the end of total. Replaying the same request
+    // produces identical place IDs and keeps each traversal's scratch local.
+    fn replay_total(&self, ctx: Ctx) -> Heap {
+        let mut heap = request_heap(&self.heap, self.paths);
+        eval::total(ctx, &mut heap);
+        heap
+    }
+
     fn explain_place(&mut self, root: Place) -> Vec<Explained> {
         // RootExplain reserves the step, supplied value and shape costs per
         // entry so that the heap can still start a total run after replay.
         let cells = self.heap.cells.len();
-        if !self.total && !root_replay_fits(cells, self.memo.entries.len()) {
+        if !self.total && !root_replay_fits(cells as u64, self.memo.entries.len() as u64) {
             self.ensure_total();
         }
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
+        if usize::BITS == 32 {
+            return eval::explain(ctx, &mut self.replay_total(ctx), &self.memo, root);
+        }
         let reads = eval::explain(ctx, &mut self.heap, &self.memo, root);
         // Keep the original root memo only while its heap is unchanged.
         if !self.total && self.heap.cells.len() != cells {
@@ -403,7 +467,14 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     fn query_place(&mut self, root: Place) -> (KeyGraph, KeyGraph) {
         self.ensure_total();
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
-        eval::query(ctx, &mut self.heap, &self.memo, root, self.plan.limits.rows)
+        let mut scratch;
+        let heap = if usize::BITS == 32 {
+            scratch = self.replay_total(ctx);
+            &mut scratch
+        } else {
+            &mut self.heap
+        };
+        eval::query(ctx, heap, &self.memo, root, self.plan.limits.rows)
     }
 
     /// Compute the required keys for a root label. An unknown label returns `None`.
@@ -411,6 +482,18 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         let root = self.root(label)?;
         self.ensure_total();
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
+        if usize::BITS == 32 {
+            let mut heap = self.replay_total(ctx);
+            let mut result = eval::must(ctx, &mut heap, &self.memo, root, self.plan.limits.rows);
+            // Only the returned key paths escape the accepting world.
+            if let MustKeys::Keys(keys) = &mut result {
+                for key in keys {
+                    let path = eval::cells::path_segments(&heap, *key);
+                    *key = eval::cells::path_of_prefix(&mut self.heap, &path, path.len());
+                }
+            }
+            return Some(result);
+        }
         Some(eval::must(
             ctx,
             &mut self.heap,

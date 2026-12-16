@@ -13,8 +13,10 @@ open Lemma.Link.QueryHnf Lemma.Link.HeapSpec Lemma.Ir.Hnf Lemma.math.naturals
 namespace Lemma.Machine.LimbBytes
 
 theorem hnfLimit {n : Nat} (h : n ≤ 2 * roomLimbs + 2) : n ≤ graphLimit := by
-  rw [roomLimbs_def] at h
-  exact h.trans (by decide)
+  have bound : n ≤ 2 * 2 ^ 30 + 2 := by
+    have := roomLimbs_le
+    omega
+  exact bound.trans (by decide)
 
 theorem signedMagnitude {s m r} (eq : eval.query.hnf.signed s m = ok r) : r.magnitude = m := by
   unfold eval.query.hnf.signed at eq

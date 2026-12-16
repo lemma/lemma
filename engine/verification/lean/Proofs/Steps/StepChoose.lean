@@ -570,14 +570,10 @@ theorem s1_choose_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
           · exact ⟨p, k, heap, q0, rfl, hrel', pre, post, hrs, hM, hpre⟩
     · exact absurd (by simp [CFl, hcs]) hst
 
-/-- The branches of a `choose` of the program are fewer than `usize::MAX`: fewer than `nameLimit`
-(`Program.Counted`: its parts, the default and two for each branch), on a 64-bit platform. The Rust
-`Vec` of 16-byte branches has at most `isize::MAX / 16` of them; the Aeneas model of `Vec` does not
-say it. -/
-theorem choose_branches_small {c : Ctx} (hr : c.Representable) {d : Expr} {bl : List (Expr × Expr)}
+/-- Each branch contributes two counted expression parts. -/
+theorem choose_branches_small {c : Ctx} (hr : StepInput c) {d : Expr} {bl : List (Expr × Expr)}
     {ty : Ty} (hH : c.prog.HasExpr (.choose d bl ty)) : bl.length < Usize.max := by
-  have h := hr.1.2.2.1.2.2.2.2.2.2.1 _ hH
-  have h1 := h.1
+  have h1 := hr.1.2.1.2.2.2.2.2.2.2.1 _ hH
   have hfl : ∀ bs : List (Expr × Expr), (bs.flatMap fun b => [b.1, b.2]).length = 2 * bs.length := by
     intro bs
     induction bs with
@@ -585,12 +581,7 @@ theorem choose_branches_small {c : Ctx} (hr : c.Representable) {d : Expr} {bl : 
     | cons b bs ih => simp only [List.flatMap_cons, List.length_append, List.length_cons, ih,
         List.length_nil]; omega
   simp only [Expr.parts, List.length_cons, hfl] at h1
-  have h3 : System.Platform.numBits = 64 := hr.1.1
-  have hb : Usize.max = 2 ^ System.Platform.numBits - 1 := by
-    simp [Usize.max, UScalarTy.numBits, Usize.numBits]
-  have hn : nameLimit = 2 ^ 32 := rfl
-  rw [hb, h3]
-  rw [hn] at h1
+  have word : 2 ^ 30 ≤ Usize.max := by scalar_tac
   omega
 
 theorem StepRefines.choose_proof : StepRefines.choose :=

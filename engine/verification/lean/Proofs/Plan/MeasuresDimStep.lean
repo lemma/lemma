@@ -17,7 +17,7 @@ theorem derived_inj {P : Program} {x : Nat} {fs gs : List (Nat × Int)}
   rw [h1] at h2; exact MeasureDecl.derived.inj (Option.some.inj h2)
 
 theorem step_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hp : Platform64) (hn : P.measures.length < nameLimit) (k : Nat) (hk : k ≤ P.measures.length)
+    (hp : DimRoom P.measures.length) (k : Nat) (hk : k ≤ P.measures.length)
     (ids : Slice Usize) (cur : Slice (alloc.vec.Vec (Usize × plan.measures.Wide))) (i x : Usize)
     (hix : ids.val[i.val]? = some x) (hcl : Closed P ids.val)
     (hcur : CurOk P P.measures.length k ids.val cur.val)
@@ -31,7 +31,7 @@ theorem step_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
         ∀ m, wval r.val m = dsum P k fs fs.length m ⦄ := by
   unfold plan.measures.dim_of_step_loop
   have hfc : fcount P x.val = fs.length := by simp [fcount, hfs]
-  have hmax := dim_usize_max hp
+  have capacity := hp.2
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (Usize × plan.measures.Wide) × Usize) =>
       fs.length - q.2.val)
@@ -96,18 +96,18 @@ theorem step_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
           · calc j1.val * (2 ^ 31 * 2 ^ (63 * k)) ≤ 2 ^ 32 * (2 ^ 31 * 2 ^ (63 * k)) :=
                 Nat.mul_le_mul_right _ (by omega)
               _ = 2 ^ (63 + 63 * k) := by rw [← pow_add, ← pow_add]; ring_nf
-          · unfold nameLimit at hn; omega
-        have hsk : Small (2 ^ 31) := small_of_le (e := 31) le_rfl (by norm_num)
-        have hse : Small (2 ^ (63 * k)) := small_of_le (e := 63 * k) le_rfl (by unfold nameLimit at hn; omega)
+          · omega
+        have hsk : Small (2 ^ 31) := small_of_le (e := 31) le_rfl (by omega)
+        have hse : Small (2 ^ (63 * k)) := small_of_le (e := 63 * k) le_rfl (by omega)
         have hs : Small (j1.val * (2 ^ 31 * 2 ^ (63 * k)) + 2 ^ 31 * 2 ^ (63 * k)) := by
           refine small_of_le (e := 63 + 63 * k) ?_ ?_
           · calc j1.val * (2 ^ 31 * 2 ^ (63 * k)) + 2 ^ 31 * 2 ^ (63 * k)
                 = (j1.val + 1) * (2 ^ 31 * 2 ^ (63 * k)) := by ring
               _ ≤ 2 ^ 32 * (2 ^ 31 * 2 ^ (63 * k)) := Nat.mul_le_mul_right _ (by omega)
               _ = 2 ^ (63 + 63 * k) := by rw [← pow_add, ← pow_add]; ring_nf
-          · unfold nameLimit at hn; omega
-        have hax := wide_dim_axpy_spec (alloc.vec.Vec.deref d1) (alloc.vec.Vec.deref v) w hp
-          P.measures.length _ _ _ (by unfold nameLimit at hn; omega) (by simpa using hd1)
+          · omega
+        have hax := wide_dim_axpy_spec (alloc.vec.Vec.deref d1) (alloc.vec.Vec.deref v) w
+          P.measures.length _ _ _ hp.1 (by simpa using hd1)
           (by simpa using hcv.1) hw1 hzabs hsd hsk hse hs
         step with hax as ⟨out, hout1, hout2⟩
         step as ⟨j', hj'⟩
@@ -129,8 +129,35 @@ theorem step_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
       exact ⟨by rw [← this]; exact hd1, fun m => by rw [← this]; exact hv1 m⟩
   · exact ⟨hj, hd, hv⟩
 
+/-- The basis vector of an own measure is its dimension at every positive fuel. -/
+theorem own_dim_spec {P : Program} (x : Usize) (hxn : x.val < P.measures.length)
+    (hown : P.measures[x.val]? = some .own) (k : Nat) :
+    (do let w ← plan.measures.wide_of 1#i64
+        (alloc.vec.Vec.new _).push (x, w)) ⦃ v =>
+      WDimOk P.measures.length (2 ^ (63 * (k + 1))) v.val ∧
+        ∀ m, wval v.val m = P.dimFuel (k + 1) x.val m ⦄ := by
+  step as ⟨w, hw1, hw2⟩
+  step as ⟨v, hv⟩
+  have hvl : v.val = [(x, w)] := by simpa using hv
+  refine ⟨⟨?_, ?_⟩, ?_⟩
+  · rw [hvl]; simp
+  · intro q hq
+    rw [hvl] at hq
+    simp only [List.mem_singleton] at hq
+    subst hq
+    refine ⟨hxn, hw1, ?_, ?_⟩
+    · simp [hw2]
+    · have : (wint w).natAbs = 1 := by simp [hw2]
+      rw [this]; exact Nat.one_le_two_pow
+  · intro m
+    rw [dimFuel_own P k x.val hown, hvl]
+    unfold wval
+    by_cases hx : x.val = m
+    · simp [hx, hw2]
+    · simp [hx]
+
 theorem dim_of_step_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hp : Platform64) (hn : P.measures.length < nameLimit)
+    (hp : DimRoom P.measures.length)
     (hC : ∀ md ∈ P.measures, md.Counted) (k : Nat) (hk : k ≤ P.measures.length)
     (ids : Slice Usize) (cur : Slice (alloc.vec.Vec (Usize × plan.measures.Wide))) (i x : Usize)
     (hix : ids.val[i.val]? = some x) (hcl : Closed P ids.val)
@@ -147,25 +174,7 @@ theorem dim_of_step_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep
   by_cases hbt : b = true
   · simp only [hbt, ↓reduceIte]
     have hown := hb.mp hbt
-    step as ⟨w, hw1, hw2⟩
-    step as ⟨v, hv⟩
-    have hvl : v.val = [(x, w)] := by simpa using hv
-    refine ⟨⟨?_, ?_⟩, ?_⟩
-    · rw [hvl]; simp
-    · intro q hq
-      rw [hvl] at hq
-      simp only [List.mem_singleton] at hq
-      subst hq
-      refine ⟨hxn, hw1, ?_, ?_⟩
-      · simp [hw2]
-      · have : (wint w).natAbs = 1 := by simp [hw2]
-        rw [this]; exact Nat.one_le_two_pow
-    · intro m
-      rw [dimFuel_own P k x.val hown, hvl]
-      unfold wval
-      by_cases hx : x.val = m
-      · simp [hx, hw2]
-      · simp [hx]
+    exact own_dim_spec x hxn hown k
   · simp only [hbt, Bool.false_eq_true, ↓reduceIte]
     obtain ⟨pm, hpm⟩ : ∃ pm, P.measures[x.val]? = some pm := ⟨P.measures[x.val], by simp [hxn]⟩
     cases pm with
@@ -174,7 +183,7 @@ theorem dim_of_step_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep
       have hfl : fs.length < nameLimit := by
         have hmem : MeasureDecl.derived fs ∈ P.measures := List.mem_of_getElem? hpm
         exact hC _ hmem
-      have := step_inner h hp hn k hk ids cur i x hix hcl hcur fs hpm hfl
+      have := step_inner h hp k hk ids cur i x hix hcl hcur fs hpm hfl
         (alloc.vec.Vec.new (Usize × plan.measures.Wide)) 0#usize (by simp)
         (by simp [WDimOk, alloc.vec.Vec.new]) (by intro m; simp [wval, dsum, alloc.vec.Vec.new])
       step with this as ⟨r, hr1, hr2⟩
@@ -184,7 +193,7 @@ theorem dim_of_step_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep
         _ = 2 ^ (63 * (k + 1)) := by rw [← pow_add, ← pow_add]; ring_nf
 
 theorem dim_step_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hp : Platform64) (hn : P.measures.length < nameLimit)
+    (hp : DimRoom P.measures.length)
     (hC : ∀ md ∈ P.measures, md.Counted) (k : Nat) (hk : k ≤ P.measures.length)
     (ids : Slice Usize) (cur : Slice (alloc.vec.Vec (Usize × plan.measures.Wide)))
     (hcl : Closed P ids.val) (hlt : ∀ y ∈ ids.val, y.val < P.measures.length)
@@ -207,7 +216,7 @@ theorem dim_step_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp
     · have hl2 : i < Slice.len ids := by scalar_tac
       simp only [hl2, ↓reduceIte]
       have hel : ids.val[i.val]? = some ids.val[i.val] := List.getElem?_eq_getElem hlt2
-      step with dim_of_step_spec h hp hn hC k hk ids cur i ids.val[i.val] hel hcl hlt hcur as ⟨v, hv1, hv2⟩
+      step with dim_of_step_spec h hp hC k hk ids cur i ids.val[i.val] hel hcl hlt hcur as ⟨v, hv1, hv2⟩
       have hmax : ids.val.length ≤ Usize.max := ids.property
       step as ⟨nx', hnx⟩
       step as ⟨i', hi'⟩

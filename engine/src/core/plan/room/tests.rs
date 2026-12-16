@@ -56,6 +56,45 @@ fn the_room_of_a_given_and_a_sum_by_hand() {
     assert!(room <= ROOM_CAP);
 }
 
+#[test]
+fn supplied_read_budget_preserves_labels_and_limits_each_site() {
+    let reads = vec![vec![(5, 0), (8, 24)], vec![], vec![(3, 5), (9, 6)]];
+    assert_eq!(super::request_reads(reads.clone(), None), reads);
+    assert_eq!(
+        super::request_reads(reads.clone(), Some((1, 0))),
+        vec![vec![(5, 0), (8, 0)], vec![], vec![(3, 0), (9, 0)]]
+    );
+    assert_eq!(
+        super::request_reads(reads, Some((8, 55))),
+        vec![vec![(5, 0), (8, 6)], vec![], vec![(3, 5), (9, 6)]]
+    );
+}
+
+#[test]
+fn request_room_includes_total_replay_and_query_storage() {
+    let (program, annotations) = base();
+    let shared = Shared::new(&program, &annotations, &limits());
+    assert_eq!(
+        super::run_bounds(&program, &annotations, &shared.occs),
+        (2, 0)
+    );
+    // Four occurrences, push and step each cost 36 cells, plus two copies of the input.
+    assert_eq!(
+        super::total_and_explanation(&program, &annotations, &shared.occs, 4, 1, 16, 2154 + 15),
+        4 + 75 * 4 + 16 + 36 * 4 + 16 + 2 * (2154 + 15)
+    );
+    let room = |initial, cost| {
+        crate::plan::query_room_for(&program, &annotations, 10, initial, cost, false)
+    };
+    let heap = 480 + 2 * 4 * 4 + 3 * (2154 + 15) + 16;
+    assert_eq!(
+        room(1, 16),
+        (heap * 96_u128).max(4 * super::ROOM_LIMBS as u128)
+    );
+    assert!(room(u64::MAX, 16) > ROOM_CAP);
+    assert!(room(1, u64::MAX) > ROOM_CAP);
+}
+
 /// The base program with `z = map [1] with the element` (label 2), one frame, `N = 10`.
 ///
 /// Counts: the number is `⟨1, 0, 0, 1, 0, 0⟩`; the list `[1]` (length 1) is `⟨1, 1, 1, 1, 1, 1⟩`

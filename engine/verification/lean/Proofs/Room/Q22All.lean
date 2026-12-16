@@ -37,6 +37,9 @@ noncomputable def occWG (reg : Bool) (E : Nat → Env) (skip : Bool) (Fr : Nat �
   (List.range P.definitions.length).flatMap fun d =>
     if skip && Fr d == 0 then [] else occDG P A N reg E d (Fr d)
 
+section
+variable [policy : ReadPolicy P]
+
 /-- The `rrOne` and the families of a member of `d` as a root with `F` frames. -/
 noncomputable def memV (E : Nat → Env) (d F : Nat) (m : MemberDecl) : Nat :=
   (rootO (E d) d F (m.expr, A.member d m.label)).rrOne P A N +
@@ -47,6 +50,8 @@ noncomputable def memG (E : Nat → Env) (Fr : Nat → Nat) (d l : Nat) : Nat :=
   match (P.definitions[d]?).bind (·.member l) with
   | some m => memV P A N E d (Fr d) m
   | none => 0
+
+end
 
 theorem rootEnv_eq (d : Nat) :
     rootEnv P A N d = envG (member P A N) (member P A N) (argCnt P A N (member P A N)) d := rfl
@@ -67,7 +72,7 @@ theorem occW_eq (reg : Bool) (Fr : Nat → Nat) :
   simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   exact occD_eq P A N reg d (Fr d)
 
-theorem memRF_eq (d l : Nat) : memRF P A N d l = memG P A N (rootEnv P A N) (P.framesOf A N) d l := by
+theorem memRF_eq [policy : ReadPolicy P] (d l : Nat) : memRF P A N d l = memG P A N (rootEnv P A N) (P.framesOf A N) d l := by
   unfold memRF memG
   cases h : (P.definitions[d]?).bind (·.member l) with
   | none => rfl
@@ -137,6 +142,8 @@ theorem find_take_of_not_first {α : Type} (xs : List α) (p : α → Bool) (r :
     have := List.getElem_mem hjl
     rwa [List.getElem_take] at this
   exact (List.find?_eq_none.mp h) _ hm hpj
+
+variable [policy : ReadPolicy P]
 
 /-- The row of a definition after the roots `0..r`: the first member of each label among them. -/
 def RowOK (E : Nat → Env) (d F : Nat) (D : Definition) (row : List (Usize × U128)) (r : Nat) :

@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q33Lists
 
 /-! `plan::room` (`query_room`), the loop that gathers the lists of each definition: the definitions
@@ -35,7 +36,7 @@ theorem idsAt_push_eq (xs : List (alloc.vec.Vec Usize)) (v : alloc.vec.Vec Usize
 
 /-- Extract the application and row targets of each definition, retaining their multiplicities. -/
 theorem definition_edges_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (P : Program) (A : Annotations) (hin : PlanInputs rp ra P A)
+    (P : Program) (A : Annotations) (hin : BudgetInputs rp ra P A)
     (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
     (hoccs : List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
         List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) occs.val P.definitions.zipIdx) :

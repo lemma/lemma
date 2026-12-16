@@ -132,7 +132,7 @@ theorem listRaw (H : AmHyps) {c : Ctx} {L : Limits} {es : List Entry} {Φ : Fram
     (cap : (ReqVal.list xs).cost + 64 ≤ 2^32) (named : (ReqVal.list xs).Named)
     (room : h.cells.val.length + 2*(ReqVal.list xs).cost + 8 < Usize.max) (small : CellsSmall h)
     (space : TypeSpace (gvrSup f i d lb e).ty) (cells : h.cells.val.length + 2*(ReqVal.list xs).cost ≤ visitCells)
-    (post : DoneStorage y.1 y.2)
+    (spare : y.2.cells.val.length < Usize.max) (post : DoneStorage y.1 y.2)
     (call : reads_top_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
       ctx.request.entries ctx.request.first h m f i d lb e items e 0#usize = ok y) :
     ListRaw ctx h m (gvrSup f i d lb e) e items y := by
@@ -213,8 +213,8 @@ theorem listRaw (H : AmHyps) {c : Ctx} {L : Limits} {es : List Entry} {Φ : Fram
         cases Result.ok_injective tail
         rfl
     subst r
-    have fin := listFinish (work.2.2.1.le.trans size) (Encode.usize_max_64 env.2.2.1.1.1)
-      endState.2.1 endState.2.2.1 (by dsimp only; omega) post body
+    have fin := listFinish (work.2.2.1.le.trans size)
+      endState.2.1 (by dsimp only; omega) spare post body
     exact ⟨⟨le,_,work,body,y,rfl,fin⟩,trivial⟩
 
 end Lemma.Machine.GlobalBytes

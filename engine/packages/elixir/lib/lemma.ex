@@ -1,207 +1,103 @@
 defmodule Lemma do
   @moduledoc """
-  Lemma rules engine for Elixir.
-
-  Wraps the Lemma engine (Rust) via NIFs. Create an engine, load sources,
-  evaluate specs, and show them.
-
-  ## Example
+  Load Lemma documents and evaluate rules against independent inputs.
 
       {:ok, engine} = Lemma.new()
-      :ok = Lemma.load(engine, "spec foo\\ndata x: 1\\nrule y: x + 1")
-      {:ok, response} = Lemma.evaluate(engine, %{spec: "foo"}, %{data: %{}})
-      # response is a map from decoded JSON
+      :ok = Lemma.load(engine, %{"order.lemma" => "spec order\\ndata quantity: number\\nrule cost: quantity * 5"})
+      {:ok, response} = Lemma.evaluate(engine, %{spec: "order"}, %{data: %{quantity: 3}})
+      %{"number" => "15"} = response["results"]["cost"]
 
-  ## Engine lifecycle
-
-  Each engine is an opaque resource. Do not share the same engine ref across
-  processes unless you serialize access (e.g. via a GenServer).
+  Results and diagnostics use string keys. Use `Lemma.Response.from_map/1`,
+  `Lemma.Show.from_map/1` or `Lemma.EngineError.from_map/1` for typed access.
   """
+
+  alias Lemma.Native
 
   @type engine :: reference()
   @type spec_name :: String.t()
-  @type limits_map :: %{String.t() => pos_integer()} | nil
   @type repository :: String.t() | nil
+  @type sources :: String.t() | %{String.t() => String.t()} | [{String.t(), String.t()}]
 
-  @doc """
-  Returns the native engine version (e.g. `"0.9.12"`).
-  """
+  @doc "Returns the engine version."
   @spec version() :: String.t()
-  def version do
-    Lemma.Native.lemma_version()
-  end
+  def version, do: Native.lemma_version()
+
+  @doc "Creates an engine with the embedded standard library."
+  @spec new() :: {:ok, engine()} | {:error, map()}
+  def new, do: Native.lemma_new() |> Native.decode_error()
+
+  @doc "Returns advisory recommendations for the loaded documents."
+  @spec quality(engine()) :: {:ok, [map()]} | {:error, map()}
+  def quality(engine), do: Native.lemma_quality(engine) |> Native.decode_json()
 
   @doc """
-  Creates a new engine. Optionally pass a map of resource limits; omitted keys use defaults.
+  Loads source text or labeled documents. A list of `{label, code}` pairs
+  preserves caller order. A map processes labels in lexicographic order.
   """
-  @spec new(limits_map) :: {:ok, engine()} | {:error, term()}
-  def new(limits \\ nil) do
-    Lemma.Native.lemma_new(limits)
-  end
+  @spec load(engine(), sources()) :: :ok | {:error, [map()]}
+  def load(engine, sources) when is_binary(sources) or is_map(sources) or is_list(sources),
+    do: Native.lemma_load(engine, sources) |> Native.decode_error()
+
+  @doc "Replaces the document identified by its source label."
+  @spec update(engine(), String.t(), String.t()) :: :ok | {:error, map()}
+  def update(engine, label, code) when is_binary(label) and is_binary(code),
+    do: Native.lemma_update(engine, label, code) |> Native.decode_error()
+
+  @doc "Removes the document and all the spec versions declared in it."
+  @spec remove(engine(), String.t()) :: :ok | {:error, map()}
+  def remove(engine, label) when is_binary(label),
+    do: Native.lemma_remove(engine, label) |> Native.decode_error()
 
   @doc """
-  Returns the engine's configured resource limits.
+  Downloads a LemmaBase repository. Pass the returned `"id"` and `"source"`
+  to `load/2` to make its specs available.
+
+  The transport receives the URL and headers and returns
+  `{:ok, status, headers, body}` or `{:error, message}`.
   """
-  @spec limits(engine()) :: {:ok, map()} | {:error, term()}
-  def limits(engine) do
-    case Lemma.Native.lemma_limits(engine) do
-      {:ok, binary} -> {:ok, Jason.decode!(binary)}
-      err -> err
-    end
-  end
-
-  @doc """
-  Structural quality recommendations across loaded specs. Advisory only.
-  """
-  @spec quality(engine()) :: {:ok, [map()]} | {:error, term()}
-  def quality(engine) do
-    case Lemma.Native.lemma_quality(engine) do
-      {:ok, binary} -> {:ok, Jason.decode!(binary)}
-      err -> err
-    end
-  end
-
-  @doc """
-  Loads Lemma source(s).
-
-  - binary → one volatile source in the default repository
-  - `[{label, code}, ...]` → labeled sources in caller list order
-  - map → labeled sources in lexicographic label order (BEAM maps have no insertion order)
-  """
-  @spec load(engine(), String.t()) :: :ok | {:error, [map()]}
-  @spec load(engine(), map() | [{String.t(), String.t()}]) :: :ok | {:error, [map()]}
-  def load(engine, code) when is_binary(code) do
-    Lemma.Native.lemma_load(engine, code)
-  end
-
-  def load(engine, sources) when is_map(sources) or is_list(sources) do
-    Lemma.Native.lemma_load(engine, sources)
-  end
-
-  @doc """
-  Downloads a repository from LemmaBase.
-
-  Returns `{:ok, %{source: source, id: id}}` (atom keys). Does not load the engine
-  and does not write `lemma_deps/`. Call `load/2` with the returned id as the
-  source label before loading workspace specs that `uses` it.
-
-  `transport` is a 2-arity function `(url, headers) -> {:ok, status, headers, body} | {:error, message}`.
-  Default is `Lemma.Transport.get/2` (Req).
-  """
-  @spec install(engine(), String.t()) :: {:ok, map()} | {:error, [map()]}
   @spec install(engine(), String.t(), (String.t(), [{String.t(), String.t()}] -> term())) ::
           {:ok, map()} | {:error, [map()]}
   def install(engine, repository, transport \\ &Lemma.Transport.get/2)
-
-  def install(engine, repository, transport)
       when is_binary(repository) and is_function(transport, 2) do
-    install_step(Lemma.Native.lemma_install_start(engine, repository), transport)
+    install_step(Native.lemma_install_start(engine, repository), transport)
   end
 
   defp install_step({:fetch, url, headers, install}, transport) do
     response = transport.(url, headers)
-    install_step(Lemma.Native.lemma_install_respond(install, response), transport)
+    install_step(Native.lemma_install_respond(install, response), transport)
   end
 
-  defp install_step({:finished, {:ok, json}}, _transport) when is_binary(json) do
-    {:ok, Jason.decode!(json)}
-  end
+  defp install_step({:finished, result}, _transport), do: Native.decode_json(result)
 
-  defp install_step({:finished, {:error, errors}}, _transport), do: {:error, errors}
+  @doc "Lists spec versions grouped by repository."
+  @spec specs(engine()) :: {:ok, [map()]} | {:error, map()}
+  def specs(engine), do: Native.lemma_specs(engine) |> Native.decode_json()
 
-  defp install_step(other, _transport) do
-    raise "BUG: unknown install step: #{inspect(other)}"
-  end
-
-  @doc """
-  Loaded specs grouped by repository (metadata only).
-  """
-  @spec specs(engine()) :: {:ok, [map()]} | {:error, term()}
-  def specs(engine) do
-    case Lemma.Native.lemma_specs(engine) do
-      {:ok, binary} -> {:ok, Jason.decode!(binary)}
-      err -> err
-    end
-  end
-
-  @doc """
-  Returns spec interface and temporal window at `effective`.
-
-  Positional args: `repository`, `spec`, `effective`.
-  """
+  @doc "Returns the selected version's JSON Schema for inputs and its rule definitions."
   @spec show(engine(), repository(), spec_name(), String.t() | nil) ::
-          {:ok, map()} | {:error, term()}
-  def show(engine, repository, spec, effective \\ nil) do
-    case Lemma.Native.lemma_show(engine, repository, spec, effective) do
-      {:ok, binary} -> {:ok, Jason.decode!(binary)}
-      err -> err
-    end
-  end
+          {:ok, map()} | {:error, map()}
+  def show(engine, repository, spec, effective \\ nil),
+    do: Native.lemma_show(engine, repository, spec, effective) |> Native.decode_json()
 
-  @doc """
-  Returns formatted canonical Lemma source.
-
-  Omit `spec` for whole-repository text. When `spec` is set, `effective` selects the slice.
-  """
+  @doc "Returns formatted source for a repository or a selected spec version."
   @spec source(engine(), repository(), spec_name() | nil, String.t() | nil) ::
-          {:ok, String.t()} | {:error, term()}
-  def source(engine, repository, spec \\ nil, effective \\ nil) do
-    Lemma.Native.lemma_source(engine, repository, spec, effective)
-  end
+          {:ok, String.t()} | {:error, map()}
+  def source(engine, repository, spec \\ nil, effective \\ nil),
+    do: Native.lemma_source(engine, repository, spec, effective) |> Native.decode_error()
 
   @doc """
-  Evaluates a spec.
+  Evaluates a target such as `%{spec: "pricing", repository: "sales", effective: "2026-01-01"}`.
+  Only `:spec` is required. Options include `:data`, `:rules` and `:explain`.
 
-  `target` is `%{repo: repository | nil, spec: name, effective: datetime | nil}`.
-  `options` is `%{data: map, rules: [String.t()] | nil, explain: boolean}` (defaults apply when omitted).
-  `data` values are binaries, booleans, integers (any size), single-unit maps, or lists; a `nil`
-  map value is omitted. Floats, other atoms and `nil` list items return
-  `{:error, %{kind: "request"}}`.
-
-  Each rule result may include `missing_data` (unbound input keys as strings). Types,
-  filled literals, and suggestions are on `show/4` only — not on the evaluate response.
+  Data accepts strings, booleans, integers, single-unit maps and lists.
+  Use a string for a decimal. Omit an input or pass `nil` for missing data.
+  Each result carries its own missing inputs and violations.
   """
-  @spec evaluate(engine(), map(), map()) :: {:ok, map()} | {:error, term()}
-  def evaluate(engine, target, options \\ %{}) do
-    case Lemma.Native.lemma_run(engine, target, options) do
-      {:ok, binary} -> {:ok, Jason.decode!(binary)}
-      err -> err
-    end
-  end
+  @spec evaluate(engine(), map(), map()) :: {:ok, map()} | {:error, map()}
+  def evaluate(engine, target, options \\ %{}),
+    do: Native.lemma_run(engine, target, options) |> Native.decode_json()
 
-  @deprecated "Use evaluate/3"
-  @spec run(engine(), map(), map()) :: {:ok, map()} | {:error, term()}
-  def run(engine, target, options \\ %{}) do
-    evaluate(engine, target, options)
-  end
-
-  @doc """
-  Removes a temporal spec slice.
-
-  Positional args: `repository`, `spec`, `effective`.
-  """
-  @spec remove(engine(), repository(), spec_name(), String.t() | nil) ::
-          :ok | {:error, term()}
-  def remove(engine, repository, spec, effective) do
-    Lemma.Native.lemma_remove(engine, repository, spec, effective)
-  end
-
-  @doc """
-  Replaces identities in `code` (atomic upsert; Path/Dependency prune siblings).
-
-  `attribute` is the source label (path or `@owner/repo`). Omit (`nil`) for a volatile source.
-  """
-  @spec update(engine(), repository(), String.t(), String.t() | nil) ::
-          :ok | {:error, [map()]}
-  def update(engine, repository, code, attribute \\ nil) do
-    Lemma.Native.lemma_update(engine, repository, code, attribute)
-  end
-
-  @doc """
-  Formats Lemma source code. Does not require an engine instance.
-  """
-  @spec format(String.t()) :: {:ok, String.t()} | {:error, term()}
-  def format(code) do
-    Lemma.Native.lemma_format(code)
-  end
+  @doc "Formats Lemma source without loading it."
+  @spec format(String.t()) :: {:ok, String.t()} | {:error, map()}
+  def format(code), do: Native.lemma_format(code) |> Native.decode_error()
 end

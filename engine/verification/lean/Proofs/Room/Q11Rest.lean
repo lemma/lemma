@@ -66,8 +66,8 @@ def foldRest (out : plan.room.Folds) (vw : plan.room.Cnt) (prod : Bool) (f : U12
         rrfa := i40
     })
 
-theorem foldRest_spec (P : Program) (A : Annotations) (N n : Nat) (M : Nat → Nat → Nat)
-    (e1 mm : Nat) (o : Occ) (out : plan.room.Folds) (X : FoldsN) (hX : FoldsRep out n X)
+theorem foldRest_spec (P : Program) [policy : ReadPolicy P] (A : Annotations) (N n : Nat) (M : Nat → Nat → Nat)
+    (e1 mm : Nat) (o : Occ) (out : plan.room.Folds) (X : FoldsN) (hX : FoldsRep P out n X)
     (vw : plan.room.Cnt) (prod : Bool) (f : U128) (node : ir.program.Node)
     (rr mat rr_one rd_w len_a cells : U128)
     (hrrE : rr.val = cl (o.rr P A N)) (hmat : mat.val = cl (matG P A N M e1 mm o))
@@ -79,7 +79,7 @@ theorem foldRest_spec (P : Program) (A : Annotations) (N n : Nat) (M : Nat → N
     (hbin : appBinders o = 0) :
     foldRest out vw prod f node rr mat rr_one rd_w len_a cells ⦃ r =>
       r.1.val = cl (o.rrOne P A N + (cnt P A N o.W o.e o.a).fa) ∧
-      FoldsRep r.2 n (X.step P A N false n M e1 mm o) ∧ r.2.root = out.root ⦄ := by
+      FoldsRep P r.2 n (X.step P A N false n M e1 mm o) ∧ r.2.root = out.root ⦄ := by
   unfold foldRest
   step with sat_add_cl out.rr rr _ _ hX.rr hrrE as ⟨k38, hk38⟩
   step with sat_add_cl out.mat mat _ _ hX.mat hmat as ⟨k39, hk39⟩

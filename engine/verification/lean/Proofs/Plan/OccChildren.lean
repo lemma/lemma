@@ -164,13 +164,12 @@ theorem children_plain_rel {rp : ir.program.Program} {ra : ir.annotations.Annota
   exact ⟨hw, hF, rfl, ha⟩
 
 
-theorem children_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : PlanInputs rp ra P A) (o : plan.occurrences.Occurrence) (e : Expr)
+theorem children_of_annotations {rp : ir.program.Program} {ra : ir.annotations.Annotations}
+    (hwa : WfAnnotations ra) (o : plan.occurrences.Occurrence) (e : Expr)
     (x : Ann) (hE : ExprRep rp.exprs.nodes.val o.expr.val e) (hX : AnnRefRep ra o.ann x)
     (hpl : e.parts.length ≤ Usize.max) (F : Nat) (hF : o.frames.val = Nat.min F planCap) :
     ∃ v, plan.occurrences.children rp ra o = ok v ∧
       List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf F o.in_body x e) := by
-  obtain ⟨-, -, -, hwa, -⟩ := hin
   obtain ⟨n, hn⟩ := occ_exprrep_node hE
   have hPR := ExprRep.parts_rep hE hn
   have hnl : (nodeParts n).length ≤ Usize.max := by rw [hPR.length_eq]; exact hpl
@@ -278,5 +277,13 @@ theorem children_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
         rw [kidsOf_plain (Or.inr hc), hr]
         exact children_plain_rel hF hrel hps
   exact spec_ex key
+
+theorem children_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
+    {A : Annotations} (hin : PlanInputs rp ra P A) (o : plan.occurrences.Occurrence) (e : Expr)
+    (x : Ann) (hE : ExprRep rp.exprs.nodes.val o.expr.val e) (hX : AnnRefRep ra o.ann x)
+    (hpl : e.parts.length ≤ Usize.max) (F : Nat) (hF : o.frames.val = Nat.min F planCap) :
+    ∃ v, plan.occurrences.children rp ra o = ok v ∧
+      List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf F o.in_body x e) :=
+  children_of_annotations hin.2.2.2.1 o e x hE hX hpl F hF
 
 end Lemma.Link

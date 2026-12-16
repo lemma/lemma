@@ -12,14 +12,14 @@ Numbers are produced by `cargo benchmarks cli`. Measures the `lemma` binary and 
 
 ### HTTP evaluate (`http_evaluate`)
 
-- Spawns `lemma server --path engine-old/documentation/examples` on `127.0.0.1:19877` once per Criterion group.
+- Spawns `lemma server --path cli/documentation/mcp/examples` on `127.0.0.1:19877` once per Criterion group.
 - Each iteration: blocking `reqwest` POST with `application/x-www-form-urlencoded` body (coffee order, library fees, Dutch net salary) or GET for show-only retrieval.
-- Examples loaded from [`engine-old/documentation/examples`](https://github.com/lemma/lemma/tree/a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b/engine/documentation/examples).
+- Examples loaded from [`cli/documentation/mcp/examples`](https://github.com/lemma/lemma/tree/a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b/engine/documentation/examples).
 - Latency: Criterion (3s warmup, 10s measurement for evaluate group, 5s for show). Median and standard deviation reported.
 
 ### Engine profile (`engine_profile`)
 
-- In-process: loads all `.lemma` files from `engine-old/documentation/examples` into one `Engine`.
+- In-process: loads all `.lemma` files from `cli/documentation/mcp/examples` into one `Engine`.
 - Fixture: Dutch net salary (`net_salary`) with `gross_salary=5000 eur`, `pay_period=month`, `income_source=employment`, `pension_contribution=150 eur`, `payroll_tax_credit=true`; effective is `DateTimeValue::now()` per iteration setup.
 - Breakdown benches isolate evaluate, overlay resolve, single-rule run, and JSON serialization paths.
 - Latency: Criterion (3s warmup, 5s measurement). Median and standard deviation reported.

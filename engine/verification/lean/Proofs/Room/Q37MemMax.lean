@@ -70,15 +70,15 @@ theorem rowMax_eq (row : List (Usize × U128)) (D : Definition) (V : Nat → Nat
 /-- The inner loop of `mem_max`: the greatest entry of the row `d`. -/
 theorem mem_max_row_spec (mem : alloc.vec.Vec (alloc.vec.Vec (Usize × U128))) (d : Usize)
     (row : alloc.vec.Vec (Usize × U128)) (hv : mem.val[d.val]? = some row) (m0 : U128) :
-    plan.room.query_room_loop0_loop0 mem m0 d 0#usize ⦃ r =>
+    plan.room.query_room_with_loop0_loop0 mem m0 d 0#usize ⦃ r =>
       r.val = max m0.val ((row.val.map (·.2.val)).foldr max 0) ⦄ := by
-  unfold plan.room.query_room_loop0_loop0
+  unfold plan.room.query_room_with_loop0_loop0
   apply loop.spec_decr_nat (measure := fun (q : U128 × Usize) => row.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ row.val.length ∧
       q.1.val = max m0.val (((row.val.take q.2.val).map (·.2.val)).foldr max 0))
   · rintro ⟨mm, i⟩ ⟨hi, hmm⟩
     dsimp only at hi hmm ⊢
-    unfold plan.room.query_room_loop0_loop0.body
+    unfold plan.room.query_room_with_loop0_loop0.body
     simp only [alloc.vec.Vec.index_slice_index]
     rw [vec_idx d hv]
     simp only [bind_ok]
@@ -130,7 +130,7 @@ theorem mem_max_spec (P : Program) (mem : alloc.vec.Vec (alloc.vec.Vec (Usize ×
     (hn : n.val = P.definitions.length) (hlen : mem.val.length = P.definitions.length)
     (V : Nat → Nat → Nat) (hval : ∀ dd l, (mgetU mem.val dd l).val = cl (V dd l))
     (hin : ∀ dd D, P.definitions[dd]? = some D → RowIn D (trow mem.val dd)) :
-    plan.room.query_room_loop0 n mem 0#u128 0#usize ⦃ r =>
+    plan.room.query_room_with_loop0 n mem 0#u128 0#usize ⦃ r =>
       r.val = cl (((P.definitions.zipIdx).flatMap fun p =>
         p.1.members.map fun m => V p.2 m.label).foldr max 0) ⦄ := by
   have hrow : ∀ d (hd : d < P.definitions.length),
@@ -143,13 +143,13 @@ theorem mem_max_spec (P : Program) (mem : alloc.vec.Vec (alloc.vec.Vec (Usize ×
     rw [hD, ← ht]
     exact rowMax_eq _ _ (V d) (fun l => hval d l) (hin d _ hD)
   rw [memMax_range, cl_foldr_max, List.map_map]
-  unfold plan.room.query_room_loop0
+  unfold plan.room.query_room_with_loop0
   apply loop.spec_decr_nat (measure := fun (q : U128 × Usize) => P.definitions.length - q.2.val)
     (inv := fun q => q.2.val ≤ P.definitions.length ∧
       q.1.val = ((List.range q.2.val).map (cl ∘ rowV P V)).foldr max 0)
   · rintro ⟨mm, d⟩ ⟨hd, hmm⟩
     dsimp only at hd hmm ⊢
-    unfold plan.room.query_room_loop0.body
+    unfold plan.room.query_room_with_loop0.body
     by_cases hdn : d < n
     · have hdn' : d.val < P.definitions.length := by scalar_tac
       simp only [hdn, ↓reduceIte]

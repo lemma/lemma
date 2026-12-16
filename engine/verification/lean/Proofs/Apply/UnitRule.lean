@@ -120,16 +120,13 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
   have hp : ProgramRep ctx.program c.prog := henv.1.1
   have hW : WfProgram ctx.program := henv.2.1.1
-  have hroomE := henv.2.2.2.2.2.2.2.1
-  unfold HeapRoom at hroomE
+  have hroomE := henv.2.2.2.2.2.2.2.1.slack
   have hsm := s1_env_small henv
   have hR := henv.2.2.1
   have hS := henv.2.2.2.2.1
   have hA := henv.2.2.2.2.2.2.1
-  have hcnt := counted_expr hR hhas
-  have hfllen : fl.length < nameLimit := by
-    have := hcnt.1
-    simpa [Expr.parts] using this
+  have hfllen : fl.length ≤ 2 ^ 28 := by
+    simpa [Expr.parts] using hR.1.2.1.2.2.2.2.2.2.2.1 _ hhas
   have hfit := hE.unitFits fl rfl
   cases hex with
   | @unit i factors fl' hn hf =>
@@ -198,9 +195,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
       obtain ⟨⟨sizes, heap1⟩, hsz, hgrew, hsizesRep⟩ := s1_spec_exists
         (size_places_loop_spec' hwf henv.2.1.2.2.2.2 (alloc.vec.Vec.deref names) (alloc.vec.Vec.deref os)
           (fl.map fun f => (f.2.1, f.2.2.1)) os' hnamesRep (by simpa [s1_deref_val] using hosrep)
-          (unit_size_nodes hp (hE.unitSizes fl _ rfl hgets)) (by
-            unfold nameLimit at hfllen
-            omega))
+          (unit_size_nodes hp (hE.unitSizes fl _ rfl hgets)) (by omega))
       simp only at hgrew hsizesRep
       have hszp : eval.units.size_places ctx heap (alloc.vec.Vec.deref names)
           (alloc.vec.Vec.deref os) = ok (sizes, heap1) := by
@@ -263,11 +258,10 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
         have hosl' : os.val.length = fl.length := by
           have := hosrep.length_eq
           omega
-        have hmax : 2 ^ 45 ≤ Usize.max := by omega
         obtain ⟨reads1, hr1, hr1v⟩ := s1_spec_exists
-          (unit_loop1_spec reads sizes 0#usize (by simp) (by unfold nameLimit at hfllen; omega))
+          (unit_loop1_spec reads sizes 0#usize (by simp) (by omega))
         obtain ⟨all, ha, hav⟩ := s1_spec_exists
-          (unit_loop2_spec x os 0#usize (by simp) (by unfold nameLimit at hfllen; omega))
+          (unit_loop2_spec x os 0#usize (by simp) (by omega))
         replace hr1v : reads1.val = reads.val ++ sizes.val := by simpa using hr1v
         replace hav : all.val = os.val ++ x.val := by simpa using hav
         have hpeR : PureEnvR ctx heap1 c :=
@@ -279,7 +273,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
           rw [s1_deref_val, hav]
           exact List.rel_append hosM hxrep
         obtain ⟨sr, heapS, hsr, hgS, hspec⟩ := pure_strict_r ctx heap1 c (alloc.vec.Vec.deref all)
-          (os' ++ osS') hpeR (by have := hgrew.2.2.1; unfold nameLimit at hfllen; omega) hrepAll
+          (os' ++ osS') hpeR (by have := hgrew.2.2.1; omega) hrepAll
         have hrsRep : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1)
             reads1.val ((fl.map fun f => (⟨Φ, f.1⟩ : Place)) ++
               sizePlaces (fl.map fun f => (f.2.1, f.2.2.1)) os') := by
@@ -343,6 +337,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
             rw [s1_deref_val, hmexps]
             exact forall₂_map_imp _ _ (fun f x h => ⟨h.2.1, h.2.2.2⟩) hFR
           have hmexpsl : (alloc.vec.Vec.deref mexps).val.length < nameLimit := by
+            unfold nameLimit
             have := hfl'.length_eq
             simp only [List.length_map] at this
             omega
@@ -372,7 +367,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
               (fl.map fun f => f.2.2.2).length := by simp
           obtain ⟨⟨out, heap2⟩, huo, hg2, hrep2⟩ := s1_spec_exists
             (unit_out_spec (heap := heap1) hp henv.2.1.2.2.2.2 hW hgrew.2.1 (hgrew.2.2.2 hsm)
-              (by have := hgrew.2.2.1; unfold nameLimit at hfllen; omega) hfr1
+              (by have := hgrew.2.2.1; omega) hfr1
               hexpsE (by rw [s1_deref_val]; exact hdimRep) hvs hnl)
           simp only at hg2 hrep2
           have hstrict : strict (os' ++ osS') (fun vs => unitOut c Φ

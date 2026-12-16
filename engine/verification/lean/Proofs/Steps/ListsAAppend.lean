@@ -165,7 +165,7 @@ theorem append_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ct
         r.2.cells.val.length ≤ heap.cells.val.length + 1 + 2 * o'.listLen ∧
         (o'.listLen ≤ 2 ^ 30 → CellsSmall r.2) ⦄ := by
   obtain ⟨hP, hWP, hwf, hδ, hroom, hsm, -⟩ := henv
-  have hRoom : ListRoom heap := ⟨by unfold HeapRoom at hroom; omega, hsm⟩
+  have hRoom := ListRoom.of_stepRoom hroom hsm
   unfold eval.lists.append_out
   by_cases h2 : vs.val.length = 2
   · obtain ⟨a, b, x, y, hvab, rfl, hx, hy⟩ := valuesRep_two hvs h2
@@ -211,7 +211,8 @@ theorem append_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ct
             simp only
             have hlx : tx.length ≤ 2 ^ 30 := hRoom.asList_len hx hxa
             have hly : ty.length ≤ 2 ^ 30 := hRoom.asList_len hy hya
-            have hl0 := hRoom.len (2 * 2 ^ 30 + 2 * 2 ^ 30 + 4) (by norm_num)
+            have xroom := hRoom.traversal hx hxa
+            have yroom := hRoom.traversal hy hya
             step with append_out_loop0_spec heap vs m a ha0 x tx (by omega) (by omega) hx hxa hm1
               hwf as ⟨heap1, t1, hg1, ht1⟩
             step with append_out_loop1_spec heap1 vs n b hb1 y ty tx

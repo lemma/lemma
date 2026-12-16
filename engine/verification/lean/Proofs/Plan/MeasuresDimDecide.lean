@@ -100,24 +100,25 @@ theorem rep_parts {P : Program} (hP : P.Representable) :
     Platform64 ∧ P.measures.length < nameLimit ∧ ∀ md ∈ P.measures, md.Counted :=
   ⟨hP.1, hP.2.2.1.2.1, hP.2.2.1.2.2.1⟩
 
-theorem small_wide {n : Nat} (hn : n < nameLimit) {w : List (Usize × plan.measures.Wide)}
+theorem small_wide {n : Nat} (space : DimRoom n) {w : List (Usize × plan.measures.Wide)}
     (hw : WDimOk n (2 ^ (63 * n)) w) : ∀ p ∈ w, Small (Natural.value p.2.magnitude) := by
   intro p hp
   have := (hw.2 p hp).2.2.2
   rw [wint_natAbs] at this
-  exact small_of_le this (by unfold nameLimit at hn; omega)
+  exact small_of_le this (by have := space.2; omega)
 
-theorem dim_spec' {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hP : P.Representable) (m : Usize) :
+theorem dim_spec_of_room {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
+    (hp : DimRoom P.measures.length) (hP : P.Encodable) (m : Usize) :
     plan.measures.dim rp m ⦃ o => match o with
       | some v => DimRep v (P.dim m.val)
       | none => ¬ (P.dim m.val).Fits64 ⦄ := by
-  obtain ⟨hp, hn, hC⟩ := rep_parts hP
+  have hn := hP.2.1.2.1
+  have hC := hP.2.1.2.2.1
   unfold plan.measures.dim
   step with dim_wide_proof h hp hn hC m as ⟨w, hw1, hw2⟩
-  have hnar := narrow_dim_spec hp (alloc.vec.Vec.deref w)
+  have hnar := narrow_dim_spec (alloc.vec.Vec.deref w)
     (by intro p hpm; exact (hw1.2 p (by simpa using hpm)).2.1)
-    (by intro p hpm; exact small_wide hn hw1 p (by simpa using hpm))
+    (by intro p hpm; exact small_wide hp hw1 p (by simpa using hpm))
   step with hnar as ⟨o, ho⟩
   cases o with
   | some v =>
@@ -133,6 +134,13 @@ theorem dim_spec' {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
     have := hfit p.1.val
     rw [← e2] at this
     exact hp2 this
+
+theorem dim_spec' {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
+    (hP : P.Representable) (m : Usize) :
+    plan.measures.dim rp m ⦃ o => match o with
+      | some v => DimRep v (P.dim m.val)
+      | none => ¬ (P.dim m.val).Fits64 ⦄ := by
+  exact dim_spec_of_room h (.of_wide hP.1 hP.2.2.1.2.1) hP.2 m
 
 /-- The sum of the first `i` terms of a combination of dimensions, at the measure `m`. -/
 noncomputable def csum (P : Program) (fl : List (Nat × Int)) (i : Nat) (m : Nat) : Int :=
@@ -152,6 +160,8 @@ theorem comb_loop_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep r
   have hlen : fs.val.length = fl.length := hr.length_eq
   have hmax : fs.val.length ≤ Usize.max := fs.property
   have hmax64 := dim_usize_max hp
+  have space := DimRoom.of_wide hp hn
+  have capacity := space.2
   have hnl : P.measures.length < 2 ^ 32 := by unfold nameLimit at hn; omega
   unfold plan.measures.comb_dim_wide_loop
   apply loop.spec_decr_nat
@@ -179,7 +189,7 @@ theorem comb_loop_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep r
       rw [mslice_at j hq]
       simp only [bind_ok]
       step as ⟨w, hw1, hw2⟩
-      step with dim_wide_proof h hp hn hC i2 as ⟨v, hv1', hv2'⟩
+      step with dim_wide_proof h space hn hC i2 as ⟨v, hv1', hv2'⟩
       have hzabs : (wint w).natAbs ≤ 2 ^ 31 := by
         have hexp := hrel.2.2
         rw [hw2, hrel.2.1]; unfold Exponent exponentLimit at hexp; omega
@@ -189,7 +199,7 @@ theorem comb_loop_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep r
         calc j.val * (2 ^ 31 * 2 ^ (63 * P.measures.length))
             ≤ 2 ^ 64 * (2 ^ 31 * 2 ^ (63 * P.measures.length)) := Nat.mul_le_mul_right _ (by omega)
           _ = 2 ^ (64 + 31 + 63 * P.measures.length) := by rw [← pow_add, ← pow_add, Nat.add_assoc]
-      have hsk : Small (2 ^ 31) := small_of_le (e := 31) le_rfl (by norm_num)
+      have hsk : Small (2 ^ 31) := small_of_le (e := 31) le_rfl (by omega)
       have hse : Small (2 ^ (63 * P.measures.length)) :=
         small_of_le (e := 63 * P.measures.length) le_rfl (by omega)
       have hs : Small (j.val * (2 ^ 31 * 2 ^ (63 * P.measures.length)) +
@@ -199,8 +209,8 @@ theorem comb_loop_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep r
             = (j.val + 1) * (2 ^ 31 * 2 ^ (63 * P.measures.length)) := by ring
           _ ≤ 2 ^ 64 * (2 ^ 31 * 2 ^ (63 * P.measures.length)) := Nat.mul_le_mul_right _ (by omega)
           _ = 2 ^ (64 + 31 + 63 * P.measures.length) := by rw [← pow_add, ← pow_add, Nat.add_assoc]
-      have hax := wide_dim_axpy_spec (alloc.vec.Vec.deref a1) (alloc.vec.Vec.deref v) w hp
-        P.measures.length _ _ _ (by omega) (by simpa using hd1) (by simpa using hv1') hw1 hzabs hsd hsk
+      have hax := wide_dim_axpy_spec (alloc.vec.Vec.deref a1) (alloc.vec.Vec.deref v) w
+        P.measures.length _ _ _ space.1 (by simpa using hd1) (by simpa using hv1') hw1 hzabs hsd hsk
         hse hs
       step with hax as ⟨out, ho1, ho2⟩
       step as ⟨j', hj'⟩
@@ -242,6 +252,8 @@ theorem comb_dim_spec' {rp : ir.program.Program} {P : Program} (h : ProgramRep r
   have hlen : fs.val.length = fl.length := hr.length_eq
   have hmax : fs.val.length ≤ Usize.max := fs.property
   have hmax64 := dim_usize_max hp
+  have space := DimRoom.of_wide hp hn
+  have capacity := space.2
   unfold plan.measures.comb_dim plan.measures.comb_dim_wide
   have hloop := comb_loop_spec h hP fs fl hr (alloc.vec.Vec.new (Usize × plan.measures.Wide)) 0#usize
     (by simp) (by simp [WDimOk, alloc.vec.Vec.new]) (by intro m; simp [wval, csum, alloc.vec.Vec.new])
@@ -255,7 +267,7 @@ theorem comb_dim_spec' {rp : ir.program.Program} {P : Program} (h : ProgramRep r
     calc fs.val.length * (2 ^ 31 * 2 ^ (63 * P.measures.length))
         ≤ 2 ^ 64 * (2 ^ 31 * 2 ^ (63 * P.measures.length)) := Nat.mul_le_mul_right _ (by omega)
       _ = 2 ^ (64 + 31 + 63 * P.measures.length) := by rw [← pow_add, ← pow_add, Nat.add_assoc]
-  have hnar := narrow_dim_spec hp (alloc.vec.Vec.deref w)
+  have hnar := narrow_dim_spec (alloc.vec.Vec.deref w)
     (by intro p hpm; exact (hw1.2 p (by simpa using hpm)).2.1) hsm
   step with hnar as ⟨o, ho⟩
   have hv : ∀ m, wval w.val m = P.combDim fl m := by

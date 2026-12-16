@@ -1,5 +1,5 @@
 [package]
-exclude = ["/packages", "/verification"]
+exclude = ["/packages", "/verification", "/fuzz"]
 name = "lemma-engine"
 version.workspace = true
 edition.workspace = true
@@ -42,5 +42,15 @@ required-features = ["compiler"]
 
 [[bench]]
 name = "scaling"
+harness = false
+required-features = ["compiler"]
+
+[[bench]]
+name = "outputs"
+harness = false
+required-features = ["compiler"]
+
+[[bench]]
+name = "logistics"
 harness = false
 required-features = ["compiler"]

@@ -207,7 +207,7 @@ theorem lift_widening (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
     (pin_of_lp (lp_of_cw hF)) (instS_self hπ)
 
 /-- The planner's per occurrence weight of `KMat ∪ KRead`, summed. -/
-theorem occs_rest_sum (P : Program) (A : Annotations) (N : Nat) :
+theorem occs_rest_sum (P : Program) [ReadPolicy P] (A : Annotations) (N : Nat) :
     ((occs P A N).map fun o => Cm * (o.rr P A N + o.mat P A N)).sum =
       Cm * (rrSum P A N + matSum P A N) := by
   simp only [rrSum, matSum, List.sum_map_mul_left, List.sum_map_add]
@@ -289,6 +289,7 @@ theorem places_fit_widening (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A 
     · exact Or.inr (Or.inl h)
     · exact Or.inr (Or.inr h)
   · simp only [Pid, Dc]
+    rw [← show factors = reqCap / 24 from rfl]
     omega
 
 /-! ## The weight `ncard ∘ RestOf`: the sizes weigh nothing -/

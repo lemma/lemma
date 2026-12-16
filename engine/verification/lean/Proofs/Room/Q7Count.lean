@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q6Walk
 import all Aeneas.Data.List.List
 
@@ -148,9 +149,9 @@ def countM (nodes : List ir.program.Node) (stack : List plan.room.Part) (top : N
 
 /-- The loop of `count_of`. -/
 theorem count_of_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (P : Program) (A : Annotations) (N : Nat) (hin : PlanInputs rp ra P A) (rows : U128) (d : Usize)
+    (P : Program) (A : Annotations) (N : Nat) (hin : BudgetInputs rp ra P A) (rows : U128) (d : Usize)
     (low row arg : Slice (alloc.vec.Vec (Usize × plan.room.Cnt))) (E0 : Env)
-    (henv : EnvRep rp ra P N ⟨rp, ra, rows, d, low, row, arg⟩ E0) (B : Nat) (hB : B ≤ 2 ^ 62)
+    (henv : EnvRep rp ra P N ⟨rp, ra, rows, d, low, row, arg⟩ E0) (B : Nat) (hB : B ≤ 2 ^ 29)
     (e0 : Expr) (x0 : Ann) (conc : Bool) (ops : alloc.vec.Vec plan.room.Cnt)
     (ids : alloc.vec.Vec Usize) (vals : alloc.vec.Vec plan.room.Cnt)
     (stack : alloc.vec.Vec plan.room.Part) (top : Usize) (res : plan.room.Cnt)
@@ -158,9 +159,9 @@ theorem count_of_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
     plan.room.count_of_loop zeroC rp.exprs.nodes rp.exprs.slots rp.definitions rp.measures rp.root
       ra rows d low row arg rp.exprs.nodes ra ops ids vals stack top res ⦃ r =>
       CntRep r (cntB P A N conc E0 e0 x0) ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hwf : WfExprs rp.exprs.nodes.val := hin.2.1.1
-  have hm64 := pl2_usize_max_64 hrep.1
+  have hword : 4294967295 ≤ Usize.max := by scalar_tac
   unfold plan.room.count_of_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec plan.room.Cnt × alloc.vec.Vec Usize ×
@@ -186,7 +187,7 @@ theorem count_of_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
       simp only [bind_ok]
       obtain ⟨hF, hFi⟩ := hfr (ft, Lt) (by simp)
       have hZ := items_length_le P A N E0 hrep _ hch (fun p hp => (hfr p hp).1)
-      have hZs := items_start_le P A N E0 hrep pre (ft, Lt) hch (fun p hp => (hfr p hp).1)
+      have hZs := items_start_le P A N E0 pre (ft, Lt) hch (fun p hp => (hfr p hp).1)
       obtain ⟨hd, hhd1, hd0, hd1, hd2, hd3, hd4, hd5⟩ := hhd
       have hst0 := hZs hd hhd1
       simp only [List.length_append, List.length_singleton] at hZ
@@ -198,11 +199,17 @@ theorem count_of_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
       have hc28' : ft.count.val ≤ 2 ^ 28 := by rw [hF.count]; exact hc28
       have hvs : ft.vals.val ≤ ft.start.val := hF.vs
       have hnc : ft.next.val ≤ ft.count.val := hF.next
-      have hidsl : ids.val.length ≤ 2 ^ 57 := by
-        have : 2 ^ 28 * pre.length ≤ 2 ^ 28 * 2 ^ 28 := Nat.mul_le_mul_left _ (by omega)
-        rw [hidl]
-        omega
-      have hopsl : ops.val.length ≤ B + 2 ^ 57 + 1 := by
+      have hspace : 4 * pathSlots (pre.map (·.2.e)) ≤ Usize.max := by
+        have hchain : (pre.map (·.2.e)).IsChain (fun a b => b ∈ a.parts) :=
+          List.isChain_map_of_isChain _ (fun p q h => linked_parts P A N E0 h) hch.left_of_append
+        have hhas : ∀ e ∈ pre.map (·.2.e), P.HasExpr e := by
+          intro e he
+          obtain ⟨p, hp, rfl⟩ := List.mem_map.mp he
+          exact (hfr p (List.mem_append_left _ hp)).1.has
+        exact pathSlots_bound (hrep.1) _ hchain hhas
+          (by rw [List.length_map]; omega) (fun e he => hasExpr_parts_28 hrep (hhas e he))
+      have hidsl : 2 * ids.val.length ≤ Usize.max + 2 ^ 29 := by rw [hidl]; omega
+      have hopsl : ops.val.length ≤ B + ids.val.length + 1 := by
         have h1 : ops.val.length = (opsAfter P A N E0 ft Lt).length := by
           have := hops.length_eq; simpa using this
         have h2 := opsAfter_length P A N E0 ft Lt
@@ -630,9 +637,9 @@ theorem count_of_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
             refine ⟨Or.inr ⟨hi30', pre', fp, Lp, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
             · simpa using hpre
             · intro q hq
-              refine ⟨(hfr q (by simp only [List.mem_append] at hq ⊢; tauto)).1, ?_⟩
+              refine ⟨(hfr q (List.mem_append_left _ hq)).1, ?_⟩
               rw [hids1]
-              refine idsOk_take _ _ _ _ (hfr q (by simp only [List.mem_append] at hq ⊢; tauto)).2 ?_
+              refine idsOk_take _ _ _ _ (hfr q (List.mem_append_left _ hq)).2 ?_
               exact (hbef q (by simpa using hq)).1
             · intro q hq
               rw [hvals2, hvals1]
@@ -691,16 +698,16 @@ theorem extend_cnt_spec (v : alloc.vec.Vec plan.room.Cnt) (s : Slice plan.room.C
 
 /-- `count_of`: `Room.cntB` of the expression with its evidence, the operands `base` in scope. -/
 theorem count_of_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (P : Program) (A : Annotations) (N : Nat) (hin : PlanInputs rp ra P A) (rows : U128) (d : Usize)
+    (P : Program) (A : Annotations) (N : Nat) (hin : BudgetInputs rp ra P A) (rows : U128) (d : Usize)
     (low row arg : Slice (alloc.vec.Vec (Usize × plan.room.Cnt))) (E0 : Env)
     (henv : EnvRep rp ra P N ⟨rp, ra, rows, d, low, row, arg⟩ E0)
-    (base : Slice plan.room.Cnt) (hbase : OpsRep base.val E0.ops) (hB : base.val.length ≤ 2 ^ 62)
+    (base : Slice plan.room.Cnt) (hbase : OpsRep base.val E0.ops) (hB : base.val.length ≤ 2 ^ 29)
     (expr : Usize) (e0 : Expr) (hexpr : ExprRep rp.exprs.nodes.val expr.val e0)
     (hhas : P.HasExpr e0) (ann : plan.AnnRef) (x0 : Ann) (hx : AnnRefRep ra ann x0) (conc : Bool) :
     plan.room.count_of ⟨rp, ra, rows, d, low, row, arg⟩ base expr ann conc ⦃ r =>
       CntRep r (cntB P A N conc E0 e0 x0) ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
-  have hm64 := pl2_usize_max_64 hrep.1
+  have hrep : Walkable P := hin.2.2.2.2.1
+  have hword : 4294967295 ≤ Usize.max := by scalar_tac
   unfold plan.room.count_of
   step with extend_cnt_spec (alloc.vec.Vec.new plan.room.Cnt) base (by simp)
     as ⟨ops, hops⟩

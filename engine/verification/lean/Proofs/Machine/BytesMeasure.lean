@@ -70,14 +70,17 @@ def MeasurePath (ctx : eval.context.Ctx) (m : Usize) (d : Expanded) :=
     CountedPushPath (expandBody v) v.val.length 32 (alloc.vec.Vec.new _) d
 
 def DimensionEnv (ctx : eval.context.Ctx) : Prop :=
-  ∃ c : Ctx, ProgramRep ctx.program c.prog ∧ c.prog.Representable ∧ ∀ i, c.prog.MeasureOk i
+  ∃ c : Ctx, ProgramRep ctx.program c.prog ∧ c.prog.Encodable ∧
+    DimRoom c.prog.measures.length ∧ ∀ i, c.prog.MeasureOk i
 
 theorem measurePath {ctx : eval.context.Ctx} {c : Ctx} {m d}
-    (rep : ProgramRep ctx.program c.prog) (good : c.prog.Representable)
+    (rep : ProgramRep ctx.program c.prog) (good : c.prog.Encodable)
+    (space : DimRoom c.prog.measures.length)
     (call : ctx.dimension_of_measure m = ok d) : MeasurePath ctx m d := by
-  obtain ⟨hp,hn,hc⟩ := rep_parts good
-  obtain ⟨w,wide,hw,-⟩ := spec_imp_exists (dim_wide_proof rep hp hn hc m)
-  have work := wideWork rep good wide hw
+  have hn := good.2.1.2.1
+  have hc := good.2.1.2.2.1
+  obtain ⟨w,wide,hw,-⟩ := spec_imp_exists (dim_wide_proof rep space hn hc m)
+  have work := wideWork rep good space wide hw
   have le := work.2.1.1.trans hn.le
   unfold eval.context.Ctx.dimension_of_measure plan.measures.dim at call
   rw [wide,bind_ok] at call
@@ -85,9 +88,9 @@ theorem measurePath {ctx : eval.context.Ctx} {c : Ctx} {m d}
   cases opt with
   | none => simp at call
   | some v =>
-    have rel := narrow_dim_spec hp w.deref
+    have rel := narrow_dim_spec w.deref
       (fun p h => (hw.2 p (by simpa using h)).2.1)
-      (fun p h => small_wide hn hw p (by simpa using h))
+      (fun p h => small_wide space hw p (by simpa using h))
     rw [trim,WP.spec_ok] at rel
     have size : v.val.length = w.val.length := by simpa using rel.length_eq.symm
     refine ⟨c.prog,w,v,rep,work,trim,trimPath le trim,size,call,

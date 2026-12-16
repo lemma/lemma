@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.StepKeyedItems
+public import Proofs.Bytes.MemoHigh
 public import Proofs.Steps.StepKeyedOut
 public import Proofs.Steps.PureOutcomes
 public import Proofs.Steps.PureOutcomesR
@@ -82,7 +83,7 @@ def TailOk (c : Ctx) (Φ : Frame) (index : Bool) (os : List Outcome) : Prop :=
   ∀ xs, os.mapM Outcome.value? = some xs → xs.length ≤ 2 ^ 51 ∧
     (∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ 2 ^ 30) ∧
     (∀ rl, c.prog.parseRows xs.length xs = some rl → (KdReqs index rl).length < Usize.max) ∧
-    Kd2OutGrowth c Φ index xs + 2 ^ 30 + 1 < 2 ^ 45 ∧
+    Kd2OutGrowth c Φ index xs ≤ 16 + 4 * longest ∧
     (∀ rl, c.prog.parseRows xs.length xs = some rl → ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2)
 
 open Classical in
@@ -115,15 +116,6 @@ theorem kk_mapM_none_of_not_all {os : List Outcome} (h : ¬ os.all Outcome.IsVal
   | none => rfl
   | some xs => exact absurd (kk_mapM_value_all hm) h
 
-theorem usize_max_big' {heap : eval.heap.Heap} (h : HeapRoom heap) : 2 ^ 63 ≤ Usize.max := by
-  unfold HeapRoom at h
-  have h45 : 2 ^ 45 ≤ Usize.max := by omega
-  have hb : Usize.max = 2 ^ System.Platform.numBits - 1 := by
-    simp [Usize.max, UScalarTy.numBits, Usize.numBits]
-  rcases System.Platform.numBits_eq with h32 | h64
-  · rw [hb, h32] at h45; norm_num at h45
-  · rw [hb, h64]; norm_num
-
 open Classical in
 /-- The end of the loop of `step_keyed` once the last pass has read every element into `reads` and
 `items`: the outcomes of the items, `strict` and `keyed_out`. -/
@@ -152,9 +144,7 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hpe := kk_pureEnv hE
   have hroom := listRoom_of_env hE
-  have hroomH : HeapRoom heap := hE.2.2.2.2.2.2.2.1
-  have hbig := usize_max_big' (heap := heap) hroomH
-  unfold HeapRoom at hroomH
+  have hroomH := hroom.slack
   have hcl : (rowIds items.val).toFinset.card ≤ 2 ^ 30 := by
     have := rowIds_card_le_length items.val
     have := hitems.length_eq
@@ -180,8 +170,7 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     frameMono hg1.1 hΦ
   have hosrep' : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap1)
       (alloc.vec.Vec.deref os).val iss.flatten := by rw [s1_deref_val]; exact hosrep
-  have hroomS : heap1.cells.val.length + 2 ≤ Usize.max := by
-    have := hpe.2.2.2.2.1; unfold HeapRoom at this; omega
+  have hroomS : heap1.cells.val.length + 2 ≤ Usize.max := by omega
   obtain ⟨sr, heapS, hsr, hgS, hspec⟩ := pure_strict_r ctx heap1 c (alloc.vec.Vec.deref os)
     iss.flatten hpe1 hroomS hosrep'
   rw [hsr]
@@ -204,7 +193,7 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     dsimp only
     obtain ⟨⟨out, heap2⟩, hr, hg, hrep⟩ := spec_imp_exists
       (kd2_keyed_out_spec hraise ctx heap1 c frame Φ index (alloc.vec.Vec.deref vs) xs hpe1
-        (by omega) hΦ1 hvr hx51 hrl hcap (by omega) hlast)
+        hΦ1 hvr hx51 hrl hcap (by unfold longest at hgr; omega) hlast)
     rw [hr]
     simp only [Std.bind_ok]
     cases out with
@@ -249,22 +238,45 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
       dsimp only
       omega
 
-theorem elemScan_done_len {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
-    {M : Memo} {t : Thunk} {rs : List Place} {os : List Outcome}
-    (h : elemScan c M t = .done rs os) : rs.length ≤ 1 + 2 ^ 32 ∧ os.length ≤ 1 + 2 ^ 32 := by
-  have hk := (elemScan_done_iff c M t rs os).mp h
-  rcases keys_single_iff.mp hk with ⟨rt, j, ps, oks, hf, hp, hg, rfl, rfl⟩ | ⟨rt, o, hf, hn, rfl, rfl⟩
-  · have h1 := forces_len_le' hf
+/-- The scan counts every repeated key. Each thunk contributes at most one force and
+one read and outcome per part of its key. -/
+theorem keys_scan_lengths {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place}
+    {os : List Outcome} {width : Nat}
+    (cap : ∀ {d : Nat} {D : Definition}, c.prog.definitions[d]? = some D → D.key.length ≤ width)
+    (h : Keys c M ts rs os) :
+    rs.length ≤ ts.length * (1 + width) ∧ os.length ≤ ts.length * (1 + width) := by
+  induction h with
+  | nil => simp
+  | @cons t rest j ps rt rr oks os hf hp hk hr ih =>
     obtain ⟨D, hD, hm⟩ := (keyPlaces_iff _ _ _).mp hp
-    have h2 := ListKeysProof.mapM_length_some hm
-    have h3 := key_len_lt hE hD
-    have h4 := ListKeysProof.gets_length hg
-    simp only [List.length_append, List.length_cons]
+    have := forces_len_le' hf
+    have := ListKeysProof.mapM_length_some hm
+    have := cap hD
+    have := ListKeysProof.gets_length hk
+    simp only [List.length_cons, List.length_append, Nat.add_mul, Nat.one_mul]
     omega
-  · have h1 := forces_len_le' hf
-    simp only [List.length_singleton]
+  | @none t rest o rt rr os hf hn hr ih =>
+    have := forces_len_le' hf
+    simp only [List.length_cons, List.length_append, Nat.add_mul, Nat.one_mul]
     omega
+
+/-- A definition of the program with a key makes `κ` at least its length. -/
+theorem _root_.Lemma.Link.QueryLists.key_le_kappa {P : Program} {d : Nat} {D : Definition} (hD : P.definitions[d]? = some D) :
+    D.key.length ≤ Room.κ P := by
+  unfold Room.κ
+  have hm : D.key.length ∈ P.definitions.map (·.key.length) :=
+    List.mem_map.mpr ⟨D, List.mem_of_getElem? hD, rfl⟩
+  exact Lemma.Bytes.le_foldr_max_of_mem hm
+
+theorem keyed_scan_room {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place}
+    {os : List Outcome} (raw : ts.length * (1 + Room.κ c.prog) < Usize.max)
+    (h : Keys c M ts rs os) : 1 + rs.length ≤ Usize.max ∧ os.length < Usize.max := by
+  have limits := keys_scan_lengths (fun hd => QueryLists.key_le_kappa hd) h
+  omega
+
+/-- Raw reads and outcomes must fit before any duplicates are removed. -/
+def ScanRoom (c : Ctx) (Φ : Frame) (index : Bool) (rs : List Place) (os : List Outcome) : Prop :=
+  (1 + rs.length ≤ Usize.max ∧ os.length < Usize.max) ∧ TailOk c Φ index os
 
 theorem keyed_push_loop_spec (reads rs : alloc.vec.Vec eval.outcome.Place)
     (hcap : reads.val.length + rs.val.length ≤ Usize.max) :
@@ -331,8 +343,7 @@ theorem keyed_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     (pr : List Place) (iss : List (List Outcome))
     (hreads : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) reads.val pr)
     (hitems : List.Forall₂ (ItemRep ctx.program.exprs.nodes.val heap) items.val iss)
-    (hil : iss.length = i1.val) (hcapR : reads.val.length ≤ 1 + i1.val * (2 ^ 32 + 1))
-    (hn30 : n.val ≤ 2 ^ 30)
+    (hil : iss.length = i1.val) (hcapR : reads.val.length + rs1.length ≤ Usize.max)
     (hfrom : ∀ it ∈ items.val, ItemFrom heap v it) :
     eval.steps_lists.step_keyed_loop0_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo v n heap reads items i1 ⦃ r =>
       match r with
@@ -342,7 +353,7 @@ theorem keyed_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
           List.Forall₂ (ItemRep ctx.program.exprs.nodes.val heap) items1.val (iss ++ [os1]) ∧
           (∀ it ∈ items1.val, ItemFrom heap v it) ⦄ := by
   have hk : i1.val < ts.length := by omega
-  have hmax := usize_max_big' (heap := heap) (hE.2.2.2.2.2.2.2.1)
+  have hmax : n.val ≤ Usize.max := by scalar_tac
   unfold eval.steps_lists.step_keyed_loop0_loop0.body
   have hlt' : i1 < n := by scalar_tac
   simp only [hlt', ↓reduceIte]
@@ -363,11 +374,9 @@ theorem keyed_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       dsimp only
       obtain ⟨hh, hrs, hitem, hfr⟩ := hmatch
       subst heap1
-      obtain ⟨hl1, hl2⟩ := elemScan_done_len hE hS
-      have hrsl := hrs.length_eq
       have hcap : reads.val.length + rs.val.length ≤ Usize.max := by
-        have : i1.val * (2 ^ 32 + 1) ≤ 2 ^ 30 * (2 ^ 32 + 1) := Nat.mul_le_mul (by omega) le_rfl
-        omega
+        rw [hrs.length_eq]
+        exact hcapR
       obtain ⟨reads1, hr1, hr1v⟩ := spec_imp_exists (keyed_push_loop_spec reads rs hcap)
       rw [hr1]
       simp only [Std.bind_ok]
@@ -399,27 +408,25 @@ theorem keyed_read_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
     (v n : Usize) (x : Value) (ts : List Ir.Thunk)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
-    (hts : x.asList? = some ts) (hn : n.val = ts.length) (hn30 : n.val ≤ 2 ^ 30) :
+    (hts : x.asList? = some ts) (hn : n.val = ts.length) :
     ∀ (k : Nat) (i1 : Usize) (reads : alloc.vec.Vec eval.outcome.Place)
       (items : alloc.vec.Vec eval.steps_lists.Item) (pr : List Place) (iss : List (List Outcome))
       (rsR : List Place) (osR : List Outcome),
       n.val - i1.val = k → i1.val ≤ n.val →
       List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) reads.val pr →
       List.Forall₂ (ItemRep ctx.program.exprs.nodes.val heap) items.val iss →
-      iss.length = i1.val → reads.val.length ≤ 1 + i1.val * (2 ^ 32 + 1) →
-      iss.flatten.length ≤ i1.val * (2 ^ 32 + 1) →
+      iss.length = i1.val → reads.val.length + rsR.length ≤ Usize.max →
       (∀ it ∈ items.val, ItemFrom heap v it) →
       listScan c (Memo.ofEntries es) (ts.drop i1.val) = .done rsR osR →
       eval.steps_lists.step_keyed_loop0_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo v n reads items i1 ⦃ r =>
         r.1 = heap ∧ ∃ iss', List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) r.2.1.val
           (pr ++ rsR) ∧ List.Forall₂ (ItemRep ctx.program.exprs.nodes.val heap) r.2.2.val iss' ∧
           iss'.length = n.val ∧ iss'.flatten = iss.flatten ++ osR ∧
-          iss'.flatten.length ≤ n.val * (2 ^ 32 + 1) ∧
           (∀ it ∈ r.2.2.val, ItemFrom heap v it) ⦄ := by
   intro k
   induction k with
   | zero =>
-    intro i1 reads items pr iss rsR osR hk hle hreads hitems hil hcr hci hfrom hscan
+    intro i1 reads items pr iss rsR osR hk hle hreads hitems hil hcr hfrom hscan
     have hge : ¬ i1 < n := by scalar_tac
     have hi1 : i1.val = n.val := by omega
     have hdrop : ts.drop i1.val = [] := List.drop_eq_nil_of_le (by omega)
@@ -433,10 +440,9 @@ theorem keyed_read_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       unfold eval.steps_lists.step_keyed_loop0_loop0.body
       simp only [hge, ↓reduceIte]
     rw [hl]
-    refine (spec_ok _).mpr ⟨rfl, iss, by simpa using hreads, hitems, by omega, by simp,
-      by rw [← hi1]; exact hci, hfrom⟩
+    refine (spec_ok _).mpr ⟨rfl, iss, by simpa using hreads, hitems, by omega, by simp, hfrom⟩
   | succ k ih =>
-    intro i1 reads items pr iss rsR osR hk hle hreads hitems hil hcr hci hfrom hscan
+    intro i1 reads items pr iss rsR osR hk hle hreads hitems hil hcr hfrom hscan
     have hlt : i1.val < n.val := by omega
     have hk' : i1.val < ts.length := by omega
     have hdrop : ts.drop i1.val = ts[i1.val] :: ts.drop (i1.val + 1) :=
@@ -446,7 +452,7 @@ theorem keyed_read_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     obtain ⟨rs1, os1, rs2, os2, hS, hR, rfl, rfl⟩ := kscan_seq_done hscan
     have hT : ts[i1.val]? = some ts[i1.val] := List.getElem?_eq_getElem hk'
     have hb := keyed_read_body hE v n i1 x ts hx hts hn hlt _ hT rs1 os1 hS reads items pr iss
-      hreads hitems hil hcr hn30 hfrom
+      hreads hitems hil (by rw [List.length_append] at hcr; omega) hfrom
     obtain ⟨r, hrb, hpost⟩ := spec_imp_exists hb
     cases r with
     | done z => exact hpost.elim
@@ -459,23 +465,14 @@ theorem keyed_read_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
         unfold eval.steps_lists.step_keyed_loop0_loop0
         exact lc_loop_cont hrb
       rw [hl]
-      obtain ⟨hl1, hl2⟩ := elemScan_done_len hE hS
       have hih := ih i2 reads1 items1 (pr ++ rs1) (iss ++ [os1]) rs2 os2 (by omega) (by omega) hrd
         hit (by simp [hil, hi2]) (by
-          have : (i1.val + 1) * (2 ^ 32 + 1) = i1.val * (2 ^ 32 + 1) + (2 ^ 32 + 1) := by ring
-          have hrl1 := hrd.length_eq
-          have hr0 := hreads.length_eq
-          simp only [List.length_append] at hrl1
-          rw [hi2, this]
-          omega) (by
-          simp only [List.flatten_append, List.flatten_cons, List.flatten_nil, List.append_nil,
-            List.length_append]
-          have : (i1.val + 1) * (2 ^ 32 + 1) = i1.val * (2 ^ 32 + 1) + (2 ^ 32 + 1) := by ring
-          rw [hi2, this]
+          rw [hrd.length_eq, List.length_append]
+          rw [hreads.length_eq, List.length_append] at hcr
           omega) hfr (by rw [hi2]; exact hR)
       refine spec_mono hih ?_
-      rintro r ⟨hr1, iss', h1, h2, h3, h4, h5, h6⟩
-      refine ⟨hr1, iss', by simpa using h1, h2, h3, ?_, h5, h6⟩
+      rintro r ⟨hr1, iss', h1, h2, h3, h4, h5⟩
+      refine ⟨hr1, iss', by simpa using h1, h2, h3, ?_, h5⟩
       rw [h4]
       simp
 
@@ -567,7 +564,7 @@ theorem keyed_tail_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
     (hts : x.asList? = some ts) (hn : n.val = ts.length) (hn30 : n.val ≤ 2 ^ 30)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p p0)
-    (hOk : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os → TailOk c Φ index os)
+    (hOk : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os → ScanRoom c Φ index rs os)
     (hTab : ∀ rl, x = .keyed rl → Distinct rl ∧
       ∀ r ∈ rl, c.prog.keyLen r.1.definition = some r.2.length)
     (hge : ¬ i1 < n) (PP : List Place) (OS : List Outcome)
@@ -579,16 +576,16 @@ theorem keyed_tail_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
       | .done z => LoopPost ctx.program.exprs.nodes.val c Φ index heap
           (finish c Φ index [p0] [] (listScan c (Memo.ofEntries es) ts)) z
       | .cont _ => False ⦄ := by
-  have hmax := usize_max_big' (heap := heap) (hE.2.2.2.2.2.2.2.1)
+  have limits := (hOk PP OS hscan).1
   obtain ⟨-, hwf, -⟩ := stepEnv_parts hE
   obtain ⟨reads0, hone, hreads0⟩ := spec_imp_exists (one_read_spec p)
   have hrd0 : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) reads0.val [p0] := by
     rw [show reads0.val = [p] from hreads0]; exact .cons hp .nil
-  have hinner := keyed_read_loop hE v n x ts hx hts hn hn30 n.val 0#usize reads0
+  have hinner := keyed_read_loop hE v n x ts hx hts hn n.val 0#usize reads0
     (alloc.vec.Vec.new eval.steps_lists.Item) [p0] [] PP OS (by simp) (by simp) hrd0
-    (by simp [alloc.vec.Vec.new]) (by simp) (by simp [hreads0]) (by simp)
+    (by simp [alloc.vec.Vec.new]) (by simp) (by simpa [hreads0] using limits.1)
     (by simp [alloc.vec.Vec.new]) (by simpa using hscan)
-  obtain ⟨⟨heap1, reads, items⟩, hrl, hh1, iss, hreads, hitems, hil, hflat, hci, hfrom⟩ :=
+  obtain ⟨⟨heap1, reads, items⟩, hrl, hh1, iss, hreads, hitems, hil, hflat, hfrom⟩ :=
     spec_imp_exists hinner
   dsimp only at hh1 hreads hitems hfrom
   subst heap1
@@ -619,9 +616,8 @@ theorem keyed_tail_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     omega
   have hil30 : iss.length ≤ 2 ^ 30 := by omega
   have hcapI : iss.flatten.length < Usize.max := by
-    have : n.val * (2 ^ 32 + 1) ≤ 2 ^ 30 * (2 ^ 32 + 1) := Nat.mul_le_mul (by omega) le_rfl
-    omega
-  have hok : TailOk c Φ index iss.flatten := by rw [hflat]; exact hOk PP OS hscan
+    rw [hflat]; exact limits.2
+  have hok : TailOk c Φ index iss.flatten := by rw [hflat]; exact (hOk PP OS hscan).2
   have hfin : finish c Φ index ([p0] ++ PP) iss.flatten (.done [] []) =
       finish c Φ index [p0] [] (listScan c (Memo.ofEntries es) ts) := by
     rw [hscan, hflat]; simp [finish]
@@ -663,7 +659,7 @@ theorem keyed_loop_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
     (hts : x.asList? = some ts) (hn : n.val = ts.length) (hn30 : n.val ≤ 2 ^ 30)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p p0)
-    (hOk : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os → TailOk c Φ index os)
+    (hOk : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os → ScanRoom c Φ index rs os)
     (hTab : ∀ rl, x = .keyed rl → Distinct rl ∧
       ∀ r ∈ rl, c.prog.keyLen r.1.definition = some r.2.length) :
     ∀ (k : Nat) (i1 : Usize), n.val - i1.val = k → i1.val ≤ n.val →

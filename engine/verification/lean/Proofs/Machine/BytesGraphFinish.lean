@@ -22,15 +22,26 @@ structure GraphIndex (t : KeyTable) : Prop where
 def IndexHistory (first last : KeyTable) : Prop :=
   Inserts first last ∧ GraphIndex last ∧ ∀ t, Inserts first t → Inserts t last → GraphIndex t
 
-theorem graphIndex {first t : KeyTable} (word : Usize.max = 2 ^ 64 - 1) (new : KeyTable.new = ok first)
+theorem graphIndexOfRoom {first t : KeyTable} (room : t.entries.val.length + 1 ≤ Usize.max) (new : KeyTable.new = ok first)
     (path : Inserts first t) (cap : t.entries.val.length ≤ graphLimit) : GraphIndex t := by
   have entry := graphFit cap (show keyEntryBytes ≤ 40 by decide)
   have size : VecFits (max 16 (4 * t.entries.val.length)) slotBytes := by
     unfold graphLimit at cap
     unfold VecFits slotBytes isizeMax
     omega
-  have slots := (path.slots new cap word).2
+  have slots := (path.slotsOfRoom new room).2
   exact ⟨⟨entry,size⟩,graphRoom entry (by decide),graphRoom (VecFits.mono size slots le_rfl) (by decide)⟩
+
+theorem graphIndex {first t : KeyTable} (word : Usize.max = 2 ^ 64 - 1) (new : KeyTable.new = ok first)
+    (path : Inserts first t) (cap : t.entries.val.length ≤ graphLimit) : GraphIndex t := by
+  unfold graphLimit at cap
+  exact graphIndexOfRoom (by omega) new path cap
+
+theorem indexHistoryOfRoom {first t : KeyTable} (room : t.entries.val.length + 1 ≤ Usize.max)
+    (new : KeyTable.new = ok first) (path : Inserts first t)
+    (cap : t.entries.val.length ≤ graphLimit) : IndexHistory first t :=
+  ⟨path,graphIndexOfRoom room new path cap,fun _ pre post =>
+    graphIndexOfRoom ((Nat.add_le_add_right post.length 1).trans room) new pre (post.length.trans cap)⟩
 
 theorem indexHistory {first t : KeyTable} (word : Usize.max = 2 ^ 64 - 1) (new : KeyTable.new = ok first)
     (path : Inserts first t) (cap : t.entries.val.length ≤ graphLimit) : IndexHistory first t :=

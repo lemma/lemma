@@ -116,7 +116,7 @@ theorem kv_inner_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap) (p : ir.pro
     (key_values : alloc.vec.Vec (alloc.vec.Vec Usize)) (key_lens key_pick : alloc.vec.Vec Usize)
     (c : Ctx) (Φ : Ir.Frame) (xs : List Value) {A : ARep} {rs : List Place} {any : Bool}
     {T : Outcome → Prop}
-    (hpe : PureEnvR ⟨p, a, t, r⟩ heap c) (hbig : 2 ^ 60 ≤ Usize.max)
+    (hpe : PureEnvR ⟨p, a, t, r⟩ heap c)
     (hΦ : FrameRep p.exprs.nodes.val heap p1.frame.val Φ)
     (hn : n.val = chosen.val.length) (hc : ∀ c ∈ chosen.val, c.val < pool.val.length)
     (hkv1 : ∀ v ∈ key_values.val, v.val.length = 1)
@@ -180,7 +180,7 @@ theorem kv_inner_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap) (p : ir.pro
         rw [deref_val, hvs]
         exact hxs
       refine spec_bind (QueryWorld.with_call (kd2_keyed_out_spec hraise ⟨p, a, t, r⟩ heap c p1.frame Φ index
-        (alloc.vec.Vec.deref vs) xs hpe hbig hΦ hvr hx51 hrl hcap hroom hlast)) ?_
+        (alloc.vec.Vec.deref vs) xs hpe hΦ hvr hx51 hrl hcap hroom hlast)) ?_
       rintro ⟨o, heap1⟩ ⟨generated,⟨hgr, hor⟩⟩
       obtain ⟨O, hO⟩ := Option.isSome_iff_exists.mp hsome
       rw [hO] at hor
@@ -319,7 +319,7 @@ theorem kv_outer_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap) (p : ir.pro
     (inst_lens inst_pick : alloc.vec.Vec Usize)
     (c : Ctx) (Φ : Ir.Frame) (xs : List Value) {A : ARep} {rs : List Place} {any : Bool}
     {T : Outcome → Prop} (KVv : eval.outcome.Place → alloc.vec.Vec Usize)
-    (hpe : PureEnvR ⟨p, a, t, r⟩ heap c) (hbig : 2 ^ 60 ≤ Usize.max)
+    (hpe : PureEnvR ⟨p, a, t, r⟩ heap c)
     (hΦ : FrameRep p.exprs.nodes.val heap place.frame.val Φ)
     (hn : n.val = spans.val.length)
     (hil : inst_lens.val.map (·.val) = List.replicate spans.val.length 1)
@@ -431,7 +431,7 @@ theorem kv_outer_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap) (p : ir.pro
           (key_pick.val.map (·.val)) = oneRow pool.val spans.val KVv := by
         rw [hch, hkp', hkvO]; rfl
       refine spec_bind (kv_inner_spec hraise heap p a t r place pool index g n chosen key_values
-        key_lens key_pick c Φ xs hpe hbig hΦ (by rw [hn, hchl]) hc' hkv1 hkp' hkl' htot
+        key_lens key_pick c Φ xs hpe hΦ (by rw [hn, hchl]) hc' hkv1 hkp' hkl' htot
         (by rw [hchl, hkvO]; exact hroomR) (by rw [hrow]; exact hxs) hx51 hrl hcap hroom hlast
         hsome hg hA hsz) ?_
       rintro ⟨heap1, p4, g1⟩ ⟨innerPick,hgr, -, hrest⟩
@@ -462,7 +462,7 @@ theorem keyed_values_one_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap)
     (spans : Slice (alloc.vec.Vec Usize)) (index : Bool) (g : eval.query.astep.Gathered)
     (c : Ctx) (Φ : Ir.Frame) (xs : List Value) {A : ARep} {rs : List Place} {any : Bool}
     {T : Outcome → Prop} (KVv : eval.outcome.Place → alloc.vec.Vec Usize)
-    (hpe : PureEnvR at_.ctx heap c) (hbig : 2 ^ 60 ≤ Usize.max)
+    (hpe : PureEnvR at_.ctx heap c)
     (hΦ : FrameRep at_.ctx.program.exprs.nodes.val heap at_.place.frame.val Φ)
     (hsp1 : ∀ s ∈ spans.val, s.val.length = 1)
     (hsp : ∀ s ∈ spans.val, ∀ c ∈ s.val, c.val < pool.val.length)
@@ -504,7 +504,7 @@ theorem keyed_values_one_spec (hraise : KdRaiseAllR) (heap : eval.heap.Heap)
     (by rfl))) ?_
   rintro inst_pick ⟨pickCall,hip,-⟩
   refine spec_mono (kv_outer_spec hraise heap p a t r p1 a1 t1 r1 rr i place rho pool spans index g
-    (Slice.len spans) inst_lens inst_pick c Φ xs KVv hpe hbig hΦ (by simp) hil'
+    (Slice.len spans) inst_lens inst_pick c Φ xs KVv hpe hΦ (by simp) hil'
     (by rw [hip]; simp) hsp1 hsp hKV hKV1 hroomR hxs hx51 hrl hcap hroom hlast hsome hg hA hsz) ?_
   rintro x ⟨path,rest⟩
   exact ⟨⟨inst_lens,inst_pick,lensCall,hil',pickCall,by rw [hip]; simp,path⟩,rest⟩

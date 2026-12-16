@@ -202,18 +202,15 @@ theorem sreq_length (c : Ctx) (M : Memo) (atOf : Key → ReadAt) (ks : List Key)
     simp only [Sreq, List.flatMap_cons, List.length_append, List.map_cons, List.sum_cons] at ih ⊢
     omega
 
-/-- **`Sreq.length ≤ Hsup`**: a request of the plan has a list of its keys
-whose cells together are at most `2^40 = reqCap` (`Ctx.RequestRepresentable`); its objects, the
-violations of its strict nodes included, are at most `Hsup` when the program has a `given` (a
-supplied value is read only at a `given`). -/
-theorem sreq_le_Hsup (c : Ctx) (hR : c.RequestRepresentable) (hMg : 0 < Mg c.prog) :
+/-- The same request covers all read orders and memo states. -/
+theorem sreq_le_Hsup (c : Ctx) {cells : Nat} (budget : c.RequestCostWithin cells)
+    (hMg : 0 < Mg c.prog) :
     ∃ ks : List Key, (∀ k, c.req k ≠ none → k ∈ ks) ∧
-      ∀ (M : Memo) (atOf : Key → ReadAt), (Sreq c M atOf ks).length ≤ Hsup c.prog := by
-  obtain ⟨-, -, -, -, -, ⟨ks, hks, hsum⟩, -⟩ := hR
+      ∀ (M : Memo) (atOf : Key → ReadAt), (Sreq c M atOf ks).length ≤ Hsup c.prog cells := by
+  obtain ⟨ks, hks, hsum⟩ := budget
   refine ⟨ks, hks, fun M atOf => ?_⟩
-  have h := sreq_length c M atOf ks
-  have hs : Hsup c.prog = 2 ^ 40 := by simp [Hsup, hMg, reqCap]
-  omega
+  rw [Hsup, ite_eq_left hMg]
+  exact (sreq_length c M atOf ks).trans hsum
 
 /-- **`Sreq.length ≤ Hsup + Hureq`**, the form the universe counts (`obj_card_le_sreq`). -/
 theorem sreq_le (c : Ctx) (hR : c.RequestRepresentable) (hMg : 0 < Mg c.prog)
@@ -221,7 +218,7 @@ theorem sreq_le (c : Ctx) (hR : c.RequestRepresentable) (hMg : 0 < Mg c.prog)
     ∃ ks : List Key, (∀ k, c.req k ≠ none → k ∈ ks) ∧
       ∀ (M : Memo) (atOf : Key → ReadAt),
         (Sreq c M atOf ks).length ≤ Hsup c.prog + Hureq c.prog A N := by
-  obtain ⟨ks, hks, hle⟩ := sreq_le_Hsup c hR hMg
+  obtain ⟨ks, hks, hle⟩ := sreq_le_Hsup c hR.2.2.2.2.2.1 hMg
   exact ⟨ks, hks, fun M atOf => (hle M atOf).trans (Nat.le_add_right _ _)⟩
 
 end Lemma.Link.RoomCount

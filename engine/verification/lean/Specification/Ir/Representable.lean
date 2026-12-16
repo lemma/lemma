@@ -86,11 +86,14 @@ def Ty.Counted : Ty → Prop
 
 /-! ## Expressions -/
 
-/-- A number that a list of limbs of a `Vec` holds: its numerator and its denominator have fewer than
-4,294,967,296 limbs of 32 bits. A number beyond the limit of exact arithmetic is data of this
-size, and it is no more. -/
+/-- The exclusive upper bound of a target word. -/
+def wordLimit : Nat := 2 ^ System.Platform.numBits
+
+/-- A rational must fit both the data format and the target's limb-vector indices. -/
+def numBitLimit : Nat := min (32 * nameLimit) (32 * (wordLimit - 1) + 1)
+
 def NumSized (q : ℚ) : Prop :=
-  Nat.size q.num.natAbs < 32 * nameLimit ∧ Nat.size q.den < 32 * nameLimit
+  Nat.size q.num.natAbs < numBitLimit ∧ Nat.size q.den < numBitLimit
 
 /-- The numbers of an expression itself, not of its parts. -/
 def Expr.Named : Expr → Prop
@@ -169,21 +172,15 @@ def Program.Counted (P : Program) : Prop :=
 /-- The dimension of every measure of a program has exponents of an `i64`. -/
 def Program.DimsFit (P : Program) : Prop := ∀ m, (P.dim m).Fits64
 
-/-- The machine word of the Rust, `usize`, has 64 bits: the Rust holds lists of more than 2^32 items
-and sums of lengths, whose bounds the proofs use. The theorems are for 64-bit platforms. -/
+/-- Static input representation is independent of planner workspace. -/
+def Program.Encodable (P : Program) : Prop := P.Named ∧ P.Counted ∧ P.DimsFit
+
 def Platform64 : Prop := System.Platform.numBits = 64
 
-/-- A program that `plan` takes, on a 64-bit platform. -/
-def Program.Representable (P : Program) : Prop := Platform64 ∧ P.Named ∧ P.Counted ∧ P.DimsFit
+/-- Programs admitted by the native planning and execution bounds. -/
+def Program.Representable (P : Program) : Prop := Platform64 ∧ P.Encodable
 
-/-! ## Annotations -/
-
-/-- The most that a machine word holds, 2^64: a rank, a layer, a length and a total of the evidence
-are numbers that a word holds (the Rust holds them in a `usize`). -/
-def wordLimit : Nat := 18446744073709551616
-
-/-- The numbers of a tree of annotations are below 2^64, and a node has fewer than 4,294,967,296
-parts. -/
+/-- The numbers of a tree of annotations fit the target word and its parts fit the data format. -/
 inductive Ann.Named : Ann → Prop where
   | node {r l n t : Nat} {ps : List Ann} (hr : r < wordLimit) (hl : l < wordLimit)
       (hn : n < wordLimit) (ht : t < wordLimit) (hc : ps.length < nameLimit)
@@ -198,8 +195,7 @@ decreasing_by
   simp
   omega
 
-/-- The annotations at the spots of a program (the members of its definitions and the units of
-their tables) are of numbers below 4,294,967,296. -/
+/-- The annotation fields at each member and unit fit the target word. -/
 def Annotations.SpotsNamed (P : Program) (A : Annotations) : Prop :=
   ∀ d D, P.definitions[d]? = some D →
     (∀ m ∈ D.members, (A.member d m.label).Named) ∧
@@ -222,7 +218,7 @@ def Annotations.OnSpots (P : Program) (A : Annotations) : Prop :=
   ∀ d m u, (∀ D, P.definitions[d]? = some D → ∀ t ∈ D.tables, t.measure = m →
       ∀ r ∈ t.rows, r.name ≠ u) → A.size d m u = default ∧ A.unitRank d m u = 0
 
-/-- The annotations at the spots of a program are of numbers below 2^64, their trees have fewer than
+/-- The annotations at the spots of a program fit the target word, their trees have fewer than
 4,294,967,296 nodes together (the table of the plan holds them), and they are the default elsewhere. -/
 def Annotations.Representable (P : Program) (A : Annotations) : Prop :=
   Annotations.SpotsNamed P A ∧ Annotations.spotNodes P A < nameLimit ∧ Annotations.OnSpots P A
@@ -295,6 +291,11 @@ def ReqVal.costs : List ReqVal → Nat
 
 end
 
+/-- Expanded cost counts repeated references inside a supplied value. -/
+abbrev Ctx.RequestCostWithin (c : Ctx) (cells : Nat) : Prop :=
+  ∃ ks : List Key, (∀ k, c.req k ≠ none → k ∈ ks) ∧
+    (ks.map fun k => ((c.req k).map ReqVal.cost).getD 0).sum ≤ cells
+
 /-- The request of a context is finite, of keys and values within the limits, and it has fewer than
 4,294,967,296 distinct path prefixes and distinct subvalues (the Rust holds each once, in a table whose
 ids are a `usize`). -/
@@ -305,11 +306,18 @@ def Ctx.RequestRepresentable (c : Ctx) : Prop :=
     (∃ ps : List Key, ps.length < nameLimit ∧ ∀ k ∈ c.reqPaths, k ∈ ps) ∧
     (∃ vs : List ReqVal, vs.length < nameLimit ∧ ∀ y ∈ c.reqVals, y ∈ vs) ∧
     -- the request is data of at most 2^40 cells together: the values that the places read add up
-    (∃ ks : List Key, (∀ k, c.req k ≠ none → k ∈ ks) ∧
-      (ks.map fun k => ((c.req k).map ReqVal.cost).getD 0).sum ≤ 2 ^ 40) ∧
+    c.RequestCostWithin (2 ^ 40) ∧
     -- and a value is at most 2^29 cells: a place that reads it pays its cost, and a request value
     -- is read by many places (the frames of one instance share its path)
     (∀ k rv, c.req k = some rv → rv.cost ≤ 2 ^ 29)
+
+/-- The request path table has room for the first unused index. -/
+def Ctx.PathRoom (c : Ctx) : Prop :=
+  ∃ ps : List Key, ps.length < nameLimit ∧ ps.length + 1 < wordLimit ∧ ∀ k ∈ c.reqPaths, k ∈ ps
+
+/-- The input tables and limits can be encoded before allocating execution workspace. -/
+def Ctx.Encodable (c : Ctx) : Prop :=
+  c.prog.Encodable ∧ Annotations.Representable c.prog c.ann ∧ c.RequestRepresentable ∧ c.PathRoom
 
 /-- A context that the functions take: its program, the annotations of its plan and its request. -/
 def Ctx.Representable (c : Ctx) : Prop :=

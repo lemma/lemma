@@ -56,7 +56,7 @@ theorem loop_cont {α β : Type} (body : α → Result (ControlFlow α β)) (x :
   rintro r ⟨y, rfl, hy⟩
   exact k y hy
 
-variable (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
+variable (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program) [policy : ReadPolicy P]
   (A : Annotations) (N : Nat) (reg : Bool) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat)
   (E0 : Env)
 
@@ -86,13 +86,14 @@ structure FreshI (anc : List Expr) (o : Occ) (X : FoldsN) (s : WS) (pre : List p
   opwl : s.ops_w.val.length ≤ anc.length
   opcl : s.ops_c.val.length ≤ anc.length
   absl : s.abs.val.length ≤ anc.length
-  savedl : s.saved.val.length ≤ anc.length * anc.length
-  kidsl : s.kids.val.length ≤ (anc.length + 1) * 2 ^ 28
-  valsl : s.vals_w.val.length ≤ anc.length * 2 ^ 28
+  savedl : s.saved.val.length ≤ s.abs.val.length * s.abs.val.length
+  kidsl : s.kids.val.length ≤ pathSlots anc + o.e.parts.length
+  valsl : s.vals_w.val.length ≤ pathSlots anc
   chain : (anc ++ [o.e]).IsChain (fun a b => b ∈ a.parts)
   hasA : ∀ e ∈ anc, P.HasExpr e
-  folds : FoldsRep s.out n X
+  folds : FoldsRep P s.out n X
   opsl : s.ops_c.val.length = s.ops_w.val.length
+  scope : Platform64 ∨ ScopeFits o.e s.abs.val.length
 
 /-- After the pop of the item `V` of `o` from the state `s`: the state `t`. -/
 structure PopI (o : Occ) (X : FoldsN) (s : WS) (pre : List plan.room.Visit) (V : plan.room.Visit)
@@ -111,7 +112,7 @@ structure PopI (o : Occ) (X : FoldsN) (s : WS) (pre : List plan.room.Visit) (V :
   vals : t.top.val ≠ 0 → ∃ vw vc, t.vals_w.val = s.vals_w.val ++ [vw] ∧
     t.vals_c.val = s.vals_c.val ++ [vc] ∧ CntRep vw (cnt P A N o.W o.e o.a) ∧
     CntRep vc (cntB P A N true o.C o.e o.a) ∧ t.out.root = s.out.root
-  folds : FoldsRep t.out n (stepL P A N reg n M e1 mm X (occO P A N reg o))
+  folds : FoldsRep P t.out n (stepL P A N reg n M e1 mm X (occO P A N reg o))
 
 /-- The item of `o`, fresh in `s0`, after its first `j` children: the state `s`. -/
 structure MidI (anc : List Expr) (o : Occ) (X : FoldsN) (s0 : WS) (pre : List plan.room.Visit)
@@ -142,7 +143,7 @@ structure MidI (anc : List Expr) (o : Occ) (X : FoldsN) (s0 : WS) (pre : List pl
     ∃ cw cc, s.ops_w.val = s0.ops_w.val ++ [cw] ∧ s.ops_c.val = s0.ops_c.val ++ [cc] ∧
       CntRep cw (kidCnt P A N false o.W o.e o.a 0) ∧ CntRep cc (kidCnt P A N true o.C o.e o.a 0) ∧
       s.saved.val = s0.saved.val ++ s0.abs.val ∧ s.abs.val.length = s0.abs.val.length + 1
-  folds : FoldsRep s.out n
+  folds : FoldsRep P s.out n
     (stepL P A N reg n M e1 mm X (((kidOccs P A N reg o).take j).flatMap (occO P A N reg)))
   root : s.out.root = s0.out.root
 

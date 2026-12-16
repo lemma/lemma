@@ -867,8 +867,8 @@ theorem canon_turn_ledger (hn : WfExprs nodes) {w : World} {A' : Annotations} {L
           (by omega))) as ⟨swaps2, pushed, hsws2⟩
         have hinc := Ren.incomparable hOne
         obtain ⟨hcovR, hKp⟩ := hOC heap2 cur.frame.val hw2 hcur2.1
-        refine spec_bind (with_call (place_ledger_step (s := { a := root, b := val }) h64 (hf.current bound (ins w T ((Place.path π).take len.val))).toStaticFits h2.ledger hw2 hn
-          h2.rep.renamer hcs2 hroot2 hval hinc hRa hRb hcur2 hKp hcovR (by omega))) ?_
+        refine spec_bind (with_call (place_ledger_step (s := { a := root, b := val }) (hf.current bound (ins w T ((Place.path π).take len.val))).toStaticFits h2.ledger hw2 hn
+          h2.rep.renamer hcs2 hroot2 hval hinc hRa hRb hcur2 (kidsFit_of_small h64 hcs2 _) hKp hcovR (by omega))) ?_
         rintro ⟨cur2, r3, heap4⟩ ⟨placeCall,rename,hext4, hw4, hcs4, hr4, hcur4, hl4⟩
         have hval4 := heapExtends_path hext4 hval
         step with (with_call (Encode.path_segments_spec heap4 hw4 val _ hval4)) as ⟨v7, nextCall, hv7, hv7l⟩

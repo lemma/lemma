@@ -110,23 +110,29 @@ theorem listLen_le_lenOf (o : Outcome) : o.listLen ≤ lenOf (some o) := by
   | violation S h => simp [Outcome.listLen, lenOf]
   | val v => cases v <;> simp [Outcome.listLen, lenOf, Value.asList?]
 
-/-- A list or table that an entry of an answer holds has at most `longest` elements. -/
-theorem listLen_le_longest {c : Ctx} {A : Annotations} {L : Limits} {E : List Entry}
+def RootListsWithin (P : Program) (A : Annotations) (limit : Nat) : Prop :=
+  ∀ (d : Nat) (D : Definition), P.definitions[d]? = some D → ∀ r ∈ D.roots A d, Ann.Within limit r.2
+
+theorem rootListsWithin_plan {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
+    RootListsWithin c.prog A longest := by
+  intro d D hD r hr
+  by_contra hno
+  apply hS.planned.hsmall
+  unfold TooLarge
+  exact Or.inr (Or.inr (Or.inr (Or.inr ⟨d, D, hD, Or.inr (Or.inr (Or.inr ⟨r, hr, hno⟩))⟩)))
+
+theorem listLen_le_limit {c : Ctx} {A : Annotations} {L : Limits} {E : List Entry}
     (hS : Setup c A L) (hA : IsAnswer c E)
-    (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) :
-    ∀ e ∈ E, e.outcome.listLen ≤ longest := by
+    (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
+    {limit : Nat} (roots : RootListsWithin c.prog A limit) :
+    ∀ e ∈ E, e.outcome.listLen ≤ limit := by
   intro e he
   have hM := Memo.ofEntries_of_mem hA.1 he
   rcases answer_cover hS hA hall e he with h | h
   · obtain ⟨d, D, ro, n, hD, hro, hn, Φ, hΦ, hπ⟩ := mem_rootPlaces.mp h
     have h1 := within_answer hA hall hS d D hD ro hro n hn Φ hΦ
     rw [← hπ, hM] at h1
-    have hroot : Ann.Within longest ro.2.2 := by
-      by_contra hno
-      apply hS.planned.hsmall
-      unfold TooLarge
-      refine Or.inr (Or.inr (Or.inr (Or.inr ⟨d, D, hD, Or.inr (Or.inr (Or.inr ⟨ro.2, ?_, hno⟩))⟩)))
-      exact List.mem_map_of_mem hro
+    have hroot := roots d D hD ro.2 (List.mem_map_of_mem hro)
     have h2 : (n.1, n.2.1, n.2.2.1, n.2.2.2.1) ∈
         Expr.occFuel (SizeOf.sizeOf ro.2.1 + 1) (c.prog.framesOf A L.rows d) false ro.2.2 ro.2.1 := by
       rw [← occS_map]
@@ -137,5 +143,12 @@ theorem listLen_le_longest {c : Ctx} {A : Annotations} {L : Limits} {E : List En
   · obtain ⟨d, D, j, t, r, -, -, -, -, hπ⟩ := mem_sizeOfPlaces.mp h
     have := listLen_sizeOf hA he (m := t.measure) (u := r.name) (by rw [hπ])
     omega
+
+/-- A list or table that an entry of an answer holds has at most `longest` elements. -/
+theorem listLen_le_longest {c : Ctx} {A : Annotations} {L : Limits} {E : List Entry}
+    (hS : Setup c A L) (hA : IsAnswer c E)
+    (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) :
+    ∀ e ∈ E, e.outcome.listLen ≤ longest := by
+  exact listLen_le_limit hS hA hall (rootListsWithin_plan hS)
 
 end Lemma.Machine

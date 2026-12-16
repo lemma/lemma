@@ -41,11 +41,11 @@ theorem applied_definition_spec (rp : ir.program.Program) (u : Usize) {e : Expr}
 
 /-- The loop over the occurrences of one definition. -/
 theorem apps_inner_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : PlanInputs rp ra P A) (d : Usize) (dl : Nat) (hd : NatRep d dl)
+    {A : Annotations} (hin : BudgetInputs rp ra P A) (d : Usize) (dl : Nat) (hd : NatRep d dl)
     (occ : alloc.vec.Vec plan.occurrences.Occurrence) (O : List (Expr × Nat × Bool × Ann))
     (hO : List.Forall₂ (OccurrenceRep rp ra) occ.val O) (hH : ∀ o ∈ O, P.HasExpr o.1)
     (pre : List (Nat × Nat × List (Nat × Expr) × Bool × Ann))
-    (hB : (pre ++ appsOf dl O).length < Usize.max)
+    (hB : (pre ++ appsOf dl O).length ≤ Usize.max)
     (out : alloc.vec.Vec plan.occurrences.Application) (i : Usize)
     (hi : i.val ≤ occ.val.length)
     (hout : List.Forall₂ (ApplicationRep rp ra) out.val (pre ++ appsOf dl (O.take i.val))) :
@@ -151,7 +151,7 @@ theorem apps_total_le (P : Program) (A : Annotations) :
 
 /-- The loop over the definitions of a program. -/
 theorem apps_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : PlanInputs rp ra P A) (hfit : Annotations.spotNodes P A < nameLimit)
+    {A : Annotations} (hin : BudgetInputs rp ra P A) (hfit : Annotations.spotNodes P A < nameLimit)
     (out : alloc.vec.Vec plan.occurrences.Application) (d : Usize)
     (hd : d.val ≤ P.definitions.length)
     (hout : List.Forall₂ (ApplicationRep rp ra) out.val
@@ -161,7 +161,7 @@ theorem apps_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotatio
   have hin' := hin
   obtain ⟨hprog, -, -, -, hrep, -⟩ := hin
   have hlenD : rp.definitions.val.length = P.definitions.length := hprog.1.length_eq
-  have hmax := pl2_usize_max_64 hrep.1
+  have hmax : 4294967295 ≤ Usize.max := by scalar_tac
   have hzl : P.definitions.zipIdx.length = P.definitions.length := by simp
   unfold plan.occurrences.applications_loop0
   apply loop.spec_decr_nat
@@ -182,7 +182,7 @@ theorem apps_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotatio
         ⟨_, List.getElem?_eq_getElem hjP⟩
       have hnat : NatRep j j.val := ⟨rfl, lt_trans hjP hrep.2.2.1.1⟩
       obtain ⟨occ, hocc, hOrel⟩ :=
-        Produce.definitionOccurrences_proof rp ra P A j 0#u128 0 j.val D hin' hnat hD (by simp)
+        Produce.definitionOccurrences_budget rp ra P A j 0#u128 0 j.val D hin' hnat hD (by simp)
       rw [hocc]
       simp only [bind_ok]
       have hOrel' : List.Forall₂ (OccurrenceRep rp ra) occ.val (D.occs A j.val 0) := hOrel
@@ -206,7 +206,7 @@ theorem apps_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotatio
         rw [applications_eq]
         omega
       have hB : (((P.definitions.zipIdx.take j.val).flatMap fun p =>
-            appsOf p.2 (p.1.occs A p.2 0)) ++ appsOf j.val (D.occs A j.val 0)).length <
+            appsOf p.2 (p.1.occs A p.2 0)) ++ appsOf j.val (D.occs A j.val 0)).length ≤
           Usize.max := by
         rw [← hflat]
         have := apps_total_le P A
@@ -230,14 +230,18 @@ theorem apps_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotatio
 
 
 /-- `Produce.applications`, as it is stated. -/
-theorem Produce.applications_proof : Produce.applications := by
+theorem Produce.applications_budget : Produce.applications BudgetInputs := by
   intro rp ra P A hin
-  have hfit := hin.2.2.2.2.2.2.1
+  have hfit := hin.2.2.2.2.2.1.2.1
   have key : plan.occurrences.applications rp ra ⦃ r =>
       List.Forall₂ (ApplicationRep rp ra) r.val (P.applications A) ⦄ := by
     unfold plan.occurrences.applications
     exact apps_outer_spec hin hfit (alloc.vec.Vec.new plan.occurrences.Application) 0#usize
       (Nat.zero_le _) (by simp)
   exact spec_ex key
+
+theorem Produce.applications_proof : Produce.applications :=
+  fun rp ra P A hin =>
+    Produce.applications_budget rp ra P A hin.budget
 
 end Lemma.Link

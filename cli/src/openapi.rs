@@ -17,6 +17,7 @@
 
 use lemma_engine::{parsing::DateTimeValue, Engine, API_V1_SCHEMA_JSON};
 use serde_json::Value;
+#[path = "openapi/document.rs"]
 mod document;
 pub use document::{ApiSource, NOW_SLUG, SHOW_SCHEMA_REF};
 

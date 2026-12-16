@@ -514,6 +514,30 @@ pub fn bound_of(program: &Program, annotations: &Annotations, rows: usize) -> u1
     program_bound(program, &shared.occs, &shared.frames)
 }
 
+/// Maximum vector charge for a planned program and one expanded input.
+/// The heap starts at the request paths, before the root frames are interned.
+/// Use isolated mode only for fresh query heaps with the measured request
+/// cost and only returned must keys re-interned in the response.
+pub fn query_room_for(
+    program: &Program,
+    annotations: &Annotations,
+    rows: usize,
+    initial_cells: u64,
+    request_cost: u64,
+    isolated: bool,
+) -> u128 {
+    let shared = Shared::new(program, annotations, &Limits { steps: 0, rows });
+    room::query_room_with(
+        program,
+        annotations,
+        &shared.occs,
+        &shared.frames,
+        rows,
+        Some((initial_cells, request_cost)),
+        isolated,
+    )
+}
+
 /// `Room.rd` of a `given` of the member `l` of `d` with `rows` rows, as the planner counts it (tests).
 #[cfg(test)]
 pub(crate) fn given_reads_of(

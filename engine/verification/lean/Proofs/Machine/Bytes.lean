@@ -261,25 +261,16 @@ theorem sweep_bytes (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determin
 theorem eval_bytes (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) :
     EvalBytes := by
   intro ctx heap c L hrep hwf hinit hrepr hδ hset
-  obtain ⟨E, hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩ := reference (hdet c) hrepr hset
-  have hSh := shapeCostOk_answer hset hEl.1 hEl.placedIn
+  obtain ⟨E, m2, h2, es, ⟨hEl, -⟩, hev, -, ⟨D, hd, growth⟩, henv, hsub, -⟩ :=
+    eval_run_bounded hS hC hdet hrep hwf hinit hrepr hδ hset (rootListsWithin_plan hset)
+      (shapesWithin_plan hset) hrepr.2.2.2.2.2.2.2.1 le_rfl le_rfl le_rfl
+  have count := (hrepr.1.2.2.1.2.2.2.1 D (List.mem_of_getElem? hd)).1
+  unfold nameLimit at count
+  have initial := hinit.1
   have hSupE := supSum_le hset hrepr hEl.1 hEl.placedIn
-  have hmax := usizeMax_of hrepr
-  obtain ⟨roots, heap1, psR, hrp, hext, hwf1, hcs1, hlen1, hpsR, hF, hiff⟩ :=
-    start_roots hrep hwf hinit hrepr hset
-  obtain ⟨m0, hm0, hm0e, hm0x, hm0s⟩ := spec_imp_exists Lemma.Bytes.memo_new_slots_spec
-  have henv0 := start_env hrep hwf hrepr hδ hset hext hwf1 hcs1 hlen1 hm0e hm0x hm0s
-  have hrun := run_eval_spec hS hC (hdet c) hEl.1 hEl.placedIn hDB hNum hCost hHas hPC hSh hSupE
-    (by omega) henv0 (by omega) (roots := alloc.vec.Vec.deref roots) (psR := psR)
-    (by simpa [alloc.vec.Vec.deref] using hF) (fun π h => (hiff π).mpr h)
-    (fun π h => hasEntry_idx (hEl.2.1 π (Swept.root ((hiff π).mpr h))))
-  obtain ⟨⟨h2, m2⟩, hr, es, -, hgrow, henv, hsub, -, -⟩ := spec_imp_exists hrun
-  have hg : h2.cells.val.length ≤ heap1.cells.val.length +
-      (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * es.length + supSum c es := hgrow
-  have hev : eval.eval ctx heap = ok (m2, h2) := by
-    unfold eval.eval eval.eval_with_roots
-    rw [hrp]
-    simp [MemoSpec.memo_capacity_eq, hm0, hr]
+  have rate := Nat.mul_le_mul_right es.length
+    (RunRates.ofBounds_le hset.planned.hlimit le_rfl le_rfl (2 ^ 40)).1
+  simp only [RunRates.native] at rate
   have hwfr : WfHeap ctx.program.exprs.nodes.val h2 := henv.2.1.2.2.1
   have hes := entries_le hEl.1 henv.2.2.2.2.2.2.1 hsub
   have hE : E.length ≤ longest := le_trans hEl.2.2.1 hset.planned.hlimit

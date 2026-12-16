@@ -287,7 +287,7 @@ theorem keyedFunds {w : World} {A : Annotations} {LL : Limits} {N : Nat}
 
 /-- The actual read reps bound both the temporary work and the emitted cells
 of a pinned list. No scan is performed on the Top path. -/
-theorem premG_keyed {w : World} {A : Annotations} {LL : Limits} {N : Nat}
+theorem premG_keyed {w : World} {A : Annotations} {LL : Limits}
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable}
     {limit : Usize} {rr : eval.query.astep.ReadReps} {gs : List Place} {R : Place → ARec}
     {place : eval.outcome.Place} {Φ : Ir.Frame} {x l : Expr} {b : Bool}
@@ -295,20 +295,35 @@ theorem premG_keyed {w : World} {A : Annotations} {LL : Limits} {N : Nat}
     (E : AStepEnv w A LL ctx heap depths limit rr gs R)
     (hxb : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
     (hp : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, x⟩) (hgπ : GoodP w A ⟨Φ, x⟩)
-    (hplan : w.ctx.prog.queryRoom A N ≤ Room.roomCap) (hmax : Usize.max = 2 ^ 64 - 1)
     {Ck : Nat}
     (hcount : ∀ v ts, (∀ o, MayOut w ⟨Φ,l⟩ o ↔ o = .val v) →
       v.asList? = some ts → keyedBill w ts ≤ Ck)
-    (hdr : Ck ≤ D) (hB : heap.cells.val.length + D ≤ ledgerB w A N) :
+    (hdr : Ck ≤ D) (hB : heap.cells.val.length + D + 2 ≤ Usize.max) :
     ∀ lI : Usize, ExprRep ctx.program.exprs.nodes.val lI.val l →
       KeyedPost ctx heap depths limit rr place lI more w gs ⟨Φ, x⟩ ∧
         KeyedErrPost ctx heap limit rr place lI more w ⟨Φ, x⟩ ∧
           KeyedGrow ctx heap limit rr place lI D ∧ KeyedDet ctx heap limit rr place lI w gs R Φ l := by
   intro lI hl
-  obtain ⟨K,paid⟩ := keyedFunds E hxb hgπ hplan hmax hcount hdr hB
+  have localBound : ∀ v ts, (∀ o, MayOut w ⟨Φ,l⟩ o ↔ o = .val v) →
+      v.asList? = some ts → keyedLocal w.ctx.prog (repOf (hideR gs R)) ts ≤ D :=
+    fun v ts pin hv => (keyed_local_le E ts).trans ((hcount v ts pin hv).trans hdr)
+  have K : KeyedScan w gs R Φ l (KeyScanRoom w.ctx.prog heap (repOf (hideR gs R))) := by
+    refine keyedScan_of_rooms E.H (keyed_hx hxb) hgπ E.hA E.hg ?_
+    intro hk v ts pin hv
+    have bound := localBound v ts pin hv
+    have keys := keys_sum_le w.ctx.prog (repOf (hideR gs R)) ts
+    have pool := Nat.le_mul_of_pos_left
+      (ts.map fun t => (elemVals (repOf (hideR gs R)) t).length).sum hk
+    have keyLimit := Nat.mul_le_mul_right ts.length (min_le_left (Room.κ w.ctx.prog) (2 ^ 20))
+    unfold keyedLocal at bound
+    rw [Nat.add_mul] at bound
+    unfold KeyScanRoom
+    rw [elemGrow_sum, elemReads_sum, Nat.mul_comm ts.length, Nat.add_mul]
+    omega
   exact ⟨keyedPost_holds kdRaiseAllR_proof E hxb hp hl K,
     keyedErrPost_of_good kdRaiseAllR_proof E hxb hp hl K hgπ,
-    keyedGrow_holds kdRaiseAllR_proof E hxb hp hl K paid,
+    keyedGrow_holds kdRaiseAllR_proof E hxb hp hl K (fun v ts pin hv =>
+      (keyedListGrow_le_local _ _ ts).trans (localBound v ts pin hv)),
     keyedDet_holds kdRaiseAllR_proof E hxb hp hl K⟩
 
 /-- Charge the unary lookup search and reuse the table's row values. -/
@@ -434,9 +449,13 @@ theorem abstractStepSpecG_of {ctx : eval.context.Ctx} {w : World} {A : Annotatio
     premG_fold E hfin hd hplan hmax St hdr hB
   cases x with
   | unique l =>
-    exact premG_keyed E (Or.inl ⟨rfl, rfl⟩) hp hgπ hplan hmax hSx le_rfl hB
+    exact premG_keyed E (Or.inl ⟨rfl, rfl⟩) hp hgπ hSx le_rfl (by
+      have cap : ledgerB w A N ≤ 2 ^ 55 := room_cells hplan
+      omega)
   | index l =>
-    exact premG_keyed (b := true) E (Or.inr ⟨rfl, rfl⟩) hp hgπ hplan hmax hSx le_rfl hB
+    exact premG_keyed (b := true) E (Or.inr ⟨rfl, rfl⟩) hp hgπ hSx le_rfl (by
+      have cap : ledgerB w A N ≤ 2 ^ 55 := room_cells hplan
+      omega)
   | lookup t ks => exact premG_lookup E hd hp hgπ hplan hmax hSx hB hroom
   | and es => exact premG_junction hplan hmax le_rfl hB
   | or es => exact premG_junction hplan hmax le_rfl hB

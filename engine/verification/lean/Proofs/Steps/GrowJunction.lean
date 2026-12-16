@@ -26,7 +26,7 @@ theorem junction_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       (∀ x ∈ optObjs c Φ (Ir.junction b os'), x ∈ S) →
         Grow ctx.program.exprs.nodes.val S 0 heap heap' := by
   obtain ⟨_, hwe, hwf, _, _, hsm, -⟩ := henv
-  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by unfold S1Room HeapRoom at hroom; omega
+  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by have := hroom.slack; omega
   obtain ⟨P, hP⟩ := s1_pred_of_rep (R := OutcomeRep ctx.program.exprs.nodes.val heap)
     (fun a x y hx hy => Lists.outcomeFun hx hy) (fun x => x.IsBool b)
   have hPall : ∀ o ∈ os.val, eval.outcomes.is_bool heap b o = ok (P o) := by

@@ -50,7 +50,6 @@ variable {nodes : List ir.program.Node} {wid : Bool} {gc : Nat → Nat} {G : Lis
 
 /-- **The loop of `ensure`**, from the invariant. -/
 theorem ensure_loop_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Monotone gc)
-    (h64 : Usize.max = 2 ^ 64 - 1)
     (hC : ComputeSpec nodes W0.ctx w A wid gc G (CompP w A Ask π))
     (hwalk : WalkSpec nodes W0.ctx w wid ensG) (hsite : SiteSpec nodes W0.ctx w)
     (hAskP : ∀ T T' σ, T <+: T' → Ask T σ → Ask T' σ) (hS : AskSteps w A G Ask)
@@ -71,7 +70,7 @@ theorem ensure_loop_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Mono
     (fun x d hx => ?_) m (W, heap, stack) hx
   obtain ⟨W, heap, stack⟩ := x
   dsimp only
-  refine spec_mono (ensure_body_spec hn E hgc h64 hC hwalk hsite hAskP hS hD hM hroom hx) ?_
+  refine spec_mono (ensure_body_spec hn E hgc hC hwalk hsite hAskP hS hD hM hroom hx) ?_
   intro y hy
   cases y <;> exact hy
 
@@ -80,7 +79,6 @@ model (its record exact), with the finished places, decisions and places waiting
 wanted, the records of the finished places kept, and the load, roots met and table `reached`
 within `(ensH gc)^[ensN |D|]` of the start. -/
 theorem ensure_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Monotone gc)
-    (h64 : Usize.max = 2 ^ 64 - 1)
     (hC : ComputeSpec nodes W0.ctx w A wid gc G (CompP w A Ask π))
     (hwalk : WalkSpec nodes W0.ctx w wid ensG) (hsite : SiteSpec nodes W0.ctx w)
     (hAskP : ∀ T T' σ, T <+: T' → Ask T σ → Ask T' σ) (hS : AskSteps w A G Ask)
@@ -167,7 +165,7 @@ theorem ensure_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Monotone 
         exact lt_irrefl _ (outerHigh_mono (by rw [h.waitingLen]) hpre hwait _ _ hw0 hid),
       hrk1, List.nodup_singleton _, fun _ _ h hr => absurd (List.cons.inj h).2.symm hr⟩
   step with ensure_loop_spec (heap1 := heap0) (ps1 := ps1) (T1 := T0) (a0 := unfinCount D W1 ps1)
-    (Q0 := Q0) (id0 := id0) hn E hgc h64 hC hwalk hsite hAskP hS hD hM hroom
+    (Q0 := Q0) (id0 := id0) hn E hgc hC hwalk hsite hAskP hS hD hM hroom
     (W := W1) (heap := heap0) (stack := stk)
     ⟨[id0], ps1, T0, fun _ => 0, 0, hstk', I0, Or.inl rfl, rfl⟩ as
     ⟨y0, y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, y15, y16, y17, y18, y19, y20,

@@ -191,8 +191,7 @@ theorem stepGrow_map : StepRefinesGrow.map := by
               (List.mem_flatMap.mpr ⟨Φ', hΦ', hy⟩))
           exact ⟨hin _ List.mem_cons_self, hin _ (by simp)⟩
         have hlen1 : heap1.cells.val.length + 4 * ts'.length < Usize.max := by
-          have := hroom.1
-          have : 4 * ts'.length ≤ 2 ^ 32 := by omega
+          have := hroom.traversal hvx hx'
           omega
         step with step_map_loop_grow heap1 place.frame place.expr b v n x ts' (.map le be) be Φ
             hprog hlen1 (by unfold nameLimit; omega) hΦ hopE hbe hvx hx' hn' hSe hSf heap1
@@ -200,8 +199,7 @@ theorem stepGrow_map : StepRefinesGrow.map := by
             (grow_refl _ _ _) (by simp [ids]) as ⟨heap2, thunks, hg2, hgr2, hth⟩
         step with one_read_spec p as ⟨v1, hv1⟩
         have hl2 : heap2.cells.val.length + 2 ≤ Usize.max := by
-          have := hroom.1; have := hg2.2.2.1
-          have : 4 * ts'.length ≤ 2 ^ 32 := by omega
+          have := hroom.traversal hvx hx'; have := hg2.2.2.1
           omega
         have hlt2 := hth.length_eq
         simp only [ids, List.length_map, List.length_mapIdx] at hlt2

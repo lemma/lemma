@@ -62,10 +62,10 @@ theorem keyPartSpace {p P} (rep : KeyPartRep p P) : KeyPartSpace p := by
     rename_i a b
     cases a <;> cases b <;> first | trivial | exact measureSpace rep
 
-theorem memberTypeSpace {c : Ctx} {i : Nat} {D : Definition} {l : Nat} {m : MemberDecl} {ty} (repr : c.Representable)
-    (defn : c.prog.definitions[i]? = some D) (member : D.member l = some m)
+theorem memberTypeSpace {P : Program} {i : Nat} {D : Definition} {l : Nat} {m : MemberDecl} {ty} (repr : P.Encodable)
+    (defn : P.definitions[i]? = some D) (member : D.member l = some m)
     (rep : TyRep ty m.ty) : TypeSpace ty := by
-  have counted := (repr.1.2.2.1.2.2.2.1 D (List.mem_of_getElem? defn)).2.2.2.1 m
+  have counted := (repr.2.1.2.2.2.1 D (List.mem_of_getElem? defn)).2.2.2.1 m
     (member_mem_label member).1
   refine ⟨copy_ty_ok _,?_⟩
   generalize m.ty = T at rep counted

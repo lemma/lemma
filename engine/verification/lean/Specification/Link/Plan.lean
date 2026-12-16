@@ -21,6 +21,9 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
+/-- The input relation used by planner components shared with request admission. -/
+abbrev PlanRelation := ir.program.Program → ir.annotations.Annotations → Program → Annotations → Prop
+
 /-- A function that returns a `Bool` decides a proposition. -/
 def Decides (r : Result Bool) (p : Prop) : Prop := ∃ b, r = .ok b ∧ (b = true ↔ p)
 
@@ -68,22 +71,22 @@ of an expression of the program are fewer than `2^32` (`Expr.Counted`), which a 
 that no member reaches does not need to be (a `choose` with `2^63` branches has `2^64 + 1` parts,
 more than a `Vec` of the Rust holds). -/
 
-def Produce.occurrences : Prop :=
+def Produce.occurrences (I : PlanRelation := PlanInputs) : Prop :=
   ∀ rp ra P A (frames : U128) (expr : Usize) (a : plan.AnnRef) (F : Nat) (e : Expr) (x : Ann),
-    PlanInputs rp ra P A → P.HasExpr e → frames.val = Nat.min F planCap →
+    I rp ra P A → P.HasExpr e → frames.val = Nat.min F planCap →
     ExprRep rp.exprs.nodes.val expr.val e → AnnRefRep ra a x →
     ∃ v, plan.occurrences.occurrences rp ra frames expr a = .ok v ∧
       List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ F x e)
 
-def Produce.definitionOccurrences : Prop :=
+def Produce.definitionOccurrences (I : PlanRelation := PlanInputs) : Prop :=
   ∀ rp ra P A (d : Usize) (frames : U128) (F dl : Nat) (D : Definition),
-    PlanInputs rp ra P A → NatRep d dl → P.definitions[dl]? = some D →
+    I rp ra P A → NatRep d dl → P.definitions[dl]? = some D →
     frames.val = Nat.min F planCap →
     ∃ v, plan.occurrences.definition_occurrences rp ra d frames = .ok v ∧
       List.Forall₂ (OccurrenceRep rp ra) v.val (D.occs A dl F)
 
-def Produce.applications : Prop :=
-  ∀ rp ra P A, PlanInputs rp ra P A →
+def Produce.applications (I : PlanRelation := PlanInputs) : Prop :=
+  ∀ rp ra P A, I rp ra P A →
     ∃ v, plan.occurrences.applications rp ra = .ok v ∧
       List.Forall₂ (ApplicationRep rp ra) v.val (P.applications A)
 
@@ -347,10 +350,10 @@ def Decide.totalOk : Prop :=
 /-- The frames of every definition, saturated at the greatest count of the Rust (`2^100`).
 `request_rows` says, of each definition, whether a request makes instances of it
 (`RequestRows`). -/
-def Decide.framesOfAll : Prop :=
+def Decide.framesOfAll (I : PlanRelation := PlanInputs) : Prop :=
   ∀ rp ra P A (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
     (rows : Slice Bool) (n : Usize) (N : Nat),
-    PlanInputs rp ra P A → NatRep n N →
+    I rp ra P A → NatRep n N →
     List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
         List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) occs.val P.definitions.zipIdx →
     List.Forall₂ (fun (b : Bool) (d : Nat) => b = true ↔ P.RequestRows A d) rows.val

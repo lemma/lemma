@@ -215,20 +215,20 @@ theorem dispatch_of {ctx : eval.context.Ctx} {w : World} {A : Annotations} {N : 
       have H := searchHyp E md B.hCr B.hroom (nodeOk_searchG (LL := LL) stepAtAll
         StepRefinesGrow.given_proof stepGrow_project stepGrow_nameBinder E.H E.hann
         (L := L) (ctx := ctx) rfl rfl rfl rfl hp trivial B.hfits B.hx total E.hC E.hWf
-        E.hR E.hδ B.hLim E.hA E.hg good (searchStep_searched hk) B.hcost B.hCost B.hCostN B.hOb)
+        (.of_representable E.hR) E.hδ (.of_wide B.hLim) E.hA E.hg good (searchStep_searched hk) B.hcost B.hCost B.hCostN B.hOb)
       refine .search ⟨n,m,L,b,_,hb,slot,kind,H,uniform_searchCharge _ _ _,.inl rfl,rfl,rfl,
-        rfl,rfl,E.hw,E.hcs,E.hD,doneDom_stepRes rfl,rawLeaves E.hR B.hx (.inl hk),
-        ⟨rawSite E.hR B.hx hp.2,visitDimensions E,?_⟩,?_⟩
+        rfl,rfl,E.hw,E.hcs,E.hD,doneDom_stepRes rfl,rawLeaves (StepInput.of_representable E.hR) B.hx (.inl hk),
+        ⟨rawSite (StepInput.of_representable E.hR) B.hx hp.2,visitDimensions E,?_⟩,?_⟩
       · intro node pos fs h memo reach ext wf small lim entries nd
         cases Option.some.inj (slot.symm.trans pos)
         refine directInput kind slot (Lists.placeMono ext hp) E.hn B.hfits ?_
-        rintro u fb rfl
+        rintro u fb rfl stepRoom
         have pos := slot
         rcases QueryWorld.given_node hp.2 with ⟨v,j,l,f,node,eq,label,-⟩ | ⟨n,node,ne,-⟩
         · cases Option.some.inj (node.symm.trans pos)
-          obtain ⟨ready,side⟩ := node_env E.H E.hann (L := L) (ctx := ctx) rfl rfl rfl E.hC E.hWf
-            E.hR E.hδ B.hLim E.hA E.hg good (searchStep_searched hk) B.hcost
-            fs h memo reach ext wf small lim entries nd
+          obtain ⟨ready,side⟩ := node_env_at E.H E.hann (L := L) (ctx := ctx) rfl rfl rfl E.hC E.hWf
+            (.of_representable E.hR) E.hδ E.hA E.hg good (searchStep_searched hk) B.hcost
+            fs h memo reach ext wf small stepRoom entries nd
           exact ⟨_,_,_,_,_,ready,side.pending l f eq,Lists.frameMono ext hp.1,label⟩
         exact (ne u fb (Option.some.inj (node.symm.trans pos))).elim
       exact (Nat.add_le_add (Nat.add_le_add_left bill _) le_rfl).trans room

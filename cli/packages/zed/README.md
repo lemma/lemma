@@ -55,7 +55,7 @@ Zed clones `[grammars.lemma] repository` into `grammars/lemma/` (gitignored) and
 2. Run `cargo run -p xtask -- zed grammar-rev` to pin `[grammars.lemma] rev` to that commit, then commit `extension.toml`.
 3. Merge the pull request into `main` with a **merge commit**, not squash or rebase. Both of those rewrite the branch's SHAs, so the pinned `rev` would not be part of `main` or the release tag: `cargo verify` fails on `main` and the registry builds from a commit outside the release history.
 
-`cargo precommit` (via `cargo run -p xtask -- zed check`) regenerates the parser and compares it with the committed `src/`. It also runs the corpus tests and parses every fixture `.lemma` file. Finally it formats, lints, tests, and builds the extension crate. `cargo verify` fails when `rev` does not contain the grammar or the grammar changed after `rev`. `engine/packages/bindings/lsp/src/zed_drift.rs` keeps `highlights.scm` and `semantic_token_rules.json` in sync with the lexer keywords, constraint commands, and LSP token legend.
+`cargo precommit` (via `cargo run -p xtask -- zed check`) regenerates the parser and compares it with the committed `src/`. It also runs the corpus tests and parses every fixture `.lemma` file. Finally it formats, lints, tests, and builds the extension crate. `cargo verify` fails when `rev` does not contain the grammar or the grammar changed after `rev`. `cli/src/lsp/zed_drift.rs` keeps `highlights.scm` and `semantic_token_rules.json` in sync with the lexer keywords, constraint commands, and LSP token legend.
 
 ## Publishing
 

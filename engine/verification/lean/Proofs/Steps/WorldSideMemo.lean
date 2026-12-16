@@ -259,7 +259,7 @@ def SearchStep (m : Mode) (π : Place) : Prop :=
 /-- **`StepSide` of a memo of witnesses** at a good place that `search` steps (`SearchStep`), in a
 world of a plan: every field but `cost`, which is the premise `hcost` (`SideCost`). The memo is one
 of witnesses of the exact records `R` of good places `rs` that it is at. -/
-theorem stepSide_witnesses (H : Hyp w A L) (hR : w.ctx.Representable)
+theorem stepSide_witnesses (H : Hyp w A L) (hR : Lemma.Link.StepInput w.ctx)
     {R : Place → ARec} {m : Mode} {rs : List Place} {M : Memo}
     (hW : WitMemo w.ctx R m rs M) (hdom : ∀ ρ x, M ρ = some x → ρ ∈ rs)
     (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, GoodP w A ρ)
@@ -286,6 +286,7 @@ theorem stepSide_witnesses (H : Hyp w A L) (hR : w.ctx.Representable)
       product := ?_
       sort := ?_
       keyedTable := ?_
+      keyedRaw := fun le hx => False.elim (hx.elim (hst.1 le).1 (hst.1 le).2)
       keyedRangeLast := ?_
       lookupDistinct := ?_
       lookupRangeLast := ?_
@@ -350,9 +351,9 @@ of the first two lines: the context and the heap, and the Rust memo `memo` stand
 theorem witnesses_stepReady (H : Hyp w A L) (hann : w.ctx.ann = A)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {memo : eval.outcome.Memo} {ws : List Entry}
     (hC : Lemma.Link.CtxRep ctx heap w.ctx) (hWf : Lemma.Link.WfCtx ctx heap)
-    (hR : w.ctx.Representable) (hδ : w.ctx.δ = Lemma.Proofs.δRust)
+    (hR : Lemma.Link.StepInput w.ctx) (hδ : w.ctx.δ = Lemma.Proofs.δRust)
     (hE : Lemma.Link.MemoEntriesRep ctx.program.exprs.nodes.val heap memo ws)
-    (hroom : Lemma.Link.HeapRoom heap) (hsmall : Lemma.Link.CellsSmall heap)
+    (hroom : Lemma.Link.HeapStepRoom heap) (hsmall : Lemma.Link.CellsSmall heap)
     (hnd : (ws.map (·.place)).Nodup)
     {R : Place → ARec} {m : Mode} {rs : List Place}
     (hW : WitMemo w.ctx R m rs (Memo.ofEntries ws))
@@ -371,9 +372,9 @@ with a cursor of `CursorFrom` gives what it gives with the cursor `0`. -/
 theorem witnesses_cursor (hSC : Lemma.Link.StepCursor) (H : Hyp w A L) (hann : w.ctx.ann = A)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {memo : eval.outcome.Memo} {ws : List Entry}
     (hC : Lemma.Link.CtxRep ctx heap w.ctx) (hWf : Lemma.Link.WfCtx ctx heap)
-    (hR : w.ctx.Representable) (hδ : w.ctx.δ = Lemma.Proofs.δRust)
+    (hR : Lemma.Link.StepInput w.ctx) (hδ : w.ctx.δ = Lemma.Proofs.δRust)
     (hE : Lemma.Link.MemoEntriesRep ctx.program.exprs.nodes.val heap memo ws)
-    (hroom : Lemma.Link.HeapRoom heap) (hsmall : Lemma.Link.CellsSmall heap)
+    (hroom : Lemma.Link.HeapStepRoom heap) (hsmall : Lemma.Link.CellsSmall heap)
     (hnd : (ws.map (·.place)).Nodup)
     {R : Place → ARec} {m : Mode} {rs : List Place}
     (hW : WitMemo w.ctx R m rs (Memo.ofEntries ws))

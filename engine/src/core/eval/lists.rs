@@ -241,8 +241,8 @@ fn count_of(q: &Rational) -> Count {
     } else {
         match rationals::small_integer(q) {
             Some(n) => {
-                if n < 18446744073709551616 {
-                    Count::Some(n as u64 as usize)
+                if n <= usize::MAX as i128 {
+                    Count::Some(n as usize)
                 } else {
                     Count::More
                 }
@@ -553,5 +553,19 @@ mod tests {
         let expected = heap.intern(Draft::List(&[a, b, ti, tj]));
         assert!(matches!(out, Some(Outcome::Val(v)) if v == expected));
         assert!(append_out(&mut heap, &[first, one]).is_none());
+    }
+
+    #[test]
+    fn top_counts_beyond_the_index_range_keep_the_whole_list() {
+        let overflow = naturals::power_of_two(usize::BITS as usize);
+        let max = naturals::subtract(&overflow, &naturals::small(1));
+        assert!(matches!(
+            super::count_of(&rationals::whole(false, max)),
+            super::Count::Some(usize::MAX)
+        ));
+        assert!(matches!(
+            super::count_of(&rationals::whole(false, overflow)),
+            super::Count::More
+        ));
     }
 }

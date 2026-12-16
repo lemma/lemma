@@ -396,8 +396,8 @@ theorem lookupMapPrem_of {w : World} {A : Annotations} {LL : Limits} {ctx : eval
       reads := hCr
       room := hroom
       node := nodeOk_search (LL := LL) stepAtAll E.H E.hann (L := L) (ctx := ctx) rfl rfl rfl rfl
-        hp trivial (fun q h => by cases h) (Or.inl (lookup_hasExpr hgπ)) hTot E.hC E.hWf E.hR E.hδ
-        hLim E.hA E.hg hgπ hst (fun _ _ => lookup_sideCost hks) hCost hCostN }
+        hp trivial (fun q h => by cases h) (Or.inl (lookup_hasExpr hgπ)) hTot E.hC E.hWf (.of_representable E.hR) E.hδ
+        (.of_wide hLim) E.hA E.hg hgπ hst (fun _ _ => lookup_sideCost hks) hCost hCostN }
   exact ⟨HL, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, E.H, hRF, E.hg, hgπ,
     by have := hR.more; omega, uniform_searchBudget (Nat.mul_le_mul_right _ hTB), le_refl _⟩
 
@@ -426,7 +426,8 @@ theorem lookupRead_of_good {w : World} {A : Annotations} {LL : Limits} {ctx : ev
       (∀ q, r.1 = .Err q → ¬ LookupDone gv R Φ t ks) ∧
       (∀ res, r.1 = .Ok res → LookupDone gv R Φ t ks) ⦄ :=
   lookupRead_of_room (lookupEnv ctx heap w R gv Φ t ks) _ E.hn E.hw E.hcs E.hD E.hrr E.hA E.hsz
-    hp.1 hp.2 E.hlimit E.hW E.hg (lookupTab_of E.H hgπ E.hg) (by have := hR.cells; omega) hroomQ
+    hp.1 hp.2 E.hlimit E.hW E.hg (lookupTab_of E.H hgπ E.hg)
+    (hroomQ.trans (by rw [usize_max_eq (by have := hR.cells; omega)]; decide))
     hcount hcells (lookupMapPrem_of E hp hgπ hR)
 
 /-- **`LookupPost`** (premise of `astep_lookup_spec`) at a good `lookup` place

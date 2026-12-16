@@ -426,8 +426,10 @@ theorem request_reads_L {L : Limits} {Dr : Place → Nat} (hf : UnivFits P A N U
   unfold eval.query.world.World.request_reads
   step with with_call (shape_of_member_spec hrep hδ hset hca hH hw hreq hfr hD hm hT hRV hcost) as ⟨b,shape, hb⟩
   have checked := Machine.GlobalBytes.shapeMember
-    ⟨w.ctx,hca.prog,hrep.1,hset.planned.haccepted.htyped.2.1⟩ hw
-    (memberTypeSpace hrep hD hm hT) hRV hcost shape
+    ⟨w.ctx,hca.prog,hrep.1.2,
+      .of_small (Nat.le_of_not_gt fun lt => hset.planned.hsmall (Or.inr (Or.inl lt))),
+      hset.planned.haccepted.htyped.2.1⟩ hw
+    (memberTypeSpace hrep.1.2 hD hm hT) hRV hcost shape
   cases b with
   | false =>
     have hns : ¬ Shape w.ctx Φ.instance.definition l.val m.ty RV := fun h => by
@@ -1099,7 +1101,7 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
       | some pair =>
         obtain ⟨u,ty⟩ := pair
         obtain ⟨_,_,D1,m1,defn,member,rep⟩ := post
-        exact ⟨u,ty,call,memberTypeSpace hrep defn member rep⟩
+        exact ⟨u,ty,call,memberTypeSpace hrep.1.2 defn member rep⟩
     have cap1 := (givenCounts hf hl1 hg1.2.1 plan).1
     have cap2 := (givenCounts hf hl2 hS2.wf plan).1
     have cap3 := (givenCounts hf hl3 hg3.2.1 plan).1
@@ -1109,7 +1111,7 @@ theorem given_rules_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) {A
       hlt (by omega) supplyCall cap3
     refine .inr ⟨l,j,i,hNn,frameCall,.inr ⟨argCall,d,mr,b1,heap1,heap2,el1,glob,heap3,path,key,
       heap4,sup,heap5,el2,r,defCall,memberCall,probeCall,probe mr memberCall,
-      memberTypeSpace hrep hD hm hTy,fun _ => free,cap1,?_,opened,
+      memberTypeSpace hrep.1.2 hD hm hTy,fun _ => free,cap1,?_,opened,
       pathCall,Machine.GlobalBytes.pathStore hpush cap4,lookup,rowsCall,rowsCopy hSt4 cap4 h64 hst4.2.1 (ledgerBytes hf hl5 hgr5.2.1 hcs5 plan) rowsCall,hfam5,
       ⟨nodes,heap5,_,hel5,cap5⟩,readsCall,readTrace plan,by cases r <;> rfl⟩⟩
     split at produced

@@ -19,6 +19,6 @@ theorem dim_wide_spec (rp : ir.program.Program) (P : Program) (hrep : ProgramRep
     plan.measures.dim_wide rp m ⦃ w =>
       WDimOk P.measures.length (2 ^ (63 * P.measures.length)) w.val ∧
         ∀ m', wval w.val m' = P.dim m.val m' ⦄ :=
-  dim_wide_proof hrep hp hn hC m
+  dim_wide_proof hrep (.of_wide hp hn) hn hC m
 
 end Lemma.Link.Meas

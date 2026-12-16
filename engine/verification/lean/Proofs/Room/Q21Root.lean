@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q20Seg
 
 /-! `plan::room` (`query_room`), `walk_root`: the occurrences of a root (`occO`, `Room.occWF`)
@@ -12,20 +13,20 @@ namespace Lemma.Link.RoomQ
 
 open Room
 
-variable (P : Program) (A : Annotations) (N : Nat) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat)
+variable (P : Program) [policy : ReadPolicy P] (A : Annotations) (N : Nat) (n : Nat) (M : Nat → Nat → Nat) (e1 mm : Nat)
 
 theorem walk_root_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {reg : Bool}
-    (hin : PlanInputs rp ra P A) (w : plan.room.Walk) (hw : WalkRep ra P A N reg M e1 mm w)
+    (hin : BudgetInputs rp ra P A) (w : plan.room.Walk) (hw : WalkRep ra P A N reg M e1 mm w)
     (hwp : w.program = rp) (d : Usize) (E0 : Env)
     (henv : EnvRep rp ra P N ⟨rp, ra, w.rows, d, w.low, w.row, w.arg⟩ E0) (hE0 : E0.ops = [])
     (root : plan.occurrences.Occurrence) (o : Occ) (hk : KRep rp ra root o) (hhas : P.HasExpr o.e)
     (hW : o.W = E0) (hC : o.C = E0) (habs : o.abs = []) (hprod : o.prod = false)
-    (out : plan.room.Folds) (X : FoldsN) (hX : FoldsRep out n X) :
+    (out : plan.room.Folds) (X : FoldsN) (hX : FoldsRep P out n X) :
     plan.room.walk_root w d root out ⦃ r =>
-      FoldsRep r n (stepL P A N reg n M e1 mm X (occO P A N reg o)) ∧
+      FoldsRep P r n (stepL P A N reg n M e1 mm X (occO P A N reg o)) ∧
       r.root.val = cl (o.rrOne P A N + (cnt P A N o.W o.e o.a).fa) ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
-  have hm64 := pl2_usize_max_64 hrep.1
+  have hrep : Walkable P := hin.2.2.2.2.1
+  have hword : 4294967295 ≤ Usize.max := by scalar_tac
   subst hwp
   have hann := hw.ann
   subst hann
@@ -53,8 +54,8 @@ theorem walk_root_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
   have hF : FreshI w.program w.annotations P A N w.reg n E0 [] o X s [] V0 := by
     refine ⟨by simp [s, hstack, V0], by simp [s, hstack], by simp [s, hstack], by simp [s], hk,
       hhas, hlen, rfl, rfl, by rw [hprod], by simp [s, V0], by simp [s], ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-      by simp [s], by simp [s], by simp [s], by simp [s], ?_, by simp [s], by simp, by simp, hX,
-      by simp [s]⟩
+      by simp [s], by simp [s], by simp [s], by simp [s], ?_, by simp [s, pathSlots], by simp, by simp, hX,
+      by simp [s], ?_⟩
     · simp only [s, V0, hkids]; rw [hlen, hfirst.length_eq]; simp
     · simp only [s, V0, hkids]; simpa using hfirst
     · rw [hW]
@@ -62,7 +63,9 @@ theorem walk_root_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
     · simp only [s]; rw [hW, hE0]; exact List.Forall₂.nil
     · simp only [s]; rw [hC, hE0]; exact List.Forall₂.nil
     · simp only [s]; rw [habs]; exact List.Forall₂.nil
-    · simp only [s, hkids]; rw [hfirst.length_eq]; omega
+    · simp only [s, hkids]; rw [hfirst.length_eq]
+      simpa [pathSlots] using kidOccs_len_parts P A N w.reg o
+    · exact (hrep.1).imp_right fun hn => hn.scopes o.e hhas
   apply seg_all w.program w.annotations P A N w.reg n M e1 mm E0 hin w hw d henv o [] X s [] V0 _ hF
   intro t hP
   have ht0 : t.top.val = 0 := by have := hP.top; simp [s] at this; omega

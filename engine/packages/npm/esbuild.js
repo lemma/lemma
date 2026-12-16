@@ -12,7 +12,7 @@ export function lemmaEngineEsbuildPlugin() {
   return {
     name: "lemma-engine",
     setup(build) {
-      build.onResolve({ filter: /^@benrogmans\/lemma-engine$/ }, () => {
+      build.onResolve({ filter: /^@lemmabase\/lemma-engine$/ }, () => {
         const iifePath = require.resolve("@lemmabase/lemma-engine/iife");
         return { path: iifePath };
       });

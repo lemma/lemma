@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q13Kids
 
 /-! `plan::room` (`query_room`), `kids_of`: the children of an occurrence (`Expr.children`, with the
@@ -146,12 +147,12 @@ def KRep (rp : ir.program.Program) (ra : ir.annotations.Annotations)
   ExprRep rp.exprs.nodes.val k.expr.val c.e ∧ AnnRefRep ra k.ann c.a ∧ k.frames.val = cl c.F
 
 theorem kids_of_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    (hin : PlanInputs rp ra P A) (k : plan.occurrences.Occurrence) (o : Occ) (hk : KRep rp ra k o)
+    (hin : BudgetInputs rp ra P A) (k : plan.occurrences.Occurrence) (o : Occ) (hk : KRep rp ra k o)
     (hpl : o.e.parts.length ≤ Usize.max) :
     plan.room.kids_of rp ra k reg ⦃ v => List.Forall₂ (KRep rp ra) v.val (kidOccs P A N reg o) ⦄ := by
   obtain ⟨hE, hX, hF⟩ := hk
   have hwa : WfAnnotations ra := hin.2.2.2.1
-  obtain ⟨v0, hv0, hrel⟩ := children_spec hin k o.e o.a hE hX hpl o.F hF
+  obtain ⟨v0, hv0, hrel⟩ := children_of_annotations (rp := rp) hin.2.2.2.1 k o.e o.a hE hX hpl o.F hF
   obtain ⟨n, hn⟩ := occ_exprrep_node hE
   unfold plan.room.kids_of
   rw [hv0]

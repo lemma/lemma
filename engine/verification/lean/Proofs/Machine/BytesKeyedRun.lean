@@ -133,7 +133,7 @@ theorem keyedRun {w A LL ctx h dt limit rr gs R p Φ x l b lI D out}
       (readRepsRep_hide E.hrr) E.hW
       (fun q mem => by rw [hideR_of_mem mem]; exact E.hA q mem) E.hg (hide_nodup E.hw E.hrr)
       (fun _ absent => hideR_hid absent) (fun q mem => by rw [hideR_of_mem mem]; exact E.hsz q mem)
-      kind pin list valRep hp.1 hrho keys prem.2.1 ranges word localCells reads pool small
+      kind pin list valRep hp.1 hrho keys prem.2.1 ranges (.of_wide word localCells reads pool small) small
       (by
         obtain ⟨z,eq,valid⟩ := spec_imp_exists (gathered_new_spec ctx.program.exprs.nodes.val h)
         cases Result.ok_injective (eq.symm.trans made)

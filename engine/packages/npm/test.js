@@ -3,6 +3,7 @@
  * Node: initSync + Engine. Browser: init + Engine.
  */
 
+import { deepStrictEqual, throws } from 'node:assert/strict';
 import { readFileSync, existsSync } from 'fs';
 import { join, dirname, resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -19,10 +20,8 @@ function ruleNumber(rr) {
   return Number(rr.number);
 }
 
-function ruleMeasureUnit(rr, unit) {
-  if (!rr || !rr.measure || typeof rr.measure !== 'object') return null;
-  const v = rr.measure[unit];
-  return v != null ? Number(v) : null;
+function rational(numerator, denominator = '1') {
+  return { negative: false, numerator, denominator };
 }
 
 function runEx(engine, spec, rules, data, effective, explain = false) {
@@ -45,6 +44,10 @@ const ERROR_KINDS = new Set([
   'registry',
   'request',
   'resource_limit',
+  'admission',
+  'missing_repository',
+  'duplicate_spec',
+  'cycle',
 ]);
 
 function assertEngineError(e) {
@@ -75,12 +78,10 @@ function assertResponseShape(resp, specName) {
   assert(!Object.prototype.hasOwnProperty.call(resp, 'data'), 'top-level data must be absent');
   for (const [ruleName, rule] of Object.entries(resp.results)) {
     assert(rule && typeof rule === 'object' && !Array.isArray(rule), `results.${ruleName} must be object`);
-    if (Object.prototype.hasOwnProperty.call(rule, 'missing_data')) {
-      assert(
-        Array.isArray(rule.missing_data) && rule.missing_data.every((k) => typeof k === 'string'),
-        `results.${ruleName}.missing_data must be string[]`
-      );
-    }
+    assert(
+      Array.isArray(rule.missing_data) && rule.missing_data.every((k) => typeof k === 'string'),
+      `results.${ruleName}.missing_data must be string[]`
+    );
   }
 }
 
@@ -104,16 +105,6 @@ function flattenListGroups(groups) {
     }
   }
   return out;
-}
-
-function lemmaSpecSourcePathIncludes(lemmaSpec, needle) {
-  const st =
-    lemmaSpec && typeof lemmaSpec === 'object' && lemmaSpec.source_type != null
-      ? lemmaSpec.source_type
-      : null;
-  if (st == null) return false;
-  const s = JSON.stringify(st);
-  return typeof s === 'string' && s.includes(needle);
 }
 
 function specNames(listGroups) {
@@ -163,16 +154,23 @@ export async function test() {
   }
   console.log('  ok  package graph (imports + npm files)\n');
 
+  await import('./test-lsp.js');
   const { initSync, Engine } = await import(join(DIST_PATH, 'lemma.js'));
   initSync({ module: readFileSync(join(DIST_PATH, 'lemma_bg.wasm')) });
   console.log('  ok  initSync + Engine\n');
 
   const engine = new Engine();
   let passed = 0;
+  let failed = 0;
 
   const run = async (title, fn) => {
-    await case_(title, fn);
-    passed++;
+    try {
+      await case_(title, fn);
+      passed++;
+    } catch (error) {
+      console.error(error);
+      failed++;
+    }
   };
 
     await run('Engine.version is semver of loaded WASM', () => {
@@ -182,55 +180,50 @@ export async function test() {
       assert(other.version === engine.version, 'version stable across Engine instances');
     });
 
-    await run('Engine.withLimits applies named overrides', () => {
-      const limited = Engine.withLimits({ max_sources: 7 });
-      assert(limited.limits().max_sources === 7, 'max_sources override');
-      let threw = false;
-      try {
-        Engine.withLimits({ not_a_limit: 1 });
-      } catch {
-        threw = true;
-      }
-      assert(threw, 'unknown limits key must throw');
-    });
-
-    await run('Engine.withLimits rejects non-integer and unsafe integers', () => {
-      let threwFrac = false;
-      try {
-        Engine.withLimits({ max_sources: 1.5 });
-      } catch {
-        threwFrac = true;
-      }
-      assert(threwFrac, 'fractional max_sources must throw');
-      let threwUnsafe = false;
-      try {
-        Engine.withLimits({ max_sources: 2 ** 53 });
-      } catch {
-        threwUnsafe = true;
-      }
-      assert(threwUnsafe, 'max_sources at 2**53 must throw (above MAX_SAFE_INTEGER)');
-      let threwAbove = false;
-      try {
-        Engine.withLimits({ max_sources: 2 ** 54 });
-      } catch {
-        threwAbove = true;
-      }
-      assert(threwAbove, 'max_sources beyond f64 safe integer range must throw');
-    });
-
-    await run('embedded lemma in list + source', () => {
+    await run('spec names admit 128 characters and reject 129 with a located limit', () => {
       const fresh = new Engine();
-      const groups = fresh.specs();
-      assert(
-        groups.some((g) => g.repository === 'lemma'),
-        `expected lemma in list: ${JSON.stringify(groups.map((g) => g.repository))}`
-      );
-      const repo = fresh.source('lemma', null, null);
-      assert(repo.includes('spec units'), 'source text must include spec units');
-      assert(
-        repo.includes('trait duration'),
-        'source text must include duration typedef'
-      );
+      const name = 'a'.repeat(128);
+      const source = (spec) => `spec ${spec}\nrule rate: 3`;
+      fresh.load(source(name));
+      throws(() => fresh.load({ 'rate.lemma': source(name + 'b') }), (errors) => {
+        assert(Array.isArray(errors) && errors.length === 1);
+        const [error] = errors;
+        assertEngineError(error);
+        assert(error.kind === 'resource_limit');
+        assert(error.limit_name === 'max_spec_name_length');
+        assert(error.limit_value === '128 characters');
+        assert(error.actual_value === '129 characters');
+        deepStrictEqual(error.source, { attribute: 'rate.lemma', line: 1, column: 6, start: 5, length: 129 });
+        return true;
+      });
+      assert(fresh.evaluate({ spec: name }).results.rate.number === '3');
+    });
+
+    await run('text literals admit 1024 characters and reject 1025 at the literal', () => {
+      const fresh = new Engine();
+      const text = 'a'.repeat(1024);
+      const source = (value) => `spec label\nrule title: "${value}"`;
+      fresh.load(source(text));
+      assert(fresh.evaluate({ spec: 'label' }).results.title.text === text);
+      throws(() => fresh.load({ 'label.lemma': source(text + 'b') }), (errors) => {
+        assert(Array.isArray(errors) && errors.length === 1);
+        const [error] = errors;
+        assertEngineError(error);
+        assert(error.kind === 'parsing');
+        assert(error.message === 'label.lemma:2:13: Text literal exceeds maximum length of 1024 characters (found 1025)');
+        deepStrictEqual(error.source, { attribute: 'label.lemma', line: 2, column: 13, start: 23, length: 1027 });
+        return true;
+      });
+    });
+
+    await run('embedded lemma std in list and source', () => {
+      const fresh = new Engine();
+      const group = fresh.specs().find((g) => g.repository === 'lemma');
+      deepStrictEqual(group.specs, [{ name: 'std' }]);
+      const std = fresh.source('lemma', 'std', null);
+      assert(fresh.source('lemma', null, null) === `repo lemma\n\n${std}`);
+      assert(std.startsWith('global spec std\n'));
+      assert(/^data duration: measure\n(  -> unit \w+: [\d.]+\n)+  -> trait duration$/m.test(std));
     });
 
     await run('load inline volatile source', () => {
@@ -277,9 +270,8 @@ rule discount_total: discounts -> sum`);
       const shown = fresh.show(null, 'order', null);
       const lines = shown.properties.lines;
       assert(lines.type === 'array', 'lines is a JSON array');
-      assert(lines['x-lemma-type'].kind === 'list', 'lines type kind');
-      assert(lines['x-lemma-type'].element.kind === 'spec', 'lines element');
-      assert(lines['x-lemma-type'].key === 'numbered', 'numbered key');
+      deepStrictEqual(lines['x-lemma-type'], { kind: 'list', element: { kind: 'instance' } });
+      deepStrictEqual(items.map(item => item.row.instance), ['lines.1', 'lines.2']);
       const lineRow = shown.$defs[lines.items.$ref.replace('#/$defs/', '')];
       assert(lineRow && lineRow.type === 'object', `line row schema: ${JSON.stringify(shown.$defs)}`);
       const discounts = shown.properties.discounts;
@@ -370,7 +362,7 @@ rule r: 1
       rule double: x * 2` });
       const r = runEx(engine, 'test', null, {}, null);
       assertResponseShape(r, 'test');
-      assert(Object.keys(r.results).includes('double'), `keys: ${Object.keys(r.results)}`);
+      deepStrictEqual(Object.keys(r.results), ['double']);
       assert(!r.results.double.vetoed, 'double not vetoed');
       assert(ruleNumber(r.results.double) === 20, 'double=20');
     });
@@ -385,29 +377,35 @@ rule r: 1
       assert(!('source_type' in testRow), 'spec must not carry source_type');
       const show = engine.show(null, 'test', null);
       assert(show.title === 'test');
-      assert(typeof show['x-lemma-start-line'] === 'number' && show['x-lemma-start-line'] >= 1);
-      assert(Object.keys(show.properties).includes('x'));
+      assert(show['x-lemma-effective-from'] === null && show['x-lemma-effective-to'] === null);
+      assert(engine.source(null, 'test', null) === 'spec test\n\ndata x: 10\n\nrule double:\n  x * 2\n');
+      deepStrictEqual(Object.keys(show.properties), ['x']);
     });
 
     await run('show is a JSON Schema with ShowProperty + ShowRule', () => {
       const show = engine.show(null, 'test', null);
       assert(show.$schema === 'https://json-schema.org/draft/2020-12/schema', 'draft 2020-12');
       assert(show.title === 'test');
-      assert(show.type === 'object' && show.additionalProperties === true, 'open object');
+      assert(show.type === 'object' && show.additionalProperties === false, 'closed input object');
       assert(show.properties && typeof show.properties === 'object');
       assert(show['x-lemma-rules'] && typeof show['x-lemma-rules'] === 'object');
-      assert(Object.keys(show.properties).includes('x'));
-      assert(Object.keys(show['x-lemma-rules']).includes('double'));
+      deepStrictEqual(Object.keys(show.properties), ['x']);
+      deepStrictEqual(Object.keys(show['x-lemma-rules']), ['double']);
       const x = show.properties.x;
       assert(x && typeof x === 'object' && !Array.isArray(x), 'ShowProperty is a named object');
-      assert(typeof x.type === 'string', 'ShowProperty carries a JSON Schema type');
+      assert(x.type === 'string' && x.default === '10');
       assert(Array.isArray(x['x-lemma-path']) && x['x-lemma-path'].length === 0, 'local x-lemma-path is []');
-      assert(x['x-lemma-type'] && typeof x['x-lemma-type'].kind === 'string', 'x-lemma-type carries `kind` discriminator');
+      deepStrictEqual(x['x-lemma-type'], { kind: 'number' });
       const doubleRule = show['x-lemma-rules'].double;
-      assert(doubleRule.type && typeof doubleRule.type.kind === 'string', 'ShowRule nests type');
-      assert(Array.isArray(doubleRule.path) && doubleRule.path.length === 0, 'local ShowRule.path is []');
-      assert(Array.isArray(doubleRule.branches) && doubleRule.branches.length >= 1);
-      assert(Array.isArray(doubleRule.depends_on_rules));
+      deepStrictEqual(doubleRule.type, { kind: 'number' });
+      deepStrictEqual(doubleRule.path, []);
+      deepStrictEqual(doubleRule.depends_on_rules, []);
+      deepStrictEqual(doubleRule.branches, [{
+        result: {
+          type: 'arithmetic', first: { type: 'data', name: 'x' },
+          steps: [{ op: 'multiply', operand: { type: 'literal', result: '2', number: '2' } }],
+        },
+      }]);
     });
 
     await run('show lists parent rules per row field', () => {
@@ -422,9 +420,15 @@ rule total: lines -> sum qty` });
       const show = engine.show(null, 'order', null);
       const rowNames = Object.keys(show.$defs);
       assert(rowNames.length === 1, `$defs: ${rowNames}`);
-      const consumers = show['x-lemma-row-field-needed-by-rules'][rowNames[0]];
-      assert(JSON.stringify(consumers) === JSON.stringify({ qty: ['total'] }), `consumers: ${JSON.stringify(consumers)}`);
-      assert(show.$defs[rowNames[0]].properties.qty['x-lemma-needed-by-rules'].length === 0, 'row schema stays empty');
+      deepStrictEqual(show['x-lemma-rules'].total.branches, [{
+        result: {
+          type: 'list_command', command: 'sum', list: { type: 'data', name: 'lines' },
+          args: [{ type: 'row_field', field: 'qty' }],
+        },
+      }]);
+      const fields = show.$defs[rowNames[0]].properties;
+      deepStrictEqual(fields.qty['x-lemma-needed-by-rules'], []);
+      deepStrictEqual(fields.label['x-lemma-needed-by-rules'], []);
     });
 
     await run('show rule result units for measure and ratio', () => {
@@ -438,18 +442,20 @@ rule total: money
 rule rate_out: rate` });
       const show = engine.show(null, 'units_contract', null);
       const rules = show['x-lemma-rules'];
-      assert(Array.isArray(rules.total.type.units) && rules.total.type.units.length >= 1);
-      assert(rules.total.type.units[0].factor, 'measure rule units expose factor');
-      assert(Array.isArray(rules.rate_out.type.units) && rules.rate_out.type.units.length >= 1);
-      assert(rules.rate_out.type.units[0].value, 'ratio rule units expose value');
-      assert(
-        new RegExp(show.properties.rate.pattern).test('500 basis_points'),
-        `rate pattern: ${show.properties.rate.pattern}`,
-      );
-      assert(
-        show.properties.rate.examples[0] === '500 basis_points',
-        `rate examples: ${JSON.stringify(show.properties.rate.examples)}`,
-      );
+      const decomposition = { 'units_contract.money': 1 };
+      deepStrictEqual(rules.total.type, {
+        kind: 'measure', decomposition,
+        units: [{ name: 'eur', decomposition }, { name: 'usd', decomposition }],
+      });
+      deepStrictEqual(rules.rate_out.type, { kind: 'ratio' });
+      deepStrictEqual(show.properties.rate.examples, ['500 basis_points']);
+      const amount = new RegExp(show.properties.money.pattern);
+      assert(amount.test('1 usd') && amount.test('0.91 eur') && !amount.test('1 yen'));
+      const { results } = engine.evaluate({
+        spec: 'units_contract', data: { money: '1 usd', rate: show.properties.rate.examples[0] },
+      });
+      deepStrictEqual(results.total.measure, { eur: rational('91', '100'), usd: rational('1') });
+      deepStrictEqual(results.rate_out.value, { type: 'ratio', value: rational('1', '20') });
     });
 
     await run('evaluate rule filter', () => {
@@ -465,23 +471,20 @@ rule doubled: n * 2`,
       });
       const incomplete = runEx(engine, 'missing_contract', null, {}, null);
       assertResponseShape(incomplete, 'missing_contract');
-      assert(
-        Array.isArray(incomplete.results.doubled.missing_data) &&
-          incomplete.results.doubled.missing_data.includes('n'),
-        `missing_data want n, got ${JSON.stringify(incomplete.results.doubled.missing_data)}`
-      );
+      deepStrictEqual(incomplete.results.doubled.missing_data, ['n']);
+      deepStrictEqual(incomplete.results.doubled.violations, [
+        { path: 'n', positions: [], requirement: 'Present', message: null },
+      ]);
       const complete = runEx(engine, 'missing_contract', null, { n: 3n }, null);
       assertResponseShape(complete, 'missing_contract');
       assert(ruleNumber(complete.results.doubled) === 6, 'doubled=6');
-      assert(
-        !Object.prototype.hasOwnProperty.call(complete.results.doubled, 'missing_data'),
-        'complete rule omits empty missing_data'
-      );
+      deepStrictEqual(complete.results.doubled.missing_data, []);
+      deepStrictEqual(complete.results.doubled.violations, []);
     });
 
     await run('format()', () => {
       const out = engine.format('spec fmt\ndata a: 1\nrule r: a', null);
-      assert(typeof out === 'string' && out.includes('spec fmt'));
+      assert(out === 'spec fmt\n\ndata a: 1\n\nrule r:\n  a\n');
     });
 
     await run('data overrides', () => {
@@ -520,7 +523,7 @@ rule doubled: n * 2`,
       assert(err.kind === 'request', `want request kind, got: ${JSON.stringify(err)}`);
       assert(err.related_data === 'n', `want related_data n, got: ${JSON.stringify(err)}`);
       assert(
-        err.message.includes('pass as string: "3"'),
+        err.message === 'pass as string: "3"',
         `want number rejection, got: ${err.message}`
       );
     });
@@ -599,22 +602,30 @@ rule doubled: n * 2`,
         'menu.lemma': 'spec menu_item\ndata drink: text\ndata size: number\n\nspec cafe\nuses menu_item\ndata menu: menu_item list\n  -> with drink: "espresso", size: 1\n  -> with drink: "latte"\nrule drinks: menu -> count',
       });
       const menu = engine.show(null, 'cafe', null).properties.menu;
-      assert(
-        JSON.stringify(menu.default) === '[{"drink":"espresso","size":"1"},{"drink":"latte"}]',
-        `menu default: ${JSON.stringify(menu.default)}`,
-      );
-      const value = menu['x-lemma-value'];
-      assert(value && value.result === undefined && value.list.length === 2, `menu value: ${JSON.stringify(value)}`);
-      assert(value.list.every((row) => row.result === undefined), `rows have no result: ${JSON.stringify(value.list)}`);
-      assert(
-        JSON.stringify(Object.keys(value.list[0].fields)) === '["drink","size"]',
-        `row fields: ${JSON.stringify(value.list[0].fields)}`,
-      );
-      assert(value.list[0].fields.drink.text === 'espresso', `drink: ${JSON.stringify(value.list[0].fields)}`);
-      assert(
-        JSON.stringify(Object.keys(value.list[1].fields)) === '["drink"]',
-        `second row sets drink only: ${JSON.stringify(value.list[1].fields)}`,
-      );
+      deepStrictEqual(menu.default, [{ drink: 'espresso', size: '1' }, { drink: 'latte' }]);
+      assert(!('x-lemma-value' in menu));
+      assert(engine.evaluate({ spec: 'cafe' }).results.drinks.number === '2');
+    });
+
+    await run('show preserves row references alongside literal fields', () => {
+      const fresh = new Engine();
+      fresh.load(`spec menu_item
+data drink: text
+data size: number
+
+spec cafe
+uses menu_item
+data special: "espresso"
+data menu: menu_item list
+  -> with drink: special, size: 1
+  -> with drink: "latte"
+rule drinks: menu -> count`);
+      const menu = fresh.show(null, 'cafe', null).properties.menu;
+      assert(!('default' in menu));
+      deepStrictEqual(menu['x-lemma-value'], { list: [
+        { fields: { drink: { reference: 'special' }, size: { result: '1' } } },
+        { fields: { drink: { result: 'latte' } } },
+      ] });
     });
 
     await run('evaluation data rejects nested JS number and duplicate unit keys', () => {
@@ -635,12 +646,11 @@ rule doubled: n * 2`,
       } catch (e) {
         dup = e;
       }
-      assert(
-        dup && dup.message.includes("Duplicate object key 'eur'"),
-        `duplicate unit key: ${JSON.stringify(dup)}`
-      );
+      assertEngineError(dup);
+      assert(dup.kind === 'request' && dup.request_kind === 'invalid_request');
+      assert(dup.related_data === 'price' && dup.message === 'expected a single-unit map');
       const ok = runEx(engine, 'nested', null, { price: { eur: 84n } }, null);
-      assert(ok.results.r.vetoed !== true, 'bigint unit magnitude binds');
+      deepStrictEqual(ok.results.r.measure, { eur: rational('84') });
     });
 
     // Decimal::MAX.normalize() — same digits as cli/documentation/learn/precision.md
@@ -725,7 +735,8 @@ rule z: y`;
     });
 
     await run('install via stubbed global fetch', async () => {
-      const fixturesDir = join(__dirname, '..', 'bindings', 'tests', 'registry_fixtures');
+      const fixturesDir = join(__dirname, '..', '..', 'tests', 'registry_fixtures');
+      const content = readFileSync(join(fixturesDir, '@iso', 'countries.lemma'), 'utf-8');
       const originalFetch = globalThis.fetch;
       globalThis.fetch = async (input) => {
         const url = typeof input === 'string' ? input : input.url;
@@ -733,13 +744,11 @@ rule z: y`;
           url === 'https://lemmabase.com/@iso/countries.lemma',
           `unexpected fetch URL: ${url}`,
         );
-        const content = readFileSync(join(fixturesDir, '@iso', 'countries.lemma'), 'utf-8');
         return new Response(content, { status: 200 });
       };
       try {
         const result = await engine.install('@iso/countries');
-        assert(typeof result.source === 'string' && result.source.includes('alpha2'),
-          'source must contain alpha2');
+        assert(result.source === content, 'installed source must match the fetched bundle');
         assert(result.id === '@iso/countries', `id must be @iso/countries, got ${result.id}`);
       } finally {
         globalThis.fetch = originalFetch;
@@ -801,17 +810,14 @@ rule z: y`;
       }
     });
 
-    await run('invalid measure unit override completes with veto', () => {
+    await run('unknown measure unit is rejected at input', () => {
       engine.load({ 'workspace.lemma': `spec bridge
 data bridge_height: measure -> unit meter: 1.0
 rule span: bridge_height` });
-      const response = runEx(engine, 'bridge', null, { bridge_height: '4 mete' }, null);
-      assert(response.results.span.vetoed === true, 'span must veto on unknown unit');
-      assert(
-        typeof response.results.span.veto_reason === 'string' &&
-          response.results.span.veto_reason.includes('Unknown unit'),
-        `veto_reason=${response.results.span.veto_reason}`
-      );
+      throws(() => engine.evaluate({ spec: 'bridge', data: { bridge_height: '4 mete' } }), {
+        kind: 'request', request_kind: 'invalid_value', related_data: 'bridge_height',
+        message: 'invalid input at bridge_height: unknown or ambiguous unit',
+      });
     });
 
     await run('evaluate missing spec', () => {
@@ -834,12 +840,26 @@ rule span: bridge_height` });
       assert(threw);
     });
 
-    await run('veto sqrt(-1)', () => {
+    await run('constant sqrt(-1) is rejected by planning', () => {
       engine.load({ 'veto.lemma': `spec veto_test
       data x: 10
       rule bad_sqrt: sqrt(-1)` });
-      const r = runEx(engine, 'veto_test', null, {}, null);
-      assert(r.results.bad_sqrt.vetoed === true);
+      throws(() => engine.evaluate({ spec: 'veto_test' }), (error) => {
+        assertEngineError(error);
+        assert(error.kind === 'validation');
+        deepStrictEqual(error.source, { file: 'veto.lemma', start: 53, end: 61 });
+        assert(error.message === "veto.lemma:53..61: constant operand is outside the operation's domain");
+        return true;
+      });
+    });
+
+    await run('negative square root input produces an InsideDomain violation', () => {
+      const fresh = new Engine();
+      fresh.load('spec roots\ndata x: number\nrule root: sqrt(x)');
+      const root = fresh.evaluate({ spec: 'roots', data: { x: '-1' } }).results.root;
+      assert(root.vetoed === true && root.result === null);
+      deepStrictEqual(root.violations, [{ path: 'root', positions: [], requirement: 'InsideDomain', message: null }]);
+      deepStrictEqual(root.missing_data, []);
     });
 
     await run('invalid effective must error not default to now', () => {
@@ -855,14 +875,16 @@ rule r: x` });
       assert(threw, 'invalid effective string must throw before planning, not fall back to now');
     });
 
-    await run('missing data veto', () => {
+    await run('missing data identifies the unsupplied operand', () => {
       engine.load({ 'miss.lemma': `spec missing_test
       data x: number
       data y: number
       rule total: x + y` });
       const r = runEx(engine, 'missing_test', null, { x: 10n }, null);
       assert(r.results.total.vetoed === true);
-      assert(typeof r.results.total.veto_reason === 'string' && r.results.total.veto_reason.includes('y'));
+      assert(r.results.total.result === null);
+      deepStrictEqual(r.results.total.missing_data, ['y']);
+      deepStrictEqual(r.results.total.violations, [{ path: 'y', positions: [], requirement: 'Present', message: null }]);
     });
 
     await run('measure unit conversion', () => {
@@ -873,13 +895,14 @@ rule r: x` });
         -> unit usd: 0.84
       rule price_eur: 100 usd as eur` });
       const r = runEx(engine, 'measure_conv', null, {}, null);
-      const eur = ruleMeasureUnit(r.results.price_eur, 'eur');
-      assert(eur === 84, `expected 84 eur, got ${eur}`);
+      const price = r.results.price_eur;
+      assert(price.result === '84 eur');
+      deepStrictEqual(price.measure, { eur: rational('84'), usd: rational('100') });
     });
 
-    await run('cost_price measure defaults and response JSON', () => {
+    await run('cost_price measure suggestions and response JSON', () => {
       engine.load({ 'cost_price.lemma': `spec cost_price
-uses lemma units
+uses lemma std
 data money: measure
   -> unit eur: 1.00
   -> unit inr: 0.0092
@@ -894,24 +917,12 @@ data product_cost: measure
 data throughput: measure
   -> unit kg_per_hour: kilogram/hour
   -> suggest 12 kg_per_hour
+rule labor: labor_cost
 rule cost_price: product_cost + labor_cost / throughput` });
       const show = engine.show(null, 'cost_price', null);
-      const laborDefault = show.properties.labor_cost['x-lemma-suggestion'];
-      assert(laborDefault != null, 'labor_cost default must exist');
-      assert(
-        laborDefault.measure?.eur_per_hour === '25',
-        `labor_cost default measure.eur_per_hour must be 25, got ${laborDefault.measure?.eur_per_hour}`
-      );
-      assert(
-        laborDefault.measure?.inr_per_hour != null &&
-          laborDefault.measure.inr_per_hour !== '25',
-        `labor_cost default measure.inr_per_hour must be converted, got ${laborDefault.measure?.inr_per_hour}`
-      );
-      const throughputDefault = show.properties.throughput['x-lemma-suggestion'];
-      assert(
-        throughputDefault.measure?.kg_per_hour === '12',
-        `throughput default measure.kg_per_hour must be 12, got ${throughputDefault.measure?.kg_per_hour}`
-      );
+      deepStrictEqual(show.properties.labor_cost.examples, ['25 eur_per_hour']);
+      deepStrictEqual(show.properties.product_cost.examples, ['4 eur_per_kg']);
+      deepStrictEqual(show.properties.throughput.examples, ['12 kg_per_hour']);
       const r = runEx(
         engine,
         'cost_price',
@@ -924,23 +935,24 @@ rule cost_price: product_cost + labor_cost / throughput` });
         null
       );
       assertResponseShape(r, 'cost_price');
-      JSON.stringify(r);
+      const { labor, cost_price } = JSON.parse(JSON.stringify(r)).results;
+      deepStrictEqual(labor.measure, { eur_per_hour: rational('25'), inr_per_hour: rational('62500', '23') });
+      deepStrictEqual(cost_price.measure, { eur_per_kg: rational('73', '12'), inr_per_kg: rational('45625', '69') });
     });
 
-    await run('ratio default JSON emits per-unit percent magnitude', () => {
+    await run('ratio suggestion and exact percent result', () => {
       engine.load({ 'policy.lemma': `spec policy
 data margin: ratio -> suggest 15%
 rule m: margin` });
       const show = engine.show(null, 'policy', null);
-      const marginDefault = show.properties.margin['x-lemma-suggestion'];
-      assert(marginDefault != null, 'margin default must exist');
-      assert(
-        marginDefault.ratio?.percent === '15',
-        `margin default ratio.percent must be 15, got ${marginDefault.ratio?.percent}`
-      );
+      deepStrictEqual(show.properties.margin.examples, ['15%']);
+      assert(!('default' in show.properties.margin));
+      deepStrictEqual(engine.evaluate({ spec: 'policy' }).results.m.missing_data, ['margin']);
       const r = runEx(engine, 'policy', null, { margin: '15%' }, null);
       assertResponseShape(r, 'policy');
-      JSON.stringify(r);
+      const { m } = JSON.parse(JSON.stringify(r)).results;
+      assert(m.result === '15%');
+      deepStrictEqual(m.value, { type: 'ratio', value: rational('3', '20') });
     });
 
     await run('ratio basis_points show and response JSON wire', () => {
@@ -950,12 +962,8 @@ data bps: ratio
   -> suggest 500 basis_points
 rule m: bps` });
       const show = engine.show(null, 'policy_bps', null);
-      const bpsDefault = show.properties.bps['x-lemma-suggestion'];
-      assert(bpsDefault != null, 'bps default must exist');
-      assert(
-        bpsDefault.ratio?.basis_points === '500',
-        `bps default ratio.basis_points must be 500, got ${bpsDefault.ratio?.basis_points}`
-      );
+      deepStrictEqual(show.properties.bps.examples, ['500 basis_points']);
+      assert(!('default' in show.properties.bps));
       const r = runEx(
         engine,
         'policy_bps',
@@ -964,7 +972,9 @@ rule m: bps` });
         null
       );
       assertResponseShape(r, 'policy_bps');
-      JSON.stringify(r);
+      const { m } = JSON.parse(JSON.stringify(r)).results;
+      assert(m.result === '500 basis_points');
+      deepStrictEqual(m.value, { type: 'ratio', value: rational('1', '20') });
     });
 
     await run('multiple specs', () => {
@@ -996,6 +1006,7 @@ rule total: qty
       assert(recs.length === 0, `clean spec must have no recommendations, got: ${JSON.stringify(recs)}`);
     });
 
+    const missingHelp = '`qty` has no `-> help`. Consider adding a message to help users understand this data.';
     await run('quality reports missing help with effective_from', () => {
       const fresh = new Engine();
       fresh.load({
@@ -1010,18 +1021,14 @@ rule total: qty
       });
       const recs = fresh.quality();
       assert(Array.isArray(recs) && recs.length > 0, 'must return recommendations');
-      const hit = recs.find((r) => r.message && r.message.includes('no `-> help`'));
+      const hit = recs.find((r) => r.message === missingHelp);
       assert(hit, `expected missing-help recommendation, got: ${JSON.stringify(recs)}`);
       assert(hit.spec === 'pricing', `spec must be pricing, got ${hit.spec}`);
       assert(
         hit.effective_from === '2026-01-01',
         `effective_from must be 2026-01-01, got ${hit.effective_from}`
       );
-      assert(typeof hit.message === 'string', 'message must be string');
-      assert(hit.message.includes('Consider adding a message'), `got: ${hit.message}`);
-      assert(!hit.message.includes('2026'), 'message must not embed effective_from');
-      assert(hit.source && typeof hit.source.attribute === 'string', 'source.attribute required');
-      assert(typeof hit.source.line === 'number', 'source.line required');
+      deepStrictEqual(hit.source, { attribute: 'pricing.lemma', line: 6, column: 1, length: 16 });
     });
 
     await run('quality distinguishes temporal slices by effective_from', () => {
@@ -1044,7 +1051,7 @@ data qty: number
 rule total: qty
 `,
       });
-      const helps = fresh.quality().filter((r) => r.message && r.message.includes('no `-> help`'));
+      const helps = fresh.quality().filter((r) => r.message === missingHelp);
       assert(helps.length === 2, `expected 2 missing-help recs, got: ${JSON.stringify(helps)}`);
       assert(
         helps.some((r) => r.spec === 'pricing' && r.effective_from === '1933-01-01'),
@@ -1056,6 +1063,7 @@ rule total: qty
       );
     });
 
+    if (failed) throw new Error(`${failed} cases failed, ${passed} passed.`);
     console.log(`\nAll ${passed} cases passed.`);
   } catch (err) {
     failTest(err);

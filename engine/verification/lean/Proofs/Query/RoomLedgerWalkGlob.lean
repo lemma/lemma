@@ -304,7 +304,7 @@ noncomputable def instObjs (w : World) (A : Annotations) (J : Instance) : Finset
 theorem instObjs_card (w : World) (A : Annotations) (J : Instance) :
     (instObjs w A J).card ≤ 4 +
       2 * ((w.ctx.prog.definitions[J.definition]?).map (·.members.length)).getD 0 +
-      2 * appsOf w.ctx.prog A J.definition := by
+      2 * Lemma.Ir.Room.appsOf w.ctx.prog A J.definition := by
   unfold instObjs
   have h1 : ({SObj.inst J, .key (zeroToOne J.path), .key (zeroToOne J.path).dropLast,
       .frame J.sizeFrame} : Finset SObj).card ≤ 4 := Finset.card_le_four

@@ -26,11 +26,11 @@ def MissingScan (h : eval.heap.Heap) (m : eval.outcome.Memo) (p : eval.outcome.P
     | .done (none,heap) => z.2 = list.n ∧ heap = z.1) (h,0#usize) (out,hv)
 
 theorem missingScan {h m p list e out hv nodes} (wf : WfHeap nodes h)
-    (word : Usize.max = 2^64-1) (bytes : HeapBytes hv)
+    (spare : hv.cells.val.length < Usize.max) (bytes : HeapBytes hv)
     (call : first_missing h m p list e 0#usize = ok (out,hv)) :
     MissingScan h m p list e out hv := by
   unfold MissingScan
-  refine StoreRun.paid ?_ wf word bytes
+  refine StoreRun.finish ?_ wf spare bytes
   refine (StoreRun.history Prod.fst Prod.snd
     (fun z : eval.heap.Heap × Usize => z.2.val ≤ list.n.val)
     (fun _ => True) call (by simp) ?_).1
@@ -89,7 +89,7 @@ def ElementNeed (h : eval.heap.Heap) (m : eval.outcome.Memo) (p : eval.outcome.P
       MissingScan heap m p ⟨v,n⟩ e (some (q,k)) hv
 
 theorem elementNeed {ctx h m p b kind q k hv nodes} (wf : WfHeap nodes h)
-    (small : CellsSmall h) (word : Usize.max = 2^64-1) (bytes : HeapBytes hv)
+    (small : CellsSmall h) (spare : hv.cells.val.length < Usize.max) (bytes : HeapBytes hv)
     (call : step_elementwise ctx h m p b kind 0#usize = ok (.Need q k,hv)) :
     ElementNeed h m p b.l b.expr q k hv := by
   unfold step_elementwise at call
@@ -109,7 +109,7 @@ theorem elementNeed {ctx h m p b kind q k hv nodes} (wf : WfHeap nodes h)
       cases Result.ok_injective call
       have same := (operandSize small read).2
       subst heap
-      exact .inr ⟨a,v,n,h,read,scan,missingScan wf word bytes scan⟩
+      exact .inr ⟨a,v,n,h,read,scan,missingScan wf spare bytes scan⟩
     | none =>
       obtain ⟨⟨⟨ts,es,os⟩,h3⟩,-,call⟩ := (bind_eq_ok ..).mp call
       simp only [Std.uncurry_apply_pair] at call

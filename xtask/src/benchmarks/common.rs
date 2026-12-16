@@ -258,12 +258,12 @@ mod tests {
     #[test]
     fn github_source_link_pins_blob_and_tree_to_sha() {
         assert_eq!(
-            github_source_link("abc123", "engine/packages/bindings/benches/specs/shipping.lemma", false),
-            "[`engine/packages/bindings/benches/specs/shipping.lemma`](https://github.com/lemma/lemma/blob/abc123/engine/packages/bindings/benches/specs/shipping.lemma)"
+            github_source_link("abc123", "engine/benches/specs/shipping.lemma", false),
+            "[`engine/benches/specs/shipping.lemma`](https://github.com/lemma/lemma/blob/abc123/engine/benches/specs/shipping.lemma)"
         );
         assert_eq!(
-            github_source_link("abc123", "engine/packages/bindings/benches/python/business_rules/", true),
-            "[`engine/packages/bindings/benches/python/business_rules`](https://github.com/lemma/lemma/tree/abc123/engine/packages/bindings/benches/python/business_rules)"
+            github_source_link("abc123", "engine/benches/python/business_rules/", true),
+            "[`engine/benches/python/business_rules`](https://github.com/lemma/lemma/tree/abc123/engine/benches/python/business_rules)"
         );
     }
 }

@@ -22,14 +22,15 @@ def LiteralList (h : eval.heap.Heap) (p : eval.outcome.Place) (es : Slice Usize)
   ∃ h1 ts v, ThunkPath (literalBody p es) es.val.length h (h1,ts) (LiteralWrite p es) ∧
     DraftCall h1 (.List ts.deref) v hv ∧ s = .Done (alloc.vec.Vec.new _) (.Val v)
 
-theorem literalList {h p es s hv nodes} (word : Usize.max = 2^64-1) (wf : WfHeap nodes h) (size : es.val.length ≤ 2^28) (post : DoneStorage s hv)
+theorem literalList {h p es s hv nodes} (spare : hv.cells.val.length < Usize.max)
+    (wf : WfHeap nodes h) (size : es.val.length ≤ 2^28) (post : DoneStorage s hv)
     (call : step_list h p es = ok (s,hv)) : LiteralList h p es s hv := by
   unfold step_list at call
   obtain ⟨⟨h1,ts⟩,run,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨⟨v,h2⟩,put,call⟩ := (bind_eq_ok ..).mp call
   cases Result.ok_injective call
   suffices built : StoreRun h h1 (ThunkPath (literalBody p es) es.val.length h (h1,ts) (LiteralWrite p es)) by
-    obtain ⟨path,done⟩ := (built.join (.intern put) And.intro).paid wf word (post _ _ rfl)
+    obtain ⟨path,done⟩ := (built.join (.intern put) And.intro).finish wf spare (post _ _ rfl)
     exact ⟨h1,ts,v,path,done,rfl⟩
   refine (thunkPath (body := literalBody p es) (n := es.val.length) (LiteralWrite p es) (by omega) run ?_).2
   intro heap u i r body
@@ -68,7 +69,8 @@ def MapRaw (h : eval.heap.Heap) (m : eval.outcome.Memo) (p : eval.outcome.Place)
       list_operand h m p.frame l = ok (.Elements a v n,heap) ∧ n.val ≤ 2^30 ∧
       ThunkPath (mappedBody p e v n) n.val heap (h1,ts) (MapWrites p e v) ∧ DraftCall h1 (.List ts.deref) id hv ∧ o = .Val id)
 
-theorem mapRaw {h m p l e s hv nodes} (word : Usize.max = 2^64-1) (wf : WfHeap nodes h) (small : CellsSmall h) (post : DoneStorage s hv)
+theorem mapRaw {h m p l e s hv nodes} (spare : hv.cells.val.length < Usize.max)
+    (wf : WfHeap nodes h) (small : CellsSmall h) (post : DoneStorage s hv)
     (call : step_map h m p l e = ok (s,hv)) : MapRaw h m p l e s hv := by
   refine ⟨fun _ _ eq => mapNeed (eq ▸ call),?_⟩
   rintro rs o rfl
@@ -90,7 +92,7 @@ theorem mapRaw {h m p l e s hv nodes} (word : Usize.max = 2^64-1) (wf : WfHeap n
     subst heap
     unfold eval.cells.value_list at put
     suffices built : StoreRun h h2 (ThunkPath (mappedBody p e v n) n.val h (h2,ts) (MapWrites p e v)) by
-      obtain ⟨path,done⟩ := (built.join (.intern put) And.intro).paid wf word (post _ _ rfl)
+      obtain ⟨path,done⟩ := (built.join (.intern put) And.intro).finish wf spare (post _ _ rfl)
       exact ⟨a,singleRead one,.inr ⟨v,n,h,h2,ts,id,read,cap,path,done,rfl⟩⟩
     refine (thunkPath (body := mappedBody p e v n) (MapWrites p e v) cap run ?_).2
     intro x u i r body

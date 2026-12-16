@@ -6,6 +6,16 @@
 
 The [specification](lean/Specification/Ir/Answering.lean) states the conditions for each operation. On a 64-bit platform, for representable inputs meeting the operation’s planning, precision, intake and target requirements, the translated function terminates, returns successfully and agrees with the specified result. A domain violation is a result. The public theorem requires no additional query or resource proofs from callers.
 
+On wasm32 the runtime checks the program at admission and the request before execution. The [planner proof](lean/Proofs/Plan/WidthBinders.lean) assumes the runtime's representation and storage checks and a successful scan of nested list bodies.
+
+[Prepared request execution](lean/Proofs/Query/RoomLedgerRequestWorld.lean) starts with encoded data for a planned program and an accepted request, the checked input sizes, and a heap containing only request paths. Under those hypotheses and a successful request budget check, Lean proves that preparation and intake succeed, intake preserves the heap, and the translated `eval.total` terminates with the specified answer. [Heap writes](lean/Proofs/Query/SearchRangePlacedAdmission.lean) cover every operator, including the keyed list operations.
+
+For each entry in that answer, the proof bounds heap cells, renamer entries, physical records, class edges and reached entries at compatible points in either dependency traversal, assuming the execution ledger holds there. The [search proof](lean/Proofs/Query/RoomLedgerRequestGivenRun.lean) covers direct searches with an empty initial memo, valid representatives and enough room for the operator's charge. These bounds do not establish end-to-end success of dependency queries or explanations on wasm32. The complete `answering` theorem covers 64-bit hosts.
+
+The isolated request planner limits each supplied-read count to the smaller of the static count and one eighth of the request cost. The [table proof](lean/Proofs/Room/RequestReadTable.lean) covers every definition and label. The [search charges](lean/Proofs/Query/RoomLedgerRequestGiven.lean) distinguish supplied data from a missing input with a fallback. The [retained key proof](lean/Proofs/Machine/MustRetained.lean) counts paths copied into the result.
+
+Run `node engine/verification/wasm/smoke.mjs` from the workspace root in the Nix shell. Add `--release` to check the optimized WebAssembly module. The test compiles an artifact natively and loads the same bytes in a runtime-only WebAssembly module. Both hosts check repeated rows, counts above the 32-bit index range, explanations, dependency graphs, mandatory keys and repeated requests. The test also checks rejection when a program or input exceeds the narrow host's limits.
+
 - Planning and intake check the program and request. The [representability limits](lean/Specification/Ir/Representable.lean) apply before those checks.
 - Evaluation, sweep, total and explanation agree with their semantic laws. A swept place occurs in the total answer.
 - [Arithmetic](lean/Proofs/Math) follows the specified exact and approximate operations at the implementation precision. [Rational access](lean/Proofs/Math/RationalAccess.lean) recovers the stored fraction without further rounding.

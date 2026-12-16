@@ -51,14 +51,14 @@ This bound is independent of the retained accumulator and its distinct-read cost
 def RawLeaves (L : LoopEnv) : Prop :=
   ∀ fs rs o, Reach L.K fs → L.K fs = .leaf (.done rs o) → rs.length ≤ Lemma.Bytes.readsCap
 
-theorem rawLeaves {c : Ctx} {π : Place} {R gs m} (rep : c.Representable)
+theorem rawLeaves {c : Ctx} {π : Place} {R gs m} (rep : StepInput c)
     (site : c.prog.HasExpr π.expr ∨ ∃ a b, π.expr = .sizeOf a b)
     (kind : Searched π.expr ∨ Folded π.expr) :
     ∀ fs rs o, Reach (SK c R gs m π) fs → SK c R gs m π fs = .leaf (.done rs o) →
       rs.length ≤ Lemma.Bytes.readsCap := by
   intro fs rs o reach leaf
   obtain ⟨M,-,-,step,-⟩ := leaf_done_sound reach leaf
-  have count := rep.1.2.2.1
+  have count := rep.1.2.1
   refine Lemma.Bytes.step_reads_le_of_list ?_ (count.2.2.2.2.2.2.2.1 _) site
     (fun d hd => (count.2.2.2.1 d hd).2.1) rep.2.2.2.2.2.2.2.2 step
   intro list
@@ -70,12 +70,12 @@ def RawSite (ctx : eval.context.Ctx) (p : eval.outcome.Place) : Prop :=
   ∀ n, ctx.program.exprs.nodes.val[p.expr.val]? = some n → (nodeParts n).length ≤ 2^28
 
 theorem rawSite {ctx : eval.context.Ctx} {p : eval.outcome.Place} {c : Ctx} {x : Expr}
-    (rep : c.Representable) (site : c.prog.HasExpr x ∨ ∃ a b, x = .sizeOf a b)
+    (rep : StepInput c) (site : c.prog.HasExpr x ∨ ∃ a b, x = .sizeOf a b)
     (expr : ExprRep ctx.program.exprs.nodes.val p.expr.val x) : RawSite ctx p := by
   intro n slot
   rw [(expr.parts_rep slot).length_eq]
   rcases site with mem | ⟨a,b,rfl⟩
-  · exact rep.1.2.2.1.2.2.2.2.2.2.2.1 _ mem
+  · exact rep.1.2.1.2.2.2.2.2.2.2.1 _ mem
   · simp [Expr.parts]
 
 /-- Inputs of the concrete given at a single visit, before the search
@@ -87,7 +87,9 @@ def GivenReady (ctx : eval.context.Ctx) (p : eval.outcome.Place) (h : eval.heap.
 
 theorem visitDimensions {w A LL ctx heap depths limit rr gs R}
     (E : AStepEnv w A LL ctx heap depths limit rr gs R) : Machine.GlobalBytes.DimensionEnv ctx :=
-  ⟨w.ctx,E.hC.1,E.hR.1,E.H.setup.planned.haccepted.htyped.2.1⟩
+  ⟨w.ctx,E.hC.1,E.hR.1.2,
+      .of_small (Nat.le_of_not_gt fun lt => E.H.setup.planned.hsmall (Or.inr (Or.inl lt))),
+      E.H.setup.planned.haccepted.htyped.2.1⟩
 
 /-- The fixed-list search carries a typed memo at every reachable visit. -/
 def BodyInput (ctx : eval.context.Ctx) (p : eval.outcome.Place) (h : eval.heap.Heap)
@@ -105,8 +107,8 @@ def VisitInput (ctx : eval.context.Ctx) (p : eval.outcome.Place) (h : eval.heap.
   | .Apply _ n args => WfExprs ctx.program.exprs.nodes.val ∧ ∃ Φ nl ars,
       FrameRep ctx.program.exprs.nodes.val h p.frame.val Φ ∧ NatRep n nl ∧
       ArgsRep ctx.program.exprs.nodes.val args.val ars
-  | .Given u _ => GivenReady ctx p h m u
-  | .Filter .. | .Sort .. | .Sum .. | .Product .. => HeapRoom h → BodyInput ctx p h m
+  | .Given u _ => HeapStepRoom h → GivenReady ctx p h m u
+  | .Filter .. | .Sort .. | .Sum .. | .Product .. => HeapStepRoom h → BodyInput ctx p h m
   | .And .. | .Or .. | .Find .. | .Any .. | .All .. | .Unique .. | .Index .. => False
   | _ => True
 
@@ -137,11 +139,11 @@ theorem directInput {ctx : eval.context.Ctx} {p : eval.outcome.Place} {h m n mod
     (kind : directMode n = some mode) (slot : ctx.program.exprs.nodes.val[p.expr.val]? = some n)
     (rep : PlaceRep ctx.program.exprs.nodes.val h p ⟨Φ,x⟩) (we : WfExprs ctx.program.exprs.nodes.val)
     (fit : ∀ q, x = .number q → Fits q)
-    (given : ∀ u fb, n = .Given u fb → GivenReady ctx p h m u) : VisitInput ctx p h m n := by
+    (given : ∀ u fb, n = .Given u fb → HeapStepRoom h → GivenReady ctx p h m u) : VisitInput ctx p h m n := by
   obtain ⟨frame,expr⟩ := rep
   have found : ∃ k, ctx.program.exprs.nodes.val[p.expr.val]? = some k ∧
       ∀ mode, directMode k = some mode →
-      (∀ u fb, k = .Given u fb → GivenReady ctx p h m u) → VisitInput ctx p h m k := by
+      (∀ u fb, k = .Given u fb → HeapStepRoom h → GivenReady ctx p h m u) → VisitInput ctx p h m k := by
     clear slot kind given
     cases expr with
     | number get valid eq sz =>

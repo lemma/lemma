@@ -123,7 +123,7 @@ theorem gives_value_bool {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
         let (i3, heap1) ← eval.cells.value_bool heap b
         ok (some (eval.outcome.Outcome.Val i3), heap1)) (some (.val (.bool b))) := by
   obtain ⟨hP, hWP, hwf, hδ, hroom, hsm, hT⟩ := henv
-  have hlen1 : heap.cells.val.length + 2 ≤ Usize.max := by unfold HeapRoom at hroom; omega
+  have hlen1 : heap.cells.val.length + 2 ≤ Usize.max := by have := hroom.slack; omega
   have hbool := value_bool_spec heap b hwf hlen1
   obtain ⟨⟨v, heap1⟩, hr, hg, hv⟩ := spec_imp_exists hbool
   simp only [hr, Std.bind_ok]

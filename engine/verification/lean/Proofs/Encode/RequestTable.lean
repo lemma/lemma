@@ -124,7 +124,6 @@ structure GoodVals (T : List Key) (V : List ReqVal) : Prop where
   parts : ∀ x ∈ V, ∀ y ∈ rparts x, y ∈ V ∧ posOf V y < posOf V x
   paths : ∀ x ∈ V, ∀ n fs, x = .amount n fs → ∀ f ∈ fs, f.1 ∈ T
   small : V.length ≤ Usize.max
-  platform : Platform64
 
 /-- The table of the Rust values. -/
 noncomputable def valTable (T : List Key) (V : List ReqVal) : List eval.request.ReqVal :=
@@ -239,7 +238,7 @@ theorem reqValRep_of_mem {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV
   | bool b => exact .bool (by simpa [valOf] using hget)
   | num q =>
     cases hnamed with
-    | num hf => exact .num (by simpa [valOf] using hget) (ratOf_spec hV.platform hf).1 (ratOf_spec hV.platform hf).2
+    | num hf => exact .num (by simpa [valOf] using hget) (ratOf_spec hf).1 (ratOf_spec hf).2
   | text ps =>
     cases hnamed with
     | text h hc =>
@@ -252,7 +251,7 @@ theorem reqValRep_of_mem {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV
     | amount hn hfs hc hk =>
       have hl : (fs.map (factorOf T)).length ≤ Usize.max := by simpa using length_le_max hc
       refine .amount (v := reqVecOf (fs.map (factorOf T))) (by simpa [valOf] using hget)
-        (ratOf_spec hV.platform hn).1 (ratOf_spec hV.platform hn).2 ?_
+        (ratOf_spec hn).1 (ratOf_spec hn).2 ?_
       rw [reqVecOf_val hl, List.forall₂_map_left_iff]
       exact List.forall₂_same.mpr fun f hf' =>
         factorRep hT hcells (hV.paths _ hx q fs rfl f hf') (hfs f hf').2
@@ -261,7 +260,7 @@ theorem reqValRep_of_mem {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV
     | ratio hf =>
       have := ReqValRep.ratio (vals := valTable T V) (heap := heap) (u := unitOf u)
         (i := posOf V (.ratio q u)) (r := ratOf q) (n := q) (by simpa [valOf] using hget)
-        (ratOf_spec hV.platform hf).1 (ratOf_spec hV.platform hf).2
+        (ratOf_spec hf).1 (ratOf_spec hf).2
       rwa [ratioUnitIr_unitOf] at this
   | range a b =>
     have ha' : a ∈ rparts (.range a b) := by simp [ReqVal.parts]
@@ -311,7 +310,7 @@ theorem reqVal_of_rep {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV : 
     have hnm := hV.named _ (List.mem_iff_getElem?.mpr ⟨i, hy⟩)
     cases hnm with
     | num hf =>
-      have h1 := (ratOf_spec hV.platform hf).2
+      have h1 := (ratOf_spec hf).2
       rw [hc] at h1
       have h2 : q' = _ := h1.symm.trans hq
       rw [← h2]
@@ -340,7 +339,7 @@ theorem reqVal_of_rep {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV : 
       rw [reqVecOf_val (by simpa using length_le_max hc')] at hf
       have hfe := factors_unique hT hcells
         (fun f hf'' => ⟨hV.paths _ hmem n' fs' rfl f hf'', (hfs f hf'').2⟩) hf
-      have h1 := (ratOf_spec hV.platform hf').2
+      have h1 := (ratOf_spec hf').2
       rw [hr] at h1
       have h2 : n' = _ := h1.symm.trans hq
       rw [← hfe, ← h2]
@@ -355,7 +354,7 @@ theorem reqVal_of_rep {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV : 
     | ratio hf' =>
       obtain ⟨hr, hu⟩ := hc
       subst hu
-      have h1 := (ratOf_spec hV.platform hf').2
+      have h1 := (ratOf_spec hf').2
       rw [hr] at h1
       have h2 : n' = _ := h1.symm.trans hq
       rw [ratioUnitIr_unitOf, ← h2]

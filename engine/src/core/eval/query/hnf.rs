@@ -300,7 +300,12 @@ pub fn member(vectors: &[Vec<Integer>], x: &[Integer]) -> bool {
 
 /// The most limbs that the magnitude of an integer met by `member` may have for the planner to
 /// accept the program (Lean `Hnf.roomLimbs`).
-pub const ROOM_LIMBS: usize = 1 << 30;
+/// A product and its carry need up to twice this length plus two limbs before normalization.
+pub const ROOM_LIMBS: usize = if usize::MAX == u32::MAX as usize {
+    1 << 26
+} else {
+    1 << 30
+};
 
 /// Every entry of a row has at most `ROOM_LIMBS` limbs (Lean `Roomy` of each entry).
 fn roomy(row: &[Integer]) -> bool {

@@ -202,8 +202,9 @@ theorem operandOf_toValue {o : primitives.Operand} (hok : primitives.Operand.Ok 
     | Text v => simp [DimBound, hnum (by simp [primitives.Sc.IsNum])]
 
 /-- `primitives::apply` of the operands of values of bounded dimensions, with a bounded result. -/
-theorem apply_operands_spec (h2 : 2 * nameLimit < Usize.max) (op : ir.syntax.Op)
-    (ops : Slice primitives.Operand) (xs : List Value) (hops : List.Forall₂ OperandOf xs ops.val)
+theorem apply_operands_spec (op : ir.syntax.Op)
+    (ops : Slice primitives.Operand) (xs : List Value) (h2 : ∀ x ∈ xs, DimensionRoom x)
+    (hops : List.Forall₂ OperandOf xs ops.val)
     (hxb : ∀ x ∈ xs, x.DimBounded)
     (hrb : ∀ v, Op.apply δRust op.toIr xs = some (.ok v) → v.DimBounded) :
     primitives.apply op ops ⦃ a => AppliedOk a (Op.apply δRust op.toIr xs) ⦄ := by
@@ -216,10 +217,10 @@ theorem apply_operands_spec (h2 : 2 * nameLimit < Usize.max) (op : ir.syntax.Op)
     intro o ho
     obtain ⟨x, hx, p, hp, hOk, hv, hl, hk, hb⟩ := hmem o ho
     exact ⟨hOk, hb (hxb x hx)⟩
-  have hlenb : ∀ o ∈ ops.val, o.dimension.val.length ≤ nameLimit := by
+  have hlenb : ∀ o ∈ ops.val, 2 * o.dimension.val.length < Usize.max := by
     intro o ho
-    obtain ⟨x, hx, p, hp, hOk, hv, hl, hk, hb⟩ := hmem o ho
-    exact hl
+    obtain ⟨x, hx, hxo⟩ := hmem o ho
+    exact h2 x hx o hxo
   have hkeys : ∀ o ∈ ops.val, ∀ q ∈ o.dimension.val, q.1.val < nameLimit := by
     intro o ho
     obtain ⟨x, hx, p, hp, hOk, hv, hl, hk, hb⟩ := hmem o ho
@@ -233,7 +234,7 @@ theorem apply_operands_spec (h2 : 2 * nameLimit < Usize.max) (op : ir.syntax.Op)
     intro v hv
     rw [hcongr] at hv
     exact (valueBounded_iff v).mpr (hrb v hv)
-  apply spec_mono (primitives_apply64 op ops h2 hvalid hlenb hb')
+  apply spec_mono (primitives_apply_room op ops hvalid hlenb hb')
   intro a ha
   rw [hcongr] at ha
   refine ⟨ha, ?_, ?_⟩
@@ -265,7 +266,7 @@ theorem apply_operands_spec (h2 : 2 * nameLimit < Usize.max) (op : ir.syntax.Op)
 
 /-- `applied_to`: a primitive applied to the values of the slice. -/
 theorem applied_to_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (h2 : 2 * nameLimit < Usize.max) (op : ir.syntax.Op) (vs : Slice Usize) (xs : List Value)
+    (op : ir.syntax.Op) (vs : Slice Usize) (xs : List Value) (h2 : ∀ x ∈ xs, DimensionRoom x)
     (hvs : ValuesRep nodes heap vs xs) (hsm : CellsSmall heap) (hxb : ∀ x ∈ xs, x.DimBounded)
     (hrb : ∀ v, Op.apply δRust op.toIr xs = some (.ok v) → v.DimBounded) :
     eval.outcomes.applied_to heap op vs ⦃ a => AppliedOk a (Op.apply δRust op.toIr xs) ⦄ := by
@@ -276,19 +277,20 @@ theorem applied_to_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     rw [apply_none_of_view_none (mapM_view_none hnone)]
     exact ⟨trivial, (fun x hx => by cases hx), (fun o ho => by cases ho)⟩
   · simp only
-    exact apply_operands_spec h2 op (alloc.vec.Vec.deref ops) xs
+    exact apply_operands_spec op (alloc.vec.Vec.deref ops) xs h2
       (by simpa [s1_deref_val] using hops) hxb hrb
 
 theorem apply_primitive_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hwf : WfHeap nodes heap)
-    (hlen : heap.cells.val.length + 2 ≤ Usize.max) (h2 : 2 * nameLimit < Usize.max)
+    (hlen : heap.cells.val.length + 2 ≤ Usize.max)
     (op : ir.syntax.Op) (vs : Slice Usize) (xs : List Value)
+    (h2 : ∀ x ∈ xs, DimensionRoom x)
     (hvs : ValuesRep nodes heap vs xs) (hsm : CellsSmall heap) (hxb : ∀ x ∈ xs, x.DimBounded)
     (hrb : ∀ v, Op.apply δRust op.toIr xs = some (.ok v) → v.DimBounded) :
     eval.outcomes.apply_primitive heap op vs ⦃ r => Lists.Grew nodes heap r.2 1 ∧
       PrimitiveRep nodes r.2 op xs r.1 (Op.apply δRust op.toIr xs) ⦄ := by
   unfold eval.outcomes.apply_primitive
-  step with applied_to_spec h2 op vs xs hvs hsm hxb hrb as ⟨a, ha⟩
+  step with applied_to_spec op vs xs h2 hvs hsm hxb hrb as ⟨a, ha⟩
   obtain ⟨ha, hka, hkf⟩ := ha
   cases a with
   | Done x =>
@@ -356,9 +358,10 @@ theorem prim_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hT : TablesRep ctx.program ctx.annotations ctx.tables) (hW : WfProgram ctx.program)
     (hwf : WfHeap ctx.program.exprs.nodes.val heap) (hδ : c.δ = δRust)
     (hsm : CellsSmall heap) (hroom : heap.cells.val.length + 5 ≤ Usize.max)
-    (h2 : 2 * nameLimit < Usize.max) {frame : Usize} {Φ : Frame}
+    {frame : Usize} {Φ : Frame}
     (hfr : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (op : ir.syntax.Op) (vs : Slice Usize) (xs : List Value)
+    (h2 : ∀ x ∈ xs, DimensionRoom x)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
     (hxb : ∀ x ∈ xs, x.DimBounded)
     (hrb : ∀ v, primOut c Φ (opIr op) xs = some (.val v) → v.DimBounded) :
@@ -371,7 +374,7 @@ theorem prim_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     rw [hδ, opIr_eq, hv]
     rfl
   unfold eval.outcomes.prim_out
-  step with apply_primitive_spec hwf (by omega) h2 op vs xs hvs hsm hxb hrb' as ⟨p, heap1, hg, hrep⟩
+  step with apply_primitive_spec hwf (by omega) op vs xs h2 hvs hsm hxb hrb' as ⟨p, heap1, hg, hrep⟩
   have hout : primOut c Φ (opIr op) xs =
       (Op.apply δRust op.toIr xs).map fun
         | .ok v => .val v

@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q27Same
 
 /-! `plan::room` (`query_room`), `member_counts` is `Room.member`, `Room.mc (N + 1)` of each first
@@ -95,7 +96,7 @@ theorem rank_le_last (rs : List Nat) (K : Nat → Prop) (Rp : Nat) (h : RanksOf 
 /-- The loop over the layers of the rank `R` at `q` in `level`: each layer of a key of the rank is
 counted, from the lowest, with the members below it in `low`. -/
 theorem level_layers_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (hin : PlanInputs rp ra P A) (keys : Slice plan.room.Key) (hk : KeysOk P A keys.val)
+    (hin : BudgetInputs rp ra P A) (keys : Slice plan.room.Key) (hk : KeysOk P A keys.val)
     (ranks : Slice Usize) (Rp : Nat) (hrs : RanksOf (KR keys.val) (ranks.val.map (·.val)) Rp)
     (args : Slice (alloc.vec.Vec (alloc.vec.Vec (Usize × plan.room.Cnt))))
     (fin : Slice (alloc.vec.Vec (Usize × plan.room.Cnt))) (rows : U128) (hrows : rows.val = cl N)
@@ -225,7 +226,7 @@ theorem level_layers_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
 /-- `level`: the members of the ranks of the round with `n` rows left (`curF n Rp`), from those
 with `n - 1` (`prev`, unless `first`, which is `n = 0`). -/
 theorem level_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (hin : PlanInputs rp ra P A) (r : plan.room.Round) (hp : r.program = rp)
+    (hin : BudgetInputs rp ra P A) (r : plan.room.Round) (hp : r.program = rp)
     (ha : r.annotations = ra) (hrows : r.rows.val = cl N) (hk : KeysOk P A r.keys.val) (Rp : Nat)
     (hrs : RanksOf (KR r.keys.val) (r.ranks.val.map (·.val)) Rp)
     (hal : r.args.val.length = r.ranks.val.length)
@@ -396,7 +397,7 @@ theorem level_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
 /-- The loop of a round of `member_counts`: the members of the ranks of the round with `0, 1, ...`
 rows left, until a level gives back the one before it or the rows are `N + 1`. -/
 theorem members_settle_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (hin : PlanInputs rp ra P A) (keys : Slice plan.room.Key) (hk : KeysOk P A keys.val)
+    (hin : BudgetInputs rp ra P A) (keys : Slice plan.room.Key) (hk : KeysOk P A keys.val)
     (ranks : Slice Usize) (Rp : Nat) (hrs : RanksOf (KR keys.val) (ranks.val.map (·.val)) Rp)
     (args : Slice (alloc.vec.Vec (alloc.vec.Vec (Usize × plan.room.Cnt))))
     (hal : args.val.length = ranks.val.length)
@@ -474,10 +475,10 @@ theorem curF_member (keys : List plan.room.Key) (hk : KeysOk P A keys) (R : Nat)
     split_ifs <;> simp [mc_none P A N _ dd l hn]
 
 /-- `member_counts`: `Room.member`, the counts of the first member of each label. -/
-theorem member_counts_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (hin : PlanInputs rp ra P A) (rows : U128) (hrows : rows.val = N) (hN : N < 2 ^ 64)
+theorem member_counts_spec [policy : ReadPolicy P] (rp : ir.program.Program) (ra : ir.annotations.Annotations)
+    (hin : BudgetInputs rp ra P A) (rows : U128) (hrows : rows.val = N) (hN : N < 2 ^ 64)
     (sup : Slice (alloc.vec.Vec (Usize × U128)))
-    (hsup : ∀ dd l, (mgetU sup.val dd l).val = cl (supRd P A N dd l)) :
+    (hsup : ∀ dd l, (mgetU sup.val dd l).val = cl (readSupply P A N dd l)) :
     plan.room.member_counts rp ra rows sup ⦃ r =>
       TabRep r.val (member P A N) ∧ r.val.length = P.definitions.length ⦄ := by
   have hdl : rp.definitions.val.length = P.definitions.length := hin.1.1.length_eq

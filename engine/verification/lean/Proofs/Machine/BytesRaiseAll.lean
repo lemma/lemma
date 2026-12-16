@@ -45,11 +45,12 @@ theorem dedupPath {ss v} (word : Usize.max = 2^64-1)
     obtain ⟨w,push,body⟩ := (bind_eq_ok ..).mp body
     obtain ⟨k,inc,body⟩ := (bind_eq_ok ..).mp body
     cases Result.ok_injective body
-    refine sourceTransition (j := j) (next := (w,t',k)) word new prev ids ?_
+    refine sourceTransition (j := j) (next := (w,t',k)) new prev
+      (fun z hz => by unfold sourceBound; have := ids z hz; omega) ?_
     simp only [collectBody,all_sources_loop0_loop0.body,lt,↓reduceIte,idx,bind_ok,
       ins,Std.uncurry_apply_pair,push,inc]
   · cases Result.ok_injective body
-    have room := sourceRoom (i := j) word new prev
+    have room := sourceRoom (i := j) new prev
     exact ⟨⟨room,by dsimp only; scalar_tac,rfl⟩,prev.2.2.1,room.2.1⟩
 
 def KeyRequirement : Requirement → Prop

@@ -230,7 +230,7 @@ def UnitRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
 
 theorem unitRaw {ctx h m p fs s hv} (env : DimensionEnv ctx)
     (size : (fs : Slice ir.program.Factor).val.length ≤ 2^28)
-    {nodes} (word : Usize.max = 2^64-1) (wf : WfHeap nodes h)
+    {nodes} (wf : WfHeap nodes h)
     (startCells : h.cells.val.length ≤ visitCells)
     (post : ∀ v o, s = eval.outcome.Stepped.Done v o → WfHeap nodes hv ∧ hv.cells.val.length ≤ 2^56 ∧ HeapBytes hv)
     (call : eval.steps.step_unit ctx h m p fs = ok (s,hv)) : UnitRaw ctx h m p fs s hv := by
@@ -266,7 +266,7 @@ theorem unitRaw {ctx h m p fs s hv} (env : DimensionEnv ctx)
       obtain ⟨⟨result,h2⟩,test,call⟩ := (bind_eq_ok ..).mp call
       have pushes := unitOutcomePath (extra := extra) (os := os) (by omega) two
       refine ⟨reads,all,one,pushPathOf (by omega) (by decide) one ?_,two,
-        pushes,result,h2,test,sizeSources word wf build test ?_,?_⟩
+        pushes,result,h2,test,sizeSources wf build test ?_,?_⟩
       · intro u i r body
         dsimp only [unitReadBody,eval.steps.step_unit_loop1.body] at body
         split at body

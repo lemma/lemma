@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q35Small
 
 /-! `plan::room` (`query_room`), the loops over the definitions after `row_depths`: the most rows
@@ -44,18 +45,18 @@ theorem rhoUAt_eq (P : Program) (A : Annotations) (N d : Nat) :
 
 /-- The loop of `query_room` over the depths: `rho_max` and `rho_u`. -/
 theorem rho_max_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (P : Program) (A : Annotations) (N : Nat) (hin : PlanInputs rp ra P A)
+    (P : Program) (A : Annotations) (N : Nat) (hin : BudgetInputs rp ra P A)
     (rho : alloc.vec.Vec U128) (hrho : VRep rho.val P.definitions.length (Room.rho P A N)) :
-    plan.room.query_room_loop1 rp.exprs rp.definitions rp.measures rp.root
+    plan.room.query_room_with_loop1 rp.exprs rp.definitions rp.measures rp.root
       (alloc.vec.Vec.len rp.definitions) rho 0#u128 0#u128 0#usize ⦃ r =>
         r.1.val = cl (Room.rhoMax P A N) ∧ r.2.val = cl (Room.rhoU P A N) ⦄ := by
   have hprog : ProgramRep rp P := hin.1
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hn : rp.definitions.val.length = P.definitions.length := hprog.1.length_eq
   have hU : Room.rhoU P A N = ((List.range P.definitions.length).map (rhoUAt P A N)).foldr max 0 :=
     rfl
   rw [hU]
-  unfold plan.room.query_room_loop1
+  unfold plan.room.query_room_with_loop1
   apply loop.spec_decr_nat (measure := fun (q : U128 × U128 × Usize) =>
       P.definitions.length - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ P.definitions.length ∧
@@ -63,7 +64,7 @@ theorem rho_max_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
       q.2.1.val = cl (((List.range q.2.2.val).map (rhoUAt P A N)).foldr max 0))
   · rintro ⟨a, b, d⟩ ⟨hd, ha, hb⟩
     dsimp only at hd ha hb ⊢
-    unfold plan.room.query_room_loop1.body
+    unfold plan.room.query_room_with_loop1.body
     by_cases hdn : d < alloc.vec.Vec.len rp.definitions
     · have hdn' : d.val < P.definitions.length := by
         have := alloc.vec.Vec.len_val rp.definitions; scalar_tac
@@ -73,7 +74,7 @@ theorem rho_max_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
       rw [vec_idx d (List.getElem?_eq_getElem hrl)]
       simp only [bind_ok]
       step with max_cl a rho.val[d.val] _ _ ha (hrho.2 _ hrl) as ⟨a1, ha1⟩
-      obtain ⟨D, hD, hsum, hle⟩ := rows_rust hprog hrep.1 hrep.2.2.1 d.val (by omega)
+      obtain ⟨D, hD, hsum, hle⟩ := rows_rust hprog hrep.2.2.1 d.val (by omega)
       step with row_count_spec rp d D hD (by rw [hsum]; exact hle) as ⟨rc, hrc⟩
       have hb1 : (if rc > 0#usize then plan.room.max b rho.val[d.val] else ok b) ⦃ b1 =>
           b1.val = cl (((List.range (d.val + 1)).map (rhoUAt P A N)).foldr max 0) ⦄ := by
@@ -114,13 +115,13 @@ noncomputable def gstAt (P : Program) (A : Annotations) (N q : Nat) : Nat :=
 /-- The loop of `query_room` over the frames: the instances, the steps and the cells of the global
 walks. -/
 theorem global_sizes_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (P : Program) (A : Annotations) (N : Nat) (hin : PlanInputs rp ra P A)
+    (P : Program) (A : Annotations) (N : Nat) (hin : BudgetInputs rp ra P A)
     (frames : Slice U128) (hfr : VRep frames.val P.definitions.length (P.framesOf A N))
     (big_n : U128) (hbig : big_n.val = cl N)
     (ap rw : List (alloc.vec.Vec Usize)) (hl : ListsRep P A P.definitions.length ap rw)
     (applies rows_of : alloc.vec.Vec (alloc.vec.Vec Usize)) (happ : applies.val = ap)
     (hrw : rows_of.val = rw) :
-    plan.room.query_room_loop2 rp.definitions frames (alloc.vec.Vec.len rp.definitions) big_n
+    plan.room.query_room_with_loop2 rp.definitions frames (alloc.vec.Vec.len rp.definitions) big_n
       applies rows_of 0#u128 0#u128 0#u128 0#usize ⦃ r =>
         r.1.val = cl (((List.range P.definitions.length).map (P.framesOf A N)).sum) ∧
         r.2.1.val = cl (((List.range P.definitions.length).map (gstAt P A N)).sum) ∧
@@ -137,7 +138,7 @@ theorem global_sizes_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
     have hle := usize_le_cap (alloc.vec.Vec.len v)
     rw [h0, hx] at hle
     rw [hc, cast_usize_u128, h0, hx, cl_of_le hle]
-  unfold plan.room.query_room_loop2
+  unfold plan.room.query_room_with_loop2
   apply loop.spec_decr_nat (measure := fun (q : U128 × U128 × U128 × Usize) =>
       P.definitions.length - q.2.2.2.val)
     (inv := fun q => q.2.2.2.val ≤ P.definitions.length ∧
@@ -146,7 +147,7 @@ theorem global_sizes_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
       q.2.2.1.val = cl (((List.range q.2.2.2.val).map (hglobAt P A N)).sum))
   · rintro ⟨a, g, b, d⟩ ⟨hd, ha, hg, hb⟩
     dsimp only at hd ha hg hb ⊢
-    unfold plan.room.query_room_loop2.body
+    unfold plan.room.query_room_with_loop2.body
     by_cases hdn : d < alloc.vec.Vec.len rp.definitions
     · have hdn' : d.val < P.definitions.length := by
         have := alloc.vec.Vec.len_val rp.definitions; scalar_tac

@@ -31,7 +31,7 @@ defmodule Lemma.ShowRow do
         map
         |> Map.fetch!("properties")
         |> Map.new(fn {key, entry} -> {key, ShowData.from_map(entry)} end),
-      required: Map.get(map, "required", [])
+      required: Map.fetch!(map, "required")
     }
   end
 end

@@ -117,15 +117,15 @@ theorem accepting_sup_zero (c : Ctx) (A : Annotations) (L : Limits) (e : Entry)
 
 /-- A sufficient local origin at the widening entry. It concerns only records selected at
 ensured supplied sizes. Each selected family may come from its own table and record. -/
-theorem widening_sup_of_size_origin {c : Ctx} {A : Annotations} {L : Limits}
+theorem widening_sup_cost {c : Ctx} {A : Annotations} {L : Limits}
     {es : List Entry} {e : Entry} {ch : Key → Key} {rec : Place → ARec → Prop}
-    (setup : Setup c A L) (request : c.RequestRepresentable)
+    (setup : Setup c A L) {cells : Nat} (request : c.RequestCostWithin cells)
     (total : TotalLaw c (c.prog.bound A L.rows) es) (entry : e ∈ es)
     (choice : ClassChoice (c.widening A L) ch)
     (exactRec : ∀ τ a, rec τ a → ARec.Rep (c.widening A L) τ a)
     (origin : ∀ τ a, rec τ a → GoodP (c.widening A L) A τ →
       CntS.ReachRec (c.widening A L) τ a) :
-    FinLe (KSup .query (c.widening A L) ch e.place rec) (3 * Rreq c.prog A L.rows) := by
+    FinLe (KSup .query (c.widening A L) ch e.place rec) (3 * Rreq c.prog A L.rows (cells / 24)) := by
   let w := c.widening A L
   let used := fun τ a => Ens .query w ch e.place τ ∧ rec τ a
   have size : SizeFams w used := by
@@ -133,9 +133,9 @@ theorem widening_sup_of_size_origin {c : Ctx} {A : Annotations} {L : Limits}
     subst τ
     have good := (ids_good_ms setup total entry choice exactRec (ids_of_ens ha.1)).1
     exact Or.inl (size_family_eq (origin _ _ ha.2 good σ mem))
-  have count := sup_count_rep (k := .query) (ch := ch) (π₀ := e.place)
+  have count := sup_count (k := .query) (ch := ch) (π₀ := e.place)
     (env_widening setup) request setup.intake.2.1 (N := L.rows) (le_refl _)
-    (fun τ a (h : used τ a) => exactRec τ a h.2) size
+    (supRecs_of_rep (env_widening setup) (fun τ a (h : used τ a) => exactRec τ a h.2) size)
   apply count.mono
   intro σ mem
   refine ⟨?_, mem.2.1, ?_⟩
@@ -146,6 +146,17 @@ theorem widening_sup_of_size_origin {c : Ctx} {A : Annotations} {L : Limits}
   · rcases mem.2.2 with walk | ⟨τ, a, ens, walk, ha, image⟩
     · exact Or.inl walk
     · exact Or.inr ⟨τ, a, ens, walk, ⟨ens, ha⟩, image⟩
+
+theorem widening_sup_of_size_origin {c : Ctx} {A : Annotations} {L : Limits}
+    {es : List Entry} {e : Entry} {ch : Key → Key} {rec : Place → ARec → Prop}
+    (setup : Setup c A L) (request : c.RequestRepresentable)
+    (total : TotalLaw c (c.prog.bound A L.rows) es) (entry : e ∈ es)
+    (choice : ClassChoice (c.widening A L) ch)
+    (exactRec : ∀ τ a, rec τ a → ARec.Rep (c.widening A L) τ a)
+    (origin : ∀ τ a, rec τ a → GoodP (c.widening A L) A τ →
+      CntS.ReachRec (c.widening A L) τ a) :
+    FinLe (KSup .query (c.widening A L) ch e.place rec) (3 * Rreq c.prog A L.rows) :=
+  widening_sup_cost setup request.2.2.2.2.2.1 total entry choice exactRec origin
 
 /-- The selected record supplies the finished witness for each of its family endpoints. -/
 theorem widening_sup_entry {es : List Entry} {ch : Key → Key} (setup : Setup c A L)

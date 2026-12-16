@@ -181,7 +181,7 @@ theorem curOk_wf {P : Program} {n k : Nat} {ids : List Usize}
   exact (this.2 p hp).2.1
 
 theorem loop1_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hp : Platform64) (hn : P.measures.length < nameLimit)
+    (hp : DimRoom P.measures.length)
     (hC : ∀ md ∈ P.measures, md.Counted) (ids : alloc.vec.Vec Usize) (hcl : Closed P ids.val)
     (hlt : ∀ y ∈ ids.val, y.val < P.measures.length)
     (cur : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.measures.Wide))) (fuel : Usize)
@@ -221,7 +221,7 @@ theorem loop1_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
       · have hl2 : fu < alloc.vec.Vec.len rp.measures := by
           have := meas_len h; scalar_tac
         simp only [hl2, ↓reduceIte]
-        have hstep := dim_step_spec h hp hn hC fu.val hf1 (alloc.vec.Vec.deref ids)
+        have hstep := dim_step_spec h hp hC fu.val hf1 (alloc.vec.Vec.deref ids)
           (alloc.vec.Vec.deref cu) (by simpa using hcl) (by simpa using hlt) (by simpa using hc1)
         step with hstep as ⟨nx, hnx⟩
         simp only [deref_val] at hnx

@@ -60,10 +60,10 @@ theorem placesHeld_length {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 def Loop1Inv (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
     (heap0 : eval.heap.Heap) (psR : List Place)
     (st : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec eval.outcome.Place ×
-      eval.table.KeyTable × Usize) : Prop :=
+      eval.table.KeyTable × Usize) (rates : RunRates := .native) : Prop :=
   st.2.2.2.2.val ≤ st.2.2.1.val.length ∧
   ∃ (es : List Entry) (qL pL : List Place), HeapExtends heap0 st.1 ∧
-    st.1.cells.val.length ≤ heap0.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * es.length +
+    st.1.cells.val.length ≤ heap0.cells.val.length + rates.entry * es.length +
       supSum c es + pL.length * E.length ∧
     AnswerEnv ctx st.1 c L st.2.1 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧
     ClaimedSwept c es ∧
@@ -78,9 +78,9 @@ def Loop1Inv (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
 
 /-- What the loop over the queue ends with. -/
 def Loop1Post (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
-    (heap0 : eval.heap.Heap) (r : eval.heap.Heap × eval.outcome.Memo) : Prop :=
+    (heap0 : eval.heap.Heap) (r : eval.heap.Heap × eval.outcome.Memo) (rates : RunRates) : Prop :=
   ∃ es : List Entry, HeapExtends heap0 r.1 ∧
-    r.1.cells.val.length ≤ heap0.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * es.length +
+    r.1.cells.val.length ≤ heap0.cells.val.length + rates.entry * es.length +
       supSum c es + E.length * E.length ∧
     AnswerEnv ctx r.1 c L r.2 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ ClaimedSwept c es ∧
     ∀ π, Swept c (Memo.ofEntries es) π → HasEntry es π
@@ -88,25 +88,26 @@ def Loop1Post (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
 theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
     {E : List Entry} (hdet : Determinism c) (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (hEL : ∀ π, Swept c (Memo.ofEntries E) π → HasEntry E π)
-    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u) (hPC : PlaceCostOk c E) (hSh : ShapeCostOk E) (hSupE : supSum c E ≤ 2 ^ 40) (hB : E.length < Usize.max)
+    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u)
+    {rates : RunRates} (valid : rates.Valid c E) (hB : E.length < Usize.max)
     (hE30 : E.length ≤ 2 ^ 30) (hsv : SweptValSpec ctx c E)
     (hTF : ∀ es : List Entry, IsAnswer c es → ClaimedSwept c es → ∀ e ∈ es, ∀ w,
       e.outcome = .val w → InstDefinedIn c w)
     {heap0 : eval.heap.Heap} {psR : List Place} (hpsR : psR.length ≤ 2 ^ 32)
     (hroots : ∀ π, c.RootPlace π → π ∈ psR)
-    (hbud : heap0.cells.val.length + 2 * ((2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * E.length + 2 ^ 42) + (16 + 2 ^ 29 + 2 ^ 21) * E.length +
+    (hbud : heap0.cells.val.length + rates.entry * E.length + rates.supplied + rates.push * E.length +
       E.length + E.length * E.length + 2 ^ 45 ≤ Usize.max)
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo) (queue : alloc.vec.Vec eval.outcome.Place)
     (processed : eval.table.KeyTable)
-    (head : Usize) (hinv : Loop1Inv ctx c L E heap0 psR (heap, memo, queue, processed, head)) :
-    eval.machine.run_loop1 ctx.program ctx.annotations ctx.tables ctx.request heap memo queue processed head ⦃ r => Loop1Post ctx c L E heap0 r ⦄ := by
+    (head : Usize) (hinv : Loop1Inv ctx c L E heap0 psR (heap, memo, queue, processed, head) rates) :
+    eval.machine.run_loop1 ctx.program ctx.annotations ctx.tables ctx.request heap memo queue processed head ⦃ r => Loop1Post ctx c L E heap0 r rates ⦄ := by
   unfold eval.machine.run_loop1
   set Q : Nat := 2 ^ 32 + E.length * E.length with hQ
   apply loop.spec_decr_nat
     (measure := fun (q : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec eval.outcome.Place ×
       eval.table.KeyTable × Usize) =>
       (E.length - q.2.2.2.1.entries.val.length) * (Q + 1) + (Q - q.2.2.2.2.val))
-    (inv := Loop1Inv ctx c L E heap0 psR)
+    (inv := fun st => Loop1Inv ctx c L E heap0 psR st rates)
   · rintro ⟨heap, memo, queue, processed, head⟩ hinv'
     obtain ⟨hh, es, qL, pL, hext, hgrow, henv, hsub, hcl, hq, hp, hpnd, hsw, hpE, hprev, hclos,
       hroot, hqlen, hslP⟩ := hinv'
@@ -122,7 +123,7 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
       refine places_le hE hpnd (fun π hπ => ?_)
       exact hEL π (Swept.mono hlesE (hsw π (hpE π hπ).2))
     have hesE := entries_le hE hA hsub
-    have hSes := supSum_le_of_ref hA hsub hSupE
+    have hSes := supSum_le_of_ref hA hsub valid.values
     have hmul : pL.length * E.length ≤ E.length * E.length := Nat.mul_le_mul_right _ hpl_le
     have hQle : queue.val.length ≤ Q := by omega
     by_cases hlt : head < alloc.vec.Vec.len queue
@@ -167,14 +168,16 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
         · exact hprev k π' (by omega) hk'
       · simp only [↓reduceIte]
         have hswept : Swept c (Memo.ofEntries es) π := hsw π hπq
-        have hbud' : heap.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * E.length + (16 + 2 ^ 29 + 2 ^ 21) * E.length +
-            E.length + 2 ^ 42 + 2 ^ 45 ≤ Usize.max := by omega
+        have remaining := congrArg (rates.entry * ·) (Nat.add_sub_of_le hesE)
+        rw [Nat.mul_add] at remaining
+        have hbud' : heap.cells.val.length + rates.entry * (E.length - es.length) + rates.push * E.length +
+            E.length + (rates.supplied - supSum c es) + 2 ^ 45 ≤ Usize.max := by omega
         have hidd : ∀ es', RunDone c E es es' π → ∀ w, Memo.ofEntries es' π = some (.val w) →
             InstDefinedIn c w := by
           intro es' hd w hw'
           obtain ⟨e, he, hep, heo⟩ := ofEntries_exists hw'
           exact hTF es' hd.1 (claimedSwept_extend hswept hcl hd) e he w heo
-        have hsweep := sweep_place_spec hS hC hdet hE hEall hEL hDB hNum hCost hHas hPC hSh hSupE hB hE30 hbud' hsv hidd henv hsub
+        have hsweep := sweep_place_spec hS hC hdet hE hEall hEL hDB hNum hHas valid hB hE30 hbud' hsv hidd henv hsub
           hswept hprep
         step with hsweep as ⟨found, heap1, memo1, es', hdone, hext1, hlen1, henv1, ps, hps, hnd,
           hpsE, hiff⟩
@@ -195,6 +198,8 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
               exact hEL x (Swept.mono hlesE hswept)
         simp only [List.length_append, List.length_singleton] at hpl1
         have hesl : es.length ≤ es'.length := by rw [hnew]; simp
+        have charged := congrArg (rates.entry * ·) (Nat.add_sub_of_le hesl)
+        rw [Nat.mul_add] at charged
         have hS1 : supSum c es ≤ supSum c es' := supSum_ext hdone.2.1
         have hmul1 : (pL.length + 1) * E.length = pL.length * E.length + E.length := Nat.succ_mul _ _
         have hqq : queue1.val.length = queue.val.length + found.val.length := by rw [hq1]; simp

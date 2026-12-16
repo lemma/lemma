@@ -158,7 +158,7 @@ theorem ewTail_filter {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     omega
   have hl1 : heap.cells.val.length + 2 ≤ Usize.max := by
     have := hP.2.2.2.2.1
-    unfold HeapRoom at this
+    have := this.slack
     omega
   step with value_list_spec heap kept (keep ts' xs) hP.2.2.1 hl1 hl30 hkr as ⟨i, heap3, hg, hv⟩
   exact ⟨_, _, rfl, rfl, OutcomeRep.val hv, hg⟩
@@ -188,7 +188,7 @@ theorem ewTail_sort {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     omega
   have hl1 : heap.cells.val.length + 2 ≤ Usize.max := by
     have := hP.2.2.2.2.1
-    unfold HeapRoom at this
+    have := this.slack
     omega
   step with value_list_spec heap sorted (sortThunks desc ts' xs) hP.2.2.1 hl1 hl30 hkr as
     ⟨i, heap3, hg, hv⟩
@@ -198,17 +198,16 @@ theorem lb_purePre {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hP : PureEnv ctx heap c) : PurePre ctx heap c :=
   ⟨hP.1, hP.2.1, hP.2.2.1, hP.2.2.2.1, hP.2.2.2.2.2.1, hP.2.2.2.2.2.2⟩
 
-theorem lb_room36 {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    (hP : PureEnv ctx heap c) : heap.cells.val.length + 2 ^ 36 ≤ Usize.max := by
+theorem fold_room {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    (hP : PureEnv ctx heap c) : heap.cells.val.length + 18 ≤ Usize.max := by
   have := hP.2.2.2.2.1
-  unfold HeapRoom at this
+  have := this.slack
   omega
 
-theorem lb_h45 {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    (hP : PureEnv ctx heap c) : 2 ^ 45 ≤ Usize.max := by
-  have := hP.2.2.2.2.1
-  unfold HeapRoom at this
-  omega
+theorem fold_dimensions {op : Op} {T : Elem} {xs : List Value} (side : FoldSide op T xs) :
+    ∀ x : Value, x.OfElem T → F1.DimensionRoom x := by
+  obtain ⟨P, small, ty⟩ := side.2.1.2
+  exact F1.dimensionRoom_of_plan small ty
 
 /-- The tail of `sum`. -/
 theorem ewTail_sum {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
@@ -228,8 +227,8 @@ theorem ewTail_sum {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
           Grew ctx.program.exprs.nodes.val heap heap3 (4 * xs.length + 1) ⦄) := by
   unfold ewTail
   obtain ⟨⟨out, heap3⟩, hr, hg, hrep⟩ := spec_imp_exists
-    (lb_sum_out_spec (lb_purePre hP) (lb_room36 hP) place.frame Φ ty T
-      (alloc.vec.Vec.deref vs) xs (lb_h45 hP) hside hΦ hT (lb_vals_rep hvs))
+    (lb_sum_out_spec (lb_purePre hP) (fold_room hP) place.frame Φ ty T
+      (alloc.vec.Vec.deref vs) xs hside (fold_dimensions hside) hΦ hT (lb_vals_rep hvs))
   dsimp only
   rw [hr]
   simp only [Std.bind_ok]
@@ -266,8 +265,8 @@ theorem ewTail_product {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
           Grew ctx.program.exprs.nodes.val heap heap3 (4 * xs.length + 3) ⦄) := by
   unfold ewTail
   obtain ⟨⟨out, heap3⟩, hr, hg, hrep⟩ := spec_imp_exists
-    (lb_product_out_spec (lb_purePre hP) (lb_room36 hP) place.frame Φ
-      (alloc.vec.Vec.deref vs) xs (lb_h45 hP) T hside hΦ (lb_vals_rep hvs))
+    (lb_product_out_spec (lb_purePre hP) (fold_room hP) place.frame Φ
+      (alloc.vec.Vec.deref vs) xs T hside (fold_dimensions hside) hΦ (lb_vals_rep hvs))
   dsimp only
   rw [hr]
   simp only [Std.bind_ok]

@@ -100,7 +100,7 @@ def GChildrenPostL (nodes : List ir.program.Node) (P : Program) (A : Annotations
       eval.query.world.World × eval.heap.Heap × eval.query.table.IdSet) : Prop :=
   ∃ ps', WS nodes P A N U heapB w wid T rs W heap ps q.2.1 q.2.2.1 ps' ∧
     (∀ out, q.1 = .Ok out →
-      out.val.length ≤ appsOf w.ctx.prog A' I.definition +
+      out.val.length ≤ Lemma.Ir.Room.appsOf w.ctx.prog A' I.definition +
         rowLists w.ctx.prog I.definition * (Nr + 1) ∧
       ReadsAll ps' out.val ∧ (∀ y ∈ out.val, ReadsFin q.2.1 y.reads) ∧
       (∀ y ∈ out.val, GChild nodes w leads
@@ -150,7 +150,7 @@ theorem global_children_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
     {mine : eval.query.table.IdSet} (hmine : ReadsOk ps mine)
     (hroom : 18 * S P A N + 2 ^ 34 ≤ Usize.max)
     (hents : W.ctx.tables.application_of.entries.val.length < 2 ^ 60)
-    (hcap : appsOf w.ctx.prog A' I.definition + rowLists w.ctx.prog I.definition * (L.rows + 1) +
+    (hcap : Lemma.Ir.Room.appsOf w.ctx.prog A' I.definition + rowLists w.ctx.prog I.definition * (L.rows + 1) +
       2 * S P A N + 2 ≤ Usize.max)
     (hSizes : ∀ sd : Usize, w.ctx.evidence.site (Demand.zeroToOne I.path) = some sd.val →
       SizeCover U T I sd units.val)
@@ -159,7 +159,7 @@ theorem global_children_L {A' : Annotations} {L : Limits} (E : Demand.Env w A' L
       D.members.length mm → RowsCover U w T I mm.label)
     (hZ : ZCover U T I.path) :
     eval.query.world.World.global_children W heap i units leads mine ⦃
-      fun q => ∃ ps', ChildParts ps' (appsOf w.ctx.prog A' I.definition +
+      fun q => ∃ ps', ChildParts ps' (Lemma.Ir.Room.appsOf w.ctx.prog A' I.definition +
         rowLists w.ctx.prog I.definition * (L.rows + 1)) W heap i units leads mine q ∧
       ps'.length ≤ Pid P A N ∧ GChildrenPostL nodes P A N U heapB w wid T rs A' L.rows leads.val units.val D I
         W.ctx.tables.application_of.entries.val.length W heap ps mine q ⦄ := by

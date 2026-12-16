@@ -99,11 +99,37 @@ theorem occ_chain {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : L
     exact ⟨D, hD, r, hr, n', cF, cb, ch, hn',
       List.Sublist.trans (List.Sublist.append_left (List.sublist_cons_self _ _) ch) hs', hch, hlen⟩
 
-/-- An occurrence of a planned program has at most `largest` operands, and its scope at most
-`largest` binders. -/
-theorem occ_small {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d : Nat} {Γ : Scope}
-    {ns : List Nat} {e : Expr} {a : Ann} (h : Occ c.prog A d Γ ns e a) (hne : ¬ e.IsSizeOf) :
-    e.operandCount ≤ largest ∧ Γ.binders.length ≤ largest := by
+/-- Each frame is local to one definition, so its binders only require the
+body operators from that definition. -/
+def ShapesWithin (P : Program) (A : Annotations) (limit : Nat) : Prop :=
+  ∀ (d : Nat) (D : Definition), P.definitions[d]? = some D →
+    (∀ o ∈ D.occs A d 0, o.1.operandCount ≤ limit) ∧
+    ((D.occs A d 0).filter fun o => o.1.bodyOp?.isSome).length ≤ limit
+
+theorem shapesWithin_plan {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
+    ShapesWithin c.prog A largest := by
+  intro d D hD
+  have hsmall := hS.planned.hsmall
+  unfold TooLarge at hsmall
+  constructor
+  · intro o ho
+    by_contra hlt
+    exact hsmall (Or.inr (Or.inr (Or.inr (Or.inr ⟨d, D, hD,
+      Or.inr (Or.inr (Or.inl ⟨o, ho, by omega⟩))⟩))))
+  · have hmem : (D, d) ∈ c.prog.definitions.zipIdx := List.mem_zipIdx_iff_getElem?.mpr hD
+    have hsum : ((D.occs A d 0).filter fun o => o.1.bodyOp?.isSome).length ≤
+        ((c.prog.definitions.zipIdx).map fun p =>
+          ((p.1.occs A p.2 0).filter fun o => o.1.bodyOp?.isSome).length).sum :=
+      List.le_sum_of_mem (List.mem_map_of_mem (f := fun p : Definition × Nat =>
+        ((p.1.occs A p.2 0).filter fun o => o.1.bodyOp?.isSome).length) hmem)
+    have : ¬ largest < ((c.prog.definitions.zipIdx).map fun p =>
+        ((p.1.occs A p.2 0).filter fun o => o.1.bodyOp?.isSome).length).sum :=
+      fun hlt => hsmall (Or.inr (Or.inr (Or.inr (Or.inl hlt))))
+    omega
+
+theorem occ_shape {P : Program} {A : Annotations} {limit : Nat} (bounds : ShapesWithin P A limit)
+    {d : Nat} {Γ : Scope} {ns : List Nat} {e : Expr} {a : Ann} (h : Occ P A d Γ ns e a)
+    (hne : ¬ e.IsSizeOf) : e.operandCount ≤ limit ∧ Γ.binders.length ≤ limit := by
   obtain ⟨D, hD, r, hr, n, F, b, ch, hsz, hs, hch, hlen⟩ := occ_chain h hne
   have hocc : (Expr.occ 0 r.2 r.1).Sublist (D.occs A d 0) := by
     unfold Definition.occs
@@ -115,12 +141,8 @@ theorem occ_small {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d
     refine hall.subset (List.mem_append_right _ ?_)
     rw [Expr.occFuel_succ]
     exact List.mem_cons_self
-  have hsmall := hS.planned.hsmall
-  unfold TooLarge at hsmall
-  refine ⟨?_, ?_⟩
-  · by_contra hlt
-    exact hsmall (Or.inr (Or.inr (Or.inr (Or.inr ⟨d, D, hD,
-      Or.inr (Or.inr (Or.inl ⟨_, hhead, by simpa using hlt⟩))⟩))))
+  obtain ⟨operands, bodies⟩ := bounds d D hD
+  refine ⟨operands _ hhead, ?_⟩
   · have hchs : ch.Sublist (D.occs A d 0) :=
       List.Sublist.trans (List.sublist_append_left _ _) hall
     have hf : ch.length ≤ ((D.occs A d 0).filter fun o => o.1.bodyOp?.isSome).length := by
@@ -128,27 +150,26 @@ theorem occ_small {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d
       have h2 : ch.filter (fun o => o.1.bodyOp?.isSome) = ch := List.filter_eq_self.mpr hch
       rw [h2] at h1
       exact h1
-    have hmem : (D, d) ∈ c.prog.definitions.zipIdx := List.mem_zipIdx_iff_getElem?.mpr hD
-    have hsum : ((D.occs A d 0).filter fun o => o.1.bodyOp?.isSome).length ≤
-        ((c.prog.definitions.zipIdx).map fun p =>
-          ((p.1.occs A p.2 0).filter fun o => o.1.bodyOp?.isSome).length).sum :=
-      List.le_sum_of_mem (List.mem_map_of_mem (f := fun p : Definition × Nat =>
-        ((p.1.occs A p.2 0).filter fun o => o.1.bodyOp?.isSome).length) hmem)
-    have : ¬ largest < ((c.prog.definitions.zipIdx).map fun p =>
-        ((p.1.occs A p.2 0).filter fun o => o.1.bodyOp?.isSome).length).sum :=
-      fun hlt => hsmall (Or.inr (Or.inr (Or.inr (Or.inl hlt))))
     omega
 
-theorem shapeCostOk_answer {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {E : List Entry}
-    (hE : IsAnswer c E) (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) :
-    ShapeCostOk E := by
+/-- An occurrence of a planned program has at most `largest` operands, and its scope at most
+`largest` binders. -/
+theorem occ_small {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d : Nat} {Γ : Scope}
+    {ns : List Nat} {e : Expr} {a : Ann} (h : Occ c.prog A d Γ ns e a) (hne : ¬ e.IsSizeOf) :
+    e.operandCount ≤ largest ∧ Γ.binders.length ≤ largest := by
+  exact occ_shape (shapesWithin_plan hS) h hne
+
+theorem shapeCost_le_limit {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {E : List Entry}
+    (hE : IsAnswer c E) (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
+    {limit : Nat} (bounds : ShapesWithin c.prog c.ann limit) :
+    ∀ e ∈ E, shapeCost e.place ≤ 2 * limit := by
   intro e he
   rcases framed_all' hS hE hall e he with ⟨d, Γ, a, ns, hF, ho, -⟩ | ⟨m, u, j, hp, -⟩
   · unfold shapeCost
     split
     · rename_i f n args hx
       rw [hx] at ho
-      obtain ⟨h1, h2⟩ := occ_small hS ho (by simp [Expr.IsSizeOf])
+      obtain ⟨h1, h2⟩ := occ_shape bounds ho (by simp [Expr.IsSizeOf])
       simp [Expr.operandCount, Expr.parts] at h1
       cases hF with
       | mk hw hi hd hl hn hb =>
@@ -157,11 +178,16 @@ theorem shapeCostOk_answer {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {E : Li
         omega
     · rename_i fs hx
       rw [hx] at ho
-      obtain ⟨h1, -⟩ := occ_small hS ho (by simp [Expr.IsSizeOf])
+      obtain ⟨h1, -⟩ := occ_shape bounds ho (by simp [Expr.IsSizeOf])
       simp [Expr.operandCount, Expr.parts] at h1
       omega
     · omega
   · rw [hp]
     simp [shapeCost]
+
+theorem shapeCostOk_answer {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {E : List Entry}
+    (hE : IsAnswer c E) (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) :
+    ShapeCostOk E := by
+  exact shapeCost_le_limit hS hE hall (shapesWithin_plan hS)
 
 end Lemma.Machine

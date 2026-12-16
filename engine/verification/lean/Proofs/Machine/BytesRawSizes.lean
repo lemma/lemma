@@ -84,7 +84,7 @@ theorem amountSizes {ctx h m sup n fs v os s hv} (env : DimensionEnv ctx)
     (size : (fs : Slice eval.request.ReqFactor).val.length ≤ 2^28)
     (len : (os : OutcomeVec).val.length = fs.val.length)
     (total : (v : ReadVec).val.length + fs.val.length ≤ 2^32)
-    (word : Usize.max = 2^64-1) (wf : WfHeap ctx.program.exprs.nodes.val h)
+    (wf : WfHeap ctx.program.exprs.nodes.val h)
     (startCells : h.cells.val.length ≤ visitCells)
     (post : WfHeap ctx.program.exprs.nodes.val hv) (small : CellsSmall hv) (limit : hv.cells.val.length ≤ visitCells)
     (valid : Rational.Valid n) (call : amount_sizes ctx h m sup n fs ⟨v,os⟩ = ok (s,hv)) :
@@ -110,7 +110,7 @@ theorem amountSizes {ctx h m sup n fs v os s hv} (env : DimensionEnv ctx)
     obtain ⟨⟨strict,h2⟩,test,call⟩ := (bind_eq_ok ..).mp call
     have pushes := unitOutcomePath (extra := extra) (os := os) (by omega) two
     refine ⟨w,all,strict,h2,one,appended (by omega) (by rwa [← ga_loop3_eq]),two,pushes,test,
-      sizeSources word wf build test ?_,?_⟩
+      sizeSources wf build test ?_,?_⟩
     · rintro o rfl
       cases Result.ok_injective call
       exact ⟨post,limit.trans (by decide),visitBytes post small (by omega)⟩

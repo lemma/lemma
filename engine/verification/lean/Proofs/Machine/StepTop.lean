@@ -17,7 +17,7 @@ namespace Lemma.Machine
 open Lemma.Link Lemma.Link.Lists Lemma.Ir Classical
 
 theorem step_on_top (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    {memo : eval.outcome.Memo} {c : Ctx} {L : Limits} {E es0 es : List Entry} {π0 p' : Place}
+    {memo : eval.outcome.Memo} {c : Ctx} [RunLayout c] {L : Limits} {E es0 es : List Entry} {π0 p' : Place}
     {ps' : List Place} {i0 : Nat} {is' : List Nat} {p : eval.outcome.Place} {k : Usize}
     (hdet : Determinism c) (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E)
     (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u)
@@ -26,6 +26,7 @@ theorem step_on_top (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p p')
     (hk : CursorFrom ctx c L p heap memo k) :
     ∃ heap1, HeapExtends heap heap1 ∧ CellsSmall heap1 ∧
+      StepSide c (Memo.ofEntries es) p' ∧
       WfHeap ctx.program.exprs.nodes.val heap1 ∧
       ((∃ rs o rs' o', eval.steps.step ctx heap memo p k = .ok (.Done rs o, heap1) ∧
           DoneRep ctx.program.exprs.nodes.val heap1 rs o rs' o' ∧
@@ -46,21 +47,28 @@ theorem step_on_top (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx
     fun q hq => hNum ep (List.mem_of_getElem? hep) q (by rw [hpp] at *; exact hq)
   have hhas : c.prog.HasExpr p'.expr ∨ ∃ m u, p'.expr = .sizeOf m u := by
     have := hHas ep (List.mem_of_getElem? hep); rw [hpp] at this; exact this
+  have keyed : Room.Lmax c.prog c.ann L.rows * (1 + Room.κ c.prog) < Usize.max := by
+    have input := henv.2.2.1
+    unfold RunLayout.input at input
+    split at input
+    · exact input.2.1
+    · exact keyedRaw_of_wide henv.2.2.2.2.1 (by have := Encode.usize_max_64 input.1.1; omega)
   have hans : StepSide c (Memo.ofEntries es) p' :=
-    stepSide_of_answer henv.2.2.2.2.1 henv.2.2.1 hA.ans hE hEall ⟨ep, List.mem_of_getElem? hep, hpp⟩
+    stepSide_of_answer henv.2.2.2.2.1 henv.step.2.2.1 hA.ans hE hEall ⟨ep, List.mem_of_getElem? hep, hpp⟩
+      keyed
   rw [hC ctx heap c L memo es p p' k henv.step hp hfits hhas hans hk]
   obtain ⟨hsound, hcomp⟩ := stepAny hS ctx heap c L memo es p p' henv.step hp trivial hfits hhas hans
   by_cases hall : ∀ r ∈ ep.reads, Memo.ofEntries es r ≠ none
   · obtain ⟨rs, o, heap1, hst, hdone⟩ := ((hcomp (Memo.ofEntries E) ep.reads ep.outcome hle hstep hDBe).1 hall)
     obtain ⟨hext, hwf, hcs, hsd⟩ := hsound _ _ hst
-    exact ⟨heap1, hext, hcs, hwf,
+    exact ⟨heap1, hext, hcs, hans, hwf,
       Or.inl ⟨rs, o, ep.reads, ep.outcome, hst, hdone, (hsd.2 _ _ hdone).1, (hsd.2 _ _ hdone).2⟩⟩
   · obtain ⟨q, k', heap1, πq, hst, hq, pre, post, hrs, hnone, hpre⟩ :=
       ((hcomp (Memo.ofEntries E) ep.reads ep.outcome hle hstep hDBe).2 hall)
     obtain ⟨hext, hwf, hcs, hsn⟩ := hsound _ _ hst
     obtain ⟨j, hj, hA'⟩ := Abs.need hdet hE hA hnone
       ⟨Memo.ofEntries E, ep.reads, ep.outcome, hle, hstep, pre, post, hrs, hpre⟩
-    refine ⟨heap1, hext, hcs, hwf,
+    refine ⟨heap1, hext, hcs, hans, hwf,
       Or.inr ⟨q, k', πq, j, hst, hq, hj, hA', hnone, ?_, hsn.2⟩⟩
     obtain ⟨eq, heq, hqq⟩ := hA'.onref.head
     intro hqp

@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q11Rest
 
 /-! `plan::room` (`query_room`), `fold`: one occurrence adds its cells, reads, materialized ids,
@@ -77,18 +78,17 @@ macro "fold_reads" : tactic => `(tactic| (
   subst c))
 
 set_option maxHeartbeats 600000 in
-theorem fold_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
-    (A : Annotations) (N : Nat) (hin : PlanInputs rp ra P A) (reg : Bool) (M : Nat → Nat → Nat)
+theorem fold_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program) [policy : ReadPolicy P]
+    (A : Annotations) (N : Nat) (hin : BudgetInputs rp ra P A) (reg : Bool) (M : Nat → Nat → Nat)
     (e1 mm : Nat) (w : plan.room.Walk) (hw : WalkRep ra P A N reg M e1 mm w) (env : plan.room.Env)
     (o : Occ) (hW : EnvRep rp ra P N env o.W) (hC : EnvRep rp ra P N env o.C) (id : Nat)
     (s : plan.room.Site) (hs : SiteRep rp ra P A N id s o) (out : plan.room.Folds) (n : Nat)
-    (X : FoldsN) (hX : FoldsRep out n X) :
+    (X : FoldsN) (hX : FoldsRep P out n X) :
     plan.room.fold w env s out ⦃ r =>
       r.1.val = cl (o.rrOne P A N + (cnt P A N o.W o.e o.a).fa) ∧
-      FoldsRep r.2 n (X.step P A N reg n M e1 mm o) ∧ r.2.root = out.root ⦄ := by
-  have hrep : P.Representable := hin.2.2.2.2.1
+      FoldsRep P r.2 n (X.step P A N reg n M e1 mm o) ∧ r.2.root = out.root ⦄ := by
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hwa : WfAnnotations ra := hin.2.2.2.1
-  have hm64 := pl2_usize_max_64 hrep.1
   obtain ⟨d, W, C, e, a, F, abs, prod⟩ := o
   obtain ⟨node, sa_, f, sa, sabs, ops, kw, kc, vw, vc, count, sprod⟩ := s
   obtain ⟨hn, he, hhas, ha, hf, hsa, habs, hops, hkw, hkc, hkwcl, hvw, hvc, hcount, hprod⟩ := hs
@@ -97,7 +97,7 @@ theorem fold_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P
   subst sprod
   have hpm : e.parts.length ≤ Usize.max := by
     have := hasExpr_parts_28 hrep hhas
-    rw [hm64]; omega
+    scalar_tac
   have hopsl : ops.val.length = W.ops.length := by simpa using hops.length_eq
   have hkw0gen : (if decide (kw.length = 0) = true then plan.room.cnt_zero
       else Slice.index_usize kw 0#usize) ⦃ c => ∃ K, CntRep c K ∧
@@ -134,7 +134,7 @@ theorem fold_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P
   step with reads_per_element_spec P w.keys hkeys hn he as ⟨r1, hr1⟩
   -- `sup`: `Room.supRd` of the member of a `given`
   apply spec_bind (Pₘ := fun (r : ir.program.Node × U128) => r.1 = node ∧
-    ∀ l fb, e = .given l fb → r.2.val = cl (supRd P A N W.d l))
+    ∀ l fb, e = .given l fb → r.2.val = cl (readSupply P A N W.d l))
   · cases he <;> (obtain rfl := Option.some.inj (hn.symm.trans ‹rp.exprs.nodes.val[id]? = some _›)) <;>
       simp only
     case givenNone | givenSome =>
@@ -351,7 +351,7 @@ theorem fold_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P
       fold_maxima
       rename_i g nn args dl nl ars hgd hnn hars hh
       obtain ⟨hcnt, hkK⟩ := hcount dl nl ars rfl
-      have hlab := argsRep_names hars
+      have hlab := argsRep_labels hhas hars
       have hmin : min args.val.length count.val = min ars.length a.parts.length := by
         have := (argsRep_label hars).1
         simp only [Expr.parts, List.length_map] at hcnt
@@ -366,7 +366,7 @@ theorem fold_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P
         have hdn : dl < n := hgd.1 ▸ hgn
         refine spec_ite_pos hg ?_
         step with fold_loop2_spec kw count out.args g args n X.args
-          (kidCnt P A N false W (.apply dl nl ars) a) hX.args hX.len hgn hX.ok hlab hrep.1
+          (kidCnt P A N false W (.apply dl nl ars) a) hX.args hX.len hgn hX.ok hlab (hrep.1)
           (fun j hj => hkK j (by omega)) as ⟨v1, hv1, hv2, hv3⟩
         rw [hgd.1, hmin, h2] at hv1
         have hargs : TabRep v1.val (FoldsN.step P A N false n M e1 mm X
@@ -405,7 +405,7 @@ theorem fold_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P
     case apply =>
       rename_i g nn args dl nl ars hgd hnn hars hh
       obtain ⟨hcnt, hkK⟩ := hcount dl nl ars rfl
-      have hlab := argsRep_names hars
+      have hlab := argsRep_labels hhas hars
       have hmin : min args.val.length count.val = min ars.length a.parts.length := by
         have := (argsRep_label hars).1
         simp only [Expr.parts, List.length_map] at hcnt
@@ -420,7 +420,7 @@ theorem fold_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P
         have hdn : dl < n := hgd.1 ▸ hgn
         refine spec_ite_pos hg ?_
         step with fold_loop0_spec kw count out.args g args n X.args
-          (kidCnt P A N false W (.apply dl nl ars) a) hX.args hX.len hgn hX.ok hlab hrep.1
+          (kidCnt P A N false W (.apply dl nl ars) a) hX.args hX.len hgn hX.ok hlab (hrep.1)
           (fun j hj => hkK j (by omega)) as ⟨v1, hv1, hv2, hv3⟩
         rw [hgd.1, hmin, h2] at hv1
         have hargs : TabRep v1.val (FoldsN.step P A N true n M e1 mm X

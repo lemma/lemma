@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WidthInputs
 public import Proofs.Room.Q42Shapes
 
 /-! `plan::room::regions`, the first two loops: the shape, the row members and the places of each
@@ -45,7 +46,7 @@ theorem idsAt_push_lt' {β : Type} (xs : List β) (v : β) (p : Nat) (h : p < xs
 
 /-- The first loop of `regions`. -/
 theorem regions_loop0_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (hin : PlanInputs rp ra P A)
+    (hin : BudgetInputs rp ra P A)
     (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
     (hoccs : List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
         List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) occs.val P.definitions.zipIdx) :
@@ -54,7 +55,7 @@ theorem regions_loop0_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
       (alloc.vec.Vec.new (alloc.vec.Vec Usize)) (alloc.vec.Vec.new U128) 0#usize ⦃ r =>
         Reg0 P A N r.1.val r.2.1.val r.2.2.val P.definitions.length ⦄ := by
   have hprog : ProgramRep rp P := hin.1
-  have hrep : P.Representable := hin.2.2.2.2.1
+  have hrep : Walkable P := hin.2.2.2.2.1
   have hn : rp.definitions.val.length = P.definitions.length := hprog.1.length_eq
   unfold plan.room.regions_loop0
   apply loop.spec_decr_nat
@@ -95,11 +96,11 @@ theorem regions_loop0_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
         have hle := usize_le_cap (alloc.vec.Vec.len rd.members)
         rw [h0, hml] at hle
         rw [hc1, cast_usize_u128, h0, hml, cl_of_le hle]
-      obtain ⟨D', hD', hsum, hle⟩ := rows_rust hprog hrep.1 hrep.2.2.1 p.val (by omega)
+      obtain ⟨D', hD', hsum, hle⟩ := rows_rust hprog hrep.2.2.1 p.val (by omega)
       step with row_count_spec rp p D' hD' (by rw [hsum]; exact hle) as ⟨rc, hrc⟩
       step as ⟨c2, hc2⟩
       have hc2' : c2.val = cl (rowsAt P p.val) := by
-        rw [hc2, cast_usize_u128, hrc, rowsAt_cl P hrep.2.2.1 hrep.1, hsum]
+        rw [hc2, cast_usize_u128, hrc, rowsAt_cl P hrep.2.2.1, hsum]
       step with sat_add_cl c1 c2 _ _ hc1' hc2' as ⟨i5, hi5⟩
       rw [slice_at p hv]
       simp only [bind_ok]

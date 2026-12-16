@@ -1,4 +1,5 @@
 module
+import Proofs.Machine.History
 public import Proofs.Machine.PlacedAdd
 public import Proofs.Machine.PlacedSem
 public import Proofs.Machine.SweepPlace
@@ -51,7 +52,7 @@ theorem rule_places_spec {c : Ctx} {ctx : eval.context.Ctx} {heap : eval.heap.He
     (hm : MemoRep c ctx.program.exprs.nodes.val heap memo es) (hdup : (es.map (·.place)).Nodup)
     (hk : KeptRep ctx.program.exprs.nodes.val heap kept es)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p π0) (he : HasEntry es π0)
-    (hparts : π0.expr.parts.length ≤ 2 ^ 28) (hmax : 2 ^ 45 ≤ Usize.max) (hB : E.length < Usize.max)
+    (hparts : π0.expr.parts.length ≤ 2 ^ 28) (hmax : 2 ^ 28 < Usize.max) (hB : E.length < Usize.max)
     (hin : ∀ π, RulePlaces es π0 π → ∃ e ∈ E, e.place = π) :
     eval.machine.rule_places ctx memo (alloc.vec.Vec.deref kept) p ⦃ r =>
       ∃ ps, PlaceSetRep ctx.program.exprs.nodes.val heap r ps ∧ ps.Nodup ∧
@@ -152,18 +153,18 @@ theorem elemOf_inj {π0 π1 x : Place} (h0 : ElemOf π0 x) (h1 : ElemOf π1 x) :
   rfl
 
 theorem add_element_places_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx}
-    {c : Ctx} {L : Limits} {E es0 : List Entry} {π0 : Place} {heap : eval.heap.Heap}
+    {c : Ctx} [RunLayout c] {L : Limits} {E es0 : List Entry} {π0 : Place} {heap : eval.heap.Heap}
     {memo : eval.outcome.Memo} {kept : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)}
     {places : eval.machine.PlaceSet} {p : eval.outcome.Place} {ps0 : List Place}
     (hdet : Determinism c) (hE : IsAnswer c E)
     (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (hEP : ∀ π, PlacedIn c E π → HasEntry E π)
-    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E)
+    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E)
     (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u)
-    (hPC : PlaceCostOk c E) (hSh : ShapeCostOk E) (hSupE : supSum c E ≤ 2 ^ 40)
+    {rates : RunRates} (valid : rates.Valid c E)
     (hB : E.length < Usize.max)
-    (hbud : heap.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (E.length - es0.length) +
-      (16 + 2 ^ 29 + 2 ^ 21) * E.length + 3 * E.length + 2 ^ 42 + 2 ^ 45 ≤ Usize.max)
+    (hbud : heap.cells.val.length + rates.entry * (E.length - es0.length) +
+      rates.push * E.length + 3 * E.length + (rates.supplied - supSum c es0) + RunLayout.reserve c ≤ Usize.max)
     (henv : AnswerEnv ctx heap c L memo es0) (hsub : ∀ e ∈ es0, ∃ e' ∈ E, e'.place = e.place)
     (hcl : ClaimedPlaced c es0) (hπ0 : PlacedIn c es0 π0) (he0 : HasEntry es0 π0)
     (hk : KeptRep ctx.program.exprs.nodes.val heap kept es0)
@@ -174,7 +175,7 @@ theorem add_element_places_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval
       ∃ es, (∃ new, es = es0 ++ new) ∧ HeapExtends heap r.1 ∧
         (∃ el : List Place, el.Nodup ∧ (∀ x ∈ el, ∃ e ∈ E, e.place = x) ∧ (∀ x ∈ el, ElemOf π0 x) ∧
         r.1.cells.val.length ≤ heap.cells.val.length +
-          (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es.length - es0.length) +
+          rates.entry * (es.length - es0.length) +
           (supSum c es - supSum c es0) + 3 * el.length) ∧
         AnswerEnv ctx r.1 c L r.2.1 es ∧ KeptRep ctx.program.exprs.nodes.val r.1 r.2.2.1 es ∧
         (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ ClaimedPlaced c es ∧
@@ -183,6 +184,7 @@ theorem add_element_places_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval
           ps.Nodup ∧ ∀ π, π ∈ ps ↔ π ∈ ps0 ∨ ElemStep es π0 π ⦄ := by
   rcases π0 with ⟨Φ, e0⟩
   have hn : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1.1
+  have reserve := RunLayout.minimum c
   have hA0 : IsAnswer c es0 := henv.2.2.2.2.2.2.1
   have hle0 := ofEntries_le_ref hdet hA0 hE hsub
   unfold eval.machine.add_element_places
@@ -219,7 +221,7 @@ theorem add_element_places_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval
       obtain ⟨e, he, hep⟩ := hEP _ (hlP.mono (fun π o h => hle0 π o h))
       obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
       exact ⟨i, e, hi, hep⟩
-    have hrun := run_place_keeping_spec hS hC hdet hE hEall hDB hNum hCost hHas hPC hSh hSupE hB
+    have hrun := run_place_keeping_spec hS hC hdet hE hEall hDB hNum hHas valid hB
       (by omega) henv hsub hpl hlE true kept (fun _ => hk)
     refine spec_bind hrun ?_
     rintro ⟨heap1, memo1, kept1⟩ ⟨es1, hext1, hlen1, henv1, hdone, hkept1⟩
@@ -237,10 +239,10 @@ theorem add_element_places_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval
     have hsub1 := hdone.2.2.1
     have hle1 := ofEntries_le_ref hdet hA1 hE hsub1
     have hes1E : es1.length ≤ E.length := entries_le hE hA1 hsub1
-    have hSes1 : supSum c es1 ≤ 2 ^ 40 := supSum_le_of_ref hA1 hsub1 hSupE
+    have hSes1 : supSum c es1 ≤ rates.supplied := supSum_le_of_ref hA1 hsub1 valid.values
     have hS01 : supSum c es0 ≤ supSum c es1 := supSum_ext hdone.2.1
-    have hK : (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es1.length - es0.length) ≤
-        (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (E.length - es0.length) :=
+    have hK : rates.entry * (es1.length - es0.length) ≤
+        rates.entry * (E.length - es0.length) :=
       Nat.mul_le_mul_left _ (by omega)
     have hhasl : HasEntry es1 ⟨Φ, l⟩ := hdone.2.2.2.1
     have hopl : ∀ l' b', (⟨Φ, e0⟩ : Place).expr.bodyOp? = some (l', b') →
@@ -313,13 +315,14 @@ theorem add_element_places_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval
             rcases hsub π hπ with h | h
             · exact hps0E π h
             · exact hElemE π h))
-        step with hloop as ⟨heap2, places1, hgrew, ps, hps', hnd', hmem⟩
+        step with QueryWorld.with_call hloop as ⟨heap2, places1, call, hgrew, ps, hps', hnd', hmem⟩
         obtain ⟨hext2, hw2, hlen2, hcs2⟩ := hgrew
         have hcs2' := hcs2 henv1.2.2.2.2.2.2.2.2.1
         refine ⟨es1, ⟨new1, hnew1⟩, HeapSpec.heapExtends_trans hext1 hext2,
           ⟨el, helnd, fun x hx => hElemE x (helm x hx), fun x hx => ?_, by omega⟩,
           stepEnv_extend henv1 hext2 hw2 (memoRep_mono' hext2 hm1) hA1
-            (by unfold HeapRoom; omega) hcs2' henv1.doubled,
+            (RunLayout.room_of henv1.2.2.1 henv1.2.2.2.2.2.2.2.1 hw2 (by omega)
+              (fun writes ranges => writes.elements hw1 ranges call)) hcs2' henv1.doubled,
           keptRep_mono hext2 hk1, hsub1, hcl1, hopl, ps, hps', hnd', fun π => ?_⟩
         · obtain ⟨k, t, -, -, rfl⟩ := helm x hx
           exact ⟨t, k + 1, rfl⟩
@@ -531,18 +534,18 @@ theorem mayRead_iff {c : Ctx} {es1 es2 : List Entry} {π0 π : Place} (hA2 : IsA
     · exact .part hx
     · exact .element hb hl hv ht
 
-theorem placed_from_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
+theorem placed_from_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} [RunLayout c] {L : Limits}
     {E es0 : List Entry} {π0 : Place} {heap : eval.heap.Heap} {memo : eval.outcome.Memo}
     {kept : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)}
     {p : eval.outcome.Place} (hdet : Determinism c) (hE : IsAnswer c E)
     (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (hEP : ∀ π, PlacedIn c E π → HasEntry E π)
-    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hCost : CostOk c E)
+    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E)
     (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u)
-    (hPC : PlaceCostOk c E) (hSh : ShapeCostOk E) (hSupE : supSum c E ≤ 2 ^ 40)
+    {rates : RunRates} (valid : rates.Valid c E)
     (hB : E.length < Usize.max)
-    (hbud : heap.cells.val.length + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (E.length - es0.length) +
-      (16 + 2 ^ 29 + 2 ^ 21) * E.length + 5 * E.length + 2 ^ 43 + 2 ^ 45 ≤ Usize.max)
+    (hbud : heap.cells.val.length + rates.entry * (E.length - es0.length) +
+      rates.push * E.length + 5 * E.length + (rates.supplied - supSum c es0) + RunLayout.reserve c ≤ Usize.max)
     (hTF : ∀ es : List Entry, IsAnswer c es → ClaimedPlaced c es → ∀ e ∈ es, ∀ w,
       e.outcome = .val w → InstDefinedIn c w)
     (henv : AnswerEnv ctx heap c L memo es0) (hsub : ∀ e ∈ es0, ∃ e' ∈ E, e'.place = e.place)
@@ -553,7 +556,7 @@ theorem placed_from_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.contex
       ∃ es, (∃ new, es = es0 ++ new) ∧ HeapExtends heap r.2.1 ∧
         (∃ el : List Place, el.Nodup ∧ (∀ x ∈ el, ∃ e ∈ E, e.place = x) ∧ (∀ x ∈ el, ElemOf π0 x) ∧
         r.2.1.cells.val.length ≤ heap.cells.val.length +
-          (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es.length - es0.length) +
+          rates.entry * (es.length - es0.length) +
           (supSum c es - supSum c es0) + 3 * el.length + 2 * E.length) ∧
         AnswerEnv ctx r.2.1 c L r.2.2.1 es ∧ KeptRep ctx.program.exprs.nodes.val r.2.1 r.2.2.2 es ∧
         (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧
@@ -561,6 +564,7 @@ theorem placed_from_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.contex
         (∀ l b, π0.expr.bodyOp? = some (l, b) → HasEntry es ⟨π0.frame, l⟩) ∧
         ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) r.1.val ps ∧
           ps.Nodup ∧ (∀ π ∈ ps, ∃ e ∈ E, e.place = π) ∧ ∀ π, π ∈ ps ↔ PlacedStep c es π0 π ⦄ := by
+  have reserve := RunLayout.minimum c
   have hA0 : IsAnswer c es0 := henv.2.2.2.2.2.2.1
   have hle0 := ofEntries_le_ref hdet hA0 hE hsub
   have hπE : ∃ (i : Nat) (e : Entry), E[i]? = some e ∧ e.place = π0 := by
@@ -571,13 +575,13 @@ theorem placed_from_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.contex
     obtain ⟨i, e, hi, hep⟩ := hπE
     rcases hHas e (List.mem_of_getElem? hi) with h | ⟨m, u, h⟩
     · rw [hep] at h
-      exact henv.2.2.1.1.2.2.1.2.2.2.2.2.2.2.1 _ h
+      exact henv.step.2.2.1.1.2.1.2.2.2.2.2.2.2.1 _ h
     · rw [hep] at h
       rw [h]
       simp [Expr.parts]
   unfold eval.machine.placed_from
   -- the run from the place
-  have hrun := run_place_keeping_spec hS hC hdet hE hEall hDB hNum hCost hHas hPC hSh hSupE hB
+  have hrun := run_place_keeping_spec hS hC hdet hE hEall hDB hNum hHas valid hB
     (by omega) henv hsub hp hπE true kept (fun _ => hk)
   refine spec_bind hrun ?_
   rintro ⟨heap1, memo1, kept1⟩ ⟨es1, hext1, hlen1, henv1, hdone1, hkept1⟩
@@ -594,7 +598,7 @@ theorem placed_from_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.contex
   have hsub1 := hdone1.2.2.1
   have hle1 := ofEntries_le_ref hdet hA1 hE hsub1
   have hes1E : es1.length ≤ E.length := entries_le hE hA1 hsub1
-  have hSes1 : supSum c es1 ≤ 2 ^ 40 := supSum_le_of_ref hA1 hsub1 hSupE
+  have hSes1 : supSum c es1 ≤ rates.supplied := supSum_le_of_ref hA1 hsub1 valid.values
   have hS01 : supSum c es0 ≤ supSum c es1 := supSum_ext hdone1.2.1
   have hes01 : es0.length ≤ es1.length := by rw [hnew1]; simp
   have hp1 := placeMono hext1 hp
@@ -607,11 +611,11 @@ theorem placed_from_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.contex
   step with rule_places_spec hn hw1 hm1 hA1.1 hk1 hp1 he1 hparts (by omega) hB hin1 as
     ⟨places, ps1, hps1, hnd1, hmem1⟩
   -- the body of a list operator in the frame of each element of its list
-  have hK1 : (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es1.length - es0.length) +
-      (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (E.length - es1.length) =
-      (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (E.length - es0.length) := by
+  have hK1 : rates.entry * (es1.length - es0.length) +
+      rates.entry * (E.length - es1.length) =
+      rates.entry * (E.length - es0.length) := by
     rw [← Nat.mul_add]; congr 1; omega
-  have hel := add_element_places_spec hS hC hdet hE hEall hEP hDB hNum hCost hHas hPC hSh hSupE hB
+  have hel := add_element_places_spec hS hC hdet hE hEall hEP hDB hNum hHas valid hB
     (by omega) henv1 hsub1 hcl1 hπ01 he1 hk1 hp1 hps1 hnd1
     (fun π hπ => hin1 π ((hmem1 π).mp hπ))
   refine spec_bind hel ?_
@@ -627,15 +631,15 @@ theorem placed_from_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.contex
     exact ⟨e, by rw [hnew2]; exact List.mem_append_left _ he, hep⟩
   have hle2 := ofEntries_le_ref hdet hA2 hE hsub2
   have hes2E : es2.length ≤ E.length := entries_le hE hA2 hsub2
-  have hSes2 : supSum c es2 ≤ 2 ^ 40 := supSum_le_of_ref hA2 hsub2 hSupE
+  have hSes2 : supSum c es2 ≤ rates.supplied := supSum_le_of_ref hA2 hsub2 valid.values
   have hS12 : supSum c es1 ≤ supSum c es2 := supSum_ext ⟨new2, hnew2⟩
   have hes12 : es1.length ≤ es2.length := by rw [hnew2]; simp
-  have hK2 : (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es1.length - es0.length) +
-      (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es2.length - es1.length) =
-      (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es2.length - es0.length) := by
+  have hK2 : rates.entry * (es1.length - es0.length) +
+      rates.entry * (es2.length - es1.length) =
+      rates.entry * (es2.length - es0.length) := by
     rw [← Nat.mul_add]; congr 1; omega
-  have hK3 : (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (es2.length - es0.length) ≤
-      (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * (E.length - es0.length) :=
+  have hK3 : rates.entry * (es2.length - es0.length) ≤
+      rates.entry * (E.length - es0.length) :=
     Nat.mul_le_mul_left _ (by omega)
   have hstep : ∀ π, PlacedStep c es2 π0 π → ∃ e ∈ E, e.place = π := fun π h =>
     hEP _ ((placedIn_of_step hπ02 he2 h).mono (fun π o h => hle2 π o h))
@@ -655,12 +659,15 @@ theorem placed_from_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.contex
       (FoundBy c w π ∨ SizedBy c w π) → ∃ e ∈ E, e.place = π :=
     fun w π hw h => hstep π (Or.inr ⟨w, hw, h⟩)
   have hp2 := placeMono hext2 hp1
-  step with add_value_places_spec henv2.2.1 henv2.1 henv2.2.2.2.2.2.2.2.2.1 hm2 hA2.1 hp2 hps2
-    hnd2 hps2E hid hin2 (by omega) as ⟨heap3, places2, hext3, hlen3, hw3, hcs3, ps, hps, hnd, hmem⟩
+  have valueCall := add_value_places_spec henv2.2.1 henv2.1 henv2.2.2.2.2.2.2.2.2.1 hm2 hA2.1 hp2 hps2
+    hnd2 hps2E hid hin2 (by omega)
+  step with QueryWorld.with_call valueCall as ⟨heap3, places2, call, hext3, hlen3, hw3, hcs3, ps, hps, hnd, hmem⟩
   refine ⟨es2, ⟨new1 ++ new2, by rw [hnew2, hnew1, List.append_assoc]⟩,
     HeapSpec.heapExtends_trans hext1 (HeapSpec.heapExtends_trans hext2 hext3),
     ⟨el, helnd, helE, helO, by omega⟩,
-    stepEnv_extend henv2 hext3 hw3 (memoRep_mono' hext3 hm2) hA2 (by unfold HeapRoom; omega) hcs3
+    stepEnv_extend henv2 hext3 hw3 (memoRep_mono' hext3 hm2) hA2
+      (RunLayout.room_of henv2.2.2.1 henv2.2.2.2.2.2.2.2.1 hw3 (by omega)
+        (fun writes ranges => writes.value henv2.2.1.2.2.1 ranges call)) hcs3
       henv2.doubled,
     keptRep_mono hext3 hk2, hsub2, hcl2, he2, hop2, ps, hps.1, hnd, ?_, ?_⟩
   · intro π hπ

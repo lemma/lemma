@@ -38,7 +38,7 @@ theorem s1_ordered_range {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
       heap'.cells.val.length ≤ heap.cells.val.length + 1 ∧ CellsSmall heap' ∧
       ValueRep ctx.program.exprs.nodes.val heap' r.val (Ir.orderedRange x y) ⦄ := by
   obtain ⟨_, _, hwf, _, hroom, hsm, -⟩ := henv
-  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by unfold HeapRoom at hroom; omega
+  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by have := hroom.slack; omega
   obtain ⟨o, ho, hoo⟩ := s1_spec_exists (s1_op_cmp_spec heap a b x y _ hx hy)
   unfold eval.orders.ordered_range
   rw [ho]
@@ -247,7 +247,7 @@ theorem s1_member_out {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   have hlen := hvs.length_eq
   simp only [List.length_map] at hlen
   obtain ⟨_, _, hwf, _, hroom, hsm, -⟩ := henv
-  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by unfold HeapRoom at hroom; omega
+  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by have := hroom.slack; omega
   have hnone : ∀ (l : Option Outcome), l = none → S1Gives ctx heap (ok (none, heap)) l := by
     intro l hl; subst hl
     exact (spec_ok _).2 ⟨HeapSpec.heapExtends_refl _, hwf, by omega, hsm, trivial⟩

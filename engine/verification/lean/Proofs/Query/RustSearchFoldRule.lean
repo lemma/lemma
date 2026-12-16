@@ -62,8 +62,8 @@ theorem strict_fold_rule_read {fam : Expr → Prop} (hSA : StepAt fam) {A : Anno
         ∀ ρ, ρ ∈ rds ↔ ∃ M rs o, AStep w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs) ∧
       r.2.1.cells.val.length ≤ heap.cells.val.length + foldGrowth R π πs (foldEnv ctx heap w R ps π πs Cost) ⦄ :=
   strict_fold_facts_spec hn hWf.2.2.1 hcs hD h ho (hvio ▸ foldFacts_of H hgπ hsz hfo) hA
-    (fun maker => strict_fold_hs hSA H hann hC hWf hR hδ hn hcs hD h hlimit hfo hp hfam hfits hx hsz hA hg hgπ hRF
-      hcost hCost hCostN hroomL hLim (hvio ▸ maker)) hroom
+    (fun maker => strict_fold_hs hSA H hann hC hWf (.of_representable hR) hδ hn hcs hD h hlimit hfo hp hfam hfits hx hsz hA hg hgπ hRF
+      hcost hCost hCostN hroomL (.of_wide hLim) (hvio ▸ maker)) hroom
 
 /-- **`strict_fold` of a folded maker**, its search discharged. -/
 theorem strict_fold_rule {fam : Expr → Prop} (hSA : StepAt fam) {A : Annotations} {LL : Limits}

@@ -141,7 +141,7 @@ theorem spotTrees_size {P : Program} {A : Annotations} {j : ℕ} {s : ℕ × ℕ
   simp [h]
 
 /-- The annotations of a program are the annotations of Rust data. -/
-theorem exists_annotations (hpl : Platform64) (P : Program) (A : Annotations) (hN : P.Named) (hC : P.Counted)
+theorem exists_annotations (P : Program) (A : Annotations) (hN : P.Named) (hC : P.Counted)
     (hA : Annotations.Representable P A) :
     ∃ ra : ir.annotations.Annotations, AnnRep ra P A ∧ WfAnnotations ra ∧ AnnAtSpots ra P := by
   have hfit := annFit_of hA
@@ -168,7 +168,7 @@ theorem exists_annotations (hpl : Platform64) (P : Program) (A : Annotations) (h
     · obtain ⟨⟨d, m, u⟩, hs, rfl⟩ := List.mem_map.mp h
       obtain ⟨D, t, r, hD, ht, hr, rfl, rfl⟩ := mem_sizeSpots.mp hs
       exact ((hA.1 d D hD).2 t ht r hr).1
-  obtain ⟨nodes, g, hlenN, hparts, hrep, hnodup⟩ := exists_annNodes hpl (spotTrees P A) hroots hfit
+  obtain ⟨nodes, g, hlenN, hparts, hrep, hnodup⟩ := exists_annNodes (spotTrees P A) hroots hfit
   let nM := (memberSpots P).length
   let nS := (sizeSpots P).length
   let mkM : (ℕ × ℕ) × ℕ → ir.annotations.MemberAnn := fun q => ⟨uz q.1.1, uz q.1.2, g q.2⟩
@@ -291,7 +291,7 @@ theorem exists_annotations (hpl : Platform64) (P : Program) (A : Annotations) (h
         rw [hnodes]
         exact (hrep _ _ (spotTrees_size hj)).1
       · rw [hUR d t.measure r.name hs]
-        exact ⟨uz_val_word hpl ((hA.1 d D hD).2 t ht r hr).2, ((hA.1 d D hD).2 t ht r hr).2⟩
+        exact ⟨uz_val_word ((hA.1 d D hD).2 t ht r hr).2, ((hA.1 d D hD).2 t ht r hr).2⟩
   · rw [hnodes]; exact hparts
   · intro mm hmm
     have hm' : mm ∈ (memberSpots P).zipIdx.map mkM := by

@@ -69,7 +69,7 @@ theorem given_step_le {Dx Ck : Place → Nat} {o : Occ} {E : Room.Env} {k : Cnt}
     Expr.IsGiven,modeOf,searchDr]
   cases tree with
   | leaves nodes demands reads | chain nodes demands reads =>
-    simp only [Occ.rdC,form,rd0,rd,rd1,Nat.one_mul,Nat.zero_mul,Nat.add_zero] at demands
+    simp only [Occ.rdC,form,rd0,rd,readSupply_prepared,rd1,Nat.one_mul,Nat.zero_mul,Nat.add_zero] at demands
     omega
 
 theorem given_site {Dx Ck : Place → Nat} {families : Nat} {o : Occ} {M : Memo}

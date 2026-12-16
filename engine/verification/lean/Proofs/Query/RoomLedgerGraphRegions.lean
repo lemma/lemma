@@ -149,7 +149,7 @@ theorem region_entry_weight (P : Program) (A : Annotations) (N d F : Nat) :
     List.sum_le_sum fun o _ => by simp [prodW]; split <;> omega
   rw [← prod]
   cases hd : P.definitions[d]? with
-  | none => simp [rootPlaces, appsOf, hd, occD]
+  | none => simp [rootPlaces, Room.appsOf, hd, occD]
   | some D =>
     let al := occAlD P A d F
     have eq := congrArg (List.map Prod.snd) (occD_occAlD P A N d F)
@@ -162,10 +162,10 @@ theorem region_entry_weight (P : Program) (A : Annotations) (N d F : Nat) :
       obtain ⟨als, -, h⟩ := occAlD_F P A d F x hx
       rw [h]
       exact Nat.le_mul_of_pos_right _ (List.prod_pos (fun y hy => by obtain ⟨a, -, rfl⟩ := List.mem_map.mp hy; omega))
-    have apps : appsOf P A d ≤ al.length := by
+    have apps : Room.appsOf P A d ≤ al.length := by
       have h := congrArg List.length (occAlD_exprs (A := A) hd F)
       simp only [List.length_map] at h
-      unfold appsOf
+      unfold Room.appsOf
       rw [hd]
       exact (List.length_filter_le ..).trans h.symm.le
     have mems : D.members.length ≤ al.length := by
@@ -179,7 +179,7 @@ theorem region_entry_weight (P : Program) (A : Annotations) (N d F : Nat) :
     have memBound := (Nat.mul_le_mul_right F mems).trans fl
     change (List.map prodW os).sum ≤ _ at pr
     simp only [rootPlaces, hd, Option.map_some, Option.getD_some, Nat.mul_add]
-    rw [Nat.mul_comm F (appsOf P A d), Nat.mul_comm F D.members.length]
+    rw [Nat.mul_comm F (Room.appsOf P A d), Nat.mul_comm F D.members.length]
     dsimp only [os] at fl pr appBound memBound
     omega
 

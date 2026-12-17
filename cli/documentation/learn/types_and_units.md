@@ -153,7 +153,7 @@ data b:     4
 data angle: 0.5
 
 rule hypotenuse:
-  sqrt(a ^ 2 + b ^ 2)
+  sqrt (a ^ 2 + b ^ 2)
 
 rule sine_value:
   sin angle
@@ -162,7 +162,7 @@ rule log_value:
   log 10
 ```
 
-Prefix operators: `sqrt`, `sin`, `cos`, `tan`, `log`, `exp`, `abs`, `lower`, `upper`, and also `not`. Write `abs(total) + 1` to add to the result, or `abs (total + 1)` to take the absolute value of the sum. Without parentheses the argument is one operand and nothing but `then`, `unless`, `)`, `,` or the end may follow, so `abs total` is fine and `abs total + 1` is a parse error. `lower` and `upper` read a range's endpoints (see [Ranges](#ranges)). Rounding is postfix only (see [Rounding](#rounding)).
+Write `abs total + 1` to add to the absolute value, or `abs (total + 1)` to take the absolute value of the sum. The same rule applies to `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`, `lower` and `upper`. You can combine operators and signs, as in `sqrt abs -total`. `lower` and `upper` read a range's endpoints (see [Ranges](#ranges)). Rounding is postfix only (see [Rounding](#rounding)).
 
 ### Rounding
 

@@ -48,7 +48,7 @@ theorem size_cov (hA : IsAnswer c es) :
     · exact mem_answerInstances.mpr ⟨rfl, e, he, by rw [hp]⟩
     · exact congrArg (fun f => (⟨f, _⟩ : Place)) hΦ
 
-theorem Env.of_take (hS : Setup c A L) (hA : IsAnswer c es) (i : Nat) :
+theorem Env.of_take (hS : CoverFacts c A) (hA : IsAnswer c es) (i : Nat) :
     Env c A L es (Memo.ofEntries (es.take i)) where
   setup := hS
   nodup := hA.1
@@ -59,7 +59,7 @@ theorem Env.of_take (hS : Setup c A L) (hA : IsAnswer c es) (i : Nat) :
   size := size_cov hA
 
 /-- The outcome of a covered entry is covered, and what its rule reads is covered. -/
-theorem entry_cv (hS : Setup c A L) (hA : IsAnswer c es) :
+theorem entry_cv (hS : CoverFacts c A) (hA : IsAnswer c es) :
     ∀ (i : Nat) (e : Entry), es[i]? = some e → CV c A L es e.place →
       OCE c A L es e.outcome ∧ ∀ r ∈ e.reads, CV c A L es r := by
   intro i
@@ -71,11 +71,11 @@ theorem entry_cv (hS : Setup c A L) (hA : IsAnswer c es) :
       intro π o h hπ
       obtain ⟨k, hk, e', hk', rfl, rfl⟩ := ofEntries_take h
       exact (ih k hk e' hk' hπ).1
-    have := step_cv (Env.of_take hS hA i) hG (hA.2 i e he) hcv ⟨e, List.mem_of_getElem? he, rfl⟩
+    have := step_cv (Env.of_take (L := L) hS hA i) hG (hA.2 i e he) hcv ⟨e, List.mem_of_getElem? he, rfl⟩
     exact ⟨this.2, this.1⟩
 
 /-- The value of a covered entry is covered. -/
-theorem memo_cv (hS : Setup c A L) (hA : IsAnswer c es) {π : Place} {o : Outcome}
+theorem memo_cv (hS : CoverFacts c A) (hA : IsAnswer c es) {π : Place} {o : Outcome}
     (h : Memo.ofEntries es π = some o) (hπ : CV c A L es π) : OCE c A L es o := by
   unfold Memo.ofEntries at h
   obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -98,11 +98,11 @@ theorem inst_of_entry {π : Place} (h : ∃ e ∈ es, e.place = π) :
 
 /-- A place of `PlacedIn` that has an entry is covered: the cover is kept by every way that
 `PlacedIn` reaches a place. -/
-theorem placedIn_ind (hS : Setup c A L) (hA : IsAnswer c es) :
+theorem placedIn_ind (hS : CoverFacts c A) (hA : IsAnswer c es) :
     PlacedInd c es (fun π => (∃ e ∈ es, e.place = π) → CV c A L es π)
       (VC (Cov c A L es) (Made c es)) := by
   have E : Env c A L es (Memo.ofEntries es) := by
-    have := Env.of_take hS hA es.length
+    have := Env.of_take (L := L) hS hA es.length
     rwa [List.take_length] at this
   refine
     { root := ?_
@@ -162,10 +162,15 @@ theorem placedIn_ind (hS : Setup c A L) (hA : IsAnswer c es) :
 
 /-- Every entry of an answer in which every entry is of `PlacedIn` or read later is covered, in a
 covered frame. -/
+theorem answer_cv_of_shape (hS : CoverFacts c A) (hA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
+    ∀ e ∈ es, CV c A L es e.place :=
+  fun e he => (placedIn_ind (L := L) hS hA).all hA hall e he ⟨e, he, rfl⟩
+
 theorem answer_cv (hS : Setup c A L) (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ∀ e ∈ es, CV c A L es e.place :=
-  fun e he => (placedIn_ind hS hA).all hA hall e he ⟨e, he, rfl⟩
+  answer_cv_of_shape ⟨hS.planned.haccepted.hshaped,hS.agrees⟩ hA hall
 
 /-- The cover: every entry of an answer in which every entry is of `PlacedIn` or read later is a
 place of a node of a root, or of a size, for the instances in the frames of the entries (the hypothesis `hX`

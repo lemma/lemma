@@ -561,7 +561,7 @@ theorem explain_place_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
     eval.machine.explain_place ctx h0 memo root ⦃ r =>
       WfHeap ctx.program.exprs.nodes.val r.2 ∧ CellsSmall r.2 ∧
       r.2.cells.val.length ≤ h0.cells.val.length + (es.map (explCost c)).sum ∧
-      r.2.lookups = h0.lookups ∧ ∃ es', List.Forall₂ (ExplainedRep ctx.program.exprs.nodes.val r.2) r.1.val es' ∧
+      r.2.lookups = h0.lookups ∧ HeapExtends h0 r.2 ∧ ∃ es', List.Forall₂ (ExplainedRep ctx.program.exprs.nodes.val r.2) r.1.val es' ∧
         ExplainLaw c π es' ⦄ := by
   have hmax := usizeMax_of F.env.2.2.1
   have hn : WfExprs ctx.program.exprs.nodes.val := F.env.2.1.1.1
@@ -639,7 +639,7 @@ theorem explain_place_spec {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
     step with explain_out_spec F hextF places indices reads_of hind hpl hro order hord as ⟨xs, hxs⟩
     have hsumD : (D.map (costAt c es)).sum ≤ (es.map (explCost c)).sum :=
       cost_sub_le es (explCost c) hDnd hDl
-    refine ⟨hwF, hcsF, by omega, hlkF, _, hxs, ?_⟩
+    refine ⟨hwF, hcsF, by omega, hlkF, hextF, _, hxs, ?_⟩
     -- the indices of the explanation are those visited, in increasing order
     have hD : (List.range indices.val.length).map
         (fun t : Nat => (indices.val[t]?.getD 0#usize).val) = D := by

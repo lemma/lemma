@@ -22,19 +22,19 @@ variable {w : World} {A : Annotations} {L : Limits}
 theorem occ_part (H : Hyp w A L) {d : Nat} {Γ : Scope} {ns : List Nat} {e p : Expr} {a : Ann}
     (ho : Occ w.ctx.prog A d Γ ns e a) (hb : e.bodyOp? = none) (hg : ¬ e.IsGiven)
     (hp : p ∈ e.parts) : ∃ pa, Occ w.ctx.prog A d Γ ns p pa := by
-  obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip (PlacedFramed.ann_parts infra H.setup ho) hp
+  obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip (ho.arity H.setup.planned.haccepted.hshaped) hp
   exact ⟨pa, Occ.part ho hpa hb hg⟩
 
 theorem occ_operand (H : Hyp w A L) {d : Nat} {Γ : Scope} {ns : List Nat} {e l b : Expr} {a : Ann}
     (ho : Occ w.ctx.prog A d Γ ns e a) (hb : e.bodyOp? = some (l, b)) :
     ∃ al ab, a.parts = [al, ab] ∧ Occ w.ctx.prog A d Γ ns l al := by
-  obtain ⟨al, ab, hp⟩ := PlacedFramed.ann_body infra H.setup ho hb
+  obtain ⟨al, ab, hp⟩ := PlacedFramed.ann_body H.setup.planned.haccepted.hshaped ho hb
   exact ⟨al, ab, hp, Occ.operand ho hb hp⟩
 
 theorem occ_fallback (H : Hyp w A L) {d : Nat} {Γ : Scope} {ns : List Nat} {l : Nat} {f : Expr}
     {a : Ann} (ho : Occ w.ctx.prog A d Γ ns (.given l (some f)) a) :
     ∃ pa, Occ w.ctx.prog A d Γ ns f pa := by
-  obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip (PlacedFramed.ann_parts infra H.setup ho)
+  obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip (ho.arity H.setup.planned.haccepted.hshaped)
     (show f ∈ (Expr.given l (some f)).parts by simp [Expr.parts])
   exact ⟨pa, Occ.fallback ho (by simpa [Expr.parts] using hpa)⟩
 

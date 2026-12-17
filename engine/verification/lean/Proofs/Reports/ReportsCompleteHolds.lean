@@ -2,8 +2,7 @@ module
 
 public import Specification.Ir.Reports
 
-/-! Planned is exactly that every premise of every kind holds at every spot (`Planned`, `Spot.Holds`). Copied
-from the old `Proofs/ReportsComplete.lean`, which does not build. -/
+/-! Local planning checks for the structure of the program and its resource bounds. -/
 
 @[expose] public section
 
@@ -123,34 +122,36 @@ theorem planned_holds {P : Program} {A : Annotations} {L : Limits} (h : Planned 
       subst hm hu
       exact hacc.hlengths.1 d D hD _ (Definition.mem_roots.mpr (Or.inr ⟨t, ht, r, hr, rfl⟩))
 
-theorem holds_planned {P : Program} {A : Annotations} {L : Limits}
-    (h : ∀ s k, Spot.Holds P A L k s) : Planned P A L := by
+/-- The three local checks used by finite evaluation are independent of all
+length, size and step checks. -/
+theorem holds_structural {P : Program} {A : Annotations} {L : Limits}
+    (scope : ∀ s, Spot.Holds P A L .scope s)
+    (ranking : ∀ s, Spot.Holds P A L .ranking s)
+    (typing : ∀ s, Spot.Holds P A L .typing s) :
+    Shaped P A ∧ Scoped P A ∧ RankedProgram P A ∧ WellTyped P A := by
   have hn : ∀ {d : Nat} {D : Definition}, P.definitions[d]? = some D →
       (D.members.map (·.label)).Nodup := fun {d D} hD =>
-    (h (.definition d) .typing D hD).1
+    (typing (.definition d) D hD).1
   have hroot : ∀ {d : Nat} {D : Definition}, P.definitions[d]? = some D →
       ∀ r ∈ D.roots A d, P.ScopeOk A d r.1 r.2 := by
     intro d D hD r hr
     rcases Definition.mem_roots.mp hr with ⟨m, hm, rfl⟩ | ⟨t, ht, row, hrow, rfl⟩
-    · exact h (.member d m.label) .scope D m hD (Definition.member_of_nodup (hn hD) hm)
-    · exact h (.size d t.measure row.name) .scope D t row hD ht rfl hrow rfl
+    · exact scope (.member d m.label) D m hD (Definition.member_of_nodup (hn hD) hm)
+    · exact scope (.size d t.measure row.name) D t row hD ht rfl hrow rfl
   have hranked : RankedProgram P A := by
     intro d D hD
     refine ⟨?_, ?_⟩
     · intro r hr
       rcases Definition.mem_roots.mp hr with ⟨m, hm, rfl⟩ | ⟨t, ht, row, hrow, rfl⟩
-      · exact h (.member d m.label) .ranking D m hD (Definition.member_of_nodup (hn hD) hm)
-      · exact (h (.size d t.measure row.name) .ranking D t row hD ht rfl hrow rfl).1
+      · exact ranking (.member d m.label) D m hD (Definition.member_of_nodup (hn hD) hm)
+      · exact (ranking (.size d t.measure row.name) D t row hD ht rfl hrow rfl).1
     · intro t ht r hr
-      exact (h (.size d t.measure r.name) .ranking D t r hD ht rfl hr rfl).2
-  have hsteps : P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest ∧
-      (RankedProgram P A → P.queryRoom A L.rows ≤ Room.roomCap) ∧ P.HnfRoom A :=
-    h .program .steps
-  refine ⟨⟨?_, ⟨?_, ?_, ?_, ?_, ?_⟩, hranked, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
+      exact (ranking (.size d t.measure r.name) D t r hD ht rfl hr rfl).2
+  refine ⟨?_, ⟨?_, ?_, ?_, ?_, ?_⟩, hranked, ?_⟩
   · intro d D hD r hr
     exact (hroot hD r hr).1
   · intro d D hD
-    exact h (.definition d) .scope D hD
+    exact scope (.definition d) D hD
   · rintro ⟨d, f, args, b, ann⟩ ha
     obtain ⟨D, hD, r, hr, o, ho, n, hq, rfl, rfl⟩ := Program.mem_applications.mp ha
     exact ((hroot hD r hr).2.2 o ho f n args hq).1
@@ -159,14 +160,26 @@ theorem holds_planned {P : Program} {A : Annotations} {L : Limits}
     exact ((hroot hD r hr).2.2 o ho f n args hq).2 hb
   · intro d D hD r hr
     exact (hroot hD r hr).2.1
-  · exact h .program .scope
-  · refine ⟨(h .program .typing : P.root < P.definitions.length), fun i => h (.measure i) .typing, ?_⟩
+  · exact scope .program
+  · refine ⟨(typing .program : P.root < P.definitions.length), fun i => typing (.measure i), ?_⟩
     intro d D hD
-    refine ⟨h (.definition d) .typing D hD, ?_, ?_⟩
+    refine ⟨typing (.definition d) D hD, ?_, ?_⟩
     · intro m hm
-      exact h (.member d m.label) .typing D m hD (Definition.member_of_nodup (hn hD) hm)
+      exact typing (.member d m.label) D m hD (Definition.member_of_nodup (hn hD) hm)
     · intro t ht r hr
-      exact h (.size d t.measure r.name) .typing D t r hD ht rfl hr rfl
+      exact typing (.size d t.measure r.name) D t r hD ht rfl hr rfl
+
+theorem holds_planned {P : Program} {A : Annotations} {L : Limits}
+    (h : ∀ s k, Spot.Holds P A L k s) : Planned P A L := by
+  have hn : ∀ {d : Nat} {D : Definition}, P.definitions[d]? = some D →
+      (D.members.map (·.label)).Nodup := fun {d D} hD =>
+    (h (.definition d) .typing D hD).1
+  obtain ⟨shape, scope, hranked, typed⟩ := holds_structural
+    (fun s => h s .scope) (fun s => h s .ranking) (fun s => h s .typing)
+  have hsteps : P.bound A L.rows ≤ L.steps ∧ P.bound A L.rows ≤ longest ∧
+      (RankedProgram P A → P.queryRoom A L.rows ≤ Room.roomCap) ∧ P.HnfRoom A :=
+    h .program .steps
+  refine ⟨⟨shape, scope, hranked, typed, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
   · refine ⟨?_, ?_⟩
     · intro d D hD r hr
       rcases Definition.mem_roots.mp hr with ⟨m, hm, rfl⟩ | ⟨t, ht, row, hrow, rfl⟩

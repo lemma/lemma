@@ -1,4 +1,5 @@
 module
+public import Proofs.OccurrenceShape
 public import Proofs.Steps.ListsBFold
 public import Proofs.TypeSound.Main5
 public import Proofs.F1.Answer
@@ -52,7 +53,7 @@ theorem fold_elems_ofElem {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {
   have hv := H.sound _ _ hl d Γ al ns (.list E) H.frame hoccl hlT
   have hv' : ValTy c.prog A Φ v (.list E) al.length := hv
   have hth : ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0 := by
-    obtain ⟨u, hu, -, h⟩ := hv'.asList
+    obtain ⟨u, hu, -, h⟩ := ValTyFor.asList hv'
     rw [hva] at hu
     cases hu
     exact h
@@ -103,9 +104,7 @@ theorem sum_side {c : Ctx} {L : Limits} {es E : List Entry} {Φ : Frame} {l b : 
       have hos := gets_agree (determinism c) hA hE hg h
       subst hos
       obtain ⟨T0, ⟨E', hlT, hbT, hT', hw, -⟩, -⟩ := Typing.Typed.hd hT
-      · obtain ⟨F, b', hlong⟩ := infra.occLong c c.ann L d Γ ns _ a hS hocc
-        cases hlong with
-        | node hl _ _ =>
+      · have hl := hocc.arity hS.planned.haccepted.hshaped
         have hl2 : a.parts.length = 2 := by
           simp [Expr.parts] at hl ⊢
           omega
@@ -152,9 +151,7 @@ theorem product_side {c : Ctx} {L : Limits} {es E : List Entry} {Φ : Frame} {l 
       have hos := gets_agree (determinism c) hA hE hg h
       subst hos
       obtain ⟨T0, ⟨E', T', hlT, hbT, hT', -⟩, -⟩ := Typing.Typed.hd hT
-      · obtain ⟨F, b', hlong⟩ := infra.occLong c c.ann L d Γ ns _ a hS hocc
-        cases hlong with
-        | node hl _ _ =>
+      · have hl := hocc.arity hS.planned.haccepted.hshaped
         have hl2 : a.parts.length = 2 := by
           simp [Expr.parts] at hl ⊢
           omega
@@ -206,9 +203,7 @@ theorem sort_side {c : Ctx} {L : Limits} {es E : List Entry} {Φ : Frame} {l k :
       have hos := gets_agree (determinism c) hA hE hg h
       subst hos
       obtain ⟨T0, ⟨E', K, hlT, hkT, hK, -⟩, -⟩ := Typing.Typed.hd hT
-      · obtain ⟨F, b', hlong⟩ := infra.occLong c c.ann L d Γ ns _ a hS hocc
-        cases hlong with
-        | node hl _ _ =>
+      · have hl := hocc.arity hS.planned.haccepted.hshaped
         have hl2 : a.parts.length = 2 := by
           simp [Expr.parts] at hl ⊢
           omega

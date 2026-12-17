@@ -10,10 +10,12 @@ public import Proofs.SiteInv
 
 namespace Lemma.Ir
 
+variable {mode : LengthMode}
+
 open Classical
 
-theorem instanceAt_definition (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hS : Setup c A L) (hSnd : SoundIn c A Mi) {q : Key} {j : Instance} {rs : List Place}
+theorem instanceAt_definition (I : InfraFor mode) {c : Ctx} {A : Annotations} {Mi : Memo}
+    (hS : StructuralSetup c A) (hSnd : SoundInFor mode c A Mi) {q : Key} {j : Instance} {rs : List Place}
     (h : InstanceAt c Mi q j rs) : ∀ dd, c.evidence.site q = some dd → j.definition = dd := by
   induction h with
   | root hq =>
@@ -22,7 +24,7 @@ theorem instanceAt_definition (I : Infra) {c : Ctx} {A : Annotations} {L : Limit
     exact (FramesSitedProof.site_nil (Ctx.sitesRight c) hd).symm
   | @app q p i j n l e rs hi he h hp hq ih =>
     intro dd hd
-    have hiT := I.instanceAtTyped c A L Mi _ i rs hS hSnd hi
+    have hiT := hS.instanceAt I.frameOfInstance I.forcesTyped hSnd hi
     subst hq
     obtain ⟨d0, l', args, hs0, ha⟩ := FramesSitedProof.site_app_inv (Ctx.sitesRight c) hd
     have hid := ih d0 hs0
@@ -37,10 +39,10 @@ theorem instanceAt_definition (I : Infra) {c : Ctx} {A : Annotations} {L : Limit
     have hoccs : o ∈ D.occs A i.definition 0 := by
       unfold Definition.occs Definition.roots
       exact List.mem_flatMap.mpr ⟨rr.2, List.mem_map.mpr ⟨rr, hrr, rfl⟩, ho⟩
-    have hocc := I.occOfOccs c A L i.definition D o hS hD' hoccs hflag
-    obtain ⟨T, hTy⟩ := I.occTyped c A L i.definition _ [] _ _ hS hocc
+    have hocc := hS.shaped.occOfOccs hD' hoccs hflag
+    obtain ⟨T, hTy⟩ := hS.typed.occ hocc
       (by rw [hfa]; simp [Expr.IsSizeOf])
-    have hfr : FrameTy c.prog A (i.frameOf rr.1) ⟨i.definition, []⟩ [] := by
+    have hfr : FrameTyFor mode c.prog A (i.frameOf rr.1) ⟨i.definition, []⟩ [] := by
       cases rr.1 with
       | none => exact (I.frameOfInstance c.prog A i hiT).2
       | some l => exact (I.frameOfInstance c.prog A i hiT).1 l
@@ -51,13 +53,13 @@ theorem instanceAt_definition (I : Infra) {c : Ctx} {A : Annotations} {L : Limit
       have hty : Typed c.prog ⟨i.definition, []⟩ (.apply f' n args') (.elem (.inst {f'})) :=
         Typed.apply ha' hb hw
       have hv := hSnd _ _ h i.definition ⟨i.definition, []⟩ _ [] _ hfr hocc (hfa ▸ hty)
-      have hv' : ValTy c.prog A (i.frameOf rr.1) (.inst j) (.elem (.inst {f'})) _ := hv
+      have hv' : ValTyFor mode c.prog A (i.frameOf rr.1) (.inst j) (.elem (.inst {f'})) _ := hv
       cases hv' with
       | scalar h => exact h.elim
       | inst hij hs => simpa [hfd] using hs
   | @row q p i r l k D m ts t rs rt hi hD' hmm hm ht h hp hq ih =>
     intro dd hd
-    have hiT := I.instanceAtTyped c A L Mi _ i rs hS hSnd hi
+    have hiT := hS.instanceAt I.frameOfInstance I.forcesTyped hSnd hi
     subst hq
     obtain ⟨d0, D', m', hs0, hD0, hm0, hty⟩ := FramesSitedProof.site_row_inv (Ctx.sitesRight c) hd
     have hid := ih d0 hs0
@@ -68,12 +70,12 @@ theorem instanceAt_definition (I : Infra) {c : Ctx} {A : Annotations} {L : Limit
     cases hm0
     obtain ⟨hmem, hlab⟩ := member_mem_label hmm
     subst hlab
-    have hout := memberOutcomeTy hS hSnd I.frameOfInstance hiT hD' hmem hm
-    simp only [OutcomeTy] at hout
+    have hout := memberOutcomeTy hS.typed hSnd I.frameOfInstance hiT hD' hmem hm
+    simp only [OutcomeTyFor] at hout
     obtain ⟨E, hEE, hth⟩ := hout.listTy
     have htm : t ∈ ts := List.mem_of_getElem? ht
     have hv := (I.forcesTyped c A Mi (i.frame m.label) t _ 0 rt _ hSnd h (hth t htm) :
-      ValTy _ _ _ _ _ _)
+      ValTyFor mode _ _ _ _ _ _)
     rcases hty with hty | hty
     · have hE : E = .inst {dd} := by
         have := hEE.symm.trans hty

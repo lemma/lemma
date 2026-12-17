@@ -1,4 +1,6 @@
 module
+public import Proofs.TypeSound.P_TypedWF
+public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Infra
 
 /-! The local soundness lemma of the folds: a sum and a product. The places that
@@ -8,6 +10,8 @@ Each partial result of the fold has the type of the result. -/
 @[expose] public section
 
 namespace Lemma.Ir
+
+variable {mode : LengthMode}
 
 open Classical
 
@@ -161,15 +165,15 @@ theorem productOut_sound (c : Ctx) (Φ : Frame) (T : Elem)
 /-! ## The places read -/
 
 theorem valTy_scalar {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T : Elem} {n : Nat}
-    (hT : T = .number ∨ ∃ m, T = .measure m) (h : ValTy P A Φ v (.elem T) n) : v.OfElem T := by
+    (hT : T = .number ∨ ∃ m, T = .measure m) (h : ValTyFor mode P A Φ v (.elem T) n) : v.OfElem T := by
   rcases hT with rfl | ⟨m, rfl⟩ <;> cases h with
   | scalar h => exact h
 
 /-- What a fold reads: its list operand is a list of thunks of the type of an element, and its body
 is, in the frame extended by each, of the type of the result. -/
-theorem fold_val (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
+theorem fold_val (I : InfraFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
     {Γ : Scope} {ns : List Nat} {d : Nat} {e l b : Expr} {a al ab : Ann} {E T : Elem}
-    (H : LocalHyp c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a)
+    (H : LocalHypFor mode c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a)
     (hbo : e.bodyOp? = some (l, b)) (hp : a.parts = [al, ab])
     (hlT : Typed c.prog Γ l (.list E)) (hbT : Typed c.prog (Γ.push (.elem E)) b (.elem T))
     (hT : T = .number ∨ ∃ m, T = .measure m)
@@ -179,23 +183,23 @@ theorem fold_val (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo
     (h : Gets Mi (elementPlaces e Φ ts b) os)
     (ho : strict os f = some o)
     (hf : ∀ vs o, (∀ v ∈ vs, v.OfElem T) → f vs = some o → Good T o) :
-    OutcomeTy c.prog A Φ (.elem T) a.length o := by
+    OutcomeTyFor mode c.prog A Φ (.elem T) a.length o := by
   have hbw : ∀ T' ∈ Γ.binders, T'.WF c.prog Γ.definition := by
     cases H.frame with
     | mk hw' _ _ _ _ _ => exact hw'
   have hwE : Ty.WF c.prog Γ.definition (.elem E) :=
-    I.typedWF c A L Γ l (.list E) H.setup hbw hlT
+    (LengthMode.structure_of_check H.setup).typed.expression_wf (T := .list E) hbw hlT
   have hoccl : Occ c.prog A d Γ ns l al := Occ.operand hocc hbo hp
   have hoccb : Occ c.prog A d (Γ.push (.elem E)) (0 :: ns) b ab := Occ.body hocc hbo hp hlT hbT
   have hv := H.sound _ _ hl d Γ al ns (.list E) H.frame hoccl hlT
-  have hv' : ValTy c.prog A Φ v (.list E) al.length := hv
-  have hth : ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0 := by
+  have hv' : ValTyFor mode c.prog A Φ v (.list E) al.length := hv
+  have hth : ∀ t ∈ ts, ThunkTyFor mode c.prog A Φ t (.elem E) 0 := by
     obtain ⟨u, hu, -, h⟩ := hv'.asList
     rw [hva] at hu
     cases hu
     exact h
   have hplace : ∀ π ∈ elementPlaces e Φ ts b, ∀ o', Mi π = some o' →
-      ∃ Φ', OutcomeTy c.prog A Φ' (.elem T) ab.length o' := by
+      ∃ Φ', OutcomeTyFor mode c.prog A Φ' (.elem T) ab.length o' := by
     intro π hπ o' hm
     obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp hπ
     have hfr := I.frameExtend c.prog A Φ Γ ns e ts[i] (.elem E) 0 (i + 1) H.frame
@@ -215,18 +219,16 @@ theorem fold_val (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo
 
 /-- What a fold reads when its list operand has no value: a violation. -/
 theorem fold_none {c : Ctx} {A : Annotations} {Φ : Frame} {T : Elem} {n : Nat} {o : Outcome}
-    (hn : o.NoValue) : OutcomeTy c.prog A Φ (.elem T) n o := by
+    (hn : o.NoValue) : OutcomeTyFor mode c.prog A Φ (.elem T) n o := by
   cases o with
   | val v => exact absurd rfl (hn v)
   | violation _ _ => trivial
 
 end FFold
 
-theorem soundFam_fold (I : Infra) : SoundFam Fam.fold := by
+theorem soundFam_fold (I : InfraFor mode) : SoundFamFor mode Fam.fold := by
   intro c A L Mi Φ Γ ns d e a T rs o hfam hyp hocc hP hstep
-  obtain ⟨F, b, hlong⟩ := I.occLong c A L d Γ ns e a hyp.setup hocc
-  cases hlong with
-  | node hl _ _ =>
+  have hl := hocc.arity (LengthMode.structure_of_check hyp.setup).shaped
   have hl2 : a.parts.length = 2 := by
     cases e <;> simp [Fam.fold, Expr.parts] at hfam hl ⊢ <;> omega
   obtain ⟨al, ab, hp⟩ : ∃ al ab, a.parts = [al, ab] := by

@@ -651,7 +651,7 @@ fn precommit(flags: PrecommitFlags) {
     ]);
     eprintln!("xtask: native compiler to wasm32 runtime");
     let smoke = Command::new("node")
-        .arg("engine/verification/wasm/smoke.mjs")
+        .arg("engine/tests/wasm/smoke.mjs")
         .current_dir(versions::workspace_root())
         .status()
         .expect("failed to start the wasm32 runtime test");

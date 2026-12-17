@@ -1,4 +1,5 @@
 module
+public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Spec2
 public import Proofs.TypeSound.Infra
 public import Proofs.TypeSound.F_Read
@@ -9,27 +10,27 @@ public import Proofs.TypeSound.F_Read
 
 namespace Lemma.Ir
 
+variable {mode : LengthMode}
+
 open Classical
 
 /-- The place of a member of a well-typed instance is a place of the program in a well-typed frame. -/
-theorem framed_member_place (I : Infra) {c : Ctx} {A : Annotations} {L : Limits}
-    (hs : Setup c A L) {i : Instance} (hi : InstTy c.prog A i) {D : Definition} {m : MemberDecl}
+theorem framed_member_place (I : InfraFor mode) {c : Ctx} {A : Annotations}
+    (hs : WellTyped c.prog A) {i : Instance} (hi : InstTyFor mode c.prog A i) {D : Definition} {m : MemberDecl}
     (hD : c.prog.definitions[i.definition]? = some D) (hm : m ∈ D.members) :
     ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
-      FrameTy c.prog A (i.frame m.label) Γ' ns' ∧ Occ c.prog A d' Γ' ns' m.expr a' ∧
+      FrameTyFor mode c.prog A (i.frame m.label) Γ' ns' ∧ Occ c.prog A d' Γ' ns' m.expr a' ∧
       ∃ T', Typed c.prog Γ' m.expr T' :=
   ⟨i.definition, ⟨i.definition, []⟩, A.member i.definition m.label, [],
     (I.frameOfInstance c.prog A i hi).1 m.label, Occ.member hD hm,
-    m.ty, (hs.planned.haccepted.htyped.2.2 i.definition D hD).2.1 m hm |>.2.2.2.1⟩
+    m.ty, (hs.2.2 i.definition D hD).2.1 m hm |>.2.2.2.1⟩
 
-theorem framedFam_read (I : Infra) : FramedFam Fam.read := by
+theorem framedFam_read (I : InfraFor mode) : FramedFamFor mode Fam.read := by
   intro c A L Mi Φ Γ ns d e a T rs o hfam hyp hocc hP hstep r hr
   have hfd : Φ.instance.definition = Γ.definition := by
     cases hyp.frame with
     | mk _ _ hd _ _ _ => exact hd
-  obtain ⟨F, b, hlong⟩ := I.occLong c A L d Γ ns e a hyp.setup hocc
-  cases hlong with
-  | node hl hloc hparts =>
+  have hl := hocc.arity (LengthMode.structure_of_check hyp.setup).shaped
   cases hP with
   | name hT =>
     cases hstep with
@@ -39,10 +40,10 @@ theorem framedFam_read (I : Infra) : FramedFam Fam.read := by
       simp only [List.mem_singleton] at hr
       subst hr
       subst hlab
-      have hi : InstTy c.prog A Φ.instance := by
+      have hi : InstTyFor mode c.prog A Φ.instance := by
         cases hyp.frame with
         | mk _ hi _ _ _ _ => exact hi
-      exact framed_member_place I hyp.setup hi hD hmem
+      exact framed_member_place I (LengthMode.structure_of_check hyp.setup).typed hi hD hmem
   | binder hT =>
     cases hstep with
     | binder ht hf =>
@@ -53,7 +54,7 @@ theorem framedFam_read (I : Infra) : FramedFam Fam.read := by
         have hk : k < ns.length := by
           rw [hn]; exact (List.getElem?_eq_some_iff.mp hT).1
         have hnk : ns[k]? = some ns[k] := List.getElem?_eq_getElem hk
-        have hth : ThunkTy c.prog A Φ t T ns[k] :=
+        have hth : ThunkTyFor mode c.prog A Φ t T ns[k] :=
           hb _ (zip3_of_getElem ht hT hnk)
         cases hf with
         | ready => simp at hr
@@ -76,13 +77,13 @@ theorem framedFam_read (I : Infra) : FramedFam Fam.read := by
       rcases hr with rfl | rfl
       · exact ⟨d, Γ, ea, ns, hyp.frame, hocc', _, he⟩
       · have hv := hyp.sound _ _ he' _ _ _ _ _ hyp.frame hocc' he
-        have hv' : ValTy c.prog A Φ (.inst jj) (.elem (.inst _)) ea.length := hv
+        have hv' : ValTyFor mode c.prog A Φ (.inst jj) (.elem (.inst _)) ea.length := hv
         cases hv' with
         | scalar h => exact h.elim
         | inst hi hs =>
           obtain ⟨hmem, hlab⟩ := member_mem_label hm'
           subst hlab
-          exact framed_member_place I hyp.setup hi hD hmem
+          exact framed_member_place I (LengthMode.structure_of_check hyp.setup).typed hi hD hmem
     | projectNone he' hn =>
       simp only [List.mem_singleton] at hr
       subst hr

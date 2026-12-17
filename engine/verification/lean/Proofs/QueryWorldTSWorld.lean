@@ -157,7 +157,7 @@ theorem aStep_supplied_ok (H : Hyp w A L) {M : Memo} {Φ : Frame} {l : Nat} {fb 
       exact ThunkTyW.ready (ValTyW.inst (InstTyW.mk (by simp) (by simp))
         (by simp [Instance.definition]))
     · rw [hT]
-      obtain ⟨hdd, hmem, hl⟩ := member_row H.setup hD hm hT
+      obtain ⟨hdd, hmem, hl⟩ := member_row H.setup.planned.haccepted.htyped hD hm hT
       refine ValTyW.list (by simp; omega) ?_
       intro t ht
       simp only [List.mem_singleton] at ht

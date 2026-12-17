@@ -14,13 +14,13 @@ open Classical
 namespace RankFamD
 
 /-- The places that a step reads are framed, for a framed place that is no size. -/
-theorem framedG_reads {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} {Φ : Frame} {e : Expr}
-    {rs : List Place} {o : Outcome} (hS : Setup c A L) (hF : FramedG c A ⟨Φ, e⟩)
+theorem framedG_reads {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame} {e : Expr}
+    {rs : List Place} {o : Outcome} (hS : StructuralSetup c A) (hF : FramedGFor .structural c A ⟨Φ, e⟩)
     (hns : ∀ m u, e ≠ .sizeOf m u) (hM : MemoR c A M) (hstep : Step c M ⟨Φ, e⟩ rs o) :
-    ∀ r ∈ rs, FramedG c A r := by
+    ∀ r ∈ rs, FramedGFor .structural c A r := by
   rcases hF with ⟨d, Γ, a, ns, hF', hocc, T, ht⟩ | ⟨m, u, j, hp, -⟩
   · have hmo : ∀ π o, M π = some o → OkO c A π o := fun π o h => (hM π o h).2.1
-    exact stepFramed framedFamilies ⟨hS, hF', OkO.sound hmo, OkO.lit hmo⟩ hocc ht hstep
+    exact stepFramed (L := ⟨0,0⟩) (framedFamiliesFor .structural) ⟨hS, hF', OkO.sound hmo, OkO.lit hmo⟩ hocc ht hstep
   · simp only [Place.mk.injEq] at hp
     exact absurd hp.2 (hns m u)
 
@@ -105,8 +105,8 @@ end RankFamD
 open RankFamD
 
 theorem rankFam_logic : RankFam Fam.logic := by
-  intro c A L M Φ e rs o hS hfam hF hM hlow hstep
-  have hR := hS.planned.haccepted.hranked
+  intro c A M Φ e rs o hS hfam hF hM hlow hstep
+  have hR := hS.ranked
   have hn : e.bodyOp? = none := by cases e <;> simp_all [Fam.logic, Expr.bodyOp?]
   have hg : ¬ e.IsGiven := by cases e <;> simp_all [Fam.logic, Expr.IsGiven]
   have hns : ∀ m u, e ≠ .sizeOf m u := by

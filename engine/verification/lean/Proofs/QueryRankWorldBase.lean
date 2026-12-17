@@ -113,7 +113,7 @@ theorem member_good (H : TS.Hyp w A L) {j : Instance} {D : Definition} {l : Nat}
     simp only [Instance.frame, Frame.operators, Frame.bound, Frame.owner, List.map_nil]
     rw [← hlab]
     exact OccR.member hD hmem
-  have ht := tiedW_of (π := ⟨j.frame l, m.expr⟩) (H.setup.member_not_sizeOf hD hm) rfl hocc
+  have ht := tiedW_of (π := ⟨j.frame l, m.expr⟩) (H.setup.structural.member_not_sizeOf hD hm) rfl hocc
     (TS.frameW_member hT l)
   refine ⟨GoodP.mk ⟨_, _, ht⟩ ?_, ht⟩
   rcases j with ⟨d, p, args⟩

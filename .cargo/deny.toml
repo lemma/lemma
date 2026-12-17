@@ -43,8 +43,6 @@ skip = [
     { crate = "hashbrown@0.17.1", reason = "transitive duplicate, pinned until upstream unifies" },
     { crate = "syn@2.0.119", reason = "transitive duplicate, pinned until upstream unifies" },
     { crate = "syn@3.0.6", reason = "transitive duplicate, pinned until upstream unifies" },
-    { crate = "windows-sys@0.52.0", reason = "ring 0.17 vs notify/tokio on 0.61, pinned until upstream unifies" },
-    { crate = "windows-sys@0.61.2", reason = "ring 0.17 vs notify/tokio on 0.61, pinned until upstream unifies" },
 ]
 
 [sources]

@@ -719,27 +719,31 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    pub(crate) fn application_binds(self, d: usize, n: usize, label: usize) -> bool {
+        match self.application(d, n) {
+            None => false,
+            Some((_, e)) => match &self.program.exprs.nodes[e] {
+                Node::Apply(_, _, args) => {
+                    let mut found = false;
+                    let mut i = 0;
+                    while !found && i < args.len() {
+                        found = args[i].label == label;
+                        i += 1;
+                    }
+                    found
+                }
+                _ => false,
+            },
+        }
+    }
+
     /// The member `label` of the instance at a path is bound by the application that makes it:
     /// Lean `Evidence.Sealed`.
     pub fn sealed(self, heap: &Heap, path: usize, label: usize) -> bool {
         match &heap.cells[path] {
             Cell::PathPush(before, Seg::Application(n)) => match self.site(heap, *before) {
                 None => false,
-                Some(d) => match self.application(d, *n) {
-                    None => false,
-                    Some((_, e)) => match &self.program.exprs.nodes[e] {
-                        Node::Apply(_, _, args) => {
-                            let mut found = false;
-                            let mut i = 0;
-                            while !found && i < args.len() {
-                                found = args[i].label == label;
-                                i += 1;
-                            }
-                            found
-                        }
-                        _ => false,
-                    },
-                },
+                Some(d) => self.application_binds(d, *n, label),
             },
             _ => false,
         }

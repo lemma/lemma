@@ -234,7 +234,7 @@ theorem good_given_frame {w : World} {A : Annotations} {L : Limits} (hSw : Setup
     {Φ : Frame} {l : Nat} {fb : Option Expr} (hg : GoodP w A ⟨Φ, .given l fb⟩) :
     Φ = Φ.instance.frame l := by
   obtain ⟨⟨r, l', d, Γ, ns, ops, a, hd, hocc, -, hm⟩, -⟩ := hg
-  exact RankFamC.given_frame hSw ⟨r, l', d, Γ, ns, ops, a, hd, hocc, hm⟩
+  exact RankFamC.given_frame hSw.structural ⟨r, l', d, Γ, ns, ops, a, hd, hocc, hm⟩
 
 /-- **Two good, sited `given` places that read at one key of the request read alike**: their frames
 are the frames of their members (`good_given_frame`), their instances have the path of the key and

@@ -223,7 +223,7 @@ theorem posInv_body (F : FamWorld w A L) (N : Nat)
         Sl.good (fun hs => by
           obtain ⟨m, u, hmu⟩ : ∃ m u, l = Expr.sizeOf m u := by
             cases l <;> first | exact ⟨_, _, rfl⟩ | exact absurd hs (by simp [Expr.IsSizeOf])
-          exact (OccR.operand_not_sizeOf H.setup hocc hb).1 m u hmu)
+          exact (OccR.operand_not_sizeOf H.setup.structural hocc hb).1 m u hmu)
       have hnp : ¬ MayBePresent w ⟨.mk i bs ow, l⟩ := fun hm => hnc ((F.fix _ hgl).2 hm)
       have hval := TS.pinned_typed H _ hgl v hmo hnp d Γ ns al ⟨hol.toOcc, hF0⟩ _ hT
       have hel := (TS.valTyW_elems hval hv).2 _ (List.mem_of_getElem? ht)

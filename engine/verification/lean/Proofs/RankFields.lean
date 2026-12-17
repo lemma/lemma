@@ -1,4 +1,5 @@
 module
+public import Proofs.TypeSound.P_TypedWF
 public import Proofs.RankSpec
 public import Proofs.RankInvSpec
 public import Proofs.ProgressKeyed
@@ -76,7 +77,7 @@ def RInv (c : Ctx) (A : Annotations) (M : Memo) (π : Place) : Prop :=
 theorem FramedR.rk {c : Ctx} {A : Annotations} {π : Place} (h : FramedR c A π) : RkP c A π :=
   h.2
 
-theorem RkP.framed {c : Ctx} {A : Annotations} {π : Place} (hg : FramedG c A π) (h : RkP c A π) :
+theorem RkP.framed {c : Ctx} {A : Annotations} {π : Place} (hg : FramedGFor .structural c A π) (h : RkP c A π) :
     FramedR c A π := ⟨hg, h⟩
 
 /-- A place in the frame of a ranked place has the typing and the good frame of it. -/
@@ -95,28 +96,28 @@ theorem Place.not_term_of_part {c : Ctx} {Φ : Frame} {e p : Expr} (hp : p ∈ e
   cases e <;> simp_all [Place.Term, Expr.parts, Expr.IsGiven]
 
 /-- The part of a tied place is tied. -/
-theorem Ctx.tiedP_part {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {Φ : Frame}
+theorem Ctx.tiedP_part {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {e p : Expr} (hp : p ∈ e.parts) (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven)
     (hne : TiedP c A ⟨Φ, e⟩) : TiedP c A ⟨Φ, p⟩ := by
   obtain ⟨r, l, d, Γ, ns, ops, a, hd, hocc, -⟩ := hne
-  obtain ⟨pa, ht, -⟩ := Ctx.tied_part hS.planned.haccepted.hranked hd hocc hp hn hg
+  obtain ⟨pa, ht, -⟩ := Ctx.tied_part hS.ranked hd hocc hp hn hg
     (hocc.part_not_sizeOf hS hp hn hg)
   exact ⟨_, _, ht⟩
 
 /-- The list operand of a tied place is tied. -/
-theorem Ctx.tiedP_operand {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {Φ : Frame}
+theorem Ctx.tiedP_operand {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {e l b : Expr} (hb : e.bodyOp? = some (l, b)) (hne : TiedP c A ⟨Φ, e⟩) :
     TiedP c A ⟨Φ, l⟩ := by
   obtain ⟨r, l', d, Γ, ns, ops, a, hd, hocc, -⟩ := hne
-  obtain ⟨pa, ht, -⟩ := Ctx.tied_operand hS.planned.haccepted.hranked hd hocc hb
+  obtain ⟨pa, ht, -⟩ := Ctx.tied_operand hS.ranked hd hocc hb
     (hocc.operand_not_sizeOf hS hb).1
   exact ⟨_, _, ht⟩
 
 /-- The fallback of a tied `given` is tied. -/
-theorem Ctx.tiedP_fallback {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {Φ : Frame}
+theorem Ctx.tiedP_fallback {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {l : Nat} {f : Expr} (hne : TiedP c A ⟨Φ, .given l (some f)⟩) : TiedP c A ⟨Φ, f⟩ := by
   obtain ⟨r, l', d, Γ, ns, ops, a, hd, hocc, -⟩ := hne
-  obtain ⟨hl, hfb⟩ := (hocc.ranked hS.planned.haccepted.hranked).given_inv
+  obtain ⟨hl, hfb⟩ := (hocc.ranked hS.ranked).given_inv
   obtain ⟨pa, hpa⟩ : ∃ pa, a.parts = [pa] := by
     match hp : a.parts, hl with
     | [x], _ => exact ⟨x, rfl⟩
@@ -203,27 +204,27 @@ theorem Place.not_term_of_bodyOp {c : Ctx} {Φ : Frame} {e l b : Expr} (hb : e.b
     ¬ (⟨Φ, e⟩ : Place).Term c := by
   cases e <;> simp_all [Place.Term, Expr.bodyOp?]
 
-theorem rf_part {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ : Frame)
+theorem rf_part {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)
     (e p : Expr) (M : Memo) (hI : RInv c A M ⟨Φ, e⟩) (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven)
     (hna : ∀ f n args, e ≠ .apply f n args) (hp : p ∈ e.parts) :
     c.Lower A ⟨Φ, p⟩ ⟨Φ, e⟩ ∧ RkP c A ⟨Φ, p⟩ :=
   ⟨Ctx.lower_part' hS hp hn hg hI.1.rk.1 (Place.not_term_of_part hp hg hna),
     RkP.of_good (Ctx.tiedP_part hS hp hn hg hI.1.rk.1) hI.1.rk.2.2⟩
 
-theorem rf_operand {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ : Frame)
+theorem rf_operand {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)
     (e l b : Expr) (M : Memo) (hI : RInv c A M ⟨Φ, e⟩) (hb : e.bodyOp? = some (l, b)) :
     c.Lower A ⟨Φ, l⟩ ⟨Φ, e⟩ ∧ RkP c A ⟨Φ, l⟩ :=
   ⟨Ctx.lower_operand' hS hb hI.1.rk.1 (Place.not_term_of_bodyOp hb),
     RkP.of_good (Ctx.tiedP_operand hS hb hI.1.rk.1) hI.1.rk.2.2⟩
 
-theorem rf_fallback {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ : Frame)
+theorem rf_fallback {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)
     (l : Nat) (f : Expr) (M : Memo) (hI : RInv c A M ⟨Φ, .given l (some f)⟩)
     (hreq : c.req (Φ.instance.path ++ [.label l]) = none) :
     c.Lower A ⟨Φ, f⟩ ⟨Φ, .given l (some f)⟩ ∧ RkP c A ⟨Φ, f⟩ :=
   ⟨Ctx.lower_fallback hS hreq hI.1.rk.1,
     RkP.of_good (Ctx.tiedP_fallback hS hI.1.rk.1) hI.1.rk.2.2⟩
 
-theorem rf_name {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ : Frame)
+theorem rf_name {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)
     (l : Nat) (D : Definition) (m : MemberDecl) (M : Memo) (hI : RInv c A M ⟨Φ, .name l⟩)
     (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m) :
     c.Lower A ⟨Φ.instance.frame l, m.expr⟩ ⟨Φ, .name l⟩ ∧
@@ -232,14 +233,14 @@ theorem rf_name {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ 
     RkP.of_good (Ctx.tiedP_member hD hm (hS.member_not_sizeOf hD hm))
       (hI.1.rk.2.2.move rfl rfl)⟩
 
-theorem rf_sizeRow {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (j : Instance)
+theorem rf_sizeRow {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (j : Instance)
     (m u : Nat) (D : Definition) (e : Expr) (M : Memo) (hI : RInv c A M ⟨j.sizeFrame, .sizeOf m u⟩)
     (hD : c.prog.definitions[j.definition]? = some D) (he : D.size m u = some e) :
     c.Lower A ⟨j.sizeFrame, e⟩ ⟨j.sizeFrame, .sizeOf m u⟩ ∧ RkP c A ⟨j.sizeFrame, e⟩ :=
   ⟨Ctx.lower_sizeOf' hS hD he hI.1.rk.1,
     RkP.of_good (Ctx.tiedP_size hD he (hS.size_not_sizeOf hD he)) hI.1.rk.2.2⟩
 
-theorem rf_binder {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ : Frame)
+theorem rf_binder {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)
     (k : Nat) (e' : Expr) (Φ' : Frame) (M : Memo) (hI : RInv c A M ⟨Φ, .binder k⟩)
     (hk : Φ.binders[k]? = some (.pending e' Φ')) :
     c.Lower A ⟨Φ', e'⟩ ⟨Φ, .binder k⟩ ∧ RkP c A ⟨Φ', e'⟩ := by
@@ -247,7 +248,7 @@ theorem rf_binder {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (�
   obtain ⟨hpl, hlow⟩ := (hcl Φ hSΦ).1 k e' Φ' hk
   exact ⟨Ctx.lower_binder' hS hk hI.1.rk.1 hlow, hpl.rk hcl⟩
 
-theorem rf_argument {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ : Frame)
+theorem rf_argument {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)
     (l : Nat) (fb : Option Expr) (e' : Expr) (Φ' : Frame) (M : Memo)
     (hI : RInv c A M ⟨Φ, .given l fb⟩) (harg : Φ.instance.argument l = some (.pending e' Φ')) :
     c.Lower A ⟨Φ', e'⟩ ⟨Φ, .given l fb⟩ ∧ RkP c A ⟨Φ', e'⟩ := by
@@ -259,13 +260,13 @@ theorem rf_argument {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
 /-- A good frame extended by an element of the list that the operand of the operator is, whose thunk
 is ranked below the operand and has the type of an element in every scope the operand is typed in,
 is good. -/
-theorem FrameRk.extend {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {Φ : Frame}
+theorem FrameRk.extend {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     (hΦ : FrameRk c A Φ) {e l b : Expr} (hb : e.bodyOp? = some (l, b)) {t : Thunk} {j : Nat}
     {S1 : Frame → Prop} (hS1 : ∀ Ψ, S1 Ψ → FrameClosed c A S1 Ψ)
     (ht : ThunkRk c A S1 ⟨Φ, l⟩ t)
     (hT : ∀ (d : Nat) (Γ' : Scope) (ns' : List Nat) (E : Elem) (al : Ann),
-      FrameTy c.prog A Φ Γ' ns' → Occ c.prog A d Γ' ns' l al → Typed c.prog Γ' l (.list E) →
-      ThunkTy c.prog A Φ t (.elem E) 0) :
+      FrameTyFor .structural c.prog A Φ Γ' ns' → Occ c.prog A d Γ' ns' l al → Typed c.prog Γ' l (.list E) →
+      ThunkTyFor .structural c.prog A Φ t (.elem E) 0) :
     FrameRk c A (Φ.extend e t j) := by
   obtain ⟨S0, h0, hcl0⟩ := hΦ
   let S' : Frame → Prop := fun Ξ => S0 Ξ ∨ S1 Ξ ∨ Ξ = Φ.extend e t j
@@ -338,22 +339,22 @@ theorem FrameRk.extend {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A 
       rw [hb] at hbo
       simp only [Option.some.injEq, Prod.mk.injEq] at hbo
       obtain ⟨rfl, rfl⟩ := hbo
-      have hF : FrameTy c.prog A (Frame.mk i bs ow) Γ' ns' := c8 e d Γ' ns' ops' a_op hd hpar
+      have hF : FrameTyFor .structural c.prog A (Frame.mk i bs ow) Γ' ns' := c8 e d Γ' ns' ops' a_op hd hpar
       have hocc_l := (OccR.operand hpar hb hp).toOcc
       have hth := hT d Γ' ns' E al hF hocc_l hlT
       have hbw : ∀ T' ∈ Γ'.binders, T'.WF c.prog Γ'.definition := by
         cases hF with
         | mk hw' _ _ _ _ _ => exact hw'
-      have hwE : Ty.WF c.prog Γ'.definition (.elem E) := infra.typedWF c A L Γ' l (.list E) hS hbw hlT
+      have hwE : Ty.WF c.prog Γ'.definition (.elem E) := hS.typed.expression_wf (T := .list E) hbw hlT
       subst hΓ hns
-      exact infra.frameExtend c.prog A _ Γ' ns' e t (.elem E) 0 j hF hth hwE
+      exact (infraFor .structural).frameExtend c.prog A _ Γ' ns' e t (.elem E) 0 j hF hth hwE
 
 /-- The body of a tied list operator, in the frame of an element, is tied. -/
-theorem Ctx.tiedP_body {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {Φ : Frame}
+theorem Ctx.tiedP_body {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {e l b : Expr} (hb : e.bodyOp? = some (l, b)) (t : Thunk) (j : Nat)
     (hne : TiedP c A ⟨Φ, e⟩) : TiedP c A ⟨Φ.extend e t j, b⟩ := by
   obtain ⟨r, l', d, Γ, ns, ops, a, hd, hocc, -⟩ := hne
-  obtain ⟨ab, ht, -⟩ := Ctx.tied_body hS.planned.haccepted.hranked hd hocc hb
+  obtain ⟨ab, ht, -⟩ := Ctx.tied_body hS.ranked hd hocc hb
     (hocc.operand_not_sizeOf hS hb).2 t j
   exact ⟨_, _, ht⟩
 
@@ -373,7 +374,7 @@ theorem ValRk.thunk {c : Ctx} {A : Annotations} {S : Frame → Prop} {κ : Place
   | _ => simp [Value.asList?] at hts
 
 /-- The place of the body of an operator at an element of the list that its operand has in the memo. -/
-theorem rf_body {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ : Frame)
+theorem rf_body {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)
     (e l b : Expr) (M : Memo) (hI : RInv c A M ⟨Φ, e⟩) (hb : e.bodyOp? = some (l, b)) (v : Value)
     (ts : List Thunk) (t : Thunk) (j : Nat) (hm : M ⟨Φ, l⟩ = some (.val v))
     (hva : v.asList? = some ts) (hj : ts[j]? = some t) :
@@ -393,7 +394,7 @@ theorem rf_body {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ 
     RkP.of_good (Ctx.tiedP_body hS hb t (j + 1) hI.1.rk.1) hext⟩
 
 /-- The place of an element of the list that `first`, `last`, `unique`, `index` or `find` reads. -/
-theorem rf_element {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ : Frame)
+theorem rf_element {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)
     (e l : Expr) (M : Memo) (hI : RInv c A M ⟨Φ, e⟩)
     (he : e = .first l ∨ e = .last l ∨ e = .unique l ∨ e = .index l ∨ ∃ cond, e = .find l cond)
     (v : Value) (ts : List Thunk) (e' : Expr) (Φ' : Frame) (hm : M ⟨Φ, l⟩ = some (.val v))
@@ -432,7 +433,7 @@ theorem ValRk.inst_good {c : Ctx} {A : Annotations} {S : Frame → Prop} {κ : P
   | inst h hr => exact ⟨h, hr⟩
 
 /-- A member of the key of an element of the list that `unique` or `index` reads. -/
-theorem rf_keyPlace {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ : Frame)
+theorem rf_keyPlace {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)
     (e l : Expr) (M : Memo) (hI : RInv c A M ⟨Φ, e⟩) (he : e = .unique l ∨ e = .index l)
     (v : Value) (ts : List Thunk) (t : Thunk) (rt : List Place) (j : Instance) (ps : List Place)
     (p : Place) (hm : M ⟨Φ, l⟩ = some (.val v)) (hva : v.asList? = some ts) (hmem : t ∈ ts)
@@ -440,14 +441,14 @@ theorem rf_keyPlace {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
     c.Lower A p ⟨Φ, e⟩ ∧ RkP c A p := by
   obtain ⟨hfr, hok, hrv⟩ := hI.2 _ _ hm
   obtain ⟨S1, hcl1, hv1⟩ := hrv v rfl
-  have hsnd : SoundIn c A M := OkO.sound fun π' o ho => (hI.2 π' o ho).2.1
+  have hsnd : SoundInFor .structural c A M := OkO.sound fun π' o ho => (hI.2 π' o ho).2.1
   refine ⟨Ctx.lower_keyPlace hS he hps hp hI.1.rk.2.1 ?_ hI.1.rk.1, ?_⟩
   · intro d Γ ns al E s hFT hocc hty hs
     have h1 := hok.1 d Γ al ns (.list E) hFT hocc hty
     obtain ⟨ts', hts', -, hth'⟩ := ValTy.asList h1
     rw [hva] at hts'
     cases hts'
-    have hty' := infra.forcesTyped c A M Φ t (.elem E) 0 rt _ hsnd hF (hth' t hmem)
+    have hty' := (infraFor .structural).forcesTyped c A M Φ t (.elem E) 0 rt _ hsnd hF (hth' t hmem)
     exact (FKeyed.valty_inst hty' hs).2
   · obtain ⟨D, k, m, hD, hk, hm', rfl⟩ := keyPlaces_mem hps hp
     obtain ⟨S, κ', hcl, hv⟩ := Forces.rank hF (hv1.thunk hva hmem) hcl1 hI.2
@@ -456,7 +457,7 @@ theorem rf_keyPlace {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
       (FrameRk.move ⟨S, hSj, hcl⟩ rfl rfl)
 
 /-- The size of a unit in an instance that a factor of a unit has as its value. -/
-theorem rf_unitSize {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ : Frame)
+theorem rf_unitSize {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)
     (fs : List (Expr × Nat × Nat × Int)) (f : Expr × Nat × Nat × Int) (M : Memo)
     (hI : RInv c A M ⟨Φ, .unit fs⟩) (j : Instance) (hf : f ∈ fs)
     (hm : M ⟨Φ, f.1⟩ = some (.val (.inst j)))
@@ -481,7 +482,7 @@ theorem rf_unitSize {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
   · exact FrameRk.tiedTy (c := c) (A := A) (Φ := j.sizeFrame) ⟨S1, hSj, hcl1⟩ _
 
 /-- The member of the instance that the operand of a projection has. -/
-theorem rf_project {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ : Frame)
+theorem rf_project {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)
     (e : Expr) (l : Nat) (ds : Finset Nat) (ty : Ty) (M : Memo)
     (hI : RInv c A M ⟨Φ, .project e l ds ty⟩) (j : Instance) (D : Definition) (m : MemberDecl)
     (hm : M ⟨Φ, e⟩ = some (.val (.inst j))) (hD : c.prog.definitions[j.definition]? = some D)
@@ -491,10 +492,10 @@ theorem rf_project {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (
   obtain ⟨S1, hcl1, hv1⟩ := hrv _ rfl
   obtain ⟨hSj, hreq⟩ := hv1.inst_good
   have hs := hS.member_not_sizeOf hD hmem
-  refine ⟨Ctx.lower_project hS.planned.haccepted.hranked hS.intake hD hmem hs ?_ ?_ hI.1.rk.2.1 ?_
+  refine ⟨Ctx.lower_project hS.ranked hS.intake hD hmem hs ?_ ?_ hI.1.rk.2.1 ?_
     hI.1.rk.1 (by simp [Place.Term]), ?_⟩
   · intro d Γ ns ops a hd hocc
-    obtain ⟨T, hT⟩ := occTyped c A L d Γ ns _ a hS hocc.toOcc (by simp [Expr.IsSizeOf])
+    obtain ⟨T, hT⟩ := hS.typed.occ hocc.toOcc (by simp [Expr.IsSizeOf])
     obtain ⟨T', -, hP⟩ := Typed.principal hT
     cases hP with
     | project he => exact he

@@ -24,12 +24,12 @@ theorem ranked_apply_inv {P : Program} {A : Annotations} {Γ : Scope} {ops : Lis
   | keyed hx => simp at hx
 
 /-- An argument of a tied application is tied, of a rank below the member it binds. -/
-theorem apply_arg_tied {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {Φ : Frame}
+theorem apply_arg_tied {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {f n : Nat} {args : List (Nat × Expr)} (hT : TiedP c A ⟨Φ, .apply f n args⟩) {l : Nat}
     {x : Expr} (hx : (l, x) ∈ args) :
     TiedP c A ⟨Φ, x⟩ ∧ ∃ r' l'', c.Tied A ⟨Φ, x⟩ r' l'' ∧ r' < (A.member f l).rank := by
   obtain ⟨r0, l0, d, Γ, ns, ops, a, hd, hocc, hm⟩ := hT
-  have hr := hocc.ranked hS.planned.haccepted.hranked
+  have hr := hocc.ranked hS.ranked
   obtain ⟨hl, hk⟩ := ranked_apply_inv hr
   obtain ⟨i, hi, hxi⟩ := List.getElem_of_mem hx
   have hi' : i < a.parts.length := by omega
@@ -62,9 +62,9 @@ theorem argument_mem {f : Nat} {p : Key} {Φ : Frame} {args : List (Nat × Expr)
 
 /-- The path of an application is of an instance at a site only when no list element encloses it, and
 then the site is the definition applied, and what the application binds is sealed. -/
-theorem apply_site {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {Φ : Frame}
+theorem apply_site {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {f n : Nat} {args : List (Nat × Expr)}
-    (hFr : ∃ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat), FrameTy c.prog A Φ Γ ns ∧
+    (hFr : ∃ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat), FrameTyFor .structural c.prog A Φ Γ ns ∧
       Occ c.prog A d Γ ns (.apply f n args) a ∧ ∃ T, Typed c.prog Γ (.apply f n args) T)
     (hsite : ∀ d, c.evidence.site Φ.instance.path = some d → d = Φ.instance.definition) :
     ∀ d', c.evidence.site
@@ -77,7 +77,7 @@ theorem apply_site {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {
     obtain ⟨d0, l, args', hs0, hap⟩ := FramesSitedProof.site_app_inv (Ctx.sitesRight c) hs
     have hd0 : d0 = Φ.instance.definition := hsite d0 hs0
     obtain ⟨d1, Γ, a, ns, hFT, hocc, -⟩ := hFr
-    have hΓ : Γ.definition = d1 := infra.occDefinition c.prog A d1 Γ ns _ a hocc
+    have hΓ : Γ.definition = d1 := (infraFor .structural).occDefinition c.prog A d1 Γ ns _ a hocc
     cases hFT with
     | mk hw hi hd hl hn hb =>
       have hdd : Φ.instance.definition = d1 := hd.trans hΓ
@@ -99,7 +99,7 @@ theorem apply_site {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {
         rw [hD] at hD'
         exact (Option.some.inj hD').symm
       subst hDD
-      have hnd := hS.planned.haccepted.hscope.1 d0 D' hD
+      have hnd := hS.scope.1 d0 D' hD
       unfold Definition.names at hnd
       have hx : ((Expr.apply f n args), F, false, a) ∈ D'.occs A d0 0 :=
         List.mem_flatMap.mpr ⟨r, hr, hm⟩

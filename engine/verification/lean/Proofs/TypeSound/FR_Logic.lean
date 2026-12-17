@@ -1,4 +1,5 @@
 module
+public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Spec2
 public import Proofs.TypeSound.Infra
 public import Proofs.TypeSound.F_Logic
@@ -8,6 +9,8 @@ public import Proofs.TypeSound.F_Logic
 @[expose] public section
 
 namespace Lemma.Ir
+
+variable {mode : LengthMode}
 
 open Classical
 
@@ -54,23 +57,21 @@ theorem Chooses.sub {M : Memo} {Φ : Frame} {bs : List (Expr × Expr)} {dd : Exp
 /-- A part of an expression, in the same frame, is a place of the program in a well-typed frame. -/
 theorem framed_part {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
     {Γ : Scope} {ns : List Nat} {d : Nat} {e : Expr} {a : Ann}
-    (H : LocalHyp c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a)
+    (H : LocalHypFor mode c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a)
     (hl : a.parts.length = e.parts.length) (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven)
     {x : Expr} (hx : x ∈ e.parts) {T : Ty} (hT : Typed c.prog Γ x T) :
     ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
-      FrameTy c.prog A (Place.mk Φ x).frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' (Place.mk Φ x).expr a' ∧
+      FrameTyFor mode c.prog A (Place.mk Φ x).frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' (Place.mk Φ x).expr a' ∧
       ∃ T', Typed c.prog Γ' (Place.mk Φ x).expr T' := by
   obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip hl hx
   exact ⟨d, Γ, pa, ns, H.frame, Occ.part ho hpa hn hg, T, hT⟩
 
 end FRLogic
 
-theorem framedFam_logic (I : Infra) : FramedFam Fam.logic := by
+theorem framedFam_logic : FramedFamFor mode Fam.logic := by
   intro c A L Mi Φ Γ ns d e a T rs o hfam hL hOcc hTP hStep r hr
   have hS := hL.setup
-  obtain ⟨F, b, hLong⟩ := I.occLong c A L d Γ ns e a hS hOcc
-  cases hLong with
-  | node hl hloc hparts =>
+  have hl := hOcc.arity (LengthMode.structure_of_check hS).shaped
   cases e with
   | and es =>
     cases hTP with

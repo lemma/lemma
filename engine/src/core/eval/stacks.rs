@@ -2,6 +2,7 @@
 //! overwrites the slot at `top` or extends the vector; a pop copies the item out by index.
 
 use crate::eval::outcome::Place;
+use crate::eval::storage::{self, Stop, Storage};
 
 /// A place on the stack of the machine and the cursor that it is stepped with.
 #[derive(Clone, Copy)]
@@ -22,6 +23,13 @@ impl IdStack {
             items: Vec::new(),
             top: 0,
         }
+    }
+
+    /// Reuse a popped slot or acquire space before advancing the top.
+    pub fn try_push<M: Storage>(&mut self, host: &mut M, x: usize) -> Result<(), Stop> {
+        storage::reserve_index(host, &mut self.items, self.top)?;
+        self.push(x);
+        Ok(())
     }
 
     pub fn push(&mut self, x: usize) {
@@ -64,6 +72,13 @@ impl PlaceStack {
         }
     }
 
+    /// Reuse a popped slot or acquire space before advancing the top.
+    pub fn try_push<M: Storage>(&mut self, host: &mut M, p: Pending) -> Result<(), Stop> {
+        storage::reserve_index(host, &mut self.items, self.top)?;
+        self.push(p);
+        Ok(())
+    }
+
     pub fn push(&mut self, p: Pending) {
         if self.top < self.items.len() {
             self.items[self.top] = p;
@@ -87,5 +102,47 @@ impl PlaceStack {
 impl Default for PlaceStack {
     fn default() -> PlaceStack {
         PlaceStack::new()
+    }
+}
+
+/// The same depth-first traversal serves bounded Core calls and a host
+/// that can refuse a stack allocation.
+pub(crate) trait WorkStack {
+    fn schedule(&mut self, pending: Pending) -> Result<(), Stop>;
+    fn is_empty(&self) -> bool;
+    fn pop(&mut self) -> Pending;
+}
+
+impl WorkStack for PlaceStack {
+    fn schedule(&mut self, pending: Pending) -> Result<(), Stop> {
+        self.push(pending);
+        Ok(())
+    }
+
+    fn is_empty(&self) -> bool {
+        self.is_empty()
+    }
+
+    fn pop(&mut self) -> Pending {
+        self.pop()
+    }
+}
+
+pub(crate) struct CheckedStack<M> {
+    pub stack: PlaceStack,
+    pub host: M,
+}
+
+impl<M: Storage> WorkStack for CheckedStack<M> {
+    fn schedule(&mut self, pending: Pending) -> Result<(), Stop> {
+        self.stack.try_push(&mut self.host, pending)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.stack.is_empty()
+    }
+
+    fn pop(&mut self) -> Pending {
+        self.stack.pop()
     }
 }

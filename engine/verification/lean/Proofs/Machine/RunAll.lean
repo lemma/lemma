@@ -33,8 +33,13 @@ theorem run_eval_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.C
   unfold eval.machine.run
   step with stack_new as ⟨stack, hs1, hs2, hs3⟩
   have h0 := run_loop0_spec hS hC hdet hE hEall hDB hNum hHas valid hB henv0 (by omega) hroots hrootsP hrootsE
-    stack (by refine ⟨?_, ?_⟩ <;> simp [hs2, hs3]) hs2
-  step with h0 as ⟨heap1, memo1, hr⟩
+    boundedWork stack trivial (by change StackOk stack E.length; refine ⟨?_, ?_⟩ <;> simp [hs2, hs3]) hs2
+  refine spec_bind h0 ?_
+  rintro ⟨result,heap1,memo1,st⟩ post
+  cases result
+  case Err => exact False.elim post
+  obtain ⟨hr,-⟩ := post
+  simp only [uncurry,eval.machine.bounded_result,bind_ok]
   obtain ⟨es, hext, hgrow, henv, hsub, hhas, hcl⟩ := hr
   simp only [Bool.false_eq_true, ite_false, spec_ok]
   exact ⟨es, hext, hgrow, henv, hsub, hhas, hcl⟩
@@ -93,8 +98,13 @@ theorem run_sweep_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
   step with stack_new as ⟨stack, hs1, hs2, hs3⟩
   have h0 := run_loop0_spec hS hC hdet hE hEall hDB hNum hHas
     valid hB henv0 (by omega) hroots hrootsP hrootsE
-    stack (by refine ⟨?_, ?_⟩ <;> simp [hs2, hs3]) hs2
-  step with h0 as ⟨heap1, memo1, hr⟩
+    boundedWork stack trivial (by change StackOk stack E.length; refine ⟨?_, ?_⟩ <;> simp [hs2, hs3]) hs2
+  refine spec_bind h0 ?_
+  rintro ⟨result,heap1,memo1,st⟩ post
+  cases result
+  case Err => exact False.elim post
+  obtain ⟨hr,-⟩ := post
+  simp only [uncurry,eval.machine.bounded_result,bind_ok]
   obtain ⟨es, hext, hgrow, henv, hsub, hhas, hcl⟩ := hr
   simp only [ite_true]
   step with copy_places_spec roots as ⟨queue, hqueue⟩

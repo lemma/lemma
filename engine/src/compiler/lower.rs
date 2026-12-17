@@ -1764,7 +1764,9 @@ impl Graph {
                         }
                         let item = &self.nodes[n];
                         match &item.form {
-                            Form::Given((owner, input), _) | Form::Rows((owner, input)) => {
+                            // Repository inputs are shared across rows. Lists always
+                            // have a fallback, whose rows we still visit via parts.
+                            Form::Given((owner, input), _) if !scopes[*owner].spec.global => {
                                 let field = scopes[*owner]
                                     .spec
                                     .data

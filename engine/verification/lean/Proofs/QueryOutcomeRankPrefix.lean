@@ -436,7 +436,7 @@ theorem step_rank_prefix (H : TS.Hyp w A L) {M : Memo} {π σ : Place} {rs : Lis
           subst h1 h2
           obtain ⟨d0, Γ0, ns0, ops0, a0, hd0, hocc0, hFT0, hm0⟩ := ht0
           have hi := (TS.frameW_inv hFT0).2.1
-          have hne := Setup.size_not_sizeOf H.setup hD he
+          have hne := StructuralSetup.size_not_sizeOf H.setup.structural hD he
           obtain ⟨t, ht, r, hr, rfl, rfl, rfl⟩ := Definition.size_mem he
           have hrow : TiedW w A ⟨.mk i [] none, r.size⟩ (A.size i.definition t.measure r.name).rank
               (A.size i.definition t.measure r.name).layer :=

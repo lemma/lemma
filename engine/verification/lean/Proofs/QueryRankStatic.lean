@@ -34,7 +34,7 @@ theorem operand_lt (H : TS.Hyp w A L) {Φ : Frame} {e l b : Expr} (hb : e.bodyOp
     obtain ⟨al, ab, hp⟩ : ∃ al ab, a.parts = [al, ab] := by
       match hp : a.parts, hl with
       | [x, y], _ => exact ⟨x, y, rfl⟩
-    refine ⟨al, tiedW_of (hocc.operand_not_sizeOf H.setup hb).1 hd (OccR.operand hocc hb hp) hF, ?_⟩
+    refine ⟨al, tiedW_of (hocc.operand_not_sizeOf H.setup.structural hb).1 hd (OccR.operand hocc hb hp) hF, ?_⟩
     subst h1 h2
     exact (hr.body_inv hb hp).1
   obtain ⟨r, l', h⟩ := hne
@@ -77,7 +77,7 @@ theorem body_lt (H : TS.Hyp w A L) {Φ : Frame} {e l b : Expr} (hb : e.bodyOp? =
         simp [Frame.extend, Frame.owner]
       rw [h1, h2]
       exact OccR.body hocc hb hp hT hty hrb
-    refine ⟨ab, tiedW_of (hocc.operand_not_sizeOf H.setup hb).2 hd hocc' hF', ?_⟩
+    refine ⟨ab, tiedW_of (hocc.operand_not_sizeOf H.setup.structural hb).2 hd hocc' hF', ?_⟩
     subst h1 h2
     exact hbb
   obtain ⟨r, l', h⟩ := hne

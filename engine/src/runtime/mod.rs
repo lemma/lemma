@@ -14,6 +14,7 @@ mod input;
 mod representation;
 mod rows;
 mod source;
+mod storage;
 pub(crate) mod value;
 pub use value::{RadicalTerm, Requirement, ResultValue, Value, Violation};
 
@@ -88,6 +89,11 @@ pub enum LoadError {
     Representation(&'static str),
     Expression(usize),
     Annotation(usize),
+    MissingListFallback {
+        definition: usize,
+        label: usize,
+        span: Span,
+    },
     Rejected(Vec<Diagnostic>),
 }
 
@@ -99,6 +105,15 @@ impl std::fmt::Debug for LoadError {
             Self::Representation(reason) => f.write_str(reason),
             Self::Expression(i) => write!(f, "invalid expression node {i}"),
             Self::Annotation(i) => write!(f, "invalid annotation node {i}"),
+            Self::MissingListFallback {
+                definition,
+                label,
+                span,
+            } => write!(
+                f,
+                "{}:{}: input list {definition}.{label} needs a fallback",
+                span.file, span.start
+            ),
             Self::Rejected(reports) => {
                 write!(f, "Core rejected program with {} reports", reports.len())
             }
@@ -145,6 +160,16 @@ impl Artifact {
                     .collect(),
             )
         })?;
+        if let Some((definition, label)) =
+            crate::verified::plan::missing_list_fallback(&self.program, &self.annotations)
+        {
+            let span = self.sources.definitions[definition].members[&label].occurrences[0].clone();
+            return Err(LoadError::MissingListFallback {
+                definition,
+                label,
+                span,
+            });
+        }
         if usize::BITS == 32 && !fits_wasm(&self.program, &self.annotations, limits.rows, 1, 0) {
             return Err(LoadError::Representation(
                 "program exceeds 32-bit vector bounds",
@@ -255,7 +280,16 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         }
         // Every root run interns the root instance and one frame per member.
         let root = &ctx.program.definitions[ctx.program.root];
-        heap.cells.reserve_exact(1 + root.members.len());
+        let last_root_cell = heap
+            .cells
+            .len()
+            .checked_add(root.members.len())
+            .ok_or(RequestError::IndexOverflow)?;
+        eval::storage::reserve_index(
+            &mut storage::Allocation::Exact,
+            &mut heap.cells,
+            last_root_cell,
+        )?;
         let (memo, roots, total) = if usize::BITS == 32 {
             (
                 eval::total(ctx, &mut heap),
@@ -263,7 +297,8 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
                 true,
             )
         } else {
-            let (memo, roots) = eval::eval_with_roots(ctx, &mut heap);
+            let (memo, roots) =
+                eval::try_eval_with_roots(ctx, &mut heap, storage::Allocation::Growing)?;
             if heap.cells.len() as u64 > INITIAL_CELLS {
                 // Restart from the admitted paths before publishing any IDs.
                 heap = request_heap(&heap, paths);

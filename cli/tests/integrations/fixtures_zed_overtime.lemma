@@ -1,0 +1,12 @@
+repo @payroll/contracts
+spec shift
+data hours: number
+spec timesheet
+uses employee: shift
+spec overtime 2026-01-01T09:30:00+01:00
+meta directive: "Directive 2003/88/EC"
+uses week: timesheet
+  -> with employee.hours: 45
+Rule overtime_hours: 0 unless week.employee.hours > 40 then week.employee.hours - 40
+rule shift_start: 08:30:00Z
+rule tolerance: 1.5e-6

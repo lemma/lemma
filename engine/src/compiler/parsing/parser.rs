@@ -3414,9 +3414,7 @@ impl Parser {
                     operator,
                     start_span,
                 });
-                Ok(ExprStep::Enter(ExprTask::PrefixArgument {
-                    keyword: func_tok.text.of(&self.source).to_string(),
-                }))
+                self.enter_math_argument(frames)
             }
             ExprTask::LowerUpper => {
                 let bound_tok = self.next()?;
@@ -3427,9 +3425,7 @@ impl Parser {
                     _ => unreachable!("BUG: only lower and upper should reach parse_range_bound"),
                 };
                 frames.push(ExprCont::LowerUpperEnd { bound, start_span });
-                Ok(ExprStep::Enter(ExprTask::PrefixArgument {
-                    keyword: bound_tok.text.of(&self.source).to_string(),
-                }))
+                self.enter_math_argument(frames)
             }
             ExprTask::PrefixArgument { keyword } => self.enter_prefix_argument(keyword, frames),
             ExprTask::Primary => self.enter_primary(frames),
@@ -3599,6 +3595,7 @@ impl Parser {
                 let end_span = self.expr_span(operand).unwrap_or(start_span);
                 let span = self.span_covering(&start_span, &end_span);
                 steps.push(ChainStep {
+                    unary_minus: false,
                     op: (),
                     operand,
                     source_location: self.make_source(span),
@@ -3711,6 +3708,7 @@ impl Parser {
                 let end_span = self.expr_span(operand).unwrap_or(start_span);
                 let span = self.span_covering(&start_span, &end_span);
                 steps.push(ChainStep {
+                    unary_minus: false,
                     op: operation,
                     operand,
                     source_location: self.make_source(span),
@@ -3742,6 +3740,7 @@ impl Parser {
                 let end_span = self.expr_span(operand).unwrap_or(start_span);
                 let span = self.span_covering(&start_span, &end_span);
                 steps.push(ChainStep {
+                    unary_minus: false,
                     op: operation,
                     operand,
                     source_location: self.make_source(span),
@@ -3757,11 +3756,23 @@ impl Parser {
                 let end_span = self.expr_span(right).unwrap_or(start_span);
                 let span = self.span_covering(&start_span, &end_span);
                 let step = ChainStep {
+                    unary_minus: false,
                     op: ArithmeticComputation::Power,
                     operand: right,
                     source_location: self.make_source(span),
                 };
                 expr_step(self.arithmetic_chain(left, vec![step]))
+            }
+            ExprCont::MathFactor { start_span } => {
+                if !self.at(&TokenKind::Ellipsis)? {
+                    return Ok(ExprStep::Yield(value));
+                }
+                self.next()?;
+                frames.push(ExprCont::RangeRight {
+                    left: expr_of(value),
+                    start_span,
+                });
+                Ok(ExprStep::Enter(ExprTask::Factor))
             }
             ExprCont::RangeFactor { start_span, flags } => {
                 let factor = expr_of(value);
@@ -3828,6 +3839,7 @@ impl Parser {
                 let end_span = self.expr_span(operand).unwrap_or(start_span);
                 let span = self.span_covering(&start_span, &end_span);
                 steps.push(ChainStep {
+                    unary_minus: false,
                     op: operation,
                     operand,
                     source_location: self.make_source(span),
@@ -3851,6 +3863,7 @@ impl Parser {
                     self.make_source(start_span),
                 )?;
                 let step = ChainStep {
+                    unary_minus: true,
                     op: ArithmeticComputation::Subtract,
                     operand,
                     source_location: self.make_source(span),
@@ -4406,6 +4419,21 @@ impl Parser {
             start_span,
         });
         Ok(ExprStep::Enter(ExprTask::RepositoryExpression))
+    }
+
+    /// A bare mathematical operand takes a signed factor and, if present, a
+    /// second factor after `...`. Arithmetic after either factor belongs to
+    /// the caller. Parentheses opt into the full expression grammar.
+    fn enter_math_argument(&mut self, frames: &mut Vec<ExprCont>) -> Result<ExprStep, Error> {
+        if self.at(&TokenKind::LParen)? {
+            return Ok(ExprStep::Enter(ExprTask::Primary));
+        }
+        self.check_depth()?;
+        frames.push(ExprCont::PopDepth);
+        frames.push(ExprCont::MathFactor {
+            start_span: self.peek()?.span,
+        });
+        Ok(ExprStep::Enter(ExprTask::Factor))
     }
 
     fn enter_prefix_argument(
@@ -5086,6 +5114,10 @@ enum ExprCont {
     },
     PowerRight {
         left: ExprId,
+        start_span: Span,
+    },
+    /// A bare mathematical operand accepts a single factor on each side of `...`.
+    MathFactor {
         start_span: Span,
     },
     /// Factor of a range operand is parsed; a range bound may continue it.

@@ -625,7 +625,7 @@ pub(crate) fn amount_dimension(ty: &Ty) -> Option<&Vec<(usize, i64)>> {
 
 /// The definitions that are the site of some key (Lean `Site`): from the root, along the site
 /// edges.
-fn site_definitions(ctx: Ctx, edges: &[Vec<(Seg, usize)>]) -> Vec<bool> {
+pub(crate) fn site_definitions(ctx: Ctx, edges: &[Vec<(Seg, usize)>]) -> Vec<bool> {
     let n = ctx.program.definitions.len();
     let mut is_site = vec![false; n];
     let mut stack = Vec::new();

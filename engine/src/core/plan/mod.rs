@@ -6,6 +6,8 @@
 //! are earlier nodes of the table; a part that is not is a bug of whoever built the table.
 
 pub mod bound;
+mod input_lists;
+pub use input_lists::missing_list_fallback;
 pub mod lengths;
 mod lengths_reasons;
 pub mod measures;

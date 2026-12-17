@@ -1,5 +1,6 @@
 module
 
+public import Proofs.OccurrenceShape
 public import Proofs.QueryOutcomeProgressShift
 public import Proofs.QueryOutcomeProgress
 public import Proofs.QueryOutcomeProgressGood
@@ -275,17 +276,6 @@ theorem reached_rowsSettled {π : Place} (h : Reached w A π) : RowsSettled w :=
 
 /-! ## `PartsNotGiven` in the worlds of a plan -/
 
-/-- Every occurrence of an expression whose evidence has its shape has evidence of its shape. -/
-theorem occFuel_fits : ∀ (n : Nat) (e : Expr) (F : Nat) (b : Bool) (a : Ann), Ann.Fits a e →
-    ∀ x ∈ Expr.occFuel n F b a e, Ann.Fits x.2.2.2 x.1
-  | 0, _, _, _, _, _, x, h => by simp [Expr.occFuel] at h
-  | k + 1, e, F, b, a, hF, x, h => by
-    rw [Expr.occFuel_succ] at h
-    rcases List.mem_cons.mp h with rfl | h
-    · exact hF
-    · obtain ⟨c, hc, hx⟩ := List.mem_flatMap.mp h
-      exact occFuel_fits k c.1 _ _ c.2.1 (Expr.fits_child hF hc) x hx
-
 /-- **No part of the expression of a good place is a `given`** (`Reports.givenNotWhole`): the
 expression occurs in a root of its definition, and so does the part, smaller than the root; a
 `given` that occurs in a root is the whole of a member. -/
@@ -302,8 +292,7 @@ theorem goodP_parts_notGiven (H : Hyp w A L) {π : Place} (hg : GoodP w A π) :
     simp [Expr.parts] at hx
   obtain ⟨D, hD, r, hr, ⟨F, b, hm⟩, -⟩ := occ_reach ho hns
   have hacc := H.setup.planned.haccepted
-  have hfitr := hacc.hshaped d D hD r (by simpa [Definition.roots] using hr)
-  have hfit : Ann.Fits a π.expr := occFuel_fits _ _ _ _ _ hfitr _ hm
+  have hfit := ho.fits hacc.hshaped
   obtain ⟨i, hi, hxi⟩ := List.getElem_of_mem hx
   have hlen : a.parts.length = π.expr.parts.length := by cases hfit with | node hl _ => exact hl
   have hz : (x, a.parts[i]'(by omega)) ∈ π.expr.parts.zip a.parts := by

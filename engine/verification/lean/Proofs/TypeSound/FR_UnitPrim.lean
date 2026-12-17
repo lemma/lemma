@@ -1,4 +1,5 @@
 module
+public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Spec2
 public import Proofs.TypeSound.Infra
 public import Proofs.TypeSound.F_Unit
@@ -11,6 +12,8 @@ the sizes of the units in the instances that the factors name. -/
 @[expose] public section
 
 namespace Lemma.Ir
+
+variable {mode : LengthMode}
 
 open Classical
 
@@ -76,24 +79,22 @@ theorem size_mem {D : Definition} {m u : Nat} {e : Expr} (h : D.size m u = some 
 
 /-- A place of a part of a typed expression without a body is framed. -/
 theorem part_framed {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame} {Γ : Scope}
-    {ns : List Nat} {d : Nat} {e : Expr} {a : Ann} (I : Infra)
-    (hyp : LocalHyp c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a)
+    {ns : List Nat} {d : Nat} {e : Expr} {a : Ann}
+    (hyp : LocalHypFor mode c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a)
     (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven)
     (hty : ∀ x ∈ e.parts, ∃ T', Typed c.prog Γ x T') :
     ∀ x ∈ e.parts, ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
-      FrameTy c.prog A (⟨Φ, x⟩ : Place).frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' (⟨Φ, x⟩ : Place).expr a' ∧
+      FrameTyFor mode c.prog A (⟨Φ, x⟩ : Place).frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' (⟨Φ, x⟩ : Place).expr a' ∧
       ∃ T', Typed c.prog Γ' (⟨Φ, x⟩ : Place).expr T' := by
   intro x hx
-  obtain ⟨F, b, hLg⟩ := I.occLong c A L d Γ ns e a hyp.setup hocc
-  cases hLg with
-  | node hlen _ _ =>
-    obtain ⟨pa, hpa⟩ := zip_mem hx hlen.symm
-    exact ⟨d, Γ, pa, ns, hyp.frame, Occ.part hocc hpa hn hg, hty x hx⟩
+  have hlen := hocc.arity (LengthMode.structure_of_check hyp.setup).shaped
+  obtain ⟨pa, hpa⟩ := zip_mem hx hlen.symm
+  exact ⟨d, Γ, pa, ns, hyp.frame, Occ.part hocc hpa hn hg, hty x hx⟩
 
 end FRUnitPrim
 
 open FRUnitPrim in
-theorem framedFam_prim (I : Infra) : FramedFam Fam.prim := by
+theorem framedFam_prim : FramedFamFor mode Fam.prim := by
   intro c A L Mi Φ Γ ns d e a T rs o hF hyp hocc hP hstep r hr
   cases e with
   | prim op es =>
@@ -102,7 +103,7 @@ theorem framedFam_prim (I : Infra) : FramedFam Fam.prim := by
       cases hstep with
       | prim hG hstr =>
         obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hr
-        refine part_framed I hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) ?_ x hx
+        refine part_framed hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) ?_ x hx
         intro y hy
         obtain ⟨t, ht⟩ := zip_mem hy hlen
         exact ⟨_, hts _ ht⟩
@@ -119,9 +120,9 @@ theorem framedFam_prim (I : Infra) : FramedFam Fam.prim := by
           · exact ⟨_, hlo⟩
           · exact ⟨_, hhi⟩
         rcases hr with rfl | rfl
-        · exact part_framed I hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) hpt lo
+        · exact part_framed hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) hpt lo
             (by simp [Expr.parts])
-        · exact part_framed I hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) hpt hi
+        · exact part_framed hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) hpt hi
             (by simp [Expr.parts])
   | lower e1 =>
     cases hP with
@@ -130,7 +131,7 @@ theorem framedFam_prim (I : Infra) : FramedFam Fam.prim := by
       | lower hG hstr =>
         simp only [List.mem_singleton] at hr
         subst hr
-        refine part_framed I hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) ?_ e1
+        refine part_framed hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) ?_ e1
           (by simp [Expr.parts])
         intro x hx
         simp only [Expr.parts, List.mem_singleton] at hx
@@ -143,7 +144,7 @@ theorem framedFam_prim (I : Infra) : FramedFam Fam.prim := by
       | upper hG hstr =>
         simp only [List.mem_singleton] at hr
         subst hr
-        refine part_framed I hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) ?_ e1
+        refine part_framed hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) ?_ e1
           (by simp [Expr.parts])
         intro x hx
         simp only [Expr.parts, List.mem_singleton] at hx
@@ -162,14 +163,14 @@ theorem framedFam_prim (I : Infra) : FramedFam Fam.prim := by
           · exact ⟨_, hx⟩
           · exact ⟨_, he⟩
         rcases hr with rfl | rfl
-        · exact part_framed I hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) hpt x1
+        · exact part_framed hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) hpt x1
             (by simp [Expr.parts])
-        · exact part_framed I hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) hpt r1
+        · exact part_framed hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) hpt r1
             (by simp [Expr.parts])
   | _ => exact hF.elim
 
 open FRUnitPrim in
-theorem framedFam_unit (I : Infra) : FramedFamG Fam.unit := by
+theorem framedFam_unit : FramedFamGFor mode Fam.unit := by
   intro c A L Mi Φ Γ ns d e a T rs o hF hyp hocc hP hstep r hr
   cases e with
   | unit fs =>
@@ -181,43 +182,41 @@ theorem framedFam_unit (I : Infra) : FramedFamG Fam.unit := by
         obtain ⟨s, hs⟩ := zip_mem hf' hss.symm
         exact ⟨_, hi _ hs⟩
       have hfr : ∀ f ∈ fs, ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
-          FrameTy c.prog A (⟨Φ, f.1⟩ : Place).frame Γ' ns' ∧
+          FrameTyFor mode c.prog A (⟨Φ, f.1⟩ : Place).frame Γ' ns' ∧
           Occ c.prog A d' Γ' ns' (⟨Φ, f.1⟩ : Place).expr a' ∧
           ∃ T', Typed c.prog Γ' (⟨Φ, f.1⟩ : Place).expr T' := by
         intro f hf'
-        exact part_framed I hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) hfpl f.1
+        exact part_framed hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) hfpl f.1
           (by simp only [Expr.parts, List.mem_map]; exact ⟨f, hf', rfl⟩)
-      obtain ⟨F, b, hLg⟩ := I.occLong c A L d Γ ns _ a hyp.setup hocc
-      cases hLg with
-      | node hlen _ _ =>
-        have hri : ∀ r ∈ fs.map (fun f => (⟨Φ, f.1⟩ : Place)),
-            ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
-              FrameTy c.prog A r.frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' r.expr a' ∧
-              ∃ T', Typed c.prog Γ' r.expr T' := by
-          intro r hmem
-          obtain ⟨f, hf', rfl⟩ := List.mem_map.mp hmem
-          exact hfr f hf'
-        cases hstep with
-        | @unit _ _ os osS _ hg hs ho =>
-          rcases List.mem_append.mp hr with hr | hr
-          · exact FramedG.of_typed (hri r hr)
-          · obtain ⟨f, j, hzip, rfl⟩ := mem_sizePlaces_fs
-              (g := fun f : Expr × Nat × Nat × Int => (f.2.1, f.2.2.1)) hr
-            obtain ⟨hf', hjm⟩ := gets_zip hg f (.val (.inst j)) hzip
-            obtain ⟨s, hs⟩ := zip_mem hf' hss.symm
-            have hfp : f.1 ∈ (Expr.unit fs).parts := by
-              simp only [Expr.parts, List.mem_map]
-              exact ⟨f, hf', rfl⟩
-            obtain ⟨pa, hpa⟩ := zip_mem hfp hlen.symm
-            have hocc' := Occ.part hocc hpa (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
-            have hv := hyp.sound _ _ hjm d Γ pa ns _ hyp.frame hocc' (hi _ hs)
-            have hv' : ValTy c.prog A Φ (.inst j) (.elem (.inst s)) pa.length := hv
-            cases hv' with
-            | scalar h => exact h.elim
-            | inst hit hjs =>
-              obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp (ht _ hs _ hjs)
-              obtain ⟨D, hD, hsz⟩ := Option.bind_eq_some_iff.mp he
-              exact Or.inr ⟨f.2.1, f.2.2.1, j, rfl, hit, D, e, hD, hsz⟩
+      have hlen := hocc.arity (LengthMode.structure_of_check hyp.setup).shaped
+      have hri : ∀ r ∈ fs.map (fun f => (⟨Φ, f.1⟩ : Place)),
+          ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
+            FrameTyFor mode c.prog A r.frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' r.expr a' ∧
+            ∃ T', Typed c.prog Γ' r.expr T' := by
+        intro r hmem
+        obtain ⟨f, hf', rfl⟩ := List.mem_map.mp hmem
+        exact hfr f hf'
+      cases hstep with
+      | @unit _ _ os osS _ hg hs ho =>
+        rcases List.mem_append.mp hr with hr | hr
+        · exact FramedG.of_typed (hri r hr)
+        · obtain ⟨f, j, hzip, rfl⟩ := mem_sizePlaces_fs
+            (g := fun f : Expr × Nat × Nat × Int => (f.2.1, f.2.2.1)) hr
+          obtain ⟨hf', hjm⟩ := gets_zip hg f (.val (.inst j)) hzip
+          obtain ⟨s, hs⟩ := zip_mem hf' hss.symm
+          have hfp : f.1 ∈ (Expr.unit fs).parts := by
+            simp only [Expr.parts, List.mem_map]
+            exact ⟨f, hf', rfl⟩
+          obtain ⟨pa, hpa⟩ := zip_mem hfp hlen.symm
+          have hocc' := Occ.part hocc hpa (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
+          have hv := hyp.sound _ _ hjm d Γ pa ns _ hyp.frame hocc' (hi _ hs)
+          have hv' : ValTyFor mode c.prog A Φ (.inst j) (.elem (.inst s)) pa.length := hv
+          cases hv' with
+          | scalar h => exact h.elim
+          | inst hit hjs =>
+            obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp (ht _ hs _ hjs)
+            obtain ⟨D, hD, hsz⟩ := Option.bind_eq_some_iff.mp he
+            exact Or.inr ⟨f.2.1, f.2.2.1, j, rfl, hit, D, e, hD, hsz⟩
   | _ => exact hF.elim
 
 end Lemma.Ir

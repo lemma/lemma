@@ -10,10 +10,19 @@ use crate::eval::context::{parts_outside_bodies, Ctx};
 use crate::eval::heap::{Cell, Heap};
 use crate::eval::outcome::{same_place, Entry, Explained, Memo, Outcome, Place, Stepped};
 use crate::eval::reads::copy_places;
-use crate::eval::stacks::{IdStack, Pending, PlaceStack};
+use crate::eval::stacks::{IdStack, Pending, PlaceStack, WorkStack};
 use crate::eval::steps::{step, step_with_reads};
+use crate::eval::storage::Stop;
 use crate::eval::table::KeyTable;
 use crate::plan::occurrences::body_op;
+
+/// The bounded stack schedules each pending place without consulting a host.
+pub(crate) fn bounded_result<T>(result: Result<T, Stop>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(_) => panic!("BUG: a bounded place stack cannot refuse a push"),
+    }
+}
 
 /// Run the machine from a place that has no entry, until it has one. Every place pushed on the
 /// way is a place that some rule on the stack reads. A place that needs another is pushed back
@@ -36,26 +45,26 @@ fn run_place_keeping(
     root: Place,
 ) {
     let mut stack = PlaceStack::new();
-    run_on_stack(ctx, heap, memo, kept, keep, root, &mut stack);
+    bounded_result(run_on_stack(ctx, heap, memo, kept, keep, root, &mut stack));
 }
 
 /// The stack is empty on entry and return. Its storage can serve the next root.
-fn run_on_stack(
+fn run_on_stack<S: WorkStack>(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &mut Memo,
     kept: &mut Vec<Vec<Place>>,
     keep: bool,
     root: Place,
-    stack: &mut PlaceStack,
-) {
+    stack: &mut S,
+) -> Result<(), Stop> {
     if memo.index_of(root).is_some() {
-        return;
+        return Ok(());
     }
-    stack.push(Pending {
+    stack.schedule(Pending {
         place: root,
         cursor: 0,
-    });
+    })?;
     while !stack.is_empty() {
         let top = stack.pop();
         let p = top.place;
@@ -72,14 +81,15 @@ fn run_on_stack(
                 if memo.index_of(q).is_some() || same_place(p, q) {
                     panic!("BUG: a rule needs a place that has an entry or is itself");
                 }
-                stack.push(Pending { place: p, cursor });
-                stack.push(Pending {
+                stack.schedule(Pending { place: p, cursor })?;
+                stack.schedule(Pending {
                     place: q,
                     cursor: 0,
-                });
+                })?;
             }
         }
     }
+    Ok(())
 }
 
 /// The positions of a list of keys, ordered by their keys (no two are equal): a merge sort from
@@ -357,16 +367,26 @@ fn sweep_place(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, p: Place) -> Vec<Plac
     }
 }
 
-/// Run the machine from the roots; when `sweep`, also from every swept place (Lean `Swept`),
-/// taken from a queue. A table on the places says which are processed.
-pub fn run(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, roots: &[Place], sweep: bool) {
-    let mut stack = PlaceStack::new();
+pub(crate) fn run_roots<S: WorkStack>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &mut Memo,
+    roots: &[Place],
+    stack: &mut S,
+) -> Result<(), Stop> {
     let mut kept = Vec::new();
     let mut i = 0;
     while i < roots.len() {
-        run_on_stack(ctx, heap, memo, &mut kept, false, roots[i], &mut stack);
+        run_on_stack(ctx, heap, memo, &mut kept, false, roots[i], stack)?;
         i += 1;
     }
+    Ok(())
+}
+
+/// Run the machine from the roots; when `sweep`, also from every swept place (Lean `Swept`),
+/// taken from a queue. A table on the places says which are processed.
+pub fn run(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, roots: &[Place], sweep: bool) {
+    bounded_result(run_roots(ctx, heap, memo, roots, &mut PlaceStack::new()));
     if sweep {
         let mut queue = copy_places(roots);
         let mut processed = KeyTable::new();

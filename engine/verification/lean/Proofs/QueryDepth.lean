@@ -268,7 +268,7 @@ theorem answer_depth {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
   have hA := hT.1
   have hall := TotalLaw.placedIn hT
   have hcv := answer_cv hS hA hall e he
-  have ho := memo_cv hS hA (Memo.ofEntries_of_mem hA.1 he) hcv
+  have ho := memo_cv ⟨hS.planned.haccepted.hshaped, hS.agrees⟩ hA (Memo.ofEntries_of_mem hA.1 he) hcv
   obtain ⟨X, hX, hd⟩ := oc_depth ho
   have hcard : X.card ≤ c.prog.bound A L.rows :=
     card_le_bound c.prog A L.rows (Memo.ofEntries es) (answerInstances es) X

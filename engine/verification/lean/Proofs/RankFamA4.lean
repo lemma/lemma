@@ -12,7 +12,7 @@ open Classical
 open RankA
 
 theorem rankFam_prim : RankFam Fam.prim := by
-  intro c A L M Φ e rs o hS hF hπ hM hlow hstep
+  intro c A M Φ e rs o hS hF hπ hM hlow hstep
   have hn : e.bodyOp? = none := by cases e <;> simp_all [Fam.prim, Expr.bodyOp?]
   have hg : ¬ e.IsGiven := by cases e <;> simp_all [Fam.prim, Expr.IsGiven]
   have hns : ∀ m u, e ≠ .sizeOf m u := by

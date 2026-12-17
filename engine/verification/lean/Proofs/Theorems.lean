@@ -41,6 +41,7 @@ public import Proofs.Encode.New
 public import Proofs.F1.StepPrim
 public import Proofs.Machine.Bytes
 public import Proofs.Machine.RootExplain
+public import Proofs.Machine.Response
 public import Proofs.Machine.BytesCalls
 public import Proofs.Machine.BytesStep
 public import Proofs.Machine.BytesPrepared
@@ -154,6 +155,21 @@ public import Proofs.QueryGraphsWithPaths
 public import Proofs.QueryGraphsPlan
 public import Proofs.QueryIrrelevance
 public import Proofs.QueryUnavoidable
+public import Proofs.QueryOptionalRows
+public import Proofs.ExecutionWord
+public import Proofs.StructuralAnswers
+public import Proofs.ListFallback
+public import Proofs.InputMember
+public import Proofs.InputLists
+public import Proofs.Plan.ListDecision
+public import Proofs.ExecutionStacks
+public import Proofs.ExecutionRoots
+public import Proofs.ExecutionRestart
+public import Proofs.IntakeFinite
+public import Proofs.Plan.FiniteExecution
+public import Proofs.ConcreteDemand
+public import Proofs.MandatoryWitness
+public import Proofs.RecursiveKnown
 public import Proofs.Query.RoomLedgerTail
 public import Proofs.Query.RoomLedgerAStep
 public import Proofs.Query.RoomLedgerCompute
@@ -370,9 +386,52 @@ theorem Answering.must_exact {F : Functions} (h : Answering F) {c : Ctx} {A : An
     | .keys ks => ∀ k, Must c A L π k ↔ k ∈ ks :=
   h.2.2.2.2.2.2.2.2.2.2.2 c A L π hδ hc hL hS hπ
 
+/-- A witness omitting a row excludes every key below it from the actual
+returned list. In particular the result cannot be the all-keys alternative. -/
+theorem Answering.optional_row {F : Functions} (h : Answering F) {c w : Ctx}
+    {A : Annotations} {L : Limits} {e : Entry} {v : Value}
+    (hd : c.δ = F.precision) (hc : c.Representable) (hl : L.Representable)
+    (hs : Setup c A L) (hw : Setup w A L) (hr : w.Representable)
+    (hp : w.prog = c.prog) (hdw : w.δ = c.δ)
+    (he : e ∈ F.total w A L) (hv : e.outcome = .val v)
+    (hπ : HasEntry (F.total c A L) e.place)
+    (q : Key) (l j : Nat)
+    (absent : ∀ n, w.req (q ++ [.label l]) = some (.rows n) → j > n) :
+    ∃ ks, F.must c A L e.place = .keys ks ∧
+      ∀ rest : Key, q ++ [.label l, .position j] ++ rest ∉ ks := by
+  have ht := h.2.2.2.2.2.2.2.1 w A L (hdw.trans hd) hr hw
+  have exclude := Lemma.Ir.optional_row hw ht hp hdw (hw.ann.trans hs.ann.symm)
+    he hv q l j absent
+  have precise := Answering.must_exact h hd hc hl hs hπ
+  cases hkeys : F.must c A L e.place with
+  | all =>
+    rw [hkeys] at precise
+    exact (exclude [] (precise _)).elim
+  | keys ks =>
+    rw [hkeys] at precise
+    exact ⟨ks, rfl, fun rest key => exclude rest ((precise _).mpr key)⟩
+
+/-- The runtime's checked root evaluator returns an evaluation or a stack
+storage failure justified by the host's observed capacity and grants. -/
+theorem checkedRoots {M : Type} {host : eval.storage.Storage M}
+    {machine : Execution.Machine} {initial : M}
+    (physical : Execution.StackHost host machine initial)
+    (width : machine.bits = Aeneas.Std.Usize.numBits) :
+    Lemma.Machine.CheckedRoots host machine initial :=
+  Lemma.Machine.checked_roots stepRefines stepCursor_proof determinism physical width
+
 /-- A root answer can explain its reads directly when replay leaves room for a later total run. -/
 theorem rootExplain : Lemma.Machine.RootExplain :=
   Lemma.Machine.root_explain stepRefines stepCursor_proof determinism
+
+/-- The runtime can replay a successful checked memo directly when the
+replay bound leaves room for a later total traversal. -/
+theorem checkedRootExplain {M : Type} {host : eval.storage.Storage M}
+    {machine : Execution.Machine} {initial : M}
+    (physical : Execution.StackHost host machine initial)
+    (width : machine.bits = Aeneas.Std.Usize.numBits) :
+    Lemma.Machine.RootExplainFor (Lemma.Machine.CheckedRootRun host initial) :=
+  Lemma.Machine.checked_explain stepRefines determinism (checkedRoots physical width)
 
 /-- The Rust functions answer every representable request as the laws specify.
 The query and must refinements derive their ledgers from the admitted plan
@@ -385,6 +444,433 @@ theorem answering : Answering rustFunctions :=
     (QueryTop.queryRefines stepRefines stepCursor_proof determinism)
     (QueryTop.mustRefines stepRefines stepCursor_proof determinism)
     Encode.encodeExists faithful_δRust determinism sweepInTotal
+
+/-- The order on dependencies suffices to construct all three finite answers.
+The sets of entries are nested, including their outcomes and ordered reads. -/
+theorem finite_answers {c : Ctx} {A : Annotations} (h : StructuralSetup c A) :
+    ∃ roots sweep total, Execution.Evaluation c roots ∧ Execution.Sweep c sweep ∧
+      Execution.Total c total ∧ roots ⊆ sweep ∧ sweep ⊆ total := by
+  obtain ⟨roots, hr⟩ := h.evaluate
+  obtain ⟨sweep, hs⟩ := h.sweep
+  obtain ⟨total, ht⟩ := h.total
+  exact ⟨roots, sweep, total, hr, hs, ht, hr.in_sweep hs, hs.in_total ht⟩
+
+open Aeneas Aeneas.Std Result in
+/-- Finite answers for requests passing the extracted validation loop, including
+programs whose only reports concern step or length budgets. This is existence
+in the semantics, independent of capacity for a particular execution. -/
+theorem finite_answers_of_reports {d : PlanData}
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    (rep : PlanRep d c.prog c.ann L) (hp : c.prog.Representable)
+    (ha : Annotations.Representable c.prog c.ann) (hl : L.Representable)
+    {rs : alloc.vec.Vec plan.reports.Report}
+    (call : plan.reports d.program d.annotations d.limits = ok rs)
+    (onlyBounds : ∀ r ∈ rs.val, r.rejection = .Steps ∨ r.rejection = .Lengths)
+    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) :
+    ∃ b total, eval.intake.intake_loop ctx.program ctx.annotations ctx.tables
+      ctx.request.values ctx.request.entries ctx.request.first heap ctx.request.entries
+      true 0#u128 0#usize = ok (heap,b,total) ∧
+      (b = true ↔ c.FiniteIntake) ∧
+      (b = true → ∃ roots sweep allEntries, Execution.Evaluation c roots ∧
+        Execution.Sweep c sweep ∧ Execution.Total c allEntries ∧
+        roots ⊆ sweep ∧ sweep ⊆ allEntries) := by
+  obtain ⟨shape, scope, rank, typed⟩ := structural_of_reports
+    (reports_proof RoomDecide.room_proof) rep hp ha hl call onlyBounds
+  obtain ⟨b, total, result, valid, -⟩ := Encode.finite_intake_loop hrep hwf shape scope
+  exact ⟨b, total, result, valid, fun h =>
+    finite_answers (A := c.ann) ⟨shape, scope, rank, typed, rfl, valid.mp h⟩⟩
+
+theorem finite_evaluation {c : Ctx} {A : Annotations} {L : Limits} (hs : Setup c A L) :
+    ∃ es, Execution.Evaluation c es :=
+  hs.structural.evaluate
+
+/-- The evaluator returns precisely the entries of any root evaluation,
+including their ordered reads. -/
+theorem evaluation_entries {c : Ctx} {A : Annotations} {L : Limits}
+    (hd : c.δ = rustFunctions.precision) (hc : c.Representable) (hs : Setup c A L)
+    {es : List Entry} (h : Execution.Evaluation c es) :
+    ∀ e, e ∈ rustFunctions.eval c A L ↔ e ∈ es :=
+  (Execution.evalLaw_iff.mp (answering.2.2.2.1 c A L hd hc hs)).1.unique h
+
+open Aeneas Aeneas.Std Result in
+theorem admitted_setup {d : PlanData} {ctx : eval.context.Ctx}
+    {heap after : eval.heap.Heap} {c : Ctx} {L : Limits}
+    (planRep : PlanRep d c.prog c.ann L) (limits : L.Representable)
+    (planned : plan.plan d.program d.annotations d.limits = ok (.Ok ()))
+    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok none)
+    (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap)
+    (hc : c.Representable)
+    (intake : eval.intake ctx heap d.limits.rows = ok (true,after)) :
+    ListsNeverMissing c.prog c.ann ∧ after = heap ∧ Setup c c.ann L := by
+  obtain ⟨r,call,post⟩ := planRefines RoomDecide.room_proof d c.prog c.ann L
+    planRep hc.1 hc.2.1 limits
+  rw [planned] at call
+  obtain rfl := Result.ok_injective call
+  have valid : Planned c.prog c.ann L := post.1
+  obtain ⟨decision,run,iff,-⟩ := list_admission planRep hc.1 hc.2.1 limits planned
+  rw [lists] at run
+  obtain ⟨b,accepted,legal⟩ := Encode.intake_preserves rep wf planRep.2.2.2.2.2.2.1 valid
+  rw [intake,ok.injEq,Prod.mk.injEq] at accepted
+  obtain ⟨rfl,rfl⟩ := accepted
+  have setup : Setup c c.ann L := ⟨valid,rfl,legal.mp rfl⟩
+  exact ⟨iff.mp (Result.ok_injective run).symm,rfl,setup⟩
+
+open Aeneas Aeneas.Std Result WP in
+/-- The actual checked call after planner admission and intake. A successful
+run needs no assumption about grants for any other allocation history. -/
+theorem admitted_runtime {d : PlanData} {ctx : eval.context.Ctx}
+    {heap after : eval.heap.Heap} {c : Ctx} {L : Limits}
+    (planRep : PlanRep d c.prog c.ann L) (limits : L.Representable)
+    (planned : plan.plan d.program d.annotations d.limits = ok (.Ok ()))
+    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok none)
+    (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap) (init : InitialHeap heap)
+    (hc : c.Representable) (hd : c.δ = δRust)
+    (intake : eval.intake ctx heap d.limits.rows = ok (true,after))
+    {M : Type} {host : eval.storage.Storage M} {machine : Execution.Machine} {initial : M}
+    (physical : Execution.StackHost host machine initial) (width : machine.bits = Usize.numBits) :
+    ListsNeverMissing c.prog c.ann ∧ after = heap ∧
+    eval.try_eval_with_roots host ctx after initial ⦃ r => match r.1 with
+      | .Err reason => Execution.StackStop host machine initial (2^30) reason
+      | .Ok (memo,roots) => ∃ es ps,
+        HeapExtends heap r.2 ∧ MemoRep c ctx.program.exprs.nodes.val r.2 memo es ∧
+        Execution.Evaluation c es ∧
+        (∀ e, e ∈ rustFunctions.eval c c.ann L ↔ e ∈ es) ∧
+        (∀ e ∈ es, Execution.Success c e.place c ↔ ∃ v, e.outcome = .val v) ∧
+        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) roots.val ps ∧
+        ∀ π, c.RootPlace π ↔ π ∈ ps ⦄ := by
+  obtain ⟨safe,rfl,setup⟩ := admitted_setup planRep limits planned lists rep wf hc intake
+  refine ⟨safe,rfl,spec_mono (checkedRoots physical width rep wf init hc hd setup) ?_⟩
+  rintro ⟨result,h⟩ post
+  cases result with
+  | Err reason => exact post
+  | Ok pair =>
+    obtain ⟨memo,roots⟩ := pair
+    obtain ⟨es,ps,-,ext,env,law,places,root⟩ := post
+    have evaluation := (Execution.evalLaw_iff.mp law).1
+    exact ⟨es,ps,ext,env.2.2.2.2.2.1,evaluation,evaluation_entries hd hc setup evaluation,
+      fun _ found => evaluation.success_at setup.structural rfl rfl rfl found,places,root⟩
+
+open Aeneas Aeneas.Std Result WP in
+/-- A stop from the native root evaluator after admission needs a refused
+allocation at a full work stack. The witness includes the successful prefix. -/
+theorem admitted_root_stop {d : PlanData} {ctx : eval.context.Ctx}
+    {heap after : eval.heap.Heap} {c : Ctx} {L : Limits}
+    (planRep : PlanRep d c.prog c.ann L) (limits : L.Representable)
+    (planned : plan.plan d.program d.annotations d.limits = ok (.Ok ()))
+    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok none)
+    (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap) (init : InitialHeap heap)
+    (hc : c.Representable) (hd : c.δ = δRust)
+    (intake : eval.intake ctx heap d.limits.rows = ok (true,after))
+    {M : Type} {host : eval.storage.Storage M} {machine : Execution.Machine} {initial : M}
+    (physical : Execution.StackHost host machine initial) (width : machine.bits = Usize.numBits)
+    (native : machine.bits = 64)
+    (stride : ∀ {state stack events} {b : Execution.Buffer},
+      Execution.StackHistory host machine initial state stack events →
+      b.At host state stack.items stack.top machine events → b.stride.val = 24)
+    {reason : eval.storage.Stop} {stopped : eval.heap.Heap}
+    (failure : eval.try_eval_with_roots host ctx after initial = ok (.Err reason,stopped)) :
+    reason = .Refused ∧ ∃ state stack events, ∃ b : Execution.Buffer,
+      Execution.StackHistory host machine initial state stack events ∧
+      b.At host state stack.items stack.top machine events ∧
+      stack.top.val < 2 ^ 30 ∧ b.capacity.val < stack.top.val+1 ∧
+      machine.grants (events ++ [.index (stack.top.val+1)]) ((stack.top.val+1) * 24) = false := by
+  obtain ⟨r,call,post⟩ := spec_imp_exists
+    (admitted_runtime planRep limits planned lists rep wf init hc hd intake physical width).2.2
+  rw [failure] at call
+  obtain rfl := Result.ok_injective call
+  exact Execution.StackStop.native post native stride
+
+open Aeneas Aeneas.Std Result WP in
+/-- Planning, list admission and intake suffice for the checked runtime call.
+With stack space, every value, violation and ordered read agrees with evaluation. -/
+theorem admitted_roots {d : PlanData} {ctx : eval.context.Ctx}
+    {heap after : eval.heap.Heap} {c : Ctx} {L : Limits}
+    (planRep : PlanRep d c.prog c.ann L) (limits : L.Representable)
+    (planned : plan.plan d.program d.annotations d.limits = ok (.Ok ()))
+    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok none)
+    (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap) (init : InitialHeap heap)
+    (hc : c.Representable) (hd : c.δ = δRust)
+    (intake : eval.intake ctx heap d.limits.rows = ok (true,after))
+    {M : Type} {host : eval.storage.Storage M} {machine : Execution.Machine} {initial : M}
+    (physical : Execution.StackHost host machine initial) (width : machine.bits = Usize.numBits)
+    (room : Execution.StackRoom host machine initial (2^30)) :
+    ListsNeverMissing c.prog c.ann ∧ after = heap ∧
+    ∃ memo roots h es ps,
+      eval.try_eval_with_roots host ctx after initial = ok (.Ok (memo,roots),h) ∧
+      MemoRep c ctx.program.exprs.nodes.val h memo es ∧
+      (∀ e, e ∈ rustFunctions.eval c c.ann L ↔ e ∈ es) ∧
+      (∀ e ∈ es, Execution.Success c e.place c ↔ ∃ v, e.outcome = .val v) ∧
+      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val h) roots.val ps ∧
+      ∀ π, c.RootPlace π ↔ π ∈ ps := by
+  obtain ⟨safe,unchanged,checked⟩ :=
+    admitted_runtime planRep limits planned lists rep wf init hc hd intake physical width
+  obtain ⟨⟨result,h⟩,call,post⟩ := spec_imp_exists checked
+  cases result with
+  | Err reason => exact (room.no_stop reason post).elim
+  | Ok pair =>
+    obtain ⟨memo,roots⟩ := pair
+    obtain ⟨es,ps,-,env,_,entries,success,places,root⟩ := post
+    exact ⟨safe,unchanged,memo,roots,h,es,ps,call,env,entries,success,places,root⟩
+
+theorem sweep_entries {c : Ctx} {A : Annotations} {L : Limits}
+    (hd : c.δ = rustFunctions.precision) (hc : c.Representable) (hs : Setup c A L)
+    {es : List Entry} (h : Execution.Sweep c es) :
+    ∀ e, e ∈ rustFunctions.sweep c A L ↔ e ∈ es :=
+  (Execution.sweepLaw_iff.mp (answering.2.2.2.2.1 c A L hd hc hs)).1.unique h
+
+theorem total_entries {c : Ctx} {A : Annotations} {L : Limits}
+    (hd : c.δ = rustFunctions.precision) (hc : c.Representable) (hs : Setup c A L)
+    {es : List Entry} (h : Execution.Total c es) :
+    ∀ e, e ∈ rustFunctions.total c A L ↔ e ∈ es :=
+  (Execution.totalLaw_iff.mp (answering.2.2.2.2.2.2.2.1 c A L hd hc hs)).1.unique h
+
+open Aeneas Aeneas.Std Result in
+/-- A runtime that restarts from the admitted request and computes the total
+memo retains every ordinary entry, including each dependency list in order. -/
+theorem admitted_total {d : PlanData} {ctx : eval.context.Ctx}
+    {heap after : eval.heap.Heap} {c : Ctx} {L : Limits}
+    (planRep : PlanRep d c.prog c.ann L) (limits : L.Representable)
+    (planned : plan.plan d.program d.annotations d.limits = ok (.Ok ()))
+    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok none)
+    (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap) (init : InitialHeap heap)
+    (hc : c.Representable) (hd : c.δ = δRust)
+    (intake : eval.intake ctx heap d.limits.rows = ok (true,after)) :
+    ∃ memo h es, eval.total ctx after = ok (memo,h) ∧
+      MemoRep c ctx.program.exprs.nodes.val h memo es ∧
+      (∀ e, e ∈ rustFunctions.total c c.ann L ↔ e ∈ es) ∧
+      (∀ roots, Execution.Evaluation c roots → roots ⊆ es) := by
+  obtain ⟨-,rfl,setup⟩ := admitted_setup planRep limits planned lists rep wf hc intake
+  obtain ⟨memo,h,run,-,⟨es,mem⟩,law⟩ :=
+    Lemma.Machine.total_proof stepRefines stepCursor_proof determinism ctx after c L rep wf init hc hd setup
+  have total := (Execution.totalLaw_iff.mp (law es mem)).1
+  obtain ⟨fs,sweep⟩ := setup.structural.sweep
+  exact ⟨memo,h,es,run,mem,total_entries hd hc setup total,
+    fun _ roots => List.Subset.trans (roots.in_sweep sweep) (sweep.in_total total)⟩
+
+open Aeneas Aeneas.Std Result WP in
+/-- A restart after a successful checked run rebuilds the admitted heap from
+its path prefix. The new memo retains the actual first run's entries, even if
+the later computation allocates different cell indices. -/
+theorem admitted_restart {d : PlanData} {ctx : eval.context.Ctx}
+    {heap after : eval.heap.Heap} {c : Ctx} {L : Limits}
+    (planRep : PlanRep d c.prog c.ann L) (limits : L.Representable)
+    (planned : plan.plan d.program d.annotations d.limits = ok (.Ok ()))
+    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok none)
+    (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap) (init : InitialHeap heap)
+    (hc : c.Representable) (hd : c.δ = δRust)
+    (intake : eval.intake ctx heap d.limits.rows = ok (true,after))
+    {M : Type} {host : eval.storage.Storage M} {machine : Execution.Machine} {initial : M}
+    (physical : Execution.StackHost host machine initial) (width : machine.bits = Usize.numBits)
+    (paths : Execution.RequestPaths heap)
+    {memo : eval.outcome.Memo} {roots} {finished : eval.heap.Heap}
+    (call : eval.try_eval_with_roots host ctx after initial = ok (.Ok (memo,roots),finished)) :
+    Execution.requestHeap finished heap.cells.val.length = ok heap ∧
+    ∃ total dst es all, eval.total ctx heap = ok (total,dst) ∧
+      MemoRep c ctx.program.exprs.nodes.val finished memo es ∧
+      MemoRep c ctx.program.exprs.nodes.val dst total all ∧
+      (∀ e, e ∈ rustFunctions.eval c c.ann L ↔ e ∈ es) ∧
+      (∀ e, e ∈ rustFunctions.total c c.ann L ↔ e ∈ all) ∧ es ⊆ all := by
+  obtain ⟨-,same,checked⟩ :=
+    admitted_runtime planRep limits planned lists rep wf init hc hd intake physical width
+  rw [call,spec_ok] at checked
+  obtain ⟨es,_,ext,first,evaluation,entries,_⟩ := checked
+  obtain ⟨total,dst,all,run,second,answers,includes⟩ :=
+    admitted_total planRep limits planned lists rep wf init hc hd intake
+  rw [same] at run
+  exact ⟨paths.restore ext,total,dst,es,all,run,first,second,entries,answers,includes es evaluation⟩
+
+open Aeneas Aeneas.Std Result in
+/-- Each dependency call starts at the completed memo. The root may be an
+ID retained from the ordinary evaluation before that memo was built. -/
+def RootDependencies (ctx : eval.context.Ctx) (c : Ctx) (L : Limits)
+    (heap : eval.heap.Heap) (memo : eval.outcome.Memo) : Prop :=
+  ∀ (place : eval.outcome.Place) (π : Place) (rl : plan.reports.Limits),
+    PlaceRep ctx.program.exprs.nodes.val heap place π → c.RootPlace π → LimitsRep rl L →
+    (∃ gn gk next, eval.query ctx heap memo place rl.rows = ok ((gn,gk),next) ∧
+      (∀ k, Needed c c.ann L π k ↔ (decodeGraph gn).Spells k) ∧
+      (∀ k, Known c c.ann L π k ↔ (decodeGraph gk).Spells k) ∧
+      QueryTop.GraphSizes c c.ann L π (decodeGraph gn) (decodeGraph gk) ∧
+      Lemma.Machine.QueryBuffers ctx heap place rl.rows gn gk next) ∧
+    (∃ mk next, eval.must ctx heap memo place rl.rows = ok (mk,next) ∧
+      Lemma.Machine.MustBuffers (QueryTop.mustCtx ctx) heap place rl.rows mk next ∧
+      match mk with
+      | .All => ∀ k, Must c c.ann L π k
+      | .Keys ks =>
+        (∃ xs, List.Forall₂ (fun i k => PathRep next i.val k) ks.val xs) ∧
+        ∀ xs, List.Forall₂ (fun i k => PathRep next i.val k) ks.val xs →
+          ∀ k, Must c c.ann L π k ↔ k ∈ xs)
+
+open Aeneas Aeneas.Std Result in
+/-- Completing the same response preserves its original root IDs, memo and
+ordered reads, including those of a root whose result is a violation. -/
+def CompletesResponse (ctx : eval.context.Ctx) (c : Ctx) (L : Limits)
+    (start : eval.heap.Heap) (memo : eval.outcome.Memo) (es : List Entry)
+    (roots : List eval.outcome.Place) (ps : List Place) : Prop :=
+  ∃ total dst all, eval.total ctx start = ok (total,dst) ∧ HeapExtends start dst ∧
+    MemoRep c ctx.program.exprs.nodes.val dst memo es ∧
+    List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val dst) roots ps ∧
+    MemoRep c ctx.program.exprs.nodes.val dst total all ∧
+    (∀ e, e ∈ rustFunctions.total c c.ann L ↔ e ∈ all) ∧ es ⊆ all ∧
+    Lemma.Machine.RootLookup ctx dst c roots total all ∧ RootDependencies ctx c L dst total
+
+open Aeneas Aeneas.Std Result WP in
+/-- Both ways of upgrading the checked root memo in place, directly and
+after explaining a root with sufficient replay room. -/
+theorem admitted_completion {d : PlanData} {ctx : eval.context.Ctx}
+    {heap after : eval.heap.Heap} {c : Ctx} {L : Limits}
+    (planRep : PlanRep d c.prog c.ann L) (limits : L.Representable)
+    (planned : plan.plan d.program d.annotations d.limits = ok (.Ok ()))
+    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok none)
+    (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap) (init : InitialHeap heap)
+    (hc : c.Representable) (hd : c.δ = δRust)
+    (intake : eval.intake ctx heap d.limits.rows = ok (true,after))
+    {M : Type} {host : eval.storage.Storage M} {machine : Execution.Machine} {initial : M}
+    (physical : Execution.StackHost host machine initial) (width : machine.bits = Usize.numBits)
+    {memo : eval.outcome.Memo} {roots} {finished : eval.heap.Heap}
+    (call : eval.try_eval_with_roots host ctx after initial = ok (.Ok (memo,roots),finished)) :
+    ∃ es ps, (∀ e, e ∈ rustFunctions.eval c c.ann L ↔ e ∈ es) ∧
+      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val finished) roots.val ps ∧
+      (∀ π, c.RootPlace π ↔ π ∈ ps) ∧
+      Lemma.Machine.RootLookup ctx finished c roots.val memo es ∧
+      (finished.cells.val.length ≤ 2 ^ 40 →
+        CompletesResponse ctx c L finished memo es roots.val ps) ∧
+      (∀ place π, PlaceRep ctx.program.exprs.nodes.val finished place π → c.RootPlace π →
+        finished.cells.val.length + (16 + 4 * longest + 2 ^ 29) * memo.entries.val.length ≤ 2 ^ 40 →
+        ∃ xs replay entries, eval.explain ctx finished memo place = ok (xs,replay) ∧
+          List.Forall₂ (ExplainedRep ctx.program.exprs.nodes.val replay) xs.val entries ∧
+          ExplainLaw c π entries ∧ CompletesResponse ctx c L replay memo es roots.val ps) := by
+  obtain ⟨-,same,setup⟩ := admitted_setup planRep limits planned lists rep wf hc intake
+  subst after
+  have check := checkedRoots physical width rep wf init hc hd setup
+  rw [call,spec_ok] at check
+  obtain ⟨es,ps,order,-,env,law,places,rootsOk⟩ := check
+  have evaluation := (Execution.evalLaw_iff.mp law).1
+  have first := env.2.2.2.2.2.1
+  have complete : ∀ start, HeapExtends finished start →
+      WfHeap ctx.program.exprs.nodes.val start → InitialHeap start →
+      CompletesResponse ctx c L start memo es roots.val ps := by
+    intro start ext valid small
+    have ctxRep := Lemma.Machine.ctxRep_mono ext env.2.1 env.1
+    have well := Lemma.Machine.wfCtx_mono ext valid env.2.1
+    obtain ⟨total,dst,all,run,grow,last,answer⟩ :=
+      Lemma.Machine.total_extends stepRefines stepCursor_proof determinism
+        ctxRep well small hc hd setup
+    have combined := HeapSpec.heapExtends_trans ext grow
+    have result := (Execution.totalLaw_iff.mp answer).1
+    obtain ⟨fs,sweep⟩ := setup.structural.sweep
+    have includes := List.Subset.trans (evaluation.in_sweep sweep) (sweep.in_total result)
+    refine ⟨total,dst,all,run,grow,HeapSpec.heapExtends_memo combined first,
+      places.imp (fun _ _ h => HeapSpec.heapExtends_place combined h),
+      last.2.2.2.2.2.1,total_entries hd hc setup result,
+      includes,Lemma.Machine.root_lookup last.1 last.2.1 order
+        (Lists.placesMono combined places) last.2.2.2.2.2.1 ?_,?_⟩
+    · intro π root
+      obtain ⟨e,found,here⟩ := law.2.1 π root
+      exact ⟨e,includes found,here⟩
+    intro place π rl atPlace root rows
+    obtain ⟨e,found,here⟩ := law.2.1 π root
+    have entry : HasEntry all π := ⟨e,includes found,here⟩
+    exact ⟨QueryTop.queryWithBytes stepRefines stepCursor_proof determinism
+      ctx start dst c L rl total all place π ctxRep well small hc hd setup rows limits run
+      last.2.1.2.2.1 last.2.2.2.2.2.1 atPlace entry,
+      QueryTop.mustWithBytes stepRefines stepCursor_proof determinism
+      ctx start dst c L rl total all place π ctxRep well small hc hd setup rows limits run
+      last.2.1.2.2.1 last.2.2.2.2.2.1 atPlace entry⟩
+  refine ⟨es,ps,evaluation_entries hd hc setup evaluation,places,rootsOk,
+    Lemma.Machine.root_lookup env.1 env.2.1 order places first law.2.1,?_,?_⟩
+  · intro room
+    exact complete finished (HeapSpec.heapExtends_refl _) env.2.1.2.2.1
+      ⟨room,env.2.2.2.2.2.2.2.2.1⟩
+  · intro place π atPlace root room
+    obtain ⟨-,xs,replay,read,valid,small,-,ext,⟨entries,decoded⟩,explains⟩ :=
+      checkedRootExplain physical width ctx heap finished c L memo es place π rep wf init hc hd
+        setup ⟨roots,call⟩ first atPlace (law.2.1 π root) room
+    exact ⟨xs,replay,entries,read,decoded,explains entries decoded,complete replay ext valid small⟩
+
+
+/-- Every key reported by the implementation occurs in every successful
+input for the same place. The witnesses can be chosen independently of
+the key being tested. -/
+theorem mandatory_inputs {c : Ctx} {A : Annotations} {L : Limits} {π : Place}
+    (hd : c.δ = rustFunctions.precision) (hc : c.Representable) (hl : L.Representable)
+    (hs : Setup c A L) (hp : HasEntry (rustFunctions.total c A L) π) :
+    ∃ ws : Finset Ctx, (∀ w ∈ ws, SuccessfulInput c A L π w) ∧
+      (∀ k, RequiredInput (SuccessfulInput c A L π) k ↔ ∀ w ∈ ws, w.req k ≠ none) ∧
+      (match rustFunctions.must c A L π with
+      | .all => ∀ k, RequiredInput (SuccessfulInput c A L π) k
+      | .keys ks => ∀ k ∈ ks, RequiredInput (SuccessfulInput c A L π) k) := by
+  obtain ⟨ws,ok,eq⟩ := RequiredInput.witnesses (success := SuccessfulInput c A L π)
+    (fun _ hw => hw.intake)
+  refine ⟨ws,ok,eq,?_⟩
+  have hm := Answering.must_exact answering hd hc hl hs hp
+  cases h : rustFunctions.must c A L π with
+  | all =>
+    rw [h] at hm
+    exact fun k => (hm k).required
+  | keys ks =>
+    rw [h] at hm
+    exact fun k hk => ((hm k).mpr hk).required
+/-- For the same program and place, the existing result admits a finite
+certificate of all losses caused by widening the request family. Each loss
+has a successful input whose supplied weight exceeds the former allowance. -/
+theorem mandatory_preservation {c : Ctx} {A : Annotations} {L : Limits} {π : Place}
+    (hd : c.δ = rustFunctions.precision) (hc : c.Representable) (hl : L.Representable)
+    (hs : Setup c A L) (hp : HasEntry (rustFunctions.total c A L) π) :
+    let r := rustFunctions.must c A L π
+    ∃ samples : List (List Key),
+      (∀ ks ∈ samples, ∃ w, Execution.Success c π w ∧ ∀ k, k ∈ ks ↔ w.req k ≠ none) ∧
+      (∀ k, (samples.foldl MustKeys.intersect r).requires k ↔
+        r.requires k ∧ RequiredInput (Execution.Success c π) k) ∧
+      ∀ k, r.requires k → ¬ (samples.foldl MustKeys.intersect r).requires k →
+        ∃ w, ∃ h : Execution.Success c π w, w.req k = none ∧
+          L.rows < h.1.finite.toFinset.sum (fun key => ((w.req key).map ReqVal.weight).getD 0) := by
+  intro r
+  obtain ⟨samples,legal,complete⟩ := r.witnesses (Execution.Success c π) (fun _ hw => hw.1)
+  refine ⟨samples,legal,complete,?_⟩
+  intro k old lost
+  have required : Must c A L π k := by
+    have exactKeys := Answering.must_exact answering hd hc hl hs hp
+    unfold r at old
+    cases eq : rustFunctions.must c A L π with
+    | all => rw [eq] at exactKeys; exact exactKeys k
+    | keys ks =>
+      rw [eq] at exactKeys old
+      exact (exactKeys k).mpr old
+  have missed : ¬ RequiredInput (Execution.Success c π) k :=
+    fun h => lost ((complete k).mpr ⟨old,h⟩)
+  unfold RequiredInput at missed
+  push Not at missed
+  obtain ⟨w,ok,absent⟩ := missed
+  exact ⟨w,ok,absent,ok.overweight hs required absent⟩
+
+
+/-- A list with a fallback is never requested by the needed graph.
+The known graph spells its key precisely when the query reaches it. -/
+theorem list_dependencies {c : Ctx} {A : Annotations} {L : Limits}
+    (hd : c.δ = rustFunctions.precision) (hc : c.Representable) (hl : L.Representable)
+    (hs : Setup c A L) (lists : ListsNeverMissing c.prog c.ann)
+    {e : Entry} (he : e ∈ rustFunctions.total c A L)
+    {k : Key} (key : c.evidence.ListInput c.prog k) :
+    ¬ (rustFunctions.query c A L e.place).1.Spells k ∧
+      ((rustFunctions.query c A L e.place).2.Spells k ↔ Reach c A L e.place k) := by
+  have ht := answering.2.2.2.2.2.2.2.1 c A L hd hc hs
+  have exactKeys := Answering.query_exact answering hd hc hl hs (π := e.place) ⟨e,he,rfl⟩
+  exact ⟨fun h => lists.not_needed hs ht he key ((exactKeys.1 k).mpr h),
+    (exactKeys.2 k).symm.trans (lists.known key)⟩
+
+/-- On every legal input key the actual needed graph uses the exact
+row path of the pending read. -/
+theorem needed_at_key {c : Ctx} {A : Annotations} {L : Limits}
+    (hd : c.δ = rustFunctions.precision) (hc : c.Representable) (hl : L.Representable)
+    (hs : Setup c A L) (lists : ListsNeverMissing c.prog c.ann)
+    {e : Entry} (he : e ∈ rustFunctions.total c A L)
+    {k : Key} (key : c.evidence.KeyOf c.prog k) :
+    (rustFunctions.query c A L e.place).1.Spells k ↔
+      ∃ Φ l, Pending (c.widening A L) e.place ⟨Φ, .given l none⟩ ∧
+        Φ.instance.argument l = none ∧ Φ.keyOf l = k ∧ c.req k = none := by
+  have ht := answering.2.2.2.2.2.2.2.1 c A L hd hc hs
+  have exactKeys := Answering.query_exact answering hd hc hl hs (π := e.place) ⟨e,he,rfl⟩
+  exact (exactKeys.1 k).symm.trans (lists.needed_at_site hs ht he key)
 
 /-- For X = √d + a and Y = √d, the root (X − a) × Y returns exactly d.
 Explaining that root preserves both the result and the reads of the evaluator. -/
@@ -457,6 +943,27 @@ theorem query_graph_sizes {c : Ctx} {A : Annotations} {L : Limits} {π : Place}
   simp only
   rw [dite_eq_left place, okOpt_eq_some.mpr query]
   exact sizes
+
+/-- For the closure obtained at the public query, one finite graph covers
+every consultation depth. At each key within the admitted depth its
+membership agrees with the graph returned by Rust. -/
+theorem recursive_known {c : Ctx} {A : Annotations} {L : Limits} {π : Place}
+    (hd : c.δ = rustFunctions.precision) (hc : c.Representable) (hl : L.Representable)
+    (hs : Setup c A L) (hp : HasEntry (rustFunctions.total c A L) π) :
+    ∃ cl g, Closure.ClosedSem (c.widening A L) cl π .reaches ∧
+      (∀ k, KeyGraph.Spells g k ↔ ∃ J, Closure.KnownSpells c J cl k) ∧
+      (∀ k, Key.rows k ≤ L.rows → (g.Spells k ↔ (rustFunctions.query c A L π).2.Spells k)) := by
+  obtain rfl := hs.ann
+  obtain ⟨_,cl,_,_,closed,_⟩ := query_graph_sizes hd hc hl hs hp
+  have shape := hs.planned.haccepted.hshaped
+  have legal := finiteIntake_iff.mpr ⟨_,hs.intake⟩
+  refine ⟨cl,_,closed,Closure.RecursiveSites.known_spells shape legal cl,?_⟩
+  have ans := (Answering.query_exact answering hd hc hl hs hp).2
+  obtain ⟨e,he,rfl⟩ := hp
+  have ht := answering.2.2.2.2.2.2.2.1 c c.ann L hd hc hs
+  intro k depth
+  exact (Closure.RecursiveSites.agrees shape legal cl depth).trans
+    ((Closure.closed_known hs ht he closed k).symm.trans (ans k))
 
 /-- The actual Rust graphs satisfy the supplied-path estimate. Representability
 is needed for the Rust call. Neither the factor nor the path cost uses its ceilings. -/

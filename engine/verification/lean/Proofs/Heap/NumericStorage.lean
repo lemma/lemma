@@ -1,7 +1,8 @@
 module
-public import Proofs.Heap.NumericIndex
+public import Proofs.Heap.NumericModel
 public import Proofs.Steps.SimpleSameHeap
-public import Proofs.Heap.NumericGraph
+public import Proofs.Math.NumericGraph
+public import Proofs.Heap.Mono
 
 /-! The exact operation store uses the full ordered key for every lookup. -/
 
@@ -56,8 +57,6 @@ theorem key_inj (a b : Node) (k : Key) (ha : a.key = ok k) (hb : b.key = ok k) :
   all_goals simp_all only [Prod.mk.injEq, Node.Unary.injEq,
     Node.Binary.injEq, UScalar.ofNatCore_val_eq]
   all_goals first | omega | (have := op_inj hc hd (by omega); grind)
-
-abbrev Valid (g : Graph) := Indexed Node.key g.nodes.val g.index
 
 theorem new_spec : Graph.new ⦃ g => Valid g ∧ g.nodes.val = [] ⦄ := by
   obtain ⟨t,ht,ix⟩ := spec_imp_exists (Indexed.empty Node.key)

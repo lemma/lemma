@@ -1,4 +1,5 @@
 module
+public import Proofs.Heap.NumericReuse
 public import Proofs.Heap.NumericMeaning
 public import Proofs.Heap.Parts
 public import Proofs.Query.RoomCountS
@@ -15,28 +16,6 @@ open TableSpec Ir.NumericGraph
 
 variable {program : List ir.program.Node} {heap : eval.heap.Heap}
   {s : eval.numeric.Graph} {g : Graph} {vs : List ℝ}
-
-theorem unique_id (ix : Valid s) {a : eval.numeric.Node} {i j : Nat}
-    (hi : s.nodes.val[i]? = some a) (hj : s.nodes.val[j]? = some a) : i = j := by
-  obtain ⟨e,he,hv,hk⟩ := ix.complete i a hi
-  obtain ⟨f,hf,hw,hl⟩ := ix.complete j a hj
-  obtain ⟨u,hu⟩ := List.mem_iff_getElem?.mp he
-  obtain ⟨v,hv'⟩ := List.mem_iff_getElem?.mp hf
-  have eq := Result.ok_injective (hl.symm.trans hk)
-  have ep := find?_of_position ix.valid hu (rfl : e.key = e.key)
-  have fp := find?_of_position ix.valid hv' eq
-  cases Option.some.inj (ep.symm.trans fp)
-  exact hv.symm.trans hw
-
-theorem repeated (ix : Valid s) {id : Usize} {a : eval.numeric.Node}
-    (pos : s.nodes.val[id.val]? = some a) : s.intern a = ok (id,s) := by
-  have mem := List.mem_of_getElem? pos
-  obtain ⟨⟨j,t⟩,call,_,alt⟩ := spec_imp_exists (intern s a ix (fun absent => absurd mem absent))
-  rcases alt with ⟨eq,hj⟩ | ⟨absent,_⟩
-  · have same := UScalar.eq_of_val_eq (i := j) (j := id) (unique_id ix hj pos)
-    change t = s at eq
-    rwa [same,eq] at call
-  · exact absurd mem absent
 
 def source : eval.numeric.Node → Option Nat
   | .Leaf id => some id.val

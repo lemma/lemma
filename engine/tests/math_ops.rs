@@ -236,10 +236,55 @@ fn test_prefix_call_form_applies_operators_to_result() {
 }
 
 #[test]
-fn test_operator_after_bare_prefix_operand_is_parse_error() {
+fn mathematical_prefixes_evaluate_before_arithmetic_and_comparison() {
+    let answer = document::evaluate(
+        r#"
+spec payroll
+data hours: 9
+rule premium: sqrt hours + 2
+rule scaled: sqrt 16 * 2
+rule signed: abs -hours - 1
+rule nested: sqrt abs -hours + 1
+rule minimum: lower 5...10 + 2
+rule maximum: upper (5...10 + 2)
+rule eligible: sqrt hours > 2
+"#,
+        "payroll",
+    );
+    for (name, value) in [
+        ("premium", 5),
+        ("scaled", 8),
+        ("signed", 8),
+        ("nested", 4),
+        ("minimum", 7),
+        ("maximum", 12),
+    ] {
+        assert_eq!(answer[name], value, "{name}");
+    }
+    assert!(matches!(
+        answer["eligible"].value(),
+        Some(Value::Boolean(true))
+    ));
+}
+
+#[test]
+fn signed_sqrt_operand_preserves_domain_checks() {
+    let error = document::load_planning_err("spec roots\nrule undefined: sqrt -1");
+    assert!(
+        error.contains("constant operand is outside the operation's domain"),
+        "{error}"
+    );
+    let engine = document::load_ok("spec roots\ndata amount: number\nrule undefined: sqrt -amount");
+    let answer = engine
+        .evaluate("roots", "2026", lemma_engine::data! {"amount": 1})
+        .expect("evaluate");
+    assert!(answer["undefined"].value().is_none());
+    assert!(!answer["undefined"].violations().is_empty());
+}
+
+#[test]
+fn operator_after_bare_not_operand_is_parse_error() {
     for (body, suggestion) in [
-        ("abs x + 1", "`abs(a) + b`"),
-        ("sqrt 16 * 2", "`sqrt(a) * b`"),
         ("not x > 3", "`not(a > b)`"),
         ("not express and express", "`not(a) and b`"),
     ] {

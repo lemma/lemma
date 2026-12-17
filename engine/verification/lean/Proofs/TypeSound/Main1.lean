@@ -11,19 +11,19 @@ namespace Lemma.Ir
 
 open Classical
 
-theorem OutcomeTy.sub (hS : ValTySub) {P : Program} {A : Annotations} {Φ : Frame} {T T' : Ty}
-    {n : Nat} {o : Outcome} (h : OutcomeTy P A Φ T n o) (hs : Ty.Sub T T') :
-    OutcomeTy P A Φ T' n o := by
+theorem OutcomeTy.sub {mode : LengthMode} (hS : ValTySub mode) {P : Program} {A : Annotations} {Φ : Frame} {T T' : Ty}
+    {n : Nat} {o : Outcome} (h : OutcomeTyFor mode P A Φ T n o) (hs : Ty.Sub T T') :
+    OutcomeTyFor mode P A Φ T' n o := by
   cases o with
   | val v => exact hS.1 P A Φ v T T' n h hs
   | violation S hS => trivial
 
 /-- The local soundness lemma for every typing of every form of expression. -/
-theorem stepSound (I : Infra) (F : Families) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+theorem stepSound {mode : LengthMode} (I : InfraFor mode) (F : FamiliesFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
     {Φ : Frame} {Γ : Scope} {ns : List Nat} {d : Nat} {e : Expr} {a : Ann} {T : Ty}
-    {rs : List Place} {o : Outcome} (hl : LocalHyp c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a)
+    {rs : List Place} {o : Outcome} (hl : LocalHypFor mode c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a)
     (ht : Typed c.prog Γ e T) (hstep : Step c Mi ⟨Φ, e⟩ rs o) :
-    OutcomeTy c.prog A Φ T a.length o := by
+    OutcomeTyFor mode c.prog A Φ T a.length o := by
   obtain ⟨T', hs, hP⟩ := Typed.principal ht
   refine OutcomeTy.sub I.valTySub ?_ hs
   cases e
@@ -65,11 +65,11 @@ theorem stepSound (I : Infra) (F : Families) {c : Ctx} {A : Annotations} {L : Li
   case sizeOf => exact absurd trivial (Typed.not_sizeOf ht)
 
 /-- The framing lemma for every typing of every form of expression. -/
-theorem stepFramed (F : FramedFamilies) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+theorem stepFramed {mode : LengthMode} (F : FramedFamiliesFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
     {Φ : Frame} {Γ : Scope} {ns : List Nat} {d : Nat} {e : Expr} {a : Ann} {T : Ty}
-    {rs : List Place} {o : Outcome} (hl : LocalHyp c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a)
+    {rs : List Place} {o : Outcome} (hl : LocalHypFor mode c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a)
     (ht : Typed c.prog Γ e T) (hstep : Step c Mi ⟨Φ, e⟩ rs o) :
-    ∀ r ∈ rs, FramedG c A r := by
+    ∀ r ∈ rs, FramedGFor mode c A r := by
   obtain ⟨T', hs, hP⟩ := Typed.principal ht
   cases e
   case boolean => exact fun r hr => FramedG.of_typed (F.leaf c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)

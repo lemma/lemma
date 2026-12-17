@@ -7,17 +7,17 @@ public import Proofs.TypeSound.Spec
 
 namespace Lemma.Ir
 
-theorem frameOfInstance : FrameOfInstance := by
+theorem frameOfInstance (mode : LengthMode) : FrameOfInstance mode := by
   intro P A i hi
   exact ⟨fun l => FrameTy.mk (by simp) hi rfl rfl rfl (by simp [Instance.frame, Frame.binders]),
     FrameTy.mk (by simp) hi rfl rfl rfl (by simp [Instance.sizeFrame, Frame.binders])⟩
 
-theorem frameExtend (hF : ValTyFrame) : FrameExtend := by
+theorem frameExtend (mode : LengthMode) (hF : ValTyFrame mode) : FrameExtend mode := by
   intro P A Φ Γ ns op t T n j hΦ ht hw
   cases hΦ with
   | mk hw0 hi hd hl hn hb =>
     have hinst : (Φ.extend op t j).instance = Φ.instance := rfl
-    have ht' : ThunkTy P A (Φ.extend op t j) t T n := hF.2 P A Φ _ t T n (Or.inl hinst.symm) ht
+    have ht' : ThunkTyFor mode P A (Φ.extend op t j) t T n := hF.2 P A Φ _ t T n (Or.inl hinst.symm) ht
     refine FrameTy.mk ?_ ?_ ?_ ?_ ?_ ?_
     · intro T' hT'
       simp only [Scope.push, List.mem_cons] at hT'

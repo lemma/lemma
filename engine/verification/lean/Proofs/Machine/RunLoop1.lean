@@ -14,8 +14,8 @@ open Lemma.Link Lemma.Link.Lists Lemma.Ir
 theorem run_loop1_inner_spec (queue found : alloc.vec.Vec eval.outcome.Place) (k : Usize)
     (hk : k.val ≤ found.val.length)
     (hcap : queue.val.length + (found.val.length - k.val) ≤ Usize.max) :
-    eval.machine.run_loop1_loop0 queue found k ⦃ r => r.val = queue.val ++ found.val.drop k.val ⦄ := by
-  unfold eval.machine.run_loop1_loop0
+    eval.machine.run_loop0_loop0 queue found k ⦃ r => r.val = queue.val ++ found.val.drop k.val ⦄ := by
+  unfold eval.machine.run_loop0_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec eval.outcome.Place × Usize) => found.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ found.val.length ∧
@@ -23,7 +23,7 @@ theorem run_loop1_inner_spec (queue found : alloc.vec.Vec eval.outcome.Place) (k
       q.1.val ++ found.val.drop q.2.val = queue.val ++ found.val.drop k.val)
   · rintro ⟨a, j⟩ ⟨hj, ha, hea⟩
     simp only at hj ha hea ⊢
-    unfold eval.machine.run_loop1_loop0.body
+    unfold eval.machine.run_loop0_loop0.body
     by_cases hlt : j < alloc.vec.Vec.len found
     · have hj' : j.val < found.val.length := by simpa using hlt
       simp only [hlt, ite_true]
@@ -100,8 +100,8 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo) (queue : alloc.vec.Vec eval.outcome.Place)
     (processed : eval.table.KeyTable)
     (head : Usize) (hinv : Loop1Inv ctx c L E heap0 psR (heap, memo, queue, processed, head) rates) :
-    eval.machine.run_loop1 ctx.program ctx.annotations ctx.tables ctx.request heap memo queue processed head ⦃ r => Loop1Post ctx c L E heap0 r rates ⦄ := by
-  unfold eval.machine.run_loop1
+    eval.machine.run_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo queue processed head ⦃ r => Loop1Post ctx c L E heap0 r rates ⦄ := by
+  unfold eval.machine.run_loop0
   set Q : Nat := 2 ^ 32 + E.length * E.length with hQ
   apply loop.spec_decr_nat
     (measure := fun (q : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec eval.outcome.Place ×
@@ -112,7 +112,7 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
     obtain ⟨hh, es, qL, pL, hext, hgrow, henv, hsub, hcl, hq, hp, hpnd, hsw, hpE, hprev, hclos,
       hroot, hqlen, hslP⟩ := hinv'
     simp only at hh hext hgrow henv hsub hcl hq hp hprev hqlen hslP ⊢
-    unfold eval.machine.run_loop1.body
+    unfold eval.machine.run_loop0.body
     have hn : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1.1
     have hw : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
     have hA : IsAnswer c es := henv.2.2.2.2.2.2.1

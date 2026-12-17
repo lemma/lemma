@@ -172,9 +172,9 @@ theorem Ty.Sub.trans {a b c : Ty} (h : Ty.Sub a b) (h' : Ty.Sub b c) : Ty.Sub a 
     | list h2 => exact Ty.Sub.keyedList (h1.trans h2)
 
 /-- A value of a list type is a list or a table with keys, with the elements that the type is of. -/
-theorem ValTy.asList {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {E : Elem} {n : Nat}
-    (h : ValTy P A Φ v (.list E) n) :
-    ∃ ts, v.asList? = some ts ∧ ts.length ≤ n ∧ ∀ t ∈ ts, ThunkTy P A Φ t (.elem E) 0 := by
+theorem ValTyFor.asList {mode : LengthMode} {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {E : Elem} {n : Nat}
+    (h : ValTyFor mode P A Φ v (.list E) n) :
+    ∃ ts, v.asList? = some ts ∧ mode.fits ts.length n ∧ ∀ t ∈ ts, ThunkTyFor mode P A Φ t (.elem E) 0 := by
   cases h with
   | list hl ht => exact ⟨_, rfl, hl, ht⟩
   | keyedList hl hi hs =>
@@ -183,13 +183,17 @@ theorem ValTy.asList {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {E
     exact ThunkTy.ready (ValTy.inst (hi r hr) (hs r hr))
 
 /-- The elements of a value of a list type that is read as a list. -/
-theorem ValTy.elements {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {E : Elem} {n : Nat}
-    {ts : List Thunk} (h : ValTy P A Φ v (.list E) n) (hva : v.asList? = some ts) :
-    ts.length ≤ n ∧ ∀ t ∈ ts, ThunkTy P A Φ t (.elem E) 0 := by
+theorem ValTyFor.elements {mode : LengthMode} {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {E : Elem} {n : Nat}
+    {ts : List Thunk} (h : ValTyFor mode P A Φ v (.list E) n) (hva : v.asList? = some ts) :
+    mode.fits ts.length n ∧ ∀ t ∈ ts, ThunkTyFor mode P A Φ t (.elem E) 0 := by
   obtain ⟨u, hu, hl, h⟩ := h.asList
   rw [hva] at hu
   cases hu
   exact ⟨hl, h⟩
+
+namespace ValTy
+export ValTyFor (asList elements)
+end ValTy
 
 /-- Every typing has a principal typing, of which it is a subsumption. -/
 theorem Typed.principal {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (h : Typed P Γ e T) :

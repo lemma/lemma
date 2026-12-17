@@ -1,4 +1,5 @@
 module
+public import Proofs.FiniteRequest
 public import Proofs.RankOcc
 
 /-! The order of places (`Ranked`): a place that reads nothing is below every other; then the
@@ -57,14 +58,9 @@ theorem Place.Term.reads {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o 
 noncomputable def Ctx.keysBelow (c : Ctx) (p : Key) : Nat :=
   Set.ncard {k | c.req k ≠ none ∧ p <+: k}
 
-/-- An accepted request has finitely many keys. -/
-theorem Ctx.Intake.finite {c : Ctx} {N : Nat} (h : c.Intake N) : {k | c.req k ≠ none}.Finite := by
-  obtain ⟨ks, hks, -⟩ := h.2.2
-  exact ks.finite_toSet.subset fun k (hk : c.req k ≠ none) => hks k hk
-
 /-- A row of an instance has fewer keys of the request below it than the instance, when the request
 has a key for the list the row is of. -/
-theorem Ctx.keysBelow_row {c : Ctx} {N : Nat} (h : c.Intake N) {p : Key} {l j : Nat}
+theorem Ctx.FiniteIntake.row_lt {c : Ctx} (h : c.FiniteIntake) {p : Key} {l j : Nat}
     (hl : c.req (p ++ [.label l]) ≠ none) :
     c.keysBelow (p ++ [.label l, .position j]) < c.keysBelow p := by
   unfold Ctx.keysBelow
@@ -378,20 +374,20 @@ theorem Ctx.lower_binder {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog 
 
 /-- The member that a projection reads in the instance its operand has is lower: of a lower rank, or
 in a row of the instance of the frame, with fewer keys of the request below it. -/
-theorem Ctx.lower_project {c : Ctx} {A : Annotations} {N : Nat} (hR : RankedProgram c.prog A)
-    (hI : c.Intake N) {Φ : Frame} {e : Expr} {l : Nat} {s : Finset Nat} {ty : Ty} {j : Instance}
+theorem Ctx.lower_project {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog A)
+    (hI : c.FiniteIntake) {Φ : Frame} {e : Expr} {l : Nat} {s : Finset Nat} {ty : Ty} {j : Instance}
     {D : Definition} {m : MemberDecl} (hD : c.prog.definitions[j.definition]? = some D)
     (hm : D.member l = some m) (hs : ∀ m' u, m.expr ≠ .sizeOf m' u)
     (hT : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
       d = Φ.instance.definition →
       OccR c.prog A d Γ ns ops Φ.operators Φ.owner (.project e l s ty) a →
       Typed c.prog Γ e (.elem (.inst s)))
-    (hjs : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (al : Ann), FrameTy c.prog A Φ Γ ns →
+    (hjs : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (al : Ann), FrameTyFor .structural c.prog A Φ Γ ns →
       Occ c.prog A d Γ ns e al → Typed c.prog Γ e (.elem (.inst s)) → j.definition ∈ s)
     (hF : ∀ (x : Expr) (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
       d = Φ.instance.definition → OccR c.prog A d Γ ns ops Φ.operators Φ.owner x a →
-      FrameTy c.prog A Φ Γ ns)
-    (hrow : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (al : Ann), FrameTy c.prog A Φ Γ ns →
+      FrameTyFor .structural c.prog A Φ Γ ns)
+    (hrow : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (al : Ann), FrameTyFor .structural c.prog A Φ Γ ns →
       Occ c.prog A d Γ ns e al → Typed c.prog Γ e (.elem (.row j.definition)) →
       ∃ l₀ q, j.path = Φ.instance.path ++ [.label l₀, .position q] ∧
         c.req (Φ.instance.path ++ [.label l₀]) ≠ none)
@@ -424,6 +420,6 @@ theorem Ctx.lower_project {c : Ctx} {A : Annotations} {N : Nat} (hR : RankedProg
       obtain ⟨l₀, q, hq, hreq⟩ := hrow d Γ ns pa hFT hoccE hty
       show c.keysBelow j.path < c.keysBelow Φ.instance.path
       rw [hq]
-      exact Ctx.keysBelow_row hI hreq
+      exact hI.row_lt hreq
 
 end Lemma.Ir

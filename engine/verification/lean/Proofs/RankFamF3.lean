@@ -36,9 +36,9 @@ theorem sweptValue_rk {c : Ctx} {A : Annotations} {M : Memo} (hM : MemoR c A M) 
     h
 
 /-- The instance of a value that is swept is well typed. -/
-theorem sweptInst_typed {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup c A L)
-    (hM : MemoR c A M) {j : Instance} (h : SweptValue c M (.inst j)) : InstTy c.prog A j := by
-  obtain ⟨Φ, T, n, hV⟩ := sweptValue_typed infra hS (OkO.sound fun π o ho => (hM π o ho).2.1) h
+theorem sweptInst_typed {c : Ctx} {A : Annotations} {M : Memo} (hS : WellTyped c.prog A)
+    (hM : MemoR c A M) {j : Instance} (h : SweptValue c M (.inst j)) : InstTyFor .structural c.prog A j := by
+  obtain ⟨Φ, T, n, hV⟩ := sweptValue_typed (infraFor .structural) hS (OkO.sound fun π o ho => (hM π o ho).2.1) h
   cases hV with
   | scalar h' => exact absurd h' (by simp [Value.OfElem])
   | inst hi _ => exact hi
@@ -46,12 +46,12 @@ theorem sweptInst_typed {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS 
 
 /-- The places swept in a memo of framed and ranked places with ranked outcomes are framed and
 ranked. -/
-theorem sweptRank : SweptRank := by
-  intro c A L M hS hM π hsw
-  have hsnd : SoundIn c A M := OkO.sound fun π o ho => (hM π o ho).2.1
-  have hF : FramedG c A π := FramedG.of_typed (swept_framed infra hS hsnd hsw)
+theorem StructuralSetup.swept_rank {c : Ctx} {A : Annotations} (hS : StructuralSetup c A)
+    {M : Memo} (hM : MemoR c A M) {π : Place} (hsw : Swept c M π) : FramedR c A π := by
+  have hsnd : SoundInFor .structural c A M := OkO.sound fun π o ho => (hM π o ho).2.1
+  have hF : FramedGFor .structural c A π := FramedG.of_typed (swept_framed (infraFor .structural) hS.typed hsnd hsw)
   cases hsw with
-  | root hr => exact rootsRank c A L π hS hr
+  | root hr => exact hS.root_rank hr
   | list hπ hv ht he =>
     obtain ⟨S, hcl, hV⟩ := (hM _ _ hv).2.2 (.list _) rfl
     cases hV with
@@ -63,12 +63,15 @@ theorem sweptRank : SweptRank := by
   | inst hπ hv hj hD hm =>
     rename_i v j D m
     subst hj
-    have hi : InstTy c.prog A j := sweptInst_typed hS hM hv
+    have hi : InstTyFor .structural c.prog A j := sweptInst_typed hS.typed hM hv
     obtain ⟨S, κ, hcl, hV⟩ := sweptValue_rk hM hv
     obtain ⟨hs, hreq⟩ : S j.sizeFrame ∧ InstReq c j := by
       cases hV with
       | inst h hr => exact ⟨h, hr⟩
     obtain ⟨ht1, ht2⟩ := memberPlace_tied hi hD hm
     exact ⟨hF, ht1, ht2, frameRk_of_sizeFrame hcl hs _⟩
+
+theorem sweptRank : SweptRank :=
+  fun _ _ _ _ hS hM _ hsw => hS.structural.swept_rank hM hsw
 
 end Lemma.Ir

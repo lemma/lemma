@@ -86,7 +86,7 @@ theorem occ_two (H : Hyp w A L) {d : Nat} {Γ : Scope} {ns : List Nat} {e x y : 
     (ho : Occ w.ctx.prog A d Γ ns e a) (hpe : e.parts = [x, y]) (hb : e.bodyOp? = none)
     (hg : ¬ e.IsGiven) :
     ∃ ax ay, a.parts = [ax, ay] ∧ Occ w.ctx.prog A d Γ ns x ax ∧ Occ w.ctx.prog A d Γ ns y ay := by
-  have hl := PlacedFramed.ann_parts infra H.setup ho
+  have hl := ho.arity H.setup.planned.haccepted.hshaped
   rw [hpe] at hl
   obtain ⟨ax, ay, hp⟩ := List.length_eq_two.mp hl
   exact ⟨ax, ay, hp, Occ.part ho (by rw [hpe, hp]; simp) hb hg,
@@ -96,7 +96,7 @@ theorem occ_two (H : Hyp w A L) {d : Nat} {Γ : Scope} {ns : List Nat} {e x y : 
 theorem occ_one (H : Hyp w A L) {d : Nat} {Γ : Scope} {ns : List Nat} {e x : Expr} {a : Ann}
     (ho : Occ w.ctx.prog A d Γ ns e a) (hpe : e.parts = [x]) (hb : e.bodyOp? = none)
     (hg : ¬ e.IsGiven) : ∃ ax, a.parts = [ax] ∧ Occ w.ctx.prog A d Γ ns x ax := by
-  have hl := PlacedFramed.ann_parts infra H.setup ho
+  have hl := ho.arity H.setup.planned.haccepted.hshaped
   rw [hpe] at hl
   obtain ⟨ax, hp⟩ := List.length_eq_one_iff.mp hl
   exact ⟨ax, hp, Occ.part ho (by rw [hpe, hp]; simp) hb hg⟩

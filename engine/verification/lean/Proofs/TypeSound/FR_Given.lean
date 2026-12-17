@@ -1,4 +1,5 @@
 module
+public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Spec2
 public import Proofs.TypeSound.Infra
 public import Proofs.TypeSound.F_Given
@@ -14,19 +15,15 @@ the program in well-typed frames. -/
 
 namespace Lemma.Ir
 
+variable {mode : LengthMode}
+
 open Classical
 
 namespace FRGiven
 
-/-- A place of the program in a well-typed frame. -/
-def Framed (c : Ctx) (A : Annotations) (r : Place) : Prop :=
-  ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
-    FrameTy c.prog A r.frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' r.expr a' ∧
-    ∃ T', Typed c.prog Γ' r.expr T'
-
 theorem forces_framed {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {t : Thunk} {T : Ty}
     {n : Nat} {rs : List Place} {o : Outcome} (hF : Forces Mi t rs o)
-    (hT : ThunkTy c.prog A Φ t T n) : ∀ r ∈ rs, Framed c A r := by
+    (hT : ThunkTyFor mode c.prog A Φ t T n) : ∀ r ∈ rs, FramedFor mode c A r := by
   cases hF with
   | ready => intro r hr; simp at hr
   | pending _ =>
@@ -37,9 +34,9 @@ theorem forces_framed {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {t : 
       subst hr
       exact ⟨_, _, _, _, hf, ho, _, ht⟩
 
-theorem instanceAt_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {p : Key} {i : Instance} {rs : List Place}
-    (h : InstanceAt c Mi p i rs) : ∀ r ∈ rs, Framed c A r := by
+theorem instanceAt_framed (I : InfraFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+    (hSet : mode.check c A L) (hSnd : SoundInFor mode c A Mi) {p : Key} {i : Instance} {rs : List Place}
+    (h : InstanceAt c Mi p i rs) : ∀ r ∈ rs, FramedFor mode c A r := by
   induction h with
   | root hq => intro r hr; simp at hr
   | @app q p' i j n l' e rs hi he hm hp hq ih =>
@@ -49,13 +46,13 @@ theorem instanceAt_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {
     · exact ih r hr
     · simp at hr
       subst hr
-      obtain ⟨D, hD', rr, hrr, rfl, o, ho, hflag, rfl, f', args', hfa⟩ := (hSet.agrees.2.2 _ _ _ _).1 he
+      obtain ⟨D, hD', rr, hrr, rfl, o, ho, hflag, rfl, f', args', hfa⟩ := ((LengthMode.structure_of_check hSet).agrees.2.2 _ _ _ _).1 he
       have hoccs : o ∈ D.occs A i.definition 0 := by
         unfold Definition.occs Definition.roots
         exact List.mem_flatMap.mpr ⟨rr.2, List.mem_map.mpr ⟨rr, hrr, rfl⟩, ho⟩
-      have hocc := I.occOfOccs c A L i.definition D o hSet hD' hoccs hflag
-      obtain ⟨T, hTy⟩ := I.occTyped c A L i.definition _ [] _ _ hSet hocc (by rw [hfa]; simp [Expr.IsSizeOf])
-      have hfr : FrameTy c.prog A (i.frameOf rr.1) ⟨i.definition, []⟩ [] := by
+      have hocc := (LengthMode.structure_of_check hSet).shaped.occOfOccs hD' hoccs hflag
+      obtain ⟨T, hTy⟩ := (LengthMode.structure_of_check hSet).typed.occ hocc (by rw [hfa]; simp [Expr.IsSizeOf])
+      have hfr : FrameTyFor mode c.prog A (i.frameOf rr.1) ⟨i.definition, []⟩ [] := by
         cases rr.1 with
         | none => exact (I.frameOfInstance c.prog A i hiT).2
         | some l => exact (I.frameOfInstance c.prog A i hiT).1 l
@@ -64,8 +61,8 @@ theorem instanceAt_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {
     have hiT := I.instanceAtTyped c A L Mi _ i rs hSet hSnd hi
     obtain ⟨hmem, hlab⟩ := member_mem_label hmm
     subst hlab
-    have hout := memberOutcomeTy hSet hSnd I.frameOfInstance hiT hD' hmem hm
-    simp only [OutcomeTy] at hout
+    have hout := memberOutcomeTy (LengthMode.structure_of_check hSet).typed hSnd I.frameOfInstance hiT hD' hmem hm
+    simp only [OutcomeTyFor] at hout
     obtain ⟨E, -, hth⟩ := hout.listTy
     have htm : t ∈ ts := List.mem_of_getElem? ht
     intro x hx
@@ -76,12 +73,12 @@ theorem instanceAt_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {
         subst hx
         have hocc := Occ.member (P := c.prog) (A := A) hD' hmem
         exact ⟨_, _, _, _, (I.frameOfInstance c.prog A i hiT).1 _, hocc, _,
-          ((hSet.planned.haccepted.htyped.2.2 _ D hD').2.1 m hmem).2.2.2.1⟩
+          (((LengthMode.structure_of_check hSet).typed.2.2 _ D hD').2.1 m hmem).2.2.2.1⟩
     · exact forces_framed hf (hth t htm) x hx
 
-theorem instancesAt_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {ps : List Key} {js : List Instance}
-    {rs : List Place} (h : InstancesAt c Mi ps js rs) : ∀ r ∈ rs, Framed c A r := by
+theorem instancesAt_framed (I : InfraFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+    (hSet : mode.check c A L) (hSnd : SoundInFor mode c A Mi) {ps : List Key} {js : List Instance}
+    {rs : List Place} (h : InstancesAt c Mi ps js rs) : ∀ r ∈ rs, FramedFor mode c A r := by
   induction h with
   | nil => intro r hr; simp at hr
   | cons hi _ ih =>
@@ -90,9 +87,9 @@ theorem instancesAt_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} 
     · exact instanceAt_framed I hSet hSnd hi r hr
     · exact ih r hr
 
-theorem pathRead_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {q : Key} {o : Outcome} {rs : List Place}
-    (h : PathRead c Mi q o rs) : ∀ r ∈ rs, Framed c A r := by
+theorem pathRead_framed (I : InfraFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+    (hSet : mode.check c A L) (hSnd : SoundInFor mode c A Mi) {q : Key} {o : Outcome} {rs : List Place}
+    (h : PathRead c Mi q o rs) : ∀ r ∈ rs, FramedFor mode c A r := by
   cases h with
   | inst hi _ => exact instanceAt_framed I hSet hSnd hi
   | missing hi hmp hD hmm hg hb hr hq hM =>
@@ -106,11 +103,11 @@ theorem pathRead_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi
       subst hx
       have hocc := Occ.member (P := c.prog) (A := A) hD hmem
       exact ⟨_, _, _, _, (I.frameOfInstance c.prog A _ hiT).1 _, hocc, _,
-        ((hSet.planned.haccepted.htyped.2.2 _ _ hD).2.1 _ hmem).2.2.2.1⟩
+        (((LengthMode.structure_of_check hSet).typed.2.2 _ _ hD).2.1 _ hmem).2.2.2.1⟩
 
-theorem pathsRead_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {ks : List Key} {os : List Outcome}
-    {rs : List Place} (h : PathsRead c Mi ks os rs) : ∀ r ∈ rs, Framed c A r := by
+theorem pathsRead_framed (I : InfraFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+    (hSet : mode.check c A L) (hSnd : SoundInFor mode c A Mi) {ks : List Key} {os : List Outcome}
+    {rs : List Place} (h : PathsRead c Mi ks os rs) : ∀ r ∈ rs, FramedFor mode c A r := by
   induction h with
   | nil => intro r hr; simp at hr
   | cons hp _ ih =>
@@ -119,9 +116,9 @@ theorem pathsRead_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {M
     · exact pathRead_framed I hSet hSnd hp r hr
     · exact ih r hr
 
-theorem pathsReadW_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {w : Outcome} {ks : List Key} {os : List Outcome}
-    {rs : List Place} (h : PathsReadW c Mi w ks os rs) : ∀ r ∈ rs, Framed c A r := by
+theorem pathsReadW_framed (I : InfraFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+    (hSet : mode.check c A L) (hSnd : SoundInFor mode c A Mi) {w : Outcome} {ks : List Key} {os : List Outcome}
+    {rs : List Place} (h : PathsReadW c Mi w ks os rs) : ∀ r ∈ rs, FramedFor mode c A r := by
   induction h with
   | nil => intro r hr; simp at hr
   | read hok hp _ ih =>
@@ -131,9 +128,9 @@ theorem pathsReadW_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {
     · exact ih r hr
   | wrong hw _ ih => exact ih
 
-theorem pathRead_typed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {q : Key} {o : Outcome} {rs : List Place}
-    (h : PathRead c Mi q o rs) : ∀ j, o = .val (.inst j) → InstTy c.prog A j := by
+theorem pathRead_typed (I : InfraFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+    (hSet : mode.check c A L) (hSnd : SoundInFor mode c A Mi) {q : Key} {o : Outcome} {rs : List Place}
+    (h : PathRead c Mi q o rs) : ∀ j, o = .val (.inst j) → InstTyFor mode c.prog A j := by
   cases h with
   | inst hi _ =>
     intro j hj
@@ -141,11 +138,11 @@ theorem pathRead_typed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi 
     exact I.instanceAtTyped c A L Mi _ _ _ hSet hSnd hi
   | missing => intro j hj; simp [Ctx.raise] at hj
 
-theorem pathsRead_typed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {w : Outcome} {ks : List Key}
+theorem pathsRead_typed (I : InfraFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+    (hSet : mode.check c A L) (hSnd : SoundInFor mode c A Mi) {w : Outcome} {ks : List Key}
     {os : List Outcome} {rs : List Place} (h : PathsReadW c Mi w ks os rs)
     (hw : ∀ j, w ≠ .val (.inst j)) :
-    ∀ j, (Outcome.val (.inst j)) ∈ os → InstTy c.prog A j := by
+    ∀ j, (Outcome.val (.inst j)) ∈ os → InstTyFor mode c.prog A j := by
   induction h with
   | nil => intro j hj; simp at hj
   | read hok hp _ ih =>
@@ -159,28 +156,28 @@ theorem pathsRead_typed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi
     · exact (hw j hj.symm).elim
     · exact ih j hj
 
-theorem sizePlaces_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {fs : List (Key × Nat × Nat × Int)}
+theorem sizePlaces_framed (I : InfraFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+    (hSet : mode.check c A L) (hSnd : SoundInFor mode c A Mi) {fs : List (Key × Nat × Nat × Int)}
     {os : List Outcome} {w : Outcome} {rj : List Place}
     (hj : PathsReadW c Mi w (fs.map (·.1)) os rj) (hwv : ∃ S h', w = .violation S h')
     (hu : ∀ f ∈ fs, ∃ (dd : Nat) (e : Expr), c.evidence.site f.1 = some dd ∧
       (c.prog.definitions[dd]?).bind (·.size f.2.1 f.2.2.1) = some e) :
-    ∀ p ∈ sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os, FramedG c A p := by
+    ∀ p ∈ sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os, FramedGFor mode c A p := by
   intro p hp
   obtain ⟨f, j, hmem, rfl⟩ := mem_sizePlaces_fs (g := fun f : Key × Nat × Nat × Int => (f.2.1, f.2.2.1)) hp
   obtain ⟨rs, hrs⟩ := pathsReadW_inst (g := fun f : Key × Nat × Nat × Int => f.1) hwv hj f j hmem
   obtain ⟨dd, e, hsd, he⟩ := hu f (List.of_mem_zip hmem).1
-  have hdef := instanceAt_definition I hSet hSnd hrs dd hsd
+  have hdef := instanceAt_definition I (LengthMode.structure_of_check hSet) hSnd hrs dd hsd
   obtain ⟨D, hD, hsz⟩ := Option.bind_eq_some_iff.mp he
   refine Or.inr ⟨f.2.1, f.2.2.1, j, rfl, I.instanceAtTyped c A L Mi _ _ _ hSet hSnd hrs, D, e, ?_, hsz⟩
   rw [hdef]; exact hD
 
 mutual
 
-theorem readsSup_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+theorem readsSup_framed (I : InfraFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
     {Φ : Frame} {i : Instance} {l : Nat} {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome}
-    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) (h : ReadsSup c Mi Φ i l Tm T rv rs o) :
-    ∀ r ∈ rs, FramedG c A r := by
+    (hSet : mode.check c A L) (hSnd : SoundInFor mode c A Mi) (h : ReadsSup c Mi Φ i l Tm T rv rs o) :
+    ∀ r ∈ rs, FramedGFor mode c A r := by
   cases h with
   | wrong _ => intro r hr; simp at hr
   | bool => intro r hr; simp at hr
@@ -206,10 +203,10 @@ theorem readsSup_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi
   | rowsInst _ => intro r hr; simp at hr
   | rowsRow => intro r hr; simp at hr
 
-theorem readsItems_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+theorem readsItems_framed (I : InfraFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
     {Φ : Frame} {i : Instance} {l : Nat} {e : Elem} {xs : List ReqVal} {rs : List Place}
-    {os : List Outcome} (hSet : Setup c A L) (hSnd : SoundIn c A Mi)
-    (h : ReadsItems c Mi Φ i l Tm e xs rs os) : ∀ r ∈ rs, FramedG c A r := by
+    {os : List Outcome} (hSet : mode.check c A L) (hSnd : SoundInFor mode c A Mi)
+    (h : ReadsItems c Mi Φ i l Tm e xs rs os) : ∀ r ∈ rs, FramedGFor mode c A r := by
   cases h with
   | nil => intro r hr; simp at hr
   | cons hx hr =>
@@ -222,13 +219,13 @@ end
 
 end FRGiven
 
-theorem framedFam_given (I : Infra) : FramedFamG Fam.given := by
+theorem framedFam_given (I : InfraFor mode) : FramedFamGFor mode Fam.given := by
   intro c A L Mi Φ Γ ns d e a T rs o hF hl hocc hP hstep
   obtain ⟨l, fb, rfl⟩ : ∃ l fb, e = .given l fb := by
     cases e <;> first | exact ⟨_, _, rfl⟩ | exact hF.elim
-  obtain ⟨hΓ, hns, ha, D, m, hD, hm, hmexpr, hml⟩ := I.occGivenRoot c A L d Γ ns l fb a hl.setup hocc
+  obtain ⟨hΓ, hns, ha, D, m, hD, hm, hmexpr, hml⟩ := (LengthMode.structure_of_check hl.setup).typed.given_root hocc
   subst hΓ hns
-  have hnd := (hl.setup.planned.haccepted.htyped.2.2 d D hD).1.1
+  have hnd := ((LengthMode.structure_of_check hl.setup).typed.2.2 d D hD).1.1
   have hmem : D.member l = some m := FGiven.member_eq hnd hm hml
   cases hP with
   | given hT hf =>
@@ -254,10 +251,8 @@ theorem framedFam_given (I : Infra) : FramedFamG Fam.given := by
       exact FRGiven.readsSup_framed I hl.setup hl.sound hs
     | @givenFallback Φ' l' e' o' hb hr hh =>
       obtain ⟨pa, hpa⟩ : ∃ pa, a.parts = [pa] := by
-        obtain ⟨F, bb, hLong⟩ := I.occLong c A L d ⟨d, []⟩ [] (.given l (some e')) a hl.setup hocc
         have hlenfb : (some e').toList.length = a.parts.length := by
-          cases hLong with
-          | node hlen hloc h => simpa [Expr.parts] using hlen.symm
+          simpa [Expr.parts] using (hocc.arity (LengthMode.structure_of_check hl.setup).shaped).symm
         match hpl : a.parts, hlenfb with
         | [pa], _ => exact ⟨pa, rfl⟩
       intro r hr'

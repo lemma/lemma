@@ -86,22 +86,31 @@ fn prefix_operator_canonical_form() {
     for (input, expected) in [
         ("abs x", "abs x"),
         ("abs (x)", "abs x"),
-        ("abs(x) + 1", "abs(x) + 1"),
-        ("(abs x) + 1", "abs(x) + 1"),
-        ("abs (x + 1)", "abs(x + 1)"),
-        ("1 + abs x", "1 + abs(x)"),
-        ("(abs x) * (abs y)", "abs(x) * abs(y)"),
+        ("abs(x) + 1", "abs x + 1"),
+        ("(abs x) + 1", "abs x + 1"),
+        ("abs (x + 1)", "abs (x + 1)"),
+        ("1 + abs x", "1 + abs x"),
+        ("(abs x) * (abs y)", "abs x * abs y"),
         ("ok and not ok", "ok and not ok"),
         ("ok and not (y > 1)", "ok and not(y > 1)"),
         ("abs sqrt x", "abs sqrt x"),
+        ("sqrt(abs(-x))", "sqrt abs -x"),
+        ("sqrt(x + y)", "sqrt (x + y)"),
+        ("abs(0 - x)", "abs (0 - x)"),
+        ("sqrt(x) ^ 2", "sqrt x ^ 2"),
+        (
+            "upper(5...10) - lower(5...10)",
+            "upper 5...10 - lower 5...10",
+        ),
+        ("lower (5...10 + 1)", "lower 5...(10 + 1)"),
         ("x -> round", "x -> round"),
         ("(x -> floor) > 1 and ok", "x -> floor > 1 and ok"),
         ("y > (x -> floor) and ok", "y > x -> floor and ok"),
         ("lower band", "lower band"),
-        ("lower(band) + 1", "lower(band) + 1"),
+        ("lower(band) + 1", "lower band + 1"),
         ("not ok", "not ok"),
         ("not (y > 1)", "not(y > 1)"),
-        ("abs (-1)", "abs(-1)"),
+        ("abs (-1)", "abs -1"),
     ] {
         let src = format!("{spec} rule x: {input}");
         assert_eq!(
@@ -190,9 +199,9 @@ fn unary_minus_measure_stays_signed() {
 }
 
 #[test]
-fn unary_minus_over_sum_stays_subtract_from_zero() {
+fn unary_minus_over_sum_keeps_grouping() {
     let src = "spec test data a: 1 data b: 2 rule x: -(a + b)";
-    assert_eq!(format_and_extract_rule_expr(src), "0 - (a + b)");
+    assert_eq!(format_and_extract_rule_expr(src), "-(a + b)");
 }
 
 #[test]

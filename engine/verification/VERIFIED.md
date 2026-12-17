@@ -14,8 +14,6 @@ For each entry in that answer, the proof bounds heap cells, renamer entries, phy
 
 The isolated request planner limits each supplied-read count to the smaller of the static count and one eighth of the request cost. The [table proof](lean/Proofs/Room/RequestReadTable.lean) covers every definition and label. The [search charges](lean/Proofs/Query/RoomLedgerRequestGiven.lean) distinguish supplied data from a missing input with a fallback. The [retained key proof](lean/Proofs/Machine/MustRetained.lean) counts paths copied into the result.
 
-Run `node engine/verification/wasm/smoke.mjs` from the workspace root in the Nix shell. Add `--release` to check the optimized WebAssembly module. The test compiles an artifact natively and loads the same bytes in a runtime-only WebAssembly module. Both hosts check repeated rows, counts above the 32-bit index range, explanations, dependency graphs, mandatory keys and repeated requests. The test also checks rejection when a program or input exceeds the narrow host's limits.
-
 - Planning and intake check the program and request. The [representability limits](lean/Specification/Ir/Representable.lean) apply before those checks.
 - Evaluation, sweep, total and explanation agree with their semantic laws. A swept place occurs in the total answer.
 - [Arithmetic](lean/Proofs/Math) follows the specified exact and approximate operations at the implementation precision. [Rational access](lean/Proofs/Math/RationalAccess.lean) recovers the stored fraction without further rounding.

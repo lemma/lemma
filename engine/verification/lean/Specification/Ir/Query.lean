@@ -122,51 +122,55 @@ must have; `and` and `or` what every operand must have; a `choose` what its firs
 must have, and what every way onward must have; a projection what its operand must have, and what
 the member must have in every instance the operand may be; `violate` every key, as it never gives a
 value. -/
-inductive Must (c : Ctx) (A : Annotations) (L : Limits) : Place → Key → Prop where
+inductive MustFor (c : Ctx) (receivers : Place → Instance → Prop) : Place → Key → Prop where
   | given {Φ : Frame} {l : Nat} (hb : Φ.instance.argument l = none)
       (hp : Segment.position 0 ∉ Φ.instance.path) :
-      Must c A L ⟨Φ, .given l none⟩ (Φ.keyOf l)
+      MustFor c receivers ⟨Φ, .given l none⟩ (Φ.keyOf l)
   | bound {Φ Φ' : Frame} {l : Nat} {fb : Option Expr} {e : Expr} {k : Key}
-      (hb : Φ.instance.argument l = some (.pending e Φ')) (h : Must c A L ⟨Φ', e⟩ k) :
-      Must c A L ⟨Φ, .given l fb⟩ k
+      (hb : Φ.instance.argument l = some (.pending e Φ')) (h : MustFor c receivers ⟨Φ', e⟩ k) :
+      MustFor c receivers ⟨Φ, .given l fb⟩ k
   | name {Φ : Frame} {l : Nat} {D : Definition} {m : MemberDecl} {k : Key}
       (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
-      (h : Must c A L ⟨Φ.instance.frame l, m.expr⟩ k) : Must c A L ⟨Φ, .name l⟩ k
+      (h : MustFor c receivers ⟨Φ.instance.frame l, m.expr⟩ k) : MustFor c receivers ⟨Φ, .name l⟩ k
   | binder {Φ Φ' : Frame} {i : Nat} {e : Expr} {k : Key}
       (ht : Φ.binders[i]? = some (.pending e Φ')) (hj : Φ.positions[i]? ≠ some 0)
-      (h : Must c A L ⟨Φ', e⟩ k) :
-      Must c A L ⟨Φ, .binder i⟩ k
-  | strict {Φ : Frame} {e p : Expr} {k : Key} (hp : p ∈ e.strictParts) (h : Must c A L ⟨Φ, p⟩ k) :
-      Must c A L ⟨Φ, e⟩ k
+      (h : MustFor c receivers ⟨Φ', e⟩ k) :
+      MustFor c receivers ⟨Φ, .binder i⟩ k
+  | strict {Φ : Frame} {e p : Expr} {k : Key} (hp : p ∈ e.strictParts) (h : MustFor c receivers ⟨Φ, p⟩ k) :
+      MustFor c receivers ⟨Φ, e⟩ k
   | and {Φ : Frame} {es : List Expr} {k : Key} (hne : es ≠ [])
-      (h : ∀ p ∈ es, Must c A L ⟨Φ, p⟩ k) :
-      Must c A L ⟨Φ, .and es⟩ k
+      (h : ∀ p ∈ es, MustFor c receivers ⟨Φ, p⟩ k) :
+      MustFor c receivers ⟨Φ, .and es⟩ k
   | or {Φ : Frame} {es : List Expr} {k : Key} (hne : es ≠ [])
-      (h : ∀ p ∈ es, Must c A L ⟨Φ, p⟩ k) :
-      Must c A L ⟨Φ, .or es⟩ k
+      (h : ∀ p ∈ es, MustFor c receivers ⟨Φ, p⟩ k) :
+      MustFor c receivers ⟨Φ, .or es⟩ k
   | choose {Φ : Frame} {d : Expr} {bs : List (Expr × Expr)} {ty : Ty} {k : Key}
-      (h : MustChoose c A L Φ bs.reverse d k) : Must c A L ⟨Φ, .choose d bs ty⟩ k
+      (h : MustChooseFor c receivers Φ bs.reverse d k) : MustFor c receivers ⟨Φ, .choose d bs ty⟩ k
   | operand {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {k : Key}
-      (h : Must c A L ⟨Φ, e⟩ k) : Must c A L ⟨Φ, .project e l ds ty⟩ k
+      (h : MustFor c receivers ⟨Φ, e⟩ k) : MustFor c receivers ⟨Φ, .project e l ds ty⟩ k
   | member {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {k : Key}
-      (h : ∀ j, c.MayInst A L ⟨Φ, e⟩ j → ∀ D m, c.prog.definitions[j.definition]? = some D →
-        D.member l = some m → Must c A L ⟨j.frame l, m.expr⟩ k) :
-      Must c A L ⟨Φ, .project e l ds ty⟩ k
+      (h : ∀ j, receivers ⟨Φ, e⟩ j → ∀ D m, c.prog.definitions[j.definition]? = some D →
+        D.member l = some m → MustFor c receivers ⟨j.frame l, m.expr⟩ k) :
+      MustFor c receivers ⟨Φ, .project e l ds ty⟩ k
   | violate {Φ : Frame} {g : Nat} {es : List Expr} {ty : Ty} {k : Key} :
-      Must c A L ⟨Φ, .violate g es ty⟩ k
+      MustFor c receivers ⟨Φ, .violate g es ty⟩ k
 
 /-- What a `choose` must have, its branches in the order they are read: the default when there is no
 branch; otherwise what the first condition must have, or what both its body and the rest must have. -/
-inductive MustChoose (c : Ctx) (A : Annotations) (L : Limits) :
+inductive MustChooseFor (c : Ctx) (receivers : Place → Instance → Prop) :
     Frame → List (Expr × Expr) → Expr → Key → Prop where
-  | default {Φ : Frame} {d : Expr} {k : Key} (h : Must c A L ⟨Φ, d⟩ k) : MustChoose c A L Φ [] d k
+  | default {Φ : Frame} {d : Expr} {k : Key} (h : MustFor c receivers ⟨Φ, d⟩ k) : MustChooseFor c receivers Φ [] d k
   | cond {Φ : Frame} {cond body d : Expr} {rest : List (Expr × Expr)} {k : Key}
-      (h : Must c A L ⟨Φ, cond⟩ k) : MustChoose c A L Φ ((cond, body) :: rest) d k
+      (h : MustFor c receivers ⟨Φ, cond⟩ k) : MustChooseFor c receivers Φ ((cond, body) :: rest) d k
   | ways {Φ : Frame} {cond body d : Expr} {rest : List (Expr × Expr)} {k : Key}
-      (hb : Must c A L ⟨Φ, body⟩ k) (hr : MustChoose c A L Φ rest d k) :
-      MustChoose c A L Φ ((cond, body) :: rest) d k
+      (hb : MustFor c receivers ⟨Φ, body⟩ k) (hr : MustChooseFor c receivers Φ rest d k) :
+      MustChooseFor c receivers Φ ((cond, body) :: rest) d k
 
 end
+
+abbrev Must (c : Ctx) (A : Annotations) (L : Limits) := MustFor c (c.MayInst A L)
+
+abbrev MustChoose (c : Ctx) (A : Annotations) (L : Limits) := MustChooseFor c (c.MayInst A L)
 
 /-! ## Key graphs -/
 

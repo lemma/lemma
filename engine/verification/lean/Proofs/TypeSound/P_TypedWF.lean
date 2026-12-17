@@ -11,29 +11,34 @@ namespace Lemma.Ir
 open Classical
 
 /-- The declared type of a member of a definition of a well-typed program is well formed. -/
-theorem memberTy_wf {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d l : Nat}
-    {T : Ty} (h : c.prog.memberTy d l = some T) : T.WF c.prog d := by
+theorem WellTyped.member_wf {P : Program} {A : Annotations} (typed : WellTyped P A) {d l : Nat}
+    {T : Ty} (h : P.memberTy d l = some T) : T.WF P d := by
   unfold Program.memberTy at h
   obtain ⟨m, hm, hty⟩ := Option.map_eq_some_iff.mp h
   obtain ⟨D, hD, hm'⟩ := Option.bind_eq_some_iff.mp hm
   have hmem : m ∈ D.members := List.mem_of_find?_eq_some hm'
-  have hok := hS.planned.haccepted.htyped.2.2 d D hD
+  have hok := typed.2.2 d D hD
   rw [← hty]
   exact (hok.2.1 m hmem).1
+
+theorem memberTy_wf {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d l : Nat}
+    {T : Ty} (h : c.prog.memberTy d l = some T) : T.WF c.prog d :=
+  hS.planned.haccepted.htyped.member_wf h
 
 theorem RangeOf.elem_wf (P : Program) (D : Nat) (r : RangeOf) :
     Elem.WF P D r.elem ↔ r.WF P := by
   cases r <;> simp [RangeOf.elem, Elem.WF, RangeOf.WF]
 
-theorem typedWF : TypedWF := by
-  intro c A L Γ e T hS hb h
+theorem WellTyped.expression_wf {P : Program} {A : Annotations} (typed : WellTyped P A)
+    {Γ : Scope} {e : Expr} {T : Ty} (hb : ∀ T' ∈ Γ.binders, T'.WF P Γ.definition)
+    (h : Typed P Γ e T) : T.WF P Γ.definition := by
   induction h with
   | sub _ _ hw _ => exact hw
   | boolean => trivial
   | number => trivial
   | text => trivial
-  | given hT => exact memberTy_wf hS hT
-  | name h => exact memberTy_wf hS h
+  | given hT => exact typed.member_wf hT
+  | name h => exact typed.member_wf h
   | binder h => exact hb _ (List.mem_of_getElem? h)
   | self hw => exact hw
   | project _ _ hw => exact hw
@@ -68,5 +73,8 @@ theorem typedWF : TypedWF := by
   | unique => trivial
   | index _ _ _ hw => exact hw
   | lookup _ _ _ hw => exact hw
+
+theorem typedWF : TypedWF :=
+  fun _ _ _ _ _ _ hS hb h => hS.planned.haccepted.htyped.expression_wf hb h
 
 end Lemma.Ir

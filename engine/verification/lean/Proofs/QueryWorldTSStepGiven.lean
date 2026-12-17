@@ -92,7 +92,7 @@ theorem readsSup_elem_rigid (H : Hyp w A L) {M : Memo} {Φ : Frame} {i : Instanc
   intro v hv
   subst hv
   have hT : ValTy w.ctx.prog A Φ v (.elem e) 0 :=
-    readsSup_ty H.setup hi h (fun _ h => by cases h) (fun _ h => by cases h)
+    readsSup_ty (mode := .bounded) H.setup.planned.haccepted.htyped hi h (fun _ h => by cases h) (fun _ h => by cases h)
   cases hT with
   | scalar ho => exact ofElem_rigid _ _ ho
   | inst => cases h
@@ -134,7 +134,7 @@ theorem readsSupW (H : Hyp w A L) {M : Memo} {Φ : Frame} {i : Instance} {l : Na
     have hsup : (Ty.list e).Suppliable := by
       cases hs with
       | list he _ => exact Or.inl he
-    obtain ⟨hty, hlen⟩ := readsItems_ty H.setup hi rfl hrd
+    obtain ⟨hty, hlen⟩ := readsItems_ty (mode := .bounded) H.setup.planned.haccepted.htyped hi rfl hrd
     have hrig := readsItems_rigid H hi hrd
     have hn := hw e rfl hsup
     rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hf⟩
@@ -172,7 +172,7 @@ theorem readsSupW (H : Hyp w A L) {M : Memo} {Φ : Frame} {i : Instance} {l : Na
     cases hv
     have hn := hw _ rfl (Or.inr (Or.inr ⟨dd, rfl⟩))
     obtain ⟨D, m, hD, hm, hty⟩ := hrow dd rfl
-    obtain ⟨hdd, hmem, hl⟩ := member_row H.setup hD hm hty
+    obtain ⟨hdd, hmem, hl⟩ := member_row H.setup.planned.haccepted.htyped hD hm hty
     refine ValTyW.list (by simpa [ReqVal.weight] using hn) ?_
     intro t ht
     simp only [List.mem_map, List.mem_range] at ht
@@ -421,14 +421,14 @@ theorem stepOKP_given (H : Hyp w A L) {R : Value → Prop} (hR : ∀ v, ¬ v.Rig
     by_cases hrv : v.Rigid
     · subst hv
       exact valTyW_of_valTy_rigid
-        (readsSup_ty H.setup rfl hs hw (fun dd _ => ⟨D, m, hD, hm, rfl⟩)) hrv
+        (readsSup_ty (mode := .bounded) H.setup.planned.haccepted.htyped rfl hs hw (fun dd _ => ⟨D, m, hD, hm, rfl⟩)) hrv
     · exact readsSupW H hs rfl hw (fun dd _ => ⟨D, m, hD, hm, rfl⟩) v hv hrv
   | @givenFallback _ _ e' _ hb hreq hM =>
     refine ⟨fun d Γ ns a hP r hrm => ?_, outOKP_of fun v hv hrig d Γ ns a hP T0 hT0 => ?_⟩
     · simp only [List.mem_singleton] at hrm
       subst hrm
       exact readConcl_fallback H hP
-    · obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip (PlacedFramed.ann_parts infra H.setup hP.1)
+    · obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip (hP.1.arity H.setup.planned.haccepted.hshaped)
         (show e' ∈ (Expr.given l (some e')).parts by simp [Expr.parts])
       have hocc := Occ.fallback hP.1 hpa
       cases hT0 with

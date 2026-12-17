@@ -67,7 +67,7 @@ theorem frameRk_instReq {c : Ctx} {A : Annotations} {Φ : Frame} (h : FrameRk c 
   exact (hc Φ hS).2.2.2.2.1
 
 theorem frameRk_instTy {c : Ctx} {A : Annotations} {Φ : Frame} (h : FrameRk c A Φ) :
-    InstTy c.prog A Φ.instance := by
+    InstTyFor .structural c.prog A Φ.instance := by
   obtain ⟨S, hS, hc⟩ := h
   exact (hc Φ hS).2.2.2.2.2.1
 
@@ -121,10 +121,10 @@ theorem occR_noBinders {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {n
 
 /-- A frame of no binders of a well-typed instance is typed in the scope of every occurrence. -/
 theorem frameTy_noBinders {c : Ctx} {A : Annotations} {Φ : Frame} (hb : Φ.bound = [])
-    (hi : InstTy c.prog A Φ.instance) :
+    (hi : InstTyFor .structural c.prog A Φ.instance) :
     ∀ (x : Expr) (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
       d = Φ.instance.definition →
-      OccR c.prog A d Γ ns ops Φ.operators Φ.owner x a → FrameTy c.prog A Φ Γ ns := by
+      OccR c.prog A d Γ ns ops Φ.operators Φ.owner x a → FrameTyFor .structural c.prog A Φ Γ ns := by
   intro x d Γ ns ops a hd hocc
   have h1 := occR_noBinders hocc
   have h2 := hocc.lengths
@@ -146,7 +146,7 @@ theorem sizeFrame_closed {c : Ctx} {A : Annotations} {S : Frame → Prop} {j : I
         r' < (A.member j.definition l).rank)
     (h4 : ∀ (l : Nat) (fb : Option Expr) (v : Value), j.argument l = some (.ready v) →
       ValRk c A S ⟨j.frame l, .given l fb⟩ v)
-    (h5 : InstReq c j) (h6 : InstTy c.prog A j)
+    (h5 : InstReq c j) (h6 : InstTyFor .structural c.prog A j)
     (h7 : ∀ d, c.evidence.site j.path = some d → d = j.definition) :
     FrameClosed c A S j.sizeFrame :=
   ⟨fun k e' Φ' hk => by simp [Frame.binders, Instance.sizeFrame, Frame.bound] at hk,
@@ -172,7 +172,7 @@ end RankA
 open RankA
 
 theorem rankFam_size : RankFam Fam.size := by
-  intro c A L M Φ e rs o hS hF hπ hM hlow hstep
+  intro c A M Φ e rs o hS hF hπ hM hlow hstep
   cases e <;> simp only [Fam.size] at hF
   rename_i m u
   obtain ⟨hG, -, -, hR⟩ := hπ
@@ -185,7 +185,7 @@ theorem rankFam_size : RankFam Fam.size := by
       · intro r hr
         simp only [List.mem_singleton] at hr
         subst hr
-        refine ⟨Or.inl (sizeRow_framed infra hS hj hD he), ?_, frameRk_tiedTy hR _, hR⟩
+        refine ⟨Or.inl (sizeRow_framed (L := ⟨0,0⟩) (infraFor .structural) hS hj hD he), ?_, frameRk_tiedTy hR _, hR⟩
         obtain ⟨t, ht, row, hr, rfl, rfl, rfl⟩ := Definition.size_mem he
         have hocc : OccR c.prog A j.definition ⟨j.definition, []⟩ [] []
             j.sizeFrame.operators j.sizeFrame.owner row.size

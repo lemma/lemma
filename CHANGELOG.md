@@ -2,6 +2,7 @@
 
 ## [0.12.0]
 
+- **[breaking] Mathematical prefixes bind before arithmetic.** `sqrt amount + 2` now means `sqrt(amount) + 2`. Signed and nested operands such as `sqrt abs -amount` are accepted. For `lower` and `upper`, arithmetic after a bare range now applies to the selected endpoint. To keep the previous meaning of `lower a...b + 1`, write `lower (a...b + 1)`. The formatter and explanations use the new spelling.
 - `lemma-engine` includes the source compiler by default. Enable just `runtime` to load compiled artifacts, or just `core` for dependency-free planning and evaluation.
 - `Engine::plan` selects a specification and its imports for repeated, independent evaluations. Results expose typed values, ordered violations, missing inputs and explanations on demand.
 - The Core proof covers admitted programs. Source lowering and artifact decoding are tested separately.

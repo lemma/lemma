@@ -45,7 +45,7 @@ theorem RankV.lower {c : Ctx} {A : Annotations} {π π' : Place} {o : Outcome}
 
 /-- The preservation lemma of the forms that read: a member, a binder and a projection. -/
 theorem rankFam_read : RankFam Fam.read := by
-  intro c A L M Φ e rs o hS hfam hπ hM hlow hstep
+  intro c A M Φ e rs o hS hfam hπ hM hlow hstep
   have hmemo : ∀ π o, M π = some o → FramedR c A π ∧ RankV c A π o :=
     fun π o h => ⟨(hM π o h).1, (hM π o h).2.2⟩
   cases e <;> try exact hfam.elim
@@ -77,7 +77,7 @@ theorem rankFam_read : RankFam Fam.read := by
           simp [Frame.operators, hx]
         obtain ⟨Γ1, ns1, ops1, ao, al, ab, l, b, h1, h2, h3, h4⟩ := hocc.operatorAt k hop
         refine ⟨S, hcl, ?_⟩
-        exact ValRk.up (fun y hy => Ctx.lower_binder hS.planned.haccepted.hranked hop h2
+        exact ValRk.up (fun y hy => Ctx.lower_binder hS.ranked hop h2
           (OccR.operand_not_sizeOf hS h1 h2).1 hne hy) ((hcl _ hSΦ).2.2.1 k _ ht _ l b hop h2)
       | pending h =>
         refine ⟨fun r hr => ?_, ?_⟩

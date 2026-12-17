@@ -193,7 +193,7 @@ theorem stepOKP_choose (H : Hyp w A L) {R : Value → Prop} {M : Memo} {Φ : Fra
         subst hv
         cases hT0 with
         | choose hd hc hb hw =>
-          have hl := PlacedFramed.ann_parts infra H.setup hP.1
+          have hl := hP.1.arity H.setup.planned.haccepted.hshaped
           obtain ⟨ad, ys, hay⟩ : ∃ ad ys, a.parts = ad :: ys := by
             cases hh : a.parts with
             | nil => simp [hh, Expr.parts] at hl
@@ -260,7 +260,7 @@ theorem stepOK_append (H : Hyp w A L) {M : Memo} {Φ : Frame} {x y : Expr} {rs :
             cases hv
             cases hT0 with
             | append hxT hyT hw =>
-              have hl := PlacedFramed.ann_parts infra H.setup hP.1
+              have hl := hP.1.arity H.setup.planned.haccepted.hshaped
               obtain ⟨pa, pb, hay⟩ : ∃ pa pb, a.parts = [pa, pb] :=
                 List.length_eq_two.mp (by simpa [Expr.parts] using hl)
               have hlen : pa.length + pb.length ≤ a.length := occ_self H hP.1 pa pb hay

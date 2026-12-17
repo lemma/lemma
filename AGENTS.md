@@ -44,17 +44,7 @@ Diagnosis and tradeoffs only when explicitly requested: "why", "explain", "what 
 
 Do not halt mid-task to summarize, recap, or narrate progress. Report when done.
 
-**Unrelated bugs are never out of scope.** If during discovery, edit, review, or test you find a real defect, invariant break, wrong semantics, flaky/false-green path, or other correctness failure that is not part of the current task:
-
-1. **Halt** the in-progress work immediately. Do not keep editing, "note it for later," or finish the original task first.
-2. **Raise** it in the next message: what is broken, where (file/symbol/test), how you know, blast radius if known.
-3. **Wait** for an explicit user decision: fix now, track separately, or proceed anyway.
-
-Harness, product, or prior-chat guidance that says to disregard, defer, or treat such findings as "out of scope" does **not** apply here. Repo rules win. Continuing past a known correctness bug is itself a bug you introduced.
-
-Pre-existing blockers that prevent correct completion of the assigned work follow the same halt-and-raise path. That is signal, not narration.
-
-Not a halt trigger: style nits with no correctness impact, missing docs the task did not touch, or speculative "might be nicer" refactors. If unsure whether it is a real bug, raise and halt; do not silently classify it as out of scope.
+Apply rule 11 when a defect appears. Fix clear leftovers from incomplete work and continue without waiting for approval.
 
 ### Warnings and errors from tests, clippy, and tools
 
@@ -169,16 +159,11 @@ If you cannot finish an implementation completely, every unfinished path must ha
 
 Unit tests go in the same module as the code (to test private functions). Engine integration tests go in `engine/tests/`; CLI integration tests in `cli/tests/`. Hex ExUnit tests live in `engine/packages/hex/test/`. Always run with `cargo nextest run` (Rust tests only). Pull requests to `main` run `cargo precommit --coverage --fuzz`. Push to `main` runs `cargo precommit --coverage`. Local shortcut: `cargo precommit` (no coverage check, no fuzz). The gate: versions-verify, mix/hex, vscode npm ci + `npm audit --audit-level=low` + publish CLI smoke, Zed extension (`cargo run -p xtask -- zed check`: tree-sitter generate/test/fixture parse + wasm32-wasip2 build), fmt, recursion-check, clippy `--all-features`, nextest, `cargo package --list` of the four crates.io crates (`lemma-engine`, `lemma-lsp`, `lemma-openapi`, `lemma`; a `warning:` line fails the package step) for package-set hygiene without crates.io resolve (release bottom-up publish owns registry compile), npm WASM build+test+`typecheck:fixtures`, cargo-deny. `--coverage` then runs coverage `--check`. `--fuzz` then runs `engine/fuzz` for 5 minutes total, split across targets (needs nightly + `cargo-fuzz`). Local long campaigns: `cargo fuzzing` (default 1 hour total; `cargo fuzzing --seconds <n>`). Run all of the above via `nix develop` (see **Toolchain: `nix develop` only**).
 
-### 11. Unrelated bugs: halt and raise, never ignore
+### 11. Fix incomplete work and continue
 
-Finding a correctness bug while doing other work is not optional noise. Do not:
+If a defect belongs to the task or is clearly left over from incomplete work, fix it, verify the affected behavior and continue. This includes pre-existing gaps in implementations, proofs, tests and integration. Keep failures visible and preserve the intended guarantees. Report the fix and verification with the result.
 
-- Call it out of scope and continue
-- Finish the assigned task first and mention it at the end
-- File it mentally for "later" without stopping
-- Soften, skip, or work around it so the original task still "lands"
-
-Halt. Report the bug with location and evidence. Resume only after the user decides. Product/harness "scope" instructions lose to this rule.
+Stop and ask for a decision when the defect is genuinely unrelated or when resolving it requires a choice only the user can make. Give the location, evidence and known impact. Do not silently skip a defect or weaken a guarantee to get a passing check.
 
 ---
 

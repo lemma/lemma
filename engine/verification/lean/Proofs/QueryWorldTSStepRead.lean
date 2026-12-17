@@ -251,7 +251,7 @@ theorem stepOK_apply (H : Hyp w A L) {M : Memo} {Φ : Frame} {e : Expr} {rs : Li
     have hself : ∀ p ∈ args.zip a.parts, p.2.length ≤ (A.member f p.1.1).length :=
       occ_self H hP.1
     have hlen : a.parts.length = args.length := by
-      simpa [Expr.parts] using PlacedFramed.ann_parts infra hS hP.1
+      simpa [Expr.parts] using hP.1.arity hS.planned.haccepted.hshaped
     have hbw := place_wf hP
     refine ValTyW.inst (InstTyW.mk ?_ ?_) (Finset.mem_singleton.mpr rfl)
     · intro p hp
@@ -263,7 +263,7 @@ theorem stepOK_apply (H : Hyp w A L) {M : Memo} {Φ : Frame} {e : Expr} {rs : Li
     · intro p hp D m hD hm
       obtain ⟨⟨l, e⟩, hmem, rfl⟩ := List.mem_map.mp hp
       have hT : w.ctx.prog.memberTy f l = some m.ty := by simp [Program.memberTy, hD, hm]
-      have hnr := member_not_row hS hD (List.mem_of_find?_eq_some hm)
+      have hnr := member_not_row hS.structural hD (List.mem_of_find?_eq_some hm)
       obtain ⟨pa, hpa⟩ := exists_mem_zip hlen hmem
       have hpart : (e, pa) ∈ (Expr.apply f n args).parts.zip a.parts :=
         mem_zip_map (fun x : Nat × Expr => x.2) hpa
@@ -275,7 +275,7 @@ theorem stepOK_apply (H : Hyp w A L) {M : Memo} {Φ : Frame} {e : Expr} {rs : Li
         rw [h] at hwf
         have h2 : D' = Γ.definition := hwf.1
         have h3 := (place_def hP).1
-        have h4 := apply_lt hS hP.1
+        have h4 := apply_lt hS.structural hP.1
         have h5 : f = d := by omega
         subst h5
         exact Nat.lt_irrefl _ h4

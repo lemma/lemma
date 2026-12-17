@@ -1665,3 +1665,313 @@ rule total_doubled: components -> sum(components.weight * 2)
     assert_eq!(value(&response, "total_weight"), "60");
     assert_eq!(value(&response, "total_doubled"), "120");
 }
+
+fn parts_plan(source: &str, depth: usize) -> lemma_engine::runtime::ExecutionPlan {
+    lemma_engine::compile_plan(
+        "parts.lemma",
+        source,
+        lemma_engine::Selection {
+            repository: None,
+            name: "part",
+            instant: 0,
+        },
+        lemma_engine::Limits {
+            steps: lemma_engine::core::plan::bound::LONGEST,
+            rows: depth,
+        },
+        &Default::default(),
+    )
+    .unwrap_or_else(|error| {
+        use lemma_engine::core::plan::reports::Reason;
+        if let lemma_engine::Error::Admission(lemma_engine::runtime::LoadError::Rejected(reports)) =
+            &error
+        {
+            for diagnostic in reports {
+                match diagnostic.report.reason {
+                    Reason::RoomAboveLimit => panic!("depth {depth} exceeds planner room"),
+                    Reason::BoundAboveSteps | Reason::BoundAboveLongest => {
+                        panic!("depth {depth} exceeds planner steps")
+                    }
+                    _ => {}
+                }
+            }
+        }
+        panic!("cannot plan depth {depth}: {error}")
+    })
+}
+
+fn component_chain(depth: usize, missing_leaf: bool) {
+    use lemma_engine::core::{
+        eval::{
+            cells::{num_of, path_segments},
+            heap::Seg,
+            outcome::Outcome,
+            query::machine::MustKeys,
+            request::ReqFactor,
+        },
+        math::rationals::{from_i64, small_integer},
+    };
+    use lemma_engine::runtime::{Input, ReqVal};
+    let plan = parts_plan(part_spec(), depth);
+    let (measure, unit) = plan.sources().definitions[0]
+        .sizes
+        .iter()
+        .find_map(|(&key, decl)| (decl.name == "eur").then_some(key))
+        .expect("eur");
+    let cost = Seg::Label(plan.label("own_cost").unwrap());
+    let components = Seg::Label(plan.label("components").unwrap());
+    let quantity = Seg::Label(plan.label("quantity").unwrap());
+    let total = plan.label("unit_cost").unwrap();
+    let mut input = Input::default();
+    input.paths.push(Vec::new());
+    let mut path = 0;
+    for level in 0..=depth {
+        if level != 0 {
+            let count = input.extend_path(path, vec![quantity]);
+            input.supply_at(count, ReqVal::Num(from_i64(1)));
+        }
+        if level != depth || !missing_leaf {
+            let price = input.extend_path(path, vec![cost]);
+            input.supply_at(
+                price,
+                ReqVal::Amount(
+                    from_i64(1),
+                    vec![ReqFactor {
+                        path,
+                        measure,
+                        unit,
+                        exponent: 1,
+                    }],
+                ),
+            );
+        }
+        if level < depth {
+            let list = input.extend_path(path, vec![components]);
+            input.supply_at(list, ReqVal::Rows(1));
+            path = input.extend_path(list, vec![Seg::Position(1)]);
+        }
+    }
+    let mut prefix = [components, Seg::Position(1)].repeat(depth);
+    prefix.push(cost);
+    let mut answer = plan.evaluate(input).expect("evaluate parts");
+    match answer.outcome(total).expect("unit cost") {
+        Outcome::Violation(_) => assert!(missing_leaf),
+        Outcome::Val(id) => {
+            assert!(!missing_leaf);
+            assert_eq!(
+                small_integer(&num_of(answer.heap(), id).unwrap()),
+                Some(depth as i128 + 1)
+            );
+        }
+    }
+    let (needed, known) = answer.query(total).expect("part dependencies");
+    assert_eq!(needed.spells(&prefix), missing_leaf);
+    assert_eq!(known.spells(&prefix), !missing_leaf);
+    assert!(known.spells(&[cost]));
+    assert!(known.spells(&[components]));
+    assert!(!needed.spells(&[components]));
+    assert!(!known.spells(&[quantity]));
+    let Some(MustKeys::Keys(keys)) = answer.must(total) else {
+        panic!("a part can have a cost without components")
+    };
+    assert_eq!(keys.len(), 1);
+    assert!(
+        matches!(path_segments(answer.heap(), keys[0]).as_slice(), [Seg::Label(l)] if *l == plan.label("own_cost").unwrap())
+    );
+}
+
+#[test]
+fn component_chain_1_missing_cost_true() {
+    component_chain(1, true);
+}
+
+#[test]
+fn component_chain_1_missing_cost_false() {
+    component_chain(1, false);
+}
+
+#[test]
+fn component_chain_10_missing_cost_true() {
+    component_chain(10, true);
+}
+
+#[test]
+fn component_chain_10_missing_cost_false() {
+    component_chain(10, false);
+}
+
+#[test]
+fn component_chain_100_missing_cost_true() {
+    component_chain(100, true);
+}
+
+#[test]
+fn component_chain_100_missing_cost_false() {
+    component_chain(100, false);
+}
+
+#[test]
+fn component_chain_10000_missing_cost_true() {
+    component_chain(10000, true);
+}
+
+#[test]
+fn component_chain_10000_missing_cost_false() {
+    component_chain(10000, false);
+}
+
+#[test]
+fn required_component_cost_tracks_the_actual_row() {
+    use lemma_engine::core::eval::{outcome::Outcome, query::machine::MustKeys};
+    use lemma_engine::runtime::{Input, ReqVal, Segment};
+    let plan = parts_plan(
+        "spec part
+data components: part list
+data cost: number
+rule initial_cost: (components -> first).cost",
+        2,
+    );
+    let initial = plan.label("initial_cost").unwrap();
+    let mut input = Input::default();
+    input.set(&plan, "components", ReqVal::Rows(2)).unwrap();
+    let mut answer = plan.evaluate(input).unwrap();
+    assert!(matches!(
+        answer.outcome(initial),
+        Some(Outcome::Violation(_))
+    ));
+    let (needed, known) = answer.query(initial).unwrap();
+    let rows = Segment::Member("components".into());
+    let cost = |position| {
+        plan.key(&[
+            rows.clone(),
+            Segment::Position(position),
+            Segment::Member("cost".into()),
+        ])
+        .unwrap()
+    };
+    assert!(needed.spells(&cost(1)));
+    assert!(!needed.spells(&cost(2)));
+    assert!(known.spells(&plan.key(&[rows]).unwrap()));
+    let Some(MustKeys::Keys(keys)) = answer.must(initial) else {
+        panic!("one priced component suffices")
+    };
+    assert!(keys.is_empty());
+}
+
+#[test]
+fn alternative_component_lists_only_require_the_selector() {
+    use lemma_engine::core::eval::{cells::path_segments, query::machine::MustKeys};
+    use lemma_engine::runtime::{Input, ReqVal, Segment};
+    let plan = parts_plan(
+        "spec part
+data primary: part list
+data substitutes: part list
+data cost: number
+data substitute: boolean
+rule selected_cost: (primary -> first).cost unless substitute then (substitutes -> first).cost",
+        2,
+    );
+    let selected = plan.label("selected_cost").unwrap();
+    let selector = [Segment::Member("substitute".into())];
+    for substitute in [true, false] {
+        let mut input = Input::default();
+        for list in ["primary", "substitutes"] {
+            input.set(&plan, list, ReqVal::Rows(1)).unwrap();
+        }
+        input
+            .set(&plan, "substitute", ReqVal::Bool(substitute))
+            .unwrap();
+        let mut answer = plan.evaluate(input).unwrap();
+        let (needed, known) = answer.query(selected).unwrap();
+        for (list, active) in [("primary", !substitute), ("substitutes", substitute)] {
+            let path = [
+                Segment::Member(list.into()),
+                Segment::Position(1),
+                Segment::Member("cost".into()),
+            ];
+            assert_eq!(needed.spells(&plan.key(&path).unwrap()), active);
+        }
+        assert!(known.spells(&plan.key(&selector).unwrap()));
+        let Some(MustKeys::Keys(keys)) = answer.must(selected) else {
+            panic!("either priced component suffices")
+        };
+        assert_eq!(keys.len(), 1);
+        assert_eq!(
+            plan.caller_path(&path_segments(answer.heap(), keys[0]))
+                .unwrap(),
+            selector
+        );
+    }
+}
+
+#[test]
+fn impossible_component_projection_requires_all_keys() {
+    use lemma_engine::core::eval::{outcome::Outcome, query::machine::MustKeys};
+    use lemma_engine::runtime::{Input, ReqVal};
+    let plan = parts_plan(
+        "spec part
+data components: part list
+rule price: veto \"withdrawn from sale\"
+rule chargeable: price > 0
+rule initial_price: (components -> first).price",
+        1,
+    );
+    let price = plan.label("initial_price").unwrap();
+    for count in [0, 1] {
+        let mut input = Input::default();
+        input.set(&plan, "components", ReqVal::Rows(count)).unwrap();
+        let mut answer = plan.evaluate(input).unwrap();
+        assert!(matches!(answer.outcome(price), Some(Outcome::Violation(_))));
+        assert!(matches!(answer.must(price), Some(MustKeys::All)));
+    }
+}
+
+#[test]
+fn alternating_component_costs_follow_only_the_selected_member_at_each_depth() {
+    use lemma_engine::core::{
+        eval::{cells::path_segments, heap::Seg, outcome::Outcome, query::machine::MustKeys},
+        math::rationals::from_i64,
+    };
+    use lemma_engine::runtime::{Input, ReqVal};
+    let plan = parts_plan(
+        "spec part
+data components: part list
+data assembly: number
+data labour: number
+rule assembled: assembly + (components -> sum components.worked)
+rule worked: labour + (components -> sum components.assembled)",
+        2,
+    );
+    let field = |name| Seg::Label(plan.label(name).unwrap());
+    let assembly = field("assembly");
+    let labour = field("labour");
+    let components = field("components");
+    let first = Seg::Position(1);
+    let mut input = Input::default();
+    input.supply(vec![assembly], ReqVal::Num(from_i64(50)));
+    input.supply(vec![components], ReqVal::Rows(1));
+    input.supply(vec![components, first, labour], ReqVal::Num(from_i64(10)));
+    input.supply(vec![components, first, components], ReqVal::Rows(1));
+    let total = plan.label("assembled").unwrap();
+    let mut answer = plan.evaluate(input).unwrap();
+    assert!(matches!(answer.outcome(total), Some(Outcome::Violation(_))));
+    let (needed, known) = answer.query(total).unwrap();
+    assert!(known.spells(&[assembly]));
+    assert!(known.spells(&[components, first, labour]));
+    assert!(needed.spells(&[components, first, components, first, assembly]));
+    for other in [
+        vec![labour],
+        vec![components, first, assembly],
+        vec![components, first, components, first, labour],
+    ] {
+        assert!(!known.spells(&other));
+        assert!(!needed.spells(&other));
+    }
+    let Some(MustKeys::Keys(keys)) = answer.must(total) else {
+        panic!("assembly suffices when a part has no components")
+    };
+    assert_eq!(keys.len(), 1);
+    assert!(
+        matches!(path_segments(answer.heap(), keys[0]).as_slice(), [Seg::Label(l)] if *l == plan.label("assembly").unwrap())
+    );
+}

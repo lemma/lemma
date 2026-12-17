@@ -54,3 +54,8 @@ required-features = ["compiler"]
 name = "logistics"
 harness = false
 required-features = ["compiler"]
+
+[[bench]]
+name = "planning"
+harness = false
+required-features = ["compiler"]

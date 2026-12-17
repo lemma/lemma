@@ -214,10 +214,10 @@ fn math_prefix_matches_format() {
 }
 
 #[test]
-fn binary_operands_use_call_form_on_both_sides() {
+fn binary_operands_use_precedence_and_preserve_command_and_not_grouping() {
     for (body, expected) in [
-        ("(sqrt n) * (sqrt n)", "sqrt(n) * sqrt(n)"),
-        ("2 * sqrt n", "2 * sqrt(n)"),
+        ("(sqrt n) * (sqrt n)", "sqrt n * sqrt n"),
+        ("2 * sqrt n", "2 * sqrt n"),
         ("2 * (items -> sum cost)", "2 * (items -> sum cost)"),
         ("(items -> sum cost) > 5", "items -> sum(cost) > 5"),
         ("items -> sum cost", "items -> sum cost"),

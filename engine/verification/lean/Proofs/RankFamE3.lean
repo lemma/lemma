@@ -129,7 +129,7 @@ theorem keys_all {c : Ctx} {A : Annotations} {M : Memo} {π : Place} {l : Expr} 
     (mapM_value_mem hvs x hx) x rfl
 
 theorem rankFam_keyed : RankFam Fam.keyed := by
-  intro c A L M Φ e rs o hS hfam hπ hM hlow hstep
+  intro c A M Φ e rs o hS hfam hπ hM hlow hstep
   refine ⟨reads_framed hM hstep, rankV_iff.mpr ?_⟩
   intro v hv
   cases e <;> try exact hfam.elim

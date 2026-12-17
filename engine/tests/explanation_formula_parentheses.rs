@@ -226,7 +226,7 @@ rule out: (a * b) ^ c
 
 #[test]
 fn negate_wraps_sum() {
-    // Unary minus lowers to `0 - …`; the sum operand still needs parentheses.
+    // Preserve the authored unary minus and group the sum.
     assert_out_body(
         &format!(
             r#"{}
@@ -234,7 +234,7 @@ rule out: -(a + b)
 "#,
             numbers_abc()
         ),
-        "0 - (a + b)",
+        "-(a + b)",
     );
 }
 
@@ -365,8 +365,20 @@ fn mathop_style_regression_sqrt_product() {
 spec t
 rule out: (sqrt 4) * (sqrt 9)
 "#,
-        "sqrt(4) * sqrt(9)",
+        "sqrt 4 * sqrt 9",
     );
+}
+
+#[test]
+fn mathematical_prefixes_keep_the_authored_grouping() {
+    for (source, expected) in [
+        ("sqrt(a + b) * c", "sqrt (a + b) * c"),
+        ("abs(-a) + b", "abs -a + b"),
+        ("upper(5...10) + a", "upper 5...10 + a"),
+        ("abs(0 - a)", "abs (0 - a)"),
+    ] {
+        assert_out_body(&format!("{}rule out: {source}\n", numbers_abc()), expected);
+    }
 }
 
 // ── H. No spurious parentheses ──────────────────────────────────────────────

@@ -1,4 +1,5 @@
 module
+public import Proofs.OccurrenceShape
 public import Proofs.ListKeys
 public import Proofs.Determinism
 public import Proofs.Steps.StepLookupBase
@@ -101,9 +102,7 @@ theorem lookup_tables_rangeLast {c : Ctx} {L : Limits} {es E : List Entry} (hS :
       cases hF with
       | mk hw _ _ _ _ _ => exact hw
     have hw := typedWF c c.ann L Γ xt (.keyed s ps) hS hbw ht
-    obtain ⟨F, b, hLong⟩ := infra.occLong c c.ann L d Γ ns _ a hS hOcc
-    cases hLong with
-    | node hlen _ _ =>
+    have hlen := hOcc.arity hS.planned.haccepted.hshaped
     have hlen' : 0 < a.parts.length := by simp [Expr.parts] at hlen; omega
     have hp : (xt, a.parts[0]) ∈ (Expr.lookup xt xks).parts.zip a.parts := by
       rw [List.mem_iff_getElem]

@@ -32,6 +32,76 @@ rule b: log a
 }
 
 #[test]
+fn distinct_logarithms_with_zero_previews_recover_their_own_arguments() {
+    let answer = document::evaluate(
+        r#"
+spec small_growth
+rule first_factor: 1 + 1 / (10 ^ 30)
+rule second_factor: 1 + 1 / (10 ^ 31)
+rule first_rate: log first_factor
+rule second_rate: log second_factor
+rule first_result: exp first_rate
+rule second_result: exp second_rate
+rule plain: exp 0
+"#,
+        "small_growth",
+    );
+    let fraction = |name: &str| {
+        let root = answer[name].explain().root().unwrap();
+        serde_json::to_value(root).unwrap()["value"].clone()
+    };
+    let factors = [30, 31].map(|power| {
+        let scale = 10_u128.pow(power);
+        serde_json::json!({
+            "type": "number",
+            "value": {
+                "negative": false,
+                "numerator": (scale + 1).to_string(),
+                "denominator": scale.to_string()
+            }
+        })
+    });
+    assert_eq!(
+        [fraction("first_factor"), fraction("second_factor")],
+        factors
+    );
+    assert_eq!(answer["plain"], 1);
+    assert_eq!(
+        [fraction("first_result"), fraction("second_result")],
+        factors
+    );
+}
+
+#[test]
+fn logarithm_inversion_keeps_missing_and_domain_requirements_across_rules() {
+    use lemma_engine::{data, Requirement};
+    let engine = document::load_ok(
+        r#"
+spec growth
+data factor: number
+rule rate: log factor
+rule recovered: exp rate
+"#,
+    );
+    for (input, requirement) in [
+        (data! {}, Requirement::Present),
+        (data! {"factor": 0}, Requirement::InsideDomain),
+        (data! {"factor": -5}, Requirement::InsideDomain),
+    ] {
+        let answer = engine.evaluate("growth", "2026", input).unwrap();
+        for name in ["rate", "recovered"] {
+            assert!(answer[name].value().is_none());
+            let causes = answer[name].violations();
+            assert_eq!(causes.len(), 1);
+            assert_eq!(causes[0].requirement, requirement);
+            if requirement == Requirement::Present {
+                assert_eq!(causes[0].path, "factor");
+            }
+        }
+    }
+}
+
+#[test]
 fn rule_chain_quadruple_is_exact_two_hundred() {
     let a = document::load_ok(
         r#"

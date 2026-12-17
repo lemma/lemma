@@ -72,7 +72,7 @@ theorem RKB.apply_inst (H : TS.Hyp w A L) {Φ : Frame} {f n : Nat} {args : List 
         exact List.mem_map.mpr ⟨_, hmem, rfl⟩
       have hpart : args[i].2 ∈ (Expr.apply f n args).parts := (List.of_mem_zip hmem2).1
       have ht := tiedW_of (π := ⟨Φ, args[i].2⟩)
-        (hocc.part_not_sizeOf H.setup hpart rfl hg) hd (OccR.part hocc hmem2 rfl hg) hFT
+        (hocc.part_not_sizeOf H.setup.structural hpart rfl hg) hd (OccR.part hocc hmem2 rfl hg) hFT
       exact GoodA.mk (GoodP.mk (π := ⟨Φ, args[i].2⟩) ⟨_, _, ht⟩ hF)
         (lt_of_le_of_lt (rankW_le ht) (hk _ hmem))
     | body ho => simp [Expr.bodyOp?] at ho
@@ -123,7 +123,7 @@ theorem RKB.stepR_sizeOf (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {m u : Nat}
     subst h1 h2
     obtain ⟨d0, Γ0, ns0, ops0, a0, hd0, hocc0, hFT0, hm0⟩ := ht0
     have hi := (TS.frameW_inv hFT0).2.1
-    have hne := Setup.size_not_sizeOf H.setup hD he
+    have hne := StructuralSetup.size_not_sizeOf H.setup.structural hD he
     obtain ⟨t, ht, r, hr, rfl, rfl, rfl⟩ := Definition.size_mem he
     have hrow : TiedW w A ⟨.mk i [] none, r.size⟩ (A.size i.definition t.measure r.name).rank
         (A.size i.definition t.measure r.name).layer :=

@@ -62,7 +62,7 @@ theorem chooses_exists {M : Memo} {Φ : Frame} {dd : Expr} {out : Expr → Outco
 
 /-! ## The step of the logic -/
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
+variable {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
   {M : Memo}
 
 theorem mem_places {Φ : Frame} {es : List Expr} {r : Place}
@@ -183,7 +183,7 @@ theorem stepG_logic {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
       · exact hry
   | _ => exact hf.elim
 
-theorem stepEx_logic (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_logic (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.logic e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have G := E.reads hπ h
@@ -266,7 +266,7 @@ theorem stepG_iter {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
       exact ⟨_, _, Step.sortNone hm (fun v h' => by cases h'), by simpa using hr⟩
   | _ => exact hf.elim
 
-theorem stepEx_iter (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_iter (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.iter e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have G := E.reads hπ h

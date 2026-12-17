@@ -27,9 +27,14 @@ abbrev CV (π : Place) : Prop := Cv (Cov c A L es) (Made c es) π
 /-- A covered outcome. -/
 abbrev OCE (o : Outcome) : Prop := OC (Cov c A L es) (Made c es) o
 
+/-- The cover only reads the expression shapes and the application table. -/
+structure CoverFacts : Prop where
+  shaped : Shaped c.prog A
+  agrees : c.evidence.Agrees c.prog A
+
 /-- A memo of earlier entries of an answer. -/
 structure Env (Mi : Memo) : Prop where
-  setup : Setup c A L
+  setup : CoverFacts c A
   nodup : (es.map (·.place)).Nodup
   entry : ∀ π o, Mi π = some o → ∃ e ∈ es, e.place = π ∧ e.outcome = o
   size : ∀ e ∈ es, ∀ m u, e.place.expr = .sizeOf m u → Cov c A L es e.place
@@ -52,7 +57,7 @@ theorem Env.sizeCov (E : Env c A L es Mi) {π : Place} {o : Outcome} (h : Mi π 
   exact E.size e he m u hp
 
 theorem Env.shaped (E : Env c A L es Mi) : Shaped c.prog A :=
-  E.setup.planned.haccepted.hshaped
+  E.setup.shaped
 
 /-! ## Covered places and their parts -/
 

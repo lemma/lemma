@@ -10,6 +10,8 @@ the dimension of the factors. -/
 
 namespace Lemma.Ir
 
+variable {mode : LengthMode}
+
 open Classical
 
 namespace FUnit
@@ -65,14 +67,14 @@ theorem unitOut_cases {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps :
     exact absurd hq (by simp)
 
 theorem violation_ty {P : Program} {A : Annotations} {Φ : Frame} {T : Ty} {n : Nat} {o : Outcome}
-    (h : ∃ S h', o = .violation S h') : OutcomeTy P A Φ T n o := by
+    (h : ∃ S h', o = .violation S h') : OutcomeTyFor mode P A Φ T n o := by
   obtain ⟨S, h', rfl⟩ := h
   trivial
 
 end FUnit
 
 open FUnit in
-theorem soundFam_unit : SoundFam Fam.unit := by
+theorem soundFam_unit : SoundFamFor mode Fam.unit := by
   intro c A L Mi Φ Γ ns d e a T rs o hF hl hocc hP hstep
   cases e with
   | unit fs =>
@@ -90,7 +92,7 @@ theorem soundFam_unit : SoundFam Fam.unit := by
           rcases unitOut_cases hvs with h1 | ⟨p, hp', hfit⟩
           · exact violation_ty h1
           · subst hp'
-            show ValTy _ _ _ _ _ _
+            show ValTyFor mode _ _ _ _ _ _
             rw [hdim] at hfit
             exact ValTy.scalar hfit
         · simp only [hv, ite_false, Bool.false_eq_true] at ho

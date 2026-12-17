@@ -63,12 +63,12 @@ theorem _root_.Lemma.Ir.OccR.not_sizeOf_of_ne {c : Ctx} {L : Limits} (hS : Setup
   | member => exact absurd rfl hne
   | size => exact absurd rfl hne
   | sizeOf => exact absurd rfl hne
-  | part ho hp hn hg => exact ho.part_not_sizeOf hS (List.of_mem_zip hp).1 hn hg
-  | operand ho hb => exact (ho.operand_not_sizeOf hS hb).1
-  | body ho hb => exact (ho.operand_not_sizeOf hS hb).2
+  | part ho hp hn hg => exact ho.part_not_sizeOf hS.structural (List.of_mem_zip hp).1 hn hg
+  | operand ho hb => exact (ho.operand_not_sizeOf hS.structural hb).1
+  | body ho hb => exact (ho.operand_not_sizeOf hS.structural hb).2
   | fallback ho hp =>
     have hf := (List.of_mem_zip hp).1
-    exact ho.fallback_not_sizeOf hS (by
+    exact ho.fallback_not_sizeOf hS.structural (by
       revert hf
       cases ‹Option Expr› <;> simp [eq_comm])
 

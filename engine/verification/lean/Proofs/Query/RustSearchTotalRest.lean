@@ -109,7 +109,7 @@ theorem worldGivenReads (H : Hyp w A L) {M : Memo} (htot : Total M) (hsize : Siz
     intro q j rs m'' u dd e' _ _ _ _ _
     obtain ⟨o, ho⟩ := htot ⟨j.sizeFrame, .sizeOf m'' u⟩
     exact ⟨o, ho, fun v hv => hsize _ _ _ _ (by rw [ho, hv])⟩
-  obtain ⟨rr, o, hrs⟩ := readsSup_exists' H.setup hW Pf (fun _ _ _ => trivial) SzD
+  obtain ⟨rr, o, hrs⟩ := readsSup_exists' H.setup.structural hW Pf (fun _ _ _ => trivial) SzD
     (fun _ _ _ _ _ _ _ _ _ _ => htot _) (fun _ _ _ _ _ _ _ _ _ _ _ _ _ => htot _) Φ Φ.instance l
     m'.ty hsz (sizeOf rv + 1) rv m'.ty (Nat.lt_succ_self _) (fun _ _ _ _ _ => ⟨trivial, trivial⟩)
   exact ⟨rr, o, hrs, fun _ _ => trivial⟩

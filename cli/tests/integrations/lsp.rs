@@ -104,7 +104,21 @@ data qty: number
 
 rule total: qty
 "#;
-    let path = write_lemma_file(dir.path(), "valid.lemma", source);
+    assert_clean_document(dir.path(), "valid.lemma", source);
+}
+
+#[test]
+fn lsp_zed_overtime_fixture_has_no_diagnostics() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    assert_clean_document(
+        dir.path(),
+        "overtime.lemma",
+        include_str!("fixtures_zed_overtime.lemma"),
+    );
+}
+
+fn assert_clean_document(directory: &Path, name: &str, source: &str) {
+    let path = write_lemma_file(directory, name, source);
     let uri = path_to_uri(&path);
 
     let mut session = LspSession::spawn_lemma_lsp();

@@ -1,4 +1,5 @@
 module
+public import Proofs.OccurrenceShape
 public import Proofs.Math.NumericView
 public import Proofs.TypeSound.Infra
 
@@ -7,6 +8,8 @@ public import Proofs.TypeSound.Infra
 @[expose] public section
 
 namespace Lemma.Ir
+
+variable {mode : LengthMode}
 
 open Classical
 
@@ -44,8 +47,8 @@ def KP : Outcome → KeyPart → Prop
   | .violation .., _ => True
 
 theorem valty_inst {P : Program} {A : Annotations} {Φ : Frame} {j : Instance} {E : Elem}
-    {n : Nat} {s : Finset Nat} (h : ValTy P A Φ (.inst j) (.elem E) n)
-    (hs : E.instDefs = some s) : InstTy P A j ∧ j.definition ∈ s := by
+    {n : Nat} {s : Finset Nat} (h : ValTyFor mode P A Φ (.inst j) (.elem E) n)
+    (hs : E.instDefs = some s) : InstTyFor mode P A j ∧ j.definition ∈ s := by
   cases E <;> simp [Elem.instDefs] at hs
   case inst S =>
     subst hs
@@ -58,22 +61,22 @@ theorem valty_inst {P : Program} {A : Annotations} {Φ : Frame} {j : Instance} {
     | scalar h => exact h.elim
     | row hi hd _ => exact ⟨hi, by simp [hd]⟩
 
-theorem keyMember_KP (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hS : Setup c A L) (hSd : SoundIn c A Mi) {j : Instance} (hj : InstTy c.prog A j)
+theorem keyMember_KP (I : InfraFor mode) {c : Ctx} {A : Annotations} {Mi : Memo}
+    (hS : WellTyped c.prog A) (hSd : SoundInFor mode c A Mi) {j : Instance} (hj : InstTyFor mode c.prog A j)
     {D : Definition} {m : MemberDecl} {l : Nat} {e : Elem} {kp : KeyPart}
     (hD : c.prog.definitions[j.definition]? = some D) (hm : D.member l = some m)
     (hty : m.ty = .elem e) (hkp : e.keyPart? = some kp) :
     ∀ o, Mi ⟨j.frame l, m.expr⟩ = some o → KP o kp := by
   intro o ho
   have hmem := List.mem_of_find?_eq_some hm
-  have hok := (hS.planned.haccepted.htyped.2.2 _ D hD).2.1 m hmem
+  have hok := (hS.2.2 _ D hD).2.1 m hmem
   have hF := (I.frameOfInstance _ _ j hj).1 l
   have := hSd _ o ho j.definition ⟨j.definition, []⟩ _ [] m.ty hF (Occ.member hD hmem)
     hok.2.2.2.1
   cases o with
   | violation _ _ => trivial
   | val v =>
-    have hv : ValTy c.prog A (j.frame l) v m.ty (A.member j.definition m.label).length := this
+    have hv : ValTyFor mode c.prog A (j.frame l) v m.ty (A.member j.definition m.label).length := this
     rw [hty] at hv
     cases e <;> simp [Elem.keyPart?, Elem.part?] at hkp <;> subst hkp <;>
       cases hv with
@@ -114,8 +117,8 @@ theorem labels_forall₂ {j : Instance} {D : Definition} (g : MemberDecl → Opt
             subst h1 h2
             exact List.Forall₂.cons (hX l m kp hm hk) (ih hr1 hr2)
 
-theorem labels_KP (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hS : Setup c A L) (hSd : SoundIn c A Mi) {j : Instance} (hj : InstTy c.prog A j)
+theorem labels_KP (I : InfraFor mode) {c : Ctx} {A : Annotations} {Mi : Memo}
+    (hS : WellTyped c.prog A) (hSd : SoundInFor mode c A Mi) {j : Instance} (hj : InstTyFor mode c.prog A j)
     {D : Definition} (hD : c.prog.definitions[j.definition]? = some D)
     (g : MemberDecl → Option KeyPart)
     (hg : ∀ m kp, g m = some kp → ∃ e, m.ty = .elem e ∧ e.keyPart? = some kp)
@@ -146,8 +149,8 @@ theorem keyPlaces_forall₂ {P : Program} {j : Instance} {D : Definition}
   | list e => rw [hty] at h; simp at h
   | keyed s ps => rw [hty] at h; simp at h
 
-theorem keyPlaces_KP (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hS : Setup c A L) (hSd : SoundIn c A Mi) {j : Instance} (hj : InstTy c.prog A j)
+theorem keyPlaces_KP (I : InfraFor mode) {c : Ctx} {A : Annotations} {Mi : Memo}
+    (hS : WellTyped c.prog A) (hSd : SoundInFor mode c A Mi) {j : Instance} (hj : InstTyFor mode c.prog A j)
     {D : Definition} (hD : c.prog.definitions[j.definition]? = some D) {ps : List KeyPart}
     {places : List Place} (hkp : D.keyParts = some ps) (hpl : keyPlaces c.prog j = some places) :
     List.Forall₂ (fun π kp => ∀ o, Mi π = some o → KP o kp) places ps :=
@@ -238,14 +241,14 @@ theorem keyLen_eq {P : Program} {s : Finset Nat} {ps : List KeyPart} (hk : KeyPa
   unfold Definition.keyParts at hkp
   simp [Program.keyLen, hD, (mapM_length hkp).symm]
 
-theorem keys_typed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
-    (hS : Setup c A L) (hSd : SoundIn c A Mi) {E : Elem} {s : Finset Nat} {ps : List KeyPart}
+theorem keys_typed (I : InfraFor mode) {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
+    (hS : WellTyped c.prog A) (hSd : SoundInFor mode c A Mi) {E : Elem} {s : Finset Nat} {ps : List KeyPart}
     (hs : E.instDefs = some s) (hk : KeyParts c.prog s ps) {ts : List Thunk}
     {rs : List Place} {os : List Outcome}
-    (hts : ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0) (h : Keys c Mi ts rs os) :
+    (hts : ∀ t ∈ ts, ThunkTyFor mode c.prog A Φ t (.elem E) 0) (h : Keys c Mi ts rs os) :
     ∀ vs, os.mapM Outcome.value? = some vs → ∃ rows : List (Instance × List Value),
         vs = flat rows ∧ rows.length ≤ ts.length ∧
-        ∀ r ∈ rows, InstTy c.prog A r.1 ∧ r.1.definition ∈ s ∧
+        ∀ r ∈ rows, InstTyFor mode c.prog A r.1 ∧ r.1.definition ∈ s ∧
           List.Forall₂ KeyPartOk r.2 ps ∧ c.prog.keyLen r.1.definition = some r.2.length := by
   induction h with
   | nil =>
@@ -255,7 +258,7 @@ theorem keys_typed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Me
     subst hm
     rfl
   | @cons t rest j pl rt rr oks os hf hp hkp hr ih =>
-    have hts' : ∀ t' ∈ rest, ThunkTy c.prog A Φ t' (.elem E) 0 :=
+    have hts' : ∀ t' ∈ rest, ThunkTyFor mode c.prog A Φ t' (.elem E) 0 :=
       fun t' ht' => hts t' (List.mem_cons_of_mem _ ht')
     have ih2 := ih hts'
     have hty := I.forcesTyped c A Mi Φ t (.elem E) 0 rt _ hSd hf (hts t (by simp))
@@ -383,17 +386,17 @@ theorem keyedOut_cases {c : Ctx} {Φ : Frame} {idx : Bool} {vs : List Value} {o 
 
 /-- The outcome that `unique` or `index` gives, from the typed elements and the outcomes of the
 keys that `Keys` reads. -/
-theorem keyed_core (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
-    (hS : Setup c A L) (hSd : SoundIn c A Mi) {E : Elem} {s : Finset Nat} {ps : List KeyPart}
+theorem keyed_core (I : InfraFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
+    (hS : mode.check c A L) (hSd : SoundInFor mode c A Mi) {E : Elem} {s : Finset Nat} {ps : List KeyPart}
     (hs : E.instDefs = some s) (hk : KeyParts c.prog s ps) {ts : List Thunk}
     {rs : List Place} {os : List Outcome}
-    (hts : ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0) (h : Keys c Mi ts rs os) {idx : Bool}
+    (hts : ∀ t ∈ ts, ThunkTyFor mode c.prog A Φ t (.elem E) 0) (h : Keys c Mi ts rs os) {idx : Bool}
     {o : Outcome} (ho : strict os (keyedOut c Φ idx) = some o) :
     (∃ S hS, o = .violation S hS) ∨
       (idx = false ∧ ∃ b, o = .val (.bool b)) ∨
       (idx = true ∧ ∃ rows, o = .val (.keyed rows) ∧ rows.length ≤ ts.length ∧ Distinct rows ∧
-        ∀ r ∈ rows, InstTy c.prog A r.1 ∧ r.1.definition ∈ s ∧ List.Forall₂ KeyPartOk r.2 ps) := by
-  have g2 := keys_typed I hS hSd hs hk hts h
+        ∀ r ∈ rows, InstTyFor mode c.prog A r.1 ∧ r.1.definition ∈ s ∧ List.Forall₂ KeyPartOk r.2 ps) := by
+  have g2 := keys_typed I (LengthMode.structure_of_check hS).typed hSd hs hk hts h
   rcases strict_cases ho with ⟨S, hS', rfl⟩ | ⟨vs, hm, hf⟩
   · exact Or.inl ⟨S, hS', rfl⟩
   · obtain ⟨rows, hrows, hcases⟩ := keyedOut_cases hf
@@ -412,14 +415,14 @@ theorem keyed_core (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Me
 /-- The list operand of `unique` or `index`: its elements are typed. -/
 theorem operand_list {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
     {Γ : Scope} {ns : List Nat} {d : Nat} {e l : Expr} {a al : Ann} {E : Elem}
-    (hL : LocalHyp c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a) (he : e.parts = [l])
+    (hL : LocalHypFor mode c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a) (he : e.parts = [l])
     (hap : a.parts = [al]) (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven)
     (hl : Typed c.prog Γ l (.list E)) {ts : List Thunk} {v : Value}
     (hm : Mi ⟨Φ, l⟩ = some (.val v)) (hva : v.asList? = some ts) :
-    ts.length ≤ al.length ∧ ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0 := by
+    mode.fits ts.length al.length ∧ ∀ t ∈ ts, ThunkTyFor mode c.prog A Φ t (.elem E) 0 := by
   have hp : (l, al) ∈ e.parts.zip a.parts := by rw [he, hap]; simp
   have := hL.sound _ _ hm d Γ al ns _ hL.frame (Occ.part hocc hp hn hg) hl
-  have hv : ValTy c.prog A Φ v (.list E) al.length := this
+  have hv : ValTyFor mode c.prog A Φ v (.list E) al.length := this
   obtain ⟨u, hu, hl, h⟩ := hv.asList
   rw [hva] at hu
   cases hu
@@ -440,16 +443,14 @@ def Fam.lookupOnly : Expr → Prop
 end FKeyed
 
 open FKeyed in
-theorem soundFam_unique (I : Infra) : SoundFam FKeyed.Fam.uniqueOnly := by
+theorem soundFam_unique (I : InfraFor mode) : SoundFamFor mode FKeyed.Fam.uniqueOnly := by
   intro c A L Mi Φ Γ ns d e a T rs o hF hL hOcc hTP hStep
   obtain ⟨l, rfl⟩ : ∃ l, e = .unique l := by
     cases e <;> first | exact ⟨_, rfl⟩ | exact absurd hF (by simp [FKeyed.Fam.uniqueOnly])
   have hS := hL.setup
   cases hTP with
   | unique hl hs hk =>
-  obtain ⟨F, b, hLong⟩ := I.occLong c A L d Γ ns _ a hS hOcc
-  cases hLong with
-  | node hlen _ _ =>
+  have hlen := hOcc.arity (LengthMode.structure_of_check hS).shaped
   obtain ⟨al, hap⟩ := List.length_eq_one_iff.mp (by simpa [Expr.parts] using hlen)
   cases hStep with
   | unique hlm hva h ho =>
@@ -464,18 +465,17 @@ theorem soundFam_unique (I : Infra) : SoundFam FKeyed.Fam.uniqueOnly := by
     | violation _ _ => trivial
 
 open FKeyed in
-theorem soundFam_index (I : Infra) : SoundFam FKeyed.Fam.indexOnly := by
+theorem soundFam_index (I : InfraFor mode) : SoundFamFor mode FKeyed.Fam.indexOnly := by
   intro c A L Mi Φ Γ ns d e a T rs o hF hL hOcc hTP hStep
   obtain ⟨l, rfl⟩ : ∃ l, e = .index l := by
     cases e <;> first | exact ⟨_, rfl⟩ | exact absurd hF (by simp [FKeyed.Fam.indexOnly])
   have hS := hL.setup
   cases hTP with
   | index hl hs hk hw =>
-  obtain ⟨F, b, hLong⟩ := I.occLong c A L d Γ ns _ a hS hOcc
-  cases hLong with
-  | node hlen hloc _ =>
+  have hlen := hOcc.arity (LengthMode.structure_of_check hS).shaped
   obtain ⟨al, hap⟩ := List.length_eq_one_iff.mp (by simpa [Expr.parts] using hlen)
-  have hlal : al.length ≤ a.length := hloc.2 al hap
+  have hlal : mode.fits al.length a.length := LengthMode.of_bound hS fun bounded =>
+    I.self_bound bounded hOcc al hap
   cases hStep with
   | index hlm hva h ho =>
     obtain ⟨hlt, hts⟩ := operand_list hL hOcc rfl hap rfl (by simp [Expr.IsGiven]) hl hlm hva
@@ -483,7 +483,7 @@ theorem soundFam_index (I : Infra) : SoundFam FKeyed.Fam.indexOnly := by
       ⟨h1, -⟩ | ⟨-, rows, rfl, hlen', hd, hall⟩
     · trivial
     · cases h1
-    · exact ValTy.keyed (by omega) hd
+    · exact ValTy.keyed (LengthMode.trans (LengthMode.of_le hlen') (LengthMode.trans hlt hlal)) hd
         (fun x hx y hy => keyOrdered_of (hall x hx).2.2 (hall y hy).2.2)
         (fun r hr => (hall r hr).1) (fun r hr => (hall r hr).2.1)
         (fun r hr => (hall r hr).2.2)
@@ -523,10 +523,10 @@ theorem exists_mem_zip {α β : Type} {xs : List α} {ys : List β} (h : ys.leng
 /-- The outcome of a part of an expression that holds no binder, at the place of the part. -/
 theorem part_ty {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
     {Γ : Scope} {ns : List Nat} {d : Nat} {e : Expr} {a : Ann} {ps : List Expr}
-    (H : LocalHyp c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a) (hps : e.parts = ps)
+    (H : LocalHypFor mode c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a) (hps : e.parts = ps)
     (hl : a.parts.length = ps.length) (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven) {x : Expr}
     (hx : x ∈ ps) {T : Ty} {o : Outcome} (hT : Typed c.prog Γ x T) (hm : Mi ⟨Φ, x⟩ = some o) :
-    ∃ n, OutcomeTy c.prog A Φ T n o := by
+    ∃ n, OutcomeTyFor mode c.prog A Φ T n o := by
   obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hx
   have hp : (ps[i], a.parts[i]'(by omega)) ∈ e.parts.zip a.parts := by
     subst hps
@@ -562,16 +562,14 @@ theorem lookupOut_cases {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
 end FKeyed
 
 open FKeyed in
-theorem soundFam_lookup (I : Infra) : SoundFam FKeyed.Fam.lookupOnly := by
+theorem soundFam_lookup : SoundFamFor mode FKeyed.Fam.lookupOnly := by
   intro c A L Mi Φ Γ ns d e a T rs o hF hL hOcc hTP hStep
   obtain ⟨t, ks, rfl⟩ : ∃ t ks, e = .lookup t ks := by
     cases e <;> first | exact ⟨_, _, rfl⟩ | exact absurd hF (by simp [FKeyed.Fam.lookupOnly])
   have hS := hL.setup
   cases hTP with
   | lookup ht hl hk hw =>
-  obtain ⟨F, b, hLong⟩ := I.occLong c A L d Γ ns _ a hS hOcc
-  cases hLong with
-  | node hlen _ _ =>
+  have hlen := hOcc.arity (LengthMode.structure_of_check hS).shaped
   have hlen' : a.parts.length = (t :: ks).length := by simpa [Expr.parts] using hlen
   have hpt := fun {x} (hx : x ∈ t :: ks) {T' : Ty} {o' : Outcome} (hT : Typed c.prog Γ x T')
     (hm : Mi ⟨Φ, x⟩ = some o') =>
@@ -585,7 +583,7 @@ theorem soundFam_lookup (I : Infra) : SoundFam FKeyed.Fam.lookupOnly := by
       cases hF2 with
       | cons h0 _ =>
         obtain ⟨n, hn⟩ := hpt (by simp) ht h0
-        have hv : ValTy c.prog A Φ (.keyed rows) (.keyed _ _) n := hn
+        have hv : ValTyFor mode c.prog A Φ (.keyed rows) (.keyed _ _) n := hn
         cases hv with
         | keyed _ _ _ hi hs _ =>
           rcases hcases with ⟨S, hS, rfl⟩ | ⟨r, key, hr, rfl⟩
@@ -593,12 +591,12 @@ theorem soundFam_lookup (I : Infra) : SoundFam FKeyed.Fam.lookupOnly := by
           · exact ValTy.inst (hi (r, key) hr) (hs (r, key) hr)
 
 /-- The local soundness of the keyed operations. -/
-theorem soundFam_keyed (I : Infra) : SoundFam Fam.keyed := by
+theorem soundFam_keyed (I : InfraFor mode) : SoundFamFor mode Fam.keyed := by
   intro c A L Mi Φ Γ ns d e a T rs o hF hL hOcc hTP hStep
   cases e with
   | unique l => exact soundFam_unique I c A L Mi Φ Γ ns d (.unique l) a T rs o trivial hL hOcc hTP hStep
   | index l => exact soundFam_index I c A L Mi Φ Γ ns d (.index l) a T rs o trivial hL hOcc hTP hStep
-  | lookup t ks => exact soundFam_lookup I c A L Mi Φ Γ ns d (.lookup t ks) a T rs o trivial hL hOcc hTP hStep
+  | lookup t ks => exact soundFam_lookup c A L Mi Φ Γ ns d (.lookup t ks) a T rs o trivial hL hOcc hTP hStep
   | _ => exact hF.elim
 
 end Lemma.Ir

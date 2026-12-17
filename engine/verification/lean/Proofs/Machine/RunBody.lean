@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.WorkStack
 public import Proofs.Machine.ReadElision
 public import Proofs.Machine.StepTop
 
@@ -43,30 +44,34 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
       rates.push * E.length + (rates.supplied - supSum c es0) + RunLayout.reserve c ≤ Usize.max)
     (keep : Bool) (kept0 : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place))
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
-    (kept : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)) (stack : eval.stacks.PlaceStack)
-    (hinv : RunInv ctx c L E heap0 es0 π0 keep kept0 (heap, memo, kept, stack) rates) :
-    eval.machine.run_on_stack_loop.body ctx.program ctx.annotations ctx.tables ctx.request
-      keep heap memo kept stack ⦃ r =>
+    (kept : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)) {S : Type} {ops : eval.stacks.WorkStack S}
+    (model : WorkModel ops) (raw : S) (active : model.live raw)
+    (hinv : RunInv ctx c L E heap0 es0 π0 keep kept0 (heap, memo, kept, model.view raw) rates) :
+    eval.machine.run_on_stack_loop.body ops ctx.program ctx.annotations ctx.tables ctx.request
+      keep heap memo kept raw ⦃ r =>
       match r with
-      | .done y => RunPostK ctx c L E heap0 es0 π0 keep kept0 (y.1, y.2.1, y.2.2.1) rates ∧
-          StackOk y.2.2.2 E.length ∧ y.2.2.2.top.val = 0
-      | .cont x' => RunInv ctx c L E heap0 es0 π0 keep kept0 x' rates ∧
-          RunMeasure E x' < RunMeasure E (heap, memo, kept, stack) ⦄ := by
+      | .done (result,h,m,k,s) => match result with
+        | .Err reason => model.stopped E.length reason
+        | .Ok _ => RunPostK ctx c L E heap0 es0 π0 keep kept0 (h,m,k) rates ∧ model.live s ∧
+          StackOk (model.view s) E.length ∧ (model.view s).top.val = 0
+      | .cont (h,m,k,s) => (model.live s ∧
+          RunInv ctx c L E heap0 es0 π0 keep kept0 (h,m,k,model.view s) rates) ∧
+          RunMeasure E (h,m,k,model.view s) < RunMeasure E (heap,memo,kept,model.view raw) ⦄ := by
   obtain ⟨es, ps, is, hext0, hgrow, henv, hA, hsi, hkept⟩ := hinv
   simp only at hext0 hgrow henv hsi hkept
   unfold eval.machine.run_on_stack_loop.body
   have hok := hsi.1
-  step with stack_is_empty stack as ⟨b, hb⟩
+  step with model.is_empty raw as ⟨b, hb⟩
   by_cases hbt : b = true
   · subst hbt
-    have hb' : stack.top.val = 0 := by simpa using hb.symm
+    have hb' : (model.view raw).top.val = 0 := by simpa using hb.symm
     have hps : ps = [] := by
       have hl := hsi.2.1.length_eq
       simp only [stackOf, hb', List.take_zero, List.reverse_nil, List.length_nil] at hl
       exact List.length_eq_zero_iff.mp hl.symm
     subst hps
     simp only [ite_true, spec_ok]
-    refine ⟨?_, hok, hb'⟩
+    refine ⟨?_, active, hok, hb'⟩
     refine ⟨es, hext0, by simp at hgrow ⊢; omega, henv, ⟨hA.ans, hA.ext, hA.sub, ?_⟩, hkept⟩
     rcases hA.root with ⟨hne, -⟩ | ⟨-, hent⟩
     · exact absurd rfl hne
@@ -79,9 +84,9 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
   · have hbf : b = false := by simpa using hbt
     subst hbf
     simp only [Bool.false_eq_true, ite_false]
-    have hne : stack.top.val ≠ 0 := by
+    have hne : (model.view raw).top.val ≠ 0 := by
       intro h0
-      have : (false = decide (stack.top.val = 0)) := hb
+      have : (false = decide ((model.view raw).top.val = 0)) := hb
       simp [h0] at this
     have hnil : ps ≠ [] := by
       intro h0
@@ -96,15 +101,16 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
       cases is with
       | nil => simp at hl
       | cons i0 is' => exact ⟨i0, is', rfl⟩
-    step with stack_pop stack E.length hok hne as ⟨p, stack1, hr1, hr2, hr3⟩
-    obtain ⟨hprep, hcur, hsi1⟩ := stackInv_pop (r := (p, stack1)) hsi hr1 hr2 hr3
+    step with model.pop raw E.length active hok hne as ⟨p, raw1, active1, hr1, hr2, hr3⟩
+    have hrTop : (model.view raw1).top.val + 1 = (model.view raw).top.val := hr2
+    obtain ⟨hprep, hcur, hsi1⟩ := stackInv_pop (r := (p, (model.view raw1))) hsi hr1 hr2 hr3
     have hn : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1.1
     have hw : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
     have hm : MemoRep c ctx.program.exprs.nodes.val heap memo es := henv.2.2.2.2.2.1
     have hnone : Memo.ofEntries es p' = none := hA.nostack p' List.mem_cons_self
     have hprep' : PlaceRep ctx.program.exprs.nodes.val heap p.place p' := hprep
     have hcur' : CursorFrom ctx c L p.place heap memo p.cursor := hcur
-    have hsi1' : StackInv ctx c L heap memo stack1 ps' E.length := hsi1
+    have hsi1' : StackInv ctx c L heap memo (model.view raw1) ps' E.length := hsi1
     have hSC : 16 + suppliedCost c p' + shapeCost p' ≤ rates.push := by
       obtain ⟨ep, hep, hpp⟩ := hA.onref.head
       rw [← hpp]
@@ -145,12 +151,12 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
     have hlt_es : es.length < E.length := Abs.length_lt hA
     have hmlen : memo.entries.val.length = es.length := List.Forall₂.length_eq hm.1
     have hm1 := memoRep_mono' hext1 hm
-    have hstacklen : stack.top.val = ps'.length + 1 := by
+    have hstacklen : (model.view raw).top.val = ps'.length + 1 := by
       have hl := hsi.2.1.length_eq
       simp only [stackOf, List.length_reverse, List.length_take, List.length_cons] at hl
       have := hok.1
       omega
-    have hbase : stack1.top.val = ps'.length := by omega
+    have hbase : (model.view raw1).top.val = ps'.length := by omega
     rcases hcase with ⟨rs, o, rs', o', hst, hdone, hsd, hgr1⟩ |
       ⟨q, k', πq, j, hst, hq, hj, hA', hqnone, hqne, hgr1⟩
     · obtain ⟨actual,execution,keeps⟩ := step_kept_outcome keep hst
@@ -167,7 +173,7 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
       step with Lemma.Bytes.push_slots_spec memo
         ({ place := p.place, outcome := o } : eval.outcome.Entry) hm.2.2 hnew
         (by rw [hmlen]; omega) as ⟨m', hv, hix, hsadd⟩
-      have hsi1h : StackInv ctx c L heap1 m' stack1 ps'
+      have hsi1h : StackInv ctx c L heap1 m' (model.view raw1) ps'
           E.length := stackInv_mono hsi1' hext1 (by rw [hv]; exact List.prefix_append _ _)
       have hentry : EntryRep ctx.program.exprs.nodes.val heap1
           ({ place := p.place, outcome := o } : eval.outcome.Entry) ⟨p', o', rs'⟩ :=
@@ -204,8 +210,8 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
         omega
       have henv2 := stepEnv_extend henv hext1 hwf1 hmemo hA2.ans hroom2 hcs1 hmd2
       have hmeas : (E.length - (memo.entries.val ++ [({ place := p.place, outcome := o } :
-            eval.outcome.Entry)]).length) * (E.length + 1) + (E.length - stack1.top.val) <
-          (E.length - memo.entries.val.length) * (E.length + 1) + (E.length - stack.top.val) := by
+            eval.outcome.Entry)]).length) * (E.length + 1) + (E.length - (model.view raw1).top.val) <
+          (E.length - memo.entries.val.length) * (E.length + 1) + (E.length - (model.view raw).top.val) := by
         simp only [List.length_append, List.length_singleton, hmlen]
         have hk : (E.length - es.length) * (E.length + 1) =
             (E.length - (es.length + 1)) * (E.length + 1) + (E.length + 1) := by
@@ -220,7 +226,7 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
           have := List.Forall₂.length_eq (hkept.1 rfl)
           omega
         step with alloc.vec.Vec.push_spec kept rs hkl as ⟨kept1, hk1⟩
-        refine ⟨⟨es ++ [⟨p', o', rs'⟩], ps', is', hext01, hgrow2, henv2, hA2, hsi1h,
+        refine ⟨active1, ⟨es ++ [⟨p', o', rs'⟩], ps', is', hext01, hgrow2, henv2, hA2, hsi1h,
           ⟨fun _ => ?_, fun h => by cases h⟩⟩, ?_⟩
         · show List.Forall₂ _ kept1.val _
           rw [hk1]
@@ -230,7 +236,7 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
           simpa only [hv] using hmeas
       | false =>
         simp only [Bool.false_eq_true, ite_false, spec_ok]
-        refine ⟨⟨es ++ [⟨p', o', rs'⟩], ps', is', hext01, hgrow2, henv2, hA2, hsi1h,
+        refine ⟨active1, ⟨es ++ [⟨p', o', rs'⟩], ps', is', hext01, hgrow2, henv2, hA2, hsi1h,
           ⟨fun h => (by cases h), fun _ => hkept.2 rfl⟩⟩, ?_⟩
         unfold RunMeasure
         simpa only [hv] using hmeas
@@ -240,7 +246,7 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
       subst ho1
       simp only [Option.isSome_none, Bool.false_eq_true,
         not_false_eq_true, massert_True, bind_ok]
-      have hsi1h : StackInv ctx c L heap1 memo stack1 ps' E.length :=
+      have hsi1h : StackInv ctx c L heap1 memo (model.view raw1) ps' E.length :=
         stackInv_mono hsi1' hext1 (List.prefix_refl _)
       have hsp := same_place_spec hn hwf1 (placeMono hext1 hprep') hq
       step with hsp as ⟨b3, hb3⟩
@@ -252,17 +258,33 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
       simp only [Bool.false_eq_true, not_false_eq_true, massert_True, bind_ok]
       have hhgt := hA'.height
       simp only [List.length_cons] at hhgt
-      step with stack_push stack1 E.length { p with cursor := k' } hsi1h.1 (by omega) hB as
-        ⟨stack2, hs2ok, hs2top, hs2⟩
-      step with stack_push stack2 E.length { place := q, cursor := 0#usize } hs2ok (by omega) hB as
-        ⟨stack3, hs3ok, hs3top, hs3⟩
+      refine spec_bind (model.schedule raw1 E.length { p with cursor := k' } active1 hsi1h.1 (by omega) hB) ?_
+      rintro ⟨result2,raw2⟩ scheduled2
+      cases result2
+      case Err reason =>
+        simpa [core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from] using scheduled2
+      dsimp only at scheduled2 ⊢
+      obtain ⟨active2,hs2ok,hs2top,hs2⟩ := scheduled2
+      simp [uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      refine spec_bind (model.schedule raw2 E.length { place := q, cursor := 0#usize } active2 hs2ok (by omega) hB) ?_
+      rintro ⟨result3,raw3⟩ scheduled3
+      cases result3
+      case Err reason =>
+        simpa [core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from] using scheduled3
+      dsimp only at scheduled3 ⊢
+      obtain ⟨active3,hs3ok,hs3top,hs3⟩ := scheduled3
+      simp [uncurry]
       have hgrow2 : heap1.cells.val.length ≤ heap0.cells.val.length +
           rates.entry * (es.length - es0.length) + (supSum c es - supSum c es0) +
             rates.push * (πq :: p' :: ps').length := by
         simp only [List.length_cons, Nat.mul_succ] at hgrow ⊢
         generalize es.length - es0.length = n at hgrow ⊢
         omega
-      refine ⟨⟨es, πq :: p' :: ps', j :: i0 :: is', hext01, hgrow2,
+      refine ⟨active3, ⟨es, πq :: p' :: ps', j :: i0 :: is', hext01, hgrow2,
         stepEnv_extend henv hext1 hwf1 hm1 hA.ans (updated (by have := room _ _ hlt_es.le hA'.height; omega)) hcs1
           henv.doubled, hA',
         stackInv_push2 (p := { p with cursor := k' }) (q := { place := q, cursor := 0#usize })
@@ -270,7 +292,7 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
           (CursorFrom.need hcur' henv.step hprep' hst (HeapSpec.heapExtends_refl _) (List.prefix_refl _))
           hq (CursorFrom.start _ _) hs2 hs3ok hs3, keptOk_mono hext1 hkept⟩, ?_⟩
       unfold RunMeasure
-      simp only [] 
+      simp only []
       omega
 
 end Lemma.Machine

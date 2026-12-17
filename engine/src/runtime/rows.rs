@@ -1,11 +1,13 @@
 //! A supplied list selects request rows for the entire request, independent of
 //! input order. Without a replacement each written row has its own application.
+use super::storage::Allocation;
 use super::{ExecutionPlan, Input, LoadError, RequestError, Response, Segment};
 use crate::verified::{
     eval::{
         context::Ctx,
         heap::Seg,
         request::{ReqVal, Request},
+        storage::append,
     },
     ir::program::{Node, Program},
 };
@@ -258,6 +260,7 @@ impl ExecutionPlan {
         {
             return Ok(given);
         }
+        input.expand_prefixes()?;
         // Expansion must never make an invalid reference in caller data valid.
         for (i, value) in input.values.iter().enumerate() {
             if matches!(value, ReqVal::Amount(_, fs) if fs.iter().any(|f| f.path >= input.paths.len()))
@@ -281,7 +284,9 @@ impl ExecutionPlan {
             let mut keys = self.delivery_keys(&key, &given);
             *path = keys.next().ok_or(RequestError::InvalidPath(i))?;
             let first = input.paths.len();
-            input.paths.extend(keys);
+            for key in keys {
+                append(&mut Allocation::Growing, &mut input.paths, key)?;
+            }
             if input.paths.len() > first {
                 more.insert(i, first..input.paths.len());
             }
@@ -289,9 +294,11 @@ impl ExecutionPlan {
         if !more.is_empty() {
             let entries = std::mem::take(&mut input.entries);
             for (p, v) in entries {
-                input.entries.push((p, v));
+                append(&mut Allocation::Growing, &mut input.entries, (p, v))?;
                 if let Some(extra) = more.get(&p) {
-                    input.entries.extend(extra.clone().map(|i| (i, v)));
+                    for i in extra.clone() {
+                        append(&mut Allocation::Growing, &mut input.entries, (i, v))?;
+                    }
                 }
             }
         }
@@ -299,7 +306,7 @@ impl ExecutionPlan {
             for i in 0..input.entries.len() {
                 let path = &input.paths[input.entries[i].0];
                 if let Some(marker) = self.supply_marker(path) {
-                    input.supply(marker, ReqVal::Bool(true));
+                    input.try_supply(marker, ReqVal::Bool(true))?;
                 }
             }
         }

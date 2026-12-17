@@ -197,57 +197,57 @@ mutual
 theorem must_mem (E : Env (c.accepting A L) A L) {π : Place} {k : Key} (h : Must c A L π k) :
     GoodP (c.accepting A L) A π → k ∈ mustSet (c.accepting A L) A π :=
   match h with
-  | @Must.given _ _ _ Φ l hb hp => fun hg => by
+  | @MustFor.given _ _ Φ l hb hp => fun hg => by
     rw [mustSet_eq E hg]
     left
     simp [formSet, hb, hp]
-  | @Must.bound _ _ _ Φ Φ' l fb e k hb h => fun hg => by
+  | @MustFor.bound _ _ Φ Φ' l fb e k hb h => fun hg => by
     rw [mustSet_eq E hg]
     left
     have ih := must_mem E h (mustNeeds_props E hg (.bound hb)).1
     simpa [formSet, hb] using ih
-  | @Must.name _ _ _ Φ l D m k hD hm h => fun hg => by
+  | @MustFor.name _ _ Φ l D m k hD hm h => fun hg => by
     rw [mustSet_eq E hg]
     left
     have ih := must_mem E h (mustNeeds_props E hg (.name hD hm)).1
     have hD' : (c.accepting A L).ctx.prog.definitions[Φ.instance.definition]? = some D := hD
     simpa [formSet, hD', hm] using ih
-  | @Must.binder _ _ _ Φ Φ' i e k ht hj h => fun hg => by
+  | @MustFor.binder _ _ Φ Φ' i e k ht hj h => fun hg => by
     rw [mustSet_eq E hg]
     left
     have ih := must_mem E h (mustNeeds_props E hg (.binder ht hj)).1
     simpa [formSet, ht, hj] using ih
-  | @Must.strict _ _ _ Φ e p k hp h => fun hg => by
+  | @MustFor.strict _ _ Φ e p k hp h => fun hg => by
     rw [mustSet_eq E hg]
     right
     exact ⟨p, hp, must_mem E h (mustNeeds_props E hg (.strict hp)).1⟩
-  | @Must.and _ _ _ Φ es k hne h => fun hg => by
+  | @MustFor.and _ _ Φ es k hne h => fun hg => by
     rw [mustSet_eq E hg]
     left
     simp only [formSet, hne, ite_false]
     exact fun p hp => must_mem E (h p hp) (mustNeeds_props E hg (.and hp)).1
-  | @Must.or _ _ _ Φ es k hne h => fun hg => by
+  | @MustFor.or _ _ Φ es k hne h => fun hg => by
     rw [mustSet_eq E hg]
     left
     simp only [formSet, hne, ite_false]
     exact fun p hp => must_mem E (h p hp) (mustNeeds_props E hg (.or hp)).1
-  | @Must.choose _ _ _ Φ d bs ty k h => fun hg => by
+  | @MustFor.choose _ _ Φ d bs ty k h => fun hg => by
     rw [mustSet_eq E hg]
     left
     simp only [formSet]
     exact mustChoose_mem E h (fun b hb => ⟨(choose_needs E hg
       (Or.inr ⟨b, List.mem_reverse.1 hb, Or.inl rfl⟩)).1, (choose_needs E hg
       (Or.inr ⟨b, List.mem_reverse.1 hb, Or.inr rfl⟩)).1⟩) (choose_needs E hg (Or.inl rfl)).1
-  | @Must.operand _ _ _ Φ e l ds ty k h => fun hg => by
+  | @MustFor.operand _ _ Φ e l ds ty k h => fun hg => by
     rw [mustSet_eq E hg]
     left
     exact Or.inl (must_mem E h (mustNeeds_props E hg .operand).1)
-  | @Must.member _ _ _ Φ e l ds ty k h => fun hg => by
+  | @MustFor.member _ _ Φ e l ds ty k h => fun hg => by
     rw [mustSet_eq E hg]
     left
     refine Or.inr fun j hj D m hD hm => ?_
     exact must_mem E (h j hj D m hD hm) (mustNeeds_props E hg (.member hj hD hm)).1
-  | @Must.violate _ _ _ Φ g es ty k => fun hg => by
+  | @MustFor.violate _ _ Φ g es ty k => fun hg => by
     rw [mustSet_eq E hg]
     left
     simp [formSet]
@@ -261,9 +261,9 @@ theorem mustChoose_mem (E : Env (c.accepting A L) A L) {Φ : Frame} {bs : List (
       k ∈ chooseSet (mustSet (c.accepting A L) A) Φ bs d :=
   match h with
   | .default h => fun _ hd => must_mem E h hd
-  | @MustChoose.cond _ _ _ Φ cond body d rest k h => fun hb _ =>
+  | @MustChooseFor.cond _ _ Φ cond body d rest k h => fun hb _ =>
     Or.inl (must_mem E h (hb (cond, body) (by simp)).1)
-  | @MustChoose.ways _ _ _ Φ cond body d rest k hb hr => fun hbs hd =>
+  | @MustChooseFor.ways _ _ Φ cond body d rest k hb hr => fun hbs hd =>
     Or.inr ⟨must_mem E hb (hbs (cond, body) (by simp)).2,
       mustChoose_mem E hr (fun b hb' => hbs b (by simp [hb'])) hd⟩
 termination_by structural h

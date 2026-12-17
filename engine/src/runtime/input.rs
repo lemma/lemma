@@ -1,8 +1,10 @@
+use super::storage::Allocation;
 use crate::runtime::representation::{exponent, named, number};
 use crate::verified::eval::{
     cells::{path_of_prefix, path_push},
     heap::{Draft, Heap, Seg},
     request::{ReqVal, Request},
+    storage,
 };
 
 /// Indices identify positions in this input's tables. Amount factors refer to
@@ -10,7 +12,10 @@ use crate::verified::eval::{
 /// path to a value. The runtime translates paths to request-local heap IDs.
 #[derive(Default)]
 pub struct Input {
+    /// Each path holds the segments following its prefix, or the full path.
     pub paths: Vec<Vec<Seg>>,
+    /// A prefix refers to an earlier path. Omitted entries start at the root.
+    pub prefixes: Vec<Option<usize>>,
     pub values: Vec<ReqVal>,
     pub entries: Vec<(usize, usize)>,
 }
@@ -19,13 +24,63 @@ pub struct Input {
 pub enum RequestError {
     Selection,
     TooLarge,
+    IndexOverflow,
+    LayoutOverflow,
+    AllocationRefused,
     InvalidPath(usize),
     InvalidValue(usize),
     DuplicateKey(usize),
     Intake,
 }
 
+#[derive(Clone, Copy, Default)]
+struct ResolvedPath {
+    id: usize,
+    length: usize,
+}
+
 impl Input {
+    /// Append a suffix to a shared path and return the new path index.
+    pub fn extend_path(&mut self, parent: usize, suffix: Vec<Seg>) -> usize {
+        let index = self.paths.len();
+        if self.prefixes.len() < index {
+            self.prefixes.resize(index, None);
+        }
+        self.prefixes.insert(index, Some(parent));
+        self.paths.push(suffix);
+        index
+    }
+
+    /// Bind an input value to a path already in this request.
+    pub fn supply_at(&mut self, path: usize, value: ReqVal) {
+        self.entries.push((path, self.values.len()));
+        self.values.push(value);
+    }
+
+    pub(super) fn expand_prefixes(&mut self) -> Result<(), RequestError> {
+        if self.prefixes.len() > self.paths.len() {
+            return Err(RequestError::InvalidPath(self.paths.len()));
+        }
+        for (i, parent) in self.prefixes.drain(..).enumerate() {
+            if let Some(parent) = parent {
+                if parent >= i {
+                    return Err(RequestError::InvalidPath(i));
+                }
+                let (prior, next) = self.paths.split_at_mut(i);
+                let count = prior[parent]
+                    .len()
+                    .checked_add(next[0].len())
+                    .ok_or(RequestError::IndexOverflow)?;
+                let mut path = Vec::new();
+                storage::reserve(&mut Allocation::Exact, &mut path, count)?;
+                path.extend_from_slice(&prior[parent]);
+                path.append(&mut next[0]);
+                next[0] = path;
+            }
+        }
+        Ok(())
+    }
+
     /// Bind a caller path such as `staff.2.salary` to a request-local value.
     /// Admission checks duplicates, row bounds and supply permissions at evaluation.
     pub fn set(
@@ -37,8 +92,7 @@ impl Input {
         let path = super::segments(name)
             .and_then(|parts| plan.key(&parts))
             .ok_or(RequestError::InvalidPath(self.paths.len()))?;
-        self.supply(path, value);
-        Ok(())
+        self.try_supply(path, value)
     }
 
     /// Supply a date in UTC microseconds since 0001-01-01. The generated date
@@ -78,9 +132,21 @@ impl Input {
     }
 
     pub fn supply(&mut self, path: Vec<Seg>, value: ReqVal) {
-        self.entries.push((self.paths.len(), self.values.len()));
+        let index = self.paths.len();
         self.paths.push(path);
-        self.values.push(value);
+        self.supply_at(index, value);
+    }
+
+    pub(super) fn try_supply(&mut self, path: Vec<Seg>, value: ReqVal) -> Result<(), RequestError> {
+        let host = &mut Allocation::Growing;
+        let path_index = self.paths.len();
+        let value_index = self.values.len();
+        let entry_index = self.entries.len();
+        storage::reserve_index(host, &mut self.paths, path_index)?;
+        storage::reserve_index(host, &mut self.values, value_index)?;
+        storage::reserve_index(host, &mut self.entries, entry_index)?;
+        self.supply(path, value);
+        Ok(())
     }
 
     pub(super) fn finish(self) -> Result<(Heap, Request, u64), RequestError> {
@@ -94,16 +160,20 @@ impl Input {
         // Keep short-lived path IDs and expansion costs on the stack for small
         // requests. Larger requests use the same checks with exact-size slices.
         if self.paths.len() <= 32 && self.values.len() <= 32 {
-            return self.finish_with(&mut [0; 32], &mut [0; 32], cells);
+            return self.finish_with(&mut [ResolvedPath::default(); 32], &mut [0; 32], cells);
         }
-        let mut paths = vec![0; self.paths.len()];
-        let mut costs = vec![0; self.values.len()];
+        let mut paths = Vec::new();
+        storage::reserve(&mut Allocation::Exact, &mut paths, self.paths.len())?;
+        paths.resize(self.paths.len(), ResolvedPath::default());
+        let mut costs = Vec::new();
+        storage::reserve(&mut Allocation::Exact, &mut costs, self.values.len())?;
+        costs.resize(self.values.len(), 0);
         self.finish_with(&mut paths, &mut costs, cells)
     }
 
     fn finish_with(
         self,
-        paths: &mut [usize],
+        paths: &mut [ResolvedPath],
         costs: &mut [u64],
         cells: u64,
     ) -> Result<(Heap, Request, u64), RequestError> {
@@ -113,8 +183,19 @@ impl Input {
         if heap.cells.len() > path_limit {
             return Err(RequestError::TooLarge);
         }
+        if self.prefixes.len() > self.paths.len() {
+            return Err(RequestError::InvalidPath(self.paths.len()));
+        }
         for (i, key) in self.paths.iter().enumerate() {
-            if !named(key.len())
+            let base = match self.prefixes.get(i).copied().flatten() {
+                Some(parent) => *paths[..i].get(parent).ok_or(RequestError::InvalidPath(i))?,
+                None => ResolvedPath::default(),
+            };
+            let length = base
+                .length
+                .checked_add(key.len())
+                .ok_or(RequestError::TooLarge)?;
+            if !named(length)
                 || key.iter().any(|s| match s {
                     Seg::Application(n) | Seg::Label(n) | Seg::Position(n) => !named(*n),
                 })
@@ -122,9 +203,13 @@ impl Input {
                 return Err(RequestError::InvalidPath(i));
             }
             // A prefix can hit an existing cell even with no free slots.
-            let prefix = key.len().min(path_limit - heap.cells.len());
-            let mut path = path_of_prefix(&mut heap, key, prefix);
-            for &segment in &key[prefix..] {
+            let (mut path, remaining) = if base.id == 0 {
+                let prefix = key.len().min(path_limit - heap.cells.len());
+                (path_of_prefix(&mut heap, key, prefix), &key[prefix..])
+            } else {
+                (base.id, key.as_slice())
+            };
+            for &segment in remaining {
                 path = if heap.cells.len() == path_limit {
                     heap.find(Draft::PathPush(path, segment))
                         .ok_or(RequestError::TooLarge)?
@@ -132,15 +217,19 @@ impl Input {
                     path_push(&mut heap, path, segment)
                 };
             }
-            paths[i] = path;
+            paths[i] = ResolvedPath { id: path, length };
         }
         let mut request = Request::new();
         request.values = self.values;
-        request.entries.reserve_exact(self.entries.len());
+        storage::reserve(
+            &mut Allocation::Exact,
+            &mut request.entries,
+            self.entries.len(),
+        )?;
         let costs = &mut costs[..request.values.len()];
         for (i, value) in request.values.iter_mut().enumerate() {
-            let cost = value_cost(value, &costs[..i], &self.paths, paths)
-                .ok_or(RequestError::InvalidValue(i))?;
+            let cost =
+                value_cost(value, &costs[..i], paths).ok_or(RequestError::InvalidValue(i))?;
             if cost > cells.min(1 << 29) {
                 return Err(RequestError::TooLarge);
             }
@@ -148,7 +237,7 @@ impl Input {
         }
         let mut total = 0u64;
         for (path, value) in self.entries {
-            let &key = paths.get(path).ok_or(RequestError::InvalidPath(path))?;
+            let key = paths.get(path).ok_or(RequestError::InvalidPath(path))?.id;
             if request.first_entry(key).is_some() {
                 return Err(RequestError::DuplicateKey(path));
             }
@@ -156,14 +245,14 @@ impl Input {
             if total > cells {
                 return Err(RequestError::TooLarge);
             }
-            request.supply(key, value);
+            request.try_supply(&mut Allocation::Growing, key, value)?;
         }
         Ok((heap, request, total))
     }
 }
 
 /// ReqVal.cost counts occurrences, including repeated references to the same item.
-fn value_cost(value: &mut ReqVal, costs: &[u64], paths: &[Vec<Seg>], ids: &[usize]) -> Option<u64> {
+fn value_cost(value: &mut ReqVal, costs: &[u64], paths: &[ResolvedPath]) -> Option<u64> {
     match value {
         ReqVal::Bool(_) => Some(4),
         ReqVal::Num(q) => number(q).then_some(4),
@@ -179,8 +268,9 @@ fn value_cost(value: &mut ReqVal, costs: &[u64], paths: &[Vec<Seg>], ids: &[usiz
                 if !named(f.measure) || !named(f.unit) || !exponent(f.exponent) {
                     return None;
                 }
-                cost = cost.saturating_add(8 * (paths.get(f.path)?.len() as u64 + 3));
-                f.path = ids[f.path];
+                let path = paths.get(f.path)?;
+                cost = cost.saturating_add(8 * (path.length as u64 + 3));
+                f.path = path.id;
             }
             Some(cost)
         }
@@ -199,6 +289,61 @@ fn value_cost(value: &mut ReqVal, costs: &[u64], paths: &[Vec<Seg>], ids: &[usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ten_thousand_component_rows_store_each_path_step_once() {
+        let mut input = Input::default();
+        input.paths.push(Vec::new());
+        let mut path = 0;
+        for _ in 0..10_000 {
+            let list = input.extend_path(path, vec![Seg::Label(3)]);
+            input.supply_at(list, ReqVal::Rows(1));
+            path = input.extend_path(list, vec![Seg::Position(1)]);
+        }
+        let cost = input.extend_path(path, vec![Seg::Label(7)]);
+        input.supply_at(
+            cost,
+            ReqVal::Amount(
+                crate::verified::math::rationals::from_i64(1),
+                vec![crate::verified::eval::request::ReqFactor {
+                    path,
+                    measure: 0,
+                    unit: 1,
+                    exponent: 1,
+                }],
+            ),
+        );
+        assert_eq!(input.paths.iter().map(Vec::len).sum::<usize>(), 20_001);
+        let (heap, request, cost) = input.finish().unwrap();
+        assert_eq!(heap.cells.len(), 20_002);
+        assert_eq!(request.entries.len(), 10_001);
+        assert_eq!(cost, 240_000 + 16 + 8 * (20_000 + 3));
+        let ReqVal::Amount(_, factors) = &request.values[10_000] else {
+            panic!("expected a unit price")
+        };
+        assert_eq!(factors[0].path, 20_000);
+        assert_eq!(request.first_entry(20_001), Some(10_000));
+    }
+
+    #[test]
+    fn shared_and_flat_keys_are_duplicates() {
+        let mut input = Input::default();
+        input.paths.push(vec![Seg::Label(3), Seg::Position(1)]);
+        let cost = input.extend_path(0, vec![Seg::Label(7)]);
+        input.supply_at(cost, ReqVal::Bool(true));
+        input.supply(
+            vec![Seg::Label(3), Seg::Position(1), Seg::Label(7)],
+            ReqVal::Bool(false),
+        );
+        assert!(matches!(input.finish(), Err(RequestError::DuplicateKey(2))));
+    }
+
+    #[test]
+    fn recursive_path_references_are_rejected() {
+        let mut input = Input::default();
+        input.extend_path(0, vec![Seg::Label(1)]);
+        assert!(matches!(input.finish(), Err(RequestError::InvalidPath(0))));
+    }
 
     #[test]
     fn full_path_table_allows_shared_prefixes_and_rejects_new_cells() {
@@ -225,6 +370,7 @@ mod tests {
             paths: vec![vec![Seg::Label(1)], vec![Seg::Label(2)]],
             values: vec![ReqVal::Bool(true), ReqVal::List(vec![0, 0])],
             entries: vec![(0, 1), (1, 1)],
+            ..Input::default()
         };
         // Each list costs 16 + 2 * (2 + 4), even with shared value IDs.
         assert!(request().finish_with_budget(56).is_ok());

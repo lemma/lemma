@@ -1,4 +1,5 @@
 module
+public import Proofs.StructuralSetup
 public import Proofs.RankFamF1
 
 /-! The places of the root instance are framed and ranked (`Ranked`). -/
@@ -18,7 +19,7 @@ theorem Site.root_eq {P : Program} {ev : Evidence} {k : Key} {d : Nat} (h : Site
   | row _ _ _ _ _ _ => simp at hk
 
 /-- The root instance is as a request makes it. -/
-theorem root_instReq {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
+theorem root_instReq {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) :
     InstReq c c.rootInstance := by
   refine ⟨fun q l₀ k h => ?_, fun l' hk => ?_⟩
   · simp [Ctx.rootInstance, Instance.path] at h
@@ -26,7 +27,7 @@ theorem root_instReq {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
     intro D m hD hm
     have hpath : c.rootInstance.path = [] := rfl
     rw [hpath] at hk
-    obtain ⟨p, l, d, D0, m0, hkey, hsite, hD0, hm0, hg, -⟩ := hS.intake.1 _ hk
+    obtain ⟨p, l, d, D0, m0, hkey, hsite, hD0, hm0, hg, -⟩ := hS.intake.legal _ hk
     have hp : p = [] ∧ l = l' := by
       have hlen := congrArg List.length hkey
       simp only [List.nil_append, List.length_append, List.length_singleton] at hlen
@@ -49,19 +50,19 @@ theorem root_instReq {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
     obtain ⟨l2, fb, hexp⟩ : ∃ l2 fb, m0.expr = .given l2 fb := by
       revert hg
       cases hx : m0.expr <;> simp [Expr.IsGiven]
-    have hok := ((hS.planned.haccepted.htyped.2.2 c.prog.root D0 hD).2.1 m0 hmem)
+    have hok := ((hS.typed.2.2 c.prog.root D0 hD).2.1 m0 hmem)
     have hl2 : l2 = m0.label := hok.2.2.2.2.2.1 l2 fb hexp
     exact ⟨fb, by rw [hexp, hl2, hlab]⟩
 
 /-- The places of the root instance are framed and ranked. -/
-theorem rootsRank : RootsRank := by
-  intro c A L π hS hπ
+theorem StructuralSetup.root_rank {c : Ctx} {A : Annotations} (hS : StructuralSetup c A)
+    {π : Place} (hπ : c.RootPlace π) : FramedR c A π := by
   obtain ⟨D, m, hD, hm, rfl⟩ := hπ
-  have hi : InstTy c.prog A c.rootInstance := InstTy.mk (by simp) (by simp)
+  have hi : InstTyFor .structural c.prog A c.rootInstance := InstTy.mk (by simp) (by simp)
   have hD' : c.prog.definitions[c.rootInstance.definition]? = some D := hD
   obtain ⟨ht1, ht2⟩ := memberPlace_tied hi hD' hm
-  have hF : FramedG c A ⟨c.rootInstance.frame m.label, m.expr⟩ :=
-    FramedG.of_typed (framed_root infra hS ⟨D, m, hD, hm, rfl⟩)
+  have hF : FramedGFor .structural c A ⟨c.rootInstance.frame m.label, m.expr⟩ :=
+    FramedG.of_typed (framed_root (infraFor .structural) hS.typed ⟨D, m, hD, hm, rfl⟩)
   refine ⟨hF, ht1, ht2, ?_⟩
   have hcl : ∀ Ψ, (fun Ψ : Frame => Ψ = c.rootInstance.sizeFrame) Ψ → FrameClosed c A
       (fun Ψ : Frame => Ψ = c.rootInstance.sizeFrame) Ψ := by
@@ -84,7 +85,10 @@ theorem rootsRank : RootsRank := by
       obtain ⟨hΓ, hns⟩ := OccR.of_noBinders hocc rfl
       subst hΓ hns
       subst hd
-      exact (infra.frameOfInstance c.prog A _ hi).2
+      exact ((infraFor .structural).frameOfInstance c.prog A _ hi).2
   exact frameRk_of_sizeFrame hcl rfl _
+
+theorem rootsRank : RootsRank :=
+  fun _ _ _ _ hS hr => hS.structural.root_rank hr
 
 end Lemma.Ir

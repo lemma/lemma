@@ -1,4 +1,5 @@
 module
+public import Proofs.OccurrenceShape
 public import Proofs.Steps.StepKeyedCount
 public import Proofs.Steps.StepLookupDistinct
 public import Proofs.Steps.KeyedRaiseAllR
@@ -129,9 +130,7 @@ theorem keyedRangeLast_proof : KeyedRangeLast := by
   rw [hpe] at hfr
   rcases hfr with ⟨d, Γ, a, ns, hF, hOcc, T', hT⟩ | ⟨m, u, j, heq, -⟩
   · obtain ⟨El, s, ps, hl, hs, hkp⟩ := typed_keyed_operand hT index le rfl
-    obtain ⟨F, b, hLong⟩ := infra.occLong c c.ann L d Γ ns _ a hS hOcc
-    cases hLong with
-    | node hlen _ _ =>
+    have hlen := hOcc.arity hS.planned.haccepted.hshaped
     have hlen' : 0 < a.parts.length := by
       cases index <;> simp [keyedExpr, Expr.parts] at hlen <;> omega
     have hpart : (le, a.parts[0]) ∈ (keyedExpr index le).parts.zip a.parts := by
@@ -145,11 +144,11 @@ theorem keyedRangeLast_proof : KeyedRangeLast := by
       rwa [List.take_length] at this
     have hty := hsnd ⟨Φ, le⟩ _ hm d Γ _ ns _ hF hOcc' hl
     have hv : ValTy c.prog c.ann Φ v (.list El) _ := hty
-    obtain ⟨u, hu, -, hth⟩ := hv.asList
+    obtain ⟨u, hu, -, hth⟩ := ValTyFor.asList hv
     rw [hts] at hu
     cases hu
     have hk : Keys c (Memo.ofEntries es) ts rs os := (listScan_done_iff c _ ts rs os).mp hscan
-    obtain ⟨rows, hflat, -, hall⟩ := FKeyed.keys_typed infra hS hsnd hs hkp hth hk xs hxs
+    obtain ⟨rows, hflat, -, hall⟩ := FKeyed.keys_typed infra hS.planned.haccepted.htyped hsnd hs hkp hth hk xs hxs
     have hp' : c.prog.parseRows xs.length xs = some rows := by
       subst hflat
       exact FKeyed.parseRows_flat c.prog rows _ (FKeyed.length_flat rows)

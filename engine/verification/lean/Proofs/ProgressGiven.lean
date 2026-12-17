@@ -37,9 +37,9 @@ theorem WalkRules.of_rules {c : Ctx} {M : Memo}
 
 section Restricted
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
+variable {c : Ctx} {A : Annotations} {M : Memo}
 
-theorem instanceAt_exists_aux' (hS : Setup c A L)
+theorem instanceAt_exists_aux' (hS : StructuralSetup c A)
     (hRules : WalkRules c M)
     (Pf : Key → Prop) (hpc : ∀ p r, Pf (p ++ r) → Pf p)
     (hApp : ∀ p i rs n l f args, Pf (p ++ [.application n]) → InstanceAt c M p i rs →
@@ -92,7 +92,7 @@ theorem instanceAt_exists_aux' (hS : Setup c A L)
     obtain ⟨n, hn, hjn⟩ := hmade p l j [] (by simp)
     have hDi : c.prog.definitions[i.definition]? = some D := by rw [hid]; exact hD
     have harg0 : i.argument l = none := by
-      have hkey := hS.intake.1 (p ++ [.label l]) (by rw [hn]; simp)
+      have hkey := hS.intake.legal (p ++ [.label l]) (by rw [hn]; simp)
       obtain ⟨p', l', d'', D', m', hk, hsite', -, -, -, -, hseal⟩ := hkey
       obtain ⟨rfl, hl'⟩ := List.append_inj' hk (by simp)
       simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl'
@@ -101,10 +101,10 @@ theorem instanceAt_exists_aux' (hS : Setup c A L)
       | none => rfl
       | some t => exact (hseal (hsealed l t ha)).elim
     obtain ⟨o, ho⟩ := hRow p i rs l j D m hpf hi hDi hm (Or.inl ⟨n, by rw [hn]⟩) harg0
-    have hmok := ((hS.planned.haccepted.htyped.2.2 d' D hD).2.1 m (List.mem_of_find?_eq_some hm))
+    have hmok := ((hS.typed.2.2 d' D hD).2.1 m (List.mem_of_find?_eq_some hm))
     have hlab : ∀ l' fb, m.expr = .given l' fb → l' = m.label := hmok.2.2.2.2.2.1
     have hml : m.label = l := by simpa using List.find?_some hm
-    have hkey := hS.intake.1 (p ++ [.label l]) (by rw [hn]; simp)
+    have hkey := hS.intake.legal (p ++ [.label l]) (by rw [hn]; simp)
     obtain ⟨p', l', d'', D', m', hk, hsite', -, -, -, -, hseal⟩ := hkey
     obtain ⟨rfl, hl'⟩ := List.append_inj' hk (by simp)
     simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl'
@@ -167,7 +167,7 @@ theorem instanceAt_exists_aux' (hS : Setup c A L)
       · intro l2 t ht2
         simp [Instance.argument, Instance.arguments] at ht2
 
-theorem pathRead_exists' (hS : Setup c A L)
+theorem pathRead_exists' (hS : StructuralSetup c A)
     (hRules : WalkRules c M)
     (Pf : Key → Prop) (hpc : ∀ p r, Pf (p ++ r) → Pf p)
     (hApp : ∀ p i rs n l f args, Pf (p ++ [.application n]) → InstanceAt c M p i rs →
@@ -203,7 +203,7 @@ theorem pathRead_exists' (hS : Setup c A L)
     | givenSupplied hb hD2 hm2 hr h => rw [show (i.frame l).instance.path = i.path from rfl, hreq] at hr; cases hr
     | givenPresent hb hr => exact ⟨_, _, PathRead.missing hi hmq' hDi hmem hg hnoarg hnone hq' (by rw [hg]; exact ho)⟩
 
-theorem pathsReadW_exists'' (hS : Setup c A L)
+theorem pathsReadW_exists'' (hS : StructuralSetup c A)
     (hRules : WalkRules c M)
     (Pf : Key → Prop) (hpc : ∀ p r, Pf (p ++ r) → Pf p)
     (hApp : ∀ p i rs n l f args, Pf (p ++ [.application n]) → InstanceAt c M p i rs →
@@ -237,8 +237,8 @@ def SizesDefinedOn (c : Ctx) (M : Memo) (d l : Nat) (SzD : Key → Nat → Nat �
     ∃ o, M ⟨j.sizeFrame, .sizeOf m u⟩ = some o ∧
       ∀ v, o = .val v → ∃ x, scaleFactor v = some x
 
-theorem readsSup_amount_exists' {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
-    (hS : Setup c A L)
+theorem readsSup_amount_exists' {c : Ctx} {A : Annotations} {M : Memo}
+    (hS : StructuralSetup c A)
     (hRules : WalkRules c M)
     (Pf : Key → Prop) (hpc : ∀ p r, Pf (p ++ r) → Pf p) (SzD : Key → Nat → Nat → Prop)
     (hApp : ∀ p i rs n l f args, Pf (p ++ [.application n]) → InstanceAt c M p i rs →
@@ -317,8 +317,8 @@ theorem readsSup_amount_exists' {c : Ctx} {A : Annotations} {L : Limits} {M : Me
     obtain ⟨o, ho⟩ := hex
     exact ⟨_, o, ReadsSup.amount hs' hj hG ho⟩
 
-theorem readsSup_exists' {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
-    (hS : Setup c A L)
+theorem readsSup_exists' {c : Ctx} {A : Annotations} {M : Memo}
+    (hS : StructuralSetup c A)
     (hRules : WalkRules c M)
     (Pf : Key → Prop) (hpc : ∀ p r, Pf (p ++ r) → Pf p) (SzD : Key → Nat → Nat → Prop)
     (hApp : ∀ p i rs n l f args, Pf (p ++ [.application n]) → InstanceAt c M p i rs →
@@ -490,7 +490,7 @@ end Defined
 
 section Framing
 
-variable {c : Ctx} {A : Annotations} {L : Limits}
+variable {c : Ctx} {A : Annotations}
 
 theorem lower_of_some {Lower : Place → Place → Prop} {π r : Place} {M : Memo}
     (h1 : ∀ π', ¬ Lower π' π → M π' = none) {o : Outcome} (h : M r = some o) : Lower r π := by
@@ -498,37 +498,37 @@ theorem lower_of_some {Lower : Place → Place → Prop} {π r : Place} {M : Mem
   rw [h1 r hn] at h
   cases h
 
-theorem app_place_framed (hSet : Setup c A L) {i : Instance} (hiT : InstTy c.prog A i)
+theorem app_place_framed (hSet : StructuralSetup c A) {i : Instance} (hiT : InstTyFor .structural c.prog A i)
     {n : Nat} {l' : Option Nat} {f : Nat} {args : List (Nat × Expr)}
     (he : c.evidence.application i.definition n = some (l', .apply f n args)) :
-    FramedG c A ⟨i.frameOf l', .apply f n args⟩ := by
+    FramedGFor .structural c A ⟨i.frameOf l', .apply f n args⟩ := by
   obtain ⟨D, hD', rr, hrr, rfl, o, ho, hflag, hoe, -⟩ :=
     (hSet.agrees.2.2 _ _ _ _).1 he
   have hoccs : o ∈ D.occs A i.definition 0 := by
     unfold Definition.occs Definition.roots
     exact List.mem_flatMap.mpr ⟨rr.2, List.mem_map.mpr ⟨rr, hrr, rfl⟩, ho⟩
-  have hocc := infra.occOfOccs c A L i.definition D o hSet hD' hoccs hflag
+  have hocc := hSet.shaped.occOfOccs hD' hoccs hflag
   rw [hoe] at hocc
-  obtain ⟨T, hTy⟩ := infra.occTyped c A L i.definition _ [] _ _ hSet hocc
+  obtain ⟨T, hTy⟩ := hSet.typed.occ hocc
     (by simp [Expr.IsSizeOf])
-  have hfr : FrameTy c.prog A (i.frameOf rr.1) ⟨i.definition, []⟩ [] := by
+  have hfr : FrameTyFor .structural c.prog A (i.frameOf rr.1) ⟨i.definition, []⟩ [] := by
     cases rr.1 with
-    | none => exact (infra.frameOfInstance c.prog A i hiT).2
-    | some l => exact (infra.frameOfInstance c.prog A i hiT).1 l
+    | none => exact ((infraFor .structural).frameOfInstance c.prog A i hiT).2
+    | some l => exact ((infraFor .structural).frameOfInstance c.prog A i hiT).1 l
   exact FramedG.of_typed ⟨_, _, _, _, hfr, hocc, _, hTy⟩
 
-theorem row_place_framed (hSet : Setup c A L) {i : Instance} (hiT : InstTy c.prog A i)
+theorem row_place_framed (hSet : StructuralSetup c A) {i : Instance} (hiT : InstTyFor .structural c.prog A i)
     {D : Definition} {l : Nat} {m : MemberDecl} (hD : c.prog.definitions[i.definition]? = some D)
-    (hmm : D.member l = some m) : FramedG c A ⟨i.frame l, m.expr⟩ := by
+    (hmm : D.member l = some m) : FramedGFor .structural c A ⟨i.frame l, m.expr⟩ := by
   obtain ⟨hmem, -⟩ := member_mem_label hmm
   have hocc := Occ.member (P := c.prog) (A := A) hD hmem
-  exact FramedG.of_typed ⟨_, _, _, _, (infra.frameOfInstance c.prog A i hiT).1 _, hocc, _,
-    ((hSet.planned.haccepted.htyped.2.2 _ D hD).2.1 m hmem).2.2.2.1⟩
+  exact FramedG.of_typed ⟨_, _, _, _, ((infraFor .structural).frameOfInstance c.prog A i hiT).1 _, hocc, _,
+    ((hSet.typed.2.2 _ D hD).2.1 m hmem).2.2.2.1⟩
 
 theorem argument_ty {Φ : Frame} {d l : Nat} {t : Thunk} {D : Definition} {m : MemberDecl}
-    (hF : FrameTy c.prog A Φ ⟨d, []⟩ []) (hD : c.prog.definitions[d]? = some D)
+    (hF : FrameTyFor .structural c.prog A Φ ⟨d, []⟩ []) (hD : c.prog.definitions[d]? = some D)
     (hmem : D.member l = some m) (hb : Φ.instance.argument l = some t) :
-    ThunkTy c.prog A (Φ.instance.frame l) t m.ty (A.member Φ.instance.definition l).length := by
+    ThunkTyFor .structural c.prog A (Φ.instance.frame l) t m.ty (A.member Φ.instance.definition l).length := by
   obtain ⟨hw, hi, hdef, hlen0, hn0, hb0⟩ := hF
   obtain ⟨d', p, args, hΦ⟩ : ∃ d' p args, Φ.instance = .mk d' p args := by
     cases h : Φ.instance with
@@ -590,9 +590,9 @@ theorem stepG_given {c : Ctx} {M : Memo} {Rd : Place → Prop} {Φ : Frame} {l :
       exact ⟨rr, o, Step.givenSupplied harg hD hmem hr hrs, hR⟩
 
 /-- **What the step of a framed `given` reads**, from `PEnvB` and the walk of the memo. -/
-theorem PEnvB.givenReads {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop}
+theorem PEnvB.givenReads {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop}
     {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place} {M : Memo}
-    (E : PEnvB c A L Lower Fr Inv π M) (hW : WalkRules c M) {Φ : Frame} {l : Nat}
+    (E : PEnvB c A Lower Fr Inv π M) (hW : WalkRules c M) {Φ : Frame} {l : Nat}
     {fb : Option Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty}
     (hπ : π = ⟨Φ, .given l fb⟩) (h : At c A Φ (.given l fb) d Γ ns a T) :
     GivenReads c M (fun r => Lower r π ∧ Fr r) Φ l fb := by
@@ -600,9 +600,9 @@ theorem PEnvB.givenReads {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place
   have hAt := h
   obtain ⟨hF, hocc, ht⟩ := h
   obtain ⟨hΓ, hns, ha, D, m, hD, hm, hmexpr, hml⟩ :=
-    infra.occGivenRoot c A L d Γ ns l fb a E.setup hocc
+    E.setup.typed.given_root hocc
   subst hΓ hns
-  have hnd := (E.setup.planned.haccepted.htyped.2.2 d D hD).1.1
+  have hnd := (E.setup.typed.2.2 d D hD).1.1
   have hmem : D.member l = some m := FGiven.member_eq hnd hm hml
   have hdef : Φ.instance.definition = d := by
     cases hF with
@@ -614,7 +614,7 @@ theorem PEnvB.givenReads {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place
   refine ⟨⟨D, m, hDi, hmem⟩, ?_, ?_, ?_⟩
   · intro e' Φ' harg
     have hth := argument_ty hF hD hmem harg
-    have hfr : FramedG c A ⟨Φ', e'⟩ := by
+    have hfr : FramedGFor .structural c A ⟨Φ', e'⟩ := by
       cases hth with
       | pending hf' ho ht' _ _ => exact FramedG.of_typed ⟨_, _, _, _, hf', ho, _, ht'⟩
     have hl : Lower ⟨Φ', e'⟩ ⟨Φ, .given l fb⟩ ∧ Fr ⟨Φ', e'⟩ :=
@@ -624,14 +624,11 @@ theorem PEnvB.givenReads {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place
   · intro e1 hfb1 harg hr
     subst hfb1
     obtain ⟨pa, hpa⟩ : ∃ pa, a.parts = [pa] := by
-      obtain ⟨F, bb, hLong⟩ := infra.occLong c A L d ⟨d, []⟩ [] (.given l (some e1)) a
-        E.setup hocc
       have hlenfb : (some e1).toList.length = a.parts.length := by
-        cases hLong with
-        | node hlen hloc h => simpa [Expr.parts] using hlen.symm
+        simpa [Expr.parts] using (hocc.arity E.setup.shaped).symm
       match hpl : a.parts, hlenfb with
       | [pa], _ => exact ⟨pa, rfl⟩
-    have hfr : FramedG c A ⟨Φ, e1⟩ :=
+    have hfr : FramedGFor .structural c A ⟨Φ, e1⟩ :=
       FramedG.of_typed ⟨d, ⟨d, []⟩, pa, [], hF, Occ.fallback hocc (by simp [hpa]), _,
         hfb e1 rfl⟩
     have hl : Lower ⟨Φ, e1⟩ ⟨Φ, .given l (some e1)⟩ ∧ Fr ⟨Φ, e1⟩ :=
@@ -643,7 +640,7 @@ theorem PEnvB.givenReads {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place
     cases hD'
     rw [hmem] at hm'
     cases hm'
-    have hsnd : SoundIn c A M := OkO.sound fun π' o ho => (E.memo.2 π' o ho).2
+    have hsnd : SoundInFor .structural c A M := OkO.sound fun π' o ho => (E.memo.2 π' o ho).2
     let Pf : Key → Prop := fun q => ∃ q0, rv.NamesKey q0 ∧ q <+: q0
     let SzD : Key → Nat → Nat → Prop := fun q m u => rv.NamesUnit q m u
     have hpc : ∀ p r, Pf (p ++ r) → Pf p := fun p r ⟨q0, hq0, hpre⟩ =>
@@ -652,7 +649,7 @@ theorem PEnvB.givenReads {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place
         c.evidence.application i.definition n = some (l', .apply f n args) →
         ∃ o, M ⟨i.frameOf l', .apply f n args⟩ = some o := by
       intro p i rs n l' f args ⟨q0, hq0, hpre⟩ hi happ
-      have hiT := infra.instanceAtTyped c A L M p i rs E.setup hsnd hi
+      have hiT := E.setup.instanceAt (infraFor .structural).frameOfInstance (infraFor .structural).forcesTyped hsnd hi
       have hl := E.spec.suppliedApp Φ l fb rv d ⟨d, []⟩ [] a T M E.inv E.minv q0 p i rs n l' f args
         hAt E.memo harg hr hq0 hpre hi hiT happ
       obtain ⟨o, ho, -⟩ := E.get (app_place_framed E.setup hiT happ) hl.2 hl.1
@@ -663,15 +660,15 @@ theorem PEnvB.givenReads {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place
         i.argument l' = none →
         ∃ o, M ⟨i.frame l', m'.expr⟩ = some o := by
       intro p i rs l' j D' m' ⟨q0, hq0, hpre⟩ hi hD' hm' hcond hargn
-      have hiT := infra.instanceAtTyped c A L M p i rs E.setup hsnd hi
+      have hiT := E.setup.instanceAt (infraFor .structural).frameOfInstance (infraFor .structural).forcesTyped hsnd hi
       have hl := E.spec.suppliedRow Φ l fb rv d ⟨d, []⟩ [] a T M E.inv E.minv q0 p i rs l' j D' m'
         hAt E.memo harg hr hq0 hpre hi hiT hD' hm' hcond hargn
       obtain ⟨o, ho, -⟩ := E.get (row_place_framed E.setup hiT hD' hm') hl.2 hl.1
       exact ⟨o, ho⟩
     have hsz : SizesDefinedOn c M Φ.instance.definition l SzD := by
       intro q j rs m' u dd e' hnu hi hsite hsize hrank
-      have hiT := infra.instanceAtTyped c A L M q j rs E.setup hsnd hi
-      have hdj := instanceAt_definition infra E.setup hsnd hi dd hsite
+      have hiT := E.setup.instanceAt (infraFor .structural).frameOfInstance (infraFor .structural).forcesTyped hsnd hi
+      have hdj := instanceAt_definition (infraFor .structural) E.setup hsnd hi dd hsite
       have hl := E.spec.suppliedSize Φ l fb rv d ⟨d, []⟩ [] a T M E.inv E.minv q j rs m' u dd e'
         hAt E.memo harg hr hnu hi hiT hsite hsize hrank hdj
       obtain ⟨D'', hD'', hszz⟩ := Option.bind_eq_some_iff.mp hsize
@@ -688,8 +685,8 @@ theorem PEnvB.givenReads {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place
     obtain ⟨o', ho'⟩ := readsSup_defd hrs r hr'
     exact ⟨lower_of_some E.memo.1 ho', E.memoFr _ _ ho'⟩
 
-theorem stepEx_given {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop}
-    {π : Place} {M : Memo} (E : PEnvB c A L Lower Fr Inv π M) (hW : WalkRules c M) {Φ : Frame} {e : Expr}
+theorem stepEx_given {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop}
+    {π : Place} {M : Memo} (E : PEnvB c A Lower Fr Inv π M) (hW : WalkRules c M) {Φ : Frame} {e : Expr}
     {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩)
     (h : At c A Φ e d Γ ns a T) (hf : Fam.given e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   obtain ⟨l, fb, rfl⟩ : ∃ l fb, e = .given l fb := by

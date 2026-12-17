@@ -48,18 +48,18 @@ theorem tied_sizeOf {c : Ctx} {A : Annotations} {j : Instance} {D : Definition} 
 end RankA
 
 /-- A value of the unit form is of an element type. -/
-theorem unit_val_ofElem {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} {Φ : Frame}
-    {e : Expr} {rs : List Place} {o : Outcome} (hS : Setup c A L) (hG : FramedG c A ⟨Φ, e⟩)
+theorem unit_val_ofElem {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame}
+    {e : Expr} {rs : List Place} {o : Outcome} (hS : StructuralSetup c A) (hG : FramedGFor .structural c A ⟨Φ, e⟩)
     (hM : MemoR c A M) (hF : Fam.unit e) (hstep : Step c M ⟨Φ, e⟩ rs o) :
     ∀ v, o = .val v → ∃ E, v.OfElem E := by
   rcases hG with ⟨d, Γ, a, ns, hFr, hocc, T, ht⟩ | ⟨m, u, j, hp, -⟩
   · have hmo : ∀ π o, M π = some o → OkO c A π o := fun π o h => (hM π o h).2.1
     obtain ⟨T', -, hP⟩ := Typed.principal ht
-    have hout := families.unit c A L M Φ Γ ns d e a T' rs o hF
+    have hout := (familiesFor .structural).unit c A ⟨0,0⟩ M Φ Γ ns d e a T' rs o hF
       ⟨hS, hFr, OkO.sound hmo, OkO.lit hmo⟩ hocc hP hstep
     intro v hv
     subst hv
-    have hv' : ValTy c.prog A Φ v T' a.length := hout
+    have hv' : ValTyFor .structural c.prog A Φ v T' a.length := hout
     cases e <;> simp only [Fam.unit] at hF
     cases hP with
     | unit hne hf hss hi ht hone hd hw =>
@@ -70,7 +70,7 @@ theorem unit_val_ofElem {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} {Φ 
     exact hF.elim
 
 theorem rankFam_unit : RankFam Fam.unit := by
-  intro c A L M Φ e rs o hS hF hπ hM hlow hstep
+  intro c A M Φ e rs o hS hF hπ hM hlow hstep
   have hn : e.bodyOp? = none := by cases e <;> simp_all [Fam.unit, Expr.bodyOp?]
   have hg : ¬ e.IsGiven := by cases e <;> simp_all [Fam.unit, Expr.IsGiven]
   have hns : ∀ m u, e ≠ .sizeOf m u := by

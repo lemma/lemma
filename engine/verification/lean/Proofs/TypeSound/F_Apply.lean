@@ -1,4 +1,6 @@
 module
+public import Proofs.TypeSound.P_TypedWF
+public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Infra
 public import Proofs.TypeSound.P_OccB
 public import Proofs.Order
@@ -9,11 +11,13 @@ public import Proofs.Order
 
 namespace Lemma.Ir
 
+variable {mode : LengthMode}
+
 open Classical
 
 /-- The definition applied has a smaller number (`Program.dnum`) than the one the application occurs
 in (Scoped): no definition applies itself. -/
-theorem apply_lt {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d : Nat}
+theorem apply_lt {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {d : Nat}
     {Γ : Scope} {ns : List Nat} {f n : Nat} {args : List (Nat × Expr)} {a : Ann}
     (ho : Occ c.prog A d Γ ns (.apply f n args) a) : c.prog.dnum A f < c.prog.dnum A d := by
   obtain ⟨D, hD, r, hr, ⟨F, b, hm⟩, -⟩ := occ_reach ho (by simp [Expr.IsSizeOf])
@@ -28,7 +32,7 @@ theorem apply_lt {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d 
     refine List.mem_filterMap.mpr ⟨(Expr.apply f n args, F, b, a), ?_, rfl⟩
     unfold Definition.occs
     exact List.mem_flatMap.mpr ⟨r, hr, hm⟩
-  exact c.prog.dnum_lt_of_mem hS.planned.haccepted.hscope happ
+  exact c.prog.dnum_lt_of_mem hS.scope happ
 
 theorem exists_mem_zip {α β : Type} {xs : List α} {ys : List β} (h : ys.length = xs.length)
     {x : α} (hx : x ∈ xs) : ∃ y, (x, y) ∈ xs.zip ys := by
@@ -55,27 +59,23 @@ theorem memberTy_decomp {P : Program} {f l : Nat} {T : Ty} (h : P.memberTy f l =
       exact ⟨D, m, rfl, hm, h⟩
 
 /-- An application is applied to a member that is not an `elem` row. -/
-theorem member_not_row {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {f : Nat}
+theorem member_not_row {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {f : Nat}
     {D : Definition} {m : MemberDecl} (hD : c.prog.definitions[f]? = some D)
     (hmem : m ∈ D.members) :
     (∀ r, m.ty ≠ .elem (.row r)) ∧ (∀ r, m.ty = .list (.row r) → r = f) := by
-  have hok := (hS.definitionOk hD).2.1 m hmem
+  have hok := (hS.typed.2.2 _ D hD).2.1 m hmem
   exact ⟨hok.2.1, fun r hr => (hok.2.2.1.1 r hr).1⟩
 
 /-- The local soundness of an application: the instance it makes is well typed. -/
-theorem soundFam_apply (I : Infra) : SoundFam Fam.apply := by
+theorem soundFam_apply (I : InfraFor mode) : SoundFamFor mode Fam.apply := by
   intro c A L Mi Φ Γ ns d e a T rs o hFam hL hOcc hTP hStep
   obtain ⟨f, n, args, rfl⟩ : ∃ f n args, e = .apply f n args := by
     cases e <;> first | exact ⟨_, _, _, rfl⟩ | exact absurd hFam (by simp [Fam.apply])
-  have hS := hL.setup
+  have hS := LengthMode.structure_of_check hL.setup
   cases hTP with
   | apply ha hb hw =>
   cases hStep
-  obtain ⟨F, b, hLong⟩ := I.occLong c A L d Γ ns _ a hS hOcc
-  cases hLong with
-  | node hl hloc _ =>
-  have hself : ∀ p ∈ args.zip a.parts, p.2.length ≤ (A.member f p.1.1).length := hloc.2
-  have hlen : a.parts.length = args.length := by simpa [Expr.parts] using hl
+  have hlen : a.parts.length = args.length := by simpa [Expr.parts] using hOcc.arity hS.shaped
   have hbw : ∀ T' ∈ Γ.binders, T'.WF c.prog Γ.definition := by
     cases hL.frame with
     | mk hw' _ _ _ _ _ => exact hw'
@@ -111,8 +111,9 @@ theorem soundFam_apply (I : Infra) : SoundFam Fam.apply := by
       · exact hnr.1 D' h
       · exact hlist D' h hwf
     have hty := hb _ hmem m.ty hT
-    refine ThunkTy.pending hL.frame hocc hty (fun _ => hself _ hpa) ⟨Ty.Sub.refl _, ?_⟩
+    refine ThunkTy.pending hL.frame hocc hty (fun _ =>
+      LengthMode.of_bound hL.setup fun bounded => I.self_bound bounded hOcc _ hpa) ⟨Ty.Sub.refl _, ?_⟩
     intro hr
-    exact (hrow hr (I.typedWF c A L Γ e m.ty hS hbw hty)).elim
+    exact (hrow hr (hS.typed.expression_wf hbw hty)).elim
 
 end Lemma.Ir

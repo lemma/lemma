@@ -6,7 +6,7 @@ members = [
     "engine/packages/npm",
     "engine/packages/elixir/native/lemma_hex",
     "engine/verification/extraction",
-    "engine/verification/wasm",
+    "engine/tests/wasm",
     "xtask",
 ]
 exclude = ["cli/packages"]

@@ -336,6 +336,8 @@ pub use crate::compiler::parsing::arena::{ExprId, ExprTable, ExprTree};
 /// start of the chain through `operand`.
 #[derive(Debug, Clone)]
 pub struct ChainStep<Op> {
+    /// Preserve the source spelling of `-x` when lowered to `0 - x`.
+    pub unary_minus: bool,
     pub op: Op,
     pub operand: ExprId,
     pub source_location: Source,
@@ -1664,6 +1666,11 @@ impl<'a> SyntaxNode<'a> for ExprRef<'a, ExpressionKind> {
                     .collect(),
             },
             ExpressionKind::Arithmetic { first, steps } => {
+                if let [step] = steps.as_slice() {
+                    if step.unary_minus {
+                        return SyntaxView::Negated(self.child(step.operand));
+                    }
+                }
                 let level = match steps.first() {
                     Some(step) => &step.op,
                     None => panic!("BUG: arithmetic chain without steps"),

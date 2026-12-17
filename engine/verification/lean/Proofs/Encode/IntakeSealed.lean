@@ -12,16 +12,16 @@ namespace Lemma.Link.Encode
 open Lemma.Ir
 
 theorem sealed_loop_spec (label : Usize) (args : alloc.vec.Vec ir.program.Argument) :
-    eval.context.Ctx.sealed_loop label args false 0#usize ⦃ r =>
+    eval.context.Ctx.application_binds_loop label args false 0#usize ⦃ r =>
       r = true ↔ ∃ a ∈ args.val, a.label.val = label.val ⦄ := by
-  unfold eval.context.Ctx.sealed_loop
+  unfold eval.context.Ctx.application_binds_loop
   apply loop.spec_decr_nat
     (measure := fun (q : Bool × Usize) => args.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ args.val.length ∧
       (q.1 = true ↔ ∃ a ∈ args.val.take q.2.val, a.label.val = label.val))
   · rintro ⟨fd, j⟩ ⟨hj, hfd⟩
     simp only at hj hfd ⊢
-    unfold eval.context.Ctx.sealed_loop.body
+    unfold eval.context.Ctx.application_binds_loop.body
     cases fd with
     | true =>
       simp only [↓reduceIte, spec_ok]
@@ -135,7 +135,7 @@ theorem sealed_agree {nodes : List ir.program.Node} (self : eval.context.Ctx)
         obtain ⟨d, hsite, _⟩ := hsealed hsl
         exact (hn0 rfl d ((hsites kp d).mp hsite)).elim
       | some d =>
-        simp only []
+        simp only [eval.context.Ctx.application_binds]
         refine spec_bind (application_agree self d n2 hca.prog hca.tables hca.shaped
           hca.wf) ?_
         intro o1 ⟨hn1, hs1⟩

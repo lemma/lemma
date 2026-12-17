@@ -158,12 +158,12 @@ theorem occR_sizeOf {c : Ctx} (hS : Setup c A L) {d : Nat} {Γ : Scope} {ns : Li
     simp only [Expr.sizeOf.injEq] at hx
     obtain ⟨rfl, rfl⟩ := hx
     exact ⟨rfl, rfl, _, _, _, hD, ht, hr, rfl, rfl⟩
-  | part ho hp hn hg => exact absurd hx.symm (ho.part_not_sizeOf hS (List.of_mem_zip hp).1 hn hg m u)
-  | operand ho hb => exact absurd hx.symm ((ho.operand_not_sizeOf hS hb).1 m u)
-  | body ho hb => exact absurd hx.symm ((ho.operand_not_sizeOf hS hb).2 m u)
+  | part ho hp hn hg => exact absurd hx.symm (ho.part_not_sizeOf hS.structural (List.of_mem_zip hp).1 hn hg m u)
+  | operand ho hb => exact absurd hx.symm ((ho.operand_not_sizeOf hS.structural hb).1 m u)
+  | body ho hb => exact absurd hx.symm ((ho.operand_not_sizeOf hS.structural hb).2 m u)
   | fallback ho hp =>
     have hf := (List.of_mem_zip hp).1
-    exact absurd hx.symm (ho.fallback_not_sizeOf hS (by
+    exact absurd hx.symm (ho.fallback_not_sizeOf hS.structural (by
       revert hf
       cases ‹Option Expr› <;> simp [eq_comm]) m u)
 

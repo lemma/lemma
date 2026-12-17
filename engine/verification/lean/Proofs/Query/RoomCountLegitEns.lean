@@ -216,7 +216,7 @@ theorem fallback_good (E : Env w A L) {Φ : Frame} {l : Nat} {f : Expr}
       obtain ⟨pa, hpa⟩ := List.length_eq_one_iff.mp hl
       exact ⟨pa, hpa⟩
     have hmem : (f, pa) ∈ (some f).toList.zip a.parts := by simp [hpa]
-    exact GoodP.mk ⟨_, _, tiedW_of (hocc.fallback_not_sizeOf E.hyp.setup rfl) hd
+    exact GoodP.mk ⟨_, _, tiedW_of (hocc.fallback_not_sizeOf E.hyp.setup.structural rfl) hd
       (OccR.fallback hocc hmem) hF⟩ hg.inv.2
 
 /-- **A place an element rule of a good place in a frame that satisfies `C` recalls is good and in

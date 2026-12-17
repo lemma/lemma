@@ -195,6 +195,30 @@ noncomputable def supEntry (P : Program) (A : Annotations) (N d : Nat) (m : Memb
   (m.label, cl (if (Hnf.amountDim m.ty).isSome then unitPlaces P A N d m.label + pathPlaces P A N
     else 0))
 
+theorem site_graph_room {rp : ir.program.Program} {ra : ir.annotations.Annotations}
+    {P : Program} {A : Annotations} (hin : BudgetInputs rp ra P A) (t : eval.context.Tables)
+    (hcnt : t.application_of.entries.val.length ≤ TableSpec.prefixCount rp rp.definitions.val.length) :
+    t.application_of.entries.val.length + memBefore P P.definitions.length + 1 < Usize.max := by
+  have space := hin.2.2.2.2.2.2
+  have hm := Encode.sum_forall₂_length (f := fun D : ir.program.Definition => D.members.val.length)
+    (g := fun D : Definition => D.members.length) (fun _ _ h => h.1.length_eq) hin.1.1
+  unfold memBefore
+  rw [List.take_length, ← hm]
+  rcases space.sites with h | h
+  · have := room_usize_max h
+    have := prefixCount_le_roots
+      (Encode.searchOk_of_room hin.1 hin.2.1.1 hin.2.2.2.2.1.2.2.1 A space.search)
+      rp.definitions.val.length
+    rw [List.take_length] at this
+    have := roots_le_spotNodes hin.1 A
+    have hlen := hin.2.2.2.2.2.1.2.1
+    have hmem := memBefore_le_spotNodes P A
+    unfold memBefore at hmem
+    rw [List.take_length, ← hm] at hmem
+    unfold nameLimit at hlen
+    omega
+  · omega
+
 /-- `member_reads`: the label of the member and its entry. -/
 theorem member_reads_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (P : Program) (A : Annotations) (N : Nat) (hin : BudgetInputs rp ra P A)
@@ -210,25 +234,7 @@ theorem member_reads_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
   have V : VectorEnv (RoomSpan.spanCtx rp ra t req) P A Walkable := by
     refine ⟨hin.1, hin.2.2.2.2.1, hin.2.2.1, hin.2.2.2.1, hT,
       appAgree_of (RoomSpan.spanCtx rp ra t req) hin.1 hin.2.1.1 hT, ?_⟩
-    show t.application_of.entries.val.length + memBefore P P.definitions.length + 1 < Usize.max
-    have hm := Encode.sum_forall₂_length (f := fun D : ir.program.Definition => D.members.val.length)
-      (g := fun D : Definition => D.members.length) (fun _ _ h => h.1.length_eq) hin.1.1
-    unfold memBefore
-    rw [List.take_length, ← hm]
-    rcases space.sites with h | h
-    · have := room_usize_max h
-      have := prefixCount_le_roots
-        (Encode.searchOk_of_room hin.1 hin.2.1.1 hin.2.2.2.2.1.2.2.1 A space.search)
-        rp.definitions.val.length
-      rw [List.take_length] at this
-      have := roots_le_spotNodes hin.1 A
-      have hlen := hin.2.2.2.2.2.1.2.1
-      have hmem := memBefore_le_spotNodes P A
-      unfold memBefore at hmem
-      rw [List.take_length, ← hm] at hmem
-      unfold nameLimit at hlen
-      omega
-    · omega
+    exact site_graph_room hin t hcnt
   have hprog := hin.1
   obtain ⟨rd, hrd, hdr⟩ := forall₂_getElem?' hprog.1 hD
   obtain ⟨rm, hrm, hmrep⟩ := Lemma.Link.forall₂_getElem?' hdr.1 hm

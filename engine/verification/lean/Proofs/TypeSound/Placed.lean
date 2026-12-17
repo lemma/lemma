@@ -1,4 +1,6 @@
 module
+public import Proofs.StructuralSetup
+public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Main4
 public import Proofs.TypeSound.F_Iter
 public import Proofs.TypeSound.P_OccTyped
@@ -12,6 +14,8 @@ bodies of its list operators included. -/
 @[expose] public section
 
 namespace Lemma.Ir
+
+variable {mode : LengthMode}
 
 open Classical
 
@@ -33,20 +37,13 @@ namespace PlacedFramed
 variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
 
 /-- The value of a place of `PlacedIn`: typed, or the number of a size. -/
-def ValQ (c : Ctx) (A : Annotations) (v : Value) : Prop :=
-  (∃ (Φ : Frame) (T : Ty) (n : Nat), ValTy c.prog A Φ v T n) ∨ ∃ q, v.magnitude = some q
+def ValQFor (mode : LengthMode) (c : Ctx) (A : Annotations) (v : Value) : Prop :=
+  (∃ (Φ : Frame) (T : Ty) (n : Nat), ValTyFor mode c.prog A Φ v T n) ∨ ∃ q, v.magnitude = some q
 
-/-- The annotation of an expression has a part for each of its parts. -/
-theorem ann_parts (I : Infra) (hS : Setup c A L) {d : Nat} {Γ : Scope} {ns : List Nat} {e : Expr}
-    {a : Ann} (ho : Occ c.prog A d Γ ns e a) : a.parts.length = e.parts.length := by
-  obtain ⟨F, b, hLong⟩ := I.occLong c A L d Γ ns e a hS ho
-  cases hLong with
-  | node hl _ _ => exact hl
-
-theorem ann_body (I : Infra) (hS : Setup c A L) {d : Nat} {Γ : Scope} {ns : List Nat} {e l b : Expr}
-    {a : Ann} (ho : Occ c.prog A d Γ ns e a) (hb : e.bodyOp? = some (l, b)) :
+theorem ann_body {P : Program} (shape : Shaped P A) {d : Nat} {Γ : Scope} {ns : List Nat} {e l b : Expr}
+    {a : Ann} (ho : Occ P A d Γ ns e a) (hb : e.bodyOp? = some (l, b)) :
     ∃ al ab, a.parts = [al, ab] := by
-  have hl := ann_parts I hS ho
+  have hl := ho.arity shape
   rw [Expr.parts_of_bodyOp hb] at hl
   obtain ⟨x, y, hxy⟩ := List.length_eq_two.mp hl
   exact ⟨x, y, hxy⟩
@@ -70,19 +67,16 @@ theorem sizeOf_valQ (hA : IsAnswer c es) {π : Place} {v : Value} {m u : Nat} {j
   exact sizeOf_value hA hv
 
 /-- Framing is kept by every way that `PlacedIn` reaches a place. -/
-theorem ind (I : Infra) (F : Families) (R : FramedFamilies) (hS : Setup c A L) (hA : IsAnswer c es) :
-    PlacedInd c es (FramedG c A) (ValQ c A) := by
-  have hsnd : SoundIn c A (Memo.ofEntries es) := by
-    have := soundIn_take I F hS hA es.length
-    rwa [List.take_length] at this
-  have hlit : LitMemo (Memo.ofEntries es) := by
-    have := lit_take hA es.length
-    rwa [List.take_length] at this
+theorem of_sound (I : InfraFor mode) (hS : StructuralSetup c A) (hA : IsAnswer c es)
+    (hsnd : SoundInFor mode c A (Memo.ofEntries es))
+    (reads : ∀ {i : Nat} {e : Entry}, es[i]? = some e → FramedGFor mode c A e.place →
+      ∀ r ∈ e.reads, FramedGFor mode c A r) :
+    PlacedInd c es (FramedGFor mode c A) (ValQFor mode c A) := by
   refine
-    { root := fun π hr => FramedG.of_typed (framed_root I hS hr)
+    { root := fun π hr => FramedG.of_typed (framed_root I hS.typed hr)
       part := ?_
       element := ?_
-      read := fun i e hi hP r hr => framed_reads I F R hS hA hi hP r hr
+      read := fun i e hi hP r hr => reads hi hP r hr
       list := ?_
       value := ?_
       ready := ?_
@@ -95,7 +89,7 @@ theorem ind (I : Infra) (F : Families) (R : FramedFamilies) (hS : Setup c A L) (
       unfold Expr.framedParts at hp
       rcases hb : e.bodyOp? with _ | ⟨l, bd⟩
       · rw [hb] at hp
-        obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip (ann_parts I hS hocc) hp
+        obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip (hocc.arity hS.shaped) hp
         by_cases hg : e.IsGiven
         · obtain ⟨gl, fb, rfl⟩ : ∃ gl fb, e = Expr.given gl fb := by
             cases e <;> first | exact ⟨_, _, rfl⟩ | exact absurd hg (by simp [Expr.IsGiven])
@@ -107,18 +101,18 @@ theorem ind (I : Infra) (F : Families) (R : FramedFamilies) (hS : Setup c A L) (
       · rw [hb] at hp
         simp only [List.mem_singleton] at hp
         subst hp
-        obtain ⟨al, ab, hap⟩ := ann_body I hS hocc hb
+        obtain ⟨al, ab, hap⟩ := ann_body hS.shaped hocc hb
         obtain ⟨E0, T0, hlT, -⟩ := bodyOp_typed hTP hb
         exact Or.inl ⟨d, Γ, al, ns, hF, Occ.operand hocc hb hap, _, hlT⟩
     · exact (sizeOf_framedParts hpl hp).elim
   · intro Φ e l b v ts t j _ hP hb hl hv ht
     rcases hP with ⟨d, Γ, a, ns, hF, hocc, T, hT⟩ | ⟨m, u, j', hpl, -⟩
     · obtain ⟨T1, -, hTP⟩ := Typed.principal hT
-      obtain ⟨al, ab, hap⟩ := ann_body I hS hocc hb
+      obtain ⟨al, ab, hap⟩ := ann_body hS.shaped hocc hb
       obtain ⟨E0, T0, hlT, hbd⟩ := bodyOp_typed hTP hb
-      have hV : ValTy c.prog A Φ v (.list E0) al.length :=
+      have hV : ValTyFor mode c.prog A Φ v (.list E0) al.length :=
         hsnd ⟨Φ, l⟩ _ hl d Γ al ns _ hF (Occ.operand hocc hb hap) hlT
-      have hFr := FIter.body_frame I (op := e) ⟨hS, hF, hsnd, hlit⟩ hlT hV hv t
+      have hFr := FIter.body_frame_of_typed I (op := e) hS.typed hF hlT hV hv t
         (List.mem_of_getElem? ht) (j + 1)
       exact Or.inl ⟨d, Γ.push (.elem E0), ab, 0 :: ns, hFr, Occ.body hocc hb hap hlT hbd, T0, hbd⟩
     · exact (sizeOf_bodyOp hpl hb).elim
@@ -152,25 +146,32 @@ theorem ind (I : Infra) (F : Families) (R : FramedFamilies) (hS : Setup c A L) (
   · intro j D m hQ hD hm
     rcases hQ with ⟨Φ, T, n, hV⟩ | ⟨q, hq⟩
     · match hV with
-      | .inst hi _ => exact FramedG.of_typed (framed_member_place I hS hi hD hm)
-      | .row hi _ _ => exact FramedG.of_typed (framed_member_place I hS hi hD hm)
+      | .inst hi _ => exact FramedG.of_typed (framed_member_place I hS.typed hi hD hm)
+      | .row hi _ _ => exact FramedG.of_typed (framed_member_place I hS.typed hi hD hm)
     · simp [Value.magnitude, Value.countMagnitude] at hq
   · intro j D t r hQ hD ht hr
     rcases hQ with ⟨Φ, T, n, hV⟩ | ⟨q, hq⟩
-    · have hi : InstTy c.prog A j := by
+    · have hi : InstTyFor mode c.prog A j := by
         match hV with
         | .inst hi _ => exact hi
         | .row hi _ _ => exact hi
       exact Or.inr ⟨t.measure, r.name, j, rfl, hi, D, r.size, hD,
-        Definition.size_of_mem (hS.planned.haccepted.htyped.2.2 _ D hD).1 ht hr⟩
+        Definition.size_of_mem (hS.typed.2.2 _ D hD).1 ht hr⟩
     · simp [Value.magnitude, Value.countMagnitude] at hq
+
+theorem ind (I : InfraFor mode) (F : FamiliesFor mode) (R : FramedFamiliesFor mode) (hS : mode.check c A L) (hA : IsAnswer c es) :
+    PlacedInd c es (FramedGFor mode c A) (ValQFor mode c A) := by
+  have hsnd : SoundInFor mode c A (Memo.ofEntries es) := by
+    have := soundIn_take I F hS hA es.length
+    rwa [List.take_length] at this
+  exact of_sound I (LengthMode.structure_of_check hS) hA hsnd (fun hi hP r hr => framed_reads I F R hS hA hi hP r hr)
 
 end PlacedFramed
 
 /-- Every place of `PlacedIn` is framed. -/
-theorem placedIn_framed (I : Infra) (F : Families) (R : FramedFamilies) {c : Ctx} {A : Annotations}
-    {L : Limits} (hS : Setup c A L) {es : List Entry} (hA : IsAnswer c es) {π : Place}
-    (h : PlacedIn c es π) : FramedG c A π :=
+theorem placedIn_framed (I : InfraFor mode) (F : FamiliesFor mode) (R : FramedFamiliesFor mode) {c : Ctx} {A : Annotations}
+    {L : Limits} (hS : mode.check c A L) {es : List Entry} (hA : IsAnswer c es) {π : Place}
+    (h : PlacedIn c es π) : FramedGFor mode c A π :=
   (PlacedFramed.ind I F R hS hA).holds hA h
 
 end Lemma.Ir

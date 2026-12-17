@@ -2540,15 +2540,39 @@ data period: date range
     }
 
     #[test]
-    fn parse_prefix_operand_is_call_or_one_operand() {
-        for (body, operator) in [
-            ("abs x + 1", "+"),
-            ("abs x as gram", "as"),
-            ("sqrt x ^ 2", "^"),
-            ("lower p + 1", "+"),
-            ("not ok and ok", "and"),
-            ("not x > 1", ">"),
+    fn mathematical_prefixes_bind_before_binary_operators() {
+        for keyword in [
+            "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "log", "exp", "abs", "lower",
+            "upper",
         ] {
+            for tail in [
+                "+ 1",
+                "- 1",
+                "* 2",
+                "/ 2",
+                "mod 2",
+                "^ 2",
+                "as gram",
+                "> 1",
+                "is 1",
+                "in 0...10",
+                "-> round",
+            ] {
+                let bare = format!("{keyword} x {tail}");
+                let call = format!("{keyword}(x) {tail}");
+                let parse_body = |body: &str| {
+                    prefix_expression(&format!("spec pricing\ndata x: 1\nrule out: {body}"))
+                };
+                let parsed = parse_body(&bare);
+                assert_eq!(parsed, parse_body(&call), "{bare}");
+                assert_eq!(parsed, parse_body(&parsed.to_string()), "{bare}");
+            }
+        }
+    }
+
+    #[test]
+    fn parse_prefix_operand_is_call_or_one_operand() {
+        for (body, operator) in [("not ok and ok", "and"), ("not x > 1", ">")] {
             let message = prefix_parse_error(&format!(
                 "spec test\nuses lemma std\ndata x: 1\ndata p: number range\ndata ok: boolean\nrule out: {body}"
             ));
@@ -2557,8 +2581,29 @@ data period: date range
                 "{body}: {message}"
             );
         }
-        let message = prefix_parse_error("spec test\nrule out: abs -1");
-        assert!(message.contains("`abs(...)`"), "{message}");
+        for (bare, grouped) in [
+            ("abs -1", "abs(-1)"),
+            ("abs +x", "abs(x)"),
+            ("abs -x", "abs(-x)"),
+            ("sqrt abs -x + 2", "sqrt(abs(-x)) + 2"),
+            ("lower 5...10 + 1", "lower(5...10) + 1"),
+            ("upper 5...10 ^ 2", "upper(5...10) ^ 2"),
+            ("upper p - lower p", "upper(p) - lower(p)"),
+            ("lower ((x + 2)...10)", "lower((x + 2)...10)"),
+            ("upper ((abs x)...10)", "upper((abs x)...10)"),
+            ("abs -(-x)", "abs(-(-x))"),
+            ("-sqrt x ^ 2", "(-sqrt(x)) ^ 2"),
+            ("sqrt x ^ 2 ^ 3", "sqrt(x) ^ (2 ^ 3)"),
+        ] {
+            let parse_body = |body: &str| {
+                prefix_expression(&format!(
+                    "spec pricing\ndata x: 1\ndata p: number range\nrule out: {body}"
+                ))
+            };
+            let parsed = parse_body(bare);
+            assert_eq!(parsed, parse_body(grouped), "{bare}");
+            assert_eq!(parsed, parse_body(&parsed.to_string()), "{bare}");
+        }
 
         let abs_plus = prefix_expression(
             r#"spec test
@@ -2628,7 +2673,7 @@ rule out: lower 5...10"#,
             r#"spec test
 data a: 1
 data b: 2
-rule out: lower a...b + 1"#,
+rule out: lower (a...b + 1)"#,
         );
         let ExpressionKind::RangeBound(RangeBound::Lower, operand) = lower_extended.root_kind()
         else {

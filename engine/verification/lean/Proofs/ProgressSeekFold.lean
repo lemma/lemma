@@ -33,7 +33,7 @@ theorem getJunction_exists' {M : Memo} (b : Bool) :
 
 section
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
+variable {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
   {M : Memo}
 
 /-- Forcing a thunk of the list of the operand of `first`, `last` or `find`: the places it reads
@@ -159,8 +159,8 @@ theorem stepG_fold {c : Ctx} {M : Memo} {Rd : Place → Prop} {Φ : Frame} {e : 
         exact Step.productNone ho hn
   | _ => exact hf.elim
 
-theorem stepEx_fold {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop}
-    {π : Place} {M : Memo} (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat}
+theorem stepEx_fold {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop}
+    {π : Place} {M : Memo} (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat}
     {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.fold e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have G := E.reads hπ h
@@ -170,7 +170,7 @@ theorem stepEx_fold {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → 
 
 section
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
+variable {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
   {M : Memo}
 
 theorem gets_defined {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
@@ -392,8 +392,8 @@ theorem stepG_seek {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
 
 end
 
-theorem stepEx_seek {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop}
-    {π : Place} {M : Memo} (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat}
+theorem stepEx_seek {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop}
+    {π : Place} {M : Memo} (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat}
     {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.seek e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have G := E.reads hπ h

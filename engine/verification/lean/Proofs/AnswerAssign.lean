@@ -1,5 +1,5 @@
 module
-public import Proofs.AnswerExtend
+public import Proofs.FiniteComplete
 
 /-! Theorem 2, the answer exists: the assignment from progress.
 

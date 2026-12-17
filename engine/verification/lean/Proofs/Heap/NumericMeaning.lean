@@ -13,17 +13,6 @@ open Ir.NumericGraph
 
 variable {program : List ir.program.Node} {heap w : eval.heap.Heap}
 
-inductive Represents (program : List ir.program.Node) (heap : eval.heap.Heap) :
-    eval.numeric.Node → Node → Prop
-  | leaf {id : Usize} {v k n} (stored : ValueRep program heap id.val v)
-      (numeric : leaf v = some (k,n)) : Represents program heap (.Leaf id) n
-  | unary (op : ir.syntax.Op) (i : Usize) :
-      Represents program heap (.Unary op i) (.unary (opIr op) i.val)
-  | binary (op : ir.syntax.Op) (i j : Usize) :
-      Represents program heap (.Binary op i j) (.binary (opIr op) i.val j.val)
-  | power (i id : Usize) {q : ℚ} (stored : ValueRep program heap id.val (.num q)) :
-      Represents program heap (.Power i id) (.power i.val q)
-
 theorem Represents.unique {a n m} (x : Represents program heap a n)
     (y : Represents program heap a m) : n = m := by
   cases x <;> cases y
@@ -43,14 +32,6 @@ theorem Represents.extend {a n} (x : Represents program heap a n) (ext : HeapExt
   | unary => exact .unary _ _
   | binary => exact .binary _ _ _
   | power i id h => exact .power i id (HeapSpec.heapExtends_value ext h)
-
-structure Stores (program : List ir.program.Node) (heap : eval.heap.Heap)
-    (s : eval.numeric.Graph) (g : Graph) (vs : List ℝ) : Prop where
-  index : Valid s
-  size : s.nodes.val.length = g.length
-  atNode : ∀ (i : Nat) a, s.nodes.val[i]? = some a →
-    ∃ n, g[i]? = some n ∧ Represents program heap a n
-  meaning : Denotes g vs
 
 variable {s : eval.numeric.Graph} {g : Graph} {vs : List ℝ}
 

@@ -31,6 +31,7 @@ pub mod request;
 pub mod stacks;
 pub mod steps;
 pub mod steps_lists;
+pub mod storage;
 pub mod table;
 pub mod units;
 
@@ -51,10 +52,31 @@ pub fn eval(ctx: Ctx, heap: &mut Heap) -> Memo {
 
 /// Return the root places alongside their memo for subsequent lookups.
 pub fn eval_with_roots(ctx: Ctx, heap: &mut Heap) -> (Memo, Vec<Place>) {
+    machine::bounded_result(evaluate_roots(ctx, heap, &mut stacks::PlaceStack::new()))
+}
+
+/// Evaluate root places with fallible growth of the pending stack.
+pub fn try_eval_with_roots<M: storage::Storage>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    host: M,
+) -> Result<(Memo, Vec<Place>), storage::Stop> {
+    let mut stack = stacks::CheckedStack {
+        stack: stacks::PlaceStack::new(),
+        host,
+    };
+    evaluate_roots(ctx, heap, &mut stack)
+}
+
+fn evaluate_roots<S: stacks::WorkStack>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    stack: &mut S,
+) -> Result<(Memo, Vec<Place>), storage::Stop> {
     let roots = ctx.root_places(heap);
     let mut memo = Memo::with_capacity(roots.len());
-    machine::run(ctx, heap, &mut memo, &roots, false);
-    (memo, roots)
+    machine::run_roots(ctx, heap, &mut memo, &roots, stack)?;
+    Ok((memo, roots))
 }
 
 /// `sweep`: the answer for the swept places (Lean `Functions.sweep`).

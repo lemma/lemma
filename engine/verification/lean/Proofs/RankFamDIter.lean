@@ -53,8 +53,8 @@ theorem extend_outside_succ (Φ : Frame) (op : Expr) (t : Thunk) (j k : Nat) :
 
 /-- The frame of an element: closed, given that the thunks of the operand are good and the frame of
 the operator is closed. -/
-theorem iter_common {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} {Φ : Frame}
-    {e l b : Expr} {v : Value} {ts : List Thunk} (hS : Setup c A L)
+theorem iter_common {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame}
+    {e l b : Expr} {v : Value} {ts : List Thunk} (hS : StructuralSetup c A)
     (hb : e.bodyOp? = some (l, b)) (hnt : ¬ (⟨Φ, e⟩ : Place).Term c)
     (hF : FramedR c A ⟨Φ, e⟩) (hM : MemoR c A M) (hm : M ⟨Φ, l⟩ = some (.val v))
     (hva : v.asList? = some ts) :
@@ -63,7 +63,7 @@ theorem iter_common {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} {Φ : Fr
       ∀ t ∈ ts, ∀ j, PlaceRk c A S' ⟨Φ.extend e t j, b⟩ ∧
         c.Lower A ⟨Φ.extend e t j, b⟩ ⟨Φ, e⟩ := by
   obtain ⟨hG, hT, hTy, S0, hΦ0, cl0⟩ := hF
-  have hR := hS.planned.haccepted.hranked
+  have hR := hS.ranked
   obtain ⟨S1, cl1, hv1⟩ := (hM _ _ hm).2.2 v rfl
   have hlow : c.Lower A ⟨Φ, l⟩ ⟨Φ, e⟩ := Ctx.lower_operand' hS hb hT hnt
   have hmo : ∀ π o, M π = some o → OkO c A π o := fun π o h => (hM π o h).2.1
@@ -145,13 +145,12 @@ theorem iter_common {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} {Φ : Fr
         rw [hb] at hb'
         simp only [Option.some.injEq, Prod.mk.injEq] at hb'
         obtain ⟨rfl, rfl⟩ := hb'
-        have hFT : FrameTy c.prog A Φ Γ' ns' := c8 e d Γ' ns' ops' a_op hd ho
-        have H : LocalHyp c A L M Φ Γ' ns' := ⟨hS, hFT, OkO.sound hmo, OkO.lit hmo⟩
+        have hFT : FrameTyFor .structural c.prog A Φ Γ' ns' := c8 e d Γ' ns' ops' a_op hd ho
         have hbo : e.bodyOp? = some (l, b) := hb
         have hocL : Occ c.prog A d Γ' ns' l al := Occ.operand ho.toOcc hbo hp
-        have hv : ValTy c.prog A Φ v (.list E) al.length :=
-          H.sound _ _ hm d Γ' al ns' _ H.frame hocL hT'
-        exact FIter.body_frame infra (op := e) H hT' hv hva t ht j
+        have hv : ValTyFor .structural c.prog A Φ v (.list E) al.length :=
+          OkO.sound hmo _ _ hm d Γ' al ns' _ hFT hocL hT'
+        exact FIter.body_frame_of_typed (infraFor .structural) (op := e) hS.typed hFT hT' hv hva t ht j
   refine ⟨S', hcl, s0 _ hΦ0, fun t ht => ?_, fun t ht j => ?_⟩
   · have := hth t ht
     exact thunkRk_mono s1 (lower_up hlow) this
@@ -163,19 +162,19 @@ theorem iter_common {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} {Φ : Fr
     exact (hcl _ (hext t ht j)).2.2.2.2.2.2.2
 
 /-- The operand place of a framed and ranked list operator is framed and ranked. -/
-theorem operand_framedR {c : Ctx} {A : Annotations} {L : Limits} {Φ : Frame} {e l b : Expr}
-    (hS : Setup c A L) (hb : e.bodyOp? = some (l, b)) (hF : FramedR c A ⟨Φ, e⟩)
-    (hG : FramedG c A ⟨Φ, l⟩) : FramedR c A ⟨Φ, l⟩ := by
+theorem operand_framedR {c : Ctx} {A : Annotations} {Φ : Frame} {e l b : Expr}
+    (hS : StructuralSetup c A) (hb : e.bodyOp? = some (l, b)) (hF : FramedR c A ⟨Φ, e⟩)
+    (hG : FramedGFor .structural c A ⟨Φ, l⟩) : FramedR c A ⟨Φ, l⟩ := by
   obtain ⟨-, hT, hTy, hFr⟩ := hF
   obtain ⟨r0, l0, d, Γ, ns, ops, a, hd, hocc, hm⟩ := hT
-  obtain ⟨al, ht, -⟩ := Ctx.tied_operand hS.planned.haccepted.hranked hd hocc hb
+  obtain ⟨al, ht, -⟩ := Ctx.tied_operand hS.ranked hd hocc hb
     (hocc.operand_not_sizeOf hS hb).1
   exact ⟨hG, ⟨_, _, ht⟩, hTy, hFr⟩
 
 /-- A list operator that has the list of its operand: the places it reads are framed and ranked, and
 its value is a list of elements of the operand and of the bodies in the frames of elements. -/
-theorem iter_gen {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} {Φ : Frame} {e l b : Expr}
-    {rs : List Place} {o : Outcome} {v : Value} {ts : List Thunk} (hS : Setup c A L)
+theorem iter_gen {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame} {e l b : Expr}
+    {rs : List Place} {o : Outcome} {v : Value} {ts : List Thunk} (hS : StructuralSetup c A)
     (hb : e.bodyOp? = some (l, b)) (hns : ∀ m u, e ≠ .sizeOf m u)
     (hnt : ¬ (⟨Φ, e⟩ : Place).Term c) (hF : FramedR c A ⟨Φ, e⟩) (hM : MemoR c A M)
     (hstep : Step c M ⟨Φ, e⟩ rs o) (hm : M ⟨Φ, l⟩ = some (.val v)) (hva : v.asList? = some ts)
@@ -204,7 +203,7 @@ end RankFamD
 open RankFamD
 
 theorem rankFam_iter : RankFam Fam.iter := by
-  intro c A L M Φ e rs o hS hfam hF hM hlow hstep
+  intro c A M Φ e rs o hS hfam hF hM hlow hstep
   have hns : ∀ m u, e ≠ .sizeOf m u := by
     intro m u h; subst h; exact hfam
   have hnone : ∀ {l b : Expr}, e.bodyOp? = some (l, b) → ∀ {o' : Outcome},

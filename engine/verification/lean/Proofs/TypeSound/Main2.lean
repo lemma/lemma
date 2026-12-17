@@ -57,9 +57,9 @@ theorem lit_take {c : Ctx} {es : List Entry} (hA : IsAnswer c es) :
 
 /-- The outcomes of the places of the first entries of an answer are typed, when their frames and
 expressions are. -/
-theorem soundIn_take (I : Infra) (F : Families) {c : Ctx} {A : Annotations} {L : Limits}
-    (hS : Setup c A L) {es : List Entry} (hA : IsAnswer c es) :
-    ∀ i, SoundIn c A (Memo.ofEntries (es.take i)) := by
+theorem soundIn_take {mode : LengthMode} (I : InfraFor mode) (F : FamiliesFor mode) {c : Ctx} {A : Annotations} {L : Limits}
+    (hS : mode.check c A L) {es : List Entry} (hA : IsAnswer c es) :
+    ∀ i, SoundInFor mode c A (Memo.ofEntries (es.take i)) := by
   intro i
   induction i with
   | zero =>

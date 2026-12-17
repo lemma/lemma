@@ -897,3 +897,37 @@ fn needed_and_known_spell_the_keys_of_the_closures() {
         assert_eq!(known.spells(&[l(0), q(2), l(0), q(3), l(1)]), limit >= 2);
     }
 }
+
+#[test]
+fn recursive_components_keep_one_row_loop_and_prune_dead_cycles() {
+    let mut builder = GraphBuilder::new();
+    let row = builder.fresh();
+    let cost = builder.fresh();
+    let dead = builder.fresh();
+    let disconnected = builder.fresh();
+    builder.edge(0, SegPat::Label(1), row);
+    builder.edge(row, SegPat::AnyPosition, 0);
+    builder.edge(0, SegPat::Label(2), cost);
+    builder.end(cost);
+    builder.edge(0, SegPat::Label(3), dead);
+    builder.edge(dead, SegPat::AnyPosition, dead);
+    builder.edge(disconnected, SegPat::AnyPosition, disconnected);
+    builder.edge(disconnected, SegPat::Label(2), cost);
+
+    let graph = builder.finish();
+    assert_eq!(graph.nodes, 3);
+    assert_eq!(graph.edges.len(), 3);
+    assert_eq!(graph.ends.len(), 1);
+    assert!(graph.spells(&[Seg::Label(2)]));
+    let mut path = Vec::new();
+    for position in 1..=10_000 {
+        path.extend([Seg::Label(1), Seg::Position(position)]);
+    }
+    assert!(!graph.spells(&path));
+    path.push(Seg::Label(2));
+    assert!(graph.spells(&path));
+    path[9_999] = Seg::Position(0);
+    assert!(!graph.spells(&path));
+    path[9_999] = Seg::Application(1);
+    assert!(!graph.spells(&path));
+}

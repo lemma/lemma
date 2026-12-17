@@ -51,14 +51,14 @@ theorem must_ren (hW : WLaws (c.accepting A L) fk K) (hpos : ∀ k, K k → Segm
     {π : Place} {k : Key} (h : Must c A L π k) : oP K π → Must c A L (rP fk π) k :=
   match h with
   | .given _ hp => fun hπ => (hp (hpos _ (oI_path K (oF_instance K hπ)))).elim
-  | @Must.bound _ _ _ Φ Φ' l fb e k hb h => fun hπ => by
+  | @MustFor.bound _ _ Φ Φ' l fb e k hb h => fun hπ => by
     have hΦ' : oF K Φ' := (oT_pending K _ _).1 (oI_arg K (oF_instance K hπ) hb)
     have ih := must_ren hW hpos h hΦ'
     exact .bound (Φ' := rF fk Φ') (by rw [rF_instance, rI_argument, hb]; rfl) ih
-  | @Must.name _ _ _ Φ l D m k hD hm h => fun hπ => by
+  | @MustFor.name _ _ Φ l D m k hD hm h => fun hπ => by
     have ih := must_ren hW hpos h (oI_frame K (oF_instance K hπ) l)
     exact .name (by simpa using hD) hm (by simpa [rP] using ih)
-  | @Must.binder _ _ _ Φ Φ' i e k ht hj h => fun hπ => by
+  | @MustFor.binder _ _ Φ Φ' i e k ht hj h => fun hπ => by
     have hΦ' : oF K Φ' := (oT_pending K _ _).1 (oF_binder K hπ ht)
     have ih := must_ren hW hpos h hΦ'
     exact .binder (Φ' := rF fk Φ') (by simp [ht, rT]) (by simpa using hj) ih
@@ -67,7 +67,7 @@ theorem must_ren (hW : WLaws (c.accepting A L) fk K) (hpos : ∀ k, K k → Segm
   | .or hne h => fun hπ => .or hne fun p hp => must_ren hW hpos (h p hp) hπ
   | .choose h => fun hπ => .choose (mustChoose_ren hW hpos h hπ)
   | .operand h => fun hπ => .operand (must_ren hW hpos h hπ)
-  | @Must.member _ _ _ Φ e l ds ty k h => fun hπ => .member fun j hj D m hD hm => by
+  | @MustFor.member _ _ Φ e l ds ty k h => fun hπ => .member fun j hj D m hD hm => by
     have hj0 : MayOut (c.accepting A L) ⟨Φ, e⟩ (.val (.inst (rI fk j))) := by
       refine (mayOut_iff hW (π := ⟨Φ, e⟩) hπ).2 ?_
       simpa [Ctx.MayInst, rP, rO, rV, rI_rI hW.laws.inv] using hj

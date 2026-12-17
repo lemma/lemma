@@ -15,7 +15,7 @@ use crate::verified::math::{
 };
 use crate::verified::plan::reports::{Rejection, Spot};
 
-const HOST: Limits = Limits {
+pub(super) const HOST: Limits = Limits {
     steps: 10000,
     rows: 5,
 };
@@ -53,7 +53,7 @@ fn annotation(rank: usize, parts: &[usize]) -> AnnNode {
 
 // Both applications share interned expressions. The higher rank of the
 // second income lets its argument read the first application's result.
-fn taxes() -> Artifact {
+pub(super) fn taxes() -> Artifact {
     let mut exprs = Exprs::new();
     let given = exprs.intern(Node::Given(INCOME, None));
     let income = exprs.intern(Node::Name(INCOME));
@@ -131,7 +131,7 @@ fn taxes() -> Artifact {
 fn key(application: usize) -> Vec<Seg> {
     vec![Seg::Application(application), Seg::Label(INCOME)]
 }
-fn earned(amount: i64) -> Input {
+pub(super) fn earned(amount: i64) -> Input {
     let mut input = Input::default();
     input.supply(key(FIRST), ReqVal::Num(from_i64(amount)));
     input
@@ -525,12 +525,13 @@ fn ranking_diagnostic_identifies_the_argument_occurrence() {
     );
 }
 
-#[test]
-fn a_shared_definition_keeps_each_rows_income_separate() {
-    const STAFF: usize = 40;
+const STAFF: usize = 40;
+
+fn payroll(fallback: bool) -> Artifact {
     let mut artifact = taxes();
     let mut exprs = Exprs::new();
-    let staff = exprs.intern(Node::Given(STAFF, None));
+    let empty = fallback.then(|| exprs.intern(Node::List(Vec::new(), Elem::Inst(vec![1]))));
+    let staff = exprs.intern(Node::Given(STAFF, empty));
     let income = exprs.intern(Node::Given(INCOME, None));
     artifact.program.exprs = exprs;
     artifact.program.definitions = vec![
@@ -542,26 +543,30 @@ fn a_shared_definition_keeps_each_rows_income_separate() {
         }]),
         definition(vec![money(INCOME, income)]),
     ];
+    artifact.annotations.nodes = vec![annotation(0, &[])];
+    let parts = if fallback {
+        artifact.annotations.nodes.push(annotation(0, &[]));
+        vec![1]
+    } else {
+        vec![]
+    };
     artifact.annotations.members = vec![
         MemberAnn {
             definition: 0,
             label: STAFF,
-            root: 0,
+            root: artifact.annotations.nodes.len(),
         },
         MemberAnn {
             definition: 1,
             label: INCOME,
-            root: 1,
+            root: 0,
         },
     ];
-    artifact.annotations.nodes = vec![
-        AnnNode {
-            length: 2,
-            total: 2,
-            ..annotation(0, &[])
-        },
-        annotation(0, &[]),
-    ];
+    artifact.annotations.nodes.push(AnnNode {
+        length: 2,
+        total: 2,
+        ..annotation(usize::from(fallback), &parts)
+    });
     artifact.limits.rows = 2;
     let text = "spec payroll\ndata staff: list of tax";
     let span = location("payroll.lemma", text, text);
@@ -577,11 +582,28 @@ fn a_shared_definition_keeps_each_rows_income_separate() {
             response: None,
             temporal: crate::runtime::Temporal::Plain,
             name: "staff".into(),
-            occurrences: vec![location("payroll.lemma", text, "data staff: list of tax")],
+            occurrences: vec![
+                location("payroll.lemma", text, "data staff: list of tax");
+                1 + usize::from(fallback)
+            ],
         },
     )]
     .into();
     artifact.sources.definitions[1].members.remove(&NET);
+    artifact
+}
+
+#[test]
+fn admission_locates_missing_list_fallback() {
+    let artifact = payroll(false);
+    let expected = artifact.sources.definitions[0].members[&STAFF].occurrences[0].clone();
+    assert!(matches!(artifact.admit(HOST),
+        Err(LoadError::MissingListFallback { definition: 0, label: STAFF, span }) if span == expected));
+}
+
+#[test]
+fn a_shared_definition_keeps_each_rows_income_separate() {
+    let artifact = payroll(true);
     let plan = artifact.load(HOST).expect("two staff rows");
     let mut input = Input::default();
     input.supply(vec![Seg::Label(STAFF)], ReqVal::Rows(2));
@@ -735,6 +757,26 @@ fn written_row_selection_requires_a_matching_list_and_supply_marker() {
             )))
         ));
     }
+}
+
+#[test]
+fn root_lookup_follows_declaration_order_across_completion() {
+    let mut artifact = taxes();
+    artifact.program.definitions[0].members.reverse();
+    let plan = artifact.load(HOST).expect("taxes with dependent rule first");
+    let mut answer = plan.evaluate(earned(100)).expect("accepted income");
+    let check = |response: &Answer<'_>| {
+        assert_eq!(small_integer(&amount(response, FIRST_NET)), Some(80));
+        assert_eq!(small_integer(&amount(response, SECOND_NET)), Some(64));
+        assert!(response.outcome(INCOME).is_none());
+    };
+    check(&answer);
+    assert!(!answer.total);
+    let (needed, known) = answer.query(SECOND_NET).expect("second rule");
+    assert!(!needed.spells(&key(FIRST)));
+    assert!(known.spells(&key(FIRST)));
+    assert!(answer.total);
+    check(&answer);
 }
 
 #[test]

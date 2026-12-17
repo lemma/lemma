@@ -202,7 +202,7 @@ theorem answer_positionsPos {c : Ctx} {A : Annotations} {L : Limits} {es : List 
   have hA := hT.1
   have hall := TotalLaw.placedIn hT
   have hcv := answer_cv hS hA hall e he
-  have ho := memo_cv hS hA (Memo.ofEntries_of_mem hA.1 he) hcv
+  have ho := memo_cv ⟨hS.planned.haccepted.hshaped, hS.agrees⟩ hA (Memo.ofEntries_of_mem hA.1 he) hcv
   have hcov : ∀ π, Cov c A L es π → ∀ x ∈ π.frame.bound, 1 ≤ x.1.2 := fun π h => cov_pos h
   refine ⟨frame_of (cov_pos hcv.1) (ic_pos hcov hcv.2.1)
     (fun b hb => tc_pos hcov (hcv.2.2 b hb)), ?_⟩

@@ -123,7 +123,7 @@ theorem root_places_loop_spec {nodes : List ir.program.Node} (hI : GvInternAt no
       exact ⟨hext', by omega, hwf', hcs'', hpl'⟩
   · exact ⟨hj, hext, hlen, hwf, hcs', hi, hpl⟩
 
-theorem root_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
+theorem root_places_spec_ordered {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {c : Ctx} (hrep : CtxRep ctx heap c) (hw : WfCtx ctx heap) (hcs : CellsSmall heap)
     (hroot : c.prog.root < c.prog.definitions.length)
     (hroom : ∀ D, c.prog.definitions[c.prog.root]? = some D →
@@ -134,6 +134,8 @@ theorem root_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
         r.2.cells.val.length ≤ heap.cells.val.length + D.members.length + 1 ∧
         r.1.val.length = D.members.length) ∧
       ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) r.1.val ps ∧
+        (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
+          ps = memberPlaces (.mk c.prog.root [] []) D.members) ∧
         ∀ π, c.RootPlace π ↔ π ∈ ps ⦄ := by
   obtain ⟨hdefs, -, hrt, -⟩ := hrep.1
   obtain ⟨D, hD⟩ : ∃ D, c.prog.definitions[c.prog.root]? = some D :=
@@ -165,7 +167,7 @@ theorem root_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   refine spec_mono hloop ?_
   rintro ⟨pls, heap2⟩ ⟨hx1, hxl, hx2, hx2s, hx3⟩
   refine ⟨HeapSpec.heapExtends_trans hext1 hx1, hx2, hx2s, ⟨D, hD, by omega, ?_⟩,
-    memberPlaces (.mk c.prog.root [] []) D.members, hx3, fun π => ?_⟩
+    memberPlaces (.mk c.prog.root [] []) D.members, hx3, ⟨D,hD,rfl⟩, fun π => ?_⟩
   · have := List.Forall₂.length_eq hx3
     simpa [memberPlaces] using this
   constructor
@@ -176,5 +178,21 @@ theorem root_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   · intro h
     obtain ⟨m, hm, rfl⟩ := List.mem_map.mp h
     exact ⟨D, m, hD, hm, rfl⟩
+
+theorem root_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
+    {c : Ctx} (hrep : CtxRep ctx heap c) (hw : WfCtx ctx heap) (hcs : CellsSmall heap)
+    (hroot : c.prog.root < c.prog.definitions.length)
+    (hroom : ∀ D, c.prog.definitions[c.prog.root]? = some D →
+      heap.cells.val.length + D.members.length + 2 < Usize.max) :
+    eval.context.Ctx.root_places ctx heap ⦃ r => HeapExtends heap r.2 ∧
+      WfHeap ctx.program.exprs.nodes.val r.2 ∧ CellsSmall r.2 ∧
+      (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
+        r.2.cells.val.length ≤ heap.cells.val.length + D.members.length + 1 ∧
+        r.1.val.length = D.members.length) ∧
+      ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) r.1.val ps ∧
+        ∀ π, c.RootPlace π ↔ π ∈ ps ⦄ := by
+  refine spec_mono (root_places_spec_ordered hrep hw hcs hroot hroom) ?_
+  rintro r ⟨a,b,c,d,ps,rep,-,iff⟩
+  exact ⟨a,b,c,d,ps,rep,iff⟩
 
 end Lemma.Machine

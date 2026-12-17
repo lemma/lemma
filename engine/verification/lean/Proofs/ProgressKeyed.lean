@@ -15,7 +15,7 @@ namespace ProgressKeyed
 
 open FKeyed
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
+variable {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
   {M : Memo}
 
 /-! ## `keyedOut` has a value on rows that parse -/
@@ -120,22 +120,22 @@ theorem mapM_member_mem {D : Definition} {j : Instance} :
 
 /-- The places of the key of an instance that is typed and whose definition has the key parts `ps`:
 they exist, and are framed. -/
-theorem keyPlaces_exists (hS : Setup c A L) {j : Instance} (hj : InstTy c.prog A j)
+theorem keyPlaces_exists (hS : StructuralSetup c A) {j : Instance} (hj : InstTyFor .structural c.prog A j)
     {D : Definition} (hD : c.prog.definitions[j.definition]? = some D) {ps : List KeyPart}
     (hkp : D.keyParts = some ps) :
-    ∃ places, keyPlaces c.prog j = some places ∧ ∀ p ∈ places, FramedG c A p := by
+    ∃ places, keyPlaces c.prog j = some places ∧ ∀ p ∈ places, FramedGFor .structural c A p := by
   unfold Definition.keyParts at hkp
   obtain ⟨places, hpl⟩ := mapM_member_places (j := j) _ hkp
   refine ⟨places, by simp [keyPlaces, hD, hpl], ?_⟩
   intro p hp
   obtain ⟨l, m, hm, rfl⟩ := mapM_member_mem _ places hpl p hp
   have hmem := List.mem_of_find?_eq_some hm
-  have hok := (hS.planned.haccepted.htyped.2.2 _ D hD).2.1 m hmem
+  have hok := (hS.typed.2.2 _ D hD).2.1 m hmem
   exact FramedG.of_typed ⟨j.definition, ⟨j.definition, []⟩, _, [],
-    (infra.frameOfInstance c.prog A j hj).1 l, Occ.member hD hmem, _, hok.2.2.2.1⟩
+    ((infraFor .structural).frameOfInstance c.prog A j hj).1 l, Occ.member hD hmem, _, hok.2.2.2.1⟩
 
 theorem inst_of_valTy {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {E : Elem} {n : Nat}
-    {s : Finset Nat} (h : ValTy P A Φ v (.elem E) n) (hs : E.instDefs = some s) :
+    {s : Finset Nat} (h : ValTyFor .structural P A Φ v (.elem E) n) (hs : E.instDefs = some s) :
     ∃ j, v = .inst j := by
   cases E <;> simp [Elem.instDefs] at hs
   all_goals
@@ -145,17 +145,17 @@ theorem inst_of_valTy {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {
 
 /-! ## The elements of the list of `unique` and `index` -/
 
-theorem keys_exists (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l : Expr} {d : Nat} {Γ : Scope}
+theorem keys_exists (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e l : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (he : e = .unique l ∨ e = .index l) {v : Value} {ts : List Thunk}
     (hlm : M ⟨Φ, l⟩ = some (.val v)) (hv : ValOk c A Φ d Γ ns l v) (hva : v.asList? = some ts)
     {Es : Elem} {s : Finset Nat} {ps : List KeyPart} (hs : Es.instDefs = some s)
     (hk : KeyParts c.prog s ps)
-    (hts : ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem Es) 0) :
+    (hts : ∀ t ∈ ts, ThunkTyFor .structural c.prog A Φ t (.elem Es) 0) :
     ∀ ts' : List Thunk, (∀ t ∈ ts', t ∈ ts) →
       ∃ rs os, Keys c M ts' rs os ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   subst hπ
-  have hsnd : SoundIn c A M := OkO.sound fun π' o ho => (E.memo.2 π' o ho).2
+  have hsnd : SoundInFor .structural c A M := OkO.sound fun π' o ho => (E.memo.2 π' o ho).2
   intro ts'
   induction ts' with
   | nil => intro _; exact ⟨[], [], Keys.nil, by simp⟩
@@ -180,7 +180,7 @@ theorem keys_exists (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l : Expr
           simp at hr
           subst hr
           exact hlow
-    have hty := infra.forcesTyped c A M Φ t (.elem Es) 0 rt o hsnd hF hth
+    have hty := (infraFor .structural).forcesTyped c A M Φ t (.elem Es) 0 rt o hsnd hF hth
     cases o with
     | violation S hS' =>
       refine ⟨rt ++ rs2, _ :: os2, Keys.none hF (fun v h => by simp at h) hK, ?_⟩
@@ -189,7 +189,7 @@ theorem keys_exists (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l : Expr
       · exact hrt r hr
       · exact hL2 r hr
     | val v' =>
-      simp only [OutcomeTy] at hty
+      simp only [OutcomeTyFor] at hty
       obtain ⟨j, rfl⟩ := inst_of_valTy hty hs
       obtain ⟨hjT, hjd⟩ := valty_inst hty hs
       obtain ⟨D, hD, -, hkpD⟩ := hk.2 _ hjd
@@ -220,7 +220,7 @@ theorem uniq_data {Φ : Frame} {e l : Expr} {d : Nat} {Γ : Scope} {ns : List Na
   · cases hP with
     | index hl hs hk hw => exact ⟨_, _, _, hl, hs, hk⟩
 
-theorem uniq_core (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l : Expr} {d : Nat} {Γ : Scope}
+theorem uniq_core (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e l : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (he : e = .unique l ∨ e = .index l) (idx : Bool) :
     (Lower ⟨Φ, l⟩ π ∧ Fr ⟨Φ, l⟩) ∧
@@ -242,15 +242,15 @@ theorem uniq_core (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e l : Expr} 
   | violation S hS' => exact Or.inl ⟨_, ho, fun v h => by simp at h⟩
   | val v =>
     right
-    have hva : ValTy c.prog A Φ v (.list Es) pa.length := hoc
+    have hva : ValTyFor .structural c.prog A Φ v (.list Es) pa.length := hoc
     obtain ⟨ts, hts, -, hth⟩ := hva.asList
     have hv : ValOk c A Φ d Γ ns l v := fun al T' hocc ht' => hty al T' hocc ht'
     obtain ⟨rs, os, hK, hL⟩ := keys_exists E hπ h he ho hv hts hs hk hth ts (fun t ht => ht)
-    have hsnd : SoundIn c A M := OkO.sound fun π' o ho => (E.memo.2 π' o ho).2
+    have hsnd : SoundInFor .structural c A M := OkO.sound fun π' o ho => (E.memo.2 π' o ho).2
     have hex : ∃ o, strict os (keyedOut c Φ idx) = some o := by
       apply strict_exists
       intro vs hm
-      obtain ⟨rows, hv', hlen, hall⟩ := keys_typed infra E.setup hsnd hs hk hth hK vs hm
+      obtain ⟨rows, hv', hlen, hall⟩ := keys_typed (infraFor .structural) E.setup.typed hsnd hs hk hth hK vs hm
       have hpr : c.prog.parseRows vs.length vs = some rows := by
         subst hv'
         exact parseRows_flat c.prog rows _ (length_flat rows) (fun r hr => (hall r hr).2.2.2)
@@ -358,7 +358,7 @@ theorem stepG_lookup {Rd : Place → Prop} {Φ : Frame} {t : Expr} {ks : List Ex
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hr'
     exact (hout p (hmem p hp)).1
 
-theorem lookup_ex (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {t : Expr} {ks : List Expr} {d : Nat}
+theorem lookup_ex (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {t : Expr} {ks : List Expr} {d : Nat}
     {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, .lookup t ks⟩)
     (h : At c A Φ (.lookup t ks) d Γ ns a T) :
     ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
@@ -368,7 +368,7 @@ theorem lookup_ex (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {t : Expr} {k
 
 /-! ## The keyed operations -/
 
-theorem stepEx_keyed (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_keyed (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.keyed e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have hπ' := hπ

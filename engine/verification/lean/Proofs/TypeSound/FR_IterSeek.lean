@@ -1,4 +1,5 @@
 module
+public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Spec2
 public import Proofs.TypeSound.Infra
 public import Proofs.TypeSound.F_Iter
@@ -10,15 +11,11 @@ public import Proofs.TypeSound.F_Seek
 
 namespace Lemma.Ir
 
+variable {mode : LengthMode}
+
 open Classical
 
 namespace FRIterSeek
-
-/-- A place of the program in a well-typed frame, with a typed expression. -/
-def Framed (c : Ctx) (A : Annotations) (r : Place) : Prop :=
-  ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
-    FrameTy c.prog A r.frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' r.expr a' ∧
-    ∃ T', Typed c.prog Γ' r.expr T'
 
 theorem elementPlaces_mem {op : Expr} {Φ : Frame} {ts : List Thunk} {e : Expr} {r : Place}
     (h : r ∈ elementPlaces op Φ ts e) : ∃ t ∈ ts, ∃ j, r = ⟨Φ.extend op t j, e⟩ := by
@@ -38,8 +35,8 @@ theorem getJunction_sub {M : Memo} {b : Bool} {ps rs : List Place} {os : List Ou
 
 /-- The places read to force a typed thunk are framed. -/
 theorem forces_framed {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {t : Thunk} {T : Ty}
-    {n : Nat} {rt : List Place} {o : Outcome} (ht : ThunkTy c.prog A Φ t T n)
-    (hf : Forces Mi t rt o) : ∀ r ∈ rt, Framed c A r := by
+    {n : Nat} {rt : List Place} {o : Outcome} (ht : ThunkTyFor mode c.prog A Φ t T n)
+    (hf : Forces Mi t rt o) : ∀ r ∈ rt, FramedFor mode c A r := by
   intro r hr
   cases hf with
   | ready => simp at hr
@@ -52,18 +49,18 @@ theorem forces_framed {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {t : 
 /-- The operand place of an operator with a body is framed. -/
 theorem operand_framed {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
     {Γ : Scope} {ns : List Nat} {d : Nat} {e l x : Expr} {a al ax : Ann} {E : Elem}
-    (H : LocalHyp c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a) (hb : e.bodyOp? = some (l, x))
-    (hp : a.parts = [al, ax]) (hl : Typed c.prog Γ l (.list E)) : Framed c A ⟨Φ, l⟩ :=
+    (H : LocalHypFor mode c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a) (hb : e.bodyOp? = some (l, x))
+    (hp : a.parts = [al, ax]) (hl : Typed c.prog Γ l (.list E)) : FramedFor mode c A ⟨Φ, l⟩ :=
   ⟨d, Γ, al, ns, H.frame, Occ.operand ho hb hp, _, hl⟩
 
 /-- The body places of the elements of the operand are framed. -/
-theorem body_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
+theorem body_framed (I : InfraFor mode) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
     {Γ : Scope} {ns : List Nat} {d : Nat} {e l x : Expr} {a al ax : Ann} {E : Elem} {T : Ty}
     {ts : List Thunk} {n : Nat} {v : Value}
-    (H : LocalHyp c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a) (hb : e.bodyOp? = some (l, x))
+    (H : LocalHypFor mode c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a) (hb : e.bodyOp? = some (l, x))
     (hp : a.parts = [al, ax]) (hl : Typed c.prog Γ l (.list E))
-    (hv : ValTy c.prog A Φ v (.list E) n) (hva : v.asList? = some ts) (hx : Typed c.prog (Γ.push (.elem E)) x T) :
-    ∀ t ∈ ts, ∀ j, Framed c A ⟨Φ.extend op t j, x⟩ := by
+    (hv : ValTyFor mode c.prog A Φ v (.list E) n) (hva : v.asList? = some ts) (hx : Typed c.prog (Γ.push (.elem E)) x T) :
+    ∀ t ∈ ts, ∀ j, FramedFor mode c A ⟨Φ.extend op t j, x⟩ := by
   intro t ht j
   exact ⟨d, Γ.push (.elem E), ax, 0 :: ns, FIter.body_frame I H hl hv hva t ht j,
     Occ.body ho hb hp hl hx, _, hx⟩
@@ -103,11 +100,9 @@ end FRIterSeek
 
 open FRIterSeek
 
-theorem framedFam_iter (I : Infra) : FramedFam Fam.iter := by
+theorem framedFam_iter (I : InfraFor mode) : FramedFamFor mode Fam.iter := by
   intro c A L Mi Φ Γ ns d e a T rs o hfam hyp hocc hP hstep r hr
-  obtain ⟨F, b, hlong⟩ := I.occLong c A L d Γ ns e a hyp.setup hocc
-  cases hlong with
-  | node hl hloc hparts =>
+  have hl := hocc.arity (LengthMode.structure_of_check hyp.setup).shaped
   have hl2 : a.parts.length = 2 := by
     rw [hl]; cases e <;> simp_all [Fam.iter, Expr.parts]
   obtain ⟨al, ax, hp⟩ := List.length_eq_two.mp hl2
@@ -130,7 +125,7 @@ theorem framedFam_iter (I : Infra) : FramedFam Fam.iter := by
     cases hstep with
     | filter hm hva hG hs =>
       rename_i ts os
-      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
+      have hv : ValTyFor mode c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame (Occ.operand hocc hbo hp) hl'
       rcases List.mem_cons.mp hr with rfl | hr
       · exact operand_framed hyp hocc hbo hp hl'
@@ -146,7 +141,7 @@ theorem framedFam_iter (I : Infra) : FramedFam Fam.iter := by
     cases hstep with
     | sort hm hva hG hs =>
       rename_i ts os
-      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
+      have hv : ValTyFor mode c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame (Occ.operand hocc hbo hp) hl'
       rcases List.mem_cons.mp hr with rfl | hr
       · exact operand_framed hyp hocc hbo hp hl'
@@ -158,11 +153,9 @@ theorem framedFam_iter (I : Infra) : FramedFam Fam.iter := by
       exact operand_framed hyp hocc hbo hp hl'
   | _ => exact hfam.elim
 
-theorem framedFam_seek (I : Infra) : FramedFam Fam.seek := by
+theorem framedFam_seek (I : InfraFor mode) : FramedFamFor mode Fam.seek := by
   intro c A L Mi Φ Γ ns d e a T rs o hfam hyp hocc hP hstep r hr
-  obtain ⟨F, b, hlong⟩ := I.occLong c A L d Γ ns e a hyp.setup hocc
-  cases hlong with
-  | node hl hloc hparts =>
+  have hl := hocc.arity (LengthMode.structure_of_check hyp.setup).shaped
   cases hP with
   | find hl1 hc1 =>
     rename_i l cond E
@@ -172,7 +165,7 @@ theorem framedFam_seek (I : Infra) : FramedFam Fam.seek := by
     cases hstep with
     | find hm hva hf =>
       rename_i ts rs'
-      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
+      have hv : ValTyFor mode c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame (Occ.operand hocc hbo hp) hl1
       rcases List.mem_cons.mp hr with rfl | hr
       · exact operand_framed hyp hocc hbo hp hl1
@@ -191,7 +184,7 @@ theorem framedFam_seek (I : Infra) : FramedFam Fam.seek := by
     cases hstep with
     | any hm hva hg =>
       rename_i ts rs' os' hj
-      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
+      have hv : ValTyFor mode c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame (Occ.operand hocc hbo hp) hl1
       rcases List.mem_cons.mp hr with rfl | hr
       · exact operand_framed hyp hocc hbo hp hl1
@@ -209,7 +202,7 @@ theorem framedFam_seek (I : Infra) : FramedFam Fam.seek := by
     cases hstep with
     | all hm hva hg =>
       rename_i ts rs' os' hj
-      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
+      have hv : ValTyFor mode c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame (Occ.operand hocc hbo hp) hl1
       rcases List.mem_cons.mp hr with rfl | hr
       · exact operand_framed hyp hocc hbo hp hl1

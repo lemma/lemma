@@ -81,7 +81,7 @@ theorem OccR.of_noBinders {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
     exact (List.length_eq_zero_iff.mp this.symm)
   subst hns
   refine ⟨?_, rfl⟩
-  have := infra.occDefinition _ _ _ _ _ _ _ hd
+  have := (infraFor .structural).occDefinition _ _ _ _ _ _ _ hd
   rcases Γ with ⟨dd, bs⟩
   simp only [List.length_nil, List.length_eq_zero_iff] at hb
   simp_all
@@ -97,7 +97,7 @@ theorem Ctx.tiedP_of_occ {c : Ctx} {A : Annotations} {π : Place} {d : Nat} {Γ 
     exact ⟨_, _, d, Γ, ns, ops, a, hd, h, by rw [hmu]; exact ⟨rfl, rfl⟩⟩
 
 /-- The place of a member of a well-typed instance has a tied occurrence, typed in each. -/
-theorem memberPlace_tied {c : Ctx} {A : Annotations} {j : Instance} (hj : InstTy c.prog A j)
+theorem memberPlace_tied {c : Ctx} {A : Annotations} {j : Instance} (hj : InstTyFor .structural c.prog A j)
     {D : Definition} {m : MemberDecl} (hD : c.prog.definitions[j.definition]? = some D)
     (hm : m ∈ D.members) : TiedP c A ⟨j.frame m.label, m.expr⟩ ∧
       TiedTy c A ⟨j.frame m.label, m.expr⟩ := by
@@ -108,7 +108,7 @@ theorem memberPlace_tied {c : Ctx} {A : Annotations} {j : Instance} (hj : InstTy
   obtain ⟨hΓ, hns⟩ := hocc'.of_noBinders rfl
   subst hΓ hns
   subst hd
-  exact (infra.frameOfInstance c.prog A j hj).1 m.label
+  exact ((infraFor .structural).frameOfInstance c.prog A j hj).1 m.label
 
 /-- A set of good frames that has the frame of no binders of an instance has every frame of no binder of the instance. -/
 theorem frameRk_of_sizeFrame {c : Ctx} {A : Annotations} {S : Frame → Prop}
@@ -141,7 +141,7 @@ theorem frameRk_of_sizeFrame {c : Ctx} {A : Annotations} {S : Frame → Prop}
       subst hΓ hns
       subst hd
       cases o' with
-      | none => exact (infra.frameOfInstance c.prog A i hty).2
-      | some l => exact (infra.frameOfInstance c.prog A i hty).1 l
+      | none => exact ((infraFor .structural).frameOfInstance c.prog A i hty).2
+      | some l => exact ((infraFor .structural).frameOfInstance c.prog A i hty).1 l
 
 end Lemma.Ir

@@ -1,4 +1,5 @@
 module
+public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Infra
 
 /-! The local soundness lemma of the forms that seek in a list: `find`, `any`, `all`, `first`, `last`
@@ -8,30 +9,32 @@ and `top`. -/
 
 namespace Lemma.Ir
 
+variable {mode : LengthMode}
+
 open Classical
 
 namespace FSeek
 
 /-- An outcome that is no value has every type. -/
 theorem noValue_ty {P : Program} {A : Annotations} {Φ : Frame} {T : Ty} {n : Nat}
-    {o : Outcome} (hn : o.NoValue) : OutcomeTy P A Φ T n o := by
+    {o : Outcome} (hn : o.NoValue) : OutcomeTyFor mode P A Φ T n o := by
   cases o with
   | val v => exact (hn v rfl).elim
   | violation => trivial
 
 /-- An outcome within a length is within a larger length. -/
-theorem outTy_mono (I : Infra) {P : Program} {A : Annotations} {Φ : Frame} {T : Ty} {n n' : Nat}
-    {o : Outcome} (h : OutcomeTy P A Φ T n o) (hn : n ≤ n') : OutcomeTy P A Φ T n' o := by
+theorem outTy_mono (I : InfraFor mode) {P : Program} {A : Annotations} {Φ : Frame} {T : Ty} {n n' : Nat}
+    {o : Outcome} (h : OutcomeTyFor mode P A Φ T n o) (hn : mode.fits n n') : OutcomeTyFor mode P A Φ T n' o := by
   cases o with
   | val v => exact I.valTyMono.1 _ _ _ _ _ _ _ h hn
   | violation => trivial
 
 /-- A violation raised by a rule has every type. -/
 theorem raise_ty {P : Program} {A : Annotations} {Φ : Frame} {T : Ty} {n : Nat} (c : Ctx)
-    (Φ' : Frame) (r : Requirement) : OutcomeTy P A Φ T n (c.raise Φ' r) := trivial
+    (Φ' : Frame) (r : Requirement) : OutcomeTyFor mode P A Φ T n (c.raise Φ' r) := trivial
 
 theorem violationOf_ty {P : Program} {A : Annotations} {Φ : Frame} {T : Ty} {n : Nat}
-    {S : List Source} {o : Outcome} (h : violationOf S = some o) : OutcomeTy P A Φ T n o := by
+    {S : List Source} {o : Outcome} (h : violationOf S = some o) : OutcomeTyFor mode P A Φ T n o := by
   unfold violationOf at h
   split at h
   · cases h
@@ -40,7 +43,7 @@ theorem violationOf_ty {P : Program} {A : Annotations} {Φ : Frame} {T : Ty} {n 
 /-- The outcome of a junction of booleans is a boolean or a violation. -/
 theorem junction_ty {P : Program} {A : Annotations} {Φ : Frame} {n : Nat} {b : Bool}
     {os : List Outcome} {o : Outcome} (h : junction b os = some o) :
-    OutcomeTy P A Φ (.elem .boolean) n o := by
+    OutcomeTyFor mode P A Φ (.elem .boolean) n o := by
   unfold junction at h
   split_ifs at h
   · cases h; exact ValTy.scalar trivial
@@ -65,57 +68,53 @@ theorem strict_cases {os : List Outcome} {f : List Value → Option Outcome} {o 
       exact Or.inl ⟨_, _, rfl⟩
 
 /-- The operand of an operator with a body, typed. -/
-theorem seek_operand (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
+theorem seek_operand {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
     {Γ : Scope} {ns : List Nat} {d : Nat} {e : Expr} {a : Ann} {l cond : Expr} {E : Elem}
-    (H : LocalHyp c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a)
+    (H : LocalHypFor mode c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a)
     (hb : e.bodyOp? = some (l, cond)) (hpl : e.parts = [l, cond])
     (hl : Typed c.prog Γ l (.list E)) :
-    ∃ al : Ann, ∀ o, Mi ⟨Φ, l⟩ = some o → OutcomeTy c.prog A Φ (.list E) al.length o := by
-  obtain ⟨F, bb, hlong⟩ := I.occLong c A L d Γ ns e a H.setup hocc
-  cases hlong with
-  | node hlen _ _ =>
+    ∃ al : Ann, ∀ o, Mi ⟨Φ, l⟩ = some o → OutcomeTyFor mode c.prog A Φ (.list E) al.length o := by
+  have hlen := hocc.arity (LengthMode.structure_of_check H.setup).shaped
   rw [hpl] at hlen
   obtain ⟨al, ab, hp⟩ := List.length_eq_two.mp hlen
   refine ⟨al, ?_⟩
   intro o hm
   exact H.sound _ _ hm d Γ al ns _ H.frame (Occ.operand hocc hb hp) hl
 
-theorem finds_ty (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {E : Elem}
-    {cond : Expr} {m k : Nat} (hsound : SoundIn c A Mi)
+theorem finds_ty (I : InfraFor mode) {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {E : Elem}
+    {cond : Expr} {m k : Nat} (hsound : SoundInFor mode c A Mi)
     {ts : List Thunk} {rs : List Place} {o : Outcome}
-    (hts : ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0) (h : Finds c Mi op Φ cond k ts rs o) :
-    OutcomeTy c.prog A Φ (.elem E) m o := by
+    (hts : ∀ t ∈ ts, ThunkTyFor mode c.prog A Φ t (.elem E) 0) (h : Finds c Mi op Φ cond k ts rs o) :
+    OutcomeTyFor mode c.prog A Φ (.elem E) m o := by
   induction h with
   | nil => exact raise_ty _ _ _
   | isTrue hc hf =>
     rename_i k' t _ rt o
-    exact outTy_mono I (I.forcesTyped c A Mi Φ t _ 0 rt o hsound hf (hts t (by simp))) (Nat.zero_le _)
+    exact outTy_mono I (I.forcesTyped c A Mi Φ t _ 0 rt o hsound hf (hts t (by simp))) (LengthMode.of_le (Nat.zero_le _))
   | isFalse hc hr ih =>
     exact ih (fun t ht => hts t (List.mem_cons_of_mem _ ht))
   | other hc hn => exact noValue_ty hn
 
-theorem force_ty (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {E : Elem}
-    {m : Nat} (hsound : SoundIn c A Mi) {t : Thunk} {rt : List Place} {o : Outcome}
-    (ht : ThunkTy c.prog A Φ t (.elem E) 0) (hf : Forces Mi t rt o) :
-    OutcomeTy c.prog A Φ (.elem E) m o :=
-  outTy_mono I (I.forcesTyped c A Mi Φ t _ 0 rt o hsound hf ht) (Nat.zero_le _)
+theorem force_ty (I : InfraFor mode) {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {E : Elem}
+    {m : Nat} (hsound : SoundInFor mode c A Mi) {t : Thunk} {rt : List Place} {o : Outcome}
+    (ht : ThunkTyFor mode c.prog A Φ t (.elem E) 0) (hf : Forces Mi t rt o) :
+    OutcomeTyFor mode c.prog A Φ (.elem E) m o :=
+  outTy_mono I (I.forcesTyped c A Mi Φ t _ 0 rt o hsound hf ht) (LengthMode.of_le (Nat.zero_le _))
 
 end FSeek
 
 open FSeek
 
-theorem soundFam_seek (I : Infra) : SoundFam Fam.seek := by
+theorem soundFam_seek (I : InfraFor mode) : SoundFamFor mode Fam.seek := by
   intro c A L Mi Φ Γ ns d e a T rs o hfam hyp hocc hP hstep
-  obtain ⟨F, b, hlong⟩ := I.occLong c A L d Γ ns e a hyp.setup hocc
-  cases hlong with
-  | node hl hloc hparts =>
+  have hl := hocc.arity (LengthMode.structure_of_check hyp.setup).shaped
   cases hP with
   | find hl1 hc1 =>
     rename_i l cond E
-    obtain ⟨al, hlo⟩ := seek_operand I hyp hocc rfl rfl hl1
+    obtain ⟨al, hlo⟩ := seek_operand hyp hocc rfl rfl hl1
     cases hstep with
     | find hm hva hf =>
-      have hv : ValTy c.prog A Φ _ (.list E) al.length := hlo _ hm
+      have hv : ValTyFor mode c.prog A Φ _ (.list E) al.length := hlo _ hm
       exact finds_ty I hyp.sound (hv.elements hva).2 hf
     | findNone hm hn => exact noValue_ty hn
   | any hl1 hc1 =>
@@ -137,7 +136,7 @@ theorem soundFam_seek (I : Infra) : SoundFam Fam.seek := by
         (by simp [Expr.IsGiven])
     cases hstep with
     | first hm hva hf =>
-      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
+      have hv : ValTyFor mode c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame hocc' hl1
       exact force_ty I hyp.sound ((hv.elements hva).2 _ (by simp)) hf
     | firstEmpty hm _ => exact raise_ty _ _ _
@@ -151,7 +150,7 @@ theorem soundFam_seek (I : Infra) : SoundFam Fam.seek := by
         (by simp [Expr.IsGiven])
     cases hstep with
     | last hm hva ht hf =>
-      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
+      have hv : ValTyFor mode c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame hocc' hl1
       exact force_ty I hyp.sound ((hv.elements hva).2 _ (List.mem_of_getLast? ht)) hf
     | lastEmpty hm _ => exact raise_ty _ _ _
@@ -163,7 +162,8 @@ theorem soundFam_seek (I : Infra) : SoundFam Fam.seek := by
     have hocc1 : Occ c.prog A d Γ ns l al :=
       Occ.part hocc (by rw [hp]; simp [Expr.parts]) (by simp [Expr.bodyOp?])
         (by simp [Expr.IsGiven])
-    have hlen : al.length ≤ a.length := hloc.2 al an hp
+    have hlen : mode.fits al.length a.length := LengthMode.of_bound hyp.setup fun bounded =>
+      I.self_bound bounded hocc al an hp
     cases hstep with
     | top hg ho =>
       rename_i os
@@ -190,7 +190,7 @@ theorem soundFam_seek (I : Infra) : SoundFam Fam.seek := by
             obtain ⟨hlt, hts⟩ := hv1.elements hts'
             split_ifs at hf
             · cases hf
-              exact ValTy.list ((List.length_take_le' _ _).trans (hlt.trans hlen))
+              exact ValTy.list (LengthMode.trans (LengthMode.of_le (List.length_take_le' _ _)) (LengthMode.trans hlt hlen))
                 (fun t ht => hts t (List.mem_of_mem_take ht))
             · cases hf; trivial
   | _ => exact hfam.elim

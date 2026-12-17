@@ -60,11 +60,11 @@ theorem occFuel_occR {P : Program} {A : Annotations} {d : Nat} {ow : Option Nat}
         (by rw [hfl] at hxc; exact hxc) hx
 
 /-- An occurrence that no list operator's body holds, of a root of a definition, is tied. -/
-theorem occR_of_occ {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d : Nat}
+theorem occR_of_occ {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {d : Nat}
     {D : Definition} (hD : c.prog.definitions[d]? = some D) {r : Option Nat × Expr × Ann}
     (hr : r ∈ D.rootsOf A d) {o : Expr × Nat × Bool × Ann} (ho : o ∈ Expr.occ 0 r.2.2 r.2.1)
     (hfl : o.2.2.1 = false) : OccR c.prog A d ⟨d, []⟩ [] [] [] r.1 o.1 o.2.2.2 := by
-  have hfit := hS.planned.haccepted.hshaped d D hD r.2 (List.mem_map_of_mem hr)
+  have hfit := hS.shaped d D hD r.2 (List.mem_map_of_mem hr)
   have hroot : OccR c.prog A d ⟨d, []⟩ [] [] [] r.1 r.2.1 r.2.2 := by
     unfold Definition.rootsOf at hr
     rcases List.mem_append.mp hr with hr | hr
@@ -76,7 +76,7 @@ theorem occR_of_occ {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
   exact occFuel_occR _ r.2.1 0 r.2.2 hfit hroot o ho hfl
 
 /-- The place of an application, in the frame of the member it is in, is tied. -/
-theorem appPlace_tied {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {i : Instance}
+theorem appPlace_tied {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {i : Instance}
     {n : Nat} {l : Option Nat} {f : Nat} {args : List (Nat × Expr)}
     (happ : c.evidence.application i.definition n = some (l, .apply f n args)) :
     TiedP c A ⟨i.frameOf l, .apply f n args⟩ := by
@@ -95,12 +95,12 @@ theorem InstanceAt.path_eq {c : Ctx} {M : Memo} {q : Key} {i : Instance} {rs : L
   | row _ _ _ _ _ _ hp _ _ => exact hp
 
 /-- The instance that the walk finds is good, and as a request makes it. -/
-theorem instanceAt_good {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup c A L)
+theorem instanceAt_good {c : Ctx} {A : Annotations} {M : Memo} (hS : StructuralSetup c A)
     (hM : MemoR c A M) {q : Key} {j : Instance} {rs : List Place} (h : InstanceAt c M q j rs) :
     ∃ S : Frame → Prop, (∀ Ψ, S Ψ → FrameClosed c A S Ψ) ∧ S j.sizeFrame ∧ InstReq c j := by
   induction h with
   | root hq =>
-    have hi : InstTy c.prog A c.rootInstance := InstTy.mk (by simp) (by simp)
+    have hi : InstTyFor .structural c.prog A c.rootInstance := InstTy.mk (by simp) (by simp)
     obtain ⟨S, hS0, hcl⟩ := RankFamC.frameRk_noArgs (c := c) (A := A) (i := c.rootInstance) rfl
       (root_instReq hS) hi (fun d hd => (((Ctx.sitesRight c) _ _).mp hd).root_eq rfl)
     exact ⟨S, hcl, hS0, root_instReq hS⟩
@@ -127,7 +127,7 @@ theorem Ctx.tiedP_sizeOf {c : Ctx} {A : Annotations} {j : Instance} {m u : Nat} 
   exact ⟨_, _, j.definition, _, _, [], _, rfl, hocc', ⟨rfl, rfl⟩⟩
 
 /-- The application that the walk reads. -/
-theorem rf_suppliedApp {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ : Frame)
+theorem rf_suppliedApp {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)
     (l : Nat) (fb : Option Expr) (rv : ReqVal) (M : Memo) (hI : RInv c A M ⟨Φ, .given l fb⟩)
     (q p : Key) (i : Instance) (rs : List Place) (n : Nat) (l' : Option Nat) (f : Nat)
     (args : List (Nat × Expr)) (hreq : c.req (Φ.instance.path ++ [.label l]) = some rv)
@@ -141,7 +141,7 @@ theorem rf_suppliedApp {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A 
     (FrameRk.move ⟨S, hSi, hcl⟩ rfl rfl)⟩
 
 /-- The member that the walk reads in the instance of a row member. -/
-theorem rf_suppliedRow {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ : Frame)
+theorem rf_suppliedRow {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)
     (l : Nat) (fb : Option Expr) (rv : ReqVal) (M : Memo) (hI : RInv c A M ⟨Φ, .given l fb⟩)
     (q p : Key) (i : Instance) (rs : List Place) (l' : Nat) (D : Definition) (m : MemberDecl)
     (hreq : c.req (Φ.instance.path ++ [.label l]) = some rv)
@@ -163,7 +163,7 @@ theorem rf_suppliedRow {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A 
       (FrameRk.move ⟨S, hSi, hcl⟩ rfl rfl)⟩
 
 /-- The size of a unit that a supplied amount names. -/
-theorem rf_suppliedSize {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Φ : Frame)
+theorem rf_suppliedSize {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)
     (l : Nat) (fb : Option Expr) (rv : ReqVal) (M : Memo) (hI : RInv c A M ⟨Φ, .given l fb⟩)
     (q : Key) (j : Instance) (rs : List Place) (m u dd : Nat) (e : Expr)
     (hreq : c.req (Φ.instance.path ++ [.label l]) = some rv)

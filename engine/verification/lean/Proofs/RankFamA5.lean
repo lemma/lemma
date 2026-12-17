@@ -22,7 +22,7 @@ def Fam.leafNoList : Expr → Prop
   | _ => False
 
 theorem rankFam_leafNoList : RankFam Fam.leafNoList := by
-  intro c A L M Φ e rs o hS hF hπ hM hlow hstep
+  intro c A M Φ e rs o hS hF hπ hM hlow hstep
   have hn : e.bodyOp? = none := by cases e <;> simp_all [Fam.leafNoList, Expr.bodyOp?]
   have hg : ¬ e.IsGiven := by cases e <;> simp_all [Fam.leafNoList, Expr.IsGiven]
   have hns : ∀ m u, e ≠ .sizeOf m u := by

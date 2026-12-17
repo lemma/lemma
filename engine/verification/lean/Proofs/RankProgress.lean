@@ -13,7 +13,7 @@ namespace Lemma.Ir
 open Classical
 
 /-- The facts about the order `Ctx.Lower` that progress needs. -/
-theorem readsLowerSpec_rank {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
+theorem readsLowerSpec_rank {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) :
     ReadsLowerSpec c A (c.Lower A) (RkP c A) (RInv c A) where
   part := fun Φ e p _ _ _ _ _ M hI _ _ hn hg hna hp => rf_part hS Φ e p M hI hn hg hna hp
   operand := fun Φ e l b _ _ _ _ _ M hI _ _ hb => rf_operand hS Φ e l b M hI hb
@@ -47,31 +47,33 @@ theorem Fam.cover (e : Expr) :
     Fam.logic, Fam.iter, Fam.seek, Fam.fold, Fam.keyed]
 
 /-- The rank invariant of the outcome of a step, from the families. -/
-theorem rankV_of_step (hF : RankFamilies) {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
-    {Φ : Frame} {e : Expr} {rs : List Place} {o : Outcome} (hS : Setup c A L)
+theorem rankV_of_step (hF : RankFamilies) {c : Ctx} {A : Annotations} {M : Memo}
+    {Φ : Frame} {e : Expr} {rs : List Place} {o : Outcome} (hS : StructuralSetup c A)
     (hfr : FramedR c A ⟨Φ, e⟩) (hM : MemoR c A M) (hl : ∀ r ∈ rs, c.Lower A r ⟨Φ, e⟩)
     (hs : Step c M ⟨Φ, e⟩ rs o) : RankV c A ⟨Φ, e⟩ o := by
   rcases Fam.cover e with h | h | h | h | h | h | h | h | h | h | h | h
-  · exact (hF.size c A L M Φ e rs o hS h hfr hM hl hs).2
-  · exact (hF.leaf c A L M Φ e rs o hS h hfr hM hl hs).2
-  · exact (hF.read c A L M Φ e rs o hS h hfr hM hl hs).2
-  · exact (hF.apply c A L M Φ e rs o hS h hfr hM hl hs).2
-  · exact (hF.given c A L M Φ e rs o hS h hfr hM hl hs).2
-  · exact (hF.unit c A L M Φ e rs o hS h hfr hM hl hs).2
-  · exact (hF.prim c A L M Φ e rs o hS h hfr hM hl hs).2
-  · exact (hF.logic c A L M Φ e rs o hS h hfr hM hl hs).2
-  · exact (hF.iter c A L M Φ e rs o hS h hfr hM hl hs).2
-  · exact (hF.seek c A L M Φ e rs o hS h hfr hM hl hs).2
-  · exact (hF.fold c A L M Φ e rs o hS h hfr hM hl hs).2
-  · exact (hF.keyed c A L M Φ e rs o hS h hfr hM hl hs).2
+  · exact (hF.size c A M Φ e rs o hS h hfr hM hl hs).2
+  · exact (hF.leaf c A M Φ e rs o hS h hfr hM hl hs).2
+  · exact (hF.read c A M Φ e rs o hS h hfr hM hl hs).2
+  · exact (hF.apply c A M Φ e rs o hS h hfr hM hl hs).2
+  · exact (hF.given c A M Φ e rs o hS h hfr hM hl hs).2
+  · exact (hF.unit c A M Φ e rs o hS h hfr hM hl hs).2
+  · exact (hF.prim c A M Φ e rs o hS h hfr hM hl hs).2
+  · exact (hF.logic c A M Φ e rs o hS h hfr hM hl hs).2
+  · exact (hF.iter c A M Φ e rs o hS h hfr hM hl hs).2
+  · exact (hF.seek c A M Φ e rs o hS h hfr hM hl hs).2
+  · exact (hF.fold c A M Φ e rs o hS h hfr hM hl hs).2
+  · exact (hF.keyed c A M Φ e rs o hS h hfr hM hl hs).2
 
-/-- Progress for the framed and ranked places, with typed and ranked outcomes, ordered by
-`Ctx.Lower`. -/
-theorem progress_rank (hF : RankFamilies) (c : Ctx) (A : Annotations) (L : Limits)
-    (hS : Setup c A L) : Progress c (FramedR c A) (RankO c A) (c.Lower A) := by
+/-- The order and existence of a step depend only on structural admission.
+The remaining local obligation concerns the outcome of that step. -/
+theorem StructuralSetup.progress {c : Ctx} {A : Annotations} (hS : StructuralSetup c A)
+    (preserve : ∀ π M rs o, FramedR c A π → MemoR c A M →
+      (∀ r ∈ rs, c.Lower A r π) → Step c M π rs o → RankO c A π o) :
+    Progress c (FramedR c A) (RankO c A) (c.Lower A) := by
   intro π hfr M h1 h3 h2 h4
   have hMR : MemoR c A M := h3
-  have E : PEnv c A L (c.Lower A) (RkP c A) (RInv c A) π M :=
+  have E : PEnv c A (c.Lower A) (RkP c A) (RInv c A) π M :=
     { setup := hS
       spec := readsLowerSpec_rank hS
       inv := ⟨hfr, hMR⟩
@@ -81,10 +83,21 @@ theorem progress_rank (hF : RankFamilies) (c : Ctx) (A : Annotations) (L : Limit
       memoFr := fun π' o ho => (h3 π' o ho).1.2
       rules := h4 }
   obtain ⟨rs, o, hs, hl⟩ := step_exists E hfr.1
-  have hmo : ∀ π' o', M π' = some o' → OkO c A π' o' := fun π' o' ho => (h3 π' o' ho).2.1
-  rcases π with ⟨Φ, e⟩
-  refine ⟨rs, o, hs, ⟨okO_of_step hS hfr.1 hmo hs,
-    rankV_of_step hF hS hfr hMR (fun r hr => (hl r hr).1) hs⟩, fun r hr => ⟨(hl r hr).1, ?_⟩⟩
+  refine ⟨rs, o, hs, preserve π M rs o hfr hMR (fun r hr => (hl r hr).1) hs,
+    fun r hr => ⟨(hl r hr).1, ?_⟩⟩
   exact step_reads_framedR hMR hs r hr
+
+theorem StructuralSetup.preserve_rank {c : Ctx} {A : Annotations}
+    (hS : StructuralSetup c A) (hF : RankFamilies) :
+    ∀ π M rs o, FramedR c A π → MemoR c A M →
+      (∀ r ∈ rs, c.Lower A r π) → Step c M π rs o → RankO c A π o := by
+  rintro ⟨Φ,e⟩ M rs o hfr hMR hl hs
+  exact ⟨okO_of_step hS hfr.1 (fun π' o' ho => (hMR π' o' ho).2.1) hs,
+    rankV_of_step hF hS hfr hMR hl hs⟩
+/-- Progress for the framed and ranked places, with typed and ranked outcomes, ordered by
+`Ctx.Lower`. -/
+theorem progress_rank (hF : RankFamilies) (c : Ctx) (A : Annotations) (L : Limits)
+    (hS : Setup c A L) : Progress c (FramedR c A) (RankO c A) (c.Lower A) :=
+  hS.structural.progress (hS.structural.preserve_rank hF)
 
 end Lemma.Ir

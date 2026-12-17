@@ -111,7 +111,7 @@ theorem part_lt (H : TS.Hyp w A L) {Φ : Frame} {e p : Expr} (hp : p ∈ e.parts
     intro r l h
     obtain ⟨d, Γ, ns, ops, a, hd, hocc, hF, h1, h2⟩ := tiedW_inv hse h
     obtain ⟨pa, hmem, hb⟩ := (hocc.ranked hR).exists_part hp
-    refine ⟨pa, tiedW_of (hocc.part_not_sizeOf H.setup hp hn hg) hd (OccR.part hocc hmem hn hg) hF, ?_⟩
+    refine ⟨pa, tiedW_of (hocc.part_not_sizeOf H.setup.structural hp hn hg) hd (OccR.part hocc hmem hn hg) hF, ?_⟩
     subst h1 h2
     exact hb
   obtain ⟨r, l, h⟩ := hne

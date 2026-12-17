@@ -47,8 +47,8 @@ theorem take_set_succ {α : Type} (l : List α) (n : Nat) (p : α) (h : n < l.le
   simp [this]
 
 /-- A push adds the item on top; the stack is below `B` before. -/
-theorem stack_push (s : eval.stacks.PlaceStack) (B : Nat) (p : eval.stacks.Pending)
-    (hok : StackOk s B) (hlt : s.top.val < B) (hB : B < Usize.max) :
+theorem stack_push_fits (s : eval.stacks.PlaceStack) (B : Nat) (p : eval.stacks.Pending)
+    (hok : StackOk s B) (hlt : s.top.val < B) (hB : B ≤ Usize.max) :
     eval.stacks.PlaceStack.push s p ⦃ r => StackOk r B ∧ r.top.val = s.top.val + 1 ∧
       stackOf r = stackOf s ++ [p] ⦄ := by
   unfold eval.stacks.PlaceStack.push
@@ -78,5 +78,11 @@ theorem stack_push (s : eval.stacks.PlaceStack) (B : Nat) (p : eval.stacks.Pendi
     · simpa using hi
     · simp only [stackOf, hv, hi, he]
       simp
+
+theorem stack_push (s : eval.stacks.PlaceStack) (B : Nat) (p : eval.stacks.Pending)
+    (hok : StackOk s B) (hlt : s.top.val < B) (hB : B < Usize.max) :
+    eval.stacks.PlaceStack.push s p ⦃ r => StackOk r B ∧ r.top.val = s.top.val + 1 ∧
+      stackOf r = stackOf s ++ [p] ⦄ :=
+  stack_push_fits s B p hok hlt hB.le
 
 end Lemma.Machine

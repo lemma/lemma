@@ -14,11 +14,11 @@ namespace Lemma.Ir
 
 open Classical
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
+variable {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
   {M : Memo}
 
 /-- **Step existence.** -/
-theorem step_exists (E : PEnv c A L Lower Fr Inv π M) (hfr : FramedG c A π) :
+theorem step_exists (E : PEnv c A Lower Fr Inv π M) (hfr : FramedGFor .structural c A π) :
     ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   rcases hfr with ⟨d, Γ, a, ns, hF, hocc, T, ht⟩ | ⟨m, u, j, hp, hj, hsz⟩
   · rcases π with ⟨Φ, e⟩

@@ -11,7 +11,7 @@ namespace Lemma.Ir
 
 open Classical
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
+variable {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
   {M : Memo}
 
 /-- The forms that read nothing, and `violate`: any outcomes of its parts. -/
@@ -36,7 +36,7 @@ theorem stepG_leaf {Rd : Place → Prop} {Φ : Frame} {e : Expr} (hf : Fam.leaf 
     exact (hpart x (by simpa [Expr.parts] using hx)).1
   | _ => exact hf.elim
 
-theorem stepEx_leaf (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_leaf (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.leaf e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have G := E.reads hπ h
@@ -56,7 +56,7 @@ theorem stepG_apply {Rd : Place → Prop} {Φ : Frame} {e : Expr} (hf : Fam.appl
   | apply f n args => exact ⟨[], _, Step.apply, by simp⟩
   | _ => exact hf.elim
 
-theorem stepEx_apply (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_apply (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.apply e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   subst hπ
@@ -107,7 +107,7 @@ theorem stepG_read {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
       · exact hr
   | _ => exact hf.elim
 
-theorem stepEx_read (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_read (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.read e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have G := E.reads hπ h
@@ -115,7 +115,7 @@ theorem stepEx_read (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} 
   exact stepG_read G hf
 
 theorem magnitude_of_sizeTy {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {m n : Nat}
-    (h : ValTy P A Φ v (P.sizeTy m) n) : ∃ q, v.magnitude = some q := by
+    (h : ValTyFor .structural P A Φ v (P.sizeTy m) n) : ∃ q, v.magnitude = some q := by
   unfold Program.sizeTy at h
   split at h <;> cases h with
   | scalar h => cases v <;> simp_all [Value.OfElem, Value.magnitude, Value.countMagnitude]
@@ -144,8 +144,8 @@ theorem stepG_sizeOf {Rd : Place → Prop} {j : Instance} {m u : Nat}
 
 /-- The place of the size of a unit. It has a step when the table of the definition of the instance
 has the unit (`hsz`): the framed places of sizes (`FramedG`) do not say so. -/
-theorem stepEx_sizeOf (E : PEnvB c A L Lower Fr Inv π M) {j : Instance} {m u : Nat}
-    (hπ : π = ⟨j.sizeFrame, .sizeOf m u⟩) (hj : InstTy c.prog A j)
+theorem stepEx_sizeOf (E : PEnvB c A Lower Fr Inv π M) {j : Instance} {m u : Nat}
+    (hπ : π = ⟨j.sizeFrame, .sizeOf m u⟩) (hj : InstTyFor .structural c.prog A j)
     (hsz : ∃ (D : Definition) (e : Expr), c.prog.definitions[j.definition]? = some D ∧
       D.size m u = some e) :
     ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
@@ -156,8 +156,8 @@ theorem stepEx_sizeOf (E : PEnvB c A L Lower Fr Inv π M) {j : Instance} {m u : 
   subst hm hu
   have hocc : Occ c.prog A j.definition ⟨j.definition, []⟩ [] r.size
       (A.size j.definition t.measure r.name) := Occ.size hD ht hr
-  have hty := ((E.setup.planned.haccepted.htyped.2.2 _ D hD).2.2 t ht r hr).1
-  have hF := (infra.frameOfInstance c.prog A j hj).2
+  have hty := ((E.setup.typed.2.2 _ D hD).2.2 t ht r hr).1
+  have hF := ((infraFor .structural).frameOfInstance c.prog A j hj).2
   obtain ⟨oe, hoe, hok⟩ := E.get (FramedG.of_typed ⟨_, _, _, _, hF, hocc, _, hty⟩) hlow.2 hlow.1
   have hv := hok.1 _ _ _ _ _ hF hocc hty
   refine ⟨hlow, oe, hoe, fun v hv' => ?_⟩

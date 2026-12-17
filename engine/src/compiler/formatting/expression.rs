@@ -40,7 +40,8 @@ pub(crate) enum SyntaxView<'a, N: SyntaxNode<'a>> {
     Not(N),
     IsVeto(N),
     IsNotVeto(N),
-    /// `floor x`, `lower r`: keyword taking one operand.
+    Negated(N),
+    /// `sqrt x`, `lower r`: keyword taking one operand.
     Prefix(&'a dyn fmt::Display, N),
     DateRelative(&'a DateRelativeKind, N),
     DateCalendar(&'a DateCalendarKind, &'a CalendarPeriodUnit, N),
@@ -173,7 +174,7 @@ fn view_precedence<'a, N: SyntaxNode<'a>>(view: &SyntaxView<'a, N>) -> u8 {
         SyntaxView::ListCommand { .. } => PIPE_PRECEDENCE,
         SyntaxView::Chain { level, .. } => arithmetic_precedence(level),
         SyntaxView::UnitConversion(..) => 9,
-        SyntaxView::Prefix(..) => 10,
+        SyntaxView::Prefix(..) | SyntaxView::Negated(_) => 10,
         SyntaxView::RangeLiteral(..)
         | SyntaxView::PastFutureRange(..)
         | SyntaxView::Atom { .. }
@@ -206,6 +207,7 @@ fn starts_with_sign<'a, N: SyntaxNode<'a>>(mut node: N) -> bool {
             SyntaxView::Atom {
                 starts_with_sign, ..
             } => return starts_with_sign,
+            SyntaxView::Negated(_) => return true,
             SyntaxView::RangeLiteral(left, _) => node = left,
             _ => return false,
         }
@@ -217,9 +219,8 @@ fn is_comparison_operand<'a, N: SyntaxNode<'a>>(node: N) -> bool {
     expression_precedence(node) == OPERAND_PRECEDENCE
 }
 
-/// Operand a prefix operator (`floor`, `lower`, `not`) takes without parentheses:
-/// one operand, or another bare prefix operator (`floor abs x`).
-fn is_prefix_bare_operand<'a, N: SyntaxNode<'a>>(mut operand: N) -> bool {
+/// Bare `not` retains its restricted operand and terminator rules.
+fn is_bare_not_operand<'a, N: SyntaxNode<'a>>(mut operand: N) -> bool {
     loop {
         match operand.view() {
             SyntaxView::Prefix(_, inner) => operand = inner,
@@ -270,7 +271,7 @@ enum TailStep<N> {
 
 /// True when the printed expression ends in a bare argument, so an operator after it
 /// would be a parse Error. Such an operand prints its tail in call form (`{:#}`):
-/// `staff -> sum(bonus) * 2`, `abs(x) + 1`.
+/// `staff -> sum(bonus) > 5`, `not(a) and b`.
 fn ends_with_bare_argument<'a, N: SyntaxNode<'a>>(mut node: N) -> bool {
     loop {
         let view = node.view();
@@ -311,10 +312,10 @@ fn ends_with_bare_argument<'a, N: SyntaxNode<'a>>(mut node: N) -> bool {
             | SyntaxView::RangeContainment(_, right)
             | SyntaxView::RangeLiteral(_, right)
             | SyntaxView::PastFutureRange(_, right) => right_spine(right, my_prec, None),
-            SyntaxView::Prefix(_, operand) | SyntaxView::Not(operand) => {
-                TailStep::Decided(is_prefix_bare_operand(operand))
-            }
-            SyntaxView::Atom { .. }
+            SyntaxView::Not(operand) => TailStep::Decided(is_bare_not_operand(operand)),
+            SyntaxView::Prefix(..)
+            | SyntaxView::Negated(_)
+            | SyntaxView::Atom { .. }
             | SyntaxView::ImplicitRowValue
             | SyntaxView::UnitConversion(..)
             | SyntaxView::IsVeto(_)
@@ -395,7 +396,7 @@ fn push_parenthesized<'a, N: SyntaxNode<'a>>(out: &mut Vec<Piece<'a, N>>, node: 
 /// Operand of a binary operator. Precedence decides parentheses.
 ///
 /// An operand ending in a bare argument uses call form on either side, so both
-/// operands read alike: `sqrt(4) * sqrt(9)`, `2 * lines -> sum(qty)`. On the right,
+/// operands read alike: `staff -> sum(qty) > staff -> sum(limit)`. On the right,
 /// `not` keeps its bare form: `a and not b`. On the left it cannot: `not(a) and b`.
 fn binary_operand<'a, N: SyntaxNode<'a>>(
     out: &mut Vec<Piece<'a, N>>,
@@ -455,25 +456,6 @@ fn call_tail<'a, N: SyntaxNode<'a>>(out: &mut Vec<Piece<'a, N>>, child: N) {
         node: child,
         alternate: ends_with_bare_argument(child),
     });
-}
-
-/// `kw operand` when the operand stands bare and nothing follows; `kw(operand)` otherwise.
-fn prefix_operator<'a, N: SyntaxNode<'a>>(
-    out: &mut Vec<Piece<'a, N>>,
-    keyword: Piece<'a, N>,
-    operand: N,
-    alternate: bool,
-) {
-    out.push(keyword);
-    if !alternate && is_prefix_bare_operand(operand) {
-        out.push(Piece::Text(" "));
-        out.push(Piece::Node {
-            node: operand,
-            alternate: false,
-        });
-    } else {
-        push_parenthesized(out, operand);
-    }
 }
 
 fn comparison_pieces<'a, N: SyntaxNode<'a>>(
@@ -808,7 +790,16 @@ fn node_pieces<'a, N: SyntaxNode<'a>>(
             out.push(Piece::Text(" is not veto"));
         }
         SyntaxView::Not(operand) => {
-            prefix_operator(&mut out, Piece::Text("not"), operand, alternate);
+            out.push(Piece::Text("not"));
+            if !alternate && is_bare_not_operand(operand) {
+                out.push(Piece::Text(" "));
+                out.push(Piece::Node {
+                    node: operand,
+                    alternate: false,
+                });
+            } else {
+                push_parenthesized(&mut out, operand);
+            }
         }
         SyntaxView::IsVeto(operand) => {
             binary_operand(&mut out, operand, my_prec, OperandSide::Left, None);
@@ -833,7 +824,24 @@ fn node_pieces<'a, N: SyntaxNode<'a>>(
             }
         }
         SyntaxView::Prefix(keyword, operand) => {
-            prefix_operator(&mut out, Piece::Shown(keyword), operand, alternate);
+            out.push(Piece::Shown(keyword));
+            out.push(Piece::Text(" "));
+            // A leading '(' ends the prefix argument at its matching ')'.
+            // Keep the entire range inside when its first endpoint needs grouping.
+            if matches!(operand.view(), SyntaxView::RangeLiteral(left, _) if expression_precedence(left) < OPERAND_PRECEDENCE)
+            {
+                push_parenthesized(&mut out, operand);
+            } else {
+                unary_operand(&mut out, operand, my_prec, None, false);
+            }
+        }
+        SyntaxView::Negated(operand) => {
+            out.push(Piece::Text("-"));
+            if starts_with_sign(operand) || matches!(operand.view(), SyntaxView::RangeLiteral(..)) {
+                push_parenthesized(&mut out, operand);
+            } else {
+                unary_operand(&mut out, operand, my_prec, None, false);
+            }
         }
         SyntaxView::DateRelative(kind, date) => {
             call_tail(&mut out, date);
@@ -1163,11 +1171,11 @@ mod tests {
     }
 
     #[test]
-    fn nary_operand_ending_in_bare_argument_uses_call_form() {
+    fn nary_operand_keeps_bare_math_prefix() {
         let last = sum(vec![name("a"), Tree::Abs(Box::new(name("x")))]);
-        assert_eq!(print(&last), "a + abs(x)");
+        assert_eq!(print(&last), "a + abs x");
         let first = sum(vec![Tree::Abs(Box::new(name("x"))), name("a")]);
-        assert_eq!(print(&first), "abs(x) + a");
+        assert_eq!(print(&first), "abs x + a");
     }
 
     #[test]
@@ -1215,8 +1223,8 @@ mod tests {
     }
 
     #[test]
-    fn filled_chain_uses_call_form_for_bare_right_operand() {
+    fn filled_chain_keeps_bare_math_prefix() {
         let tree = product(vec![name("n"), Tree::Abs(Box::new(name("x")))]);
-        assert_eq!(display_filled(&tree, 4, "  ").unwrap(), "n\n  * abs(x)");
+        assert_eq!(display_filled(&tree, 4, "  ").unwrap(), "n\n  * abs x");
     }
 }

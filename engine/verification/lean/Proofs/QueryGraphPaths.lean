@@ -55,7 +55,7 @@ theorem rows_of_member (hs : Setup c A L) {d f : Nat} {D : Definition} {m : Memb
     (ht : m.ty = .list (.inst {f}) ∨ m.ty = .list (.row f)) :
     L.rows ≤ memberTotal c.prog A := by
   have found := FGiven.member_eq (hs.definitionOk hd).1.1 hm rfl
-  obtain ⟨fb, expr⟩ := RankFamC.given_of_isGiven hs hd found hg
+  obtain ⟨fb, expr⟩ := RankFamC.given_of_isGiven hs.structural hd found hg
   have ty : c.prog.memberTy d m.label = some m.ty := by simp [Program.memberTy, hd, found]
   have seq : m.ty.IsSeq := by rcases ht with h | h <;> rw [h] <;> trivial
   have sup : m.ty.Suppliable := by

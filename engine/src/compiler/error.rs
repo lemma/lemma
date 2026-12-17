@@ -183,6 +183,9 @@ impl serde::Serialize for crate::compiler::Error {
                 use crate::runtime::RequestError;
                 let (reason, index) = match error {
                     RequestError::Selection => ("selection", None),
+                    RequestError::IndexOverflow => ("index_overflow", None),
+                    RequestError::LayoutOverflow => ("layout_overflow", None),
+                    RequestError::AllocationRefused => ("allocation_refused", None),
                     RequestError::TooLarge => ("too_large", None),
                     RequestError::InvalidPath(index) => ("invalid_path", Some(index)),
                     RequestError::InvalidValue(index) => ("invalid_value", Some(index)),

@@ -38,10 +38,12 @@ theorem Elem.Sub.inst_right {a : Finset Nat} {e : Elem} (h : Elem.Sub (.inst a) 
   | refl => exact ⟨a, rfl, subset_rfl⟩
   | inst h1 => exact ⟨_, rfl, h1⟩
 
+variable {mode : LengthMode}
+
 mutual
 
 theorem valTySub_val {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T T' : Ty} {n : Nat}
-    (h : ValTy P A Φ v T n) (hs : Ty.Sub T T') : ValTy P A Φ v T' n := by
+    (h : ValTyFor mode P A Φ v T n) (hs : Ty.Sub T T') : ValTyFor mode P A Φ v T' n := by
   cases h with
   | scalar ho =>
     cases hs with
@@ -85,14 +87,14 @@ theorem valTySub_val {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T
       | row h2 => exact ValTy.inst hi (hd ▸ h2)
 
 theorem valTySub_thunk {P : Program} {A : Annotations} {Φ : Frame} {t : Thunk} {T T' : Ty}
-    {n : Nat} (h : ThunkTy P A Φ t T n) (hs : Ty.Sub T T') : ThunkTy P A Φ t T' n := by
+    {n : Nat} (h : ThunkTyFor mode P A Φ t T n) (hs : Ty.Sub T T') : ThunkTyFor mode P A Φ t T' n := by
   cases h with
   | ready h => exact ThunkTy.ready (valTySub_val h hs)
   | pending hf ho ht hl htr => exact ThunkTy.pending hf ho ht hl (Transports.sub htr hs)
 
 end
 
-theorem valTySub : ValTySub :=
+theorem valTySub (mode : LengthMode) : ValTySub mode :=
   ⟨fun _ _ _ _ _ _ _ h hs => valTySub_val h hs, fun _ _ _ _ _ _ _ h hs => valTySub_thunk h hs⟩
 
 end Lemma.Ir

@@ -238,9 +238,9 @@ theorem Step.strictPart {Φ : Frame} {e p : Expr} {rs : List Place} {o : Outcome
 
 /-- A `choose` whose way read must have the key, at a related frame, has no value when the key has
 none. -/
-theorem Chooses.mustNoValue {Φ Ψ : Frame} {bs : List (Expr × Expr)} {d : Expr} {rs : List Place}
-    {o : Outcome} (h : Chooses M Φ bs d rs o) (hm : MustChoose c A L Ψ bs d k)
-    (hgood : ∀ p o, M ⟨Φ, p⟩ = some o → Must c A L ⟨Ψ, p⟩ k → o.NoValue) : o.NoValue := by
+theorem Chooses.mustNoValue {R : Place → Instance → Prop} {Φ Ψ : Frame} {bs : List (Expr × Expr)} {d : Expr} {rs : List Place}
+    {o : Outcome} (h : Chooses M Φ bs d rs o) (hm : MustChooseFor c R Ψ bs d k)
+    (hgood : ∀ p o, M ⟨Φ, p⟩ = some o → MustFor c R ⟨Ψ, p⟩ k → o.NoValue) : o.NoValue := by
   induction h with
   | default hd =>
     cases hm with
@@ -270,18 +270,24 @@ theorem PRel.ofFrame {w : World} {Φ Ψ : Frame} (h : FRel w Φ Ψ) {e : Expr} :
     PRel w ⟨Φ, e⟩ ⟨Ψ, e⟩ :=
   ⟨rfl, h⟩
 
+/-- The receiving instance of a projection is represented at the same
+operand in every related frame. No other outcome requires a witness. -/
+def ProjectionCoverage (w : World) (R : Place → Instance → Prop) (M : Memo) (π : Place) : Prop :=
+  ∀ Φ x l ds ty, π = ⟨Φ, .project x l ds ty⟩ → ∀ j, M ⟨Φ,x⟩ = some (.val (.inst j)) →
+    ∀ Ψ, FRel w Φ Ψ →
+      ∃ j', R ⟨Ψ,x⟩ j' ∧ IRel w j j'
+
 /-- The rule of a place that relates to a place that must have a key that the request does not
 supply gives no value, when no place it reads that relates to a place that must have the key has a
-value. The outcomes of the places it reads are covered at the places they relate to, in the requests
-that a plan of the program of `c` may accept. -/
-theorem Step.mustNoValue {π π' : Place} {rs : List Place} {o : Outcome}
+value. Only a projection that actually reads a receiver needs an instance
+in the accepting world. -/
+theorem Step.mustNoValue {w : World} {R : Place → Instance → Prop} {π π' : Place} {rs : List Place} {o : Outcome}
     (hp : c'.prog = c.prog) (hk : c'.req k = none)
     (hpath : Segment.position 0 ∉ π.frame.instance.path)
-    (hgood : ∀ ρ o, M ρ = some o → ∀ ρ', PRel (c.accepting A L) ρ ρ' → Must c A L ρ' k →
+    (hgood : ∀ ρ o, M ρ = some o → ∀ ρ', PRel w ρ ρ' → MustFor c R ρ' k →
       o.NoValue)
-    (hcov : ∀ ρ o, M ρ = some o → ∀ ρ', PRel (c.accepting A L) ρ ρ' →
-      Covered (c.accepting A L) ρ' o)
-    (hs : Step c' M π rs o) (hπ : PRel (c.accepting A L) π π') (hm : Must c A L π' k) :
+    (hcov : ProjectionCoverage w R M π)
+    (hs : Step c' M π rs o) (hπ : PRel w π π') (hm : MustFor c R π' k) :
     o.NoValue := by
   obtain ⟨Φ, e⟩ := π
   obtain ⟨Ψ, e'⟩ := π'
@@ -373,7 +379,7 @@ theorem Step.mustNoValue {π π' : Place} {rs : List Place} {o : Outcome}
   | member h =>
     cases hs with
     | project he hD hm' hM =>
-      obtain ⟨j', hj', hrel⟩ := Covered.inst (hcov _ _ he _ (PRel.ofFrame hΦ))
+      obtain ⟨j', hj', hrel⟩ := hcov _ _ _ _ _ rfl _ he _ hΦ
       rw [hp, ← IRel.definition hrel] at hD
       exact hgood _ _ hM _ (PRel.ofFrame (FRel.ofInstance hrel (some _))) (h j' hj' _ _ hD hm')
     | projectNone _ hn => exact hn
@@ -411,13 +417,56 @@ theorem Ctx.accepting_congr {c c' : Ctx} {A : Annotations} {L : Limits} (hp : c'
 
 /-! ## The theorem -/
 
-/-- Unavoidable: no accepted request of the program that leaves a `must` key of a place unsupplied
-gives the place a value. The answer of the request is followed in the requests that a plan of the
-program accepts (`sim_mayOut_accepting`), where `must` is stated: by induction along the answer, an
-entry related to a place that must have the key has no value. -/
-theorem unavoidable (c c' : Ctx) (A : Annotations) (L : Limits) (es' : List Entry) :
-    Unavoidable c c' A L es' := by
-  intro hS' hT hp hδ ha e' he' k hm hk
+/-- Unavoidability for a concrete answer without a size or depth estimate.
+Only receivers actually read by the steps need to be covered. -/
+theorem unavoidable_of_receivers {c c' : Ctx} {w : World} {R : Place → Instance → Prop}
+    {es' : List Entry} {e' : Entry} {k : Key}
+    (hp : c'.prog = c.prog) (hans : IsAnswer c' es')
+    (paths : ∀ e ∈ es', Segment.position 0 ∉ e.place.frame.instance.path)
+    (receivers : ∀ i e, es'[i]? = some e →
+      ProjectionCoverage w R (Memo.ofEntries (es'.take i)) e.place)
+    (he' : e' ∈ es') (hm : MustFor c R e'.place k) (hk : c'.req k = none) :
+    e'.outcome.NoValue := by
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he'
+  suffices key : ∀ (i : Nat) (e : Entry), es'[i]? = some e →
+      ∀ π', PRel w e.place π' → MustFor c R π' k → e.outcome.NoValue from
+    key i e' hi _ (PRel.refl _ _) hm
+  intro i
+  induction i using Nat.strong_induction_on with
+  | _ i ih =>
+    intro e he π' hπ hme
+    refine Step.mustNoValue hp hk (paths e (List.mem_of_getElem? he))
+      ?_ (receivers i e he) (hans.2 i e he) hπ hme
+    · intro ρ o hM ρ' hρ hρm
+      obtain ⟨j, a, hj, ha', rfl, rfl⟩ := Memo.ofEntries_take hM
+      exact ih j hj a ha' ρ' hρ hρm
+
+/-- A new successful request that omits an established mandatory key
+must have evaluated a projection whose actual receiver was not represented.
+This locates the operand and its instance in the answer prefix. -/
+theorem omitted_requires_projection {c w : Ctx} {A : Annotations} {L : Limits}
+    {es : List Entry} {e : Entry} {v : Value} {k : Key}
+    (hp : w.prog = c.prog) (hans : IsAnswer w es)
+    (paths : ∀ a ∈ es, Segment.position 0 ∉ a.place.frame.instance.path)
+    (he : e ∈ es) (hv : e.outcome = .val v) (hm : Must c A L e.place k)
+    (hk : w.req k = none) :
+    ∃ i a, es[i]? = some a ∧ ∃ Φ x l ds ty, a.place = ⟨Φ, .project x l ds ty⟩ ∧
+      ∃ j, Memo.ofEntries (es.take i) ⟨Φ,x⟩ = some (.val (.inst j)) ∧
+        ∃ Ψ, FRel (c.accepting A L) Φ Ψ ∧
+          ∀ j', c.MayInst A L ⟨Ψ,x⟩ j' → ¬ IRel (c.accepting A L) j j' := by
+  by_contra absent
+  apply unavoidable_of_receivers (w := c.accepting A L) hp hans paths _ he hm hk v hv
+  intro i a ha Φ x l ds ty proj j found Ψ rel
+  by_contra noReceiver
+  exact absent ⟨i,a,ha,Φ,x,l,ds,ty,proj,j,found,Ψ,rel,
+    fun j' hj' link => noReceiver ⟨j',hj',link⟩⟩
+
+/-- The accepting analysis covers each projection at its actual read. -/
+theorem accepting_projection_coverage {c c' : Ctx} {A : Annotations} {L : Limits}
+    {es' : List Entry} (hS' : Setup c' A L) (hT : TotalLaw c' (c'.prog.bound A L.rows) es')
+    (hp : c'.prog = c.prog) (hδ : c'.δ = c.δ) (ha : c'.ann = c.ann) :
+    ∀ i e, es'[i]? = some e →
+      ProjectionCoverage (c.accepting A L) (c.MayInst A L) (Memo.ofEntries (es'.take i)) e.place := by
   have hacc : c'.Accepts c' := ⟨rfl, rfl, rfl, hS'.intake.1⟩
   have hans := hT.1
   have hel : ∀ e ∈ es', ¬ e.place.IsElement :=
@@ -430,21 +479,20 @@ theorem unavoidable (c c' : Ctx) (A : Annotations) (L : Limits) (es' : List Entr
     intro j a ha' ρ' hρ
     rw [← Ctx.accepting_congr hp hδ ha] at hρ ⊢
     exact sim_mayOut_accepting hS' hS' hacc (hmay j a ha').1 hρ
-  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he'
-  suffices key : ∀ (i : Nat) (e : Entry), es'[i]? = some e →
-      ∀ π', PRel (c.accepting A L) e.place π' → Must c A L π' k → e.outcome.NoValue from
-    key i e' hi _ (PRel.refl _ _) hm
-  intro i
-  induction i using Nat.strong_induction_on with
-  | _ i ih =>
-    intro e he π' hπ hme
-    refine Step.mustNoValue hp hk (entry_path hS' hans hT.placedIn (List.mem_of_getElem? he))
-      ?_ ?_ (hans.2 i e he) hπ hme
-    · intro ρ o hM ρ' hρ hρm
-      obtain ⟨j, a, hj, ha', rfl, rfl⟩ := Memo.ofEntries_take hM
-      exact ih j hj a ha' ρ' hρ hρm
-    · intro ρ o hM ρ' hρ
-      obtain ⟨j, a, _, ha', rfl, rfl⟩ := Memo.ofEntries_take hM
-      exact hcov j a ha' ρ' hρ
+  intro i e he Φ x l ds ty proj j hM Ψ hΦ
+  obtain ⟨idx,a,_,ha',hp',ho⟩ := Memo.ofEntries_take hM
+  have cov := hcov idx a ha' ⟨Ψ,x⟩ (by rw [hp']; exact PRel.ofFrame hΦ)
+  rw [ho] at cov
+  exact Covered.inst cov
+
+/-- Unavoidable: no accepted request of the program that leaves a `must` key of a place unsupplied
+gives the place a value. The answer of the request is followed in the requests that a plan of the
+program accepts (`sim_mayOut_accepting`), where `must` is stated: by induction along the answer, an
+entry related to a place that must have the key has no value. -/
+theorem unavoidable (c c' : Ctx) (A : Annotations) (L : Limits) (es' : List Entry) :
+    Unavoidable c c' A L es' := by
+  intro hS' hT hp hδ ha e' he' k hm hk
+  exact unavoidable_of_receivers hp hT.1 (fun _ => entry_path hS' hT.1 hT.placedIn)
+    (accepting_projection_coverage hS' hT hp hδ ha) he' hm hk
 
 end Lemma.Ir

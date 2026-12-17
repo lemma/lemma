@@ -8,7 +8,7 @@ use crate::eval::request::ReqVal;
 use crate::ir::syntax::{Elem, Ty};
 
 /// What a request can supply: Lean `Ty.Suppliable`.
-fn suppliable(ty: &Ty) -> bool {
+pub(crate) fn suppliable(ty: &Ty) -> bool {
     match ty {
         Ty::Elem(e) => no_instance(e),
         Ty::List(e) => {

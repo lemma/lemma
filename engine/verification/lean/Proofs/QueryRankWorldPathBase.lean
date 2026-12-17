@@ -82,7 +82,7 @@ theorem RKP.fallback_lt (H : TS.Hyp w A L) {Φ : Frame} {l : Nat} {f : Expr}
         obtain ⟨pa, hpa⟩ := List.length_eq_one_iff.mp hl
         exact ⟨pa, hpa⟩
       have hmem : (f, pa) ∈ (some f).toList.zip a.parts := by simp [hpa]
-      refine ⟨pa, tiedW_of (hocc.fallback_not_sizeOf H.setup rfl) hd (OccR.fallback hocc hmem) hF, ?_⟩
+      refine ⟨pa, tiedW_of (hocc.fallback_not_sizeOf H.setup.structural rfl) hd (OccR.fallback hocc hmem) hF, ?_⟩
       rw [← h1]
       exact hfb _ hmem
   obtain ⟨r, l0, h⟩ := hg.inv.1
@@ -118,7 +118,7 @@ theorem RKP.app_good (H : TS.Hyp w A L) {i : Instance} {n : Nat} {l : Option Nat
     GoodP w A ⟨i.frameOf l, e⟩ ∧ LeafW w ⟨i.frameOf l, e⟩ := by
   obtain ⟨D, hD, r, hr, hrl, o, ho, hfl, hoe, f', args', hfa⟩ :=
     (H.setup.agrees.2.2 i.definition n l e).mp he
-  have hocc := occR_of_occ H.setup hD hr ho hfl
+  have hocc := occR_of_occ H.setup.structural hD hr ho hfl
   rw [hoe, hrl] at hocc
   have ht := tiedW_of (π := ⟨i.frameOf l, e⟩) (fun m u h => by rw [hfa] at h; cases h) rfl
     hocc (TS.frameW_of hT l)

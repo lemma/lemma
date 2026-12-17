@@ -2,15 +2,8 @@ module
 public import Proofs.AnswerExists
 public import Proofs.Bound
 
-/-! Theorem 2, the answer exists: the extension argument.
-
-What remains of theorem 2 after the bound is the evaluation itself: an outcome for every place that
-a sweep reaches, each given by its rule from outcomes of places that are lower in a well-founded
-order. This file proves that such an assignment gives the answer, without asking that the set of
-its places is finite: a good answer that leaves a swept place without an entry is extended by the
-places that the rule of that place reaches and that have no entry, and the length of an answer in
-which every entry is swept or read by a later one is at most the bound (`answerWithinBound`), so a
-longest good answer leaves no swept place without an entry. -/
+/-! Extend an answer by the lower places its next rule needs, retaining
+earlier entries and recording which places are read by later ones. -/
 
 @[expose] public section
 
@@ -145,11 +138,11 @@ theorem NR.finite {G : Memo} {Lower : Place → Place → Prop} (hwf : WellFound
 /-- A good answer for the kind `R`, kept when entries are added, that leaves a place of the kind with
 an outcome in `G` without an entry, is extended by the places that the rule of that place reaches and
 that have no entry. -/
-theorem extend_goodR {c : Ctx} {Lower : Place → Place → Prop} {G : Memo}
+theorem extend_cover {c : Ctx} {Lower : Place → Place → Prop} {G : Memo}
     {R : List Entry → Place → Prop} (hR : ∀ es new π, R es π → R (es ++ new) π)
     (h : WeakAssignment c Lower G) {es : List Entry} (hg : GoodAnsR c R G es) {π : Place}
     (hsw : R es π) (hGπ : G π ≠ none) (hno : ¬ HasEntry es π) :
-    ∃ es', GoodAnsR c R G es' ∧ es.length < es'.length := by
+    ∃ new, GoodAnsR c R G (es ++ new) ∧ HasEntry (es ++ new) π := by
   obtain ⟨hA, hall, hG⟩ := hg
   have hnd : (es.map (·.place)).Nodup := hA.1
   let out : Place → Outcome := fun x => (G x).getD (.val (.bool true))
@@ -224,7 +217,7 @@ theorem extend_goodR {c : Ctx} {Lower : Place → Place → Prop} {G : Memo}
     intro i e he
     rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp he).1]
     exact he
-  refine ⟨es', ⟨⟨hnd', ?_⟩, ?_, hG'⟩, ?_⟩
+  refine ⟨new, ⟨⟨hnd', ?_⟩, ?_, hG'⟩, ?_⟩
   · intro i e he
     by_cases hi : i < es.length
     · rw [List.getElem?_append_left hi] at he
@@ -293,9 +286,18 @@ theorem extend_goodR {c : Ctx} {Lower : Place → Place → Prop} {G : Memo}
           have hkk : k < k' := hlord k k' x y hlk hk' hlow
           exact ⟨es.length + k', mk x, mk y, by omega, hnew_get k x hlk, hnew_get k' y hk', hxy⟩
   · have hπl : π ∈ l := (hl π).mpr .here
-    have : 0 < l.length := List.length_pos_of_mem hπl
-    simp only [es', new, List.length_append, List.length_map]
-    omega
+    exact ⟨mk π, List.mem_append_right _ (List.mem_map.mpr ⟨π, hπl, rfl⟩), rfl⟩
+
+theorem extend_goodR {c : Ctx} {Lower : Place → Place → Prop} {G : Memo}
+    {R : List Entry → Place → Prop} (hR : ∀ es new π, R es π → R (es ++ new) π)
+    (h : WeakAssignment c Lower G) {es : List Entry} (hg : GoodAnsR c R G es) {π : Place}
+    (hsw : R es π) (hGπ : G π ≠ none) (hno : ¬ HasEntry es π) :
+    ∃ es', GoodAnsR c R G es' ∧ es.length < es'.length := by
+  obtain ⟨new, hn, he⟩ := extend_cover hR h hg hsw hGπ hno
+  have hne : new ≠ [] := by
+    rintro rfl
+    exact hno (by simpa using he)
+  exact ⟨_, hn, by simpa using List.length_pos_iff.mpr hne⟩
 
 /-- The memo of a list of entries is part of the memo of a longer one. -/
 theorem ofEntries_append_some {es new : List Entry} {π : Place} {o : Outcome}
@@ -304,46 +306,5 @@ theorem ofEntries_append_some {es new : List Entry} {π : Place} {o : Outcome}
   rw [List.find?_append]
   obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp h
   simp [hx]
-
-theorem extend_good {c : Ctx} {Lower : Place → Place → Prop} {G : Memo}
-    (h : WeakAssignment c Lower G) {es : List Entry} (hg : GoodAns c G es) {π : Place}
-    (hsw : Swept c (Memo.ofEntries es) π) (hno : ¬ HasEntry es π) :
-    ∃ es', GoodAns c G es' ∧ es.length < es'.length :=
-  extend_goodR (R := fun es π => Swept c (Memo.ofEntries es) π)
-    (fun _ _ _ hs => Swept.mono (fun _ _ h' => ofEntries_append_some h') hs) h hg hsw
-    (h.swept π (Swept.mono (fun _ _ ho => G_ofEntries hg.1.1 hg.2.2 ho) hsw)) hno
-
-/-- Theorem 2, the answer exists, from an assignment of outcomes to places. -/
-theorem answer_of_weak {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    {Lower : Place → Place → Prop} {G : Memo} (h : WeakAssignment c Lower G) :
-    ∃ es, SweepLaw c (c.prog.bound A L.rows) es := by
-  have main : ∀ k, ∀ es, GoodAns c G es → c.prog.bound A L.rows ≤ es.length + k →
-      ∃ es', GoodAns c G es' ∧ ∀ π, Swept c (Memo.ofEntries es') π → HasEntry es' π := by
-    intro k
-    induction k with
-    | zero =>
-      intro es hg hk
-      by_contra hcon
-      have hn : ¬ ∀ π, Swept c (Memo.ofEntries es) π → HasEntry es π :=
-        fun hh => hcon ⟨es, hg, hh⟩
-      push Not at hn
-      obtain ⟨π, hsw, hno⟩ := hn
-      obtain ⟨es', hg', hlt⟩ := extend_good h hg hsw hno
-      have := answerWithinBound c A L hS es' hg'.1
-        (fun i e he => (hg'.2.1 i e he).imp_left swept_placedIn)
-      omega
-    | succ k ih =>
-      intro es hg hk
-      by_cases hc : ∀ π, Swept c (Memo.ofEntries es) π → HasEntry es π
-      · exact ⟨es, hg, hc⟩
-      · push Not at hc
-        obtain ⟨π, hsw, hno⟩ := hc
-        obtain ⟨es', hg', hlt⟩ := extend_good h hg hsw hno
-        exact ih es' hg' (by omega)
-  obtain ⟨es, hg, hc⟩ := main (c.prog.bound A L.rows) []
-    ⟨⟨by simp, fun (i : Nat) e he => by simp at he⟩, fun (i : Nat) e he => by simp at he,
-      fun e he => by simp at he⟩ (by simp)
-  exact ⟨es, hg.1, hc, answerWithinBound c A L hS es hg.1
-    (fun i e he => (hg.2.1 i e he).imp_left swept_placedIn), hg.2.1⟩
 
 end Lemma.Ir

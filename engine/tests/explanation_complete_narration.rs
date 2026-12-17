@@ -371,7 +371,7 @@ rule out: (sqrt 4) * (sqrt 9)
         "sqrt_product",
     );
     let (graph, _) = explained(&answer, "out", "6");
-    assert_eq!(graph.body(), "sqrt(4) * sqrt(9)");
+    assert_eq!(graph.body(), "sqrt 4 * sqrt 9");
     let json = serde_json::to_value(graph).expect("serialize explanation");
     let steps = json["steps"].as_array().expect("serialized steps");
     assert_eq!(
@@ -447,7 +447,7 @@ rule out: (exp(log(5))) + 0
     let graph = out.explain();
     let root = graph.root().expect("rule");
     assert_eq!(root.member.as_deref(), Some("out"));
-    assert_eq!(graph.body(), "exp(log 5) + 0");
+    assert_eq!(graph.body(), "exp log 5 + 0");
     assert_eq!(out.format(), Some("5"));
     assert_eq!(reads(graph, root)[0], ("exp log 5", Some("5")));
 }

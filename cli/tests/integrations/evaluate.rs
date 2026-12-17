@@ -153,6 +153,41 @@ rule discount: 0
 }
 
 #[test]
+fn evaluate_json_preserves_radicals_and_dimensions() {
+    let dir = TempDir::new().unwrap();
+    fs::write(
+        dir.path().join("square.lemma"),
+        r#"
+spec square
+data length: measure
+  -> unit meter: 1
+rule factor: sqrt 2
+rule diagonal: factor * 1 meter
+"#,
+    )
+    .unwrap();
+
+    let output = cargo_bin_cmd!("lemma")
+        .args(["evaluate", "--path"])
+        .arg(dir.path())
+        .args(["square", "--json"])
+        .assert()
+        .success();
+    let json: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+    let factor = &json["results"]["factor"];
+    assert_eq!(factor["number"], "√2");
+    assert_eq!(factor["value"]["type"], "radical");
+    let terms = &factor["value"]["value"];
+    assert_eq!(terms[0]["radicands"][0]["numerator"], "2");
+
+    let diagonal = &json["results"]["diagonal"];
+    assert!(diagonal.get("number").is_none());
+    assert_eq!(diagonal["value"]["type"], "radical_amount");
+    assert_eq!(diagonal["value"]["value"][0], *terms);
+    assert_eq!(diagonal["value"]["value"][1][0][1], 1);
+}
+
+#[test]
 fn test_cli_show_spec() {
     let temp_dir = TempDir::new().unwrap();
     fs::write(

@@ -244,7 +244,7 @@ fn collect(
                 &[
                     "unless", "then", "not", "and", "or", "in", "as", "veto", "past", "future",
                     "true", "false", "yes", "no", "sqrt", "sin", "cos", "tan", "asin", "acos",
-                    "atan", "log", "exp", "abs",
+                    "atan", "log", "exp", "abs", "lower", "upper",
                 ],
                 Group::Keyword,
             );
@@ -1422,6 +1422,20 @@ mod tests {
         assert!(labels.contains(&"floor".to_string()));
         assert!(labels.contains(&"ceil".to_string()));
         assert!(!labels.contains(&"minimum".to_string()));
+    }
+
+    #[test]
+    fn expression_offers_mathematical_prefixes() {
+        let labels = labels_at("spec payroll\ndata hours: number\nrule premium: 2 + |", "|");
+        for keyword in [
+            "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "log", "exp", "abs", "lower",
+            "upper",
+        ] {
+            assert!(
+                labels.iter().any(|label| label == keyword),
+                "{keyword} missing from {labels:?}"
+            );
+        }
     }
 
     #[test]

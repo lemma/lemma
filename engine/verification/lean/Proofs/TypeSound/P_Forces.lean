@@ -17,8 +17,10 @@ theorem Ty.Sub.notSeq {T' T : Ty} (hs : Ty.Sub T' T) (h : ¬ T'.IsSeq) : ¬ T.Is
   | keyed _ => exact fun _ => h trivial
   | keyedList _ => exact fun _ => h trivial
 
-theorem ValTy.anyLength {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T : Ty}
-    {m n : Nat} (h : ValTy P A Φ v T m) (hq : ¬ T.IsSeq) : ValTy P A Φ v T n := by
+variable {mode : LengthMode}
+
+theorem ValTyFor.anyLength {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T : Ty}
+    {m n : Nat} (h : ValTyFor mode P A Φ v T m) (hq : ¬ T.IsSeq) : ValTyFor mode P A Φ v T n := by
   cases h with
   | scalar ho => exact ValTy.scalar ho
   | list _ _ => exact absurd trivial hq
@@ -28,15 +30,15 @@ theorem ValTy.anyLength {P : Program} {A : Annotations} {Φ : Frame} {v : Value}
   | row hi hd hr => exact ValTy.row hi hd hr
 
 /-- Transport of an outcome of type `T'` at `Φ'` within `a` to type `T` at `Φ` within `n`. -/
-theorem OutcomeTy.transport (hS : ValTySub) (hM : ValTyMono) (hF : ValTyFrame)
+theorem OutcomeTy.transport (hS : ValTySub mode) (hM : ValTyMono mode) (hF : ValTyFrame mode)
     {P : Program} {A : Annotations} {Φ Φ' : Frame} {T' T : Ty} {m n : Nat} {o : Outcome}
-    (htr : Transports Φ' Φ T' T) (hl : T'.IsSeq → m ≤ n) (h : OutcomeTy P A Φ' T' m o) :
-    OutcomeTy P A Φ T n o := by
+    (htr : Transports Φ' Φ T' T) (hl : T'.IsSeq → mode.fits m n) (h : OutcomeTyFor mode P A Φ' T' m o) :
+    OutcomeTyFor mode P A Φ T n o := by
   cases o with
   | violation _ _ => trivial
   | val v =>
-    have h1 : ValTy P A Φ' v T m := hS.1 P A Φ' v T' T m h htr.1
-    have h2 : ValTy P A Φ v T m := by
+    have h1 : ValTyFor mode P A Φ' v T m := hS.1 P A Φ' v T' T m h htr.1
+    have h2 : ValTyFor mode P A Φ v T m := by
       refine hF.1 P A Φ' Φ v T m ?_ h1
       by_cases hx : ∃ D, T = .elem (.row D) ∨ T = .list (.row D)
       · exact Or.inl (htr.2 hx)
@@ -46,7 +48,7 @@ theorem OutcomeTy.transport (hS : ValTySub) (hM : ValTyMono) (hF : ValTyFrame)
     · exact h2.anyLength (htr.1.notSeq hq)
 
 /-- Forcing a thunk of a type gives an outcome of that type. -/
-theorem forcesTyped (hS : ValTySub) (hM : ValTyMono) (hF : ValTyFrame) : ForcesTyped := by
+theorem forcesTyped (hS : ValTySub mode) (hM : ValTyMono mode) (hF : ValTyFrame mode) : ForcesTyped mode := by
   intro c A Mi Φ t T n rs o hsd hf ht
   cases hf with
   | ready =>

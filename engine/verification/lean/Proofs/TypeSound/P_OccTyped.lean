@@ -98,15 +98,16 @@ theorem bodyOp_typed {P : Program} {Γ : Scope} {e l b : Expr} {T : Ty} (h : Typ
     obtain ⟨rfl, rfl⟩ := hb <;> first | exact ⟨_, _, ‹_›, ‹_›⟩
 
 /-- Every occurrence is typed in its scope. -/
-theorem occTyped : OccTyped := by
-  intro c A L d Γ ns e a hS h
+theorem WellTyped.occ {P : Program} {A : Annotations} (typed : WellTyped P A)
+    {d : Nat} {Γ : Scope} {ns : List Nat} {e : Expr} {a : Ann} (h : Occ P A d Γ ns e a) :
+    ¬ e.IsSizeOf → ∃ T, Typed P Γ e T := by
   induction h with
   | @member D m hD hm =>
     intro _
-    exact ⟨_, (hS.planned.haccepted.htyped.2.2 _ D hD).2.1 m hm |>.2.2.2.1⟩
+    exact ⟨_, (typed.2.2 _ D hD).2.1 m hm |>.2.2.2.1⟩
   | @size D t r hD ht hr =>
     intro _
-    exact ⟨_, ((hS.planned.haccepted.htyped.2.2 _ D hD).2.2 t ht r hr).1⟩
+    exact ⟨_, ((typed.2.2 _ D hD).2.2 t ht r hr).1⟩
   | sizeOf hD ht hr => intro h; exact absurd trivial h
   | @part Γ ns e p a pa ho hp hn hg ih =>
     intro hnp
@@ -136,5 +137,8 @@ theorem occTyped : OccTyped := by
         have := (List.of_mem_zip hp).1
         cases fb <;> simp_all
       exact ⟨_, hf f hf'⟩
+
+theorem occTyped : OccTyped :=
+  fun _ _ _ _ _ _ _ _ hS => fun h => hS.planned.haccepted.htyped.occ h
 
 end Lemma.Ir

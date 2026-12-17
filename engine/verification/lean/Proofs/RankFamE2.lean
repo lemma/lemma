@@ -13,7 +13,7 @@ open Classical
 namespace RankFamE
 
 theorem rankFam_seek : RankFam Fam.seek := by
-  intro c A L M Φ e rs o hS hfam hπ hM hlow hstep
+  intro c A M Φ e rs o hS hfam hπ hM hlow hstep
   refine ⟨reads_framed hM hstep, rankV_iff.mpr ?_⟩
   intro v hv
   cases e <;> try exact hfam.elim
@@ -85,7 +85,7 @@ theorem rankFam_seek : RankFam Fam.seek := by
               simp [Ctx.raise] at hv
 
 theorem rankFam_fold : RankFam Fam.fold := by
-  intro c A L M Φ e rs o hS hfam hπ hM hlow hstep
+  intro c A M Φ e rs o hS hfam hπ hM hlow hstep
   refine ⟨reads_framed hM hstep, rankV_iff.mpr ?_⟩
   intro v hv
   cases e <;> try exact hfam.elim

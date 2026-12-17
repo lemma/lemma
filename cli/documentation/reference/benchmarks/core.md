@@ -66,6 +66,19 @@ The allocation benchmark measures 50 fresh compiles per spec after five warmups.
 | bench_pricing | 50 | 14407.00 | 3000303 | 3069.00 |
 | bench_order_pipeline | 50 | 30988.00 | 8122751 | 7640.00 |
 
+## Planning across imports
+
+Run `nix develop -c cargo bench -p lemma-engine --bench planning` to measure planning from parsed sources. Each iteration builds fresh plans, including Core's resource checks. Parsing, file I/O and evaluation are outside the timed loop.
+
+| Case | Work timed |
+| --- | --- |
+| `standard_import` | Plan a radio spec that imports `lemma std` for frequency units. |
+| `keyed_catalog` | Plan a seven-row catalog with a two-field key and a lookup. |
+| `nested_imports` | Plan a subscription that reads the selected radio through a network and its catalog. |
+| `workspace` | Run `Engine::validate` across all four specs, as `lemma specs` does before listing dependencies. |
+
+For a local comparison, append `-- --save-baseline before` to the command before changing the planner, then append `-- --baseline before` after the change.
+
 ## Numerical accuracy
 
 All 60 rule outputs matched the [Python reference implementations](https://github.com/lemma/lemma/tree/8ac8fa88aee0d5f49a07a465ac948307cf486c06/engine/benches/python/business_rules). The untimed check compared rule names and values, using exact signed numerators and denominators for numbers and ratios.

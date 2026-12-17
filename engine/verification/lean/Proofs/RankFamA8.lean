@@ -21,16 +21,16 @@ theorem path_not_row {P : Key} {n : Nat} {ps : List Nat} {q : Key} {l0 k : Nat} 
   rcases hr : ps.reverse with _ | ⟨a, _ | ⟨b, t⟩⟩ <;> rw [hr] at h' <;> simp at h'
 
 /-- The instance that an application makes is as a request makes it. -/
-theorem apply_instReq {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {Φ : Frame}
+theorem apply_instReq {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {f n : Nat} {args : List (Nat × Expr)}
-    (hFr : ∃ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat), FrameTy c.prog A Φ Γ ns ∧
+    (hFr : ∃ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat), FrameTyFor .structural c.prog A Φ Γ ns ∧
       Occ c.prog A d Γ ns (.apply f n args) a ∧ ∃ T, Typed c.prog Γ (.apply f n args) T)
     (hsite : ∀ d, c.evidence.site Φ.instance.path = some d → d = Φ.instance.definition) :
     InstReq c (.mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map Segment.position)
       (args.map fun a => (a.1, Thunk.pending a.2 Φ))) := by
   refine ⟨fun q l0 k h => (path_not_row h).elim, ?_⟩
   intro l' hreq
-  obtain ⟨p, l, d, D, m, hk, hs, hD, hm, hg, -, hseal⟩ := hS.intake.1 _ hreq
+  obtain ⟨p, l, d, D, m, hk, hs, hD, hm, hg, -, hseal⟩ := hS.intake.legal _ hreq
   obtain ⟨hp, hl⟩ := List.append_inj' hk (by simp)
   simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl
   subst hl
@@ -61,7 +61,7 @@ theorem apply_instReq {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L
     cases hm'
     have hmem := List.mem_of_find?_eq_some hm
     have hlab : m.label = l' := by simpa using List.find?_some hm
-    have hmo := (hS.definitionOk hD).2.1 m hmem
+    have hmo := (hS.typed.2.2 _ _ hD).2.1 m hmem
     have h6 := hmo.2.2.2.2.2.1
     cases hx : m.expr with
     | given l'' fb =>
@@ -70,19 +70,19 @@ theorem apply_instReq {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L
     | _ => rw [hx] at hg; exact hg.elim
 
 /-- The instance that an application makes is well typed. -/
-theorem apply_instTy {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} {Φ : Frame} {f n : Nat}
-    {args : List (Nat × Expr)} (hS : Setup c A L) (hM : MemoR c A M)
-    (hG : FramedG c A ⟨Φ, .apply f n args⟩) :
-    InstTy c.prog A (.mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map Segment.position)
+theorem apply_instTy {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame} {f n : Nat}
+    {args : List (Nat × Expr)} (hS : StructuralSetup c A) (hM : MemoR c A M)
+    (hG : FramedGFor .structural c A ⟨Φ, .apply f n args⟩) :
+    InstTyFor .structural c.prog A (.mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map Segment.position)
       (args.map fun a => (a.1, Thunk.pending a.2 Φ))) := by
   rcases hG with ⟨d, Γ, a, ns, hFr, hocc, T, ht⟩ | ⟨m, u, j, hp, -⟩
   · have hmo : ∀ π o, M π = some o → OkO c A π o := fun π o h => (hM π o h).2.1
     obtain ⟨T', -, hP⟩ := Typed.principal ht
-    have hout := families.apply c A L M Φ Γ ns d (.apply f n args) a T' []
+    have hout := (familiesFor .structural).apply c A ⟨0,0⟩ M Φ Γ ns d (.apply f n args) a T' []
       (.val (.inst (.mk f (Φ.instance.path ++ [.application n] ++
         Φ.positions.map Segment.position) (args.map fun a => (a.1, Thunk.pending a.2 Φ))))) trivial
       ⟨hS, hFr, OkO.sound hmo, OkO.lit hmo⟩ hocc hP Step.apply
-    have hv' : ValTy c.prog A Φ _ T' a.length := hout
+    have hv' : ValTyFor .structural c.prog A Φ _ T' a.length := hout
     cases hP with
     | apply ha hb hw =>
       cases hv' with
@@ -96,14 +96,14 @@ end RankA
 open RankA
 
 theorem rankFam_apply : RankFam Fam.apply := by
-  intro c A L M Φ e rs o hS hF hπ hM hlow hstep
+  intro c A M Φ e rs o hS hF hπ hM hlow hstep
   cases hstep with
   | @apply Φ' f n args =>
     refine ⟨by simp, ?_⟩
     intro v hv
     cases hv
     obtain ⟨hG, hT, -, hFrk⟩ := hπ
-    have hFr : ∃ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat), FrameTy c.prog A Φ Γ ns ∧
+    have hFr : ∃ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat), FrameTyFor .structural c.prog A Φ Γ ns ∧
         Occ c.prog A d Γ ns (.apply f n args) a ∧ ∃ T, Typed c.prog Γ (.apply f n args) T := by
       rcases hG with h | ⟨m, u, j, hp, -⟩
       · exact h

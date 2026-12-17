@@ -35,7 +35,7 @@ def TiedTy (c : Ctx) (A : Annotations) (π : Place) : Prop :=
   ∀ (x : Expr) (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
     d = π.frame.instance.definition →
     OccR c.prog A d Γ ns ops π.frame.operators π.frame.owner x a →
-    FrameTy c.prog A π.frame Γ ns
+    FrameTyFor .structural c.prog A π.frame Γ ns
 
 /-- What a request makes of an instance at its path: a row of a list is of a list the request has a
 key for, and a member the request gives a key for is a `given` that no argument binds. -/
@@ -97,12 +97,12 @@ def FrameClosed (c : Ctx) (A : Annotations) (S : Frame → Prop) (Ψ : Frame) : 
     ValRk c A S ⟨Ψ.instance.frame l, .given l fb⟩ v) ∧
   InstReq c Ψ.instance ∧
   -- the instance is typed, and it sits at the site of its path
-  InstTy c.prog A Ψ.instance ∧
+  InstTyFor .structural c.prog A Ψ.instance ∧
   (∀ d, c.evidence.site Ψ.instance.path = some d → d = Ψ.instance.definition) ∧
   -- the frame is typed in the scope of every tied occurrence of any expression in it
   (∀ (x : Expr) (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
     d = Ψ.instance.definition →
-    OccR c.prog A d Γ ns ops Ψ.operators Ψ.owner x a → FrameTy c.prog A Ψ Γ ns)
+    OccR c.prog A d Γ ns ops Ψ.operators Ψ.owner x a → FrameTyFor .structural c.prog A Ψ Γ ns)
 
 /-- A frame is good: it is in a set of frames that is closed. -/
 def FrameRk (c : Ctx) (A : Annotations) (Φ : Frame) : Prop :=
@@ -120,7 +120,7 @@ def RankO (c : Ctx) (A : Annotations) (π : Place) (o : Outcome) : Prop :=
 /-- A place is framed and ranked: its frame is typed in the scope of a tied occurrence, and its
 frame is good. -/
 def FramedR (c : Ctx) (A : Annotations) (π : Place) : Prop :=
-  FramedG c A π ∧ TiedP c A π ∧ TiedTy c A π ∧ FrameRk c A π.frame
+  FramedGFor .structural c A π ∧ TiedP c A π ∧ TiedTy c A π ∧ FrameRk c A π.frame
 
 /-- A memo holds only framed and ranked places, with outcomes that are typed and ranked. -/
 def MemoR (c : Ctx) (A : Annotations) (M : Memo) : Prop :=
@@ -131,8 +131,8 @@ def MemoR (c : Ctx) (A : Annotations) (M : Memo) : Prop :=
 /-- The rule of a place of the family, from a memo of framed and ranked places with ranked outcomes,
 reads only lower places: those are framed and ranked, and the outcome is ranked. -/
 def RankFam (Fam : Expr → Prop) : Prop :=
-  ∀ (c : Ctx) (A : Annotations) (L : Limits) (M : Memo) (Φ : Frame) (e : Expr) (rs : List Place)
-    (o : Outcome), Setup c A L → Fam e → FramedR c A ⟨Φ, e⟩ → MemoR c A M →
+  ∀ (c : Ctx) (A : Annotations) (M : Memo) (Φ : Frame) (e : Expr) (rs : List Place)
+    (o : Outcome), StructuralSetup c A → Fam e → FramedR c A ⟨Φ, e⟩ → MemoR c A M →
     (∀ r ∈ rs, c.Lower A r ⟨Φ, e⟩) → Step c M ⟨Φ, e⟩ rs o →
     (∀ r ∈ rs, FramedR c A r) ∧ RankV c A ⟨Φ, e⟩ o
 

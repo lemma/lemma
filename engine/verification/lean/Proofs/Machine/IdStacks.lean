@@ -40,8 +40,8 @@ theorem idstack_pop (s : eval.stacks.IdStack) (B : Nat) (hok : IdStackOk s B)
   rw [h2, List.take_add_one, List.getElem?_eq_getElem (by omega), hx]
   simp
 
-theorem idstack_push (s : eval.stacks.IdStack) (B : Nat) (x : Usize)
-    (hok : IdStackOk s B) (hlt : s.top.val < B) (hB : B < Usize.max) :
+theorem idstack_push_fits (s : eval.stacks.IdStack) (B : Nat) (x : Usize)
+    (hok : IdStackOk s B) (hlt : s.top.val < B) (hB : B ≤ Usize.max) :
     eval.stacks.IdStack.push s x ⦃ r => IdStackOk r B ∧ r.top.val = s.top.val + 1 ∧
       idsOf r = idsOf s ++ [x] ⦄ := by
   unfold eval.stacks.IdStack.push
@@ -71,5 +71,11 @@ theorem idstack_push (s : eval.stacks.IdStack) (B : Nat) (x : Usize)
     · simpa using hi
     · simp only [idsOf, hv, hi, he]
       simp
+
+theorem idstack_push (s : eval.stacks.IdStack) (B : Nat) (x : Usize)
+    (hok : IdStackOk s B) (hlt : s.top.val < B) (hB : B < Usize.max) :
+    eval.stacks.IdStack.push s x ⦃ r => IdStackOk r B ∧ r.top.val = s.top.val + 1 ∧
+      idsOf r = idsOf s ++ [x] ⦄ :=
+  idstack_push_fits s B x hok hlt hB.le
 
 end Lemma.Machine

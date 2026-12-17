@@ -77,7 +77,7 @@ theorem explain_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determ
   have F : WalkFix ctx c L m2 es E h2 :=
     { step := hS, det := hdet c, ansE := hEl.1, allE := hEl.placedIn, db := hDB, num := hNum,
       has := hHas, sub := hsub, env := henv, room := by omega, small := by omega }
-  obtain ⟨⟨xs, heap2⟩, hr, hwf2, -, -, -, es', hxs, hlaw⟩ :=
+  obtain ⟨⟨xs, heap2⟩, hr, hwf2, -, -, -, -, es', hxs, hlaw⟩ :=
     spec_imp_exists (explain_place_spec F place hpl hentry)
   have hex : eval.explain ctx h2 m2 place = ok (xs, heap2) := by
     unfold eval.explain

@@ -14,7 +14,7 @@ namespace RankFamC
 
 /-- A member with a `given` expression, in a definition of the program, is the `given` of its own
 label. -/
-theorem given_of_isGiven {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d l : Nat}
+theorem given_of_isGiven {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {d l : Nat}
     {D : Definition} {m : MemberDecl} (hD : c.prog.definitions[d]? = some D)
     (hm : D.member l = some m) (hg : m.expr.IsGiven) : ∃ fb, m.expr = .given l fb := by
   have hmem : m ∈ D.members := List.mem_of_find?_eq_some hm
@@ -22,13 +22,13 @@ theorem given_of_isGiven {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c 
   obtain ⟨l2, fb, hexp⟩ : ∃ l2 fb, m.expr = .given l2 fb := by
     revert hg
     cases hx : m.expr <;> simp [Expr.IsGiven]
-  have hok := ((hS.planned.haccepted.htyped.2.2 d D hD).2.1 m hmem)
+  have hok := ((hS.typed.2.2 d D hD).2.1 m hmem)
   have hl2 : l2 = m.label := hok.2.2.2.2.2.1 l2 fb hexp
   exact ⟨fb, by rw [hexp, hl2, hlab]⟩
 
 /-- The rows that a request makes of a list of the instance `d0` at the path `p`: the row paths are
 at the site of the definition of their elements, and a request key below a row is of a `given`. -/
-theorem rows_ok {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {p : Key}
+theorem rows_ok {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {p : Key}
     {d0 l dd : Nat} {D : Definition} {m : MemberDecl}
     (hsite : ∀ d, c.evidence.site p = some d → d = d0)
     (hD : c.prog.definitions[d0]? = some D) (hm : D.member l = some m)
@@ -57,7 +57,7 @@ theorem rows_ok {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {p :
     exact hr
   · refine ⟨by simp [Instance.argument, Instance.arguments], ?_⟩
     intro D' m' hD' hm'
-    obtain ⟨p', l2, d, D1, m1, hkey, hs1, hD1, hm1, hg, -⟩ := hS.intake.1 _ hk
+    obtain ⟨p', l2, d, D1, m1, hkey, hs1, hD1, hm1, hg, -⟩ := hS.intake.legal _ hk
     have h1 := List.append_inj' hkey (by simp)
     obtain ⟨rfl, hl2⟩ := h1
     simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl2
@@ -73,7 +73,7 @@ theorem rows_ok {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {p :
 /-- A frame of no binder, of an instance with no argument, as a request makes it, typed and sited,
 is good. -/
 theorem frameRk_noArgs {c : Ctx} {A : Annotations} {i : Instance} (harg : i.arguments = [])
-    (hreq : InstReq c i) (hty : InstTy c.prog A i)
+    (hreq : InstReq c i) (hty : InstTyFor .structural c.prog A i)
     (hsite : ∀ d, c.evidence.site i.path = some d → d = i.definition) :
     FrameRk c A i.sizeFrame := by
   refine ⟨fun Ψ => Ψ = i.sizeFrame, rfl, ?_⟩
@@ -94,7 +94,7 @@ theorem frameRk_noArgs {c : Ctx} {A : Annotations} {i : Instance} (harg : i.argu
     obtain ⟨hΓ, hns⟩ := OccR.of_noBinders hocc rfl
     subst hΓ hns
     subst hd
-    exact (infra.frameOfInstance c.prog A i hty).2
+    exact ((infraFor .structural).frameOfInstance c.prog A i hty).2
 
 /-- The value that a supplied value is read to is ranked, when the rows that it makes are good. -/
 theorem readsSup_rank {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame} {i : Instance}
@@ -138,7 +138,7 @@ theorem readsSup_rank {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame} {i : I
 end RankFamC
 
 theorem rankFam_given : RankFam Fam.given := by
-  intro c A L M Φ e rs o hS hF hFr hM hlow hstep
+  intro c A M Φ e rs o hS hF hFr hM hlow hstep
   refine ⟨step_reads_framedR hM hstep, ?_⟩
   obtain ⟨l, fb, rfl⟩ : ∃ l fb, e = .given l fb := by
     cases e <;> first | exact ⟨_, _, rfl⟩ | exact hF.elim

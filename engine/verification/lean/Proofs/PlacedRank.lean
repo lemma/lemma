@@ -20,8 +20,8 @@ theorem not_term_of_bodyOp {c : Ctx} {Φ : Frame} {e l b : Expr} (hb : e.bodyOp?
   cases e <;> simp_all [Expr.bodyOp?, Place.Term]
 
 /-- A part, in its frame, of a framed and ranked place is framed and ranked, when it is framed. -/
-theorem framedR_part {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {Φ : Frame}
-    {e p : Expr} (hF : FramedR c A ⟨Φ, e⟩) (hp : p ∈ e.framedParts) (hG : FramedG c A ⟨Φ, p⟩) :
+theorem framedR_part {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
+    {e p : Expr} (hF : FramedR c A ⟨Φ, e⟩) (hp : p ∈ e.framedParts) (hG : FramedGFor .structural c A ⟨Φ, p⟩) :
     FramedR c A ⟨Φ, p⟩ := by
   unfold Expr.framedParts at hp
   rcases hb : e.bodyOp? with _ | ⟨l, bd⟩
@@ -36,7 +36,7 @@ theorem framedR_part {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
           have hpf : p = f := by simpa [Expr.parts] using hp
           subst hpf
           exact Ctx.tiedP_fallback hS hF.2.1
-      · exact tiedP_part hS hF.2.1 hp hb hg
+      · exact Ctx.tiedP_part hS hp hb hg hF.2.1
     exact ⟨hG, hT, frameRk_tiedTy hF.2.2.2 p, hF.2.2.2⟩
   · rw [hb] at hp
     simp only [List.mem_singleton] at hp
@@ -45,14 +45,16 @@ theorem framedR_part {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
 
 /-- The places of `PlacedIn`, with the values of their outcomes: framed and ranked places, and ranked
 values. -/
-theorem placedRank_ind {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {es : List Entry}
+theorem placedRank_ind {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {es : List Entry}
     (hA : IsAnswer c es) (hM : MemoR c A (Memo.ofEntries es)) :
     PlacedInd c es (fun π => PlacedIn c es π ∧ FramedR c A π)
       (fun v => PlacedInValue c es v ∧ ∃ (S : Frame → Prop) (κ : Place),
         (∀ Ψ, S Ψ → FrameClosed c A S Ψ) ∧ ValRk c A S κ v) := by
-  have hG := PlacedFramed.ind infra families framedFamilies hS hA
+  have hG := PlacedFramed.of_sound (infraFor .structural) hS hA
+    (OkO.sound fun π o ho => (hM π o ho).2.1)
+    (fun hi _ r hr => (step_reads_framedR hM (step_full hA hi) r hr).1)
   refine
-    { root := fun π hr => ⟨.root hr, rootsRank c A L π hS hr⟩
+    { root := fun π hr => ⟨.root hr, hS.root_rank hr⟩
       part := ?_
       element := ?_
       read := ?_
@@ -104,7 +106,7 @@ theorem placedRank_ind {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A 
   · intro j D m hQ hD hm
     obtain ⟨hQ1, S, κ, hcl, hV⟩ := hQ
     have hpi : PlacedIn c es ⟨j.frame m.label, m.expr⟩ := .inst hQ1 rfl hD hm
-    have hi : InstTy c.prog A j := by
+    have hi : InstTyFor .structural c.prog A j := by
       rcases hG.holdsV hA hQ1 with ⟨Φ, T, n, hV'⟩ | ⟨q, hq⟩
       · cases hV' with
         | scalar h' => exact absurd h' (by simp [Value.OfElem])
@@ -131,7 +133,7 @@ theorem placedRank_ind {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A 
 
 /-- Every place of `PlacedIn` is framed and ranked, in an answer whose memo holds framed and ranked
 places with typed and ranked outcomes. -/
-theorem placedIn_framedR {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
+theorem placedIn_framedR {c : Ctx} {A : Annotations} (hS : StructuralSetup c A)
     {es : List Entry} (hA : IsAnswer c es) (hM : MemoR c A (Memo.ofEntries es)) {π : Place}
     (h : PlacedIn c es π) : FramedR c A π :=
   ((placedRank_ind hS hA hM).holds hA h).2

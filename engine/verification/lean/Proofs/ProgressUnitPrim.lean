@@ -12,7 +12,7 @@ open Classical
 
 namespace ProgressUnitPrim
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
+variable {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
   {M : Memo}
 
 theorem operands_of {es : List Expr} {ts : List Elem} {out : Expr → Outcome}
@@ -196,7 +196,7 @@ theorem stepG_prim {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
       exact ⟨_, o, Step.member hG hso, hR⟩
   | _ => exact hf.elim
 
-theorem stepEx_prim (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_prim (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.prim e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have G := E.reads hπ h
@@ -320,7 +320,7 @@ theorem stepG_unit {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
       · exact (hdef r hr).1
   | _ => exact hf.elim
 
-theorem stepEx_unit (E : PEnvB c A L Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
+theorem stepEx_unit (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
     {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
     (hf : Fam.unit e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have G := E.reads hπ h

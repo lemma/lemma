@@ -227,10 +227,13 @@ theorem Setup.definitionOk {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup 
     c.prog.DefinitionOk A d D :=
   hS.planned.haccepted.htyped.2.2 d D hD
 
-theorem occGivenRoot : OccGivenRoot := by
-  intro c A L d Γ ns l fb a hS ho
+theorem WellTyped.given_root {P : Program} {A : Annotations} (typed : WellTyped P A)
+    {d : Nat} {Γ : Scope} {ns : List Nat} {l : Nat} {fb : Option Expr} {a : Ann}
+    (ho : Occ P A d Γ ns (.given l fb) a) :
+    Γ = ⟨d, []⟩ ∧ ns = [] ∧ a = A.member d l ∧ ∃ (D : Definition) (m : MemberDecl),
+      P.definitions[d]? = some D ∧ m ∈ D.members ∧ m.expr = .given l fb ∧ m.label = l := by
   obtain ⟨D, hD, r, hr, ⟨F, b, hm⟩, hinv⟩ := occ_reach ho (by simp [Expr.IsSizeOf])
-  have hdef := hS.definitionOk hD
+  have hdef := typed.2.2 d D hD
   rcases Definition.mem_roots.mp hr with ⟨m, hmD, rfl⟩ | ⟨t, ht, r', hr', rfl⟩
   · have hmo := hdef.2.1 m hmD
     have h5 := hmo.2.2.2.2.1 _ hm
@@ -245,6 +248,9 @@ theorem occGivenRoot : OccGivenRoot := by
       exact absurd hlt (lt_irrefl _)
   · have hso := hdef.2.2 t ht r' hr'
     exact absurd (List.any_eq_true.mpr ⟨_, hm, decide_eq_true (show Expr.IsGiven (Expr.given l fb) from trivial)⟩) hso.2.2.1
+
+theorem occGivenRoot : OccGivenRoot :=
+  fun _ _ _ _ _ _ _ _ _ hS ho => hS.planned.haccepted.htyped.given_root ho
 
 theorem Expr.children_flag_true {F : Nat} {a : Ann} {e : Expr}
     {c : Expr × Ann × Nat × Bool} (h : c ∈ Expr.children F true a e) : c.2.2.2 = true := by
@@ -324,16 +330,20 @@ theorem occFuel_occ {P : Program} {A : Annotations} {d : Nat} :
       exact occFuel_occ k c.1 _ c.2.1 (Expr.fits_child hF hc) (occ_child hF ho hc hfl) x
         (by rw [hfl] at hxc; exact hxc) hx
 
-theorem occOfOccs : OccOfOccs := by
-  intro c A L d D o hS hD ho hfl
-  have hacc := hS.planned.haccepted
+theorem Shaped.occOfOccs {P : Program} {A : Annotations} (shaped : Shaped P A)
+    {d : Nat} {D : Definition} {o : Expr × Nat × Bool × Ann}
+    (hD : P.definitions[d]? = some D) (ho : o ∈ D.occs A d 0) (hfl : o.2.2.1 = false) :
+    Occ P A d ⟨d, []⟩ [] o.1 o.2.2.2 := by
   obtain ⟨r, hr, hmo⟩ := List.mem_flatMap.mp ho
-  have hfit := hacc.hshaped d D hD r (by simpa [Definition.roots] using hr)
+  have hfit := shaped d D hD r (by simpa [Definition.roots] using hr)
   have hr' := Definition.mem_roots.mp hr
-  have hroot : Occ c.prog A d ⟨d, []⟩ [] r.1 r.2 := by
+  have hroot : Occ P A d ⟨d, []⟩ [] r.1 r.2 := by
     rcases hr' with ⟨m, hm, rfl⟩ | ⟨t, ht, r', hr'', rfl⟩
     · exact Occ.member hD hm
     · exact Occ.size hD ht hr''
   exact occFuel_occ _ r.1 0 r.2 hfit hroot o hmo hfl
+
+theorem occOfOccs : OccOfOccs :=
+  fun _ _ _ _ _ _ hS hD ho hfl => hS.planned.haccepted.hshaped.occOfOccs hD ho hfl
 
 end Lemma.Ir

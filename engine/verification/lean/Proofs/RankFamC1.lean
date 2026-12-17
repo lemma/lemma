@@ -81,12 +81,12 @@ theorem _root_.Lemma.Ir.OccR.reach {P : Program} {A : Annotations} {d : Nat} {Γ
     exact ⟨D, r, hD, hr, hro, F', b', hm'⟩
 
 /-- A tied occurrence of a `given` is the expression of its member `l`. -/
-theorem _root_.Lemma.Ir.OccR.given_owner {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d : Nat}
+theorem _root_.Lemma.Ir.OccR.given_owner {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {d : Nat}
     {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat}
     {l : Nat} {fb : Option Expr} {a : Ann}
     (h : OccR c.prog A d Γ ns ops oe ow (.given l fb) a) : ow = some l := by
   obtain ⟨D, r, hD, hr, hro, F, b, hm⟩ := h.reach (by simp [Expr.IsSizeOf])
-  have hdef := hS.definitionOk hD
+  have hdef := hS.typed.2.2 _ _ hD
   unfold Definition.rootsOf at hr
   rcases List.mem_append.mp hr with hr | hr
   · obtain ⟨m, hmD, rfl⟩ := List.mem_map.mp hr
@@ -103,12 +103,12 @@ theorem _root_.Lemma.Ir.OccR.given_owner {c : Ctx} {A : Annotations} {L : Limits
       (show Expr.IsGiven (Expr.given l fb) from trivial)⟩) hso.2.2.1
 
 /-- The frame of a place that is a tied `given` is the frame of its member in its instance. -/
-theorem given_frame {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {Φ : Frame}
+theorem given_frame {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {l : Nat} {fb : Option Expr} (h : TiedP c A ⟨Φ, .given l fb⟩) :
     Φ = Φ.instance.frame l := by
   obtain ⟨r, l', d, Γ, ns, ops, a, hd, hocc, hm⟩ := h
   have how : Φ.owner = some l := hocc.given_owner hS
-  obtain ⟨-, hns, -, -⟩ := occGivenRoot c A L d Γ ns l fb a hS hocc.toOcc
+  obtain ⟨-, hns, -, -⟩ := hS.typed.given_root hocc.toOcc
   have hlen := hocc.lengths
   subst hns
   have hop : Φ.operators = [] := List.length_eq_zero_iff.mp (by simpa using hlen.2)

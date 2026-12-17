@@ -1,0 +1,32 @@
+spec radio
+uses lemma std
+data technology: text
+data band: text
+data bandwidth: std.frequency
+  -> unit megahertz: 1000000 hertz
+data countries: text list
+
+spec catalog
+uses radio
+data technology: text
+data band: text
+rule radios:
+  radio list
+  -> key technology, band
+  -> with technology: "4g", band: "B20", bandwidth: 20 megahertz
+  -> with technology: "4g", band: "B3", bandwidth: 20 megahertz
+  -> with technology: "4g", band: "B7", bandwidth: 20 megahertz
+  -> with technology: "5g_nsa", band: "n28", bandwidth: 30 megahertz
+  -> with technology: "5g_nsa", band: "n78", bandwidth: 100 megahertz
+  -> with technology: "5g_sa", band: "n28", bandwidth: 30 megahertz
+  -> with technology: "5g_sa", band: "n78", bandwidth: 100 megahertz
+rule selected: radios -> find technology, band
+
+spec network
+uses catalog
+  -> with technology: "5g_sa", band: "n78"
+rule bandwidth: catalog.selected.bandwidth
+
+spec subscription
+uses network
+rule bandwidth: network.bandwidth

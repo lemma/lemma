@@ -10,6 +10,8 @@ mod tracked {
 
     pub const PATH_DEP_MANIFESTS: &[&str] = &[
         "cli/Cargo.toml",
+        "engine/packages/npm/Cargo.toml",
+        "engine/tests/wasm/Cargo.toml",
         "engine/packages/elixir/native/lemma_hex/Cargo.toml",
     ];
 

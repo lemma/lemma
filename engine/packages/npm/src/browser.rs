@@ -2,6 +2,7 @@
 
 use crate::lsp::server::LemmaLanguageServer;
 use futures::stream::{StreamExt, TryStreamExt};
+use tokio_util::compat::{FuturesAsyncReadCompatExt, FuturesAsyncWriteCompatExt};
 use tower_lsp_server::{LspService, Server};
 use wasm_bindgen::{prelude::*, JsCast};
 use wasm_bindgen_futures::stream::JsStream;
@@ -38,6 +39,8 @@ pub async fn serve(config: ServerConfig) -> Result<(), JsValue> {
     let stream = wasm_streams::WritableStream::from_raw(config.from_server.unchecked_into());
     let output = stream.try_into_async_write().map_err(|err| err.0)?;
     let (service, messages) = LspService::new(LemmaLanguageServer::new);
-    Server::new(input, output, messages).serve(service).await;
+    Server::new(input.compat(), output.compat_write(), messages)
+        .serve(service)
+        .await;
     Ok(())
 }

@@ -96,70 +96,102 @@ one instance. -/
 def Transports (Φ' Φ : Frame) (T' T : Ty) : Prop :=
   Ty.Sub T' T ∧ ((∃ D, T = .elem (.row D) ∨ T = .list (.row D)) → Φ'.instance = Φ.instance)
 
+/-- A structural derivation checks element types at every depth. A bounded
+derivation also checks each sequence against its annotated length. -/
+inductive LengthMode where
+  | bounded
+  | structural
+
+abbrev LengthMode.fits : LengthMode → Nat → Nat → Prop
+  | .bounded => (· ≤ ·)
+  | .structural => fun _ _ => True
+
 mutual
 
 /-- `Φ ⊨ v : T` within `n`. -/
-inductive ValTy (P : Program) (A : Annotations) :
+inductive ValTyFor (mode : LengthMode) (P : Program) (A : Annotations) :
     Frame → Value → Ty → Nat → Prop where
   | scalar {Φ : Frame} {v : Value} {E : Elem} {n : Nat} (h : v.OfElem E) :
-      ValTy P A Φ v (.elem E) n
-  | list {Φ : Frame} {ts : List Thunk} {E : Elem} {n : Nat} (hl : ts.length ≤ n)
-      (h : ∀ t ∈ ts, ThunkTy P A Φ t (.elem E) 0) : ValTy P A Φ (.list ts) (.list E) n
+      ValTyFor mode P A Φ v (.elem E) n
+  | list {Φ : Frame} {ts : List Thunk} {E : Elem} {n : Nat} (hl : mode.fits ts.length n)
+      (h : ∀ t ∈ ts, ThunkTyFor mode P A Φ t (.elem E) 0) : ValTyFor mode P A Φ (.list ts) (.list E) n
   | keyed {Φ : Frame} {rows : List (Instance × List Value)} {S : Finset Nat} {ps : List KeyPart}
-      {n : Nat} (hl : rows.length ≤ n) (hd : Distinct rows)
+      {n : Nat} (hl : mode.fits rows.length n) (hd : Distinct rows)
       (ho : ∀ a ∈ rows, ∀ b ∈ rows, KeyOrdered a.2 b.2)
-      (hi : ∀ r ∈ rows, InstTy P A r.1) (hs : ∀ r ∈ rows, r.1.definition ∈ S)
+      (hi : ∀ r ∈ rows, InstTyFor mode P A r.1) (hs : ∀ r ∈ rows, r.1.definition ∈ S)
       (hk : ∀ r ∈ rows, List.Forall₂ KeyPartOk r.2 ps) :
-      ValTy P A Φ (.keyed rows) (.keyed S ps) n
+      ValTyFor mode P A Φ (.keyed rows) (.keyed S ps) n
   /-- A table with keys has the type of the list of its rows: the rows are the elements. -/
   | keyedList {Φ : Frame} {rows : List (Instance × List Value)} {S : Finset Nat} {n : Nat}
-      (hl : rows.length ≤ n) (hi : ∀ r ∈ rows, InstTy P A r.1)
-      (hs : ∀ r ∈ rows, r.1.definition ∈ S) : ValTy P A Φ (.keyed rows) (.list (.inst S)) n
-  | inst {Φ : Frame} {i : Instance} {S : Finset Nat} {n : Nat} (hi : InstTy P A i)
-      (hs : i.definition ∈ S) : ValTy P A Φ (.inst i) (.elem (.inst S)) n
-  | row {Φ : Frame} {i : Instance} {D n : Nat} (hi : InstTy P A i) (hd : i.definition = D)
-      (hr : RowOf P Φ i) : ValTy P A Φ (.inst i) (.elem (.row D)) n
+      (hl : mode.fits rows.length n) (hi : ∀ r ∈ rows, InstTyFor mode P A r.1)
+      (hs : ∀ r ∈ rows, r.1.definition ∈ S) : ValTyFor mode P A Φ (.keyed rows) (.list (.inst S)) n
+  | inst {Φ : Frame} {i : Instance} {S : Finset Nat} {n : Nat} (hi : InstTyFor mode P A i)
+      (hs : i.definition ∈ S) : ValTyFor mode P A Φ (.inst i) (.elem (.inst S)) n
+  | row {Φ : Frame} {i : Instance} {D n : Nat} (hi : InstTyFor mode P A i) (hd : i.definition = D)
+      (hr : RowOf P Φ i) : ValTyFor mode P A Φ (.inst i) (.elem (.row D)) n
 
 /-- A thunk has a type at a frame, within `n`. -/
-inductive ThunkTy (P : Program) (A : Annotations) :
+inductive ThunkTyFor (mode : LengthMode) (P : Program) (A : Annotations) :
     Frame → Thunk → Ty → Nat → Prop where
-  | ready {Φ : Frame} {v : Value} {T : Ty} {n : Nat} (h : ValTy P A Φ v T n) :
-      ThunkTy P A Φ (.ready v) T n
+  | ready {Φ : Frame} {v : Value} {T : Ty} {n : Nat} (h : ValTyFor mode P A Φ v T n) :
+      ThunkTyFor mode P A Φ (.ready v) T n
   | pending {Φ Φ' : Frame} {Γ' : Scope} {ns : List Nat} {d : Nat} {a : Ann} {e : Expr}
-      {T' T : Ty} {n : Nat} (hf : FrameTy P A Φ' Γ' ns) (ho : Occ P A d Γ' ns e a)
-      (ht : Typed P Γ' e T') (hl : T'.IsSeq → a.length ≤ n) (htr : Transports Φ' Φ T' T) :
-      ThunkTy P A Φ (.pending e Φ') T n
+      {T' T : Ty} {n : Nat} (hf : FrameTyFor mode P A Φ' Γ' ns) (ho : Occ P A d Γ' ns e a)
+      (ht : Typed P Γ' e T') (hl : T'.IsSeq → mode.fits a.length n) (htr : Transports Φ' Φ T' T) :
+      ThunkTyFor mode P A Φ (.pending e Φ') T n
 
 /-- An instance is well typed: every argument binds a member with a `given` and has its type within
 its length. -/
-inductive InstTy (P : Program) (A : Annotations) : Instance → Prop where
+inductive InstTyFor (mode : LengthMode) (P : Program) (A : Annotations) : Instance → Prop where
   | mk {d : Nat} {p : Key} {args : List (Nat × Thunk)}
       (hb : ∀ a ∈ args, ∃ (D : Definition) (m : MemberDecl),
         P.definitions[d]? = some D ∧ D.member a.1 = some m ∧ m.expr.IsGiven)
       (hs : ∀ a ∈ args, ∀ (D : Definition) (m : MemberDecl), P.definitions[d]? = some D →
-        D.member a.1 = some m → ThunkTy P A ((Instance.mk d p args).frame a.1) a.2 m.ty
+        D.member a.1 = some m → ThunkTyFor mode P A ((Instance.mk d p args).frame a.1) a.2 m.ty
           (A.member d a.1).length) :
-      InstTy P A (.mk d p args)
+      InstTyFor mode P A (.mk d p args)
 
 /-- A frame is well typed for a scope: the types of the binders are well formed, its instance is a
 well-typed instance of the definition of the scope, and it binds each binder to a thunk of its type
 within its number. -/
-inductive FrameTy (P : Program) (A : Annotations) :
+inductive FrameTyFor (mode : LengthMode) (P : Program) (A : Annotations) :
     Frame → Scope → List Nat → Prop where
   | mk {Φ : Frame} {Γ : Scope} {ns : List Nat}
-      (hw : ∀ T ∈ Γ.binders, T.WF P Γ.definition) (hi : InstTy P A Φ.instance)
+      (hw : ∀ T ∈ Γ.binders, T.WF P Γ.definition) (hi : InstTyFor mode P A Φ.instance)
       (hd : Φ.instance.definition = Γ.definition) (hl : Φ.binders.length = Γ.binders.length)
       (hn : ns.length = Γ.binders.length)
-      (hb : ∀ p ∈ Φ.binders.zip (Γ.binders.zip ns), ThunkTy P A Φ p.1 p.2.1 p.2.2) :
-      FrameTy P A Φ Γ ns
+      (hb : ∀ p ∈ Φ.binders.zip (Γ.binders.zip ns), ThunkTyFor mode P A Φ p.1 p.2.1 p.2.2) :
+      FrameTyFor mode P A Φ Γ ns
 
 end
 
 /-- An outcome has type `T` at a frame, within `n`: a value of that type, or any violation. -/
-def OutcomeTy (P : Program) (A : Annotations) (Φ : Frame) (T : Ty) (n : Nat) :
+def OutcomeTyFor (mode : LengthMode) (P : Program) (A : Annotations) (Φ : Frame) (T : Ty) (n : Nat) :
     Outcome → Prop
-  | .val v => ValTy P A Φ v T n
+  | .val v => ValTyFor mode P A Φ v T n
   | .violation .. => True
+
+abbrev ValTy := ValTyFor .bounded
+namespace ValTy
+export ValTyFor (scalar list keyed keyedList inst row)
+end ValTy
+
+abbrev ThunkTy := ThunkTyFor .bounded
+namespace ThunkTy
+export ThunkTyFor (ready pending)
+end ThunkTy
+
+abbrev InstTy := InstTyFor .bounded
+namespace InstTy
+export InstTyFor (mk)
+end InstTy
+
+abbrev FrameTy := FrameTyFor .bounded
+namespace FrameTy
+export FrameTyFor (mk)
+end FrameTy
+
+abbrev OutcomeTy := OutcomeTyFor .bounded
 
 /-! ## Theorem 1: type soundness -/
 

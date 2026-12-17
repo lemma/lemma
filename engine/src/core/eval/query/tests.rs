@@ -4450,3 +4450,47 @@ fn amount_over_root_unit_at_exact_limit() {
     };
     assert!(rationals::same(&heap.rational(q), &n));
 }
+
+#[test]
+fn list_fallback_requires_a_reachable_unbound_site() {
+    use crate::plan::missing_list_fallback;
+
+    for (second_call, via_row, expected) in [
+        (false, false, None),
+        (true, false, Some((1, 7))),
+        (false, true, Some((1, 7))),
+    ] {
+        let mut exprs = Exprs::new();
+        let data = exprs.intern(Node::Given(7, None));
+        let empty = exprs.intern(Node::List(Vec::new(), Elem::Number));
+        let bound = exprs.intern(Node::Apply(
+            1,
+            20,
+            vec![Argument {
+                label: 7,
+                expr: empty,
+            }],
+        ));
+        let free = exprs.intern(Node::Apply(1, 21, vec![]));
+        let mut root = vec![member(1, Ty::Elem(Elem::Inst(vec![1])), bound)];
+        if second_call {
+            root.push(member(2, Ty::Elem(Elem::Inst(vec![1])), free));
+        }
+        if via_row {
+            let rows = exprs.intern(Node::List(Vec::new(), Elem::Inst(vec![1])));
+            let team = exprs.intern(Node::Given(3, Some(rows)));
+            root.push(member(3, insts_ty(1), team));
+        }
+        let p = program(
+            exprs,
+            vec![
+                def(root),
+                def(vec![member(7, Ty::List(Elem::Number), data)]),
+                def(vec![member(4, Ty::Elem(Elem::Inst(vec![1])), free)]),
+            ],
+            vec![],
+        );
+        let a = evidence(&p, 2, &[]);
+        assert_eq!(missing_list_fallback(&p, &a), expected);
+    }
+}

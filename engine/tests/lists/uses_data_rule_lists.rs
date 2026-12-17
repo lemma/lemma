@@ -1561,3 +1561,105 @@ rule out: c.total
     assert_eq!(answer["out"].format(), Some("7"));
     assert_eq!(answer["out"].explain().root().unwrap().format(), Some("7"));
 }
+
+#[test]
+fn catalog_row_keeps_omitted_list_defaults() {
+    let engine = load_ok(
+        r#"
+spec radio
+data band: text
+data countries: text list
+data services: text list
+  -> with "voice", "sms"
+rule country_count: countries -> count
+rule service_count: services -> count
+
+spec catalog
+uses radio
+rule radios:
+  radio list
+  -> key band
+  -> with band: "B20"
+rule countries_served: radios -> sum country_count
+rule services_available: radios -> sum service_count
+"#,
+    );
+    let answer = evaluate(&engine, "catalog", lemma_engine::data! {});
+    assert_eq!(answer["countries_served"], 0);
+    assert_eq!(answer["services_available"], 2);
+}
+
+#[test]
+fn catalog_row_using_std_frequency_does_not_require_std_now() {
+    let engine = load_ok(
+        r#"
+spec radio
+uses lemma std
+data band: text
+data bandwidth: std.frequency
+  -> unit megahertz: 1000000 hertz
+
+spec catalog
+uses radio
+rule radios:
+  radio list
+  -> key band
+  -> with band: "B20", bandwidth: 20 megahertz
+rule total_bandwidth: radios -> sum bandwidth
+"#,
+    );
+    let answer = evaluate(&engine, "catalog", lemma_engine::data! {});
+    assert_eq!(value(&answer, "total_bandwidth"), "20000000 hertz");
+}
+
+#[test]
+fn catalog_rows_read_one_repository_input() {
+    let engine = load_ok(
+        r#"
+global spec policy
+data rate: number
+spec employee
+uses policy
+data salary: number
+rule tax: salary * policy.rate
+spec payroll
+uses employee
+rule staff:
+  employee list
+  -> with salary: 3000
+  -> with salary: 5000
+rule total: staff -> sum tax
+"#,
+    );
+    let missing = evaluate(&engine, "payroll", lemma_engine::data! {});
+    assert_eq!(missing_sorted(&missing, "total"), ["policy.rate"]);
+    let answer = evaluate(
+        &engine,
+        "payroll",
+        lemma_engine::data! {"policy.rate": rust_decimal::Decimal::new(25, 2)},
+    );
+    assert_eq!(answer["total"], 2000);
+}
+
+#[test]
+fn catalog_row_checks_required_fields_inside_list_defaults() {
+    assert_open_rule_row(
+        r#"
+spec service
+data name: text
+data price: number
+spec subscription
+uses service
+data plan: text
+data services: service list
+  -> with name: "voice"
+spec catalog
+uses subscription
+rule plans:
+  subscription list
+  -> with plan: "prepaid"
+"#,
+        "plans",
+        "price",
+    );
+}

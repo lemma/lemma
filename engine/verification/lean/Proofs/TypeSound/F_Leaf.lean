@@ -1,4 +1,5 @@
 module
+public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Infra
 
 /-! Local soundness of the leaves: literals, `self`, `violate` and list literals. -/
@@ -27,7 +28,7 @@ theorem strict_raise_violation {os : List Outcome} {c : Ctx} {Φ : Frame} {r : L
     exact ⟨_, _, rfl⟩
   · exact violationOf_isViolation h
 
-theorem soundFam_leaf (I : Infra) : SoundFam Fam.leaf := by
+theorem soundFam_leaf (mode : LengthMode) (I : InfraFor mode) : SoundFamFor mode Fam.leaf := by
   intro c A L Mi Φ Γ ns d e a T rs o hfam hh hocc hty hstep
   cases hty with
   | boolean => cases hstep; exact ValTy.scalar (by trivial)
@@ -45,13 +46,14 @@ theorem soundFam_leaf (I : Infra) : SoundFam Fam.leaf := by
   | list h hw =>
     rename_i es E
     cases hstep
-    obtain ⟨F, b, hl⟩ := I.occLong c A L d Γ ns _ a hh.setup hocc
-    cases hl with
-    | node hlen hloc _ =>
-      have hlen' : a.parts.length = es.length := hlen
-      have hself : es.length ≤ a.length := hloc.2
-      refine ValTy.list (by simpa using hself) ?_
-      intro t ht
+    have shape := (LengthMode.structure_of_check hh.setup).shaped
+    have hlen' : a.parts.length = es.length := hocc.arity shape
+    refine ValTy.list ?_ ?_
+    · apply LengthMode.of_bound hh.setup
+      intro setup
+      have hself : es.length ≤ a.length := I.self_bound setup hocc
+      simpa using hself
+    · intro t ht
       obtain ⟨e', he', rfl⟩ := List.mem_map.1 ht
       obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 he'
       have hi' : i < a.parts.length := by omega

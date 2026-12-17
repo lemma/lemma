@@ -10,14 +10,14 @@ namespace Lemma.Ir
 
 open Classical
 
-theorem valTyMono : ValTyMono := by
+theorem valTyMono (mode : LengthMode) : ValTyMono mode := by
   constructor
   · intro P A Φ v T n n' h hn
     cases h with
     | scalar h => exact .scalar h
-    | list hl h => exact .list (Nat.le_trans hl hn) h
-    | keyed hl hd ho hi hs hk => exact .keyed (Nat.le_trans hl hn) hd ho hi hs hk
-    | keyedList hl hi hs => exact .keyedList (Nat.le_trans hl hn) hi hs
+    | list hl h => exact .list (LengthMode.trans hl hn) h
+    | keyed hl hd ho hi hs hk => exact .keyed (LengthMode.trans hl hn) hd ho hi hs hk
+    | keyedList hl hi hs => exact .keyedList (LengthMode.trans hl hn) hi hs
     | inst hi hs => exact .inst hi hs
     | row hi hd hr => exact .row hi hd hr
   · intro P A Φ t T n n' h hn
@@ -26,12 +26,12 @@ theorem valTyMono : ValTyMono := by
       refine .ready ?_
       cases h with
       | scalar h => exact .scalar h
-      | list hl h => exact .list (Nat.le_trans hl hn) h
-      | keyed hl hd ho hi hs hk => exact .keyed (Nat.le_trans hl hn) hd ho hi hs hk
-      | keyedList hl hi hs => exact .keyedList (Nat.le_trans hl hn) hi hs
+      | list hl h => exact .list (LengthMode.trans hl hn) h
+      | keyed hl hd ho hi hs hk => exact .keyed (LengthMode.trans hl hn) hd ho hi hs hk
+      | keyedList hl hi hs => exact .keyedList (LengthMode.trans hl hn) hi hs
       | inst hi hs => exact .inst hi hs
       | row hi hd hr => exact .row hi hd hr
-    | pending hf ho ht hl htr => exact .pending hf ho ht (fun hs => Nat.le_trans (hl hs) hn) htr
+    | pending hf ho ht hl htr => exact .pending hf ho ht (fun hs => LengthMode.trans (hl hs) hn) htr
 
 /-- The condition of the frame lemma, when the type is a row type, gives equal instances. -/
 theorem frame_cond_row {Φ Φ' : Frame} {T : Ty}
@@ -41,11 +41,13 @@ theorem frame_cond_row {Φ Φ' : Frame} {T : Ty}
   · exact h
   · exact absurd hr h
 
+variable {mode : LengthMode}
+
 mutual
 
 theorem valTyFrame_val {P : Program} {A : Annotations} {Φ Φ' : Frame} {v : Value} {T : Ty}
     {n : Nat} (hc : Φ.instance = Φ'.instance ∨ ¬ ∃ D, T = .elem (.row D) ∨ T = .list (.row D))
-    (h : ValTy P A Φ v T n) : ValTy P A Φ' v T n := by
+    (h : ValTyFor mode P A Φ v T n) : ValTyFor mode P A Φ' v T n := by
   cases h with
   | scalar h => exact .scalar h
   | @list _ ts E _ hl h =>
@@ -68,7 +70,7 @@ theorem valTyFrame_val {P : Program} {A : Annotations} {Φ Φ' : Frame} {v : Val
 
 theorem valTyFrame_thunk {P : Program} {A : Annotations} {Φ Φ' : Frame} {t : Thunk} {T : Ty}
     {n : Nat} (hc : Φ.instance = Φ'.instance ∨ ¬ ∃ D, T = .elem (.row D) ∨ T = .list (.row D))
-    (h : ThunkTy P A Φ t T n) : ThunkTy P A Φ' t T n := by
+    (h : ThunkTyFor mode P A Φ t T n) : ThunkTyFor mode P A Φ' t T n := by
   cases h with
   | ready h => exact .ready (valTyFrame_val hc h)
   | pending hf ho ht hl htr =>
@@ -76,7 +78,7 @@ theorem valTyFrame_thunk {P : Program} {A : Annotations} {Φ Φ' : Frame} {t : T
 
 end
 
-theorem valTyFrame : ValTyFrame :=
+theorem valTyFrame (mode : LengthMode) : ValTyFrame mode :=
   ⟨fun _ _ _ _ _ _ _ hc h => valTyFrame_val hc h,
    fun _ _ _ _ _ _ _ hc h => valTyFrame_thunk hc h⟩
 

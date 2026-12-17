@@ -89,7 +89,7 @@ theorem RKI.body_pos (H : TS.Hyp w A L) {Φ : Frame} {e l b : Expr} {t : Thunk} 
         simp [Frame.extend, Frame.owner]
       rw [h1, h2]
       exact OccR.body hocc hb hp hT hty hrb
-    refine ⟨ab, tiedW_of (hocc.operand_not_sizeOf H.setup hb).2 hd hocc' hF', ?_⟩
+    refine ⟨ab, tiedW_of (hocc.operand_not_sizeOf H.setup.structural hb).2 hd hocc' hF', ?_⟩
     subst h1 h2
     exact hbb
   have hmu : μ w A ⟨Φ.extend e t j, b⟩ < μ w A ⟨Φ, e⟩ := by

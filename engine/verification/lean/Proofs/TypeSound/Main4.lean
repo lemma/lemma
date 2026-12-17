@@ -9,6 +9,8 @@ of an answer (theorem 1). -/
 
 namespace Lemma.Ir
 
+variable {mode : LengthMode}
+
 open Classical
 
 /-- The place of an entry has the outcome of the entry in the memo of the entries, since the places
@@ -39,8 +41,8 @@ theorem Memo.ofEntries_of_mem {es : List Entry} (hn : (es.map (·.place)).Nodup)
 mutual
 
 /-- The swept places are framed. -/
-theorem swept_framed {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (I : Infra)
-    (hS : Setup c A L) (hsnd : SoundIn c A M) {π : Place} (h : Swept c M π) : Framed c A π :=
+theorem swept_framed {c : Ctx} {A : Annotations} {M : Memo} (I : InfraFor mode)
+    (hS : WellTyped c.prog A) (hsnd : SoundInFor mode c A M) {π : Place} (h : Swept c M π) : FramedFor mode c A π :=
   match π, h with
   | _, .root hr => framed_root I hS hr
   | _, .list hπ hv ht he =>
@@ -59,9 +61,9 @@ theorem swept_framed {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (I : In
       | .row hi _ _ => framed_member_place I hS hi hD hm
 
 /-- The values inside the swept places are typed. -/
-theorem sweptValue_typed {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (I : Infra)
-    (hS : Setup c A L) (hsnd : SoundIn c A M) {v : Value} (h : SweptValue c M v) :
-    ∃ (Φ : Frame) (T : Ty) (n : Nat), ValTy c.prog A Φ v T n :=
+theorem sweptValue_typed {c : Ctx} {A : Annotations} {M : Memo} (I : InfraFor mode)
+    (hS : WellTyped c.prog A) (hsnd : SoundInFor mode c A M) {v : Value} (h : SweptValue c M v) :
+    ∃ (Φ : Frame) (T : Ty) (n : Nat), ValTyFor mode c.prog A Φ v T n :=
   match v, h with
   | _, .place hπ hv =>
     match swept_framed I hS hsnd hπ with

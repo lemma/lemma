@@ -29,21 +29,21 @@ public import Proofs.TypeSound.F_Keyed
 namespace Lemma.Ir
 
 /-- The lemmas about types, values, frames and occurrences. -/
-theorem infra : Infra :=
-  have hS := valTySub
-  have hM := valTyMono
-  have hF := valTyFrame
-  have hFo := frameOfInstance
+theorem infraFor (mode : LengthMode) : InfraFor mode :=
+  have hS := valTySub mode
+  have hM := valTyMono mode
+  have hF := valTyFrame mode
+  have hFo := frameOfInstance mode
   have hO := occOfOccs
   have hT := occTyped
   have hFc := forcesTyped hS hM hF
   have hD := occDefinition
-  have hI := instanceAtTyped hFo hO hT hFc
+  have hI := instanceAtTyped hFo hFc
   { valTySub := hS
     valTyMono := hM
     valTyFrame := hF
     frameOfInstance := hFo
-    frameExtend := frameExtend hF
+    frameExtend := frameExtend mode hF
     occDefinition := hD
     occLong := occLong
     occGivenRoot := occGivenRoot
@@ -52,20 +52,32 @@ theorem infra : Infra :=
     occTyped := hT
     forcesTyped := hFc
     instanceAtTyped := hI
-    readsSupTyped := readsSupTyped }
+    readsSupTyped := readsSupTyped mode }
+
+theorem infra : Infra := infraFor .bounded
 
 /-- The local soundness lemmas of all the families. -/
-theorem families : Families where
-  leaf := soundFam_leaf infra
-  read := soundFam_read infra
-  apply := soundFam_apply infra
-  given := soundFam_given infra
+theorem familiesFor (mode : LengthMode) : FamiliesFor mode where
+  leaf := soundFam_leaf mode (infraFor mode)
+  read := soundFam_read (infraFor mode)
+  apply := soundFam_apply (infraFor mode)
+  given := soundFam_given (infraFor mode)
   unit := soundFam_unit
-  prim := soundFam_prim infra
-  logic := soundFam_logic infra
-  iter := soundFam_iter infra
-  seek := soundFam_seek infra
-  fold := soundFam_fold infra
-  keyed := soundFam_keyed infra
+  prim := soundFam_prim
+  logic := soundFam_logic (infraFor mode)
+  iter := soundFam_iter (infraFor mode)
+  seek := soundFam_seek (infraFor mode)
+  fold := soundFam_fold (infraFor mode)
+  keyed := soundFam_keyed (infraFor mode)
+
+theorem families : Families := familiesFor .bounded
+
+/-- A finite answer types every element of its memo, independently of any
+estimate for the length of a list or keyed table. -/
+theorem StructuralSetup.sound {c : Ctx} {A : Annotations} (h : StructuralSetup c A)
+    {es : List Entry} (ha : IsAnswer c es) : SoundInFor .structural c A (Memo.ofEntries es) := by
+  have hs := soundIn_take (infraFor .structural) (familiesFor .structural)
+    (L := ⟨0, 0⟩) h ha es.length
+  rwa [List.take_length] at hs
 
 end Lemma.Ir

@@ -219,9 +219,9 @@ theorem RKA.part_goodP (hS : Setup c A L) {Φ : Frame} {e p : Expr}
           match hq : a.parts, hl with
           | [x], _ => exact ⟨x, rfl⟩
         have hmem : (p, pa) ∈ (some p).toList.zip a.parts := by simp [hpa]
-        exact ⟨_, _, tiedW_of (hocc.fallback_not_sizeOf hS rfl) hd (OccR.fallback hocc hmem) hF'⟩
+        exact ⟨_, _, tiedW_of (hocc.fallback_not_sizeOf hS.structural rfl) hd (OccR.fallback hocc hmem) hF'⟩
     · obtain ⟨pa, hmem, -⟩ := (hocc.ranked hR).exists_part hp
-      exact ⟨_, _, tiedW_of (hocc.part_not_sizeOf hS hp hb hgv) hd (OccR.part hocc hmem hb hgv) hF'⟩
+      exact ⟨_, _, tiedW_of (hocc.part_not_sizeOf hS.structural hp hb hgv) hd (OccR.part hocc hmem hb hgv) hF'⟩
   · rw [hb] at hp
     simp only [List.mem_singleton] at hp
     subst hp
@@ -262,7 +262,7 @@ theorem RKA.element_goodP (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.
       simp [Frame.extend, Frame.owner]
     rw [h1, h2]
     exact OccR.body hocc hb hp hTl hty hrb
-  exact GoodP.mk ⟨_, _, tiedW_of (hocc.operand_not_sizeOf hS hb).2 hd hocc' hF'⟩
+  exact GoodP.mk ⟨_, _, tiedW_of (hocc.operand_not_sizeOf hS.structural hb).2 hd hocc' hF'⟩
     (RKA.goodF_extend_pos hF hb (Nat.succ_ne_zero j) hgt)
 
 /-- The values of the places of the answer: below a place, and rigid or of a type. -/

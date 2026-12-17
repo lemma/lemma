@@ -1,4 +1,5 @@
 module
+public import Proofs.OccurrenceShape
 
 public import Proofs.Units
 public import Proofs.Math.NumericView
@@ -258,13 +259,11 @@ theorem occ_parts {c : Ctx} {A : Annotations} {L : Limits} {d : Nat} {Γ : Scope
     (hn : x.bodyOp? = none) (hg : ¬ x.IsGiven) :
     ∀ p ∈ x.parts, ∃ pa, Occ c.prog A d Γ ns p pa := by
   intro p hp
-  obtain ⟨F, b, hlong⟩ := infra.occLong c A L d Γ ns x a hS hocc
-  cases hlong with
-  | node hl _ _ =>
-    obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
-    have hk' : k < a.parts.length := by rw [hl]; exact (List.getElem?_eq_some_iff.mp hk).1
-    refine ⟨a.parts[k], Occ.part hocc ?_ hn hg⟩
-    exact List.mem_iff_getElem?.mpr ⟨k, by simp [List.getElem?_zip_eq_some, hk, hk']⟩
+  have hl := hocc.arity hS.planned.haccepted.hshaped
+  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
+  have hk' : k < a.parts.length := by rw [hl]; exact (List.getElem?_eq_some_iff.mp hk).1
+  refine ⟨a.parts[k], Occ.part hocc ?_ hn hg⟩
+  exact List.mem_iff_getElem?.mpr ⟨k, by simp [List.getElem?_zip_eq_some, hk, hk']⟩
 
 /-- The rule of an entry whose place has the expression `x`. -/
 theorem entry_step {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {e : Entry} (he : e ∈ es)
@@ -364,10 +363,8 @@ theorem iter_meas {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS
     cases hx : e.place.expr <;> simp_all [Expr.IsSizeOf, Expr.bodyOp?])
   obtain ⟨E, K, hQ, hl, hb⟩ := hty Γ T hT
   refine ⟨K, hQ, ?_⟩
-  obtain ⟨F, bb, hlong⟩ := infra.occLong c A L d Γ ns _ a hS hocc
   have hp2 : a.parts.length = 2 := by
-    cases hlong with
-    | node hl' _ _ => rw [hl', bodyOp_parts hbo]; rfl
+    rw [hocc.arity hS.planned.haccepted.hshaped, bodyOp_parts hbo]; rfl
   obtain ⟨al, ab, hp⟩ := List.length_eq_two.mp hp2
   have occL := Occ.operand hocc hbo hp
   have occB := Occ.body hocc hbo hp hl hb
@@ -377,7 +374,7 @@ theorem iter_meas {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS
     rw [this] at hm
     cases hm
   · have hvTy := hsnd _ _ hv d Γ al ns _ hF occL hl
-    simp only [OutcomeTy] at hvTy
+    simp only [OutcomeTyFor] at hvTy
     obtain ⟨u, hu, -, h⟩ := hvTy.asList
     rw [hva] at hu
     cases hu
@@ -489,7 +486,7 @@ theorem lookupsOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List 
   obtain ⟨ta, hta⟩ := hoccs t (by rw [hex]; simp [Expr.parts])
   obtain ⟨ka, hka⟩ := hoccs k (by rw [hex]; simp [Expr.parts]; exact Or.inr (List.mem_of_getElem? hk))
   have hvt := hsnd _ _ hrows d Γ ta ns _ hF hta ht
-  simp only [OutcomeTy] at hvt
+  simp only [OutcomeTyFor] at hvt
   cases hvt with
   | keyed hl hd ho' hi hs hkk =>
     obtain ⟨kp, hkp, hok⟩ := forall₂_getElem? (hkk r hr) hpart
@@ -517,19 +514,19 @@ theorem keyedOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List En
     (by rcases hex with hex | hex <;> rw [hex] <;> simp [Expr.IsGiven])
   obtain ⟨la, hla⟩ := hoccs l (by rcases hex with hex | hex <;> rw [hex] <;> simp [Expr.parts])
   have hvTy := hsnd _ _ hv d Γ la ns _ hF hla hl
-  simp only [OutcomeTy] at hvTy
+  simp only [OutcomeTyFor] at hvTy
   obtain ⟨u, hu, -, h⟩ := hvTy.asList
   rw [hva] at hu
   cases hu
   have hj := infra.forcesTyped c A (Memo.ofEntries es) _ t (.elem E) 0 rt _ hsnd hf (h t ht)
   have hj' := infra.forcesTyped c A (Memo.ofEntries es) _ t' (.elem E) 0 rt' _ hsnd hf' (h t' ht')
-  simp only [OutcomeTy] at hj hj'
+  simp only [OutcomeTyFor] at hj hj'
   obtain ⟨hIj, hjs⟩ := FKeyed.valty_inst hj hs
   obtain ⟨hIj', hjs'⟩ := FKeyed.valty_inst hj' hs
   obtain ⟨D, hD, -, hkpD⟩ := hk.2 _ hjs
   obtain ⟨D', hD', -, hkpD'⟩ := hk.2 _ hjs'
-  have hK := FKeyed.keyPlaces_KP infra hS hsnd hIj hD hkpD hp
-  have hK' := FKeyed.keyPlaces_KP infra hS hsnd hIj' hD' hkpD' hp'
+  have hK := FKeyed.keyPlaces_KP infra hS.planned.haccepted.htyped hsnd hIj hD hkpD hp
+  have hK' := FKeyed.keyPlaces_KP infra hS.planned.haccepted.htyped hsnd hIj' hD' hkpD' hp'
   obtain ⟨kp, hkp, hq1⟩ := forall₂_getElem? hK hpi
   obtain ⟨kp', hkp', hq2⟩ := forall₂_getElem? hK' hqi
   rw [hkp] at hkp'

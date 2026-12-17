@@ -140,7 +140,15 @@ See [Veto](../learn/types_and_units.md#veto) to learn more about `veto` with for
 
 ### Mathematical
 
-Prefix operators (and `not`) take their argument in one of two forms. **Call form** `abs(x)` (a space before `(` is allowed): the argument ends at the matching `)`, and operators after it apply to the result, so `abs(x) + 1` adds to the absolute value and `abs (x + 1)` takes the absolute value of the sum. **Bare form** `abs x`: the argument is exactly one operand (a literal, reference, range literal, parenthesised expression, or another bare prefix operator such as `abs sqrt x`), and only `->`, `then`, `unless`, `)`, `,` or the end of the expression may follow it. A `->` after it applies to the prefix result: `abs saldo -> floor 1 eur` floors `abs saldo`. `not` is the exception: `not x -> any` is a parse error; write `not (x -> any)`. `abs x + 1`, `abs x as gram`, `sqrt x ^ 2`, `not x > 3` and `not a and b` are parse errors that suggest both readings (`abs(x + 1)` or `abs(x) + 1`). A bare argument never starts with a sign: write `abs(-1)`. The formatter writes the bare form when it is allowed and the call form otherwise. `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log` and `exp` require a **number**. `abs` also accepts a **measure** or a **ratio**, and the unit is preserved. Rounding is postfix only (see **Rounding**). `lower` and `upper` require a **range** (see [Range endpoints](#range-endpoints)).
+Mathematical prefix operators take one signed operand. They bind more tightly than `as`, powers, arithmetic, commands and comparisons. For example, `sqrt amount + 2` adds 2 to the square root, while `sqrt (amount + 2)` takes the square root of the sum. Both `sqrt(amount)` and `sqrt amount` are valid. The formatter uses the bare form when possible.
+
+Prefixes compose from right to left. In `sqrt abs -amount + 2`, negation happens first, then absolute value, then square root, then addition. A sign also binds before exponentiation, so `-2 ^ 2` gives 4. Write `-(2 ^ 2)` for negative 4.
+
+A bare range operand takes one factor on each side of `...`. For example, `lower 5...10 + 2` gives 7. To calculate an endpoint inside the range, write `lower (5...10 + 2)` or `lower 5...(10 + 2)`. Parentheses also distinguish `abs weight as gram` from `abs (weight as gram)`.
+
+Logical `not` keeps its own argument rules. Use `not(a) and b` or `not (a and b)` to specify the grouping. The forms `not a and b`, `not x > 3` and `not x -> any` are rejected.
+
+`sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log` and `exp` require a **number**. `abs` also accepts a **measure** or a **ratio**, and the unit is preserved. Rounding is postfix only (see **Rounding**). `lower` and `upper` require a **range** (see [Range endpoints](#range-endpoints)).
 
 
 | Operator | Description                     | Example                         |
@@ -200,7 +208,7 @@ Lower binds looser. Use parentheses when an operand would otherwise bind too tig
 | | `*`, `/`, `mod` |
 | | `^` |
 | | `as` |
-| | Prefix operators (`sqrt`, `abs`, `lower`, `upper`, …): call form `abs(x)`, or one bare operand |
+| | Mathematical prefixes (`sqrt`, `abs`, `lower`, `upper`, …) and unary signs (`+`, `-`) |
 | | `...` (range literal) |
 | Highest | Atoms, `veto`, `now`, `past`/`future` windows |
 

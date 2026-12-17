@@ -6,6 +6,7 @@
 //! the first is the value of the key (the Lean request is a function of keys). Path ids are small
 //! and dense, so the first entry of a key is found in a table indexed by the key.
 
+use crate::eval::storage::{self, Stop, Storage};
 use crate::math::naturals;
 use crate::math::rationals::{self, Rational};
 
@@ -82,6 +83,20 @@ impl Request {
             self.first[key] = self.entries.len() + 1;
         }
         self.entries.push((key, value));
+    }
+
+    /// Reserve both tables before changing either the first entry or the entry list.
+    pub fn try_supply<M: Storage>(
+        &mut self,
+        host: &mut M,
+        key: usize,
+        value: usize,
+    ) -> Result<(), Stop> {
+        let index = self.entries.len();
+        storage::reserve_index(host, &mut self.entries, index)?;
+        storage::reserve_index(host, &mut self.first, key)?;
+        self.supply(key, value);
+        Ok(())
     }
 
     /// The index of the first entry of a key.

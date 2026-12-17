@@ -91,7 +91,7 @@ theorem RKR.binder_below (H : TS.Hyp w A L) {Φ : Frame} {k : Nat} {t : Thunk} {
     exact OccR.operand g1 hbo g3
   have hlt : k < bs.length := (List.getElem?_eq_some_iff.mp hk').1
   refine ⟨al.rank, al.layer, tiedW_of ?_ hd hocc' hFo, ?_⟩
-  · exact (g1.operand_not_sizeOf H.setup hbo).1
+  · exact (g1.operand_not_sizeOf H.setup.structural hbo).1
   · subst h1 h2
     simp only at hrk
     have hrows : rowsL w ⟨outside i bs ow k, l⟩ = rowsL w ⟨Frame.mk i bs ow, .binder k⟩ := rfl

@@ -44,10 +44,15 @@ theorem run_on_stack_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.conte
     (hπ0 : ∃ (i : Nat) (e : Entry), E[i]? = some e ∧ e.place = π0) (keep : Bool)
     (kept : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place))
     (hkept : keep = true → KeptRep ctx.program.exprs.nodes.val heap kept es0)
-    (stack : eval.stacks.PlaceStack) (hok0 : StackOk stack E.length) (hs2 : stack.top.val = 0) :
-    eval.machine.run_on_stack ctx heap memo kept keep root stack ⦃ r =>
-      RunPostK ctx c L E heap es0 π0 keep kept (r.1, r.2.1, r.2.2.1) rates ∧
-      StackOk r.2.2.2 E.length ∧ r.2.2.2.top.val = 0 ⦄ := by
+    {S : Type} {ops : eval.stacks.WorkStack S}
+    (model : WorkModel ops) (raw : S) (active : model.live raw)
+    (hok0 : StackOk (model.view raw) E.length) (hs2 : (model.view raw).top.val = 0) :
+    eval.machine.run_on_stack ops ctx heap memo kept keep root raw ⦃ r =>
+      match r.1 with
+      | .Err reason => model.stopped E.length reason
+      | .Ok _ => RunPostK ctx c L E heap es0 π0 keep kept (r.2.1, r.2.2.1, r.2.2.2.1) rates ∧
+        model.live r.2.2.2.2 ∧ StackOk (model.view r.2.2.2.2) E.length ∧
+        (model.view r.2.2.2.2).top.val = 0 ⦄ := by
   have hn : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1.1
   have hw : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
   have hm : MemoRep c ctx.program.exprs.nodes.val heap memo es0 := henv.2.2.2.2.2.1
@@ -58,7 +63,7 @@ theorem run_on_stack_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.conte
   · obtain ⟨k, rfl⟩ := Option.isSome_iff_exists.mp hs
     obtain ⟨e, he, hep⟩ := ho.2 k rfl
     simp only [hs, ite_true, spec_ok]
-    refine ⟨?_, hok0, hs2⟩
+    refine ⟨?_, active, hok0, hs2⟩
     refine ⟨es0, HeapSpec.heapExtends_refl _, by simp, henv, ⟨hA0, ⟨[], (List.append_nil _).symm⟩, hsub,
       ⟨e, List.mem_of_getElem? he, hep⟩, ?_⟩, ⟨hkept, fun _ => rfl⟩⟩
     intro i e' hi hge
@@ -72,21 +77,33 @@ theorem run_on_stack_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.conte
       have := (List.getElem?_eq_some_iff.mp hi).1
       omega
     simp only [Option.isSome_none, Bool.false_eq_true, ite_false]
-    have hs1 : stackOf stack = [] := by simp [stackOf, hs2]
-    step with stack_push stack E.length { place := root, cursor := 0#usize } hok0 (by omega) hB as
-      ⟨stack1, hok1, htop1, hstk1⟩
+    have hs1 : stackOf (model.view raw) = [] := by simp [stackOf, hs2]
+    refine spec_bind (model.schedule raw E.length { place := root, cursor := 0#usize }
+      active hok0 (by omega) hB) ?_
+    rintro ⟨result,stack1⟩ post
+    cases result
+    case Err reason =>
+      simpa [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from] using post
+    dsimp only at post ⊢
+    obtain ⟨active1,hok1,htop1,hstk1⟩ := post
+    simp [uncurry,core.result.Result.Insts.CoreOpsTry.branch]
     have hA := Abs.init hA0 hsub hi hp0 hnone'
     unfold eval.machine.run_on_stack_loop
-    apply loop.spec_decr_nat (measure := RunMeasure E) (inv := fun st => RunInv ctx c L E heap es0 π0 keep kept st rates)
-    · rintro ⟨h, m, kp, st⟩ hinv
+    apply loop.spec_decr_nat
+      (measure := fun st => RunMeasure E (st.1,st.2.1,st.2.2.1,model.view st.2.2.2))
+      (inv := fun st => model.live st.2.2.2 ∧
+        RunInv ctx c L E heap es0 π0 keep kept (st.1,st.2.1,st.2.2.1,model.view st.2.2.2) rates)
+    · rintro ⟨h, m, kp, st⟩ ⟨alive,hinv⟩
       dsimp only
       refine spec_mono (run_place_body hS hC hdet hE hEall hDB hNum hHas valid hB hbud keep
-        kept h m kp st hinv) ?_
+        kept h m kp model st alive hinv) ?_
       intro r hr
       cases r with
-      | done y => exact hr
-      | cont x' => exact hr
-    · refine ⟨es0, [π0], [i], HeapSpec.heapExtends_refl _, by simp, henv, hA, ⟨hok1, ?_, ?_⟩,
+      | done y => rcases y with ⟨_,_,_,_,_⟩; exact hr
+      | cont x' => rcases x' with ⟨_,_,_,_⟩; exact hr
+    · refine ⟨active1, es0, [π0], [i], HeapSpec.heapExtends_refl _, by simp, henv, hA, ⟨hok1, ?_, ?_⟩,
         hkept, fun _ => rfl⟩
       · simp only [hstk1, hs1, List.nil_append, List.reverse_singleton]
         exact List.Forall₂.cons hroot List.Forall₂.nil
@@ -115,9 +132,11 @@ theorem run_place_keeping_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.
   have hok0 : StackOk stack E.length := by
     refine ⟨?_, ?_⟩ <;> simp [hs2, hs3]
   refine spec_bind (run_on_stack_spec hS hC hdet hE hEall hDB hNum hHas
-    valid hB hbud henv hsub hroot hπ0 keep kept hkept stack hok0 hs2) ?_
-  rintro ⟨h, m, kp, st⟩ ⟨post, -⟩
-  exact (spec_ok _).mpr post
+    valid hB hbud henv hsub hroot hπ0 keep kept hkept boundedWork stack trivial hok0 hs2) ?_
+  rintro ⟨result,h,m,kp,st⟩ post
+  cases result with
+  | Err => exact False.elim post
+  | Ok => simpa [uncurry,eval.machine.bounded_result] using post.1
 
 theorem run_place_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
     {E es0 : List Entry} {π0 : Place} {heap : eval.heap.Heap} {memo : eval.outcome.Memo}

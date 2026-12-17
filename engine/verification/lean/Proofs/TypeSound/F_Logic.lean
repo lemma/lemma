@@ -1,4 +1,5 @@
 module
+public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Infra
 
 /-! The local soundness lemma of the logic forms: `and`, `or`, `choose` and `append`. -/
@@ -6,6 +7,8 @@ public import Proofs.TypeSound.Infra
 @[expose] public section
 
 namespace Lemma.Ir
+
+variable {mode : LengthMode}
 
 open Classical
 
@@ -21,10 +24,10 @@ theorem exists_mem_zip {α β : Type} {xs : List α} {ys : List β} (h : ys.leng
 /-- The outcome of a part of an expression that holds no binder, at the place of the part. -/
 theorem part_sound {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
     {Γ : Scope} {ns : List Nat} {d : Nat} {e : Expr} {a : Ann}
-    (H : LocalHyp c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a) (hn : e.bodyOp? = none)
+    (H : LocalHypFor mode c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a) (hn : e.bodyOp? = none)
     (hg : ¬ e.IsGiven) {x : Expr} {pa : Ann} (hp : (x, pa) ∈ e.parts.zip a.parts) {T : Ty}
     (hT : Typed c.prog Γ x T) {o : Outcome} (hm : Mi ⟨Φ, x⟩ = some o) :
-    OutcomeTy c.prog A Φ T pa.length o :=
+    OutcomeTyFor mode c.prog A Φ T pa.length o :=
   H.sound _ _ hm d Γ _ ns T H.frame (Occ.part ho hp hn hg) hT
 
 /-! ## The junctions -/
@@ -47,7 +50,7 @@ def BoolOut : Outcome → Prop
   | .violation .. => True
 
 theorem boolOut_of_ty {c : Ctx} {A : Annotations} {Φ : Frame} {n : Nat} {o : Outcome}
-    (h : OutcomeTy c.prog A Φ (.elem .boolean) n o) : BoolOut o := by
+    (h : OutcomeTyFor mode c.prog A Φ (.elem .boolean) n o) : BoolOut o := by
   cases o with
   | val v =>
     cases h with
@@ -58,7 +61,7 @@ theorem boolOut_of_ty {c : Ctx} {A : Annotations} {Φ : Frame} {n : Nat} {o : Ou
   | violation => trivial
 
 theorem ty_of_boolOut {c : Ctx} {A : Annotations} {Φ : Frame} {n : Nat} {o : Outcome}
-    (h : BoolOut o) : OutcomeTy c.prog A Φ (.elem .boolean) n o := by
+    (h : BoolOut o) : OutcomeTyFor mode c.prog A Φ (.elem .boolean) n o := by
   cases o with
   | val v =>
     obtain ⟨x, rfl⟩ := h
@@ -108,9 +111,9 @@ theorem choose_parts {bs : List (Expr × Expr)} {ys : List Ann}
         · have : 2 * (j + 1) + 1 = (2 * j + 1) + 2 := by omega
           rw [this]; simpa using h3
 
-theorem outcome_mono (I : Infra) {c : Ctx} {A : Annotations} {Φ : Frame} {T : Ty} {n n' : Nat}
-    {o : Outcome} (h : OutcomeTy c.prog A Φ T n o) (hn : n ≤ n') :
-    OutcomeTy c.prog A Φ T n' o := by
+theorem outcome_mono (I : InfraFor mode) {c : Ctx} {A : Annotations} {Φ : Frame} {T : Ty} {n n' : Nat}
+    {o : Outcome} (h : OutcomeTyFor mode c.prog A Φ T n o) (hn : mode.fits n n') :
+    OutcomeTyFor mode c.prog A Φ T n' o := by
   cases o with
   | val v => exact I.valTyMono.1 _ _ _ _ _ _ _ h hn
   | violation => trivial
@@ -178,12 +181,9 @@ theorem appendOut_cases {vs : List Value} {o : Outcome} (h : appendOut vs = some
 
 end FLogic
 
-theorem soundFam_logic (I : Infra) : SoundFam Fam.logic := by
+theorem soundFam_logic (I : InfraFor mode) : SoundFamFor mode Fam.logic := by
   intro c A L Mi Φ Γ ns d e a T rs o hfam hL hOcc hTP hStep
-  have hS := hL.setup
-  obtain ⟨F, b, hLong⟩ := I.occLong c A L d Γ ns e a hS hOcc
-  cases hLong with
-  | node hl hloc hparts =>
+  have hl := hOcc.arity (LengthMode.structure_of_check hL.setup).shaped
   cases e with
   | and es =>
     cases hTP with
@@ -208,8 +208,8 @@ theorem soundFam_logic (I : Infra) : SoundFam Fam.logic := by
       | cons ad ys => exact ⟨ad, ys, rfl⟩
     have hn : (Expr.choose dd bs T).bodyOp? = none := by simp [Expr.bodyOp?]
     have hg : ¬ (Expr.choose dd bs T).IsGiven := by simp [Expr.IsGiven]
-    have hself : (∀ x, a.parts[0]? = some x → x.length ≤ a.length) ∧
-        ∀ j x, a.parts[2 + 2 * j]? = some x → x.length ≤ a.length := hloc.2
+    have hself (bounded : Setup c A L) : (∀ x, a.parts[0]? = some x → x.length ≤ a.length) ∧
+        ∀ j x, a.parts[2 + 2 * j]? = some x → x.length ≤ a.length := I.self_bound bounded hOcc
     have hlys : ys.length = (bs.flatMap fun b => [b.1, b.2]).length := by
       simp only [hay, Expr.parts, List.length_cons] at hl
       omega
@@ -219,17 +219,20 @@ theorem soundFam_logic (I : Infra) : SoundFam Fam.logic := by
       rw [hay]
       simp only [Expr.parts, List.zip_cons_cons]
       exact List.mem_cons_of_mem _ h
-    have hdl : ad.length ≤ a.length := hself.1 ad (by simp [hay])
+    have hdl : mode.fits ad.length a.length := LengthMode.of_bound hL.setup fun bounded =>
+      (hself bounded).1 ad (by simp [hay])
     have hdmem : (dd, ad) ∈ (Expr.choose dd bs T).parts.zip a.parts := by
       rw [hay]; simp [Expr.parts]
-    have hdout : ∀ o', Mi ⟨Φ, dd⟩ = some o' → OutcomeTy c.prog A Φ T a.length o' := fun o' hm =>
+    have hdout : ∀ o', Mi ⟨Φ, dd⟩ = some o' → OutcomeTyFor mode c.prog A Φ T a.length o' := fun o' hm =>
       FLogic.outcome_mono I (FLogic.part_sound hL hOcc hn hg hdmem hd hm) hdl
-    have key := FLogic.chooses_sound (Q := OutcomeTy c.prog A Φ T a.length) (bs := bs) hdout
+    have key := FLogic.chooses_sound (Q := OutcomeTyFor mode c.prog A Φ T a.length) (bs := bs) hdout
       (by
         intro cond body hbm o' hb'
         obtain ⟨ca, ba, j, h1, h2, h3⟩ := FLogic.choose_parts hlys _ hbm
-        have hbl : ba.length ≤ a.length := by
-          refine hself.2 j ba ?_
+        have hbl : mode.fits ba.length a.length := by
+          apply LengthMode.of_bound hL.setup
+          intro bounded
+          refine (hself bounded).2 j ba ?_
           rw [hay, show 2 + 2 * j = (2 * j + 1) + 1 by omega]
           exact h3
         exact FLogic.outcome_mono I
@@ -258,14 +261,15 @@ theorem soundFam_logic (I : Infra) : SoundFam Fam.logic := by
           | cons => simp [hh, Expr.parts] at hl
     have hn : (Expr.append x y).bodyOp? = none := by simp [Expr.bodyOp?]
     have hg : ¬ (Expr.append x y).IsGiven := by simp [Expr.IsGiven]
-    have hlen : pa.length + pb.length ≤ a.length := hloc.2 pa pb hay
+    have hlen : mode.fits (pa.length + pb.length) a.length := LengthMode.of_bound hL.setup fun bounded =>
+      I.self_bound bounded hOcc pa pb hay
     have hmx : (x, pa) ∈ (Expr.append x y).parts.zip a.parts := by
       rw [hay]; simp [Expr.parts]
     have hmy : (y, pb) ∈ (Expr.append x y).parts.zip a.parts := by
       rw [hay]; simp [Expr.parts]
-    have hox : ∀ o', Mi ⟨Φ, x⟩ = some o' → OutcomeTy c.prog A Φ (.list _) pa.length o' :=
+    have hox : ∀ o', Mi ⟨Φ, x⟩ = some o' → OutcomeTyFor mode c.prog A Φ (.list _) pa.length o' :=
       fun o' hm => FLogic.part_sound hL hOcc hn hg hmx hx hm
-    have hoy : ∀ o', Mi ⟨Φ, y⟩ = some o' → OutcomeTy c.prog A Φ (.list _) pb.length o' :=
+    have hoy : ∀ o', Mi ⟨Φ, y⟩ = some o' → OutcomeTyFor mode c.prog A Φ (.list _) pb.length o' :=
       fun o' hm => FLogic.part_sound hL hOcc hn hg hmy hy hm
     rcases FLogic.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hvs, hap⟩
     · trivial
@@ -283,7 +287,7 @@ theorem soundFam_logic (I : Infra) : SoundFam Fam.logic := by
           rw [hvb] at hu2
           cases hu1
           cases hu2
-          refine ValTy.list (by simp only [List.length_append]; omega) ?_
+          refine ValTy.list (by rw [List.length_append]; exact LengthMode.trans (LengthMode.add hl1 hl2) hlen) ?_
           intro t ht
           rcases List.mem_append.mp ht with ht | ht
           · exact hh1 t ht

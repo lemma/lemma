@@ -415,7 +415,7 @@ theorem StepRefines.strictOps_proof : StepRefines.strictOps := by
           intro M rs' o' hs
           cases hs with
           | range h ho => exact ⟨_, rfl, h, ho⟩)
-      unfold eval.steps.step
+      unfold eval.steps.step eval.steps.step_with_reads
       rw [s1_node_index ctx place _ hn]
       simp only [bind_ok]
       rw [hv]
@@ -431,7 +431,7 @@ theorem StepRefines.strictOps_proof : StepRefines.strictOps := by
           intro M rs' o' hs
           cases hs with
           | lower h ho => exact ⟨_, rfl, h, ho⟩)
-      unfold eval.steps.step
+      unfold eval.steps.step eval.steps.step_with_reads
       rw [s1_node_index ctx place _ hn]
       simp only [bind_ok]
       rw [hv]
@@ -447,7 +447,7 @@ theorem StepRefines.strictOps_proof : StepRefines.strictOps := by
           intro M rs' o' hs
           cases hs with
           | upper h ho => exact ⟨_, rfl, h, ho⟩)
-      unfold eval.steps.step
+      unfold eval.steps.step eval.steps.step_with_reads
       rw [s1_node_index ctx place _ hn]
       simp only [bind_ok]
       rw [hv]
@@ -463,7 +463,7 @@ theorem StepRefines.strictOps_proof : StepRefines.strictOps := by
           intro M rs' o' hs
           cases hs with
           | member h ho => exact ⟨_, rfl, h, ho⟩)
-      unfold eval.steps.step
+      unfold eval.steps.step eval.steps.step_with_reads
       rw [s1_node_index ctx place _ hn]
       simp only [bind_ok]
       rw [hv]

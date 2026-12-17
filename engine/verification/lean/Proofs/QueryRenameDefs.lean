@@ -24,6 +24,7 @@ mutual
 def rV : Value → Value
   | .bool b => .bool b
   | .num q => .num q
+  | .radical x d => .radical x d
   | .amt q m => .amt q m
   | .text s => .text s
   | .range a b => .range (rV a) (rV b)
@@ -133,6 +134,7 @@ mutual
 theorem rV_rV (hk : ∀ k, fk (fk k) = k) : ∀ v, rV fk (rV fk v) = v
   | .bool _ => rfl
   | .num _ => rfl
+  | .radical _ _ => rfl
   | .amt _ _ => rfl
   | .text _ => rfl
   | .range a b => by simp [rV, rV_rV hk a, rV_rV hk b]
@@ -301,6 +303,7 @@ theorem rI_argument (i : Instance) (l : Nat) :
 @[simp] theorem rV_bool (b : Bool) : rV fk (.bool b) = .bool b := rfl
 
 @[simp] theorem rV_num (q : ℚ) : rV fk (.num q) = .num q := rfl
+@[simp] theorem rV_radical (x : Radical) (d : Dimension) : rV fk (.radical x d) = .radical x d := rfl
 
 @[simp] theorem rV_amt (q : ℚ) (m : Meas) : rV fk (.amt q m) = .amt q m := rfl
 

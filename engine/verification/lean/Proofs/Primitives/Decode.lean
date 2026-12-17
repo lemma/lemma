@@ -1,4 +1,5 @@
 module
+public import Specification.Link.Scalars
 public import Proofs.Math.Link
 public import Specification.Ir.Primitives
 public import Specification.Ir.Representable
@@ -138,30 +139,6 @@ def ir.syntax.Op.toIr : ir.syntax.Op → Ir.Op
   | .Lt => .lt | .Le => .le | .Gt => .gt | .Ge => .ge | .Is => .is | .Not => .not
   | .ToNumber => .toNumber | .ToRatio => .toRatio | .TextLength => .textLength
 
-/-- The scalar that a `Sc` stands for. -/
-noncomputable def primitives.Sc.toIr : primitives.Sc → Ir.Sc
-  | .Bool b => .bool b
-  | .Num r => .num (Rational.toQ r)
-  | .Ratio r => .ratio (Rational.toQ r)
-  | .Text v => .text (v.val.map fun x => x.val)
-
-/-- The scalar of the kind `k`. -/
-def primitives.Kind.toSc : primitives.Kind → ℚ → Ir.Sc
-  | .Num => .num
-  | .Ratio => .ratio
-
-/-- A number of a scalar is a valid rational, and a text has fewer than `nameLimit` characters. -/
-def primitives.Sc.Valid : primitives.Sc → Prop
-  | .Num r => Rational.Valid r
-  | .Ratio r => Rational.Valid r
-  | .Text v => v.val.length < Ir.nameLimit
-  | _ => True
-
-/-- Only a number has a dimension. -/
-def primitives.Sc.IsNum : primitives.Sc → Prop
-  | .Num _ => True
-  | _ => False
-
 /-- An operand that stands for a value: its scalar is valid, its dimension is shaped, and it is
 empty for what is not a number. -/
 def primitives.Operand.Ok (o : primitives.Operand) : Prop :=
@@ -192,6 +169,7 @@ theorem primitives.Operand.view_toValue {o : primitives.Operand} (h : Operand.Ok
     split_ifs with hd
     · simp [Ir.view, hd]
     · simp [Ir.view]
+  | Radical _ | Pair _ => rfl
   | Ratio r =>
     have := hn (by simp [Sc.IsNum])
     simp [Sc.toIr, Ir.make, Ir.view, this, dimOf]
@@ -207,7 +185,7 @@ def primitives.Rounding.toFn : primitives.Rounding → ℚ → ℤ
 
 /-- A value has every exponent of a dimension within plus or minus 2^40. -/
 def Proofs.ValueBounded : Ir.Value → Prop
-  | .amt _ (.dimension d) => ∀ k, (d k).natAbs ≤ 2 ^ 40
+  | .amt _ (.dimension d) | .radical _ d => ∀ k, (d k).natAbs ≤ 2 ^ 40
   | _ => True
 
 /-- The bound of the value of an operand is that of its dimension. -/
@@ -225,6 +203,10 @@ theorem primitives.Operand.bound_of_value {o : primitives.Operand} (h : Operand.
     · intro p hp
       have := hb p.1.val
       rwa [dimOf_mem hs hp] at this
+  | Radical _ | Pair _ =>
+    intro p hp
+    have := hb p.1.val
+    rwa [dimOf_mem hs hp] at this
   | _ =>
     have := hn (by simp [Sc.IsNum])
     simp [this, DimBound]

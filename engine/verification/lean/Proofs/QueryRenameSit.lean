@@ -209,6 +209,7 @@ theorem rigid_at {v : Value} (h : v.Rigid) : HoldV C v := by
     cases v with
     | bool b => exact .bool b
     | num q => exact .num q
+    | radical x d => exact .radical x d
     | amt q m => exact .amt q m
     | text s => exact .text s
     | _ => simp [view] at hv

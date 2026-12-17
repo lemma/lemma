@@ -61,9 +61,14 @@ pub fn force(heap: &Heap, memo: &Memo, thunk: usize) -> Forced {
 /// A rule that reads one place and gives its outcome.
 #[inline]
 pub fn pass(memo: &Memo, place: Place) -> Stepped {
+    pass_with_reads(memo, place, true)
+}
+
+#[inline]
+pub(super) fn pass_with_reads(memo: &Memo, place: Place, keep: bool) -> Stepped {
     match get(memo, place) {
         None => Stepped::Need(place, 0),
-        Some(o) => Stepped::Done(one_place(place), o),
+        Some(o) => Stepped::Done(if keep { one_place(place) } else { Vec::new() }, o),
     }
 }
 

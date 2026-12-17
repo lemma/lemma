@@ -84,6 +84,25 @@ macro "down_cases" h:ident he:ident hb:ident hs:ident : tactic => `(tactic| (
     have c0 := getElem?_old ($he).cells hi h0
     have hc := $hs _ _ c0
     exact .amt c0 (numberRep_down $he hc.1 hr) hv hq (cellMeasRep_down $he hc.2 hm)
+  case k_radical =>
+    intro i id s d a D h0 hm hd _ _ _ ih0 ih1 ih2 hi
+    have c0 := getElem?_old ($he).cells hi h0
+    have hp := $hb _ _ c0
+    exact .radical c0 (cellMeasRep_down $he ($hs _ _ c0) hm) hd
+      (ih0 (by have := hp id.constant.val (by simp [cellParts]); omega))
+      (ih1 (by have := hp id.coefficient.val (by simp [cellParts]); omega))
+      (ih2 (by have := hp id.radicand.val (by simp [cellParts]); omega))
+  case k_pair =>
+    intro i id s d e a D h0 hm hd he _ _ _ _ _ _ ih0 ih1 ih2 ih3 ih4 ih5 hi
+    have c0 := getElem?_old ($he).cells hi h0
+    have hp := $hb _ _ c0
+    exact .pair c0 (cellMeasRep_down $he ($hs _ _ c0) hm) hd he
+      (ih0 (by have := hp id.base.constant.val (by simp [cellParts]); omega))
+      (ih1 (by have := hp id.base.coefficient.val (by simp [cellParts]); omega))
+      (ih2 (by have := hp id.base.radicand.val (by simp [cellParts]); omega))
+      (ih3 (by have := hp id.coefficient.val (by simp [cellParts]); omega))
+      (ih4 (by have := hp id.mixed.val (by simp [cellParts]); omega))
+      (ih5 (by have := hp id.radicand.val (by simp [cellParts]); omega))
   case k_text =>
     intro i s ps h0 _ hp hi
     have c0 := getElem?_old ($he).cells hi h0
@@ -207,7 +226,7 @@ theorem heapRep_down {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
         List.Forall₂ (ThunkRep nodes h) a b)
       (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
         List.Forall₂ (ValueRep nodes h) a b)
-      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
       ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
       ?k_vCons hv
     down_cases h he hb hs
@@ -224,7 +243,7 @@ theorem heapRep_down {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
         List.Forall₂ (ThunkRep nodes h) a b)
       (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
         List.Forall₂ (ValueRep nodes h) a b)
-      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
       ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
       ?k_vCons hv
     down_cases h he hb hs
@@ -241,7 +260,7 @@ theorem heapRep_down {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
         List.Forall₂ (ThunkRep nodes h) a b)
       (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
         List.Forall₂ (ValueRep nodes h) a b)
-      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
       ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
       ?k_vCons hv
     down_cases h he hb hs
@@ -258,7 +277,7 @@ theorem heapRep_down {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
         List.Forall₂ (ThunkRep nodes h) a b)
       (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
         List.Forall₂ (ValueRep nodes h) a b)
-      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
       ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
       ?k_vCons hv
     down_cases h he hb hs
@@ -313,6 +332,7 @@ theorem reqDown {r : eval.heap.Req} {q : Requirement} (hsp : ReqSpans h r)
   all_goals first
     | exact hr
     | exact repDown he hb hs hr (hall _ (by simp))
+    | exact ⟨hr.1, hr.2.1, repDown he hb hs hr.2.2 (hall _ (by simp))⟩
     | (obtain ⟨t, ht, hT⟩ := hr
        obtain ⟨t0, ht0⟩ : ∃ t0, h.types.val[_]? = some t0 :=
          ⟨_, List.getElem?_eq_getElem hsp⟩

@@ -1,4 +1,5 @@
 module
+public import Proofs.TypeSound.F_Unit
 public import Proofs.QueryOutcomeFrameOwn
 
 /-! Step (1): **what the functions of the rules give** for the check with
@@ -108,9 +109,9 @@ theorem appendOut_sit {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, HoldV 
 theorem topOut_sit {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
     (hs : ∀ v ∈ vs, HoldV C v) (h : topOut c Φ vs = some o) : HoldO C o := by
   match vs, h with
-  | [l, .num q], h =>
-    simp only [topOut, Option.map_eq_some_iff] at h
-    obtain ⟨ts, hts, h⟩ := h
+  | [l, v], h =>
+    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨ts, hts, h⟩ := Option.map_eq_some_iff.mp h
     split_ifs at h
     · cases h
       have := (hs l (by simp)).asList_inv hts
@@ -153,30 +154,22 @@ theorem productOut_sit {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
 theorem unitOut_sit {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : unitOut c Φ names exps dim vs = some o) : HoldO C o := by
-  unfold unitOut at h
-  obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
-  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
-  swap
-  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hro
-    exact absurd hro (by simp)
-  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hro
-  cases hp : unitProduct 1 (qs.zip exps) with
-  | error cause => rw [hp] at hro; cases hro; exact HoldO.raise _ _ _
-  | ok p => rw [hp] at hro; cases hro; exact HoldV.amt _ _
+  rcases FUnit.unitOut_cases h with ⟨_,_,rfl⟩ | ⟨v,rfl,typed⟩
+  · trivial
+  cases v with
+  | amt => exact HoldV.amt _ _
+  | radical => exact HoldV.radical _ _
+  | _ => exact False.elim typed
 
 theorem suppliedOut_sit {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ}
     {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : suppliedOut c Φ names n exps dim vs = some o) : HoldO C o := by
-  unfold suppliedOut at h
-  obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
-  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
-  swap
-  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hro
-    exact absurd hro (by simp)
-  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hro
-  cases hp : suppliedProduct n (qs.zip exps) with
-  | error cause => rw [hp] at hro; cases hro; exact HoldO.raise _ _ _
-  | ok p => rw [hp] at hro; cases hro; exact HoldV.amt _ _
+  cases o with
+  | violation => trivial
+  | val v =>
+    rcases suppliedOut_shape h with ⟨_,_,rfl⟩ | ⟨_,_,rfl⟩
+    · exact HoldV.amt _ _
+    · exact HoldV.radical _ _
 
 theorem ratioOut_sit {c : Ctx} {Φ : Frame} {n : ℚ} {u : RatioUnit} {o : Outcome}
     (ho : (primOut c Φ .mul [.num n, .num u.size]).map (fun r => match r with

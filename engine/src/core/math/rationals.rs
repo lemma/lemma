@@ -61,7 +61,7 @@ pub enum Exact {
 
 /// How a number is rounded to a whole multiple.
 #[derive(Clone, Copy)]
-enum Rounding {
+pub(crate) enum Rounding {
     Down,
     Up,
     Nearest,
@@ -399,13 +399,17 @@ fn sum_wide(a_negative: bool, a: Wide, b_negative: bool, b: Wide, denominator: W
 
 /// The sum of two numbers as parts, the second with the sign that is given.
 fn sum_parts(a: &Parts, b: &Parts, b_negative: bool) -> Exact {
-    within(sum(
+    within(sum_for_order(a, b, b_negative))
+}
+
+pub(super) fn sum_for_order(a: &Parts, b: &Parts, b_negative: bool) -> Rational {
+    sum(
         a.negative,
         &naturals::multiply(&a.numerator, &b.denominator),
         b_negative,
         &naturals::multiply(&b.numerator, &a.denominator),
         naturals::multiply(&a.denominator, &b.denominator),
-    ))
+    )
 }
 
 /// The sum of two numbers, the second with the other sign when `flip`.
@@ -438,11 +442,15 @@ pub fn subtract(a: &Rational, b: &Rational) -> Exact {
 
 /// `mul` of two numbers as parts.
 fn multiply_parts(a: &Parts, b: &Parts) -> Exact {
-    within(ratio(
+    within(product_for_order(a, b))
+}
+
+pub(super) fn product_for_order(a: &Parts, b: &Parts) -> Rational {
+    ratio(
         a.negative != b.negative,
         naturals::multiply(&a.numerator, &b.numerator),
         naturals::multiply(&a.denominator, &b.denominator),
-    ))
+    )
 }
 
 /// `div` of two numbers as parts, with a divisor that is not zero.

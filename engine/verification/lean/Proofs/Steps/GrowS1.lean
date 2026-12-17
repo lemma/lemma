@@ -46,7 +46,7 @@ theorem stepGrow_leaf : StepRefinesGrow.leaf := by
       obtain ⟨v, heap1, hv, hint, hrep⟩ := s1_value_bool hwf hroom' b
       have hexec : eval.steps.step ctx heap memo place 0#usize =
           ok (.Done (alloc.vec.Vec.new eval.outcome.Place) (.Val v), heap1) := by
-        unfold eval.steps.step
+        unfold eval.steps.step eval.steps.step_with_reads
         rw [s1_node_index ctx place _ hn]
         simp only [bind_ok]
         rw [hv]
@@ -64,7 +64,7 @@ theorem stepGrow_leaf : StepRefinesGrow.leaf := by
         s1_value_num hwf hroom' r (Rational.valid_iff.mpr ⟨hv, hfq⟩)
       have hexec : eval.steps.step ctx heap memo place 0#usize =
           ok (.Done (alloc.vec.Vec.new eval.outcome.Place) (.Val v), heap1) := by
-        unfold eval.steps.step
+        unfold eval.steps.step eval.steps.step_with_reads
         rw [s1_node_index ctx place _ hn]
         simp only [bind_ok, rational_clone_eq]
         rw [hv']
@@ -81,7 +81,7 @@ theorem stepGrow_leaf : StepRefinesGrow.leaf := by
         (by rw [s1_deref_val]; exact hp)
       have hexec : eval.steps.step ctx heap memo place 0#usize =
           ok (.Done (alloc.vec.Vec.new eval.outcome.Place) (.Val v), heap1) := by
-        unfold eval.steps.step
+        unfold eval.steps.step eval.steps.step_with_reads
         rw [s1_node_index ctx place _ hn]
         simp only [bind_ok]
         rw [hv']
@@ -97,7 +97,7 @@ theorem stepGrow_leaf : StepRefinesGrow.leaf := by
       obtain ⟨v, heap1, hv', hint, hrep⟩ := s1_value_inst hwf hroom' j I hj
       have hexec : eval.steps.step ctx heap memo place 0#usize =
           ok (.Done (alloc.vec.Vec.new eval.outcome.Place) (.Val v), heap1) := by
-        unfold eval.steps.step
+        unfold eval.steps.step eval.steps.step_with_reads
         rw [s1_node_index ctx place _ hn]
         simp only [bind_ok]
         unfold eval.steps.step_self
@@ -160,7 +160,7 @@ theorem stepGrow_nameBinder : StepRefinesGrow.nameBinder := by
             | none => simp only [hD, hlu, hmd] at hrr; exact hrr
             | some md => exact absurd ⟨D, md, hD, hmd⟩ hmem
         subst hnone
-        unfold eval.steps.step at hstep
+        unfold eval.steps.step eval.steps.step_with_reads at hstep
         rw [s1_node_index ctx place _ hn] at hstep
         simp only [bind_ok] at hstep
         unfold eval.steps.step_name at hstep
@@ -195,7 +195,7 @@ theorem stepGrow_nameBinder : StepRefinesGrow.nameBinder := by
           | none => rfl
           | some x => exact absurd ⟨x, h⟩ hb
         have hfb := s1_frame_binder_none heap hwf hfr u hnb
-        unfold eval.steps.step at hstep
+        unfold eval.steps.step eval.steps.step_with_reads at hstep
         rw [s1_node_index ctx place _ hn] at hstep
         simp only [bind_ok] at hstep
         unfold eval.steps.step_binder at hstep

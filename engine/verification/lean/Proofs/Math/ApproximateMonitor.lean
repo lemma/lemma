@@ -91,7 +91,7 @@ theorem multiply_spec {a b : Natural} {k l : ℕ} (ha : LimbsWithin k a) (hb : L
       Natural.value r = Natural.value a * Natural.value b ⦄ := by
   unfold multiply
   rw [watch.pass (.multiply a b) ⟨k,l,ha,hb,h⟩]
-  exact Lemma.Proofs.multiply_sized ha hb h
+  exact Lemma.Proofs.multiply_sized ha hb (by omega)
 
 def add (a : Natural) (b : Natural) : Result Natural :=
   watch.visit (.add a b)
@@ -101,7 +101,7 @@ theorem add_spec {a b : Natural} {k : ℕ} (ha : LimbsWithin k a) (hb : LimbsWit
       Natural.value r = Natural.value a + Natural.value b ⦄ := by
   unfold add
   rw [watch.pass (.add a b) (by have := ha.length; have := hb.length; constructor <;> omega)]
-  exact Lemma.Proofs.add_sized ha hb h
+  exact Lemma.Proofs.add_sized ha hb (by omega)
 
 def divide (a : Natural) (b : Natural) : Result math.naturals.Division :=
   watch.visit (.divide a b)
@@ -113,7 +113,7 @@ theorem divide_spec {a b : Natural} {k : ℕ} (ha : LimbsWithin k a) (hb : Natur
       Natural.value d.remainder = Natural.value a % Natural.value b ⦄ := by
   unfold divide
   rw [watch.pass (.divide a b) ⟨ha.mono h,hb,h0⟩]
-  exact Lemma.Proofs.divide_sized ha hb h0 h
+  exact Lemma.Proofs.divide_sized ha hb h0 (by omega)
 
 def double (a : Natural) : Result Natural :=
   watch.visit (.double a)
@@ -223,7 +223,7 @@ theorem ratio_spec (s : Bool) {n d : Natural} {k : ℕ} (hn : LimbsWithin k n) (
       Rational.value r = signed s ((Natural.value n : ℚ) / Natural.value d) ⦄ := by
   unfold ratio
   rw [watch.pass (.ratio s n d) ⟨hn.mono hk,hd.mono hk,h0⟩]
-  exact Lemma.Proofs.ratio_spec s hn hd h0 hk
+  exact Lemma.Proofs.ratio_spec s hn hd h0 (by omega)
 
 def parts (a : math.rationals.Rational) : Result math.rationals.Parts :=
   watch.visit (.parts a)

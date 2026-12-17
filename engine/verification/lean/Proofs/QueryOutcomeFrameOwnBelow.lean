@@ -34,6 +34,7 @@ theorem HoldV.mono {C C' : Check} (hi : ∀ i, C.inst i → C'.inst i)
   | .bool b => .bool b
   | .num q => .num q
   | .amt q m => .amt q m
+  | .radical x d => .radical x d
   | .text s => .text s
   | .range ha hb' => .range (HoldV.mono hi hb ho ha) (HoldV.mono hi hb ho hb')
   | .list hs => .list fun t ht => HoldT.mono hi hb ho (hs t ht)
@@ -86,6 +87,7 @@ theorem rigid_at {v : Value} (h : v.Rigid) : HoldV C v := by
     | bool b => exact .bool b
     | num q => exact .num q
     | amt q m => exact .amt q m
+    | radical x d => exact .radical x d
     | text s => exact .text s
     | _ => simp [view] at hv
   | range _ _ iha ihb => exact .range iha ihb

@@ -29,11 +29,11 @@ structure AmState (A : AmIn) (h1 : eval.heap.Heap) (reads : alloc.vec.Vec eval.o
   grow : ∀ S : List RoomLedger.SObj, (∀ x ∈ A.objs, x ∈ S) → Grow A.nodes S 0 A.heap0 h1
 
 /-- The growth of the heap by a reading of the amount: no cell besides the objects of reading the
-paths (`AmIn.objs`), the raises of `withinExactLimit` and the object of the outcome it gives. -/
+paths (`AmIn.objs`), and the objects of the outcome it gives. -/
 def AmGrowY (A : AmIn) (y : eval.outcome.Stepped × eval.heap.Heap) : Prop :=
-  ∀ S : List RoomLedger.SObj, (∀ x ∈ A.objs ++ A.exactObjs, x ∈ S) →
+  ∀ S : List RoomLedger.SObj, (∀ x ∈ A.objs, x ∈ S) →
     (match y.1 with
-     | .Done _ o => ∀ o', OutcomeRep A.nodes y.2 o o' → ∀ x ∈ voObjs o', x ∈ S
+     | .Done _ o => ∀ o', OutcomeRep A.nodes y.2 o o' → ∀ x ∈ outObjs A.c A.Φ o', x ∈ S
      | .Need _ _ => True) →
     Grow A.nodes S 0 A.heap0 y.2
 

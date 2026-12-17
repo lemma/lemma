@@ -50,6 +50,7 @@ theorem rV_comp (f g : Key → Key) : ∀ v : Value, rV f (rV g v) = rV (fun k =
   | .bool _ => rfl
   | .num _ => rfl
   | .amt _ _ => rfl
+  | .radical _ _ => rfl
   | .text _ => rfl
   | .range a b => by simp only [rV]; rw [rV_comp f g a, rV_comp f g b]
   | .list ts => by simp only [rV]; rw [rTs_comp f g ts]
@@ -103,6 +104,7 @@ theorem oV_congr (h : ∀ k, K k → f k = g k) : ∀ {v : Value}, oV K v → rV
   | .bool _, _ => rfl
   | .num _, _ => rfl
   | .amt _ _, _ => rfl
+  | .radical _ _, _ => rfl
   | .text _, _ => rfl
   | .range _ _, hv => by simp only [rV]; rw [oV_congr h hv.1, oV_congr h hv.2]
   | .list _, hv => by simp only [rV]; rw [oTs_congr h hv]
@@ -157,6 +159,7 @@ theorem rV_id : ∀ v : Value, rV (fun k => k) v = v
   | .bool _ => rfl
   | .num _ => rfl
   | .amt _ _ => rfl
+  | .radical _ _ => rfl
   | .text _ => rfl
   | .range a b => by simp only [rV]; rw [rV_id a, rV_id b]
   | .list ts => by simp only [rV]; rw [rTs_id ts]

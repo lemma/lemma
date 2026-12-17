@@ -57,8 +57,10 @@ theorem multiplyPath {a b e} (ha : Operand a) (hb : Operand b)
     obtain ⟨y,r,call⟩ := (bind_eq_ok ..).mp call
     obtain ⟨left,hx⟩ := partsRead ha l
     obtain ⟨right,hy⟩ := partsRead hb r
+    have red := call
+    simp only [math.rationals.multiply_parts, math.rationals.product_for_order, Std.bind_assoc] at red
     exact ⟨x,y,left,right,call,productRatio hx.numerator hy.numerator hx.denominator
-      hy.denominator hx.wf.pos hy.wf.pos call⟩
+      hy.denominator hx.wf.pos hy.wf.pos red⟩
 
 def DividePath (a b : Rational) (e : Exact) :=
   math.rationals.divide a b = ok e ∧

@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.ReadElision
 public import Proofs.Machine.StepTop
 
 /-! One round of the loop of `run_place`. -/
@@ -152,7 +153,8 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
     have hbase : stack1.top.val = ps'.length := by omega
     rcases hcase with ⟨rs, o, rs', o', hst, hdone, hsd, hgr1⟩ |
       ⟨q, k', πq, j, hst, hq, hj, hA', hqnone, hqne, hgr1⟩
-    · rw [hst]
+    · obtain ⟨actual,execution,keeps⟩ := step_kept_outcome keep hst
+      rw [execution]
       simp only [bind_ok]
       have hnew : ∀ (i : Nat) (e : eval.outcome.Entry), memo.entries.val[i]? = some e →
           e.place ≠ p.place := by
@@ -212,6 +214,7 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
         omega
       cases keep with
       | true =>
+        rw [keeps rfl]
         simp only [ite_true]
         have hkl : kept.val.length < Usize.max := by
           have := List.Forall₂.length_eq (hkept.1 rfl)
@@ -231,7 +234,7 @@ theorem run_place_body (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
           ⟨fun h => (by cases h), fun _ => hkept.2 rfl⟩⟩, ?_⟩
         unfold RunMeasure
         simpa only [hv] using hmeas
-    · rw [hst]
+    · rw [step_kept_need keep hst]
       simp only [bind_ok]
       step with index_of_none hn hwf1 hm1 hq hA.ans.1 hqnone as ⟨o1, ho1⟩
       subst ho1

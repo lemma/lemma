@@ -1,4 +1,6 @@
 module
+public import Proofs.Math.UnitProductType
+public import Proofs.Math.FitsOne
 public import Proofs.TypeSound.Infra
 
 /-! Local soundness of `unit`: the outcome of one unit is a violation or an amount of
@@ -20,10 +22,6 @@ theorem violationOf_cases {S : List Source} {o : Outcome} (h : violationOf S = s
   · simp only [hS, dite_false, Option.some.injEq] at h
     exact ⟨S, hS, h.symm⟩
 
-theorem fits_one : Fits 1 := by
-  have h : 1 < 2 ^ bits := Nat.one_lt_two_pow (by unfold bits; norm_num)
-  exact ⟨by simpa using h, by simpa using h⟩
-
 theorem unitProduct_fits : ∀ (l : List (ℚ × Int)) (acc p : ℚ), Fits acc →
     unitProduct acc l = .ok p → Fits p
   | [], acc, p, h, hp => by
@@ -42,9 +40,14 @@ theorem unitProduct_fits : ∀ (l : List (ℚ × Int)) (acc p : ℚ), Fits acc �
 theorem unitOut_cases {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value}
     {o : Outcome} (h : unitOut c Φ names exps dim vs = some o) :
-    (∃ S h', o = .violation S h') ∨ ∃ p, o = .val (.amt p (.dimension dim)) ∧ Fits p := by
+    (∃ S h', o = .violation S h') ∨ ∃ v, o = .val v ∧ v.OfElem (.measure (.dimension dim)) := by
   unfold unitOut at h
-  obtain ⟨qs, -, hq⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · split at h
+    · exact symbolicAmount_cases h
+    · contradiction
+  rename_i qs _
+  have hq := h
   by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
   · rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hq
     cases hu : unitProduct 1 (qs.zip exps) with
@@ -57,7 +60,7 @@ theorem unitOut_cases {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps :
       rw [hu] at hq
       simp only [Option.some.injEq] at hq
       subst hq
-      exact Or.inr ⟨p, rfl, unitProduct_fits _ 1 p fits_one hu⟩
+      exact Or.inr ⟨_, rfl, rfl, unitProduct_fits _ 1 p fits_one hu⟩
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq
     exact absurd hq (by simp)
 
@@ -88,8 +91,8 @@ theorem soundFam_unit : SoundFam Fam.unit := by
           · exact violation_ty h1
           · subst hp'
             show ValTy _ _ _ _ _ _
-            rw [hdim]
-            exact ValTy.scalar ⟨rfl, hfit⟩
+            rw [hdim] at hfit
+            exact ValTy.scalar hfit
         · simp only [hv, ite_false, Bool.false_eq_true] at ho
           exact violation_ty (violationOf_cases ho)
   | _ => exact hF.elim

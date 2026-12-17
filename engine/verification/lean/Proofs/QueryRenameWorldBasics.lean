@@ -39,6 +39,7 @@ theorem value_depth {n : Nat} {v : Value} (h : Value.DepthLE n v) : Value.DepthL
   | .bool => .bool
   | .num => .num
   | .amt => .amt
+  | .radical => .radical
   | .text => .text
   | .range ha hb => .range (value_depth ha) (value_depth hb)
   | .list h => by

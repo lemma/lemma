@@ -24,14 +24,14 @@ theorem supplied_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     (hdim : DimListRep dim.val d)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
     (hroom : heap.cells.val.length + 8 < Usize.max) (names : List (Nat × Nat))
-    (hnames : names.length = es.length) :
+    (hnames : names.length = es.length) (inputs : ScaleInputs xs es.length) :
     eval.units.supplied_out ctx heap frame n exps dim vs ⦃ r => ∀ S : List SObj,
       (∀ x ∈ optObjs c Φ (Ir.suppliedOut c Φ names nq es d xs), x ∈ S) →
         Grow ctx.program.exprs.nodes.val S 0 heap r.2 ⦄ := by
   obtain ⟨hP, hW, hwf, hδ, hsm, hT⟩ := hp
   have hel : exps.val.length = es.length := by simpa using congrArg List.length hexps
   unfold eval.units.supplied_out
-  rw [suppliedOut_eq]
+  rw [suppliedOut_eq _ _ _ _ _ _ _ hnames]
   have hl := Slice.len_val exps
   step with sizes_of_spec hvs (Slice.len exps) as ⟨o, ho⟩
   have hcount : (Slice.len exps).val = names.length := by
@@ -44,15 +44,17 @@ theorem supplied_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     rw [hq'] at ho
     cases o with
     | none =>
-      simp only [spec_ok]
-      exact fun S _ => grow_refl _ _ _
+      obtain ⟨⟨out,w⟩,call,_,_,hg⟩ := s1_spec_exists
+        (exact_amount_fallback hP hT hW hwf hsm (by omega) hfr hvs hdim
+          (exps := exps) (hel.symm ▸ inputs) (n := some n) (by simpa using hn))
+      rw [call,spec_ok]
+      simpa only [hexps, Option.map_some, hq] using hg
     | some _ => exact ho.elim
   | some qs =>
     rw [hq'] at ho
     cases o with
     | none => exact ho.elim
     | some sizes =>
-      simp only [Option.bind_some]
       obtain ⟨hqf, hql⟩ := qsOf_eq_some.mp hq'
       have hsz : List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
           Rational.Valid r ∧ Rational.toQ r = q ∧ q ≠ 0) (alloc.vec.Vec.deref sizes).val qs := by
@@ -81,7 +83,7 @@ theorem supplied_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
           rw [hint]
           simp only [bind_ok, uncurry, spec_ok]
           intro S hS
-          exact grow_of_interned hi (o := .val _) hrv (hS _ (by simp [optObjs, outObjs]))
+          exact grow_of_interned hi (o := .val _) hrv (hS _ (by simp [optObjs, outObjs, operandObjs]))
         · have hne : ¬ exps.val = [] := by
             intro h; apply hes
             apply List.eq_nil_of_length_eq_zero
@@ -103,7 +105,7 @@ theorem supplied_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
           rw [hint]
           simp only [bind_ok, uncurry, spec_ok]
           intro S hS
-          exact grow_of_interned hi (o := .val _) hrv (hS _ (by simp [optObjs, outObjs]))
+          exact grow_of_interned hi (o := .val _) hrv (hS _ (by simp [optObjs, outObjs, operandObjs]))
       | Fails op =>
         rw [hq] at hpr
         rw [hpr]

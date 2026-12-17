@@ -138,7 +138,7 @@ def MemberStorage (vectors : Matrix) (target : Row) (b : Bool) : Prop :=
   eval.query.hnf.member vectors.deref target.deref = ok b ∧
   MatrixSpace w.val vectors ∧ RowSpace w.val roomLimbs target ∧
   ∃ rest basis y last divides,
-    eval.query.hnf.hnf_loop0 vectors.deref w (alloc.vec.Vec.new _) 0#usize = ok rest ∧
+    eval.query.hnf.hnf_loop0 vectors.deref w (alloc.vec.Vec.with_capacity _ vectors.deref.len) 0#usize = ok rest ∧
     rest = vectors ∧ ColumnsRun w rest basis ∧
     eval.query.hnf.hnf vectors.deref w = ok basis ∧
     eval.query.hnf.reduces basis.deref target.deref w = ok b ∧
@@ -160,7 +160,7 @@ theorem memberStorage {vectors : Matrix} {target : Row} {V A b}
   have hr : RowsRoomy (hnfRows w.val V) := by rw [wa]; exact room.1
   have ms := matrixSpace le count rep lw (inputRoom lw hr)
   obtain ⟨rest,copy,hrest⟩ := spec_imp_exists (hnf_copy_loop_spec vectors.deref w hv lw
-    (alloc.vec.Vec.new _) 0#usize (by simp) (by simp [QueryHnf.RowsRep,alloc.vec.Vec.new]))
+    (alloc.vec.Vec.with_capacity _ vectors.deref.len) 0#usize (by simp) (by simp [QueryHnf.RowsRep,alloc.vec.Vec.with_capacity]))
   have eq : rest = vectors := by
     apply (alloc.vec.Vec.eq_iff ..).mpr
     apply List.ext_getElem (hrest.length_eq.trans rep.length_eq.symm)
@@ -171,6 +171,7 @@ theorem memberStorage {vectors : Matrix} {target : Row} {V A b}
   obtain ⟨basis,cols⟩ := columnsRun le count rep lw ms hr
   have hnfCall : eval.query.hnf.hnf vectors.deref w = ok basis := by
     unfold eval.query.hnf.hnf
+    dsimp only
     rw [copy,bind_ok,cols.1]
   have facts := hnf_spec vectors.deref w hv lw hr
   rw [hnfCall,spec_ok] at facts

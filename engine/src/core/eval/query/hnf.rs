@@ -144,7 +144,7 @@ pub struct Pivot {
 
 /// The row of `width` zeros.
 fn zeros(width: usize) -> Vec<Integer> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(width);
     let mut i = 0;
     while i < width {
         out.push(zero());
@@ -155,7 +155,10 @@ fn zeros(width: usize) -> Vec<Integer> {
 
 /// The row `a - q * b` of `width` entries.
 fn minus_multiple(a: &[Integer], q: &Integer, b: &[Integer], width: usize) -> Vec<Integer> {
-    let mut out = Vec::new();
+    if is_zero(q) {
+        return copied(a, width);
+    }
+    let mut out = Vec::with_capacity(width);
     let mut i = 0;
     while i < width {
         out.push(subtract(&a[i], &multiply(q, &b[i])));
@@ -166,7 +169,7 @@ fn minus_multiple(a: &[Integer], q: &Integer, b: &[Integer], width: usize) -> Ve
 
 /// The row `a` of `width` entries.
 fn copied(a: &[Integer], width: usize) -> Vec<Integer> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(width);
     let mut i = 0;
     while i < width {
         out.push(a[i].clone());
@@ -177,7 +180,7 @@ fn copied(a: &[Integer], width: usize) -> Vec<Integer> {
 
 /// The row `-a` of `width` entries.
 fn negated(a: &[Integer], width: usize) -> Vec<Integer> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(width);
     let mut i = 0;
     while i < width {
         out.push(negate(&a[i]));
@@ -232,7 +235,7 @@ fn check_width(row: &[Integer], width: usize) {
 /// row at least zero and below the pivot in that column. Its rows have the integer span of the
 /// vectors.
 pub fn hnf(vectors: &[Vec<Integer>], width: usize) -> Vec<Pivot> {
-    let mut rest: Vec<Vec<Integer>> = Vec::new();
+    let mut rest: Vec<Vec<Integer>> = Vec::with_capacity(vectors.len());
     let mut i = 0;
     while i < vectors.len() {
         check_width(&vectors[i], width);
@@ -243,7 +246,7 @@ pub fn hnf(vectors: &[Vec<Integer>], width: usize) -> Vec<Pivot> {
     let mut column = 0;
     while column < width {
         let mut acc = zeros(width);
-        let mut others: Vec<Vec<Integer>> = Vec::new();
+        let mut others: Vec<Vec<Integer>> = Vec::with_capacity(rest.len());
         let mut j = 0;
         while j < rest.len() {
             let (a, b) = euclid(acc, rest[j].clone(), column, width);
@@ -354,7 +357,7 @@ fn euclid_room(
 /// the rows of the earlier pivots before they are reduced); the flag is whether every row it met is
 /// within, and then the pivots are those of `hnf`.
 fn hnf_room(vectors: &[Vec<Integer>], width: usize) -> (Vec<Pivot>, bool) {
-    let mut rest: Vec<Vec<Integer>> = Vec::new();
+    let mut rest: Vec<Vec<Integer>> = Vec::with_capacity(vectors.len());
     let mut i = 0;
     while i < vectors.len() {
         check_width(&vectors[i], width);
@@ -366,7 +369,7 @@ fn hnf_room(vectors: &[Vec<Integer>], width: usize) -> (Vec<Pivot>, bool) {
     let mut column = 0;
     while ok && column < width {
         let mut acc = zeros(width);
-        let mut others: Vec<Vec<Integer>> = Vec::new();
+        let mut others: Vec<Vec<Integer>> = Vec::with_capacity(rest.len());
         let mut j = 0;
         while ok && j < rest.len() {
             let (a, b, within) = euclid_room(acc, rest[j].clone(), column, width);

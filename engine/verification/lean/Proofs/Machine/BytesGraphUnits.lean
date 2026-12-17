@@ -84,7 +84,7 @@ def VectorStorage (W : eval.query.world.World) (c : Ctx) (d l : Usize)
     GraphRoom flags.val.length 1 ∧ KeyTable.new = ok first ∧
     UInv (nq c.prog c.ann d.val l.val) (siteRest flags.val W.ctx.program.definitions.val 0)
       u.units.val seen ∧ IndexHistory first seen ∧
-    unit_vectors_loop0 W.ctx.program u.units (alloc.vec.Vec.new _) 0#usize = ok dims ∧
+    unit_vectors_loop0 W.ctx.program u.units (alloc.vec.Vec.with_capacity _ u.units.len) 0#usize = ok dims ∧
     dims.val.length = u.units.val.length ∧ GraphRoom dims.val.length 24 ∧
     List.Forall₂ (fun v x => WideWork W.ctx.program c.prog x.2.1 v) dims.val u.units.val ∧
     unit_vectors_loop1 dim (alloc.vec.Vec.new _) 0#usize = ok target ∧

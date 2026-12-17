@@ -89,7 +89,7 @@ theorem range_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
     obtain ⟨i3, heap1, hr, hp⟩ := s1_spec_exists_pair (ordered_range_grow hwf hroom a b x y ha hb)
     rw [hr]
     simp only [bind_ok]
-    exact (spec_ok _).2 fun S hS => hp S (hS _ (by simp [Ir.rangeOut, optObjs, outObjs]))
+    exact (spec_ok _).2 fun S hS => hp S (hS _ (by simp [Ir.rangeOut, optObjs, outObjs, operandObjs]))
   · simp only [h2, ↓reduceIte, spec_ok]
     exact fun S _ => grow_refl _ _ _
 
@@ -155,7 +155,7 @@ theorem member_core_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
         first
         | (simp [OrderingRep] at hra; done)
         | (simp [OrderingRep] at hrb; done)
-        | (simp [Ir.memberOut, hqa, hqb, hT1, hF1, optObjs, outObjs]
+        | (simp [Ir.memberOut, hqa, hqb, hT1, hF1, optObjs, outObjs, operandObjs]
            first
            | exact fun S hS => grow_of_interned hTi (o := .val (.bool true)) hT6 hS
            | exact fun S hS => grow_of_interned hFi (o := .val (.bool false)) hF6 hS)
@@ -258,7 +258,7 @@ theorem stepGrow_strictOps : StepRefinesGrow.strictOps := by
       obtain ⟨v, hv, hvl⟩ := s1_spec_exists (s1_two_ids a b)
       refine key .Range v [x, y] rangeOut rfl (by rw [hvl]; exact .cons hx (.cons hy .nil)) ?_
         (fun M os o hg ho => Step.range hg ho)
-      unfold eval.steps.step
+      unfold eval.steps.step eval.steps.step_with_reads
       rw [s1_node_index ctx place _ hn]
       simp only [bind_ok]
       rw [hv]
@@ -269,7 +269,7 @@ theorem stepGrow_strictOps : StepRefinesGrow.strictOps := by
       obtain ⟨v, hv, hvl⟩ := s1_spec_exists (s1_one_id a)
       refine key .Lower v [x] (endOut false) rfl (by rw [hvl]; exact .cons hx .nil) ?_
         (fun M os o hg ho => Step.lower hg ho)
-      unfold eval.steps.step
+      unfold eval.steps.step eval.steps.step_with_reads
       rw [s1_node_index ctx place _ hn]
       simp only [bind_ok]
       rw [hv]
@@ -280,7 +280,7 @@ theorem stepGrow_strictOps : StepRefinesGrow.strictOps := by
       obtain ⟨v, hv, hvl⟩ := s1_spec_exists (s1_one_id a)
       refine key .Upper v [x] (endOut true) rfl (by rw [hvl]; exact .cons hx .nil) ?_
         (fun M os o hg ho => Step.upper hg ho)
-      unfold eval.steps.step
+      unfold eval.steps.step eval.steps.step_with_reads
       rw [s1_node_index ctx place _ hn]
       simp only [bind_ok]
       rw [hv]
@@ -291,7 +291,7 @@ theorem stepGrow_strictOps : StepRefinesGrow.strictOps := by
       obtain ⟨v, hv, hvl⟩ := s1_spec_exists (s1_two_ids a b)
       refine key .Member v [x, r] memberOut rfl (by rw [hvl]; exact .cons hx (.cons hy .nil)) ?_
         (fun M os o hg ho => Step.member hg ho)
-      unfold eval.steps.step
+      unfold eval.steps.step eval.steps.step_with_reads
       rw [s1_node_index ctx place _ hn]
       simp only [bind_ok]
       rw [hv]

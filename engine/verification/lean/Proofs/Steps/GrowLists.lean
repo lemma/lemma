@@ -55,7 +55,7 @@ theorem element_grow {nodes : List ir.program.Node} (heap : eval.heap.Heap) (val
       Grew nodes heap r.2 2 ∧ ThunkRep nodes r.2 r.1.val ts[k.val] ∧ Grow nodes S 0 heap r.2 ⦄ := by
   have hg0 : Grew nodes heap heap 2 := (Grew.refl hwf).mono (by omega)
   cases hx
-  case bool h => simp [Value.asList?] at hts
+  case bool h | radical | pair => simp [Value.asList?] at hts
   case num hq hv h => simp [Value.asList?] at hts
   case amt hv hq hm h => simp [Value.asList?] at hts
   case text hp h => simp [Value.asList?] at hts
@@ -299,7 +299,7 @@ theorem append_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ct
               refine (HeapSpec.valueRep_iff_view hcc hv).mpr ?_
               simpa [HeapSpec.ValueDraftRep, ids, alloc.vec.Vec.deref] using thunksMono hint.1 ht2
             have hmem : SObj.val (.list (tx ++ ty)) ∈ S := hS _ (List.mem_append_right _ (by
-              simp [optObjs, outObjs, Ir.appendOut, hxa, hya]))
+              simp [optObjs, outObjs, operandObjs, Ir.appendOut, hxa, hya]))
             exact (spec_ok _).2 (grow_trans (grow_trans hgr1 hgr2)
               (grow_of_interned hint (o := .val _) hvr hmem))
   · have hc : ¬ (Slice.len vs = 2#usize) := fun h => h2 (by simpa using (slice_len_eq vs 2#usize).mp h)
@@ -554,7 +554,7 @@ theorem stepGrow_listAppend : StepRefinesGrow.listAppend := by
       stepObjs c (Memo.ofEntries es) ⟨Φ, .list xs ty⟩
     rw [stepObjs_of_step (Step.list (c := c) (M := Memo.ofEntries es) (Φ := Φ) (es := xs)
       (ty := ty))]
-    simpa [GrowObjs.listAppend, outObjs] using hy
+    simpa [GrowObjs.listAppend, outObjs, operandObjs] using hy
   case append xa xb =>
     cases hop
     rename_i a b hn ha hb

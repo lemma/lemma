@@ -398,7 +398,7 @@ theorem keyed_rows_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     simp only [bind_ok]
     refine (spec_ok _).mpr ?_
     exact grow_of_interned hint (o := .val (.bool x)) hrep
-      (hS _ hx _ (List.mem_append_right _ (by simp [outObjs])))
+      (hS _ hx _ (List.mem_append_right _ (by simp [outObjs, operandObjs])))
   have leafRaise : ∀ reqs : alloc.vec.Vec eval.heap.Requirement,
       List.Forall₂ (Lists.RequirementRep ctx.program.exprs.nodes.val heap) reqs.val
         (KdReqs index rl) →
@@ -468,7 +468,7 @@ theorem keyed_rows_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
         apply spec_mono (kd_keyed_cell_spec heap rows vs rl hwf hlen hl30 hvl hlay hrows hlast)
         rintro r ⟨hg, table, -, hv, hcase⟩
         exact grow_of_one hg.2.1 hg.1 hcase (o := .val (.keyed rl)) hv
-          (hS _ (kd_rows_keyed c Φ rl hE0 hD) _ (List.mem_append_right _ (by simp [outObjs])))
+          (hS _ (kd_rows_keyed c Φ rl hE0 hD) _ (List.mem_append_right _ (by simp [outObjs, operandObjs])))
       | false =>
         have hD : ¬ Distinct rl := fun h => by simpa using hdt.mpr h |>.symm.trans hdc
         simp only [↓reduceIte, Bool.false_eq_true]

@@ -1,4 +1,6 @@
 module
+public import Proofs.Steps.SizeFactor
+public import Proofs.Steps.WitnessTyped
 public import Proofs.Steps.PinnedKeyed
 public import Proofs.Steps.WorldSideKeyed
 
@@ -20,6 +22,66 @@ namespace Lemma.Ir.QueryDepthW.TS
 open Classical QueryTwo AbsStep Lemma.Link
 
 variable {w : World} {A : Annotations} {L : Limits}
+
+/-! ## Rigid witnesses -/
+
+/-- **A rigid witness** is a value the place may have, of a place that may have no `present` source,
+or a boolean of the mode `cond`. -/
+theorem witness_rigid {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (c' : Ctx) (m : Mode) {v : Value}
+    (ho : .val v ∈ witnesses c' ρ a.rep m) (hr : v.Rigid) :
+    MayOut w ρ (.val v) ∧ (¬ MayBePresent w ρ ∨ (m = .cond ∧ ∃ x : Bool, v = .bool x)) := by
+  obtain ⟨x, hx, -, hxe⟩ := witness_real h c' m ho
+  rw [hxe v rfl] at hx
+  refine ⟨hx, ?_⟩
+  by_cases hp : MayBePresent w ρ
+  swap
+  · exact Or.inl hp
+  obtain ⟨p, hrep⟩ := h.top.mpr hp
+  have hparts : .val v ∉ partOuts p := fun hv => by
+    obtain ⟨v', hv', hk⟩ := partOuts_cases hv
+    cases hv'
+    rcases hk with ⟨j, rfl, -⟩ | hl | ho'
+    · exact rigid_not_inst hr j rfl
+    · exact Decide.listLike_not_rigid (h.listsLike v (by rw [hrep]; exact hl)) hr
+    · exact (h.otherKind v (by rw [hrep]; exact ho')).1 hr
+  rw [hrep] at ho
+  cases m with
+  | values => exact absurd ho hparts
+  | pass =>
+    simp only [witnesses, List.mem_cons] at ho
+    rcases ho with ho | ho
+    · simp [presentWitness, Ctx.raise] at ho
+    · exact absurd ho hparts
+  | cond =>
+    simp only [witnesses, List.mem_cons] at ho
+    rcases ho with ho | ho | ho | ho
+    · simp [presentWitness, Ctx.raise] at ho
+    · cases ho; exact Or.inr ⟨rfl, _, rfl⟩
+    · cases ho; exact Or.inr ⟨rfl, _, rfl⟩
+    · exact absurd ho hparts
+
+/-! ## Sizes -/
+
+/-- **A witness of the size of a unit** is a number greater than zero, but in the mode `cond`. -/
+theorem witness_size (H : Hyp w A L) {ρ : Place} (hg : GoodP w A ρ) {a : ARec} (h : ARec.Rep w ρ a) {m : Mode} (hm : m ≠ .cond)
+    {Φ : Frame} {mm u : Nat} (hρ : ρ = ⟨Φ, .sizeOf mm u⟩) {v : Value}
+    (ho : .val v ∈ witnesses w.ctx ρ a.rep m) : ∃ x, scaleFactor v = some x := by
+  obtain ⟨x, hx, -, hxe⟩ := witness_real h w.ctx m ho
+  rw [hxe v rfl] at hx
+  subst hρ
+  have hrig : v.Rigid := QuerySimGiven.mayOut_sizeOf_scalar hx v rfl
+  obtain ⟨-, hnp | ⟨hc, -⟩⟩ := witness_rigid h w.ctx m ho hrig
+  swap
+  · exact absurd hc hm
+  exact pinned_size_factor H hg hx hnp
+
+theorem witness_size_memo (H : Hyp w A L) {R : Place → ARec} {m : Mode}
+    {rs : List Place} {N : Memo} (hm : m ≠ .cond) (hW : WitMemo w.ctx R m rs N)
+    (hdom : ∀ ρ x, N ρ = some x → ρ ∈ rs) (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ))
+    (hg : ∀ ρ ∈ rs, GoodP w A ρ) : SizeInputsOk N := by
+  intro Φ mm u v hv
+  have mem := hdom _ _ hv
+  exact witness_size H (hg _ mem) (hA _ mem) hm rfl (hW _ mem _ hv)
 
 /-- The instance that the rule of an application makes. -/
 def applyInst (Φ : Frame) (f n : Nat) (args : List (Nat × Expr)) : Instance :=
@@ -210,7 +272,7 @@ rigid or lists, and a `top` record holds no lists). In the mode `cond` the witne
 boolean `given` is not `present`, so the statement needs `m ≠ .cond`. -/
 theorem pendingOk_witnesses {R : Place → ARec} {m : Mode} {rs : List Place} {M : Memo}
     (hm : m ≠ .cond) (hW : WitMemo w.ctx R m rs M) (hdom : ∀ ρ x, M ρ = some x → ρ ∈ rs)
-    (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) : Lemma.Link.PendingOk w.ctx M := by
+    (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) : Lemma.Link.PendingGivenOk w.ctx M := by
   intro Φ l o hM hb hr
   have hρ := hdom _ _ hM
   have h := hA _ hρ
@@ -290,7 +352,8 @@ theorem stepSide_witnesses (H : Hyp w A L) (hR : Lemma.Link.StepInput w.ctx)
       keyedRangeLast := ?_
       lookupDistinct := ?_
       lookupRangeLast := ?_
-      pending := ?_ }
+      pending := ?_
+      unitFactors := ?_ }
   · intro fl hx
     simp only at hx
     subst hx
@@ -338,7 +401,14 @@ theorem stepSide_witnesses (H : Hyp w A L) (hR : Lemma.Link.StepInput w.ctx)
   · intro l fb hx
     simp only at hx
     subst hx
-    refine pendingOk_witnesses (fun hm => ?_) hW hdom hA
+    have ne : m ≠ .cond := by
+      intro hm
+      rcases hst.2 hm with ⟨os, h | h⟩ | ⟨d, bs, ty, h⟩ <;> cases h
+    exact ⟨pendingOk_witnesses ne hW hdom hA,witness_size_memo H ne hW hdom hA hg⟩
+  · intro fs hx
+    simp only at hx
+    subst hx
+    refine witness_size_memo H (fun hm => ?_) hW hdom hA hg
     rcases hst.2 hm with ⟨os, h | h⟩ | ⟨d, bs, ty, h⟩ <;> cases h
 
 /-! ## `StepAt` and `StepCursor` for a step of `search` -/

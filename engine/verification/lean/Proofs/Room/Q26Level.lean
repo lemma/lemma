@@ -67,7 +67,7 @@ theorem zero_counts_spec (n : Usize) :
     · have : i.val = n.val := by scalar_tac
       simp only [hin, ↓reduceIte, spec_ok]
       rw [ho, this]
-  · exact ⟨by simp, by simp⟩
+  · exact ⟨by simp, by simp [alloc.vec.Vec.with_capacity]⟩
 
 theorem zero_counts_rep (ks : List plan.room.Key) (n : Usize) (hn : n.val = ks.length)
     (F : Nat → Nat → Cnt) (hF : ∀ k ∈ ks, F k.d.val k.label.val = Cnt.zero) :
@@ -88,13 +88,39 @@ theorem trow_set {β : Type} (t : List (alloc.vec.Vec (Usize × β))) (k : Nat)
   · subst h; simp [List.getElem?_set_self hk]
   · simp [h, List.getElem?_set_ne (Ne.symm h)]
 
+/-- Reserving member slots changes capacity only. Each row starts empty. -/
+theorem member_slots_spec (defs : Slice ir.program.Definition) :
+    plan.room.member_slots defs ⦃ r => r.val = List.replicate defs.val.length (alloc.vec.Vec.new _) ⦄ := by
+  unfold plan.room.member_slots plan.room.member_slots_loop
+  apply loop.spec_decr_nat
+    (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.room.Cnt)) × Usize) =>
+      defs.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ defs.val.length ∧ q.1.val = List.replicate q.2.val (alloc.vec.Vec.new _))
+  · rintro ⟨out, i⟩ ⟨hi, ho⟩
+    dsimp only at hi ho ⊢
+    unfold plan.room.member_slots_loop.body
+    by_cases hin : i < Slice.len defs
+    · have hlt := (slice_len_lt defs i).mp hin
+      simp only [hin, ↓reduceIte]
+      rw [slice_at i (List.getElem?_eq_getElem hlt), bind_ok]
+      have hl : out.val.length < Usize.max := by rw [ho]; simp; scalar_tac
+      step with alloc.vec.Vec.push_spec out _ hl as ⟨o1, ho1⟩
+      step as ⟨i1, hi1⟩
+      refine ⟨by omega, ?_, by omega⟩
+      rw [ho1, ho, hi1, List.replicate_succ']
+      rfl
+    · have he : i.val = defs.val.length := by rw [slice_len_lt] at hin; omega
+      simp only [hin, ↓reduceIte, spec_ok]
+      rw [ho, he]
+  · exact ⟨by simp, rfl⟩
+
 /-- `table_of`: the table of the counts of the keys stands for `F`. -/
 theorem table_of_spec (keys : Slice plan.room.Key) (hk : KeysOk P A keys.val)
     (v : Slice plan.room.Cnt) (F : Nat → Nat → Cnt) (hv : KeyRep keys.val v.val F)
-    (hz : ZeroOff P F) (n : Usize) (hn : n.val = P.definitions.length) :
-    plan.room.table_of keys v n ⦃ r => TabRep r.val F ∧ r.val.length = P.definitions.length ⦄ := by
+    (hz : ZeroOff P F) (defs : Slice ir.program.Definition) (hn : defs.val.length = P.definitions.length) :
+    plan.room.table_of keys v defs ⦃ r => TabRep r.val F ∧ r.val.length = P.definitions.length ⦄ := by
   unfold plan.room.table_of
-  step with empty_table_spec n as ⟨t0, ht0⟩
+  step with member_slots_spec defs as ⟨t0, ht0⟩
   unfold plan.room.table_of_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.room.Cnt)) × Usize) =>

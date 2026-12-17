@@ -267,7 +267,7 @@ theorem ewTailGrow_filter {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     have := this.slack
     omega
   step with value_list_grow heap kept (keep ts' xs) hP.2.2.1 hl1 hl30 hkr
-    (hS _ (by simp [optObjs, outObjs])) as ⟨i, heap3, hg, hv, hgr⟩
+    (hS _ (by simp [optObjs, outObjs, operandObjs])) as ⟨i, heap3, hg, hv, hgr⟩
   exact hgr
 
 /-- The tail of `sort`. -/
@@ -294,7 +294,7 @@ theorem ewTailGrow_sort {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     have := this.slack
     omega
   step with value_list_grow heap sorted (sortThunks desc ts' xs) hP.2.2.1 hl1 hl30 hkr
-    (hS _ (by simp [optObjs, outObjs])) as ⟨i, heap3, hg, hv, hgr⟩
+    (hS _ (by simp [optObjs, outObjs, operandObjs])) as ⟨i, heap3, hg, hv, hgr⟩
   exact hgr
 
 /-- **`StepRefinesGrow.filter`**: `filter` adds no cell besides the elements of the list, their

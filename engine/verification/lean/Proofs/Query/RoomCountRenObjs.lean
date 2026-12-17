@@ -138,6 +138,16 @@ local macro "reach_sub_cases" : tactic => `(tactic| (
       rcases reach_inv h hj with rfl | ⟨k, hk, -⟩
       · exact ⟨SObj.val _, ValueRep.amt h hr hv hq hm, subStar_refl _⟩
       · simp [cellKids, cellParts] at hk
+    case k_radical =>
+      intro i id s d a D h hm hd c k r _ _ _ j hj
+      rcases reach_inv h hj with rfl | ⟨k, hk, -⟩
+      · exact ⟨SObj.val _, ValueRep.radical h hm hd c k r, subStar_refl _⟩
+      · simp [cellKids] at hk
+    case k_pair =>
+      intro i id s d e a D h hm hd he c k r z t u _ _ _ _ _ _ j hj
+      rcases reach_inv h hj with rfl | ⟨k, hk, -⟩
+      · exact ⟨SObj.val _, ValueRep.pair h hm hd he c k r z t u, subStar_refl _⟩
+      · simp [cellKids] at hk
     case k_text =>
       intro i s ps h hs hp j hj
       rcases reach_inv h hj with rfl | ⟨k, hk, -⟩
@@ -311,7 +321,7 @@ local macro "reach_sub_rec" rec:ident h:term : tactic => `(tactic| (
       ∃ o, ObjRep nodes heap j o ∧ ∃ t ∈ b, SubStar (.thunk t) o)
     (motive_8 := fun a b _ => ∀ x ∈ a, ∀ j, Reach heap x j →
       ∃ o, ObjRep nodes heap j o ∧ ∃ v ∈ b, SubStar (.val v) o)
-    ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+    ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
     ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
     ?k_vCons $h
   reach_sub_cases))

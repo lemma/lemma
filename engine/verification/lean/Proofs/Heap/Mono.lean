@@ -188,6 +188,12 @@ macro "mono_cases" hn:ident hh:ident : tactic => `(tactic| (
   case k_amt =>
     intro i x r m q n h0 hr hv hq hm
     exact .amt ((Lemma.Link.HeapExtends.cell $hh) h0) (numberRep_extend $hh hr) hv hq (cellMeasRep_extend $hh hm)
+  case k_radical =>
+    intro i id s d a D h0 hm hd _ _ _ ih0 ih1 ih2
+    exact .radical ((Lemma.Link.HeapExtends.cell $hh) h0) (cellMeasRep_extend $hh hm) hd ih0 ih1 ih2
+  case k_pair =>
+    intro i id s d e a D h0 hm hd he _ _ _ _ _ _ ih0 ih1 ih2 ih3 ih4 ih5
+    exact .pair ((Lemma.Link.HeapExtends.cell $hh) h0) (cellMeasRep_extend $hh hm) hd he ih0 ih1 ih2 ih3 ih4 ih5
   case k_text =>
     intro i s ps h0 hs hp
     exact .text ((Lemma.Link.HeapExtends.cell $hh) h0) (spanIn_extend (Lemma.Link.HeapExtends.words $hh) hs)
@@ -240,7 +246,7 @@ theorem heapRep_mono {nodes nodes' : List ir.program.Node} {h h' : eval.heap.Hea
       (motive_6 := fun vs a b _ => RowsRep nodes' h' vs a b)
       (motive_7 := fun a b _ => List.Forall₂ (ThunkRep nodes' h') a b)
       (motive_8 := fun a b _ => List.Forall₂ (ValueRep nodes' h') a b)
-      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
       ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
       ?k_vCons hv
     mono_cases hn hh
@@ -252,7 +258,7 @@ theorem heapRep_mono {nodes nodes' : List ir.program.Node} {h h' : eval.heap.Hea
       (motive_6 := fun vs a b _ => RowsRep nodes' h' vs a b)
       (motive_7 := fun a b _ => List.Forall₂ (ThunkRep nodes' h') a b)
       (motive_8 := fun a b _ => List.Forall₂ (ValueRep nodes' h') a b)
-      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
       ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
       ?k_vCons hv
     mono_cases hn hh
@@ -264,7 +270,7 @@ theorem heapRep_mono {nodes nodes' : List ir.program.Node} {h h' : eval.heap.Hea
       (motive_6 := fun vs a b _ => RowsRep nodes' h' vs a b)
       (motive_7 := fun a b _ => List.Forall₂ (ThunkRep nodes' h') a b)
       (motive_8 := fun a b _ => List.Forall₂ (ValueRep nodes' h') a b)
-      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
       ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
       ?k_vCons hv
     mono_cases hn hh
@@ -276,7 +282,7 @@ theorem heapRep_mono {nodes nodes' : List ir.program.Node} {h h' : eval.heap.Hea
       (motive_6 := fun vs a b _ => RowsRep nodes' h' vs a b)
       (motive_7 := fun a b _ => List.Forall₂ (ThunkRep nodes' h') a b)
       (motive_8 := fun a b _ => List.Forall₂ (ValueRep nodes' h') a b)
-      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
       ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
       ?k_vCons hv
     mono_cases hn hh
@@ -343,6 +349,7 @@ theorem reqRep_mono {r : eval.heap.Req} {q : Requirement} (hr : ReqRep nodes h r
   have hvs := fun {a : List Nat} {b : List Value} (hv : List.Forall₂ (ValueRep nodes h) a b) =>
     valuesRep_mono hn hh hv
   cases r <;> cases q <;> simp only [ReqRep] at hr ⊢
+  case ExactScalePositive.exactScalePositive => exact ⟨hr.1, hr.2.1, valueRep_mono hn hh hr.2.2⟩
   all_goals first
     | exact hr
     | (obtain ⟨t, ht, hT⟩ := hr; exact ⟨t, hh.type ht, hT⟩)

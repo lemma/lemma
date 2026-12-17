@@ -127,6 +127,7 @@ theorem valRk_flat {c : Ctx} {A : Annotations} {S : Frame → Prop} {κ : Place}
   | .bool _, _ => .bool
   | .num _, _ => .num
   | .amt _ _, _ => .amt
+  | .radical _ _, _ => .radical
   | .text _, _ => .text
   | .range _ _, h => .range (valRk_flat h.1) (valRk_flat h.2)
 
@@ -156,6 +157,7 @@ theorem ratio_flat {c : Ctx} {Φ : Frame} {n : ℚ} {u : RatioUnit} {o : Outcome
     subst hxr
     simp only at hro
     cases w with
+    | radical _ _ => simp only [Outcome.val.injEq] at hro; subst hro; exact primitiveFlat_flat _ _ _ _ hx
     | num q => simp only [Outcome.val.injEq] at hro; subst hro; trivial
     | bool _ => simp only [Outcome.val.injEq] at hro; subst hro; exact primitiveFlat_flat _ _ _ _ hx
     | amt _ _ => simp only [Outcome.val.injEq] at hro; subst hro; exact primitiveFlat_flat _ _ _ _ hx
@@ -178,8 +180,7 @@ theorem readsSup_flat {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
   | text _ => cases hv; trivial
   | amount hs hj hg ho =>
     obtain ⟨vs, -, hf⟩ := BoundProof.strict_val (hv ▸ ho)
-    obtain ⟨qs, -, -, -, p, -, rfl⟩ := suppliedOut_val hf
-    trivial
+    rcases suppliedOut_shape hf with ⟨_,_,rfl⟩ | ⟨_,_,rfl⟩ <;> trivial
   | ratio hs ho => exact ratio_flat ho hv
   | range hs ha hb ho =>
     subst hv

@@ -52,7 +52,7 @@ theorem unit_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : eval.
             | eval.outcomes.Strict.Violation o => ok (eval.outcome.Stepped.Done reads1 o, heap2)
           | eval.reads.Gathered.Need p => ok (eval.outcome.Stepped.Need p 0#usize, heap1)
         | eval.reads.Gathered.Need p => ok (eval.outcome.Stepped.Need p 0#usize, heap)) := by
-  unfold eval.steps.step
+  unfold eval.steps.step eval.steps.step_with_reads
   rw [s1_node_index ctx place _ hn]
   simp only [bind_ok]
   unfold eval.steps.step_unit

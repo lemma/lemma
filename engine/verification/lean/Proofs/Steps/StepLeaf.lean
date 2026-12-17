@@ -36,7 +36,7 @@ theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
       obtain ⟨v, heap1, hv, hint, hrep⟩ := s1_value_bool hwf hroom' b
       have hexec : eval.steps.step ctx heap memo place 0#usize =
           ok (.Done (alloc.vec.Vec.new eval.outcome.Place) (.Val v), heap1) := by
-        unfold eval.steps.step
+        unfold eval.steps.step eval.steps.step_with_reads
         rw [s1_node_index ctx place _ hn]
         simp only [bind_ok]
         rw [hv]
@@ -55,7 +55,7 @@ theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
       obtain ⟨v, heap1, hv', hint, hrep⟩ := s1_value_num hwf hroom' r (Rational.valid_iff.mpr ⟨hv, hfq⟩)
       have hexec : eval.steps.step ctx heap memo place 0#usize =
           ok (.Done (alloc.vec.Vec.new eval.outcome.Place) (.Val v), heap1) := by
-        unfold eval.steps.step
+        unfold eval.steps.step eval.steps.step_with_reads
         rw [s1_node_index ctx place _ hn]
         simp only [bind_ok, rational_clone_eq]
         rw [hv']
@@ -73,7 +73,7 @@ theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
         (by rw [s1_deref_val]; exact hp)
       have hexec : eval.steps.step ctx heap memo place 0#usize =
           ok (.Done (alloc.vec.Vec.new eval.outcome.Place) (.Val v), heap1) := by
-        unfold eval.steps.step
+        unfold eval.steps.step eval.steps.step_with_reads
         rw [s1_node_index ctx place _ hn]
         simp only [bind_ok]
         rw [hv']
@@ -99,7 +99,7 @@ theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
       obtain ⟨v, heap1, hv', hint, hrep⟩ := s1_value_inst hwf hroom' j I hj
       have hexec : eval.steps.step ctx heap memo place 0#usize =
           ok (.Done (alloc.vec.Vec.new eval.outcome.Place) (.Val v), heap1) := by
-        unfold eval.steps.step
+        unfold eval.steps.step eval.steps.step_with_reads
         rw [s1_node_index ctx place _ hn]
         simp only [bind_ok]
         unfold eval.steps.step_self

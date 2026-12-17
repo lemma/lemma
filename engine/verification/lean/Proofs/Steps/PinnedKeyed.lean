@@ -1,4 +1,5 @@
 module
+public import Proofs.SizeOut
 public import Proofs.Steps.WitnessTyped
 public import Proofs.Steps.StepLookupDistinct
 public import Proofs.QueryAbsStepKeys
@@ -84,15 +85,8 @@ theorem keyed_elemExpr (H : Hyp w A L) {π : Place} (hg : GoodP w A π) (hE : El
 /-- The size of a unit that is a value is the value of its row. -/
 theorem sizeOut_val {c : Ctx} {Φ : Frame} {m u : Nat} {oe : Outcome} {x : Value}
     (h : sizeOut c Φ m u oe = some (.val x)) : oe = .val x := by
-  cases oe with
-  | violation S hS => simp [sizeOut] at h
-  | val y =>
-    simp only [sizeOut] at h
-    split at h
-    · split_ifs at h
-      · simp [Ctx.raise] at h
-      · cases h; rfl
-    · cases h
+  obtain ⟨_, _, _, he⟩ := Lemma.Ir.sizeOut_val h
+  exact he
 
 theorem appendOut_keyed {vs : List Value} {rows : List (Instance × List Value)}
     (h : appendOut vs = some (.val (.keyed rows))) : False := by
@@ -107,7 +101,8 @@ theorem topOut_keyed {c : Ctx} {Φ : Frame} {vs : List Value} {rows : List (Inst
     (h : topOut c Φ vs = some (.val (.keyed rows))) : False := by
   unfold topOut at h
   split at h
-  · simp only [Option.map_eq_some_iff] at h
+  · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
+    simp only [Option.map_eq_some_iff] at h
     obtain ⟨ts, -, h⟩ := h
     split_ifs at h
     · cases h

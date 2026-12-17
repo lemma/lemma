@@ -208,7 +208,7 @@ theorem stepGrow_map : StepRefinesGrow.map := by
             Ir.Thunk.pending be (Φ.extend (.map le be) t (j + 1)))) ∈ S := hS _ (by
           show _ ∈ GrowObjs.map _ _ ++ stepObjs c (Memo.ofEntries es) ⟨Φ, .map le be⟩
           rw [stepObjs_of_step (Step.map hm hx')]
-          simp [outObjs])
+          simp [outObjs, operandObjs])
         step with value_list_grow heap2 thunks _ hg2.2.1 hl2 hl30 hth hmemV as
           ⟨i, heap3, hg3, hvr, hgr3⟩
         exact grow_trans hgr2 hgr3

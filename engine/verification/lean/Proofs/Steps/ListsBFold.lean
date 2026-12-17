@@ -96,6 +96,10 @@ theorem lb_copy_operand_spec (x : primitives.Operand) :
   unfold eval.lists.copy_operand
   cases sc with
   | Bool b => simpa using hd (.Bool b)
+  | Radical x => simpa only [Quadratic.copy_ok,bind_ok] using hd (.Radical x)
+  | Pair x =>
+    simpa only [math.biquadratic.Biquadratic.Insts.CoreCloneClone.clone,
+      Quadratic.copy_ok,rational_clone_eq,bind_ok] using hd (.Pair x)
   | Num q =>
     simp only
     step with rational_clone_spec q as ⟨r, hr⟩
@@ -179,7 +183,7 @@ theorem lb_fold_loop_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
     eval.lists.fold_out_loop ctx.program ctx.annotations ctx.tables ctx.request heap frame op acc
       vs made k ⦃ r =>
       FoldTrace ctx heap frame op acc vs made k r ∧
-      Grew ctx.program.exprs.nodes.val heap r.2 (4 * vs.val.length) ∧
+      Grew ctx.program.exprs.nodes.val heap r.2 (4 * vs.val.length + 4) ∧
       OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1
         (foldOut c Φ (opIr op) ak (xs.drop k.val)) ⦄ := by
   have hlv : xs.length = vs.val.length := by simpa using hvs.length_eq.symm
@@ -232,7 +236,7 @@ theorem lb_fold_loop_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
         simp [primOut, hδ, hopE, hv]
       have hdrop : xs.drop j.val = xs[j.val] :: xs.drop (j.val + 1) :=
         List.drop_eq_getElem_cons hjx
-      have hroom1 : heap.cells.val.length + 2 ≤ Usize.max := by omega
+      have hroom1 : heap.cells.val.length + 8 ≤ Usize.max := by omega
       cases md with
       | none =>
         simp only [MadeRep] at hbk
@@ -283,7 +287,7 @@ theorem lb_fold_loop_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
                 rw [ValuesRep, deref_val, hv3]
                 exact .cons (by simpa using hacc) (.cons (by rw [hxj2]; simpa using hxj) .nil)
               step with F1.cause_requirement_spec hwf hroom1 op (alloc.vec.Vec.deref v3)
-                [bk, xs[j.val]] hvs3 cause cc hap (fun o ho => hkf o (by rw [ho]))
+                [bk, xs[j.val]] hvs3 cause cc hap hR (fun o ho => hkf o (by rw [ho]))
                 as ⟨req, heap1, hg, hrq⟩
               have hroom2 : heap1.cells.val.length + 4 ≤ Usize.max := by
                 have := hg.2.2.1; omega
@@ -351,10 +355,10 @@ theorem lb_fold_loop_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
                 rw [ValuesRep, deref_val, hv3]
                 exact .cons (by simpa using hrv)
                   (.cons (by rw [hxj2]; simpa using repMono hg1.1 hxj) .nil)
-              have hroom1' : heap1.cells.val.length + 2 ≤ Usize.max := by
+              have hroom1' : heap1.cells.val.length + 8 ≤ Usize.max := by
                 have := hg1.2.2.1; omega
               step with F1.cause_requirement_spec hg1.2.1 hroom1' op (alloc.vec.Vec.deref v3)
-                [m.toValue, xs[j.val]] hvs3 cause cc hap (fun o ho => hkf o (by rw [ho]))
+                [m.toValue, xs[j.val]] hvs3 cause cc hap hR (fun o ho => hkf o (by rw [ho]))
                 as ⟨req, heap2, hg, hrq⟩
               have hroom2 : heap2.cells.val.length + 4 ≤ Usize.max := by
                 have := hg1.2.2.1; have := hg.2.2.1; omega
@@ -413,7 +417,7 @@ theorem lb_fold_loop_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     (hmk : made.isSome → 1 ≤ k.val) (hm : MadeRep a made ak) (hakT : ak.OfElem T) :
     eval.lists.fold_out_loop ctx.program ctx.annotations ctx.tables ctx.request heap frame op acc
       vs made k ⦃ r =>
-      Grew ctx.program.exprs.nodes.val heap r.2 (4 * vs.val.length) ∧
+      Grew ctx.program.exprs.nodes.val heap r.2 (4 * vs.val.length + 4) ∧
       OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1
         (foldOut c Φ (opIr op) ak (xs.drop k.val)) ⦄ :=
   spec_mono (lb_fold_loop_history hpre hroom frame Φ op vs xs T hside dims hΦ hvs acc a hacc made k ak hk hmk hm hakT) (fun _ facts => facts.2)
@@ -428,7 +432,7 @@ theorem lb_sum_out_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     eval.lists.sum_out ctx heap frame ty vs ⦃ r =>
       (∀ o, r.1 = some o → ∃ z h1, eval.lists.zero_of heap ty = ok (some z,h1) ∧
         WfHeap ctx.program.exprs.nodes.val h1 ∧ CellsSmall h1 ∧ FoldTrace ctx h1 frame .Add z vs none 0#usize r) ∧
-      Grew ctx.program.exprs.nodes.val heap r.2 (4 * xs.length + 1) ∧
+      Grew ctx.program.exprs.nodes.val heap r.2 (4 * xs.length + 5) ∧
       OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1 (sumOut c Φ T xs) ⦄ := by
   have hlv := hvs.length_eq
   simp only [List.length_map] at hlv
@@ -483,7 +487,7 @@ theorem lb_sum_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ) (hT : ElemRep ty T)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) :
     eval.lists.sum_out ctx heap frame ty vs ⦃ r =>
-      Grew ctx.program.exprs.nodes.val heap r.2 (4 * xs.length + 1) ∧
+      Grew ctx.program.exprs.nodes.val heap r.2 (4 * xs.length + 5) ∧
       OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1 (sumOut c Φ T xs) ⦄ :=
   spec_mono (lb_sum_out_history hpre hroom frame Φ ty T vs xs hside dims hΦ hT hvs) (fun _ facts => facts.2)
 
@@ -499,7 +503,7 @@ theorem lb_product_out_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
         eval.outcomes.raise ctx heap frame .ListNotEmpty = ok (o,r.2)) ∨
         ∃ i s, vs.index_usize 0#usize = ok i ∧ s.val = vs.val.drop 1 ∧
           FoldTrace ctx heap frame .Mul i s none 0#usize r) ∧
-      Grew ctx.program.exprs.nodes.val heap r.2 (4 * xs.length + 3) ∧
+      Grew ctx.program.exprs.nodes.val heap r.2 (4 * xs.length + 7) ∧
       OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1 (productOut c Φ xs) ⦄ := by
   have hlv := hvs.length_eq
   simp only [List.length_map] at hlv
@@ -584,7 +588,7 @@ theorem lb_product_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) :
     eval.lists.product_out ctx heap frame vs ⦃ r =>
-      Grew ctx.program.exprs.nodes.val heap r.2 (4 * xs.length + 3) ∧
+      Grew ctx.program.exprs.nodes.val heap r.2 (4 * xs.length + 7) ∧
       OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1 (productOut c Φ xs) ⦄ :=
   spec_mono (lb_product_out_history hpre hroom frame Φ vs xs T hside dims hΦ hvs) (fun _ facts => facts.2)
 

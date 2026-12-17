@@ -110,7 +110,7 @@ theorem placedRank_ind {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A 
         | scalar h' => exact absurd h' (by simp [Value.OfElem])
         | inst hi _ => exact hi
         | row hi _ _ => exact hi
-      · simp [numOf] at hq
+      · simp [Value.magnitude, Value.countMagnitude] at hq
     obtain ⟨hs, -⟩ : S j.sizeFrame ∧ InstReq c j := by
       cases hV with
       | inst h hr => exact ⟨h, hr⟩

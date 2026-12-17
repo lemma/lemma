@@ -1,4 +1,5 @@
 module
+public import Proofs.SizeOut
 public import Proofs.Machine.Claimed
 public import Proofs.TypeSound.Main5
 public import Proofs.BoundCoverMain
@@ -47,21 +48,20 @@ theorem entry_valty {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
     | sizeOf hΦ hD hsz h ho =>
       rename_i oe
       obtain ⟨k, hk, e', hk', hpl, hout⟩ := BoundProof.ofEntries_take h
-      cases oe with
-      | violation S h' => simp [sizeOut] at ho
-      | val v =>
-        cases hn : numOf v with
-        | none => simp [sizeOut, hn] at ho
-        | some q =>
-          by_cases hq : q ≤ 0
-          · simp [sizeOut, hn, hq, Ctx.raise] at ho
-          · simp only [sizeOut, hn, hq, ite_false, Option.some.injEq] at ho
-            rw [Outcome.val.injEq] at ho
-            rw [← ho]
-            exact ih k hk e' hk' _ hout
+      obtain ⟨_, _, _, eq⟩ := sizeOut_val ho
+      exact ih k hk e' hk' _ (hout.trans eq)
 
 theorem dimBounded_of_valty {P : Program} {A : Annotations} {Φ : Frame} {w : Value} {D : Nat}
     {T : Ty} {n : Nat} (h : ValTy P A Φ w T n) (hw : T.WF P D) : w.DimBounded := by
+  have bounded : ∀ d : Dimension, (Ty.elem (.measure (.dimension d))).WF P D →
+      ∀ k, (d k).natAbs ≤ 2 ^ 40 := by
+    intro d wf k
+    simp only [Ty.WF, Elem.WF, Meas.WF] at wf
+    by_cases hk : k ∈ d.support
+    · obtain ⟨lo,hi⟩ := (wf.2 k hk).2
+      omega
+    · have : d k = 0 := by simpa using hk
+      simp [this]
   cases w with
   | amt q m =>
     cases m with
@@ -71,17 +71,23 @@ theorem dimBounded_of_valty {P : Program} {A : Annotations} {Φ : Frame} {w : Va
       | scalar ho =>
         rename_i E
         cases E <;> simp only [Value.OfElem] at ho
-        rename_i m'
         obtain ⟨rfl, -⟩ := ho
-        simp only [Ty.WF, Elem.WF, Meas.WF] at hw
-        intro k
-        by_cases hk : k ∈ d.support
-        · have := (hw.2 k hk).2
-          have h1 := this.1
-          have h2 := this.2
-          omega
-        · have : d k = 0 := by simpa using hk
-          simp [this]
+        exact bounded d hw
+  | radical x d =>
+    cases h with
+    | scalar ho =>
+      rename_i E
+      cases E with
+      | number =>
+        obtain ⟨rfl,_⟩ := ho
+        simp [Value.DimBounded]
+      | measure m =>
+        cases m with
+        | ratio => contradiction
+        | dimension e =>
+          obtain ⟨rfl,_⟩ := ho
+          exact bounded _ hw
+      | _ => contradiction
   | _ => trivial
 
 /-- `hDB` for an answer of a planned program: the amounts of its values have dimensions within

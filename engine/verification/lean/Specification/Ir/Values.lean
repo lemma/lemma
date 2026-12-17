@@ -21,6 +21,27 @@ deriving DecidableEq
 /-- The key of a value that a request may give. -/
 abbrev Key := List Segment
 
+/-! ## Limits -/
+
+/-- The most bits of a numerator or a denominator. -/
+def bits : Nat := 32768
+
+/-- A rational within the limit of exact arithmetic. -/
+def Fits (q : ℚ) : Prop := q.num.natAbs < 2 ^ bits ∧ q.den < 2 ^ bits
+
+structure Quadratic (d : ℚ) where
+  constant : ℚ
+  coefficient : ℚ
+
+structure Biquadratic (d e : ℚ) where
+  constant : Quadratic d
+  coefficient : Quadratic d
+
+/-- Exact real scalars with one or two square roots, including their mixed term. -/
+inductive Radical where
+  | single (d : ℚ) (x : Quadratic d)
+  | pair (d e : ℚ) (x : Biquadratic d e)
+
 mutual
 
 /-- A value. A definition is never a value: every application names its definition, so the IR is
@@ -28,6 +49,7 @@ first-order. -/
 inductive Value where
   | bool (b : Bool)
   | num (q : ℚ)
+  | radical (x : Radical) (dimension : Dimension)
   /-- An amount `q` of a measure. It carries no unit, no rate and no display unit: which unit an
   expression means is written in the expression. -/
   | amt (q : ℚ) (m : Meas)
@@ -105,6 +127,8 @@ inductive Requirement where
   | precisionEnough (op : Op) (operands : List Value)
   /-- Unmet when the size of a unit is not positive. -/
   | scalePositive (measure unit : Nat) (size : ℚ)
+  /-- The exact size that failed the positivity check. -/
+  | exactScalePositive (measure unit : Nat) (size : Value)
   /-- Unmet by `product`, `first` or `last` of an empty list. -/
   | listNotEmpty
   /-- Unmet when a `top` count is not a whole number of at least zero. -/

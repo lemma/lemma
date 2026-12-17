@@ -140,6 +140,7 @@ theorem depthV_of_chains (v : Value) (n : Nat) (h : ChainsV n v) : Value.DepthLE
   | .bool _ => .bool
   | .num _ => .num
   | .amt _ _ => .amt
+  | .radical _ _ => .radical
   | .text _ => .text
   | .range a b => .range (depthV_of_chains a n fun cs hc => h cs (.lo hc))
       (depthV_of_chains b n fun cs hc => h cs (.hi hc))

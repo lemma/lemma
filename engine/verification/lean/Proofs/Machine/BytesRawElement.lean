@@ -38,6 +38,7 @@ def LeafRaw (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo
           NumberCall h q v hv ∧ s = .Done (alloc.vec.Vec.new _) (.Val v)
       | .Ratio n u => RatioPath ctx h sup n u (s,hv)
       | .Amount n fs => reads_amount ctx h m sup n fs.deref = ok (s,hv) ∧
+          fs.val.length ≤ cost ∧
           AmountRaw ctx h m sup n fs.deref (s,hv)
       | _ => False
     else WrongPath ctx h sup (s,hv)
@@ -126,6 +127,10 @@ theorem leafRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : PendingOk 
       | Measure => exact gvr_measRep_named el
       | _ => simp [ElemRep] at el
     let A : AmIn := ⟨ctx,h,c,L,m,es,sup,Φ,Φ.instance,l,T,n,fs.deref,nq,fl,M⟩
+    refine ⟨?_,?_⟩
+    · have factorsLength := factors.length_eq
+      rw [factorsLength, ReqVal.cost]
+      exact A.length_le_fsum.trans (Nat.le_add_left _ _)
     exact amountRaw H A ⟨env,pd,sz,rep,Rational.valid_iff.mpr ⟨valid,by rw [rat]; exact fit⟩,
       rat,by simpa [A] using factors,trueShape,meas,cap,room,small⟩ space cells call
   | range get ra rb => cases trueShape; exact absurd rfl (nr _)
@@ -139,7 +144,7 @@ def RangeOrder (h : eval.heap.Heap) (vs : Slice Usize) (hv : eval.heap.Heap) :=
     eval.orders.op_cmp h a b = ok cmp ∧ ProbeOrder h a b cmp ∧
     DraftCall h (match cmp with | some .Greater => .Range b a | _ => .Range a b) i hv
 
-theorem rangeOrder {nodes h vs o hv} (wf : WfHeap nodes h) (bytes : HeapBytes hv)
+theorem rangeOrder {nodes h vs o hv} (wf : WfHeap nodes h) (small : CellsSmall h) (bytes : HeapBytes hv)
     (call : eval.lists.range_out h vs = ok (some o,hv)) : RangeOrder h vs hv := by
   have run := call
   dsimp only [eval.lists.range_out] at run
@@ -150,7 +155,7 @@ theorem rangeOrder {nodes h vs o hv} (wf : WfHeap nodes h) (bytes : HeapBytes hv
   obtain ⟨⟨i,last⟩,order,run⟩ := (bind_eq_ok ..).mp run
   cases Result.ok_injective run
   obtain ⟨cmp,test,put⟩ := (bind_eq_ok ..).mp order
-  refine ⟨a,b,i,cmp,left,right,call,order,test,probeOrder wf test,?_⟩
+  refine ⟨a,b,i,cmp,left,right,call,order,test,probeOrder wf (matchReads wf small) test,?_⟩
   have store := storePrefix (heapExtends_refl _) bytes
   obtain _ | (_ | _ | _) := cmp <;> exact draftCall put store
 
@@ -276,7 +281,7 @@ theorem elementRaw (H : AmHyps) (env : StepEnvCore ctx h c L m es) (pd : Pending
             | some o =>
               cases Result.ok_injective finish
               have bytes := visitBytes sound.2.1 sound.2.2.1 (by have := sound.2.2.2.1; simp only [ReqVal.cost] at this; omega)
-              exact rangeOrder wf2 bytes run
+              exact rangeOrder wf2 small2 bytes run
   | _ => simp [ElemRep] at el
 
 end Lemma.Machine.GlobalBytes

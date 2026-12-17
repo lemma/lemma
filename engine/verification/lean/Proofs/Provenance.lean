@@ -251,7 +251,8 @@ theorem topOut_sources {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome} {s
     s.subject = c.subject Φ ∧ ∃ n, s.requirement = .countWhole n := by
   unfold topOut at ho
   split at ho
-  · simp only [Option.map_eq_some_iff] at ho
+  · obtain ⟨_, -, ho⟩ := Option.bind_eq_some_iff.mp ho
+    simp only [Option.map_eq_some_iff] at ho
     obtain ⟨ts, -, ho⟩ := ho
     split_ifs at ho
     · subst ho
@@ -298,32 +299,44 @@ theorem lookupOut_sources {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
 
 theorem sizeOut_sources_cases {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome} {s : Source}
     (ho : sizeOut c Φ m u oe = some o) (hs : s ∈ o.sources) :
-    s ∈ oe.sources ∨ (s.subject = c.subject Φ ∧ ∃ q, s.requirement = .scalePositive m u q) := by
+    s ∈ oe.sources ∨ ∃ v r, oe = .val v ∧ scaleFault m u v = some r ∧ s = ⟨c.subject Φ, r⟩ := by
   cases oe with
   | violation S hS =>
-    simp only [sizeOut, Option.some.injEq] at ho
-    subst ho
+    cases ho
     exact Or.inl hs
   | val v =>
-    simp only [sizeOut] at ho
-    split at ho
-    · rename_i q hq
-      split at ho
-      · simp only [Option.some.injEq] at ho
-        subst ho
-        rw [raise_sources hs]
-        exact Or.inr ⟨rfl, q, rfl⟩
-      · simp only [Option.some.injEq] at ho
-        subst ho
-        simp [Outcome.sources] at hs
-    · simp at ho
+    obtain ⟨q, _, he⟩ := Option.map_eq_some_iff.mp ho
+    cases hf : scaleFault m u v with
+    | none => simp [hf] at he; subst o; simp [Outcome.sources] at hs
+    | some r =>
+      simp only [hf] at he
+      subst o
+      exact Or.inr ⟨v, r, rfl, hf, raise_sources hs⟩
+
+theorem symbolicAmount_sources {c : Ctx} {Φ : Frame} {n : Option ℚ}
+    {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome} {s : Source}
+    (ho : symbolicAmount c Φ n exps dim vs = some o) (hs : s ∈ o.sources) :
+    s.subject = c.subject Φ ∧ s.requirement.IsPrimitive := by
+  unfold symbolicAmount at ho
+  split at ho
+  · obtain ⟨xs,_,eq⟩ := Option.map_eq_some_iff.mp ho
+    split at eq <;> subst o
+    · simp [Outcome.sources] at hs
+    · rw [raise_sources hs]
+      exact ⟨rfl,Cause.requirement_isPrimitive _ _ _⟩
+  · contradiction
 
 theorem unitOut_sources {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value} {o : Outcome} {s : Source}
     (ho : unitOut c Φ names exps dim vs = some o) (hs : s ∈ o.sources) :
     s.subject = c.subject Φ ∧ s.requirement.IsPrimitive := by
   unfold unitOut at ho
-  obtain ⟨qs, _, hq⟩ := Option.bind_eq_some_iff.mp ho
+  split at ho
+  · split at ho
+    · exact symbolicAmount_sources ho hs
+    · contradiction
+  rename_i qs _
+  have hq := ho
   by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
   swap
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq
@@ -347,7 +360,12 @@ theorem suppliedOut_sources {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {
     (ho : suppliedOut c Φ names n exps dim vs = some o) (hs : s ∈ o.sources) :
     s.subject = c.subject Φ ∧ s.requirement.IsPrimitive := by
   unfold suppliedOut at ho
-  obtain ⟨qs, _, hq⟩ := Option.bind_eq_some_iff.mp ho
+  split at ho
+  · split at ho
+    · exact symbolicAmount_sources ho hs
+    · contradiction
+  rename_i qs _
+  have hq := ho
   by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
   swap
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq

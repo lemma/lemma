@@ -28,6 +28,52 @@ theorem RoomLedger.ObjRep.mono {nodes : List ir.program.Node} {h h' : eval.heap.
   | src s => exact heapExtends_source he hr
   | srcs ss => exact heapExtends_sources he hr
 
+/-- One more object held, of the list. -/
+theorem countP_succ_le {α : Type} {p q : α → Bool} :
+    ∀ {S : List α}, (∀ y ∈ S, p y = true → q y = true) → ∀ {x : α}, x ∈ S → p x = false →
+      q x = true → S.countP p + 1 ≤ S.countP q
+  | [], _, _, hx, _, _ => by simp at hx
+  | y :: S, hpq, x, hx, hpx, hqx => by
+    have hS : ∀ z ∈ S, p z = true → q z = true := fun z hz => hpq z (List.mem_cons_of_mem _ hz)
+    have hmono : S.countP p ≤ S.countP q := List.countP_mono_left fun z hz => hS z hz
+    rcases List.mem_cons.mp hx with rfl | hx'
+    · simp only [List.countP_cons, hpx, hqx]
+      simp
+      omega
+    · have ih := countP_succ_le hS hx' hpx hqx
+      simp only [List.countP_cons]
+      cases hpy : p y <;> cases hqy : q y
+      · simp; omega
+      · simp; omega
+      · have := hpq y List.mem_cons_self hpy
+        rw [hqy] at this
+        cases this
+      · simp; omega
+
+/-- **An intern of an object of `S`**: the heap either stays, or grows by the one cell `id`, which
+stands for `x`, and then the heap before did not hold `x`. So the cells it adds are within the
+objects of `S` it newly holds. -/
+theorem intern_held {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap} {id : Nat}
+    {S : List SObj} {x : SObj} (hxS : x ∈ S) (hx : HeapExtends heap heap')
+    (hcase : heap' = heap ∨ ∃ c, heap'.cells.val = heap.cells.val ++ [c] ∧ id = heap.cells.val.length)
+    (hrep : ObjRep nodes heap' id x) (hfound : (∃ j, ObjRep nodes heap j x) → heap' = heap) :
+    heap'.cells.val.length + held nodes heap S ≤ heap.cells.val.length + held nodes heap' S := by
+  rcases hcase with rfl | ⟨c, hc, -⟩
+  · exact le_refl _
+  · have hlen : heap'.cells.val.length = heap.cells.val.length + 1 := by rw [hc]; simp
+    have hnot : ¬ ∃ j, ObjRep nodes heap j x := by
+      intro h
+      have := hfound h
+      subst this
+      omega
+    have hlt : held nodes heap S + 1 ≤ held nodes heap' S := by
+      unfold held
+      refine countP_succ_le (fun y _ hp => ?_) hxS (by simpa using hnot) (by simpa using ⟨id, hrep⟩)
+      simp only [decide_eq_true_eq] at hp ⊢
+      obtain ⟨j, hj⟩ := hp
+      exact ⟨j, RoomLedger.ObjRep.mono hx hj⟩
+    omega
+
 theorem held_le (nodes : List ir.program.Node) (heap : eval.heap.Heap) (S : List SObj) :
     held nodes heap S ≤ S.length :=
   List.countP_le_length

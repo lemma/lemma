@@ -129,7 +129,8 @@ theorem gv_pass {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hd : (es.map (·.place)).Nodup)
     (hp : PlaceRep nodes heap p π') :
     eval.reads.pass memo p ⦃ r => GvPassed nodes heap es π' r ⦄ := by
-  unfold eval.reads.pass
+  unfold eval.reads.pass eval.reads.pass_with_reads
+  simp only [ite_true]
   have hg := gv_get hw hwe hm hd hp
   step with hg as ⟨o, ho⟩
   cases o with
@@ -495,7 +496,7 @@ theorem stepRefines_given (hRaise : GvRaise) (hTop : Helper.readsTop)
       GvFbRep ctx.program.exprs.nodes.val fbU fb →
       StepConcl ctx heap c es ⟨Φ, .given l fb⟩ (eval.steps.step ctx heap memo place 0#usize) := by
     intro lU fbU hnode hl hfb
-    unfold eval.steps.step
+    unfold eval.steps.step eval.steps.step_with_reads
     rw [gv_index_ok hnode]
     simp only [bind_ok]
     exact gv_step_given hRaise hTop hCopy hE.core (hSd.pending l fb rfl) hRm hE.cellsSmall hΦ hl hfb

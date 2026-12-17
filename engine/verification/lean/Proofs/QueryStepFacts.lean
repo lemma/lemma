@@ -281,10 +281,11 @@ namespace QuerySimStepStrict
 open QuerySimStepBasic
 theorem topOut_inv {c : Ctx} {Φ : Frame} {vs : List Value} {v : Value}
     (h : topOut c Φ vs = some (.val v)) :
-    ∃ l q ts n, vs = [l, .num q] ∧ l.asList? = some ts ∧ v = .list (ts.take n) := by
+    ∃ l q ts n, vs = [l, q] ∧ l.asList? = some ts ∧ v = .list (ts.take n) := by
   unfold topOut at h
   split at h
   · rename_i l q
+    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
     cases hl : l.asList? with
     | none => rw [hl] at h; simp at h
     | some ts =>
@@ -316,6 +317,11 @@ namespace QuerySimStepStrict
 open QuerySimStepBasic
 theorem numOf_rigid {v : Value} (h : (numOf v).isSome = true) : v.Rigid :=
   .scalar (numOf_view h)
+theorem magnitude_rigid {v : Value} {q : ℝ} (h : v.magnitude = some q) : v.Rigid := by
+  cases v with
+  | num | radical => exact .scalar (by simp [view])
+  | amt _ m => cases m <;> exact .scalar (by simp [view])
+  | _ => simp [Value.magnitude, Value.countMagnitude] at h
 end QuerySimStepStrict
 end
 
@@ -329,10 +335,19 @@ theorem unitOut_scalar {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps 
     v.Rigid := by
   unfold unitOut at h
   cases hm : vs.mapM numOf with
-  | none => rw [hm] at h; simp at h
+  | none =>
+    simp only [hm] at h
+    split at h
+    · rcases symbolicAmount_cases h with ⟨_,_,bad⟩ | ⟨w,eq,ht⟩
+      · contradiction
+      cases Outcome.val.inj eq
+      cases v with
+      | amt q m => exact .scalar (by cases m <;> simp [view])
+      | radical => exact .scalar (by simp [view])
+      | _ => exact False.elim ht
+    · contradiction
   | some qs =>
-    rw [hm] at h
-    simp only [Option.bind_some] at h
+    simp only [hm] at h
     split at h
     · cases hu : unitProduct 1 (qs.zip exps) with
       | ok p =>
@@ -367,6 +382,7 @@ theorem flat_rigid : ∀ {v : Value}, v.Flat → v.Rigid
   | .bool _, _ => .scalar (by simp [view])
   | .num _, _ => .scalar (by simp [view])
   | .amt _ m, _ => by cases m <;> exact .scalar (by simp [view])
+  | .radical _ _, _ => .scalar (by simp [view])
   | .text _, _ => .scalar (by simp [view])
   | .range _ _, h => .range (flat_rigid h.1) (flat_rigid h.2)
   | .list _, h => by simp [Value.Flat] at h
@@ -535,15 +551,9 @@ open QuerySimGiven
 theorem suppliedOut_val {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ}
     {exps : List Int} {dim : Dimension} {vs : List Value} {v : Value}
     (h : suppliedOut c Φ names n exps dim vs = some (.val v)) : Scalar v := by
-  simp only [suppliedOut, Option.bind_eq_some_iff] at h
-  obtain ⟨qs, -, h⟩ := h
-  split_ifs at h with hc
-  all_goals
-    split at h
-    · simp only [Option.some.injEq, Outcome.val.injEq] at h
-      subst h
-      exact .scalar (by simp [view])
-    · simp [Ctx.raise] at h
+  rcases suppliedOut_shape h with ⟨_,m,rfl⟩ | ⟨_,_,rfl⟩
+  · exact .scalar (by cases m <;> simp [view])
+  · exact .scalar (by simp [view])
 end QuerySimGiven
 end
 

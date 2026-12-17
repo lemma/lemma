@@ -1,4 +1,5 @@
 module
+public import Proofs.SizeOut
 public import Proofs.QueryOutcomeFrameHold
 
 /-! **The provenance of the pending thunks of
@@ -43,6 +44,7 @@ inductive PV (S : Expr → Frame → Prop) : Value → Prop where
   | bool (b : Bool) : PV S (.bool b)
   | num (q : ℚ) : PV S (.num q)
   | amt (q : ℚ) (m : Meas) : PV S (.amt q m)
+  | radical (x : Radical) (d : Dimension) : PV S (.radical x d)
   | text (s : List Nat) : PV S (.text s)
   | range {lo hi : Value} : PV S lo → PV S hi → PV S (.range lo hi)
   | list {ts : List Thunk} : (∀ t ∈ ts, PT S t) → PV S (.list ts)
@@ -90,6 +92,7 @@ theorem PV.asList_inv {v : Value} {ts : List Thunk} (h : PV S v) (hv : v.asList?
   | bool => simp [Value.asList?] at hv
   | num => simp [Value.asList?] at hv
   | amt => simp [Value.asList?] at hv
+  | radical => simp [Value.asList?] at hv
   | text => simp [Value.asList?] at hv
   | range => simp [Value.asList?] at hv
   | inst => simp [Value.asList?] at hv
@@ -127,6 +130,7 @@ theorem PV.of_flat : ∀ v : Value, v.Flat → PV S v
   | .bool b, _ => .bool b
   | .num q, _ => .num q
   | .amt q m, _ => .amt q m
+  | .radical x d, _ => .radical x d
   | .text s, _ => .text s
   | .range lo hi, h => .range (PV.of_flat lo h.1) (PV.of_flat hi h.2)
   | .list _, h => absurd h (by simp [Value.Flat])
@@ -141,6 +145,7 @@ theorem PV.of_rigid {v : Value} (h : v.Rigid) : PV S v := by
     | bool b => exact .bool b
     | num q => exact .num q
     | amt q m => exact .amt q m
+    | radical x d => exact .radical x d
     | text s => exact .text s
     | range => simp [view] at hv
     | list => simp [view] at hv
@@ -294,9 +299,9 @@ theorem appendOut_p {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, PV S v)
 theorem topOut_p {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
     (hs : ∀ v ∈ vs, PV S v) (h : topOut c Φ vs = some o) : PO S o := by
   match vs, h with
-  | [l, .num q], h =>
-    simp only [topOut, Option.map_eq_some_iff] at h
-    obtain ⟨ts, hts, h⟩ := h
+  | [l, v], h =>
+    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨ts, hts, h⟩ := Option.map_eq_some_iff.mp h
     split_ifs at h
     · cases h
       have := (hs l (by simp)).asList_inv hts
@@ -339,30 +344,22 @@ theorem productOut_p {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
 theorem unitOut_p {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : unitOut c Φ names exps dim vs = some o) : PO S o := by
-  unfold unitOut at h
-  obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
-  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
-  swap
-  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hro
-    exact absurd hro (by simp)
-  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hro
-  cases hp : unitProduct 1 (qs.zip exps) with
-  | error cause => rw [hp] at hro; cases hro; exact PO.raise _ _ _
-  | ok p => rw [hp] at hro; cases hro; exact PV.amt _ _
+  rcases FUnit.unitOut_cases h with ⟨_,_,rfl⟩ | ⟨v,rfl,typed⟩
+  · trivial
+  cases v with
+  | amt => exact PV.amt _ _
+  | radical => exact PV.radical _ _
+  | _ => exact False.elim typed
 
 theorem suppliedOut_p {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ}
     {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : suppliedOut c Φ names n exps dim vs = some o) : PO S o := by
-  unfold suppliedOut at h
-  obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
-  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
-  swap
-  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hro
-    exact absurd hro (by simp)
-  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hro
-  cases hp : suppliedProduct n (qs.zip exps) with
-  | error cause => rw [hp] at hro; cases hro; exact PO.raise _ _ _
-  | ok p => rw [hp] at hro; cases hro; exact PV.amt _ _
+  cases o with
+  | violation => trivial
+  | val v =>
+    rcases suppliedOut_shape h with ⟨_,_,rfl⟩ | ⟨_,_,rfl⟩
+    · exact PV.amt _ _
+    · exact PV.radical _ _
 
 theorem ratioOut_p {c : Ctx} {Φ : Frame} {n : ℚ} {u : RatioUnit} {o : Outcome}
     (ho : (primOut c Φ .mul [.num n, .num u.size]).map (fun r => match r with
@@ -443,14 +440,9 @@ theorem lookupOut_p {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
 
 theorem sizeOut_p {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome} (h : sizeOut c Φ m u oe = some o)
     (he : PO S oe) : PO S o := by
-  unfold sizeOut at h
-  split at h
-  · cases h; trivial
-  · split at h
-    · split at h
-      · cases h; exact PO.raise _ _ _
-      · cases h; exact he
-    · cases h
+  rcases sizeOut_cases h with rfl | ⟨r,rfl⟩
+  · exact he
+  · exact PO.raise _ _ _
 
 theorem keys_p {c : Ctx} {M : Memo} (hM : MO S M) {ts : List Thunk} {rs : List Place}
     {os : List Outcome} (h : Keys c M ts rs os) : (∀ t ∈ ts, PT S t) → ∀ o ∈ os, PO S o := by
@@ -557,6 +549,7 @@ theorem ofElem_flat : ∀ (v : Value) (E : Elem), v.OfElem E → v.Flat
   | .bool _, _, _ => trivial
   | .num _, _, _ => trivial
   | .amt _ _, _, _ => trivial
+  | .radical _ _, _, _ => trivial
   | .text _, _, _ => trivial
   | .range lo hi, E, h => by
     cases E with

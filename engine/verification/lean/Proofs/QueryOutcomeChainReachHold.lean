@@ -82,6 +82,7 @@ theorem monoV (hi : ∀ i, C.inst i → C'.inst i)
   | .bool b => HoldV.bool b
   | .num q => HoldV.num q
   | .amt q m => HoldV.amt q m
+  | .radical x d => HoldV.radical x d
   | .text s => HoldV.text s
   | .range ha hb' => HoldV.range (monoV hi hb ha) (monoV hi hb hb')
   | .list ht => HoldV.list fun t h' => monoT hi hb (ht t h')

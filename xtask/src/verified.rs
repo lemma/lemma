@@ -232,7 +232,8 @@ fn check_translation(text: &str) -> Result<(), String> {
 /// Lean warnings and errors outside `Generated`, and non-standard axioms, fail the gate.
 fn check_lean_output(output: &str) -> Result<(), String> {
     let mut axiom_reports = 0;
-    for line in output.lines() {
+    let mut lines = output.lines();
+    while let Some(line) = lines.next() {
         let trimmed = line.trim_start();
         for prefix in ["warning:", "error:"] {
             if let Some(rest) = trimmed.strip_prefix(prefix) {
@@ -244,18 +245,24 @@ fn check_lean_output(output: &str) -> Result<(), String> {
                 }
             }
         }
-        if let Some(index) = line.find("depends on axioms: [") {
-            axiom_reports += 1;
-            let list = &line[index + "depends on axioms: [".len()..];
-            let list = list
-                .split(']')
-                .next()
-                .expect("BUG: split yields at least one part");
-            for axiom in list.split(',').map(str::trim) {
+        if let Some((_, first)) = line.split_once("depends on axioms: [") {
+            let mut list = first.to_owned();
+            while !list.contains(']') {
+                let continuation = lines
+                    .next()
+                    .ok_or_else(|| format!("incomplete axiom report: {line}"))?;
+                list.push(' ');
+                list.push_str(continuation);
+            }
+            let (axioms, _) = list
+                .split_once(']')
+                .expect("BUG: checked for closing bracket");
+            for axiom in axioms.split(',').map(str::trim) {
                 if !STANDARD_AXIOMS.contains(&axiom) {
                     return Err(format!("non-standard axiom `{axiom}`: {line}"));
                 }
             }
+            axiom_reports += 1;
         } else if line.contains("does not depend on any axioms") {
             axiom_reports += 1;
         }
@@ -279,6 +286,19 @@ mod tests {
 
     const AXIOMS_OK: &str =
         "info: Proofs/Axioms.lean:3:0: 'x' depends on axioms: [propext, Quot.sound]\n";
+
+    #[test]
+    fn checks_full_wrapped_axiom_reports() {
+        let start = "info: Proofs/Axioms.lean:157:0: 'Lemma.Proofs.Approximate.square_root_classification_monitored' depends on axioms: [propext,";
+        let valid = format!("{start}\n Classical.choice,\n Quot.sound]\n");
+        assert_eq!(check_lean_output(&valid), Ok(()));
+        let forbidden = format!("{start}\n Classical.choice,\n sorryAx]\n");
+        assert_eq!(
+            check_lean_output(&forbidden),
+            Err(format!("non-standard axiom `sorryAx`: {start}"))
+        );
+        assert!(check_lean_output(&format!("{AXIOMS_OK}{start}\n Classical.choice")).is_err());
+    }
 
     #[test]
     fn generated_warnings_pass_and_others_fail() {

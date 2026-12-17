@@ -1,4 +1,5 @@
 module
+public import Proofs.Steps.SizeFactor
 
 public import Proofs.QueryOutcomeReach
 public import Proofs.Query.RustSearchTotalExt
@@ -44,7 +45,7 @@ size of a unit (`SizeMemo`), and at a place of the walk to an instance (`WalkPla
 rule gives from every memo (`WalkN`). -/
 def OutOk (w : World) (A : Annotations) (ρ : Place) (o : Outcome) : Prop :=
   (∀ v, o = .val v → OutAll w A ρ v) ∧
-    (∀ m u v, ρ.expr = .sizeOf m u → o = .val v → ∃ q, numOf v = some q ∧ 0 < q) ∧
+    (∀ m u v, ρ.expr = .sizeOf m u → o = .val v → ∃ x, scaleFactor v = some x) ∧
     (WalkPlace w.ctx ρ → ∀ M, Step w.ctx M ρ [] o)
 
 /-- An outcome of the world at `ρ` that the completion of a step can take. -/
@@ -160,48 +161,35 @@ theorem mayOut_noValue_of_present {ρ : Place} (hp : MayBePresent w ρ) {o : Out
 /-- The rule of the size of a unit gives a positive number when it gives a value. -/
 theorem step_sizeOf_val {c : Ctx} {M : Memo} {Φ : Frame} {m u : Nat} {rs : List Place}
     {o : Outcome} (hs : Step c M ⟨Φ, .sizeOf m u⟩ rs o) :
-    ∀ v, o = .val v → ∃ q, numOf v = some q ∧ 0 < q := by
+    ∀ v, o = .val v → ∃ q, v.magnitude = some q ∧ 0 < q := by
   cases hs with
-  | sizeOf hΦ hD he hh ho =>
+  | sizeOf _ _ _ _ ho =>
     intro v hv
     subst hv
-    rename_i oe
-    cases oe with
-    | violation => simp [sizeOut] at ho
-    | val x =>
-      simp only [sizeOut] at ho
-      split at ho
-      · next q hq =>
-        split_ifs at ho with hle
-        · simp [Ctx.raise] at ho
-        · cases ho
-          exact ⟨q, hq, lt_of_not_ge hle⟩
-      · cases ho
+    obtain ⟨q,mag,pos,_⟩ := Lemma.Ir.sizeOut_val ho
+    exact ⟨q,mag,pos⟩
 
 /-- A value at the size of a unit is a positive number, or the place may have a `present`
 source. -/
-theorem size_or_present {ρ : Place} {m u : Nat} (he : ρ.expr = .sizeOf m u) {v : Value}
-    (h : MayOut w ρ (.val v)) : (∃ q, numOf v = some q ∧ 0 < q) ∨ MayBePresent w ρ := by
-  rcases classify h with hp | ⟨M, rs, hA, -⟩
-  · exact Or.inr hp
-  · left
-    obtain ⟨Φ, e⟩ := ρ
-    simp only at he
-    subst he
-    cases hA with
-    | step hs _ _ _ => exact step_sizeOf_val hs v rfl
-    | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
+theorem size_or_present (H : Hyp w A L) {ρ : Place} (hg : GoodP w A ρ) {m u : Nat} (he : ρ.expr = .sizeOf m u) {v : Value}
+    (h : MayOut w ρ (.val v)) : (∃ x, scaleFactor v = some x) ∨ MayBePresent w ρ := by
+  by_cases hp : MayBePresent w ρ
+  · exact .inr hp
+  obtain ⟨Φ,e⟩ := ρ
+  simp only at he
+  subst he
+  exact .inl (pinned_size_factor H hg h hp)
 
 /-- **A value of a good place is typed, and a positive number at a size, or the place may have a
 `present` source** (`pinned_typed`). -/
 theorem typedVal_or_present (H : Hyp w A L) {ρ : Place} (hg : GoodP w A ρ) {v : Value}
     (h : MayOut w ρ (.val v)) :
-    (OutAll w A ρ v ∧ ∀ m u, ρ.expr = .sizeOf m u → ∃ q, numOf v = some q ∧ 0 < q) ∨
+    (OutAll w A ρ v ∧ ∀ m u, ρ.expr = .sizeOf m u → ∃ x, scaleFactor v = some x) ∨
       MayBePresent w ρ := by
   by_cases hp : MayBePresent w ρ
   · exact Or.inr hp
   · refine Or.inl ⟨pinned_typed H ρ hg v h hp, fun m u he => ?_⟩
-    rcases size_or_present he h with hq | hq
+    rcases size_or_present H hg he h with hq | hq
     · exact hq
     · exact absurd hq hp
 
@@ -209,7 +197,7 @@ theorem typedVal_or_present (H : Hyp w A L) {ρ : Place} (hg : GoodP w A ρ) {v 
 a violation of its `present` source. -/
 theorem typed_exists (H : Hyp w A L) {ρ : Place} (hg : GoodP w A ρ) {o : Outcome}
     (h : MayOut w ρ o) : ∃ o', MayOut w ρ o' ∧ (∀ v, o' = .val v → OutAll w A ρ v) ∧
-      ∀ m u v, ρ.expr = .sizeOf m u → o' = .val v → ∃ q, numOf v = some q ∧ 0 < q := by
+      ∀ m u v, ρ.expr = .sizeOf m u → o' = .val v → ∃ x, scaleFactor v = some x := by
   cases o with
   | violation S hS =>
     refine ⟨_, h, ?_, ?_⟩

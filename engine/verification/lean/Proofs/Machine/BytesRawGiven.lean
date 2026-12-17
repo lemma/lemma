@@ -175,7 +175,8 @@ theorem givenRaw {ctx h m p u fb} {y : SupplyResult} (ready : QueryAStep.GivenRe
       cases Result.ok_injective call
       refine ⟨pass,rfl,?_⟩
       rintro v o rfl
-      unfold eval.reads.pass at pass
+      unfold eval.reads.pass eval.reads.pass_with_reads at pass
+      simp only [ite_true] at pass
       obtain ⟨opt,-,pass⟩ := (bind_eq_ok ..).mp pass
       cases opt with
       | none => simp at pass

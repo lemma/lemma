@@ -1,7 +1,6 @@
 module
 public import Proofs.Query.RecallChain
 public import Proofs.Query.RustWorldRulesBodyRule
-public import Proofs.Steps.ListsWf
 
 /-! The room of `compute`: the cells a run makes.
 
@@ -25,55 +24,6 @@ namespace Lemma.Link.QueryWorld
 
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Link.QueryTable
   Lemma.Link.QueryCanon Lemma.Link.RoomLedger Lemma.Ir.Room Lemma.Link.Lists
-
-/-! ## New objects -/
-
-section New
-
-variable {nodes : List ir.program.Node}
-
-/-- A cell that stands for an object is a cell of the heap. -/
-theorem objRep_lt {heap : eval.heap.Heap} {i : Nat} {o : SObj} (h : ObjRep nodes heap i o) :
-    i < heap.cells.val.length := by
-  cases o with
-  | key k => exact path_lt h
-  | val v => exact value_lt h
-  | thunk t => exact thunk_lt h
-  | inst I => exact instance_lt h
-  | frame Φ => exact frame_lt h
-  | subj s => exact subject_lt h
-  | src s => exact source_lt h
-  | srcs ss =>
-    obtain ⟨s, hs, -⟩ := h
-    exact (List.getElem?_eq_some_iff.mp hs).1
-
-/-- **The new cells of `heap'` over `heap`**: as many as a list of distinct objects that satisfy
-`X`, each held by a cell of `heap'` and by none of `heap`. -/
-def NewObjs (nodes : List ir.program.Node) (X : SObj → Prop) (heap heap' : eval.heap.Heap) : Prop :=
-  ∃ os : List SObj, os.Nodup ∧ (∀ o ∈ os, X o) ∧ (∀ o ∈ os, ∃ i, ObjRep nodes heap' i o) ∧
-    (∀ o ∈ os, ∀ i, ¬ ObjRep nodes heap i o) ∧
-    heap'.cells.val.length = heap.cells.val.length + os.length
-
-theorem newObjs_refl (X : SObj → Prop) (heap : eval.heap.Heap) : NewObjs nodes X heap heap :=
-  ⟨[], List.nodup_nil, by simp, by simp, by simp, by simp⟩
-
-/-- **Interning one object**: the heap is the same, or its one new cell, at the id given, stands
-for the object, which no cell of the heap before stood for. -/
-theorem newObjs_one {heap heap' : eval.heap.Heap} (hw' : WfHeap nodes heap')
-    (he : HeapExtends heap heap') {id : Nat}
-    (hcase : heap' = heap ∨
-      ∃ c, heap'.cells.val = heap.cells.val ++ [c] ∧ id = heap.cells.val.length)
-    {o : SObj} (ho : ObjRep nodes heap' id o) : NewObjs nodes (· = o) heap heap' := by
-  rcases hcase with rfl | ⟨c, hc, rfl⟩
-  · exact newObjs_refl _ _
-  · refine ⟨[o], List.nodup_singleton o, by simp, by simp; exact ⟨_, ho⟩, ?_, by rw [hc]; simp⟩
-    simp only [List.mem_singleton, forall_eq]
-    intro i hi
-    have h1 := objRep_lt hi
-    have h2 := objRep_inj hw' (objRep_mono he hi) ho
-    omega
-
-end New
 
 /-! ## The cells of a run in the ledger -/
 

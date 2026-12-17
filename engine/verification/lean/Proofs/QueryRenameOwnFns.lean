@@ -1,4 +1,5 @@
 module
+public import Proofs.SizeOut
 public import Proofs.QueryRenameOwn
 public import Proofs.BoundCoverVal4
 
@@ -124,6 +125,7 @@ theorem oO_topOut {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
   unfold topOut at h
   split at h
   · rename_i l q
+    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨ts, hts, h⟩ := Option.map_eq_some_iff.mp h
     split at h
     · subst h
@@ -166,24 +168,21 @@ theorem oO_lookupOut {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
 
 theorem oO_sizeOut {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
     (h : sizeOut c Φ m u oe = some o) : oO K o := by
-  cases oe with
-  | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; exact oO_violation K _ _
+  cases o with
+  | violation => exact oO_violation K _ _
   | val v =>
-    simp only [sizeOut] at h
-    split at h
-    · rename_i q hq
-      split at h
-      · simp only [Option.some.injEq] at h; subst h; exact oO_raise K _ _ _
-      · simp only [Option.some.injEq] at h; subst h
-        rw [oO_val]
-        cases v <;> simp [numOf] at hq <;> simp [oV]
-    · simp at h
+    obtain ⟨q,hq,-⟩ := sizeOut_val h
+    cases v <;> simp [Value.magnitude, Value.countMagnitude] at hq <;> simp [oO_val, oV]
 
 theorem oO_unitOut {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : unitOut c Φ names exps dim vs = some o) : oO K o := by
   unfold unitOut at h
-  obtain ⟨qs, -, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · split at h
+    · exact symbolicAmount_elim h (oO_violation K) (by intros; simp [oO_val, oV])
+        (by intros; simp [oO_val, oV])
+    · contradiction
   split at h
   · split at h
     · simp only [Option.some.injEq] at h; subst h; simp [oO_val, oV]

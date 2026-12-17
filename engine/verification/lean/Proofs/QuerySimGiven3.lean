@@ -1,4 +1,5 @@
 module
+public import Proofs.SizeOut
 public import Proofs.QuerySimGiven2
 
 /-! A supplied value read in the target as in the source. When the target request supplies the same value and none of its paths is pending in the
@@ -120,6 +121,31 @@ theorem mapM_numOf_rel {w : World} {vs vs' : List Value} (h : List.Forall₂ (VR
   | nil => rfl
   | cons hr _ ih => simp only [List.mapM_cons, numOf_rel hr, ih]
 
+theorem mapM_scaleFactor_rel {w : World} {vs vs' : List Value} (h : List.Forall₂ (VRel w) vs vs') :
+    vs'.mapM scaleFactor = vs.mapM scaleFactor := by
+  induction h with
+  | nil => rfl
+  | cons hr _ ih =>
+    simp only [List.mapM_cons, ih]
+    cases hr <;> rfl
+
+theorem symbolicAmount_rel {w : World} (c c' : Ctx) (Φ Φ' : Frame) (n : Option ℚ)
+    (exps : List Int) (dim : Dimension) {vs vs' : List Value}
+    (h : List.Forall₂ (VRel w) vs vs') {o : Outcome}
+    (ho : symbolicAmount c Φ n exps dim vs = some o) :
+    ∃ o', symbolicAmount c' Φ' n exps dim vs' = some o' ∧ ORel w o o' := by
+  unfold symbolicAmount at ho ⊢
+  rw [mapM_scaleFactor_rel h, ← h.length_eq]
+  split at ho
+  · rename_i len
+    rw [ite_eq_left len]
+    obtain ⟨xs,eq,rfl⟩ := Option.map_eq_some_iff.mp ho
+    rw [eq, Option.map_some]
+    split
+    · exact ⟨_,rfl,ORel.refl w _⟩
+    · exact ⟨_,rfl,raise_orel c c' Φ Φ' (fun he => absurd he (Cause.requirement_ne_present _ _ _))⟩
+  · contradiction
+
 theorem suppliedOut_rel {w : World} (c c' : Ctx) (Φ Φ' : Frame) (names : List (Nat × Nat))
     (n : ℚ) (exps : List Int) (dim : Dimension) {vs vs' : List Value}
     (h : List.Forall₂ (VRel w) vs vs') {o : Outcome}
@@ -128,10 +154,17 @@ theorem suppliedOut_rel {w : World} (c c' : Ctx) (Φ Φ' : Frame) (names : List 
   unfold suppliedOut at ho ⊢
   rw [mapM_numOf_rel h]
   cases hq : vs.mapM numOf with
-  | none => rw [hq] at ho; simp at ho
+  | none =>
+    rw [hq] at ho
+    simp only at ho ⊢
+    split at ho
+    · rename_i eq
+      rw [ite_eq_left eq]
+      exact symbolicAmount_rel c c' Φ Φ' _ exps dim h ho
+    · contradiction
   | some qs =>
     rw [hq] at ho
-    simp only [Option.bind_some] at ho ⊢
+    simp only at ho ⊢
     by_cases hc : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
     · rw [ite_eq_left hc] at ho ⊢
       cases hp : suppliedProduct n (qs.zip exps) with
@@ -263,18 +296,8 @@ theorem scalar_of_numOf {v : Value} {q : ℚ} (h : numOf v = some q) : Scalar v 
 
 theorem sizeOut_val {c : Ctx} {Φ : Frame} {m u : Nat} {oe : Outcome} {v : Value}
     (ho : sizeOut c Φ m u oe = some (.val v)) : Scalar v := by
-  cases oe with
-  | violation S hS => simp [sizeOut] at ho
-  | val v₀ =>
-    simp only [sizeOut] at ho
-    split at ho
-    · rename_i q hq
-      split_ifs at ho
-      · simp [Ctx.raise] at ho
-      · simp only [Option.some.injEq, Outcome.val.injEq] at ho
-        subst ho
-        exact scalar_of_numOf hq
-    · cases ho
+  obtain ⟨q, hq, -⟩ := Lemma.Ir.sizeOut_val ho
+  exact QuerySimStepStrict.magnitude_rigid hq
 
 /-- The size of a unit is rigid. -/
 theorem mayOut_sizeOf_scalar {w : World} {Φ : Frame} {m u : Nat} {o : Outcome}

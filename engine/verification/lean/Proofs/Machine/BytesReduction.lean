@@ -25,7 +25,7 @@ theorem sizedProduct {a b c k l} (ha : LimbsWithin k a) (hb : LimbsWithin l b)
     LimbBytes.ProductSpace a b c ∧ LimbsWithin (k+l) c ∧
       Natural.value c = Natural.value a * Natural.value b := by
   have bound := (Nat.add_le_add ha.length hb.length).trans cap
-  have sized := spec_at (multiply_sized ha hb cap) call
+  have sized := spec_at (multiply_sized ha hb (cap.trans (by decide))) call
   exact ⟨LimbBytes.productSpace (bound.trans (by decide)) (bound.trans (by scalar_tac)) call,
     sized⟩
 
@@ -37,7 +37,7 @@ theorem sizedAdd {a b c k} (ha : LimbsWithin k a) (hb : LimbsWithin k b)
   have := usize_large
   have : 65536 ≤ graphLimit := by decide
   exact ⟨LimbBytes.addSpace (by omega) (by omega) (by omega) (by omega) call,
-    (spec_at (add_sized ha hb cap) call).1⟩
+    (spec_at (add_sized ha hb (cap.trans (by decide))) call).1⟩
 
 theorem sizedDivision {a b d k} (ha : LimbsWithin k a) (hb : Natural.Wf b)
     (pos : 0 < Natural.value b) (cap : k ≤ 65000) (call : divide a b = ok d) :
@@ -46,7 +46,7 @@ theorem sizedDivision {a b d k} (ha : LimbsWithin k a) (hb : Natural.Wf b)
   have := usize_large
   have bound := ha.length
   have : 65002 ≤ graphLimit := by decide
-  obtain ⟨q,r,-,eq⟩ := spec_at (divide_sized ha hb pos cap) call
+  obtain ⟨q,r,-,eq⟩ := spec_at (divide_sized ha hb pos (cap.trans (by decide))) call
   exact ⟨LimbBytes.divisionSpace ha.wf hb pos (by omega) (by omega) call,q,r,
     by rw [eq]; exact Nat.mod_lt _ pos⟩
 

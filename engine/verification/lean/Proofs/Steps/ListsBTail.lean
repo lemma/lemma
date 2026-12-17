@@ -224,7 +224,7 @@ theorem ewTail_sum {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       ewTail ctx heap place (eval.steps_lists.Kind.Sum ty) ts vs reads1 ⦃ r =>
         ∃ o heap3, r = (eval.outcome.Stepped.Done reads1 o, heap3) ∧
           OutcomeRep ctx.program.exprs.nodes.val heap3 o o' ∧
-          Grew ctx.program.exprs.nodes.val heap heap3 (4 * xs.length + 1) ⦄) := by
+          Grew ctx.program.exprs.nodes.val heap heap3 (4 * xs.length + 5) ⦄) := by
   unfold ewTail
   obtain ⟨⟨out, heap3⟩, hr, hg, hrep⟩ := spec_imp_exists
     (lb_sum_out_spec (lb_purePre hP) (fold_room hP) place.frame Φ ty T
@@ -262,7 +262,7 @@ theorem ewTail_product {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       ewTail ctx heap place eval.steps_lists.Kind.Product ts vs reads1 ⦃ r =>
         ∃ o heap3, r = (eval.outcome.Stepped.Done reads1 o, heap3) ∧
           OutcomeRep ctx.program.exprs.nodes.val heap3 o o' ∧
-          Grew ctx.program.exprs.nodes.val heap heap3 (4 * xs.length + 3) ⦄) := by
+          Grew ctx.program.exprs.nodes.val heap heap3 (4 * xs.length + 7) ⦄) := by
   unfold ewTail
   obtain ⟨⟨out, heap3⟩, hr, hg, hrep⟩ := spec_imp_exists
     (lb_product_out_spec (lb_purePre hP) (fold_room hP) place.frame Φ

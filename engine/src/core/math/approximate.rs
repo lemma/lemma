@@ -5,6 +5,7 @@ use crate::math::enclosures::{Angle, Fraction};
 use crate::math::naturals;
 use crate::math::naturals::Natural;
 use crate::math::orders::Order;
+use crate::math::quadratic::{self, SquareRoot};
 use crate::math::rationals;
 use crate::math::rationals::{Exact, Parts, Rational};
 use crate::math::roots;
@@ -85,28 +86,36 @@ fn rounded_square_root(a: &Parts) -> Approximation {
     multiple(false, naturals::divide(&more, &naturals::small(2)).quotient)
 }
 
-/// The quotient of two roots when there are both, or else the rounded root.
-fn square_root_of(a: &Parts, above: Option<Natural>, below: Option<Natural>) -> Approximation {
-    match above {
-        None => rounded_square_root(a),
-        Some(x) => match below {
-            None => rounded_square_root(a),
-            Some(y) => exactly(rationals::within(rationals::ratio(false, x, y))),
-        },
+/// A preview is optional and never replaces an exact operand.
+pub fn radical_preview(x: &quadratic::Quadratic) -> Option<Rational> {
+    let step = rationals::ratio(false, naturals::one(), parts());
+    let candidate = available!(quadratic::rounded(x, &step, rationals::Rounding::Nearest));
+    let Exact::Value(half) = rationals::divide(&step, &rationals::from_i64(2)) else {
+        panic!("BUG: a decimal half step fits");
+    };
+    let lo = available!(quadratic::rational_value(rationals::subtract(
+        &candidate, &half
+    )));
+    let hi = available!(quadratic::rational_value(rationals::add(&candidate, &half)));
+    if available!(quadratic::less_or_equal(
+        &quadratic::rational(lo, x),
+        x.clone()
+    )) && !available!(quadratic::less_or_equal(
+        &quadratic::rational(hi, x),
+        x.clone()
+    )) {
+        Some(candidate)
+    } else {
+        None
     }
 }
 
-/// `sqrt`.
+/// A rational preview of the principal square root.
 pub fn sqrt(a: &Rational) -> Approximation {
-    if rationals::is_negative(a) {
-        Approximation::OutsideDomain
-    } else {
-        let p = rationals::parts(a);
-        square_root_of(
-            &p,
-            roots::exact_square_root(&p.numerator),
-            roots::exact_square_root(&p.denominator),
-        )
+    match quadratic::square_root(a) {
+        SquareRoot::Rational(q) => Approximation::Value(q),
+        SquareRoot::Radical(p) => rounded_square_root(&p),
+        SquareRoot::OutsideDomain => Approximation::OutsideDomain,
     }
 }
 

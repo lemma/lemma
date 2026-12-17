@@ -1,4 +1,5 @@
 module
+public import Proofs.SizeOut
 public import Proofs.PassedList
 
 /-! Theorem 4, provenance, the sources of every outcome of an answer are without
@@ -148,7 +149,8 @@ theorem tidyF_topOut (c : Ctx) (Φ : Frame) : TidyF (topOut c Φ) := by
   intro vs o h
   unfold topOut at h
   split at h
-  · simp only [Option.map_eq_some_iff] at h
+  · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
+    simp only [Option.map_eq_some_iff] at h
     obtain ⟨ts, -, h⟩ := h
     split at h
     · subst h; exact Outcome.Tidy.of_val _
@@ -179,11 +181,27 @@ theorem tidyF_lookupOut (c : Ctx) (Φ : Frame) : TidyF (lookupOut c Φ) := by
     · exact c.raise_tidy _ _
   · simp at h
 
+theorem tidyF_symbolicAmount (c : Ctx) (Φ : Frame) (n : Option ℚ)
+    (exps : List Int) (dim : Dimension) : TidyF (symbolicAmount c Φ n exps dim) := by
+  intro vs o h
+  unfold symbolicAmount at h
+  split at h
+  · obtain ⟨xs,_,eq⟩ := Option.map_eq_some_iff.mp h
+    split at eq <;> subst o
+    · exact Outcome.Tidy.of_val _
+    · exact c.raise_tidy _ _
+  · contradiction
+
 theorem tidyF_unitOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (exps : List Int)
     (dim : Dimension) : TidyF (unitOut c Φ names exps dim) := by
   intro vs o h
   unfold unitOut at h
-  obtain ⟨qs, _, hq⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · split at h
+    · exact tidyF_symbolicAmount _ _ _ _ _ _ _ h
+    · contradiction
+  rename_i qs _
+  have hq := h
   by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
   swap
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq
@@ -197,7 +215,12 @@ theorem tidyF_suppliedOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (n 
     (exps : List Int) (dim : Dimension) : TidyF (suppliedOut c Φ names n exps dim) := by
   intro vs o h
   unfold suppliedOut at h
-  obtain ⟨qs, _, hq⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · split at h
+    · exact tidyF_symbolicAmount _ _ _ _ _ _ _ h
+    · contradiction
+  rename_i qs _
+  have hq := h
   by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
   swap
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq
@@ -210,15 +233,9 @@ theorem tidyF_suppliedOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (n 
 
 theorem sizeOut_tidy {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome} (hP : oe.Tidy)
     (h : sizeOut c Φ m u oe = some o) : o.Tidy := by
-  cases oe with
-  | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; exact hP
-  | val v =>
-    simp only [sizeOut] at h
-    split at h
-    · split at h
-      · simp only [Option.some.injEq] at h; subst h; exact c.raise_tidy _ _
-      · simp only [Option.some.injEq] at h; subst h; exact Outcome.Tidy.of_val _
-    · simp at h
+  rcases sizeOut_cases h with rfl | ⟨r, rfl⟩
+  · exact hP
+  · exact c.raise_tidy _ _
 
 /-! ## Every outcome of an answer is tidy -/
 

@@ -1,4 +1,5 @@
 module
+public import Proofs.Math.Symbolic
 public import Proofs.QueryRenameDefs
 
 /-! The pure parts of the rules commute with a renaming of keys (`Ren.rV`, `Ren.rO`): they read
@@ -47,6 +48,14 @@ theorem stepped_flat (k : ℚ → Sc) (d : Dimension) (r : ℚ → Int) (q s : �
   · exact exact_flat _ _ _
   · exact make_rigid _ _
 
+theorem radicalStep_rigid (op : Op) (a : Radical) (d : Dimension) (s : ℚ) :
+    ResFlat (radicalStep op a d s) := by
+  cases a <;> simp only [radicalStep] <;> (try split_ifs) <;> first | exact make_rigid _ _ | trivial
+
+theorem root_rigid (q : ℚ) : ResFlat (squareRoot q) := by
+  unfold squareRoot
+  split_ifs <;> first | trivial | exact .scalar (by simp [view])
+
 theorem approximate_flat (δ : Precision) (k : ℚ → Sc) (op : Op) (x y : ℚ) :
     ResFlat (approximate δ k op x y) := by
   unfold approximate
@@ -71,6 +80,15 @@ theorem powered_flat {δ : Precision} {a : ℚ} {d : Dimension} {n : ℚ} {r : R
       · cases h; exact exact_flat _ _ _
     · simp at h
 
+theorem symbolic_rigid {op : Op} {args} {r : Res} (h : symbolic op args = some r) :
+    ResFlat r := by
+  rcases symbolic_result h with ⟨b,rfl⟩ | rfl | ⟨_,_,_,_,_,rfl⟩ | ⟨x,y,d,e,_,rfl⟩
+  · exact .scalar (by simp [view])
+  · trivial
+  · exact radicalStep_rigid _ _ _ _
+  · rcases algebraic_result op x y d e with he | he | ⟨a,_,he⟩ <;> rw [he] <;>
+      first | trivial | exact make_rigid _ _
+
 theorem apply_flat {δ : Precision} {op : Op} {vs : List Value} {r : Res}
     (h : op.apply δ vs = some r) : ResFlat r := by
   unfold Op.apply at h
@@ -81,8 +99,10 @@ theorem apply_flat {δ : Precision} {op : Op} {vs : List Value} {r : Res}
     | exact divided_flat _ _ _ _
     | exact stepped_flat _ _ _ _ _
     | exact approximate_flat _ _ _ _ _
+    | exact root_rigid _
     | exact holds_flat _
     | exact make_rigid _ _
+    | exact symbolic_rigid h
     | exact powered_flat h
     | (simp only [ResFlat]; exact .scalar (by simp [view]))
     | simp at h
@@ -250,7 +270,7 @@ theorem endOut_rV (u : Bool) (vs : List Value) :
   match vs with
   | [.range a b] => cases u <;> simp [endOut]
   | [] => rfl
-  | [.bool _] | [.num _] | [.amt _ _] | [.text _] | [.list _] | [.inst _] | [.keyed _] => rfl
+  | [.bool _] | [.num _] | [.radical _ _] | [.amt _ _] | [.text _] | [.list _] | [.inst _] | [.keyed _] => rfl
   | _ :: _ :: _ => simp [endOut]
 
 theorem memberOut_rV (vs : List Value) :
@@ -261,7 +281,7 @@ theorem memberOut_rV (vs : List Value) :
     split <;> rfl
   | [] => rfl
   | [_] => rfl
-  | [_, .bool _] | [_, .num _] | [_, .amt _ _] | [_, .text _] | [_, .list _] | [_, .inst _]
+  | [_, .bool _] | [_, .num _] | [_, .radical _ _] | [_, .amt _ _] | [_, .text _] | [_, .list _] | [_, .inst _]
   | [_, .keyed _] => rfl
   | _ :: _ :: _ :: _ => simp [memberOut]
 
@@ -324,21 +344,22 @@ theorem sortThunks_rT (d : Bool) (ts : List Thunk) (ks : List Value) :
 theorem topOut_rV (c : Ctx) (Φ : Frame) (vs : List Value) :
     topOut c (rF fk Φ) (vs.map (rV fk)) = (topOut c Φ vs).map (rO fk) := by
   match vs with
-  | [l, .num q] =>
-    simp only [List.map, rV_num, topOut, asList_rV]
-    cases l.asList? with
-    | none => simp
-    | some ts =>
-      simp only [Option.map_some]
-      congr 1
-      split
-      · simp [List.map_take]
-      · have := raise_rF (fk := fk) c Φ (.countWhole (.num q))
-        simpa [rReq] using this
+  | [l, v] =>
+    have mag : (rV fk v).countMagnitude = v.countMagnitude := by cases v <;> rfl
+    simp only [List.map, topOut, mag, asList_rV]
+    cases v.countMagnitude with
+    | none => rfl
+    | some q =>
+      cases l.asList? with
+      | none => rfl
+      | some ts =>
+        simp only [Option.bind_some, Option.map_some]
+        congr 1
+        split
+        · simp [List.map_take]
+        · simpa [rReq] using raise_rF (fk := fk) c Φ (.countWhole v)
   | [] => rfl
   | [_] => rfl
-  | [_, .bool _] | [_, .amt _ _] | [_, .text _] | [_, .list _] | [_, .inst _] | [_, .keyed _]
-  | [_, .range _ _] => rfl
   | _ :: _ :: _ :: _ => simp [topOut]
 
 theorem sizeOut_rO (c : Ctx) (Φ : Frame) (m u : Nat) (o : Outcome) :
@@ -346,15 +367,9 @@ theorem sizeOut_rO (c : Ctx) (Φ : Frame) (m u : Nat) (o : Outcome) :
   cases o with
   | violation S h => simp [sizeOut, rO]
   | val v =>
-    simp only [rO, sizeOut, numOf_rV]
-    cases h : numOf v with
-    | none => simp
-    | some q =>
-      simp only
-      split
-      · simp only [Option.map_some]
-        rw [← raise_rF]; rfl
-      · cases v <;> simp_all [numOf, rV]
+    simp only [rO]
+    cases v <;> simp [sizeOut, rV, Value.magnitude, Value.countMagnitude, scaleFault, numOf]
+    all_goals split_ifs <;> first | rfl | (rw [← raise_rF]; rfl)
 
 theorem mapM_numOf_rV (vs : List Value) :
     (vs.map (rV fk)).mapM numOf = vs.mapM numOf := by
@@ -374,6 +389,85 @@ theorem unitProduct_error {acc : ℚ} {xs : List (ℚ × Int)} {e : Op × Cause}
       · cases h; rfl
     · cases h; rfl
 
+/-- A unit product only raises requirements on its original factors. -/
+private def scaleSafe (s : ScaleResult) : Prop :=
+  ∀ op v, s ≠ .error (op,.stepNotPositive v)
+
+private theorem scaleSafe_bind {s : ScaleResult} {f : Sc → ScaleResult}
+    (hs : scaleSafe s) (hf : ∀ x, scaleSafe (f x)) : scaleSafe (s >>= f) := by
+  cases s with
+  | ok x => exact hf x
+  | error => exact hs
+
+private theorem scaleSafe_op (op : Op) (x y : Sc) : scaleSafe (scaleOp op x y) := by
+  intro o v
+  unfold scaleOp
+  repeat' split
+  all_goals simp
+  all_goals split <;> simp
+
+private theorem scaleSafe_pow (n : Nat) (x y : Sc) : scaleSafe (scalePow x y n) := by
+  induction n using Nat.strong_induction_on generalizing x y with
+  | ind n ih =>
+    rw [scalePow]
+    split
+    · exact fun _ _ => nofun
+    apply scaleSafe_bind
+    · split
+      · exact fun _ _ => nofun
+      · exact scaleSafe_op _ _ _
+    intro a
+    split
+    · exact fun _ _ => nofun
+    exact scaleSafe_bind (scaleSafe_op _ _ _) fun b => ih (n / 2) (by omega) a b
+
+private theorem scaleSafe_product (xs : List (Sc × Int)) (a : Sc) :
+    scaleSafe (scaleProduct a xs) := by
+  induction xs generalizing a with
+  | nil => exact fun _ _ => nofun
+  | cons x xs ih =>
+    rw [scaleProduct]
+    apply scaleSafe_bind _ ih
+    unfold scalePower
+    apply scaleSafe_bind
+    · split
+      · exact scaleSafe_op _ _ _
+      · exact fun _ _ => nofun
+    exact fun b => scaleSafe_pow _ a b
+
+theorem symbolicAmount_rV (c : Ctx) (Φ : Frame) (n : Option ℚ) (exps : List Int)
+    (dim : Dimension) (vs : List Value) :
+    symbolicAmount c (rF fk Φ) n exps dim (vs.map (rV fk)) =
+      (symbolicAmount c Φ n exps dim vs).map (rO fk) := by
+  have mapped : (vs.map (rV fk)).mapM scaleFactor = vs.mapM scaleFactor := by
+    induction vs with
+    | nil => rfl
+    | cons v vs ih =>
+      have eq : scaleFactor (rV fk v) = scaleFactor v := by cases v <;> rfl
+      simp only [List.map_cons,List.mapM_cons,eq,ih]
+  unfold symbolicAmount
+  rw [mapped,List.length_map]
+  split
+  · cases vs.mapM scaleFactor with
+    | none => rfl
+    | some xs =>
+      simp only [Option.map_some]
+      have safe : scaleSafe (scaleAmount n xs exps) := by
+        unfold scaleAmount
+        apply scaleSafe_bind (scaleSafe_product _ _)
+        intro y
+        cases n with
+        | none => exact fun _ _ => nofun
+        | some => exact scaleSafe_op _ _ _
+      cases he : scaleAmount n xs exps with
+      | ok z =>
+        cases z <;> rfl
+      | error e =>
+        rw [← raise_rF]
+        obtain ⟨op,cause⟩ := e
+        cases cause <;> first | rfl | exact False.elim (safe _ _ he)
+  · rfl
+
 theorem unitOut_rV (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (exps : List Int)
     (dim : Dimension) (vs : List Value) :
     unitOut c (rF fk Φ) names exps dim (vs.map (rV fk)) =
@@ -381,9 +475,13 @@ theorem unitOut_rV (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (exps : Li
   unfold unitOut
   rw [mapM_numOf_rV]
   cases vs.mapM numOf with
-  | none => simp
+  | none =>
+    simp only
+    split
+    · exact symbolicAmount_rV _ _ _ _ _ _
+    · rfl
   | some qs =>
-    simp only [Option.bind_some]
+    simp only
     split
     · split
       · simp [rO, rV]
@@ -597,7 +695,7 @@ theorem lookupOut_rV (c : Ctx) (Φ : Frame) (vs : List Value)
         rw [← raise_rF]
         simp [rReq]
   | [], _ => rfl
-  | .bool _ :: _, _ | .num _ :: _, _ | .amt _ _ :: _, _ | .text _ :: _, _ | .range _ _ :: _, _
+  | .bool _ :: _, _ | .num _ :: _, _ | .radical _ _ :: _, _ | .amt _ _ :: _, _ | .text _ :: _, _ | .range _ _ :: _, _
   | .list _ :: _, _ | .inst _ :: _, _ => simp [lookupOut, rV]
 
 /-! ## Places -/

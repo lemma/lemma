@@ -163,26 +163,15 @@ theorem range_found (D : RegionData w A L r B dd)
 
 theorem no_size_range {c : Ctx} {Φ : Frame} {m u : Nat} {oe : Outcome}
     (eq : sizeOut c Φ m u oe = some (.val (.range a b))) : False := by
-  cases oe with
-  | violation => cases eq
-  | val v =>
-    simp only [sizeOut] at eq
-    split at eq
-    · rename_i num h
-      split at eq
-      · exact raise_not_val _ _ _ _ (Option.some.inj eq)
-      · cases eq; cases h
-    · cases eq
+  obtain ⟨_,bad,_⟩ := sizeOut_val eq
+  cases bad
 
 theorem no_unit_range {c : Ctx} {Φ : Frame} {names exps dim vs}
     (eq : unitOut c Φ names exps dim vs = some (.val (.range a b))) : False := by
-  unfold unitOut at eq
-  obtain ⟨_,_,eq⟩ := Option.bind_eq_some_iff.mp eq
-  split at eq
-  · split at eq
-    · cases eq
-    · exact raise_not_val _ _ _ _ (Option.some.inj eq)
-  · cases eq
+  rcases FUnit.unitOut_cases eq with ⟨_,_,bad⟩ | ⟨v,h,typed⟩
+  · contradiction
+  cases h
+  exact typed
 
 theorem no_sum_range {c : Ctx} {Φ : Frame} {ty vs}
     (eq : sumOut c Φ ty vs = some (.val (.range a b))) : False := by
@@ -201,7 +190,7 @@ theorem pinned_ranges (D : RegionData w A L r B dd)
   induction π using (InvImage.wf (μ w A) wellFounded_lt).induction generalizing v with
   | h π ih =>
     cases v with
-    | bool | num | amt | text | inst | list | keyed => trivial
+    | bool | num | amt | radical | text | inst | list | keyed => trivial
     | range a b =>
       have pass {ρ u} (hr : MayRead' w π ρ) (flow : Place.Flows π ρ)
           (val : MayOut w ρ (.val u)) : PinnedValue w A r B u ∧ RangeTrace w A r B u := by

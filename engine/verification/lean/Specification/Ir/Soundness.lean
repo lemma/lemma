@@ -53,6 +53,8 @@ kind and in order. -/
 def Value.OfElem : Value → Elem → Prop
   | .bool _, .boolean => True
   | .num q, .number => Fits q
+  | .radical x d, .number => d = 0 ∧ x.within
+  | .radical x d, .measure (.dimension e) => d = e ∧ x.within
   | .amt q m, .measure m' => m = m' ∧ Fits q
   | .text s, .text => s.length < 2 ^ bits ∧ ∀ x ∈ s, x < 0xD800 ∨ (0xDFFF < x ∧ x < 0x110000)
   | .range lo hi, .range r =>
@@ -239,17 +241,16 @@ def AmountOverUnit : Prop :=
     Step c M ⟨Φ, .prim .div [.prim .mul [.number n, .unit fs], .unit fs]⟩ rd o →
     o = .val (.num n)
 
-/-- Every size that evaluation uses is that of the unit the expression names, read in the instance it
-names, is greater than zero, and for a combination is the product of such sizes to their
-exponents. -/
+/-- Each factor uses the exact positive size from the named row of its own instance.
+The resulting magnitude is the product, including for irrational sizes. -/
 def UnitSizes (c : Ctx) (es : List Entry) : Prop :=
-  ∀ e ∈ es, ∀ Φ fs q m, e.place = ⟨Φ, .unit fs⟩ → e.outcome = .val (.amt q m) →
-    ∃ qs : List ℚ, qs.length = fs.length ∧ (∀ s ∈ qs, 0 < s) ∧
+  ∀ e ∈ es, ∀ Φ fs result, e.place = ⟨Φ, .unit fs⟩ → e.outcome = .val result →
+    ∃ qs : List ℝ, qs.length = fs.length ∧ (∀ s ∈ qs, 0 < s) ∧
       (∀ p ∈ fs.zip qs, ∃ (j : Instance) (D : Definition) (sz : Expr) (v : Value),
         Memo.ofEntries es ⟨Φ, p.1.1⟩ = some (.val (.inst j)) ∧
         c.prog.definitions[j.definition]? = some D ∧ D.size p.1.2.1 p.1.2.2.1 = some sz ∧
-        Memo.ofEntries es ⟨j.sizeFrame, sz⟩ = some (.val v) ∧ numOf v = some p.2) ∧
-      unitProduct 1 (qs.zip (fs.map fun f => f.2.2.2)) = .ok q
+        Memo.ofEntries es ⟨j.sizeFrame, sz⟩ = some (.val v) ∧ v.magnitude = some p.2) ∧
+      result.magnitude = some ((qs.zip (fs.map fun f => f.2.2.2)).map fun p => p.1 ^ p.2).prod
 
 /-- The units of the program: the tables of every measure of a dimension of its own are linked by
 units of one name and one constant size. -/
@@ -273,16 +274,22 @@ def AmountsOfTheirMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List En
     ∃ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat),
       Occ c.prog A d Γ ns e.place.expr a ∧ FrameTy c.prog A e.place.frame Γ ns ∧
       ∀ M, Typed c.prog Γ e.place.expr (.elem (.measure M)) →
-        ∀ v, e.outcome = .val v → ∃ q, v = .amt q M
+        ∀ v, e.outcome = .val v →
+          (∃ q, v = .amt q M ∧ Fits q) ∨
+          ∃ x d, M = .dimension d ∧ v = .radical x d ∧ x.within
 
 /-! ### Theorem 6, bullet 2: the amounts that a range, `member`, `sum`, `sort` and the keyed operations combine -/
 
-/-- The measures of the amounts that a value is: of an amount its measure, of a range of amounts the
-measures of its ends. -/
-def Value.measures : Value → List Meas
+/-- A radical carries its dimension even when that dimension is zero. -/
+def Value.scalarMeasures : Value → List Meas
   | .amt _ m => [m]
-  | .range (.amt _ m) (.amt _ m') => [m, m']
+  | .radical _ d => [.dimension d]
   | _ => []
+
+/-- Collect the measures of both endpoints independently, including mixed representations. -/
+def Value.measures : Value → List Meas
+  | .range lo hi => lo.scalarMeasures ++ hi.scalarMeasures
+  | v => v.scalarMeasures
 
 /-- The measures of the amounts that an outcome is: none for a violation. -/
 def Outcome.measures : Outcome → List Meas
@@ -353,34 +360,37 @@ inductive ReqVal.HasAmount : ReqVal → ℚ → List (Key × Nat × Nat × Int) 
   | item {xs : List ReqVal} {x : ReqVal} {n : ℚ} {fs : List (Key × Nat × Nat × Int)}
       (hx : x ∈ xs) (h : x.HasAmount n fs) : (ReqVal.list xs).HasAmount n fs
 
-/-- The sizes that a supplied amount `n` of the units `fs` reads, in the answer `es`: for each unit
-its size, the number that the row of the unit gives in the instance at the path it names, and every
-size is greater than zero. -/
-def SuppliedSizesRead (c : Ctx) (es : List Entry) (fs : List (Key × Nat × Nat × Int)) (qs : List ℚ) :
-    Prop :=
-  qs.length = fs.length ∧ (∀ s ∈ qs, 0 < s) ∧
-    ∀ p ∈ fs.zip qs, ∃ (j : Instance) (rs : List Place) (D : Definition) (sz : Expr) (v : Value),
+/-- Each size is the exact value of the named row in the instance selected by its path. -/
+def SuppliedSizesRead (c : Ctx) (es : List Entry) (fs : List (Key × Nat × Nat × Int))
+    (vs : List Value) : Prop :=
+  vs.length = fs.length ∧
+    ∀ p ∈ fs.zip vs, ∃ (j : Instance) (rs : List Place) (D : Definition) (sz : Expr),
       InstanceAt c (Memo.ofEntries es) p.1.1 j rs ∧
       c.prog.definitions[j.definition]? = some D ∧ D.size p.1.2.1 p.1.2.2.1 = some sz ∧
-      Memo.ofEntries es ⟨j.sizeFrame, sz⟩ = some (.val v) ∧ numOf v = some p.2
+      Memo.ofEntries es ⟨j.sizeFrame, sz⟩ = some (.val p.2)
 
-/-- Every size that evaluation uses for a supplied amount is that of the unit it names, read in the
-instance it names, is greater than zero, and the value of the amount is the number times the product
-of the sizes to their exponents. -/
+/-- The supplied number is scaled by the product of the positive sizes, with their
+declared exponents. The exact input values also determine the arithmetic result. -/
+def SuppliedAmountAt (c : Ctx) (es : List Entry) (Φ : Frame) (n : ℚ)
+    (fs : List (Key × Nat × Nat × Int)) (v : Value) : Prop :=
+  ∃ vs qs, SuppliedSizesRead c es fs vs ∧ vs.mapM Value.magnitude = some qs ∧
+    qs.length = fs.length ∧ (∀ r ∈ qs, 0 < r) ∧
+    suppliedOut c Φ (fs.map fun f => (f.2.1, f.2.2.1)) n
+      (fs.map fun f => f.2.2.2) (c.prog.factorsDim fs) vs = some (.val v) ∧
+    v.magnitude = some ((n : ℝ) * ((qs.zip (fs.map fun f => f.2.2.2)).map fun p => p.1 ^ p.2).prod) ∧
+    v.OfElem (.measure (if fs = [] then .ratio else .dimension (c.prog.factorsDim fs)))
+
+/-- Every supplied amount read as a value has its declared measure and exact magnitude. -/
 def SuppliedAmounts (c : Ctx) (es : List Entry) : Prop :=
-  ∀ e ∈ es, ∀ Φ l fb n fs q m, e.place = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
-    c.req (Φ.instance.path ++ [.label l]) = some (.amount n fs) → e.outcome = .val (.amt q m) →
-    ∃ qs, SuppliedSizesRead c es fs qs ∧
-      suppliedProduct n (qs.zip (fs.map fun f => f.2.2.2)) = .ok q ∧
-      m = (if fs = [] then .ratio else .dimension (c.prog.factorsDim fs))
+  ∀ e ∈ es, ∀ Φ l fb n fs v, e.place = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
+    c.req (Φ.instance.path ++ [.label l]) = some (.amount n fs) → e.outcome = .val v →
+    SuppliedAmountAt c es Φ n fs v
 
-/-- The same for every amount that a supplied range or list holds, when the supplied value is read
-as a value: its sizes are read, and the number times the product of them is within the limit. -/
+/-- This includes the amounts in supplied lists and ranges that are read as values. -/
 def SuppliedSizes (c : Ctx) (es : List Entry) : Prop :=
   ∀ e ∈ es, ∀ Φ l fb rv v, e.place = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
     c.req (Φ.instance.path ++ [.label l]) = some rv → e.outcome = .val v →
-    ∀ n fs, rv.HasAmount n fs → ∃ qs, SuppliedSizesRead c es fs qs ∧
-      ∃ p, suppliedProduct n (qs.zip (fs.map fun f => f.2.2.2)) = .ok p
+    ∀ n fs, rv.HasAmount n fs → ∃ w, SuppliedAmountAt c es Φ n fs w
 
 /-! ## Theorem 8: the primitive contract -/
 
@@ -405,16 +415,18 @@ def ExactArithmetic (δ : Precision) : Prop :=
   (∀ a b, Op.apply δ .div [.num a, .num b] = some (divided .num 0 (a / b) b)) ∧
   (∀ a b, Op.apply δ .mod [.num a, .num b] = some (divided .num 0 (a - b * ⌊a / b⌋) b))
 
-/-- **Definition**, for an approximate function: the result of `approximate`. -/
+/-- **Definition**, for unary functions, including exact square roots. -/
 def ApproximateIsDefined (δ : Precision) : Prop :=
   ∀ op a, (op = .sqrt ∨ op = .sin ∨ op = .cos ∨ op = .tan ∨ op = .asin ∨ op = .acos ∨ op = .atan ∨
-    op = .log ∨ op = .exp) → Op.apply δ op [.num a] = some (approximate δ .num op a 0)
+    op = .log ∨ op = .exp) → Op.apply δ op [.num a] =
+      some (if op = .sqrt then squareRoot a else approximate δ .num op a 0)
 
 /-- A flat value, which holds no thunk: a boolean, a number, a text, an amount, or a range of two
 flat values. -/
 def Value.Flat : Value → Prop
   | .bool _ => True
   | .num _ => True
+  | .radical _ _ => True
   | .amt _ _ => True
   | .text _ => True
   | .range lo hi => lo.Flat ∧ hi.Flat
@@ -554,7 +566,8 @@ def RoundingDefined (δ : Precision) : Prop :=
 
 /-- **Definition**, the comparisons and the equality: of two values of one ordered kind,
 `lt`, `le`, `gt` and `ge` follow the ordering (`lt`, `lt` or `eq`, `gt`, `gt` or `eq`), and of two
-values of one kind that is ordered, a boolean or a text, `is` is the equality. -/
+values of the same kind, `is` agrees with equality in that order. Numeric values
+compare by their exact magnitudes, booleans and text by their contents. -/
 def ComparisonsDefined (δ : Precision) : Prop :=
   ∀ (E : Elem) x y, x.OfElem E → y.OfElem E →
     (E.Ordered →
@@ -564,7 +577,7 @@ def ComparisonsDefined (δ : Precision) : Prop :=
       Op.apply δ .gt [x, y] = some (.ok (.bool (decide (opCmp x y = some .gt)))) ∧
       Op.apply δ .ge [x, y] =
         some (.ok (.bool (decide (opCmp x y = some .gt ∨ opCmp x y = some .eq))))) ∧
-    (E.HasOrder → Op.apply δ .is [x, y] = some (.ok (.bool (decide (x = y)))))
+    (E.HasOrder → Op.apply δ .is [x, y] = some (.ok (.bool (decide (opCmp x y = some .eq)))))
 
 /-- **Definition**, the rest of the table: `abs`, `not`, `to_number`, `to_ratio` and
 `text_length`, the last being the number of code points of its text. -/

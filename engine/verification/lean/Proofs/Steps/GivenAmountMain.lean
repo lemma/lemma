@@ -42,7 +42,7 @@ theorem helper_readsAmountNamed_proof (hClassify : Helper.classify) (hPathRead :
       simpa [AmReads] using this
 
 /-- **`reads_amount` adds no cell besides the objects of reading the paths of its factors
-(`factorObjs`), the raises of `shape` and `withinExactLimit`, and the object of its outcome.** -/
+(`factorObjs`), the raise of `shape`, and the objects of its outcome.** -/
 theorem reads_amount_grow (H : AmHyps)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
     {memo : eval.outcome.Memo} {es : List Entry} {s : eval.given.Sup} {n : math.rationals.Rational}
@@ -60,12 +60,11 @@ theorem reads_amount_grow (H : AmHyps)
     (hcs : CellsSmall heap) :
     ∀ st heap', eval.given.reads_amount ctx heap memo s n fs = .ok (st, heap') →
       ∀ S : List RoomLedger.SObj,
-        (∀ x ∈ (fl.flatMap fun f => RoomCount.factorObjs c f.1) ++ raiseObjs c Φ (.shape Tm) ++
-          (raiseObjs c Φ (.withinExactLimit .mul) ++ raiseObjs c Φ (.withinExactLimit .pow)),
+        (∀ x ∈ (fl.flatMap fun f => RoomCount.factorObjs c f.1) ++ raiseObjs c Φ (.shape Tm),
           x ∈ S) →
         (match st with
          | .Done _ o => ∀ o', OutcomeRep ctx.program.exprs.nodes.val heap' o o' →
-             ∀ x ∈ voObjs o', x ∈ S
+             ∀ x ∈ outObjs c Φ o', x ∈ S
          | .Need _ _ => True) →
         Grow ctx.program.exprs.nodes.val S 0 heap heap' := by
   intro st heap' hrun S hS' hvo

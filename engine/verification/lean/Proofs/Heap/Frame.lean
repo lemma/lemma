@@ -215,11 +215,41 @@ theorem okTo_orders_number_of (value : Std.Usize) (ratio : Bool) :
   unfold eval.orders.number_of
   okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_heap_Heap_rational he]
 
+theorem okTo_exact_number (i : Std.Usize) :
+    OkTo (eval.exact.number hp i) (eval.exact.number hp' i) := by
+  unfold eval.exact.number eval.cells.num_of
+  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_heap_Heap_rational he]
+
+theorem okTo_exact_read (i : eval.exact.StoredQuadratic) :
+    OkTo (eval.exact.read hp i) (eval.exact.read hp' i) := by
+  unfold eval.exact.read
+  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_exact_number he]
+
+theorem okTo_exact_read_pair (i : eval.exact.StoredPair) :
+    OkTo (eval.exact.read_pair hp i) (eval.exact.read_pair hp' i) := by
+  unfold eval.exact.read_pair
+  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_exact_number he, okTo_exact_read he]
+
+theorem okTo_orders_sc_of (i : Std.Usize) :
+    OkTo (eval.orders.sc_of hp i) (eval.orders.sc_of hp' i) := by
+  unfold eval.orders.sc_of
+  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_exact_read he, okTo_exact_read_pair he, okTo_heap_Heap_rational he, okTo_heap_Heap_words_of he]
+
+theorem okTo_orders_compare_symbolic (a b : Std.Usize) :
+    OkTo (eval.orders.compare_symbolic hp a b) (eval.orders.compare_symbolic hp' a b) := by
+  unfold eval.orders.compare_symbolic
+  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_sc_of he]
+
+theorem okTo_orders_compare_numbers (a b : Std.Usize) :
+    OkTo (eval.orders.compare_numbers hp a b) (eval.orders.compare_numbers hp' a b) := by
+  unfold eval.orders.compare_numbers
+  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_number_of he]
+
 theorem okTo_orders_op_cmp (a : Std.Usize) (b : Std.Usize) :
     OkTo (eval.orders.op_cmp hp a b)
       (eval.orders.op_cmp hp' a b) := by
   unfold eval.orders.op_cmp
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_number_of he, okTo_heap_Heap_words_of he]
+  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_compare_numbers he, okTo_orders_compare_symbolic he, okTo_heap_Heap_words_of he]
 
 theorem okTo_keyed_same_points_loop_body (a : Slice Std.Usize) (b : Slice Std.Usize) (ranges : Slice Std.Usize) (same : Bool) (r : Std.Usize) (k : Std.Usize) :
     OkTo (eval.keyed.same_points_loop.body hp a b ranges same r k)
@@ -261,7 +291,7 @@ theorem okTo_orders_mix_scalar (h : Std.Usize) (value : Std.Usize) :
     OkTo (eval.orders.mix_scalar hp h value)
       (eval.orders.mix_scalar hp' h value) := by
   unfold eval.orders.mix_scalar
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_heap_number_view he, okTo_heap_Heap_words_of he]
+  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_heap_number_view he, okTo_heap_Heap_words_of he, okTo_exact_read he, okTo_exact_read_pair he]
 
 theorem okTo_keyed_hash_points_loop_body (key : Slice Std.Usize) (ranges : Slice Std.Usize) (h : Std.Usize) (r : Std.Usize) (k : Std.Usize) :
     OkTo (eval.keyed.hash_points_loop.body hp key ranges h r k)

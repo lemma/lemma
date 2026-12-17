@@ -28,15 +28,14 @@ theorem Memo.Reads.at {M : Memo} {rs : List Place} {π : Place} {o : Outcome} {s
     (h : M π = some o) (hs : s ∈ o.sources) (hπ : π ∈ rs) : M.Reads rs s :=
   ⟨π, hπ, o, h, hs⟩
 
-theorem scalePositive_ne_present (m u : Nat) (q : ℚ) : Requirement.scalePositive m u q ≠ .present :=
-  by simp
+
 
 theorem SuppliedFails.givenReq {c : Ctx} {M : Memo} {Φ : Frame} {d l : Nat} {Tm T : Ty}
     {rv : ReqVal} {r : Requirement} (h : SuppliedFails c M Φ d l Tm T rv r) : GivenReq r := by
   induction h with
   | wrong _ => exact Or.inr ⟨_, rfl⟩
   | path _ _ => exact Or.inr ⟨_, rfl⟩
-  | amount _ _ _ _ _ _ _ _ => exact Or.inl ⟨_, _, _, rfl⟩
+  | amount _ _ _ _ _ => exact Or.inl ⟨_, _, _, rfl⟩
   | ratio _ _ => exact Or.inl ⟨_, _, _, rfl⟩
   | rangeLo _ _ ih => exact ih
   | rangeHi _ _ ih => exact ih
@@ -104,28 +103,25 @@ theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Ou
     exact ⟨rfl, Or.inr (Or.inr rfl), Or.inl ⟨rfl, rfl, hb, hq⟩, fun _ => ⟨_, rfl, hb, hq⟩⟩
   | unit hg hsz ho =>
     rename_i fs os osS
-    rcases strict_sub' (P := fun vs => ∃ qs e, (vs.drop fs.length).mapM numOf = some qs ∧
-        qs.length = fs.length ∧ (∀ q ∈ qs, 0 < q) ∧
-        unitProduct 1 (qs.zip (fs.map fun f => f.2.2.2)) = .error e ∧
+    rcases strict_sub' (P := fun vs => ∃ e,
+        ScaleFailure none (vs.drop fs.length) fs.length (fs.map fun f => f.2.2.2) e ∧
         s = ⟨c.subject Φ, e.2.requirement e.1 (vs.drop fs.length)⟩) ho hs
-      (fun vs o' h1 h2 => by
-        obtain ⟨qs, e, hq, hl, hp, he, hse⟩ := unitOut_fails h1 h2
-        simp only [List.length_map] at hl
-        exact ⟨qs, e, hq, hl, hp, he, hse⟩) with ⟨x, hx, hxs⟩ | ⟨vs, hv, qs, e, hq, hl, hp, he, hse⟩
+      (fun vs o' h1 h2 => by simpa only [List.length_map] using unitOut_fails h1 h2)
+      with ⟨x, hx, hxs⟩ | ⟨vs, hv, e, failure, hse⟩
     · rcases List.mem_append.mp hx with hx | hx
       · exact Or.inl ((hg.reads_of ⟨x, hx, hxs⟩).mono fun y hy => List.mem_append_left _ hy)
       · exact Or.inl ((hsz.reads_of ⟨x, hx, hxs⟩).mono fun y hy => List.mem_append_right _ hy)
     · refine Or.inr (Fresh.mk (by rw [hse]) ?_ ?_ (by rw [hse]; exact (Cause.requirement_isPrimitive _ _ _).ne_present))
       · rw [hse]; exact Cause.requirement_isPrimitive _ _ _
       · rw [hse]
-        exact ⟨os, osS, vs, qs, e, hg, hsz, rfl, hv, hq, hl, hp, he, rfl⟩
+        exact ⟨os, osS, vs, e, hg, hsz, rfl, hv, failure, rfl⟩
   | @sizeOf _ m u _ e' oe _ hΦ hD he hh ho =>
-    rcases sizeOut_fails ho hs with h1 | ⟨v, q, hoe, hq, hle, hse⟩
+    rcases sizeOut_sources_cases ho hs with h1 | ⟨v, r, hoe, hf, hse⟩
     · exact Or.inl (Memo.Reads.at hh h1 (by simp))
     · rw [hse]
-      refine Or.inr (Fresh.mk rfl ⟨m, u, q, rfl⟩ ?_ (scalePositive_ne_present m u q))
       subst hoe
-      exact ⟨e', v, q, rfl, hh, hq, hle, rfl⟩
+      exact Or.inr (Fresh.mk rfl ⟨v, hf⟩ ⟨e', v, rfl, hh, hf⟩ (scaleFault_ne_present hf))
+
   | prim hg ho =>
     rename_i op es os
     rcases strict_sub' (P := fun vs => ∃ cause, op.apply c.δ vs = some (.error cause) ∧
@@ -223,9 +219,10 @@ theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Ou
   | productNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
   | top hg ho =>
     rename_i l n os
-    rcases strict_sub' (P := fun vs => ∃ l ts q, vs = [l, .num q] ∧ l.asList? = some ts ∧ ¬ (∃ k : ℕ, (k : ℚ) = q) ∧
-        s = ⟨c.subject Φ, .countWhole (.num q)⟩) ho hs
-      (fun vs o' h1 h2 => topOut_fails h1 h2) with h1 | ⟨vs, hv, l, ts, q, hvs, hts, hq, hse⟩
+    rcases strict_sub' (P := fun vs => ∃ l ts v q, vs = [l, v] ∧ l.asList? = some ts ∧
+      v.countMagnitude = some q ∧ ¬ (∃ k : ℕ, (k : ℝ) = q) ∧
+        s = ⟨c.subject Φ, .countWhole v⟩) ho hs
+      (fun vs o' h1 h2 => topOut_fails h1 h2) with h1 | ⟨vs, hv, l, ts, v, q, hvs, hts, hmag, hq, hse⟩
     · exact Or.inl (hg.reads_of h1)
     · subst hvs
       rw [hse]
@@ -233,7 +230,7 @@ theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Ou
       subst hv
       obtain ⟨h1, h2⟩ := hg.cons_inv
       obtain ⟨h3, _⟩ := h2.cons_inv
-      exact Or.inr (Fresh.mk rfl ⟨_, rfl⟩ ⟨_, ts, q, rfl, h1, hts ▸ rfl, h3, hq, rfl⟩ (by simp))
+      exact Or.inr (Fresh.mk rfl ⟨_, rfl⟩ ⟨_, ts, v, q, rfl, h1, hts ▸ rfl, h3, hmag, hq, rfl⟩ (by simp))
   | first hl hva hfd => exact Or.inl (Memo.Reads.cons.mpr (Or.inr (hfd.reads_of hs)))
   | firstEmpty hl hva =>
     rw [raise_sources hs]

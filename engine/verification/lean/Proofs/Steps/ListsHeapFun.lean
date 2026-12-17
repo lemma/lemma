@@ -69,6 +69,14 @@ theorem numberRep_fun {heap : eval.heap.Heap} {x : eval.heap.Number}
     rw [(alloc.vec.Vec.eq_iff na nb).mpr (hnum.trans hnum'.symm),
       (alloc.vec.Vec.eq_iff da db).mpr (hden.trans hden'.symm)]
 
+private theorem quad_eq {d : ℚ} {a b : Quadratic d}
+    (c : a.constant = b.constant) (k : a.coefficient = b.coefficient) : a = b := by
+  cases a; cases b; congr
+
+private theorem pair_eq {d e : ℚ} {a b : Biquadratic d e}
+    (c : a.constant = b.constant) (k : a.coefficient = b.coefficient) : a = b := by
+  cases a; cases b; congr
+
 theorem valueFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat} {v : Value}
     (h : ValueRep nodes heap i v) : ∀ z, ValueRep nodes heap i z → v = z := by
   refine ValueRep.rec
@@ -80,7 +88,7 @@ theorem valueFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     (motive_6 := fun vs a b _ => ∀ b', RowsRep nodes heap vs a b' → b = b')
     (motive_7 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes heap) a b' → b = b')
     (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes heap) a b' → b = b')
-    ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+    ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
     ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
     ?k_vCons h
   case k_bool =>
@@ -100,6 +108,35 @@ theorem valueFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     rename_i x' r' m' n' hr' hv' hq' hm' h'
     cases cell_eq h h'
     rw [← hq, ← hq', numberRep_fun hr hr', cellMeasRep_fun hm hm']
+  case k_radical =>
+    intro i id s d a D h hm hd _ _ _ ic ik ir z hz
+    cases hz with
+    | radical h' hm' _ c k r =>
+      cases cell_eq h h'
+      have dm := cellMeasRep_fun hm hm'
+      have ec := ic _ c
+      have ek := ik _ k
+      have er := ir _ r
+      simp only [Value.num.injEq, Meas.dimension.injEq] at ec ek er dm
+      subst_vars
+      exact congrArg (fun q => Value.radical (.single _ q) _) (quad_eq ec ek)
+    | _ => simp_all
+  case k_pair =>
+    intro i id s d e a D h hm hd he _ _ _ _ _ _ ic ik ir iz it iu z hz
+    cases hz with
+    | pair h' hm' _ _ c k r z t u =>
+      cases cell_eq h h'
+      have dm := cellMeasRep_fun hm hm'
+      have ec := ic _ c
+      have ek := ik _ k
+      have er := ir _ r
+      have ez := iz _ z
+      have et := it _ t
+      have eu := iu _ u
+      simp only [Value.num.injEq, Meas.dimension.injEq] at ec ek er ez et eu dm
+      subst_vars
+      exact congrArg (fun q => Value.radical (.pair _ _ q) _) (pair_eq (quad_eq ec ek) (quad_eq ez et))
+    | _ => simp_all
   case k_text =>
     intro i s ps h hs hp z hz
     cases hz <;> simp_all
@@ -213,7 +250,7 @@ theorem thunkFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     (motive_6 := fun vs a b _ => ∀ b', RowsRep nodes heap vs a b' → b = b')
     (motive_7 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes heap) a b' → b = b')
     (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes heap) a b' → b = b')
-    ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+    ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
     ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
     ?k_vCons h
   case k_bool =>
@@ -233,6 +270,35 @@ theorem thunkFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     rename_i x' r' m' n' hr' hv' hq' hm' h'
     cases cell_eq h h'
     rw [← hq, ← hq', numberRep_fun hr hr', cellMeasRep_fun hm hm']
+  case k_radical =>
+    intro i id s d a D h hm hd _ _ _ ic ik ir z hz
+    cases hz with
+    | radical h' hm' _ c k r =>
+      cases cell_eq h h'
+      have dm := cellMeasRep_fun hm hm'
+      have ec := ic _ c
+      have ek := ik _ k
+      have er := ir _ r
+      simp only [Value.num.injEq, Meas.dimension.injEq] at ec ek er dm
+      subst_vars
+      exact congrArg (fun q => Value.radical (.single _ q) _) (quad_eq ec ek)
+    | _ => simp_all
+  case k_pair =>
+    intro i id s d e a D h hm hd he _ _ _ _ _ _ ic ik ir iz it iu z hz
+    cases hz with
+    | pair h' hm' _ _ c k r z t u =>
+      cases cell_eq h h'
+      have dm := cellMeasRep_fun hm hm'
+      have ec := ic _ c
+      have ek := ik _ k
+      have er := ir _ r
+      have ez := iz _ z
+      have et := it _ t
+      have eu := iu _ u
+      simp only [Value.num.injEq, Meas.dimension.injEq] at ec ek er ez et eu dm
+      subst_vars
+      exact congrArg (fun q => Value.radical (.pair _ _ q) _) (pair_eq (quad_eq ec ek) (quad_eq ez et))
+    | _ => simp_all
   case k_text =>
     intro i s ps h hs hp z hz
     cases hz <;> simp_all
@@ -346,7 +412,7 @@ theorem instanceFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : 
     (motive_6 := fun vs a b _ => ∀ b', RowsRep nodes heap vs a b' → b = b')
     (motive_7 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes heap) a b' → b = b')
     (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes heap) a b' → b = b')
-    ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+    ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
     ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
     ?k_vCons h
   case k_bool =>
@@ -366,6 +432,35 @@ theorem instanceFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : 
     rename_i x' r' m' n' hr' hv' hq' hm' h'
     cases cell_eq h h'
     rw [← hq, ← hq', numberRep_fun hr hr', cellMeasRep_fun hm hm']
+  case k_radical =>
+    intro i id s d a D h hm hd _ _ _ ic ik ir z hz
+    cases hz with
+    | radical h' hm' _ c k r =>
+      cases cell_eq h h'
+      have dm := cellMeasRep_fun hm hm'
+      have ec := ic _ c
+      have ek := ik _ k
+      have er := ir _ r
+      simp only [Value.num.injEq, Meas.dimension.injEq] at ec ek er dm
+      subst_vars
+      exact congrArg (fun q => Value.radical (.single _ q) _) (quad_eq ec ek)
+    | _ => simp_all
+  case k_pair =>
+    intro i id s d e a D h hm hd he _ _ _ _ _ _ ic ik ir iz it iu z hz
+    cases hz with
+    | pair h' hm' _ _ c k r z t u =>
+      cases cell_eq h h'
+      have dm := cellMeasRep_fun hm hm'
+      have ec := ic _ c
+      have ek := ik _ k
+      have er := ir _ r
+      have ez := iz _ z
+      have et := it _ t
+      have eu := iu _ u
+      simp only [Value.num.injEq, Meas.dimension.injEq] at ec ek er ez et eu dm
+      subst_vars
+      exact congrArg (fun q => Value.radical (.pair _ _ q) _) (pair_eq (quad_eq ec ek) (quad_eq ez et))
+    | _ => simp_all
   case k_text =>
     intro i s ps h hs hp z hz
     cases hz <;> simp_all
@@ -479,7 +574,7 @@ theorem frameFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     (motive_6 := fun vs a b _ => ∀ b', RowsRep nodes heap vs a b' → b = b')
     (motive_7 := fun a b _ => ∀ b', List.Forall₂ (ThunkRep nodes heap) a b' → b = b')
     (motive_8 := fun a b _ => ∀ b', List.Forall₂ (ValueRep nodes heap) a b' → b = b')
-    ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+    ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
     ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
     ?k_vCons h
   case k_bool =>
@@ -499,6 +594,35 @@ theorem frameFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     rename_i x' r' m' n' hr' hv' hq' hm' h'
     cases cell_eq h h'
     rw [← hq, ← hq', numberRep_fun hr hr', cellMeasRep_fun hm hm']
+  case k_radical =>
+    intro i id s d a D h hm hd _ _ _ ic ik ir z hz
+    cases hz with
+    | radical h' hm' _ c k r =>
+      cases cell_eq h h'
+      have dm := cellMeasRep_fun hm hm'
+      have ec := ic _ c
+      have ek := ik _ k
+      have er := ir _ r
+      simp only [Value.num.injEq, Meas.dimension.injEq] at ec ek er dm
+      subst_vars
+      exact congrArg (fun q => Value.radical (.single _ q) _) (quad_eq ec ek)
+    | _ => simp_all
+  case k_pair =>
+    intro i id s d e a D h hm hd he _ _ _ _ _ _ ic ik ir iz it iu z hz
+    cases hz with
+    | pair h' hm' _ _ c k r z t u =>
+      cases cell_eq h h'
+      have dm := cellMeasRep_fun hm hm'
+      have ec := ic _ c
+      have ek := ik _ k
+      have er := ir _ r
+      have ez := iz _ z
+      have et := it _ t
+      have eu := iu _ u
+      simp only [Value.num.injEq, Meas.dimension.injEq] at ec ek er ez et eu dm
+      subst_vars
+      exact congrArg (fun q => Value.radical (.pair _ _ q) _) (pair_eq (quad_eq ec ek) (quad_eq ez et))
+    | _ => simp_all
   case k_text =>
     intro i s ps h hs hp z hz
     cases hz <;> simp_all

@@ -157,7 +157,7 @@ theorem am_step_sound (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
       refine ⟨⟨p, rfl⟩, ?_⟩
       intro _
       refine ⟨(HeapSpec.heapExtends_trans hst.ext hext), hwf, hcs, ?_,
-        fun S hS _ => hgr1 S fun x hx => hS x (List.mem_append_left _ hx), hres⟩
+        fun S hS _ => hgr1 S hS, hres⟩
       have := hst.len
       have := A.cost_eq
       show heap1.cells.val.length ≤ A.heap0.cells.val.length + A.cost

@@ -143,7 +143,7 @@ theorem prim_inputs_eq (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (memo : eval.outcome.Memo) (place : eval.outcome.Place) (op : ir.syntax.Op) (es : Slice Usize)
     (reads : alloc.vec.Vec eval.outcome.Place)
     (hreads : eval.reads.places_of place.frame es = ok reads) :
-    eval.steps.step_prim ctx heap memo place op es = F1Phase memo reads heap
+    eval.steps.step_prim ctx heap memo place op es true = F1Phase memo reads heap
       (fun h vs => eval.outcomes.prim_out ctx h place.frame op vs.deref) := by
   unfold eval.steps.step_prim eval.steps.prim_inputs F1Phase
   by_cases h : Slice.len es = 2#usize
@@ -215,7 +215,7 @@ theorem f1_prim_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : ev
     (hreads : eval.reads.places_of place.frame (alloc.vec.Vec.deref v) = ok reads) :
     eval.steps.step ctx heap memo place 0#usize = F1Phase memo reads heap
       (fun h vs => eval.outcomes.prim_out ctx h place.frame o (alloc.vec.Vec.deref vs)) := by
-  unfold eval.steps.step
+  unfold eval.steps.step eval.steps.step_with_reads
   rw [f1_node_index ctx place _ hn]
   simp only [bind_ok]
   exact prim_inputs_eq ctx heap memo place o _ reads hreads

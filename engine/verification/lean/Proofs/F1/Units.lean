@@ -1,4 +1,5 @@
 module
+public import Proofs.Heap.RootScale
 public import Proofs.F1.PrimOut
 public import Proofs.Steps.StepRaise
 public import Proofs.Steps.KeyedBasics
@@ -18,33 +19,146 @@ namespace Lemma.Link.F1
 
 open Lemma.Ir
 
-/-- The number that a value is. -/
-theorem num_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v : Usize} {x : Value}
-    (hv : ValueRep nodes heap v.val x) :
-    eval.cells.num_of heap v ⦃ r =>
-      match numOf x with
-      | none => r = none
-      | some q => ∃ r', r = some r' ∧ Rational.Valid r' ∧ Rational.toQ r' = q ⦄ := by
-  unfold eval.cells.num_of
-  cases hv with
-  | num h hr hv hq =>
-    rw [given_index_cell heap v _ h]
-    step with rational_spec heap hr as ⟨r', hr'⟩
-    subst hr'
-    simp only [numOf]
-    exact ⟨_, rfl, hv, hq⟩
-  | amt h hr hv hq hm =>
-    rw [given_index_cell heap v _ h]
-    step with rational_spec heap hr as ⟨r', hr'⟩
-    subst hr'
-    simp only [numOf]
-    exact ⟨_, rfl, hv, hq⟩
-  | bool h => rw [given_index_cell heap v _ h]; simp [numOf]
-  | text h hs hp => rw [given_index_cell heap v _ h]; simp [numOf]
-  | range h hx hy => rw [given_index_cell heap v _ h]; simp [numOf]
-  | list h hs ht => rw [given_index_cell heap v _ h]; simp [numOf]
-  | inst h hj => rw [given_index_cell heap v _ h]; simp [numOf]
-  | keyed h hs hv hr => rw [given_index_cell heap v _ h]; simp [numOf]
+def rationalCheck (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (frame m u v : Usize) : Result ((Option eval.outcome.Outcome) × eval.heap.Heap) := do
+  let result ← eval.cells.num_of heap v
+  match result with
+  | none => ok (none,heap)
+  | some q =>
+    let zero ← math.rationals.is_zero q
+    if zero then
+      let (o,w) ← eval.outcomes.raise ctx heap frame (.ScalePositive m u q)
+      ok (some o,w)
+    else
+      let negative ← math.rationals.is_negative q
+      if negative then
+        let (o,w) ← eval.outcomes.raise ctx heap frame (.ScalePositive m u q)
+        ok (some o,w)
+      else ok (some (.Val v),heap)
+
+theorem rationalCheck_eq {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {frame m u v : Usize}
+    {cell : eval.heap.Cell} (hcell : heap.cells.val[v.val]? = some cell)
+    (hnr : ∀ a b, cell ≠ .Radical a b) (hnp : ∀ a b, cell ≠ .Pair a b) :
+    eval.units.size_out ctx heap frame m u (.Val v) = rationalCheck ctx heap frame m u v := by
+  simp only [eval.units.size_out, given_index_cell heap v _ hcell, bind_ok]
+  cases cell <;> first | rfl | simp at hnr hnp
+
+/-- The size check either forwards its input, returns no result for a nonnumeric
+cell, or raises the precise requirement produced by the semantic check. -/
+theorem size_out_cases {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {frame m u : Usize} {Φ : Frame} {ml ul : Nat}
+    (hm : NatRep m ml) (hu : NatRep u ul) {o : eval.outcome.Outcome} {o' : Outcome}
+    (ho : OutcomeRep ctx.program.exprs.nodes.val heap o o')
+    (Q : eval.heap.Heap → Option eval.outcome.Outcome → Option Outcome → Prop)
+    (pass : Q heap (some o) (some o')) (absent : Q heap none none)
+    (raised : ∀ {req rr}, Lists.RequirementRep ctx.program.exprs.nodes.val heap req rr →
+        HeapSpec.ReqSmall rr → ∃ o w, eval.outcomes.raise ctx heap frame req = ok (o,w) ∧
+          Q w (some o) (some (c.raise Φ rr))) :
+    eval.units.size_out ctx heap frame m u o ⦃ r => Q r.2 r.1 (sizeOut c Φ ml ul o') ⦄ := by
+  cases ho with
+  | @val v x hv =>
+    have limit : ∃ ids o w, eval.copies.one_id v = ok ids ∧
+        eval.outcomes.raise ctx heap frame (.PrecisionEnough .Gt ids) = ok (o,w) ∧
+        Q w (some o) (some (c.raise Φ (.precisionEnough .gt [x]))) := by
+      obtain ⟨vs,call,contents⟩ := spec_imp_exists (s1_one_id v)
+      refine ⟨vs,?_⟩
+      have rep : Lists.RequirementRep ctx.program.exprs.nodes.val heap
+          (.PrecisionEnough .Gt vs) (.precisionEnough .gt [x]) := by
+        refine ⟨rfl,?_⟩
+        rw [ids,contents]
+        exact .cons hv .nil
+      obtain ⟨o,w,r,g⟩ := raised rep (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens])
+      exact ⟨o,w,call,r,g⟩
+    by_cases sym : ∃ r D, x = .radical r D
+    · obtain ⟨r,D,rfl⟩ := sym
+      cases hv with
+      | radical h dim hd hc hk hb =>
+        have slot := given_index_cell heap v _ h
+        obtain ⟨z,read,rep⟩ := ExactHeap.read_stored ⟨hc,hk,hb,hd⟩
+        have decision := Quadratic.scale_decision rep
+        rename_i id span d a
+        by_cases room : Quadratic.compareBudget a (.rational 0)
+        · have comparable : (Radical.single d a).scaleComparable := room
+          by_cases nonpos : a.value ≤ 0
+          · simp [Quadratic.decision,room,nonpos] at decision
+            have req : Lists.RequirementRep ctx.program.exprs.nodes.val heap
+                (.ExactScalePositive m u v) (.exactScalePositive ml ul (.radical (.single d a) D)) :=
+              ⟨hm,hu,.radical h dim hd hc hk hb⟩
+            obtain ⟨o,w,call,g⟩ := raised req (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens])
+            rw [ExactHeap.size_nonpositive slot read decision call]
+            simp only [spec_ok,sizeOut,Value.magnitude,Value.countMagnitude,Option.map_some,
+              scaleFault,comparable,↓reduceIte,Radical.value,nonpos]
+            exact g
+          · simp [Quadratic.decision,room,nonpos] at decision
+            rw [ExactHeap.size_positive slot read decision]
+            simp only [spec_ok,sizeOut,Value.magnitude,Value.countMagnitude,Option.map_some,
+              scaleFault,comparable,↓reduceIte,Radical.value,nonpos]
+            exact pass
+        · have comparable : ¬ (Radical.single d a).scaleComparable := room
+          simp [Quadratic.decision,room] at decision
+          obtain ⟨vs,o,w,copy,call,g⟩ := limit
+          rw [ExactHeap.size_undecided slot read decision copy call]
+          simp only [spec_ok,sizeOut,Value.magnitude,Value.countMagnitude,Option.map_some,
+            scaleFault,comparable,↓reduceIte]
+          exact g
+      | pair h =>
+        obtain ⟨vs,o,w,copy,call,g⟩ := limit
+        rw [ExactHeap.size_pair (given_index_cell heap v _ h) copy call]
+        simp only [spec_ok,sizeOut,Value.magnitude,Value.countMagnitude,Option.map_some,
+          scaleFault,Radical.scaleComparable,↓reduceIte]
+        exact g
+    have ordinary : sizeOut c Φ ml ul (.val x) =
+        (numOf x).map (fun q => if q ≤ 0 then c.raise Φ (.scalePositive ml ul q) else .val x) := by
+      cases x <;> simp [sizeOut,Value.magnitude,Value.countMagnitude,scaleFault,numOf] at sym ⊢
+      all_goals split_ifs <;> rfl
+    rw [ordinary]
+    have cell : ∃ cell, heap.cells.val[v.val]? = some cell ∧
+        (∀ a b, cell ≠ .Radical a b) ∧ (∀ a b, cell ≠ .Pair a b) := by
+      cases hv <;> first | solve | simp at sym
+                         | exact ⟨_, by assumption, by simp, by simp⟩
+    obtain ⟨cell,hcell,hnr,hnp⟩ := cell
+    rw [rationalCheck_eq hcell hnr hnp]
+    unfold rationalCheck
+    step with num_of_spec hv as ⟨r, hr⟩
+    cases hn : numOf x with
+    | none =>
+      rw [hn] at hr
+      subst hr
+      simp only [Option.map_none, spec_ok]
+      exact absent
+    | some q =>
+      rw [hn] at hr
+      obtain ⟨r', rfl, hrv, hrq⟩ := hr
+      obtain ⟨z, hz, hzb⟩ := rationals_is_zero_ok hrv.wf
+      obtain ⟨ng, hng, hngb⟩ := rationals_is_negative_ok hrv.wf
+      simp only [hz, bind_ok]
+      have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
+          (.ScalePositive m u r') (.scalePositive ml ul q) := ⟨hm,hu,hrv,hrq⟩
+      have hraise := raised hreq (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens])
+      by_cases hz' : z = true
+      · simp only [hz', ↓reduceIte]
+        have hq0 : q ≤ 0 := by have := hzb.mp hz'; rw [← hrq]; exact le_of_eq this
+        obtain ⟨o2,heap2,call,g⟩ := hraise
+        simp only [call,bind_ok,uncurry_apply_pair,spec_ok,Option.map_some,hq0,↓reduceIte]
+        exact g
+      · simp only [hz', Bool.false_eq_true, ↓reduceIte, hng, bind_ok]
+        by_cases hng' : ng = true
+        · simp only [hng', ↓reduceIte]
+          have hq0 : q ≤ 0 := by have := hngb.mp hng'; rw [← hrq]; exact le_of_lt this
+          obtain ⟨o2,heap2,call,g⟩ := hraise
+          simp only [call,bind_ok,uncurry_apply_pair,spec_ok,Option.map_some,hq0,↓reduceIte]
+          exact g
+        · simp only [hng', Bool.false_eq_true, ↓reduceIte]
+          simp only [spec_ok]
+          have hq0 : ¬ q ≤ 0 := by
+            intro h
+            rcases lt_or_eq_of_le h with h | h
+            · exact hng' (hngb.mpr (by rw [hrq]; exact h))
+            · exact hz' (hzb.mpr (by rw [hrq]; exact h))
+          simp only [Option.map_some, hq0, ↓reduceIte]
+          exact pass
+  | @violation vv ss hne hss =>
+    simp only [eval.units.size_out, sizeOut, spec_ok]
+    exact pass
 
 /-- The size of a unit from the outcome of its row: at most three cells (the violation). -/
 theorem size_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
@@ -57,59 +171,15 @@ theorem size_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (ho : OutcomeRep ctx.program.exprs.nodes.val heap o o') :
     eval.units.size_out ctx heap frame m u o ⦃ r => Lists.Grew ctx.program.exprs.nodes.val heap r.2 3 ∧
       OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1 (sizeOut c Φ ml ul o') ⦄ := by
-  unfold eval.units.size_out
-  cases ho with
-  | @val v x hv =>
-    simp only
-    step with num_of_spec hv as ⟨r, hr⟩
-    cases hn : numOf x with
-    | none =>
-      rw [hn] at hr
-      subst hr
-      simp only [sizeOut, hn, spec_ok]
-      exact ⟨(Lists.Grew.refl hwf).mono (by omega), trivial⟩
-    | some q =>
-      rw [hn] at hr
-      obtain ⟨r', rfl, hrv, hrq⟩ := hr
-      obtain ⟨z, hz, hzb⟩ := rationals_is_zero_ok hrv.wf
-      obtain ⟨ng, hng, hngb⟩ := rationals_is_negative_ok hrv.wf
-      simp only [hz, bind_ok]
-      have hraise : ∀ (e : Prop), (e ↔ q ≤ 0) → e → eval.outcomes.raise ctx heap frame
-          (eval.heap.Requirement.ScalePositive m u r') ⦃ o2 heap2 => Lists.Grew ctx.program.exprs.nodes.val heap heap2 3 ∧
-            OutcomeRep ctx.program.exprs.nodes.val heap2 o2 (c.raise Φ (.scalePositive ml ul q)) ⦄ := by
-        intro e _ _
-        have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
-            (eval.heap.Requirement.ScalePositive m u r') (.scalePositive ml ul q) := ⟨hm, hu, hrv, hrq⟩
-        have := s1_raise hp hT rfl hwf hW.1 hroom hsm hfr hreq
-          (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens])
-        refine spec_mono this ?_
-        intro ⟨o2, heap2⟩ ⟨h1, h2, h3, h4, h5⟩
-        exact ⟨⟨h1, h2, h3, fun _ => h4⟩, h5⟩
-      by_cases hz' : z = true
-      · simp only [hz', ↓reduceIte]
-        have hq0 : q ≤ 0 := by have := hzb.mp hz'; rw [← hrq]; exact le_of_eq this
-        step with hraise (q ≤ 0) Iff.rfl hq0 as ⟨o2, heap2, hg, hrep⟩
-        simp only [sizeOut, hn, hq0, ↓reduceIte]
-        exact ⟨hg, hrep⟩
-      · simp only [hz', Bool.false_eq_true, ↓reduceIte, hng, bind_ok]
-        by_cases hng' : ng = true
-        · simp only [hng', ↓reduceIte]
-          have hq0 : q ≤ 0 := by have := hngb.mp hng'; rw [← hrq]; exact le_of_lt this
-          step with hraise (q ≤ 0) Iff.rfl hq0 as ⟨o2, heap2, hg, hrep⟩
-          simp only [sizeOut, hn, hq0, ↓reduceIte]
-          exact ⟨hg, hrep⟩
-        · simp only [hng', Bool.false_eq_true, ↓reduceIte]
-          simp only [spec_ok]
-          have hq0 : ¬ q ≤ 0 := by
-            intro h
-            rcases lt_or_eq_of_le h with h | h
-            · exact hng' (hngb.mpr (by rw [hrq]; exact h))
-            · exact hz' (hzb.mpr (by rw [hrq]; exact h))
-          simp only [sizeOut, hn, hq0, ↓reduceIte]
-          exact ⟨(Lists.Grew.refl hwf).mono (by omega), OutcomeRep.val hv⟩
-  | @violation vv ss hne hss =>
-    simp only [sizeOut, spec_ok]
-    exact ⟨(Lists.Grew.refl hwf).mono (by omega), .violation hne hss⟩
+  apply size_out_cases (c := c) (Φ := Φ) hm hu ho
+    (fun w r s => Lists.Grew ctx.program.exprs.nodes.val heap w 3 ∧
+      OptOutcomeRep ctx.program.exprs.nodes.val w r s)
+  · exact ⟨(Lists.Grew.refl hwf).mono (by omega),ho⟩
+  · exact ⟨(Lists.Grew.refl hwf).mono (by omega),trivial⟩
+  · intro req rr rep small
+    obtain ⟨o,w,call,h1,h2,h3,h4,h5⟩ := s1_spec_exists_pair
+      (s1_raise hp hT rfl hwf hW.1 hroom hsm hfr rep small)
+    exact ⟨o,w,call,⟨h1,h2,h3,fun _ => h4⟩,h5⟩
 
 /-- The place of the size of a unit is one of the nodes of the table. -/
 theorem size_of_expr_spec {ctx : eval.context.Ctx}
@@ -142,7 +212,7 @@ theorem value_not_inst {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v
     {x : Value} (hx : ∀ I, x ≠ .inst I) (hv : ValueRep nodes heap v x) :
     ∃ c, heap.cells.val[v]? = some c ∧ ∀ i, c ≠ .Inst i := by
   cases hv with
-  | bool h => exact ⟨_, h, by simp⟩
+  | bool h | radical h | pair h => exact ⟨_, h, by simp⟩
   | num h _ _ _ => exact ⟨_, h, by simp⟩
   | amt h _ _ _ _ => exact ⟨_, h, by simp⟩
   | text h _ _ => exact ⟨_, h, by simp⟩
@@ -181,7 +251,7 @@ theorem size_place_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
         step with hex' as ⟨e, he⟩
         simp only [sizePlaceOf, OptPlaceRep, Instance.sizeFrame]
         exact ⟨hg, hrep, he⟩
-    | bool _ | num _ | amt _ _ | text _ | range _ _ | list _ | keyed _ =>
+    | bool _ | num _ | amt _ _ | radical _ _ | text _ | range _ _ | list _ | keyed _ =>
       obtain ⟨cc, hc, hnot⟩ := value_not_inst (by intro I h; cases h) hv
       rw [given_instance_of_value_other heap v cc hc hnot]
       simp only [bind_ok, spec_ok]

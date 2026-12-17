@@ -383,9 +383,9 @@ theorem topOut_sim {w : World} {c c' : Ctx} {Φ Ψ : Frame} {vs vs' : List Value
   · simp [topOut] at h
   · rename_i l l' n n'
     cases n with
-    | num q =>
+    | num _ | radical _ _ =>
       rw [VRel.eq_of_view hn (by simp [view])]
-      simp only [topOut] at h ⊢
+      simp only [topOut, Value.countMagnitude, Option.bind_some] at h ⊢
       cases hll : l.asList? with
       | none => rw [hll] at h; simp at h
       | some ts =>
@@ -396,10 +396,11 @@ theorem topOut_sim {w : World} {c c' : Ctx} {Φ Ψ : Frame} {vs vs' : List Value
         subst h
         refine ⟨_, rfl, ?_⟩
         split
-        · have hrel := thunksRel_take (w := w) ⟨htl, htr⟩ q.num.toNat
+        · rename_i hcount
+          have hrel := thunksRel_take (w := w) ⟨htl, htr⟩ hcount.choose
           exact .val (.list hrel.1 hrel.2)
         · exact .violation fun hp => absurd hp (raise_not_present (by simp))
-    | _ => simp [topOut] at h
+    | _ => simp [topOut, Value.countMagnitude] at h
   · simp [topOut] at h
 
 /-! ## `lookup` -/

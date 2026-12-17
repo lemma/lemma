@@ -87,7 +87,7 @@ theorem step_ranges_using {ctx h m p s hv} {L : Limits} {es : List Entry}
   | Lookup =>
     simp [nodeParts, ids] at cap
     exact (Nat.mul_le_mul_right _ (Nat.le_succ _)).trans cap
-  | Unit => exact RangeWrites.unitAt admit.dims env raw slot done
+  | Unit => exact RangeWrites.unitAt admit.dims (by simpa [nodeParts, ids] using cap) env raw slot done
   | Prim =>
     exact prim _ _ slot
        (by simpa [nodeParts, ids] using cap)

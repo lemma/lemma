@@ -18,7 +18,7 @@ def MemberWrite (h : eval.heap.Heap) (vs : Slice Usize) (o : eval.outcome.Outcom
     ProbeOrder h lo x (some a) ∧ op_cmp h x hi = ok (some b) ∧ ProbeOrder h x hi (some b) ∧
     DraftCall h (.Bool holds) id hv ∧ o = .Val id
 
-theorem memberWrite {h vs o hv nodes} (wf : WfHeap nodes h) (bytes : HeapBytes hv)
+theorem memberWrite {h vs o hv nodes} (wf : WfHeap nodes h) (small : CellsSmall h) (bytes : HeapBytes hv)
     (call : member_out h vs = ok (some o,hv)) : MemberWrite h vs o hv := by
   refine ⟨call,?_⟩
   dsimp only [member_out] at call
@@ -38,8 +38,8 @@ theorem memberWrite {h vs o hv nodes} (wf : WfHeap nodes h) (bytes : HeapBytes h
   obtain ⟨holds,-,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨⟨id,last⟩,put,call⟩ := (bind_eq_ok ..).mp call
   cases Result.ok_injective call
-  exact ⟨x,v,_,_,a,b,holds,id,left,right,QueryCanon.vec_index_eq_ok get,low,probeOrder wf low,
-    high,probeOrder wf high,draftCall put (storePrefix (heapExtends_refl _) bytes),rfl⟩
+  exact ⟨x,v,_,_,a,b,holds,id,left,right,QueryCanon.vec_index_eq_ok get,low,probeOrder wf (matchReads wf small) low,
+    high,probeOrder wf (matchReads wf small) high,draftCall put (storePrefix (heapExtends_refl _) bytes),rfl⟩
 
 def EndWrites (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
     (p : eval.outcome.Place) (l : Usize) (first : Bool) (hv : eval.heap.Heap) :=
@@ -83,6 +83,11 @@ theorem endWrites {ctx h m p l first s hv nodes} (wf : WfHeap nodes h) (small : 
     cases Result.ok_injective call
     exact ⟨i,t,by simpa [no] using sub,(elementWrites elt).finish wf (Replay.wf_room valid) bytes⟩
 
+def ScaleLimit (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f v : Usize)
+    (o : eval.outcome.Outcome) (hv : eval.heap.Heap) :=
+  ∃ ids, eval.copies.one_id v = ok ids ∧ ids.val = [v] ∧
+    RaisePath ctx h f (.PrecisionEnough .Gt ids) o hv
+
 def SizeWrites (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.Memo)
     (p : eval.outcome.Place) (measure unit : Usize) (hv : eval.heap.Heap) :=
   (∃ e, eval.reads.get m {p with expr := e} = ok none ∧ hv = h) ∨
@@ -90,7 +95,12 @@ def SizeWrites (ctx : eval.context.Ctx) (h : eval.heap.Heap) (m : eval.outcome.M
       eval.units.size_out ctx h p.frame measure unit operand = ok (some o,hv) ∧
       match operand with
       | .Violation _ => hv = h ∧ o = operand
-      | .Val v => ∃ q, SizeRead h v q ∧
+      | .Val v =>
+        (∃ id d, h.cells.val[v.val]? = some (.Pair id d) ∧ ScaleLimit ctx h p.frame v o hv) ∨
+        (∃ id d a, h.cells.val[v.val]? = some (.Radical id d) ∧ QuadraticRead h id a ∧
+          (ScaleLimit ctx h p.frame v o hv ∨ (hv = h ∧ o = operand) ∨
+            RaisePath ctx h p.frame (.ExactScalePositive measure unit v) o hv)) ∨
+        ∃ q, SizeRead h v q ∧
           ((hv = h ∧ o = operand) ∨ RaisePath ctx h p.frame (.ScalePositive measure unit q) o hv)
 
 theorem sizeWrites {ctx h m p measure unit s hv nodes} (wf : WfHeap nodes h)
@@ -114,6 +124,42 @@ theorem sizeWrites {ctx h m p measure unit s hv nodes} (wf : WfHeap nodes h)
   cases operand with
   | Violation => cases Result.ok_injective run; exact ⟨rfl,rfl⟩
   | Val v =>
+    have read := run
+    obtain ⟨cell,index,rest⟩ := (bind_eq_ok ..).mp read
+    have pos := QueryCanon.vec_index_eq_ok index
+    by_cases pair : ∃ id d, cell = .Pair id d
+    · obtain ⟨id,d,rfl⟩ := pair
+      obtain ⟨ids,one,rest⟩ := (bind_eq_ok ..).mp rest
+      obtain ⟨⟨y,h2⟩,raise,rest⟩ := (bind_eq_ok ..).mp rest
+      cases Result.ok_injective rest
+      have shape := spec_at (s1_one_id v) one
+      exact .inl ⟨id,d,pos,ids,one,shape,raisePath wf (limit.trans (by decide)) bytes
+        (Replay.wf_room valid) (by intro ty eq; cases eq) raise⟩
+    right
+    by_cases rad : ∃ id d, cell = .Radical id d
+    · obtain ⟨id,d,rfl⟩ := rad
+      obtain ⟨a,get,rest⟩ := (bind_eq_ok ..).mp rest
+      refine .inl ⟨id,d,a,pos,quadraticRead wf get,?_⟩
+      iterate 3 obtain ⟨x,-,rest⟩ := (bind_eq_ok ..).mp rest
+      obtain ⟨positive,-,rest⟩ := (bind_eq_ok ..).mp rest
+      obtain _ | b := positive
+      · obtain ⟨ids,one,rest⟩ := (bind_eq_ok ..).mp rest
+        obtain ⟨⟨y,h2⟩,raise,rest⟩ := (bind_eq_ok ..).mp rest
+        cases Result.ok_injective rest
+        have shape := spec_at (s1_one_id v) one
+        exact .inl ⟨ids,one,shape,raisePath wf (limit.trans (by decide)) bytes
+          (Replay.wf_room valid) (by intro ty eq; cases eq) raise⟩
+      right
+      cases b
+      · obtain ⟨⟨y,h2⟩,raise,rest⟩ := (bind_eq_ok ..).mp rest
+        cases Result.ok_injective rest
+        exact .inr (raisePath wf (limit.trans (by decide)) bytes (Replay.wf_room valid)
+          (by intro ty eq; cases eq) raise)
+      cases Result.ok_injective rest
+      exact .inl ⟨rfl,rfl⟩
+    right
+    rw [F1.rationalCheck_eq pos (by simpa using rad) (by simpa using pair)] at run
+    unfold F1.rationalCheck at run
     obtain ⟨val,num,run⟩ := (bind_eq_ok ..).mp run
     obtain _ | q := val
     · cases Result.ok_injective run

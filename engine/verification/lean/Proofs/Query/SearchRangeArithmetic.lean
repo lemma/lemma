@@ -1,5 +1,6 @@
 module
 public import Proofs.Query.SearchRangeStep
+public import Proofs.Query.SearchScaleFault
 
 /-! Arithmetic steps write frame roots, measured amounts and requirements. -/
 
@@ -28,8 +29,15 @@ theorem sizes {ctx ns os ps} (work : SizePath ctx h ns os ps hv) : RangeWrites h
       exact intern put.1 trivial
   · exact step.symm ▸ same _
 
-theorem amountThen {q d i}
-    (put : DraftCall h (.Amount q (.Dimension d)) i u) (tail : RangeWrites u hv)
+theorem numberWrites {xs} (path : NumberWrites h xs u) : RangeWrites h u := by
+  induction path with
+  | nil => exact same _
+  | cons _ put _ ih => exact (intern put.1 trivial).trans ih
+
+private theorem dimensionThen {d i}
+    (put : DraftCall h d i u) (fromSpan : ∀ {heap c}, CellDraft heap c d →
+      (∀ n ∈ dimLens c, n * dimBytes ≤ AddressWidth.w32.roomLimit) → DraftRanges d)
+    (tail : RangeWrites u hv)
     (dims : ∀ c, hv.cells.val[i.val]? = some c →
         ∀ n ∈ dimLens c, n * dimBytes ≤ AddressWidth.w32.roomLimit) : RangeWrites h hv := by
   refine ⟨(Replay.intern_ok_len put.1).trans tail.length, ?_⟩
@@ -39,7 +47,14 @@ theorem amountThen {q d i}
   have ext := (tail.run (Replay.lightInv_of_internLight made) spare).2.1
   have fit := dims c (prefix_getElem? ext.1 get)
   apply (RangeWrites.trans (RangeWrites.intern put.1 ?_) tail).run inv spare
-  have actual := (view_eq_ok_iff ..).mp view
+  exact fromSpan ((view_eq_ok_iff ..).mp view) fit
+
+theorem amountThen {q d i}
+    (put : DraftCall h (.Amount q (.Dimension d)) i u) (tail : RangeWrites u hv)
+    (dims : ∀ c, hv.cells.val[i.val]? = some c →
+        ∀ n ∈ dimLens c, n * dimBytes ≤ AddressWidth.w32.roomLimit) : RangeWrites h hv := by
+  refine dimensionThen put ?_ tail dims
+  intro heap c actual fit
   cases c <;> try exact False.elim actual
   rename_i m
   have dim := actual.2
@@ -53,6 +68,13 @@ theorem operandThen {x i} (work : OperandWrite h x i u) (tail : RangeWrites u hv
   obtain ⟨_, write⟩ := work
   cases e : x.sc <;> rw [e] at write
   case Bool | Text => exact (intern write.1 trivial).trans tail
+  case Radical | Pair =>
+    obtain ⟨_, _, _, parts, put⟩ := write
+    refine (numberWrites parts).trans (dimensionThen put ?_ tail dims)
+    intro heap c actual fit
+    cases c <;> try exact False.elim actual
+    simpa only [dimLens, List.mem_singleton, forall_eq, DraftRanges, actual.2.2,
+      spanOf_length actual.2.1] using fit
   case Ratio =>
     obtain ⟨_, _, put⟩ := write
     exact (intern put.1 trivial).trans tail
@@ -109,10 +131,8 @@ theorem foldFault {args x op} (which : op = .Mul ∨ op = .Add) (work : ApplyWor
   · obtain ⟨⟨a, d⟩, _, call, _⟩ := branches
     rcases which with rfl | rfl <;> cases a <;> simp [primitives.unary, primitives.number, primitives.ratio, primitives.function, bind_eq_ok] at call
   split at branches
-  · obtain ⟨⟨a, d⟩, ⟨b, e⟩, _, _, call, _⟩ := branches
-    rcases which with rfl | rfl <;> cases a <;> cases b <;>
-      simp [primitives.binary, primitives.numbers, primitives.number_and_ratio,
-        primitives.ratio_and_number, primitives.ratios, bind_eq_ok, noExact] at call
+  · obtain ⟨a,b,_,_,call,_⟩ := branches
+    exact noArithmeticStep x a b op (which.imp_right Or.inr) call
   contradiction
 
 theorem primitiveOfNum {ctx f vs o} (path : PrimitivePath ctx h f .Mul vs o hv)
@@ -137,7 +157,7 @@ theorem primitiveOfNum {ctx f vs o} (path : PrimitivePath ctx h f .Mul vs o hv)
 theorem primWith {ctx m} {p : eval.outcome.Place} {op es} {s : eval.outcome.Stepped}
     (made : RawOperands h m p.frame es ∧ ValueFinish h m p.frame es
       (fun ps vs => ∃ o, PrimitivePath ctx h p.frame op vs.deref o hv ∧ s = .Done ps o))
-    (call : eval.steps.step_prim ctx h m p op es = ok (s,hv))
+    (call : eval.steps.step_prim ctx h m p op es true = ok (s,hv))
     (done : ∀ rs o, s = .Done rs o → CellsSmall hv ∧ hv.cells.val.length * idBytes ≤ AddressWidth.w32.roomLimit)
     (paid : ∀ ps os (vs : alloc.vec.Vec Usize) heap o, eval.reads.places_of p.frame es = ok ps →
       eval.reads.gather m ps.deref = ok (.Got os) → eval.outcomes.strict h os.deref = ok (.Values vs, heap) →
@@ -162,12 +182,54 @@ theorem primWith {ctx m} {p : eval.outcome.Place} {op es} {s : eval.outcome.Step
       have plen : ps.val.length = es.val.length := by simpa using psPath.2.1
       exact paid ps os vs heap o places get test act (vlen.trans (olen.trans plen))
 
+theorem operandStored {x i} (path : OperandWrite h x i hv)
+    (cap : x.dimension.val.length * dimBytes ≤ AddressWidth.w32.roomLimit) : RangeWrites h hv := by
+  obtain ⟨_,write⟩ := path
+  obtain ⟨sc,d⟩ := x
+  cases sc with
+  | Num =>
+    obtain ⟨_,_,_,_,put⟩ := write
+    split at put
+    · exact intern put.1 trivial
+    exact intern put.1 (by simpa [DraftRanges] using cap)
+  | Radical | Pair =>
+    obtain ⟨_,_,_,parts,put⟩ := write
+    exact (numberWrites parts).trans (intern put.1 (by simpa [DraftRanges] using cap))
+  | Bool | Text => exact intern write.1 trivial
+  | Ratio =>
+    obtain ⟨_,_,put⟩ := write
+    exact intern put.1 trivial
+
+theorem scaleStored {x i} (path : ScaleWrite h x i hv)
+    (cap : x.dimension.val.length * dimBytes ≤ AddressWidth.w32.roomLimit) : RangeWrites h hv := by
+  obtain ⟨_,write⟩ := path
+  cases eq : x.sc <;> rw [eq] at write
+  case Num =>
+    obtain ⟨_,_,put⟩ := write
+    exact intern put.1 (by simpa [DraftRanges] using cap)
+  all_goals exact operandStored write cap
+
+theorem exactAmount {ctx f es d vs n o} (work : ExactAmountPath ctx h f es d vs n o hv)
+    (cap : d.val.length * dimBytes ≤ AddressWidth.w32.roomLimit)
+    (count : es.val.length * idBytes ≤ AddressWidth.w32.roomLimit) : RangeWrites h hv := by
+  obtain ⟨_,_,_,len,result,run,last⟩ := work
+  cases result with
+  | Value =>
+    obtain ⟨v,_,_,same,_,put,_⟩ := last
+    exact scaleStored put (by simpa [same] using cap)
+  | Failed =>
+    obtain ⟨_,_,path,act⟩ := last
+    refine causeRaiseWith path act ?_ (by rwa [len])
+    rintro x _ rfl _ _
+    exact (noScaleStep run).elim
+
 theorem unitWith {ctx m p fs s} (work : UnitRaw ctx h m p fs s hv)
     (call : eval.steps.step_unit ctx h m p fs = ok (s,hv))
     (done : ∀ rs o, s = .Done rs o → CellsSmall hv ∧ hv.cells.val.length * idBytes ≤ AddressWidth.w32.roomLimit)
-    (paid : ∀ (me : Narrow) dim heap nd i, me.val.length = fs.val.length →
+    (count : fs.val.length * idBytes ≤ AddressWidth.w32.roomLimit)
+    (paid : ∀ (me : Narrow) dim, me.val.length = fs.val.length →
       NarrowPath ctx (alloc.vec.Vec.deref me) dim →
-      DraftCall heap (.Amount nd (.Dimension dim.deref)) i hv → RangeWrites heap hv) : RangeWrites h hv := by
+      dim.deref.val.length * dimBytes ≤ AddressWidth.w32.roomLimit) : RangeWrites h hv := by
   obtain ⟨_, _, _, _, _, g, start, factors, places, _, get, _, rest⟩ := work
   simp only [eval.steps.step_unit, start, places, get, bind_ok, Std.uncurry_apply_pair] at call
   cases g with
@@ -189,13 +251,15 @@ theorem unitWith {ctx m p fs s} (work : UnitRaw ctx h m p fs s hv)
       | Values vs =>
         cases s1_strict_values_heap test
         obtain ⟨_, _, _, _, nar, _, _, _, _, _, out⟩ := values vs rfl
-        obtain ⟨_, _, product, _, _, finish⟩ := out
+        have limit := paid _ _ factors.2.2.2.2.1 nar
+        rcases out with ⟨_,exactPath | ⟨_,product,_,_,finish⟩⟩
+        · exact exactAmount exactPath limit (by simpa [factors.2.2.2.1] using count)
         cases product with
         | Fails =>
           exact raise finish (by intro rd eq; cases Result.ok_injective eq; simp [reqDraftIdLens])
         | Done =>
           obtain ⟨_, _, _, put, _⟩ := finish
-          exact paid _ _ _ _ _ factors.2.2.2.2.1 nar put
+          exact intern put.1 limit
 
 end RangeWrites
 end Lemma.Link.QuerySearch

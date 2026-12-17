@@ -1,5 +1,6 @@
 module
 public import Proofs.Primitives.ApplyUnary
+public import Proofs.Primitives.RadicalRound
 
 /-! `primitives::unary`, `binary` and `apply`. -/
 
@@ -63,6 +64,19 @@ theorem unary_prim_spec (op : ir.syntax.Op) (x : primitives.Operand) (hx : x.Val
     have := number_prim_spec op (a := a) (alloc.vec.Vec.deref dim) hsc (by simpa using hsh)
       (by simpa using hbd)
     simpa [primitives.Operand.toValue, primitives.Sc.toIr] using this
+  | Radical x =>
+    have h := Link.Quadratic.unary_radical op (x := x) (dim := dim) hsc hsh hbd
+    have eq : Ir.Op.apply δRust op.toIr [(⟨.Radical x, dim⟩ : primitives.Operand).toValue] =
+        some (Ir.radicalStep op.toIr (.single (Rational.toQ x.radicand) (x.decode _))
+          (dimOf dim.val) 1) := by
+      cases op <;> simp [Ir.Op.apply, ir.syntax.Op.toIr, primitives.Operand.toValue,
+        primitives.Sc.toIr, Ir.make, Ir.view]
+    rw [eq]
+    exact h
+  | Pair x =>
+    cases op <;> simp [Ir.Op.apply, ir.syntax.Op.toIr, primitives.Operand.toValue,
+      primitives.Sc.toIr, Ir.make, Ir.view, Ir.radicalStep, primitives.Applied.Rep,
+      primitives.Cause.Rep]
   | Ratio a =>
     simp only
     have := ratio_prim_spec op hsc

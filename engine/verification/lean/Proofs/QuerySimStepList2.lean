@@ -417,7 +417,7 @@ theorem parseRows_sim {w : World} (P : Program) :
         simp only [hlt, ↓reduceIte, hrest', Option.map_some]
         exact ⟨_, rfl, .cons ⟨hIj, List.forall₂_take n hxs⟩ hf⟩
     | bool _ => simp [Program.parseRows] at h
-    | num _ => simp [Program.parseRows] at h
+    | num _ | radical _ _ => simp [Program.parseRows] at h
     | amt _ _ => simp [Program.parseRows] at h
     | text _ => simp [Program.parseRows] at h
     | range _ _ => simp [Program.parseRows] at h

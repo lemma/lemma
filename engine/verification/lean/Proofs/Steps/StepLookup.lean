@@ -32,7 +32,7 @@ theorem step_eq_lookup {t : Usize} {ks : alloc.vec.Vec Usize}
     (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Lookup t ks)) :
     eval.steps.step ctx heap memo place cursor =
       eval.steps_lists.step_lookup ctx heap memo place t (alloc.vec.Vec.deref ks) := by
-  unfold eval.steps.step
+  unfold eval.steps.step eval.steps.step_with_reads
   rw [vec_index_ok _ _ _ hn]
   simp only [Std.bind_ok]
   unfold eval.steps_lists.step_list_operator
@@ -43,7 +43,7 @@ theorem step_eq_unique {l : Usize}
     (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Unique l)) :
     eval.steps.step ctx heap memo place cursor =
       eval.steps_lists.step_keyed ctx heap memo place l false cursor := by
-  unfold eval.steps.step
+  unfold eval.steps.step eval.steps.step_with_reads
   rw [vec_index_ok _ _ _ hn]
   simp only [Std.bind_ok]
   unfold eval.steps_lists.step_list_operator
@@ -54,7 +54,7 @@ theorem step_eq_index {l : Usize}
     (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Index l)) :
     eval.steps.step ctx heap memo place cursor =
       eval.steps_lists.step_keyed ctx heap memo place l true cursor := by
-  unfold eval.steps.step
+  unfold eval.steps.step eval.steps.step_with_reads
   rw [vec_index_ok _ _ _ hn]
   simp only [Std.bind_ok]
   unfold eval.steps_lists.step_list_operator

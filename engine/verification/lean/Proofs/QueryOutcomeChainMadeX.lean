@@ -85,6 +85,7 @@ theorem toRV (hi : ∀ i, C.inst i → C'.inst i)
   | .bool b => .bool b
   | .num q => .num q
   | .amt q m => .amt q m
+  | .radical x d => .radical x d
   | .text s => .text s
   | .range ha hb' => .range (toRV hi hb ha) (toRV hi hb hb')
   | .list ht => .list fun t h' => toRT hi hb (ht t h')

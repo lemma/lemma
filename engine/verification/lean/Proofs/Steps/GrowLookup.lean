@@ -57,44 +57,10 @@ theorem kd_lookup_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     have hv0 : ValueRep ctx.program.exprs.nodes.val heap i0.val x := by
       obtain ⟨_, h⟩ := kd_forall₂_getElem hvs (j := 0) (by simp [hl1])
       simpa [hi0] using h
-    have hbd : i0.val < heap.cells.val.length := by
-      cases hv0 with
-      | bool h | num h _ _ | amt h _ _ _ | text h _ _ | range h _ _ | list h _ _ | inst h _
-        | keyed h _ _ _ =>
-        exact (List.getElem?_eq_some_iff.mp h).1
+    have hbd : i0.val < heap.cells.val.length := value_lt hv0
     step as ⟨c0, hc0⟩
     cases hv0 with
-    | bool h =>
-      rw [(List.getElem?_eq_some_iff.mp h).2] at hc0
-      subst hc0
-      simp only [spec_ok, lookupOut]
-      exact fun S _ => grow_refl _ _ _
-    | num h _ _ =>
-      rw [(List.getElem?_eq_some_iff.mp h).2] at hc0
-      subst hc0
-      simp only [spec_ok, lookupOut]
-      exact fun S _ => grow_refl _ _ _
-    | amt h _ _ _ =>
-      rw [(List.getElem?_eq_some_iff.mp h).2] at hc0
-      subst hc0
-      simp only [spec_ok, lookupOut]
-      exact fun S _ => grow_refl _ _ _
-    | text h _ _ =>
-      rw [(List.getElem?_eq_some_iff.mp h).2] at hc0
-      subst hc0
-      simp only [spec_ok, lookupOut]
-      exact fun S _ => grow_refl _ _ _
-    | range h _ _ =>
-      rw [(List.getElem?_eq_some_iff.mp h).2] at hc0
-      subst hc0
-      simp only [spec_ok, lookupOut]
-      exact fun S _ => grow_refl _ _ _
-    | list h _ _ =>
-      rw [(List.getElem?_eq_some_iff.mp h).2] at hc0
-      subst hc0
-      simp only [spec_ok, lookupOut]
-      exact fun S _ => grow_refl _ _ _
-    | inst h _ =>
+    | bool h | num h | amt h | radical h | pair h | text h | range h | list h | inst h =>
       rw [(List.getElem?_eq_some_iff.mp h).2] at hc0
       subst hc0
       simp only [spec_ok, lookupOut]
@@ -205,7 +171,7 @@ theorem kd_lookup_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
             refine (spec_ok _).mpr ?_
             intro S hS
             exact grow_of_interned hint (o := .val (.inst I)) hv1
-              (hS _ (by simp [optObjs, outObjs]))
+              (hS _ (by simp [optObjs, outObjs, operandObjs]))
 
 /-- The rule of `lookup` is a phase rule (`F1Phase`): the places of its table and keys, `gather`,
 `strict` and `lookup_out`. -/

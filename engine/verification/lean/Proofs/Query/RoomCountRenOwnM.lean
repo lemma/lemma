@@ -42,6 +42,7 @@ theorem legitV (hK : ∀ p, K p → Segment.position 0 ∈ p) {v : Value}
   | .bool b => HoldV.bool b
   | .num q => HoldV.num q
   | .amt q m => HoldV.amt q m
+  | .radical x d => HoldV.radical x d
   | .text s => HoldV.text s
   | .range ha hb => HoldV.range (legitV hK ha ((oV_range K _ _).mp ho).1)
       (legitV hK hb ((oV_range K _ _).mp ho).2)

@@ -208,7 +208,7 @@ theorem s1_choose_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (branches : Slice ir.program.Branch) {bl : List (Expr × Expr)}
     (hbr : BranchesRep nodes branches.val bl) (hlenb : branches.val.length < Usize.max)
     (hns : CFl (Memo.ofEntries es) Φ d [] bl.reverse ≠ .stuck) :
-    eval.steps.step_choose heap memo place default branches ⦃ r =>
+    eval.steps.step_choose heap memo place default branches true ⦃ r =>
       CRel nodes heap r (CFl (Memo.ofEntries es) Φ d [] bl.reverse) ⦄ := by
   have hblen := s1_branches_length hbr
   unfold eval.steps.step_choose eval.steps.step_choose_loop
@@ -222,6 +222,7 @@ theorem s1_choose_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   · rintro ⟨reads, i⟩ ⟨hi, hl, rs, hr1, hJ⟩
     simp only at hi hl hJ ⊢
     unfold eval.steps.step_choose_loop.body
+    simp only [ite_true]
     have hplen : branches.val.length < Usize.max := hlenb
     by_cases hi0 : i > 0#usize
     · simp only [hi0, ↓reduceIte]
@@ -371,7 +372,7 @@ theorem s1_choose_stuck {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (branches : Slice ir.program.Branch) {bl : List (Expr × Expr)}
     (hbr : BranchesRep nodes branches.val bl)
     (hst : CFl (Memo.ofEntries es) Φ d [] bl.reverse = .stuck) :
-    ∀ r, eval.steps.step_choose heap memo place default branches = ok r → False := by
+    ∀ r, eval.steps.step_choose heap memo place default branches true = ok r → False := by
   have hblen := s1_branches_length hbr
   unfold eval.steps.step_choose eval.steps.step_choose_loop
   intro r hr
@@ -382,6 +383,7 @@ theorem s1_choose_stuck {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   · rintro ⟨reads, i⟩ ⟨hi, rs, hJ⟩ y hy
     simp only at hi hJ ⊢
     unfold eval.steps.step_choose_loop.body at hy
+    simp only [ite_true] at hy
     rw [hst] at hJ
     by_cases hi0 : i > 0#usize
     · simp only [hi0, ↓reduceIte] at hy
@@ -498,7 +500,7 @@ theorem s1_choose_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
     (hbr : BranchesRep ctx.program.exprs.nodes.val bs.val bl) (hlenb : bs.val.length < Usize.max)
     {π : Place}
     (hnode : eval.steps.step ctx heap memo place 0#usize = (do
-      let s ← eval.steps.step_choose heap memo place default (alloc.vec.Vec.deref bs)
+      let s ← eval.steps.step_choose heap memo place default (alloc.vec.Vec.deref bs) true
       ok (s, heap)))
     (hrule : ∀ M rs o, Chooses M Φ bl.reverse d rs o → Step c M π rs o)
     (hinv : ∀ M rs' o', Step c M π rs' o' → Chooses M Φ bl.reverse d rs' o') :
@@ -601,7 +603,7 @@ theorem StepRefines.choose_proof : StepRefines.choose :=
         (fun M rs o h => Step.choose h) (fun M rs' o' hs' => by
           cases hs' with
           | choose h => exact h)
-      unfold eval.steps.step
+      unfold eval.steps.step eval.steps.step_with_reads
       rw [s1_node_index ctx place _ hn]
       simp only [bind_ok]
   | _ => exact absurd hfam (by simp [Fam.choose])

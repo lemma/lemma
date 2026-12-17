@@ -1,4 +1,5 @@
 module
+public import Proofs.SizeOut
 public import Specification.Ir.Theorems
 public import Proofs.Determinism
 
@@ -60,7 +61,7 @@ theorem step_reads_of_entry (hA : IsAnswer c es) {π : Place} (he : HasEntry es 
 
 /-- The value of the place of the size of a unit is a number. -/
 theorem sizeOf_value (hA : IsAnswer c es) {Φ : Frame} {m u : Nat} {v : Value}
-    (h : Memo.ofEntries es ⟨Φ, .sizeOf m u⟩ = some (.val v)) : ∃ q, numOf v = some q := by
+    (h : Memo.ofEntries es ⟨Φ, .sizeOf m u⟩ = some (.val v)) : ∃ q, v.magnitude = some q := by
   unfold Memo.ofEntries at h
   obtain ⟨e, he, ho⟩ := Option.map_eq_some_iff.mp h
   have hp : e.place = ⟨Φ, .sizeOf m u⟩ := by simpa using List.find?_some he
@@ -70,18 +71,8 @@ theorem sizeOf_value (hA : IsAnswer c es) {Φ : Frame} {m u : Nat} {v : Value}
   generalize e.reads = rs at hs
   cases hs with
   | sizeOf _ _ _ _ hso =>
-    unfold sizeOut at hso
-    split at hso
-    · simp at hso
-    · rename_i w _
-      cases hn : numOf w with
-      | none => rw [hn] at hso; simp at hso
-      | some q =>
-        rw [hn] at hso
-        simp only at hso
-        split at hso
-        · simp [Ctx.raise] at hso
-        · cases hso; exact ⟨q, hn⟩
+    obtain ⟨q,hq,-⟩ := sizeOut_val hso
+    exact ⟨q,hq⟩
 
 /-- The size of a unit of a table of a definition whose tables and units have distinct names. -/
 theorem Definition.size_of_mem {P : Program} {D : Definition} (hsh : P.ShapeOk D) {t : Table}

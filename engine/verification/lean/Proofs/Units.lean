@@ -1,6 +1,6 @@
 module
 
-public import Specification.Ir.Soundness
+public import Proofs.Math.UnitAmounts
 public import Proofs.ListKeys
 public import Proofs.ProvenanceTheorem
 public import Proofs.Determinism
@@ -79,24 +79,6 @@ theorem stepsOfOneMeasure (δ : Precision) : StepsOfOneMeasure δ := by
   intro op a s m m' hop h
   cases m <;> cases m' <;> rcases hop with rfl | rfl | rfl <;> simp_all [Op.apply, view]
 
-theorem unitOut_val {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
-    {dim : Dimension} {vs : List Value} {v : Value}
-    (h : unitOut c Φ names exps dim vs = some (.val v)) :
-    ∃ qs, vs.mapM numOf = some qs ∧ qs.length = names.length ∧ (∀ q ∈ qs, 0 < q) ∧
-      ∃ p, unitProduct 1 (qs.zip exps) = .ok p ∧ v = .amt p (.dimension dim) := by
-  unfold unitOut at h
-  obtain ⟨qs, hq, h⟩ := Option.bind_eq_some_iff.mp h
-  by_cases hc : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
-  · rw [ite_eq_left_of_eq_true _ _ (eq_true hc)] at h
-    refine ⟨qs, hq, hc.1, hc.2, ?_⟩
-    cases hp : unitProduct 1 (qs.zip exps) with
-    | ok p =>
-      rw [hp] at h
-      simp only [Option.some.injEq, Outcome.val.injEq] at h
-      exact ⟨p, rfl, h.symm⟩
-    | error e => simp [hp, Ctx.raise] at h
-  · simp [hc] at h
-
 /-- Two places that hold `x` and `y` are read as `[x, y]`. -/
 theorem gets_pair {M : Memo} {π π' : Place} {x y : Outcome} {os : List Outcome}
     (hx : M π = some x) (hy : M π' = some y) (h : Gets M [π, π'] os) : os = [x, y] := by
@@ -113,60 +95,128 @@ theorem strict_two_vals (x y : Value) (f : List Value → Option Outcome) :
     strict [.val x, .val y] f = f [x, y] := by
   simp [strict, Outcome.IsVal, Outcome.value?]
 
+private theorem scaled_divide (c : Ctx) (Φ : Frame) {n d : ℚ} (hn : Fits n)
+    (y : Quadratic d) (hw : y.within) (hk : y.coefficient ≠ 0) (hd : d ≠ 0)
+    (hy : y.value ≠ 0) (dim : Dimension) :
+    primOut c Φ .div [make ((Quadratic.rational n).mul y).simplify dim,
+      .radical (.single d y) dim] = some (.val (.num n)) := by
+  obtain ⟨hc,he⟩ := Quadratic.cancel_nonzero_scale n hn y hk hy
+  have fit : ((Quadratic.rational n).mul y).divisionFits y := .inl hc
+  have hz : Fits 0 := by
+    have := FUnit.fits_one.2
+    simpa [Fits] using this
+  have valid : (Quadratic.rational (d := d) n).within := ⟨hw.1,hw.2.1,hn,hz⟩
+  have combined : Quadratic.combine .div ((Quadratic.rational n).mul y) y =
+      some (.single d (.rational n)) := by
+    simp [Quadratic.combine,fit,he]
+  have result : reducedResult 0 (some (.single d (.rational n))) =
+      .ok (.num n) := by
+    simp only [reducedResult,Radical.within,valid,ite_true]
+    simp [Radical.simplify,Quadratic.simplify,
+      Quadratic.rational,make]
+  by_cases zero : n = 0
+  · subst n
+    have eq : (Quadratic.rational 0).mul y = .rational 0 := by
+      simp [Quadratic.rational,Quadratic.mul]
+    rw [eq] at combined ⊢
+    have vv := mapM_view_two (view_make_num 0 dim)
+      (show view (.radical (.single d y) dim) = some (.radical (.single d y),dim) from rfl)
+    rw [show (Quadratic.rational (d := d) 0).simplify = .num 0 by
+      simp [Quadratic.simplify,Quadratic.rational]]
+    simp [primOut,Op.apply,vv,algebraic,resultDim,reduction,combined,result]
+  · have eq : ((Quadratic.rational n).mul y).simplify =
+        .radical (.single d ((Quadratic.rational n).mul y)) := by
+      simp [Quadratic.simplify,Quadratic.rational,Quadratic.mul,hk,hd,zero]
+    rw [eq]
+    have basis : y.inBasis d = some y := by simp [Quadratic.inBasis]
+    simp [primOut,Op.apply,make,view,algebraic,resultDim,reduction,Quadratic.arithmetic,
+      basis,combined,result]
+
+private theorem scaled_mul (c : Ctx) (Φ : Frame) {n d : ℚ} (y : Quadratic d)
+    (dim : Dimension) {a : Value}
+    (h : primOut c Φ .mul [.num n, .radical (.single d y) dim] = some (.val a)) :
+    a = make ((Quadratic.rational n).mul y).simplify dim := by
+  have vv := mapM_view_two
+    (show view (.num n) = some (.num n,0) from rfl)
+    (show view (.radical (.single d y) dim) = some (.radical (.single d y),dim) from rfl)
+  by_cases fits : (Quadratic.rational n).productFits y
+  · by_cases valid : (Radical.single d ((Quadratic.rational n).mul y)).within
+    · simpa [primOut,Op.apply,vv,algebraic,resultDim,reduction,Quadratic.combine,fits,
+        reducedResult,valid,Radical.simplify] using h.symm
+    · simp [primOut,Op.apply,vv,algebraic,reduction,Quadratic.combine,fits,
+        reducedResult,valid,Ctx.raise] at h
+  · simp [primOut,Op.apply,vv,algebraic,reduction,Quadratic.combine,fits,
+      reducedResult,Ctx.raise] at h
+
+private theorem unit_shape {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {es : List Int}
+    {dim : Dimension} {vs : List Value} {v : Value} (hl : names.length = es.length)
+    (h : unitOut c Φ names es dim vs = some (.val v)) :
+    (∃ p, 0 < p ∧ v = .amt p (.dimension dim)) ∨
+    (∃ (d : ℚ) (y : Quadratic d) (D : Dimension), y.within ∧ y.coefficient ≠ 0 ∧ d ≠ 0 ∧ y.value ≠ 0 ∧
+      v = .radical (.single d y) D) ∨ (∃ (d e : ℚ) (y : Biquadratic d e) (D : Dimension), v = .radical (.pair d e y) D) := by
+  obtain ⟨qs,_,_,pos,mag⟩ := unitOut_real hl h
+  have hp : 0 < ((qs.zip es).map fun p => p.1 ^ p.2).prod := by
+    apply List.prod_pos
+    intro x hx
+    obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hx
+    exact zpow_pos (pos _ (List.of_mem_zip hp).1) _
+  cases eq : vs.mapM numOf with
+  | some rs =>
+    obtain ⟨_,p,_,rfl⟩ := unitProducts c Φ names es dim vs rs v eq h
+    change some (p : ℝ) = _ at mag
+    rw [← Option.some.inj mag] at hp
+    exact .inl ⟨p,by exact_mod_cast hp,rfl⟩
+  | none =>
+    simp only [unitOut,eq,hl,ite_true] at h
+    rcases symbolicAmount_cases h with ⟨_,_,bad⟩ | ⟨w,ew,hw⟩
+    · contradiction
+    cases Outcome.val.inj ew
+    cases v with
+    | amt p m =>
+      change some (p : ℝ) = _ at mag
+      rw [← Option.some.inj mag] at hp
+      exact .inl ⟨p,by exact_mod_cast hp,by rw [hw.1]⟩
+    | radical x D =>
+      cases x with
+      | pair => exact .inr (.inr ⟨_,_,_,_,rfl⟩)
+      | single d y =>
+        obtain ⟨valid,nonzero⟩ := symbolicAmount_single h
+        change some y.value = _ at mag
+        rw [← Option.some.inj mag] at hp
+        exact .inr (.inl ⟨_,_,_,valid,fun e => nonzero (.inl e),fun e => nonzero (.inr e),hp.ne',rfl⟩)
+    | _ => exact False.elim hw
+
 theorem amountOverUnit : AmountOverUnit := by
   intro c M Φ n fs u a o ru rm rd hn hnM huM hu haM hmul hdiv
-  -- the unit is an amount of a size greater than zero
-  obtain ⟨p, dim, hpos, rfl⟩ : ∃ p dim, 0 < p ∧ u = .amt p (.dimension dim) := by
-    cases hu with
-    | unit h hs ho =>
-      rcases strict_cases ho with ⟨S, h', hS⟩ | ⟨vs, hm, hf⟩
-      · cases hS
-      · obtain ⟨qs, -, -, hq, p, hp, hv⟩ := unitOut_val hf
-        exact ⟨p, _, unitProduct_pos _ 1 p one_pos (fun x hx => hq x.1 (List.of_mem_zip hx).1) hp, hv⟩
-  have hp0 : p ≠ 0 := hpos.ne'
-  have hvu : view (.amt p (.dimension dim)) = some (.num p, dim) := rfl
-  -- the product is `n * p` of the dimension of the unit
-  have ha : a = make (.num (n * p)) dim := by
-    cases hmul with
-    | prim h ho =>
-      rw [gets_pair hnM huM h, strict_two_vals] at ho
-      have hv := mapM_view_two (view_num n) hvu
-      by_cases hf : Fits (n * p)
-      · simp only [primOut, Op.apply, hv, exact, hf, ite_true, zero_add, Option.map_some,
-          Option.some.injEq, Outcome.val.injEq] at ho
-        exact ho.symm
-      · simp [primOut, Op.apply, hv, exact, hf, Ctx.raise] at ho
-  subst ha
-  -- divided by the unit, it is `n`
-  cases hdiv with
-  | prim h ho =>
-    rw [gets_pair haM huM h, strict_two_vals] at ho
-    have hv := mapM_view_two (view_make_num (n * p) dim) hvu
-    simp only [primOut, Op.apply, hv, divided, hp0, ite_false, exact, sub_self, mul_div_assoc,
-      div_self hp0, mul_one, hn, ite_true, Option.map_some, Option.some.injEq] at ho
-    rw [← ho]
-    simp [make]
-
-theorem unitProducts : UnitProducts := by
-  intro c Φ names exps dim vs qs v hq h
-  obtain ⟨qs', hq', _, hpos, hp⟩ := unitOut_val h
-  rw [hq] at hq'
-  cases hq'
-  exact ⟨hpos, hp⟩
-
-theorem suppliedProducts : SuppliedProducts := by
-  intro c Φ names n exps dim vs qs v hq h
-  simp only [suppliedOut, hq, Option.bind_some] at h
-  by_cases hc : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
-  · rw [ite_eq_left_of_eq_true _ _ (eq_true hc)] at h
-    refine ⟨hc.2, ?_⟩
-    cases hp : suppliedProduct n (qs.zip exps) with
-    | ok p =>
-      rw [hp] at h
-      simp only [Option.some.injEq, Outcome.val.injEq] at h
-      exact ⟨p, rfl, h.symm⟩
-    | error e => simp [hp, Ctx.raise] at h
-  · simp [hc] at h
+  cases hmul with
+  | prim h mul =>
+    rw [gets_pair hnM huM h, strict_two_vals] at mul
+    cases hdiv with
+    | prim h div =>
+      rw [gets_pair haM huM h, strict_two_vals] at div
+      cases hu with
+      | unit h hs ho =>
+        rcases strict_cases ho with ⟨S, h', hS⟩ | ⟨vs, hm, hf⟩
+        · cases hS
+        rcases unit_shape (by simp) hf with
+          ⟨p,hpos,rfl⟩ | ⟨d,y,dim,hw,hk,hd,hy,rfl⟩ | ⟨d,e,y,dim,rfl⟩
+        · have hp0 := hpos.ne'
+          generalize hd : c.prog.factorsDim _ = dim at mul div
+          have hvu : view (.amt p (.dimension dim)) = some (.num p, dim) := rfl
+          have hv := mapM_view_two (view_num n) hvu
+          by_cases fits : Fits (n * p)
+          · simp only [primOut, Op.apply, hv, exact, fits, ite_true, zero_add, Option.map_some,
+              Option.some.injEq, Outcome.val.injEq] at mul
+            subst a
+            have hv' := mapM_view_two (view_make_num (n * p) dim) hvu
+            simp only [primOut, Op.apply, hv', divided, hp0, ite_false, exact, sub_self, mul_div_assoc,
+              div_self hp0, mul_one, hn, ite_true, Option.map_some, Option.some.injEq] at div
+            rw [← div]
+            simp [make]
+          · simp [primOut, Op.apply, hv, exact, fits, Ctx.raise] at mul
+        · rw [scaled_mul c Φ y dim mul,scaled_divide c Φ hn y hw hk hd hy dim] at div
+          exact (Option.some.inj div).symm
+        · simp [primOut,Op.apply,view,algebraic,reduction,reducedResult,Ctx.raise] at mul
 
 theorem tablesLinked (P : Program) (A : Annotations) : TablesLinked P A :=
   fun hw m hm => (hw.2.1 m).2 hm
@@ -192,13 +242,13 @@ theorem mapM_value_append {os os' : List Outcome} {vs : List Value}
 give. -/
 theorem unit_sizes_aux (M : Memo) (Φ : Frame) :
     ∀ (fs : List (Expr × Nat × Nat × Int)) (os osS : List Outcome) (vo vS : List Value)
-      (qs : List ℚ),
+      (qs : List ℝ),
     Gets M (fs.map fun f => (⟨Φ, f.1⟩ : Place)) os →
     Gets M (sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) osS →
-    os = vo.map Outcome.val → osS = vS.map Outcome.val → vS.mapM numOf = some qs →
+    os = vo.map Outcome.val → osS = vS.map Outcome.val → vS.mapM Value.magnitude = some qs →
     qs.length = fs.length →
     ∀ p ∈ fs.zip qs, ∃ (j : Instance) (w : Value), M ⟨Φ, p.1.1⟩ = some (.val (.inst j)) ∧
-      M ⟨j.sizeFrame, .sizeOf p.1.2.1 p.1.2.2.1⟩ = some (.val w) ∧ numOf w = some p.2 := by
+      M ⟨j.sizeFrame, .sizeOf p.1.2.1 p.1.2.2.1⟩ = some (.val w) ∧ w.magnitude = some p.2 := by
   intro fs
   induction fs with
   | nil => intro _ _ _ _ _ _ _ _ _ _ _ p hp; simp at hp
@@ -257,24 +307,12 @@ theorem sizeOf_val {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {j : Instanc
   rw [hpl, hout] at hst
   cases hst with
   | @sizeOf _ _ _ D' e' oe _ hΦ hD he hm ho =>
-    refine ⟨D', e', hD, he, ?_⟩
-    cases oe with
-    | violation S hS => simp [sizeOut] at ho
-    | val v =>
-      simp only [sizeOut] at ho
-      cases hn : numOf v with
-      | none => simp [hn] at ho
-      | some q =>
-        simp only [hn] at ho
-        by_cases hq : q ≤ 0
-        · simp [hq, Ctx.raise] at ho
-        · simp only [hq, ite_false, Option.some.injEq, Outcome.val.injEq] at ho
-          subst ho
-          exact Memo.ofEntries_prefix hm
+    obtain ⟨_, _, _, rfl⟩ := sizeOut_val ho
+    exact ⟨D', e', hD, he, Memo.ofEntries_prefix hm⟩
 
 /-- `UnitSizes` holds of every answer. -/
 theorem unitSizes (c : Ctx) (es : List Entry) (hA : IsAnswer c es) : UnitSizes c es := by
-  intro e he Φ fs q m hpl hout
+  intro e he Φ fs result hpl hout
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
   have hst := hA.2 i e hi
   generalize e.reads = rd at hst
@@ -291,15 +329,13 @@ theorem unitSizes (c : Ctx) (es : List Entry) (hA : IsAnswer c es) : UnitSizes c
         simp only [List.length_map] at h2
         omega
       rw [List.drop_left' hlen] at hf
-      obtain ⟨qs, hq, hql, hpos, p, hp, hv⟩ := unitOut_val hf
-      simp only [Value.amt.injEq] at hv
-      obtain ⟨rfl, -⟩ := hv
+      obtain ⟨qs, hq, hql, hpos, hv⟩ := unitOut_real (by simp) hf
       have hos := ListKeysProof.mapM_value_eq hvo
       have hosS := ListKeysProof.mapM_value_eq hvS
-      simp only [List.length_map] at hql
-      refine ⟨qs, hql, hpos, ?_, hp⟩
+      have hl : qs.length = fs.length := by simpa using hql
+      refine ⟨qs, hl, hpos, ?_, hv⟩
       intro pr hpr
-      obtain ⟨j, w, h1, h2, h3⟩ := unit_sizes_aux _ Φ fs os osS vo vS qs hg hs hos hosS hq hql pr hpr
+      obtain ⟨j, w, h1, h2, h3⟩ := unit_sizes_aux _ Φ fs os osS vo vS _ hg hs hos hosS hq hl pr hpr
       obtain ⟨D, sz, hD, hsz, hm⟩ := sizeOf_val hA (Memo.ofEntries_prefix h2)
       exact ⟨j, D, sz, w, Memo.ofEntries_prefix h1, hD, hsz, hm, h3⟩
 

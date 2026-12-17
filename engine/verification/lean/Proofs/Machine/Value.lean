@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.Has
 public import Proofs.Machine.IdStacks
 
 /-! `value_of_place`, the value that a place of the memo has. -/

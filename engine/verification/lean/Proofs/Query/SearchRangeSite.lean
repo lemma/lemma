@@ -92,7 +92,8 @@ theorem search_inputs_of_plan {rust : eval.context.Ctx} {p Lim}
     | apply get hd hn ha => exact ⟨_,get,nodes ▸ wfe,_,_,_,frame,hn,ha⟩
     | givenNone get label | givenSome get label _ =>
       refine ⟨_,get,fun room => ⟨_,_,_,_,_,env room,?_,frame,label⟩⟩
-      refine pendingOk_witnesses ?_ wit dom records
+      refine (fun ne => ⟨pendingOk_witnesses ne wit dom records,
+        witness_size_memo hyp ne wit dom records sites⟩) ?_
       intro eq
       rcases cond eq with ⟨_, h | h⟩ | ⟨_, _, _, h⟩ <;> cases h
     | filter | sort | sum | product =>

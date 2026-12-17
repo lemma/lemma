@@ -11,7 +11,7 @@ use crate::eval::heap::{Cell, Heap};
 use crate::eval::outcome::{same_place, Entry, Explained, Memo, Outcome, Place, Stepped};
 use crate::eval::reads::copy_places;
 use crate::eval::stacks::{IdStack, Pending, PlaceStack};
-use crate::eval::steps::step;
+use crate::eval::steps::{step, step_with_reads};
 use crate::eval::table::KeyTable;
 use crate::plan::occurrences::body_op;
 
@@ -61,7 +61,7 @@ fn run_on_stack(
         let p = top.place;
         // Roots and dependencies are checked before push. A suspended parent
         // stays unfinished until its step returns Done, when Memo::push checks it.
-        match step(ctx, heap, memo, p, top.cursor) {
+        match step_with_reads(ctx, heap, memo, p, top.cursor, keep) {
             Stepped::Done(reads, outcome) => {
                 memo.push(Entry { place: p, outcome });
                 if keep {

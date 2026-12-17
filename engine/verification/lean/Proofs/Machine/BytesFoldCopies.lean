@@ -12,10 +12,21 @@ open Lemma.eval.steps_lists Lemma.eval.steps Lemma.eval.lists
 
 namespace Lemma.Machine.GlobalBytes
 
+def QuadraticCopy (x : math.quadratic.Quadratic) :=
+  math.quadratic.Quadratic.Insts.CoreCloneClone.clone x = ok x ∧
+  ClonePath x.constant ∧ ClonePath x.coefficient ∧ ClonePath x.radicand
+
+theorem quadraticCopy {x : math.quadratic.Quadratic} (valid : x.Valid) : QuadraticCopy x :=
+  ⟨Quadratic.copy_ok x, clonePath (rationalRoom valid.1),
+    clonePath (rationalRoom valid.2.1), clonePath (rationalRoom valid.2.2.1)⟩
+
 def CopyWork (x : primitives.Operand) :=
   copy_operand x = ok x ∧ FreshCopy x.dimension dimBytes ∧
   match x.sc with
   | .Num q | .Ratio q => math.rationals.Rational.Insts.CoreCloneClone.clone q = ok q ∧ RationalRoom q ∧ ClonePath q
+  | .Radical a => QuadraticCopy a
+  | .Pair a => math.biquadratic.Biquadratic.Insts.CoreCloneClone.clone a = ok a ∧
+      QuadraticCopy a.constant ∧ QuadraticCopy a.coefficient ∧ ClonePath a.radicand
   | .Text t => FreshCopy t wordBytes
   | .Bool _ => True
 
@@ -37,6 +48,12 @@ theorem copyWork {x : primitives.Operand} (valid : x.Ok) (keys : ∀ p ∈ x.dim
   cases sc with
   | Bool => trivial
   | Num q | Ratio q => exact ⟨rational_clone_eq _,rationalRoom good,clonePath (rationalRoom good)⟩
+  | Radical a => exact quadraticCopy good
+  | Pair a =>
+    change a.Valid at good
+    refine ⟨?_, quadraticCopy good.1, quadraticCopy good.2.1,
+      clonePath (rationalRoom good.2.2.2.1)⟩
+    simp [math.biquadratic.Biquadratic.Insts.CoreCloneClone.clone, Quadratic.copy_ok, rational_clone_eq]
   | Text t =>
     obtain ⟨w,make,read⟩ := (bind_eq_ok ..).mp read
     cases Result.ok_injective read
@@ -83,7 +100,7 @@ theorem foldCopies {ctx h f op acc vs o hv nodes} (wf : WfHeap nodes h) (small :
       obtain ⟨v,read,call⟩ := (bind_eq_ok ..).mp call
       obtain ⟨pair,make,call⟩ := (bind_eq_ok ..).mp call
       have applied := call
-      simp only [Lemma.Link.applied_to_eq] at call
+      simp only [Lemma.Link.applied_to_eq _ _ _ (Lemma.Link.pair_slots_of_call applied)] at call
       obtain ⟨out,build,run⟩ := (bind_eq_ok ..).mp call
       obtain _ | operands := out
       · cases Result.ok_injective run; exact (defined rfl).elim

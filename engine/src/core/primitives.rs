@@ -12,15 +12,19 @@
 use crate::ir::syntax::{same_dimension, Op};
 use crate::math::approximate;
 use crate::math::approximate::Approximation;
+use crate::math::biquadratic::{self, Biquadratic};
 use crate::math::naturals;
 use crate::math::orders::{is_greater, is_less, Order};
-use crate::math::rationals;
+use crate::math::quadratic::{self, Quadratic, SquareRoot};
 use crate::math::rationals::{Exact, Rational};
+use crate::math::{radical_order, rationals};
 
 /// What a primitive reads (Lean `Sc`).
 pub enum Sc {
     Bool(bool),
     Num(Rational),
+    Radical(Box<Quadratic>),
+    Pair(Box<Biquadratic>),
     Ratio(Rational),
     Text(Vec<u32>),
 }
@@ -446,9 +450,197 @@ fn ratios(op: Op, a: &Rational, b: &Rational) -> Applied {
     }
 }
 
+fn radical(x: Quadratic) -> Applied {
+    if rationals::is_zero(&x.coefficient) || rationals::is_zero(quadratic::radicand(&x)) {
+        plain(x.constant)
+    } else {
+        Applied::Done(Operand {
+            sc: Sc::Radical(Box::new(x)),
+            dimension: Vec::new(),
+        })
+    }
+}
+
+fn pair_result(x: Option<Biquadratic>) -> Applied {
+    match x {
+        None => Applied::Fault(Cause::PrecisionNotEnough),
+        Some(p) => match biquadratic::reduce(&p) {
+            Some(q) => radical(q.clone()),
+            None => Applied::Done(Operand {
+                sc: Sc::Pair(Box::new(p)),
+                dimension: Vec::new(),
+            }),
+        },
+    }
+}
+
+fn square_root(a: &Rational) -> Applied {
+    match quadratic::square_root(a) {
+        SquareRoot::Rational(q) => plain(q),
+        SquareRoot::Radical(_) => match quadratic::root(a.clone()) {
+            Some(q) => radical(q),
+            None => panic!("BUG: a classified radical has a nonnegative radicand"),
+        },
+        SquareRoot::OutsideDomain => Applied::Fault(Cause::OutsideDomain),
+    }
+}
+
+fn as_pair(x: &Sc) -> Option<Biquadratic> {
+    match x {
+        Sc::Num(n) => Some(radical_order::single(&Quadratic {
+            constant: n.clone(),
+            coefficient: rationals::zero(),
+            radicand: rationals::zero(),
+        })),
+        Sc::Radical(q) => Some(radical_order::single(q)),
+        Sc::Pair(p) => Some((**p).clone()),
+        _ => None,
+    }
+}
+
+pub(crate) fn numeric_order(a: &Sc, b: &Sc) -> Option<Order> {
+    match (as_pair(a), as_pair(b)) {
+        (Some(x), Some(y)) => Some(radical_order::compare(&x, &y)),
+        _ => None,
+    }
+}
+
+fn quadratic_binary(op: Op, a: &Quadratic, b: &Quadratic) -> Applied {
+    match op {
+        Op::Add | Op::Sub | Op::Mul | Op::Div => {
+            let other = match quadratic::rebase(b.clone(), a) {
+                Some(other) => other,
+                None => {
+                    return match op {
+                        Op::Add => pair_result(biquadratic::pair(a, b, false)),
+                        Op::Sub => pair_result(biquadratic::pair(a, b, true)),
+                        _ => Applied::Fault(Cause::PrecisionNotEnough),
+                    };
+                }
+            };
+            let result = match op {
+                Op::Add => quadratic::add(a.clone(), &other),
+                Op::Sub => quadratic::subtract(a.clone(), &other),
+                Op::Div => quadratic::divide(a.clone(), &other),
+                _ => quadratic::multiply(a.clone(), &other),
+            };
+            match result {
+                Some(q) => radical(q),
+                None => Applied::Fault(Cause::PrecisionNotEnough),
+            }
+        }
+        _ => Applied::Fault(Cause::PrecisionNotEnough),
+    }
+}
+
+fn radical_round(op: Op, a: &Quadratic, step: &Rational, dimension: &[(usize, i64)]) -> Applied {
+    if rationals::is_negative(step) || rationals::is_zero(step) {
+        return Applied::Fault(Cause::StepNotPositive(Operand {
+            sc: Sc::Num(step.clone()),
+            dimension: copied(dimension),
+        }));
+    }
+    let mode = match op {
+        Op::Round => rationals::Rounding::Nearest,
+        Op::Floor => rationals::Rounding::Down,
+        Op::Ceil => rationals::Rounding::Up,
+        _ => panic!("BUG: expected a rounding operator"),
+    };
+    match quadratic::rounded(a, step, mode) {
+        Some(q) => made(Kind::Num, q, copied(dimension)),
+        None => Applied::Fault(Cause::PrecisionNotEnough),
+    }
+}
+
+fn symbolic_binary(op: Op, x: &Operand, y: &Operand) -> Applied {
+    if matches!(op, Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::Is) {
+        return match numeric_order(&x.sc, &y.sc) {
+            Some(order) => compared(op, order),
+            None => Applied::Undefined,
+        };
+    }
+    if matches!(op, Op::Round | Op::Floor | Op::Ceil) {
+        if let (Sc::Radical(a), Sc::Num(step)) = (&x.sc, &y.sc) {
+            return radical_round(op, a, step, &x.dimension);
+        }
+    }
+    let result = symbolic_scalars(op, &x.sc, &y.sc);
+    match result {
+        Applied::Done(mut value) => {
+            let dimension = match op {
+                Op::Mul => dimension_sum(&x.dimension, &y.dimension),
+                Op::Div => dimension_difference(&x.dimension, &y.dimension),
+                Op::Add | Op::Sub => Some(copied(&x.dimension)),
+                _ => Some(Vec::new()),
+            };
+            match dimension {
+                Some(d) => {
+                    value.dimension = d;
+                    Applied::Done(value)
+                }
+                None => Applied::Undefined,
+            }
+        }
+        other => other,
+    }
+}
+
+fn symbolic_scalars(op: Op, x: &Sc, y: &Sc) -> Applied {
+    match (x, y) {
+        (Sc::Radical(a), Sc::Radical(b)) => quadratic_binary(op, a, b),
+        (Sc::Radical(a), Sc::Num(b)) => {
+            if matches!(op, Op::Div) && rationals::is_zero(b) {
+                Applied::Fault(Cause::DivisionByZero)
+            } else {
+                quadratic_binary(op, a, &quadratic::rational(b.clone(), a))
+            }
+        }
+        (Sc::Num(a), Sc::Radical(b)) => quadratic_binary(op, &quadratic::rational(a.clone(), b), b),
+        (Sc::Pair(a), Sc::Pair(b)) => match op {
+            Op::Mul => pair_result(biquadratic::multiply(a, b)),
+            _ => Applied::Fault(Cause::PrecisionNotEnough),
+        },
+        _ => Applied::Fault(Cause::PrecisionNotEnough),
+    }
+}
+
+pub(crate) fn texts(op: Op, a: &[u32], b: &[u32]) -> Applied {
+    match op {
+        Op::Is => holds(same_text(a, b)),
+        _ => Applied::Undefined,
+    }
+}
+
+fn checked_symbolic(op: Op, x: &Operand, y: &Operand) -> Applied {
+    match op {
+        Op::Mul | Op::Div | Op::Mod | Op::Pow => symbolic_binary(op, x, y),
+        Op::Add
+        | Op::Sub
+        | Op::Round
+        | Op::Floor
+        | Op::Ceil
+        | Op::Lt
+        | Op::Le
+        | Op::Gt
+        | Op::Ge
+        | Op::Is => {
+            if same_dimension(&x.dimension, &y.dimension) {
+                symbolic_binary(op, x, y)
+            } else {
+                Applied::Undefined
+            }
+        }
+        _ => Applied::Undefined,
+    }
+}
+
 /// A primitive of two operands.
-fn binary(op: Op, x: &Operand, y: &Operand) -> Applied {
+pub(crate) fn binary(op: Op, x: &Operand, y: &Operand) -> Applied {
     match (&x.sc, &y.sc) {
+        (Sc::Radical(_) | Sc::Pair(_), Sc::Num(_) | Sc::Radical(_) | Sc::Pair(_))
+        | (Sc::Num(_), Sc::Radical(_) | Sc::Pair(_)) => checked_symbolic(op, x, y),
+        (Sc::Radical(_) | Sc::Pair(_), Sc::Ratio(_))
+        | (Sc::Ratio(_), Sc::Radical(_) | Sc::Pair(_)) => Applied::Fault(Cause::PrecisionNotEnough),
         (Sc::Num(a), Sc::Num(b)) => numbers(op, a, &x.dimension, b, &y.dimension),
         (Sc::Num(a), Sc::Ratio(b)) => number_and_ratio(op, a, &x.dimension, b),
         (Sc::Ratio(a), Sc::Num(b)) => ratio_and_number(op, a, b, &y.dimension),
@@ -457,10 +649,7 @@ fn binary(op: Op, x: &Operand, y: &Operand) -> Applied {
             Op::Is => holds(*a == *b),
             _ => Applied::Undefined,
         },
-        (Sc::Text(a), Sc::Text(b)) => match op {
-            Op::Is => holds(same_text(a, b)),
-            _ => Applied::Undefined,
-        },
+        (Sc::Text(a), Sc::Text(b)) => texts(op, a, b),
         _ => Applied::Undefined,
     }
 }
@@ -468,7 +657,7 @@ fn binary(op: Op, x: &Operand, y: &Operand) -> Applied {
 /// An approximate function of a number.
 fn function(op: Op, a: &Rational) -> Applied {
     match op {
-        Op::Sqrt => approximated(Kind::Num, approximate::sqrt(a)),
+        Op::Sqrt => square_root(a),
         Op::Sin => approximated(Kind::Num, approximate::sin(a)),
         Op::Cos => approximated(Kind::Num, approximate::cos(a)),
         Op::Tan => approximated(Kind::Num, approximate::tan(a)),
@@ -516,6 +705,13 @@ fn ratio(op: Op, a: &Rational) -> Applied {
 /// A primitive of one operand.
 fn unary(op: Op, x: &Operand) -> Applied {
     match &x.sc {
+        Sc::Radical(a) => match op {
+            Op::Round | Op::Floor | Op::Ceil => {
+                radical_round(op, a, &rationals::one(), &x.dimension)
+            }
+            _ => Applied::Fault(Cause::PrecisionNotEnough),
+        },
+        Sc::Pair(_) => Applied::Fault(Cause::PrecisionNotEnough),
         Sc::Num(a) => number(op, a, &x.dimension),
         Sc::Ratio(a) => ratio(op, a),
         Sc::Bool(a) => match op {
@@ -657,6 +853,68 @@ mod tests {
     const M: &[(usize, i64)] = &[(1, 1)];
     const SQ: &[(usize, i64)] = &[(1, 2)];
     const MS: &[(usize, i64)] = &[(1, 1), (2, -1)];
+
+    fn root_two(dimension: &[(usize, i64)]) -> Operand {
+        Operand {
+            sc: Sc::Radical(Box::new(quadratic::root(q(2, 1)).expect("positive root"))),
+            dimension: copied(dimension),
+        }
+    }
+
+    #[test]
+    fn symbolic_binary_rejects_incompatible_operands() {
+        for other in [flag(true), text(&[97])] {
+            let root = root_two(&[]);
+            assert!(matches!(binary(Op::Add, &root, &other), Applied::Undefined));
+            assert!(matches!(binary(Op::Add, &other, &root), Applied::Undefined));
+        }
+        let root = root_two(M);
+        for op in [
+            Op::Add,
+            Op::Sub,
+            Op::Round,
+            Op::Floor,
+            Op::Ceil,
+            Op::Lt,
+            Op::Le,
+            Op::Gt,
+            Op::Ge,
+            Op::Is,
+        ] {
+            for other in [root_two(SQ), num(1, 1, SQ)] {
+                assert!(matches!(binary(op, &root, &other), Applied::Undefined));
+                assert!(matches!(binary(op, &other, &root), Applied::Undefined));
+            }
+        }
+        assert!(matches!(binary(Op::Sqrt, &root, &root), Applied::Undefined));
+        assert!(matches!(
+            binary(Op::Round, &root, &root),
+            Applied::Fault(Cause::PrecisionNotEnough)
+        ));
+    }
+
+    #[test]
+    fn radical_rounding_preserves_the_measure() {
+        for (op, expected) in [(Op::Round, 1), (Op::Floor, 1), (Op::Ceil, 2)] {
+            let value = || root_two(MS);
+            assert!(is_num(&apply(op, &[value()]), expected, 1, MS));
+            assert!(is_num(
+                &apply(op, &[value(), num(1, 1, MS)]),
+                expected,
+                1,
+                MS
+            ));
+            for step in [-1, 0] {
+                assert!(matches!(
+                    apply(op, &[value(), num(step, 1, MS)]),
+                    Applied::Fault(Cause::StepNotPositive(Operand {
+                        sc: Sc::Num(q),
+                        dimension,
+                    })) if same(&q, step, 1) && same_dimension(&dimension, MS)
+                ));
+            }
+        }
+    }
 
     #[test]
     fn add_and_sub() {

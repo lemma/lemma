@@ -12,7 +12,7 @@ namespace Lemma.Machine.GlobalBytes
 
 abbrev rawChoiceBody (h : eval.heap.Heap) (m : eval.outcome.Memo) (p : eval.outcome.Place)
     (d : Usize) (bs : Slice ir.program.Branch) (z : RawCursor eval.outcome.Place) :=
-  eval.steps.step_choose_loop.body h m p d bs z.1 z.2
+  eval.steps.step_choose_loop.body h m p d bs true z.1 z.2
 
 def ChoiceWrites (m : eval.outcome.Memo) (p : eval.outcome.Place) (d : Usize)
     (bs : Slice ir.program.Branch) (z : RawCursor eval.outcome.Place)
@@ -32,14 +32,14 @@ def ChooseRaw (h : eval.heap.Heap) (m : eval.outcome.Memo) (p : eval.outcome.Pla
   History (rawChoiceBody h m p d bs) (ChoiceWrites m p d bs) (alloc.vec.Vec.new _,bs.len) s
 
 theorem chooseRaw {h m p d bs s} (size : (bs : Slice ir.program.Branch).val.length ≤ 2^28)
-    (call : eval.steps.step_choose h m p d bs = ok s) : ChooseRaw h m p d bs s := by
+    (call : eval.steps.step_choose h m p d bs true = ok s) : ChooseRaw h m p d bs s := by
   refine (historyOfCall (fun z : RawCursor eval.outcome.Place =>
     z.1.val.length + z.2.val = bs.val.length) (fun _ => True) (work := ChoiceWrites m p d bs)
     call (by simp) ?_).1
   rintro ⟨v,i⟩ len r body
   dsimp only at len
   refine ⟨⟨len,rawRoom (by dsimp only; omega) (by decide),?_⟩,?_⟩
-    <;> dsimp only [eval.steps.step_choose_loop.body] at body
+    <;> simp only [eval.steps.step_choose_loop.body, ite_true] at body
   all_goals
     split at body
     · obtain ⟨j,sub,body⟩ := (bind_eq_ok ..).mp body

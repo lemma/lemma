@@ -131,7 +131,7 @@ theorem columnsRun {w : Usize} {rest : Matrix} {V} (le : w.val ≤ nameLimit)
       obtain ⟨b,test,hb⟩ := spec_imp_exists (QueryHnf.is_zero_spec hx)
       obtain ⟨k,inc,ki⟩ := spec_imp_exists (usize_add_spec' c (by scalar_tac))
       rw [run.1,bind_ok]
-      step with (show eval.query.hnf.hnf_loop1_loop0 w m c init (alloc.vec.Vec.new _) 0#usize
+      step with (show eval.query.hnf.hnf_loop1_loop0 w m c init (alloc.vec.Vec.with_capacity _ m.len) 0#usize
         ⦃ a o => a = acc ∧ o = others ⦄ by rw [run.2.1,spec_ok]; exact ⟨rfl,rfl⟩) as ⟨a,o,ea,eo⟩
       subst a o
       rw [(vec_index_usize_eq_ok_iff _ _ _).mpr ix,bind_ok,test,bind_ok]

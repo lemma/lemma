@@ -4,13 +4,10 @@ public import Proofs.TypeSound.Defs
 public import Proofs.Steps.RigidStep
 public import Specification.Ir.QueryWorld
 
-/-! **The scopes that type one place agree** (the open point of
-`TypedPrefix` and `hcond` of `memoTyW_witnesses`).
-
-Two scopes of one definition whose binders have the same types up to the definitions of instances
-(`SkC`: `Ty.skel` forgets the definitions an instance or a row is of, and that a table with keys is
-a table) type an expression alike up to the same (`typed_skel`). So a place typed boolean in one
-scope is typed boolean in every scope in which it is typed (`skel_boolean`). -/
+/-! A condition typed boolean in one scope of a place has boolean type in
+every scope of that place. Dimensionless radicals can have two numeric
+types, so this argument only distinguishes booleans, instances and other
+scalar values. -/
 
 @[expose] public section
 
@@ -20,15 +17,12 @@ open Classical
 
 namespace ScopeSkel
 
-/-! ## Types up to the definitions of instances -/
-
-/-- An element type, forgetting the definitions an instance or a row is of. -/
+/-- The distinctions used to type conditions under different binder scopes. -/
 def Elem.skel : Elem → Elem
-  | .inst _ => .inst ∅
-  | .row _ => .inst ∅
-  | e => e
+  | .inst _ | .row _ => .inst ∅
+  | .boolean => .boolean
+  | _ => .number
 
-/-- A type, forgetting the definitions of instances, and that a table with keys is a table. -/
 def Ty.skel : Ty → Ty
   | .elem e => .elem (Elem.skel e)
   | .list e => .list (Elem.skel e)
@@ -59,111 +53,26 @@ theorem SkC.binder {Γ Γ' : Scope} (h : SkC Γ Γ') {k : Nat} {T T' : Ty}
   simp only [List.getElem?_map, hT, hT', Option.map_some, Option.some.injEq] at this
   exact this
 
-/-- An element type that is no instance and no row is its own skeleton. -/
-def Elem.Plain : Elem → Prop
-  | .inst _ => False
-  | .row _ => False
-  | _ => True
+private theorem range_skel (r : RangeOf) : Elem.skel r.elem = .number := by
+  cases r <;> rfl
 
-theorem Elem.skel_plain {e : Elem} (h : Elem.Plain e) : Elem.skel e = e := by
-  cases e <;> simp_all [Elem.Plain, Elem.skel]
+private def resultShape : Op → Elem
+  | .lt | .le | .gt | .ge | .is | .not => .boolean
+  | _ => .number
 
-theorem Elem.plain_eq {e e' : Elem} (h : Elem.Plain e) (h' : Elem.Plain e')
-    (hs : Elem.skel e = Elem.skel e') : e = e' := by
-  rwa [Elem.skel_plain h, Elem.skel_plain h'] at hs
-
-theorem RangeOf.elem_plain (r : RangeOf) : Elem.Plain r.elem := by
-  cases r <;> simp [RangeOf.elem, Elem.Plain]
-
-theorem RangeOf.elem_inj {r r' : RangeOf} (h : r.elem = r'.elem) : r = r' := by
-  cases r <;> cases r' <;> simp_all [RangeOf.elem]
-
-theorem kind_plain {e : Elem} {k : Kind} (h : e.kind? = some k) : Elem.Plain e := by
-  cases e <;> simp_all [Elem.kind?, Elem.Plain]
-
-theorem kind_none {e : Elem} (h : ¬ Elem.Plain e) : e.kind? = none := by
-  cases e <;> simp_all [Elem.Plain, Elem.kind?]
-
-theorem addType_plain {a b E : Elem} (h : addType a b = some E) : Elem.Plain a ∧ Elem.Plain b := by
-  constructor <;> by_contra hn <;> have hk := kind_none hn <;> unfold addType at h <;>
-    split at h <;> simp_all [Elem.Plain]
-
-theorem mulType_plain {a b E : Elem} (h : mulType a b = some E) : Elem.Plain a ∧ Elem.Plain b := by
-  constructor <;> by_contra hn <;> have hk := kind_none hn <;> unfold mulType at h <;>
-    split at h <;> simp_all
-
-theorem divType_plain {a b E : Elem} (h : divType a b = some E) : Elem.Plain a ∧ Elem.Plain b := by
-  constructor <;> by_contra hn <;> have hk := kind_none hn <;> unfold divType at h <;>
-    split at h <;> simp_all
-
-theorem powType_plain {a b E : Elem} {q : Option ℚ} (h : powType a b q = some E) :
-    Elem.Plain a ∧ Elem.Plain b := by
-  constructor <;> by_contra hn <;> have hk := kind_none hn <;> unfold powType at h <;>
-    split at h <;> simp_all
-
-theorem roundType_plain {es : List Elem} {E : Elem} (h : roundType es = some E) :
-    ∀ e ∈ es, Elem.Plain e := by
-  unfold roundType at h
-  split at h
-  · rename_i a
-    split at h
-    · rename_i ha; intro e he; simp at he; subst he; exact kind_plain ha
-    · rename_i d ha; intro e he; simp at he; subst he; exact kind_plain ha
-    · cases h
-  · rename_i a s
-    split at h
-    · rename_i ha hs
-      intro e he; simp at he; rcases he with rfl | rfl
-      · exact kind_plain ha
-      · exact kind_plain hs
-    · rename_i d e' ha hs
-      intro e he; simp at he; rcases he with rfl | rfl
-      · exact kind_plain ha
-      · exact kind_plain hs
-    · cases h
-  · cases h
-
-theorem ordered_plain {e : Elem} (h : e.Ordered) : Elem.Plain e := by
-  cases e <;> simp_all [Elem.Ordered, Elem.Plain]
-
-theorem cmp_plain {a b E : Elem} (h : (if a = b ∧ a.Ordered then some Elem.boolean else none) = some E) :
-    Elem.Plain a ∧ Elem.Plain b := by
-  split_ifs at h with hc
-  obtain ⟨rfl, ho⟩ := hc
-  exact ⟨ordered_plain ho, ordered_plain ho⟩
-
-theorem is_plain {a b E : Elem}
-    (h : (if a = b ∧ (a = .boolean ∨ a = .text ∨ a.Ordered) then some Elem.boolean else none) =
-      some E) : Elem.Plain a ∧ Elem.Plain b := by
-  split_ifs at h with hc
-  obtain ⟨rfl, ho⟩ := hc
-  have : Elem.Plain a := by
-    rcases ho with rfl | rfl | ho
-    · trivial
-    · trivial
-    · exact ordered_plain ho
-  exact ⟨this, this⟩
-
-/-- **The operands of a primitive that has a type are plain.** -/
-theorem opType_plain {op : Op} {args : List (Elem × Option ℚ)} {E : Elem}
-    (h : opType op args = some E) : ∀ a ∈ args, Elem.Plain a.1 := by
+private theorem op_skel {op : Op} {args : List (Elem × Option ℚ)} {E : Elem}
+    (h : opType op args = some E) : Elem.skel E = resultShape op := by
   unfold opType at h
   split at h
-  all_goals intro x hx
   all_goals first
-    | exact roundType_plain h x.1 (List.mem_map_of_mem hx)
-    | (cases h; done)
-    | (simp only [List.mem_cons, List.mem_nil_iff, or_false] at hx
-       obtain rfl | rfl := hx
-       all_goals first
-         | exact (addType_plain h).1 | exact (addType_plain h).2
-         | exact (mulType_plain h).1 | exact (mulType_plain h).2
-         | exact (divType_plain h).1 | exact (divType_plain h).2
-         | exact (powType_plain h).1 | exact (powType_plain h).2
-         | exact (cmp_plain h).1 | exact (cmp_plain h).2
-         | exact (is_plain h).1 | exact (is_plain h).2
-         | simp [Elem.Plain])
-
+    | contradiction
+    | (cases h; rfl)
+    | (split_ifs at h; cases h; rfl)
+    | (first | unfold addType at h | unfold mulType at h | unfold divType at h
+             | unfold powType at h | unfold roundType at h
+       repeat' split at h
+       all_goals cases h
+       all_goals first | rfl | (unfold Elem.ofDim; split <;> rfl))
 
 /-! ## Typings in two scopes -/
 
@@ -217,31 +126,12 @@ theorem typed_skel {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (h1 : Typed P 
   | unit _ _ _ _ _ _ _ _ _ =>
     intro Γ' T' h2 hc; obtain ⟨T0, hs, hp⟩ := h2.principal; rw [← tySub_skel hs]
     cases hp; rfl
-  | range _ _ ihlo _ =>
+  | range _ _ _ _ =>
     intro Γ' T' h2 hc; obtain ⟨T0, hs, hp⟩ := h2.principal; rw [← tySub_skel hs]
-    cases hp with
-    | range hlo' _ =>
-      have h := ihlo hlo' hc
-      simp only [Ty.skel, Ty.elem.injEq] at h
-      have h' := RangeOf.elem_inj (Elem.plain_eq (RangeOf.elem_plain _) (RangeOf.elem_plain _) h)
-      subst h'
-      rfl
-  | lower _ ih =>
+    cases hp; rfl
+  | lower _ _ | upper _ _ =>
     intro Γ' T' h2 hc; obtain ⟨T0, hs, hp⟩ := h2.principal; rw [← tySub_skel hs]
-    cases hp with
-    | lower h' =>
-      have h := ih h' hc
-      simp only [Ty.skel, Elem.skel, Ty.elem.injEq, Elem.range.injEq] at h
-      subst h
-      rfl
-  | upper _ ih =>
-    intro Γ' T' h2 hc; obtain ⟨T0, hs, hp⟩ := h2.principal; rw [← tySub_skel hs]
-    cases hp with
-    | upper h' =>
-      have h := ih h' hc
-      simp only [Ty.skel, Elem.skel, Ty.elem.injEq, Elem.range.injEq] at h
-      subst h
-      rfl
+    cases hp ; simp only [Ty.skel, range_skel]
   | member _ _ _ _ =>
     intro Γ' T' h2 hc; obtain ⟨T0, hs, hp⟩ := h2.principal; rw [← tySub_skel hs]
     cases hp; rfl
@@ -336,27 +226,7 @@ theorem typed_skel {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (h1 : Typed P 
     intro Γ' T' h2 hc; obtain ⟨T0, hs, hp⟩ := h2.principal; rw [← tySub_skel hs]
     cases hp with
     | prim hl' hts' ho' hw' =>
-      rename_i ts' E'
-      have hts_eq : ts = ts' := by
-        apply List.ext_getElem (by omega)
-        intro i h1 h2'
-        have hi : i < es.length := by omega
-        have hm : (es[i], ts[i]) ∈ es.zip ts :=
-          List.mem_iff_getElem.mpr ⟨i, by simp [List.length_zip]; omega, by simp⟩
-        have hm' : (es[i], ts'[i]) ∈ es.zip ts' :=
-          List.mem_iff_getElem.mpr ⟨i, by simp [List.length_zip]; omega, by simp⟩
-        have hk := ih _ hm (T' := Ty.elem ts'[i]) (hts' _ hm') hc
-        simp only [Ty.skel, Ty.elem.injEq] at hk
-        have hp1 : Elem.Plain ts[i] := opType_plain ho (ts[i], (es.map Expr.lit?)[i]'(by simp; omega))
-          (List.mem_iff_getElem.mpr ⟨i, by simp [List.length_zip]; omega, by simp⟩)
-        have hp2 : Elem.Plain ts'[i] :=
-          opType_plain ho' (ts'[i], (es.map Expr.lit?)[i]'(by simp; omega))
-          (List.mem_iff_getElem.mpr ⟨i, by simp [List.length_zip]; omega, by simp⟩)
-        exact Elem.plain_eq hp1 hp2 hk
-      subst hts_eq
-      rw [ho] at ho'
-      cases ho'
-      rfl
+      simp only [Ty.skel, op_skel ho, op_skel ho']
 
 /-- A type whose skeleton is boolean is boolean. -/
 theorem skel_boolean {T : Ty} (h : Ty.skel T = .elem .boolean) : T = .elem .boolean := by
@@ -387,13 +257,9 @@ theorem occ_elemScope {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns
     · exact ih T hT
   | fallback _ _ ih => exact ih
 
-theorem ofElem_unique {v : Value} {E E' : Elem} (h : v.OfElem E) (h' : v.OfElem E') : E = E' := by
-  cases v <;> cases E <;> cases E' <;> simp_all [Value.OfElem]
-  rename_i lo hi r r'
-  obtain ⟨h1, -⟩ := h
-  obtain ⟨h2, -⟩ := h'
-  cases r <;> cases r' <;> cases lo <;> simp_all [Value.OfElem, RangeOf.elem]
-
+theorem ofElem_skel {v : Value} {E E' : Elem} (h : v.OfElem E) (h' : v.OfElem E') :
+    Elem.skel E = Elem.skel E' := by
+  cases v <;> cases E <;> cases E' <;> first | rfl | contradiction
 
 theorem ofElem_inst {i : Instance} {E : Elem} (h : (Value.inst i).OfElem E) : False := by
   cases E <;> simp [Value.OfElem] at h
@@ -405,7 +271,7 @@ theorem valTyW_skel {P : Program} {A : Annotations} {Φ Φ' : Frame} {v : Value}
   cases h with
   | scalar hv =>
     cases h' with
-    | scalar hv' => rw [ofElem_unique hv hv']
+    | scalar hv' => exact ofElem_skel hv hv'
     | inst _ _ => exact (ofElem_inst hv).elim
     | row _ _ _ => exact (ofElem_inst hv).elim
   | inst _ _ =>

@@ -112,12 +112,12 @@ theorem level_layers_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
     (hlow : KeyRep keys.val low.val
       (lowL P A N n (ranks.val.map (·.val)) q.val Rp rank.val more layer.val)) :
     plan.room.level_loop0_loop0 rp.exprs rp.definitions rp.measures rp.root ra rows keys ranks args
-      fin (alloc.vec.Vec.len rp.definitions) cur low q rank more layer rt ⦃ r =>
+      fin rp.definitions cur low q rank more layer rt ⦃ r =>
       KeyRep keys.val r.1.val (curL P A N n (ranks.val.map (·.val)) q.val rank.val false 0) ∧
       KeyRep keys.val r.2.val
         (lowL P A N n (ranks.val.map (·.val)) q.val Rp rank.val false 0) ⦄ := by
   have hdl : rp.definitions.val.length = P.definitions.length := hin.1.1.length_eq
-  have hnl : (alloc.vec.Vec.len rp.definitions).val = P.definitions.length := by simp [hdl]
+  have hnl : (alloc.vec.Vec.deref rp.definitions).val.length = P.definitions.length := by rw [deref_val, hdl]
   have hqr : q.val < (ranks.val.map (·.val)).length := by rw [List.length_map]; exact hq
   have hrq : (ranks.val.map (·.val))[q.val] = rank.val := by
     simp only [List.getElem_map, hrank]
@@ -240,7 +240,7 @@ theorem level_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     plan.room.level r prev first ⦃ t =>
       TabRep t.val (curF P A N n Rp) ∧ t.val.length = P.definitions.length ⦄ := by
   have hdl : rp.definitions.val.length = P.definitions.length := hin.1.1.length_eq
-  have hnl : (alloc.vec.Vec.len rp.definitions).val = P.definitions.length := by simp [hdl]
+  have hnl : (alloc.vec.Vec.deref rp.definitions).val.length = P.definitions.length := by rw [deref_val, hdl]
   obtain ⟨rp0, ra0, rows0, keys, ranks, args, fin⟩ := r
   dsimp only at hp ha hrows hk hrs hal hargs hfin ⊢
   subst rp ra

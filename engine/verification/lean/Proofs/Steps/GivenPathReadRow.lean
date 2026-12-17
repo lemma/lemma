@@ -151,6 +151,7 @@ theorem gv_atS_row
               | bool h => rw [gv_index_ok h] at hr; simp at hr
               | num h _ _ => rw [gv_index_ok h] at hr; simp at hr
               | amt h _ _ _ => rw [gv_index_ok h] at hr; simp at hr
+              | radical h | pair h => rw [gv_index_ok h] at hr; simp at hr
               | text h _ => rw [gv_index_ok h] at hr; simp at hr
               | range h _ _ => rw [gv_index_ok h] at hr; simp at hr
               | inst h _ => rw [gv_index_ok h] at hr; simp at hr

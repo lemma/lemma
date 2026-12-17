@@ -143,7 +143,7 @@ theorem RKB.stepR_sizeOf (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {m u : Nat}
     · intro v hv
       subst hv
       obtain ⟨q, hq, -, -⟩ := sizeOut_val ho
-      exact goodV_rigid (QuerySimStepStrict.numOf_rigid (by simp [hq]))
+      exact goodV_rigid (QuerySimStepStrict.magnitude_rigid hq)
 
 /-! ## A unit -/
 

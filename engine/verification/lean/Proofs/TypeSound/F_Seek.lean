@@ -185,20 +185,14 @@ theorem soundFam_seek (I : Infra) : SoundFam Fam.seek := by
           | val v2 =>
             simp [Outcome.value?] at hvs
             subst hvs
-            unfold topOut at hf
-            split at hf
-            · rename_i va q heq
-              simp only [List.cons.injEq, and_true] at heq
-              obtain ⟨rfl, -⟩ := heq
-              simp only [Option.map_eq_some_iff] at hf
-              obtain ⟨ts', hts', hf⟩ := hf
-              obtain ⟨hlt, hts⟩ := hv1.elements hts'
-              split_ifs at hf
-              · cases hf
-                exact ValTy.list ((List.length_take_le' _ _).trans (hlt.trans hlen))
-                  (fun t ht => hts t (List.mem_of_mem_take ht))
-              · cases hf; trivial
-            · simp at hf
+            obtain ⟨_, -, hf⟩ := Option.bind_eq_some_iff.mp hf
+            obtain ⟨ts', hts', hf⟩ := Option.map_eq_some_iff.mp hf
+            obtain ⟨hlt, hts⟩ := hv1.elements hts'
+            split_ifs at hf
+            · cases hf
+              exact ValTy.list ((List.length_take_le' _ _).trans (hlt.trans hlen))
+                (fun t ht => hts t (List.mem_of_mem_take ht))
+            · cases hf; trivial
   | _ => exact hfam.elim
 
 end Lemma.Ir

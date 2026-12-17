@@ -74,7 +74,7 @@ theorem foldExitAt {ctx h f op acc vs o hv nodes made i} (wf : WfHeap nodes h) (
           cases Result.ok_injective write
           have written := Replay.runs_value_of_operand (nodes := nodes) x (fun _ => True) h _ put
           obtain ⟨light,ext,-⟩ := written.2.2 (Replay.lightInv_of_wf wf) (by change heap.cells.val.length < _; omega)
-          exact ⟨light,ext,fun room => operandWrite room put⟩
+          exact ⟨light,ext,fun room => operandWrite (Replay.lightInv_of_wf wf) (by omega) room put⟩
       obtain ⟨light,ext,paid⟩ := material
       obtain ⟨light1,ext1,-⟩ := before.2.2 light (by change h1.cells.val.length < _; omega)
       have ext2 := (after.2.2 light1 endRoom).2.1
@@ -82,7 +82,7 @@ theorem foldExitAt {ctx h f op acc vs o hv nodes made i} (wf : WfHeap nodes h) (
       have two := spec_at (Lists.lb_two_ids id v) make
       refine ⟨heapExtends_trans ext rest,original,.inr ⟨cause,id,heap,v,pair,req,h1,lt,
         paid (storePrefix rest bytes),read,make,two,rawRoom (by simp [two]) (by decide),?_,
-        causePath (storePrefix ext2 bytes) (by simp [two]) create,
+        causePath light (len.trans_lt endRoom) (storePrefix ext2 bytes) (by simp [two]) create,
         raisePathExt ext2 post (len.trans cap) light1 bytes endRoom (causeSpace create) raise⟩⟩
       cases made with
       | none =>
@@ -99,7 +99,7 @@ theorem foldExitAt {ctx h f op acc vs o hv nodes made i} (wf : WfHeap nodes h) (
       cases Result.ok_injective call
       have written := Replay.runs_value_of_operand (nodes := nodes) x (fun _ => True) h _ put
       exact ⟨(written.2.2 (Replay.lightInv_of_wf wf) endRoom).2.1,original,
-        .inl ⟨ge,id,operandWrite (storePrefix (heapExtends_refl _) bytes) put,rfl⟩⟩
+        .inl ⟨ge,id,operandWrite (Replay.lightInv_of_wf wf) endRoom (storePrefix (heapExtends_refl _) bytes) put,rfl⟩⟩
 
 private theorem terminal {S T : Type} {body : S → Result (ControlFlow S T)}
     {u v : S → ControlFlow S T → Prop} {s t} (a : History body u s t)

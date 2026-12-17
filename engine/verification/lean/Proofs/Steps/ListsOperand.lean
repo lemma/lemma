@@ -40,7 +40,7 @@ theorem asList_len_of_spans {nodes : List ir.program.Node} {heap : eval.heap.Hea
     {ts : List Ir.Thunk} (hts : x.asList? = some ts) : ts.length ≤ n := by
   cases hx
   case bool => simp [Value.asList?] at hts
-  case num => simp [Value.asList?] at hts
+  case num | radical | pair => simp [Value.asList?] at hts
   case amt => simp [Value.asList?] at hts
   case text => simp [Value.asList?] at hts
   case range => simp [Value.asList?] at hts

@@ -35,7 +35,7 @@ use crate::eval::query::graph::{amount_dimension, unit_candidates, unit_vectors}
 use crate::eval::query::hnf::{member_room, ROOM_LIMBS};
 use crate::eval::request::Request;
 use crate::ir::annotations::Annotations;
-use crate::ir::program::{Node, Program};
+use crate::ir::program::{Definition, Node, Program};
 use crate::ir::syntax::{Elem, Ty};
 use crate::plan::bound::{program_bound, row_count, sat_add, sat_mul};
 use crate::plan::measures::member_ty;
@@ -1531,7 +1531,7 @@ fn next_layer(keys: &[Key], rank: usize, last: usize, first: bool) -> (bool, usi
 
 /// A count of zero for each of `n` keys.
 fn zero_counts(n: usize) -> Vec<Cnt> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(n);
     let mut i = 0;
     while i < n {
         out.push(cnt_zero());
@@ -1540,10 +1540,22 @@ fn zero_counts(n: usize) -> Vec<Cnt> {
     out
 }
 
+/// Each definition contributes at most one key per declared member. Reserve
+/// those slots once per table so growing a row never copies its counts.
+fn member_slots(definitions: &[Definition]) -> Table {
+    let mut out = Vec::with_capacity(definitions.len());
+    let mut d = 0;
+    while d < definitions.len() {
+        out.push(Vec::with_capacity(definitions[d].members.len()));
+        d += 1;
+    }
+    out
+}
+
 /// The table of the counts of the keys: the count `v[i]` in the entry of the label of `keys[i]` in
-/// the row of its definition, of `n` definitions.
-fn table_of(keys: &[Key], v: &[Cnt], n: usize) -> Table {
-    let mut t = empty_table(n);
+/// the row of its definition.
+fn table_of(keys: &[Key], v: &[Cnt], definitions: &[Definition]) -> Table {
+    let mut t = member_slots(definitions);
     let mut i = 0;
     while i < keys.len() {
         let k = keys[i];
@@ -1643,7 +1655,7 @@ fn put_layer(
 /// `n = 0`), and the arguments of its rank. The counts are kept by key, and made a table for each
 /// layer.
 fn level(r: Round, prev: &[Vec<(usize, Cnt)>], first: bool) -> Table {
-    let n = r.program.definitions.len();
+    let definitions = &r.program.definitions;
     let mut cur = zero_counts(r.keys.len());
     let mut low = zero_counts(r.keys.len());
     let mut row = zero_counts(r.keys.len());
@@ -1655,9 +1667,9 @@ fn level(r: Round, prev: &[Vec<(usize, Cnt)>], first: bool) -> Table {
         }
         let (mut more, mut layer) = next_layer(r.keys, rank, 0, true);
         // The preceding row is fixed for the rank. Only lower-layer counts change here.
-        let row_t = table_of(r.keys, &row, n);
+        let row_t = table_of(r.keys, &row, definitions);
         while more {
-            let low_t = table_of(r.keys, &low, n);
+            let low_t = table_of(r.keys, &low, definitions);
             let vals = layer_counts(r, q, layer, &low_t, &row_t);
             put_layer(&mut low, &mut cur, &vals, r.keys, rank, layer);
             let (m, y) = next_layer(r.keys, rank, layer, false);
@@ -1667,7 +1679,7 @@ fn level(r: Round, prev: &[Vec<(usize, Cnt)>], first: bool) -> Table {
         take_rank(&mut low, r.fin, r.keys, rank);
         q += 1;
     }
-    table_of(r.keys, &cur, n)
+    table_of(r.keys, &cur, definitions)
 }
 
 /// `Room.argCnt M`: for each definition and label, the greatest count of an argument of that label

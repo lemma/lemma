@@ -39,18 +39,8 @@ private theorem boundedWrite {acc made id} (work : Written h acc made id hv)
   cases made with
   | none => obtain ⟨_, rfl⟩ := work; exact same _
   | some x =>
-    obtain ⟨_, write⟩ := work
-    cases e : x.sc <;> rw [e] at write
-    case Bool | Text => exact intern write.1 trivial
-    case Ratio =>
-      obtain ⟨_, _, put⟩ := write
-      exact intern put.1 trivial
-    case Num =>
-      obtain ⟨_, _, _, _, put⟩ := write
-      split at put
-      · exact intern put.1 trivial
-      exact intern put.1 (by simpa [DraftRanges] using
-        (Nat.mul_le_mul_right dimBytes (fit _ rfl)).trans (show largest * dimBytes ≤ AddressWidth.w32.roomLimit by decide))
+    exact operandStored (x := x) work ((Nat.mul_le_mul_right dimBytes (fit _ rfl)).trans
+      (show largest * dimBytes ≤ AddressWidth.w32.roomLimit by decide))
 
 theorem foldOfTrace {ctx f op acc vs o} (which : op = .Mul ∨ op = .Add)
     (trace : FoldExit ctx h f op acc vs o hv) : RangeWrites h hv := by

@@ -150,7 +150,8 @@ replay_call approximate.exp_of a
 replay_call approximate.exp a
 replay_call roots.exact_square_root a
 replay_call approximate.rounded_square_root a
-replay_call approximate.square_root_of a above below
+replay_call quadratic.square_root_of a above below
+replay_call quadratic.square_root a
 replay_call approximate.sqrt a
 replay_call approximate.integer_power base exponent
 replay_call approximate.is_half exponent

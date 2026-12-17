@@ -86,7 +86,7 @@ theorem endRead {ctx m p l first s}
 
 theorem top {ctx f vs o} (work : TopPath ctx h f vs o hv) (ranges : HeapRanges h) :
     RangeWrites h hv := by
-  obtain ⟨_, _, _, _, _, n, c, _, _, _, _, get, _, made⟩ := work
+  obtain ⟨_, _, _, n, c, _, _, _, get, made⟩ := work
   cases c with
   | Not => exact raise made (by intro rd eq; cases Result.ok_injective eq; simp [reqDraftIdLens])
   | More => exact take made (by simpa using ranges.list get)
@@ -156,7 +156,7 @@ theorem step_ranges {ctx h m p s hv} (work : RawWork ctx h m p s hv)
     RangeWrites h hv := by
   obtain ⟨call, _, n, slot, _, made⟩ := work
   specialize budget n slot
-  unfold eval.steps.step at call
+  unfold eval.steps.step eval.steps.step_with_reads at call
   obtain ⟨node, index, call⟩ := (bind_eq_ok ..).mp call
   cases Option.some.inj ((QueryCanon.vec_index_eq_ok index).symm.trans slot)
   cases n with

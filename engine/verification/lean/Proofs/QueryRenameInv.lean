@@ -32,6 +32,7 @@ mutual
 theorem oV_fix (hf : ∀ k, K k → fk k = k) : ∀ {v : Value}, oV K v → rV fk v = v
   | .bool _, _ => rfl
   | .num _, _ => rfl
+  | .radical _ _, _ => rfl
   | .amt _ _, _ => rfl
   | .text _, _ => rfl
   | .range _ _, h => by simp only [rV]; rw [oV_fix hf h.1, oV_fix hf h.2]
@@ -143,7 +144,11 @@ theorem oO_suppliedOut {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : �
     {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : suppliedOut c Φ names n exps dim vs = some o) : oO K o := by
   unfold suppliedOut at h
-  obtain ⟨qs, -, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · split at h
+    · exact symbolicAmount_elim h (oO_violation K) (by intros; simp [oO_val, oV])
+        (by intros; simp [oO_val, oV])
+    · contradiction
   split at h
   · split at h
     · simp only [Option.some.injEq] at h; subst h; simp [oO_val, oV]

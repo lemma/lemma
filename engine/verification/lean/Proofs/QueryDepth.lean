@@ -40,6 +40,7 @@ theorem value_mono {n m : Nat} {v : Value} (h : Value.DepthLE n v) (hle : n ≤ 
   | .bool => .bool
   | .num => .num
   | .amt => .amt
+  | .radical => .radical
   | .text => .text
   | .range ha hb => .range (value_mono ha hle) (value_mono hb hle)
   | .list h => .list fun t ht => thunk_mono (h t ht) hle
@@ -170,6 +171,7 @@ theorem vc_depth {v : Value} (h : VC cov mad v) :
   | _, .bool _ => ⟨∅, fun _ h => by simp at h, .bool⟩
   | _, .num _ => ⟨∅, fun _ h => by simp at h, .num⟩
   | _, .amt _ _ => ⟨∅, fun _ h => by simp at h, .amt⟩
+  | _, .radical _ _ => ⟨∅, fun _ h => by simp at h, .radical⟩
   | _, .text _ => ⟨∅, fun _ h => by simp at h, .text⟩
   | .range lo hi, .range h1 h2 => by
     obtain ⟨X₁, hX₁, hd₁⟩ := vc_depth h1

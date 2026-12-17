@@ -351,11 +351,12 @@ theorem kd_same_trans {rl : List (Instance × List Value)} {marks : eval.table.K
   cases ht
   exact ⟨s, hs, ht'⟩
 
-/-- A value with a scalar matches it. -/
-theorem kd_matches_of_scOf {v : Value} {s : Sc} (h : scOf v = some s) : Ir.partMatches v s := by
-  cases v with
-  | range a b => rw [kd_scOf_range] at h; cases h
-  | _ => exact h
+theorem kd_matches_of_scOf {v : Value} {s t : Sc} (h : scOf v = some s)
+    (e : scalarKey s = scalarKey t) : Ir.partMatches v t := by
+  apply (kd_partMatches_plain (v := v) ?_ t).mpr
+  · exact ⟨s, h, kd_sc_cmp_eq.mpr e⟩
+  · rintro a b rfl
+    cases h
 
 /-- At a place that is not marked, a part of a kept key has a scalar. -/
 theorem kd_point_unmarked {rl : List (Instance × List Value)} {marks : eval.table.KeyTable}
@@ -383,9 +384,8 @@ theorem kd_same_of_conflict {rl : List (Instance × List Value)} {marks : eval.t
   rw [kd_partMatches_shape, hs] at hx1
   rw [kd_partMatches_shape, ht] at hx2
   simp only at hx1 hx2
-  subst hx1
-  subst hx2
-  exact ⟨x, kd_shape_point hs, kd_shape_point ht⟩
+  exact ⟨scalarKey x, by simp [kd_shape_point hs, kd_sc_cmp_eq.mp hx1],
+    by simp [kd_shape_point ht, kd_sc_cmp_eq.mp hx2]⟩
 
 /-- Rows with the same values at the places that are not marked conflict when they conflict at
 each marked place. -/
@@ -402,7 +402,9 @@ theorem kd_conflict_of_same {rl : List (Instance × List Value)} {marks : eval.t
   | true => exact hm k hka hkb hP
   | false =>
     obtain ⟨s, h1, h2⟩ := hs.2 k hka hkb hP
-    exact ⟨s, kd_matches_of_scOf h1, kd_matches_of_scOf h2⟩
+    obtain ⟨u, hu, eu⟩ := Option.map_eq_some_iff.mp h1
+    obtain ⟨v, hv, ev⟩ := Option.map_eq_some_iff.mp h2
+    exact ⟨u, kd_matches_of_scOf hu rfl, kd_matches_of_scOf hv (ev.trans eu.symm)⟩
 
 /-- Rows with the same values at the places that are not marked conflict exactly when they
 conflict at each marked place. -/
@@ -748,7 +750,7 @@ theorem kd_same_refl {rl : List (Instance × List Value)} {marks : eval.table.Ke
     (hok : KdMarksOk rl marks rl.length) {m : Nat} (hm : KdKept rl m) : kdSame rl marks m m := by
   refine ⟨rfl, fun k hk _ hP => ?_⟩
   obtain ⟨s, hs⟩ := kd_point_unmarked hok hm hk hP
-  exact ⟨s, kd_shape_point hs, kd_shape_point hs⟩
+  exact ⟨scalarKey s, by simp [kd_shape_point hs], by simp [kd_shape_point hs]⟩
 
 theorem kd_take_succ_get {K : List Nat} {i : Nat} (hi : i < K.length) :
     K.take (i + 1) = K.take i ++ [K[i]] := by

@@ -97,6 +97,7 @@ inductive Value.PositionsPos : Value → Prop where
   | bool {b : Bool} : Value.PositionsPos (.bool b)
   | num {q : ℚ} : Value.PositionsPos (.num q)
   | amt {q : ℚ} {m : Meas} : Value.PositionsPos (.amt q m)
+  | radical {x : Radical} {d : Dimension} : Value.PositionsPos (.radical x d)
   | text {s : List Nat} : Value.PositionsPos (.text s)
   | range {a b : Value} (ha : Value.PositionsPos a) (hb : Value.PositionsPos b) :
       Value.PositionsPos (.range a b)

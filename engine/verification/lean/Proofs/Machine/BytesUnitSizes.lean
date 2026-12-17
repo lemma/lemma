@@ -12,23 +12,6 @@ open Lemma.eval.units
 
 namespace Lemma.Machine.GlobalBytes
 
-def SizeRead (h : eval.heap.Heap) (i : Usize) (q : math.rationals.Rational) :=
-  eval.cells.num_of h i = ok (some q) ∧ ProbeNumber h i q
-
-theorem sizeRead {h hv nodes i q} (ext : HeapExtends h hv) (post : WfHeap nodes hv)
-    (call : eval.cells.num_of h i = ok (some q)) : SizeRead h i q := by
-  refine ⟨call,?_⟩
-  unfold eval.cells.num_of at call
-  obtain ⟨c,idx,call⟩ := (bind_eq_ok ..).mp call
-  have pos := QueryCanon.vec_index_eq_ok idx
-  have valid := post.inv.valid _ _ (QueryCanon.vec_index_eq_ok (Replay.rx_cell ext idx))
-  cases c <;> try cases Result.ok_injective call
-  all_goals
-    obtain ⟨r,read,done⟩ := (bind_eq_ok ..).mp call
-    cases Option.some.inj (Result.ok_injective done)
-    refine ⟨readValid valid (Replay.rx_rational ext read),_,_,pos,?_,numberReadExt ext valid read⟩
-    first | exact .inl rfl | exact .inr ⟨_,rfl⟩
-
 abbrev SizesCursor := alloc.vec.Vec math.rationals.Rational × Bool × Usize
 abbrev sizesBody (h : eval.heap.Heap) (vs : Slice Usize) (z : SizesCursor) :=
   sizes_of_loop.body h vs z.1 z.2.1 z.2.2
@@ -36,25 +19,21 @@ abbrev sizesBody (h : eval.heap.Heap) (vs : Slice Usize) (z : SizesCursor) :=
 def SizeInputs (xs : List math.rationals.Rational) :=
   ∀ q ∈ xs, Rational.Valid q ∧ Rational.toQ q ≠ 0
 
-def SizesPath (h : eval.heap.Heap) (vs : Slice Usize) (count : Usize)
-    (sizes : alloc.vec.Vec math.rationals.Rational) :=
-  sizes_of h vs count = ok (some sizes) ∧
+def SizesScan (h : eval.heap.Heap) (vs : Slice Usize) (count : Usize)
+    (sizes : alloc.vec.Vec math.rationals.Rational) (good : Bool) :=
   History (sizesBody h vs) (fun z r => z.1.val.length ≤ z.2.2.val ∧ z.2.2.val ≤ vs.val.length ∧
     GraphRoom z.1.val.length rationalBytes ∧
     match r with
     | .done _ => True
     | .cont _ => ∃ v, vs.index_usize z.2.2 = ok v ∧
         ∀ q, eval.cells.num_of h v = ok (some q) → SizeRead h v q)
-    (alloc.vec.Vec.new _,decide (vs.len = count),0#usize) (sizes,true) ∧
+    (alloc.vec.Vec.new _,decide (vs.len = count),0#usize) (sizes,good) ∧
   SizeInputs sizes.val ∧ sizes.val.length ≤ vs.val.length ∧ GraphRoom sizes.val.length rationalBytes
 
-theorem sizesPath {h hv nodes vs count sizes} (ext : HeapExtends h hv) (post : WfHeap nodes hv)
+theorem sizesScan {h hv nodes vs count sizes good} (ext : HeapExtends h hv) (post : WfHeap nodes hv)
     (le : (vs : Slice Usize).val.length ≤ 2^30)
-    (call : sizes_of h vs count = ok (some sizes)) : SizesPath h vs count sizes := by
-  refine ⟨call,?_⟩
-  unfold sizes_of at call
-  obtain ⟨⟨w,good⟩,run,call⟩ := (bind_eq_ok ..).mp call
-  cases good <;> cases Result.ok_injective call
+    (run : sizes_of_loop h vs (alloc.vec.Vec.new _) (decide (vs.len = count)) 0#usize =
+      ok (sizes,good)) : SizesScan h vs count sizes good := by
   have room : ∀ l ≤ vs.val.length, GraphRoom l rationalBytes :=
     fun l limit => graphRoomWide (by unfold VecFits rationalBytes isizeMax; omega) (by decide)
   refine historyOfCall (fun z : SizesCursor => z.1.val.length ≤ z.2.2.val ∧
@@ -100,5 +79,19 @@ theorem sizesPath {h hv nodes vs count sizes} (ext : HeapExtends h hv) (post : W
   all_goals
     cases Result.ok_injective body
     exact ⟨⟨len,cap,fit,True.intro⟩,inputs,len.trans cap,fit⟩
+
+def SizesPath (h : eval.heap.Heap) (vs : Slice Usize) (count : Usize)
+    (sizes : alloc.vec.Vec math.rationals.Rational) :=
+  sizes_of h vs count = ok (some sizes) ∧
+  SizesScan h vs count sizes true
+
+theorem sizesPath {h hv nodes vs count sizes} (ext : HeapExtends h hv) (post : WfHeap nodes hv)
+    (le : (vs : Slice Usize).val.length ≤ 2^30)
+    (call : sizes_of h vs count = ok (some sizes)) : SizesPath h vs count sizes := by
+  refine ⟨call,?_⟩
+  unfold sizes_of at call
+  obtain ⟨⟨w,good⟩,run,call⟩ := (bind_eq_ok ..).mp call
+  cases good <;> cases Result.ok_injective call
+  exact sizesScan ext post le run
 
 end Lemma.Machine.GlobalBytes

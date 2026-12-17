@@ -1,4 +1,5 @@
 module
+public import Proofs.Steps.SizeFactor
 public import Proofs.Query.RustSearchTotalExt
 public import Proofs.Steps.WitnessTyped
 public import Proofs.QueryAbsStepSup
@@ -19,78 +20,6 @@ namespace Lemma.Ir.QueryDepthW.TS
 open Classical QueryTwo AbsStep Lemma.Link
 
 variable {w : World} {A : Annotations} {L : Limits}
-
-/-! ## Rigid witnesses -/
-
-/-- **A rigid witness** is a value the place may have, of a place that may have no `present` source,
-or a boolean of the mode `cond`. -/
-theorem witness_rigid {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (c' : Ctx) (m : Mode) {v : Value}
-    (ho : .val v ∈ witnesses c' ρ a.rep m) (hr : v.Rigid) :
-    MayOut w ρ (.val v) ∧ (¬ MayBePresent w ρ ∨ (m = .cond ∧ ∃ x : Bool, v = .bool x)) := by
-  obtain ⟨x, hx, -, hxe⟩ := witness_real h c' m ho
-  rw [hxe v rfl] at hx
-  refine ⟨hx, ?_⟩
-  by_cases hp : MayBePresent w ρ
-  swap
-  · exact Or.inl hp
-  obtain ⟨p, hrep⟩ := h.top.mpr hp
-  have hparts : .val v ∉ partOuts p := fun hv => by
-    obtain ⟨v', hv', hk⟩ := partOuts_cases hv
-    cases hv'
-    rcases hk with ⟨j, rfl, -⟩ | hl | ho'
-    · exact rigid_not_inst hr j rfl
-    · exact Decide.listLike_not_rigid (h.listsLike v (by rw [hrep]; exact hl)) hr
-    · exact (h.otherKind v (by rw [hrep]; exact ho')).1 hr
-  rw [hrep] at ho
-  cases m with
-  | values => exact absurd ho hparts
-  | pass =>
-    simp only [witnesses, List.mem_cons] at ho
-    rcases ho with ho | ho
-    · simp [presentWitness, Ctx.raise] at ho
-    · exact absurd ho hparts
-  | cond =>
-    simp only [witnesses, List.mem_cons] at ho
-    rcases ho with ho | ho | ho | ho
-    · simp [presentWitness, Ctx.raise] at ho
-    · cases ho; exact Or.inr ⟨rfl, _, rfl⟩
-    · cases ho; exact Or.inr ⟨rfl, _, rfl⟩
-    · exact absurd ho hparts
-
-/-! ## Sizes -/
-
-theorem sizeOut_pos {c : Ctx} {Φ : Frame} {m u : Nat} {oe : Outcome} {v : Value}
-    (ho : sizeOut c Φ m u oe = some (.val v)) : ∃ q, numOf v = some q ∧ 0 < q := by
-  cases oe with
-  | violation => simp [sizeOut] at ho
-  | val v' =>
-    simp only [sizeOut] at ho
-    split at ho
-    · rename_i q hq
-      split_ifs at ho with hle
-      · simp [Ctx.raise] at ho
-      · cases ho
-        exact ⟨q, hq, lt_of_not_ge hle⟩
-    · cases ho
-
-/-- **A witness of the size of a unit** is a number greater than zero, but in the mode `cond`. -/
-theorem witness_size {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) {m : Mode} (hm : m ≠ .cond)
-    {Φ : Frame} {mm u : Nat} (hρ : ρ = ⟨Φ, .sizeOf mm u⟩) {v : Value}
-    (ho : .val v ∈ witnesses w.ctx ρ a.rep m) : ∃ q, numOf v = some q ∧ 0 < q := by
-  obtain ⟨x, hx, -, hxe⟩ := witness_real h w.ctx m ho
-  rw [hxe v rfl] at hx
-  subst hρ
-  have hrig : v.Rigid := QuerySimGiven.mayOut_sizeOf_scalar hx v rfl
-  obtain ⟨-, hnp | ⟨hc, -⟩⟩ := witness_rigid h w.ctx m ho hrig
-  swap
-  · exact absurd hc hm
-  rcases classify hx with hp | ⟨M, rs, hA, -⟩
-  · exact absurd hp hnp
-  cases hA with
-  | step hs _ _ _ =>
-    cases hs with
-    | sizeOf _ _ _ _ ho' => exact sizeOut_pos ho'
-  | keys hx' => rcases hx' with ⟨hx', -⟩ | ⟨hx', -⟩ <;> cases hx'
 
 /-! ## Bounded dimension, booleans -/
 
@@ -285,7 +214,7 @@ theorem witnesses_ext_step (H : Hyp w A L) (hRF : RowsFixed w) {R : Place → AR
   have hN : NodeOk w.ctx N :=
     { dim := hdimN
       lit := litMemo_witnesses w.ctx hW hdom hA
-      size := fun Φ' mm u v hv => witness_size (hA _ (hdom _ _ hv)) hm rfl (hW _ (hdom _ _ hv) _ hv)
+      size := witness_size_memo H hm hW hdom hA hg
       walk := witnesses_walk hRF hm hW hdom hA }
   by_cases hs : e.IsSizeOf
   · obtain ⟨mm, u, rfl⟩ : ∃ mm u, e = .sizeOf mm u := by

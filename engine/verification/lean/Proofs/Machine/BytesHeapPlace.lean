@@ -103,6 +103,7 @@ def ShapeSpace (d : Draft) := ∀ i t, d = .Source i (.Shape t) → TypeSpace t
 
 def PlacePath (h hv : Heap) : Draft → Prop
   | .Num x => NumberPut h hv x
+  | .Radical _ a | .Pair _ a => singleRange h.dims a hv.dims dimBytes
   | .Amount x m => NumberPut h hv x ∧
     match m with
     | .Ratio => h.dims = hv.dims
@@ -149,12 +150,13 @@ theorem placePath {h hv : Heap} {d c} (call : h.place d = ok (c,hv))
     obtain ⟨⟨t,u⟩,ids,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
     exact ⟨storedRange (by decide) rows room.rows,storedRange (by decide) ids room.ids⟩
-  | Text | List | Violation | Instance | Subject =>
+  | Radical | Pair | Text | List | Violation | Instance | Subject =>
     simp only [Heap.place,lift,bind_ok] at call
     obtain ⟨⟨s,v⟩,put,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
     first
     | exact storedRange (by decide) put room.words
+    | exact storedRange (by decide) put room.dims
     | exact storedRange (by decide) put room.ids
     | exact storedRange (by decide) put room.args
     | exact storedRange (by decide) put room.enclosings

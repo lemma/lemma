@@ -12,24 +12,6 @@ open Aeneas Aeneas.Std Result Lemma.Link Lemma.Link.HeapSpec Lemma.Proofs
 
 namespace Lemma.Machine.GlobalBytes
 
-def ClonePath (q : math.rationals.Rational) :=
-  math.rationals.Rational.Insts.CoreCloneClone.clone q = ok q ∧ RationalRoom q ∧
-  match q with
-  | .Small _ => True
-  | .Large p => PushRoom p.numerator.limbs.val.length wordBytes ∧
-      PushRoom p.denominator.limbs.val.length wordBytes ∧
-      math.rationals.Parts.Insts.CoreCloneClone.clone p = ok p ∧
-      LimbCopy p.numerator ∧ LimbCopy p.denominator
-
-theorem clonePath {q} (room : RationalRoom q) : ClonePath q := by
-  refine ⟨rational_clone_eq _,room,?_⟩
-  cases q with
-  | Small => trivial
-  | Large p =>
-    obtain ⟨-,-,num,den⟩ := room
-    exact ⟨pushRoom num.1 (by decide),pushRoom den.1 (by decide),parts_clone_eq _,
-      ⟨natural_clone_eq _,num⟩,natural_clone_eq _,den⟩
-
 abbrev ratioDimension := Array.to_slice (Std.Array.empty (Usize × I64))
 
 def StepFault (k : primitives.Kind) (d : Factors) (step : math.rationals.Rational)

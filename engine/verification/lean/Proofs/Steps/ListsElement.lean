@@ -68,6 +68,10 @@ theorem list_len_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (va
   case amt hv hq hm h =>
     unfold eval.cells.list_len; rw [given_index_cell heap value _ h]
     simp [Value.asList?]
+  case radical _ _ _ _ _ h | pair _ _ _ _ _ _ _ _ _ h =>
+    unfold eval.cells.list_len
+    rw [given_index_cell heap value _ h]
+    simp [Value.asList?]
   case text hp h =>
     unfold eval.cells.list_len; rw [given_index_cell heap value _ h]
     simp [Value.asList?]
@@ -104,6 +108,7 @@ theorem element_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (val
   case bool h => simp [Value.asList?] at hts
   case num hq hv h => simp [Value.asList?] at hts
   case amt hv hq hm h => simp [Value.asList?] at hts
+  case radical | pair => simp [Value.asList?] at hts
   case text hp h => simp [Value.asList?] at hts
   case range hx hy h => simp [Value.asList?] at hts
   case inst hj h => simp [Value.asList?] at hts

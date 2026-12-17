@@ -466,7 +466,7 @@ theorem zeros_loop_spec (width : Usize) (out : alloc.vec.Vec eval.query.hnf.Inte
 @[step]
 theorem zeros_spec (width : Usize) :
     eval.query.hnf.zeros width ⦃ r => RowRep r.val (zeros width.val) ⦄ :=
-  zeros_loop_spec width _ _ (by simp) (by simp [RowRep, alloc.vec.Vec.new])
+  zeros_loop_spec width _ _ (by simp) (by simp [RowRep, alloc.vec.Vec.with_capacity])
 
 /-- The loop of `copied`. -/
 theorem copied_loop_spec (a : Slice eval.query.hnf.Integer) (width : Usize) {ra : List Int}
@@ -507,7 +507,7 @@ theorem copied_loop_spec (a : Slice eval.query.hnf.Integer) (width : Usize) {ra 
 theorem copied_spec (a : Slice eval.query.hnf.Integer) (width : Usize) {ra : List Int}
     (ha : RowRep a.val ra) (hw : width.val ≤ ra.length) :
     eval.query.hnf.copied a width ⦃ r => RowRep r.val (copied width.val ra) ⦄ :=
-  copied_loop_spec a width ha hw _ _ (by simp) (by simp [RowRep, alloc.vec.Vec.new])
+  copied_loop_spec a width ha hw _ _ (by simp) (by simp [RowRep, alloc.vec.Vec.with_capacity])
 
 /-- The loop of `negated`. -/
 theorem negated_loop_spec (a : Slice eval.query.hnf.Integer) (width : Usize) {ra : List Int}
@@ -550,7 +550,7 @@ theorem negated_loop_spec (a : Slice eval.query.hnf.Integer) (width : Usize) {ra
 theorem negated_spec (a : Slice eval.query.hnf.Integer) (width : Usize) {ra : List Int}
     (ha : RowRep a.val ra) (hw : width.val ≤ ra.length) :
     eval.query.hnf.negated a width ⦃ r => RowRep r.val (negated width.val ra) ⦄ :=
-  negated_loop_spec a width ha hw _ _ (by simp) (by simp [RowRep, alloc.vec.Vec.new])
+  negated_loop_spec a width ha hw _ _ (by simp) (by simp [RowRep, alloc.vec.Vec.with_capacity])
 
 /-- The loop of `minus_multiple`. -/
 theorem minus_multiple_loop_spec (a : Slice eval.query.hnf.Integer) (q : eval.query.hnf.Integer)
@@ -605,9 +605,15 @@ theorem minus_multiple_spec (a : Slice eval.query.hnf.Integer) (q : eval.query.h
     (hwb : width.val ≤ rb.length) (hra : ∀ x ∈ ra, Roomy x) (hz : Roomy z)
     (hrb : ∀ x ∈ rb, Roomy x) :
     eval.query.hnf.minus_multiple a q b width ⦃ r =>
-      RowRep r.val (minusMultiple width.val ra z rb) ⦄ :=
-  minus_multiple_loop_spec a q b width ha hq hb hwa hwb hra hz hrb _ _ (by simp)
-    (by simp [RowRep, alloc.vec.Vec.new])
+      RowRep r.val (minusMultiple width.val ra z rb) ⦄ := by
+  unfold eval.query.hnf.minus_multiple
+  step with is_zero_spec hq as ⟨zero, hzq⟩
+  split
+  · rename_i h
+    rw [hzq.mp h]
+    simpa [minusMultiple, copied] using copied_spec a width ha hwa
+  · exact minus_multiple_loop_spec a q b width ha hq hb hwa hwb hra hz hrb _ _ (by simp)
+      (by simp [RowRep, alloc.vec.Vec.with_capacity])
 
 /-- `check_width`: a row of `width` entries passes. -/
 theorem check_width_spec (row : Slice eval.query.hnf.Integer) (width : Usize)
@@ -997,12 +1003,12 @@ theorem columns_loop_spec (width : Usize)
       have h00 : (0#usize : Usize).val = 0 := by simp
       have hRRl : RR.val.length ≤ Usize.max := RR.property
       step with gather_loop_spec width RR c hR' hRl' hlt' acc
-        (alloc.vec.Vec.new (alloc.vec.Vec eval.query.hnf.Integer)) 0#usize (xa := zeros width.val)
-        (xo := []) (by simp) hacc (by simp [RowsRep, alloc.vec.Vec.new]) (zeros_length _)
+        (alloc.vec.Vec.with_capacity (alloc.vec.Vec eval.query.hnf.Integer) RR.len) 0#usize (xa := zeros width.val)
+        (xo := []) (by simp) hacc (by simp [RowsRep, alloc.vec.Vec.with_capacity]) (zeros_length _)
         (by simp) (by
           rw [h00, List.drop_zero]
           exact fun r h => hcr r (List.mem_append_left _ h))
-        (by simp [alloc.vec.Vec.new]; rw [← hR'.length_eq]; exact hRRl)
+        (by simp [alloc.vec.Vec.with_capacity]; rw [← hR'.length_eq]; exact hRRl)
         as ⟨acc1, others, ha1, ho1, _, _⟩
       rw [List.drop_zero] at ha1 ho1
       obtain ⟨y, hy, hyv⟩ := rowRep_get ha1 (i := c.val) (by rw [hgl.1]; exact hlt')

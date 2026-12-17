@@ -125,42 +125,12 @@ theorem top_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     simp only [hb, Bool.false_eq_true, ↓reduceIte]
     rw [slice_index_ok vs 1#usize b (by simp [hvab])]
     simp only [Std.bind_ok]
-    cases hy with
-    | bool h =>
-      rw [given_index_cell heap b _ h]
+    rcases top_count_spec (i := b) hy with ⟨hm, hcount⟩ | ⟨q, cnt, hm, hcount, hcm⟩
+    · rw [hcount]
       simp only [Std.bind_ok, spec_ok]
       exact grow_refl _ _ _
-    | amt h hv hq hm =>
-      rw [given_index_cell heap b _ h]
-      simp only [Std.bind_ok, spec_ok]
-      exact grow_refl _ _ _
-    | text h _ hp =>
-      rw [given_index_cell heap b _ h]
-      simp only [Std.bind_ok, spec_ok]
-      exact grow_refl _ _ _
-    | inst h hj =>
-      rw [given_index_cell heap b _ h]
-      simp only [Std.bind_ok, spec_ok]
-      exact grow_refl _ _ _
-    | list h _ ht =>
-      rw [given_index_cell heap b _ h]
-      simp only [Std.bind_ok, spec_ok]
-      exact grow_refl _ _ _
-    | keyed h _ _ hr =>
-      rw [given_index_cell heap b _ h]
-      simp only [Std.bind_ok, spec_ok]
-      exact grow_refl _ _ _
-    | range h hl hh =>
-      rw [given_index_cell heap b _ h]
-      simp only [Std.bind_ok, spec_ok]
-      exact grow_refl _ _ _
-    | @num _ xn r q h hr hv hq =>
-      rw [given_index_cell heap b _ h]
+    · rw [hcount]
       simp only [Std.bind_ok]
-      obtain ⟨r', hr', hrr⟩ := spec_imp_exists (rational_spec heap hr)
-      rw [hr']
-      simp only [Std.bind_ok]
-      subst r'
       rw [slice_index_ok vs 0#usize a (by simp [hvab])]
       simp only [Std.bind_ok]
       obtain ⟨o, ho, hlm⟩ := spec_imp_exists (list_len_spec heap a x hx)
@@ -178,26 +148,18 @@ theorem top_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
           have hlts : ts.length ≤ 2 ^ 30 := hRoom.asList_len hx hxa
           have hSe : ∀ z ∈ GrowObjs.elems ts, z ∈ S := fun z hz => hS z
             (List.mem_append_left _ (by simpa [topElems, asTs_of hxa] using hz))
-          obtain ⟨cnt, hcnt, hcm⟩ := spec_imp_exists (count_of_spec r hv)
-          rw [hcnt]
-          simp only [Std.bind_ok]
-          have hqx : Rational.toQ r = q := hq
-          have hyr : ValueRep ctx.program.exprs.nodes.val heap b.val (.num q) :=
-            .num h hr hv hq
           cases cnt with
           | Not =>
-            have hnex : ¬ ∃ n : ℕ, (n : ℚ) = q := by rw [← hqx]; exact hcm
+            have hnex : ¬ ∃ n : ℕ, (n : ℝ) = q := hcm
             have hreq : RequirementRep ctx.program.exprs.nodes.val heap
-                (eval.heap.Requirement.CountWhole b) (.countWhole (.num q)) := hyr
-            have hout : Ir.topOut c Φ [x, .num q] = some (c.raise Φ (.countWhole (.num q))) := by
-              simp [Ir.topOut, hxa, hnex]
+                (eval.heap.Requirement.CountWhole b) (.countWhole y) := hy
+            have hout : Ir.topOut c Φ [x, y] = some (c.raise Φ (.countWhole y)) := by
+              exact topOut_not hm hxa hnex
             step with s1_raise_grow (c := c) hP hT rfl hwf hWP.1 (by omega) hΦ hreq as
               ⟨o1, heap1, hg⟩
             exact hg S fun z hz => hS z (List.mem_append_right _ (by
               rw [hout]; simpa [optObjs, outObjs_raise] using hz))
           | Some n =>
-            have hnq : (n.val : ℚ) = q := by rw [← hqx]; exact hcm
-            have hex : ∃ m : ℕ, (m : ℚ) = q := ⟨n.val, hnq⟩
             have hpre := as_list_prefix_grow heap a n x ts hwf (by
               have := hRoom.len (2 * 2 ^ 30 + 2) (by norm_num); omega) hx hxa hSe
             step with hpre as ⟨first, heap1, hg1, hgr1, hth1⟩
@@ -207,17 +169,15 @@ theorem top_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
               omega
             have hl1 : heap1.cells.val.length + 2 ≤ Usize.max := by
               have := hg1.2.2.1; have := hRoom.len (2 * 2 ^ 30 + 2) (by norm_num); omega
-            have hout : Ir.topOut c Φ [x, .num q] = some (.val (.list (ts.take n.val))) := by
-              simp [Ir.topOut, hxa, hex, rat_natCast_take hnq]
+            have hout : Ir.topOut c Φ [x, y] = some (.val (.list (ts.take n.val))) := by
+              exact topOut_take hm hxa hcm
             have hvl := value_list_grow heap1 first _ hg1.2.1 hl1 hl30 hth1
-              (hS _ (List.mem_append_right _ (by simp [hout, optObjs, outObjs])))
+              (hS _ (List.mem_append_right _ (by simp [hout, optObjs, outObjs, operandObjs])))
             unfold eval.cells.value_list at hvl
             step with hvl as ⟨v, heap2, hg2, hvr, hgr2⟩
             exact grow_trans hgr1 hgr2
           | More =>
             obtain ⟨N, hNq, hN⟩ := hcm
-            have hNq' : (N : ℚ) = q := by rw [← hqx]; exact hNq
-            have hex : ∃ m : ℕ, (m : ℚ) = q := ⟨N, hNq'⟩
             have hlenv : len.val = ts.length := hlm
             have hpre := as_list_prefix_grow heap a len x ts hwf (by
               have := hRoom.len (2 * 2 ^ 30 + 2) (by norm_num); omega) hx hxa hSe
@@ -230,10 +190,10 @@ theorem top_out_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
               have := hg1.2.2.1; have := hRoom.len (2 * 2 ^ 30 + 2) (by norm_num); omega
             have htake : ts.take len.val = ts := List.take_of_length_le (by omega)
             have htake2 : ts.take N = ts := List.take_of_length_le (by omega)
-            have hout : Ir.topOut c Φ [x, .num q] = some (.val (.list ts)) := by
-              simp [Ir.topOut, hxa, hex, rat_natCast_take hNq', htake2]
+            have hout : Ir.topOut c Φ [x, y] = some (.val (.list ts)) := by
+              rw [topOut_take hm hxa hNq, htake2]
             have hvl := value_list_grow heap1 first _ hg1.2.1 hl1 hl30 hth1
-              (hS _ (List.mem_append_right _ (by simp [hout, optObjs, outObjs, htake])))
+              (hS _ (List.mem_append_right _ (by simp [hout, optObjs, outObjs, operandObjs, htake])))
             unfold eval.cells.value_list at hvl
             step with hvl as ⟨v, heap2, hg2, hvr, hgr2⟩
             exact grow_trans hgr1 hgr2

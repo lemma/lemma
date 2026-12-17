@@ -113,6 +113,10 @@ theorem lens_le {nodes : List ir.program.Node} {heap : eval.heap.Heap} (hw : WfH
     intro k hk
     have := this k hk
     omega
+  | Radical _ s | Pair _ s =>
+    simp only [CellSmall] at hsm
+    simp [idLens, wordLens, dimLens, rowLens, argLens, enclosingLens]
+    omega
   | Amount x m =>
     obtain ⟨r, hr, hrv⟩ := hv
     have := numberWordLens_le hr hrv

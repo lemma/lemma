@@ -22,7 +22,7 @@ theorem PlaceRk.mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : �
 theorem ValRk.mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀ Ψ, S Ψ → S' Ψ)
     {κ : Place} {v : Value} (h : ValRk c A S κ v) : ValRk c A S' κ v :=
   ValRk.rec (motive_1 := fun v _ => ValRk c A S' κ v) (motive_2 := fun t _ => ThunkRk c A S' κ t)
-    ValRk.bool ValRk.num ValRk.amt ValRk.text
+    ValRk.bool ValRk.num ValRk.amt ValRk.radical ValRk.text
     (fun _ _ ih1 ih2 => ValRk.range ih1 ih2)
     (fun _ ih => ValRk.list ih)
     (fun h hr => ValRk.inst (hS _ h) hr)
@@ -35,7 +35,7 @@ theorem ValRk.mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀
 theorem ThunkRk.mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀ Ψ, S Ψ → S' Ψ)
     {κ : Place} {t : Thunk} (h : ThunkRk c A S κ t) : ThunkRk c A S' κ t :=
   ThunkRk.rec (motive_1 := fun v _ => ValRk c A S' κ v) (motive_2 := fun t _ => ThunkRk c A S' κ t)
-    ValRk.bool ValRk.num ValRk.amt ValRk.text
+    ValRk.bool ValRk.num ValRk.amt ValRk.radical ValRk.text
     (fun _ _ ih1 ih2 => ValRk.range ih1 ih2)
     (fun _ ih => ValRk.list ih)
     (fun h hr => ValRk.inst (hS _ h) hr)

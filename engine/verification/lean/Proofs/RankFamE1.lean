@@ -23,6 +23,7 @@ theorem valRk_flat {c : Ctx} {A : Annotations} {S : Frame → Prop} {κ : Place}
   | .bool _, _ => .bool
   | .num _, _ => .num
   | .amt _ _, _ => .amt
+  | .radical _ _, _ => .radical
   | .text _, _ => .text
   | .range lo hi, h => .range (valRk_flat lo h.1) (valRk_flat hi h.2)
   | .list _, h => absurd h (by simp [Value.Flat])

@@ -658,6 +658,7 @@ inductive GoodV (w : World) (A : Annotations) : Place → Value → Prop where
   | bool {κ : Place} {b : Bool} : GoodV w A κ (.bool b)
   | num {κ : Place} {q : ℚ} : GoodV w A κ (.num q)
   | amt {κ : Place} {q : ℚ} {m : Meas} : GoodV w A κ (.amt q m)
+  | radical {κ : Place} {x : Radical} {d : Dimension} : GoodV w A κ (.radical x d)
   | text {κ : Place} {s : List Nat} : GoodV w A κ (.text s)
   | range {κ : Place} {a b : Value} (ha : GoodV w A κ a) (hb : GoodV w A κ b) :
       GoodV w A κ (.range a b)

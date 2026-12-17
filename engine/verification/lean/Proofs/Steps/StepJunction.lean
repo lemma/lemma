@@ -507,7 +507,7 @@ theorem StepRefines.junction_proof : StepRefines.junction :=
           intro M rs' o' hs
           cases hs with
           | and h ho => exact ⟨_, h, ho⟩)
-      unfold eval.steps.step
+      unfold eval.steps.step eval.steps.step_with_reads
       rw [s1_node_index ctx place _ hn]
       simp only [bind_ok]
   | or xs =>
@@ -518,7 +518,7 @@ theorem StepRefines.junction_proof : StepRefines.junction :=
           intro M rs' o' hs
           cases hs with
           | or h ho => exact ⟨_, h, ho⟩)
-      unfold eval.steps.step
+      unfold eval.steps.step eval.steps.step_with_reads
       rw [s1_node_index ctx place _ hn]
       simp only [bind_ok]
   | _ => exact absurd hfam (by simp [Fam.junction])

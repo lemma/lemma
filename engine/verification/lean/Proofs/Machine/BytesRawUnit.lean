@@ -299,6 +299,7 @@ theorem unitRaw {ctx h m p fs s hv} (env : DimensionEnv ctx)
       subst h2
       exact ⟨values,dim,tail,narrow,narrowPath env (by simpa [width] using size) narrow,copy,
         suffix,rawRoom bound (by decide),o,rfl,unitOutPath (sizeLight wf build) wf' limit bytes
+          (narrowLength (narrowPath env (by simpa [width] using size) narrow))
           (by simpa using bound) finish⟩
 
 end Lemma.Machine.GlobalBytes

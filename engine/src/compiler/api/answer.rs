@@ -224,6 +224,11 @@ impl Explanation {
     pub fn value(&self) -> Option<Value> {
         decode_result(&self.state, self.result)
     }
+
+    /// A separately rounded preview of an exact radical, when certified.
+    pub fn decimal_preview(&self) -> Option<String> {
+        radical_preview(&self.state, self.result)
+    }
 }
 
 impl Requirement {
@@ -253,6 +258,23 @@ impl Requirement {
 }
 
 pub use crate::runtime::{Requirement, Value, Violation};
+
+fn radical_preview(state: &State, result: CoreOutcome) -> Option<String> {
+    let CoreOutcome::Val(id) = result else {
+        return None;
+    };
+    let answer = state.borrow();
+    let heap = answer.heap();
+    let Cell::Radical(handle, _) = heap.cells[id] else {
+        return None;
+    };
+    let q = parts(&crate::runtime::eval::exact::preview(heap, handle)?);
+    Some(super::decimal::render(
+        q.is_negative(),
+        q.numerator(),
+        q.denominator(),
+    ))
+}
 
 fn decode_result(state: &State, result: CoreOutcome) -> Option<Value> {
     match result {
@@ -293,6 +315,11 @@ impl Outcome {
     /// Read the typed result. Inspect [`Outcome::violations`] if there is no value.
     pub fn value(&self) -> Option<Value> {
         decode_result(&self.0.state, self.0.result)
+    }
+
+    /// A separately rounded preview of an exact radical, when certified.
+    pub fn decimal_preview(&self) -> Option<String> {
+        radical_preview(&self.0.state, self.0.result)
     }
 
     /// The selected spec name and caller-visible instance path.

@@ -44,6 +44,7 @@ theorem hold_rV (hi : ∀ i, C.inst i → oI K i → C'.inst (rI fk i))
   | .bool b => HoldV.bool b
   | .num q => HoldV.num q
   | .amt q m => HoldV.amt q m
+  | .radical x d => HoldV.radical x d
   | .text s => HoldV.text s
   | .range ha hb' => by
     rw [oV_range] at ho

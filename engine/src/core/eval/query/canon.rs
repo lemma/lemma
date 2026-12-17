@@ -155,6 +155,8 @@ fn kids(heap: &Heap, id: usize) -> Vec<usize> {
         | Cell::PathPush(_, _)
         | Cell::Bool(_)
         | Cell::Num(_)
+        | Cell::Radical(_, _)
+        | Cell::Pair(_, _)
         | Cell::Amount(_, _)
         | Cell::Text(_) => {}
         Cell::Range(a, b) => {
@@ -203,6 +205,8 @@ fn kid_count(heap: &Heap, id: usize) -> usize {
         | Cell::PathPush(_, _)
         | Cell::Bool(_)
         | Cell::Num(_)
+        | Cell::Radical(_, _)
+        | Cell::Pair(_, _)
         | Cell::Amount(_, _)
         | Cell::Text(_) => 0,
         Cell::Range(_, _) => 2,

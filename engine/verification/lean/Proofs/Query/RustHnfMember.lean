@@ -79,8 +79,9 @@ theorem hnf_spec (vectors : Slice (alloc.vec.Vec eval.query.hnf.Integer)) (width
       List.Forall₂ PivotRep r.val (hnf width.val V) ∧
         ∀ P ∈ hnf width.val V, P.row.length = width.val ⦄ := by
   unfold eval.query.hnf.hnf
+  dsimp only
   obtain ⟨rest, hr, hrv⟩ := spec_imp_exists (hnf_copy_loop_spec vectors width hV hVl
-    (alloc.vec.Vec.new _) 0#usize (by simp) (by simp [RowsRep, alloc.vec.Vec.new]))
+    (alloc.vec.Vec.with_capacity _ (Slice.len vectors)) 0#usize (by simp) (by simp [RowsRep, alloc.vec.Vec.with_capacity]))
   rw [hr, bind_ok]
   have h0 : (0#usize : Usize).val = 0 := by simp
   have := columns_loop_spec width rest (alloc.vec.Vec.new eval.query.hnf.Pivot) 0#usize

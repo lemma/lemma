@@ -46,6 +46,7 @@ theorem rigid_clean {P : Program} {v : Value} (h : v.Rigid) : CleanV P v := by
     | bool b => exact .bool b
     | num q => exact .num q
     | amt q m => exact .amt q m
+    | radical x d => exact .radical x d
     | text s => exact .text s
     | _ => simp [view] at hv
   | range _ _ iha ihb => exact .range iha ihb
@@ -322,6 +323,7 @@ theorem CleanV.ren {v : Value} (h : CleanV P v) : CleanV P (rV fk v) :=
   | .bool b => .bool b
   | .num q => .num q
   | .amt q m => .amt q m
+  | .radical x d => .radical x d
   | .text s => .text s
   | .range ha hb => .range (CleanV.ren ha) (CleanV.ren hb)
   | @CleanV.list _ ts hts => by
@@ -392,6 +394,7 @@ theorem CleanV.oV {v : Value} (h : CleanV P v) : oV (fun _ => True) v :=
   | .bool _ => by simp [Ren.oV]
   | .num _ => by simp [Ren.oV]
   | .amt _ _ => by simp [Ren.oV]
+  | .radical _ _ => by simp [Ren.oV]
   | .text _ => by simp [Ren.oV]
   | .range ha hb => (oV_range _ _ _).mpr ⟨CleanV.oV ha, CleanV.oV hb⟩
   | .list hts => (oV_list _ _).mpr fun t ht => CleanT.oT (hts t ht)

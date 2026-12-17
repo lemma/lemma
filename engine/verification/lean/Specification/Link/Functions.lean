@@ -89,6 +89,7 @@ def CellSmall (n : Nat) : eval.heap.Cell → Prop
   | .Keyed s v => s.len.val ≤ 2 ^ 30 ∧ v.len.val ≤ 2 ^ 51
   | .Text s => s.len.val < nameLimit
   | .Amount _ (.Dimension s) => s.len.val ≤ nameLimit
+  | .Radical _ s | .Pair _ s => s.len.val ≤ nameLimit
   | .Instance _ _ s => s.len.val ≤ 2 ^ 28
   | .Subject _ _ s => s.len.val ≤ n
   | .Source _ r => ∀ k ∈ reqIdLens r, k ≤ 2 ^ 51

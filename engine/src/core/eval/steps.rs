@@ -16,7 +16,7 @@ use crate::eval::heap::{Arg, Draft, Heap, Requirement, Seg};
 use crate::eval::lists::{end_out, member_out, range_out};
 use crate::eval::outcome::{Memo, Outcome, Place, Stepped};
 use crate::eval::outcomes::{is_bool, junction, prim_out, raise, strict, Strict};
-use crate::eval::reads::{force, gather, get, pass, places_of, Forced, Gathered};
+use crate::eval::reads::{force, gather, get, pass_with_reads, places_of, Forced, Gathered};
 use crate::eval::steps_lists::step_list_operator;
 use crate::eval::units::{is_size_frame, size_out, size_places, unit_out};
 use crate::ir::program::Node;
@@ -24,6 +24,19 @@ use crate::ir::program::Node;
 /// The rule of a place (Lean `Step`). The cursor from `Stepped::Need` skips
 /// list elements or logical operands whose outcomes did not stop the rule.
 pub fn step(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place, cursor: usize) -> Stepped {
+    step_with_reads(ctx, heap, memo, place, cursor, true)
+}
+
+/// When only the outcome is consumed, omit read lists that serve solely as output.
+/// Every operand lookup and suspension still occurs in the same order.
+pub(super) fn step_with_reads(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    place: Place,
+    cursor: usize,
+    keep: bool,
+) -> Stepped {
     match &ctx.program.exprs.nodes[place.expr] {
         Node::Boolean(b) => Stepped::Done(Vec::new(), Outcome::Val(value_bool(heap, *b))),
         Node::Number(q) => Stepped::Done(Vec::new(), Outcome::Val(value_num(heap, q.clone()))),
@@ -32,14 +45,14 @@ pub fn step(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place, cursor: usize)
             Stepped::Done(Vec::new(), Outcome::Val(v))
         }
         Node::SelfInstance => step_self(heap, place),
-        Node::Name(l) => step_name(ctx, heap, memo, place, *l),
+        Node::Name(l) => step_name(ctx, heap, memo, place, *l, keep),
         Node::Binder(k) => step_binder(heap, memo, place, *k),
         Node::Project(e, l, _, _) => step_project(ctx, heap, memo, place, *e, *l),
         Node::Apply(f, n, args) => step_apply(heap, place, *f, *n, args),
         Node::Given(l, fallback) => step_given(ctx, heap, memo, place, *l, *fallback, cursor),
         Node::Unit(factors) => step_unit(ctx, heap, memo, place, factors),
         Node::SizeOf(m, u) => step_size_of(ctx, heap, memo, place, *m, *u),
-        Node::Prim(op, es) => step_prim(ctx, heap, memo, place, *op, es),
+        Node::Prim(op, es) => step_prim(ctx, heap, memo, place, *op, es, keep),
         Node::Range(lo, hi) => {
             step_strict(heap, memo, place, StrictKind::Range, &two_ids(*lo, *hi))
         }
@@ -48,7 +61,7 @@ pub fn step(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place, cursor: usize)
         Node::Member(x, r) => step_strict(heap, memo, place, StrictKind::Member, &two_ids(*x, *r)),
         Node::And(es) => junction_at(heap, memo, place, false, es, cursor),
         Node::Or(es) => junction_at(heap, memo, place, true, es, cursor),
-        Node::Choose(d, bs, _) => step_choose(heap, memo, place, *d, bs),
+        Node::Choose(d, bs, _) => step_choose(heap, memo, place, *d, bs, keep),
         Node::Violate(g, es, _) => step_violate(ctx, heap, memo, place, *g, es),
         Node::List(es, _) => step_list(heap, place, es),
         _ => step_list_operator(ctx, heap, memo, place, cursor),
@@ -62,14 +75,21 @@ fn step_self(heap: &mut Heap, place: Place) -> Stepped {
 }
 
 /// `name`: the outcome of the member's place (Lean `Step.name`).
-fn step_name(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place, l: usize) -> Stepped {
+fn step_name(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    place: Place,
+    l: usize,
+    keep: bool,
+) -> Stepped {
     let instance = frame_instance(heap, place.frame);
     let d = instance_definition(heap, instance);
     match ctx.member(d, l) {
         None => panic!("BUG: no rule applies: a name is a member of the definition of the frame"),
         Some(m) => {
             let p = member_place(heap, instance, l, m.expr);
-            pass(memo, p)
+            pass_with_reads(memo, p, keep)
         }
     }
 }
@@ -246,7 +266,12 @@ enum PrimInputs {
 
 /// Binary primitives often suspend once per operand. Keep the first outcome
 /// on the stack until both reads are available.
-fn prim_inputs(memo: &Memo, frame: usize, es: &[usize]) -> Result<(Vec<Place>, PrimInputs), Place> {
+fn prim_inputs(
+    memo: &Memo,
+    frame: usize,
+    es: &[usize],
+    keep: bool,
+) -> Result<(Vec<Place>, PrimInputs), Place> {
     if es.len() == 2 {
         let first = Place { frame, expr: es[0] };
         let a = match get(memo, first) {
@@ -256,7 +281,14 @@ fn prim_inputs(memo: &Memo, frame: usize, es: &[usize]) -> Result<(Vec<Place>, P
         let second = Place { frame, expr: es[1] };
         return match get(memo, second) {
             None => Err(second),
-            Some(b) => Ok((two_places(first, second), PrimInputs::Pair(a, b))),
+            Some(b) => Ok((
+                if keep {
+                    two_places(first, second)
+                } else {
+                    Vec::new()
+                },
+                PrimInputs::Pair(a, b),
+            )),
         };
     }
     let reads = places_of(frame, es);
@@ -274,8 +306,9 @@ fn step_prim(
     place: Place,
     op: crate::ir::syntax::Op,
     es: &[usize],
+    keep: bool,
 ) -> Stepped {
-    match prim_inputs(memo, place.frame, es) {
+    match prim_inputs(memo, place.frame, es, keep) {
         Err(p) => Stepped::Need(p, 0),
         Ok((reads, inputs)) => {
             let frame = place.frame;
@@ -436,6 +469,7 @@ fn step_choose(
     place: Place,
     default: usize,
     branches: &[crate::ir::program::Branch],
+    keep: bool,
 ) -> Stepped {
     let mut reads = Vec::new();
     let mut i = branches.len();
@@ -448,7 +482,9 @@ fn step_choose(
         match get(memo, condition) {
             None => return Stepped::Need(condition, 0),
             Some(o) => {
-                reads.push(condition);
+                if keep {
+                    reads.push(condition);
+                }
                 if is_bool(heap, true, o) {
                     let body = Place {
                         frame: place.frame,
@@ -457,7 +493,9 @@ fn step_choose(
                     return match get(memo, body) {
                         None => Stepped::Need(body, 0),
                         Some(ob) => {
-                            reads.push(body);
+                            if keep {
+                                reads.push(body);
+                            }
                             Stepped::Done(reads, ob)
                         }
                     };
@@ -479,7 +517,9 @@ fn step_choose(
     match get(memo, fallback) {
         None => Stepped::Need(fallback, 0),
         Some(o) => {
-            reads.push(fallback);
+            if keep {
+                reads.push(fallback);
+            }
             Stepped::Done(reads, o)
         }
     }

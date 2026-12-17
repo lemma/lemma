@@ -1,6 +1,7 @@
 module
 
 public import Proofs.Units
+public import Proofs.Math.NumericView
 
 /-! Theorem 6, units: the amounts that evaluation combines are of one measure, and the
 sizes of supplied amounts are read. -/
@@ -19,29 +20,7 @@ theorem amountsOfTheirMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : Lis
   have h := hT _ ht
   rw [hv] at h
   cases h with
-  | scalar h =>
-    cases v <;> simp only [Value.OfElem] at h
-    case amt q m => exact ⟨q, by rw [h.1]⟩
-
-
-theorem suppliedOut_val {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ} {exps : List Int}
-    {dim : Dimension} {vs : List Value} {v : Value}
-    (h : suppliedOut c Φ names n exps dim vs = some (.val v)) :
-    ∃ qs, vs.mapM numOf = some qs ∧ qs.length = names.length ∧ (∀ q ∈ qs, 0 < q) ∧
-      ∃ p, suppliedProduct n (qs.zip exps) = .ok p ∧
-        v = .amt p (if exps = [] then .ratio else .dimension dim) := by
-  unfold suppliedOut at h
-  obtain ⟨qs, hq, h⟩ := Option.bind_eq_some_iff.mp h
-  by_cases hc : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
-  · rw [ite_eq_left_of_eq_true _ _ (eq_true hc)] at h
-    refine ⟨qs, hq, hc.1, hc.2, ?_⟩
-    cases hp : suppliedProduct n (qs.zip exps) with
-    | ok p =>
-      rw [hp] at h
-      simp only [Option.some.injEq, Outcome.val.injEq] at h
-      exact ⟨p, rfl, h.symm⟩
-    | error e => simp [hp, Ctx.raise] at h
-  · simp [hc] at h
+  | scalar h => exact ofElem_measure.mp h
 
 theorem Forces.lift {M M' : Memo} (hs : ∀ π o, M π = some o → M' π = some o) {t : Thunk}
     {rs : List Place} {o : Outcome} (h : Forces M t rs o) : Forces M' t rs o := by
@@ -68,19 +47,17 @@ theorem pathsReadW_length {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key} {os
 /-- The sizes that a supplied amount reads: the units are in the instances that its paths name. -/
 theorem supplied_sizes_aux (c : Ctx) (M : Memo) (w : Outcome) (hw : ∀ v, w ≠ .val v) :
     ∀ (fs : List (Key × Nat × Nat × Int)) (os osS : List Outcome) (rj : List Place)
-      (vo vS : List Value) (qs : List ℚ),
+      (vo vS : List Value),
     PathsReadW c M w (fs.map (·.1)) os rj →
     Gets M (sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) osS →
-    os = vo.map Outcome.val → osS = vS.map Outcome.val → vS.mapM numOf = some qs →
-    qs.length = fs.length →
-    ∀ p ∈ fs.zip qs, ∃ (j : Instance) (rs : List Place) (x : Value),
-      InstanceAt c M p.1.1 j rs ∧ M ⟨j.sizeFrame, .sizeOf p.1.2.1 p.1.2.2.1⟩ = some (.val x) ∧
-        numOf x = some p.2 := by
+    os = vo.map Outcome.val → osS = vS.map Outcome.val → vS.length = fs.length →
+    ∀ p ∈ fs.zip vS, ∃ (j : Instance) (rs : List Place),
+      InstanceAt c M p.1.1 j rs ∧ M ⟨j.sizeFrame, .sizeOf p.1.2.1 p.1.2.2.1⟩ = some (.val p.2) := by
   intro fs
   induction fs with
-  | nil => intro _ _ _ _ _ _ _ _ _ _ _ _ p hp; simp at hp
+  | nil => intro _ _ _ _ _ _ _ _ _ _ p hp; simp at hp
   | cons f fs' ih =>
-    intro os osS rj vo vS qs hj hs ho hos hq hl p hp
+    intro os osS rj vo vS hj hs ho hos hl p hp
     simp only [List.map_cons] at hj
     cases hj with
     | wrong hw' hr =>
@@ -105,16 +82,11 @@ theorem supplied_sizes_aux (c : Ctx) (M : Memo) (w : Outcome) (hw : ∀ v, w ≠
       | cons w' vS' =>
       simp only [List.map_cons, List.cons.injEq] at hos
       obtain ⟨rfl, rfl⟩ := hos
-      simp only [List.mapM_cons, Option.bind_eq_bind] at hq
-      obtain ⟨q0, hq0, hq⟩ := Option.bind_eq_some_iff.mp hq
-      obtain ⟨qs', hqs', hq⟩ := Option.bind_eq_some_iff.mp hq
-      simp only [Option.pure_def, Option.some.injEq] at hq
-      subst hq
       simp only [List.length_cons, add_left_inj] at hl
       simp only [List.zip_cons_cons, List.mem_cons] at hp
       rcases hp with rfl | hp
-      · exact ⟨_, _, w', hi, h2, hq0⟩
-      · exact ih _ _ _ vo' vS' qs' hr hr2 rfl rfl hqs' hl p hp
+      · exact ⟨_, _, hi, h2⟩
+      · exact ih _ _ _ vo' vS' hr hr2 rfl rfl hl p hp
 
 
 theorem amount_sizes {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {M : Memo}
@@ -124,9 +96,7 @@ theorem amount_sizes {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {M : Memo}
     (hg : Gets M (sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) osS)
     (ho : strict (os ++ osS) (fun vs => suppliedOut c Φ (fs.map fun f => (f.2.1, f.2.2.1)) n
         (fs.map fun f => f.2.2.2) (c.prog.factorsDim fs) (vs.drop fs.length)) = some (.val v)) :
-    ∃ qs, SuppliedSizesRead c es fs qs ∧
-      ∃ p, suppliedProduct n (qs.zip (fs.map fun f => f.2.2.2)) = .ok p ∧
-        v = .amt p (if fs = [] then .ratio else .dimension (c.prog.factorsDim fs)) := by
+    SuppliedAmountAt c es Φ n fs v := by
   rcases FPrim.strict_cases ho with ⟨S, hS, h⟩ | ⟨vs, hvs, hf⟩
   · cases h
   · obtain ⟨vo, vS, hvo, hvS, rfl⟩ := mapM_value_append hvs
@@ -136,24 +106,39 @@ theorem amount_sizes {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {M : Memo}
       simp only [List.length_map] at h2
       omega
     rw [List.drop_left' hlen] at hf
-    obtain ⟨qs, hq, hql, hpos, p, hp, hv⟩ := suppliedOut_val hf
+    obtain ⟨qs, hq, hql, hpos, hv⟩ := suppliedOut_real (by simp) hf
     have hos := ListKeysProof.mapM_value_eq hvo
     have hosS := ListKeysProof.mapM_value_eq hvS
     simp only [List.length_map] at hql
     have hw : ∀ x, c.raise Φ (.shape Tm) ≠ .val x := by
       intro x h
       simp [Ctx.raise] at h
-    refine ⟨qs, ⟨hql, hpos, ?_⟩, p, hp, ?_⟩
+    have len : vS.length = fs.length := (ListKeysProof.mapM_length_some hq).symm.trans hql
+    refine ⟨vS,qs,⟨len,?_⟩,hq,hql,hpos,hf,hv,?_⟩
     · intro pr hpr
-      obtain ⟨j, rs, w, h1, h2, h3⟩ :=
-        supplied_sizes_aux c M _ hw fs os osS rj vo vS qs hj hg hos hosS hq hql pr hpr
+      obtain ⟨j, rs, h1, h2⟩ :=
+        supplied_sizes_aux c M _ hw fs os osS rj vo vS hj hg hos hosS len pr hpr
       obtain ⟨D, sz, hD, hsz, hm⟩ := sizeOf_val hA (hs _ _ h2)
-      exact ⟨j, rs, D, sz, w, h1.lift hs, hD, hsz, hm, h3⟩
-    · simpa using hv
+      exact ⟨j, rs, D, sz, h1.lift hs, hD, hsz, hm⟩
+    · cases num : vS.mapM numOf with
+      | some rs =>
+        obtain ⟨_,p,hp,rfl⟩ := suppliedProducts _ _ _ _ _ _ _ _ _ num hf
+        exact ⟨by simp, suppliedProduct_fits hp⟩
+      | none =>
+        have ne : fs ≠ [] := by
+          intro e
+          rw [e,List.length_nil] at len
+          rw [List.eq_nil_of_length_eq_zero len] at num
+          contradiction
+        simp only [suppliedOut,num,List.length_map,ite_true] at hf
+        rcases symbolicAmount_cases hf with ⟨_,_,bad⟩ | ⟨w,eq,ht⟩
+        · contradiction
+        cases Outcome.val.inj eq
+        simpa [ne] using ht
 
 /-- A supplied amount that is a value reads the sizes of its units. -/
 theorem suppliedAmounts (c : Ctx) (es : List Entry) (hA : IsAnswer c es) : SuppliedAmounts c es := by
-  intro e he Φ l fb n fs q m hpl hb hr hout
+  intro e he Φ l fb n fs v hpl hb hr hout
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
   have hst := hA.2 i e hi
   generalize e.reads = rd at hst
@@ -168,10 +153,7 @@ theorem suppliedAmounts (c : Ctx) (es : List Entry) (hA : IsAnswer c es) : Suppl
     generalize mem.ty = T at h
     cases h with
     | amount hs hj hg ho =>
-      obtain ⟨qs, hsr, p, hp, hv⟩ := amount_sizes hA hsub hj hg ho
-      simp only [Value.amt.injEq] at hv
-      obtain ⟨rfl, rfl⟩ := hv
-      exact ⟨qs, hsr, hp, rfl⟩
+      exact amount_sizes hA hsub hj hg ho
   | givenFallback _ hr' _ => rw [hr] at hr'; cases hr'
 
 
@@ -183,8 +165,7 @@ theorem ReadsSup.sizes {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {M : Mem
     (hs : ∀ π o, M π = some o → Memo.ofEntries es π = some o) {Φ : Frame} {i : Instance}
     {l : Nat} {Tm T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome} {v : Value}
     (h : ReadsSup c M Φ i l Tm T rv rs o) (hv : o = .val v) :
-    ∀ n fs, rv.HasAmount n fs → ∃ qs, SuppliedSizesRead c es fs qs ∧
-      ∃ p, suppliedProduct n (qs.zip (fs.map fun f => f.2.2.2)) = .ok p := by
+    ∀ n fs, rv.HasAmount n fs → ∃ w, SuppliedAmountAt c es Φ n fs w := by
   intro n fs hh
   cases h with
   | wrong hn => simp [Ctx.raise] at hv
@@ -194,8 +175,7 @@ theorem ReadsSup.sizes {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {M : Mem
   | amount hs' hj hg ho =>
     cases hh
     subst hv
-    obtain ⟨qs, hsr, p, hp, -⟩ := amount_sizes hA hs hj hg ho
-    exact ⟨qs, hsr, p, hp⟩
+    exact ⟨_,amount_sizes hA hs hj hg ho⟩
   | ratio hs' ho => cases hh
   | range hs' ha hb ho =>
     subst hv
@@ -222,8 +202,7 @@ theorem ReadsItems.sizes {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {M : M
     (hs : ∀ π o, M π = some o → Memo.ofEntries es π = some o) {Φ : Frame} {i : Instance}
     {l : Nat} {Tm : Ty} {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
     (h : ReadsItems c M Φ i l Tm e xs rs os) (hv : ∀ o ∈ os, ∃ v, o = .val v) :
-    ∀ x ∈ xs, ∀ n fs, x.HasAmount n fs → ∃ qs, SuppliedSizesRead c es fs qs ∧
-      ∃ p, suppliedProduct n (qs.zip (fs.map fun f => f.2.2.2)) = .ok p := by
+    ∀ x ∈ xs, ∀ n fs, x.HasAmount n fs → ∃ w, SuppliedAmountAt c es Φ n fs w := by
   intro x hx n fs hh
   cases h with
   | nil => simp at hx
@@ -254,85 +233,6 @@ theorem suppliedSizes (c : Ctx) (es : List Entry) (hA : IsAnswer c es) : Supplie
 
 
 /-! ## The measures of the amounts of a typed outcome -/
-
-/-- The measure that the values of an element type can be amounts of, if there is one. -/
-def RangeOf.meas? : RangeOf → Option Meas
-  | .number => none
-  | .measure m => some m
-
-def Elem.meas? : Elem → Option Meas
-  | .measure m => some m
-  | .range r => r.meas?
-  | _ => none
-
-theorem RangeOf.elem_meas? (r : RangeOf) : r.elem.meas? = r.meas? := by
-  cases r <;> rfl
-
-/-- The amounts that a value of an element type holds are of its measure. -/
-theorem Value.OfElem.measures {v : Value} {E : Elem} (h : v.OfElem E) :
-    ∀ m ∈ v.measures, E.meas? = some m := by
-  intro m hm
-  cases v with
-  | amt q m0 =>
-    cases E <;> simp only [Value.OfElem] at h
-    case measure m' =>
-      simp only [Value.measures, List.mem_singleton] at hm
-      subst hm
-      rw [h.1]
-      rfl
-  | range lo hi =>
-    cases E <;> simp only [Value.OfElem] at h
-    case range r =>
-      cases lo <;> cases hi <;> simp only [Value.measures, List.mem_cons, List.not_mem_nil,
-        or_false] at hm
-      case amt.amt q0 m0 q1 m1 =>
-        obtain ⟨h1, h2, -⟩ := h
-        show r.meas? = some m
-        rw [← r.elem_meas?]
-        cases r with
-        | number => exact h1.elim
-        | measure mm =>
-          simp only [RangeOf.elem, Value.OfElem] at h1 h2
-          rcases hm with rfl | rfl
-          · rw [h1.1]; rfl
-          · rw [h2.1]; rfl
-  | _ => simp [Value.measures] at hm
-
-theorem OutcomeTy.measures {P : Program} {A : Annotations} {Φ : Frame} {E : Elem} {n : Nat}
-    {o : Outcome} (h : OutcomeTy P A Φ (.elem E) n o) : ∀ m ∈ o.measures, E.meas? = some m := by
-  intro m hm
-  cases o with
-  | violation S hS => simp [Outcome.measures] at hm
-  | val v =>
-    simp only [OutcomeTy] at h
-    cases h with
-    | scalar h => exact h.measures m hm
-    | inst => simp [Outcome.measures, Value.measures] at hm
-    | row => simp [Outcome.measures, Value.measures] at hm
-
-theorem OutcomeTy.list_measures {P : Program} {A : Annotations} {Φ : Frame} {E : Elem} {n : Nat}
-    {o : Outcome} (h : OutcomeTy P A Φ (.list E) n o) : o.measures = [] := by
-  cases o with
-  | violation S hS => rfl
-  | val v =>
-    simp only [OutcomeTy] at h
-    cases h <;> rfl
-
-theorem KeyPartOk.measures {v : Value} {kp : KeyPart} (h : KeyPartOk v kp) :
-    ∀ m ∈ v.measures, kp.elem.meas? = some m := by
-  intro m hm
-  cases kp with
-  | plain h' => exact Value.OfElem.measures h m hm
-  | range h' =>
-    cases h' with
-    | boolean => exact h.elim
-    | text => exact h.elim
-    | number =>
-      have := Value.OfElem.measures h m hm
-      simp [Elem.meas?, RangeOf.meas?] at this
-    | measure m' =>
-      have := Value.OfElem.measures h m hm
-      simpa [Elem.meas?, RangeOf.meas?, KeyPart.elem, Part.elem] using this
 
 theorem ReadsOfOneMeasure.of_meas {es : List Entry} {ps : List Place} (k : Option Meas)
     (h : ∀ p ∈ ps, ∀ o, Memo.ofEntries es p = some o → ∀ m ∈ o.measures, k = some m) :
@@ -560,8 +460,8 @@ theorem sortsOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List En
   exact ReadsOfOneMeasure.of_meas K.meas? hm
 
 
-theorem forall₂_getElem? {α β : Type} {R : α → β → Prop} {as : List α} {bs : List β}
-    (h : List.Forall₂ R as bs) {i : Nat} {a : α} (ha : as[i]? = some a) :
+theorem forall₂_getElem? {α β : Type} {R : α → β → Prop} {lefts : List α} {bs : List β}
+    (h : List.Forall₂ R lefts bs) {i : Nat} {a : α} (ha : lefts[i]? = some a) :
     ∃ b, bs[i]? = some b ∧ R a b := by
   induction h generalizing i with
   | nil => simp at ha

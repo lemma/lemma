@@ -50,20 +50,45 @@ theorem finA_fits_finite : {q : ℚ | Fits q}.Finite := by
   obtain ⟨h2, h3⟩ := abs_lt.mp h1
   exact ⟨⟨h2.le, h3.le⟩, hd⟩
 
-/-- A supplied amount fits. -/
-theorem finA_suppliedOut {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ}
-    {exps : List Int} {dim : Dimension} {vs : List Value} {v : Value}
-    (h : suppliedOut c Φ names n exps dim vs = some (.val v)) :
-    ∃ p, Fits p ∧ v = .amt p (if exps = [] then .ratio else .dimension dim) := by
-  simp only [suppliedOut, Option.bind_eq_some_iff] at h
-  obtain ⟨qs, -, h⟩ := h
+/-- Each basis and each coefficient comes from the same finite rational domain. -/
+theorem finA_radicals : {x : Radical | x.within}.Finite := by
+  have f := finA_fits_finite
+  have tr := f.prod (f.prod f)
+  refine ((tr.image (fun (d,a,b) => Radical.single d ⟨a,b⟩)).union
+    ((tr.prod tr).image fun ((d,a,b),(e,c,g)) => Radical.pair d e ⟨⟨a,b⟩,⟨c,g⟩⟩)).subset ?_
+  rintro (⟨d,x⟩ | ⟨d,e,x⟩) h
+  · obtain ⟨_,hd,ha,hb⟩ := h
+    exact .inl ⟨(d,x.constant,x.coefficient),⟨hd,ha,hb⟩,rfl⟩
+  · obtain ⟨⟨_,hd,ha,hb⟩,⟨_,_,hc,hg⟩,_,he⟩ := h
+    exact .inr ⟨((d,x.constant.constant,x.constant.coefficient),
+      (e,x.coefficient.constant,x.coefficient.coefficient)),⟨⟨hd,ha,hb⟩,he,hc,hg⟩,rfl⟩
+
+theorem finA_suppliedOut (c : Ctx) (n : ℚ) (exps : List Int) (dim : Dimension) :
+    {v : Value | ∃ Φ names vs, suppliedOut c Φ names n exps dim vs = some (.val v)}.Finite := by
+  have amounts := finA_fits_finite.image fun p => Value.amt p (.dimension dim)
+  have ratios := finA_fits_finite.image fun p => Value.amt p .ratio
+  refine ((amounts.union ratios).union (finA_radicals.image fun x => Value.radical x dim)).subset ?_
+  rintro v ⟨Φ,names,vs,h⟩
+  unfold suppliedOut at h
   split at h
   · split at h
-    · rename_i p hp
-      simp only [Option.some.injEq, Outcome.val.injEq] at h
-      exact ⟨p, suppliedProduct_fits hp, h.symm⟩
-    · simp [Ctx.raise] at h
-  · cases h
+    · rcases symbolicAmount_cases h with ⟨_,_,bad⟩ | ⟨u,eq,ht⟩
+      · contradiction
+      cases Outcome.val.inj eq
+      cases v with
+      | amt p m => exact .inl (.inl ⟨p,ht.2,by rw [ht.1]⟩)
+      | radical r d => exact .inr ⟨r,ht.2,by rw [ht.1]⟩
+      | _ => exact False.elim ht
+    · contradiction
+  · split at h
+    · split at h
+      · rename_i p hp
+        cases h
+        split
+        · exact .inl (.inr ⟨p,suppliedProduct_fits hp,rfl⟩)
+        · exact .inl (.inl ⟨p,suppliedProduct_fits hp,rfl⟩)
+      · simp [Ctx.raise] at h
+    · contradiction
 
 /-! ## The values of a supplied value -/
 
@@ -87,8 +112,7 @@ theorem finA_sup_elem {c : Ctx} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} 
       | wrong => exact absurd ho.symm QuerySimGiven.raise_ne_val
       | text => cases ho; rfl
   | .amount n fs, e => by
-    refine (finA_fits_finite.image fun p => Value.amt p
-      (if (fs.map fun f => f.2.2.2) = [] then .ratio else .dimension (c.prog.factorsDim fs))).subset ?_
+    refine (finA_suppliedOut c n (fs.map fun f => f.2.2.2) (c.prog.factorsDim fs)).subset ?_
     rintro v ⟨M, rs, h⟩
     generalize ho : Outcome.val v = o at h
     cases h with
@@ -96,8 +120,7 @@ theorem finA_sup_elem {c : Ctx} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} 
     | amount _ _ _ hso =>
       subst ho
       obtain ⟨vs, -, hf⟩ := BoundProof.strict_val hso
-      obtain ⟨p, hp, rfl⟩ := finA_suppliedOut hf
-      exact ⟨p, hp, rfl⟩
+      exact ⟨_,_,_,hf⟩
   | .ratio n u, e => by
     refine Set.Subsingleton.finite ?_
     rintro v ⟨M, rs, h⟩ v' ⟨M', rs', h'⟩

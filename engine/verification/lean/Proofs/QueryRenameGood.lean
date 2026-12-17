@@ -20,6 +20,7 @@ variable {fk : Key → Key} {K : Key → Prop}
 theorem ofElem_rV : ∀ {v : Value} {E : Elem}, v.OfElem E → rV fk v = v
   | .bool _, _, _ => rfl
   | .num _, _, _ => rfl
+  | .radical _ _, _, _ => rfl
   | .amt _ _, _, _ => rfl
   | .text _, _, _ => rfl
   | .range lo hi, .range r, h => by
@@ -297,6 +298,7 @@ theorem goodV_ren (hL : Laws w.ctx fk K) (hrows : ∀ k, K k → Key.rows (fk k)
   match h with
   | .bool => fun _ _ => .bool
   | .num => fun _ _ => .num
+  | .radical => fun _ _ => .radical
   | .amt => fun _ _ => .amt
   | .text => fun _ _ => .text
   | .range ha hb => fun hκ hv => by

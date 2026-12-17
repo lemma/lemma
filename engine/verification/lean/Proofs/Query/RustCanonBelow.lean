@@ -838,6 +838,18 @@ local macro "allBelow_cases" : tactic => `(tactic| (
       simp only [cellKids, cellParts, List.not_mem_nil, false_imp_iff, imp_true_iff,
         iff_true] at e
       exact ⟨fun _ => e, fun _ _ => by simp [oV]⟩
+    case k_radical =>
+      intro i id s d a D h hm hd c k r _ _ _
+      have e := allBelow_kids (R := R) h (by simp [cellKind])
+      simp only [cellKids, List.not_mem_nil, false_imp_iff, imp_true_iff,
+        iff_true] at e
+      exact ⟨fun _ => e, fun _ _ => by simp [oV]⟩
+    case k_pair =>
+      intro i id s d e a D h hm hd he c k r z t u _ _ _ _ _ _
+      have e := allBelow_kids (R := R) h (by simp [cellKind])
+      simp only [cellKids, List.not_mem_nil, false_imp_iff, imp_true_iff,
+        iff_true] at e
+      exact ⟨fun _ => e, fun _ _ => by simp [oV]⟩
     case k_text =>
       intro i s ps h _ _
       have e := allBelow_kids (R := R) h (by simp [cellKind])
@@ -1010,7 +1022,7 @@ theorem frame_allBelow (hw : WfHeap nodes heap) (R : Key) {i : Nat} {Φ : Frame}
       (oTs (fun _ => True) b → (∀ x ∈ a, AllBelow heap R x) → oTs (Below R R) b))
     (motive_8 := fun a b _ => (oVs (Below R R) b → ∀ x ∈ a, AllBelow heap R x) ∧
       (oVs (fun _ => True) b → (∀ x ∈ a, AllBelow heap R x) → oVs (Below R R) b))
-    ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+    ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
     ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
     ?k_vCons h
   allBelow_cases
@@ -1043,7 +1055,7 @@ theorem inst_allBelow (hw : WfHeap nodes heap) (R : Key) {i : Nat} {I : Instance
       (oTs (fun _ => True) b → (∀ x ∈ a, AllBelow heap R x) → oTs (Below R R) b))
     (motive_8 := fun a b _ => (oVs (Below R R) b → ∀ x ∈ a, AllBelow heap R x) ∧
       (oVs (fun _ => True) b → (∀ x ∈ a, AllBelow heap R x) → oVs (Below R R) b))
-    ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+    ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
     ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
     ?k_vCons h
   allBelow_cases

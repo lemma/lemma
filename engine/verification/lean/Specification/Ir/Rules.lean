@@ -248,8 +248,11 @@ def Ctx.raise (c : Ctx) (Φ : Frame) (r : Requirement) : Outcome :=
 
 /-- The order of two scalars of one ordered kind, and the key order of two texts and of two
 booleans. -/
-def Sc.cmp : Sc → Sc → Option Ordering
+noncomputable def Sc.cmp : Sc → Sc → Option Ordering
   | .num a, .num b => some (compare a b)
+  | .radical a, .num b => some (compare a.value (b : ℝ))
+  | .num a, .radical b => some (compare (a : ℝ) b.value)
+  | .radical a, .radical b => some (compare a.value b.value)
   | .ratio a, .ratio b => some (compare a b)
   | .bool a, .bool b => some (compare a b)
   | .text a, .text b => some (compare a b)
@@ -259,13 +262,13 @@ def Sc.cmp : Sc → Sc → Option Ordering
 def scOf (v : Value) : Option Sc := (view v).map (·.1)
 
 /-- The order of the operand values of two values. -/
-def opCmp (a b : Value) : Option Ordering := do
+noncomputable def opCmp (a b : Value) : Option Ordering := do
   let x ← scOf a
   let y ← scOf b
   x.cmp y
 
 /-- A range with its ends in order. -/
-def orderedRange (a b : Value) : Value :=
+noncomputable def orderedRange (a b : Value) : Value :=
   match opCmp a b with
   | some .gt => .range b a
   | _ => .range a b
@@ -277,7 +280,7 @@ def partMatches (part : Value) (x : Sc) : Prop :=
   | .range lo hi =>
     ∃ l h, scOf lo = some l ∧ scOf hi = some h ∧ (l.cmp x = some .lt ∨ l.cmp x = some .eq) ∧
       x.cmp h = some .lt
-  | v => scOf v = some x
+  | v => ∃ y, scOf v = some y ∧ y.cmp x = some .eq
 
 /-- Two keys conflict when there are values that match both. -/
 def Conflict (a b : List Value) : Prop :=

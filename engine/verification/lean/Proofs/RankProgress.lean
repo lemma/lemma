@@ -18,7 +18,7 @@ theorem readsLowerSpec_rank {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup
   part := fun Φ e p _ _ _ _ _ M hI _ _ hn hg hna hp => rf_part hS Φ e p M hI hn hg hna hp
   operand := fun Φ e l b _ _ _ _ _ M hI _ _ hb => rf_operand hS Φ e l b M hI hb
   fallback := fun Φ l f _ _ _ _ _ M hI _ _ _ hr => rf_fallback hS Φ l f M hI hr
-  name := fun Φ l D m _ _ _ _ _ M hI _ _ hD hm => rf_name hS Φ l D m M hI hD hm
+  «name» := fun Φ l D m _ _ _ _ _ M hI _ _ hD hm => rf_name hS Φ l D m M hI hD hm
   project := fun Φ e l ds ty _ _ _ _ _ M hI _ j D m _ _ hm _ _ hD hmem =>
     rf_project hS Φ e l ds ty M hI j D m hm hD hmem
   binder := fun Φ k e' Φ' _ _ _ _ _ _ _ M hI _ _ hk _ _ _ => rf_binder hS Φ k e' Φ' M hI hk
@@ -64,38 +64,6 @@ theorem rankV_of_step (hF : RankFamilies) {c : Ctx} {A : Annotations} {L : Limit
   · exact (hF.seek c A L M Φ e rs o hS h hfr hM hl hs).2
   · exact (hF.fold c A L M Φ e rs o hS h hfr hM hl hs).2
   · exact (hF.keyed c A L M Φ e rs o hS h hfr hM hl hs).2
-
-/-- The outcome of a step is typed. -/
-theorem okO_of_step {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} {π : Place}
-    {rs : List Place} {o : Outcome} (hS : Setup c A L) (hfr : FramedG c A π)
-    (hmo : ∀ π' o', M π' = some o' → OkO c A π' o') (hs : Step c M π rs o) : OkO c A π o := by
-  rcases π with ⟨Φ, e⟩
-  rcases hfr with ⟨d, Γ, a, ns, hF', hocc, T, ht⟩ | ⟨m, u, j, hp, hj, hsz⟩
-  · refine ⟨?_, ?_, ?_⟩
-    · intro d' Γ' a' ns' T' hF'' hocc' ht'
-      exact stepSound infra families ⟨hS, hF'', OkO.sound hmo, OkO.lit hmo⟩ hocc' ht' hs
-    · intro Φ' q hq
-      cases hq
-      cases hs
-      rfl
-    · intro Φ' m u v hq
-      cases hq
-      exact absurd trivial (Typed.not_sizeOf ht)
-  · simp only [Place.mk.injEq] at hp
-    obtain ⟨rfl, rfl⟩ := hp
-    refine ⟨?_, ?_, ?_⟩
-    · intro d' Γ' a' ns' T' hF'' hocc' ht'
-      exact absurd trivial (Typed.not_sizeOf ht')
-    · intro Φ' q hq
-      simp at hq
-    · intro Φ' m' u' v hq hov
-      simp only [Place.mk.injEq, Expr.sizeOf.injEq] at hq
-      obtain ⟨-, rfl, rfl⟩ := hq
-      cases hs with
-      | sizeOf hΦ hD he h ho =>
-        subst hov
-        obtain ⟨q, hq, hpos, -⟩ := sizeOut_val ho
-        exact ⟨q, hq, hpos⟩
 
 /-- Progress for the framed and ranked places, with typed and ranked outcomes, ordered by
 `Ctx.Lower`. -/

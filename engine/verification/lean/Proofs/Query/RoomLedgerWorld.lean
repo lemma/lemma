@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.RoomLedgerObjects
 public import Proofs.Query.RenameTrace
 public import Proofs.Query.RustWorldRulesRec
 public import Proofs.Query.RoomLedgerIdPrefix
@@ -70,18 +71,6 @@ def RecCover (nodes : List ir.program.Node) (U : Univ) (Kp : Nat) (Ra Rb : Key) 
 section Mono
 
 variable {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-
-theorem objRep_mono (he : HeapExtends h h') {i : Nat} {o : SObj} (hr : ObjRep nodes h i o) :
-    ObjRep nodes h' i o := by
-  cases o with
-  | key k => exact heapExtends_path he hr
-  | val v => exact heapExtends_value he hr
-  | thunk t => exact heapExtends_thunk he hr
-  | inst I => exact heapExtends_instance he hr
-  | frame Φ => exact heapExtends_frame he hr
-  | subj s => exact heapExtends_subject he hr
-  | src s => exact heapExtends_source he hr
-  | srcs ss => exact heapExtends_sources he hr
 
 /-- The objects a heap holds only grow with it. -/
 theorem ledger_held_mono (he : HeapExtends h h') (S : List SObj) :

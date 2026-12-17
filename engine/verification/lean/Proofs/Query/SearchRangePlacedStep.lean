@@ -31,7 +31,7 @@ theorem step_ranges_except_keyed {ctx h m p s hv N cells}
   have preserve := fun write : RangeWrites h hv =>
     write.preserve env.2.1.2.2.1 (Replay.wf_room wf) ranges
   have used := (Nat.mul_le_mul_left _ (show idBytes ≤ bCell / 2 by decide)).trans fit
-  unfold eval.steps.step at step
+  unfold eval.steps.step eval.steps.step_with_reads at step
   obtain ⟨node,index,step⟩ := (bind_eq_ok ..).mp step
   have atNode := QueryCanon.vec_index_eq_ok index
   have expr := rep.2

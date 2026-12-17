@@ -1,4 +1,5 @@
 module
+public import Proofs.Heap.OperandBudget
 public import Proofs.Query.RoomLedgerUnitStep
 
 /-! Payment at the original unit frame, using the concrete kid counts at
@@ -86,12 +87,7 @@ theorem unit_step_le (F : FamWorld w A L) (reach : Reached w A ⟨Φ,.unit xs⟩
   have read : asDem w ⟨Φ,.unit xs⟩ ≤ r := unit_reads kids
   have raw : xs.length ≤ r := Nat.le_add_right _ _
   obtain ⟨leaves,nodes⟩ := unit_tree F reach kids
-  have objs : (xs.length + 4) * passLeafMax w ⟨Φ,.unit xs⟩ ≤ (xs.length + 4) * b :=
-    Nat.mul_le_mul_left _ leaves
-  change _ ≤ (2 * xs.length + 1) * b at nodes
-  simp only [unitDr,searchDr,shapeCost,Cm,Nat.add_mul,Nat.mul_add,Nat.one_mul,
-    Nat.mul_assoc,Nat.mul_comm xs.length b,Nat.mul_left_comm b] at nodes objs ⊢
-  omega
+  exact unit_search_budget (n := xs.length) pos read raw leaves nodes
 
 theorem ordinary_search_cells {P : Program} {N : Nat} {M : Memo} {Ψ : Ir.Frame}
     {bill : Nat} (ordinary : ¬ Junction o.e) (flat : rd1 P o.e = 0)

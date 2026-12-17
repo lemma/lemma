@@ -1,4 +1,37 @@
 module
+public import Proofs.Steps.ExactNumericKeys
+public import Proofs.Heap.ExactOrder
+public import Proofs.Heap.ExactHash
+public import Proofs.Primitives.ExactComparison
+public import Proofs.Primitives.NumericOrder
+public import Proofs.Math.RadicalDifference
+public import Proofs.Math.LinkRadicalOrder
+public import Proofs.Math.LinkRadicalRound
+public import Proofs.Math.AlgebraicValue
+public import Proofs.Math.ExactKeys
+public import Proofs.Math.ExactComparison
+public import Proofs.Primitives.RadicalRound
+public import Proofs.Math.QuadraticSign
+public import Proofs.Math.BiquadraticSign
+public import Proofs.Math.RadicalOrder
+public import Proofs.Heap.RootScale
+public import Proofs.Heap.UnitScale
+public import Proofs.Math.UnitScale
+public import Proofs.Heap.ExactRoot
+public import Proofs.Heap.ExactOperand
+public import Proofs.Heap.RootOperand
+public import Proofs.ExactEvaluation
+public import Proofs.LogarithmRead
+public import Proofs.Heap.NumericRecord
+public import Proofs.Heap.NumericDecisions
+public import Proofs.Heap.NumericCache
+public import Proofs.Heap.NumericWork
+public import Proofs.Math.NumericBounds
+public import Proofs.Heap.RootArithmetic
+public import Proofs.Primitives.ApplyRoot
+public import Proofs.Math.Biquadratic
+public import Proofs.Math.QuadraticBasis
+public import Proofs.Math.Quadratic
 public import Proofs.Apply.Rule
 public import Proofs.Apply.UnitRule
 public import Proofs.Determinism
@@ -101,6 +134,15 @@ public import Proofs.SourcesStatedRaised
 public import Proofs.TypeSound.LengthSound
 public import Proofs.TypeSound.Main5
 public import Proofs.Units
+public import Proofs.Math.UnitProduct
+public import Proofs.Math.UnitAmounts
+public import Proofs.Steps.SizeFactor
+public import Proofs.Math.UnitProductType
+public import Proofs.F1.ScaleProduct
+public import Proofs.F1.ScalePower
+public import Proofs.F1.ScaleFactors
+public import Proofs.F1.ExactAmount
+public import Proofs.F1.AnswerScale
 public import Proofs.Units2
 public import Proofs.TotalExists
 public import Proofs.SweepInTotal
@@ -344,6 +386,37 @@ theorem answering : Answering rustFunctions :=
     (QueryTop.mustRefines stepRefines stepCursor_proof determinism)
     Encode.encodeExists faithful_δRust determinism sweepInTotal
 
+/-- For X = √d + a and Y = √d, the root (X − a) × Y returns exactly d.
+Explaining that root preserves both the result and the reads of the evaluator. -/
+theorem exact_reconstruction {c : Ctx} {A : Annotations} {L : Limits}
+    (hδ : c.δ = rustFunctions.precision) (hc : c.Representable) (hS : Setup c A L)
+    {Φ : Frame} {d a : ℚ} (size : Fits d) (off : Fits a)
+    (hd : 0 ≤ d) (room : ∀ r : ℚ, (r : ℝ) = Real.sqrt d → Fits r ∧ Fits (r + a))
+    {D mx my lx ly}
+    (defn : c.prog.definitions[Φ.instance.definition]? = some D)
+    (memberX : D.member lx = some mx) (memberY : D.member ly = some my)
+    {x : Expr} (input : ExactEvaluation.Input c Φ.instance d x)
+    (bodyX : mx.expr = .prim .add [.prim .sqrt [x],.number a])
+    (bodyY : my.expr = .prim .sqrt [x])
+    (root : c.RootPlace ⟨Φ, .prim .mul [.prim .sub [.name lx,.number a],.name ly]⟩) :
+    let π : Place := ⟨Φ,.prim .mul [.prim .sub [.name lx,.number a],.name ly]⟩
+    ∃ e ∈ rustFunctions.eval c A L, e.place = π ∧ e.outcome = .val (.num d) ∧
+      e.reads = [⟨Φ,.prim .sub [.name lx,.number a]⟩,⟨Φ,.name ly⟩] ∧
+      ∃ e' ∈ rustFunctions.explain c A L π, e'.place = π ∧
+        e'.outcome = e.outcome ∧ e'.reads = e.reads := by
+  intro π
+  have eval := answering.2.2.2.1 c A L hδ hc hS
+  have ret := ExactEvaluation.reconstruction eval.1 size off hd room defn memberX memberY
+    bodyX bodyY (input.read eval.1 size lx) (input.read eval.1 size ly)
+  obtain ⟨e,mem,pos⟩ := eval.2.1 π root
+  have hM : Memo.ofEntries (rustFunctions.eval c A L) π = some e.outcome := by
+    rw [← pos]
+    exact Memo.ofEntries_of_mem eval.1.1 mem
+  obtain ⟨ex,_,agree⟩ := Answering.explain_swept answering hδ hc hS (π := π) (.root root)
+  obtain ⟨e',mem',pos'⟩ := ex.2.1
+  exact ⟨e,mem,pos,ret _ hM,ExactEvaluation.operands eval.1 mem pos,
+    e',mem',pos',agree e' mem' e mem (pos'.trans pos.symm)⟩
+
 /-- Exact graphs for arbitrary accepted requests, including supplied paths in the size bound. -/
 theorem key_graphs_with_paths (P : Program) (A : Annotations) : KeyGraphsWithPaths P A :=
   PatternGraph.keyGraphsWithPaths P A
@@ -406,6 +479,12 @@ theorem query_graph_weight {c : Ctx} {A : Annotations} {L : Limits} {π : Place}
       queryWeight c A L (rustFunctions.total c A L) := by
   obtain ⟨ps, len, sub⟩ := hc.2.2.2.2.2.1
   exact (query_graph_sizes hδ hc hl hs he).weight hs hl he ⟨ps, len.le, sub⟩
+
+/-- Each execution has capacity to record one checked numeric result per
+completed entry, including every prefix of the returned memo. -/
+theorem numericCapacity : NumericStorage.Capacity eval.eval ∧
+    NumericStorage.Capacity eval.sweep ∧ NumericStorage.Capacity eval.total :=
+  NumericStorage.capacity stepRefines stepCursor_proof determinism
 
 /-- The heaps and memos that `eval`, `sweep` and `total` of the Rust return, and the heap that
 `explain` returns after `total`, fit in the bytes of a Rust `Vec` (`HeapBytes`): within `longest`,

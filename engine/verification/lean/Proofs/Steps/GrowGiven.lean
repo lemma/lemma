@@ -215,7 +215,7 @@ theorem stepGrow_given (hRaise : GvRaise) (hTopG : GrowHelper.readsTop) (hCopy :
       some (ir.program.Node.Given lU fbU) → NatRep lU l →
       Grow ctx.program.exprs.nodes.val S 7 heap heap' := by
     intro lU fbU hnode hl
-    unfold eval.steps.step at hstep
+    unfold eval.steps.step eval.steps.step_with_reads at hstep
     rw [gv_index_ok hnode] at hstep
     simp only [bind_ok] at hstep
     exact gv_step_given_grow hRaise hTopG hCopy hE.core (hSd.pending l fb rfl) hRm hE.cellsSmall

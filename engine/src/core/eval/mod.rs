@@ -14,12 +14,14 @@ macro_rules! done_or_bug {
 pub mod cells;
 pub mod context;
 pub mod copies;
+pub mod exact;
 pub mod given;
 pub mod heap;
 pub mod intake;
 pub mod keyed;
 pub mod lists;
 pub mod machine;
+pub mod numeric;
 pub mod orders;
 pub mod outcome;
 pub mod outcomes;

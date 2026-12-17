@@ -32,39 +32,6 @@ theorem kd_lt_of_lt_of_isLE {α : Type} {cmp : α → α → Ordering} [Std.Tran
   have hba : (cmp b a).isLE := Std.TransCmp.isLE_trans hbc hca
   exact Std.OrientedCmp.not_lt_of_isLE hba hab
 
-theorem kd_overlap {α : Type} {cmp : α → α → Ordering} [Std.TransCmp cmp] (l1 h1 l2 h2 : α) :
-    (∃ x, (cmp l1 x).isLE ∧ cmp x h1 = .lt ∧ (cmp l2 x).isLE ∧ cmp x h2 = .lt) ↔
-    cmp (if (cmp l1 l2).isLE then l2 else l1) (if (cmp h1 h2).isLE then h1 else h2) = .lt := by
-  constructor
-  · rintro ⟨x, a1, b1, a2, b2⟩
-    have hs : (cmp (if (cmp l1 l2).isLE then l2 else l1) x).isLE := by
-      split_ifs
-      · exact a2
-      · exact a1
-    have he : cmp x (if (cmp h1 h2).isLE then h1 else h2) = .lt := by
-      split_ifs
-      · exact b1
-      · exact b2
-    exact kd_lt_of_isLE_of_lt hs he
-  · intro hlt
-    refine ⟨if (cmp l1 l2).isLE then l2 else l1, ?_, ?_, ?_, ?_⟩
-    · split_ifs with h
-      · exact h
-      · exact Std.ReflCmp.isLE_rfl
-    · have he : (cmp (if (cmp h1 h2).isLE then h1 else h2) h1).isLE := by
-        split_ifs with h
-        · exact Std.ReflCmp.isLE_rfl
-        · exact Ordering.isLE_of_eq_lt (Std.OrientedCmp.lt_of_not_isLE h)
-      exact kd_lt_of_lt_of_isLE hlt he
-    · split_ifs with h
-      · exact Std.ReflCmp.isLE_rfl
-      · exact Ordering.isLE_of_eq_lt (Std.OrientedCmp.lt_of_not_isLE h)
-    · have he : (cmp (if (cmp h1 h2).isLE then h1 else h2) h2).isLE := by
-        split_ifs with h
-        · exact h
-        · exact Std.ReflCmp.isLE_rfl
-      exact kd_lt_of_lt_of_isLE hlt he
-
 /-- `a` is below `b` or equal to it, both of one kind. -/
 def ScLE (a b : Sc) : Prop := Sc.cmp a b = some .lt ∨ Sc.cmp a b = some .eq
 
@@ -78,80 +45,164 @@ def OverlapRhs (l1 h1 l2 h2 : Sc) : Prop :=
   (Sc.cmp l1 h1).isSome ∧ (Sc.cmp l1 l2).isSome ∧ (Sc.cmp l1 h2).isSome ∧
     Sc.cmp (if ScLE l1 l2 then l2 else l1) (if ScLE h1 h2 then h1 else h2) = some .lt
 
-theorem kd_overlap_gen {α : Type} {cmp : α → α → Ordering} [Std.TransCmp cmp] (inj : α → Sc)
-    (hc : ∀ a b, Sc.cmp (inj a) (inj b) = some (cmp a b))
-    (hs : ∀ a x, (Sc.cmp (inj a) x).isSome → ∃ c, x = inj c) (l1 h1 l2 h2 : α) :
-    OverlapSc (inj l1) (inj h1) (inj l2) (inj h2) ↔
-      OverlapRhs (inj l1) (inj h1) (inj l2) (inj h2) := by
-  have hle : ∀ a b, ScLE (inj a) (inj b) ↔ (cmp a b).isLE := by
-    intro a b
-    simp only [ScLE, hc, Option.some.injEq]
-    cases cmp a b <;> simp
-  have hite : ∀ (p : Prop) [Decidable p] (a b : α), inj (if p then a else b) =
-      if p then inj a else inj b := by
-    intro p _ a b; split_ifs <;> rfl
-  have hov := kd_overlap (cmp := cmp) l1 h1 l2 h2
-  unfold OverlapRhs OverlapSc
-  classical
-  have e1 : (if ScLE (inj l1) (inj l2) then inj l2 else inj l1) =
-      inj (if (cmp l1 l2).isLE then l2 else l1) := by
-    rw [hite]; simp only [hle]
-  have e2 : (if ScLE (inj h1) (inj h2) then inj h1 else inj h2) =
-      inj (if (cmp h1 h2).isLE then h1 else h2) := by
-    rw [hite]; simp only [hle]
-  rw [e1, e2, hc]
-  simp only [hc, Option.isSome_some, true_and, Option.some.injEq]
-  constructor
-  · rintro ⟨x, a1, b1, a2, b2⟩
-    obtain ⟨c, rfl⟩ := hs l1 x (by rcases a1 with h | h <;> simp [h])
-    simp only [ScLE, hc, Option.some.injEq] at a1 a2 b1 b2
-    refine hov.mp ⟨c, ?_, b1, ?_, b2⟩
-    · rcases a1 with h | h <;> simp [h]
-    · rcases a2 with h | h <;> simp [h]
-  · intro h
-    obtain ⟨x0, hx0, hx1, hx2, hx3⟩ := hov.mpr h
-    refine ⟨inj x0, (hle _ _).mpr hx0, ?_, (hle _ _).mpr hx2, ?_⟩
-    · rw [hc, hx1]
-    · rw [hc, hx3]
+/-- The kind of a scalar: scalars of one kind are ordered, of two kinds not. -/
+def scKind : Sc → Nat
+  | .bool _ => 0
+  | .num _ | .radical _ => 1
+  | .ratio _ => 2
+  | .text _ => 3
 
-theorem kd_overlap_bool (a b c d : Bool) :
-    OverlapSc (.bool a) (.bool b) (.bool c) (.bool d) ↔
-      OverlapRhs (.bool a) (.bool b) (.bool c) (.bool d) :=
-  kd_overlap_gen (cmp := compare) Sc.bool (fun _ _ => rfl)
-    (fun a x h => by cases x <;> simp_all [Sc.cmp]) a b c d
+theorem kd_sc_cmp_isSome {a b : Sc} : (Sc.cmp a b).isSome ↔ scKind a = scKind b := by
+  cases a <;> cases b <;> simp [Sc.cmp, scKind]
 
-theorem kd_overlap_num (a b c d : ℚ) :
-    OverlapSc (.num a) (.num b) (.num c) (.num d) ↔
-      OverlapRhs (.num a) (.num b) (.num c) (.num d) :=
-  kd_overlap_gen (cmp := compare) Sc.num (fun _ _ => rfl)
-    (fun a x h => by cases x <;> simp_all [Sc.cmp]) a b c d
+theorem kd_sc_cmp_self (a : Sc) : Sc.cmp a a = some .eq := by
+  cases a <;> simp [Sc.cmp]
 
-theorem kd_overlap_ratio (a b c d : ℚ) :
-    OverlapSc (.ratio a) (.ratio b) (.ratio c) (.ratio d) ↔
-      OverlapRhs (.ratio a) (.ratio b) (.ratio c) (.ratio d) :=
-  kd_overlap_gen (cmp := compare) Sc.ratio (fun _ _ => rfl)
-    (fun a x h => by cases x <;> simp_all [Sc.cmp]) a b c d
+theorem num_cmp_real (x y : ℚ) :
+    compare x y = compare (x : ℝ) (y : ℝ) := by
+  cases h : compare x y <;> symm
+  · exact compare_lt_iff_lt.mpr (by exact_mod_cast compare_lt_iff_lt.mp h)
+  · exact compare_eq_iff_eq.mpr (by exact_mod_cast compare_eq_iff_eq.mp h)
+  · exact compare_gt_iff_gt.mpr (by exact_mod_cast compare_gt_iff_gt.mp h)
 
-theorem kd_overlap_text (a b c d : List Nat) :
-    OverlapSc (.text a) (.text b) (.text c) (.text d) ↔
-      OverlapRhs (.text a) (.text b) (.text c) (.text d) :=
-  kd_overlap_gen (cmp := compare) Sc.text (fun _ _ => rfl)
-    (fun a x h => by cases x <;> simp_all [Sc.cmp]) a b c d
+/-- Comparison observes the exact real number, independent of how its roots are stored. -/
+inductive ScalarKey where
+  | boolean (b : Bool)
+  | number (n : ℝ)
+  | ratio (q : ℚ)
+  | text (s : List Nat)
+
+noncomputable def scalarKey : Sc → ScalarKey
+  | .bool b => .boolean b
+  | .num q => .number q
+  | .radical x => .number x.value
+  | .ratio q => .ratio q
+  | .text s => .text s
+
+noncomputable def ScalarKey.cmp : ScalarKey → ScalarKey → Option Ordering
+  | .boolean x, .boolean y => some (compare x y)
+  | .number x, .number y => some (compare x y)
+  | .ratio x, .ratio y => some (compare x y)
+  | .text x, .text y => some (compare x y)
+  | _, _ => none
+
+theorem scalarKey_cmp (a b : Sc) : (scalarKey a).cmp (scalarKey b) = a.cmp b := by
+  cases a <;> cases b <;> simp only [scalarKey, ScalarKey.cmp, Sc.cmp, num_cmp_real]
+
+theorem kd_sc_cmp_eq {a b : Sc} : Sc.cmp a b = some .eq ↔ scalarKey a = scalarKey b := by
+  rw [← scalarKey_cmp]
+  cases scalarKey a <;> cases scalarKey b <;> simp [ScalarKey.cmp]
+
+theorem kd_range_congr {a b : Value} {x y : Sc} (h : x.cmp y = some .eq) :
+    partMatches (.range a b) x ↔ partMatches (.range a b) y := by
+  simp only [partMatches, ← scalarKey_cmp, kd_sc_cmp_eq.mp h]
+
+/-- The order of scalars of one kind as `compare` of a type with a transitive order. -/
+theorem kd_sc_cases (a b c : Sc) (P : Option Ordering → Option Ordering → Option Ordering → Prop)
+    (hgen : ∀ {α : Type} (cmp : α → α → Ordering) [Std.TransCmp cmp] (x y z : α),
+      P (some (cmp x y)) (some (cmp y z)) (some (cmp x z)))
+    (hnone : ∀ o1 o2 o3, (o1 = none ∨ o2 = none) → P o1 o2 o3) :
+    P (Sc.cmp a b) (Sc.cmp b c) (Sc.cmp a c) := by
+  cases a <;> cases b <;> cases c <;> simp only [num_cmp_real, Sc.cmp]
+  all_goals first
+    | exact hgen compare _ _ _
+    | exact hnone _ _ _ (Or.inl rfl)
+    | exact hnone _ _ _ (Or.inr rfl)
+
+theorem kd_sc_le_lt {a b c : Sc} (h1 : ScLE a b) (h2 : Sc.cmp b c = some .lt) :
+    Sc.cmp a c = some .lt := by
+  revert h1 h2
+  unfold ScLE
+  apply kd_sc_cases a b c (fun o1 o2 o3 => (o1 = some .lt ∨ o1 = some .eq) → o2 = some .lt →
+    o3 = some .lt)
+  · intro α cmp _ x y z h1 h2
+    simp only [Option.some.injEq] at h1 h2 ⊢
+    exact kd_lt_of_isLE_of_lt (by rcases h1 with h | h <;> simp [h]) h2
+  · intro o1 o2 o3 h h1 h2
+    rcases h with rfl | rfl <;> simp_all
+
+theorem kd_sc_lt_le {a b c : Sc} (h1 : Sc.cmp a b = some .lt) (h2 : ScLE b c) :
+    Sc.cmp a c = some .lt := by
+  revert h1 h2
+  unfold ScLE
+  apply kd_sc_cases a b c (fun o1 o2 o3 => o1 = some .lt → (o2 = some .lt ∨ o2 = some .eq) →
+    o3 = some .lt)
+  · intro α cmp _ x y z h1 h2
+    simp only [Option.some.injEq] at h1 h2 ⊢
+    exact kd_lt_of_lt_of_isLE h1 (by rcases h2 with h | h <;> simp [h])
+  · intro o1 o2 o3 h h1 h2
+    rcases h with rfl | rfl <;> simp_all
+
+theorem kd_sc_le_trans {a b c : Sc} (h1 : ScLE a b) (h2 : ScLE b c) : ScLE a c := by
+  revert h1 h2
+  unfold ScLE
+  apply kd_sc_cases a b c (fun o1 o2 o3 => (o1 = some .lt ∨ o1 = some .eq) →
+    (o2 = some .lt ∨ o2 = some .eq) → (o3 = some .lt ∨ o3 = some .eq))
+  · intro α cmp _ x y z h1 h2
+    simp only [Option.some.injEq] at h1 h2 ⊢
+    have h3 : (cmp x z).isLE := Std.TransCmp.isLE_trans
+      (by rcases h1 with h | h
+          · exact Ordering.isLE_of_eq_lt h
+          · exact Ordering.isLE_of_eq_eq h)
+      (by rcases h2 with h | h
+          · exact Ordering.isLE_of_eq_lt h
+          · exact Ordering.isLE_of_eq_eq h)
+    cases hh : cmp x z <;> simp_all
+  · intro o1 o2 o3 h h1 h2
+    rcases h with rfl | rfl <;> simp_all
+
+/-- Two scalars of one kind: the first is below or equal to the second, or above it. -/
+theorem kd_sc_le_or_gt {a b : Sc} (h : scKind a = scKind b) :
+    ScLE a b ∨ Sc.cmp b a = some .lt := by
+  unfold ScLE
+  cases a <;> cases b <;> simp only [scKind] at h <;> simp only [Sc.cmp, Option.some.injEq]
+  all_goals first
+    | omega
+    | (apply Or.imp_right (fun h => Std.OrientedCmp.lt_of_gt h)
+       exact (fun t : Ordering => show (t = .lt ∨ t = .eq) ∨ t = .gt by cases t <;> simp) _)
+
+theorem kd_sc_not_le_of_lt {a b : Sc} (h : Sc.cmp b a = some .lt) : ¬ ScLE a b := by
+  intro hab
+  have hh := kd_sc_le_lt hab h
+  rw [kd_sc_cmp_self] at hh
+  contradiction
+
+private theorem same_kind_le {x y : Sc} (h : ScLE x y) : scKind x = scKind y := by
+  apply kd_sc_cmp_isSome.mp
+  rcases h with h | h <;> simp [h]
+
+private theorem same_kind_lt {x y : Sc} (h : x.cmp y = some .lt) : scKind x = scKind y :=
+  same_kind_le (.inl h)
 
 theorem kd_overlap_sc (l1 h1 l2 h2 : Sc) : OverlapSc l1 h1 l2 h2 ↔ OverlapRhs l1 h1 l2 h2 := by
-  cases l1 <;> cases h1 <;> cases l2 <;> cases h2
-  all_goals first
-    | exact kd_overlap_bool _ _ _ _
-    | exact kd_overlap_num _ _ _ _
-    | exact kd_overlap_ratio _ _ _ _
-    | exact kd_overlap_text _ _ _ _
-    | (constructor
-       · rintro ⟨x, h1, h2, h3, h4⟩
-         cases x <;> simp_all [ScLE, Sc.cmp]
-       · intro h
-         simp_all [OverlapRhs, Sc.cmp])
+  classical
+  constructor
+  · rintro ⟨x,a,b,c,d⟩
+    refine ⟨kd_sc_cmp_isSome.mpr ((same_kind_le a).trans (same_kind_lt b)),
+      kd_sc_cmp_isSome.mpr ((same_kind_le a).trans (same_kind_le c).symm),
+      kd_sc_cmp_isSome.mpr ((same_kind_le a).trans (same_kind_lt d)), ?_⟩
+    exact kd_sc_le_lt (b := x) (by split <;> assumption) (by split <;> assumption)
+  · rintro ⟨p,q,r,h⟩
+    have starts := kd_sc_le_or_gt (kd_sc_cmp_isSome.mp q)
+    have ends := kd_sc_le_or_gt ((kd_sc_cmp_isSome.mp p).symm.trans (kd_sc_cmp_isSome.mp r))
+    have refl (x : Sc) : ScLE x x := .inr (kd_sc_cmp_self x)
+    refine ⟨if ScLE l1 l2 then l2 else l1, ?_, kd_sc_lt_le h ?_, ?_, kd_sc_lt_le h ?_⟩
+    · split <;> first | assumption | apply refl
+    · split
+      · apply refl
+      · exact .inl (ends.resolve_left (by assumption))
+    · split
+      · apply refl
+      · exact .inl (starts.resolve_left (by assumption))
+    · split <;> first | assumption | apply refl
 
 /-! ### Conflicts of keys, part by part -/
+
+theorem kd_partMatches_plain {v : Value} (hr : ∀ x y, v ≠ .range x y) (t : Sc) :
+    Ir.partMatches v t ↔ ∃ x, scOf v = some x ∧ x.cmp t = some .eq := by
+  cases v with
+  | range x y => exact absurd rfl (hr x y)
+  | _ => rfl
 
 /-- Some scalar matches both parts. -/
 def PartsConflict (x y : Value) : Prop := ∃ s : Sc, Ir.partMatches x s ∧ Ir.partMatches y s

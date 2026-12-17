@@ -19,7 +19,7 @@ theorem stepGrow_choose : StepRefinesGrow.choose := by
   | choose dx bx ty =>
     cases hex with
     | @choose _ dd bs t _ _ _ hn hd hb ht =>
-      unfold eval.steps.step at hstep
+      unfold eval.steps.step eval.steps.step_with_reads at hstep
       rw [s1_node_index ctx place _ hn] at hstep
       simp only [bind_ok] at hstep
       obtain ⟨s0, -, h2⟩ := s1_bind_ok_inv hstep

@@ -291,21 +291,19 @@ def foundAt (reps : List ARep) (forced : List Bool) (k : Nat) : Bool :=
     | some r, some f => r.mayBool true && f
     | _, _ => false)
 
-deriving instance DecidableEq for Sc
-
 /-- `partMatches`, decided: a range contains the scalar, any other part is it. -/
-def partMatchesB (part : Value) (x : Sc) : Bool :=
+noncomputable def partMatchesB (part : Value) (x : Sc) : Bool :=
   match part with
   | .range lo hi =>
     match scOf lo, scOf hi with
     | some l, some h =>
       (l.cmp x == some .lt || l.cmp x == some .eq) && x.cmp h == some .lt
     | _, _ => false
-  | v => scOf v == some x
+  | v => (scOf v).any fun s => s.cmp x == some .eq
 
 /-- The scalar that a free key place tries against its parts: a point part's scalar, if there is
 one, else the greatest lower end of its range parts. -/
-def freeCandidate (parts : List Value) : Option Sc :=
+noncomputable def freeCandidate (parts : List Value) : Option Sc :=
   match parts.find? (fun v => match v with | .range _ _ => false | _ => true) with
   | some v => scOf v
   | none =>
@@ -320,7 +318,7 @@ def freeCandidate (parts : List Value) : Option Sc :=
 /-- One key place, with the parts of a row's key read at it, may match: its one scalar matches every
 part (`single`), some scalar does (`top`, decided by `freeCandidate`), or it has no value. A place
 with no part matches. -/
-def placeMatches (r : ARep) (parts : List Value) : Bool :=
+noncomputable def placeMatches (r : ARep) (parts : List Value) : Bool :=
   match r with
   | .top _ =>
     parts.isEmpty || (match freeCandidate parts with
@@ -335,7 +333,7 @@ def placeMatches (r : ARep) (parts : List Value) : Bool :=
 /-- A row of a concrete table, with its key parts, may be what `lookup` gives: every
 distinct key place (by its index `g` among the distinct places, with its rep) matches the parts of
 the key at the positions it is read at. `keys` lists, per position, the index of its place. -/
-def lookupRow (places : List ARep) (keys : List Nat) (parts : List Value) : Bool :=
+noncomputable def lookupRow (places : List ARep) (keys : List Nat) (parts : List Value) : Bool :=
   keys.length == parts.length &&
     (places.zipIdx.all fun p =>
       placeMatches p.1 ((keys.zip parts).filterMap fun kp => if kp.1 == p.2 then some kp.2 else none))

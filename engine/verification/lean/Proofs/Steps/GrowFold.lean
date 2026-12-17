@@ -26,7 +26,7 @@ theorem foldFault_ok {c : Ctx} {op : Op} {a x v : Value} {rest : List Value}
 
 theorem foldFault_error {c : Ctx} {op : Op} {a x : Value} {rest : List Value} {cc : Cause}
     (h : op.apply c.δ [a, x] = some (.error cc)) :
-    GrowObjs.foldFault c op a (x :: rest) = [.val a] := by
+    GrowObjs.foldFault c op a (x :: rest) = operandObjs a := by
   simp [GrowObjs.foldFault, h]
 
 theorem foldFault_none {c : Ctx} {op : Op} {a x : Value} {rest : List Value}
@@ -165,7 +165,7 @@ theorem fold_loop_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       have hdrop : xs.drop j.val = xs[j.val] :: xs.drop (j.val + 1) :=
         List.drop_eq_getElem_cons hjx
       rw [hdrop] at hS2
-      have hroom1 : heap.cells.val.length + 2 ≤ Usize.max := by omega
+      have hroom1 : heap.cells.val.length + 8 ≤ Usize.max := by omega
       cases md with
       | none =>
         simp only [MadeRep] at hbk
@@ -221,9 +221,9 @@ theorem fold_loop_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
                 exact .cons (by simpa using hacc) (.cons (by rw [hxj2]; simpa using hxj) .nil)
               obtain ⟨⟨req, heap1⟩, hcr, hg, hrq⟩ := spec_imp_exists
                 (F1.cause_requirement_spec hwf hroom1 op (alloc.vec.Vec.deref v3)
-                  [bk, xs[j.val]] hvs3 cause cc hap (fun o ho => hkf o (by rw [ho])))
+                  [bk, xs[j.val]] hvs3 cause cc hap hR (fun o ho => hkf o (by rw [ho])))
               have hcg := cause_requirement_grow hwf hroom1 op (alloc.vec.Vec.deref v3)
-                [bk, xs[j.val]] cause cc hap (fun o ho => hkf o (by rw [ho]))
+                [bk, xs[j.val]] cause cc hap hR (fun o ho => hkf o (by rw [ho]))
               rw [hcr] at hcg
               have hgr1 := (spec_ok _).1 hcg
               simp only at hgr1 hg hrq
@@ -297,13 +297,13 @@ theorem fold_loop_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
                 rw [ValuesRep, deref_val, hv3]
                 exact .cons (by simpa using hrv)
                   (.cons (by rw [hxj2]; simpa using repMono hg1.1 hxj) .nil)
-              have hroom1' : heap1.cells.val.length + 2 ≤ Usize.max := by
+              have hroom1' : heap1.cells.val.length + 8 ≤ Usize.max := by
                 have := hg1.2.2.1; omega
               obtain ⟨⟨req, heap2⟩, hcr, hg, hrq⟩ := spec_imp_exists
                 (F1.cause_requirement_spec hg1.2.1 hroom1' op (alloc.vec.Vec.deref v3)
-                  [m.toValue, xs[j.val]] hvs3 cause cc hap (fun o ho => hkf o (by rw [ho])))
+                  [m.toValue, xs[j.val]] hvs3 cause cc hap hR (fun o ho => hkf o (by rw [ho])))
               have hcg := cause_requirement_grow hg1.2.1 hroom1' op (alloc.vec.Vec.deref v3)
-                [m.toValue, xs[j.val]] cause cc hap (fun o ho => hkf o (by rw [ho]))
+                [m.toValue, xs[j.val]] cause cc hap hR (fun o ho => hkf o (by rw [ho]))
               rw [hcr] at hcg
               have hgr1 := (spec_ok _).1 hcg
               simp only at hgr1 hg hrq
@@ -315,7 +315,7 @@ theorem fold_loop_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
               have hobj : ∀ y ∈ raiseObjs c Φ (cc.requirement (opIr op) [m.toValue, xs[j.val]]),
                   y ∈ S := fun y hy => hS2 y (List.mem_append_left _ (by
                     simp only [optObjs, outObjs_raise]; exact hy))
-              exact grow_trans (grow_trans (hgr0 S (hS2 _ (by simp)))
+              exact grow_trans (grow_trans (hgr0 S (fun x hx => hS2 x (List.mem_append_right _ hx)))
                 (hgr1 S fun y hy => hobj y (by
                   simp only [raiseObjs]; exact List.mem_append_right _ hy))) (hgr2 S hobj)
         | Undefined =>
@@ -340,7 +340,7 @@ theorem fold_loop_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
         obtain ⟨hmo, hmk', rfl⟩ := hbk
         simp only
         step with value_of_operand_grow hwf (by omega) hmo hmk' as ⟨i2, heap1, hgr⟩
-        exact hgr S (hS2 _ (by simp [optObjs, outObjs]))
+        exact hgr S hS2
   · exact ⟨hk, hmk, ak, hm, hakT, rfl, rfl⟩
 
 /-- **`sum_out` adds no cell besides the outcome of the sum, its zero and the accumulator at its

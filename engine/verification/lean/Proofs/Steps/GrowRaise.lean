@@ -1,4 +1,5 @@
 module
+public import Proofs.Heap.OperandBudget
 public import Proofs.Steps.StepViolate
 public import Proofs.Steps.GrowS1
 public import Proofs.Determinism
@@ -81,25 +82,6 @@ theorem stepOut_of_step {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o :
 theorem stepObjs_of_step {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
     (h : Step c M π rs o) : stepObjs c M π = outObjs c π.frame o := by
   unfold stepObjs; rw [stepOut_of_step h]
-
-/-- The violation of an outcome is among its objects. -/
-theorem srcsOf_sub_outObjs (c : Ctx) (Φ : Frame) (o : Outcome) :
-    ∀ x ∈ srcsOf (some o), x ∈ outObjs c Φ o := by
-  intro x hx
-  cases o with
-  | val v => simp [srcsOf] at hx
-  | violation S hS =>
-    simp only [srcsOf, List.mem_singleton] at hx
-    subst hx
-    match S, hS with
-    | [s], _ =>
-      by_cases he : s.subject = c.subject Φ
-      · obtain ⟨sb, sr⟩ := s
-        simp only at he
-        subst he
-        simp [outObjs, raiseObjs]
-      · simp [outObjs, he]
-    | s :: t :: u, _ => simp [outObjs]
 
 /-- The objects of a raise are those of its outcome. -/
 theorem outObjs_raise (c : Ctx) (Φ : Frame) (r : Requirement) :

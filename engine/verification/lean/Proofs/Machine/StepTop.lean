@@ -54,7 +54,7 @@ theorem step_on_top (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx
     · exact input.2.1
     · exact keyedRaw_of_wide henv.2.2.2.2.1 (by have := Encode.usize_max_64 input.1.1; omega)
   have hans : StepSide c (Memo.ofEntries es) p' :=
-    stepSide_of_answer henv.2.2.2.2.1 henv.step.2.2.1 hA.ans hE hEall ⟨ep, List.mem_of_getElem? hep, hpp⟩
+    stepSide_of_answer henv.2.2.2.2.1 henv.step.2.2.1 hA.ans hE hEall hA.sub ⟨ep, List.mem_of_getElem? hep, hpp⟩
       keyed
   rw [hC ctx heap c L memo es p p' k henv.step hp hfits hhas hans hk]
   obtain ⟨hsound, hcomp⟩ := stepAny hS ctx heap c L memo es p p' henv.step hp trivial hfits hhas hans

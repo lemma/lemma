@@ -1,5 +1,6 @@
 module
 
+public import Proofs.QueryStepFacts
 public import Proofs.QueryAbsStep
 
 /-! The witnesses of the reads suffice for the
@@ -391,8 +392,9 @@ theorem appendOut_kind (vs : List Value) (v : Value) (h : appendOut vs = some (.
 theorem topOut_kind (c : Ctx) (Φ : Frame) (vs : List Value) (v : Value)
     (h : topOut c Φ vs = some (.val v)) : v.Rigid ∨ v.IsListLike := by
   match vs, h with
-  | [l, .num q], h =>
+  | [l, q], h =>
     simp only [topOut] at h
+    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨ts, -, hts⟩ := Option.map_eq_some_iff.mp h
     split at hts
     · cases hts
@@ -402,14 +404,7 @@ theorem topOut_kind (c : Ctx) (Φ : Frame) (vs : List Value) (v : Value)
 theorem unitOut_kind (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (exps : List Int)
     (dim : Dimension) (vs : List Value) (v : Value)
     (h : unitOut c Φ names exps dim vs = some (.val v)) : v.Rigid ∨ v.IsListLike := by
-  simp only [unitOut] at h
-  obtain ⟨qs, -, hq⟩ := Option.bind_eq_some_iff.mp h
-  split at hq
-  · split at hq
-    · cases hq
-      exact Or.inl (Value.Rigid.scalar (by simp [view]))
-    · simp [Ctx.raise] at hq
-  · cases hq
+  exact .inl (QuerySimStepStrict.unitOut_scalar h)
 
 /-- **Witness sufficiency over one step**: a searched rule, over a memo of witnesses that covers the memo of a step
 in its mode, reads the same places and gives an outcome of the same class, when the reads of a

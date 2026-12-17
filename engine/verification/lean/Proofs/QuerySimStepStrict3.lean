@@ -1,4 +1,6 @@
 module
+public import Proofs.QuerySimGiven3
+public import Proofs.SizeOut
 public import Proofs.QuerySimStepStrict2
 
 /-! The rule `unit` followed from a source world into a target world.
@@ -292,17 +294,33 @@ theorem mapM_length {α β : Type} {f : α → Option β} :
 theorem unitOut_inv {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : unitOut c Φ names exps dim vs = some o) :
-    ∃ qs, vs.mapM numOf = some qs ∧ qs.length = names.length := by
+    (∀ v ∈ vs, v.Rigid ∧ view v ≠ none) ∧ vs.length = names.length := by
   unfold unitOut at h
-  cases hm : vs.mapM numOf with
-  | none => rw [hm] at h; simp at h
-  | some qs =>
-    rw [hm] at h
-    simp only [Option.bind_some] at h
+  split at h
+  · split at h
+    · rename_i len
+      unfold symbolicAmount at h
+      split at h
+      · rename_i size
+        obtain ⟨xs,read,_⟩ := Option.map_eq_some_iff.mp h
+        refine ⟨?_,size.trans len.symm⟩
+        intro v hv
+        have ok := mapM_isSome (f := scaleFactor) (by rw [read]; rfl) v hv
+        have viewable : view v ≠ none := by
+          cases v <;> simp [view, scaleFactor] at ok ⊢
+          rename_i m
+          cases m <;> simp
+        exact ⟨.scalar viewable,viewable⟩
+      · contradiction
+    · contradiction
+  · rename_i qs read
     split at h
     · rename_i hc
-      exact ⟨qs, rfl, hc.1⟩
-    · cases h
+      refine ⟨?_,(mapM_length read).symm.trans hc.1⟩
+      intro v hv
+      have ok := mapM_isSome (f := numOf) (by rw [read]; rfl) v hv
+      exact ⟨numOf_rigid ok,numOf_view ok⟩
+    · contradiction
 
 theorem unitOut_ctx {w : World} {c c' : Ctx} {Φ Ψ : Frame} {names : List (Nat × Nat)}
     {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome}
@@ -310,10 +328,18 @@ theorem unitOut_ctx {w : World} {c c' : Ctx} {Φ Ψ : Frame} {names : List (Nat 
     ∃ o', unitOut c' Ψ names exps dim vs = some o' ∧ ORel w o o' := by
   unfold unitOut at h ⊢
   cases hm : vs.mapM numOf with
-  | none => rw [hm] at h; simp at h
+  | none =>
+    rw [hm] at h
+    simp only at h ⊢
+    split at h
+    · rename_i len
+      rw [ite_eq_left len]
+      exact QuerySimGiven.symbolicAmount_rel c c' Φ Ψ none exps dim
+        (by clear * - vs w; induction vs with | nil => exact .nil | cons _ _ ih => exact .cons .same ih) h
+    · contradiction
   | some qs =>
     rw [hm] at h
-    simp only [Option.bind_some] at h ⊢
+    simp only at h ⊢
     split at h
     · rename_i hc
       have hc' : (qs.length = names.length ∧ ∀ q ∈ qs, 0 < q) = True := eq_true hc
@@ -336,9 +362,7 @@ theorem unitOut_sim {w : World} {c c' : Ctx} {Φ Ψ : Frame} {names : List (Nat 
     {exps : List Int} {dim : Dimension} {n : Nat} {vs vs' : List Value} {o : Outcome}
     (hr : List.Forall₂ (VRel w) vs vs') (h : unitOut c Φ names exps dim (vs.drop n) = some o) :
     ∃ o', unitOut c' Ψ names exps dim (vs'.drop n) = some o' ∧ ORel w o o' := by
-  obtain ⟨qs, hqs, -⟩ := unitOut_inv h
-  have hv : ∀ v ∈ vs.drop n, view v ≠ none := fun v hv =>
-    numOf_view (mapM_isSome (f := numOf) (by rw [hqs]; rfl) v hv)
+  have hv : ∀ v ∈ vs.drop n, view v ≠ none := fun v mem => ((unitOut_inv h).1 v mem).2
   rw [forall₂_eq_of_view (forall₂_drop n hr) hv]
   exact unitOut_ctx h
 
@@ -350,19 +374,8 @@ theorem sizeOf_not_inst {w : World} {Φ : Frame} {m u : Nat} {j : Instance}
     | step hs _ =>
       cases hs with
       | @sizeOf _ _ _ _ _ oe _ _ _ _ _ ho =>
-        cases oe with
-        | violation _ _ => simp [sizeOut] at ho
-        | val v =>
-          simp only [sizeOut] at ho
-          cases hq : numOf v with
-          | none => simp [hq] at ho
-          | some q =>
-            simp only [hq] at ho
-            split at ho
-            · simp [Ctx.raise] at ho
-            · simp only [Option.some.injEq, Outcome.val.injEq] at ho
-              subst ho
-              simp [numOf] at hq
+        obtain ⟨q,hq,-⟩ := sizeOut_val ho
+        cases hq
     | keys hx => rcases hx with ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
   | free _ _ hv => exact (hv _ rfl).ne_inst j rfl
   | split _ _ _ hv => exact (hv _ rfl).ne_inst j rfl

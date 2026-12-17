@@ -35,7 +35,7 @@ theorem siteFrame {Φ : Frame} (hm : HoldF (CWM w w' A) Φ) (hl : HoldF (Legit w
     (motive_1 := fun v _ => HoldV (Legit w) v → HoldV (LegitA w A) v)
     (motive_2 := fun t _ => HoldT (Legit w) t → HoldT (LegitA w A) t)
     (motive_3 := fun i _ => HoldI (Legit w) i → HoldI (LegitA w A) i) with
-  | bool | num | amt | text => constructor
+  | bool | num | amt | radical | text => constructor
   | range _ _ ih₁ ih₂ => rename_i h; cases h with | range a b => exact .range (ih₁ a) (ih₂ b)
   | list _ ih => rename_i h; cases h with | list ht => exact .list (fun t h => ih t h (ht t h))
   | inst _ ih => rename_i h; cases h with | inst hi => exact .inst (ih hi)

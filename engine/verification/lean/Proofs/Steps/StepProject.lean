@@ -21,7 +21,7 @@ theorem s1_project_node (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo :
     (place : eval.outcome.Place) (ej u : Usize) (ds : alloc.vec.Vec Usize) (t : ir.syntax.Ty)
     (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Project ej u ds t)) :
     eval.steps.step ctx heap memo place 0#usize = eval.steps.step_project ctx heap memo place ej u := by
-  unfold eval.steps.step
+  unfold eval.steps.step eval.steps.step_with_reads
   rw [s1_node_index ctx place _ hn]
   simp only [bind_ok]
 

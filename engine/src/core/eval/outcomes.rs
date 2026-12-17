@@ -8,11 +8,11 @@ use crate::eval::cells::{
 };
 use crate::eval::context::Ctx;
 use crate::eval::copies::{copy_ids, copy_req};
-use crate::eval::heap::{req_draft, Draft, Heap, Requirement};
+use crate::eval::heap::{req_draft, Cell, Draft, Heap, Requirement};
 use crate::eval::outcome::Outcome;
 use crate::eval::table::KeyTable;
 use crate::ir::syntax::Op;
-use crate::primitives::{apply, Applied, Cause, Operand};
+use crate::primitives::{apply, texts, Applied, Cause, Operand};
 
 /// The sources of an outcome: none for a value.
 fn sources_of(heap: &Heap, o: Outcome) -> &[usize] {
@@ -235,6 +235,9 @@ pub fn applied_to(heap: &Heap, op: Op, vs: &[usize]) -> Applied {
         };
     }
     if vs.len() == 2 {
+        if let (Cell::Text(a), Cell::Text(b)) = (&heap.cells[vs[0]], &heap.cells[vs[1]]) {
+            return texts(op, heap.words_of(*a), heap.words_of(*b));
+        }
         let a = match operand_of(heap, vs[0]) {
             Some(x) => x,
             None => return Applied::Undefined,

@@ -129,12 +129,47 @@ theorem takePath {h v wanted n ts h1 id hv nodes} (wf : WfHeap nodes h) (post : 
   obtain ⟨work,done⟩ := (path.1.join (.intern put) And.intro).finish wf (Replay.wf_room post) bytes
   exact ⟨ts,h1,id,read,work,path.2,done,rfl⟩
 
+def CountRead (h : eval.heap.Heap) (id : Usize) (c : Count) :=
+  top_count h id = ok (some c) ∧
+  ((∃ num q, h.cells.val[id.val]? = some (.Num num) ∧ NumberRead h num q ∧ count_of q = ok c) ∨
+   ∃ b, ((∃ x d q, h.cells.val[id.val]? = some (.Radical x d) ∧ QuadraticRead h x q ∧
+      math.radical_order.single q = ok b) ∨
+     (∃ x d, h.cells.val[id.val]? = some (.Pair x d) ∧ PairRead h x b)) ∧
+     ∃ opt, math.radical_order.as_rational b = ok opt ∧
+       match opt with | none => c = .Not | some q => count_of q = ok c)
+
+theorem countRead {h id c nodes} (wf : WfHeap nodes h) (call : top_count h id = ok (some c)) :
+    CountRead h id c := by
+  refine ⟨call,?_⟩
+  obtain ⟨cell,get,call⟩ := (bind_eq_ok ..).mp call
+  have pos := QueryCanon.vec_index_eq_ok get
+  cases cell <;> try cases Result.ok_injective call
+  case Num num =>
+    obtain ⟨q,read,call⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨_,count,call⟩ := (bind_eq_ok ..).mp call
+    cases Result.ok_injective call
+    exact .inl ⟨num,q,pos,numberRead (wf.inv.valid _ _ pos) read,count⟩
+  case' Radical x d =>
+    obtain ⟨q,read,call⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨b,one,call⟩ := (bind_eq_ok ..).mp call
+    refine .inr ⟨b,.inl ⟨x,d,q,pos,quadraticRead wf read,one⟩,?_⟩
+  case' Pair x d =>
+    obtain ⟨b,read,call⟩ := (bind_eq_ok ..).mp call
+    refine .inr ⟨b,.inr ⟨x,d,pos,pairRead wf read⟩,?_⟩
+  all_goals
+    obtain ⟨opt,num,call⟩ := (bind_eq_ok ..).mp call
+    refine ⟨opt,num,?_⟩
+    cases opt
+    · cases Result.ok_injective call; rfl
+    obtain ⟨_,count,call⟩ := (bind_eq_ok ..).mp call
+    cases Result.ok_injective call
+    exact count
+
 def TopPath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize) (vs : Slice Usize)
     (o : eval.outcome.Outcome) (hv : eval.heap.Heap) :=
-  top_out ctx h f vs = ok (some o,hv) ∧ ∃ v id num q n c,
-    vs.index_usize 1#usize = ok id ∧ h.cells.val[id.val]? = some (.Num num) ∧
-    NumberRead h num q ∧ vs.index_usize 0#usize = ok v ∧ eval.cells.list_len h v = ok (some n) ∧
-    count_of q = ok c ∧ match c with
+  top_out ctx h f vs = ok (some o,hv) ∧ ∃ v id n c,
+    vs.index_usize 1#usize = ok id ∧ CountRead h id c ∧
+    vs.index_usize 0#usize = ok v ∧ eval.cells.list_len h v = ok (some n) ∧ match c with
     | .Not => RaisePath ctx h f (.CountWhole id) o hv
     | .Some k => TakePath h v k n o hv
     | .More => TakePath h v n n o hv
@@ -147,17 +182,14 @@ theorem topPath {ctx h f vs o hv nodes} (wf : WfHeap nodes h) (small : CellsSmal
   split at call
   · cases Result.ok_injective call
   obtain ⟨id,idx,call⟩ := (bind_eq_ok ..).mp call
-  obtain ⟨cell,get,call⟩ := (bind_eq_ok ..).mp call
-  have pos := QueryCanon.vec_index_eq_ok get
-  cases cell <;> try cases Result.ok_injective call
-  rename_i num
-  obtain ⟨q,read,call⟩ := (bind_eq_ok ..).mp call
+  obtain ⟨opt,get,call⟩ := (bind_eq_ok ..).mp call
+  obtain _ | c := opt
+  · cases Result.ok_injective call
   obtain ⟨v,atList,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨len,lc,call⟩ := (bind_eq_ok ..).mp call
   obtain _ | n := len
   · cases Result.ok_injective call
-  obtain ⟨c,count,call⟩ := (bind_eq_ok ..).mp call
-  refine ⟨v,id,num,q,n,c,idx,pos,numberRead (wf.inv.valid _ _ pos) read,atList,lc,count,?_⟩
+  refine ⟨v,id,n,c,idx,countRead wf get,atList,lc,?_⟩
   cases c with
   | Not =>
     obtain ⟨⟨y,h1⟩,raise,call⟩ := (bind_eq_ok ..).mp call

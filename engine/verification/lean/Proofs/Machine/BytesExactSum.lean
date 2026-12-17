@@ -83,6 +83,7 @@ theorem sumPartsPath {x y t e} (hx : Parts.Operand x) (hy : Parts.Operand y)
     (call : math.rationals.sum_parts x y t = ok e) : SumPartsPath x y t e := by
   refine ⟨call,?_⟩
   unfold math.rationals.sum_parts at call
+  simp only [math.rationals.sum_for_order, Std.bind_assoc] at call
   obtain ⟨a,left,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨b,right,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨d,den,call⟩ := (bind_eq_ok ..).mp call

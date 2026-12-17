@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.Room
 public import Proofs.Query.RustCanon
-public import Specification.Link.Objects
+public import Proofs.Query.RoomLedgerObjects
 public import Proofs.QueryDemandOrderClass
 
 /-! The room of `query` and `must`: an absolute invariant of the world, the
@@ -274,20 +274,6 @@ theorem StaticFits.current {P A N U Dr base} (fits : StaticFits P A N U Dr base)
 section Inj
 
 variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-
-/-- Two cells of a well formed heap that stand for one object are one cell. -/
-theorem objRep_inj (hw : WfHeap nodes heap) {i i' : Nat} {o : SObj} (h : ObjRep nodes heap i o)
-    (h' : ObjRep nodes heap i' o) : i = i' := by
-  have hi := (wfHeap_iff.mp hw).2.1
-  cases o with
-  | key k => exact hi.path _ _ _ h h'
-  | val v => exact hi.value _ _ _ h h'
-  | thunk t => exact hi.thunk _ _ _ h h'
-  | inst I => exact hi.inst _ _ _ h h'
-  | frame Φ => exact hi.frame _ _ _ h h'
-  | subj s => exact hi.subject _ _ _ h h'
-  | src s => exact hi.source _ _ _ h h'
-  | srcs ss => exact hi.sources _ _ _ h h'
 
 /-- Two keys of the memo with one object are one key. -/
 theorem memoRel_inj (hw : WfHeap nodes heap) {x x' : Nat × Nat × Nat} {o : Sym2 Key × SObj}

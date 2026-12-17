@@ -426,7 +426,8 @@ theorem givenCursorAt_proof : GivenCursorAt := by
         obtain ⟨st, hst, H1⟩ := gvr_bind_ok_inv H1
         simp only [ok.injEq, Prod.mk.injEq] at H1
         obtain ⟨rfl, -⟩ := H1
-        unfold eval.reads.pass at hst
+        unfold eval.reads.pass eval.reads.pass_with_reads at hst
+        simp only [ite_true] at hst
         obtain ⟨og, -, hst⟩ := gvr_bind_ok_inv hst
         cases og with
         | none =>

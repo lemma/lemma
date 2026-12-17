@@ -19,10 +19,11 @@ theorem PlaceRk.mono' {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : 
 theorem ValRk.mono' {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀ Ψ, S Ψ → S' Ψ)
     {κ : Place} {v : Value} (h : ValRk c A S κ v) : ValRk c A S' κ v := by
   refine ValRk.rec (motive_1 := fun v _ => ValRk c A S' κ v)
-    (motive_2 := fun t _ => ThunkRk c A S' κ t) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+    (motive_2 := fun t _ => ThunkRk c A S' κ t) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   · exact .bool
   · exact .num
   · exact .amt
+  · exact .radical
   · exact .text
   · exact fun _ _ ih1 ih2 => .range ih1 ih2
   · exact fun _ ih => .list ih
@@ -41,10 +42,11 @@ theorem ThunkRk.mono' {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : 
 theorem ValRk.up' {c : Ctx} {A : Annotations} {S : Frame → Prop} {κ κ' : Place}
     (hk : c.Lower A κ κ') {v : Value} (h : ValRk c A S κ v) : ValRk c A S κ' v := by
   refine ValRk.rec (motive_1 := fun v _ => ValRk c A S κ' v)
-    (motive_2 := fun t _ => ThunkRk c A S κ' t) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+    (motive_2 := fun t _ => ThunkRk c A S κ' t) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   · exact .bool
   · exact .num
   · exact .amt
+  · exact .radical
   · exact .text
   · exact fun _ _ ih1 ih2 => .range ih1 ih2
   · exact fun _ ih => .list ih

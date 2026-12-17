@@ -14,6 +14,7 @@ use crate::eval::outcome::Outcome;
 use crate::eval::outcomes::{applied_to, cause_requirement, raise};
 use crate::ir::syntax::{Elem, Meas, Op};
 use crate::math::orders::Order;
+use crate::math::radical_order;
 use crate::math::rationals::{self, Rational};
 use crate::primitives::{apply, Applied, Operand, Sc};
 
@@ -133,6 +134,8 @@ fn copy_operand(x: &Operand) -> Operand {
     let sc = match &x.sc {
         Sc::Bool(b) => Sc::Bool(*b),
         Sc::Num(q) => Sc::Num(q.clone()),
+        Sc::Radical(x) => Sc::Radical(x.clone()),
+        Sc::Pair(x) => Sc::Pair(x.clone()),
         Sc::Ratio(q) => Sc::Ratio(q.clone()),
         Sc::Text(w) => Sc::Text(copy_words(w)),
     };
@@ -252,27 +255,43 @@ fn count_of(q: &Rational) -> Count {
     }
 }
 
+fn top_count(heap: &Heap, id: usize) -> Option<Count> {
+    let q = match &heap.cells[id] {
+        Cell::Radical(x, _) => {
+            radical_order::as_rational(&radical_order::single(&super::exact::read(heap, *x)))
+        }
+        Cell::Pair(x, _) => radical_order::as_rational(&super::exact::read_pair(heap, *x)),
+        Cell::Num(x) => Some(heap.rational(*x)),
+        _ => return None,
+    };
+    match q {
+        Some(q) => Some(count_of(&q)),
+        None => Some(Count::Not),
+    }
+}
+
 /// The first elements, so many as a whole number of at least zero says: Lean `topOut`.
 /// The count is read first, and only the thunks that are kept are taken from the list.
 pub fn top_out(ctx: Ctx, heap: &mut Heap, frame: usize, vs: &[usize]) -> Option<Outcome> {
     if vs.len() != 2 {
         return None;
     }
-    let q = match &heap.cells[vs[1]] {
-        Cell::Num(x) => heap.rational(*x),
-        _ => return None,
-    };
-    match list_len(heap, vs[0]) {
+    match top_count(heap, vs[1]) {
         None => None,
-        Some(len) => {
-            let wanted = match count_of(&q) {
-                Count::Not => return Some(raise(ctx, heap, frame, Requirement::CountWhole(vs[1]))),
-                Count::Some(n) => n,
-                Count::More => len,
-            };
-            let first = as_list_prefix(heap, vs[0], wanted);
-            Some(Outcome::Val(heap.intern(Draft::List(&first))))
-        }
+        Some(count) => match list_len(heap, vs[0]) {
+            None => None,
+            Some(len) => {
+                let wanted = match count {
+                    Count::Not => {
+                        return Some(raise(ctx, heap, frame, Requirement::CountWhole(vs[1])))
+                    }
+                    Count::Some(n) => n,
+                    Count::More => len,
+                };
+                let first = as_list_prefix(heap, vs[0], wanted);
+                Some(Outcome::Val(heap.intern(Draft::List(&first))))
+            }
+        },
     }
 }
 
@@ -553,6 +572,72 @@ mod tests {
         let expected = heap.intern(Draft::List(&[a, b, ti, tj]));
         assert!(matches!(out, Some(Outcome::Val(v)) if v == expected));
         assert!(append_out(&mut heap, &[first, one]).is_none());
+    }
+
+    #[test]
+    fn top_counts_exact_cancellation_across_large_bases() {
+        use crate::eval::cells::value_num;
+        use crate::eval::heap::Cell;
+
+        fn calculate(heap: &mut Heap, op: Op, args: &[usize]) -> usize {
+            let Primitive::Value(v) = apply_primitive(heap, op, args) else {
+                panic!("expected an exact arithmetic result")
+            };
+            v
+        }
+
+        let prepared = prepared();
+        let request = Request::new();
+        let ctx = Ctx::new(&prepared, &request);
+        let mut heap = Heap::new();
+        let instance = make_instance(&mut heap, 0, 0, Vec::new());
+        let frame = make_frame(&mut heap, instance, None);
+        let one = number(&mut heap, 1, 1);
+        let item = thunk_ready(&mut heap, one);
+        let list = heap.intern(Draft::List(&[item, item]));
+        let empty = heap.intern(Draft::List(&[]));
+        let first = heap.intern(Draft::List(&[item]));
+
+        // Both roots are irrational. Their radicands' ratio needs 40,001 bits.
+        let large = value_num(
+            &mut heap,
+            rationals::whole(false, naturals::power_of_two(20001)),
+        );
+        let small = value_num(
+            &mut heap,
+            rationals::ratio(false, naturals::one(), naturals::power_of_two(19999)),
+        );
+        let scale = value_num(
+            &mut heap,
+            rationals::whole(false, naturals::power_of_two(20000)),
+        );
+        let a = calculate(&mut heap, Op::Sqrt, &[large]);
+        let b = calculate(&mut heap, Op::Sqrt, &[small]);
+        let y = calculate(&mut heap, Op::Mul, &[scale, b]);
+        let zero = calculate(&mut heap, Op::Sub, &[a, y]);
+        assert!(matches!(heap.cells[zero], Cell::Pair(..)));
+        let plus = calculate(&mut heap, Op::Add, &[a, one]);
+        let count = calculate(&mut heap, Op::Sub, &[plus, y]);
+        for (n, expected) in [(zero, empty), (count, first)] {
+            let result = super::top_out(ctx, &mut heap, frame, &[list, n]);
+            assert!(matches!(result, Some(Outcome::Val(v)) if v == expected));
+        }
+        let half = number(&mut heap, 1, 2);
+        let below = calculate(&mut heap, Op::Sub, &[a, one]);
+        let negative = calculate(&mut heap, Op::Sub, &[below, y]);
+        let offset = calculate(&mut heap, Op::Add, &[a, half]);
+        let fraction = calculate(&mut heap, Op::Sub, &[offset, y]);
+        let sum = calculate(&mut heap, Op::Add, &[a, y]);
+        for n in [a, negative, fraction, sum] {
+            let result = super::top_out(ctx, &mut heap, frame, &[list, n]);
+            let expected = raise(
+                ctx,
+                &mut heap,
+                frame,
+                crate::eval::heap::Requirement::CountWhole(n),
+            );
+            assert!(same_outcome(result, Some(expected)));
+        }
     }
 
     #[test]

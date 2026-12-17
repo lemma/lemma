@@ -165,8 +165,8 @@ theorem rigidStepTS (H : Hyp w A L) : RigidStepTS w A := by
           have hdim : w.ctx.prog.factorsDim (fs.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2)) =
               w.ctx.prog.combDim (fs.map fun f => (f.2.1, f.2.2.2)) := by
             simp [Program.factorsDim, Program.combDim, Function.comp_def]
-          rw [hdim]
-          exact ValTyW.scalar ⟨rfl, hfit⟩
+          rw [hdim] at hfit
+          exact ValTyW.scalar hfit
   | prim op es =>
     cases h with
     | prim hG ho =>

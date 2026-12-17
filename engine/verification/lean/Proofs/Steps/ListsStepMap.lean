@@ -1,4 +1,5 @@
 module
+public import Proofs.Heap.OnePlace
 public import Proofs.Steps.ListsDispatch
 
 /-! The rule of `map`. -/
@@ -87,11 +88,6 @@ theorem step_map_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.Hea
       rw [this, List.take_of_length_le (by simp [List.length_mapIdx])] at hc
       exact hc
   · exact ⟨hj, hg, hth⟩
-
-theorem one_place_spec (p : eval.outcome.Place) :
-    eval.copies.one_place p ⦃ r => r.val = [p] ⦄ := by
-  unfold eval.copies.one_place alloc.vec.Vec.with_capacity
-  step*
 
 theorem one_read_spec (p : eval.outcome.Place) :
     eval.steps_lists.one_read p ⦃ r => r.val = [p] ⦄ := by

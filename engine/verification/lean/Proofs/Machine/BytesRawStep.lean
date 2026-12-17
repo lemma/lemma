@@ -98,7 +98,7 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
   have spare := Replay.wf_room valid
   have space : h.cells.val.length + 2 ≤ Usize.max := by have := room.slack; omega
   have run := call
-  unfold eval.steps.step at call
+  unfold eval.steps.step eval.steps.step_with_reads at call
   obtain ⟨n,index,call⟩ := (bind_eq_ok ..).mp call
   have slot := QueryCanon.vec_index_eq_ok index
   have size := site n slot
@@ -205,8 +205,8 @@ theorem rawWork {ctx h m p s hv} (site : QueryAStep.RawSite ctx p) (dims : Dimen
     · exact (fail_not_ok call).elim
     cases Result.ok_injective call
     first
-    | exact ⟨o,put,rangeOrder wf bytes put,rfl⟩
-    | exact ⟨o,memberWrite wf bytes put,rfl⟩
+    | exact ⟨o,put,rangeOrder wf small bytes put,rfl⟩
+    | exact ⟨o,memberWrite wf small bytes put,rfl⟩
     | exact ⟨o,listAppendPath wf spare small bytes put,rfl⟩
     | exact ⟨o,topPath wf small limit valid bytes put,rfl⟩
   | Lookup t ks =>

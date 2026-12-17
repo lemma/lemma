@@ -22,7 +22,7 @@ variable {w : World} {A : Annotations} {LL : Limits} {π : Place} {R : Place →
   {p : eval.outcome.Place} {more : alloc.vec.Vec eval.outcome.Place} {Cr Cost N : Nat}
 
 noncomputable def unitDr (w : World) (π : Place) (Cr Cost : Nat) :=
-  searchDr w π .pass Cr 0 + (shapeCost π + 4) * passLeafMax w π + Cost
+  searchDr w π .pass Cr 0 + (shapeCost π + 7) * passLeafMax w π + Cost
 
 theorem unit_node (E : AStepEnv w A LL ctx heap depths limit rr gs R)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p π)
@@ -74,7 +74,7 @@ theorem unit_abstract (E : AStepEnv w A LL ctx heap depths limit rr gs R)
     obtain ⟨Φ,x⟩ := π
     cases x <;> first | exact rule.elim | exact ⟨trivial,by simp,by simp,rfl,rfl⟩
   obtain ⟨hk,np,ao,mode,err⟩ := forms
-  have objs : ∃ s : List RoomLedger.SObj, s.length ≤ (shapeCost π + 4) * passLeafMax w π ∧
+  have objs : ∃ s : List RoomLedger.SObj, s.length ≤ (shapeCost π + 7) * passLeafMax w π ∧
       ∀ fs, Reach (SK w.ctx R gs (modeOf π.expr) π) fs →
         ((nodeEntries [] fs).map (·.place)).Nodup → unitObjectsAt w.ctx π fs ⊆ s := by
     obtain ⟨Φ,x⟩ := π

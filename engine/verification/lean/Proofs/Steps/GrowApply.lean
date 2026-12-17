@@ -343,7 +343,7 @@ theorem stepGrow_apply : StepRefinesGrow.apply := by
             rw [s1_deref_val, hal]
             simpa [Expr.parts] using hR.1.2.1.2.2.2.2.2.2.2.1 _ hh))
       have hexec : eval.steps.step ctx heap memo place 0#usize = ok (s1, heap1) := by
-        unfold eval.steps.step
+        unfold eval.steps.step eval.steps.step_with_reads
         rw [f1_node_index ctx place _ hn]
         simp only [bind_ok]
         exact hrun

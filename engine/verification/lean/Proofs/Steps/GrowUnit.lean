@@ -11,7 +11,7 @@ outcome (`stepObjs`).
 `gather` takes the heap unchanged. `size_places` interns the size frame of each instance among the
 operands (`size_places_grow`). `strict` interns the violation of the sources of the operands and
 the sizes when one is no value (`s1_strict_grow`); otherwise `unit_out` interns the amount, or the
-raise of `withinExactLimit` (`unit_out_grow`). `size_out` interns the raise of `scalePositive`, or
+raise of `withinExactLimit` (`unit_out_grow`). `size_out` interns the size or precision requirement, or
 nothing (`size_out_grow`). -/
 
 @[expose] public section
@@ -44,7 +44,7 @@ theorem unitFrames_mem {M : Memo} {Φ : Frame} {fl : List (Expr × Nat × Nat ×
   simp only [GrowObjs.unitFrames]
   exact List.mem_filterMap.mpr ⟨f, hf, by simp [hpm]⟩
 
-/-- **`size_out` adds no cell besides the objects of its outcome**: the raise of `scalePositive`,
+/-- **`size_out` adds no cell besides the objects of its outcome**: a size or precision violation,
 or nothing. -/
 theorem size_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hp : ProgramRep ctx.program c.prog)
@@ -57,46 +57,16 @@ theorem size_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     eval.units.size_out ctx heap frame m u o ⦃ r => ∀ S : List SObj,
       (∀ x ∈ optObjs c Φ (sizeOut c Φ ml ul o'), x ∈ S) →
         Grow ctx.program.exprs.nodes.val S 0 heap r.2 ⦄ := by
-  unfold eval.units.size_out
-  cases ho with
-  | @val v x hv =>
-    simp only
-    step with num_of_spec hv as ⟨r, hr⟩
-    cases hn : numOf x with
-    | none =>
-      rw [hn] at hr
-      subst hr
-      simp only [spec_ok]
-      exact fun S _ => grow_refl _ _ _
-    | some q =>
-      rw [hn] at hr
-      obtain ⟨r', rfl, hrv, hrq⟩ := hr
-      obtain ⟨z, hz, hzb⟩ := rationals_is_zero_ok hrv.wf
-      obtain ⟨ng, hng, hngb⟩ := rationals_is_negative_ok hrv.wf
-      simp only [hz, bind_ok]
-      have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
-          (eval.heap.Requirement.ScalePositive m u r') (.scalePositive ml ul q) := ⟨hm, hu, hrv, hrq⟩
-      have hraise := s1_raise_grow (c := c) hp hT rfl hwf hW.1 hroom hfr hreq
-      by_cases hz' : z = true
-      · simp only [hz', ↓reduceIte]
-        have hq0 : q ≤ 0 := by have := hzb.mp hz'; rw [← hrq]; exact le_of_eq this
-        step with hraise as ⟨o2, heap2, hg⟩
-        simp only [sizeOut, hn, hq0, ↓reduceIte]
-        intro S hS
-        exact hg S fun y hy => hS y (by simpa [optObjs, outObjs_raise] using hy)
-      · simp only [hz', Bool.false_eq_true, ↓reduceIte, hng, bind_ok]
-        by_cases hng' : ng = true
-        · simp only [hng', ↓reduceIte]
-          have hq0 : q ≤ 0 := by have := hngb.mp hng'; rw [← hrq]; exact le_of_lt this
-          step with hraise as ⟨o2, heap2, hg⟩
-          simp only [sizeOut, hn, hq0, ↓reduceIte]
-          intro S hS
-          exact hg S fun y hy => hS y (by simpa [optObjs, outObjs_raise] using hy)
-        · simp only [hng', Bool.false_eq_true, ↓reduceIte, spec_ok]
-          exact fun S _ => grow_refl _ _ _
-  | violation hne hss =>
-    simp only [spec_ok]
-    exact fun S _ => grow_refl _ _ _
+  apply size_out_cases (c := c) (Φ := Φ) hm hu ho
+    (fun w _ answer => ∀ S : List SObj,
+      (∀ x ∈ optObjs c Φ answer, x ∈ S) → Grow ctx.program.exprs.nodes.val S 0 heap w)
+  · exact fun S _ => grow_refl _ _ _
+  · exact fun S _ => grow_refl _ _ _
+  · intro req rr rep small
+    obtain ⟨o,w,call,hg⟩ := s1_spec_exists_pair
+      (s1_raise_grow (c := c) hp hT rfl hwf hW.1 hroom hfr rep)
+    refine ⟨o,w,call,fun S hS => ?_⟩
+    exact hg S fun y hy => hS y (by simpa [optObjs, outObjs_raise] using hy)
 
 /-- **`unit_out` adds no cell besides the objects of its outcome**: the amount it interns, or the
 raise of `withinExactLimit`. -/
@@ -104,19 +74,19 @@ theorem unit_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hp : ProgramRep ctx.program c.prog)
     (hT : TablesRep ctx.program ctx.annotations ctx.tables) (hW : WfProgram ctx.program)
     (hwf : WfHeap ctx.program.exprs.nodes.val heap)
-    (hroom : heap.cells.val.length + 4 ≤ Usize.max) {frame : Usize} {Φ : Frame}
+    (hsm : CellsSmall heap) (hroom : heap.cells.val.length + 8 ≤ Usize.max) {frame : Usize} {Φ : Frame}
     (hfr : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     {exps : Slice I64} {dim : Slice (Usize × I64)} {vs : Slice Usize} {xs : List Value}
     {es : List Int} {d : Dimension} {names : List (Nat × Nat)}
     (hexps : exps.val.map (·.val) = es) (hdim : DimListRep dim.val d)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
-    (hnames : names.length = es.length) :
+    (hnames : names.length = es.length) (inputs : ScaleInputs xs es.length) :
     eval.units.unit_out ctx heap frame exps dim vs ⦃ r => ∀ S : List SObj,
       (∀ x ∈ optObjs c Φ (unitOut c Φ names es d xs), x ∈ S) →
         Grow ctx.program.exprs.nodes.val S 0 heap r.2 ⦄ := by
   have hel : exps.val.length = es.length := by simpa using congrArg List.length hexps
   unfold eval.units.unit_out
-  rw [unitOut_eq]
+  rw [unitOut_eq _ _ _ _ _ _ hnames]
   have hl := Slice.len_val exps
   step with sizes_of_spec hvs (Slice.len exps) as ⟨o, ho⟩
   have hcount : (Slice.len exps).val = names.length := by
@@ -128,14 +98,18 @@ theorem unit_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   | none =>
     rw [hq] at ho
     cases o with
-    | none => simp only [spec_ok]; exact fun S _ => grow_refl _ _ _
+    | none =>
+      obtain ⟨⟨out,w⟩,call,_,_,hg⟩ := s1_spec_exists
+        (exact_amount_fallback hp hT hW hwf hsm hroom hfr hvs hdim
+          (exps := exps) (hel.symm ▸ inputs) (n := none) (by simp))
+      rw [call,spec_ok]
+      simpa only [hexps, Option.map_none] using hg
     | some _ => exact ho.elim
   | some qs =>
     rw [hq] at ho
     cases o with
     | none => exact ho.elim
     | some sizes =>
-      simp only [Option.bind_some]
       obtain ⟨hqf, hql⟩ := qsOf_eq_some.mp hq
       obtain ⟨r1, hr1, hr1v, hr1q⟩ := rationals_one_ok
       rw [hr1]
@@ -158,14 +132,14 @@ theorem unit_out_grow {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         simp only [bind_ok]
         refine (spec_ok _).2 ?_
         intro S hS
-        exact grow_of_interned hi (o := .val _) hrv (hS _ (by simp [optObjs, outObjs]))
+        exact grow_of_interned hi (o := .val _) hrv (hS _ (by simp [optObjs, outObjs, operandObjs]))
       | Fails op =>
         rw [hr1q] at hpr
         rw [hpr]
         have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
             (eval.heap.Requirement.WithinExactLimit op)
             (Cause.beyondExact.requirement (opIr op) xs) := rfl
-        step with s1_raise_grow (c := c) hp hT rfl hwf hW.1 hroom hfr hreq as ⟨o2, heap2, hg⟩
+        step with s1_raise_grow (c := c) hp hT rfl hwf hW.1 (by omega) hfr hreq as ⟨o2, heap2, hg⟩
         intro S hS
         exact hg S fun y hy => hS y (by simpa [optObjs, outObjs_raise] using hy)
 
@@ -268,7 +242,7 @@ theorem grow_sizeOf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
     · have hbf : b = false := by simpa using hbt
       subst hbf
       have hexec : eval.steps.step ctx heap memo place 0#usize = fail Error.assertionFailure := by
-        unfold eval.steps.step
+        unfold eval.steps.step eval.steps.step_with_reads
         rw [s1_node_index ctx place _ hn]
         simp only [bind_ok]
         unfold eval.steps.step_size_of
@@ -514,9 +488,13 @@ theorem grow_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
           have hnl : (fl.map fun f => (f.2.1, f.2.2.1)).length =
               (fl.map fun f => f.2.2.2).length := by simp
           obtain ⟨⟨out, heap2⟩, huo, hg2⟩ := s1_spec_exists
-            (unit_out_grow (c := c) (heap := heap1) hp henv.2.1.2.2.2.2 hW hgrew.2.1
+            (unit_out_grow (c := c) (heap := heap1) hp henv.2.1.2.2.2.2 hW hgrew.2.1 (hgrew.2.2.2 hsm)
               (by have := hgrew.2.2.1; omega) hfr1
-              hexpsE (by rw [s1_deref_val]; exact hdimRep) hvs hnl)
+              hexpsE (by rw [s1_deref_val]; exact hdimRep) hvs hnl
+              (by
+                rw [List.length_map]
+                exact ScaleInputs.of_reads (by omega) (by rw [s1_gets_length hgets]; simp)
+                  hgetsS hxs (hE.unitFactors fl rfl)))
           have hstrict : strict (os' ++ osS') (fun vs => unitOut c Φ
               (fl.map fun f => (f.2.1, f.2.2.1)) (fl.map fun f => f.2.2.2)
               (c.prog.factorsDim (fl.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2)))

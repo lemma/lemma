@@ -195,10 +195,10 @@ theorem columns_room_spec (width : Usize)
         have h00 : (0#usize : Usize).val = 0 := by simp
         have hRRl : RR.val.length ≤ Usize.max := RR.property
         step with gather_room_spec width RR c
-          hR' hRl' hlt' acc (alloc.vec.Vec.new (alloc.vec.Vec eval.query.hnf.Integer)) 0#usize
-          (xa := zeros width.val) (xo := []) (by simp) hacc (by simp [QueryHnf.RowsRep, alloc.vec.Vec.new])
+          hR' hRl' hlt' acc (alloc.vec.Vec.with_capacity (alloc.vec.Vec eval.query.hnf.Integer) RR.len) 0#usize
+          (xa := zeros width.val) (xo := []) (by simp) hacc (by simp [QueryHnf.RowsRep, alloc.vec.Vec.with_capacity])
           (zeros_length _) (by simp) (zeros_roomy _)
-          (by simp [alloc.vec.Vec.new]; rw [← hR'.length_eq]; exact hRRl)
+          (by simp [alloc.vec.Vec.with_capacity]; rw [← hR'.length_eq]; exact hRRl)
           as ⟨ok2, acc1, others, hgv, hgt⟩
         simp only [List.drop_zero] at hgv hgt
         cases ok2 with
@@ -409,8 +409,9 @@ theorem hnf_room_spec (vectors : Slice (alloc.vec.Vec eval.query.hnf.Integer)) (
       (r.2 = true → List.Forall₂ PivotRep r.1.val (hnf width.val V) ∧
         ∀ P ∈ hnf width.val V, P.row.length = width.val) ⦄ := by
   unfold eval.query.hnf.hnf_room
+  dsimp only
   obtain ⟨rest, hr, hrv⟩ := spec_imp_exists (hnf_room_copy_spec vectors width hV hVl
-    (alloc.vec.Vec.new _) 0#usize (by simp) (by simp [QueryHnf.RowsRep, alloc.vec.Vec.new]))
+    (alloc.vec.Vec.with_capacity _ vectors.len) 0#usize (by simp) (by simp [QueryHnf.RowsRep, alloc.vec.Vec.with_capacity]))
   rw [hr, bind_ok]
   have h0 : (0#usize : Usize).val = 0 := by simp
   have := columns_room_spec width rest (alloc.vec.Vec.new eval.query.hnf.Pivot) 0#usize

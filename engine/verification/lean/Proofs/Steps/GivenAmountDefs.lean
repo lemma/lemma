@@ -71,15 +71,11 @@ def fsum (A : AmIn) : Nat := (A.fl.map fun f => 8 * (f.1.length + 3)).sum
 noncomputable def objs (A : AmIn) : List RoomLedger.SObj :=
   (A.fl.flatMap fun f => RoomCount.factorObjs A.c f.1) ++ raiseObjs A.c A.Φ (.shape A.Tm)
 
-/-- The raises of `withinExactLimit` that the product of the sizes may give (`supplied_out`). -/
-noncomputable def exactObjs (A : AmIn) : List RoomLedger.SObj :=
-  raiseObjs A.c A.Φ (.withinExactLimit .mul) ++ raiseObjs A.c A.Φ (.withinExactLimit .pow)
-
 end AmIn
 
 /-- The object of an outcome: its value, or its violation. -/
 def voObjs : Outcome → List RoomLedger.SObj
-  | .val v => [.val v]
+  | .val v => operandObjs v
   | .violation S _ => [.srcs S]
 
 /-- What a call of `reads_amount` starts from. -/

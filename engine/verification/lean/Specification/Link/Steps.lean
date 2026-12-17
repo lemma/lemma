@@ -1,4 +1,5 @@
 module
+public import Specification.Link.Scalars
 public import Specification.Link.Answering
 public import Specification.Ir.Soundness
 public import Specification.Link.Objects
@@ -82,7 +83,7 @@ theorem HeapStepRoom.slack {heap : eval.heap.Heap} (h : HeapStepRoom heap) :
 /-- The dimension of an amount has exponents of at most 2^40: the values of a typed answer have the
 exponents of their types, within 1,024 (`Ty.WF`). -/
 def _root_.Lemma.Ir.Value.DimBounded : Value → Prop
-  | .amt _ (.dimension d) => ∀ m, (d m).natAbs ≤ 2 ^ 40
+  | .amt _ (.dimension d) | .radical _ d => ∀ m, (d m).natAbs ≤ 2 ^ 40
   | _ => True
 
 def _root_.Lemma.Ir.Outcome.DimBounded : Outcome → Prop
@@ -137,10 +138,17 @@ def MemoOk (c : Ctx) (es : List Entry) : Prop :=
 
 /-- A `given` with no argument, no fallback and no request value has only the violation `present`
 that its rule gives (`PathRead.missing` reads it). -/
-def PendingOk (c : Ctx) (M : Memo) : Prop :=
+def PendingGivenOk (c : Ctx) (M : Memo) : Prop :=
   ∀ (Φ : Frame) (l : Nat) (o : Outcome), M ⟨Φ, .given l none⟩ = some o →
     Φ.instance.argument l = none → c.req (Φ.instance.path ++ [.label l]) = none →
     o = c.raise Φ .present
+
+def SizeInputsOk (M : Memo) : Prop :=
+  ∀ (Φ : Frame) (m u : Nat) (v : Value), M ⟨Φ, .sizeOf m u⟩ = some (.val v) →
+    ∃ x, scaleFactor v = some x
+
+def PendingOk (c : Ctx) (M : Memo) : Prop :=
+  PendingGivenOk c M ∧ SizeInputsOk M
 
 /-- A key has a range at most at its last part. -/
 def KeyRangeLast (key : List Value) : Prop :=
@@ -218,6 +226,7 @@ structure StepSide (c : Ctx) (M : Memo) (π : Place) : Prop where
     M ⟨π.frame, xt⟩ = some (.val (.keyed rows)) → ∀ r ∈ rows, KeyRangeLast r.2
   /-- A `given` reads pending paths only through the violation `present`. -/
   pending : ∀ l fb, π.expr = .given l fb → PendingOk c M
+  unitFactors : ∀ fs, π.expr = .unit fs → SizeInputsOk M
 
 /-- The input tables and limits used by a step, independently of the machine word width. -/
 def StepInput (c : Ctx) : Prop :=
@@ -719,7 +728,7 @@ noncomputable def GrowObjs.foldFault (c : Ctx) (op : Op) : Value → List Value 
   | acc, v :: vs =>
     match op.apply c.δ [acc, v] with
     | some (.ok r) => GrowObjs.foldFault c op r vs
-    | some (.error _) => [.val acc]
+    | some (.error _) => operandObjs acc
     | none => []
 
 /-- The objects of a sum of the values `xs` besides its outcome: the zero of its type (`zero_of`)
@@ -1153,6 +1162,8 @@ def Pure.primOutBounded : Prop :=
 def ScRep : primitives.Sc → Sc → Prop
   | .Bool b, .bool c => b = c
   | .Num r, .num q => Rational.Valid r ∧ Rational.toQ r = q
+  | .Radical x, .radical a => x.Valid ∧ (primitives.Sc.Radical x).toIr = .radical a
+  | .Pair x, .radical a => x.Valid ∧ (primitives.Sc.Pair x).toIr = .radical a
   | .Ratio r, .ratio q => Rational.Valid r ∧ Rational.toQ r = q
   | .Text v, .text ps => v.val.map (·.val) = ps
   | _, _ => False
@@ -1324,6 +1335,13 @@ def Pure.keyPlace : Prop :=
       heap'.cells.val.length ≤ heap.cells.val.length + 1 ∧
       ∀ q, ps[m.val]? = some q → PlaceRep ctx.program.exprs.nodes.val heap' p q
 
+/-- A symbolic product is attempted only for aligned inputs containing
+a radical. Each such size has passed the numeric and positivity checks. -/
+def F1.ScaleInputs (xs : List Value) (count : Nat) : Prop :=
+  xs.length = count → (∃ (j : Nat) (r : Radical) (D : Dimension),
+    xs[j]? = some (.radical r D)) →
+    xs.length ≤ 2 ^ 51 ∧ ∃ ss, List.Forall₂ (fun x s => scaleFactor x = some s) xs ss
+
 /-- `unitOut`: the product of the sizes of units to their exponents, as an amount. -/
 def Pure.unitOut : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (frame : Usize) (Φ : Frame)
@@ -1332,7 +1350,7 @@ def Pure.unitOut : Prop :=
     FrameRep ctx.program.exprs.nodes.val heap frame.val Φ →
     exps.val.map (·.val) = es → DimListRep dim.val d →
     ValuesRep ctx.program.exprs.nodes.val heap vs xs →
-    ∀ names : List (Nat × Nat), names.length = es.length →
+    ∀ names : List (Nat × Nat), names.length = es.length → F1.ScaleInputs xs es.length →
       GivesOutcome ctx heap (eval.units.unit_out ctx heap frame exps dim vs)
         (Ir.unitOut c Φ names es d xs)
 

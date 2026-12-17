@@ -29,6 +29,7 @@ inductive Value.DepthLE : Nat → Value → Prop where
   | bool {n : Nat} {b : Bool} : Value.DepthLE n (.bool b)
   | num {n : Nat} {q : ℚ} : Value.DepthLE n (.num q)
   | amt {n : Nat} {q : ℚ} {m : Meas} : Value.DepthLE n (.amt q m)
+  | radical {n : Nat} {x : Radical} {d : Dimension} : Value.DepthLE n (.radical x d)
   | text {n : Nat} {s : List Nat} : Value.DepthLE n (.text s)
   | range {n : Nat} {a b : Value} (ha : Value.DepthLE n a) (hb : Value.DepthLE n b) :
       Value.DepthLE n (.range a b)

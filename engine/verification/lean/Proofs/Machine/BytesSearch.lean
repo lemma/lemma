@@ -65,7 +65,7 @@ inductive Billed (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (w : World)
       (bill : SearchBill w π Cr Cost (U.dr π) (searchEnv ctx heap w R gs π Cr Cost Ob) pay) :
       Billed ctx heap w R gs U T π (searchEnv ctx heap w R gs π Cr Cost Ob) pay
   | unit {π Cr Cost Ob} (mode : modeOf π.expr = .pass)
-      (objs : List.length Ob ≤ (shapeCost π + 4) * passLeafMax w π)
+      (objs : List.length Ob ≤ (shapeCost π + 7) * passLeafMax w π)
       (charge : unitDr w π Cr Cost ≤ U.dr π) :
       Billed ctx heap w R gs U T π (searchEnv ctx heap w R gs π Cr 0 Ob)
         (uniformCharge (searchEnv ctx heap w R gs π Cr 0 Ob))

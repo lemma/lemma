@@ -1,4 +1,7 @@
 module
+public import Proofs.Heap.ExactRead
+public import Proofs.Primitives.NumericOrder
+public import Proofs.Primitives.SymbolicResult
 public import Specification.Link.Steps
 public import Proofs.Math.LinkExact
 public import Proofs.Steps.KeyedBasics
@@ -280,10 +283,34 @@ theorem kd_sc_cmp_text (x y : alloc.vec.Vec U32) :
   step with kd_compare_texts_spec (alloc.vec.Vec.deref x) (alloc.vec.Vec.deref y) as ⟨o, ho⟩
   simpa [KdOptOrd] using ho
 
+private theorem kd_numeric_order {x y : primitives.Sc} {a b : Sc}
+    (vx : x.Valid) (nx : x.IsNum) (ex : x.toIr = a)
+    (vy : y.Valid) (ny : y.IsNum) (ey : y.toIr = b) :
+    primitives.numeric_order x y ⦃ r => KdOptOrd r (Sc.cmp a b) ⦄ := by
+  obtain ⟨i,j,o,ei,ej,call,h⟩ := RadicalOrder.numeric_order vx nx vy ny
+  rw [call, ← ex, ← ey, ← scalarKey_cmp, ei, ej]
+  simp only [spec_ok,ScalarKey.cmp,KdOptOrd,kd_orderingRep_iff]
+  cases o <;> simp only [OrderOf] at h
+  · exact (Std.compare_eq_lt.mpr h).symm
+  · exact (Std.compare_eq_iff_eq.mpr h).symm
+  · exact (Std.compare_eq_gt.mpr h).symm
+
+private theorem kd_not_numeric {x y : primitives.Sc}
+    (vx : x.Valid) (nx : x.IsNum) (hy : primitives.as_pair y = ok none) :
+    primitives.numeric_order x y = ok none := by
+  obtain ⟨_,_,_,_,call,_⟩ := RadicalOrder.as_pair_value vx nx
+  simp only [primitives.numeric_order,call,hy,bind_ok]
+
+private theorem kd_not_numeric_left {x y : primitives.Sc}
+    (hx : primitives.as_pair x = ok none) (vy : y.Valid) (ny : y.IsNum) :
+    primitives.numeric_order x y = ok none := by
+  obtain ⟨_,_,_,_,call,_⟩ := RadicalOrder.as_pair_value vy ny
+  simp only [primitives.numeric_order,call,hx,bind_ok]
+
 theorem kd_sc_cmp_spec {a b : primitives.Sc} {a' b' : Sc} (ha : ScRep a a') (hb : ScRep b b') :
     eval.orders.sc_cmp a b ⦃ r => KdOptOrd r (Sc.cmp a' b') ⦄ := by
   cases a <;> cases a' <;> simp only [ScRep] at ha <;> cases b <;> cases b' <;> simp only [ScRep] at hb <;>
-    unfold eval.orders.sc_cmp <;> simp [Sc.cmp, KdOptOrd]
+    unfold eval.orders.sc_cmp <;> dsimp only
   case Bool.bool.Bool.bool =>
     rename_i x x' y y'
     subst ha hb
@@ -302,6 +329,12 @@ theorem kd_sc_cmp_spec {a b : primitives.Sc} {a' b' : Sc} (ha : ScRep a a') (hb 
     rename_i x x' y y'
     subst ha hb
     exact kd_sc_cmp_text _ _
+
+  all_goals first
+    | (apply kd_numeric_order <;> first | trivial | exact ha.1 | exact hb.1 | exact ha.2 | exact hb.2 | exact congrArg Sc.num ha.2 | exact congrArg Sc.num hb.2)
+    | (rw [kd_not_numeric]; simp [Sc.cmp,KdOptOrd]; exact ha.1; trivial; rfl)
+    | (rw [kd_not_numeric_left]; simp [Sc.cmp,KdOptOrd]; rfl; exact hb.1; trivial)
+    | simp [Sc.cmp,KdOptOrd]
 
 theorem kd_sc_of_spec (heap : eval.heap.Heap) (i : Usize) (v : Value)
     (nodes : List ir.program.Node) (hv : ValueRep nodes heap i.val v) :
@@ -327,6 +360,18 @@ theorem kd_sc_of_spec (heap : eval.heap.Heap) (i : Usize) (v : Value)
     · step with rational_spec heap hr as ⟨q, hq⟩
       subst hq
       simp [scOf, view, KdOptSc, ScRep, hv]
+  | @radical _ id span d a D h hm hd c k r =>
+    obtain ⟨x,read,vx⟩ := ExactHeap.read_stored (nodes := nodes) (h := heap)
+      (id := id) (a := a) ⟨c,k,r,hd⟩
+    rw [kd_index_cell _ _ h]
+    simp only [bind_ok,read,spec_ok,scOf,view,Option.map_some,KdOptSc,ScRep]
+    exact ⟨vx.valid,vx.decode⟩
+  | @pair _ id span d e a D h hm hd he c k r b t u =>
+    obtain ⟨x,read,vx⟩ := ExactHeap.read_pair_stored (nodes := nodes) (h := heap)
+      (id := id) (a := a) ⟨c,k,r,hd⟩ b t u he
+    rw [kd_index_cell _ _ h]
+    simp only [bind_ok,read,spec_ok,scOf,view,Option.map_some,KdOptSc,ScRep]
+    exact ⟨vx.valid,vx.decode⟩
   | text h hs hp =>
     rw [kd_index_cell _ _ h]
     step with words_of_spec heap _ hs as ⟨w, hw⟩
@@ -346,9 +391,6 @@ theorem kd_sc_of_spec (heap : eval.heap.Heap) (i : Usize) (v : Value)
     simp [scOf, view, KdOptSc]
 
 /-! ### Comparisons -/
-
-theorem kd_sc_cmp_eq {a b : Sc} : Sc.cmp a b = some .eq ↔ a = b := by
-  cases a <;> cases b <;> simp [Sc.cmp]
 
 theorem kd_is_lt {o : Option math.orders.Order} {o' : Option Ordering} (h : KdOptOrd o o') :
     eval.orders.is_lt o ⦃ b => (b = true ↔ o' = some .lt) ⦄ := by
@@ -393,16 +435,11 @@ theorem kd_range_ends_range (heap : eval.heap.Heap) (i : Usize) (v : Value)
   | bool h => rw [kd_index_cell _ _ h]; simp
   | num h _ _ _ => rw [kd_index_cell _ _ h]; simp
   | amt h _ _ _ _ => rw [kd_index_cell _ _ h]; simp
+  | radical h _ _ _ _ _ | pair h _ _ _ _ _ _ _ _ _ => rw [kd_index_cell _ _ h]; simp
   | text h _ _ => rw [kd_index_cell _ _ h]; simp
   | list h _ _ => rw [kd_index_cell _ _ h]; simp
   | inst h _ => rw [kd_index_cell _ _ h]; simp
   | keyed h _ _ _ => rw [kd_index_cell _ _ h]; simp
-
-theorem kd_partMatches_plain {v : Value} (hr : ∀ x y, v ≠ .range x y) (t : Sc) :
-    Ir.partMatches v t ↔ scOf v = some t := by
-  cases v with
-  | range x y => exact absurd rfl (hr x y)
-  | _ => rfl
 
 theorem kd_part_matches_spec (heap : eval.heap.Heap) (p : Usize) (v : Value) (s : primitives.Sc)
     (t : Sc) (nodes : List ir.program.Node) (hv : ValueRep nodes heap p.val v)
@@ -469,8 +506,7 @@ theorem kd_part_matches_spec (heap : eval.heap.Heap) (p : Usize) (v : Value) (s 
         simp only [hx, KdOptSc] at ho
         step with kd_sc_cmp_spec ho hs as ⟨c, hc⟩
         step with kd_is_eq hc as ⟨b, hb⟩
-        rw [hb, kd_sc_cmp_eq]
-        simp
+        simp [hb]
 
 /-! ### Conflicts of ranges -/
 

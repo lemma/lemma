@@ -70,26 +70,11 @@ theorem occFuel_within {N : Nat} : ∀ (k F : Nat) (b : Bool) (a : Ann) (e : Exp
 
 theorem listLen_sizeOut {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
     (h : sizeOut c Φ m u oe = some o) : o.listLen = 0 := by
-  cases oe with
-  | violation S hS =>
-    simp only [sizeOut, Option.some.injEq] at h
-    subst h
-    rfl
+  cases o with
+  | violation => rfl
   | val v =>
-    simp only [sizeOut] at h
-    cases hn : numOf v with
-    | none => simp [hn] at h
-    | some q =>
-      rw [hn] at h
-      simp only at h
-      split at h
-      · simp only [Option.some.injEq] at h
-        subst h
-        unfold Ctx.raise
-        rfl
-      · simp only [Option.some.injEq] at h
-        subst h
-        cases v <;> simp_all [numOf, Outcome.listLen]
+    obtain ⟨q,hq,-⟩ := sizeOut_val h
+    cases v <;> simp [Value.magnitude, Value.countMagnitude, Outcome.listLen] at hq ⊢
 
 theorem listLen_sizeOf {c : Ctx} {E : List Entry} (hE : IsAnswer c E) {e : Entry} (he : e ∈ E)
     {m u : Nat} (hu : e.place.expr = .sizeOf m u) : e.outcome.listLen = 0 := by

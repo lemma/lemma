@@ -70,7 +70,7 @@ theorem s1_violate_node (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo :
     (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Violate g v t)) :
     eval.steps.step ctx heap memo place 0#usize =
       eval.steps.step_violate ctx heap memo place g (alloc.vec.Vec.deref v) := by
-  unfold eval.steps.step
+  unfold eval.steps.step eval.steps.step_with_reads
   rw [s1_node_index ctx place _ hn]
   simp only [bind_ok]
 

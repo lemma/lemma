@@ -184,6 +184,7 @@ theorem cellSpans_extend {c : eval.heap.Cell} (hs : CellSpans h c) : CellSpans h
     | exact numberSpans_extend hh hs
     | exact ⟨numberSpans_extend hh hs.1, measSpans_extend hh hs.2⟩
     | exact spanIn_extend hh.words hs
+    | exact spanIn_extend hh.dims hs
     | exact spanIn_extend hh.ids hs
     | exact ⟨spanIn_extend hh.rows hs.1, spanIn_extend hh.ids hs.2⟩
     | exact spanIn_extend hh.args hs
@@ -332,6 +333,25 @@ macro "down_cases" hd:ident : tactic => `(tactic| (
     have c0 := (Down.cell $hd) h0 hi
     have hs : NumberSpans _ x ∧ MeasSpans _ m := ((Down.closed $hd) _ _ c0).2
     exact .amt c0 ((Down.number $hd) hs.1 hr) hv hq ((Down.meas $hd) hs.2 hm)
+  case k_radical =>
+    intro i id s d a D h0 hm hd _ _ _ ih0 ih1 ih2 hi
+    have c0 := (Down.cell $hd) h0 hi
+    have hc := (Down.closed $hd) _ _ c0
+    exact .radical c0 ((Down.meas $hd) hc.2 hm) hd
+      (ih0 (by have := hc.1 id.constant.val (by simp [cellParts]); omega))
+      (ih1 (by have := hc.1 id.coefficient.val (by simp [cellParts]); omega))
+      (ih2 (by have := hc.1 id.radicand.val (by simp [cellParts]); omega))
+  case k_pair =>
+    intro i id s d e a D h0 hm hd he _ _ _ _ _ _ ih0 ih1 ih2 ih3 ih4 ih5 hi
+    have c0 := (Down.cell $hd) h0 hi
+    have hc := (Down.closed $hd) _ _ c0
+    exact .pair c0 ((Down.meas $hd) hc.2 hm) hd he
+      (ih0 (by have := hc.1 id.base.constant.val (by simp [cellParts]); omega))
+      (ih1 (by have := hc.1 id.base.coefficient.val (by simp [cellParts]); omega))
+      (ih2 (by have := hc.1 id.base.radicand.val (by simp [cellParts]); omega))
+      (ih3 (by have := hc.1 id.coefficient.val (by simp [cellParts]); omega))
+      (ih4 (by have := hc.1 id.mixed.val (by simp [cellParts]); omega))
+      (ih5 (by have := hc.1 id.radicand.val (by simp [cellParts]); omega))
   case k_text =>
     intro i s ps h0 hs hp hi
     have c0 := (Down.cell $hd) h0 hi
@@ -452,7 +472,7 @@ theorem Down.reps {nodes nodes' : List ir.program.Node} {h h' : eval.heap.Heap}
         List.Forall₂ (ThunkRep nodes h) a b)
       (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
         List.Forall₂ (ValueRep nodes h) a b)
-      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
       ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
       ?k_vCons hv
     down_cases hd
@@ -469,7 +489,7 @@ theorem Down.reps {nodes nodes' : List ir.program.Node} {h h' : eval.heap.Heap}
         List.Forall₂ (ThunkRep nodes h) a b)
       (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
         List.Forall₂ (ValueRep nodes h) a b)
-      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
       ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
       ?k_vCons hv
     down_cases hd
@@ -486,7 +506,7 @@ theorem Down.reps {nodes nodes' : List ir.program.Node} {h h' : eval.heap.Heap}
         List.Forall₂ (ThunkRep nodes h) a b)
       (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
         List.Forall₂ (ValueRep nodes h) a b)
-      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
       ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
       ?k_vCons hv
     down_cases hd
@@ -503,7 +523,7 @@ theorem Down.reps {nodes nodes' : List ir.program.Node} {h h' : eval.heap.Heap}
         List.Forall₂ (ThunkRep nodes h) a b)
       (motive_8 := fun a b _ => (∀ x ∈ a, x < h.cells.val.length) →
         List.Forall₂ (ValueRep nodes h) a b)
-      ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+      ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
       ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
       ?k_vCons hv
     down_cases hd
@@ -563,6 +583,8 @@ theorem Down.req {r : eval.heap.Req} {q : Requirement} (hs : ReqSpans h r)
     obtain ⟨t, ht, hT⟩ := hr
     exact ⟨t, getElem?_of_prefix hd.ext.types ht hs, hT⟩
   case StepPositive.stepPositive u v => exact hd.value hr (hp _ (by simp [reqParts]))
+  case ExactScalePositive.exactScalePositive =>
+    exact ⟨hr.1, hr.2.1, hd.value hr.2.2 (hp _ (by simp [reqParts]))⟩
   case CountWhole.countWhole u v => exact hd.value hr (hp _ (by simp [reqParts]))
   case KeyContainsValue.keyContainsValue u v => exact hd.value hr (hp _ (by simp [reqParts]))
   case InsideDomain.insideDomain o vs op ws =>

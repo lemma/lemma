@@ -1,5 +1,6 @@
 module
 public import Proofs.Machine.BytesApproximateReplay
+public import Proofs.Machine.BytesScalar
 
 /-! The monitor and the generated arithmetic return the very same approximation
 before the primitive converts it to a value or a fault. -/
@@ -36,8 +37,9 @@ theorem approximatePower {k a b out} (ha : Operand a) (hb : Operand b)
 
 def FunctionPath (op : ir.syntax.Op) (a : Rational) (out : primitives.Applied) : Prop :=
   match op with
-  | .Sqrt => ApproximationPath .Num (math.approximate.sqrt a)
-      (Watch.approximate.sqrt physicalMonitor a) out
+  | .Sqrt => ∃ r, math.quadratic.square_root a = ok r ∧
+      Watch.quadratic.square_root physicalMonitor a = ok r ∧ RootResult (Rational.value a) r ∧
+      primitives.square_root a = ok out ∧ ∀ p, r = .Radical p → ClonePath a
   | .Sin => ApproximationPath .Num (math.approximate.sin a)
       (Watch.approximate.sin physicalMonitor a) out
   | .Cos => ApproximationPath .Num (math.approximate.cos a)
@@ -62,8 +64,8 @@ theorem functionPath {op a d out} (ha : Operand a)
   simp only [primitives.number,make,bind_ok] at call
   cases op <;> try exact True.intro
   case Sqrt =>
-    exact approximationPath (sqrt_spec_monitored physicalMonitor ha)
-      Replays.approximate.sqrt call
+    obtain ⟨r,run,result⟩ := spec_imp_exists (square_root_classification_monitored physicalMonitor ha)
+    exact ⟨r,Replays.quadratic.square_root r run,run,result,call,fun _ _ => clonePath (rationalRoom ha)⟩
   case Sin =>
     exact approximationPath (sin_spec_monitored physicalMonitor ha)
       Replays.approximate.sin call

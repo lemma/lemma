@@ -34,7 +34,7 @@ theorem size_exec_prefix (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo 
             | some o2 =>
               let v ← eval.copies.one_place { place with expr := e }
               ok (eval.outcome.Stepped.Done v o2, heap1)) := by
-  unfold eval.steps.step
+  unfold eval.steps.step eval.steps.step_with_reads
   rw [s1_node_index ctx place _ hn]
   simp only [bind_ok]
   unfold eval.steps.step_size_of
@@ -207,7 +207,7 @@ theorem rule_sizeOf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
     · have hbf : b = false := by simpa using hbt
       subst hbf
       have hexec : eval.steps.step ctx heap memo place 0#usize = fail Error.assertionFailure := by
-        unfold eval.steps.step
+        unfold eval.steps.step eval.steps.step_with_reads
         rw [s1_node_index ctx place _ hn]
         simp only [bind_ok]
         unfold eval.steps.step_size_of

@@ -43,6 +43,6 @@ def OrderReads (h : eval.heap.Heap) :=
 
 theorem orderReads {nodes h} (wf : WfHeap nodes h) (small : CellsSmall h) : OrderReads h := by
   have reads := matchReads wf small
-  exact ⟨fun _ _ _ => probeOrder wf,fun _ _ => emptyRead reads,reads⟩
+  exact ⟨fun _ _ _ => probeOrder wf reads,fun _ _ => emptyRead reads,reads⟩
 
 end Lemma.Machine.GlobalBytes

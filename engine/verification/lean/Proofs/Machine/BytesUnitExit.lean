@@ -1,5 +1,6 @@
 module
 public import Proofs.Machine.BytesUnitProduct
+public import Proofs.Machine.BytesExactAmount
 
 /-! The two callers of sizes_of. The unit borrows its dimension. A supplied
 amount with exponents copies it before interning the numeric draft. -/
@@ -42,20 +43,23 @@ def UnitEnd (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize)
 
 def UnitOutPath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize)
     (exps : Slice I64) (d : Factors) (vs : Slice Usize) (o : eval.outcome.Outcome) (hv : eval.heap.Heap) :=
-  unit_out ctx h f exps d vs = ok (some o,hv) ∧ ∃ sizes product,
+  unit_out ctx h f exps d vs = ok (some o,hv) ∧
+  (ExactAmountPath ctx h f exps d vs none o hv ∨ ∃ sizes product,
     SizesPath h vs exps.len sizes ∧ UnitProductPath sizes.deref exps product ∧
-    UnitEnd ctx h f d product o hv
+    UnitEnd ctx h f d product o hv)
 
 theorem unitOutPath {ctx} {h : eval.heap.Heap} {f exps d vs o hv nodes}
     (pre : h.cells.val.length < Usize.max → Replay.LightInv h)
     (post : WfHeap nodes hv) (limit : hv.cells.val.length ≤ 2^56) (bytes : HeapBytes hv)
+    (width : (d : Factors).val.length ≤ 2^32)
     (size : (vs : Slice Usize).val.length ≤ 2^30)
     (call : unit_out ctx h f exps d vs = ok (some o,hv)) : UnitOutPath ctx h f exps d vs o hv := by
   refine ⟨call,?_⟩
   unfold unit_out at call
   obtain ⟨opt,read,call⟩ := (bind_eq_ok ..).mp call
   obtain _ | sizes := opt
-  · cases Result.ok_injective call
+  · exact Or.inl (exactAmountPath pre post limit bytes width size read call)
+  right
   obtain ⟨one,start,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨product,run,call⟩ := (bind_eq_ok ..).mp call
   suffices endWork : HeapExtends h hv ∧ UnitEnd ctx h f d product o hv by
@@ -78,7 +82,8 @@ theorem unitOutPath {ctx} {h : eval.heap.Heap} {f exps d vs o hv nodes}
 def SuppliedOutPath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize)
     (n : math.rationals.Rational) (exps : Slice I64) (d : Factors) (vs : Slice Usize)
     (o : eval.outcome.Outcome) (hv : eval.heap.Heap) :=
-  supplied_out ctx h f n exps d vs = ok (some o,hv) ∧ ∃ sizes product,
+  supplied_out ctx h f n exps d vs = ok (some o,hv) ∧
+  (ExactAmountPath ctx h f exps d vs (some n) o hv ∨ ∃ sizes product,
     SizesPath h vs exps.len sizes ∧ SuppliedProductPath n sizes.deref exps product ∧
     match product with
     | .Fails op => RaisePath ctx h f (.WithinExactLimit op) o hv
@@ -87,7 +92,7 @@ def SuppliedOutPath (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize)
           eval.copies.copy_dimension d = ok v ∧ v.val = d.val ∧
           CountedPushPath (copyBody d) d.val.length dimBytes (alloc.vec.Vec.new _) v) ∧
         eval.heap.number_draft q = ok nd ∧ eval.heap.meas_draft m = ok md ∧
-        DraftCall h (.Amount nd md) i hv ∧ o = .Val i
+        DraftCall h (.Amount nd md) i hv ∧ o = .Val i)
 
 theorem suppliedOutPath {ctx} {h : eval.heap.Heap} {f n exps d vs o hv nodes}
     (pre : h.cells.val.length < Usize.max → Replay.LightInv h)
@@ -104,7 +109,8 @@ theorem suppliedOutPath {ctx} {h : eval.heap.Heap} {f n exps d vs o hv nodes}
   unfold supplied_out at call
   obtain ⟨opt,read,call⟩ := (bind_eq_ok ..).mp call
   obtain _ | sizes := opt
-  · cases Result.ok_injective call
+  · exact Or.inl (exactAmountPath pre post limit bytes width size read call)
+  right
   obtain ⟨product,run,call⟩ := (bind_eq_ok ..).mp call
   have path := sizesPath ext post size read
   refine ⟨sizes,product,path,suppliedProductPath valid (by simpa using path.2.2.1) run,?_⟩

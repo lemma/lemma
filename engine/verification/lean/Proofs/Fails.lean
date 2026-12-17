@@ -96,18 +96,19 @@ theorem productOut_fails {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome} 
 
 theorem topOut_fails {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome} {s : Source}
     (ho : topOut c Φ vs = some o) (hs : s ∈ o.sources) :
-    ∃ l ts q, vs = [l, .num q] ∧ l.asList? = some ts ∧ ¬ (∃ k : ℕ, (k : ℚ) = q) ∧
-      s = ⟨c.subject Φ, .countWhole (.num q)⟩ := by
+    ∃ l ts v q, vs = [l, v] ∧ l.asList? = some ts ∧
+      v.countMagnitude = some q ∧ ¬ (∃ k : ℕ, (k : ℝ) = q) ∧
+      s = ⟨c.subject Φ, .countWhole v⟩ := by
   unfold topOut at ho
   split at ho
-  · rename_i l q
-    simp only [Option.map_eq_some_iff] at ho
-    obtain ⟨ts, hts, ho⟩ := ho
+  · rename_i l v
+    obtain ⟨q, hv, ho⟩ := Option.bind_eq_some_iff.mp ho
+    obtain ⟨ts, hts, ho⟩ := Option.map_eq_some_iff.mp ho
     split_ifs at ho with hq
     · subst ho
       simp [Outcome.sources] at hs
     · subst ho
-      exact ⟨l, ts, q, rfl, hts, hq, raise_sources hs⟩
+      exact ⟨l, ts, v, q, rfl, hts, hv, hq, raise_sources hs⟩
   · simp at ho
 
 theorem lookupOut_fails {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome} {s : Source}
@@ -165,37 +166,39 @@ theorem keyedOut_fails {c : Ctx} {Φ : Frame} {index : Bool} {vs : List Value} {
   · simp only [hc, ↓reduceIte] at hr
     split_ifs at hr <;> (simp only [Option.some.injEq] at hr; subst hr; simp [Outcome.sources] at hs)
 
-theorem sizeOut_fails {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome} {s : Source}
-    (ho : sizeOut c Φ m u oe = some o) (hs : s ∈ o.sources) :
-    s ∈ oe.sources ∨ ∃ v q, oe = .val v ∧ numOf v = some q ∧ q ≤ 0 ∧
-      s = ⟨c.subject Φ, .scalePositive m u q⟩ := by
-  cases oe with
-  | violation S hS =>
-    simp only [sizeOut, Option.some.injEq] at ho
-    subst ho
-    exact Or.inl hs
-  | val v =>
-    simp only [sizeOut] at ho
-    split at ho
-    · rename_i q hq
-      split at ho
-      · rename_i hle
-        simp only [Option.some.injEq] at ho
-        subst ho
-        exact Or.inr ⟨v, q, rfl, hq, hle, raise_sources hs⟩
-      · simp only [Option.some.injEq] at ho
-        subst ho
-        simp [Outcome.sources] at hs
-    · simp at ho
+theorem scaleFault_ne_present {m u : Nat} {v : Value} {r : Requirement}
+    (h : scaleFault m u v = some r) : r ≠ .present := by
+  rintro rfl
+  cases v <;> simp [scaleFault, numOf] at h; split_ifs at h <;> cases h
+
+theorem symbolicAmount_fails {c : Ctx} {Φ : Frame} {n : Option ℚ} {count : Nat}
+    {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome} {s : Source}
+    (hn : vs.mapM numOf = none) (hl : count = exps.length)
+    (ho : symbolicAmount c Φ n exps dim vs = some o) (hs : s ∈ o.sources) :
+    ∃ e, ScaleFailure n vs count exps e ∧ s = ⟨c.subject Φ, e.2.requirement e.1 vs⟩ := by
+  unfold symbolicAmount at ho
+  split at ho
+  · rename_i hv
+    obtain ⟨xs,hx,eq⟩ := Option.map_eq_some_iff.mp ho
+    split at eq
+    · subst o; simp [Outcome.sources] at hs
+    · rename_i e he
+      subst o
+      exact ⟨e,.symbolic hn hl hv hx he,raise_sources hs⟩
+  · contradiction
 
 theorem unitOut_fails {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value} {o : Outcome} {s : Source}
     (ho : unitOut c Φ names exps dim vs = some o) (hs : s ∈ o.sources) :
-    ∃ qs e, vs.mapM numOf = some qs ∧ qs.length = names.length ∧ (∀ q ∈ qs, 0 < q) ∧
-      unitProduct 1 (qs.zip exps) = .error e ∧
+    ∃ e, ScaleFailure none vs names.length exps e ∧
       s = ⟨c.subject Φ, e.2.requirement e.1 vs⟩ := by
   unfold unitOut at ho
-  obtain ⟨qs, hq, hh⟩ := Option.bind_eq_some_iff.mp ho
+  split at ho
+  · split at ho
+    · exact symbolicAmount_fails (by assumption) (by assumption) ho hs
+    · contradiction
+  rename_i qs hq
+  have hh := ho
   by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
   swap
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hh
@@ -211,16 +214,20 @@ theorem unitOut_fails {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps :
     rw [hp] at hh
     simp only [Option.some.injEq] at hh
     subst hh
-    exact ⟨qs, e, hq, hz.1, hz.2, hp, raise_sources hs⟩
+    exact ⟨e, .rational hq hz.1 hz.2 hp, raise_sources hs⟩
 
 theorem suppliedOut_fails {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ}
     {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome} {s : Source}
     (ho : suppliedOut c Φ names n exps dim vs = some o) (hs : s ∈ o.sources) :
-    ∃ qs e, vs.mapM numOf = some qs ∧ qs.length = names.length ∧ (∀ q ∈ qs, 0 < q) ∧
-      suppliedProduct n (qs.zip exps) = .error e ∧
+    ∃ e, ScaleFailure (some n) vs names.length exps e ∧
       s = ⟨c.subject Φ, e.2.requirement e.1 vs⟩ := by
   unfold suppliedOut at ho
-  obtain ⟨qs, hq, hh⟩ := Option.bind_eq_some_iff.mp ho
+  split at ho
+  · split at ho
+    · exact symbolicAmount_fails (by assumption) (by assumption) ho hs
+    · contradiction
+  rename_i qs hq
+  have hh := ho
   by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
   swap
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hh
@@ -236,6 +243,6 @@ theorem suppliedOut_fails {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n 
     rw [hp] at hh
     simp only [Option.some.injEq] at hh
     subst hh
-    exact ⟨qs, e, hq, hz.1, hz.2, hp, raise_sources hs⟩
+    exact ⟨e, .rational hq hz.1 hz.2 hp, raise_sources hs⟩
 
 end Lemma.Ir

@@ -298,7 +298,12 @@ pub fn is_rigid(heap: &Heap, value: usize) -> bool {
         let v = stack[n - 1];
         stack.resize(n - 1, v);
         match &heap.cells[v] {
-            Cell::Bool(_) | Cell::Num(_) | Cell::Amount(_, _) | Cell::Text(_) => {}
+            Cell::Bool(_)
+            | Cell::Num(_)
+            | Cell::Radical(_, _)
+            | Cell::Pair(_, _)
+            | Cell::Amount(_, _)
+            | Cell::Text(_) => {}
             Cell::Range(a, b) => {
                 stack.push(*a);
                 stack.push(*b);
@@ -576,7 +581,12 @@ fn part(heap: &Heap, id: usize, k: usize) -> Option<usize> {
         | Cell::Violation(_) => {
             panic!("BUG: only a value, a thunk, an instance or a frame has a depth")
         }
-        Cell::Bool(_) | Cell::Num(_) | Cell::Amount(_, _) | Cell::Text(_) => None,
+        Cell::Bool(_)
+        | Cell::Num(_)
+        | Cell::Radical(_, _)
+        | Cell::Pair(_, _)
+        | Cell::Amount(_, _)
+        | Cell::Text(_) => None,
         Cell::Range(a, b) => {
             if k == 0 {
                 Some(*a)

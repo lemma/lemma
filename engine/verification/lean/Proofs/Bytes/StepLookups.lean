@@ -387,6 +387,16 @@ theorem kp_cells_value_num {h0 : eval.heap.Heap} {heap : eval.heap.Heap} {q : ma
   kp_run
 
 
+theorem kp_exact_store {h0 heap : eval.heap.Heap} {x : math.quadratic.Quadratic}
+    (hk : Kp h0 heap) : OkP (fun z => Kp h0 z.2) (eval.exact.store heap x) := by
+  unfold eval.exact.store
+  kp_run
+
+theorem kp_exact_store_pair {h0 heap : eval.heap.Heap} {x : math.biquadratic.Biquadratic}
+    (hk : Kp h0 heap) : OkP (fun z => Kp h0 z.2) (eval.exact.store_pair heap x) := by
+  unfold eval.exact.store_pair
+  kp_run
+
 theorem kp_cells_value_of_operand {h0 : eval.heap.Heap} {heap : eval.heap.Heap} {operand : primitives.Operand} (hk : Kp h0 heap) :
     OkP (fun z => Kp h0 z.2)
       (eval.cells.value_of_operand heap operand) := by
@@ -465,6 +475,33 @@ theorem kp_outcomes_raise {h0 : eval.heap.Heap} {ctx : eval.context.Ctx} {heap :
   unfold eval.outcomes.raise
   kp_run
 
+
+theorem kp_outcomes_cause_requirement {h0 : eval.heap.Heap} {heap : eval.heap.Heap} {op : ir.syntax.Op} {vs : Slice Std.Usize} {cause : primitives.Cause} (hk : Kp h0 heap) :
+    OkP (fun z => Kp h0 z.2)
+      (eval.outcomes.cause_requirement heap op vs cause) := by
+  unfold eval.outcomes.cause_requirement
+  kp_run
+
+
+theorem kp_units_store_scale {h0 heap : eval.heap.Heap} {x : primitives.Operand}
+    (hk : Kp h0 heap) :
+    OkP (fun z => Kp h0 z.2) (eval.units.store_scale heap x) := by
+  unfold eval.units.store_scale
+  kp_run
+
+theorem kp_units_exact_amount {h0 heap : eval.heap.Heap} {ctx : eval.context.Ctx}
+    {frame : Std.Usize} {exponents : Slice Std.I64} {dimension : Slice (Std.Usize × Std.I64)}
+    {vs : Slice Std.Usize} {n : Option math.rationals.Rational} (hk : Kp h0 heap) :
+    OkP (fun z => Kp h0 z.2) (eval.units.exact_amount ctx heap frame exponents dimension vs n) := by
+  unfold eval.units.exact_amount
+  dsimp only
+  split
+  · exact okP_ok hk
+  unfold eval.units.exact_amount_loop
+  refine okP_loop (I := fun _ => True) ?_ trivial
+  intro i _
+  unfold eval.units.exact_amount_loop.body
+  kp_run
 
 theorem kp_units_supplied_out {h0 : eval.heap.Heap} {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {frame : Std.Usize} {n : math.rationals.Rational} {exponents : Slice Std.I64} {dimension : Slice (Std.Usize × Std.I64)} {vs : Slice Std.Usize} (hk : Kp h0 heap) :
     OkP (fun z => Kp h0 z.2)
@@ -560,13 +597,6 @@ theorem kp_given_reads_amount {h0 : eval.heap.Heap} {ctx : eval.context.Ctx} {he
     OkP (fun z => Kp h0 z.2)
       (eval.given.reads_amount ctx heap memo s n fs) := by
   unfold eval.given.reads_amount
-  kp_run
-
-
-theorem kp_outcomes_cause_requirement {h0 : eval.heap.Heap} {heap : eval.heap.Heap} {op : ir.syntax.Op} {vs : Slice Std.Usize} {cause : primitives.Cause} (hk : Kp h0 heap) :
-    OkP (fun z => Kp h0 z.2)
-      (eval.outcomes.cause_requirement heap op vs cause) := by
-  unfold eval.outcomes.cause_requirement
   kp_run
 
 
@@ -911,7 +941,7 @@ theorem kp_steps_step_self {h0 : eval.heap.Heap} {heap : eval.heap.Heap} {place 
 
 theorem kp_steps_step_name {h0 : eval.heap.Heap} {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {memo : eval.outcome.Memo} {place : eval.outcome.Place} {l : Std.Usize} (hk : Kp h0 heap) :
     OkP (fun z => Kp h0 z.2)
-      (eval.steps.step_name ctx heap memo place l) := by
+      (eval.steps.step_name ctx heap memo place l true) := by
   unfold eval.steps.step_name
   kp_run
 
@@ -978,7 +1008,7 @@ theorem kp_steps_step_unit {h0 : eval.heap.Heap} {ctx : eval.context.Ctx} {heap 
 
 theorem kp_steps_step_prim {h0 : eval.heap.Heap} {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {memo : eval.outcome.Memo} {place : eval.outcome.Place} {op : ir.syntax.Op} {es : Slice Std.Usize} (hk : Kp h0 heap) :
     OkP (fun z => Kp h0 z.2)
-      (eval.steps.step_prim ctx heap memo place op es) := by
+      (eval.steps.step_prim ctx heap memo place op es true) := by
   unfold eval.steps.step_prim eval.steps.strict_prim
   kp_run
 
@@ -1351,7 +1381,7 @@ theorem kp_steps_step {h0 : eval.heap.Heap} {ctx : eval.context.Ctx} {heap : eva
     {memo : eval.outcome.Memo} {place : eval.outcome.Place} {cursor : Std.Usize}
     (hk : Kp h0 heap) :
     OkP (fun z => KpS h0 z.1 z.2) (eval.steps.step ctx heap memo place cursor) := by
-  unfold eval.steps.step
+  unfold eval.steps.step eval.steps.step_with_reads
   kp_run
 
 /-- THE INDEXES THAT A RULE ADDS: the rule of a place leaves `lookups` as it is, unless it is done

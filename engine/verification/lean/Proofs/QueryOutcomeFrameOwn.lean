@@ -1,4 +1,5 @@
 module
+public import Proofs.SizeOut
 public import Proofs.QueryOutcomeFrameHold
 
 /-! Step (1): **the frame-hold lemma with the owners of frames**
@@ -48,6 +49,7 @@ inductive HoldV (C : Check) : Value → Prop where
   | bool (b : Bool) : HoldV C (.bool b)
   | num (q : ℚ) : HoldV C (.num q)
   | amt (q : ℚ) (m : Meas) : HoldV C (.amt q m)
+  | radical (x : Radical) (d : Dimension) : HoldV C (.radical x d)
   | text (s : List Nat) : HoldV C (.text s)
   | range {lo hi : Value} : HoldV C lo → HoldV C hi → HoldV C (.range lo hi)
   | list {ts : List Thunk} : (∀ t ∈ ts, HoldT C t) → HoldV C (.list ts)
@@ -168,6 +170,7 @@ theorem HoldV.asList_inv {v : Value} {ts : List Thunk} (h : HoldV C v) (hv : v.a
   | bool => simp [Value.asList?] at hv
   | num => simp [Value.asList?] at hv
   | amt => simp [Value.asList?] at hv
+  | radical => simp [Value.asList?] at hv
   | text => simp [Value.asList?] at hv
   | range => simp [Value.asList?] at hv
   | inst => simp [Value.asList?] at hv
@@ -193,6 +196,7 @@ theorem HoldV.of_flat : ∀ v : Value, v.Flat → HoldV C v
   | .bool b, _ => .bool b
   | .num q, _ => .num q
   | .amt q m, _ => .amt q m
+  | .radical x d, _ => .radical x d
   | .text s, _ => .text s
   | .range lo hi, h => .range (HoldV.of_flat lo h.1) (HoldV.of_flat hi h.2)
   | .list _, h => absurd h (by simp [Value.Flat])
@@ -330,15 +334,9 @@ theorem elementPlaces_hold {op : Expr} {Φ : Frame} (hF : HoldF C Φ) {ts : List
   exact hF.extend (hts _ (List.getElem_mem hi)) (hcs i _ (List.getElem?_eq_getElem hi))
 theorem sizeOut_sit {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
     (h : sizeOut c Φ m u oe = some o) (hoe : HoldO C oe) : HoldO C o := by
-  cases oe with
-  | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; exact hoe
-  | val v =>
-    simp only [sizeOut] at h
-    split at h
-    · split at h
-      · simp only [Option.some.injEq] at h; subst h; exact HoldO.raise _ _ _
-      · simp only [Option.some.injEq] at h; subst h; exact hoe
-    · simp at h
+  rcases sizeOut_cases h with rfl | ⟨r,rfl⟩
+  · exact hoe
+  · exact HoldO.raise _ _ _
 
 end FrameOwn
 

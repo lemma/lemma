@@ -1,4 +1,5 @@
 module
+public import Proofs.Math.UnitProductType
 public import Proofs.Steps.GivenReadsRatio
 public import Specification.Link.Reads
 
@@ -36,7 +37,20 @@ theorem gvr_supplied_dim {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n :
     {dim : Dimension} {vs : List Value} {o : Outcome} (hd : ∀ m, (dim m).natAbs ≤ 2 ^ 40)
     (h : suppliedOut c Φ names n exps dim vs = some o) : o.DimBounded := by
   unfold suppliedOut at h
-  obtain ⟨qs, _, h2⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · split at h
+    · rcases symbolicAmount_cases h with ⟨_,_,rfl⟩ | ⟨v,rfl,typed⟩
+      · trivial
+      cases v with
+      | amt _ m =>
+        obtain ⟨rfl,_⟩ := typed
+        exact hd
+      | radical =>
+        obtain ⟨rfl,_⟩ := typed
+        exact hd
+      | _ => exact False.elim typed
+    · contradiction
+  have h2 := h
   split at h2
   · split at h2
     · simp only [Option.some.injEq] at h2

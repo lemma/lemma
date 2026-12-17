@@ -224,13 +224,13 @@ def VectorRun (ctx : eval.context.Ctx) (P : Program) (A : Annotations)
   eval.query.graph.unit_candidates ctx d l = ok u.units ∧
   CandidateRun ctx P A d l u.units ∧
   ∃ dims target columns,
-    eval.query.graph.unit_vectors_loop0 ctx.program u.units (alloc.vec.Vec.new _) 0#usize = ok dims ∧
+    eval.query.graph.unit_vectors_loop0 ctx.program u.units (alloc.vec.Vec.with_capacity _ u.units.len) 0#usize = ok dims ∧
     List.Forall₂ (DimCall ctx.program P) dims.val u.units.val ∧
     eval.query.graph.unit_vectors_loop1 dim (alloc.vec.Vec.new _) 0#usize = ok target ∧
     List.Forall₂ TgtOk target.val dim.val ∧
     eval.query.graph.unit_vectors_loop2 dims target (alloc.vec.Vec.new _) 0#usize = ok columns ∧
     CInv (dims.val.flatMap (fun w => keysN w.val) ++ keysN target.val) columns.val ∧
-    eval.query.graph.unit_vectors_loop3 dims columns (alloc.vec.Vec.new _) 0#usize = ok u.vectors ∧
+    eval.query.graph.unit_vectors_loop3 dims columns (alloc.vec.Vec.with_capacity _ dims.len) 0#usize = ok u.vectors ∧
     List.Forall₂ (DenseCall columns) u.vectors.val dims.val ∧
     eval.query.graph.dense target.deref columns.deref = ok u.target
 
@@ -255,10 +255,10 @@ theorem unit_vectors_for {ctx : eval.context.Ctx} {P : Program} {A : Annotations
   unfold eval.query.graph.unit_vectors
   obtain ⟨out, select, hunits, hol, selected⟩ :=
     spec_imp_exists (unit_candidates_spec V d l hm hroom0)
-  rw [select, bind_ok]
+  simp only [select, bind_ok]
   -- the dimensions of the units
   obtain ⟨dims, hds, calls⟩ := spec_imp_exists (dims_loop_spec ctx V.prog V.rep.2 space out
-    (alloc.vec.Vec.new _) 0#usize (by simp) (by simp))
+    (alloc.vec.Vec.with_capacity _ out.len) 0#usize (by simp) (by simp [alloc.vec.Vec.with_capacity]))
   have hdsv : List.Forall₂ (DimOk P) dims.val out.val := by
     exact calls.imp (fun _ _ h => h.2)
   rw [hds, bind_ok]
@@ -303,7 +303,7 @@ theorem unit_vectors_for {ctx : eval.context.Ctx} {P : Program} {A : Annotations
     (by simp [colKeys, CInvWithin]))
   have hcsv : CInv (dims.val.flatMap (fun w => keysN w.val) ++ keysN target.val) columns.val :=
     ⟨hc.1, hc.2.1, fun c h => lt_of_lt_of_le (hc.2.2 c h) (Nat.min_le_left _ _)⟩
-  rw [hcs, bind_ok]
+  simp only [hcs, bind_ok]
   have hcols : columns.val.map (·.val) = unitAxes P A d.val l.val D := by
     rw [hcsv.1, dims_keys hdsv, htkeys, unitAxes, unitMeasures, ← hunits, List.map_map]
     rfl
@@ -312,7 +312,7 @@ theorem unit_vectors_for {ctx : eval.context.Ctx} {P : Program} {A : Annotations
       intro w hw
       obtain ⟨x, -, hx⟩ := dimOk_mem hdsv hw
       exact ⟨fun p hp => (hx.1.2 p hp).2.1, hx.1.1.imp (fun h => Nat.ne_of_lt h)⟩)
-    (alloc.vec.Vec.new _) 0#usize (by simp) (by simp))
+    (alloc.vec.Vec.with_capacity _ dims.len) 0#usize (by simp) (by simp [alloc.vec.Vec.with_capacity]))
   rw [hvs, bind_ok]
   -- the target
   obtain ⟨tv, htv, htvv⟩ := spec_imp_exists (dense_spec (alloc.vec.Vec.deref target)
@@ -322,7 +322,6 @@ theorem unit_vectors_for {ctx : eval.context.Ctx} {P : Program} {A : Annotations
       obtain ⟨p, -, hwp⟩ := tgt_mem htgv hw
       exact hwp.2.1)
     (by rw [Proofs.deref_val, htkeys]; exact Finset.sort_nodup _ _))
-  dsimp only
   rw [htv, bind_ok, spec_ok]
   rw [Proofs.deref_val, Proofs.deref_val] at htvv
   refine ⟨hunits, ?_, ?_, select, selected, dims, target, columns,

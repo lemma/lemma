@@ -436,8 +436,7 @@ theorem tot_top (W : ChWorld w A L) (Φ' : Frame) (l n : Expr) :
       | [v₁, v₂], hvs =>
         simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hvs
         obtain ⟨rfl, rfl⟩ := hvs
-        cases v₂ <;> simp only [topOut, reduceCtorEq] at hf
-        rename_i q
+        obtain ⟨_, -, hf⟩ := Option.bind_eq_some_iff.mp hf
         simp only [Option.map_eq_some_iff] at hf
         obtain ⟨ts, hts, hw⟩ := hf
         split at hw

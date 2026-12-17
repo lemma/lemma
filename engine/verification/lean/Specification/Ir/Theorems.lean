@@ -60,7 +60,7 @@ def Expr.CanRaise : Expr → Requirement → Prop
   | .sum .., r => r.IsPrimitive
   | .product .., r => r.IsPrimitive ∨ r = .listNotEmpty
   | .unit _, r => r.IsPrimitive
-  | .sizeOf _ _, r => ∃ m u q, r = .scalePositive m u q
+  | .sizeOf m u, r => ∃ v, scaleFault m u v = some r
   | .given _ _, r => r.IsPrimitive ∨ (∃ T, r = .shape T) ∨ r = .present
   | .first _, r => r = .listNotEmpty
   | .last _, r => r = .listNotEmpty
@@ -91,9 +91,21 @@ inductive NoneTrue (M : Memo) (op : Expr) (Φ : Frame) (cond : Expr) :
       (hr : NoneTrue M op Φ cond (k + 1) rest rs) :
       NoneTrue M op Φ cond k (t :: rest) (⟨Φ.extend op t k, cond⟩ :: rs)
 
+/-- The selected arithmetic path failed on the exact sizes read from the table. -/
+inductive ScaleFailure (n : Option ℚ) (vs : List Value) (count : Nat) (ks : List Int)
+    (e : Op × Cause) : Prop where
+  | rational {qs : List ℚ} (hq : vs.mapM numOf = some qs)
+      (hl : qs.length = count) (hp : ∀ q ∈ qs, 0 < q)
+      (he : (match n with
+        | none => unitProduct 1 (qs.zip ks)
+        | some a => suppliedProduct a (qs.zip ks)) = .error e)
+  | symbolic {xs : List Sc} (hn : vs.mapM numOf = none)
+      (hl : count = ks.length) (hv : vs.length = ks.length)
+      (hx : vs.mapM scaleFactor = some xs) (he : scaleAmount n xs ks = .error e)
+
 /-- A supplied value of the `given` of member `l` of definition `d`, of the member's type `Tm`, fails
 a requirement: it has not the shape of its type, an amount names a row that no request can
-make, or the primitives `pow` and `mul` that make an amount of it, on the sizes read, fail. -/
+make, or the arithmetic on the sizes read fails. -/
 inductive SuppliedFails (c : Ctx) (M : Memo) (Φ : Frame) (d l : Nat) (Tm : Ty) :
     Ty → ReqVal → Requirement → Prop where
   | wrong {T : Ty} {rv : ReqVal} (h : ¬ Shape c d l T rv) :
@@ -103,15 +115,14 @@ inductive SuppliedFails (c : Ctx) (M : Memo) (Φ : Frame) (d l : Nat) (Tm : Ty) 
       (h : ∃ f ∈ fs, ¬ (c.PathMade f.1 ∨ c.PathPending f.1)) :
       SuppliedFails c M Φ d l Tm (.elem (.measure M')) (.amount n fs) (.shape Tm)
   | amount {M' : Meas} {n : ℚ} {fs : List (Key × Nat × Nat × Int)}
-      {os osS : List Outcome} {rj : List Place} {vs : List Value} {qs : List ℚ}
+      {os osS : List Outcome} {rj : List Place} {vs : List Value}
       {e : Op × Cause}
       (hs : Shape c d l (.elem (.measure M')) (.amount n fs))
       (hj : PathsReadW c M (c.raise Φ (.shape Tm)) (fs.map (·.1)) os rj)
       (h : Gets M (sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) osS)
       (hv : os ++ osS = vs.map Outcome.val)
-      (hq : (vs.drop fs.length).mapM numOf = some qs)
-      (hl : qs.length = fs.length) (hp : ∀ q ∈ qs, 0 < q)
-      (he : suppliedProduct n (qs.zip (fs.map fun f => f.2.2.2)) = .error e) :
+      (failure : ScaleFailure (some n) (vs.drop fs.length) fs.length
+        (fs.map fun f => f.2.2.2) e) :
       SuppliedFails c M Φ d l Tm (.elem (.measure M')) (.amount n fs)
         (e.2.requirement e.1 (vs.drop fs.length))
   | ratio {n : ℚ} {u : RatioUnit} {cause : Cause}
@@ -175,17 +186,16 @@ def Requirement.FailsOn (c : Ctx) (M : Memo) (π : Place) (rs : List Place) (r :
       Gets M (elementPlaces (.product l body) Φ ts body) (vs.map Outcome.val) ∧
       ((vs = [] ∧ r = .listNotEmpty) ∨ ∃ v vs', vs = v :: vs' ∧ FoldFails c.δ .mul v vs' r)
   | ⟨Φ, .unit fs⟩ =>
-    ∃ (os osS : List Outcome) (vs : List Value) (qs : List ℚ) (e : Op × Cause),
+    ∃ (os osS : List Outcome) (vs : List Value) (e : Op × Cause),
       Gets M (fs.map fun f => ⟨Φ, f.1⟩) os ∧
       Gets M (sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) osS ∧
       rs = (fs.map fun f => ⟨Φ, f.1⟩) ++ sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os ∧
-      os ++ osS = vs.map Outcome.val ∧ (vs.drop fs.length).mapM numOf = some qs ∧
-      qs.length = fs.length ∧ (∀ q ∈ qs, 0 < q) ∧
-      unitProduct 1 (qs.zip (fs.map fun f => f.2.2.2)) = .error e ∧
+      os ++ osS = vs.map Outcome.val ∧
+      ScaleFailure none (vs.drop fs.length) fs.length (fs.map fun f => f.2.2.2) e ∧
       r = e.2.requirement e.1 (vs.drop fs.length)
   | ⟨Φ, .sizeOf m u⟩ =>
-    ∃ (e : Expr) (v : Value) (q : ℚ), rs = [⟨Φ, e⟩] ∧ M ⟨Φ, e⟩ = some (.val v) ∧
-      numOf v = some q ∧ q ≤ 0 ∧ r = .scalePositive m u q
+    ∃ (e : Expr) (v : Value), rs = [⟨Φ, e⟩] ∧ M ⟨Φ, e⟩ = some (.val v) ∧
+      scaleFault m u v = some r
   | ⟨Φ, .first l⟩ =>
     ∃ v : Value, rs = [⟨Φ, l⟩] ∧ M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some [] ∧
       r = .listNotEmpty
@@ -193,8 +203,9 @@ def Requirement.FailsOn (c : Ctx) (M : Memo) (π : Place) (rs : List Place) (r :
     ∃ v : Value, rs = [⟨Φ, l⟩] ∧ M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some [] ∧
       r = .listNotEmpty
   | ⟨Φ, .top l n⟩ =>
-    ∃ (v : Value) (ts : List Thunk) (q : ℚ), rs = [⟨Φ, l⟩, ⟨Φ, n⟩] ∧ M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some ts ∧
-      M ⟨Φ, n⟩ = some (.val (.num q)) ∧ ¬ (∃ k : ℕ, (k : ℚ) = q) ∧ r = .countWhole (.num q)
+    ∃ (v : Value) (ts : List Thunk) (count : Value) (q : ℝ), rs = [⟨Φ, l⟩, ⟨Φ, n⟩] ∧
+      M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some ts ∧ M ⟨Φ, n⟩ = some (.val count) ∧
+      count.countMagnitude = some q ∧ ¬ (∃ k : ℕ, (k : ℝ) = q) ∧ r = .countWhole count
   | ⟨Φ, .find l cond⟩ =>
     ∃ (v : Value) (ts : List Thunk) (rs' : List Place), rs = ⟨Φ, l⟩ :: rs' ∧
       M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some ts ∧ NoneTrue M (.find l cond) Φ cond 1 ts rs' ∧

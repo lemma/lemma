@@ -392,7 +392,7 @@ theorem has_value_places_eq {nodes : List ir.program.Node} {heap : eval.heap.Hea
     eval.machine.has_value_places heap x = ok (mayHoldPlaces v) := by
   unfold eval.machine.has_value_places
   cases h with
-  | bool hc | num hc | amt hc | text hc | range hc | list hc | inst hc | keyed hc =>
+  | bool hc | num hc | amt hc | radical hc | pair hc | text hc | range hc | list hc | inst hc | keyed hc =>
     rw [scan_vec_index_ok _ _ _ hc, bind_ok]
     rfl
 

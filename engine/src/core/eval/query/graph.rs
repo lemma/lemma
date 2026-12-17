@@ -694,7 +694,7 @@ pub fn unit_candidates(ctx: Ctx, d: usize, l: usize) -> Vec<(usize, usize, usize
 pub fn unit_vectors(ctx: Ctx, d: usize, l: usize, dim: &[(usize, i64)]) -> UnitVectors {
     let out = unit_candidates(ctx, d, l);
     // the measures that occur, as the columns of the vectors
-    let mut dims: Vec<WideDim> = Vec::new();
+    let mut dims: Vec<WideDim> = Vec::with_capacity(out.len());
     let mut i = 0;
     while i < out.len() {
         dims.push(dim_wide(ctx.program, out[i].1));
@@ -719,7 +719,7 @@ pub fn unit_vectors(ctx: Ctx, d: usize, l: usize, dim: &[(usize, i64)]) -> UnitV
         }
         i += 1;
     }
-    let mut vectors: Vec<Vec<Integer>> = Vec::new();
+    let mut vectors: Vec<Vec<Integer>> = Vec::with_capacity(dims.len());
     let mut i = 0;
     while i < dims.len() {
         vectors.push(dense(&dims[i], &columns));
@@ -754,7 +754,7 @@ pub fn nameable_units(ctx: Ctx, d: usize, l: usize) -> Vec<(usize, usize, usize)
 
 /// The entries of a dimension at columns of measures, 0 where it has none (`Hnf.dense`).
 fn dense(dim: &[(usize, Wide)], columns: &[usize]) -> Vec<Integer> {
-    let mut v = Vec::new();
+    let mut v = Vec::with_capacity(columns.len());
     let mut c = 0;
     while c < columns.len() {
         let mut x = zero();

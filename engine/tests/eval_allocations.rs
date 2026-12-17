@@ -10,7 +10,9 @@ static GLOBAL: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
 
 const SHIPPING: &str = include_str!("../benches/specs/shipping.lemma");
 
-const SHIPPING_EVAL_ALLOCATIONS: usize = 46;
+const SHIPPING_EVAL_BUDGET: usize = 46;
+const SHIPPING_EVAL_ALLOCATIONS: usize = 45;
+const _: () = assert!(SHIPPING_EVAL_ALLOCATIONS <= SHIPPING_EVAL_BUDGET);
 
 fn evaluate_once(plan: &Plan) {
     let answer = plan
@@ -28,18 +30,13 @@ fn shipping_evaluate_allocation_count() {
         evaluate_once(&plan);
     }
 
-    let mut total = 0usize;
-    const N: usize = 200;
-    for _ in 0..N {
+    for iteration in 1..=200 {
         let region = Region::new(GLOBAL);
         evaluate_once(&plan);
-        total += region.change().allocations;
+        assert_eq!(
+            region.change().allocations,
+            SHIPPING_EVAL_ALLOCATIONS,
+            "shipping evaluation {iteration}"
+        );
     }
-    let avg = total / N;
-    assert_eq!(
-        avg, SHIPPING_EVAL_ALLOCATIONS,
-        "shipping evaluate allocations changed: got {avg} (total {total} over {N}), \
-         expected {SHIPPING_EVAL_ALLOCATIONS}. Update SHIPPING_EVAL_ALLOCATIONS deliberately \
-         if the eval allocation shape changed."
-    );
 }

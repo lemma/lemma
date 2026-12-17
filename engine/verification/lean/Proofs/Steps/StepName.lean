@@ -24,7 +24,8 @@ theorem s1_pass_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {es : List Entry} (hm : Lists.MemoReads nodes heap memo es) {p : eval.outcome.Place}
     {πp : Place} (hp : PlaceRep nodes heap p πp) :
     eval.reads.pass memo p ⦃ s => S1PassPost nodes heap (Memo.ofEntries es) p πp s ⦄ := by
-  unfold eval.reads.pass
+  unfold eval.reads.pass eval.reads.pass_with_reads
+  simp only [ite_true]
   obtain ⟨r, hr, hrr⟩ := s1_spec_exists (s1_get_spec hwf hwe hm hp)
   rw [hr]
   simp only [bind_ok]
@@ -66,7 +67,7 @@ theorem s1_name_exec (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap)
     (hmf : eval.cells.make_frame heap j (some u) = ok (f, heap1))
     (hpass : eval.reads.pass memo { frame := f, expr := m.expr } = ok s) :
     eval.steps.step ctx heap memo place 0#usize = ok (s, heap1) := by
-  unfold eval.steps.step
+  unfold eval.steps.step eval.steps.step_with_reads
   rw [s1_node_index ctx place _ hn]
   simp only [bind_ok]
   unfold eval.steps.step_name
@@ -79,6 +80,7 @@ theorem s1_name_exec (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap)
   unfold eval.cells.member_place
   rw [hmf]
   simp only [bind_ok]
+  unfold eval.reads.pass at hpass
   simp [hpass]
 
 /-- The rule of `name`, for a heap with room. -/
@@ -180,7 +182,7 @@ theorem s1_stepAt_name {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       subst hnone
       refine ⟨?_, ?_⟩
       · intro s' heap' h
-        unfold eval.steps.step at h
+        unfold eval.steps.step eval.steps.step_with_reads at h
         rw [s1_node_index ctx place _ hn] at h
         simp only [bind_ok] at h
         unfold eval.steps.step_name at h

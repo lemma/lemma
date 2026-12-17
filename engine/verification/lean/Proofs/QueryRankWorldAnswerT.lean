@@ -235,6 +235,7 @@ theorem RKA.tV (T : RKA.Twin w w') {κ : Place} {v : Value} {Φ : Frame} {E : El
   | _, .bool, _ => GoodV.bool
   | _, .num, _ => GoodV.num
   | _, .amt, _ => GoodV.amt
+  | _, .radical, _ => GoodV.radical
   | _, .text, _ => GoodV.text
   | _, .range ha hb, hty => (RKA.range_ty hty).elim fun _ h1 => h1.elim fun _ h2 =>
       GoodV.range (RKA.tV T ha h2.1) (RKA.tV T hb h2.2)

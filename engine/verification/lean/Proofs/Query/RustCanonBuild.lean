@@ -31,6 +31,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren
 /-- The kind of a cell: a key, a value, a thunk, an instance, a frame, or none of these. -/
 def cellKind : eval.heap.Cell → Nat
   | .PathEnd | .PathPush _ _ => 0
+  | .Radical _ _ | .Pair _ _ => 1
   | .Bool _ | .Num _ | .Amount _ _ | .Text _ | .Range _ _ | .List _ | .Inst _ | .Keyed _ _ => 1
   | .Ready _ | .Pending _ _ => 2
   | .Instance _ _ _ => 3
@@ -248,17 +249,22 @@ theorem frameDraftRep_renamed {d d' : eval.heap.Draft} (hd : DraftRenamed nodes 
     have := renamed_frame hp hp'
     simpa only [rF] using this
 
-/-- A draft that a renamed cell may be: no key, subject, source or violation. -/
+/-- Radical coefficients are heap references, but never keys to rename.
+The renamer keeps their parent cell without rebuilding a draft. -/
 def DraftKindOk : eval.heap.Draft → Prop
+  | .Radical _ _ | .Pair _ _ => False
   | .PathEnd | .PathPush _ _ | .Subject _ _ _ | .Source _ _ | .Violation _ => False
   | _ => True
 
 theorem draftKindOk_of_rep {d : eval.heap.Draft}
+    (hn : ∀ x dim, ¬ ValueDraftRep nodes heap d (.radical x dim))
     (hk : (∃ v, ValueDraftRep nodes heap d v) ∨ (∃ t, ThunkDraftRep nodes heap d t) ∨
       (∃ I, InstanceDraftRep nodes heap d I) ∨ (∃ Φ, FrameDraftRep nodes heap d Φ)) :
     DraftKindOk d := by
   rcases hk with ⟨v, h⟩ | ⟨t, h⟩ | ⟨I, h⟩ | ⟨⟨I, bs, o⟩, h⟩
-  · cases d <;> cases v <;> simp [ValueDraftRep, DraftKindOk] at h ⊢
+  · cases v
+    case radical x dim => exact (hn x dim h).elim
+    all_goals cases d <;> simp [ValueDraftRep, DraftKindOk] at h ⊢
   · cases d <;> cases t <;> simp [ThunkDraftRep, DraftKindOk] at h ⊢
   · cases d <;> cases I <;> simp [InstanceDraftRep, DraftKindOk] at h ⊢
   · cases d <;> cases bs <;> simp [FrameDraftRep, DraftKindOk] at h ⊢
@@ -310,13 +316,14 @@ theorem renamed_of_views {id x : Nat} {c c' : eval.heap.Cell} {d d' : eval.heap.
 /-- The draft of a cell that stands for something but no key is of a kind that is renamed. -/
 theorem draftKindOk_of_stands {id : Nat} {c : eval.heap.Cell} {d : eval.heap.Draft}
     (hc : heap.cells.val[id]? = some c) (hv : eval.heap.view heap c = ok d)
-    (hs : Stands nodes heap id) (hnp : ∀ k, ¬ PathRep heap id k) : DraftKindOk d := by
+    (hs : Stands nodes heap id) (hnp : ∀ k, ¬ PathRep heap id k)
+    (hn : ∀ x dim, ¬ ValueDraftRep nodes heap d (.radical x dim)) : DraftKindOk d := by
   rcases hs with ⟨k, h⟩ | ⟨v, h⟩ | ⟨t, h⟩ | ⟨I, h⟩ | ⟨Φ, h⟩
   · exact (hnp k h).elim
-  · exact draftKindOk_of_rep (Or.inl ⟨v, (valueRep_iff_view hc hv).mp h⟩)
-  · exact draftKindOk_of_rep (Or.inr (Or.inl ⟨t, (thunkRep_iff_view hc hv).mp h⟩))
-  · exact draftKindOk_of_rep (Or.inr (Or.inr (Or.inl ⟨I, (instanceRep_iff_view hc hv).mp h⟩)))
-  · exact draftKindOk_of_rep (Or.inr (Or.inr (Or.inr ⟨Φ, (frameRep_iff_view hc hv).mp h⟩)))
+  · exact draftKindOk_of_rep hn (Or.inl ⟨v, (valueRep_iff_view hc hv).mp h⟩)
+  · exact draftKindOk_of_rep hn (Or.inr (Or.inl ⟨t, (thunkRep_iff_view hc hv).mp h⟩))
+  · exact draftKindOk_of_rep hn (Or.inr (Or.inr (Or.inl ⟨I, (instanceRep_iff_view hc hv).mp h⟩)))
+  · exact draftKindOk_of_rep hn (Or.inr (Or.inr (Or.inr ⟨Φ, (frameRep_iff_view hc hv).mp h⟩)))
 
 end DraftReps
 
@@ -689,7 +696,7 @@ theorem newKidsLe_trans {nodes : List ir.program.Node} {h h1 h2 : eval.heap.Heap
     rw [← ht, List.getElem?_append_left hl] at hc
     have e : cellKids h2 c = cellKids h1 c := by
       cases c
-      case PathPush => rfl
+      case PathPush | Radical | Pair => rfl
       all_goals exact cellParts_extend he (hw1.inv.index.spans hc)
     rw [e]
     exact a q c hq hc
@@ -698,7 +705,7 @@ theorem newKidsLe_trans {nodes : List ir.program.Node} {h h1 h2 : eval.heap.Heap
 theorem cellKids_length_le (h : eval.heap.Heap) (c : eval.heap.Cell) :
     (cellKids h c).length ≤ (cellParts h c).length := by
   cases c
-  case PathPush => simp [cellKids]
+  case PathPush | Radical | Pair => simp [cellKids]
   all_goals exact le_refl _
 
 /-- `Heap::intern` of a draft adds at most one cell, which holds the cells of the draft. -/
@@ -882,7 +889,7 @@ theorem draftRenamed_kids {c : eval.heap.Cell} {d d' : eval.heap.Draft}
   rw [draftRenamed_length hd]
   have hcd := (view_eq_ok_iff _ _ _).mp hv
   cases c
-  case PathPush =>
+  case PathPush | Radical | Pair =>
     cases d <;> simp only [CellDraft] at hcd
     cases d' <;> simp [DraftRenamed] at hd
   all_goals rw [← cellParts_view hv]; rfl
@@ -966,10 +973,6 @@ section Build
 
 variable {nodes : List ir.program.Node} {heap : eval.heap.Heap} {fk : Key → Key}
 
-theorem cellKids_eq_parts {c : eval.heap.Cell} (h : cellKind c ≠ 0) :
-    cellKids heap c = cellParts heap c := by
-  cases c <;> simp only [cellKind, ne_eq, not_true_eq_false] at h <;> rfl
-
 /-- A cell that stands for something, no key, whose cells are each renamed to themselves, is
 renamed to itself. -/
 theorem same_renamed {id : Nat} {c : eval.heap.Cell} {d : eval.heap.Draft}
@@ -979,10 +982,21 @@ theorem same_renamed {id : Nat} {c : eval.heap.Cell} {d : eval.heap.Draft}
     CellRenamed nodes heap fk id id := by
   have hnp' : ∀ k, ¬ PathRep heap id k := fun k h =>
     kind_ne h.kind ⟨c, hc, rfl⟩ (Ne.symm hnp)
-  refine renamed_of_views hc hv hc hv (draftRenamed_refl (draftKindOk_of_stands hc hv hs hnp')
-    ?_) hs
-  rw [← cellParts_view hv, ← cellKids_eq_parts hnp]
-  exact hall
+  by_cases hr : ∃ x dim, ValueDraftRep nodes heap d (.radical x dim)
+  · obtain ⟨x,dim,h⟩ := hr
+    have rep := (valueRep_iff_view hc hv).mpr h
+    exact .inr (.inl ⟨_,rep,rep⟩)
+  have ok := draftKindOk_of_stands hc hv hs hnp' (fun x dim h => hr ⟨x,dim,h⟩)
+  refine renamed_of_views hc hv hc hv (draftRenamed_refl ok ?_) hs
+  rw [← cellParts_view hv]
+  have eq : cellKids heap c = cellParts heap c := by
+    have hcd := (view_eq_ok_iff _ _ _).mp hv
+    cases c
+    case PathPush => contradiction
+    case Radical | Pair => cases d <;> simp [CellDraft, DraftKindOk] at hcd ok
+    all_goals rfl
+  rwa [← eq]
+
 
 /-- A cell of a key that stands for something stands for a key. -/
 theorem path_of_stands {id : Nat} {c : eval.heap.Cell} (hc : heap.cells.val[id]? = some c)
@@ -1131,7 +1145,7 @@ theorem build_kp_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       show heap.cells.val.length ≤ _ by omega, newKidsLe_refl _ _, (fun h => h), .keep,
       ⟨ks,mapped,same,read,loopCall,hk,h⟩,rfl,rfl⟩
   cases c
-  case Bool | Num | Amount | Text =>
+  case Bool | Num | Amount | Radical | Pair | Text =>
     have hk0 : ks.val = [] := by simpa [cellKids, cellParts] using hks
     have hm0 : mapped.val = [] := by
       have := hCR.length_eq

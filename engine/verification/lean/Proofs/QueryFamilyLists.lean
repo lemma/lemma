@@ -1,4 +1,6 @@
 module
+public import Proofs.Math.UnitProductType
+public import Proofs.SizeOut
 public import Proofs.QueryFamilyKeys
 public import Proofs.TypeSound.F_Iter
 public import Proofs.PrimitiveSound
@@ -123,15 +125,7 @@ theorem readsSup_ready {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat
   | amount _ _ _ hs =>
     subst ho
     obtain ⟨vs, -, hf⟩ := strict_val_of hs
-    unfold suppliedOut at hf
-    obtain ⟨qs, -, hf⟩ := Option.bind_eq_some_iff.mp hf
-    split at hf
-    · split at hf
-      · simp only [Option.some.injEq, Outcome.val.injEq] at hf
-        subst hf
-        simp [Value.asList?] at hv
-      · exact absurd (Option.some.inj hf) (raise_not_val _ _ _ v)
-    · cases hf
+    rcases suppliedOut_shape hf with ⟨_,_,rfl⟩ | ⟨_,_,rfl⟩ <;> simp [Value.asList?] at hv
   | ratio _ hs =>
     subst ho
     obtain ⟨r, hr, he⟩ := Option.map_eq_some_iff.mp hs
@@ -419,20 +413,8 @@ theorem map_not_top (F : FamWorld w A L) {Φ : Frame} {l b : Expr} (hg : GoodP w
 
 theorem sizeOut_noList {c : Ctx} {Φ : Frame} {m u : Nat} {oe : Outcome} {v : Value}
     (h : sizeOut c Φ m u oe = some (.val v)) : v.asList? = none := by
-  unfold sizeOut at h
-  cases oe with
-  | violation => cases h
-  | val x =>
-    simp only at h
-    cases hq : numOf x with
-    | none => simp [hq] at h
-    | some q =>
-      simp only [hq] at h
-      split_ifs at h
-      · exact absurd (Option.some.inj h) (raise_not_val _ _ _ v)
-      · simp only [Option.some.injEq, Outcome.val.injEq] at h
-        subst h
-        cases x <;> simp_all [numOf, Value.asList?]
+  obtain ⟨q,hq,-⟩ := sizeOut_val h
+  cases v <;> simp [Value.magnitude, Value.countMagnitude, Value.asList?] at hq ⊢
 
 theorem topOut_mem {c : Ctx} {Φ : Frame} {vs : List Value} {v : Value} {ts : List Thunk}
     (h : topOut c Φ vs = some (.val v)) (hv : v.asList? = some ts) :
@@ -440,6 +422,7 @@ theorem topOut_mem {c : Ctx} {Φ : Frame} {vs : List Value} {v : Value} {ts : Li
   unfold topOut at h
   split at h
   · rename_i a q
+    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨ts₀, ha, h⟩ := Option.map_eq_some_iff.mp h
     refine ⟨a, _, rfl, ts₀, ha, ?_⟩
     split_ifs at h
@@ -552,15 +535,7 @@ theorem readsSup_elem {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
   | amount _ _ _ hs =>
     subst ho
     obtain ⟨vs, -, hf⟩ := strict_val_of hs
-    unfold suppliedOut at hf
-    obtain ⟨qs, -, hf⟩ := Option.bind_eq_some_iff.mp hf
-    split at hf
-    · split at hf
-      · simp only [Option.some.injEq, Outcome.val.injEq] at hf
-        subst hf
-        simp [Value.asList?]
-      · exact absurd (Option.some.inj hf) (raise_not_val _ _ _ u)
-    · cases hf
+    rcases suppliedOut_shape hf with ⟨_,_,rfl⟩ | ⟨_,_,rfl⟩ <;> simp [Value.asList?]
   | ratio _ hs =>
     subst ho
     obtain ⟨r, hr, he⟩ := Option.map_eq_some_iff.mp hs

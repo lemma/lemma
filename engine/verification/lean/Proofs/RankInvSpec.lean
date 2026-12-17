@@ -58,6 +58,7 @@ inductive ValRk (c : Ctx) (A : Annotations) (S : Frame → Prop) : Place → Val
   | bool {κ : Place} {b : Bool} : ValRk c A S κ (.bool b)
   | num {κ : Place} {q : ℚ} : ValRk c A S κ (.num q)
   | amt {κ : Place} {q : ℚ} {m : Meas} : ValRk c A S κ (.amt q m)
+  | radical {κ : Place} {x : Radical} {d : Dimension} : ValRk c A S κ (.radical x d)
   | text {κ : Place} {s : List Nat} : ValRk c A S κ (.text s)
   | range {κ : Place} {lo hi : Value} (h1 : ValRk c A S κ lo) (h2 : ValRk c A S κ hi) :
       ValRk c A S κ (.range lo hi)

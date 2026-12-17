@@ -103,10 +103,23 @@ source, the violation of the source, and what the requirement interns. -/
 def raiseObjs (c : Ctx) (Φ : Frame) (r : Requirement) : List SObj :=
   [.subj (c.subject Φ), .src ⟨c.subject Φ, r⟩, .srcs [⟨c.subject Φ, r⟩]] ++ reqInterns r
 
+/-- The heap stores each rational component of an exact scalar by its own ID.
+Shared coefficients denote the same object even across different operands. -/
+def scalarParts : Radical → List SObj
+  | .single d a => [.val (.num a.constant), .val (.num a.coefficient), .val (.num d)]
+  | .pair d e a => [.val (.num a.constant.constant), .val (.num a.constant.coefficient),
+      .val (.num d), .val (.num a.coefficient.constant), .val (.num a.coefficient.coefficient),
+      .val (.num e)]
+
+def operandObjs (v : Value) : List SObj :=
+  .val v :: match v with
+    | .radical a _ => scalarParts a
+    | _ => []
+
 /-- **The objects of the outcome `o` of a rule of the frame `Φ`**: a value; the violation of the
 sources of the operands; or, when it is the violation of one source about the frame, a raise. -/
 noncomputable def outObjs (c : Ctx) (Φ : Frame) : Outcome → List SObj
-  | .val v => [.val v]
+  | .val v => operandObjs v
   | .violation [s] _ => if s.subject = c.subject Φ then raiseObjs c Φ s.requirement else [.srcs [s]]
   | .violation S _ => [.srcs S]
 
@@ -176,14 +189,9 @@ noncomputable def factorObjs (c : Ctx) (q : Key) : List SObj :=
 
 /-- The value of a supplied amount from the values of the sizes of its units (the value branch of
 `suppliedOut`, which does not depend on the frame: `suppliedOut_val`). -/
-noncomputable def suppliedVal (names : List (Nat × Nat)) (n : ℚ) (exps : List Int) (dim : Dimension)
+noncomputable def suppliedVal (c : Ctx) (names : List (Nat × Nat)) (n : ℚ) (exps : List Int) (dim : Dimension)
     (vs : List Value) : Option Value :=
-  (vs.mapM numOf).bind fun qs =>
-    if qs.length = names.length ∧ ∀ q ∈ qs, 0 < q then
-      match suppliedProduct n (qs.zip exps) with
-      | .ok p => some (.amt p (if exps = [] then .ratio else .dimension dim))
-      | .error _ => none
-    else none
+  (suppliedOut c c.rootInstance.sizeFrame names n exps dim vs).bind Outcome.value?
 
 /-- The value of an amount whose paths are all instances, with the sizes of the units in `M`
 (`ReadsSup.amount`, when every outcome is a value). -/
@@ -194,7 +202,7 @@ noncomputable def amountVal (c : Ctx) (M : Memo) (n : ℚ) (fs : List (Key × Na
       match M ⟨p.1.sizeFrame, .sizeOf p.2.2.1 p.2.2.2.1⟩ with
       | some (.val v) => some v
       | _ => none).bind fun vs =>
-    suppliedVal (fs.map fun (f : Key × Nat × Nat × Int) => (f.2.1, f.2.2.1)) n
+    suppliedVal c (fs.map fun (f : Key × Nat × Nat × Int) => (f.2.1, f.2.2.1)) n
       (fs.map fun (f : Key × Nat × Nat × Int) => f.2.2.2)
       (c.prog.factorsDim fs) vs
 
@@ -299,14 +307,14 @@ noncomputable def supObjs (c : Ctx) (M : Memo) (a : ReadAt) (T : Ty) (key : Key)
   | .bool b => [SObj.val (.bool b)]
   | .num q => [SObj.val (.num q)]
   | .text s => [SObj.val (.text s)]
-  | .amount n fs => (fs.flatMap fun f => factorObjs c f.1) ++ (amountVal c M n fs).toList.map SObj.val ++
-      srcsOf (readOut c M a.frame a.label a.ty T (.amount n fs))
+  | .amount n fs => (fs.flatMap fun f => factorObjs c f.1) ++
+      (readOut c M a.frame a.label a.ty T (.amount n fs)).toList.flatMap (outObjs c a.frame)
   | .ratio n u => ratioObjs c n u
   | .range x y => supObjs c M a (endTy T) key x ++ supObjs c M a (endTy T) key y ++
-      ((supVal c M (.range x y)).toList.map SObj.val) ++
+      ((supVal c M (.range x y)).toList.flatMap operandObjs) ++
       srcsOf (readOut c M a.frame a.label a.ty T (.range x y))
   | .list items => supObjsL c M a (itemTy T) key items ++
-      ((supVal c M (.list items)).toList.map SObj.val) ++
+      ((supVal c M (.list items)).toList.flatMap operandObjs) ++
       srcsOf (readOut c M a.frame a.label a.ty T (.list items))
   | .rows n => match a.rowDef c with
     | some dd => rowsObjs dd key n

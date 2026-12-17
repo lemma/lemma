@@ -25,20 +25,16 @@ variable {w : World} {A : Annotations} {L : Limits}
 /-- A value typed in the world by a well-formed type is of bounded dimension. -/
 theorem valTyW_dimBounded {P : Program} {Φ : Frame} {v : Value} {T : Ty} {n D : Nat}
     (h : ValTyW P A Φ v T n) (hw : T.WF P D) : v.DimBounded := by
-  by_cases hv : ∃ q m, v = .amt q m
-  · obtain ⟨q, m, rfl⟩ := hv
-    cases h with
-    | scalar ho =>
-      exact F1.f1_dimBounded_of_valty (A := A) (Φ := Φ) (n := 0) (ValTy.scalar ho) hw
-  · cases v <;> simp_all [Value.DimBounded]
+  cases h with
+  | scalar ho =>
+    exact F1.f1_dimBounded_of_valty (A := A) (Φ := Φ) (n := 0) (ValTy.scalar ho) hw
+  | _ => trivial
 
 /-- A memo that has an outcome at every place. -/
 def Total (M : Memo) : Prop := ∀ ρ, ∃ o, M ρ = some o
 
 /-- The sizes of a memo are numbers greater than zero. -/
-def SizeMemo (M : Memo) : Prop :=
-  ∀ (Φ : Frame) (m u : Nat) (v : Value), M ⟨Φ, .sizeOf m u⟩ = some (.val v) →
-    ∃ q, numOf v = some q ∧ 0 < q
+abbrev SizeMemo := SizeInputsOk
 
 /-! ## What a total memo typed in the world gives the step -/
 

@@ -29,6 +29,10 @@ theorem probeNumber {nodes h i ratio r} (wf : WfHeap nodes h)
 def ProbeOrder (h : eval.heap.Heap) (a b : Usize) (cmp : Option math.orders.Order) :=
   (∃ x y, h.cells.val[a.val]? = some (.Bool x) ∧ h.cells.val[b.val]? = some (.Bool y)) ∨
   (∃ s t, h.cells.val[a.val]? = some (.Text s) ∧ h.cells.val[b.val]? = some (.Text t)) ∨
+  (∃ left right, ScalarRead h a left ∧ ScalarRead h b right ∧
+    match left,right with
+    | some x,some y => ScalarOrder x y cmp
+    | _,_ => cmp = none) ∨
   ∃ ratio left right, number_of h a ratio = ok left ∧ number_of h b ratio = ok right ∧
     (∀ x, left = some x → ProbeNumber h a x) ∧ (∀ y, right = some y → ProbeNumber h b y) ∧
     match left,right with
@@ -49,7 +53,7 @@ theorem probePair {nodes h a b cmp} (wf : WfHeap nodes h) (ratio : Bool)
           ok (some o)) = ok cmp) : ProbeOrder h a b cmp := by
   obtain ⟨left,getL,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨right,getR,call⟩ := (bind_eq_ok ..).mp call
-  refine .inr (.inr ⟨ratio,left,right,getL,getR,?_,?_,?_⟩)
+  refine .inr (.inr (.inr ⟨ratio,left,right,getL,getR,?_,?_,?_⟩))
   · rintro x rfl; exact probeNumber wf getL
   · rintro y rfl; exact probeNumber wf getR
   cases left <;> cases right <;> try exact (Result.ok_injective call).symm
@@ -57,23 +61,35 @@ theorem probePair {nodes h a b cmp} (wf : WfHeap nodes h) (ratio : Bool)
   exact ⟨o,test,comparePath (probeNumber wf getL).1 (probeNumber wf getR).1 test,
     (Result.ok_injective call).symm⟩
 
+private theorem numericProbe {nodes h a b cmp} (wf : WfHeap nodes h)
+    (call : compare_numbers h a b = ok cmp) : ProbeOrder h a b cmp := by
+  unfold compare_numbers at call
+  obtain ⟨_,_,call⟩ := (bind_eq_ok ..).mp call
+  obtain ⟨ratio,_,call⟩ := (bind_eq_ok ..).mp call
+  exact probePair wf ratio call
+
+private theorem symbolicProbe {h a b cmp} (reads : MatchReads h)
+    (call : compare_symbolic h a b = ok cmp) : ProbeOrder h a b cmp := by
+  unfold compare_symbolic at call
+  obtain ⟨left,l,call⟩ := (bind_eq_ok ..).mp call
+  obtain ⟨right,r,call⟩ := (bind_eq_ok ..).mp call
+  have x := reads.1 _ _ l
+  have y := reads.1 _ _ r
+  refine .inr (.inr (.inl ⟨left,right,x,y,?_⟩))
+  cases left <;> cases right <;> try exact (Result.ok_injective call).symm
+  exact reads.2.1 _ _ _ (x.2.1 _ rfl) (y.2.1 _ rfl) call
+
 set_option maxHeartbeats 800000 in
-theorem probeOrder {nodes h a b cmp} (wf : WfHeap nodes h)
+theorem probeOrder {nodes h a b cmp} (wf : WfHeap nodes h) (reads : MatchReads h)
     (call : op_cmp h a b = ok cmp) : ProbeOrder h a b cmp := by
   unfold op_cmp at call
   obtain ⟨l,getL,call⟩ := (bind_eq_ok ..).mp call
   obtain ⟨r,getR,call⟩ := (bind_eq_ok ..).mp call
-  cases l
-  case' Amount => cases ‹eval.heap.Measure›
-  case' Bool => cases r
-  case' Text => cases r
-  all_goals simp only [bind_ok] at call
-  all_goals
-    first
+  cases l <;> cases r <;> first
+    | exact numericProbe wf call
+    | exact symbolicProbe reads call
     | exact .inl ⟨_,_,QueryCanon.vec_index_eq_ok getL,QueryCanon.vec_index_eq_ok getR⟩
     | exact .inr (.inl ⟨_,_,QueryCanon.vec_index_eq_ok getL,QueryCanon.vec_index_eq_ok getR⟩)
-    | exact probePair wf false call
-    | exact probePair wf true call
 
 abbrev spanProbe (h : eval.heap.Heap) (rows : Slice eval.heap.Row) (vs members keys : Slice Usize)
     (p : Usize) (z : Usize × Usize) := match_in_spans_loop.body h rows vs members keys p z.1 z.2
@@ -88,7 +104,7 @@ def SpanPath (h : eval.heap.Heap) (rows : Slice eval.heap.Row) (vs members keys 
 where
   keyStart (heap : eval.heap.Heap) (id start : Usize) := ∃ k, kind_and_start heap id = ok (k,start)
 
-theorem spanPath {nodes h rows vs members keys p lo} (wf : WfHeap nodes h)
+theorem spanPath {nodes h rows vs members keys p lo} (wf : WfHeap nodes h) (reads : MatchReads h)
     (call : match_in_spans_loop h rows vs members keys p 0#usize members.len = ok lo) :
     SpanPath h rows vs members keys p lo := by
   refine okHistory call ?_
@@ -102,10 +118,10 @@ theorem spanPath {nodes h rows vs members keys p lo} (wf : WfHeap nodes h)
     obtain ⟨gt,-,body⟩ := (bind_eq_ok ..).mp body
     split at body
     · cases Result.ok_injective body
-      exact ⟨_,start,probe,cmp,⟨k,make⟩,QueryCanon.slice_index_eq_ok idx,test,probeOrder wf test⟩
+      exact ⟨_,start,probe,cmp,⟨k,make⟩,QueryCanon.slice_index_eq_ok idx,test,probeOrder wf reads test⟩
     · obtain ⟨j,-,body⟩ := (bind_eq_ok ..).mp body
       cases Result.ok_injective body
-      exact ⟨_,start,probe,cmp,⟨k,make⟩,QueryCanon.slice_index_eq_ok idx,test,probeOrder wf test⟩
+      exact ⟨_,start,probe,cmp,⟨k,make⟩,QueryCanon.slice_index_eq_ok idx,test,probeOrder wf reads test⟩
   · cases Result.ok_injective body
     rfl
 
@@ -156,7 +172,7 @@ theorem rangeProbe {nodes h rows vs members keys ks offset p found}
   have run := call
   unfold match_in_spans at call
   obtain ⟨lo,scan,call⟩ := (bind_eq_ok ..).mp call
-  refine ⟨p,lo,sub,run,spanPath wf scan,?_⟩
+  refine ⟨p,lo,sub,run,spanPath wf reads scan,?_⟩
   split at call
   · rename_i pos
     rw [ite_eq_left pos]

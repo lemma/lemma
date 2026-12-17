@@ -113,6 +113,7 @@ def DraftSmall (n : Nat) : eval.heap.Draft → Prop
   | .Keyed rs vs => rs.val.length ≤ 2 ^ 30 ∧ vs.val.length ≤ 2 ^ 51
   | .Text w => w.val.length < nameLimit
   | .Amount _ (.Dimension d) => d.val.length ≤ nameLimit
+  | .Radical _ d | .Pair _ d => d.val.length ≤ nameLimit
   | .Instance _ _ a => a.val.length ≤ 2 ^ 28
   | .Subject _ _ e => e.val.length ≤ n
   | .Source _ r => ∀ k ∈ reqDraftIdLens r, k ≤ 2 ^ 51
@@ -150,6 +151,14 @@ theorem cellsSmall_push {h h' : eval.heap.Heap} {c : eval.heap.Cell} {d : eval.h
     case Text.Text s w =>
       show s.len.val < nameLimit
       rw [← spanOf_length hc.1, ← hc.2]
+      exact hd
+    case Radical.Radical x s y d =>
+      show s.len.val ≤ nameLimit
+      rw [← spanOf_length hc.2.1, ← hc.2.2]
+      exact hd
+    case Pair.Pair x s y d =>
+      show s.len.val ≤ nameLimit
+      rw [← spanOf_length hc.2.1, ← hc.2.2]
       exact hd
     case Amount.Amount x m y md =>
       obtain ⟨-, hm⟩ := hc

@@ -52,7 +52,7 @@ theorem primOut_congr {c : Ctx} {Φ Φ' : Frame} (h : c.subject Φ = c.subject �
 theorem suppliedOut_congr {c : Ctx} {Φ Φ' : Frame} (h : c.subject Φ = c.subject Φ') :
     suppliedOut c Φ = suppliedOut c Φ' := by
   funext names n exps dim vs
-  simp only [suppliedOut, raise_congr h]
+  simp only [suppliedOut, symbolicAmount, raise_congr h]
 
 /-! ## Reading a supplied value depends on the definition and the path of the instance -/
 
@@ -132,26 +132,35 @@ mutual
 /-- **The objects of a value read at two places that read alike** are the same. -/
 theorem supObjs_congr {c : Ctx} {M : Memo} {a b : ReadAt}
     (hR : ∀ T rv, readOut c M a.frame a.label a.ty T rv = readOut c M b.frame b.label b.ty T rv)
-    (hD : a.rowDef c = b.rowDef c) (T : Ty) (key : Key) :
+    (hD : a.rowDef c = b.rowDef c) (hs : c.subject a.frame = c.subject b.frame) (T : Ty) (key : Key) :
     ∀ rv : ReqVal, supObjs c M a T key rv = supObjs c M b T key rv
   | .bool _ => rfl
   | .num _ => rfl
   | .text _ => rfl
-  | .amount n fs => by simp only [supObjs, hR]
+  | .amount n fs => by
+    have eq : outObjs c a.frame = outObjs c b.frame := by
+      funext o
+      cases o with
+      | val => rfl
+      | violation ss _ =>
+        cases ss with
+        | nil => rfl
+        | cons s tail => cases tail <;> simp [outObjs,raiseObjs,hs]
+    simp only [supObjs,hR,eq]
   | .ratio _ _ => rfl
   | .range x y => by
-    simp only [supObjs, supObjs_congr hR hD (endTy T) key x, supObjs_congr hR hD (endTy T) key y,
+    simp only [supObjs, supObjs_congr hR hD hs (endTy T) key x, supObjs_congr hR hD hs (endTy T) key y,
       hR]
-  | .list items => by simp only [supObjs, supObjsL_congr hR hD (itemTy T) key items, hR]
+  | .list items => by simp only [supObjs, supObjsL_congr hR hD hs (itemTy T) key items, hR]
   | .rows n => by simp only [supObjs, hD]
 
 theorem supObjsL_congr {c : Ctx} {M : Memo} {a b : ReadAt}
     (hR : ∀ T rv, readOut c M a.frame a.label a.ty T rv = readOut c M b.frame b.label b.ty T rv)
-    (hD : a.rowDef c = b.rowDef c) (T : Ty) (key : Key) :
+    (hD : a.rowDef c = b.rowDef c) (hs : c.subject a.frame = c.subject b.frame) (T : Ty) (key : Key) :
     ∀ items : List ReqVal, supObjsL c M a T key items = supObjsL c M b T key items
   | [] => rfl
   | x :: xs => by
-    simp only [supObjsL, supObjs_congr hR hD T key x, supObjsL_congr hR hD T key xs]
+    simp only [supObjsL, supObjs_congr hR hD hs T key x, supObjsL_congr hR hD hs T key xs]
 
 end
 
@@ -169,7 +178,7 @@ theorem reqObjs_inst {c : Ctx} {M : Memo} {i i' : Instance} (l : Nat) (ty : Ty) 
   | none => rfl
   | some rv =>
     simp only
-    rw [supObjs_congr (a := ⟨i.frame l, l, ty⟩) (b := ⟨i'.frame l, l, ty⟩) hR hD]
+    rw [supObjs_congr (a := ⟨i.frame l, l, ty⟩) (b := ⟨i'.frame l, l, ty⟩) hR hD (subject_frame l hd hp)]
 
 /-! ## The `given` places of a key -/
 

@@ -138,7 +138,7 @@ theorem reads_ratio_grow (hRU : GvRatioUnitSize)
     simp only [hf, ↓reduceIte] at hrep3 hg3
     have hg23 : Grow ctx.program.exprs.nodes.val S 0 heap2 heap3 :=
       hg3 S fun x hx => hmem x (by
-        simp only [optObjs, outObjs, List.mem_singleton] at hx
+        simp only [optObjs, outObjs, operandObjs, List.mem_singleton] at hx
         subst hx
         simp [ratioObjs, hap])
     cases o with
@@ -190,15 +190,13 @@ is the one `readOut` gives. -/
 theorem voObjs_of_reads {c : Ctx} {M : Memo} (hI : InstOk c M) {Φ : Frame} {l : Nat}
     {Tm T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome}
     (h : ReadsSup c M Φ Φ.instance l Tm T rv rs o) (hr : ∀ k, rv ≠ .rows k) :
-    ∀ x ∈ voObjs o, x ∈ (supVal c M rv).toList.map SObj.val ++ srcsOf (readOut c M Φ l Tm T rv) := by
+    ∀ x ∈ voObjs o, x ∈ (supVal c M rv).toList.flatMap operandObjs ++ srcsOf (readOut c M Φ l Tm T rv) := by
   intro x hx
   rw [RoomCount.readOut_eq h]
   cases o with
   | val v =>
-    simp only [voObjs, List.mem_singleton] at hx
-    subst hx
     rw [supVal_of_reads hI h hr rfl]
-    simp
+    exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨v, by simp, hx⟩)
   | violation S r =>
     simp only [voObjs, List.mem_singleton] at hx
     subst hx
@@ -307,26 +305,18 @@ theorem reads_leaf_grow (hShapeLeaf : GvShapeLeaf) (H : AmHyps) (hRU : GvRatioUn
           hrun S ?_ ?_
         · intro x hx
           simp only [List.mem_append] at hx
-          rcases hx with (hx | hx) | hx | hx
-          · exact hsup x (by
-              simp only [supObjs, List.mem_append]
-              exact Or.inl (Or.inl hx))
+          rcases hx with hx | hx
+          · exact hsup x (by rw [supObjs]; exact List.mem_append_left _ hx)
           · exact hgr x (raiseObjs_sub_givenRaises c Φ Tm (Or.inl rfl) x hx)
-          · exact hgr x (raiseObjs_sub_givenRaises c Φ Tm (Or.inr (Or.inl rfl)) x hx)
-          · exact hgr x (raiseObjs_sub_givenRaises c Φ Tm (Or.inr (Or.inr rfl)) x hx)
         · obtain ⟨-, -, -, -, hdone⟩ := hc1 st heap' hrun
           cases st with
           | Done rs o =>
             intro o' ho' x hx
             obtain ⟨⟨rs'', o'', hrs, -⟩, hall⟩ := hdone
             have hrd := hall rs'' o' ⟨hrs, ho'⟩
-            obtain ⟨-, -, -, -, hSet, -, hAns⟩ := hE
-            have hx' := voObjs_of_reads (instOk_of hSet hAns) hrd (fun k h => by cases h) x hx
-            refine hsup x ?_
-            simp only [supObjs, List.mem_append]
-            rcases List.mem_append.mp hx' with h' | h'
-            · exact Or.inl (Or.inr (by simpa only [supVal] using h'))
-            · exact Or.inr h'
+            apply hsup
+            rw [supObjs, RoomCount.readOut_eq hrd]
+            exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨_,by simp,hx⟩)
           | Need _ _ => trivial
     | @ratio _ r u n h hv hq =>
       rw [hget] at h

@@ -235,7 +235,7 @@ def SizesDefinedOn (c : Ctx) (M : Memo) (d l : Nat) (SzD : Key → Nat → Nat �
     (c.prog.definitions[dd]?).bind (·.size m u) = some e →
     c.evidence.unit dd m u < c.evidence.member d l →
     ∃ o, M ⟨j.sizeFrame, .sizeOf m u⟩ = some o ∧
-      ∀ v, o = .val v → ∃ x, numOf v = some x ∧ 0 < x
+      ∀ v, o = .val v → ∃ x, scaleFactor v = some x
 
 theorem readsSup_amount_exists' {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
     (hS : Setup c A L)
@@ -272,7 +272,7 @@ theorem readsSup_amount_exists' {c : Ctx} {A : Annotations} {L : Limits} {M : Me
     have hinst := pathsReadW_inst (g := fun f : Key × Nat × Nat × Int => f.1) hwv hj
     have hvals := pathsReadW_vals hj hwv
     have hdef : ∀ p ∈ sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os, ∃ o, M p = some o ∧
-        ∀ v, o = .val v → ∃ x, numOf v = some x ∧ 0 < x := by
+        ∀ v, o = .val v → ∃ x, scaleFactor v = some x := by
       intro p hp
       obtain ⟨f, j, hmem, rfl⟩ :=
         mem_sizePlaces_fs (g := fun f : Key × Nat × Nat × Int => (f.2.1, f.2.2.1)) hp
@@ -280,7 +280,7 @@ theorem readsSup_amount_exists' {c : Ctx} {A : Annotations} {L : Limits} {M : Me
       obtain ⟨dd, e, hsd, he, hr⟩ := hu f (List.of_mem_zip hmem).1
       exact hsz f.1 j rs f.2.1 f.2.2.1 dd e (hP f (List.of_mem_zip hmem).1).2 hrs hsd he hr
     obtain ⟨osS, hG⟩ := gets_exists fun p hp => (hdef p hp).imp fun o h => h.1
-    have hnumS : ∀ o ∈ osS, ∀ v, o = .val v → ∃ x, numOf v = some x ∧ 0 < x := by
+    have hnumS : ∀ o ∈ osS, ∀ v, o = .val v → ∃ x, scaleFactor v = some x := by
       intro o ho v hv
       obtain ⟨p, hp, hm⟩ := hG.mem_out o ho
       obtain ⟨o', hm', hn⟩ := hdef p hp
@@ -308,7 +308,7 @@ theorem readsSup_amount_exists' {c : Ctx} {A : Annotations} {L : Limits} {M : Me
             rcases hvals _ ho with h | ⟨S, h', h⟩
             · exact h
             · simp at h
-          refine suppliedOut_isSome ?_ ?_
+          refine suppliedOut_isSome (by simp) ?_ ?_
           · intro v hv
             exact hnumS _ ((mapM_value h2).2 v hv) v rfl
           · rw [(mapM_value h2).1, hG.length_eq]

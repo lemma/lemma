@@ -92,13 +92,14 @@ theorem placed_lists (setup : Setup c c.ann L) (ans : IsAnswer c es) (ref : IsAn
     obtain ⟨Φ, x⟩ := ρ
     cases x <;> try exact id
     obtain ⟨q, num⟩ := sizeOf_value ans get
-    cases v <;> simp [numOf, Value.asList?] at num list
+    cases v <;> simp [Value.magnitude, Value.countMagnitude, Value.asList?] at num list
   obtain ⟨o,site,_,d,Γ,ns,typed⟩ := good_site good ordinary N
   obtain ⟨T, ty⟩ := infra.occTyped c c.ann L d Γ ns ρ.expr o.a setup typed.1 ordinary
   exact ⟨o, site, (valTyW_elems (placed_memo setup ans ref all sub ρ v get d Γ ns o.a typed T ty) list).1⟩
 
 theorem rawWork_placed {ctx h m p s hv}
     (env : StepEnv ctx h c L m es) (ans : IsAnswer c es)
+    (sizes : SizeInputsOk (Memo.ofEntries es))
     (good : GoodP (c.widening c.ann L) c.ann π)
     (typed : MemoTyW c.prog c.ann (Memo.ofEntries es))
     (rep : PlaceRep ctx.program.exprs.nodes.val h p π)
@@ -134,7 +135,7 @@ theorem rawWork_placed {ctx h m p s hv}
       exact ⟨_,get,Rational.valid_iff.mpr ⟨valid,numbers _ (by rw [eq])⟩⟩
     | apply get hd hn ha => exact ⟨_,get,env.2.1.1.1,_,_,_,frame,hn,ha⟩
     | givenNone get label | givenSome get label _ =>
-      exact ⟨_,get,fun _ => ⟨_,_,_,_,_,env,pendingOk_of_answer ans,frame,label⟩⟩
+      exact ⟨_,get,fun _ => ⟨_,_,_,_,_,env,⟨pendingOk_of_answer ans,sizes⟩,frame,label⟩⟩
     | filter | sort | sum | product => refine ⟨_,by assumption,?_⟩; exact fun _ => body
     | _ => first | exact False.elim direct | (refine ⟨_,by assumption,?_⟩; trivial)
   intro k slot
@@ -159,7 +160,7 @@ theorem step_ranges_placed {ctx h m p s hv N cells}
   have hyp : Hyp (c.widening c.ann L) c.ann L := ⟨setup,rfl⟩
   have good := placed_good setup ref all has
   have typed := placed_memo setup ans ref all sub
-  have work := rawWork_placed env ans good typed rep direct step ext wf small fit
+  have work := rawWork_placed env ans (F1.answer_size_factor setup ans ref all sub) good typed rep direct step ext wf small fit
   have used := (Nat.mul_le_mul_left _ (show idBytes ≤ bCell / 2 by decide)).trans fit
   have done : ∀ rs o, s = .Done rs o → CellsSmall hv ∧ hv.cells.val.length * idBytes ≤
       AddressWidth.w32.roomLimit := fun _ _ _ => ⟨small,used⟩

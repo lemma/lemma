@@ -1,6 +1,6 @@
 module
-public import Proofs.Query.RoomLedger
-public import Proofs.QueryOutcomeChainMade
+public import Proofs.Heap.OperandBudget
+public import Specification.Ir.Room
 public import Proofs.Determinism
 
 /-! Reading supplied values interns at most `Hsup + Hureq` objects.
@@ -52,24 +52,38 @@ theorem factorObjs_length (c : Ctx) (q : Key) : (factorObjs c q).length ≤ 2 * 
 theorem suppliedOut_val {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ} {exps : List Int}
     {dim : Dimension} {vs : List Value} {v : Value}
     (h : suppliedOut c Φ names n exps dim vs = some (.val v)) :
-    suppliedVal names n exps dim vs = some v := by
-  unfold suppliedOut at h
+    suppliedVal c names n exps dim vs = some v := by
   unfold suppliedVal
+  unfold suppliedOut at h ⊢
   cases hq : vs.mapM numOf with
-  | none => simp [hq] at h
-  | some qs =>
-    simp only [hq, Option.bind_some] at h ⊢
+  | none =>
+    simp only [hq] at h ⊢
     split at h
-    · rename_i hc
-      split
-      · split at h
-        · rename_i p hp
-          rw [hp]
-          simp only [Option.some.injEq, Outcome.val.injEq] at h
-          exact congrArg some h
-        · simp [Ctx.raise] at h
+    · rename_i len
+      rw [ite_eq_left len]
+      unfold symbolicAmount at h ⊢
+      split at h
+      · rename_i hlen
+        obtain ⟨xs,hs,eq⟩ := Option.map_eq_some_iff.mp h
+        rw [ite_eq_left hlen,hs,Option.map_some]
+        split at eq
+        · rename_i z hz
+          cases eq
+          rfl
+        · simp [Ctx.raise] at eq
       · contradiction
-    · simp at h
+    · contradiction
+  | some qs =>
+    simp only [hq] at h ⊢
+    split at h
+    · rename_i len
+      rw [ite_eq_left len]
+      split at h
+      · rename_i p hp
+        cases h
+        rfl
+      · simp [Ctx.raise] at h
+    · contradiction
 
 theorem ratioObjs_length (c : Ctx) (n : ℚ) (u : RatioUnit) : (ratioObjs c n u).length ≤ 4 := by
   unfold ratioObjs
@@ -112,8 +126,13 @@ theorem srcs_mem_supObjs {c : Ctx} {M : Memo} {a : ReadAt} {T : Ty} {key : Key} 
     (hk : (∃ n fs, rv = .amount n fs) ∨ (∃ x y, rv = .range x y) ∨ ∃ items, rv = .list items)
     (h : readOut c M a.frame a.label a.ty T rv = some (.violation S hS)) :
     SObj.srcs S ∈ supObjs c M a T key rv := by
-  rcases hk with ⟨n, fs, rfl⟩ | ⟨x, y, rfl⟩ | ⟨items, rfl⟩ <;>
-    simp [supObjs, h, srcsOf]
+  rcases hk with ⟨n, fs, rfl⟩ | ⟨x, y, rfl⟩ | ⟨items, rfl⟩
+  · rw [supObjs,h]
+    apply List.mem_append_right
+    refine List.mem_flatMap.mpr ⟨.violation S hS,by simp,?_⟩
+    exact srcsOf_sub_outObjs c a.frame _ _ (by simp [srcsOf])
+  · simp [supObjs,h,srcsOf]
+  · simp [supObjs,h,srcsOf]
 
 /-- **The objects of the request**: of each of the keys `ks`, read where `atOf` says. `Sreq` need
 not be distinct. -/
@@ -144,9 +163,12 @@ theorem supObjs_length (c : Ctx) (M : Memo) (a : ReadAt) (T : Ty) (key : Key) :
   | .text s => by simp [supObjs, ReqVal.cost]
   | .amount n fs => by
     have h1 := amount_objs_le c fs
-    have h2 := toList_length_le (amountVal c M n fs)
-    have h3 := srcsOf_length (readOut c M a.frame a.label a.ty T (.amount n fs))
-    simp only [supObjs, ReqVal.cost, List.length_append, List.length_map]
+    have h2 : ((readOut c M a.frame a.label a.ty T (.amount n fs)).toList.flatMap
+        (outObjs c a.frame)).length ≤ 7 := by
+      cases readOut c M a.frame a.label a.ty T (.amount n fs) with
+      | none => simp
+      | some o => simpa using outObjs_length c a.frame o
+    simp only [supObjs, ReqVal.cost, List.length_append]
     omega
   | .ratio n u => by
     have := ratioObjs_length c n u
@@ -155,15 +177,15 @@ theorem supObjs_length (c : Ctx) (M : Memo) (a : ReadAt) (T : Ty) (key : Key) :
   | .range x y => by
     have ha := supObjs_length c M a (endTy T) key x
     have hb := supObjs_length c M a (endTy T) key y
-    have h2 := toList_length_le (supVal c M (.range x y))
+    have h2 := optionalOperand_length (supVal c M (.range x y))
     have h3 := srcsOf_length (readOut c M a.frame a.label a.ty T (.range x y))
-    simp only [supObjs, ReqVal.cost, List.length_append, List.length_map]
+    simp only [supObjs, ReqVal.cost, List.length_append]
     omega
   | .list items => by
     have h1 := supObjsL_length c M a (itemTy T) key items
-    have h2 := toList_length_le (supVal c M (.list items))
+    have h2 := optionalOperand_length (supVal c M (.list items))
     have h3 := srcsOf_length (readOut c M a.frame a.label a.ty T (.list items))
-    simp only [supObjs, ReqVal.cost, List.length_append, List.length_map]
+    simp only [supObjs, ReqVal.cost, List.length_append]
     omega
   | .rows n => by
     simp only [supObjs, ReqVal.cost]

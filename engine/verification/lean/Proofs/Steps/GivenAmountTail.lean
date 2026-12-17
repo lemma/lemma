@@ -173,7 +173,7 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
       have hy' := Result.ok_injective hy
       subst hy'
       intro _
-      refine ⟨hext02, hwf2, hcs2, ?_, fun S hS _ => hspg S fun x hx => hS x (List.mem_append_left _ hx),
+      refine ⟨hext02, hwf2, hcs2, ?_, fun S hS _ => hspg S hS,
         hg5 p hg⟩
       have := hst.len
       have := A.cost_eq
@@ -242,7 +242,7 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
       have := hst.len
       omega
     obtain ⟨hEnd1, hEnd2⟩ := ga_end H A hOk hext02 hE2 hcs2 hroomE hexps (reads := reads1)
-      hallrep (by simp only [List.length_append]; omega)
+      hallrep hosLen hGetsM
     have hpreM : ∀ r ∈ sizePlaces A.names osP, A.M r ≠ none := hGetsM.in_memo
     refine ⟨?_, ?_⟩
     · intro y hy
@@ -256,9 +256,9 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
         show heap3.cells.val.length ≤ A.heap0.cells.val.length + A.cost
         omega
       · intro S hS hvo
-        have hvo' : ∀ x ∈ voObjs o_l, x ∈ S := hvo o_l hrep3
-        exact grow_trans (hspg S fun x hx => hS x (List.mem_append_left _ hx))
-          (hgr3 S (fun x hx => hS x (List.mem_append_right _ hx)) hvo')
+        have hvo' : ∀ x ∈ outObjs A.c A.Φ o_l, x ∈ S := hvo o_l hrep3
+        exact grow_trans (hspg S hS)
+          (hgr3 S hvo')
       · intro rs' o'' ⟨hrs, hro⟩
         have e1 := Lists.placesFun hrs hr1rep3
         have e2 := Lists.outcomeFun hro hrep3

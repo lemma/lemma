@@ -231,7 +231,7 @@ theorem list_fin_grow {γ : Type} {ctx : eval.context.Ctx} {c : Ctx} {heap : eva
       simp [gvr_isVal_of_mapM hxs, hxs]
     obtain ⟨⟨i6, heap2'⟩, h2, -, -, hgr2⟩ := s1_spec_exists
       (value_list_grow heap1 thunks (xs.map Thunk.ready) hg1.2.1
-        (by have := hg1.2.2.1; omega) hthl hth (hS _ hstr _ (by simp [voObjs])))
+        (by have := hg1.2.2.1; omega) hthl hth (hS _ hstr _ (by simp [voObjs, operandObjs])))
     simp only at hgr2
     rw [h2] at hy
     simp only [bind_ok, uncurry] at hy

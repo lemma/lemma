@@ -52,7 +52,7 @@ theorem junction_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     simp only at e
     subst e
     exact grow_of_interned hint (o := .val (.bool b)) hrep
-      (hS _ (by simp [Ir.junction, hex, optObjs, outObjs]))
+      (hS _ (by simp [Ir.junction, hex, optObjs, outObjs, operandObjs]))
   · have hnot : os'.any (Outcome.IsBool b) = false := by
       rw [← hany]
       by_contra hcon
@@ -75,7 +75,7 @@ theorem junction_grow (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
         rw [← this]
         simp [Ir.junction, hnot, hall]
       exact grow_of_interned hint (o := .val (.bool (decide (¬ b = true)))) hrep
-        (hS _ (by rw [hj]; simp [optObjs, outObjs]))
+        (hS _ (by rw [hj]; simp [optObjs, outObjs, operandObjs]))
     · have hnotall : ¬ os'.all Outcome.IsVal = true :=
         fun h' => hbb (hb.mpr ((s1_isval_rep h).mpr h'))
       obtain ⟨r, heap1, hr, hg⟩ := s1_spec_exists_pair (s1_combined_grow hwf hroom' os h)
@@ -191,7 +191,7 @@ theorem stepGrow_junction : StepRefinesGrow.junction := by
     | @and _ v _ hn he =>
       refine junction_rule_grow henv hfr false v xs (by simpa [ids, s1_forall₂_map_left] using he)
         rfl ?_ (fun M rs os o hg ho => Step.and hg ho) s heap' hstep S hS
-      unfold eval.steps.step
+      unfold eval.steps.step eval.steps.step_with_reads
       rw [s1_node_index ctx place _ hn]
       simp only [bind_ok]
   | or xs =>
@@ -199,7 +199,7 @@ theorem stepGrow_junction : StepRefinesGrow.junction := by
     | @or _ v _ hn he =>
       refine junction_rule_grow henv hfr true v xs (by simpa [ids, s1_forall₂_map_left] using he)
         rfl ?_ (fun M rs os o hg ho => Step.or hg ho) s heap' hstep S hS
-      unfold eval.steps.step
+      unfold eval.steps.step eval.steps.step_with_reads
       rw [s1_node_index ctx place _ hn]
       simp only [bind_ok]
   | _ => exact absurd hfam (by simp [Fam.junction])

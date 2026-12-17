@@ -1,5 +1,5 @@
 module
-public import Aeneas
+public import Proofs.Heap.Bind
 public import Generated.Funs
 public import Specification.Link.Numbers
 public import Mathlib.Data.Nat.Size
@@ -24,10 +24,6 @@ public import Mathlib.Tactic.Ring
 open Aeneas Aeneas.Std Result WP
 
 namespace Lemma.Proofs
-
-theorem spec_imp_exists {α : Type} {x : Result α} {P : α → Prop} (h : x ⦃ P ⦄) :
-    ∃ v, x = ok v ∧ P v := by
-  cases hx : x <;> simp_all
 
 /-- How `a || b` is translated. -/
 theorem or_eq (a b : Bool) :

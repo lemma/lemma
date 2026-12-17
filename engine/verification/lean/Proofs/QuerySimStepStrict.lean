@@ -63,7 +63,7 @@ theorem unit_case {w₁ w₂ : World} {M : Memo} {Φ Ψ : Frame} {x : Expr} {es 
     (hg : Gets M (es.map fun e => ⟨Φ, e⟩) os) (hs : Gets M (sizePlaces names os) osS)
     (ho : strict (os ++ osS) F = some o)
     (hF : ∀ vs, F vs = some o →
-      ∃ qs, (vs.drop es.length).mapM numOf = some qs ∧ qs.length = names.length)
+      (∀ v ∈ vs.drop es.length, v.Rigid ∧ view v ≠ none) ∧ (vs.drop es.length).length = names.length)
     (hFs : ∀ vs v, F vs = some (.val v) → v.Rigid)
     (hf : ∀ vs vs', List.Forall₂ (VRel w₂) vs vs' → F vs = some o →
       ∃ o', F' vs' = some o' ∧ ORel w₂ o o')
@@ -161,7 +161,7 @@ theorem unit_case {w₁ w₂ : World} {M : Memo} {Φ Ψ : Frame} {x : Expr} {es 
         unfold strict at ho
         simpa [hG, hvs] using ho
       have heq := mapM_value hvs
-      obtain ⟨qs, hqs, hql⟩ := hF vs hFo
+      obtain ⟨hqs, hql⟩ := hF vs hFo
       have hos_len : os.length = es.length := by rw [ListKeysProof.gets_length hg]; simp
       have hosS : osS = (vs.drop es.length).map Outcome.val := by
         have h := congrArg (List.drop os.length) heq
@@ -172,9 +172,9 @@ theorem unit_case {w₁ w₂ : World} {M : Memo} {Φ Ψ : Frame} {x : Expr} {es 
         rw [hosS] at hv
         obtain ⟨u, hu, he⟩ := List.mem_map.mp hv
         cases he
-        exact numOf_rigid (mapM_isSome (f := numOf) (by rw [hqs]; rfl) _ hu)
+        exact (hqs _ hu).1
       have hBlen : (sizePlaces names os).length = names.length := by
-        rw [← ListKeysProof.gets_length hs, hosS, List.length_map, ← mapM_length hqs, hql]
+        rw [← ListKeysProof.gets_length hs, hosS, List.length_map, hql]
       have hinsts := sizePlaces_all (by rw [hlen, hos_len]) hBlen
       have hp2 : List.Forall₂ (fun a b => ORel w₂ a b ∨ b.HasPresent) (os ++ osS)
           (os' ++ (sizePlaces names os').map g) := by

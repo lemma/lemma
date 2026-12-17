@@ -59,6 +59,7 @@ theorem reqFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {r : eval.
   · obtain ⟨hm, hu, q, hq, -, rfl⟩ := h
     obtain ⟨hm', hu', q', hq', -, rfl⟩ := h'
     rw [natRep_fun hm hm', natRep_fun hu hu', numberRep_fun hq hq']
+  · rw [natRep_fun h.1 h'.1, natRep_fun h.2.1 h'.2.1, valueFun h.2.2 _ h'.2.2]
   · rw [valueFun h _ h']
   · rw [valuesFun h.2 h'.2]
   · rw [valueFun h _ h']
@@ -82,6 +83,8 @@ def RequirementRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) :
   | .ScalePositive m u q, .scalePositive m' u' s =>
     NatRep m m' ∧ NatRep u u' ∧ Rational.Valid q ∧ Rational.toQ q = s
   | .ListNotEmpty, .listNotEmpty => True
+  | .ExactScalePositive m u x, .exactScalePositive m' u' v =>
+    NatRep m m' ∧ NatRep u u' ∧ ValueRep nodes heap x.val v
   | .CountWhole u, .countWhole v => ValueRep nodes heap u.val v
   | .Match vs, .match_ ws => List.Forall₂ (ValueRep nodes heap) (ids vs) ws
   | .KeyContainsValue u, .keyContainsValue v => ValueRep nodes heap u.val v

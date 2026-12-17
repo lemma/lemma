@@ -141,7 +141,7 @@ theorem s1_binder_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : 
     (hfb : eval.cells.frame_binder heap place.frame u = ok (some t))
     (hf : eval.reads.force heap memo t = ok f) :
     eval.steps.step ctx heap memo place 0#usize = ok (S1Stepped f, heap) := by
-  unfold eval.steps.step
+  unfold eval.steps.step eval.steps.step_with_reads
   rw [s1_node_index ctx place _ hn]
   simp only [bind_ok]
   unfold eval.steps.step_binder
@@ -237,7 +237,7 @@ theorem s1_stepAt_binder {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
       have hfb := s1_frame_binder_none heap hwf hfr u (by rw [hku]; exact hnone)
       refine ⟨?_, ?_⟩
       · intro s heap' h
-        unfold eval.steps.step at h
+        unfold eval.steps.step eval.steps.step_with_reads at h
         rw [s1_node_index ctx place _ hn] at h
         simp only [bind_ok] at h
         unfold eval.steps.step_binder at h

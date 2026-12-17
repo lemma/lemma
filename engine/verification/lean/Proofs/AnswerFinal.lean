@@ -17,6 +17,15 @@ namespace Lemma.Ir
 
 open Classical
 
+theorem scaleFactor_of_sizeTy {P : Program} {A : Annotations} {Φ : Frame}
+    {v : Value} {m k : Nat} {q : ℝ} (h : ValTy P A Φ v (P.sizeTy m) k)
+    (mag : v.magnitude = some q) (pos : 0 < q) : ∃ x, scaleFactor v = some x := by
+  unfold Program.sizeTy at h
+  split at h <;> cases h with
+  | scalar ht =>
+    cases v <;> simp_all [Value.OfElem, Value.magnitude, Value.countMagnitude, scaleFactor]
+    rw [← mag] at pos; exact_mod_cast pos
+
 /-- An outcome of a place that is typed by the types of its expression, and the place of a literal
 number has that number: the invariant of the memo of an answer (`SoundIn`, `LitMemo`). -/
 def OkO (c : Ctx) (A : Annotations) (π : Place) (o : Outcome) : Prop :=
@@ -25,7 +34,7 @@ def OkO (c : Ctx) (A : Annotations) (π : Place) (o : Outcome) : Prop :=
     OutcomeTy c.prog A π.frame T a.length o) ∧
   (∀ (Φ : Frame) (q : ℚ), π = ⟨Φ, .number q⟩ → o = .val (.num q)) ∧
   ∀ (Φ : Frame) (m u : Nat) (v : Value), π = ⟨Φ, .sizeOf m u⟩ → o = .val v →
-    ∃ q, numOf v = some q ∧ 0 < q
+    ∃ x, scaleFactor v = some x
 
 theorem OkO.sound {c : Ctx} {A : Annotations} {M : Memo}
     (h : ∀ π o, M π = some o → OkO c A π o) : SoundIn c A M :=
@@ -41,6 +50,43 @@ theorem sweptFramed_okO {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A
   intro M hM π hsw
   exact FramedG.of_typed (swept_framed infra hS (OkO.sound fun π o ho => (hM π o ho).2) hsw)
 
+/-- The outcome of a step is typed. -/
+theorem okO_of_step {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} {π : Place}
+    {rs : List Place} {o : Outcome} (hS : Setup c A L) (hfr : FramedG c A π)
+    (hmo : ∀ π' o', M π' = some o' → OkO c A π' o') (hs : Step c M π rs o) : OkO c A π o := by
+  rcases π with ⟨Φ, e⟩
+  rcases hfr with ⟨d, Γ, a, ns, hF', hocc, T, ht⟩ | ⟨m, u, j, hp, hj, hsz⟩
+  · refine ⟨?_, ?_, ?_⟩
+    · intro d' Γ' a' ns' T' hF'' hocc' ht'
+      exact stepSound infra families ⟨hS, hF'', OkO.sound hmo, OkO.lit hmo⟩ hocc' ht' hs
+    · intro Φ' q hq
+      cases hq
+      cases hs
+      rfl
+    · intro Φ' m u v hq
+      cases hq
+      exact absurd trivial (Typed.not_sizeOf ht)
+  · simp only [Place.mk.injEq] at hp
+    obtain ⟨rfl, rfl⟩ := hp
+    refine ⟨?_, ?_, ?_⟩
+    · intro d' Γ' a' ns' T' hF'' hocc' ht'
+      exact absurd trivial (Typed.not_sizeOf ht')
+    · intro Φ' q hq
+      simp at hq
+    · intro Φ' m' u' v hq hov
+      simp only [Place.mk.injEq, Expr.sizeOf.injEq] at hq
+      obtain ⟨-, rfl, rfl⟩ := hq
+      cases hs with
+      | sizeOf hΦ hD he h ho =>
+        subst hov
+        obtain ⟨q, hq, hpos, eq⟩ := sizeOut_val ho
+        rw [eq] at h
+        obtain ⟨t, r, ht, hr, -, -, rfl⟩ := Definition.size_spec he
+        have typed := ((hS.planned.haccepted.htyped.2.2 _ _ hD).2.2 t ht r hr).1
+        have out := (hmo _ _ h).1 _ _ _ _ _ (infra.frameOfInstance _ _ _ hj).2
+          (Occ.size hD ht hr) typed
+        exact scaleFactor_of_sizeTy out hq hpos
+
 /-- The reads of the rule of a framed place are framed and its outcome is typed, so that progress is
 the existence of the step, with its reads below the place. -/
 theorem progress_of_core {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
@@ -54,39 +100,17 @@ theorem progress_of_core {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c 
   intro π hfr M h1 h3 h2 h4
   obtain ⟨rs, o, hs, hl⟩ := hcore π hfr M h1 h3 h2 h4
   have hmo : ∀ π' o', M π' = some o' → OkO c A π' o' := fun π' o' ho => (h3 π' o' ho).2
+  refine ⟨rs, o, hs, okO_of_step hS hfr hmo hs, fun r hr => ⟨hl r hr, ?_⟩⟩
   rcases π with ⟨Φ, e⟩
   rcases hfr with ⟨d, Γ, a, ns, hF, hocc, T, ht⟩ | ⟨m, u, j, hp, hj, -⟩
-  · refine ⟨rs, o, hs, ⟨?_, ?_, ?_⟩, fun r hr => ⟨hl r hr, ?_⟩⟩
-    · intro d' Γ' a' ns' T' hF' hocc' ht'
-      exact stepSound infra families ⟨hS, hF', OkO.sound hmo, OkO.lit hmo⟩ hocc' ht' hs
-    · intro Φ' q hq
-      cases hq
-      cases hs
-      rfl
-    · intro Φ' m u v hq
-      cases hq
-      exact absurd trivial (Typed.not_sizeOf ht)
-    · exact stepFramed framedFamilies ⟨hS, hF, OkO.sound hmo, OkO.lit hmo⟩ hocc ht hs r hr
+  · exact stepFramed framedFamilies ⟨hS, hF, OkO.sound hmo, OkO.lit hmo⟩ hocc ht hs r hr
   · simp only [Place.mk.injEq] at hp
     obtain ⟨rfl, rfl⟩ := hp
-    refine ⟨rs, o, hs, ⟨?_, ?_, ?_⟩, fun r hr => ⟨hl r hr, ?_⟩⟩
-    · intro d' Γ' a' ns' T' hF' hocc' ht'
-      exact absurd trivial (Typed.not_sizeOf ht')
-    · intro Φ' q hq
-      simp at hq
-    · intro Φ' m' u' v hq hov
-      simp only [Place.mk.injEq, Expr.sizeOf.injEq] at hq
-      obtain ⟨-, rfl, rfl⟩ := hq
-      cases hs with
-      | sizeOf hΦ hD he h ho =>
-        subst hov
-        obtain ⟨q, hq, hpos, -⟩ := sizeOut_val ho
-        exact ⟨q, hq, hpos⟩
-    · cases hs with
-      | sizeOf hΦ hD he h ho =>
-        simp only [List.mem_singleton] at hr
-        subst hr
-        exact Or.inl (sizeRow_framed infra hS hj hD he)
+    cases hs with
+    | sizeOf hΦ hD he h ho =>
+      simp only [List.mem_singleton] at hr
+      subst hr
+      exact Or.inl (sizeRow_framed infra hS hj hD he)
 
 /-- What is left of theorem 2: for an accepted request there is a well-founded order on places for
 which the rule of every framed place, from a memo of typed outcomes of framed places that is none

@@ -86,9 +86,9 @@ def GatherStep (c w : Usize) (rest : Matrix) (s : Gathering)
 
 def GatherRun (c w : Usize) (rest : Matrix) (init acc : Row) (others : Matrix) : Prop :=
   eval.query.hnf.zeros w = ok init ∧
-  eval.query.hnf.hnf_loop1_loop0 w rest c init (alloc.vec.Vec.new _) 0#usize = ok (acc,others) ∧
+  eval.query.hnf.hnf_loop1_loop0 w rest c init (alloc.vec.Vec.with_capacity _ rest.len) 0#usize = ok (acc,others) ∧
   History (fun s : Gathering => eval.query.hnf.hnf_loop1_loop0.body w rest c s.1 s.2.1 s.2.2)
-    (GatherStep c w rest) (init,alloc.vec.Vec.new _,0#usize) (acc,others)
+    (GatherStep c w rest) (init,alloc.vec.Vec.with_capacity _ rest.len,0#usize) (acc,others)
 
 theorem gatherRun {c w : Usize} {rest : Matrix} {R}
     (le : w.val ≤ nameLimit) (lt : c.val < w.val) (count : rest.val.length ≤ nameLimit)
@@ -107,13 +107,13 @@ theorem gatherRun {c w : Usize} {rest : Matrix} {R}
       RowsRoomy (gatherRows w.val c.val A (R.drop s.2.2.val))
   let post := fun t : Row × Matrix => RowSpace w.val roomLimbs t.1 ∧ MatrixSpace w.val t.2 ∧
     t.2.val.length = rest.val.length
-  suffices run : eval.query.hnf.hnf_loop1_loop0 w rest c init (alloc.vec.Vec.new _) 0#usize ⦃ t =>
+  suffices run : eval.query.hnf.hnf_loop1_loop0 w rest c init (alloc.vec.Vec.with_capacity _ rest.len) 0#usize ⦃ t =>
       History (fun s : Gathering => eval.query.hnf.hnf_loop1_loop0.body w rest c s.1 s.2.1 s.2.2)
-        (GatherStep c w rest) (init,alloc.vec.Vec.new _,0#usize) t ∧ post t ⦄ by
+        (GatherStep c w rest) (init,alloc.vec.Vec.with_capacity _ rest.len,0#usize) t ∧ post t ⦄ by
     obtain ⟨⟨acc,others⟩,call,steps,space⟩ := spec_imp_exists run
-    have facts := gather_loop_spec w rest c rep len lt init (alloc.vec.Vec.new _) 0#usize
-      (xo := []) (by simp) hz (by simp [QueryHnf.RowsRep,alloc.vec.Vec.new]) (zeros_length ..)
-      (by simp) (by simpa using room) (by simp [alloc.vec.Vec.new,← size])
+    have facts := gather_loop_spec w rest c rep len lt init (alloc.vec.Vec.with_capacity _ rest.len) 0#usize
+      (xo := []) (by simp) hz (by simp [QueryHnf.RowsRep,alloc.vec.Vec.with_capacity]) (zeros_length ..)
+      (by simp) (by simpa using room) (by simp [alloc.vec.Vec.with_capacity,← size])
     rw [call,spec_ok] at facts
     simp only [UScalar.ofNatCore_val_eq,List.drop_zero] at facts
     exact ⟨init,acc,others,⟨zero,call,steps⟩,facts.1,facts.2.1,space⟩
@@ -157,7 +157,7 @@ theorem gatherRun {c w : Usize} {rest : Matrix} {R}
       have sa := rowSpace le la ha (rowsRoomy_cons.mp rr).1
       rw [spec_ok]
       exact ⟨⟨lo,os,sa,rfl⟩,sa,os,lo.trans (stop.trans size.symm)⟩
-  exact ⟨by simp,rfl,⟨nameRoom (by simp [alloc.vec.Vec.new]) (by decide),
-    by simp [alloc.vec.Vec.new]⟩,_,hz,zeros_length _,by simpa using room⟩
+  exact ⟨by simp,rfl,⟨nameRoom (by simp [alloc.vec.Vec.with_capacity]) (by decide),
+    by simp [alloc.vec.Vec.with_capacity]⟩,_,hz,zeros_length _,by simpa using room⟩
 
 end Lemma.Machine.HnfBytes

@@ -60,17 +60,19 @@ theorem gvc_supplied_product (n : math.rationals.Rational) (sizes : Slice math.r
     rw [hpr]
 
 theorem suppliedOut_eq (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (n : ℚ) (es : List Int)
-    (d : Dimension) (xs : List Value) :
-    suppliedOut c Φ names n es d xs = (qsOf xs names.length).bind fun qs =>
+    (d : Dimension) (xs : List Value) (hnames : names.length = es.length) :
+    suppliedOut c Φ names n es d xs = match qsOf xs names.length with
+    | none => if xs.mapM numOf = none then symbolicAmount c Φ (some n) es d xs else none
+    | some qs =>
       match suppliedProduct n (qs.zip es) with
       | .ok p => some (.val (.amt p (if es = [] then .ratio else .dimension d)))
       | .error e => some (c.raise Φ (e.2.requirement e.1 xs)) := by
   unfold suppliedOut qsOf
   cases hm : xs.mapM numOf with
-  | none => rfl
+  | none => simp [hnames]
   | some qs =>
     simp only [Option.bind_some]
-    split_ifs <;> rfl
+    split_ifs <;> first | contradiction | rfl
 
 theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {frame : Usize} {Φ : Frame} {n : math.rationals.Rational} {nq : ℚ} {exps : Slice I64}
@@ -81,7 +83,7 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
     (hdim : DimListRep dim.val d)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
     (hroom : heap.cells.val.length + 8 < Usize.max) (names : List (Nat × Nat))
-    (hnames : names.length = es.length) :
+    (hnames : names.length = es.length) (inputs : ScaleInputs xs es.length) :
     eval.units.supplied_out ctx heap frame n exps dim vs ⦃ r =>
       HeapExtends heap r.2 ∧ r.2.cells.val.length ≤ heap.cells.val.length + 8 ∧
         CellsSmall r.2 ∧ WfHeap ctx.program.exprs.nodes.val r.2 ∧
@@ -90,7 +92,7 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
   obtain ⟨hP, hW, hwf, hδ, hsm, hT⟩ := hp
   have hel : exps.val.length = es.length := by simpa using congrArg List.length hexps
   unfold eval.units.supplied_out
-  rw [suppliedOut_eq]
+  rw [suppliedOut_eq _ _ _ _ _ _ _ hnames]
   have hl := Slice.len_val exps
   step with sizes_of_spec hvs (Slice.len exps) as ⟨o, ho⟩
   have hcount : (Slice.len exps).val = names.length := by
@@ -103,15 +105,18 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
     rw [hq'] at ho
     cases o with
     | none =>
-      simp only [spec_ok]
-      exact ⟨HeapSpec.heapExtends_refl _, by omega, hsm, hwf, trivial⟩
+      obtain ⟨⟨out,w⟩,call,g,hr,_⟩ := s1_spec_exists
+        (exact_amount_fallback hP hT hW hwf hsm (by omega) hfr hvs hdim
+          (exps := exps) (hel.symm ▸ inputs) (n := some n) (by simpa using hn))
+      simp only [call,spec_ok]
+      simp only [Option.map_some,hq,hexps] at hr
+      exact ⟨g.1, le_trans g.2.2.1 (by omega),g.2.2.2 hsm,g.2.1,hr⟩
     | some _ => exact ho.elim
   | some qs =>
     rw [hq'] at ho
     cases o with
     | none => exact ho.elim
     | some sizes =>
-      simp only [Option.bind_some]
       obtain ⟨hqf, hql⟩ := qsOf_eq_some.mp hq'
       have hsz : List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
           Rational.Valid r ∧ Rational.toQ r = q ∧ q ≠ 0) (alloc.vec.Vec.deref sizes).val qs := by
@@ -178,9 +183,9 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
         exact ⟨h1, by omega, h4, h2, h5⟩
 
 theorem gvSuppliedOut_proof : GvSuppliedOut := by
-  intro ctx heap c frame Φ n nq exps dim vs xs es d hp hfr hn hq hexps hdim hvs hroom names hnames
+  intro ctx heap c frame Φ n nq exps dim vs xs es d hp hfr hn hq hexps hdim hvs hroom names hnames inputs
   obtain ⟨⟨r, heap'⟩, hr, hg⟩ := s1_spec_exists
-    (gvc_supplied_out_spec hp hfr hn hq hexps hdim hvs hroom names hnames)
+    (gvc_supplied_out_spec hp hfr hn hq hexps hdim hvs hroom names hnames inputs)
   exact ⟨r, heap', hr, hg⟩
 
 end Lemma.Link

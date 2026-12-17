@@ -23,6 +23,7 @@ mutual
 def oV : Value → Prop
   | .bool _ => True
   | .num _ => True
+  | .radical _ _ => True
   | .amt _ _ => True
   | .text _ => True
   | .range a b => oV a ∧ oV b
@@ -234,6 +235,7 @@ mutual
 theorem oV_rV (hKK : ∀ k, K k → K' (fk k)) : ∀ {v : Value}, oV K v → oV K' (rV fk v)
   | .bool _, _ => trivial
   | .num _, _ => trivial
+  | .radical _ _, _ => trivial
   | .amt _ _, _ => trivial
   | .text _, _ => trivial
   | .range a b, h => ⟨oV_rV hKK h.1, oV_rV hKK h.2⟩

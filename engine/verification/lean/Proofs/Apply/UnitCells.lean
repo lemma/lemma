@@ -44,7 +44,7 @@ theorem size_place_spec' {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
         step with hex' as ⟨e, he⟩
         simp only [sizePlaceOf, OptPlaceRep, Instance.sizeFrame]
         exact ⟨hg, hrep, he⟩
-    | bool _ | num _ | amt _ _ | text _ | range _ _ | list _ | keyed _ =>
+    | bool _ | num _ | radical _ _ | amt _ _ | text _ | range _ _ | list _ | keyed _ =>
       obtain ⟨cc, hc, hnot⟩ := value_not_inst (by intro I h; cases h) hv
       rw [given_instance_of_value_other heap v cc hc hnot]
       simp only [bind_ok, spec_ok]

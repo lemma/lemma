@@ -74,8 +74,8 @@ theorem size_row_parts (E : Demand.Env w A L) (good : GoodP w A ⟨Φ,.sizeOf m 
   have val := TS.outAll_of_not_rigid E.hyp may nr
   have ft : FrameTyW w.ctx.prog A Φ ⟨Φ.instance.definition,[]⟩ [] := by
     exact frame.symm ▸ TS.frameW_size inst
-  obtain ⟨q,num⟩ := TS.numOf_of_sizeTyW (val _ _ _ _ ⟨Occ.size defn tab row,ft⟩ _ typed.1)
-  exact nr (QuerySimStepStrict.numOf_rigid (by rw [num]; rfl))
+  obtain ⟨q,num⟩ := TS.magnitude_of_sizeTyW (val _ _ _ _ ⟨Occ.size defn tab row,ft⟩ _ typed.1)
+  exact nr (QuerySimStepStrict.magnitude_rigid num)
 
 theorem size_search_bounds (E : Demand.Env w A L) (good : GoodP w A ⟨Φ,.sizeOf m u⟩) :
     asDem w ⟨Φ,.sizeOf m u⟩ ≤ 1 ∧ asT w ⟨Φ,.sizeOf m u⟩ .values ≤ 2 := by

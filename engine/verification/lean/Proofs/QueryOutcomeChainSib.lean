@@ -54,6 +54,7 @@ theorem liftV {C : FrameHold.Check} {v : Value} (h : FrameHold.HoldV C v) : Hold
   | .bool b => .bool b
   | .num q => .num q
   | .amt q m => .amt q m
+  | .radical x d => .radical x d
   | .text s => .text s
   | .range ha hb => .range (liftV ha) (liftV hb)
   | .list hs => .list fun t ht => liftT (hs t ht)
@@ -86,6 +87,7 @@ theorem forgetV {C : FrameOwn.Check} {v : Value} (h : HoldV C v) : FrameHold.Hol
   | .bool b => .bool b
   | .num q => .num q
   | .amt q m => .amt q m
+  | .radical x d => .radical x d
   | .text s => .text s
   | .range ha hb => .range (forgetV ha) (forgetV hb)
   | .list hs => .list fun t ht => forgetT (hs t ht)
@@ -119,6 +121,7 @@ theorem andV {C₁ C₂ : FrameOwn.Check} {v : Value} (h₁ : HoldV C₁ v) (h�
   | .bool b => .bool b
   | .num q => .num q
   | .amt q m => .amt q m
+  | .radical x d => .radical x d
   | .text s => .text s
   | .range ha hb => by
     obtain ⟨ha', hb'⟩ := h₂.range_inv
@@ -237,6 +240,7 @@ theorem subV (K : Frame) (v : Value) (h : ∀ C, HoldF C K → HoldV C v) :
   | .bool b => .bool b
   | .num q => .num q
   | .amt q m => .amt q m
+  | .radical x d => .radical x d
   | .text s => .text s
   | .range a b => .range (subV K a fun C hC => (h C hC).range_inv.1)
       (subV K b fun C hC => (h C hC).range_inv.2)

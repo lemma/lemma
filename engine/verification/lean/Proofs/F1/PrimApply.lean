@@ -1,4 +1,5 @@
 module
+public import Proofs.Math.NumericView
 public import Proofs.Primitives.Apply
 public import Proofs.Steps.PureHas
 public import Proofs.F1.Operands
@@ -38,6 +39,17 @@ theorem dimensionRoom_of_values {nodes : List ir.program.Node} {heap : eval.heap
     have hz := (dimOf_eq_zero_iff valid.2.1).mp h
     rw [hz, List.length_nil]
     omega
+  have measured {dv : eval.heap.Span} {d : Dimension}
+      (hm : CellMeasRep heap (.Dimension dv) (.dimension d))
+      (eqDim : o.view.2 = d) : 2 * o.dimension.val.length < Usize.max := by
+    obtain ⟨hsp, hd⟩ : SpanIn heap.dims.val dv ∧ DimListRep (spanOf heap.dims.val dv) d := hm
+    obtain ⟨hsh, _, rfl⟩ := Tt_dimRep_iff.mp hd
+    have eq : o.dimension.val = spanOf heap.dims.val dv :=
+      dimOf_inj valid.2.1 hsh eqDim
+    rw [eq, HeapSpec.spanOf_length hsp]
+    obtain ⟨chunk, hc, hl⟩ := hsp
+    have := fit chunk (List.mem_of_getElem? hc)
+    omega
   cases rep with
   | @amt _ x r m q n h hr0 hv hq hm =>
     cases m with
@@ -51,15 +63,9 @@ theorem dimensionRoom_of_values {nodes : List ir.program.Node} {heap : eval.heap
       cases n with
       | ratio => simp [CellMeasRep] at hm
       | dimension d =>
-        obtain ⟨hsp, hd⟩ : SpanIn heap.dims.val dv ∧ DimListRep (spanOf heap.dims.val dv) d := hm
-        obtain ⟨hsh, _, rfl⟩ := Tt_dimRep_iff.mp hd
-        simp only [Ir.view, Option.some.injEq] at view
-        have eq : o.dimension.val = spanOf heap.dims.val dv :=
-          dimOf_inj valid.2.1 hsh (congrArg Prod.snd view.symm)
-        rw [eq, HeapSpec.spanOf_length hsp]
-        obtain ⟨chunk, hc, hl⟩ := hsp
-        have := fit chunk (List.mem_of_getElem? hc)
-        omega
+        exact measured hm (congrArg Prod.snd (Option.some.inj view).symm)
+  | radical _ hm _ _ _ _ | pair _ hm _ _ _ _ _ _ _ _ =>
+    exact measured hm (congrArg Prod.snd (Option.some.inj view).symm)
   | bool | num | text =>
     simp only [Ir.view, Option.some.injEq] at view
     exact empty (by rw [← view])
@@ -78,19 +84,18 @@ theorem dimensionLength_of_plan {P : Program} (small : P.measures.length ≤ lar
       rw [dimOf_mem valid.2.1 hi]
       exact valid.2.1.2 i hi
     rcases ty with rfl | ⟨m, rfl, wf⟩
-    · cases x <;> simp [Value.OfElem] at hx
-      simp only [Ir.view, Option.some.injEq] at view
-      simp [← view] at nonzero
-    · cases x <;> simp [Value.OfElem] at hx
-      obtain ⟨rfl, -⟩ := hx
-      rename_i q m
-      cases m with
+    · rcases ofElem_number.mp hx with ⟨q,rfl,-⟩ | ⟨x,rfl,-⟩ <;>
+        simp only [Ir.view, Option.some.injEq] at view <;> simp [← view] at nonzero
+    · cases m with
       | ratio =>
+        obtain ⟨q,rfl,-⟩ := ofElem_ratio.mp hx
         simp only [Ir.view, Option.some.injEq] at view
         simp [← view] at nonzero
       | dimension d =>
-        simp only [Ir.view, Option.some.injEq] at view
-        rw [← view] at nonzero
+        have hd : o.view.2 = d := by
+          rcases view_of_dim hx (d := d) rfl with ⟨q,hv,-⟩ | ⟨x,hv,-⟩ <;>
+            exact congrArg Prod.snd (Option.some.inj (view.symm.trans hv))
+        rw [hd] at nonzero
         exact List.getElem?_eq_some_iff.mp (wf.2 _ (Finsupp.mem_support_iff.mpr nonzero)).1 |>.choose
   have count := HeapSpec.pairwise_lt_length_le (n := P.measures.length)
     (l := o.dimension.val.map (·.1.val)) (List.pairwise_map.mpr valid.2.1.1) (by

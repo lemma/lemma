@@ -46,7 +46,7 @@ theorem parseRows_mem (P : Program) :
               fun x hx => List.mem_cons_of_mem _ (List.mem_of_mem_drop (h2 x hx))⟩
       | bool _ => simp [Program.parseRows] at h
       | num _ => simp [Program.parseRows] at h
-      | amt _ _ => simp [Program.parseRows] at h
+      | amt _ _ | radical _ _ => simp [Program.parseRows] at h
       | text _ => simp [Program.parseRows] at h
       | range _ _ => simp [Program.parseRows] at h
       | list _ => simp [Program.parseRows] at h

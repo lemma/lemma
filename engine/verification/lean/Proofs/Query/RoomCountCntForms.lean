@@ -1,4 +1,5 @@
 module
+public import Proofs.SizeOut
 public import Proofs.Query.RoomCountCntVisits
 
 /-! **The count of a form from the counts of
@@ -323,23 +324,13 @@ theorem cntOK_violate {Φ : Frame} {g : Nat} {es : List Expr} {ty : Ty} {k : Cnt
   | picked hx => simp [Expr.picksFrom?] at hx
 
 theorem sizeOut_num {c : Ctx} {Φ : Frame} {m u : Nat} {oe : Outcome} {v : Value}
-    (h : sizeOut c Φ m u oe = some (.val v)) : numOf v ≠ none := by
-  cases oe with
-  | violation => simp [sizeOut] at h
-  | val x =>
-    cases hq : numOf x with
-    | none => simp [sizeOut, hq] at h
-    | some q =>
-      simp only [sizeOut, hq] at h
-      split_ifs at h
-      · exact absurd (Option.some.inj h) (raise_not_val _ _ _ v)
-      · cases h
-        rw [hq]
-        simp
+    (h : sizeOut c Φ m u oe = some (.val v)) : v.magnitude ≠ none := by
+  obtain ⟨q,hq,-⟩ := sizeOut_val h
+  simp [hq]
 
 /-- **The size of a unit**: a number, so no instance and no element. -/
 theorem cntB_sizeOf {Φ : Frame} {m u : Nat} (k : Cnt) : CntB w ⟨Φ, .sizeOf m u⟩ k := by
-  have hv : ∀ v, MayOut w ⟨Φ, .sizeOf m u⟩ (.val v) → v.Rigid ∨ numOf v ≠ none := by
+  have hv : ∀ v, MayOut w ⟨Φ, .sizeOf m u⟩ (.val v) → v.Rigid ∨ v.magnitude ≠ none := by
     intro v h
     generalize ho : (Outcome.val v) = o at h
     cases h with
@@ -366,7 +357,7 @@ theorem cntB_sizeOf {Φ : Frame} {m u : Nat} (k : Cnt) : CntB w ⟨Φ, .sizeOf m
       rcases hv _ hm with h1 | h1
       · exact absurd hv' (by rw [h1.asList_none]; simp)
       · rename_i v ts
-        cases v <;> simp_all [numOf, Value.asList?]
+        cases v <;> simp_all [Value.magnitude, Value.countMagnitude, Value.asList?]
     | pass _ hf => simp [Place.Flows] at hf
     | picked hx => simp [Expr.picksFrom?] at hx
 

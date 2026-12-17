@@ -57,7 +57,7 @@ theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L
     simp only at hgrew hs hdone
     subst hs
     have hexec : eval.steps.step ctx heap memo place 0#usize = ok (.Done rs o, heap1) := by
-      unfold eval.steps.step
+      unfold eval.steps.step eval.steps.step_with_reads
       rw [f1_node_index ctx place _ hn]
       simp only [bind_ok]
       exact hrun

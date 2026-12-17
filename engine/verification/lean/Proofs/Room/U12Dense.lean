@@ -206,6 +206,6 @@ theorem dense_spec (dim : Slice (Usize × plan.measures.Wide)) (columns : Slice 
         omega
       rw [this, List.take_length] at hv
       exact hv
-  · exact ⟨by simp, by simp [QueryHnf.RowRep]⟩
+  · exact ⟨by simp, by simp [QueryHnf.RowRep, alloc.vec.Vec.with_capacity]⟩
 
 end Lemma.Link.RoomUnit

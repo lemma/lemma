@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.Has
+public import Proofs.Machine.Stacks
 
 /-! The stack of numbers (`engine/src/core/eval/stacks.rs`), as the stack of
 places in `Stacks.lean`. -/

@@ -99,7 +99,7 @@ theorem need_cursor (hG : GivenCursorAt) {ctx : eval.context.Ctx}
   obtain ⟨N, hN, hkids⟩ := exprRep_node hrep0.2
   have hidx : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Node)
       ctx.program.exprs.nodes place.expr = ok N := vec_index_ok _ _ _ hN
-  unfold eval.steps.step at hst ⊢
+  unfold eval.steps.step eval.steps.step_with_reads at hst ⊢
   rw [hidx] at hst ⊢
   simp only [bind_ok] at hst ⊢
   cases N <;> try (with_reducible rfl)

@@ -34,7 +34,7 @@ variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
 
 /-- The value of a place of `PlacedIn`: typed, or the number of a size. -/
 def ValQ (c : Ctx) (A : Annotations) (v : Value) : Prop :=
-  (∃ (Φ : Frame) (T : Ty) (n : Nat), ValTy c.prog A Φ v T n) ∨ ∃ q, numOf v = some q
+  (∃ (Φ : Frame) (T : Ty) (n : Nat), ValTy c.prog A Φ v T n) ∨ ∃ q, v.magnitude = some q
 
 /-- The annotation of an expression has a part for each of its parts. -/
 theorem ann_parts (I : Infra) (hS : Setup c A L) {d : Nat} {Γ : Scope} {ns : List Nat} {e : Expr}
@@ -65,7 +65,7 @@ theorem sizeOf_bodyOp {Φ : Frame} {e l b : Expr} {m u : Nat} {j : Instance}
 
 theorem sizeOf_valQ (hA : IsAnswer c es) {π : Place} {v : Value} {m u : Nat} {j : Instance}
     (hpl : π = ⟨j.sizeFrame, .sizeOf m u⟩) (hv : Memo.ofEntries es π = some (.val v)) :
-    ∃ q, numOf v = some q := by
+    ∃ q, v.magnitude = some q := by
   subst hpl
   exact sizeOf_value hA hv
 
@@ -129,7 +129,7 @@ theorem ind (I : Infra) (F : Families) (R : FramedFamilies) (hS : Setup c A L) (
         match he ▸ hth _ ht with
         | .pending hf ho ht' _ _ => exact Or.inl ⟨_, _, _, _, hf, ho, _, ht'⟩
     · obtain ⟨q, hq⟩ := sizeOf_valQ hA hpl hv
-      simp [numOf] at hq
+      simp [Value.magnitude, Value.countMagnitude] at hq
   · intro π v hP hv
     rcases hP with ⟨d, Γ, a, ns, hF, hocc, T0, ht0⟩ | ⟨m, u, j, hpl, -⟩
     · exact Or.inl ⟨_, T0, a.length, hsnd _ _ hv d Γ a ns T0 hF hocc ht0⟩
@@ -141,20 +141,20 @@ theorem ind (I : Infra) (F : Families) (R : FramedFamilies) (hS : Setup c A L) (
       | .list _ hth =>
         match hr ▸ hth _ ht with
         | .ready h' => exact Or.inl ⟨_, _, _, h'⟩
-    · simp [numOf] at hq
+    · simp [Value.magnitude, Value.countMagnitude] at hq
   · intro rows j ks hQ hr
     rcases hQ with ⟨Φ, T, n, hV⟩ | ⟨q, hq⟩
     · match hV with
       | .scalar h' => exact absurd h' (by simp [Value.OfElem])
       | .keyed _ _ _ hi hs _ => exact Or.inl ⟨Φ, _, n, ValTy.inst (hi _ hr) (hs _ hr)⟩
       | .keyedList _ hi hs => exact Or.inl ⟨Φ, _, n, ValTy.inst (hi _ hr) (hs _ hr)⟩
-    · simp [numOf] at hq
+    · simp [Value.magnitude, Value.countMagnitude] at hq
   · intro j D m hQ hD hm
     rcases hQ with ⟨Φ, T, n, hV⟩ | ⟨q, hq⟩
     · match hV with
       | .inst hi _ => exact FramedG.of_typed (framed_member_place I hS hi hD hm)
       | .row hi _ _ => exact FramedG.of_typed (framed_member_place I hS hi hD hm)
-    · simp [numOf] at hq
+    · simp [Value.magnitude, Value.countMagnitude] at hq
   · intro j D t r hQ hD ht hr
     rcases hQ with ⟨Φ, T, n, hV⟩ | ⟨q, hq⟩
     · have hi : InstTy c.prog A j := by
@@ -163,7 +163,7 @@ theorem ind (I : Infra) (F : Families) (R : FramedFamilies) (hS : Setup c A L) (
         | .row hi _ _ => exact hi
       exact Or.inr ⟨t.measure, r.name, j, rfl, hi, D, r.size, hD,
         Definition.size_of_mem (hS.planned.haccepted.htyped.2.2 _ D hD).1 ht hr⟩
-    · simp [numOf] at hq
+    · simp [Value.magnitude, Value.countMagnitude] at hq
 
 end PlacedFramed
 

@@ -31,7 +31,7 @@ theorem thunk_depth_mono {n : Nat} {t : Thunk} (h : Thunk.DepthLE n t) :
     (motive_2 := fun n v _ => ∀ m, n ≤ m → Value.DepthLE m v)
     (motive_3 := fun n i _ => ∀ m, n ≤ m → Instance.DepthLE m i)
     (motive_4 := fun n Φ _ => ∀ m, n ≤ m → Frame.DepthLE m Φ)
-    ?k_ready ?k_pending ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_imk
+    ?k_ready ?k_pending ?k_bool ?k_num ?k_amt ?k_radical ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_imk
     ?k_fmk h
   case k_ready => intro n v _ ih m hm; exact .ready (ih m hm)
   case k_pending =>
@@ -41,6 +41,7 @@ theorem thunk_depth_mono {n : Nat} {t : Thunk} (h : Thunk.DepthLE n t) :
   case k_bool => intro n b m _; exact .bool
   case k_num => intro n q m _; exact .num
   case k_amt => intro n q u m _; exact .amt
+  case k_radical => intros; exact .radical
   case k_text => intro n s m _; exact .text
   case k_range => intro n a b _ _ iha ihb m hm; exact .range (iha m hm) (ihb m hm)
   case k_list => intro n ts _ ih m hm; exact .list fun t ht => ih t ht m hm
@@ -363,12 +364,13 @@ theorem frame_depth_self {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       ∀ z ∈ b, Instance.DepthLE m z.1 ∧ ∀ x ∈ z.2, Value.DepthLE m x)
     (motive_7 := fun a b _ => ∀ m, (∀ j ∈ a, j ≤ m) → ∀ z ∈ b, Thunk.DepthLE m z)
     (motive_8 := fun a b _ => ∀ m, (∀ j ∈ a, j ≤ m) → ∀ z ∈ b, Value.DepthLE m z)
-    ?k_bool ?k_num ?k_amt ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
+    ?k_bool ?k_num ?k_amt ?k_radical ?k_pair ?k_text ?k_range ?k_list ?k_inst ?k_keyed ?k_ready ?k_pending ?k_mk
     ?k_root ?k_cons ?k_argsNil ?k_argsCons ?k_rowsNil ?k_rowsCons ?k_thNil ?k_thCons ?k_vNil
     ?k_vCons h
   case k_bool => intros; exact .bool
   case k_num => intros; exact .num
   case k_amt => intros; exact .amt
+  case k_radical | k_pair => intros; exact .radical
   case k_text => intros; exact .text
   case k_range =>
     intro i a b x y h hx hy ihx ihy
@@ -727,7 +729,7 @@ theorem parts_decode {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   refine ⟨?_, hw.2.1 i c hc j (readParts_sub heap c j hj)⟩
   rcases hdec with ⟨v, hv⟩ | ⟨t, ht⟩ | ⟨I, hI⟩ | ⟨Φ, hΦ⟩
   · cases hv with
-    | bool h | num h | amt h | text h =>
+    | bool h | num h | amt h | radical h | pair h | text h =>
       obtain rfl := Option.some.inj (hc.symm.trans h)
       simp [readParts] at hj
     | range h hx hy =>
@@ -808,6 +810,10 @@ theorem cellDepth_parts {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       obtain rfl := Option.some.inj (hc.symm.trans h)
       simp only [isPending, PartsLE, readParts]
       exact ⟨fun _ => by simp, fun _ => .amt⟩
+    | radical h | pair h =>
+      obtain rfl := Option.some.inj (hc.symm.trans h)
+      simp only [isPending, PartsLE, readParts]
+      exact ⟨fun _ => by simp, fun _ => .radical⟩
     | text h =>
       obtain rfl := Option.some.inj (hc.symm.trans h)
       simp only [isPending, PartsLE, readParts]

@@ -46,12 +46,7 @@ theorem element_grow {heap : eval.heap.Heap} {value k : Usize} {x : Value} {ts :
     (hx : ValueRep nodes heap value.val x) (hts : x.asList? = some ts) (hk : k.val < ts.length) :
     eval.cells.element heap value k ⦃ r => HeapGrow nodes 4 heap r.2 ⦄ := by
   cases hx
-  case bool h => simp [Value.asList?] at hts
-  case num hq hv h => simp [Value.asList?] at hts
-  case amt hv hq hm h => simp [Value.asList?] at hts
-  case text hp h => simp [Value.asList?] at hts
-  case range hx hy h => simp [Value.asList?] at hts
-  case inst hj h => simp [Value.asList?] at hts
+  case bool | num | amt | radical | pair | text | range | inst => simp [Value.asList?] at hts
   case list s ts' hs ht h =>
     simp only [Value.asList?, Option.some.injEq] at hts
     subst hts
@@ -129,12 +124,7 @@ theorem element_cells {heap : eval.heap.Heap} {value k : Usize} {x : Value} {ts 
       r.2.cells.val.length ≤ heap.cells.val.length + elemCost x ⦄ := by
   have hs := element_spec heap value k x ts hwf hlen hx hts hk
   cases hx
-  case bool h => simp [Value.asList?] at hts
-  case num hq hv h => simp [Value.asList?] at hts
-  case amt hv hq hm h => simp [Value.asList?] at hts
-  case text hp h => simp [Value.asList?] at hts
-  case range hx hy h => simp [Value.asList?] at hts
-  case inst hj h => simp [Value.asList?] at hts
+  case bool | num | amt | radical | pair | text | range | inst => simp [Value.asList?] at hts
   case list s ts' hs' ht h =>
     simp only [Value.asList?, Option.some.injEq] at hts
     subst hts

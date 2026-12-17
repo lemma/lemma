@@ -79,7 +79,7 @@ def GvSuppliedOut : Prop :=
     exps.val.map (·.val) = es → DimListRep dim.val d →
     ValuesRep ctx.program.exprs.nodes.val heap vs xs →
     heap.cells.val.length + 8 < Usize.max →
-    ∀ names : List (Nat × Nat), names.length = es.length →
+    ∀ names : List (Nat × Nat), names.length = es.length → F1.ScaleInputs xs es.length →
       GvGives ctx heap (eval.units.supplied_out ctx heap frame n exps dim vs)
         (Ir.suppliedOut c Φ names nq es d xs) 8
 

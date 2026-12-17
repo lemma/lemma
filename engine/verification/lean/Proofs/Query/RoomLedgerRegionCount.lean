@@ -70,7 +70,7 @@ theorem RecordPart.child (D : RegionData w A L r B dd)
   rcases h with frame | ⟨v,⟨π,p,fixed,out⟩,rfl⟩
   · exact .inl (frame.child D edge)
   cases v with
-  | bool | num | amt | text => cases edge
+  | bool | num | amt | radical | text => cases edge
   | inst i =>
     obtain rfl := List.mem_singleton.mp edge
     exact .inl (.inst (p.outInst D out))

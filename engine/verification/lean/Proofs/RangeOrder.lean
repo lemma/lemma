@@ -47,9 +47,9 @@ theorem rangeOrder (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) (h
       obtain ⟨q, hq, -⟩ := sizeOut_val ho
       refine ⟨fun lo hi' h => ?_, fun ts t lo hi' hl => ?_⟩
       · subst h
-        simp [numOf] at hq
+        simp [Value.magnitude, Value.countMagnitude] at hq
       · subst hl
-        simp [numOf] at hq
+        simp [Value.magnitude, Value.countMagnitude] at hq
   have hty : ValTy c.prog A e.place.frame v T0 a.length := by
     have := hsnd _ _ (Memo.ofEntries_of_mem hA.1 he) d Γ a ns T0 hF hocc ht0
     rw [hv] at this

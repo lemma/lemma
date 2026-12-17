@@ -26,6 +26,7 @@ theorem ofElem_rigid : ∀ (v : Value) (E : Elem), v.OfElem E → v.Rigid
   | .bool _, _, _ => .scalar (by simp [view])
   | .num _, _, _ => .scalar (by simp [view])
   | .amt _ m, _, _ => by cases m <;> exact .scalar (by simp [view])
+  | .radical _ _, _, _ => .scalar (by simp [view])
   | .text _, _, _ => .scalar (by simp [view])
   | .range a b, E, h => by
     cases E with

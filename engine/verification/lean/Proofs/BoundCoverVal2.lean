@@ -1,4 +1,5 @@
 module
+public import Proofs.Math.Symbolic
 public import Proofs.BoundCoverVal
 
 @[expose] public section
@@ -16,6 +17,14 @@ theorem apply_plain {δ : Precision} {op : Op} {vs : List Value} {v : Value}
   unfold Op.apply at h
   split at h <;>
   first
+  | (rcases symbolic_result h with ⟨b,eq⟩ | eq | ⟨a,d,t,tail,_,eq⟩ | ⟨x,y,d,e,_,eq⟩
+     · cases eq; trivial
+     · cases eq
+     · obtain ⟨_,_,rfl⟩ := radicalStep_value eq.symm
+       exact make_plain _ _
+     · rcases algebraic_result _ x y d e with h | h | ⟨a,_,h⟩ <;> rw [h] at eq <;> cases eq
+       exact make_plain _ _)
+  | (simp only [Option.some.injEq] at h; unfold squareRoot at h; split_ifs at h <;> cases h <;> trivial)
   | (simp only [Option.some.injEq, Except.ok.injEq] at h; subst h; exact make_plain _ _)
   | (simp only [Option.some.injEq] at h; first
       | exact exact_plain h | exact holds_plain h | exact divided_plain h
@@ -29,7 +38,6 @@ theorem apply_plain {δ : Precision} {op : Op} {vs : List Value} {v : Value}
       | exact powered_plain h
       | simp at h)
   | (simp only [Option.some.injEq, Except.ok.injEq] at h; subst h; trivial)
-  | simp at h
 
 end BoundProof
 

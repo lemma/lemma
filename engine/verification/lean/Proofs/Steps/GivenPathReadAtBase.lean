@@ -94,6 +94,8 @@ theorem gv_instance_of_value_cases {nodes : List ir.program.Node} {heap : eval.h
   | bool h => right; exact ⟨given_instance_of_value_other heap v _ h (by simp), by simp⟩
   | num h _ _ => right; exact ⟨given_instance_of_value_other heap v _ h (by simp), by simp⟩
   | amt h _ _ _ => right; exact ⟨given_instance_of_value_other heap v _ h (by simp), by simp⟩
+  | radical h => right; exact ⟨given_instance_of_value_other heap v _ h (by simp), by simp⟩
+  | pair h => right; exact ⟨given_instance_of_value_other heap v _ h (by simp), by simp⟩
   | text h _ => right; exact ⟨given_instance_of_value_other heap v _ h (by simp), by simp⟩
   | range h _ _ => right; exact ⟨given_instance_of_value_other heap v _ h (by simp), by simp⟩
   | list h _ => right; exact ⟨given_instance_of_value_other heap v _ h (by simp), by simp⟩

@@ -116,7 +116,6 @@ theorem vc_pos (hcov : ∀ π, cov π → ∀ b ∈ π.frame.bound, 1 ≤ b.1.2)
   | _, .bool _ => .bool
   | _, .num _ => .num
   | _, .amt _ _ => .amt
-  | _, .radical _ _ => .radical
   | _, .text _ => .text
   | _, .range h1 h2 => .range (vc_pos hcov h1) (vc_pos hcov h2)
   | _, .list h => .list fun t ht => tc_pos hcov (h t ht)

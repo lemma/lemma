@@ -204,7 +204,7 @@ theorem fold_room {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   have := this.slack
   omega
 
-theorem fold_dimensions {op : Op} {T : Elem} {xs : List Value} (side : FoldSide op T xs) :
+theorem fold_dimensions {T : Elem} :
     ∀ x : Value, x.OfElem T → F1.DimensionRoom x :=
   fun x _ => F1.dimensionRoom x
 
@@ -223,11 +223,11 @@ theorem ewTail_sum {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       ewTail ctx heap place (eval.steps_lists.Kind.Sum ty) ts vs reads1 ⦃ r =>
         ∃ o heap3, r = (eval.outcome.Stepped.Done reads1 o, heap3) ∧
           OutcomeRep ctx.program.exprs.nodes.val heap3 o o' ∧
-          Grew ctx.program.exprs.nodes.val heap heap3 (4 * xs.length + 5) ⦄) := by
+          Grew ctx.program.exprs.nodes.val heap heap3 (4 * xs.length + 1) ⦄) := by
   unfold ewTail
   obtain ⟨⟨out, heap3⟩, hr, hg, hrep⟩ := spec_imp_exists
     (lb_sum_out_spec (lb_purePre hP) (fold_room hP) place.frame Φ ty T
-      (alloc.vec.Vec.deref vs) xs hside (fold_dimensions hside) hΦ hT (lb_vals_rep hvs))
+      (alloc.vec.Vec.deref vs) xs hside fold_dimensions hΦ hT (lb_vals_rep hvs))
   dsimp only
   rw [hr]
   simp only [Std.bind_ok]
@@ -261,11 +261,11 @@ theorem ewTail_product {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       ewTail ctx heap place eval.steps_lists.Kind.Product ts vs reads1 ⦃ r =>
         ∃ o heap3, r = (eval.outcome.Stepped.Done reads1 o, heap3) ∧
           OutcomeRep ctx.program.exprs.nodes.val heap3 o o' ∧
-          Grew ctx.program.exprs.nodes.val heap heap3 (4 * xs.length + 7) ⦄) := by
+          Grew ctx.program.exprs.nodes.val heap heap3 (4 * xs.length + 3) ⦄) := by
   unfold ewTail
   obtain ⟨⟨out, heap3⟩, hr, hg, hrep⟩ := spec_imp_exists
     (lb_product_out_spec (lb_purePre hP) (fold_room hP) place.frame Φ
-      (alloc.vec.Vec.deref vs) xs T hside (fold_dimensions hside) hΦ (lb_vals_rep hvs))
+      (alloc.vec.Vec.deref vs) xs T hside fold_dimensions hΦ (lb_vals_rep hvs))
   dsimp only
   rw [hr]
   simp only [Std.bind_ok]

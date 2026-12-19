@@ -267,9 +267,7 @@ impl Explanation {
 
 impl Serialize for Explanation {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let preview = self.preview();
-        let mut s =
-            serializer.serialize_struct("Explanation", 17 + usize::from(preview.is_some()))?;
+        let mut s = serializer.serialize_struct("Explanation", 17)?;
         s.serialize_field("pipeline", &self.pipeline)?;
         s.serialize_field("body", &self.body)?;
         s.serialize_field("path", &self.path())?;
@@ -278,10 +276,6 @@ impl Serialize for Explanation {
         s.serialize_field("op", &self.op)?;
         s.serialize_field("expression", &self.expression)?;
         s.serialize_field("value", &self.value())?;
-        // Only a symbolic value has a preview. A fraction is its own exact rendering.
-        if let Some(preview) = &preview {
-            s.serialize_field("preview", preview)?;
-        }
         s.serialize_field("formatted", &self.format())?;
         s.serialize_field("violations", &self.violations)?;
         s.serialize_field("repository", &self.repository)?;

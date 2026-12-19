@@ -77,8 +77,8 @@ rule sqrt_product: sqrt_two * sqrt_two
         };
         assert_eq!(steps[target]["member"], "sqrt_two");
     }
-    assert_eq!(before, Some("2"));
-    assert_eq!(product, 2);
+    // The root is rounded to 28 decimals, so the exact product is not 2.
+    assert_ne!(product, 2);
 }
 
 fn assert_choice<'a>(
@@ -259,12 +259,18 @@ fn defining(graph: &[Explanation], mut id: usize) -> &Explanation {
     &graph[id]
 }
 
-fn radical_json(numerator: &str, denominator: &str, radicand: &str) -> serde_json::Value {
-    serde_json::json!({"type":"radical","value":[{
-        "coefficient":{"negative":false,"numerator":numerator,"denominator":denominator},
-        "radicands":[{"negative":false,"numerator":radicand,"denominator":"1"}]
-    }]})
+/// `sqrt 2` rounded to a multiple of `10^-28`, times a power of two: the denominator is
+/// `sqrt 2`'s divided by that power.
+fn root_two_json(denominator: &str) -> serde_json::Value {
+    serde_json::json!({"type":"number","value":{
+        "negative":false,
+        "numerator":"7071067811865475244008443621",
+        "denominator":denominator
+    }})
 }
+
+const ROOT_TWO: &str = "5000000000000000000000000000";
+const ROOT_EIGHT: &str = "2500000000000000000000000000";
 
 #[test]
 fn operand_order_and_rule_references_hold_across_spec_instances() {
@@ -300,10 +306,14 @@ fn operand_order_and_rule_references_hold_across_spec_instances() {
             assert_eq!(length.spec, "leg");
             assert_eq!(length.instance, instance, "{rule}");
             assert_eq!(length.path(), format!("{instance}.length"));
-            let radicand = if instance == "outbound" { "8" } else { "2" };
+            let (supplied, root) = if instance == "outbound" {
+                (8, ROOT_EIGHT)
+            } else {
+                (2, ROOT_TWO)
+            };
             assert_eq!(
                 serde_json::to_value(length.value()).unwrap(),
-                radical_json("1", "1", radicand),
+                root_two_json(root),
                 "{rule}"
             );
             // The reference carries the value of its own instance.
@@ -317,9 +327,7 @@ fn operand_order_and_rule_references_hold_across_spec_instances() {
             let area = defining(graph, argument);
             assert_eq!(area.op, "given");
             assert_eq!(area.path(), format!("{instance}.area"));
-            assert!(
-                area.value().unwrap() == rust_decimal::Decimal::from_str_exact(radicand).unwrap()
-            );
+            assert!(area.value().unwrap() == rust_decimal::Decimal::from(supplied));
         }
         // Each instance is defined once, however often it is read.
         for instance in order {
@@ -334,11 +342,11 @@ fn operand_order_and_rule_references_hold_across_spec_instances() {
             );
         }
     }
-    // `sqrt 8 - sqrt 2` is `sqrt 2`, stored on the first operand's root.
+    // The rounded `sqrt 8` is twice the rounded `sqrt 2`.
     let value = |rule: &str| serde_json::to_value(answer[rule].value()).unwrap();
-    assert_eq!(value("difference"), radical_json("1", "2", "8"));
-    let mut negated = radical_json("1", "1", "2");
-    negated["value"][0]["coefficient"]["negative"] = true.into();
+    assert_eq!(value("difference"), root_two_json(ROOT_TWO));
+    let mut negated = root_two_json(ROOT_TWO);
+    negated["value"]["negative"] = true.into();
     assert_eq!(value("reverse"), negated);
     assert_eq!(answer["quotient"], 2);
     assert!(matches!(
@@ -378,7 +386,7 @@ fn survey(areas: &[i64]) -> lemma_engine::Answer {
 
 #[test]
 fn equal_rows_keep_their_own_steps_and_operand_order() {
-    // Rows one and three have the same area and so the same exact side.
+    // Rows one and three have the same area and so the same side.
     let answer = survey(&[2, 8, 2]);
     for (rule, rows) in [("spread", [2, 1]), ("excess", [3, 1])] {
         let graph = answer[rule].explain();
@@ -412,7 +420,7 @@ fn equal_rows_keep_their_own_steps_and_operand_order() {
     assert_eq!(answer["excess"], 0);
     assert_eq!(
         serde_json::to_value(answer["spread"].value()).unwrap(),
-        radical_json("1", "2", "8")
+        root_two_json(ROOT_TWO)
     );
 
     let graph = answer["total"].explain();
@@ -428,7 +436,7 @@ fn equal_rows_keep_their_own_steps_and_operand_order() {
     }
     assert_eq!(
         serde_json::to_value(answer["total"].value()).unwrap(),
-        radical_json("4", "1", "2")
+        root_two_json("1250000000000000000000000000")
     );
 }
 
@@ -473,15 +481,14 @@ fn observed(answer: &lemma_engine::Answer, paths: &[&str]) -> Vec<serde_json::Va
         .collect()
 }
 
-/// Request every explanation, text and preview of an answer.
+/// Request every explanation and text of an answer.
 fn inspect(answer: &lemma_engine::Answer) {
     for (_, outcome) in answer.iter() {
-        std::hint::black_box((outcome.format(), outcome.decimal_preview()));
+        std::hint::black_box(outcome.format());
         let graph = outcome.explain();
         for step in graph {
             std::hint::black_box((
                 step.format(),
-                step.decimal_preview(),
                 step.value().is_some(),
                 step.violations().len(),
             ));
@@ -491,7 +498,7 @@ fn inspect(answer: &lemma_engine::Answer) {
 }
 
 #[test]
-fn explanations_and_previews_change_no_result_violation_or_dependency() {
+fn explanations_and_texts_change_no_result_violation_or_dependency() {
     let mut engine = Engine::new();
     engine.load(ROUTE).unwrap();
     let plan = engine.plan("route", "2026").unwrap();
@@ -519,7 +526,7 @@ fn explanations_and_previews_change_no_result_violation_or_dependency() {
 }
 
 #[test]
-fn explanations_and_previews_change_no_row_result() {
+fn explanations_and_texts_change_no_row_result() {
     let paths = ["plots", "plots.1.area", "plots.2.area", "plots.3.area"];
     for areas in [&[2, 8, 2][..], &[2, -8, -2], &[2], &[]] {
         let plain = observed(&survey(areas), &paths);

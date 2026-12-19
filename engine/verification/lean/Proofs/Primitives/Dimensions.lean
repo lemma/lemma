@@ -97,14 +97,6 @@ theorem same_dimension_spec {a b : Slice (Usize × I64)} (ha : DimShape a.val)
     · intro e; exact ⟨by scalar_tac, by simp⟩
     · intro ⟨e, _⟩; apply UScalar.eq_of_val_eq; scalar_tac
 
-theorem same_dimension_true {d e : alloc.vec.Vec (Usize × I64)}
-    (hd : DimShape d.val) (he : DimShape e.val) (eq : dimOf d.val = dimOf e.val) :
-    ir.syntax.same_dimension (alloc.vec.Vec.deref d) (alloc.vec.Vec.deref e) = ok true := by
-  obtain ⟨b,hb,h⟩ := spec_imp_exists (same_dimension_spec
-    (a := alloc.vec.Vec.deref d) (b := alloc.vec.Vec.deref e)
-    (by simpa using hd) (by simpa using he))
-  rw [hb, h.mpr (by simpa using eq)]
-
 theorem same_text_spec (a b : Slice U32) :
     primitives.same_text a b ⦃ r =>
       (r = true ↔ a.val.map (fun x => x.val) = b.val.map (fun x => x.val)) ⦄ := by

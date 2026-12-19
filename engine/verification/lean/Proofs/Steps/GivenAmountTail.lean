@@ -170,7 +170,7 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
       have := hst.len
       omega
     obtain ⟨hEnd1, hEnd2⟩ := ga_end H A hOk hext02 hE2 hcs2 hroomE hexps (reads := reads1)
-      hallrep hosLen hGetsM
+      hallrep (by simp only [List.length_append]; omega)
     have hpreM : ∀ r ∈ sizePlaces A.names osP, A.M r ≠ none := hGetsM.in_memo
     refine ⟨?_, ?_⟩
     · intro y hy

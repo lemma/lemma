@@ -58,7 +58,7 @@ theorem unit_finish {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (rs : alloc.vec.Vec eval.outcome.Place) (o : eval.outcome.Outcome) (heapF : eval.heap.Heap)
     (os' osS' : List Outcome)
     (hexecD : eval.steps.step ctx heap memo place 0#usize = ok (.Done rs o, heapF))
-    (hgF : Grew ctx.program.exprs.nodes.val heap heapF (fl.length + 7))
+    (hgF : Grew ctx.program.exprs.nodes.val heap heapF (fl.length + 3))
     (hrsRep : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heapF) rs.val
       ((fl.map fun f => (⟨Φ, f.1⟩ : Place)) ++ sizePlaces (fl.map fun f => (f.2.1, f.2.2.1)) os'))
     (hgets : Gets (Memo.ofEntries es) (fl.map fun f => (⟨Φ, f.1⟩ : Place)) os')
@@ -125,7 +125,8 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   have hR := henv.2.2.1
   have hS := henv.2.2.2.2.1
   have hA := henv.2.2.2.2.2.2.1
-  have hfllen : fl.length ≤ 2 ^ 28 := by
+  have hpr := partRoom_eq
+  have hfllen : fl.length ≤ partRoom := by
     simpa [Expr.parts] using hR.1.2.1.2.2.2.2.2.2.2.1 _ hhas
   have hfit := hE.unitFits fl rfl
   cases hex with
@@ -280,7 +281,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
               sizePlaces (fl.map fun f => (f.2.1, f.2.2.1)) os') := by
           rw [hr1v]
           exact List.rel_append (Lists.placesMono hgrew.1 hreadsRep) hsizesRep
-        have hgrew2 : Grew ctx.program.exprs.nodes.val heap heapS (fl.length + 7) :=
+        have hgrew2 : Grew ctx.program.exprs.nodes.val heap heapS (fl.length + 3) :=
           (hgrew.trans hgS).mono (by omega)
         have hhead : eval.steps.step ctx heap memo place 0#usize =
             (do
@@ -337,14 +338,9 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
               (fl.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2)) := by
             rw [s1_deref_val, hmexps]
             exact forall₂_map_imp _ _ (fun f x h => ⟨h.2.1, h.2.2.2⟩) hFR
-          have hmexpsl : (alloc.vec.Vec.deref mexps).val.length < nameLimit := by
-            unfold nameLimit
-            have := hfl'.length_eq
-            simp only [List.length_map] at this
-            omega
           obtain ⟨dimension, hdim, hdimRep⟩ := Helper.factorsDimNarrow_proof ctx heap c memo es
             (alloc.vec.Vec.deref mexps) (fl.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2)) henv.core
-            hmexpsl hfl' hfit
+            hfl' hfit
           have hvsl : (alloc.vec.Vec.deref vs).val.length = xs.length := by
             have := hvsrep.length_eq
             simpa [ids, s1_deref_val] using this
@@ -369,11 +365,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
           obtain ⟨⟨out, heap2⟩, huo, hg2, hrep2⟩ := s1_spec_exists
             (unit_out_spec (heap := heap1) hp henv.2.1.2.2.2.2 hW hgrew.2.1 (hgrew.2.2.2 hsm)
               (by have := hgrew.2.2.1; omega) hfr1
-              hexpsE (by rw [s1_deref_val]; exact hdimRep) hvs hnl
-              (by
-                rw [List.length_map]
-                exact ScaleInputs.of_reads (by omega) (by rw [s1_gets_length hgets]; simp)
-                  hgetsS hxs (hE.unitFactors fl rfl)))
+              hexpsE (by rw [s1_deref_val]; exact hdimRep) hvs hnl)
           simp only at hg2 hrep2
           have hstrict : strict (os' ++ osS') (fun vs => unitOut c Φ
               (fl.map fun f => (f.2.1, f.2.2.1)) (fl.map fun f => f.2.2.2)

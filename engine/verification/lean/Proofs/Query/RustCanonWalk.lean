@@ -76,7 +76,7 @@ theorem kids_transfer {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   rw [hc]
   simp only
   cases c
-  case PathPush | Radical | Pair => rfl
+  case PathPush => rfl
   all_goals exact cellParts_extend he (hw.inv.index.spans hc)
 
 /-! ## The room of one cell -/

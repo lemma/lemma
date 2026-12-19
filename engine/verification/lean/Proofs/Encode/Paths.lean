@@ -68,51 +68,56 @@ theorem natRep_usz {n : Nat} (h : n < nameLimit) : NatRep (usz n) n :=
 
 /-! ## Segments -/
 
-/-- A segment whose number names something. -/
-def SegNamed : Segment → Prop
+/-- A segment that a `usize` holds: its number names something, or is a position that is an index. -/
+def SegFits : Segment → Prop
   | .label l => l < nameLimit
   | .application n => n < nameLimit
-  | .position j => j < nameLimit
+  | .position j => j ≤ Usize.max
 
-theorem key_named_iff {k : Key} : k.Named ↔ ∀ s ∈ k, SegNamed s := by
-  unfold Key.Named
-  constructor <;> intro h s hs <;> have := h s hs <;> cases s <;> simpa [SegNamed] using this
+/-- A key whose segments a `usize` holds. -/
+def KeyFits (k : Key) : Prop := ∀ s ∈ k, SegFits s
+
+theorem keyFits_of {k : Key} (h : k.Named) (hp : ∀ j, Segment.position j ∈ k → j ≤ Usize.max) :
+    KeyFits k := by
+  intro s hs
+  have := h s hs
+  cases s with
+  | position j => exact hp j hs
+  | _ => exact this
 
 noncomputable def segOf : Segment → eval.heap.Seg
   | .label l => .Label (usz l)
   | .application n => .Application (usz n)
   | .position j => .Position (usz j)
 
-theorem name_lt_word {n : Nat} (h : n < nameLimit) : n < wordLimit := by
-  have h1 := name_le_max h
-  have h2 : 0 < wordLimit := Nat.two_pow_pos _
-  have h3 := usize_max_word
-  omega
-
-theorem segRep_segOf {g : Segment} (h : SegNamed g) : SegRep (segOf g) g := by
+theorem segRep_segOf {g : Segment} (h : SegFits g) : SegRep (segOf g) g := by
   cases g
   · exact natRep_usz h
   · exact natRep_usz h
-  · exact ⟨usz_val (name_le_max h), name_lt_word h⟩
+  · refine ⟨usz_val h, ?_⟩
+    have h2 : 0 < wordLimit := Nat.two_pow_pos _
+    have h3 := usize_max_word
+    simp only [SegFits] at h
+    omega
 
-theorem segOf_inj {g t : Segment} (ht : SegNamed t) (h : SegRep (segOf t) g) :
+theorem segOf_inj {g t : Segment} (ht : SegFits t) (h : SegRep (segOf t) g) :
     g = t := by
   cases t <;> cases g <;> simp only [segOf, SegRep] at h
   all_goals
     have h1 := h.1
-    simp only [SegNamed] at ht
-    rw [usz_val (name_le_max ht)] at h1
+    simp only [SegFits] at ht
+    rw [usz_val (by first | exact ht | exact name_le_max ht)] at h1
     subst h1
     rfl
 
 /-! ## The list of keys -/
 
-/-- The list of keys is good: no key twice, the empty key, each key Named with its parent before it,
+/-- The list of keys is good: no key twice, the empty key, each key held by `usize`s with its parent before it,
 and few enough to be the ids of a `Vec`. -/
 structure GoodPaths (T : List Key) : Prop where
   nodup : T.Nodup
   nil_mem : [] ∈ T
-  named : ∀ k ∈ T, k.Named
+  named : ∀ k ∈ T, KeyFits k
   parent : ∀ k ∈ T, k ≠ [] → k.dropLast ∈ T
   order : ∀ k ∈ T, k ≠ [] → posOf T k.dropLast < posOf T k
   small : T.length ≤ Usize.max
@@ -161,7 +166,7 @@ theorem pathRep_of_mem {T : List Key} (hg : GoodPaths T) {heap : eval.heap.Heap}
   | append_singleton k' s ih =>
     have hne : k' ++ [s] ≠ [] := by simp
     have hp : k' ∈ T := by simpa using hg.parent _ hk hne
-    have hn : SegNamed s := key_named_iff.mp (hg.named _ hk) s (by simp)
+    have hn : SegFits s := hg.named _ hk s (by simp)
     have hlt : posOf T k' < T.length := posOf_lt hp
     refine .push (p := usz (posOf T k')) (s := segOf s) ?_ ?_ (segRep_segOf hn)
     · rw [hc, pathCells_getElem?, posOf_spec hk, Option.map_some, cellOf_concat]
@@ -198,7 +203,7 @@ theorem mem_of_pathRep {T : List Key} (hg : GoodPaths T) {heap : eval.heap.Heap}
       have h2 : kk' = k' := by
         rw [h1] at ih
         exact Option.some.inj ih
-      have ht : SegNamed t := key_named_iff.mp (hg.named _ hkm) t (by simp)
+      have ht : SegFits t := hg.named _ hkm t (by simp)
       have hs' : SegRep (segOf t) g := by rw [hc2]; exact hs
       have h3 : g = t := segOf_inj ht hs'
       rw [← h2, h3]
@@ -264,9 +269,9 @@ theorem exists_sorted {α : Type} (key : α → Nat) (S : Set α) (l : List α) 
     subst ha hb
     simpa using this
 
-/-- A set of keys that is closed under taking the parent, has the empty key and is made of named
-keys, and that a list of at most `Usize.max` keys has, is a good list of keys. -/
-theorem exists_good_paths (S : Set Key) (h0 : [] ∈ S) (hnamed : ∀ k ∈ S, k.Named)
+/-- A set of keys that is closed under taking the parent, has the empty key and is made of keys
+that `usize`s hold, and that a list of at most `Usize.max` keys has, is a good list of keys. -/
+theorem exists_good_paths (S : Set Key) (h0 : [] ∈ S) (hnamed : ∀ k ∈ S, KeyFits k)
     (hpar : ∀ k ∈ S, k ≠ [] → k.dropLast ∈ S) (ps : List Key) (hps : ∀ k ∈ S, k ∈ ps)
     (hl : ps.length ≤ Usize.max) :
     ∃ T, GoodPaths T ∧ (∀ k, k ∈ T ↔ k ∈ S) ∧ T.length ≤ ps.length := by

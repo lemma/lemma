@@ -247,7 +247,7 @@ theorem gv_units_cost (fs : List (Key × Nat × Nat × Int)) :
 theorem gv_leafCells_cost (v : ReqVal) : leafCells v ≤ v.cost := by
   cases v with
   | amount n fs => have := gv_units_cost fs; simp only [leafCells, ReqVal.cost]; omega
-  | _ => simp [leafCells, ReqVal.cost] <;> omega
+  | _ => simp only [leafCells, ReqVal.cost]; omega
 
 theorem gv_elemCells_cost (v : ReqVal) : elemCells v ≤ v.cost := by
   cases v with
@@ -257,7 +257,7 @@ theorem gv_elemCells_cost (v : ReqVal) : elemCells v ≤ v.cost := by
     simp only [elemCells, ReqVal.cost]
     omega
   | amount n fs => exact gv_leafCells_cost (.amount n fs)
-  | _ => simp [elemCells, leafCells, ReqVal.cost] <;> omega
+  | _ => simp only [elemCells, leafCells, ReqVal.cost]; omega
 
 theorem gv_elemCells_costs (xs : List ReqVal) : (xs.map elemCells).sum ≤ ReqVal.costs xs := by
   induction xs with
@@ -478,7 +478,7 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
           (sizeNodes_of_program hP) ⟨D, md, hD, hmmd⟩ hsup hrvrep
           (gv_dimTy_of_wf ((hSet.planned.htyped.2.2 _ D hD).2.1 md
             (List.mem_of_find?_eq_some hmmd)).1) hstep
-            (hRepr.2.2.1.2.1 _ _ hreqrv).2.2
+            (hRepr.2.2.1.2 _ _ hreqrv).2
           (gv_knownRep_ext hext1 hkr) hns hnsum
           (ReadRoom.of_step hRoom hstep hlen1) hcs1
         exact gv_concl_supplied hext1 hlen1 harg0 hD hmmd hreqrv hrs

@@ -250,7 +250,7 @@ theorem andOr_rule_spec {w : Late.World} {A : Annotations} {ctx : eval.context.C
     cases hσ'
     refine ⟨Kept.refl hw hcs, fun e'' he => ?_, fun res hres => by cases hres⟩
     cases he
-    exact askErr_one hqr ⟨hσ, below_of_errRead F Q.good (andOr_errRead hx P.recs hk hpre)⟩
+    exact askErr_one hqr ⟨hσ, wanted_of_errRead F Q.good P.goods (andOr_errRead hx P.recs hk hpre)⟩
   | Ok u =>
     simp only [QueryWorld.branch_ok', bind_ok]
     obtain ⟨-, hG, C, rs', hgC, hC, hnd, hrd, -⟩ := hok u rfl

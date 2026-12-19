@@ -79,7 +79,7 @@ def GvSuppliedOut : Prop :=
     exps.val.map (·.val) = es → DimListRep dim.val d →
     ValuesRep ctx.program.exprs.nodes.val heap vs xs →
     heap.cells.val.length + 8 < Usize.max →
-    ∀ names : List (Nat × Nat), names.length = es.length → F1.ScaleInputs xs es.length →
+    ∀ names : List (Nat × Nat), names.length = es.length →
       GvGives ctx heap (eval.units.supplied_out ctx heap frame n exps dim vs)
         (Ir.suppliedOut c Φ names nq es d xs) 8
 
@@ -178,13 +178,13 @@ def WideDimRep (v : List (Usize × Int)) (d : Dimension) : Prop :=
     ∀ m, d m = ((v.find? fun p => p.1.val == m).map fun p => p.2).getD 0
 
 /-- `Ctx::factors_dimension`: the dimension of the units of the factors of an amount
-(`Program.factorsDim`), in `i128` (no overflow: fewer than 2^32 factors of exponent below 2^31 of
-dimensions of an `i64`). -/
+(`Program.factorsDim`), in `i128` (no overflow for any number of factors, of exponents below
+2^31 and dimensions of at most 1024). -/
 def GvFactorsDim : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (fs : Slice (Usize × I64))
     (fl : List (Key × Nat × Nat × Int)),
-    StepEnvCore ctx heap c memo es → fl.length < nameLimit →
+    StepEnvCore ctx heap c memo es →
     List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
       NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) fs.val fl →
     eval.context.Ctx.factors_dimension ctx fs ⦃ r =>
@@ -198,20 +198,6 @@ def GvPathSegments : Prop :=
 
 /-- `copy_ty` copies a type. See `copies.rs`. -/
 def GvCopyTy : Prop := ∀ t : ir.syntax.Ty, eval.copies.copy_ty t = .ok t
-
-/-- The factors of a request amount that costs at most `2^32` are fewer than `nameLimit`. -/
-theorem gs_amount_len {n : ℚ} {fs : List (Key × Nat × Nat × Int)}
-    (h : (ReqVal.amount n fs).cost + 64 ≤ 2 ^ 32) : fs.length < nameLimit := by
-  have key : ∀ l : List (Key × Nat × Nat × Int),
-      l.length ≤ (l.map fun f => 8 * (f.1.length + 3)).sum := by
-    intro l
-    induction l with
-    | nil => simp
-    | cons x xs ih => simp only [List.map_cons, List.sum_cons, List.length_cons]; omega
-  have := key fs
-  simp only [ReqVal.cost] at h
-  unfold nameLimit
-  omega
 
 theorem gs_mem_cost {y : ReqVal} : ∀ {xs : List ReqVal}, y ∈ xs → y.cost ≤ ReqVal.costs xs
   | [], h => by simp at h

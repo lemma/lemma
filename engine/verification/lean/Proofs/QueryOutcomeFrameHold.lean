@@ -1,6 +1,4 @@
 module
-public import Proofs.TypeSound.F_Unit
-public import Proofs.SizeOut
 public import Proofs.Stability
 public import Proofs.ListKeys
 public import Proofs.SiteInv
@@ -47,7 +45,6 @@ inductive HoldV (C : Check) : Value → Prop where
   | bool (b : Bool) : HoldV C (.bool b)
   | num (q : ℚ) : HoldV C (.num q)
   | amt (q : ℚ) (m : Meas) : HoldV C (.amt q m)
-  | radical (x : Radical) (d : Dimension) : HoldV C (.radical x d)
   | text (s : List Nat) : HoldV C (.text s)
   | range {lo hi : Value} : HoldV C lo → HoldV C hi → HoldV C (.range lo hi)
   | list {ts : List Thunk} : (∀ t ∈ ts, HoldT C t) → HoldV C (.list ts)
@@ -162,7 +159,6 @@ theorem HoldV.asList_inv {v : Value} {ts : List Thunk} (h : HoldV C v) (hv : v.a
   | bool => simp [Value.asList?] at hv
   | num => simp [Value.asList?] at hv
   | amt => simp [Value.asList?] at hv
-  | radical => simp [Value.asList?] at hv
   | text => simp [Value.asList?] at hv
   | range => simp [Value.asList?] at hv
   | inst => simp [Value.asList?] at hv
@@ -188,7 +184,6 @@ theorem HoldV.of_flat : ∀ v : Value, v.Flat → HoldV C v
   | .bool b, _ => .bool b
   | .num q, _ => .num q
   | .amt q m, _ => .amt q m
-  | .radical x d, _ => .radical x d
   | .text s, _ => .text s
   | .range lo hi, h => .range (HoldV.of_flat lo h.1) (HoldV.of_flat hi h.2)
   | .list _, h => absurd h (by simp [Value.Flat])
@@ -430,9 +425,15 @@ theorem sizePlaces_sit {names : List (Nat × Nat)} {os : List Outcome}
 
 theorem sizeOut_sit {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
     (h : sizeOut c Φ m u oe = some o) (hoe : HoldO C oe) : HoldO C o := by
-  rcases sizeOut_cases h with rfl | ⟨r,rfl⟩
-  · exact hoe
-  · exact HoldO.raise _ _ _
+  cases oe with
+  | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; exact hoe
+  | val v =>
+    simp only [sizeOut] at h
+    split at h
+    · split at h
+      · simp only [Option.some.injEq] at h; subst h; exact HoldO.raise _ _ _
+      · simp only [Option.some.injEq] at h; subst h; exact hoe
+    · simp at h
 
 /-! ## What the functions of the rules give -/
 
@@ -517,9 +518,9 @@ theorem appendOut_sit {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, HoldV 
 theorem topOut_sit {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
     (hs : ∀ v ∈ vs, HoldV C v) (h : topOut c Φ vs = some o) : HoldO C o := by
   match vs, h with
-  | [l, v], h =>
-    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨ts, hts, h⟩ := Option.map_eq_some_iff.mp h
+  | [l, .num q], h =>
+    simp only [topOut, Option.map_eq_some_iff] at h
+    obtain ⟨ts, hts, h⟩ := h
     split_ifs at h
     · cases h
       have := (hs l (by simp)).asList_inv hts
@@ -562,22 +563,30 @@ theorem productOut_sit {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
 theorem unitOut_sit {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : unitOut c Φ names exps dim vs = some o) : HoldO C o := by
-  rcases FUnit.unitOut_cases h with ⟨_,_,rfl⟩ | ⟨v,rfl,typed⟩
-  · trivial
-  cases v with
-  | amt => exact HoldV.amt _ _
-  | radical => exact HoldV.radical _ _
-  | _ => exact False.elim typed
+  unfold unitOut at h
+  obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
+  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
+  swap
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hro
+    exact absurd hro (by simp)
+  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hro
+  cases hp : unitProduct 1 (qs.zip exps) with
+  | error cause => rw [hp] at hro; cases hro; exact HoldO.raise _ _ _
+  | ok p => rw [hp] at hro; cases hro; exact HoldV.amt _ _
 
 theorem suppliedOut_sit {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ}
     {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : suppliedOut c Φ names n exps dim vs = some o) : HoldO C o := by
-  cases o with
-  | violation => trivial
-  | val v =>
-    rcases suppliedOut_shape h with ⟨_,_,rfl⟩ | ⟨_,_,rfl⟩
-    · exact HoldV.amt _ _
-    · exact HoldV.radical _ _
+  unfold suppliedOut at h
+  obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
+  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
+  swap
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hro
+    exact absurd hro (by simp)
+  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hro
+  cases hp : suppliedProduct n (qs.zip exps) with
+  | error cause => rw [hp] at hro; cases hro; exact HoldO.raise _ _ _
+  | ok p => rw [hp] at hro; cases hro; exact HoldV.amt _ _
 
 theorem ratioOut_sit {c : Ctx} {Φ : Frame} {n : ℚ} {u : RatioUnit} {o : Outcome}
     (ho : (primOut c Φ .mul [.num n, .num u.size]).map (fun r => match r with
@@ -1043,7 +1052,6 @@ theorem rigid_at {v : Value} (h : v.Rigid) : HoldV C v := by
     | bool b => exact .bool b
     | num q => exact .num q
     | amt q m => exact .amt q m
-    | radical x d => exact .radical x d
     | text s => exact .text s
     | _ => simp [view] at hv
   | range _ _ iha ihb => exact .range iha ihb

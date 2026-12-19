@@ -1,5 +1,4 @@
 module
-public import Proofs.SizeOut
 public import Proofs.QueryFiniteSkelBase
 
 /-! The rules (`Step`): every list that the rule of a place gives is a list of at most
@@ -287,8 +286,16 @@ theorem finA_step_cover {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {v :
     exact absurd hx (fin_skel_rigid (QuerySimStepStrict.unitOut_scalar hf))
   | @sizeOf Φ' m u D e oe o' _ _ _ h hso =>
     subst ho
-    obtain ⟨_,_,_,rfl⟩ := sizeOut_val hso
-    exact rd _ (by simp) _ h x hx
+    cases oe with
+    | violation S hS => simp [sizeOut] at hso
+    | val u =>
+      simp only [sizeOut] at hso
+      split at hso
+      · split at hso
+        · exact absurd (Option.some.inj hso) QuerySimGiven.raise_ne_val
+        · cases hso
+          exact rd _ (by simp) _ h x hx
+      · cases hso
   | prim _ hso =>
     subst ho
     obtain ⟨vs, -, hf⟩ := BoundProof.strict_val hso

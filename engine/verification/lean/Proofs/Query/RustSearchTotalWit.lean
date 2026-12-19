@@ -1,5 +1,4 @@
 module
-public import Proofs.Steps.SizeFactor
 public import Proofs.Query.RustSearchTotalExt
 public import Proofs.Steps.WitnessTyped
 public import Proofs.QueryAbsStepSup

@@ -5,8 +5,8 @@ pub use analysis::Analysis;
 mod api;
 pub use api::{
     Answer, Bound, Choice, Data, Document, Effective, Engine, Explanation, ExplanationGraph,
-    InputKind, InputValue, ListPipeline, ListStage, Needed, Outcome, Plan, Preview, Requirement,
-    Spec, SpecName, Value, Violation,
+    InputKind, InputValue, ListPipeline, ListStage, Needed, Outcome, Plan, Requirement, Spec,
+    SpecName, Value, Violation,
 };
 mod lower;
 mod resolve;

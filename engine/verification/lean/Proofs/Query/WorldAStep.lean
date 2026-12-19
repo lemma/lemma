@@ -107,7 +107,10 @@ theorem rep_open_spec (K : Open nodes c w R E W heap ps) (id : Nat) {p : eval.ou
   dsimp only at hW1 he hf hwt hpv hask hrec hr
   have M : Move nodes c w id W heap ps W1 heap ps1 n := by
     refine ⟨⟨heapExtends_refl _, K.wf, by rw [he], by rw [he], hpre, hlen, by rw [he], by
-      rw [he], by rw [he], by rw [he], hwt, hpv, by rw [he], hW1⟩, hf, fun i hi => ?_, fun i v _ hv => ?_⟩
+      rw [he], by rw [he], by rw [he], hwt, hpv, by rw [he], hW1⟩, hf, fun i hi => ?_, fun i v _ hv => ?_,
+      fun _ h => Or.inl (by rw [he] at h; exact h), fun i v hv => ⟨v, ?_, Nat.le_refl _⟩⟩
+    rotate_left 2
+    · rw [hask, List.getElem?_append_left (List.getElem?_eq_some_iff.mp hv).1]; exact hv
     · have hil : i < W.table.records.val.length := by
         rw [K.core.table.2.2.1, ← K.core.finishedLen]
         exact (List.getElem?_eq_some_iff.mp hi).1
@@ -146,7 +149,7 @@ theorem rep_open_spec (K : Open nodes c w R E W heap ps) (id : Nat) {p : eval.ou
       rw [(O.core.table.2.1.getElem?_inj hil).mp (hi.trans hj.symm)] at hb1
       exact hb1
     | true =>
-      simp only [↓reduceIte, bind_ok]
+      simp only [↓reduceIte]
       obtain ⟨r1, hr1e, hr1⟩ := spec_imp_exists (placeTable_record_spec O.core.table hil)
       have hrec := O.recs i.val ρ r1 hi hb1 hr1
       obtain ⟨r2, hr2e, h1, -, -⟩ := spec_imp_exists (record_copy_spec hrec.1 hrec.2.2.2)
@@ -211,7 +214,7 @@ theorem give_rep_spec (K : Open nodes c w R E W heap ps) (id : Nat) {p : eval.ou
     simp only [lift, bind_ok, spec_ok]
     have M := G.1
     exact ⟨ps1, n, ⟨⟨{ M.step with core := worldCore_counts M.step.core _ _ }, M.finished,
-        M.records, M.asked⟩, G.2⟩,
+        M.records, M.asked, M.laterIn, M.grown⟩, G.2⟩,
       ⟨worldCore_counts O.core _ _, O.wf, O.wanted, O.recs, O.table, O.prev, O.fresh⟩, h4, h5, h2, h3⟩
   | Err e =>
     cases e with
@@ -231,7 +234,7 @@ def Giving (nodes : List ir.program.Node) (c : Ctx) (w : Late.World) (R E : Plac
     (∀ ρ ∈ gs1, ρ ∈ gs ∨ ρ ∈ ρs.take i ∧ Late.ARec.Rep w ρ (R ρ)) ∧
     (∀ p ∈ missing, p ∈ places ∧ Lacks nodes W1 heap ps1 p) ∧
     (∀ p ∈ places.take i, p ∈ missing ∨ Finished nodes W1 heap ps1 p) ∧
-    (missing = [] → gs1 = gs ++ ρs.take i)
+    (missing = [] → gs1 = gs ++ ρs.take i) ∧ missing.Sublist (places.take i)
 
 /-- **`World::give_reps`**: the sets of those of `places` that are finished are given after those
 of `gs`, and the others are returned. -/
@@ -268,7 +271,7 @@ theorem give_reps_spec (K : Open nodes c w R E W heap ps) (id : Nat) {places : S
           asked := v12, wanted := v13, runs := i3, gives := i4, stack := ns1, paths := p3,
           named := np1, met := mm1, ways := w1, walk_index := pi1, walks := v14, globals := kt1, global_sets := v15 } :
         eval.query.world.World) = W1 at hinv ⊢
-    obtain ⟨hi, ps1, m, gs1, G, O, hR, hfo, hgl, hml, hgs, hms, hall, hnil⟩ := hinv
+    obtain ⟨hi, ps1, m, gs1, G, O, hR, hfo, hgl, hml, hgs, hms, hall, hnil, hsub⟩ := hinv
     by_cases hlt : i.val < places.val.length
     · have hcmp : i < Slice.len places := by simpa using hlt
       simp only [hcmp, ↓reduceIte]
@@ -319,7 +322,9 @@ theorem give_reps_spec (K : Open nodes c w R E W heap ps) (id : Nat) {places : S
           simp only [↓reduceIte, bind_ok, hi', spec_ok]
           refine ⟨⟨by omega, ps2, m + m2, gs1 ++ [ρs[i.val]], G.trans G2, O2, h1, h2.trans hfo,
             by simp; omega, by omega, fun ρ hρ => ?_, fun p hpm => ⟨(hms p hpm).1,
-              (hms p hpm).2.move O.core G2.1⟩, fun p hpm => ?_, fun hnl => ?_⟩, by omega⟩
+              (hms p hpm).2.move O.core G2.1⟩, fun p hpm => ?_, fun hnl => ?_,
+            by rw [hi'v, List.take_succ_eq_append_getElem hlt]; exact hsub.trans (List.sublist_append_left _ _)⟩,
+            by omega⟩
           · rw [hi'v, List.take_succ_eq_append_getElem hltρ]
             rcases List.mem_append.mp hρ with hρ | hρ
             · exact (hgs ρ hρ).imp_right fun h => ⟨List.mem_append_left _ h.1, h.2⟩
@@ -336,7 +341,8 @@ theorem give_reps_spec (K : Open nodes c w R E W heap ps) (id : Nat) {places : S
           simp only [Bool.false_eq_true, ↓reduceIte, hm', bind_ok, hi', spec_ok]
           refine ⟨⟨by omega, ps2, m + m2, gs1, G.trans G2, O2, hR, hfo, by omega,
             by rw [hm'v]; simp; omega, fun ρ hρ => ?_, fun p hpm => ?_, fun p hpm => ?_,
-            fun hnl => by rw [hm'v] at hnl; simp at hnl⟩, by omega⟩
+            fun hnl => by rw [hm'v] at hnl; simp at hnl,
+            by rw [hm'v, hi'v, List.take_succ_eq_append_getElem hlt]; exact hsub.append_right _⟩, by omega⟩
           · rw [hi'v, List.take_succ_eq_append_getElem hltρ]
             exact (hgs ρ hρ).imp_right fun h => ⟨List.mem_append_left _ h.1, h.2⟩
           · rw [hm'v] at hpm
@@ -353,10 +359,10 @@ theorem give_reps_spec (K : Open nodes c w R E W heap ps) (id : Nat) {places : S
       simp only [hcmp, ↓reduceIte, spec_ok]
       have hie : i.val = places.val.length := by omega
       rw [← hie]
-      exact ⟨hi, ps1, m, gs1, G, O, hR, hfo, hgl, hml, hgs, hms, hall, hnil⟩
+      exact ⟨hi, ps1, m, gs1, G, O, hR, hfo, hgl, hml, hgs, hms, hall, hnil, hsub⟩
   · have hmv : Move nodes c w id W heap ps W heap ps 0 := Move.refl K.core K.wf id
     exact ⟨Nat.zero_le _, ps, 0, gs, ⟨hmv, by simp⟩, K, h, rfl, by simp, by simp [alloc.vec.Vec.new],
-      fun ρ hρ => Or.inl hρ, by simp [alloc.vec.Vec.new], by simp, by simp⟩
+      fun ρ hρ => Or.inl hρ, by simp [alloc.vec.Vec.new], by simp, by simp, by simp [alloc.vec.Vec.new]⟩
 
 end
 

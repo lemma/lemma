@@ -90,18 +90,22 @@ theorem calm_finish (hC : Calm c n w C) {W : eval.query.world.World} {ps : List 
 
 /-! ## The weight of a world -/
 
-/-- The weight of the places `ps` in the table of `w`. -/
-noncomputable def total (w : Late.World) (ps : List Place) : Nat :=
-  (ps.map fun π => Late.wt Usize.max (w.out π) (w.elem π)).sum
+/-- The weight of the places `ps` in the table of `w`, with the bound `U` of the size of a record. -/
+noncomputable def total (U : Nat) (w : Late.World) (ps : List Place) : Nat :=
+  (ps.map fun π => Late.wt U (w.out π) (w.elem π)).sum
 
-theorem total_prefix {ps ps' : List Place} (h : ps <+: ps') : total w ps ≤ total w ps' := by
+theorem total_prefix {U : Nat} {ps ps' : List Place} (h : ps <+: ps') : total U w ps ≤ total U w ps' := by
   obtain ⟨qs, rfl⟩ := h
   simp [total]
 
+/-- What the table of `w` holds of the places `ps` is at most `U` outcomes and `T` elements each. -/
+def Below' (U T : Nat) (w : Late.World) (ps : List Place) : Prop :=
+  ∀ π ∈ ps, ∃ a, LateRep w π a ∧ a.rep.size ≤ U ∧ a.elems.length ≤ T
+
 /-- The record of the round before of a place of the table. -/
 theorem prev_late {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
-    (hW : WorldCore nodes c w W heap ps) (hc : w.cut) {π : Place} (hπ : π ∈ ps) :
-    ∃ a, LateRep w π a ∧ a.rep.size + a.elems.length ≤ Usize.max := by
+    (hW : WorldCore nodes c w W heap ps) (hc : w.cut) : Below' Usize.max Usize.max w ps := by
+  intro π hπ
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hπ
   have hil : i < W.prev.val.length := by
     rw [hW.prevLen]; exact (List.getElem?_eq_some_iff.mp hi).1
@@ -110,34 +114,40 @@ theorem prev_late {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Lis
   unfold QueryTable.recSize ARec.size at h2
   omega
 
-theorem total_le {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
-    (hW : WorldCore nodes c w W heap ps) (hc : w.cut) :
-    total w ps ≤ (Usize.max / 8 + 1) * (4 * Usize.max + 5) := by
-  have h : ∀ x ∈ ps.map (fun π => Late.wt Usize.max (w.out π) (w.elem π)), x ≤ 4 * Usize.max + 5 := by
+/-- What the table holds of more places, of which it held nothing before. -/
+theorem Below'.more {U T : Nat} {ps ps' : List Place} (h : Below' U T w ps) (hn : ∀ π, π ∉ ps → ∀ o, ¬ w.out π o)
+    (he : ∀ π t, w.elem π t → ∃ o, w.out π o) : Below' U T w ps' := by
+  intro π _
+  by_cases hπ : π ∈ ps
+  · exact h π hπ
+  · exact ⟨noRec, lateRep_empty (hn π hπ) (he π), Nat.zero_le _, Nat.zero_le _⟩
+
+theorem total_le {U T : Nat} {ps : List Place} (h : Below' U T w ps) :
+    total U w ps ≤ ps.length * (4 * U + 5 + T) := by
+  have h : ∀ x ∈ ps.map (fun π => Late.wt U (w.out π) (w.elem π)), x ≤ 4 * U + 5 + T := by
     intro x hx
     obtain ⟨π, hπ, rfl⟩ := List.mem_map.mp hx
-    obtain ⟨a, ⟨h1, h2, -⟩, h3⟩ := prev_late hW hc hπ
-    exact Late.wt_le h1 (fun t ht => ((h2 t).mp ht).2) h3
+    obtain ⟨a, ⟨h1, h2, -⟩, h3, h4⟩ := h π hπ
+    exact (Late.wt_le h1 (fun t ht => ((h2 t).mp ht).2) h3).trans (by omega)
   have := List.sum_le_length_nsmul _ _ h
-  rw [List.length_map, smul_eq_mul] at this
-  exact this.trans (Nat.mul_le_mul_right _ hW.placesRoom)
+  rwa [List.length_map, smul_eq_mul] at this
 
 /-- **The weight grows** from the world `w` of a round to the world `w'` of the next one, when the
 round found something new. -/
-theorem total_lt {w' : Late.World} {W W' : eval.query.world.World} {heap heap' : eval.heap.Heap}
-    {ps : List Place} (hW : WorldCore nodes c w W heap ps) (hW' : WorldCore nodes c w' W' heap' ps)
-    (hc : w.cut) (hc' : w'.cut) (ho : ∀ π o, w.out π o → w'.out π o)
+theorem total_lt {U T : Nat} {w' : Late.World} {ps : List Place} (hb : Below' U T w ps)
+    (hb' : ∀ π ∈ ps, ∃ a, LateRep w' π a) (ho : ∀ π o, w.out π o → w'.out π o)
     (he : ∀ π t, w.elem π t → w'.elem π t) {ρ : Place} (hρ : ρ ∈ ps)
     (h1 : ∀ o, w'.out ρ o ↔ Late.MayOut w ρ o) (h2 : ∀ t, w'.elem ρ t ↔ Late.ElemFrom w ρ t)
-    (hg : GrewAt w ρ) : total w ps < total w' ps := by
+    (hg : GrewAt w ρ) : total U w ps < total U w' ps := by
   refine List.sum_lt_sum _ _ (fun π hπ => ?_) ⟨ρ, hρ, ?_⟩
-  · obtain ⟨a, ⟨a1, -, -⟩, a3⟩ := prev_late hW hc hπ
-    obtain ⟨b, ⟨b1, b2, -⟩, -⟩ := prev_late hW' hc' hπ
-    exact (Late.wt_grows (ho π) (he π) a1 b1 (fun t ht => ((b2 t).mp ht).2) (by omega)).1
+  · obtain ⟨a, ⟨a1, -, -⟩, a3, -⟩ := hb π hπ
+    obtain ⟨b, b1, b2, -⟩ := hb' π hπ
+    exact (Late.wt_grows (ho π) (he π) a1 b1 (fun t ht => ((b2 t).mp ht).2) a3).1
   · have e1 : w'.out ρ = Late.MayOut w ρ := funext fun o => propext (h1 o)
     have e2 : w'.elem ρ = Late.ElemFrom w ρ := funext fun t => propext (h2 t)
+    obtain ⟨a, ⟨a1, -, -⟩, a3, -⟩ := hb ρ hρ
     rw [e1, e2]
-    exact hg
+    exact hg U a.rep a1 a3
 
 /-! ## The world of the next round -/
 
@@ -296,6 +306,7 @@ theorem open_round_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
 theorem next_core {O : Place → Outcome → Prop} {E : Place → Thunk → Prop}
     (hset : Setup c c.ann) (T : Late.Settled c n O E C) {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hW : WorldCore nodes c (Late.round c n O E) W heap ps)
+    (ha : ∀ v ∈ W.asked.val, v.val = [])
     (K : Making c (Late.round c n O E) C W ps) {made : Place → Prop}
     (hmade : ∀ ρ, made ρ ↔ ∃ i ∈ W.made.val.map (·.val), ps[i]? = some ρ)
     {fin : alloc.vec.Vec Bool} {prev : alloc.vec.Vec eval.query.table.Record}
@@ -324,7 +335,7 @@ theorem next_core {O : Place → Outcome → Prop} {E : Place → Thunk → Prop
       waitingLen := hW.waitingLen, prevLen := h2, askedLen := hW.askedLen, ways := hW.ways
       placesRoom := hW.placesRoom, waysRoom := hW.waysRoom, wayZero := hW.wayZero
       records := fun i π r hi hf hr => ?_, prev := fun i π r hi hr => ?_, prevNone := fun _ π hπ o => ?_
-      lateElem := fun _ π t => ?_, later := h5, asked := hW.asked, paths := hW.paths
+      lateElem := fun _ π t => ?_, later := h5, asked := fun i v hv p hp => ?_, paths := hW.paths
       named := fun h => absurd h hnk, walks := fun h => absurd h hnk, globals := fun h => absurd h hnk }
   · have hC := (h3 i π hi).mp hf
     obtain ⟨a, a1, a2, a3⟩ := hW.records i π r hi ((K.flags i π hi).mpr (Or.inl hC)) hr
@@ -364,6 +375,8 @@ theorem next_core {O : Place → Outcome → Prop} {E : Place → Thunk → Prop
   · rintro (⟨hm, h⟩ | ⟨hm, h⟩)
     · exact (Late.elem_some R.req R.fam.changes h).imp fun _ h => Or.inl ⟨hm, h⟩
     · exact (hW.lateElem hcut π t h).imp fun _ h => Or.inr ⟨hm, h⟩
+  · rw [ha v (List.mem_of_getElem? hv)] at hp
+    cases hp
 
 /-! ## `ensure` -/
 
@@ -373,6 +386,14 @@ def Next (w w' : Late.World) : Prop :=
   (¬ w.cut → w' = w) ∧ (w.cut → w'.cut) ∧ ∀ (A : Annotations) (π : Place), Late.GoodP w A π →
     Late.GoodP w' A π
 
+/-- The table of `w'` holds what that of `w` does, and what the round `w` finds of the places `made`. -/
+structure Grown (w w' : Late.World) (made : Place → Prop) : Prop where
+  ctx : w'.ctx = w.ctx
+  changes : ∀ π, w'.Changes π ↔ w.Changes π
+  mayOut : ∀ {π o}, Late.MayOut w π o → Late.MayOut w' π o
+  out : ∀ {π o}, w'.out π o → w.out π o ∨ (made π ∧ Late.MayOut w π o)
+  elem : ∀ {π t}, w'.elem π t → w.elem π t ∨ (made π ∧ Late.ElemFrom w π t)
+
 theorem Next.refl (w : Late.World) : Next w w := ⟨fun _ => rfl, fun h => h, fun _ _ h => h⟩
 
 theorem Next.trans {w w' w'' : Late.World} (a : Next w w') (b : Next w' w'') : Next w w'' := by
@@ -380,6 +401,29 @@ theorem Next.trans {w w' w'' : Late.World} (a : Next w w') (b : Next w' w'') : N
   have e := a.1 h
   subst e
   exact b.1 h
+
+/-- The world at the start of a round. -/
+theorem round_start {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
+    (hW : WorldRep nodes c w W heap ps)
+    (hfl : ∀ (i : Nat) (ρ : Place), ps[i]? = some ρ → (W.finished.val[i]? = some true ↔ C ρ))
+    (hold : ∀ ρ, C ρ → ρ ∈ ps) :
+    RoundRep nodes c w C { W with changed := false, made := alloc.vec.Vec.new Usize } heap ps [] ∧
+      Asked nodes { W with changed := false, made := alloc.vec.Vec.new Usize } heap ps [] [] := by
+  have hK0 : Making c w C { W with changed := false, made := alloc.vec.Vec.new Usize } ps := by
+    refine ⟨fun i ρ hi => ?_, hold, ?_, ?_, fun h => by cases h⟩
+    · simpa [alloc.vec.Vec.new] using hfl i ρ hi
+    · simp [alloc.vec.Vec.new]
+    · simp [alloc.vec.Vec.new]
+  exact ⟨
+    { core := { hW.toWorldCore with }
+      stack := hW.idle.2.1
+      wanted := hW.idle.2.2.1
+      making := hK0
+      todo := fun i hi => by cases hi
+      waits := fun i hi => by
+        have := hW.idle.1 _ (List.mem_of_getElem? hi)
+        cases this
+      chain := .nil }, fun i v hv => by simp [hW.idle.2.2.2 v (List.mem_of_getElem? hv)]⟩
 
 /-- **`World::ensure_round`**: the record of every place read late, and the world of the next round when
 the round found something new. -/
@@ -392,31 +436,16 @@ theorem ensure_round_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ 
       | .Ok more => ∃ w' ps', Stage c w' ∧ Next w w' ∧
           WorldRep nodes c w' r.2.1 r.2.2 ps' ∧ HStep nodes W heap ps r.2.1 r.2.2 ps' ∧
           (∀ i ∈ W.later.items.val.map (·.val), i ∈ r.2.1.later.items.val.map (·.val)) ∧
-          (more = false → Calm c n w' (Done r.2.1 ps') ∧
+          (more = false → w' = w ∧ Calm c n w' (Done r.2.1 ps') ∧
             ∀ i ∈ r.2.1.later.items.val.map (·.val), r.2.1.finished.val[i]? = some true) ∧
           (more = true → w.cut ∧ Calm c n w' C ∧ (∀ ρ, C ρ → ρ ∈ ps') ∧
             (∀ (i : Nat) (ρ : Place), ps'[i]? = some ρ → (r.2.1.finished.val[i]? = some true ↔ C ρ)) ∧
-            total w ps < total w' ps')
+            (∀ U T, Below' U T w ps → total U w ps < total U w' ps') ∧
+            Grown w w' fun ρ => ∃ i ∈ r.2.1.made.val.map (·.val), ps'[i]? = some ρ)
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.world.World.ensure_round
-  have hK0 : Making c w C { W with changed := false, made := alloc.vec.Vec.new Usize } ps := by
-    refine ⟨fun i ρ hi => ?_, hold, ?_, ?_, fun h => by cases h⟩
-    · simpa [alloc.vec.Vec.new] using hfl i ρ hi
-    · simp [alloc.vec.Vec.new]
-    · simp [alloc.vec.Vec.new]
-  have R0 : RoundRep nodes c w C { W with changed := false, made := alloc.vec.Vec.new Usize }
-      heap ps [] :=
-    { core := { hW.toWorldCore with }
-      stack := hW.idle.2.1
-      wanted := hW.idle.2.2.1
-      making := hK0
-      todo := fun i hi => by cases hi
-      waits := fun i hi => by
-        have := hW.idle.1 _ (List.mem_of_getElem? hi)
-        cases this
-      chain := .nil }
-  refine spec_bind (round_places_spec hS hrep hδ hC.again R0
-    (fun i v hv => by simp [hW.idle.2.2.2 v (List.mem_of_getElem? hv)]) hwf) ?_
+  obtain ⟨R0, hask0⟩ := round_start hW hfl hold
+  refine spec_bind (round_places_spec hS hrep hδ hC.again R0 hask0 hwf) ?_
   rintro ⟨r, W1, heap1⟩ hr
   simp only [uncurry]
   cases r with
@@ -446,7 +475,7 @@ theorem ensure_round_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ 
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
     exact ⟨w, ps1, hS, .refl w, { R1.core with idle := hidle }, hH,
-      fun i hi => hst.later.subset hi, fun _ => ⟨calm_finish hC R1.making hch hfin, hfin⟩,
+      fun i hi => hst.later.subset hi, fun _ => ⟨rfl, calm_finish hC R1.making hch hfin, hfin⟩,
       fun h => by cases h⟩
   | true =>
     simp only [↓reduceIte]
@@ -461,7 +490,7 @@ theorem ensure_round_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ 
       rw [hρ] at a1
       cases a1
       exact a2
-    have hcore := next_core hS.setup T R1.core R1.making (made := made) (fun _ => Iff.rfl) h1 h2 h3 h4 h5
+    have hcore := next_core hS.setup T R1.core hidle.2.2.2 R1.making (made := made) (fun _ => Iff.rfl) h1 h2 h3 h4 h5
     have hreq : c.req = fun _ => none := funext fun k => hS.req hcut k
     have T' := T.next hS.setup hd
     have hm0 : made ρ0 := ⟨i0, hi0, hρ0⟩
@@ -470,41 +499,32 @@ theorem ensure_round_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ 
       ⟨fun h => absurd hcut h, fun _ => trivial, fun _ _ h => h⟩,
       { hcore with idle := hidle }, ⟨hst.heap, hst.wf, hst.ctx, hst.kind, hst.places, hst.ways,
         fun i hi => ?_⟩, fun i hi => h6 i (hst.later.subset hi), fun h => (by cases h),
-      fun _ => ⟨hcut, fun _ => ⟨_, _, rfl, T'⟩, R1.making.old, h3, ?_⟩⟩
+      fun _ => ⟨hcut, fun _ => ⟨_, _, rfl, T'⟩, R1.making.old, h3, fun U T hb => ?_,
+        ⟨rfl, fun _ => Iff.rfl, fun h => Late.MayOut.mono W' h, fun h => ?_, fun h => ?_⟩⟩⟩
     · have hil : i < ps.length := by
         rw [← hW.finishedLen]; exact (List.getElem?_eq_some_iff.mp hi).1
       have hρ := List.getElem?_eq_getElem hil
       exact (h3 i _ (QueryWays.pre_get hst.places hρ)).mpr ((hfl i _ hρ).mp hi)
-    · refine (total_prefix hst.places).trans_lt (total_lt R1.core hcore hcut trivial
+    · refine (total_prefix hst.places).trans_lt (total_lt (hb.more (hW.prevNone hcut) (hW.lateElem hcut))
+        (fun π hπ => (prev_late hcore trivial π hπ).imp fun _ h => h.1)
         (fun π o h => W'.out h) (fun π t h => W'.elem h) (List.mem_of_getElem? hρ0) (fun o => ?_)
         (fun t => ?_) hgrew)
       · exact ⟨fun h => h.elim (fun h => h.2) fun h => absurd hm0 h.1, fun h => Or.inl ⟨hm0, h⟩⟩
       · exact ⟨fun h => h.elim (fun h => h.2) fun h => absurd hm0 h.1, fun h => Or.inl ⟨hm0, h⟩⟩
+    · exact h.symm.imp (fun h => h.2) fun h => h
+    · exact h.symm.imp (fun h => h.2) fun h => h
 
-/-- **`World::ensure`** of a good place: its id, with its record finished, or a stop for the indices.
-The world `w'` after it is the same one when nothing is read late, and otherwise that of the last
-round, whose table holds what the round finds of every finished place (`Calm`). -/
-theorem ensure_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
-    {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
-    (hW : WorldRep nodes c w W heap ps) (hC : Calm c n w (Done W ps)) (hwf : WfHeap nodes heap)
-    {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ) (hg : Late.GoodP w c.ann ρ) :
-    eval.query.world.World.ensure W heap p ⦃ r => match r.1 with
-      | .Ok id => ∃ w' ps', Stage c w' ∧ Next w w' ∧ WorldRep nodes c w' r.2.1 r.2.2 ps' ∧
-          Calm c n w' (Done r.2.1 ps') ∧ HStep nodes W heap ps r.2.1 r.2.2 ps' ∧
-          ps'[id.val]? = some ρ ∧ r.2.1.finished.val[id.val]? = some true
+/-- **`World::id`** between two calls: the place is in the table, and the same places are finished. -/
+theorem world_id_rep {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
+    (hW : WorldRep nodes c w W heap ps) (hwf : WfHeap nodes heap)
+    {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ) :
+    eval.query.world.World.id W p ⦃ r => ∃ ps', WorldRep nodes c w r.2 heap ps' ∧
+      HStep nodes W heap ps r.2 heap ps' ∧ Done r.2 ps' = Done W ps ∧ match r.1 with
+      | .Ok i => ps'[i.val]? = some ρ
       | .Err s => s = .Index ⦄ := by
-  unfold eval.query.world.World.ensure
-  refine spec_bind (world_id_core hW.toWorldCore hp) ?_
+  refine spec_mono (world_id_core hW.toWorldCore hp) ?_
   rintro ⟨r, W1⟩ ⟨ps1, added, hpre, hlen, hW1, he, hf, hwt, -, hask, -, hr⟩
-  dsimp only at hW1 he hf hwt hr
-  simp only [uncurry]
-  cases r with
-  | Err s =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_err, spec_ok]
-    exact hr
-  | Ok id =>
-  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  dsimp only at hr
+  dsimp only at hW1 he hf hwt hr ⊢
   have hidle : (∀ b ∈ W1.waiting.val, b = false) ∧ StackRep W1.stack [] ∧ W1.wanted.val = [] ∧
       ∀ v ∈ W1.asked.val, v.val = [] :=
     ⟨fun b hb => by
@@ -520,14 +540,38 @@ theorem ensure_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRu
   have hst1 : HStep nodes W heap ps W1 heap ps1 :=
     ⟨heapExtends_refl _, hwf, by rw [he], by rw [he], hpre, by rw [he],
       fun i hi => by rw [hf]; exact getElem?_app_false hi⟩
-  -- the finished places are the same
-  have hdone : Done W1 ps1 = Done W ps := by
-    funext σ
-    refine propext ⟨fun ⟨i, h1, h2⟩ => ?_, fun ⟨i, h1, h2⟩ => ⟨i, QueryWays.pre_get hpre h1,
-      hst1.finished i h2⟩⟩
-    rw [hf] at h2
-    obtain ⟨hl, h2⟩ := getElem?_rep_false h2
-    exact ⟨i, QueryWays.pre_get_lt hpre (by rw [← hW.finishedLen]; exact hl) h1, h2⟩
+  refine ⟨ps1, { hW1 with idle := hidle }, hst1, ?_, hr⟩
+  funext σ
+  refine propext ⟨fun ⟨i, h1, h2⟩ => ?_, fun ⟨i, h1, h2⟩ => ⟨i, QueryWays.pre_get hpre h1,
+    hst1.finished i h2⟩⟩
+  rw [hf] at h2
+  obtain ⟨hl, h2⟩ := getElem?_rep_false h2
+  exact ⟨i, QueryWays.pre_get_lt hpre (by rw [← hW.finishedLen]; exact hl) h1, h2⟩
+
+/-- **`World::ensure`** of a good place: its id, with its record finished, or a stop for the indices.
+The world `w'` after it is the same one when nothing is read late, and otherwise that of the last
+round, whose table holds what the round finds of every finished place (`Calm`). -/
+theorem ensure_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+    {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
+    (hW : WorldRep nodes c w W heap ps) (hC : Calm c n w (Done W ps)) (hwf : WfHeap nodes heap)
+    {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ) (hg : Late.GoodP w c.ann ρ) :
+    eval.query.world.World.ensure W heap p ⦃ r => match r.1 with
+      | .Ok id => ∃ w' ps', Stage c w' ∧ Next w w' ∧ WorldRep nodes c w' r.2.1 r.2.2 ps' ∧
+          Calm c n w' (Done r.2.1 ps') ∧ HStep nodes W heap ps r.2.1 r.2.2 ps' ∧
+          ps'[id.val]? = some ρ ∧ r.2.1.finished.val[id.val]? = some true
+      | .Err s => s = .Index ⦄ := by
+  unfold eval.query.world.World.ensure
+  refine spec_bind (world_id_rep hW hwf hp) ?_
+  rintro ⟨r, W1⟩ ⟨ps1, hW1, hst1, hdone, hr⟩
+  dsimp only at hW1 hst1 hdone hr
+  simp only [uncurry]
+  cases r with
+  | Err s =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_err, spec_ok]
+    exact hr
+  | Ok id =>
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  dsimp only at hr
   have hC1 : Calm c n w (Done W1 ps1) := by rw [hdone]; exact hC
   have hil : id.val < W1.finished.val.length := by
     rw [hW1.finishedLen]; exact (List.getElem?_eq_some_iff.mp hr).1
@@ -535,11 +579,11 @@ theorem ensure_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRu
   cases hb : W1.finished.val[id.val] with
   | true =>
     simp only [↓reduceIte, spec_ok]
-    exact ⟨w, ps1, hS, .refl w, { hW1 with idle := hidle }, hC1, hst1, hr,
+    exact ⟨w, ps1, hS, .refl w, hW1, hC1, hst1, hr,
       by rw [List.getElem?_eq_getElem hil, hb]⟩
   | false =>
   simp only [Bool.false_eq_true, ↓reduceIte]
-  refine spec_bind (top_spec hidle.2.1) ?_
+  refine spec_bind (top_spec hW1.idle.2.1) ?_
   intro o ho
   have ho' : o = none := by simpa using ho
   subst ho'
@@ -555,18 +599,17 @@ theorem ensure_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRu
   set C0 := Done W1 ps1 with hC0
   have hW2 : WorldRep nodes c w { W1 with later := is1 } heap ps1 :=
     { hW1 with
-      later := ⟨_, his1, fun i hi => ⟨ρ, by rw [List.mem_singleton.mp hi]; exact hr, hg⟩⟩
-      idle := hidle }
+      later := ⟨_, his1, fun i hi => ⟨ρ, by rw [List.mem_singleton.mp hi]; exact hr, hg⟩⟩ }
   unfold eval.query.world.World.ensure_loop
-  set B := (Usize.max / 8 + 1) * (4 * Usize.max + 5) with hB
+  set B := (Usize.max / 8 + 1) * (4 * Usize.max + 5 + Usize.max) with hB
   refine loop_ghost (r := fun a b : Nat => a < b) wellFounded_lt
     (fun x d => ∃ w1 ps2, Stage c w1 ∧ Next w w1 ∧ WorldRep nodes c w1 x.1 x.2.1 ps2 ∧
       HStep nodes W heap ps x.1 x.2.1 ps2 ∧ ps2[id.val]? = some ρ ∧
       ((x.2.2 = false ∧ d = 0 ∧ Calm c n w1 (Done x.1 ps2) ∧ x.1.finished.val[id.val]? = some true) ∨
-        (x.2.2 = true ∧ d = 1 + (B - total w1 ps2) ∧ Calm c n w1 C0 ∧ (∀ σ, C0 σ → σ ∈ ps2) ∧
+        (x.2.2 = true ∧ d = 1 + (B - total Usize.max w1 ps2) ∧ Calm c n w1 C0 ∧ (∀ σ, C0 σ → σ ∈ ps2) ∧
           (∀ (i : Nat) (σ : Place), ps2[i]? = some σ → (x.1.finished.val[i]? = some true ↔ C0 σ)) ∧
           id.val ∈ x.1.later.items.val.map (·.val))))
-    _ _ ?_ (1 + (B - total w ps1)) _ ?_
+    _ _ ?_ (1 + (B - total Usize.max w ps1)) _ ?_
   swap
   · refine ⟨w, ps1, hS, .refl w, hW2, ⟨hst1.heap, hst1.wf, hst1.ctx, hst1.kind, hst1.places, hst1.ways,
       hst1.finished⟩, hr, Or.inr ⟨rfl, rfl, hC1, fun σ ⟨i, h, _⟩ => List.mem_of_getElem? h,
@@ -597,14 +640,16 @@ theorem ensure_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRu
     have hr3 := QueryWays.pre_get hst3.places hr2
     cases m with
     | false =>
-      obtain ⟨hC3, hall⟩ := hno rfl
+      obtain ⟨-, hC3, hall⟩ := hno rfl
       exact ⟨0, ⟨w2, ps3, hS2, hN.trans hN2, hW3, hst2.trans hst3, hr3,
         Or.inl ⟨rfl, rfl, hC3, hall _ (hlat _ hin)⟩⟩, by omega⟩
     | true =>
-      obtain ⟨hcut, hC3, hold3, hfl3, htot⟩ := hyes rfl
+      obtain ⟨hcut, hC3, hold3, hfl3, htot, -⟩ := hyes rfl
+      have htot := htot _ _ (prev_late hWr.toWorldCore hcut)
       refine ⟨_, ⟨w2, ps3, hS2, hN.trans hN2, hW3, hst2.trans hst3, hr3,
         Or.inr ⟨rfl, rfl, hC3, hold3, hfl3, hlat _ hin⟩⟩, ?_⟩
-      have hle := total_le hW3.toWorldCore (hN2.2.1 hcut)
+      have hle := (total_le (prev_late hW3.toWorldCore (hN2.2.1 hcut))).trans
+        (Nat.mul_le_mul_right _ hW3.placesRoom)
       rw [← hB] at hle
       omega
 

@@ -16,10 +16,6 @@ theorem Gets.vals {M : Memo} {ps : List Place} {vs vs' : List Value}
     (h : Gets M ps (vs.map Outcome.val)) (h' : Gets M ps (vs'.map Outcome.val)) : vs = vs' :=
   vals_inj ((Gets.det (Memo.Agree.refl M) h h'))
 
-theorem ScaleFailure.det {n vs count ks e e'} (h : ScaleFailure n vs count ks e)
-    (h' : ScaleFailure n vs count ks e') : e = e' := by
-  cases h <;> cases h' <;> grind
-
 theorem FoldFails.det {δ : Precision} {op : Op} {a : Value} {vs : List Value} {r r' : Requirement}
     (h : FoldFails δ op a vs r) (h' : FoldFails δ op a vs r') : r = r' := by
   induction h generalizing r' with
@@ -78,22 +74,30 @@ theorem Requirement.FailsOn.unique {c : Ctx} {M : Memo} {Φ : Frame} {ex : Expr}
       cases h3
       exact h2.det h4
   | unit fs =>
-    obtain ⟨os, osS, vs, e, hg1, hg2, -, hv, failure, rfl⟩ := h
-    obtain ⟨os', osS', vs', e', hg1', hg2', -, hv', failure', rfl⟩ := h'
-    cases Gets.det (Memo.Agree.refl M) hg1 hg1'
-    cases Gets.det (Memo.Agree.refl M) hg2 hg2'
-    cases vals_inj (hv.symm.trans hv')
-    cases failure.det failure'
+    obtain ⟨os, osS, vs, qs, e, hg1, hg2, -, hv, hq, hl, hp, he, rfl⟩ := h
+    obtain ⟨os', osS', vs', qs', e', hg1', hg2', -, hv', hq', hl', hp', he', rfl⟩ := h'
+    have h1 := Gets.det (Memo.Agree.refl M) hg1 hg1'
+    subst h1
+    have h2 := Gets.det (Memo.Agree.refl M) hg2 hg2'
+    subst h2
+    have h3 := vals_inj (hv.symm.trans hv')
+    subst h3
+    rw [hq] at hq'
+    cases hq'
+    rw [he] at he'
+    cases he'
     rfl
   | sizeOf m u =>
-    obtain ⟨e, v, hrs, hv, hq⟩ := h
-    obtain ⟨e', v', hrs', hv', hq'⟩ := h'
+    obtain ⟨e, v, q, hrs, hv, hq, -, rfl⟩ := h
+    obtain ⟨e', v', q', hrs', hv', hq', -, rfl⟩ := h'
     rw [hrs] at hrs'
     simp only [List.cons.injEq, and_true, Place.mk.injEq, true_and] at hrs'
     subst hrs'
     rw [hv] at hv'
     cases hv'
-    exact Option.some.inj (hq.symm.trans hq')
+    rw [hq] at hq'
+    cases hq'
+    rfl
   | first l =>
     obtain ⟨-, -, -, -, rfl⟩ := h
     obtain ⟨-, -, -, -, rfl⟩ := h'
@@ -103,8 +107,8 @@ theorem Requirement.FailsOn.unique {c : Ctx} {M : Memo} {Φ : Frame} {ex : Expr}
     obtain ⟨-, -, -, -, rfl⟩ := h'
     rfl
   | top l n =>
-    obtain ⟨v, ts, q, -, -, -, -, hn, -, -, rfl⟩ := h
-    obtain ⟨v', ts', q', -, -, -, -, hn', -, -, rfl⟩ := h'
+    obtain ⟨v, ts, q, -, -, -, hn, -, rfl⟩ := h
+    obtain ⟨v', ts', q', -, -, -, hn', -, rfl⟩ := h'
     rw [hn] at hn'
     cases hn'
     rfl

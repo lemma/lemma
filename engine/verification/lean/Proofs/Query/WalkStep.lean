@@ -104,7 +104,8 @@ theorem At.ways (A : At nodes c (wide c) R E id.val π pi W heap ps) {ws : eval.
       exact ⟨s, I, rs, h1, h2, h3, hway h4⟩
   have M : Move nodes c (wide c) id.val W heap ps { W with ways := ws } heap ps 0 :=
     ⟨⟨heapExtends_refl _, A.known.wf, rfl, rfl, List.prefix_refl _, rfl, hp, rfl, rfl, rfl, by simp,
-      by simp, List.prefix_refl _, hC⟩, by simp, fun _ _ => rfl, fun _ _ _ h => Or.inl h⟩
+      by simp, List.prefix_refl _, hC⟩, by simp, fun _ _ => rfl, fun _ _ _ h => Or.inl h,
+      fun _ h => Or.inl h, fun _ v h => ⟨v, h, Nat.le_refl _⟩⟩
   exact ⟨M, A.next M (A.known.move M A.known.wanted fun _ h => Or.inl h)⟩
 
 /-- A set of no ways. -/

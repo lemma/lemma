@@ -565,15 +565,12 @@ impl ExecutionPlan {
                 // A map body appends its binder position after selecting
                 // the application. This position does not enter a new site.
                 Seg::Position(i) if mapped => {
-                    if i == 0 || !super::representation::named(i) {
+                    if i == 0 {
                         return None;
                     }
                     mapped = false;
                 }
                 Seg::Position(i) => {
-                    if !super::representation::named(i) {
-                        return None;
-                    }
                     if i == 0 {
                         return None;
                     }

@@ -28,7 +28,7 @@ theorem strict_raise_violation {os : List Outcome} {c : Ctx} {Φ : Frame} {r : L
     exact ⟨_, _, rfl⟩
   · exact violationOf_isViolation h
 
-theorem soundFam_leaf (I : Infra) : SoundFam Fam.leaf := by
+theorem soundFam_leaf : SoundFam Fam.leaf := by
   intro c A Mi Φ Γ d e a T rs o hfam hh hocc hty hstep
   cases hty with
   | boolean => cases hstep; exact ValTy.scalar (by trivial)

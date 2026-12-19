@@ -16,9 +16,9 @@ namespace Lemma.Link.Lists
 
 open Lemma.Ir
 
-/-- The keys of a `lookup` of the program are fewer than `nameLimit` (`Program.Counted`). -/
+/-- The keys of a `lookup` of the program are fewer than `partRoom` (`Program.Counted`). -/
 theorem lookup_arity {c : Ctx} (hr : StepInput c) {t : Expr} {ks : List Expr}
-    (hH : c.prog.HasExpr (.lookup t ks)) : ks.length < 2 ^ 28 := by
+    (hH : c.prog.HasExpr (.lookup t ks)) : ks.length < partRoom := by
   have h1 := hr.1.2.1.2.2.2.2.2.2.2.1 _ hH
   simp only [Expr.parts, List.length_cons] at h1
   omega
@@ -144,19 +144,19 @@ theorem lk_mapM_value_length : ∀ {os : List Outcome} {xs : List Value},
 
 /-- The values that `lookup` reads: the table and one for each key. -/
 theorem lk_values_length {M : Memo} {Φ : Frame} {xt : Expr} {xks : List Expr}
-    {os : List Outcome} {xs : List Value} (hxk : xks.length < 2 ^ 28)
+    {os : List Outcome} {xs : List Value} (hxk : xks.length < partRoom)
     (hg : Gets M (lookupPlaces Φ xt xks) os) (hxs : os.mapM Outcome.value? = some xs) :
     xs.length ≤ Usize.max / 8 := by
   rw [lk_mapM_value_length hxs, s1_gets_length hg]
   simp only [lookupPlaces, List.length_map, List.length_cons]
-  have : 4294967295 ≤ Usize.max := by scalar_tac
+  have := partRoom_eq
   omega
 
 theorem step_lookup_char (hG : Helper.gather)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (t : Usize) (ks : Slice Usize) (Φ : Frame) (xt : Expr)
-    (xks : List Expr) (hkl : ks.val.length < Usize.max) (hxk : xks.length < 2 ^ 28)
+    (xks : List Expr) (hkl : ks.val.length < Usize.max) (hxk : xks.length < partRoom)
     (hD : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) → Distinct rows)
     (hRL : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) →
       ∀ r ∈ rows, Lemma.Link.KeyRangeLast r.2)
@@ -256,7 +256,7 @@ theorem step_lookup_fail (hG : Helper.gather)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (t : Usize) (ks : Slice Usize) (Φ : Frame) (xt : Expr)
-    (xks : List Expr) (hkl : ks.val.length < Usize.max) (hxk : xks.length < 2 ^ 28)
+    (xks : List Expr) (hkl : ks.val.length < Usize.max) (hxk : xks.length < partRoom)
     (hD : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) → Distinct rows)
     (hRL : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) →
       ∀ r ∈ rows, Lemma.Link.KeyRangeLast r.2)
@@ -328,7 +328,7 @@ theorem lookup_keys_small {c : Ctx} (hr : StepInput c) {xt : Expr} {xks : List E
   have h1 := hr.1.2.1.2.2.2.2.2.2.2.1 _ hH
   simp only [Expr.parts, List.length_cons] at h1
   have h2 : ks.val.length = xks.length := by simpa using hks.length_eq
-  have word : 2 ^ 30 ≤ Usize.max := by scalar_tac
+  have word := partRoom_eq
   omega
 
 /-- `StepRefines.lookup`: the expression of a place of the family `lookup` is an expression of the

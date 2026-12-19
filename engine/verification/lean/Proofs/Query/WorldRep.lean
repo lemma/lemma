@@ -6,6 +6,8 @@ public import Proofs.Query.RustRecord
 public import Proofs.Query.NeedStack
 public import Proofs.QueryRecordJoin
 public import Proofs.Query.MetMemo
+public import Proofs.QueryLateWithin
+public import Specification.Link.Works
 
 /-! The state of the Rust query (`engine/src/core/eval/query/world.rs`, `machine.rs`) as the Lean
 world it computes in: the records of the places it finished are exact (`ARec.Rep`), the
@@ -23,6 +25,10 @@ open Lemma.Ir
 
 /-- The world of the requests that widen the request of `c`, with no late reads. -/
 noncomputable def wide (c : Ctx) : Late.World := (c.widening c.ann).whole
+
+/-- An outcome that a good place may have. -/
+def GoodOut (w : Late.World) (A : Annotations) (r : Place) (o : Outcome) : Prop :=
+  Late.GoodP w A r ∧ Late.MayOut w r o
 
 /-- The places that reading a unit along a key `R` reads on the lists of its rows
 (`UnitReads.list`): the places on the way to an instance at a row of `R`, and the list of that row,
@@ -113,7 +119,8 @@ structure WorldCore (nodes : List ir.program.Node) (c : Ctx) (w : Late.World)
   lateElem : w.cut → ∀ π t, w.elem π t → ∃ o, w.out π o
   later : ∃ xs, IdSetRep W.later xs ∧ ∀ i ∈ xs, ∃ ρ, ps[i]? = some ρ ∧ Late.GoodP w c.ann ρ
   asked : ∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), W.asked.val[i]? = some v →
-    ∀ p ∈ v.val, ∃ ρ, PlaceRep nodes heap p ρ ∧ Late.GoodP w c.ann ρ
+    ∀ p ∈ v.val, ∃ ρ, PlaceRep nodes heap p ρ ∧ Late.GoodP w c.ann ρ ∧
+      ∀ π, ps[i]? = some π → Late.Within w c.ann π ρ ∧ Wants w.ctx (GoodOut w c.ann) π ρ
   paths : ∃ pps, PathsInv W.ctx heap w.ctx W.paths pps
   named : W.kind = .Widening →
     Follow.NamedOk (wide c) c.ann nodes W.ctx heap W.named W.met

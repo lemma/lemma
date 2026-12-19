@@ -515,17 +515,6 @@ theorem place_spec (heap : eval.heap.Heap) (d : eval.heap.Draft) (hfit : DraftFi
     rw [spec_ok]
     exact ⟨storeOk_words_dims hext hl hext' hl', (view_eq_ok_iff _ _ _).mpr
       ⟨numberDraftOf_extend (heapExtends_dims hext') hnd, hmd⟩⟩
-  | Radical _ d | Pair _ d =>
-    dsimp only
-    rw [lift_ok, bind_ok]
-    refine spec_bind (put_spec _ heap.dims d _ (by simp) hdims) ?_
-    rintro ⟨s, v⟩ ⟨hext, hl, hin, hof, -⟩
-    dsimp only at hext hl hin hof
-    show (ok _ : Result _) ⦃ _ ⦄
-    rw [spec_ok]
-    refine ⟨storeOk_words_dims (heap := heap) (chunksExtend_refl _) (by omega) hext hl,
-      (view_eq_ok_iff _ _ _).mpr ⟨rfl, hin, ?_⟩⟩
-    rw [hof, empty_slice_val, List.append_nil]
   | Text w =>
     dsimp only
     rw [lift_ok, bind_ok]

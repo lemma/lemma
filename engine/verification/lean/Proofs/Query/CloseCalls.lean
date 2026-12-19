@@ -71,7 +71,7 @@ indices. -/
 theorem record_spec {nodes : List ir.program.Node} {c : Ctx} {es : List Entry} {e : Entry}
     (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Representable)
     (hδ : c.δ = δRust) {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
-    (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
+    (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
     {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)
     (hρ : Reaches (c.widening c.ann) e.place ρ) :
     eval.query.world.World.record W heap p ⦃ r => match r.1 with
@@ -158,14 +158,14 @@ whether it may have a `present` source (`MayBePresent`), or a stop for the indic
 theorem changes_spec {nodes : List ir.program.Node} {c : Ctx} {es : List Entry} {e : Entry}
     (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Representable)
     (hδ : c.δ = δRust) {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
-    (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
+    (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
     {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)
     (hρ : Reaches (c.widening c.ann) e.place ρ) :
     eval.query.world.World.changes W heap p ⦃ r => match r.1 with
       | .Ok b => ∃ ps', WStep nodes c W heap ps r.2.1 r.2.2 ps' ∧ (b = true ↔ MayBePresent (c.widening c.ann) ρ)
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.world.World.changes
-  refine spec_bind (record_spec hS hT he hrep hδ hW hkind hwf hp hρ) ?_
+  refine spec_bind (record_spec hS hT he hrep hδ hW hwf hp hρ) ?_
   rintro ⟨r, W1, heap1⟩ hr
   simp only [uncurry]
   cases r with

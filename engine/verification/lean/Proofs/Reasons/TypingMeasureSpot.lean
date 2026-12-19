@@ -15,8 +15,8 @@ theorem measure_tyQ (P : Program) (A : Annotations) (il : Nat) (c : Reason) :
   constructor
   · rintro ⟨h, -⟩; exact h
   · intro h
-    refine ⟨h, ?_⟩ <;> intro hh <;>
-      cases c <;> simp_all [Program.MeasureFails, Reason.WalksExpression]
+    refine ⟨h, ?_⟩; intro hh
+    cases c <;> simp_all [Program.MeasureFails, Reason.WalksExpression]
 
 theorem measure_tyF (P : Program) (A : Annotations) (il : Nat) (c : Reason) :
     ¬ TyF P A (.measure il) c := by

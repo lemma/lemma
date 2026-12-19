@@ -87,22 +87,13 @@ fn answer(defs: &mut Value) {
         "numerator":{"type":"string","format":"lemma-decimal","pattern":"^(0|[1-9][0-9]*)$"},
         "denominator":{"type":"string","format":"lemma-decimal","pattern":"^[1-9][0-9]*$"}
     }));
-    defs["RadicalTerm"] = object(json!({
-        "coefficient":reference("Rational"),"radicands":array(reference("Rational"))
-    }));
-    defs["Preview"] = json!({"oneOf":[
-        object(json!({"status":{"const":"rounded"},"decimal":{"type":"string","pattern":"^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"}})),
-        object(json!({"status":{"const":"unavailable"}}))
-    ]});
     let value = |tag: &str, payload: Value| object(json!({"type":{"const":tag},"value":payload}));
     let len = object(json!({"len":index()}));
     let dimension = pair(reference("Span"), json!({"type":"integer"}));
     defs["Value"] = json!({"oneOf":[
         value("boolean",json!({"type":"boolean"})),value("text",string()),
         value("number",reference("Rational")),value("ratio",reference("Rational")),
-        value("amount",pair(reference("Rational"),array(dimension.clone()))),
-        value("radical",array(reference("RadicalTerm"))),
-        value("radical_amount",pair(array(reference("RadicalTerm")),array(dimension))),
+        value("amount",pair(reference("Rational"),array(dimension))),
         value("range",pair(reference("Value"),reference("Value"))),
         value("list",len.clone()),value("keyed",len),
         object(json!({"type":{"const":"instance"}}))
@@ -115,24 +106,21 @@ fn answer(defs: &mut Value) {
             "Maximum","Length","Decimals","Options","Stated"]}
     }));
     defs["Outcome"] = json!({"oneOf":[
-        record(json!({"value":reference("Value"),"preview":reference("Preview"),"violations":{"type":"array","maxItems":0}}),&["preview"]),
+        object(json!({"value":reference("Value"),"violations":{"type":"array","maxItems":0}})),
         object(json!({"value":{"type":"null"},"violations":{"type":"array","items":reference("Violation"),"minItems":1}}))
     ]});
     defs["Answer"] = map(reference("Outcome"));
     let command = object(json!({"op":string(),"stage":string()}));
     let pipeline = object(json!({"input":string(),"commands":array(command)}));
-    defs["Explanation"] = record(
-        json!({
-            "pipeline":{"anyOf":[pipeline,{"type":"null"}]},"body":nullable_string(),
-            "path":string(),"synthetic":{"type":"boolean"},"member":nullable_string(),"op":string(),
-            "expression":string(),"value":{"anyOf":[reference("Value"),{"type":"null"}]},"preview":reference("Preview"),
-            "formatted":nullable_string(),"violations":array(reference("Violation")),"repository":nullable_string(),
-            "spec":string(),"effective_from":{"type":["integer","null"],"minimum":0},
-            "instance":string(),"positions":array(index()),"origins":array(pair(string(),reference("Span"))),
-            "reads":array(index())
-        }),
-        &["preview"],
-    );
+    defs["Explanation"] = object(json!({
+        "pipeline":{"anyOf":[pipeline,{"type":"null"}]},"body":nullable_string(),
+        "path":string(),"synthetic":{"type":"boolean"},"member":nullable_string(),"op":string(),
+        "expression":string(),"value":{"anyOf":[reference("Value"),{"type":"null"}]},
+        "formatted":nullable_string(),"violations":array(reference("Violation")),"repository":nullable_string(),
+        "spec":string(),"effective_from":{"type":["integer","null"],"minimum":0},
+        "instance":string(),"positions":array(index()),"origins":array(pair(string(),reference("Span"))),
+        "reads":array(index())
+    }));
     defs["ExplanationGraph"] = object(
         json!({"body":string(),"steps":array(reference("Explanation")),"row_keys":map(array(index()))}),
     );

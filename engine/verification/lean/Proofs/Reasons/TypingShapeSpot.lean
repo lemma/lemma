@@ -20,8 +20,8 @@ theorem definition_tyQ (P : Program) (A : Annotations) (dl : Nat) (D : Definitio
     rw [hD] at hD'; cases hD'
     exact hf
   · intro h
-    refine ⟨⟨D, hD, h⟩, ?_⟩ <;> intro hh <;>
-      cases c <;> simp_all [Program.ShapeFails, Reason.WalksExpression]
+    refine ⟨⟨D, hD, h⟩, ?_⟩; intro hh
+    cases c <;> simp_all [Program.ShapeFails, Reason.WalksExpression]
 
 theorem definition_tyF (P : Program) (A : Annotations) (dl : Nat) (c : Reason) :
     ¬ TyF P A (.definition dl) c := by

@@ -1,6 +1,7 @@
 module
 
 public import Proofs.QueryCutInto
+public import Proofs.Machine.PrefixStep
 
 /-! **A place that a round finished keeps what it may be** (`MayOut.back`).
 

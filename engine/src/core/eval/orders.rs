@@ -2,13 +2,10 @@
 //! Lean `Sc.cmp`, `scOf`, `opCmp`, `orderedRange`, `partMatches`, `Conflict`, `EmptyPart`.
 
 use crate::eval::copies::copy_words;
-use crate::eval::heap::{
-    mix, mix_number, mix_words, number_draft, number_view, Cell, Draft, Heap, Measure,
-};
+use crate::eval::heap::{mix, mix_number, mix_words, number_view, Cell, Draft, Heap, Measure};
 use crate::math::orders::{compare_words, Order};
 use crate::math::rationals::{self, Rational};
-use crate::math::{biquadratic::Biquadratic, radical_order};
-use crate::primitives::{numeric_order, Sc};
+use crate::primitives::Sc;
 
 /// The order of two texts by code points, a prefix before what it is a prefix of.
 fn compare_texts(a: &[u32], b: &[u32]) -> Order {
@@ -36,9 +33,6 @@ fn compare_texts(a: &[u32], b: &[u32]) -> Order {
 /// booleans: Lean `Sc.cmp`.
 pub fn sc_cmp(a: &Sc, b: &Sc) -> Option<Order> {
     match (a, b) {
-        (Sc::Radical(_) | Sc::Pair(_), _) | (_, Sc::Radical(_) | Sc::Pair(_)) => {
-            numeric_order(a, b)
-        }
         (Sc::Num(x), Sc::Num(y)) => Some(rationals::compare(x, y)),
         (Sc::Ratio(x), Sc::Ratio(y)) => Some(rationals::compare(x, y)),
         (Sc::Bool(x), Sc::Bool(y)) => {
@@ -59,8 +53,6 @@ pub fn sc_cmp(a: &Sc, b: &Sc) -> Option<Order> {
 pub fn sc_of(heap: &Heap, value: usize) -> Option<Sc> {
     match &heap.cells[value] {
         Cell::Bool(b) => Some(Sc::Bool(*b)),
-        Cell::Radical(id, _) => Some(Sc::Radical(Box::new(super::exact::read(heap, *id)))),
-        Cell::Pair(id, _) => Some(Sc::Pair(Box::new(super::exact::read_pair(heap, *id)))),
         Cell::Num(x) => Some(Sc::Num(heap.rational(*x))),
         Cell::Amount(x, Measure::Ratio) => Some(Sc::Ratio(heap.rational(*x))),
         Cell::Amount(x, Measure::Dimension(_)) => Some(Sc::Num(heap.rational(*x))),
@@ -74,7 +66,7 @@ pub fn sc_of(heap: &Heap, value: usize) -> Option<Sc> {
 pub fn sc_kind(heap: &Heap, value: usize) -> Option<usize> {
     match &heap.cells[value] {
         Cell::Bool(_) => Some(0),
-        Cell::Num(_) | Cell::Radical(_, _) | Cell::Pair(_, _) => Some(1),
+        Cell::Num(_) => Some(1),
         Cell::Amount(_, Measure::Dimension(_)) => Some(1),
         Cell::Amount(_, Measure::Ratio) => Some(2),
         Cell::Text(_) => Some(3),
@@ -111,27 +103,10 @@ fn number_of(heap: &Heap, value: usize, ratio: bool) -> Option<Rational> {
     }
 }
 
-fn compare_numbers(heap: &Heap, a: usize, b: usize) -> Option<Order> {
-    let ratio = matches!(&heap.cells[a], Cell::Amount(_, Measure::Ratio));
-    match (number_of(heap, a, ratio), number_of(heap, b, ratio)) {
-        (Some(x), Some(y)) => Some(rationals::compare(&x, &y)),
-        _ => None,
-    }
-}
-
-fn compare_symbolic(heap: &Heap, a: usize, b: usize) -> Option<Order> {
-    match (sc_of(heap, a), sc_of(heap, b)) {
-        (Some(x), Some(y)) => sc_cmp(&x, &y),
-        _ => None,
-    }
-}
-
 /// The order of the operand values of two values, read in place (a text is not copied): Lean
 /// `opCmp`.
 pub fn op_cmp(heap: &Heap, a: usize, b: usize) -> Option<Order> {
     match (&heap.cells[a], &heap.cells[b]) {
-        (Cell::Radical(_, _) | Cell::Pair(_, _), _)
-        | (_, Cell::Radical(_, _) | Cell::Pair(_, _)) => compare_symbolic(heap, a, b),
         (Cell::Bool(x), Cell::Bool(y)) => {
             if *x == *y {
                 Some(Order::Equal)
@@ -142,7 +117,13 @@ pub fn op_cmp(heap: &Heap, a: usize, b: usize) -> Option<Order> {
             }
         }
         (Cell::Text(s), Cell::Text(t)) => Some(compare_texts(heap.words_of(*s), heap.words_of(*t))),
-        _ => compare_numbers(heap, a, b),
+        _ => {
+            let ratio = matches!(&heap.cells[a], Cell::Amount(_, Measure::Ratio));
+            match (number_of(heap, a, ratio), number_of(heap, b, ratio)) {
+                (Some(x), Some(y)) => Some(rationals::compare(&x, &y)),
+                _ => None,
+            }
+        }
     }
 }
 
@@ -332,25 +313,11 @@ pub fn sorted_positions(heap: &Heap, descending: bool, vs: &[usize]) -> Vec<usiz
     order
 }
 
-fn mix_symbolic(h: usize, x: &Biquadratic) -> usize {
-    let (constant, spread) = radical_order::key(x);
-    let hash = mix_number(mix(h, 2), number_draft(&constant));
-    if rationals::is_zero(&spread) {
-        hash
-    } else {
-        mix_number(hash, number_draft(&spread))
-    }
-}
-
 /// The hash of the scalar of a value that has one, read in place: values whose scalars are equal
 /// (`sc_cmp` is `eq`) share it.
 pub fn mix_scalar(heap: &Heap, h: usize, value: usize) -> usize {
     match &heap.cells[value] {
         Cell::Bool(b) => mix(mix(h, 1), *b as usize),
-        Cell::Radical(x, _) => {
-            mix_symbolic(h, &radical_order::single(&super::exact::read(heap, *x)))
-        }
-        Cell::Pair(x, _) => mix_symbolic(h, &super::exact::read_pair(heap, *x)),
         Cell::Num(x) => mix_number(mix(h, 2), number_view(heap, *x)),
         Cell::Amount(x, Measure::Dimension(_)) => mix_number(mix(h, 2), number_view(heap, *x)),
         Cell::Amount(x, Measure::Ratio) => mix_number(mix(h, 3), number_view(heap, *x)),

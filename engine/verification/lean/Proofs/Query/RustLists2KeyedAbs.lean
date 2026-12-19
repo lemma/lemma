@@ -251,6 +251,7 @@ theorem below_key (F : FamWorld w A) (hx : x = .unique l ∨ x = .index l) (hg :
     (pre := ⟨Φ, l⟩ :: t.reads) F hg ?_ ?_ ?_ ?_ ?_ ?_ ?_
     (.keyPlace (rt := t.reads) hx List.mem_cons_self (by simp) hv ht ?_
       (fun r hr => List.mem_cons_of_mem _ hr) hk hσ))
+    (Late.within_key F.ranked hgl (fun h => hnt (F.changes _ h)) hl hv ht hj hk hσ)
   · rintro f n args (rfl : x = _); simp at hx
   · rintro l fb (rfl : x = _); simp at hx
   · intro r hr o ho
@@ -276,6 +277,22 @@ theorem below_key (F : FamWorld w A) (hx : x = .unique l ∨ x = .index l) (hg :
   · cases t with
     | ready u => cases forceOut_ready_iff.mp hj; exact .ready
     | pending e Ψ => exact .pending (by simp [hne e Ψ rfl])
+
+theorem wanted_key (F : FamWorld w A) (hx : x = .unique l ∨ x = .index l) (hg : Late.GoodP w A ⟨Φ, x⟩)
+    (hgl : Late.GoodP w A ⟨Φ, l⟩) (hnt : ¬ Late.MayBePresent w ⟨Φ, l⟩) {v : Value} {ts : List Thunk}
+    (hl : Late.MayOut w ⟨Φ, l⟩ (.val v)) (hv : v.asList? = some ts) {t : Thunk} (ht : t ∈ ts)
+    {j : Instance} (hj : Late.ForceOut w t (.val (.inst j))) {ps : List Place}
+    (hk : keyPlaces w.ctx.prog j = some ps) {σ : Place} (hσ : σ ∈ ps) : Wanted w A ⟨Φ, x⟩ σ := by
+  refine ⟨below_key F hx hg hgl hnt hl hv ht hj hk hσ, .key hx ⟨hgl, hl⟩ hv ht ?_ hk hσ⟩
+  cases t with
+  | ready u => cases forceOut_ready_iff.mp hj; exact .inl rfl
+  | pending e Ψ =>
+    have hr : (⟨Ψ, e⟩ : Place) ∈ (Thunk.pending e Ψ).reads := by simp [Thunk.reads]
+    exact .inr ⟨_, hr, (below_picked F hg (by
+      rcases hx with h | h
+      · exact Or.inr (Or.inr (Or.inr (Or.inl h)))
+      · exact Or.inr (Or.inr (Or.inr (Or.inr h)))) (fun h => hnt (F.changes _ h)) hl hv ht hr).1,
+      forceOut_pending_iff.mp hj⟩
 
 end Runs
 

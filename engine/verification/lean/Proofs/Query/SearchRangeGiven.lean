@@ -180,10 +180,8 @@ theorem narrowBound {ctx : eval.context.Ctx} {fs : Factors} {d}
 
 theorem suppliedOut {ctx h f n exps d vs o hv}
     (work : SuppliedOutPath ctx h f n exps d vs o hv)
-    (cap : d.val.length * dimBytes ≤ AddressWidth.w32.roomLimit)
-    (count : exps.val.length * idBytes ≤ AddressWidth.w32.roomLimit) : RangeWrites h hv := by
-  rcases work with ⟨_,exactPath | ⟨_,product,_,_,result⟩⟩
-  · exact exactAmount exactPath cap count
+    (cap : d.val.length * dimBytes ≤ AddressWidth.w32.roomLimit) : RangeWrites h hv := by
+  obtain ⟨_, _, product, _, _, result⟩ := work
   cases product with
   | Fails =>
     exact raise result (by intro rd eq; cases Result.ok_injective eq; simp [reqDraftIdLens])
@@ -226,10 +224,9 @@ include env dim
 
 private theorem amountSizes {m sup n fs v os y}
     (size : (fs : Slice eval.request.ReqFactor).val.length ≤ 2^28)
-    (count : fs.val.length * idBytes ≤ AddressWidth.w32.roomLimit)
     (call : amount_sizes ctx h m sup n fs ⟨v,os⟩ = ok y)
     (work : AmountSizes ctx h m fs v os y.1 sup.frame n y.2) : SupplyWrites h y.2 := by
-  obtain ⟨_,_,_,_,g,make,names,build,path,get,_,rest⟩ := work
+  obtain ⟨_,_,_,_,g,make,_,build,path,get,_,rest⟩ := work
   unfold eval.given.amount_sizes at call
   simp only [make,build,get,bind_ok,Std.uncurry_apply_pair] at call
   cases g with
@@ -246,10 +243,9 @@ private theorem amountSizes {m sup n fs v os y}
       obtain ⟨_,pairs,d,_,_,measured,_,narrow,_,_,_,_,_,out⟩ := after vs rfl
       have cap := RangeWrites.narrowBound env (by simpa [measured.2.1] using size) narrow
       exact ofWrites ((RangeWrites.sizes path).trans (.suppliedOut out
-        ((Nat.mul_le_mul_right _ cap).trans dim) (by simpa [names.2.2.1] using count)))
+        ((Nat.mul_le_mul_right _ cap).trans dim)))
 
-private theorem amount {m sup n fs y} (work : AmountRaw ctx h m sup n fs y)
-    (count : fs.val.length * idBytes ≤ AddressWidth.w32.roomLimit) :
+private theorem amount {m sup n fs y} (work : AmountRaw ctx h m sup n fs y) :
     SupplyWrites h y.2 := by
   obtain ⟨size,path⟩ := work
   refine history Prod.fst Prod.snd path ?_
@@ -263,10 +259,9 @@ private theorem amount {m sup n fs y} (work : AmountRaw ctx h m sup n fs y)
       obtain ⟨_,_,_,rfl,_⟩ := rest
       exact ofWrites (.supplyFactor factor)
   obtain ⟨_,rfl,call,sizes⟩ := step
-  exact amountSizes env dim size count call sizes
+  exact amountSizes env dim size call sizes
 
-private theorem leaf {m sup e i cost s} (work : LeafRaw ctx h m sup e i cost s hv)
-    (cap : cost * idBytes ≤ AddressWidth.w32.roomLimit) :
+private theorem leaf {m sup e i cost s} (work : LeafRaw ctx h m sup e i cost s hv) :
     SupplyWrites h hv := by
   obtain ⟨_,_,rv,b,_,_,detail⟩ := work
   split at detail
@@ -275,25 +270,22 @@ private theorem leaf {m sup e i cost s} (work : LeafRaw ctx h m sup e i cost s h
     case Text => exact ofWrites (.intern detail.choose_spec.2.1.1 trivial)
     case Num => exact ofWrites (.supplyNumber detail.choose_spec.2.2.1)
     case Ratio => exact ratio detail
-    case Amount =>
-      exact amount env dim detail.2.2
-        (by simpa using (Nat.mul_le_mul_right _ detail.2.1).trans cap)
+    case Amount => exact amount env dim detail.2
   exact ofWrites (.supplyWrong detail)
 
-private theorem rangeValue {m sup r i cost y} (work : RangeRaw ctx h m sup r i cost y)
-    (cap : cost * idBytes ≤ AddressWidth.w32.roomLimit) :
+private theorem rangeValue {m sup r i cost y} (work : RangeRaw ctx h m sup r i cost y) :
     SupplyWrites h y.2 := by
   obtain ⟨⟨rv,b,get,shape⟩,wrong,good⟩ := work
   cases b with
   | false => exact ofWrites (.supplyWrong (wrong rv get shape.1))
   | true =>
-    obtain ⟨_,_,_,_,_,left,_,_,_,sum,first,rest⟩ := good rv get shape.1
-    have front := leaf env dim first ((Nat.mul_le_mul_right _ (by omega)).trans cap)
+    obtain ⟨_,_,_,_,_,left,_,_,_,_,first,rest⟩ := good rv get shape.1
+    have front := leaf env dim first
     cases left with
     | Need => rw [rest]; exact front
     | Done =>
       obtain ⟨right,_,second,done⟩ := rest
-      have pre := front.trans (leaf env dim second ((Nat.mul_le_mul_right _ (by omega)).trans cap))
+      have pre := front.trans (leaf env dim second)
       cases right with
       | Need => rw [done]; exact pre
       | Done =>
@@ -310,19 +302,17 @@ private theorem rangeValue {m sup r i cost y} (work : RangeRaw ctx h m sup r i c
           cases s1_strict_values_heap test
           exact ofWrites (.range (last vs rfl).2)
 
-private theorem element {m sup e i cost s} (work : ElementRaw ctx h m sup e i cost s hv)
-    (cap : cost * idBytes ≤ AddressWidth.w32.roomLimit) :
+private theorem element {m sup e i cost s} (work : ElementRaw ctx h m sup e i cost s hv) :
     SupplyWrites h hv := by
-  cases e <;> first | exact leaf env dim work.2.2 cap | exact rangeValue env dim work.2.2 cap
+  cases e <;> first | exact leaf env dim work.2.2 | exact rangeValue env dim work.2.2
 
-private theorem second {m sup e items xs y} (work : SecondRaw ctx h m sup e items xs y)
-    (total : ReqVal.costs xs * idBytes ≤ AddressWidth.w32.roomLimit) :
+private theorem second {m sup e items xs y} (work : SecondRaw ctx h m sup e items xs y) :
     SupplyWrites h y.1 := by
   refine history Prod.fst Prod.fst work.1 ?_
   rintro z r ⟨_,_,step⟩
   rcases r with ⟨_,_,_,_⟩ | y
-  · obtain ⟨_,_,_,_,_,atX,detail,_⟩ := step
-    exact element env dim detail ((Nat.mul_le_mul_right _ (gs_mem_cost (List.mem_of_getElem? atX))).trans total)
+  · obtain ⟨_,_,_,_,_,_,detail,_⟩ := step
+    exact element env dim detail
   rw [step.2]
   exact ofWrites (.same _)
 
@@ -346,33 +336,27 @@ private theorem listFinish {v os y}
     simpa [values.2.1] using cap
 
 private theorem list {m sup e items y} (work : ListRaw ctx h m sup e items y)
-    (cap : items.val.length * idBytes ≤ AddressWidth.w32.roomLimit)
-    {xs} (input : List.Forall₂ (ReqValRep ctx.request.values.val h) (ids items) xs)
-    (total : ReqVal.costs xs * idBytes ≤ AddressWidth.w32.roomLimit) : SupplyWrites h y.2 := by
-  obtain ⟨ys,rep,_,_,path⟩ := work
-  cases Encode.forall₂_functional (R := ReqValRep ctx.request.values.val h) (fun _ _ _ a b => gv_reqValRep_fun a _ b) input rep
+    (cap : items.val.length * idBytes ≤ AddressWidth.w32.roomLimit) : SupplyWrites h y.2 := by
+  obtain ⟨_,_,_,_,path⟩ := work
   refine history Prod.fst Prod.snd path ?_
   rintro z r ⟨_,step⟩
   split at step
-  · obtain ⟨_,_,s,_,_,atX,item,rest⟩ := step
-    have bound := (Nat.mul_le_mul_right _ (gs_mem_cost (List.mem_of_getElem? atX))).trans total
+  · obtain ⟨_,_,s,_,_,_,item,rest⟩ := step
     cases s with
-    | Need => subst r; exact element env dim item bound
+    | Need => subst r; exact element env dim item
     | Done =>
       obtain ⟨_,rfl,_⟩ := rest
-      exact element env dim item bound
+      exact element env dim item
   obtain ⟨_,pass,call,_,rfl,done⟩ := step
-  exact (second env dim pass total).trans (listFinish (by simpa [pass.2.2.1] using cap) call done)
+  exact (second env dim pass).trans (listFinish (by simpa [pass.2.2.1] using cap) call done)
 
 private theorem top {m sup i y x} (work : TopRaw ctx h m sup i y)
     (input : ReqValRep ctx.request.values.val h i.val x)
     (cap : x.cost * idBytes ≤ AddressWidth.w32.roomLimit) : SupplyWrites h y.2 := by
-  obtain ⟨_,value,rv,b,rep,-,get,_,_,_,detail⟩ := work
-  cases gv_reqValRep_fun input value rep
-  clear rep
+  obtain ⟨_,_,rv,b,_,_,get,_,_,_,detail⟩ := work
   split at detail
   · cases ty : sup.ty with
-    | Elem => rw [ty] at detail; exact element env dim detail cap
+    | Elem => rw [ty] at detail; exact element env dim detail
     | Keyed => rw [ty] at detail; contradiction
     | List e =>
       rw [ty] at detail
@@ -383,7 +367,6 @@ private theorem top {m sup i y x} (work : TopRaw ctx h m sup i y)
         rename_i items xs hit _ _
         have len : items.val.length = xs.length := by simpa [ids] using hit.length_eq
         exact list env dim detail ((Nat.mul_le_mul_right _ (by rw [len]; simp only [ReqVal.cost]; omega)).trans cap)
-          hit ((Nat.mul_le_mul_right _ (by simp only [ReqVal.cost]; omega)).trans cap)
       case rows.refl =>
         rename_i n count rep _ _
         have len := rep.1

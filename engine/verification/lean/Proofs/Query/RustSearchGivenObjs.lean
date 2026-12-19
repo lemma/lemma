@@ -138,11 +138,6 @@ theorem toList_map_mono {α β : Type} {a b : Option α} (f : α → β)
   obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hx
   exact List.mem_map.mpr ⟨v, toList_mono h hv, rfl⟩
 
-theorem operandObjs_mono {a b : Option Value} (h : ∀ v, a = some v → b = some v)
-    {x : SObj} (hx : x ∈ a.toList.flatMap operandObjs) : x ∈ b.toList.flatMap operandObjs := by
-  obtain ⟨v,hv,mem⟩ := List.mem_flatMap.mp hx
-  exact List.mem_flatMap.mpr ⟨v,toList_mono h hv,mem⟩
-
 mutual
 
 /-- **The objects of reading a supplied value at a memo are among those at a larger memo.** -/
@@ -153,25 +148,23 @@ theorem supObjs_mono (hM : ∀ π o, M π = some o → M' π = some o) (a : Read
   | .text s, x, h => by simpa [supObjs] using h
   | .amount n fs, x, h => by
     simp only [supObjs, List.mem_append] at h ⊢
-    rcases h with h | h
-    · exact Or.inl h
-    · right
-      obtain ⟨o,ho,hx⟩ := List.mem_flatMap.mp h
-      exact List.mem_flatMap.mpr ⟨o,by simpa using readOut_mono hM (by simpa using ho :
-        readOut c M a.frame a.label a.ty T (.amount n fs) = some o),hx⟩
+    rcases h with (h | h) | h
+    · exact Or.inl (Or.inl h)
+    · exact Or.inl (Or.inr (toList_map_mono _ (fun _ => amountVal_mono hM) h))
+    · exact Or.inr (srcsOf_readOut_mono hM h)
   | .ratio n u, x, h => by simpa [supObjs] using h
   | .range y z, x, h => by
     simp only [supObjs, List.mem_append] at h ⊢
     rcases h with ((h | h) | h) | h
     · exact Or.inl (Or.inl (Or.inl (supObjs_mono hM a (endTy T) key y h)))
     · exact Or.inl (Or.inl (Or.inr (supObjs_mono hM a (endTy T) key z h)))
-    · exact Or.inl (Or.inr (operandObjs_mono (fun _ => supVal_mono hM (.range y z)) h))
+    · exact Or.inl (Or.inr (toList_map_mono _ (fun _ => supVal_mono hM (.range y z)) h))
     · exact Or.inr (srcsOf_readOut_mono hM h)
   | .list items, x, h => by
     simp only [supObjs, List.mem_append] at h ⊢
     rcases h with (h | h) | h
     · exact Or.inl (Or.inl (supObjsL_mono hM a (itemTy T) key items h))
-    · exact Or.inl (Or.inr (operandObjs_mono (fun _ => supVal_mono hM (.list items)) h))
+    · exact Or.inl (Or.inr (toList_map_mono _ (fun _ => supVal_mono hM (.list items)) h))
     · exact Or.inr (srcsOf_readOut_mono hM h)
   | .rows n, x, h => by simpa [supObjs] using h
 

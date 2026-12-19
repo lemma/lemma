@@ -3,11 +3,13 @@ public import Specification.Ir.Answers
 
 /-! The programs, annotations and requests that `plan` and the functions take:
 the numbers that name things (labels, names, goals, definitions, measures, units,
-code points, row counts, positions) are below 4,294,967,296 and the exponents of units and measures
+code points) are below 4,294,967,296 and the exponents of units and measures
 are below 2,147,483,648 in absolute value; a program is data of that size, and there is no other.
 
 `Named` is what the numbers must be, `Counted` is what the lists must be (fewer than 4,294,967,296
-items); the Rust data of `Specification.Link` holds exactly the first of them. A number written in
+items), for a program and its annotations; the Rust data of `Specification.Link` holds exactly the
+first of them. A request has no count, length, row number or position that is limited: what it asks
+of the machine is its work (`Ctx.requestWork`). A number written in
 a program or a request is within the limit of exact arithmetic, and a dimension of a measure
 has exponents of an `i64`, which is what the Rust holds. -/
 
@@ -92,6 +94,11 @@ def wordLimit : Nat := 2 ^ System.Platform.numBits
 /-- A rational must fit both the data format and the target's limb-vector indices. -/
 def numBitLimit : Nat := min (32 * nameLimit) (32 * (wordLimit - 1) + 1)
 
+/-- The most expressions of a program, and the most parts of one, that the machine has the indices
+for: a sixteenth of them (a place makes a cell for each part of its expression and for each binder
+around it). On 64 bits every program below `nameLimit` has the room. -/
+def partRoom : Nat := wordLimit / 16
+
 def NumSized (q : ℚ) : Prop :=
   Nat.size q.num.natAbs < numBitLimit ∧ Nat.size q.den < numBitLimit
 
@@ -153,7 +160,7 @@ def Program.Named (P : Program) : Prop :=
     ∀ e, P.HasExpr e → e.Named
 
 /-- Every list of a program has fewer than 4,294,967,296 items, and so has the set of its
-expressions. -/
+expressions, for which the machine has the indices (`partRoom`). -/
 def Program.Counted (P : Program) : Prop :=
   P.definitions.length < nameLimit ∧ P.measures.length < nameLimit ∧ (∀ m ∈ P.measures, m.Counted) ∧
     (∀ D ∈ P.definitions, D.members.length < nameLimit ∧ D.key.length < nameLimit ∧
@@ -164,10 +171,10 @@ def Program.Counted (P : Program) : Prop :=
     -- at most a bounded number for each table, so that their number is below the word of the Rust
     (P.definitions.map fun D => D.tables.length).sum < nameLimit ∧
     (∀ e, P.HasExpr e → e.Counted) ∧
-    -- an expression has at most 2^28 parts, and a program at most 2^28 expressions: the cells that
-    -- a place makes by the shape of its expression (arguments, factors, positions) are below 2^29
-    (∀ e, P.HasExpr e → e.parts.length ≤ 2 ^ 28) ∧
-    ∃ es : List Expr, (∀ e, P.HasExpr e → e ∈ es) ∧ es.length < nameLimit ∧ es.length ≤ 2 ^ 28
+    -- an expression and a program have the indices of the machine for the cells that a place makes
+    -- by the shape of its expression (arguments, factors, positions)
+    (∀ e, P.HasExpr e → e.parts.length ≤ partRoom) ∧
+    ∃ es : List Expr, (∀ e, P.HasExpr e → e ∈ es) ∧ es.length < nameLimit ∧ es.length ≤ partRoom
 
 /-- The dimension of every measure of a program has exponents of an `i64`. -/
 def Program.DimsFit (P : Program) : Prop := ∀ m, (P.dim m).Fits64
@@ -226,29 +233,29 @@ def Annotations.Representable (P : Program) (A : Annotations) : Prop :=
 
 /-! ## Requests -/
 
-/-- A key whose parts are below 4,294,967,296. -/
+/-- A key whose labels and applications, which name something of a program, are below
+4,294,967,296. A position is an index of the machine (`Ctx.requestIndex`). -/
 def Key.Named (k : Key) : Prop :=
   ∀ s ∈ k, match s with
     | .label l => l < nameLimit
     | .application n => n < nameLimit
-    | .position j => j < nameLimit
+    | .position _ => True
 
-/-- A request value whose numbers that name something are below 4,294,967,296. A number written in
-it may be beyond the limit of exact arithmetic: the value is then of the wrong shape. -/
+/-- A request value whose measures, units and code points are below 4,294,967,296. A number written in
+it may be beyond the limit of exact arithmetic: the value is then of the wrong shape. The length of
+a text or a list, the number of factors and the number of rows are indices of the machine
+(`ReqVal.index`). -/
 inductive ReqVal.Named : ReqVal → Prop where
   | bool {b : Bool} : ReqVal.Named (.bool b)
   | num {q : ℚ} (h : NumSized q) : ReqVal.Named (.num q)
-  | text {ps : List Nat} (h : ∀ p ∈ ps, p < nameLimit) (hc : ps.length < nameLimit) :
-      ReqVal.Named (.text ps)
+  | text {ps : List Nat} (h : ∀ p ∈ ps, p < nameLimit) : ReqVal.Named (.text ps)
   | amount {n : ℚ} {fs : List (Key × Nat × Nat × Int)} (h : NumSized n)
-      (hf : ∀ f ∈ fs, f.1.Named ∧ f.2.1 < nameLimit ∧ f.2.2.1 < nameLimit ∧ Exponent f.2.2.2)
-      (hc : fs.length < nameLimit) (hk : ∀ f ∈ fs, f.1.length < nameLimit) :
+      (hf : ∀ f ∈ fs, f.1.Named ∧ f.2.1 < nameLimit ∧ f.2.2.1 < nameLimit ∧ Exponent f.2.2.2) :
       ReqVal.Named (.amount n fs)
   | ratio {n : ℚ} {u : RatioUnit} (h : NumSized n) : ReqVal.Named (.ratio n u)
   | range {a b : ReqVal} (ha : ReqVal.Named a) (hb : ReqVal.Named b) : ReqVal.Named (.range a b)
-  | list {items : List ReqVal} (hi : ∀ x ∈ items, ReqVal.Named x) (hc : items.length < nameLimit) :
-      ReqVal.Named (.list items)
-  | rows {n : Nat} (h : n < nameLimit) : ReqVal.Named (.rows n)
+  | list {items : List ReqVal} (hi : ∀ x ∈ items, ReqVal.Named x) : ReqVal.Named (.list items)
+  | rows {n : Nat} : ReqVal.Named (.rows n)
 
 /-- The parts of a request value: the ends of a range and the items of a list. -/
 def ReqVal.parts : ReqVal → List ReqVal
@@ -302,22 +309,35 @@ noncomputable def Ctx.requestCost (c : Ctx) : Nat := sInf {n | c.RequestCostWith
 for every context of the functions). -/
 noncomputable def Ctx.requestPaths (c : Ctx) : Nat := c.reqPaths.ncard
 
-/-- The request of a context is finite, of keys and values within the limits, and it has fewer than
-4,294,967,296 distinct path prefixes and distinct subvalues (the Rust holds each once, in a table whose
-ids are a `usize`). -/
-def Ctx.RequestRepresentable (c : Ctx) : Prop :=
-  (∃ ks : List Key, ks.length < nameLimit ∧ ∀ k, c.req k ≠ none → k ∈ ks) ∧
-    (∀ k rv, c.req k = some rv → k.Named ∧ k.length < nameLimit ∧ rv.Named) ∧
-    (∃ ps : List Key, ps.length < nameLimit ∧ ∀ k ∈ c.reqPaths, k ∈ ps) ∧
-    (∃ vs : List ReqVal, vs.length < nameLimit ∧ ∀ y ∈ c.reqVals, y ∈ vs)
+/-- The number of a value that the Rust holds in an index: the length of a text or a list, the number
+of factors or the number of rows. -/
+def ReqVal.index : ReqVal → Nat
+  | .text ps => ps.length
+  | .amount _ fs => fs.length
+  | .list items => items.length
+  | .rows n => n
+  | _ => 0
 
-/-- The request path table has room for the first unused index. -/
-def Ctx.PathRoom (c : Ctx) : Prop :=
-  ∃ ps : List Key, ps.length < nameLimit ∧ ps.length + 1 < wordLimit ∧ ∀ k ∈ c.reqPaths, k ∈ ps
+/-- The largest number of a request that the Rust holds in an index: a position of a key that it
+names, or the number of a value (`ReqVal.index`). It is `0` when there is none. -/
+noncomputable def Ctx.requestIndex (c : Ctx) : Nat :=
+  sInf {n | (∀ k ∈ c.reqPaths, ∀ j, Segment.position j ∈ k → j ≤ n) ∧ ∀ y ∈ c.reqVals, y.index ≤ n}
+
+/-- The work of a request: the keys that it names, its values with their parts, each once, and the
+largest number that it holds in an index. -/
+noncomputable def Ctx.requestWork (c : Ctx) : Nat :=
+  c.requestPaths + c.reqVals.ncard + c.requestIndex
+
+/-- The request of a context is finite, and the numbers of its keys and values that name something of
+a program are named. No size of it is a limit: a request that asks more indices than the machine
+has (`Ctx.requestWork`) is a stop of the calls (`Answering`). -/
+def Ctx.RequestRepresentable (c : Ctx) : Prop :=
+  (∃ ks : List Key, ∀ k, c.req k ≠ none → k ∈ ks) ∧
+    ∀ k rv, c.req k = some rv → k.Named ∧ rv.Named
 
 /-- The input tables and limits can be encoded before allocating execution workspace. -/
 def Ctx.Encodable (c : Ctx) : Prop :=
-  c.prog.Encodable ∧ Annotations.Representable c.prog c.ann ∧ c.RequestRepresentable ∧ c.PathRoom
+  c.prog.Encodable ∧ Annotations.Representable c.prog c.ann ∧ c.RequestRepresentable
 
 /-- A context that the functions take: its program, the annotations of its plan and its request. -/
 def Ctx.Representable (c : Ctx) : Prop :=

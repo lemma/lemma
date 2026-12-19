@@ -74,6 +74,19 @@ theorem count_set_true {xs : List Bool} {i : Nat} (h : xs[i]? = some false) :
   rw [List.count_set hi, hv]
   simp
 
+theorem count_set_le {xs : List Bool} {i : Nat} :
+    xs.count true ≤ ((xs.set i true).set i false).count true + 1 := by
+  rw [List.set_set]
+  by_cases h : i < xs.length
+  · have h1 := List.getElem_cons_drop h
+    have h2 := List.take_append_drop i xs
+    rw [List.set_eq_take_append_cons_drop, ite_eq_left h]
+    conv_lhs => rw [← h2, ← h1]
+    simp only [List.count_append, List.count_cons]
+    split <;> split <;> omega
+  · rw [List.set_eq_of_length_le (by omega)]
+    omega
+
 theorem set_same {xs : List Bool} {i : Nat} {b : Bool} (h : xs[i]? = some b) : xs.set i b = xs := by
   obtain ⟨hi, hv⟩ := List.getElem?_eq_some_iff.mp h
   subst hv
@@ -424,6 +437,7 @@ theorem push_needs_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
     eval.query.world.World.push_needs W q ⦃ r => match r.1 with
       | .Ok _ => ∃ ps' n st', RoundRep nodes c w C r.2 heap ps' st' ∧ Pad W ps r.2 ps' n ∧
           (∀ i ∈ st, i ∈ st') ∧ Asked nodes r.2 heap ps' st' [] ∧
+          (∀ i ∈ st', i ∈ st ∨ ∃ ρ, ps'[i]? = some ρ ∧ Late.Within w c.ann τ ρ) ∧
           ∃ i ρ, st'.head? = some i ∧ ps'[i]? = some ρ ∧
             ν w c.ann ρ < ν w c.ann τ
       | .Err s => s = .Index ⦄ := by
@@ -447,16 +461,17 @@ theorem push_needs_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
     (measure := fun x : eval.query.world.World × Usize => x.2.val)
     (inv := fun x => x.2.val ≤ all.val.length ∧ ∃ ps1 n st1, RoundRep nodes c w C x.1 heap ps1 st1 ∧
       Pad W ps x.1 ps1 n ∧ (∀ i ∈ st, i ∈ st1) ∧
-      Asked nodes x.1 heap ps1 st1 (all.val.take x.2.val) ∧ (x.2.val < all.val.length →
+      Asked nodes x.1 heap ps1 st1 (all.val.take x.2.val) ∧
+      (∀ i ∈ st1, i ∈ st ∨ ∃ ρ, ps1[i]? = some ρ ∧ Late.Within w c.ann τ ρ) ∧ (x.2.val < all.val.length →
         ∃ i ρ, st1.head? = some i ∧ ps1[i]? = some ρ ∧
           ν w c.ann ρ < ν w c.ann τ))
-  · rintro ⟨W1, k⟩ ⟨hk, ps1, n, st1, R1, hpad, hsub, hask1, hhead⟩
+  · rintro ⟨W1, k⟩ ⟨hk, ps1, n, st1, R1, hpad, hsub, hask1, hnew, hhead⟩
     dsimp only at hk R1 hpad hask1 hhead ⊢
     unfold eval.query.world.World.push_needs_loop.body
     by_cases hk0 : k.val = 0
     · have hcmp : ¬ k > 0#usize := by rw [usize_pos_iff]; omega
       simp only [hcmp, ↓reduceIte, spec_ok]
-      exact ⟨ps1, n, st1, R1, hpad, hsub, by simpa [hk0] using hask1, hhead (by omega)⟩
+      exact ⟨ps1, n, st1, R1, hpad, hsub, by simpa [hk0] using hask1, hnew, hhead (by omega)⟩
     · have hcmp : k > 0#usize := by rw [usize_pos_iff]; omega
       simp only [hcmp, ↓reduceIte]
       obtain ⟨k1, hk1, hk1v⟩ := usize_sub_ok (x := k) (y := 1#usize)
@@ -465,7 +480,7 @@ theorem push_needs_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
       have hk1v' : k1.val = k.val - 1 := by rw [hk1v]; simp
       have hkl : k1.val < all.val.length := by omega
       rw [vec_index_ok (List.getElem?_eq_getElem hkl), bind_ok]
-      obtain ⟨ρ, hρ, hg, hlt, hfin⟩ := hall all.val[k1.val] (by
+      obtain ⟨ρ, hρ, hg, hlt, hfin, hin⟩ := hall all.val[k1.val] (by
         rw [← hav]; exact List.getElem_mem hkl)
       have hpl : W.waiting.val.length = ps.length := R.core.waitingLen
       refine spec_bind (push_need_spec R1 hρ hg
@@ -485,17 +500,35 @@ theorem push_needs_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, spec_ok]
         obtain ⟨ps2, m, i, R2, hi, hpad2, hask2⟩ := hr
         refine ⟨⟨by omega, ps2, n + m, _, R2, hpad.trans hpad2, fun j hj => ?_, hask2,
-          fun _ => ⟨i, ρ, rfl, hi, hlt⟩⟩, by omega⟩
+          fun j hj => ?_, fun _ => ⟨i, ρ, rfl, hi, hlt⟩⟩, by omega⟩
+        swap
+        · rcases List.mem_cons.mp hj with rfl | hj
+          · exact Or.inr ⟨ρ, hi, hin⟩
+          · exact (hnew j (List.mem_of_mem_erase hj)).imp_right fun ⟨σ, h1, h2⟩ =>
+              ⟨σ, QueryWays.pre_get hpad2.places h1, h2⟩
         by_cases hji : j = i
         · subst hji; exact List.mem_cons_self
         · exact List.mem_cons_of_mem _ ((List.mem_erase_of_ne hji).mpr (hsub j hj))
   · refine ⟨by simp, ps, 0, st, R, ⟨List.prefix_refl _, rfl, rfl, rfl, rfl, rfl, by simp [hW0],
-      by simp [hW0]⟩, fun i hi => hi, ?_, fun h => ?_⟩
+      by simp [hW0]⟩, fun i hi => hi, ?_, fun i hi => Or.inl hi, fun h => ?_⟩
     · have : all.val.take (alloc.vec.Vec.len all).val = q :: wd.val := by
         rw [← hav]; simp
       rw [this]
       exact hask0
     · simp at h
+
+/-- The frame of each place more that is read late satisfies every check that the frame of `π` does. -/
+def LaterIn (c : Ctx) (w : Late.World) (π : Place) (W W' : eval.query.world.World) (ps' : List Place) :
+    Prop :=
+  ∀ i ∈ W'.later.items.val.map (·.val), i ∈ W.later.items.val.map (·.val) ∨
+    ∃ ρ, ps'[i]? = some ρ ∧ Late.Within w c.ann π ρ
+
+theorem Move.later_in {id n : Nat} {π : Place}
+    {W W' : eval.query.world.World} {heap heap' : eval.heap.Heap} {ps ps' : List Place}
+    (M : Move nodes c w id W heap ps W' heap' ps' n) (hπ : ps[id]? = some π) : LaterIn c w π W W' ps' :=
+  fun i hi => (M.laterIn i hi).imp_right fun ⟨σ, ρ, h1, h2, h3⟩ => by
+    cases (QueryWays.pre_get M.step.places hπ).symm.trans h1
+    exact ⟨ρ, h2, h3⟩
 
 /-- **What `World::advance` gives** when it finishes the good place `π` of the id `id`: its exact
 record, with what the record reads among the places of the round, and the comparison with the round
@@ -521,6 +554,7 @@ structure Advanced (nodes : List ir.program.Node) (c : Ctx) (w : Late.World) (id
   late : w.cut → ∀ ρ, LateRead w π ρ → InLater W' ps' ρ
   asked : ∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), W'.asked.val[i]? = some v →
     (i ≠ id.val ∧ W.asked.val[i]? = some v) ∨ v.val = []
+  laterIn : LaterIn c w π W W' ps'
 
 /-- What a round made, with the place that `World::advance` finished. -/
 theorem Advanced.making {id : Usize} {π : Place} {W W' : eval.query.world.World}
@@ -595,11 +629,12 @@ theorem advance_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δR
       | .Ok _ => ∃ ps' n, Advanced nodes c w id π W heap ps r.2.1 r.2.2 ps' n
       | .Err (.Need q) => ∃ ps' n, Step nodes c w W heap ps r.2.1 r.2.2 ps' n ∧
           r.2.1.finished.val = W.finished.val ++ List.replicate n false ∧
-          r.2.1.wanted.val.length + 1 ≤ Usize.max ∧
+          r.2.1.wanted.val.length + 1 ≤ Usize.max ∧ (q :: r.2.1.wanted.val).Nodup ∧
           (∀ x ∈ q :: r.2.1.wanted.val, NeedOf nodes c w r.2.1 r.2.2 ps' π x) ∧
-          ∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), r.2.1.asked.val[i]? = some v →
+          (∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), r.2.1.asked.val[i]? = some v →
             (i ≠ id.val ∧ (W.asked.val[i]? = some v ∨ v.val = [])) ∨ (i = id.val ∧ v.val.Nodup ∧
-              ∀ p ∈ v.val, Finished nodes r.2.1 r.2.2 ps' p ∨ p ∈ q :: r.2.1.wanted.val)
+              ∀ p ∈ v.val, Finished nodes r.2.1 r.2.2 ps' p ∨ p ∈ q :: r.2.1.wanted.val)) ∧
+          LaterIn c w π W r.2.1 ps'
       | .Err (.Stop s) => s = .Index ⦄ := by
   unfold eval.query.world.World.advance
   rw [vec_index_ok hfin, bind_ok]
@@ -615,17 +650,19 @@ theorem advance_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δR
       | .Ok _ => ∃ ps' n, Advanced nodes c w id π W heap ps W2 heap2 ps' n
       | .Err (.Need q) => ∃ ps' n, Step nodes c w W heap ps W2 heap2 ps' n ∧
           W2.finished.val = W.finished.val ++ List.replicate n false ∧
-          W2.wanted.val.length + 1 ≤ Usize.max ∧
+          W2.wanted.val.length + 1 ≤ Usize.max ∧ (q :: W2.wanted.val).Nodup ∧
           (∀ x ∈ q :: W2.wanted.val, NeedOf nodes c w W2 heap2 ps' π x) ∧
-          ∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), W2.asked.val[i]? = some v →
+          (∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), W2.asked.val[i]? = some v →
             (i ≠ id.val ∧ (W.asked.val[i]? = some v ∨ v.val = [])) ∨ (i = id.val ∧ v.val.Nodup ∧
-              ∀ p ∈ v.val, Finished nodes W2 heap2 ps' p ∨ p ∈ q :: W2.wanted.val)
+              ∀ p ∈ v.val, Finished nodes W2 heap2 ps' p ∨ p ∈ q :: W2.wanted.val)) ∧
+          LaterIn c w π W W2 ps'
       | .Err (.Stop s) => s = .Index := by
     intro h W2 heap2 Q hr
     cases h with
     | Need q =>
-      obtain ⟨ps1, n, M, hwl, hneed, hid⟩ := hr
-      refine ⟨ps1, n, M.step, M.finished, hwl, hneed, fun i v hv => ?_⟩
+      obtain ⟨ps1, n, M, hwl, hnd, hneed, hid⟩ := hr
+      refine ⟨ps1, n, M.step, M.finished, hwl, hnd, hneed, fun i v hv => ?_,
+        M.later_in hπ⟩
       by_cases hi : i = id.val
       · subst hi
         exact Or.inr ⟨rfl, hid v hv⟩
@@ -646,10 +683,10 @@ theorem advance_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δR
     simp only [uncurry]
     cases r1 with
     | Err h =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+      simp only [bind_ok, from_halt, spec_ok]
       exact err h W2 heap1 (hr1.after M)
     | Ok _ =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    simp only [bind_ok]
     obtain ⟨ps2, n2, M2, K2, hj⟩ := hr1
     dsimp only at M2 K2 hj
     have M12 := M.trans M2
@@ -682,7 +719,8 @@ theorem advance_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δR
       { heap := hst.heap, wf := hst.wf, ctx := hst.ctx, kind := hst.kind, places := hst.places
         len := hst.len, ways := hst.ways, stack := hst.stack, waiting := hst.waiting
         later := hst.later, core := ?_, finished := ?_, wanted := K2.wanted, made := ?_
-        judged := ?_, late := fun hc ρ hρ => ?_, asked := fun i v hv => ?_ }⟩
+        judged := ?_, late := fun hc ρ hρ => ?_, asked := fun i v hv => ?_
+        laterIn := M12.later_in hπ }⟩
     · refine
         { hW2 with
           table := hpt
@@ -767,14 +805,28 @@ theorem RStep.refl {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Li
     List.prefix_refl _⟩
 
 /-- A step of a round gets further: it finishes a place, or starts one, or puts a place on top that
-is below the place `τ` on top before it. -/
-def Further (c : Ctx) (w : Late.World) (W W' : eval.query.world.World) (ps' : List Place) (st' : List Nat)
-    (τ : Place) : Prop :=
-  W.finished.val.count true < W'.finished.val.count true ∨
+is below the place `τ` on top before it. Only the place `top` that it finishes may stop waiting, and the
+place that a step puts on top does not wait. -/
+def Further (c : Ctx) (w : Late.World) (W W' : eval.query.world.World) (top : Nat) (ps' : List Place)
+    (st' : List Nat) (τ : Place) : Prop :=
+  (W'.finished.val.count true = W.finished.val.count true + 1 ∧
+    W.waiting.val.count true ≤ W'.waiting.val.count true + 1) ∨
   (W'.finished.val.count true = W.finished.val.count true ∧
-    (W.waiting.val.count true < W'.waiting.val.count true ∨
-      (W'.waiting.val.count true = W.waiting.val.count true ∧ ∃ i ρ, st'.head? = some i ∧
-        ps'[i]? = some ρ ∧ ν w c.ann ρ < ν w c.ann τ)))
+    (∀ i, st'.head? = some i → W'.waiting.val[i]? ≠ some true) ∧
+    ((W.waiting.val[top]? = some false ∧
+        W'.waiting.val.count true = W.waiting.val.count true + 1) ∨
+      (W.waiting.val[top]? = some true ∧
+        W'.waiting.val.count true = W.waiting.val.count true ∧ ∃ i ρ, st'.head? = some i ∧
+          ps'[i]? = some ρ ∧ ν w c.ann ρ < ν w c.ann τ)))
+
+/-- What a step of a round at the place `τ` of the id `top` brings in: the frame of each place more on the
+stack and of each place more that is read late satisfies every check that the frame of `τ` does, and
+only `top` gets finished. -/
+structure Brings (c : Ctx) (w : Late.World) (W W' : eval.query.world.World) (top : Nat) (ps' : List Place)
+    (st st' : List Nat) (τ : Place) : Prop where
+  stack : ∀ i ∈ st', i ∈ st ∨ ∃ ρ, ps'[i]? = some ρ ∧ Late.Within w c.ann τ ρ
+  later : LaterIn c w τ W W' ps'
+  finished : ∀ i : Nat, W'.finished.val[i]? = some true → W.finished.val[i]? = some true ∨ i = top
 
 /-- **`World::round_step`**: the place on top of the stack finished and taken off, or the places it
 needs put on top. -/
@@ -786,8 +838,8 @@ theorem round_step_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = 
     eval.query.world.World.round_step W heap top ⦃ r => match r.1 with
       | .Ok _ => ∃ ps' st', RoundRep nodes c w C r.2.1 r.2.2 ps' st' ∧
           Asked nodes r.2.1 r.2.2 ps' st' [] ∧
-          RStep nodes W heap ps r.2.1 r.2.2 ps' ∧ Further c w W r.2.1 ps' st' τ ∧
-          ∀ i ∈ top.val :: rest, i ∈ st' ∨ r.2.1.finished.val[i]? = some true
+          RStep nodes W heap ps r.2.1 r.2.2 ps' ∧ Further c w W r.2.1 top.val ps' st' τ ∧
+          Brings c w W r.2.1 top.val ps' (top.val :: rest) st' τ ∧ ∀ i ∈ top.val :: rest, i ∈ st' ∨ r.2.1.finished.val[i]? = some true
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.world.World.round_step
   have htl : top.val < ps.length := R.lt _ List.mem_cons_self
@@ -889,7 +941,7 @@ theorem round_step_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = 
             rw [hf1, List.getElem?_set_self hfl]
           · exact Or.inr (Or.inr ⟨σ, j, heapExtends_place hst.heap hσ,
               QueryWays.pre_get hst.places hj, hab⟩)
-    refine ⟨ps1, rest, ?_, hask1, ?_, Or.inl (by show _ < W1.finished.val.count true; omega), ?_⟩
+    refine ⟨ps1, rest, ?_, hask1, ?_, Or.inl ⟨hcnt, ?_⟩, ?_, ?_⟩
     · refine
         { core := { hst.core with waitingLen := ?_ }
           stack := hns
@@ -912,6 +964,16 @@ theorem round_step_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = 
       · exact chain_mono hchain (fun i hi => R.lt i (List.mem_cons_of_mem _ hi)) hst.places
           fun j _ hj => (hwb j hj).2
     · refine ⟨⟨hst.heap, hst.wf, hst.ctx, hst.kind, hst.places, hst.ways, hfk⟩, hst.later⟩
+    · show _ ≤ (W1.waiting.set top false).val.count true + 1
+      rw [hwv1, hwt1, List.set_append_left _ _ (by rw [List.length_set]; exact hwl), count_app_false]
+      exact count_set_le
+    · refine ⟨fun i hi => Or.inl (List.mem_cons_of_mem _ hi), hst.laterIn, fun i hi => ?_⟩
+      change W1.finished.val[i]? = some true at hi
+      rw [hf1] at hi
+      by_cases h : top.val = i
+      · exact Or.inr h.symm
+      · rw [List.getElem?_set_ne h] at hi
+        exact Or.inl (getElem?_rep_false hi).2
     · intro i hi
       rcases List.mem_cons.mp hi with rfl | hi
       · right
@@ -924,7 +986,7 @@ theorem round_step_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = 
       simp only [spec_ok]
       exact hr
     | Need q =>
-      obtain ⟨ps1, n, hst, hf1, hwl1, hneed, ha1⟩ := hr
+      obtain ⟨ps1, n, hst, hf1, hwl1, -, hneed, ha1, hlin⟩ := hr
       dsimp only at hst hf1 hwl1 hneed ha1 ⊢
       have hwt1 : W1.waiting.val = W.waiting.val.set top.val true ++ List.replicate n false := by
         rw [hst.waiting]
@@ -999,7 +1061,7 @@ theorem round_step_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = 
       cases r1 with
       | Err s => exact hr1
       | Ok u =>
-        obtain ⟨ps2, m, st2, R2, hpad, hsub, hask2, hhd⟩ := hr1
+        obtain ⟨ps2, m, st2, R2, hpad, hsub, hask2, hnew, i0, ρ0, hi0, hρ0, hlt0⟩ := hr1
         dsimp only at R2 hpad ⊢
         have hfc : W2.finished.val.count true = W.finished.val.count true := by
           rw [hpad.finished, count_app_false, hcnt]
@@ -1008,18 +1070,38 @@ theorem round_step_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = 
         refine ⟨ps2, st2, R2, hask2, ⟨⟨hst.heap, hst.wf, hpad.ctx.trans hst.ctx, hpad.kind.trans hst.kind,
           hst.places.trans hpad.places, by rw [hpad.ways]; exact hst.ways, fun i hi => ?_⟩,
           by rw [hpad.later]; exact hst.later⟩,
-          Or.inr ⟨hfc, ?_⟩, fun i hi => Or.inl (hsub i hi)⟩
+          Or.inr ⟨hfc, ?_, ?_⟩, ⟨hnew, fun i hi => ?_, fun i hi => Or.inl ?_⟩,
+          fun i hi => Or.inl (hsub i hi)⟩
         · rw [hpad.finished, hf1]
           exact getElem?_app_false (getElem?_app_false hi)
+        · intro i hi hw
+          rw [hi0] at hi
+          cases hi
+          rw [hpad.waiting] at hw
+          have hw := (getElem?_rep_false hw).2
+          obtain ⟨π, hπ, -⟩ := R1.todo i0 (R1.waits i0 hw)
+          cases (QueryWays.pre_get hpad.places hπ).symm.trans hρ0
+          by_cases h : i0 = top.val
+          · subst h
+            rw [hτ1] at hπ
+            cases hπ
+            exact lt_irrefl _ hlt0
+          · have hjr : i0 ∈ rest := (List.mem_cons.mp (R1.waits i0 hw)).resolve_left h
+            exact lt_asymm hlt0 ((List.pairwise_cons.mp R1.chain).1 i0 hjr hw τ _ hτ1 hπ)
+        rotate_left
+        · rw [hpad.later] at hi
+          exact (hlin i hi).imp_right fun ⟨σ, h1, h2⟩ => ⟨σ, QueryWays.pre_get hpad.places h1, h2⟩
+        · rw [hpad.finished, hf1] at hi
+          exact (getElem?_rep_false (getElem?_rep_false hi).2).2
         · cases hb : W.waiting.val[top.val]'hwl with
           | false =>
             left
-            rw [hwc, count_set_true (by rw [List.getElem?_eq_getElem hwl, hb])]
-            omega
+            exact ⟨by rw [List.getElem?_eq_getElem hwl, hb],
+              by rw [hwc, count_set_true (by rw [List.getElem?_eq_getElem hwl, hb])]⟩
           | true =>
             right
             rw [set_same (by rw [List.getElem?_eq_getElem hwl, hb])] at hwc
-            exact ⟨hwc, hhd⟩
+            exact ⟨by rw [List.getElem?_eq_getElem hwl, hb], hwc, i0, ρ0, hi0, hρ0, hlt0⟩
 
 /-- **`World::round`** from a stack: every place on it finished. -/
 theorem round_loop_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust) (hag : Again w)
@@ -1083,7 +1165,7 @@ theorem round_loop_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = 
       exact hr
     | Ok u =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, spec_ok]
-      obtain ⟨ps2, st2, R2, hask2, hst2, hfur, hkeep⟩ := hr
+      obtain ⟨ps2, st2, R2, hask2, hst2, hfur, -, hkeep⟩ := hr
       dsimp only at R2 hst2 hfur hkeep
       obtain ⟨D2, hD2⟩ := hrank ps2 st2
       refine ⟨_, ⟨ps2, st2, D2, R2, hask2, hst1.trans hst2, ?_, hD2, rfl⟩, ?_⟩
@@ -1102,7 +1184,7 @@ theorem round_loop_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = 
           omega
         have hDτ : D = ν w c.ann τ := hD top.val τ rfl hτ
         rw [Prod.Lex.toLex_lt_toLex]
-        rcases hfur with h | ⟨h, h' | ⟨h', i, ρ, hi, hρ, hlt⟩⟩
+        rcases hfur with ⟨h, -⟩ | ⟨h, -, ⟨-, h'⟩ | ⟨-, h', i, ρ, hi, hρ, hlt⟩⟩
         · left
           show B - _ < B - _
           omega

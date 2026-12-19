@@ -27,7 +27,7 @@ theorem holds_size_iff (P : Program) (A : Annotations) (dl ml ul : Nat)
     Spot.Holds P A k (Spot.size dl ml ul) ↔
       ∀ D T R, P.definitions[dl]? = some D → T ∈ D.tables → T.measure = ml → R ∈ T.rows →
         R.name = ul → RowHolds P A dl ml ul T R k := by
-  cases k <;> simp only [Spot.Holds, RowHolds] <;> simp
+  cases k <;> simp only [Spot.Holds, RowHolds]
 
 /-- The body of `holds_row`, with the tuple taken apart. -/
 theorem holds_row_eq (rp : ir.program.Program) (ra : ir.annotations.Annotations)

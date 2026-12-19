@@ -90,11 +90,14 @@ theorem ReadsSup.sources {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : N
   | text hs' => simp [Outcome.sources] at hs
   | amount hs' hj hg ho =>
     rename_i M' n fs os osS rj
-    rcases strict_sub' (P := fun vs => ∃ e,
-        ScaleFailure (some n) (vs.drop fs.length) fs.length (fs.map fun f => f.2.2.2) e ∧
+    rcases strict_sub' (P := fun vs => ∃ qs e, (vs.drop fs.length).mapM numOf = some qs ∧
+        qs.length = fs.length ∧ (∀ q ∈ qs, 0 < q) ∧
+        suppliedProduct n (qs.zip (fs.map fun f => f.2.2.2)) = .error e ∧
         s = ⟨c.subject Φ, e.2.requirement e.1 (vs.drop fs.length)⟩) ho hs
-      (fun vs o' h1 h2 => by simpa only [List.length_map] using suppliedOut_fails h1 h2)
-      with ⟨x, hx, hxs⟩ | ⟨vs, hv, e, failure, hse⟩
+      (fun vs o' h1 h2 => by
+        obtain ⟨qs, e, hq, hl, hp, he, hse⟩ := suppliedOut_fails h1 h2
+        simp only [List.length_map] at hl
+        exact ⟨qs, e, hq, hl, hp, he, hse⟩) with ⟨x, hx, hxs⟩ | ⟨vs, hv, qs, e, hq, hl, hp, he, hse⟩
     · rcases List.mem_append.mp hx with hx | hx
       · rcases hj.reads_of' ⟨x, hx, hxs⟩ with h1 | ⟨h1, q, hq, h2⟩
         · exact Or.inl (h1.mono fun y hy => List.mem_append_left _ hy)
@@ -108,7 +111,7 @@ theorem ReadsSup.sources {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : N
     · right
       refine ⟨by rw [hse], ?_⟩
       rw [hse]
-      exact SuppliedFails.amount hs' hj hg hv failure
+      exact SuppliedFails.amount hs' hj hg hv hq hl hp he
   | ratio hs' ho =>
     rename_i n u
     obtain ⟨r, hr, hmap⟩ := Option.map_eq_some_iff.mp ho

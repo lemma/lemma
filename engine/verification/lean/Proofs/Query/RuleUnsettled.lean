@@ -56,7 +56,8 @@ theorem At.paths (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap ps) 
   have M : Move nodes c w id.val W heap ps { W with paths := p1 } heap' ps 0 :=
     ⟨⟨hg.1, hg.2.1, rfl, rfl, List.prefix_refl _, rfl, List.prefix_refl _, rfl, rfl, rfl, by simp, by simp,
       List.prefix_refl _, WorldMono.worldCore_mono hC hg.1 hg.2.1 (hg.2.2.2 A.known.core.small)⟩, by simp,
-      fun _ _ => rfl, fun _ _ _ h => Or.inl h⟩
+      fun _ _ => rfl, fun _ _ _ h => Or.inl h,
+      fun _ h => Or.inl h, fun _ v h => ⟨v, h, Nat.le_refl _⟩⟩
   exact ⟨M, A.next M (A.known.move M A.known.wanted fun _ h => Or.inl h)⟩
 
 /-! ## `supplies` -/
@@ -367,7 +368,7 @@ theorem unsettled_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = �
             nodes := A2.known.core.nodesEq
         obtain ⟨b, hbe, hiff⟩ := Machine.shape_of_member_ok hE
           (by rw [hN]; exact heapExtends_frame hg2.1 hf1) rfl hD hm hrv
-          (hrep.2.2.2.1 _ rv hsome).2.2
+          (hrep.2.2.2 _ rv hsome).2
           (hkn.rep (nodes := ({ W with paths := p1 } : eval.query.world.World).ctx.program.exprs.nodes.val)
             (M := Memo.ofEntries []) (F := False) _root_.id)
         rw [hbe, bind_ok]

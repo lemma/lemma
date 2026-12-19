@@ -21,7 +21,7 @@ namespace Lemma.Link.QuerySearch
 
 open Lemma.Link Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Ir Lemma.Ir.AbsStep
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family Lemma.Ir.RecordJoin
-open Lemma.Link.WorldEnsure (Fit AskErr Asks askErr_one below_of_errRead)
+open Lemma.Link.WorldEnsure (Fit AskErr Asks askErr_one wanted_of_errRead)
 open Lemma.Link.QueryAStep (AStepPost AStepOk AStepSets)
 
 open Classical in
@@ -136,12 +136,26 @@ theorem below_member (F : FamWorld w A) (hcut : ¬ w.CutAt Φ e) (hg : Late.Good
   let g : Place → Outcome := fun ρ => if ρ = ⟨Φ, e⟩ then .val (.inst j) else finalWitness w.ctx ρ
   have hMe : (fun ρ => some (g ρ)) ⟨Φ, e⟩ = some (.val (.inst j)) := by simp [g]
   refine WorldEnsure.below_of_step (M := fun ρ => some (g ρ)) F hg (k := 1) (Step.project (l := lab) (ds := ds) (ty := ty)
-    (m := m) hMe hD hm rfl) rfl (throughOk_of_not_cut (throughs_project hcut) _) fun i hi r o' hr ho' => ?_
+    (m := m) hMe hD hm rfl) rfl (throughOk_of_not_cut (throughs_project hcut) (by simp [Expr.bodyOp?]) _) fun i hi r o' hr ho' => ?_
   obtain rfl : i = 0 := by omega
   simp only [List.getElem?_cons_zero, Option.some.injEq] at hr
   subst hr
   cases hMe.symm.trans ho'
   exact hj
+
+theorem wanted_member (F : FamWorld w A) (hcut : ¬ w.CutAt Φ e) (hg : Late.GoodP w A ⟨Φ, .project e lab ds ty⟩) {j : Instance}
+    {D : Definition} {m : MemberDecl} (hj : Late.MayOut w ⟨Φ, e⟩ (.val (.inst j)))
+    (hD : w.ctx.prog.definitions[j.definition]? = some D) (hm : D.member lab = some m) :
+    WorldEnsure.Wanted w A ⟨Φ, .project e lab ds ty⟩ ⟨j.frame lab, m.expr⟩ := by
+  refine ⟨below_member F hcut hg hj hD hm, .read (k := 1) (Step.project (l := lab) (ds := ds) (ty := ty)
+    (M := fun ρ => some (if ρ = ⟨Φ, e⟩ then .val (.inst j) else finalWitness w.ctx ρ)) (m := m) (by simp) hD hm rfl)
+    rfl fun i hi r x hr hx => ?_⟩
+  obtain rfl : i = 0 := by omega
+  simp only [List.getElem?_cons_zero, Option.some.injEq] at hr
+  subst hr
+  simp only [↓reduceIte, Option.some.injEq] at hx
+  subst hx
+  exact ⟨(F.ranked.project hg).1, hj⟩
 
 /-- **The error of `abstract_member`** is that of the rule of the projection. -/
 theorem askErr_member {nodes : List ir.program.Node} (F : FamWorld w A) (hcut : ¬ w.CutAt Φ e)
@@ -153,9 +167,9 @@ theorem askErr_member {nodes : List ir.program.Node} (F : FamWorld w A) (hcut : 
   · refine ⟨⟨Φ, e⟩, [], [], hq, by simp [hm], .nil, List.nodup_singleton _, fun ρ hρ => ?_⟩
     simp only [List.mem_singleton] at hρ
     subst hρ
-    exact ⟨hn, below_of_errRead F hg (errRead_head (ps := ps)
+    exact ⟨hn, wanted_of_errRead F hg (fun _ h => by cases h) (errRead_head (ps := [])
       (M := fun _ => some (finalWitness w.ctx ⟨Φ, e⟩))
-      (Step.projectNone rfl (finalWitness_noValue w.ctx ⟨Φ, e⟩)) rfl (throughOk_of_not_cut (throughs_project hcut) _))⟩
+      (Step.projectNone rfl (finalWitness_noValue w.ctx ⟨Φ, e⟩)) rfl (throughOk_of_not_cut (throughs_project hcut) (by simp [Expr.bodyOp?]) _))⟩
   · obtain ⟨q0, tl, rfl⟩ : ∃ q0 tl, miss = q0 :: tl := by
       cases miss with
       | nil => cases hhd
@@ -171,7 +185,7 @@ theorem askErr_member {nodes : List ir.program.Node} (F : FamWorld w A) (hcut : 
       rw [hσs] at hρ
       obtain ⟨hmem, hn⟩ := List.mem_filter.mp hρ
       obtain ⟨j, D, m, hj, hD, hmm, rfl⟩ := (mem_memberPlaces (hA _ hin) lab ρ).mp hmem
-      exact ⟨by simpa using hn, below_member F hcut hg hj hD hmm⟩
+      exact ⟨by simpa using hn, wanted_member F hcut hg hj hD hmm⟩
 
 variable {ctx : eval.context.Ctx} {rr : eval.query.astep.ReadReps} {place : eval.outcome.Place}
 
@@ -216,7 +230,7 @@ theorem project_rule_spec (P : RepsAt w A ⟨ctx, rr⟩ heap ps R)
     fun r s _ _ => by simp
   have Sr := searchAt_plain (mode := .Pass) P Q trivial (fun l fb => by simp) rfl
   simp only [lift, bind_ok]
-  refine spec_bind (search_part Sr trivial (throughOk_of_not_cut (throughs_project hcut)) rfl hps (pinnedF_nil _ _ _) _ rfl more hmore) ?_
+  refine spec_bind (search_part Sr trivial (throughOk_of_not_cut (throughs_project hcut) (by simp [Expr.bodyOp?])) rfl hps (pinnedF_nil _ _ _) _ rfl more hmore) ?_
   rintro ⟨res, heap1, more1⟩ ⟨hK1, herr, hok⟩
   dsimp only at hK1 herr hok
   simp only [Std.uncurry_apply_pair]

@@ -486,7 +486,7 @@ theorem key_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
         (Late.MayBePresent w ⟨Φ, l⟩ →
           ∀ e Ψ, Thunk.pending e Ψ ∈ (R ⟨Φ, l⟩).elems →
             Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)) ⦄ := by
-    refine spec_bind (recall_spec A hlp (below_of_mu hnl hop)) ?_
+    refine spec_bind (recall_spec A hlp (below_of_mu hnl hop .same)) ?_
     rintro ⟨r, W1⟩ hr1
     simp only [uncurry]
     cases r with
@@ -519,7 +519,7 @@ theorem key_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
     obtain ⟨ts, hts, htf⟩ := hlr.1.2.1
     have hbel : ∀ e Ψ, Thunk.pending e Ψ ∈ (R ⟨Φ, l⟩).elems →
         Below w c.ann ⟨Φ, x⟩ ⟨Ψ, e⟩ := fun e Ψ h =>
-      below_elem H hnl hop (fun h => absurd h hc) ((hrec.elems _).mpr (Or.inl h))
+      below_elem H hnl hop .same (fun h => absurd h hc) ((hrec.elems _).mpr (Or.inl h))
     have hT : ThunksOf nodes heap lr.elems (· ∈ (R ⟨Φ, l⟩).elems) := thunksOf_list hts htf
     refine spec_bind (elements_known_spec A1 (hfit.mono (by omega)) hT hbel) ?_
     rintro ⟨r, W2⟩ hr2

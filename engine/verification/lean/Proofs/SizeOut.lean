@@ -11,28 +11,29 @@ theorem sizeOut_cases {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
   cases oe with
   | violation => cases h; exact .inl rfl
   | val v =>
-    obtain ⟨_, _, he⟩ := Option.map_eq_some_iff.mp h
-    cases hf : scaleFault m u v with
-    | none => simp [hf] at he; exact .inl he.symm
-    | some r => simp [hf] at he; exact .inr ⟨r, he.symm⟩
+    simp only [sizeOut] at h
+    split at h
+    · split at h
+      · exact .inr ⟨_, (Option.some.inj h).symm⟩
+      · exact .inl (Option.some.inj h).symm
+    · contradiction
 
-/-- A size that is a value is a positive number, and the outcome of its row. -/
+/-- A size that is a value is a number greater than zero, and the outcome of its row. -/
 theorem sizeOut_val {c : Ctx} {Φ : Frame} {m u : Nat} {oe : Outcome} {v : Value}
     (h : sizeOut c Φ m u oe = some (.val v)) :
-    ∃ q, v.magnitude = some q ∧ 0 < q ∧ oe = .val v := by
+    ∃ q, numOf v = some q ∧ 0 < q ∧ oe = .val v := by
   cases oe with
   | violation S hS => simp [sizeOut] at h
   | val v0 =>
-    obtain ⟨q, hq, he⟩ := Option.map_eq_some_iff.mp h
-    cases hf : scaleFault m u v0 with
-    | some r => simp [hf, Ctx.raise] at he
-    | none =>
-      simp only [hf, Outcome.val.injEq] at he
-      subst v
-      refine ⟨q, hq, ?_, rfl⟩
-      cases v0 <;> simp [Value.magnitude, Value.countMagnitude] at hq <;> subst q
-      all_goals
-        simp [scaleFault, numOf] at hf
-        first | exact_mod_cast hf | (split_ifs at hf; simp_all)
+    simp only [sizeOut] at h
+    split at h
+    · rename_i q hq
+      split at h
+      · simp [Ctx.raise] at h
+      · rename_i hp
+        simp only [Option.some.injEq, Outcome.val.injEq] at h
+        subst h
+        exact ⟨q, hq, not_le.mp hp, rfl⟩
+    · contradiction
 
 end Lemma.Ir

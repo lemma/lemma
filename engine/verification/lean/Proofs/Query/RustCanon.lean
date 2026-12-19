@@ -178,7 +178,7 @@ theorem memoGet_renamed {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
 /-- The ids that `kids` gives for a cell: the cells it holds, and none for a key. -/
 def cellKids (heap : eval.heap.Heap) : eval.heap.Cell → List Nat
-  | .PathPush _ _ | .Radical _ _ | .Pair _ _ => []
+  | .PathPush _ _ => []
   | c => cellParts heap c
 
 /-- A cell whose kids `kids` reads: no subject, source or violation, and its ranges within the
@@ -416,7 +416,7 @@ theorem stands_kids {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     | push h0 _ _ => cases Lists.cell_eq hc h0; exact ⟨trivial, fun j hj => by cases hj⟩
   · cases hv with
     | bool h0 => cases Lists.cell_eq hc h0; exact ⟨trivial, fun j hj => by cases hj⟩
-    | num h0 | radical h0 | pair h0 => cases Lists.cell_eq hc h0; exact ⟨trivial, fun j hj => by cases hj⟩
+    | num h0 => cases Lists.cell_eq hc h0; exact ⟨trivial, fun j hj => by cases hj⟩
     | amt h0 => cases Lists.cell_eq hc h0; exact ⟨trivial, fun j hj => by cases hj⟩
     | text h0 => cases Lists.cell_eq hc h0; exact ⟨trivial, fun j hj => by cases hj⟩
     | range h0 hx hy =>

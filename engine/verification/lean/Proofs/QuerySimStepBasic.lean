@@ -1,5 +1,4 @@
 module
-public import Proofs.Fails
 public import Proofs.QuerySimBasic
 
 /-! The basic rules of a place, followed from a source world into a target world: literals, `self`, members, binders, projections, applications,
@@ -558,22 +557,23 @@ theorem sizeOut_sim {w : World} {c c' : Ctx} {Φ Ψ : Frame} {m u : Nat} {oe oe'
     ∃ o', sizeOut c' Ψ m u oe' = some o' ∧ ORel w o o' := by
   cases hr with
   | @val v v' hv =>
-    obtain ⟨q,hq,eq⟩ := Option.map_eq_some_iff.mp h
-    have hview : view v ≠ none := by
-      cases v <;> simp [Value.magnitude,Value.countMagnitude] at hq <;> simp [view]
-      rename_i q' m'
-      cases m' <;> simp
-    rw [VRel.eq_of_view hv hview]
-    cases hf : scaleFault m u v with
-    | none =>
-      simp only [hf] at eq
-      subst o
-      exact ⟨_, by simp [sizeOut,hq,hf], ORel.refl _ _⟩
-    | some r =>
-      simp only [hf] at eq
-      subst o
-      refine ⟨c'.raise Ψ r, by simp [sizeOut,hq,hf], ?_⟩
-      exact .violation fun hp => absurd hp (raise_not_present (scaleFault_ne_present hf))
+    simp only [sizeOut] at h ⊢
+    cases hq : numOf v with
+    | none => rw [hq] at h; cases h
+    | some q =>
+      have hview : view v ≠ none := by
+        cases v <;> simp_all [numOf, view]
+        rename_i q' m'
+        cases m' <;> simp
+      rw [VRel.eq_of_view hv hview]
+      simp only [hq] at h ⊢
+      by_cases hq0 : q ≤ 0
+      · simp only [hq0, ↓reduceIte, Option.some.injEq] at h ⊢
+        subst h
+        exact ⟨_, rfl, .violation fun hp => absurd hp (raise_not_present (by simp))⟩
+      · simp only [hq0, ↓reduceIte, Option.some.injEq] at h ⊢
+        subst h
+        exact ⟨_, rfl, ORel.refl _ _⟩
   | violation hp =>
     simp only [sizeOut, Option.some.injEq] at h ⊢
     subst h
@@ -791,12 +791,12 @@ theorem step_sim_basic {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     have hnl : ∀ v, oe = .val v → v.Rigid ∨ ∃ j, v = .inst j := by
       intro v hv
       subst hv
-      obtain ⟨q,hq,-⟩ := Option.map_eq_some_iff.mp ho
+      simp only [sizeOut] at ho
       left
-      apply Value.Rigid.scalar
-      cases v <;> simp [Value.magnitude,Value.countMagnitude] at hq <;> simp [view]
-      rename_i q' m'
-      cases m' <;> simp
+      cases v with
+      | num q => exact .scalar (by simp [view])
+      | amt q m => cases m <;> exact .scalar (by simp [view])
+      | _ => simp [numOf] at ho
     obtain ⟨oe', hoe', hor⟩ := hc.exact hnl
     obtain ⟨o', ho', hoo⟩ := sizeOut_sim (c' := w₂.ctx) (Ψ := Ψ) ho hor
     have hA : AStep w₂ (memo1 ⟨Ψ, e⟩ oe') ⟨Ψ, .sizeOf m u⟩ [⟨Ψ, e⟩] o' :=

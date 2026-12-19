@@ -368,7 +368,8 @@ theorem open_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
     (hroom2 : fixed.length + fs.length + 2 ≤ Usize.max) :
     eval.query.astep.Choices.open c memo p ws ⦃ r =>
       ChoicesRep r.1 (fs ++ [{ place := p, ws := ws.val, t := 0 }]) ∧
-      MemoAt r.2 fixed (fs ++ [{ place := p, ws := ws.val, t := 0 }]) ⦄ := by
+      MemoAt r.2 fixed (fs ++ [{ place := p, ws := ws.val, t := 0 }]) ∧
+      memo.entries.val <+: r.2.entries.val ⦄ := by
   obtain ⟨hp0, hpool0, hsl, hel, hkl, hfr⟩ := hc
   obtain ⟨hord, hnd, es, hes, hfa⟩ := hm
   have hlen := List.Forall₂.length_eq hfa
@@ -399,7 +400,8 @@ theorem open_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
   rw [hm1, bind_ok, spec_ok]
   dsimp only
   have hpoolv : c.pool.val = (fs.map (·.ws)).flatten := hpool0
-  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨hm1o, ?_, es ++ [{ place := p, outcome := o }], ?_, ?_⟩⟩
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨hm1o, ?_, es ++ [{ place := p, outcome := o }], ?_, ?_⟩,
+    ⟨_, hm1e.symm⟩⟩
   · rw [hv1v, hp0]; simp
   · rw [hvv, hpool0]; simp
   · rw [hv2v]; simp; omega

@@ -621,7 +621,7 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
     obtain ⟨q, hq, -⟩ := Lemma.Ir.sizeOut_val ho
     refine ⟨fun j h => ?_, fun u ts h hl => ?_⟩
     · cases h
-      simp [Value.magnitude, Value.countMagnitude] at hq
+      simp [numOf] at hq
     · cases h
       rw [sizeOut_noList ho] at hl
       cases hl
@@ -729,8 +729,7 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
     obtain ⟨us, rfl⟩ : ∃ us, v = .list us := by
       unfold topOut at h
       split at h
-      · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-        obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp h
+      · obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp h
         split at h
         · cases h; exact ⟨_, rfl⟩
         · simp [Ctx.raise] at h

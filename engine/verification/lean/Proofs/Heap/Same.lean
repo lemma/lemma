@@ -177,7 +177,6 @@ def ReqDraftOf (heap : eval.heap.Heap) : eval.heap.Req → eval.heap.ReqDraft �
   | .PrecisionEnough o s, .PrecisionEnough p a =>
     o = p ∧ SpanIn heap.ids.val s ∧ a.val = spanOf heap.ids.val s
   | .ScalePositive m u x, .ScalePositive m' u' y => m = m' ∧ u = u' ∧ NumberDraftOf heap x y
-  | .ExactScalePositive m u x, .ExactScalePositive n v y => m = n ∧ u = v ∧ x = y
   | .ListNotEmpty, .ListNotEmpty => True
   | .CountWhole u, .CountWhole v => u = v
   | .Match s, .Match a => SpanIn heap.ids.val s ∧ a.val = spanOf heap.ids.val s
@@ -193,8 +192,6 @@ def CellDraft (heap : eval.heap.Heap) : eval.heap.Cell → eval.heap.Draft → P
   | .PathPush p s, .PathPush q t => p = q ∧ s = t
   | .Bool b, .Bool b' => b = b'
   | .Num x, .Num y => NumberDraftOf heap x y
-  | .Radical x s, .Radical y d => x = y ∧ SpanIn heap.dims.val s ∧ d.val = spanOf heap.dims.val s
-  | .Pair x s, .Pair y d => x = y ∧ SpanIn heap.dims.val s ∧ d.val = spanOf heap.dims.val s
   | .Amount x m, .Amount y n => NumberDraftOf heap x y ∧ MeasDraftOf heap m n
   | .Text s, .Text w => SpanIn heap.words.val s ∧ w.val = spanOf heap.words.val s
   | .Range a b, .Range a' b' => a = a' ∧ b = b'
@@ -253,7 +250,7 @@ theorem view_eq_ok_iff (heap : eval.heap.Heap) (c : eval.heap.Cell) (d : eval.he
     eval.heap.view heap c = ok d ↔ CellDraft heap c d := by
   cases c <;> cases d <;>
     simp [eval.heap.view, CellDraft, bind_eq_ok, range_of_eq_ok_iff, number_view_eq_ok_iff,
-      measure_view_eq_ok_iff, req_view_eq_ok_iff, dims_of_eq_ok_iff]
+      measure_view_eq_ok_iff, req_view_eq_ok_iff]
   all_goals tauto
 
 /-! ## Comparing drafts -/
@@ -341,30 +338,6 @@ theorem same_req_spec (a b : eval.heap.ReqDraft) :
 /-- `same_step` also compares requirements (`same_req_spec`). -/
 macro_rules
   | `(tactic| same_step) => `(tactic| with_reducible exact same_req_spec _ _)
-
-theorem same_quadratic_spec (x y : eval.exact.StoredQuadratic) :
-    eval.exact.StoredQuadratic.Insts.CoreCmpPartialEqStoredQuadratic.eq x y
-      ⦃ r => r = true ↔ x = y ⦄ := by
-  cases x; cases y
-  unfold eval.exact.StoredQuadratic.Insts.CoreCmpPartialEqStoredQuadratic.eq
-  apply spec_iff_trans
-  · same_step
-  · simp
-
-macro_rules
-  | `(tactic| same_step) => `(tactic| with_reducible exact same_quadratic_spec _ _)
-
-theorem same_pair_spec (x y : eval.exact.StoredPair) :
-    eval.exact.StoredPair.Insts.CoreCmpPartialEqStoredPair.eq x y
-      ⦃ r => r = true ↔ x = y ⦄ := by
-  cases x; cases y
-  unfold eval.exact.StoredPair.Insts.CoreCmpPartialEqStoredPair.eq
-  apply spec_iff_trans
-  · same_step
-  · simp
-
-macro_rules
-  | `(tactic| same_step) => `(tactic| with_reducible exact same_pair_spec _ _)
 
 /-- `same_draft` is the equality of drafts. -/
 theorem same_draft_spec (a b : eval.heap.Draft) :
@@ -517,12 +490,6 @@ theorem mix_req_spec (h : Usize) (x : eval.heap.ReqDraft) :
   unfold eval.heap.mix_req
   cases x <;> step*
 
-@[step]
-theorem mix_quadratic_spec (h : Usize) (x : eval.exact.StoredQuadratic) :
-    eval.heap.mix_quadratic h x ⦃ _ => True ⦄ := by
-  unfold eval.heap.mix_quadratic
-  step*
-
 /-- Every draft has a hash. -/
 @[step]
 theorem hash_draft_spec (d : eval.heap.Draft) : eval.heap.hash_draft d ⦃ _ => True ⦄ := by
@@ -575,7 +542,6 @@ def ReqSpans (heap : eval.heap.Heap) : eval.heap.Req → Prop
 types): exactly the cells that `view` reads (`cellSpans_iff`). -/
 def CellSpans (heap : eval.heap.Heap) : eval.heap.Cell → Prop
   | .Num x => NumberSpans heap x
-  | .Radical _ s | .Pair _ s => SpanIn heap.dims.val s
   | .Amount x m => NumberSpans heap x ∧ MeasSpans heap m
   | .Text s => SpanIn heap.words.val s
   | .List s => SpanIn heap.ids.val s
@@ -704,7 +670,6 @@ theorem reqSpans_iff (heap : eval.heap.Heap) (x : eval.heap.Req) :
       | exact ⟨.DivisorNotZero, trivial⟩
       | exact ⟨.StepPositive _, rfl⟩
       | exact ⟨.WithinExactLimit _, rfl⟩
-      | exact ⟨.ExactScalePositive _ _ _, rfl, rfl, rfl⟩
       | exact ⟨.ListNotEmpty, trivial⟩
       | exact ⟨.CountWhole _, rfl⟩
       | exact ⟨.KeyContainsValue _, rfl⟩
@@ -736,22 +701,6 @@ theorem cellSpans_iff (heap : eval.heap.Heap) (c : eval.heap.Cell) :
       exact ⟨.Keyed (spanSlice heap.rows.val r) (spanSlice heap.ids.val v), hr, by simp, hv,
         by simp⟩
     · rintro ⟨d, hd⟩; cases d <;> simp [CellDraft] at hd; exact ⟨hd.1, hd.2.2.1⟩
-  case Radical x s =>
-    simp only [CellSpans]
-    constructor
-    · intro hs
-      exact ⟨.Radical x (spanSlice heap.dims.val s), rfl, hs, by simp⟩
-    · rintro ⟨d, hd⟩
-      cases d <;> simp [CellDraft] at hd
-      exact hd.2.1
-  case Pair x s =>
-    simp only [CellSpans]
-    constructor
-    · intro hs
-      exact ⟨.Pair x (spanSlice heap.dims.val s), rfl, hs, by simp⟩
-    · rintro ⟨d, hd⟩
-      cases d <;> simp [CellDraft] at hd
-      exact hd.2.1
   case Text s =>
     simp only [CellSpans]
     constructor
@@ -845,8 +794,6 @@ theorem cellDraft_extend {c : eval.heap.Cell} {d : eval.heap.Draft} (hc : CellDr
     | exact numberDraftOf_extend hh hc
     | exact ⟨numberDraftOf_extend hh hc.1, measDraftOf_extend hh hc.2⟩
     | exact ⟨hc.1, reqDraftOf_extend hh hc.2⟩
-    | exact ⟨hc.1, spanIn_extend hh.dims hc.2.1,
-        by rw [spanOf_extend hh.dims hc.2.1]; exact hc.2.2⟩
     | exact ⟨spanIn_extend hh.words hc.1, by rw [spanOf_extend hh.words hc.1]; exact hc.2⟩
     | exact ⟨spanIn_extend hh.ids hc.1, by rw [spanOf_extend hh.ids hc.1]; exact hc.2⟩
     | exact ⟨spanIn_extend hh.rows hc.1, by rw [spanOf_extend hh.rows hc.1]; exact hc.2.1,

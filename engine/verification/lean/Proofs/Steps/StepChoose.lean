@@ -583,7 +583,7 @@ theorem choose_branches_small {c : Ctx} (hr : StepInput c) {d : Expr} {bl : List
     | cons b bs ih => simp only [List.flatMap_cons, List.length_append, List.length_cons, ih,
         List.length_nil]; omega
   simp only [Expr.parts, List.length_cons, hfl] at h1
-  have word : 2 ^ 30 ≤ Usize.max := by scalar_tac
+  have word := partRoom_eq
   omega
 
 theorem StepRefines.choose_proof : StepRefines.choose :=

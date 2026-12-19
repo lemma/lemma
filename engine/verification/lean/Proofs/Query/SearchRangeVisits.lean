@@ -54,18 +54,7 @@ theorem size {ctx m p measure unit} (work : SizeWrites ctx h m p measure unit hv
   cases operand with
   | Violation => exact result.1.symm ▸ same _
   | Val =>
-    have limit : ∀ v o, ScaleLimit ctx h p.frame v o hv → RangeWrites h hv := by
-      rintro v o ⟨ids, _, shape, work⟩
-      refine raise work ?_
-      intro rd eq
-      cases Result.ok_injective eq
-      simp [reqDraftIdLens, shape]
-      decide
-    rcases result with ⟨_,_,_,hit⟩ | ⟨_,_,_,_,_,hit | pass | fail⟩ | ⟨_,_,pass | fail⟩
-    · exact limit _ _ hit
-    · exact limit _ _ hit
-    · exact pass.1.symm ▸ same _
-    · exact raise fail (by intro rd eq; cases Result.ok_injective eq; simp [reqDraftIdLens])
+    obtain ⟨_, _, pass | fail⟩ := result
     · exact pass.1.symm ▸ same _
     refine raise fail ?_
     intro rd eq

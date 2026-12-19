@@ -1,5 +1,4 @@
 module
-public import Proofs.Steps.ListsWf
 public import Proofs.Steps.KeyedOrders
 public import Proofs.Steps.PureSources
 
@@ -39,7 +38,7 @@ theorem s1_number_of_spec (heap : eval.heap.Heap) (i : Usize) (v : Value)
     eval.orders.number_of heap i ratio ⦃ r => S1OptNum r (S1NumOf ratio (scOf v)) ⦄ := by
   unfold eval.orders.number_of
   cases hv with
-  | bool h | radical h | pair h =>
+  | bool h =>
     rw [kd_index_cell _ _ h]
     cases ratio <;> simp [scOf, view, S1NumOf, S1OptNum]
   | num h hr hv hq =>
@@ -148,18 +147,6 @@ theorem s1_bool_cmp (x y : Bool) :
   cases x <;> cases y <;> simp [opCmp, scOf, view, Sc.cmp, KdOptOrd, OrderingRep,
     show compare false true = .lt by decide, show compare true false = .gt by decide]
 
-private theorem compare_symbolic_spec {heap : eval.heap.Heap} {a b : Usize} {x y : Value}
-    {nodes : List ir.program.Node} (hx : ValueRep nodes heap a.val x)
-    (hy : ValueRep nodes heap b.val y) :
-    eval.orders.compare_symbolic heap a b ⦃ r => KdOptOrd r (opCmp x y) ⦄ := by
-  unfold eval.orders.compare_symbolic
-  step with kd_sc_of_spec heap a x nodes hx as ⟨u,hu⟩
-  step with kd_sc_of_spec heap b y nodes hy as ⟨v,hv⟩
-  unfold opCmp
-  cases h : scOf x <;> cases k : scOf y <;> cases u <;> cases v <;>
-    simp [h,k,KdOptSc,KdOptOrd] at hu hv ⊢
-  exact kd_sc_cmp_spec hu hv
-
 /-- `op_cmp` of a value of the form `.bool b0` and a value. -/
 theorem s1_op_cmp_bool (heap : eval.heap.Heap) (a b : Usize) (y : Value)
     (nodes : List ir.program.Node) {b0 : Bool} (h : heap.cells.val[a.val]? = some (.Bool b0))
@@ -168,13 +155,9 @@ theorem s1_op_cmp_bool (heap : eval.heap.Heap) (a b : Usize) (y : Value)
   have hx0 : ValueRep nodes heap a.val (.bool b0) := .bool h
   have hy0 := hy
   unfold eval.orders.op_cmp
-  simp only [eval.orders.compare_numbers]
   rw [kd_index_cell _ _ h]
   simp only [bind_ok]
   cases hy with
-  | radical hr | pair hr =>
-    rw [kd_index_cell _ _ hr, bind_ok]
-    exact compare_symbolic_spec hx0 hy0
   | bool h' =>
     rw [kd_index_cell _ _ h']
     simp only [bind_ok]
@@ -241,13 +224,9 @@ theorem s1_op_cmp_num (heap : eval.heap.Heap) (a b : Usize) (y : Value)
   have hx0 : ValueRep nodes heap a.val (.num q0) := .num h hr hv hq
   have hy0 := hy
   unfold eval.orders.op_cmp
-  simp only [eval.orders.compare_numbers]
   rw [kd_index_cell _ _ h]
   simp only [bind_ok]
   cases hy with
-  | radical hr | pair hr =>
-    rw [kd_index_cell _ _ hr, bind_ok]
-    exact compare_symbolic_spec hx0 hy0
   | bool h' =>
     rw [kd_index_cell _ _ h']
     simp only [bind_ok]
@@ -317,15 +296,11 @@ theorem s1_op_cmp_amt (heap : eval.heap.Heap) (a b : Usize) (y : Value)
   have hx0 : ValueRep nodes heap a.val (.amt q0 n0) := .amt h hr hv hq hm
   have hy0 := hy
   unfold eval.orders.op_cmp
-  simp only [eval.orders.compare_numbers]
   rw [kd_index_cell _ _ h]
   simp only [bind_ok]
   cases m0 <;> cases n0 <;> simp only [CellMeasRep] at hm
   all_goals
     cases hy with
-    | radical hr | pair hr =>
-      rw [kd_index_cell _ _ hr, bind_ok]
-      exact compare_symbolic_spec hx0 hy0
     | bool h' =>
       rw [kd_index_cell _ _ h']
       simp only [bind_ok]
@@ -394,13 +369,9 @@ theorem s1_op_cmp_text (heap : eval.heap.Heap) (a b : Usize) (y : Value)
   have hx0 : ValueRep nodes heap a.val (.text ps) := .text h hs hp
   have hy0 := hy
   unfold eval.orders.op_cmp
-  simp only [eval.orders.compare_numbers]
   rw [kd_index_cell _ _ h]
   simp only [bind_ok]
   cases hy with
-  | radical hr | pair hr =>
-    rw [kd_index_cell _ _ hr, bind_ok]
-    exact compare_symbolic_spec hx0 hy0
   | bool h' =>
     rw [kd_index_cell _ _ h']
     simp only [bind_ok]
@@ -466,13 +437,9 @@ theorem s1_op_cmp_range (heap : eval.heap.Heap) (a b : Usize) (y : Value)
   have hx0 : ValueRep nodes heap a.val (.range x1 y1) := .range h h1 h2
   have hy0 := hy
   unfold eval.orders.op_cmp
-  simp only [eval.orders.compare_numbers]
   rw [kd_index_cell _ _ h]
   simp only [bind_ok]
   cases hy with
-  | radical hr | pair hr =>
-    rw [kd_index_cell _ _ hr, bind_ok]
-    exact compare_symbolic_spec hx0 hy0
   | bool h' =>
     rw [kd_index_cell _ _ h']
     simp only [bind_ok]
@@ -542,13 +509,9 @@ theorem s1_op_cmp_list (heap : eval.heap.Heap) (a b : Usize) (y : Value)
   have hx0 : ValueRep nodes heap a.val (.list ts) := .list h hs ht
   have hy0 := hy
   unfold eval.orders.op_cmp
-  simp only [eval.orders.compare_numbers]
   rw [kd_index_cell _ _ h]
   simp only [bind_ok]
   cases hy with
-  | radical hr | pair hr =>
-    rw [kd_index_cell _ _ hr, bind_ok]
-    exact compare_symbolic_spec hx0 hy0
   | bool h' =>
     rw [kd_index_cell _ _ h']
     simp only [bind_ok]
@@ -617,13 +580,9 @@ theorem s1_op_cmp_inst (heap : eval.heap.Heap) (a b : Usize) (y : Value)
   have hx0 : ValueRep nodes heap a.val (.inst I) := .inst h hj
   have hy0 := hy
   unfold eval.orders.op_cmp
-  simp only [eval.orders.compare_numbers]
   rw [kd_index_cell _ _ h]
   simp only [bind_ok]
   cases hy with
-  | radical hr | pair hr =>
-    rw [kd_index_cell _ _ hr, bind_ok]
-    exact compare_symbolic_spec hx0 hy0
   | bool h' =>
     rw [kd_index_cell _ _ h']
     simp only [bind_ok]
@@ -694,13 +653,9 @@ theorem s1_op_cmp_keyed (heap : eval.heap.Heap) (a b : Usize) (y : Value)
   have hx0 : ValueRep nodes heap a.val (.keyed rl) := .keyed h hs hv0 hrl
   have hy0 := hy
   unfold eval.orders.op_cmp
-  simp only [eval.orders.compare_numbers]
   rw [kd_index_cell _ _ h]
   simp only [bind_ok]
   cases hy with
-  | radical hr | pair hr =>
-    rw [kd_index_cell _ _ hr, bind_ok]
-    exact compare_symbolic_spec hx0 hy0
   | bool h' =>
     rw [kd_index_cell _ _ h']
     simp only [bind_ok]
@@ -765,12 +720,7 @@ theorem s1_op_cmp_spec (heap : eval.heap.Heap) (a b : Usize) (x y : Value)
     (nodes : List ir.program.Node) (hx : ValueRep nodes heap a.val x)
     (hy : ValueRep nodes heap b.val y) :
     eval.orders.op_cmp heap a b ⦃ r => KdOptOrd r (opCmp x y) ⦄ := by
-  have symbolic := compare_symbolic_spec hx hy
   cases hx with
-  | radical h | pair h =>
-    simp only [eval.orders.op_cmp,kd_index_cell _ _ h,
-      kd_index_cell _ b (List.getElem?_eq_getElem (Lists.value_lt hy)),bind_ok]
-    exact symbolic
   | bool h => exact s1_op_cmp_bool heap a b y nodes h hy
   | num h hr hv hq => exact s1_op_cmp_num heap a b y nodes h hr hv hq hy
   | amt h hr hv hq hm => exact s1_op_cmp_amt heap a b y nodes h hr hv hq hm hy

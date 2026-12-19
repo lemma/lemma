@@ -22,7 +22,7 @@ open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Link.Lists
 open Lemma.Ir.MustRule Lemma.Ir.Possible
 open Lemma.Link.QueryMust (KSet kSet_mono ks_copy_spec ks_union_spec ks_inter_spec ks_none_spec)
 
-variable {nodes : List ir.program.Node} {c : Ctx} {dp : Nat} {S : Place → Set Key}
+variable {Z : Option Sizes} {nodes : List ir.program.Node} {c : Ctx} {dp : Nat} {S : Place → Set Key}
   {ms : eval.query.machine.Musts} {W : eval.query.world.World} {heap : eval.heap.Heap}
   {ps : List Place}
 
@@ -39,30 +39,30 @@ def Lacks (nodes : List ir.program.Node) (ms : eval.query.machine.Musts) (ps : L
 
 /-- **What a rule of `must` gives** from the state `ms`, `W`, `heap`, `ps`, when it needs the places of
 `N`: the set `X`, every place of `N` having a set that may be read, or a place of `N` with no set. -/
-def Got (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S : Place → Set Key)
+def Got (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S : Place → Set Key)
     (ms : eval.query.machine.Musts) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (ps : List Place) (N : Place → Prop) (X : Set Key)
     (r : core.result.Result eval.query.machine.KeySet eval.query.table.Halt)
     (ms' : eval.query.machine.Musts) (W' : eval.query.world.World) (heap' : eval.heap.Heap) : Prop :=
   match r with
-  | .Ok ks => ∃ ps', St nodes c dp S ms' W' heap' ps' ∧ Stp nodes ms W heap ps ms' W' heap' ps' ∧
+  | .Ok ks => ∃ ps', St Z nodes c dp S ms' W' heap' ps' ∧ Stp nodes ms W heap ps ms' W' heap' ps' ∧
       KSet heap' ks X ∧ ∀ σ, N σ → Avail ms' ps' σ
-  | .Err (.Need q) => ∃ ps', St nodes c dp S ms' W' heap' ps' ∧
+  | .Err (.Need q) => ∃ ps', St Z nodes c dp S ms' W' heap' ps' ∧
       Stp nodes ms W heap ps ms' W' heap' ps' ∧ Lacks nodes ms ps N heap' q
   | .Err (.Stop s) => s = .Index
 
-theorem Fresh.back (T : St nodes c dp S ms W heap ps) {ms' : eval.query.machine.Musts}
+theorem Fresh.back (T : St Z nodes c dp S ms W heap ps) {ms' : eval.query.machine.Musts}
     {W' : eval.query.world.World} {heap' : eval.heap.Heap} {ps' : List Place}
     (h : Stp nodes ms W heap ps ms' W' heap' ps') {σ : Place} (hf : Fresh ms' ps' σ) :
     Fresh ms ps σ :=
   ⟨fun h' => hf.1 ((h.fin T σ).mpr h'), fun h' => hf.2 ((h.wait T σ).mpr h')⟩
 
 /-- `Musts::get` of a place that a rule needs. -/
-theorem get_got (T : St nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max)
+theorem get_got (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max)
     {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)
     (hw : Wait ms ps ρ → AtRow ρ) :
     eval.query.machine.Musts.get ms W p ⦃ r =>
-      Got nodes c dp S ms W heap ps (· = ρ) (S ρ) r.1 r.2.1 r.2.2 heap ⦄ := by
+      Got Z nodes c dp S ms W heap ps (· = ρ) (S ρ) r.1 r.2.1 r.2.2 heap ⦄ := by
   refine spec_mono (get_spec T hroom hp hw) ?_
   rintro ⟨r, ms1, W1⟩ ⟨ps1, T1, hs, h⟩
   cases r with
@@ -90,20 +90,20 @@ theorem meet_snoc (σs : List Place) (σ : Place) : Meet S (σs ++ [σ]) = Meet 
 
 /-- The loops over the places `σs`, from the state `ms`, `W`, `ps`, after `j` of them: the set `acc` of
 those, or the reason `need` to stop. -/
-def LInv (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S : Place → Set Key)
+def LInv (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S : Place → Set Key)
     (ms : eval.query.machine.Musts) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (ps σs : List Place) (X : List Place → Set Key) (ms' : eval.query.machine.Musts)
     (W' : eval.query.world.World) (acc : eval.query.machine.KeySet)
     (need : Option eval.query.table.Halt) (j : Nat) : Prop :=
   j ≤ σs.length ∧ match need with
-    | none => Got nodes c dp S ms W heap ps (· ∈ σs.take j) (X (σs.take j)) (.Ok acc) ms' W' heap
-    | some x => Got nodes c dp S ms W heap ps (· ∈ σs) (X σs) (.Err x) ms' W' heap
+    | none => Got Z nodes c dp S ms W heap ps (· ∈ σs.take j) (X (σs.take j)) (.Ok acc) ms' W' heap
+    | some x => Got Z nodes c dp S ms W heap ps (· ∈ σs) (X σs) (.Err x) ms' W' heap
 
 theorem LInv.got {σs : List Place} {X : List Place → Set Key} {ms' : eval.query.machine.Musts}
     {W' : eval.query.world.World} {acc : eval.query.machine.KeySet}
     {need : Option eval.query.table.Halt} {j : Nat}
-    (h : LInv nodes c dp S ms W heap ps σs X ms' W' acc need j) (hj : need = none → j = σs.length) :
-    Got nodes c dp S ms W heap ps (· ∈ σs) (X σs)
+    (h : LInv Z nodes c dp S ms W heap ps σs X ms' W' acc need j) (hj : need = none → j = σs.length) :
+    Got Z nodes c dp S ms W heap ps (· ∈ σs) (X σs)
       (match need with | none => .Ok acc | some x => .Err x) ms' W' heap := by
   cases need with
   | none =>
@@ -114,12 +114,12 @@ theorem LInv.got {σs : List Place} {X : List Place → Set Key} {ms' : eval.que
   | some x => exact h.2
 
 /-- **`Musts::union_of`**: the union of the sets of some places. -/
-theorem union_of_spec (T : St nodes c dp S ms W heap ps)
+theorem union_of_spec (T : St Z nodes c dp S ms W heap ps)
     (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max) {qs : Slice eval.outcome.Place}
     {σs : List Place} (hq : List.Forall₂ (PlaceRep nodes heap) qs.val σs)
     (hw : ∀ σ ∈ σs, Wait ms ps σ → AtRow σ) :
     eval.query.machine.Musts.union_of ms W qs ⦃ r =>
-      Got nodes c dp S ms W heap ps (· ∈ σs) (Join S σs) r.1 r.2.1 r.2.2 heap ⦄ := by
+      Got Z nodes c dp S ms W heap ps (· ∈ σs) (Join S σs) r.1 r.2.1 r.2.2 heap ⦄ := by
   have hlen : qs.val.length = σs.length := hq.length_eq
   unfold eval.query.machine.Musts.union_of
   obtain ⟨ks0, he0, hks0⟩ := spec_imp_exists (ks_none_spec heap)
@@ -127,13 +127,13 @@ theorem union_of_spec (T : St nodes c dp S ms W heap ps)
   unfold eval.query.machine.Musts.union_of_loop
   refine spec_bind (Pₘ := fun q => match q with
     | (s, p, a, t, r, k, pt, v, v1, v2, b, is, v3, v4, v5, i, i1, ns, p1, np, mm, w, pi, v6, kt, v7, acc, need) =>
-      ∃ j, LInv nodes c dp S ms W heap ps σs (Join S) s { ctx := { program := p, annotations := a, tables := t, request := r }, kind := k, table := pt, finished := v, waiting := v1, prev := v2, changed := b, later := is, made := v3, asked := v4, wanted := v5, runs := i, gives := i1, stack := ns, paths := p1, named := np, met := mm, ways := w, walk_index := pi, walks := v6, globals := kt, global_sets := v7 } acc need j ∧ (need = none → j = σs.length)) ?_ ?_
+      ∃ j, LInv Z nodes c dp S ms W heap ps σs (Join S) s { ctx := { program := p, annotations := a, tables := t, request := r }, kind := k, table := pt, finished := v, waiting := v1, prev := v2, changed := b, later := is, made := v3, asked := v4, wanted := v5, runs := i, gives := i1, stack := ns, paths := p1, named := np, met := mm, ways := w, walk_index := pi, walks := v6, globals := kt, global_sets := v7 } acc need j ∧ (need = none → j = σs.length)) ?_ ?_
   · apply loop.spec_decr_nat (measure := fun q => match q with
         | (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, j) =>
           σs.length - j.val)
       (inv := fun q => match q with
         | (s, p, a, t, r, k, pt, v, v1, v2, b, is, v3, v4, v5, i, i1, ns, p1, np, mm, w, pi, v6, kt, v7, acc, need, j) =>
-          LInv nodes c dp S ms W heap ps σs (Join S) s { ctx := { program := p, annotations := a, tables := t, request := r }, kind := k, table := pt, finished := v, waiting := v1, prev := v2, changed := b, later := is, made := v3, asked := v4, wanted := v5, runs := i, gives := i1, stack := ns, paths := p1, named := np, met := mm, ways := w, walk_index := pi, walks := v6, globals := kt, global_sets := v7 } acc need j.val)
+          LInv Z nodes c dp S ms W heap ps σs (Join S) s { ctx := { program := p, annotations := a, tables := t, request := r }, kind := k, table := pt, finished := v, waiting := v1, prev := v2, changed := b, later := is, made := v3, asked := v4, wanted := v5, runs := i, gives := i1, stack := ns, paths := p1, named := np, met := mm, ways := w, walk_index := pi, walks := v6, globals := kt, global_sets := v7 } acc need j.val)
     · rintro ⟨s, p, a, t, r, k, pt, v, v1, v2, b, is, v3, v4, v5, i, i1, ns, p1, np, mm, w, pi, v6, kt, v7, acc, need, j⟩ h
       dsimp only at h ⊢
       unfold eval.query.machine.Musts.union_of_loop.body
@@ -192,24 +192,24 @@ theorem union_of_spec (T : St nodes c dp S ms W heap ps)
     cases need <;> exact (spec_ok _).mpr this
 
 /-- **`Musts::inter_of`**: the keys in every set of some places. -/
-theorem inter_of_spec (T : St nodes c dp S ms W heap ps)
+theorem inter_of_spec (T : St Z nodes c dp S ms W heap ps)
     (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max) {qs : Slice eval.outcome.Place}
     {σs : List Place} (hq : List.Forall₂ (PlaceRep nodes heap) qs.val σs)
     (hw : ∀ σ ∈ σs, Wait ms ps σ → AtRow σ) :
     eval.query.machine.Musts.inter_of ms W qs ⦃ r =>
-      Got nodes c dp S ms W heap ps (· ∈ σs) (Meet S σs) r.1 r.2.1 r.2.2 heap ⦄ := by
+      Got Z nodes c dp S ms W heap ps (· ∈ σs) (Meet S σs) r.1 r.2.1 r.2.2 heap ⦄ := by
   have hlen : qs.val.length = σs.length := hq.length_eq
   unfold eval.query.machine.Musts.inter_of
   unfold eval.query.machine.Musts.inter_of_loop
   refine spec_bind (Pₘ := fun q => match q with
     | (s, p, a, t, r, k, pt, v, v1, v2, b, is, v3, v4, v5, i, i1, ns, p1, np, mm, w, pi, v6, kt, v7, acc, need) =>
-      ∃ j, LInv nodes c dp S ms W heap ps σs (Meet S) s { ctx := { program := p, annotations := a, tables := t, request := r }, kind := k, table := pt, finished := v, waiting := v1, prev := v2, changed := b, later := is, made := v3, asked := v4, wanted := v5, runs := i, gives := i1, stack := ns, paths := p1, named := np, met := mm, ways := w, walk_index := pi, walks := v6, globals := kt, global_sets := v7 } acc need j ∧ (need = none → j = σs.length)) ?_ ?_
+      ∃ j, LInv Z nodes c dp S ms W heap ps σs (Meet S) s { ctx := { program := p, annotations := a, tables := t, request := r }, kind := k, table := pt, finished := v, waiting := v1, prev := v2, changed := b, later := is, made := v3, asked := v4, wanted := v5, runs := i, gives := i1, stack := ns, paths := p1, named := np, met := mm, ways := w, walk_index := pi, walks := v6, globals := kt, global_sets := v7 } acc need j ∧ (need = none → j = σs.length)) ?_ ?_
   · apply loop.spec_decr_nat (measure := fun q => match q with
         | (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, j) =>
           σs.length - j.val)
       (inv := fun q => match q with
         | (s, p, a, t, r, k, pt, v, v1, v2, b, is, v3, v4, v5, i, i1, ns, p1, np, mm, w, pi, v6, kt, v7, acc, need, j) =>
-          LInv nodes c dp S ms W heap ps σs (Meet S) s { ctx := { program := p, annotations := a, tables := t, request := r }, kind := k, table := pt, finished := v, waiting := v1, prev := v2, changed := b, later := is, made := v3, asked := v4, wanted := v5, runs := i, gives := i1, stack := ns, paths := p1, named := np, met := mm, ways := w, walk_index := pi, walks := v6, globals := kt, global_sets := v7 } acc need j.val)
+          LInv Z nodes c dp S ms W heap ps σs (Meet S) s { ctx := { program := p, annotations := a, tables := t, request := r }, kind := k, table := pt, finished := v, waiting := v1, prev := v2, changed := b, later := is, made := v3, asked := v4, wanted := v5, runs := i, gives := i1, stack := ns, paths := p1, named := np, met := mm, ways := w, walk_index := pi, walks := v6, globals := kt, global_sets := v7 } acc need j.val)
     · rintro ⟨s, p, a, t, r, k, pt, v, v1, v2, b, is, v3, v4, v5, i, i1, ns, p1, np, mm, w, pi, v6, kt, v7, acc, need, j⟩ h
       dsimp only at h ⊢
       unfold eval.query.machine.Musts.inter_of_loop.body
@@ -268,12 +268,12 @@ theorem inter_of_spec (T : St nodes c dp S ms W heap ps)
     cases need <;> exact (spec_ok _).mpr this
 
 /-- **`Musts::lacking`**: the places of some that have no set. -/
-theorem lacking_spec (T : St nodes c dp S ms W heap ps)
+theorem lacking_spec (T : St Z nodes c dp S ms W heap ps)
     (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max) {qs : Slice eval.outcome.Place}
     {σs : List Place} (hq : List.Forall₂ (PlaceRep nodes heap) qs.val σs)
     (hw : ∀ σ ∈ σs, Wait ms ps σ → AtRow σ) :
     eval.query.machine.Musts.lacking ms W qs ⦃ r => match r.1 with
-      | .Ok out => ∃ ps', St nodes c dp S r.2.1 r.2.2 heap ps' ∧ Stp nodes ms W heap ps r.2.1 r.2.2 heap ps' ∧
+      | .Ok out => ∃ ps', St Z nodes c dp S r.2.1 r.2.2 heap ps' ∧ Stp nodes ms W heap ps r.2.1 r.2.2 heap ps' ∧
           ∀ q ∈ out.val, Lacks nodes ms ps (· ∈ σs) heap q
       | .Err x => x = .Stop .Index ⦄ := by
   have hlen : qs.val.length = σs.length := hq.length_eq
@@ -281,7 +281,7 @@ theorem lacking_spec (T : St nodes c dp S ms W heap ps)
   unfold eval.query.machine.Musts.lacking eval.query.machine.Musts.lacking_loop
   apply loop.spec_decr_nat (measure := fun q => σs.length - q.2.2.2.val)
     (inv := fun q => q.2.2.2.val ≤ σs.length ∧ q.2.2.1.val.length ≤ q.2.2.2.val ∧
-      ∃ ps', St nodes c dp S q.1 q.2.1 heap ps' ∧ Stp nodes ms W heap ps q.1 q.2.1 heap ps' ∧
+      ∃ ps', St Z nodes c dp S q.1 q.2.1 heap ps' ∧ Stp nodes ms W heap ps q.1 q.2.1 heap ps' ∧
         ∀ x ∈ q.2.2.1.val, Lacks nodes ms ps (· ∈ σs) heap x)
   · rintro ⟨s, W1, out, j⟩ ⟨hj, hol, ps1, T1, hs1, hout⟩
     dsimp only at hj hol T1 hs1 hout ⊢
@@ -330,13 +330,13 @@ theorem lacking_spec (T : St nodes c dp S ms W heap ps)
 /-! ## `choose` -/
 
 /-- A step before what a rule gives. -/
-theorem Got.after (T : St nodes c dp S ms W heap ps) {ms1 : eval.query.machine.Musts}
+theorem Got.after (T : St Z nodes c dp S ms W heap ps) {ms1 : eval.query.machine.Musts}
     {W1 : eval.query.world.World} {heap1 : eval.heap.Heap} {ps1 : List Place}
     (h : Stp nodes ms W heap ps ms1 W1 heap1 ps1) {N : Place → Prop} {X : Set Key}
     {r : core.result.Result eval.query.machine.KeySet eval.query.table.Halt}
     {ms' : eval.query.machine.Musts} {W' : eval.query.world.World} {heap' : eval.heap.Heap}
-    (hg : Got nodes c dp S ms1 W1 heap1 ps1 N X r ms' W' heap') :
-    Got nodes c dp S ms W heap ps N X r ms' W' heap' := by
+    (hg : Got Z nodes c dp S ms1 W1 heap1 ps1 N X r ms' W' heap') :
+    Got Z nodes c dp S ms W heap ps N X r ms' W' heap' := by
   cases r with
   | Ok ks =>
     obtain ⟨ps2, T2, h2, h3, h4⟩ := hg
@@ -351,8 +351,8 @@ theorem Got.after (T : St nodes c dp S ms W heap ps) {ms1 : eval.query.machine.M
 /-- The places that a rule needs, seen as some of more places. -/
 theorem Got.err {N N' : Place → Prop} {X X' : Set Key} {x : eval.query.table.Halt}
     {ms' : eval.query.machine.Musts} {W' : eval.query.world.World} {heap' : eval.heap.Heap}
-    (hg : Got nodes c dp S ms W heap ps N X (.Err x) ms' W' heap') (h : ∀ σ, N σ → N' σ) :
-    Got nodes c dp S ms W heap ps N' X' (.Err x) ms' W' heap' := by
+    (hg : Got Z nodes c dp S ms W heap ps N X (.Err x) ms' W' heap') (h : ∀ σ, N σ → N' σ) :
+    Got Z nodes c dp S ms W heap ps N' X' (.Err x) ms' W' heap' := by
   cases x with
   | Need q =>
     obtain ⟨ps2, T2, h2, σ, h3, h4⟩ := hg
@@ -360,14 +360,14 @@ theorem Got.err {N N' : Place → Prop} {X X' : Set Key} {x : eval.query.table.H
   | Stop s => exact hg
 
 /-- **`Musts::branch_set`**: one branch over the set `R` of the branches after it. -/
-theorem branch_set_spec (T : St nodes c dp S ms W heap ps)
+theorem branch_set_spec (T : St Z nodes c dp S ms W heap ps)
     (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max) {frame : Usize} {Φ : Frame}
     {b : ir.program.Branch} {x y : Expr} {rest : eval.query.machine.KeySet} {R : Set Key}
     (hΦ : FrameRep nodes heap frame.val Φ) (hx : ExprRep nodes b.condition.val x)
     (hy : ExprRep nodes b.value.val y) (hrest : KSet heap rest R)
     (hw : ∀ σ, σ = ⟨Φ, x⟩ ∨ σ = ⟨Φ, y⟩ → Wait ms ps σ → AtRow σ) :
     eval.query.machine.Musts.branch_set ms W frame b rest ⦃ r =>
-      Got nodes c dp S ms W heap ps (fun σ => σ = ⟨Φ, x⟩ ∨ σ = ⟨Φ, y⟩)
+      Got Z nodes c dp S ms W heap ps (fun σ => σ = ⟨Φ, x⟩ ∨ σ = ⟨Φ, y⟩)
         (S ⟨Φ, x⟩ ∪ (S ⟨Φ, y⟩ ∩ R)) r.1 r.2.1 r.2.2 heap ⦄ := by
   unfold eval.query.machine.Musts.branch_set
   refine spec_bind (get_got T hroom (ρ := ⟨Φ, x⟩) ⟨hΦ, hx⟩ (hw _ (Or.inl rfl))) ?_
@@ -431,18 +431,18 @@ def foldBranches (S : Place → Set Key) (Φ : Frame) (bl : List (Expr × Expr))
   bl.foldl (fun v b => S ⟨Φ, b.1⟩ ∪ (S ⟨Φ, b.2⟩ ∩ v)) X
 
 /-- **`Musts::choose_set`**. -/
-theorem choose_set_spec (T : St nodes c dp S ms W heap ps)
+theorem choose_set_spec (T : St Z nodes c dp S ms W heap ps)
     (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max) {frame d : Usize} {Φ : Frame} {x : Expr}
     {bs : Slice ir.program.Branch} {bl : List (Expr × Expr)}
     (hΦ : FrameRep nodes heap frame.val Φ) (hd : ExprRep nodes d.val x)
     (hb : BranchesRep nodes bs.val bl)
     (hw : ∀ σ, σ = ⟨Φ, x⟩ ∨ InBranch Φ bl σ → Wait ms ps σ → AtRow σ) :
     eval.query.machine.Musts.choose_set ms W frame d bs ⦃ r =>
-      Got nodes c dp S ms W heap ps (fun σ => σ = ⟨Φ, x⟩ ∨ InBranch Φ bl σ)
+      Got Z nodes c dp S ms W heap ps (fun σ => σ = ⟨Φ, x⟩ ∨ InBranch Φ bl σ)
         (chooseSet S Φ bl.reverse x) r.1 r.2.1 r.2.2 heap ⦄ := by
   have hlen : bs.val.length = bl.length := branches_length hb
   rw [chooseSet_reverse]
-  change eval.query.machine.Musts.choose_set ms W frame d bs ⦃ r => Got nodes c dp S ms W heap ps _
+  change eval.query.machine.Musts.choose_set ms W frame d bs ⦃ r => Got Z nodes c dp S ms W heap ps _
     (foldBranches S Φ bl (S ⟨Φ, x⟩)) r.1 r.2.1 r.2.2 heap ⦄
   unfold eval.query.machine.Musts.choose_set
   refine spec_bind (get_got T hroom (ρ := ⟨Φ, x⟩) ⟨hΦ, hd⟩ (hw _ (Or.inl rfl))) ?_
@@ -459,9 +459,9 @@ theorem choose_set_spec (T : St nodes c dp S ms W heap ps)
   let Inv : eval.query.machine.Musts → eval.query.world.World → eval.query.machine.KeySet →
       Option eval.query.table.Halt → Nat → Prop := fun s W' v need j =>
     j ≤ bl.length ∧ match need with
-      | none => Got nodes c dp S ms W heap ps (fun σ => σ = ⟨Φ, x⟩ ∨ InBranch Φ (bl.take j) σ)
+      | none => Got Z nodes c dp S ms W heap ps (fun σ => σ = ⟨Φ, x⟩ ∨ InBranch Φ (bl.take j) σ)
           (foldBranches S Φ (bl.take j) (S ⟨Φ, x⟩)) (.Ok v) s W' heap
-      | some z => Got nodes c dp S ms W heap ps (fun σ => σ = ⟨Φ, x⟩ ∨ InBranch Φ bl σ)
+      | some z => Got Z nodes c dp S ms W heap ps (fun σ => σ = ⟨Φ, x⟩ ∨ InBranch Φ bl σ)
           (foldBranches S Φ bl (S ⟨Φ, x⟩)) (.Err z) s W' heap
   refine spec_bind (Pₘ := fun q => match q with
     | (s, p, a, t, r, k, pt, v, v1, v2, b, is, v3, v4, v5, i, i1, ns, p1, np, mm, w, pi, v6, kt, v7, acc, need) =>
@@ -630,7 +630,7 @@ def MemberAt (P : Program) (l : Nat) (J : Instance) (ρ : Place) : Prop :=
   ∃ D m, P.definitions[J.definition]? = some D ∧ D.member l = some m ∧ ρ = ⟨J.frame l, m.expr⟩
 
 /-- **`add_member`**: the place of a member of an instance joins the places. -/
-theorem add_member_spec (hW : WState nodes c dp W heap ps) (hroom : heap.cells.val.length + 2 ≤ Usize.max)
+theorem add_member_spec (hW : WState Z nodes c dp W heap ps) (hroom : heap.cells.val.length + 2 ≤ Usize.max)
     {out : alloc.vec.Vec eval.outcome.Place} {ρs : List Place}
     (hρ : List.Forall₂ (PlaceRep nodes heap) out.val ρs) (hout : out.val.length < Usize.max)
     {j l : Usize} {J : Instance} {ln : Nat} (hJ : InstanceRep nodes heap j.val J) (hl : NatRep l ln) :
@@ -690,7 +690,7 @@ theorem add_member_spec (hW : WState nodes c dp W heap ps) (hroom : heap.cells.v
     rw [hD] at h; cases h; rw [hm] at h'; cases h'; rfl
 
 /-- **`member_places`**: the places of a member of some instances. -/
-theorem member_places_spec (hW : WState nodes c dp W heap ps) {js : Slice Usize} {l : Usize} {ln : Nat}
+theorem member_places_spec (hW : WState Z nodes c dp W heap ps) {js : Slice Usize} {l : Usize} {ln : Nat}
     {Js : List Instance} (hjs : List.Forall₂ (fun (y : Usize) J => InstanceRep nodes heap y.val J) js.val Js)
     (hl : NatRep l ln) :
     eval.query.machine.member_places W.ctx heap js l ⦃ r => match r.1 with

@@ -83,7 +83,7 @@ theorem gv_pending_member {c : Ctx} {es : List Entry} (hP : PendingOk c (Memo.of
     (h : Memo.ofEntries es ⟨I.frame l, m.expr⟩ = some o) : o = c.raise (I.frame l) .present := by
   rw [hg] at h
   rw [← hpath] at hr
-  exact hP.1 (I.frame l) l o h hb hr
+  exact hP (I.frame l) l o h hb hr
 
 /-- `path_read` of a known path that is read: what it gives is a `PathRead` of the memo (and no
 other), and it gives every `PathRead` of an extension of the memo, with the first place that the

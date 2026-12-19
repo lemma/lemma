@@ -266,12 +266,12 @@ theorem scOf_isSome {v : Value} {E : Elem} (hv : v.OfElem E)
   rcases hE with rfl | rfl | rfl | ⟨m, rfl⟩
   · obtain ⟨b, rfl⟩ := ofElem_boolean.mp hv
     exact ⟨_, rfl⟩
-  · rcases ofElem_number.mp hv with ⟨_,rfl,-⟩ | ⟨_,rfl,-⟩ <;> exact ⟨_,rfl⟩
+  · obtain ⟨q, rfl, -⟩ := ofElem_number.mp hv
+    exact ⟨_, rfl⟩
   · obtain ⟨s, rfl, -⟩ := ofElem_text.mp hv
     exact ⟨_, rfl⟩
-  · rcases ofElem_measure.mp hv with ⟨_,rfl,-⟩ | ⟨_,_,-,rfl,-⟩
-    · cases m <;> exact ⟨_,rfl⟩
-    · exact ⟨_,rfl⟩
+  · obtain ⟨q, rfl, -⟩ := ofElem_measure.mp hv
+    cases m <;> exact ⟨_, rfl⟩
 
 theorem keyPart_elem (kp : KeyPart) :
     kp.elem = .boolean ∨ kp.elem = .number ∨ kp.elem = .text ∨ ∃ m, kp.elem = .measure m := by

@@ -169,7 +169,7 @@ theorem key_of_fallback_spec {nodes : List ir.program.Node} {ctx : eval.context.
 /-- **`World::facts`**: the facts of a path; the world gets path facts only. -/
 theorem world_facts_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hW : WorldRep nodes c (wide c) W heap ps)
-    (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
+    (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
     (path : Usize) {k : Key} (hk : PathRep heap path.val k) :
     eval.query.world.World.facts W heap path ⦃ r => PathsSpec.FactsRep c heap r.1 k ∧
       ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
@@ -187,7 +187,7 @@ theorem world_facts_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
 world gets path facts only. -/
 theorem own_end_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hW : WorldRep nodes c (wide c) W heap ps)
-    (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
+    (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
     (g : eval.query.machine.GivenAt) {k : Key} (hk : PathRep heap g.«instance».val k)
     (ends : eval.query.graph.Ends) :
     eval.query.graph.own_end W heap g ends ⦃ r =>
@@ -196,7 +196,7 @@ theorem own_end_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.wo
       ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
   have E := pEnv_of hwf (worldRep_ctx hW) hW.wfCtx hS
   unfold eval.query.graph.own_end
-  refine spec_bind (world_facts_spec hW hkind hwf hS g.«instance» hk) ?_
+  refine spec_bind (world_facts_spec hW hwf hS g.«instance» hk) ?_
   rintro ⟨pf, W1⟩ ⟨hf, p1, hW1e, hW1⟩
   simp only at hW1e
   subst hW1e
@@ -249,13 +249,13 @@ facts, or it stops for the indices when the value has no room to be walked; the 
 facts only. -/
 theorem known_paths_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hW : WorldRep nodes c (wide c) W heap ps)
-    (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
+    (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
     (hcells : heap.cells.val.length < Usize.max) {rv : Usize} {RV : ReqVal}
     (hRV : ReqValRep W.ctx.request.values.val heap rv.val RV) :
     eval.query.world.World.known_paths W heap rv ⦃ r =>
       (match r.1 with
         | .Ok kn => Machine.KnownNamed c heap kn RV
-        | .Err s => s = .Index) ∧
+        | .Err s => s = .Index ∧ Usize.max / 64 < RV.cost) ∧
       ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
   have E := pEnv_of hwf (worldRep_ctx hW) hW.wfCtx hS
   obtain ⟨pps, I⟩ := worldRep_pathsInv hW
@@ -265,7 +265,7 @@ theorem known_paths_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
   swap
   · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
       QueryHnf.res_err, spec_ok]
-    exact ⟨hr.1, W.paths, rfl, hW⟩
+    exact ⟨hr, W.paths, rfl, hW⟩
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   obtain ⟨kn0, hnew, B0⟩ := Machine.KnownBase.new (c := c) (heap := heap)
   rw [hnew, bind_ok]
@@ -287,7 +287,7 @@ theorem known_paths_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
 world that stands for `c`. -/
 theorem stepEnvCore_world {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hW : WorldRep nodes c (wide c) W heap ps)
-    (hkind : W.kind = .Widening) (hS : Setup c c.ann) (hin : StepInput c) (hδ : c.δ = δRust) :
+    (hS : Setup c c.ann) (hin : StepInput c) (hδ : c.δ = δRust) :
     ∃ memo, StepEnvCore W.ctx heap c memo [] := by
   obtain ⟨memo, -, hm0, hmi⟩ := spec_imp_exists MemoSpec.new_spec
   exact ⟨memo, worldRep_ctx hW, hW.wfCtx, hin, hδ, hS,
@@ -298,7 +298,7 @@ theorem stepEnvCore_world {nodes : List ir.program.Node} {c : Ctx} {W : eval.que
 be walked; the world gets path facts only. -/
 theorem world_shape_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hW : WorldRep nodes c (wide c) W heap ps)
-    (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
+    (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
     (hin : StepInput c) (hδ : c.δ = δRust) (hcells : heap.cells.val.length < Usize.max)
     {frame l rv : Usize} {Φ : Frame} {D : Definition} {m : MemberDecl}
     (hf : FrameRep W.ctx.program.exprs.nodes.val heap frame.val Φ)
@@ -307,11 +307,11 @@ theorem world_shape_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
     eval.query.world.World.shape W heap frame l rv ⦃ r =>
       (match r.1 with
         | .Ok b => (b = true ↔ Shape c Φ.instance.definition l.val m.ty RV)
-        | .Err s => s = .Index) ∧
+        | .Err s => s = .Index ∧ Usize.max / 64 < RV.cost) ∧
       ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
-  obtain ⟨memo, hE⟩ := stepEnvCore_world hW hkind hS hin hδ
+  obtain ⟨memo, hE⟩ := stepEnvCore_world hW hS hin hδ
   unfold eval.query.world.World.shape
-  refine spec_bind (known_paths_spec hW hkind hwf hS hcells hRV) ?_
+  refine spec_bind (known_paths_spec hW hwf hS hcells hRV) ?_
   rintro ⟨r, W1⟩ ⟨hr, p1, hW1e, hW1⟩
   simp only at hW1e
   subst hW1e

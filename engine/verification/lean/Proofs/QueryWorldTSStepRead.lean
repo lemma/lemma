@@ -310,7 +310,7 @@ theorem stepOK_sizeOf {M : Memo} {Φ : Frame} {e : Expr} {rs : List Place}
       exact readConcl_noflow ⟨Occ.size hD ht hrr, hfr⟩ (by simp [Place.Flows])
     · subst hv
       obtain ⟨q, hq, -, -⟩ := sizeOut_val ho
-      exact QuerySimStepStrict.magnitude_rigid hq
+      exact QuerySimStepStrict.numOf_rigid (by simp [hq])
 
 end TS
 

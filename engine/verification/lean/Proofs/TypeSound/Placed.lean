@@ -36,7 +36,7 @@ variable {c : Ctx} {A : Annotations} {es : List Entry}
 
 /-- The value of a place of `PlacedIn`: typed, or the number of a size. -/
 def ValQ (c : Ctx) (A : Annotations) (v : Value) : Prop :=
-  (∃ (Φ : Frame) (T : Ty), ValTy c.prog A Φ v T) ∨ ∃ q, v.magnitude = some q
+  (∃ (Φ : Frame) (T : Ty), ValTy c.prog A Φ v T) ∨ ∃ q, numOf v = some q
 
 theorem ann_body {P : Program} (shape : Shaped P A) {d : Nat} {Γ : Scope} {e l b : Expr}
     {a : Ann} (ho : Occ P A d Γ e a) (hb : e.bodyOp? = some (l, b)) :
@@ -60,7 +60,7 @@ theorem sizeOf_bodyOp {Φ : Frame} {e l b : Expr} {m u : Nat} {j : Instance}
 
 theorem sizeOf_valQ (hA : IsAnswer c es) {π : Place} {v : Value} {m u : Nat} {j : Instance}
     (hpl : π = ⟨j.sizeFrame, .sizeOf m u⟩) (hv : Memo.ofEntries es π = some (.val v)) :
-    ∃ q, v.magnitude = some q := by
+    ∃ q, numOf v = some q := by
   subst hpl
   exact sizeOf_value hA hv
 
@@ -121,7 +121,7 @@ theorem of_sound (I : Infra) (hS : StructuralSetup c A) (hA : IsAnswer c es)
         match he ▸ hth _ ht with
         | .pending hf ho ht' _ => exact Or.inl ⟨_, _, _, hf, ho, _, ht'⟩
     · obtain ⟨q, hq⟩ := sizeOf_valQ hA hpl hv
-      simp [Value.magnitude, Value.countMagnitude] at hq
+      simp [numOf] at hq
   · intro π v hP hv
     rcases hP with ⟨d, Γ, a, hF, hocc, T0, ht0⟩ | ⟨m, u, j, hpl, -⟩
     · exact Or.inl ⟨_, T0, hsnd _ _ hv d Γ a T0 hF hocc ht0⟩
@@ -133,20 +133,20 @@ theorem of_sound (I : Infra) (hS : StructuralSetup c A) (hA : IsAnswer c es)
       | .list hth =>
         match hr ▸ hth _ ht with
         | .ready h' => exact Or.inl ⟨_, _, h'⟩
-    · simp [Value.magnitude, Value.countMagnitude] at hq
+    · simp [numOf] at hq
   · intro rows j ks hQ hr
     rcases hQ with ⟨Φ, T, hV⟩ | ⟨q, hq⟩
     · match hV with
       | .scalar h' => exact absurd h' (by simp [Value.OfElem])
       | .keyed _ _ hi hs _ => exact Or.inl ⟨Φ, _, ValTy.inst (hi _ hr) (hs _ hr)⟩
       | .keyedList hi hs => exact Or.inl ⟨Φ, _, ValTy.inst (hi _ hr) (hs _ hr)⟩
-    · simp [Value.magnitude, Value.countMagnitude] at hq
+    · simp [numOf] at hq
   · intro j D m hQ hD hm
     rcases hQ with ⟨Φ, T, hV⟩ | ⟨q, hq⟩
     · match hV with
       | .inst hi _ => exact FramedG.of_typed (framed_member_place I hS.typed hi hD hm)
       | .row hi _ _ => exact FramedG.of_typed (framed_member_place I hS.typed hi hD hm)
-    · simp [Value.magnitude, Value.countMagnitude] at hq
+    · simp [numOf] at hq
   · intro j D t r hQ hD ht hr
     rcases hQ with ⟨Φ, T, hV⟩ | ⟨q, hq⟩
     · have hi : InstTy c.prog A j := by
@@ -155,7 +155,7 @@ theorem of_sound (I : Infra) (hS : StructuralSetup c A) (hA : IsAnswer c es)
         | .row hi _ _ => exact hi
       exact Or.inr ⟨t.measure, r.name, j, rfl, hi, D, r.size, hD,
         Definition.size_of_mem (hS.typed.2.2 _ D hD).1 ht hr⟩
-    · simp [Value.magnitude, Value.countMagnitude] at hq
+    · simp [numOf] at hq
 
 theorem ind (I : Infra) (F : Families) (R : FramedFamilies) (hS : StructuralSetup c A) (hA : IsAnswer c es) :
     PlacedInd c es (FramedG c A) (ValQ c A) := by

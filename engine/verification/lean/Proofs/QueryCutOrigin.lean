@@ -668,8 +668,7 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
     obtain ⟨us, rfl⟩ : ∃ us, v = .list us := by
       unfold topOut at h
       split at h
-      · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-        obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp h
+      · obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp h
         split at h
         · cases h; exact ⟨_, rfl⟩
         · simp [Ctx.raise] at h

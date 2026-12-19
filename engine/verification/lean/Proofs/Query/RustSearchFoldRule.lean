@@ -111,7 +111,7 @@ theorem strict_fold_rule_spec (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
         obtain ⟨σ', hσ', hno⟩ := hm.1
         rw [hσ] at hσ'
         cases hσ'
-        exact askErr_one (Lists.placeMono hK.1 hqr) ⟨hno, below_of_errRead P.env.fam Q.good hr⟩
+        exact askErr_one (Lists.placeMono hK.1 hqr) ⟨hno, wanted_of_errRead P.env.fam Q.good P.goods hr⟩
     · obtain ⟨a, rds, h1, h2, h3, h4, h5⟩ := hok res hres
       exact ⟨a, rds, h1, h3, h4, h2, h5⟩
 

@@ -29,9 +29,9 @@ def NamedStepPost (size : eval.paths.NamedPaths → Nat) (ctx : eval.context.Ctx
   | .Err s =>
     -- one step cannot read the supplied value, or hold the places read on the paths that it names;
     -- or the heap has no room for the rule after the instances on the paths were found
-    s = .Index ∧ (Usize.max / 64 < refReads.length + suppliedCost c π ∨
-      (Usize.max / 8 < heap'.cells.val.length ∧
-        heap'.cells.val.length + size named ≤ heap.cells.val.length + size named'))
+    s = .Index ∧ heap'.cells.val.length + size named ≤ heap.cells.val.length + size named' ∧
+      (Usize.max / 64 < refReads.length + suppliedCost c π ∨
+        Usize.max / 8 < heap'.cells.val.length)
   | .Ok (.Done rs o) =>
     ∃ rs' o', OutcomeRep ctx.program.exprs.nodes.val heap' o o' ∧
       (keep = true → List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap') rs.val rs') ∧

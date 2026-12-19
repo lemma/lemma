@@ -31,7 +31,6 @@ theorem hold_monoV (hi : ∀ i, C.inst i → C'.inst i) (hb : ∀ i t, C.inst i 
   | .bool b => HoldV.bool b
   | .num q => HoldV.num q
   | .amt q m => HoldV.amt q m
-  | .radical x d => HoldV.radical x d
   | .text s => HoldV.text s
   | .range ha hb' => HoldV.range (hold_monoV hi hb ha) (hold_monoV hi hb hb')
   | .list ht => HoldV.list fun t htm => hold_monoT hi hb (ht t htm)

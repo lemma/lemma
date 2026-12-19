@@ -160,9 +160,11 @@ theorem element_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W
         have A1 := A.next M K
         have hrec := hlr.2.1
         refine spec_mono (by_elements_spec A1 hfit16 hlr
-          (fun e Ψ' h => (H.elem (H.element hgood hop).1 ((hrec.elems _).mpr (Or.inl h))).1)
+          (fun e Ψ' h => have he := (hrec.elems _).mpr (Or.inl h)
+            ⟨(H.elem (H.element hgood hop).1 he).1,
+              (Late.within_element hop).trans (Late.within_elem H (H.element hgood hop).1 he)⟩)
           (fun hc e Ψ' h => below_elem H (not_leaf_of (by simp) (by simp)) (H.element hgood hop)
-            (fun h => absurd h hc)
+            (Late.within_element hop) (fun h => absurd h hc)
             ((hrec.elems _).mpr (Or.inl h))) hrep1 (hr.mono M.step.places)) ?_
         rintro ⟨r2, W2, heap2, rep2, reads2⟩ ⟨hh, h2⟩
         refine ⟨hh, (Post.after M h2).mono ?_⟩
@@ -267,10 +269,11 @@ theorem pick_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W he
           refine not_leaf_of ?_ ?_ <;> intros <;> rintro (rfl : x = _) <;>
             simp [Expr.picksFrom?] at hsome
         refine spec_mono (by_elements_spec A1 hfit16 hlr
-          (fun e Ψ' h => (H.elem (H.operand hgood (Or.inr (Or.inl hsome))).1
-            ((hrec.elems _).mpr (Or.inl h))).1)
+          (fun e Ψ' h => have he := (hrec.elems _).mpr (Or.inl h)
+            have hl := (H.operand hgood (Or.inr (Or.inl hsome))).1
+            ⟨(H.elem hl he).1, Late.Within.same.trans (Late.within_elem H hl he)⟩)
           (fun hc e Ψ' h => below_elem H hnl (H.operand hgood (Or.inr (Or.inl hsome)))
-            (fun h => absurd h hc)
+            .same (fun h => absurd h hc)
             ((hrec.elems _).mpr (Or.inl h))) hrep1 (hr.mono M.step.places)) ?_
         rintro ⟨r2, W2, heap2, rep2, reads2⟩ ⟨hh, h2⟩
         refine ⟨hh, (Post.after M h2).mono ?_⟩

@@ -14,14 +14,12 @@ macro_rules! done_or_bug {
 pub mod cells;
 pub mod context;
 pub mod copies;
-pub mod exact;
 pub mod given;
 pub mod heap;
 pub mod intake;
 pub mod keyed;
 pub mod lists;
 pub mod machine;
-pub mod numeric;
 pub mod orders;
 pub mod outcome;
 pub mod outcomes;
@@ -137,7 +135,6 @@ pub fn query(
         panic!("BUG: a queried place has an entry");
     }
     run_room(ctx)?;
-    ctx.request.step_room()?;
     let mut world = World::new(ctx, Kind::Widening);
     let pending = close(&mut world, heap, place, Closure::Pending)?;
     let needed = needed_graph(heap, &pending)?;

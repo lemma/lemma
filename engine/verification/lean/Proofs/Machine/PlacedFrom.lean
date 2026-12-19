@@ -76,10 +76,10 @@ theorem rule_places_spec {c : Ctx} {ctx : eval.context.Ctx} {heap : eval.heap.He
     (hd : Lemma.Bytes.MemoDoubled memo)
     (hk : KeptRep ctx.program.exprs.nodes.val heap trail.reads es)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p π0) (he : HasEntry es π0)
-    (hparts : π0.expr.parts.length ≤ 2 ^ 28) (hmax : Usize.max = 2 ^ 64 - 1) :
+    (hparts : π0.expr.parts.length ≤ 2 ^ 32) (hmax : Usize.max = 2 ^ 64 - 1) :
     eval.machine.rule_places ctx memo trail p ⦃ r =>
       ∃ ps, PlaceSetRep ctx.program.exprs.nodes.val heap r ps ∧ ps.Nodup ∧
-        ps.length ≤ Usize.max / 2 + 2 ^ 28 ∧ ∀ π, π ∈ ps ↔ RulePlaces es π0 π ⦄ := by
+        ps.length ≤ Usize.max / 2 + 2 ^ 32 ∧ ∀ π, π ∈ ps ↔ RulePlaces es π0 π ⦄ := by
   unfold eval.machine.rule_places
   step with index_of_spec hn hw hm hp as ⟨o, ho⟩
   cases o with
@@ -127,7 +127,7 @@ theorem rule_places_spec {c : Ctx} {ctx : eval.context.Ctx} {heap : eval.heap.He
     obtain ⟨n, hn1, -, -⟩ := exprRep_partsOutside hp.2
     simp only [vec_index_usize_ok _ _ _ hn1, bind_ok]
     have hfr := framedParts_rep hp.2 hn1
-    have h2 : π0.expr.framedParts.length ≤ 2 ^ 28 := by
+    have h2 : π0.expr.framedParts.length ≤ 2 ^ 32 := by
       unfold Expr.framedParts
       split <;> simp_all
     have hpl : (partsOutside n).length < Usize.max := by
@@ -141,7 +141,7 @@ theorem rule_places_spec {c : Ctx} {ctx : eval.context.Ctx} {heap : eval.heap.He
       exact List.forall₂_map_left_iff.mp hfr
     have hboth : ∀ l : List Place, l.Nodup →
         (∀ π ∈ l, π ∈ ps1 ∨ ∃ x ∈ π0.expr.framedParts, π = ⟨π0.frame, x⟩) →
-        l.length ≤ Usize.max / 2 + 2 ^ 28 := by
+        l.length ≤ Usize.max / 2 + 2 ^ 32 := by
       intro l hl hsub
       have := nodup_length_le_add (a := ps1)
         (b := π0.expr.framedParts.map fun x => (⟨π0.frame, x⟩ : Place)) hl (fun π hπ => by
@@ -151,7 +151,7 @@ theorem rule_places_spec {c : Ctx} {ctx : eval.context.Ctx} {heap : eval.heap.He
       rw [List.length_map] at this
       omega
     refine spec_mono (parts_loop_spec hn hw p.frame hp.1 pl parts hps1 hnd1 hxs
-      (B := Usize.max / 2 + 2 ^ 28) (by omega) hboth) ?_
+      (B := Usize.max / 2 + 2 ^ 32) (by omega) hboth) ?_
     rintro r ⟨ps, hps, hnd, hmem⟩
     refine ⟨ps, hps, hnd, hboth ps hnd (fun π hπ => (hmem π).mp hπ), fun π => ?_⟩
     rw [hmem π, hmem1 π, RulePlaces, ← hrd π]
@@ -480,7 +480,7 @@ theorem has_value_places_eq {nodes : List ir.program.Node} {heap : eval.heap.Hea
     eval.machine.has_value_places heap x = ok (mayHoldPlaces v) := by
   unfold eval.machine.has_value_places
   cases h with
-  | bool hc | num hc | amt hc | radical hc | pair hc | text hc | range hc | list hc | inst hc | keyed hc =>
+  | bool hc | num hc | amt hc | text hc | range hc | list hc | inst hc | keyed hc =>
     rw [scan_vec_index_ok _ _ _ hc, bind_ok]
     rfl
 /-- `add_value_places`: the places that the value of a place gives, and the sizes of the units of
@@ -716,11 +716,11 @@ theorem placed_from_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
     exact ⟨i, e, hi, hep⟩
   have hmax := usizeMax_of henv.2.2.1
   have hCnt := henv.2.2.1.1.2.2.1
-  have hparts : π0.expr.parts.length ≤ 2 ^ 28 := by
+  have hparts : π0.expr.parts.length ≤ 2 ^ 32 := by
     obtain ⟨i, e, hi, hep⟩ := hπE
     rcases hHas e (List.mem_of_getElem? hi) with h | ⟨m, u, h⟩
     · rw [hep] at h
-      exact hCnt.2.2.2.2.2.2.2.1 _ h
+      exact (hCnt.2.2.2.2.2.2.1 _ h).1.le
     · rw [hep] at h
       rw [h]
       simp [Expr.parts]

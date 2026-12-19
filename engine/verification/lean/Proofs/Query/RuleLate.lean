@@ -71,7 +71,7 @@ theorem thunksOf_insert_all {s s' : eval.query.table.IdSet} {T0 T1 : Thunk → P
 
 /-- **`World::late_add`**: the elements that the round before found of a place. -/
 theorem late_add_spec (A : At nodes c w R E id.val π pi W heap ps) (hc : w.cut) (hfit : Fit heap 1024)
-    {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ) (hg : Late.GoodP w c.ann ρ)
+    {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ) (hg : Near w c.ann π ρ)
     {el : eval.query.world.Elems} {T0 : Thunk → Prop} {F : Place → Prop}
     (hel : ElemsOf nodes heap ps el T0 F) :
     eval.query.world.World.late_add W p el ⦃ r =>
@@ -112,7 +112,7 @@ list. -/
 theorem late_pending_spec (A : At nodes c w R E id.val π pi W heap ps) (hc : w.cut)
     (hfit : Fit heap 1024) {s : eval.query.table.IdSet} {xs : List Nat} {els : List Thunk}
     (hts : IdSetRep s xs) (htf : List.Forall₂ (fun i t => ThunkRep nodes heap i t) xs els)
-    (hg : ∀ e Ψ, Thunk.pending e Ψ ∈ els → Late.GoodP w c.ann ⟨Ψ, e⟩)
+    (hg : ∀ e Ψ, Thunk.pending e Ψ ∈ els → Near w c.ann π ⟨Ψ, e⟩)
     {el : eval.query.world.Elems} {T0 : Thunk → Prop} {F : Place → Prop}
     (hel : ElemsOf nodes heap ps el T0 F) :
     eval.query.world.World.late_pending W heap s el ⦃ r => r.2.2.1 = heap ∧
@@ -401,7 +401,9 @@ theorem late_of_element_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi
         dsimp only at M K hlr
         obtain ⟨⟨-, ⟨ts, hts, htf⟩, -⟩, hrec, -⟩ := hlr
         refine spec_mono (late_pending_spec (A.next M K) hc hfit hts htf
-          (fun e Ψ' h => (H.elem (H.element hgood hop).1 ((hrec.elems _).mpr (Or.inl h))).1)
+          (fun e Ψ' h => have he := (hrec.elems _).mpr (Or.inl h)
+            ⟨(H.elem (H.element hgood hop).1 he).1,
+              (Late.within_element hop).trans (Late.within_elem H (H.element hgood hop).1 he)⟩)
           (hel.mono (heapExtends_refl heap) M.step.places)) ?_
         rintro ⟨r2, W2, heap2, el2⟩ ⟨hh, h2⟩
         dsimp only at hh h2
@@ -461,8 +463,9 @@ theorem late_of_pick_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W 
     simp only [↓reduceIte]
     obtain ⟨⟨-, ⟨ts, hts, htf⟩, -⟩, hrec, -⟩ := hlr
     refine spec_mono (late_pending_spec (A.next M K) hc hfit hts htf
-      (fun e Ψ' h => (H.elem (H.operand hgood (Or.inr (Or.inl hsome))).1
-        ((hrec.elems _).mpr (Or.inl h))).1) hel1) ?_
+      (fun e Ψ' h => have he := (hrec.elems _).mpr (Or.inl h)
+        have hl := (H.operand hgood (Or.inr (Or.inl hsome))).1
+        ⟨(H.elem hl he).1, Late.Within.same.trans (Late.within_elem H hl he)⟩) hel1) ?_
     rintro ⟨r2, W2, heap2, el2⟩ ⟨hh, h2⟩
     dsimp only at hh h2
     subst hh
@@ -500,7 +503,7 @@ instance at `rowPath`. -/
 theorem late_of_member_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap ps)
     (hcut : w.cut) {j l row : Usize} {J : Instance} {ln : Nat} (hJ : InstanceRep nodes heap j.val J)
     (hl : NatRep l ln) (hrow : PathRep heap row.val rowPath)
-    (hg : ∀ ρ, memberPlace? w ln J = some ρ → Late.GoodP w c.ann ρ)
+    (hg : ∀ ρ, memberPlace? w ln J = some ρ → Near w c.ann π ρ)
     {el : eval.query.world.Elems} {T0 : Thunk → Prop} {F : Place → Prop}
     (hel : ElemsOf nodes heap ps el T0 F) :
     eval.query.world.World.late_of_member W heap j l row el ⦃ r =>
@@ -669,7 +672,7 @@ theorem late_of_members_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi
       (heapExtends_instance M3.step.heap hJr) hl (heapExtends_path M3.step.heap hrow)
       (fun ρ hρ => by
         obtain ⟨D, m, hD, hm, rfl⟩ := memberPlace?_iff.mp hρ
-        exact member_goodF hS.fam A.good ((hrec.insts J).mpr (List.mem_of_getElem? hJ)) hD hm) hel2)
+        exact member_near hS.fam A.good ((hrec.insts J).mpr (List.mem_of_getElem? hJ)) hD hm) hel2)
       fun r h => h.mono ?_
     rintro _ ps' ⟨h1, h2, h3⟩
     refine ⟨h1, h2.congr fun ρ => by simp [hJ], fun J' hJ' => ?_⟩

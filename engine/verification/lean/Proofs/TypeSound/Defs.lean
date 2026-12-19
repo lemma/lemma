@@ -1,5 +1,4 @@
 module
-public import Proofs.SizeOut
 public import Proofs.PrimitiveSound
 public import Proofs.EvidenceOfPlan
 
@@ -199,6 +198,23 @@ theorem Typed.principal {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (h : Type
     obtain ⟨T', h1, h2⟩ := ih
     exact ⟨T', h1.trans hs, h2⟩
   | _ => first | exact ⟨_, Ty.Sub.refl _, by constructor <;> assumption⟩
+
+/-- A size that is a value is a positive number, and the outcome of its row. -/
+theorem sizeOut_val {c : Ctx} {Φ : Frame} {m u : Nat} {oe : Outcome} {v : Value}
+    (h : sizeOut c Φ m u oe = some (.val v)) : ∃ q, numOf v = some q ∧ 0 < q ∧ oe = .val v := by
+  cases oe with
+  | violation S hS => simp [sizeOut] at h
+  | val v0 =>
+    simp only [sizeOut] at h
+    split at h
+    · rename_i q hq
+      split at h
+      · simp [Ctx.raise] at h
+      · rename_i hle
+        simp only [Option.some.injEq, Outcome.val.injEq] at h
+        subst h
+        exact ⟨q, hq, by simpa using hle, rfl⟩
+    · simp at h
 
 /-- The places of sizes are in the size frames of the instances among the outcomes. -/
 theorem sizePlaces_mem {names : List (Nat × Nat)} {os : List Outcome} {p : Place}

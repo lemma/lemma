@@ -1,5 +1,4 @@
 module
-public import Proofs.Math.NumericView
 public import Proofs.Primitives.Apply
 public import Proofs.Steps.PureHas
 public import Proofs.F1.Operands

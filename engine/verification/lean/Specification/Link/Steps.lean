@@ -1,5 +1,4 @@
 module
-public import Specification.Link.Scalars
 public import Specification.Link.Answering
 public import Specification.Ir.Soundness
 
@@ -73,10 +72,13 @@ theorem HeapStepRoom.slack {heap : eval.heap.Heap} (h : HeapStepRoom heap) :
   have : 4294967295 ≤ Usize.max := by scalar_tac
   omega
 
-/-- The dimension of an amount has exponents of at most 2^40: the values of a typed answer have the
-exponents of their types, within 1,024 (`Ty.WF`). -/
+/-- The dimension of an amount has exponents of at most 2^40. It is a premise of the rules, not a
+limit: the exponents of the types of a program that `plan` accepts are within 1,024 (`Meas.WF`,
+`Reason.dimensionTooLarge`), a value of a typed answer has those of its type, and a rule multiplies
+two of them at most. No theorem about a call (`Specification.Link.Answering`) speaks of it. The room
+up to the `i64` of the Rust is what a partial result of a rule needs. -/
 def _root_.Lemma.Ir.Value.DimBounded : Value → Prop
-  | .amt _ (.dimension d) | .radical _ d => ∀ m, (d m).natAbs ≤ 2 ^ 40
+  | .amt _ (.dimension d) => ∀ m, (d m).natAbs ≤ 2 ^ 40
   | _ => True
 
 def _root_.Lemma.Ir.Outcome.DimBounded : Outcome → Prop
@@ -137,17 +139,10 @@ def MemoOk (c : Ctx) (es : List Entry) : Prop :=
 
 /-- A `given` with no argument, no fallback and no request value has only the violation `present`
 that its rule gives (`PathRead.missing` reads it). -/
-def PendingGivenOk (c : Ctx) (M : Memo) : Prop :=
+def PendingOk (c : Ctx) (M : Memo) : Prop :=
   ∀ (Φ : Frame) (l : Nat) (o : Outcome), M ⟨Φ, .given l none⟩ = some o →
     Φ.instance.argument l = none → c.req (Φ.instance.path ++ [.label l]) = none →
     o = c.raise Φ .present
-
-def SizeInputsOk (M : Memo) : Prop :=
-  ∀ (Φ : Frame) (m u : Nat) (v : Value), M ⟨Φ, .sizeOf m u⟩ = some (.val v) →
-    ∃ x, scaleFactor v = some x
-
-def PendingOk (c : Ctx) (M : Memo) : Prop :=
-  PendingGivenOk c M ∧ SizeInputsOk M
 
 /-- A key has a range at most at its last part. -/
 def KeyRangeLast (key : List Value) : Prop :=
@@ -178,7 +173,7 @@ structure StepSide (c : Ctx) (M : Memo) (π : Place) : Prop where
   cost : ∀ rs o, Step c M π rs o →
     rs.dedup.length ≤ Usize.max / 64 ∧ (π.expr.GivesRows → o.listLen ≤ Usize.max / 64)
   /-- The binders of the frame of an application. -/
-  positions : ∀ f n args, π.expr = .apply f n args → π.frame.positions.length ≤ 2 ^ 28
+  positions : ∀ f n args, π.expr = .apply f n args → π.frame.positions.length ≤ partRoom
   /-- The dimension of a unit. -/
   unitFits : ∀ fl, π.expr = .unit fl →
     (c.prog.factorsDim (fl.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2))).Fits64
@@ -230,7 +225,6 @@ structure StepSide (c : Ctx) (M : Memo) (π : Place) : Prop where
     M ⟨π.frame, xt⟩ = some (.val (.keyed rows)) → ∀ r ∈ rows, KeyRangeLast r.2
   /-- A `given` reads pending paths only through the violation `present`. -/
   pending : ∀ l fb, π.expr = .given l fb → PendingOk c M
-  unitFactors : ∀ fs, π.expr = .unit fs → SizeInputsOk M
 
 /-- A run has indices for the exponents of the dimensions of a program (`storage::measures_room`,
 which a run checks before it starts): the Rust computes them with exponents of any size, of up to 63
@@ -246,6 +240,11 @@ theorem MeasureRoom.of_platform64 {P : Program} (hp : Platform64) (h : P.Counted
   simp only [MeasureRoom, Usize.max, Usize.numBits, UScalarTy.numBits, bits]
   omega
 
+/-- The room of an expression is a sixteenth of the indices. -/
+theorem partRoom_eq : 16 * partRoom = Usize.max + 1 := by
+  rcases System.Platform.numBits_eq with h | h <;>
+    simp [partRoom, wordLimit, Usize.max, Usize.numBits, UScalarTy.numBits, h]
+
 /-- The input tables and limits used by a step, independently of the machine word width, and the
 room for the dimensions of the program. -/
 def StepInput (c : Ctx) : Prop :=
@@ -257,7 +256,7 @@ theorem StepInput.of_representable {c : Ctx} (h : c.Representable) : StepInput c
 
 theorem StepInput.of_encodable {c : Ctx} (h : c.Encodable) (hm : MeasureRoom c.prog) :
     StepInput c :=
-  ⟨h.1, h.2.1, h.2.2.1, hm⟩
+  ⟨h.1, h.2.1, h.2.2, hm⟩
 
 /-- What a rule starts from: a context of the Lean and of the Rust, a plan and an accepted request,
 the working precision of the Rust, and a memo of the Rust for the entries `es` (`MemoOk`). -/
@@ -605,7 +604,7 @@ theorem elemCells_le (v : ReqVal) : elemCells v ≤ 34 + 4 * itemUnits v := by
     have := leafCells_le b
     simp only [elemCells, itemUnits]
     omega
-  | _ => simp [elemCells, leafCells, itemUnits, amountUnits] <;> omega
+  | _ => simp [elemCells, leafCells, itemUnits, amountUnits]
 
 theorem elemCells_sum_le (items : List ReqVal) :
     (items.map elemCells).sum ≤ 34 * items.length + 4 * (items.map itemUnits).sum := by
@@ -955,8 +954,6 @@ def Pure.primOutBounded : Prop :=
 def ScRep : primitives.Sc → Sc → Prop
   | .Bool b, .bool c => b = c
   | .Num r, .num q => Rational.Valid r ∧ Rational.toQ r = q
-  | .Radical x, .radical a => x.Valid ∧ (primitives.Sc.Radical x).toIr = .radical a
-  | .Pair x, .radical a => x.Valid ∧ (primitives.Sc.Pair x).toIr = .radical a
   | .Ratio r, .ratio q => Rational.Valid r ∧ Rational.toQ r = q
   | .Text v, .text ps => v.val.map (·.val) = ps
   | _, _ => False
@@ -1128,13 +1125,6 @@ def Pure.keyPlace : Prop :=
       heap'.cells.val.length ≤ heap.cells.val.length + 1 ∧
       ∀ q, ps[m.val]? = some q → PlaceRep ctx.program.exprs.nodes.val heap' p q
 
-/-- A symbolic product is attempted only for aligned inputs containing
-a radical. Each such size has passed the numeric and positivity checks. -/
-def F1.ScaleInputs (xs : List Value) (count : Nat) : Prop :=
-  xs.length = count → (∃ (j : Nat) (r : Radical) (D : Dimension),
-    xs[j]? = some (.radical r D)) →
-    xs.length ≤ Usize.max / 8 ∧ ∃ ss, List.Forall₂ (fun x s => scaleFactor x = some s) xs ss
-
 /-- `unitOut`: the product of the sizes of units to their exponents, as an amount. -/
 def Pure.unitOut : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (frame : Usize) (Φ : Frame)
@@ -1143,7 +1133,7 @@ def Pure.unitOut : Prop :=
     FrameRep ctx.program.exprs.nodes.val heap frame.val Φ →
     exps.val.map (·.val) = es → DimListRep dim.val d →
     ValuesRep ctx.program.exprs.nodes.val heap vs xs →
-    ∀ names : List (Nat × Nat), names.length = es.length → F1.ScaleInputs xs es.length →
+    ∀ names : List (Nat × Nat), names.length = es.length →
       GivesOutcome ctx heap (eval.units.unit_out ctx heap frame exps dim vs)
         (Ir.unitOut c Φ names es d xs)
 

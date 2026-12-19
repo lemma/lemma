@@ -61,7 +61,6 @@ def DraftRanges : eval.heap.Draft → Prop
   | .Keyed r v => r.val.length * rowBytes ≤ AddressWidth.w32.roomLimit ∧
       v.val.length * idBytes ≤ AddressWidth.w32.roomLimit
   | .Amount _ (.Dimension d) => d.val.length * dimBytes ≤ AddressWidth.w32.roomLimit
-  | .Radical _ d | .Pair _ d => d.val.length * dimBytes ≤ AddressWidth.w32.roomLimit
   | .Source _ r => ∀ n ∈ reqDraftIdLens r, n * idBytes ≤ AddressWidth.w32.roomLimit
   | .Violation v => v.val.length * idBytes ≤ AddressWidth.w32.roomLimit
   | _ => True
@@ -88,8 +87,6 @@ theorem DraftRanges.cell {h : eval.heap.Heap} {c d}
     rw [← spanOf_length hc.1, ← hc.2.1, ← spanOf_length hc.2.2.1, ← hc.2.2.2]
     exact ⟨room.2, room.1⟩
   case Source.Source => rw [req_lengths hc.2]; exact room
-  case Radical.Radical => rw [← spanOf_length hc.2.1, ← hc.2.2]; exact room
-  case Pair.Pair => rw [← spanOf_length hc.2.1, ← hc.2.2]; exact room
   case Amount.Amount x m y md =>
     have hm := hc.2
     cases m <;> cases md <;> simp only [MeasDraftOf] at hm

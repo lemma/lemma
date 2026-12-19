@@ -16,7 +16,7 @@ mod rows;
 mod source;
 mod storage;
 pub(crate) mod value;
-pub use value::{RadicalTerm, Requirement, ResultValue, Value, Violation};
+pub use value::{Requirement, ResultValue, Value, Violation};
 
 /// A private size-one row is mapped to its declaring measure in traces.
 pub const BASIS_PREFIX: &str = "#basis:";

@@ -185,11 +185,11 @@ theorem lowest_wide_spec (s : Bool) (n d : math.wide.Wide) (h0 : 0 < Wide.value 
   · exact large fun hx => h (hb.mpr hx.1)
 
 theorem ratio_spec (s : Bool) {n d : math.naturals.Natural} {k : ℕ} (hn : LimbsWithin k n) (hd : LimbsWithin k d)
-    (h0 : 0 < Natural.value d) (hk : k ≤ 50000001) :
+    (h0 : 0 < Natural.value d) (hk : k ≤ 65000) :
     math.rationals.ratio s n d ⦃ r => Rational.Wf r ∧
       Rational.value r = signed s ((Natural.value n : ℚ) / Natural.value d) ⦄ := by
   unfold math.rationals.ratio
-  have : 50000002 < Usize.max := by scalar_tac
+  have := usize_large
   have h1 := hn.length
   have h2 := hd.length
   step with gcd_spec hn.wf hd.wf (by omega) (by omega) as ⟨g, hg, hgv⟩

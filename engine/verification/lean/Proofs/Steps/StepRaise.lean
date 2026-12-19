@@ -298,8 +298,6 @@ theorem s1_requirementMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap
   case WithinExactLimit.withinExactLimit => exact hr
   case PrecisionEnough.precisionEnough => exact ⟨hr.1, Lists.valuesMono he hr.2⟩
   case ScalePositive.scalePositive => exact hr
-  case ExactScalePositive.exactScalePositive =>
-    exact ⟨hr.1, hr.2.1, Lists.repMono he hr.2.2⟩
   case CountWhole.countWhole => exact Lists.repMono he hr
   case Match.match_ => exact Lists.valuesMono he hr
   case KeyContainsValue.keyContainsValue => exact Lists.repMono he hr
@@ -337,8 +335,6 @@ theorem s1_req_draft {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     exact ⟨⟨h.1, h.2.1, _, rfl, h.2.2.1, h.2.2.2⟩, by simp, fun _ => ⟨_, rfl, h.2.2.1⟩,
       fun _ => trivial⟩
   case ListNotEmpty.listNotEmpty => exact ⟨trivial, by simp, fun _ => trivial, fun _ => trivial⟩
-  case ExactScalePositive.exactScalePositive =>
-    exact ⟨h, by simpa using Lists.value_lt h.2.2, fun _ => trivial, fun _ => trivial⟩
   case CountWhole.countWhole =>
     exact ⟨h, by simpa using Lists.value_lt h, fun _ => trivial, fun _ => trivial⟩
   case Match.match_ => exact ⟨(hids h).1, (hids h).2, fun _ => trivial, fun _ => trivial⟩

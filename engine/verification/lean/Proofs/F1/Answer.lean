@@ -49,45 +49,41 @@ theorem f1_entry_valty {c : Ctx} {A : Annotations} (hS : Setup c A) {es : List E
     | sizeOf hΦ hD hsz h ho =>
       rename_i oe
       obtain ⟨k, hk, e', hk', hpl, hout⟩ := BoundProof.ofEntries_take h
-      obtain ⟨_, _, _, eq⟩ := sizeOut_val ho
-      exact ih k hk e' hk' _ (hout.trans eq)
+      cases oe with
+      | violation S h' => simp [sizeOut] at ho
+      | val v =>
+        cases hn : numOf v with
+        | none => simp [sizeOut, hn] at ho
+        | some q =>
+          by_cases hq : q ≤ 0
+          · simp [sizeOut, hn, hq, Ctx.raise] at ho
+          · simp only [sizeOut, hn, hq, ite_false, Option.some.injEq] at ho
+            rw [Outcome.val.injEq] at ho
+            rw [← ho]
+            exact ih k hk e' hk' _ hout
 
-theorem dimBounded_of_elem {P : Program} {D : Nat} {T : Elem} {w : Value}
-    (ho : w.OfElem T) (hw : T.WF P D) : w.DimBounded := by
-  have bound {d : Dimension} (wf : Meas.WF P (.dimension d)) :
-      ∀ k, (d k).natAbs ≤ 2 ^ 40 := by
-    intro k
-    by_cases hk : k ∈ d.support
-    · have h1 := (wf.2 k hk).2.1
-      have h2 := (wf.2 k hk).2.2
-      omega
-    · have : d k = 0 := by simpa using hk
-      simp [this]
+theorem f1_dimBounded_of_valty {P : Program} {A : Annotations} {Φ : Frame} {w : Value} {D : Nat}
+    {T : Ty} (h : ValTy P A Φ w T) (hw : T.WF P D) : w.DimBounded := by
   cases w with
   | amt q m =>
     cases m with
     | ratio => trivial
     | dimension d =>
-      cases T <;> simp only [Value.OfElem] at ho
-      obtain ⟨rfl,-⟩ := ho
-      exact bound hw
-  | radical x d =>
-    cases T <;> try contradiction
-    case number =>
-      obtain ⟨rfl,-⟩ := ho
-      simp [Value.DimBounded]
-    case measure m =>
-      cases m with
-      | ratio => contradiction
-      | dimension e =>
-        obtain ⟨rfl,-⟩ := ho
-        exact bound hw
-  | _ => trivial
-
-theorem f1_dimBounded_of_valty {P : Program} {A : Annotations} {Φ : Frame} {w : Value} {D : Nat}
-    {T : Ty} (h : ValTy P A Φ w T) (hw : T.WF P D) : w.DimBounded := by
-  cases h with
-  | scalar ho => exact dimBounded_of_elem (P := P) (D := D) ho hw
+      cases h with
+      | scalar ho =>
+        rename_i E
+        cases E <;> simp only [Value.OfElem] at ho
+        rename_i m'
+        obtain ⟨rfl, -⟩ := ho
+        simp only [Ty.WF, Elem.WF, Meas.WF] at hw
+        intro k
+        by_cases hk : k ∈ d.support
+        · have := (hw.2 k hk).2
+          have h1 := this.1
+          have h2 := this.2
+          omega
+        · have : d k = 0 := by simpa using hk
+          simp [this]
   | _ => trivial
 
 /-- `hDB` for an answer of a planned program: the amounts of its values have dimensions within

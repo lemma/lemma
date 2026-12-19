@@ -57,10 +57,10 @@ theorem application_table_count_spec (rp : ir.program.Program) (hok : SearchOk r
     (binv_init rp kt hkte hktw seen hsv' (Lemma.Bytes.table_new_slots_of_eq hkt)) as ⟨S, hS⟩
   exact ⟨applicationsRep_of_binv hS, binv_end_count hS⟩
 
-/-- A definition whose roots reach nodes reaches at most `2^28` of them for each root. -/
+/-- A definition whose roots reach nodes reaches fewer than `2^32` of them for each root. -/
 theorem reachedCount_le_roots {rp : ir.program.Program} (hok : SearchOk rp)
     {D : ir.program.Definition} (hD : D ∈ rp.definitions.val) :
-    reachedCount rp.exprs.nodes.val (defRoots D) ≤ 2 ^ 28 * (defRoots D).length := by
+    reachedCount rp.exprs.nodes.val (defRoots D) ≤ (2 ^ 32 - 1) * (defRoots D).length := by
   cases h : defRoots D with
   | nil =>
     unfold reachedCount
@@ -77,10 +77,10 @@ theorem reachedCount_le_roots {rp : ir.program.Program} (hok : SearchOk rp)
     simp only [List.length_cons]
     nlinarith
 
-/-- The nodes that the roots of the first `d` definitions reach, each, are at most `2^28` for each
+/-- The nodes that the roots of the first `d` definitions reach, each, are fewer than `2^32` for each
 root. -/
 theorem prefixCount_le_roots {rp : ir.program.Program} (hok : SearchOk rp) (d : Nat) :
-    prefixCount rp d ≤ 2 ^ 28 * ((rp.definitions.val.take d).map fun D => (defRoots D).length).sum := by
+    prefixCount rp d ≤ (2 ^ 32 - 1) * ((rp.definitions.val.take d).map fun D => (defRoots D).length).sum := by
   unfold prefixCount
   rw [← List.sum_map_mul_left]
   apply List.sum_le_sum
@@ -263,11 +263,11 @@ theorem tables_of_budget {rp : ir.program.Program} {ra : ir.annotations.Annotati
   exact ⟨t, ht, hT, hc⟩
 
 /-- `tables_of` of the input of a plan gives the tables that `TablesRep` says, with fewer than
-`2^60` entries in the table of applications. -/
+`2^64` entries in the table of applications. -/
 theorem tables_of_ok {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hin : PlanInputs rp ra P A) :
     ∃ t, eval.context.tables_of rp ra = ok t ∧ TablesRep rp ra t ∧
-      t.application_of.entries.val.length < 2 ^ 60 := by
+      t.application_of.entries.val.length ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) := by
   obtain ⟨t, ht, hT, hc⟩ := tables_of_budget hin.budget
   obtain ⟨hprog, hwp, -, -, hP, hA⟩ := hin
   have hok := searchOk_of hprog hwp.1 hP A
@@ -277,7 +277,7 @@ theorem tables_of_ok {rp : ir.program.Program} {ra : ir.annotations.Annotations}
   have h2 := roots_le_spotNodes hprog A
   have h3 := hA.2.1
   unfold nameLimit at h3
-  have : 2 ^ 28 * (rp.definitions.val.map fun D => (defRoots D).length).sum ≤ 2 ^ 28 * 4294967295 :=
+  have : (2 ^ 32 - 1) * (rp.definitions.val.map fun D => (defRoots D).length).sum ≤ (2 ^ 32 - 1) * 4294967295 :=
     Nat.mul_le_mul_left _ (by omega)
   omega
 

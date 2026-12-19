@@ -2,6 +2,7 @@ module
 
 public import Proofs.QueryMust
 public import Proofs.Query.WorldStage
+public import Proofs.QueryLateMade
 
 /-! **What a place of `must` needs is good, and below it** (`needs_good`): the places that the rule of a
 good place needs (`MustRule.Needs`), with the instances that a round of `World::ensure` finds, are good,
@@ -98,5 +99,19 @@ theorem needs_good (F : FamWorld w c.ann) (hP : w.ctx.prog = c.prog) {π σ : Pl
     · have hge := (F.ranked.project hg).1
       have hf := Late.fact_of F hj
       exact Or.inr (RKR.project_lt H hg.1 hf.out (hf.goodI hge) hD hm fun _ => ha).2
+
+/-- **What a place of `must` needs is made**, when the place is. -/
+theorem needs_made {S : Start} (F : FamWorld w c.ann) (T : Late.MadeTable w c.ann S)
+    (hP : w.ctx.prog = c.prog) {π σ : Place} (hm : Late.MadeP w c.ann S π) (hn : Needs c (Insts w) π σ) :
+    Late.MadeP w c.ann S σ := by
+  refine ⟨(needs_good F hP hm.1 hn).1, ?_⟩
+  have hF := hm.2
+  cases hn with
+  | bound hb => exact FrameHold.pending_frame (hF.instance'.argument hb)
+  | «name» _ _ => exact hF.instance'.frame _
+  | binder ht _ => exact FrameHold.pending_frame (hF.binder ht)
+  | member hj _ _ =>
+    exact (((Late.kept_of F.ranked T).out ((Late.kept_of F.ranked T).project hm) hj).inst_inv).frame _
+  | _ => exact hF
 
 end Lemma.Link.MustLoop

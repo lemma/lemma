@@ -490,7 +490,8 @@ theorem row_children_spec (hS : Setup c c.ann) (A : At nodes c (wide c) R E id.v
   have hleaf := list_leaf hS hi hD hm hrr hty
   simp only
   refine spec_bind ((recall_same _ _).spec
-    (recall_spec A1 hp (below_leaf hnl (Late.goodP_whole.mpr hleaf.1) hleaf.2))) ?_
+    (recall_spec A1 hp (below_leaf hnl (Late.goodP_whole.mpr hleaf.1) hleaf.2
+      (reach_within hS hi (some _) _ _)))) ?_
   rintro ⟨r, W1⟩ ⟨hr1, hsame1⟩
   simp only [uncurry]
   cases r with

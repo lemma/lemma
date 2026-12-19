@@ -164,7 +164,7 @@ theorem place_ok_cells {heap : eval.heap.Heap} {d : eval.heap.Draft}
     obtain ⟨⟨n, h1⟩, hp, H⟩ := gvr_bind_ok_inv H
     cases (Result.ok_injective H)
     exact put_req_ok_cells hp
-  | Text w | Radical _ w | Pair _ w =>
+  | Text w =>
     obtain ⟨_, H⟩ := bind_ok_tail H
     obtain ⟨⟨_, _⟩, H⟩ := bind_ok_tail H
     cases (Result.ok_injective H); rfl

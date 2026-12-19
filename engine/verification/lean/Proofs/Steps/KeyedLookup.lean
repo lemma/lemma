@@ -1,5 +1,4 @@
 module
-public import Proofs.Steps.KeyMatches
 public import Proofs.Steps.KeyedOut
 public import Proofs.Steps.GivenSpecs
 public import Proofs.Steps.KeyedIndex
@@ -14,6 +13,88 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Link Lemma.Link.Lists
 namespace Lemma.Proofs
 
 open Lemma.Ir
+
+theorem kd_key_matches_loop_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
+    (key : Slice Usize) (kv : List Value)
+    (hk : List.Forall₂ (ValueRep nodes heap) (key.val.map (·.val)) kv)
+    (ks : Slice primitives.Sc) (sl : List Sc) (hks : List.Forall₂ ScRep ks.val sl)
+    (ok1 : Bool) (i : Usize) (hi : i.val ≤ key.val.length)
+    (hl : ok1 = true → key.val.length = ks.val.length) :
+    eval.keyed.key_matches_loop heap key ks ok1 i ⦃ r =>
+      (r = true ↔ (ok1 = true ∧ List.Forall₂ partMatches (kv.drop i.val) (sl.drop i.val))) ⦄ := by
+  have hlk : kv.length = key.val.length := by simpa using hk.length_eq.symm
+  have hls : sl.length = ks.val.length := hks.length_eq.symm
+  unfold eval.keyed.key_matches_loop
+  apply loop.spec_decr_nat
+    (measure := fun (q : Bool × Usize) => if q.1 = true then key.val.length - q.2.val + 1 else 0)
+    (inv := fun q => q.2.val ≤ key.val.length ∧ (q.1 = true → key.val.length = ks.val.length) ∧
+      ((q.1 = true ∧ List.Forall₂ partMatches (kv.drop q.2.val) (sl.drop q.2.val)) ↔
+        (ok1 = true ∧ List.Forall₂ partMatches (kv.drop i.val) (sl.drop i.val))))
+  · rintro ⟨o, j⟩ ⟨hj, hlo, hiff⟩
+    simp only at hj hlo hiff ⊢
+    unfold eval.keyed.key_matches_loop.body
+    cases o with
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
+      rw [← hiff]
+      simp
+    | true =>
+      simp only [↓reduceIte]
+      have hlen := hlo rfl
+      split_ifs with hlt
+      · have hlt' : j.val < key.val.length := by simpa [Slice.len_val] using hlt
+        step as ⟨x, hx⟩
+        step as ⟨s, hs⟩
+        have hxr : ValueRep nodes heap x.val kv[j.val] := by
+          obtain ⟨_, h⟩ := kd_forall₂_getElem hk (j := j.val) (by simpa using hlt')
+          simpa [hx] using h
+        have hsr : ScRep s sl[j.val] := by
+          obtain ⟨_, h⟩ := kd_forall₂_getElem hks (j := j.val) (by omega)
+          simpa [hs] using h
+        step with kd_part_matches_spec heap x kv[j.val] s sl[j.val] nodes hxr hsr as ⟨b, hb⟩
+        step as ⟨j', hj'⟩
+        have hd1 : kv.drop j.val = kv[j.val] :: kv.drop (j.val + 1) :=
+          List.drop_eq_getElem_cons (by omega)
+        have hd2 : sl.drop j.val = sl[j.val] :: sl.drop (j.val + 1) :=
+          List.drop_eq_getElem_cons (by omega)
+        refine ⟨by omega, fun _ => hlen, ?_, ?_⟩
+        · rw [← hiff, hj', hd1, hd2, List.forall₂_cons]
+          simp only [hb, true_and]
+        · cases b <;> simp
+          omega
+      · have hlt' : ¬ j.val < key.val.length := by simpa [Slice.len_val] using hlt
+        simp only [spec_ok]
+        have h1 : kv.drop j.val = [] := List.drop_eq_nil_of_le (by omega)
+        have h2 : sl.drop j.val = [] := List.drop_eq_nil_of_le (by omega)
+        rw [← hiff, h1, h2]
+        simp
+  · exact ⟨hi, hl, Iff.rfl⟩
+
+theorem kd_key_matches_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
+    (key : Slice Usize) (kv : List Value)
+    (hk : List.Forall₂ (ValueRep nodes heap) (key.val.map (·.val)) kv)
+    (ks : Slice primitives.Sc) (sl : List Sc) (hks : List.Forall₂ ScRep ks.val sl) :
+    eval.keyed.key_matches heap key ks ⦃ r => (r = true ↔ List.Forall₂ partMatches kv sl) ⦄ := by
+  unfold eval.keyed.key_matches
+  have hlk : kv.length = key.val.length := by simpa using hk.length_eq.symm
+  have hls : sl.length = ks.val.length := hks.length_eq.symm
+  refine spec_mono (kd_key_matches_loop_spec heap key kv hk ks sl hks _ 0#usize (by simp) ?_) ?_
+  · intro h
+    simp only [Slice.len, decide_eq_true_eq] at h
+    have := congrArg Aeneas.Std.UScalar.val h
+    simpa using this
+  · intro r hr
+    rw [hr]
+    simp only [Slice.len, decide_eq_true_eq]
+    constructor
+    · rintro ⟨_, h⟩; exact h
+    · intro h
+      refine ⟨?_, h⟩
+      have := h.length_eq
+      apply Aeneas.Std.UScalar.eq_of_val_eq
+      rw [Slice.len_val, Slice.len_val]
+      simp only [Slice.length]
+      omega
 
 theorem kd_scalars_of_loop_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (vs : Slice Usize) (xs : List Value)
@@ -125,14 +206,15 @@ theorem kd_mapM_scOf : ∀ {xs : List Value} {sl : List Sc}, xs.mapM scOf = some
         subst h
         exact .cons hx (kd_mapM_scOf hr)
 
-/-- A point matches every representation of its scalar key. -/
-theorem kd_matches_point {v : Value} {s : ScalarKey} {x : Sc}
-    (h : (scOf v).map scalarKey = some s) : partMatches v x ↔ scalarKey x = s := by
-  obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp h
-  have plain : ∀ a b, v ≠ .range a b := by rintro a b rfl; cases hu
-  rw [kd_partMatches_plain plain]
-  simp [hu, kd_sc_cmp_eq]
-  exact eq_comm
+/-- A part with a scalar matches only that scalar. -/
+theorem kd_matches_point {v : Value} {s x : Sc} (h : scOf v = some s) :
+    partMatches v x ↔ x = s := by
+  cases v with
+  | range a b => rw [kd_scOf_range] at h; cases h
+  | _ =>
+    simp only [Ir.partMatches]
+    rw [h]
+    exact ⟨fun e => (Option.some.inj e).symm, fun e => by rw [e]⟩
 
 /-- A key with the same scalars as a matching key at the places that are not `P`, and matching at
 the places that are `P`, matches. -/
@@ -762,9 +844,9 @@ theorem kd_samePts_of_match {rl : List (Instance × List Value)} {sl : List Sc} 
   obtain ⟨_, hxk⟩ := kd_forall₂_getElem hsc hb
   cases hsh : kdShapeOf (kdKeyOf rl m)[k] with
   | point s =>
-    have h1 := congrArg (Option.map scalarKey) (kd_shape_point hsh)
-    rw [kd_matches_point (s := scalarKey s) h1] at hmk
-    exact ⟨scalarKey s, h1, by rw [hxk, Option.map_some, hmk]⟩
+    have h1 := kd_shape_point hsh
+    rw [kd_matches_point h1] at hmk
+    exact ⟨s, h1, by rw [hxk, hmk]⟩
   | span l h => rw [hsh] at hsp; cases hsp
   | never => exact absurd hsh hne
 
@@ -1063,12 +1145,12 @@ theorem kd_lookup_out_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
       simpa [hi0] using h
     have hbd : i0.val < heap.cells.val.length := by
       cases hv0 with
-      | radical h _ _ _ _ _ | pair h _ _ _ _ _ _ _ _ _ | bool h | num h _ _ | amt h _ _ _ | text h _ _ | range h _ _ | list h _ _ | inst h _
+      | bool h | num h _ _ | amt h _ _ _ | text h _ _ | range h _ _ | list h _ _ | inst h _
         | keyed h _ _ _ =>
         exact (List.getElem?_eq_some_iff.mp h).1
     step as ⟨c0, hc0⟩
     cases hv0 with
-    | radical h _ _ _ _ _ | pair h _ _ _ _ _ _ _ _ _ | bool h =>
+    | bool h =>
       rw [(List.getElem?_eq_some_iff.mp h).2] at hc0
       subst hc0
       simp only [spec_ok, lookupOut]

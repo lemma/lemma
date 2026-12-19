@@ -33,9 +33,6 @@ theorem valTyW_dimBounded {P : Program} {Φ : Frame} {v : Value} {T : Ty} {D : N
 /-- A memo that has an outcome at every place. -/
 def Total (M : Memo) : Prop := ∀ ρ, ∃ o, M ρ = some o
 
-/-- The sizes of a memo are numbers greater than zero. -/
-abbrev SizeMemo := SizeInputsOk
-
 /-! ## What a total memo typed in the world gives the step -/
 
 theorem VSh.of_valTyW {P : Program} {Φ : Frame} {v : Value} {T : Ty}

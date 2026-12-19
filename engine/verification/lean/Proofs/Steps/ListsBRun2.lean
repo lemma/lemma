@@ -90,7 +90,7 @@ theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hop : ExprRep ctx.program.exprs.nodes.val place.expr.val e)
     (hl : ExprRep ctx.program.exprs.nodes.val xl.val l)
     (hb : ExprRep ctx.program.exprs.nodes.val xb.val body)
-    (hg : ∀ n, g n ≤ 4 * n + 7) (S : List Value → Prop) (hTail : EWTailSpec ctx heap place kind F g S)
+    (hg : ∀ n, g n ≤ 4 * n + 3) (S : List Value → Prop) (hTail : EWTailSpec ctx heap place kind F g S)
     (hS : ∀ x ts' os' xs, Memo.ofEntries es ⟨Φ, l⟩ = some (.val x) → x.asList? = some ts' →
       Gets (Memo.ofEntries es) (elementPlaces e Φ ts' body) os' →
       os'.mapM Outcome.value? = some xs → S xs) :

@@ -24,7 +24,6 @@ theorem valRk_mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀
   | .bool => .bool
   | .num => .num
   | .amt => .amt
-  | .radical => .radical
   | .text => .text
   | .range h1 h2 => .range (valRk_mono hS h1) (valRk_mono hS h2)
   | .list h => .list fun t ht => thunkRk_mono hS (h t ht)
@@ -74,7 +73,6 @@ theorem valRk_lower {c : Ctx} {A : Annotations} {S : Frame → Prop} {κ κ' : P
   | .bool => .bool
   | .num => .num
   | .amt => .amt
-  | .radical => .radical
   | .text => .text
   | .range h1 h2 => .range (valRk_lower hl h1) (valRk_lower hl h2)
   | .list h => .list fun t ht => thunkRk_lower hl (h t ht)

@@ -188,12 +188,12 @@ theorem factor_prefix_support {P : Program} {m : Nat} (fl : List (Key × Nat × 
 /-- The loop of `factors_dimension`. -/
 theorem factors_loop_spec {ctx : eval.context.Ctx} {c : Ctx} (hrep : ProgramRep ctx.program c.prog)
     (hP : c.prog.Encodable) (space : Meas.DimRoom c.prog.measures.length) (hM : ∀ i, c.prog.MeasureOk i) (fs : Slice (Usize × I64))
-    (fl : List (Key × Nat × Nat × Int)) (hlen : fs.val.length < nameLimit)
+    (fl : List (Key × Nat × Nat × Int))
     (hfl : List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
       NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) fs.val fl)
     (sum : alloc.vec.Vec (Usize × I128)) (i : Usize) (hi : i.val ≤ fs.val.length)
     (hs : KSorted (conv sum.val)) (hv : ∀ p ∈ sum.val, p.1.val < measureLimit ∧ p.2.val ≠ 0)
-    (hb : ∀ p ∈ sum.val, p.2.val.natAbs ≤ i.val * (2 ^ 63 * 1024))
+    (hb : ∀ p ∈ sum.val, p.2.val.natAbs ≤ i.val * (2 ^ 31 * 1024))
     (hd : ∀ m, valOf (conv sum.val) m = c.prog.factorsDim (fl.take i.val) m) :
     eval.context.Ctx.factors_dimension_loop ctx.program ctx.annotations ctx.tables ctx.request fs
       sum i ⦃ r =>
@@ -206,7 +206,7 @@ theorem factors_loop_spec {ctx : eval.context.Ctx} {c : Ctx} (hrep : ProgramRep 
     (measure := fun (q : alloc.vec.Vec (Usize × I128) × Usize) => fs.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ fs.val.length ∧ KSorted (conv q.1.val) ∧
       (∀ p ∈ q.1.val, p.1.val < measureLimit ∧ p.2.val ≠ 0) ∧
-      (∀ p ∈ q.1.val, p.2.val.natAbs ≤ q.2.val * (2 ^ 63 * 1024)) ∧
+      (∀ p ∈ q.1.val, p.2.val.natAbs ≤ q.2.val * (2 ^ 31 * 1024)) ∧
       ∀ m, valOf (conv q.1.val) m = c.prog.factorsDim (fl.take q.2.val) m)
   · rintro ⟨w, j⟩ ⟨hj, hws, hwv, hwb, hwd⟩
     simp only at hj hws hwv hwb hwd ⊢
@@ -232,11 +232,16 @@ theorem factors_loop_spec {ctx : eval.context.Ctx} {c : Ctx} (hrep : ProgramRep 
         simp only at h1
         rw [← h1, ← h2]
         exact dim_bound hM _ _
-      have hk63 : x2.val.natAbs ≤ 2 ^ 63 := by
-        have h1 : -2 ^ 63 ≤ x2.val := by scalar_tac
-        have h2 : x2.val ≤ 2 ^ 63 := by scalar_tac
+      have hk31 : x2.val.natAbs ≤ 2 ^ 31 := by
+        have h1 := hfx.2.2
+        simp only [Exponent, exponentLimit] at h1
         omega
-      have hjn : j.val < nameLimit := by omega
+      have hjn : j.val < 2 ^ 64 := by
+        have h1 := fs.property
+        have h2 : Usize.max < 2 ^ 64 := by
+          rcases System.Platform.numBits_eq with h | h <;>
+            simp [Usize.max, Usize.numBits, UScalarTy.numBits, h]
+        omega
       have hwlen : w.val.length ≤ c.prog.measures.length := by
         apply dim_length hws
         intro p hp
@@ -252,13 +257,12 @@ theorem factors_loop_spec {ctx : eval.context.Ctx} {c : Ctx} (hrep : ProgramRep 
         exact (List.getElem?_eq_some_iff.mp
           (Primary.support_dimFuel c.prog c.prog.measures.length x1.val p.1.val
             (Finsupp.mem_support_iff.mpr hnz))).1
-      have hn32 : nameLimit = 2 ^ 32 := rfl
       have hmerge := dimension_plus_multiple_spec
-        (alloc.vec.Vec.deref w) (alloc.vec.Vec.deref d) x2 (j.val * (2 ^ 63 * 1024)) 1024
+        (alloc.vec.Vec.deref w) (alloc.vec.Vec.deref d) x2 (j.val * (2 ^ 31 * 1024)) 1024
         (by simpa [s1_deref_val] using hwb) (by simpa [s1_deref_val] using hdb)
         (by
-          have : x2.val.natAbs * 1024 ≤ 2 ^ 63 * 1024 := Nat.mul_le_mul_right _ hk63
-          have : j.val * (2 ^ 63 * 1024) ≤ 2 ^ 32 * (2 ^ 63 * 1024) :=
+          have : x2.val.natAbs * 1024 ≤ 2 ^ 31 * 1024 := Nat.mul_le_mul_right _ hk31
+          have : j.val * (2 ^ 31 * 1024) ≤ 2 ^ 64 * (2 ^ 31 * 1024) :=
             Nat.mul_le_mul_right _ (by omega)
           omega)
         (by simp only [s1_deref_val]; omega)
@@ -287,7 +291,7 @@ theorem factors_loop_spec {ctx : eval.context.Ctx} {c : Ctx} (hrep : ProgramRep 
       · intro p hp
         have hq : (p.1.val, p.2.val) ∈ conv sum1.val := mem_conv hp
         rw [hsum1] at hq
-        have := mergeD_bound x2.val (j.val * (2 ^ 63 * 1024)) 1024 (conv w.val) (conv d.val)
+        have := mergeD_bound x2.val (j.val * (2 ^ 31 * 1024)) 1024 (conv w.val) (conv d.val)
           (fun q hq' => by
             obtain ⟨r, hr, rfl⟩ := exists_of_mem_conv hq'
             exact hwb r hr)
@@ -296,9 +300,9 @@ theorem factors_loop_spec {ctx : eval.context.Ctx} {c : Ctx} (hrep : ProgramRep 
             exact hdb r hr) _ hq
         simp only at this
         rw [hi4v]
-        have h3 : x2.val.natAbs * 1024 ≤ 2 ^ 63 * 1024 := Nat.mul_le_mul_right _ hk63
-        calc p.2.val.natAbs ≤ j.val * (2 ^ 63 * 1024) + x2.val.natAbs * 1024 := this
-          _ ≤ (j.val + 1) * (2 ^ 63 * 1024) := by nlinarith
+        have h3 : x2.val.natAbs * 1024 ≤ 2 ^ 31 * 1024 := Nat.mul_le_mul_right _ hk31
+        calc p.2.val.natAbs ≤ j.val * (2 ^ 31 * 1024) + x2.val.natAbs * 1024 := this
+          _ ≤ (j.val + 1) * (2 ^ 31 * 1024) := by nlinarith
       · intro m
         rw [hsum1, mergeD_val _ _ _ hws hds, hwd m, hi4v,
           factorsDim_take_succ c.prog fl j.val hf, ← hdd m, hkx, hmx]
@@ -314,13 +318,12 @@ theorem factors_loop_spec {ctx : eval.context.Ctx} {c : Ctx} (hrep : ProgramRep 
 theorem factors_dimension_spec {ctx : eval.context.Ctx} {c : Ctx}
     (hrep : ProgramRep ctx.program c.prog) (hP : c.prog.Encodable) (space : Meas.DimRoom c.prog.measures.length)
     (hM : ∀ i, c.prog.MeasureOk i) (fs : Slice (Usize × I64)) (fl : List (Key × Nat × Nat × Int))
-    (hlen : fs.val.length < nameLimit)
     (hfl : List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
       NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) fs.val fl) :
     eval.context.Ctx.factors_dimension ctx fs ⦃ r =>
       DimWide (r.val.map fun p => (p.1, p.2.val)) (c.prog.factorsDim fl) ⦄ := by
   unfold eval.context.Ctx.factors_dimension
-  have := factors_loop_spec hrep hP space hM fs fl hlen hfl (alloc.vec.Vec.new (Usize × I128)) 0#usize
+  have := factors_loop_spec hrep hP space hM fs fl hfl (alloc.vec.Vec.new (Usize × I128)) 0#usize
     (by simp) (by simp [conv, alloc.vec.Vec.new, KSorted]) (by simp [alloc.vec.Vec.new])
     (by simp [alloc.vec.Vec.new]) (by
       intro m
@@ -429,14 +432,14 @@ theorem Helper.dimOfMeasure_proof : Helper.dimOfMeasure := by
   exact s1_spec_exists (dimension_of_measure_spec hrep hP space m)
 
 theorem Helper.factorsDim_proof : Helper.factorsDim := by
-  intro ctx heap c memo es fs fl h hlen hfl
+  intro ctx heap c memo es fs fl h hfl
   obtain ⟨hrep, hP, space, hM⟩ := envParts h
-  exact s1_spec_exists (factors_dimension_spec hrep hP space hM fs fl hlen hfl)
+  exact s1_spec_exists (factors_dimension_spec hrep hP space hM fs fl hfl)
 
 theorem Helper.factorsDimNarrow_proof : Helper.factorsDimNarrow := by
-  intro ctx heap c memo es fs fl h hlen hfl hfit
+  intro ctx heap c memo es fs fl h hfl hfit
   obtain ⟨hrep, hP, space, hM⟩ := envParts h
-  obtain ⟨v, hv, hw⟩ := s1_spec_exists (factors_dimension_spec hrep hP space hM fs fl hlen hfl)
+  obtain ⟨v, hv, hw⟩ := s1_spec_exists (factors_dimension_spec hrep hP space hM fs fl hfl)
   unfold eval.context.Ctx.factors_dimension_narrow
   rw [hv]
   simp only [bind_ok]

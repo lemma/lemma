@@ -3,6 +3,7 @@ module
 public import Proofs.Query.RustSearchRun
 public import Proofs.Query.FollowAlone
 public import Proofs.Machine.StepUse
+public import Proofs.Steps.CursorBase
 
 /-! The rule of the place searched at a node of the tree (`NodeResult`), from the refinement of the
 rule (`StepBody`).
@@ -79,8 +80,16 @@ def SearchTotal (c : Ctx) (π : Place) (K : List LFrame → TNode Place Outcome 
     (fixedL : List Entry) : Prop :=
   ∀ fs, Reach K fs → ∃ M' rs o, ExtOf (nodeEntries fixedL fs) M' ∧ Step c M' π rs o ∧ o.DimBounded
 
-/-- The rule that `concrete_step` runs at a place: that of a `given` with what is known of the paths
-that its value names, and `step` at every other place. -/
+/-- The rule that `concrete_step` runs at a place from a cursor: that of a `given` with what is known
+of the paths that its value names, and `step` at every other place. -/
+def nodeRunFrom (look : eval.query.astep.Look) (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
+    (place : eval.outcome.Place) (k : Usize) : Result (eval.outcome.Stepped × eval.heap.Heap) :=
+  match look.ctx.program.exprs.nodes.val[place.expr.val]? with
+  | some (.Given l fallback) =>
+    eval.given.step_given look.ctx heap memo place (l, fallback) k look.reps.followed.known
+  | _ => eval.steps.step look.ctx heap memo place k
+
+/-- `nodeRunFrom` from the start. -/
 def nodeRun (look : eval.query.astep.Look) (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
     (place : eval.outcome.Place) : Result (eval.outcome.Stepped × eval.heap.Heap) :=
   match look.ctx.program.exprs.nodes.val[place.expr.val]? with
@@ -88,15 +97,20 @@ def nodeRun (look : eval.query.astep.Look) (heap : eval.heap.Heap) (memo : eval.
     eval.given.step_given look.ctx heap memo place (l, fallback) 0#usize look.reps.followed.known
   | _ => eval.steps.step look.ctx heap memo place 0#usize
 
-/-- The rule that `concrete_step` runs, with the room for the next one after. -/
-def nodeRoomed (look : eval.query.astep.Look) (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
-    (place : eval.outcome.Place) :
+/-- A rule, with the room for the next one after. -/
+def roomed (run : Result (eval.outcome.Stepped × eval.heap.Heap)) :
     Result ((core.result.Result eval.outcome.Stepped eval.query.table.Halt) × eval.heap.Heap) := do
-  let (s, heap1) ← nodeRun look heap memo place
+  let (s, heap1) ← run
   let r1 ← eval.query.table.room (alloc.vec.Vec.len heap1.cells)
   match r1 with
   | .Err h => ok (.Err h, heap1)
   | .Ok _ => ok (.Ok s, heap1)
+
+/-- The rule that `concrete_step` runs from the start, with the room for the next one after. -/
+def nodeRoomed (look : eval.query.astep.Look) (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
+    (place : eval.outcome.Place) :
+    Result ((core.result.Result eval.outcome.Stepped eval.query.table.Halt) × eval.heap.Heap) :=
+  roomed (nodeRun look heap memo place)
 
 theorem table_rule_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     (hn : WfExprs ctx.program.exprs.nodes.val) (hw : WfHeap ctx.program.exprs.nodes.val heap)
@@ -114,15 +128,15 @@ theorem table_rule_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   | Ok u => simpa only [spec_ok] using hr
   | Err s => simp only [spec_ok]; rw [hr.1]
 
-/-- **`concrete_step`**: the rule of the place between the rooms. -/
-theorem concrete_step_eq {look : eval.query.astep.Look} {heap : eval.heap.Heap}
+/-- **`concrete_step`**: the rule of the place from the cursor, between the rooms. -/
+theorem concrete_step_from {look : eval.query.astep.Look} {heap : eval.heap.Heap}
     {memo : eval.outcome.Memo} {place : eval.outcome.Place} {n : ir.program.Node}
-    (hn : look.ctx.program.exprs.nodes.val[place.expr.val]? = some n) :
-    eval.query.astep.concrete_step look heap memo place = (do
+    (hn : look.ctx.program.exprs.nodes.val[place.expr.val]? = some n) (k : Usize) :
+    eval.query.astep.concrete_step look heap memo place k = (do
       let r ← eval.query.table.rule_room look.ctx heap memo place
       match r with
       | .Err h => ok (.Err h, heap)
-      | .Ok _ => nodeRoomed look heap memo place) := by
+      | .Ok _ => roomed (nodeRunFrom look heap memo place k)) := by
   unfold eval.query.astep.concrete_step
   congr 1
   funext r
@@ -131,7 +145,7 @@ theorem concrete_step_eq {look : eval.query.astep.Look} {heap : eval.heap.Heap}
   | Ok u =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     rw [HeapSpec.vec_index_ok hn, bind_ok]
-    unfold nodeRoomed nodeRun
+    unfold roomed nodeRunFrom
     rw [hn]
     have key : ∀ run : Result (eval.outcome.Stepped × eval.heap.Heap), (do
         let (heap1, stepped) ← (do
@@ -161,6 +175,16 @@ theorem concrete_step_eq {look : eval.query.astep.Look} {heap : eval.heap.Heap}
       funext r1
       cases r1 <;> simp only [bind_tc_ok, core.result.Result.Insts.CoreOpsTry.branch, from_halt]
     cases n <;> exact key _
+
+/-- `concrete_step` from the start. -/
+theorem concrete_step_eq {look : eval.query.astep.Look} {heap : eval.heap.Heap}
+    {memo : eval.outcome.Memo} {place : eval.outcome.Place} {n : ir.program.Node}
+    (hn : look.ctx.program.exprs.nodes.val[place.expr.val]? = some n) :
+    eval.query.astep.concrete_step look heap memo place 0#usize = (do
+      let r ← eval.query.table.rule_room look.ctx heap memo place
+      match r with
+      | .Err h => ok (.Err h, heap)
+      | .Ok _ => nodeRoomed look heap memo place) := concrete_step_from hn 0#usize
 
 /-- **What a node gives, from the refinement of the rule**: a step at the node (`hTot`), and the rule
 that runs there refined when `rule_room` has checked its room (`hBody`), with the places that a
@@ -219,7 +243,7 @@ theorem nodeResult_of_body {L : LoopEnv} {look : eval.query.astep.Look} {place :
         | .Ok (.Need q _) => Fit heap' 0 ∧ ∃ πq, PlaceRep L.nodes heap' q πq ∧
             L.S es = .need πq ∧ Memo.ofEntries es πq = none := by
     intro s heap' hrun hk hs
-    unfold nodeRoomed
+    unfold nodeRoomed roomed
     rw [hrun, bind_ok]
     simp only [uncurry_apply_pair]
     obtain ⟨r1, hr1, hr1p⟩ := spec_imp_exists (table_room_spec (alloc.vec.Vec.len heap'.cells))
@@ -254,5 +278,28 @@ theorem nodeResult_of_body {L : LoopEnv} {look : eval.query.astep.Look} {place :
     rw [hfm] at hfq
     cases hfq
     exact finish _ _ hst ⟨hxt, hwf, hcs'⟩ ⟨q, hq', hSes, hnone⟩
+
+/-- A step that needs a place had room for its rule, and the rule gave the place and the cursor. -/
+theorem nodeRun_of_need {look : eval.query.astep.Look} {heap heap1 : eval.heap.Heap}
+    {memo : eval.outcome.Memo} {place q : eval.outcome.Place} {n : ir.program.Node} {k : Usize}
+    (hn : look.ctx.program.exprs.nodes.val[place.expr.val]? = some n)
+    (h : eval.query.astep.concrete_step look heap memo place 0#usize = .ok (.Ok (.Need q k), heap1)) :
+    (∃ u, eval.query.table.rule_room look.ctx heap memo place = .ok (.Ok u)) ∧
+      nodeRun look heap memo place = .ok (.Need q k, heap1) := by
+  rw [concrete_step_eq hn] at h
+  obtain ⟨r, hr, h⟩ := Cursor.cursor_bind_ok h
+  cases r with
+  | Err e => simp at h
+  | Ok u =>
+    refine ⟨⟨u, hr⟩, ?_⟩
+    unfold nodeRoomed roomed at h
+    obtain ⟨⟨s, h1⟩, hs, h⟩ := Cursor.cursor_bind_ok h
+    simp only [uncurry_apply_pair] at h
+    obtain ⟨r1, -, h⟩ := Cursor.cursor_bind_ok h
+    cases r1 with
+    | Err e => simp at h
+    | Ok v =>
+      simp only [ok.injEq, Prod.mk.injEq, core.result.Result.Ok.injEq] at h
+      rw [hs, h.1, h.2]
 
 end Lemma.Link.QuerySearch

@@ -82,7 +82,8 @@ theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.violate gl xs ty))
     (hHas : c.prog.HasExpr (.violate gl xs ty)) :
     S1Body ctx heap c memo es place ⟨Φ, .violate gl xs ty⟩ := by
-  have hxs : xs.length ≤ 2 ^ 28 := by
+  have hpr := partRoom_eq
+  have hxs : xs.length ≤ partRoom := by
     simpa [Expr.parts] using henv.2.2.1.1.2.1.2.2.2.2.2.2.2.1 _ hHas
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
   have hp : ProgramRep ctx.program c.prog := henv.1.1

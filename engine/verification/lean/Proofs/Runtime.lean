@@ -139,14 +139,11 @@ open Aeneas Aeneas.Std Result in
 /-- `query` and `must` of the Rust answer at every root place on the memo of an answer for every
 place of the request, in any heap of the context whose cells are small: the heap that the runtime
 keeps after an evaluation and an explanation. -/
-theorem rootDependencies : ∃ q m, ∀ {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+theorem rootDependencies : ∀ {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {total : eval.outcome.Memo} {all : List Entry},
     CtxRep ctx heap c → WfCtx ctx heap → CellsSmall heap → c.Representable → c.δ = δRust →
     Setup c c.ann → MemoRep c ctx.program.exprs.nodes.val heap total all → TotalLaw c all →
-    RootDependencies (rustWorks q m) ctx c heap total := by
-  obtain ⟨q, hq⟩ := queryWork
-  obtain ⟨m, hm⟩ := mustWork
-  refine ⟨q, m, ?_⟩
+    RootDependencies rustWorks ctx c heap total := by
   intro ctx heap c total all hrep hwf hsm hrepr hδ hS hmemo hT place π hplace hroot
   have hin : QueryInputs ctx heap c total all place π :=
     ⟨hrep, hwf, hsm, hrepr, hδ, hS, hmemo, hT, hplace, hT.2.1 π (.root hroot)⟩
@@ -159,7 +156,7 @@ theorem rootDependencies : ∃ q m, ∀ {ctx : eval.context.Ctx} {heap : eval.he
     | Err s =>
       refine ⟨good, ?_⟩
       by_contra h
-      obtain ⟨_, h'⟩ := hq _ _ _ _ _ _ _ hin (by simp only [rustWorks] at h; omega) _ _ run
+      obtain ⟨_, h'⟩ := queryWork _ _ _ _ _ _ _ hin (by simp only [rustWorks] at h ⊢; omega) _ _ run
       cases h'
   · obtain ⟨r, next, run, good⟩ := mustCorrect _ _ _ _ _ _ _ hin
     refine ⟨r, next, run, ?_⟩
@@ -171,7 +168,7 @@ theorem rootDependencies : ∃ q m, ∀ {ctx : eval.context.Ctx} {heap : eval.he
     | Err s =>
       refine ⟨good, ?_⟩
       by_contra h
-      obtain ⟨_, h'⟩ := hm _ _ _ _ _ _ _ hin (by simp only [rustWorks] at h; omega) _ _ run
+      obtain ⟨_, h'⟩ := mustWork _ _ _ _ _ _ _ hin (by simp only [rustWorks] at h ⊢; omega) _ _ run
       cases h'
 
 open Aeneas Aeneas.Std Result in
@@ -209,12 +206,12 @@ theorem admitted_completion {d : PlanData} {ctx : eval.context.Ctx} {heap : eval
     (width : machine.bits = Usize.numBits)
     {memo : eval.outcome.Memo} {roots} {finished : eval.heap.Heap}
     (call : eval.try_eval_with_roots host ctx heap initial = ok (.Ok (memo, roots), finished)) :
-    ∃ q m es ps, EvalLaw c es ∧
+    ∃ es ps, EvalLaw c es ∧
       MemoRep c ctx.program.exprs.nodes.val finished memo es ∧
       List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val finished) roots.val ps ∧
       (∀ π, c.RootPlace π ↔ π ∈ ps) ∧
       Lemma.Machine.RootLookup ctx finished c roots.val memo es ∧
-      CompletesResponse (rustWorks q m) ctx c finished memo es roots.val ps ∧
+      CompletesResponse rustWorks ctx c finished memo es roots.val ps ∧
       ∀ place π, PlaceRep ctx.program.exprs.nodes.val finished place π → c.RootPlace π →
         ∃ r replay, eval.explain ctx finished memo place = ok (r, replay) ∧
           match r with
@@ -223,17 +220,16 @@ theorem admitted_completion {d : PlanData} {ctx : eval.context.Ctx} {heap : eval
           | .Ok xs => ∃ entries,
             List.Forall₂ (ExplainedRep ctx.program.exprs.nodes.val replay) xs.val entries ∧
             ExplainLaw c π entries ∧
-            CompletesResponse (rustWorks q m) ctx c replay memo es roots.val ps := by
+            CompletesResponse rustWorks ctx c replay memo es roots.val ps := by
   obtain ⟨-, setup⟩ := admitted_setup planRep planned lists rep wf hc intake
   obtain ⟨E, hE⟩ := setup.structural.evaluate
   have check := checkedRoots physical width rep wf init hc hd setup hE
   rw [call, spec_ok] at check
   obtain ⟨es, ps, order, -, env, law, places, rootsOk⟩ := check
-  obtain ⟨q, m, deps⟩ := rootDependencies
   have first := env.2.2.2.2.2.1
   have complete : ∀ start, HeapExtends finished start →
       WfHeap ctx.program.exprs.nodes.val start → CellsSmall start →
-      CompletesResponse (rustWorks q m) ctx c start memo es roots.val ps := by
+      CompletesResponse rustWorks ctx c start memo es roots.val ps := by
     intro start ext valid small
     have ctxRep := Lemma.Machine.ctxRep_mono ext env.2.1 env.1
     have well := Lemma.Machine.wfCtx_mono ext valid env.2.1
@@ -252,11 +248,11 @@ theorem admitted_completion {d : PlanData} {ctx : eval.context.Ctx} {heap : eval
       refine ⟨all, grow, HeapSpec.heapExtends_memo combined first, placed,
         last.2.2.2.2.2.1, result, includes,
         Lemma.Machine.root_lookup last.1 last.2.1 order placed last.2.2.2.2.2.1 ?_,
-        deps last.1 last.2.1 last.2.2.2.2.2.2.2.1 hc hd setup last.2.2.2.2.2.1 result⟩
+        rootDependencies last.1 last.2.1 last.2.2.2.2.2.2.2.1 hc hd setup last.2.2.2.2.2.1 result⟩
       intro π root
       obtain ⟨e, found, here⟩ := law.2.1 π root
       exact ⟨e, includes found, here⟩
-  refine ⟨q, m, es, ps, law, first, places, rootsOk,
+  refine ⟨es, ps, law, first, places, rootsOk,
     Lemma.Machine.root_lookup env.1 env.2.1 order places first law.2.1,
     complete finished (HeapSpec.heapExtends_refl _) env.2.1.2.2.1 env.2.2.2.2.2.2.2.1, ?_⟩
   intro place π atPlace root

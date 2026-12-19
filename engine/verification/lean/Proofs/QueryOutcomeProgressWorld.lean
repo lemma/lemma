@@ -274,7 +274,7 @@ theorem world_step_total (H : Hyp w A) {M : Memo} (htot : Total M)
       cases hD'
       rw [hsz] at he'
       cases he'
-      exact magnitude_of_sizeTyW (hM _ v hv _ _ _ _ ⟨Occ.size hD ht hr, frameW_size hj⟩ _ hT)
+      exact numOf_of_sizeTyW (hM _ v hv _ _ _ _ ⟨Occ.size hD ht hr, frameW_size hj⟩ _ hT)
 
 /-! ## The memo of the completion -/
 
@@ -365,8 +365,7 @@ theorem worldProgressTyped : WorldProgressTyped w A := by
       obtain ⟨Φ, e⟩ := π
       simp only at he'
       subst he'
-      subst hv
-      exact typed_size_factor H (reached_good hπ) hs' (fun r hr get => (hty r hr _ get).2.1 v rfl)
+      exact step_sizeOf_val hs' v hv
     · intro hw M0
       obtain ⟨o0, hf⟩ := walkPlace_free hw
       have e0 := (Step.det (fun _ _ _ a b => Option.some.inj (a.symm.trans b)) hs' (hf.2.2 _)).2

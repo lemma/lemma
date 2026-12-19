@@ -32,12 +32,6 @@ pub enum RequestError {
     Intake,
 }
 
-#[derive(Clone, Copy, Default)]
-struct ResolvedPath {
-    id: usize,
-    length: usize,
-}
-
 impl Input {
     /// Append a suffix to a shared path and return the new path index.
     pub fn extend_path(&mut self, parent: usize, suffix: Vec<Seg>) -> usize {
@@ -149,39 +143,32 @@ impl Input {
     }
 
     pub(super) fn finish(self) -> Result<(Heap, Request), RequestError> {
-        if !named(self.entries.len()) || !named(self.values.len()) {
-            return Err(RequestError::IndexOverflow);
-        }
         // Keep short-lived path IDs on the stack for small requests.
         if self.paths.len() <= 32 {
-            return self.finish_with(&mut [ResolvedPath::default(); 32]);
+            return self.finish_with(&mut [0; 32]);
         }
         let mut paths = Vec::new();
         storage::reserve(&mut Allocation::Exact, &mut paths, self.paths.len())?;
-        paths.resize(self.paths.len(), ResolvedPath::default());
+        paths.resize(self.paths.len(), 0);
         self.finish_with(&mut paths)
     }
 
-    fn finish_with(self, paths: &mut [ResolvedPath]) -> Result<(Heap, Request), RequestError> {
+    /// `paths` gets the heap ID of each path of this input.
+    fn finish_with(self, paths: &mut [usize]) -> Result<(Heap, Request), RequestError> {
         let paths = &mut paths[..self.paths.len()];
         let mut heap = Heap::new();
         if self.prefixes.len() > self.paths.len() {
             return Err(RequestError::InvalidPath(self.paths.len()));
         }
         for (i, key) in self.paths.iter().enumerate() {
-            let base = match self.prefixes.get(i).copied().flatten() {
+            let mut path = match self.prefixes.get(i).copied().flatten() {
                 Some(parent) => *paths[..i].get(parent).ok_or(RequestError::InvalidPath(i))?,
-                None => ResolvedPath::default(),
+                None => 0,
             };
-            let length = base
-                .length
-                .checked_add(key.len())
-                .ok_or(RequestError::IndexOverflow)?;
-            if !named(length)
-                || key.iter().any(|s| match s {
-                    Seg::Application(n) | Seg::Label(n) | Seg::Position(n) => !named(*n),
-                })
-            {
+            if key.iter().any(|s| match s {
+                Seg::Application(n) | Seg::Label(n) => !named(*n),
+                Seg::Position(_) => false,
+            }) {
                 return Err(RequestError::InvalidPath(i));
             }
             let last = heap
@@ -190,15 +177,10 @@ impl Input {
                 .checked_add(key.len())
                 .ok_or(RequestError::IndexOverflow)?;
             storage::reserve(&mut Allocation::Growing, &mut heap.cells, last)?;
-            let mut path = base.id;
             for &segment in key {
                 path = path_push(&mut heap, path, segment);
             }
-            paths[i] = ResolvedPath { id: path, length };
-        }
-        // Core's data format numbers the paths of a request with 32 bits.
-        if !named(heap.cells.len()) {
-            return Err(RequestError::IndexOverflow);
+            paths[i] = path;
         }
         let mut request = Request::new();
         request.values = self.values;
@@ -214,7 +196,7 @@ impl Input {
             }
         }
         for (path, value) in self.entries {
-            let key = paths.get(path).ok_or(RequestError::InvalidPath(path))?.id;
+            let key = *paths.get(path).ok_or(RequestError::InvalidPath(path))?;
             if request.first_entry(key).is_some() {
                 return Err(RequestError::DuplicateKey(path));
             }
@@ -229,25 +211,22 @@ impl Input {
 
 /// Whether a value has the request format and refers only to the earlier values and the paths.
 /// The factors of an amount get the IDs of their paths.
-fn resolve_value(value: &mut ReqVal, earlier: usize, paths: &[ResolvedPath]) -> bool {
+fn resolve_value(value: &mut ReqVal, earlier: usize, paths: &[usize]) -> bool {
     match value {
-        ReqVal::Bool(_) => true,
+        ReqVal::Bool(_) | ReqVal::Text(_) | ReqVal::Rows(_) => true,
         ReqVal::Num(q) | ReqVal::Ratio(q, _) => number(q),
-        ReqVal::Text(s) => named(s.len()),
-        ReqVal::Rows(n) => named(*n),
         ReqVal::Amount(q, fs) => {
             number(q)
-                && named(fs.len())
                 && fs.iter_mut().all(|f| {
-                    let Some(path) = paths.get(f.path) else {
+                    let Some(&path) = paths.get(f.path) else {
                         return false;
                     };
-                    f.path = path.id;
+                    f.path = path;
                     named(f.measure) && named(f.unit) && exponent(f.exponent)
                 })
         }
         ReqVal::Range(a, b) => *a < earlier && *b < earlier,
-        ReqVal::List(items) => named(items.len()) && items.iter().all(|&i| i < earlier),
+        ReqVal::List(items) => items.iter().all(|&i| i < earlier),
     }
 }
 

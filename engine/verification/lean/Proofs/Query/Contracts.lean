@@ -3,7 +3,6 @@ module
 public import Proofs.Query.Contract
 public import Proofs.Query.WorldRep
 public import Proofs.Query.EmptyRequest
-public import Proofs.Query.StepRoom
 public import Proofs.Query.RustWorldNew
 public import Proofs.Query.MustSpec
 public import Proofs.Machine.Extend
@@ -57,21 +56,6 @@ theorem inputs_of_total {ctx : eval.context.Ctx} {heap0 heap1 : eval.heap.Heap} 
   rw [Machine.memoRep_fun hmemo henv.2.2.2.2.2.1]
   exact hT
 
-/-- **`Request::step_room`** of the request of an entry of `total`: room for a step that reads its
-values, or a stop for the indices. -/
-theorem step_room_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
-    (hin : QueryInputs ctx heap1 c memo es place π) :
-    eval.request.Request.step_room ctx.request ⦃ r =>
-      match r with
-      | .Ok _ => True
-      | .Err s => s = .Index ⦄ := by
-  refine spec_mono (Machine.request_step_room_wf hin.wf.2.2.2.1) ?_
-  intro r hr
-  cases r with
-  | Ok u => trivial
-  | Err s => exact hr
-
 /-- **`World::new`**: the world of a context, of no place, and for the accepting world a context
 whose request supplies nothing. -/
 theorem world_new_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
@@ -119,7 +103,7 @@ theorem needed_graph_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c :
     {cl : eval.query.machine.Closed} (hcl : ClosedRep c ctx.request.values.val heap ps .Pending π cl) :
     eval.query.graph.needed_graph heap cl ⦃ r => match r with
       | .Ok g => ∀ k, Needed c c.ann π k ↔ (decodeGraph g).Spells k
-      | .Err s => s = .Index ⦄ := by
+      | .Err s => s = .Index ∧ Usize.max / 8 < max heap.cells.val.length cl.givens.val.length ⦄ := by
   obtain ⟨hk, xs, -, -, hcl, hgs, hall⟩ := hcl
   have hT := hin.total
   have hS : Setup c c.ann := hin.setup
@@ -183,7 +167,7 @@ theorem known_graph_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : 
     {cl : eval.query.machine.Closed} (hcl : ClosedRep c ctx.request.values.val heap ps .Reaches π cl) :
     eval.query.graph.known_graph W heap cl ⦃ r => match r.1 with
       | .Ok g => ∀ k, Known c c.ann π k ↔ (decodeGraph g).Spells k
-      | .Err s => s = .Index ⦄ := by
+      | .Err s => QueryGraph.GraphStop c W.ctx heap.cells.val.length cl.givens.val.length s ⦄ := by
   obtain ⟨hk, xs, -, -, hcl, hgs, hall⟩ := hcl
   have hT := hin.total
   have hS : Setup c c.ann := hin.setup
@@ -253,55 +237,49 @@ theorem queryCorrect_holds : QueryCorrect := by
       exact absurd hep (hpo.1.mp rfl e he)
     | some _ => rfl
   have hroom := Machine.run_room_ok hin.rep hin.representable
-  obtain ⟨r1, hr1, hp1⟩ := spec_imp_exists (step_room_spec hin)
   have hcw : CtxRep ctx heap1 (worldOf c .Widening).ctx := hrep1
   obtain ⟨W, hWn, hWctx, hWk, hW⟩ := spec_imp_exists
     (world_new_spec (heap := heap1) (c := c) .Widening hcw hwf1c hsm1 (fun h => by cases h))
   unfold eval.query
-  simp only [ho, core.option.Option.is_none, hnone, hroom, hr1, hWn, bind_ok, massert,
+  simp only [ho, core.option.Option.is_none, hnone, hroom, hWn, bind_ok, massert,
     Bool.false_eq_true, not_false_eq_true, ite_true, core.result.Result.Insts.CoreOpsTry.branch]
-  cases r1 with
+  obtain ⟨⟨r2, W1, heap2⟩, hc2, hres2⟩ :=
+    spec_imp_exists (close_spec hin hW hWctx hWk (heapExtends_refl heap1) hwf1
+      (place := place) .Pending)
+  simp only [hc2, bind_ok, uncurry]
+  cases r2 with
   | Err s =>
-    refine ⟨.Err s, heap1, by simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-      core.convert.FromSame.from], hp1⟩
-  | Ok u =>
-    obtain ⟨⟨r2, W1, heap2⟩, hc2, hres2⟩ :=
-      spec_imp_exists (close_spec hin hW hWctx hWk (heapExtends_refl heap1) hwf1
-        (place := place) .Pending)
-    simp only [hc2, bind_ok, uncurry]
-    cases r2 with
+    exact ⟨.Err s, heap2, by simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from], hres2⟩
+  | Ok cl =>
+    obtain ⟨hext2, hwf2, hctx2, hkind2, ps2, -, hW2, hres2⟩ := hres2
+    obtain ⟨r1', hg1, hgood1⟩ := spec_imp_exists (needed_graph_spec (heap := heap2) hin hwf2 hres2)
+    simp only [hg1, bind_ok]
+    cases r1' with
     | Err s =>
       exact ⟨.Err s, heap2, by simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-        core.convert.FromSame.from], hres2⟩
-    | Ok cl =>
-      obtain ⟨hext2, hwf2, hctx2, hkind2, ps2, -, hW2, hres2⟩ := hres2
-      obtain ⟨r1', hg1, hgood1⟩ := spec_imp_exists (needed_graph_spec (heap := heap2) hin hwf2 hres2)
-      simp only [hg1, bind_ok]
-      cases r1' with
-      | Err s =>
-        exact ⟨.Err s, heap2, by simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          core.convert.FromSame.from], hgood1⟩
-      | Ok g1 =>
-      obtain ⟨⟨r3, W2, heap3⟩, hc3, hres3⟩ :=
-        spec_imp_exists (close_spec (W := W1) (heap := heap2) hin hW2 (hctx2.trans hWctx) (hkind2.trans hWk) hext2 hwf2
-          (place := place) .Reaches)
-      simp only [hc3, bind_ok, uncurry]
-      cases r3 with
+        core.convert.FromSame.from], hgood1.1⟩
+    | Ok g1 =>
+    obtain ⟨⟨r3, W2, heap3⟩, hc3, hres3⟩ :=
+      spec_imp_exists (close_spec (W := W1) (heap := heap2) hin hW2 (hctx2.trans hWctx) (hkind2.trans hWk) hext2 hwf2
+        (place := place) .Reaches)
+    simp only [hc3, bind_ok, uncurry]
+    cases r3 with
+    | Err s =>
+      exact ⟨.Err s, heap3, by simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from], hres3⟩
+    | Ok cl' =>
+      obtain ⟨-, hwf3, hctx3, hkind3, ps3, -, hW3, hres3⟩ := hres3
+      obtain ⟨⟨r5, W3⟩, hg2, hgood2⟩ := spec_imp_exists
+        (known_graph_spec (W := W2) (heap := heap3) hin hW3 ((hctx3.trans hctx2).trans hWctx)
+          ((hkind3.trans hkind2).trans hWk) hwf3 hres3)
+      simp only [hg2, bind_ok]
+      cases r5 with
       | Err s =>
         exact ⟨.Err s, heap3, by simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          core.convert.FromSame.from], hres3⟩
-      | Ok cl' =>
-        obtain ⟨-, hwf3, hctx3, hkind3, ps3, -, hW3, hres3⟩ := hres3
-        obtain ⟨⟨r5, W3⟩, hg2, hgood2⟩ := spec_imp_exists
-          (known_graph_spec (W := W2) (heap := heap3) hin hW3 ((hctx3.trans hctx2).trans hWctx)
-            ((hkind3.trans hkind2).trans hWk) hwf3 hres3)
-        simp only [hg2, bind_ok]
-        cases r5 with
-        | Err s =>
-          exact ⟨.Err s, heap3, by simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-            core.convert.FromSame.from], hgood2⟩
-        | Ok g2 =>
-          exact ⟨.Ok (g1, g2), heap3, by simp, hgood1, hgood2⟩
+          core.convert.FromSame.from], hgood2.1⟩
+      | Ok g2 =>
+        exact ⟨.Ok (g1, g2), heap3, by simp, hgood1, hgood2⟩
 
 /-- **`must` is correct** (`MustCorrect`), from the contracts of the functions it calls. -/
 theorem mustCorrect_holds : MustCorrect := by

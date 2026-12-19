@@ -541,7 +541,7 @@ theorem factor_row_keys_spec (hw : WfHeap nodes heap) (fs : Slice eval.request.R
 theorem push_items_back_spec (stack : alloc.vec.Vec Usize) (items : Slice Usize) :
     eval.query.graph.push_items_back stack items ⦃ r => match r.1 with
       | .Ok _ => r.2.val = stack.val ++ items.val.reverse
-      | .Err s => s = .Index ⦄ := by
+      | .Err s => s = .Index ∧ Usize.max / 8 < stack.val.length + items.val.length ⦄ := by
   unfold eval.query.graph.push_items_back eval.query.graph.push_items_back_loop
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec Usize × Usize => q.2.val)
@@ -574,7 +574,11 @@ theorem push_items_back_spec (stack : alloc.vec.Vec Usize) (items : Slice Usize)
       · simp only at hr
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
         simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          core.convert.FromSame.from] using hr.1
+          core.convert.FromSame.from] using (⟨hr.1, by
+            have h1 := hr.2
+            have h2 := congrArg List.length he
+            simp [alloc.vec.Vec.len, Nat.min_eq_left hj] at h1 h2
+            omega⟩ : st = .Index ∧ Usize.max / 8 < stack.val.length + items.val.length)
     · simp only [hpos, ↓reduceIte, spec_ok]
       have hj0 : j.val = 0 := by
         have : ¬ 0 < j.val := by simpa using hpos
@@ -620,14 +624,14 @@ theorem rowKey_list_iff {items : List ReqVal} {k : Key} :
     exact .item hx h
 
 /-- What the loop of `row_keys` keeps: the values on the stack (`St`), whose row keys are row keys
-of the value; the paths held; the row keys added, each a row key of the value; every row key of the
+of the value and that cost no more together than the value; the paths held; the row keys added, each a row key of the value; every row key of the
 value of a path held before, added, or of a value on the stack; and every row key of a path held
 since of a path held before or added. -/
 def RkInv (vals : List eval.request.ReqVal) (heap : eval.heap.Heap) (RV : ReqVal)
     (m : List (Usize × Usize))
     (q : eval.paths.PathIndex × alloc.vec.Vec Usize × alloc.vec.Vec Usize) : Prop :=
   ∃ St : List ReqVal, List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) q.2.2.val St ∧
-  (∀ y ∈ St, ∀ k, ReqVal.RowKey y k → ReqVal.RowKey RV k) ∧
+  (∀ y ∈ St, ∀ k, ReqVal.RowKey y k → ReqVal.RowKey RV k) ∧ (St.map ReqVal.cost).sum ≤ RV.cost ∧
   ∃ m', IxMap q.1 (m ++ m') ∧ (∀ x ∈ m', ∃ κ, PathRep heap x.1.val κ) ∧
     q.2.1.val.length ≤ m'.length ∧
     (∀ id ∈ q.2.1.val, ∃ k, PathRep heap id.val k ∧ ReqVal.RowKey RV k) ∧
@@ -649,7 +653,7 @@ def RowKeysOut (heap : eval.heap.Heap) (RV : ReqVal) (m : List (Usize × Usize))
         ∃ id ∈ out.val, PathRep heap id.val k) ∧
       (∀ x ∈ m', ∀ κq, PathRep heap x.1.val κq → ∀ k, RowPre κq k →
         SeenRow heap (m.map (·.1)) k ∨ ∃ id ∈ out.val, PathRep heap id.val k)
-  | .Err s => s = .Index
+  | .Err s => s = .Index ∧ Usize.max / 8 < RV.cost
 
 /-- **`row_keys`**: the row keys of the value of `rv`, but those of a path held before, or a stop
 for the indices. -/
@@ -670,8 +674,8 @@ theorem row_keys_spec (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
     (measure := fun q : eval.paths.PathIndex × alloc.vec.Vec Usize × alloc.vec.Vec Usize =>
       (q.2.2.val.map fun x => szOf vals heap x.val).sum)
     (inv := RkInv vals heap RV m)
-  · rintro ⟨sn, out, st⟩ ⟨St, hSt, hsub, m', hix, hm', hlen, hsound, hcomp, hheld⟩
-    dsimp only at hSt hsub hix hm' hlen hsound hcomp hheld ⊢
+  · rintro ⟨sn, out, st⟩ ⟨St, hSt, hsub, hcst, m', hix, hm', hlen, hsound, hcomp, hheld⟩
+    dsimp only at hSt hsub hcst hix hm' hlen hsound hcomp hheld ⊢
     have hm0 : (st.val.map fun x => szOf vals heap x.val).sum = (St.map ReqVal.cost).sum :=
       szOf_sum hwf hSt
     unfold eval.query.graph.row_keys_loop.body
@@ -712,6 +716,13 @@ theorem row_keys_spec (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
       have hsum : ((St0 ++ [y]).map ReqVal.cost).sum = (St0.map ReqVal.cost).sum + y.cost := by
         simp
       have hcy := cost_pos y
+      rw [hsum] at hcst
+      have hSl : S.length ≤ (St0.map ReqVal.cost).sum := by
+        rw [hSt0.length_eq]
+        clear * -
+        induction St0 with
+        | nil => simp
+        | cons y l ih => have := cost_pos y; simp; omega
       have hyRV : ∀ k, ReqVal.RowKey y k → ReqVal.RowKey RV k := hsub y (by simp)
       have hsub0 : ∀ y' ∈ St0, ∀ k, ReqVal.RowKey y' k → ReqVal.RowKey RV k :=
         fun y' hy' => hsub y' (by simp [hy'])
@@ -733,7 +744,7 @@ theorem row_keys_spec (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
         intro hno
         have hS1 : List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) st1.val
             (St0 ++ []) := by rw [hst1', List.append_nil]; exact hSt0
-        refine ⟨⟨St0, by simpa using hS1, hsub0, m', hix, hm', hlen, hsound, fun k hk => ?_,
+        refine ⟨⟨St0, by simpa using hS1, hsub0, by omega, m', hix, hm', hlen, hsound, fun k hk => ?_,
           hheld⟩, hdec st1 [] hS1 (by simp; omega)⟩
         rcases hcomp k hk with h | h | ⟨y', hy', hyk⟩
         · exact Or.inl h
@@ -790,7 +801,7 @@ theorem row_keys_spec (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
               · exact Or.inl h
               · exact Or.inr ⟨id, List.mem_append_left _ hid, hr⟩
           · exact Or.inr ⟨id, List.mem_append_right _ hid, hr⟩
-        refine ⟨⟨St0, by simpa using hS1, hsub0, m' ++ m'', by simpa using hix1, fun x' hx' => ?_,
+        refine ⟨⟨St0, by simpa using hS1, hsub0, by omega, m' ++ m'', by simpa using hix1, fun x' hx' => ?_,
           by rw [ho1]; simp; omega, fun id hid => ?_, fun k hk => ?_, fun x' hx' κq hκq k hk => ?_⟩,
           hdec st1 [] hS1 (by simp; omega)⟩
         · rcases List.mem_append.mp hx' with hx' | hx'
@@ -836,7 +847,9 @@ theorem row_keys_spec (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
               (St0 ++ [B, A]) := by
             rw [hst3, hst2, hst1']
             simpa using List.rel_append hSt0 (.cons hb (.cons ha .nil))
-          refine ⟨⟨St0 ++ [B, A], hS3, fun y' hy' k hk => ?_, m', hix, hm', hlen, hsound,
+          refine ⟨⟨St0 ++ [B, A], hS3, fun y' hy' k hk => ?_, by
+              simp only [List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons,
+                List.sum_nil, ReqVal.cost] at hcst ⊢; omega, m', hix, hm', hlen, hsound,
             fun k hk => ?_, hheld⟩, hdec st3 [B, A] hS3 (by simp [ReqVal.cost]; omega)⟩
           · rcases List.mem_append.mp hy' with hy' | hy'
             · exact hsub0 y' hy' k hk
@@ -856,7 +869,9 @@ theorem row_keys_spec (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
                 · exact Or.inr (Or.inr ⟨B, by simp, h⟩)
         · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
           simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-            core.convert.FromSame.from, RowKeysOut] using hr.1
+            core.convert.FromSame.from, RowKeysOut] using (⟨hr.1, by
+              have h1 : Usize.max / 8 < st1.val.length := by simpa [alloc.vec.Vec.len] using hr.2
+              rw [hst1'] at h1; omega⟩ : s = .Index ∧ Usize.max / 8 < RV.cost)
       | @list _ v items h hi =>
         rw [vec_index_ok h, bind_ok]
         refine spec_bind (push_items_back_spec st1 (alloc.vec.Vec.deref v)) ?_
@@ -874,7 +889,9 @@ theorem row_keys_spec (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
               unfold ids at hi
               exact List.forall₂_map_left_iff.mp hi
             exact List.forall₂_reverse_iff.mpr this
-          refine ⟨⟨St0 ++ items.reverse, hS2, fun y' hy' k hk => ?_, m', hix, hm', hlen, hsound,
+          refine ⟨⟨St0 ++ items.reverse, hS2, fun y' hy' k hk => ?_, by
+              simp only [List.map_append, List.sum_append, List.map_reverse, List.sum_reverse, ReqVal.cost,
+                ← costs_eq] at hcst ⊢; omega, m', hix, hm', hlen, hsound,
             fun k hk => ?_, hheld⟩, hdec st2 items.reverse hS2 ?_⟩
           · rcases List.mem_append.mp hy' with hy' | hy'
             · exact hsub0 y' hy' k hk
@@ -894,9 +911,20 @@ theorem row_keys_spec (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
           simp only at hst2
           simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
           simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-            core.convert.FromSame.from, RowKeysOut] using hst2
+            core.convert.FromSame.from, RowKeysOut] using (⟨hst2.1, by
+              have h1 := hst2.2
+              have h2 := hi.length_eq
+              have h3 : items.length ≤ (items.map ReqVal.cost).sum := by
+                clear * -
+                induction items with
+                | nil => simp
+                | cons y l ih => have := cost_pos y; simp; omega
+              simp only [ids, List.length_map] at h2
+              rw [hst1', Proofs.deref_val] at h1
+              simp only [ReqVal.cost, costs_eq] at hcst
+              omega⟩ : s = .Index ∧ Usize.max / 8 < RV.cost)
   · refine ⟨[RV], by rw [hstk]; simpa using hrv, fun y hy k hk => by simp at hy; subst hy; exact hk,
-      [], by simpa using hs, by simp, by simp, by simp, fun k hk => Or.inr (Or.inr ⟨RV, by simp, hk⟩),
+      by simp, [], by simpa using hs, by simp, by simp, by simp, fun k hk => Or.inr (Or.inr ⟨RV, by simp, hk⟩),
       by simp⟩
 
 end RowKeys

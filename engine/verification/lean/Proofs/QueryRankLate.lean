@@ -120,9 +120,9 @@ theorem Fact.goodI {π : Place} {j : Instance} (h : Fact w A π (.val (.inst j))
 theorem fact_of (F : FamWorld w A) {π : Place} {o : Outcome} (h : MayOut w π o) : Fact w A π o where
   out := h.sound F.sound
   rank hg ht := F.ranked.out hg h ht
-  loose hg v hv := F.ranked.loose hg (hv ▸ h)
-  row hc hg ht v hv := F.ranked.row hc hg (hv ▸ h) ht
-  clean hc hg v hv := F.ranked.clean hc hg (hv ▸ h)
+  loose hg _ hv := F.ranked.loose hg (hv ▸ h)
+  row hc hg ht _ hv := F.ranked.row hc hg (hv ▸ h) ht
+  clean hc hg _ hv := F.ranked.clean hc hg (hv ▸ h)
 
 /-! ## The read of a step after a prefix -/
 

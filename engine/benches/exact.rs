@@ -1,8 +1,8 @@
-//! Time, allocations and bytes of exact arithmetic, with evaluation,
-//! explanation and previews measured separately.
+//! Time, allocations and bytes of exact arithmetic, with evaluation and
+//! explanation measured separately.
 //!
 //! Run with `nix develop -c cargo bench -p lemma-engine --bench exact`.
-use lemma_engine::{data, Answer, Data, Engine, Plan, Preview, Requirement};
+use lemma_engine::{data, Answer, Data, Engine, Plan, Requirement};
 use stats_alloc::{Region, StatsAlloc, INSTRUMENTED_SYSTEM};
 use std::alloc::System;
 use std::hint::black_box;
@@ -25,8 +25,8 @@ fn rational_chain() -> String {
     code
 }
 
-/// `r(n) = r(n-1) * sqrt amount + 1`: every result has a rational and a radical part.
-fn symbolic_chain() -> String {
+/// `r(n) = r(n-1) * sqrt amount + 1`: every product adds the digits of the rounded root.
+fn root_chain() -> String {
     let mut code = String::from(
         "spec workload\ndata amount: number\nrule root: sqrt amount\nrule r000: root\n",
     );
@@ -36,7 +36,7 @@ fn symbolic_chain() -> String {
     code
 }
 
-/// `r(n) = r(n-1) + r(n-1)`: every rule reads its symbolic predecessor twice.
+/// `r(n) = r(n-1) + r(n-1)`: every rule reads its predecessor twice.
 fn shared_chain() -> String {
     let mut code = String::from("spec workload\ndata amount: number\nrule r000: sqrt amount\n");
     for index in 1..=RULES {
@@ -48,20 +48,15 @@ fn shared_chain() -> String {
     code
 }
 
-/// A radical whose coefficient is `2 ^ exponent`, and the root of its inverse.
+/// A number of `exponent + 1` bits.
 const LIMITS: &str = "spec workload
 data exponent: number
-data amount: number
 rule scale: 2 ^ exponent
-rule root: sqrt amount
-rule r000: scale * root
-rule tiny: sqrt (1 / scale)
 ";
 
 /// What the terminal rule must be before its cost means anything.
 enum Expected {
     Fraction,
-    Symbolic(fn(&Preview) -> bool),
     Violation(Requirement),
 }
 
@@ -74,18 +69,6 @@ struct Workload {
     iterations: usize,
 }
 
-fn rounded(preview: &Preview) -> bool {
-    matches!(preview, Preview::Rounded(_))
-}
-
-fn unavailable(preview: &Preview) -> bool {
-    matches!(preview, Preview::Unavailable)
-}
-
-fn zero(preview: &Preview) -> bool {
-    matches!(preview, Preview::Rounded(decimal) if decimal == "0")
-}
-
 fn workloads() -> Vec<Workload> {
     let last = format!("r{RULES:03}");
     let chain = |name, source, expected| Workload {
@@ -96,10 +79,10 @@ fn workloads() -> Vec<Workload> {
         expected,
         iterations: 200,
     };
-    let limit = |name, terminal: &str, input: fn() -> Data, expected| Workload {
+    let limit = |name, input: fn() -> Data, expected| Workload {
         name,
         source: LIMITS.to_owned(),
-        terminal: terminal.to_owned(),
+        terminal: "scale".to_owned(),
         input,
         expected,
         iterations: 10,
@@ -110,45 +93,17 @@ fn workloads() -> Vec<Workload> {
             rational_chain(),
             Expected::Fraction,
         ),
-        chain(
-            "symbolic chain, 64 rules",
-            symbolic_chain(),
-            Expected::Symbolic(rounded),
-        ),
-        chain(
-            "shared symbolic chain, 64 rules",
-            shared_chain(),
-            Expected::Symbolic(rounded),
+        chain("root chain, 64 rules", root_chain(), Expected::Fraction),
+        chain("shared chain, 64 rules", shared_chain(), Expected::Fraction),
+        limit(
+            "number of 32,768 bits, the exact limit",
+            || data! {"exponent": 32767},
+            Expected::Fraction,
         ),
         limit(
-            "coefficient of 16,001 bits, preview certified",
-            "r000",
-            || data! {"exponent": 16000, "amount": 2},
-            Expected::Symbolic(rounded),
-        ),
-        limit(
-            "coefficient of 16,384 bits, preview not certified",
-            "r000",
-            || data! {"exponent": 16383, "amount": 2},
-            Expected::Symbolic(unavailable),
-        ),
-        limit(
-            "coefficient of 32,768 bits, the exact limit",
-            "r000",
-            || data! {"exponent": 32767, "amount": 2},
-            Expected::Symbolic(unavailable),
-        ),
-        limit(
-            "coefficient of 32,769 bits, beyond the exact limit",
-            "r000",
-            || data! {"exponent": 32768, "amount": 2},
+            "number of 32,769 bits, beyond the exact limit",
+            || data! {"exponent": 32768},
             Expected::Violation(Requirement::WithinExactLimit),
-        ),
-        limit(
-            "root of 1 / 2^32767, preview of zero",
-            "tiny",
-            || data! {"exponent": 32767, "amount": 2},
-            Expected::Symbolic(zero),
         ),
     ]
 }
@@ -188,14 +143,6 @@ fn check(workload: &Workload, answer: &Answer) {
     match &workload.expected {
         Expected::Fraction => {
             assert!(outcome.value().is_some(), "{}", workload.name);
-            assert_eq!(outcome.preview(), None, "{}", workload.name);
-        }
-        Expected::Symbolic(status) => {
-            assert!(outcome.value().is_some(), "{}", workload.name);
-            let preview = outcome
-                .preview()
-                .expect("a symbolic value has a preview status");
-            assert!(status(&preview), "{}: {preview:?}", workload.name);
         }
         Expected::Violation(requirement) => {
             assert!(outcome.value().is_none(), "{}", workload.name);
@@ -223,7 +170,7 @@ fn main() {
                 .expect("evaluate workload")
         };
         check(&workload, &evaluate());
-        let phases: [(&str, Cost); 3] = [
+        let phases: [(&str, Cost); 2] = [
             (
                 "evaluation",
                 measure(workload.iterations, workload.input, |_| {
@@ -234,14 +181,6 @@ fn main() {
                 "explanation",
                 measure(workload.iterations, evaluate, |answer| {
                     black_box(answer[terminal].explain().len());
-                }),
-            ),
-            (
-                "previews",
-                measure(workload.iterations, evaluate, |answer| {
-                    for (_, outcome) in answer.iter() {
-                        black_box(outcome.preview());
-                    }
                 }),
             ),
         ];

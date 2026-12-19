@@ -305,7 +305,11 @@ theorem RKA.answer_good_w0 (hS : Setup c A) (hT : TotalLaw c es)
         subst hmu
         obtain ⟨q, hq⟩ := sizeOf_value hA hv
         exfalso
-        exact hrig (QuerySimStepStrict.magnitude_rigid hq)
+        apply hrig
+        cases v with
+        | num => exact .scalar (by simp [view])
+        | amt _ mm => cases mm <;> exact .scalar (by simp [view])
+        | _ => simp [numOf] at hq
       · have hse : ∀ m u, π.expr ≠ .sizeOf m u := fun m u h => hsz (by rw [h]; trivial)
         obtain ⟨r, l', h⟩ := hP.inv.1
         obtain ⟨d, Γ, ops, a, -, hocc, hFt, -, -⟩ := tiedW_inv hse h

@@ -333,9 +333,9 @@ theorem LimbsWithin.mono {k l : ℕ} {a : math.naturals.Natural} (h : LimbsWithi
 theorem usize_large : 65536 < Usize.max := by scalar_tac
 
 theorem multiply_sized {a b : math.naturals.Natural} {k l : ℕ} (ha : LimbsWithin k a) (hb : LimbsWithin l b)
-    (h : k + l ≤ 50000002) : math.naturals.multiply a b ⦃ r => LimbsWithin (k + l) r ∧
+    (h : k + l ≤ 65536) : math.naturals.multiply a b ⦃ r => LimbsWithin (k + l) r ∧
       Natural.value r = Natural.value a * Natural.value b ⦄ := by
-  have : 50000002 < Usize.max := by scalar_tac
+  have := usize_large
   have h1 := ha.length
   have h2 := hb.length
   step as ⟨r, hr, hv⟩
@@ -344,9 +344,9 @@ theorem multiply_sized {a b : math.naturals.Natural} {k l : ℕ} (ha : LimbsWith
   exact Nat.mul_lt_mul'' ha.lt hb.lt
 
 theorem add_sized {a b : math.naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) (hb : LimbsWithin k b)
-    (h : k + 1 ≤ 50000002) : math.naturals.add a b ⦃ r => LimbsWithin (k + 1) r ∧
+    (h : k + 1 ≤ 65536) : math.naturals.add a b ⦃ r => LimbsWithin (k + 1) r ∧
       Natural.value r = Natural.value a + Natural.value b ⦄ := by
-  have : 50000002 < Usize.max := by scalar_tac
+  have := usize_large
   have h1 := ha.length
   have h2 := hb.length
   step as ⟨r, hr, hv⟩
@@ -365,11 +365,11 @@ theorem subtract_sized {a b : math.naturals.Natural} {k : ℕ} (ha : LimbsWithin
   omega
 
 theorem divide_sized {a b : math.naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) (hb : Natural.Wf b)
-    (h0 : 0 < Natural.value b) (h : k ≤ 50000001) : math.naturals.divide a b ⦃ d =>
+    (h0 : 0 < Natural.value b) (h : k ≤ 65000) : math.naturals.divide a b ⦃ d =>
       LimbsWithin k d.quotient ∧ LimbsWithin k d.remainder ∧
       Natural.value d.quotient = Natural.value a / Natural.value b ∧
       Natural.value d.remainder = Natural.value a % Natural.value b ⦄ := by
-  have : 50000002 < Usize.max := by scalar_tac
+  have := usize_large
   have h1 := ha.length
   have h2 := ha.lt
   step with divide_natural_spec ha.wf hb h0 (by omega) as ⟨d, hq, hr, hqv, hrv⟩

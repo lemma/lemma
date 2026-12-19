@@ -203,8 +203,6 @@ theorem body_core_spec (hS : Stage c w) {Φ : Frame} {x l b : Expr}
   have hp := A.rep
   have hlp : PlaceRep nodes heap { pi with expr := ul } ⟨Φ, l⟩ := ⟨hp.1, hul⟩
   have hbl := below_operand H A.good (Or.inl (by simp [hbo] : x.bodyOp?.map (·.1) = some l))
-  have hbb : Below w c.ann ⟨Φ, x⟩ (bodyPlace ⟨Φ, x⟩ l b) :=
-    below_body H A.good hbo
   unfold bodyCore
   refine spec_bind (rep_spec A hlp hbl) ?_
   rintro ⟨r, W1⟩ hr1
@@ -238,6 +236,8 @@ theorem body_core_spec (hS : Stage c w) {Φ : Frame} {x l b : Expr}
   have htop : (R ⟨Φ, l⟩).rep.isTop = true := by
     obtain ⟨P, hP⟩ := hbt.mp rfl
     rw [hP]; rfl
+  have hbb : Below w c.ann ⟨Φ, x⟩ (bodyPlace ⟨Φ, x⟩ l b) :=
+    below_body H A.good hbo ((Record.isTop_iff hrec).mp htop)
   simp only [↓reduceIte]
   refine spec_bind (rule_id_spec A1 hlp) ?_
   rintro ⟨r, W2⟩ hr2

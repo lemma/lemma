@@ -1,6 +1,5 @@
 module
 public import Proofs.ProgressBase
-public import Proofs.Math.NumericView
 
 /-! Progress (theorem 2): the step of a unit and of a primitive, a range, its ends and `member`. -/
 
@@ -78,7 +77,7 @@ theorem opCmp_some {r : RangeOf} {va vb : Value} (ha : va.OfElem r.elem) (hb : v
     cases r with
     | number => exact Or.inl rfl
     | measure m => exact Or.inr ⟨m, rfl⟩
-  obtain ⟨a, b, hsa, hsb, ord, hord⟩ := scOf_cmp hE ha hb
+  obtain ⟨a, b, hsa, hsb, ord, hord⟩ := FPrim.scOf_cmp hE ha hb
   exact ⟨ord, by simp [opCmp, hsa, hsb, hord]⟩
 
 /-- The outcome of a literal number part is that number. -/
@@ -205,18 +204,17 @@ theorem stepEx_prim (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d
 
 theorem unitOut_isSome {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value}
-    (he : names.length = exps.length) (h : ∀ v ∈ vs, ∃ x, scaleFactor v = some x)
-    (hl : vs.length = names.length) :
+    (h : ∀ v ∈ vs, ∃ q, numOf v = some q ∧ 0 < q) (hl : vs.length = names.length) :
     ∃ o, unitOut c Φ names exps dim vs = some o := by
-  obtain ⟨⟨ss,hs⟩,nums⟩ := scaleFactors_of_all h
+  obtain ⟨qs, hqs, hl', hp⟩ := mapM_numOf_of_all h
   unfold unitOut
-  cases eq : vs.mapM numOf with
-  | none => simp [he, symbolicAmount, hl, hs]
-  | some qs =>
-    obtain ⟨hl', hp⟩ := nums qs eq
-    simp only [ite_eq_left (show qs.length = names.length ∧ ∀ q ∈ qs, 0 < q from ⟨hl'.trans hl,hp⟩)]
-    split <;> exact ⟨_,rfl⟩
-
+  rw [hqs]
+  simp only [Option.bind_some]
+  split
+  · cases unitProduct 1 (qs.zip exps) with
+    | ok p => exact ⟨_, rfl⟩
+    | error e => exact ⟨_, rfl⟩
+  · next hn => exact absurd ⟨by omega, hp⟩ hn
 
 theorem zip_map_eq {α β : Type} {g : α → β} {l : List α} {a : α} {b : β}
     (h : (a, b) ∈ l.zip (l.map g)) : a ∈ l ∧ b = g a := by
@@ -264,7 +262,7 @@ theorem stepG_unit {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
         simpa [os, List.map_map, Function.comp_def] using this
       let names : List (Nat × Nat) := fs.map fun f => (f.2.1, f.2.2.1)
       have hdef : ∀ p ∈ sizePlaces names os, Rd p ∧ ∃ o, M p = some o ∧
-          ∀ v, o = .val v → ∃ x, scaleFactor v = some x := by
+          ∀ v, o = .val v → ∃ x, numOf v = some x ∧ 0 < x := by
         intro p hp
         obtain ⟨f, j, hmem, rfl⟩ := mem_sizePlaces_fs (g := fun f : Expr × Nat × Nat × Int =>
           (f.2.1, f.2.2.1)) hp
@@ -274,7 +272,7 @@ theorem stepG_unit {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
         subst hjj
         exact G.unitSize fs f j' rfl hf (hv.symm ▸ (hout' f hf).2.1) hDe
       obtain ⟨osS, hG⟩ := gets_exists fun p hp => (hdef p hp).2.imp fun o h => h.1
-      have hnumS : ∀ o ∈ osS, ∀ v, o = .val v → ∃ x, scaleFactor v = some x := by
+      have hnumS : ∀ o ∈ osS, ∀ v, o = .val v → ∃ x, numOf v = some x ∧ 0 < x := by
         intro o ho v hv
         obtain ⟨p, hp, hm⟩ := hG.mem_out o ho
         obtain ⟨-, o', hm', hnn⟩ := hdef p hp
@@ -304,7 +302,7 @@ theorem stepG_unit {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
               obtain ⟨f, hf, hfo⟩ := List.mem_map.mp ho
               obtain ⟨j, rfl, -⟩ := hinst f hf v hfo
               exact ⟨j, rfl⟩
-            refine unitOut_isSome (by simp [names]) ?_ ?_
+            refine unitOut_isSome ?_ ?_
             · intro v hv
               exact hnumS _ ((mapM_value h2).2 v hv) v rfl
             · rw [(mapM_value h2).1, hG.length_eq]

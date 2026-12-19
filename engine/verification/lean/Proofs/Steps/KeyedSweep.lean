@@ -72,27 +72,25 @@ theorem kd_sweep_conflict {x y : Value} {a b : Sc} (hx : kdStart (kdShapeOf x) =
       simp only [kdStart, Option.some.injEq] at hy
       subst hy
       constructor
-      · rintro ⟨u, hs, ht⟩ h
-        have eq := kd_sc_cmp_eq.mpr ((kd_sc_cmp_eq.mp hs).trans (kd_sc_cmp_eq.mp ht).symm)
-        rw [eq] at h
-        contradiction
+      · rintro ⟨u, rfl, rfl⟩ h; exact kd_sc_lt_not_eq h rfl
       · intro h
         rcases hle with hl | hl
         · exact absurd hl h
-        · exact ⟨t, hl, kd_sc_cmp_self t⟩
+        · exact ⟨s, rfl, kd_sc_cmp_eq.mp hl⟩
     | span l h =>
       rw [hsy] at hy
       simp only [kdStart, Option.some.injEq] at hy
       subst hy
       have hlh := (kd_shape_span hsy).1
       constructor
-      · rintro ⟨u, hs, hu1, -⟩ hlt
-        have back := kd_sc_cmp_eq.mpr (kd_sc_cmp_eq.mp hs).symm
-        exact kd_sc_not_le_of_lt hlt (kd_sc_le_trans hu1 (.inr back))
+      · rintro ⟨u, rfl, hu1, -⟩ hlt
+        exact kd_sc_not_le_of_lt hlt hu1
       · intro hn
         rcases hle with hl | hl
         · exact absurd hl hn
-        · exact ⟨l, hl, Or.inr (kd_sc_cmp_self l), hlh⟩
+        · have := kd_sc_cmp_eq.mp hl
+          subst this
+          exact ⟨s, rfl, Or.inr (kd_sc_cmp_self s), hlh⟩
   | span l h =>
     rw [hsx] at hx
     simp only [kdStart, Option.some.injEq] at hx
@@ -106,8 +104,8 @@ theorem kd_sweep_conflict {x y : Value} {a b : Sc} (hx : kdStart (kdShapeOf x) =
       simp only [kdStart, Option.some.injEq] at hy
       subst hy
       constructor
-      · rintro ⟨u, ⟨-, hu⟩, ht⟩; exact kd_sc_gt_of_lt (kd_sc_le_lt (.inr ht) hu)
-      · intro hg; exact ⟨t, ⟨hle, kd_sc_lt_of_gt hg⟩, kd_sc_cmp_self t⟩
+      · rintro ⟨u, ⟨-, hu⟩, rfl⟩; exact kd_sc_gt_of_lt hu
+      · intro hg; exact ⟨t, ⟨hle, kd_sc_lt_of_gt hg⟩, rfl⟩
     | span l' h' =>
       rw [hsy] at hy
       simp only [kdStart, Option.some.injEq] at hy
@@ -234,7 +232,7 @@ theorem kd_sweep_starts_spec (heap : eval.heap.Heap) {nodes : List ir.program.No
       fun j hj => absurd hj (by simp)⟩
 
 /-- The start of the part at `p` of a row. -/
-noncomputable def kdSt (rl : List (Instance × List Value)) (p : Nat) (m : Nat) : Sc :=
+def kdSt (rl : List (Instance × List Value)) (p : Nat) (m : Nat) : Sc :=
   (kdStart (kdShapeOf (kdPart rl p m))).getD (.bool false)
 
 theorem kd_start_some {v : Value} (h : kdShapeOf v ≠ .never) :

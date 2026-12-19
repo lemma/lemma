@@ -138,60 +138,53 @@ theorem marked_iff {w : World} {d l : Nat} {Is : List Instance} {steps : List St
       obtain ⟨e, he, rfl, rfl, -⟩ := he
       exact .step he ih
 
-/-- **`World::unit_places`** of the units of a member, when it has any: the places of
-`GlobalRead`, or a stop for the indices. -/
-theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
-    (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
-    {id : Usize} {π : Place} {pi : eval.outcome.Place} (hπ : ps[id.val]? = some π)
-    (hpi : PlaceRep nodes heap pi π) (hg : GoodP (c.widening c.ann) c.ann π)
-    (hnl : ¬ LeafW (c.widening c.ann) π) {d l : Nat}
-    {units : Slice (Usize × Usize × Usize)} (hu : UnitsOk c d l units.val)
-    (hgate : Closure.Gate c d l) :
-    eval.query.world.World.unit_places W heap units ⦃ r => match r.1 with
-      | .Ok s => ∃ ps', WorldRep nodes c (wide c) r.2.1 r.2.2 ps' ∧ HStep nodes W heap ps r.2.1 r.2.2 ps' ∧
-          PlacesOf ps' s (GlobalRead (c.widening c.ann) d l)
-      | .Err s => s = .Index ⦄ := by
+/-- The marks of the definitions that lead to a unit (`unit_places`). -/
+theorem unit_leads (hS : Setup c c.ann) (hrep : c.Representable) (hctx : CtxRep W.ctx heap c)
+    (hwc : WfCtx W.ctx heap) {d l : Nat} {units : Slice (Usize × Usize × Usize)}
+    (hu : UnitsOk c d l units.val) :
+    ∃ edges t0 t1 leads, eval.query.graph.site_edges W.ctx = .ok edges ∧
+      alloc.vec.from_elem core.clone.CloneBool false (alloc.vec.Vec.len W.ctx.program.definitions) = .ok t0 ∧
+      eval.query.graph.mark_units t0.slice units = .ok t1.slice ∧
+      eval.query.graph.leads_to (alloc.vec.Vec.deref edges) t1 = .ok leads ∧
+      LeadsOk c d l (alloc.vec.Vec.deref leads).val := by
   have hbig := usize_big
   have hacc : Accepted c.prog c.ann := hS.planned.toAccepted
-  have hctx : CtxRep W.ctx heap c := hW.ctx
-  have hV := RoomUnit.vEnv_of_rep hctx hW.wfCtx hrep
-  have hwe : WfExprs nodes := by rw [← hW.nodesEq]; exact hW.wfCtx.1.1
+  have hV := RoomUnit.vEnv_of_rep hctx hwc hrep
   have hdl : W.ctx.program.definitions.val.length = c.prog.definitions.length :=
     hV.prog.1.length_eq
-  unfold eval.query.world.World.unit_places
-  refine spec_bind (site_edges_spec W.ctx c.prog c.ann hV.tables hV.prog hV.app
-    (by have := hV.room; omega)) ?_
-  rintro edges ⟨hel, hok, hall, -, -⟩
-  simp only
-  refine spec_bind (alloc.vec.from_elem_spec core.clone.CloneBool false _ (by rfl)) ?_
-  rintro t0 ⟨ht0, -⟩
+  obtain ⟨edges, e1, hel, hok, hall, -, -⟩ := spec_imp_exists (site_edges_spec W.ctx c.prog c.ann
+    hV.tables hV.prog hV.app (by have := hV.room; omega))
+  obtain ⟨t0, e2, ht0, -⟩ := spec_imp_exists (alloc.vec.from_elem_spec core.clone.CloneBool false
+    (alloc.vec.Vec.len W.ctx.program.definitions) (by rfl))
   have ht0l : t0.val.length = c.prog.definitions.length := by rw [ht0]; simp [hdl]
-  simp only [alloc.vec.Vec.deref_mut, lift, bind_ok]
   have hts : t0.slice.val = t0.val := rfl
-  refine spec_bind (mark_units_spec t0.slice units (fun _ => False) (fun x hx => ?_)
-    (fun dd b hb => ?_)) ?_
-  · rw [hts, ht0l]
+  have hmu : ∀ x ∈ units.val, x.1.val < t0.slice.val.length := by
+    intro x hx
+    rw [hts, ht0l]
     have hmem : vals3 x ∈ nameableUnits c.prog c.ann d l := by
       rw [← hu]; exact List.mem_map_of_mem hx
     obtain ⟨D, hD, -⟩ := mem_nameableUnits_def hmem
     exact (List.getElem?_eq_some_iff.mp hD).1
-  · rw [hts, ht0] at hb
+  have hmt : ∀ dd b, t0.slice.val[dd]? = some b → (b = true ↔ (fun _ : Nat => False) dd) := by
+    intro dd b hb
+    rw [hts, ht0] at hb
     have := List.eq_of_mem_replicate (List.mem_of_getElem? hb)
     simp [this]
-  rintro s1 ⟨ht1l, ht1⟩
+  obtain ⟨s1, e3, ht1l, ht1⟩ := spec_imp_exists (mark_units_spec t0.slice units (fun _ => False) hmu hmt)
   rw [hts] at ht1l
   obtain ⟨t1, rfl⟩ : ∃ t1 : alloc.vec.Vec Bool, s1 = t1.slice := ⟨⟨s1⟩, rfl⟩
   change t1.val.length = t0.val.length at ht1l
   have hdve : (alloc.vec.Vec.deref edges).val = edges.val := by simp [alloc.vec.Vec.deref]
-  refine spec_bind (leads_to_spec (alloc.vec.Vec.deref edges) t1
-    (by rw [hdve, ht1l, ht0l, hel]) ?_) ?_
-  · rw [hdve]
+  have hmk : ∀ (dd : Nat) v, (alloc.vec.Vec.deref edges).val[dd]? = some v → ∀ x ∈ v.val,
+      x.2.val < (alloc.vec.Vec.deref edges).val.length := by
+    rw [hdve]
     intro dd v hv x hx
     rw [hel]
     rcases hok dd v hv x hx with ⟨nm, -, la, args, h2⟩ | ⟨lab, D, m, -, hD, hm, hgv, ht⟩
     · exact siteEdge_lt hacc (Or.inl ⟨nm.val, la, args, rfl, h2⟩)
     · exact siteEdge_lt hacc (Or.inr ⟨lab.val, D, m, rfl, hD, hm, hgv, ht⟩)
-  rintro leads ⟨hll, hleads⟩
+  obtain ⟨leads, e4, hll, hleads⟩ := spec_imp_exists (leads_to_spec (alloc.vec.Vec.deref edges) t1
+    (by rw [hdve, ht1l, ht0l, hel]) hmk)
   rw [hdve] at hll hleads
   have hdvl : (alloc.vec.Vec.deref leads).val = leads.val := by simp [alloc.vec.Vec.deref]
   have hL : LeadsOk c d l (alloc.vec.Vec.deref leads).val := by
@@ -215,6 +208,37 @@ theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.
           exact (List.getElem?_eq_some_iff.mp hD).1
         have h2 := (ht1 j _ (List.getElem?_eq_getElem hj)).mpr (Or.inr h)
         rw [List.getElem?_eq_getElem hj, h2]
+  exact ⟨edges, t0, t1, leads, e1, e2, e3, e4, hL⟩
+
+/-- **`World::unit_places`** of the units of a member, when it has any: the places of
+`GlobalRead`, or a stop for the indices. -/
+theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
+    (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
+    {id : Usize} {π : Place} {pi : eval.outcome.Place} (hπ : ps[id.val]? = some π)
+    (hpi : PlaceRep nodes heap pi π) (hg : GoodP (c.widening c.ann) c.ann π)
+    (hnl : ¬ LeafW (c.widening c.ann) π) {d l : Nat}
+    {units : Slice (Usize × Usize × Usize)} (hu : UnitsOk c d l units.val)
+    (hgate : Closure.Gate c d l) :
+    eval.query.world.World.unit_places W heap units ⦃ r => match r.1 with
+      | .Ok s => ∃ ps', WorldRep nodes c (wide c) r.2.1 r.2.2 ps' ∧ HStep nodes W heap ps r.2.1 r.2.2 ps' ∧
+          PlacesOf ps' s (GlobalRead (c.widening c.ann) d l)
+      | .Err s => s = .Index ⦄ := by
+  have hbig := usize_big
+  have hacc : Accepted c.prog c.ann := hS.planned.toAccepted
+  have hctx : CtxRep W.ctx heap c := hW.ctx
+  have hV := RoomUnit.vEnv_of_rep hctx hW.wfCtx hrep
+  have hwe : WfExprs nodes := by rw [← hW.nodesEq]; exact hW.wfCtx.1.1
+  have hdl : W.ctx.program.definitions.val.length = c.prog.definitions.length :=
+    hV.prog.1.length_eq
+  unfold eval.query.world.World.unit_places
+  obtain ⟨edges, t0, t1, leads, e1, e2, e3, e4, hL⟩ := unit_leads hS hrep hctx hW.wfCtx hu
+  rw [e1, bind_ok]
+  simp only
+  rw [e2, bind_ok]
+  simp only [alloc.vec.Vec.deref_mut, lift, bind_ok]
+  dsimp only [uncurry]
+  rw [e3, bind_ok]
+  rw [show ({ slice := t1.slice } : alloc.vec.Vec Bool) = t1 from rfl, e4, bind_ok]
   refine spec_bind (Machine.room_spec _) ?_
   intro r0 hr0
   cases r0 with
@@ -273,7 +297,7 @@ theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.
   rintro ⟨marks, out1⟩ ⟨hml, hmarks, hout1⟩
   rw [hdvo] at hml hmarks hout1
   dsimp only at hml hmarks hout1
-  simp only [uncurry, bind_ok]
+  simp only [uncurry]
   have hsl : marks.slice.val = marks.val := rfl
   have hsteps : ∀ e ∈ gw.steps.val, e.1.val < marks.val.length ∧ e.2.1.val < marks.val.length ∧
       ∃ ρ, PlacesOf ps2 e.2.2 (· = ρ) := by
@@ -391,6 +415,45 @@ theorem keep_globals_spec (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.
       obtain ⟨xs, h3, h4, h5⟩ := ho1
       exact ⟨o1, xs, by rw [hvv, h0]; simp, h3, h4, fun ρ => (h5 ρ).symm⟩
 
+/-- A member that names no unit has no global read. -/
+theorem no_global {d l : Nat} {units : alloc.vec.Vec (Usize × Usize × Usize)}
+    (hr : units.val.map vals3 = if NUGate c.prog c.ann d l then nameableUnits c.prog c.ann d l else [])
+    (hne : units.val = []) (ρ : Place) : ¬ GlobalRead (c.widening c.ann) d l ρ := by
+  rintro ⟨D, m, rv, f, rs, hD, hmm, hsh, hn, -⟩
+  obtain ⟨hgate, dd, -, hmem⟩ := Named.units (w := c.widening c.ann) ⟨D, m, rv, hD, hmm, hsh, hn⟩
+  rw [hne] at hr
+  rw [ite_eq_left (show NUGate c.prog c.ann d l from hgate)] at hr
+  have hmem' : (dd, f.2.1, f.2.2.1) ∈ nameableUnits c.prog c.ann d l := hmem
+  rw [← hr] at hmem'
+  simp at hmem'
+
+/-- The units that `nameable_units` gives, when it gives some. -/
+theorem units_gate {d l : Nat} {units : alloc.vec.Vec (Usize × Usize × Usize)}
+    (hr : units.val.map vals3 = if NUGate c.prog c.ann d l then nameableUnits c.prog c.ann d l else [])
+    (hne : units.val ≠ []) : NUGate c.prog c.ann d l ∧ UnitsOk c d l (alloc.vec.Vec.deref units).val ∧
+      Closure.Gate c d l := by
+  have hgate : NUGate c.prog c.ann d l := by
+    by_contra h
+    rw [ite_eq_right h] at hr
+    exact hne (List.map_eq_nil_iff.mp hr)
+  rw [ite_eq_left hgate] at hr
+  have hdv : (alloc.vec.Vec.deref units).val = units.val := by simp [alloc.vec.Vec.deref]
+  exact ⟨hgate, by rw [hdv]; exact hr, gate_of_units c _ _ hgate (by rw [← hr]; simpa using hne)⟩
+
+/-- A member with units is no list of rows. -/
+theorem gate_no_leaf {d l : Nat} (hgate : NUGate c.prog c.ann d l) {Φ : Frame} {fb : Option Expr}
+    (hd : Φ.instance.definition = d) : ¬ LeafW (c.widening c.ann) ⟨Φ, .given l fb⟩ := by
+  obtain ⟨D, m, dim, hD, hmm, hdim, -⟩ := hgate
+  rintro (⟨f, n, args, h⟩ | ⟨l', fb', D', m', dd, he, -, hD', hmm', ht, -⟩)
+  · cases h
+  · cases he
+    rw [show (c.widening c.ann).ctx.prog.definitions[Φ.instance.definition]? = some D by
+      rw [hd]; exact hD] at hD'
+    cases hD'
+    rw [hmm] at hmm'
+    cases hmm'
+    rcases ht with ht | ht <;> rw [ht] at hdim <;> simp [amountDim, amountElemDim] at hdim
+
 /-- **`World::global_reads`** of the member `l` of the definition `d`, with a good place of the table
 that is no leaf: the places of `GlobalRead`, or a stop for the indices. -/
 theorem global_reads_at_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
@@ -439,14 +502,7 @@ theorem global_reads_at_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ 
     simp only [hemp, bind_ok, ↓reduceIte]
     refine spec_bind idSet_new_spec ?_
     intro s0 hs0
-    have hno : ∀ ρ, ¬ GlobalRead (c.widening c.ann) d.val l.val ρ := by
-      rintro ρ ⟨D, m, rv, f, rs, hD, hmm, hsh, hn, -⟩
-      obtain ⟨hgate, dd, -, hmem⟩ := Named.units (w := c.widening c.ann) ⟨D, m, rv, hD, hmm, hsh, hn⟩
-      rw [hne] at hr
-      rw [ite_eq_left (show NUGate c.prog c.ann d.val l.val from hgate)] at hr
-      have hmem' : (dd, f.2.1, f.2.2.1) ∈ nameableUnits c.prog c.ann d.val l.val := hmem
-      rw [← hr] at hmem'
-      simp at hmem'
+    have hno := no_global hr hne
     have hs : PlacesOf ps s0 (GlobalRead (c.widening c.ann) d.val l.val) :=
       (PlacesOf.empty hs0).congr fun ρ => iff_of_false (hno ρ) not_false
     refine spec_bind (keep_globals_spec hW hkind d l hs) ?_
@@ -464,27 +520,8 @@ theorem global_reads_at_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ 
   · have hemp : alloc.vec.Vec.is_empty units = ok false := by
       simp [alloc.vec.Vec.is_empty, hne]
     simp only [hemp, bind_ok, Bool.false_eq_true, ↓reduceIte]
-    have hgate : NUGate c.prog c.ann d.val l.val := by
-      by_contra h
-      rw [ite_eq_right h] at hr
-      exact hne (List.map_eq_nil_iff.mp hr)
-    rw [ite_eq_left hgate] at hr
-    have hdv : (alloc.vec.Vec.deref units).val = units.val := by simp [alloc.vec.Vec.deref]
-    have hu : UnitsOk c d.val l.val (alloc.vec.Vec.deref units).val := by rw [hdv]; exact hr
-    have hcg : Closure.Gate c d.val l.val := gate_of_units c _ _ hgate (by
-      rw [← hr]; simpa using hne)
-    -- a member with units is no list of rows
-    have hnl : ¬ LeafW (c.widening c.ann) ⟨Φ, .given l.val fb⟩ := by
-      obtain ⟨D, m, dim, hD, hmm, hdim, -⟩ := hgate
-      rintro (⟨f, n, args, h⟩ | ⟨l', fb', D', m', dd, he, -, hD', hmm', ht, -⟩)
-      · cases h
-      · cases he
-        rw [show (c.widening c.ann).ctx.prog.definitions[Φ.instance.definition]? = some D by
-          rw [hd]; exact hD] at hD'
-        cases hD'
-        rw [hmm] at hmm'
-        cases hmm'
-        rcases ht with ht | ht <;> rw [ht] at hdim <;> simp [amountDim, amountElemDim] at hdim
+    obtain ⟨hgate, hu, hcg⟩ := units_gate hr hne
+    have hnl := gate_no_leaf hgate hd (Φ := Φ) (fb := fb)
     obtain ⟨pi, hpiv, hpi⟩ := Lists.forall₂_getElem?_right hW.table.1 hπ
     have hil := (List.getElem?_eq_some_iff.mp hπ).1
     have hpr := hW.placesRoom

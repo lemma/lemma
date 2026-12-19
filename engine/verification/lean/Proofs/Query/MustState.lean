@@ -4,6 +4,7 @@ public import Proofs.Query.WorldRounds
 public import Proofs.Query.MustNeeds
 public import Proofs.Query.RustMustSet
 public import Proofs.Query.WorldSupplies
+public import Proofs.Query.SizeEnsure
 public import Proofs.QueryCutRounds
 
 /-! **The state of `must`** (`machine.rs`, `Musts`): the world of the requests that a plan may accept,
@@ -35,15 +36,178 @@ noncomputable abbrev base (c : Ctx) (dp : Nat) : Late.World :=
 /-- A good place of the rounds. -/
 abbrev Gd (c : Ctx) (dp : Nat) (π : Place) : Prop := Late.GoodP (base c dp) c.ann π
 
-variable {nodes : List ir.program.Node} {c : Ctx} {dp : Nat}
+/-! ## The sizes of the world -/
+
+/-- What the sizes of the world are counted with: the caps of the records, the context, the frames that
+the query starts with, the world that bounds the rounds, and places that are known to be made. -/
+structure Sizes where
+  C : Size.Caps
+  ctx : eval.context.Ctx
+  S : Start
+  w₀ : World
+  G : Place → Prop
+
+/-- What the sizes need of the world of the Rust, when they are counted: the world between two calls, in
+which the places of `G` are made. -/
+def Sz (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (w : Late.World)
+    (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place) : Prop :=
+  ∀ z, Z = some z → Size.Rested z.C z.ctx nodes (bare c) w z.w₀ z.S W heap ps ∧
+    ∀ σ, z.G σ → Late.MadeP w c.ann z.S σ
+
+/-- The place is known to be made, when the sizes are counted. -/
+def InG (Z : Option Sizes) (π : Place) : Prop := ∀ z, Z = some z → z.G π
+
+/-- What bounds the sizes: at most `P` places are made, and a call of `World::ensure` adds at most
+`b`. -/
+structure CutEnv (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (z : Sizes) (P b : Nat) : Prop where
+  places : ∀ {w : Late.World} {D : Place → Prop}, Stage (bare c) w → w.cut → Calm (bare c) dp w D →
+    Late.MadeTable w c.ann z.S → ∀ {gs : List Place}, gs.Nodup →
+    (∀ ρ ∈ gs, Late.MadeP w c.ann z.S ρ) → gs.length ≤ P
+  one : 1 ≤ b
+  ensure : ∀ {w : Late.World} {wd : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
+    {pi : eval.outcome.Place} {π : Place}, Stage (bare c) w → w.cut → Calm (bare c) dp w (Done wd ps) →
+    Size.Rested z.C z.ctx nodes (bare c) w z.w₀ z.S wd heap ps → PlaceRep nodes heap pi π →
+    Late.MadeP w c.ann z.S π →
+    Post (eval.query.world.World.ensure wd heap pi) fun r =>
+      (Size.OnErr r.1 (Size.Full (Size.held wd heap + b)) ∧ Size.Fit z.C z.ctx wd heap b r.2.1 r.2.2) ∧
+        ∀ id, r.1 = .Ok id → ∃ w' ps', Stage (bare c) w' ∧ Next w w' ∧
+          Size.Rested z.C z.ctx nodes (bare c) w' z.w₀ z.S r.2.1 r.2.2 ps' ∧
+          Calm (bare c) dp w' (Done r.2.1 ps') ∧ HStep nodes wd heap ps r.2.1 r.2.2 ps' ∧
+          ps'[id.val]? = some π ∧ r.2.1.finished.val[id.val]? = some true ∧
+          ∀ σ, Late.MadeP w c.ann z.S σ → Late.MadeP w' c.ann z.S σ
+
+/-- The bounds of the sizes, when they are counted. -/
+def SzEnv (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) : Prop :=
+  ∀ z, Z = some z → ∃ P b, CutEnv nodes c dp z P b
+
+/-- A total claim and a partial one. -/
+theorem spec_post {α : Type} {x : Result α} {P Q : α → Prop} (h : x ⦃ P ⦄) (h' : Post x Q) :
+    x ⦃ fun a => P a ∧ Q a ⦄ := by
+  obtain ⟨a, rfl, ha⟩ := spec_imp_exists h
+  exact (spec_ok _).mpr ⟨ha, post_ok.mp h'⟩
+
+variable {Z : Option Sizes} {nodes : List ir.program.Node} {c : Ctx} {dp : Nat}
+
+theorem Sz.none {w : Late.World} {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} :
+    Sz none nodes c w W heap ps := fun _ h => by cases h
+
+theorem SzEnv.none : SzEnv none nodes c dp := fun _ h => by cases h
+
+theorem InG.none {π : Place} : InG none π := fun _ h => by cases h
+
+/-- The sizes with more places that are known to be made. -/
+def Sizes.add (z : Sizes) (N : Place → Prop) : Sizes := { z with G := fun σ => z.G σ ∨ N σ }
+
+/-- More places are known to be made, when the sizes are counted. -/
+def more (Z : Option Sizes) (N : Place → Prop) : Option Sizes := Z.map (·.add N)
+
+theorem more_none (Z : Option Sizes) : more Z (fun _ => False) = Z := by
+  cases Z with
+  | none => rfl
+  | some z => simp [more, Sizes.add]
+
+theorem more_more (Z : Option Sizes) (N N' : Place → Prop) :
+    more (more Z N) N' = more Z fun σ => N σ ∨ N' σ := by
+  cases Z with
+  | none => rfl
+  | some z => simp [more, Sizes.add, or_assoc]
+
+theorem InG.more {π : Place} (h : InG Z π) (N : Place → Prop) : InG (more Z N) π := fun z hz => by
+  obtain ⟨z, rfl, rfl⟩ := Option.map_eq_some_iff.mp hz
+  exact Or.inl (h z rfl)
+
+theorem InG.new {π : Place} {N : Place → Prop} (h : N π) : InG (MustLoop.more Z N) π := fun z hz => by
+  obtain ⟨z, rfl, rfl⟩ := Option.map_eq_some_iff.mp hz
+  exact Or.inr h
+
+theorem SzEnv.more (h : SzEnv Z nodes c dp) (N : Place → Prop) : SzEnv (MustLoop.more Z N) nodes c dp :=
+  fun z hz => by
+    obtain ⟨z, rfl, rfl⟩ := Option.map_eq_some_iff.mp hz
+    obtain ⟨P, b, E⟩ := h z rfl
+    exact ⟨P, b, E.places, E.one, E.ensure⟩
+
+/-- The sizes of a world whose places `World::id` gives. -/
+theorem Sz.id {w : Late.World} {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
+    (h : Sz Z nodes c w W heap ps) (p : eval.outcome.Place) :
+    Post (eval.query.world.World.id W p) fun r => ∀ ps', WorldRep nodes (bare c) w r.2 heap ps' →
+      Done r.2 ps' = Done W ps → Sz Z nodes c w r.2 heap ps' := by
+  refine post_iff.mpr fun r e ps' hW hd z hz => ?_
+  obtain ⟨R, hG⟩ := h z hz
+  have h1 := ((Size.eval_query_world_World_id R.held p).out e).2
+  have h2 := (Size.id_recs Size.elemsOk_empty ⟨by rw [R.rep.table.2.2.1, R.rep.table.1.length_eq], R.elems⟩ p).out e
+  refine ⟨⟨hW, R.wf, fun i ρ hi hf => ?_, h2.2, h1.caps, R.outs, R.table⟩, hG⟩
+  have h : Done r.2 ps' ρ := ⟨i, hi, hf⟩
+  rw [hd] at h
+  obtain ⟨j, h1, h2⟩ := h
+  exact R.made j ρ h1 h2
+
+/-- The sizes of a world in a heap with more cells. -/
+theorem Sz.grow {w : Late.World} {W : eval.query.world.World} {heap heap' : eval.heap.Heap} {ps : List Place}
+    (h : Sz Z nodes c w W heap ps) (he : HeapExtends heap heap') (hwf : WfHeap nodes heap')
+    (hsm : CellsSmall heap') : Sz Z nodes c w W heap' ps := fun z hz => by
+  obtain ⟨R, hG⟩ := h z hz
+  exact ⟨⟨WorldMono.worldRep_mono R.rep he hwf hsm, hwf, R.made,
+    ⟨R.elems.1, fun i r h1 h2 => (R.elems.2.1 i r h1 h2).mono he, fun r hr => (R.elems.2.2 r hr).mono he⟩,
+    R.held.mono he.1, R.outs, R.table⟩, hG⟩
+
+/-- **`World::record`** of a good place, with the sizes when they are counted. -/
+theorem record_sz {w : Late.World} (hS : Stage (bare c) w) (hc : w.cut) (hrep : (bare c).Representable)
+    (hδ : (bare c).δ = δRust) (hZ : SzEnv Z nodes c dp)
+    {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
+    (hW : WorldRep nodes (bare c) w W heap ps) (hC : Calm (bare c) dp w (Done W ps)) (hwf : WfHeap nodes heap)
+    (hz : Sz Z nodes c w W heap ps) {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)
+    (hg : Late.GoodP w c.ann ρ) (hm : ∀ z, Z = some z → Late.MadeP w c.ann z.S ρ) :
+    eval.query.world.World.record W heap p ⦃ r => match r.1 with
+      | .Ok rc => ∃ w' ps' a, Stage (bare c) w' ∧ Next w w' ∧ WorldRep nodes (bare c) w' r.2.1 r.2.2 ps' ∧
+          Calm (bare c) dp w' (Done r.2.1 ps') ∧ HStep nodes W heap ps r.2.1 r.2.2 ps' ∧
+          Done r.2.1 ps' ρ ∧
+          RecordRep nodes r.2.2 ps' r.2.1.ways rc a ∧ Late.ARec.Rep w' ρ a ∧
+          (∀ j ∈ rc.ways.items.val.map (·.val), j < r.2.1.ways.ways.val.length) ∧
+          Sz Z nodes c w' r.2.1 r.2.2 ps'
+      | .Err s => s = .Index ⦄ := by
+  cases Z with
+  | none =>
+    refine spec_mono (record_spec hS hrep hδ hW hC hwf hp hg) ?_
+    rintro ⟨r, W1, heap1⟩ hr
+    cases r with
+    | Err s => exact hr
+    | Ok rc =>
+      obtain ⟨w', ps', a, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := hr
+      exact ⟨w', ps', a, h1, h2, h3, h4, h5, h6, h7, h8, h9, .none⟩
+  | some z =>
+  obtain ⟨P, b, E⟩ := hZ z rfl
+  obtain ⟨R, hG⟩ := hz z rfl
+  unfold eval.query.world.World.record
+  refine spec_bind (spec_post (ensure_spec hS hrep hδ hW hC hwf hp hg) (E.ensure hS hc hC R hp (hm z rfl))) ?_
+  rintro ⟨r, W1, heap1⟩ ⟨hr, -, hr'⟩
+  simp only [uncurry]
+  cases r with
+  | Err s =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, WorldId.from_err, spec_ok]
+    exact hr
+  | Ok id =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    obtain ⟨w1, ps1, hS1, hN, R1, hC1, hst, hi, hf, hmono⟩ := hr' id rfl
+    dsimp only at R1 hC1 hst hi hf
+    have hW1 := R1.rep
+    refine spec_bind (placeTable_record_spec hW1.table (List.getElem?_eq_some_iff.mp hi).1) ?_
+    intro r1 hr1
+    obtain ⟨a, ha, hex, hwl, hsz⟩ := hW1.records id.val ρ r1 hi hf hr1
+    refine spec_bind (record_copy_spec ha hsz) ?_
+    rintro r2 ⟨h2, -, hwe⟩
+    simp only [spec_ok]
+    refine ⟨w1, ps1, a, hS1, hN, hW1, hC1, hst, ⟨id.val, hi, hf⟩, h2, hex, by rw [hwe]; exact hwl, ?_⟩
+    intro z' hz'
+    cases hz'
+    exact ⟨R1, fun σ h => hmono σ (hG σ h)⟩
 
 /-! ## The world -/
 
 /-- **The world of the Rust in `must`**: it stands for the world of a round whose table is settled. -/
-structure WState (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (W : eval.query.world.World)
+structure WState (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (W : eval.query.world.World)
     (heap : eval.heap.Heap) (ps : List Place) : Prop where
   ex : ∃ w, Stage (bare c) w ∧ w.cut ∧ WorldRep nodes (bare c) w W heap ps ∧
-    Calm (bare c) dp w (Done W ps)
+    Calm (bare c) dp w (Done W ps) ∧ Sz Z nodes c w W heap ps
   wf : WfHeap nodes heap
 
 theorem WState.good {w : Late.World} {C : Place → Prop} (hC : Calm (bare c) dp w C) (hc : w.cut)
@@ -62,41 +226,21 @@ theorem hstep_refl (hwf : WfHeap nodes heap) : HStep nodes W heap ps W heap ps :
   ⟨heapExtends_refl _, hwf, rfl, rfl, List.prefix_refl _, List.prefix_refl _, fun _ h => h⟩
 
 /-- **`World::id`**, also for a place that is not good. -/
-theorem id_spec (hW : WState nodes c dp W heap ps) {p : eval.outcome.Place} {ρ : Place}
+theorem id_spec (hW : WState Z nodes c dp W heap ps) {p : eval.outcome.Place} {ρ : Place}
     (hp : PlaceRep nodes heap p ρ) :
-    eval.query.world.World.id W p ⦃ r => ∃ ps', WState nodes c dp r.2 heap ps' ∧
+    eval.query.world.World.id W p ⦃ r => ∃ ps', WState Z nodes c dp r.2 heap ps' ∧
       HStep nodes W heap ps r.2 heap ps' ∧ match r.1 with
       | .Ok id => ps'[id.val]? = some ρ
       | .Err s => s = .Index ⦄ := by
-  obtain ⟨⟨w, hS, hc, hW, hC⟩, hwf⟩ := hW
-  refine spec_mono (world_id_core hW.toWorldCore hp) ?_
-  rintro ⟨r, W1⟩ ⟨ps1, n, hpre, hlen, hW1, he, hf, hwt, -, hask, -, hr⟩
-  dsimp only at hW1 he hf hwt hask hr ⊢
-  have hst1 : HStep nodes W heap ps W1 heap ps1 :=
-    ⟨heapExtends_refl _, hwf, by rw [he], by rw [he], hpre, by rw [he],
-      fun i hi => by rw [hf]; exact getElem?_app_false hi⟩
-  have hdone : Done W1 ps1 = Done W ps := by
-    funext σ
-    refine propext ⟨fun ⟨i, h1, h2⟩ => ?_, fun ⟨i, h1, h2⟩ => ⟨i, QueryWays.pre_get hpre h1,
-      hst1.finished i h2⟩⟩
-    rw [hf] at h2
-    obtain ⟨hl, h2⟩ := getElem?_rep_false h2
-    exact ⟨i, QueryWays.pre_get_lt hpre (by rw [← hW.finishedLen]; exact hl) h1, h2⟩
-  refine ⟨ps1, ⟨⟨w, hS, hc, { hW1 with idle := ⟨fun b hb => ?_, by rw [he]; exact hW.idle.2.1,
-    by rw [he]; exact hW.idle.2.2.1, fun v hv => ?_⟩ }, by rw [hdone]; exact hC⟩, hwf⟩, hst1, hr⟩
-  · rw [hwt] at hb
-    rcases List.mem_append.mp hb with hb | hb
-    · exact hW.idle.1 b hb
-    · exact (List.mem_replicate.mp hb).2
-  · rw [hask] at hv
-    rcases List.mem_append.mp hv with hv | hv
-    · exact hW.idle.2.2.2 v hv
-    · rw [(List.mem_replicate.mp hv).2]; simp [alloc.vec.Vec.new]
+  obtain ⟨⟨w, hS, hc, hW, hC, hz⟩, hwf⟩ := hW
+  refine spec_mono (spec_post (world_id_rep hW hwf hp) (hz.id p)) ?_
+  rintro ⟨r, W1⟩ ⟨⟨ps1, hW1, hst1, hdone, hr⟩, hz1⟩
+  exact ⟨ps1, ⟨⟨w, hS, hc, hW1, by rw [hdone]; exact hC, hz1 ps1 hW1 hdone⟩, hwf⟩, hst1, hr⟩
 
 /-- `World::rule_id`. -/
-theorem rule_id_spec (hW : WState nodes c dp W heap ps) {p : eval.outcome.Place} {ρ : Place}
+theorem rule_id_spec (hW : WState Z nodes c dp W heap ps) {p : eval.outcome.Place} {ρ : Place}
     (hp : PlaceRep nodes heap p ρ) :
-    eval.query.world.World.rule_id W p ⦃ r => ∃ ps', WState nodes c dp r.2 heap ps' ∧
+    eval.query.world.World.rule_id W p ⦃ r => ∃ ps', WState Z nodes c dp r.2 heap ps' ∧
       HStep nodes W heap ps r.2 heap ps' ∧ match r.1 with
       | .Ok id => ps'[id.val]? = some ρ
       | .Err h => h = .Stop .Index ⦄ := by
@@ -112,35 +256,35 @@ theorem rule_id_spec (hW : WState nodes c dp W heap ps) {p : eval.outcome.Place}
     exact (spec_ok _).mpr ⟨ps1, h1, h2, rfl⟩
 
 /-- The world in a heap that extends the heap. -/
-theorem WState.grow (hW : WState nodes c dp W heap ps) {heap' : eval.heap.Heap}
+theorem WState.grow (hW : WState Z nodes c dp W heap ps) {heap' : eval.heap.Heap}
     (hext : HeapExtends heap heap') (hwf : WfHeap nodes heap') (hsm : CellsSmall heap') :
-    WState nodes c dp W heap' ps ∧ HStep nodes W heap ps W heap' ps := by
-  obtain ⟨⟨w, hS, hc, hW, hC⟩, -⟩ := hW
-  exact ⟨⟨⟨w, hS, hc, WorldMono.worldRep_mono hW hext hwf hsm, hC⟩, hwf⟩,
+    WState Z nodes c dp W heap' ps ∧ HStep nodes W heap ps W heap' ps := by
+  obtain ⟨⟨w, hS, hc, hW, hC, hz⟩, -⟩ := hW
+  exact ⟨⟨⟨w, hS, hc, WorldMono.worldRep_mono hW hext hwf hsm, hC, hz.grow hext hwf hsm⟩, hwf⟩,
     hext, hwf, rfl, rfl, List.prefix_refl _, List.prefix_refl _, fun _ h => h⟩
 
-theorem WState.small (hW : WState nodes c dp W heap ps) : CellsSmall heap := by
+theorem WState.small (hW : WState Z nodes c dp W heap ps) : CellsSmall heap := by
   obtain ⟨⟨w, -, -, hW, -⟩, -⟩ := hW
   exact hW.small
 
-theorem WState.nodesEq (hW : WState nodes c dp W heap ps) : W.ctx.program.exprs.nodes.val = nodes := by
+theorem WState.nodesEq (hW : WState Z nodes c dp W heap ps) : W.ctx.program.exprs.nodes.val = nodes := by
   obtain ⟨⟨w, -, -, hW, -⟩, -⟩ := hW
   exact hW.nodesEq
 
-theorem WState.exprs (hW : WState nodes c dp W heap ps) : WfExprs nodes := by
+theorem WState.exprs (hW : WState Z nodes c dp W heap ps) : WfExprs nodes := by
   obtain ⟨⟨w, -, -, hW, -⟩, -⟩ := hW
   rw [← hW.nodesEq]
   exact hW.wfCtx.1.1
 
-theorem WState.table (hW : WState nodes c dp W heap ps) : PlaceTableRep nodes heap W.table ps := by
+theorem WState.table (hW : WState Z nodes c dp W heap ps) : PlaceTableRep nodes heap W.table ps := by
   obtain ⟨⟨w, -, -, hW, -⟩, -⟩ := hW
   exact hW.table
 
-theorem WState.room (hW : WState nodes c dp W heap ps) : ps.length ≤ Usize.max / 8 + 1 := by
+theorem WState.room (hW : WState Z nodes c dp W heap ps) : ps.length ≤ Usize.max / 8 + 1 := by
   obtain ⟨⟨w, -, -, hW, -⟩, -⟩ := hW
   exact hW.placesRoom
 
-theorem WState.env (hW : WState nodes c dp W heap ps) : PathsSpec.PEnv nodes W.ctx heap (bare c) := by
+theorem WState.env (hW : WState Z nodes c dp W heap ps) : PathsSpec.PEnv nodes W.ctx heap (bare c) := by
   obtain ⟨⟨w, hS, -, hW, -⟩, hwf⟩ := hW
   have hctx : CtxRep W.ctx heap (bare c) := by
     have := hW.ctx
@@ -149,22 +293,25 @@ theorem WState.env (hW : WState nodes c dp W heap ps) : PathsSpec.PEnv nodes W.c
     Encode.partsBelow_of_wf hW.wfCtx.1.1⟩, hctx.2.2⟩
 
 /-- `World::facts`: the facts of a path. -/
-theorem facts_spec (hW : WState nodes c dp W heap ps) (path : Usize) {k : Key}
+theorem facts_spec (hW : WState Z nodes c dp W heap ps) (path : Usize) {k : Key}
     (hk : PathRep heap path.val k) :
     eval.query.world.World.facts W heap path ⦃ r => PathsSpec.FactsRep (bare c) heap r.1 k ∧
-      WState nodes c dp r.2 heap ps ∧ HStep nodes W heap ps r.2 heap ps ⦄ := by
+      WState Z nodes c dp r.2 heap ps ∧ HStep nodes W heap ps r.2 heap ps ⦄ := by
   have E := hW.env
-  obtain ⟨⟨w, hS, hc, hW, hC⟩, hwf⟩ := hW
+  obtain ⟨⟨w, hS, hc, hW, hC, hz⟩, hwf⟩ := hW
   obtain ⟨pps, I⟩ := hW.paths
   rw [hS.ctx] at I
-  refine spec_mono (WorldSupplies.facts_spec E I path k hk) ?_
-  rintro ⟨pf, W1⟩ ⟨hf, p1, pps', he, hI', -⟩
+  refine spec_mono (spec_post (WorldSupplies.facts_spec E I path k hk) (post_iff.mpr fun _ e => e)) ?_
+  rintro ⟨pf, W1⟩ ⟨⟨hf, p1, pps', he, hI', -⟩, e⟩
   dsimp only at he hf ⊢
   subst he
-  refine ⟨hf, ⟨⟨w, hS, hc, { hW with paths := ⟨pps', ?_⟩ }, hC⟩, hwf⟩, heapExtends_refl _, hwf, rfl,
+  have hW1 : WorldRep nodes (bare c) w { W with paths := p1 } heap ps :=
+    { hW with paths := ⟨pps', by rw [hS.ctx]; exact hI'⟩ }
+  refine ⟨hf, ⟨⟨w, hS, hc, hW1, hC, fun z h => ?_⟩, hwf⟩, heapExtends_refl _, hwf, rfl,
     rfl, List.prefix_refl _, List.prefix_refl _, fun _ h => h⟩
-  rw [hS.ctx]
-  exact hI'
+  obtain ⟨R, hG⟩ := hz z h
+  exact ⟨⟨hW1, hwf, R.made, R.elems, ((Size.eval_query_world_World_facts R.held path).out e).caps, R.outs,
+    R.table⟩, hG⟩
 
 /-! ## The sets and flags -/
 
@@ -228,10 +375,10 @@ theorem flag_pad {v v' : alloc.vec.Vec Bool} {ps ps' : List Place} {n : Nat}
 /-! ## The state -/
 
 /-- **The state of `must`**: the world, and the sets and flags over its places. -/
-structure St (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S : Place → Set Key)
+structure St (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S : Place → Set Key)
     (ms : eval.query.machine.Musts) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (ps : List Place) : Prop where
-  world : WState nodes c dp W heap ps
+  world : WState Z nodes c dp W heap ps
   musts : MState ms heap ps S
 
 /-- A step of `must` that computes no set. -/
@@ -244,7 +391,7 @@ structure Stp (nodes : List ir.program.Node) (ms : eval.query.machine.Musts)
 
 variable {W' W'' : eval.query.world.World} {heap' heap'' : eval.heap.Heap} {ps' ps'' : List Place}
 
-theorem St.refl (T : St nodes c dp S ms W heap ps) : Stp nodes ms W heap ps ms W heap ps :=
+theorem St.refl (T : St Z nodes c dp S ms W heap ps) : Stp nodes ms W heap ps ms W heap ps :=
   ⟨hstep_refl T.world.wf, .refl ms⟩
 
 theorem Stp.trans (a : Stp nodes ms W heap ps ms' W' heap' ps')
@@ -258,12 +405,12 @@ abbrev Wait (ms : eval.query.machine.Musts) (ps : List Place) : Place → Prop :
 /-- The set of the place was read while it was under way. -/
 abbrev Rel (ms : eval.query.machine.Musts) (ps : List Place) : Place → Prop := Flag ms.relied ps
 
-theorem Stp.fin (T : St nodes c dp S ms W heap ps) (h : Stp nodes ms W heap ps ms' W' heap' ps')
+theorem Stp.fin (T : St Z nodes c dp S ms W heap ps) (h : Stp nodes ms W heap ps ms' W' heap' ps')
     (π : Place) : Fin ms' ps' π ↔ Fin ms ps π := by
   obtain ⟨n, -, h2, -⟩ := h.musts.pad
   exact flag_pad h2 (by rw [T.musts.finishedLen]; exact T.musts.le) h.world.places π
 
-theorem Stp.wait (T : St nodes c dp S ms W heap ps) (h : Stp nodes ms W heap ps ms' W' heap' ps')
+theorem Stp.wait (T : St Z nodes c dp S ms W heap ps) (h : Stp nodes ms W heap ps ms' W' heap' ps')
     (π : Place) : Wait ms' ps' π ↔ Wait ms ps π := by
   obtain ⟨n, -, -, h2⟩ := h.musts.pad
   exact flag_pad h2 (by rw [T.musts.waitingLen]; exact T.musts.le) h.world.places π
@@ -277,7 +424,7 @@ yet give, and marked as read. -/
 def Avail (ms : eval.query.machine.Musts) (ps : List Place) (π : Place) : Prop :=
   Fin ms ps π ∨ (Wait ms ps π ∧ AtRow π ∧ Rel ms ps π)
 
-theorem Avail.step (T : St nodes c dp S ms W heap ps) (h : Stp nodes ms W heap ps ms' W' heap' ps')
+theorem Avail.step (T : St Z nodes c dp S ms W heap ps) (h : Stp nodes ms W heap ps ms' W' heap' ps')
     {π : Place} (ha : Avail ms ps π) : Avail ms' ps' π :=
   ha.imp (h.fin T π).mpr fun ⟨h1, h2, h3⟩ => ⟨(h.wait T π).mpr h1, h2, h.rel h3⟩
 
@@ -384,10 +531,10 @@ theorem hold_spec (M : MState ms heap ps S) (hps : ps.length ≤ Usize.max / 8 +
 
 /-- **`Musts::get`**: the set of a place, or the place itself when it has none and none is under way.
 A place whose set is under way is below a row that a request may yet give (`hw`). -/
-theorem get_spec (T : St nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max)
+theorem get_spec (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max)
     {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)
     (hw : Wait ms ps ρ → AtRow ρ) :
-    eval.query.machine.Musts.get ms W p ⦃ r => ∃ ps', St nodes c dp S r.2.1 r.2.2 heap ps' ∧
+    eval.query.machine.Musts.get ms W p ⦃ r => ∃ ps', St Z nodes c dp S r.2.1 r.2.2 heap ps' ∧
       Stp nodes ms W heap ps r.2.1 r.2.2 heap ps' ∧ match r.1 with
       | .Ok ks => KSet heap ks (S ρ) ∧ Avail r.2.1 ps' ρ
       | .Err (.Need q) => q = p ∧ Fresh ms ps ρ
@@ -410,7 +557,7 @@ theorem get_spec (T : St nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.
   dsimp only at hr
   refine spec_bind (hold_spec M1 hW1.room id (List.getElem?_eq_some_iff.mp hr).1) ?_
   intro ms1 ⟨M2, hpad, hlt⟩
-  have T2 : St nodes c dp S ms1 W1 heap ps1 := ⟨hW1, M2⟩
+  have T2 : St Z nodes c dp S ms1 W1 heap ps1 := ⟨hW1, M2⟩
   have hs2 : Stp nodes ms W heap ps ms1 W1 heap ps1 := ⟨hst1, hpad⟩
   have uniq : ∀ {v : alloc.vec.Vec Bool} {b : Bool}, v.val[id.val]? = some b →
       (Flag v ps1 ρ ↔ b = true) := fun {v b} hb => by

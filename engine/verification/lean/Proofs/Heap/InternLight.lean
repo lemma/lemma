@@ -74,10 +74,8 @@ def reqDraftIdLens : eval.heap.ReqDraft → List Nat
 def DraftSmall (n : Nat) : eval.heap.Draft → Prop
   | .List l => l.val.length ≤ Usize.max / 64
   | .Keyed rs vs => rs.val.length ≤ Usize.max / 64 ∧ vs.val.length ≤ Usize.max / 8
-  | .Text w => w.val.length < nameLimit
   | .Amount _ (.Dimension d) => d.val.length ≤ nameLimit
-  | .Radical _ d | .Pair _ d => d.val.length ≤ nameLimit
-  | .Instance _ _ a => a.val.length ≤ 2 ^ 28
+  | .Instance _ _ a => a.val.length ≤ partRoom
   | .Subject _ _ e => e.val.length ≤ n
   | .Source _ r => ∀ k ∈ reqDraftIdLens r, k ≤ Usize.max / 8
   | .Violation l => l.val.length ≤ n
@@ -111,18 +109,7 @@ theorem cellsSmall_push {h h' : eval.heap.Heap} {c : eval.heap.Cell} {d : eval.h
       show r.len.val ≤ Usize.max / 64 ∧ v.len.val ≤ Usize.max / 8
       rw [← spanOf_length hc.1, ← hc.2.1, ← spanOf_length hc.2.2.1, ← hc.2.2.2]
       exact hd
-    case Text.Text s w =>
-      show s.len.val < nameLimit
-      rw [← spanOf_length hc.1, ← hc.2]
-      exact hd
-    case Radical.Radical x s y d =>
-      show s.len.val ≤ nameLimit
-      rw [← spanOf_length hc.2.1, ← hc.2.2]
-      exact hd
-    case Pair.Pair x s y d =>
-      show s.len.val ≤ nameLimit
-      rw [← spanOf_length hc.2.1, ← hc.2.2]
-      exact hd
+    case Text.Text s w => trivial
     case Amount.Amount x m y md =>
       obtain ⟨-, hm⟩ := hc
       cases m <;> cases md <;> simp only [MeasDraftOf] at hm
@@ -132,7 +119,7 @@ theorem cellsSmall_push {h h' : eval.heap.Heap} {c : eval.heap.Cell} {d : eval.h
         rw [← spanOf_length hm.1, ← hm.2]
         exact hd
     case Instance.Instance dl p s dl' p' a =>
-      show s.len.val ≤ 2 ^ 28
+      show s.len.val ≤ partRoom
       rw [← spanOf_length hc.2.2.1, ← hc.2.2.2]
       exact hd
     case Subject.Subject p o s p' o' e =>

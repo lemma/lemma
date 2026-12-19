@@ -1,6 +1,5 @@
 module
 public import Proofs.Primitives.ApplyNumbers
-public import Proofs.Primitives.SquareRoot
 
 /-! The primitives of one operand (`primitives::function`, `number`, `ratio`, `unary`). -/
 
@@ -13,7 +12,7 @@ namespace Lemma.Proofs
 theorem function_prim_spec (op : ir.syntax.Op) {a : math.rationals.Rational} (ha : Rational.Valid a) :
     primitives.function op a ⦃ r => r.Rep
       (match op with
-        | .Sqrt => some (Ir.squareRoot (Rational.toQ a))
+        | .Sqrt => some (Ir.approximate δRust .num .sqrt (Rational.toQ a) 0)
         | .Sin => some (Ir.approximate δRust .num .sin (Rational.toQ a) 0)
         | .Cos => some (Ir.approximate δRust .num .cos (Rational.toQ a) 0)
         | .Tan => some (Ir.approximate δRust .num .tan (Rational.toQ a) 0)
@@ -25,7 +24,12 @@ theorem function_prim_spec (op : ir.syntax.Op) {a : math.rationals.Rational} (ha
         | _ => none) ⦄ := by
   unfold primitives.function
   cases op
-  case Sqrt => exact square_root_spec ha
+  case Sqrt =>
+    obtain ⟨r, hr, hv, hres⟩ := approximate_sqrt_ok ha
+    rw [hr]
+    simp only [bind_ok]
+    rw [hres]
+    exact approximated_spec .Num r hv
   case Sin =>
     obtain ⟨r, hr, hv, hres⟩ := approximate_sin_ok ha
     rw [hr]

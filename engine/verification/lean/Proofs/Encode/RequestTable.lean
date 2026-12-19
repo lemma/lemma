@@ -35,7 +35,7 @@ theorem named_part {x y : ReqVal} (hx : x.Named) (h : y ∈ rparts x) : y.Named 
   | range ha hb =>
     simp only [ReqVal.parts, List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl <;> assumption
-  | list hi _ => exact hi y h
+  | list hi => exact hi y h
   | _ => simp [ReqVal.parts] at h
 
 theorem named_sub {x y : ReqVal} (hx : x.Named) (h : RSub y x) : y.Named := by
@@ -55,11 +55,14 @@ abbrev reqVals (c : Ctx) : Set ReqVal := c.reqVals
 
 abbrev reqPaths (c : Ctx) : Set Key := c.reqPaths
 
-/-- The table of values and the keys of the heap of a request are short enough to be the ids of a
-`Vec` of the Rust (on a platform of 64 bits, with `Ctx.RequestRepresentable`). -/
-def RequestSized (c : Ctx) : Prop :=
-  (∃ ps : List Key, (∀ k ∈ reqPaths c, k ∈ ps) ∧ ps.length ≤ Usize.max) ∧
-    ∃ vs : List ReqVal, (∀ y ∈ reqVals c, y ∈ vs) ∧ vs.length ≤ Usize.max
+/-- The keys and the values that a request names are fewer than a 64th of the indices, and its
+numbers that the Rust holds in an index are indices (from the work of the request,
+`requestSized_of`). -/
+structure RequestSized (c : Ctx) : Prop where
+  paths : ∃ ps : List Key, (∀ k ∈ reqPaths c, k ∈ ps) ∧ ps.length < Usize.max
+  vals : ∃ vs : List ReqVal, (∀ y ∈ reqVals c, y ∈ vs) ∧ vs.length ≤ Usize.max
+  positions : ∀ k ∈ reqPaths c, ∀ j, Segment.position j ∈ k → j ≤ Usize.max
+  index : ∀ y ∈ reqVals c, y.index ≤ Usize.max
 
 /-! ## The Rust values -/
 
@@ -116,11 +119,12 @@ noncomputable def valOf (T : List Key) (V : List ReqVal) : ReqVal → eval.reque
   | .list items => .List (reqVecOf (items.map fun y => usz (posOf V y)))
   | .rows n => .Rows (usz n)
 
-/-- The table of values is good: the values once each, named, after their parts, with the keys of
-their amounts in the heap, and few enough. -/
+/-- The table of values is good: the values once each, named, of numbers that a `usize` holds, after
+their parts, with the keys of their amounts in the heap, and few enough. -/
 structure GoodVals (T : List Key) (V : List ReqVal) : Prop where
   nodup : V.Nodup
   named : ∀ x ∈ V, x.Named
+  index : ∀ x ∈ V, x.index ≤ Usize.max
   parts : ∀ x ∈ V, ∀ y ∈ rparts x, y ∈ V ∧ posOf V y < posOf V x
   paths : ∀ x ∈ V, ∀ n fs, x = .amount n fs → ∀ f ∈ fs, f.1 ∈ T
   small : V.length ≤ Usize.max
@@ -144,10 +148,10 @@ theorem GoodVals.usz_pos {T : List Key} {V : List ReqVal} (hg : GoodVals T V) {y
 
 /-- The ids of a list of positions. -/
 theorem ids_vecOf_pos {T : List Key} {V : List ReqVal} (hg : GoodVals T V) {items : List ReqVal}
-    (hm : ∀ y ∈ items, y ∈ V) (hc : items.length < nameLimit) :
+    (hm : ∀ y ∈ items, y ∈ V) (hc : items.length ≤ Usize.max) :
     ids (reqVecOf (items.map fun y => usz (posOf V y))) = items.map (posOf V) := by
   unfold ids
-  rw [reqVecOf_val (by simpa using length_le_max hc), List.map_map]
+  rw [reqVecOf_val (by simpa using hc), List.map_map]
   exact List.map_congr_left fun y hy => hg.usz_pos (hm y hy)
 
 theorem forall₂_eq {α : Type} {R : α → α → Prop} {a b : List α} (h : List.Forall₂ R a b)
@@ -229,6 +233,7 @@ theorem reqValRep_of_mem {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV
   | _ m ih =>
   intro x hn hx
   have hnamed := hV.named x hx
+  have hindex := hV.index x hx
   have hget : (valTable T V)[posOf V x]? = some (valOf T V x) := by
     rw [valTable_getElem?, posOf_spec hx]; rfl
   have hih : ∀ y ∈ rparts x, ReqValRep (valTable T V) heap (posOf V y) y := by
@@ -241,15 +246,15 @@ theorem reqValRep_of_mem {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV
     | num hf => exact .num (by simpa [valOf] using hget) (ratOf_spec hf).1 (ratOf_spec hf).2
   | text ps =>
     cases hnamed with
-    | text h hc =>
-      have hl : (ps.map u32of).length ≤ Usize.max := by simpa using length_le_max hc
+    | text h =>
+      have hl : (ps.map u32of).length ≤ Usize.max := by simpa [ReqVal.index] using hindex
       refine .text (v := reqVecOf (ps.map u32of)) (by simpa [valOf] using hget) ?_
       rw [reqVecOf_val hl]
       exact map_u32of_val h
   | amount q fs =>
     cases hnamed with
-    | amount hn hfs hc hk =>
-      have hl : (fs.map (factorOf T)).length ≤ Usize.max := by simpa using length_le_max hc
+    | amount hn hfs =>
+      have hl : (fs.map (factorOf T)).length ≤ Usize.max := by simpa [ReqVal.index] using hindex
       refine .amount (v := reqVecOf (fs.map (factorOf T))) (by simpa [valOf] using hget)
         (ratOf_spec hn).1 (ratOf_spec hn).2 ?_
       rw [reqVecOf_val hl, List.forall₂_map_left_iff]
@@ -272,15 +277,16 @@ theorem reqValRep_of_mem {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV
       exact hih b hb'
   | list items =>
     cases hnamed with
-    | list hi hc =>
+    | list hi =>
       have hm : ∀ y ∈ items, y ∈ V := fun y hy => (hV.parts _ hx y (by simpa [ReqVal.parts] using hy)).1
       refine .list (v := reqVecOf (items.map fun y => usz (posOf V y)))
         (by simpa [valOf] using hget) ?_
-      rw [ids_vecOf_pos hV hm hc, List.forall₂_map_left_iff]
+      rw [ids_vecOf_pos hV hm hindex, List.forall₂_map_left_iff]
       exact List.forall₂_same.mpr fun y hy => hih y (by simpa [ReqVal.parts] using hy)
   | rows k =>
-    cases hnamed with
-    | rows h => exact .rows (by simpa [valOf] using hget) (natRep_usz h)
+    exact .rows (by simpa [valOf] using hget) (by
+      have h := WordRep.of_val (usz k)
+      rwa [usz_val (n := k) hindex] at h)
 
 /-- A position that represents a value is the position of the value. -/
 theorem reqVal_of_rep {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV : GoodVals T V)
@@ -320,10 +326,11 @@ theorem reqVal_of_rep {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV : 
     cases y <;> simp [valOf] at hc
     rename_i ps'
     have hnm := hV.named _ (List.mem_iff_getElem?.mpr ⟨i, hy⟩)
+    have hc' := hV.index _ (List.mem_iff_getElem?.mpr ⟨i, hy⟩)
     cases hnm with
-    | text hp' hc' =>
+    | text hp' =>
       subst hc
-      rw [reqVecOf_val (by simpa using length_le_max hc'), map_u32of_val hp'] at hp
+      rw [reqVecOf_val (by simpa [ReqVal.index] using hc'), map_u32of_val hp'] at hp
       rw [← hp]
       exact hy
   | amount h0 hv hq hf =>
@@ -332,11 +339,12 @@ theorem reqVal_of_rep {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV : 
     rename_i n' fs'
     have hmem : ReqVal.amount n' fs' ∈ V := List.mem_iff_getElem?.mpr ⟨i, hy⟩
     have hnm := hV.named _ hmem
+    have hc' := hV.index _ hmem
     cases hnm with
-    | amount hf' hfs hc' hk =>
+    | amount hf' hfs =>
       obtain ⟨hr, hvv⟩ := hc
       subst hvv
-      rw [reqVecOf_val (by simpa using length_le_max hc')] at hf
+      rw [reqVecOf_val (by simpa [ReqVal.index] using hc')] at hf
       have hfe := factors_unique hT hcells
         (fun f hf'' => ⟨hV.paths _ hmem n' fs' rfl f hf'', (hfs f hf'').2⟩) hf
       have h1 := (ratOf_spec hf').2
@@ -382,8 +390,9 @@ theorem reqVal_of_rep {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV : 
     rename_i items'
     have hmem : ReqVal.list items' ∈ V := List.mem_iff_getElem?.mpr ⟨i, hy⟩
     have hnm := hV.named _ hmem
+    have hc' := hV.index _ hmem
     cases hnm with
-    | list hn' hc' =>
+    | list hn' =>
       subst hc
       have hm : ∀ z ∈ items', z ∈ V := fun z hz => (hV.parts _ hmem z (by simpa [ReqVal.parts] using hz)).1
       rw [ids_vecOf_pos hV hm hc', List.forall₂_map_left_iff] at hi
@@ -401,14 +410,10 @@ theorem reqVal_of_rep {T : List Key} {V : List ReqVal} (hT : GoodPaths T) (hV : 
     cases y <;> simp [valOf] at hc
     rename_i k
     have hmem : ReqVal.rows k ∈ V := List.mem_iff_getElem?.mpr ⟨i, hy⟩
-    have hnm := hV.named _ hmem
-    cases hnm with
-    | rows hk =>
-      rename_i n nl
-      have h1 := hn'.1
-      rw [← hc, usz_val (name_le_max hk)] at h1
-      rw [← h1]
-      exact hy
+    have h1 := hn'.1
+    rw [← hc, usz_val (n := k) (hV.index _ hmem)] at h1
+    rw [← show k = _ from h1]
+    exact hy
 
 /-- The values of the Rust hold ids of earlier values. -/
 theorem valTable_wf {T : List Key} {V : List ReqVal} (hV : GoodVals T V) :
@@ -427,14 +432,12 @@ theorem valTable_wf {T : List Key} {V : List ReqVal} (hV : GoodVals T V) :
     · rw [hV.usz_pos ha.1]; omega
     · rw [hV.usz_pos hb.1]; omega
   | list items =>
-    cases hV.named _ hmem with
-    | list _ hc =>
-      have hm : ∀ z ∈ items, z ∈ V := fun z hz => (hV.parts _ hmem z (by simpa [ReqVal.parts] using hz)).1
-      simp only [valOf, reqValParts] at hj
-      rw [ids_vecOf_pos hV hm hc] at hj
-      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hj
-      have := (hV.parts _ hmem z (by simpa [ReqVal.parts] using hz)).2
-      omega
+    have hm : ∀ z ∈ items, z ∈ V := fun z hz => (hV.parts _ hmem z (by simpa [ReqVal.parts] using hz)).1
+    simp only [valOf, reqValParts] at hj
+    rw [ids_vecOf_pos hV hm (hV.index _ hmem)] at hj
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hj
+    have := (hV.parts _ hmem z (by simpa [ReqVal.parts] using hz)).2
+    omega
   | _ => simp [valOf, reqValParts] at hj
 
 end Lemma.Link.Encode

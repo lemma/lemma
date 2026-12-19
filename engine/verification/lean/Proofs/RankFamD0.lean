@@ -28,7 +28,6 @@ theorem valRk_mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀
   | .bool => .bool
   | .num => .num
   | .amt => .amt
-  | .radical => .radical
   | .text => .text
   | .range h1 h2 => .range (valRk_mono hS hκ h1) (valRk_mono hS hκ h2)
   | .list h => .list fun t ht => thunkRk_mono hS hκ (h t ht)
@@ -81,7 +80,7 @@ theorem valRk_asList {c : Ctx} {A : Annotations} {S : Frame → Prop} {κ : Plac
     exact .ready (.inst (h1 r hr) (h2 r hr))
   | bool => simp [Value.asList?] at hv
   | num => simp [Value.asList?] at hv
-  | amt | radical => simp [Value.asList?] at hv
+  | amt => simp [Value.asList?] at hv
   | text => simp [Value.asList?] at hv
   | range => simp [Value.asList?] at hv
   | inst => simp [Value.asList?] at hv

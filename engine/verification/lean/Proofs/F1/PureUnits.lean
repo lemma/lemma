@@ -13,11 +13,11 @@ namespace Lemma.Link
 open Lemma.Ir Lemma.Link.F1
 
 theorem Pure.unitOut_proof : Pure.unitOut := by
-  intro ctx heap c frame Φ exps dim vs xs es d henv hfr hexps hdim hvs names hnames inputs
+  intro ctx heap c frame Φ exps dim vs xs es d henv hfr hexps hdim hvs names hnames
   obtain ⟨hp, hW, hwf, hδ, hroom, hsm, hT⟩ := henv
   have := hroom.slack
   obtain ⟨⟨r, heap'⟩, hr, hg, hrep⟩ := s1_spec_exists
-    (unit_out_spec hp hT hW hwf hsm (by omega) hfr hexps hdim hvs hnames inputs)
+    (unit_out_spec hp hT hW hwf hsm (by omega) hfr hexps hdim hvs hnames)
   exact ⟨r, heap', hr, hg.1, hg.2.1, hrep⟩
 
 theorem Pure.sizeOut_proof : Pure.sizeOut := by

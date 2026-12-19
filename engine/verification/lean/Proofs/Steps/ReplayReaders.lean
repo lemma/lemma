@@ -81,20 +81,67 @@ theorem reads_operand_of (v : Usize) (P : Option primitives.Operand → Prop) :
 
 theorem rx_sc_of {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) {v : Usize}
     {r : Option primitives.Sc} (H : eval.orders.sc_of h0 v = ok r) :
-    eval.orders.sc_of h v = ok r :=
-  (okTo_orders_sc_of hx v).run r H
+    eval.orders.sc_of h v = ok r := by
+  unfold eval.orders.sc_of at H ⊢
+  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
+  rw [rx_cell hx hc, bind_ok]
+  cases c <;> dsimp only at H ⊢
+  case Num x =>
+    obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+    rw [rx_rational hx ha, bind_ok]
+    exact H
+  case Amount x m =>
+    cases m <;> dsimp only at H ⊢ <;>
+    · obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+      rw [rx_rational hx ha, bind_ok]
+      exact H
+  case Text s =>
+    obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+    rw [rx_words_of hx ha, bind_ok]
+    exact H
+  all_goals exact H
 
 theorem rx_number_of {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) {v : Usize} {ratio : Bool}
     {r : Option math.rationals.Rational} (H : eval.orders.number_of h0 v ratio = ok r) :
-    eval.orders.number_of h v ratio = ok r :=
-  (okTo_orders_number_of hx v ratio).run r H
+    eval.orders.number_of h v ratio = ok r := by
+  unfold eval.orders.number_of at H ⊢
+  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
+  rw [rx_cell hx hc, bind_ok]
+  cases c <;> dsimp only at H ⊢
+  case Num x =>
+    cases ratio <;> simp only [Bool.false_eq_true, ↓reduceIte] at H ⊢
+    · obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+      rw [rx_rational hx ha, bind_ok]
+      exact H
+    · exact H
+  case Amount x m =>
+    cases m <;> cases ratio <;> simp only [Bool.false_eq_true, ↓reduceIte] at H ⊢ <;>
+    first
+    | exact H
+    | (obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+       rw [rx_rational hx ha, bind_ok]
+       exact H)
+  all_goals exact H
 
 /-- `op_cmp` reads cells, numbers and words in place: what it gives on a heap it gives on an
 extension. -/
 theorem rx_op_cmp {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) {a b : Usize}
     {r : Option math.orders.Order} (H : eval.orders.op_cmp h0 a b = ok r) :
-    eval.orders.op_cmp h a b = ok r :=
-  (okTo_orders_op_cmp hx a b).run r H
+    eval.orders.op_cmp h a b = ok r := by
+  unfold eval.orders.op_cmp at H ⊢
+  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨c1, hc1, H⟩ := gvr_bind_ok_inv H
+  rw [rx_cell hx hc, bind_ok, rx_cell hx hc1, bind_ok]
+  cases c
+  all_goals (try cases ‹eval.heap.Measure›)
+  all_goals cases c1
+  all_goals simp only [bind_ok] at H ⊢
+  all_goals repeat (first
+    | exact H
+    | (obtain ⟨_, ho, H⟩ := gvr_bind_ok_inv H
+       first
+       | rw [rx_number_of hx ho, bind_ok]
+       | rw [rx_words_of hx ho, bind_ok]))
 
 theorem reads_op_cmp (a b : Usize) (P : Option math.orders.Order → Prop) :
     Reads nodes (fun h => eval.orders.op_cmp h a b) (fun h => eval.orders.op_cmp h a b) P

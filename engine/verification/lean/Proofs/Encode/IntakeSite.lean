@@ -153,7 +153,7 @@ theorem site_loop_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Defi
           have hlab : k[i.val]'hik = Segment.label l.val := by
             revert hseg
             generalize k[i.val]'hik = g
-            cases g <;> simp [SegRep, NatRep, WordRep]
+            cases g <;> simp [SegRep, NatRep]
             intro h _; exact h.symm
           have hdrop : k.drop i.val = Segment.label l.val :: k.drop (i.val + 1) := by
             rw [List.drop_eq_getElem_cons hik, hlab]
@@ -197,7 +197,7 @@ theorem site_loop_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Defi
               have hpos : k[i.val + 1]'hik2 = Segment.position j2.val := by
                 revert hseg2
                 generalize k[i.val + 1]'hik2 = g
-                cases g <;> simp [SegRep, NatRep, WordRep]
+                cases g <;> simp [SegRep, WordRep]
                 intro h _; exact h.symm
               rw [hpos] at hdrop2
               by_cases hj : j2 ≥ 1#usize
@@ -247,7 +247,7 @@ theorem site_loop_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Defi
           have happ : k[i.val]'hik = Segment.application n.val := by
             revert hseg
             generalize k[i.val]'hik = g
-            cases g <;> simp [SegRep, NatRep, WordRep]
+            cases g <;> simp [SegRep, NatRep]
             intro h _; exact h.symm
           have hdrop : k.drop i.val = Segment.application n.val :: k.drop (i.val + 1) := by
             rw [List.drop_eq_getElem_cons hik, happ]
@@ -275,7 +275,7 @@ theorem site_loop_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Defi
           have hpos : k[i.val]'hik = Segment.position j.val := by
             revert hseg
             generalize k[i.val]'hik = g
-            cases g <;> simp [SegRep, NatRep, WordRep]
+            cases g <;> simp [SegRep, WordRep]
             intro h _; exact h.symm
           have hdrop : k.drop i.val = Segment.position j.val :: k.drop (i.val + 1) := by
             rw [List.drop_eq_getElem_cons hik, hpos]

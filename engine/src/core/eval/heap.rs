@@ -16,7 +16,6 @@
 //! of the program's table (`ir::program::Exprs`).
 
 use crate::eval::copies::copy_ty;
-use crate::eval::exact::{StoredPair, StoredQuadratic};
 use crate::eval::keyed::KeyedIndex;
 use crate::eval::table::KeyTable;
 use crate::ir::syntax::{same_dimension, same_ids, same_op, same_ty, Meas, Op, Ty};
@@ -99,7 +98,6 @@ pub enum Req {
     WithinExactLimit(Op),
     PrecisionEnough(Op, Span),
     ScalePositive(usize, usize, Number),
-    ExactScalePositive(usize, usize, usize),
     ListNotEmpty,
     CountWhole(usize),
     Match(Span),
@@ -119,7 +117,6 @@ pub enum Requirement {
     WithinExactLimit(Op),
     PrecisionEnough(Op, Vec<usize>),
     ScalePositive(usize, usize, Rational),
-    ExactScalePositive(usize, usize, usize),
     ListNotEmpty,
     CountWhole(usize),
     Match(Vec<usize>),
@@ -137,8 +134,6 @@ pub enum Cell {
     PathPush(usize, Seg),
     Bool(bool),
     Num(Number),
-    Radical(StoredQuadratic, Span),
-    Pair(StoredPair, Span),
     /// An amount of a measure.
     Amount(Number, Measure),
     Text(Span),
@@ -195,7 +190,6 @@ pub enum ReqDraft<'a> {
     WithinExactLimit(Op),
     PrecisionEnough(Op, &'a [usize]),
     ScalePositive(usize, usize, NumberDraft<'a>),
-    ExactScalePositive(usize, usize, usize),
     ListNotEmpty,
     CountWhole(usize),
     Match(&'a [usize]),
@@ -211,8 +205,6 @@ pub enum Draft<'a> {
     PathPush(usize, Seg),
     Bool(bool),
     Num(NumberDraft<'a>),
-    Radical(StoredQuadratic, &'a [(usize, i64)]),
-    Pair(StoredPair, &'a [(usize, i64)]),
     Amount(NumberDraft<'a>, MeasDraft<'a>),
     Text(&'a [u32]),
     Range(usize, usize),
@@ -259,7 +251,6 @@ pub fn req_draft(r: &Requirement) -> ReqDraft<'_> {
         Requirement::WithinExactLimit(op) => ReqDraft::WithinExactLimit(*op),
         Requirement::PrecisionEnough(op, vs) => ReqDraft::PrecisionEnough(*op, vs),
         Requirement::ScalePositive(m, u, q) => ReqDraft::ScalePositive(*m, *u, number_draft(q)),
-        Requirement::ExactScalePositive(m, u, q) => ReqDraft::ExactScalePositive(*m, *u, *q),
         Requirement::ListNotEmpty => ReqDraft::ListNotEmpty,
         Requirement::CountWhole(v) => ReqDraft::CountWhole(*v),
         Requirement::Match(vs) => ReqDraft::Match(vs),
@@ -371,9 +362,6 @@ fn same_req(a: ReqDraft, b: ReqDraft) -> bool {
         (ReqDraft::ScalePositive(m, u, q), ReqDraft::ScalePositive(n, v, r)) => {
             m == n && u == v && same_number(q, r)
         }
-        (ReqDraft::ExactScalePositive(m, u, q), ReqDraft::ExactScalePositive(n, v, r)) => {
-            m == n && u == v && q == r
-        }
         (ReqDraft::ListNotEmpty, ReqDraft::ListNotEmpty) => true,
         (ReqDraft::CountWhole(x), ReqDraft::CountWhole(y)) => x == y,
         (ReqDraft::Match(x), ReqDraft::Match(y)) => same_ids(x, y),
@@ -390,8 +378,6 @@ pub fn same_draft(a: Draft, b: Draft) -> bool {
         (Draft::PathEnd, Draft::PathEnd) => true,
         (Draft::PathPush(p, s), Draft::PathPush(q, t)) => p == q && same_seg(s, t),
         (Draft::Bool(x), Draft::Bool(y)) => x == y,
-        (Draft::Radical(x, d), Draft::Radical(y, f)) => x == y && same_dimension(d, f),
-        (Draft::Pair(x, d), Draft::Pair(y, f)) => x == y && same_dimension(d, f),
         (Draft::Num(x), Draft::Num(y)) => same_number(x, y),
         (Draft::Amount(x, m), Draft::Amount(y, n)) => same_number(x, y) && same_measure(m, n),
         (Draft::Text(x), Draft::Text(y)) => same_words(x, y),
@@ -502,7 +488,6 @@ fn mix_req(h: usize, r: ReqDraft) -> usize {
         ReqDraft::WithinExactLimit(_) => mix(h, 6),
         ReqDraft::PrecisionEnough(_, vs) => mix_ids(mix(h, 7), vs),
         ReqDraft::ScalePositive(m, u, q) => mix_number(mix(mix(mix(h, 8), m), u), q),
-        ReqDraft::ExactScalePositive(m, u, q) => mix(mix(mix(mix(h, 8), m), u), q),
         ReqDraft::ListNotEmpty => mix(h, 9),
         ReqDraft::CountWhole(v) => mix(mix(h, 10), v),
         ReqDraft::Match(vs) => mix_ids(mix(h, 11), vs),
@@ -510,10 +495,6 @@ fn mix_req(h: usize, r: ReqDraft) -> usize {
         ReqDraft::KeysDistinct(k) => mix_ids(mix(h, 13), k),
         ReqDraft::Stated(g, vs) => mix_ids(mix(mix(h, 14), g), vs),
     }
-}
-
-fn mix_quadratic(h: usize, x: StoredQuadratic) -> usize {
-    mix(mix(mix(h, x.constant), x.coefficient), x.radicand)
 }
 
 /// The hash of a draft: a function of its fields that equal drafts share. It does not depend on
@@ -525,17 +506,6 @@ pub fn hash_draft(d: Draft) -> usize {
         Draft::PathEnd => mix(h, 1),
         Draft::PathPush(p, s) => mix_seg(mix(mix(h, 2), p), s),
         Draft::Bool(b) => mix(mix(h, 3), b as usize),
-        Draft::Radical(x, d) => mix_measure(mix_quadratic(mix(h, 19), x), MeasDraft::Dimension(d)),
-        Draft::Pair(x, d) => mix_measure(
-            mix(
-                mix(
-                    mix(mix_quadratic(mix(h, 20), x.base), x.coefficient),
-                    x.mixed,
-                ),
-                x.radicand,
-            ),
-            MeasDraft::Dimension(d),
-        ),
         Draft::Num(x) => mix_number(mix(h, 4), x),
         Draft::Amount(x, m) => mix_measure(mix_number(mix(h, 5), x), m),
         Draft::Text(w) => mix_words(mix(h, 6), w),
@@ -637,7 +607,6 @@ fn req_view(heap: &Heap, r: Req) -> ReqDraft<'_> {
         Req::WithinExactLimit(op) => ReqDraft::WithinExactLimit(op),
         Req::PrecisionEnough(op, s) => ReqDraft::PrecisionEnough(op, range_of(&heap.ids, s)),
         Req::ScalePositive(m, u, x) => ReqDraft::ScalePositive(m, u, number_view(heap, x)),
-        Req::ExactScalePositive(m, u, x) => ReqDraft::ExactScalePositive(m, u, x),
         Req::ListNotEmpty => ReqDraft::ListNotEmpty,
         Req::CountWhole(v) => ReqDraft::CountWhole(v),
         Req::Match(s) => ReqDraft::Match(range_of(&heap.ids, s)),
@@ -653,8 +622,6 @@ pub fn view<'a>(heap: &'a Heap, c: &Cell) -> Draft<'a> {
         Cell::PathEnd => Draft::PathEnd,
         Cell::PathPush(p, s) => Draft::PathPush(p, s),
         Cell::Bool(b) => Draft::Bool(b),
-        Cell::Radical(x, d) => Draft::Radical(x, heap.dims_of(d)),
-        Cell::Pair(x, d) => Draft::Pair(x, heap.dims_of(d)),
         Cell::Num(x) => Draft::Num(number_view(heap, x)),
         Cell::Amount(x, m) => Draft::Amount(number_view(heap, x), measure_view(heap, m)),
         Cell::Text(s) => Draft::Text(range_of(&heap.words, s)),
@@ -893,7 +860,6 @@ impl Heap {
                 Req::PrecisionEnough(op, put(&mut self.ids, vs, &[]))
             }
             ReqDraft::ScalePositive(m, u, q) => Req::ScalePositive(m, u, self.put_number(q)),
-            ReqDraft::ExactScalePositive(m, u, q) => Req::ExactScalePositive(m, u, q),
             ReqDraft::ListNotEmpty => Req::ListNotEmpty,
             ReqDraft::CountWhole(v) => Req::CountWhole(v),
             ReqDraft::Match(vs) => Req::Match(put(&mut self.ids, vs, &[])),
@@ -909,8 +875,6 @@ impl Heap {
             Draft::PathEnd => Cell::PathEnd,
             Draft::PathPush(p, s) => Cell::PathPush(p, s),
             Draft::Bool(b) => Cell::Bool(b),
-            Draft::Radical(x, d) => Cell::Radical(x, put(&mut self.dims, d, &[])),
-            Draft::Pair(x, d) => Cell::Pair(x, put(&mut self.dims, d, &[])),
             Draft::Num(x) => Cell::Num(self.put_number(x)),
             Draft::Amount(x, m) => {
                 let n = self.put_number(x);

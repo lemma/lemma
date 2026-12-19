@@ -56,7 +56,6 @@ theorem holdV_io {C C' : FrameOwn.Check} (hi : ∀ i, C.inst i → C'.inst i)
   | .bool b => .bool b
   | .num q => .num q
   | .amt q m => .amt q m
-  | .radical x d => .radical x d
   | .text s => .text s
   | .range ha hb' => .range (holdV_io hi hb ho ha) (holdV_io hi hb ho hb')
   | .list hs => .list fun t ht => holdT_io hi hb ho (hs t ht)

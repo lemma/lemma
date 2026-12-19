@@ -119,11 +119,11 @@ theorem over_list_find_spec (P : ListAt w A «at» heap gv R Φ (.find l e) l vI
   · obtain ⟨q, rfl, -, -, π, hq, hng, hk⟩ := herr e' he'
     refine askErr_one hq ⟨hng, ?_⟩
     rcases hk with ⟨k, hk, -⟩ | ⟨-, k, ⟨a, e'', Ψ, -, -, ht, rfl⟩, -⟩
-    · refine below_element_place F P.place.good (b := e) rfl (fun h => P.fix h.2) hl P.elems ?_
+    · refine wanted_element F P.place.good (b := e) rfl (fun h => P.fix h) hl P.elems ?_
       have hkl := (List.getElem?_eq_some_iff.mp hk).1
       rw [fScan_get hkl] at hk
       exact List.mem_of_getElem? hk
-    · exact below_picked F P.place.good (Or.inr (Or.inr (Or.inl ⟨_, rfl⟩))) (fun h => P.fix h.2) hl P.elems
+    · exact wanted_picked F P.place.good (Or.inr (Or.inr (Or.inl ⟨_, rfl⟩))) (fun h => P.fix h) hl P.elems
         (List.mem_of_getElem? ht) (by simp [Thunk.reads])
   · obtain ⟨-, C, rs', hgC, hC, -, hnd, hrs'⟩ := hok u hu
     exact ⟨rfl, C, rs', hgC, hC, hnd, hrs'⟩
@@ -188,8 +188,8 @@ theorem over_list_anyAll_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {
     obtain ⟨t, ht, htr⟩ := Lists.forall₂_getElem?_right hpv' hk'
     rw [hq'] at ht
     cases ht
-    refine askErr_one htr ⟨hng, below_element_place P.reps.env.fam P.place.good (b := e)
-      (by rcases hxb with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> rfl) (fun h => P.fix h.2) hl P.elems
+    refine askErr_one htr ⟨hng, wanted_element P.reps.env.fam P.place.good (b := e)
+      (by rcases hxb with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> rfl) (fun h => P.fix h) hl P.elems
       (List.mem_of_getElem? hk')⟩
   · obtain ⟨-, -, C, rs', hgC, hC, -, hnd, hrs', -⟩ := hok u hu
     exact ⟨rfl, C, rs', hgC, hC, hnd, hrs'⟩

@@ -52,7 +52,6 @@ theorem rV_id (h : ∀ k, fk k = k) : ∀ v : Value, rV fk v = v
   | .bool _ => by simp [rV]
   | .num _ => by simp [rV]
   | .amt _ _ => by simp [rV]
-  | .radical _ _ => by simp [rV]
   | .text _ => by simp [rV]
   | .range a b => by simp [rV, rV_id h a, rV_id h b]
   | .list ts => by simp [rV, rTs_id h ts]
@@ -365,7 +364,6 @@ theorem both_V {C₁ C₂ : Check} {v : Value} (h₁ : HoldV C₁ v) : HoldV C�
   | .bool b => fun _ => .bool b
   | .num q => fun _ => .num q
   | .amt q m => fun _ => .amt q m
-  | .radical x d => fun _ => .radical x d
   | .text s => fun _ => .text s
   | .range ha hb => fun h₂ => by
     cases h₂ with

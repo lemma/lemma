@@ -33,7 +33,6 @@ theorem rigid_at {v : Value} (h : v.Rigid) : HoldV C v := by
     | bool b => exact .bool b
     | num q => exact .num q
     | amt q m => exact .amt q m
-    | radical x d => exact .radical x d
     | text s => exact .text s
     | _ => simp [view] at hv
   | range _ _ iha ihb => exact .range iha ihb

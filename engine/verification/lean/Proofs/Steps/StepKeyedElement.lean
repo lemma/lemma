@@ -87,7 +87,6 @@ theorem element_source_char {nodes : List ir.program.Node} (heap : eval.heap.Hea
         ts[k.val] = .ready (.inst I) ∧ ∃ rs w, heap.cells.val[v.val]? = some (eval.heap.Cell.Keyed rs w) ∧
           ∃ r ∈ spanOf heap.rows.val rs, r.instance = i) ⦄ := by
   cases hx
-  case radical | pair => simp [Value.asList?] at hts
   case bool h => simp [Value.asList?] at hts
   case num hq hv h => simp [Value.asList?] at hts
   case amt hv hq hm h => simp [Value.asList?] at hts

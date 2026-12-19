@@ -137,7 +137,9 @@ inductive Reason where
   | measureCycle
   /-- typing, measure: the dimension of a derived measure is empty. -/
   | dimensionEmpty
-  /-- typing, measure: an exponent of the dimension of a derived measure is above 1,024. -/
+  /-- typing, measure: an exponent of the dimension of a derived measure is above 1,024. It is a rule
+  of the types of programs (`Meas.WF`), which `plan` reports before anything runs: no request and no
+  evaluation can meet it. -/
   | dimensionTooLarge
   /-- typing, measure: the tables of a measure of a dimension of its own are not linked. -/
   | ownNotLinked

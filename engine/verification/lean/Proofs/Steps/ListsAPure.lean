@@ -94,7 +94,7 @@ theorem pure_endOut : Pure.endOut := by
     rw [slice_index_ok vs 0#usize a (by simp [hva])]
     simp only [Std.bind_ok]
     cases hx with
-    | radical h | pair h | bool h => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
+    | bool h => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
     | num h hv hq => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
     | amt h hv hq hm => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
     | text h _ hp => rw [given_index_cell heap a _ h]; simp [OptOutcomeRep, Ir.endOut]
@@ -151,7 +151,7 @@ theorem pure_memberOut : Pure.memberOut := by
     rw [slice_index_ok vs 1#usize b (by simp [hvab])]
     simp only [Std.bind_ok]
     cases hy with
-    | radical h | pair h | bool h =>
+    | bool h =>
       rw [given_index_cell heap b _ h]
       simp only [Std.bind_ok]
       exact ⟨none, heap, rfl, HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.memberOut]⟩

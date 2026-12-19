@@ -922,56 +922,6 @@ mod tests {
     }
 
     /// Rows whose keys are one part each.
-    #[test]
-    fn exact_keys_match_across_bases_and_sort_stably() {
-        use crate::eval::cells::value_of_operand;
-        use crate::eval::orders::sorted_positions;
-        use crate::math::{biquadratic, quadratic};
-        use crate::primitives::{Operand, Sc};
-
-        let mut heap = Heap::new();
-        let root = |n| quadratic::root(rationals::from_i64(n)).unwrap();
-        let pair = |a, b| biquadratic::pair(&root(a), &root(b), false).unwrap();
-        let mut store = |sc| {
-            value_of_operand(
-                &mut heap,
-                Operand {
-                    sc,
-                    dimension: Vec::new(),
-                },
-            )
-        };
-        let sum = store(Sc::Pair(Box::new(pair(2, 3))));
-        let swapped = store(Sc::Pair(Box::new(pair(3, 2))));
-        let other = store(Sc::Pair(Box::new(pair(5, 7))));
-        let eight = store(Sc::Radical(Box::new(root(8))));
-        let twice = quadratic::add(root(2), &root(2)).unwrap();
-        let double = store(Sc::Radical(Box::new(twice)));
-        let square = biquadratic::multiply(&pair(2, 3), &pair(2, 3)).unwrap();
-        let mixed = store(Sc::Pair(Box::new(square)));
-        let mut single = root(6);
-        single.constant = rationals::from_i64(5);
-        single.coefficient = rationals::from_i64(2);
-        let same = store(Sc::Radical(Box::new(single)));
-        let three = number(&mut heap, 3, 1);
-        let all = [mixed, sum, eight, other, three, double, swapped, same];
-        assert_eq!(
-            sorted_positions(&heap, false, &all),
-            [2, 5, 4, 1, 6, 3, 0, 7]
-        );
-        let (rows, vs) = single_part_rows(&all);
-        assert_eq!(conflict_rows(&heap, &rows, &vs), [0, 1, 2, 5, 6, 7]);
-        let (rows, vs) = single_part_rows(&all[..5]);
-        let index = keyed_index(&heap, &rows, &vs);
-        for (key, row) in [(same, 0), (swapped, 1), (double, 2)] {
-            let scalars = scalars_of(&heap, &[key]).unwrap();
-            assert_eq!(
-                find_row(&heap, &index, &rows, &vs, &[key], &scalars),
-                Some(row)
-            );
-        }
-    }
-
     fn single_part_rows(parts: &[usize]) -> (Vec<Row>, Vec<usize>) {
         let mut rows = Vec::new();
         let mut i = 0;

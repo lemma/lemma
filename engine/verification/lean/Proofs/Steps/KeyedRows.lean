@@ -172,7 +172,6 @@ theorem kd_instance_of_value_spec {nodes : List ir.program.Node} (heap : eval.he
     exact hj
   | bool h => rw [kd_index_cell _ _ h]; simp
   | num h _ _ => rw [kd_index_cell _ _ h]; simp
-  | radical h | pair h => rw [kd_index_cell _ _ h]; simp
   | amt h _ _ _ => rw [kd_index_cell _ _ h]; simp
   | text h _ => rw [kd_index_cell _ _ h]; simp
   | range h _ _ => rw [kd_index_cell _ _ h]; simp

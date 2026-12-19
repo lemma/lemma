@@ -140,24 +140,11 @@ export interface Rational {
   denominator: string;
 }
 
-/** One term of an exact sum: the coefficient times the square root of each radicand. */
-export interface RadicalTerm {
-  coefficient: Rational;
-  radicands: Rational[];
-}
-
-/** A decimal rendering of a symbolic value. It never replaces the exact value. */
-export type Preview =
-  | { status: 'rounded'; decimal: string }
-  | { status: 'unavailable' };
-
 export type Value =
   | { type: 'boolean'; value: boolean }
   | { type: 'text'; value: string }
   | { type: 'number' | 'ratio'; value: Rational }
   | { type: 'amount'; value: [Rational, [Span, number][]] }
-  | { type: 'radical'; value: RadicalTerm[] }
-  | { type: 'radical_amount'; value: [RadicalTerm[], [Span, number][]] }
   | { type: 'range'; value: [Value, Value] }
   | { type: 'list' | 'keyed'; value: { len: number } }
   | { type: 'instance' };
@@ -181,8 +168,6 @@ export interface ExplanationStep {
   op: string;
   expression: string;
   value: Value | null;
-  /** Present only for a symbolic value. */
-  preview?: Preview;
   formatted: string | null;
   violations: Violation[];
   repository: string | null;

@@ -25,7 +25,7 @@ theorem measureRoom {P : Program} (plan : P.queryRoom A N cells base ≤ Address
     exact le_foldr_max_of_mem (by simp)
   exact (Nat.mul_le_mul_left _ (show dimBytes ≤ bInteger by decide)).trans (v.trans plan)
 
-theorem unitAt {ctx h m es p s hv} {fs : alloc.vec.Vec ir.program.Factor} {c : Ctx}
+theorem unitAt {ctx h m es p s hv fs} {c : Ctx}
     (plan : c.prog.measures.length * dimBytes ≤ AddressWidth.w32.roomLimit)
     (count : fs.val.length * idBytes ≤ AddressWidth.w32.roomLimit)
     (env : StepEnv ctx h c m es) (work : RawWork ctx h m p s hv)
@@ -34,15 +34,15 @@ theorem unitAt {ctx h m es p s hv} {fs : alloc.vec.Vec ir.program.Factor} {c : C
     RangeWrites h hv := by
   obtain ⟨call, _, _, slot, size, made⟩ := work
   cases Option.some.inj (node.symm.trans slot)
-  unfold eval.steps.step eval.steps.step_with_reads at call
+  unfold eval.steps.step at call
   obtain ⟨_, index, call⟩ := (bind_eq_ok ..).mp call
   cases Option.some.inj (node.symm.trans (QueryCanon.vec_index_eq_ok index))
-  refine unitWith made call done (by simpa using count) ?_
-  intro me dim len path
+  refine unitWith made call done ?_
+  intro me dim heap nd i len path put
   have width : me.deref.val.length ≤ 2^28 := by simpa [len, nodeParts] using size
   have bound := narrowBound ⟨c, F1.envParts env.core⟩ width path
   rw [env.1.1.2.1.length_eq] at bound
-  exact (Nat.mul_le_mul_right dimBytes bound).trans plan
+  exact intern put.1 ((Nat.mul_le_mul_right dimBytes bound).trans plan)
 
 private theorem inputs {Φ op args d Γ ns a M os vals views}
     (hyp : Hyp w A) (memo : MemoTyW w.ctx.prog A M)
@@ -66,17 +66,6 @@ private theorem inputs {Φ op args d Γ ns a M os vals views}
     have wf := typed_wf hyp place ty
     cases v <;> simp [Ir.view] at view
     all_goals try (subst pair; simp at nonzero)
-    case radical x d =>
-      cases vt with
-      | scalar is =>
-        generalize teq : ts[i] = t at wf is
-        cases t <;> simp only [Value.OfElem] at is
-        case number => simp [is.1] at nonzero
-        case measure m =>
-          cases m <;> simp only [Value.OfElem] at is
-          obtain ⟨rfl,_⟩ := is
-          exact (List.getElem?_eq_some_iff.mp
-            (wf.2 _ (Finsupp.mem_support_iff.mpr nonzero)).1).1
     rename_i q meas
     cases meas with
     | ratio => cases Option.some.inj view; simp at nonzero
@@ -94,15 +83,32 @@ private theorem paidOperand {P : Program} {x : primitives.Operand} {h i hv}
     (plan : P.measures.length * dimBytes ≤ AddressWidth.w32.roomLimit)
     (valid : x.Valid) (out : F1.Out (fun k => k < P.measures.length) x.toValue)
     (write : OperandWrite h x i hv) : RangeWrites h hv := by
-  have shape := valid.1.2.1
-  refine operandStored write ((Nat.mul_le_mul_right dimBytes ?_).trans plan)
-  rw [← List.length_map (f := fun z : Usize × I64 => z.1.val)]
-  apply pairwise_lt_length_le (List.pairwise_map.mpr shape.1)
-  intro k mem
-  obtain ⟨p,hp,rfl⟩ := List.mem_map.mp mem
-  apply out _ _ (primitives.Operand.view_toValue valid.1) p.1.val
-  rw [dimOf_mem shape hp]
-  exact shape.2 p hp
+  obtain ⟨_, write⟩ := write
+  obtain ⟨sc, dim⟩ := x
+  cases sc with
+  | Bool | Text => exact intern write.1 trivial
+  | Ratio =>
+    obtain ⟨_, _, put⟩ := write
+    exact intern put.1 trivial
+  | Num q =>
+    obtain ⟨_, _, _, _, put⟩ := write
+    split at put
+    · exact intern put.1 trivial
+    apply intern put.1
+    have shape := valid.1.2.1
+    have count : dim.val.length ≤ P.measures.length := by
+      rw [← List.length_map (f := fun z : Usize × I64 => z.1.val)]
+      apply pairwise_lt_length_le (List.pairwise_map.mpr shape.1)
+      intro k mem
+      obtain ⟨p, hp, rfl⟩ := List.mem_map.mp mem
+      have nz : dimOf dim.val p.1.val ≠ 0 := by
+        rw [dimOf_mem shape hp]
+        exact shape.2 p hp
+      have nonempty : dimOf dim.val ≠ 0 := fun eq => nz (by rw [eq]; rfl)
+      exact out (Rational.toQ q) (dimOf dim.val)
+        (by simp [primitives.Operand.toValue, primitives.Sc.toIr, make, nonempty]) _ nz
+    exact (Nat.mul_le_mul_right dimBytes (by simpa using count : dim.deref.val.length ≤ _)).trans
+      plan
 
 private theorem paidPrimitive {ctx : eval.context.Ctx} {h f op vs o hv M Φ args d Γ ns a xs os}
     (hyp : Hyp w A) (plan : w.ctx.prog.measures.length * dimBytes ≤ AddressWidth.w32.roomLimit)
@@ -131,10 +137,8 @@ private theorem paidPrimitive {ctx : eval.context.Ctx} {h f op vs o hv M Φ args
       constructor
       · intro v eq q D val k nz
         exact inputs hyp memo place read values viewed (supp.1 v eq q D val k nz)
-      intro v eq
-      refine ⟨?_,(supp.2 v eq).2⟩
-      intro q D val k nz
-      exact inputs hyp memo place read values viewed ((supp.2 v eq).1 q D val k nz)
+      intro v eq q D val k nz
+      exact inputs hyp memo place read values viewed (supp.2 v eq q D val k nz)
   cases app with
   | Undefined => contradiction
   | Done x =>
@@ -162,7 +166,7 @@ private theorem paidPrimitive {ctx : eval.context.Ctx} {h f op vs o hv M Φ args
         cases c with
         | stepNotPositive v =>
           obtain ⟨valid, rfl⟩ := ok
-          exact (paidOperand plan valid ((supported res).2 _ rfl).1 put).trans tail
+          exact (paidOperand plan valid ((supported res).2 _ rfl) put).trans tail
         | _ => exact ok.elim
 
 private theorem primRep {nodes i e op args} (rep : ExprRep nodes i e)
@@ -180,7 +184,7 @@ theorem primAtTyped {ctx h m es p π s hv op args}
     (cap : args.val.length * idBytes ≤ AddressWidth.w32.roomLimit) : RangeWrites h hv := by
   obtain ⟨call, _, _, slot, _, made⟩ := work
   cases Option.some.inj (node.symm.trans slot)
-  unfold eval.steps.step eval.steps.step_with_reads at call
+  unfold eval.steps.step at call
   obtain ⟨_, index, call⟩ := (bind_eq_ok ..).mp call
   cases Option.some.inj (node.symm.trans (QueryCanon.vec_index_eq_ok index))
   refine primWith made call done ?_

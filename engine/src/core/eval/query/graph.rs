@@ -1098,12 +1098,11 @@ pub fn needed_graph(heap: &Heap, closed: &Closed) -> Result<KeyGraph, Stop> {
 /// fallback (`Ends::Fallback`), and then every key the request supplies that the reach spells.
 ///
 /// Besides what the reach needs (`reach_graph`), the builder has an edge into the end node for each
-/// entry of the request, so a request whose entries are at most an eighth of the indices there are
-/// leaves indices for them.
+/// key of the request. A key is a cell of the heap, so the room that the reach checks leaves
+/// indices for them.
 pub fn known_graph(world: &mut World, heap: &Heap, closed: &Closed) -> Result<KeyGraph, Stop> {
     let spelled = reach_graph(world, heap, closed)?;
     let ctx = world.ctx;
-    storage::room(ctx.request.entries.len())?;
     let mut known = GraphBuilder::new();
     let mut met = Consulted::new(ctx);
     givens_rows(world, heap, &mut known, closed, &mut met, Ends::Fallback)?;

@@ -100,7 +100,7 @@ theorem gs_reqValRep_inv {vals : List eval.request.ReqVal} {heap : eval.heap.Hea
       ReqValRep vals heap b.val y) ∨
     (∃ items v, rv = .list items ∧ rvR = .List v ∧
       List.Forall₂ (ReqValRep vals heap) (ids v) items) ∨
-    (∃ n nl, rv = .rows nl ∧ rvR = .Rows n ∧ NatRep n nl) := by
+    (∃ n nl, rv = .rows nl ∧ rvR = .Rows n ∧ WordRep n nl) := by
   cases h with
   | bool h => rw [h] at hid; cases hid; exact .inl ⟨_, rfl, rfl⟩
   | num h hv hq => rw [h] at hid; cases hid; exact .inr (.inl ⟨_, _, rfl, rfl, hv, hq⟩)

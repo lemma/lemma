@@ -5,12 +5,11 @@
 
 use lemma_engine::core::math::rationals::from_i64;
 use lemma_engine::runtime::{ExecutionPlan, Input, ReqVal, ResultValue, Segment};
-use lemma_engine::{compile, data, Answer, Engine, Plan, Preview, ResourceLimits, Selection};
+use lemma_engine::{compile, data, Answer, Engine, Plan, ResourceLimits, Selection};
 use serde_json::{json, to_value, Value as Json};
 
 const FILE: &str = "exact_values.lemma";
 const SOURCE: &str = include_str!("fixtures/exact/exact_values.lemma");
-const ROOT_PREVIEW: &str = "1.4142135623730950488016887242";
 
 fn engine() -> Engine {
     let mut engine = Engine::new();
@@ -45,63 +44,44 @@ fn exact_response_fixture_matches_engine_output_and_schema() {
     for (name, outcome) in answer.iter() {
         let graph = to_value(outcome.explain()).unwrap();
         validate("ExplanationGraph", &graph);
-        // The last step is the result itself, with the same exact value and preview.
+        // The last step is the result itself, with the same exact value.
         let root = graph["steps"].as_array().unwrap().last().unwrap();
         assert_eq!(root["value"], document[name]["value"], "{name}");
-        assert_eq!(root.get("preview"), document[name].get("preview"), "{name}");
     }
 }
 
 #[test]
-fn readers_tell_fractions_symbolic_values_and_previews_apart() {
+fn a_root_is_a_number_and_an_amount_keeps_its_dimension() {
     let answer = plan().evaluate(data! {"area": 2, "offset": 0}).unwrap();
     let document = to_value(&answer).unwrap();
-    let rounded = |decimal: &str| Some(Preview::Rounded(decimal.to_owned()));
-    for (name, kind, preview) in [
-        ("third", "number", None),
-        ("recovered", "number", None),
-        ("root", "radical", rounded(ROOT_PREVIEW)),
-        (
-            "shifted",
-            "radical",
-            rounded("3.4142135623730950488016887242"),
-        ),
-        ("two_roots", "radical", Some(Preview::Unavailable)),
-        ("squared", "radical", Some(Preview::Unavailable)),
-        ("diagonal", "radical_amount", rounded(ROOT_PREVIEW)),
+    for (name, kind) in [
+        ("third", "number"),
+        ("root", "number"),
+        ("shifted", "number"),
+        ("two_roots", "number"),
+        ("squared", "number"),
+        ("sine", "number"),
+        ("recovered", "number"),
+        ("diagonal", "amount"),
     ] {
-        let outcome = &answer[name];
         assert_eq!(document[name]["value"]["type"], kind, "{name}");
-        assert_eq!(outcome.preview(), preview, "{name}");
-        assert_eq!(
-            outcome.explain().root().unwrap().preview(),
-            preview,
-            "{name}"
-        );
-        match &preview {
-            // A fraction is its own exact rendering and carries no preview.
-            None => assert!(document[name].get("preview").is_none(), "{name}"),
-            Some(Preview::Rounded(decimal)) => assert_eq!(
-                document[name]["preview"],
-                json!({"status": "rounded", "decimal": decimal}),
-                "{name}"
-            ),
-            Some(Preview::Unavailable) => assert_eq!(
-                document[name]["preview"],
-                json!({"status": "unavailable"}),
-                "{name}"
-            ),
-        }
     }
-    // A violation has neither a value nor a preview.
+    let root = json!({
+        "negative": false,
+        "numerator": "7071067811865475244008443621",
+        "denominator": "5000000000000000000000000000"
+    });
+    assert_eq!(document["root"]["value"]["value"], root);
+    assert_eq!(document["diagonal"]["value"]["value"][0], root);
     assert!(document["reciprocal"]["value"].is_null());
-    assert!(document["reciprocal"].get("preview").is_none());
-    assert_eq!(answer["reciprocal"].preview(), None);
-    // The preview of `root` never entered the product: the result is the exact fraction.
-    assert_eq!(answer["recovered"], 2);
+    // The product of the rounded root with itself is exact, and it is not 2.
     assert_eq!(
         document["recovered"]["value"]["value"],
-        json!({"negative": false, "numerator": "2", "denominator": "1"})
+        json!({
+            "negative": false,
+            "numerator": "49999999999999999999999999999314242287890508342735591641",
+            "denominator": "25000000000000000000000000000000000000000000000000000000"
+        })
     );
 }
 
@@ -138,8 +118,8 @@ data amount: number
 rule tiny: 1 / (3 ^ 200)
 rule near_one: 1 + 1 / (10 ^ 40)
 rule negative: 0 - 7 / 3
+rule root: sqrt amount
 rule scaled_root: 0 - (3 * sqrt amount) / 5
-rule mixed: ((sqrt amount) + (sqrt 3)) * ((sqrt amount) + (sqrt 3))
 "#,
         )
         .unwrap();
@@ -165,29 +145,29 @@ rule mixed: ((sqrt amount) + (sqrt 3)) * ((sqrt amount) + (sqrt 3))
         value("negative"),
         json!({"type": "number", "value": rational(true, "7", "3")})
     );
+    // A root that is not rational is the nearest multiple of 10^-28, and the rest is exact.
     assert_eq!(
-        value("scaled_root"),
-        json!({"type": "radical", "value": [{
-            "coefficient": rational(true, "3", "5"),
-            "radicands": [rational(false, "2", "1")]
-        }]})
+        value("root"),
+        json!({"type": "number", "value": rational(
+            false,
+            "7071067811865475244008443621",
+            "5000000000000000000000000000"
+        )})
     );
     assert_eq!(
-        value("mixed"),
-        json!({"type": "radical", "value": [
-            {"coefficient": rational(false, "5", "1"), "radicands": []},
-            {"coefficient": rational(false, "2", "1"), "radicands": [
-                rational(false, "2", "1"),
-                rational(false, "3", "1")
-            ]}
-        ]})
+        value("scaled_root"),
+        json!({"type": "number", "value": rational(
+            true,
+            "21213203435596425732025330863",
+            "25000000000000000000000000000"
+        )})
     );
 }
 
-/// `r000 = sqrt amount` and `r(n) = r(n-1) + r(n-1)`: every rule reads its
+/// `r000 = amount / 3` and `r(n) = r(n-1) + r(n-1)`: every rule reads its
 /// predecessor twice.
 fn doubling(rules: usize) -> Answer {
-    let mut code = String::from("spec doubling\ndata amount: number\nrule r000: sqrt amount\n");
+    let mut code = String::from("spec doubling\ndata amount: number\nrule r000: amount / 3\n");
     for index in 1..=rules {
         let previous = index - 1;
         code.push_str(&format!(
@@ -221,14 +201,14 @@ fn doubling_sizes(rules: usize) -> (usize, usize, usize, usize) {
     let answer = doubling(rules);
     let last = &answer[format!("r{rules:03}").as_str()];
     let graph = last.explain();
-    let coefficient = to_value(last.value()).unwrap()["value"][0]["coefficient"].clone();
-    assert_eq!(coefficient["numerator"], power_digits(2, rules as u32));
-    assert_eq!(coefficient["denominator"], "1");
+    let fraction = to_value(last.value()).unwrap()["value"].clone();
+    assert_eq!(fraction["numerator"], power_digits(2, rules as u32 + 1));
+    assert_eq!(fraction["denominator"], "3");
     let mut document = to_value(graph).unwrap();
     let mut payload = 0;
     for step in document["steps"].as_array_mut().unwrap() {
         let fields = step.as_object_mut().unwrap();
-        for field in ["value", "preview", "formatted"] {
+        for field in ["value", "formatted"] {
             if let Some(removed) = fields.remove(field) {
                 payload = payload.max(removed.to_string().len());
             }
@@ -274,7 +254,7 @@ fn explanation_of_a_shared_chain_grows_linearly() {
             "{name}"
         );
     }
-    // A value payload holds one coefficient of at most `rules` bits.
+    // A value payload holds one numerator of at most `rules + 2` bits.
     let (.., smallest) = sizes[0];
     let (.., largest) = sizes[3];
     assert!(

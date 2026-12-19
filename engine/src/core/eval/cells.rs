@@ -343,10 +343,6 @@ pub fn operand_of(heap: &Heap, value: usize) -> Option<Operand> {
             sc: Sc::Bool(*b),
             dimension: Vec::new(),
         }),
-        Cell::Radical(_, d) | Cell::Pair(_, d) => Some(Operand {
-            sc: super::orders::sc_of(heap, value).expect("BUG: exact numbers have a scalar"),
-            dimension: copy_dimension(heap.dims_of(*d)),
-        }),
         Cell::Num(x) => Some(Operand {
             sc: Sc::Num(heap.rational(*x)),
             dimension: Vec::new(),
@@ -370,14 +366,6 @@ pub fn operand_of(heap: &Heap, value: usize) -> Option<Operand> {
 /// A scalar and a dimension as a value: Lean `make`. A number of no dimension is a number.
 pub fn value_of_operand(heap: &mut Heap, operand: Operand) -> usize {
     match operand.sc {
-        Sc::Radical(x) => {
-            let id = super::exact::store(heap, *x);
-            heap.intern(Draft::Radical(id, &operand.dimension))
-        }
-        Sc::Pair(x) => {
-            let id = super::exact::store_pair(heap, *x);
-            heap.intern(Draft::Pair(id, &operand.dimension))
-        }
         Sc::Bool(b) => value_bool(heap, b),
         Sc::Num(q) => {
             if operand.dimension.is_empty() {

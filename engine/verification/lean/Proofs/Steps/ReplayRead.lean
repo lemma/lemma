@@ -1,5 +1,4 @@
 module
-public import Proofs.Heap.Frame
 public import Proofs.Steps.Replay
 public import Proofs.Steps.GivenAmountLoopEq
 public import Proofs.Steps.ListsMemo
@@ -174,14 +173,6 @@ theorem rx_operand_of {v : Usize} {r : Option primitives.Operand}
   case Text s =>
     obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
     rw [rx_words_of hx ha, bind_ok]
-    exact H
-  case Radical | Pair =>
-    obtain ⟨o, ho, H⟩ := gvr_bind_ok_inv H
-    rw [(okTo_orders_sc_of hx v).run o ho, bind_ok]
-    obtain ⟨s, hs, H⟩ := gvr_bind_ok_inv H
-    rw [hs, bind_ok]
-    obtain ⟨d, hd, H⟩ := gvr_bind_ok_inv H
-    rw [rx_dims_of hx hd, bind_ok]
     exact H
   all_goals exact H
 

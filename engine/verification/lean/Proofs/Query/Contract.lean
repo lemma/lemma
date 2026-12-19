@@ -8,7 +8,7 @@ public import Specification.Link.Query
   `Needed` and `Known`, or of `Must`, or it is a stop for the indices (`Stop.Index`). Step 6 of
   `PLAN.md`.
 - `QueryWork`, `MustWork`: for a work, the call does not stop when the machine has the indices
-  that the work asks. Step 7 of `PLAN.md` defines the works (`rustWorks`).
+  that the work asks. `rustWorks` (`Theorems.lean`) has the works.
 
 `QueryRefines` and `MustRefines` follow from the two (`queryRefines_of`, `mustRefines_of`). -/
 

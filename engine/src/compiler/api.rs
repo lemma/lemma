@@ -11,7 +11,7 @@ mod decimal;
 mod dependencies;
 pub use answer::{
     Answer, Choice, Explanation, ExplanationGraph, ListPipeline, ListStage, Needed, Outcome,
-    Preview, Requirement, Value, Violation,
+    Requirement, Value, Violation,
 };
 pub use data::{Data, InputValue};
 

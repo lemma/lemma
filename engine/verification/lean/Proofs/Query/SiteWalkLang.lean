@@ -317,6 +317,15 @@ end Final
 
 /-! ## `site_walk` -/
 
+/-- What the site walk on a builder of a trie asks for: the sizes of the tables that it reads, and an eighth of
+the most nodes, edges or parts of the builder after it, since each of these may take an eighth of the indices.
+Each definition is walked once, and each of its site edges gives at most 3 of each. -/
+def walkSize (ctx : eval.context.Ctx) (cells cnt : Nat) : Nat :=
+  ctx.program.definitions.val.length + ((cells + cnt + 2) +
+    3 * (ctx.tables.members.entries.val.length + ctx.tables.application_of.entries.val.length) *
+      (ctx.program.definitions.val.length + 1)) / 8 + 1 +
+    (ctx.tables.members.entries.val.length + ctx.tables.application_of.entries.val.length)
+
 /-- **`site_walk`** from the start of a builder of a trie: the builder then spells the keys of the
 trie and those of the walk to the targets, or the walk stops for the indices. -/
 theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
@@ -332,7 +341,8 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
           (∀ x ∈ r.2.ends.items.val, x.val < r.2.nodes.val) ∧
           ∀ k, (builderGraph r.2).Spells k ↔ EndLang heap b m k ∨
             WalkSpells c T (endsSel c ends) k
-      | .Err s => s = .Index ⦄ := by
+      | .Err s => s = .Index ∧
+          Usize.max / 64 < walkSize ctx heap.cells.val.length cnt ⦄ := by
   have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
   have hp : ProgramRep ctx.program c.prog := hctx.1
   have hTb : TablesRep ctx.program ctx.annotations ctx.tables := hwc.2.2.2.2
@@ -425,7 +435,8 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
               (alloc.vec.Vec.new (Usize × Usize)) (ctx.program.root, 0#usize) (by simp; scalar_tac))
             obtain ⟨kt, hkt, hkte, hktw⟩ := spec_imp_exists new_spec
             rw [hkt, bind_ok, hst, bind_ok]
-            have hE : ∀ v ∈ Ew.val, v.val.length ≤ Usize.max / 32 ∧
+            have hE : ∀ v ∈ Ew.val, v.val.length ≤ ctx.tables.members.entries.val.length +
+                  ctx.tables.application_of.entries.val.length ∧
                 ∀ e ∈ v.val, e.2.val < Ew.val.length ∧ ∀ k, e.1 ≠ .Position k := by
               intro v hv
               obtain ⟨d, hd⟩ := List.mem_iff_getElem?.mp hv
@@ -483,12 +494,24 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
               · unfold AtR at hA
                 rw [hkget] at hA
                 cases hA
-            refine spec_bind (run_spec hp hTb (endsSel_iff c ends) hE (by rw [hll]) hb.start
+            refine spec_bind (run_spec hp hTb (endsSel_iff c ends) (by omega) hE (by rw [hll]) hb.start
               (by rw [hel, hrootv]; exact hrootl) hW0 hcov) ?_
             rintro ⟨r3, w3, b3⟩ hq
             simp only [uncurry, spec_ok]
             cases r3 with
-            | Err s => exact hq
+            | Err s =>
+              refine ⟨hq.1, ?_⟩
+              have h1 := hq.2
+              have h2 := hb.nodes_le
+              have h3 := hb.edges_le
+              have h4 := hb.pats_le
+              have h5 := hb.length_le
+              have h6 : b.nodes.val ≤ m.length + 2 := by split at h2 <;> omega
+              rw [hel] at h1
+              have h7 : ctx.program.definitions.val.length = c.prog.definitions.length := hp.1.length_eq
+              unfold walkSize
+              rw [h7]
+              omega
             | Ok u =>
               dsimp only at hq
               obtain ⟨hI3, hnil, hcov3, hbd⟩ := hq
@@ -513,14 +536,20 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
         · simp only at hr3
           simpa [core.result.Result.Insts.CoreOpsTry.branch,
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-            core.convert.FromSame.from] using hr3.1
+            core.convert.FromSame.from, walkSize] using (⟨hr3.1, by
+              have := hr3.2; simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at this; unfold walkSize; omega⟩ :
+              s3 = .Index ∧ Usize.max / 64 < walkSize ctx heap.cells.val.length cnt)
       · simp only at hr2
         simpa [core.result.Result.Insts.CoreOpsTry.branch,
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          core.convert.FromSame.from] using hr2.1
+          core.convert.FromSame.from, walkSize] using (⟨hr2.1, by
+            have := hr2.2; simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at this; unfold walkSize; omega⟩ :
+            s2 = .Index ∧ Usize.max / 64 < walkSize ctx heap.cells.val.length cnt)
     · simp only at hr1
       simpa [core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-        core.convert.FromSame.from] using hr1.1
+        core.convert.FromSame.from, walkSize] using (⟨hr1.1, by
+          have := hr1.2; simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at this; unfold walkSize; omega⟩ :
+          s1 = .Index ∧ Usize.max / 64 < walkSize ctx heap.cells.val.length cnt)
 
 end Lemma.Link.QueryGraph

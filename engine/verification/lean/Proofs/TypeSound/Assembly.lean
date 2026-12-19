@@ -53,13 +53,13 @@ theorem infra : Infra :=
 
 /-- The local soundness lemmas of all the families. -/
 theorem families : Families where
-  leaf := soundFam_leaf (infra)
+  leaf := soundFam_leaf
   read := soundFam_read (infra)
   apply := soundFam_apply (infra)
   given := soundFam_given (infra)
   unit := soundFam_unit
   prim := soundFam_prim
-  logic := soundFam_logic (infra)
+  logic := soundFam_logic
   iter := soundFam_iter (infra)
   seek := soundFam_seek (infra)
   fold := soundFam_fold (infra)

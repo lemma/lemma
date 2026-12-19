@@ -56,7 +56,6 @@ theorem HoldV.mono {C C' : Check} (hi : ∀ i, C.inst i → C'.inst i)
   | .bool b => .bool b
   | .num q => .num q
   | .amt q m => .amt q m
-  | .radical x d => .radical x d
   | .text s => .text s
   | .range ha hb' => .range (HoldV.mono hi hb ha) (HoldV.mono hi hb hb')
   | .list hs => .list fun t ht => HoldT.mono hi hb (hs t ht)
@@ -181,7 +180,6 @@ theorem selfV (κ : Place) (v : Value)
   | .bool b => .bool b
   | .num q => .num q
   | .amt q m => .amt q m
-  | .radical x d => .radical x d
   | .text s => .text s
   | .range a b => .range (selfV κ a fun cs hc => h cs (.lo hc)) (selfV κ b fun cs hc => h cs (.hi hc))
   | .list ts => .list fun t ht => selfT κ t fun cs hc => h cs (.list ht hc)

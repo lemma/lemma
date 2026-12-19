@@ -17,15 +17,6 @@ namespace Lemma.Ir
 
 open Classical
 
-theorem scaleFactor_of_sizeTy {P : Program} {A : Annotations} {Φ : Frame}
-    {v : Value} {m : Nat} {q : ℝ} (h : ValTy P A Φ v (P.sizeTy m))
-    (mag : v.magnitude = some q) (pos : 0 < q) : ∃ x, scaleFactor v = some x := by
-  unfold Program.sizeTy at h
-  split at h <;> cases h with
-  | scalar ht =>
-    cases v <;> simp_all [Value.OfElem, Value.magnitude, Value.countMagnitude, scaleFactor]
-    rw [← mag] at pos; exact_mod_cast pos
-
 /-- An outcome of a place that is typed by the types of its expression, and the place of a literal
 number has that number: the invariant of the memo of an answer (`SoundIn`, `LitMemo`). -/
 def OkO (c : Ctx) (A : Annotations) (π : Place) (o : Outcome) : Prop :=
@@ -34,7 +25,7 @@ def OkO (c : Ctx) (A : Annotations) (π : Place) (o : Outcome) : Prop :=
     OutcomeTy c.prog A π.frame T o) ∧
   (∀ (Φ : Frame) (q : ℚ), π = ⟨Φ, .number q⟩ → o = .val (.num q)) ∧
   ∀ (Φ : Frame) (m u : Nat) (v : Value), π = ⟨Φ, .sizeOf m u⟩ → o = .val v →
-    ∃ x, scaleFactor v = some x
+    ∃ q, numOf v = some q ∧ 0 < q
 
 theorem OkO.sound {c : Ctx} {A : Annotations} {M : Memo}
     (h : ∀ π o, M π = some o → OkO c A π o) : SoundIn c A M :=
@@ -79,13 +70,8 @@ theorem okO_of_step {c : Ctx} {A : Annotations} {M : Memo} {π : Place}
       cases hs with
       | sizeOf hΦ hD he h ho =>
         subst hov
-        obtain ⟨q, hq, hpos, eq⟩ := sizeOut_val ho
-        rw [eq] at h
-        obtain ⟨t, r, ht, hr, -, -, rfl⟩ := Definition.size_spec he
-        have typed := ((hS.typed.2.2 _ _ hD).2.2 t ht r hr).1
-        have out := (hmo _ _ h).1 _ _ _ _ ((infra).frameOfInstance _ _ _ hj).2
-          (Occ.size hD ht hr) typed
-        exact scaleFactor_of_sizeTy out hq hpos
+        obtain ⟨q, hq, hpos, -⟩ := sizeOut_val ho
+        exact ⟨q, hq, hpos⟩
 
 /-- The reads of the rule of a framed place are framed and its outcome is typed, so that progress is
 the existence of the step, with its reads below the place. -/

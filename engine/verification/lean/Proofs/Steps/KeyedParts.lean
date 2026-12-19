@@ -14,27 +14,31 @@ open Lemma.Ir
 
 theorem kd_partsConflict_plain {x y : Value} (hx : ∀ a b, x ≠ .range a b)
     (hy : ∀ a b, y ≠ .range a b) :
-    PartsConflict x y ↔ ∃ s t, scOf x = some s ∧ scOf y = some t ∧ s.cmp t = some .eq := by
-  simp only [PartsConflict, kd_partMatches_plain hx, kd_partMatches_plain hy, kd_sc_cmp_eq]
+    PartsConflict x y ↔ ∃ s, scOf x = some s ∧ scOf y = some s := by
+  unfold PartsConflict
   constructor
-  · rintro ⟨u, ⟨s, hs, es⟩, t, ht, et⟩
-    exact ⟨s, t, hs, ht, es.trans et.symm⟩
-  · rintro ⟨s, t, hs, ht, h⟩
-    exact ⟨t, ⟨s, hs, h⟩, t, ht, rfl⟩
+  · rintro ⟨s, h1, h2⟩
+    exact ⟨s, (kd_partMatches_plain hx s).mp h1, (kd_partMatches_plain hy s).mp h2⟩
+  · rintro ⟨s, h1, h2⟩
+    exact ⟨s, (kd_partMatches_plain hx s).mpr h1, (kd_partMatches_plain hy s).mpr h2⟩
 
 theorem kd_partsConflict_range_plain {a b : Value} {y : Value} (hy : ∀ c d, y ≠ .range c d) :
     PartsConflict (.range a b) y ↔ ∃ s, scOf y = some s ∧ Ir.partMatches (.range a b) s := by
-  simp only [PartsConflict, kd_partMatches_plain hy]
+  unfold PartsConflict
   constructor
-  · rintro ⟨s, h, t, ht, e⟩
-    exact ⟨t, ht, (kd_range_congr e).mpr h⟩
-  · rintro ⟨s, hs, h⟩
-    exact ⟨s, h, s, hs, kd_sc_cmp_self s⟩
+  · rintro ⟨s, h1, h2⟩
+    exact ⟨s, (kd_partMatches_plain hy s).mp h2, h1⟩
+  · rintro ⟨s, h1, h2⟩
+    exact ⟨s, h2, (kd_partMatches_plain hy s).mpr h1⟩
 
 theorem kd_partsConflict_plain_range {a b : Value} {x : Value} (hx : ∀ c d, x ≠ .range c d) :
     PartsConflict x (.range a b) ↔ ∃ s, scOf x = some s ∧ Ir.partMatches (.range a b) s := by
-  rw [← kd_partsConflict_range_plain hx]
-  exact exists_congr fun _ => and_comm
+  unfold PartsConflict
+  constructor
+  · rintro ⟨s, h1, h2⟩
+    exact ⟨s, (kd_partMatches_plain hx s).mp h1, h2⟩
+  · rintro ⟨s, h1, h2⟩
+    exact ⟨s, (kd_partMatches_plain hx s).mpr h1, h2⟩
 
 theorem kd_partsConflict_ranges {a b c d : Value} :
     PartsConflict (.range a b) (.range c d) ↔
@@ -185,7 +189,11 @@ theorem kd_parts_conflict_spec (heap : eval.heap.Heap) (a b : Usize) (x y : Valu
               simp only [hy', KdOptSc] at e3
               step with kd_sc_cmp_spec e2 e3 as ⟨c, hc⟩
               step with kd_is_eq hc as ⟨r, hr⟩
-              simp [hr]
+              rw [hr, kd_sc_cmp_eq]
+              simp only [Option.some.injEq]
+              constructor
+              · intro h; exact ⟨x2', rfl, h.symm⟩
+              · rintro ⟨t, h1, h2⟩; cases h1; exact h2.symm
 
 /-! ### Keys -/
 

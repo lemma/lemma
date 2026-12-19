@@ -77,7 +77,7 @@ theorem parts_places_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap} 
       exact ⟨t, e, Φ, ht, h1, h2⟩
   | bool h => rw [hc] at h; cases h; exact ⟨[], by simp [partsOf], fun π => by simp⟩
   | num h => rw [hc] at h; cases h; exact ⟨[], by simp [partsOf], fun π => by simp⟩
-  | amt h | radical h | pair h => rw [hc] at h; cases h; exact ⟨[], by simp [partsOf], fun π => by simp⟩
+  | amt h => rw [hc] at h; cases h; exact ⟨[], by simp [partsOf], fun π => by simp⟩
   | text h => rw [hc] at h; cases h; exact ⟨[], by simp [partsOf], fun π => by simp⟩
   | range h => rw [hc] at h; cases h; exact ⟨[], by simp [partsOf], fun π => by simp⟩
   | inst h => rw [hc] at h; cases h; exact ⟨[], by simp [partsOf], fun π => by simp⟩
@@ -108,7 +108,7 @@ theorem scan_valueRep_cell {nodes : List ir.program.Node} {heap : eval.heap.Heap
     | pending hc' _ _ => exact Or.inl ⟨_, _, hc'⟩
   | bool h => rw [hcell] at h; cases h
   | num h => rw [hcell] at h; cases h
-  | amt h | radical h | pair h => rw [hcell] at h; cases h
+  | amt h => rw [hcell] at h; cases h
   | text h => rw [hcell] at h; cases h
   | range h => rw [hcell] at h; cases h
   | inst h => rw [hcell] at h; cases h

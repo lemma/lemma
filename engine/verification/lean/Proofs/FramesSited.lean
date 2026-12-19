@@ -1,5 +1,4 @@
 module
-public import Proofs.SizeOut
 public import Proofs.Stability
 public import Proofs.ListKeys
 public import Proofs.SiteInv
@@ -36,7 +35,6 @@ with the instance of its frame. -/
 inductive HoldV (C : Check) : Value → Prop where
   | bool (b : Bool) : HoldV C (.bool b)
   | num (q : ℚ) : HoldV C (.num q)
-  | radical (x : Radical) (d : Dimension) : HoldV C (.radical x d)
   | amt (q : ℚ) (m : Meas) : HoldV C (.amt q m)
   | text (s : List Nat) : HoldV C (.text s)
   | range {lo hi : Value} : HoldV C lo → HoldV C hi → HoldV C (.range lo hi)
@@ -205,7 +203,7 @@ theorem HoldV.asList_inv {v : Value} {ts : List Thunk} (h : HoldV C v) (hv : v.a
     obtain ⟨r, hr, rfl⟩ := List.mem_map.mp ht
     exact HoldT.ready (HoldV.inst (hi r hr))
   | bool => simp [Value.asList?] at hv
-  | num | radical => simp [Value.asList?] at hv
+  | num => simp [Value.asList?] at hv
   | amt => simp [Value.asList?] at hv
   | text => simp [Value.asList?] at hv
   | range => simp [Value.asList?] at hv
@@ -235,7 +233,6 @@ theorem HoldO.of_violationOf {S : List Source} {o : Outcome} (h : violationOf S 
 theorem HoldV.of_flat : ∀ v : Value, v.Flat → HoldV C v
   | .bool b, _ => .bool b
   | .num q, _ => .num q
-  | .radical x d, _ => .radical x d
   | .amt q m, _ => .amt q m
   | .text s, _ => .text s
   | .range lo hi, h => .range (HoldV.of_flat lo h.1) (HoldV.of_flat hi h.2)
@@ -486,9 +483,15 @@ theorem sizePlaces_sit {names : List (Nat × Nat)} {os : List Outcome}
 
 theorem sizeOut_sit {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
     (h : sizeOut c Φ m u oe = some o) (hoe : HoldO C oe) : HoldO C o := by
-  rcases sizeOut_cases h with rfl | ⟨r, rfl⟩
-  · exact hoe
-  · exact HoldO.raise _ _ _
+  cases oe with
+  | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; exact hoe
+  | val v =>
+    simp only [sizeOut] at h
+    split at h
+    · split at h
+      · simp only [Option.some.injEq] at h; subst h; exact HoldO.raise _ _ _
+      · simp only [Option.some.injEq] at h; subst h; exact hoe
+    · simp at h
 
 /-! ## What the functions of the rules give -/
 
@@ -573,9 +576,9 @@ theorem appendOut_sit {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, HoldV 
 theorem topOut_sit {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
     (hs : ∀ v ∈ vs, HoldV C v) (h : topOut c Φ vs = some o) : HoldO C o := by
   match vs, h with
-  | [l, v], h =>
-    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨ts, hts, h⟩ := Option.map_eq_some_iff.mp h
+  | [l, .num q], h =>
+    simp only [topOut, Option.map_eq_some_iff] at h
+    obtain ⟨ts, hts, h⟩ := h
     split_ifs at h
     · cases h
       have := (hs l (by simp)).asList_inv hts
@@ -619,12 +622,7 @@ theorem unitOut_sit {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : L
     {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : unitOut c Φ names exps dim vs = some o) : HoldO C o := by
   unfold unitOut at h
-  split at h
-  · split at h
-    · exact symbolicAmount_elim h HoldO.violation HoldV.amt HoldV.radical
-    · contradiction
-  rename_i qs _
-  have hro := h
+  obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
   by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
   swap
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hro
@@ -638,12 +636,7 @@ theorem suppliedOut_sit {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : 
     {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : suppliedOut c Φ names n exps dim vs = some o) : HoldO C o := by
   unfold suppliedOut at h
-  split at h
-  · split at h
-    · exact symbolicAmount_elim h HoldO.violation HoldV.amt HoldV.radical
-    · contradiction
-  rename_i qs _
-  have hro := h
+  obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
   by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
   swap
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hro

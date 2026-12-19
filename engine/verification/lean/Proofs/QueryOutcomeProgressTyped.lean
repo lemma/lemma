@@ -335,7 +335,7 @@ theorem hyp_labeled (H : Hyp w A) : Labeled w.ctx.prog := by
 
 theorem sizeOf_nonRigid {ρ : Place} {o : Outcome} (h : MayOut w ρ o) {m u : Nat}
     (he : ρ.expr = .sizeOf m u) {v : Value} (hv : o = .val v) (hr : ¬ v.Rigid) :
-    ∃ x, scaleFactor v = some x := by
+    ∃ q, numOf v = some q ∧ 0 < q := by
   obtain ⟨Φ, e⟩ := ρ
   simp only at he
   subst he hv
@@ -345,8 +345,7 @@ theorem sizeOf_nonRigid {ρ : Place} {o : Outcome} (h : MayOut w ρ o) {m u : Na
     cases hA with
     | step hs _ _ _ =>
       subst hq
-      obtain ⟨_,mag,_⟩ := step_sizeOf_val hs v rfl
-      exact (hr (QuerySimStepStrict.magnitude_rigid mag)).elim
+      exact step_sizeOf_val hs v rfl
     | keys hx => rcases hx with ⟨h, _⟩ | ⟨h, _⟩ <;> cases h
   | free _ _ hv' => exact absurd (hv' v hq.symm) hr
   | split _ _ _ hv' => exact absurd (hv' v hq.symm) hr

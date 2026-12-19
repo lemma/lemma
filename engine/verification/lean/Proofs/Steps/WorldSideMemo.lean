@@ -1,6 +1,5 @@
 module
-public import Proofs.Steps.SizeFactor
-public import Proofs.Steps.WitnessTyped
+public import Proofs.Steps.SizeNumber
 public import Proofs.Steps.PinnedKeyed
 public import Proofs.Steps.WorldSideKeyed
 
@@ -65,7 +64,7 @@ theorem witness_rigid {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (c' : C
 /-- **A witness of the size of a unit** is a number greater than zero, but in the mode `cond`. -/
 theorem witness_size (F : Family.FamWorld w A) {ρ : Place} (hg : Late.GoodP w A ρ) {a : ARec} (h : Late.ARec.Rep w ρ a) {m : Mode} (hm : m ≠ .cond)
     {Φ : Frame} {mm u : Nat} (hρ : ρ = ⟨Φ, .sizeOf mm u⟩) {v : Value}
-    (ho : .val v ∈ witnesses w.ctx ρ a.rep m) : ∃ x, scaleFactor v = some x := by
+    (ho : .val v ∈ witnesses w.ctx ρ a.rep m) : ∃ q, numOf v = some q ∧ 0 < q := by
   obtain ⟨x, hx, -, hxe⟩ := witness_real h w.ctx m ho
   rw [hxe v rfl] at hx
   subst hρ
@@ -73,12 +72,12 @@ theorem witness_size (F : Family.FamWorld w A) {ρ : Place} (hg : Late.GoodP w A
   obtain ⟨-, hnp | ⟨hc, -⟩⟩ := witness_rigid h w.ctx m ho hrig
   swap
   · exact absurd hc hm
-  exact pinned_size_factor F hg hx hnp
+  exact pinned_size_number F hx hnp
 
 theorem witness_size_memo (F : Family.FamWorld w A) {R : Place → ARec} {m : Mode}
     {rs : List Place} {N : Memo} (hm : m ≠ .cond) (hW : WitMemo w.ctx R m rs N)
     (hdom : ∀ ρ x, N ρ = some x → ρ ∈ rs) (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ))
-    (hg : ∀ ρ ∈ rs, Late.GoodP w A ρ) : SizeInputsOk N := by
+    (hg : ∀ ρ ∈ rs, Late.GoodP w A ρ) : SizeMemo N := by
   intro Φ mm u v hv
   have mem := hdom _ _ hv
   exact witness_size F (hg _ mem) (hA _ mem) hm rfl (hW _ mem _ hv)
@@ -272,7 +271,7 @@ rigid or lists, and a `top` record holds no lists). In the mode `cond` the witne
 boolean `given` is not `present`, so the statement needs `m ≠ .cond`. -/
 theorem pendingOk_witnesses {R : Place → ARec} {m : Mode} {rs : List Place} {M : Memo}
     (hm : m ≠ .cond) (hW : WitMemo w.ctx R m rs M) (hdom : ∀ ρ x, M ρ = some x → ρ ∈ rs)
-    (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) : Lemma.Link.PendingGivenOk w.ctx M := by
+    (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) : Lemma.Link.PendingOk w.ctx M := by
   intro Φ l o hM hb hr
   have hρ := hdom _ _ hM
   have h := hA _ hρ
@@ -365,8 +364,7 @@ theorem stepSide_witnesses (F : Family.FamWorld w A) (hR : Lemma.Link.StepInput 
       keyedRangeLast := ?_
       lookupDistinct := ?_
       lookupRangeLast := ?_
-      pending := ?_
-      unitFactors := ?_ }
+      pending := ?_ }
   · intro fl hx
     simp only at hx
     subst hx
@@ -420,12 +418,7 @@ theorem stepSide_witnesses (F : Family.FamWorld w A) (hR : Lemma.Link.StepInput 
     have ne : m ≠ .cond := by
       intro hm
       rcases hst hm with ⟨os, h | h⟩ | ⟨d, bs, ty, h⟩ <;> cases h
-    exact ⟨pendingOk_witnesses ne hW hdom hA,witness_size_memo F ne hW hdom hA hg⟩
-  · intro fs hx
-    simp only at hx
-    subst hx
-    refine witness_size_memo F (fun hm => ?_) hW hdom hA hg
-    rcases hst hm with ⟨os, h | h⟩ | ⟨d, bs, ty, h⟩ <;> cases h
+    exact pendingOk_witnesses ne hW hdom hA
 
 /-! ## `StepAt` and `StepCursor` for a step of `search` -/
 

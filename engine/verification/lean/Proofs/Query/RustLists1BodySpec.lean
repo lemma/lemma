@@ -266,7 +266,7 @@ theorem body_operator_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
     simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
     refine ⟨Kept.refl hw hcs, fun e' he => ?_, fun res hres => by cases hres⟩
     cases he
-    exact askErr_one hrho ⟨hq, below_list F Q.good (bodyOp_listOf hb)⟩
+    exact askErr_one hrho ⟨hq, wanted_list F Q.good (bodyOp_listOf hb)⟩
   | Ok val =>
     obtain ⟨hρl, hval⟩ := hok0 val rfl
     have hA := P.recs _ hρl
@@ -317,7 +317,7 @@ theorem body_operator_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
           obtain ⟨hk, hask⟩ := Sr.askErr_values (fun hs hq => map_prefix_val hs hq)
             (fun _ _ _ => throughOk_of_not_cut (fun y hy h => by
               obtain rfl : l = y := by simp_all [Expr.through?, Expr.bodyOp?]
-              exact hch h.2) _) hpost
+              exact hch h.2) (fun y b hb => by cases hb; exact hch) _) hpost
           simp only [Std.uncurry_apply_pair, QueryWorld.branch_err', bind_ok,
             QueryWorld.from_residual_err', spec_ok]
           exact ⟨hk, fun e'' he => by cases he; exact hask, fun res hres => by cases hres⟩

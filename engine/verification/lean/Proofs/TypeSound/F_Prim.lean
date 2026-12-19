@@ -241,6 +241,19 @@ theorem opType_noinst {op : Op} {args : List (Elem × Option ℚ)} {E : Elem}
 
 /-! ## Ranges -/
 
+theorem scOf_cmp {E : Elem} {va vb : Value} (hE : E = .number ∨ ∃ m, E = .measure m)
+    (ha : va.OfElem E) (hb : vb.OfElem E) :
+    ∃ a b, scOf va = some a ∧ scOf vb = some b ∧ ∃ ord, a.cmp b = some ord := by
+  rcases hE with rfl | ⟨m, rfl⟩
+  · obtain ⟨x, rfl, _⟩ := ofElem_number.mp ha
+    obtain ⟨y, rfl, _⟩ := ofElem_number.mp hb
+    exact ⟨.num x, .num y, rfl, rfl, _, rfl⟩
+  · obtain ⟨x, rfl, _⟩ := ofElem_measure.mp ha
+    obtain ⟨y, rfl, _⟩ := ofElem_measure.mp hb
+    cases m with
+    | ratio => exact ⟨.ratio x, .ratio y, rfl, rfl, _, rfl⟩
+    | dimension d => exact ⟨.num x, .num y, rfl, rfl, _, rfl⟩
+
 theorem Sc.cmp_swap {a b : Sc} {ord : Ordering} (h : a.cmp b = some ord) :
     b.cmp a = some ord.swap := by
   cases a <;> cases b <;> simp [Sc.cmp] at h ⊢

@@ -131,13 +131,14 @@ theorem ν_lt_μ {σ ρ : Place} (hl : ¬ LeafW w σ) (hl' : ¬ LeafW w ρ) (hr 
   unfold ν
   simp [hl, hl', Prod.Lex.toLex_lt_toLex, hr]
 
-/-- The place `ρ` is good and below `π` in the order of the demand. -/
+/-- The place `ρ` is good and below `π` in the order of the demand, in a frame that satisfies every
+check that the frame of `π` does. -/
 def Below (w : Late.World) (A : Annotations) (π ρ : Place) : Prop :=
-  Late.GoodP w A ρ ∧ ν w A ρ < ν w A π
+  Late.GoodP w A ρ ∧ ν w A ρ < ν w A π ∧ Late.Within w A π ρ
 
-theorem below_of_mu {π ρ : Place} (hnl : ¬ LeafW w π) (h : Late.GoodP w A ρ ∧ μ w A ρ < μ w A π) :
-    Below w A π ρ := by
-  refine ⟨h.1, ?_⟩
+theorem below_of_mu {π ρ : Place} (hnl : ¬ LeafW w π) (h : Late.GoodP w A ρ ∧ μ w A ρ < μ w A π)
+    (hW : Late.Within w A π ρ) : Below w A π ρ := by
+  refine ⟨h.1, ?_, hW⟩
   by_cases hl : LeafW w ρ
   · exact ν_lt_leaf hl hnl
   · exact ν_lt_μ hl hnl h.2
@@ -145,7 +146,7 @@ theorem below_of_mu {π ρ : Place} (hnl : ¬ LeafW w π) (h : Late.GoodP w A ρ
 /-- A place read is below the place. -/
 theorem below_read (H : Late.RankedWorld w A) {π ρ : Place} (hg : Late.GoodP w A π) (h : Late.MayRead' w π ρ) :
     Below w A π ρ :=
-  below_of_mu (fun hl => leaf_noRead hl h) (H.read hg h)
+  below_of_mu (fun hl => leaf_noRead hl h) (H.read hg h) (Late.within_read H hg h)
 
 theorem not_leaf_of {π : Place} (h1 : ∀ f n args, π.expr ≠ .apply f n args)
     (h2 : ∀ l fb, π.expr ≠ .given l fb) : ¬ LeafW w π := by
@@ -157,31 +158,31 @@ theorem not_leaf_of {π : Place} (h1 : ∀ f n args, π.expr ≠ .apply f n args
 theorem below_operand (H : Late.RankedWorld w A) {Φ : Frame} {e l : Expr} (hg : Late.GoodP w A ⟨Φ, e⟩)
     (h : e.bodyOp?.map (·.1) = some l ∨ e.picksFrom? = some l ∨ e = .unique l ∨ e = .index l) :
     Below w A ⟨Φ, e⟩ ⟨Φ, l⟩ := by
-  refine below_of_mu (not_leaf_of ?_ ?_) (H.operand hg h) <;> intros <;> rintro (rfl : e = _) <;>
+  refine below_of_mu (not_leaf_of ?_ ?_) (H.operand hg h) .same <;> intros <;> rintro (rfl : e = _) <;>
     simp [Expr.bodyOp?, Expr.picksFrom?] at h
 
 /-- The operand of a projection is below it. -/
 theorem below_project (H : Late.RankedWorld w A) {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat}
     {ty : Ty} (hg : Late.GoodP w A ⟨Φ, .project e l ds ty⟩) :
     Below w A ⟨Φ, .project e l ds ty⟩ ⟨Φ, e⟩ :=
-  below_of_mu (not_leaf_of (by simp) (by simp)) (H.project hg)
+  below_of_mu (not_leaf_of (by simp) (by simp)) (H.project hg) .same
 
 /-- The body at the unknown element is below the list operator. -/
 theorem below_body (H : Late.RankedWorld w A) {Φ : Frame} {e l b : Expr} (hg : Late.GoodP w A ⟨Φ, e⟩)
-    (h : e.bodyOp? = some (l, b)) :
+    (h : e.bodyOp? = some (l, b)) (hp : Late.MayBePresent w ⟨Φ, l⟩) :
     Below w A ⟨Φ, e⟩ ⟨Φ.extend e (.pending l Φ) 0, b⟩ := by
-  refine below_of_mu (not_leaf_of ?_ ?_) (H.body hg h) <;> intros <;> rintro (rfl : e = _) <;>
+  refine below_of_mu (not_leaf_of ?_ ?_) (H.body hg h) (Late.within_body hg h hp) <;> intros <;> rintro (rfl : e = _) <;>
     simp [Expr.bodyOp?] at h
 
 /-- The list of an unknown element is below it. -/
 theorem below_element (H : Late.RankedWorld w A) {Φ : Frame} {k : Nat} {l : Expr} {Ψ : Frame}
     {op : Expr} (hg : Late.GoodP w A ⟨Φ, .binder k⟩)
     (h : Φ.bound[k]? = some ((.pending l Ψ, 0), op)) : Below w A ⟨Φ, .binder k⟩ ⟨Ψ, l⟩ :=
-  below_of_mu (not_leaf_of (by simp) (by simp)) (H.element hg h)
+  below_of_mu (not_leaf_of (by simp) (by simp)) (H.element hg h) (Late.within_element h)
 
 /-- A leaf that a good place which is none needs is below it. -/
-theorem below_leaf {π ρ : Place} (hnl : ¬ LeafW w π) (hg : Late.GoodP w A ρ) (hl : LeafW w ρ) :
-    Below w A π ρ :=
-  ⟨hg, ν_lt_leaf hl hnl⟩
+theorem below_leaf {π ρ : Place} (hnl : ¬ LeafW w π) (hg : Late.GoodP w A ρ) (hl : LeafW w ρ)
+    (hW : Late.Within w A π ρ) : Below w A π ρ :=
+  ⟨hg, ν_lt_leaf hl hnl, hW⟩
 
 end Lemma.Link.WorldEnsure

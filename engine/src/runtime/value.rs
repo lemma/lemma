@@ -2,15 +2,12 @@
 use super::{segments, ExecutionPlan, RequestError, Response, Span, ViolationSource};
 use crate::core::{
     eval::{
-        exact,
         heap::{Cell, Measure, Req},
         outcome::Outcome,
     },
     math::{
-        biquadratic,
         naturals::{self as nat, Natural},
-        quadratic::{self, Quadratic},
-        rationals::{is_zero, parts, Parts, Rational},
+        rationals::{parts, Parts},
     },
 };
 use serde::{ser::SerializeStruct, Serializer};
@@ -40,42 +37,10 @@ fn rational<S: Serializer>(x: &Parts, serializer: S) -> Result<S::Ok, S::Error> 
     s.end()
 }
 
-/// One term in an exact sum. Multiply the coefficient by the principal
-/// square root of each radicand. The empty product is one.
-#[derive(serde::Serialize)]
-pub struct RadicalTerm {
-    #[serde(serialize_with = "rational")]
-    pub coefficient: Parts,
-    #[serde(serialize_with = "radicands")]
-    pub radicands: Vec<Parts>,
-}
-
-fn radicands<S: Serializer>(values: &[Parts], serializer: S) -> Result<S::Ok, S::Error> {
-    #[derive(serde::Serialize)]
-    struct Fraction<'a>(#[serde(serialize_with = "rational")] &'a Parts);
-    serializer.collect_seq(values.iter().map(Fraction))
-}
-
-fn radical_terms(x: &Quadratic, outer: Option<&Rational>, terms: &mut Vec<RadicalTerm>) {
-    for (q, root) in [
-        (&x.constant, None),
-        (&x.coefficient, Some(quadratic::radicand(x))),
-    ] {
-        if !is_zero(q) {
-            terms.push(RadicalTerm {
-                coefficient: parts(q),
-                radicands: root.into_iter().chain(outer).map(parts).collect(),
-            });
-        }
-    }
-}
-
 #[derive(serde::Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum Value {
     Boolean(bool),
-    Radical(Vec<RadicalTerm>),
-    RadicalAmount(Vec<RadicalTerm>, Vec<(Span, i64)>),
     Number(#[serde(serialize_with = "rational")] Parts),
     Text(String),
     Ratio(#[serde(serialize_with = "rational")] Parts),
@@ -127,39 +92,17 @@ impl<P: Deref<Target = ExecutionPlan>> Response<P> {
 
     fn endpoint(&self, id: usize) -> Value {
         let heap = self.heap();
-        let dimensions = |d| {
-            heap.dims_of(d)
-                .iter()
-                .map(|&(measure, power)| (self.sources().measures[measure].clone(), power))
-                .collect()
-        };
-        let radical = |terms, d| {
-            if heap.dims_of(d).is_empty() {
-                Value::Radical(terms)
-            } else {
-                Value::RadicalAmount(terms, dimensions(d))
-            }
-        };
         match heap.cells[id] {
             Cell::Bool(b) => Value::Boolean(b),
-            Cell::Radical(i, d) => {
-                let mut terms = Vec::new();
-                radical_terms(&exact::read(heap, i), None, &mut terms);
-                radical(terms, d)
-            }
-            Cell::Pair(i, d) => {
-                let x = exact::read_pair(heap, i);
-                let (a, b, r) = biquadratic::parts(&x);
-                let mut terms = Vec::new();
-                radical_terms(a, None, &mut terms);
-                radical_terms(b, Some(r), &mut terms);
-                radical(terms, d)
-            }
             Cell::Num(n) => Value::Number(parts(&heap.rational(n))),
             Cell::Amount(n, Measure::Ratio) => Value::Ratio(parts(&heap.rational(n))),
-            Cell::Amount(n, Measure::Dimension(d)) => {
-                Value::Amount(parts(&heap.rational(n)), dimensions(d))
-            }
+            Cell::Amount(n, Measure::Dimension(d)) => Value::Amount(
+                parts(&heap.rational(n)),
+                heap.dims_of(d)
+                    .iter()
+                    .map(|&(measure, power)| (self.sources().measures[measure].clone(), power))
+                    .collect(),
+            ),
             Cell::Text(t) => Value::Text(
                 heap.words_of(t)
                     .iter()
@@ -218,7 +161,7 @@ impl From<&Req> for Requirement {
             Req::InsideDomain(..) => Self::InsideDomain,
             Req::WithinExactLimit(..) => Self::WithinExactLimit,
             Req::PrecisionEnough(..) => Self::PrecisionEnough,
-            Req::ScalePositive(..) | Req::ExactScalePositive(..) => Self::ScalePositive,
+            Req::ScalePositive(..) => Self::ScalePositive,
             Req::ListNotEmpty => Self::ListNotEmpty,
             Req::CountWhole(..) => Self::CountWhole,
             Req::Match(..) => Self::Match,

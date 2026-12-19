@@ -51,7 +51,8 @@ theorem At.grow (A : At nodes c w R E id π pi W heap ps) (he : HeapExtends heap
   have M : Move nodes c w id W heap ps W heap' ps 0 :=
     ⟨⟨he, hwf, rfl, rfl, List.prefix_refl _, rfl, List.prefix_refl _, rfl, rfl, rfl, by simp, by simp,
       List.prefix_refl _, WorldMono.worldCore_mono A.known.core he hwf hsm⟩, by simp, fun _ _ => rfl,
-      fun _ _ _ h => Or.inl h⟩
+      fun _ _ _ h => Or.inl h,
+      fun _ h => Or.inl h, fun _ v h => ⟨v, h, Nat.le_refl _⟩⟩
   exact ⟨M, A.next M (A.known.move M A.known.wanted fun _ h => Or.inl h)⟩
 
 /-- A rule that changes nothing gives its result. -/
@@ -134,7 +135,10 @@ theorem rule_id_spec (A : At nodes c w R E id π pi W heap ps) {p : eval.outcome
       exact Or.inr (by simp [alloc.vec.Vec.new])
   have M : Move nodes c w id W heap ps W1 heap ps1 n := by
     refine ⟨⟨heapExtends_refl _, A.known.wf, by rw [he], by rw [he], hpre, hlen, by rw [he], by
-      rw [he], by rw [he], by rw [he], hwt, hpv, by rw [he], hW1⟩, hf, fun i hi => ?_, fun i v _ => hasked i v⟩
+      rw [he], by rw [he], by rw [he], hwt, hpv, by rw [he], hW1⟩, hf, fun i hi => ?_, fun i v _ => hasked i v,
+      fun _ h => Or.inl (by rw [he] at h; exact h), fun i v hv => ⟨v, ?_, Nat.le_refl _⟩⟩
+    swap
+    · rw [hask, List.getElem?_append_left (List.getElem?_eq_some_iff.mp hv).1]; exact hv
     have hil : i < W.table.records.val.length := by
       rw [A.known.core.table.2.2.1, ← A.known.core.finishedLen]
       exact (List.getElem?_eq_some_iff.mp hi).1
@@ -186,8 +190,8 @@ theorem PlacesOf.insert {s : eval.query.table.IdSet} {S : Place → Prop} (h : P
 theorem NeedOf.move {q : eval.outcome.Place} (h : NeedOf nodes c w W heap ps π q)
     (hW : WorldCore nodes c w W heap ps) {n : Nat} (M : Move nodes c w id W heap ps W' heap' ps' n) :
     NeedOf nodes c w W' heap' ps' π q := by
-  obtain ⟨ρ, h1, h2, h3, h4⟩ := h
-  refine ⟨ρ, heapExtends_place M.step.heap h1, h2, h3, fun i hi => ?_⟩
+  obtain ⟨ρ, h1, h2, h3, h4, h5⟩ := h
+  refine ⟨ρ, heapExtends_place M.step.heap h1, h2, h3, fun i hi => ?_, h5⟩
   rw [M.finished]
   by_cases hil : i < ps.length
   · have hl := hW.finishedLen
@@ -223,12 +227,12 @@ theorem recall_spec (A : At nodes c w R E id π pi W heap ps) {p : eval.outcome.
     cases b with
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-      refine ⟨ps1, n, M, ?_, ?_, ?_⟩
+      refine ⟨ps1, n, M, ?_, by rw [K.wanted]; exact List.nodup_singleton _, ?_, ?_⟩
       · rw [K.wanted]; have := usize_big; simp; omega
       · intro x hx
         rw [K.wanted, List.mem_singleton] at hx
         subst hx
-        refine ⟨ρ, hp, hb.1, hb.2, fun j hj => ?_⟩
+        refine ⟨ρ, hp, hb.1, hb.2.1, fun j hj => ?_, hb.2.2⟩
         rw [(K.core.table.2.1.getElem?_inj hil).mp (hi.trans hj.symm)] at hb1
         exact hb1
       · intro v hv
@@ -252,7 +256,7 @@ theorem recall_spec (A : At nodes c w R E id π pi W heap ps) {p : eval.outcome.
 /-- **`World::late`**: the record that the round before found of a place, which is then one that the
 rounds read late. -/
 theorem late_spec (A : At nodes c w R E id π pi W heap ps) (hc : w.cut) {p : eval.outcome.Place}
-    {ρ : Place} (hp : PlaceRep nodes heap p ρ) (hg : Late.GoodP w c.ann ρ) :
+    {ρ : Place} (hp : PlaceRep nodes heap p ρ) (hg : Near w c.ann π ρ) :
     eval.query.world.World.late W p ⦃ r => Post nodes c w R E id π W heap ps r.1 r.2 heap
       fun t ps' => LateAt nodes heap ps' r.2.ways t (E ρ) ∧ InLater r.2 ps' ρ ⦄ := by
   unfold eval.query.world.World.late
@@ -295,7 +299,7 @@ theorem late_spec (A : At nodes c w R E id π pi W heap ps) (hc : w.cut) {p : ev
         rw [← hs.1] at hx
         rcases (hmem x).mp hx with h | rfl
         · exact hxl x h
-        · exact ⟨ρ, hi, hg⟩⟩ }
+        · exact ⟨ρ, hi, hg.1⟩⟩ }
     have M2 : Move nodes c w id W1 heap ps1 { W1 with later := s } heap ps1 0 :=
       ⟨⟨heapExtends_refl _, K.wf, rfl, rfl, List.prefix_refl _, rfl, List.prefix_refl _, rfl, rfl, rfl,
         by simp, by simp, by
@@ -303,7 +307,10 @@ theorem late_spec (A : At nodes c w R E id π pi W heap ps) (hc : w.cut) {p : ev
           rw [hs.1, hxs.1]
           split
           · exact List.prefix_refl _
-          · exact List.prefix_append _ _, hcore⟩, by simp, fun _ _ => rfl, fun _ _ _ h => Or.inl h⟩
+          · exact List.prefix_append _ _, hcore⟩, by simp, fun _ _ => rfl, fun _ _ _ h => Or.inl h, fun x hx => by
+        rcases (hmem x).mp hx with h | rfl
+        · exact Or.inl (by rw [hxs.1]; exact h)
+        · exact Or.inr ⟨π, ρ, QueryWays.pre_get M.step.places A.at_, hi, hg.2⟩, fun _ v h => ⟨v, h, Nat.le_refl _⟩⟩
     refine (spec_ok _).mpr ⟨ps1, _, M.trans M2, K.move M2 K.wanted fun _ h => Or.inl h,
       ⟨h1, ?_, ?_⟩, i.val, hi, (hmem _).mpr (Or.inr rfl)⟩
     · rw [h3]; exact hrec.2.1

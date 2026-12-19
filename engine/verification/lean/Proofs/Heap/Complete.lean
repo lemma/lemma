@@ -22,7 +22,7 @@ def reqDraftParts : eval.heap.ReqDraft → List Nat
   | .StepPositive u => [u.val]
   | .InsideDomain _ a => a.val.map (·.val)
   | .PrecisionEnough _ a => a.val.map (·.val)
-  | .ExactScalePositive _ _ u | .CountWhole u => [u.val]
+  | .CountWhole u => [u.val]
   | .Match a => a.val.map (·.val)
   | .KeyContainsValue u => [u.val]
   | .KeysDistinct a => a.val.map (·.val)
@@ -31,8 +31,6 @@ def reqDraftParts : eval.heap.ReqDraft → List Nat
 
 /-- The ids of the heap that a draft holds (`cellParts` of the cell it is: `cellParts_view`). -/
 def draftParts : eval.heap.Draft → List Nat
-  | .Radical id _ => [id.constant.val, id.coefficient.val, id.radicand.val]
-  | .Pair id _ => [id.base.constant.val, id.base.coefficient.val, id.base.radicand.val, id.coefficient.val, id.mixed.val, id.radicand.val]
   | .PathPush p _ => [p.val]
   | .Range a b => [a.val, b.val]
   | .List l => l.val.map (·.val)
@@ -73,7 +71,6 @@ theorem reqParts_view {r : eval.heap.Req} {rd : eval.heap.ReqDraft} (hr : ReqDra
   all_goals first
     | rw [hr]
     | (unfold spanIds; rw [hr.2.2])
-    | rw [hr.2.2]
     | (unfold spanIds; rw [hr.2])
 
 /-- The parts of a cell are those of its draft. -/
@@ -81,9 +78,8 @@ theorem cellParts_view (hv : eval.heap.view heap c = ok d) : cellParts heap c = 
   have hd := (view_eq_ok_iff _ _ _).mp hv
   cases c <;> cases d <;> simp only [CellDraft] at hd <;> simp only [cellParts, draftParts]
   all_goals first
-    | (obtain ⟨rfl, _⟩ := hd; rfl)
     | (obtain ⟨rfl, rfl, rfl, rfl⟩ := hd; rfl)
-    | (obtain ⟨rfl, rfl, -, e⟩ := hd; rw [e])
+    | (obtain ⟨rfl, rfl, -, e⟩ := hd; first | rfl | rw [e])
     | (obtain ⟨rfl, hr⟩ := hd; rw [reqParts_view hr])
     | obtain ⟨rfl, rfl⟩ := hd
     | (unfold spanIds; rw [hd.2.1, hd.2.2.2])
@@ -281,60 +277,32 @@ theorem UniqBelow.value_draft {d d' : eval.heap.Draft} {v : Value}
     (hp : ∀ j ∈ draftParts d, j < n) (hp' : ∀ j ∈ draftParts d', j < n)
     (hl : DraftValid heap d) (hl' : DraftValid heap d')
     (h1 : ValueDraftRep nodes heap d v) (h2 : ValueDraftRep nodes heap d' v) : d = d' := by
-  cases v
-  case radical x D =>
-    cases x <;> cases d <;> simp only [ValueDraftRep] at h1 <;> cases d' <;>
-      simp only [ValueDraftRep] at h2
-    · rename_i id dim other dim'
-      obtain ⟨dm,_,a, b, c⟩ := h1
-      obtain ⟨dn,_,A, B, C⟩ := h2
-      have dims := Slice.ext _ _ ((dim_inj dm dn).mpr rfl)
-      have ha := usize_ext (hu.value _ _ _ a A (hp _ (by simp [draftParts])) (hp' _ (by simp [draftParts])))
-      have hb := usize_ext (hu.value _ _ _ b B (hp _ (by simp [draftParts])) (hp' _ (by simp [draftParts])))
-      have hc := usize_ext (hu.value _ _ _ c C (hp _ (by simp [draftParts])) (hp' _ (by simp [draftParts])))
-      cases id; cases other
-      simp only at ha hb hc
-      subst_vars; rfl
-    · rename_i id dim other dim'
-      obtain ⟨dm,_,_,a, b, c, d, e, f⟩ := h1
-      obtain ⟨dn,_,_,A, B, C, D, E, F⟩ := h2
-      have dims := Slice.ext _ _ ((dim_inj dm dn).mpr rfl)
-      have ha := usize_ext (hu.value _ _ _ a A (hp _ (by simp [draftParts])) (hp' _ (by simp [draftParts])))
-      have hb := usize_ext (hu.value _ _ _ b B (hp _ (by simp [draftParts])) (hp' _ (by simp [draftParts])))
-      have hc := usize_ext (hu.value _ _ _ c C (hp _ (by simp [draftParts])) (hp' _ (by simp [draftParts])))
-      have hd := usize_ext (hu.value _ _ _ d D (hp _ (by simp [draftParts])) (hp' _ (by simp [draftParts])))
-      have he := usize_ext (hu.value _ _ _ e E (hp _ (by simp [draftParts])) (hp' _ (by simp [draftParts])))
-      have hf := usize_ext (hu.value _ _ _ f F (hp _ (by simp [draftParts])) (hp' _ (by simp [draftParts])))
-      obtain ⟨⟨_,_,_⟩,_,_,_⟩ := id
-      obtain ⟨⟨_,_,_⟩,_,_,_⟩ := other
-      simp only at ha hb hc hd he hf
-      subst_vars; rfl
-  all_goals cases d <;> simp only [ValueDraftRep] at h1; cases d' <;>
+  cases d <;> cases v <;> simp only [ValueDraftRep] at h1 <;> cases d' <;>
     simp only [ValueDraftRep] at h2
-  case bool.Bool.Bool => rw [h1, h2]
-  case num.Num.Num =>
+  case Bool.bool.Bool => rw [h1, h2]
+  case Num.num.Num =>
     obtain ⟨r, rfl, hv, hq⟩ := h1
     obtain ⟨r', rfl, hv', hq'⟩ := h2
     rw [hv.unique hv' (hq.trans hq'.symm)]
-  case amt.Amount.Amount m m' =>
+  case Amount.amt.Amount m _ _ m' =>
     obtain ⟨⟨r, rfl, hv, hq⟩, hm⟩ := h1
     obtain ⟨⟨r', rfl, hv', hq'⟩, hm'⟩ := h2
     rw [hv.unique hv' (hq.trans hq'.symm), measDraft_unique hm hm']
-  case text.Text.Text w w' =>
+  case Text.text.Text w _ w' =>
     exact congrArg _ (Slice.ext _ _ ((List.map_injective_iff.mpr
       (fun (x y : U32) (hxy : x.val = y.val) => UScalar.eq_of_val_eq hxy)) (h1.trans h2.symm)))
-  case range.Range.Range a b a' b' =>
+  case Range.range.Range a b _ _ a' b' =>
     have ea := hu.value _ _ _ h1.1 h2.1 (hp _ (by simp [draftParts])) (hp' _ (by simp [draftParts]))
     have eb := hu.value _ _ _ h1.2 h2.2 (hp _ (by simp [draftParts])) (hp' _ (by simp [draftParts]))
     rw [usize_ext ea, usize_ext eb]
-  case list.List.List l l' =>
+  case List.list.List l _ l' =>
     exact congrArg _ (slice_usizes_ext (forall₂_unique hu.thunk h1 h2
       (fun x hx => hp x (by simpa [draftParts] using hx))
       (fun x hx => hp' x (by simpa [draftParts] using hx))))
-  case inst.Inst.Inst =>
+  case Inst.inst.Inst =>
     rw [usize_ext (hu.inst _ _ _ h1 h2 (hp _ (by simp [draftParts]))
       (hp' _ (by simp [draftParts])))]
-  case keyed.Keyed.Keyed rs vs rs' vs' =>
+  case Keyed.keyed.Keyed rs vs _ rs' vs' =>
     have hV : ∀ x ∈ vs.val.map (·.val), x < n := fun x hx =>
       hp x (by simp only [draftParts]; exact List.mem_append_right _ hx)
     have hV' : ∀ x ∈ vs'.val.map (·.val), x < n := fun x hx =>
@@ -438,10 +406,6 @@ theorem UniqBelow.req_draft {r r' : eval.heap.ReqDraft} {q : Requirement}
   case stepPositive.StepPositive.StepPositive =>
     rw [usize_ext (hu.value _ _ _ h1 h2 (hp _ (by simp [reqDraftParts]))
       (hp' _ (by simp [reqDraftParts])))]
-  case exactScalePositive.ExactScalePositive.ExactScalePositive =>
-    rw [natRep_ext h1.1 h2.1, natRep_ext h1.2.1 h2.2.1,
-      usize_ext (hu.value _ _ _ h1.2.2 h2.2.2 (hp _ (by simp [reqDraftParts]))
-        (hp' _ (by simp [reqDraftParts])))]
   case countWhole.CountWhole.CountWhole =>
     rw [usize_ext (hu.value _ _ _ h1 h2 (hp _ (by simp [reqDraftParts]))
       (hp' _ (by simp [reqDraftParts])))]

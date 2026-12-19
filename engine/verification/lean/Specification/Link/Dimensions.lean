@@ -4,8 +4,8 @@ public import Specification.Link.Steps
 /-! The dimensions that the rules of units compute (`engine/src/core/eval/context.rs`) as the dimensions of
 the specification.
 
-`Ctx::dimension_of_measure` and `Ctx::factors_dimension` give a dimension in `i128`: a sum of up to
-2^32 factors, each an exponent of an `i64` to the dimension of a measure (exponents within 1,024),
+`Ctx::dimension_of_measure` and `Ctx::factors_dimension` give a dimension in `i128`: a sum of fewer
+than 2^64 factors, each an exponent of an `i64` to the dimension of a measure (exponents within 1,024),
 is below 2^127. `Ctx::factors_dimension_narrow` is the dimension of an `i64` when its exponents are
 of an `i64`, as the dimension of the unit of a typed place is. -/
 
@@ -31,14 +31,14 @@ def Helper.dimOfMeasure : Prop :=
     ∃ r, eval.context.Ctx.dimension_of_measure ctx m = .ok r ∧
       DimWide (r.val.map fun p => (p.1, p.2.val)) (c.prog.dim m.val)
 
-/-- `Ctx::factors_dimension` is `Program.factorsDim`, for fewer than 2^32 factors: the sum of the
-exponents times the dimensions of the measures does not overflow `i128`. (A slice of more than 2^54
-factors would overflow, which no request has.) -/
+/-- `Ctx::factors_dimension` is `Program.factorsDim`, for any number of factors: the sum of the
+exponents (below 2^31) times the dimensions of the measures (at most 1024) does not overflow
+`i128`. -/
 def Helper.factorsDim : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (fs : Slice (Usize × I64))
     (fl : List (Key × Nat × Nat × Int)),
-    StepEnvCore ctx heap c memo es → fs.val.length < nameLimit →
+    StepEnvCore ctx heap c memo es →
     List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
       NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) fs.val fl →
     ∃ r, eval.context.Ctx.factors_dimension ctx fs = .ok r ∧
@@ -49,7 +49,7 @@ def Helper.factorsDimNarrow : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (fs : Slice (Usize × I64))
     (fl : List (Key × Nat × Nat × Int)),
-    StepEnvCore ctx heap c memo es → fs.val.length < nameLimit →
+    StepEnvCore ctx heap c memo es →
     List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
       NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) fs.val fl →
     (c.prog.factorsDim fl).Fits64 →

@@ -71,8 +71,8 @@ theorem cost_of_rule_room {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       cases hst
       simp only [Outcome.listLen, List.length_map]
       rcases hhas with h | ⟨m, u, h⟩
-      · have := henc.1.2.2.1.2.2.2.2.2.2.2.1 _ h
-        simp only [Expr.parts] at this
+      · have := (henc.1.2.2.1.2.2.2.2.2.2.1 _ h).1
+        simp only [Expr.parts, nameLimit] at this
         omega
       · cases h
     case append a b =>

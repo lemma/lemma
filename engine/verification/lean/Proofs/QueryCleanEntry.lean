@@ -76,7 +76,6 @@ theorem sortedV (hw : ¬ w.Rows) {κ : Place} {v : Value} : GoodV w A κ v → H
   | .bool => .bool _
   | .num => .num _
   | .amt => .amt _ _
-  | .radical => .radical _ _
   | .text => .text _
   | .range h1 h2 => .range (sortedV hw h1) (sortedV hw h2)
   | .list h => .list fun t ht => sortedT hw (h t ht)
@@ -92,10 +91,7 @@ end Sorted
 
 theorem rowDepth_none (c : Ctx) : Ctx.rowDepth { c with req := fun _ => none } = 0 := by
   unfold Ctx.rowDepth
-  have : {n | ∃ k, (none : Option ReqVal) ≠ none ∧ n = Key.rows k} = ∅ := by
-    ext n
-    simp
-  simpa using congrArg sSup this
+  simp
 
 /-- The good places of the world of the requests that widen `c` are good places of that of the requests
 that a plan may accept, at paths of as many rows as `c` makes. -/

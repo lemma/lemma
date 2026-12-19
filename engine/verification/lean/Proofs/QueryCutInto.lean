@@ -83,12 +83,12 @@ theorem MayOut.into (R : Round w A Ch) (I : Into w A Ch) {π : Place} {o : Outco
     have hd := (good_element R.hyp hg hk).1
     have h := (R.at _ hd).elem ht
     .element hk (ElemFrom.into R I hd ht) (PickOut.into R I (fun _ _ he => by
-      subst he; exact good_pending R h.1 h.2.1) ho)
+      subst he; exact good_pending h.1 h.2.1) ho)
   | .pick hx h₁ hp ht ho =>
     have hd := (good_operand R.hyp hg (Or.inr (Or.inl hx))).1
     have h := (R.at _ hd).elem ht
     .pick hx (MayOut.into R I hd h₁) hp (ElemFrom.into R I hd ht) (PickOut.into R I (fun _ _ he => by
-      subst he; exact good_pending R h.1 h.2.1) ho)
+      subst he; exact good_pending h.1 h.2.1) ho)
   | .pickFree hx h₁ hp hv =>
     .pickFree hx (MayOut.into R I (good_operand R.hyp hg (Or.inr (Or.inl hx))).1 h₁) hp hv
   | .product h₁ hp ho =>
@@ -152,11 +152,11 @@ theorem ElemFrom.into (R : Round w A Ch) (I : Into w A Ch) {π : Place} {t : Thu
   | .lateElement _ hk he ht =>
     have hd := (good_element R.hyp hg hk).1
     have h := (R.at _ hd).elem he
-    .pass (.element hk (ElemFrom.into R I hd he)) trivial (I.elem (good_pending R h.1 h.2.1) ht)
+    .pass (.element hk (ElemFrom.into R I hd he)) trivial (I.elem (good_pending h.1 h.2.1) ht)
   | .latePicked _ hx h₁ hp hl ht =>
     have hd := (good_operand R.hyp hg (Or.inr (Or.inl hx))).1
     have h := (R.at _ hd).elem hl
-    .picked hx (MayOut.into R I hd h₁) hp (ElemFrom.into R I hd hl) (I.elem (good_pending R h.1 h.2.1) ht)
+    .picked hx (MayOut.into R I hd h₁) hp (ElemFrom.into R I hd hl) (I.elem (good_pending h.1 h.2.1) ht)
 
 theorem MayRead'.into (R : Round w A Ch) (I : Into w A Ch) {π ρ : Place} (hg : GoodP w A π) :
     MayRead' w π ρ → Ir.MayRead' (w.truth Ch) π ρ

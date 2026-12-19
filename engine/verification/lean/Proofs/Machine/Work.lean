@@ -63,19 +63,25 @@ theorem ratesOf_valid {c : Ctx} {E : List Entry} (hdet : Determinism c) (hE : Is
 def rootMembers (c : Ctx) : Nat :=
   ((c.prog.definitions[c.prog.root]?).map fun D => D.members.length).getD 0
 
-/-- The work of a call that makes the answer `E` for a request: the cells of the request, of its
+/-- The work of a call that makes the answer `E` for a request: the work of the request
+(`Ctx.requestWork`), the cells of the request, of its
 paths and of the root places, the cells of the entries and of the places they wait for, the cells
 of the supplied values, the places that the values of the entries give (a queue of at most the
 entries for each entry), the cells of the entries and of the supplied values once more for an
 explanation, which steps the rules of the entries again, and the rows and the reads of the largest
 step. -/
 noncomputable def machineWork (c : Ctx) (E : List Entry) : Nat :=
-  c.requestCost + 4 * c.requestPaths + 2 * rootMembers c + 1 +
+  c.requestWork + c.requestCost + 4 * c.requestPaths + 2 * rootMembers c + 1 +
     (entryRate c E + pushRate c E) * E.length + supSum c E +
     (entryRate c E * E.length + supSum c E) +
     2 * (E.length * E.length) + 8 * E.length +
     maxOf (E.map fun e => e.outcome.listLen * (c.prog.maxKey + 1)) +
     maxOf (E.map fun e => e.reads.length + suppliedCost c e.place)
+
+/-- The work of a request is part of the work of every call for it. -/
+theorem requestWork_le (c : Ctx) (E : List Entry) : c.requestWork ≤ machineWork c E := by
+  unfold machineWork
+  omega
 
 theorem machineWork_for (c : Ctx) (E : List Entry) : WorkFor c E (machineWork c E) := by
   refine ⟨?_, ?_, ?_⟩

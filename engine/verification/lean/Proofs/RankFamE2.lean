@@ -73,16 +73,22 @@ theorem rankFam_seek : RankFam Fam.seek := by
           | val v2 =>
             simp [Outcome.value?] at hvs
             subst hvs
-            obtain ⟨_, -, hf⟩ := Option.bind_eq_some_iff.mp hf
-            obtain ⟨ts', hts', hf⟩ := Option.map_eq_some_iff.mp hf
-            have hth := RankFamD.valRk_asList (memoVal hM hm1) hts'
-            split_ifs at hf
-            · subst hf
-              simp only [Outcome.val.injEq] at hv
-              subst hv
-              exact .list fun t ht => thunkRk_lower hκ (hth t (List.mem_of_mem_take ht))
-            · subst hf
-              simp [Ctx.raise] at hv
+            unfold topOut at hf
+            split at hf
+            · rename_i va q heq
+              simp only [List.cons.injEq, and_true] at heq
+              obtain ⟨rfl, -⟩ := heq
+              simp only [Option.map_eq_some_iff] at hf
+              obtain ⟨ts', hts', hf⟩ := hf
+              have hth := RankFamD.valRk_asList (memoVal hM hm1) hts'
+              split_ifs at hf
+              · subst hf
+                simp only [Outcome.val.injEq] at hv
+                subst hv
+                exact .list fun t ht => thunkRk_lower hκ (hth t (List.mem_of_mem_take ht))
+              · subst hf
+                simp [Ctx.raise] at hv
+            · simp at hf
 
 theorem rankFam_fold : RankFam Fam.fold := by
   intro c A M Φ e rs o hS hfam hπ hM hlow hstep

@@ -65,7 +65,7 @@ theorem step_on_top (model : NamedModel) {ctx : eval.context.Ctx} {heap : eval.h
   have hhas : c.prog.HasExpr p'.expr ∨ ∃ m u, p'.expr = .sizeOf m u := by
     have := hHas ep hmem; rw [hpp] at this; exact this
   have hans : StepSide c (Memo.ofEntries es) p' :=
-    stepSide_of_answer henv.2.2.2.2.1 (henv.step hroom.1).2.2.1 hA.ans hE hEall hA.sub
+    stepSide_of_answer henv.2.2.2.2.1 (henv.step hroom.1).2.2.1 hA.ans hE hEall
       ⟨ep, hmem, hpp⟩ (cost_of_room henv hroom hhas) (raw_of_room hroom)
   obtain ⟨r, named', heap1, hrun, hext, hwf, hcs, hx, hinv', hpost⟩ :=
     model.step ctx heap c memo es named p p' k keep (Memo.ofEntries E) ep.reads ep.outcome
@@ -73,7 +73,7 @@ theorem step_on_top (model : NamedModel) {ctx : eval.context.Ctx} {heap : eval.h
   refine ⟨ep, hmem, hpp, r, named', heap1, hrun, hext, hwf, hcs, hx, hinv', ?_⟩
   unfold NamedStepPost at hpost
   match r, hpost with
-  | .Err s, hpost => exact hpost
+  | .Err s, hpost => exact ⟨hpost.1, hpost.2.2.imp_right fun h => ⟨h, hpost.2.1⟩⟩
   | .Ok (.Done rs o), hpost => exact hpost
   | .Ok (.Need q k'), ⟨πq, hq, hnone, hf, hcur, hcells⟩ =>
     obtain ⟨j, hj, hA'⟩ := Abs.need hdet hE hA hnone hf

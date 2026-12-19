@@ -111,19 +111,9 @@ impl Request {
         Ok(())
     }
 
-    /// Whether one step can read each value. A step adds at most eight cells for each row, item and
-    /// unit of the value it reads, and sixteen for each number.
-    pub fn step_room(&self) -> Result<(), Stop> {
-        let mut i = 0;
-        while i < self.values.len() {
-            self.value_room(&self.values[i])?;
-            i += 1;
-        }
-        Ok(())
-    }
-
-    /// Whether one step can read a value and the values inside it (`value_room` of each one). A
-    /// value with no value inside it needs no walk.
+    /// Whether one step can read a value and the values inside it (`value_room` of each one). A step
+    /// adds at most eight cells for each row, item and unit of the value it reads, and sixteen for
+    /// each number. A value with no value inside it needs no walk.
     pub fn tree_room(&self, value: usize) -> Result<(), Stop> {
         match &self.values[value] {
             ReqVal::Range(_, _) | ReqVal::List(_) => self.nested_room(value),

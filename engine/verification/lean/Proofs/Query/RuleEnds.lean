@@ -36,7 +36,7 @@ theorem below_listed {w : Late.World} {A : Annotations} (H : Late.RankedWorld w 
     (hg : Late.GoodP w A ⟨Φ, x⟩) (hx : x.picksFrom? = some l) {v : Value} {ts : List Thunk}
     (hT : w.Tight ⟨Φ, l⟩) (hv : Late.MayOut w ⟨Φ, l⟩ (.val v)) (hts : v.asList? = some ts) {e : Expr}
     {Ψ : Frame} (h : Thunk.pending e Ψ ∈ ts) : Below w A ⟨Φ, x⟩ ⟨Ψ, e⟩ := by
-  refine below_elem H ?_ (H.operand hg (Or.inr (Or.inl hx))) hT (Late.ElemFrom.list hv hts h hT)
+  refine below_elem H ?_ (H.operand hg (Or.inr (Or.inl hx))) .same hT (Late.ElemFrom.list hv hts h hT)
   refine not_leaf_of ?_ ?_ <;> intros <;> rintro (rfl : x = _) <;> simp [Expr.picksFrom?] at hx
 
 /-! ## `picked_elements` -/
@@ -163,7 +163,7 @@ theorem picked_elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi
         obtain ⟨q, rfl, hq⟩ := ho2 e Ψ rfl
         simp only
         refine spec_bind (recall_spec A2 hq (below_elem H hnl
-          (H.operand hgood (Or.inr (Or.inl hsome))) (Late.tight_of_not_cut hc _) ((hrec.elems _).mpr (Or.inl hmem)))) ?_
+          (H.operand hgood (Or.inr (Or.inl hsome))) .same (Late.tight_of_not_cut hc _) ((hrec.elems _).mpr (Or.inl hmem)))) ?_
         rintro ⟨r1, W3⟩ hr1
         simp only [uncurry]
         cases r1 with

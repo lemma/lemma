@@ -430,43 +430,6 @@ pub(super) fn step_text(
     }
 }
 
-fn format_radical(terms: &[crate::runtime::RadicalTerm]) -> String {
-    use crate::runtime::value::integer;
-    fn magnitude(q: &Parts) -> String {
-        let n = integer(q.numerator().clone());
-        if n::is_one(q.denominator()) {
-            n
-        } else {
-            format!("{n}/{}", integer(q.denominator().clone()))
-        }
-    }
-    let mut result = String::new();
-    for term in terms {
-        let q = &term.coefficient;
-        if result.is_empty() {
-            if q.is_negative() {
-                result.push('-');
-            }
-        } else {
-            result.push_str(if q.is_negative() { " - " } else { " + " });
-        }
-        let mut factors = Vec::new();
-        if term.radicands.is_empty() || !n::is_one(q.numerator()) || !n::is_one(q.denominator()) {
-            factors.push(magnitude(q));
-        }
-        for r in &term.radicands {
-            let radicand = magnitude(r);
-            factors.push(if n::is_one(r.denominator()) {
-                format!("√{radicand}")
-            } else {
-                format!("√({radicand})")
-            });
-        }
-        result.push_str(&factors.join(" × "));
-    }
-    result
-}
-
 fn format_endpoint(
     answer: &mut SharedAnswer,
     path: &[Segment],
@@ -477,7 +440,6 @@ fn format_endpoint(
     match value {
         Value::Text(s) => Some(s),
         Value::Boolean(b) => Some(b.to_string()),
-        Value::Radical(terms) => Some(format_radical(&terms)),
         Value::Number(x) => Some(render(x.is_negative(), x.numerator(), x.denominator())),
         Value::Ratio(x) => {
             let (name, factor) = match style {
@@ -510,11 +472,7 @@ fn format_endpoint(
                 render(x.is_negative(), &above, &below)
             ))
         }
-        Value::RadicalAmount(..)
-        | Value::Range(_)
-        | Value::Instance
-        | Value::Keyed { .. }
-        | Value::List { .. } => None,
+        Value::Range(_) | Value::Instance | Value::Keyed { .. } | Value::List { .. } => None,
     }
 }
 

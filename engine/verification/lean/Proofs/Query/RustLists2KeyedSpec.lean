@@ -343,11 +343,11 @@ theorem keyed_collect_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
         obtain ⟨σ, hq, t, ht, hσ, hmiss⟩ := this
         refine askErr_one hq ⟨hσ, ?_⟩
         rcases hmiss with hr | ⟨hrd, j, ps, hj, hk, hσp⟩
-        · exact below_picked F Q.good (by
+        · exact wanted_picked F Q.good (by
             rcases hx with h | h
             · exact Or.inr (Or.inr (Or.inr (Or.inl h)))
-            · exact Or.inr (Or.inr (Or.inr (Or.inr h)))) (fun h => hm (F.changes _ h.2)) hl hts ht hr
-        · exact below_key F hx Q.good hgl hm hl hts ht ((mem_elemVals P.recs hrd).mp hj) hk hσp
+            · exact Or.inr (Or.inr (Or.inr (Or.inr h)))) (fun h => hm (F.changes _ h)) hl hts ht hr
+        · exact wanted_key F hx Q.good hgl hm hl hts ht ((mem_elemVals P.recs hrd).mp hj) hk hσp
     · rcases hok hu with ⟨-, hrr, hall⟩ | ⟨h, -⟩
       · have hall' : ∀ t ∈ ts, ElemLooked gv R w.ctx.prog t ∧ KeyOK w t := fun t ht =>
           ⟨(hall t ht).1, (elemOk_iff P.recs (hall t ht).1).mp (hall t ht).2⟩
@@ -456,7 +456,7 @@ theorem keyed_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
     simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
     refine ⟨Kept.refl hw hcs, fun e' he => ?_, fun res hres => by cases hres⟩
     cases he
-    exact askErr_one hrho ⟨hq, below_list F0 Q.good (keyed_listOf hx)⟩
+    exact askErr_one hrho ⟨hq, wanted_list F0 Q.good (keyed_listOf hx)⟩
   | Ok val =>
     obtain ⟨hρl, hval⟩ := hok0 val rfl
     simp only [QueryWorld.branch_ok', bind_ok]
@@ -495,7 +495,7 @@ theorem keyed_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
           cases hk with
           | none pin list no =>
             have hno' : ∀ M rs o, Late.AStep w M ⟨Φ, x⟩ rs o → ¬ Valid w M rs := fun M rs o h1 h2 => by
-              obtain ⟨rk, os, hKW, -, -⟩ := keys_inv hx pin (not_cutAt_of_pin F0.tops pin) list h1 h2
+              obtain ⟨rk, os, hKW, -, -⟩ := keys_inv hx pin list h1 h2
               exact no ((keysW_exists _).mp ⟨rk, os, hKW⟩)
             obtain ⟨g0, hg0e, hg0⟩ := spec_imp_exists (gathered_new_spec nodes heap1)
             rw [hg0e, bind_ok]

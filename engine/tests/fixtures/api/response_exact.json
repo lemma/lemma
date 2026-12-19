@@ -45,161 +45,57 @@
   },
   "root": {
     "value": {
-      "type": "radical",
-      "value": [
-        {
-          "coefficient": {
-            "negative": false,
-            "numerator": "1",
-            "denominator": "1"
-          },
-          "radicands": [
-            {
-              "negative": false,
-              "numerator": "2",
-              "denominator": "1"
-            }
-          ]
-        }
-      ]
-    },
-    "preview": {
-      "status": "rounded",
-      "decimal": "1.4142135623730950488016887242"
+      "type": "number",
+      "value": {
+        "negative": false,
+        "numerator": "7071067811865475244008443621",
+        "denominator": "5000000000000000000000000000"
+      }
     },
     "violations": []
   },
   "shifted": {
     "value": {
-      "type": "radical",
-      "value": [
-        {
-          "coefficient": {
-            "negative": false,
-            "numerator": "2",
-            "denominator": "1"
-          },
-          "radicands": []
-        },
-        {
-          "coefficient": {
-            "negative": false,
-            "numerator": "1",
-            "denominator": "1"
-          },
-          "radicands": [
-            {
-              "negative": false,
-              "numerator": "2",
-              "denominator": "1"
-            }
-          ]
-        }
-      ]
-    },
-    "preview": {
-      "status": "rounded",
-      "decimal": "3.4142135623730950488016887242"
+      "type": "number",
+      "value": {
+        "negative": false,
+        "numerator": "17071067811865475244008443621",
+        "denominator": "5000000000000000000000000000"
+      }
     },
     "violations": []
   },
   "two_roots": {
     "value": {
-      "type": "radical",
-      "value": [
-        {
-          "coefficient": {
-            "negative": false,
-            "numerator": "1",
-            "denominator": "1"
-          },
-          "radicands": [
-            {
-              "negative": false,
-              "numerator": "2",
-              "denominator": "1"
-            }
-          ]
-        },
-        {
-          "coefficient": {
-            "negative": false,
-            "numerator": "1",
-            "denominator": "1"
-          },
-          "radicands": [
-            {
-              "negative": false,
-              "numerator": "3",
-              "denominator": "1"
-            }
-          ]
-        }
-      ]
-    },
-    "preview": {
-      "status": "unavailable"
+      "type": "number",
+      "value": {
+        "negative": false,
+        "numerator": "31462643699419723423291350657",
+        "denominator": "10000000000000000000000000000"
+      }
     },
     "violations": []
   },
   "squared": {
     "value": {
-      "type": "radical",
-      "value": [
-        {
-          "coefficient": {
-            "negative": false,
-            "numerator": "5",
-            "denominator": "1"
-          },
-          "radicands": []
-        },
-        {
-          "coefficient": {
-            "negative": false,
-            "numerator": "2",
-            "denominator": "1"
-          },
-          "radicands": [
-            {
-              "negative": false,
-              "numerator": "2",
-              "denominator": "1"
-            },
-            {
-              "negative": false,
-              "numerator": "3",
-              "denominator": "1"
-            }
-          ]
-        }
-      ]
-    },
-    "preview": {
-      "status": "unavailable"
+      "type": "number",
+      "value": {
+        "negative": false,
+        "numerator": "989897948556635619639456814931380530805183563027334331649",
+        "denominator": "100000000000000000000000000000000000000000000000000000000"
+      }
     },
     "violations": []
   },
   "diagonal": {
     "value": {
-      "type": "radical_amount",
+      "type": "amount",
       "value": [
-        [
-          {
-            "coefficient": {
-              "negative": false,
-              "numerator": "1",
-              "denominator": "1"
-            },
-            "radicands": [
-              {
-                "negative": false,
-                "numerator": "2",
-                "denominator": "1"
-              }
-            ]
-          }
-        ],
+        {
+          "negative": false,
+          "numerator": "7071067811865475244008443621",
+          "denominator": "5000000000000000000000000000"
+        },
         [
           [
             {
@@ -211,10 +107,6 @@
           ]
         ]
       ]
-    },
-    "preview": {
-      "status": "rounded",
-      "decimal": "1.4142135623730950488016887242"
     },
     "violations": []
   },
@@ -234,8 +126,8 @@
       "type": "number",
       "value": {
         "negative": false,
-        "numerator": "2",
-        "denominator": "1"
+        "numerator": "49999999999999999999999999999314242287890508342735591641",
+        "denominator": "25000000000000000000000000000000000000000000000000000000"
       }
     },
     "violations": []

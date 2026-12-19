@@ -48,7 +48,7 @@ theorem part_valTyW (H : Hyp w A) {M : Memo} (hM : MemoTyW w.ctx.prog A M) {Φ :
 /-- The binders of the frame of a well-typed place are fewer than `nameLimit`. -/
 theorem side_positions (hR : Lemma.Link.StepInput w.ctx) {π : Place} {d : Nat} {Γ : Scope}
     {a : Ann} (hP : PlaceTyW w.ctx.prog A π d Γ a) :
-    π.frame.positions.length ≤ 2 ^ 28 := by
+    π.frame.positions.length ≤ partRoom := by
   have h1 := occ_binders_le hP.1 (counted_es hR)
   have hl := (frameW_inv hP.2).2.2.2
   have : π.frame.positions.length = π.frame.bound.length := by simp [Frame.positions]

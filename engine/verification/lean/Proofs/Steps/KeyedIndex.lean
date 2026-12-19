@@ -24,7 +24,7 @@ def kdPv (q : Usize × Usize) : Nat × Nat := (q.1.val, q.2.val)
 /-! ## The key of a row in the index -/
 
 /-- The place `k` of a key is a range that matches some scalar. -/
-noncomputable def kdSpanAt (kv : List Value) (k : Nat) : Bool :=
+def kdSpanAt (kv : List Value) (k : Nat) : Bool :=
   match kv[k]? with
   | some v => kdIsSpan (kdShapeOf v)
   | none => false
@@ -94,7 +94,7 @@ theorem kd_samePts_refl {kv : List Value} (hk : ∀ v ∈ kv, kdShapeOf v ≠ .n
     KdSamePts (kdSpanAt kv) kv kv := by
   refine ⟨rfl, fun k hk1 _ hP => ?_⟩
   cases hsh : kdShapeOf kv[k] with
-  | point s => exact ⟨scalarKey s, by simp [kd_shape_point hsh], by simp [kd_shape_point hsh]⟩
+  | point s => exact ⟨s, kd_shape_point hsh, kd_shape_point hsh⟩
   | span l h =>
     simp [kdSpanAt, List.getElem?_eq_getElem hk1, hsh, kdIsSpan] at hP
   | never => exact absurd hsh (hk _ (List.getElem_mem hk1))

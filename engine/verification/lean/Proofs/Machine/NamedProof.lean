@@ -237,7 +237,7 @@ theorem step_supplied (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.h
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
       simp
-    · exact ⟨htrp.1, .inl (by rw [hcost]; have := htrp.2; omega)⟩
+    · exact ⟨htrp.1, le_rfl, .inl (by rw [hcost]; have := htrp.2; omega)⟩
   | Ok u =>
   have hsr : ReqStepRoom rv := htrp
   obtain ⟨r1, self1, heap1, hkv, hext1, hw1, hsm1, ⟨ps1, hI1⟩, qs1, As1, hF1, hq1, hA1, hfd1,
@@ -268,7 +268,7 @@ theorem step_supplied (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.h
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from]
         simp
-      · exact ⟨hr2.1, .inr ⟨by have := hr2.2; omega, by simp only [nsize]; omega⟩⟩
+      · exact ⟨hr2.1, by simp only [nsize]; omega, .inr (by have := hr2.2; omega)⟩
     | Ok u2 =>
       have hroom1 : HeapStepRoom heap1 := by
         have h8 : (alloc.vec.Vec.len heap1.cells).val ≤ Usize.max / 8 := hr2
@@ -287,7 +287,7 @@ theorem step_supplied (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.h
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
             core.convert.FromSame.from]
           simp
-        · exact ⟨hr3.1, .inl (by rw [hcost]; exact hr3.2)⟩
+        · exact ⟨hr3.1, by simp only [nsize]; omega, .inl (by rw [hcost]; exact hr3.2)⟩
       | Ok u3 =>
         have hroomK : KnownReadsRoom heap1 known rv := hr3
         have hcore1 := stepEnvCore_ext hE.core hext1 hw1

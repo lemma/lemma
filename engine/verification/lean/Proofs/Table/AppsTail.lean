@@ -65,9 +65,9 @@ def WOrd (nodes : List ir.program.Node) (d ρ : Nat) (seen : List Usize) (S : Li
     Run nodes V S.reverse (V0 ++ dedupEx V0 (outsideOrder nodes ρ))
 
 /-- The high water of the stack of the search: every top a walk reaches is at most one root and the
-parts of the nodes it marked, at most `2 ^ 28` nodes of at most `2 ^ 28` parts each (`SearchOk`),
+parts of the nodes it marked, fewer than `2 ^ 32` nodes of fewer than `2 ^ 32` parts each (`SearchOk`),
 and the buffer of the stack never shrinks. -/
-def stackCap : Nat := 1 + 2 ^ 28 * 2 ^ 28
+def stackCap : Nat := 1 + (2 ^ 32 - 1) * (2 ^ 32 - 1)
 
 /-- A push keeps the buffer of the stack within the larger of its length and the new top. -/
 theorem stack_push_items (s : eval.stacks.IdStack) (x : Usize) (hs : StackOk s)
@@ -163,10 +163,10 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
     (hst : stamp.val = d + 1) (hR : R[k]? = some (owner, ρ)) (base : Nat)
     (stackRoom : stackCap ≤ Usize.max ∨ 1 + partsTotal rp.exprs.nodes.val ≤ Usize.max)
     (tableRoom : base + reachedCount rp.exprs.nodes.val R + 2 ≤ Usize.max)
-    (hcap : reachedCount rp.exprs.nodes.val R ≤ 2 ^ 28)
+    (hcap : reachedCount rp.exprs.nodes.val R ≤ 2 ^ 32 - 1)
     (hnodes : ∀ (e : Nat) (n : ir.program.Node), Reached rp.exprs.nodes.val R e →
       rp.exprs.nodes.val[e]? = some n →
-      (partsOutside n).length ≤ 2 ^ 28 ∧ ∀ j ∈ partsOutside n, j < rp.exprs.nodes.val.length)
+      (partsOutside n).length ≤ 2 ^ 32 - 1 ∧ ∀ j ∈ partsOutside n, j < rp.exprs.nodes.val.length)
     (kt : eval.table.KeyTable) (v : alloc.vec.Vec eval.context.Application)
     (seen : alloc.vec.Vec Usize) (st st1 : eval.stacks.IdStack) (id : Usize)
     (node : ir.program.Node)
@@ -238,13 +238,13 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
   have hrS := reached_of_wseen rfl hR hS
   have hC := stampW_le_count (by simp [hN]) hrS
   have hPW : stampW (seen.val.set id.val stamp) (d + 1) (partsW rp.exprs.nodes.val) ≤
-      stampW (seen.val.set id.val stamp) (d + 1) (fun _ => 1) * 2 ^ 28 := by
+      stampW (seen.val.set id.val stamp) (d + 1) (fun _ => 1) * (2 ^ 32 - 1) := by
     refine stampW_le_mul fun e he => ?_
     unfold partsW
     cases hn : rp.exprs.nodes.val[e]? with
     | none => simp
     | some n => simpa using (hnodes e n (hrS e he) hn).1
-  have hPW' : stampW (seen.val.set id.val stamp) (d + 1) (fun _ => 1) * 2 ^ 28 ≤ 2 ^ 28 * 2 ^ 28 :=
+  have hPW' : stampW (seen.val.set id.val stamp) (d + 1) (fun _ => 1) * (2 ^ 32 - 1) ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) :=
     Nat.mul_le_mul_right _ (by omega)
   have word : 2 ^ 32 - 1 ≤ Usize.max := by
     rcases Usize.bounds_eq with h | h <;> rw [h] <;> simp [U32.max_eq, U64.max_eq]

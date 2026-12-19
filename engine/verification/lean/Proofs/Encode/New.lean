@@ -722,7 +722,7 @@ theorem searchOk_of_room {rp : ir.program.Program} {P : Program} (h : ProgramRep
     (hw : WfExprs rp.exprs.nodes.val) (hc : P.Counted) (A : Annotations)
     (room : TableSpec.SearchRoom rp) :
     TableSpec.SearchOk rp := by
-  obtain ⟨es, hes, -, hes28⟩ := hc.2.2.2.2.2.2.2.2
+  obtain ⟨es, hes, hlt, -⟩ := hc.2.2.2.2.2.2.2.2
   have hreach : ∀ D ∈ rp.definitions.val, ∀ e, TableSpec.Reached rp.exprs.nodes.val (defRoots D) e →
       ∃ x, ExprRep rp.exprs.nodes.val e x ∧ P.HasExpr x := by
     rintro D hD e ⟨r, hr, hre⟩
@@ -732,12 +732,12 @@ theorem searchOk_of_room {rp : ir.program.Program} {P : Program} (h : ProgramRep
     simpa [nameLimit] using hc.1
   · intro D hD
     unfold TableSpec.reachedCount
-    refine le_trans (reached_count_le (es := es) hw.2.1 fun k hk => ?_) hes28
+    refine le_trans (reached_count_le (es := es) hw.2.1 fun k hk => ?_) (Nat.le_pred_of_lt hlt)
     obtain ⟨x, hx, hxe⟩ := hreach D hD k hk
     exact ⟨x, hx, hes x hxe⟩
   · intro D hD e n he hn
     obtain ⟨x, hx, hxe⟩ := hreach D hD e he
-    exact (partsOutside_le_parts hx hn).trans (hc.2.2.2.2.2.2.2.1 x hxe)
+    exact (partsOutside_le_parts hx hn).trans (Nat.le_pred_of_lt (hc.2.2.2.2.2.2.1 x hxe).1)
   · intro D hD r hr
     obtain ⟨Dl, hDl, h1⟩ := List.Forall₂.exists_of_mem_left' h.1 hD
     obtain ⟨rl, -, hex, -⟩ := defRoots_rep (A := A) (d := 0) h1 hr

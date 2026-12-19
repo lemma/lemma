@@ -21,7 +21,7 @@ open Lemma.Ir.MustRule Lemma.Ir.Possible
 open Lemma.Link.QueryMust (KSet kSet_mono ks_none_spec)
 open Lemma.Link.WorldId (getElem?_rep_false)
 
-variable {nodes : List ir.program.Node} {c : Ctx} {dp : Nat} {S S0 : Place → Set Key}
+variable {Z : Option Sizes} {nodes : List ir.program.Node} {c : Ctx} {dp : Nat} {S S0 : Place → Set Key}
   {ms ms' : eval.query.machine.Musts} {W W' : eval.query.world.World} {heap heap' : eval.heap.Heap}
   {ps ps' : List Place}
 
@@ -121,17 +121,17 @@ theorem Made.pads (M : Made ms) (h : Pads ms ms') : Made ms' := by
     omega
 
 /-- **The state of `must` in a round** that began with the sets `S0`. -/
-structure Rnd (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S0 S : Place → Set Key)
+structure Rnd (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S0 S : Place → Set Key)
     (ms : eval.query.machine.Musts) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (ps : List Place) : Prop where
-  st : St nodes c dp S ms W heap ps
+  st : St Z nodes c dp S ms W heap ps
   round : Round c (Rc c) (μ (base c dp) c.ann) (Fin ms ps) (Wait ms ps) (Rel ms ps) (ms.changed = true) S
   made : Made ms
   kept : ∀ σ, S0 σ ≠ Set.univ → S σ ≠ Set.univ
   shrank : ms.changed = true → ∃ σ, S0 σ = Set.univ ∧ S σ ≠ Set.univ
 
-theorem Rnd.step (I : Rnd nodes c dp S0 S ms W heap ps) (T : St nodes c dp S ms' W' heap' ps')
-    (h : Stp nodes ms W heap ps ms' W' heap' ps') : Rnd nodes c dp S0 S ms' W' heap' ps' where
+theorem Rnd.step (I : Rnd Z nodes c dp S0 S ms W heap ps) (T : St Z nodes c dp S ms' W' heap' ps')
+    (h : Stp nodes ms W heap ps ms' W' heap' ps') : Rnd Z nodes c dp S0 S ms' W' heap' ps' where
   st := T
   round := by
     rw [h.musts.changed]
@@ -140,7 +140,7 @@ theorem Rnd.step (I : Rnd nodes c dp S0 S ms W heap ps) (T : St nodes c dp S ms'
   kept := I.kept
   shrank hc := I.shrank (h.musts.changed ▸ hc)
 
-theorem Rnd.nodup (I : Rnd nodes c dp S0 S ms W heap ps) : ps.Nodup := I.st.world.table.2.1
+theorem Rnd.nodup (I : Rnd Z nodes c dp S0 S ms W heap ps) : ps.Nodup := I.st.world.table.2.1
 
 /-- How far a round is: what `must` does raises this, or takes places from the stack. -/
 def prog (ms : eval.query.machine.Musts) : Nat :=
@@ -161,10 +161,10 @@ theorem prog_le (M : MState ms heap ps S) (hps : ps.length ≤ Usize.max / 8 + 1
   omega
 
 /-- **The place of `id` is under way.** -/
-theorem Rnd.mark (I : Rnd nodes c dp S0 S ms W heap ps) {id : Usize} {π : Place}
+theorem Rnd.mark (I : Rnd Z nodes c dp S0 S ms W heap ps) {id : Usize} {π : Place}
     (hi : ps[id.val]? = some π) (hl : id.val < ms.sets.val.length) {b : Bool}
     (hb : AtRow π → b = true) :
-    Rnd nodes c dp S0 S { ms with waiting := ms.waiting.set id true, possible := ms.possible.set id b }
+    Rnd Z nodes c dp S0 S { ms with waiting := ms.waiting.set id true, possible := ms.possible.set id b }
       W heap ps := by
   have hnd := I.nodup
   have M := I.st.musts
@@ -189,14 +189,14 @@ theorem Rnd.mark (I : Rnd nodes c dp S0 S ms W heap ps) {id : Usize} {π : Place
     exact M.possible i σ h1 h2 h3
 
 /-- **The set `ks` of the place of `id` is computed** by its rule. -/
-theorem Rnd.finish (I : Rnd nodes c dp S0 S ms W heap ps) {id : Usize} {π : Place}
+theorem Rnd.finish (I : Rnd Z nodes c dp S0 S ms W heap ps) {id : Usize} {π : Place}
     (hi : ps[id.val]? = some π) (hl : id.val < ms.sets.val.length) (hs : Sorted π.frame)
     (hf : ¬ Fin ms ps π) (hn : ∀ σ, Needs c (Rc c) π σ → NG c dp π σ ∧ Avail ms ps σ)
     {ks : eval.query.machine.KeySet} (hk : KSet heap ks (rule c (Rc c) S π)) {b : Bool}
     (hb : ms.changed = true ∨ (Rel ms ps π ∧ S π = Set.univ ∧ rule c (Rc c) S π ≠ Set.univ) → b = true)
     (hb' : b = true → ms.changed = true ∨ (S π = Set.univ ∧ rule c (Rc c) S π ≠ Set.univ))
     {made : alloc.vec.Vec Usize} (hm : made.val = ms.made.val ++ [id]) :
-    Rnd nodes c dp S0 (Function.update S π (rule c (Rc c) S π))
+    Rnd Z nodes c dp S0 (Function.update S π (rule c (Rc c) S π))
       { ms with
         sets := ms.sets.set id ks, finished := ms.finished.set id true,
         waiting := ms.waiting.set id false, changed := b, made := made } W heap ps := by
@@ -287,31 +287,32 @@ theorem Rnd.finish (I : Rnd nodes c dp S0 S ms W heap ps) {id : Usize} {π : Pla
 
 /-- **What `Musts::advance` gives** for the place `π`: its set, or a place `q` that its rule needs and
 that has none yet, and in `wanted` only such places, `π` being under way. -/
-def APost (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S0 S : Place → Set Key)
+def APost (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S0 S : Place → Set Key)
     (ms : eval.query.machine.Musts) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (ps : List Place) (π : Place)
     (r : core.result.Result Unit eval.query.table.Halt × eval.query.machine.Musts ×
       eval.query.world.World × eval.heap.Heap × alloc.vec.Vec eval.outcome.Place) : Prop :=
   match r.1 with
-  | .Ok _ => ∃ ps' S', Rnd nodes c dp S0 S' r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
+  | .Ok _ => ∃ ps' S', Rnd Z nodes c dp S0 S' r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
       HStep nodes W heap ps r.2.2.1 r.2.2.2.1 ps' ∧
       (∀ σ, Fin r.2.1 ps' σ ↔ Fin ms ps σ ∨ σ = π) ∧
-      (∀ σ, Wait r.2.1 ps' σ ↔ Wait ms ps σ ∧ σ ≠ π) ∧ prog ms < prog r.2.1
-  | .Err (.Need q) => ∃ ps', Rnd nodes c dp S0 S r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
+      (∀ σ, Wait r.2.1 ps' σ ↔ Wait ms ps σ ∧ σ ≠ π) ∧ (∀ σ, σ ≠ π → S' σ = S σ) ∧ prog ms < prog r.2.1
+  | .Err (.Need q) => ∃ ps', Rnd Z nodes c dp S0 S r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
       HStep nodes W heap ps r.2.2.1 r.2.2.2.1 ps' ∧
       (∀ σ, Fin r.2.1 ps' σ ↔ Fin ms ps σ) ∧
       (∀ σ, Wait r.2.1 ps' σ ↔ Wait ms ps σ ∨ σ = π) ∧
       prog ms ≤ prog r.2.1 ∧ (¬ Wait ms ps π → prog ms < prog r.2.1) ∧
-      ∀ q' ∈ q :: r.2.2.2.2.val, ∃ σ, PlaceRep nodes r.2.2.2.1 q' σ ∧ NG c dp π σ ∧ Fresh r.2.1 ps' σ
+      ∀ q' ∈ q :: r.2.2.2.2.val, ∃ σ, PlaceRep nodes r.2.2.2.1 q' σ ∧ Nd c dp r.2.2.1 ps' π σ ∧ Fresh r.2.1 ps' σ
   | .Err (.Stop s) => s = .Index
 
 /-- **`Musts::advance`**. -/
 theorem advance_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
-    (I : Rnd nodes c dp S0 S ms W heap ps) (hroom : heap.cells.val.length ≤ Usize.max / 8)
-    {id : Usize} {π : Place} (hi : ps[id.val]? = some π) (hg : Gd c dp π) (hs : Sorted π.frame)
+    (hZ : SzEnv Z nodes c dp)
+    (I : Rnd Z nodes c dp S0 S ms W heap ps) (hroom : heap.cells.val.length ≤ Usize.max / 8)
+    {id : Usize} {π : Place} (hi : ps[id.val]? = some π) (hg : Gd c dp π) (hm : InG Z π) (hs : Sorted π.frame)
     (hf : ¬ Fin ms ps π) (hw : ∀ σ, NG c dp π σ → Wait ms ps σ ∨ σ = π → AtRow σ)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) :
-    eval.query.machine.Musts.advance ms W heap id wanted ⦃ APost nodes c dp S0 S ms W heap ps π ⦄ := by
+    eval.query.machine.Musts.advance ms W heap id wanted ⦃ APost Z nodes c dp S0 S ms W heap ps π ⦄ := by
   have hbig := usize_big
   have hidl := (List.getElem?_eq_some_iff.mp hi).1
   unfold eval.query.machine.Musts.advance
@@ -328,7 +329,7 @@ theorem advance_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust
   refine spec_bind (hold_spec I.st.musts I.st.world.room id hidl) ?_
   rintro ms1 ⟨M1, hpad, hlt⟩
   have hs1 : Stp nodes ms W heap ps ms1 W1 heap ps := ⟨hst1, hpad⟩
-  have I1 : Rnd nodes c dp S0 S ms1 W1 heap ps := I.step ⟨hW1, M1⟩ hs1
+  have I1 : Rnd Z nodes c dp S0 S ms1 W1 heap ps := I.step ⟨hW1, M1⟩ hs1
   have hnd := I1.nodup
   have hlw : id.val < ms1.waiting.val.length := by rw [M1.waitingLen]; exact hlt
   have hlp : id.val < ms1.possible.val.length := by rw [M1.possibleLen]; exact hlt
@@ -357,7 +358,7 @@ theorem advance_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust
     have := count_set_true h0
     simp only [prog, hms2, alloc.vec.Vec.set_val_eq]
     omega
-  refine spec_bind (compute_spec hrep hδ I2.st hroom hp hg hs
+  refine spec_bind (compute_spec hrep hδ hZ I2.st hroom hp hg hm hs
     (fun σ h1 h2 => hw σ h1 ((hw2 σ).mp h2)) hwanted) ?_
   rintro ⟨r, ms3, W3, heap3, wanted3⟩ hr
   simp only [uncurry]
@@ -373,7 +374,7 @@ theorem advance_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust
       refine ⟨ps3, I2.step T3 hs3, hst1.trans hs3.world, fun σ => (hs3.fin I2.st σ).trans (hf2 σ),
         fun σ => (hs3.wait I2.st σ).trans (hw2 σ), by dsimp only; rw [hpr]; exact hp2,
         fun h => by dsimp only; rw [hpr]; exact hp2' h, fun q0 h0 => ?_⟩
-      have : Lacks nodes ms2 ps (NG c dp π) heap3 q0 := by
+      have : Lacks nodes ms2 ps (Nd c dp W3 ps3 π) heap3 q0 := by
         rcases List.mem_cons.mp h0 with rfl | h0
         · exact hq
         · exact hq' q0 h0
@@ -472,7 +473,8 @@ theorem advance_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust
   rw [spec_ok]
   have hf3 : ¬ Fin ms3 ps3 π := fun h => hf ((hf2 π).mp ((hs3.fin I2.st π).mp h))
   have hw3 : Wait ms3 ps3 π := (hs3.wait I2.st π).mpr ((hw2 π).mpr (Or.inr rfl))
-  refine ⟨ps3, _, I3.finish hi3 hlt3 hs hf3 hneed hsetk hb1t hb1f hmade, hst1.trans hs3.world, ?_, ?_, ?_⟩
+  refine ⟨ps3, _, I3.finish hi3 hlt3 hs hf3 hneed hsetk hb1t hb1f hmade, hst1.trans hs3.world, ?_, ?_,
+    fun σ h => Function.update_of_ne h .., ?_⟩
   · intro σ
     exact (flag_set hi3 hlf3 σ).trans (or_congr_left ((hs3.fin I2.st σ).trans (hf2 σ)))
   · intro σ

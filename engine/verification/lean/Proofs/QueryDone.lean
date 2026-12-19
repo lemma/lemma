@@ -1,5 +1,4 @@
 module
-public import Proofs.Fails
 public import Proofs.QueryPinned
 public import Proofs.ProvenanceTheorem
 
@@ -64,9 +63,6 @@ theorem Fails.present {c : Ctx} {M : Memo} {e : Entry} {s : Source} (h : Fails c
   | unit =>
     obtain ⟨cause, op, vs, h⟩ := hcan
     exact absurd h.symm (Cause.requirement_ne_present _ _ _)
-  | sizeOf =>
-    obtain ⟨v,hv⟩ := hcan
-    exact absurd rfl (scaleFault_ne_present hv)
   | _ => simp [Expr.CanRaise] at hcan
 
 /-- A `present` source of an entry of an answer of `c` in which no place is the unknown element comes

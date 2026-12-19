@@ -151,7 +151,7 @@ theorem element_found {nodes : List ir.program.Node} (heap : eval.heap.Heap) (va
       r.2 = heap ∧ ThunkRep nodes heap r.1.val ts[k.val] ⦄ := by
   cases hx with
   | bool => simp [Value.asList?] at hts
-  | num | radical | pair => simp [Value.asList?] at hts
+  | num => simp [Value.asList?] at hts
   | amt => simp [Value.asList?] at hts
   | text => simp [Value.asList?] at hts
   | range => simp [Value.asList?] at hts

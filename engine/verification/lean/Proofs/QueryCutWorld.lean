@@ -914,7 +914,7 @@ theorem fact_astep (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Belo
         (.keyed hno (fun r hr => elt _ (hm r hr).1) fun r hr x hx => elt _ ((hm r hr).2 x hx))
         fun hn' => .keyed hno (fun r hr => elt' hn' _ (hm r hr).1) fun r hr x hx => elt' hn' _ ((hm r hr).2 x hx)
 
-theorem good_pending (R : Round w A Ch) {e : Expr} {Ψ : Frame} (h : LooseT w A (.pending e Ψ))
+theorem good_pending {e : Expr} {Ψ : Frame} (h : LooseT w A (.pending e Ψ))
     (hc : CleanT w.ctx.prog A (.pending e Ψ)) : GoodP w A ⟨Ψ, e⟩ := by
   obtain ⟨κ, h⟩ := h
   cases h with
@@ -929,7 +929,7 @@ theorem pick_vals (R : Round w A Ch) {t : Thunk} {v : Value} (ht : LooseT w A t 
     cases h with
     | ready h => cases hc with | ready hc => exact ⟨⟨κ, h⟩, hc⟩
   | pending hn _ => exact absurd R.cut hn
-  | late _ h => exact R.out (good_pending R ht.1 ht.2) h
+  | late _ h => exact R.out (good_pending ht.1 ht.2) h
 
 theorem elem_top' {Φ : Frame} {k : Nat} {l : Expr} {Ψ : Frame} {op : Expr}
     (hk : Φ.bound[k]? = some ((.pending l Ψ, 0), op)) : MayBePresent w ⟨Φ, .binder k⟩ :=
@@ -1021,11 +1021,11 @@ theorem elem_out (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Below 
   | lateElement _ hk he ht =>
     have hd := good_element R.hyp hg hk
     have h := (B _ hd.1 hd.2).elem he
-    exact top (elem_top' hk) (R.elem (good_pending R h.1 h.2.1) ht)
+    exact top (elem_top' hk) (R.elem (good_pending h.1 h.2.1) ht)
   | latePicked _ hx h₁ hp hl ht =>
     have hd := good_operand R.hyp hg (Or.inr (Or.inl hx))
     have h := (B _ hd.1 hd.2).elem hl
-    exact top (fam_pick_top hx ⟨_, h₁, hp⟩) (R.elem (good_pending R h.1 h.2.1) ht)
+    exact top (fam_pick_top hx ⟨_, h₁, hp⟩) (R.elem (good_pending h.1 h.2.1) ht)
 
 /-! ## The induction -/
 
@@ -1048,7 +1048,7 @@ theorem Round.ranked (R : Round w A Ch) : RankedWorld w A where
   element := good_element R.hyp
   elem hg h := by
     have he := (R.at _ hg).elem h
-    refine ⟨good_pending R he.1 he.2.1, fun hT => ?_⟩
+    refine ⟨good_pending he.1 he.2.1, fun hT => ?_⟩
     cases he.2.2 hT with
     | pending _ h => exact h
   out hg h := ((R.at _ hg).fact h).rank hg
@@ -1098,7 +1098,7 @@ theorem Table.round {c : Ctx} {n : Nat} (hS : Setup c c.ann) {O : Place → Outc
   rows := trivial
   req _ := rfl
   sound := T.sound
-  changes π := and_congr_right fun _ =>
+  changes _ := and_congr_right fun _ =>
     ⟨fun h => ⟨Fix.good_with (w := (Ctx.acceptingCh c fun _ => False).deeper n) h.1, fun _ => h.2⟩,
       fun h => ⟨Fix.good_of_with (w := (Ctx.acceptingCh c fun _ => False).deeper n)
         (Ch := (Late.round c n O E).Changes) h.1, h.2 trivial⟩⟩

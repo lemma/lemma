@@ -44,20 +44,6 @@ fn test_sqrt_perfect_square_stores_decimal() {
 }
 
 #[test]
-fn test_sqrt_cross_rule_product_exact_two() {
-    let code = r#"
-    spec test
-    rule sqrt_two: sqrt 2
-    rule sqrt_product: sqrt_two * sqrt_two
-    "#;
-    let answer = document::evaluate(code, "test");
-    assert_eq!(
-        answer["sqrt_product"], 2,
-        "sqrt(2)*sqrt(2) across rules must normalize to exact 2"
-    );
-}
-
-#[test]
 fn test_log_cross_rule_exp_exact_one() {
     let code = r#"
     spec test

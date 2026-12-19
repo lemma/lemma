@@ -1,5 +1,4 @@
 module
-public import Proofs.Math.ExactKeys
 public import Proofs.QueryFamily
 public import Proofs.PrimitiveDefined
 
@@ -1268,14 +1267,14 @@ theorem partMatchesB_iff (part : Value) (x : Sc) : partMatchesB part x = true �
   | range lo hi =>
     simp only [partMatchesB, partMatches]
     cases h1 : scOf lo <;> cases h2 : scOf hi <;> simp
-  | _ => simp [partMatchesB, partMatches, Option.any_eq_true]
+  | _ => simp [partMatchesB, partMatches]
 
 theorem all_partMatchesB (P : List Value) (x : Sc) :
     P.all (partMatchesB · x) = true ↔ ∀ p ∈ P, partMatches p x := by
   simp [List.all_eq_true, partMatchesB_iff]
 
 /-- The step of the greatest lower end in `freeCandidate`. -/
-noncomputable def candStep (acc : Option Sc) (v : Value) : Option Sc :=
+def candStep (acc : Option Sc) (v : Value) : Option Sc :=
   match v with
   | .range lo _ =>
     match acc, scOf lo with
@@ -1342,6 +1341,12 @@ theorem fold_max (x : Sc) : ∀ (P : List Value) (acc : Option Sc),
       exact Sc.cmp_trans hlc0 hc0c
     · exact hlc lo' hi' l' hm' hl'
 
+theorem partMatches_nonrange {v : Value} (hv : ∀ lo hi, v ≠ .range lo hi) (x : Sc) :
+    partMatches v x ↔ scOf v = some x := by
+  cases v with
+  | range lo hi => exact absurd rfl (hv lo hi)
+  | _ => rfl
+
 /-- **`freeCandidate`**: when some scalar matches every part of a non-empty list, the one candidate
 does (ranges are half-open, so the greatest lower end matches if any scalar does). -/
 theorem candidate_some {P : List Value} (hP : P ≠ []) {x : Sc} (hx : ∀ p ∈ P, partMatches p x) :
@@ -1354,10 +1359,9 @@ theorem candidate_some {P : List Value} (hP : P ≠ []) {x : Sc} (hx : ∀ p ∈
       intro lo hi he
       rw [he] at hvr
       simp [nonRange] at hvr
-    obtain ⟨y,hy,he⟩ := (Lemma.Proofs.kd_partMatches_plain hnr x).mp (hx v hvP)
-    refine ⟨y, ?_, fun p hp => (part_matches_congr he p).mpr (hx p hp)⟩
+    refine ⟨x, ?_, hx⟩
     rw [freeCandidate_eq, hf]
-    exact hy
+    exact (partMatches_nonrange hnr x).mp (hx v hvP)
   | none =>
     have hr : ∀ p ∈ P, ∃ lo hi, p = .range lo hi := by
       intro p hp
@@ -1391,7 +1395,6 @@ theorem placeMatches_top (p : AParts) {P : List Value} (hP : P ≠ []) :
 
 /-- A value that is a scalar. -/
 def scVal : Sc → Value
-  | .radical x => .radical x 0
   | .bool b => .bool b
   | .num q => .num q
   | .ratio q => .amt q .ratio

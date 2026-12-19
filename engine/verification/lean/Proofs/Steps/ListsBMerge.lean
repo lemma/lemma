@@ -189,11 +189,11 @@ def thunkAt (ts : List Thunk) (i : Nat) : Thunk := ts.getD i (.ready (.bool fals
 
 /-- The value `x` goes after `y` in an order ascending (`d` false) or descending by their
 scalars. -/
-noncomputable def goesAfter (d : Bool) (x y : Value) : Bool :=
+def goesAfter (d : Bool) (x y : Value) : Bool :=
   if d then opCmp x y == some .lt else opCmp x y == some .gt
 
 /-- The key of the position `i` is not after that of `j`. -/
-noncomputable def notAfter (d : Bool) (xs : List Value) (i j : Nat) : Bool :=
+def notAfter (d : Bool) (xs : List Value) (i j : Nat) : Bool :=
   !goesAfter d (keyAt xs i) (keyAt xs j)
 
 theorem insertStable_map (d : Bool) (ks : List Value) (ts : List Thunk) (x : Nat) :
@@ -250,7 +250,7 @@ theorem sortThunks_eq (d : Bool) (ts : List Thunk) (ks : List Value) :
 /-- The kind of the scalar of a value: values of one kind are ordered by `opCmp`. -/
 def kindOf : Value → Option Nat
   | .bool _ => some 0
-  | .num _ | .radical _ _ => some 1
+  | .num _ => some 1
   | .amt _ (.dimension _) => some 1
   | .amt _ .ratio => some 2
   | .text _ => some 3
@@ -298,9 +298,8 @@ theorem totalOn_of_cmp {α : Type} [Ord α] [Std.TransCmp (compare : α → α �
   cases d <;> simp [bne]
 
 /-- The scalar of a number or an amount of a dimension. -/
-noncomputable def numOfV (x : Value) : ℝ := match scOf x with
+def numOfV (x : Value) : ℚ := match scOf x with
   | some (.num q) => q
-  | some (.radical x) => x.value
   | some (.ratio q) => q
   | _ => 0
 
@@ -314,8 +313,8 @@ def textOfV (x : Value) : List Nat := match x with
 
 theorem cmp_kind0 {x y : Value} (hx : kindOf x = some 0) (hy : kindOf y = some 0) :
     opCmp x y = some (compare (boolOfV x) (boolOfV y)) := by
-  rcases x with _ | _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
-  rcases y with _ | _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
+  rcases x with _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
+  rcases y with _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
   first
   | (simp [kindOf] at hx; done)
   | (simp [kindOf] at hy; done)
@@ -323,26 +322,26 @@ theorem cmp_kind0 {x y : Value} (hx : kindOf x = some 0) (hy : kindOf y = some 0
 
 theorem cmp_kind1 {x y : Value} (hx : kindOf x = some 1) (hy : kindOf y = some 1) :
     opCmp x y = some (compare (numOfV x) (numOfV y)) := by
-  rcases x with _ | _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
-  rcases y with _ | _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
+  rcases x with _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
+  rcases y with _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
   first
   | (simp [kindOf] at hx; done)
   | (simp [kindOf] at hy; done)
-  | simp [opCmp, scOf, view, Sc.cmp, numOfV, num_cmp_real]
+  | simp [opCmp, scOf, view, Sc.cmp, numOfV]
 
 theorem cmp_kind2 {x y : Value} (hx : kindOf x = some 2) (hy : kindOf y = some 2) :
     opCmp x y = some (compare (numOfV x) (numOfV y)) := by
-  rcases x with _ | _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
-  rcases y with _ | _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
+  rcases x with _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
+  rcases y with _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
   first
   | (simp [kindOf] at hx; done)
   | (simp [kindOf] at hy; done)
-  | simp [opCmp, scOf, view, Sc.cmp, numOfV, num_cmp_real]
+  | simp [opCmp, scOf, view, Sc.cmp, numOfV]
 
 theorem cmp_kind3 {x y : Value} (hx : kindOf x = some 3) (hy : kindOf y = some 3) :
     opCmp x y = some (compare (textOfV x) (textOfV y)) := by
-  rcases x with _ | _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
-  rcases y with _ | _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
+  rcases x with _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
+  rcases y with _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;>
   first
   | (simp [kindOf] at hx; done)
   | (simp [kindOf] at hy; done)
@@ -364,7 +363,7 @@ theorem oneKind_totalOn (d : Bool) (xs : List Value) (hk : OneKind xs) :
   | k + 4 =>
     refine ⟨fun i j hi _ => ?_, fun i _ _ hi _ _ _ _ => ?_⟩ <;>
     · have := hmem i hi
-      rcases h : keyAt xs i with _ | _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;> simp [h, kindOf] at this
+      rcases h : keyAt xs i with _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;> simp [h, kindOf] at this
 
 theorem totalOn_mono {le : Nat → Nat → Bool} {n m : Nat} (h : m ≤ n) (ht : TotalOn le n) :
     TotalOn le m :=
@@ -485,7 +484,7 @@ theorem sc_kind_spec (heap : eval.heap.Heap) (i : Usize) (v : Value)
   unfold eval.orders.sc_kind
   cases hv with
   | bool h => rw [kd_index_cell _ _ h]; simp [kindOf]
-  | num h | radical h | pair h => rw [kd_index_cell _ _ h]; simp [kindOf]
+  | num h _ _ _ => rw [kd_index_cell _ _ h]; simp [kindOf]
   | @amt _ x r m q n h hr hv hq hm =>
     rw [kd_index_cell _ _ h]
     cases m <;> cases n <;> simp only [CellMeasRep] at hm <;> simp [kindOf]
@@ -603,15 +602,10 @@ theorem goes_after_spec (heap : eval.heap.Heap) (d : Bool) (a b : Usize) (x y : 
 
 /-! ## `sorted_positions` -/
 
-def Compares (heap : eval.heap.Heap) (d : Bool) (R : Nat → Value → Prop) : Prop :=
-  ∀ (a b : Usize) (x y : Value), R a.val x → R b.val y →
-    eval.orders.goes_after heap d a b ⦃ r => r = goesAfter d x y ⦄
-
 /-- The merge loop of `sorted_positions`: the merge of the runs `a..mid` and `b..e` of `order`
 (by `notAfter`), after `merged`. -/
-theorem merge_runs_spec (heap : eval.heap.Heap) (d : Bool)
-    (R : Nat → Value → Prop) (cmp : Compares heap d R)
-    (vs : Slice Usize) (xs : List Value) (hvs : List.Forall₂ R (vs.val.map (·.val)) xs)
+theorem merge_runs_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bool)
+    (vs : Slice Usize) (xs : List Value) (hvs : ValuesRep nodes heap vs xs)
     (order : alloc.vec.Vec Usize) (hord : ∀ x ∈ order.val, x.val < vs.val.length)
     (merged : alloc.vec.Vec Usize) (mid e a b : Usize)
     (ha : a.val ≤ mid.val) (hm : mid.val ≤ b.val) (hb : b.val ≤ e.val)
@@ -665,7 +659,7 @@ theorem merge_runs_spec (heap : eval.heap.Heap) (d : Bool)
         obtain ⟨hxb, hrb⟩ := rep_get hvs hib
         rw [← hi1] at hra
         rw [← hi3] at hrb
-        step with cmp i1 i3 _ _ hra hrb as ⟨g, hg⟩
+        step with goes_after_spec heap d i1 i3 _ _ nodes hra hrb as ⟨g, hg⟩
         have hna : notAfter d xs i.val i2.val = !g := by
           rw [hg, notAfter, keyAt_eq hxa, keyAt_eq hxb]
         have hO1 : (order.val.map (·.val))[a'.val]'(by simp; omega) = i.val := by simp [hi]
@@ -734,9 +728,8 @@ theorem two_dvd_mod {s w : Nat} (h : s % (2 * w) = 0) : s % w = 0 :=
 
 /-- A pass of `sorted_positions`: the runs of `w` of `order`, merged two by two from `start`,
 after `merged`, give runs of `2 * w`. -/
-theorem pass_spec (heap : eval.heap.Heap) (d : Bool)
-    (R : Nat → Value → Prop) (cmp : Compares heap d R)
-    (vs : Slice Usize) (xs : List Value) (hvs : List.Forall₂ R (vs.val.map (·.val)) xs) (n : Usize)
+theorem pass_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bool)
+    (vs : Slice Usize) (xs : List Value) (hvs : ValuesRep nodes heap vs xs) (n : Usize)
     (hn : n.val = vs.val.length) (ht : TotalOn (notAfter d xs) n.val)
     (order : alloc.vec.Vec Usize) (width : Usize) (hw1 : 1 ≤ width.val)
     (hO : Blk (notAfter d xs) (order.val.map (·.val)) width.val n.val)
@@ -772,7 +765,7 @@ theorem pass_spec (heap : eval.heap.Heap) (d : Bool)
       step as ⟨i1, hi1⟩
       step with run_end_spec mid width n i1 hi1 (by omega) as ⟨en, hen⟩
       have hen' : en.val = min (st.val + 2 * width.val) n.val := by omega
-      step with merge_runs_spec heap d R cmp vs xs hvs order hord mg mid en st mid (by omega)
+      step with merge_runs_spec heap nodes d vs xs hvs order hord mg mid en st mid (by omega)
         (le_refl _) (by omega) (by omega)
         (by have := n.hBounds; rw [hml']; scalar_tac) as ⟨mg', hmg'⟩
       -- the runs
@@ -863,9 +856,8 @@ theorem pass_spec (heap : eval.heap.Heap) (d : Bool)
   · exact ⟨hs, hsm, hml, hmx, hmb⟩
 
 /-- The passes of `sorted_positions`, from runs of `width`: the positions below `n`, sorted. -/
-theorem widths_spec (heap : eval.heap.Heap) (d : Bool)
-    (R : Nat → Value → Prop) (cmp : Compares heap d R)
-    (vs : Slice Usize) (xs : List Value) (hvs : List.Forall₂ R (vs.val.map (·.val)) xs) (n : Usize)
+theorem widths_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bool)
+    (vs : Slice Usize) (xs : List Value) (hvs : ValuesRep nodes heap vs xs) (n : Usize)
     (hn : n.val = vs.val.length) (ht : TotalOn (notAfter d xs) n.val)
     (order : alloc.vec.Vec Usize) (width : Usize) (hw1 : 1 ≤ width.val)
     (hO : Blk (notAfter d xs) (order.val.map (·.val)) width.val n.val) :
@@ -882,7 +874,7 @@ theorem widths_spec (heap : eval.heap.Heap) (d : Bool)
     by_cases hlt : w < n
     · rw [ite_eq_left hlt]
       have hlt' : w.val < n.val := by scalar_tac
-      step with pass_spec heap d R cmp vs xs hvs n hn ht o w hw hb (alloc.vec.Vec.new Usize)
+      step with pass_spec heap nodes d vs xs hvs n hn ht o w hw hb (alloc.vec.Vec.new Usize)
         0#usize (by simp) (by simp) (by simp [alloc.vec.Vec.new])
         (by simp [alloc.vec.Vec.new]) (by simp) as ⟨mg, hmg⟩
       step as ⟨i, hi⟩
@@ -938,9 +930,8 @@ theorem range_loop_spec (n : Usize) (order : alloc.vec.Vec Usize) (i : Usize)
 
 /-- `sorted_positions`: the positions of the values, sorted by `SB` of their keys, for keys that
 are a total preorder. -/
-theorem sorted_positions_by (heap : eval.heap.Heap) (d : Bool)
-    (R : Nat → Value → Prop) (cmp : Compares heap d R)
-    (vs : Slice Usize) (xs : List Value) (hvs : List.Forall₂ R (vs.val.map (·.val)) xs)
+theorem sorted_positions_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bool)
+    (vs : Slice Usize) (xs : List Value) (hvs : ValuesRep nodes heap vs xs)
     (ht : TotalOn (notAfter d xs) xs.length) :
     eval.orders.sorted_positions heap d vs ⦃ r =>
       (r.val.map (·.val)).Perm (List.range xs.length) ∧
@@ -950,21 +941,10 @@ theorem sorted_positions_by (heap : eval.heap.Heap) (d : Bool)
   unfold eval.orders.sorted_positions
   step with range_loop_spec (Slice.len vs) (alloc.vec.Vec.new Usize) 0#usize (by simp)
     (by simp [alloc.vec.Vec.new]) as ⟨o, ho⟩
-  refine spec_mono (widths_spec heap d R cmp vs xs hvs (Slice.len vs) hn (by rw [hn, ← hl]; exact ht)
+  refine spec_mono (widths_spec heap nodes d vs xs hvs (Slice.len vs) hn (by rw [hn, ← hl]; exact ht)
     o 1#usize (by simp) (by rw [ho]; exact blk_range _ _)) ?_
   intro r hr
   rwa [hn, ← hl] at hr
-
-/-- `sorted_positions`: the positions of the values, sorted by `SB` of their keys, for keys that
-are a total preorder. -/
-theorem sorted_positions_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bool)
-    (vs : Slice Usize) (xs : List Value) (hvs : ValuesRep nodes heap vs xs)
-    (ht : TotalOn (notAfter d xs) xs.length) :
-    eval.orders.sorted_positions heap d vs ⦃ r =>
-      (r.val.map (·.val)).Perm (List.range xs.length) ∧
-        (r.val.map (·.val)).Pairwise (SB (notAfter d xs)) ⦄ := by
-  exact sorted_positions_by heap d (ValueRep nodes heap)
-    (fun a b x y => goes_after_spec heap d a b x y nodes) vs xs hvs ht
 
 /-- `sorted_positions` for keys of one kind: the positions of the values, sorted by `SB`. -/
 theorem sorted_positions_oneKind_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node)
@@ -1098,17 +1078,17 @@ theorem oneKind_of_ordered {K : Elem} (hK : K.Ordered) {xs : List Value}
   | number =>
     refine ⟨1, fun x hx => ?_⟩
     have := h x hx
-    rcases x with _ | _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;> simp_all [Value.OfElem, kindOf]
+    rcases x with _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;> simp_all [Value.OfElem, kindOf]
   | measure m =>
     cases m with
     | ratio =>
       refine ⟨2, fun x hx => ?_⟩
       have := h x hx
-      rcases x with _ | _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;> simp_all [Value.OfElem, kindOf]
+      rcases x with _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;> simp_all [Value.OfElem, kindOf]
     | dimension dd =>
       refine ⟨1, fun x hx => ?_⟩
       have := h x hx
-      rcases x with _ | _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;> simp_all [Value.OfElem, kindOf]
+      rcases x with _ | _ | ⟨_, _ | _⟩ | _ | _ | _ | _ | _ <;> simp_all [Value.OfElem, kindOf]
   | _ => simp [Elem.Ordered] at hK
 
 /-- `sort_thunks`: for the keys of a typed sort, the thunks in the order of `sortThunks`. -/

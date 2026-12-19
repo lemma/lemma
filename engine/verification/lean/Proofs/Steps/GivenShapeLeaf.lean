@@ -84,7 +84,7 @@ theorem gs_shape_leaf (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
       · exact ⟨false, by simp [eval.given.shape_leaf], by simp [gs_shape_amount]⟩
       · exact ⟨false, by simp [eval.given.shape_leaf], by simp [gs_shape_amount]⟩
       · obtain ⟨b, hb, hiff⟩ := gs_amount_chain hSizeRow hUnitRank hMemberRank hFD hE s
-          I.definition l hdef hlab hm r v _ _ hEl fs hw hf (by cases hnamed with | amount _ _ hc _ => exact hc)
+          I.definition l hdef hlab hm r v _ _ hEl fs hw hf
           hK (fun f hf' => hsub _ (List.mem_map_of_mem (f := (·.1)) hf'))
         refine ⟨b, ?_, ?_⟩
         · simp only [eval.given.shape_leaf]

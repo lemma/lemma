@@ -1,5 +1,4 @@
 module
-public import Proofs.F1.AnswerScale
 public import Proofs.Apply.Rule
 public import Proofs.Apply.UnitFacts
 public import Proofs.F1.StepPrim
@@ -21,7 +20,7 @@ open Lemma.Ir Lemma.Link.Apply Lemma.Link.Lists Classical
 
 /-- The rule of a pending `given` from the memo of an answer gives `present`. -/
 theorem pendingOk_of_answer {c : Ctx} {es : List Entry} (hA : IsAnswer c es) :
-    PendingGivenOk c (Memo.ofEntries es) := by
+    PendingOk c (Memo.ofEntries es) := by
   intro Φ l o h hb hr
   obtain ⟨e, he, hpe, hoe⟩ := kd_ofEntries_exists h
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
@@ -45,7 +44,7 @@ are premises: the run establishes them by its checks before the step. -/
 theorem stepSide_of_answer {c : Ctx} {es E : List Entry} {π : Place}
     (hS : Setup c c.ann) (hR : StepInput c) (hA : IsAnswer c es) (hE : IsAnswer c E)
     (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
-    (sub : ∀ e ∈ es, HasEntry E e.place) (hent : HasEntry E π)
+    (hent : HasEntry E π)
     (cost : ∀ rs o, Step c (Memo.ofEntries es) π rs o →
       rs.dedup.length ≤ Usize.max / 64 ∧ (π.expr.GivesRows → o.listLen ≤ Usize.max / 64))
     (raw : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ v ts rs os,
@@ -67,8 +66,7 @@ theorem stepSide_of_answer {c : Ctx} {es E : List Entry} {π : Place}
       keyedRangeLast := ?_
       lookupDistinct := ?_
       lookupRangeLast := ?_
-      pending := fun _ _ _ => ⟨pendingOk_of_answer hA,F1.answer_size_factor hS hA hE hall sub⟩
-      unitFactors := fun _ _ => F1.answer_size_factor hS hA hE hall sub }
+      pending := fun _ _ _ => pendingOk_of_answer hA }
   · intro f n args hx
     simp only at hx
     subst hx

@@ -1131,7 +1131,7 @@ edges. -/
 theorem walk_spec {ctx : eval.context.Ctx} {P : Program}
     (hp : ProgramRep ctx.program P) (hT : TablesRep ctx.program ctx.annotations ctx.tables)
     (hsel : ∀ d l, sel d l ↔ (ends = .All ∨ HasFallback P d l))
-    (hE : ∀ v ∈ E.val, v.val.length ≤ Usize.max / 32 ∧
+    {en : Nat} (hen : en ≤ Usize.max / 32) (hE : ∀ v ∈ E.val, v.val.length ≤ en ∧
       ∀ e ∈ v.val, e.2.val < E.val.length ∧ ∀ k, e.1 ≠ .Position k)
     (hL : L.val.length = E.val.length) (h0 : 0 < b0.nodes.val) (hr : r < E.val.length)
     {w : eval.query.graph.SiteWalk} {b : eval.query.graph.GraphBuilder}
@@ -1142,19 +1142,20 @@ theorem walk_spec {ctx : eval.context.Ctx} {P : Program}
       WInv E L ends r sel b0 q.1 q.2 ∧ Grows r w q.1 b q.2 ∧
       DoneE sel (EdR E) (LdR L) (AtR q.1.at) (AfR q.1.after) (EnR q.2)
         (· ∈ (builderGraph q.2).edges) d.val x.val ∧
-      q.2.nodes.val ≤ b.nodes.val + 3 * (Usize.max / 32) ∧
-      q.2.edges.val.length ≤ b.edges.val.length + 3 * (Usize.max / 32) ∧
-      q.2.pats.val.length ≤ b.pats.val.length + 3 * (Usize.max / 32) ∧
+      q.2.nodes.val ≤ b.nodes.val + 3 * en ∧
+      q.2.edges.val.length ≤ b.edges.val.length + 3 * en ∧
+      q.2.pats.val.length ≤ b.pats.val.length + 3 * en ∧
       q.1.stack.val.length + w.at.entries.val.length =
         w.stack.val.length + q.1.at.entries.val.length ⦄ := by
   unfold eval.query.graph.SiteWalk.walk
   have hdE := h.def_lt hr hd
   obtain ⟨v, hv⟩ : ∃ v, E.val[d.val]? = some v := ⟨_, List.getElem?_eq_getElem hdE⟩
   have hvl := (hE v (List.mem_of_getElem? hv)).1
-  refine spec_bind (walk_loop_spec hp hT hsel hE hL h0 hv hd hroom 0#usize
+  refine spec_bind (walk_loop_spec hp hT hsel
+    (fun v hv => ⟨(hE v hv).1.trans hen, (hE v hv).2⟩) hL h0 hv hd hroom 0#usize
     ⟨h, Grows.refl r w b, by simp, fun i e hi => absurd hi (by simp), by simp, by simp, by simp,
       rfl⟩) ?_
-  rintro ⟨eE, lL, en, ta, tf, st, b'⟩ hq
+  rintro ⟨eE, lL, en1, ta, tf, st, b'⟩ hq
   simp only [uncurry, spec_ok]
   refine ⟨hq.inv, hq.grows, ?_, by have := hq.nodes; simp only at this; omega,
     by have := hq.edges; simp only at this; omega, by have := hq.pats; simp only at this; omega,
@@ -1195,6 +1196,47 @@ def Bounded (b : eval.query.graph.GraphBuilder) : Prop :=
   b.nodes.val ≤ Usize.max / 8 + 3 * (Usize.max / 32) ∧
   b.edges.val.length ≤ Usize.max / 8 + 3 * (Usize.max / 32) ∧
   b.pats.val.length ≤ Usize.max / 8 + 3 * (Usize.max / 32)
+
+/-- What a builder grew by since the walk `w0` is paid by the nodes of the stack that were walked: each
+of them has at most `en` site edges, and each gives at most 3 nodes, 3 edges and 3 parts. -/
+def Paid (en : Nat) (w0 w : eval.query.graph.SiteWalk) (b0 b : eval.query.graph.GraphBuilder) : Prop :=
+  ∀ m ∈ [(b0.nodes.val, b.nodes.val), (b0.edges.val.length, b.edges.val.length),
+      (b0.pats.val.length, b.pats.val.length)],
+    m.2 + 3 * en * (w.stack.val.length + w0.at.entries.val.length) ≤
+      m.1 + 3 * en * (w0.stack.val.length + w.at.entries.val.length)
+
+theorem Paid.max_le {en n : Nat} {w0 w : eval.query.graph.SiteWalk} {b0 b : eval.query.graph.GraphBuilder}
+    (h : Paid en w0 w b0 b) (h0 : w0.stack.val.length ≤ 1 + w0.at.entries.val.length)
+    (hn : w.at.entries.val.length ≤ n) : max b.nodes.val (max b.edges.val.length b.pats.val.length) ≤
+      max b0.nodes.val (max b0.edges.val.length b0.pats.val.length) + 3 * en * (n + 1) := by
+  have key : ∀ m ∈ [(b0.nodes.val, b.nodes.val), (b0.edges.val.length, b.edges.val.length),
+      (b0.pats.val.length, b.pats.val.length)], m.2 ≤ m.1 + 3 * en * (n + 1) := by
+    intro m hm
+    have h1 := h m hm
+    have h2 : 3 * en * (w0.stack.val.length + w.at.entries.val.length) ≤
+        3 * en * ((n + 1) + (w.stack.val.length + w0.at.entries.val.length)) :=
+      Nat.mul_le_mul_left _ (by omega)
+    rw [Nat.mul_add (3 * en) (n + 1)] at h2
+    omega
+  simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at key
+  omega
+
+theorem Paid.step {en : Nat} {w0 w w1 w2 : eval.query.graph.SiteWalk}
+    {b0 b b2 : eval.query.graph.GraphBuilder} (h : Paid en w0 w b0 b)
+    (h1 : w1.stack.val.length + 1 = w.stack.val.length) (ha : w1.at = w.at)
+    (hb : w2.stack.val.length + w1.at.entries.val.length = w1.stack.val.length + w2.at.entries.val.length)
+    (hn : b2.nodes.val ≤ b.nodes.val + 3 * en) (he : b2.edges.val.length ≤ b.edges.val.length + 3 * en)
+    (hp : b2.pats.val.length ≤ b.pats.val.length + 3 * en) : Paid en w0 w2 b0 b2 := by
+  rw [ha] at hb
+  have e1 : 3 * en * (w2.stack.val.length + w0.at.entries.val.length) + 3 * en * w.at.entries.val.length +
+      3 * en = 3 * en * (w.stack.val.length + w0.at.entries.val.length) +
+        3 * en * w2.at.entries.val.length := by
+    rw [← Nat.mul_add, ← Nat.mul_succ, ← Nat.mul_add]
+    congr 1; omega
+  unfold Paid at h ⊢
+  simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at h ⊢
+  simp only [Nat.mul_add (3 * en) w0.stack.val.length] at h ⊢
+  omega
 
 /-- The walk of the fields that `SiteWalk::run` gives back. -/
 def ofRun (q : core.result.Result Unit eval.storage.Stop ×
@@ -1246,7 +1288,7 @@ theorem WInv.pop {w : eval.query.graph.SiteWalk} {b : eval.query.graph.GraphBuil
 theorem run_loop_spec {ctx : eval.context.Ctx} {P : Program}
     (hp : ProgramRep ctx.program P) (hT : TablesRep ctx.program ctx.annotations ctx.tables)
     (hsel : ∀ d l, sel d l ↔ (ends = .All ∨ HasFallback P d l))
-    (hE : ∀ v ∈ E.val, v.val.length ≤ Usize.max / 32 ∧
+    {en : Nat} (hen : en ≤ Usize.max / 32) (hE : ∀ v ∈ E.val, v.val.length ≤ en ∧
       ∀ e ∈ v.val, e.2.val < E.val.length ∧ ∀ k, e.1 ≠ .Position k)
     (hL : L.val.length = E.val.length) (h0 : 0 < b0.nodes.val) (hr : r < E.val.length)
     {w : eval.query.graph.SiteWalk} {b : eval.query.graph.GraphBuilder}
@@ -1255,22 +1297,24 @@ theorem run_loop_spec {ctx : eval.context.Ctx} {P : Program}
       ⦃ q => match q.1 with
         | .Ok _ => WInv E L ends r sel b0 (ofRun q) q.2.2.2.2.2.2.2 ∧ (ofRun q).stack.val = [] ∧
             Cover E L sel r (ofRun q) q.2.2.2.2.2.2.2 ∧ (Bounded q.2.2.2.2.2.2.2 ∨ q.2.2.2.2.2.2.2 = b)
-        | .Err s => s = .Index ⦄ := by
+        | .Err s => s = .Index ∧ Usize.max / 8 <
+            max b.nodes.val (max b.edges.val.length b.pats.val.length) + 3 * en * (E.val.length + 1) ⦄ := by
   have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
   unfold eval.query.graph.SiteWalk.run_loop
   apply loop.spec_decr_nat
     (measure := fun (q : eval.query.graph.SiteWalk × eval.query.graph.GraphBuilder) =>
       q.1.stack.val.length + 2 * (E.val.length - q.1.at.entries.val.length))
     (inv := fun q => WInv E L ends r sel b0 q.1 q.2 ∧ Cover E L sel r q.1 q.2 ∧
-      (Bounded q.2 ∨ q.2 = b))
-  · rintro ⟨w, b'⟩ ⟨hI, hc, hbd⟩
-    dsimp only at hI hc hbd ⊢
+      (Bounded q.2 ∨ q.2 = b) ∧ Paid en w q.1 b q.2)
+  · rintro ⟨w', b'⟩ ⟨hI, hc, hbd, hpd⟩
+    dsimp only at hI hc hbd hpd ⊢
+    have hmax := hpd.max_le h.stack_len hI.at_le
     unfold eval.query.graph.SiteWalk.run_loop.body
     unfold alloc.vec.Vec.is_empty
     rw [bind_ok]
-    by_cases hemp : w.stack.length = 0
+    by_cases hemp : w'.stack.length = 0
     · simp only [hemp, decide_true, ↓reduceIte, spec_ok]
-      have hnil : w.stack.val = [] := List.eq_nil_of_length_eq_zero hemp
+      have hnil : w'.stack.val = [] := List.eq_nil_of_length_eq_zero hemp
       exact ⟨hI, hnil, hc, hbd⟩
     · simp only [hemp, decide_false, Bool.false_eq_true, ↓reduceIte]
       refine spec_bind (Machine.room_spec _) ?_
@@ -1285,36 +1329,37 @@ theorem run_loop_spec {ctx : eval.context.Ctx} {P : Program}
             simp only at hr1 hr2 hr3
             rw [alloc.vec.Vec.len_val] at hr2 hr3
             simp only [alloc.vec.Vec.length] at hr2 hr3
-            have hn : 0 < w.stack.val.length := by
-              have : w.stack.length = w.stack.val.length := rfl
+            have hn : 0 < w'.stack.val.length := by
+              have : w'.stack.length = w'.stack.val.length := rfl
               omega
-            obtain ⟨i, hi, hiv⟩ := usize_sub_ok (x := alloc.vec.Vec.len w.stack) (y := 1#usize)
+            obtain ⟨i, hi, hiv⟩ := usize_sub_ok (x := alloc.vec.Vec.len w'.stack) (y := 1#usize)
               (by simp; omega)
             rw [hi, bind_ok]
-            have hiv' : i.val = w.stack.val.length - 1 := by simpa using hiv
+            have hiv' : i.val = w'.stack.val.length - 1 := by simpa using hiv
             obtain ⟨⟨dU, xU⟩, htop, hsplit⟩ := stack_split' hn
             rw [← hiv'] at htop
             rw [vec_index_ok htop, bind_ok]
             simp only [uncurry]
             obtain ⟨st1, hst1, hst1v⟩ := spec_imp_exists
-              (alloc.vec.Vec.resize_spec (BuiltinClone (Usize × Usize)) w.stack i (0#usize, 0#usize)
+              (alloc.vec.Vec.resize_spec (BuiltinClone (Usize × Usize)) w'.stack i (0#usize, 0#usize)
                 (Tt_builtin_clone _ _))
             rw [hst1, bind_ok]
-            have hst1v' : st1.val = w.stack.val.take (w.stack.val.length - 1) := by
+            have hst1v' : st1.val = w'.stack.val.take (w'.stack.val.length - 1) := by
               rw [hst1v, hiv']
-              simp [List.resize, Nat.sub_eq_zero_of_le (show w.stack.val.length - 1 ≤ w.stack.val.length by omega)]
+              simp [List.resize, Nat.sub_eq_zero_of_le (show w'.stack.val.length - 1 ≤ w'.stack.val.length by omega)]
             have hIp := hI.pop hst1v'
-            have hdU : NodeOf r (AtR w.at) dU.val xU.val :=
+            have hdU : NodeOf r (AtR w'.at) dU.val xU.val :=
               hI.stack_node (dU, xU) (by rw [hsplit]; simp)
-            refine spec_bind (walk_spec hp hT hsel hE hL h0 hr hIp hdU ⟨hr1, hr2, hr3⟩) ?_
+            refine spec_bind (walk_spec hp hT hsel hen hE hL h0 hr hIp hdU ⟨hr1, hr2, hr3⟩) ?_
             rintro ⟨w2, b2⟩ ⟨hI2, hg2, hdone2, hn2, he2, hp2, hbal2⟩
             simp only at hI2 hg2 hdone2 hn2 he2 hp2 hbal2
             simp only [uncurry, spec_ok]
             have hA := at_len_mono hI.wf_at (fun a c e hne => ⟨(hI.at_key a c e hne).1,
               (hI.at_key a c e hne).2.1⟩) (fun d y hy => hg2.ats d y hy)
             have hA2 := hI2.at_le
-            have hst1l : st1.val.length = w.stack.val.length - 1 := by rw [hst1v', List.length_take]; omega
-            refine ⟨⟨hI2, fun d x hx => ?_, Or.inl ⟨by omega, by omega, by omega⟩⟩, ?_⟩
+            have hst1l : st1.val.length = w'.stack.val.length - 1 := by rw [hst1v', List.length_take]; omega
+            refine ⟨⟨hI2, fun d x hx => ?_, Or.inl ⟨by omega, by omega, by omega⟩,
+              hpd.step (w1 := { w' with stack := st1 }) (by show st1.val.length + 1 = _; omega) rfl hbal2 hn2 he2 hp2⟩, ?_⟩
             · rcases hg2.fresh d x hx with hx | hx
               · rcases hc d x hx with ⟨p, hp, hp1, hp2⟩ | hx
                 · rw [hsplit] at hp
@@ -1332,22 +1377,27 @@ theorem run_loop_spec {ctx : eval.context.Ctx} {P : Program}
           · simp only at hr3
             simpa [core.result.Result.Insts.CoreOpsTry.branch,
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-              core.convert.FromSame.from] using hr3.1
+              core.convert.FromSame.from] using
+              ⟨hr3.1, by have := hr3.2; simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at this; omega⟩
         · simp only at hr2
           simpa [core.result.Result.Insts.CoreOpsTry.branch,
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-            core.convert.FromSame.from] using hr2.1
+            core.convert.FromSame.from] using
+              ⟨hr2.1, by have := hr2.2; simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at this; omega⟩
       · simp only at hr1
         simpa [core.result.Result.Insts.CoreOpsTry.branch,
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          core.convert.FromSame.from] using hr1.1
-  · exact ⟨h, hc, Or.inr rfl⟩
+          core.convert.FromSame.from] using
+              ⟨hr1.1, by have := hr1.2; omega⟩
+  · exact ⟨h, hc, Or.inr rfl, fun m hm => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with rfl | rfl | rfl <;> exact Nat.le_refl _⟩
 
 /-- **`SiteWalk::run`**: until the stack is empty, or it stops for the room. -/
 theorem run_spec {ctx : eval.context.Ctx} {P : Program}
     (hp : ProgramRep ctx.program P) (hT : TablesRep ctx.program ctx.annotations ctx.tables)
     (hsel : ∀ d l, sel d l ↔ (ends = .All ∨ HasFallback P d l))
-    (hE : ∀ v ∈ E.val, v.val.length ≤ Usize.max / 32 ∧
+    {en : Nat} (hen : en ≤ Usize.max / 32) (hE : ∀ v ∈ E.val, v.val.length ≤ en ∧
       ∀ e ∈ v.val, e.2.val < E.val.length ∧ ∀ k, e.1 ≠ .Position k)
     (hL : L.val.length = E.val.length) (h0 : 0 < b0.nodes.val) (hr : r < E.val.length)
     {w : eval.query.graph.SiteWalk} {b : eval.query.graph.GraphBuilder}
@@ -1355,10 +1405,11 @@ theorem run_spec {ctx : eval.context.Ctx} {P : Program}
     eval.query.graph.SiteWalk.run w ctx b ⦃ q => match q.1 with
         | .Ok _ => WInv E L ends r sel b0 q.2.1 q.2.2 ∧ q.2.1.stack.val = [] ∧
             Cover E L sel r q.2.1 q.2.2 ∧ (Bounded q.2.2 ∨ q.2.2 = b)
-        | .Err s => s = .Index ⦄ := by
+        | .Err s => s = .Index ∧ Usize.max / 8 <
+            max b.nodes.val (max b.edges.val.length b.pats.val.length) + 3 * en * (E.val.length + 1) ⦄ := by
   unfold eval.query.graph.SiteWalk.run
-  refine spec_bind (run_loop_spec hp hT hsel hE hL h0 hr h hc) ?_
-  rintro ⟨res, eE, lL, en, ta, tf, st, b'⟩ hq
+  refine spec_bind (run_loop_spec hp hT hsel hen hE hL h0 hr h hc) ?_
+  rintro ⟨res, eE, lL, en1, ta, tf, st, b'⟩ hq
   simp only [uncurry, spec_ok]
   cases res with
   | Ok u => exact hq

@@ -43,6 +43,16 @@ theorem reach_good (hS : Setup c c.ann) {P : Key} {I : Instance} {rs : List Plac
   exact ⟨(aInstR H hi P _ (Walk.ainst_matches (planned_of hS) hS.intake hi)
     (Walk.ainst_site (planned_of hS) hS.intake hi)).1, (TS.aInst_ok H.toHyp hi).1⟩
 
+/-- An instance reached at a key is made of what every check of the world keeps, whatever place
+reads it. -/
+theorem reach_within (hS : Setup c c.ann) {P : Key} {I : Instance} {rs : List Place}
+    (hi : AInstanceAt (c.widening c.ann) P I rs) (l : Option Nat) (e : Expr) (π : Place) :
+    Late.Within (wide c) c.ann π ⟨I.frameOf l, e⟩ := fun _ H _ =>
+  (Late.Hold.hold_aInst H (Late.ranked_whole (ranked_widening hS _)) (Late.AInstanceAt.whole (w := wide c) (fun h => h) hi)
+    fun r hr => Late.goodP_whole.mpr ((aInstR (rhyp_widening hS _) hi P _
+      (Walk.ainst_matches (planned_of hS) hS.intake hi)
+      (Walk.ainst_site (planned_of hS) hS.intake hi)).2.2 r hr).1).1.frameOf l
+
 /-- The place of an application of an instance at a key is a good leaf. -/
 theorem app_leaf (hS : Setup c c.ann) {P : Key} {I : Instance} {rs : List Place}
     (hi : AInstanceAt (c.widening c.ann) P I rs) {n : Nat} {l : Option Nat} {e : Expr}
@@ -270,7 +280,8 @@ theorem app_children_spec (hS : Setup c c.ann) (hrep : c.Representable)
     have hp1 : PlaceRep nodes heap1 { frame := f, expr := e } ⟨I.frameOf l, x⟩ := ⟨hf, hex⟩
     have hleaf := app_leaf hS hi hev
     refine spec_bind ((rep_same _ _).spec
-      (rep_spec A1 hp1 (below_leaf hnl (Late.goodP_whole.mpr hleaf.1) hleaf.2))) ?_
+      (rep_spec A1 hp1 (below_leaf hnl (Late.goodP_whole.mpr hleaf.1) hleaf.2
+        (reach_within hS hi _ _ _)))) ?_
     rintro ⟨r, W1⟩ ⟨hr1, hsame1⟩
     simp only [uncurry]
     cases r with

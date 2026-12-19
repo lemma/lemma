@@ -115,25 +115,6 @@ inductive ValueRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) :
       {q : ℚ} {n : Meas} (h : heap.cells.val[i]? = some (.Amount x m)) (hr : NumberRep heap x r)
       (hv : Rational.Valid r) (hq : Rational.toQ r = q) (hm : CellMeasRep heap m n) :
       ValueRep nodes heap i (.amt q n)
-  | radical {i : Nat} {id : eval.exact.StoredQuadratic} {s : eval.heap.Span} {d : ℚ} {a : Quadratic d} {D : Dimension}
-      (h : heap.cells.val[i]? = some (.Radical id s))
-      (hm : CellMeasRep heap (.Dimension s) (.dimension D))
-      (hd : 0 ≤ d)
-      (v0 : ValueRep nodes heap id.constant.val (.num a.constant))
-      (v1 : ValueRep nodes heap id.coefficient.val (.num a.coefficient))
-      (v2 : ValueRep nodes heap id.radicand.val (.num d))
-      : ValueRep nodes heap i (.radical (.single d a) D)
-  | pair {i : Nat} {id : eval.exact.StoredPair} {s : eval.heap.Span} {d e : ℚ} {a : Biquadratic d e} {D : Dimension}
-      (h : heap.cells.val[i]? = some (.Pair id s))
-      (hm : CellMeasRep heap (.Dimension s) (.dimension D))
-      (hd : 0 ≤ d) (he : 0 ≤ e)
-      (v0 : ValueRep nodes heap id.base.constant.val (.num a.constant.constant))
-      (v1 : ValueRep nodes heap id.base.coefficient.val (.num a.constant.coefficient))
-      (v2 : ValueRep nodes heap id.base.radicand.val (.num d))
-      (v3 : ValueRep nodes heap id.coefficient.val (.num a.coefficient.constant))
-      (v4 : ValueRep nodes heap id.mixed.val (.num a.coefficient.coefficient))
-      (v5 : ValueRep nodes heap id.radicand.val (.num e))
-      : ValueRep nodes heap i (.radical (.pair d e a) D)
   | text {i : Nat} {s : eval.heap.Span} {ps : List Nat} (h : heap.cells.val[i]? = some (.Text s))
       (hs : SpanIn heap.words.val s) (hp : (spanOf heap.words.val s).map (·.val) = ps) :
       ValueRep nodes heap i (.text ps)
@@ -242,8 +223,6 @@ def ReqRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) :
   | .ScalePositive m u x, .scalePositive m' u' s =>
     NatRep m m' ∧ NatRep u u' ∧ ∃ q, NumberRep heap x q ∧ Rational.Valid q ∧ Rational.toQ q = s
   | .ListNotEmpty, .listNotEmpty => True
-  | .ExactScalePositive m u x, .exactScalePositive m' u' v =>
-    NatRep m m' ∧ NatRep u u' ∧ ValueRep nodes heap x.val v
   | .CountWhole u, .countWhole v => ValueRep nodes heap u.val v
   | .Match vs, .match_ ws => SpanIn heap.ids.val vs ∧
       List.Forall₂ (ValueRep nodes heap) (spanIds heap vs) ws
@@ -355,7 +334,7 @@ inductive ReqValRep (vals : List eval.request.ReqVal) (heap : eval.heap.Heap) :
   | list {i : Nat} {v : alloc.vec.Vec Usize} {items : List Ir.ReqVal}
       (h : vals[i]? = some (.List v)) (hi : List.Forall₂ (ReqValRep vals heap) (ids v) items) :
       ReqValRep vals heap i (.list items)
-  | rows {i : Nat} {n : Usize} {nl : Nat} (h : vals[i]? = some (.Rows n)) (hn : NatRep n nl) :
+  | rows {i : Nat} {n : Usize} {nl : Nat} (h : vals[i]? = some (.Rows n)) (hn : WordRep n nl) :
       ReqValRep vals heap i (.rows nl)
 
 /-- The index of the first entry of a key id, as the index of the request holds it
@@ -394,7 +373,7 @@ def reqParts (heap : eval.heap.Heap) : eval.heap.Req → List Nat
   | .StepPositive u => [u.val]
   | .InsideDomain _ vs => spanIds heap vs
   | .PrecisionEnough _ vs => spanIds heap vs
-  | .ExactScalePositive _ _ u | .CountWhole u => [u.val]
+  | .CountWhole u => [u.val]
   | .Match vs => spanIds heap vs
   | .KeyContainsValue u => [u.val]
   | .KeysDistinct s => spanIds heap s
@@ -403,8 +382,6 @@ def reqParts (heap : eval.heap.Heap) : eval.heap.Req → List Nat
 
 /-- The ids of the heap that a cell holds. -/
 def cellParts (heap : eval.heap.Heap) : eval.heap.Cell → List Nat
-  | .Radical id _ => [id.constant.val, id.coefficient.val, id.radicand.val]
-  | .Pair id _ => [id.base.constant.val, id.base.coefficient.val, id.base.radicand.val, id.coefficient.val, id.mixed.val, id.radicand.val]
   | .PathPush p _ => [p.val]
   | .Range a b => [a.val, b.val]
   | .List s => spanIds heap s
@@ -547,7 +524,6 @@ def wordLens : eval.heap.Cell → List Nat
 
 /-- The lengths of the ranges of the array of dimensions that a cell holds. -/
 def dimLens : eval.heap.Cell → List Nat
-  | .Radical _ s | .Pair _ s => [s.len.val]
   | .Amount _ m => measDimLens m
   | _ => []
 

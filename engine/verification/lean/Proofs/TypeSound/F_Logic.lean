@@ -172,7 +172,7 @@ theorem appendOut_cases {vs : List Value} {o : Outcome} (h : appendOut vs = some
 
 end FLogic
 
-theorem soundFam_logic (I : Infra) : SoundFam Fam.logic := by
+theorem soundFam_logic : SoundFam Fam.logic := by
   intro c A Mi Φ Γ d e a T rs o hfam hL hOcc hTP hStep
   have hl := hOcc.arity (hL.setup).shaped
   cases e with

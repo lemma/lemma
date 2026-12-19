@@ -76,9 +76,8 @@ def EncodePlan : Prop :=
 
 /-- A cell of a heap of `n` cells is small: a list has no more items than a step can index (a 64th
 of the indices, `outcome_room`), and a table no more rows, and its values are within an eighth of the
-indices (`place_room`); a text has fewer than 4,294,967,296 code points (a text of a program or of
-a request, or a copy of one); a dimension has at most 4,294,967,296 measures (distinct, each a
-name); an instance has at most 2^28 arguments (those of an application of the program); a list of
+indices (`place_room`); a dimension has at most 4,294,967,296 measures (distinct, each a
+name); an instance has at most `partRoom` arguments (those of an application of the program); a list of
 ids of a requirement is within an eighth of the indices (the operands of a primitive or of a
 `violate`, or the key of a row of a table); a subject has at most `n` enclosing elements (one for
 each binder of a frame, a chain of earlier cells) and a violation at most `n` sources (distinct
@@ -86,10 +85,8 @@ cells). The numbers of a cell are within the limit of exact arithmetic (`CellVal
 def CellSmall (n : Nat) : eval.heap.Cell → Prop
   | .List s => s.len.val ≤ Usize.max / 64
   | .Keyed s v => s.len.val ≤ Usize.max / 64 ∧ v.len.val ≤ Usize.max / 8
-  | .Text s => s.len.val < nameLimit
   | .Amount _ (.Dimension s) => s.len.val ≤ nameLimit
-  | .Radical _ s | .Pair _ s => s.len.val ≤ nameLimit
-  | .Instance _ _ s => s.len.val ≤ 2 ^ 28
+  | .Instance _ _ s => s.len.val ≤ partRoom
   | .Subject _ _ s => s.len.val ≤ n
   | .Source _ r => ∀ k ∈ reqIdLens r, k ≤ Usize.max / 8
   | .Violation s => s.len.val ≤ n
@@ -106,10 +103,11 @@ request and a cell for each part of a path of it, and no list or table of it is 
 def InitialHeap (c : Ctx) (heap : eval.heap.Heap) : Prop :=
   heap.cells.val.length ≤ c.requestCost + c.requestPaths ∧ CellsSmall heap
 
-/-- For every request there are Rust data that stand for the context: the heap holds the keys of the
-request, which are interned in it, and is small. -/
+/-- For every request whose work the machine has the indices for there are Rust data that stand for
+the context: the heap holds the keys of the request, which are interned in it, and is small. -/
 def EncodeRequest : Prop :=
-  ∀ c : Ctx, c.Representable → ∃ d : CtxData, CtxDataRep d c ∧ InitialHeap c d.heap
+  ∀ c : Ctx, c.Representable → 64 * c.requestWork < 2 ^ Usize.numBits →
+    ∃ d : CtxData, CtxDataRep d c ∧ InitialHeap c d.heap
 
 /-- The Rust data exist for the representable data. -/
 def EncodeExists : Prop := EncodePlan ∧ EncodeRequest
@@ -288,10 +286,12 @@ noncomputable def rustLists (P : Program) (A : Annotations) : Execution.Run Bool
   | none => .broken
   | some d => runOk (plan.input_lists.missing_list_fallback d.program d.annotations) (·.isNone)
 
-/-- `intake` of the Rust. -/
-noncomputable def rustIntake (c : Ctx) : Execution.Run Bool :=
+/-- `intake` of the Rust. A request that no Rust data stand for is a stop for the indices of its work:
+it has a table, a text or a position that a `usize` does not count. The contract asks that its work
+is then more than the machine has. -/
+noncomputable def rustIntake (W : Works) (c : Ctx) : Execution.Run Bool :=
   match encodeCtx c with
-  | none => .broken
+  | none => .stopped (.index (64 * W.request c))
   | some d =>
     match runCtx d with
     | some ctx => runOk (eval.intake ctx d.heap) id
@@ -302,13 +302,14 @@ noncomputable def answerWork (W : Works) (c : Ctx) (law : Ctx → List Entry →
   open Classical in
   if h : ∃ es, law c es then W.answer c h.choose else 0
 
-/-- The answer of a function of the Rust that makes a memo and a heap from a context. -/
+/-- The answer of a function of the Rust that makes a memo and a heap from a context. A request that
+no Rust data stand for is a stop, as for `rustIntake`, for the work of the answer. -/
 noncomputable def rustAnswer (W : Works)
     (run : eval.context.Ctx → eval.heap.Heap →
       Result (core.result.Result eval.outcome.Memo eval.storage.Stop × eval.heap.Heap))
     (law : Ctx → List Entry → Prop) (c : Ctx) : Execution.Run (List Entry) :=
   match encodeCtx c with
-  | none => .broken
+  | none => .stopped (.index (64 * answerWork W c law))
   | some d =>
     match runCtx d with
     | none => .broken

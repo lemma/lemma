@@ -84,7 +84,7 @@ theorem total_sizeOf {M : Memo} (htot : Total M) {j : Instance} {m u : Nat}
     (hsz : ∃ (D : Definition) (e : Expr), w.ctx.prog.definitions[j.definition]? = some D ∧
       D.size m u = some e)
     (hnum : ∀ (D : Definition) (e : Expr), w.ctx.prog.definitions[j.definition]? = some D →
-      D.size m u = some e → ∀ v, M ⟨j.sizeFrame, e⟩ = some (.val v) → ∃ q, v.magnitude = some q) :
+      D.size m u = some e → ∀ v, M ⟨j.sizeFrame, e⟩ = some (.val v) → ∃ q, numOf v = some q) :
     ∃ rs o, Step w.ctx M ⟨j.sizeFrame, .sizeOf m u⟩ rs o := by
   obtain ⟨rs, o, h, -⟩ := stepG_sizeOf (Rd := fun _ => True) hsz fun D e hD he => by
     obtain ⟨oe, hoe⟩ := htot ⟨j.sizeFrame, e⟩

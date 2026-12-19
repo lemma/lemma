@@ -22,7 +22,6 @@ theorem gs_amount_chain (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
     (dim : alloc.vec.Vec (Usize × I64)) (D : Dimension) (hdim : DimRep dim D)
     (fl : List (Key × Nat × Nat × Int)) (hn : Rational.Wf n)
     (hfs : List.Forall₂ (ReqFactorRep heap) fs.val fl)
-    (hflen : fl.length < nameLimit)
     {known : eval.given.KnownPaths} {F : Prop} {rv : ReqVal}
     (hK : KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) F known rv)
     (hnames : ∀ f ∈ fl, rv.NamesPath f.1) :
@@ -76,7 +75,7 @@ theorem gs_amount_chain (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
         obtain ⟨v, hv, hvv⟩ := spec_imp_exists (gs_measure_exponents (alloc.vec.Vec.deref fs))
         rw [hv]
         simp only [bind_ok]
-        have hfd := hFD ctx heap c memo es (alloc.vec.Vec.deref v) fl hE hflen (by
+        have hfd := hFD ctx heap c memo es (alloc.vec.Vec.deref v) fl hE (by
           rw [deref_val, hvv, deref_val, List.forall₂_map_left_iff]
           refine List.Forall₂.imp ?_ hfs
           intro f g hfg

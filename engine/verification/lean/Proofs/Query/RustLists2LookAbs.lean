@@ -350,7 +350,7 @@ theorem lookup_errRead {gv : List Place} {Φ : Ir.Frame} {tb : Expr} {ks : List 
     have := List.all_eq_true.mp hall _ (List.mem_of_getElem? hσ)
     simp [presentOut, Outcome.IsVal] at this
   obtain ⟨o, ho, -, -⟩ := combined_some hall
-  refine ⟨M, ps, o, k, Step.lookup hos ?_, hk, fun _ _ _ => Or.inr ⟨_, _, rfl⟩, fun j hj r hr => ?_⟩
+  refine ⟨M, ps, o, k, Step.lookup hos ?_, hk, ⟨fun _ _ _ => Or.inr ⟨_, _, rfl⟩, fun _ _ h => by cases h⟩, fun j hj r hr => ?_⟩
   · unfold strict
     rw [ite_eq_right_of_eq_false _ _ (eq_false hall)]
     exact ho

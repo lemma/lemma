@@ -18,7 +18,7 @@ theorem gvr_top_rows {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} 
     (hI : GvInternAt ctx.program.exprs.nodes.val)
     (hwf : WfHeap ctx.program.exprs.nodes.val heap) (hcs : CellsSmall heap)
     (hS : SupRep ctx.program.exprs.nodes.val heap s Φ I l T)
-    (hd : NatRep definition dd) (hn : NatRep n nl)
+    (hd : NatRep definition dd) (hn : WordRep n nl)
     {reads : Nat} (hc32 : nl ≤ Usize.max / 64)
     (hroom : ReadRoom heap (topCells (.rows nl)))
     (hD : ReadsSup c (Memo.ofEntries es) Φ I l T T (.rows nl) []
@@ -132,7 +132,7 @@ theorem gvr_list_known {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       simp only [ReqVal.pathsRead, List.mem_flatMap]
       exact ⟨x, hmem, hk2⟩)).of_holds hshape, n, ?_, by omega, by simp [hn]⟩
     · cases hnm with
-      | list hi _ => exact hi x hmem
+      | list hi => exact hi x hmem
     · rw [gvr_item_paths hsx]; exact hg.1
 
 theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)

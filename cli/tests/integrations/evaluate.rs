@@ -153,7 +153,7 @@ rule discount: 0
 }
 
 #[test]
-fn evaluate_json_preserves_radicals_and_dimensions() {
+fn evaluate_json_gives_roots_as_numbers_and_preserves_dimensions() {
     let dir = TempDir::new().unwrap();
     fs::write(
         dir.path().join("square.lemma"),
@@ -175,15 +175,16 @@ rule diagonal: factor * 1 meter
         .success();
     let json: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
     let factor = &json["results"]["factor"];
-    assert_eq!(factor["number"], "√2");
-    assert_eq!(factor["value"]["type"], "radical");
-    let terms = &factor["value"]["value"];
-    assert_eq!(terms[0]["radicands"][0]["numerator"], "2");
+    assert_eq!(factor["number"], "1.4142135623730950488016887242");
+    assert_eq!(factor["value"]["type"], "number");
+    let root = &factor["value"]["value"];
+    assert_eq!(root["numerator"], "7071067811865475244008443621");
+    assert_eq!(root["denominator"], "5000000000000000000000000000");
 
     let diagonal = &json["results"]["diagonal"];
     assert!(diagonal.get("number").is_none());
-    assert_eq!(diagonal["value"]["type"], "radical_amount");
-    assert_eq!(diagonal["value"]["value"][0], *terms);
+    assert_eq!(diagonal["value"]["type"], "amount");
+    assert_eq!(diagonal["value"]["value"][0], *root);
     assert_eq!(diagonal["value"]["value"][1][0][1], 1);
 }
 

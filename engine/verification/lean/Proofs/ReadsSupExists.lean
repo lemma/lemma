@@ -164,46 +164,33 @@ end Paths
 
 /-! ## An amount -/
 
-theorem scaleFactors_of_all {vs : List Value} (h : ∀ v ∈ vs, ∃ x, scaleFactor v = some x) :
-    (∃ ss, vs.mapM scaleFactor = some ss) ∧
-    ∀ qs, vs.mapM numOf = some qs → qs.length = vs.length ∧ ∀ q ∈ qs, 0 < q := by
+theorem mapM_numOf_of_all {vs : List Value} (h : ∀ v ∈ vs, ∃ q, numOf v = some q ∧ 0 < q) :
+    ∃ qs, vs.mapM numOf = some qs ∧ qs.length = vs.length ∧ ∀ q ∈ qs, 0 < q := by
   induction vs with
-  | nil => exact ⟨⟨[], rfl⟩, by simp⟩
+  | nil => exact ⟨[], rfl, rfl, by simp⟩
   | cons v vs ih =>
-    obtain ⟨x, hx⟩ := h v (by simp)
-    obtain ⟨⟨ss,hs⟩,ih⟩ := ih (fun w hw => h w (by simp [hw]))
-    refine ⟨⟨x :: ss, by simp [hx,hs]⟩,?_⟩
-    intro qs eq
-    simp only [List.mapM_cons,Option.bind_eq_bind] at eq
-    obtain ⟨q,hq,eq⟩ := Option.bind_eq_some_iff.mp eq
-    obtain ⟨ys,hy,eq⟩ := Option.bind_eq_some_iff.mp eq
-    cases eq
-    obtain ⟨hl,hp⟩ := ih ys hy
-    have pos : 0 < q := by
-      cases v with
-      | num => simp [numOf] at hq; subst q; simp [scaleFactor] at hx; exact hx.1
-      | amt a m =>
-        simp [numOf] at hq
-        subst q
-        cases m <;> simp [scaleFactor] at hx
-        exact hx.1
-      | _ => simp [numOf] at hq
-    exact ⟨by simp [hl],by simpa [pos] using hp⟩
+    obtain ⟨q, hq, hpos⟩ := h v (by simp)
+    obtain ⟨qs, hqs, hl, hp⟩ := ih fun x hx => h x (by simp [hx])
+    refine ⟨q :: qs, ?_, by simp [hl], ?_⟩
+    · simp [List.mapM_cons, hq, hqs]
+    · intro x hx
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact hpos
+      · exact hp x hx
 
 theorem suppliedOut_isSome {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ}
     {exps : List Int} {dim : Dimension} {vs : List Value}
-    (he : names.length = exps.length) (h : ∀ v ∈ vs, ∃ x, scaleFactor v = some x)
-    (hl : vs.length = names.length) :
+    (h : ∀ v ∈ vs, ∃ q, numOf v = some q ∧ 0 < q) (hl : vs.length = names.length) :
     ∃ o, suppliedOut c Φ names n exps dim vs = some o := by
-  obtain ⟨⟨ss,hs⟩,nums⟩ := scaleFactors_of_all h
+  obtain ⟨qs, hqs, hl', hp⟩ := mapM_numOf_of_all h
   unfold suppliedOut
-  cases eq : vs.mapM numOf with
-  | none => simp [he, symbolicAmount, hl, hs]
-  | some qs =>
-    obtain ⟨hl', hp⟩ := nums qs eq
-    simp only [ite_eq_left (show qs.length = names.length ∧ ∀ q ∈ qs, 0 < q from ⟨hl'.trans hl,hp⟩)]
-    split <;> exact ⟨_,rfl⟩
-
+  rw [hqs]
+  simp only [Option.bind_some]
+  split
+  · cases suppliedProduct n (qs.zip exps) with
+    | ok p => exact ⟨_, rfl⟩
+    | error e => exact ⟨_, rfl⟩
+  · next hn => exact absurd ⟨by omega, hp⟩ hn
 
 theorem mapM_value_all {os : List Outcome} {vs : List Value}
     (h : os.mapM Outcome.value? = some vs) : ∀ o ∈ os, ∃ v, o = .val v := by
@@ -230,7 +217,7 @@ def SizesDefined (c : Ctx) (M : Memo) (d l : Nat) : Prop :=
     (c.prog.definitions[dd]?).bind (·.size m u) = some e →
     c.evidence.unit dd m u < c.evidence.member d l →
     ∃ o, M ⟨j.sizeFrame, .sizeOf m u⟩ = some o ∧
-      ∀ v, o = .val v → ∃ x, scaleFactor v = some x
+      ∀ v, o = .val v → ∃ x, numOf v = some x ∧ 0 < x
 
 theorem readsSup_amount_exists {c : Ctx} {A : Annotations} {M : Memo}
     (hS : Setup c A)
@@ -261,7 +248,7 @@ theorem readsSup_amount_exists {c : Ctx} {A : Annotations} {M : Memo}
     have hinst := pathsReadW_inst (g := fun f : Key × Nat × Nat × Int => f.1) hwv hj
     have hvals := pathsReadW_vals hj hwv
     have hdef : ∀ p ∈ sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os, ∃ o, M p = some o ∧
-        ∀ v, o = .val v → ∃ x, scaleFactor v = some x := by
+        ∀ v, o = .val v → ∃ x, numOf v = some x ∧ 0 < x := by
       intro p hp
       obtain ⟨f, j, hmem, rfl⟩ :=
         mem_sizePlaces_fs (g := fun f : Key × Nat × Nat × Int => (f.2.1, f.2.2.1)) hp
@@ -269,7 +256,7 @@ theorem readsSup_amount_exists {c : Ctx} {A : Annotations} {M : Memo}
       obtain ⟨dd, e, hsd, he, hr⟩ := hu f (List.of_mem_zip hmem).1
       exact hsz f.1 j rs f.2.1 f.2.2.1 dd e hrs hsd he hr
     obtain ⟨osS, hG⟩ := gets_exists fun p hp => (hdef p hp).imp fun o h => h.1
-    have hnumS : ∀ o ∈ osS, ∀ v, o = .val v → ∃ x, scaleFactor v = some x := by
+    have hnumS : ∀ o ∈ osS, ∀ v, o = .val v → ∃ x, numOf v = some x ∧ 0 < x := by
       intro o ho v hv
       obtain ⟨p, hp, hm⟩ := hG.mem_out o ho
       obtain ⟨o', hm', hn⟩ := hdef p hp
@@ -297,7 +284,7 @@ theorem readsSup_amount_exists {c : Ctx} {A : Annotations} {M : Memo}
             rcases hvals _ ho with h | ⟨S, h', h⟩
             · exact h
             · simp at h
-          refine suppliedOut_isSome (by simp) ?_ ?_
+          refine suppliedOut_isSome ?_ ?_
           · intro v hv
             exact hnumS _ ((mapM_value h2).2 v hv) v rfl
           · rw [(mapM_value h2).1, hG.length_eq]

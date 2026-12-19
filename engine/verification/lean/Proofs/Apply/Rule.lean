@@ -18,7 +18,7 @@ theorem counted_expr {c : Ctx} (hR : StepInput c) {e : Expr} (h : c.prog.HasExpr
     e.Counted := hR.1.2.1.2.2.2.2.2.2.1 e h
 
 theorem counted_es {c : Ctx} (hR : StepInput c) :
-    ∃ es : List Expr, (∀ e, c.prog.HasExpr e → e ∈ es) ∧ es.length ≤ 2 ^ 28 := by
+    ∃ es : List Expr, (∀ e, c.prog.HasExpr e → e ∈ es) ∧ es.length ≤ partRoom := by
   obtain ⟨es, h1, -, h2⟩ := hR.1.2.1.2.2.2.2.2.2.2.2
   exact ⟨es, h1, h2⟩
 
@@ -37,9 +37,10 @@ theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   have hmax : 4294967295 ≤ Usize.max := by scalar_tac
   have hR := henv.2.2.1
   -- the sizes: arguments and positions
-  have harsl : ars.length ≤ 2 ^ 28 := by
+  have hpr := partRoom_eq
+  have harsl : ars.length ≤ partRoom := by
     simpa [Expr.parts] using hR.1.2.1.2.2.2.2.2.2.2.1 _ hhas
-  have hpos : Φ.positions.length ≤ 2 ^ 28 := hE.positions _ _ _ rfl
+  have hpos : Φ.positions.length ≤ partRoom := hE.positions _ _ _ rfl
   cases hex with
   | @apply i d n args _ _ _ hn hd hnn ha =>
     have hal : args.val.length = ars.length := by

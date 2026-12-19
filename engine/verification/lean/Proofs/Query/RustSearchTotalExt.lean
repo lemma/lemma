@@ -75,7 +75,6 @@ theorem dim_of_not_rigid {v : Value} (h : ¬ v.Rigid) : v.DimBounded := by
     exfalso
     apply h
     exact Value.Rigid.scalar (by cases m <;> simp [view])
-  | radical => exact (h (.scalar (by simp [view]))).elim
   | _ => simp [Value.DimBounded]
 
 /-- A value typed at a well-typed place that is no size is of bounded dimension. -/
@@ -370,12 +369,20 @@ theorem ext_step_andOr {N : Memo} {Φ : Frame} {e : Expr}
     · cases h with
       | «or» _ ho => obtain ⟨x, rfl⟩ := junction_val ho; simp [Outcome.DimBounded, Value.DimBounded]
 
-theorem magnitude_of_sizeTyW {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {m : Nat}
-    (h : ValTyW P A Φ v (P.sizeTy m)) : ∃ q, v.magnitude = some q := by
+theorem numOf_of_sizeTyW {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {m : Nat}
+    (h : ValTyW P A Φ v (P.sizeTy m)) : ∃ q, numOf v = some q := by
   unfold Program.sizeTy at h
-  split at h <;> cases h with
-  | scalar h => cases v <;> simp_all [Value.OfElem, Value.magnitude, Value.countMagnitude]
-
+  split at h
+  · cases h with
+    | scalar h =>
+      cases v <;> simp only [Value.OfElem] at h
+      rename_i q m'
+      exact ⟨q, rfl⟩
+  · cases h with
+    | scalar h =>
+      cases v <;> simp only [Value.OfElem] at h
+      rename_i q
+      exact ⟨q, rfl⟩
 
 /-- **The step of the size of a unit over the extension**: in the frame of sizes of a well-typed
 instance whose table has the unit, `N` typed. -/
@@ -387,14 +394,14 @@ theorem ext_step_sizeOf (H : Hyp w A) {N : Memo} (hN : NodeOk w.ctx N)
     ∃ rs o, Step w.ctx (extend w.ctx N) ⟨j.sizeFrame, .sizeOf m u⟩ rs o ∧ o.DimBounded := by
   have hty' := extend_typed (Q := fun _ => True) H (fun ρ v hv _ => hty ρ v hv)
   obtain ⟨D, e, hD, he⟩ := hsz
-  have hnum : ∀ v, extend w.ctx N ⟨j.sizeFrame, e⟩ = some (.val v) → ∃ q, v.magnitude = some q := by
+  have hnum : ∀ v, extend w.ctx N ⟨j.sizeFrame, e⟩ = some (.val v) → ∃ q, numOf v = some q := by
     intro v hv
     obtain ⟨t, r, ht, hr, hm, hu, rfl⟩ := Definition.size_spec he
     subst hm hu
     have hocc : Occ w.ctx.prog A j.definition ⟨j.definition, []⟩ r.size
         (A.size j.definition t.measure r.name) := Occ.size hD ht hr
     have hT := ((H.setup.planned.htyped.2.2 _ D hD).2.2 t ht r hr).1
-    exact magnitude_of_sizeTyW (hty' _ v hv trivial _ _ _ ⟨hocc, frameW_size hj⟩ _ hT)
+    exact numOf_of_sizeTyW (hty' _ v hv trivial _ _ _ ⟨hocc, frameW_size hj⟩ _ hT)
   have hTe : ¬ (Place.expr ⟨j.sizeFrame, e⟩).IsSizeOf := by
     obtain ⟨t, r, ht, hr, hm, hu, rfl⟩ := Definition.size_spec he
     exact ((H.setup.planned.htyped.2.2 _ D hD).2.2 t ht r hr).1.not_sizeOf
@@ -414,8 +421,11 @@ theorem ext_step_sizeOf (H : Hyp w A) {N : Memo} (hN : NodeOk w.ctx N)
   cases oe with
   | violation => simp [sizeOut] at ho; subst ho; simp [Outcome.DimBounded]
   | val v =>
-    rcases sizeOut_cases ho with rfl | ⟨r,rfl⟩
-    · exact dim_ext hN.dim _ v hoe hTe
-    · simp [Ctx.raise, Outcome.DimBounded]
+    simp only [sizeOut] at ho
+    split at ho
+    · split at ho
+      · cases ho; simp [Ctx.raise, Outcome.DimBounded]
+      · cases ho; exact dim_ext hN.dim _ v hoe hTe
+    · cases ho
 
 end Lemma.Ir.QueryDepthW.TS

@@ -53,7 +53,7 @@ theorem make_instance_grew {nodes : List ir.program.Node} (hI : GvInternAt nodes
     {al : List (Nat × Thunk)}
     (hw : WfHeap nodes heap) (hr : heap.cells.val.length + 2 ≤ Usize.max)
     (hd : NatRep d dl) (hp : PathRep heap p.val k)
-    (ha : InstArgsRep nodes heap args.val al) (hal : args.val.length ≤ 2 ^ 28) :
+    (ha : InstArgsRep nodes heap args.val al) (hal : args.val.length ≤ partRoom) :
     eval.cells.make_instance heap d p args ⦃ r => Grew nodes heap r.2 1 ∧
       InstanceRep nodes r.2 r.1.val (.mk dl k al) ⦄ := by
   unfold eval.cells.make_instance
@@ -304,7 +304,7 @@ theorem step_apply_char {nodes : List ir.program.Node} (hI : GvInternAt nodes)
     (hlen : heap.cells.val.length + args.val.length + Φ.positions.length + 4 < Usize.max)
     (hΦ : FrameRep nodes heap place.frame.val Φ)
     (hf : NatRep f fl) (hn : NatRep n nl) (hars : ArgsRep nodes args.val ars)
-    (hal : args.val.length ≤ 2 ^ 28) :
+    (hal : args.val.length ≤ partRoom) :
     eval.steps.step_apply heap place f n args ⦃ r =>
       Grew nodes heap r.2 (3 + args.val.length + Φ.positions.length) ∧
       ∃ rs o, r.1 = .Done rs o ∧ DoneRep nodes r.2 rs o []
@@ -333,7 +333,7 @@ theorem step_apply_char {nodes : List ir.program.Node} (hI : GvInternAt nodes)
   have hinst3 := Lists.instanceMono
     (HeapSpec.heapExtends_trans hg1.1 (HeapSpec.heapExtends_trans hg2.1 hg3.1)) hinst
   have hp3 := Lists.pathMono hg3.1 hp2
-  have hal3 : arguments.val.length ≤ 2 ^ 28 := by
+  have hal3 : arguments.val.length ≤ partRoom := by
     rw [instArgs_length hargs, List.length_map, ← (argsRep_forall₂ hars).length_eq]
     exact hal
   step with make_instance_grew hI hg3.2.1 (by omega) hf hp3 hargs hal3 as ⟨made, h4, hg4, hmade⟩

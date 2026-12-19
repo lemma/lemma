@@ -206,7 +206,7 @@ theorem holds_of {b : Bool} {P : Prop} [Decidable P] (h : b = decide P) :
   subst h
   exact holds_spec _
 
-theorem compared_spec (op : ir.syntax.Op) {o : math.orders.Order} {α : Type} [LinearOrder α] {a b : α} (h : OrderOf a b o) :
+theorem compared_spec (op : ir.syntax.Op) {o : math.orders.Order} {a b : ℚ} (h : OrderOf a b o) :
     primitives.compared op o ⦃ r => r.Rep
       (match op with
         | .Lt => some (Ir.holds (a < b))
@@ -220,7 +220,7 @@ theorem compared_spec (op : ir.syntax.Op) {o : math.orders.Order} {α : Type} [L
     simp [primitives.compared, math.orders.is_less, math.orders.is_greater, primitives.is_equal,
       primitives.Applied.Rep] <;>
     exact holds_of (by
-      simp; order)
+      simp; linarith)
 
 /-- A value of a dimension with an exponent beyond the bound is not bounded. -/
 theorem bound_contra {l : List (Usize × I64)} (hd : DimShape l) (m : ℤ) (q : ℚ)

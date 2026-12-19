@@ -19,15 +19,15 @@ theorem reqPaths_nil (c : Ctx) : ([] : Key) ∈ reqPaths c := Or.inl rfl
 
 theorem reqPaths_named {c : Ctx} (hc : c.RequestRepresentable) {k : Key} (hk : k ∈ reqPaths c) :
     k.Named := by
-  have hpre : ∀ {k k0 : Key}, k <+: k0 → k0.Named → k.Named := fun hp hn =>
-    key_named_iff.mpr fun s hs => key_named_iff.mp hn s (hp.sublist.subset hs)
+  have hpre : ∀ {k k0 : Key}, k <+: k0 → k0.Named → k.Named := fun hp hn s hs =>
+    hn s (hp.sublist.subset hs)
   rcases hk with rfl | ⟨k0, x, h0, hp⟩ | ⟨y, hy, n, fs, f, rfl, hf, hp⟩
-  · exact key_named_iff.mpr fun s hs => absurd hs (by simp)
-  · exact hpre hp (hc.2.1 k0 x h0).1
+  · exact fun s hs => absurd hs (by simp)
+  · exact hpre hp (hc.2 k0 x h0).1
   · obtain ⟨k1, x, h1, hs⟩ := hy
-    have hnm := named_sub (hc.2.1 k1 x h1).2.2 hs
+    have hnm := named_sub (hc.2 k1 x h1).2 hs
     cases hnm with
-    | amount _ hfs _ _ => exact hpre hp (hfs f hf).1
+    | amount _ hfs => exact hpre hp (hfs f hf).1
 
 theorem reqPaths_parent {c : Ctx} {k : Key} (hk : k ∈ reqPaths c) :
     k.dropLast ∈ reqPaths c := by
@@ -40,23 +40,112 @@ theorem reqPaths_parent {c : Ctx} {k : Key} (hk : k ∈ reqPaths c) :
 theorem reqVals_named {c : Ctx} (hc : c.RequestRepresentable) {y : ReqVal} (hy : y ∈ reqVals c) :
     y.Named := by
   obtain ⟨k, x, h, hs⟩ := hy
-  exact named_sub (hc.2.1 k x h).2.2 hs
+  exact named_sub (hc.2 k x h).2 hs
 
 theorem reqVals_part {c : Ctx} {x y : ReqVal} (hx : x ∈ reqVals c) (hy : y ∈ rparts x) :
     y ∈ reqVals c := by
   obtain ⟨k, v, h, hs⟩ := hx
   exact ⟨k, v, h, rsub_part hs hy⟩
 
-theorem requestSized_of {c : Ctx} (hc : c.RequestRepresentable) : RequestSized c := by
-  obtain ⟨_, _, ⟨ps, hpl, hps⟩, ⟨vs, hvl, hvs⟩⟩ := hc
-  exact ⟨⟨ps, hps, (length_le_max hpl)⟩, ⟨vs, hvs, length_le_max hvl⟩⟩
+/-- A value of a request has finitely many subvalues. -/
+theorem sub_finite (x : ReqVal) : {y | ReqVal.Sub y x}.Finite := by
+  induction h : sizeOf x using Nat.strong_induction_on generalizing x with
+  | _ n ih =>
+    subst h
+    refine ((Set.finite_singleton x).union ((List.finite_toSet (rparts x)).biUnion
+      fun z hz => ih (sizeOf z) (sizeOf_lt_of_part hz) z rfl)).subset ?_
+    intro y hy
+    rcases Relation.ReflTransGen.cases_tail hy with rfl | ⟨z, hyz, hz⟩
+    · exact Or.inl rfl
+    · exact Or.inr (Set.mem_biUnion (show z ∈ {a | a ∈ rparts x} from hz) hyz)
+
+/-- The values that a finite request names are finite. -/
+theorem reqVals_finite {c : Ctx} (hc : c.RequestRepresentable) : c.reqVals.Finite := by
+  obtain ⟨ks, hks⟩ := hc.1
+  refine ((List.finite_toSet ks).biUnion (t := fun k => {y | ∃ x, c.req k = some x ∧ y.Sub x})
+    fun k _ => ?_).subset ?_
+  · cases h : c.req k with
+    | none => exact Set.finite_empty.subset fun y ⟨x, hx, _⟩ => by cases hx
+    | some x =>
+      refine (sub_finite x).subset ?_
+      rintro y ⟨x', hx, hy⟩
+      cases hx
+      exact hy
+  · rintro y ⟨k, x, hx, hy⟩
+    exact Set.mem_biUnion (show k ∈ {a | a ∈ ks} from hks k (by rw [hx]; simp)) ⟨x, hx, hy⟩
+
+theorem prefixes_finite (k : Key) : {p : Key | p <+: k}.Finite :=
+  (List.finite_toSet k.inits).subset fun p hp => by simpa using hp
+
+/-- The keys that a finite request names are finite. -/
+theorem reqPaths_finite {c : Ctx} (hc : c.RequestRepresentable) : c.reqPaths.Finite := by
+  obtain ⟨ks, hks⟩ := hc.1
+  have h1 : {k : Key | ∃ k0 x, c.req k0 = some x ∧ k <+: k0}.Finite := by
+    refine ((List.finite_toSet ks).biUnion fun k _ => prefixes_finite k).subset ?_
+    rintro k ⟨k0, x, hx, hp⟩
+    exact Set.mem_biUnion (show k0 ∈ {a | a ∈ ks} from hks k0 (by rw [hx]; simp)) hp
+  have h2 : {k : Key | ∃ y ∈ c.reqVals, ∃ n fs f, y = .amount n fs ∧ f ∈ fs ∧ k <+: f.1}.Finite := by
+    refine ((reqVals_finite hc).biUnion (t := fun y => {k : Key | ∃ n fs f, y = .amount n fs ∧
+      f ∈ fs ∧ k <+: f.1}) fun y _ => ?_).subset ?_
+    · cases y with
+      | amount n fs =>
+        refine ((List.finite_toSet fs).biUnion fun f _ => prefixes_finite f.1).subset ?_
+        rintro k ⟨n', fs', f, he, hf, hp⟩
+        cases he
+        exact Set.mem_biUnion (show f ∈ {a | a ∈ fs} from hf) hp
+      | _ => exact Set.finite_empty.subset fun k ⟨_, _, _, he, _⟩ => by cases he
+    · rintro k ⟨y, hy, h⟩
+      exact Set.mem_biUnion hy h
+  refine ((Set.finite_singleton ([] : Key)).union (h1.union h2)).subset ?_
+  rintro k (h | h | h)
+  · exact Or.inl h
+  · exact Or.inr (Or.inl h)
+  · exact Or.inr (Or.inr h)
+
+/-- The largest index of a finite request bounds each of its positions and of its values' numbers. -/
+theorem requestIndex_spec {c : Ctx} (hc : c.RequestRepresentable) :
+    (∀ k ∈ c.reqPaths, ∀ j, Segment.position j ∈ k → j ≤ c.requestIndex) ∧
+      ∀ y ∈ c.reqVals, y.index ≤ c.requestIndex := by
+  refine Nat.sInf_mem (s := {n | (∀ k ∈ c.reqPaths, ∀ j, Segment.position j ∈ k → j ≤ n) ∧
+    ∀ y ∈ c.reqVals, y.index ≤ n}) ?_
+  have h1 : {j | ∃ k ∈ c.reqPaths, Segment.position j ∈ k}.Finite := by
+    refine ((reqPaths_finite hc).biUnion (t := fun k => {j | Segment.position j ∈ k})
+      fun k _ => ?_).subset ?_
+    · exact (List.finite_toSet k).preimage (f := Segment.position) fun a _ b _ h => by cases h; rfl
+    · rintro j ⟨k, hk, hj⟩
+      exact Set.mem_biUnion hk hj
+  obtain ⟨a, ha⟩ := h1.bddAbove
+  obtain ⟨b, hb⟩ := ((reqVals_finite hc).image ReqVal.index).bddAbove
+  exact ⟨max a b, fun k hk j hj => (ha ⟨k, hk, hj⟩).trans (le_max_left _ _),
+    fun y hy => (hb ⟨y, hy, rfl⟩).trans (le_max_right _ _)⟩
+
+/-- A finite request whose work the machine has the indices for is sized. -/
+theorem requestSized_of {c : Ctx} (hc : c.RequestRepresentable)
+    (hw : 64 * c.requestWork < 2 ^ Usize.numBits) : RequestSized c := by
+  have hm : Usize.max + 1 = 2 ^ Usize.numBits := by
+    have := Nat.two_pow_pos Usize.numBits
+    simp only [Usize.max]
+    omega
+  unfold Ctx.requestWork Ctx.requestPaths at hw
+  have hp := reqPaths_finite hc
+  have hv := reqVals_finite hc
+  obtain ⟨hi1, hi2⟩ := requestIndex_spec hc
+  have hp0 : 0 < c.reqPaths.ncard := (Set.ncard_pos hp).mpr ⟨[], Or.inl rfl⟩
+  refine ⟨⟨hp.toFinset.toList, fun k hk => by simpa using hk, ?_⟩,
+    ⟨hv.toFinset.toList, fun k hk => by simpa using hk, ?_⟩,
+    fun k hk j hj => (hi1 k hk j hj).trans (by omega), fun y hy => (hi2 y hy).trans (by omega)⟩
+  · rw [Finset.length_toList, ← Set.ncard_eq_toFinset_card _ hp]
+    omega
+  · rw [Finset.length_toList, ← Set.ncard_eq_toFinset_card _ hv]
+    omega
 
 theorem exists_good_vals {c : Ctx} (hc : c.RequestRepresentable) (hs : RequestSized c)
     {T : List Key} (hTm : ∀ k, k ∈ T ↔ k ∈ reqPaths c) :
     ∃ V, GoodVals T V ∧ ∀ y, y ∈ V ↔ y ∈ reqVals c := by
-  obtain ⟨vs, hvs, hl⟩ := hs.2
+  obtain ⟨vs, hvs, hl⟩ := hs.vals
   obtain ⟨V, hnd, hmem, hlen, hsort⟩ := exists_sorted (fun x : ReqVal => sizeOf x) (reqVals c) vs hvs
-  refine ⟨V, ⟨hnd, fun x hx => reqVals_named hc ((hmem x).mp hx), ?_, ?_, by omega⟩, hmem⟩
+  refine ⟨V, ⟨hnd, fun x hx => reqVals_named hc ((hmem x).mp hx),
+    fun x hx => hs.index x ((hmem x).mp hx), ?_, ?_, by omega⟩, hmem⟩
   · intro x hx y hy
     have hy' : y ∈ V := (hmem y).mpr (reqVals_part ((hmem x).mp hx) hy)
     exact ⟨hy', hsort.lt_of_key_lt (posOf_spec hy') (posOf_spec hx) (sizeOf_lt_of_part hy)⟩
@@ -207,29 +296,28 @@ of expressions has at most 16 slots or four times its nodes. -/
 theorem encodeRequest_of_plan (hE : ∀ P A, P.Representable → Annotations.Representable P A →
     ∃ d : PlanData, PlanRep d P A ∧ d.program.exprs.nodes.val.length < nameLimit ∧
       d.program.exprs.slots.val.length ≤ max 16 (4 * d.program.exprs.nodes.val.length))
-    (c : Ctx) (hc : c.Representable) : ∃ d : CtxData, CtxDataRep d c ∧ InitialHeap c d.heap := by
-  have hs : RequestSized c := requestSized_of hc.2.2
+    (c : Ctx) (hc : c.Representable) (hwork : 64 * c.requestWork < 2 ^ Usize.numBits) :
+    ∃ d : CtxData, CtxDataRep d c ∧ InitialHeap c d.heap := by
+  have hs : RequestSized c := requestSized_of hc.2.2 hwork
   obtain ⟨hP, hA, hR⟩ := hc
-  obtain ⟨ps, hpl', hps⟩ := hR.2.2.1
+  obtain ⟨ps, hps, hpl'⟩ := hs.paths
   obtain ⟨d0, hd0, hn0, hs0⟩ := hE c.prog c.ann hP hA
-  have hpl : ps.length ≤ Usize.max := length_le_max hpl'
+  have hpl : ps.length ≤ Usize.max := hpl'.le
   obtain ⟨T, hT, hTm, hTl⟩ := exists_good_paths (reqPaths c) (reqPaths_nil c)
-    (fun k hk => reqPaths_named hR hk) (fun k hk _ => reqPaths_parent hk) ps hps hpl
+    (fun k hk => keyFits_of (reqPaths_named hR hk) (hs.positions k hk)) (fun k hk _ => reqPaths_parent hk) ps hps hpl
   obtain ⟨V, hV, hVm⟩ := exists_good_vals hR hs hTm
-  obtain ⟨ks, hkl, hks⟩ := hR.1
   obtain ⟨Es, hEnd, hEm, hEl, -⟩ := exists_sorted (fun _ : Key => 0)
-    {k | c.req k ≠ none} ks (fun k hk => hks k hk)
+    {k | c.req k ≠ none} ps (fun k hk => by
+      obtain ⟨x, hx⟩ := Option.ne_none_iff_exists'.mp hk
+      exact hps k (Or.inr (Or.inl ⟨k, x, hx, List.prefix_refl _⟩)))
   have hk : ∀ k x, c.req k = some x → k ∈ T := fun k x h =>
     (hTm k).mpr (Or.inr (Or.inl ⟨k, x, h, List.prefix_refl _⟩))
   have hv : ∀ k x, c.req k = some x → x ∈ V := fun k x h =>
     (hVm x).mpr ⟨k, x, h, rsub_refl x⟩
   have hl1 : (valTable T V).length ≤ Usize.max := by simpa [valTable] using hV.small
   have hl2 : (Es.map (entryOf c T V)).length ≤ Usize.max := by
-    simpa using length_le_max (lt_of_le_of_lt hEl hkl)
-  have hlT : T.length < Usize.max := by
-    rw [usize_max_64 hP.1]
-    simp only [nameLimit] at hpl'
-    omega
+    simpa using hEl.trans hpl
+  have hlT : T.length < Usize.max := lt_of_le_of_lt hTl hpl'
   have hl3 : (firstSlots (Es.map (entryOf c T V)) T.length).length ≤ Usize.max := by
     simp only [firstSlots, List.length_map, List.length_range]
     omega

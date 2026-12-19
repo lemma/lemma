@@ -79,14 +79,8 @@ theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
         rw [hv']
         simp only [bind_ok]
         rfl
-      have hlen : ps.length < nameLimit := by
-        rcases hHas with hH | ⟨m, u, hmu⟩
-        · exact (henv.2.2.1.1.2.1.2.2.2.2.2.2.1 _ hH).2
-        · cases hmu
-      have hsm : HeapSpec.DraftSmall heap.cells.val.length (.Text (alloc.vec.Vec.deref s)) := by
-        simp only [HeapSpec.DraftSmall, s1_deref_val]
-        rw [← hp, List.length_map] at hlen
-        exact hlen
+      have hsm : HeapSpec.DraftSmall heap.cells.val.length (.Text (alloc.vec.Vec.deref s)) :=
+        trivial
       refine s1_stepAt_const hexec hint.1 hint.2.1 (by have := hint.2.2.2.1; omega) (s1_small_of_interned (s1_env_small henv) hint hsm) hrep (fun M => Step.text) ?_
       intro M rs' o' hs
       cases hs

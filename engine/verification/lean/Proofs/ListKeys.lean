@@ -1,6 +1,4 @@
 module
-public import Proofs.Math.UnitProductType
-public import Proofs.SizeOut
 public import Proofs.TypeSound.Main5
 public import Proofs.PrimitiveSound
 public import Proofs.PlacedIn
@@ -214,7 +212,6 @@ frames of pending thunks, has distinct rows and no key part that is a range cont
 inductive CleanV (P : Program) : Value → Prop where
   | bool (b : Bool) : CleanV P (.bool b)
   | num (q : ℚ) : CleanV P (.num q)
-  | radical (x : Radical) (d : Dimension) : CleanV P (.radical x d)
   | amt (q : ℚ) (m : Meas) : CleanV P (.amt q m)
   | text (s : List Nat) : CleanV P (.text s)
   | range {lo hi : Value} : CleanV P lo → CleanV P hi → CleanV P (.range lo hi)
@@ -307,7 +304,7 @@ theorem CleanV.asList_inv {v : Value} {ts : List Thunk} (h : CleanV P v) (hv : v
     obtain ⟨r, hr, rfl⟩ := List.mem_map.mp ht
     exact CleanT.ready (CleanV.inst (hi r hr))
   | bool => simp [Value.asList?] at hv
-  | num | radical => simp [Value.asList?] at hv
+  | num => simp [Value.asList?] at hv
   | amt => simp [Value.asList?] at hv
   | text => simp [Value.asList?] at hv
   | range => simp [Value.asList?] at hv
@@ -333,7 +330,6 @@ theorem CleanO.of_violationOf {S : List Source} {o : Outcome} (h : violationOf S
 theorem CleanV.of_flat : ∀ v : Value, v.Flat → CleanV P v
   | .bool b, _ => .bool b
   | .num q, _ => .num q
-  | .radical x d, _ => .radical x d
   | .amt q m, _ => .amt q m
   | .text s, _ => .text s
   | .range lo hi, h => .range (CleanV.of_flat lo h.1) (CleanV.of_flat hi h.2)
@@ -714,9 +710,9 @@ theorem sortThunks_sub {d : Bool} {ts : List Thunk} {ks : List Value} :
 theorem topOut_clean {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
     (hs : ∀ v ∈ vs, CleanV c.prog v) (h : topOut c Φ vs = some o) : CleanO c.prog o := by
   match vs, h with
-  | [l, v], h =>
-    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨ts, hts, h⟩ := Option.map_eq_some_iff.mp h
+  | [l, .num q], h =>
+    simp only [topOut, Option.map_eq_some_iff] at h
+    obtain ⟨ts, hts, h⟩ := h
     split_ifs at h
     · cases h
       have := (hs l (by simp)).asList_inv hts
@@ -760,12 +756,7 @@ theorem unitOut_clean {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps :
     {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : unitOut c Φ names exps dim vs = some o) : CleanO c.prog o := by
   unfold unitOut at h
-  split at h
-  · split at h
-    · exact symbolicAmount_elim h CleanO.violation CleanV.amt CleanV.radical
-    · contradiction
-  rename_i qs _
-  have hro := h
+  obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
   split_ifs at hro with hz
   cases hp : unitProduct 1 (qs.zip exps) with
   | error cause => rw [hp] at hro; cases hro; exact CleanO.raise _ _ _
@@ -775,12 +766,7 @@ theorem suppliedOut_clean {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n 
     {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : suppliedOut c Φ names n exps dim vs = some o) : CleanO c.prog o := by
   unfold suppliedOut at h
-  split at h
-  · split at h
-    · exact symbolicAmount_elim h CleanO.violation CleanV.amt CleanV.radical
-    · contradiction
-  rename_i qs _
-  have hro := h
+  obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
   by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
   swap
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hro
@@ -792,9 +778,15 @@ theorem suppliedOut_clean {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n 
 
 theorem sizeOut_clean {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
     (h : sizeOut c Φ m u oe = some o) (hoe : CleanO c.prog oe) : CleanO c.prog o := by
-  rcases sizeOut_cases h with rfl | ⟨r, rfl⟩
-  · exact hoe
-  · exact CleanO.raise _ _ _
+  cases oe with
+  | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; exact hoe
+  | val v =>
+    simp only [sizeOut] at h
+    split at h
+    · split at h
+      · simp only [Option.some.injEq] at h; subst h; exact CleanO.raise _ _ _
+      · simp only [Option.some.injEq] at h; subst h; exact hoe
+    · simp at h
 
 theorem ratioOut_clean {c : Ctx} {Φ : Frame} {n : ℚ} {u : RatioUnit} {o : Outcome}
     (ho : (primOut c Φ .mul [.num n, .num u.size]).map (fun r => match r with
@@ -1344,7 +1336,7 @@ table matches some values, and no values match the keys of two of its rows; an `
 value holds the rows of every element, in order; a `lookup` that gives a value gives the instance of
 the row whose key matches. It needs the reachability of the entries that the law of the sweep gives,
 and no plan, no request and no evidence. -/
-theorem listKeys {c : Ctx} {bound : Nat} {es : List Entry} (hL : SweepLaw c es) :
+theorem listKeys {c : Ctx} {es : List Entry} (hL : SweepLaw c es) :
     ListKeys c.prog es :=
   ListKeysProof.listKeys_of_reachable hL.1 hL.placedIn
 

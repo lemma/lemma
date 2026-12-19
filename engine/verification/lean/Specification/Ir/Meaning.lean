@@ -1,5 +1,5 @@
 module
-public import Specification.Ir.UnitScale
+public import Specification.Ir.Rules
 public import Specification.Ir.Plan
 
 /-! The shape of request values and the pure parts of the rules. What a
@@ -77,7 +77,7 @@ noncomputable def primOut (c : Ctx) (Φ : Frame) (op : Op) (vs : List Value) : O
     | .error cause => c.raise Φ (cause.requirement op vs)
 
 /-- A range of two values. -/
-noncomputable def rangeOut : List Value → Option Outcome
+def rangeOut : List Value → Option Outcome
   | [a, b] => some (.val (orderedRange a b))
   | _ => none
 
@@ -87,7 +87,7 @@ def endOut (upper : Bool) : List Value → Option Outcome
   | _ => none
 
 /-- Whether a value of an operand is in a range. -/
-noncomputable def memberOut : List Value → Option Outcome
+def memberOut : List Value → Option Outcome
   | [x, .range lo hi] =>
     match opCmp lo x, opCmp x hi with
     | some a, some b => some (.val (.bool (a != .gt && b == .lt)))
@@ -110,7 +110,7 @@ def keep (ts : List Thunk) (vs : List Value) : List Thunk :=
   (ts.zip vs).filterMap fun p => if p.2.IsTrue then some p.1 else none
 
 /-- An element placed in an ordered list, after every element that is not after it. -/
-noncomputable def insertStable (descending : Bool) (x : Value × Thunk) : List (Value × Thunk) → List (Value × Thunk)
+def insertStable (descending : Bool) (x : Value × Thunk) : List (Value × Thunk) → List (Value × Thunk)
   | [] => [x]
   | y :: ys =>
     if (if descending then opCmp y.1 x.1 != some .lt else opCmp y.1 x.1 != some .gt) then
@@ -118,7 +118,7 @@ noncomputable def insertStable (descending : Bool) (x : Value × Thunk) : List (
     else x :: y :: ys
 
 /-- The elements ordered by the operand values of their keys, equal keys keeping their order. -/
-noncomputable def sortThunks (descending : Bool) (ts : List Thunk) (ks : List Value) : List Thunk :=
+def sortThunks (descending : Bool) (ts : List Thunk) (ks : List Value) : List Thunk :=
   ((ks.zip ts).foldl (fun acc x => insertStable descending x acc) []).map (·.2)
 
 /-- The number that a value is. -/
@@ -152,19 +152,13 @@ noncomputable def productOut (c : Ctx) (Φ : Frame) : List Value → Option Outc
   | [] => some (c.raise Φ .listNotEmpty)
   | v :: vs => foldOut c Φ .mul v vs
 
-/-- The exact magnitude of a list count, independent of its numeric representation. -/
-noncomputable def Value.countMagnitude : Value → Option ℝ
-  | .num q => some q
-  | .radical x _ => some x.value
-  | _ => none
-
 open Classical in
-/-- Keep the requested prefix exactly when the count is a natural number. -/
+/-- The first elements, so many as a whole number of at least zero says. -/
 noncomputable def topOut (c : Ctx) (Φ : Frame) : List Value → Option Outcome
-  | [l, v] =>
-    v.countMagnitude.bind fun q => l.asList?.map fun ts =>
-      if h : ∃ n : ℕ, (n : ℝ) = q then .val (.list (ts.take h.choose))
-      else c.raise Φ (.countWhole v)
+  | [l, .num q] =>
+    (l.asList?).map fun ts =>
+      if ∃ n : ℕ, (n : ℚ) = q then .val (.list (ts.take q.num.toNat))
+      else c.raise Φ (.countWhole (.num q))
   | _ => none
 
 /-- The number of key parts of the rows of a definition; there is none for a number that names no
@@ -220,42 +214,21 @@ noncomputable def lookupOut (c : Ctx) (Φ : Frame) : List Value → Option Outco
       else c.raise Φ (.match_ vs)
   | _ => none
 
-/-- The real number represented by a numeric value, irrespective of its dimension. -/
-noncomputable def Value.magnitude : Value → Option ℝ
-  | .amt q _ => some q
-  | v => v.countMagnitude
-
-/-- The comparison against zero uses the sign of the negated size. -/
-def Radical.scaleComparable : Radical → Prop
-  | .single _ x =>
-    let diff := (Quadratic.rational 0).sub x
-    diff.coefficientsFit ∧ diff.signFits
-  | .pair .. => False
-
-open Classical in
-noncomputable def scaleFault (m u : Nat) (v : Value) : Option Requirement :=
-  match v with
-  | .radical x _ =>
-    if x.scaleComparable then
-      if x.value ≤ 0 then some (.exactScalePositive m u v) else none
-    else some (.precisionEnough .gt [v])
-  | _ => (numOf v).bind fun q => if q ≤ 0 then some (.scalePositive m u q) else none
-
-/-- A positive, comparable size passes through unchanged. -/
+/-- The size of a unit in an instance, from the outcome of its row in the table: a violation
+is passed on, a size that is not greater than zero is the violation `scalePositive`, raised in the
+size frame, and any other size is itself. A value that is no number is no size. -/
 noncomputable def sizeOut (c : Ctx) (Φ : Frame) (m u : Nat) : Outcome → Option Outcome
   | .violation S h => some (.violation S h)
-  | .val v => v.magnitude.map fun _ =>
-    match scaleFault m u v with
-    | some r => c.raise Φ r
-    | none => .val v
+  | .val v =>
+    match numOf v with
+    | some q => if q ≤ 0 then some (c.raise Φ (.scalePositive m u q)) else some (.val v)
+    | none => none
 
 /-- The product of the sizes of units to their exponents, in an amount of the dimension. The
 sizes are numbers greater than zero, one for each unit. -/
 noncomputable def unitOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (exps : List Int) (dim : Dimension)
     (vs : List Value) : Option Outcome :=
-  match vs.mapM numOf with
-  | none => if names.length = exps.length then symbolicAmount c Φ none exps dim vs else none
-  | some qs =>
+  (vs.mapM numOf).bind fun qs =>
     if qs.length = names.length ∧ ∀ q ∈ qs, 0 < q then
       match unitProduct 1 (qs.zip exps) with
       | .ok p => some (.val (.amt p (.dimension dim)))
@@ -265,9 +238,7 @@ noncomputable def unitOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (ex
 /-- A supplied amount: the number times the product of the sizes. -/
 noncomputable def suppliedOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (n : ℚ) (exps : List Int)
     (dim : Dimension) (vs : List Value) : Option Outcome :=
-  match vs.mapM numOf with
-  | none => if names.length = exps.length then symbolicAmount c Φ (some n) exps dim vs else none
-  | some qs =>
+  (vs.mapM numOf).bind fun qs =>
     if qs.length = names.length ∧ ∀ q ∈ qs, 0 < q then
       match suppliedProduct n (qs.zip exps) with
       | .ok p => some (.val (.amt p (if exps = [] then .ratio else .dimension dim)))

@@ -42,7 +42,7 @@ theorem gvr_measRep_named {m : ir.syntax.Meas} {M : Meas} (h : MeasRep m M) : M.
           constructor <;> simp_all
 
 theorem gvr_cost_ge (rv : ReqVal) : 4 ≤ leafCells rv := by
-  cases rv <;> simp [leafCells] <;> omega
+  cases rv <;> simp [leafCells]; omega
 
 theorem gvr_reqval_get {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {i : Nat}
     {x : Ir.ReqVal} (h : ReqValRep vals heap i x) : ∃ r, vals[i]? = some r := by
@@ -119,11 +119,7 @@ theorem helper_readsLeaf_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
           (by rw [deref_val]; exact hp)
         rw [h1]
         simp only [bind_ok, uncurry]
-        have htl : (alloc.vec.Vec.deref v).val.length < nameLimit := by
-          rw [s1_deref_val]
-          cases hnm with
-          | text _ hc => rw [← hp, List.length_map] at hc; exact hc
-        refine rsf_const rfl hint.1 hint.2.1 (s1_small_of_interned hcs hint htl)
+        refine rsf_const rfl hint.1 hint.2.1 (s1_small_of_interned hcs hint trivial)
           (by have := hint.2.2.2.1; simp [leafCells]; omega) (.val hrep) (.text hshape0) ?_
         intro M' rs' o' d
         cases d with

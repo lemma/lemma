@@ -757,7 +757,7 @@ include hS hT he hrep hδ
 
 /-- **`Machine::follows`**: whether the closure follows a read of the place of an id. -/
 theorem follows_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
-    (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
+    (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
     {k : eval.query.machine.Closure} {M : eval.query.machine.Machine} (hk : M.out.closure = k)
     {id : Usize} {ρ : Place} (hρ : ps[id.val]? = some ρ)
     (hreach : Reaches (c.widening c.ann) e.place ρ) :
@@ -776,7 +776,7 @@ theorem follows_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : 
     have hN := hW.nodesEq
     refine spec_bind (QueryGraph.place_of_table hW.table hρ) ?_
     intro p hp
-    refine spec_mono (changes_spec hS hT he hrep hδ hW hkind hwf hp hreach) ?_
+    refine spec_mono (changes_spec hS hT he hrep hδ hW hwf hp hreach) ?_
     rintro ⟨r, W1, heap1⟩ hr
     cases r with
     | Err s => exact hr
@@ -787,7 +787,7 @@ theorem follows_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : 
 /-- **`Machine::meet`** of the place of an id that the answer may read and that is of the closure
 when the closure follows it: met, and to visit when it is new. -/
 theorem meet_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
-    (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
+    (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
     {k : eval.query.machine.Closure} {π0 : Place} {vals : List eval.request.ReqVal}
     {xs fs pend cur fresh : List Nat} {M : eval.query.machine.Machine}
     (hI : MInv c π0 k vals heap ps W.ways xs fs pend cur fresh M)
@@ -800,7 +800,7 @@ theorem meet_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Lis
           Grows xs M r.2.1 xs' ∧ (Follow (c.widening c.ann) k ρ → InC xs' ps' ρ)
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.machine.Machine.meet
-  refine spec_bind (follows_spec hS hT he hrep hδ hW hkind hwf hI.closure hρ hreach) ?_
+  refine spec_bind (follows_spec hS hT he hrep hδ hW hwf hI.closure hρ hreach) ?_
   rintro ⟨r, W1, heap1⟩ hr
   simp only [uncurry]
   cases r with
@@ -889,7 +889,7 @@ theorem meet_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Lis
 /-- **`Machine::visit_reads`** of a set of places that the answer may read, each of the closure
 when the closure follows it: each met. -/
 theorem visit_reads_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
-    (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
+    (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
     {k : eval.query.machine.Closure} {π0 : Place} {vals : List eval.request.ReqVal}
     {xs fs pend cur fresh : List Nat} {M : eval.query.machine.Machine}
     (hI : MInv c π0 k vals heap ps W.ways xs fs pend cur fresh M)
@@ -930,7 +930,7 @@ theorem visit_reads_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {p
       obtain ⟨ρ, hρ, hreach, hcl⟩ := hok rs[i.val] (List.getElem_mem hin)
       have hρ1 : ps1[(reads.items.val[i.val]).val]? = some ρ := by
         rw [hrv]; exact QueryWays.pre_get hst1.places hρ
-      refine spec_bind (meet_spec hS hT he hrep hδ hst1.rep (hst1.kind.trans hkind) hst1.wf hI1
+      refine spec_bind (meet_spec hS hT he hrep hδ hst1.rep hst1.wf hI1
         hρ1 hreach hcl) ?_
       rintro ⟨r, M2, W2, heap2⟩ hr
       simp only [uncurry]
@@ -966,7 +966,7 @@ theorem visit_reads_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {p
 /-- **`Machine::way_step`**: the way on top of the stack followed: its own places met, the ways
 before it that are not followed yet followed and pushed. -/
 theorem way_step_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
-    (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
+    (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
     {k : eval.query.machine.Closure} {π0 : Place} {vals : List eval.request.ReqVal}
     {xs fs cur fresh : List Nat} {M : eval.query.machine.Machine}
     {stack : alloc.vec.Vec Usize} {st : List Nat} {a : Nat}
@@ -1017,7 +1017,7 @@ theorem way_step_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps :
   have hosr := xs_room hW hos.2.1 hosl
   refine spec_bind (idSet_copy_spec hos (by omega)) ?_
   intro own hown
-  refine spec_bind (visit_reads_spec hS hT he hrep hδ hW hkind hwf hI hown (fun i hi => ?_)) ?_
+  refine spec_bind (visit_reads_spec hS hT he hrep hδ hW hwf hI hown (fun i hi => ?_)) ?_
   · exact hokr i (.own hwy (by rw [hos.1]; exact hi))
   rintro ⟨r, M1, W1, heap1⟩ hr
   simp only [uncurry]
@@ -1104,7 +1104,7 @@ theorem way_step_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps :
 /-- **`Machine::visit_ways`** of a set of ways that read places that the answer may read, each of
 the closure when the closure follows it: each way followed, and no way pending. -/
 theorem visit_ways_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
-    (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
+    (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
     {k : eval.query.machine.Closure} {π0 : Place} {vals : List eval.request.ReqVal}
     {xs fs cur fresh : List Nat} {M : eval.query.machine.Machine}
     (hI : MInv c π0 k vals heap ps W.ways xs fs [] cur fresh M)
@@ -1157,7 +1157,7 @@ theorem visit_ways_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
         ⟨st.dropLast, st.getLast hn, (List.dropLast_append_getLast hn).symm⟩
       have hfl := folRep_len hI2.followed
       have hfsl := nodup_len_le hI2.followed.2.1 hfB
-      refine spec_bind (way_step_spec hS hT he hrep hδ hst.rep (hst.kind.trans hkind) hst.wf hsv
+      refine spec_bind (way_step_spec hS hT he hrep hδ hst.rep hst.wf hsv
         hI2 hnd hsub hok2) ?_
       rintro ⟨r, M3, W3, heap3, st3⟩ hr
       simp only [uncurry]
@@ -1255,7 +1255,7 @@ theorem visit_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Li
   have hreach := closes_reaches hcl
   refine spec_bind (QueryGraph.place_of_table hW.table hρ) ?_
   intro p hp
-  refine spec_bind (record_spec hS hT he hrep hδ hW hkind hwf hp hreach) ?_
+  refine spec_bind (record_spec hS hT he hrep hδ hW hwf hp hreach) ?_
   rintro ⟨r1, W1, heap1⟩ hr1
   simp only [uncurry]
   cases r1 with
@@ -1298,7 +1298,7 @@ theorem visit_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Li
         have hm : MayRead' (c.widening c.ann) ρ ρ' :=
           (ha.reads ρ').mpr (Or.inl ((hreads ρ').mpr ⟨i, hρ', Or.inl hi⟩))
         exact ⟨ρ', QueryWays.pre_get hst2.places hρ', hmay ρ' hm⟩
-      refine spec_bind (visit_reads_spec hS hT he hrep hδ hst2.rep (hst2.kind.trans hkind1)
+      refine spec_bind (visit_reads_spec hS hT he hrep hδ hst2.rep
         hst2.wf hI2 hrs hok) ?_
       rintro ⟨r3, M3, W3, heap3⟩ hr3
       simp only [uncurry]
@@ -1321,7 +1321,7 @@ theorem visit_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Li
             exact ⟨ρ', hρ', hmay ρ' hm⟩
           exact waysOk_mono hst3.rep.ways hst13.ways hst13.places h1
         refine spec_bind (visit_ways_spec hS hT he hrep hδ hst3.rep
-          (hst3.kind.trans (hst2.kind.trans hkind1)) hst3.wf hI3 hys hwok) ?_
+          hst3.wf hI3 hys hwok) ?_
         rintro ⟨r4, M4, W4, heap4⟩ hr4
         simp only [uncurry]
         cases r4 with
@@ -1410,7 +1410,7 @@ theorem visit_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Li
                   (ha.reads ρ').mpr (Or.inr ⟨hag, (openRead_iff hog ρ').mpr hgr⟩)
                 exact ⟨ρ', hρ', hmay ρ' hm⟩
               refine spec_bind (visit_reads_spec hS hT he hrep hδ hst5.rep
-                (hst5.kind.trans hkind4) hst5.wf hI5 hgs hokg) ?_
+                hst5.wf hI5 hgs hokg) ?_
               rintro ⟨r6, M6, W6, heap6⟩ hr6
               simp only [uncurry]
               cases r6 with
@@ -1569,7 +1569,7 @@ theorem close_full_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
         by simp, by simp [alloc.vec.Vec.new], by simp [alloc.vec.Vec.new],
         ⟨hwkt, List.nodup_nil, fun a b d => ?_⟩, by simp, by simp⟩
       simp [keyGet, hkt]
-    refine spec_bind (meet_spec hS hT he hrep hδ hW1 (hk1.trans hkind) hwf hI0 hr Reaches.here
+    refine spec_bind (meet_spec hS hT he hrep hδ hW1 hwf hI0 hr Reaches.here
       (fun hf => closes_here hf)) ?_
     rintro ⟨r2, m, W2, heap1⟩ hr2
     simp only [uncurry]

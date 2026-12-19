@@ -28,7 +28,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link.QuerySearch
 
 open Lemma.Link Lemma.Ir Lemma.Ir.AbsStep Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family
-open Lemma.Link.WorldEnsure (AskErr Asks Below below_of_errRead)
+open Lemma.Link.WorldEnsure (AskErr Asks Below wanted_of_errRead)
 open Classical
 
 /-! ## A step read at the position `k` -/
@@ -181,7 +181,7 @@ theorem askErr (P : SearchAt w A look heap ps R place π mode fixedR F)
     obtain ⟨-, σ, ms, tl, hq, hnd, hiff, hm, htl⟩ := h
     refine ⟨σ, ms, tl, hq, hm, htl, hnd, fun ρ hρ => ?_⟩
     obtain ⟨hn, M, rs, o, k, -, hs, hk, hpre⟩ := P.miss_step ((hiff ρ).mp hρ)
-    exact ⟨hn, below_of_errRead P.env.fam P.good (hread hs hk hpre)⟩
+    exact ⟨hn, wanted_of_errRead P.env.fam P.good P.allGood (hread hs hk hpre)⟩
 
 /-- The error of the search of a searched rule. -/
 theorem askErr_searched (P : SearchAt w A look heap ps R place π mode fixedR F)

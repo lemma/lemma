@@ -62,7 +62,7 @@ theorem Acc.congr {a : eval.query.astep.AResult} {T T' : Outcome → Prop} {S S'
 theorem project_member_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap ps)
     (hcut : w.cut) {j l row : Usize} {J : Instance} {ln : Nat} (hJ : InstanceRep nodes heap j.val J)
     (hl : NatRep l ln) (hrow : PathRep heap row.val rowPath)
-    (hgd : ∀ ρ, memberPlace? w ln J = some ρ → Late.GoodP w c.ann ρ)
+    (hgd : ∀ ρ, memberPlace? w ln J = some ρ → Near w c.ann π ρ)
     (hbelow : J.path ≠ rowPath → ∀ ρ, memberPlace? w ln J = some ρ → Below w c.ann π ρ)
     {a : eval.query.astep.AResult} {T : Outcome → Prop} {S : Place → Prop} {n : Nat}
     (hn : n < Usize.max) (ha : Acc nodes heap a T S n) :
@@ -149,10 +149,10 @@ theorem project_member_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi 
     simp only [uncurry]
     cases r1 with
     | Err h =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+      simp only [bind_ok, from_halt, spec_ok]
       exact hr1.err.after M1
     | Ok t =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    simp only [bind_ok]
     obtain ⟨ps1, n1, M2, K2, ht, -⟩ := hr1
     dsimp only at M2 K2 ht
     refine spec_bind (RepOf.join hwf1 hfit1 h1 ht.1.1) ?_
@@ -171,10 +171,10 @@ theorem project_member_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi 
     simp only [uncurry]
     cases r1 with
     | Err h =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+      simp only [bind_ok, from_halt, spec_ok]
       exact hr1.err.after M1
     | Ok t =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    simp only [bind_ok]
     obtain ⟨ps1, n1, M2, K2, ht, hrec⟩ := hr1
     dsimp only at M2 K2 ht
     refine spec_bind (rep_empty_spec ht) ?_
@@ -224,7 +224,7 @@ theorem below_project_member (F : FamWorld w c.ann) (hcut : w.cut) {Φ : Frame} 
   obtain ⟨D, m, hD, hm, rfl⟩ := memberPlace?_iff.mp hρ
   have hmo := Late.fact_of F hJ
   have hpe : Late.GoodP w c.ann ⟨Φ, e⟩ := ⟨(RKR.project_operand F.hyp hg.1).1, hg.2⟩
-  refine below_of_mu (not_leaf_of (by simp) (by simp)) ?_
+  refine below_of_mu (not_leaf_of (by simp) (by simp)) ?_ (Late.within_member F.ranked hpe hJ)
   exact (RKR.project_lt F.hyp hg.1 hmo.out (hmo.goodI hpe) hD hm fun _ => hrow).imp_left
     fun h => ⟨h, fun _ => (hmo.clean hcut hpe _ rfl).inst.frameOf _⟩
 
@@ -368,7 +368,7 @@ theorem late_project_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W 
       (heapExtends_path hext hrow)
       (fun ρ hρ => by
         obtain ⟨D, m, hD, hm, rfl⟩ := memberPlace?_iff.mp hρ
-        exact member_goodF hS.fam A.good hmJ hD hm)
+        exact member_near hS.fam A.good hmJ hD hm)
       (fun hne ρ hρ => below_project_member hS.fam hcut A.good hmJ hne hρ) ?_ hacc) ?_
     · unfold Fit at hfit1; omega
     rintro ⟨r, W2, heap3, a2⟩ hr

@@ -207,7 +207,7 @@ impl<'a> Evaluation<'a> {
         match value {
             Evaluated::Boolean(b) => result["boolean"] = json!(b),
             Evaluated::Text(text) => result["text"] = json!(text),
-            Evaluated::Number(_) | Evaluated::Radical(_) => {
+            Evaluated::Number(_) => {
                 let field = match self.plan.primitive(name) {
                     Some(PrimitiveKind::Date) => "date",
                     Some(PrimitiveKind::Time) => "time",
@@ -234,7 +234,6 @@ impl<'a> Evaluation<'a> {
             | Evaluated::Keyed { .. }
             | Evaluated::Range(_)
             | Evaluated::Amount(..)
-            | Evaluated::RadicalAmount(..)
             | Evaluated::Ratio(_) => {}
         }
         result

@@ -27,7 +27,6 @@ theorem valRk_mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀
   | .bool => .bool
   | .num => .num
   | .amt => .amt
-  | .radical => .radical
   | .text => .text
   | .range h1 h2 => .range (valRk_mono hS h1) (valRk_mono hS h2)
   | .list h => .list fun t ht => thunkRk_mono hS (h t ht)
@@ -84,7 +83,6 @@ theorem valRk_ofElem {c : Ctx} {A : Annotations} {S : Frame → Prop} {κ : Plac
   | .bool _, _, _ => .bool
   | .num _, _, _ => .num
   | .amt _ _, _, _ => .amt
-  | .radical _ _, _, _ => .radical
   | .text _, _, _ => .text
   | .range lo hi, .range r, h => .range (valRk_ofElem lo r.elem h.1) (valRk_ofElem hi r.elem h.2.1)
   | .range _ _, .boolean, h => h.elim
@@ -194,6 +192,8 @@ theorem rankFam_size : RankFam Fam.size := by
         intro v hv
         subst hv
         obtain ⟨q, hq, -, -⟩ := sizeOut_val ho
-        cases v <;> simp [Value.magnitude, Value.countMagnitude] at hq <;> constructor
+        cases v <;> simp [numOf] at hq
+        · exact .num
+        · exact .amt
 
 end Lemma.Ir

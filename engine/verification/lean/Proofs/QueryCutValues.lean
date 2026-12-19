@@ -26,7 +26,7 @@ def LooseV (w : Ir.World) (A : Annotations) (v : Value) : Prop := ∃ κ, GoodV 
 def LooseT (w : Ir.World) (A : Annotations) (t : Thunk) : Prop := ∃ κ, GoodT w A κ t
 
 /-- Finitely many good thunks are below one place. -/
-theorem looseT_all {w : Ir.World} : ∀ {ts : List Thunk} (π : Place), (∀ t ∈ ts, LooseT w A t) →
+theorem looseT_all {w : Ir.World} : ∀ {ts : List Thunk}, Place → (∀ t ∈ ts, LooseT w A t) →
     ∃ κ, ∀ t ∈ ts, GoodT w A κ t
   | [], π, _ => ⟨π, by simp⟩
   | t :: ts, π, h => by

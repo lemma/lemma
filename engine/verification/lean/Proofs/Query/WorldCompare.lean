@@ -224,6 +224,22 @@ theorem lateList_good {A : Annotations} (F : FamWorld w A) (hg : Late.GoodP w A 
     subst he
     exact (F.ranked.element hg hk).1
 
+theorem lateList_within {A : Annotations} {ρ : Place} (h : lateList? π = some ρ) :
+    Late.Within w A π ρ := by
+  unfold lateList? at h
+  cases hp : π.expr.picksFrom? with
+  | some l =>
+    rw [hp] at h
+    cases h
+    exact Late.Within.same
+  | none =>
+    rw [hp] at h
+    obtain ⟨k, l, Ψ, op, he, hk, rfl⟩ := elemList?_spec h
+    obtain ⟨Φ, x⟩ := π
+    dsimp only at he hk
+    subst he
+    exact Late.within_element hk
+
 /-! ## The comparison -/
 
 /-- The late reads of `π` take the same from the record of the round as from that of the round before:
@@ -232,9 +248,11 @@ def CalmAt (w : Late.World) (π : Place) : Prop :=
   (∀ j, Late.MayOut w π (.val (.inst j)) → w.out π (.val (.inst j))) ∧
     ∀ t, Late.ElemFrom w π t → w.elem π t
 
-/-- The round finds something new at `π`: its weight grows. -/
+/-- The round finds something new at `π`: its weight grows, whatever bound `U` of the size of its record
+the weight is taken with. -/
 def GrewAt (w : Late.World) (π : Place) : Prop :=
-  Late.wt Usize.max (w.out π) (w.elem π) < Late.wt Usize.max (Late.MayOut w π) (Late.ElemFrom w π)
+  ∀ (U : Nat) (a : ARep), RecordJoin.Exact (w.out π) a → a.size ≤ U →
+    Late.wt U (w.out π) (w.elem π) < Late.wt U (Late.MayOut w π) (Late.ElemFrom w π)
 
 /-- What a round reads of a finished place is among the places of the round. -/
 structure Covered (w : Late.World) (W : eval.query.world.World) (ps : List Place) (π : Place) : Prop where
@@ -261,14 +279,18 @@ theorem later_rep {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s x
 theorem At.later (A : At nodes c w R E id.val π pi W heap ps) {s : eval.query.table.IdSet}
     {xs : List Nat} (hs : IdSetRep s xs)
     (hlt : ∀ i ∈ xs, ∃ ρ, ps[i]? = some ρ ∧ Late.GoodP w c.ann ρ)
-    (hpre : W.later.items.val.map (·.val) <+: xs) :
+    (hpre : W.later.items.val.map (·.val) <+: xs)
+    (hin : ∀ i ∈ xs, i ∈ W.later.items.val.map (·.val) ∨
+      ∃ ρ, ps[i]? = some ρ ∧ Late.Within w c.ann π ρ) :
     Move nodes c w id.val W heap ps { W with later := s } heap ps 0 ∧
       At nodes c w R E id.val π pi { W with later := s } heap ps := by
   have hcore : WorldCore nodes c w { W with later := s } heap ps :=
     { A.known.core with later := ⟨xs, hs, hlt⟩ }
   have M : Move nodes c w id.val W heap ps { W with later := s } heap ps 0 := by
     refine ⟨⟨heapExtends_refl _, A.known.wf, rfl, rfl, List.prefix_refl _, rfl, List.prefix_refl _, rfl,
-      rfl, rfl, by simp, by simp, ?_, hcore⟩, by simp, fun _ _ => rfl, fun _ _ _ h => Or.inl h⟩
+      rfl, rfl, by simp, by simp, ?_, hcore⟩, by simp, fun _ _ => rfl, fun _ _ _ h => Or.inl h,
+      fun i hi => (hin i (by rw [← hs.1]; exact hi)).imp_right fun ⟨ρ, h1, h2⟩ => ⟨π, ρ, A.at_, h1, h2⟩,
+      fun _ v h => ⟨v, h, Nat.le_refl _⟩⟩
     show _ <+: s.items.val.map (·.val)
     rw [hs.1]
     exact hpre
@@ -285,7 +307,7 @@ theorem judge_spec (A : At nodes c w R E id.val π pi W heap ps) (hcut : w.cut)
     rw [A.known.core.prevLen]; exact (List.getElem?_eq_some_iff.mp A.at_).1
   have hrp := List.getElem?_eq_getElem hil
   refine ⟨_, hrp, ?_⟩
-  obtain ⟨hp1, -, hp3⟩ := A.known.prev hcut id.val π _ A.at_ hrp
+  obtain ⟨hp1, -, -⟩ := A.known.prev hcut id.val π _ A.at_ hrp
   obtain ⟨h1, h2, h3⟩ := A.known.table.late hcut π
   obtain ⟨a, ha, hex, -, -⟩ := hr
   have hel : ∀ t, Late.ElemFrom w π t ↔ t ∈ a.elems := fun t => by
@@ -298,13 +320,14 @@ theorem judge_spec (A : At nodes c w R E id.val π pi W heap ps) (hcut : w.cut)
     have := (s2 t).mp ((hel t).mp ht)
     exact (h2 t).mpr ⟨h3 t this, this⟩
   · rintro rfl
-    have hsz : (E π).rep.size ≤ Usize.max := by
-      unfold QueryTable.recSize ARec.size at hp3
-      omega
-    obtain ⟨g1, g2⟩ := Late.wt_grows (U := Usize.max) hpost.1 hpost.2 h1 (rep_exact hex)
+    intro U a' ha' hsz
+    obtain ⟨g1, g2⟩ := Late.wt_grows (U := U) hpost.1 hpost.2 ha' (rep_exact hex)
       (fun t => (hel t).mp) hsz
     refine lt_of_le_of_ne g1 fun he => ?_
-    obtain ⟨s1, s2⟩ := g2 he.ge
+    obtain ⟨s0, s2⟩ := g2 he.ge
+    obtain ⟨s3, -⟩ := (Late.wt_grows (U := (E π).rep.size) (T := fun _ => False) (T' := fun _ => False)
+      (l' := []) (fun _ h => h) (fun _ h => h) h1 ha' (fun _ h => h.elim) (Nat.le_refl _)).2 (Nat.le_refl _)
+    have s1 := s3.trans' s0
     refine Bool.noConfusion (hb.mpr ⟨s1.symm', fun t => ?_⟩)
     rw [← hel t, ← s2 t, h2 t]
     exact ⟨fun h => h.2, fun h => ⟨h3 t h, h⟩⟩
@@ -364,6 +387,10 @@ theorem compare_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap 
       exact ⟨_, hρ, (hS.fam.ranked.read A.good
         ((hex.reads _).mpr (Or.inl ((hrd _).mpr ⟨i, hρ, (hzm i).mp hi⟩)))).1⟩
   obtain ⟨M1, A1⟩ := A.later his hisl (by rw [hls.1]; exact List.prefix_append _ _)
+    fun i hi => (mem_idUnion.mp hi).imp (fun h => by rw [hls.1]; exact h) fun hi => by
+      have hρ := List.getElem?_eq_getElem (hzl i hi)
+      exact ⟨_, hρ, Late.within_read hS.fam.ranked A.good
+        ((hex.reads _).mpr (Or.inl ((hrd _).mpr ⟨i, hρ, (hzm i).mp hi⟩)))⟩
   have hcov : ∀ ρ, Late.MayRead' w π ρ → InLater { W with later := is } ps ρ := by
     intro ρ hρ
     have hm := ((hex.reads ρ).mp hρ).resolve_right fun h => h.1 hcut
@@ -425,6 +452,8 @@ theorem compare_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap 
           split
           · exact List.prefix_refl _
           · exact List.prefix_append _ _)
+        fun i hi => ((hmem i).mp hi).imp (fun h => by rw [hls1.1]; exact h) fun h =>
+          ⟨ρl, by rw [h]; exact hval, lateList_within hsome⟩
       have hch : W1.changed = W.changed := M2.step.changed
       have hlater : ∀ ρ, lateList? π = some ρ → InLater { W1 with later := is1 } ps1 ρ := by
         intro ρ hρ

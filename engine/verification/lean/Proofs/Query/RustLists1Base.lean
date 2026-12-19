@@ -70,8 +70,6 @@ theorem is_bool_spec {v : Usize} {x : Value} (h : ValueRep nodes heap v.val x) (
     rw [kd_index_cell _ _ hc]
     cases y <;> cases b <;> simp
   | num hc _ _ _ => rw [kd_index_cell _ _ hc]; simp
-  | radical hc => rw [kd_index_cell _ _ hc]; simp
-  | pair hc => rw [kd_index_cell _ _ hc]; simp
   | amt hc _ _ _ _ => rw [kd_index_cell _ _ hc]; simp
   | text hc _ _ => rw [kd_index_cell _ _ hc]; simp
   | range hc _ _ => rw [kd_index_cell _ _ hc]; simp

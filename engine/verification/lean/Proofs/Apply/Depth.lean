@@ -90,12 +90,12 @@ theorem occ_binders_lt {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
   have := List.toFinset_card_le es
   omega
 
-/-- The binders of the scope of an occurrence are at most 2^28 in a program of at most 2^28
+/-- The binders of the scope of an occurrence are at most `partRoom` in a program of at most `partRoom`
 expressions (`Program.Counted`). -/
 theorem occ_binders_le {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
     {e : Expr} {a : Ann} (h : Occ P A d Γ e a)
-    (hc : ∃ es : List Expr, (∀ e, P.HasExpr e → e ∈ es) ∧ es.length ≤ 2 ^ 28) :
-    Γ.binders.length ≤ 2 ^ 28 := by
+    (hc : ∃ es : List Expr, (∀ e, P.HasExpr e → e ∈ es) ∧ es.length ≤ partRoom) :
+    Γ.binders.length ≤ partRoom := by
   obtain ⟨⟨S, hS, hcard⟩, -⟩ := occ_depth h
   obtain ⟨es, hes, hlen⟩ := hc
   have hsub : S ⊆ es.toFinset := fun x hx => List.mem_toFinset.mpr (hes x (hS x hx).1)

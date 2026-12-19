@@ -172,7 +172,7 @@ theorem gs_shape_top (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
     · obtain ⟨bn, hbn, hbniff⟩ := gs_no_instance e E hT
       obtain ⟨b, hb, hiff⟩ := spec_imp_exists (gs_top_loop hSizeRow hUnitRank hMemberRank hFD
         hE s.frame s.instance s.definition s.label s.ty e I l E hdef hlab hm hT v items hi
-        (fun y hy => by cases hnamed with | list hi' _ => exact hi' y hy)
+        (fun y hy => by cases hnamed with | list hi' => exact hi' y hy)
         hK (fun y hy k hk => by
           show k ∈ (ReqVal.list items).pathsRead
           simp only [ReqVal.pathsRead, List.mem_flatMap]

@@ -23,10 +23,25 @@ theorem ofElem_dimBounded {P : Program} {T : Elem}
     (hT : T = .number ∨ ∃ m, T = .measure m ∧ m.WF P) :
     ∀ w : Value, w.OfElem T → w.DimBounded := by
   intro w hw
-  apply dimBounded_of_elem (P := P) (D := 0) hw
-  rcases hT with rfl | ⟨m,rfl,hm⟩
-  · trivial
-  · exact hm
+  cases w with
+  | amt q m' =>
+    cases m' with
+    | ratio => trivial
+    | dimension d =>
+      rcases hT with rfl | ⟨m, rfl, hm⟩
+      · simp [Value.OfElem] at hw
+      · simp only [Value.OfElem] at hw
+        obtain ⟨rfl, -⟩ := hw
+        intro k
+        by_cases hk : k ∈ d.support
+        · have := (hm.2 k hk)
+          have h1 := this.2.1
+          have h2 := this.2.2
+          show (d k).natAbs ≤ 2 ^ 40
+          omega
+        · have : d k = 0 := by simpa using hk
+          simp [this]
+  | _ => trivial
 
 /-- What a fold reads: the values of the bodies of the elements of a list are values of the type of
 the fold. -/

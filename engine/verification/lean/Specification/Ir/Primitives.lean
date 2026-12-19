@@ -1,5 +1,5 @@
 module
-public import Specification.Ir.RadicalArithmetic
+public import Specification.Ir.Values
 public import Mathlib.Data.Rat.Floor
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Inverse
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan
@@ -14,14 +14,13 @@ adds one. -/
 
 namespace Lemma.Ir
 
-/-- Each stored rational, including both radicands, fits the exact limit. -/
-def Radical.within : Radical → Prop
-  | .single _ x => x.within
-  | .pair _ e x => x.constant.within ∧ x.coefficient.within ∧ 0 ≤ e ∧ Fits e
+/-! ## Limits -/
 
-noncomputable def Radical.value : Radical → ℝ
-  | .single _ x => x.value
-  | .pair _ _ x => x.value
+/-- The most bits of a numerator or a denominator. -/
+def bits : Nat := 32768
+
+/-- A rational within the limit of exact arithmetic. -/
+def Fits (q : ℚ) : Prop := q.num.natAbs < 2 ^ bits ∧ q.den < 2 ^ bits
 
 /-! ## What a primitive reads -/
 
@@ -29,7 +28,6 @@ noncomputable def Radical.value : Radical → ℝ
 inductive Sc where
   | bool (b : Bool)
   | num (q : ℚ)
-  | radical (x : Radical)
   | ratio (q : ℚ)
   | text (points : List Nat)
 
@@ -37,7 +35,6 @@ inductive Sc where
 def view : Value → Option (Sc × Dimension)
   | .bool b => some (.bool b, 0)
   | .num q => some (.num q, 0)
-  | .radical x d => some (.radical x, d)
   | .amt q .ratio => some (.ratio q, 0)
   | .amt q (.dimension d) => some (.num q, d)
   | .text s => some (.text s, 0)
@@ -47,19 +44,11 @@ def view : Value → Option (Sc × Dimension)
 noncomputable def make : Sc → Dimension → Value
   | .bool b, _ => .bool b
   | .num q, d => if d = 0 then .num q else .amt q (.dimension d)
-  | .radical x, d => .radical x d
   | .ratio q, _ => .amt q .ratio
   | .text s, _ => .text s
 
 /-- The result of a primitive: a value, or the cause that there is none. -/
 abbrev Res := Except Cause Value
-
-open Classical in
-/-- A nonnegative rational has either a rational root or an exact radical. -/
-noncomputable def squareRoot (q : ℚ) : Res :=
-  if q < 0 then .error .outsideDomain
-  else if h : ∃ k : ℚ, (k : ℝ) = Real.sqrt (q : ℝ) then .ok (.num h.choose)
-  else .ok (.radical (.single q ⟨0, 1⟩) 0)
 
 open Classical in
 /-- A number or a ratio within the limit, or the violation beyond it. -/
@@ -147,90 +136,6 @@ noncomputable def powered (δ : Precision) (a : ℚ) (d : Dimension) (n : ℚ) :
     else some (exact .num (h.choose • d) (a ^ h.choose))
   else none
 
-noncomputable def compareReal (op : Op) (a b : ℝ) : Option Res :=
-  match op with
-  | .lt => some (holds (a < b))
-  | .le => some (holds (a ≤ b))
-  | .gt => some (holds (b < a))
-  | .ge => some (holds (b ≤ a))
-  | .is => some (holds (a = b))
-  | _ => none
-
-open Classical in
-/-- Rounding uses the exact scaled value. A pair has no single-root reduction. -/
-noncomputable def radicalStep (op : Op) (a : Radical) (d : Dimension) (step : ℚ) : Res :=
-  match a with
-  | .pair .. => .error .precisionNotEnough
-  | .single _ x =>
-    if op = .round ∨ op = .floor ∨ op = .ceil then
-      if 0 < step then
-        let b := x.scaled step
-        if b.roundFits op step then .ok (make (.num (b.multiple op ⌊b.value⌋ * step)) d)
-        else .error .precisionNotEnough
-      else .error (.stepNotPositive (make (.num step) d))
-    else .error .precisionNotEnough
-
-/-- Drop a basis whose contribution is identically zero. -/
-noncomputable def Quadratic.simplify {d : ℚ} (x : Quadratic d) : Sc :=
-  if x.coefficient = 0 ∨ d = 0 then .num x.constant else .radical (.single d x)
-
-open Classical in
-noncomputable def Radical.simplify : Radical → Sc
-  | .single _ x => x.simplify
-  | .pair d e x =>
-    if x.dropsSecond then x.constant.simplify
-    else .radical (.pair d e x)
-
-noncomputable def reduction (op : Op) : Sc → Sc → Option Radical
-  | .radical (.single _ a), .radical (.single _ b) => Quadratic.arithmetic op a b
-  | .radical (.single _ a), .num q => Quadratic.combine op a (.rational q)
-  | .num q, .radical (.single _ b) => Quadratic.combine op (.rational q) b
-  | .radical (.pair _ _ a), .radical (.pair _ _ b) =>
-    if op = .mul then a.product b else none
-  | _, _ => none
-
-noncomputable def resultDim (op : Op) (d e : Dimension) : Dimension :=
-  match op with
-  | .mul => d + e
-  | .div => d - e
-  | _ => d
-
-open Classical in
-noncomputable def reducedResult (d : Dimension) (x : Option Radical) : Res :=
-  match x with
-  | none => .error .precisionNotEnough
-  | some a => if a.within then .ok (make a.simplify d) else .error .precisionNotEnough
-
-noncomputable def algebraic (op : Op) (x y : Sc) (d e : Dimension) : Res :=
-  let zeroDivisor : Bool := match x, y with
-    | .radical (.single ..), .num q => decide (op = .div ∧ q = 0)
-    | _, _ => false
-  if zeroDivisor then .error .divisionByZero
-  else reducedResult (resultDim op d e) (reduction op x y)
-
-@[simp] noncomputable def symbolicPair (op : Op) (x y : Sc) (d e : Dimension)
-    (a b : ℝ) (rounding : Res) : Option Res :=
-  if op = .mul ∨ op = .div then some (algebraic op x y d e)
-  else if op = .mod ∨ op = .pow then some (.error .precisionNotEnough)
-  else if d = e then
-    if op = .add ∨ op = .sub then some (algebraic op x y d e)
-    else if op = .round ∨ op = .floor ∨ op = .ceil then some rounding
-    else compareReal op a b
-  else none
-
-@[simp] noncomputable def symbolic (op : Op) (args : Option (List (Sc × Dimension))) : Option Res :=
-  match args with
-  | some [(.radical a, d)] => some (radicalStep op a d 1)
-  | some [(.radical a, d), (.num b, e)] =>
-    symbolicPair op (.radical a) (.num b) d e a.value b (radicalStep op a d b)
-  | some [(.num a, d), (.radical b, e)] =>
-    symbolicPair op (.num a) (.radical b) d e a b.value (.error .precisionNotEnough)
-  | some [(.radical a, d), (.radical b, e)] =>
-    symbolicPair op (.radical a) (.radical b) d e a.value b.value (.error .precisionNotEnough)
-  | some [(.radical .., _), (.ratio _, _)]
-  | some [(.ratio _, _), (.radical .., _)] => some (.error .precisionNotEnough)
-  | _ => none
-
 open Classical in
 /-- A primitive applied to values: none where it has no meaning, which an accepted program and
 request never reach (theorem 1). -/
@@ -294,7 +199,7 @@ noncomputable def Op.apply (δ : Precision) (op : Op) (vs : List Value) : Option
   | .pow, some [(.num a, _), (.ratio b, _)] => some (approximate δ .num .pow a b)
   | .pow, some [(.ratio a, _), (.num b, _)] => some (approximate δ .ratio .pow a b)
   | .pow, some [(.ratio a, _), (.ratio b, _)] => some (approximate δ .ratio .pow a b)
-  | .sqrt, some [(.num a, _)] => some (squareRoot a)
+  | .sqrt, some [(.num a, _)] => some (approximate δ .num .sqrt a 0)
   | .sin, some [(.num a, _)] => some (approximate δ .num .sin a 0)
   | .cos, some [(.num a, _)] => some (approximate δ .num .cos a 0)
   | .tan, some [(.num a, _)] => some (approximate δ .num .tan a 0)
@@ -303,6 +208,6 @@ noncomputable def Op.apply (δ : Precision) (op : Op) (vs : List Value) : Option
   | .atan, some [(.num a, _)] => some (approximate δ .num .atan a 0)
   | .log, some [(.num a, _)] => some (approximate δ .num .log a 0)
   | .exp, some [(.num a, _)] => some (approximate δ .num .exp a 0)
-  | op, args => symbolic op args
+  | _, _ => none
 
 end Lemma.Ir

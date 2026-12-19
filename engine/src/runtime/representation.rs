@@ -12,7 +12,17 @@ use crate::verified::plan::{measures::dim, occurrences::node_parts};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Checked = Result<(), LoadError>;
-const EXPRESSION_LIMIT: usize = 1 << 28;
+/// The most expressions of a program, and the most parts of one: below the numbers of the data
+/// format, and a sixteenth of the indices of the machine (`Program.Counted`).
+const EXPRESSION_LIMIT: usize = {
+    let named = u32::MAX as usize;
+    let room = usize::MAX / 16 + 1;
+    if room < named {
+        room
+    } else {
+        named
+    }
+};
 
 pub(super) fn named(n: usize) -> bool {
     u32::try_from(n).is_ok()

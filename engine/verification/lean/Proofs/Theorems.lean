@@ -1,35 +1,4 @@
 module
-public import Proofs.Steps.ExactNumericKeys
-public import Proofs.Heap.ExactOrder
-public import Proofs.Heap.ExactHash
-public import Proofs.Primitives.ExactComparison
-public import Proofs.Primitives.NumericOrder
-public import Proofs.Math.RadicalDifference
-public import Proofs.Math.LinkRadicalOrder
-public import Proofs.Math.LinkRadicalRound
-public import Proofs.Math.AlgebraicValue
-public import Proofs.Math.ExactKeys
-public import Proofs.Math.ExactComparison
-public import Proofs.Primitives.RadicalRound
-public import Proofs.Math.QuadraticSign
-public import Proofs.Math.BiquadraticSign
-public import Proofs.Math.RadicalOrder
-public import Proofs.Heap.RootScale
-public import Proofs.Heap.UnitScale
-public import Proofs.Math.UnitScale
-public import Proofs.Heap.ExactRoot
-public import Proofs.Heap.ExactOperand
-public import Proofs.Heap.RootOperand
-public import Proofs.ExactEvaluation
-public import Proofs.LogarithmRead
-public import Proofs.Heap.NumericCache
-public import Proofs.Heap.NumericWork
-public import Proofs.Math.NumericBounds
-public import Proofs.Heap.RootArithmetic
-public import Proofs.Primitives.ApplyRoot
-public import Proofs.Math.Biquadratic
-public import Proofs.Math.QuadraticBasis
-public import Proofs.Math.Quadratic
 public import Proofs.Apply.Rule
 public import Proofs.Apply.UnitRule
 public import Proofs.Determinism
@@ -71,14 +40,7 @@ public import Proofs.SourcesStatedRaised
 public import Proofs.TypeSound.LengthSound
 public import Proofs.TypeSound.Main5
 public import Proofs.Units
-public import Proofs.Math.UnitProduct
 public import Proofs.Math.UnitAmounts
-public import Proofs.Math.UnitProductType
-public import Proofs.F1.ScaleProduct
-public import Proofs.F1.ScalePower
-public import Proofs.F1.ScaleFactors
-public import Proofs.F1.ExactAmount
-public import Proofs.F1.AnswerScale
 public import Proofs.Units2
 public import Proofs.TotalExists
 public import Proofs.SweepInTotal
@@ -103,6 +65,7 @@ public import Proofs.QueryOptionalRows
 public import Proofs.QueryUnavoidable
 public import Proofs.ExecutionSchedule
 public import Proofs.Query.Contracts
+public import Proofs.Query.MustWork
 public import Proofs.ListsRefines
 public import Proofs.ConcreteDemand
 
@@ -117,9 +80,9 @@ lists them.
 | # | Theorem | Lean |
 |---|---|---|
 | 0 | Answering: `plan`, the list check, `intake`, `eval`, `sweep`, `total`, `explain`, `query` and `must` meet their contracts | `answering`, from `listsRefines`, `queryRefines`, `answersExist` and the refinements of the other functions |
-| 0 | What functions that meet `Answering` give | `Answering.eval_law`, `Answering.sweep_law`, `Answering.total_law`, `Answering.evaluation_entries`, `Answering.sweep_entries`, `Answering.total_entries`, `Answering.explain_placed`, `Answering.explain_swept`, `Answering.query_exact`, `Answering.must_exact`, `Answering.optional_row`, `Answering.list_dependencies`, `Answering.needed_at_key`, `Answering.exact_reconstruction` |
+| 0 | What functions that meet `Answering` give | `Answering.eval_law`, `Answering.sweep_law`, `Answering.total_law`, `Answering.evaluation_entries`, `Answering.sweep_entries`, `Answering.total_entries`, `Answering.explain_placed`, `Answering.explain_swept`, `Answering.query_exact`, `Answering.must_exact`, `Answering.mandatory_inputs`, `Answering.optional_row`, `Answering.list_dependencies`, `Answering.needed_at_key` |
 | 0 | The calls that the runtime makes after admission (`Proofs/Runtime.lean`) | `checkedRoots`, `admitted_setup`, `admitted_runtime`, `admitted_total`, `admitted_completion` |
-| 1 | Type soundness, and the length of every well-typed frame | `typeSoundness`, `lengthSoundness` |
+| 1 | Type soundness, of the entries of an answer and of every well-typed frame | `typeSoundness`, `frameSoundness` |
 | 2 | The answer exists, for the roots, the swept places and every place of the request | `answerExists_final`, `totalExists_final`, `finite_answers`, `finite_evaluation` |
 | 3 | Determinism | `determinism`, `explainAgrees`, `explainOutcomes` |
 | 4 | Provenance | `provenance`, `sourcesTidy`, `raisedOnce` |
@@ -142,12 +105,14 @@ namespace Lemma.Proofs
 
 /-! ## Theorem 0 -/
 
-/-- The work of the calls of the Rust: of a call that makes an answer, `machineWork`; of `query`
-and `must`, the work of the answer of `total`, in whose heap they run, and the two given works. The work that `query` and `must` of the Rust do is not defined
-yet, so `answering` says that there are such works. -/
-noncomputable def rustWorks (q m : Ctx → Annotations → Place → Nat) : Works :=
-  ⟨Lemma.Machine.machineWork, fun c A π => Lemma.Link.QueryContract.totalWork c + q c A π,
-    fun c A π => Lemma.Link.QueryContract.totalWork c + m c A π⟩
+/-- The work of the calls of the Rust: of `intake`, the work of the request; of a call that makes an
+answer, `machineWork`; of `query` and `must`, the work of the answer of `total`, in whose heap they run,
+with `queryCost` and `mustCost`, which count what the two add in the places, the instances and the runs of
+the worlds that they follow. -/
+noncomputable def rustWorks : Works :=
+  ⟨Ctx.requestWork, Lemma.Machine.machineWork,
+    fun c _ π => Lemma.Link.QueryContract.totalWork c + Lemma.Size.queryCost c π,
+    fun c _ π => Lemma.Link.QueryContract.totalWork c + Lemma.Size.mustCost c π⟩
 
 /-- The list check of the Rust returns, true exactly when no list is missing. -/
 theorem listsRefines : ListsRefines := listsRefines_holds
@@ -160,20 +125,17 @@ theorem queryCorrect : QueryCorrect := Lemma.Link.QueryContract.queryCorrect_hol
 the functions it calls (`Proofs/Query/Contracts.lean`). -/
 theorem mustCorrect : MustCorrect := Lemma.Link.QueryContract.mustCorrect_holds
 
-/-- `query` of the Rust does not stop when the machine has the indices of a work. -/
-theorem queryWork : ∃ q, QueryWork q := sorry
+/-- `query` of the Rust does not stop when the machine has the indices of `queryCost`. -/
+theorem queryWork : QueryWork fun c _ π => Lemma.Size.queryCost c π := Lemma.Size.queryWork_holds
 
-/-- `must` of the Rust does not stop when the machine has the indices of a work. -/
-theorem mustWork : ∃ m, MustWork m := sorry
+/-- `must` of the Rust does not stop when the machine has the indices of `mustCost`. -/
+theorem mustWork : MustWork fun c _ π => Lemma.Size.mustCost c π := Lemma.Size.mustWork_holds
 
 /-- `query` and `must` of the Rust return what `Needed`, `Known` and `Must` say, or stop for
 their work. -/
-theorem queryRefines :
-    ∃ q m, QueryRefines (rustWorks q m) ∧ MustRefines (rustWorks q m) :=
-  let ⟨q, hq⟩ := queryWork
-  let ⟨m, hm⟩ := mustWork
-  ⟨q, m, Lemma.Link.QueryContract.queryRefines_of (fun _ _ => le_rfl) queryCorrect hq,
-    Lemma.Link.QueryContract.mustRefines_of (fun _ _ => le_rfl) mustCorrect hm⟩
+theorem queryRefines : QueryRefines rustWorks ∧ MustRefines rustWorks :=
+  ⟨Lemma.Link.QueryContract.queryRefines_of (fun _ _ => le_rfl) queryCorrect queryWork,
+    Lemma.Link.QueryContract.mustRefines_of (fun _ _ => le_rfl) mustCorrect mustWork⟩
 
 /-- Every request of a plan has an answer of each law. -/
 theorem answersExist : AnswersExist := fun _ _ _ hs =>
@@ -181,17 +143,16 @@ theorem answersExist : AnswersExist := fun _ _ _ hs =>
 
 /-- The machine of the Rust meets the laws of `eval`, `sweep`, `total` and `explain`, for the work
 `machineWork`. -/
-theorem machineOfStep (q m : Ctx → Annotations → Place → Nat) :
-    MachineOfStep (rustWorks q m) :=
+theorem machineOfStep : MachineOfStep rustWorks :=
   Lemma.Machine.machine_of_step (fun _ _ => rfl)
 
 /-- Theorem 0: the functions of the Rust meet `Answering`. -/
-theorem answering : ∃ q m, Answering (rustFunctions (rustWorks q m)) (rustWorks q m) := by
-  obtain ⟨q, m, hq, hm⟩ := queryRefines
-  have h := machineOfStep q m stepRefines stepCursor_proof Encode.newRefines determinism
-  exact ⟨q, m, answering_of_refines Encode.newRefines planRefines listsRefines
-    Encode.intakeRefines h.1 h.2.1 h.2.2.1 h.2.2.2 hq hm Encode.encodeExists faithful_δRust
-    determinism answersExist⟩
+theorem answering : Answering (rustFunctions rustWorks) rustWorks := by
+  have h := machineOfStep stepRefines stepCursor_proof Encode.newRefines determinism
+  exact answering_of_refines Encode.newRefines planRefines listsRefines
+    Encode.intakeRefines h.1 h.2.1 h.2.2.1 h.2.2.2 queryRefines.1 queryRefines.2 Encode.encodeExists
+    (fun _ => rfl) (fun _ _ => Lemma.Machine.requestWork_le _ _) faithful_δRust
+    determinism answersExist
 
 /-! ## What functions that meet `Answering` give -/
 
@@ -205,16 +166,7 @@ theorem meets_mono {α : Type} {run : Execution.Run α} {m : Execution.Machine}
 are. -/
 theorem representable_empty {c : Ctx} (hp : c.prog.Representable)
     (ha : Annotations.Representable c.prog c.ann) : c.empty.Representable := by
-  have hn : (1 : Nat) < nameLimit := by unfold nameLimit; norm_num
-  refine ⟨hp, ha, ⟨[], by simp; omega, by simp [Ctx.empty]⟩, by simp [Ctx.empty],
-    ⟨[[]], by simp; omega, ?_⟩, ⟨[], by simp; omega, ?_⟩⟩
-  · intro k hk
-    rcases hk with rfl | ⟨k0, x, hx, -⟩ | ⟨y, ⟨k0, x, hx, -⟩, -⟩
-    · simp
-    · simp [Ctx.empty] at hx
-    · simp [Ctx.empty] at hx
-  · rintro y ⟨k0, x, hx, -⟩
-    simp [Ctx.empty] at hx
+  exact ⟨hp, ha, ⟨[], by simp [Ctx.empty]⟩, by simp [Ctx.empty]⟩
 
 section Functions
 
@@ -306,13 +258,13 @@ theorem Answering.must_exact (h : Answering F W) (hδ : c.δ = F.precision)
   (h.2.2.2.2.2 c A ts π hδ hc hS ht hπ).2.2
 
 /-- The empty request needs no premise on the request that is discarded: it is representable and a
-request of the plan, `intake` takes it, and what `total` returns for it has an entry for every root
+request of the plan, `intake` takes it (of the Rust, on every machine: `intake_empty`), and what `total` returns for it has an entry for every root
 member and exactly for the places of the request. -/
 theorem Answering.empty_request (h : Answering F W) (hδ : c.δ = F.precision)
     (hp : c.prog.Representable) (ha : Annotations.Representable c.prog c.ann)
     (plan : Planned c.prog c.ann) :
     c.empty.Representable ∧ Setup c.empty c.ann ∧
-    (F.intake c.empty).Meets F.machine Execution.free (fun b => b = true) ∧
+    (F.intake c.empty).Meets F.machine (Execution.demand (W.request c.empty)) (fun b => b = true) ∧
     ∀ es, F.total c.empty c.ann = .returned es → TotalLaw c.empty es ∧
       (∀ π, c.RootPlace π → HasEntry es π) ∧
       (∀ π, HasEntry es π ↔ Placed c.empty (Memo.ofEntries es) π) := by
@@ -324,6 +276,38 @@ theorem Answering.empty_request (h : Answering F W) (hδ : c.δ = F.precision)
   refine ⟨lt, fun π hr => lt.2.1 π (.root hr), fun π => ⟨?_, lt.2.1 π⟩⟩
   rintro ⟨e, he, rfl⟩
   exact lt.2.2 e he
+
+/-- The request that supplies nothing names the empty key only. -/
+theorem requestWork_empty (c : Ctx) : c.empty.requestWork = 1 := by
+  have hv : c.empty.reqVals = ∅ := by
+    ext y; simp [Ctx.reqVals, Ctx.empty]
+  have hp : c.empty.reqPaths = {[]} := by
+    ext k
+    simp only [Ctx.reqPaths, hv]
+    simp [Ctx.empty]
+  have hi : c.empty.requestIndex = 0 := by
+    unfold Ctx.requestIndex
+    rw [hp, hv]
+    exact Nat.sInf_eq_zero.mpr (Or.inl (by simp))
+  simp [Ctx.requestWork, Ctx.requestPaths, hv, hp, hi]
+
+/-- `intake` of the Rust takes the empty request on every machine: it never stops. -/
+theorem intake_empty (h : Answering (rustFunctions rustWorks) rustWorks) (hδ : c.δ = δRust)
+    (hp : c.prog.Representable) (ha : Annotations.Representable c.prog c.ann)
+    (plan : Planned c.prog c.ann) :
+    (rustFunctions rustWorks).intake c.empty = .returned true := by
+  have hm := (Answering.empty_request h hδ hp ha plan).2.2.1
+  have fits : 64 * rustWorks.request c.empty < 2 ^ rustMachine.bits := by
+    show 64 * c.empty.requestWork < 2 ^ Aeneas.Std.Usize.numBits
+    rw [requestWork_empty]
+    rcases System.Platform.numBits_eq with hb | hb <;>
+      simp [Aeneas.Std.Usize.numBits, Aeneas.Std.UScalarTy.numBits, hb]
+  obtain ⟨b, hb⟩ := hm.completes (by simp [Execution.InputFits, Execution.demand])
+    ⟨⟨fun n hn => by
+      obtain rfl : n = _ := by simpa [Execution.demand] using hn
+      exact fits, by simp [Execution.demand]⟩, fun prior n rest he => by
+      rcases prior with _ | ⟨a, _ | ⟨b, l⟩⟩ <;> simp [Execution.demand] at he⟩
+  rw [hb, hm.sound b hb]
 
 /-- The two pairs of graphs at the same place. Under widening the needed graph of the empty
 request covers every later need and every present source. A key that is newly known is supplied
@@ -396,6 +380,25 @@ theorem Answering.optional_row (h : Answering F W) {w : Ctx} {e : Entry} {v : Va
   | all => exact absurd (hk (q ++ [.label l, .position j] ++ [])) (notMust [])
   | keys ks => exact ⟨ks, rfl, fun rest hmem => notMust rest ((hk _).mpr hmem)⟩
 
+/-- Every key that `must` returns is supplied in every request that gives the place a value. Finitely
+many such requests tell which keys those are, whatever `must` returns. -/
+theorem Answering.mandatory_inputs (h : Answering F W) (hd : c.δ = F.precision)
+    (hc : c.Representable) (hs : Setup c A) {ts : List Entry}
+    (ht : F.total c A = .returned ts) (hπ : HasEntry ts π)
+    {mk : MustKeys} (hm : F.must c A π = .returned mk) :
+    ∃ ws : Finset Ctx, (∀ w ∈ ws, SuccessfulInput c A π w) ∧
+      (∀ k, RequiredInput (SuccessfulInput c A π) k ↔ ∀ w ∈ ws, w.req k ≠ none) ∧
+      (match mk with
+      | .all => ∀ k, RequiredInput (SuccessfulInput c A π) k
+      | .keys ks => ∀ k ∈ ks, RequiredInput (SuccessfulInput c A π) k) := by
+  obtain ⟨ws, ok, eq⟩ := RequiredInput.witnesses (success := SuccessfulInput c A π)
+    (fun _ hw => hw.intake)
+  refine ⟨ws, ok, eq, ?_⟩
+  have hk := (Answering.must_exact h hd hc hs ht hπ).sound mk hm
+  cases mk with
+  | all => exact fun k => (hk k).required
+  | keys ks => exact fun k hmem => ((hk k).mpr hmem).required
+
 /-- When no list is missing, the needed graph never asks for the key of a list, and the known
 graph spells it precisely when the query reaches it. -/
 theorem Answering.list_dependencies (h : Answering F W) (hd : c.δ = F.precision)
@@ -422,43 +425,6 @@ theorem Answering.needed_at_key (h : Answering F W) (hd : c.δ = F.precision)
   have exactKeys := (Answering.query_exact h hd hc hs ht ⟨e, he, rfl⟩).sound g hg
   exact (exactKeys.1 k).symm.trans
     (needed_at_site hs (Answering.total_law h hd hc hs ht) he key)
-
-/-- For X = √d + a and Y = √d, the root (X − a) × Y is exactly d in what `eval` returns, and
-what `explain` returns for that root has the same outcome and the same reads. -/
-theorem Answering.exact_reconstruction (h : Answering F W) (hδ : c.δ = F.precision)
-    (hc : c.Representable) (hS : Setup c A)
-    {Φ : Frame} {d a : ℚ} (size : Fits d) (off : Fits a)
-    (hd : 0 ≤ d) (room : ∀ r : ℚ, (r : ℝ) = Real.sqrt d → Fits r ∧ Fits (r + a))
-    {D mx my lx ly}
-    (defn : c.prog.definitions[Φ.instance.definition]? = some D)
-    (memberX : D.member lx = some mx) (memberY : D.member ly = some my)
-    {x : Expr} (input : ExactEvaluation.Input c Φ.instance d x)
-    (bodyX : mx.expr = .prim .add [.prim .sqrt [x],.number a])
-    (bodyY : my.expr = .prim .sqrt [x])
-    (root : c.RootPlace ⟨Φ, .prim .mul [.prim .sub [.name lx,.number a],.name ly]⟩)
-    {es : List Entry} (hes : F.eval c A = .returned es) :
-    let ρ : Place := ⟨Φ,.prim .mul [.prim .sub [.name lx,.number a],.name ly]⟩
-    ∃ e ∈ es, e.place = ρ ∧ e.outcome = .val (.num d) ∧
-      e.reads = [⟨Φ,.prim .sub [.name lx,.number a]⟩,⟨Φ,.name ly⟩] ∧
-      ∀ ts xs, F.total c A = .returned ts → F.explain c A ρ = .returned xs →
-        ∃ e' ∈ xs, e'.place = ρ ∧ e'.outcome = e.outcome ∧ e'.reads = e.reads := by
-  intro ρ
-  have le := Answering.eval_law h hδ hc hS hes
-  have ret := ExactEvaluation.reconstruction le.1 size off hd room defn memberX memberY
-    bodyX bodyY (input.read le.1 size lx) (input.read le.1 size ly)
-  obtain ⟨e, mem, pos⟩ := le.2.1 ρ root
-  have hM : Memo.ofEntries es ρ = some e.outcome := by
-    rw [← pos]
-    exact Memo.ofEntries_of_mem le.1.1 mem
-  refine ⟨e, mem, pos, ret _ hM, ExactEvaluation.operands le.1 mem pos, ?_⟩
-  intro ts xs hts hxs
-  have lt := Answering.total_law h hδ hc hS hts
-  obtain ⟨ss, ls⟩ := hS.structural.sweep
-  have inT : e ∈ ts := ls.in_total lt (le.in_sweep ls mem)
-  obtain ⟨hx, ag⟩ := (h.2.2.2.2.2 c A ts ρ hδ hc hS hts ⟨e, inT, pos⟩).1.sound xs hxs
-  obtain ⟨e', mem', pos'⟩ := hx.2.1
-  exact ⟨e', mem', pos', (ag e' mem' e inT (pos'.trans pos.symm)).1,
-    (ag e' mem' e inT (pos'.trans pos.symm)).2⟩
 
 end Functions
 

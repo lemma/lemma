@@ -24,7 +24,6 @@ mutual
 theorem rV_comp_on (hk : ∀ k, K k → g (f k) = h k) : ∀ v, oV K v → rV g (rV f v) = rV h v
   | .bool _, _ => rfl
   | .num _, _ => rfl
-  | .radical _ _, _ => rfl
   | .amt _ _, _ => rfl
   | .text _, _ => rfl
   | .range a b, ho => by simp only [rV, rV_comp_on hk a ho.1, rV_comp_on hk b ho.2]

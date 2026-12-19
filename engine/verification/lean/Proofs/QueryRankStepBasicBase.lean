@@ -217,7 +217,6 @@ theorem RKB.topOut_good {κ : Place} {c : Ctx} {Φ : Frame} {vs : List Value} {v
   unfold topOut at h
   split at h
   · rename_i l q
-    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨ts, hts, h⟩ := Option.map_eq_some_iff.mp h
     have hl := RKB.asList_good (hvs l (by simp)) hts
     split at h

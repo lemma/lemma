@@ -1,5 +1,4 @@
 module
-public import Proofs.Fails
 
 public import Proofs.QueryDecide
 public import Proofs.Stability
@@ -812,13 +811,14 @@ theorem sizeVal_notPresent (c : Ctx) (Φ : Frame) (m u : Nat) (vs : List Value) 
     (h : sizeVal c Φ m u vs = some o) : ¬ o.HasPresent := by
   match vs, h with
   | [v], h =>
-    obtain ⟨_,_,eq⟩ := Option.map_eq_some_iff.mp h
-    split at eq
-    · rename_i r hr
-      subst o
-      exact raise_notPresent (scaleFault_ne_present hr)
-    · subst o
-      exact val_notPresent _
+    simp only [sizeVal, sizeOut] at h
+    split at h
+    · split at h
+      · cases h
+        exact raise_notPresent (by simp)
+      · cases h
+        exact val_notPresent _
+    · cases h
 
 /-! ### The values of the strict makers are rigid
 

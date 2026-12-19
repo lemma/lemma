@@ -971,6 +971,24 @@ theorem first_entry_is_spec {ctx : eval.context.Ctx} {f : Key → Option ReqVal}
         obtain ⟨hil, rfl⟩ := he
         simp [hek] at this
 
+/-- The keys of the first `i` entries of a request: the ids of their paths. -/
+noncomputable def entryIds (rq : eval.request.Request) (i : Nat) : Finset Nat :=
+  ((rq.entries.val.take i).map (·.1.val)).toFinset
+
+theorem entryIds_le {heap : eval.heap.Heap} {rq : eval.request.Request} {f : Key → Option ReqVal}
+    (hr : RequestRep heap rq f) (i : Nat) : (entryIds rq i).card ≤ heap.cells.val.length := by
+  rw [← Finset.card_range heap.cells.val.length]
+  refine Finset.card_le_card fun x hx => ?_
+  simp only [entryIds, List.mem_toFinset, List.mem_map] at hx
+  obtain ⟨e, he, rfl⟩ := hx
+  obtain ⟨k, -, h, -⟩ := hr.1 e (List.mem_of_mem_take he)
+  exact Finset.mem_range.mpr h.lt
+
+theorem entryIds_succ {rq : eval.request.Request} {i : Nat} {e : Usize × Usize}
+    (he : rq.entries.val[i]? = some e) : entryIds rq (i + 1) = insert e.1.val (entryIds rq i) := by
+  ext x
+  simp [entryIds, List.take_add_one, he]
+
 /-- **`known_entry`**: the key of the entry `i` joins the builder when it is the first entry of that
 key and the graph spells it. -/
 theorem known_entry_spec {nodes : List ir.program.Node} (hw : WfHeap nodes heap)
@@ -982,7 +1000,8 @@ theorem known_entry_spec {nodes : List ir.program.Node} (hw : WfHeap nodes heap)
     (hroom : kg.nodes.val + 2 ≤ Usize.max ∧ heap.cells.val.length + cb + 4 ≤ Usize.max)
     {E : Key → Prop} (hinv : ∀ k, EndLang heap b mb k ↔ E k ∨ EntryKeys heap ctx.request kg i.val k) :
     eval.query.graph.known_entry ctx heap b sp i ⦃ r =>
-      ∃ mb' cb', TrieRep heap r.1 mb' cb' ∧ cb' ≤ cb + 1 ∧
+      ∃ mb' cb', TrieRep heap r.1 mb' cb' ∧
+        cb' + (entryIds ctx.request i.val).card ≤ cb + (entryIds ctx.request (i.val + 1)).card ∧
         (∃ ms', ms <+: ms' ∧ SpellRep heap kg r.2 ms') ∧
         ∀ k, EndLang heap r.1 mb' k ↔ E k ∨ EntryKeys heap ctx.request kg (i.val + 1) k ⦄ := by
   unfold eval.query.graph.known_entry
@@ -993,6 +1012,9 @@ theorem known_entry_spec {nodes : List ir.program.Node} (hw : WfHeap nodes heap)
   obtain ⟨κ, x, hp, -⟩ := hr.1 _ (List.mem_of_getElem? he)
   simp only at hp
   have hsucc := entryKeys_succ (kg := kg) he hp
+  have hids := entryIds_succ he
+  have hmono : (entryIds ctx.request i.val).card ≤ (entryIds ctx.request (i.val + 1)).card := by
+    rw [hids]; exact Finset.card_le_card (Finset.subset_insert _ _)
   refine spec_bind (first_entry_is_spec hr kid i ⟨_, he, rfl⟩) ?_
   intro bf hbf
   cases bf with
@@ -1035,7 +1057,14 @@ theorem known_entry_spec {nodes : List ir.program.Node} (hw : WfHeap nodes heap)
       refine spec_bind (chain_spec hw hb kid hp hne (by omega)) ?_
       rintro b1 ⟨mb', -, hb1, hl1⟩
       rw [spec_ok]
-      refine ⟨mb', cb + 1, hb1, le_refl _, ⟨ms', hpre, hs'⟩, fun k => ?_⟩
+      have hnew : kid.val ∉ entryIds ctx.request i.val := by
+        intro hx
+        simp only [entryIds, List.mem_toFinset, List.mem_map] at hx
+        obtain ⟨e, hm, hek⟩ := hx
+        obtain ⟨j, hj, hje⟩ := List.mem_take_iff_getElem.mp hm
+        exact hbf.mp rfl j (by omega) e (by rw [← hje]; exact List.getElem?_eq_getElem _)
+          (UScalar.eq_of_val_eq hek)
+      refine ⟨mb', cb + 1, hb1, by rw [hids, Finset.card_insert_of_notMem hnew]; omega, ⟨ms', hpre, hs'⟩, fun k => ?_⟩
       rw [hl1 k, hinv k, hsucc k]
       have hm : Key.Matches κ k ↔ k = κ :=
         ⟨Key.eq_of_matches hz0, by rintro rfl; exact Key.matches_self hz0⟩
@@ -1051,16 +1080,16 @@ theorem known_entry_spec {nodes : List ir.program.Node} (hw : WfHeap nodes heap)
         · exact Or.inr rfl
 
 /-- **`known_entries`**: the keys that the request supplies and the graph spells join the builder,
-one per entry at most. -/
+one per key at most. -/
 theorem known_entries_lang {nodes : List ir.program.Node} (hw : WfHeap nodes heap)
     {ctx : eval.context.Ctx} {f : Key → Option ReqVal} (hr : RequestRep heap ctx.request f)
     (hz : ∀ κ, f κ ≠ none → Segment.position 0 ∉ κ ∧ κ ≠ []) (hwg : GraphWf kg)
     {b : eval.query.graph.GraphBuilder} {m : List (Usize × Usize)} {cnt : Nat}
     (hb : TrieRep heap b m cnt)
     (hroom : kg.nodes.val + 2 ≤ Usize.max ∧
-      heap.cells.val.length + cnt + ctx.request.entries.val.length + 4 ≤ Usize.max) :
+      2 * heap.cells.val.length + cnt + 4 ≤ Usize.max) :
     eval.query.graph.known_entries ctx heap b kg ⦃ b' =>
-      ∃ m' cnt', TrieRep heap b' m' cnt' ∧ cnt' ≤ cnt + ctx.request.entries.val.length ∧
+      ∃ m' cnt', TrieRep heap b' m' cnt' ∧ cnt' ≤ cnt + heap.cells.val.length ∧
         ∀ k, EndLang heap b' m' k ↔ EndLang heap b m k ∨ (f k ≠ none ∧ (decodeGraph kg).Spells k) ⦄ := by
   unfold eval.query.graph.known_entries
   refine spec_bind (spelling_new_spec (heap := heap) hw hwg hroom.1) ?_
@@ -1072,10 +1101,11 @@ theorem known_entries_lang {nodes : List ir.program.Node} (hw : WfHeap nodes hea
     (measure := fun (s : eval.query.graph.GraphBuilder × eval.query.graph.Spelling × Usize) =>
       rq.entries.val.length - s.2.2.val)
     (inv := fun s => s.2.2.val ≤ rq.entries.val.length ∧ ∃ mi ci, TrieRep heap s.1 mi ci ∧
-      ci ≤ cnt + s.2.2.val ∧ (∃ ms, SpellRep heap kg s.2.1 ms) ∧
+      ci ≤ cnt + (entryIds rq s.2.2.val).card ∧ (∃ ms, SpellRep heap kg s.2.1 ms) ∧
       ∀ k, EndLang heap s.1 mi k ↔ EndLang heap b m k ∨ EntryKeys heap rq kg s.2.2.val k)
   · rintro ⟨bi, spi, i⟩ ⟨hi, mi, ci, hbi, hci, ⟨ms, hspi⟩, hlang⟩
     simp only at hi hbi hci hspi hlang ⊢
+    have hids := entryIds_le hr i.val
     unfold eval.query.graph.known_entries_loop.body
     by_cases hc : i < alloc.vec.Vec.len rq.entries
     · have hil : i.val < rq.entries.val.length := by simpa using hc
@@ -1088,15 +1118,15 @@ theorem known_entries_lang {nodes : List ir.program.Node} (hw : WfHeap nodes hea
       obtain ⟨i2, hi2, hi2v'⟩ := usize_add_ok (x := i) (y := 1#usize) (by scalar_tac)
       have hi2v : i2.val = i.val + 1 := by rw [hi2v']; simp
       rw [hi2, bind_ok, spec_ok]
-      dsimp only
-      refine ⟨⟨by omega, mb', cb', hb1, by omega, ⟨ms', hs1⟩, by rw [hi2v]; exact hl1⟩, by omega⟩
+      dsimp only at hcb ⊢
+      refine ⟨⟨by omega, mb', cb', hb1, by rw [hi2v]; omega, ⟨ms', hs1⟩, by rw [hi2v]; exact hl1⟩, by omega⟩
     · simp only [hc, ↓reduceIte, spec_ok]
       have hie : i.val = rq.entries.val.length := by
         have : ¬ i.val < rq.entries.val.length := by simpa using hc
         omega
       refine ⟨mi, ci, hbi, by omega, fun k => ?_⟩
       rw [hlang k, hie, entryKeys_all hr]
-  · refine ⟨by simp, m, cnt, hb, by simp, ⟨_, hsp0⟩, fun k => ?_⟩
+  · refine ⟨by simp, m, cnt, hb, by simp [entryIds], ⟨_, hsp0⟩, fun k => ?_⟩
     simp only
     have := entryKeys_zero (heap := heap) (rq := rq) (kg := kg) k
     tauto

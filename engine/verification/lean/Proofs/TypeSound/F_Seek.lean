@@ -64,11 +64,10 @@ theorem seek_operand {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
     (H : LocalHyp c A Mi Φ Γ) (hocc : Occ c.prog A d Γ e a)
     (hb : e.bodyOp? = some (l, cond)) (hpl : e.parts = [l, cond])
     (hl : Typed c.prog Γ l (.list E)) :
-    ∃ al : Ann, ∀ o, Mi ⟨Φ, l⟩ = some o → OutcomeTy c.prog A Φ (.list E) o := by
+    ∀ o, Mi ⟨Φ, l⟩ = some o → OutcomeTy c.prog A Φ (.list E) o := by
   have hlen := hocc.arity (H.setup).shaped
   rw [hpl] at hlen
   obtain ⟨al, ab, hp⟩ := List.length_eq_two.mp hlen
-  refine ⟨al, ?_⟩
   intro o hm
   exact H.sound _ _ hm d Γ al _ H.frame (Occ.operand hocc hb hp) hl
 
@@ -102,7 +101,7 @@ theorem soundFam_seek (I : Infra) : SoundFam Fam.seek := by
   cases hP with
   | find hl1 hc1 =>
     rename_i l cond E
-    obtain ⟨al, hlo⟩ := seek_operand hyp hocc rfl rfl hl1
+    have hlo := seek_operand hyp hocc rfl rfl hl1
     cases hstep with
     | find hm hva hf =>
       have hv : ValTy c.prog A Φ _ (.list E) := hlo _ hm
@@ -174,14 +173,18 @@ theorem soundFam_seek (I : Infra) : SoundFam Fam.seek := by
           | val v2 =>
             simp [Outcome.value?] at hvs
             subst hvs
-            obtain ⟨_, -, hf⟩ := Option.bind_eq_some_iff.mp hf
-            obtain ⟨ts', hts', hf⟩ := Option.map_eq_some_iff.mp hf
-            have hts := hv1.elements hts'
-            split_ifs at hf
-            · cases hf
-              exact ValTy.list
-                (fun t ht => hts t (List.mem_of_mem_take ht))
-            · cases hf; trivial
+            unfold topOut at hf
+            split at hf
+            · rename_i va q heq
+              simp only [List.cons.injEq, and_true] at heq
+              obtain ⟨rfl, -⟩ := heq
+              obtain ⟨ts', hts', hf⟩ := Option.map_eq_some_iff.mp hf
+              have hts := hv1.elements hts'
+              split_ifs at hf
+              · cases hf
+                exact ValTy.list (fun t ht => hts t (List.mem_of_mem_take ht))
+              · cases hf; trivial
+            · simp at hf
   | _ => exact hfam.elim
 
 end Lemma.Ir

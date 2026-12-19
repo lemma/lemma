@@ -18,10 +18,10 @@ theorem walk_loop_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option U
     (hst : stamp.val = d + 1) (hR : R[k]? = some (owner, ρ)) (base : Nat)
     (stackRoom : stackCap ≤ Usize.max ∨ 1 + partsTotal rp.exprs.nodes.val ≤ Usize.max)
     (tableRoom : base + reachedCount rp.exprs.nodes.val R + 2 ≤ Usize.max)
-    (hcap : reachedCount rp.exprs.nodes.val R ≤ 2 ^ 28)
+    (hcap : reachedCount rp.exprs.nodes.val R ≤ 2 ^ 32 - 1)
     (hnodes : ∀ (e : Nat) (n : ir.program.Node), Reached rp.exprs.nodes.val R e →
       rp.exprs.nodes.val[e]? = some n →
-      (partsOutside n).length ≤ 2 ^ 28 ∧ ∀ j ∈ partsOutside n, j < rp.exprs.nodes.val.length)
+      (partsOutside n).length ≤ 2 ^ 32 - 1 ∧ ∀ j ∈ partsOutside n, j < rp.exprs.nodes.val.length)
     (kt : eval.table.KeyTable) (v : alloc.vec.Vec eval.context.Application)
     (seen : alloc.vec.Vec Usize) (st : eval.stacks.IdStack)
     (hI : WInv rp d R k ρ.val base kt v.val seen.val st) :
@@ -122,10 +122,10 @@ theorem walk_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
     (hd : d < Usize.max)
     (stackRoom : stackCap ≤ Usize.max ∨ 1 + partsTotal rp.exprs.nodes.val ≤ Usize.max)
     (tableRoom : base + reachedCount rp.exprs.nodes.val R + 2 ≤ Usize.max)
-    (hcap : reachedCount rp.exprs.nodes.val R ≤ 2 ^ 28)
+    (hcap : reachedCount rp.exprs.nodes.val R ≤ 2 ^ 32 - 1)
     (hnodes : ∀ (e : Nat) (n : ir.program.Node), Reached rp.exprs.nodes.val R e →
       rp.exprs.nodes.val[e]? = some n →
-      (partsOutside n).length ≤ 2 ^ 28 ∧ ∀ j ∈ partsOutside n, j < rp.exprs.nodes.val.length)
+      (partsOutside n).length ≤ 2 ^ 32 - 1 ∧ ∀ j ∈ partsOutside n, j < rp.exprs.nodes.val.length)
     (hB : BInv rp d R k base S) :
     eval.context.ApplicationSearch.walk S s du owner ρ ⦃ S' => BInv rp d R (k + 1) base S' ⦄ := by
   obtain ⟨hT, hcnt, hl, hle, hiff, htop, hok, hits⟩ := hB

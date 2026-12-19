@@ -289,6 +289,16 @@ theorem keys_typed (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Fra
     simp only [List.mapM_cons, noValue_value? hn] at hm
     simp at hm
 
+theorem opCmp_isSome {x y : Value} {E : Elem} (hE : E = .number ∨ ∃ m, E = .measure m)
+    (hx : x.OfElem E) (hy : y.OfElem E) : (opCmp x y).isSome = true := by
+  rcases hE with rfl | ⟨m, rfl⟩
+  · obtain ⟨a, rfl, -⟩ := ofElem_number.mp hx
+    obtain ⟨b, rfl, -⟩ := ofElem_number.mp hy
+    simp [opCmp, scOf, view, Sc.cmp]
+  · obtain ⟨a, rfl, -⟩ := ofElem_measure.mp hx
+    obtain ⟨b, rfl, -⟩ := ofElem_measure.mp hy
+    cases m <;> simp [opCmp, scOf, view, Sc.cmp]
+
 theorem part_ordered {x y : Value} {kp : KeyPart} (hx : KeyPartOk x kp)
     (hy : KeyPartOk y kp) : KeyOrdered [x] [y] := by
   refine List.Forall₂.cons ?_ List.Forall₂.nil
@@ -304,13 +314,13 @@ theorem part_ordered {x y : Value} {kp : KeyPart} (hx : KeyPartOk x kp)
       obtain ⟨b, rfl, -⟩ := ofElem_text.mp hy
       simp [opCmp, scOf, view, Sc.cmp]
     | number =>
-      have ho := opCmp_isSome (E := .number) (.inl rfl) hx hy
-      rcases ofElem_number.mp hx with ⟨_,rfl,-⟩ | ⟨_,rfl,-⟩ <;>
-        rcases ofElem_number.mp hy with ⟨_,rfl,-⟩ | ⟨_,rfl,-⟩ <;> exact ho
+      obtain ⟨a, rfl, -⟩ := ofElem_number.mp hx
+      obtain ⟨b, rfl, -⟩ := ofElem_number.mp hy
+      simp [opCmp, scOf, view, Sc.cmp]
     | measure m =>
-      have ho := opCmp_isSome (E := .measure m) (.inr ⟨m,rfl⟩) hx hy
-      rcases ofElem_measure.mp hx with ⟨_,rfl,-⟩ | ⟨_,_,-,rfl,-⟩ <;>
-        rcases ofElem_measure.mp hy with ⟨_,rfl,-⟩ | ⟨_,_,-,rfl,-⟩ <;> exact ho
+      obtain ⟨a, rfl, -⟩ := ofElem_measure.mp hx
+      obtain ⟨b, rfl, -⟩ := ofElem_measure.mp hy
+      cases m <;> simp [opCmp, scOf, view, Sc.cmp]
   | range h =>
     cases h with
     | boolean => exact hx.elim

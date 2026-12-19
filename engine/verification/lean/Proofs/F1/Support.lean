@@ -1,5 +1,5 @@
 module
-public import Proofs.Math.Symbolic
+public import Specification.Ir.Primitives
 
 /-! The measures that the result of a primitive holds are those of its operands. -/
 
@@ -12,13 +12,21 @@ open Lemma.Ir
 /-- Some view has the measure in its dimension. -/
 def ViewSupp (l : List (Sc × Dimension)) (k : Nat) : Prop := ∃ p ∈ l, p.2 k ≠ 0
 
-/-- Each measure in a result's scalar view occurs in an operand. -/
+/-- A value has the measure in its dimension, when it is an amount of a dimension. -/
 def Out (S : Nat → Prop) (v : Value) : Prop :=
-  ∀ s d, view v = some (s,d) → ∀ k, d k ≠ 0 → S k
+  ∀ q D, v = .amt q (.dimension D) → ∀ k, D k ≠ 0 → S k
 
 theorem make_out {S : Nat → Prop} {k : Sc} {d : Dimension} (h : ∀ m, d m ≠ 0 → S m) :
     Out S (make k d) := by
-  cases k <;> by_cases hd : d = 0 <;> simp [Out, make, hd, view] <;> exact h
+  intro q D hD m hm
+  cases k with
+  | num q' =>
+    by_cases hd : d = 0
+    · simp [make, hd] at hD
+    · simp only [make, hd, ↓reduceIte, Value.amt.injEq, Meas.dimension.injEq] at hD
+      rw [← hD.2] at hm
+      exact h m hm
+  | _ => simp [make] at hD
 
 theorem exact_out {S : Nat → Prop} {k : ℚ → Sc} {d : Dimension} {q : ℚ} (h : ∀ m, d m ≠ 0 → S m)
     {v : Value} (hv : exact k d q = .ok v) : Out S v := by
@@ -73,19 +81,9 @@ theorem powered_out {S : Nat → Prop} {δ : Precision} {a : ℚ} {d : Dimension
         exact hd m (fun h => hm (by simp [h]))
     · simp [h1] at hr
 
-/-- A radical stores its rational components and the cell that references them. -/
-def operandCells : Value → Nat
-  | .radical (.single ..) _ => 4
-  | .radical (.pair ..) _ => 7
-  | _ => 1
-
-theorem operandCells_le (v : Value) : operandCells v ≤ 7 := by
-  unfold operandCells
-  split <;> decide
-
 /-- A result that holds no measure that the views do not hold: a value, or the step of a violation. -/
 def ResOut (S : Nat → Prop) (r : Res) : Prop :=
-  (∀ v, r = .ok v → Out S v) ∧ (∀ w, r = .error (.stepNotPositive w) → Out S w ∧ operandCells w = 1)
+  (∀ v, r = .ok v → Out S v) ∧ (∀ w, r = .error (.stepNotPositive w) → Out S w)
 
 theorem res_exact {S : Nat → Prop} {k : ℚ → Sc} {d : Dimension} {q : ℚ} (h : ∀ m, d m ≠ 0 → S m) :
     ResOut S (exact k d q) := by
@@ -103,15 +101,8 @@ theorem res_divided {S : Nat → Prop} {k : ℚ → Sc} {d : Dimension} {q c : �
   · exact (res_exact (k := k) (q := q) h).2 w hw
 
 theorem res_stepped {S : Nat → Prop} {k : ℚ → Sc} {d : Dimension} {r : ℚ → Int} {q s : ℚ}
-    (hk : k = .num ∨ k = .ratio)
-    (h : ∀ m, d m ≠ 0 → S m) : ResOut S (stepped k d r q s) := by
-  refine ⟨fun _ hv => stepped_out h hv, fun w hw => ⟨stepped_err h hw, ?_⟩⟩
-  unfold stepped at hw
-  split at hw
-  · unfold exact at hw
-    split at hw <;> cases hw
-  cases hw
-  rcases hk with rfl | rfl <;> by_cases hd : d = 0 <;> simp [make,hd,operandCells]
+    (h : ∀ m, d m ≠ 0 → S m) : ResOut S (stepped k d r q s) :=
+  ⟨fun _ hv => stepped_out h hv, fun _ hw => stepped_err h hw⟩
 
 theorem res_approximate {S : Nat → Prop} {δ : Precision} {k : ℚ → Sc} {op : Op} {x y : ℚ} :
     ResOut S (approximate δ k op x y) := by
@@ -124,20 +115,11 @@ theorem res_approximate {S : Nat → Prop} {δ : Precision} {k : ℚ → Sc} {op
 theorem res_ok {S : Nat → Prop} {v : Value} (h : Out S v) : ResOut S (.ok v) :=
   ⟨fun _ hv' => by cases hv'; exact h, fun _ hw => by cases hw⟩
 
-theorem res_squareRoot {S : Nat → Prop} {a : ℚ} : ResOut S (squareRoot a) := by
-  unfold squareRoot
-  split_ifs <;> simp [ResOut, Out,view]
-
 theorem res_holds {S : Nat → Prop} (b : Prop) [Decidable b] : ResOut S (holds b) :=
-  res_ok (by simp [Out, view])
+  res_ok (fun _ _ h => by cases h)
 
 theorem res_make {S : Nat → Prop} {k : Sc} {d : Dimension} (h : ∀ m, d m ≠ 0 → S m) :
     ResOut S (.ok (make k d)) := res_ok (make_out h)
-
-theorem res_radicalStep {S : Nat → Prop} {d : Dimension} {op : Op} {a : Radical} {s : ℚ}
-    (h : ∀ m, d m ≠ 0 → S m) : ResOut S (radicalStep op a d s) := by
-  cases a <;> simp only [radicalStep] <;> (try split_ifs) <;>
-    constructor <;> intro w hw <;> cases hw <;> first | exact make_out h | exact ⟨make_out h, by simp [make]; split <;> rfl⟩
 
 theorem powered_res {S : Nat → Prop} {δ : Precision} {a : ℚ} {d : Dimension} {n : ℚ}
     (hd : ∀ m, d m ≠ 0 → S m) {r : Res} (hr : powered δ a d n = some r) : ResOut S r := by
@@ -169,28 +151,12 @@ macro "supp_tac" : tactic => `(tactic| (
     not_or, not_not] at hc
   simp_all [Finsupp.add_apply, Finsupp.sub_apply, Finsupp.smul_apply]))
 
-theorem symbolic_out {op : Op} {l : List (Sc × Dimension)} {r : Res}
-    (hr : symbolic op (some l) = some r) : ResOut (ViewSupp l) r := by
-  rcases symbolic_result hr with ⟨b,rfl⟩ | rfl | ⟨a,d,s,tail,eq,rfl⟩ | ⟨x,y,d,e,eq,rfl⟩
-  · exact res_ok (by simp [Out, view])
-  · constructor <;> intro w hw <;> cases hw
-  · cases eq
-    exact res_radicalStep (fun _ hm => ⟨_, List.mem_cons_self, hm⟩)
-  · cases eq
-    rcases algebraic_result op x y d e with h | h | ⟨a,_,h⟩ <;> rw [h]
-    · constructor <;> intro w hw <;> cases hw
-    · constructor <;> intro w hw <;> cases hw
-    refine res_make ?_
-    unfold resultDim
-    split <;> supp_tac
-
 theorem apply_out (δ : Precision) (op : Op) (vs : List Value) (l : List (Sc × Dimension))
     (hl : vs.mapM view = some l) (r : Res) (hr : Op.apply δ op vs = some r) :
     ResOut (ViewSupp l) r := by
   unfold Op.apply at hr
   rw [hl] at hr
   split at hr
-  all_goals try exact symbolic_out hr
   all_goals first
     | (simp at hr; done)
     | (have hl' := Option.some.inj ‹some l = _›
@@ -202,11 +168,10 @@ theorem apply_out (δ : Precision) (op : Op) (vs : List Value) (l : List (Sc × 
        first
        | exact res_holds _
        | exact res_approximate
-       | exact res_squareRoot
-       | (apply res_ok; simp [Out, view]; done)
+       | exact res_ok (fun _ _ h => by cases h)
        | (refine res_exact ?_; supp_tac)
        | (refine res_divided ?_; supp_tac)
-       | (refine res_stepped (by simp) ?_; supp_tac)
+       | (refine res_stepped ?_; supp_tac)
        | (refine res_make ?_; supp_tac))
     | exact powered_res (by supp_tac) hr
 

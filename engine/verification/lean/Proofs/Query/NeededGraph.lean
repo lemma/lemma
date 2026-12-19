@@ -165,7 +165,8 @@ theorem needed_graph_trie {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       | .Ok kg => ∀ k, (decodeGraph kg).Spells k ↔ ∃ g ∈ cl.givens.val, g.fallback = false ∧
           g.supplied = none ∧ ∃ κ, PathRep heap g.instance.val κ ∧
             Key.Matches (κ ++ [Segment.label g.label.val]) k
-      | .Err s => s = .Index ⦄ := by
+      | .Err s => s = .Index ∧
+          Usize.max / 8 < max heap.cells.val.length cl.givens.val.length ⦄ := by
   unfold eval.query.graph.needed_graph
   rw [hcl]
   refine spec_bind (core.cmp.PartialEq.ne.trait_default.spec _ _ _ ?_) ?_
@@ -209,10 +210,10 @@ theorem needed_graph_trie {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     · simp only [bind_ok]
       simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
-      exact hr2.1
+      exact ⟨hr2.1, by have := hr2.2; simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at this; omega⟩
   · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from]
-    exact hr.1
+    exact ⟨hr.1, by have := hr.2; simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at this; omega⟩
 
 end Lemma.Link.QueryGraph

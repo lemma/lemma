@@ -89,8 +89,14 @@ theorem below_list (F : FamWorld w A) {x : Expr} (hg : Late.GoodP w A ⟨Φ, x�
     Below w A ⟨Φ, x⟩ ⟨Φ, l⟩ :=
   below_of_errRead F hg (errRead_head (ps := [])
     (step_none (M := fun _ => some (finalWitness w.ctx ⟨Φ, l⟩)) hx rfl
-      (finalWitness_noValue w.ctx ⟨Φ, l⟩)) rfl fun y hy _ => Or.inl (by
-      cases x <;> simp_all [Expr.through?, Expr.bodyOp?, listOf?]))
+      (finalWitness_noValue w.ctx ⟨Φ, l⟩)) rfl
+      ⟨fun y hy _ => Or.inl (by cases x <;> simp_all [Expr.through?, Expr.bodyOp?, listOf?]),
+        fun y b hb _ => by cases x <;> simp_all [Expr.bodyOp?, listOf?]⟩)
+
+theorem wanted_list (F : FamWorld w A) {x : Expr} (hg : Late.GoodP w A ⟨Φ, x⟩) (hx : listOf? x = some l) :
+    Wanted w A ⟨Φ, x⟩ ⟨Φ, l⟩ :=
+  ⟨below_list F hg hx, .read (k := 0) (step_none (M := fun _ => some (finalWitness w.ctx ⟨Φ, l⟩)) hx rfl
+    (finalWitness_noValue w.ctx ⟨Φ, l⟩)) rfl fun _ h => absurd h (Nat.not_lt_zero _)⟩
 
 theorem endT_mem {v : Value} {ts : List Thunk} {t : Thunk} (hv : v.asList? = some ts)
     (h : endT first v = some t) : t ∈ ts := by
@@ -133,7 +139,7 @@ theorem end_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
     refine ⟨Kept.refl hw hcs, fun e he => ?_, fun res hres => by cases hres⟩
     cases he
     refine askErr_one hrho ⟨hq, ?_⟩
-    exact below_list F Q.good (endX_listOf first l)
+    exact wanted_list F Q.good (endX_listOf first l)
   | Ok val =>
     obtain ⟨hρl, hval⟩ := hok0 val rfl
     have hAl := hA _ hρl
@@ -154,10 +160,11 @@ theorem end_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
       obtain ⟨hk, hask⟩ := Sr.askErr_values (fun hs hq => end_prefix_val hs hq) (fun hs hq hW => by
           by_cases hc : w.CutAt Φ l
           · rw [end_top_first hAl (F.changes _ hc.2) hs hq hW]
-            exact fun y hy _ => Or.inl (by cases first <;> simp_all [Expr.through?, Expr.bodyOp?, endX])
+            exact ⟨fun y hy _ => Or.inl (by cases first <;> simp_all [Expr.through?, Expr.bodyOp?, endX]),
+              fun y b hb => by cases first <;> cases hb⟩
           · exact throughOk_of_not_cut (fun y hy h => by
               obtain rfl : l = y := by cases first <;> simp_all [Expr.through?, Expr.bodyOp?, endX]
-              exact hc h) _) hpost
+              exact hc h) (fun y b hb => by cases first <;> cases hb) _) hpost
       simp only [Std.uncurry_apply_pair, QueryWorld.branch_err', bind_ok,
         QueryWorld.from_residual_err', spec_ok]
       exact ⟨hk, fun e' he' => by cases he'; exact hask, fun res hres => by cases hres⟩
@@ -192,7 +199,7 @@ theorem end_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
           obtain ⟨ts, hts⟩ := repLists_listLike hAl v hvm
           have hnt : ¬ Late.MayBePresent w ⟨Φ, l⟩ := fun hm => by
             rw [hvs, repLists_top hAl hm] at hvm; cases hvm
-          exact below_picked F Q.good hpk (fun h => hnt (F.changes _ h.2)) ((mem_repLists hAl hnt v).mp hvm).2 hts
+          exact wanted_picked F Q.good hpk (fun h => hnt (F.changes _ h)) ((mem_repLists hAl hnt v).mp hvm).2 hts
             (endT_mem hts hte) (by simp [Thunk.reads])
       | Ok u =>
         obtain ⟨-, hEP, C', any', hg2, hC'⟩ := hok u rfl

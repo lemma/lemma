@@ -405,26 +405,34 @@ struct Look<'c, 'r> {
     reps: &'r ReadReps,
 }
 
-/// The concrete rule of a place, with room for it before and for the next one after.
-fn concrete_step(look: Look, heap: &mut Heap, memo: &Memo, place: Place) -> Result<Stepped, Halt> {
+/// The concrete rule of a place from a cursor that its `Need` gave (or 0), with room for it before and
+/// for the next one after.
+fn concrete_step(
+    look: Look,
+    heap: &mut Heap,
+    memo: &Memo,
+    place: Place,
+    cursor: usize,
+) -> Result<Stepped, Halt> {
     rule_room(look.ctx, heap, memo, place)?;
     let stepped = match &look.ctx.program.exprs.nodes[place.expr] {
         Node::Given(l, fallback) => {
             let known = &look.reps.followed.known;
-            step_given(look.ctx, heap, memo, place, (*l, *fallback), 0, known)
+            step_given(look.ctx, heap, memo, place, (*l, *fallback), cursor, known)
         }
-        _ => step(look.ctx, heap, memo, place, 0),
+        _ => step(look.ctx, heap, memo, place, cursor),
     };
     room(heap.cells.len())?;
     Ok(stepped)
 }
 
 /// The search over the concrete `step` of a place: every branch of witnesses, the outcomes of the
-/// complete branches, and their reads. The `fixed` entries are in the memo
-/// in every branch (chosen by the caller). A branch that needs a
-/// place with no set given ends there; the branches are apart, so the others still run, and every
-/// place they need with no set is read whatever the sets of the others are: the first is the
-/// error, and the others go to `more` (`abstract_step`).
+/// complete branches, and their reads. The `fixed` entries are in the memo in every branch (chosen
+/// by the caller). The rule goes on at the cursor of its `Need` while the memo only grows, and
+/// starts at 0 again when an outcome in it changed (`Choices::advance`). A branch that needs a place
+/// with no set given ends there; the branches are apart, so the others still run, and every place
+/// they need with no set is read whatever the sets of the others are: the first is the error, and
+/// the others go to `more` (`abstract_step`).
 fn search(
     heap: &mut Heap,
     look: Look,
@@ -446,12 +454,13 @@ fn search(
     let mut missing: Vec<Place> = Vec::new();
     let mut seen = KeyTable::new();
     let mut searching = true;
+    let mut cursor = 0;
     while searching {
         let mut leaf = false;
         room(gathered.reads.len())?;
         room(missing.len())?;
         room(choices.pool.len())?;
-        match concrete_step(look, heap, &memo, place)? {
+        match concrete_step(look, heap, &memo, place, cursor)? {
             Stepped::Done(reads, o) => {
                 if let Outcome::Val(v) = o {
                     if let Some(n) = list_len(heap, v) {
@@ -461,7 +470,7 @@ fn search(
                 gathered.add(heap, &reads, o);
                 leaf = true;
             }
-            Stepped::Need(p, _) => match reps.rep(p) {
+            Stepped::Need(p, at) => match reps.rep(p) {
                 None => {
                     if seen.insert((p.frame, p.expr, 0), missing.len()) {
                         missing.push(p);
@@ -474,12 +483,14 @@ fn search(
                         leaf = true;
                     } else {
                         choices.open(&mut memo, p, &ws);
+                        cursor = at;
                     }
                 }
             },
         }
         if leaf {
             searching = choices.advance(&mut memo);
+            cursor = 0;
         }
     }
     if !missing.is_empty() {

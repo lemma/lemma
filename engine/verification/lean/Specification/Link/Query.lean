@@ -87,7 +87,7 @@ noncomputable def rustFunctions (W : Works) : Functions where
   machine := rustMachine
   plan := rustPlan
   lists := rustLists
-  intake := rustIntake
+  intake := rustIntake W
   eval := fun c _ => rustAnswer W eval.eval EvalLaw c
   sweep := fun c _ => rustAnswer W eval.sweep SweepLaw c
   total := fun c _ => rustAnswer W eval.total TotalLaw c

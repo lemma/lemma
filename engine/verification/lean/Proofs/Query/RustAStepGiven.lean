@@ -26,7 +26,8 @@ theorem given_met (H : TS.Hyp w A) (hann : w.ctx.ann = A) {nodes : List ir.progr
     (hg : Late.GoodP w A ⟨Φ, .given l fb⟩) {f : eval.paths.Followed}
     (hk : KnownOk nodes heap w ⟨Φ, .given l fb⟩ f) :
     ∃ es, List.Forall₂ (EntryRep nodes heap) f.met.val es ∧ (es.map (·.place)).Nodup ∧
-      (∀ e ∈ es, Met w.ctx e) ∧ (∀ e ∈ es, Late.GoodP w A e.place) ∧ es.length ≤ Usize.max / 64 ∧
+      (∀ e ∈ es, Met w.ctx e) ∧ (∀ e ∈ es, Late.GoodP w A e.place ∧ Late.Rooted w A e.place) ∧
+      es.length ≤ Usize.max / 64 ∧
       GivenKnown nodes heap w.ctx ⟨Φ, .given l fb⟩ es f.known := by
   by_cases hs : Φ.instance.argument l = none ∧ ∃ rv, w.ctx.req (Φ.keyOf l) = some rv
   · obtain ⟨hb, rv, hr⟩ := hs
@@ -89,13 +90,13 @@ theorem given_rule_spec (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap gv R
       fam := Or.inl (Or.inl trivial)
       step := searchStep_pass
       keyed := fun _ h => by rcases h with h | h <;> cases h
-      fix := metR_fix W P.recs h2 h3 h4 _
+      fix := metR_fix W P.recs h2 h3 (fun e he => (h4 e he).1) _
       fixRep := h1
       fixLen := h5.trans (Nat.div_le_div_left (by decide) (by decide))
       known := h6
       values := fun h => by cases h }
   exact search_rule_spec Sr trivial (fun e l ds ty => by simp) rfl hps
-    (metR_pinned W P.recs h3 h4 _) (alloc.vec.Vec.deref rr.followed.met)
+    (metR_pinned W P.recs h3 (fun e he => (h4 e he).1) _) (alloc.vec.Vec.deref rr.followed.met)
     (s1_deref_val rr.followed.met) more hmore
 
 end Lemma.Link.QueryAStep

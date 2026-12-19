@@ -1,6 +1,4 @@
 module
-public import Proofs.Math.UnitProductType
-public import Proofs.Math.NumericView
 public import Proofs.TypeSound.Spec
 
 /-! A supplied value is read to an outcome of the type of its member. -/
@@ -83,6 +81,19 @@ theorem suppliedProduct_fits {n p : ℚ} {l : List (ℚ × Int)}
     · simp [hf] at h
 
 /-! ## Ranges -/
+
+theorem scOf_cmp {E : Elem} {va vb : Value} (hE : E = .number ∨ ∃ m, E = .measure m)
+    (ha : va.OfElem E) (hb : vb.OfElem E) :
+    ∃ a b, scOf va = some a ∧ scOf vb = some b ∧ ∃ ord, a.cmp b = some ord := by
+  rcases hE with rfl | ⟨m, rfl⟩
+  · obtain ⟨x, rfl, _⟩ := ofElem_number.mp ha
+    obtain ⟨y, rfl, _⟩ := ofElem_number.mp hb
+    exact ⟨.num x, .num y, rfl, rfl, _, rfl⟩
+  · obtain ⟨x, rfl, _⟩ := ofElem_measure.mp ha
+    obtain ⟨y, rfl, _⟩ := ofElem_measure.mp hb
+    cases m with
+    | ratio => exact ⟨.ratio x, .ratio y, rfl, rfl, _, rfl⟩
+    | dimension d => exact ⟨.num x, .num y, rfl, rfl, _, rfl⟩
 
 theorem Sc.cmp_swap {a b : Sc} {ord : Ordering} (h : a.cmp b = some ord) :
     b.cmp a = some ord.swap := by
@@ -183,14 +194,7 @@ theorem readsSup_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
       rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hf'⟩
       · exact trivial
       · unfold suppliedOut at hf'
-        split at hf'
-        · split at hf'
-          · rcases symbolicAmount_cases hf' with ⟨S,hS,rfl⟩ | ⟨v,rfl,ht⟩
-            · exact trivial
-            · exact ValTy.scalar ht
-          · contradiction
-        rename_i qs _
-        have hro := hf'
+        obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp hf'
         have hne : (fs.map fun f => f.2.2.2) ≠ [] := by simpa using hf
         split_ifs at hro with hneg
         · cases hp' : suppliedProduct n' (qs.zip (fs.map fun f => f.2.2.2)) with

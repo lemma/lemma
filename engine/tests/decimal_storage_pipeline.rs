@@ -69,7 +69,7 @@ rule root: sqrt 9
 }
 
 #[test]
-fn sqrt_irrational_preserves_the_radicand_and_certifies_the_preview() {
+fn sqrt_irrational_stays_decimal() {
     let result = explain::evaluate(
         r#"
 spec s
@@ -82,23 +82,14 @@ rule root: sqrt 2
     );
     assert!(result.violations().is_empty());
     let root = result.explain().root().unwrap();
-    assert!(matches!(root.value(), Some(Value::Radical(_))));
-    assert_eq!(root.format(), Some("√2"));
-    let preview = root.decimal_preview().unwrap();
-    let decimal = Decimal::from_str_exact(&preview).unwrap();
+    assert!(matches!(root.value(), Some(Value::Number(_))));
+    let decimal = Decimal::from_str_exact(root.format().unwrap()).unwrap();
     assert!(decimal > Decimal::ONE);
     assert!(decimal < Decimal::from(2));
-    assert_eq!(decimal.mantissa(), 2 * 7071067811865475244008443621_i128);
-    assert_eq!(
-        10_i128.pow(decimal.scale()),
-        2 * 5000000000000000000000000000_i128
-    );
-    assert_eq!(
-        serde_json::to_value(root).unwrap()["value"],
-        serde_json::json!({"type":"radical","value":[{
-            "coefficient":{"negative":false,"numerator":"1","denominator":"1"},
-            "radicands":[{"negative":false,"numerator":"2","denominator":"1"}]
-        }]})
+    assert_json_number(
+        root,
+        "7071067811865475244008443621",
+        "5000000000000000000000000000",
     );
 }
 

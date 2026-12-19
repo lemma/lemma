@@ -265,11 +265,8 @@ noncomputable def roots.exact_square_root (watch : Monitor) :=
 noncomputable def approximate.rounded_square_root (watch : Monitor) :=
   observe% math.approximate.rounded_square_root with watch
 
-noncomputable def quadratic.square_root_of (watch : Monitor) :=
-  observe% math.quadratic.square_root_of with watch
-
-noncomputable def quadratic.square_root (watch : Monitor) :=
-  observe% math.quadratic.square_root with watch
+noncomputable def approximate.square_root_of (watch : Monitor) :=
+  observe% math.approximate.square_root_of with watch
 
 noncomputable def approximate.sqrt (watch : Monitor) :=
   observe% math.approximate.sqrt with watch

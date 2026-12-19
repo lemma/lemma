@@ -323,7 +323,9 @@ theorem world_id_core {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} 
         rw [e3] at hv
         by_cases hil : i < W.asked.val.length
         · rw [List.getElem?_append_left hil] at hv
-          exact hW.asked i v hv q hq
+          exact (hW.asked i v hv q hq).imp fun _ h => ⟨h.1, h.2.1, fun π hπ => h.2.2 π (by
+            rw [getElem?_places (by rw [← hW.askedLen]; exact hil)] at hπ
+            exact hπ)⟩
         · rw [List.getElem?_append_right (by omega)] at hv
           have := (List.getElem?_eq_some_iff.mp hv).2
           simp only [List.getElem_replicate] at this

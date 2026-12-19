@@ -4,7 +4,7 @@ public import Proofs.Sites.U9SiteDefs
 public import Proofs.Encode.New
 
 /-! The table of applications of a context whose tables agree with the program (`ApplicationsRep`)
-has fewer than `2^60` entries (each entry is a pair of a definition and a node its roots reach, at
+has fewer than `2^64` entries (each entry is a pair of a definition and a node its roots reach, at
 most `2^28` per root by `SearchOk`, and the roots are at most the nodes of the annotations at their
 spots, `Annotations.Representable`), and the members of the program are at most those nodes; so a
 context of a representable program has what `unit_vectors` needs (`VEnv`, `vEnv_of_ctx`). -/
@@ -99,15 +99,15 @@ theorem app_entries_le (rp : ir.program.Program) (t : eval.context.Tables)
   have := (List.subperm_of_subset hnd hsub).length_le
   simpa using this
 
-/-- The pairs reached are at most `2^28` for each root (`SearchOk`). -/
+/-- The pairs reached are fewer than `2^32` for each root (`SearchOk`). -/
 theorem reachPairs_le {rp : ir.program.Program} (hok : SearchOk rp) :
-    (reachPairs rp).length ≤ 2 ^ 28 * (rp.definitions.val.map fun D => (defRoots D).length).sum := by
+    (reachPairs rp).length ≤ (2 ^ 32 - 1) * (rp.definitions.val.map fun D => (defRoots D).length).sum := by
   unfold reachPairs
   rw [List.length_flatMap]
   have h1 : ∀ d ∈ List.range rp.definitions.val.length,
       (((List.range rp.exprs.nodes.val.length).filter fun e =>
         decide (Reached rp.exprs.nodes.val (rootsAt rp d) e)).map fun e => (d, e)).length ≤
-      2 ^ 28 * (((rp.definitions.val[d]?).map fun D => (defRoots D).length).getD 0) := by
+      (2 ^ 32 - 1) * (((rp.definitions.val[d]?).map fun D => (defRoots D).length).getD 0) := by
     intro d hd
     have hdl : d < rp.definitions.val.length := List.mem_range.mp hd
     rw [List.length_map, length_filter_sum]
@@ -119,19 +119,19 @@ theorem reachPairs_le {rp : ir.program.Program} (hok : SearchOk rp) :
   rw [List.sum_map_mul_left, sum_map_range_getD] at h2
   simpa using h2
 
-/-- **The table of applications of a context of a plan has fewer than `2^60` entries.** -/
+/-- **The table of applications of a context of a plan has fewer than `2^64` entries.** -/
 theorem app_entries_lt {rp : ir.program.Program} {t : eval.context.Tables} {P : Program}
     {A : Annotations} (hprog : ProgramRep rp P) (hw : WfExprs rp.exprs.nodes.val)
     (hP : P.Representable) (hA : Annotations.Representable P A) (h : ApplicationsRep rp t) :
-    t.application_of.entries.val.length < 2 ^ 60 := by
+    t.application_of.entries.val.length ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) := by
   have hok := Encode.searchOk_of hprog hw hP A
   have h1 := app_entries_le rp t h
   have h2 := reachPairs_le hok
   have h3 := roots_le_spotNodes hprog A
   have h4 := hA.2.1
   unfold nameLimit at h4
-  have : 2 ^ 28 * (rp.definitions.val.map fun D => (defRoots D).length).sum ≤
-      2 ^ 28 * 4294967295 := Nat.mul_le_mul_left _ (by omega)
+  have : (2 ^ 32 - 1) * (rp.definitions.val.map fun D => (defRoots D).length).sum ≤
+      (2 ^ 32 - 1) * 4294967295 := Nat.mul_le_mul_left _ (by omega)
   omega
 
 /-- The members of the definitions together are fewer than the nodes of the trees of the

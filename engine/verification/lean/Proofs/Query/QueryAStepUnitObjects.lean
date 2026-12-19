@@ -1,5 +1,4 @@
 module
-public import Proofs.Heap.OperandBudget
 public import Proofs.Query.RustSearchLeafCount
 public import Proofs.Query.RustAStepRealTree
 public import Proofs.Steps.GrowUnit
@@ -24,12 +23,26 @@ noncomputable def unitObjectsAt (c : Ctx) (p : Place) (fs : List LFrame) : List 
 
 theorem unit_objects_length (c : Ctx) (Φ : Ir.Frame) (xs : List (Expr × Nat × Nat × Int))
     (fs : List LFrame) :
-    (unitObjectsAt c ⟨Φ,.unit xs⟩ fs).length ≤ xs.length + 7 := by
+    (unitObjectsAt c ⟨Φ,.unit xs⟩ fs).length ≤ xs.length + 4 := by
   simp only [unitObjectsAt,List.length_append,GrowObjs.unitFrames]
   refine Nat.add_le_add (List.length_filterMap_le ..) ?_
   unfold stepObjs
   split
-  · exact outObjs_length _ _ _
+  · rename_i o _
+    cases o with
+    | val => simp [outObjs]
+    | violation ss ne =>
+      cases ss with
+      | nil => simp [outObjs]
+      | cons s tail =>
+        cases tail with
+        | cons => simp [outObjs]
+        | nil =>
+          simp only [outObjs]
+          split
+          · simp only [raiseObjs,List.length_append]
+            cases s.requirement <;> simp [reqInterns]
+          · simp
   · simp
 
 theorem unit_objects_mono (c : Ctx) (p : Place) (fs tail : List LFrame) :
@@ -140,7 +153,7 @@ noncomputable def passLeafMax (w : World) (π : Place) : Nat :=
 theorem unit_object_cover {Φ : Ir.Frame} {xs : List (Expr × Nat × Nat × Int)}
     (fin : {q | Demands w ⟨Φ,.unit xs⟩ q}.Finite) (run : RunGiven w ⟨Φ,.unit xs⟩ R gs) :
     let p : Place := ⟨Φ,.unit xs⟩
-    ∃ s : List SObj, s.length ≤ (xs.length + 7) * passLeafMax w p ∧
+    ∃ s : List SObj, s.length ≤ (xs.length + 4) * passLeafMax w p ∧
       ∀ fs, Reach (SK w.ctx R gs .pass p) fs →
         ((nodeEntries [] fs).map (·.place)).Nodup → unitObjectsAt w.ctx p fs ⊆ s := by
   intro p

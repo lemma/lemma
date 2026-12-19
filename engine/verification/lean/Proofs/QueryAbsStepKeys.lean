@@ -442,7 +442,7 @@ theorem valid_none (rs : List Place) : Valid w (fun _ => none) rs := fun _ _ _ h
 (a run of `Keys` with a memo of the world is one) with `strict`. -/
 theorem keys_inv (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
     (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v)
-    (hcut : ¬ w.CutAt Φ l) (hv : v.asList? = some ts)
+    (hv : v.asList? = some ts)
     {M : Memo} {rs : List Place} {o : Outcome} (hA : Late.AStep w M ⟨Φ, x⟩ rs o) (hV : Valid w M rs) :
     ∃ rk os, Late.KeysW w ts rk os ∧ strict os (keyedOut w.ctx Φ b) = some o ∧ rs = ⟨Φ, l⟩ :: rk := by
   rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
@@ -498,7 +498,7 @@ theorem keys_outcomes (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ 
       ∃ rk os, Late.KeysW w ts rk os ∧ strict os (keyedOut w.ctx Φ b) = some o := by
   constructor
   · rintro ⟨M, rs, hA, hV⟩
-    obtain ⟨rk, os, hK, ho, -⟩ := keys_inv hx hpin hcut hv hA hV
+    obtain ⟨rk, os, hK, ho, -⟩ := keys_inv hx hpin hv hA hV
     exact ⟨rk, os, hK, ho⟩
   · rintro ⟨rk, os, hK, ho⟩
     obtain ⟨M, hA, hV⟩ := keys_run hx hpin hcut hv hK ho
@@ -513,7 +513,7 @@ theorem keys_reads (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b =
       (∀ t ∈ ts, KeyOK w t) ∧ (r = ⟨Φ, l⟩ ∨ ∃ t ∈ ts, KeyReadAt w t r) := by
   constructor
   · rintro ⟨M, rs, o, hA, hV, hr⟩
-    obtain ⟨rk, os, hK, -, rfl⟩ := keys_inv hx hpin hcut hv hA hV
+    obtain ⟨rk, os, hK, -, rfl⟩ := keys_inv hx hpin hv hA hV
     refine ⟨(keysW_exists ts).mp ⟨_, _, hK⟩, ?_⟩
     rcases List.mem_cons.mp hr with h | h
     · exact Or.inl h
@@ -910,7 +910,7 @@ theorem keys_rep {Φ : Frame} {x l : Expr} {b : Bool} {v : Value} {ts : List Thu
   · rw [keysEvery_iff hR, ← keysW_exists]
     constructor
     · rintro ⟨M, rs, o, hA, hV⟩
-      obtain ⟨rk, os, hK, -⟩ := keys_inv hx hpin hcut hv hA hV
+      obtain ⟨rk, os, hK, -⟩ := keys_inv hx hpin hv hA hV
       exact ⟨rk, os, hK⟩
     · rintro ⟨rk, os, hK⟩
       obtain ⟨o, ho⟩ := keysW_strict_some (Φ := Φ) (b := b) hK

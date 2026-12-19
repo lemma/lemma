@@ -1,7 +1,6 @@
 module
 
-public import Proofs.Math.RootFits
-public import Proofs.Math.ExactComparison
+public import Specification.Ir.Soundness
 
 /-! Theorem 8, the primitive contract: a primitive applied to operands of the types
 that its operator admits gives a value of the type that the table gives, or a violation. -/
@@ -12,47 +11,46 @@ namespace Lemma.Ir
 
 open Classical
 
+theorem ofElem_number {v : Value} : v.OfElem .number ↔ ∃ q, v = .num q ∧ Fits q := by
+  cases v <;> simp [Value.OfElem]
+
+theorem ofElem_measure {v : Value} {m : Meas} :
+    v.OfElem (.measure m) ↔ ∃ q, v = .amt q m ∧ Fits q := by
+  cases v <;> simp [Value.OfElem, eq_comm]
+
+theorem ofElem_boolean {v : Value} : v.OfElem .boolean ↔ ∃ b, v = .bool b := by
+  cases v <;> simp [Value.OfElem]
+
+theorem ofElem_text {v : Value} : v.OfElem .text ↔ ∃ s, v = .text s ∧ s.length < 2 ^ bits ∧
+    ∀ x ∈ s, x < 0xD800 ∨ (0xDFFF < x ∧ x < 0x110000) := by
+  cases v <;> simp [Value.OfElem]
+
+/-- An operand whose kind is a dimension is read as a number of that dimension. -/
+theorem view_of_dim {v : Value} {E : Elem} {d : Dimension} (h : v.OfElem E)
+    (hk : E.kind? = some (.dim d)) : ∃ q, view v = some (.num q, d) ∧ Fits q := by
+  cases E <;> simp [Elem.kind?] at hk
+  case number =>
+    obtain ⟨q, rfl, hq⟩ := ofElem_number.mp h
+    subst hk
+    exact ⟨q, rfl, hq⟩
+  case measure m =>
+    cases m with
+    | ratio => simp at hk
+    | dimension d' =>
+      simp at hk
+      obtain ⟨q, rfl, hq⟩ := ofElem_measure.mp h
+      subst hk
+      exact ⟨q, rfl, hq⟩
+
 theorem view_of_ratio {v : Value} {E : Elem} (h : v.OfElem E) (hk : E.kind? = some .ratio) :
     ∃ q, view v = some (.ratio q, 0) ∧ Fits q := by
   cases E <;> simp [Elem.kind?] at hk
   case measure m =>
     cases m with
     | ratio =>
-      obtain ⟨q, rfl, hq⟩ := ofElem_ratio.mp h
+      obtain ⟨q, rfl, hq⟩ := ofElem_measure.mp h
       exact ⟨q, rfl, hq⟩
     | dimension d' => simp at hk
-
-theorem make_num_ok {q : ℚ} {d : Dimension} (hf : Fits q) : (make (.num q) d).OfElem (Elem.ofDim d) := by
-  by_cases hd : d = 0
-  · subst hd; simp [make, Elem.ofDim, Value.OfElem, hf]
-  · simp [make, Elem.ofDim, hd, Value.OfElem, hf]
-
-theorem radicalStep_ok {op : Op} {a : Radical} {d : Dimension} {step : ℚ} {v : Value}
-    (h : radicalStep op a d step = .ok v) : v.OfElem (Elem.ofDim d) := by
-  obtain ⟨q,hq,rfl⟩ := radicalStep_value h
-  exact make_num_ok hq
-
-theorem make_radical_ok {d : Dimension} {a : Radical} (ha : a.within) :
-    (make (.radical a) d).OfElem (Elem.ofDim d) := by
-  by_cases hd : d = 0 <;> simp [make, Elem.ofDim, hd, Value.OfElem, ha]
-
-theorem single_ok {d : Dimension} {k : ℚ} {x : Quadratic k} (h : x.within) :
-    (make x.simplify d).OfElem (Elem.ofDim d) := by
-  unfold Quadratic.simplify
-  split
-  · exact make_num_ok h.2.2.1
-  · exact make_radical_ok h
-
-theorem algebraic_ok {op : Op} {a b : Sc} {d e : Dimension} {v : Value}
-    (h : algebraic op a b d e = .ok v) : v.OfElem (Elem.ofDim (resultDim op d e)) := by
-  rcases algebraic_result op a b d e with hr | hr | ⟨x,hx,hr⟩ <;> rw [hr] at h <;> cases h
-  cases x with
-  | single => exact single_ok hx
-  | pair =>
-    simp only [Radical.simplify]
-    split
-    · exact single_ok hx.1
-    · exact make_radical_ok hx
 
 theorem exact_num_ok {d : Dimension} {q : ℚ} {v : Value} (h : exact .num d q = .ok v) :
     v.OfElem (Elem.ofDim d) := by
@@ -78,8 +76,8 @@ theorem add_sound (δ : Precision) {a b E : Elem} {v₁ v₂ : Value} (h₁ : v�
   unfold addType at hE
   split at hE
   · cases hE
-    obtain ⟨q, rfl, hq⟩ := ofElem_ratio.mp h₁
-    obtain ⟨q', rfl, hq'⟩ := ofElem_ratio.mp h₂
+    obtain ⟨q, rfl, hq⟩ := ofElem_measure.mp h₁
+    obtain ⟨q', rfl, hq'⟩ := ofElem_measure.mp h₂
     refine ⟨exact .ratio 0 (q + q'), ?_, fun v hv => exact_ratio_ok hv⟩
     simp [Op.apply, view]
   · split at hE
@@ -87,12 +85,9 @@ theorem add_sound (δ : Precision) {a b E : Elem} {v₁ v₂ : Value} (h₁ : v�
       by_cases hde : d = e
       · simp [hde] at hE
         subst hE
+        obtain ⟨q, hq, hf⟩ := view_of_dim h₁ hk1
+        obtain ⟨q', hq', hf'⟩ := view_of_dim h₂ hk2
         subst hde
-        rcases view_of_dim h₁ hk1 with ⟨q,hq,-⟩ | ⟨x,hq,-⟩ <;>
-          rcases view_of_dim h₂ hk2 with ⟨q',hq',-⟩ | ⟨y,hq',-⟩
-        case inl.inr | inr.inl | inr.inr =>
-          simp [Op.apply,hq,hq']
-          exact fun v hv => algebraic_ok (op := .add) hv
         refine ⟨exact .num d (q + q'), ?_, fun v hv => exact_num_ok hv⟩
         simp [Op.apply, hq, hq']
       · simp [hde] at hE
@@ -158,8 +153,8 @@ theorem sub_sound (δ : Precision) {a b E : Elem} {v₁ v₂ : Value} (h₁ : v�
   unfold addType at hE
   split at hE
   · cases hE
-    obtain ⟨q, rfl, hq⟩ := ofElem_ratio.mp h₁
-    obtain ⟨q', rfl, hq'⟩ := ofElem_ratio.mp h₂
+    obtain ⟨q, rfl, hq⟩ := ofElem_measure.mp h₁
+    obtain ⟨q', rfl, hq'⟩ := ofElem_measure.mp h₂
     refine ⟨exact .ratio 0 (q - q'), ?_, fun v hv => exact_ratio_ok hv⟩
     simp [Op.apply, view]
   · split at hE
@@ -167,12 +162,9 @@ theorem sub_sound (δ : Precision) {a b E : Elem} {v₁ v₂ : Value} (h₁ : v�
       by_cases hde : d = e
       · simp [hde] at hE
         subst hE
+        obtain ⟨q, hq, hf⟩ := view_of_dim h₁ hk1
+        obtain ⟨q', hq', hf'⟩ := view_of_dim h₂ hk2
         subst hde
-        rcases view_of_dim h₁ hk1 with ⟨q,hq,-⟩ | ⟨x,hq,-⟩ <;>
-          rcases view_of_dim h₂ hk2 with ⟨q',hq',-⟩ | ⟨y,hq',-⟩
-        case inl.inr | inr.inl | inr.inr =>
-          simp [Op.apply,hq,hq']
-          exact fun v hv => algebraic_ok (op := .sub) hv
         refine ⟨exact .num d (q - q'), ?_, fun v hv => exact_num_ok hv⟩
         simp [Op.apply, hq, hq']
       · simp [hde] at hE
@@ -191,27 +183,20 @@ theorem mul_sound (δ : Precision) {a b E : Elem} {v₁ v₂ : Value} (h₁ : v�
     simp [Op.apply, hq, hq']
   · rename_i hk1 hk2
     cases hE
-    obtain ⟨q,hq,-⟩ := view_of_ratio h₁ hk1
-    rcases view_of_dim h₂ hk2 with ⟨q',hq',-⟩ | ⟨_,hq',-⟩
-    case inr =>
-      exact ⟨.error .precisionNotEnough, by simp [Op.apply,hq,hq'], fun _ hv => by cases hv⟩
+    obtain ⟨q, hq, hf⟩ := view_of_ratio h₁ hk1
+    obtain ⟨q', hq', hf'⟩ := view_of_dim h₂ hk2
     refine ⟨exact .num _ (q * q'), ?_, fun v hv => exact_num_ok hv⟩
     simp [Op.apply, hq, hq']
   · rename_i hk1 hk2
     cases hE
-    obtain ⟨q',hq',-⟩ := view_of_ratio h₂ hk2
-    rcases view_of_dim h₁ hk1 with ⟨q,hq,-⟩ | ⟨_,hq,-⟩
-    case inr =>
-      exact ⟨.error .precisionNotEnough, by simp [Op.apply,hq,hq'], fun _ hv => by cases hv⟩
+    obtain ⟨q, hq, hf⟩ := view_of_dim h₁ hk1
+    obtain ⟨q', hq', hf'⟩ := view_of_ratio h₂ hk2
     refine ⟨exact .num _ (q * q'), ?_, fun v hv => exact_num_ok hv⟩
     simp [Op.apply, hq, hq']
   · rename_i hk1 hk2
     cases hE
-    rcases view_of_dim h₁ hk1 with ⟨q,hq,-⟩ | ⟨x,hq,-⟩ <;>
-      rcases view_of_dim h₂ hk2 with ⟨q',hq',-⟩ | ⟨y,hq',-⟩
-    case inl.inr | inr.inl | inr.inr =>
-      simp [Op.apply,hq,hq']
-      exact fun v hv => algebraic_ok (op := .mul) hv
+    obtain ⟨q, hq, hf⟩ := view_of_dim h₁ hk1
+    obtain ⟨q', hq', hf'⟩ := view_of_dim h₂ hk2
     refine ⟨exact .num _ (q * q'), ?_, fun v hv => exact_num_ok hv⟩
     simp [Op.apply, hq, hq']
   · simp at hE
@@ -229,31 +214,24 @@ theorem div_sound (δ : Precision) {a b E : Elem} {v₁ v₂ : Value} (h₁ : v�
     simp [Op.apply, hq, hq']
   · rename_i hk1 hk2
     cases hE
-    obtain ⟨q',hq',-⟩ := view_of_ratio h₂ hk2
-    rcases view_of_dim h₁ hk1 with ⟨q,hq,-⟩ | ⟨_,hq,-⟩
-    case inr =>
-      exact ⟨.error .precisionNotEnough, by simp [Op.apply,hq,hq'], fun _ hv => by cases hv⟩
+    obtain ⟨q, hq, _⟩ := view_of_dim h₁ hk1
+    obtain ⟨q', hq', _⟩ := view_of_ratio h₂ hk2
     refine ⟨divided .num _ (q / q') q', ?_, fun v hv => divided_num_ok hv⟩
     simp [Op.apply, hq, hq']
   · rename_i e hk1 hk2
     by_cases he : e = 0
     · simp [he] at hE
       cases hE
-      obtain ⟨q,hq,-⟩ := view_of_ratio h₁ hk1
-      rcases view_of_dim h₂ hk2 with ⟨q',hq',-⟩ | ⟨_,hq',-⟩
-      case inr =>
-        exact ⟨.error .precisionNotEnough, by simp [Op.apply,hq,hq'], fun _ hv => by cases hv⟩
+      obtain ⟨q, hq, _⟩ := view_of_ratio h₁ hk1
+      obtain ⟨q', hq', _⟩ := view_of_dim h₂ hk2
       refine ⟨divided .ratio 0 (q / q') q', ?_, fun v hv => divided_ratio_ok hv⟩
       subst he
       simp [Op.apply, hq, hq']
     · simp [he] at hE
   · rename_i d e hk1 hk2
     cases hE
-    rcases view_of_dim h₁ hk1 with ⟨q,hq,-⟩ | ⟨x,hq,-⟩ <;>
-      rcases view_of_dim h₂ hk2 with ⟨q',hq',-⟩ | ⟨y,hq',-⟩
-    case inl.inr | inr.inl | inr.inr =>
-      simp [Op.apply,hq,hq']
-      exact fun v hv => algebraic_ok (op := .div) hv
+    obtain ⟨q, hq, _⟩ := view_of_dim h₁ hk1
+    obtain ⟨q', hq', _⟩ := view_of_dim h₂ hk2
     refine ⟨divided .num (d - e) (q / q') q', ?_, fun v hv => divided_num_ok hv⟩
     simp [Op.apply, hq, hq']
   · simp at hE
@@ -272,10 +250,7 @@ theorem round1_sound (δ : Precision) {op : Op} (hop : op = .round ∨ op = .flo
     · exact ⟨stepped .ratio 0 Int.ceil q 1, by simp [Op.apply, hq], fun v hv => stepped_ratio_ok hv⟩
   · rename_i d hk
     cases hE
-    rcases view_of_dim h₁ hk with ⟨q,hq,-⟩ | ⟨x,hx,-⟩
-    case inr =>
-      exact ⟨radicalStep op x d 1, by rcases hop with rfl | rfl | rfl <;> simp [Op.apply,hx],
-        fun _ hv => radicalStep_ok hv⟩
+    obtain ⟨q, hq, _⟩ := view_of_dim h₁ hk
     rcases hop with rfl | rfl | rfl
     · exact ⟨stepped .num _ nearest q 1, by simp [Op.apply, hq], fun v hv => stepped_num_ok hv⟩
     · exact ⟨stepped .num _ Int.floor q 1, by simp [Op.apply, hq], fun v hv => stepped_num_ok hv⟩
@@ -300,15 +275,9 @@ theorem round2_sound (δ : Precision) {op : Op} (hop : op = .round ∨ op = .flo
     by_cases hde : d = e
     · simp [hde] at hE
       cases hE
+      obtain ⟨q, hq, _⟩ := view_of_dim h₁ hk1
+      obtain ⟨q', hq', _⟩ := view_of_dim h₂ hk2
       subst hde
-      rcases view_of_dim h₁ hk1 with ⟨q,hq,-⟩ | ⟨x,hx,-⟩ <;>
-        rcases view_of_dim h₂ hk2 with ⟨q',hq',-⟩ | ⟨y,hy,-⟩
-      case inl.inr | inr.inr =>
-        refine ⟨.error .precisionNotEnough, ?_, fun _ hv => by cases hv⟩
-        rcases hop with rfl | rfl | rfl <;> simp_all [Op.apply]
-      case inr.inl =>
-        refine ⟨radicalStep op x _ q', ?_, fun _ hv => radicalStep_ok hv⟩
-        rcases hop with rfl | rfl | rfl <;> simp [Op.apply,hx,hq']
       rcases hop with rfl | rfl | rfl
       · exact ⟨stepped .num _ nearest q q', by simp [Op.apply, hq, hq'], fun v hv => stepped_num_ok hv⟩
       · exact ⟨stepped .num _ Int.floor q q', by simp [Op.apply, hq, hq'], fun v hv => stepped_num_ok hv⟩
@@ -324,10 +293,8 @@ theorem holds_ok {b : Prop} [Decidable b] {v : Value} (h : holds b = .ok v) : v.
 theorem mod_sound (δ : Precision) {v₁ v₂ : Value} (h₁ : v₁.OfElem .number)
     (h₂ : v₂.OfElem .number) :
     ∃ r, Op.apply δ .mod [v₁, v₂] = some r ∧ ∀ v, r = .ok v → v.OfElem .number := by
-  rcases ofElem_number.mp h₁ with ⟨q,rfl,-⟩ | ⟨x,rfl,-⟩ <;>
-    rcases ofElem_number.mp h₂ with ⟨q',rfl,-⟩ | ⟨y,rfl,-⟩
-  case inl.inr | inr.inl | inr.inr =>
-    exact ⟨.error .precisionNotEnough, by simp [Op.apply,view], fun _ hv => by cases hv⟩
+  obtain ⟨q, rfl, _⟩ := ofElem_number.mp h₁
+  obtain ⟨q', rfl, _⟩ := ofElem_number.mp h₂
   refine ⟨divided .num 0 (q - q' * ⌊q / q'⌋) q', ?_, fun v hv => ?_⟩
   · simp [Op.apply, view]
   · simpa [Elem.ofDim_zero] using divided_num_ok hv
@@ -345,10 +312,7 @@ theorem abs_sound (δ : Precision) {a E : Elem} {v₁ : Value} (h₁ : v₁.OfEl
     simp [make, Value.OfElem, fits_abs hf]
   · rename_i d hk
     cases hE
-    rcases view_of_dim h₁ hk with ⟨q,hq,hf⟩ | ⟨x,hx,-⟩
-    case inr =>
-      refine ⟨.error .precisionNotEnough, ?_, fun _ hv => by cases hv⟩
-      cases x <;> simp [Op.apply,hx,radicalStep]
+    obtain ⟨q, hq, hf⟩ := view_of_dim h₁ hk
     refine ⟨.ok (make (.num |q|) d), by simp [Op.apply, hq], fun v hv => ?_⟩
     cases hv
     by_cases hd : d = 0
@@ -368,21 +332,84 @@ theorem approx_sound (δ : Precision) {op : Op}
       op = .atan ∨ op = .log ∨ op = .exp)
     {v₁ : Value} (h₁ : v₁.OfElem .number) :
     ∃ r, Op.apply δ op [v₁] = some r ∧ ∀ v, r = .ok v → v.OfElem .number := by
-  rcases ofElem_number.mp h₁ with ⟨q,rfl,hq⟩ | ⟨x,rfl,-⟩
-  case inr =>
-    refine ⟨.error .precisionNotEnough, ?_, fun _ hv => by cases hv⟩
-    rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-      cases x <;> simp [Op.apply,view,radicalStep]
+  obtain ⟨q, rfl, _⟩ := ofElem_number.mp h₁
   refine PS.of_parts ?_ ?_
   · rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [Op.apply, view]
   · intro r hr v hv
     rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-      (simp [Op.apply, view] at hr; subst hr; first | exact squareRoot_num_ok hq hv | exact approximate_num_ok hv)
+      (simp [Op.apply, view] at hr; subst hr; exact approximate_num_ok hv)
+
+theorem cmp_sound (δ : Precision) {op : Op} (hop : op = .lt ∨ op = .le ∨ op = .gt ∨ op = .ge)
+    {a : Elem} (ha : a.Ordered) {v₁ v₂ : Value} (h₁ : v₁.OfElem a) (h₂ : v₂.OfElem a) :
+    ∃ r, Op.apply δ op [v₁, v₂] = some r ∧ ∀ v, r = .ok v → v.OfElem .boolean := by
+  cases a with
+  | number =>
+    obtain ⟨q, rfl, _⟩ := ofElem_number.mp h₁
+    obtain ⟨q', rfl, _⟩ := ofElem_number.mp h₂
+    refine PS.of_parts ?_ ?_
+    · rcases hop with rfl | rfl | rfl | rfl <;> simp [Op.apply, view]
+    · intro r hr v hv
+      rcases hop with rfl | rfl | rfl | rfl <;>
+        (simp [Op.apply, view] at hr; subst hr; exact holds_ok hv)
+  | measure m =>
+    obtain ⟨q, rfl, _⟩ := ofElem_measure.mp h₁
+    obtain ⟨q', rfl, _⟩ := ofElem_measure.mp h₂
+    cases m with
+    | ratio =>
+      refine PS.of_parts ?_ ?_
+      · rcases hop with rfl | rfl | rfl | rfl <;> simp [Op.apply, view]
+      · intro r hr v hv
+        rcases hop with rfl | rfl | rfl | rfl <;>
+          (simp [Op.apply, view] at hr; subst hr; exact holds_ok hv)
+    | dimension d =>
+      refine PS.of_parts ?_ ?_
+      · rcases hop with rfl | rfl | rfl | rfl <;> simp [Op.apply, view]
+      · intro r hr v hv
+        rcases hop with rfl | rfl | rfl | rfl <;>
+          (simp [Op.apply, view] at hr; subst hr; exact holds_ok hv)
+  | _ => exact absurd ha (by simp [Elem.Ordered])
 
 theorem fits_natCast (n : Nat) (h : n < 2 ^ bits) : Fits (n : ℚ) := by
   unfold Fits
   simp only [Rat.num_natCast, Rat.den_natCast, Int.natAbs_natCast]
   exact ⟨h, Nat.one_lt_two_pow (by decide)⟩
+
+theorem is_sound (δ : Precision) {a : Elem}
+    (ha : a = .boolean ∨ a = .text ∨ a.Ordered) {v₁ v₂ : Value} (h₁ : v₁.OfElem a)
+    (h₂ : v₂.OfElem a) :
+    ∃ r, Op.apply δ .is [v₁, v₂] = some r ∧ ∀ v, r = .ok v → v.OfElem .boolean := by
+  cases a with
+  | boolean =>
+    obtain ⟨b, rfl⟩ := ofElem_boolean.mp h₁
+    obtain ⟨b', rfl⟩ := ofElem_boolean.mp h₂
+    refine PS.of_parts (by simp [Op.apply, view]) ?_
+    intro r hr v hv
+    simp [Op.apply, view] at hr; subst hr; exact holds_ok hv
+  | text =>
+    obtain ⟨s, rfl, _⟩ := ofElem_text.mp h₁
+    obtain ⟨s', rfl, _⟩ := ofElem_text.mp h₂
+    refine PS.of_parts (by simp [Op.apply, view]) ?_
+    intro r hr v hv
+    simp [Op.apply, view] at hr; subst hr; exact holds_ok hv
+  | number =>
+    obtain ⟨q, rfl, _⟩ := ofElem_number.mp h₁
+    obtain ⟨q', rfl, _⟩ := ofElem_number.mp h₂
+    refine PS.of_parts (by simp [Op.apply, view]) ?_
+    intro r hr v hv
+    simp [Op.apply, view] at hr; subst hr; exact holds_ok hv
+  | measure m =>
+    obtain ⟨q, rfl, _⟩ := ofElem_measure.mp h₁
+    obtain ⟨q', rfl, _⟩ := ofElem_measure.mp h₂
+    cases m with
+    | ratio =>
+      refine PS.of_parts (by simp [Op.apply, view]) ?_
+      intro r hr v hv
+      simp [Op.apply, view] at hr; subst hr; exact holds_ok hv
+    | dimension d =>
+      refine PS.of_parts (by simp [Op.apply, view]) ?_
+      intro r hr v hv
+      simp [Op.apply, view] at hr; subst hr; exact holds_ok hv
+  | _ => simp [Elem.Ordered] at ha
 
 theorem not_sound (δ : Precision) {v₁ : Value} (h₁ : v₁.OfElem .boolean) :
     ∃ r, Op.apply δ .not [v₁] = some r ∧ ∀ v, r = .ok v → v.OfElem .boolean := by
@@ -395,7 +422,7 @@ theorem not_sound (δ : Precision) {v₁ : Value} (h₁ : v₁.OfElem .boolean) 
 
 theorem toNumber_sound (δ : Precision) {v₁ : Value} (h₁ : v₁.OfElem (.measure .ratio)) :
     ∃ r, Op.apply δ .toNumber [v₁] = some r ∧ ∀ v, r = .ok v → v.OfElem .number := by
-  obtain ⟨q, rfl, hq⟩ := ofElem_ratio.mp h₁
+  obtain ⟨q, rfl, hq⟩ := ofElem_measure.mp h₁
   refine PS.of_parts (by simp [Op.apply, view]) ?_
   intro r hr v hv
   simp [Op.apply, view] at hr; subst hr
@@ -404,10 +431,7 @@ theorem toNumber_sound (δ : Precision) {v₁ : Value} (h₁ : v₁.OfElem (.mea
 
 theorem toRatio_sound (δ : Precision) {v₁ : Value} (h₁ : v₁.OfElem .number) :
     ∃ r, Op.apply δ .toRatio [v₁] = some r ∧ ∀ v, r = .ok v → v.OfElem (.measure .ratio) := by
-  rcases ofElem_number.mp h₁ with ⟨q,rfl,hq⟩ | ⟨x,rfl,-⟩
-  case inr =>
-    refine ⟨.error .precisionNotEnough, ?_, fun _ hv => by cases hv⟩
-    cases x <;> simp [Op.apply,view,radicalStep]
+  obtain ⟨q, rfl, hq⟩ := ofElem_number.mp h₁
   refine PS.of_parts (by simp [Op.apply, view]) ?_
   intro r hr v hv
   simp [Op.apply, view] at hr; subst hr
@@ -458,10 +482,8 @@ theorem pow_sound (δ : Precision) {a b E : Elem} {l : Option ℚ} {v₁ v₂ : 
   · rename_i d e hk1 hk2
     by_cases he : e = 0
     · subst he
-      rcases view_of_dim h₁ hk1 with ⟨q,hq,-⟩ | ⟨x,hq,-⟩ <;>
-        rcases view_of_dim h₂ hk2 with ⟨n,hn,-⟩ | ⟨y,hn,-⟩
-      case inl.inr | inr.inl | inr.inr =>
-        exact ⟨.error .precisionNotEnough, by simp [Op.apply,hq,hn], fun _ hv => by cases hv⟩
+      obtain ⟨q, hq, hf⟩ := view_of_dim h₁ hk1
+      obtain ⟨n, hn, hf'⟩ := view_of_dim h₂ hk2
       by_cases hd : d = 0
       · subst hd
         simp at hE
@@ -496,10 +518,8 @@ theorem pow_sound (δ : Precision) {a b E : Elem} {l : Option ℚ} {v₁ v₂ : 
     by_cases hd : d = 0
     · simp [hd] at hE
       subst hE
-      obtain ⟨q',hq',-⟩ := view_of_ratio h₂ hk2
-      rcases view_of_dim h₁ hk1 with ⟨q,hq,-⟩ | ⟨_,hq,-⟩
-      case inr =>
-        exact ⟨.error .precisionNotEnough, by simp [Op.apply,hq,hq'], fun _ hv => by cases hv⟩
+      obtain ⟨q, hq, _⟩ := view_of_dim h₁ hk1
+      obtain ⟨q', hq', _⟩ := view_of_ratio h₂ hk2
       refine PS.of_parts (by simp [Op.apply, hq, hq']) ?_
       intro r hr v hv
       simp [Op.apply, hq, hq'] at hr
@@ -510,10 +530,8 @@ theorem pow_sound (δ : Precision) {a b E : Elem} {l : Option ℚ} {v₁ v₂ : 
     by_cases he : e = 0
     · simp [he] at hE
       subst hE
-      obtain ⟨q,hq,-⟩ := view_of_ratio h₁ hk1
-      rcases view_of_dim h₂ hk2 with ⟨q',hq',-⟩ | ⟨_,hq',-⟩
-      case inr =>
-        exact ⟨.error .precisionNotEnough, by simp [Op.apply,hq,hq'], fun _ hv => by cases hv⟩
+      obtain ⟨q, hq, _⟩ := view_of_ratio h₁ hk1
+      obtain ⟨q', hq', _⟩ := view_of_dim h₂ hk2
       refine PS.of_parts (by simp [Op.apply, hq, hq']) ?_
       intro r hr v hv
       simp [Op.apply, hq, hq'] at hr
@@ -699,11 +717,6 @@ theorem stepped_flat (k : ℚ → Sc) (d : Dimension) (rd : ℚ → Int) (q s : 
   · simp [stepped, hs] at hv; exact exact_flat k d _ v hv
   · simp [stepped, hs] at hv
 
-theorem squareRoot_flat (a : ℚ) : Res.Flat (squareRoot a) := by
-  intro v hv
-  unfold squareRoot at hv
-  split_ifs at hv <;> cases hv <;> trivial
-
 theorem approximate_flat (δ : Precision) (k : ℚ → Sc) (op : Op) (x y : ℚ) :
     Res.Flat (approximate δ k op x y) := by
   intro v hv
@@ -731,23 +744,12 @@ theorem powered_flat {δ : Precision} {a : ℚ} {d : Dimension} {n : ℚ} {r : R
     | (cases h; intro v hv; cases hv)
     | (cases h; exact exact_flat _ _ _)
 
-theorem symbolic_flat {op : Op} {args} {r : Res} (hr : symbolic op args = some r) : Res.Flat r := by
-  rcases symbolic_result hr with ⟨b,rfl⟩ | rfl | ⟨_,_,_,_,_,rfl⟩ | ⟨x,y,d,e,_,rfl⟩
-  · intro w hw; cases hw; trivial
-  · intro w hw; cases hw
-  · intro w hw; obtain ⟨q,_,rfl⟩ := radicalStep_value hw; exact make_flat _ _
-  · intro w hw
-    rcases algebraic_result op x y d e with h | h | ⟨a,_,h⟩ <;>
-      rw [h] at hw <;> cases hw
-    exact make_flat _ _
-
 theorem primitiveFlat_flat (δ : Precision) : ∀ op vs v, Op.apply δ op vs = some (.ok v) → v.Flat := by
   intro op vs v h
   have key : ∀ r, Op.apply δ op vs = some r → Res.Flat r := by
     intro r hr
     unfold Op.apply at hr
     split at hr
-    all_goals try exact symbolic_flat hr
     all_goals try (split_ifs at hr)
     all_goals first
       | (simp only [Option.some.injEq] at hr; rw [← hr]
@@ -755,7 +757,6 @@ theorem primitiveFlat_flat (δ : Precision) : ∀ op vs v, Op.apply δ op vs = s
            | exact exact_flat _ _ _
            | exact divided_flat _ _ _ _
            | exact stepped_flat _ _ _ _ _
-           | exact squareRoot_flat _
            | exact approximate_flat _ _ _ _ _
            | exact holds_flat _
            | exact ok_flat _ (make_flat _ _)
@@ -815,6 +816,11 @@ theorem length_of_view_text {x : Value} {s : List Nat} {d : Dimension}
   | amt q m => cases m <;> simp [view] at hv
   | _ => simp [view] at hv
 
+theorem make_num_ok {q : ℚ} {d : Dimension} (hf : Fits q) : (make (.num q) d).OfElem (Elem.ofDim d) := by
+  by_cases hd : d = 0
+  · subst hd; simp [make, Elem.ofDim, Value.OfElem, hf]
+  · simp [make, Elem.ofDim, hd, Value.OfElem, hf]
+
 theorem powered_typed {δ : Precision} {a : ℚ} {d : Dimension} {n : ℚ} {r : Res}
     (h : powered δ a d n = some r) : ∀ v, r = .ok v → ∃ E, v.OfElem E := by
   unfold powered at h
@@ -837,12 +843,6 @@ theorem primitiveTyped (δ : Precision) : ∀ op vs v, (∀ x ∈ vs, ∃ E, x.O
   intro op vs v hops h
   unfold Op.apply at h
   split at h
-  all_goals try (
-    rcases symbolic_result h with ⟨b,hb⟩ | hb | ⟨_,_,_,_,_,hb⟩ | ⟨_,_,_,_,_,hb⟩
-    · cases hb; exact ⟨.boolean,trivial⟩
-    · cases hb
-    · exact ⟨_, radicalStep_ok hb.symm⟩
-    · exact ⟨_, algebraic_ok hb.symm⟩)
   all_goals try (split_ifs at h)
   all_goals first
     | (simp only [Option.some.injEq] at h
@@ -858,10 +858,6 @@ theorem primitiveTyped (δ : Precision) : ∀ op vs v, (∀ x ∈ vs, ∃ E, x.O
          | exact ⟨_, holds_ok h⟩)
     | (simp at h; done)
     | exact powered_typed h v rfl
-    | (simp only [Option.some.injEq] at h
-       refine ⟨_, squareRoot_num_ok ?_ h⟩
-       obtain ⟨x, rfl, hx⟩ := single_view ‹List.mapM view vs = _›
-       exact fits_of_view_num hx (hops x (by simp)))
     | (simp only [Option.some.injEq, Except.ok.injEq] at h
        subst h
        obtain ⟨x, rfl, hx⟩ := single_view ‹List.mapM view vs = _›

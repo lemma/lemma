@@ -183,8 +183,8 @@ theorem exact_lists (h : Exact S a) (hn : ¬ ∃ o, S o ∧ o.HasPresent) :
   · exact (h.lists f p rfl v hv).mp hs
 
 /-- The weight is bounded. -/
-theorem wt_le (h : Exact S a) (hT : ∀ t, T t → t ∈ l) (hU : a.size + l.length ≤ U) :
-    wt U S T ≤ 4 * U + 5 := by
+theorem wt_le (h : Exact S a) (hT : ∀ t, T t → t ∈ l) (hU : a.size ≤ U) :
+    wt U S T ≤ 4 * U + 5 + l.length := by
   have h1 := (ncard_list (exact_insts h)).2
   have h2 := (ncard_list (exact_other h)).2
   have h3 := (ncard_list hT).2

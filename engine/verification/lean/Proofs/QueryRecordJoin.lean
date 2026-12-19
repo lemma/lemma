@@ -610,8 +610,7 @@ theorem partsOf_cases (v : Value) (hr : ¬ v.Rigid) :
     (¬ v.IsListLike ∧ (∀ j, v ≠ .inst j) ∧ partsOf v = ⟨[], [], [v]⟩) := by
   by_cases hl : v.IsListLike
   · exact Or.inl ⟨hl, by simp [partsOf, hl]⟩
-  · rcases v with b | q | ⟨x, d⟩ | ⟨q, m⟩ | s | ⟨lo, hi⟩ | ts | j | rows
-    · exact absurd (Value.Rigid.scalar (by simp [view])) hr
+  · rcases v with b | q | ⟨q, m⟩ | s | ⟨lo, hi⟩ | ts | j | rows
     · exact absurd (Value.Rigid.scalar (by simp [view])) hr
     · exact absurd (Value.Rigid.scalar (by simp [view])) hr
     · exact absurd (Value.Rigid.scalar (by cases m <;> simp [view])) hr

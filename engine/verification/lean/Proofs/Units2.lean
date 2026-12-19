@@ -107,7 +107,7 @@ theorem amount_sizes {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {M : Memo}
       simp only [List.length_map] at h2
       omega
     rw [List.drop_left' hlen] at hf
-    obtain ⟨qs, hq, hql, hpos, hv⟩ := suppliedOut_real (by simp) hf
+    obtain ⟨qs, hq, hql, hpos, hv⟩ := suppliedOut_product (by simp) hf
     have hos := ListKeysProof.mapM_value_eq hvo
     have hosS := ListKeysProof.mapM_value_eq hvS
     simp only [List.length_map] at hql
@@ -121,21 +121,8 @@ theorem amount_sizes {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {M : Memo}
         supplied_sizes_aux c M _ hw fs os osS rj vo vS hj hg hos hosS len pr hpr
       obtain ⟨D, sz, hD, hsz, hm⟩ := sizeOf_val hA (hs _ _ h2)
       exact ⟨j, rs, D, sz, h1.lift hs, hD, hsz, hm⟩
-    · cases num : vS.mapM numOf with
-      | some rs =>
-        obtain ⟨_,p,hp,rfl⟩ := suppliedProducts _ _ _ _ _ _ _ _ _ num hf
-        exact ⟨by simp, suppliedProduct_fits hp⟩
-      | none =>
-        have ne : fs ≠ [] := by
-          intro e
-          rw [e,List.length_nil] at len
-          rw [List.eq_nil_of_length_eq_zero len] at num
-          contradiction
-        simp only [suppliedOut,num,List.length_map,ite_true] at hf
-        rcases symbolicAmount_cases hf with ⟨_,_,bad⟩ | ⟨w,eq,ht⟩
-        · contradiction
-        cases Outcome.val.inj eq
-        simpa [ne] using ht
+    · obtain ⟨_, _, _, _, p, hp, rfl⟩ := suppliedOut_val hf
+      exact ⟨by simp, suppliedProduct_fits hp⟩
 
 /-- A supplied amount that is a value reads the sizes of its units. -/
 theorem suppliedAmounts (c : Ctx) (es : List Entry) (hA : IsAnswer c es) : SuppliedAmounts c es := by

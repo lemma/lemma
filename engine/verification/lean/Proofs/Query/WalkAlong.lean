@@ -83,7 +83,8 @@ theorem At.with_walks (A : At nodes c (wide c) R E id.val π pi W heap ps) {ix :
     exact { A.known.core with walks := fun _ => ⟨wps, h⟩ }
   have M : Move nodes c (wide c) id.val W heap ps { W with walk_index := ix, walks := v } heap ps 0 :=
     ⟨⟨heapExtends_refl _, A.known.wf, rfl, rfl, List.prefix_refl _, rfl, List.prefix_refl _, rfl,
-      rfl, rfl, by simp, by simp, List.prefix_refl _, hC⟩, by simp, fun _ _ => rfl, fun _ _ _ h => Or.inl h⟩
+      rfl, rfl, by simp, by simp, List.prefix_refl _, hC⟩, by simp, fun _ _ => rfl, fun _ _ _ h => Or.inl h,
+      fun _ h => Or.inl h, fun _ v h => ⟨v, h, Nat.le_refl _⟩⟩
   exact ⟨M, A.next M (A.known.move M A.known.wanted fun _ h => Or.inl h)⟩
 
 /-- One more walk, after the others. -/

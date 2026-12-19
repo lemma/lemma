@@ -453,7 +453,7 @@ theorem known_value_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
   have hcells : heap.cells.val.length < Usize.max := by
     unfold HeapStepRoom at hroom
     omega
-  have hnamed : rv.Named := (hE.2.2.1.2.2.1.2.1 _ _ hr).2.2
+  have hnamed : rv.Named := (hE.2.2.1.2.2.1.2 _ _ hr).2
   have hsup : ∀ M2 rs o, Step c M2 ⟨Φ, .given l fb⟩ rs o →
       ReadsSup c M2 Φ Φ.instance l m.ty m.ty rv rs o := by
     intro M2 rs o h

@@ -21,7 +21,6 @@ through ranges, lists, instances and the rows and key values of keyed tables. -/
 inductive VC (cov : Place → Prop) (mad : Instance → Prop) : Value → Prop where
   | bool (b : Bool) : VC cov mad (.bool b)
   | num (q : ℚ) : VC cov mad (.num q)
-  | radical (x : Radical) (d : Dimension) : VC cov mad (.radical x d)
   | amt (q : ℚ) (m : Meas) : VC cov mad (.amt q m)
   | text (s : List Nat) : VC cov mad (.text s)
   | range {lo hi : Value} (h1 : VC cov mad lo) (h2 : VC cov mad hi) : VC cov mad (.range lo hi)
@@ -101,7 +100,6 @@ theorem OC.val_iff {v : Value} : OC cov mad (.val v) ↔ VC cov mad v := Iff.rfl
 def IsPlain : Value → Prop
   | .bool _ => True
   | .num _ => True
-  | .radical .. => True
   | .amt .. => True
   | .text _ => True
   | _ => False

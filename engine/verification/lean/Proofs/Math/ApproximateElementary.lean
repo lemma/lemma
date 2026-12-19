@@ -107,18 +107,18 @@ theorem sqrt_of_roots {n d x y : ℕ} (hn : x ^ 2 = n) (hd : y ^ 2 = d) :
   push_cast
   rw [← div_pow, Real.sqrt_sq (by positivity)]
 
-theorem irrational_sqrt_of {a : math.rationals.Parts} (ha : Parts.Wf a)
+theorem irrational_sqrt_of {a : math.rationals.Parts} (ha : Parts.Operand a)
     (h : ¬ ((∃ x, x ^ 2 = Natural.value a.numerator) ∧
       ∃ y, y ^ 2 = Natural.value a.denominator)) : Irrational √(magnitude a) := by
-  have hd0 : (0 : ℚ) < Natural.value a.denominator := by exact_mod_cast ha.pos
+  have hd0 : (0 : ℚ) < Natural.value a.denominator := by exact_mod_cast ha.wf.pos
   have hn0 : 0 < Natural.value a.numerator := by
     by_contra hz
     have hz : Natural.value a.numerator = 0 := by omega
-    have hc := ha.coprime
+    have hc := ha.wf.coprime
     rw [hz, Nat.coprime_zero_left] at hc
     exact h ⟨⟨0, by rw [hz]; rfl⟩, ⟨1, by rw [hc]; rfl⟩⟩
   have hn0q : (0 : ℚ) < Natural.value a.numerator := by exact_mod_cast hn0
-  have hnd := signed_num_den false ha.pos ha.coprime
+  have hnd := signed_num_den false ha.wf.pos ha.wf.coprime
   simp only [signed_false, Bool.false_eq_true, ite_false] at hnd
   have hi := (irrational_rpow_rat_iff ((Natural.value a.numerator : ℚ) /
     Natural.value a.denominator) (1 / 2) (by positivity)).mpr ?_
@@ -131,91 +131,74 @@ theorem irrational_sqrt_of {a : math.rationals.Parts} (ha : Parts.Wf a)
     rintro ⟨x, y, hx, hy⟩
     exact h ⟨⟨x, by exact_mod_cast hx.symm⟩, ⟨y, hy.symm⟩⟩
 
-/-- Exact classification before the optional numerical preview. -/
-def RootResult (a : ℚ) : math.quadratic.SquareRoot → Prop
-  | .Rational q => 0 ≤ a ∧ Operand q ∧ (Rational.value q : ℝ) = √(a : ℝ)
-  | .Radical p => 0 ≤ a ∧ Parts.Operand p ∧ Parts.value p = a ∧ Irrational √(a : ℝ)
-  | .OutsideDomain => a < 0
-
 theorem square_root_of_spec_monitored (watch : Monitor) {a : math.rationals.Parts} (ha : Parts.Operand a)
-    (h : 0 ≤ Parts.value a)
     {x y : Option math.naturals.Natural} (hx : IsRoot (Natural.value a.numerator) 2 x)
     (hy : IsRoot (Natural.value a.denominator) 2 y) :
-    Watch.quadratic.square_root_of watch a x y ⦃ r => RootResult (Parts.value a) r ⦄ := by
-  have mag : (Parts.value a : ℝ) = magnitude a := by
-    rw [← magnitude_rat, abs_of_nonneg h]
-  unfold Watch.quadratic.square_root_of
+    Watch.approximate.square_root_of watch a x y ⦃ r => Approximates √(magnitude a) r ∧
+      r ≠ .NotDecided ⦄ := by
+  unfold Watch.approximate.square_root_of
   cases x with
-  | none =>
-    simp only [spec_ok, RootResult, mag]
-    exact ⟨h,ha,trivial,irrational_sqrt_of ha.wf fun sq => hx sq.1⟩
+  | none => exact rounded_square_root_spec_monitored watch ha (irrational_sqrt_of ha fun h => hx h.1)
   | some n =>
     cases y with
-    | none =>
-      simp only [spec_ok, RootResult, mag]
-      exact ⟨h,ha,trivial,irrational_sqrt_of ha.wf fun sq => hy sq.2⟩
+    | none => exact rounded_square_root_spec_monitored watch ha (irrational_sqrt_of ha fun h => hy h.2)
     | some d =>
-      obtain ⟨hn,en⟩ := hx
-      obtain ⟨hd,ed⟩ := hy
-      have pos := ha.wf.pos
-      rw [← ed] at pos
-      have hd0 : 0 < Natural.value d := Nat.pos_of_ne_zero (by
-        intro hz
-        simp [hz] at pos)
-      have ln := (Nat.le_self_pow two_ne_zero (Natural.value n)).trans_eq en
-      have ld := (Nat.le_self_pow two_ne_zero (Natural.value d)).trans_eq ed
+      obtain ⟨hnw, hnv⟩ := hx
+      obtain ⟨hdw, hdv⟩ := hy
+      have hd0 : 0 < Natural.value d := by
+        by_contra hz
+        have hz : Natural.value d = 0 := by omega
+        have := ha.wf.pos
+        rw [← hdv, hz] at this
+        simp at this
+      have hle : ∀ {m k : ℕ}, m ^ 2 = k → m ≤ k := by
+        intro m k h
+        rw [← h]
+        exact Nat.le_self_pow two_ne_zero m
       simp only
-      step with Watch.ratio_spec watch false (ha.numerator.le hn ln) (ha.denominator.le hd ld)
-        hd0 (by decide) as ⟨k,vk,ek⟩
-      simp only [RootResult]
-      refine ⟨h,⟨vk,?_⟩,?_⟩
-      · rw [ek]
-        have cop := Nat.Coprime.of_dvd_left ⟨_,en.symm.trans (sq _)⟩ ha.wf.coprime
-        have both := Nat.Coprime.of_dvd_right ⟨_,ed.symm.trans (sq _)⟩ cop
-        obtain ⟨bn,bd⟩ := ha.wf.fits_iff.mp ha.fits
-        exact (fits_signed false hd0 both).mpr ⟨ln.trans_lt bn,ld.trans_lt bd⟩
-      · rw [ek, signed_false, mag]
-        exact sqrt_of_roots en ed
+      step with Watch.ratio_spec watch false (ha.numerator.le hnw (hle hnv)) (ha.denominator.le hdw (hle hdv))
+        hd0 (by omega) as ⟨r, hr, hrv⟩
+      step with within_exactly hr hrv as ⟨e, he⟩
+      refine spec_mono (exactly_spec he) fun z hz => ⟨hz.rational ?_, ?_⟩
+      · rw [signed_false]
+        exact sqrt_of_roots hnv hdv
+      · rintro rfl
+        exact hz
 
-theorem square_root_classification_monitored (watch : Monitor) {a : math.rationals.Rational} (ha : Operand a) :
-    Watch.quadratic.square_root watch a ⦃ r => RootResult (Rational.value a) r ⦄ := by
-  unfold Watch.quadratic.square_root
-  step with is_negative_spec ha.wf as ⟨n, hn⟩
-  split_ifs with h
-  · exact (by simp only [spec_ok, RootResult]; exact hn.mp h)
-  · have h0 : 0 ≤ Rational.value a := not_lt.mp fun hl => h (hn.mpr hl)
-    step with Watch.parts_spec watch ha as ⟨p, hp, hpo, hpv⟩
-    rw [← hpv] at h0 ⊢
-    step with exact_square_root_spec_monitored watch (hp.numerator.mono (by omega : 1024 ≤ 4000)) as ⟨x, hx⟩
-    step with exact_square_root_spec_monitored watch (hp.denominator.mono (by omega : 1024 ≤ 4000)) as ⟨y, hy⟩
-    exact square_root_of_spec_monitored watch hp h0 hx hy
+theorem square_root_of_spec {a : math.rationals.Parts} (ha : Parts.Operand a)
+    {x y : Option math.naturals.Natural} (hx : IsRoot (Natural.value a.numerator) 2 x)
+    (hy : IsRoot (Natural.value a.denominator) 2 y) :
+    math.approximate.square_root_of a x y ⦃ r => Approximates √(magnitude a) r ∧
+      r ≠ .NotDecided ⦄ :=
+  @square_root_of_spec_monitored plain a ha x y hx hy
 
-theorem square_root_classification {a : math.rationals.Rational} (ha : Operand a) :
-    math.quadratic.square_root a ⦃ r => RootResult (Rational.value a) r ⦄ :=
-  @square_root_classification_monitored plain a ha
-
-/-- Only irrational square roots invoke rounding. -/
+/-- `sqrt` (`approximate`). It always decides. -/
 theorem sqrt_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha : Operand a) :
     Watch.approximate.sqrt watch a ⦃ r => (0 ≤ Rational.value a →
         Approximates √(Rational.value a : ℝ) r ∧ r ≠ .NotDecided) ∧
       (Rational.value a < 0 → r = .OutsideDomain) ⦄ := by
   unfold Watch.approximate.sqrt
-  step with square_root_classification_monitored watch ha as ⟨s,hs⟩
-  cases s with
-  | OutsideDomain =>
-    simp only [spec_ok, RootResult] at *
-    exact ⟨fun h => absurd hs (not_lt.mpr h),fun _ => trivial⟩
-  | Rational q =>
-    obtain ⟨h,v,e⟩ := hs
-    simp only [spec_ok]
-    exact ⟨fun _ => ⟨⟨v,.inl e⟩,by simp⟩,fun hl => absurd hl (not_lt.mpr h)⟩
-  | Radical p =>
-    obtain ⟨h,hp,ep,irr⟩ := hs
-    have mag : magnitude p = (Rational.value a : ℝ) := by
-      rw [← magnitude_rat, ep, abs_of_nonneg h]
-    rw [← mag] at irr ⊢
-    exact spec_mono (rounded_square_root_spec_monitored watch hp irr)
-      fun _ hr => ⟨fun _ => hr,fun hl => absurd hl (not_lt.mpr h)⟩
+  step with is_negative_spec ha.wf as ⟨n, hn⟩
+  split_ifs with h
+  · simp only [spec_ok]
+    have := hn.mp h
+    exact ⟨fun h0 => absurd this (not_lt.mpr h0), fun _ => by trivial⟩
+  · have h0 : 0 ≤ Rational.value a := not_lt.mp fun hl => h (hn.mpr hl)
+    step with Watch.parts_spec watch ha as ⟨p, hp, hpo, hpv⟩
+    rw [← hpv] at h0 ⊢
+    have hneg : p.negative = false := by
+      cases hq : p.negative
+      · rfl
+      · exact absurd (hp.wf.neg_of hq) (not_lt.mpr h0)
+    step with exact_square_root_spec_monitored watch (hp.numerator.mono (by omega : 1024 ≤ 4000)) as ⟨x, hx⟩
+    step with exact_square_root_spec_monitored watch (hp.denominator.mono (by omega : 1024 ≤ 4000)) as ⟨y, hy⟩
+    refine spec_mono (square_root_of_spec_monitored watch hp hx hy) fun r hr => ⟨fun _ => ?_, fun hl => ?_⟩
+    · have e : (Parts.value p : ℝ) = magnitude p := by
+        rw [value_real, hneg]
+        simp
+      rw [e]
+      exact hr
+    · exact absurd hl (not_lt.mpr h0)
 
 theorem sqrt_spec {a : math.rationals.Rational} (ha : Operand a) :
     math.approximate.sqrt a ⦃ r => (0 ≤ Rational.value a →

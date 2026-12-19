@@ -186,7 +186,6 @@ theorem topOut_oc {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
   unfold topOut at h
   split at h
   · rename_i l q
-    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨ts, hts, h⟩ := Option.map_eq_some_iff.mp h
     split at h
     · subst h

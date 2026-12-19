@@ -153,7 +153,7 @@ theorem find_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hop : ExprRep ctx.program.exprs.nodes.val i1.val op)
     (hce : ExprRep ctx.program.exprs.nodes.val cond.val ce)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x) (hts : x.asList? = some ts)
-    (hn : n.val = ts.length) (h30 : ts.length ≤ (Usize.max / 64))
+    (hn : n.val = ts.length)
     (k : Usize) (pre : List Place) (hk : k.val < ts.length) :
     (findScan (Memo.ofEntries es) c op Φ ce (k.val + 1) (ts.drop k.val) = .stuck ∧
       ∃ e, eval.steps_lists.step_find_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo i i1 cond p v n
@@ -547,7 +547,7 @@ theorem find_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     intro k hm hkle hall
     have hk : k.val < ts.length := by omega
     have hdrop : ts.drop k.val = ts[k.val] :: ts.drop (k.val + 1) := List.drop_eq_getElem_cons hk
-    rcases find_body hE i i1 cond v n p Φ op ce x ts hΦ hop hce hx hts hn h30 k
+    rcases find_body hE i i1 cond v n p Φ op ce x ts hΦ hop hce hx hts hn k
       (⟨Φ, le⟩ :: (elementPlaces op Φ ts ce).take k.val) hk with ⟨hstuck, e, he⟩ | hb
     · left
       refine ⟨hstuck, e, ?_⟩

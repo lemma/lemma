@@ -1,6 +1,8 @@
 module
 
-public import Proofs.Query.RustSearchTotalWit
+public import Proofs.Steps.SizeNumber
+public import Proofs.Steps.WitnessTyped
+public import Proofs.QueryAbsStepSup
 
 /-! **What a step reads after a prefix** (the prefix form of `step_hold`
 and of the ranks of `RankedWorld.step`).

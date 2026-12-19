@@ -120,19 +120,6 @@ def ValueDraftRep : eval.heap.Draft → Value → Prop
   | .Num y, .num q => ∃ r, y = numDraft r ∧ Rational.Valid r ∧ Rational.toQ r = q
   | .Amount y m, .amt q n =>
     (∃ r, y = numDraft r ∧ Rational.Valid r ∧ Rational.toQ r = q) ∧ MeasDraftRep m n
-  | .Radical id dim, .radical (.single d a) D =>
-    DimListRep dim.val D ∧ 0 ≤ d ∧
-    ValueRep nodes heap id.constant.val (.num a.constant) ∧
-    ValueRep nodes heap id.coefficient.val (.num a.coefficient) ∧
-    ValueRep nodes heap id.radicand.val (.num d)
-  | .Pair id dim, .radical (.pair d e a) D =>
-    DimListRep dim.val D ∧ 0 ≤ d ∧ 0 ≤ e ∧
-    ValueRep nodes heap id.base.constant.val (.num a.constant.constant) ∧
-    ValueRep nodes heap id.base.coefficient.val (.num a.constant.coefficient) ∧
-    ValueRep nodes heap id.base.radicand.val (.num d) ∧
-    ValueRep nodes heap id.coefficient.val (.num a.coefficient.constant) ∧
-    ValueRep nodes heap id.mixed.val (.num a.coefficient.coefficient) ∧
-    ValueRep nodes heap id.radicand.val (.num e)
   | .Text w, .text ps => w.val.map (·.val) = ps
   | .Range a b, .range x y => ValueRep nodes heap a.val x ∧ ValueRep nodes heap b.val y
   | .List l, .list ts => List.Forall₂ (ThunkRep nodes heap) (l.val.map (·.val)) ts
@@ -186,8 +173,6 @@ def ReqDraftRep : eval.heap.ReqDraft → Requirement → Prop
   | .ScalePositive m u y, .scalePositive m' u' s =>
     NatRep m m' ∧ NatRep u u' ∧ ∃ q, y = numDraft q ∧ Rational.Valid q ∧ Rational.toQ q = s
   | .ListNotEmpty, .listNotEmpty => True
-  | .ExactScalePositive m u x, .exactScalePositive m' u' v =>
-    NatRep m m' ∧ NatRep u u' ∧ ValueRep nodes heap x.val v
   | .CountWhole u, .countWhole v => ValueRep nodes heap u.val v
   | .Match a, .match_ ws => List.Forall₂ (ValueRep nodes heap) (a.val.map (·.val)) ws
   | .KeyContainsValue u, .keyContainsValue v => ValueRep nodes heap u.val v
@@ -221,9 +206,6 @@ theorem reqRep_iff_draft {r : eval.heap.Req} {rd : eval.heap.ReqDraft} (hr : Req
   case Shape.Shape.shape u t T =>
     exact ⟨fun ⟨t', ht, hT⟩ => by rw [hr] at ht; cases ht; exact hT, fun hT => ⟨t, hr, hT⟩⟩
   case StepPositive.StepPositive.stepPositive => rw [hr]
-  case ExactScalePositive.ExactScalePositive.exactScalePositive =>
-    obtain ⟨rfl, rfl, rfl⟩ := hr
-    rfl
   case CountWhole.CountWhole.countWhole => rw [hr]
   case KeyContainsValue.KeyContainsValue.keyContainsValue => rw [hr]
   case WithinExactLimit.WithinExactLimit.withinExactLimit => rw [hr]
@@ -276,16 +258,6 @@ theorem valueRep_iff_view (hc : heap.cells.val[i]? = some c) (hv : eval.heap.vie
       cases d <;> simp only [CellDraft] at hd; simp only [ValueDraftRep]
       exact ⟨⟨_, numberDraftOf_fun hd.1 ((numberRep_iff _ _ _).mp hr), hv', hq⟩,
         (cellMeasRep_iff hd.2).mp hm⟩
-    | radical h0 hm hd0 c k r =>
-      cases hc.symm.trans h0
-      cases d <;> simp only [CellDraft] at hd
-      obtain ⟨rfl,_,eq⟩ := hd
-      exact ⟨by rw [eq]; exact hm.2,hd0,c,k,r⟩
-    | pair h0 hm hd0 he c k r z t u =>
-      cases hc.symm.trans h0
-      cases d <;> simp only [CellDraft] at hd
-      obtain ⟨rfl,_,eq⟩ := hd
-      exact ⟨by rw [eq]; exact hm.2,hd0,he,c,k,r,z,t,u⟩
     | text h0 hs hp =>
       cases hc.symm.trans h0
       cases d <;> simp only [CellDraft] at hd; simp only [ValueDraftRep]
@@ -312,17 +284,7 @@ theorem valueRep_iff_view (hc : heap.cells.val[i]? = some c) (hv : eval.heap.vie
       rw [hd.2.1, hd.2.2.2]
       exact hr
   · intro h
-    cases v
-    case radical x D =>
-      cases x <;> cases d <;> simp only [ValueDraftRep] at h
-      all_goals cases c <;> simp only [CellDraft] at hd
-      · obtain ⟨rfl,span,eq⟩ := hd
-        obtain ⟨dm,nn,c,k,r⟩ := h
-        exact .radical hc ⟨span,eq ▸ dm⟩ nn c k r
-      · obtain ⟨rfl,span,eq⟩ := hd
-        obtain ⟨dm,nn,ne,c,k,r,z,t,u⟩ := h
-        exact .pair hc ⟨span,eq ▸ dm⟩ nn ne c k r z t u
-    all_goals cases d <;> simp only [ValueDraftRep] at h
+    cases d <;> cases v <;> simp only [ValueDraftRep] at h
     all_goals cases c <;> simp only [CellDraft] at hd
     all_goals first
       | (subst_vars; exact .bool hc)

@@ -24,14 +24,16 @@ namespace Lemma.Ir
 
 /-- A read `σ` of the rule of `π` is not one through the value of an operand that the world reads
 through late (`Late.World.CutAt`): it is that operand, or the rule is that of a `lookup`, whose other
-reads are its keys. -/
+reads are its keys. And it is no element of a list that may change. -/
 def ThroughOk (w : Late.World) (π σ : Place) : Prop :=
-  ∀ x, (π.expr.through? = some x ∨ ∃ b, π.expr.bodyOp? = some (x, b)) → w.CutAt π.frame x →
-    σ = ⟨π.frame, x⟩ ∨ ∃ t ks, π.expr = .lookup t ks
+  (∀ x, (π.expr.through? = some x ∨ ∃ b, π.expr.bodyOp? = some (x, b)) → w.CutAt π.frame x →
+    σ = ⟨π.frame, x⟩ ∨ ∃ t ks, π.expr = .lookup t ks) ∧
+  ∀ x b, π.expr.bodyOp? = some (x, b) → w.Changes ⟨π.frame, x⟩ → σ = ⟨π.frame, x⟩
 
 /-- A rule that reads nothing through the value of an operand. -/
 theorem throughOk_none {w : Late.World} {π σ : Place} (h1 : π.expr.through? = none)
     (h2 : π.expr.bodyOp? = none) : ThroughOk w π σ := by
+  refine ⟨?_, fun x b h => by rw [h2] at h; cases h⟩
   rintro x (h | ⟨b, h⟩)
   · rw [h1] at h; cases h
   · rw [h2] at h; cases h
@@ -39,8 +41,9 @@ theorem throughOk_none {w : Late.World} {π σ : Place} (h1 : π.expr.through? =
 /-- No late read through an operand of the rule: every read is one that it may have. -/
 theorem throughOk_of_not_cut {w : Late.World} {π : Place}
     (h : ∀ x, (π.expr.through? = some x ∨ ∃ b, π.expr.bodyOp? = some (x, b)) → ¬ w.CutAt π.frame x)
+    (hb : ∀ x b, π.expr.bodyOp? = some (x, b) → ¬ w.Changes ⟨π.frame, x⟩)
     (σ : Place) : ThroughOk w π σ :=
-  fun x hx hc => absurd hc (h x hx)
+  ⟨fun x hx hc => absurd hc (h x hx), fun x b hx hc => absurd hc (hb x b hx)⟩
 
 /-- **The rule of `π` reads `σ` after places given**: a step of the rule of `π` reads `σ` at the
 position `k`, after places of `ps` whose outcomes in the memo are outcomes of the world. What it
@@ -105,11 +108,22 @@ theorem below_of_step (F : FamWorld w A) {M : Memo} {π σ : Place} {rs : List P
     (ht : ThroughOk w π σ)
     (hpre : ∀ j < k, ∀ r o', rs[j]? = some r → M r = some o' → Late.MayOut w r o') :
     Below w A π σ := by
-  refine below_of_mu (fun hl => by rw [leaf_step_noRead hl hs] at hk; cases hk) ?_
+  have hW : Late.Within w A π σ := by
+    by_cases h : ∃ x, ((π.expr.through? = some x ∧ ∀ t ks, π.expr ≠ .lookup t ks) ∧ w.CutAt π.frame x) ∨
+        ((∃ b, π.expr.bodyOp? = some (x, b)) ∧ w.Changes ⟨π.frame, x⟩)
+    · obtain ⟨x, ⟨⟨hx, hnl⟩, hc⟩ | ⟨⟨b, hx⟩, hc⟩⟩ := h
+      · rcases ht.1 x (Or.inl hx) hc with rfl | ⟨t, ks, h⟩
+        · exact .same
+        · exact absurd h (hnl t ks)
+      · rw [ht.2 x b hx hc]
+        exact .same
+    · exact Late.step_within F hg hs hk hpre (fun x hx hl hc => h ⟨x, Or.inl ⟨⟨hx, hl⟩, hc⟩⟩)
+        fun l b hb hc => h ⟨l, Or.inr ⟨⟨b, hb⟩, hc⟩⟩
+  refine below_of_mu (fun hl => by rw [leaf_step_noRead hl hs] at hk; cases hk) ?_ hW
   by_cases h : ∃ x, (π.expr.through? = some x ∨ ∃ b, π.expr.bodyOp? = some (x, b)) ∧
       w.CutAt π.frame x ∧ ∀ t ks, π.expr ≠ .lookup t ks
   · obtain ⟨x, hx, hc, hnl⟩ := h
-    rcases ht x hx hc with rfl | ⟨t, ks, h⟩
+    rcases ht.1 x hx hc with rfl | ⟨t, ks, h⟩
     · obtain ⟨Φ, e⟩ := π
       rcases hx with hx | ⟨b, hx⟩
       · simp only at hx
@@ -137,7 +151,7 @@ theorem below_of_errRead (F : FamWorld w A) {ps : List Place} {π σ : Place} (h
 /-- The place of an element with the expression of a list operator, over a list that its operand may
 be, is below the operator. -/
 theorem below_element_place (F : FamWorld w A) {Φ : Frame} {x l b : Expr} {v : Value} {ts : List Thunk}
-    (hg : Late.GoodP w A ⟨Φ, x⟩) (hb : x.bodyOp? = some (l, b)) (hc : ¬ w.CutAt Φ l) (hl : Late.MayOut w ⟨Φ, l⟩ (.val v))
+    (hg : Late.GoodP w A ⟨Φ, x⟩) (hb : x.bodyOp? = some (l, b)) (hc : ¬ w.Changes ⟨Φ, l⟩) (hl : Late.MayOut w ⟨Φ, l⟩ (.val v))
     (hv : v.asList? = some ts) {ρ : Place} (hρ : ρ ∈ elementPlaces x Φ ts b) :
     Below w A ⟨Φ, x⟩ ρ := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hρ
@@ -153,6 +167,7 @@ theorem below_element_place (F : FamWorld w A) {Φ : Frame} {x l b : Expr} {v : 
   refine below_of_mu (not_leaf_of ?_ ?_) (Late.via_rank (M := fun _ => some (.val v))
     (pre := [⟨Φ, l⟩]) F hg ?_ ?_ ?_ ?_ ?_ ?_ ?_ (.elem hb List.mem_cons_self rfl hv
       (List.getElem?_eq_getElem hlt)))
+    (Late.within_listed F.ranked hg hb hc hl hv (List.getElem?_eq_getElem hlt))
   · rintro f n args (rfl : x = _); simp [Expr.bodyOp?] at hb
   · rintro l fb (rfl : x = _); simp [Expr.bodyOp?] at hb
   · intro r hr o ho
@@ -166,7 +181,7 @@ theorem below_element_place (F : FamWorld w A) {Φ : Frame} {x l b : Expr} {v : 
     simp only at hb'
     rw [hb] at hb'
     cases hb'
-    exact hc
+    exact fun h => hc h.2
   · rintro h; cases x <;> simp_all [Expr.bodyOp?, Expr.IsGiven]
   · rintro f n args (rfl : x = _); simp [Expr.bodyOp?] at hb
   · rintro m u (rfl : x = _); simp [Expr.bodyOp?] at hb
@@ -177,11 +192,14 @@ be, is below the operator. -/
 theorem below_picked (F : FamWorld w A) {Φ : Frame} {x l : Expr} {v : Value} {ts : List Thunk}
     {t : Thunk} {σ : Place} (hg : Late.GoodP w A ⟨Φ, x⟩)
     (hx : x = .first l ∨ x = .last l ∨ (∃ cnd, x = .find l cnd) ∨ x = .unique l ∨ x = .index l)
-    (hc : ¬ w.CutAt Φ l) (hl : Late.MayOut w ⟨Φ, l⟩ (.val v)) (hv : v.asList? = some ts) (ht : t ∈ ts)
+    (hc : ¬ w.Changes ⟨Φ, l⟩) (hl : Late.MayOut w ⟨Φ, l⟩ (.val v)) (hv : v.asList? = some ts) (ht : t ∈ ts)
     (hσ : σ ∈ t.reads) :
     Below w A ⟨Φ, x⟩ σ := by
+  have hgl : Late.GoodP w A ⟨Φ, l⟩ := (F.ranked.operand hg (by
+    rcases hx with rfl | rfl | ⟨_, rfl⟩ | rfl | rfl <;> simp [Expr.bodyOp?, Expr.picksFrom?])).1
   refine below_of_mu (not_leaf_of ?_ ?_) (Late.via_rank (M := fun _ => some (.val v))
     (pre := [⟨Φ, l⟩]) F hg ?_ ?_ ?_ ?_ ?_ ?_ ?_ (.pick hx List.mem_cons_self rfl hv ht hσ))
+    (Late.within_reads F.ranked hgl hl hv ht hσ)
   · rintro f n args (rfl : x = _); simp at hx
   · rintro l fb (rfl : x = _); simp at hx
   · intro r hr o ho
@@ -191,13 +209,14 @@ theorem below_picked (F : FamWorld w A) {Φ : Frame} {x l : Expr} {v : Value} {t
   · intro x' hx' _
     simp only at hx'
     rcases hx with rfl | rfl | ⟨_, rfl⟩ | rfl | rfl <;>
-      simp only [Expr.through?, Option.some.injEq, reduceCtorEq] at hx' <;> subst hx' <;> exact hc
+      simp only [Expr.through?, Option.some.injEq, reduceCtorEq] at hx' <;> subst hx' <;>
+      exact fun h => hc h.2
   · intro l' b' hb'
     simp only at hb'
     rcases hx with rfl | rfl | ⟨_, rfl⟩ | rfl | rfl <;>
       simp only [Expr.bodyOp?, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hb'
     obtain ⟨rfl, -⟩ := hb'
-    exact hc
+    exact fun h => hc h.2
   · intro h
     rcases hx with rfl | rfl | ⟨_, rfl⟩ | rfl | rfl <;> exact h
   · rintro f n args (rfl : x = _); simp at hx
@@ -206,9 +225,34 @@ theorem below_picked (F : FamWorld w A) {Φ : Frame} {x l : Expr} {v : Value} {t
 
 /-! ## The error of a rule -/
 
-/-- A place that a rule of `π` asks for: it has no set given, and is below `π`. -/
+/-- A place that the rule of `π` needs: it is below `π`, and one that the rule may ask for (`Wants`). -/
+def Wanted (w : Late.World) (A : Annotations) (π ρ : Place) : Prop :=
+  Below w A π ρ ∧ Wants w.ctx (GoodOut w A) π ρ
+
+/-- The place that an error of a rule reports, when the places given are good. -/
+theorem wanted_of_errRead (F : FamWorld w A) {ps : List Place} {π σ : Place} (hg : Late.GoodP w A π)
+    (hp : ∀ ρ ∈ ps, Late.GoodP w A ρ) (h : AStepErrRead w ps π σ) : Wanted w A π σ := by
+  refine ⟨below_of_errRead F hg h, ?_⟩
+  obtain ⟨M, rs, o, k, hs, hk, -, hpre⟩ := h
+  exact .read hs hk fun j hj r x hr hx => ⟨hp r (hpre j hj r hr).1, (hpre j hj r hr).2 x hx⟩
+
+theorem wanted_element (F : FamWorld w A) {Φ : Frame} {x l b : Expr} {v : Value} {ts : List Thunk}
+    (hg : Late.GoodP w A ⟨Φ, x⟩) (hb : x.bodyOp? = some (l, b)) (hc : ¬ w.Changes ⟨Φ, l⟩) (hl : Late.MayOut w ⟨Φ, l⟩ (.val v))
+    (hv : v.asList? = some ts) {ρ : Place} (hρ : ρ ∈ elementPlaces x Φ ts b) : Wanted w A ⟨Φ, x⟩ ρ :=
+  ⟨below_element_place F hg hb hc hl hv hρ,
+    .element hb ⟨(F.ranked.operand hg (Or.inl (by simp [hb]))).1, hl⟩ hv hρ⟩
+
+theorem wanted_picked (F : FamWorld w A) {Φ : Frame} {x l : Expr} {v : Value} {ts : List Thunk}
+    {t : Thunk} {σ : Place} (hg : Late.GoodP w A ⟨Φ, x⟩)
+    (hx : x = .first l ∨ x = .last l ∨ (∃ cnd, x = .find l cnd) ∨ x = .unique l ∨ x = .index l)
+    (hc : ¬ w.Changes ⟨Φ, l⟩) (hl : Late.MayOut w ⟨Φ, l⟩ (.val v)) (hv : v.asList? = some ts) (ht : t ∈ ts)
+    (hσ : σ ∈ t.reads) : Wanted w A ⟨Φ, x⟩ σ :=
+  ⟨below_picked F hg hx hc hl hv ht hσ, .pick hx ⟨(F.ranked.operand hg (by
+    rcases hx with rfl | rfl | ⟨_, rfl⟩ | rfl | rfl <;> simp [Expr.bodyOp?, Expr.picksFrom?])).1, hl⟩ hv ht hσ⟩
+
+/-- A place that a rule of `π` asks for: it has no set given, and the rule needs it. -/
 def Asks (w : Late.World) (A : Annotations) (gs : List Place) (π ρ : Place) : Prop :=
-  ρ ∉ gs ∧ Below w A π ρ
+  ρ ∉ gs ∧ Wanted w A π ρ
 
 /-- **The error of a rule of `π`**: a stop for want of an index; or a place needed, and others that
 went to `more`, each asked for once. -/

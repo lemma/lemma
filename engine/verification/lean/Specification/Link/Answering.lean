@@ -35,12 +35,11 @@ theorem forall₂_exists_left {α β : Type} {R : α → β → Prop} {l₁ : Li
 
 /-- The data of a context that stand for the context, and the context that `Ctx::new` makes of
 them and what `Prepared::new` makes of their program and annotations. -/
-theorem ctx_ready (hn : NewRefines) (hE : EncodeExists) {c : Ctx} (hc : c.Representable) :
+theorem ctx_ready (hn : NewRefines) {c : Ctx} (hc : c.Representable)
+    (hex : ∃ d, CtxDataRep d c ∧ InitialHeap c d.heap) :
     ∃ (d : CtxData) (ctx : eval.context.Ctx), encodeCtx c = some d ∧ runCtx d = some ctx ∧
       CtxRep ctx d.heap c ∧ WfCtx ctx d.heap ∧ InitialHeap c d.heap := by
   classical
-  obtain ⟨d0, hd0, hi0⟩ := hE.2 c hc
-  have hex : ∃ d, CtxDataRep d c ∧ InitialHeap c d.heap := ⟨d0, hd0, hi0⟩
   have henc : encodeCtx c = some hex.choose := by
     unfold encodeCtx
     rw [dite_eq_left hex]
@@ -50,6 +49,16 @@ theorem ctx_ready (hn : NewRefines) (hE : EncodeExists) {c : Ctx} (hc : c.Repres
     rw [okOpt_eq_some.mpr hp]
     exact okOpt_eq_some.mpr hnew
   exact ⟨hex.choose, ctx, henc, hrun, hrep, hwf, hex.choose_spec.2⟩
+
+/-- A request that no Rust data stand for has no encoding, and its work is more than the machine has
+the indices for. -/
+theorem encode_none (hE : EncodeExists) {c : Ctx} (hc : c.Representable)
+    (hex : ¬ ∃ d, CtxDataRep d c ∧ InitialHeap c d.heap) :
+    encodeCtx c = none ∧ ¬ 64 * c.requestWork < 2 ^ Usize.numBits := by
+  classical
+  refine ⟨?_, fun h => hex (hE.2 c hc h)⟩
+  unfold encodeCtx
+  rw [dite_eq_right hex]
 
 theorem decodeMemo_spec {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {m : eval.outcome.Memo} (h : ∃ es, MemoRep c nodes heap m es) :
@@ -79,10 +88,10 @@ theorem decodeReports_spec {rs : alloc.vec.Vec plan.reports.Report} {xs : List R
 /-! ## Runs -/
 
 /-- A function that does not stop and returns what the law says meets the contract of a call with
-no event. -/
+any events. -/
 theorem runOk_meets {α β : Type} {r : Result α} {a : α} {f : α → β} {law : β → Prop}
-    (hr : r = .ok a) (hlaw : law (f a)) :
-    (runOk r f).Meets rustMachine Execution.free law := by
+    {events : List Execution.Event} (hr : r = .ok a) (hlaw : law (f a)) :
+    (runOk r f).Meets rustMachine events law := by
   unfold runOk
   rw [okOpt_eq_some.mpr hr]
   exact ⟨(fun h => nomatch h), (fun b hb => by cases hb; exact hlaw), (fun cause hc => nomatch hc),
@@ -108,12 +117,26 @@ theorem runStop_meets {α β : Type} {work : Nat}
     · intro cause hc
       cases hc
       refine ⟨[], .index (64 * work), [], rfl, ?_, ?_⟩
-      · exact if_neg hbig
+      · exact ite_eq_right hbig
       · intro pre a post hpre
         simp at hpre
     · intro _ hs
       obtain ⟨a, ha⟩ := hcomp (hs.1.1 (64 * work) (by simp [Execution.demand]))
       cases ha
+
+/-- A stop for the indices of a work that the machine has not the indices for meets the contract. -/
+theorem stopped_meets {β : Type} {work : Nat} {law : β → Prop}
+    (hbig : ¬ 64 * work < 2 ^ Usize.numBits) :
+    (Execution.Run.stopped (.index (64 * work)) : Execution.Run β).Meets rustMachine
+      (Execution.demand work) law := by
+  refine ⟨(fun h => nomatch h), (fun b hb => nomatch hb), ?_, ?_⟩
+  · intro cause hc
+    cases hc
+    refine ⟨[], .index (64 * work), [], rfl, ite_eq_right hbig, ?_⟩
+    intro pre a post hpre
+    simp at hpre
+  · intro _ hs
+    exact absurd (hs.1.1 (64 * work) (by simp [Execution.demand])) hbig
 
 /-- What a function that may stop returned, when its run returned. -/
 theorem runStop_returned {α β : Type} {work : Nat}
@@ -139,17 +162,25 @@ theorem rustAnswer_meets {W : Works}
     {run : eval.context.Ctx → eval.heap.Heap →
       Result (core.result.Result eval.outcome.Memo eval.storage.Stop × eval.heap.Heap)}
     {law : Ctx → List Entry → Prop} (hn : NewRefines) (hE : EncodeExists)
-    (hA : AnswerRefines W run law) {c : Ctx} (hδ : c.δ = δRust) (hc : c.Representable)
+    (hW : ∀ c es, c.requestWork ≤ W.answer c es) (hA : AnswerRefines W run law) {c : Ctx} (hδ : c.δ = δRust) (hc : c.Representable)
     (hS : Setup c c.ann) (hex : ∃ es, law c es) :
     ∃ es, law c es ∧
       (rustAnswer W run law c).Meets rustMachine (Execution.demand (W.answer c es)) (law c) := by
   classical
-  obtain ⟨d, ctx, hd, hr, hrep, hwf, hinit⟩ := ctx_ready hn hE hc
-  obtain ⟨r, heap', hrun, hret⟩ := hA ctx d.heap c hex.choose hrep hwf hinit hc hδ hS hex.choose_spec
   refine ⟨hex.choose, hex.choose_spec, ?_⟩
   have hw : answerWork W c law = W.answer c hex.choose := by
     unfold answerWork
     rw [dite_eq_left hex]
+  by_cases henc : ∃ d, CtxDataRep d c ∧ InitialHeap c d.heap
+  swap
+  · obtain ⟨hnone, hbig⟩ := encode_none hE hc henc
+    unfold rustAnswer
+    rw [hnone]
+    simp only
+    rw [hw]
+    exact stopped_meets fun h => hbig (lt_of_le_of_lt (Nat.mul_le_mul_left 64 (hW c _)) h)
+  obtain ⟨d, ctx, hd, hr, hrep, hwf, hinit⟩ := ctx_ready hn hc henc
+  obtain ⟨r, heap', hrun, hret⟩ := hA ctx d.heap c hex.choose hrep hwf hinit hc hδ hS hex.choose_spec
   unfold rustAnswer
   rw [hd]
   simp only
@@ -173,7 +204,12 @@ theorem rustTotal_returned {W : Works} (hn : NewRefines) (hE : EncodeExists)
       MemoRep c ctx.program.exprs.nodes.val heap1 memo ts ∧
       PlaceRep ctx.program.exprs.nodes.val heap1 hpl.choose.place π := by
   classical
-  obtain ⟨d, ctx, hd, hr, hrep, hwf, hinit⟩ := ctx_ready hn hE hc
+  have henc : ∃ d, CtxDataRep d c ∧ InitialHeap c d.heap := by
+    by_contra h
+    unfold rustAnswer at hts
+    rw [(encode_none hE hc h).1] at hts
+    cases hts
+  obtain ⟨d, ctx, hd, hr, hrep, hwf, hinit⟩ := ctx_ready hn hc henc
   obtain ⟨r, heap1, hrun, hret⟩ := ht ctx d.heap c hex.choose hrep hwf hinit hc hδ hS hex.choose_spec
   unfold rustAnswer at hts
   rw [hd] at hts
@@ -196,6 +232,7 @@ theorem rustTotal_returned {W : Works} (hn : NewRefines) (hE : EncodeExists)
 theorem answering_of_refines {W : Works} (hn : NewRefines) (hp : PlanRefines) (hl : ListsRefines)
     (hi : IntakeRefines) (he : EvalRefines W) (hs : SweepRefines W) (ht : TotalRefines W)
     (hx : ExplainRefines W) (hq : QueryRefines W) (hm : MustRefines W) (hE : EncodeExists)
+    (hWr : ∀ c, W.request c = c.requestWork) (hW : ∀ c es, c.requestWork ≤ W.answer c es)
     (hf : Faithful δRust) (hdet : ∀ c, Determinism c) (hex : AnswersExist) :
     Answering (rustFunctions W) W := by
   classical
@@ -240,10 +277,15 @@ theorem answering_of_refines {W : Works} (hn : NewRefines) (hp : PlanRefines) (h
     exact hiff
   · -- intake
     intro c hc hPl
-    obtain ⟨d, ctx, hd, hr, hrep, hwf, hinit⟩ := ctx_ready hn hE hc
-    obtain ⟨b, hint, hiff⟩ := hi ctx d.heap c hrep hwf hc hPl
-    change (rustIntake c).Meets _ _ _
+    change (rustIntake W c).Meets _ _ _
     unfold rustIntake
+    by_cases henc : ∃ d, CtxDataRep d c ∧ InitialHeap c d.heap
+    swap
+    · obtain ⟨hnone, hbig⟩ := encode_none hE hc henc
+      rw [hnone]
+      exact stopped_meets (by rw [hWr]; exact hbig)
+    obtain ⟨d, ctx, hd, hr, hrep, hwf, hinit⟩ := ctx_ready hn hc henc
+    obtain ⟨b, hint, hiff⟩ := hi ctx d.heap c hrep hwf hc hPl
     rw [hd]
     simp only
     rw [hr]
@@ -253,9 +295,9 @@ theorem answering_of_refines {W : Works} (hn : NewRefines) (hp : PlanRefines) (h
     intro c A hδ hc hS
     obtain rfl := hS.ann
     obtain ⟨xe, xs, xt⟩ := hex c hc hδ hS
-    have hEv := rustAnswer_meets hn hE he hδ hc hS xe
-    have hSw := rustAnswer_meets hn hE hs hδ hc hS xs
-    have hTo := rustAnswer_meets hn hE ht hδ hc hS xt
+    have hEv := rustAnswer_meets hn hE hW he hδ hc hS xe
+    have hSw := rustAnswer_meets hn hE hW hs hδ hc hS xs
+    have hTo := rustAnswer_meets hn hE hW ht hδ hc hS xt
     refine ⟨hEv, hSw, hTo, ?_, ?_⟩
     · intro es ss h1 h2
       obtain ⟨_, _, m1⟩ := hEv
@@ -272,7 +314,7 @@ theorem answering_of_refines {W : Works} (hn : NewRefines) (hp : PlanRefines) (h
     obtain rfl := hS.ann
     obtain ⟨-, -, xt⟩ := hex c hc hδ hS
     have hlawT : TotalLaw c ts := by
-      obtain ⟨_, _, m⟩ := rustAnswer_meets hn hE ht hδ hc hS xt
+      obtain ⟨_, _, m⟩ := rustAnswer_meets hn hE hW ht hδ hc hS xt
       exact m.sound _ hts
     obtain ⟨d, ctx, memo, heap1, hpl, hd, hr, hrep, hwf, hinit, hev, hwfh, hdec, hmem, hpr⟩ :=
       rustTotal_returned hn hE ht hδ hc hS xt hts hπ

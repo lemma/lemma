@@ -101,7 +101,6 @@ theorem fin_skel_finite : ∀ v : Value, {x | finSkel v x}.Finite
   | .bool _ => Set.finite_empty.subset fun x hx => by cases hx
   | .num _ => Set.finite_empty.subset fun x hx => by cases hx
   | .amt _ _ => Set.finite_empty.subset fun x hx => by cases hx
-  | .radical _ _ => Set.finite_empty.subset fun x hx => by cases hx
   | .text _ => Set.finite_empty.subset fun x hx => by cases hx
 
 /-- A rigid value passes on no list. -/

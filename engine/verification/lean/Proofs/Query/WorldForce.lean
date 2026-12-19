@@ -146,11 +146,11 @@ theorem RepOf.join_top (hw : WfHeap nodes heap) (hfit : Fit heap 64) {a : eval.q
 
 /-- The place of a pending element of a list that a place which is no leaf needs is below it. -/
 theorem below_elem {w : Late.World} {A : Annotations} (H : Late.RankedWorld w A) {lp : Place}
-    (hnl : ¬ LeafW w π) (hl : Late.GoodP w A lp ∧ μ w A lp < μ w A π) {e : Expr} {Ψ : Frame}
-    (ht : w.Tight lp) (h : Late.ElemFrom w lp (.pending e Ψ)) : Below w A π ⟨Ψ, e⟩ := by
+    (hnl : ¬ LeafW w π) (hl : Late.GoodP w A lp ∧ μ w A lp < μ w A π)
+    (hW : Late.Within w A π lp) {e : Expr} {Ψ : Frame} (ht : w.Tight lp) (h : Late.ElemFrom w lp (.pending e Ψ)) : Below w A π ⟨Ψ, e⟩ := by
   obtain ⟨h1, h2⟩ := H.elem hl.1 h
   replace h2 := h2 ht
-  exact below_of_mu hnl ⟨h1, h2.trans_lt hl.2⟩
+  exact below_of_mu hnl ⟨h1, h2.trans_lt hl.2⟩ (hW.trans (Late.within_elem H hl.1 h))
 
 /-! ## `force_rep` -/
 
@@ -211,12 +211,13 @@ theorem force_rep_spec (A : At nodes c w R E id.val π pi W heap ps) {t : Usize}
 theorem post_need {W1 : eval.query.world.World} {heap1 : eval.heap.Heap} {ps1 : List Place} {n : Nat}
     {id : Nat} (M : Move nodes c w id W heap ps W1 heap1 ps1 n) {q : eval.outcome.Place}
     {v : alloc.vec.Vec eval.outcome.Place} (hlen : v.val.length + 1 ≤ Usize.max)
+    (hnd : (q :: v.val).Nodup)
     (hneed : ∀ x ∈ q :: v.val, NeedOf nodes c w W1 heap1 ps1 π x)
     (hasked : ∀ a : alloc.vec.Vec eval.outcome.Place, W1.asked.val[id]? = some a →
       a.val.Nodup ∧ ∀ p ∈ a.val, Finished nodes W1 heap1 ps1 p ∨ p ∈ q :: v.val) {T : Type}
     {Q : T → List Place → Prop} :
     Post nodes c w R E id π W heap ps (.Err (.Need q)) { W1 with wanted := v } heap1 Q :=
-  ⟨ps1, n, ⟨{ M.step with core := { M.step.core with } }, M.finished, M.records, M.asked⟩, hlen,
+  ⟨ps1, n, ⟨{ M.step with core := { M.step.core with } }, M.finished, M.records, M.asked, M.laterIn, M.grown⟩, hlen, hnd,
     hneed, hasked⟩
 
 /-- The places after the first of some. -/
@@ -266,8 +267,10 @@ theorem elements_known_spec (A : At nodes c w R E id.val π pi W heap ps) (hfit 
         W1.gives, W1.stack, W1.paths, W1.named, W1.met, W1.ways, W1.walk_index, W1.walks, W1.globals,
         W1.global_sets, miss, i) ∧ i.val ≤ s.items.val.length ∧ miss.val.length ≤ i.val ∧
       Move nodes c w id.val W heap ps W1 heap ps1 n ∧ Known nodes c w R E id.val W1 heap ps1 ∧
-      ∀ q ∈ miss.val, NeedOf nodes c w W1 heap ps1 π q)
-  · rintro x ⟨W1, miss, i, ps1, n, rfl, hi, hml, M, K, hneed⟩
+      (∀ q ∈ miss.val, NeedOf nodes c w W1 heap ps1 π q) ∧ miss.val.Nodup ∧
+      ∀ q ∈ miss.val, ∃ (j : Nat) (x : Usize) (e : _) (Ψ : _), j < i.val ∧ s.items.val[j]? = some x ∧
+        ThunkRep nodes heap x.val (.pending e Ψ) ∧ PlaceRep nodes heap q ⟨Ψ, e⟩)
+  · rintro x ⟨W1, miss, i, ps1, n, rfl, hi, hml, M, K, hneed, hmn, hfrom⟩
     have A1 := A.next M K
     unfold eval.query.world.World.elements_known_loop.body
     dsimp only
@@ -288,7 +291,8 @@ theorem elements_known_spec (A : At nodes c w R E id.val π pi W heap ps) (hfit 
         rw [ho1 v rfl]
         simp only [hi5, bind_ok, spec_ok]
         refine ⟨⟨W1, miss, i5, ps1, n, rfl, by simp at hi5v; omega, by simp at hi5v; omega, M, K,
-          hneed⟩, by simp at hi5v; omega⟩
+          hneed, hmn, fun q hq => (hfrom q hq).imp fun j => Exists.imp fun _ => Exists.imp fun _ =>
+            Exists.imp fun _ h => ⟨by simp at hi5v; omega, h.2⟩⟩, by simp at hi5v; omega⟩
       | pending e Ψ =>
         obtain ⟨p, rfl, hp⟩ := ho2 e Ψ rfl
         have hbel := hb e Ψ ((hxE _).mpr ⟨_, hmem, hτ⟩)
@@ -315,19 +319,42 @@ theorem elements_known_spec (A : At nodes c w R E id.val π pi W heap ps) (hfit 
           | true =>
             simp only [↓reduceIte, hi5, bind_ok, spec_ok]
             exact ⟨⟨W2, miss, i5, ps2, n + m, rfl, by simp at hi5v; omega, by simp at hi5v; omega,
-              M.trans M2, K2, hneed2⟩, by simp at hi5v; omega⟩
+              M.trans M2, K2, hneed2, hmn, fun q hq => (hfrom q hq).imp fun j => Exists.imp fun _ =>
+                Exists.imp fun _ => Exists.imp fun _ h => ⟨by simp at hi5v; omega, h.2⟩⟩,
+              by simp at hi5v; omega⟩
           | false =>
             obtain ⟨m1, hm1, hm1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec miss p (by omega))
             simp only [Bool.false_eq_true, ↓reduceIte, hm1, hi5, bind_ok, spec_ok]
             refine ⟨⟨W2, m1, i5, ps2, n + m, rfl, by simp at hi5v; omega, by
-              rw [hm1v]; simp at hi5v ⊢; omega, M.trans M2, K2, fun q hq => ?_⟩, by
+              rw [hm1v]; simp at hi5v ⊢; omega, M.trans M2, K2, fun q hq => ?_, ?_, fun q hq => ?_⟩, by
               simp at hi5v; omega⟩
+            rotate_left
+            · rw [hm1v]
+              refine List.nodup_append.mpr ⟨hmn, List.nodup_singleton _, ?_⟩
+              rintro a ha b hb rfl
+              rw [List.mem_singleton] at hb
+              subst hb
+              obtain ⟨k, x, e', Ψ', hk, hx, ht, hp'⟩ := hfrom _ ha
+              cases Lists.placeFun hp hp'
+              have he := A.known.wf.2.2.2.2.1 _ _ _ ht hτ
+              have hki := (hxs.2.1.getElem?_inj (i := k) (j := i.val)
+                (by rw [← hxs.1, List.length_map]; omega)).mp (by
+                  rw [← hxs.1, List.getElem?_map, List.getElem?_map, hx, List.getElem?_eq_getElem hlt']
+                  simp [he])
+              omega
+            · rw [hm1v] at hq
+              rcases List.mem_append.mp hq with hq | hq
+              · exact (hfrom q hq).imp fun j => Exists.imp fun _ => Exists.imp fun _ =>
+                  Exists.imp fun _ h => ⟨by simp at hi5v; omega, h.2⟩
+              · rw [List.mem_singleton] at hq
+                subst hq
+                exact ⟨i.val, _, e, Ψ, by simp at hi5v; omega, List.getElem?_eq_getElem hlt', hτ, hp⟩
             rw [hm1v] at hq
             rcases List.mem_append.mp hq with hq | hq
             · exact hneed2 q hq
             · rw [List.mem_singleton] at hq
               subst hq
-              refine ⟨_, hp, hbel.1, hbel.2, fun k hk => ?_⟩
+              refine ⟨_, hp, hbel.1, hbel.2.1, fun k hk => ?_, hbel.2.2⟩
               rw [(K2.core.table.2.1.getElem?_inj (List.getElem?_eq_some_iff.mp hj).1).mp
                 (hj.trans hk.symm)] at hb1
               exact hb1
@@ -345,12 +372,12 @@ theorem elements_known_spec (A : At nodes c w R E id.val π pi W heap ps) (hfit 
         rw [vec_index_ok (u := 0#usize) (x := q) (by simp [hm])]
         simp only [Bool.false_eq_true, ↓reduceIte, hsl, hv, bind_ok, spec_ok]
         have hlv : miss.val.length = v.val.length + 1 := by rw [hm, hvl]; rfl
-        refine post_need (W1 := W1) M (by omega) (fun x hx => hneed x ?_) fun a ha =>
+        refine post_need (W1 := W1) M (by omega) (by rw [hvl, ← hm]; exact hmn) (fun x hx => hneed x ?_) fun a ha =>
           ⟨(K.asked a ha).1, fun p hp => Or.inl ((K.asked a ha).2 p hp)⟩
         rw [hm, ← hvl]
         exact hx
   · exact ⟨W, _, _, ps, 0, rfl, by simp, by simp [alloc.vec.Vec.new], A.refl, A.known, by
-      simp [alloc.vec.Vec.new]⟩
+      simp [alloc.vec.Vec.new], by simp [alloc.vec.Vec.new], by simp [alloc.vec.Vec.new]⟩
 
 /-! ## `by_elements` -/
 
@@ -382,7 +409,7 @@ theorem kind_eq' (a b : eval.query.world.Kind) :
 found. -/
 theorem late_rep_spec (A : At nodes c w R E id.val π pi W heap ps) (hc : w.cut) {t : Usize}
     {τ : Thunk} (ht : ThunkRep nodes heap t.val τ)
-    (hg : ∀ e Ψ, τ = .pending e Ψ → Late.GoodP w c.ann ⟨Ψ, e⟩) :
+    (hg : ∀ e Ψ, τ = .pending e Ψ → Near w c.ann π ⟨Ψ, e⟩) :
     eval.query.world.World.late_rep W heap t ⦃ r => r.2.2 = heap ∧
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 heap fun x _ =>
         RepRep nodes heap x (forceRep E τ) ⦄ := by
@@ -418,7 +445,7 @@ round before found. -/
 theorem late_outcomes_spec (A : At nodes c w R E id.val π pi W heap ps) (hc : w.cut)
     (hfit : Fit heap 16) {s : eval.query.table.IdSet} {xs : List Nat} {els : List Thunk}
     (hts : IdSetRep s xs) (htf : List.Forall₂ (fun i t => ThunkRep nodes heap i t) xs els)
-    (hg : ∀ e Ψ, Thunk.pending e Ψ ∈ els → Late.GoodP w c.ann ⟨Ψ, e⟩)
+    (hg : ∀ e Ψ, Thunk.pending e Ψ ∈ els → Near w c.ann π ⟨Ψ, e⟩)
     {rep : eval.query.table.Rep} {B : ARep} (hB : RepOf nodes heap rep B) :
     eval.query.world.World.late_outcomes W heap s rep ⦃ r => r.2.2.1 = heap ∧
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 heap fun _ _ =>
@@ -486,7 +513,7 @@ the places of the pending ones among the reads. -/
 theorem by_elements_spec (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit heap 16)
     {lr : eval.query.table.Record} {ρ : Place}
     (hl : RecAt nodes heap ps W.ways w ρ lr (R ρ))
-    (hgd : ∀ e Ψ, Thunk.pending e Ψ ∈ (R ρ).elems → Late.GoodP w c.ann ⟨Ψ, e⟩)
+    (hgd : ∀ e Ψ, Thunk.pending e Ψ ∈ (R ρ).elems → Near w c.ann π ⟨Ψ, e⟩)
     (hb : ¬ w.cut → ∀ e Ψ, Thunk.pending e Ψ ∈ (R ρ).elems → Below w c.ann π ⟨Ψ, e⟩)
     {rep : eval.query.table.Rep} {B : ARep} (hB : RepOf nodes heap rep B)
     {reads : eval.query.table.IdSet} {S : Place → Prop} (hr : PlacesOf ps reads S) :

@@ -192,10 +192,10 @@ theorem SearchRoom.of_counts {rp : ir.program.Program}
 
 def SearchOk (rp : ir.program.Program) : Prop :=
   SearchRoom rp ∧ rp.definitions.val.length < 2 ^ 32 ∧
-  (∀ D ∈ rp.definitions.val, reachedCount rp.exprs.nodes.val (defRoots D) ≤ 2 ^ 28) ∧
+  (∀ D ∈ rp.definitions.val, reachedCount rp.exprs.nodes.val (defRoots D) ≤ 2 ^ 32 - 1) ∧
   (∀ D ∈ rp.definitions.val, ∀ (e : Nat) (n : ir.program.Node),
     Reached rp.exprs.nodes.val (defRoots D) e → rp.exprs.nodes.val[e]? = some n →
-    (partsOutside n).length ≤ 2 ^ 28) ∧
+    (partsOutside n).length ≤ 2 ^ 32 - 1) ∧
   WfExprs rp.exprs.nodes.val ∧
   (∀ D ∈ rp.definitions.val, ∀ r ∈ defRoots D, r.2.val < rp.exprs.nodes.val.length)
 
@@ -213,7 +213,7 @@ theorem walk_root_spec (rp : ir.program.Program) (hok : SearchOk rp) {d k : Nat}
   have hDm : D ∈ rp.definitions.val := List.mem_of_getElem? hD
   have hdl : d < rp.definitions.val.length := (List.getElem?_eq_some_iff.mp hD).1
   have hpre := prefixCount_le hcount d
-  have hdB : d * 2 ^ 28 ≤ 2 ^ 32 * 2 ^ 28 := Nat.mul_le_mul_right _ (by omega)
+  have hdB : d * (2 ^ 32 - 1) ≤ (2 ^ 32 - 2) * (2 ^ 32 - 1) := Nat.mul_le_mul_right _ (by omega)
   have hd : d < Usize.max := hdl.trans_le rp.definitions.property
   have stackRoom : stackCap ≤ Usize.max ∨ 1 + partsTotal rp.exprs.nodes.val ≤ Usize.max := by
     rcases hmax with h | h

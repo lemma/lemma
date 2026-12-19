@@ -40,7 +40,7 @@ theorem ew_stepBody {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hop : ExprRep ctx.program.exprs.nodes.val place.expr.val e)
     (hl : ExprRep ctx.program.exprs.nodes.val xl.val l)
     (hb : ExprRep ctx.program.exprs.nodes.val xb.val body)
-    (hg : ∀ n, g n ≤ 4 * n + 7) (S : List Value → Prop)
+    (hg : ∀ n, g n ≤ 4 * n + 3) (S : List Value → Prop)
     (hTail : EWTailSpec ctx heap place kind F g S)
     (hS : ∀ x ts' os' xs, Memo.ofEntries es ⟨Φ, l⟩ = some (.val x) → x.asList? = some ts' →
       Gets (Memo.ofEntries es) (elementPlaces e Φ ts' body) os' →
@@ -118,7 +118,7 @@ theorem ewTailSpec_sum {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hT : ElemRep ty T) :
     EWTailSpec ctx heap place (eval.steps_lists.Kind.Sum ty)
-      (fun _ vs => sumOut c Φ T vs) (fun n => 4 * n + 5) (FoldSide .add T) := by
+      (fun _ vs => sumOut c Φ T vs) (fun n => 4 * n + 1) (FoldSide .add T) := by
   intro ts vs reads1 ts' xs hts hvs hn hxl hside
   exact ewTail_sum hP place Φ ty T ts vs reads1 xs hΦ hT hvs hside
 
@@ -126,7 +126,7 @@ theorem ewTailSpec_product {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {c : Ctx} (hP : PureEnv ctx heap c) (place : eval.outcome.Place) (Φ : Frame)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ) :
     EWTailSpec ctx heap place eval.steps_lists.Kind.Product
-      (fun _ vs => productOut c Φ vs) (fun n => 4 * n + 7) (fun xs => ∃ T, FoldSide .mul T xs) := by
+      (fun _ vs => productOut c Φ vs) (fun n => 4 * n + 3) (fun xs => ∃ T, FoldSide .mul T xs) := by
   intro ts vs reads1 ts' xs hts hvs hn hxl hside
   obtain ⟨T, hside⟩ := hside
   exact ewTail_product hP place Φ ts vs reads1 xs hΦ hvs T hside
@@ -216,7 +216,7 @@ theorem sumProduct_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     cases hpl.2 with
     | sum hn hx hy ht =>
       exact ew_stepBody hE place Φ (.sum le be ty) le be _ _ (eval.steps_lists.Kind.Sum _)
-        (fun _ vs => sumOut c Φ ty vs) (fun n => 4 * n + 5)
+        (fun _ vs => sumOut c Φ ty vs) (fun n => 4 * n + 1)
         hΦ hop hx hy (fun n => by omega) _
         (ewTailSpec_sum (lb_pureEnv_self hE) place Φ _ ty hΦ ht)
         (sum _ _ _ rfl)
@@ -227,7 +227,7 @@ theorem sumProduct_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     cases hpl.2 with
     | product hn hx hy =>
       exact ew_stepBody hE place Φ (.product le be) le be _ _ eval.steps_lists.Kind.Product
-        (fun _ vs => productOut c Φ vs) (fun n => 4 * n + 7)
+        (fun _ vs => productOut c Φ vs) (fun n => 4 * n + 3)
         hΦ hop hx hy (fun n => by omega) _
         (ewTailSpec_product (lb_pureEnv_self hE) place Φ hΦ)
         (product _ _ rfl)

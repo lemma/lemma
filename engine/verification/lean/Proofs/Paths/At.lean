@@ -73,7 +73,7 @@ theorem at_loop_spec (E : PEnv nodes ctx heap c) (root : Usize) (key : Key)
       have e2 : key.length - i2.val = (key.length - i1.val) + 1 := by omega
       rw [e1] at hg
       have hkt : key.take (key.length - i2.val) = key.take (key.length - i1.val) ++ [g] := by
-        rw [e2, List.take_succ, hg]; rfl
+        rw [e2, List.take_add_one, hg]; rfl
       refine spec_bind (below_spec E I' k1 before s _ g hk1 hp hsg) ?_
       intro f hf
       have hp1not : p1 ∉ ps' := hnot' i2.val _ (by omega) hst

@@ -81,4 +81,12 @@ theorem member_goodF {c : Ctx} {w : Late.World} (F : FamWorld w c.ann) {Φ : Fra
   exact ⟨(member_good F.hyp (hf.goodI hge) (Late.project_inst F.hyp hg hf.out) hD hm).1, fun hc =>
     (hf.clean hc hge _ rfl).inst.frameOf _⟩
 
+/-- The member of an instance that the operand of a projection may be is near the projection. -/
+theorem member_near {c : Ctx} {w : Late.World} (F : FamWorld w c.ann) {Φ : Frame} {e : Expr} {l : Nat}
+    {ds : Finset Nat} {ty : Ty} (hg : Late.GoodP w c.ann ⟨Φ, .project e l ds ty⟩) {J : Instance}
+    (hJ : Late.MayOut w ⟨Φ, e⟩ (.val (.inst J))) {D : Definition} {m : MemberDecl}
+    (hD : w.ctx.prog.definitions[J.definition]? = some D) (hm : D.member l = some m) :
+    Near w c.ann ⟨Φ, .project e l ds ty⟩ ⟨J.frame l, m.expr⟩ :=
+  ⟨member_goodF F hg hJ hD hm, Late.within_member F.ranked (F.ranked.project hg).1 hJ⟩
+
 end Lemma.Link.WorldEnsure

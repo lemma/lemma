@@ -114,19 +114,29 @@ theorem stepEx_read (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d
   subst hπ
   exact stepG_read G hf
 
-theorem magnitude_of_sizeTy {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {m : Nat}
-    (h : ValTy P A Φ v (P.sizeTy m)) : ∃ q, v.magnitude = some q := by
+theorem numOf_of_sizeTy {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {m : Nat}
+    (h : ValTy P A Φ v (P.sizeTy m)) : ∃ q, numOf v = some q := by
   unfold Program.sizeTy at h
-  split at h <;> cases h with
-  | scalar h => cases v <;> simp_all [Value.OfElem, Value.magnitude, Value.countMagnitude]
+  split at h
+  · cases h with
+    | scalar h =>
+      cases v <;> simp only [Value.OfElem] at h
+      rename_i q m'
+      exact ⟨q, rfl⟩
+  · cases h with
+    | scalar h =>
+      cases v <;> simp only [Value.OfElem] at h
+      rename_i q
+      exact ⟨q, rfl⟩
 
 theorem sizeOut_isSome {c : Ctx} {Φ : Frame} {m u : Nat} {oe : Outcome}
-    (h : ∀ v, oe = .val v → ∃ q, v.magnitude = some q) : ∃ o, sizeOut c Φ m u oe = some o := by
+    (h : ∀ v, oe = .val v → ∃ q, numOf v = some q) : ∃ o, sizeOut c Φ m u oe = some o := by
   cases oe with
   | violation S hS => exact ⟨_, rfl⟩
   | val v =>
     obtain ⟨q, hq⟩ := h v rfl
-    simp [sizeOut, hq]
+    simp only [sizeOut, hq]
+    split <;> exact ⟨_, rfl⟩
 
 /-- The place of the size of a unit: a step when the table of the definition of the instance has
 the unit (`hsz`) and the memo has a number at the expression of the size (`hget`). -/
@@ -135,7 +145,7 @@ theorem stepG_sizeOf {Rd : Place → Prop} {j : Instance} {m u : Nat}
       D.size m u = some e)
     (hget : ∀ (D : Definition) (e : Expr), c.prog.definitions[j.definition]? = some D →
       D.size m u = some e → Rd ⟨j.sizeFrame, e⟩ ∧ ∃ oe, M ⟨j.sizeFrame, e⟩ = some oe ∧
-        ∀ v, oe = .val v → ∃ q, v.magnitude = some q) :
+        ∀ v, oe = .val v → ∃ q, numOf v = some q) :
     ∃ rs o, Step c M ⟨j.sizeFrame, .sizeOf m u⟩ rs o ∧ ∀ r ∈ rs, Rd r := by
   obtain ⟨D, e, hD, he⟩ := hsz
   obtain ⟨hr, oe, hoe, hnum⟩ := hget D e hD he
@@ -162,6 +172,6 @@ theorem stepEx_sizeOf (E : PEnvB c A Lower Fr Inv π M) {j : Instance} {m u : Na
   have hv := hok.1 _ _ _ _ hF hocc hty
   refine ⟨hlow, oe, hoe, fun v hv' => ?_⟩
   subst hv'
-  exact magnitude_of_sizeTy hv
+  exact numOf_of_sizeTy hv
 
 end Lemma.Ir

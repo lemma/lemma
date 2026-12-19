@@ -150,6 +150,19 @@ theorem reachOf_split {c : Ctx} {A : Annotations} {ps : List Place}
 
 /-! ## The parts -/
 
+/-- A stop of the known graph for the indices: more than a 64th of them are asked for by the site walk
+on a trie of the heap and of the `given`s met, by a value of the request, and by the units that an
+amount of the shape of a member may name. -/
+def GraphStop (c : Ctx) (ctx : eval.context.Ctx) (cells givens : Nat) (s : eval.storage.Stop) : Prop :=
+  s = .Index ∧ ∀ t, (∀ k rv, c.req k = some rv → rv.cost ≤ t) →
+    Usize.max / 64 < walkSize ctx cells (2 * givens + 2 * cells) + t +
+      c.prog.unitWork c.ann
+
+theorem walkSize_le {ctx : eval.context.Ctx} {cells a b : Nat} (h : a ≤ b) :
+    walkSize ctx cells a ≤ walkSize ctx cells b := by
+  unfold walkSize; omega
+
+
 /-- What `Consulted::new` gives: no member marked, no path seen, no target. -/
 def MetStart (c : Ctx) (met : eval.query.graph.Consulted) : Prop :=
   WfKeyTable met.members ∧ met.members.entries.val = [] ∧ PathsSpec.IxMap met.paths [] ∧
@@ -202,10 +215,10 @@ theorem known_entries_spec {nodes : List ir.program.Node} {ctx : eval.context.Ct
     (hI : c.Intake) {b : eval.query.graph.GraphBuilder} {m : List (Usize × Usize)}
     {cnt : Nat} (hb : TrieRep heap b m cnt)
     (hroom : heap.cells.val.length ≤ Usize.max / 8 ∧
-      cnt + ctx.request.entries.val.length ≤ Usize.max / 2)
+      cnt + heap.cells.val.length ≤ Usize.max / 2)
     {kg : eval.query.graph.KeyGraph} (hkg : GraphWf kg) (hkn : kg.nodes.val + 2 ≤ Usize.max) :
     eval.query.graph.known_entries ctx heap b kg ⦃ b' =>
-      ∃ m' cnt', TrieRep heap b' m' cnt' ∧ cnt' ≤ cnt + ctx.request.entries.val.length ∧
+      ∃ m' cnt', TrieRep heap b' m' cnt' ∧ cnt' ≤ cnt + heap.cells.val.length ∧
         ∀ k, EndLang heap b' m' k ↔ EndLang heap b m k ∨ (c.req k ≠ none ∧ (decodeGraph kg).Spells k) ⦄ := by
   have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
   refine known_entries_lang hw hctx.2.2 (fun κ hκ => ⟨QuerySimGiven.no_zero_of_req hI hκ, ?_⟩) hkg hb
@@ -227,7 +240,7 @@ theorem reach_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
         | .Ok kg => GraphWf kg ∧ heap.cells.val.length ≤ Usize.max / 8 ∧
             cl.givens.val.length ≤ Usize.max / 8 ∧ kg.nodes.val + 2 ≤ Usize.max ∧
             ∀ k, (decodeGraph kg).Spells k ↔ ReachOf c c.ann ps cl.givens.val k
-        | .Err s => s = .Index) ∧
+        | .Err s => GraphStop c W.ctx heap.cells.val.length cl.givens.val.length s) ∧
       ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
   have hctx : CtxRep W.ctx heap c := hW.ctx
   have hwc := hW.wfCtx
@@ -267,7 +280,7 @@ theorem reach_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
         subst hW1e
         simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from]
-        exact ⟨hs2, hW1⟩
+        exact ⟨⟨hs2.1, fun t ht => by have := hs2.2 t ht; omega⟩, hW1⟩
       | Ok u2 =>
       obtain ⟨⟨p1, hW1e, hW1⟩, ⟨ms, m, cnt, hixm, hms, -, hb', hcnt, hlang⟩, -, hT⟩ := hrows
       subst hW1e
@@ -282,7 +295,11 @@ theorem reach_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
         simp only at hsw
         simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from]
-        exact ⟨hsw, hW1⟩
+        exact ⟨⟨hsw.1, fun t _ => by
+          have h1 := hsw.2
+          have h2 := walkSize_le (ctx := W.ctx) (cells := heap.cells.val.length) (a := cnt)
+            (b := 2 * cl.givens.val.length + 2 * heap.cells.val.length) (by omega)
+          omega⟩, hW1⟩
       | Ok u3 =>
         simp only at hsw
         obtain ⟨hgt, hn2, hsz2, hends2, hsp2⟩ := hsw
@@ -298,11 +315,15 @@ theorem reach_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
         simp [endsSel]
     · simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
-      exact ⟨hr2.1, W.paths, rfl, hW⟩
+      exact ⟨⟨hr2.1, fun t _ => by
+        have := hr2.2; simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at this
+        unfold walkSize; omega⟩, W.paths, rfl, hW⟩
   · simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from]
-    exact ⟨hr.1, W.paths, rfl, hW⟩
+    exact ⟨⟨hr.1, fun t _ => by
+        have := hr.2; simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at this
+        unfold walkSize; omega⟩, W.paths, rfl, hW⟩
 
 /-- **`known_graph`** of a closure `Reaches` whose `given`s stand for places of the world spells
 what some `given` consults that has a fallback and every key of the reach that the request
@@ -318,7 +339,7 @@ theorem known_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
       | .Ok kg => ∀ k, (decodeGraph kg).Spells k ↔
           KnownOf c c.ann ps cl.givens.val k ∨
             (c.req k ≠ none ∧ ReachOf c c.ann ps cl.givens.val k)
-      | .Err s => s = .Index) ∧
+      | .Err s => GraphStop c W.ctx heap.cells.val.length cl.givens.val.length s) ∧
       ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
   have hctx : CtxRep W.ctx heap c := hW.ctx
   have hwc := hW.wfCtx
@@ -337,12 +358,7 @@ theorem known_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
   | Ok kg =>
   obtain ⟨hkgwf, hrh, hrg, hkn, hreach⟩ := hr
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  refine spec_bind (Machine.room_spec _) ?_
-  rintro (u | s) hr2
-  · simp only [bind_ok]
-    rw [alloc.vec.Vec.len_val] at hr2
-    simp only [alloc.vec.Vec.length] at hr2
-    obtain ⟨b, hb, ht, hn, hl, hix, hp, he, hends⟩ := spec_imp_exists graphBuilder_new_spec
+  · obtain ⟨b, hb, ht, hn, hl, hix, hp, he, hends⟩ := spec_imp_exists graphBuilder_new_spec
     rw [hb]
     simp only [bind_ok]
     have h0 := trie_new (heap := heap) ht hn hl hix he hp hends
@@ -362,7 +378,7 @@ theorem known_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
       subst hW2e
       simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
-      exact ⟨hs2, hW2⟩
+      exact ⟨⟨hs2.1, fun t ht => by have := hs2.2 t ht; omega⟩, hW2⟩
     | Ok u2 =>
     obtain ⟨⟨p2, hW2e, hW2⟩, ⟨ms, m, cnt, hixm, hms, -, hb', hcnt, hlang⟩, -, hT⟩ := hrows
     subst hW2e
@@ -379,7 +395,12 @@ theorem known_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
       simp only at hsw
       simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
-      exact ⟨hsw, hW2⟩
+      exact ⟨⟨hsw.1, fun t _ => by
+          have h1 := hsw.2
+          have h2 := walkSize_le (ctx := W.ctx) (cells := heap.cells.val.length) (a := cnt2)
+            (b := 2 * cl.givens.val.length + 2 * heap.cells.val.length)
+            (by omega)
+          omega⟩, hW2⟩
     | Ok u3 =>
       simp only at hsw
       obtain ⟨hgt, hn2, -, hends2, hsp2⟩ := hsw
@@ -399,8 +420,5 @@ theorem known_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
         · exact Or.inl (Or.inl h)
         · exact Or.inr h
         · exact Or.inl (Or.inr h)
-  · simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-      core.convert.FromSame.from]
-    exact ⟨hr2.1, hW1⟩
 
 end Lemma.Link.QueryGraph

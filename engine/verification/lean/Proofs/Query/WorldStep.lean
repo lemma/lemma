@@ -10,6 +10,7 @@ public import Proofs.Query.RustRecord
 public import Proofs.Steps.GivenAt
 public import Proofs.Machine.PlaceRoom
 public import Proofs.QueryFiniteWorlds
+public import Proofs.QueryLateWithin
 
 /-! **What the rules of `World::compute` (`world.rs`) share.** `compute` finishes no place, so the
 records it reads are fixed: `R` gives the record of each finished place (`Known`), from the world
@@ -67,12 +68,16 @@ structure Step (nodes : List ir.program.Node) (c : Ctx) (w : Late.World)
   core : WorldCore nodes c w W' heap' ps'
 
 /-- A place that the computation of the record of `π` needs first: good, below `π` in the order of
-the demand, and not finished. -/
+the demand, not finished, and in a frame that satisfies every check that the frame of `π` does. -/
 def NeedOf (nodes : List ir.program.Node) (c : Ctx) (w : Late.World) (W : eval.query.world.World)
     (heap : eval.heap.Heap) (ps : List Place) (π : Place) (q : eval.outcome.Place) : Prop :=
   ∃ ρ, PlaceRep nodes heap q ρ ∧ Late.GoodP w c.ann ρ ∧
     ν w c.ann ρ < ν w c.ann π ∧
-    ∀ i : Nat, ps[i]? = some ρ → W.finished.val[i]? = some false
+    (∀ i : Nat, ps[i]? = some ρ → W.finished.val[i]? = some false) ∧ Late.Within w c.ann π ρ
+
+/-- A good place whose frame satisfies every check that the frame of `π` does. -/
+def Near (w : Late.World) (A : Annotations) (π ρ : Place) : Prop :=
+  Late.GoodP w A ρ ∧ Late.Within w A π ρ
 
 theorem usize_big : Usize.max ≥ 2 ^ 31 := by scalar_tac
 
@@ -138,7 +143,9 @@ structure Known (nodes : List ir.program.Node) (c : Ctx) (w : Late.World) (R E :
     v.val.Nodup ∧ ∀ p ∈ v.val, Finished nodes W heap ps p
 
 /-- **What a rule of `compute` at the place of the id `id` keeps** (`Step`): `n` more places, none
-of them finished, the records of the finished places, and the places asked for at the other ids. -/
+of them finished, the records of the finished places, and the places asked for at the other ids. The
+frame of each place more that is read late satisfies every check that the frame of the place of `id`
+does. The places asked for at `id` are not fewer. -/
 structure Move (nodes : List ir.program.Node) (c : Ctx) (w : Late.World) (id : Nat) (W : eval.query.world.World)
     (heap : eval.heap.Heap) (ps : List Place) (W' : eval.query.world.World)
     (heap' : eval.heap.Heap) (ps' : List Place) (n : Nat) : Prop where
@@ -148,6 +155,10 @@ structure Move (nodes : List ir.program.Node) (c : Ctx) (w : Late.World) (id : N
     W'.table.records.val[i]? = W.table.records.val[i]?
   asked : ∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), i ≠ id →
     W'.asked.val[i]? = some v → W.asked.val[i]? = some v ∨ v.val = []
+  laterIn : ∀ i ∈ W'.later.items.val.map (·.val), i ∈ W.later.items.val.map (·.val) ∨
+    ∃ π ρ, ps'[id]? = some π ∧ ps'[i]? = some ρ ∧ Late.Within w c.ann π ρ
+  grown : ∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), W.asked.val[i]? = some v →
+    ∃ v' : alloc.vec.Vec eval.outcome.Place, W'.asked.val[i]? = some v' ∧ v.val.length ≤ v'.val.length
 
 /-- **What a rule of `compute` gives** at the place `π` of the id `id`: a result with what `Q` says
 of it and of the table of places, with the records `R` still those of the finished places; or the
@@ -161,7 +172,7 @@ def Post (nodes : List ir.program.Node) (c : Ctx) (w : Late.World) (R E : Place 
   | .Ok t => ∃ ps' n, Move nodes c w id W heap ps W' heap' ps' n ∧ Known nodes c w R E id W' heap' ps' ∧
       Q t ps'
   | .Err (.Need q) => ∃ ps' n, Move nodes c w id W heap ps W' heap' ps' n ∧
-      W'.wanted.val.length + 1 ≤ Usize.max ∧
+      W'.wanted.val.length + 1 ≤ Usize.max ∧ (q :: W'.wanted.val).Nodup ∧
       (∀ x ∈ q :: W'.wanted.val, NeedOf nodes c w W' heap' ps' π x) ∧
       ∀ v : alloc.vec.Vec eval.outcome.Place, W'.asked.val[id]? = some v →
         v.val.Nodup ∧ ∀ p ∈ v.val, Finished nodes W' heap' ps' p ∨ p ∈ q :: W'.wanted.val
@@ -213,7 +224,8 @@ theorem Move.refl {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Lis
     (h : WorldCore nodes c w W heap ps) (hwf : WfHeap nodes heap) (id : Nat) :
     Move nodes c w id W heap ps W heap ps 0 :=
   ⟨⟨heapExtends_refl _, hwf, rfl, rfl, List.prefix_refl _, rfl, List.prefix_refl _, rfl, rfl, rfl,
-    by simp, by simp, List.prefix_refl _, h⟩, by simp, fun _ _ => rfl, fun _ _ _ h => Or.inl h⟩
+    by simp, by simp, List.prefix_refl _, h⟩, by simp, fun _ _ => rfl, fun _ _ _ h => Or.inl h,
+      fun _ h => Or.inl h, fun _ v h => ⟨v, h, Nat.le_refl _⟩⟩
 
 theorem Move.trans {id n m : Nat} {W W1 W2 : eval.query.world.World}
     {heap heap1 heap2 : eval.heap.Heap} {ps ps1 ps2 : List Place}
@@ -224,7 +236,7 @@ theorem Move.trans {id n m : Nat} {W W1 W2 : eval.query.world.World}
     b.step.kind.trans a.step.kind, a.step.places.trans b.step.places, ?_,
     a.step.ways.trans b.step.ways, b.step.stack.trans a.step.stack,
     b.step.changed.trans a.step.changed, ?_, ?_, ?_, a.step.later.trans b.step.later, b.step.core⟩, ?_, fun i hi => ?_,
-    fun i v hi hv => ?_⟩
+    fun i v hi hv => ?_, fun i hi => ?_, fun i v hv => ?_⟩
   · rw [b.step.len, a.step.len]; omega
   · rw [b.step.made, a.step.made]
   · rw [b.step.waiting, a.step.waiting, List.append_assoc, List.replicate_add]
@@ -234,6 +246,14 @@ theorem Move.trans {id n m : Nat} {W W1 W2 : eval.query.world.World}
   · rcases b.asked i v hi hv with h | h
     · exact a.asked i v hi h
     · exact Or.inr h
+  · rcases b.laterIn i hi with h | ⟨π, ρ, hπ, hρ, h⟩
+    · rcases a.laterIn i h with h | ⟨π, ρ, hπ, hρ, h⟩
+      · exact Or.inl h
+      · exact Or.inr ⟨π, ρ, QueryWays.pre_get b.step.places hπ, QueryWays.pre_get b.step.places hρ, h⟩
+    · exact Or.inr ⟨π, ρ, hπ, hρ, h⟩
+  · obtain ⟨v1, h1, l1⟩ := a.grown i v hv
+    obtain ⟨v2, h2, l2⟩ := b.grown i v1 h1
+    exact ⟨v2, h2, l1.trans l2⟩
 
 theorem Post.after {id n : Nat} {π : Place} {R E : Place → ARec} {W W1 W' : eval.query.world.World}
     {heap heap1 heap' : eval.heap.Heap} {ps ps1 : List Place} {T : Type}
@@ -370,30 +390,35 @@ theorem Known.move {R E : Place → ARec} {id n : Nat} {W W' : eval.query.world.
   · exact ⟨(K.asked v h).1, fun p hp => ((K.asked v h).2 p hp).move M⟩
   · rw [h]; simp
 
-/-- The records of the finished places of a world, and those that its late reads give. -/
-theorem exists_known {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
+/-- The records of the finished places of a world, and those that its late reads give. A place that is not
+finished has no record (`noRec`). -/
+theorem exists_known_none {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldCore nodes c w W heap ps) (hwf : WfHeap nodes heap)
     (hwanted : W.wanted.val = []) {id : Nat}
     (hasked : ∀ v : alloc.vec.Vec eval.outcome.Place, W.asked.val[id]? = some v →
       v.val.Nodup ∧ ∀ p ∈ v.val, Finished nodes W heap ps p) :
-    ∃ R E : Place → ARec, Known nodes c w R E id W heap ps := by
+    ∃ R E : Place → ARec, Known nodes c w R E id W heap ps ∧ ∀ π, R π = noRec ∨ ∃ (i : Nat)
+      (r : eval.query.table.Record), ps[i]? = some π ∧ W.finished.val[i]? = some true ∧
+        W.table.records.val[i]? = some r := by
   have inj : ∀ {i i' : Nat} {π : Place}, ps[i]? = some π → ps[i']? = some π → i = i' := fun hi hi' =>
     (hW.table.2.1.getElem?_inj (List.getElem?_eq_some_iff.mp hi).1).mp (hi.trans hi'.symm)
-  have h : ∀ π : Place, ∃ a : ARec, ∀ (i : Nat) (r : eval.query.table.Record), ps[i]? = some π →
+  have h : ∀ π : Place, ∃ a : ARec, (∀ (i : Nat) (r : eval.query.table.Record), ps[i]? = some π →
       W.finished.val[i]? = some true → W.table.records.val[i]? = some r →
-      RecAt nodes heap ps W.ways w π r a := by
+      RecAt nodes heap ps W.ways w π r a) ∧ (a = noRec ∨ ∃ (i : Nat)
+      (r : eval.query.table.Record), ps[i]? = some π ∧ W.finished.val[i]? = some true ∧
+        W.table.records.val[i]? = some r) := by
     intro π
     by_cases h : ∃ (i : Nat) (r : eval.query.table.Record), ps[i]? = some π ∧
         W.finished.val[i]? = some true ∧ W.table.records.val[i]? = some r
     · obtain ⟨i, r, hi, hf, hr⟩ := h
       obtain ⟨a, ha⟩ := hW.records i π r hi hf hr
-      refine ⟨a, fun i' r' hi' hf' hr' => ?_⟩
+      refine ⟨a, fun i' r' hi' hf' hr' => ?_, Or.inr ⟨i, r, hi, hf, hr⟩⟩
       cases inj hi hi'
       rw [hr] at hr'
       cases hr'
       exact ha
-    · exact ⟨noRec, fun i r hi hf hr => absurd ⟨i, r, hi, hf, hr⟩ h⟩
-  choose R hR using h
+    · exact ⟨noRec, fun i r hi hf hr => absurd ⟨i, r, hi, hf, hr⟩ h, Or.inl rfl⟩
+  choose R hR hRn using h
   by_cases hc : w.cut
   · have h : ∀ π : Place, ∃ a : ARec, RecordJoin.LateRep w π a ∧ (π ∉ ps → a = noRec) ∧
         ∀ (i : Nat) (r : eval.query.table.Record), ps[i]? = some π → W.prev.val[i]? = some r →
@@ -412,11 +437,21 @@ theorem exists_known {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : 
       · exact ⟨noRec, RecordJoin.lateRep_empty (hW.prevNone hc π h) (hW.lateElem hc π),
           fun _ => rfl, fun i r hi _ => absurd (List.mem_of_getElem? hi) h⟩
     choose E hE using h
-    exact ⟨R, E, ⟨hW, hwf, hwanted, fun i π r hi hf hr => hR π i r hi hf hr,
+    exact ⟨R, E, ⟨⟨hW, hwf, hwanted, fun i π r hi hf hr => hR π i r hi hf hr,
       ⟨fun h => absurd hc h, fun _ p => (hE p).1⟩, fun _ i π r hi hr => (hE π).2.2 i r hi hr,
-      fun _ π h => (hE π).2.1 h⟩, hasked⟩
-  · exact ⟨R, R, ⟨hW, hwf, hwanted, fun i π r hi hf hr => hR π i r hi hf hr,
-      ⟨fun _ => rfl, fun h => absurd h hc⟩, fun h => absurd h hc, fun h => absurd h hc⟩, hasked⟩
+      fun _ π h => (hE π).2.1 h⟩, hasked⟩, hRn⟩
+  · exact ⟨R, R, ⟨⟨hW, hwf, hwanted, fun i π r hi hf hr => hR π i r hi hf hr,
+      ⟨fun _ => rfl, fun h => absurd h hc⟩, fun h => absurd h hc, fun h => absurd h hc⟩, hasked⟩, hRn⟩
+
+/-- The records of the finished places of a world, and those that its late reads give. -/
+theorem exists_known {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
+    (hW : WorldCore nodes c w W heap ps) (hwf : WfHeap nodes heap)
+    (hwanted : W.wanted.val = []) {id : Nat}
+    (hasked : ∀ v : alloc.vec.Vec eval.outcome.Place, W.asked.val[id]? = some v →
+      v.val.Nodup ∧ ∀ p ∈ v.val, Finished nodes W heap ps p) :
+    ∃ R E : Place → ARec, Known nodes c w R E id W heap ps := by
+  obtain ⟨R, E, K, -⟩ := exists_known_none hW hwf hwanted hasked
+  exact ⟨R, E, K⟩
 
 /-! ## Sets that grow -/
 

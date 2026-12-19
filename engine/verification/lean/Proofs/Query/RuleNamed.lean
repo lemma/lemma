@@ -43,7 +43,7 @@ theorem shape_at (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
       ⟨by rw [hm0]; exact .nil, hmi⟩, by simp [MemoOk]⟩
   have hN := A.known.core.nodesEq
   refine Machine.shape_of_member_ok hE (by rw [hN]; exact hf) rfl hD hm hRV
-    (hrep.2.2.2.1 _ RV hreq).2.2 (F := False) fun k hk' => ?_
+    (hrep.2.2.2 _ RV hreq).2 (F := False) fun k hk' => ?_
   obtain ⟨q, i, kp, h1, h2, h3, h4, h5, h6, -⟩ := hk k hk'
   exact ⟨q, i, kp, h1, h2, h3, h4, h5, h6, False.elim⟩
 
@@ -61,8 +61,45 @@ theorem At.followed (A : At nodes c w R E id.val π pi W heap ps) {heap' : eval.
     { WorldMono.worldCore_mono A.known.core he hwf hsm with named := fun _ => hN }
   have M : Move nodes c w id.val W heap ps { W with named := np, met := m } heap' ps 0 :=
     ⟨⟨he, hwf, rfl, rfl, List.prefix_refl _, rfl, List.prefix_refl _, rfl, rfl, rfl, by simp, by simp,
-      List.prefix_refl _, hC⟩, by simp, fun _ _ => rfl, fun _ _ _ h => Or.inl h⟩
+      List.prefix_refl _, hC⟩, by simp, fun _ _ => rfl, fun _ _ _ h => Or.inl h,
+      fun _ h => Or.inl h, fun _ v h => ⟨v, h, Nat.le_refl _⟩⟩
   exact ⟨M, A.next M (A.known.move M A.known.wanted fun _ h => Or.inl h)⟩
+
+/-- **`paths::follow_alone`** at a `given` that no argument binds and the request supplies. -/
+theorem At.follow (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust) {Φ : Frame} {u : Usize}
+    {fb : Option Expr} (hπ : π = ⟨Φ, .given u.val fb⟩)
+    (A : At nodes c w R E id.val π pi W heap ps)
+    (hb : Φ.instance.argument u.val = none) {rv : Usize} {RV : ReqVal}
+    (hRV : ReqValRep W.ctx.request.values.val heap rv.val RV)
+    (hreq : c.req (Φ.keyOf u.val) = some RV) {D : Definition} {m : MemberDecl}
+    (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member u.val = some m) :
+    w = wide c ∧ eval.paths.follow_alone W.ctx heap W.named W.met pi (u, rv) ⦃ r =>
+      (HeapExtends heap r.2.1 ∧ WfHeap nodes r.2.1 ∧ CellsSmall r.2.1) ∧
+      Follow.FollowSize w c.ann RV heap r.2.1 W.met r.2.2.2 (∃ s, r.1 = .Err s) ∧
+      match r.1 with
+      | .Err s => s = .Index
+      | .Ok f => Follow.NamedOk w c.ann nodes W.ctx r.2.1 r.2.2.1 r.2.2.2 ∧
+          Follow.FollowOk w c.ann nodes r.2.1
+            (Shape c Φ.instance.definition u.val m.ty RV) RV f ⦄ := by
+  subst hπ
+  -- a world with late reads has no request
+  have hnc : ¬ w.cut := fun hc => by rw [hS.req hc] at hreq; cases hreq
+  obtain rfl := hS.wide hnc
+  refine ⟨rfl, ?_⟩
+  have hn1 := A.known.core.nodesEq
+  have E0 : Follow.Env (wide c) c.ann W.ctx heap :=
+    ⟨hS.fam, rfl, hrep, hδ, A.ctxRep hS, A.known.core.wfCtx, A.known.core.small⟩
+  have V : Follow.Sup (wide c) c.ann W.ctx heap pi u rv Φ fb D m RV :=
+    ⟨by rw [hn1]; exact A.rep, A.good, hb, hD, hm, hreq, hRV⟩
+  have hNO : Follow.NamedOk (wide c) c.ann W.ctx.program.exprs.nodes.val W.ctx heap W.named W.met := by
+    rw [hn1]
+    refine A.known.core.named ?_
+    cases hk : W.kind with
+    | Widening => rfl
+    | Accepting => exact (hnc (A.known.core.kind.mp hk)).elim
+  have h := Follow.follow_alone_spec E0 V hNO
+  rw [hn1] at h
+  exact h
 
 /-- At a place that is no `given` nothing is known. -/
 theorem named_by_other {n : ir.program.Node} (hn : W.ctx.program.exprs.nodes.val[pi.expr.val]? = some n)
@@ -148,36 +185,21 @@ theorem named_by_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δ
     exact absurd (hnone.symm.trans hr) (by simp)
   simp only
   have hreq : c.req (Φ.keyOf u.val) = some RV := hsome
-  -- a world with late reads has no request
-  have hnc : ¬ w.cut := fun hc => by rw [hS.req hc] at hreq; cases hreq
-  obtain rfl := hS.wide hnc
   have hf1 := heapExtends_frame hg1.1 A.rep.1
   have hleaf : ∀ f, Shape c Φ.instance.definition u.val m.ty RV → RV.Names f →
       ¬ LeafW (wide c) ⟨Φ, .given u.val fb⟩ :=
     fun f hsh hf hL => leaf_names hL hD hm hsh hf
-  have hn1 := A1.known.core.nodesEq
-  have E0 : Follow.Env (wide c) c.ann W.ctx heap1 :=
-    ⟨hS.fam, rfl, hrep, hδ, A1.ctxRep hS, A1.known.core.wfCtx, A1.known.core.small⟩
-  have V : Follow.Sup (wide c) c.ann W.ctx heap1 pi u rv Φ fb D m RV :=
-    ⟨by rw [hn1]; exact A1.rep, A.good, hb, hD, hm, hreq, hRV⟩
-  have hNO : Follow.NamedOk (wide c) c.ann W.ctx.program.exprs.nodes.val W.ctx heap1 W.named W.met := by
-    rw [hn1]
-    refine A1.known.core.named ?_
-    cases hk : W.kind with
-    | Widening => rfl
-    | Accepting => exact (hnc (A1.known.core.kind.mp hk)).elim
-  refine spec_bind (Follow.follow_alone_spec E0 V hNO) ?_
-  rintro ⟨r, heap2, np, mm⟩ ⟨⟨hext2, hw2, hcs2⟩, hr⟩
+  obtain ⟨rfl, hfollow⟩ := A1.follow hS hrep hδ rfl hb hRV hreq hD hm
+  refine spec_bind hfollow ?_
+  rintro ⟨r, heap2, np, mm⟩ ⟨⟨hext2, hw2, hcs2⟩, -, hr⟩
   dsimp only at hext2 hw2 hcs2 hr
   simp only [uncurry]
-  rw [hn1] at hw2
   cases r with
   | Err s =>
     simp only [spec_ok]
     exact hr ▸ rfl
   | Ok f =>
   obtain ⟨hNO2, hr⟩ := hr
-  rw [hn1] at hr hNO2
   obtain ⟨M2, A2⟩ := A1.followed hext2 hw2 hcs2 hNO2
   have M12 := M1.trans M2
   simp only

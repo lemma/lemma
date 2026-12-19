@@ -201,21 +201,10 @@ theorem base_setup (hS : Setup c A) : Setup (base c) A := by
     exact ⟨n, by simpa [base, hr] using hn, hj⟩
   · exact hS.intake.finite.subset fun k hk => (base_ne hk).2
 
-/-- The subrequest uses subsets of the same keys, paths and subvalues, with no larger cost. -/
+/-- The subrequest uses a subset of the same keys, with the same values. -/
 theorem base_representable (hc : c.Representable) : (base c).Representable := by
-  obtain ⟨hp, ha, ⟨ks, hn, hk⟩, hnamed, ⟨ps, hpn, hps⟩, ⟨vs, hvn, hvs⟩⟩ := hc
-  have sub : ∀ y ∈ (base c).reqVals, y ∈ c.reqVals := by
-    rintro y ⟨k, x, hx, hy⟩
-    exact ⟨k, x, base_some hx, hy⟩
-  refine ⟨hp, ha, ⟨ks, hn, fun k h => hk k (base_ne h).2⟩,
-    (fun k v h => hnamed k v (base_some h)),
-    ⟨ps, hpn, ?_⟩, ⟨vs, hvn, fun y h => hvs y (sub y h)⟩⟩
-  · intro k h
-    apply hps
-    rcases h with rfl | ⟨q, v, hv, hq⟩ | ⟨y, hy, h⟩
-    · exact .inl rfl
-    · exact .inr (.inl ⟨q, v, base_some hv, hq⟩)
-    · exact .inr (.inr ⟨y, sub y hy, h⟩)
+  obtain ⟨hp, ha, ⟨ks, hk⟩, hnamed⟩ := hc
+  exact ⟨hp, ha, ⟨ks, fun k h => hk k (base_ne h).2⟩, fun k v h => hnamed k v (base_some h)⟩
 
 theorem extends_base (hS : Setup c A) : Extends (base c) c := by
   refine ⟨rfl, rfl, rfl, fun _ _ h => base_some h, ?_⟩

@@ -57,7 +57,7 @@ theorem explain_step (model : NamedModel) {ctx : eval.context.Ctx} {heap : eval.
   have hhas : c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u := hHas e he
   have hans : StepSide c (Memo.ofEntries es) e.place :=
     stepSide_of_answer henv.2.2.2.2.1 (henv.step hroom.1).2.2.1 hA hA hEall
-      (fun x hx => ⟨x, hx, rfl⟩) ⟨e, he, rfl⟩ (cost_of_room henv hroom hhas) (raw_of_room hroom)
+      ⟨e, he, rfl⟩ (cost_of_room henv hroom hhas) (raw_of_room hroom)
   obtain ⟨r, named', heap1, hrun, hext, hwf, hcs, hx, hinv', hpost⟩ :=
     model.step ctx heap c memo es named p e.place 0#usize true (Memo.ofEntries es) e.reads
       e.outcome henv hroom.1 hinv hp hfits hhas hans (model.cursor_start ctx c p heap memo named)
@@ -65,7 +65,7 @@ theorem explain_step (model : NamedModel) {ctx : eval.context.Ctx} {heap : eval.
   refine ⟨r, named', heap1, hrun, hext, hwf, hcs, hx, hinv', ?_⟩
   unfold NamedStepPost at hpost
   match r, hpost with
-  | .Err s, hpost => exact hpost
+  | .Err s, hpost => exact ⟨hpost.1, hpost.2.2.imp_right fun h => ⟨h, hpost.2.1⟩⟩
   | .Ok (.Done rs o), ⟨rs', o', _, hreads, hsd, hcells⟩ =>
     obtain ⟨hrs, ho⟩ := Step.det (Memo.Agree.refl _) hsd hstep
     subst hrs ho

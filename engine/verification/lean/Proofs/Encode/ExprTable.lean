@@ -47,7 +47,7 @@ theorem parts_sizeOf (e : Expr) : ∀ p ∈ e.parts, sizeOf p < sizeOf e := by
 open Classical in
 /-- The expressions of a program, once each, with the parts of an expression before it. -/
 theorem exists_exprs (P : Program) (hC : P.Counted) :
-    ∃ (es : List Expr) (idx : Expr → ℕ), es.Nodup ∧ es.length < nameLimit ∧ es.length ≤ 2 ^ 28 ∧
+    ∃ (es : List Expr) (idx : Expr → ℕ), es.Nodup ∧ es.length < nameLimit ∧ es.length ≤ partRoom ∧
       (∀ e, e ∈ es ↔ P.HasExpr e) ∧ (∀ a ∈ es, ∃ h : idx a < es.length, es[idx a] = a) ∧
       (∀ i (h : i < es.length), idx es[i] = i) ∧ ∀ e ∈ es, ∀ p ∈ e.parts, idx p < idx e := by
   classical
@@ -77,7 +77,7 @@ open Classical in
 /-- The table of the expressions of a program: well formed, and it represents each of them. -/
 theorem exists_exprTable (P : Program) (hN : P.Named) (hC : P.Counted)
     (hw : measureLimit = nameLimit) :
-    ∃ (nodes : List ir.program.Node) (f : Expr → Usize), nodes.length < nameLimit ∧ nodes.length ≤ 2 ^ 28 ∧ WfExprs nodes ∧
+    ∃ (nodes : List ir.program.Node) (f : Expr → Usize), nodes.length < nameLimit ∧ nodes.length ≤ partRoom ∧ WfExprs nodes ∧
       ∀ e, P.HasExpr e → ExprRep nodes (f e).val e := by
   obtain ⟨es, idx, hnd, hlen, small, hmem, hget, hix, hord⟩ := exists_exprs P hC
   let f : Expr → Usize := fun p => uz (idx p)

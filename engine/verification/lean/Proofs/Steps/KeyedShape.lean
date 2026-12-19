@@ -15,6 +15,95 @@ namespace Lemma.Proofs
 
 open Lemma.Ir
 
+/-- The kind of a scalar: scalars of one kind are ordered, of two kinds not. -/
+def scKind : Sc → Nat
+  | .bool _ => 0
+  | .num _ => 1
+  | .ratio _ => 2
+  | .text _ => 3
+
+theorem kd_sc_cmp_isSome {a b : Sc} : (Sc.cmp a b).isSome ↔ scKind a = scKind b := by
+  cases a <;> cases b <;> simp [Sc.cmp, scKind]
+
+theorem kd_sc_cmp_self (a : Sc) : Sc.cmp a a = some .eq := by
+  cases a <;> simp [Sc.cmp]
+
+/-- The order of scalars of one kind as `compare` of a type with a transitive order. -/
+theorem kd_sc_cases (a b c : Sc) (P : Option Ordering → Option Ordering → Option Ordering → Prop)
+    (hgen : ∀ {α : Type} (cmp : α → α → Ordering) [Std.TransCmp cmp] (x y z : α),
+      P (some (cmp x y)) (some (cmp y z)) (some (cmp x z)))
+    (hnone : ∀ o1 o2 o3, (o1 = none ∨ o2 = none) → P o1 o2 o3) :
+    P (Sc.cmp a b) (Sc.cmp b c) (Sc.cmp a c) := by
+  cases a <;> cases b <;> cases c
+  all_goals first
+    | exact hgen compare _ _ _
+    | exact hnone _ _ _ (Or.inl rfl)
+    | exact hnone _ _ _ (Or.inr rfl)
+
+theorem kd_sc_le_lt {a b c : Sc} (h1 : ScLE a b) (h2 : Sc.cmp b c = some .lt) :
+    Sc.cmp a c = some .lt := by
+  revert h1 h2
+  unfold ScLE
+  apply kd_sc_cases a b c (fun o1 o2 o3 => (o1 = some .lt ∨ o1 = some .eq) → o2 = some .lt →
+    o3 = some .lt)
+  · intro α cmp _ x y z h1 h2
+    simp only [Option.some.injEq] at h1 h2 ⊢
+    exact kd_lt_of_isLE_of_lt (by rcases h1 with h | h <;> simp [h]) h2
+  · intro o1 o2 o3 h h1 h2
+    rcases h with rfl | rfl <;> simp_all
+
+theorem kd_sc_lt_le {a b c : Sc} (h1 : Sc.cmp a b = some .lt) (h2 : ScLE b c) :
+    Sc.cmp a c = some .lt := by
+  revert h1 h2
+  unfold ScLE
+  apply kd_sc_cases a b c (fun o1 o2 o3 => o1 = some .lt → (o2 = some .lt ∨ o2 = some .eq) →
+    o3 = some .lt)
+  · intro α cmp _ x y z h1 h2
+    simp only [Option.some.injEq] at h1 h2 ⊢
+    exact kd_lt_of_lt_of_isLE h1 (by rcases h2 with h | h <;> simp [h])
+  · intro o1 o2 o3 h h1 h2
+    rcases h with rfl | rfl <;> simp_all
+
+theorem kd_sc_le_trans {a b c : Sc} (h1 : ScLE a b) (h2 : ScLE b c) : ScLE a c := by
+  revert h1 h2
+  unfold ScLE
+  apply kd_sc_cases a b c (fun o1 o2 o3 => (o1 = some .lt ∨ o1 = some .eq) →
+    (o2 = some .lt ∨ o2 = some .eq) → (o3 = some .lt ∨ o3 = some .eq))
+  · intro α cmp _ x y z h1 h2
+    simp only [Option.some.injEq] at h1 h2 ⊢
+    have h3 : (cmp x z).isLE := Std.TransCmp.isLE_trans
+      (by rcases h1 with h | h
+          · exact Ordering.isLE_of_eq_lt h
+          · exact Ordering.isLE_of_eq_eq h)
+      (by rcases h2 with h | h
+          · exact Ordering.isLE_of_eq_lt h
+          · exact Ordering.isLE_of_eq_eq h)
+    cases hh : cmp x z <;> simp_all
+  · intro o1 o2 o3 h h1 h2
+    rcases h with rfl | rfl <;> simp_all
+
+/-- Two scalars of one kind: the first is below or equal to the second, or above it. -/
+theorem kd_sc_le_or_gt {a b : Sc} (h : scKind a = scKind b) :
+    ScLE a b ∨ Sc.cmp b a = some .lt := by
+  unfold ScLE
+  cases a <;> cases b <;> simp only [scKind] at h <;> simp only [Sc.cmp, Option.some.injEq]
+  all_goals first
+    | omega
+    | (rename_i x y
+       cases hh : compare x y
+       · simp
+       · simp
+       · right; exact Std.OrientedCmp.lt_of_gt hh)
+
+theorem kd_sc_not_le_of_lt {a b : Sc} (h : Sc.cmp b a = some .lt) : ¬ ScLE a b := by
+  unfold ScLE
+  cases a <;> cases b <;> simp only [Sc.cmp, Option.some.injEq, reduceCtorEq] at h ⊢
+  all_goals first
+    | (simp; done)
+    | (rename_i x y
+       have hg := Std.OrientedCmp.gt_of_lt h
+       rintro (h' | h') <;> rw [h'] at hg <;> cases hg)
+
 /-- What a part of a key is for its conflicts. -/
 inductive KdShape where
   | point (s : Sc)
@@ -24,7 +113,7 @@ inductive KdShape where
 /-- The shape of a part: a value with a scalar matches it; a range whose ends have scalars, the
 start below the end, matches the scalars from its start up to its end; any other part matches no
 scalar. -/
-noncomputable def kdShapeOf : Value → KdShape
+def kdShapeOf : Value → KdShape
   | .range lo hi =>
     match scOf lo, scOf hi with
     | some l, some h => if Sc.cmp l h = some .lt then .span l h else .never
@@ -48,7 +137,7 @@ theorem kd_shape_plain {v : Value} (hv : ∀ a b, v ≠ .range a b) :
 theorem kd_partMatches_shape (v : Value) (x : Sc) :
     Ir.partMatches v x ↔
       match kdShapeOf v with
-      | .point s => Sc.cmp s x = some .eq
+      | .point s => x = s
       | .span l h => ScLE l x ∧ Sc.cmp x h = some .lt
       | .never => False := by
   cases v with
@@ -68,7 +157,7 @@ theorem kd_partMatches_shape (v : Value) (x : Sc) :
           exact hlt (kd_sc_le_lt h1 h2)
   | _ =>
     simp only [kdShapeOf, Ir.partMatches]
-    cases h : scOf _ <;> simp
+    cases h : scOf _ <;> simp [eq_comm]
 
 theorem kd_shape_span {v : Value} {l h : Sc} (hs : kdShapeOf v = .span l h) :
     Sc.cmp l h = some .lt ∧ ∃ lo hi, v = .range lo hi ∧ scOf lo = some l ∧ scOf hi = some h := by
@@ -98,7 +187,7 @@ theorem kd_matchesSome_shape (v : Value) :
     (∃ x, Ir.partMatches v x) ↔ kdShapeOf v ≠ .never := by
   simp only [kd_partMatches_shape]
   cases h : kdShapeOf v with
-  | point s => exact iff_of_true ⟨s, kd_sc_cmp_self s⟩ (by simp)
+  | point s => simp
   | span l h' =>
     simp only [ne_eq, reduceCtorEq, not_false_eq_true, iff_true]
     exact ⟨l, Or.inr (kd_sc_cmp_self l), (kd_shape_span h).1⟩
@@ -157,7 +246,7 @@ theorem kd_shape_of_spec (heap : eval.heap.Heap) (part : Usize) (v : Value)
   cases hv with
   | bool h => rw [kd_index_cell _ _ h, bind_ok]; exact hplain _ h (by simp)
   | num h _ _ _ => rw [kd_index_cell _ _ h, bind_ok]; exact hplain _ h (by simp)
-  | amt h _ _ _ _ | radical h _ _ _ _ _ | pair h _ _ _ _ _ _ _ _ _ => rw [kd_index_cell _ _ h, bind_ok]; exact hplain _ h (by simp)
+  | amt h _ _ _ _ => rw [kd_index_cell _ _ h, bind_ok]; exact hplain _ h (by simp)
   | text h _ _ => rw [kd_index_cell _ _ h, bind_ok]; exact hplain _ h (by simp)
   | list h _ _ => rw [kd_index_cell _ _ h, bind_ok]; exact hplain _ h (by simp)
   | inst h _ => rw [kd_index_cell _ _ h, bind_ok]; exact hplain _ h (by simp)
@@ -317,7 +406,7 @@ theorem kd_check_range_last_spec (heap : eval.heap.Heap) {nodes : List ir.progra
       cases hxv' with
       | range h _ _ => exact absurd rfl (hnr _ _)
       | bool h | num h _ _ _ | amt h _ _ _ _ | text h _ _ | list h _ _ | inst h _
-        | keyed h _ _ _ | radical h _ _ _ _ _ | pair h _ _ _ _ _ _ _ _ _ =>
+        | keyed h _ _ _ =>
         have hb := (List.getElem?_eq_some_iff.mp h)
         step as ⟨c, hc⟩
         rw [hc, hb.2]

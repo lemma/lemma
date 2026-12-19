@@ -71,7 +71,7 @@ def SizeNodes (ctx : eval.context.Ctx) (c : Ctx) : Prop :=
         NatRep uU u
 
 /-- `reads_top` with the bound on the exponents of the type of the member, of a value that one step
-can read (`ReqStepRoom`) and whose texts are below `nameLimit` (`ReqVal.Named`, a value of a
+can read (`ReqStepRoom`) and whose names are named (`ReqVal.Named`, a value of a
 representable request), with what the caller knows of the paths that it names (`KnownRep`) and
 the room for the places read on them (`KnownReadsRoom`). -/
 def Helper.readsTop : Prop :=

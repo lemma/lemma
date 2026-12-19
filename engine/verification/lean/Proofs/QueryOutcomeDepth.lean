@@ -1,6 +1,4 @@
 module
-public import Proofs.SizeOut
-public import Proofs.TypeSound.F_Unit
 
 public import Proofs.QueryOutcomeReach
 public import Proofs.QueryDepthW
@@ -147,7 +145,6 @@ theorem topOut_depth {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
   unfold topOut at h
   split at h
   · rename_i l q
-    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨ts, hts, h⟩ := Option.map_eq_some_iff.mp h
     split at h
     · subst h
@@ -174,28 +171,39 @@ theorem lookupOut_depth {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
 
 theorem sizeOut_depth {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
     (h : sizeOut c Φ m u oe = some o) : o.DepthLE n := by
-  cases o with
-  | violation => trivial
+  cases oe with
+  | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; trivial
   | val v =>
-    obtain ⟨q,hq,-⟩ := sizeOut_val h
-    cases v <;> simp [Value.magnitude, Value.countMagnitude] at hq <;> constructor
+    simp only [sizeOut] at h
+    split at h
+    · rename_i q hq
+      split at h
+      · simp only [Option.some.injEq] at h; subst h; exact raise_depth _ _ _
+      · simp only [Option.some.injEq] at h; subst h
+        cases v <;> simp [numOf] at hq <;> constructor
+    · simp at h
 
 theorem unitOut_depth {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : unitOut c Φ names exps dim vs = some o) : o.DepthLE n := by
-  rcases FUnit.unitOut_cases h with ⟨_,_,rfl⟩ | ⟨v,rfl,typed⟩
-  · trivial
-  cases v with
-  | amt | radical => constructor
-  | _ => exact False.elim typed
+  unfold unitOut at h
+  obtain ⟨qs, -, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · split at h
+    · simp only [Option.some.injEq] at h; subst h; exact Value.DepthLE.amt
+    · simp only [Option.some.injEq] at h; subst h; exact raise_depth _ _ _
+  · simp at h
 
 theorem suppliedOut_depth {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {q : ℚ}
     {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : suppliedOut c Φ names q exps dim vs = some o) : o.DepthLE n := by
-  cases o with
-  | violation => trivial
-  | val v =>
-    rcases suppliedOut_shape h with ⟨_,_,rfl⟩ | ⟨_,_,rfl⟩ <;> constructor
+  unfold suppliedOut at h
+  obtain ⟨qs, -, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · split at h
+    · simp only [Option.some.injEq] at h; subst h; exact Value.DepthLE.amt
+    · simp only [Option.some.injEq] at h; subst h; exact raise_depth _ _ _
+  · simp at h
 
 /-! ## The reads -/
 

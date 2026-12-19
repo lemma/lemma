@@ -167,10 +167,10 @@ theorem global_step_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.
         simp only [spec_ok]
         exact hr
       | Need q =>
-        obtain ⟨ps2, n, M, -, hneed, -⟩ := hr
+        obtain ⟨ps2, n, M, -, -, hneed, -⟩ := hr
         dsimp only at M hneed
         obtain ⟨hW2, hst2⟩ := idle_after hW1 M hc
-        obtain ⟨ρ, hp, hgρ, -, hunf⟩ := hneed q List.mem_cons_self
+        obtain ⟨ρ, hp, hgρ, -, hunf, -⟩ := hneed q List.mem_cons_self
         simp only
         refine spec_bind (ensure_wide_spec hS hrep hδ hW2 hst2.wf hp hgρ) ?_
         rintro ⟨r, W3, heap3⟩ hr

@@ -3,6 +3,7 @@ module
 public import Proofs.Query.RustSearchLeavesF
 public import Proofs.Query.RustSearchModes
 public import Proofs.StepRefinesAll
+public import Proofs.Steps.CursorFinal
 
 /-! **`search` at a place of a world** (`SearchAt`): the context, the heap, the sets of outcomes given
 (each standing for the exact record of its place), the place searched, the mode, and the entries
@@ -242,10 +243,39 @@ theorem total (P : SearchAt w A look heap ps R place π mode fixedR F) :
 theorem nodeLe (fs : List LFrame) : (Memo.ofEntries F).Le (Memo.ofEntries (nodeEntries F fs)) :=
   fun _ _ h => ofEntries_append_some h
 
-/-- **What a node of the search gives.** -/
-theorem nodeOk (P : SearchAt w A look heap ps R place π mode fixedR F) :
-    NodeOk P.loop look place := by
-  intro fs heap' memo hre hk hME hnd
+/-- **What the rule needs at a node**, when `rule_room` has checked its room. -/
+theorem nodeEnv (P : SearchAt w A look heap ps R place π mode fixedR F) {fs : List LFrame}
+    {heap' : eval.heap.Heap} {memo : eval.outcome.Memo} (hre : Reach P.loop.K fs)
+    (hk : Kept P.loop.nodes P.loop.heap0 heap')
+    (hME : MemoEntriesRep P.loop.nodes heap' memo (nodeEntries P.loop.fixedL fs))
+    (hnd : ((nodeEntries P.loop.fixedL fs).map (·.place)).Nodup)
+    (hroom : RuleRoomOk (nodeEntries P.loop.fixedL fs) π heap') :
+    StepEnv look.ctx heap' w.ctx memo (nodeEntries F fs) ∧
+      StepSide w.ctx (Memo.ofEntries (nodeEntries F fs)) π ∧
+      TS.SideCost w.ctx (Memo.ofEntries (nodeEntries F fs)) π := by
+  have E' := P.env.mono hk.1 hk.2.1 hk.2.2
+  obtain ⟨d, Γ, a, hP⟩ := good_placeTyW P.good
+  obtain ⟨hW, hdom⟩ := node_witF P.fix hre
+  have hcost : TS.SideCost w.ctx (Memo.ofEntries (nodeEntries F fs)) π :=
+    cost_of_rule_room hME hk.2.2 P.env.rep hroom (occ_hasExpr hP.1)
+  have hraw : TS.SideRaw w.ctx (Memo.ofEntries (nodeEntries F fs)) π := fun le hle =>
+    P.keyed le hle _ (nodeLe fs) fun x hx => hW _ (hdom _ _ hx) _ hx
+  obtain ⟨hEnv, hSide⟩ := TS.witnesses_stepReady P.env.fam P.env.ann E'.ctxRep E'.wf
+    (.of_representable P.env.rep) P.env.delta hME hroom.1 hk.2.2 hnd hW hdom P.allRecs P.allGood
+    P.good P.step hcost hraw
+  exact ⟨hEnv, hSide, hcost⟩
+
+/-- **The rule that runs at a node** refines the rule of the Lean, when `rule_room` has checked its
+room. -/
+theorem nodeBody (P : SearchAt w A look heap ps R place π mode fixedR F) {fs : List LFrame}
+    {heap' : eval.heap.Heap} {memo : eval.outcome.Memo} (hre : Reach P.loop.K fs)
+    (hk : Kept P.loop.nodes P.loop.heap0 heap')
+    (hME : MemoEntriesRep P.loop.nodes heap' memo (nodeEntries P.loop.fixedL fs))
+    (hnd : ((nodeEntries P.loop.fixedL fs).map (·.place)).Nodup) :
+    RuleRoomOk (nodeEntries P.loop.fixedL fs) π heap' →
+      Lists.StepBody P.loop.nodes P.loop.c (nodeEntries P.loop.fixedL fs) π
+        (nodeRun look heap' memo place) heap' ∧
+      TS.SideCost P.loop.c (Memo.ofEntries (nodeEntries P.loop.fixedL fs)) π := by
   have E' := P.env.mono hk.1 hk.2.1 hk.2.2
   have hp' : PlaceRep look.ctx.program.exprs.nodes.val heap' place π :=
     Lists.placeMono hk.1 P.rep
@@ -256,17 +286,9 @@ theorem nodeOk (P : SearchAt w A look heap ps R place π mode fixedR F) :
     obtain ⟨T, hT⟩ := infra.occTyped w.ctx A d Γ π.expr a P.env.fam.hyp.setup hP.1
       (by rw [hq]; simp [Expr.IsSizeOf])
     exact typed_number_fits hT q hq
-  obtain ⟨hW, hdom⟩ := node_witF P.fix hre
-  refine nodeResult_of_body (π := π) rfl E'.wf.1.1 rfl hk.2.1 hp' hME hnd (P.total fs hre) hk.2.2 ?_
   intro hroom
-  have hcost : TS.SideCost w.ctx (Memo.ofEntries (nodeEntries F fs)) π :=
-    cost_of_rule_room hME hk.2.2 P.env.rep hroom hhas
+  obtain ⟨hEnv, hSide, hcost⟩ := nodeEnv P hre hk hME hnd hroom
   refine ⟨?_, hcost⟩
-  have hraw : TS.SideRaw w.ctx (Memo.ofEntries (nodeEntries F fs)) π := fun le hle =>
-    P.keyed le hle _ (nodeLe fs) fun x hx => hW _ (hdom _ _ hx) _ hx
-  obtain ⟨hEnv, hSide⟩ := TS.witnesses_stepReady P.env.fam P.env.ann E'.ctxRep E'.wf
-    (.of_representable P.env.rep) P.env.delta hME hroom.1 hk.2.2 hnd hW hdom P.allRecs P.allGood
-    P.good P.step hcost hraw
   obtain ⟨n, hn⟩ := exprRep_node hp'.2
   by_cases hg : ∃ l fb, π.expr = .given l fb
   · obtain ⟨l, fb, hl⟩ := hg
@@ -292,6 +314,58 @@ theorem nodeOk (P : SearchAt w A look heap ps R place π mode fixedR F) :
     exact stepAny stepRefines look.ctx heap' w.ctx memo _ place π hEnv hp'
       (fun h => hg (by cases hx : π.expr <;> rw [hx] at h <;> first | exact ⟨_, _, rfl⟩ | exact h.elim))
       hfits hhas hSide
+
+/-- **The cursor of a step**: at a node that a step led to, the rule gives from the cursor of that step
+what it gives from the start. -/
+theorem cursor (P : SearchAt w A look heap ps R place π mode fixedR F) {fs : List LFrame}
+    {heap' : eval.heap.Heap} {memo : eval.outcome.Memo} {k : Usize} (h : NodeAt P.loop fs heap' memo)
+    (hc : Came P.loop look place heap' memo k) :
+    eval.query.astep.concrete_step look heap' memo place k =
+      eval.query.astep.concrete_step look heap' memo place 0#usize := by
+  rcases hc with rfl | ⟨fs0, heap0, heap1, memo0, q, h0, hst, hx, hpre⟩
+  · rfl
+  have E' := P.env.mono h.kept.1 h.kept.2.1 h.kept.2.2
+  have hp0 : PlaceRep look.ctx.program.exprs.nodes.val heap0 place π := Lists.placeMono h0.kept.1 P.rep
+  have hp' : PlaceRep look.ctx.program.exprs.nodes.val heap' place π := Lists.placeMono h.kept.1 P.rep
+  obtain ⟨n, hn⟩ := exprRep_node hp'.2
+  obtain ⟨⟨u0, hr0⟩, hrun⟩ := nodeRun_of_need hn hst
+  have room : ∀ {fs heap' memo}, NodeAt P.loop fs heap' memo → ∀ u,
+      eval.query.table.rule_room look.ctx heap' memo place = .ok (.Ok u) →
+      RuleRoomOk (nodeEntries P.loop.fixedL fs) π heap' := by
+    intro fs heap' memo h u hu
+    have E := P.env.mono h.kept.1 h.kept.2.1 h.kept.2.2
+    obtain ⟨r, hr, hrp⟩ := spec_imp_exists (table_rule_room_spec (ctx := look.ctx) E.wf.1.1 h.kept.2.1
+      h.memo h.nodup (Lists.placeMono h.kept.1 P.rep))
+    rw [hu] at hr
+    obtain rfl := Result.ok_injective hr
+    exact hrp
+  have hE0 := (nodeEnv P h0.reach h0.kept h0.memo h0.nodup (room h0 _ hr0)).1
+  rw [concrete_step_from hn, concrete_step_from hn]
+  obtain ⟨r, hr, -⟩ := spec_imp_exists (table_rule_room_spec (ctx := look.ctx) E'.wf.1.1 h.kept.2.1
+    h.memo h.nodup hp')
+  rw [hr, bind_ok, bind_ok]
+  cases r with
+  | Err e => rfl
+  | Ok u =>
+  have hE := (nodeEnv P h.reach h.kept h.memo h.nodup (room h _ hr)).1
+  dsimp only
+  congr 1
+  unfold nodeRun at hrun
+  unfold nodeRunFrom
+  split at hrun
+  · rename_i l fb hg
+    exact givenCursorAt_proof place l fb _ π q k hE0 hp0 hg hrun hx hpre hE
+  · rename_i hg
+    exact Cursor.cursor_core givenCursorAt_proof
+      (.need (.start _ _) hE0 hp0 hrun hx hpre) _ hE
+
+/-- **What a node of the search gives.** -/
+theorem nodeOk (P : SearchAt w A look heap ps R place π mode fixedR F) :
+    NodeOk P.loop look place := by
+  intro fs heap' memo hre hk hME hnd
+  have E' := P.env.mono hk.1 hk.2.1 hk.2.2
+  exact nodeResult_of_body (π := π) rfl E'.wf.1.1 rfl hk.2.1 (Lists.placeMono hk.1 P.rep) hME hnd
+    (P.total fs hre) hk.2.2 (P.nodeBody hre hk hME hnd)
 
 /-- The witnesses of a place given are at most the ids of its rep and three more. -/
 theorem witBound (P : SearchAt w A look heap ps R place π mode fixedR F) : WitBound P.loop := by
@@ -323,6 +397,7 @@ theorem hyp (P : SearchAt w A look heap ps R place π mode fixedR F) :
     omega
   repLen := fun x hx => (P.repLen x hx).trans (Nat.div_le_self _ _)
   node := P.nodeOk
+  cursor := P.cursor
 
 /-- **`search`** over the tree of the place. -/
 theorem search (P : SearchAt w A look heap ps R place π mode fixedR F)

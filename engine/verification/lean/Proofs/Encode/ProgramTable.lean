@@ -53,7 +53,8 @@ theorem exists_program (P : Program) (hN : P.Named) (hC : P.Counted)
   have hsz : nodes.length + 1 < 2 ^ UScalarTy.Usize.numBits := by
     have bits : UScalarTy.Usize.numBits = 32 ∨ UScalarTy.Usize.numBits = 64 :=
       System.Platform.numBits_eq
-    rcases bits with h | h <;> rw [h] <;> omega
+    rw [show partRoom = 2 ^ UScalarTy.Usize.numBits / 16 from rfl] at small
+    rcases bits with h | h <;> rw [h] at small ⊢ <;> omega
   obtain ⟨s, hsl, hsf⟩ := exists_exprSlots (mkVec nodes (length_le_max hlen))
     (UScalar.ofNatCore (nodes.length + 1) hsz) (by simp)
   refine ⟨⟨⟨mkVec nodes (length_le_max hlen), s⟩, vecOf (P.definitions.map (encDef f)),

@@ -157,7 +157,6 @@ pub fn copy_req(r: &Requirement) -> Requirement {
         Requirement::WithinExactLimit(op) => Requirement::WithinExactLimit(*op),
         Requirement::PrecisionEnough(op, vs) => Requirement::PrecisionEnough(*op, copy_ids(vs)),
         Requirement::ScalePositive(m, u, q) => Requirement::ScalePositive(*m, *u, q.clone()),
-        Requirement::ExactScalePositive(m, u, q) => Requirement::ExactScalePositive(*m, *u, *q),
         Requirement::ListNotEmpty => Requirement::ListNotEmpty,
         Requirement::CountWhole(v) => Requirement::CountWhole(*v),
         Requirement::Match(vs) => Requirement::Match(copy_ids(vs)),

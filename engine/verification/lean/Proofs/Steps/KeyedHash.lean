@@ -1,5 +1,4 @@
 module
-public import Proofs.Heap.ExactOrder
 public import Proofs.Steps.KeyedShape
 public import Proofs.Heap.Same
 public import Proofs.Math.LinkExact
@@ -64,38 +63,11 @@ theorem kd_number_view_spec (heap : eval.heap.Heap) {x : eval.heap.Number}
     · rw [hs4, hden]
       simp only [spanOf, hc, hi, hi1, List.drop_take, List.drop_drop]
 
-theorem kd_numeric_key {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {i : Usize} {v : Value} {x : ℝ} (hv : ValueRep nodes heap i.val v)
-    (hk : (scOf v).map scalarKey = some (.number x)) :
-    ExactHeap.Numeric nodes heap i x := by
-  cases hv with
-  | num h rep valid eq =>
-    simp [scOf, view, scalarKey] at hk
-    rw [← hk, ← eq]
-    exact .rational valid rep (.inl h)
-  | @amt _ _ _ m _ n h rep valid eq hm =>
-    cases m <;> cases n <;> simp only [CellMeasRep] at hm <;> simp [scOf, view, scalarKey] at hk
-    rw [← hk, ← eq]
-    exact .rational valid rep (.inr ⟨_, h⟩)
-  | @radical _ _ _ _ a _ h _ hd c k r =>
-    simp [scOf, view, scalarKey] at hk
-    rw [← hk]
-    exact .single (q := a) h ⟨c,k,r,hd⟩
-  | @pair _ _ _ _ _ a _ h _ hd he c k r z t u =>
-    simp [scOf, view, scalarKey] at hk
-    rw [← hk]
-    exact .pair (q := a) h ⟨c,k,r,hd⟩ z t u he
-  | _ => simp [scOf, view, scalarKey] at hk
-
 /-- Values with one scalar mix alike. -/
 theorem kd_mix_scalar_congr (heap : eval.heap.Heap) (h : Usize) (a b : Usize) (x y : Value)
     (nodes : List ir.program.Node) (hx : ValueRep nodes heap a.val x)
-    (hy : ValueRep nodes heap b.val y) (hs : (scOf x).map scalarKey = (scOf y).map scalarKey) (hsome : (scOf x).isSome) :
+    (hy : ValueRep nodes heap b.val y) (hs : scOf x = scOf y) (hsome : (scOf x).isSome) :
     eval.orders.mix_scalar heap h a = eval.orders.mix_scalar heap h b := by
-  by_cases hn : ∃ q, (scOf x).map scalarKey = some (.number q)
-  · obtain ⟨q,hq⟩ := hn
-    exact ((kd_numeric_key hx hq).mix h).congr ((kd_numeric_key hy (hs.symm.trans hq)).mix h)
-  have hy' : ¬ ∃ q, (scOf y).map scalarKey = some (.number q) := hs ▸ hn
   have hnum : ∀ (xa xb : eval.heap.Number) (ra rb : math.rationals.Rational),
       NumberRep heap xa ra → NumberRep heap xb rb → Rational.Valid ra → Rational.Valid rb →
       Rational.toQ ra = Rational.toQ rb → eval.heap.number_view heap xa = eval.heap.number_view heap xb := by
@@ -107,68 +79,65 @@ theorem kd_mix_scalar_congr (heap : eval.heap.Heap) (h : Usize) (a b : Usize) (x
     rw [e1, e2, kd_draftOf_unique d1 d2]
   unfold eval.orders.mix_scalar
   cases hx with
-  | radical | pair => exact (hn ⟨_, rfl⟩).elim
   | bool h1 =>
     cases hy with
-    | radical | pair => exact (hy' ⟨_, rfl⟩).elim
     | bool h2 =>
-      simp [scOf, view, scalarKey] at hs
+      simp only [scOf, view, Option.map_some, Option.some.injEq, Sc.bool.injEq] at hs
       subst hs
       rw [kd_index_cell _ _ h1, kd_index_cell _ _ h2]
-    | num _ _ _ _ | text _ _ _ => simp [scOf, view, scalarKey] at hs
+    | num _ _ _ _ | text _ _ _ => simp [scOf, view] at hs
     | @amt _ x2 rr m q n h2 r2 v2 q2 hm =>
-      cases m <;> cases n <;> simp only [CellMeasRep] at hm <;> simp [scOf, view, scalarKey] at hs
-    | range h2 _ _ | list h2 _ _ | inst h2 _ | keyed h2 _ _ _ => simp [scOf, view, scalarKey] at hs
+      cases m <;> cases n <;> simp only [CellMeasRep] at hm <;> simp [scOf, view] at hs
+    | range h2 _ _ | list h2 _ _ | inst h2 _ | keyed h2 _ _ _ => simp [scOf, view] at hs
   | num h1 r1 v1 q1 =>
     cases hy with
-    | radical | pair => exact (hy' ⟨_, rfl⟩).elim
     | num h2 r2 v2 q2 =>
-      simp [scOf, view, scalarKey] at hs
+      simp only [scOf, view, Option.map_some, Option.some.injEq, Sc.num.injEq] at hs
       rw [kd_index_cell _ _ h1, kd_index_cell _ _ h2]
       simp only [bind_ok]
       rw [hnum _ _ _ _ r1 r2 v1 v2 (by rw [q1, q2, hs])]
     | @amt _ x2 rr m q n h2 r2 v2 q2 hm =>
       cases m <;> cases n <;> simp only [CellMeasRep] at hm <;>
-        simp [scOf, view, scalarKey] at hs
+        simp only [scOf, view, Option.map_some, Option.some.injEq, Sc.num.injEq,
+          reduceCtorEq] at hs
       rw [kd_index_cell _ _ h1, kd_index_cell _ _ h2]
       simp only [bind_ok]
       rw [hnum _ _ _ _ r1 r2 v1 v2 (by rw [q1, q2, hs])]
-    | bool _ | text _ _ _ => simp [scOf, view, scalarKey] at hs
-    | range h2 _ _ | list h2 _ _ | inst h2 _ | keyed h2 _ _ _ => simp [scOf, view, scalarKey] at hs
+    | bool _ | text _ _ _ => simp [scOf, view] at hs
+    | range h2 _ _ | list h2 _ _ | inst h2 _ | keyed h2 _ _ _ => simp [scOf, view] at hs
   | @amt _ x1 rr1 m1 q1' n1 h1 r1 v1 q1 hm1 =>
     cases m1 <;> cases n1 <;> simp only [CellMeasRep] at hm1
     · -- a ratio
       cases hy with
-      | radical | pair => exact (hy' ⟨_, rfl⟩).elim
       | @amt _ x2 rr m q n h2 r2 v2 q2 hm =>
         cases m <;> cases n <;> simp only [CellMeasRep] at hm <;>
-          simp [scOf, view, scalarKey] at hs
+          simp only [scOf, view, Option.map_some, Option.some.injEq, Sc.ratio.injEq,
+            reduceCtorEq] at hs
         rw [kd_index_cell _ _ h1, kd_index_cell _ _ h2]
         simp only [bind_ok]
         rw [hnum _ _ _ _ r1 r2 v1 v2 (by rw [q1, q2, hs])]
-      | num _ _ _ _ | bool _ | text _ _ _ => simp [scOf, view, scalarKey] at hs
-      | range h2 _ _ | list h2 _ _ | inst h2 _ | keyed h2 _ _ _ => simp [scOf, view, scalarKey] at hs
+      | num _ _ _ _ | bool _ | text _ _ _ => simp [scOf, view] at hs
+      | range h2 _ _ | list h2 _ _ | inst h2 _ | keyed h2 _ _ _ => simp [scOf, view] at hs
     · -- a dimension
       cases hy with
-      | radical | pair => exact (hy' ⟨_, rfl⟩).elim
       | num h2 r2 v2 q2 =>
-        simp [scOf, view, scalarKey] at hs
+        simp only [scOf, view, Option.map_some, Option.some.injEq, Sc.num.injEq] at hs
         rw [kd_index_cell _ _ h1, kd_index_cell _ _ h2]
         simp only [bind_ok]
         rw [hnum _ _ _ _ r1 r2 v1 v2 (by rw [q1, q2, hs])]
       | @amt _ x2 rr m q n h2 r2 v2 q2 hm =>
         cases m <;> cases n <;> simp only [CellMeasRep] at hm <;>
-          simp [scOf, view, scalarKey] at hs
+          simp only [scOf, view, Option.map_some, Option.some.injEq, Sc.num.injEq,
+            reduceCtorEq] at hs
         rw [kd_index_cell _ _ h1, kd_index_cell _ _ h2]
         simp only [bind_ok]
         rw [hnum _ _ _ _ r1 r2 v1 v2 (by rw [q1, q2, hs])]
-      | bool _ | text _ _ _ => simp [scOf, view, scalarKey] at hs
-      | range h2 _ _ | list h2 _ _ | inst h2 _ | keyed h2 _ _ _ => simp [scOf, view, scalarKey] at hs
+      | bool _ | text _ _ _ => simp [scOf, view] at hs
+      | range h2 _ _ | list h2 _ _ | inst h2 _ | keyed h2 _ _ _ => simp [scOf, view] at hs
   | text h1 s1 p1 =>
     cases hy with
-    | radical | pair => exact (hy' ⟨_, rfl⟩).elim
     | text h2 s2 p2 =>
-      simp [scOf, view, scalarKey] at hs
+      simp only [scOf, view, Option.map_some, Option.some.injEq, Sc.text.injEq] at hs
       rw [kd_index_cell _ _ h1, kd_index_cell _ _ h2]
       simp only [bind_ok]
       obtain ⟨w1, e1, d1⟩ := spec_imp_exists (words_of_spec heap _ s1)
@@ -180,24 +149,18 @@ theorem kd_mix_scalar_congr (heap : eval.heap.Heap) (h : Usize) (a b : Usize) (x
         rw [hs, ← p2] at p1
         exact List.map_injective_iff.mpr (fun a b h => UScalar.eq_of_val_eq h) p1
       rw [this]
-    | bool _ | num _ _ _ _ => simp [scOf, view, scalarKey] at hs
+    | bool _ | num _ _ _ _ => simp [scOf, view] at hs
     | @amt _ x2 rr m q n h2 r2 v2 q2 hm =>
-      cases m <;> cases n <;> simp only [CellMeasRep] at hm <;> simp [scOf, view, scalarKey] at hs
-    | range h2 _ _ | list h2 _ _ | inst h2 _ | keyed h2 _ _ _ => simp [scOf, view, scalarKey] at hs
+      cases m <;> cases n <;> simp only [CellMeasRep] at hm <;> simp [scOf, view] at hs
+    | range h2 _ _ | list h2 _ _ | inst h2 _ | keyed h2 _ _ _ => simp [scOf, view] at hs
   | range h1 _ _ | list h1 _ _ | inst h1 _ | keyed h1 _ _ _ => simp [scOf, view] at hsome
 
 /-- `mix_scalar` mixes every value. -/
 theorem kd_mix_scalar_spec (heap : eval.heap.Heap) (h a : Usize) (x : Value)
     (nodes : List ir.program.Node) (hx : ValueRep nodes heap a.val x) :
     eval.orders.mix_scalar heap h a ⦃ _ => True ⦄ := by
-  by_cases hn : ∃ q, (scOf x).map scalarKey = some (.number q)
-  · obtain ⟨q,hq⟩ := hn
-    obtain ⟨k,eq⟩ := ((kd_numeric_key hx hq).mix h).total
-    rw [eq]
-    simp
   unfold eval.orders.mix_scalar
   cases hx with
-  | radical | pair => exact (hn ⟨_, rfl⟩).elim
   | bool h1 => rw [kd_index_cell _ _ h1]; simp only [bind_ok]; step*
   | num h1 r1 v1 q1 =>
     rw [kd_index_cell _ _ h1]; simp only [bind_ok]
@@ -290,11 +253,9 @@ def kdHash (heap : eval.heap.Heap) (P : Nat → Bool) (key : Slice Usize) : Resu
   let h0 ← eval.heap.mix 2166136261#usize (Slice.len key)
   (kdPts P key.val key.val.length).foldlM (eval.orders.mix_scalar heap) h0
 
-theorem hash_points_by (heap : eval.heap.Heap) (key ranges : Slice Usize) (P : Nat → Bool)
-    (R : Nat → Value → Prop)
-    (mix : ∀ (h i : Usize) (x : Value), R i.val x →
-      eval.orders.mix_scalar heap h i ⦃ _ => True ⦄) (xs : List Value)
-    (hk : List.Forall₂ R (key.val.map (·.val)) xs)
+theorem kd_hash_points_spec (heap : eval.heap.Heap) (key ranges : Slice Usize) (P : Nat → Bool)
+    (nodes : List ir.program.Node) (xs : List Value)
+    (hk : List.Forall₂ (ValueRep nodes heap) (key.val.map (·.val)) xs)
     (hr : ranges.val.map (·.val) = (List.range key.val.length).filter P) :
     eval.keyed.hash_points heap key ranges ⦃ h => kdHash heap P key = ok h ⦄ := by
   unfold eval.keyed.hash_points eval.keyed.hash_points_loop
@@ -327,7 +288,7 @@ theorem hash_points_by (heap : eval.heap.Heap) (key ranges : Slice Usize) (P : N
       have hmx : ∀ hh, eval.orders.mix_scalar heap hh (key.val[k.val]) ⦃ _ => True ⦄ := by
         intro hh
         obtain ⟨hj2, hv⟩ := kd_forall₂_getElem hk (j := k.val) (by simp; omega)
-        exact mix hh _ _ (by simpa using hv)
+        exact kd_mix_scalar_spec heap hh _ _ nodes (by simpa using hv)
       by_cases hrr : r < Slice.len ranges
       · simp only [hrr, ↓reduceIte]
         have hrr' : r.val < ranges.val.length := by scalar_tac
@@ -370,26 +331,27 @@ theorem hash_points_by (heap : eval.heap.Heap) (key ranges : Slice Usize) (P : N
       exact hfold
   · simp [kdPts]; rfl
 
-theorem kd_hash_points_spec (heap : eval.heap.Heap) (key ranges : Slice Usize) (P : Nat → Bool)
-    (nodes : List ir.program.Node) (xs : List Value)
-    (hk : List.Forall₂ (ValueRep nodes heap) (key.val.map (·.val)) xs)
-    (hr : ranges.val.map (·.val) = (List.range key.val.length).filter P) :
-    eval.keyed.hash_points heap key ranges ⦃ h => kdHash heap P key = ok h ⦄ := by
-  exact hash_points_by heap key ranges P (ValueRep nodes heap)
-    (fun h i x => kd_mix_scalar_spec heap h i x nodes) xs hk hr
-
 /-! ## Keys with the same values at the places that are no range places -/
 
 /-- Two keys have one length, and at every place that is no range place both have one scalar. -/
 def KdSamePts (P : Nat → Bool) (xa xb : List Value) : Prop :=
   xa.length = xb.length ∧ ∀ (k : Nat) (ha : k < xa.length) (hb : k < xb.length), P k = false →
-    ∃ s, (scOf xa[k]).map scalarKey = some s ∧ (scOf xb[k]).map scalarKey = some s
+    ∃ s, scOf xa[k] = some s ∧ scOf xb[k] = some s
 
 theorem kd_opCmp_eq_iff {x y : Value} :
-    opCmp x y = some .eq ↔ ∃ s, (scOf x).map scalarKey = some s ∧ (scOf y).map scalarKey = some s := by
+    opCmp x y = some .eq ↔ ∃ s, scOf x = some s ∧ scOf y = some s := by
   unfold opCmp
-  cases scOf x <;> cases scOf y <;> simp [kd_sc_cmp_eq]
-  exact eq_comm
+  cases scOf x with
+  | none => simp
+  | some a =>
+    cases scOf y with
+    | none => simp
+    | some b =>
+      change Sc.cmp a b = some .eq ↔ ∃ s, some a = some s ∧ some b = some s
+      rw [kd_sc_cmp_eq]
+      constructor
+      · rintro rfl; exact ⟨a, rfl, rfl⟩
+      · rintro ⟨s, h1, h2⟩; cases h1; cases h2; rfl
 
 /-- An order is `Equal`. -/
 def kdIsEq : Option math.orders.Order → Bool
@@ -417,12 +379,10 @@ theorem kd_same_close {A B : Prop} {b : Bool} {m n : Nat}
     (b = true ↔ A) ∧ (b = true → B) ∧ (if b = true then m else 0) < n :=
   ⟨h.1.1, h.1.2, h.2⟩
 
-theorem same_points_by (heap : eval.heap.Heap) (a b ranges : Slice Usize) (P : Nat → Bool)
-    (R : Nat → Value → Prop)
-    (cmp : ∀ (a b : Usize) (x y : Value), R a.val x → R b.val y →
-      eval.orders.op_cmp heap a b ⦃ o => KdOptOrd o (opCmp x y) ⦄) (xa xb : List Value)
-    (ha : List.Forall₂ R (a.val.map (·.val)) xa)
-    (hb : List.Forall₂ R (b.val.map (·.val)) xb)
+theorem kd_same_points_spec (heap : eval.heap.Heap) (a b ranges : Slice Usize) (P : Nat → Bool)
+    (nodes : List ir.program.Node) (xa xb : List Value)
+    (ha : List.Forall₂ (ValueRep nodes heap) (a.val.map (·.val)) xa)
+    (hb : List.Forall₂ (ValueRep nodes heap) (b.val.map (·.val)) xb)
     (hr : ranges.val.map (·.val) = (List.range b.val.length).filter P) :
     eval.keyed.same_points heap a b ranges ⦃ r => (r = true ↔ KdSamePts P xa xb) ⦄ := by
   have hla : xa.length = a.val.length := by simpa using ha.length_eq.symm
@@ -431,7 +391,7 @@ theorem same_points_by (heap : eval.heap.Heap) (a b ranges : Slice Usize) (P : N
   have hmax := a.property
   -- the places checked so far
   let Upto : Nat → Prop := fun k => ∀ j (hj : j < k) (ha : j < xa.length) (hb : j < xb.length),
-    P j = false → ∃ s, (scOf xa[j]).map scalarKey = some s ∧ (scOf xb[j]).map scalarKey = some s
+    P j = false → ∃ s, scOf xa[j] = some s ∧ scOf xb[j] = some s
   have hsub : ∀ k, KdSamePts P xa xb → xa.length = xb.length ∧ Upto k := by
     rintro k ⟨hl, hall⟩
     exact ⟨hl, fun j _ ha hb hp => hall j ha hb hp⟩
@@ -461,8 +421,8 @@ theorem same_points_by (heap : eval.heap.Heap) (a b ranges : Slice Usize) (P : N
         have hcount := kd_places_succ P k.val
         obtain ⟨hja, hva⟩ := kd_forall₂_getElem ha (j := k.val) (by simp; omega)
         obtain ⟨hjb, hvb⟩ := kd_forall₂_getElem hb (j := k.val) (by simp; omega)
-        have hva' : R a.val[k.val].val xa[k.val] := by simpa using hva
-        have hvb' : R b.val[k.val].val xb[k.val] := by simpa using hvb
+        have hva' : ValueRep nodes heap a.val[k.val].val xa[k.val] := by simpa using hva
+        have hvb' : ValueRep nodes heap b.val[k.val].val xb[k.val] := by simpa using hvb
         -- the comparison at the place `k`, when it is no range place
         have hcmp : ∀ (b1 : Bool), (b1 = true ↔ opCmp xa[k.val] xb[k.val] = some .eq) →
             P k.val = false → ∀ k1 : Usize, k1.val = k.val + 1 →
@@ -489,7 +449,7 @@ theorem same_points_by (heap : eval.heap.Heap) (a b ranges : Slice Usize) (P : N
             eval.orders.op_cmp heap i3 i4 ⦃ o => (kdIsEq o = true ↔
               opCmp xa[k.val] xb[k.val] = some .eq) ⦄ := by
           intro i3 i4 hi3 hi4
-          apply spec_mono (cmp i3 i4 xa[k.val] xb[k.val]
+          apply spec_mono (s1_op_cmp_spec heap i3 i4 xa[k.val] xb[k.val] nodes
             (by rw [hi3]; exact hva') (by rw [hi4]; exact hvb'))
           intro o ho
           exact kd_eqb_iff ho
@@ -544,15 +504,6 @@ theorem same_points_by (heap : eval.heap.Heap) (a b ranges : Slice Usize) (P : N
     · simp only [decide_eq_true_eq]
       scalar_tac
 
-theorem kd_same_points_spec (heap : eval.heap.Heap) (a b ranges : Slice Usize) (P : Nat → Bool)
-    (nodes : List ir.program.Node) (xa xb : List Value)
-    (ha : List.Forall₂ (ValueRep nodes heap) (a.val.map (·.val)) xa)
-    (hb : List.Forall₂ (ValueRep nodes heap) (b.val.map (·.val)) xb)
-    (hr : ranges.val.map (·.val) = (List.range b.val.length).filter P) :
-    eval.keyed.same_points heap a b ranges ⦃ r => (r = true ↔ KdSamePts P xa xb) ⦄ := by
-  exact same_points_by heap a b ranges P (ValueRep nodes heap)
-    (fun i j x y => s1_op_cmp_spec heap i j x y nodes) xa xb ha hb hr
-
 theorem kd_foldlM_congr {f : Usize → Usize → Result Usize} :
     ∀ {la lb : List Usize}, List.Forall₂ (fun x y => ∀ h, f h x = f h y) la lb →
       ∀ h0, la.foldlM f h0 = lb.foldlM f h0
@@ -565,13 +516,10 @@ theorem kd_foldlM_congr {f : Usize → Usize → Result Usize} :
     exact kd_foldlM_congr hr h1
 
 /-- Keys with the same values at the places that are no range places have one hash. -/
-theorem hash_congr_by (heap : eval.heap.Heap) (P : Nat → Bool) (a b : Slice Usize)
-    (R : Nat → Value → Prop)
-    (mix : ∀ (h a b : Usize) (x y : Value), R a.val x → R b.val y →
-      (scOf x).map scalarKey = (scOf y).map scalarKey → (scOf x).isSome →
-      eval.orders.mix_scalar heap h a = eval.orders.mix_scalar heap h b) (xa xb : List Value)
-    (ha : List.Forall₂ R (a.val.map (·.val)) xa)
-    (hb : List.Forall₂ R (b.val.map (·.val)) xb)
+theorem kd_hash_congr (heap : eval.heap.Heap) (P : Nat → Bool) (a b : Slice Usize)
+    (nodes : List ir.program.Node) (xa xb : List Value)
+    (ha : List.Forall₂ (ValueRep nodes heap) (a.val.map (·.val)) xa)
+    (hb : List.Forall₂ (ValueRep nodes heap) (b.val.map (·.val)) xb)
     (hs : KdSamePts P xa xb) : kdHash heap P a = kdHash heap P b := by
   have hla : xa.length = a.val.length := by simpa using ha.length_eq.symm
   have hlb : xb.length = b.val.length := by simpa using hb.length_eq.symm
@@ -593,16 +541,8 @@ theorem hash_congr_by (heap : eval.heap.Heap) (P : Nat → Bool) (a b : Slice Us
   obtain ⟨s, h1, h2⟩ := hs.2 k hja hjb hP
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some,
     List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some]
-  exact mix h _ _ xa[k] xb[k] (by simpa using hva) (by simpa using hvb)
-    (by rw [h1, h2]) (by cases hx : scOf xa[k] <;> simp_all)
-
-theorem kd_hash_congr (heap : eval.heap.Heap) (P : Nat → Bool) (a b : Slice Usize)
-    (nodes : List ir.program.Node) (xa xb : List Value)
-    (ha : List.Forall₂ (ValueRep nodes heap) (a.val.map (·.val)) xa)
-    (hb : List.Forall₂ (ValueRep nodes heap) (b.val.map (·.val)) xb)
-    (hs : KdSamePts P xa xb) : kdHash heap P a = kdHash heap P b := by
-  exact hash_congr_by heap P a b (ValueRep nodes heap)
-    (fun h i j x y => kd_mix_scalar_congr heap h i j x y nodes) xa xb ha hb hs
+  exact kd_mix_scalar_congr heap h _ _ xa[k] xb[k] nodes (by simpa using hva) (by simpa using hvb)
+    (by rw [h1, h2]) (by rw [h1]; rfl)
 
 /-! ## The places that are a range in some kept key of a length -/
 

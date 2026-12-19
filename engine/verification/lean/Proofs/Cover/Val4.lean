@@ -1,7 +1,5 @@
 module
-public import Proofs.Math.UnitProductType
 public import Proofs.Cover.Val3
-public import Proofs.SizeOut
 
 @[expose] public section
 
@@ -72,22 +70,23 @@ theorem lookupOut_oc {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
 
 theorem sizeOut_oc {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
     (h : sizeOut c Φ m u oe = some o) : OC cov mad o := by
-  rcases sizeOut_cases h with rfl | ⟨r, rfl⟩
-  · cases o with
-    | violation => trivial
-    | val v =>
-      obtain ⟨q, hq, -⟩ := sizeOut_val h
-      cases v <;> simp [Value.magnitude, Value.countMagnitude] at hq <;> constructor
-  · exact OC.raise _ _ _
+  cases oe with
+  | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; trivial
+  | val v =>
+    simp only [sizeOut] at h
+    split at h
+    · rename_i q hq
+      split at h
+      · simp only [Option.some.injEq] at h; subst h; exact OC.raise _ _ _
+      · simp only [Option.some.injEq] at h; subst h
+        cases v <;> simp [numOf] at hq <;> constructor
+    · simp at h
 
 theorem unitOut_oc {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : unitOut c Φ names exps dim vs = some o) : OC cov mad o := by
   unfold unitOut at h
-  split at h
-  · split at h
-    · exact symbolicAmount_elim h (fun _ _ => OC.violation) VC.amt VC.radical
-    · contradiction
+  obtain ⟨qs, -, h⟩ := Option.bind_eq_some_iff.mp h
   split at h
   · split at h
     · simp only [Option.some.injEq] at h; subst h; exact VC.amt _ _
@@ -98,10 +97,7 @@ theorem suppliedOut_oc {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : �
     {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : suppliedOut c Φ names n exps dim vs = some o) : OC cov mad o := by
   unfold suppliedOut at h
-  split at h
-  · split at h
-    · exact symbolicAmount_elim h (fun _ _ => OC.violation) VC.amt VC.radical
-    · contradiction
+  obtain ⟨qs, -, h⟩ := Option.bind_eq_some_iff.mp h
   split at h
   · split at h
     · simp only [Option.some.injEq] at h; subst h; exact VC.amt _ _

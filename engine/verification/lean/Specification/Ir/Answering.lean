@@ -50,11 +50,13 @@ structure Functions where
   /-- `must`: every key, or the keys without which the place never has a value. -/
   must : Ctx → Annotations → Place → Run MustKeys
 
-/-- The work of the calls, as numbers of the call alone: of a call that makes an answer, by the
+/-- The work of the calls, as numbers of the call alone: of `intake`, by the request; of a call that
+makes an answer, by the
 request and the answer, and of `query` and `must`, by the request, the annotations and the place.
 They are given with the functions and read with them (`Answering`): the work that the Rust does is
 `Link.works`. -/
 structure Works where
+  request : Ctx → Nat
   answer : Ctx → List Entry → Nat
   query : Ctx → Annotations → Place → Nat
   must : Ctx → Annotations → Place → Nat
@@ -67,7 +69,8 @@ working precision that the functions decide (`Faithful`), every run meets its co
   report of `Reports` once;
 - the list check returns, true exactly when no list is missing (`ListsNeverMissing`), so that the two
   decide `Planned`;
-- `intake` returns, true exactly for the requests that belong to the plan (`Ctx.Intake`);
+- `intake` returns true exactly for the requests that belong to the plan (`Ctx.Intake`), when the
+  machine has the indices that the work of the request asks, and it stops only when it does not;
 - `eval`, `sweep` and `total` return the answers of their laws when the machine has the indices
   that the work of the answer asks (of an answer of the law, which there is), and stop only when it
   does not; `sweep` gives every place that `eval` gives, and `total`
@@ -90,7 +93,7 @@ def Answering (F : Functions) (W : Works) : Prop :=
   (∀ P A, P.Representable → Annotations.Representable P A → Accepted P A →
     (F.lists P A).Meets F.machine free (fun b => b = true ↔ ListsNeverMissing P A)) ∧
   (∀ c, c.Representable → Planned c.prog c.ann →
-    (F.intake c).Meets F.machine free (fun b => b = true ↔ c.Intake)) ∧
+    (F.intake c).Meets F.machine (demand (W.request c)) (fun b => b = true ↔ c.Intake)) ∧
   (∀ c A, c.δ = F.precision → c.Representable → Setup c A →
     (∃ es, EvalLaw c es ∧ (F.eval c A).Meets F.machine (demand (W.answer c es)) (EvalLaw c)) ∧
     (∃ es, SweepLaw c es ∧ (F.sweep c A).Meets F.machine (demand (W.answer c es)) (SweepLaw c)) ∧

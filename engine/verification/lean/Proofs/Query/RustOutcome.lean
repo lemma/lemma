@@ -80,7 +80,7 @@ theorem value_cell_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i 
     {y : Value} (h : ValueRep nodes heap i y) : i < heap.cells.val.length := by
   cases h with
   | bool h => exact cell_lt h
-  | num h | radical h | pair h => exact cell_lt h
+  | num h => exact cell_lt h
   | amt h => exact cell_lt h
   | text h => exact cell_lt h
   | range h => exact cell_lt h
@@ -190,7 +190,7 @@ theorem is_rigid_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
           simp only [rigidMeasure, ↓reduceIte, hsum]
           have : 0 < 3 ^ j.val := Nat.pow_pos (by omega)
           omega
-        | num hc | radical hc | pair hc =>
+        | num hc =>
           rw [← hjn] at hc
           rw [given_index_cell heap j _ hc, bind_ok, spec_ok]
           refine ⟨⟨hpos1, fun _ => hiff1.trans ⟨fun h => h.1, fun h => ⟨h, .scalar (by simp [view])⟩⟩,
@@ -456,7 +456,7 @@ theorem rep_of_outcome_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
       generalize hvn : v.val = vn at hx'
       cases hx' with
       | bool hc => exact absurd (.scalar (by simp [view])) hnr
-      | num hc | radical hc | pair hc => exact absurd (.scalar (by simp [view])) hnr
+      | num hc => exact absurd (.scalar (by simp [view])) hnr
       | @amt _ _ _ _ _ n hc => exact absurd (.scalar (by cases n <;> simp [view])) hnr
       | text hc => exact absurd (.scalar (by simp [view])) hnr
       | range hc ha hb =>

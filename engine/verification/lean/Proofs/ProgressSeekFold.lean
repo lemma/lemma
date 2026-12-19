@@ -379,8 +379,9 @@ theorem stepG_seek {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
         obtain ⟨va, vb, h1, h2, rfl⟩ := mapM_value_two hvs
         obtain ⟨ts, hts⟩ := hty1 va h1 _ hlT
         have hv := (hty2 vb h2 _ hnT).ofElem (by simp [Elem.NoInstance])
-        rcases ofElem_number.mp hv with ⟨q,rfl,-⟩ | ⟨x,rfl,-⟩ <;>
-          simp [topOut, Value.countMagnitude, hts]
+        cases vb <;> simp only [Value.OfElem] at hv
+        simp only [topOut, hts, Option.map_some]
+        exact ⟨_, rfl⟩
       obtain ⟨o, ho⟩ := hex
       refine ⟨_, o, Step.top hG ho, ?_⟩
       intro r hr

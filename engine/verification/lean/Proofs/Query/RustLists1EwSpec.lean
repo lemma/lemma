@@ -180,7 +180,7 @@ theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : 
       · rw [← hfl]
         exact ((readPrefix_sublist _ _ _).nodup (Decide.elementPlaces_nodup x Φ ts e)).filter _
       · rw [← hfl, List.mem_filter] at hρ
-        exact ⟨of_decide_eq_true hρ.2, below_element_place F hgπ (ewX_bodyOp hX) (fun h => P.fix h.2)
+        exact ⟨of_decide_eq_true hρ.2, wanted_element F hgπ (ewX_bodyOp hX) (fun h => P.fix h)
           ((hpin _).mpr rfl) hv ((readPrefix_sublist _ _ _).subset hρ.1)⟩
   | Ok b =>
     rw [QueryWorld.branch_ok', bind_ok]

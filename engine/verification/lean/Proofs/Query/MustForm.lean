@@ -25,7 +25,7 @@ open Lemma.Ir.MustRule Lemma.Ir.Possible
 open Lemma.Link.QueryMust (KSet kSet_mono ks_copy_spec ks_union_spec ks_inter_spec ks_none_spec
   strict_parts_spec strictIds strictIds_rep)
 
-variable {nodes : List ir.program.Node} {c : Ctx} {dp : Nat} {S : Place → Set Key}
+variable {Z : Option Sizes} {nodes : List ir.program.Node} {c : Ctx} {dp : Nat} {S : Place → Set Key}
   {ms : eval.query.machine.Musts} {W : eval.query.world.World} {heap : eval.heap.Heap}
   {ps : List Place}
 
@@ -59,12 +59,12 @@ theorem done_insts {w : Late.World} (hS : Stage (bare c) w) (hc : w.cut) {C : Pl
   obtain ⟨O, E, rfl, T⟩ := hC hc
   exact (T.last hS.setup).insts T.into hd
 
-theorem WState.fam (hW : WState nodes c dp W heap ps) : ∃ O E, FamWorld (Late.round (bare c) dp O E) c.ann := by
-  obtain ⟨⟨w, hS, hc, -, hC⟩, -⟩ := hW
+theorem WState.fam (hW : WState Z nodes c dp W heap ps) : ∃ O E, FamWorld (Late.round (bare c) dp O E) c.ann := by
+  obtain ⟨⟨w, hS, hc, -, hC, -⟩, -⟩ := hW
   obtain ⟨O, E, rfl, -⟩ := hC hc
   exact ⟨O, E, hS.fam⟩
 
-theorem ng_of (hW : WState nodes c dp W heap ps) {π σ : Place} (hg : Gd c dp π) (hs : Sorted π.frame)
+theorem ng_of (hW : WState Z nodes c dp W heap ps) {π σ : Place} (hg : Gd c dp π) (hs : Sorted π.frame)
     (hn : Needs c (Rc c) π σ) (hp : ∀ Φ e l ds ty, π = ⟨Φ, .project e l ds ty⟩ → σ = ⟨Φ, e⟩) :
     NG c dp π σ := by
   obtain ⟨O, E, F⟩ := hW.fam
@@ -76,11 +76,50 @@ theorem ng_of (hW : WState nodes c dp W heap ps) {π σ : Place} (hg : Gd c dp �
     exact ⟨h1, h3, h2, h4⟩
   · exact needs_ng F hg hs (fun Φ e l ds ty j he => absurd ⟨Φ, e, l, ds, ty, he⟩ h) hn
 
+/-- **A place `σ` that the rule of `π` asks for**, in the world `W`: it needs it, and when it is the member
+of an instance of an operand, the operand is finished. -/
+structure Nd (c : Ctx) (dp : Nat) (W : eval.query.world.World) (ps : List Place) (π σ : Place) : Prop where
+  ng : NG c dp π σ
+  need : Needs c (fun ρ j => Rc c ρ j ∧ WorldEnsure.Done W ps ρ) π σ
+
+/-- A place that a rule needs, and that is no member of an instance of an operand. -/
+theorem nd_of {ps : List Place} {π σ : Place} (h : NG c dp π σ) (hn : Needs c (Rc c) π σ)
+    (hp : ∀ Φ e l ds ty, π = ⟨Φ, .project e l ds ty⟩ → σ = ⟨Φ, e⟩) : Nd c dp W ps π σ := by
+  refine ⟨h, ?_⟩
+  by_cases h : ∃ Φ e l ds ty, π = ⟨Φ, .project e l ds ty⟩
+  · obtain ⟨Φ, e, l, ds, ty, rfl⟩ := h
+    obtain rfl := hp _ _ _ _ _ rfl
+    exact .operand
+  · exact needs_map (fun Φ e l ds ty j he => absurd ⟨Φ, e, l, ds, ty, he⟩ h) hn
+
+theorem _root_.Lemma.Link.WorldEnsure.HStep.done {W' : eval.query.world.World} {heap' : eval.heap.Heap}
+    {ps' : List Place} (h : HStep nodes W heap ps W' heap' ps') {ρ : Place} (hd : WorldEnsure.Done W ps ρ) :
+    WorldEnsure.Done W' ps' ρ :=
+  hd.imp fun i ⟨h1, h2⟩ => ⟨QueryWays.pre_get h.places h1, h.finished i h2⟩
+
+theorem Nd.step {W' : eval.query.world.World} {heap' : eval.heap.Heap} {ps' : List Place} {π σ : Place}
+    (h : Nd c dp W ps π σ) (hs : HStep nodes W heap ps W' heap' ps') : Nd c dp W' ps' π σ :=
+  ⟨h.ng, needs_map (fun _ _ _ _ _ _ _ ⟨h1, h2⟩ => ⟨h1, hs.done h2⟩) h.need⟩
+
+/-- **What a made place needs is made.** -/
+theorem WState.more (hW : WState Z nodes c dp W heap ps) {N : Place → Prop}
+    (h : ∀ σ, N σ → ∃ π, InG Z π ∧ Nd c dp W ps π σ) : WState (more Z N) nodes c dp W heap ps := by
+  obtain ⟨⟨w, hS, hc, hR, hC, hz⟩, hwf⟩ := hW
+  refine ⟨⟨w, hS, hc, hR, hC, fun z hz' => ?_⟩, hwf⟩
+  obtain ⟨z, rfl, rfl⟩ := Option.map_eq_some_iff.mp hz'
+  obtain ⟨R, hG⟩ := hz z rfl
+  refine ⟨R, fun σ hσ => ?_⟩
+  rcases hσ with hσ | hσ
+  · exact hG σ hσ
+  · obtain ⟨π, h1, h2⟩ := h σ hσ
+    exact needs_made (c := c) hS.fam R.table (by rw [hS.ctx]) (hG π (h1 z rfl))
+      (needs_map (fun _ _ _ _ _ j _ ⟨h3, h4⟩ => (done_insts hS hc hC h4 j).mpr h3) h2.need)
+
 /-! ## The state in a larger heap -/
 
-theorem St.grow (T : St nodes c dp S ms W heap ps) {heap' : eval.heap.Heap}
+theorem St.grow (T : St Z nodes c dp S ms W heap ps) {heap' : eval.heap.Heap}
     (hext : HeapExtends heap heap') (hwf : WfHeap nodes heap') (hsm : CellsSmall heap') :
-    St nodes c dp S ms W heap' ps ∧ Stp nodes ms W heap ps ms W heap' ps := by
+    St Z nodes c dp S ms W heap' ps ∧ Stp nodes ms W heap ps ms W heap' ps := by
   obtain ⟨h1, h2⟩ := T.world.grow hext hwf hsm
   exact ⟨⟨h1, T.musts.world hext (List.prefix_refl _) h1.table.2.1⟩, h2, .refl ms⟩
 
@@ -89,34 +128,34 @@ theorem St.grow (T : St nodes c dp S ms W heap ps) {heap' : eval.heap.Heap}
 /-- **What the rule of the form of a place gives** (`form_set`): the set `formSet`, every place needed
 having a set that may be read but for the strict parts; or a place needed with no set yet, and in `wanted`
 only such places. -/
-def FPost (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S : Place → Set Key)
+def FPost (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S : Place → Set Key)
     (ms : eval.query.machine.Musts) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (ps : List Place) (π : Place)
     (r : core.result.Result eval.query.machine.KeySet eval.query.table.Halt ×
       eval.query.machine.Musts × eval.query.world.World × eval.heap.Heap ×
       alloc.vec.Vec eval.outcome.Place) : Prop :=
   match r.1 with
-  | .Ok ks => ∃ ps', St nodes c dp S r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
+  | .Ok ks => ∃ ps', St Z nodes c dp S r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
       Stp nodes ms W heap ps r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
       KSet r.2.2.2.1 ks (formSet c (Rc c) S π.frame π.expr) ∧
       (∀ σ, Needs c (Rc c) π σ → NG c dp π σ ∧
         (Avail r.2.1 ps' σ ∨ ∃ p ∈ π.expr.strictParts, σ = ⟨π.frame, p⟩)) ∧
       2 * r.2.2.2.1.cells.val.length + 2 ≤ Usize.max ∧ r.2.2.2.2.val = []
-  | .Err (.Need q) => ∃ ps', St nodes c dp S r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
+  | .Err (.Need q) => ∃ ps', St Z nodes c dp S r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
       Stp nodes ms W heap ps r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
-      Lacks nodes ms ps (NG c dp π) r.2.2.2.1 q ∧
-      ∀ q' ∈ r.2.2.2.2.val, Lacks nodes ms ps (NG c dp π) r.2.2.2.1 q'
+      Lacks nodes ms ps (Nd c dp r.2.2.1 ps' π) r.2.2.2.1 q ∧
+      ∀ q' ∈ r.2.2.2.2.val, Lacks nodes ms ps (Nd c dp r.2.2.1 ps' π) r.2.2.2.1 q'
   | .Err (.Stop s) => s = .Index
 
 /-- A rule that needs nothing but the strict parts and gives no key. -/
-theorem fpost_none (T : St nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max)
+theorem fpost_none (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) {π : Place}
     (hX : formSet c (Rc c) S π.frame π.expr = ∅)
     (hN : ∀ σ, Needs c (Rc c) π σ → NG c dp π σ)
     (hs : ∀ σ, Needs c (Rc c) π σ → ∃ p ∈ π.expr.strictParts, σ = ⟨π.frame, p⟩) :
     (do
       let ks ← eval.query.machine.KeySet.none
-      ok (core.result.Result.Ok ks, ms, W, heap, wanted)) ⦃ FPost nodes c dp S ms W heap ps π ⦄ := by
+      ok (core.result.Result.Ok ks, ms, W, heap, wanted)) ⦃ FPost Z nodes c dp S ms W heap ps π ⦄ := by
   refine spec_bind (ks_none_spec heap) ?_
   intro ks hk
   rw [spec_ok]
@@ -127,12 +166,13 @@ theorem fpost_got {N : Place → Prop} {X : Set Key}
     {r : core.result.Result eval.query.machine.KeySet eval.query.table.Halt}
     {ms' : eval.query.machine.Musts} {W' : eval.query.world.World} {heap' : eval.heap.Heap}
     {wanted : alloc.vec.Vec eval.outcome.Place} {π : Place}
-    (hg : Got nodes c dp S ms W heap ps N X r ms' W' heap') (hwanted : wanted.val = [])
+    (hpj : ∀ e l ds ty, π.expr ≠ .project e l ds ty)
+    (hg : Got Z nodes c dp S ms W heap ps N X r ms' W' heap') (hwanted : wanted.val = [])
     (hroom : 2 * heap'.cells.val.length + 2 ≤ Usize.max)
     (hX : formSet c (Rc c) S π.frame π.expr = X)
     (hN : ∀ σ, Needs c (Rc c) π σ → NG c dp π σ) (hN' : ∀ σ, N σ → Needs c (Rc c) π σ)
     (hs : ∀ σ, Needs c (Rc c) π σ → N σ ∨ ∃ p ∈ π.expr.strictParts, σ = ⟨π.frame, p⟩) :
-    FPost nodes c dp S ms W heap ps π (r, ms', W', heap', wanted) := by
+    FPost Z nodes c dp S ms W heap ps π (r, ms', W', heap', wanted) := by
   cases r with
   | Ok ks =>
     obtain ⟨ps', T', h1, h2, h3⟩ := hg
@@ -141,7 +181,8 @@ theorem fpost_got {N : Place → Prop} {X : Set Key}
     cases x with
     | Need q =>
       obtain ⟨ps', T', h1, σ, h2, h3⟩ := hg
-      exact ⟨ps', T', h1, ⟨σ, hN σ (hN' σ h2), h3⟩, fun q' hq => by
+      exact ⟨ps', T', h1, ⟨σ, nd_of (hN σ (hN' σ h2)) (hN' σ h2)
+        fun _ _ _ _ _ he => absurd (congrArg Place.expr he) (hpj _ _ _ _), h3⟩, fun q' hq => by
         dsimp only at hq
         rw [hwanted] at hq
         simp at hq⟩
@@ -160,9 +201,9 @@ theorem pending_place_spec {t : Usize} {τ : Thunk} (h : ThunkRep nodes heap t.v
     exact ⟨_, rfl, hf, he⟩
 
 /-- A rule that reads the set of the place of a pending thunk, and gives no key for a ready one. -/
-theorem fpost_pending (T : St nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max)
+theorem fpost_pending (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) {π : Place}
-    (hw : ∀ σ, NG c dp π σ → Wait ms ps σ → AtRow σ)
+    (hpj : ∀ e l ds ty, π.expr ≠ .project e l ds ty) (hw : ∀ σ, NG c dp π σ → Wait ms ps σ → AtRow σ)
     (hN : ∀ σ, Needs c (Rc c) π σ → NG c dp π σ) {t : Usize} {τ : Thunk} (ht : ThunkRep nodes heap t.val τ)
     (hp : ∀ e Φ, τ = .pending e Φ → formSet c (Rc c) S π.frame π.expr = S ⟨Φ, e⟩ ∧
       ∀ σ, Needs c (Rc c) π σ ↔ σ = ⟨Φ, e⟩)
@@ -175,7 +216,7 @@ theorem fpost_pending (T : St nodes c dp S ms W heap ps) (hroom : 2 * heap.cells
         ok (core.result.Result.Ok ks, ms, W, heap, wanted)
       | some q =>
         let (r, self1, world1) ← eval.query.machine.Musts.get ms W q
-        ok (r, self1, world1, heap, wanted)) ⦃ FPost nodes c dp S ms W heap ps π ⦄ := by
+        ok (r, self1, world1, heap, wanted)) ⦃ FPost Z nodes c dp S ms W heap ps π ⦄ := by
   refine spec_bind (pending_place_spec ht) ?_
   intro o ho
   cases τ with
@@ -191,7 +232,7 @@ theorem fpost_pending (T : St nodes c dp S ms W heap ps) (hroom : 2 * heap.cells
     refine spec_bind (get_got T hroom hq (hw _ (hN _ ((h2 _).mpr rfl)))) ?_
     rintro ⟨r, ms1, W1⟩ hg
     simp only [uncurry, spec_ok]
-    exact fpost_got hg hwanted hroom h1 hN (fun σ h => (h2 σ).mpr h) fun σ h => Or.inl ((h2 σ).mp h)
+    exact fpost_got hpj hg hwanted hroom h1 hN (fun σ h => (h2 σ).mpr h) fun σ h => Or.inl ((h2 σ).mp h)
 
 /-- The places of some expressions in a frame. -/
 def Parts (Φ : Frame) (es : List Expr) : List Place := es.map fun e => ⟨Φ, e⟩
@@ -202,14 +243,18 @@ theorem mem_parts {Φ : Frame} {es : List Expr} {σ : Place} :
 
 /-- **`Musts::project_set`**: `operand` and `member`. -/
 theorem project_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
-    (T : St nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max)
+    (hZ : SzEnv Z nodes c dp)
+    (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max)
     {frame e l : Usize} {Φ : Frame} {x : Expr} {ln : Nat} {ds : Finset Nat} {ty : Ty}
     (hΦ : FrameRep nodes heap frame.val Φ) (hx : ExprRep nodes e.val x) (hl : NatRep l ln)
-    (hg : Gd c dp ⟨Φ, .project x ln ds ty⟩) (hs : Sorted Φ)
+    (hg : Gd c dp ⟨Φ, .project x ln ds ty⟩) (hm : InG Z ⟨Φ, .project x ln ds ty⟩) (hs : Sorted Φ)
     (hw : ∀ σ, NG c dp ⟨Φ, .project x ln ds ty⟩ σ → Wait ms ps σ → AtRow σ)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) :
     eval.query.machine.Musts.project_set ms W heap frame e l wanted ⦃
-      FPost nodes c dp S ms W heap ps ⟨Φ, .project x ln ds ty⟩ ⦄ := by
+      FPost Z nodes c dp S ms W heap ps ⟨Φ, .project x ln ds ty⟩ ⦄ := by
+  have hop0 : ∀ W ps, Nd c dp W ps ⟨Φ, .project x ln ds ty⟩ ⟨Φ, x⟩ := fun _ _ =>
+    nd_of (ng_of T.world hg hs .operand fun _ _ _ _ _ h => by cases h; rfl) .operand
+      fun _ _ _ _ _ h => by cases h; rfl
   have hop : NG c dp ⟨Φ, .project x ln ds ty⟩ ⟨Φ, x⟩ :=
     ng_of T.world hg hs .operand fun _ _ _ _ _ h => by cases h; rfl
   have hq : PlaceRep nodes heap { frame, expr := e } ⟨Φ, x⟩ := ⟨hΦ, hx⟩
@@ -221,14 +266,14 @@ theorem project_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δ
   -- an error of a step
   have fail : ∀ {h : eval.query.table.Halt} {N : Place → Prop} {X : Set Key}
       {ms' : eval.query.machine.Musts} {W' : eval.query.world.World} {heap' : eval.heap.Heap},
-      Got nodes c dp S ms W heap ps N X (.Err h) ms' W' heap' →
-      (∀ σ, N σ → NG c dp ⟨Φ, .project x ln ds ty⟩ σ) →
-      FPost nodes c dp S ms W heap ps ⟨Φ, .project x ln ds ty⟩ (.Err h, ms', W', heap', wanted) := by
+      Got Z nodes c dp S ms W heap ps N X (.Err h) ms' W' heap' →
+      (∀ W ps, ∀ σ, N σ → Nd c dp W ps ⟨Φ, .project x ln ds ty⟩ σ) →
+      FPost Z nodes c dp S ms W heap ps ⟨Φ, .project x ln ds ty⟩ (.Err h, ms', W', heap', wanted) := by
     intro h N X ms' W' heap' hg hN
     cases h with
     | Need q =>
       obtain ⟨ps', T', h1, σ, h2, h3⟩ := hg
-      exact ⟨ps', T', h1, ⟨σ, hN σ h2, h3⟩, fun q' hq => by
+      exact ⟨ps', T', h1, ⟨σ, hN _ _ σ h2, h3⟩, fun q' hq => by
         dsimp only at hq
         rw [hwanted] at hq
         simp at hq⟩
@@ -236,13 +281,16 @@ theorem project_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δ
   cases r with
   | Err h =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
-    exact fail hg1 fun σ h => h ▸ hop
+    exact fail hg1 fun W ps σ h => h ▸ hop0 W ps
   | Ok k1 =>
   obtain ⟨ps1, T1, hs1, hk1, hav1⟩ := hg1
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  obtain ⟨⟨⟨w, hSt, hc, hW, hC⟩, hwf⟩, hM⟩ := T1
-  have T1 : St nodes c dp S ms1 W1 heap ps1 := ⟨⟨⟨w, hSt, hc, hW, hC⟩, hwf⟩, hM⟩
-  refine spec_bind (record_spec hSt hrep hδ hW hC hwf hq ((WState.good hC hc _).mpr hop.good)) ?_
+  obtain ⟨⟨⟨w, hSt, hc, hW, hC, hsz⟩, hwf⟩, hM⟩ := T1
+  have T1 : St Z nodes c dp S ms1 W1 heap ps1 := ⟨⟨⟨w, hSt, hc, hW, hC, hsz⟩, hwf⟩, hM⟩
+  refine spec_bind (record_sz hSt hc hrep hδ hZ hW hC hwf hsz hq ((WState.good hC hc _).mpr hop.good)
+    fun z h => ?_) ?_
+  · obtain ⟨R, hG⟩ := hsz z h
+    exact needs_made hSt.fam R.table (by rw [hSt.ctx]) (hG _ (hm z h)) .operand
   rintro ⟨r, W2, heap2⟩ hr
   dsimp only at hr
   simp only [uncurry]
@@ -251,10 +299,10 @@ theorem project_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δ
     simp only [spec_ok]
     exact hr
   | Ok rc =>
-  obtain ⟨w2, ps2, a, hSt2, hN2, hW2, hC2, hst2, hd, hrc, hex, -⟩ := hr
+  obtain ⟨w2, ps2, a, hSt2, hN2, hW2, hC2, hst2, hd, hrc, hex, -, hsz2⟩ := hr
   have hc2 := hN2.2.1 hc
-  have T2 : St nodes c dp S ms1 W2 heap2 ps2 :=
-    ⟨⟨⟨w2, hSt2, hc2, hW2, hC2⟩, hst2.wf⟩, hM.world hst2.heap hst2.places hW2.table.2.1⟩
+  have T2 : St Z nodes c dp S ms1 W2 heap2 ps2 :=
+    ⟨⟨⟨w2, hSt2, hc2, hW2, hC2, hsz2⟩, hst2.wf⟩, hM.world hst2.heap hst2.places hW2.table.2.1⟩
   have hs2 : Stp nodes ms W heap ps ms1 W2 heap2 ps2 := hs1.trans ⟨hst2, .refl _⟩
   simp only []
   refine spec_bind (insts_of_spec hrc.1) ?_
@@ -320,9 +368,14 @@ theorem project_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δ
   obtain ⟨ps4, T4, hs4, hout⟩ := hr
   simp only [bind_ok]
   have hs4' := hs3.trans hs4
-  have lack : ∀ q ∈ out.val, Lacks nodes ms ps (NG c dp ⟨Φ, .project x ln ds ty⟩) heap3 q := fun q h => by
+  have hs24 : HStep nodes W2 heap2 ps2 W4 heap3 ps4 := ((T2.grow hext3 hwf3 hsm3).2.trans hs4).world
+  have nds : ∀ σ ∈ ρs, Nd c dp W2 ps2 ⟨Φ, .project x ln ds ty⟩ σ := fun σ h => by
+    refine ⟨hneeds σ (hmn σ h), ?_⟩
+    obtain ⟨J, hJ, D, m, hD, hm, rfl⟩ := (hmem' σ).mp h
+    exact .member ⟨hJ, hd⟩ hD hm
+  have lack : ∀ q ∈ out.val, Lacks nodes ms ps (Nd c dp W4 ps4 ⟨Φ, .project x ln ds ty⟩) heap3 q := fun q h => by
     obtain ⟨σ, h1, h2, h3⟩ := hout q h
-    exact ⟨σ, hneeds σ (hmn σ h1), h2, h3.back T hs3⟩
+    exact ⟨σ, (nds σ h1).step hs24, h2, h3.back T hs3⟩
   rw [show alloc.vec.Vec.is_empty out = ok (decide (out.length = 0)) from rfl, bind_ok]
   by_cases ho : out.val = []
   · have hb : decide (out.length = 0) = true := by simp [alloc.vec.Vec.length, ho]
@@ -336,7 +389,15 @@ theorem project_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δ
     cases r with
     | Err h =>
       simp only [bind_ok, from_halt, spec_ok]
-      exact fail (hg5.after T hs4') fun σ h => hneeds σ (hmn σ h)
+      cases h with
+      | Stop s => exact hg5
+      | Need q =>
+        obtain ⟨ps5, T5, hs5, σ, h1, h2, h3⟩ := hg5
+        exact ⟨ps5, T5, hs4'.trans hs5, ⟨σ, (nds σ h1).step (hs24.trans hs5.world), h2, h3.back T hs4'⟩,
+          fun q' hq => by
+            dsimp only at hq
+            rw [hwanted] at hq
+            simp at hq⟩
     | Ok k2 =>
     obtain ⟨ps5, T5, hs5, hk2, hav2⟩ := hg5
     simp only [bind_ok]
@@ -374,11 +435,12 @@ theorem project_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δ
 
 /-- **`Musts::form_set`**: the rule of the form of a place. -/
 theorem form_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
-    (T : St nodes c dp S ms W heap ps) (hroom : heap.cells.val.length ≤ Usize.max / 8)
-    {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hg : Gd c dp π)
+    (hZ : SzEnv Z nodes c dp)
+    (T : St Z nodes c dp S ms W heap ps) (hroom : heap.cells.val.length ≤ Usize.max / 8)
+    {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hg : Gd c dp π) (hm : InG Z π)
     (hs : Sorted π.frame) (hw : ∀ σ, NG c dp π σ → Wait ms ps σ → AtRow σ)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) :
-    eval.query.machine.Musts.form_set ms W heap p wanted ⦃ FPost nodes c dp S ms W heap ps π ⦄ := by
+    eval.query.machine.Musts.form_set ms W heap p wanted ⦃ FPost Z nodes c dp S ms W heap ps π ⦄ := by
   have hbig := usize_big
   have hroom2 : 2 * heap.cells.val.length + 2 ≤ Usize.max := by omega
   have hwe := T.world.exprs
@@ -516,7 +578,7 @@ theorem form_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRus
     | some t =>
       obtain ⟨τ, hτ, ht⟩ := ho
       rw [hl.1] at hτ
-      refine fpost_pending T hroom2 hwanted hw (hNG (by simp)) ht (fun e' Φ' h => ?_) fun v h => ?_
+      refine fpost_pending T hroom2 hwanted (by simp) hw (hNG (by simp)) ht (fun e' Φ' h => ?_) fun v h => ?_
       · subst h
         refine ⟨by simp [formSet, hτ], fun σ => ⟨fun h => ?_, fun h => h ▸ .bound hτ⟩⟩
         cases h with
@@ -540,7 +602,7 @@ theorem form_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRus
       rintro ⟨pf, W1⟩ ⟨hf, hW1, hst1⟩
       dsimp only at hf hW1 hst1
       simp only [uncurry]
-      have T1 : St nodes c dp S ms W1 heap ps := ⟨hW1, T.musts⟩
+      have T1 : St Z nodes c dp S ms W1 heap ps := ⟨hW1, T.musts⟩
       have hs1 : Stp nodes ms W heap ps ms W1 heap ps := ⟨hst1, .refl _⟩
       by_cases hz : Segment.position 0 ∈ Φ.instance.path
       · rw [hf.zero.mpr hz]
@@ -582,7 +644,7 @@ theorem form_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRus
     | some t =>
       obtain ⟨τ, hτ, ht⟩ := ho
       rw [hl.1] at hτ
-      refine fpost_pending T hroom2 hwanted hw (hNG (by simp)) ht (fun e' Φ' h => ?_) fun v h => ?_
+      refine fpost_pending T hroom2 hwanted (by simp) hw (hNG (by simp)) ht (fun e' Φ' h => ?_) fun v h => ?_
       · subst h
         refine ⟨by simp [formSet, hτ], fun σ => ⟨fun h => ?_, fun h => h ▸ .bound hτ⟩⟩
         cases h with
@@ -647,7 +709,7 @@ theorem form_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRus
       ((hs1.wait T _).mp h)) ?_
     rintro ⟨r, ms1, W1⟩ hg1
     simp only [uncurry, spec_ok]
-    refine fpost_got (hg1.after T hs1) hwanted (by omega) (by simp [formSet, hD, hm]) (hNG (by simp))
+    refine fpost_got (by simp) (hg1.after T hs1) hwanted (by omega) (by simp [formSet, hD, hm]) (hNG (by simp))
       (fun σ h => h ▸ hneed) fun σ h => Or.inl ?_
     cases h with
     | «name» hD' hm' =>
@@ -699,7 +761,7 @@ theorem form_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRus
         rw [hi2z]
         simp only [↓reduceIte]
         have hp0 : Φ.positions[k]? ≠ some 0 := by rw [hpk]; simpa using hz
-        refine fpost_pending T hroom2 hwanted hw (hNG (by simp)) htr (fun e' Φ' h => ?_) fun v h => ?_
+        refine fpost_pending T hroom2 hwanted (by simp) hw (hNG (by simp)) htr (fun e' Φ' h => ?_) fun v h => ?_
         · subst h
           refine ⟨by simp [formSet, hτ, hp0], fun σ => ⟨fun h => ?_, fun h => h ▸ .binder hτ hp0⟩⟩
           cases h with
@@ -718,7 +780,7 @@ theorem form_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRus
       | strict hp => simp [Expr.strictParts, Expr.bodyOp?] at hp
   | project h he hl hds hty =>
     obtain rfl := Option.some.inj (hn.symm.trans h)
-    exact project_set_spec hrep hδ T hroom2 hΦ he hl hg hs hw hwanted
+    exact project_set_spec hrep hδ hZ T hroom2 hΦ he hl hg hm hs hw hwanted
   | @and _ v es h he =>
     obtain rfl := Option.some.inj (hn.symm.trans h)
     have hlen : v.val.length = es.length := by
@@ -755,7 +817,7 @@ theorem form_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRus
         fun σ h => hw σ (hNG (by simp) σ (hneed σ h))) ?_
       rintro ⟨r, ms1, W1⟩ hg1
       simp only [uncurry, spec_ok]
-      refine fpost_got hg1 hwanted hroom2 ?_ (hNG (by simp)) hneed fun σ h => Or.inl ?_
+      refine fpost_got (by simp) hg1 hwanted hroom2 ?_ (hNG (by simp)) hneed fun σ h => Or.inl ?_
       · ext k
         simp only [formSet, hes, Meet, mem_parts, Set.mem_ofPred_eq]
         exact ⟨fun h σ ⟨x, hx, e⟩ => e ▸ h x hx, fun h x hx => h _ ⟨x, hx, rfl⟩⟩
@@ -798,7 +860,7 @@ theorem form_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRus
         fun σ h => hw σ (hNG (by simp) σ (hneed σ h))) ?_
       rintro ⟨r, ms1, W1⟩ hg1
       simp only [uncurry, spec_ok]
-      refine fpost_got hg1 hwanted hroom2 ?_ (hNG (by simp)) hneed fun σ h => Or.inl ?_
+      refine fpost_got (by simp) hg1 hwanted hroom2 ?_ (hNG (by simp)) hneed fun σ h => Or.inl ?_
       · ext k
         simp only [formSet, hes, Meet, mem_parts, Set.mem_ofPred_eq]
         exact ⟨fun h σ ⟨x, hx, e⟩ => e ▸ h x hx, fun h x hx => h _ ⟨x, hx, rfl⟩⟩
@@ -816,7 +878,7 @@ theorem form_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRus
       (by simpa [alloc.vec.Vec.deref] using hb) fun σ h => hw σ (hNG (by simp) σ (hneed σ h))) ?_
     rintro ⟨r, ms1, W1⟩ hg1
     simp only [uncurry, spec_ok]
-    refine fpost_got hg1 hwanted hroom2 rfl (hNG (by simp)) hneed fun σ h => Or.inl ?_
+    refine fpost_got (by simp) hg1 hwanted hroom2 rfl (hNG (by simp)) hneed fun σ h => Or.inl ?_
     cases h with
     | choose hp =>
       rcases hp with rfl | ⟨b, hb, rfl | rfl⟩
@@ -833,32 +895,33 @@ theorem form_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRus
 
 /-- **What `Musts::compute` gives**: the set of the rule of the place, every place needed having a set
 that may be read; or a place needed with no set yet, and in `wanted` only such places. -/
-def CPost (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S : Place → Set Key)
+def CPost (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (S : Place → Set Key)
     (ms : eval.query.machine.Musts) (W : eval.query.world.World) (heap : eval.heap.Heap)
     (ps : List Place) (π : Place)
     (r : core.result.Result eval.query.machine.KeySet eval.query.table.Halt ×
       eval.query.machine.Musts × eval.query.world.World × eval.heap.Heap ×
       alloc.vec.Vec eval.outcome.Place) : Prop :=
   match r.1 with
-  | .Ok ks => ∃ ps', St nodes c dp S r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
+  | .Ok ks => ∃ ps', St Z nodes c dp S r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
       Stp nodes ms W heap ps r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
       KSet r.2.2.2.1 ks (rule c (Rc c) S π) ∧
       ∀ σ, Needs c (Rc c) π σ → NG c dp π σ ∧ Avail r.2.1 ps' σ
-  | .Err (.Need q) => ∃ ps', St nodes c dp S r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
+  | .Err (.Need q) => ∃ ps', St Z nodes c dp S r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
       Stp nodes ms W heap ps r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
-      Lacks nodes ms ps (NG c dp π) r.2.2.2.1 q ∧
-      ∀ q' ∈ r.2.2.2.2.val, Lacks nodes ms ps (NG c dp π) r.2.2.2.1 q'
+      Lacks nodes ms ps (Nd c dp r.2.2.1 ps' π) r.2.2.2.1 q ∧
+      ∀ q' ∈ r.2.2.2.2.val, Lacks nodes ms ps (Nd c dp r.2.2.1 ps' π) r.2.2.2.1 q'
   | .Err (.Stop s) => s = .Index
 
 /-- **`Musts::compute`**: the rule of a place. -/
 theorem compute_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
-    (T : St nodes c dp S ms W heap ps) (hroom : heap.cells.val.length ≤ Usize.max / 8)
-    {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hg : Gd c dp π)
+    (hZ : SzEnv Z nodes c dp)
+    (T : St Z nodes c dp S ms W heap ps) (hroom : heap.cells.val.length ≤ Usize.max / 8)
+    {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hg : Gd c dp π) (hm : InG Z π)
     (hs : Sorted π.frame) (hw : ∀ σ, NG c dp π σ → Wait ms ps σ → AtRow σ)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) :
-    eval.query.machine.Musts.compute ms W heap p wanted ⦃ CPost nodes c dp S ms W heap ps π ⦄ := by
+    eval.query.machine.Musts.compute ms W heap p wanted ⦃ CPost Z nodes c dp S ms W heap ps π ⦄ := by
   unfold eval.query.machine.Musts.compute
-  refine spec_bind (form_set_spec hrep hδ T hroom hp hg hs hw hwanted) ?_
+  refine spec_bind (form_set_spec hrep hδ hZ T hroom hp hg hm hs hw hwanted) ?_
   rintro ⟨r, ms1, W1, heap1, wanted1⟩ hr
   simp only [uncurry]
   cases r with
@@ -879,8 +942,9 @@ theorem compute_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust
   refine spec_bind (strict_parts_spec n (by
     rw [(strictIds_rep hx hn).length_eq]
     have h1 := QueryTop.strictParts_le_parts x
-    have h2 : x.parts.length ≤ 2 ^ 28 := QueryTop.goodParts (w := base c dp) (π := ⟨Φ, x⟩) hrep.1 hg
+    have h2 : x.parts.length ≤ partRoom := QueryTop.goodParts (w := base c dp) (π := ⟨Φ, x⟩) hrep.1 hg
     have := usize_big
+    have := partRoom_eq
     omega)) ?_
   intro parts hparts
   refine spec_bind (places_of_rep p.frame Φ (alloc.vec.Vec.deref parts) x.strictParts hΦ
@@ -903,7 +967,9 @@ theorem compute_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust
     | Stop s => exact hg2
     | Need q =>
       obtain ⟨ps2, T2, hs2, σ, h1, h2, h3⟩ := hg2
-      exact ⟨ps2, T2, hs1.trans hs2, ⟨σ, (hneed σ (hst σ h1)).1, h2, h3.back T hs1⟩, fun q' hq => by
+      exact ⟨ps2, T2, hs1.trans hs2, ⟨σ, ⟨(hneed σ (hst σ h1)).1, by
+        obtain ⟨q, hq, rfl⟩ := mem_parts.mp h1
+        exact .strict hq⟩, h2, h3.back T hs1⟩, fun q' hq => by
         dsimp only at hq
         rw [hwanted1] at hq
         simp at hq⟩

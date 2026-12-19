@@ -47,14 +47,8 @@ impl serde::Serialize for Answer {
 impl serde::Serialize for Outcome {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let preview = self.preview();
-        let fields = 2 + usize::from(preview.is_some());
-        let mut result = serializer.serialize_struct("Outcome", fields)?;
+        let mut result = serializer.serialize_struct("Outcome", 2)?;
         result.serialize_field("value", &self.value())?;
-        // Only a symbolic value has a preview. A fraction is its own exact rendering.
-        if let Some(preview) = &preview {
-            result.serialize_field("preview", preview)?;
-        }
         result.serialize_field("violations", &self.violations())?;
         result.end()
     }
@@ -240,38 +234,6 @@ impl Explanation {
     pub fn value(&self) -> Option<Value> {
         decode_result(&self.state, self.result)
     }
-
-    /// A separately rounded preview of an exact radical, when certified.
-    pub fn decimal_preview(&self) -> Option<String> {
-        radical_preview(&self.state, self.result)
-    }
-
-    /// The preview of a symbolic value, or that none is certified.
-    pub fn preview(&self) -> Option<Preview> {
-        preview(&self.state, self.result)
-    }
-}
-
-/// A decimal rendering of a symbolic value. It never replaces the exact value
-/// and is absent for fractions, which are their own exact rendering.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(tag = "status", content = "decimal", rename_all = "snake_case")]
-pub enum Preview {
-    /// The nearest multiple of 10⁻²⁸, certified against the exact value.
-    Rounded(String),
-    /// No rounding of this value is certified. Only the exact value is known.
-    Unavailable,
-}
-
-fn preview(state: &State, result: CoreOutcome) -> Option<Preview> {
-    let CoreOutcome::Val(id) = result else {
-        return None;
-    };
-    let symbolic = matches!(
-        state.borrow().heap().cells[id],
-        Cell::Radical(..) | Cell::Pair(..)
-    );
-    symbolic.then(|| radical_preview(state, result).map_or(Preview::Unavailable, Preview::Rounded))
 }
 
 impl Requirement {
@@ -301,23 +263,6 @@ impl Requirement {
 }
 
 pub use crate::runtime::{Requirement, Value, Violation};
-
-fn radical_preview(state: &State, result: CoreOutcome) -> Option<String> {
-    let CoreOutcome::Val(id) = result else {
-        return None;
-    };
-    let answer = state.borrow();
-    let heap = answer.heap();
-    let Cell::Radical(handle, _) = heap.cells[id] else {
-        return None;
-    };
-    let q = parts(&crate::runtime::eval::exact::preview(heap, handle)?);
-    Some(super::decimal::render(
-        q.is_negative(),
-        q.numerator(),
-        q.denominator(),
-    ))
-}
 
 fn decode_result(state: &State, result: CoreOutcome) -> Option<Value> {
     match result {
@@ -358,16 +303,6 @@ impl Outcome {
     /// Read the typed result. Inspect [`Outcome::violations`] if there is no value.
     pub fn value(&self) -> Option<Value> {
         decode_result(&self.0.state, self.0.result)
-    }
-
-    /// A separately rounded preview of an exact radical, when certified.
-    pub fn decimal_preview(&self) -> Option<String> {
-        radical_preview(&self.0.state, self.0.result)
-    }
-
-    /// The preview of a symbolic value, or that none is certified.
-    pub fn preview(&self) -> Option<Preview> {
-        preview(&self.0.state, self.0.result)
     }
 
     /// The selected spec name and caller-visible instance path.

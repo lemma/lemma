@@ -98,21 +98,6 @@ theorem runs_value_num (q : math.rationals.Rational) (G : Usize × eval.heap.Hea
   unfold eval.cells.value_num
   exact runs_pbind (fun _ _ => runs_intern _ G)
 
-theorem runs_store (x : math.quadratic.Quadratic) (G : eval.exact.StoredQuadratic × eval.heap.Heap → Prop) :
-    Runs nodes (fun h => eval.exact.store h x) (fun h => eval.exact.store h x) G (fun _ => True) := by
-  unfold eval.exact.store
-  exact runs_mbind_u (runs_value_num _ _) (fun _ =>
-    runs_mbind_u (runs_value_num _ _) (fun _ =>
-    runs_mbind_u (runs_value_num _ _) (fun _ => runs_pair _ G)))
-
-theorem runs_store_pair (x : math.biquadratic.Biquadratic) (G : eval.exact.StoredPair × eval.heap.Heap → Prop) :
-    Runs nodes (fun h => eval.exact.store_pair h x) (fun h => eval.exact.store_pair h x) G (fun _ => True) := by
-  unfold eval.exact.store_pair
-  exact runs_mbind_u (runs_store _ _) (fun _ =>
-    runs_mbind_u (runs_value_num _ _) (fun _ =>
-    runs_mbind_u (runs_value_num _ _) (fun _ =>
-    runs_mbind_u (runs_value_num _ _) (fun _ => runs_pair _ G))))
-
 theorem runs_value_of_operand (op : primitives.Operand) (G : Usize × eval.heap.Heap → Prop) :
     Runs nodes (fun h => eval.cells.value_of_operand h op)
       (fun h => eval.cells.value_of_operand h op) G (fun _ => True) := by
@@ -127,8 +112,6 @@ theorem runs_value_of_operand (op : primitives.Operand) (G : Usize × eval.heap.
     · exact runs_value_num q G
   case Ratio q => exact runs_pbind (fun _ _ => runs_intern _ G)
   case Text s => exact runs_intern _ G
-  case Radical x => exact runs_mbind_u (runs_store x _) (fun _ => runs_intern _ G)
-  case Pair x => exact runs_mbind_u (runs_store_pair x _) (fun _ => runs_intern _ G)
 
 theorem runs_member_place' (i l e : Usize) (G : eval.outcome.Place × eval.heap.Heap → Prop) :
     Runs nodes (fun h => eval.cells.member_place h i l e)
@@ -263,65 +246,6 @@ theorem runs_size_places (ctx : eval.context.Ctx) (names : Slice (Usize × Usize
   · simp only [hi, ↓reduceIte]
     exact runs_ok (fun h => ControlFlow.done (places, h)) (fun _ _ => ⟨rfl, rfl⟩) _ _ (fun _ => trivial)
 
-theorem runs_store_scale (x : primitives.Operand) (G : Usize × eval.heap.Heap → Prop) :
-    Runs nodes (fun h => eval.units.store_scale h x)
-      (fun h => eval.units.store_scale h x) G (fun _ => True) := by
-  unfold eval.units.store_scale
-  cases x.sc <;> dsimp only
-  case Num => exact runs_pbind (fun _ _ => runs_intern _ G)
-  all_goals exact runs_value_of_operand x G
-
-theorem reads_scale_product (vs : Slice Usize) (exps : Slice I64)
-    (n : Option math.rationals.Rational) (P : eval.units.Scale → Prop) :
-    Reads nodes (fun h => eval.units.scale_product h vs exps n)
-      (fun h => eval.units.scale_product h vs exps n) P (fun _ => True) := by
-  apply reads_of
-  intro h0 h r hx H
-  have result : OkTo (eval.units.scale_product h0 vs exps n)
-      (eval.units.scale_product h vs exps n) := by
-    unfold eval.units.scale_product
-    refine OkTo.bind (.refl _) (fun _ => OkTo.bind (.refl _) (fun _ => ?_))
-    unfold eval.units.scale_product_loop
-    refine okTo_loop (fun a => ?_) _
-    rcases a with ⟨acc,i⟩
-    unfold eval.units.scale_product_loop.body
-    dsimp only
-    split
-    · exact OkTo.bind (.refl _) (fun j => OkTo.bind (okTo_orders_sc_of hx j) (fun _ => .refl _))
-    · exact .refl _
-  exact result.run _ H
-
-theorem runs_exact_loop (ctx : eval.context.Ctx) (f : Usize) (exps : Slice I64)
-    (dim : Slice (Usize × I64)) (vs : Slice Usize) (n : Option math.rationals.Rational)
-    (G : Option eval.outcome.Outcome × eval.heap.Heap → Prop) (i : Usize) :
-    Runs nodes (fun h => eval.units.exact_amount_loop ctx.program ctx.annotations ctx.tables
-      ctx.request h f exps dim vs n i) (fun h => eval.units.exact_amount_loop ctx.program
-      ctx.annotations ctx.tables ctx.request h f exps dim vs n i) G (fun _ => True) := by
-  unfold eval.units.exact_amount_loop
-  have eq := funext (fun h => loop.eq_1 (fun j => eval.units.exact_amount_loop.body
-    ctx.program ctx.annotations ctx.tables ctx.request h f exps dim vs n j) i)
-  rw [eq]
-  by_cases hi : i < Slice.len vs
-  · simp only [eval.units.exact_amount_loop.body, hi, ↓reduceIte, Std.bind_assoc]
-    refine runs_pbind (fun j _ => runs_rbind_u (reads_cell j _) (fun cell _ => ?_))
-    refine runs_pbind (fun b _ => ?_)
-    cases b <;> simp only [Bool.false_eq_true, ↓reduceIte, Std.bind_assoc]
-    · refine runs_pbind (fun next inc => ?_)
-      simp only [bind_ok]
-      exact runs_exact_loop ctx f exps dim vs n G next
-    · refine runs_rbind_u (reads_scale_product vs exps n _) (fun result _ => ?_)
-      cases result <;> simp only [Std.bind_assoc, uncurry, bind_ok]
-      · rename_i x
-        exact runs_pbind (fun v _ => runs_mbind_u (runs_store_scale { x with dimension := v } _)
-          (fun id => runs_pair (some (.Val id)) G))
-      · rename_i op cause
-        exact runs_mbind_u (runs_cause_requirement op vs cause _) (fun req =>
-          runs_mbind_u (runs_raise ctx f req _) (fun o => runs_pair (some o) G))
-  · simp only [eval.units.exact_amount_loop.body, hi, ↓reduceIte, bind_ok]
-    exact runs_pair _ G
-termination_by vs.val.length - i.val
-decreasing_by exact slice_step_lt (k := 0) hi inc
-
 theorem runs_supplied_out (ctx : eval.context.Ctx) (f : Usize) (n : math.rationals.Rational)
     (exps : Slice I64) (dim : Slice (Usize × I64)) (vs : Slice Usize)
     (G : Option eval.outcome.Outcome × eval.heap.Heap → Prop) :
@@ -330,12 +254,7 @@ theorem runs_supplied_out (ctx : eval.context.Ctx) (f : Usize) (n : math.rationa
   unfold eval.units.supplied_out
   refine runs_rbind_u (reads_sizes_of vs _ _) (fun o _ => ?_)
   cases o with
-  | none =>
-    unfold eval.units.exact_amount
-    dsimp only
-    split
-    · exact runs_pair _ G
-    · exact runs_exact_loop ctx f exps dim vs (some n) G _
+  | none => exact runs_pair _ G
   | some sizes =>
     dsimp only
     refine runs_pbind (fun p hp => ?_)

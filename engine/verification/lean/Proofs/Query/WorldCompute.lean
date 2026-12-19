@@ -1,6 +1,7 @@
 module
 
 public import Proofs.Query.ComputeSpecs
+public import Proofs.QueryRecordSource
 
 /-! **`World::compute`** (`world.rs`) at a good place of a stage of the query (`Stage`): the exact record of the place (`compute_spec`), from the contracts of its rules
 (`ComputeSpecs`) and `Record.aRecord_rep`. -/
@@ -46,16 +47,31 @@ theorem forall₂_mem {α β : Type} {g : α → β → Prop} (hg : ∀ x y y', 
       · exact Or.inl (hg _ _ _ hy h1)
       · exact Or.inr ⟨x, hx, hy⟩
 
+/-- The record `r` of the Rust stands for the exact record of the place `π` (`RecAt`), and each of its
+elements comes from one of `R` or `E`, or is of its own rep (`Sourced`). -/
+def SourcedRec (nodes : List ir.program.Node) (heap : eval.heap.Heap) (ps : List Place)
+    (ws : eval.query.ways.Ways) (w : Late.World) (R E : Place → ARec) (π : Place)
+    (r : eval.query.table.Record) : Prop :=
+  ∃ a, RecAt nodes heap ps ws w π r a ∧ Sourced w R E a
+
+theorem SourcedRec.exact {heap : eval.heap.Heap} {ps : List Place} {ws : eval.query.ways.Ways}
+    {r : eval.query.table.Record} (h : SourcedRec nodes heap ps ws w R E π r) :
+    ExactRec nodes heap ps ws w π r := ⟨h.choose, h.choose_spec.1⟩
+
+theorem listsOf_same {a b : ARep} (h : ARep.Same a b) (v : Value) : v ∈ listsOf a ↔ v ∈ listsOf b := by
+  cases a <;> cases b <;> simp only [ARep.Same] at h <;> simp only [listsOf]
+  exact h.2.1 v
+
 /-- **The record of the Rust** whose parts stand for those of an exact record is exact, with room to
 be copied. -/
 theorem exactRec_of {heap : eval.heap.Heap} {ps : List Place} {ws : eval.query.ways.Ways}
     (hfit : Fit heap 0) (hpl : ps.length ≤ Usize.max / 8)
     (hwl : ws.ways.val.length ≤ Usize.max / 8) {r : eval.query.table.Record} {a : ARec}
-    (ha : Late.ARec.Rep w π a) (h1 : RepOf nodes heap r.rep a.rep)
+    (ha : Late.ARec.Rep w π a) (hsrc : Sourced w R E a) (h1 : RepOf nodes heap r.rep a.rep)
     (h2 : ThunksOf nodes heap r.elems (· ∈ a.elems)) (h3 : PlacesOf ps r.families (· ∈ a.families))
     {S1 S2 : Place → Prop} (h4 : PlacesOf ps r.reads S1) (h5 : WaysOf ps ws r.ways S2)
     (h6 : ∀ ρ, ρ ∈ a.reads ↔ S1 ρ ∨ S2 ρ) (h7 : r.global = a.global) :
-    ExactRec nodes heap ps ws w π r := by
+    SourcedRec nodes heap ps ws w R E π r := by
   have l2 := h2.length
   have l3 := h3.length
   have l4 := h4.length
@@ -76,8 +92,10 @@ theorem exactRec_of {heap : eval.heap.Heap} {ps : List Place} {ws : eval.query.w
     · have h := forall₂_mem (g := fun i ρ => ps[i]? = some ρ)
         (fun _ _ _ h h' => Option.some.inj (h.symm.trans h')) hqs σ
       exact h.trans (hfE σ).symm
-  refine ⟨⟨C, ts, qs, a.reads, a.global⟩, ⟨hC, ⟨xs, hxs, hts⟩, ⟨fs, hfs, hqs⟩,
-    ⟨rs, ys, hrs, hys, hrl, fun ρ => ?_⟩, h7⟩, Lemma.Ir.ARec.Rep.of_same hsame ha, fun j hj => ?_, ?_⟩
+  refine ⟨⟨C, ts, qs, a.reads, a.global⟩, ⟨⟨hC, ⟨xs, hxs, hts⟩, ⟨fs, hfs, hqs⟩,
+    ⟨rs, ys, hrs, hys, hrl, fun ρ => ?_⟩, h7⟩, Lemma.Ir.ARec.Rep.of_same hsame ha, fun j hj => ?_, ?_⟩,
+    fun t ht => (hsrc t ((hsame.2.1 t).mp ht)).imp_right fun h => h.imp_right fun h => h.imp_right
+      fun ⟨v, hv, h⟩ => ⟨v, (listsOf_same hCs v).mpr hv, h⟩⟩
   · show ρ ∈ a.reads ↔ _
     rw [h6 ρ, hrE ρ, hyE ρ]
     constructor
@@ -349,7 +367,7 @@ theorem compute_known (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δ
     (hg : Late.GoodP w c.ann π) :
     eval.query.world.World.compute W heap id ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2 fun t ps' =>
-        ExactRec nodes r.2.2 ps' r.2.1.ways w π t ∧
+        SourcedRec nodes r.2.2 ps' r.2.1.ways w R E π t ∧
         (w.cut → ∀ ρ, LateRead w π ρ → InLater r.2.1 ps' ρ) ∧ Fit r.2.2 0 ⦄ := by
   have hW := K.core
   unfold eval.query.world.World.compute
@@ -605,7 +623,7 @@ theorem compute_known (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δ
   have M19 : Move nodes c w id.val W1 heap1 ps1 W10 heap9 ps9 _ :=
     (((((((M2'.trans M3').trans M4').trans M5').trans M6').trans M7').trans M8').trans M9').trans
       M10'
-  refine exactRec_of hr14.1 hr14.2.1 hr14.2.2 hrec
+  refine exactRec_of hr14.1 hr14.2.1 hr14.2.2 hrec (aCompute_sourced H)
     ⟨D, WorldMono.repRep_mono hext9 hD, hDs⟩ ?_ (hfam.congr (mem_families hrdAll))
     (hrdR.mono M9'.step.places)
     (hways.mono M19.step.places K1.core.ways K10.core.ways M19.step.ways) (fun ρ => ?_) ?_
@@ -638,6 +656,7 @@ theorem compute_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δR
         ExactRec nodes r.2.2 ps' r.2.1.ways w π t ∧
         (w.cut → ∀ ρ, LateRead w π ρ → InLater r.2.1 ps' ρ) ∧ Fit r.2.2 0 ⦄ := by
   obtain ⟨R, E, K⟩ := exists_known hW hwf hwanted hasked
-  exact spec_mono (compute_known hS hrep hδ K hπ hg) fun r h => ⟨R, E, h⟩
+  exact spec_mono (compute_known hS hrep hδ K hπ hg) fun r h =>
+    ⟨R, E, h.mono fun _ _ h => ⟨h.1.exact, h.2⟩⟩
 
 end Lemma.Link.WorldEnsure

@@ -1,6 +1,7 @@
 module
 public import Proofs.Machine.Named
 public import Proofs.Machine.Supplied
+public import Proofs.Encode.Request
 public import Proofs.Steps.GivenCursor
 
 /-! The model of `NamedPaths` (`NamedModel`), but for its step: what is found is right for a heap
@@ -40,9 +41,7 @@ theorem IxRep.unique {ix : eval.paths.PathIndex} {a b : List Usize} (ha : IxRep 
 /-- Distinct keys that a request names are at most the paths of the request. -/
 theorem nodup_reqPaths_le {c : Ctx} (hR : c.RequestRepresentable) {ks : List Key}
     (hn : ks.Nodup) (hs : ∀ k ∈ ks, k ∈ c.reqPaths) : ks.length ≤ c.requestPaths := by
-  obtain ⟨ps, -, hps⟩ := hR.2.2.1
-  have hfin : c.reqPaths.Finite :=
-    (List.finite_toSet ps).subset fun k hk => hps k hk
+  have hfin : c.reqPaths.Finite := Encode.reqPaths_finite hR
   have hsub : (↑ks.toFinset : Set Key) ⊆ c.reqPaths := fun k hk => hs k (by simpa using hk)
   have := Set.ncard_le_ncard hsub hfin
   rw [Set.ncard_coe_finset, List.toFinset_card_of_nodup hn] at this

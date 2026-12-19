@@ -102,8 +102,7 @@ theorem kd_conflict_kind {x y : Value} {a b : Sc} (hx : kdStart (kdShapeOf x) = 
     | point t =>
       rw [hs] at hv hm
       simp only [kdStart, Option.some.injEq] at hv
-      subst hv
-      exact kd_scLE_kind (.inr hm)
+      subst hv hm; rfl
     | span l h =>
       rw [hs] at hv hm
       simp only [kdStart, Option.some.injEq] at hv

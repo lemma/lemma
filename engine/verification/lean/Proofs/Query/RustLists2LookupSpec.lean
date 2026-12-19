@@ -183,7 +183,7 @@ theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
     simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
     refine ⟨Kept.refl hw hcs, fun e' he => ?_, fun res hres => by cases hres⟩
     cases he
-    exact askErr_one htp ⟨hq, below_of_errRead F0 Q.good
+    exact askErr_one htp ⟨hq, wanted_of_errRead F0 Q.good P.goods
       (lookup_errRead (gv := gv) (k := 0) (by simp) (by simp) (by simp))⟩
   | Ok val =>
     obtain ⟨hρt, hval⟩ := hok0 val rfl
@@ -229,7 +229,7 @@ theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
         exact ⟨e, he, h.symm⟩
       refine ⟨Kept.refl hw hcs, fun e'' he => ?_, fun res hres => by cases hres⟩
       cases he
-      exact askErr_one hqσ ⟨hσn, below_of_errRead F0 Q.good
+      exact askErr_one hqσ ⟨hσn, wanted_of_errRead F0 Q.good P.goods
         (lookup_keyErr_read hde hσn hρt htbo fun σ' h' =>
           ⟨(hpre σ' h').1, out_of_nonEmpty (hEx _ (hpre σ' h').1) (hpre σ' h').2⟩)⟩
     | Ok val1 =>

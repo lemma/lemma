@@ -63,8 +63,6 @@ theorem may_bool_spec {r : eval.query.table.Rep} {a : ARep} (h : RepRep nodes he
       cases y <;> cases b <;> simp [ARep.mayBool]
     | num hc _ _ _ => rw [kd_index_cell _ _ hc]; simp [ARep.mayBool]
     | amt hc _ _ _ _ => rw [kd_index_cell _ _ hc]; simp [ARep.mayBool]
-    | radical hc _ _ _ _ _ => rw [kd_index_cell _ _ hc]; simp [ARep.mayBool]
-    | pair hc _ _ _ _ _ _ _ _ _ => rw [kd_index_cell _ _ hc]; simp [ARep.mayBool]
     | text hc _ _ => rw [kd_index_cell _ _ hc]; simp [ARep.mayBool]
     | range hc _ _ => rw [kd_index_cell _ _ hc]; simp [ARep.mayBool]
     | list hc _ _ => rw [kd_index_cell _ _ hc]; simp [ARep.mayBool]
@@ -87,8 +85,6 @@ theorem may_not_spec {r : eval.query.table.Rep} {a : ARep} (h : RepRep nodes hea
       cases y <;> cases b <;> simp [ARep.mayNot, eval.query.decide.b_is]
     | num hc _ _ _ => rw [kd_index_cell _ _ hc]; simp [ARep.mayNot]
     | amt hc _ _ _ _ => rw [kd_index_cell _ _ hc]; simp [ARep.mayNot]
-    | radical hc _ _ _ _ _ => rw [kd_index_cell _ _ hc]; simp [ARep.mayNot]
-    | pair hc _ _ _ _ _ _ _ _ _ => rw [kd_index_cell _ _ hc]; simp [ARep.mayNot]
     | text hc _ _ => rw [kd_index_cell _ _ hc]; simp [ARep.mayNot]
     | range hc _ _ => rw [kd_index_cell _ _ hc]; simp [ARep.mayNot]
     | list hc _ _ => rw [kd_index_cell _ _ hc]; simp [ARep.mayNot]
@@ -660,7 +656,7 @@ def isPoint : Value → Bool
   | _ => true
 
 /-- One step of the greatest lower end of the range parts. -/
-noncomputable def candStep (acc : Option Sc) (v : Value) : Option Sc :=
+def candStep (acc : Option Sc) (v : Value) : Option Sc :=
   match v with
   | .range lo _ =>
     match acc, scOf lo with
@@ -683,8 +679,6 @@ theorem is_range_spec (i : Usize) {v : Value} (hv : ValueRep nodes heap i.val v)
   | bool hc => rw [kd_index_cell _ _ hc]; simp [isPoint]
   | num hc _ _ _ => rw [kd_index_cell _ _ hc]; simp [isPoint]
   | amt hc _ _ _ _ => rw [kd_index_cell _ _ hc]; simp [isPoint]
-  | radical hc _ _ _ _ _ => rw [kd_index_cell _ _ hc]; simp [isPoint]
-  | pair hc _ _ _ _ _ _ _ _ _ => rw [kd_index_cell _ _ hc]; simp [isPoint]
   | text hc _ _ => rw [kd_index_cell _ _ hc]; simp [isPoint]
   | range hc _ _ => rw [kd_index_cell _ _ hc]; simp [isPoint]
   | list hc _ _ => rw [kd_index_cell _ _ hc]; simp [isPoint]
@@ -798,8 +792,6 @@ theorem free_candidate_loop1_spec (parts : Slice Usize) {vs : List Value}
         | bool h => exact ⟨_, h⟩
         | num h _ _ _ => exact ⟨_, h⟩
         | amt h _ _ _ _ => exact ⟨_, h⟩
-        | radical h _ _ _ _ _ => exact ⟨_, h⟩
-        | pair h _ _ _ _ _ _ _ _ _ => exact ⟨_, h⟩
         | text h _ _ => exact ⟨_, h⟩
         | range h _ _ => exact ⟨_, h⟩
         | list h _ _ => exact ⟨_, h⟩
@@ -811,8 +803,6 @@ theorem free_candidate_loop1_spec (parts : Slice Usize) {vs : List Value}
         | bool hc => obtain rfl := Option.some.inj (hcell.symm.trans hc); simpa [candStep] using hacc
         | num hc _ _ _ => obtain rfl := Option.some.inj (hcell.symm.trans hc); simpa [candStep] using hacc
         | amt hc _ _ _ _ => obtain rfl := Option.some.inj (hcell.symm.trans hc); simpa [candStep] using hacc
-        | radical hc _ _ _ _ _ => obtain rfl := Option.some.inj (hcell.symm.trans hc); simpa [candStep] using hacc
-        | pair hc _ _ _ _ _ _ _ _ _ => obtain rfl := Option.some.inj (hcell.symm.trans hc); simpa [candStep] using hacc
         | text hc _ _ => obtain rfl := Option.some.inj (hcell.symm.trans hc); simpa [candStep] using hacc
         | list hc _ _ => obtain rfl := Option.some.inj (hcell.symm.trans hc); simpa [candStep] using hacc
         | inst hc _ => obtain rfl := Option.some.inj (hcell.symm.trans hc); simpa [candStep] using hacc

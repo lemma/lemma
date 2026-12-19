@@ -331,12 +331,7 @@ pub fn is_rigid(heap: &Heap, value: usize) -> bool {
         let v = stack[n - 1];
         stack.resize(n - 1, v);
         match &heap.cells[v] {
-            Cell::Bool(_)
-            | Cell::Num(_)
-            | Cell::Radical(_, _)
-            | Cell::Pair(_, _)
-            | Cell::Amount(_, _)
-            | Cell::Text(_) => {}
+            Cell::Bool(_) | Cell::Num(_) | Cell::Amount(_, _) | Cell::Text(_) => {}
             Cell::Range(a, b) => {
                 stack.push(*a);
                 stack.push(*b);

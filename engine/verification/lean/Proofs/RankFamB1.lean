@@ -16,11 +16,10 @@ theorem ValRk.up {c : Ctx} {A : Annotations} {S : Frame → Prop} {κ κ' : Plac
     (h : ∀ x, c.Lower A x κ → c.Lower A x κ') {v : Value} (hv : ValRk c A S κ v) :
     ValRk c A S κ' v := by
   refine ValRk.rec (motive_1 := fun v0 _ => ValRk c A S κ' v0)
-    (motive_2 := fun t0 _ => ThunkRk c A S κ' t0) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hv
+    (motive_2 := fun t0 _ => ThunkRk c A S κ' t0) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hv
   · exact .bool
   · exact .num
   · exact .amt
-  · exact .radical
   · exact .text
   · intro _ _ _ _ ih1 ih2; exact .range ih1 ih2
   · intro _ _ ih; exact .list fun t hmem => ih t hmem

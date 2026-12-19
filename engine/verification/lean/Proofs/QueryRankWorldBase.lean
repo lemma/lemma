@@ -64,7 +64,6 @@ theorem _root_.Lemma.Ir.GoodV.mono {κ κ' : Place} {v : Value} (h : GoodV w A �
   | .bool => .bool
   | .num => .num
   | .amt => .amt
-  | .radical => .radical
   | .text => .text
   | .range ha hb => .range (GoodV.mono ha hle) (GoodV.mono hb hle)
   | .list ht => .list fun t h' => GoodT.mono (ht t h') hle
@@ -86,7 +85,6 @@ theorem goodV_rigid {κ : Place} {v : Value} (h : v.Rigid) : GoodV w A κ v := b
     | bool => exact .bool
     | num => exact .num
     | amt => exact .amt
-    | radical => exact .radical
     | text => exact .text
     | _ => simp [view] at hv
   | range _ _ iha ihb => exact .range iha ihb

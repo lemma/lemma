@@ -1,7 +1,6 @@
 module
 
 public import Proofs.PrimitiveSound
-public import Proofs.Steps.KeyedOverlap
 
 /-! Theorem 8, the rest of the primitive contract: the violations a primitive
 gives, the ranges, the ordering, and the definition of every operator of the table. -/
@@ -22,7 +21,6 @@ theorem primitiveRequirements : PrimitiveRequirements := by
 def Value.IsScalar : Value → Prop
   | .bool _ => True
   | .num _ => True
-  | .radical _ _ => True
   | .amt _ _ => True
   | .text _ => True
   | _ => False
@@ -51,11 +49,6 @@ theorem stepped_scalar (k : ℚ → Sc) (d : Dimension) (rd : ℚ → Int) (q s 
   · simp [stepped, hs] at hv; exact exact_scalar k d _ v hv
   · simp [stepped, hs] at hv
 
-theorem squareRoot_scalar (a : ℚ) : ∀ v, squareRoot a = .ok v → v.IsScalar := by
-  intro v hv
-  unfold squareRoot at hv
-  split_ifs at hv <;> cases hv <;> trivial
-
 theorem approximate_scalar (δ : Precision) (k : ℚ → Sc) (op : Op) (x y : ℚ) :
     ∀ v, approximate δ k op x y = .ok v → v.IsScalar := by
   intro v hv
@@ -64,17 +57,6 @@ theorem approximate_scalar (δ : Precision) (k : ℚ → Sc) (op : Op) (x y : �
     | (simp at hv; done)
     | exact exact_scalar k 0 _ v hv
 
-theorem symbolic_scalar {op : Op} {args} {r : Res} (hr : symbolic op args = some r) :
-    ∀ v, r = .ok v → v.IsScalar := by
-  rcases symbolic_result hr with ⟨b,rfl⟩ | rfl | ⟨_,_,_,_,_,rfl⟩ | ⟨x,y,d,e,_,rfl⟩
-  · intro w hw; cases hw; trivial
-  · intro w hw; cases hw
-  · intro w hw; obtain ⟨q,_,rfl⟩ := radicalStep_value hw; exact make_scalar _ _
-  · intro w hw
-    rcases algebraic_result op x y d e with h | h | ⟨a,_,h⟩ <;>
-      rw [h] at hw <;> cases hw
-    exact make_scalar _ _
-
 theorem primitiveScalar (δ : Precision) :
     ∀ op vs v, Op.apply δ op vs = some (.ok v) → v.IsScalar := by
   intro op vs v h
@@ -82,7 +64,6 @@ theorem primitiveScalar (δ : Precision) :
     intro r hr
     unfold Op.apply at hr
     split at hr
-    all_goals try exact symbolic_scalar hr
     all_goals try (split_ifs at hr)
     all_goals first
       | (simp only [Option.some.injEq] at hr; rw [← hr]
@@ -90,7 +71,6 @@ theorem primitiveScalar (δ : Precision) :
            | exact exact_scalar _ _ _
            | exact divided_scalar _ _ _ _
            | exact stepped_scalar _ _ _ _ _
-           | exact squareRoot_scalar _
            | exact approximate_scalar _ _ _ _ _
            | (intro w hw; simp only [holds, Except.ok.injEq] at hw; subst hw; trivial)
            | (intro w hw; cases hw; exact make_scalar _ _))
@@ -175,6 +155,12 @@ theorem textCmp_trans (a b c : List Nat) (h1 : compare a b ≠ .gt) (h2 : compar
           rw [e1] at h1 h2 ⊢
           exact ih ys zs h1 h2
 
+theorem linCmp_swap {α : Type} [LinearOrder α] (a b : α) : compare a b = (compare b a).swap := by
+  rcases lt_trichotomy a b with h | h | h
+  · simp [compare_lt_iff_lt.mpr h, compare_gt_iff_gt.mpr h]
+  · subst h; simp
+  · simp [compare_lt_iff_lt.mpr h, compare_gt_iff_gt.mpr h]
+
 theorem linCmp_trans {α : Type} [LinearOrder α] (a b c : α) (h1 : compare a b ≠ .gt)
     (h2 : compare b c ≠ .gt) : compare a c ≠ .gt := by
   have hab : a ≤ b := by
@@ -189,28 +175,46 @@ theorem boolCmp_swap (a b : Bool) : compare a b = (compare b a).swap := by
 
 theorem Sc.cmp_self (x : Sc) : x.cmp x = some .eq := by
   cases x with
-  | num _ | radical _ => simp [Sc.cmp]
+  | num q => simp [Sc.cmp]
   | ratio q => simp [Sc.cmp]
   | bool b => cases b <;> simp [Sc.cmp, compare]
   | text s => simp [Sc.cmp]
 
 theorem Sc.cmp_swap {x y : Sc} {o : Ordering} (h : x.cmp y = some o) : y.cmp x = some o.swap := by
   cases x <;> cases y <;> simp only [Sc.cmp, Option.some.injEq, reduceCtorEq] at h ⊢ <;> subst h
-  all_goals first | exact boolCmp_swap _ _ | exact linCmp_swap _ _ | exact textCmp_swap _ _
+  · exact boolCmp_swap _ _
+  · exact linCmp_swap _ _
+  · exact linCmp_swap _ _
+  · exact textCmp_swap _ _
+
+theorem Ordering.le_iff {o : Ordering} : (o = .lt ∨ o = .eq) ↔ o ≠ .gt := by
+  cases o <;> simp
 
 theorem Sc.cmp_trans {x y z : Sc} (h1 : x.cmp y = some .lt ∨ x.cmp y = some .eq)
     (h2 : y.cmp z = some .lt ∨ y.cmp z = some .eq) :
     x.cmp z = some .lt ∨ x.cmp z = some .eq := by
-  exact Lemma.Proofs.kd_sc_le_trans h1 h2
+  cases x <;> cases y <;> cases z <;>
+    simp only [Sc.cmp, Option.some.injEq, reduceCtorEq, or_false] at h1 h2 ⊢
+  all_goals first
+    | (rw [Ordering.le_iff] at h1 h2 ⊢; exact linCmp_trans _ _ _ h1 h2)
+    | (rw [Ordering.le_iff] at h1 h2 ⊢; exact textCmp_trans _ _ _ h1 h2)
 
 /-- Two values of a kind that has an order read as two scalars that compare. -/
 theorem scs {E : Elem} (hE : E.HasOrder) {a b : Value} (ha : a.OfElem E) (hb : b.OfElem E) :
     ∃ s t o, scOf a = some s ∧ scOf b = some t ∧ s.cmp t = some o := by
   rcases hE with hE | rfl | rfl
-  · have kind : E = .number ∨ ∃ m, E = .measure m := by
-      cases E <;> simp_all [Elem.Ordered]
-    obtain ⟨p,q,hp,hq,o,ho⟩ := scOf_cmp kind ha hb
-    exact ⟨p,q,o,hp,hq,ho⟩
+  · cases E with
+    | number =>
+      obtain ⟨p, rfl, _⟩ := ofElem_number.mp ha
+      obtain ⟨q, rfl, _⟩ := ofElem_number.mp hb
+      exact ⟨.num p, .num q,compare p q, by simp [scOf, view], by simp [scOf, view], by simp [Sc.cmp]⟩
+    | measure m =>
+      obtain ⟨p, rfl, _⟩ := ofElem_measure.mp ha
+      obtain ⟨q, rfl, _⟩ := ofElem_measure.mp hb
+      cases m with
+      | ratio => exact ⟨.ratio p, .ratio q,compare p q, by simp [scOf, view], by simp [scOf, view], by simp [Sc.cmp]⟩
+      | dimension d => exact ⟨.num p, .num q,compare p q, by simp [scOf, view], by simp [scOf, view], by simp [Sc.cmp]⟩
+    | _ => exact hE.elim
   · obtain ⟨p, rfl⟩ := ofElem_boolean.mp ha
     obtain ⟨q, rfl⟩ := ofElem_boolean.mp hb
     exact ⟨.bool p, .bool q,compare p q, by simp [scOf, view], by simp [scOf, view], by simp [Sc.cmp]⟩
@@ -265,6 +269,89 @@ theorem simpleOperatorsDefined (δ : Precision) : SimpleOperatorsDefined δ := b
   · intro q; simp [Op.apply, view]
   · intro q; simp [Op.apply, view]
   · intro s; simp [Op.apply, view]
+
+theorem cmp_lt_iff {α : Type} [LinearOrder α] (p q : α) :
+    (some (compare p q) = some .lt) ↔ p < q := by
+  simpa using compare_lt_iff_lt
+
+theorem cmp_le_iff {α : Type} [LinearOrder α] (p q : α) :
+    (some (compare p q) = some .lt ∨ some (compare p q) = some .eq) ↔ p ≤ q := by
+  simp only [Option.some.injEq]
+  rw [Ordering.le_iff]
+  constructor
+  · intro h; by_contra hc; exact h (compare_gt_iff_gt.mpr (not_le.mp hc))
+  · intro h hc; exact absurd h (not_le.mpr (compare_gt_iff_gt.mp hc))
+
+theorem cmp_gt_iff {α : Type} [LinearOrder α] (p q : α) :
+    (some (compare p q) = some .gt) ↔ q < p := by
+  simpa using compare_gt_iff_gt
+
+theorem cmp_ge_iff {α : Type} [LinearOrder α] (p q : α) :
+    (some (compare p q) = some .gt ∨ some (compare p q) = some .eq) ↔ q ≤ p := by
+  rw [← cmp_le_iff q p]
+  have h := linCmp_swap p q
+  rw [h]
+  cases compare q p <;> simp
+
+theorem decide_congr' {P Q : Prop} [Decidable P] [Decidable Q] (h : P ↔ Q) : decide P = decide Q :=
+  decide_eq_decide.mpr h
+
+theorem comparisonsDefined (δ : Precision) : ComparisonsDefined δ := by
+  intro E x y hx hy
+  have hord : ∀ (p q : ℚ) (k : ℚ → Sc) (d : Dimension) (X Y : Value),
+      view X = some (k p, d) → view Y = some (k q, d) →
+      (k = .num ∨ k = .ratio) →
+      (Op.apply δ .lt [X, Y] = some (.ok (.bool (decide (p < q))))) ∧
+      (Op.apply δ .le [X, Y] = some (.ok (.bool (decide (p ≤ q))))) ∧
+      (Op.apply δ .gt [X, Y] = some (.ok (.bool (decide (q < p))))) ∧
+      (Op.apply δ .ge [X, Y] = some (.ok (.bool (decide (q ≤ p))))) ∧
+      opCmp X Y = some (compare p q) := by
+    intro p q k d X Y hX hY hk
+    rcases hk with rfl | rfl <;>
+      simp [Op.apply, hX, hY, opCmp, scOf, holds, Sc.cmp]
+  have hfin : ∀ (p q : ℚ) (k : ℚ → Sc) (d : Dimension) (X Y : Value), view X = some (k p, d) →
+      view Y = some (k q, d) → (k = .num ∨ k = .ratio) →
+      Op.apply δ .lt [X, Y] = some (.ok (.bool (decide (opCmp X Y = some .lt)))) ∧
+      Op.apply δ .le [X, Y] = some (.ok (.bool (decide (opCmp X Y = some .lt ∨ opCmp X Y = some .eq)))) ∧
+      Op.apply δ .gt [X, Y] = some (.ok (.bool (decide (opCmp X Y = some .gt)))) ∧
+      Op.apply δ .ge [X, Y] = some (.ok (.bool (decide (opCmp X Y = some .gt ∨ opCmp X Y = some .eq)))) := by
+    intro p q k d X Y hX hY hk
+    obtain ⟨h1, h2, h3, h4, h5⟩ := hord p q k d X Y hX hY hk
+    rw [h5, decide_congr' (cmp_lt_iff p q), decide_congr' (cmp_le_iff p q),
+      decide_congr' (cmp_gt_iff p q), decide_congr' (cmp_ge_iff p q)]
+    exact ⟨h1, h2, h3, h4⟩
+  constructor
+  · intro hE
+    cases E with
+    | number =>
+      obtain ⟨p, rfl, _⟩ := ofElem_number.mp hx
+      obtain ⟨q, rfl, _⟩ := ofElem_number.mp hy
+      exact hfin p q .num 0 _ _ (by simp [view]) (by simp [view]) (Or.inl rfl)
+    | measure m =>
+      obtain ⟨p, rfl, _⟩ := ofElem_measure.mp hx
+      obtain ⟨q, rfl, _⟩ := ofElem_measure.mp hy
+      cases m with
+      | ratio => exact hfin p q .ratio 0 _ _ (by simp [view]) (by simp [view]) (Or.inr rfl)
+      | dimension d => exact hfin p q .num d _ _ (by simp [view]) (by simp [view]) (Or.inl rfl)
+    | _ => exact hE.elim
+  · intro hE
+    rcases hE with hE | rfl | rfl
+    · cases E with
+      | number =>
+        obtain ⟨p, rfl, _⟩ := ofElem_number.mp hx
+        obtain ⟨q, rfl, _⟩ := ofElem_number.mp hy
+        simp [Op.apply, view, holds]
+      | measure m =>
+        obtain ⟨p, rfl, _⟩ := ofElem_measure.mp hx
+        obtain ⟨q, rfl, _⟩ := ofElem_measure.mp hy
+        cases m <;> simp [Op.apply, view, holds]
+      | _ => exact hE.elim
+    · obtain ⟨p, rfl⟩ := ofElem_boolean.mp hx
+      obtain ⟨q, rfl⟩ := ofElem_boolean.mp hy
+      simp [Op.apply, view, holds]
+    · obtain ⟨p, rfl, _⟩ := ofElem_text.mp hx
+      obtain ⟨q, rfl, _⟩ := ofElem_text.mp hy
+      simp [Op.apply, view, holds]
 
 theorem realPower_int (a n : ℚ) (hn : n.den = 1) : realPower a n = ((a ^ n.num : ℚ) : ℝ) := by
   have h1 : ((n : ℚ) : ℝ) = ((n.num : ℤ) : ℝ) := by

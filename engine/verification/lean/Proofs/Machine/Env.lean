@@ -106,7 +106,7 @@ theorem reqValFun {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {i :
     | ratio h' => rw [h] at h'; cases h'
     | range h' => rw [h] at h'; cases h'
     | list h' => rw [h] at h'; cases h'
-    | rows h' hn' => rw [h] at h'; cases h'; rw [natRep_fun hn hn']
+    | rows h' hn' => rw [h] at h'; cases h'; rw [hn.1.symm.trans hn'.1]
   · intro b h'; cases h'; rfl
   · intro a b l1 l2 h1 h2 ih1 ih2 b' h'
     cases h' with

@@ -1,6 +1,5 @@
 module
 public import Proofs.Primitives.ApplyTop
-public import Proofs.Primitives.SymbolicDispatch
 
 /-! `primitives::binary` and `primitives::apply`. -/
 
@@ -14,8 +13,6 @@ namespace Lemma.Proofs
 /-- The kinds of scalar that some primitive reads together. -/
 def Ir.Sc.Pair : Ir.Sc → Ir.Sc → Bool
   | .num _, .num _ => true
-  | .radical _, .num _ | .num _, .radical _ | .radical _, .radical _ => true
-  | .radical _, .ratio _ | .ratio _, .radical _ => true
   | .num _, .ratio _ => true
   | .ratio _, .num _ => true
   | .ratio _, .ratio _ => true
@@ -35,33 +32,18 @@ theorem binary_spec (op : ir.syntax.Op) (x y : primitives.Operand) (hx : x.Valid
     (hv : ∀ v, Ir.Op.apply δRust op.toIr [x.toValue, y.toValue] = some (.ok v) →
       ValueBounded v) :
     primitives.binary op x y ⦃ r => r.Rep (Ir.Op.apply δRust op.toIr [x.toValue, y.toValue]) ⦄ := by
-  by_cases mixed : Link.Quadratic.Mixed x.sc y.sc
-  · exact Link.Quadratic.mixed_binary δRust op hx hy mixed hlen
   have hvx := primitives.Operand.view_toValue hx.1
   have hvy := primitives.Operand.view_toValue hy.1
   obtain ⟨⟨hsc, hsh, hne⟩, hbd⟩ := hx
   obtain ⟨⟨hsc', hsh', hne'⟩, hbd'⟩ := hy
   obtain ⟨sc, dim⟩ := x
   obtain ⟨sc', dim'⟩ := y
-  simp only at hsc hsh hne hbd hsc' hsh' hne' hbd' hlen hv hvx hvy mixed
+  simp only at hsc hsh hne hbd hsc' hsh' hne' hbd' hlen hv hvx hvy
   have hder : ∀ v : alloc.vec.Vec (Usize × I64), dimOf (alloc.vec.Vec.deref v).val = dimOf v.val :=
     fun v => by rw [deref_val]
   unfold primitives.binary
   cases sc with
-  | Radical _ | Pair _ =>
-    cases sc' with
-    | Num _ | Radical _ | Pair _ =>
-      simp [Link.Quadratic.Mixed,primitives.Sc.IsNum] at mixed
-    | Ratio _ =>
-      simp [Ir.Op.apply,hvx,hvy,primitives.Operand.view,primitives.Sc.toIr,
-        primitives.Applied.Rep,primitives.Cause.Rep]
-    | Bool _ | Text _ =>
-      rw [apply_mismatch _ hvx hvy rfl]
-      simp [primitives.Applied.Rep]
   | Bool a => cases sc' with
-    | Radical _ | Pair _ =>
-      rw [apply_mismatch _ hvx hvy rfl]
-      simp [primitives.Applied.Rep]
     | Bool b =>
       have h0 := hne (by simp [primitives.Sc.IsNum])
       have h0' := hne' (by simp [primitives.Sc.IsNum])
@@ -89,8 +71,6 @@ theorem binary_spec (op : ir.syntax.Op) (x y : primitives.Operand) (hx : x.Valid
       rw [apply_mismatch _ hvx hvy rfl]
       simp [primitives.Applied.Rep]
   | Num a => cases sc' with
-    | Radical _ | Pair _ =>
-      simp [Link.Quadratic.Mixed,primitives.Sc.IsNum] at mixed
     | Bool b =>
       simp only
       rw [apply_mismatch _ hvx hvy rfl]
@@ -113,9 +93,6 @@ theorem binary_spec (op : ir.syntax.Op) (x y : primitives.Operand) (hx : x.Valid
       rw [apply_mismatch _ hvx hvy rfl]
       simp [primitives.Applied.Rep]
   | Ratio a => cases sc' with
-    | Radical _ | Pair _ =>
-      simp [Ir.Op.apply,hvx,hvy,primitives.Operand.view,primitives.Sc.toIr,
-        primitives.Applied.Rep,primitives.Cause.Rep]
     | Bool b =>
       simp only
       rw [apply_mismatch _ hvx hvy rfl]
@@ -133,9 +110,6 @@ theorem binary_spec (op : ir.syntax.Op) (x y : primitives.Operand) (hx : x.Valid
       rw [apply_mismatch _ hvx hvy rfl]
       simp [primitives.Applied.Rep]
   | Text a => cases sc' with
-    | Radical _ | Pair _ =>
-      rw [apply_mismatch _ hvx hvy rfl]
-      simp [primitives.Applied.Rep]
     | Bool b =>
       simp only
       rw [apply_mismatch _ hvx hvy rfl]

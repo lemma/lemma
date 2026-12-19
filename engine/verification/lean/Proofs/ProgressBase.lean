@@ -211,7 +211,7 @@ structure StepReads (c : Ctx) (M : Memo) (Rd : Place → Prop) (Φ : Frame) (e :
     (∃ (D : Definition) (e' : Expr), c.prog.definitions[j.definition]? = some D ∧
       D.size f.2.1 f.2.2.1 = some e') →
     Rd ⟨j.sizeFrame, .sizeOf f.2.1 f.2.2.1⟩ ∧ ∃ o, M ⟨j.sizeFrame, .sizeOf f.2.1 f.2.2.1⟩ = some o ∧
-      ∀ v, o = .val v → ∃ x, scaleFactor v = some x
+      ∀ v, o = .val v → ∃ x, numOf v = some x ∧ 0 < x
 
 /-- The parts of a `StepReads`, as a function of outcomes. -/
 theorem StepReads.parts_out {c : Ctx} {M : Memo} {Rd : Place → Prop} {Φ : Frame} {e : Expr}

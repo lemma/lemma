@@ -53,7 +53,7 @@ theorem below_cond {c : Ctx} (hS : Stage c w) {Φ : Frame} {l e : Expr}
     (hn : ¬ Late.MayBePresent w ⟨Φ, l⟩) (hv : Late.MayOut w ⟨Φ, l⟩ (.val v)) (hts : v.asList? = some ts)
     {t : Thunk} {k : Nat} (ht : ts[k]? = some t) :
     Below w c.ann ⟨Φ, .find l e⟩ (condPlace ⟨Φ, .find l e⟩ e t k) := by
-  refine below_element_place hS.fam hg (b := e) rfl (not_cutAt_of_not_top hS.fam hn) hv hts
+  refine below_element_place hS.fam hg (b := e) rfl (fun h => hn (hS.fam.changes _ h)) hv hts
     (List.mem_iff_getElem?.mpr ⟨k, ?_⟩)
   simp [elementPlaces, condPlace, ht]
 

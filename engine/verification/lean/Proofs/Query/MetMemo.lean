@@ -1,6 +1,7 @@
 module
 
 public import Proofs.QueryLateRank
+public import Proofs.QueryLateHold
 public import Proofs.Machine.NamedInv
 
 /-! The memo of the places met on the paths that supplied values name (`paths::follow_alone`): every
@@ -41,13 +42,14 @@ def MetPlace (c : Ctx) (ρ : Place) : Prop :=
 /-- An entry met: its outcome is the one that the rule of its place gives from every memo. -/
 def Met (c : Ctx) (e : Entry) : Prop := MetPlace c e.place ∧ StepFree c e.place e.outcome
 
-/-- The entries of a memo are entries met: one for each place, each a good place of the world. -/
+/-- The entries of a memo are entries met: one for each place, each a good place of the world in a frame
+that the rules make from the root. -/
 structure MetMemo (w : Late.World) (A : Annotations) (nodes : List ir.program.Node)
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo) (es : List Entry) : Prop where
   rep : MemoEntriesRep nodes heap memo es
   nodup : (es.map (·.place)).Nodup
   met : ∀ e ∈ es, Met w.ctx e
-  good : ∀ e ∈ es, Late.GoodP w A e.place
+  good : ∀ e ∈ es, Late.GoodP w A e.place ∧ Late.Rooted w A e.place
 
 theorem MetMemo.mono {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
     {memo : eval.outcome.Memo} {es : List Entry} (h : MetMemo w A nodes heap memo es)

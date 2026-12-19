@@ -240,18 +240,4 @@ theorem Stores.separate_inputs (h : Stores program heap s g vs) {a b : ℚ} {i j
   rw [ij,right] at left
   exact different (by exact_mod_cast (Option.some.inj left).symm)
 
-/-- Even the narrower half-cell allowance suffices when each node has a charge. All three independently growing
-vectors fit the target's byte limits. The node layout is at most 24 bytes. -/
-theorem Stores.bytes (h : Stores program heap s g vs) (width : Bytes.AddressWidth)
-    (budget : g.length * (cellBytes / 2) ≤ width.roomLimit) :
-    width.fits s.nodes.val.length 24 ∧
-    width.fits s.index.entries.val.length keyEntryBytes ∧
-    width.fits s.index.slots.val.length slotBytes := by
-  have slots := h.index.slots
-  rw [h.index.size,h.size] at slots ⊢
-  refine ⟨?_,?_,?_⟩ <;>
-    cases width <;> simp only [cellBytes,keyEntryBytes,slotBytes,Bytes.AddressWidth.roomLimit,
-      Bytes.AddressWidth.bits,Bytes.AddressWidth.fits,Bytes.AddressWidth.allocationLimit] at * <;>
-    omega
-
 end Lemma.Link.NumericStorage

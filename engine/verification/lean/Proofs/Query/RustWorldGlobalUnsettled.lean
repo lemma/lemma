@@ -3,6 +3,7 @@ public import Proofs.Machine.BytesShapeTop
 public import Proofs.Machine.History
 public import Proofs.Query.SupplySpace
 public import Proofs.Query.RustWorldRulesPrem
+public import Proofs.Query.ReqValSize
 public import Proofs.Steps.GivenShapeTop
 public import Proofs.Steps.GivenPathReadClassify
 public import Proofs.Steps.GivenCloseGrow
@@ -26,115 +27,6 @@ namespace Lemma.Link.QueryWorld
 
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Link.QueryTable
   Lemma.Link.QueryCanon
-
-/-! ## The values of a request are a function of their ids -/
-
-theorem reqFactorRep_functional {heap : eval.heap.Heap} {rf : eval.request.ReqFactor}
-    {f g : Key × Nat × Nat × Int} (hf : ReqFactorRep heap rf f) (hg : ReqFactorRep heap rf g) :
-    f = g := by
-  obtain ⟨f1, f2, f3, f4⟩ := f
-  obtain ⟨g1, g2, g3, g4⟩ := g
-  obtain ⟨hp, hm, hu, he⟩ := hf
-  obtain ⟨hp', hm', hu', he'⟩ := hg
-  have e1 := given_pathRep_functional hp hp'
-  have e2 : f2 = g2 := hm.1.symm.trans hm'.1
-  have e3 : f3 = g3 := hu.1.symm.trans hu'.1
-  have e4 : f4 = g4 := he.1.symm.trans he'.1
-  subst e1 e2 e3 e4
-  rfl
-
-theorem forall₂_functional {α β : Type} {R : α → β → Prop}
-    (hR : ∀ a b b', R a b → R a b' → b = b') :
-    ∀ {l : List α} {x y : List β}, List.Forall₂ R l x → List.Forall₂ R l y → x = y
-  | [], _, _, .nil, .nil => rfl
-  | _ :: _, _, _, .cons h1 h2, .cons h1' h2' => by
-    rw [hR _ _ _ h1 h1', forall₂_functional hR h2 h2']
-
-/-- **A request value of the table is one Lean value**: the parts of a value are earlier values
-(`WfRequest`). -/
-theorem reqValRep_functional {vals : List eval.request.ReqVal} {heap : eval.heap.Heap}
-    (hwf : ∀ i v, vals[i]? = some v → ∀ j ∈ reqValParts v, j < i) :
-    ∀ (i : Nat) {x y : ReqVal}, ReqValRep vals heap i x → ReqValRep vals heap i y → x = y := by
-  intro i
-  induction i using Nat.strong_induction_on with
-  | _ i ih =>
-    intro x y hx hy
-    cases hx with
-    | bool h =>
-      rcases gs_reqValRep_inv hy h with
-          ⟨_, rfl, e⟩ | ⟨_, _, rfl, e, -, hq'⟩ | ⟨_, _, rfl, e, hp'⟩ |
-          ⟨_, _, _, _, rfl, e, -, hq', hf'⟩ | ⟨_, _, _, _, rfl, e, -, hq', hu'⟩ |
-          ⟨_, _, _, _, rfl, e, ha', hb'⟩ | ⟨_, _, rfl, e, hi'⟩ | ⟨_, _, rfl, e, hn'⟩
-      all_goals cases e
-      rfl
-    | num h hv hq =>
-      rcases gs_reqValRep_inv hy h with
-          ⟨_, rfl, e⟩ | ⟨_, _, rfl, e, -, hq'⟩ | ⟨_, _, rfl, e, hp'⟩ |
-          ⟨_, _, _, _, rfl, e, -, hq', hf'⟩ | ⟨_, _, _, _, rfl, e, -, hq', hu'⟩ |
-          ⟨_, _, _, _, rfl, e, ha', hb'⟩ | ⟨_, _, rfl, e, hi'⟩ | ⟨_, _, rfl, e, hn'⟩
-      all_goals cases e
-      rw [← hq, ← hq']
-    | text h hp =>
-      rcases gs_reqValRep_inv hy h with
-          ⟨_, rfl, e⟩ | ⟨_, _, rfl, e, -, hq'⟩ | ⟨_, _, rfl, e, hp'⟩ |
-          ⟨_, _, _, _, rfl, e, -, hq', hf'⟩ | ⟨_, _, _, _, rfl, e, -, hq', hu'⟩ |
-          ⟨_, _, _, _, rfl, e, ha', hb'⟩ | ⟨_, _, rfl, e, hi'⟩ | ⟨_, _, rfl, e, hn'⟩
-      all_goals cases e
-      rw [← hp, ← hp']
-    | amount h hv hq hf =>
-      rcases gs_reqValRep_inv hy h with
-          ⟨_, rfl, e⟩ | ⟨_, _, rfl, e, -, hq'⟩ | ⟨_, _, rfl, e, hp'⟩ |
-          ⟨_, _, _, _, rfl, e, -, hq', hf'⟩ | ⟨_, _, _, _, rfl, e, -, hq', hu'⟩ |
-          ⟨_, _, _, _, rfl, e, ha', hb'⟩ | ⟨_, _, rfl, e, hi'⟩ | ⟨_, _, rfl, e, hn'⟩
-      all_goals cases e
-      rw [← hq, ← hq', forall₂_functional (R := ReqFactorRep heap)
-        (fun _ _ _ => reqFactorRep_functional) hf hf']
-    | ratio h hv hq =>
-      rcases gs_reqValRep_inv hy h with
-          ⟨_, rfl, e⟩ | ⟨_, _, rfl, e, -, hq'⟩ | ⟨_, _, rfl, e, hp'⟩ |
-          ⟨_, _, _, _, rfl, e, -, hq', hf'⟩ | ⟨_, _, _, _, rfl, e, -, hq', hu'⟩ |
-          ⟨_, _, _, _, rfl, e, ha', hb'⟩ | ⟨_, _, rfl, e, hi'⟩ | ⟨_, _, rfl, e, hn'⟩
-      all_goals cases e
-      rw [← hq, ← hq', hu']
-    | range h ha hb =>
-      rcases gs_reqValRep_inv hy h with
-          ⟨_, rfl, e⟩ | ⟨_, _, rfl, e, -, hq'⟩ | ⟨_, _, rfl, e, hp'⟩ |
-          ⟨_, _, _, _, rfl, e, -, hq', hf'⟩ | ⟨_, _, _, _, rfl, e, -, hq', hu'⟩ |
-          ⟨_, _, _, _, rfl, e, ha', hb'⟩ | ⟨_, _, rfl, e, hi'⟩ | ⟨_, _, rfl, e, hn'⟩
-      all_goals cases e
-      have hp := hwf i _ h
-      simp only [reqValParts, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
-        forall_eq] at hp
-      rw [ih _ hp.1 ha ha', ih _ hp.2 hb hb']
-    | list h hi =>
-      rcases gs_reqValRep_inv hy h with
-          ⟨_, rfl, e⟩ | ⟨_, _, rfl, e, -, hq'⟩ | ⟨_, _, rfl, e, hp'⟩ |
-          ⟨_, _, _, _, rfl, e, -, hq', hf'⟩ | ⟨_, _, _, _, rfl, e, -, hq', hu'⟩ |
-          ⟨_, _, _, _, rfl, e, ha', hb'⟩ | ⟨_, _, rfl, e, hi'⟩ | ⟨_, _, rfl, e, hn'⟩
-      all_goals cases e
-      have hp := hwf i _ h
-      simp only [reqValParts] at hp
-      have key : ∀ (l : List Nat), (∀ j ∈ l, j < i) → ∀ {a b : List ReqVal},
-          List.Forall₂ (ReqValRep vals heap) l a → List.Forall₂ (ReqValRep vals heap) l b → a = b := by
-        intro l hl
-        induction l with
-        | nil => intro a b ha hb; cases ha; cases hb; rfl
-        | cons j l ihl =>
-          intro a b ha hb
-          cases ha with
-          | cons h1 h2 =>
-            cases hb with
-            | cons h1' h2' =>
-              rw [ih j (hl j (by simp)) h1 h1',
-                ihl (fun k hk => hl k (by simp [hk])) h2 h2']
-      rw [key _ hp hi hi']
-    | rows h hn =>
-      rcases gs_reqValRep_inv hy h with
-          ⟨_, rfl, e⟩ | ⟨_, _, rfl, e, -, hq'⟩ | ⟨_, _, rfl, e, hp'⟩ |
-          ⟨_, _, _, _, rfl, e, -, hq', hf'⟩ | ⟨_, _, _, _, rfl, e, -, hq', hu'⟩ |
-          ⟨_, _, _, _, rfl, e, ha', hb'⟩ | ⟨_, _, rfl, e, hi'⟩ | ⟨_, _, rfl, e, hn'⟩
-      all_goals cases e
-      rw [← hn.1, ← hn'.1]
 
 /-! ## `named`: the units that a request value names -/
 
@@ -165,14 +57,6 @@ theorem names_amount_iff {n : ℚ} {fs : List (Key × Nat × Nat × Int)} {f : K
   · intro h; cases h with | amount hf => exact hf
   · intro h; exact .amount h
 
-theorem costs_eq (xs : List ReqVal) : ReqVal.costs xs = (xs.map ReqVal.cost).sum := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih => simp [ReqVal.costs, ih]
-
-theorem cost_pos (x : ReqVal) : 4 ≤ x.cost := by
-  cases x <;> simp [ReqVal.cost] <;> omega
-
 theorem amount_len_le (n : ℚ) (fs : List (Key × Nat × Nat × Int)) :
     fs.length + 16 ≤ (ReqVal.amount n fs).cost := by
   have key : ∀ l : List (Key × Nat × Nat × Int),
@@ -184,26 +68,6 @@ theorem amount_len_le (n : ℚ) (fs : List (Key × Nat × Nat × Int)) :
   have := key fs
   simp only [ReqVal.cost]
   omega
-
-/-- The size of the value of an id, when the id stands for one. -/
-noncomputable def szOf (vals : List eval.request.ReqVal) (heap : eval.heap.Heap) (x : Nat) : Nat :=
-  if h : ∃ y, ReqValRep vals heap x y then (Classical.choose h).cost else 0
-
-theorem szOf_eq {vals : List eval.request.ReqVal} {heap : eval.heap.Heap}
-    (hwf : ∀ i v, vals[i]? = some v → ∀ j ∈ reqValParts v, j < i) {x : Nat} {y : ReqVal}
-    (h : ReqValRep vals heap x y) : szOf vals heap x = y.cost := by
-  have he : ∃ y, ReqValRep vals heap x y := ⟨y, h⟩
-  unfold szOf
-  rw [dite_eq_left_of_eq_true (eq_true he), reqValRep_functional hwf x (Classical.choose_spec he) h]
-
-theorem szOf_sum {vals : List eval.request.ReqVal} {heap : eval.heap.Heap}
-    (hwf : ∀ i v, vals[i]? = some v → ∀ j ∈ reqValParts v, j < i) :
-    ∀ {st : List Usize} {St : List ReqVal},
-      List.Forall₂ (fun (x : Usize) y => ReqValRep vals heap x.val y) st St →
-      (st.map fun x => szOf vals heap x.val).sum = (St.map ReqVal.cost).sum
-  | [], [], .nil => rfl
-  | _ :: _, _ :: _, .cons h1 h2 => by
-    simp only [List.map_cons, List.sum_cons, szOf_eq hwf h1, szOf_sum hwf h2]
 
 /-- What the loop of `named` keeps: the values on the stack (`St`), the entries out each a unit
 that the value names, every unit it names out or named by a value on the stack, and room. -/
@@ -292,10 +156,6 @@ theorem named_items_spec (items : alloc.vec.Vec Usize) (stack : alloc.vec.Vec Us
       rw [← he, hj0]
       simp
   · exact ⟨le_refl _, le_refl _, rfl⟩
-
-theorem reqValRep_get {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {i : Nat}
-    {y : ReqVal} (h : ReqValRep vals heap i y) : ∃ v, vals[i]? = some v := by
-  cases h <;> exact ⟨_, by assumption⟩
 
 /-- One round of the loop of `named`: the value `y` on top of the stack is replaced by the values
 `Z`, and the entries `E` are added. -/
@@ -617,11 +477,11 @@ theorem pathMade_not_pending {c : Ctx} {k : Key} (h : c.PathMade k) : ¬ c.PathP
 /-- What a rule of the machine reads of the context (`StepEnvCore`), with the empty memo, from the
 context of a world against its heap and the facts of `w`. -/
 theorem stepEnvCore_of {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
-    {heap : eval.heap.Heap} {w : World} {L : Limits}
+    {heap : eval.heap.Heap} {w : World}
     (hca : Encode.CtxAgree ctx w.ctx.prog w.ctx.ann) (hH : WHeap nodes ctx heap w)
     (hw : WfHeap nodes heap) (hreq : RequestRep heap ctx.request w.ctx.req)
-    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann L) :
-    ∃ memo, StepEnvCore ctx heap w.ctx L memo [] := by
+    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann) :
+    ∃ memo, StepEnvCore ctx heap w.ctx memo [] := by
   obtain ⟨memo, -, hm0, hmi⟩ := spec_imp_exists MemoSpec.new_spec
   refine ⟨memo, ⟨hca.prog, hH.ann, hreq⟩, ⟨hH.wfProg, hH.wfAnn, hH.nodes ▸ hw, hH.wfReq,
     hca.tables⟩, .of_representable hrep, hδ, hset, ⟨by rw [hm0]; exact .nil, hmi⟩, by simp [MemoOk]⟩
@@ -642,8 +502,8 @@ theorem path_pending_spec {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap}
 request does not give (`path_pending`, `Ctx.PathPending`); the heap is kept (`classify` interns
 nothing). -/
 theorem unsettled_loop_spec {ctx : eval.context.Ctx}
-    {heap : eval.heap.Heap} {w : World} {L : Limits} {memo : eval.outcome.Memo}
-    (hE : StepEnvCore ctx heap w.ctx L memo []) (hcs : CellsSmall heap)
+    {heap : eval.heap.Heap} {w : World} {memo : eval.outcome.Memo}
+    (hE : StepEnvCore ctx heap w.ctx memo []) (hcs : CellsSmall heap)
     (hroom : 9 * heap.cells.val.length + 24 < Usize.max)
     (fs : alloc.vec.Vec (Usize × Usize × Usize))
     (hfs : ∀ e ∈ fs.val, ∃ k, PathRep heap e.1.val k) :
@@ -681,8 +541,8 @@ theorem unsettled_loop_spec {ctx : eval.context.Ctx}
         have hkl : k.length < heap.cells.val.length :=
           lt_of_le_of_lt (pathRep_length_le hE.2.1.2.2.1 hk) hk.lt
         have hr : heap.cells.val.length + 8 * (k.length + 3) < Usize.max := by omega
-        obtain ⟨cls, heap', hcls, -, -, hrep⟩ := hcl ctx heap w.ctx L memo [] q k hE hk hr
-        have hh : heap' = heap := hgr ctx heap w.ctx L memo [] q k hE hk hcs hr cls heap' hcls
+        obtain ⟨cls, heap', hcls, -, -, hrep⟩ := hcl ctx heap w.ctx memo [] q k hE hk hr
+        have hh : heap' = heap := hgr ctx heap w.ctx memo [] q k hE hk hcs hr cls heap' hcls
         subst hh
         obtain ⟨i1, hi1e, hi1v⟩ := usize_add_ok (x := i) (y := 1#usize)
           (by have := fs.property; simp; omega)
@@ -764,8 +624,8 @@ def ProbeTrace (W : eval.query.world.World) (h : eval.heap.Heap) (frame l : Usiz
 type of the member; the world is kept, the heap grows by `guF` and stays small, and by at most
 `|Φ.instance.path| + 3` cells (`supplies`, then one `path_push`; `classify` interns
 nothing). -/
-theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : Bool} {L : Limits}
-    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann L)
+theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : Bool}
+    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {frame l : Usize} {Φ : Frame}
     {D : Definition} {m : MemberDecl} {ty : ir.syntax.Ty}
     (hca : Encode.CtxAgree W.ctx w.ctx.prog w.ctx.ann) (hH : WHeap nodes W.ctx heap w)
@@ -834,7 +694,7 @@ theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : B
       · rw [hkeyOf, hnone] at hr
         cases hr
     · dsimp only
-      obtain ⟨memo, hE⟩ := stepEnvCore_of (L := L) hca hH2 hst2.2.1 hreq2 hrep hδ hset
+      obtain ⟨memo, hE⟩ := stepEnvCore_of hca hH2 hst2.2.1 hreq2 hrep hδ hset
       have hcost : RV.cost + 64 ≤ 2 ^ 32 := hrep.2.2.2.2.1 _ RV hsome
       have hf2 := Lists.frameMono hext2 hf
       obtain ⟨rvR, hid⟩ := reqValRep_get hRV
@@ -893,8 +753,8 @@ theorem unsettled_cells_held {nodes : List ir.program.Node} {w : World} {wid : B
             exact ⟨e, he, f.1, hr'.1, hpk⟩
 
 /-- The path length also bounds the normalization charge. -/
-theorem unsettled_cells_spec {nodes : List ir.program.Node} {w : World} {wid : Bool} {L : Limits}
-    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann L)
+theorem unsettled_cells_spec {nodes : List ir.program.Node} {w : World} {wid : Bool}
+    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {frame l : Usize} {Φ : Frame}
     {D : Definition} {m : MemberDecl} {ty : ir.syntax.Ty}
     (hca : Encode.CtxAgree W.ctx w.ctx.prog w.ctx.ann) (hH : WHeap nodes W.ctx heap w)
@@ -914,8 +774,8 @@ theorem unsettled_cells_spec {nodes : List ir.program.Node} {w : World} {wid : B
   exact ⟨eq, grow, small, result, by omega⟩
 
 /-- **`World::unsettled`** (`unsettled_cells_spec` without the count of cells). -/
-theorem unsettled_spec {nodes : List ir.program.Node} {w : World} {wid : Bool} {L : Limits}
-    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann L)
+theorem unsettled_spec {nodes : List ir.program.Node} {w : World} {wid : Bool}
+    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {frame l : Usize} {Φ : Frame}
     {D : Definition} {m : MemberDecl} {ty : ir.syntax.Ty}
     (hca : Encode.CtxAgree W.ctx w.ctx.prog w.ctx.ann) (hH : WHeap nodes W.ctx heap w)
@@ -934,8 +794,8 @@ theorem unsettled_spec {nodes : List ir.program.Node} {w : World} {wid : Bool} {
 /-- **The premise `UnsettledSpec` holds**, at the growth `guF`, for a world whose context is
 representable, at the precision of the Rust, and set up (`Setup`): the facts that `StepEnvCore`
 asks of the context of `w`, which the final theorem has. -/
-theorem unsettledSpec_holds {nodes : List ir.program.Node} {w : World} {wid : Bool} {L : Limits}
-    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann L) :
+theorem unsettledSpec_holds {nodes : List ir.program.Node} {w : World} {wid : Bool}
+    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann) :
     UnsettledSpec nodes w wid guF := by
   intro W heap frame d l Φ D m hca hH hw hcs hreq hkind ho hf hd hD hm hl hroom
   unfold eval.query.world.World.unsettled_given

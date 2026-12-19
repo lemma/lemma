@@ -17,9 +17,10 @@ namespace Lemma.Ir
 /-- The number of values of the parts of a rep. -/
 def ARep.size (r : ARep) : Nat := r.parts.size
 
-/-- The number of ids of a record: the room its sets need. -/
+/-- The number of ids of a record: the room its sets need. Its reads are a set of the Rust (its
+own reads and its ways), so their number is that of the Rust (`recSize`). -/
 def ARec.size (a : ARec) : Nat :=
-  a.rep.size + a.elems.length + a.families.length + a.reads.length
+  a.rep.size + a.elems.length + a.families.length
 
 /-- The join of two records of the Lean: the join of the reps, the lists of both, either global.
 `Record::join`. -/
@@ -348,26 +349,45 @@ theorem rep_same_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
 /-! ## Records -/
 
+theorem idUnion_length_le (xs ys : List Nat) : (idUnion xs ys).length ≤ xs.length + ys.length := by
+  unfold idUnion
+  rw [List.length_append]
+  have := List.length_filter_le (fun y => decide (y ∉ xs)) ys
+  omega
+
+/-- The number of ids of a record of the Rust that stands for `A`: the room its sets need. -/
+def recSize (r : eval.query.table.Record) (A : ARec) : Nat :=
+  A.size + r.reads.items.val.length + r.ways.items.val.length
+
+/-- The places that the own reads `rs` and the ways `ys` of a record stand for. -/
+def ReadsOf (ps : List Place) (ws : eval.query.ways.Ways) (rs ys : List Nat) (π : Place) : Prop :=
+  ∃ i, ps[i]? = some π ∧ (i ∈ rs ∨ ∃ k ∈ ys, WayReads ws k i)
+
 /-- `Record::empty`: no outcome, element or read. -/
-theorem record_empty_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) (ps : List Place) :
-    eval.query.table.Record.empty ⦃ r => RecordRep nodes heap ps r ⟨ARep.empty, [], [], [], false⟩ ⦄ := by
+theorem record_empty_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) (ps : List Place)
+    (ws : eval.query.ways.Ways) :
+    eval.query.table.Record.empty ⦃ r =>
+      RecordRep nodes heap ps ws r ⟨ARep.empty, [], [], [], false⟩ ⦄ := by
   unfold eval.query.table.Record.empty
   obtain ⟨p, hp, hpr⟩ := spec_imp_exists (rep_empty_spec nodes heap)
   rw [hp, bind_ok]
   obtain ⟨s, hs, hsr⟩ := spec_imp_exists idSet_new_spec
   rw [hs, bind_ok, spec_ok]
-  exact ⟨hpr, ⟨[], hsr, .nil⟩, ⟨[], hsr, .nil⟩, ⟨[], hsr, .nil⟩, rfl⟩
+  exact ⟨hpr, ⟨[], hsr, .nil⟩, ⟨[], hsr, .nil⟩, ⟨[], [], hsr, hsr, by simp, by simp⟩, rfl⟩
 
 /-- `Record::copy`: the same record. -/
 theorem record_copy_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {ps : List Place}
-    {r : eval.query.table.Record} {A : ARec} (h : RecordRep nodes heap ps r A)
-    (hroom : A.size + 2 ≤ Usize.max) :
-    eval.query.table.Record.copy r ⦃ r' => RecordRep nodes heap ps r' A ⦄ := by
-  obtain ⟨hrep, ⟨ts, hts, htf⟩, ⟨fs, hfs, hff⟩, ⟨rs, hrs, hrf⟩, hg⟩ := h
+    {ws : eval.query.ways.Ways} {r : eval.query.table.Record} {A : ARec}
+    (h : RecordRep nodes heap ps ws r A) (hroom : recSize r A + 2 ≤ Usize.max) :
+    eval.query.table.Record.copy r ⦃ r' => RecordRep nodes heap ps ws r' A ∧
+      r'.reads.items.val.length = r.reads.items.val.length ∧
+      r'.ways.items.val.map (·.val) = r.ways.items.val.map (·.val) ⦄ := by
+  obtain ⟨hrep, ⟨ts, hts, htf⟩, ⟨fs, hfs, hff⟩, ⟨rs, ys, hrs, hys, hlt, hR⟩, hg⟩ := h
   have e1 := htf.length_eq
   have e2 := hff.length_eq
-  have e3 := hrf.length_eq
-  unfold ARec.size at hroom
+  have e3 : rs.length = r.reads.items.val.length := by rw [← hrs.1]; simp
+  have e4 : ys.length = r.ways.items.val.length := by rw [← hys.1]; simp
+  unfold recSize ARec.size at hroom
   unfold eval.query.table.Record.copy
   obtain ⟨a, ha, har⟩ := spec_imp_exists (rep_copy_spec hrep (by omega))
   rw [ha, bind_ok]
@@ -376,28 +396,36 @@ theorem record_copy_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} 
   obtain ⟨c, hc, hcr⟩ := spec_imp_exists (idSet_copy_spec hfs (by omega))
   rw [hc, bind_ok]
   obtain ⟨d, hd, hdr⟩ := spec_imp_exists (idSet_copy_spec hrs (by omega))
-  rw [hd, bind_ok, spec_ok]
-  exact ⟨har, ⟨ts, hbr, htf⟩, ⟨fs, hcr, hff⟩, ⟨rs, hdr, hrf⟩, hg⟩
+  rw [hd, bind_ok]
+  obtain ⟨e, he, her⟩ := spec_imp_exists (idSet_copy_spec hys (by omega))
+  rw [he, bind_ok, spec_ok]
+  refine ⟨⟨har, ⟨ts, hbr, htf⟩, ⟨fs, hcr, hff⟩, ⟨rs, ys, hdr, her, hlt, hR⟩, hg⟩, ?_, ?_⟩
+  · rw [← e3, ← hdr.1]; simp
+  · rw [her.1, hys.1]
 
 /-- `Record::join`: the join of the records of the Lean (`ARec.join`), up to the members of the
 lists. -/
 theorem record_join_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {ps : List Place}
-    (eqv : Value → Value → Bool)
+    {ws : eval.query.ways.Ways} (eqv : Value → Value → Bool)
     (heqv : ∀ (i j : Usize) (x y : Value), ValueRep nodes heap i.val x → ValueRep nodes heap j.val y →
       (eqv x y = true ↔ i = j))
-    {a b : eval.query.table.Record} {A B : ARec} (ha : RecordRep nodes heap ps a A)
-    (hb : RecordRep nodes heap ps b B) (hroom : A.size + B.size + 2 ≤ Usize.max) :
-    eval.query.table.Record.join a b ⦃ r => ∃ C, RecordRep nodes heap ps r C ∧
-      ARec.Same C (ARec.join eqv A B) ⦄ := by
-  obtain ⟨harep, ⟨ts, hts, htf⟩, ⟨fs, hfs, hff⟩, ⟨rs, hrs, hrf⟩, hag⟩ := ha
-  obtain ⟨hbrep, ⟨ts', hts', htf'⟩, ⟨fs', hfs', hff'⟩, ⟨rs', hrs', hrf'⟩, hbg⟩ := hb
+    {a b : eval.query.table.Record} {A B : ARec} (ha : RecordRep nodes heap ps ws a A)
+    (hb : RecordRep nodes heap ps ws b B) (hroom : recSize a A + recSize b B + 2 ≤ Usize.max) :
+    eval.query.table.Record.join a b ⦃ r => ∃ C, RecordRep nodes heap ps ws r C ∧
+      ARec.Same C (ARec.join eqv A B) ∧
+      r.reads.items.val.length ≤ a.reads.items.val.length + b.reads.items.val.length ∧
+      r.ways.items.val.length ≤ a.ways.items.val.length + b.ways.items.val.length ⦄ := by
+  obtain ⟨harep, ⟨ts, hts, htf⟩, ⟨fs, hfs, hff⟩, ⟨rs, ys, hrs, hys, hlt, hR⟩, hag⟩ := ha
+  obtain ⟨hbrep, ⟨ts', hts', htf'⟩, ⟨fs', hfs', hff'⟩, ⟨rs', ys', hrs', hys', hlt', hR'⟩, hbg⟩ := hb
   have e1 := htf.length_eq
   have e2 := hff.length_eq
-  have e3 := hrf.length_eq
   have e1' := htf'.length_eq
   have e2' := hff'.length_eq
-  have e3' := hrf'.length_eq
-  unfold ARec.size at hroom
+  have e3 : rs.length = a.reads.items.val.length := by rw [← hrs.1]; simp
+  have e4 : ys.length = a.ways.items.val.length := by rw [← hys.1]; simp
+  have e3' : rs'.length = b.reads.items.val.length := by rw [← hrs'.1]; simp
+  have e4' : ys'.length = b.ways.items.val.length := by rw [← hys'.1]; simp
+  unfold recSize ARec.size at hroom
   unfold eval.query.table.Record.join
   obtain ⟨r0, hr0, C, hC, hCs⟩ := spec_imp_exists (rep_join_spec eqv heqv harep hbrep (by omega))
   rw [hr0, bind_ok]
@@ -407,74 +435,77 @@ theorem record_join_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} 
   rw [hs2, bind_ok]
   obtain ⟨s3, hs3, hs3r⟩ := spec_imp_exists (idSet_union_spec hrs hrs' (by omega))
   rw [hs3, bind_ok]
+  obtain ⟨s4, hs4, hs4r⟩ := spec_imp_exists (idSet_union_spec hys hys' (by omega))
+  rw [hs4, bind_ok]
   obtain ⟨T, hT, hTm⟩ := forall₂_idUnion thunkRep_fun' htf htf'
   obtain ⟨F, hF, hFm⟩ := forall₂_idUnion placeAt_fun hff hff'
-  obtain ⟨R, hR, hRm⟩ := forall₂_idUnion placeAt_fun hrf hrf'
+  have hl3 : s3.items.val.length ≤ a.reads.items.val.length + b.reads.items.val.length := by
+    have h := idUnion_length_le rs rs'
+    have : s3.items.val.length = (idUnion rs rs').length := by rw [← hs3r.1]; simp
+    omega
+  have hl4 : s4.items.val.length ≤ a.ways.items.val.length + b.ways.items.val.length := by
+    have h := idUnion_length_le ys ys'
+    have : s4.items.val.length = (idUnion ys ys').length := by rw [← hs4r.1]; simp
+    omega
+  have hreads : ∀ π, π ∈ A.reads ++ B.reads ↔ ReadsOf ps ws (idUnion rs rs') (idUnion ys ys') π := by
+    intro π
+    rw [List.mem_append, hR π, hR' π]
+    simp only [ReadsOf, mem_idUnion]
+    constructor
+    · rintro (⟨i, hi, h | ⟨k, hk, hw⟩⟩ | ⟨i, hi, h | ⟨k, hk, hw⟩⟩)
+      · exact ⟨i, hi, .inl (.inl h)⟩
+      · exact ⟨i, hi, .inr ⟨k, .inl hk, hw⟩⟩
+      · exact ⟨i, hi, .inl (.inr h)⟩
+      · exact ⟨i, hi, .inr ⟨k, .inr hk, hw⟩⟩
+    · rintro ⟨i, hi, (h | h) | ⟨k, hk | hk, hw⟩⟩
+      · exact .inl ⟨i, hi, .inl h⟩
+      · exact .inr ⟨i, hi, .inl h⟩
+      · exact .inl ⟨i, hi, .inr ⟨k, hk, hw⟩⟩
+      · exact .inr ⟨i, hi, .inr ⟨k, hk, hw⟩⟩
   have hrec : ∀ g : Bool, g = (A.global || B.global) →
-      RecordRep nodes heap ps ⟨r0, s1, s2, s3, g⟩ ⟨C, T, F, R, g⟩ ∧
-        ARec.Same ⟨C, T, F, R, g⟩ (ARec.join eqv A B) := by
+      RecordRep nodes heap ps ws ⟨r0, s1, s2, s3, s4, g⟩ ⟨C, T, F, A.reads ++ B.reads, g⟩ ∧
+        ARec.Same ⟨C, T, F, A.reads ++ B.reads, g⟩ (ARec.join eqv A B) := by
     intro g hg
-    refine ⟨⟨hC, ⟨_, hs1r, hT⟩, ⟨_, hs2r, hF⟩, ⟨_, hs3r, hR⟩, rfl⟩, hCs, ?_, ?_, ?_, hg⟩
+    refine ⟨⟨hC, ⟨_, hs1r, hT⟩, ⟨_, hs2r, hF⟩, ⟨_, _, hs3r, hs4r, ?_, hreads⟩, rfl⟩, hCs, ?_, ?_,
+      fun _ => Iff.rfl, hg⟩
+    · intro i hi
+      rcases (mem_idUnion.mp hi) with h | h
+      · exact hlt i h
+      · exact hlt' i h
     · simpa [ARec.join] using hTm
     · simpa [ARec.join] using hFm
-    · simpa [ARec.join] using hRm
   by_cases hgl : a.global = true
   · simp only [hgl, ↓reduceIte, spec_ok]
-    exact ⟨_, hrec true (by rw [← hag, hgl]; rfl)⟩
+    exact ⟨_, (hrec true (by rw [← hag, hgl]; rfl)).1, (hrec true (by rw [← hag, hgl]; rfl)).2,
+      hl3, hl4⟩
   · simp only [hgl, Bool.false_eq_true, ↓reduceIte, spec_ok]
     have hgf : a.global = false := by simpa using hgl
-    exact ⟨_, hrec b.global (by rw [← hag, ← hbg, hgf]; rfl)⟩
+    have h := hrec b.global (by rw [← hag, ← hbg, hgf]; rfl)
+    exact ⟨_, h.1, h.2, hl3, hl4⟩
 
-/-- `Record::same` on a heap whose ids are one to one and a table of places without repeats:
-whether the records are the same but for the order and repeats of their lists. -/
-theorem record_same_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {ps : List Place}
-    (hw : WfHeap nodes heap) (hps : ps.Nodup) {a b : eval.query.table.Record} {A B : ARec}
-    (ha : RecordRep nodes heap ps a A) (hb : RecordRep nodes heap ps b B) :
-    eval.query.table.Record.same a b ⦃ r => r = true ↔ ARec.Same A B ⦄ := by
-  obtain ⟨harep, ⟨ts, hts, htf⟩, ⟨fs, hfs, hff⟩, ⟨rs, hrs, hrf⟩, hag⟩ := ha
-  obtain ⟨hbrep, ⟨ts', hts', htf'⟩, ⟨fs', hfs', hff'⟩, ⟨rs', hrs', hrf'⟩, hbg⟩ := hb
+/-- `Record::same_late` on a heap whose ids are one to one: whether the records stand for the same
+outcomes and the same elements, the parts that a late read takes. -/
+theorem record_same_late_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {ps ps' : List Place} {ws ws' : eval.query.ways.Ways} (hw : WfHeap nodes heap)
+    {a b : eval.query.table.Record} {A B : ARec}
+    (ha : RecordRep nodes heap ps ws a A) (hb : RecordRep nodes heap ps' ws' b B) :
+    eval.query.table.Record.same_late a b ⦃ r =>
+      r = true ↔ ARep.Same A.rep B.rep ∧ ∀ t, t ∈ A.elems ↔ t ∈ B.elems ⦄ := by
+  obtain ⟨harep, ⟨ts, hts, htf⟩, -⟩ := ha
+  obtain ⟨hbrep, ⟨ts', hts', htf'⟩, -⟩ := hb
   have thunkInj : ∀ i j t, ThunkRep nodes heap i t → ThunkRep nodes heap j t → i = j :=
     fun i j t hi hj => hw.2.2.2.2.1 i j t hi hj
-  have placeInj : ∀ (i j : Nat) (σ : Place), ps[i]? = some σ → ps[j]? = some σ → i = j :=
-    fun i j σ hi hj => (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp hi).1 hps).mp
-      (hi.trans hj.symm)
-  unfold eval.query.table.Record.same
+  unfold eval.query.table.Record.same_late
   obtain ⟨x1, h1, h1v⟩ := spec_imp_exists (rep_same_spec hw harep hbrep)
   rw [h1, bind_ok]
   cases x1 with
   | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, spec_ok, false_iff]
-    exact fun h => absurd (h1v.mpr h.1) (by simp)
+    have : ¬ ARep.Same A.rep B.rep := fun h => by cases h1v.mpr h
+    simp [this]
   | true =>
     simp only [↓reduceIte]
-    obtain ⟨x2, h2, h2v⟩ := spec_imp_exists
-      (idSet_same_values thunkRep_fun' thunkInj hts hts' htf htf')
-    rw [h2, bind_ok]
-    cases x2 with
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, spec_ok, false_iff]
-      exact fun h => absurd (h2v.mpr h.2.1) (by simp)
-    | true =>
-      simp only [↓reduceIte]
-      obtain ⟨x3, h3, h3v⟩ := spec_imp_exists
-        (idSet_same_values placeAt_fun placeInj hfs hfs' hff hff')
-      rw [h3, bind_ok]
-      cases x3 with
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte, spec_ok, false_iff]
-        exact fun h => absurd (h3v.mpr h.2.2.1) (by simp)
-      | true =>
-        simp only [↓reduceIte]
-        obtain ⟨x4, h4, h4v⟩ := spec_imp_exists
-          (idSet_same_values placeAt_fun placeInj hrs hrs' hrf hrf')
-        rw [h4, bind_ok]
-        cases x4 with
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte, spec_ok, false_iff]
-          exact fun h => absurd (h4v.mpr h.2.2.2.1) (by simp)
-        | true =>
-          simp only [↓reduceIte, spec_ok, decide_eq_true_eq, hag, hbg]
-          exact ⟨fun h => ⟨h1v.mp rfl, h2v.mp rfl, h3v.mp rfl, h4v.mp rfl, h⟩,
-            fun h => h.2.2.2.2⟩
+    refine spec_mono (idSet_same_values thunkRep_fun' thunkInj hts hts' htf htf') fun r h => ?_
+    rw [h]
+    simp [h1v.mp rfl]
 
 end Lemma.Link.QueryTable

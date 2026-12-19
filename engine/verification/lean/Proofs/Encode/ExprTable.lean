@@ -75,7 +75,8 @@ theorem exists_exprs (P : Program) (hC : P.Counted) :
 
 open Classical in
 /-- The table of the expressions of a program: well formed, and it represents each of them. -/
-theorem exists_exprTable (P : Program) (hN : P.Named) (hC : P.Counted) :
+theorem exists_exprTable (P : Program) (hN : P.Named) (hC : P.Counted)
+    (hw : measureLimit = nameLimit) :
     ∃ (nodes : List ir.program.Node) (f : Expr → Usize), nodes.length < nameLimit ∧ nodes.length ≤ 2 ^ 28 ∧ WfExprs nodes ∧
       ∀ e, P.HasExpr e → ExprRep nodes (f e).val e := by
   obtain ⟨es, idx, hnd, hlen, small, hmem, hget, hix, hord⟩ := exists_exprs P hC
@@ -101,7 +102,7 @@ theorem exists_exprTable (P : Program) (hN : P.Named) (hC : P.Counted) :
     induction i using Nat.strong_induction_on with
     | _ i ih =>
       intro hi
-      refine rep_case nodes f i es[i] (hgood _ (List.getElem_mem hi)) (hnode i hi) ?_
+      refine rep_case nodes f i es[i] (hgood _ (List.getElem_mem hi)) (hnode i hi) ?_ hw
       intro p hp
       obtain ⟨hpm, hlt⟩ := hord' i hi p hp
       rw [hfval p hpm]
@@ -112,7 +113,7 @@ theorem exists_exprTable (P : Program) (hN : P.Named) (hC : P.Counted) :
     induction i using Nat.strong_induction_on with
     | _ i ih =>
       intro hi e' hr
-      refine fun_case nodes f i es[i] e' (hgood _ (List.getElem_mem hi)) (hnode i hi) ?_ hr
+      refine fun_case nodes f i es[i] e' (hgood _ (List.getElem_mem hi)) (hnode i hi) ?_ hr hw
       intro p hp y hy
       obtain ⟨hpm, hlt⟩ := hord' i hi p hp
       rw [hfval p hpm] at hy

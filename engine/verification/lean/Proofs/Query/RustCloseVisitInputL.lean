@@ -19,7 +19,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Ir.FramesSitedProof Lemma.Link.RoomLedger
 
 variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {w : World}
-  {A : Annotations} {L : Limits} {wid : Bool}
+  {A : Annotations} {wid : Bool}
 
 /-- A world of the run over the tables `G` is one over the tables `G'` that hold where `G` does. -/
 theorem MStepL.mono_G {G G' : List Key → Prop} (hGG : ∀ T, G T → G' T)

@@ -18,11 +18,11 @@ variable {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Pl
   {M : Memo}
 
 /-- **Step existence.** -/
-theorem step_exists (E : PEnv c A Lower Fr Inv π M) (hfr : FramedGFor .structural c A π) :
+theorem step_exists (E : PEnv c A Lower Fr Inv π M) (hfr : FramedG c A π) :
     ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
-  rcases hfr with ⟨d, Γ, a, ns, hF, hocc, T, ht⟩ | ⟨m, u, j, hp, hj, hsz⟩
+  rcases hfr with ⟨d, Γ, a, hF, hocc, T, ht⟩ | ⟨m, u, j, hp, hj, hsz⟩
   · rcases π with ⟨Φ, e⟩
-    have h : At c A Φ e d Γ ns a T := ⟨hF, hocc, ht⟩
+    have h : At c A Φ e d Γ a T := ⟨hF, hocc, ht⟩
     cases e with
     | sizeOf _ _ => exact absurd trivial (Typed.not_sizeOf ht)
     | _ =>

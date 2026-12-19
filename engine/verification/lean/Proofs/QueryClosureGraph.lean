@@ -1,6 +1,5 @@
 module
 public import Proofs.KeyGraphChain
-public import Proofs.QueryRenameSup
 
 /-! The closure of the query as Lean data, and the key graph built from it. `AClosed` mirrors `Closed` of `machine.rs`: node 0 holds the places with no root on the
 path of their instance, every other node is a region whose canonical root is `base n`, entered at
@@ -129,13 +128,13 @@ theorem mem_graphEdges {x y : Nat} {p : SegPat} :
     rw [hch] at hm
     simp only [chainEdges, List.mem_map, List.mem_range, Prod.mk.injEq] at hm
     obtain ⟨j, hj, rfl, rfl, rfl⟩ := hm
-    exact ⟨i, ch, hch, j, hj, rfl, by rw [List.getD_eq_getElem _ _ hj], rfl⟩
+    exact ⟨i, ch, hch, j, hj, rfl, by simp [hj], rfl⟩
   · rintro ⟨i, ch, hch, j, hj, rfl, rfl, rfl⟩
     have hi : i < cs.length := (List.getElem?_eq_some_iff.mp hch).1
     refine ⟨i, hi, ?_⟩
     rw [hch]
     simp only [chainEdges, List.mem_map, List.mem_range, Prod.mk.injEq]
-    exact ⟨j, hj, rfl, by rw [List.getD_eq_getElem _ _ hj], rfl⟩
+    exact ⟨j, hj, rfl, by simp [hj], rfl⟩
 
 theorem chainNode_zero (i : Nat) (ch : Nat × Key × Nat) : chainNode C i ch 0 = ch.1 := by
   simp [chainNode]
@@ -299,6 +298,26 @@ inductive HubFrom (C : Nat) (cs : List (Nat × Key × Nat)) : Nat → Key → Pr
   | chain {ch : Nat × Key × Nat} {a b : Key} (hm : ch ∈ cs) (ha : Key.Matches ch.2.1 a)
       (hb : HubFrom C cs ch.2.2 b) : HubFrom C cs ch.1 (a ++ b)
 
+/-- Keys that match part by part match when joined. -/
+theorem matches_join {a a' b b' : Key} (ha : Key.Matches a a') (hb : Key.Matches b b') :
+    Key.Matches (a ++ b) (a' ++ b') :=
+  List.rel_append ha hb
+
+/-- The empty key matches only itself. -/
+theorem matches_nil {k : Key} (h : Key.Matches [] k) : k = [] := by
+  cases h; rfl
+
+/-- A key that two joined keys match is two joined keys that they match. -/
+theorem matches_append {a b k : Key} (h : Key.Matches (a ++ b) k) :
+    ∃ a' b', k = a' ++ b' ∧ Key.Matches a a' ∧ Key.Matches b b' := by
+  induction a generalizing k with
+  | nil => exact ⟨[], k, rfl, List.Forall₂.nil, h⟩
+  | cons x a ih =>
+    cases h with
+    | cons hx ht =>
+      obtain ⟨a', b', rfl, ha, hb⟩ := ih ht
+      exact ⟨_ :: a', b', rfl, List.Forall₂.cons hx ha, hb⟩
+
 theorem matches_length {κ k : Key} (h : Key.Matches κ k) : κ.length = k.length :=
   List.Forall₂.length_eq h
 
@@ -407,13 +426,13 @@ theorem closedGraph_spells {cl : AClosed} (hok : cl.GraphOK) (sel : AGiven → B
         obtain ⟨f, path, t⟩ := ch
         refine ⟨_, n, path ++ P, g, CWalk.cons he hw, hg, hs, hn, ?_⟩
         rw [List.append_assoc]
-        exact Ren.matches_join ha hmk
+        exact matches_join ha hmk
       · have hb0 := hubFrom_end hC hb
         subst hb0
         refine ⟨[], g.node, [], g, CWalk.nil _, hg, hs, rfl, ?_⟩
         simpa using ha
   · rintro ⟨es, n, P, g, hw, hg, hs, rfl, hmk⟩
-    obtain ⟨a1, a2, rfl, h1, h2⟩ := Ren.matches_append hmk
+    obtain ⟨a1, a2, rfl, h1, h2⟩ := matches_append hmk
     have hgiv : HubFrom cl.nodes (chains cl sel) g.node (a2 ++ []) :=
       HubFrom.chain (ch := (g.node, g.inst ++ [.label g.label], cl.nodes))
         (by simp only [chains, List.mem_append, List.mem_map, List.mem_filter]
@@ -427,11 +446,11 @@ theorem closedGraph_spells {cl : AClosed} (hok : cl.GraphOK) (sel : AGiven → B
     induction hw with
     | nil =>
       intro k2 hk a1 ha
-      rw [Ren.matches_nil ha]
+      rw [matches_nil ha]
       exact hk
     | @snoc m' b es P path hw he ih =>
       intro k2 hk a1 ha
-      obtain ⟨b1, b2, rfl, hb1, hb2⟩ := Ren.matches_append ha
+      obtain ⟨b1, b2, rfl, hb1, hb2⟩ := matches_append ha
       rw [List.append_assoc]
       refine ih _ ?_ b1 hb1
       exact HubFrom.chain (ch := (m', path, b))

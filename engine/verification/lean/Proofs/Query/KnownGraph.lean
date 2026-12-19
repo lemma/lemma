@@ -1,0 +1,406 @@
+module
+public import Proofs.Query.KnownSem
+public import Proofs.Query.WorldRep
+public import Proofs.Query.NeededGraph
+public import Proofs.Query.KnownEntries
+public import Proofs.Query.SiteWalkLang
+public import Proofs.Query.GraphGivensLoop
+
+/-! `reach_graph` and `known_graph` of `engine/src/core/eval/query/graph.rs` on a closure whose
+`given`s stand for places of the world (`GivenRep`): the reach graph spells what some `given` of the
+closure consults (`ReachOf`, `ConsK`), and the known graph what some `given` consults that has a
+fallback (`KnownOf`, `ConsKF`) and every key of the reach that the request supplies, or they stop
+for the indices. -/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
+
+namespace Lemma.Link.QueryGraph
+
+open Lemma.Ir Lemma.Ir.Closure Lemma.Link Lemma.Link.HeapSpec
+
+/-- What some `given` of `gs` consults, at its place in `ps`. -/
+def ReachOf (c : Ctx) (A : Annotations) (ps : List Place)
+    (gs : List eval.query.machine.GivenAt) (k : Key) : Prop :=
+  ∃ g ∈ gs, ∃ Φ l fb, ps[g.place.val]? = some ⟨Φ, .given l fb⟩ ∧
+    Φ.instance.argument l = none ∧ ConsK c A Φ l k
+
+/-- What some `given` of `gs` consults that has a fallback, at its place in `ps`. -/
+def KnownOf (c : Ctx) (A : Annotations) (ps : List Place)
+    (gs : List eval.query.machine.GivenAt) (k : Key) : Prop :=
+  ∃ g ∈ gs, ∃ Φ l fb, ps[g.place.val]? = some ⟨Φ, .given l fb⟩ ∧
+    Φ.instance.argument l = none ∧ ConsKF c A Φ l k
+
+/-- What some `given` of `gs` consults that has a fallback but for the site walk: its own key when
+the member of its site has a fallback, and the row keys with a fallback of the value supplied at its
+key. -/
+def KnownRows (c : Ctx) (ps : List Place) (gs : List eval.query.machine.GivenAt) (k : Key) :
+    Prop :=
+  ∃ g ∈ gs, ∃ Φ l fb, ps[g.place.val]? = some ⟨Φ, .given l fb⟩ ∧ Φ.instance.argument l = none ∧
+    ((Key.Matches (Φ.keyOf l) k ∧
+        ∃ d, c.evidence.site (Key.one Φ.instance.path) = some d ∧ HasFallback c.prog d l) ∨
+      (∃ D m rv, c.prog.definitions[Φ.instance.definition]? = some D ∧ D.member l = some m ∧
+        c.req (Φ.keyOf l) = some rv ∧ Shape c Φ.instance.definition l m.ty rv ∧
+        ReqVal.RowKey rv k ∧ c.evidence.KeyOfFallback c.prog k))
+
+/-- What some `given` of `gs` consults but for the site walk: its own key and the row keys of the
+value supplied at its key. -/
+def ReachRows (c : Ctx) (ps : List Place) (gs : List eval.query.machine.GivenAt) (k : Key) :
+    Prop :=
+  ∃ g ∈ gs, ∃ Φ l fb, ps[g.place.val]? = some ⟨Φ, .given l fb⟩ ∧ Φ.instance.argument l = none ∧
+    (Key.Matches (Φ.keyOf l) k ∨
+      ∃ D m rv, c.prog.definitions[Φ.instance.definition]? = some D ∧ D.member l = some m ∧
+        c.req (Φ.keyOf l) = some rv ∧ Shape c Φ.instance.definition l m.ty rv ∧
+        ReqVal.RowKey rv k)
+
+/-- The targets of the site walk of the `given`s `gs`: the definitions of the units that an amount
+of the shape of the member of an open `given` may name. -/
+def Targets (c : Ctx) (A : Annotations) (ps : List Place) (gs : List eval.query.machine.GivenAt)
+    (dd : Nat) : Prop :=
+  ∃ g ∈ gs, ∃ Φ l fb, ps[g.place.val]? = some ⟨Φ, .given l fb⟩ ∧ Φ.instance.argument l = none ∧
+    (c.widening A).Supplies Φ l ∧ Gate c Φ.instance.definition l ∧
+    OpenUnits c Φ.instance.definition l dd
+
+/-- The targets of the open `given`s that stand for places of the world. -/
+theorem targets_iff {c : Ctx} {vals : List eval.request.ReqVal} {heap : eval.heap.Heap}
+    {ps : List Place} {G : List eval.query.machine.GivenAt}
+    (hG : ∀ g ∈ G, GivenRep c vals heap ps (c.widening c.ann) g) (dd : Nat) :
+    Targets c c.ann ps G dd ↔ UnitsOf c G dd := by
+  constructor
+  · rintro ⟨g, hg, Φ, l, fb, hp, -, hsup, hgt, hou⟩
+    obtain ⟨Φ', l', fb', hp', -, -, hd, hl, -, -, hopen⟩ := hG g hg
+    rw [hp] at hp'
+    simp only [Option.some.injEq, Place.mk.injEq, Expr.given.injEq] at hp'
+    obtain ⟨rfl, rfl, rfl⟩ := hp'
+    exact ⟨g, hg, hopen.mpr hsup, by rw [hd, hl]; exact ⟨hgt, hou⟩⟩
+  · rintro ⟨g, hg, hopen, hgt, hou⟩
+    obtain ⟨Φ, l, fb, hp, harg, -, hd, hl, -, -, hop⟩ := hG g hg
+    rw [hd, hl] at hgt hou
+    exact ⟨g, hg, Φ, l, fb, hp, harg, hop.mp hopen, hgt, hou⟩
+
+theorem reachRows_iff {c : Ctx} {ps : List Place} {G : List eval.query.machine.GivenAt} (k : Key) :
+    ReachRows c ps G k ↔ ∃ g ∈ G, GivenRows c ps .All g k := by
+  unfold ReachRows GivenRows OwnAt SuppRowAt Chosen
+  constructor
+  · rintro ⟨g, hg, Φ, l, fb, hp, ha, h | h⟩
+    · exact ⟨g, hg, Φ, l, fb, hp, ha, Or.inl ⟨h, Or.inl rfl⟩⟩
+    · exact ⟨g, hg, Φ, l, fb, hp, ha, Or.inr ⟨h, Or.inl rfl⟩⟩
+  · rintro ⟨g, hg, Φ, l, fb, hp, ha, ⟨h, -⟩ | ⟨h, -⟩⟩
+    · exact ⟨g, hg, Φ, l, fb, hp, ha, Or.inl h⟩
+    · exact ⟨g, hg, Φ, l, fb, hp, ha, Or.inr h⟩
+
+theorem knownRows_iff {c : Ctx} {ps : List Place} {G : List eval.query.machine.GivenAt} (k : Key) :
+    KnownRows c ps G k ↔ ∃ g ∈ G, GivenRows c ps .Fallback g k := by
+  unfold KnownRows GivenRows OwnAt SuppRowAt Chosen
+  simp only [reduceCtorEq, false_or]
+  constructor
+  · rintro ⟨g, hg, Φ, l, fb, hp, ha, h | ⟨D, m, rv, h1, h2, h3, h4, h5, h6⟩⟩
+    · exact ⟨g, hg, Φ, l, fb, hp, ha, Or.inl h⟩
+    · exact ⟨g, hg, Φ, l, fb, hp, ha, Or.inr ⟨⟨D, m, rv, h1, h2, h3, h4, h5⟩, h6⟩⟩
+  · rintro ⟨g, hg, Φ, l, fb, hp, ha, h | ⟨⟨D, m, rv, h1, h2, h3, h4, h5⟩, h6⟩⟩
+    · exact ⟨g, hg, Φ, l, fb, hp, ha, Or.inl h⟩
+    · exact ⟨g, hg, Φ, l, fb, hp, ha, Or.inr ⟨D, m, rv, h1, h2, h3, h4, h5, h6⟩⟩
+
+/-- The site walk to the targets spells what the walk of some open `given` spells. -/
+theorem walkSpells_targets {c : Ctx} {A : Annotations} {ps : List Place}
+    {gs : List eval.query.machine.GivenAt} {sel : Nat → Nat → Prop} {k : Key} :
+    WalkSpells c (Targets c A ps gs) sel k ↔
+      ∃ g ∈ gs, ∃ Φ l fb, ps[g.place.val]? = some ⟨Φ, .given l fb⟩ ∧
+        Φ.instance.argument l = none ∧ (c.widening A).Supplies Φ l ∧
+        Gate c Φ.instance.definition l ∧ WalkSpells c (OpenUnits c Φ.instance.definition l) sel k := by
+  rw [walkSpells_iff]
+  constructor
+  · rintro ⟨p, dd, q, l', j, rest, d, hp, ⟨g, hg, Φ, l, fb, hpg, hb, hs, hgt, hU⟩, hpe, hk, hq, hsl⟩
+    exact ⟨g, hg, Φ, l, fb, hpg, hb, hs, hgt,
+      (walkSpells_iff sel k).mpr ⟨p, dd, q, l', j, rest, d, hp, hU, hpe, hk, hq, hsl⟩⟩
+  · rintro ⟨g, hg, Φ, l, fb, hpg, hb, hs, hgt, hw⟩
+    obtain ⟨p, dd, q, l', j, rest, d, hp, hU, hpe, hk, hq, hsl⟩ := (walkSpells_iff sel k).mp hw
+    exact ⟨p, dd, q, l', j, rest, d, hp, ⟨g, hg, Φ, l, fb, hpg, hb, hs, hgt, hU⟩, hpe, hk, hq, hsl⟩
+
+theorem knownOf_split {c : Ctx} {A : Annotations} {ps : List Place}
+    {gs : List eval.query.machine.GivenAt} {k : Key} :
+    KnownOf c A ps gs k ↔
+      KnownRows c ps gs k ∨ WalkSpells c (Targets c A ps gs) (HasFallback c.prog) k := by
+  rw [walkSpells_targets]
+  constructor
+  · rintro ⟨g, hg, Φ, l, fb, hp, hb, h | h | ⟨hs, hgt, hw⟩⟩
+    · exact Or.inl ⟨g, hg, Φ, l, fb, hp, hb, Or.inl h⟩
+    · exact Or.inl ⟨g, hg, Φ, l, fb, hp, hb, Or.inr h⟩
+    · exact Or.inr ⟨g, hg, Φ, l, fb, hp, hb, hs, hgt, hw⟩
+  · rintro (⟨g, hg, Φ, l, fb, hp, hb, h | h⟩ | ⟨g, hg, Φ, l, fb, hp, hb, hs, hgt, hw⟩)
+    · exact ⟨g, hg, Φ, l, fb, hp, hb, Or.inl h⟩
+    · exact ⟨g, hg, Φ, l, fb, hp, hb, Or.inr (Or.inl h)⟩
+    · exact ⟨g, hg, Φ, l, fb, hp, hb, Or.inr (Or.inr ⟨hs, hgt, hw⟩)⟩
+
+theorem reachOf_split {c : Ctx} {A : Annotations} {ps : List Place}
+    {gs : List eval.query.machine.GivenAt} {k : Key} :
+    ReachOf c A ps gs k ↔
+      ReachRows c ps gs k ∨ WalkSpells c (Targets c A ps gs) (fun _ _ => True) k := by
+  rw [walkSpells_targets]
+  constructor
+  · rintro ⟨g, hg, Φ, l, fb, hp, hb, h | h | ⟨hs, hgt, hw⟩⟩
+    · exact Or.inl ⟨g, hg, Φ, l, fb, hp, hb, Or.inl h⟩
+    · exact Or.inl ⟨g, hg, Φ, l, fb, hp, hb, Or.inr h⟩
+    · exact Or.inr ⟨g, hg, Φ, l, fb, hp, hb, hs, hgt, hw⟩
+  · rintro (⟨g, hg, Φ, l, fb, hp, hb, h | h⟩ | ⟨g, hg, Φ, l, fb, hp, hb, hs, hgt, hw⟩)
+    · exact ⟨g, hg, Φ, l, fb, hp, hb, Or.inl h⟩
+    · exact ⟨g, hg, Φ, l, fb, hp, hb, Or.inr (Or.inl h)⟩
+    · exact ⟨g, hg, Φ, l, fb, hp, hb, Or.inr (Or.inr ⟨hs, hgt, hw⟩)⟩
+
+/-! ## The parts -/
+
+/-- What `Consulted::new` gives: no member marked, no path seen, no target. -/
+def MetStart (c : Ctx) (met : eval.query.graph.Consulted) : Prop :=
+  WfKeyTable met.members ∧ met.members.entries.val = [] ∧ PathsSpec.IxMap met.paths [] ∧
+    met.targets.val = List.replicate c.prog.definitions.length false
+
+/-- **`Consulted::new`**. -/
+theorem consulted_new_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    (hctx : CtxRep ctx heap c) :
+    eval.query.graph.Consulted.new ctx ⦃ met => MetStart c met ⦄ := by
+  unfold eval.query.graph.Consulted.new
+  obtain ⟨kt, hkt, hkte, hktw⟩ := spec_imp_exists TableSpec.new_spec
+  rw [hkt, bind_ok]
+  obtain ⟨pi, hpi, hpir⟩ := spec_imp_exists PathsSpec.ix_new_map
+  rw [hpi, bind_ok]
+  obtain ⟨v, hv, hvv, -⟩ := spec_imp_exists
+    (alloc.vec.from_elem_spec core.clone.CloneBool false (alloc.vec.Vec.len ctx.program.definitions)
+      (by rfl))
+  simp only
+  rw [hv, bind_ok, spec_ok]
+  refine ⟨hktw, hkte, hpir, ?_⟩
+  show v.val = _
+  rw [hvv, alloc.vec.Vec.len_val]
+  simp only [alloc.vec.Vec.length]
+  rw [hctx.1.1.length_eq]
+
+/-- The state of the loop over the `given`s from a new builder and `Consulted::new`. -/
+theorem rowsInv_start {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
+    {heap : eval.heap.Heap} {ps : List Place} (hW : WorldRep nodes c (wide c) W heap ps)
+    (ends : eval.query.graph.Ends) {b : eval.query.graph.GraphBuilder} (hb : TrieRep heap b [] 0)
+    {met : eval.query.graph.Consulted} (hmet : MetStart c met) :
+    RowsInv nodes c ps ends heap W [] (fun _ => False) 0 W b met := by
+  refine ⟨⟨W.paths, rfl, hW⟩, ⟨[], [], 0, hmet.2.2.1, by simp, ?_, hb, by simp, ?_⟩,
+    ⟨hmet.1, by rw [hmet.2.1]; simp, by rw [hmet.2.1]; simp⟩, ?_⟩
+  · rintro k ⟨p, hp, -⟩
+    simp at hp
+  · intro k
+    simp [EndLang]
+  · refine ⟨by rw [hmet.2.2.2]; simp, fun d bb hd => ?_⟩
+    rw [hmet.2.2.2] at hd
+    have : bb = false := by
+      rw [List.getElem?_replicate] at hd
+      split_ifs at hd; simp_all
+    subst this
+    simp [UnitsOf]
+
+/-- **`known_entries`**: the keys that the request supplies and the graph spells join the builder.
+-/
+theorem known_entries_spec {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
+    {heap : eval.heap.Heap} {c : Ctx} (hw : WfHeap nodes heap) (hctx : CtxRep ctx heap c)
+    (hI : c.Intake) {b : eval.query.graph.GraphBuilder} {m : List (Usize × Usize)}
+    {cnt : Nat} (hb : TrieRep heap b m cnt)
+    (hroom : heap.cells.val.length ≤ Usize.max / 8 ∧
+      cnt + ctx.request.entries.val.length ≤ Usize.max / 2)
+    {kg : eval.query.graph.KeyGraph} (hkg : GraphWf kg) (hkn : kg.nodes.val + 2 ≤ Usize.max) :
+    eval.query.graph.known_entries ctx heap b kg ⦃ b' =>
+      ∃ m' cnt', TrieRep heap b' m' cnt' ∧ cnt' ≤ cnt + ctx.request.entries.val.length ∧
+        ∀ k, EndLang heap b' m' k ↔ EndLang heap b m k ∨ (c.req k ≠ none ∧ (decodeGraph kg).Spells k) ⦄ := by
+  have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
+  refine known_entries_lang hw hctx.2.2 (fun κ hκ => ⟨QuerySimGiven.no_zero_of_req hI hκ, ?_⟩) hkg hb
+    ⟨hkn, by omega⟩
+  obtain ⟨p, l, -, -, -, rfl, -⟩ := hI.legal κ hκ
+  simp
+
+/-- **`reach_graph`** of a closure `Reaches` whose `given`s stand for places of the world spells
+what some `given` consults, or stops for the indices; the world gets path facts only. -/
+theorem reach_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
+    {heap : eval.heap.Heap} {ps : List Place} (hW : WorldRep nodes c (wide c) W heap ps)
+    (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
+    (hrep : c.Representable) (hδ : c.δ = δRust)
+    {cl : eval.query.machine.Closed} (hk : cl.closure = .Reaches)
+    (hgs : ∀ g ∈ cl.givens.val,
+      GivenRep c W.ctx.request.values.val heap ps (c.widening c.ann) g) :
+    eval.query.graph.reach_graph W heap cl ⦃ r =>
+      (match r.1 with
+        | .Ok kg => GraphWf kg ∧ heap.cells.val.length ≤ Usize.max / 8 ∧
+            cl.givens.val.length ≤ Usize.max / 8 ∧ kg.nodes.val + 2 ≤ Usize.max ∧
+            ∀ k, (decodeGraph kg).Spells k ↔ ReachOf c c.ann ps cl.givens.val k
+        | .Err s => s = .Index) ∧
+      ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
+  have hctx : CtxRep W.ctx heap c := hW.ctx
+  have hwc := hW.wfCtx
+  unfold eval.query.graph.reach_graph
+  rw [hk]
+  refine spec_bind (core.cmp.PartialEq.ne.trait_default.spec _ _ _ ?_) ?_
+  · show eval.query.machine.Closure.Insts.CoreCmpPartialEqClosure.eq .Reaches .Reaches ⦃ _ ⦄
+    simp [eval.query.machine.Closure.Insts.CoreCmpPartialEqClosure.eq]
+  intro bb hbb
+  have hbb' : bb = false := by simpa using hbb
+  subst hbb'
+  simp only [massert, Bool.false_eq_true, not_false_eq_true, ↓reduceIte, bind_ok]
+  refine spec_bind (Machine.room_spec _) ?_
+  rintro (u | s) hr
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    refine spec_bind (Machine.room_spec _) ?_
+    rintro (u2 | s2) hr2
+    · simp only
+      rw [alloc.vec.Vec.len_val] at hr hr2
+      simp only [alloc.vec.Vec.length] at hr hr2
+      obtain ⟨b, hb, ht, hn, hl, hix, hp, he, hends⟩ := spec_imp_exists graphBuilder_new_spec
+      rw [hb]
+      simp only [bind_ok]
+      have h0 := trie_new (heap := heap) ht hn hl hix he hp hends
+      obtain ⟨met, hmet1, hmet⟩ := spec_imp_exists (consulted_new_spec hctx)
+      rw [hmet1]
+      simp only [bind_ok]
+      refine spec_bind (givens_rows_spec hkind hwf hS hrep hδ hr cl hr2 hgs .All
+        (rowsInv_start hW .All h0 hmet)) ?_
+      rintro ⟨r2, W1, b', met'⟩ hrows
+      unfold RowsOut at hrows
+      simp only at hrows
+      simp only [uncurry]
+      cases r2 with
+      | Err s2 =>
+        obtain ⟨hs2, p1, hW1e, hW1⟩ := hrows
+        subst hW1e
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from]
+        exact ⟨hs2, hW1⟩
+      | Ok u2 =>
+      obtain ⟨⟨p1, hW1e, hW1⟩, ⟨ms, m, cnt, hixm, hms, -, hb', hcnt, hlang⟩, -, hT⟩ := hrows
+      subst hW1e
+      simp only [bind_ok]
+      have hmsl : ms.length ≤ heap.cells.val.length := held_room hixm.nodup hms
+      rw [← funext fun dd => propext (targets_iff hgs dd)] at hT
+      refine spec_bind (site_walk_lang hwf hctx hwc hS hb' hT .All ⟨hr, by omega⟩) ?_
+      rintro ⟨r3, b2⟩ hsw
+      simp only [uncurry]
+      cases r3 with
+      | Err s3 =>
+        simp only at hsw
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from]
+        exact ⟨hsw, hW1⟩
+      | Ok u3 =>
+        simp only at hsw
+        obtain ⟨hgt, hn2, hsz2, hends2, hsp2⟩ := hsw
+        simp only [bind_ok]
+        refine spec_bind (finish_spec hgt hn2 hends2) ?_
+        rintro kg ⟨hsz, hwfg, hsp⟩
+        rw [spec_ok]
+        have hkn : kg.nodes.val + 2 ≤ Usize.max := by
+          simp only [KeyGraph.size, decodeGraph, List.length_map] at hsz
+          omega
+        refine ⟨⟨hwfg, hr, hr2, hkn, fun k => ?_⟩, p1, rfl, hW1⟩
+        rw [hsp k, hsp2 k, hlang k, reachOf_split, reachRows_iff]
+        simp [endsSel]
+    · simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+      exact ⟨hr2.1, W.paths, rfl, hW⟩
+  · simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+    exact ⟨hr.1, W.paths, rfl, hW⟩
+
+/-- **`known_graph`** of a closure `Reaches` whose `given`s stand for places of the world spells
+what some `given` consults that has a fallback and every key of the reach that the request
+supplies, or stops for the indices; the world gets path facts only. -/
+theorem known_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
+    {heap : eval.heap.Heap} {ps : List Place} (hW : WorldRep nodes c (wide c) W heap ps)
+    (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
+    (hrep : c.Representable) (hδ : c.δ = δRust)
+    {cl : eval.query.machine.Closed} (hk : cl.closure = .Reaches)
+    (hgs : ∀ g ∈ cl.givens.val,
+      GivenRep c W.ctx.request.values.val heap ps (c.widening c.ann) g) :
+    eval.query.graph.known_graph W heap cl ⦃ r => (match r.1 with
+      | .Ok kg => ∀ k, (decodeGraph kg).Spells k ↔
+          KnownOf c c.ann ps cl.givens.val k ∨
+            (c.req k ≠ none ∧ ReachOf c c.ann ps cl.givens.val k)
+      | .Err s => s = .Index) ∧
+      ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
+  have hctx : CtxRep W.ctx heap c := hW.ctx
+  have hwc := hW.wfCtx
+  unfold eval.query.graph.known_graph
+  refine spec_bind (reach_graph_lang hW hkind hwf hS hrep hδ hk hgs) ?_
+  rintro ⟨r, W1⟩ ⟨hr, p1, hW1e, hW1⟩
+  simp only at hW1e
+  subst hW1e
+  simp only [uncurry]
+  cases r with
+  | Err s =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+    exact ⟨hr, hW1⟩
+  | Ok kg =>
+  obtain ⟨hkgwf, hrh, hrg, hkn, hreach⟩ := hr
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  refine spec_bind (Machine.room_spec _) ?_
+  rintro (u | s) hr2
+  · simp only [bind_ok]
+    rw [alloc.vec.Vec.len_val] at hr2
+    simp only [alloc.vec.Vec.length] at hr2
+    obtain ⟨b, hb, ht, hn, hl, hix, hp, he, hends⟩ := spec_imp_exists graphBuilder_new_spec
+    rw [hb]
+    simp only [bind_ok]
+    have h0 := trie_new (heap := heap) ht hn hl hix he hp hends
+    obtain ⟨met, hmet1, hmet⟩ := spec_imp_exists (consulted_new_spec hctx)
+    rw [hmet1]
+    simp only [bind_ok]
+    have hkind1 : ({ W with paths := p1 } : eval.query.world.World).kind = .Widening := hkind
+    refine spec_bind (givens_rows_spec hkind1 hwf hS hrep hδ hrh cl hrg hgs .Fallback
+      (rowsInv_start hW1 .Fallback h0 hmet)) ?_
+    rintro ⟨r2, W2, b', met'⟩ hrows
+    unfold RowsOut at hrows
+    simp only at hrows
+    simp only [uncurry]
+    cases r2 with
+    | Err s2 =>
+      obtain ⟨hs2, p2, hW2e, hW2⟩ := hrows
+      subst hW2e
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+      exact ⟨hs2, hW2⟩
+    | Ok u2 =>
+    obtain ⟨⟨p2, hW2e, hW2⟩, ⟨ms, m, cnt, hixm, hms, -, hb', hcnt, hlang⟩, -, hT⟩ := hrows
+    subst hW2e
+    have hmsl : ms.length ≤ heap.cells.val.length := held_room hixm.nodup hms
+    simp only [bind_ok]
+    rw [← funext fun dd => propext (targets_iff hgs dd)] at hT
+    refine spec_bind (known_entries_spec hwf hctx hS.intake hb' ⟨hrh, by omega⟩ hkgwf hkn) ?_
+    rintro b2 ⟨m2, cnt2, hb2, hcnt2, hlang2⟩
+    refine spec_bind (site_walk_lang hwf hctx hwc hS hb2 hT .Fallback ⟨hrh, by omega⟩) ?_
+    rintro ⟨r3, b3⟩ hsw
+    simp only [uncurry]
+    cases r3 with
+    | Err s3 =>
+      simp only at hsw
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+      exact ⟨hsw, hW2⟩
+    | Ok u3 =>
+      simp only at hsw
+      obtain ⟨hgt, hn2, -, hends2, hsp2⟩ := hsw
+      simp only [bind_ok]
+      refine spec_bind (finish_spec hgt hn2 hends2) ?_
+      rintro kg' ⟨-, -, hsp⟩
+      rw [spec_ok]
+      refine ⟨fun k => ?_, p2, rfl, hW2⟩
+      rw [hsp k, hsp2 k, hlang2 k, hlang k, hreach k, knownOf_split, knownRows_iff]
+      simp only [endsSel, or_false]
+      constructor
+      · rintro ((h | h) | h)
+        · exact Or.inl (Or.inl h)
+        · exact Or.inr h
+        · exact Or.inl (Or.inr h)
+      · rintro ((h | h) | h)
+        · exact Or.inl (Or.inl h)
+        · exact Or.inr h
+        · exact Or.inl (Or.inr h)
+  · simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+    exact ⟨hr2.1, hW1⟩
+
+end Lemma.Link.QueryGraph

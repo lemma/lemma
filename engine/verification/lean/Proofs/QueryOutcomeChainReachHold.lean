@@ -44,7 +44,7 @@ namespace ReachHold
 
 open FrameHold
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The check -/
 
@@ -131,9 +131,9 @@ theorem holdW_of_holdI {Φ : Frame} (h : HoldF (provCheckI w A) Φ) : HoldF (pro
 /-- **Every entry of the answer of `total` is an outcome of its place in the widening world**: a step
 of its rule, or, at a list operator whose list may change there, a violation (its list has a
 `present` source: a list of the answer with none would have only that outcome, `pinned_total`). -/
-theorem entries_mayOut_widening {c : Ctx} {es : List Entry} (hS : Setup c A L)
-    (hT : TotalLaw c (c.prog.bound A L.rows) es) :
-    ∀ (i : Nat) (e : Entry), es[i]? = some e → MayOut (c.widening A L) e.place e.outcome := by
+theorem entries_mayOut_widening {c : Ctx} {es : List Entry} (hS : Setup c A)
+    (hT : TotalLaw c es) :
+    ∀ (i : Nat) (e : Entry), es[i]? = some e → MayOut (c.widening A) e.place e.outcome := by
   have hA := hT.1
   intro i
   induction i using Nat.strong_induction_on with
@@ -144,8 +144,8 @@ theorem entries_mayOut_widening {c : Ctx} {es : List Entry} (hS : Setup c A L)
     have hnel := entry_not_element hS hA hT.placedIn hmem
     have hd := answer_depth hS hT e hmem
     obtain ⟨⟨Φ, x⟩, o, rds⟩ := e
-    by_cases hc : ∀ l b, x.bodyOp? = some (l, b) → ¬ (c.widening A L).Changes ⟨Φ, l⟩
-    · have hs : AStep (c.widening A L) (Memo.ofEntries (es.take i)) ⟨Φ, x⟩ rds o :=
+    by_cases hc : ∀ l b, x.bodyOp? = some (l, b) → ¬ (c.widening A).Changes ⟨Φ, l⟩
+    · have hs : AStep (c.widening A) (Memo.ofEntries (es.take i)) ⟨Φ, x⟩ rds o :=
         .step hstep hnel hc hd
       refine .step hs fun r _ o' hm => ?_
       obtain ⟨k, a, hk, hka, hap, hao⟩ := Memo.ofEntries_take hm
@@ -154,7 +154,7 @@ theorem entries_mayOut_widening {c : Ctx} {es : List Entry} (hS : Setup c A L)
       exact this
     · push Not at hc
       obtain ⟨l, b, hb, hch⟩ := hc
-      have hmb : MayBePresent (c.widening A L) ⟨Φ, l⟩ :=
+      have hmb : MayBePresent (c.widening A) ⟨Φ, l⟩ :=
         QueryDepthW.Fix.fix_changes (QueryDepthW.Fix.fix_exists hS) hch
       obtain ⟨ol, -, hM, himp⟩ := hstep.bodyOp_reads hb
       obtain ⟨k, a, -, hka, hap, hao⟩ := Memo.ofEntries_take hM
@@ -236,8 +236,8 @@ theorem placedIn_holdF {C : Check} {c : Ctx} {es : List Entry} (hroot : HoldI C 
 
 /-- **The frame of every entry of the answer of `total` satisfies `provCheckI`**, in the widening
 world and in the accepting world of the setup. -/
-theorem entry_holdI {c : Ctx} {es : List Entry} {e : Entry} (hS : Setup c A L)
-    (hw : w = c.widening A L ∨ w = c.accepting A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem entry_holdI {c : Ctx} {es : List Entry} {e : Entry} (hS : Setup c A)
+    (hw : w = c.widening A ∨ w = c.accepting A) (hT : TotalLaw c es)
     (he : e ∈ es) : HoldF (provCheckI w A) e.place.frame := by
   have hA := hT.1
   have hall := hT.placedIn
@@ -247,15 +247,15 @@ theorem entry_holdI {c : Ctx} {es : List Entry} {e : Entry} (hS : Setup c A L)
       (provCheckI w A).bind Φ op t j := by
     intro Φ op l b v ts t j a hE hb ham hap hao hv ht _
     obtain ⟨k, hka⟩ := List.mem_iff_getElem?.mp ham
-    have hmo : MayOut (c.widening A L) ⟨Φ, l⟩ (.val v) := by
+    have hmo : MayOut (c.widening A) ⟨Φ, l⟩ (.val v) := by
       have := entries_mayOut_widening hS hT k a hka
       rw [hap, hao] at this
       exact this
-    have hgw : GoodP (c.widening A L) A ⟨Φ, l⟩ := by
-      have := QueryDepthW.Rank.answer_good_widening hS (chOf c A L) hT a ham
+    have hgw : GoodP (c.widening A) A ⟨Φ, l⟩ := by
+      have := QueryDepthW.Rank.answer_good_widening hS (chOf c A) hT a ham
       rw [hap] at this
       exact this
-    have hel : ElemFrom (c.widening A L) ⟨Φ, l⟩ t := .list hmo hv ht
+    have hel : ElemFrom (c.widening A) ⟨Φ, l⟩ t := .list hmo hv ht
     rcases hw with rfl | rfl
     · exact ⟨l, b, hb, hgw, .inl hel⟩
     · obtain ⟨e', he', hep⟩ := hE
@@ -263,11 +263,11 @@ theorem entry_holdI {c : Ctx} {es : List Entry} {e : Entry} (hS : Setup c A L)
         have := entry_path hS hA hall he'
         rw [hep] at this
         exact this
-      have hga : GoodP (c.accepting A L) A ⟨Φ, l⟩ := by
-        have := QueryDepthW.Rank.answer_good_accepting hS (chOfA c A L) hT a ham
+      have hga : GoodP (c.accepting A) A ⟨Φ, l⟩ := by
+        have := QueryDepthW.Rank.answer_good_accepting hS (chOfA c A) hT a ham
         rw [hap] at this
         exact this
-      exact ⟨l, b, hb, hga, .inr ⟨hpath, c, L, hS, rfl, hgw, hel⟩⟩
+      exact ⟨l, b, hb, hga, .inr ⟨hpath, c, hS, rfl, hgw, hel⟩⟩
   refine (placedIn_holdF (C := provCheckI w A) (HoldI.mk trivial (by simp))
     (fun i x hi hM hF => ?_) (fun Φ op l b v ts t j hE _ hb hl hv ht => ?_)).all hA hall e he
   · have hmem := List.mem_of_getElem? hi
@@ -285,7 +285,7 @@ theorem entry_holdI {c : Ctx} {es : List Entry} {e : Entry} (hS : Setup c A L)
 
 /-! ## What a reached place demands, walks to, and needs -/
 
-theorem walk_holdF {C : Check} (E : Demand.Env w A L) (H : WorldCheck w A C) {K : Key → Prop}
+theorem walk_holdF {C : Check} (E : Demand.Env w A) (H : WorldCheck w A C) {K : Key → Prop}
     (hK : Demand.WalkKeys w K) {σ : Place} (h : Demand.WalkDem w K σ) : HoldF C σ.frame := by
   cases h with
   | @app κ i rs n l e hi hk he =>
@@ -296,7 +296,7 @@ theorem walk_holdF {C : Check} (E : Demand.Env w A L) (H : WorldCheck w A C) {K 
       (Demand.sited_row (hK _ hk (Demand.boundary_row κ l j)))).2.2.2 r hr).1)).1.frame _
   | elem hi _ hD hm hr ht => exact (Demand.walk_elem_ready E hi hD hm hr ht).elim
 
-theorem demands_holdF {C : Check} (E : Demand.Env w A L) (H : WorldCheck w A C) {π σ : Place}
+theorem demands_holdF {C : Check} (E : Demand.Env w A) (H : WorldCheck w A C) {π σ : Place}
     (hg : GoodP w A π) (hF : HoldF C π.frame) (h : Demand.Demands w π σ) : HoldF C σ.frame := by
   cases h with
   | read h => exact hold_mayRead H E.ranked h hg hF
@@ -304,7 +304,7 @@ theorem demands_holdF {C : Check} (E : Demand.Env w A L) (H : WorldCheck w A C) 
     obtain ⟨dd, hs⟩ := Demand.unitKey_site hf
     exact walk_holdF E H (Demand.toUnit_keys hs) hw
 
-theorem mustNeeds_holdF {C : Check} (E : Demand.Env w A L) (H : WorldCheck w A C) {π σ : Place}
+theorem mustNeeds_holdF {C : Check} (E : Demand.Env w A) (H : WorldCheck w A C) {π σ : Place}
     (hg : GoodP w A π) (hF : HoldF C π.frame) (h : Demand.MustNeeds w π σ) : HoldF C σ.frame := by
   cases h with
   | bound hb => exact pending_frame (hF.instance'.argument hb)
@@ -376,7 +376,7 @@ end Prefix
 
 /-- **A read after outcomes of the world at a reached place in a frame that satisfies `provCheckI`
 is in such a frame.** -/
-theorem readsAfter_holdI (E : Demand.Env w A L) {π σ : Place} (hπ : OutcomeReach.Reached w A π)
+theorem readsAfter_holdI (E : Demand.Env w A) {π σ : Place} (hπ : OutcomeReach.Reached w A π)
     (hF : HoldF (provCheckI w A) π.frame) (hr : OutcomeReach.ReadsAfter w π σ) :
     HoldF (provCheckI w A) σ.frame := by
   obtain ⟨hel, hch, M, rs, o, k, hs, hk, hpre⟩ := hr
@@ -398,7 +398,7 @@ open Ren Demand in
 /-- **The swap of a root for a root of its class keeps `provCheckI`** at a frame that holds only keys
 below the root: an element of the world by `prov_swap`; no binder of such a frame is an element of the
 widening world in a frame with no position `0`, since every instance in it is below a root. -/
-theorem provI_swap (E : Env w A L) {R R' : Key} {dd : Nat} (hO : OneClass w R R' dd) {Φ : Frame}
+theorem provI_swap (E : Env w A) {R R' : Key} {dd : Nat} (hO : OneClass w R R' dd) {Φ : Frame}
     (hF : HoldF (provCheckI w A) Φ) (ho : oF (Below R R) Φ) :
     HoldF (provCheckI w A) (rF (swapK R R') Φ) := by
   have hW := E.wlaws hO
@@ -423,7 +423,7 @@ theorem provI_swap (E : Env w A L) {R R' : Key} {dd : Nat} (hO : OneClass w R R'
 
 open Ren Demand in
 /-- Meeting a root keeps `provCheckI`. -/
-theorem next_provI (E : Env w A L) {ch : Key → Key} (hch : ClassChoice w ch) {R : Key} {π : Place}
+theorem next_provI (E : Env w A) {ch : Key → Key} (hch : ClassChoice w ch) {R : Key} {π : Place}
     (hr : ch R ≠ R → ∃ dd, IsRoot w R dd) (hb : ch R ≠ R → oP (Below R R) π)
     (hF : HoldF (provCheckI w A) π.frame) : HoldF (provCheckI w A) (next ch R π).frame := by
   by_cases he : ch R = R
@@ -435,7 +435,7 @@ theorem next_provI (E : Env w A L) {ch : Key → Key} (hch : ClassChoice w ch) {
 
 open Demand in
 /-- **Canonicalizing keeps `provCheckI`.** -/
-theorem canon_provI (E : Env w A L) {ch : Key → Key} (hch : ClassChoice w ch) {s : Nat}
+theorem canon_provI (E : Env w A) {ch : Key → Key} (hch : ClassChoice w ch) {s : Nat}
     {π π' : Place} (h : Canon w ch s π π') (hF : HoldF (provCheckI w A) π.frame) :
     HoldF (provCheckI w A) π'.frame := by
   induction h with

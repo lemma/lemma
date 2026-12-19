@@ -22,13 +22,13 @@ abbrev Nd := Expr × Ann × Bool
 
 /-- The nodes that a step of the walk of the evidence goes to, in the order of their indices. -/
 def kidsB (n : Nd) : List Nd :=
-  (Expr.children 0 n.2.2 n.2.1 n.1).map fun c => (c.1, c.2.1, c.2.2.2)
+  (Expr.children n.2.2 n.2.1 n.1).map fun c => (c.1, c.2.1, c.2.2)
 
 /-- The weight of a node: the nodes of its evidence. -/
 def wB (n : Nd) : Nat := annSize n.2.1
 
 theorem kidsB_eq_kidsOf (n : Nd) :
-    kidsB n = (Lemma.Link.kidsOf 0 n.2.2 n.2.1 n.1).map fun k => (k.1, k.2.2.2, k.2.2.1) := by
+    kidsB n = (Lemma.Link.kidsOf n.2.2 n.2.1 n.1).map fun k => (k.1, k.2.2, k.2.1) := by
   simp [kidsB, Lemma.Link.kidsOf, List.map_map, Function.comp_def]
 
 theorem map_snd_zip_take' {α β : Type} :

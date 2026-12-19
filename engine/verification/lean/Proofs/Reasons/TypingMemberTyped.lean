@@ -47,17 +47,16 @@ theorem noTypeRep_tyAre (sp : plan.reports.Spot) (F : Reason → Prop)
 
 /-- `typed_reasons`. -/
 theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} {A : Annotations} {L : Limits} {d mi : Usize} {dl ll : Nat} {D : Definition}
+    {P : Program} {A : Annotations} {d mi : Usize} {dl ll : Nat} {D : Definition}
     {m : MemberDecl} {rd : ir.program.Definition} {rm : ir.program.Member}
-    (E : MemEnv rp ra P A d mi dl ll D m rd rm) (sh : plan.Shared)
-    (hsh : TypingShared rp ra P A sh) (sp : plan.reports.Spot)
+    (E : MemEnv rp ra P A d mi dl ll D m rd rm) (sp : plan.reports.Spot)
     (out : alloc.vec.Vec plan.reports.Report) (hroom : out.val.length + nameLimit + 1 < Usize.max) :
-    Spec' (plan.typing_reasons.typed_reasons rp ra sh sp d mi out)
-      (fun out' => Acc sp (TyF P A L (.member dl ll)) out out'
+    Spec' (plan.typing_reasons.typed_reasons rp ra sp d mi out)
+      (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
         (fun c => (c = .declaredTypeMismatch ∨ ∃ ns, c = .noType ns) ∧
-          TyQ P A L (.member dl ll) c) (nameLimit + 1)) := by
+          TyQ P A (.member dl ll) c) (nameLimit + 1)) := by
   have hF : ∀ c : Reason, (∀ ns, c ≠ .noType ns) → c ≠ .declaredTypeMismatch →
-      (false = true ↔ TyF P A L (.member dl ll) c) := fun c h1 h2 =>
+      (false = true ↔ TyF P A (.member dl ll) c) := fun c h1 h2 =>
     ⟨fun h => absurd h (by simp), fun h => absurd h (tyf_member_not h1 h2)⟩
   have hp64 : Platform64 := E.hin.2.2.2.2.1.1
   have hmem := member_of_find E.hmem
@@ -104,22 +103,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
     cases o with
     | none =>
       have hHasNot : ¬ Typed.Has P ⟨dl, []⟩ m.expr := hnone.mp (by simp [core.option.Option.is_none])
-      obtain ⟨b1, hb1, hb1i⟩ := spec_imp_exists
-        (typing_too_many_spec rp ra P A E.hin.1 sh hsh.occs)
-      rw [hb1]
-      simp only [Std.bind_ok]
-      by_cases hb : b1 = true
-      · simp only [hb, ↓reduceIte]
-        refine Spec'.of_ok ⟨[], by simp, (TyAre.nil sp _).congr (fun c => ?_), by simp⟩
-        constructor
-        · intro h; exact h.elim
-        · rintro ⟨hc, hq⟩
-          have hq' := (tyq_member E.hD E.hmem c).mp hq
-          rcases hc with rfl | ⟨ns, rfl⟩
-          · exact hHasNot hq'.1.1
-          · exact hq'.2.1 trivial (hb1i.mp hb)
-      · have hbF : ¬ P.TooManyOccurrences A := fun h => hb (hb1i.mpr h)
-        simp only [hb, Bool.false_eq_true, ↓reduceIte]
+      · dsimp only
         unfold plan.typing_reasons.push_no_type
         obtain ⟨found, hfound1, Ls, hforall, hLs1, hLs2, hLs3, hLs4, hLs5⟩ :=
           hNT rp ra P A d rm.expr dl m.expr (A.member dl ll) E.hin E.hd hdl
@@ -131,7 +115,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
           omega
         refine Spec'.mono (push_no_type_loop_spec sp found Ls hforall out hroomL) ?_
         rintro out' ⟨new, hnew, hrep⟩
-        have hflag : ∀ q ∈ Ls, q.2 = true ↔ TyF P A L (.member dl ll) (.noType q.1) := by
+        have hflag : ∀ q ∈ Ls, q.2 = true ↔ TyF P A (.member dl ll) (.noType q.1) := by
           intro q hq
           obtain ⟨-, hq2⟩ := hLs1 q hq
           rw [hq2]
@@ -144,7 +128,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
         refine ⟨new, hnew, (noTypeRep_tyAre sp _ new Ls hrep hLs3 hflag).congr (fun c => ?_), ?_⟩
         · constructor
           · rintro ⟨q, hq, rfl⟩
-            refine ⟨Or.inr ⟨q.1, rfl⟩, (tyq_member E.hD E.hmem _).mpr ⟨(hLs1 q hq).1, fun _ => hbF,
+            refine ⟨Or.inr ⟨q.1, rfl⟩, (tyq_member E.hD E.hmem _).mpr ⟨(hLs1 q hq).1,
               fun _ => hroot hfit⟩⟩
           · rintro ⟨hc, hqq⟩
             have hq' := (tyq_member E.hD E.hmem c).mp hqq
@@ -182,7 +166,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
         refine Spec'.mono (Spec'.push out (⟨sp, plan.reports.Rejection.Typing,
           plan.reports.Reason.DeclaredTypeMismatch, decide (¬ wf = true)⟩ : plan.reports.Report) hroom1) ?_
         intro out' hv
-        have hf : (decide ¬wf = true) = true ↔ TyF P A L (.member dl ll) .declaredTypeMismatch := by
+        have hf : (decide ¬wf = true) = true ↔ TyF P A (.member dl ll) .declaredTypeMismatch := by
           simp only [decide_eq_true_eq]
           rw [hwfi.not.symm.symm]
           constructor
@@ -197,7 +181,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
           (fun c => ?_), by simp⟩
         constructor
         · rintro rfl
-          refine ⟨Or.inl rfl, (tyq_member E.hD E.hmem _).mpr ⟨⟨⟨T, hLeast.1⟩, ?_⟩, by simp [Reason.InExpression],
+          refine ⟨Or.inl rfl, (tyq_member E.hD E.hmem _).mpr ⟨⟨⟨T, hLeast.1⟩, ?_⟩,
             fun _ => hroot hfit⟩⟩
           intro h
           exact hb (hb1i.mpr (hcheck.mpr h))
@@ -213,6 +197,6 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
     · intro h; exact h.elim
     · rintro ⟨hc, hq⟩
       have hq' := (tyq_member E.hD E.hmem c).mp hq
-      exact hfit (hfiti'.mpr (hq'.2.2 (hwalks c hc) _ _ E.hD E.hmem))
+      exact hfit (hfiti'.mpr (hq'.2 (hwalks c hc) _ _ E.hD E.hmem))
 
 end Lemma.Link

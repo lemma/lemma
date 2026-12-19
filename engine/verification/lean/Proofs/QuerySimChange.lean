@@ -37,8 +37,9 @@ theorem World.Dep.good {w : World} {A : Annotations} (hR : RankedWorld w A) {π 
 
 /-- **P8f.** At every good place of the source, the simulation has what it needs, when it has
 `SimOkAtR` at every place: `SimChange` follows by induction on `μ`. -/
-theorem simOkS_good {w₁ w₂ : World} {A : Annotations} (hW : SimWorlds w₁ w₂)
-    (hnf : SimNoFallback w₂) (hR : RankedWorld w₁ A) (hag : ∀ π, SimAgree w₁ w₂ π)
+theorem simOkS_good {w₁ w₂ : World} {O₁ O₂ : Key → Prop} {A : Annotations}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) (hnf : SimNoFallback w₂ O₂)
+    (hR : RankedWorld w₁ A) (hag : ∀ π, SimAgree w₁ w₂ O₁ O₂ π)
     (hrest : ∀ κ κ₂, PRel w₂ κ κ₂ → SimOkAtR w₁ w₂ κ κ₂) :
     ∀ π, GoodP w₁ A π → SimOkS w₁ w₂ π := by
   intro π
@@ -54,44 +55,51 @@ theorem simOkS_good {w₁ w₂ : World} {A : Annotations} (hW : SimWorlds w₁ w
     exact sim_mayBePresent hW hnf (hW.fix₁ _ hc) (hag _) hok ⟨rfl, hΦ⟩
 
 /-- The target world of the pairs may yet supply only keys of members with no fallback. -/
-theorem simNoFallback_widening (c : Ctx) (A : Annotations) (L : Limits) :
-    SimNoFallback (c.widening A L) :=
+theorem simNoFallback_widening (c : Ctx) (A : Annotations) :
+    SimNoFallback (c.widening A) c.openW :=
   fun _ h => h.2.1
 
+/-- The two worlds of Shrinking agree on what every place may be: the requests of the target give
+no rows. -/
+theorem simAgree_widening {c c' : Ctx} {A : Annotations} (hS' : Setup c' A)
+    (hE : Extends c c') (π : Place) :
+    SimAgree (c'.widening A) (c.widening A) c'.openW c.openW π :=
+  SimAgree.of_global (KeyAgree.widening hS' hE) fun h => h.elim
+
 /-- `simOkS_good` for the Shrinking pair. -/
-theorem simOkS_good_widening {c c' : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (hS' : Setup c' A L) (hE : Extends c c')
-    (hrest : ∀ κ κ₂, PRel (c.widening A L) κ κ₂ → SimOkAtR (c'.widening A L) (c.widening A L) κ κ₂) :
-    ∀ π, GoodP (c'.widening A L) A π → SimOkS (c'.widening A L) (c.widening A L) π :=
-  simOkS_good (SimWorlds.widening hS hS' hE) (simNoFallback_widening c A L)
-    (ranked_widening hS' (chOf c' A L)) (SimAgree.of_global (KeyAgree.widening hS' hE)) hrest
+theorem simOkS_good_widening {c c' : Ctx} {A : Annotations} (hS : Setup c A)
+    (hS' : Setup c' A) (hE : Extends c c')
+    (hrest : ∀ κ κ₂, PRel (c.widening A) κ κ₂ → SimOkAtR (c'.widening A) (c.widening A) κ κ₂) :
+    ∀ π, GoodP (c'.widening A) A π → SimOkS (c'.widening A) (c.widening A) π :=
+  simOkS_good (SimWorlds.widening hS hS' hE) (simNoFallback_widening c A)
+    (ranked_widening hS' (chOf c' A)) (simAgree_widening hS' hE) hrest
 
 /-- In the answer world no list changes. -/
-theorem simChange_answer {c c' : Ctx} {A : Annotations} {L : Limits} (π : Place) :
-    SimChange (c'.answerWorld A L) (c.widening A L) π :=
+theorem simChange_answer {c c' : Ctx} {A : Annotations} (π : Place) :
+    SimChange (c'.answerWorld) (c.widening A) π :=
   fun _ _ _ _ _ _ hc => hc.elim
 
 /-- What the simulation needs for the answer pair, at every place: no list changes. -/
-theorem simOkS_answer_of {c c' : Ctx} {A : Annotations} {L : Limits}
-    (hrest : ∀ κ κ₂, PRel (c.widening A L) κ κ₂ → SimOkAtR (c'.answerWorld A L) (c.widening A L) κ κ₂) :
-    ∀ π, SimOkS (c'.answerWorld A L) (c.widening A L) π :=
+theorem simOkS_answer_of {c c' : Ctx} {A : Annotations}
+    (hrest : ∀ κ κ₂, PRel (c.widening A) κ κ₂ → SimOkAtR (c'.answerWorld) (c.widening A) κ κ₂) :
+    ∀ π, SimOkS (c'.answerWorld) (c.widening A) π :=
   fun π => ⟨fun ρ _ => hrest ρ, simChange_answer π⟩
 
 /-- At the fixpoint, a place that changes in the world of the requests that widen `c'` is good. -/
-theorem widening_changes_good {c' : Ctx} {A : Annotations} {L : Limits} (hS' : Setup c' A L)
-    {ρ : Place} (hc : (c'.widening A L).Changes ρ) : GoodP (c'.widening A L) A ρ :=
+theorem widening_changes_good {c' : Ctx} {A : Annotations} (hS' : Setup c' A)
+    {ρ : Place} (hc : (c'.widening A).Changes ρ) : GoodP (c'.widening A) A ρ :=
   QueryDepthW.Fix.good_with (((QueryDepthW.Fix.fix_exists hS') ρ).mp hc).1
 
 /-- `SimChange` for the Shrinking pair at every place: a list changes only at a good place
 (`widening_changes_good`), where `simOkS_good_widening` applies. -/
-theorem simChange_widening {c c' : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (hS' : Setup c' A L) (hE : Extends c c')
-    (hrest : ∀ κ κ₂, PRel (c.widening A L) κ κ₂ → SimOkAtR (c'.widening A L) (c.widening A L) κ κ₂)
-    (π : Place) : SimChange (c'.widening A L) (c.widening A L) π := by
+theorem simChange_widening {c c' : Ctx} {A : Annotations} (hS : Setup c A)
+    (hS' : Setup c' A) (hE : Extends c c')
+    (hrest : ∀ κ κ₂, PRel (c.widening A) κ κ₂ → SimOkAtR (c'.widening A) (c.widening A) κ κ₂)
+    (π : Place) : SimChange (c'.widening A) (c.widening A) π := by
   intro Φ e l b _ _ hc Ψ hΦ
   have hW := SimWorlds.widening hS hS' hE
-  exact sim_mayBePresent hW (simNoFallback_widening c A L) (hW.fix₁ _ hc)
-    (SimAgree.of_global (KeyAgree.widening hS' hE) _)
+  exact sim_mayBePresent hW (simNoFallback_widening c A) (hW.fix₁ _ hc)
+    (simAgree_widening hS' hE _)
     (simOkS_good_widening hS hS' hE hrest _ (widening_changes_good hS' hc)) ⟨rfl, hΦ⟩
 
 end Lemma.Ir

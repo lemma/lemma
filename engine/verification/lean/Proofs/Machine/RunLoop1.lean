@@ -1,7 +1,9 @@
 module
+public import Proofs.Machine.SweepPlace
 public import Proofs.Machine.RunLoop0
+public import Proofs.Machine.TrailNew
 
-/-! The second loop of `run`, from the swept places, taken from a queue. -/
+/-! The loop of `run` over the queue of swept places, and `run` with the sweep. -/
 
 @[expose] public section
 
@@ -56,63 +58,73 @@ theorem placesHeld_length {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   rw [tableHolds_length ht, List.length_map]
   exact List.Forall₂.length_eq hrs
 
-/-- The state of the loop over the queue. -/
-def Loop1Inv (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
-    (heap0 : eval.heap.Heap) (psR : List Place)
+/-- The state of the loop over the queue: the cells are within `base`, the paths found, the entries
+and the places that the swept values gave. -/
+def Loop1Inv (named : NamedModel) (ctx : eval.context.Ctx) (c : Ctx) (E : List Entry)
+    (heap0 : eval.heap.Heap) (base : Nat) (psR : List Place) (rates : RunRates)
     (st : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec eval.outcome.Place ×
-      eval.table.KeyTable × Usize) (rates : RunRates := .native) : Prop :=
-  st.2.2.2.2.val ≤ st.2.2.1.val.length ∧
+      eval.machine.Trail × eval.table.KeyTable × Usize) : Prop :=
+  st.2.2.2.2.2.val ≤ st.2.2.1.val.length ∧
   ∃ (es : List Entry) (qL pL : List Place), HeapExtends heap0 st.1 ∧
-    st.1.cells.val.length ≤ heap0.cells.val.length + rates.entry * es.length +
+    st.1.cells.val.length ≤ base + named.size st.2.2.2.1.named + rates.entry * es.length +
       supSum c es + pL.length * E.length ∧
-    AnswerEnv ctx st.1 c L st.2.1 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧
+    AnswerEnv ctx st.1 c st.2.1 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧
     ClaimedSwept c es ∧
     List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val st.1) st.2.2.1.val qL ∧
-    PlacesHeld ctx.program.exprs.nodes.val st.1 st.2.2.2.1 pL ∧
+    PlacesHeld ctx.program.exprs.nodes.val st.1 st.2.2.2.2.1 pL ∧
     pL.Nodup ∧ (∀ π ∈ qL, Swept c (Memo.ofEntries es) π) ∧
     (∀ π ∈ pL, HasEntry es π ∧ π ∈ qL) ∧
-    (∀ (k : Nat) (π : Place), k < st.2.2.2.2.val → qL[k]? = some π → π ∈ pL) ∧
+    (∀ (k : Nat) (π : Place), k < st.2.2.2.2.2.val → qL[k]? = some π → π ∈ pL) ∧
     (∀ π ∈ pL, ∀ w, Memo.ofEntries es π = some (.val w) → ∀ π', FoundBy c w π' → π' ∈ qL) ∧
     (∀ π ∈ psR, π ∈ qL) ∧ st.2.2.1.val.length ≤ psR.length + pL.length * E.length ∧
-    st.2.2.2.1.slots.val.length ≤ max 16 (4 * st.2.2.2.1.entries.val.length)
+    pL.length ≤ st.2.2.2.2.2.val ∧
+    st.2.2.2.1.keep = false ∧ st.2.2.2.1.key.val = c.prog.maxKey ∧
+    named.Inv ctx c st.1 (Memo.ofEntries es) st.2.2.2.1.named
 
 /-- What the loop over the queue ends with. -/
-def Loop1Post (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
-    (heap0 : eval.heap.Heap) (r : eval.heap.Heap × eval.outcome.Memo) (rates : RunRates) : Prop :=
+def Loop1Post (ctx : eval.context.Ctx) (c : Ctx) (E : List Entry)
+    (heap0 : eval.heap.Heap) (r : eval.heap.Heap × eval.outcome.Memo) : Prop :=
   ∃ es : List Entry, HeapExtends heap0 r.1 ∧
-    r.1.cells.val.length ≤ heap0.cells.val.length + rates.entry * es.length +
-      supSum c es + E.length * E.length ∧
-    AnswerEnv ctx r.1 c L r.2 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ ClaimedSwept c es ∧
+    AnswerEnv ctx r.1 c r.2 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ ClaimedSwept c es ∧
     ∀ π, Swept c (Memo.ofEntries es) π → HasEntry es π
 
-theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
-    {E : List Entry} (hdet : Determinism c) (hE : IsAnswer c E) (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
+theorem run_loop1_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
+    {E : List Entry} (hdet : Determinism c) (hE : IsAnswer c E)
+    (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (hEL : ∀ π, Swept c (Memo.ofEntries E) π → HasEntry E π)
-    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u)
-    {rates : RunRates} (valid : rates.Valid c E) (hB : E.length < Usize.max)
-    (hE30 : E.length ≤ 2 ^ 30) (hsv : SweptValSpec ctx c E)
+    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E)
+    (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u)
+    {rates : RunRates} (valid : rates.Valid c E) {W : Nat} (hW : WorkFor c E W)
     (hTF : ∀ es : List Entry, IsAnswer c es → ClaimedSwept c es → ∀ e ∈ es, ∀ w,
       e.outcome = .val w → InstDefinedIn c w)
-    {heap0 : eval.heap.Heap} {psR : List Place} (hpsR : psR.length ≤ 2 ^ 32)
+    {heap0 : eval.heap.Heap} {base : Nat} {psR : List Place}
     (hroots : ∀ π, c.RootPlace π → π ∈ psR)
-    (hbud : heap0.cells.val.length + rates.entry * E.length + rates.supplied + rates.push * E.length +
-      E.length + E.length * E.length + 2 ^ 45 ≤ Usize.max)
+    (hbud : base + c.requestPaths + rates.entry * E.length + rates.supplied +
+      rates.push * E.length + E.length + E.length * E.length + psR.length ≤ W)
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo) (queue : alloc.vec.Vec eval.outcome.Place)
-    (processed : eval.table.KeyTable)
-    (head : Usize) (hinv : Loop1Inv ctx c L E heap0 psR (heap, memo, queue, processed, head) rates) :
-    eval.machine.run_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo queue processed head ⦃ r => Loop1Post ctx c L E heap0 r rates ⦄ := by
+    (trail : eval.machine.Trail) (processed : eval.table.KeyTable) (head : Usize)
+    (hinv : Loop1Inv named ctx c E heap0 base psR rates
+      (heap, memo, queue, trail, processed, head)) :
+    eval.machine.run_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo queue
+        trail processed head ⦃ r =>
+      match r.1 with
+      | .Err s => Stopped W s
+      | .Ok _ => Loop1Post ctx c E heap0 r.2 ⦄ := by
   unfold eval.machine.run_loop0
-  set Q : Nat := 2 ^ 32 + E.length * E.length with hQ
+  set Q : Nat := psR.length + E.length * E.length with hQ
+  have hword : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   apply loop.spec_decr_nat
     (measure := fun (q : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec eval.outcome.Place ×
-      eval.table.KeyTable × Usize) =>
-      (E.length - q.2.2.2.1.entries.val.length) * (Q + 1) + (Q - q.2.2.2.2.val))
-    (inv := fun st => Loop1Inv ctx c L E heap0 psR st rates)
-  · rintro ⟨heap, memo, queue, processed, head⟩ hinv'
+      eval.machine.Trail × eval.table.KeyTable × Usize) =>
+      (E.length - q.2.2.2.2.1.entries.val.length) * (Q + 1) + (Q - q.2.2.2.2.2.val))
+    (inv := fun st => Loop1Inv named ctx c E heap0 base psR rates st)
+  · rintro ⟨heap, memo, queue, trail, processed, head⟩ hinv'
     obtain ⟨hh, es, qL, pL, hext, hgrow, henv, hsub, hcl, hq, hp, hpnd, hsw, hpE, hprev, hclos,
-      hroot, hqlen, hslP⟩ := hinv'
-    simp only at hh hext hgrow henv hsub hcl hq hp hprev hqlen hslP ⊢
+      hroot, hqlen, hplh, hkeep, hkey, hninv⟩ := hinv'
+    simp only at hh hext hgrow henv hsub hcl hq hp hprev hqlen hplh hkeep hkey hninv ⊢
     unfold eval.machine.run_loop0.body
+    have hctx : eval.context.Ctx.mk ctx.program ctx.annotations ctx.tables ctx.request = ctx := rfl
+    simp only [hctx]
     have hn : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1.1
     have hw : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
     have hA : IsAnswer c es := henv.2.2.2.2.2.2.1
@@ -120,7 +132,7 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
     have hpL : pL.length = processed.entries.val.length := (placesHeld_length hp).symm
     have hlesE := ofEntries_le_ref hdet hA hE hsub
     have hpl_le : pL.length ≤ E.length := by
-      refine places_le hE hpnd (fun π hπ => ?_)
+      refine nodup_places_length_le hpnd (fun π hπ => ?_)
       exact hEL π (Swept.mono hlesE (hsw π (hpE π hπ).2))
     have hesE := entries_le hE hA hsub
     have hSes := supSum_le_of_ref hA hsub valid.values
@@ -129,6 +141,20 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
     by_cases hlt : head < alloc.vec.Vec.len queue
     · have hhq : head.val < queue.val.length := by simpa using hlt
       simp only [hlt, ite_true]
+      obtain ⟨r1, hr1, hpost1⟩ := spec_imp_exists (room_spec (alloc.vec.Vec.len queue))
+      have hqv : (alloc.vec.Vec.len queue).val = queue.val.length := by simp
+      rw [hr1]
+      cases r1 with
+      | Err s1 =>
+        have hst : Stopped W s1 := ⟨hpost1.1, by have := hpost1.2; omega⟩
+        simpa [core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from] using hst
+      | Ok u1 =>
+      have hqroom : queue.val.length ≤ Usize.max / 8 := by
+        have h : (alloc.vec.Vec.len queue).val ≤ Usize.max / 8 := hpost1
+        omega
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       step as ⟨p, hp0⟩
       step as ⟨head1, hh1⟩
       obtain ⟨π, hπ⟩ : ∃ π, qL[head.val]? = some π :=
@@ -141,17 +167,7 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
         exact h1
       have hπq : π ∈ qL := List.mem_of_getElem? hπ
       have hroomP : π ∉ pL → pL.length + 2 ≤ Usize.max := by
-        intro hnot
-        have h1 : (pL ++ [π]).length ≤ E.length := by
-          refine places_le hE (List.nodup_append.mpr ⟨hpnd, List.nodup_singleton π, ?_⟩) ?_
-          · intro x hx y hy; simp only [List.mem_singleton] at hy; subst hy
-            exact fun h => hnot (h ▸ hx)
-          · intro x hx
-            rcases List.mem_append.mp hx with hx | hx
-            · exact hEL x (Swept.mono hlesE (hsw x (hpE x hx).2))
-            · simp only [List.mem_singleton] at hx; subst hx
-              exact hEL x (Swept.mono hlesE (hsw x hπq))
-        simp only [List.length_append, List.length_singleton] at h1
+        intro _
         omega
       obtain ⟨rs, hrs, hrt⟩ := hp
       step with places_insert_spec hn hw processed hrs hrt hprep hroomP as ⟨b, processed1, hins⟩
@@ -160,7 +176,8 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
       · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
         have hA1 : head1.val ≤ queue.val.length := by omega
         refine ⟨⟨hA1, es, qL, pL, hext, hgrow, henv, hsub, hcl, hq, ⟨rs, hrs, hrt⟩, hpnd, hsw, hpE, ?_,
-          hclos, hroot, hqlen, hslP⟩, Nat.add_lt_add_left (by omega) _⟩
+          hclos, hroot, hqlen, by dsimp only; omega, hkeep, hkey, hninv⟩,
+          Nat.add_lt_add_left (by omega) _⟩
         intro k π' hk hk'
         simp only at hk
         by_cases hkh : k = head.val
@@ -170,25 +187,9 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
         have hswept : Swept c (Memo.ofEntries es) π := hsw π hπq
         have remaining := congrArg (rates.entry * ·) (Nat.add_sub_of_le hesE)
         rw [Nat.mul_add] at remaining
-        have hbud' : heap.cells.val.length + rates.entry * (E.length - es.length) + rates.push * E.length +
-            E.length + (rates.supplied - supSum c es) + 2 ^ 45 ≤ Usize.max := by omega
-        have hidd : ∀ es', RunDone c E es es' π → ∀ w, Memo.ofEntries es' π = some (.val w) →
-            InstDefinedIn c w := by
-          intro es' hd w hw'
-          obtain ⟨e, he, hep, heo⟩ := ofEntries_exists hw'
-          exact hTF es' hd.1 (claimedSwept_extend hswept hcl hd) e he w heo
-        have hsweep := sweep_place_spec hS hC hdet hE hEall hEL hDB hNum hHas valid hB hE30 hbud' hsv hidd henv hsub
-          hswept hprep
-        step with hsweep as ⟨found, heap1, memo1, es', hdone, hext1, hlen1, henv1, ps, hps, hnd,
-          hpsE, hiff⟩
-        have hfl : ps.length ≤ E.length := places_le hE hnd hpsE
-        have hfl' : found.val.length = ps.length := (List.Forall₂.length_eq hps)
-        step with run_loop1_inner_spec queue found 0#usize (by simp) (by simp; omega) as ⟨queue1, hq1⟩
-        obtain ⟨new, hnew⟩ := hdone.2.1
-        have hle' : Memo.Le (Memo.ofEntries es) (Memo.ofEntries es') := by
-          rw [hnew]; exact ofEntries_le_append es new
         have hpl1 : (pL ++ [π]).length ≤ E.length := by
-          refine places_le hE (List.nodup_append.mpr ⟨hpnd, List.nodup_singleton π, ?_⟩) ?_
+          refine nodup_places_length_le
+            (List.nodup_append.mpr ⟨hpnd, List.nodup_singleton π, ?_⟩) ?_
           · intro x hx y hy; simp only [List.mem_singleton] at hy; subst hy
             exact fun h => hnot (h ▸ hx)
           · intro x hx
@@ -197,18 +198,48 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
             · simp only [List.mem_singleton] at hx; subst hx
               exact hEL x (Swept.mono hlesE hswept)
         simp only [List.length_append, List.length_singleton] at hpl1
+        have hmul1 : (pL.length + 1) * E.length = pL.length * E.length + E.length := Nat.succ_mul _ _
+        have hmul2 : (pL.length + 1) * E.length ≤ E.length * E.length :=
+          Nat.mul_le_mul_right _ hpl1
+        have hbud' : heap.cells.val.length + c.requestPaths +
+            rates.entry * (E.length - es.length) + rates.push * E.length +
+            (rates.supplied - supSum c es) + E.length ≤ W + named.size trail.named := by omega
+        have hidd : ∀ es', RunDone c E es es' π → ∀ w, Memo.ofEntries es' π = some (.val w) →
+            InstDefinedIn c w := by
+          intro es' hd w hw'
+          obtain ⟨e, he, hep, heo⟩ := ofEntries_exists hw'
+          exact hTF es' hd.1 (claimedSwept_extend hswept hcl hd) e he w heo
+        obtain ⟨⟨res, heap1, memo1, trail1⟩, call, post⟩ := spec_imp_exists
+          (sweep_place_spec named hdet hE hEall hEL hDB hNum hHas valid hW trail hkey hbud' hidd
+            henv hsub hswept hprep (fun h => by rw [hkeep] at h; cases h) hninv)
+        simp only [call, bind_ok, uncurry]
+        cases res with
+        | Err s =>
+          simpa [core.result.Result.Insts.CoreOpsTry.branch,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from] using post
+        | Ok found =>
+        obtain ⟨es', hdone, hext1, hlen1, henv1, -, htk, hinv1, ps, hps, hnd, hpsE, hbig, hiff⟩ :=
+          post
+        simp only at hext1 hlen1 henv1 htk hinv1 hps
+        simp only [bind_ok]
+        have hfl : ps.length ≤ E.length := nodup_places_length_le hnd hpsE
+        have hfl' : found.val.length = ps.length := (List.Forall₂.length_eq hps)
+        step with run_loop1_inner_spec queue found 0#usize (by simp) (by simp; omega) as ⟨queue1, hq1⟩
+        obtain ⟨new, hnew⟩ := hdone.2.1
+        have hle' : Memo.Le (Memo.ofEntries es) (Memo.ofEntries es') := by
+          rw [hnew]; exact ofEntries_le_append es new
         have hesl : es.length ≤ es'.length := by rw [hnew]; simp
         have charged := congrArg (rates.entry * ·) (Nat.add_sub_of_le hesl)
         rw [Nat.mul_add] at charged
         have hS1 : supSum c es ≤ supSum c es' := supSum_ext hdone.2.1
-        have hmul1 : (pL.length + 1) * E.length = pL.length * E.length + E.length := Nat.succ_mul _ _
         have hqq : queue1.val.length = queue.val.length + found.val.length := by rw [hq1]; simp
         have hpr1 : processed1.entries.val.length = processed.entries.val.length + 1 := by
           rw [tableHolds_length hkt1, tableHolds_length hrt]; simp
         have hhd1 : head1.val = head.val + 1 := hh1
         refine ⟨⟨?_, es', qL ++ ps, pL ++ [π], HeapSpec.heapExtends_trans hext hext1, ?_, henv1,
-          hdone.2.2.1, claimedSwept_extend hswept hcl hdone, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩,
-          ?_⟩
+          hdone.2.2.1, claimedSwept_extend hswept hcl hdone, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+          htk.1.trans hkeep, by rw [htk.2.1]; exact hkey, hinv1⟩, ?_⟩
         · dsimp only; omega
         · dsimp only; simp only [List.length_append, List.length_singleton]; rw [hmul1]; omega
         · rw [hq1]; simp only [List.drop_zero]
@@ -250,11 +281,7 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
             exact List.mem_append_right _ ((hiff x').mpr ⟨w, hxw, hx'⟩)
         · intro x hx; exact List.mem_append_left _ (hroot x hx)
         · simp only [List.length_append, List.length_singleton]; rw [hqq, hfl']; rw [hmul1]; omega
-        · have hup : processed1.slots.val.length ≤ max processed.slots.val.length
-              (4 * (processed.entries.val.length + 1)) := hsa.le_max
-          dsimp only
-          rw [hpr1]
-          omega
+        · simp only [List.length_append, List.length_singleton]; omega
         · have hmeq : (E.length - processed.entries.val.length) * (Q + 1) =
               (E.length - processed1.entries.val.length) * (Q + 1) + (Q + 1) := by
             have : E.length - processed.entries.val.length =
@@ -271,10 +298,74 @@ theorem run_loop1_spec (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.
         obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hx
         have hkl : k < qL.length := (List.getElem?_eq_some_iff.mp hk).1
         exact hclos x (hprev k x (by omega) hk) w hxw x' hf
-      refine ⟨es, hext, by dsimp only; omega, henv, hsub, hcl, fun π hπ => ?_⟩
+      refine ⟨es, hext, henv, hsub, hcl, fun π hπ => ?_⟩
       obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp (hall π hπ)
       have hkl : k < qL.length := (List.getElem?_eq_some_iff.mp hk).1
       exact (hpE π (hprev k π (by omega) hk)).1
   · exact hinv
+
+/-- `run` with the sweep, against an answer of the law of `sweep`: it stops only for the work, and
+what it returns is the memo of an answer for the swept places. -/
+theorem run_sweep_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
+    {E : List Entry} (hdet : Determinism c) (hE : IsAnswer c E)
+    (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
+    (hEL : ∀ π, Swept c (Memo.ofEntries E) π → HasEntry E π)
+    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E)
+    (hHas : ∀ e ∈ E, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u)
+    {rates : RunRates} (valid : rates.Valid c E) {W : Nat} (hW : WorkFor c E W)
+    (hTF : ∀ es : List Entry, IsAnswer c es → ClaimedSwept c es → ∀ e ∈ es, ∀ w,
+      e.outcome = .val w → InstDefinedIn c w)
+    {heap0 : eval.heap.Heap} {memo0 : eval.outcome.Memo}
+    (henv0 : AnswerEnv ctx heap0 c memo0 [])
+    {roots : Slice eval.outcome.Place} {psR : List Place}
+    (hroots : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap0) roots.val psR)
+    (hrootsP : ∀ π ∈ psR, c.RootPlace π) (hrootsC : ∀ π, c.RootPlace π → π ∈ psR)
+    (hrootsE : ∀ π ∈ psR, ∃ (i : Nat) (e : Entry), E[i]? = some e ∧ e.place = π)
+    (hbud : heap0.cells.val.length + 2 * c.requestPaths + rates.entry * E.length +
+      rates.supplied + rates.push * E.length + E.length + E.length * E.length + psR.length ≤ W) :
+    eval.machine.run ctx heap0 memo0 roots true ⦃ r =>
+      match r.1 with
+      | .Err s => Stopped W s
+      | .Ok _ => Loop1Post ctx c E heap0 r.2 ⦄ := by
+  unfold eval.machine.run
+  step with stack_new as ⟨stack, hs1, hs2, hs3⟩
+  have h0 := run_roots_spec named hdet hE hEall hDB hNum hHas valid hW henv0 (by omega) hroots
+    hrootsP hrootsE boundedWork stack trivial
+    (by change StackOk stack E.length; refine ⟨?_, ?_⟩ <;> simp [hs2, hs3]) hs2
+  obtain ⟨⟨result, heap1, memo1, st⟩, call, post⟩ := spec_imp_exists h0
+  simp only [call, bind_ok, uncurry]
+  cases result with
+  | Err reason =>
+    have hst : Stopped W reason := by
+      rcases post with post | post
+      · exact ⟨post.1, by have := hW.len; have := post.2; omega⟩
+      · exact post
+    simpa [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from] using hst
+  | Ok u =>
+  obtain ⟨⟨es, hext, hgrow, henv, hsub, hhas, hcl⟩, -⟩ := post
+  simp only at hext hgrow henv
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, ite_true]
+  step with copy_places_spec roots as ⟨queue, hqueue⟩
+  have hq : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1) queue.val psR := by
+    rw [hqueue]
+    exact placesMono hext hroots
+  have hcs : ClaimedSwept c es := by
+    intro i e he
+    rcases hcl i e he with h | h
+    · exact Or.inl (.root h)
+    · exact Or.inr h
+  step with trail_new_spec named henv.1 (Memo.ofEntries es) false as
+    ⟨trail, hkeep, hreads, hkey, hninv, hsz⟩
+  step with tableHolds_new as ⟨kt, hkt0⟩
+  refine run_loop1_spec named (ctx := ctx) hdet hE hEall hEL hDB hNum hHas valid hW hTF
+    (heap0 := heap0) (base := heap0.cells.val.length + c.requestPaths) (psR := psR) hrootsC
+    (by omega) heap1 memo1 queue trail kt 0#usize ?_
+  refine ⟨by simp, es, psR, [], hext, by rw [hsz]; simpa using hgrow, henv, hsub, hcs, hq,
+    ⟨[], List.Forall₂.nil, by simpa using hkt0⟩, List.nodup_nil, ?_, by simp, by simp, by simp,
+    fun π h => h, ?_, by simp, hkeep, hkey, hninv⟩
+  · intro π hπ; exact Swept.root (hrootsP π hπ)
+  · have := List.Forall₂.length_eq hq; simp [this]
 
 end Lemma.Machine

@@ -167,7 +167,7 @@ theorem card_skel_le (hsc : Scoped w.ctx.prog A) {N : Nat} {S T : Finset Instanc
       skMaker_spec (Finset.mem_filter.mp hx).2
     have hf : f = d := by rw [← hxd, hj']; rfl
     subst hf
-    obtain ⟨-, -, p, Γ, ns, ops, a, hp, ho, -, -⟩ := (by cases hg with | mk ht _ => exact ht :
+    obtain ⟨-, -, p, Γ, ops, a, hp, ho, -, -⟩ := (by cases hg with | mk ht _ => exact ht :
       ∃ r l, TiedW w A ρ r l)
     obtain ⟨D, hD, hk⟩ := occR_key ho
     subst hp
@@ -295,7 +295,7 @@ theorem length_le_boundK {N : Nat} {cs : List Place} (hn : cs.Nodup)
   have hsub : cs.map sslot ⊆ slotsK w.ctx.prog A cs := by
     intro x hx
     obtain ⟨ρ, hρ, rfl⟩ := List.mem_map.mp hx
-    obtain ⟨r, l, d, Γ, ns, ops, a, hd, ho, -, -⟩ := ht ρ hρ
+    obtain ⟨r, l, d, Γ, ops, a, hd, ho, -, -⟩ := ht ρ hρ
     obtain ⟨D, hD, hk⟩ := occR_key ho
     subst hd
     refine List.mem_flatMap.mpr ⟨(D, ρ.frame.instance.definition),
@@ -345,7 +345,7 @@ theorem worldDepth_of_skel (h : ChainSkel w A) : WorldDepth w A := by
   intro π M rs o hπ hel hch hs hv
   rw [reached_depthLimit hπ]
   obtain ⟨L, H⟩ := RankPrefix.reached_hyp hπ
-  have hsc := H.setup.planned.haccepted.hscope
+  have hsc := H.setup.planned.hscope
   have hg := reached_good hπ
   have hO := (QueryDepthW.Rank.stepR H hs hg (RankPrefix.rkMemo_of H hv)).2
   obtain ⟨c, L', hS, hw, hmade⟩ := chainsHold_madeC hπ hs hv

@@ -134,10 +134,6 @@ fn compile_with_resources(
             name,
             instant: 0,
         },
-        lemma_engine::Limits {
-            steps: lemma_engine::core::plan::bound::LONGEST,
-            rows: 0,
-        },
         limits,
     )
 }

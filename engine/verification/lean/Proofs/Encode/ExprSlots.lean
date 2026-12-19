@@ -1,6 +1,6 @@
 module
 public import Proofs.Encode.Exprs
-public import Proofs.Bytes.Grow
+public import Proofs.Heap.SlotsGrow
 
 /-! The slots of the index of the table of expressions (`ir/program.rs`): `Exprs::grow` makes
 `grownSlots` of them (`exprs_grow_slots_spec`), and `Exprs::intern` keeps the upper bound of the

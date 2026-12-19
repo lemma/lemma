@@ -15,12 +15,12 @@ namespace RankFamD
 
 /-- The places that a step reads are framed, for a framed place that is no size. -/
 theorem framedG_reads {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame} {e : Expr}
-    {rs : List Place} {o : Outcome} (hS : StructuralSetup c A) (hF : FramedGFor .structural c A ⟨Φ, e⟩)
+    {rs : List Place} {o : Outcome} (hS : StructuralSetup c A) (hF : FramedG c A ⟨Φ, e⟩)
     (hns : ∀ m u, e ≠ .sizeOf m u) (hM : MemoR c A M) (hstep : Step c M ⟨Φ, e⟩ rs o) :
-    ∀ r ∈ rs, FramedGFor .structural c A r := by
-  rcases hF with ⟨d, Γ, a, ns, hF', hocc, T, ht⟩ | ⟨m, u, j, hp, -⟩
+    ∀ r ∈ rs, FramedG c A r := by
+  rcases hF with ⟨d, Γ, a, hF', hocc, T, ht⟩ | ⟨m, u, j, hp, -⟩
   · have hmo : ∀ π o, M π = some o → OkO c A π o := fun π o h => (hM π o h).2.1
-    exact stepFramed (L := ⟨0,0⟩) (framedFamiliesFor .structural) ⟨hS, hF', OkO.sound hmo, OkO.lit hmo⟩ hocc ht hstep
+    exact stepFramed (framedFamilies) ⟨hS, hF', OkO.sound hmo, OkO.lit hmo⟩ hocc ht hstep
   · simp only [Place.mk.injEq] at hp
     exact absurd hp.2 (hns m u)
 
@@ -118,7 +118,7 @@ theorem rankFam_logic : RankFam Fam.logic := by
     intro r hr
     obtain ⟨x, rfl, hx⟩ := hreads r hr
     refine ⟨hG' _ hr, ?_, tiedTy_frame hTy x, hFr⟩
-    obtain ⟨r0, l0, d, Γ, ns, ops, a, hd, hocc, hm⟩ := hT
+    obtain ⟨r0, l0, d, Γ, ops, a, hd, hocc, hm⟩ := hT
     obtain ⟨pa, ht, -⟩ := Ctx.tied_part hR hd hocc hx hn hg (hocc.part_not_sizeOf hS hx hn hg)
     exact ⟨_, _, ht⟩
   refine ⟨hFrames, ?_⟩

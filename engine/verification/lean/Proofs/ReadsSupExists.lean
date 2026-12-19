@@ -111,7 +111,7 @@ theorem sizePlaces_length {names : List (Nat × Nat)} {os : List Outcome}
 
 section Paths
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
+variable {c : Ctx} {A : Annotations} {M : Memo}
 
 theorem pathsReadW_length {w : Outcome} {qs : List Key} {os : List Outcome} {rr : List Place}
     (h : PathsReadW c M w qs os rr) : os.length = qs.length := by
@@ -138,7 +138,7 @@ theorem pathsReadW_vals {w : Outcome} {qs : List Key} {os : List Outcome} {rr : 
     · exact Or.inr hw
     · exact ih o ho
 
-theorem pathsReadW_exists' (hS : Setup c A L)
+theorem pathsReadW_exists' (hS : Setup c A)
     (hRules : ∀ π o, M π = some o → ∃ rs, Step c M π rs o)
     (hApp : ∀ p i rs n l f args, InstanceAt c M p i rs →
       c.evidence.application i.definition n = some (l, .apply f n args) →
@@ -232,8 +232,8 @@ def SizesDefined (c : Ctx) (M : Memo) (d l : Nat) : Prop :=
     ∃ o, M ⟨j.sizeFrame, .sizeOf m u⟩ = some o ∧
       ∀ v, o = .val v → ∃ x, scaleFactor v = some x
 
-theorem readsSup_amount_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
-    (hS : Setup c A L)
+theorem readsSup_amount_exists {c : Ctx} {A : Annotations} {M : Memo}
+    (hS : Setup c A)
     (hRules : ∀ π o, M π = some o → ∃ rs, Step c M π rs o)
     (hApp : ∀ p i rs n l f args, InstanceAt c M p i rs →
       c.evidence.application i.definition n = some (l, .apply f n args) →
@@ -322,8 +322,8 @@ theorem readsItems_exists {c : Ctx} {M : Memo} (Φ : Frame) (i : Instance) (l : 
 /-- **A supplied value is read.** A request value at a member has a reading, when the memo holds what
 the walks to the instances that an amount names read, and the sizes of the units it names. A value
 that has not the shape of the type is the violation `shape`, and a row count reads nothing. -/
-theorem readsSup_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
-    (hS : Setup c A L)
+theorem readsSup_exists {c : Ctx} {A : Annotations} {M : Memo}
+    (hS : Setup c A)
     (hRules : ∀ π o, M π = some o → ∃ rs, Step c M π rs o)
     (hApp : ∀ p i rs n l f args, InstanceAt c M p i rs →
       c.evidence.application i.definition n = some (l, .apply f n args) →

@@ -79,6 +79,45 @@ theorem exprRep_apply_args {nodes : List ir.program.Node} {j f nm : Nat} {args :
   cases h with
   | apply hn hd hnn ha => exact ⟨_, _, _, hn, ha⟩
 
+/-- `Ctx::application_binds`: the application `n` of the definition `d` binds the member. -/
+theorem application_binds_agree (self : eval.context.Ctx) (d n label : Usize)
+    {P : Program} {A : Annotations} (hca : CtxAgree self P A) :
+    eval.context.Ctx.application_binds self d n label ⦃ r =>
+      r = true ↔ ∃ o f args, (Evidence.ofPlan P A).application d.val n.val =
+        some (o, .apply f n.val args) ∧ label.val ∈ args.map Prod.fst ⦄ := by
+  simp only [eval.context.Ctx.application_binds]
+  refine spec_bind (application_agree self d n hca.prog hca.tables hca.shaped hca.wf) ?_
+  intro o1 ⟨hn1, hs1⟩
+  cases o1 with
+  | none =>
+    simp only [spec_ok]
+    exact ⟨fun h => by simp at h, fun ⟨o', f, args, hap, _⟩ => (hn1 rfl o' _ hap).elim⟩
+  | some pr =>
+    obtain ⟨o', e⟩ := pr
+    obtain ⟨l, x, hx, hev, _⟩ := hs1 o' e rfl
+    have hApp := (Evidence.ofPlan_application hca.shaped hca.nodup _ _ _ _).mp hev
+    obtain ⟨D, _, r, _, _, o2, _, _, hoe, f, args, rfl⟩ := hApp
+    obtain ⟨fr, nr, ars, hnode, hars⟩ := exprRep_apply_args hx
+    have hlt2 : e.val < self.program.exprs.nodes.val.length :=
+      (List.getElem?_eq_some_iff.mp hnode).1
+    simp only []
+    step as ⟨nd, hnd⟩
+    have : nd = ir.program.Node.Apply fr nr ars := by
+      rw [List.getElem?_eq_getElem hlt2] at hnode
+      rw [hnd]; exact Option.some.inj hnode
+    subst this
+    refine spec_mono (sealed_loop_spec label ars) ?_
+    intro rr hrr
+    rw [hrr, argsRep_labels hars]
+    constructor
+    · intro hl
+      exact ⟨l, f, args, hev, hl⟩
+    · rintro ⟨o'', f', args', hap', hl'⟩
+      rw [hev] at hap'
+      simp only [Option.some.injEq, Prod.mk.injEq, Expr.apply.injEq] at hap'
+      obtain ⟨_, _, _, rfl⟩ := hap'
+      exact hl'
+
 /-- `Ctx::sealed` against `Evidence.Sealed`. -/
 theorem sealed_agree {nodes : List ir.program.Node} (self : eval.context.Ctx)
     (heap : eval.heap.Heap) (hw : WfHeap nodes heap) (path label : Usize) (k : Key)
@@ -135,49 +174,19 @@ theorem sealed_agree {nodes : List ir.program.Node} (self : eval.context.Ctx)
         obtain ⟨d, hsite, _⟩ := hsealed hsl
         exact (hn0 rfl d ((hsites kp d).mp hsite)).elim
       | some d =>
-        simp only [eval.context.Ctx.application_binds]
-        refine spec_bind (application_agree self d n2 hca.prog hca.tables hca.shaped
-          hca.wf) ?_
-        intro o1 ⟨hn1, hs1⟩
         have hsd := (hsites kp d.val).mpr (hs0 d rfl)
-        cases o1 with
-        | none =>
-          simp only [spec_ok]
-          refine ⟨fun h => by simp at h, fun hsl => ?_⟩
-          obtain ⟨d', hsite, o', f, args, hap, _⟩ := hsealed hsl
+        refine spec_mono (application_binds_agree self d n2 label hca) ?_
+        intro rr hrr
+        rw [hrr]
+        constructor
+        · rintro ⟨o', f, args, hap, hl⟩
+          exact ⟨kp, d.val, n2.val, f, args, rfl, hsd, ⟨o', hap⟩, hl⟩
+        · intro hsl
+          obtain ⟨d', hsite, o'', f', args', hap', hl'⟩ := hsealed hsl
           have hsd' : (Evidence.ofPlan P A).site kp = some d.val := hsd
           rw [hsite] at hsd'
           obtain rfl := Option.some.inj hsd'
-          exact (hn1 rfl o' _ hap).elim
-        | some pr =>
-          obtain ⟨o', e⟩ := pr
-          obtain ⟨l, x, hx, hev, _⟩ := hs1 o' e rfl
-          have hApp := (Evidence.ofPlan_application hca.shaped hca.nodup _ _ _ _).mp hev
-          obtain ⟨D, _, r, _, _, o2, _, _, hoe, f, args, rfl⟩ := hApp
-          obtain ⟨fr, nr, ars, hnode, hars⟩ := exprRep_apply_args hx
-          have hlt2 : e.val < self.program.exprs.nodes.val.length :=
-            (List.getElem?_eq_some_iff.mp hnode).1
-          simp only []
-          step as ⟨nd, hnd⟩
-          have : nd = ir.program.Node.Apply fr nr ars := by
-            rw [List.getElem?_eq_getElem hlt2] at hnode
-            rw [hnd]; exact Option.some.inj hnode
-          subst this
-          refine spec_mono (sealed_loop_spec label ars) ?_
-          intro rr hrr
-          rw [hrr, argsRep_labels hars]
-          constructor
-          · intro hl
-            exact ⟨kp, d.val, n2.val, f, args, rfl, hsd, ⟨l, hev⟩, hl⟩
-          · intro hsl
-            obtain ⟨d', hsite, o'', f', args', hap', hl'⟩ := hsealed hsl
-            have hsd' : (Evidence.ofPlan P A).site kp = some d.val := hsd
-            rw [hsite] at hsd'
-            obtain rfl := Option.some.inj hsd'
-            rw [hev] at hap'
-            simp only [Option.some.injEq, Prod.mk.injEq, Expr.apply.injEq] at hap'
-            obtain ⟨_, _, _, rfl⟩ := hap'
-            exact hl'
+          exact ⟨o'', f', args', hap', hl'⟩
     | Position j =>
       simp only [spec_ok]
       refine ⟨fun h => by simp at h, ?_⟩

@@ -24,7 +24,7 @@ theorem s1_room_succ {heap : eval.heap.Heap} (h : S1Room heap) :
 
 /-- The rule of `boolean`, `number`, `text` and `self`, for a heap with room. -/
 theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
-  rintro ctx heap c L memo es place π henv hroom hπ hfam hfit hHas
+  rintro ctx heap c memo es place π henv hroom hπ hfam hfit hHas
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
   have hroom' := s1_room_succ hroom
   obtain ⟨Φ, e⟩ := π

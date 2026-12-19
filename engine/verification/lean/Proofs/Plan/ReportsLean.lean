@@ -22,8 +22,8 @@ def InProg (P : Program) : Spot → Prop
       ∃ r ∈ t.rows, r.name = u
 
 /-- A spot that the program has not holds for every kind. -/
-theorem holds_outside (P : Program) (A : Annotations) (L : Limits) (s : Spot) (hs : ¬ InProg P s)
-    (k : Rejection) : Spot.Holds P A L k s := by
+theorem holds_outside (P : Program) (A : Annotations) (s : Spot) (hs : ¬ InProg P s)
+    (k : Rejection) : Spot.Holds P A k s := by
   cases s with
   | program => exact absurd trivial hs
   | measure m =>

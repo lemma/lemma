@@ -13,8 +13,6 @@ the sizes of the units in the instances that the factors name. -/
 
 namespace Lemma.Ir
 
-variable {mode : LengthMode}
-
 open Classical
 
 namespace FRUnitPrim
@@ -78,24 +76,24 @@ theorem size_mem {D : Definition} {m u : Nat} {e : Expr} (h : D.size m u = some 
   exact ⟨t, List.mem_of_find?_eq_some ht, rw, List.mem_of_find?_eq_some hrw, rfl⟩
 
 /-- A place of a part of a typed expression without a body is framed. -/
-theorem part_framed {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame} {Γ : Scope}
-    {ns : List Nat} {d : Nat} {e : Expr} {a : Ann}
-    (hyp : LocalHypFor mode c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a)
+theorem part_framed {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {Γ : Scope}
+    {d : Nat} {e : Expr} {a : Ann}
+    (hyp : LocalHyp c A Mi Φ Γ) (hocc : Occ c.prog A d Γ e a)
     (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven)
     (hty : ∀ x ∈ e.parts, ∃ T', Typed c.prog Γ x T') :
-    ∀ x ∈ e.parts, ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
-      FrameTyFor mode c.prog A (⟨Φ, x⟩ : Place).frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' (⟨Φ, x⟩ : Place).expr a' ∧
+    ∀ x ∈ e.parts, ∃ (d' : Nat) (Γ' : Scope) (a' : Ann),
+      FrameTy c.prog A (⟨Φ, x⟩ : Place).frame Γ' ∧ Occ c.prog A d' Γ' (⟨Φ, x⟩ : Place).expr a' ∧
       ∃ T', Typed c.prog Γ' (⟨Φ, x⟩ : Place).expr T' := by
   intro x hx
-  have hlen := hocc.arity (LengthMode.structure_of_check hyp.setup).shaped
+  have hlen := hocc.arity (hyp.setup).shaped
   obtain ⟨pa, hpa⟩ := zip_mem hx hlen.symm
-  exact ⟨d, Γ, pa, ns, hyp.frame, Occ.part hocc hpa hn hg, hty x hx⟩
+  exact ⟨d, Γ, pa, hyp.frame, Occ.part hocc hpa hn hg, hty x hx⟩
 
 end FRUnitPrim
 
 open FRUnitPrim in
-theorem framedFam_prim : FramedFamFor mode Fam.prim := by
-  intro c A L Mi Φ Γ ns d e a T rs o hF hyp hocc hP hstep r hr
+theorem framedFam_prim : FramedFam Fam.prim := by
+  intro c A Mi Φ Γ d e a T rs o hF hyp hocc hP hstep r hr
   cases e with
   | prim op es =>
     cases hP with
@@ -170,8 +168,8 @@ theorem framedFam_prim : FramedFamFor mode Fam.prim := by
   | _ => exact hF.elim
 
 open FRUnitPrim in
-theorem framedFam_unit : FramedFamGFor mode Fam.unit := by
-  intro c A L Mi Φ Γ ns d e a T rs o hF hyp hocc hP hstep r hr
+theorem framedFam_unit : FramedFamG Fam.unit := by
+  intro c A Mi Φ Γ d e a T rs o hF hyp hocc hP hstep r hr
   cases e with
   | unit fs =>
     cases hP with
@@ -181,17 +179,17 @@ theorem framedFam_unit : FramedFamGFor mode Fam.unit := by
         obtain ⟨f, hf', rfl⟩ := List.mem_map.mp hx
         obtain ⟨s, hs⟩ := zip_mem hf' hss.symm
         exact ⟨_, hi _ hs⟩
-      have hfr : ∀ f ∈ fs, ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
-          FrameTyFor mode c.prog A (⟨Φ, f.1⟩ : Place).frame Γ' ns' ∧
-          Occ c.prog A d' Γ' ns' (⟨Φ, f.1⟩ : Place).expr a' ∧
+      have hfr : ∀ f ∈ fs, ∃ (d' : Nat) (Γ' : Scope) (a' : Ann),
+          FrameTy c.prog A (⟨Φ, f.1⟩ : Place).frame Γ' ∧
+          Occ c.prog A d' Γ' (⟨Φ, f.1⟩ : Place).expr a' ∧
           ∃ T', Typed c.prog Γ' (⟨Φ, f.1⟩ : Place).expr T' := by
         intro f hf'
         exact part_framed hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) hfpl f.1
           (by simp only [Expr.parts, List.mem_map]; exact ⟨f, hf', rfl⟩)
-      have hlen := hocc.arity (LengthMode.structure_of_check hyp.setup).shaped
+      have hlen := hocc.arity (hyp.setup).shaped
       have hri : ∀ r ∈ fs.map (fun f => (⟨Φ, f.1⟩ : Place)),
-          ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
-            FrameTyFor mode c.prog A r.frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' r.expr a' ∧
+          ∃ (d' : Nat) (Γ' : Scope) (a' : Ann),
+            FrameTy c.prog A r.frame Γ' ∧ Occ c.prog A d' Γ' r.expr a' ∧
             ∃ T', Typed c.prog Γ' r.expr T' := by
         intro r hmem
         obtain ⟨f, hf', rfl⟩ := List.mem_map.mp hmem
@@ -209,8 +207,8 @@ theorem framedFam_unit : FramedFamGFor mode Fam.unit := by
             exact ⟨f, hf', rfl⟩
           obtain ⟨pa, hpa⟩ := zip_mem hfp hlen.symm
           have hocc' := Occ.part hocc hpa (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
-          have hv := hyp.sound _ _ hjm d Γ pa ns _ hyp.frame hocc' (hi _ hs)
-          have hv' : ValTyFor mode c.prog A Φ (.inst j) (.elem (.inst s)) pa.length := hv
+          have hv := hyp.sound _ _ hjm d Γ pa _ hyp.frame hocc' (hi _ hs)
+          have hv' : ValTy c.prog A Φ (.inst j) (.elem (.inst s)) := hv
           cases hv' with
           | scalar h => exact h.elim
           | inst hit hjs =>

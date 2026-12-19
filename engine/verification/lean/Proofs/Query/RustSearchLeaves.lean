@@ -21,9 +21,8 @@ the first place it reads that the memo has not.
 - `leaf_done_complete`: a step over a memo of witnesses is a done leaf, when every node of the tree
   has a step (`SearchTotal`) and no leaf misses a place (the `Ok` of `search`): the walk follows the
   witnesses of the memo down the tree.
-- `leaves_witOut`, `leaves_witRead` (in `Proofs/Query/RustSearchTotal.lean`, where `SearchTotal` is
-  proven): with records `R` exact at the places of `ps`, the done outcomes within the depth limit and
-  their reads are `WitOut` and `WitRead`. -/
+- `leaves_witOutF`, `leaves_witReadF` (in `Proofs/Query/RustSearchLeavesF.lean`): with records `R`
+  exact at the places of `ps`, the done outcomes and their reads are `WitOutF` and `WitReadF`. -/
 
 @[expose] public section
 
@@ -43,15 +42,6 @@ theorem firstMissing_append (M : Memo) (b : List Place) : ∀ (a : List Place),
     · simp [hr]
     · simp only [hr, ↓reduceIte]
       exact firstMissing_append M b a
-
-theorem firstMissing_none_iff {M : Memo} {rs : List Place} :
-    firstMissing M rs = none ↔ ∀ r ∈ rs, M r ≠ none := by
-  refine ⟨firstMissing_none, fun h => ?_⟩
-  induction rs with
-  | nil => rfl
-  | cons r rs ih =>
-    simp only [firstMissing, h r List.mem_cons_self, ↓reduceIte]
-    exact ih fun x hx => h x (List.mem_cons_of_mem _ hx)
 
 theorem firstMissing_some {M : Memo} {q : Place} : ∀ {rs : List Place},
     firstMissing M rs = some q → q ∈ rs ∧ M q = none

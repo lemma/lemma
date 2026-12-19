@@ -2,6 +2,7 @@ module
 public import Proofs.Machine.Claimed
 public import Proofs.Machine.Order
 public import Proofs.PlacedLaw
+public import Proofs.Machine.Found
 
 /-! What `placed_from` gives from a place (`PlacedStep`): the places its
 rule may read (`MayRead`), the places its value gives as a swept value (`FoundBy`) and the sizes of

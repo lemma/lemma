@@ -7,6 +7,7 @@ use crate::eval::outcome::Place;
 use crate::eval::outcome::{same_place, Memo, Outcome};
 use crate::eval::request::{ReqVal, Request};
 use crate::eval::stacks::IdStack;
+use crate::eval::storage::Stop;
 use crate::eval::{eval, explain, intake, sweep, total};
 use crate::ir::annotations::{AnnNode, Annotations, MemberAnn};
 use crate::ir::program::{Argument, Branch, Definition, Exprs, Member, Node, Program};
@@ -14,7 +15,6 @@ use crate::ir::syntax::{Elem, KeyPart, Op, Part, RangeOf, Ty};
 use crate::math::orders::Order;
 use crate::math::rationals::{self, Rational};
 use crate::plan::plan;
-use crate::plan::reports::Limits;
 
 /// A program in the making: one table of expressions, definitions with members.
 struct Builder {
@@ -337,7 +337,7 @@ fn requirement_of(heap: &Heap, o: &Outcome) -> Requirement {
 
 fn run(ctx: Ctx) -> (Heap, Memo) {
     let mut heap = Heap::new();
-    let memo = eval(ctx, &mut heap);
+    let memo = eval(ctx, &mut heap).unwrap();
     (heap, memo)
 }
 
@@ -386,7 +386,7 @@ fn binary_primitives_suspend_in_order_and_replay_both_reads() {
             if memo.index_of(input).is_none() {
                 assert!(matches!(step(ctx, &mut heap, &memo, root, 0),
                     Stepped::Need(p, 0) if same_place(p, input)));
-                run_place(ctx, &mut heap, &mut memo, input);
+                run_place(ctx, &mut heap, &mut memo, input).unwrap();
             }
         }
         let Stepped::Done(reads, outcome) = step(ctx, &mut heap, &memo, root, 0) else {
@@ -399,7 +399,7 @@ fn binary_primitives_suspend_in_order_and_replay_both_reads() {
         assert!(is_number(&heap, &outcome, 7 + rhs));
 
         let mut fresh = Heap::new();
-        let (answer, roots) = eval_with_roots(ctx, &mut fresh);
+        let (answer, roots) = eval_with_roots(ctx, &mut fresh).unwrap();
         assert!(same_place(roots[0], root));
         let i = answer.index_of(roots[0]).expect("root outcome");
         assert!(is_number(&fresh, &answer.entries[i].outcome, 7 + rhs));
@@ -455,8 +455,8 @@ fn given_with_a_request_value() {
     let value = request.add(ReqVal::Num(rationals::from_i64(7)));
     request.supply(key, value);
     let ctx = Ctx::new(&prepared, &request);
-    assert!(intake(ctx, &mut heap, 10));
-    let memo = eval(ctx, &mut heap);
+    assert!(intake(ctx, &heap));
+    let memo = eval(ctx, &mut heap).unwrap();
     assert!(is_number(&heap, &memo.entries[0].outcome, 7));
 }
 
@@ -691,7 +691,7 @@ fn junction_retries_skip_only_the_completed_prefix_and_replay_all_reads() {
                 panic!("BUG: a junction operand is still missing");
             };
             assert_eq!((p.frame, p.expr, next), (root.frame, expr, i));
-            run_place(ctx, &mut heap, &mut memo, p);
+            run_place(ctx, &mut heap, &mut memo, p).unwrap();
             cursor = next;
         }
         for start in [cursor, 0] {
@@ -839,11 +839,11 @@ fn sweep_and_explain_agree_with_eval() {
     let request = Request::new();
     let ctx = Ctx::new(&prepared, &request);
     let mut heap = Heap::new();
-    let by_eval = eval(ctx, &mut heap);
-    let by_sweep = sweep(ctx, &mut heap);
+    let by_eval = eval(ctx, &mut heap).unwrap();
+    let by_sweep = sweep(ctx, &mut heap).unwrap();
     assert_eq!(by_sweep.entries.len(), by_eval.entries.len() + 2);
     let places = ctx.root_places(&mut heap);
-    let by_explain = explain(ctx, &mut heap, &by_sweep, places[1]);
+    let by_explain = explain(ctx, &mut heap, &by_sweep, places[1]).unwrap();
     let last = by_explain.last().expect("an entry");
     assert!(same_place(last.place, places[1]));
     assert!(is_number(&heap, &last.outcome, 3));
@@ -947,8 +947,6 @@ fn a_supplied_amount_is_its_number_times_the_sizes() {
         nodes: vec![crate::ir::annotations::AnnNode {
             rank: 1,
             layer: 0,
-            length: 1,
-            total: 1,
             parts: Vec::new(),
         }],
         members: vec![crate::ir::annotations::MemberAnn {
@@ -977,8 +975,8 @@ fn a_supplied_amount_is_its_number_times_the_sizes() {
     let value = request.add(ReqVal::Amount(rationals::from_i64(3), vec![factor]));
     request.supply(key, value);
     let ctx = Ctx::new(&prepared, &request);
-    assert!(intake(ctx, &mut heap, 10));
-    let memo = eval(ctx, &mut heap);
+    assert!(intake(ctx, &heap));
+    let memo = eval(ctx, &mut heap).unwrap();
     let o = outcome_of(ctx, &mut heap, &memo, 0);
     let (q, d) = amount_of(&heap, o);
     assert!(matches!(
@@ -997,7 +995,7 @@ fn a_request_for_no_member_is_not_accepted() {
     let value = request.add(ReqVal::Num(rationals::from_i64(1)));
     request.supply(key, value);
     let ctx = Ctx::new(&prepared, &request);
-    assert!(!intake(ctx, &mut heap, 10));
+    assert!(!intake(ctx, &heap));
 }
 
 /// Two definitions whose lookups have repeated keys: a label twice, two applications of one name
@@ -1064,8 +1062,6 @@ fn the_tables_give_the_first_match_of_each_search() {
     let node = |rank| crate::ir::annotations::AnnNode {
         rank,
         layer: 0,
-        length: 1,
-        total: 1,
         parts: Vec::new(),
     };
     let member_ann = |definition, label, root| crate::ir::annotations::MemberAnn {
@@ -1151,9 +1147,39 @@ fn a_key_given_twice_has_its_first_value() {
     request.supply(key, value);
     request.supply(key, rows);
     let ctx = Ctx::new(&prepared, &request);
-    assert!(intake(ctx, &mut heap, 10));
-    let memo = eval(ctx, &mut heap);
+    assert!(intake(ctx, &heap));
+    let memo = eval(ctx, &mut heap).unwrap();
     assert!(is_number(&heap, &memo.entries[0].outcome, 1));
+}
+
+/// A request for more rows than a step can index stops the run at the step that reads them
+/// (`Request::tree_room`): the heap has the root instance and its frame, and no cell of the rows.
+#[test]
+fn more_rows_than_a_step_can_index_stop_the_run() {
+    let mut b = Builder::new();
+    let rows = b.exprs.intern(Node::Given(0, None));
+    let root = definition(vec![Member {
+        label: 0,
+        ty: Ty::List(Elem::Row(1)),
+        about: 0,
+        expr: rows,
+    }]);
+    let prepared = prepare(
+        program(b, vec![root, definition(Vec::new())]),
+        empty_annotations(),
+    );
+    let mut heap = Heap::new();
+    let mut request = Request::new();
+    let key = path_push(&mut heap, 0, Seg::Label(0));
+    let value = request.add(ReqVal::Rows(usize::MAX / 64 + 1));
+    request.supply(key, value);
+    let ctx = Ctx::new(&prepared, &request);
+    assert!(matches!(eval(ctx, &mut heap), Err(Stop::Index)));
+    assert!(matches!(sweep(ctx, &mut heap), Err(Stop::Index)));
+    assert!(matches!(total(ctx, &mut heap), Err(Stop::Index)));
+    assert_eq!(heap.cells.len(), 4);
+    assert!(matches!(heap.cells[2], Cell::Instance(..)));
+    assert!(matches!(heap.cells[3], Cell::FrameRoot(..)));
 }
 
 /// The entry of a place in a memo, with the place of the expression in the frame given.
@@ -1197,8 +1223,8 @@ fn total_gives_the_branches_and_elements_that_evaluation_does_not_read() {
     let request = Request::new();
     let ctx = Ctx::new(&prepared, &request);
     let mut heap = Heap::new();
-    let by_sweep = sweep(ctx, &mut heap);
-    let by_total = total(ctx, &mut heap);
+    let by_sweep = sweep(ctx, &mut heap).unwrap();
+    let by_total = total(ctx, &mut heap).unwrap();
     let places = ctx.root_places(&mut heap);
     let frame = places[0].frame;
     // the branch that `choose` does not take: no entry in the sweep, its value in the total
@@ -1229,7 +1255,7 @@ fn total_gives_the_branches_and_elements_that_evaluation_does_not_read() {
         frame,
         expr: quotient,
     };
-    let by_explain = explain(ctx, &mut heap, &by_total, branch);
+    let by_explain = explain(ctx, &mut heap, &by_total, branch).unwrap();
     let mut explained = false;
     let mut i = 0;
     while i < by_explain.len() {
@@ -1376,28 +1402,26 @@ fn an_index_whose_keys_all_conflict_over_many_rows_plans_and_runs() {
     );
     // the evidence: the argument and the application of each row, the list, the name, the index,
     // and the `given` of the key
-    let node = |rank: usize, length: usize, total: usize, parts: Vec<usize>| AnnNode {
+    let node = |rank: usize, parts: Vec<usize>| AnnNode {
         rank,
         layer: 0,
-        length,
-        total,
         parts,
     };
     let mut nodes = Vec::new();
     let mut applies = Vec::new();
     let mut i = 0;
     while i < n {
-        nodes.push(node(0, 0, 0, Vec::new()));
-        nodes.push(node(1, 0, 0, vec![nodes.len() - 1]));
+        nodes.push(node(0, Vec::new()));
+        nodes.push(node(1, vec![nodes.len() - 1]));
         applies.push(nodes.len() - 1);
         i += 1;
     }
-    nodes.push(node(2, n, n, applies));
+    nodes.push(node(2, applies));
     let list = nodes.len() - 1;
-    nodes.push(node(3, n, n, Vec::new()));
-    nodes.push(node(4, n, n, vec![nodes.len() - 1]));
+    nodes.push(node(3, Vec::new()));
+    nodes.push(node(4, vec![nodes.len() - 1]));
     let index = nodes.len() - 1;
-    nodes.push(node(1, 0, 0, Vec::new()));
+    nodes.push(node(1, Vec::new()));
     let given = nodes.len() - 1;
     let annotations = Annotations {
         nodes,
@@ -1421,11 +1445,7 @@ fn an_index_whose_keys_all_conflict_over_many_rows_plans_and_runs() {
         sizes: Vec::new(),
         unit_ranks: Vec::new(),
     };
-    let limits = Limits {
-        steps: 1 << 20,
-        rows: 10,
-    };
-    match plan(&p, &annotations, &limits) {
+    match plan(&p, &annotations) {
         Ok(()) => {}
         Err(found) => panic!("not planned: {} reports", found.len()),
     }

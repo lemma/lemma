@@ -39,7 +39,7 @@ def Rk (w : World) (A : Annotations) : Place → Instance → Option Nat → Pro
   | κ, i, some Y => ¬ LeafW w κ ∧ LtT (A.member i.definition Y).rank (rowsI w i)
       (A.member i.definition Y).layer (rankW w A κ) (rowsL w κ) (layerW w A κ)
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- **The rank part goes up along `μ`.** -/
 theorem rk_up {r κ : Place} {i : Instance} {o : Option Nat} (hlt : μ w A r < μ w A κ)
@@ -67,9 +67,9 @@ theorem rk_of_ties {κ : Place} {i : Instance} {Y : Nat} (hne : ∃ r l, TiedW w
   ⟨hnl, hb _ _ (tiedW_least hne)⟩
 
 /-- **A name reads its member from above** (`Ranked.name`). -/
-theorem rk_name (H : TS.Hyp w A L) {Φ : Frame} {l : Nat} (hg : GoodP w A ⟨Φ, .name l⟩) :
+theorem rk_name (H : TS.Hyp w A) {Φ : Frame} {l : Nat} (hg : GoodP w A ⟨Φ, .name l⟩) :
     Rk w A ⟨Φ, .name l⟩ Φ.instance (some l) := by
-  have hR := H.setup.planned.haccepted.hranked
+  have hR := H.setup.planned.hranked
   obtain ⟨ht, -⟩ := hg.inv
   refine rk_of_ties ht (not_leaf (by simp) (by simp [Expr.IsGiven])) fun r l' h => ?_
   obtain ⟨_, _, _, _, a, hd, hocc, _, h1, h2⟩ := tiedW_inv (by simp) h
@@ -82,11 +82,11 @@ theorem rk_name (H : TS.Hyp w A L) {Φ : Frame} {l : Nat} (hg : GoodP w A ⟨Φ,
 
 /-- **A projection reads its member from above** (`Ranked.project`; a row of the same rank has
 fewer rows left). -/
-theorem rk_project (H : TS.Hyp w A L) {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat}
+theorem rk_project (H : TS.Hyp w A) {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat}
     {ty : Ty} {j : Instance} (hg : GoodP w A ⟨Φ, .project e l ds ty⟩)
     (hj : MayOut w ⟨Φ, e⟩ (.val (.inst j))) :
     Rk w A ⟨Φ, .project e l ds ty⟩ j (some l) := by
-  have hR := H.setup.planned.haccepted.hranked
+  have hR := H.setup.planned.hranked
   have hpe := RKR.project_operand H hg
   have hjI : GoodI w A j := RKR.goodI_of (mayOutR H hj hpe.1 _ rfl)
   obtain ⟨ht, -⟩ := hg.inv
@@ -125,13 +125,13 @@ theorem rk_project (H : TS.Hyp w A L) {Φ : Frame} {e : Expr} {l : Nat} {ds : Fi
 
 /-- **A `unique` or `index` reads the key of an instance of an element of its list from above**
 (`Ranked.keyed`). -/
-theorem rk_key (H : TS.Hyp w A L) {Φ : Frame} {x l : Expr} {v : Value} {ts : List Thunk}
+theorem rk_key (H : TS.Hyp w A) {Φ : Frame} {x l : Expr} {v : Value} {ts : List Thunk}
     {t : Thunk} {j : Instance} {D : Definition} {k : Nat} (hg : GoodP w A ⟨Φ, x⟩)
     (hx : x = .unique l ∨ x = .index l) (hm : MayOut w ⟨Φ, l⟩ (.val v)) (hv : v.asList? = some ts)
     (ht : t ∈ ts) (hj : ForceOut w t (.val (.inst j)))
     (hD : w.ctx.prog.definitions[j.definition]? = some D) (hk : k ∈ D.key) :
     Rk w A ⟨Φ, x⟩ j (some k) := by
-  have hR := H.setup.planned.haccepted.hranked
+  have hR := H.setup.planned.hranked
   have hte : ElemFrom w ⟨Φ, l⟩ t := .list hm hv ht
   have hop := ranked_operand H hg (Or.inr (Or.inr hx))
   have hjI : GoodI w A j := RKR.goodI_of (forceR H hj _ (elemR H hte hop.1) _ rfl)

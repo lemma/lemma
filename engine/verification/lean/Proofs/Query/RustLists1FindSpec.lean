@@ -78,8 +78,8 @@ theorem mem_fReadsL (πs : List Place) (ts : List Thunk) (FA : Nat → Bool) (ρ
 
 /-- **What the Rust joins for `find`** is `FRust`: what forcing an element that may be found gives,
 the violations of the conditions below `findReads`, and that nothing matches. -/
-theorem frust_join {w : World} {R : Place → ARec} {Φ : Ir.Frame} {ts : List Thunk} {ps : List Place}
-    (hl : ps.length = ts.length) (hA : ∀ ρ ∈ fScan R ps, ARec.Rep w ρ (R ρ)) (o : Outcome) :
+theorem frust_join {w : Late.World} {R : Place → ARec} {Φ : Ir.Frame} {ts : List Thunk} {ps : List Place}
+    (hl : ps.length = ts.length) (hA : ∀ ρ ∈ fScan R ps, Late.ARec.Rep w ρ (R ρ)) (o : Outcome) :
     FRust w R Φ ts ps o ↔
       FFound w ts (foundAt (findPrefix (ps.map fun ρ => (R ρ).rep))
           (findForced (findPrefix (ps.map fun ρ => (R ρ).rep)) (ts.map (forcesB R))))
@@ -186,7 +186,7 @@ theorem findDone_not_err {nodes : List ir.program.Node} {heap : eval.heap.Heap} 
 
 /-- What `find` gives when every place it needs is given: the rep is exact for the closure of what
 it had joined with the outcomes of the abstract step, the size, and the reads. -/
-abbrev FindOk (nodes : List ir.program.Node) (w : World) (R : Place → ARec) (Φ : Ir.Frame)
+abbrev FindOk (nodes : List ir.program.Node) (w : Late.World) (R : Place → ARec) (Φ : Ir.Frame)
     (l cond : Expr) (ts : List Thunk) (A : ARep) (rs : List Place) (T : Outcome → Prop)
     (heap' : eval.heap.Heap) (g' : eval.query.astep.Gathered) : Prop :=
   ∃ C rs', GatheredRep nodes heap' g' C rs' g'.any ∧
@@ -195,7 +195,7 @@ abbrev FindOk (nodes : List ir.program.Node) (w : World) (R : Place → ARec) (�
         ((elementPlaces (.find l cond) Φ ts cond).map fun ρ => (R ρ).rep) (ts.map (forcesB R)))
         ts.length + (ARep.ofOutcome (w.ctx.raise Φ (.match_ []))).size ∧
     (rs.Nodup → rs'.Nodup) ∧
-    ∀ ρ, ρ ∈ rs' ↔ ρ ∈ rs ∨ ∃ M rs o, AStep w M ⟨Φ, .find l cond⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs
+    ∀ ρ, ρ ∈ rs' ↔ ρ ∈ rs ∨ ∃ M rs o, Late.AStep w M ⟨Φ, .find l cond⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs
 
 theorem gatheredRep_any {heap : eval.heap.Heap} {g : eval.query.astep.Gathered} {a : ARep}
     {rs : List Place} {any : Bool} (h : GatheredRep nodes heap g a rs any) :
@@ -208,7 +208,7 @@ def findTail (heap2 : eval.heap.Heap) («at» : eval.query.astep.lists.At)
     (forced : alloc.vec.Vec Bool)
     (found : alloc.vec.Vec (Option (eval.query.table.Rep × Option eval.outcome.Place)))
     (m : Usize) (g : eval.query.astep.Gathered) :
-    Result ((core.result.Result Unit eval.outcome.Place) × eval.heap.Heap ×
+    Result ((core.result.Result Unit eval.query.table.Halt) × eval.heap.Heap ×
       eval.query.astep.Gathered) := do
   let g1 ← eval.query.astep.Gathered.read g «at».rho
   let g2 ← eval.query.astep.lists.find_loop2 heap2 g1 ps reps forced found m 0#usize
@@ -236,20 +236,20 @@ def findTail (heap2 : eval.heap.Heap) («at» : eval.query.astep.lists.At)
 
 /-- **The tail of `find`**, when a run exists (not some condition and none read): the list place
 read, the read loop, and that nothing matches; `FindOk`. -/
-theorem find_tail_spec {w : World} {«at» : eval.query.astep.lists.At}
+theorem find_tail_spec {w : Late.World} {«at» : eval.query.astep.lists.At}
     (hN : nodes = «at».ctx.program.exprs.nodes.val)
     (hn : WfExprs nodes) (hw : WfHeap nodes heap) (hsm : CellsSmall heap)
     (hroomH : heap.cells.val.length + 3 < Usize.max) (hE : RaiseEnv «at».ctx w.ctx)
     {R : Place → ARec} {Φ : Ir.Frame} {l cond : Expr} {v : Value} {ts : List Thunk}
-    (hpin : ∀ o, MayOut w ⟨Φ, l⟩ o ↔ o = .val v) (hv : v.asList? = some ts)
+    (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v) (hv : v.asList? = some ts)
     (hch : ¬ w.Changes ⟨Φ, l⟩)
     (hΦ : FrameRep nodes heap «at».place.frame.val Φ)
     (hrho : PlaceRep nodes heap «at».rho ⟨Φ, l⟩)
-    (hAx : ∀ ρ ∈ fScan R (elementPlaces (.find l cond) Φ ts cond), ARec.Rep w ρ (R ρ))
+    (hAx : ∀ ρ ∈ fScan R (elementPlaces (.find l cond) Φ ts cond), Late.ARec.Rep w ρ (R ρ))
     (hF : ∀ j t e Ψ, j < (fScan R (elementPlaces (.find l cond) Φ ts cond)).length →
       ts[j]? = some t → t = .pending e Ψ →
       (R ⟨Φ.extend (.find l cond) t (j + 1), cond⟩).rep.mayBool true = true →
-      ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩))
+      Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩))
     {ps : alloc.vec.Vec eval.outcome.Place}
     (hp : List.Forall₂ (PlaceRep nodes heap) ps.val (elementPlaces (.find l cond) Φ ts cond))
     {reps : alloc.vec.Vec eval.query.table.Rep}
@@ -272,7 +272,9 @@ theorem find_tail_spec {w : World} {«at» : eval.query.astep.lists.At}
     {g : eval.query.astep.Gathered} {Ag : ARep} {rs : List Place} {any : Bool}
     {T : Outcome → Prop} (hg : GatheredRep nodes heap g Ag rs any) (hAg : Exact (Clo T) Ag)
     (hroomR : rs.length + 2 * ts.length + 3 ≤ Usize.max)
-    (hroomC : 6 * (heap.cells.val.length + 3) + 2 ≤ Usize.max) :
+    {K : Nat} (hfK : ∀ j t, foundAt (findPrefix ((elementPlaces (.find l cond) Φ ts cond).map
+      fun ρ => (R ρ).rep)) forced.val j = true → ts[j]? = some t → fSize R t ≤ K)
+    (hroomC : 3 * (heap.cells.val.length + 3) + K + 3 ≤ Usize.max) :
     findTail heap «at» ps reps forced found m g ⦃ r => r.1 = .Ok () ∧ Grew nodes heap r.2.1 3 ∧
       FindOk nodes w R Φ l cond ts Ag rs T r.2.1 r.2.2 ⦄ := by
   subst hN
@@ -301,7 +303,7 @@ theorem find_tail_spec {w : World} {«at» : eval.query.astep.lists.At}
     intro j ρ hj hρ
     have hj' : j < (fScan R πs).length := by rw [hAsc] at hj; simpa using hj
     exact List.mem_of_getElem? (by rw [fScan_get hj']; exact hρ)
-  have hEc : ∀ (j : Nat) ρ, j < (findPrefix A).length → πs[j]? = some ρ → ARec.Rep w ρ (R ρ) :=
+  have hEc : ∀ (j : Nat) ρ, j < (findPrefix A).length → πs[j]? = some ρ → Late.ARec.Rep w ρ (R ρ) :=
     fun j ρ hj hρ => hAx ρ (hscan j ρ hj hρ)
   have hfz : ∀ (j : Nat), foundAt (findPrefix A) forced.val j = true → ∃ a t,
       (findPrefix A)[j]? = some a ∧ ts[j]? = some t ∧ a.mayBool true = true ∧
@@ -313,7 +315,7 @@ theorem find_tail_spec {w : World} {«at» : eval.query.astep.lists.At}
     obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.mp hf
     exact ⟨a, t, ha, ht, hb, hf'⟩
   have hEf : ∀ (j : Nat) e Ψ, foundAt (findPrefix A) forced.val j = true →
-      ts[j]? = some (.pending e Ψ) → ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩) := by
+      ts[j]? = some (.pending e Ψ) → Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩) := by
     intro j e Ψ hj ht
     obtain ⟨a, t, ha, ht', hb, -⟩ := hfz j hj
     rw [ht] at ht'
@@ -332,7 +334,7 @@ theorem find_tail_spec {w : World} {«at» : eval.query.astep.lists.At}
     intro o
     unfold StepOut
     rw [frust_iff hpin hv hch hAx hF o, frust_join hπl hAx o, hfv, hm]
-  have hRd : ∀ ρ, (∃ M rs o, AStep w M ⟨Φ, .find l cond⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
+  have hRd : ∀ ρ, (∃ M rs o, Late.AStep w M ⟨Φ, .find l cond⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
       ρ = ⟨Φ, l⟩ ∨ (∃ i, i < m.val ∧ πs[i]? = some ρ) ∨
         ∃ i t, i < m.val ∧ foundAt (findPrefix A) forced.val i = true ∧ ts[i]? = some t ∧
           ρ ∈ t.reads := by
@@ -363,7 +365,7 @@ theorem find_tail_spec {w : World} {«at» : eval.query.astep.lists.At}
   -- the read loop
   obtain ⟨g2, hg2, C, any2, hg2r, hC, hCs⟩ := spec_imp_exists (find_loop2_spec (w := w) (T := T)
     hn hw hp hr hfl hdr hdl hAs hAp hfz hEc hEf (A := Ag) (rs := rs1) (any := any) (m := m) hmA
-    (by omega) (by omega) hg1r hAg)
+    hfK (by omega) (by omega) hg1r hAg)
   rw [hg2, bind_ok]
   -- `none_matches`
   have hnl : (alloc.vec.Vec.len ps).val = A.length := by
@@ -374,7 +376,7 @@ theorem find_tail_spec {w : World} {«at» : eval.query.astep.lists.At}
   rw [hb, bind_ok]
   -- the reads
   have hreads : ∀ ρ, ρ ∈ readsAdd rs1 (FReadsL πs ts (foundAt (findPrefix A) forced.val) m.val) ↔
-      ρ ∈ rs ∨ ∃ M rs o, AStep w M ⟨Φ, .find l cond⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs := by
+      ρ ∈ rs ∨ ∃ M rs o, Late.AStep w M ⟨Φ, .find l cond⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs := by
     intro ρ
     rw [mem_readsAdd, hrs1m, mem_fReadsL, hRd]
     simp only [or_assoc]
@@ -409,7 +411,7 @@ theorem find_tail_spec {w : World} {«at» : eval.query.astep.lists.At}
     obtain ⟨g3, hg3, C3, hg3r, hC3, hC3s⟩ := spec_imp_exists (gathered_join_rep_spec hw3
       (gatheredRep_mono hx3 hg2r) hr4v (by
         have := repRep_size_le_cells (gatheredRep_mono hx3 hg2r).1
-        have := repRep_size_le_cells hr4v
+        have := ofOutcome_size (w.ctx.raise Φ (.match_ []))
         omega) hC
       (exact_clo (aRep_ofOutcome_exact (w.ctx.raise Φ (.match_ [])))))
     rw [hg3, bind_ok, spec_ok]

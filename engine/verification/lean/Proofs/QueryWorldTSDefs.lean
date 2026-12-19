@@ -1,5 +1,4 @@
 module
-public import Proofs.QueryDepth
 public import Specification.Ir.QueryWorld
 public import Specification.Ir.Soundness
 
@@ -30,57 +29,53 @@ of no type, so the statements are about values that are not rigid. -/
 
 /-- A place of the world is well typed: its frame is well typed for a scope in which its expression is
 an occurrence. -/
-def PlaceTyW (P : Program) (A : Annotations) (π : Place) (d : Nat) (Γ : Scope) (ns : List Nat)
+def PlaceTyW (P : Program) (A : Annotations) (π : Place) (d : Nat) (Γ : Scope)
     (a : Ann) : Prop :=
-  Occ P A d Γ ns π.expr a ∧ FrameTyW P A π.frame Γ ns
+  Occ P A d Γ π.expr a ∧ FrameTyW P A π.frame Γ
 
 /-! ## The statements of TS -/
 
 /-- TS, outcomes: in the world of every `Ch`, a value that is not rigid of a well-typed place has
-every type of its expression, within its length. -/
-def TsOut (c : Ctx) (A : Annotations) (L : Limits) : Prop :=
-  Setup c A L → ∀ (Ch : Place → Prop) (π : Place) (v : Value) (d : Nat) (Γ : Scope)
-    (ns : List Nat) (a : Ann),
-    MayOut (Ctx.wideningCh c A L Ch) π (.val v) → ¬ v.Rigid → PlaceTyW c.prog A π d Γ ns a →
-    ∀ T, Typed c.prog Γ π.expr T → ValTyW c.prog A π.frame v T a.length
+every type of its expression. -/
+def TsOut (c : Ctx) (A : Annotations) : Prop :=
+  Setup c A → ∀ (Ch : Place → Prop) (π : Place) (v : Value) (d : Nat) (Γ : Scope) (a : Ann),
+    MayOut (Ctx.wideningCh c Ch) π (.val v) → ¬ v.Rigid → PlaceTyW c.prog A π d Γ a →
+    ∀ T, Typed c.prog Γ π.expr T → ValTyW c.prog A π.frame v T
 
 /-- TS, elements: an element that the lists of a well-typed place of a list type, or the rows of a
 table with keys, may hold has the type of its elements. -/
-def TsElem (c : Ctx) (A : Annotations) (L : Limits) : Prop :=
-  Setup c A L → ∀ (Ch : Place → Prop) (π : Place) (t : Thunk) (d : Nat) (Γ : Scope)
-    (ns : List Nat) (a : Ann),
-    ElemFrom (Ctx.wideningCh c A L Ch) π t → PlaceTyW c.prog A π d Γ ns a →
+def TsElem (c : Ctx) (A : Annotations) : Prop :=
+  Setup c A → ∀ (Ch : Place → Prop) (π : Place) (t : Thunk) (d : Nat) (Γ : Scope) (a : Ann),
+    ElemFrom (Ctx.wideningCh c Ch) π t → PlaceTyW c.prog A π d Γ a →
     ∀ E, (Typed c.prog Γ π.expr (.list E) ∨
       ∃ S ps, Typed c.prog Γ π.expr (.keyed S ps) ∧ E = .inst S) →
-    ThunkTyW c.prog A π.frame t (.elem E) 0
+    ThunkTyW c.prog A π.frame t (.elem E)
 
 /-- TS, reads: a place that a well-typed place may read is well typed. -/
-def TsRead (c : Ctx) (A : Annotations) (L : Limits) : Prop :=
-  Setup c A L → ∀ (Ch : Place → Prop) (π ρ : Place) (d : Nat) (Γ : Scope) (ns : List Nat) (a : Ann),
-    MayRead' (Ctx.wideningCh c A L Ch) π ρ → PlaceTyW c.prog A π d Γ ns a →
-    (∀ m u, ρ.expr ≠ .sizeOf m u) → ∃ d' Γ' ns' a', PlaceTyW c.prog A ρ d' Γ' ns' a'
+def TsRead (c : Ctx) (A : Annotations) : Prop :=
+  Setup c A → ∀ (Ch : Place → Prop) (π ρ : Place) (d : Nat) (Γ : Scope) (a : Ann),
+    MayRead' (Ctx.wideningCh c Ch) π ρ → PlaceTyW c.prog A π d Γ a →
+    (∀ m u, ρ.expr ≠ .sizeOf m u) → ∃ d' Γ' a', PlaceTyW c.prog A ρ d' Γ' a'
 
 /-- `TsOut` for the world of the requests that a plan may accept. -/
-def TsOutA (c : Ctx) (A : Annotations) (L : Limits) : Prop :=
-  Setup c A L → ∀ (Ch : Place → Prop) (π : Place) (v : Value) (d : Nat) (Γ : Scope)
-    (ns : List Nat) (a : Ann),
-    MayOut (Ctx.acceptingCh c A L Ch) π (.val v) → ¬ v.Rigid → PlaceTyW c.prog A π d Γ ns a →
-    ∀ T, Typed c.prog Γ π.expr T → ValTyW c.prog A π.frame v T a.length
+def TsOutA (c : Ctx) (A : Annotations) : Prop :=
+  Setup c A → ∀ (Ch : Place → Prop) (π : Place) (v : Value) (d : Nat) (Γ : Scope) (a : Ann),
+    MayOut (Ctx.acceptingCh c Ch) π (.val v) → ¬ v.Rigid → PlaceTyW c.prog A π d Γ a →
+    ∀ T, Typed c.prog Γ π.expr T → ValTyW c.prog A π.frame v T
 
 /-- `TsElem` for the world of the requests that a plan may accept. -/
-def TsElemA (c : Ctx) (A : Annotations) (L : Limits) : Prop :=
-  Setup c A L → ∀ (Ch : Place → Prop) (π : Place) (t : Thunk) (d : Nat) (Γ : Scope)
-    (ns : List Nat) (a : Ann),
-    ElemFrom (Ctx.acceptingCh c A L Ch) π t → PlaceTyW c.prog A π d Γ ns a →
+def TsElemA (c : Ctx) (A : Annotations) : Prop :=
+  Setup c A → ∀ (Ch : Place → Prop) (π : Place) (t : Thunk) (d : Nat) (Γ : Scope) (a : Ann),
+    ElemFrom (Ctx.acceptingCh c Ch) π t → PlaceTyW c.prog A π d Γ a →
     ∀ E, (Typed c.prog Γ π.expr (.list E) ∨
       ∃ S ps, Typed c.prog Γ π.expr (.keyed S ps) ∧ E = .inst S) →
-    ThunkTyW c.prog A π.frame t (.elem E) 0
+    ThunkTyW c.prog A π.frame t (.elem E)
 
 /-- `TsRead` for the world of the requests that a plan may accept. -/
-def TsReadA (c : Ctx) (A : Annotations) (L : Limits) : Prop :=
-  Setup c A L → ∀ (Ch : Place → Prop) (π ρ : Place) (d : Nat) (Γ : Scope) (ns : List Nat) (a : Ann),
-    MayRead' (Ctx.acceptingCh c A L Ch) π ρ → PlaceTyW c.prog A π d Γ ns a →
-    (∀ m u, ρ.expr ≠ .sizeOf m u) → ∃ d' Γ' ns' a', PlaceTyW c.prog A ρ d' Γ' ns' a'
+def TsReadA (c : Ctx) (A : Annotations) : Prop :=
+  Setup c A → ∀ (Ch : Place → Prop) (π ρ : Place) (d : Nat) (Γ : Scope) (a : Ann),
+    MayRead' (Ctx.acceptingCh c Ch) π ρ → PlaceTyW c.prog A π d Γ a →
+    (∀ m u, ρ.expr ≠ .sizeOf m u) → ∃ d' Γ' a', PlaceTyW c.prog A ρ d' Γ' a'
 
 /-! ## Frames with every binder at a position of `1` or more -/
 

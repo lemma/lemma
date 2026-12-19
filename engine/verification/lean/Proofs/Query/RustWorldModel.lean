@@ -24,7 +24,7 @@ namespace Lemma.Link.QueryWorld
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Link.QueryTable
   Lemma.Link.QueryCanon
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The end of the loop is its own end -/
 
@@ -37,7 +37,7 @@ theorem loop_fixedIn {T : List Key} (hG : GoodMet w T) {s s' : Nat} {π π' : Pl
 
 /-- From a place whose roots up to `s` are the first of the table with their keys, and none after
 `s`, the loop from any `t` ends at the place itself. -/
-theorem loop_self (E : Demand.Env w A L) {T : List Key} (hG : GoodMet w T) {c : Place} {s : Nat}
+theorem loop_self (E : Demand.Env w A) {T : List Key} (hG : GoodMet w T) {c : Place} {s : Nat}
     (hfx : FixedIn w T s (Place.path c)) (hroots : ∀ n, RootAt (Place.path c) n → n ≤ s) :
     ∀ m t, (Place.path c).length - t ≤ m →
       ∃ s', Loop w T t c s' c ∧ ∀ n, RootAt (Place.path c) n → n ≤ s' := by
@@ -75,7 +75,7 @@ theorem loop_self (E : Demand.Env w A L) {T : List Key} (hG : GoodMet w T) {c : 
       exact hex ⟨n, hn, by omega⟩
 
 /-- **The place that the loop ends at is its own end** (`self.canon[c] = Some(c)`). -/
-theorem done_self (E : Demand.Env w A L) {T : List Key} (hG : GoodMet w T) {ρ c : Place}
+theorem done_self (E : Demand.Env w A) {T : List Key} (hG : GoodMet w T) {ρ c : Place}
     (h : Done w T ρ c) : Done w T c c := by
   obtain ⟨s, hl, hroots⟩ := h
   have hfx := loop_fixedIn hG hl (fixedIn_zero T _)
@@ -85,7 +85,7 @@ theorem done_self (E : Demand.Env w A L) {T : List Key} (hG : GoodMet w T) {ρ c
 /-! ## `CanonModel` -/
 
 /-- The facts of a state from what the run gives at the table with the root met. -/
-theorem stateFacts_of (E : Demand.Env w A L) {wid : Bool} {T : List Key} {π : Place} {n : Nat}
+theorem stateFacts_of (E : Demand.Env w A) {wid : Bool} {T : List Key} {π : Place} {n : Nat}
     (hch : ClassChoice w (firstMet w (ins w T ((Place.path π).take n))))
     (hs : ∃ d, w.ctx.evidence.site (Demand.zeroToOne ((Place.path π).take n)) = some d)
     {dd : Nat} (hR : IsRoot w ((Place.path π).take n) dd)
@@ -104,11 +104,11 @@ variable {c : Lemma.Ir.Ctx} {es : List Entry} {e : Entry}
 
 /-- **`CanonModel` of `query`** (the widening world), for a place asked for, over the tables of the
 run under which it is asked for. -/
-theorem canonModel_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem canonModel_query (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) (ρ : Place) :
-    CanonModel (c.widening A L) true
-      (fun T => Demand.Run (c.widening A L) (fun T ρ => Asked (c.widening A L) T e.place ρ) T ∧
-        Asked (c.widening A L) T e.place ρ) ρ := by
+    CanonModel (c.widening A) true
+      (fun T => Demand.Run (c.widening A) (fun T ρ => Asked (c.widening A) T e.place ρ) T ∧
+        Asked (c.widening A) T e.place ρ) ρ := by
   have E := env_widening hS
   refine ⟨fun T π s n hG hl hf => ?_, fun T c' hG hd => ?_⟩
   · have hR' := Demand.Run.meet hG.1 hG.2 hl hf
@@ -120,11 +120,11 @@ theorem canonModel_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
 
 /-- **`CanonModel` of `must`** (the accepting world), for a place asked for, over the tables of the
 run under which it is asked for. -/
-theorem canonModel_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem canonModel_must (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) (ρ : Place) :
-    CanonModel (c.accepting A L) false
-      (fun T => Demand.Run (c.accepting A L) (fun T ρ => AskedM (c.accepting A L) T e.place ρ) T ∧
-        AskedM (c.accepting A L) T e.place ρ) ρ := by
+    CanonModel (c.accepting A) false
+      (fun T => Demand.Run (c.accepting A) (fun T ρ => AskedM (c.accepting A) T e.place ρ) T ∧
+        AskedM (c.accepting A) T e.place ρ) ρ := by
   have E := env_accepting hS
   refine ⟨fun T π s n hG hl hf => ?_, fun T c' hG hd => ?_⟩
   · have hR' := Demand.Run.meet hG.1 hG.2 hl hf

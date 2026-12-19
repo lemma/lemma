@@ -26,11 +26,11 @@ namespace Lemma.Link.QueryClose
 open Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Ir.Closure Lemma.Link.QueryWorld
   Lemma.Ir.FramesSitedProof
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 section Asked
 
-variable (E : Demand.Env w A L) {T : List Key} (hG : GoodMet w T) {π₀ : Place}
+variable (E : Demand.Env w A) {T : List Key} (hG : GoodMet w T) {π₀ : Place}
   (hg : GoodP w A π₀) (hF : HoldF (Region w) π₀.frame)
 
 include E hG hg hF
@@ -71,7 +71,7 @@ end Asked
 
 /-- **The `given` of a place met, when no argument binds it, has no position `0` below the root of
 its node** (the premise `hz` of `visit_given_specL`). -/
-theorem met_noZero (E : Demand.Env w A L) {π : Place} (hg : GoodP w A π)
+theorem met_noZero (E : Demand.Env w A) {π : Place} (hg : GoodP w A π)
     (hN : HoldF (NoZ w.ctx.prog A) π.frame) {B : Key} (hinn : Innermost (Place.path π) B.length) :
     ∀ l fb, π.expr = .given l fb → π.frame.instance.argument l = none →
       Segment.position 0 ∉ π.frame.instance.path.drop B.length := by
@@ -85,7 +85,7 @@ theorem met_noZero (E : Demand.Env w A L) {π : Place} (hg : GoodP w A π)
 place** (the premise `a.base node <+: ρ.path` of `route_specL`): the place holds only keys below its
 innermost root `B` (the check of the regions), and such a read keeps that (`mayReadOwn_ren` with
 `B` swapped for itself). -/
-theorem read_below (E : Demand.Env w A L) {π q : Place} (hF : HoldF (Region w) π.frame) {B : Key}
+theorem read_below (E : Demand.Env w A) {π q : Place} (hF : HoldF (Region w) π.frame) {B : Key}
     (hinn : Innermost (Place.path π) B.length) (hB : B <+: Place.path π)
     (hr : MayReadOwn w π q) : B <+: Place.path q := by
   rcases hinn with ⟨h0, -⟩ | ⟨hroot, -⟩

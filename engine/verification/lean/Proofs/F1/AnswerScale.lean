@@ -12,8 +12,8 @@ open Lemma.Ir
 /-- A partial answer and a replay for explanations may store entries in
 different orders. The enclosing answer establishes the instance type of each
 size frame. The actual row read supplies its value and strict positivity. -/
-theorem answer_size_factor {c : Ctx} {A : Annotations} {L : Limits} {es E : List Entry}
-    (setup : Setup c A L) (ans : IsAnswer c es) (ref : IsAnswer c E)
+theorem answer_size_factor {c : Ctx} {A : Annotations} {es E : List Entry}
+    (setup : Setup c A) (ans : IsAnswer c es) (ref : IsAnswer c E)
     (all : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (sub : ∀ e ∈ es, HasEntry E e.place)
     (Φ : Frame) (m u : Nat) (v : Value)
@@ -24,7 +24,7 @@ theorem answer_size_factor {c : Ctx} {A : Annotations} {L : Limits} {es E : List
   obtain ⟨e',mem',same⟩ := sub e mem
   have framed := framed_all' setup ref all e' mem'
   rw [same,place] at framed
-  rcases framed with ⟨_,_,_,_,_,_,T,typed⟩ | ⟨_,_,j,eq,hj,_⟩
+  rcases framed with ⟨_,_,_,_,_,T,typed⟩ | ⟨_,_,j,eq,hj,_⟩
   · exact (typed.not_sizeOf trivial).elim
   cases eq
   have step := ans.2 i e idx
@@ -35,17 +35,17 @@ theorem answer_size_factor {c : Ctx} {A : Annotations} {L : Limits} {es E : List
     obtain ⟨q,mag,pos,eq⟩ := sizeOut_val result
     rw [eq] at read
     obtain ⟨t,r,tab,row,_,_,rfl⟩ := Definition.size_spec size
-    have ty := ((setup.planned.haccepted.htyped.2.2 _ _ defn).2.2 t tab r row).1
-    have val := soundIn_take infra families setup ans i _ _ read _ _ _ _ _
+    have ty := ((setup.planned.htyped.2.2 _ _ defn).2.2 t tab r row).1
+    have val := soundIn_take infra families setup.structural ans i _ _ read _ _ _ _
       (infra.frameOfInstance _ _ _ hj).2 (Occ.size defn tab row) ty
     exact scaleFactor_of_sizeTy val mag pos
 
-theorem ScaleInputs.of_answer {c : Ctx} {A : Annotations} {L : Limits} {es E : List Entry}
-    (setup : Setup c A L) (ans : IsAnswer c es) (ref : IsAnswer c E)
+theorem ScaleInputs.of_answer {c : Ctx} {A : Annotations} {es E : List Entry}
+    (setup : Setup c A) (ans : IsAnswer c es) (ref : IsAnswer c E)
     (all : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (sub : ∀ e ∈ es, HasEntry E e.place) {names : List (Nat × Nat)}
     {os sizes : List Outcome} {xs : List Value} {count : Nat}
-    (small : count ≤ 2 ^ 51) (len : os.length = count)
+    (small : count ≤ Aeneas.Std.Usize.max / 8) (len : os.length = count)
     (reads : Gets (Memo.ofEntries es) (sizePlaces names os) sizes)
     (values : (os ++ sizes).mapM Outcome.value? = some xs) :
     ScaleInputs (xs.drop count) count :=

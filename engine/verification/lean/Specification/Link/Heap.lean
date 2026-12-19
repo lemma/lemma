@@ -65,7 +65,7 @@ def ChunksFew (heap : eval.heap.Heap) : Prop :=
 def SegRep : eval.heap.Seg → Segment → Prop
   | .Label u, .label l => NatRep u l
   | .Application u, .application n => NatRep u n
-  | .Position u, .position j => NatRep u j
+  | .Position u, .position j => WordRep u j
   | _, _ => False
 
 /-- The cell `i` is the key `k`: the empty key, or a key and a segment after it. -/
@@ -181,7 +181,7 @@ inductive FrameRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) :
   | cons {i : Nat} {j p : Usize} {o : Option Usize} {b : eval.heap.Bind} {I : Instance}
       {bl : List ((Thunk × Nat) × Expr)} {ol : Option Nat} {t : Thunk} {n : Nat} {e : Expr}
       (h : heap.cells.val[i]? = some (.Frame j o b p)) (hj : InstanceRep nodes heap j.val I)
-      (ho : OptNatRep o ol) (ht : ThunkRep nodes heap b.thunk.val t) (hn : NatRep b.position n)
+      (ho : OptNatRep o ol) (ht : ThunkRep nodes heap b.thunk.val t) (hn : WordRep b.position n)
       (he : ExprRep nodes b.operator.val e) (hp : FrameRep nodes heap p.val (.mk I bl ol)) :
       FrameRep nodes heap i (.mk I (((t, n), e) :: bl) ol)
 
@@ -213,7 +213,7 @@ end
 /-- A list element that encloses a violation: the list operator and its position. -/
 def EnclosingRep (nodes : List ir.program.Node) (e : eval.heap.Enclosing) (p : Expr × Nat) :
     Prop :=
-  ExprRep nodes e.operator.val p.1 ∧ NatRep e.position p.2
+  ExprRep nodes e.operator.val p.1 ∧ WordRep e.position p.2
 
 /-- The cell `i` is the subject `s`. -/
 inductive SubjectRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) :

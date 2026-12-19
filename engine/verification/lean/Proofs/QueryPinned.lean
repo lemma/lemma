@@ -115,12 +115,12 @@ end
 /-- A `given` of an answer that the world of the requests that widen the request may yet supply, or
 whose supplied value names a path through a row the request does not make, has a `present` source
 in the answer. -/
-theorem given_hasPresent {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hA : IsAnswer c es)
+theorem given_hasPresent {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) {i : Nat} {e : Entry}
     (he : es[i]? = some e) {Φ : Frame} {l : Nat} {fb : Option Expr}
     (hpl : e.place = ⟨Φ, .given l fb⟩) (hb : Φ.instance.argument l = none)
-    (hu : (c.widening A L).Supplies Φ l ∨ ∃ rv f D m, c.req (Φ.keyOf l) = some rv ∧
+    (hu : (c.widening A).Supplies Φ l ∨ ∃ rv f D m, c.req (Φ.keyOf l) = some rv ∧
       c.prog.definitions[Φ.instance.definition]? = some D ∧ D.member l = some m ∧
       Shape c Φ.instance.definition l m.ty rv ∧ rv.Names f ∧ c.PathPending f.1) :
     e.outcome.HasPresent := by
@@ -497,11 +497,11 @@ end NonRel
 /-- **Pinned** (L2): in an answer of an accepted request in which every entry is of `PlacedIn` or read
 later, an entry whose outcome holds no `present` source has that outcome as its only outcome in the
 world of the requests that widen the request. -/
-theorem pinned {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : Setup c A L)
+theorem pinned {c : Ctx} {A : Annotations} {es : List Entry} (hS : Setup c A)
     (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ∀ (i : Nat) (e : Entry), es[i]? = some e → ¬ e.outcome.HasPresent →
-      ∀ o, MayOut (c.widening A L) e.place o → o = e.outcome := by
+      ∀ o, MayOut (c.widening A) e.place o → o = e.outcome := by
   intro i
   induction i using Nat.strong_induction_on with
   | _ i ih =>
@@ -511,7 +511,7 @@ theorem pinned {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : 
     refine MayOut.eq_of hnp hpos ?_ ?_ ?_ ?_ ho rfl
     · intro M rs o' hs hr
       have hpin : ∀ ρ a x, Memo.ofEntries (es.take i) ρ = some a → ¬ a.HasPresent →
-          MayOut (c.widening A L) ρ x → x = a := by
+          MayOut (c.widening A) ρ x → x = a := by
         intro ρ a x hM hn hx
         obtain ⟨k, a', hk, hka, hap, hao⟩ := Memo.ofEntries_take hM
         subst hao
@@ -519,7 +519,7 @@ theorem pinned {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : 
         exact ih k hk a' hka hn x hx
       generalize hπ : e.place = π at hs
       cases hs with
-      | step hs _ _ _ =>
+      | step hs _ _ =>
         subst hπ
         let M3 : Memo := fun r => if r ∈ rs then M r else none
         have hs3 : Step c M3 e.place rs o' := by
@@ -603,7 +603,7 @@ theorem pinned {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : 
       · exact Or.inl hs
       · exact Or.inr ⟨rv, f, _, _, hr, hD, hm, hsh, hf, hp⟩
     · intro l b hb hc
-      have hmb : MayBePresent (c.widening A L) ⟨e.place.frame, l⟩ :=
+      have hmb : MayBePresent (c.widening A) ⟨e.place.frame, l⟩ :=
         QueryDepthW.Fix.fix_changes (QueryDepthW.Fix.fix_exists hS) hc
       have hstep := hA.2 i e he
       rcases hpl : e.place with ⟨Φ, x⟩
@@ -618,17 +618,17 @@ theorem pinned {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : 
       exact hnl hp₁
 
 /-- **Pinned**, for the answer of `total`. -/
-theorem pinned_total {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : Setup c A L)
-    (hT : TotalLaw c (c.prog.bound A L.rows) es) {e : Entry} (he : e ∈ es)
-    (hp : ¬ e.outcome.HasPresent) : ∀ o, MayOut (c.widening A L) e.place o → o = e.outcome := by
+theorem pinned_total {c : Ctx} {A : Annotations} {es : List Entry} (hS : Setup c A)
+    (hT : TotalLaw c es) {e : Entry} (he : e ∈ es)
+    (hp : ¬ e.outcome.HasPresent) : ∀ o, MayOut (c.widening A) e.place o → o = e.outcome := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
   exact pinned hS hT.1 hT.placedIn i e hi hp
 
 /-- A place of the answer of `total` whose outcome has no `present` source may have none in the
 world of the requests that widen the request. -/
-theorem not_mayBePresent_total {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) {e : Entry} (he : e ∈ es)
-    (hp : ¬ e.outcome.HasPresent) : ¬ MayBePresent (c.widening A L) e.place := by
+theorem not_mayBePresent_total {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hT : TotalLaw c es) {e : Entry} (he : e ∈ es)
+    (hp : ¬ e.outcome.HasPresent) : ¬ MayBePresent (c.widening A) e.place := by
   rintro ⟨o, ho, hop⟩
   rw [pinned_total hS hT he hp o ho] at hop
   exact hp hop

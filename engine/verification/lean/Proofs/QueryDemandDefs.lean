@@ -1,5 +1,4 @@
 module
-public import Proofs.QueryRenameRoots
 
 /-! The places that the query demands: the places whose records the Rust
 world computes (`world.rs` `ensure`), from an entry, for `query` (`machine.rs` `close`, both

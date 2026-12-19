@@ -1,8 +1,6 @@
 module
 public import Proofs.F1.AnswerScale
 public import Proofs.Apply.Rule
-public import Proofs.Room.RunBounds
-public import Proofs.Machine.CostList
 public import Proofs.Apply.UnitFacts
 public import Proofs.F1.StepPrim
 public import Proofs.Steps.ListsBSide
@@ -41,37 +39,22 @@ theorem pendingOk_of_answer {c : Ctx} {es : List Entry} (hA : IsAnswer c es) :
 
 open Aeneas.Std
 
-/-- The keyed value vector occurs in both the program and the request-specific plan. -/
-theorem keyedRaw_charge (P : Program) (A : Annotations) (N cells heap : Nat) :
-    Room.Lmax P A N * (1 + Room.κ P) * Room.bOutcome ≤ P.queryRoom A N cells heap := by
-  unfold Program.queryRoom
-  exact Lemma.Bytes.le_foldr_max_of_mem (by simp)
-
-theorem keyedRaw_of_room {P : Program} {A : Annotations} {N cells heap : Nat}
-    (h : P.queryRoom A N cells heap ≤ 2 ^ 29) :
-    Room.Lmax P A N * (1 + Room.κ P) < Usize.max := by
-  have cap := (keyedRaw_charge ..).trans h
-  have word : 2 ^ 30 ≤ Usize.max := by scalar_tac
-  unfold Room.bOutcome at cap
-  omega
-
-theorem keyedRaw_of_wide {c : Ctx} {L : Limits} (hs : Setup c c.ann L)
-    (word : 2 ^ 63 ≤ Usize.max) :
-    Room.Lmax c.prog c.ann L.rows * (1 + Room.κ c.prog) < Usize.max := by
-  have cap := (keyedRaw_charge ..).trans hs.planned.hroom
-  unfold Room.bOutcome Room.roomCap at cap
-  omega
-
-/-- `StepSide` of the memo of an answer, for a place that a reachable answer `E` has an entry for. -/
-theorem stepSide_of_answer {c : Ctx} {L : Limits} {es E : List Entry} {π : Place}
-    (hS : Setup c c.ann L) (hR : StepInput c) (hA : IsAnswer c es) (hE : IsAnswer c E)
+/-- `StepSide` of the memo of an answer, for a place that a reachable answer `E` has an entry for.
+The room of the reads and of what the rule gives (`cost`) and of the rows of a keyed list (`raw`)
+are premises: the run establishes them by its checks before the step. -/
+theorem stepSide_of_answer {c : Ctx} {es E : List Entry} {π : Place}
+    (hS : Setup c c.ann) (hR : StepInput c) (hA : IsAnswer c es) (hE : IsAnswer c E)
     (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (sub : ∀ e ∈ es, HasEntry E e.place) (hent : HasEntry E π)
-    (raw : Room.Lmax c.prog c.ann L.rows * (1 + Room.κ c.prog) < Usize.max) :
+    (cost : ∀ rs o, Step c (Memo.ofEntries es) π rs o →
+      rs.dedup.length ≤ Usize.max / 64 ∧ (π.expr.GivesRows → o.listLen ≤ Usize.max / 64))
+    (raw : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ v ts rs os,
+      Memo.ofEntries es ⟨π.frame, le⟩ = some (.val v) → v.asList? = some ts →
+      Keys c (Memo.ofEntries es) ts rs os → os.length ≤ Usize.max / 8) :
     StepSide c (Memo.ofEntries es) π := by
   obtain ⟨Φ, x⟩ := π
   refine
-    { cost := fun rs o hst => cost_of_step hS hA hE hall hent hst
+    { cost := cost
       positions := ?_
       unitFits := ?_
       unitSizes := ?_
@@ -80,7 +63,7 @@ theorem stepSide_of_answer {c : Ctx} {L : Limits} {es E : List Entry} {π : Plac
       product := ?_
       sort := ?_
       keyedTable := ?_
-      keyedRaw := ?_
+      keyedRaw := raw
       keyedRangeLast := ?_
       lookupDistinct := ?_
       lookupRangeLast := ?_
@@ -89,9 +72,9 @@ theorem stepSide_of_answer {c : Ctx} {L : Limits} {es E : List Entry} {π : Plac
   · intro f n args hx
     simp only at hx
     subst hx
-    obtain ⟨d', Γ', a', ns', hF, hO, -⟩ := framed_place hS hE hall hent (by intro m u h; cases h)
+    obtain ⟨d', Γ', a', hF, hO, -⟩ := framed_place hS hE hall hent (by intro m u h; cases h)
     cases hF with
-    | mk hw hi hd hl hn hb =>
+    | mk hw hi hd hl hb =>
       have h1 := occ_binders_le hO (counted_es hR)
       have : Φ.positions.length = Φ.binders.length := by
         simp [Frame.positions, Frame.binders]
@@ -129,30 +112,6 @@ theorem stepSide_of_answer {c : Ctx} {L : Limits} {es E : List Entry} {π : Plac
       · exact ⟨true, by simp [keyedExpr, hx]⟩
     subst hk
     exact keyedTable_proof c es E Φ le index hA hE hall hent rl hm
-  · intro le hx v ts hm hts
-    simp only at hx hm
-    obtain ⟨index, hk⟩ : ∃ index, x = keyedExpr index le := by
-      rcases hx with hx | hx
-      · exact ⟨false, by simp [keyedExpr, hx]⟩
-      · exact ⟨true, by simp [keyedExpr, hx]⟩
-    subst hk
-    obtain ⟨e, he, hpe⟩ := hent
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
-    have step := hE.2 i e hi
-    rw [hpe] at step
-    have agree := agree_answers_take hA hE i
-    rcases keyed_step_shape step with ⟨_, _, _, _, hl, -, -, -, -⟩ | ⟨o, hl, hn⟩
-    · have eq := agree.eq hm hl
-      obtain ⟨entry, mem, -, value⟩ := kd_ofEntries_exists hl
-      have bound := listLen_le_limit hS hE hall
-        (RoomQ.rootListsWithin_Lmax _ _ L.rows hS.planned.haccepted.hshaped)
-        entry (List.mem_of_mem_take mem)
-      rw [value, ← eq] at bound
-      have n : ts.length = (Outcome.val v).listLen := by
-        cases v <;> simp [Value.asList?, Outcome.listLen] at hts ⊢ <;> subst ts <;> simp
-      rw [n]
-      exact lt_of_le_of_lt (Nat.mul_le_mul_right _ bound) raw
-    · exact absurd (agree.eq hm hl).symm (hn _)
   · intro le hx v ts rs os xs hm hts hk hxs rl hp
     simp only at hx hm hk
     obtain ⟨index, hk'⟩ : ∃ index, x = keyedExpr index le := by
@@ -160,7 +119,7 @@ theorem stepSide_of_answer {c : Ctx} {L : Limits} {es E : List Entry} {π : Plac
       · exact ⟨false, by simp [keyedExpr, hx]⟩
       · exact ⟨true, by simp [keyedExpr, hx]⟩
     subst hk'
-    exact keyedRangeLast_proof c L es Φ le index v ts rs os xs hS hA ⟨E, hE, hall, hent⟩ hm hts
+    exact keyedRangeLast_proof c es Φ le index v ts rs os xs hS hA ⟨E, hE, hall, hent⟩ hm hts
       ((listScan_done_iff c _ ts rs os).mpr hk) hxs rl hp
   · intro xt xks hx π' hπ' rows hm
     simp only at hx hπ'

@@ -110,4 +110,40 @@ theorem Program.dim_derived {P : Program} (h : ∀ i, P.MeasureOk i) {m : Nat}
   show f.2 • P.dimFuel g f.1 = f.2 • P.dimFuel P.measures.length f.1
   rw [e2]
 
+namespace Primary
+
+/-- No dimension of the program has a measure in its support that has not a dimension of its own. -/
+theorem support_dimFuel (P : Program) : ∀ (fuel m m' : Nat),
+    m' ∈ (P.dimFuel fuel m).support → P.measures[m']? = some .own := by
+  intro fuel
+  induction fuel with
+  | zero => intro m m' h; simp [Program.dimFuel] at h
+  | succ fuel ih =>
+    intro m m' h
+    simp only [Program.dimFuel] at h
+    cases hm : P.measures[m]? with
+    | none => rw [hm] at h; simp at h
+    | some md =>
+      rw [hm] at h
+      cases md with
+      | own =>
+        have h' : m' = m := Finset.mem_singleton.mp (Finsupp.support_single_subset h)
+        subst h'
+        exact hm
+      | derived fs =>
+        simp only at h
+        suffices key : ∀ gs : List (Nat × Int), m' ∈ (gs.map fun f => f.2 • P.dimFuel fuel f.1).sum.support →
+            P.measures[m']? = some .own from key fs h
+        intro gs
+        induction gs with
+        | nil => intro hg; simp at hg
+        | cons g gs ihg =>
+          intro hg
+          rw [List.map_cons, List.sum_cons] at hg
+          rcases Finset.mem_union.mp (Finsupp.support_add hg) with h1 | h1
+          · exact ih g.1 m' (Finsupp.support_smul h1)
+          · exact ihg h1
+
+end Primary
+
 end Lemma.Ir

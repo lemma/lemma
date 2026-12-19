@@ -31,7 +31,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Ir.FramesSitedProof
 
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {w : World} {A : Annotations}
-  {L : Limits} {wid : Bool}
+  {wid : Bool}
 
 /-! ## A place met, a place visited -/
 

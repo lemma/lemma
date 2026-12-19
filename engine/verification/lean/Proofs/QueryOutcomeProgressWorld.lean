@@ -35,7 +35,7 @@ namespace OutcomeReach
 
 open Demand QueryDepthW QueryDepthW.TS
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## A memo typed everywhere -/
 
@@ -58,7 +58,7 @@ theorem valTyW_inst_of {P : Program} {Φ : Frame} {v : Value} {Es : Elem} {n : N
 /-! ## `unique` and `index` over a total typed memo -/
 
 /-- **The keys of the elements of a list of instances have reads**, over a total typed memo. -/
-theorem keys_total (H : Hyp w A L) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
+theorem keys_total (H : Hyp w A) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
     {Φ : Frame} {Es : Elem} {s : Finset Nat} {ps : List KeyPart} (hs : Es.instDefs = some s)
     (hk : KeyParts w.ctx.prog s ps) :
     ∀ ts : List Thunk, (∀ t ∈ ts, ThunkTyW w.ctx.prog A Φ t (.elem Es) 0) →
@@ -89,7 +89,7 @@ theorem keys_total (H : Hyp w A L) {M : Memo} (htot : Total M) (hM : MemoTyW w.c
       exact ⟨_, _, Keys.cons hF hplc hG hK⟩
 
 /-- **`unique` and `index` have a step over a total typed memo** at a well-typed place. -/
-theorem total_uniqIndex (H : Hyp w A L) {M : Memo} (htot : Total M)
+theorem total_uniqIndex (H : Hyp w A) {M : Memo} (htot : Total M)
     (hM : MemoTyW w.ctx.prog A M) {Φ : Frame} {e l : Expr} (he : e = .unique l ∨ e = .index l)
     {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
     (hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ ns a) : ∃ rs o, Step w.ctx M ⟨Φ, e⟩ rs o := by
@@ -97,7 +97,7 @@ theorem total_uniqIndex (H : Hyp w A L) {M : Memo} (htot : Total M)
   have hb0 : e.bodyOp? = none := by rcases he with rfl | rfl <;> rfl
   have hg : ¬ e.IsGiven := by rcases he with rfl | rfl <;> simp [Expr.IsGiven]
   obtain ⟨al, -, hal⟩ := occ_one H hP.1 hpe hb0 hg
-  obtain ⟨T, hT⟩ := infra.occTyped w.ctx A L d Γ ns _ a H.setup hP.1
+  obtain ⟨T, hT⟩ := infra.occTyped w.ctx A d Γ ns _ a H.setup hP.1
     (by rcases he with rfl | rfl <;> simp [Expr.IsSizeOf])
   obtain ⟨T0, -, hP0⟩ := Typed.principal hT
   obtain ⟨Es, s, ps, hlT, hs, hk⟩ : ∃ Es s ps, Typed w.ctx.prog Γ l (.list Es) ∧
@@ -138,20 +138,20 @@ theorem total_uniqIndex (H : Hyp w A L) {M : Memo} (htot : Total M)
 
 /-- A tied occurrence of the size of a unit is the size of a unit of its definition, owned by no
 member, in a scope with no binder. -/
-theorem occR_sizeOf {c : Ctx} (hS : Setup c A L) {d : Nat} {Γ : Scope} {ns : List Nat}
+theorem occR_sizeOf {c : Ctx} (hS : Setup c A) {d : Nat} {Γ : Scope}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {m u : Nat} {a : Ann}
-    (h : OccR c.prog A d Γ ns ops oe ow (.sizeOf m u) a) :
+    (h : OccR c.prog A d Γ ops oe ow (.sizeOf m u) a) :
     ow = none ∧ Γ = ⟨d, []⟩ ∧ ∃ (D : Definition) (t : Table) (r : UnitRow),
       c.prog.definitions[d]? = some D ∧ t ∈ D.tables ∧ r ∈ t.rows ∧ t.measure = m ∧
         r.name = u := by
   generalize hx : Expr.sizeOf m u = x at h
   cases h with
   | member hD hm =>
-    have ht := ((hS.planned.haccepted.htyped.2.2 _ _ hD).2.1 _ hm).2.2.2.1
+    have ht := ((hS.planned.htyped.2.2 _ _ hD).2.1 _ hm).2.2.2.1
     rw [← hx] at ht
     exact absurd trivial ht.not_sizeOf
   | size hD ht hr =>
-    have hT := ((hS.planned.haccepted.htyped.2.2 _ _ hD).2.2 _ ht _ hr).1
+    have hT := ((hS.planned.htyped.2.2 _ _ hD).2.2 _ ht _ hr).1
     rw [← hx] at hT
     exact absurd trivial hT.not_sizeOf
   | sizeOf hD ht hr =>
@@ -171,12 +171,12 @@ theorem occR_sizeOf {c : Ctx} (hS : Setup c A L) {d : Nat} {Γ : Scope} {ns : Li
 
 /-- **The rule of a tied, well-typed place that is no unknown element has a step over a total memo
 typed in the world**, with the numbers of literals, positive sizes and the walk. -/
-theorem world_step_total (H : Hyp w A L) {M : Memo} (htot : Total M)
+theorem world_step_total (H : Hyp w A) {M : Memo} (htot : Total M)
     (hM : MemoTyW w.ctx.prog A M) (hlit : LitMemo M) (hsize : SizeMemo M) (hW : WalkRules w.ctx M)
     {π : Place} {d : Nat} {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {a : Ann}
     (hd : d = π.frame.instance.definition)
-    (hocc : OccR w.ctx.prog A d Γ ns ops π.frame.operators π.frame.owner π.expr a)
-    (hF : FrameTyW w.ctx.prog A π.frame Γ ns) : ∃ rs o, Step w.ctx M π rs o := by
+    (hocc : OccR w.ctx.prog A d Γ ops π.frame.operators π.frame.owner π.expr a)
+    (hF : FrameTyW w.ctx.prog A π.frame Γ) : ∃ rs o, Step w.ctx M π rs o := by
   have hP : PlaceTyW w.ctx.prog A π d Γ ns a := ⟨hocc.toOcc, hF⟩
   have G : ∀ {Φ e}, π = ⟨Φ, e⟩ → (∀ op es, e ≠ .prim op es) → (∀ fs, e ≠ .unit fs) →
       ¬ e.IsSizeOf → StepReads w.ctx M (fun _ => True) Φ e Γ := by
@@ -267,8 +267,8 @@ theorem world_step_total (H : Hyp w A L) {M : Memo} (htot : Total M)
     simp only [Frame.owner] at hown
     subst hl0 hown
     have hj : InstTyW w.ctx.prog A i := hi
-    have hsz := Definition.size_of_mem (H.setup.planned.haccepted.htyped.2.2 _ D hD).1 ht hr
-    have hT := ((H.setup.planned.haccepted.htyped.2.2 _ D hD).2.2 t ht r hr).1
+    have hsz := Definition.size_of_mem (H.setup.planned.htyped.2.2 _ D hD).1 ht hr
+    have hT := ((H.setup.planned.htyped.2.2 _ D hD).2.2 t ht r hr).1
     exact total_sizeOf (j := i) htot ⟨D, r.size, hD, hsz⟩ fun D' e' hD' he' v hv => by
       rw [hD] at hD'
       cases hD'
@@ -299,7 +299,7 @@ theorem compMemo_typed {π : Place} {pre : List Place} {M : Memo}
 /-- **Every typed progress of the world holds** (`WorldProgressTyped`). -/
 theorem worldProgressTyped : WorldProgressTyped w A := by
   intro π hπ he hc hout
-  obtain ⟨L, H⟩ := reached_hyp hπ
+  obtain ⟨H⟩ := reached_hyp hπ
   have hg := reached_good hπ
   obtain ⟨⟨r0, l0, d, Γ, ns, ops, a, hd, hocc, hF, -⟩, -⟩ := hg
   have hP : PlaceTyW w.ctx.prog A π d Γ ns a := ⟨hocc.toOcc, hF⟩

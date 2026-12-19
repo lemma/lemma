@@ -32,10 +32,10 @@ def TiedP (c : Ctx) (A : Annotations) (π : Place) : Prop := ∃ r l, c.Tied A �
 /-- The frame of a place is typed in the scope of every tied occurrence of any expression in it: it
 depends on the frame only, so a part read in the same frame is typed too. -/
 def TiedTy (c : Ctx) (A : Annotations) (π : Place) : Prop :=
-  ∀ (x : Expr) (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
+  ∀ (x : Expr) (d : Nat) (Γ : Scope) (ops : List (Nat × Nat)) (a : Ann),
     d = π.frame.instance.definition →
-    OccR c.prog A d Γ ns ops π.frame.operators π.frame.owner x a →
-    FrameTyFor .structural c.prog A π.frame Γ ns
+    OccR c.prog A d Γ ops π.frame.operators π.frame.owner x a →
+    FrameTy c.prog A π.frame Γ
 
 /-- What a request makes of an instance at its path: a row of a list is of a list the request has a
 key for, and a member the request gives a key for is a `given` that no argument binds. -/
@@ -97,12 +97,12 @@ def FrameClosed (c : Ctx) (A : Annotations) (S : Frame → Prop) (Ψ : Frame) : 
     ValRk c A S ⟨Ψ.instance.frame l, .given l fb⟩ v) ∧
   InstReq c Ψ.instance ∧
   -- the instance is typed, and it sits at the site of its path
-  InstTyFor .structural c.prog A Ψ.instance ∧
+  InstTy c.prog A Ψ.instance ∧
   (∀ d, c.evidence.site Ψ.instance.path = some d → d = Ψ.instance.definition) ∧
   -- the frame is typed in the scope of every tied occurrence of any expression in it
-  (∀ (x : Expr) (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
+  (∀ (x : Expr) (d : Nat) (Γ : Scope) (ops : List (Nat × Nat)) (a : Ann),
     d = Ψ.instance.definition →
-    OccR c.prog A d Γ ns ops Ψ.operators Ψ.owner x a → FrameTyFor .structural c.prog A Ψ Γ ns)
+    OccR c.prog A d Γ ops Ψ.operators Ψ.owner x a → FrameTy c.prog A Ψ Γ)
 
 /-- A frame is good: it is in a set of frames that is closed. -/
 def FrameRk (c : Ctx) (A : Annotations) (Φ : Frame) : Prop :=
@@ -120,7 +120,7 @@ def RankO (c : Ctx) (A : Annotations) (π : Place) (o : Outcome) : Prop :=
 /-- A place is framed and ranked: its frame is typed in the scope of a tied occurrence, and its
 frame is good. -/
 def FramedR (c : Ctx) (A : Annotations) (π : Place) : Prop :=
-  FramedGFor .structural c A π ∧ TiedP c A π ∧ TiedTy c A π ∧ FrameRk c A π.frame
+  FramedG c A π ∧ TiedP c A π ∧ TiedTy c A π ∧ FrameRk c A π.frame
 
 /-- A memo holds only framed and ranked places, with outcomes that are typed and ranked. -/
 def MemoR (c : Ctx) (A : Annotations) (M : Memo) : Prop :=
@@ -158,23 +158,23 @@ structure RankFamilies : Prop where
 
 /-- The places of the root instance are framed and ranked. -/
 def RootsRank : Prop :=
-  ∀ (c : Ctx) (A : Annotations) (L : Limits) (π : Place), Setup c A L → c.RootPlace π →
+  ∀ (c : Ctx) (A : Annotations) (π : Place), Setup c A → c.RootPlace π →
     FramedR c A π
 
 /-- The places swept in a memo of framed and ranked places with ranked outcomes are framed and
 ranked. -/
 def SweptRank : Prop :=
-  ∀ (c : Ctx) (A : Annotations) (L : Limits) (M : Memo), Setup c A L → MemoR c A M →
+  ∀ (c : Ctx) (A : Annotations) (M : Memo), Setup c A → MemoR c A M →
     ∀ π, Swept c M π → FramedR c A π
 
 /-- Theorem 2 from progress for the framed and ranked places with typed and ranked outcomes, ordered by
 `Ctx.Lower`. -/
-theorem answerExists_of_rank (hprog : ∀ (c : Ctx) (A : Annotations) (L : Limits), Setup c A L →
+theorem answerExists_of_rank (hprog : ∀ (c : Ctx) (A : Annotations), Setup c A →
       Progress c (FramedR c A) (RankO c A) (c.Lower A))
-    (hclo : SweptRank) (c : Ctx) (A : Annotations) (L : Limits) : AnswerExists c A L := by
+    (hclo : SweptRank) (c : Ctx) (A : Annotations) : AnswerExists c A := by
   intro hS
   obtain ⟨G, hG, -, -⟩ := weak_of_progress (c.lower_wf A) (fun a b d h h' => c.lower_trans A h h')
-    (hprog c A L hS) (fun M hM π hsw => hclo c A L M hS hM π hsw)
+    (hprog c A hS) (fun M hM π hsw => hclo c A M hS hM π hsw)
   exact answer_of_weak hS hG
 
 end Lemma.Ir

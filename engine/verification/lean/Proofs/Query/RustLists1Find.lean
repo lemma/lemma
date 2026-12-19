@@ -26,7 +26,7 @@ namespace AbsStep
 open Classical
 open QueryDepthW Family Decide RecordJoin
 
-variable {w : World}
+variable {w : Late.World}
 
 /-- The conditions that `find` looks at (its `reps`): each while every earlier one may be
 `false`. -/
@@ -70,14 +70,14 @@ theorem fScan_lt {R : Place → ARec} : ∀ {ps : List Place} {j : Nat}, j < ps.
 
 /-- **Every earlier condition may be `false`**, by the reps of the conditions looked at. -/
 theorem earlier_scan {R : Place → ARec} {ps : List Place}
-    (hA : ∀ ρ ∈ fScan R ps, ARec.Rep w ρ (R ρ)) : ∀ j,
-    (∀ (i : Nat) ρ, i < j → ps[i]? = some ρ → MayOut w ρ (.val (.bool false))) ↔
+    (hA : ∀ ρ ∈ fScan R ps, Late.ARec.Rep w ρ (R ρ)) : ∀ j,
+    (∀ (i : Nat) ρ, i < j → ps[i]? = some ρ → Late.MayOut w ρ (.val (.bool false))) ↔
       (∀ (i : Nat) ρ, i < j → ps[i]? = some ρ → (R ρ).rep.mayBool false = true)
   | 0 => by simp
   | j + 1 => by
     have ih := earlier_scan hA j
     have hmem : (∀ (i : Nat) ρ, i < j → ps[i]? = some ρ → (R ρ).rep.mayBool false = true) →
-        ∀ ρ, ps[j]? = some ρ → ARec.Rep w ρ (R ρ) := by
+        ∀ ρ, ps[j]? = some ρ → Late.ARec.Rep w ρ (R ρ) := by
       intro h ρ hρ
       have hj : j < ps.length := (List.getElem?_eq_some_iff.mp hρ).1
       have hl := fScan_lt hj h
@@ -130,10 +130,10 @@ def forcesB (R : Place → ARec) : Thunk → Bool
 /-- What `find` of `astep/lists.rs` joins over a list of the elements `ts` whose conditions are at
 the places `ps`, as a set of outcomes: what forcing an element that may be found gives, the
 violations of a condition below `findReads`, and that nothing matches. -/
-def FRust (w : World) (R : Place → ARec) (Φ : Frame) (ts : List Thunk) (ps : List Place)
+def FRust (w : Late.World) (R : Place → ARec) (Φ : Frame) (ts : List Thunk) (ps : List Place)
     (o : Outcome) : Prop :=
   (∃ j t, foundAt (ps.map fun ρ => (R ρ).rep) (ts.map (forcesB R)) j = true ∧ ts[j]? = some t ∧
-      ForceOut w t o) ∨
+      Late.ForceOut w t o) ∨
   (∃ j ρ, j < findReads (ps.map fun ρ => (R ρ).rep) (ts.map (forcesB R)) ∧ ps[j]? = some ρ ∧
       ViolOut w ρ o) ∨
   (o = w.ctx.raise Φ (.match_ []) ∧
@@ -154,14 +154,14 @@ theorem elementPlaces_length (op : Expr) (ts : List Thunk) :
 /-- **The outcomes of `find`** over the one list `v` of its list place are what the Rust joins, when
 the records of the conditions it looks at are exact, and so are those of the places of the
 elements it forces (`hF`). -/
-theorem frust_iff {R : Place → ARec} (hpin : ∀ o, MayOut w ⟨Φ, l⟩ o ↔ o = .val v)
+theorem frust_iff {R : Place → ARec} (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v)
     (hv : v.asList? = some ts) (hch : ¬ w.Changes ⟨Φ, l⟩)
-    (hA : ∀ ρ ∈ fScan R (elementPlaces (.find l cond) Φ ts cond), ARec.Rep w ρ (R ρ))
+    (hA : ∀ ρ ∈ fScan R (elementPlaces (.find l cond) Φ ts cond), Late.ARec.Rep w ρ (R ρ))
     (hF : ∀ j t e Ψ, j < (fScan R (elementPlaces (.find l cond) Φ ts cond)).length →
       ts[j]? = some t → t = .pending e Ψ →
       (R ⟨Φ.extend (.find l cond) t (j + 1), cond⟩).rep.mayBool true = true →
-      ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)) (o : Outcome) :
-    (∃ M rs, AStep w M ⟨Φ, .find l cond⟩ rs o ∧ Valid w M rs) ↔
+      Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)) (o : Outcome) :
+    (∃ M rs, Late.AStep w M ⟨Φ, .find l cond⟩ rs o ∧ Valid w M rs) ↔
       FRust w R Φ ts (elementPlaces (.find l cond) Φ ts cond) o := by
   set ps := elementPlaces (.find l cond) Φ ts cond with hps
   have hget := elementPlaces_get (Φ := Φ) (cond := cond) (.find l cond) ts
@@ -170,7 +170,7 @@ theorem frust_iff {R : Place → ARec} (hpin : ∀ o, MayOut w ⟨Φ, l⟩ o ↔
   have hE := earlier_scan (w := w) hA
   -- `Earlier` of `find_outcomes` by the places
   have hEar : ∀ j, Earlier w (.find l cond) Φ cond 1 ts j ↔
-      ∀ (i : Nat) ρ, i < j → ps[i]? = some ρ → MayOut w ρ (.val (.bool false)) := by
+      ∀ (i : Nat) ρ, i < j → ps[i]? = some ρ → Late.MayOut w ρ (.val (.bool false)) := by
     intro j
     rw [earlier_one]
     constructor
@@ -187,7 +187,7 @@ theorem frust_iff {R : Place → ARec} (hpin : ∀ o, MayOut w ⟨Φ, l⟩ o ↔
   -- the condition at `j` is looked at when every earlier one may be `false`
   have hlook : ∀ j t, ts[j]? = some t →
       (∀ (i : Nat) ρ, i < j → ps[i]? = some ρ → (R ρ).rep.mayBool false = true) →
-      j < (fScan R ps).length ∧ ARec.Rep w ⟨Φ.extend (.find l cond) t (j + 1), cond⟩
+      j < (fScan R ps).length ∧ Late.ARec.Rep w ⟨Φ.extend (.find l cond) t (j + 1), cond⟩
         (R ⟨Φ.extend (.find l cond) t (j + 1), cond⟩) := by
     intro j t ht h
     have hj : j < ps.length := by
@@ -200,7 +200,7 @@ theorem frust_iff {R : Place → ARec} (hpin : ∀ o, MayOut w ⟨Φ, l⟩ o ↔
   -- whether an element looked at may be forced
   have hforce : ∀ j t, j < (fScan R ps).length → ts[j]? = some t →
       (R ⟨Φ.extend (.find l cond) t (j + 1), cond⟩).rep.mayBool true = true →
-      (forcesB R t = true ↔ ∃ o, ForceOut w t o) := by
+      (forcesB R t = true ↔ ∃ o, Late.ForceOut w t o) := by
     intro j t hl ht hb
     cases t with
     | ready u => exact ⟨fun _ => ⟨_, .ready⟩, fun _ => rfl⟩

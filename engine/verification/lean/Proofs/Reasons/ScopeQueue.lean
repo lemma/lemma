@@ -1,7 +1,6 @@
 module
 public import Proofs.Reasons.ScopeWalk
 public import Proofs.Plan.OccWalk
-public import Proofs.Plan.BoundWithin
 
 /-! `ann_positions` of `engine/src/core/plan/scope_reasons.rs`: the queue holds the nodes that the paths of the
 root lead to by the walk of the evidence (`Expr.AnnStep`), each once with its path. -/
@@ -27,7 +26,7 @@ theorem extended_spec (path : Slice Usize) (k : Usize) (h : path.val.length + 1 
 
 
 theorem kidItems_eq_kidsOf_length (it : Nd × List Nat) :
-    (kidItems kidsB it).length = (kidsOf 0 it.1.2.2 it.1.2.1 it.1.1).length := by
+    (kidItems kidsB it).length = (kidsOf it.1.2.2 it.1.2.1 it.1.1).length := by
   rw [kidItems_length, kidsB_eq_kidsOf]
   simp
 
@@ -35,7 +34,7 @@ theorem kidItems_eq_kidsOf_length (it : Nd × List Nat) :
 theorem ann_inner_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (L : List (Nd × List Nat)) (it : Nd × List Nat) (next : Usize)
     (hnext : L[next.val]? = some it) (kids : alloc.vec.Vec plan.occurrences.Occurrence)
-    (hkids : List.Forall₂ (OccurrenceRep rp ra) kids.val (kidsOf 0 it.1.2.2 it.1.2.1 it.1.1))
+    (hkids : List.Forall₂ (OccurrenceRep rp ra) kids.val (kidsOf it.1.2.2 it.1.2.1 it.1.1))
     (hroom : L.length + (kidItems kidsB it).length ≤ 4294967295)
     (hpl : it.2.length + 1 ≤ 4294967295)
     (queue : alloc.vec.Vec plan.scope_reasons.AnnPos)
@@ -57,12 +56,12 @@ theorem ann_inner_spec (rp : ir.program.Program) (ra : ir.annotations.Annotation
     by_cases hlt : i.val < kids.val.length
     · have hlt' : i < alloc.vec.Vec.len kids := (vec_len_lt kids i).mpr hlt
       simp only [hlt', ↓reduceIte]
-      have hkl : i.val < (kidsOf 0 it.1.2.2 it.1.2.1 it.1.1).length := by
+      have hkl : i.val < (kidsOf it.1.2.2 it.1.2.1 it.1.1).length := by
         rw [← hkids.length_eq]; exact hlt
-      obtain ⟨kk, hkk⟩ : ∃ kk, (kidsOf 0 it.1.2.2 it.1.2.1 it.1.1)[i.val]? = some kk :=
+      obtain ⟨kk, hkk⟩ : ∃ kk, (kidsOf it.1.2.2 it.1.2.1 it.1.1)[i.val]? = some kk :=
         ⟨_, List.getElem?_eq_getElem hkl⟩
       obtain ⟨o, ho, horep⟩ := forall₂_getElem?' hkids hkk
-      have hkb : (kidsB it.1)[i.val]? = some (kk.1, kk.2.2.2, kk.2.2.1) := by
+      have hkb : (kidsB it.1)[i.val]? = some (kk.1, kk.2.2, kk.2.1) := by
         rw [kidsB_eq_kidsOf]
         simp [List.getElem?_map, hkk]
       have hitem := kidItems_getElem? kidsB it i.val _ hkb
@@ -86,12 +85,12 @@ theorem ann_inner_spec (rp : ir.program.Program) (ra : ir.annotations.Annotation
       have hin : i.val < nameLimit := by
         unfold nameLimit; omega
       have htake : (kidItems kidsB it).take (i.val + 1) = (kidItems kidsB it).take i.val ++
-          [((kk.1, kk.2.2.2, kk.2.2.1), it.2 ++ [i.val])] := by
+          [((kk.1, kk.2.2, kk.2.1), it.2 ++ [i.val])] := by
         rw [List.take_add_one, hitem]; rfl
       refine ⟨by omega, ?_, by omega⟩
       rw [hqueue1, hi1, htake, ← List.append_assoc]
       refine List.rel_append hqi (List.Forall₂.cons ?_ List.Forall₂.nil)
-      refine ⟨horep.1, horep.2.2.2, horep.2.2.1, ?_⟩
+      refine ⟨horep.1, horep.2.2, horep.2.1, ?_⟩
       show List.Forall₂ NatRep path.val (it.2 ++ [i.val])
       rw [hpathv]
       have h := List.rel_append hpath (List.Forall₂.cons (⟨rfl, hin⟩ : NatRep i i.val)
@@ -140,12 +139,12 @@ theorem ann_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
       have hroom := hI.room hw hit
       have hpos := hw.pos it.1
       obtain ⟨kids, hkids, hkrep⟩ := children_spec hin
-        { expr := v.expr, frames := 0#u128, in_body := v.in_body, ann := v.ann } it.1.1 it.1.2.1
-        hvrep.1 hvrep.2.1 hpl 0 (by simp)
+        { expr := v.expr, in_body := v.in_body, ann := v.ann } it.1.1 it.1.2.1
+        hvrep.1 hvrep.2.1 hpl
       rw [hkids]
       simp only [bind_ok]
       have hkrep' : List.Forall₂ (OccurrenceRep rp ra) kids.val
-          (kidsOf 0 it.1.2.2 it.1.2.1 it.1.1) := by
+          (kidsOf it.1.2.2 it.1.2.1 it.1.1) := by
         rw [← hvrep.2.2.1]
         exact hkrep
       step with ann_inner_spec rp ra L it nx hit kids hkrep' (by simp only [wB] at hroom hbig ⊢; omega)

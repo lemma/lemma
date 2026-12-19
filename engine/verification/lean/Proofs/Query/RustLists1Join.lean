@@ -1,6 +1,7 @@
 module
 
 public import Proofs.Query.RustLists1Base
+public import Proofs.Query.WorldRepMono
 
 /-! The loops of `junction` of `astep/lists.rs` after the scan.
 
@@ -20,7 +21,7 @@ namespace Lemma.Link.QueryLists
 
 open Lemma.Link Lemma.Link.HeapSpec Lemma.Ir Lemma.Ir.AbsStep Lemma.Ir.RecordJoin
 open Lemma.Link.QueryTable Lemma.Link.QuerySearch Lemma.Link.Lists Lemma.Link.QueryDecide
-open Lemma.Link.QueryWorld (repRep_mono)
+open Lemma.Link.WorldMono (repRep_mono)
 open Lemma.Ir.Decide (rigid_bool)
 
 variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -207,10 +208,10 @@ theorem violationRep_size (a : ARep) :
   split <;> rfl
 
 /-- The violations that the first `k` places of `sc` may have. -/
-def VSet (w : World) (sc : List Place) (k : Nat) (o : Outcome) : Prop :=
+def VSet (w : Late.World) (sc : List Place) (k : Nat) (o : Outcome) : Prop :=
   ∃ ρ ∈ sc.take k, ViolOut w ρ o
 
-theorem vSet_succ {w : World} {sc : List Place} {k : Nat} {ρ : Place} (hρ : sc[k]? = some ρ)
+theorem vSet_succ {w : Late.World} {sc : List Place} {k : Nat} {ρ : Place} (hρ : sc[k]? = some ρ)
     (o : Outcome) : VSet w sc (k + 1) o ↔ VSet w sc k o ∨ ViolOut w ρ o := by
   simp only [VSet, List.take_add_one, hρ, Option.toList_some, List.mem_append,
     List.mem_singleton]
@@ -234,7 +235,7 @@ theorem all_take_succ {P : Place → Prop} {sc : List Place} {k : Nat} {ρ : Pla
 
 /-- What the loop of the flags has found over the first `k` places, while every one may be
 another outcome than the absorbing boolean. -/
-def FlagsInv (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w : World) (b : Bool)
+def FlagsInv (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w : Late.World) (b : Bool)
     (R : Place → ARec) (sc : List Place) (k : Nat) (values : Bool)
     (violation : Option eval.query.table.Rep) : Prop :=
   (values = true ↔ ∀ ρ ∈ sc.take k, otherValue b (R ρ).rep = true) ∧
@@ -246,10 +247,10 @@ def FlagsInv (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w : World) 
 /-- **The loop of the flags** (lines 355 to 366): whether every one of the first `n` places may be
 another outcome than the absorbing boolean, and then whether every one may be a value that is not
 it, and the join of the violation reps. -/
-theorem flags_loop_spec {w : World} (hw : WfHeap nodes heap)
+theorem flags_loop_spec {w : Late.World} (hw : WfHeap nodes heap)
     {reps : alloc.vec.Vec eval.query.table.Rep} {sc : List Place} {R : Place → ARec}
     (hr : List.Forall₂ (RepRep nodes heap) reps.val (sc.map fun ρ => (R ρ).rep))
-    (hE : ∀ ρ ∈ sc, ARec.Rep w ρ (R ρ)) (b : Bool) (n : Usize) (e0 : Bool)
+    (hE : ∀ ρ ∈ sc, Late.ARec.Rep w ρ (R ρ)) (b : Bool) (n : Usize) (e0 : Bool)
     (he0 : e0 = true → n.val ≤ sc.length) :
     eval.query.astep.lists.junction_loop0_loop1 heap b n reps e0 true none 0#usize ⦃ x =>
       (x.1 = true ↔ e0 = true ∧ ∀ ρ ∈ sc.take n.val, (R ρ).rep.mayNot b = true) ∧

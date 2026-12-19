@@ -137,12 +137,12 @@ theorem forall₂_concat_inv {α β : Type _} {R : α → β → Prop} :
       exact ⟨.cons h1 h3, h4⟩
 
 /-- The occurrences of an occurrence are itself and those of its children. -/
-theorem occOf_cons (it : Expr × Nat × Bool × Ann) :
-    occOf it = it :: (kidsOf it.2.1 it.2.2.1 it.2.2.2 it.1).flatMap occOf := by
-  obtain ⟨e, F, b, a⟩ := it
-  exact occB_unfold F b a e
+theorem occOf_cons (it : Expr × Bool × Ann) :
+    occOf it = it :: (kidsOf it.2.1 it.2.2 it.1).flatMap occOf := by
+  obtain ⟨e, b, a⟩ := it
+  exact occB_unfold b a e
 
-theorem flatMap_occOf_length (L : List (Expr × Nat × Bool × Ann)) :
+theorem flatMap_occOf_length (L : List (Expr × Bool × Ann)) :
     L.length ≤ (L.flatMap occOf).length := by
   induction L with
   | nil => simp
@@ -152,10 +152,10 @@ theorem flatMap_occOf_length (L : List (Expr × Nat × Bool × Ann)) :
     omega
 
 /-- The walk takes the last of the stack, and puts its children, the first last. -/
-theorem occ_step (T O Lr0 : List (Expr × Nat × Bool × Ann)) (it : Expr × Nat × Bool × Ann)
+theorem occ_step (T O Lr0 : List (Expr × Bool × Ann)) (it : Expr × Bool × Ann)
     (h : T = O ++ (Lr0 ++ [it]).reverse.flatMap occOf) :
     T = (O ++ [it]) ++
-      (Lr0 ++ (kidsOf it.2.1 it.2.2.1 it.2.2.2 it.1).reverse).reverse.flatMap occOf := by
+      (Lr0 ++ (kidsOf it.2.1 it.2.2 it.1).reverse).reverse.flatMap occOf := by
   rw [h]
   simp only [List.reverse_append, List.reverse_reverse, List.flatMap_append, List.reverse_singleton,
     List.flatMap_cons, occOf_cons it, List.append_assoc, List.cons_append,
@@ -171,7 +171,7 @@ theorem hasExpr_parts_of_counted {P : Program} (hc : P.Counted) {e : Expr} (h : 
   unfold nameLimit at hc
   omega
 
-theorem mem_of_mem_pending {T O Lr : List (Expr × Nat × Bool × Ann)} {it : Expr × Nat × Bool × Ann}
+theorem mem_of_mem_pending {T O Lr : List (Expr × Bool × Ann)} {it : Expr × Bool × Ann}
     (hT : T = O ++ Lr.reverse.flatMap occOf) (h : it ∈ Lr) : it ∈ T := by
   rw [hT]
   refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨it, List.mem_reverse.mpr h, ?_⟩)
@@ -182,7 +182,7 @@ theorem mem_of_mem_pending {T O Lr : List (Expr × Nat × Bool × Ann)} {it : Ex
 theorem children_ids_lt {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     (hwf : WfExprs rp.exprs.nodes.val) (o : plan.occurrences.Occurrence) (e : Expr) (x : Ann)
     (hE : ExprRep rp.exprs.nodes.val o.expr.val e) (v : alloc.vec.Vec plan.occurrences.Occurrence)
-    (F : Nat) (hv : List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf F o.in_body x e)) :
+    (hv : List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf o.in_body x e)) :
     ∀ k ∈ v.val, k.expr.val < o.expr.val := by
   intro k hk
   obtain ⟨n, hn⟩ := occ_exprrep_node hE
@@ -196,11 +196,11 @@ theorem children_ids_lt {rp : ir.program.Program} {ra : ir.annotations.Annotatio
 
 theorem children_len_le {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     (e : Expr) (x : Ann) (o : plan.occurrences.Occurrence)
-    (v : alloc.vec.Vec plan.occurrences.Occurrence) (F : Nat)
-    (hv : List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf F o.in_body x e)) :
+    (v : alloc.vec.Vec plan.occurrences.Occurrence)
+    (hv : List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf o.in_body x e)) :
     v.val.length ≤ e.parts.length := by
   rw [hv.length_eq]
-  exact kidsOf_length_le _ _ _ _
+  exact kidsOf_length_le _ _ _
 
 
 abbrev OccState := alloc.vec.Vec plan.occurrences.Occurrence ×
@@ -211,8 +211,8 @@ abbrev occBody (rp : ir.program.Program) (ra : ir.annotations.Annotations) (q : 
 
 /-- The allocated stack includes every stale slot above the cursor. -/
 def OccPending (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (T : List (Expr × Nat × Bool × Ann)) (q : OccState) : Prop :=
-  ∃ O Lr : List (Expr × Nat × Bool × Ann),
+    (T : List (Expr × Bool × Ann)) (q : OccState) : Prop :=
+  ∃ O Lr : List (Expr × Bool × Ann),
     List.Forall₂ (OccurrenceRep rp ra) q.1.val O ∧
     List.Forall₂ (OccurrenceRep rp ra) (q.2.1.val.take q.2.2.val) Lr ∧
     T = O ++ Lr.reverse.flatMap occOf ∧ q.2.2.val ≤ q.2.1.val.length ∧
@@ -220,10 +220,10 @@ def OccPending (rp : ir.program.Program) (ra : ir.annotations.Annotations)
 
 /-- The stack of the walk stands for the occurrences that are left. -/
 theorem occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : BudgetInputs rp ra P A) (T : List (Expr × Nat × Bool × Ann))
+    {A : Annotations} (hin : BudgetInputs rp ra P A) (T : List (Expr × Bool × Ann))
     (hTb : T.length ≤ Usize.max) (hH : ∀ it ∈ T, P.HasExpr it.1)
     (out stack : alloc.vec.Vec plan.occurrences.Occurrence) (top : Usize)
-    (O Lr : List (Expr × Nat × Bool × Ann))
+    (O Lr : List (Expr × Bool × Ann))
     (hO : List.Forall₂ (OccurrenceRep rp ra) out.val O)
     (hS : List.Forall₂ (OccurrenceRep rp ra) (stack.val.take top.val) Lr)
     (hT : T = O ++ Lr.reverse.flatMap occOf) (htl : top.val ≤ stack.val.length)
@@ -266,16 +266,16 @@ theorem occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
         simp
       rw [htk] at hS
       obtain ⟨hS0, hSo⟩ := forall₂_concat_inv hS
-      obtain ⟨e', F', b', a'⟩ := it
-      obtain ⟨hE, hF, hb, hX⟩ := hSo
-      simp only at hE hF hb hX
-      have hit : (e', F', b', a') ∈ T := mem_of_mem_pending hT (by simp)
+      obtain ⟨e', b', a'⟩ := it
+      obtain ⟨hE, hb, hX⟩ := hSo
+      simp only at hE hb hX
+      have hit : (e', b', a') ∈ T := mem_of_mem_pending hT (by simp)
       have hHE : P.HasExpr e' := hH _ hit
       have hpl := hasExpr_parts_of_counted hrep.2.2.1 hHE
       -- the counts
       have hTlen : O.length + (Lr0.length + 1) ≤ T.length := by
-        have h1 := flatMap_occOf_length (Lr0 ++ [(e', F', b', a')]).reverse
-        have h2 : T.length = O.length + ((Lr0 ++ [(e', F', b', a')]).reverse.flatMap occOf).length := by
+        have h1 := flatMap_occOf_length (Lr0 ++ [(e', b', a')]).reverse
+        have h2 : T.length = O.length + ((Lr0 ++ [(e', b', a')]).reverse.flatMap occOf).length := by
           rw [hT]; simp
         simp only [List.length_reverse, List.length_append, List.length_singleton] at h1
         omega
@@ -283,21 +283,21 @@ theorem occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
       have hol : out.val.length < Usize.max := by omega
       step as ⟨out1, hout1⟩
       obtain ⟨kv, hkv, hkrel⟩ := children_of_annotations (rp := rp) hwa
-        stack.val[top1.val] e' a' hE hX hpl F' hF
+        stack.val[top1.val] e' a' hE hX hpl
       rw [hkv]
       simp only [bind_ok]
       rw [hb] at hkrel
-      have hkl : kv.val.length = (kidsOf F' b' a' e').length := hkrel.length_eq
+      have hkl : kv.val.length = (kidsOf b' a' e').length := hkrel.length_eq
       have hkle : kv.val.length ≤ e'.parts.length := by
-        rw [hkl]; exact kidsOf_length_le _ _ _ _
-      have hids := children_ids_lt hwf.1 stack.val[top1.val] e' a' hE kv F' (by rw [hb]; exact hkrel)
-      have hT' : T = (O ++ [(e', F', b', a')]) ++
-          (Lr0 ++ (kidsOf F' b' a' e').reverse).reverse.flatMap occOf :=
-        occ_step T O Lr0 (e', F', b', a') hT
-      have hTlen' : (O.length + 1) + (Lr0.length + (kidsOf F' b' a' e').length) ≤ T.length := by
-        have h1 := flatMap_occOf_length (Lr0 ++ (kidsOf F' b' a' e').reverse).reverse
+        rw [hkl]; exact kidsOf_length_le _ _ _
+      have hids := children_ids_lt hwf.1 stack.val[top1.val] e' a' hE kv (by rw [hb]; exact hkrel)
+      have hT' : T = (O ++ [(e', b', a')]) ++
+          (Lr0 ++ (kidsOf b' a' e').reverse).reverse.flatMap occOf :=
+        occ_step T O Lr0 (e', b', a') hT
+      have hTlen' : (O.length + 1) + (Lr0.length + (kidsOf b' a' e').length) ≤ T.length := by
+        have h1 := flatMap_occOf_length (Lr0 ++ (kidsOf b' a' e').reverse).reverse
         have h2 : T.length = (O.length + 1) +
-            ((Lr0 ++ (kidsOf F' b' a' e').reverse).reverse.flatMap occOf).length := by
+            ((Lr0 ++ (kidsOf b' a' e').reverse).reverse.flatMap occOf).length := by
           rw [hT']
           simp only [List.length_append, List.length_singleton]
         simp only [List.length_reverse, List.length_append] at h1
@@ -306,9 +306,9 @@ theorem occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
       have hcap : top1.val + (alloc.vec.Vec.len kv).val < Usize.max := by omega
       step with push_kids_spec kv stack top1 (alloc.vec.Vec.len kv) (by omega) hlen hcap as
         ⟨stack1, top2, h2, h3, h4⟩
-      refine ⟨⟨O ++ [(e', F', b', a')], Lr0 ++ (kidsOf F' b' a' e').reverse, ?_, ?_, hT', ?_, ?_⟩, ?_⟩
+      refine ⟨⟨O ++ [(e', b', a')], Lr0 ++ (kidsOf b' a' e').reverse, ?_, ?_, hT', ?_, ?_⟩, ?_⟩
       · rw [hout1]
-        exact List.rel_append hO (List.Forall₂.cons ⟨hE, hF, hb, hX⟩ List.Forall₂.nil)
+        exact List.rel_append hO (List.Forall₂.cons ⟨hE, hb, hX⟩ List.Forall₂.nil)
       · rw [h3]
         exact List.rel_append hS0 (List.rel_reverse hkrel)
       · omega
@@ -347,63 +347,63 @@ theorem hasExpr_of_sub {P : Program} {e e' : Expr} (h : P.HasExpr e) (hs : e'.Su
 /-- The occurrences that the stack holds are those of the evidence of the expression. -/
 theorem occ_list_bound {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hin : BudgetInputs rp ra P A) {a : plan.AnnRef} {x : Ann}
-    (hX : AnnRefRep ra a x) (F : Nat) (e : Expr) :
-    (Expr.occ F x e).length ≤ Usize.max := by
+    (hX : AnnRefRep ra a x) (e : Expr) :
+    (Expr.occ x e).length ≤ Usize.max := by
   have hwa := hin.2.2.2.1
-  have h1 := occ_length_le F x e
+  have h1 := occ_length_le x e
   have h2 := AnnRefRep.size_lt hwa hX
   have h3 : 4294967295 ≤ Usize.max := by scalar_tac
   omega
 
 /-- Start the history with the push of this root into the empty stack. -/
-theorem occurrences_budget_history {rp ra P A} {frames : U128} {expr : Usize} {a F e x}
-    (hin : BudgetInputs rp ra P A) (hHE : P.HasExpr e) (hF : frames.val = Nat.min F planCap)
+theorem occurrences_budget_history {rp ra P A} {expr : Usize} {a e x}
+    (hin : BudgetInputs rp ra P A) (hHE : P.HasExpr e)
     (hE : ExprRep rp.exprs.nodes.val expr.val e) (hX : AnnRefRep ra a x) :
-    ∃ v, plan.occurrences.occurrences rp ra frames expr a = ok v ∧
-      List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ F x e) ∧
+    ∃ v, plan.occurrences.occurrences rp ra expr a = ok v ∧
+      List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ x e) ∧
       ∃ stack, (alloc.vec.Vec.new plan.occurrences.Occurrence).push
-          ⟨expr,frames,false,a⟩ = ok stack ∧
-        Lemma.Machine.History (occBody rp ra) (fun q _ => OccPending rp ra (Expr.occ F x e) q)
+          ⟨expr,false,a⟩ = ok stack ∧
+        Lemma.Machine.History (occBody rp ra) (fun q _ => OccPending rp ra (Expr.occ x e) q)
           (alloc.vec.Vec.new _,stack,1#usize) v := by
-  have hbound := occ_list_bound hin hX F e
-  have hsub := occ_sub F x e
-  have hH : ∀ it ∈ Expr.occ F x e, P.HasExpr it.1 := fun it hit => hasExpr_of_sub hHE (hsub it hit)
-  have hT : Expr.occ F x e = [] ++ [((e, F, false, x) : Expr × Nat × Bool × Ann)].reverse.flatMap occOf := by
+  have hbound := occ_list_bound hin hX e
+  have hsub := occ_sub x e
+  have hH : ∀ it ∈ Expr.occ x e, P.HasExpr it.1 := fun it hit => hasExpr_of_sub hHE (hsub it hit)
+  have hT : Expr.occ x e = [] ++ [((e, false, x) : Expr × Bool × Ann)].reverse.flatMap occOf := by
     simp [occOf, occB, Expr.occ]
-  have hlen1 : 1 ≤ (Expr.occ F x e).length := by
+  have hlen1 : 1 ≤ (Expr.occ x e).length := by
     rw [Expr.occ_eq, occB_unfold]; simp
   obtain ⟨stack, init, hst⟩ := spec_ex (alloc.vec.Vec.push_spec
-    (alloc.vec.Vec.new plan.occurrences.Occurrence) ⟨expr,frames,false,a⟩ (by simp [alloc.vec.Vec.new]; scalar_tac))
+    (alloc.vec.Vec.new plan.occurrences.Occurrence) ⟨expr,false,a⟩ (by simp [alloc.vec.Vec.new]; scalar_tac))
   obtain ⟨v, run, path, rep⟩ := spec_ex (occ_loop_spec hin _ hbound hH (alloc.vec.Vec.new _) stack
-    1#usize [] [(e, F, false, x)] List.Forall₂.nil (by
+    1#usize [] [(e, false, x)] List.Forall₂.nil (by
       rw [hst]
-      exact List.Forall₂.cons ⟨hE, hF, rfl, hX⟩ List.Forall₂.nil)
+      exact List.Forall₂.cons ⟨hE, rfl, hX⟩ List.Forall₂.nil)
     hT (by simp [hst]) (by simp [hst]; omega))
   exact ⟨v, by unfold plan.occurrences.occurrences; rw [init, bind_ok]; exact run,
     rep, stack, init, path⟩
 
 theorem Produce.occurrences_budget : Produce.occurrences BudgetInputs := by
-  intro rp ra P A frames expr a F e x hin hHE hF hE hX
-  obtain ⟨v, run, rep, -⟩ := occurrences_budget_history hin hHE hF hE hX
+  intro rp ra P A expr a e x hin hHE hE hX
+  obtain ⟨v, run, rep, -⟩ := occurrences_budget_history hin hHE hE hX
   exact ⟨v, run, rep⟩
 
 theorem hasExpr_parts_le {P : Program} (hrep : P.Representable) {e : Expr} (h : P.HasExpr e) :
     e.parts.length ≤ Usize.max :=
   hasExpr_parts_of_counted hrep.2.2.1 h
 
-theorem occurrences_history {rp ra P A} {frames : U128} {expr : Usize} {a F e x}
-    (hin : PlanInputs rp ra P A) (hHE : P.HasExpr e) (hF : frames.val = Nat.min F planCap)
+theorem occurrences_history {rp ra P A} {expr : Usize} {a e x}
+    (hin : PlanInputs rp ra P A) (hHE : P.HasExpr e)
     (hE : ExprRep rp.exprs.nodes.val expr.val e) (hX : AnnRefRep ra a x) :
-    ∃ v, plan.occurrences.occurrences rp ra frames expr a = ok v ∧
-      List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ F x e) ∧
+    ∃ v, plan.occurrences.occurrences rp ra expr a = ok v ∧
+      List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ x e) ∧
       ∃ stack, (alloc.vec.Vec.new plan.occurrences.Occurrence).push
-          ⟨expr,frames,false,a⟩ = ok stack ∧
-        Lemma.Machine.History (occBody rp ra) (fun q _ => OccPending rp ra (Expr.occ F x e) q)
+          ⟨expr,false,a⟩ = ok stack ∧
+        Lemma.Machine.History (occBody rp ra) (fun q _ => OccPending rp ra (Expr.occ x e) q)
           (alloc.vec.Vec.new _,stack,1#usize) v :=
-  occurrences_budget_history hin.budget hHE hF hE hX
+  occurrences_budget_history hin.budget hHE hE hX
 
 theorem Produce.occurrences_proof : Produce.occurrences :=
-  fun rp ra P A fr e a F E x hin =>
-    Produce.occurrences_budget rp ra P A fr e a F E x hin.budget
+  fun rp ra P A e a E x hin =>
+    Produce.occurrences_budget rp ra P A e a E x hin.budget
 
 end Lemma.Link

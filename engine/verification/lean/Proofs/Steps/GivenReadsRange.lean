@@ -15,15 +15,15 @@ namespace Lemma.Link
 open Lemma.Ir Lemma.Machine
 
 theorem gvr_elem_loop_eq (rb reads : alloc.vec.Vec eval.outcome.Place) (i : Usize) :
-    eval.given.reads_elem_loop rb reads i = eval.given.instance_at_loop0_loop0 reads rb i := by
-  unfold eval.given.reads_elem_loop eval.given.instance_at_loop0_loop0
-    eval.given.reads_elem_loop.body eval.given.instance_at_loop0_loop0.body
+    eval.given.reads_elem_loop rb reads i = eval.given.reads_amount_loop0_loop0 reads rb i := by
+  unfold eval.given.reads_elem_loop eval.given.reads_amount_loop0_loop0
+    eval.given.reads_elem_loop.body eval.given.reads_amount_loop0_loop0.body
   rfl
 
 theorem gvr_top_loop_eq (reads r : alloc.vec.Vec eval.outcome.Place) (k : Usize) :
-    eval.given.reads_top_loop0_loop0_loop0 reads r k = eval.given.instance_at_loop0_loop0 reads r k := by
-  unfold eval.given.reads_top_loop0_loop0_loop0 eval.given.instance_at_loop0_loop0
-    eval.given.reads_top_loop0_loop0_loop0.body eval.given.instance_at_loop0_loop0.body
+    eval.given.reads_top_loop0_loop0_loop0 reads r k = eval.given.reads_amount_loop0_loop0 reads r k := by
+  unfold eval.given.reads_top_loop0_loop0_loop0 eval.given.reads_amount_loop0_loop0
+    eval.given.reads_top_loop0_loop0_loop0.body eval.given.reads_amount_loop0_loop0.body
   rfl
 
 theorem gvr_append_elem (rb reads : alloc.vec.Vec eval.outcome.Place)

@@ -9,52 +9,119 @@ use crate::eval::cells::{frame_extend, list_len, make_frame, member_place};
 use crate::eval::context::{parts_outside_bodies, Ctx};
 use crate::eval::heap::{Cell, Heap};
 use crate::eval::outcome::{same_place, Entry, Explained, Memo, Outcome, Place, Stepped};
+use crate::eval::paths::NamedPaths;
 use crate::eval::reads::copy_places;
 use crate::eval::stacks::{IdStack, Pending, PlaceStack, WorkStack};
-use crate::eval::steps::{step, step_with_reads};
-use crate::eval::storage::Stop;
+use crate::eval::storage::{self, Stop};
 use crate::eval::table::KeyTable;
+use crate::ir::program::Node;
 use crate::plan::occurrences::body_op;
 
-/// The bounded stack schedules each pending place without consulting a host.
-pub(crate) fn bounded_result<T>(result: Result<T, Stop>) -> T {
-    match result {
-        Ok(value) => value,
-        Err(_) => panic!("BUG: a bounded place stack cannot refuse a push"),
+/// What the machine holds besides the heap, the memo and the stack.
+pub(crate) struct Trail {
+    /// What is found already of the paths that supplied values name.
+    named: NamedPaths,
+    /// Whether the places that the rule of each new entry reads are kept.
+    keep: bool,
+    /// When `keep`, for each entry of the memo the places that its rule reads (the memo keeps none).
+    reads: Vec<Vec<Place>>,
+    /// The most parts of a key of a definition.
+    key: usize,
+}
+
+impl Trail {
+    fn new(ctx: Ctx, keep: bool) -> Trail {
+        let mut key = 0;
+        let mut d = 0;
+        while d < ctx.program.definitions.len() {
+            if ctx.program.definitions[d].key.len() > key {
+                key = ctx.program.definitions[d].key.len();
+            }
+            d += 1;
+        }
+        Trail {
+            named: NamedPaths::new(ctx.program.root),
+            keep,
+            reads: Vec::new(),
+            key,
+        }
     }
 }
 
-/// Run the machine from a place that has no entry, until it has one. Every place pushed on the
-/// way is a place that some rule on the stack reads. A place that needs another is pushed back
-/// with the cursor its rule gave, and is stepped again with it.
-pub fn run_place(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, root: Place) {
-    let mut kept: Vec<Vec<Place>> = Vec::new();
-    run_place_keeping(ctx, heap, memo, &mut kept, false, root);
+/// Whether the rule of a place has room for what it adds. `unique` and `index` go through every part
+/// of the key of every row.
+fn place_room(ctx: Ctx, heap: &Heap, memo: &Memo, key: usize, p: Place) -> Result<(), Stop> {
+    rule_room(ctx, heap, memo, p)?;
+    match &ctx.program.exprs.nodes[p.expr] {
+        Node::Unique(l) | Node::Index(l) => {
+            let rows = Place {
+                frame: p.frame,
+                expr: *l,
+            };
+            if let Some(v) = value_of_place(memo, rows) {
+                if let Some(n) = list_len(heap, v) {
+                    if n > usize::MAX / 8 / (key + 1) {
+                        return Err(Stop::Index);
+                    }
+                }
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
 }
 
-/// `run_place`; when `keep`, the places that the rule of each new entry reads are pushed on
-/// `kept`, so that `kept[i]` is the reads of entry `i` (the memo keeps no reads). A rule stepped
+/// Whether the rule of a place other than `unique` and `index` has room for what it adds.
+pub fn rule_room(ctx: Ctx, heap: &Heap, memo: &Memo, p: Place) -> Result<(), Stop> {
+    storage::room(heap.cells.len())?;
+    storage::step_room(memo.entries.len())?;
+    match &ctx.program.exprs.nodes[p.expr] {
+        Node::Append(a, b) => {
+            let first = operand_len(heap, memo, p.frame, *a);
+            let second = operand_len(heap, memo, p.frame, *b);
+            storage::step_room(first)?;
+            storage::step_room(second)?;
+            storage::step_room(first + second)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The length of the list that an operand of a place has in the memo, 0 when it has none.
+fn operand_len(heap: &Heap, memo: &Memo, frame: usize, expr: usize) -> usize {
+    match value_of_place(memo, Place { frame, expr }) {
+        Some(v) => list_len(heap, v).unwrap_or(0),
+        None => 0,
+    }
+}
+
+/// Run the machine from a place, until it has an entry. Every place pushed on the
+/// way is a place that some rule on the stack reads. A place that needs another is pushed back
+/// with the cursor its rule gave, and is stepped again with it. A rule stepped
 /// again with its cursor gives what it gives with the cursor 0, so the reads of a `Done` are all
 /// the reads of the rule.
-fn run_place_keeping(
+pub fn run_place(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, root: Place) -> Result<(), Stop> {
+    run_place_on(ctx, heap, memo, &mut Trail::new(ctx, false), root)
+}
+
+/// `run_place`, with what the run holds.
+fn run_place_on(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &mut Memo,
-    kept: &mut Vec<Vec<Place>>,
-    keep: bool,
+    trail: &mut Trail,
     root: Place,
-) {
-    let mut stack = PlaceStack::new();
-    bounded_result(run_on_stack(ctx, heap, memo, kept, keep, root, &mut stack));
+) -> Result<(), Stop> {
+    run_on_stack(ctx, heap, memo, trail, root, &mut PlaceStack::new())
 }
 
-/// The stack is empty on entry and return. Its storage can serve the next root.
+/// The stack is empty on entry, and on return unless the run stops. Its storage can serve the next
+/// root.
 fn run_on_stack<S: WorkStack>(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &mut Memo,
-    kept: &mut Vec<Vec<Place>>,
-    keep: bool,
+    trail: &mut Trail,
     root: Place,
     stack: &mut S,
 ) -> Result<(), Stop> {
@@ -65,16 +132,20 @@ fn run_on_stack<S: WorkStack>(
         place: root,
         cursor: 0,
     })?;
-    while !stack.is_empty() {
-        let top = stack.pop();
+    while !stack.is_idle() {
+        let top = stack.take();
         let p = top.place;
+        place_room(ctx, heap, memo, trail.key, p)?;
         // Roots and dependencies are checked before push. A suspended parent
         // stays unfinished until its step returns Done, when Memo::push checks it.
-        match step_with_reads(ctx, heap, memo, p, top.cursor, keep) {
+        match trail
+            .named
+            .step(ctx, heap, memo, p, top.cursor, trail.keep)?
+        {
             Stepped::Done(reads, outcome) => {
                 memo.push(Entry { place: p, outcome });
-                if keep {
-                    kept.push(reads);
+                if trail.keep {
+                    trail.reads.push(reads);
                 }
             }
             Stepped::Need(q, cursor) => {
@@ -132,7 +203,14 @@ fn order_by_keys(keys: &[usize]) -> Vec<usize> {
 /// that the reads reach from it, each with the places its rule reads, which `step` gives again on
 /// the memo, in the order of the memo (so every place read has an earlier entry). A walk with a
 /// stack: its cost is the size of the explanation.
-pub fn explain_place(ctx: Ctx, heap: &mut Heap, memo: &Memo, root: Place) -> Vec<Explained> {
+pub fn explain_place(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    root: Place,
+) -> Result<Vec<Explained>, Stop> {
+    crate::eval::run_room(ctx)?;
+    let mut trail = Trail::new(ctx, true);
     let mut seen = Memo::new();
     let mut places: Vec<Place> = Vec::new();
     let mut indices: Vec<usize> = Vec::new();
@@ -152,7 +230,8 @@ pub fn explain_place(ctx: Ctx, heap: &mut Heap, memo: &Memo, root: Place) -> Vec
             None => panic!("BUG: a place that an explanation reaches has an entry"),
             Some(i) => i,
         };
-        let reads = match step(ctx, heap, memo, p, 0) {
+        place_room(ctx, heap, memo, trail.key, p)?;
+        let reads = match trail.named.step(ctx, heap, memo, p, 0, true)? {
             Stepped::Done(reads, _) => reads,
             Stepped::Need(_, _) => panic!("BUG: a rule of a finished memo needs no place"),
         };
@@ -187,7 +266,7 @@ pub fn explain_place(ctx: Ctx, heap: &mut Heap, memo: &Memo, root: Place) -> Vec
         });
         k += 1;
     }
-    explained
+    Ok(explained)
 }
 
 /// Places in the order they were added, each once: a table on (frame, expression) says whether a
@@ -347,23 +426,33 @@ fn add_member_places(ctx: Ctx, heap: &mut Heap, places: &mut PlaceSet, instance:
 /// The places that a swept value gives (Lean `Swept`, `SweptValue`): for the value of a swept
 /// place that is a list, each element that is an expression in a frame; for an instance, the
 /// place of each member; for the ready values inside a list, and the rows of a table, the same.
-fn swept_by_value(ctx: Ctx, heap: &mut Heap, value: usize) -> Vec<Place> {
+/// The walk holds an index for each cell at most, so the heap has room first.
+fn swept_by_value(ctx: Ctx, heap: &mut Heap, value: usize) -> Result<Vec<Place>, Stop> {
+    storage::room(heap.cells.len())?;
     let scan = scan_value(heap, value);
     let mut places = scan.places;
     let mut i = 0;
     while i < scan.instances.len() {
+        storage::room(heap.cells.len())?;
+        storage::room(places.places.len())?;
         add_member_places(ctx, heap, &mut places, scan.instances[i]);
         i += 1;
     }
-    places.places
+    Ok(places.places)
 }
 
 /// Run the machine from a swept place and give the swept places its value gives.
-fn sweep_place(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, p: Place) -> Vec<Place> {
-    run_place(ctx, heap, memo, p);
+fn sweep_place(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &mut Memo,
+    trail: &mut Trail,
+    p: Place,
+) -> Result<Vec<Place>, Stop> {
+    run_place_on(ctx, heap, memo, trail, p)?;
     match value_of_place(memo, p) {
         Some(v) => swept_by_value(ctx, heap, v),
-        None => Vec::new(),
+        None => Ok(Vec::new()),
     }
 }
 
@@ -374,10 +463,10 @@ pub(crate) fn run_roots<S: WorkStack>(
     roots: &[Place],
     stack: &mut S,
 ) -> Result<(), Stop> {
-    let mut kept = Vec::new();
+    let mut trail = Trail::new(ctx, false);
     let mut i = 0;
     while i < roots.len() {
-        run_on_stack(ctx, heap, memo, &mut kept, false, roots[i], stack)?;
+        run_on_stack(ctx, heap, memo, &mut trail, roots[i], stack)?;
         i += 1;
     }
     Ok(())
@@ -385,17 +474,25 @@ pub(crate) fn run_roots<S: WorkStack>(
 
 /// Run the machine from the roots; when `sweep`, also from every swept place (Lean `Swept`),
 /// taken from a queue. A table on the places says which are processed.
-pub fn run(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, roots: &[Place], sweep: bool) {
-    bounded_result(run_roots(ctx, heap, memo, roots, &mut PlaceStack::new()));
+pub fn run(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &mut Memo,
+    roots: &[Place],
+    sweep: bool,
+) -> Result<(), Stop> {
+    run_roots(ctx, heap, memo, roots, &mut PlaceStack::new())?;
     if sweep {
         let mut queue = copy_places(roots);
+        let mut trail = Trail::new(ctx, false);
         let mut processed = KeyTable::new();
         let mut head = 0;
         while head < queue.len() {
+            storage::room(queue.len())?;
             let p = queue[head];
             head += 1;
             if processed.insert((p.frame, p.expr, 0), 0) {
-                let found = sweep_place(ctx, heap, memo, p);
+                let found = sweep_place(ctx, heap, memo, &mut trail, p)?;
                 let mut k = 0;
                 while k < found.len() {
                     queue.push(found[k]);
@@ -404,36 +501,41 @@ pub fn run(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, roots: &[Place], sweep: b
             }
         }
     }
+    Ok(())
 }
 
 /// Run the machine from every place of the request (Lean `Placed`), taken from a queue that starts
 /// with the roots. A table on the places says which are processed. The reads of the rule of each
-/// entry are kept beside the memo while it runs (`run_place_keeping`), so no rule is stepped again.
-pub fn run_total(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, roots: &[Place]) {
+/// entry are kept beside the memo while it runs (`Trail::reads`), so no rule is stepped again.
+pub fn run_total(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, roots: &[Place]) -> Result<(), Stop> {
     if !memo.entries.is_empty() {
         panic!("BUG: the machine for every place starts from an empty memo");
     }
-    let mut kept: Vec<Vec<Place>> = Vec::new();
     let mut queue: Vec<Place> = Vec::new();
     let mut i = 0;
     while i < roots.len() {
         queue.push(roots[i]);
         i += 1;
     }
+    let mut trail = Trail::new(ctx, true);
     let mut processed = KeyTable::new();
     let mut head = 0;
     while head < queue.len() {
+        storage::room(queue.len())?;
         let p = queue[head];
         head += 1;
         if processed.insert((p.frame, p.expr, 0), 0) {
-            let found = placed_from(ctx, heap, memo, &mut kept, p);
+            let found = placed_from(ctx, heap, memo, &mut trail, p)?;
             let mut k = 0;
             while k < found.len() {
-                queue.push(found[k]);
+                if processed.get((found[k].frame, found[k].expr, 0)).is_none() {
+                    queue.push(found[k]);
+                }
                 k += 1;
             }
         }
     }
+    Ok(())
 }
 
 /// The places of the sizes of the units of the tables of an instance added to the places found so
@@ -468,19 +570,21 @@ fn add_element_places(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &mut Memo,
-    kept: &mut Vec<Vec<Place>>,
+    trail: &mut Trail,
     places: &mut PlaceSet,
     p: Place,
-) {
+) -> Result<(), Stop> {
     if let Some((l, b)) = body_op(&ctx.program.exprs.nodes[p.expr]) {
         let lp = Place {
             frame: p.frame,
             expr: l,
         };
-        run_place_keeping(ctx, heap, memo, kept, true, lp);
+        run_place_on(ctx, heap, memo, trail, lp)?;
         if let Some(v) = value_of_place(memo, lp) {
             if let Some(n) = list_len(heap, v) {
                 let mut j = 0;
+                storage::room(heap.cells.len())?;
+                storage::room(places.places.len())?;
                 while j < n {
                     let t = crate::eval::cells::element(heap, v, j);
                     let f = frame_extend(heap, p.frame, p.expr, t, j + 1);
@@ -490,15 +594,16 @@ fn add_element_places(
             }
         }
     }
+    Ok(())
 }
 
 /// The places that the rule of a place reads, which the machine kept when it made its entry, and
 /// the parts of its expression in its frame (Lean `MayRead.read` and `MayRead.part`), once the
 /// place has an entry.
-fn rule_places(ctx: Ctx, memo: &Memo, kept: &[Vec<Place>], p: Place) -> PlaceSet {
+fn rule_places(ctx: Ctx, memo: &Memo, trail: &Trail, p: Place) -> PlaceSet {
     let reads = match memo.index_of(p) {
         None => panic!("BUG: a place has an entry once the machine is run from it"),
-        Some(i) => &kept[i],
+        Some(i) => &trail.reads[i],
     };
     let mut places = PlaceSet::new();
     let mut k = 0;
@@ -529,12 +634,19 @@ fn has_value_places(heap: &Heap, value: usize) -> bool {
 /// The places that the value of a place gives, added to the places found so far: the places it
 /// gives as a swept value (`swept_by_value`), and the size of each unit of the tables of each
 /// instance inside it.
-fn add_value_places(ctx: Ctx, heap: &mut Heap, memo: &Memo, places: &mut PlaceSet, p: Place) {
+fn add_value_places(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    places: &mut PlaceSet,
+    p: Place,
+) -> Result<(), Stop> {
     if let Some(v) = value_of_place(memo, p) {
         if !has_value_places(heap, v) {
-            return;
+            return Ok(());
         }
-        let swept = swept_by_value(ctx, heap, v);
+        let swept = swept_by_value(ctx, heap, v)?;
+        storage::room(places.places.len())?;
         let mut k = 0;
         while k < swept.len() {
             places.add(swept[k]);
@@ -543,10 +655,13 @@ fn add_value_places(ctx: Ctx, heap: &mut Heap, memo: &Memo, places: &mut PlaceSe
         let scan = scan_value(heap, v);
         let mut i = 0;
         while i < scan.instances.len() {
+            storage::room(heap.cells.len())?;
+            storage::room(places.places.len())?;
             add_size_places(ctx, heap, places, scan.instances[i]);
             i += 1;
         }
     }
+    Ok(())
 }
 
 /// Run the machine from a place of the request, and give the places of the request that it gives
@@ -556,14 +671,14 @@ fn placed_from(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &mut Memo,
-    kept: &mut Vec<Vec<Place>>,
+    trail: &mut Trail,
     p: Place,
-) -> Vec<Place> {
-    run_place_keeping(ctx, heap, memo, kept, true, p);
-    let mut places = rule_places(ctx, memo, kept, p);
-    add_element_places(ctx, heap, memo, kept, &mut places, p);
-    add_value_places(ctx, heap, memo, &mut places, p);
-    places.places
+) -> Result<Vec<Place>, Stop> {
+    run_place_on(ctx, heap, memo, trail, p)?;
+    let mut places = rule_places(ctx, memo, trail, p);
+    add_element_places(ctx, heap, memo, trail, &mut places, p)?;
+    add_value_places(ctx, heap, memo, &mut places, p)?;
+    Ok(places.places)
 }
 
 #[cfg(test)]

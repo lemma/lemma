@@ -15,8 +15,8 @@ open Classical
 
 /-- A part of a tied occurrence, that has no body and is no `given`, is no size. -/
 theorem OccR.part_not_sizeOf {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {d : Nat}
-    {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat}
-    {e p : Expr} {a : Ann} (h : OccR c.prog A d Γ ns ops oe ow e a) (hp : p ∈ e.parts)
+    {Γ : Scope} {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat}
+    {e p : Expr} {a : Ann} (h : OccR c.prog A d Γ ops oe ow e a) (hp : p ∈ e.parts)
     (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven) : ∀ m u, p ≠ .sizeOf m u := by
   intro m u hpm
   have hne : ¬ e.IsSizeOf := by
@@ -30,8 +30,8 @@ theorem OccR.part_not_sizeOf {c : Ctx} {A : Annotations} (hS : StructuralSetup c
 
 /-- The list operand and the body of a tied list operator are no sizes. -/
 theorem OccR.operand_not_sizeOf {c : Ctx} {A : Annotations} (hS : StructuralSetup c A)
-    {d : Nat} {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr}
-    {ow : Option Nat} {e l b : Expr} {a : Ann} (h : OccR c.prog A d Γ ns ops oe ow e a)
+    {d : Nat} {Γ : Scope} {ops : List (Nat × Nat)} {oe : List Expr}
+    {ow : Option Nat} {e l b : Expr} {a : Ann} (h : OccR c.prog A d Γ ops oe ow e a)
     (hb : e.bodyOp? = some (l, b)) : (∀ m u, l ≠ .sizeOf m u) ∧ ∀ m u, b ≠ .sizeOf m u := by
   have hne : ¬ e.IsSizeOf := by
     intro hs
@@ -59,27 +59,27 @@ theorem Ctx.lower_part' {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {
     {e p : Expr} (hp : p ∈ e.parts) (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven)
     (hne : ∃ r l, c.Tied A ⟨Φ, e⟩ r l) (hnt : ¬ (⟨Φ, e⟩ : Place).Term c) :
     c.Lower A ⟨Φ, p⟩ ⟨Φ, e⟩ := by
-  obtain ⟨r, l, d, Γ, ns, ops, a, hd, hocc, hm⟩ := hne
+  obtain ⟨r, l, d, Γ, ops, a, hd, hocc, hm⟩ := hne
   exact Ctx.lower_part hS.ranked hp hn hg (hocc.part_not_sizeOf hS hp hn hg)
-    (Expr.not_sizeOf_of_mem_parts hp) ⟨r, l, d, Γ, ns, ops, a, hd, hocc, hm⟩ hnt
+    (Expr.not_sizeOf_of_mem_parts hp) ⟨r, l, d, Γ, ops, a, hd, hocc, hm⟩ hnt
 
 /-- The list operand of a place that is a list operator, read in its frame, is lower. -/
 theorem Ctx.lower_operand' {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {e l b : Expr} (hb : e.bodyOp? = some (l, b))
     (hne : ∃ r l', c.Tied A ⟨Φ, e⟩ r l') (hnt : ¬ (⟨Φ, e⟩ : Place).Term c) :
     c.Lower A ⟨Φ, l⟩ ⟨Φ, e⟩ := by
-  obtain ⟨r, l', d, Γ, ns, ops, a, hd, hocc, hm⟩ := hne
+  obtain ⟨r, l', d, Γ, ops, a, hd, hocc, hm⟩ := hne
   exact Ctx.lower_operand hS.ranked hb (hocc.operand_not_sizeOf hS hb).1
-    (Expr.not_sizeOf_of_bodyOp hb) ⟨r, l', d, Γ, ns, ops, a, hd, hocc, hm⟩ hnt
+    (Expr.not_sizeOf_of_bodyOp hb) ⟨r, l', d, Γ, ops, a, hd, hocc, hm⟩ hnt
 
 /-- The body of a place that is a list operator, in the frame of an element, is lower. -/
 theorem Ctx.lower_body' {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {e l b : Expr} (hb : e.bodyOp? = some (l, b)) (t : Thunk) (j : Nat)
     (hne : ∃ r l', c.Tied A ⟨Φ, e⟩ r l') (hnt : ¬ (⟨Φ, e⟩ : Place).Term c) :
     c.Lower A ⟨Φ.extend e t j, b⟩ ⟨Φ, e⟩ := by
-  obtain ⟨r, l', d, Γ, ns, ops, a, hd, hocc, hm⟩ := hne
+  obtain ⟨r, l', d, Γ, ops, a, hd, hocc, hm⟩ := hne
   exact Ctx.lower_body hS.ranked hb (hocc.operand_not_sizeOf hS hb).2
-    (Expr.not_sizeOf_of_bodyOp hb) t j ⟨r, l', d, Γ, ns, ops, a, hd, hocc, hm⟩ hnt
+    (Expr.not_sizeOf_of_bodyOp hb) t j ⟨r, l', d, Γ, ops, a, hd, hocc, hm⟩ hnt
 
 /-- The expression of a member is no size. -/
 theorem StructuralSetup.member_not_sizeOf {c : Ctx} {A : Annotations} (hS : StructuralSetup c A)
@@ -132,16 +132,16 @@ theorem Ctx.lower_binder' {c : Ctx} {A : Annotations} (hS : StructuralSetup c A)
     obtain ⟨x, hx, -⟩ := hk
     exact ⟨x.2, x, hx, rfl⟩
   obtain ⟨op, hop⟩ := hop
-  obtain ⟨r, l', d, Γ, ns, ops, a, hd, hocc, hm⟩ := hne
-  obtain ⟨Γ', ns', ops', a_op, al, ab, l₀, b₀, h1, h2, h3, h4⟩ := hocc.operatorAt k hop
+  obtain ⟨r, l', d, Γ, ops, a, hd, hocc, hm⟩ := hne
+  obtain ⟨Γ', ops', a_op, al, ab, l₀, b₀, h1, h2, h3, h4⟩ := hocc.operatorAt k hop
   exact Ctx.lower_binder hS.ranked hop h2 (h1.operand_not_sizeOf hS h2).1
-    ⟨r, l', d, Γ, ns, ops, a, hd, hocc, hm⟩ (hfr op l₀ b₀ hop h2)
+    ⟨r, l', d, Γ, ops, a, hd, hocc, hm⟩ (hfr op l₀ b₀ hop h2)
 
 /-- The fallback of a tied `given` is no size. -/
 theorem OccR.fallback_not_sizeOf {c : Ctx} {A : Annotations} (hS : StructuralSetup c A)
-    {d : Nat} {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr}
+    {d : Nat} {Γ : Scope} {ops : List (Nat × Nat)} {oe : List Expr}
     {ow : Option Nat} {l : Nat} {fb : Option Expr} {a : Ann} {f : Expr}
-    (h : OccR c.prog A d Γ ns ops oe ow (.given l fb) a) (hf : fb = some f) :
+    (h : OccR c.prog A d Γ ops oe ow (.given l fb) a) (hf : fb = some f) :
     ∀ m u, f ≠ .sizeOf m u := by
   intro m u hm
   obtain ⟨T0, hT0⟩ := hS.typed.occ h.toOcc (by simp [Expr.IsSizeOf])
@@ -162,7 +162,7 @@ theorem Ctx.lower_fallback {c : Ctx} {A : Annotations} (hS : StructuralSetup c A
     rintro ⟨-, ⟨n, hn⟩ | ⟨-, h⟩⟩
     · rw [hreq] at hn; simp at hn
     · simp at h
-  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ns, ops, a, hd, hocc, hm⟩ => ?_
+  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ops, a, hd, hocc, hm⟩ => ?_
   have hm' : a.rank = r ∧ a.layer = l' := hm
   obtain ⟨hl, hfb⟩ := (hocc.ranked hS.ranked).given_inv
   obtain ⟨pa, hpa⟩ : ∃ pa, a.parts = [pa] := by
@@ -178,8 +178,8 @@ theorem Ctx.lower_fallback {c : Ctx} {A : Annotations} (hS : StructuralSetup c A
 theorem Ctx.tied_given {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {l : Nat} {fb : Option Expr} {r l' : Nat} (h : c.Tied A ⟨Φ, .given l fb⟩ r l') :
     r = (A.member Φ.instance.definition l).rank ∧ l' = (A.member Φ.instance.definition l).layer := by
-  obtain ⟨d, Γ, ns, ops, a, hd, hocc, hm⟩ := h
-  obtain ⟨-, -, ha, -⟩ := hS.typed.given_root hocc.toOcc
+  obtain ⟨d, Γ, ops, a, hd, hocc, hm⟩ := h
+  obtain ⟨-, ha, -⟩ := hS.typed.given_root hocc.toOcc
   have hd' : d = Φ.instance.definition := hd
   subst hd'
   obtain ⟨h1, h2⟩ : a.rank = r ∧ a.layer = l' := hm
@@ -243,27 +243,27 @@ theorem keyPlaces_mem {P : Program} {j : Instance} {ps : List Place} {p : Place}
 theorem Ctx.lower_keyPlace {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {e l : Expr} (he : e = .unique l ∨ e = .index l) {j : Instance} {ps : List Place} {p : Place}
     (hps : keyPlaces c.prog j = some ps) (hp : p ∈ ps)
-    (hF : ∀ (x : Expr) (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
-      d = Φ.instance.definition → OccR c.prog A d Γ ns ops Φ.operators Φ.owner x a →
-      FrameTyFor .structural c.prog A Φ Γ ns)
-    (hj : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (al : Ann) (E : Elem) (s : Finset Nat),
-      FrameTyFor .structural c.prog A Φ Γ ns → Occ c.prog A d Γ ns l al → Typed c.prog Γ l (.list E) →
+    (hF : ∀ (x : Expr) (d : Nat) (Γ : Scope) (ops : List (Nat × Nat)) (a : Ann),
+      d = Φ.instance.definition → OccR c.prog A d Γ ops Φ.operators Φ.owner x a →
+      FrameTy c.prog A Φ Γ)
+    (hj : ∀ (d : Nat) (Γ : Scope) (al : Ann) (E : Elem) (s : Finset Nat),
+      FrameTy c.prog A Φ Γ → Occ c.prog A d Γ l al → Typed c.prog Γ l (.list E) →
       E.instDefs = some s → j.definition ∈ s)
     (hne : ∃ r l', c.Tied A ⟨Φ, e⟩ r l') : c.Lower A p ⟨Φ, e⟩ := by
   have hnt : ¬ (⟨Φ, e⟩ : Place).Term c := by rcases he with rfl | rfl <;> simp [Place.Term]
   obtain ⟨D, k, m, hD, hk, hm, rfl⟩ := keyPlaces_mem hps hp
-  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ns, ops, a, hd, hocc, hm'⟩ => ?_
+  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ops, a, hd, hocc, hm'⟩ => ?_
   have hm'' : a.rank = r ∧ a.layer = l' := by rcases he with rfl | rfl <;> exact hm'
   obtain ⟨E, s, hT, hs, hkr⟩ := (hocc.ranked hS.ranked).keyed_inv (x := l) he
   have hmemp : l ∈ e.parts := by rcases he with rfl | rfl <;> simp [Expr.parts]
   obtain ⟨pa, hpa, -⟩ := (hocc.ranked hS.ranked).exists_part hmemp
   have hn : e.bodyOp? = none := by rcases he with rfl | rfl <;> rfl
   have hg : ¬ e.IsGiven := by rcases he with rfl | rfl <;> simp [Expr.IsGiven]
-  have hlow := hkr j.definition (hj d Γ ns pa E s (hF e d Γ ns ops a hd hocc)
+  have hlow := hkr j.definition (hj d Γ pa E s (hF e d Γ ops a hd hocc)
     (OccR.part hocc hpa hn hg).toOcc hT.1 hs) D hD k hk
   have hmem : m ∈ D.members := List.mem_of_find?_eq_some hm
   have hlab : m.label = k := by simpa using List.find?_some hm
-  have hocc' : OccR c.prog A j.definition ⟨j.definition, []⟩ [] []
+  have hocc' : OccR c.prog A j.definition ⟨j.definition, []⟩ []
       (j.frame k).operators (j.frame k).owner m.expr (A.member j.definition m.label) := by
     simp only [Instance.frame, Frame.operators, Frame.bound, Frame.owner, List.map_nil]
     rw [← hlab]
@@ -276,18 +276,18 @@ theorem Ctx.lower_keyPlace {c : Ctx} {A : Annotations} (hS : StructuralSetup c A
 /-- The size of a unit that a unit reads in the instance of a factor is lower. -/
 theorem Ctx.lower_unitSize {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {fs : List (Expr × Nat × Nat × Int)} {f : Expr × Nat × Nat × Int} (hf : f ∈ fs) {j : Instance}
-    (hF : ∀ (x : Expr) (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
-      d = Φ.instance.definition → OccR c.prog A d Γ ns ops Φ.operators Φ.owner x a →
-      FrameTyFor .structural c.prog A Φ Γ ns)
-    (hj : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (al : Ann) (E : Elem) (s : Finset Nat),
-      FrameTyFor .structural c.prog A Φ Γ ns → Occ c.prog A d Γ ns f.1 al → Typed c.prog Γ f.1 (.elem E) →
+    (hF : ∀ (x : Expr) (d : Nat) (Γ : Scope) (ops : List (Nat × Nat)) (a : Ann),
+      d = Φ.instance.definition → OccR c.prog A d Γ ops Φ.operators Φ.owner x a →
+      FrameTy c.prog A Φ Γ)
+    (hj : ∀ (d : Nat) (Γ : Scope) (al : Ann) (E : Elem) (s : Finset Nat),
+      FrameTy c.prog A Φ Γ → Occ c.prog A d Γ f.1 al → Typed c.prog Γ f.1 (.elem E) →
       E.instDefs = some s → j.definition ∈ s)
     (hsz : ∃ (D : Definition) (e : Expr), c.prog.definitions[j.definition]? = some D ∧
       D.size f.2.1 f.2.2.1 = some e)
     (hne : ∃ r l', c.Tied A ⟨Φ, .unit fs⟩ r l') :
     c.Lower A ⟨j.sizeFrame, .sizeOf f.2.1 f.2.2.1⟩ ⟨Φ, .unit fs⟩ := by
   have hnt : ¬ (⟨Φ, .unit fs⟩ : Place).Term c := by simp [Place.Term]
-  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ns, ops, a, hd, hocc, hm'⟩ => ?_
+  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ops, a, hd, hocc, hm'⟩ => ?_
   have hm'' : a.rank = r ∧ a.layer = l' := hm'
   obtain ⟨ss, hss, ht, hu⟩ := (hocc.ranked hS.ranked).unit_inv
   obtain ⟨i, hi⟩ := List.getElem_of_mem hf
@@ -297,17 +297,17 @@ theorem Ctx.lower_unitSize {c : Ctx} {A : Annotations} (hS : StructuralSetup c A
   have hmemp : f.1 ∈ (Expr.unit fs).parts := by simp only [Expr.parts]; exact List.mem_map.mpr ⟨f, hf, rfl⟩
   obtain ⟨pa, hpa, -⟩ := (hocc.ranked hS.ranked).exists_part hmemp
   obtain ⟨E, hE, hEs⟩ := ht _ hmem
-  have hjs := hj d Γ ns pa E _ (hF _ d Γ ns ops a hd hocc)
+  have hjs := hj d Γ pa E _ (hF _ d Γ ops a hd hocc)
     (OccR.part hocc hpa (by rfl) (by simp [Expr.IsGiven])).toOcc hE.1 hEs
   have hlt := hu _ hmem _ hjs
   obtain ⟨D, e, hD, he⟩ := hsz
   obtain ⟨t, htb, row, hr, h1, h2, -⟩ := Definition.size_mem he
-  have hocc' : OccR c.prog A j.definition ⟨j.definition, []⟩ [] []
-      j.sizeFrame.operators j.sizeFrame.owner (.sizeOf f.2.1 f.2.2.1) (.node 0 0 0 0 []) := by
+  have hocc' : OccR c.prog A j.definition ⟨j.definition, []⟩ []
+      j.sizeFrame.operators j.sizeFrame.owner (.sizeOf f.2.1 f.2.2.1) (.node 0 0 []) := by
     rw [← h1, ← h2]
     exact OccR.sizeOf hD htb hr
   have htd : c.Tied A ⟨j.sizeFrame, .sizeOf f.2.1 f.2.2.1⟩ (A.unitRank j.definition f.2.1 f.2.2.1) 0 :=
-    ⟨j.definition, _, _, _, _, rfl, hocc', ⟨rfl, rfl⟩⟩
+    ⟨j.definition, _, _, _, rfl, hocc', ⟨rfl, rfl⟩⟩
   exact ⟨_, _, htd, Or.inl (by simp only at hlt; omega)⟩
 
 /-- A supplied value that holds an amount is no row count. -/
@@ -347,12 +347,12 @@ theorem Ctx.lower_suppliedSize {c : Ctx} {A : Annotations} (hS : StructuralSetup
   · rw [hD] at he
     simp only [Option.bind_some] at he
     obtain ⟨t, htb, row, hr, h1', h2', -⟩ := Definition.size_mem he
-    have hocc' : OccR c.prog A dd ⟨dd, []⟩ [] []
-        j.sizeFrame.operators j.sizeFrame.owner (.sizeOf m u) (.node 0 0 0 0 []) := by
+    have hocc' : OccR c.prog A dd ⟨dd, []⟩ []
+        j.sizeFrame.operators j.sizeFrame.owner (.sizeOf m u) (.node 0 0 []) := by
       rw [← h1', ← h2']
       exact OccR.sizeOf hD htb hr
     have htd : c.Tied A ⟨j.sizeFrame, .sizeOf m u⟩ (A.unitRank dd m u) 0 :=
-      ⟨dd, _, _, _, _, hjd.symm, hocc', ⟨hjd ▸ rfl, rfl⟩⟩
+      ⟨dd, _, _, _, hjd.symm, hocc', ⟨hjd ▸ rfl, rfl⟩⟩
     exact ⟨_, _, htd, Or.inl (by omega)⟩
 
 /-- A place that reads nothing is lower than a place that does not. -/

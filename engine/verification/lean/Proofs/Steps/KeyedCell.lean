@@ -4,7 +4,6 @@ public import Proofs.Steps.ListsIntern
 public import Proofs.Heap.Complete
 public import Proofs.Heap.InternKeyed
 public import Proofs.Steps.KeyedIndex
-public import Proofs.Bytes.KeyedSize
 
 /-! A table of rows as a value of the heap: `Heap::intern` of a `Keyed` draft with its index
 (`Grew` is that of `Proofs/Steps/ListsIntern.lean`). -/
@@ -78,7 +77,7 @@ theorem kd_values_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap} {ful
 theorem kd_keyed_cell_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (rows : alloc.vec.Vec eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
     (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length + 2 ≤ Usize.max)
-    (hl30 : rows.val.length ≤ 2 ^ 30) (hvl : vs.val.length ≤ 2 ^ 51)
+    (hl30 : rows.val.length ≤ Usize.max / 64) (hvl : vs.val.length ≤ Usize.max / 8)
     (hlay : KeyedLayout heap 0 rows.val (vs.val.map (·.val)))
     (hr : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
     (hlast : ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) :
@@ -102,7 +101,7 @@ theorem kd_keyed_cell_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap
   have hk : ∃ L, eval.keyed.keyed_index heap (alloc.vec.Vec.deref rows) vs = ok L ∧
       KeyedIndexSized L (alloc.vec.Vec.deref rows).val.length := by
     have h2 : (alloc.vec.Vec.deref rows).val.length + 2 ≤ Usize.max := by
-      have : 2 ^ 30 + 2 ≤ Usize.max := by scalar_tac
+      have : 4294967295 ≤ Usize.max := by scalar_tac
       rw [hd1]; omega
     obtain ⟨L, hL, hidx⟩ := spec_imp_exists (kd_keyed_index_spec heap (nodes := nodes)
       (alloc.vec.Vec.deref rows) vs rl (by rw [hd1]; exact hr) hlast h2)

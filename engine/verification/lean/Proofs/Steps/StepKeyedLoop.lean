@@ -1,6 +1,5 @@
 module
 public import Proofs.Steps.StepKeyedItems
-public import Proofs.Bytes.MemoHigh
 public import Proofs.Steps.StepKeyedOut
 public import Proofs.Steps.PureOutcomes
 public import Proofs.Steps.PureOutcomesR
@@ -76,14 +75,14 @@ theorem kk_strict_needed {os : List Outcome} (h : ¬ os.all Outcome.IsVal = true
   unfold strict
   simp only [h, Bool.false_eq_true, ↓reduceIte]
 
-/-- What the cells of the tail of the rule need: the values are at most `2 ^ 51` and the rows of
+/-- What the cells of the tail of the rule need: the values are at most `Usize.max / 8` and the rows of
 the table that they are are few, the cells that it makes have room, and their keys have a range at
 most at their last place. -/
 def TailOk (c : Ctx) (Φ : Frame) (index : Bool) (os : List Outcome) : Prop :=
-  ∀ xs, os.mapM Outcome.value? = some xs → xs.length ≤ 2 ^ 51 ∧
-    (∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ 2 ^ 30) ∧
+  ∀ xs, os.mapM Outcome.value? = some xs → xs.length ≤ Usize.max / 8 ∧
+    (∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ Usize.max / 64) ∧
     (∀ rl, c.prog.parseRows xs.length xs = some rl → (KdReqs index rl).length < Usize.max) ∧
-    Kd2OutGrowth c Φ index xs ≤ 16 + 4 * longest ∧
+    Kd2OutGrowth c Φ index xs ≤ 16 + 4 * (Usize.max / 64) ∧
     (∀ rl, c.prog.parseRows xs.length xs = some rl → ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2)
 
 open Classical in
@@ -104,8 +103,8 @@ def TailPost (nodes : List ir.program.Node) (c : Ctx) (Φ : Frame) (index : Bool
       DoneRep nodes heap2 reads out rs o ∧ Grew nodes heap heap2 (DoneGrowth c Φ index rs os)
     | _, _ => False
 
-theorem kk_pureEnv {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es) :
+theorem kk_pureEnv {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
     PureEnv ctx heap c :=
   ⟨hE.1.1, hE.2.1.1, hE.2.1.2.2.1, hE.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2,
     hE.2.1.2.2.2.2⟩
@@ -120,8 +119,8 @@ open Classical in
 /-- The end of the loop of `step_keyed` once the last pass has read every element into `reads` and
 `items`: the outcomes of the items, `strict` and `keyed_out`. -/
 theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    {c : Ctx} {L : Limits} {memo : eval.outcome.Memo} {es : List Entry}
-    (hE : StepEnv ctx heap c L memo es) (frame v n i1 : Usize) (Φ : Frame) (index : Bool)
+    {c : Ctx} {memo : eval.outcome.Memo} {es : List Entry}
+    (hE : StepEnv ctx heap c memo es) (frame v n i1 : Usize) (Φ : Frame) (index : Bool)
     (p : eval.outcome.Place)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (reads0 reads : alloc.vec.Vec eval.outcome.Place) (items : alloc.vec.Vec eval.steps_lists.Item)
@@ -131,7 +130,7 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
       (alloc.vec.Vec.new eval.steps_lists.Item) 0#usize = ok (heap, reads, items))
     (hreads : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) reads.val pr)
     (hitems : List.Forall₂ (ItemRep ctx.program.exprs.nodes.val heap) items.val iss)
-    (hil : iss.length ≤ 2 ^ 30)
+    (hil : iss.length ≤ Usize.max / 64)
     (hcnt : (rowIds items.val).toFinset.card ≤ 1 + pr.dedup.length)
     (hcapI : iss.flatten.length < Usize.max) (hOk : TailOk c Φ index iss.flatten) :
     (finish c Φ index pr iss.flatten (.done [] []) = .stuck ∧ ∃ e,
@@ -145,7 +144,7 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
   have hpe := kk_pureEnv hE
   have hroom := listRoom_of_env hE
   have hroomH := hroom.slack
-  have hcl : (rowIds items.val).toFinset.card ≤ 2 ^ 30 := by
+  have hcl : (rowIds items.val).toFinset.card ≤ Usize.max / 64 := by
     have := rowIds_card_le_length items.val
     have := hitems.length_eq
     omega
@@ -161,7 +160,7 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     (item_outcomes_spec heap (alloc.vec.Vec.deref items) iss hwf hlen'' hit' hcapI)
   rw [hitl] at hg1
   dsimp only at hg1 hosrep
-  have hhl : heap1.cells.val.length ≤ heap.cells.val.length + 2 ^ 30 := by
+  have hhl : heap1.cells.val.length ≤ heap.cells.val.length + Usize.max / 64 := by
     have := hg1.2.2.1; omega
   rw [hio]
   simp only [Std.bind_ok, uncurry]
@@ -193,7 +192,7 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     dsimp only
     obtain ⟨⟨out, heap2⟩, hr, hg, hrep⟩ := spec_imp_exists
       (kd2_keyed_out_spec hraise ctx heap1 c frame Φ index (alloc.vec.Vec.deref vs) xs hpe1
-        hΦ1 hvr hx51 hrl hcap (by unfold longest at hgr; omega) hlast)
+        hΦ1 hvr hx51 hrl hcap (by omega) hlast)
     rw [hr]
     simp only [Std.bind_ok]
     cases out with
@@ -260,18 +259,41 @@ theorem keys_scan_lengths {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Plac
     simp only [List.length_cons, List.length_append, Nat.add_mul, Nat.one_mul]
     omega
 
-/-- A definition of the program with a key makes `κ` at least its length. -/
+theorem le_foldr_max_of_mem {x : Nat} : ∀ {l : List Nat}, x ∈ l → x ≤ l.foldr max 0
+  | [], h => by simp at h
+  | a :: l, h => by
+    rcases List.mem_cons.mp h with rfl | h'
+    · exact le_max_left _ _
+    · exact le_trans (le_foldr_max_of_mem h') (le_max_right _ _)
+
+/-- A definition of the program with a key makes `maxKey` at least its length. -/
 theorem _root_.Lemma.Link.QueryLists.key_le_kappa {P : Program} {d : Nat} {D : Definition} (hD : P.definitions[d]? = some D) :
-    D.key.length ≤ Room.κ P := by
-  unfold Room.κ
+    D.key.length ≤ P.maxKey := by
+  unfold Program.maxKey
   have hm : D.key.length ∈ P.definitions.map (·.key.length) :=
     List.mem_map.mpr ⟨D, List.mem_of_getElem? hD, rfl⟩
-  exact Lemma.Bytes.le_foldr_max_of_mem hm
+  exact le_foldr_max_of_mem hm
+
+/-- A run of `Keys` gives at least an outcome for every read. -/
+theorem keys_reads_le {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place}
+    {os : List Outcome} (h : Keys c M ts rs os) : rs.length ≤ os.length := by
+  induction h with
+  | nil => simp
+  | @cons t rest j ps rt rr oks os hf hp hk hr ih =>
+    have := forces_len_le' hf
+    have := ListKeysProof.gets_length hk
+    simp only [List.length_cons, List.length_append]
+    omega
+  | @none t rest o rt rr os hf hn hr ih =>
+    have := forces_len_le' hf
+    simp only [List.length_cons, List.length_append]
+    omega
 
 theorem keyed_scan_room {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place}
-    {os : List Outcome} (raw : ts.length * (1 + Room.κ c.prog) < Usize.max)
+    {os : List Outcome} (raw : os.length ≤ Usize.max / 8)
     (h : Keys c M ts rs os) : 1 + rs.length ≤ Usize.max ∧ os.length < Usize.max := by
-  have limits := keys_scan_lengths (fun hd => QueryLists.key_le_kappa hd) h
+  have limits := keys_reads_le h
+  have hmax : 4294967295 ≤ Usize.max := by scalar_tac
   omega
 
 /-- Raw reads and outcomes must fit before any duplicates are removed. -/
@@ -332,8 +354,8 @@ theorem kscan_seq_done {a b : KScan} {rs : List Place} {os : List Outcome}
 
 /-- One element of the last pass of `step_keyed`, whose element the scan reads to the end: its
 places and item are kept. -/
-theorem keyed_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem keyed_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (v n i1 : Usize) (x : Value) (ts : List Ir.Thunk)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
     (hts : x.asList? = some ts) (hn : n.val = ts.length) (hlt : i1.val < n.val)
@@ -404,8 +426,8 @@ theorem keyed_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
 
 /-- The last pass of `step_keyed`, from the element `i1`, when the scan reads the elements from
 there to the end: their places and items, and the heap is unchanged. -/
-theorem keyed_read_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem keyed_read_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (v n : Usize) (x : Value) (ts : List Ir.Thunk)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
     (hts : x.asList? = some ts) (hn : n.val = ts.length) :
@@ -478,8 +500,8 @@ theorem keyed_read_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
 
 /-- One element of the first pass of `step_keyed`: the element is read, or a place is needed (with
 the index of the element as the cursor). -/
-theorem keyed_scan_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem keyed_scan_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (frame v n i1 : Usize) (index : Bool) (p : eval.outcome.Place) (x : Value)
     (ts : List Ir.Thunk)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
@@ -557,12 +579,12 @@ theorem finish_need_seq (c : Ctx) (Φ : Frame) (index : Bool) (pr : List Place) 
 open Classical in
 /-- The end of the first pass of `step_keyed`, every element read: the last pass and the tail. -/
 theorem keyed_tail_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    {c : Ctx} {L : Limits} {memo : eval.outcome.Memo} {es : List Entry}
-    (hE : StepEnv ctx heap c L memo es) (frame v n i1 : Usize) (Φ : Frame) (index : Bool)
+    {c : Ctx} {memo : eval.outcome.Memo} {es : List Entry}
+    (hE : StepEnv ctx heap c memo es) (frame v n i1 : Usize) (Φ : Frame) (index : Bool)
     (x : Value) (ts : List Ir.Thunk) (p : eval.outcome.Place) (p0 : Place)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
-    (hts : x.asList? = some ts) (hn : n.val = ts.length) (hn30 : n.val ≤ 2 ^ 30)
+    (hts : x.asList? = some ts) (hn : n.val = ts.length) (hn30 : n.val ≤ Usize.max / 64)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p p0)
     (hOk : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os → ScanRoom c Φ index rs os)
     (hTab : ∀ rl, x = .keyed rl → Distinct rl ∧
@@ -614,7 +636,7 @@ theorem keyed_tail_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
         simp only [List.mem_toFinset, List.mem_append, List.mem_singleton] at ha ⊢
         exact Or.inr ha)
     omega
-  have hil30 : iss.length ≤ 2 ^ 30 := by omega
+  have hil30 : iss.length ≤ Usize.max / 64 := by omega
   have hcapI : iss.flatten.length < Usize.max := by
     rw [hflat]; exact limits.2
   have hok : TailOk c Φ index iss.flatten := by rw [hflat]; exact (hOk PP OS hscan).2
@@ -652,12 +674,12 @@ open Classical in
 /-- The loop of `step_keyed` from the element `i1` (any cursor whose elements before it the scan
 reads): against the scan of all the elements. -/
 theorem keyed_loop_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    {c : Ctx} {L : Limits} {memo : eval.outcome.Memo} {es : List Entry}
-    (hE : StepEnv ctx heap c L memo es) (frame v n : Usize) (Φ : Frame) (index : Bool)
+    {c : Ctx} {memo : eval.outcome.Memo} {es : List Entry}
+    (hE : StepEnv ctx heap c memo es) (frame v n : Usize) (Φ : Frame) (index : Bool)
     (x : Value) (ts : List Ir.Thunk) (p : eval.outcome.Place) (p0 : Place)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
-    (hts : x.asList? = some ts) (hn : n.val = ts.length) (hn30 : n.val ≤ 2 ^ 30)
+    (hts : x.asList? = some ts) (hn : n.val = ts.length) (hn30 : n.val ≤ Usize.max / 64)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p p0)
     (hOk : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os → ScanRoom c Φ index rs os)
     (hTab : ∀ rl, x = .keyed rl → Distinct rl ∧

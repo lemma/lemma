@@ -10,8 +10,6 @@ public import Proofs.TypeSound.F_Logic
 
 namespace Lemma.Ir
 
-variable {mode : LengthMode}
-
 open Classical
 
 namespace FRLogic
@@ -55,23 +53,23 @@ theorem Chooses.sub {M : Memo} {Φ : Frame} {bs : List (Expr × Expr)} {dd : Exp
     exact ⟨rfl, Or.inr ⟨cond, body, List.mem_cons_self .., Or.inl rfl⟩⟩
 
 /-- A part of an expression, in the same frame, is a place of the program in a well-typed frame. -/
-theorem framed_part {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
-    {Γ : Scope} {ns : List Nat} {d : Nat} {e : Expr} {a : Ann}
-    (H : LocalHypFor mode c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a)
+theorem framed_part {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
+    {Γ : Scope} {d : Nat} {e : Expr} {a : Ann}
+    (H : LocalHyp c A Mi Φ Γ) (ho : Occ c.prog A d Γ e a)
     (hl : a.parts.length = e.parts.length) (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven)
     {x : Expr} (hx : x ∈ e.parts) {T : Ty} (hT : Typed c.prog Γ x T) :
-    ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
-      FrameTyFor mode c.prog A (Place.mk Φ x).frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' (Place.mk Φ x).expr a' ∧
+    ∃ (d' : Nat) (Γ' : Scope) (a' : Ann),
+      FrameTy c.prog A (Place.mk Φ x).frame Γ' ∧ Occ c.prog A d' Γ' (Place.mk Φ x).expr a' ∧
       ∃ T', Typed c.prog Γ' (Place.mk Φ x).expr T' := by
   obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip hl hx
-  exact ⟨d, Γ, pa, ns, H.frame, Occ.part ho hpa hn hg, T, hT⟩
+  exact ⟨d, Γ, pa, H.frame, Occ.part ho hpa hn hg, T, hT⟩
 
 end FRLogic
 
-theorem framedFam_logic : FramedFamFor mode Fam.logic := by
-  intro c A L Mi Φ Γ ns d e a T rs o hfam hL hOcc hTP hStep r hr
+theorem framedFam_logic : FramedFam Fam.logic := by
+  intro c A Mi Φ Γ d e a T rs o hfam hL hOcc hTP hStep r hr
   have hS := hL.setup
-  have hl := hOcc.arity (LengthMode.structure_of_check hS).shaped
+  have hl := hOcc.arity (hS).shaped
   cases e with
   | and es =>
     cases hTP with

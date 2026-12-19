@@ -368,13 +368,13 @@ even though the whole weight is bounded by 15 places and 8 occurrences
 counted over the two depths. -/
 theorem unbounded (n : Nat) :
     Setup (supply ctx n) ann ⟨15, 1⟩ ∧
-    ∃ es, TotalLaw (supply ctx n) 15 es ∧ HasEntry es (target ctx) ∧
+    ∃ es, TotalLaw (supply ctx n) es ∧ HasEntry es (target ctx) ∧
       queryWeight (supply ctx n) ann ⟨15, 1⟩ es ≤ 23 ∧
       ∀ g : KeyGraph, (∀ k, Known (supply ctx n) ann ⟨15, 1⟩ (target ctx) k ↔ g.Spells k) →
         2 * n + 1 ≤ g.edges.length := by
   have hs := setup layout planned rfl n
   obtain ⟨es, ht⟩ := totalExists_final _ _ _ hs
-  change TotalLaw (supply ctx n) (prog.bound ann 1) es at ht
+  change TotalLaw (supply ctx n) es at ht
   rw [boundEq] at ht
   have rootPlace : (supply ctx n).RootPlace (target ctx) :=
     ⟨root, fee, rfl, List.mem_cons_self, rfl⟩

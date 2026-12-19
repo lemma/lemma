@@ -326,8 +326,8 @@ abbrev RowLoopDone (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : 
 
 /-- **The loop of `row_children`**: the rows of every element, in order, until an element whose
 record is not known. -/
-theorem row_loop_spec {nodes : List ir.program.Node} {w : World} {A : Annotations} {L : Limits}
-    (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g)
+theorem row_loop_spec {nodes : List ir.program.Node} {w : World} {A : Annotations}
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g)
     (hwe : WfExprs nodes) {W0 : eval.query.world.World} {heap0 : eval.heap.Heap}
     {ps0 : List Place} {T : List Key} (hw0 : WfHeap nodes heap0)
     (h0 : WorldRep nodes heap0 W0 w wid ps0 T) {r : eval.query.table.Record} {ts : List Nat}
@@ -583,7 +583,7 @@ theorem grows_rowF {g : Nat → Nat} (hg : Grows g) : Grows (rowF g) := by
 state (all positions, or the position `k`), each reading what the state reads, the list and the
 places forcing it; or the list or an element of it, when its record is not known. -/
 theorem row_children_spec {nodes : List ir.program.Node} {w : World} {A : Annotations}
-    {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {W : eval.query.world.World}
     (hc : WCtx nodes W.ctx w) {heap : eval.heap.Heap} (hreq : RequestRep heap W.ctx.request w.ctx.req)
     {ps : List Place} {T : List Key} (hw : WfHeap nodes heap)

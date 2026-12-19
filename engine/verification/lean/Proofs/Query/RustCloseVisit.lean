@@ -30,7 +30,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Demand Lemma.Link.QueryTa
   Lemma.Ir.FramesSitedProof
 
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {w : World} {A : Annotations}
-  {L : Limits} {wid : Bool} {G : List Key → Prop}
+  {wid : Bool} {G : List Key → Prop}
 
 theorem f2_left {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β}
     (h : List.Forall₂ R l l') {x : α} (hx : x ∈ l) : ∃ y ∈ l', R x y := by

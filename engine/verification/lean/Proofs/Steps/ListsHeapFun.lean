@@ -24,7 +24,7 @@ theorem optNatRep_fun {o : Option Usize} {a b : Option Nat} (h : OptNatRep o a)
 theorem segRep_fun {s : eval.heap.Seg} {g g' : Segment} (h : SegRep s g) (h' : SegRep s g') :
     g = g' := by
   cases s <;> cases g <;> cases g' <;> simp_all [SegRep]
-  all_goals exact natRep_fun ‹_› ‹_›
+  all_goals first | exact natRep_fun ‹_› ‹_› | simp_all [WordRep]
 
 theorem pathFun {heap : eval.heap.Heap} {i : Nat} {k : Key} (h : PathRep heap i k) :
     ∀ k', PathRep heap i k' → k = k' := by
@@ -205,7 +205,7 @@ theorem valueFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     subst hI
     have hb := ihp _ hp'
     injection hb with _ hbl hol
-    rw [iht _ ht', natRep_fun hn hn', exprFun he _ he', hbl, hol]
+    rw [iht _ ht', (hn.1.symm.trans hn'.1), exprFun he _ he', hbl, hol]
   case k_argsNil =>
     intro z hz
     cases hz; rfl
@@ -367,7 +367,7 @@ theorem thunkFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     subst hI
     have hb := ihp _ hp'
     injection hb with _ hbl hol
-    rw [iht _ ht', natRep_fun hn hn', exprFun he _ he', hbl, hol]
+    rw [iht _ ht', (hn.1.symm.trans hn'.1), exprFun he _ he', hbl, hol]
   case k_argsNil =>
     intro z hz
     cases hz; rfl
@@ -529,7 +529,7 @@ theorem instanceFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : 
     subst hI
     have hb := ihp _ hp'
     injection hb with _ hbl hol
-    rw [iht _ ht', natRep_fun hn hn', exprFun he _ he', hbl, hol]
+    rw [iht _ ht', (hn.1.symm.trans hn'.1), exprFun he _ he', hbl, hol]
   case k_argsNil =>
     intro z hz
     cases hz; rfl
@@ -691,7 +691,7 @@ theorem frameFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     subst hI
     have hb := ihp _ hp'
     injection hb with _ hbl hol
-    rw [iht _ ht', natRep_fun hn hn', exprFun he _ he', hbl, hol]
+    rw [iht _ ht', (hn.1.symm.trans hn'.1), exprFun he _ he', hbl, hol]
   case k_argsNil =>
     intro z hz
     cases hz; rfl

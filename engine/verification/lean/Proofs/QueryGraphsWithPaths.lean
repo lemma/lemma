@@ -11,14 +11,14 @@ namespace Lemma.Ir.PatternGraph
 
 open Classical QueryFinitePattern QueryFiniteNeeded QueryDepthW.Rank Closure
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
+variable {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
   {k : Key} {ks : Finset Key}
 
 def Covered (s : Finset Key) (Q : Key → Prop) : Prop :=
   ∀ k, Q k → ∃ p ∈ s, Key.Matches p k ∧ ∀ x, Key.Matches p x → Q x
 
-theorem needed_covered (hs : Setup c A L) (ht : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : Covered (catalogue c.prog A) (Needed c A L e.place) := by
+theorem needed_covered (hs : Setup c A) (ht : TotalLaw c es)
+    (he : e ∈ es) : Covered (catalogue c.prog A) (Needed c A e.place) := by
   rintro k ⟨Φ, l, hp, arg, hm, req⟩
   have reached := finP_pending_reaches hp
   refine ⟨Φ.keyOf l, given_mem hs ht he reached, hm, fun x hx => ⟨Φ, l, hp, arg, hx, ?_⟩⟩
@@ -28,7 +28,7 @@ theorem needed_covered (hs : Setup c A L) (ht : TotalLaw c (c.prog.bound A L.row
     rwa [Key.eq_of_matches lit hx, ← Key.eq_of_matches lit hm]
 
 /-- At an open member the positions of every row key can be forgotten. -/
-theorem open_row (hs : Setup c A L) {d l : Nat} {T : Ty} {v : ReqVal}
+theorem open_row (hs : Setup c A) {d l : Nat} {T : Ty} {v : ReqVal}
     (shape : Shape c d l T v) (row : v.RowKey k) (depth : Key.rows k ≤ L.rows) :
     finPZero k ∈ catalogue c.prog A ∧
     ∀ x, Key.Matches (finPZero k) x →
@@ -37,7 +37,7 @@ theorem open_row (hs : Setup c A L) {d l : Nat} {T : Ty} {v : ReqVal}
   have limit := depth.trans (rows_of_rowKey hs shape row)
   constructor
   · obtain ⟨-, lens, parts⟩ :=
-      finP_site_len hs.planned.haccepted.hshaped hs.planned.haccepted.hscope hs.ann site
+      finP_site_len hs.planned.hshaped hs.planned.hscope hs.ann site
     apply mem_catalogue.mpr
     constructor
     · intro s mem
@@ -63,9 +63,9 @@ theorem open_row (hs : Setup c A L) {d l : Nat} {T : Ty} {v : ReqVal}
       (fun h => clean (by rw [eq]; exact List.mem_append_left _ h)) cleanQ row eq shape
     exact ⟨v', ok, named, dep⟩
 
-theorem reach_covered (hs : Setup c A L) (ht : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) (paths : ∀ k, k ∈ ks ↔ c.SuppliedPath L k) :
-    Covered (catalogue c.prog A ∪ ks) (Reach c A L e.place) := by
+theorem reach_covered (hs : Setup c A) (ht : TotalLaw c es)
+    (he : e ∈ es) (paths : ∀ k, k ∈ ks ↔ c.SuppliedPath k) :
+    Covered (catalogue c.prog A ∪ ks) (Reach c A e.place) := by
   rintro k ⟨ρ, p, reach, consulted, hm⟩
   obtain ⟨Φ, l, fb, rfl, -⟩ := id consulted
   obtain ⟨arg, own | supplied | future⟩ := (consults_split hs).mp consulted
@@ -86,13 +86,13 @@ theorem reach_covered (hs : Setup c A L) (ht : TotalLaw c (c.prog.bound A L.rows
       ⟨arg, .inr (.inr ⟨sup, D, m, v', hd, member, ok, named, dep⟩)⟩,
       finP_matches_self (finP_matches hx).2⟩
 
-theorem known_covered (hs : Setup c A L) (ht : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) (paths : ∀ k, k ∈ ks ↔ c.SuppliedPath L k) :
-    Covered (catalogue c.prog A ∪ ks) (Known c A L e.place) := by
+theorem known_covered (hs : Setup c A) (ht : TotalLaw c es)
+    (he : e ∈ es) (paths : ∀ k, k ∈ ks ↔ c.SuppliedPath k) :
+    Covered (catalogue c.prog A ∪ ks) (Known c A e.place) := by
   rintro k ⟨reach, req | fb⟩
   · have lit := QuerySimGiven.no_zero_of_req ⟨L.rows, hs.intake⟩ req
     exact ⟨k, Finset.mem_union_right _ ((paths k).mpr (.inl req)), finP_matches_self lit,
-      fun x hx => (Key.eq_of_matches lit hx).symm ▸ (show Known c A L e.place k from ⟨reach, .inl req⟩)⟩
+      fun x hx => (Key.eq_of_matches lit hx).symm ▸ (show Known c A e.place k from ⟨reach, .inl req⟩)⟩
   · obtain ⟨p, mem, hm, all⟩ := reach_covered hs ht he paths k reach
     exact ⟨p, mem, hm, fun x hx => ⟨all x hx, .inr (finP_fallback_move hx hm fb)⟩⟩
 
@@ -128,11 +128,11 @@ theorem covered_graph {s : Finset Key} {Q : Key → Prop} (h : Covered s Q) :
 noncomputable def catalogueCharge (P : Program) (A : Annotations) : Nat :=
   8 + 4 * ∑ k ∈ catalogue P A, k.length
 
-theorem compact (hs : Setup c A L) (ht : TotalLaw c (c.prog.bound A L.rows) es)
+theorem compact (hs : Setup c A) (ht : TotalLaw c es)
     (he : e ∈ es) :
     ∃ gn gk : KeyGraph,
-      (∀ k, Needed c A L e.place k ↔ gn.Spells k) ∧ (∀ k, Known c A L e.place k ↔ gk.Spells k) ∧
-      gn.size + gk.size ≤ catalogueCharge c.prog A + 2 * suppliedPathWeight c L := by
+      (∀ k, Needed c A e.place k ↔ gn.Spells k) ∧ (∀ k, Known c A e.place k ↔ gk.Spells k) ∧
+      gn.size + gk.size ≤ catalogueCharge c.prog A + 2 * suppliedPathWeight c := by
   obtain ⟨ks, keys, weight⟩ := input_paths hs
   obtain ⟨gn, hn, sn⟩ := covered_graph (needed_covered hs ht he)
   obtain ⟨gk, hk, sk⟩ := covered_graph (known_covered hs ht he keys)
@@ -144,10 +144,10 @@ theorem compact (hs : Setup c A L) (ht : TotalLaw c (c.prog.bound A L.rows) es)
 
 theorem keyGraphsWithPaths (P : Program) (A : Annotations) : KeyGraphsWithPaths P A := by
   refine ⟨catalogueCharge P A, ?_⟩
-  intro c L es eq hs ht e he
+  intro c es eq hs ht e he
   subst P
   obtain ⟨gn, gk, hn, hk, size⟩ := compact hs ht he
-  have pos : 1 ≤ queryWeight c A L es :=
+  have pos : 1 ≤ queryWeight c A es :=
     (List.length_pos_of_mem he).trans_le (Nat.le_add_right ..)
   exact ⟨gn, gk, hn, hk, size.trans (Nat.add_le_add (Nat.le_mul_of_pos_right _ pos)
     (Nat.mul_le_mul_right _ (by decide)))⟩

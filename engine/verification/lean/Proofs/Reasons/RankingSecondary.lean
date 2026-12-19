@@ -1,7 +1,7 @@
 module
 public import Proofs.Reasons.RankingNames
 public import Proofs.Reasons.RankingUnsupported
-public import Proofs.Plan.LengthsBase
+public import Proofs.Plan.MeasuresMemberTy
 
 /-! `secondary` of `engine/src/core/plan/ranking_reasons.rs` against `rkSec`. -/
 

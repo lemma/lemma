@@ -511,12 +511,13 @@ rule currency: 1 eur as eur as number";
     assert_eq!(integer(&answer, label(&p, "result")), 3);
     let currency = answer
         .trace(label(&p, "currency"))
+        .unwrap()
         .expect("unrelated currency");
     assert!(currency
         .iter()
         .flat_map(|step| &step.origins)
         .all(|origin| origin.declaration != "distance"));
-    let trace = answer.trace(label(&p, "result")).expect("trace");
+    let trace = answer.trace(label(&p, "result")).unwrap().expect("trace");
     assert!(trace
         .iter()
         .flat_map(|step| &step.origins)

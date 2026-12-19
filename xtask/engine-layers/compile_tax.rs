@@ -1,5 +1,5 @@
 //! Compile in CI. The destination file is the only input to run_tax.
-use lemma_engine::{compile, data, Engine, Limits, ResourceLimits, Selection};
+use lemma_engine::{compile, data, Engine, ResourceLimits, Selection};
 
 fn main() {
     let source = "spec tax\ndata income: number\nrule net: income * 0.8";
@@ -23,10 +23,6 @@ fn main() {
             repository: None,
             name: "tax",
             instant: 0,
-        },
-        Limits {
-            steps: 5000,
-            rows: 0,
         },
         &ResourceLimits::default(),
     )

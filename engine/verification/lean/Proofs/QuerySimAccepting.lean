@@ -1,8 +1,13 @@
 module
 public import Proofs.QuerySimPairs
+public import Proofs.QueryChangesMono
+public import Proofs.QuerySited
+public import Proofs.QueryRank
+public import Proofs.QueryOwner
+public import Proofs.FramesSited
 
 /-! The simulation of the world of an accepted request that supplies what it supplies and may yet
-supply nothing (`⟨τ, fun _ => False, L.rows, τ.prog.bound A L.rows, fun _ => False⟩`) in the world
+supply nothing (`⟨τ, fun _ _ => False, False, fun _ => False, 0⟩`) in the world
 of the requests that a plan of the program accepts (`Ctx.accepting`), for Unavoidable (P8e).
 
 The target world may yet supply keys of members with a fallback, so `SimNoFallback` does not hold
@@ -20,11 +25,10 @@ open Classical QueryDepthW QueryDepthW.Rank QuerySim QuerySimStepBasic QuerySimS
 
 /-- The two worlds of the accepting pair, in what the restricted simulation uses: the source may yet
 supply nothing, the target request supplies nothing, and the source is typed. -/
-structure P8eHyp (w₁ w₂ : World) (A : Annotations) (L : Limits) : Prop where
-  sim : SimWorlds w₁ w₂
-  closed : ∀ k, ¬ w₁.Open k
+structure P8eHyp (w₁ w₂ : World) (O₂ : Key → Prop) (A : Annotations) : Prop where
+  sim : SimWorlds w₁ w₂ (fun _ => False) O₂
   none₂ : ∀ k, w₂.ctx.req k = none
-  hyp₁ : TS.Hyp w₁ A L
+  hyp₁ : TS.Hyp w₁ A
   nodup : ∀ (d : Nat) (D : Definition), w₁.ctx.prog.definitions[d]? = some D →
     (D.members.map (·.label)).Nodup
 
@@ -55,21 +59,22 @@ theorem p8e_flows {w₂ : World} {π₁ π₂ : Place} {rs : List Place} {o : Ou
 
 /-- One rule of a place, followed in a target whose request supplies nothing. -/
 theorem p8e_step {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs : List Place} {o : Outcome}
-    (hW : SimWorlds w₁ w₂) (hnone : ∀ k, w₂.ctx.req k = none) (h : Step w₁.ctx M π₁ rs o)
-    (he : ¬ π₁.IsElement) (hag : LocalAgree w₁ w₂ π₁) (ih : ReadsCov w₁ w₂ M rs)
-    (hπ : PRel w₂ π₁ π₂) (hd : o.DepthLE w₁.depthLimit) : StepCovF w₂ π₁ π₂ rs o := by
+    {O₁ O₂ : Key → Prop} (hW : SimWorlds w₁ w₂ O₁ O₂) (hnone : ∀ k, w₂.ctx.req k = none)
+    (h : Step w₁.ctx M π₁ rs o) (he : ¬ π₁.IsElement) (hag : LocalAgree w₁ w₂ O₁ O₂ π₁)
+    (ih : ReadsCov w₁ w₂ M rs) (hπ : PRel w₂ π₁ π₂) : StepCovF w₂ π₁ π₂ rs o := by
   cases hg : π₁.expr.simGroup
-  · exact p8e_flows (step_sim_basic hW h he hg hag ih hπ hd)
-  · exact p8e_flows (step_sim_strict hW h he hg hag ih hπ hd)
-  · exact p8e_flows (step_sim_list hW h he hg hag ih hπ hd)
-  · have h' := step_sim_given_parts hW h he hg hag ih hπ hd
+  · exact p8e_flows (step_sim_basic hW h he hg hag ih hπ)
+  · exact p8e_flows (step_sim_strict hW h he hg hag ih hπ)
+  · exact p8e_flows (step_sim_list hW h he hg hag ih hπ)
+  · have h' := step_sim_given_parts hW h he hg hag ih hπ
     exact ⟨h'.1, h'.2.2 hnone⟩
 
 /-- A world that may yet supply nothing supplies no member. -/
-theorem p8e_not_supplies {w : World} (h : ∀ k, ¬ w.Open k) {Φ : Frame} {l : Nat} :
-    ¬ w.Supplies Φ l := by
-  rintro ⟨k, -, hk⟩
-  exact h k hk
+theorem p8e_not_supplies {w₁ w₂ : World} {O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ (fun _ => False) O₂) {Φ : Frame} {l : Nat} : ¬ w₁.Supplies Φ l := by
+  intro hs
+  obtain ⟨k, -, hk⟩ := hW.sup₁ Φ l hs
+  exact hk
 
 /-- A `given` that no argument binds passes on no value along a read. -/
 theorem p8e_supplied_not_flows {Φ : Frame} {l : Nat} {fb : Option Expr} {ρ : Place}
@@ -83,8 +88,8 @@ theorem p8e_supplied_not_flows {Φ : Frame} {l : Nat} {fb : Option Expr} {ρ : P
 
 mutual
 
-theorem p8e_mayOut {w₁ w₂ : World} {A : Annotations} {L : Limits} (hH : P8eHyp w₁ w₂ A L)
-    {π₁ : Place} {o : Outcome} (h : MayOut w₁ π₁ o) (hag : SimAgree w₁ w₂ π₁)
+theorem p8e_mayOut {w₁ w₂ : World} {O₂ : Key → Prop} {A : Annotations} (hH : P8eHyp w₁ w₂ O₂ A)
+    {π₁ : Place} {o : Outcome} (h : MayOut w₁ π₁ o) (hag : SimAgree w₁ w₂ (fun _ => False) O₂ π₁)
     (hok : AccOk w₁ w₂ π₁) {π₂ : Place} (hπ : PRel w₂ π₁ π₂) : Covered w₂ π₂ o :=
   match h with
   | .step hA hr =>
@@ -143,8 +148,8 @@ theorem p8e_mayOut {w₁ w₂ : World} {A : Annotations} {L : Limits} (hH : P8eH
     exact Covered.free (p8_changing hb hc hok hΦ).1 hv
 termination_by structural h
 
-theorem p8e_mayRead {w₁ w₂ : World} {A : Annotations} {L : Limits} (hH : P8eHyp w₁ w₂ A L)
-    {π₁ ρ₁ : Place} (h : MayRead' w₁ π₁ ρ₁) (hfl : Place.Flows π₁ ρ₁) (hag : SimAgree w₁ w₂ π₁)
+theorem p8e_mayRead {w₁ w₂ : World} {O₂ : Key → Prop} {A : Annotations} (hH : P8eHyp w₁ w₂ O₂ A)
+    {π₁ ρ₁ : Place} (h : MayRead' w₁ π₁ ρ₁) (hfl : Place.Flows π₁ ρ₁) (hag : SimAgree w₁ w₂ (fun _ => False) O₂ π₁)
     (hok : AccOk w₁ w₂ π₁) {π₂ : Place} (hπ : PRel w₂ π₁ π₂) :
     ∃ ρ₂, PRel w₂ ρ₁ ρ₂ ∧ MayRead' w₂ π₂ ρ₂ :=
   match h with
@@ -211,8 +216,8 @@ theorem p8e_mayRead {w₁ w₂ : World} {A : Annotations} {L : Limits} (hH : P8e
     absurd hfl (p8e_supplied_not_flows hb)
 termination_by structural h
 
-theorem p8e_elemFrom {w₁ w₂ : World} {A : Annotations} {L : Limits} (hH : P8eHyp w₁ w₂ A L)
-    {π₁ : Place} {t : Thunk} (h : ElemFrom w₁ π₁ t) (hag : SimAgree w₁ w₂ π₁)
+theorem p8e_elemFrom {w₁ w₂ : World} {O₂ : Key → Prop} {A : Annotations} (hH : P8eHyp w₁ w₂ O₂ A)
+    {π₁ : Place} {t : Thunk} (h : ElemFrom w₁ π₁ t) (hag : SimAgree w₁ w₂ (fun _ => False) O₂ π₁)
     (hok : AccOk w₁ w₂ π₁) {π₂ : Place} (hπ : PRel w₂ π₁ π₂) : ElemCov w₂ π₂ t :=
   match h with
   | .list hm hv ht => (Covered.list (p8e_mayOut hH hm hag hok hπ) hv).2 _ ht
@@ -309,9 +314,9 @@ termination_by structural h
 
 /-- A place that a projection reads may have an outcome at every target place it becomes, when its
 operand may. -/
-theorem p8e_memberRead {w₁ w₂ : World} {A : Annotations} {L : Limits} (hH : P8eHyp w₁ w₂ A L)
+theorem p8e_memberRead {w₁ w₂ : World} {O₂ : Key → Prop} {A : Annotations} (hH : P8eHyp w₁ w₂ O₂ A)
     {π : Place} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {ρ : Place}
-    (h : MayRead' w₁ π ρ) (hx : π.expr = .project e l ds ty) (hag : SimAgree w₁ w₂ π)
+    (h : MayRead' w₁ π ρ) (hx : π.expr = .project e l ds ty) (hag : SimAgree w₁ w₂ (fun _ => False) O₂ π)
     (hok : AccOk w₁ w₂ π) (hop : ∀ ρ₂, PRel w₂ ⟨π.frame, e⟩ ρ₂ → ∃ o, Covered w₂ ρ₂ o) :
     ∀ ρ₂, PRel w₂ ρ ρ₂ → ∃ o, Covered w₂ ρ₂ o :=
   match h with
@@ -342,9 +347,9 @@ theorem p8e_memberRead {w₁ w₂ : World} {A : Annotations} {L : Limits} (hH : 
   | .supplied .. => by simp at hx
 termination_by structural h
 
-theorem p8e_forceOut {w₁ w₂ : World} {A : Annotations} {L : Limits} (hH : P8eHyp w₁ w₂ A L)
+theorem p8e_forceOut {w₁ w₂ : World} {O₂ : Key → Prop} {A : Annotations} (hH : P8eHyp w₁ w₂ O₂ A)
     {t : Thunk} {o : Outcome} (h : ForceOut w₁ t o)
-    (hag : ∀ e Φ, t = .pending e Φ → SimAgree w₁ w₂ ⟨Φ, e⟩)
+    (hag : ∀ e Φ, t = .pending e Φ → SimAgree w₁ w₂ (fun _ => False) O₂ ⟨Φ, e⟩)
     (hok : ∀ e Φ, t = .pending e Φ → AccOk w₁ w₂ ⟨Φ, e⟩)
     {t₂ : Thunk} (ht : TRel w₂ t t₂) : ForceCovered w₂ t₂ o :=
   match h with
@@ -355,19 +360,19 @@ theorem p8e_forceOut {w₁ w₂ : World} {A : Annotations} {L : Limits} (hH : P8
 termination_by structural h
 
 /-- The rule of a world (`AStep`), with the coverage of what it reads from its memo. -/
-theorem p8e_aStepC {w₁ w₂ : World} {A : Annotations} {L : Limits} (hH : P8eHyp w₁ w₂ A L) {M : Memo}
+theorem p8e_aStepC {w₁ w₂ : World} {O₂ : Key → Prop} {A : Annotations} (hH : P8eHyp w₁ w₂ O₂ A) {M : Memo}
     {π₁ : Place} {rs : List Place} {o : Outcome} (h : AStep w₁ M π₁ rs o)
     (hr : ∀ r ∈ rs, ∀ o', M r = some o' → MayOut w₁ r o') (hc : HCov w₂ M rs)
-    (hag : SimAgree w₁ w₂ π₁) (hok : AccOk w₁ w₂ π₁) {π₂ : Place} (hπ : PRel w₂ π₁ π₂) :
+    (hag : SimAgree w₁ w₂ (fun _ => False) O₂ π₁) (hok : AccOk w₁ w₂ π₁) {π₂ : Place} (hπ : PRel w₂ π₁ π₂) :
     StepCovF w₂ π₁ π₂ rs o :=
   match h with
-  | .step hs he _ hd => p8e_step hH.sim hH.none₂ hs he hag.local (fun r hr' o' hm =>
-      ⟨hr r hr' o' hm, fun r' hp => hc r hr' o' hm r' hp⟩) hπ hd
+  | .step hs he _ => p8e_step hH.sim hH.none₂ hs he hag.local (fun r hr' o' hm =>
+      ⟨hr r hr' o' hm, fun r' hp => hc r hr' o' hm r' hp⟩) hπ
   | .supplied hb hD hm hs ho => by
     obtain ⟨Ψ, rfl, hΦ⟩ := prel_mk hπ
     refine p8e_flows ?_
     exact supplied_cov hH.sim hag.local hΦ hb hD hm hs ho
-  | .openReads _ _ _ hs _ _ _ => absurd hs (p8e_not_supplies hH.closed)
+  | .openReads _ _ _ hs _ _ _ => absurd hs (p8e_not_supplies hH.sim)
   | .member hj hD hm hM => by
     have hcj := fun Ψ (hΦ : FRel w₂ _ Ψ) => p8e_mayOut hH hj
       (hag.read (.step (.member hj hD hm hM) hr (by simp)))
@@ -421,9 +426,9 @@ theorem p8e_aStepC {w₁ w₂ : World} {A : Annotations} {L : Limits} (hH : P8eH
 termination_by structural h
 
 /-- What `unique` and `index` read in the world, covered (`KeysC`). -/
-theorem p8e_keysW {w₁ w₂ : World} {A : Annotations} {L : Limits} (hH : P8eHyp w₁ w₂ A L)
+theorem p8e_keysW {w₁ w₂ : World} {O₂ : Key → Prop} {A : Annotations} (hH : P8eHyp w₁ w₂ O₂ A)
     {ts : List Thunk} {rs : List Place} {os : List Outcome} (h : KeysW w₁ ts rs os)
-    (hag : ∀ ρ ∈ rs, SimAgree w₁ w₂ ρ) (hok : ∀ ρ ∈ rs, AccOk w₁ w₂ ρ) :
+    (hag : ∀ ρ ∈ rs, SimAgree w₁ w₂ (fun _ => False) O₂ ρ) (hok : ∀ ρ ∈ rs, AccOk w₁ w₂ ρ) :
     KeysC w₁ w₂ ts rs os :=
   match h with
   | .nil => .nil
@@ -446,29 +451,119 @@ end
 /-! ## The accepting pair -/
 
 /-- The world of an accepted request that supplies what it supplies and may yet supply nothing. -/
-noncomputable abbrev p8e_src (τ : Ctx) (A : Annotations) (L : Limits) : World :=
-  ⟨τ, fun _ => False, L.rows, τ.prog.bound A L.rows, fun _ => False⟩
+noncomputable abbrev p8e_src (τ : Ctx) : World :=
+  ⟨τ, fun _ _ => False, False, fun _ => False, 0⟩
 
-theorem p8e_hyp {c τ : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (hτ : Setup τ A L) (hacc : c.Accepts τ) : P8eHyp (p8e_src τ A L) (c.accepting A L) A L where
-  sim := SimWorlds.accepting hS hτ hacc
-  closed := fun _ h => h
+/-! ## The places of the source are at the sites of their paths -/
+
+namespace AccSited
+
+open Ren FramesSitedProof QueryDepthW.Rank
+
+/-- The source world is ranked: it gives no rows and supplies nothing. -/
+theorem ranked_src {τ : Ctx} {A : Annotations} (hτ : Setup τ A) :
+    RankedWorld (p8e_src τ) A :=
+  ranked_world ⟨⟨hτ⟩, fun h => h, fun _ _ h => h.elim⟩
+
+/-- The source world and the widening world of its request differ only in what they may yet
+supply. -/
+theorem twin_src (τ : Ctx) :
+    RKA.Twin (Ctx.wideningCh τ (fun _ => False)) (p8e_src τ) where
+  prog := rfl
+  rows := rfl
+  gives := fun h => h
+  ev := rfl
+  leaf := fun _ h => h
+  leaf2 := fun _ h hn => absurd h hn
+
+/-- Every place that a good place in a sited frame depends on is good and in a sited frame. -/
+theorem sit_dep {w : World} {A : Annotations} (hS : Setup w.ctx A) (hR : RankedWorld w A)
+    {π ρ : Place} (h : World.Dep w π ρ) (hg : GoodP w A π) (hF : AtF (GW w) π.frame) :
+    GoodP w A ρ ∧ AtF (GW w) ρ.frame := by
+  induction h with
+  | here => exact ⟨hg, hF⟩
+  | read _ hr ih =>
+    obtain ⟨g, f⟩ := ih
+    exact ⟨(hR.read g hr).1, sit_mayRead hS hR hr g f⟩
+  | list _ hb ih =>
+    obtain ⟨g, f⟩ := ih
+    exact ⟨(hR.operand g (Or.inl (by simp [hb]))).1, f⟩
+  | pick _ hx ih =>
+    obtain ⟨g, f⟩ := ih
+    exact ⟨(hR.operand g (Or.inr (Or.inl hx))).1, f⟩
+  | bound _ hk ih =>
+    obtain ⟨g, f⟩ := ih
+    exact ⟨(hR.element g hk).1, pending_frame (bound_frame f hk)⟩
+  | elem _ ht ih =>
+    obtain ⟨g, f⟩ := ih
+    exact ⟨(hR.elem g ht).1, pending_frame (sit_elem hS hR ht g f)⟩
+
+/-- The places of an answer are good in the source world and in sited frames. -/
+theorem answer_sited {τ : Ctx} {A : Annotations} {es : List Entry} (hτ : Setup τ A)
+    (hT : TotalLaw τ es) : ∀ (i : Nat) (e : Entry), es[i]? = some e →
+      GoodP (p8e_src τ) A e.place ∧ AtF (GW (p8e_src τ)) e.place.frame := by
+  have hA := hT.1
+  have hR := ranked_src hτ
+  have hel : ∀ e ∈ es, ¬ e.place.IsElement :=
+    fun e he => entry_not_element hτ hA hT.placedIn he
+  have hmay := answer_mayOut (w := p8e_src τ) hA rfl (fun _ h => h) hel
+  have hgood : ∀ e ∈ es, GoodP (p8e_src τ) A e.place :=
+    fun e he => RKA.tP (twin_src τ) (answer_good_widening hτ (fun _ => False) hT e he)
+  have hstep : ∀ (i : Nat) (e : Entry), es[i]? = some e →
+      SoundHold (Check.site (GW (p8e_src τ))) (Memo.ofEntries (es.take i)) →
+      HoldF (Check.site (GW (p8e_src τ))) e.place.frame →
+      HoldO (Check.site (GW (p8e_src τ))) e.outcome ∧
+        ∀ r ∈ e.reads, HoldF (Check.site (GW (p8e_src τ))) r.frame := by
+    intro i e he hM hF
+    have hmem := List.mem_of_getElem? he
+    have hs : AStep (p8e_src τ) (Memo.ofEntries (es.take i)) e.place e.reads e.outcome :=
+      .step (hA.2 i e he) (hel e hmem) (fun _ _ _ h => h)
+    have hr : ∀ r ∈ e.reads, ∀ o', Memo.ofEntries (es.take i) r = some o' →
+        MayOut (p8e_src τ) r o' := by
+      intro r _ o' hm
+      obtain ⟨k, a, hk, hka, hap, hao⟩ := Memo.ofEntries_take hm
+      have := (hmay k a hka).1
+      rw [hap, hao] at this
+      exact this
+    have hg := hgood e hmem
+    exact sit_aStep (w := p8e_src τ) hτ hR hs hg hF (fun r h => (hR.step hg hs hr r h).1)
+      (fun r _ hFr o' hm => hM r o' hm hFr)
+  intro i e he
+  exact ⟨hgood e (List.mem_of_getElem? he),
+    hold_all' hA hT.placedIn (AtI.mk (ms_root τ) (by simp)) hstep
+      (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial) i e he⟩
+
+end AccSited
+
+/-- At the fixpoint, a place that changes in the world of the requests that a plan accepts may have
+a `present` source there. -/
+theorem accepting_fix {c : Ctx} {A : Annotations} (ρ : Place)
+    (hc : (c.accepting A).Changes ρ) : MayBePresent (c.accepting A) ρ :=
+  ((QueryDepthW.Fix.fix_existsA (c := c) (A := A) ρ).mp hc).2
+
+theorem p8e_hyp {c τ : Ctx} {A : Annotations} (hS : Setup c A)
+    (hτ : Setup τ A) (hacc : c.Accepts τ) :
+    P8eHyp (p8e_src τ) (c.accepting A) (fun k => c.evidence.KeyOf c.prog k) A where
+  sim := SimWorlds.accepting hS hτ hacc accepting_fix
   none₂ := fun _ => rfl
-  hyp₁ := ⟨hτ, rfl⟩
+  hyp₁ := ⟨hτ⟩
   nodup := labels_nodup hτ
 
 /-- At every place of the source, the restricted simulation has what it needs. -/
-theorem p8e_accOk {c τ : Ctx} {A : Annotations} {L : Limits} (π : Place) :
-    AccOk (p8e_src τ A L) (c.accepting A L) π :=
+theorem p8e_accOk {c τ : Ctx} {A : Annotations} (π : Place) :
+    AccOk (p8e_src τ) (c.accepting A) π :=
   ⟨fun _ _ _ hκ => simOkAtR_all hκ, fun _ _ _ _ _ _ hc => hc.elim⟩
 
 /-- **P8e.** What a place of the source may be is covered at every related place of the
 world of the requests that a plan of the program accepts. -/
-theorem sim_mayOut_accepting {c τ : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (hτ : Setup τ A L) (hacc : c.Accepts τ) {π₁ π₂ : Place} {o : Outcome}
-    (h : MayOut ⟨τ, fun _ => False, L.rows, τ.prog.bound A L.rows, fun _ => False⟩ π₁ o)
-    (hπ : PRel (c.accepting A L) π₁ π₂) : Covered (c.accepting A L) π₂ o :=
-  p8e_mayOut (p8e_hyp hS hτ hacc) h (SimAgree.of_global (KeyAgree.accepting hτ hacc) π₁)
+theorem sim_mayOut_accepting {c τ : Ctx} {A : Annotations} (hS : Setup c A)
+    (hτ : Setup τ A) (hacc : c.Accepts τ) {π₁ π₂ : Place} {o : Outcome}
+    (h : MayOut (p8e_src τ) π₁ o) (hg : GoodP (p8e_src τ) A π₁)
+    (hF : FramesSitedProof.AtF (Ren.GW (p8e_src τ)) π₁.frame)
+    (hπ : PRel (c.accepting A) π₁ π₂) : Covered (c.accepting A) π₂ o :=
+  p8e_mayOut (p8e_hyp hS hτ hacc) h
+    (SimAgree.of_global (KeyAgree.accepting hτ hacc) fun _ _ hd =>
+      (AccSited.sit_dep hτ (AccSited.ranked_src hτ) hd hg hF).2.instance'.holds)
     (p8e_accOk (c := c) π₁) hπ
 
 end Lemma.Ir

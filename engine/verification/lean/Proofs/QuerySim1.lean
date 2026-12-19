@@ -34,15 +34,16 @@ theorem SimOkS.at {w₁ w₂ : World} {π₁ π₂ : Place} (h : SimOkS w₁ w�
   h.1 π₁ .here π₂ hπ
 
 /-- One rule of a place, followed in the target: every group of rules. -/
-theorem step_sim {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs : List Place} {o : Outcome}
-    (hW : SimWorlds w₁ w₂) (hnf : SimNoFallback w₂) (h : Step w₁.ctx M π₁ rs o)
-    (he : ¬ π₁.IsElement) (hag : LocalAgree w₁ w₂ π₁) (ih : ReadsCov w₁ w₂ M rs)
-    (hπ : PRel w₂ π₁ π₂) (hd : o.DepthLE w₁.depthLimit) : StepCov w₂ π₂ rs o := by
+theorem step_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {M : Memo} {π₁ π₂ : Place} {rs : List Place} {o : Outcome}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) (hnf : SimNoFallback w₂ O₂) (h : Step w₁.ctx M π₁ rs o)
+    (he : ¬ π₁.IsElement) (hag : LocalAgree w₁ w₂ O₁ O₂ π₁) (ih : ReadsCov w₁ w₂ M rs)
+    (hπ : PRel w₂ π₁ π₂) : StepCov w₂ π₂ rs o := by
   cases hg : π₁.expr.simGroup
-  · exact step_sim_basic hW h he hg hag ih hπ hd
-  · exact step_sim_strict hW h he hg hag ih hπ hd
-  · exact step_sim_list hW h he hg hag ih hπ hd
-  · exact step_sim_given hW hnf h he hg hag ih hπ hd
+  · exact step_sim_basic hW h he hg hag ih hπ
+  · exact step_sim_strict hW h he hg hag ih hπ
+  · exact step_sim_list hW h he hg hag ih hπ
+  · exact step_sim_given hW hnf h he hg hag ih hπ
 
 namespace QuerySim
 
@@ -98,7 +99,8 @@ theorem split_cov {w : World} {π : Place} {o o₁ o₂ : Outcome} (h₁ : Cover
 
 /-! ## Definitions and `given` -/
 
-theorem def_sim {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {i i' : Instance} (hI : IRel w₂ i i')
+theorem def_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) {i i' : Instance} (hI : IRel w₂ i i')
     {D : Definition} (hD : w₁.ctx.prog.definitions[i.definition]? = some D) :
     w₂.ctx.prog.definitions[i'.definition]? = some D := by
   rw [IRel.definition hI, ← hW.prog]
@@ -113,9 +115,10 @@ theorem raise_orel {w : World} {c c' : Ctx} {Φ Ψ : Frame} {r : Requirement}
   exact absurd hsp hr
 
 /-- `opened`. -/
-theorem opened_cov {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {Φ Ψ : Frame} {l : Nat}
+theorem opened_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) {Φ Ψ : Frame} {l : Nat}
     {fb : Option Expr} {D : Definition} {m : MemberDecl} {o : Outcome}
-    (hag : LocalAgree w₁ w₂ ⟨Φ, .given l fb⟩) (hΦ : FRel w₂ Φ Ψ)
+    (hag : LocalAgree w₁ w₂ O₁ O₂ ⟨Φ, .given l fb⟩) (hΦ : FRel w₂ Φ Ψ)
     (hb : Φ.instance.argument l = none)
     (hD : w₁.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (hs : w₁.Unsettled Φ l m.ty)
@@ -125,12 +128,13 @@ theorem opened_cov {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {Φ Ψ : Frame
     (def_sim hW (FRel.instance hΦ) hD) hm (World.Unsettled.sim hW hag hb hΦ hs) hv)
 
 /-- `AStep.supplied`. -/
-theorem supplied_cov {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {Φ Ψ : Frame} {l : Nat}
+theorem supplied_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) {Φ Ψ : Frame} {l : Nat}
     {fb : Option Expr} {D : Definition} {m : MemberDecl} {o : Outcome}
-    (hag : LocalAgree w₁ w₂ ⟨Φ, .given l fb⟩) (hΦ : FRel w₂ Φ Ψ)
+    (hag : LocalAgree w₁ w₂ O₁ O₂ ⟨Φ, .given l fb⟩) (hΦ : FRel w₂ Φ Ψ)
     (hb : Φ.instance.argument l = none)
     (hD : w₁.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
-    (hs : w₁.Unsettled Φ l m.ty) (ho : Supplied w₁.ctx w₁.rowLimit Φ l m.ty o) :
+    (hs : w₁.Unsettled Φ l m.ty) (ho : Supplied w₁ Φ l m.ty o) :
     StepCov w₂ ⟨Ψ, .given l fb⟩ [] o := by
   have hb₂ := (IRel.argument_none (FRel.instance hΦ) l).mp hb
   have hD₂ := def_sim hW (FRel.instance hΦ) hD
@@ -141,24 +145,16 @@ theorem supplied_cov {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {Φ Ψ : Fra
   cases ho with
   | shape =>
     exact Or.inl ⟨_, .step (AStep.supplied hb₂ hD₂ hm hs₂ .shape) hr, raise_orel (by simp)⟩
-  | rows hT hN =>
-    have hg := Key.Gen.same (s := .position 0) (FRel.keyOf hΦ l)
-    have hN₂ : Key.rows (Ψ.keyOf l ++ [.position 0]) ≤ w₂.rowLimit :=
-      hg.rows ▸ hN.trans hW.rows
-    refine Or.inl ⟨_, .step (AStep.supplied (fb := fb) hb₂ hD₂ hm hs₂ (.rows hT hN₂)) hr, ?_⟩
-    refine .val (.list rfl fun k t t' h1 h2 => ?_)
-    cases k with
-    | zero =>
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at h1 h2
-      subst h1 h2
-      exact .ready (.inst (.mk (.same (FRel.keyOf hΦ l)) rfl (by simp) (by simp)))
-    | succ k => simp at h1
+  | rows hT =>
+    exact Or.inl ⟨_, .step (AStep.supplied (fb := fb) hb₂ hD₂ hm hs₂ (.rows hT)) hr,
+      .val .same⟩
 
 /-- `AStep.openReads`. -/
-theorem openReads_cov {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {Φ Ψ : Frame} {l : Nat}
+theorem openReads_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) {Φ Ψ : Frame} {l : Nat}
     {fb : Option Expr} {D : Definition} {m : MemberDecl} {rv : ReqVal}
     {f : Key × Nat × Nat × Int} {rs : List Place}
-    (hag : LocalAgree w₁ w₂ ⟨Φ, .given l fb⟩) (hΦ : FRel w₂ Φ Ψ)
+    (hag : LocalAgree w₁ w₂ O₁ O₂ ⟨Φ, .given l fb⟩) (hΦ : FRel w₂ Φ Ψ)
     (hb : Φ.instance.argument l = none)
     (hD : w₁.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (hs : w₁.Supplies Φ l) (hsh : Shape w₁.ctx Φ.instance.definition l m.ty rv)
@@ -167,7 +163,7 @@ theorem openReads_cov {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {Φ Ψ : Fr
     StepCov w₂ ⟨Ψ, .given l fb⟩ rs (w₁.ctx.raise Φ (.shape m.ty)) := by
   have hb₂ := (IRel.argument_none (FRel.instance hΦ) l).mp hb
   have hD₂ := def_sim hW (FRel.instance hΦ) hD
-  have hs₂ := World.Supplies.sim hag hb hΦ hs
+  have hs₂ := World.Supplies.sim hW hag hb hΦ hs
   have hsh₂ : Shape w₂.ctx Ψ.instance.definition l m.ty rv := by
     rw [IRel.definition (FRel.instance hΦ)]
     exact Shape.congr hW.prog hW.ann hsh
@@ -182,7 +178,8 @@ theorem openReads_cov {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {Φ Ψ : Fr
 /-! ## A member of an instance -/
 
 /-- `AStep.member`. -/
-theorem member_cov {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {M : Memo} {Φ Ψ : Frame} {e : Expr}
+theorem member_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) {M : Memo} {Φ Ψ : Frame} {e : Expr}
     {l : Nat} {ds : Finset Nat} {ty : Ty} {j : Instance} {D : Definition} {m : MemberDecl}
     {o : Outcome} (hΦ : FRel w₂ Φ Ψ) (hj : Covered w₂ ⟨Ψ, e⟩ (.val (.inst j)))
     (hD : w₁.ctx.prog.definitions[j.definition]? = some D) (hm : D.member l = some m)

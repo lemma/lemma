@@ -20,7 +20,7 @@ namespace Lemma.Link.QueryWorld
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Link.QueryTable
   Lemma.Link.QueryCanon
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- Flags that wait exactly where `Y` waits, and are `k` longer, are `Y` padded with `false`. -/
 theorem waiting_pad_of_iff {X Y : List Bool} {k : Nat} (hlen : X.length = Y.length + k)
@@ -49,7 +49,7 @@ variable {nodes : List ir.program.Node} {wid : Bool} {gc : Nat → Nat} {G : Lis
   {heap1 : eval.heap.Heap} {ps1 : List Place} {T1 : List Key} {a0 Q0 : Nat} {id0 : Usize}
 
 /-- **The loop of `ensure`**, from the invariant. -/
-theorem ensure_loop_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Monotone gc)
+theorem ensure_loop_spec (hn : WfExprs nodes) (E : Demand.Env w A) (hgc : Monotone gc)
     (hC : ComputeSpec nodes W0.ctx w A wid gc G (CompP w A Ask π))
     (hwalk : WalkSpec nodes W0.ctx w wid ensG) (hsite : SiteSpec nodes W0.ctx w)
     (hAskP : ∀ T T' σ, T <+: T' → Ask T σ → Ask T' σ) (hS : AskSteps w A G Ask)
@@ -78,7 +78,7 @@ theorem ensure_loop_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Mono
 model (its record exact), with the finished places, decisions and places waiting kept, no place
 wanted, the records of the finished places kept, and the load, roots met and table `reached`
 within `(ensH gc)^[ensN |D|]` of the start. -/
-theorem ensure_spec (hn : WfExprs nodes) (E : Demand.Env w A L) (hgc : Monotone gc)
+theorem ensure_spec (hn : WfExprs nodes) (E : Demand.Env w A) (hgc : Monotone gc)
     (hC : ComputeSpec nodes W0.ctx w A wid gc G (CompP w A Ask π))
     (hwalk : WalkSpec nodes W0.ctx w wid ensG) (hsite : SiteSpec nodes W0.ctx w)
     (hAskP : ∀ T T' σ, T <+: T' → Ask T σ → Ask T' σ) (hS : AskSteps w A G Ask)

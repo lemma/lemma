@@ -182,10 +182,10 @@ private theorem keyFailure {os o} (test : eval.outcomes.strict h os = ok (.Viola
       obtain ⟨_,_,finish⟩ := (bind_eq_ok ..).mp comb
       exact violationCall finish small limit
 
-variable {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {m : eval.outcome.Memo} {es : List Entry}
+variable {ctx : eval.context.Ctx} {c : Ctx} {m : eval.outcome.Memo} {es : List Entry}
 
 private theorem keysTail {v n cursor f index p x ts ρ reads outputs z}
-    (env : StepEnv ctx h c L m es)
+    (env : StepEnv ctx h c m es)
     (value : ValueRep ctx.program.exprs.nodes.val h v.val x)
     (list : x.asList? = some ts) (length : n.val = ts.length)
     (listCap : n.val ≤ 2 ^ 30)
@@ -276,7 +276,7 @@ private theorem keyMiss {nodes q Φ}
     simp [CellRanges,idLens,rowLens,dimLens]
 
 private theorem keyLoop {v n f index p x ts ρ result}
-    (env : StepEnv ctx h c L m es)
+    (env : StepEnv ctx h c m es)
     (value : ValueRep ctx.program.exprs.nodes.val h v.val x)
     (list : x.asList? = some ts) (length : n.val = ts.length)
     (listCap : ts.length ≤ 2 ^ 30)
@@ -322,13 +322,13 @@ end RangeWrites
 open QueryAStep Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family
 open Lemma.Ir.QueryDepthW.TS Lemma.Ir.OutcomeReach Lemma.Ir.AbsStep
 
-variable {c : Ctx} {L : Limits} {es E : List Entry} {π : Place}
+variable {c : Ctx} {es E : List Entry} {π : Place}
 
 /-- Keyed operations retain at most one row per item. Before trimming duplicates,
 each item contributes its own outcome and at most one outcome per key field. -/
 theorem step_ranges_keyed {ctx h m p s hv N}
     (raw : Lmax c.prog c.ann N * (1 + κ c.prog) * bOutcome ≤ AddressWidth.w32.roomLimit)
-    (env : StepEnv ctx h c L m es) (ans : IsAnswer c es) (ref : IsAnswer c E)
+    (env : StepEnv ctx h c m es) (ans : IsAnswer c es) (ref : IsAnswer c E)
     (all : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (sub : ∀ e ∈ es, HasEntry E e.place) (has : HasEntry E π)
     (rep : PlaceRep ctx.program.exprs.nodes.val h p π) (ranges : HeapRanges h)
@@ -342,7 +342,7 @@ theorem step_ranges_keyed {ctx h m p s hv N}
     ranges.extend ext ((writes.run (Replay.lightInv_of_wf env.2.1.2.2.1) (Replay.wf_room wf)).2.2)
   have used := (Nat.mul_le_mul_left _ (show idBytes ≤ bCell / 2 by decide)).trans fit
   have setup := env.2.2.2.2.1
-  have hyp : Hyp (c.widening c.ann L) c.ann L := ⟨setup,rfl⟩
+  have hyp : Hyp (c.widening c.ann) c.ann := ⟨setup,rfl⟩
   have good := placed_good setup ref all has
   obtain ⟨le,hx⟩ : ∃ l, π.expr = .unique l ∨ π.expr = .index l := by
     rcases keyed with ⟨l,eq⟩ | ⟨l,eq⟩

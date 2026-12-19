@@ -35,8 +35,8 @@ theorem isolatedRunRoom (c : Ctx) {P : Program} {A : Annotations} {N initial mem
   omega
 
 theorem isolatedTotal {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {c : Ctx} {L : Limits} (inputs : BudgetInputs rp ra c.prog c.ann)
-    (setup : Setup c c.ann L) {sh : plan.Shared}
+    {c : Ctx} (inputs : BudgetInputs rp ra c.prog c.ann)
+    (setup : Setup c c.ann) {sh : plan.Shared}
     (occ : List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
       List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs c.ann p.2 0)) sh.occs.val c.prog.definitions.zipIdx)
     {initial cost : U64} {bound kept base : U128} {perMember traversal : Nat}
@@ -48,12 +48,12 @@ theorem isolatedTotal {rp : ir.program.Program} {ra : ir.annotations.Annotations
     (small : CellsSmall heap) (paths : heap.cells.val.length ≤ initial.val) (ranges : HeapRanges heap)
     (input : StepInput c) (delta : c.δ = δRust)
     (keyed : Lmax c.prog c.ann L.rows * (1 + κ c.prog) < Usize.max)
-    (steps : PlacedStepWrites ctx c L) (hS : StepRefines) (hC : StepCursor) (det : Determinism c) :
+    (steps : PlacedStepWrites ctx c) (hS : StepRefines) (hC : StepCursor) (det : Determinism c) :
     ∃ memo total, eval.total ctx heap = ok (memo,total) ∧ HeapExtends heap total ∧
       WfHeap ctx.program.exprs.nodes.val total ∧ CellsSmall total ∧ HeapRanges total ∧
       total.cells.val.length ≤ base.val + 2 * (c.prog.bound c.ann L.rows * c.prog.bound c.ann L.rows) ∧
       (total.cells.val.length + traversal) * bCell ≤ AddressWidth.w32.roomLimit ∧
-      ∃ es, MemoRep c ctx.program.exprs.nodes.val total memo es ∧ TotalLaw c (c.prog.bound c.ann L.rows) es := by
+      ∃ es, MemoRep c ctx.program.exprs.nodes.val total memo es ∧ TotalLaw c es := by
   let layout : RunLayout c := .request c
   have writes := placedWritesOfStep steps
   obtain ⟨D,shape,lists,root,_,_,shapes,lengths,value⟩ :=
@@ -66,7 +66,7 @@ theorem isolatedTotal {rp : ir.program.Program} {ra : ir.annotations.Annotations
     simp only [requestBase,AddressWidth.roomLimit,AddressWidth.bits,bCell] at cap ⊢
     omega
   obtain ⟨⟨roots,h1⟩,call,ext,wf1,small1,⟨D',hd,start,rl⟩,ps,hps,all⟩ :=
-    spec_imp_exists (root_places_spec rep wf small setup.planned.haccepted.htyped.1
+    spec_imp_exists (root_places_spec rep wf small setup.planned.htyped.1
       (fun D' hd => by rw [root] at hd; cases hd; have := rootFit.1; omega))
   rw [root] at hd
   cases hd
@@ -75,7 +75,7 @@ theorem isolatedTotal {rp : ir.program.Program} {ra : ir.annotations.Annotations
   have ranges1 := (RangeWrites.rootPlaces call).preserve wf.2.2.1 (by have := rootFit.1; omega) ranges
   have room1 := writes.room wf1 ranges1 ((Nat.mul_le_mul_right _ rootsFit).trans rootFit.2)
   obtain ⟨m0,new,empty,index,slots⟩ := spec_imp_exists memo_new_slots_spec
-  have input1 : RunLayout.input ctx c L := ⟨input,keyed,writes⟩
+  have input1 : RunLayout.input ctx c := ⟨input,keyed,writes⟩
   have room : RunLayout.room c h1 := ⟨room1,ranges1⟩
   have env := start_env_for rep wf input1 delta setup ext wf1 small1 room empty index slots
   obtain ⟨E,law,len,dims,nums,_,has,pc⟩ := reference_total_input det input setup

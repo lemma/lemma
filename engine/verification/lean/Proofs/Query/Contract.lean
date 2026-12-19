@@ -1,0 +1,86 @@
+module
+
+public import Specification.Link.Query
+
+/-! The contract of `query` and `must` of the Rust, split in two.
+
+- `QueryCorrect`, `MustCorrect`: the call returns; what it returns stands for exactly the keys of
+  `Needed` and `Known`, or of `Must`, or it is a stop for the indices (`Stop.Index`). Step 6 of
+  `PLAN.md`.
+- `QueryWork`, `MustWork`: for a work, the call does not stop when the machine has the indices
+  that the work asks. Step 7 of `PLAN.md` defines the works (`rustWorks`).
+
+`QueryRefines` and `MustRefines` follow from the two (`queryRefines_of`, `mustRefines_of`). -/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std Lemma.Proofs
+
+namespace Lemma.Link
+
+open Lemma.Ir
+
+/-- The inputs of `query` and `must`: Rust data that stand for the Lean data and are well formed, with
+the memo of an answer for every place of the request, at a place of that answer. The heap is any one
+in which they do, such as the one that `total` returns (`QueryContract.inputs_of_total`) or the one that
+the runtime keeps after an explanation. -/
+structure QueryInputs (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place) : Prop where
+  rep : CtxRep ctx heap c
+  wf : WfCtx ctx heap
+  small : CellsSmall heap
+  representable : c.Representable
+  precision : c.δ = δRust
+  setup : Setup c c.ann
+  memo : MemoRep c ctx.program.exprs.nodes.val heap memo es
+  total : TotalLaw c es
+  place : PlaceRep ctx.program.exprs.nodes.val heap place π
+  entry : HasEntry es π
+
+/-- What `query` returns stands for `Needed` and `Known`. -/
+def QueryGood (c : Ctx) (π : Place) (g : eval.query.graph.KeyGraph × eval.query.graph.KeyGraph) :
+    Prop :=
+  (∀ k, Needed c c.ann π k ↔ (decodeGraph g.1).Spells k) ∧
+    (∀ k, Known c c.ann π k ↔ (decodeGraph g.2).Spells k)
+
+/-- What `must` returns stands for `Must`, in the heap it returns. -/
+def MustGood (c : Ctx) (π : Place) (heap2 : eval.heap.Heap) :
+    eval.query.machine.MustKeys → Prop
+  | .All => ∀ k, Must c c.ann π k
+  | .Keys ks =>
+    (∃ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs) ∧
+      ∀ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs →
+        ∀ k, Must c c.ann π k ↔ k ∈ xs
+
+/-- **`query` is correct**: it returns the graphs of `Needed` and `Known`, or stops for the
+indices. -/
+def QueryCorrect : Prop :=
+  ∀ ctx heap c memo es place π, QueryInputs ctx heap c memo es place π →
+    ∃ r heap2, eval.query ctx heap memo place = .ok (r, heap2) ∧
+      match r with
+      | .Ok g => QueryGood c π g
+      | .Err s => s = .Index
+
+/-- **`must` is correct**: it returns the keys of `Must`, or stops for the indices. -/
+def MustCorrect : Prop :=
+  ∀ ctx heap c memo es place π, QueryInputs ctx heap c memo es place π →
+    ∃ r heap2, eval.must ctx heap memo place = .ok (r, heap2) ∧
+      match r with
+      | .Ok mk => MustGood c π heap2 mk
+      | .Err s => s = .Index
+
+/-- **The work of `query`**: it does not stop when the machine has the indices that the cells of the
+heap it starts in and `q` ask. -/
+def QueryWork (q : Ctx → Annotations → Place → Nat) : Prop :=
+  ∀ ctx heap c memo es place π, QueryInputs ctx heap c memo es place π →
+    64 * (heap.cells.val.length + q c c.ann π) < 2 ^ Usize.numBits →
+    ∀ r heap2, eval.query ctx heap memo place = .ok (r, heap2) → ∃ g, r = .Ok g
+
+/-- **The work of `must`**: it does not stop when the machine has the indices that the cells of the
+heap it starts in and `m` ask. -/
+def MustWork (m : Ctx → Annotations → Place → Nat) : Prop :=
+  ∀ ctx heap c memo es place π, QueryInputs ctx heap c memo es place π →
+    64 * (heap.cells.val.length + m c c.ann π) < 2 ^ Usize.numBits →
+    ∀ r heap2, eval.must ctx heap memo place = .ok (r, heap2) → ∃ mk, r = .Ok mk
+
+end Lemma.Link

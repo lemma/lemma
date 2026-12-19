@@ -1,17 +1,15 @@
 module
 
 public import Proofs.Query.RustLists2LookAbs
-public import Proofs.Query.RustLists1Join
-public import Proofs.Query.RustSearchWit
 public import Proofs.Heap.Lookups
-public import Proofs.Machine.History
 
 /-! The loops of `lookup` of `astep/lists.rs` over the
 rows of the tables of a concrete table rep (`lookup_loop3_loop0` and `lookup_loop3`; the copies
 `lookup_loop5_loop0` and `lookup_loop5` are the same functions).
 
-A row is kept when `lookup_row` holds of it (`lookupRow` over the reps of the distinct key places)
-and its instance is within the depth limit; the rep is joined with that instance (`LRows`). -/
+A row is kept when `lookup_row` holds of it (`lookupRow` over the reps of the distinct key places);
+the rep is joined with its instance (`LRows`). The heap does not change: the value cell of the
+instance of a row is in it (`keyed_rows_inst`). -/
 
 @[expose] public section
 
@@ -21,34 +19,32 @@ namespace Lemma.Link.QueryLists
 
 open Lemma.Link Lemma.Link.HeapSpec Lemma.Ir Lemma.Ir.AbsStep Lemma.Ir.RecordJoin
 open Lemma.Link.QueryTable Lemma.Link.QuerySearch Lemma.Link.Lists Lemma.Link.QueryDecide
-open Lemma.Link.QueryWorld (repRep_mono)
 
 variable {nodes : List ir.program.Node}
 
-/-- The instances of the rows of `rl` that `lookupRow` keeps, within the depth limit. -/
-def LRows (aps : List ARep) (keys : List Nat) (rl : List (Instance × List Value)) (lim : Nat)
+/-- The instances of the rows of `rl` that `lookupRow` keeps. -/
+def LRows (aps : List ARep) (keys : List Nat) (rl : List (Instance × List Value))
     (o : Outcome) : Prop :=
-  ∃ i key, (i, key) ∈ rl ∧ lookupRow aps keys key = true ∧ o = .val (.inst i) ∧ o.DepthLE lim
+  ∃ i key, (i, key) ∈ rl ∧ lookupRow aps keys key = true ∧ o = .val (.inst i)
 
-theorem lRows_nil (aps : List ARep) (keys : List Nat) (lim : Nat) (o : Outcome) :
-    ¬ LRows aps keys [] lim o := by
+theorem lRows_nil (aps : List ARep) (keys : List Nat) (o : Outcome) : ¬ LRows aps keys [] o := by
   rintro ⟨i, key, h, -⟩
   cases h
 
 theorem lRows_snoc (aps : List ARep) (keys : List Nat) (rl : List (Instance × List Value))
-    (I : Instance) (ks : List Value) (lim : Nat) (o : Outcome) :
-    LRows aps keys (rl ++ [(I, ks)]) lim o ↔ LRows aps keys rl lim o ∨
-      (lookupRow aps keys ks = true ∧ o = .val (.inst I) ∧ o.DepthLE lim) := by
+    (I : Instance) (ks : List Value) (o : Outcome) :
+    LRows aps keys (rl ++ [(I, ks)]) o ↔ LRows aps keys rl o ∨
+      (lookupRow aps keys ks = true ∧ o = .val (.inst I)) := by
   constructor
-  · rintro ⟨i, key, h, hr, ho, hd⟩
+  · rintro ⟨i, key, h, hr, ho⟩
     rcases List.mem_append.mp h with h | h
-    · exact Or.inl ⟨i, key, h, hr, ho, hd⟩
+    · exact Or.inl ⟨i, key, h, hr, ho⟩
     · simp only [List.mem_singleton, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
-      exact Or.inr ⟨hr, ho, hd⟩
-  · rintro (⟨i, key, h, hr, ho, hd⟩ | ⟨hr, ho, hd⟩)
-    · exact ⟨i, key, List.mem_append_left _ h, hr, ho, hd⟩
-    · exact ⟨I, ks, List.mem_append_right _ (List.mem_singleton_self _), hr, ho, hd⟩
+      exact Or.inr ⟨hr, ho⟩
+  · rintro (⟨i, key, h, hr, ho⟩ | ⟨hr, ho⟩)
+    · exact ⟨i, key, List.mem_append_left _ h, hr, ho⟩
+    · exact ⟨I, ks, List.mem_append_right _ (List.mem_singleton_self _), hr, ho⟩
 
 /-- The row `r` of a table. -/
 theorem rowsRep_get {heap : eval.heap.Heap} {vs : List Nat} :
@@ -104,13 +100,6 @@ theorem keyedLayout_inst {heap : eval.heap.Heap} :
       · exact ⟨v, h1⟩
       · exact ih h4 row hrow
 
-/-- A cell of a heap is a cell of every heap that extends it. -/
-theorem cell_of_extends {h h' : eval.heap.Heap} (hx : HeapExtends h h') {i : Nat}
-    {c : eval.heap.Cell} (hc : h.cells.val[i]? = some c) : h'.cells.val[i]? = some c := by
-  obtain ⟨t, ht⟩ := hx.1
-  rw [← ht, List.getElem?_append_left (List.getElem?_eq_some_iff.mp hc).1]
-  exact hc
-
 /-- **The rows of a table of a well formed heap have their value cells** (`CellValid` of the table,
 `KeyedLayout`). -/
 theorem keyed_rows_inst {heap : eval.heap.Heap} (hw : WfHeap nodes heap) {t : Nat}
@@ -131,97 +120,48 @@ theorem value_inst_found_spec (heap : eval.heap.Heap) (i : Usize) (I : Instance)
   rintro r ⟨h1, c, hc, hv'⟩
   exact ⟨h1, (valueRep_iff_view hc hv').mpr hi⟩
 
-open Lemma.eval.query.table Lemma.eval.query.astep.lists
-
-abbrev RowState := eval.heap.Heap × DepthTable × Rep × Usize
-abbrev RowResult := eval.heap.Heap × DepthTable × Rep
-
-/-- The actual row slice is copied before the match and depth tests. -/
-def RowWork (ns : List ir.program.Node) (limit : Usize) (keys : alloc.vec.Vec Usize)
-    (reps : alloc.vec.Vec Rep) (rows values : eval.heap.Span) (z : RowState)
-    (out : ControlFlow RowState RowResult) : Prop :=
-  match out with
-  | .done y => y = (z.1,z.2.1,z.2.2.1)
-  | .cont (h,d,y,_) =>
-    h = z.1 ∧ ∃ (row : eval.heap.Row) (s : Slice Usize) (parts : alloc.vec.Vec Usize) (hit : Bool), (spanOf h.rows.val rows)[z.2.2.2.val]? = some row ∧
-      s.val = ((spanOf h.ids.val values).drop row.key_start.val).take row.key_len.val ∧
-      alloc.slice.Slice.to_vec core.clone.CloneUsize s = ok parts ∧
-      parts.val = s.val ∧ parts.val.length ≤ values.len.val ∧
-      eval.query.decide.lookup_row h reps.deref keys.deref parts.deref = ok hit ∧
-      if hit then ∃ id keep, eval.cells.value_inst h row.instance = ok (id,h) ∧
-        (∃ o, OutcomeRep ns h (.Val id) o) ∧ DepthRep ns h z.2.1 ∧
-        z.2.1.within h (.Val id) limit = ok (keep,d) ∧
-        if keep then (∃ a, RepRep ns h z.2.2.1 a) ∧ Rep.add h z.2.2.1 (.Val id) = ok y
-        else y = z.2.2.1
-      else d = z.2.1 ∧ y = z.2.2.1
-
-def RowTrace (ns : List ir.program.Node) (limit : Usize) (keys : alloc.vec.Vec Usize)
-    (reps : alloc.vec.Vec Rep) (rows values : eval.heap.Span) :=
-  Machine.History (fun z : RowState => lookup_loop3_loop0.body limit keys reps rows values
-    z.1 z.2.1 z.2.2.1 z.2.2.2) (RowWork ns limit keys reps rows values)
-
-def TableWork (ns : List ir.program.Node) (limit : Usize) (keys : alloc.vec.Vec Usize)
-    (reps : alloc.vec.Vec Rep) (tables : alloc.vec.Vec Usize) (z : RowState)
-    (out : ControlFlow RowState RowResult) : Prop :=
-  match out with
-  | .done y => y = (z.1,z.2.1,z.2.2.1)
-  | .cont (h,d,y,_) => ∃ (t : Usize) (rows values : eval.heap.Span), tables.val[z.2.2.2.val]? = some t ∧
-      z.1.cells.val[t.val]? = some (.Keyed rows values) ∧
-      lookup_loop3_loop0 z.1 z.2.1 limit keys reps z.2.2.1 rows values 0#usize = ok (h,d,y) ∧
-      RowTrace ns limit keys reps rows values (z.1,z.2.1,z.2.2.1,0#usize) (h,d,y)
-
-def TableTrace (ns : List ir.program.Node) (limit : Usize) (keys : alloc.vec.Vec Usize)
-    (reps : alloc.vec.Vec Rep) (tables : alloc.vec.Vec Usize) :=
-  Machine.History (fun z : RowState => lookup_loop3.body limit keys reps tables
-    z.1 z.2.1 z.2.2.1 z.2.2.2) (TableWork ns limit keys reps tables)
-
 open Classical in
 /-- **The rows of one table** (`lookup_loop3_loop0`): the rep is joined with the instance of every
-row that `lookup_row` keeps within the depth limit, and the heap gains no cell (the value
-cell of the instance of each row is in the heap, `hInst`, so `value_inst` finds it). -/
-theorem lookup_rows_loop_spec (heap0 : eval.heap.Heap) (depths0 : eval.query.table.DepthTable)
-    (i : Usize) (keys : alloc.vec.Vec Usize) (key_reps : alloc.vec.Vec eval.query.table.Rep)
-    {aps : List ARep} (hkr : List.Forall₂ (RepRep nodes heap0) key_reps.val aps)
+row that `lookup_row` keeps, and the heap does not change. -/
+theorem lookup_rows_loop_spec (heap : eval.heap.Heap) (keys : alloc.vec.Vec Usize)
+    (key_reps : alloc.vec.Vec eval.query.table.Rep) {aps : List ARep}
+    (hkr : List.Forall₂ (RepRep nodes heap) key_reps.val aps)
     (rows values : eval.heap.Span) {rl : List (Instance × List Value)}
-    (hsr : SpanIn heap0.rows.val rows) (hsv : SpanIn heap0.ids.val values)
-    (hR : RowsRep nodes heap0 (spanIds heap0 values) (spanOf heap0.rows.val rows) rl)
-    (hw : WfHeap nodes heap0) (hD : DepthRep nodes heap0 depths0)
-    (rep0 : eval.query.table.Rep) {A0 : ARep} (hA0r : RepRep nodes heap0 rep0 A0)
+    (hsr : SpanIn heap.rows.val rows) (hsv : SpanIn heap.ids.val values)
+    (hR : RowsRep nodes heap (spanIds heap values) (spanOf heap.rows.val rows) rl)
+    (hw : WfHeap nodes heap)
+    (rep0 : eval.query.table.Rep) {A0 : ARep} (hA0r : RepRep nodes heap rep0 A0)
     {T : Outcome → Prop} (hA0 : Exact (Clo T) A0)
-    (hInst : ∀ row ∈ spanOf heap0.rows.val rows, ∃ j : Nat, heap0.cells.val[j]? = some (eval.heap.Cell.Inst row.instance))
+    (hInst : ∀ row ∈ spanOf heap.rows.val rows,
+      ∃ j : Nat, heap.cells.val[j]? = some (eval.heap.Cell.Inst row.instance))
     (hroomA : A0.size + rl.length + 3 ≤ Usize.max) :
-    eval.query.astep.lists.lookup_loop3_loop0 heap0 depths0 i keys key_reps rep0 rows values
-      0#usize ⦃ r => RowTrace nodes i keys key_reps rows values (heap0,depths0,rep0,0#usize) r ∧
-        Grew nodes heap0 r.1 0 ∧ DepthRep nodes r.1 r.2.1 ∧
-        ∃ C, RepRep nodes r.1 r.2.2 C ∧
-          Exact (Clo (Union T (LRows aps (keys.val.map (·.val)) rl i.val))) C ∧
-          C.size ≤ A0.size + rl.length ⦄ := by
+    eval.query.astep.lists.lookup_loop3_loop0 heap keys key_reps rep0 rows values 0#usize ⦃ r =>
+      r.1 = heap ∧ ∃ C, RepRep nodes heap r.2 C ∧
+        Exact (Clo (Union T (LRows aps (keys.val.map (·.val)) rl))) C ∧
+        C.size ≤ A0.size + rl.length ⦄ := by
   set K := keys.val.map (·.val) with hK
-  obtain ⟨sR, hsR, hsRv⟩ := spec_imp_exists (rows_of_spec heap0 rows hsr)
-  obtain ⟨sV, hsV, hsVv⟩ := spec_imp_exists (ids_of_spec heap0 values hsv)
+  obtain ⟨sR, hsR, hsRv⟩ := spec_imp_exists (rows_of_spec heap rows hsr)
+  obtain ⟨sV, hsV, hsVv⟩ := spec_imp_exists (ids_of_spec heap values hsv)
   have hlen : rows.len.val = rl.length := by
     rw [← spanOf_length hsr, rowsRep_length hR]
-  have hVl : (spanIds heap0 values).length = sV.val.length := by
+  have hVl : (spanIds heap values).length = sV.val.length := by
     simp [spanIds, hsVv]
   unfold eval.query.astep.lists.lookup_loop3_loop0
-  apply Machine.history
-    (measure := fun x : eval.heap.Heap × eval.query.table.DepthTable × eval.query.table.Rep ×
-      Usize => rl.length - x.2.2.2.val)
-    (inv := fun x => x.2.2.2.val ≤ rl.length ∧ Grew nodes heap0 x.1 0 ∧
-      DepthRep nodes x.1 x.2.1 ∧ ∃ C, RepRep nodes x.1 x.2.2.1 C ∧
-        Exact (Clo (Union T (LRows aps K (rl.take x.2.2.2.val) i.val))) C ∧
-        C.size ≤ A0.size + x.2.2.2.val)
-  · rintro ⟨heap, depths, rep, r⟩ ⟨hr, hG, hDr, C, hC, hCx, hCs⟩
-    dsimp only at hr hG hDr hC hCx hCs ⊢
+  apply loop.spec_decr_nat
+    (measure := fun x : eval.heap.Heap × eval.query.table.Rep × Usize => rl.length - x.2.2.val)
+    (inv := fun x => x.2.2.val ≤ rl.length ∧ x.1 = heap ∧ ∃ C, RepRep nodes heap x.2.1 C ∧
+        Exact (Clo (Union T (LRows aps K (rl.take x.2.2.val)))) C ∧
+        C.size ≤ A0.size + x.2.2.val)
+  · rintro ⟨heap1, rep, r⟩ ⟨hr, hh, C, hC, hCx, hCs⟩
+    dsimp only at hr hh hC hCx hCs ⊢
+    subst hh
     unfold eval.query.astep.lists.lookup_loop3_loop0.body
     by_cases hlt : r < rows.len
     · have hlt' : r.val < rl.length := by rw [← hlen]; scalar_tac
-      have hx := hG.1
-      have hwh := hG.2.1
-      rw [rows_of_extend hx hsR, ids_of_extend hx hsV]
-      have hrl : (spanOf heap0.rows.val rows).length = rl.length := rowsRep_length hR
-      obtain ⟨row, hrow⟩ : ∃ row, sR.val[r.val]? = some row := by
-        refine ⟨sR.val[r.val]'(by rw [hsRv, hrl]; exact hlt'), List.getElem?_eq_getElem _⟩
+      rw [hsR, hsV]
+      have hrl : (spanOf heap1.rows.val rows).length = rl.length := rowsRep_length hR
+      obtain ⟨row, hrow⟩ : ∃ row, sR.val[r.val]? = some row :=
+        ⟨sR.val[r.val]'(by rw [hsRv, hrl]; exact hlt'), List.getElem?_eq_getElem _⟩
       obtain ⟨I, ks, hrlI, hI, hks, hkv⟩ := rowsRep_get hR (by rw [← hsRv]; exact hrow)
       have hksV : row.key_start.val + row.key_len.val ≤ sV.val.length := by omega
       have hmaxV : sV.val.length ≤ Usize.max := by scalar_tac
@@ -242,15 +182,15 @@ theorem lookup_rows_loop_spec (heap0 : eval.heap.Heap) (depths0 : eval.query.tab
         omega
       obtain ⟨parts, hp, hpv⟩ := spec_imp_exists (to_vec_usize_spec s2)
       rw [hp, bind_ok]
-      have hpr : PartsRepL nodes heap parts.val ks := by
+      have hpr : PartsRepL nodes heap1 parts.val ks := by
         rw [hpv, hs2v]
-        have e : ((spanIds heap0 values).drop row.key_start.val).take row.key_len.val =
+        have e : ((spanIds heap1 values).drop row.key_start.val).take row.key_len.val =
             ((sV.val.drop row.key_start.val).take row.key_len.val).map (·.val) := by
           simp [spanIds, hsVv, List.map_drop, List.map_take]
         rw [e] at hkv
-        exact (List.forall₂_map_left_iff.mp hkv).imp fun a b h => repMono hx h
-      have hkr' : List.Forall₂ (RepRep nodes heap) (alloc.vec.Vec.deref key_reps).val aps := by
-        simpa [alloc.vec.Vec.deref] using hkr.imp fun a b h => repRep_mono hx h
+        exact List.forall₂_map_left_iff.mp hkv
+      have hkr' : List.Forall₂ (RepRep nodes heap1) (alloc.vec.Vec.deref key_reps).val aps := by
+        simpa [alloc.vec.Vec.deref] using hkr
       obtain ⟨b, hb, hbv⟩ := spec_imp_exists (lookup_row_spec (alloc.vec.Vec.deref key_reps) hkr'
         (alloc.vec.Vec.deref keys) (alloc.vec.Vec.deref parts) (by simpa using hpr))
       rw [hb, bind_ok]
@@ -258,17 +198,11 @@ theorem lookup_rows_loop_spec (heap0 : eval.heap.Heap) (depths0 : eval.query.tab
       rw [hKd] at hbv
       have htk : rl.take (r.val + 1) = rl.take r.val ++ [(I, ks)] := by
         rw [List.take_add_one, hrlI]; rfl
-      have size : parts.val.length ≤ values.len.val := by
-        rw [hpv, hs2v, hsVv, List.length_take, List.length_drop, spanOf_length hsv]
-        omega
-      rw [hsRv, ← spanOf_extend hx.rows hsr] at hrow
-      rw [hsVv, ← spanOf_extend hx.ids hsv] at hs2v
       cases b with
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
         step as ⟨r1, hr1⟩
-        refine ⟨⟨rfl,row,s2,parts,false,hrow,hs2v,hp,hpv,size,hb,rfl,rfl⟩,
-          by omega, hG.mono (by omega), hDr, ⟨C, hC, ?_, by omega⟩, by omega⟩
+        refine ⟨by omega, ⟨C, hC, ?_, by omega⟩, by omega⟩
         refine exact_congr (clo_congr fun o => ?_) hCx
         rw [hr1, htk, RecordJoin.Union, RecordJoin.Union, lRows_snoc]
         constructor
@@ -281,106 +215,76 @@ theorem lookup_rows_loop_spec (heap0 : eval.heap.Heap) (depths0 : eval.query.tab
           · rw [← hbv] at h1; cases h1
       | true =>
         simp only [↓reduceIte]
-        obtain ⟨jI, hjI⟩ := hInst row (by rw [← spanOf_extend hx.rows hsr]; exact List.mem_of_getElem? hrow)
+        obtain ⟨jI, hjI⟩ := hInst row (by rw [← hsRv]; exact List.mem_of_getElem? hrow)
         obtain ⟨⟨i2, heap2⟩, hvi, hh2, hi2⟩ := spec_imp_exists
-          (value_inst_found_spec heap row.instance I hwh (cell_of_extends hx hjI)
-            (instanceMono hx hI))
+          (value_inst_found_spec heap1 row.instance I hw hjI hI)
         simp only at hh2
         subst hh2
         simp only [hvi, bind_ok, Std.uncurry_apply_pair]
-        obtain ⟨⟨b1, depths2⟩, hwi, hb1, hD3, -⟩ := spec_imp_exists
-          (depthTable_within_spec hwh hDr (OutcomeRep.val hi2) i)
-        simp only at hwi
-        simp only [hwi, bind_ok, Std.uncurry_apply_pair]
-        have hGt : Grew nodes heap0 heap2 0 := hG
-        have hC2 : RepRep nodes heap2 rep C := hC
-        cases b1 with
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
-          step as ⟨r1, hr1⟩
-          refine ⟨⟨rfl,row,s2,parts,true,hrow,hs2v,hp,hpv,size,hb,i2,false,hvi,
-            ⟨_,OutcomeRep.val hi2⟩,hDr,hwi,rfl⟩,
-            by omega, hGt, hD3, ⟨C, hC2, ?_, by omega⟩, by omega⟩
-          refine exact_congr (clo_congr fun o => ?_) hCx
-          rw [hr1, htk, RecordJoin.Union, RecordJoin.Union, lRows_snoc]
-          constructor
-          · rintro (h | h)
-            · exact Or.inl h
-            · exact Or.inr (Or.inl h)
-          · rintro (h | h | ⟨-, rfl, hd⟩)
-            · exact Or.inl h
-            · exact Or.inr h
-            · have := hb1.mpr hd; cases this
-        | true =>
-          simp only [↓reduceIte]
-          have hroomA' : C.size + 3 ≤ Usize.max := by omega
-          obtain ⟨rep2, hadd, C2, hC2r, hC2s⟩ := spec_imp_exists (rep_add_spec hwh
-            (fun x y => @decide (x = y) (Classical.propDecidable _)) (fun i j x y hx' hy' => by
-              simp only [decide_eq_true_eq]
-              constructor
-              · rintro rfl
-                exact usize_ext (valueRep_inj hwh _ _ _ hx' hy')
-              · rintro rfl
-                exact valueRep_fun' _ _ _ hx' hy') hC2 (OutcomeRep.val hi2) hroomA')
-          rw [hadd, bind_ok, bind_ok]
-          step as ⟨r1, hr1⟩
-          have hjoin := join_rule hCx (exact_clo (aRep_ofOutcome_exact (.val (.inst I))))
-          rw [← eqv_classical] at hjoin
-          have hex := exact_same (aRep_same_symm hC2s) hjoin
-          have hsz := same_join_size hwh hC2r _ hC2s
-          have h1 := ofOutcome_size (.val (.inst I))
-          refine ⟨⟨rfl,row,s2,parts,true,hrow,hs2v,hp,hpv,size,hb,i2,true,hvi,
-            ⟨_,OutcomeRep.val hi2⟩,hDr,hwi,⟨_,hC2⟩,hadd⟩,
-            by omega, hGt, hD3, ⟨C2, hC2r, ?_, by rw [hr1]; omega⟩,
-            by omega⟩
-          refine exact_congr (clo_congr fun o => ?_) hex
-          rw [hr1, htk, RecordJoin.Union, RecordJoin.Union, RecordJoin.Union, lRows_snoc]
-          have hd := hb1.mp rfl
-          constructor
-          · rintro ((h | h) | rfl)
-            · exact Or.inl h
-            · exact Or.inr (Or.inl h)
-            · exact Or.inr (Or.inr ⟨hbv.symm, rfl, hd⟩)
-          · rintro (h | h | ⟨-, rfl, -⟩)
-            · exact Or.inl (Or.inl h)
-            · exact Or.inl (Or.inr h)
-            · exact Or.inr rfl
+        obtain ⟨rep2, hadd, C2, hC2r, hC2s⟩ := spec_imp_exists (rep_add_spec hw
+          (fun x y => @decide (x = y) (Classical.propDecidable _)) (fun i j x y hx' hy' => by
+            simp only [decide_eq_true_eq]
+            constructor
+            · rintro rfl
+              exact usize_ext (valueRep_inj hw _ _ _ hx' hy')
+            · rintro rfl
+              exact valueRep_fun' _ _ _ hx' hy') hC (OutcomeRep.val hi2) (by omega))
+        rw [hadd, bind_ok, bind_ok]
+        step as ⟨r1, hr1⟩
+        have hjoin := join_rule hCx (exact_clo (aRep_ofOutcome_exact (.val (.inst I))))
+        rw [← eqv_classical] at hjoin
+        have hex := exact_same (aRep_same_symm hC2s) hjoin
+        have hsz := same_join_size hw hC2r _ hC2s
+        have h1 := ofOutcome_size (.val (.inst I))
+        refine ⟨by omega, ⟨C2, hC2r, ?_, by rw [hr1]; omega⟩, by omega⟩
+        refine exact_congr (clo_congr fun o => ?_) hex
+        rw [hr1, htk, RecordJoin.Union, RecordJoin.Union, RecordJoin.Union, lRows_snoc]
+        constructor
+        · rintro ((h | h) | rfl)
+          · exact Or.inl h
+          · exact Or.inr (Or.inl h)
+          · exact Or.inr (Or.inr ⟨hbv.symm, rfl⟩)
+        · rintro (h | h | ⟨-, rfl⟩)
+          · exact Or.inl (Or.inl h)
+          · exact Or.inl (Or.inr h)
+          · exact Or.inr rfl
     · simp only [hlt, ↓reduceIte, spec_ok]
-      have hge : rl.length ≤ r.val := by rw [← hlen]; scalar_tac
-      have hreq : r.val = rl.length := by omega
+      have hreq : r.val = rl.length := by
+        have : rl.length ≤ r.val := by rw [← hlen]; scalar_tac
+        omega
       rw [hreq, List.take_length] at hCx
       rw [hreq] at hCs
-      exact ⟨rfl,hG, hDr, C, hC, hCx, hCs⟩
-  · refine ⟨by simp, by simpa using Grew.refl hw, hD, A0, hA0r, ?_, by simp⟩
-    exact union_none hA0 (fun o h => lRows_nil _ _ _ _ (by simpa using h))
+      exact ⟨trivial, C, hC, hCx, hCs⟩
+  · refine ⟨by simp, rfl, A0, hA0r, ?_, by simp⟩
+    exact union_none hA0 (fun o h => lRows_nil _ _ _ (by simpa using h))
 
 /-- The instances that `LRows` keeps from any of the tables `tabs`. -/
 def LTabs (aps : List ARep) (keys : List Nat) (tabs : List (List (Instance × List Value)))
-    (lim : Nat) (o : Outcome) : Prop :=
-  ∃ rl ∈ tabs, LRows aps keys rl lim o
+    (o : Outcome) : Prop :=
+  ∃ rl ∈ tabs, LRows aps keys rl o
 
 /-- The number of rows of the tables `tabs`. -/
 def tabRows (tabs : List (List (Instance × List Value))) : Nat := (tabs.map List.length).sum
 
 open Classical in
 /-- **The tables** (`lookup_loop3`): the rep is joined with the instances that `LRows` keeps from
-every table of the list `tables`, and the heap gains no cell (`keyed_rows_inst`). -/
-theorem lookup_tables_loop_spec (heap0 : eval.heap.Heap) (depths0 : eval.query.table.DepthTable)
-    (i : Usize) (keys : alloc.vec.Vec Usize) (key_reps : alloc.vec.Vec eval.query.table.Rep)
-    {aps : List ARep} (hkr : List.Forall₂ (RepRep nodes heap0) key_reps.val aps)
+every table of the list `tables`, then gathered. A heap with no room stops. -/
+theorem lookup_tables_loop_spec (heap : eval.heap.Heap) (keys : alloc.vec.Vec Usize)
+    (key_reps : alloc.vec.Vec eval.query.table.Rep) {aps : List ARep}
+    (hkr : List.Forall₂ (RepRep nodes heap) key_reps.val aps)
     (tables : alloc.vec.Vec Usize) {tabs : List (List (Instance × List Value))}
-    (htabs : List.Forall₂ (fun (t : Usize) rl => ValueRep nodes heap0 t.val (.keyed rl))
+    (htabs : List.Forall₂ (fun (t : Usize) rl => ValueRep nodes heap t.val (.keyed rl))
       tables.val tabs)
-    (hw : WfHeap nodes heap0) (hD : DepthRep nodes heap0 depths0)
-    (rep0 : eval.query.table.Rep) {A0 : ARep} (hA0r : RepRep nodes heap0 rep0 A0)
+    (hw : WfHeap nodes heap) {g : eval.query.astep.Gathered} {rs : List Place}
+    (hg : GatheredRep nodes heap g ARep.empty rs false)
+    (rep0 : eval.query.table.Rep) {A0 : ARep} (hA0r : RepRep nodes heap rep0 A0)
     {T : Outcome → Prop} (hA0 : Exact (Clo T) A0)
     (hroomA : A0.size + tabRows tabs + 3 ≤ Usize.max) :
-    eval.query.astep.lists.lookup_loop3 heap0 depths0 i keys key_reps rep0 tables 0#usize
-      ⦃ r => TableTrace nodes i keys key_reps tables (heap0,depths0,rep0,0#usize) r ∧
-        Grew nodes heap0 r.1 0 ∧ DepthRep nodes r.1 r.2.1 ∧
-        ∃ C, RepRep nodes r.1 r.2.2 C ∧
-          Exact (Clo (Union T (LTabs aps (keys.val.map (·.val)) tabs i.val))) C ∧
-          C.size ≤ A0.size + tabRows tabs ⦄ := by
+    eval.query.astep.lists.lookup_loop3 heap keys key_reps g rep0 tables 0#usize ⦃ r =>
+      r.2 = heap ∧ (∀ e, r.1 = .Err e → e = .Stop .Index) ∧
+      ∀ res, r.1 = .Ok res → ∃ C, RepRep nodes heap res.rep C ∧
+        List.Forall₂ (PlaceRep nodes heap) res.reads.val rs ∧
+        Exact (Clo (Union T (LTabs aps (keys.val.map (·.val)) tabs))) C ⦄ := by
   have hlen : tables.val.length = tabs.length := htabs.length_eq
   have hsum : ∀ k, tabRows (tabs.take k) ≤ tabRows tabs := by
     intro k
@@ -389,68 +293,83 @@ theorem lookup_tables_loop_spec (heap0 : eval.heap.Heap) (depths0 : eval.query.t
     unfold tabRows
     omega
   unfold eval.query.astep.lists.lookup_loop3
-  apply Machine.history
-    (measure := fun x : eval.heap.Heap × eval.query.table.DepthTable × eval.query.table.Rep ×
-      Usize => tabs.length - x.2.2.2.val)
-    (inv := fun x => x.2.2.2.val ≤ tabs.length ∧
-      Grew nodes heap0 x.1 0 ∧
-      DepthRep nodes x.1 x.2.1 ∧ ∃ C, RepRep nodes x.1 x.2.2.1 C ∧
-        Exact (Clo (Union T (LTabs aps (keys.val.map (·.val)) (tabs.take x.2.2.2.val) i.val))) C ∧
-        C.size ≤ A0.size + tabRows (tabs.take x.2.2.2.val))
-  · rintro ⟨heap, depths, rep, k⟩ ⟨hk, hG, hDr, C, hC, hCx, hCs⟩
-    dsimp only at hk hG hDr hC hCx hCs ⊢
+  apply loop.spec_decr_nat
+    (measure := fun x : eval.heap.Heap × eval.query.table.Rep × Usize => tabs.length - x.2.2.val)
+    (inv := fun x => x.2.2.val ≤ tabs.length ∧ x.1 = heap ∧
+      ∃ C, RepRep nodes heap x.2.1 C ∧
+        Exact (Clo (Union T (LTabs aps (keys.val.map (·.val)) (tabs.take x.2.2.val)))) C ∧
+        C.size ≤ A0.size + tabRows (tabs.take x.2.2.val))
+  · rintro ⟨heap1, rep, k⟩ ⟨hk, hh, C, hC, hCx, hCs⟩
+    dsimp only at hk hh hC hCx hCs ⊢
+    subst hh
     unfold eval.query.astep.lists.lookup_loop3.body
     by_cases hlt : k < alloc.vec.Vec.len tables
     · have hlt' : k.val < tabs.length := by rw [← hlen]; scalar_tac
-      have hx := hG.1
-      obtain ⟨t, hto⟩ : ∃ t, tables.val[k.val]? = some t :=
-        ⟨_, List.getElem?_eq_getElem (by omega)⟩
-      obtain ⟨rl, hrl⟩ : ∃ rl, tabs[k.val]? = some rl :=
-        ⟨_, List.getElem?_eq_getElem hlt'⟩
-      have hv : ValueRep nodes heap t.val (.keyed rl) := by
-        have := List.Forall₂.get htabs (by omega) (by omega) (i := k.val)
-        simp only [List.getElem?_eq_some_iff] at hto hrl
-        obtain ⟨_, rfl⟩ := hto
-        obtain ⟨_, rfl⟩ := hrl
-        exact repMono hx this
-      cases hv with
-      | keyed hc hs hsv hR =>
-        simp only [hlt, ↓reduceIte, bind_ok, Lists.vec_index_ok tables k t hto,
-          Lists.vec_index_ok heap.cells t _ hc]
-        have hkr' : List.Forall₂ (RepRep nodes heap) key_reps.val aps :=
-          hkr.imp fun a b h => repRep_mono hx h
-        have htk : tabs.take (k.val + 1) = tabs.take k.val ++ [rl] := by
-          rw [List.take_add_one, hrl]; rfl
-        have hrk : tabRows (tabs.take (k.val + 1)) = tabRows (tabs.take k.val) + rl.length := by
-          rw [htk]; simp [tabRows]
-        have hrk2 := hsum (k.val + 1)
-        refine spec_bind (QueryWorld.with_call (lookup_rows_loop_spec heap depths i keys key_reps hkr' _ _ hs hsv hR
-          hG.2.1 hDr rep hC hCx (keyed_rows_inst hG.2.1 hc) (by omega))) ?_
-        rintro ⟨heap1, depths1, rep1⟩ ⟨run,trace,hG1, hD1, C1, hC1, hC1x, hC1s⟩
-        dsimp only at hG1 hD1 hC1 hC1x hC1s ⊢
-        step as ⟨k1, hk1⟩
-        refine ⟨⟨t,_,_,hto,hc,run,trace⟩,by omega, ?_, hD1, ⟨C1, hC1, ?_, ?_⟩, by omega⟩
-        · simpa using hG.trans hG1
-        · rw [hk1, htk]
-          refine exact_congr (clo_congr fun o => ?_) hC1x
-          simp only [RecordJoin.Union, LTabs, List.mem_append, List.mem_singleton]
-          constructor
-          · rintro ((h | ⟨r, hr, h⟩) | h)
-            · exact Or.inl h
-            · exact Or.inr ⟨r, Or.inl hr, h⟩
-            · exact Or.inr ⟨rl, Or.inr rfl, h⟩
-          · rintro (h | ⟨r, (hr | rfl), h⟩)
-            · exact Or.inl (Or.inl h)
-            · exact Or.inl (Or.inr ⟨r, hr, h⟩)
-            · exact Or.inr h
-        · rw [hk1, hrk]; omega
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have hge : tabs.length ≤ k.val := by rw [← hlen]; scalar_tac
-      have hreq : k.val = tabs.length := by omega
+      simp only [hlt, ↓reduceIte]
+      refine spec_bind (Lemma.Link.WorldEnsure.table_room_spec _) ?_
+      intro r1 hr1
+      cases r1 with
+      | Err e =>
+        subst hr1
+        simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
+        exact ⟨trivial, fun e he => by cases he; rfl, fun res he => by cases he⟩
+      | Ok u =>
+        simp only [QueryWorld.branch_ok', bind_ok]
+        obtain ⟨t, hto⟩ : ∃ t, tables.val[k.val]? = some t :=
+          ⟨_, List.getElem?_eq_getElem (by omega)⟩
+        obtain ⟨rl, hrl⟩ : ∃ rl, tabs[k.val]? = some rl := ⟨_, List.getElem?_eq_getElem hlt'⟩
+        have hv : ValueRep nodes heap1 t.val (.keyed rl) := by
+          obtain ⟨rl', hrl', h⟩ := Lists.forall₂_getElem?_left htabs hto
+          rw [hrl] at hrl'
+          cases hrl'
+          exact h
+        cases hv with
+        | keyed hc hs hsv hR =>
+          simp only [bind_ok, Lists.vec_index_ok tables k t hto, Lists.vec_index_ok heap1.cells t _ hc]
+          have htk : tabs.take (k.val + 1) = tabs.take k.val ++ [rl] := by
+            rw [List.take_add_one, hrl]; rfl
+          have hrk : tabRows (tabs.take (k.val + 1)) = tabRows (tabs.take k.val) + rl.length := by
+            rw [htk]; simp [tabRows]
+          have hrk2 := hsum (k.val + 1)
+          refine spec_bind (lookup_rows_loop_spec heap1 keys key_reps hkr _ _ hs hsv hR hw rep hC
+            hCx (keyed_rows_inst hw hc) (by omega)) ?_
+          rintro ⟨heap2, rep1⟩ ⟨hh2, C1, hC1, hC1x, hC1s⟩
+          dsimp only at hh2 hC1 hC1x hC1s ⊢
+          subst hh2
+          simp only [Std.uncurry_apply_pair]
+          step as ⟨k1, hk1⟩
+          refine ⟨by omega, ⟨C1, hC1, ?_, ?_⟩, by omega⟩
+          · rw [hk1, htk]
+            refine exact_congr (clo_congr fun o => ?_) hC1x
+            simp only [RecordJoin.Union, LTabs, List.mem_append, List.mem_singleton]
+            constructor
+            · rintro ((h | ⟨r, hr, h⟩) | h)
+              · exact Or.inl h
+              · exact Or.inr ⟨r, Or.inl hr, h⟩
+              · exact Or.inr ⟨rl, Or.inr rfl, h⟩
+            · rintro (h | ⟨r, (hr | rfl), h⟩)
+              · exact Or.inl (Or.inl h)
+              · exact Or.inl (Or.inr ⟨r, hr, h⟩)
+              · exact Or.inr h
+          · rw [hk1, hrk]; omega
+    · simp only [hlt, ↓reduceIte]
+      have hreq : k.val = tabs.length := by
+        have : tabs.length ≤ k.val := by rw [← hlen]; scalar_tac
+        omega
       rw [hreq, List.take_length] at hCx hCs
-      exact ⟨rfl,hG, hDr, C, hC, hCx, hCs⟩
-  · refine ⟨by simp, by simpa [tabRows] using Grew.refl hw, hD, A0, hA0r, ?_, by simp [tabRows]⟩
-    have e : RecordJoin.Union T (LTabs aps (keys.val.map (·.val)) (tabs.take (0#usize).val) i.val)
+      refine spec_bind (gathered_join_rep_spec hw hg hC (by rw [aRep_empty_size0]; omega)
+        exact_empty hCx) ?_
+      rintro g3 ⟨C', hg3, hC'x, -⟩
+      refine spec_bind (gathered_into_result_spec g3) ?_
+      rintro res ⟨hr1, hr2⟩
+      rw [spec_ok]
+      refine ⟨rfl, fun q hq => (by cases hq), fun res' hres' => ?_⟩
+      simp only [core.result.Result.Ok.injEq] at hres'
+      subst hres'
+      exact ⟨C', by rw [hr1]; exact hg3.1, by rw [hr2]; exact hg3.2.1.1,
+        exact_congr (clo_congr fun o => by simp [RecordJoin.Union]) hC'x⟩
+  · refine ⟨by simp, rfl, A0, hA0r, ?_, by simp [tabRows]⟩
+    have e : RecordJoin.Union T (LTabs aps (keys.val.map (·.val)) (tabs.take (0#usize).val))
         = T := funext fun o => propext (by simp [RecordJoin.Union, LTabs])
     rw [e]
     exact hA0

@@ -63,9 +63,9 @@ def S1Phase (memo : eval.outcome.Memo) (reads : alloc.vec.Vec eval.outcome.Place
   | .Need p => ok (.Need p 0#usize, heap)
 
 /-- A rule that reads places, gathers their outcomes, applies a strict operator and finishes. -/
-theorem s1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem s1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
-    (henv : StepEnv ctx heap c L memo es)
+    (henv : StepEnv ctx heap c memo es)
     (reads : alloc.vec.Vec eval.outcome.Place) {ps' : List Place}
     (hps : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) reads.val ps')
     (f : List Value → Option Outcome)
@@ -85,7 +85,7 @@ theorem s1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       ∃ os, rs' = ps' ∧ Gets M ps' os ∧ strict os f = some o') :
     S1Body ctx heap c memo es place π := by
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
-  have hgat := helper_gather ctx heap c L memo es (alloc.vec.Vec.deref reads) ps' henv.core
+  have hgat := helper_gather ctx heap c memo es (alloc.vec.Vec.deref reads) ps' henv.core
     (by simpa [s1_deref_val] using hps)
   obtain ⟨hg1, hg2, hg3, ⟨r, hr⟩, hg5⟩ := hgat
   unfold S1Body

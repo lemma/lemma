@@ -1,5 +1,5 @@
 module
-public import Proofs.Steps.GrowPrim
+public import Proofs.F1.Kit
 public import Proofs.F1.ScaleFactors
 public import Proofs.F1.UnitSizes
 public import Proofs.ReadsSupExists
@@ -11,46 +11,6 @@ open Aeneas Aeneas.Std Result WP ControlFlow Lemma.Proofs
 namespace Lemma.Link.F1
 
 open Lemma.Ir
-open Lemma.Link.RoomLedger (SObj)
-
-/-- For either kind of amount, discard the path operands and use the exact
-values returned by the size lookups in their original order. -/
-theorem ScaleInputs.of_reads {M : Memo} {names : List (Nat × Nat)}
-    {os sizes : List Outcome} {xs : List Value} {count : Nat}
-    (small : count ≤ 2 ^ 51) (len : os.length = count)
-    (reads : Gets M (sizePlaces names os) sizes)
-    (values : (os ++ sizes).mapM Outcome.value? = some xs)
-    (valid : ∀ Φ m u v, M ⟨Φ, .sizeOf m u⟩ = some (.val v) → ∃ x, scaleFactor v = some x) :
-    ScaleInputs (xs.drop count) count := by
-  intro length active
-  refine ⟨length.trans_le small,?_⟩
-  rw [List.mapM_append] at values
-  cases a : os.mapM Outcome.value? with
-  | none => simp [a] at values
-  | some left =>
-    cases b : sizes.mapM Outcome.value? with
-    | none => simp [a,b] at values
-    | some right =>
-      simp [a,b] at values
-      subst xs
-      rw [List.drop_left' ((mapM_value a).1.trans len)]
-      have good : ∀ v ∈ right, ∃ x, scaleFactor v = some x := by
-        intro v hv
-        obtain ⟨p,hp,get⟩ := reads.mem_out _ ((mapM_value b).2 v hv)
-        obtain ⟨⟨⟨m,u⟩,o⟩,_,eq⟩ := List.mem_filterMap.mp hp
-        cases o with
-        | violation => contradiction
-        | val x =>
-          cases x <;> try contradiction
-          cases eq
-          exact valid _ _ _ _ get
-      clear length active b
-      induction right with
-      | nil => exact ⟨[],.nil⟩
-      | cons v vs ih =>
-        obtain ⟨x,hx⟩ := good v (by simp)
-        obtain ⟨ys,hy⟩ := ih (fun w hw => good w (by simp [hw]))
-        exact ⟨x :: ys,.cons hx hy⟩
 
 theorem scale_is_numeric {x : primitives.Operand} {s : Sc} (h : ScaleInput x s) :
     x.sc.IsNum := by
@@ -63,8 +23,7 @@ theorem scale_store {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {x : primitives.Operand} {s : Sc} (input : ScaleInput x s)
     {dim : alloc.vec.Vec (Usize × I64)} {d : Dimension} (hd : DimListRep dim.val d) :
     eval.units.store_scale heap { x with dimension := dim } ⦃ r =>
-      Lists.Grew nodes heap r.2 7 ∧ ValueRep nodes r.2 r.1.val (scaleValue s d) ∧
-      ∀ S : List SObj, (∀ o ∈ operandObjs (scaleValue s d), o ∈ S) → Grow nodes S 0 heap r.2 ⦄ := by
+      Lists.Grew nodes heap r.2 7 ∧ ValueRep nodes r.2 r.1.val (scaleValue s d) ⦄ := by
   obtain ⟨shape,keys,rfl⟩ := Tt_dimRep_iff.mp hd
   have valid : primitives.Operand.Ok {x with dimension := dim} :=
     ⟨input.valid.1.1,shape,fun bad => absurd (scale_is_numeric input) bad⟩
@@ -87,9 +46,7 @@ theorem scale_store {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       (.Dimension (alloc.vec.Vec.deref dim)) _ _ qv rfl meas
     simp [call] at call'
     obtain ⟨rfl,rfl⟩ := call'
-    refine ⟨g.mono (by omega),hv,?_⟩
-    intro S sub
-    exact grow_of_interned hi (o := .val _) rep (sub _ (.head _))
+    exact ⟨g.mono (by omega),hv⟩
   | Radical | Pair =>
     exact spec_mono (value_of_operand_accounted hwf room valid keys)
       fun _ h => ⟨h.1.mono (operandCells_le _),h.2⟩
@@ -123,15 +80,13 @@ theorem scale_failure {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (small : CellsSmall heap) (room : heap.cells.val.length + 8 ≤ Usize.max)
     {frame : Usize} {Φ : Frame} (fr : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     {vs : Slice Usize} {xs : List Value} (rep : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
-    (len : xs.length ≤ 2 ^ 51)
+    (len : xs.length ≤ Usize.max / 8)
     {op : ir.syntax.Op} {cause : primitives.Cause} {o : Op} {e : Cause}
     (h : ScaleAnswer (.Failed op cause) (.error (o,e))) :
     ∃ req h₁ out h₂, eval.outcomes.cause_requirement heap op vs cause = ok (req,h₁) ∧
       eval.outcomes.raise ctx h₁ frame req = ok (out,h₂) ∧
       Lists.Grew ctx.program.exprs.nodes.val heap h₂ 7 ∧
-      OutcomeRep ctx.program.exprs.nodes.val h₂ out (c.raise Φ (e.requirement o xs)) ∧
-      ∀ S : List SObj, (∀ x ∈ raiseObjs c Φ (e.requirement o xs), x ∈ S) →
-        Grow ctx.program.exprs.nodes.val S 0 heap h₂ := by
+      OutcomeRep ctx.program.exprs.nodes.val h₂ out (c.raise Φ (e.requirement o xs)) := by
   obtain ⟨rfl,hr,ne⟩ := h
   have notStep : ∀ a, cause ≠ .StepNotPositive a := by
     rintro a rfl
@@ -148,10 +103,8 @@ theorem scale_failure {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     cases cause <;> first | exact (notStep _ rfl).elim
                           | (simp [eval.outcomes.cause_requirement,copy] at call; exact call.2.symm)
   subst h₁
-  have hg := s1_raise_grow hp hT rfl hwf hW.1 (by omega) fr reqRep
-  rw [raise,spec_ok] at hg
   exact ⟨req,heap,out,h₂,call,raise,
-    ⟨HeapSpec.heapExtends_trans g.1 ext,wf,by have := g.2.2.1; omega,fun _ => sm⟩,answer,hg⟩
+    ⟨HeapSpec.heapExtends_trans g.1 ext,wf,by have := g.2.2.1; omega,fun _ => sm⟩,answer⟩
 
 theorem exact_amount_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hp : ProgramRep ctx.program c.prog) (hT : TablesRep ctx.program ctx.annotations ctx.tables)
@@ -159,7 +112,7 @@ theorem exact_amount_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     (small : CellsSmall heap) (room : heap.cells.val.length + 8 ≤ Usize.max)
     {frame : Usize} {Φ : Frame} (fr : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     {vs : Slice Usize} {xs : List Value} (rep : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
-    (len : xs.length ≤ 2 ^ 51)
+    (len : xs.length ≤ Usize.max / 8)
     {exps : Slice I64} {dim : Slice (Usize × I64)} {d : Dimension}
     (hd : DimListRep dim.val d) (lengths : vs.val.length = exps.val.length)
     {n : Option math.rationals.Rational} (valid : ∀ q ∈ n, Rational.Valid q)
@@ -169,9 +122,7 @@ theorem exact_amount_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     eval.units.exact_amount ctx heap frame exps dim vs n ⦃ r =>
       Lists.Grew ctx.program.exprs.nodes.val heap r.2 7 ∧
       OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1
-        (symbolicAmount c Φ (n.map Rational.toQ) (exps.val.map (·.val)) d xs) ∧
-      ∀ S : List SObj, (∀ x ∈ optObjs c Φ
-        (symbolicAmount c Φ (n.map Rational.toQ) (exps.val.map (·.val)) d xs), x ∈ S) → Grow ctx.program.exprs.nodes.val S 0 heap r.2 ⦄ := by
+        (symbolicAmount c Φ (n.map Rational.toQ) (exps.val.map (·.val)) d xs) ⦄ := by
   obtain ⟨ids,scaled⟩ := factor_ids rep factors
   have xl : vs.val.length = xs.length := by simpa using rep.length_eq
   have sizes : Slice.len vs = Slice.len exps := by apply HeapSpec.usize_ext; simp [lengths]
@@ -204,29 +155,27 @@ theorem exact_amount_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
         | ok s =>
           rw [e] at answer
           obtain ⟨ds,copy,same⟩ := spec_imp_exists (Lists.copy_dimension_spec dim)
-          obtain ⟨⟨id,w⟩,store,g,hv,hgrow⟩ := spec_imp_exists
+          obtain ⟨⟨id,w⟩,store,g,hv⟩ := spec_imp_exists
             (scale_store hwf room (x := u) (s := s) answer (dim := ds) (by rw [same]; exact hd))
           cases cell with
           | radical h | pair h =>
             simp only [given_index_cell heap v _ h,bind_ok,↓reduceIte,product,copy,store,
               uncurry_apply_pair,spec_ok]
-            exact ⟨g,OutcomeRep.val hv,hgrow⟩
+            exact ⟨g,OutcomeRep.val hv⟩
       | Failed op cause =>
         cases e : scaleAmount (n.map Rational.toQ) ss (exps.val.map (·.val)) with
         | ok => rw [e] at answer; exact False.elim answer
         | error err =>
           obtain ⟨o,f⟩ := err
           rw [e] at answer
-          obtain ⟨req,w,out,w',call,raise,g,ho,hgrow⟩ :=
+          obtain ⟨req,w,out,w',call,raise,g,ho⟩ :=
             scale_failure hp hT hW hwf small room fr rep len (op := op) (cause := cause)
               (o := o) (e := f) answer
           cases cell with
           | radical h | pair h =>
             simp only [given_index_cell heap v _ h,bind_ok,↓reduceIte,product,call,raise,
               uncurry_apply_pair,spec_ok]
-            refine ⟨g,ho,?_⟩
-            intro S sub
-            exact hgrow S fun x hx => sub x (by simpa [optObjs,outObjs_raise] using hx)
+            exact ⟨g,ho⟩
     · have lt : i.val < j := by
         apply lt_of_le_of_ne hi
         rintro eq
@@ -249,7 +198,7 @@ theorem symbolic_amount_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
     (small : CellsSmall heap) (room : heap.cells.val.length + 8 ≤ Usize.max)
     {frame : Usize} {Φ : Frame} (fr : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     {vs : Slice Usize} {xs : List Value} (rep : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
-    (len : xs.length ≤ 2 ^ 51)
+    (len : xs.length ≤ Usize.max / 8)
     {exps : Slice I64} {dim : Slice (Usize × I64)} {d : Dimension}
     (hd : DimListRep dim.val d) (lengths : vs.val.length = exps.val.length)
     {n : Option math.rationals.Rational} (valid : ∀ q ∈ n, Rational.Valid q)
@@ -266,7 +215,7 @@ theorem symbolic_amount_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
   obtain ⟨o,call,h⟩ := spec_imp_exists (sizes_of_spec rep (Slice.len exps))
   rw [qsOf_none_of_bad hj (.inl rfl)] at h
   have result := spec_mono (exact_amount_spec hp hT hW hwf small room fr rep len hd lengths valid factors
-    ⟨j,r,D,hj⟩) (fun _ h => And.intro h.1 h.2.1)
+    ⟨j,r,D,hj⟩) (fun _ h => h)
   cases o with
   | some => exact False.elim h
   | none =>
@@ -292,7 +241,10 @@ theorem squared_root_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     have b := congrArg List.length square
     simp only [List.length_map, List.length_cons, List.length_nil] at a b
     exact a.trans b.symm
-  have result := symbolic_amount_spec hp hT hW hwf small room fr rep (by simp)
+  have result := symbolic_amount_spec hp hT hW hwf small room fr rep (by
+      simp only [List.length_singleton]
+      have := two_le_eighth
+      omega)
     hd lengths (n := none) (by simp) (ss := [.radical (.single q (.root q))])
     (.cons (by simp [scaleFactor, Radical.within, hw, Radical.value, hq]) .nil)
     ⟨0,_,_,rfl⟩
@@ -313,7 +265,7 @@ theorem evaluated_scale {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     (small : CellsSmall heap) (room : heap.cells.val.length + 8 ≤ Usize.max)
     {frame : Usize} {Φ : Frame} (fr : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     {vs : Slice Usize} {xs : List Value} (rep : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
-    (len : xs.length ≤ 2 ^ 51)
+    (len : xs.length ≤ Usize.max / 8)
     {exps : Slice I64} {dim : Slice (Usize × I64)} {d : Dimension}
     (hd : DimListRep dim.val d) (lengths : vs.val.length = exps.val.length)
     {n : Option math.rationals.Rational} (valid : ∀ q ∈ n, Rational.Valid q)
@@ -429,10 +381,7 @@ theorem exact_amount_fallback {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
       Lists.Grew ctx.program.exprs.nodes.val heap r.2 7 ∧
       OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1
         (if xs.mapM numOf = none then
-          symbolicAmount c Φ (n.map Rational.toQ) (exps.val.map (·.val)) d xs else none) ∧
-      ∀ S : List SObj, (∀ x ∈ optObjs c Φ
-        (if xs.mapM numOf = none then
-          symbolicAmount c Φ (n.map Rational.toQ) (exps.val.map (·.val)) d xs else none), x ∈ S) → Grow ctx.program.exprs.nodes.val S 0 heap r.2 ⦄ := by
+          symbolicAmount c Φ (n.map Rational.toQ) (exps.val.map (·.val)) d xs else none) ⦄ := by
   have xl : vs.val.length = xs.length := by simpa using rep.length_eq
   by_cases active : xs.length = exps.val.length ∧
       ∃ (j : Nat) (r : Radical) (D : Dimension), xs[j]? = some (.radical r D)
@@ -453,7 +402,7 @@ theorem exact_amount_fallback {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
         ∀ (j : Nat) (r : Radical) (D : Dimension), xs[j]? ≠ some (.radical r D) :=
       fun h j r D eq => active ⟨h,j,r,D,eq⟩
     rw [exact_amount_none rep (fun h => skip (xl.symm.trans h)) frame dim n,spec_ok]
-    refine ⟨(Lists.Grew.refl hwf).mono (by omega),?_,fun S _ => grow_refl _ _ _⟩
+    refine ⟨(Lists.Grew.refl hwf).mono (by omega),?_⟩
     split
     · rename_i h
       unfold symbolicAmount

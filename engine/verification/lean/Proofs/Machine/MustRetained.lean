@@ -16,14 +16,14 @@ open Classical Lemma.Ir Lemma.Ir.Room Lemma.Ir.Demand Lemma.Ir.FrameHold
   Lemma.Ir.BoundProof Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank
   Lemma.Ir.OutcomeChain Lemma.Link.RoomCount Lemma.Link.RoomLedger
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
+variable {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
 
 namespace MustRetained
 
 private theorem chooseDiff {Φ : Frame} {d : Expr} {k z : Key} :
-    ∀ {bs}, MustChoose c A L Φ bs d k → ¬ MustChoose c A L Φ bs d z →
+    ∀ {bs}, MustChoose c A Φ bs d k → ¬ MustChoose c A Φ bs d z →
       ∃ p, (p = d ∨ ∃ b ∈ bs, p = b.1 ∨ p = b.2) ∧
-        Must c A L ⟨Φ,p⟩ k ∧ ¬ Must c A L ⟨Φ,p⟩ z := by
+        Must c A ⟨Φ,p⟩ k ∧ ¬ Must c A ⟨Φ,p⟩ z := by
   intro bs hk hz
   induction bs with
   | nil =>
@@ -33,7 +33,7 @@ private theorem chooseDiff {Φ : Frame} {d : Expr} {k z : Key} :
     cases hk with
     | cond h => exact ⟨_,.inr ⟨_,List.mem_cons_self,.inl rfl⟩,h,fun h => hz (.cond h)⟩
     | @ways _ _ body _ _ _ hb hr =>
-      by_cases yes : Must c A L ⟨Φ, body⟩ z
+      by_cases yes : Must c A ⟨Φ, body⟩ z
       · obtain ⟨p,hp,hk,hn⟩ := ih hr (fun h => hz (.ways yes h))
         refine ⟨p,?_,hk,hn⟩
         rcases hp with hd | ⟨a,ha,eq⟩
@@ -41,21 +41,21 @@ private theorem chooseDiff {Φ : Frame} {d : Expr} {k z : Key} :
         · exact .inr ⟨a,List.mem_cons_of_mem _ ha,eq⟩
       · exact ⟨_,.inr ⟨_,List.mem_cons_self,.inr rfl⟩,hb,yes⟩
 
-private def SourceAt (c : Ctx) (A : Annotations) (L : Limits) (π : Place) : Prop :=
-  GoodP (c.accepting A L) A π ∧
-  HoldF (CWM (c.accepting A L) (c.widening A L) A) π.frame ∧
-  HoldF (KB (c.accepting A L) A) π.frame
+private def SourceAt (c : Ctx) (A : Annotations) (π : Place) : Prop :=
+  GoodP (c.accepting A) A π ∧
+  HoldF (CWM (c.accepting A) (c.widening A) A) π.frame ∧
+  HoldF (KB (c.accepting A) A) π.frame
 
-private theorem origin (hS : Setup c A L) {k z : Key} (π : Place) (hs : SourceAt c A L π)
-    (hk : Must c A L π k) (hz : ¬ Must c A L π z) :
-    ∃ Φ l, SourceAt c A L ⟨Φ,.given l none⟩ ∧ Segment.position 0 ∉ Φ.instance.path ∧
+private theorem origin (hS : Setup c A) {k z : Key} (π : Place) (hs : SourceAt c A π)
+    (hk : Must c A π k) (hz : ¬ Must c A π z) :
+    ∃ Φ l, SourceAt c A ⟨Φ,.given l none⟩ ∧ Segment.position 0 ∉ Φ.instance.path ∧
       k = Φ.keyOf l := by
   have E := env_accepting hS
-  have go (σ : Place) (hn : MustNeeds (c.accepting A L) π σ)
-      (yes : Must c A L σ k) (no : ¬ Must c A L σ z) :
-      ∃ Φ l, SourceAt c A L ⟨Φ,.given l none⟩ ∧ Segment.position 0 ∉ Φ.instance.path ∧
+  have go (σ : Place) (hn : MustNeeds (c.accepting A) π σ)
+      (yes : Must c A σ k) (no : ¬ Must c A σ z) :
+      ∃ Φ l, SourceAt c A ⟨Φ,.given l none⟩ ∧ Segment.position 0 ∉ Φ.instance.path ∧
         k = Φ.keyOf l := by
-    have H := worldCheck_cwm (w' := c.widening A L) E open_accepting (fun _ => rfl)
+    have H := worldCheck_cwm (w' := c.widening A) E open_accepting (fun _ => rfl)
     exact origin hS σ ⟨(mustNeeds_props E hs.1 hn).1,
       ReachHold.mustNeeds_holdF E H hs.1 hs.2.1 hn,
       ReachHold.mustNeeds_holdF E (worldCheck_kb E) hs.1 hs.2.2 hn⟩ yes no
@@ -81,14 +81,14 @@ private theorem origin (hS : Setup c A L) {k z : Key} (π : Place) (hs : SourceA
     exact hz (.member fun j hj D m hd hm => Classical.byContradiction fun no =>
       fail (go _ (.member hj hd hm) (h j hj D m hd hm) no))
   | violate => exact (hz .violate).elim
-termination_by μ (c.accepting A L) A π
+termination_by μ (c.accepting A) A π
 decreasing_by exact (mustNeeds_props E hs.1 hn).2
 
-private theorem sourceCount (hS : Setup c A L) (s : Finset Place)
-    (src : ∀ π ∈ s, SourceAt c A L π ∧ Segment.position 0 ∉ π.frame.instance.path) :
+private theorem sourceCount (hS : Setup c A) (s : Finset Place)
+    (src : ∀ π ∈ s, SourceAt c A π ∧ Segment.position 0 ∉ π.frame.instance.path) :
     s.card ≤ c.prog.bound A L.rows := by
-  let w := c.accepting A L
-  let w' := c.widening A L
+  let w := c.accepting A
+  let w' := c.widening A
   have E := env_accepting hS
   have hch := firstMet_choice E (met := []) (by simp)
   have cw : ∀ π ∈ s, GoodP w A π ∧ HoldF (CWM w w' A) π.frame :=
@@ -113,7 +113,7 @@ private theorem sourceCount (hS : Setup c A L) (s : Finset Place)
       (SrcM.zeroCh hS ⟨lpm_of_cwm F₂,goodP_frame g₂⟩) hf
     cases π₁; cases π₂; simp only at this hx; rw [this,hx]
   rw [← Finset.card_image_of_injOn inj]
-  refine card_le_bound c.prog A L.rows (MfM c A L) (instSMb w w' A false s) _ hi hn ?_
+  refine card_le_bound c.prog A L.rows (MfM c A) (instSMb w w' A false s) _ hi hn ?_
   intro x hx
   obtain ⟨π,hπ,rfl⟩ := Finset.mem_image.mp hx
   obtain ⟨good,held⟩ := cw π hπ
@@ -127,20 +127,20 @@ private def keyOf (π : Place) : Key :=
   | .given l _ => π.frame.keyOf l
   | _ => []
 
-theorem finiteKeys (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
-    (keys : Finset Key) (spec : ∀ k, Must c A L e.place k ↔ k ∈ keys) :
+theorem finiteKeys (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es)
+    (keys : Finset Key) (spec : ∀ k, Must c A e.place k ↔ k ∈ keys) :
     keys.card ≤ c.prog.bound A L.rows ∧
       ∀ k ∈ keys, k.length ≤ 1 + Kq c.prog A L.rows := by
-  have start : SourceAt c A L e.place := ⟨answer_good_accepting hS (chOfA c A L) hT e he,
+  have start : SourceAt c A e.place := ⟨answer_good_accepting hS (chOfA c A) hT e he,
     entry_cwm_accepting hS hT he,entry_kb_accepting hS hT he⟩
   let z : Key := List.replicate (keys.sup List.length + 1) (.label 0)
-  have hz : ¬ Must c A L e.place z := by
+  have hz : ¬ Must c A e.place z := by
     intro must
     have h : z.length ≤ keys.sup List.length := Finset.le_sup (f := List.length) ((spec z).mp must)
     simp only [z,List.length_replicate] at h
     exact Nat.not_succ_le_self _ h
   have witness (k : Key) (mem : k ∈ keys) :
-      ∃ π, (SourceAt c A L π ∧ Segment.position 0 ∉ π.frame.instance.path) ∧
+      ∃ π, (SourceAt c A π ∧ Segment.position 0 ∉ π.frame.instance.path) ∧
         keyOf π = k ∧ k.length ≤ 1 + Kq c.prog A L.rows := by
     obtain ⟨Φ,l,source,nz,rfl⟩ := origin hS e.place start ((spec k).mpr mem) hz
     refine ⟨⟨Φ,.given l none⟩,⟨source,nz⟩,rfl,?_⟩
@@ -159,8 +159,8 @@ theorem finiteKeys (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) e
 
 end MustRetained
 
-theorem mustRetained (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) {xs : List Key} (spec : ∀ k, Must c A L e.place k ↔ k ∈ xs) :
+theorem mustRetained (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) {xs : List Key} (spec : ∀ k, Must c A e.place k ↔ k ∈ xs) :
     (∑ k ∈ xs.toFinset, k.length) ≤ Dc c.prog A L.rows * (1 + Kq c.prog A L.rows) := by
   obtain ⟨count,len⟩ := MustRetained.finiteKeys hS hT he xs.toFinset (by simpa using spec)
   have card : xs.toFinset.card ≤ Dc c.prog A L.rows := by unfold Dc Cm; omega
@@ -255,8 +255,8 @@ private theorem copies (wf : WfHeap nodes scratch) (exprs : WfExprs nodes)
 /-- The finite-key branch of the public must contract is sufficient for
 retention. Identical paths, including those held before this call, cost zero
 on every subsequent copy. -/
-theorem copyKeys (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) {xs : List Key} (spec : ∀ k, Must c A L e.place k ↔ k ∈ xs)
+theorem copyKeys (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) {xs : List Key} (spec : ∀ k, Must c A e.place k ↔ k ∈ xs)
     (wf : WfHeap nodes scratch) (exprs : WfExprs nodes)
     (paths : List.Forall₂ (fun i k => PathRep scratch i.val k) ids xs)
     (start : WfHeap nodes base)

@@ -11,12 +11,12 @@ mod decimal;
 mod dependencies;
 pub use answer::{
     Answer, Choice, Explanation, ExplanationGraph, ListPipeline, ListStage, Needed, Outcome,
-    Requirement, Value, Violation,
+    Preview, Requirement, Value, Violation,
 };
 pub use data::{Data, InputValue};
 
 use crate::compiler::{lower, parsing, resolve, Error, ResourceLimits, Selection};
-use crate::runtime::{plan::reports::Limits, ExecutionPlan, Span};
+use crate::runtime::{ExecutionPlan, Span};
 use std::{collections::BTreeMap, sync::Arc};
 
 /// Source text with an optional label for diagnostics. Pass the text or a `(label, text)` pair.
@@ -374,16 +374,8 @@ impl Engine {
         spec: impl Into<SpecName<'a>>,
         effective: impl Into<Effective<'b>>,
     ) -> Result<Plan, Error> {
-        self.plan_request(spec.into(), effective.into(), 0)
-    }
-
-    fn plan_request(
-        &self,
-        spec: SpecName<'_>,
-        effective: Effective<'_>,
-        rows: usize,
-    ) -> Result<Plan, Error> {
-        let SpecName { repository, name } = spec;
+        let SpecName { repository, name } = spec.into();
+        let effective = effective.into();
         let at = Span {
             file: "selection".into(),
             start: 0,
@@ -405,14 +397,10 @@ impl Engine {
             name,
             instant,
         };
-        self.plan_for_rows(root, &at, rows)
+        self.plan_selected(root, &at)
     }
 
     fn plan_selected(&self, root: Selection<'_>, at: &Span) -> Result<Plan, Error> {
-        self.plan_for_rows(root, at, 0)
-    }
-
-    fn plan_for_rows(&self, root: Selection<'_>, at: &Span, rows: usize) -> Result<Plan, Error> {
         let catalog = self
             .specs
             .iter()
@@ -459,17 +447,12 @@ impl Engine {
             graph,
             scopes,
             declaration.location.clone(),
-            Limits {
-                steps: crate::runtime::plan::bound::LONGEST,
-                rows,
-            },
             &ResourceLimits::representation(),
             Some(&mut formats),
         )?;
         let execution = admitted.prepare().map_err(Error::Admission)?;
         Ok(Plan {
             catalog: self.clone(),
-            sized: std::sync::Mutex::new(None),
             formats: Arc::new(formats),
             bounds,
             labels,
@@ -485,8 +468,7 @@ impl Engine {
         effective: impl Into<Effective<'b>>,
         data: Data,
     ) -> Result<Answer, Error> {
-        self.plan_request(spec.into(), effective.into(), data.items)?
-            .evaluate(data)
+        self.plan(spec, effective)?.evaluate(data)
     }
 }
 
@@ -536,7 +518,6 @@ impl AnswerFormats {
 /// A validated selection with fixed imports. Reuse it across independent [`Plan::evaluate`] calls.
 pub struct Plan {
     catalog: Engine,
-    sized: std::sync::Mutex<Option<Arc<ExecutionPlan>>>,
     formats: Arc<lower::display::Formats>,
     bounds: BTreeMap<usize, Option<Vec<Bound>>>,
     labels: Arc<indexmap::IndexMap<String, usize>>,
@@ -669,42 +650,17 @@ impl Plan {
         }
     }
 
-    /// Each row count needs its own length evidence. Retain the most recent
-    /// nonempty specialization without retaining any request or answer.
-    fn execution_for(&self, rows: usize) -> Result<Arc<ExecutionPlan>, Error> {
-        if rows == self.execution.limits().rows {
-            return Ok(self.execution.clone());
-        }
-        let mut cached = self
-            .sized
-            .lock()
-            .expect("BUG: interrupted plan specialization");
-        if let Some(plan) = cached.as_ref().filter(|plan| plan.limits().rows == rows) {
-            return Ok(plan.clone());
-        }
-        let root = Selection {
-            repository: self.declaration.repository.as_deref(),
-            name: &self.declaration.declaration.name,
-            instant: self.execution.sources().selection,
-        };
-        let plan = self
-            .catalog
-            .plan_for_rows(root, &self.declaration.location, rows)?;
-        *cached = Some(plan.execution.clone());
-        Ok(plan.execution)
-    }
-
     /// A rejected input is an error. Missing data can produce a valid violation.
     pub fn evaluate(&self, data: Data) -> Result<Answer, Error> {
-        let (input, supplied, rows) = data.into_input(self)?;
-        let execution = self.execution_for(rows)?;
-        let answer = execution
+        let (input, supplied) = data.into_input(self)?;
+        let answer = self
+            .execution
             .clone()
             .evaluate_shared(input)
             .map_err(Error::Input)?;
         Ok(Answer::new(
             Arc::new(AnswerFormats {
-                execution,
+                execution: self.execution.clone(),
                 plan: self.formats.clone(),
                 supplied,
             }),

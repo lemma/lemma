@@ -21,16 +21,16 @@ namespace Lemma.Ir.PatternGraph
 open Classical OutcomeChain QueryFinitePattern QueryDepthW QueryDepthW.Rank Demand Ren Closure
   Lemma.Link.RoomCount
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
+variable {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
 
 /-- Exact finite support and its charge, independent of the entry or any graph. -/
-theorem input_paths (hs : Setup c A L) :
-    ∃ ks : Finset Key, (∀ k, k ∈ ks ↔ c.SuppliedPath L k) ∧
-      suppliedPathWeight c L = ∑ k ∈ ks, k.length := by
+theorem input_paths (hs : Setup c A) :
+    ∃ ks : Finset Key, (∀ k, k ∈ ks ↔ c.SuppliedPath k) ∧
+      suppliedPathWeight c = ∑ k ∈ ks, k.length := by
   obtain ⟨keys, covers, -⟩ := hs.intake.2.2
   let rows (k : Key) := ((c.req k).toList.flatMap finPRowKeys).toFinset
-  let ks := (keys ∪ keys.biUnion rows).filter (c.SuppliedPath L)
-  have exactKeys (k : Key) : k ∈ ks ↔ c.SuppliedPath L k := by
+  let ks := (keys ∪ keys.biUnion rows).filter (c.SuppliedPath)
+  have exactKeys (k : Key) : k ∈ ks ↔ c.SuppliedPath k := by
     refine ⟨fun h => (Finset.mem_filter.mp h).2, fun h => Finset.mem_filter.mpr ⟨?_, h⟩⟩
     rcases h with req | ⟨K, rv, req, row, -⟩
     · exact Finset.mem_union_left _ (covers k req)
@@ -50,7 +50,7 @@ noncomputable def memberTotal (P : Program) (A : Annotations) : Nat :=
   ((P.definitions.zipIdx).flatMap fun p =>
     p.1.members.map fun m => (A.member p.2 m.label).total).foldr max 0
 
-theorem rows_of_member (hs : Setup c A L) {d f : Nat} {D : Definition} {m : MemberDecl}
+theorem rows_of_member (hs : Setup c A) {d f : Nat} {D : Definition} {m : MemberDecl}
     (hd : c.prog.definitions[d]? = some D) (hm : m ∈ D.members) (hg : m.expr.IsGiven)
     (ht : m.ty = .list (.inst {f}) ∨ m.ty = .list (.row f)) :
     L.rows ≤ memberTotal c.prog A := by
@@ -62,13 +62,13 @@ theorem rows_of_member (hs : Setup c A L) {d f : Nat} {D : Definition} {m : Memb
     rcases ht with h | h <;> rw [h]
     · exact .inr (.inl ⟨f, rfl⟩)
     · exact .inr (.inr ⟨f, rfl⟩)
-  have bound := hs.planned.haccepted.hlengths.2 d D hd m hm fb expr m.ty ty seq
+  have bound := hs.planned.hlengths.2 d D hd m hm fb expr m.ty ty seq
   rw [ite_eq_left sup] at bound
   apply LE.le.trans (b := (A.member d m.label).total) (by omega)
   exact le_foldr_max' (List.mem_flatMap.mpr ⟨(D, d), List.mem_zipIdx_iff_getElem?.mpr hd,
     List.mem_map.mpr ⟨m, hm, rfl⟩⟩)
 
-theorem rows_of_rowKey (hs : Setup c A L) {d l : Nat} {T : Ty} {v : ReqVal} {k : Key}
+theorem rows_of_rowKey (hs : Setup c A) {d l : Nat} {T : Ty} {v : ReqVal} {k : Key}
     (shape : Shape c d l T v) (row : v.RowKey k) : L.rows ≤ memberTotal c.prog A := by
   obtain ⟨x, dd, q, label, j, rest, site, eq, -⟩ := finP_rowKey_site row shape
   obtain ⟨d₀, f, D, m, -, hd, hm, hg, ht⟩ := RKP.site_row eq site
@@ -78,8 +78,8 @@ theorem rows_of_rowKey (hs : Setup c A L) {d l : Nat} {T : Ty} {v : ReqVal} {k :
 noncomputable def listLength (P : Program) (A : Annotations) : Nat :=
   Room.maxOcc P A 0 fun _ _ a => a.length
 
-theorem binder_position (hs : Setup c A L) {Φ : Frame}
-    (held : FrameHold.HoldF (LP (c.widening A L) A) Φ) {j : Nat} (mem : j ∈ Φ.positions) :
+theorem binder_position (hs : Setup c A) {Φ : Frame}
+    (held : FrameHold.HoldF (LP (c.widening A) A) Φ) {j : Nat} (mem : j ∈ Φ.positions) :
     j ≤ listLength c.prog A := by
   obtain ⟨i, bs, ow⟩ := Φ
   obtain ⟨⟨⟨t, j⟩, op⟩, hb, rfl⟩ := List.mem_map.mp mem
@@ -94,7 +94,7 @@ theorem binder_position (hs : Setup c A L) {Φ : Frame}
   rcases h with ⟨zero, -⟩ | ⟨p, eq, -, v, ts, out, val, atPos⟩
   · change j = 0 at zero
     exact zero ▸ Nat.zero_le _
-  obtain ⟨r, layer, d, Γ, ns, ops, a, -, occ, typed, -⟩ := good.inv.1
+  obtain ⟨r, layer, d, Γ, ops, a, -, occ, typed, -⟩ := good.inv.1
   have ordinary : ¬ l.IsSizeOf := by
     intro sz
     obtain ⟨m, u, eq⟩ := RKA.sizeOf_of sz
@@ -117,19 +117,19 @@ noncomputable def alphabet (P : Program) (A : Annotations) : Finset Segment :=
 theorem position_mem {P : Program} {j : Nat} (h : j ≤ memberTotal P A + listLength P A) :
     Segment.position j ∈ alphabet P A := by simp [alphabet]; omega
 
-theorem site_alphabet (hs : Setup c A L) {p : Key} {d : Nat}
+theorem site_alphabet (hs : Setup c A) {p : Key} {d : Nat}
     (site : Site c.prog c.evidence p d) {s : Segment} (mem : s ∈ p)
     (pos : ∀ j, s = .position j → j ≤ memberTotal c.prog A) : s ∈ alphabet c.prog A := by
-  rcases (finP_site_len hs.planned.haccepted.hshaped hs.planned.haccepted.hscope hs.ann site).2.2
+  rcases (finP_site_len hs.planned.hshaped hs.planned.hscope hs.ann site).2.2
     s mem with ⟨l, hl, rfl⟩ | ⟨n, hn, rfl⟩ | ⟨j, rfl⟩
   · simp [alphabet, hl]
   · simp [alphabet, hn]
   · exact position_mem ((pos j rfl).trans (Nat.le_add_right ..))
 
 /-- The nonzero positions of a sited path are rows of the actual request. -/
-theorem row_alphabet (hs : Setup c A L) {p : Key} {d : Nat}
+theorem row_alphabet (hs : Setup c A) {p : Key} {d : Nat}
     (site : Site c.prog c.evidence (zeroToOne p) d)
-    (path : PathOK (c.widening A L) A c.req p) (bound : L.rows ≤ memberTotal c.prog A) :
+    (path : PathOK (c.widening A) A c.req p) (bound : L.rows ≤ memberTotal c.prog A) :
     ∀ s ∈ p, s ∈ alphabet c.prog A := by
   intro s mem
   have lit (ne : ∀ j, s ≠ .position j) : s ∈ alphabet c.prog A := by
@@ -161,10 +161,10 @@ noncomputable def memberLength (P : Program) (A : Annotations) : Nat :=
 
 /-- An application consumes some of the remaining definition number. A row
 starts a fresh chain, at a site or immediately after a supplied key. -/
-theorem made_path (hs : Setup c A L) {i : Instance} (made : MadeL (c.widening A L) A i) :
+theorem made_path (hs : Setup c A) {i : Instance} (made : MadeL (c.widening A) A i) :
     i.path.length + (1 + Room.bmax c.prog A 0) * c.prog.dnum A i.definition <
       memberLength c.prog A ∧
-    (PathOK (c.widening A L) A c.req i.path → ∀ s ∈ i.path, s ∈ alphabet c.prog A) := by
+    (PathOK (c.widening A) A c.req i.path → ∀ s ∈ i.path, s ∈ alphabet c.prog A) := by
   let B := 1 + Room.bmax c.prog A 0
   have E := env_widening hs
   have dn (d) := Nat.mul_le_mul_left B (finP_dnum_le c.prog A d)
@@ -230,7 +230,7 @@ theorem made_path (hs : Setup c A L) {i : Instance} (made : MadeL (c.widening A 
     · rcases List.mem_append.mp mem with mem | h
       · exact ih.2 (path.prefix ((List.prefix_append ..).trans (List.prefix_append ..))) s mem
       · obtain rfl := List.mem_singleton.mp h
-        obtain ⟨Γ, ns, ops, a, occ⟩ := tied_apply hg
+        obtain ⟨Γ, ops, a, occ⟩ := tied_apply hg
         obtain ⟨D, hd, r, hr, -, F, b, hm, -⟩ := occR_root occ (by simp [Expr.IsSizeOf])
         have named : n ∈ finPNames c.prog A := List.mem_flatMap.mpr
           ⟨(D, Φ.instance.definition), List.mem_zipIdx_iff_getElem?.mpr hd,
@@ -247,14 +247,14 @@ theorem mem_catalogue {P : Program} {k : Key} :
     k ∈ catalogue P A ↔ (∀ s ∈ k, s ∈ alphabet P A) ∧ k.length ≤ memberLength P A :=
   Set.Finite.mem_toFinset _
 
-theorem given_mem (hs : Setup c A L) (ht : TotalLaw c (c.prog.bound A L.rows) es)
+theorem given_mem (hs : Setup c A) (ht : TotalLaw c es)
     (he : e ∈ es) {Φ : Frame} {l : Nat} {fb : Option Expr}
-    (reach : Reaches (c.widening A L) e.place ⟨Φ, .given l fb⟩) :
+    (reach : Reaches (c.widening A) e.place ⟨Φ, .given l fb⟩) :
     Φ.keyOf l ∈ catalogue c.prog A := by
   have E := env_widening hs
-  have holds {π} (h : Reaches (c.widening A L) e.place π) :
-      FrameHold.HoldF (CW (c.widening A L) A) π.frame ∧
-      FramesSitedProof.HoldF (KC (c.widening A L) A c.req) π.frame := by
+  have holds {π} (h : Reaches (c.widening A) e.place π) :
+      FrameHold.HoldF (CW (c.widening A) A) π.frame ∧
+      FramesSitedProof.HoldF (KC (c.widening A) A c.req) π.frame := by
     induction h with
     | here => exact ⟨entry_cw_widening hs ht he, entry_kc_widening hs ht he⟩
     | read prev read ih =>
@@ -264,8 +264,8 @@ theorem given_mem (hs : Setup c A L) (ht : TotalLaw c (c.prog.bound A L.rows) es
   obtain ⟨cw, kc⟩ := holds reach
   obtain ⟨len, alpha⟩ := made_path hs (madeL_of_cw cw)
   have good := (reaches_hold hs ht he reach).1
-  obtain ⟨r, layer, d, Γ, ns, ops, a, -, occ, -⟩ := good.inv.1
-  obtain ⟨-, -, -, D, m, hd, hm, -, lab⟩ := occGivenRoot c A L d Γ ns l fb a hs occ.toOcc
+  obtain ⟨r, layer, d, Γ, ops, a, -, occ, -⟩ := good.inv.1
+  obtain ⟨-, -, -, D, m, hd, hm, -, lab⟩ := occGivenRoot c A d Γ l fb a hs occ.toOcc
   have label : l ∈ finPLabels c.prog :=
     List.mem_flatMap.mpr ⟨D, List.mem_of_getElem? hd, List.mem_map.mpr ⟨m, hm, lab⟩⟩
   apply mem_catalogue.mpr

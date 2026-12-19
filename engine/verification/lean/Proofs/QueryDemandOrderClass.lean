@@ -27,7 +27,7 @@ namespace Demand
 
 open Ren QueryDepthW QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The site check -/
 
@@ -143,13 +143,13 @@ theorem site_matches_eq {k q : Key} {d d' : Nat} (hm : Key.Matches k q)
 /-! ## The definition of a root -/
 
 /-- **A root is at the site of its key made `1`, of its definition.** -/
-theorem isRoot_site (E : Env w A L) {R : Key} {dd : Nat} (h : IsRoot w R dd) :
+theorem isRoot_site (E : Env w A) {R : Key} {dd : Nat} (h : IsRoot w R dd) :
     w.ctx.evidence.site (zeroToOne R) = some dd := by
   obtain ⟨k0, -, hm, hs⟩ := root_site h E.openKey
   exact (Ctx.sitesRight w.ctx _ _).mpr (site_zeroToOne ((Ctx.sitesRight w.ctx _ _).mp hs) R hm)
 
 /-- **The definition of a root is fixed by the root.** -/
-theorem isRoot_unique (E : Env w A L) {R : Key} {dd dd' : Nat} (h : IsRoot w R dd)
+theorem isRoot_unique (E : Env w A) {R : Key} {dd dd' : Nat} (h : IsRoot w R dd)
     (h' : IsRoot w R dd') : dd = dd' := by
   have h1 := isRoot_site E h
   rw [isRoot_site E h'] at h1
@@ -159,7 +159,7 @@ theorem isRoot_unique (E : Env w A L) {R : Key} {dd dd' : Nat} (h : IsRoot w R d
 theorem oneClass_refl {R : Key} {dd : Nat} (h : IsRoot w R dd) : OneClass w R R dd :=
   ⟨h, h, rfl, Iff.rfl⟩
 
-theorem oneClass_trans (E : Env w A L) {R1 R2 R3 : Key} {dd dd' : Nat}
+theorem oneClass_trans (E : Env w A) {R1 R2 R3 : Key} {dd dd' : Nat}
     (h12 : OneClass w R1 R2 dd) (h23 : OneClass w R2 R3 dd') : OneClass w R1 R3 dd := by
   have he := isRoot_unique E h12.root2 h23.root1
   subst he
@@ -185,7 +185,7 @@ theorem sameKey_trans {R1 R2 R3 : Key} (h12 : SameKey w R1 R2) (h23 : SameKey w 
     fun d hd => (h12.2.2 d hd).trans (h23.2.2 d (h12.1.symm.trans hd))⟩
 
 /-- **Two roots are of one class exactly when `class_root` gives them the same key.** -/
-theorem oneClass_iff (E : Env w A L) {R R' : Key} {dd dd' : Nat} (h : IsRoot w R dd)
+theorem oneClass_iff (E : Env w A) {R R' : Key} {dd dd' : Nat} (h : IsRoot w R dd)
     (h' : IsRoot w R' dd') : OneClass w R R' dd ↔ SameKey w R R' := by
   have hs := isRoot_site E h
   have hs' := isRoot_site E h'
@@ -344,7 +344,7 @@ theorem firstMet_spec {met : List Key} (hmet : ∀ R ∈ met, ∃ dd, IsRoot w R
     · exact Classical.epsilon_spec (p := Weak w R) ⟨R, ⟨dd, h⟩, sameKey_refl R⟩
 
 /-- **The first root met of each class is a `ClassChoice`**, when every root met is a root. -/
-theorem firstMet_choice (E : Env w A L) {met : List Key}
+theorem firstMet_choice (E : Env w A) {met : List Key}
     (hmet : ∀ R ∈ met, ∃ dd, IsRoot w R dd) : ClassChoice w (firstMet w met) where
   rep R dd h := by
     obtain ⟨⟨dd', h'⟩, hk⟩ := firstMet_spec hmet h
@@ -366,7 +366,7 @@ theorem firstMet_met {met : List Key} {R : Key} (hR : ∃ x ∈ met, SameKey w R
 /-! ## `must` -/
 
 /-- **The canonical places of what `must` asks for are finitely many.** -/
-theorem mustCanon_finite {ch : Key → Key} (E : Env w A L) (hch : ClassChoice w ch) {π₀ : Place}
+theorem mustCanon_finite {ch : Key → Key} (E : Env w A) (hch : ClassChoice w ch) {π₀ : Place}
     (hg : GoodP w A π₀) :
     {π | ∃ σ, MustDem w ch π₀ σ ∧ Canon w ch 0 σ π}.Finite := by
   refine ((mustDem_finite E hch hg).biUnion fun σ _ => canon_finite (w := w) (ch := ch) 0 σ).subset ?_

@@ -95,17 +95,17 @@ theorem AmOk.fits (A : AmIn) (hOk : AmOk A) : (A.c.prog.factorsDim A.fl).Fits64 
   rw [hM] at this
   exact this.2
 
+theorem AmOk.fl_named (A : AmIn) (hOk : AmOk A) : A.fl.length < nameLimit := by
+  cases hOk.hNamedV with
+  | amount h hf hc hk => exact hc
+
 theorem AmOk.len_eq (A : AmIn) (hOk : AmOk A) : A.fs.val.length = A.fl.length :=
   hOk.hF.length_eq
-
-/-- The violation of an outcome is its object. -/
-theorem srcsOf_sub_voObjs (o : Outcome) : ∀ x ∈ RoomCount.srcsOf (some o), x ∈ voObjs o := by
-  cases o <;> simp [RoomCount.srcsOf, voObjs]
 
 /-- What the end of `amount_sizes` gives, from the outcomes of the paths and of the sizes. -/
 theorem ga_end (H : AmHyps) (A : AmIn) (hOk : AmOk A) {heap2 : eval.heap.Heap}
     (hext : HeapExtends A.heap0 heap2)
-    (hE2 : StepEnvCore A.ctx heap2 A.c A.L A.memo A.es) (hcs2 : CellsSmall heap2)
+    (hE2 : StepEnvCore A.ctx heap2 A.c A.memo A.es) (hcs2 : CellsSmall heap2)
     (hroom : heap2.cells.val.length + 8 < Usize.max)
     {exps : alloc.vec.Vec I64} (hexps : exps.val.map (fun z => z.val) = A.exps)
     {reads : alloc.vec.Vec eval.outcome.Place} {all : alloc.vec.Vec eval.outcome.Outcome}
@@ -116,9 +116,7 @@ theorem ga_end (H : AmHyps) (A : AmIn) (hOk : AmOk A) {heap2 : eval.heap.Heap}
       ∃ o heap3 o_l, y = (.Done reads o, heap3) ∧ HeapExtends heap2 heap3 ∧
         WfHeap A.nodes heap3 ∧ CellsSmall heap3 ∧
         heap3.cells.val.length ≤ heap2.cells.val.length + 8 ∧
-        OutcomeRep A.nodes heap3 o o_l ∧ strict (osP ++ osS) A.sup = some o_l ∧
-        ∀ S : List RoomLedger.SObj, (∀ x ∈ outObjs A.c A.Φ o_l, x ∈ S) →
-          Grow A.nodes S 0 heap2 heap3) ∧
+        OutcomeRep A.nodes heap3 o o_l ∧ strict (osP ++ osS) A.sup = some o_l) ∧
     (∀ o_l, strict (osP ++ osS) A.sup = some o_l →
       ∃ o heap3, amEnd A.ctx heap2 A.s A.n A.fs exps reads all = .ok (.Done reads o, heap3) ∧
         HeapExtends heap2 heap3 ∧ WfHeap A.nodes heap3 ∧ CellsSmall heap3 ∧
@@ -129,8 +127,6 @@ theorem ga_end (H : AmHyps) (A : AmIn) (hOk : AmOk A) {heap2 : eval.heap.Heap}
   have hwf2 : WfHeap A.nodes heap2 := hE2.2.1.2.2.1
   obtain ⟨r, heap2', hr, hg', hrr⟩ := s1_spec_exists_pair (s1_strict hwf2 (by omega)
     (alloc.vec.Vec.deref all) (by simpa [alloc.vec.Vec.deref] using hall))
-  have hsg := spec_at (s1_strict_grow hwf2 (by omega) (alloc.vec.Vec.deref all)
-    (by simpa [alloc.vec.Vec.deref] using hall)) hr
   unfold amEnd
   rw [hr]
   simp only [bind_ok, uncurry_apply_pair]
@@ -149,10 +145,8 @@ theorem ga_end (H : AmHyps) (A : AmIn) (hOk : AmOk A) {heap2 : eval.heap.Heap}
     refine ⟨?_, ?_⟩
     · intro y hy
       have hy' := Result.ok_injective hy
-      refine ⟨o, heap2', o_l, hy'.symm, hext', hwf', hcs' hcs2, by omega, hol',
-        by rw [hstrict, hol], fun S hvo => hsg S fun x hx => hvo x ?_⟩
-      rw [hol] at hx
-      exact srcsOf_sub_outObjs A.c A.Φ o_l x hx
+      exact ⟨o, heap2', o_l, hy'.symm, hext', hwf', hcs' hcs2, by omega, hol',
+        by rw [hstrict, hol]⟩
     · intro o_l' hs
       rw [hstrict, hol] at hs
       obtain rfl := Option.some.inj hs
@@ -176,7 +170,7 @@ theorem ga_end (H : AmHyps) (A : AmIn) (hOk : AmOk A) {heap2 : eval.heap.Heap}
       have := ga_fd_rep hOk.hF
       simpa [alloc.vec.Vec.deref, hvval] using this
     obtain ⟨dimension, hdim, hdr⟩ := gv_spec_ok
-      (ga_factors_narrow H.factorsDim (alloc.vec.Vec.deref v) A.fl hE2 (gs_amount_len hOk.hcost) hfd (AmOk.fits A hOk))
+      (ga_factors_narrow H.factorsDim (alloc.vec.Vec.deref v) A.fl hE2 hOk.fl_named hfd (AmOk.fits A hOk))
     rw [hdim]
     simp only [bind_ok]
     have hvlen : (alloc.vec.Vec.deref vs).val.length = xs.length := by
@@ -204,16 +198,12 @@ theorem ga_end (H : AmHyps) (A : AmIn) (hOk : AmOk A) {heap2 : eval.heap.Heap}
       rw [s1_deref_val]; exact hdr
     have inputs : F1.ScaleInputs (xs.drop A.fl.length) A.exps.length := by
       rw [AmIn.exps,List.length_map]
-      have budget : A.cost + 64 ≤ 2 ^ 32 := hOk.hcost
-      rw [A.cost_eq] at budget
-      have := A.length_le_fsum
+      have := hOk.hlen
       exact F1.ScaleInputs.of_reads (by omega) plen readsM hxs hOk.hPd.2
     obtain ⟨out, heap3, hso, hext3, hlen3, hcs3, hwf3, hor⟩ := H.supplied A.ctx heap2 A.c A.s.frame A.Φ
       A.n A.nq (alloc.vec.Vec.deref exps) (alloc.vec.Vec.deref dimension)
       (alloc.vec.Vec.deref sv) (xs.drop A.fl.length) A.exps (A.c.prog.factorsDim A.fl) hpure hframe
       hOk.hn hOk.hq hexps' hdr' hvals hroom A.names (by simp [AmIn.names, AmIn.exps]) inputs
-    have hsog := spec_at (supplied_out_grow (c := A.c) hpure hframe hOk.hn hOk.hq hexps' hdr' hvals
-      hroom A.names (by simp [AmIn.names, AmIn.exps]) inputs) hso
     rw [hso]
     simp only [bind_ok]
     have hsup : A.sup xs = Ir.suppliedOut A.c A.Φ A.names A.nq A.exps (A.c.prog.factorsDim A.fl)
@@ -239,10 +229,7 @@ theorem ga_end (H : AmHyps) (A : AmIn) (hOk : AmOk A) {heap2 : eval.heap.Heap}
         refine ⟨?_, ?_⟩
         · intro y hy
           have hy' := Result.ok_injective hy
-          refine ⟨o, heap3, o_l, hy'.symm, hext3, hwf3, hcs3, hlen3, hor', by rw [hstrict, hsup, hl],
-            fun S hvo => hsog S fun x hx => ?_⟩
-          rw [hl] at hx
-          exact hvo x hx
+          exact ⟨o, heap3, o_l, hy'.symm, hext3, hwf3, hcs3, hlen3, hor', by rw [hstrict, hsup, hl]⟩
         · intro o_l' hs
           rw [hstrict, hsup, hl] at hs
           obtain rfl := Option.some.inj hs

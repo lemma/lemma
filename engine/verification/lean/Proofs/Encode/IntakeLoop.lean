@@ -1,7 +1,7 @@
 module
 public import Proofs.Encode.IntakeTotal
 
-/-! The loops of `intake`. -/
+/-! The first entry of a key, as the index of a request gives it. -/
 
 @[expose] public section
 
@@ -10,10 +10,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link.Encode
 
 open Lemma.Ir
-
-theorem weight_spec (v : eval.request.ReqVal) :
-    eval.intake.weight v ⦃ r => r.val = rustWeight v ⦄ := by
-  cases v <;> simp [eval.intake.weight, rustWeight, alloc.vec.Vec.len]
 
 /-- The index of a request gives the first entry of the key of an entry, which is the entry itself
 exactly when it is the first of its key. -/
@@ -49,26 +45,5 @@ theorem firstEntry_of_entry {rq : eval.request.Request}
       refine hf j (by omega) _ _ hj' hei ?_
       have : rq.entries.val[j].1.val = key.val := by simpa using hpj
       exact UScalar.eq_of_val_eq this
-
-theorem cast_usize_u128' (x : Usize) : (UScalar.cast .U128 x).val = x.val := by
-  apply UScalar.cast_val_mod_pow_of_inBounds_eq
-  have h1 := x.hBounds
-  have h2 : UScalarTy.Usize.numBits ≤ 64 := by
-    cases System.Platform.numBits_eq <;> simp [UScalarTy.numBits, *]
-  have h3 : 2 ^ UScalarTy.Usize.numBits ≤ 2 ^ 64 := Nat.pow_le_pow_right (by omega) h2
-  have h4 : 2 ^ 64 < 2 ^ UScalarTy.U128.numBits := by simp [UScalarTy.numBits]
-  omega
-
-open Classical in
-theorem sum_range_first_succ (ent : List (Usize × Usize)) (f : Nat → Nat) (i : Nat) :
-    (∑ t ∈ (Finset.range (i + 1)).filter (FirstEntry ent), f t) =
-      (∑ t ∈ (Finset.range i).filter (FirstEntry ent), f t) +
-        (if FirstEntry ent i then f i else 0) := by
-  rw [Finset.range_add_one, Finset.filter_insert]
-  by_cases h : FirstEntry ent i
-  · simp only [h, ↓reduceIte]
-    rw [Finset.sum_insert (by simp)]
-    ring
-  · simp [h]
 
 end Lemma.Link.Encode

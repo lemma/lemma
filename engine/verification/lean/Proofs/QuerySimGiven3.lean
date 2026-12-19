@@ -335,7 +335,8 @@ theorem tgt_of_size {w₁ w₂ : World} {M : Memo} {r : Place} {o : Outcome} {Φ
 
 /-- An instance at a path that both requests make, with the same rows, is at the same path in the
 target, by the same places, which the memo of the target gives the same instances and lists. -/
-theorem InstanceAt.mirror {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂) {q : Key}
+theorem InstanceAt.mirror {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {M : Memo} (hW : SimWorlds w₁ w₂ O₁ O₂) {q : Key}
     {i : Instance} {rs : List Place} (h : InstanceAt w₁.ctx M q i rs)
     (hM : ∀ r ∈ rs, ∀ o, M r = some o → MayOut w₁ r o) (hmade : w₁.ctx.PathMade q)
     (hrows : ∀ q' l j rest, q = q' ++ [.label l, .position j] ++ rest →
@@ -361,8 +362,7 @@ theorem InstanceAt.mirror {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w�
     have hj2 : MayOut w₂ ⟨i.frameOf l, .apply f n args⟩ (.val (.inst j)) :=
       MayOut.step (M := fun _ => none) (rs := [])
         (AStep.step (by rw [hjeq]; exact Step.apply) (by rintro ⟨k, hk, -⟩; cases hk)
-          (by intro l b hb; simp [Expr.bodyOp?] at hb)
-          (QueryDepth.outcome_mono (MayOut.depth hjM) hW.depth)) (by simp)
+          (by intro l b hb; simp [Expr.bodyOp?] at hb)) (by simp)
     have hj' := tgtMemo_same hj (Or.inr ⟨j, rfl⟩) hj2
     have he' : w₂.ctx.evidence.application i.definition n = some (l, .apply f n args) := by
       rw [hev]; exact he
@@ -380,8 +380,8 @@ theorem InstanceAt.mirror {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w�
     have hn2 : w₂.ctx.req (p ++ [.label l]) = some (.rows n) := by
       rw [hrows p l (k + 1) [] (by simp)]; exact hn
     have hpath : i.path = p := InstanceAt.path_eq hi
-    obtain ⟨N, hN⟩ := hW.intake₁
-    obtain ⟨p', l', d', D', m', hk, hs', hD', hm', hg, -, hseal⟩ := hN.1 _ (by rw [hn]; simp)
+    obtain ⟨p', l', d', D', m', hk, hs', hD', hm', hg, -, hseal⟩ :=
+      hW.intake₁.legal _ (by rw [hn]; simp)
     obtain ⟨hpp, hl⟩ := List.append_inj' hk (by simp)
     simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl
     subst hpp hl
@@ -391,15 +391,13 @@ theorem InstanceAt.mirror {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w�
     cases hD'
     rw [hmm] at hm'
     cases hm'
-    obtain ⟨L, hP⟩ := hW.planned
-    obtain ⟨fb, hfb⟩ := given_label hP (by rw [← hW.prog]; exact hD) hmm hg
+    obtain ⟨fb, hfb⟩ := given_label hW.planned (by rw [← hW.prog]; exact hD) hmm hg
     have hb : i.argument l = none := hargs l hseal
     have hmM := hM _ (by simp) _ hm
     rw [hfb] at hmM
-    obtain ⟨dd, hT, hts⟩ := rows_inv hW.intake₁ (fun k hk => (hW.open₁ k hk).1) hmM rfl hb
+    obtain ⟨dd, hT, hts⟩ := rows_inv hW.intake₁ hW.supplies_none hmM rfl hb
       (by show w₁.ctx.req (i.path ++ [.label l]) = _; rw [hpath]; exact hn) hD hmm
       (by simp [Value.asList?])
-    have hdep := QueryDepth.outcome_mono (MayOut.depth hmM) hW.depth
     simp only [Value.list.injEq] at hts
     have ht' : t = .ready (.inst (.mk dd (i.path ++ [.label l, .position (k + 1)]) [])) := by
       rw [hts] at ht
@@ -413,7 +411,7 @@ theorem InstanceAt.mirror {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w�
       rw [hfb]
       refine MayOut.step (M := fun _ => none) (rs := [])
         (AStep.step (Step.givenSupplied (rv := .rows n) hb hD2 hmm ?_ ?_)
-          (by rintro ⟨k, hk, -⟩; cases hk) (by intro l b hb; simp [Expr.bodyOp?] at hb) hdep)
+          (by rintro ⟨k, hk, -⟩; cases hk) (by intro l b hb; simp [Expr.bodyOp?] at hb))
         (by simp)
       · show w₂.ctx.req (i.path ++ [.label l]) = _
         rw [hpath]; exact hn2
@@ -444,7 +442,8 @@ theorem OutRel.orel {w : World} {o o' : Outcome} (h : OutRel w o o') : ORel w o 
   · exact ORel.refl w _
   · exact h
 
-theorem PathsReadW.mirror {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂) {w w' : Outcome}
+theorem PathsReadW.mirror {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {M : Memo} (hW : SimWorlds w₁ w₂ O₁ O₂) {w w' : Outcome}
     {ks : List Key} {os : List Outcome} {rj : List Place} (hj : PathsReadW w₁.ctx M w ks os rj)
     (hM : ∀ r ∈ rj, ∀ o, M r = some o → MayOut w₁ r o) (hst : ∀ q ∈ ks, Same w₁ w₂ q)
     (hww : OutRel w₂ w w') :
@@ -519,7 +518,8 @@ mutual
 
 /-- A supplied value read in the source, all of whose paths have the same status in the target, is
 read in the target alike, by the same places, giving a related outcome. -/
-theorem ReadsSup.mirror {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂) {Φ₁ Φ₂ : Frame}
+theorem ReadsSup.mirror {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {M : Memo} (hW : SimWorlds w₁ w₂ O₁ O₂) {Φ₁ Φ₂ : Frame}
     {i i' : Instance} {l : Nat} {Tm T : Ty} {rv : ReqVal} {rr : List Place} {o : Outcome}
     (h : ReadsSup w₁.ctx M Φ₁ i l Tm T rv rr o) (ih : ReadsCov w₁ w₂ M rr)
     (hid : i'.definition = i.definition) (hip : i'.path = i.path)
@@ -594,7 +594,8 @@ theorem ReadsSup.mirror {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂
     rw [hip]
     exact ORel.refl w₂ _
 
-theorem ReadsItems.mirror {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂) {Φ₁ Φ₂ : Frame}
+theorem ReadsItems.mirror {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {M : Memo} (hW : SimWorlds w₁ w₂ O₁ O₂) {Φ₁ Φ₂ : Frame}
     {i i' : Instance} {l : Nat} {Tm : Ty} {e : Elem} {items : List ReqVal} {rs : List Place}
     {os : List Outcome} (h : ReadsItems w₁.ctx M Φ₁ i l Tm e items rs os)
     (ih : ReadsCov w₁ w₂ M rs) (hid : i'.definition = i.definition) (hip : i'.path = i.path)

@@ -3,13 +3,10 @@ public import Proofs.TypeSound.Main4
 public import Proofs.Explains
 public import Proofs.ProvenanceTheorem
 public import Proofs.Determinism
-public import Proofs.Bound
 public import Specification.Link.Steps
 
-/-! The list or table that an entry of an answer holds has at most `longest`
-elements. The places of an answer are places of the nodes of the roots or sizes (the cover), and a node
-holds a list of at most the length that its evidence says (`within_answer`), which no program that is
-not too large has above `longest`. -/
+/-! The rule of an entry of an answer is a rule on the memo of the whole answer, and the size of a
+unit is no list. -/
 
 @[expose] public section
 
@@ -35,39 +32,9 @@ end Lemma.Ir
 
 namespace Lemma.Machine
 
-open Lemma.Ir Classical Lemma.Ir.BoundProof
+open Lemma.Ir Classical
 
 /-- The evidence of a part of an annotation is one of its parts. -/
-theorem children_ann {F : Nat} {b : Bool} {a : Ann} {e : Expr} {x : Expr × Ann × Nat × Bool}
-    (h : x ∈ Expr.children F b a e) : x.2.1 ∈ a.parts := by
-  unfold Expr.children at h
-  cases hb : e.bodyOp? with
-  | none =>
-    rw [hb] at h
-    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp h
-    exact (List.of_mem_zip hp).2
-  | some bo =>
-    rw [hb] at h
-    simp only at h
-    split at h
-    · rename_i al ab hps
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-      rcases h with rfl | rfl <;> simp [hps]
-    · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp h
-      exact (List.of_mem_zip hp).2
-
-theorem occFuel_within {N : Nat} : ∀ (k F : Nat) (b : Bool) (a : Ann) (e : Expr), Ann.Within N a →
-    ∀ x ∈ Expr.occFuel k F b a e, Ann.Within N x.2.2.2
-  | 0, F, b, a, e, ha, x, hx => by simp [Expr.occFuel] at hx
-  | k + 1, F, b, a, e, ha, x, hx => by
-    rw [Expr.occFuel_succ] at hx
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact ha
-    · obtain ⟨c, hc, hxc⟩ := List.mem_flatMap.mp hx
-      cases ha with
-      | node hl hp =>
-        exact occFuel_within k _ _ _ _ (hp _ (children_ann hc)) x hxc
-
 theorem listLen_sizeOut {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
     (h : sizeOut c Φ m u oe = some o) : o.listLen = 0 := by
   cases o with
@@ -89,51 +56,5 @@ theorem listLen_sizeOf {c : Ctx} {E : List Entry} (hE : IsAnswer c E) {e : Entry
   generalize e.outcome = o at hstep ⊢
   cases hstep with
   | sizeOf hΦ hD hsz h ho => exact listLen_sizeOut ho
-
-theorem listLen_le_lenOf (o : Outcome) : o.listLen ≤ lenOf (some o) := by
-  cases o with
-  | violation S h => simp [Outcome.listLen, lenOf]
-  | val v => cases v <;> simp [Outcome.listLen, lenOf, Value.asList?]
-
-def RootListsWithin (P : Program) (A : Annotations) (limit : Nat) : Prop :=
-  ∀ (d : Nat) (D : Definition), P.definitions[d]? = some D → ∀ r ∈ D.roots A d, Ann.Within limit r.2
-
-theorem rootListsWithin_plan {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
-    RootListsWithin c.prog A longest := by
-  intro d D hD r hr
-  by_contra hno
-  apply hS.planned.hsmall
-  unfold TooLarge
-  exact Or.inr (Or.inr (Or.inr (Or.inr ⟨d, D, hD, Or.inr (Or.inr (Or.inr ⟨r, hr, hno⟩))⟩)))
-
-theorem listLen_le_limit {c : Ctx} {A : Annotations} {L : Limits} {E : List Entry}
-    (hS : Setup c A L) (hA : IsAnswer c E)
-    (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
-    {limit : Nat} (roots : RootListsWithin c.prog A limit) :
-    ∀ e ∈ E, e.outcome.listLen ≤ limit := by
-  intro e he
-  have hM := Memo.ofEntries_of_mem hA.1 he
-  rcases answer_cover hS hA hall e he with h | h
-  · obtain ⟨d, D, ro, n, hD, hro, hn, Φ, hΦ, hπ⟩ := mem_rootPlaces.mp h
-    have h1 := within_answer hA hall hS d D hD ro hro n hn Φ hΦ
-    rw [← hπ, hM] at h1
-    have hroot := roots d D hD ro.2 (List.mem_map_of_mem hro)
-    have h2 : (n.1, n.2.1, n.2.2.1, n.2.2.2.1) ∈
-        Expr.occFuel (SizeOf.sizeOf ro.2.1 + 1) (c.prog.framesOf A L.rows d) false ro.2.2 ro.2.1 := by
-      rw [← occS_map]
-      exact List.mem_map_of_mem (f := fun n => (n.1, n.2.1, n.2.2.1, n.2.2.2.1)) hn
-    have h3 := occFuel_within _ _ _ _ _ hroot _ h2
-    cases h3 with
-    | node hl _ => exact (listLen_le_lenOf e.outcome).trans (h1.trans hl)
-  · obtain ⟨d, D, j, t, r, -, -, -, -, hπ⟩ := mem_sizeOfPlaces.mp h
-    have := listLen_sizeOf hA he (m := t.measure) (u := r.name) (by rw [hπ])
-    omega
-
-/-- A list or table that an entry of an answer holds has at most `longest` elements. -/
-theorem listLen_le_longest {c : Ctx} {A : Annotations} {L : Limits} {E : List Entry}
-    (hS : Setup c A L) (hA : IsAnswer c E)
-    (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) :
-    ∀ e ∈ E, e.outcome.listLen ≤ longest := by
-  exact listLen_le_limit hS hA hall (rootListsWithin_plan hS)
 
 end Lemma.Machine

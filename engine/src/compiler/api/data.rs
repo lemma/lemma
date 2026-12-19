@@ -23,7 +23,6 @@ pub(super) type InputStyles = BTreeMap<Vec<Segment>, SuppliedStyle>;
 #[derive(Default)]
 pub struct Data {
     entries: Vec<(Cow<'static, str>, InputValue)>,
-    pub(super) items: usize,
 }
 
 pub enum InputValue {
@@ -84,7 +83,10 @@ impl super::Plan {
         let suggestion = path_string(&path);
         if supplied.entries.iter().any(|&(i, _)| {
             supplied.paths[i].len() == key.len()
-                && crate::runtime::eval::query::canon::starts_with(&key, &supplied.paths[i])
+                && key
+                    .iter()
+                    .zip(&supplied.paths[i])
+                    .all(|(&a, &b)| crate::runtime::eval::heap::same_seg(a, b))
         }) || pending
             .iter()
             .any(|(path, _)| path.eq_ignore_ascii_case(&suggestion))
@@ -431,21 +433,11 @@ impl Data {
     }
 
     fn push(&mut self, path: Cow<'static, str>, value: InputValue) {
-        // The owned tree contains each supplied element exactly once.
-        self.items += match &value {
-            InputValue::Rows(rows) => rows.len() + rows.iter().map(|row| row.items).sum::<usize>(),
-            InputValue::List(items) => items.len(),
-            _ => 0,
-        };
         self.entries.push((path, value));
     }
 
-    pub(super) fn into_input(
-        mut self,
-        plan: &super::Plan,
-    ) -> Result<(Input, InputStyles, usize), Error> {
+    pub(super) fn into_input(mut self, plan: &super::Plan) -> Result<(Input, InputStyles), Error> {
         let mut styles = InputStyles::new();
-        let mut weight = self.items;
         let mut input = Input::default();
         // Keep ownership in Data until conversion succeeds. On an error
         // its iterative destructor also handles the rejected value.
@@ -484,24 +476,6 @@ impl Data {
                 }
                 other => other.item(plan, &mut input, name)?,
             };
-            let items = match &value {
-                ReqVal::Rows(n) => *n,
-                ReqVal::List(items) => items.len(),
-                _ => 0,
-            };
-            if let Some(parts) = parts.as_deref().filter(|_| items != 0) {
-                // A shared key may be delivered to several selected versions.
-                let extra = plan
-                    .execution
-                    .keys(parts)
-                    .len()
-                    .checked_sub(1)
-                    .expect("BUG: a resolved input has a destination");
-                weight = extra
-                    .checked_mul(items)
-                    .and_then(|n| weight.checked_add(n))
-                    .ok_or(Error::Input(crate::runtime::RequestError::TooLarge))?;
-            }
             if let Some(style) = style {
                 let key = parts
                     .unwrap_or_else(|| vec![Segment::Member(std::mem::take(name).into_owned())]);
@@ -517,7 +491,7 @@ impl Data {
                 }
             }
         }
-        Ok((input, styles, weight))
+        Ok((input, styles))
     }
 }
 

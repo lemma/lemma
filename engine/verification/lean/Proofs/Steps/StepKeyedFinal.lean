@@ -3,7 +3,7 @@ public import Proofs.OccurrenceShape
 public import Proofs.Steps.StepKeyedCount
 public import Proofs.Steps.StepLookupDistinct
 public import Proofs.Steps.KeyedRaiseAllR
-public import Proofs.Machine.Cost
+
 public import Proofs.TypeSound.F_Keyed
 public import Proofs.ProgressKeyed
 
@@ -74,7 +74,7 @@ theorem keyedTable_proof : KeyedTable := by
     exact absurd this.symm (hn _)
 
 theorem keyedRoom_proof : KeyedGrowthRoom := by
-  intro ctx heap c L memo es place Φ le index v ts rs os xs hE hpl hEx hm hts hscan hxs
+  intro ctx heap c memo es place Φ le index v ts rs os xs hE hpl hEx hm hts hscan hxs
   have hk : Keys c (Memo.ofEntries es) ts rs os := (listScan_done_iff c _ ts rs os).mp hscan
   have hval : strict os (keyedOut c Φ index) = keyedOut c Φ index xs := kk_strict_values hxs _
   cases hpr : c.prog.parseRows xs.length xs with
@@ -97,7 +97,7 @@ theorem keyedRoom_proof : KeyedGrowthRoom := by
   have hcost := hEx.cost _ _ hstep
   have hgrow : Kd2OutGrowth c Φ index xs = Kd2Growth c Φ index rl := by
     unfold Kd2OutGrowth; rw [hp]
-  have hmax : max (⟨Φ, le⟩ :: rs).dedup.length O.listLen ≤ longest := max_le hcost.1 hcost.2
+  have hmax : max (⟨Φ, le⟩ :: rs).dedup.length O.listLen ≤ Aeneas.Std.Usize.max / 64 := max_le hcost.1 (hcost.2 (by cases index <;> exact trivial))
   omega
 
 /-- The operand of a typed `unique` or `index` is a list of instances of definitions with key parts
@@ -124,13 +124,13 @@ the elements are instances of definitions whose key parts are `ps` (`Typed`), th
 types of `ps` (`keys_typed`), and a well formed key has a range at most at its last part
 (`Program.KeyOk`). -/
 theorem keyedRangeLast_proof : KeyedRangeLast := by
-  intro c L es Φ le index v ts rs os xs hS hA hEx hm hts hscan hxs rl hp
+  intro c es Φ le index v ts rs os xs hS hA hEx hm hts hscan hxs rl hp
   obtain ⟨E, hE', hR, e, he, hpe⟩ := hEx
   have hfr := framed_all' hS hE' hR e he
   rw [hpe] at hfr
-  rcases hfr with ⟨d, Γ, a, ns, hF, hOcc, T', hT⟩ | ⟨m, u, j, heq, -⟩
+  rcases hfr with ⟨d, Γ, a, hF, hOcc, T', hT⟩ | ⟨m, u, j, heq, -⟩
   · obtain ⟨El, s, ps, hl, hs, hkp⟩ := typed_keyed_operand hT index le rfl
-    have hlen := hOcc.arity hS.planned.haccepted.hshaped
+    have hlen := hOcc.arity hS.planned.hshaped
     have hlen' : 0 < a.parts.length := by
       cases index <;> simp [keyedExpr, Expr.parts] at hlen <;> omega
     have hpart : (le, a.parts[0]) ∈ (keyedExpr index le).parts.zip a.parts := by
@@ -140,15 +140,15 @@ theorem keyedRangeLast_proof : KeyedRangeLast := by
     have hOcc' := Occ.part hOcc hpart (by cases index <;> simp [keyedExpr, Expr.bodyOp?])
       (by cases index <;> simp [keyedExpr, Expr.IsGiven])
     have hsnd : SoundIn c c.ann (Memo.ofEntries es) := by
-      have := soundIn_take infra families hS hA es.length
+      have := soundIn_take infra families hS.structural hA es.length
       rwa [List.take_length] at this
-    have hty := hsnd ⟨Φ, le⟩ _ hm d Γ _ ns _ hF hOcc' hl
-    have hv : ValTy c.prog c.ann Φ v (.list El) _ := hty
-    obtain ⟨u, hu, -, hth⟩ := ValTyFor.asList hv
+    have hty := hsnd ⟨Φ, le⟩ _ hm d Γ _ _ hF hOcc' hl
+    have hv : ValTy c.prog c.ann Φ v (.list El) := hty
+    obtain ⟨u, hu, hth⟩ := ValTy.asList hv
     rw [hts] at hu
     cases hu
     have hk : Keys c (Memo.ofEntries es) ts rs os := (listScan_done_iff c _ ts rs os).mp hscan
-    obtain ⟨rows, hflat, -, hall⟩ := FKeyed.keys_typed infra hS.planned.haccepted.htyped hsnd hs hkp hth hk xs hxs
+    obtain ⟨rows, hflat, -, hall⟩ := FKeyed.keys_typed infra hS.planned.htyped hsnd hs hkp hth hk xs hxs
     have hp' : c.prog.parseRows xs.length xs = some rows := by
       subst hflat
       exact FKeyed.parseRows_flat c.prog rows _ (FKeyed.length_flat rows)
@@ -158,7 +158,7 @@ theorem keyedRangeLast_proof : KeyedRangeLast := by
     intro r hr
     obtain ⟨-, hdef, hparts, -⟩ := hall r hr
     obtain ⟨D, hD, hne, hkD⟩ := hkp.2 _ hdef
-    have hok : Program.KeyOk D := (hS.planned.haccepted.htyped.2.2 _ D hD).1.2.2.2
+    have hok : Program.KeyOk D := (hS.planned.htyped.2.2 _ D hD).1.2.2.2
     obtain ⟨ps', hps', hlast⟩ := hok.2.2 hne
     rw [hkD] at hps'
     cases hps'

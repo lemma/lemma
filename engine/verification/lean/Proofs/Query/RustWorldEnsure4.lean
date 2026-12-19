@@ -21,7 +21,7 @@ namespace Lemma.Link.QueryWorld
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Link.QueryTable
   Lemma.Link.QueryCanon
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- A place that a step of the top `t` (of the place `ρ`) asks for, in the world `Wy` of the places
 `psy` and the roots met `Ty` after `advance`: lower than the top, and asked for or the canonical

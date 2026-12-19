@@ -17,8 +17,8 @@ open Classical
 
 /-- What the walk to an instance finds, with what it keeps: the instance is of the definition of the
 site, at the path, and an argument of it is one that an application of the site binds. -/
-theorem instanceAt_exists_aux {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
-    (hS : Setup c A L)
+theorem instanceAt_exists_aux {c : Ctx} {A : Annotations} {M : Memo}
+    (hS : Setup c A)
     (hRules : ∀ π o, M π = some o → ∃ rs, Step c M π rs o)
     (hApp : ∀ p i rs n l f args, InstanceAt c M p i rs →
       c.evidence.application i.definition n = some (l, .apply f n args) →
@@ -80,7 +80,7 @@ theorem instanceAt_exists_aux {c : Ctx} {A : Annotations} {L : Limits} {M : Memo
       | some t => exact (hseal (hsealed l t ha)).elim
     obtain ⟨o, ho⟩ := hRow p i rs l D m hi hDi hm (Or.inl ⟨n, hn⟩) harg0
     obtain ⟨rs', hst⟩ := hRules _ _ ho
-    have hmok := ((hS.planned.haccepted.htyped.2.2 d' D hD).2.1 m (List.mem_of_find?_eq_some hm))
+    have hmok := ((hS.planned.htyped.2.2 d' D hD).2.1 m (List.mem_of_find?_eq_some hm))
     have hlab : ∀ l' fb, m.expr = .given l' fb → l' = m.label := hmok.2.2.2.2.2.1
     have hml : m.label = l := by simpa using List.find?_some hm
     have hkey := hS.intake.1 (p ++ [.label l]) (by rw [hn]; simp)
@@ -149,8 +149,8 @@ an instance, when the memo `M` holds what the walk reads: its entries obey the r
 has the entry of the application at every instance the walk has reached (`hApp`), and it has the
 entry of the member of a row member that the request gives rows for, in every such instance
 (`hRow`). -/
-theorem instanceAt_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
-    (hS : Setup c A L)
+theorem instanceAt_exists {c : Ctx} {A : Annotations} {M : Memo}
+    (hS : Setup c A)
     (hRules : ∀ π o, M π = some o → ∃ rs, Step c M π rs o)
     (hApp : ∀ p i rs n l f args, InstanceAt c M p i rs →
       c.evidence.application i.definition n = some (l, .apply f n args) →
@@ -167,8 +167,8 @@ theorem instanceAt_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
   exact ⟨i, rs, h⟩
 
 /-- The instances at a list of paths that have sites and that the request makes. -/
-theorem instancesAt_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
-    (hS : Setup c A L)
+theorem instancesAt_exists {c : Ctx} {A : Annotations} {M : Memo}
+    (hS : Setup c A)
     (hRules : ∀ π o, M π = some o → ∃ rs, Step c M π rs o)
     (hApp : ∀ p i rs n l f args, InstanceAt c M p i rs →
       c.evidence.application i.definition n = some (l, .apply f n args) →
@@ -192,8 +192,8 @@ theorem instancesAt_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
 /-- **A path that the request makes, or may yet make, is read.** The first row on the way that the
 request has no key for is read as the violation `present` of its list, from its place, which the
 rule of the place gives: the place is a `given` with no fallback, no argument, and no key. -/
-theorem pathRead_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
-    (hS : Setup c A L)
+theorem pathRead_exists {c : Ctx} {A : Annotations} {M : Memo}
+    (hS : Setup c A)
     (hRules : ∀ π o, M π = some o → ∃ rs, Step c M π rs o)
     (hApp : ∀ p i rs n l f args, InstanceAt c M p i rs →
       c.evidence.application i.definition n = some (l, .apply f n args) →
@@ -226,8 +226,8 @@ theorem pathRead_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
     | givenPresent hb hr => exact ⟨_, _, PathRead.missing hi hmq' hDi hmem hg hnoarg hnone hq' (by rw [hg]; exact ho)⟩
 
 /-- The paths that a request value names, each made or yet to be made, are all read. -/
-theorem pathsRead_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
-    (hS : Setup c A L)
+theorem pathsRead_exists {c : Ctx} {A : Annotations} {M : Memo}
+    (hS : Setup c A)
     (hRules : ∀ π o, M π = some o → ∃ rs, Step c M π rs o)
     (hApp : ∀ p i rs n l f args, InstanceAt c M p i rs →
       c.evidence.application i.definition n = some (l, .apply f n args) →

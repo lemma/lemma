@@ -89,7 +89,7 @@ theorem visitDimensions {w A LL ctx heap depths limit rr gs R}
     (E : AStepEnv w A LL ctx heap depths limit rr gs R) : Machine.GlobalBytes.DimensionEnv ctx :=
   ⟨w.ctx,E.hC.1,E.hR.1.2,
       .of_small (Nat.le_of_not_gt fun lt => E.H.setup.planned.hsmall (Or.inr (Or.inl lt))),
-      E.H.setup.planned.haccepted.htyped.2.1⟩
+      E.H.setup.planned.htyped.2.1⟩
 
 /-- The fixed-list search carries a typed memo at every reachable visit. -/
 def BodyInput (ctx : eval.context.Ctx) (p : eval.outcome.Place) (h : eval.heap.Heap)

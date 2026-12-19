@@ -241,8 +241,8 @@ theorem skel_boolean {T : Ty} (h : Ty.skel T = .elem .boolean) : T = .elem .bool
 /-- The binders of a scope in which an expression occurs are of element types. -/
 def ElemScope (Γ : Scope) : Prop := ∀ T ∈ Γ.binders, ∃ E, T = .elem E
 
-theorem occ_elemScope {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
-    {e : Expr} {a : Ann} (h : Occ P A d Γ ns e a) : ElemScope Γ := by
+theorem occ_elemScope {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
+    {e : Expr} {a : Ann} (h : Occ P A d Γ e a) : ElemScope Γ := by
   induction h with
   | member => intro T hT; simp at hT
   | size => intro T hT; simp at hT
@@ -266,7 +266,7 @@ theorem ofElem_inst {i : Instance} {E : Elem} (h : (Value.inst i).OfElem E) : Fa
 
 /-- A value of two element types: of the same type up to `Elem.skel`. -/
 theorem valTyW_skel {P : Program} {A : Annotations} {Φ Φ' : Frame} {v : Value} {E E' : Elem}
-    {n n' : Nat} (h : ValTyW P A Φ v (.elem E) n) (h' : ValTyW P A Φ' v (.elem E') n') :
+    (h : ValTyW P A Φ v (.elem E)) (h' : ValTyW P A Φ' v (.elem E')) :
     Elem.skel E = Elem.skel E' := by
   cases h with
   | scalar hv =>
@@ -292,23 +292,22 @@ theorem sizeOf_binder {i : Instance} {bs : List ((Thunk × Nat) × Expr)} {ow : 
   simp only [Frame.mk.sizeOf_spec, Prod.mk.sizeOf_spec, Thunk.pending.sizeOf_spec] at this ⊢
   omega
 
-theorem zip3_mem {α β γ : Type} {l1 : List α} {l2 : List β} {l3 : List γ} {k : Nat} {a : α} {b : β}
-    {c : γ} (h1 : l1[k]? = some a) (h2 : l2[k]? = some b) (h3 : l3[k]? = some c) :
-    (a, (b, c)) ∈ l1.zip (l2.zip l3) :=
-  List.mem_iff_getElem?.mpr ⟨k, List.getElem?_zip_eq_some.mpr ⟨h1, List.getElem?_zip_eq_some.mpr ⟨h2, h3⟩⟩⟩
+theorem zip2_mem {α β : Type} {l1 : List α} {l2 : List β} {k : Nat} {a : α} {b : β}
+    (h1 : l1[k]? = some a) (h2 : l2[k]? = some b) : (a, b) ∈ l1.zip l2 :=
+  List.mem_iff_getElem?.mpr ⟨k, List.getElem?_zip_eq_some.mpr ⟨h1, h2⟩⟩
 
 /-- A pending thunk of two types in one frame, when the scopes of its own frame agree: of the same
 type up to `Ty.skel`. -/
-theorem thunk_skel {P : Program} {A : Annotations} {Φ Φ' : Frame} {e : Expr} {T T' : Ty} {n n' : Nat}
-    (hS : ∀ Γ ns Γ' ns', FrameTyW P A Φ' Γ ns → FrameTyW P A Φ' Γ' ns' → ElemScope Γ →
+theorem thunk_skel {P : Program} {A : Annotations} {Φ Φ' : Frame} {e : Expr} {T T' : Ty}
+    (hS : ∀ Γ Γ', FrameTyW P A Φ' Γ → FrameTyW P A Φ' Γ' → ElemScope Γ →
       ElemScope Γ' → SkC Γ Γ')
-    (h : ThunkTyW P A Φ (.pending e Φ') T n) (h' : ThunkTyW P A Φ (.pending e Φ') T' n') :
+    (h : ThunkTyW P A Φ (.pending e Φ') T) (h' : ThunkTyW P A Φ (.pending e Φ') T') :
     Ty.skel T = Ty.skel T' := by
   cases h with
-  | pending hf ho ht _ htr =>
+  | pending hf ho ht htr =>
     cases h' with
-    | pending hf' ho' ht' _ htr' =>
-      have hc := hS _ _ _ _ hf hf' (occ_elemScope ho) (occ_elemScope ho')
+    | pending hf' ho' ht' htr' =>
+      have hc := hS _ _ hf hf' (occ_elemScope ho) (occ_elemScope ho')
       rw [← tySub_skel htr.1, ← tySub_skel htr'.1]
       exact typed_skel ht ht' hc
 
@@ -319,23 +318,23 @@ theorem goodP_frame {w : World} {A : Annotations} {π : Place} (h : GoodP w A π
 
 /-- **The scopes that type a good frame agree up to `Ty.skel`.** -/
 theorem frame_skel {w : World} {A : Annotations} (n : Nat) : ∀ Φ : Frame, sizeOf Φ < n →
-    GoodF w A Φ → ∀ Γ ns Γ' ns', FrameTyW w.ctx.prog A Φ Γ ns → FrameTyW w.ctx.prog A Φ Γ' ns' →
+    GoodF w A Φ → ∀ Γ Γ', FrameTyW w.ctx.prog A Φ Γ → FrameTyW w.ctx.prog A Φ Γ' →
       ElemScope Γ → ElemScope Γ' → SkC Γ Γ' := by
   induction n with
   | zero => intro Φ h; omega
   | succ n ih =>
-    intro Φ hn hF Γ ns Γ' ns' h1 h2 he1 he2
+    intro Φ hn hF Γ Γ' h1 h2 he1 he2
     obtain ⟨i, bs, ow⟩ := Φ
     have hsub : ∀ Φ', sizeOf Φ' < sizeOf (Frame.mk i bs ow) → GoodF w A Φ' →
-        ∀ Γ ns Γ' ns', FrameTyW w.ctx.prog A Φ' Γ ns → FrameTyW w.ctx.prog A Φ' Γ' ns' →
+        ∀ Γ Γ', FrameTyW w.ctx.prog A Φ' Γ → FrameTyW w.ctx.prog A Φ' Γ' →
           ElemScope Γ → ElemScope Γ' → SkC Γ Γ' :=
       fun Φ' hlt => ih Φ' (by omega)
     cases hF with
     | mk hi hb =>
     cases h1 with
-    | mk hw1 hi1 hd1 hl1 hn1 hb1 hz1 =>
+    | mk hw1 hi1 hd1 hl1 hb1 hz1 =>
     cases h2 with
-    | mk hw2 hi2 hd2 hl2 hn2 hb2 hz2 =>
+    | mk hw2 hi2 hd2 hl2 hb2 hz2 =>
     refine ⟨hd1.symm.trans hd2, List.ext_getElem? fun k => ?_⟩
     simp only [List.getElem?_map]
     cases hk : bs[k]? with
@@ -357,23 +356,21 @@ theorem frame_skel {w : World} {A : Annotations} (n : Nat) : ∀ Φ : Frame, siz
         ⟨_, List.getElem?_eq_getElem (by omega)⟩
       obtain ⟨T', hT'⟩ : ∃ T, Γ'.binders[k]? = some T :=
         ⟨_, List.getElem?_eq_getElem (by omega)⟩
-      obtain ⟨m, hm⟩ : ∃ m, ns[k]? = some m := ⟨_, List.getElem?_eq_getElem (by omega)⟩
-      obtain ⟨m', hm'⟩ : ∃ m, ns'[k]? = some m := ⟨_, List.getElem?_eq_getElem (by omega)⟩
       rw [hT, hT']
       simp only [Option.map_some, Option.some.injEq]
       obtain ⟨E, rfl⟩ := he1 T (List.mem_of_getElem? hT)
       obtain ⟨E', rfl⟩ := he2 T' (List.mem_of_getElem? hT')
-      have hz1' := hz1 _ (zip3_mem (l1 := bs) hk hT hm)
-      have hz2' := hz2 _ (zip3_mem (l1 := bs) hk hT' hm')
-      have hb1' := hb1 _ (zip3_mem (l1 := bs) hk hT hm)
-      have hb2' := hb2 _ (zip3_mem (l1 := bs) hk hT' hm')
+      have hz1' := hz1 _ (zip2_mem (l1 := bs) hk hT)
+      have hz2' := hz2 _ (zip2_mem (l1 := bs) hk hT')
+      have hb1' := hb1 _ (zip2_mem (l1 := bs) hk hT)
+      have hb2' := hb2 _ (zip2_mem (l1 := bs) hk hT')
       simp only at hz1' hz2' hb1' hb2'
       have hB := hb k t j op hk
       by_cases hj : j = 0
       · subst hj
         cases hB with
         | zero hbo hg =>
-          have hs := thunk_skel (fun Γ ns Γ' ns' => hsub _ (sizeOf_binder hk) (goodP_frame hg) Γ ns Γ' ns')
+          have hs := thunk_skel (fun Γ Γ' => hsub _ (sizeOf_binder hk) (goodP_frame hg) Γ Γ')
             (hz1' rfl E rfl) (hz2' rfl E' rfl)
           simp only [Ty.skel, Ty.list.injEq] at hs
           simp [Ty.skel, hs]
@@ -390,7 +387,7 @@ theorem frame_skel {w : World} {A : Annotations} (n : Nat) : ∀ Φ : Frame, siz
               cases t2 with
               | ready v2 => simp [Ty.skel, valTyW_skel v1 v2]
           | pending hg _ =>
-            exact thunk_skel (fun Γ ns Γ' ns' => hsub _ (sizeOf_binder hk) (goodP_frame hg) Γ ns Γ' ns')
+            exact thunk_skel (fun Γ Γ' => hsub _ (sizeOf_binder hk) (goodP_frame hg) Γ Γ')
               t1 t2
 
 /-! ## The places of a good frame -/
@@ -453,37 +450,37 @@ theorem typedP_skel {P : Program} {Γ Γ0 : Scope} {e : Expr} {T T0 : Ty} (hT : 
 
 /-- **The scopes that type a place of a good frame type its expression alike** up to `Ty.skel`. -/
 theorem place_skel {w : World} {A : Annotations} {ρ : Place} (hF : GoodF w A ρ.frame)
-    {d1 d2 : Nat} {Γ1 Γ2 : Scope} {ns1 ns2 : List Nat} {a1 a2 : Ann}
-    (h1 : QueryDepthW.PlaceTyW w.ctx.prog A ρ d1 Γ1 ns1 a1)
-    (h2 : QueryDepthW.PlaceTyW w.ctx.prog A ρ d2 Γ2 ns2 a2)
+    {d1 d2 : Nat} {Γ1 Γ2 : Scope} {a1 a2 : Ann}
+    (h1 : QueryDepthW.PlaceTyW w.ctx.prog A ρ d1 Γ1 a1)
+    (h2 : QueryDepthW.PlaceTyW w.ctx.prog A ρ d2 Γ2 a2)
     {T1 T2 : Ty} (t1 : Typed w.ctx.prog Γ1 ρ.expr T1) (t2 : Typed w.ctx.prog Γ2 ρ.expr T2) :
     Ty.skel T1 = Ty.skel T2 :=
-  typed_skel t1 t2 (frame_skel (sizeOf ρ.frame + 1) _ (by omega) hF _ _ _ _ h1.2 h2.2
+  typed_skel t1 t2 (frame_skel (sizeOf ρ.frame + 1) _ (by omega) hF _ _ h1.2 h2.2
     (occ_elemScope h1.1) (occ_elemScope h2.1))
 
 /-- **A place of a good frame typed boolean in one scope is typed boolean in every scope** that
 types it (the form of `hcond` of `memoTyW_witnesses` over the scopes of the place). -/
 theorem place_boolean {w : World} {A : Annotations} {ρ : Place} (hF : GoodF w A ρ.frame)
-    {d0 : Nat} {Γ0 : Scope} {ns0 : List Nat} {a0 : Ann}
-    (h0 : QueryDepthW.PlaceTyW w.ctx.prog A ρ d0 Γ0 ns0 a0)
+    {d0 : Nat} {Γ0 : Scope} {a0 : Ann}
+    (h0 : QueryDepthW.PlaceTyW w.ctx.prog A ρ d0 Γ0 a0)
     (t0 : Typed w.ctx.prog Γ0 ρ.expr (.elem .boolean)) :
-    ∀ d Γ ns a, QueryDepthW.PlaceTyW w.ctx.prog A ρ d Γ ns a → ∀ T,
+    ∀ d Γ a, QueryDepthW.PlaceTyW w.ctx.prog A ρ d Γ a → ∀ T,
       TypedP w.ctx.prog Γ ρ.expr T → T = .elem .boolean := by
-  intro d Γ ns a h T hT
+  intro d Γ a h T hT
   apply skel_boolean
-  rw [typedP_skel hT t0 (frame_skel (sizeOf ρ.frame + 1) _ (by omega) hF _ _ _ _ h.2 h0.2
+  rw [typedP_skel hT t0 (frame_skel (sizeOf ρ.frame + 1) _ (by omega) hF _ _ h.2 h0.2
     (occ_elemScope h.1) (occ_elemScope h0.1))]
   rfl
 
 /-- **A boolean is typed at a place of a good frame typed boolean in one of its scopes.** -/
-theorem outAll_bool_place {w : World} {A : Annotations} {ρ : Place} (hF : GoodF w A ρ.frame)
-    {d0 : Nat} {Γ0 : Scope} {ns0 : List Nat} {a0 : Ann}
-    (h0 : QueryDepthW.PlaceTyW w.ctx.prog A ρ d0 Γ0 ns0 a0)
+theorem outAll_bool_place {w : Late.World} {A : Annotations} {ρ : Place} (hF : GoodF w A ρ.frame)
+    {d0 : Nat} {Γ0 : Scope} {a0 : Ann}
+    (h0 : QueryDepthW.PlaceTyW w.ctx.prog A ρ d0 Γ0 a0)
     (t0 : Typed w.ctx.prog Γ0 ρ.expr (.elem .boolean)) (x : Bool) :
     QueryDepthW.TS.OutAll w A ρ (.bool x) := by
   have hb := place_boolean hF h0 t0
-  exact QueryDepthW.TS.outAll_of fun d Γ ns a hP T hT => by
-    rw [hb d Γ ns a hP T hT]
+  exact QueryDepthW.TS.outAll_of fun d Γ a hP T hT => by
+    rw [hb d Γ a hP T hT]
     exact ValTyW.scalar (E := .boolean) trivial
 
 end ScopeSkel

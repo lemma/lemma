@@ -17,20 +17,16 @@ namespace QueryDepthW
 
 namespace Rank
 
-theorem fin_stepReads_widening {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (hC : finChains (c.widening A L) A) : finStepReads (c.widening A L) A :=
+theorem fin_stepReads_widening {c : Ctx} {A : Annotations} (hS : Setup c A)
+    (hC : finChains (c.widening A) A) : finStepReads (c.widening A) A :=
   finB_stepReads (ranked_widening hS _) hC
 
-theorem fin_stepReads_accepting {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (hC : finChains (c.accepting A L) A) : finStepReads (c.accepting A L) A :=
-  finB_stepReads (ranked_accepting hS _) hC
-
-theorem fin_supReads_widening {c : Ctx} {A : Annotations} {L : Limits}
-    (hC : finChains (c.widening A L) A) : finSupReads (c.widening A L) A :=
+theorem fin_supReads_widening {c : Ctx} {A : Annotations}
+    (hC : finChains (c.widening A) A) : finSupReads (c.widening A) A :=
   finB_supReads hC
 
-theorem fin_supReads_accepting {c : Ctx} {A : Annotations} {L : Limits}
-    (hC : finChains (c.accepting A L) A) : finSupReads (c.accepting A L) A :=
+theorem fin_supReads_accepting {c : Ctx} {A : Annotations}
+    (hC : finChains (c.accepting A) A) : finSupReads (c.accepting A) A :=
   finB_supReads hC
 
 end Rank

@@ -21,12 +21,12 @@ theorem product_case {w₁ w : World} {M : Memo} {Φ Ψ : Frame} {l b : Expr} {v
     (hg : Gets M (elementPlaces (.product l b) Φ ts b) os)
     (ho : strict os (productOut w₁.ctx Φ) = some o)
     (hcov : HCov w M (⟨Φ, l⟩ :: elementPlaces (.product l b) Φ ts b))
-    (hfix : ∀ ρ, w.Changes ρ → MayBePresent w ρ) (hd : o.DepthLE w.depthLimit) :
+    (hfix : ∀ ρ, w.Changes ρ → MayBePresent w ρ) :
     StepCov w ⟨Ψ, .product l b⟩ (⟨Φ, l⟩ :: elementPlaces (.product l b) Φ ts b) o := by
   refine strict_family (f' := fun _ => productOut w.ctx Ψ) hΦ (by intro k h; cases h) rfl hl hv
     hg ho hcov (fun _ vs vs' _ _ hvv hfv => productOut_sim hδ hvv hfv)
     (fun M' v' ts' os' o' h1 h2 h3 h4 => Step.product h1 h2 h3 h4)
-    (fun M' o' h1 h2 => Step.productNone h1 h2) ?_ hfix hd
+    (fun M' o' h1 h2 => Step.productNone h1 h2) ?_ hfix
   intro vs hvs hfv hpx _ hel hcase
   cases o with
   | violation S hS => exact Covered.free hpx viol_free
@@ -52,10 +52,11 @@ end QuerySimStepList
 
 open QuerySimStepBasic QuerySimStepList
 
-theorem step_sim_list {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs : List Place}
-    {o : Outcome} (hW : SimWorlds w₁ w₂) (h : Step w₁.ctx M π₁ rs o)
-    (he : ¬ π₁.IsElement) (hg : π₁.expr.simGroup = .list) (hag : LocalAgree w₁ w₂ π₁)
-    (ih : ReadsCov w₁ w₂ M rs) (hπ : PRel w₂ π₁ π₂) (hd : o.DepthLE w₁.depthLimit) :
+theorem step_sim_list {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {M : Memo} {π₁ π₂ : Place} {rs : List Place}
+    {o : Outcome} (hW : SimWorlds w₁ w₂ O₁ O₂) (h : Step w₁.ctx M π₁ rs o)
+    (he : ¬ π₁.IsElement) (hg : π₁.expr.simGroup = .list) (hag : LocalAgree w₁ w₂ O₁ O₂ π₁)
+    (ih : ReadsCov w₁ w₂ M rs) (hπ : PRel w₂ π₁ π₂) :
     StepCov w₂ π₂ rs o := by
   obtain ⟨Φ, e₁⟩ := π₁
   obtain ⟨Ψ, e₂⟩ := π₂
@@ -63,7 +64,6 @@ theorem step_sim_list {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs :
   simp only at he₂ hΦ
   subst he₂
   have hfix := hW.fix₂
-  have hd' : o.DepthLE w₂.depthLimit := QueryDepth.outcome_mono hd hW.depth
   have hcov : HCov w₂ M rs := fun r hr o hM r' hp => (ih r hr o hM).2 r' hp
   have hcL : ∀ l o', (⟨Φ, l⟩ : Place) ∈ rs → M ⟨Φ, l⟩ = some o' → Covered w₂ ⟨Ψ, l⟩ o' :=
     fun l o' hm hM => hcov _ hm _ hM _ ⟨rfl, hΦ⟩
@@ -81,18 +81,18 @@ theorem step_sim_list {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs :
       cases ha'
       exact .pending hΦ
     exact ⟨Or.inl ⟨_, MayOut.step (M := fun _ => none)
-      (p5_stepN Step.list (by intro k h; cases h) rfl (ORel.depth hrel hd')) (by simp), hrel⟩,
+      (p5_stepN Step.list (by intro k h; cases h) rfl) (by simp), hrel⟩,
       by simp⟩
-  | map hl hv => exact map_case hΦ hl hv hcov hfix hd'
+  | map hl hv => exact map_case hΦ hl hv hcov hfix
   | mapNone hl hn =>
     exact none_caseC hΦ (hcL _ _ (by simp) hl) hn rfl
       (fun hch o' hn' => p5_step (Step.mapNone (memo1_self _ _) hn') (by intro k h; cases h) rfl
-        hch (p5_noValue_depth hn'))
+        hch)
   | @filter _ l cond ts os o v hl hv hgs ho =>
     refine strict_family (f' := fun ts' vs => some (.val (.list (keep ts' vs)))) hΦ
       (by intro k h; cases h) rfl hl hv hgs ho hcov ?_
       (fun M' v' ts' os' o' h1 h2 h3 h4 => Step.filter h1 h2 h3 h4)
-      (fun M' o' h1 h2 => Step.filterNone h1 h2) ?_ hfix hd'
+      (fun M' o' h1 h2 => Step.filterNone h1 h2) ?_ hfix
     · intro ts' vs vs' hts _ hvv hfv
       have := Option.some.inj hfv
       subst this
@@ -105,13 +105,13 @@ theorem step_sim_list {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs :
   | filterNone hl hn =>
     exact none_caseC hΦ (hcL _ _ (by simp) hl) hn rfl
       (fun hch o' hn' => p5_step (Step.filterNone (memo1_self _ _) hn') (by intro k h; cases h) rfl
-        hch (p5_noValue_depth hn'))
+        hch)
   | @sort _ l key dir ts os o v hl hv hgs ho =>
     refine strict_family
       (f' := fun ts' vs => some (.val (.list (sortThunks (dir == .desc) ts' vs)))) hΦ
       (by intro k h; cases h) rfl hl hv hgs ho hcov ?_
       (fun M' v' ts' os' o' h1 h2 h3 h4 => Step.sort h1 h2 h3 h4)
-      (fun M' o' h1 h2 => Step.sortNone h1 h2) ?_ hfix hd'
+      (fun M' o' h1 h2 => Step.sortNone h1 h2) ?_ hfix
     · intro ts' vs vs' hts _ hvv hfv
       have := Option.some.inj hfv
       subst this
@@ -124,13 +124,13 @@ theorem step_sim_list {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs :
   | sortNone hl hn =>
     exact none_caseC hΦ (hcL _ _ (by simp) hl) hn rfl
       (fun hch o' hn' => p5_step (Step.sortNone (memo1_self _ _) hn') (by intro k h; cases h) rfl
-        hch (p5_noValue_depth hn'))
+        hch)
   | find hl hv hf =>
     exact find_case hΦ hl hv hf hcov hfix
   | findNone hl hn =>
     exact none_caseC hΦ (hcL _ _ (by simp) hl) hn rfl
       (fun hch o' hn' => p5_step (Step.findNone (memo1_self _ _) hn') (by intro k h; cases h) rfl
-        hch (p5_noValue_depth hn'))
+        hch)
   | any hl hv hgj hj =>
     exact junction_family hΦ (by intro k h; cases h) rfl hl hv hgj hj hcov
       (fun M' v' ts' rs' os' o' h1 h2 h3 h4 => Step.any h1 h2 h3 h4)
@@ -138,7 +138,7 @@ theorem step_sim_list {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs :
   | anyNone hl hn =>
     exact none_caseC hΦ (hcL _ _ (by simp) hl) hn rfl
       (fun hch o' hn' => p5_step (Step.anyNone (memo1_self _ _) hn') (by intro k h; cases h) rfl
-        hch (p5_noValue_depth hn'))
+        hch)
   | all hl hv hgj hj =>
     exact junction_family hΦ (by intro k h; cases h) rfl hl hv hgj hj hcov
       (fun M' v' ts' rs' os' o' h1 h2 h3 h4 => Step.all h1 h2 h3 h4)
@@ -146,24 +146,24 @@ theorem step_sim_list {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs :
   | allNone hl hn =>
     exact none_caseC hΦ (hcL _ _ (by simp) hl) hn rfl
       (fun hch o' hn' => p5_step (Step.allNone (memo1_self _ _) hn') (by intro k h; cases h) rfl
-        hch (p5_noValue_depth hn'))
+        hch)
   | @sum _ l body ty ts os o v hl hv hgs ho =>
     refine strict_family (f' := fun _ => sumOut w₂.ctx Ψ ty) hΦ
       (by intro k h; cases h) rfl hl hv hgs ho hcov
       (fun _ vs vs' _ _ hvv hfv => sumOut_sim hW.δ hvv hfv)
       (fun M' v' ts' os' o' h1 h2 h3 h4 => Step.sum h1 h2 h3 h4)
-      (fun M' o' h1 h2 => Step.sumNone h1 h2) ?_ hfix hd'
+      (fun M' o' h1 h2 => Step.sumNone h1 h2) ?_ hfix
     intro vs _ hfv hpx _ _ _
     exact Covered.free hpx (fun v' h' => by subst h'; exact sumOut_scalar hfv)
   | sumNone hl hn =>
     exact none_caseC hΦ (hcL _ _ (by simp) hl) hn rfl
       (fun hch o' hn' => p5_step (Step.sumNone (memo1_self _ _) hn') (by intro k h; cases h) rfl
-        hch (p5_noValue_depth hn'))
-  | product hl hv hgs ho => exact product_case hW.δ hΦ hl hv hgs ho hcov hfix hd'
+        hch)
+  | product hl hv hgs ho => exact product_case hW.δ hΦ hl hv hgs ho hcov hfix
   | productNone hl hn =>
     exact none_caseC hΦ (hcL _ _ (by simp) hl) hn rfl
       (fun hch o' hn' => p5_step (Step.productNone (memo1_self _ _) hn') (by intro k h; cases h) rfl
-        hch (p5_noValue_depth hn'))
+        hch)
   | first hl hv hF =>
     refine pick_case hΦ (by intro k h; cases h) rfl rfl hl hv List.mem_cons_self hF hcov ?_
       (fun M' o' h1 h2 => Step.firstNone h1 h2)
@@ -171,7 +171,7 @@ theorem step_sim_list {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs :
     cases hts with
     | cons htr _ =>
       exact ⟨_, htr, List.mem_cons_self, fun v' hm hv' =>
-        ⟨fun M' rt' o' _ hF' => AStep.head hm hv' hF', fun e Ψt he o' ho' t₀ ht₀ => by
+        ⟨fun M' rt' o' hF' => AStep.head hm hv' hF', fun e Ψt he o' ho' t₀ ht₀ => by
           subst he
           exact ElemFrom.head hm hv' ho' ht₀⟩⟩
   | firstEmpty hl hv =>
@@ -179,15 +179,14 @@ theorem step_sim_list {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs :
       (fun M' v' h1 h2 => Step.firstEmpty h1 h2) (fun M' o' h1 h2 => Step.firstNone h1 h2)
   | firstNone hl hn =>
     exact none_case hΦ (hcL _ _ (by simp) hl) hn
-      (fun o' hn' => p5_stepN (Step.firstNone (memo1_self _ _) hn') (by intro k h; cases h) rfl
-        (p5_noValue_depth hn'))
+      (fun o' hn' => p5_stepN (Step.firstNone (memo1_self _ _) hn') (by intro k h; cases h) rfl)
   | last hl hv ht hF =>
     refine pick_case hΦ (by intro k h; cases h) rfl rfl hl hv (List.mem_of_getLast? ht) hF hcov ?_
       (fun M' o' h1 h2 => Step.lastNone h1 h2)
     intro ts' hts
     obtain ⟨t', ht', htr⟩ := forall₂_getLast hts ht
     exact ⟨t', htr, List.mem_of_getLast? ht', fun v' hm hv' =>
-      ⟨fun M' rt' o' _ hF' => AStep.tail hm hv' ht' hF', fun e Ψt he o' ho' t₀ ht₀ => by
+      ⟨fun M' rt' o' hF' => AStep.tail hm hv' ht' hF', fun e Ψt he o' ho' t₀ ht₀ => by
         subst he
         exact ElemFrom.tail hm hv' ht' ho' ht₀⟩⟩
   | lastEmpty hl hv =>
@@ -195,22 +194,19 @@ theorem step_sim_list {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs :
       (fun M' v' h1 h2 => Step.lastEmpty h1 h2) (fun M' o' h1 h2 => Step.lastNone h1 h2)
   | lastNone hl hn =>
     exact none_case hΦ (hcL _ _ (by simp) hl) hn
-      (fun o' hn' => p5_stepN (Step.lastNone (memo1_self _ _) hn') (by intro k h; cases h) rfl
-        (p5_noValue_depth hn'))
+      (fun o' hn' => p5_stepN (Step.lastNone (memo1_self _ _) hn') (by intro k h; cases h) rfl)
   | unique hl hv hK ho =>
     exact keys_case hW.prog hΦ (Or.inl ⟨rfl, rfl⟩) hl hv hK ho hcov
       (fun M' o' h1 h2 => Step.uniqueNone h1 h2)
   | uniqueNone hl hn =>
     exact none_case hΦ (hcL _ _ (by simp) hl) hn
-      (fun o' hn' => p5_stepN (Step.uniqueNone (memo1_self _ _) hn') (by intro k h; cases h) rfl
-        (p5_noValue_depth hn'))
+      (fun o' hn' => p5_stepN (Step.uniqueNone (memo1_self _ _) hn') (by intro k h; cases h) rfl)
   | index hl hv hK ho =>
     exact keys_case hW.prog hΦ (Or.inr ⟨rfl, rfl⟩) hl hv hK ho hcov
       (fun M' o' h1 h2 => Step.indexNone h1 h2)
   | indexNone hl hn =>
     exact none_case hΦ (hcL _ _ (by simp) hl) hn
-      (fun o' hn' => p5_stepN (Step.indexNone (memo1_self _ _) hn') (by intro k h; cases h) rfl
-        (p5_noValue_depth hn'))
+      (fun o' hn' => p5_stepN (Step.indexNone (memo1_self _ _) hn') (by intro k h; cases h) rfl)
   | _ => simp [Expr.simGroup] at hg
 
 end Lemma.Ir

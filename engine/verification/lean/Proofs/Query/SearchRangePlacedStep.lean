@@ -11,13 +11,13 @@ namespace Lemma.Link.QuerySearch
 open QueryAStep HeapSpec Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family
 open Lemma.Ir.QueryDepthW.TS Lemma.Ir.OutcomeReach Lemma.Ir.AbsStep
 
-variable {c : Ctx} {L : Limits} {es E : List Entry} {π : Place}
+variable {c : Ctx} {es E : List Entry} {π : Place}
 
 /-- Junctions and predicate searches execute directly in the placed machine.
 The remaining non-keyed operators share the concrete search dispatcher. -/
 theorem step_ranges_except_keyed {ctx h m p s hv N cells}
     (admit : StepBuffers c.prog c.ann N cells) (request : c.RequestCostWithin cells)
-    (env : StepEnv ctx h c L m es) (ans : IsAnswer c es) (ref : IsAnswer c E)
+    (env : StepEnv ctx h c m es) (ans : IsAnswer c es) (ref : IsAnswer c E)
     (all : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (sub : ∀ e ∈ es, HasEntry E e.place) (has : HasEntry E π)
     (rep : PlaceRep ctx.program.exprs.nodes.val h p π) (ranges : HeapRanges h)

@@ -53,26 +53,26 @@ theorem strict_needed {os : List Outcome} (h : ¬ os.all Outcome.IsVal = true)
   simp only [h, Bool.false_eq_true, ↓reduceIte]
 
 /-- `PureEnv` of the environment of a rule, for a heap that extends and is well formed. -/
-theorem pureEnv_of {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem pureEnv_of {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     {heap' : eval.heap.Heap} (hw : WfHeap ctx.program.exprs.nodes.val heap')
     (hr : HeapStepRoom heap') (hs : CellsSmall heap') : PureEnv ctx heap' c :=
   ⟨hE.1.1, hE.2.1.1, hw, hE.2.2.2.1, hr, hs, hE.2.1.2.2.2.2⟩
 
-theorem pureEnv_self {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es) :
+theorem pureEnv_self {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
     PureEnv ctx heap c :=
   pureEnv_of hE hE.2.1.2.2.1 hE.2.2.2.2.2.2.2.1 hE.2.2.2.2.2.2.2.2
 
-theorem step_append_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem step_append_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (a b : Usize) (Φ : Frame) (xa xb : Expr)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (ha : ExprRep ctx.program.exprs.nodes.val a.val xa)
     (hb : ExprRep ctx.program.exprs.nodes.val b.val xb)
     (hdef : ∀ os', Gets (Memo.ofEntries es) [⟨Φ, xa⟩, ⟨Φ, xb⟩] os' → strict os' appendOut ≠ none)
     (hfit : ∀ os' o', Gets (Memo.ofEntries es) [⟨Φ, xa⟩, ⟨Φ, xb⟩] os' →
-      strict os' appendOut = some o' → o'.listLen ≤ 2 ^ 30) :
+      strict os' appendOut = some o' → o'.listLen ≤ (Usize.max / 64)) :
     eval.steps_lists.step_append heap memo place a b ⦃ r =>
       ExtWf ctx.program.exprs.nodes.val heap r.2 ∧ CellsSmall r.2 ∧
       match r.1 with
@@ -99,7 +99,7 @@ theorem step_append_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : e
   have hreads' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
       (alloc.vec.Vec.deref reads).val [(⟨Φ, xa⟩ : Place), ⟨Φ, xb⟩] := by
     rw [deref_val]; exact hreads2
-  obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ := hG ctx heap c L memo es (alloc.vec.Vec.deref reads) _ hE.core hreads'
+  obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ := hG ctx heap c memo es (alloc.vec.Vec.deref reads) _ hE.core hreads'
   have hg0 : ExtWf ctx.program.exprs.nodes.val heap heap := (Grew.refl hwf).toExt
   rw [hgr]
   cases g with
@@ -160,8 +160,8 @@ theorem step_append_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : e
             have := hgS.2.2.1
             omega⟩
 
-theorem step_append_fail (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem step_append_fail (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (a b : Usize) (Φ : Frame) (xa xb : Expr)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (ha : ExprRep ctx.program.exprs.nodes.val a.val xa)
@@ -186,7 +186,7 @@ theorem step_append_fail (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : e
   have hreads' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
       (alloc.vec.Vec.deref reads).val [(⟨Φ, xa⟩ : Place), ⟨Φ, xb⟩] := by
     rw [deref_val]; exact hreads2
-  obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ := hG ctx heap c L memo es (alloc.vec.Vec.deref reads) _ hE.core hreads'
+  obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ := hG ctx heap c memo es (alloc.vec.Vec.deref reads) _ hE.core hreads'
   obtain ⟨os, hgr, hos⟩ := hcomp os' hgets
   rw [hgr]
   simp only [Std.bind_ok]

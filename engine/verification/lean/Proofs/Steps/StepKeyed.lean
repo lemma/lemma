@@ -42,13 +42,13 @@ end dispatch
 
 /-- The rule of `unique` and `index` against the scan of its operand. -/
 theorem step_keyed_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    {c : Ctx} {L : Limits} {memo : eval.outcome.Memo} {es : List Entry}
-    (hE : StepEnv ctx heap c L memo es)
+    {c : Ctx} {memo : eval.outcome.Memo} {es : List Entry}
+    (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (l : Usize) (index : Bool) (Φ : Frame) (le : Expr)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hle : ExprRep ctx.program.exprs.nodes.val l.val le)
     (hOk : ∀ v ts rs os, Memo.ofEntries es ⟨Φ, le⟩ = some (.val v) → v.asList? = some ts →
-      ts.length ≤ 2 ^ 30 → listScan c (Memo.ofEntries es) ts = .done rs os →
+      ts.length ≤ Usize.max / 64 → listScan c (Memo.ofEntries es) ts = .done rs os →
       ScanRoom c Φ index rs os)
     (hTab : ∀ x, Memo.ofEntries es ⟨Φ, le⟩ = some (.val x) → ∀ rl, x = .keyed rl →
       Distinct rl ∧ ∀ r ∈ rl, c.prog.keyLen r.1.definition = some r.2.length) :
@@ -128,7 +128,7 @@ theorem step_keyed_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
             unfold ruleScan; rw [hm]; simp [hts]
           have hOk' : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os →
               ScanRoom c Φ index rs os := fun rs os h => hOk x ts rs os hm hts hn30 h
-          have hn' : n.val ≤ 2 ^ 30 := by omega
+          have hn' : n.val ≤ Usize.max / 64 := by omega
           rcases keyed_loop_char hraise hE place.frame v n Φ index x ts p ⟨Φ, le⟩ hΦ hvx hts hn hn'
             hpp hOk' (hTab x hm) n.val 0#usize (by simp) (by simp)
             ⟨[], [], by simp [listScan]⟩ with ⟨hs, e, he⟩ | hpost
@@ -208,14 +208,6 @@ theorem kk_body_of_char {nodes : List ir.program.Node} (c : Ctx) (es : List Entr
 
 
 
-/-- The outcomes of the keys of a table: at most one and the parts of the key of its definition
-(at most `largest`, a planned program) for each element. -/
-theorem keys_os_len_largest {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
-    {M : Memo} {ts : List Thunk} {rs : List Place} {os : List Outcome}
-    (h : Keys c M ts rs os) : os.length ≤ ts.length * (1 + largest) := by
-  exact (keys_scan_lengths (fun hd => key_len_le_largest hE hd) h).2
-
 theorem conflictKeys_length (rl : List (Instance × List Value)) :
     (conflictKeys rl).length ≤ rl.length := by
   unfold conflictKeys
@@ -238,12 +230,11 @@ theorem _root_.Lemma.Machine.rows_flat_eq (P : Program) (xs : List Value) (rl : 
   | cons r rl ih => simp only [List.length_cons, List.flatMap_cons, List.length_append,
       List.map_cons, List.sum_cons]; omega
 
-theorem tailOk_of {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem tailOk_of {c : Ctx}
     {M : Memo} {Φ : Frame} {index : Bool} {ts : List Thunk} {rs : List Place} {os : List Outcome}
-    (hn30 : ts.length ≤ 2 ^ 30) (raw : ts.length * (1 + Room.κ c.prog) < Usize.max)
+    (hn30 : ts.length ≤ Usize.max / 64) (raw : os.length ≤ Usize.max / 8)
     (hk : Keys c M ts rs os)
-    (hgr : ∀ xs, os.mapM Outcome.value? = some xs → Kd2OutGrowth c Φ index xs ≤ 16 + 4 * longest)
+    (hgr : ∀ xs, os.mapM Outcome.value? = some xs → Kd2OutGrowth c Φ index xs ≤ 16 + 4 * (Usize.max / 64))
     (hlast : ∀ xs, os.mapM Outcome.value? = some xs →
       ∀ rl, c.prog.parseRows xs.length xs = some rl → ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) :
     ScanRoom c Φ index rs os := by
@@ -253,15 +244,11 @@ theorem tailOk_of {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
   have hxl : xs.length = os.length := by
     have := ListKeysProof.mapM_length_some hxs
     omega
-  have hrows : ∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ 2 ^ 30 := by
+  have hrows : ∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ Usize.max / 64 := by
     intro rl hp
     obtain ⟨h1, -⟩ := ListKeysProof.keys_rows hk xs xs.length rl hxs le_rfl hp
     omega
-  have hx51 : xs.length ≤ 2 ^ 51 := by
-    have h1 := keys_os_len_largest hE hk
-    have h2 : ts.length * (1 + largest) ≤ 2 ^ 30 * (1 + largest) := Nat.mul_le_mul hn30 le_rfl
-    unfold largest at h1 h2
-    omega
+  have hx51 : xs.length ≤ Usize.max / 8 := by omega
   refine ⟨hx51, hrows, ?_, hgr xs hxs, hlast xs hxs⟩
   intro rl hp
   have hrl := hrows rl hp
@@ -274,23 +261,23 @@ theorem tailOk_of {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
 
 /-- The cells of the end of the rule have room. -/
 def KeyedGrowthRoom : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (Φ : Frame)
     (le : Expr) (index : Bool) (v : Value) (ts : List Thunk) (rs : List Place) (os : List Outcome)
     (xs : List Value),
-    StepEnv ctx heap c L memo es →
+    StepEnv ctx heap c memo es →
     PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, keyedExpr index le⟩ →
     StepSide c (Memo.ofEntries es) ⟨Φ, keyedExpr index le⟩ →
     Memo.ofEntries es ⟨Φ, le⟩ = some (.val v) → v.asList? = some ts →
     listScan c (Memo.ofEntries es) ts = .done rs os → os.mapM Outcome.value? = some xs →
-    Kd2OutGrowth c Φ index xs ≤ 16 + 4 * longest
+    Kd2OutGrowth c Φ index xs ≤ 16 + 4 * (Usize.max / 64)
 
 /-- The rows of the table that the values of the elements of `unique` and `index` make have keys
 with a range at most at their last place. -/
 def KeyedRangeLast : Prop :=
-  ∀ (c : Ctx) (L : Limits) (es : List Entry) (Φ : Frame) (le : Expr) (index : Bool) (v : Value)
+  ∀ (c : Ctx) (es : List Entry) (Φ : Frame) (le : Expr) (index : Bool) (v : Value)
     (ts : List Thunk) (rs : List Place) (os : List Outcome) (xs : List Value),
-    Setup c c.ann L → IsAnswer c es →
+    Setup c c.ann → IsAnswer c es →
     (∃ E : List Entry, IsAnswer c E ∧
       (∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) ∧
       HasEntry E ⟨Φ, keyedExpr index le⟩) →
@@ -334,7 +321,7 @@ of the rows have a range at most at their last place are `StepSide.keyedTable` a
 theorem stepAt_keyed (hraise : KdRaiseAllR) (hRoom : KeyedGrowthRoom) (hCount : KeyedCount) :
     StepRefines.keyed := by
   apply kk_stepAt_of_body
-  intro ctx heap c L memo es place π hE hpl hfam hEx
+  intro ctx heap c memo es place π hE hpl hfam hEx
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hsm : CellsSmall heap := hE.2.2.2.2.2.2.2.2
   obtain ⟨Φ, e⟩ := π
@@ -363,12 +350,14 @@ theorem stepAt_keyed (hraise : KdRaiseAllR) (hRoom : KeyedGrowthRoom) (hCount : 
     intro x hx rl hxr
     exact hEx.keyedTable le (by cases index <;> simp [keyedExpr]) rl (by rw [hx, hxr])
   have hOk : ∀ v ts rs os, Memo.ofEntries es ⟨Φ, le⟩ = some (.val v) → v.asList? = some ts →
-      ts.length ≤ 2 ^ 30 → listScan c (Memo.ofEntries es) ts = .done rs os →
+      ts.length ≤ Usize.max / 64 → listScan c (Memo.ofEntries es) ts = .done rs os →
       ScanRoom c Φ index rs os := by
     intro v ts rs os hm hts hn30 hscan
-    exact tailOk_of hE hn30 (hEx.keyedRaw le (by cases index <;> simp [keyedExpr]) v ts hm hts)
+    exact tailOk_of hn30
+      (hEx.keyedRaw le (by cases index <;> simp [keyedExpr]) v ts rs os hm hts
+        ((listScan_done_iff c _ ts rs os).mp hscan))
       ((listScan_done_iff c _ ts rs os).mp hscan)
-      (fun xs hxs => hRoom ctx heap c L memo es place Φ le index v ts rs os xs hE hpl hEx hm hts
+      (fun xs hxs => hRoom ctx heap c memo es place Φ le index v ts rs os xs hE hpl hEx hm hts
         hscan hxs)
       (fun xs hxs => hEx.keyedRangeLast le (by cases index <;> simp [keyedExpr]) v ts rs os xs hm hts
         ((listScan_done_iff c _ ts rs os).mp hscan) hxs)

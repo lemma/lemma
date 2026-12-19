@@ -25,6 +25,7 @@ pub mod numeric;
 pub mod orders;
 pub mod outcome;
 pub mod outcomes;
+pub mod paths;
 pub mod query;
 pub mod reads;
 pub mod request;
@@ -42,17 +43,18 @@ use crate::eval::query::graph::{known_graph, needed_graph, KeyGraph};
 use crate::eval::query::machine::{close, Closure, MustKeys};
 use crate::eval::query::world::{Kind, World};
 use crate::eval::request::Request;
-use crate::plan::bound::LONGEST;
-use crate::plan::bound_of;
+use crate::eval::storage::Stop;
 
-/// `eval`: the answer for the root places (Lean `Functions.eval`).
-pub fn eval(ctx: Ctx, heap: &mut Heap) -> Memo {
-    eval_with_roots(ctx, heap).0
+/// `eval`: the answer for the root places (Lean `Functions.eval`). Like every function here, it
+/// stops when the run needs more indices than the machine has (`storage::Stop`).
+pub fn eval(ctx: Ctx, heap: &mut Heap) -> Result<Memo, Stop> {
+    let (memo, _) = eval_with_roots(ctx, heap)?;
+    Ok(memo)
 }
 
 /// Return the root places alongside their memo for subsequent lookups.
-pub fn eval_with_roots(ctx: Ctx, heap: &mut Heap) -> (Memo, Vec<Place>) {
-    machine::bounded_result(evaluate_roots(ctx, heap, &mut stacks::PlaceStack::new()))
+pub fn eval_with_roots(ctx: Ctx, heap: &mut Heap) -> Result<(Memo, Vec<Place>), Stop> {
+    evaluate_roots(ctx, heap, &mut stacks::PlaceStack::new())
 }
 
 /// Evaluate root places with fallible growth of the pending stack.
@@ -60,7 +62,7 @@ pub fn try_eval_with_roots<M: storage::Storage>(
     ctx: Ctx,
     heap: &mut Heap,
     host: M,
-) -> Result<(Memo, Vec<Place>), storage::Stop> {
+) -> Result<(Memo, Vec<Place>), Stop> {
     let mut stack = stacks::CheckedStack {
         stack: stacks::PlaceStack::new(),
         host,
@@ -68,11 +70,25 @@ pub fn try_eval_with_roots<M: storage::Storage>(
     evaluate_roots(ctx, heap, &mut stack)
 }
 
+/// Whether a run has room for what one step reads of the program. A step checks the value that it
+/// reads of the request (`Request::tree_room`).
+pub fn run_room(ctx: Ctx) -> Result<(), Stop> {
+    storage::measures_room(ctx.program.measures.len())
+}
+
+/// Whether a run has room to start: for what one step reads of the program (`run_room`), and in
+/// the heap, which holds the request, for the root places (`storage::room`).
+fn start_room(ctx: Ctx, heap: &Heap) -> Result<(), Stop> {
+    run_room(ctx)?;
+    storage::room(heap.cells.len())
+}
+
 fn evaluate_roots<S: stacks::WorkStack>(
     ctx: Ctx,
     heap: &mut Heap,
     stack: &mut S,
-) -> Result<(Memo, Vec<Place>), storage::Stop> {
+) -> Result<(Memo, Vec<Place>), Stop> {
+    start_room(ctx, heap)?;
     let roots = ctx.root_places(heap);
     let mut memo = Memo::with_capacity(roots.len());
     machine::run_roots(ctx, heap, &mut memo, &roots, stack)?;
@@ -80,36 +96,32 @@ fn evaluate_roots<S: stacks::WorkStack>(
 }
 
 /// `sweep`: the answer for the swept places (Lean `Functions.sweep`).
-pub fn sweep(ctx: Ctx, heap: &mut Heap) -> Memo {
+pub fn sweep(ctx: Ctx, heap: &mut Heap) -> Result<Memo, Stop> {
+    start_room(ctx, heap)?;
     let roots = ctx.root_places(heap);
     let mut memo = Memo::with_capacity(roots.len());
-    machine::run(ctx, heap, &mut memo, &roots, true);
-    memo
+    machine::run(ctx, heap, &mut memo, &roots, true)?;
+    Ok(memo)
 }
 
 /// `total`: the answer for every place of the request (Lean `Functions.total`).
-pub fn total(ctx: Ctx, heap: &mut Heap) -> Memo {
+pub fn total(ctx: Ctx, heap: &mut Heap) -> Result<Memo, Stop> {
+    start_room(ctx, heap)?;
     let roots = ctx.root_places(heap);
     let mut memo = Memo::with_capacity(roots.len());
-    machine::run_total(ctx, heap, &mut memo, &roots);
-    memo
+    machine::run_total(ctx, heap, &mut memo, &roots)?;
+    Ok(memo)
 }
 
 /// `explain`: the explanation of a place of the memo of `total`, the reads of every entry
 /// included (Lean `Functions.explain`).
-pub fn explain(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place) -> Vec<Explained> {
+pub fn explain(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    place: Place,
+) -> Result<Vec<Explained>, Stop> {
     machine::explain_place(ctx, heap, memo, place)
-}
-
-/// How deep a value of the world of a query may nest (`World.depthLimit`): `Program.bound` of the
-/// program and its annotations at `rows_limit` rows. A planned program has a bound within
-/// `longest` (`Spot.Holds .steps .program`).
-fn depth_limit(ctx: Ctx, rows_limit: usize) -> usize {
-    let b = bound_of(ctx.program, ctx.annotations, rows_limit);
-    if b > LONGEST as u128 {
-        panic!("BUG: a planned program has a bound within longest");
-    }
-    b as usize
 }
 
 /// `query`: the keys that the answer for a place of the memo of `total` may still need, and those
@@ -120,28 +132,24 @@ pub fn query(
     heap: &mut Heap,
     memo: &Memo,
     place: Place,
-    rows_limit: usize,
-) -> (KeyGraph, KeyGraph) {
+) -> Result<(KeyGraph, KeyGraph), Stop> {
     if memo.index_of(place).is_none() {
         panic!("BUG: a queried place has an entry");
     }
-    let mut world = World::new(
-        ctx,
-        Kind::Widening,
-        rows_limit,
-        depth_limit(ctx, rows_limit),
-    );
-    let pending = close(&mut world, heap, place, Closure::Pending);
-    let needed = needed_graph(heap, &pending);
-    let reaches = close(&mut world, heap, place, Closure::Reaches);
-    let known = known_graph(&mut world, heap, &reaches);
-    (needed, known)
+    run_room(ctx)?;
+    ctx.request.step_room()?;
+    let mut world = World::new(ctx, Kind::Widening);
+    let pending = close(&mut world, heap, place, Closure::Pending)?;
+    let needed = needed_graph(heap, &pending)?;
+    let reaches = close(&mut world, heap, place, Closure::Reaches)?;
+    let known = known_graph(&mut world, heap, &reaches)?;
+    Ok((needed, known))
 }
 
 /// `must`: every key, or the keys without which a place of the memo of `total` never has a value
 /// in any request of the program (Lean `Functions.must`: `Must` in the world of the requests a
 /// plan may accept, `Ctx.accepting`, whose request supplies nothing).
-pub fn must(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place, rows_limit: usize) -> MustKeys {
+pub fn must(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place) -> Result<MustKeys, Stop> {
     if memo.index_of(place).is_none() {
         panic!("BUG: a place of must has an entry");
     }
@@ -152,14 +160,13 @@ pub fn must(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place, rows_limit: us
         tables: ctx.tables,
         request: &nothing,
     };
-    let depth = depth_limit(ctx, rows_limit);
-    let mut world = World::new(accepting, Kind::Accepting, rows_limit, depth);
+    let mut world = World::new(accepting, Kind::Accepting);
     query::machine::must(&mut world, heap, place)
 }
 
 /// `intake`: whether a request is accepted by a plan (Lean `Functions.intake`).
-pub fn intake(ctx: Ctx, heap: &mut Heap, rows_limit: usize) -> bool {
-    intake::intake(ctx, heap, rows_limit)
+pub fn intake(ctx: Ctx, heap: &Heap) -> bool {
+    intake::intake(ctx, heap)
 }
 
 #[cfg(test)]

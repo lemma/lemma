@@ -32,7 +32,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Link.QueryTable Lemma.Link.QueryCanon Lemma.Link.QueryWorld Lemma.Link.QueryMust
   Lemma.Ir.FramesSitedProof
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The edges of `route` -/
 
@@ -51,7 +51,7 @@ theorem base_label {B k : Key} (hpre : B <+: k) {len : Nat} (hl : B.length < len
 canonical place `π'`: between nodes, with a path, its root a root of the class of the root of the
 node it enters, whose entry is `π'`, the read below that root, `π'` the read renamed to the root of
 the node. -/
-theorem routeEdge_ok (E : Env w A L) {T : List Key} (hG : GoodMet w T) {a : AClosed}
+theorem routeEdge_ok (E : Env w A) {T : List Key} (hG : GoodMet w T) {a : AClosed}
     (hEB : EntryBase a) {n : Nat} (hn : n < a.nodes) {ρ π' : Place} (hd : Done w T ρ π')
     (hF : HoldF (Region w) ρ.frame) (hpre : a.base n <+: ρ.frame.instance.path)
     {e : Nat × Key × Nat} (hr : RouteEdge a n ρ π' e) :
@@ -205,7 +205,7 @@ theorem why0_mono {π₀ : Place} {kind : ClosureKind} {a a' : AClosed} (hae : A
 /-- **A visit keeps the order**: the visit of `π` in `node`, met at a time at most `clk`, from `a`
 to `a'`, with the places met new (`VisitNew`) and the edges made (`VisitEdge`), at the clock
 `clk + 1`. -/
-theorem closeOrd_step (E : Env w A L) {π₀ : Place} {kind : ClosureKind} {a a' : AClosed}
+theorem closeOrd_step (E : Env w A) {π₀ : Place} {kind : ClosureKind} {a a' : AClosed}
     {tm : Nat → Place → Nat} {et : Nat × Key × Nat → Nat} {clk : Nat} {node : Nat} {π : Place}
     {T' : List Key} {ps' : List Place} {W' : eval.query.world.World}
     (hO : CloseOrd w π₀ kind a tm et clk) (hnode : node < a.nodes) (hπ : π ∈ a.places node)

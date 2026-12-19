@@ -7,50 +7,15 @@ use lemma_engine::core::{
     },
     math::rationals::{from_i64, small_integer},
 };
-use lemma_engine::runtime::{
-    CodecError, ExecutionPlan, Input, Limits, LoadError, ReqVal, RequestError, Segment,
-};
-
-pub const LIMITS: Limits = Limits {
-    steps: 5000,
-    rows: 2,
-};
-
-pub const LARGE: Limits = Limits {
-    steps: 1_000_000,
-    rows: 1_000,
-};
-
-/// The same valid program can require more workspace than a narrow host admits.
-pub fn verify_large(bytes: &[u8]) {
-    let plan = ExecutionPlan::from_bytes(bytes, bytes.len(), LARGE);
-    if usize::BITS == 32 {
-        assert!(matches!(
-            plan,
-            Err(CodecError::Admission(LoadError::Representation(
-                "program exceeds 32-bit vector bounds"
-            )))
-        ));
-    } else {
-        assert_eq!(plan.expect("native payroll").limits().rows, LARGE.rows);
-    }
-}
+use lemma_engine::runtime::{CodecError, ExecutionPlan, Input, ReqVal, Segment};
 
 /// Run the same assertions against the native and WebAssembly runtime.
 pub fn verify(bytes: &[u8]) {
     assert!(matches!(
-        ExecutionPlan::from_bytes(bytes, bytes.len() - 1, LIMITS),
+        ExecutionPlan::from_bytes(bytes, bytes.len() - 1),
         Err(CodecError::TooLarge)
     ));
-    let host = Limits {
-        steps: LIMITS.steps - 1,
-        ..LIMITS
-    };
-    assert!(matches!(
-        ExecutionPlan::from_bytes(bytes, bytes.len(), host),
-        Err(CodecError::Admission(LoadError::HostLimits))
-    ));
-    let plan = ExecutionPlan::from_bytes(bytes, bytes.len(), LIMITS).expect("admit payroll");
+    let plan = ExecutionPlan::from_bytes(bytes, bytes.len()).expect("admit payroll");
     check_rows(&plan);
     let pay = plan
         .key(&[Segment::Member("pay".into())])
@@ -67,14 +32,10 @@ pub fn verify(bytes: &[u8]) {
     ));
     let mut retained = None;
     for _ in 0..2 {
-        let start = missing.heap().cells.len();
-        let (needed, known) = missing.query(*label).expect("pay dependencies");
+        let (needed, known) = missing.query(*label).unwrap().expect("pay dependencies");
         assert!(needed.spells(&key));
         assert!(!known.spells(&key));
-        if usize::BITS == 32 {
-            assert_eq!(missing.heap().cells.len(), start);
-        }
-        let Some(MustKeys::Keys(keys)) = missing.must(*label) else {
+        let Some(MustKeys::Keys(keys)) = missing.must(*label).unwrap() else {
             panic!("expected required hours")
         };
         assert_eq!(keys.len(), 1);
@@ -101,20 +62,16 @@ pub fn verify(bytes: &[u8]) {
             small_integer(&num_of(answer.heap(), value).expect("numeric pay")),
             Some(expected)
         );
-        let before_trace = answer.heap().cells.len();
-        let explanation = answer.trace(*label).expect("explain pay");
+        let explanation = answer.trace(*label).unwrap().expect("explain pay");
         assert!(explanation.iter().any(|step| step.member_root
             && !step.step.reads.is_empty()
             && step
                 .origins
                 .iter()
                 .any(|origin| origin.declaration == "pay" && origin.span.file == "payroll.lemma")));
-        let (needed, known) = answer.query(*label).expect("pay dependencies");
+        let (needed, known) = answer.query(*label).unwrap().expect("pay dependencies");
         assert!(!needed.spells(&key));
         assert!(known.spells(&key));
-        if usize::BITS == 32 {
-            assert_eq!(answer.heap().cells.len(), before_trace);
-        }
         assert_eq!(
             small_integer(&num_of(answer.heap(), value).expect("retained pay")),
             Some(expected)
@@ -129,25 +86,19 @@ fn check_rows(plan: &ExecutionPlan) {
         input.supply(plan.key(&path).expect("extras"), ReqVal::Rows(count));
         input
     };
-    assert!(matches!(
-        plan.evaluate(row_input(3)),
-        Err(RequestError::Intake)
-    ));
-    assert!(matches!(
-        plan.evaluate(row_input(1 << 26)),
-        Err(RequestError::TooLarge)
-    ));
-    // The row value alone fits the input buffer. Its expanded execution
-    // charge exceeds the narrow budget before Core checks the row limit.
-    let expanded = plan.evaluate(row_input(65_536));
-    if usize::BITS == 32 {
-        assert!(matches!(expanded, Err(RequestError::TooLarge)));
-        assert!(matches!(
-            plan.evaluate(row_input(1 << 24)),
-            Err(RequestError::TooLarge)
-        ));
-    } else {
-        assert!(matches!(expanded, Err(RequestError::Intake)));
+    // One plan evaluates a request of any number of rows.
+    for rows in [0, 3, 1_000] {
+        let mut answer = plan.evaluate(row_input(rows)).expect("extra rows");
+        let Some(Outcome::Val(kept)) = answer
+            .outcome_at(&[Segment::Member("kept".into())])
+            .unwrap()
+        else {
+            panic!("expected retained row count")
+        };
+        assert_eq!(
+            small_integer(&num_of(answer.heap(), kept).expect("row count")),
+            Some(rows as i128)
+        );
     }
     let bonus_path = |row| {
         [
@@ -165,21 +116,30 @@ fn check_rows(plan: &ExecutionPlan) {
     let mut partial = plan.evaluate(row_input(1)).expect("one open adjustment");
     let first = bonus_path(1);
     let key = plan.key(&first).expect("first bonus");
-    let (needed, known) = partial.query(*label).expect("adjustment dependencies");
+    let (needed, known) = partial
+        .query(*label)
+        .unwrap()
+        .expect("adjustment dependencies");
     assert!(needed.spells(&key));
     assert!(!known.spells(&key));
     // The list may be empty in another request, so no single bonus is mandatory.
-    let Some(MustKeys::Keys(rows)) = partial.must(*label) else {
+    let Some(MustKeys::Keys(rows)) = partial.must(*label).unwrap() else {
         panic!("expected finite mandatory keys")
     };
     assert!(rows.is_empty());
 
     let doubled = plan.label("doubled").expect("repeated bonuses rule");
-    let (needed, known) = partial.query(doubled).expect("repeated row dependencies");
+    let (needed, known) = partial
+        .query(doubled)
+        .unwrap()
+        .expect("repeated row dependencies");
     assert!(needed.spells(&key));
     assert!(!known.spells(&key));
 
-    let row_needs = partial.needed_at(&first).expect("first row dependencies");
+    let row_needs = partial
+        .needed_at(&first)
+        .unwrap()
+        .expect("first row dependencies");
     assert!(row_needs.spells(&key));
     assert!(!row_needs.spells(&plan.key(&bonus_path(2)).expect("second bonus")));
 
@@ -191,10 +151,10 @@ fn check_rows(plan: &ExecutionPlan) {
     let award_key = plan.key(&award_path).expect("award bonus");
     let mut retained = None;
     for _ in 0..2 {
-        let (needed, known) = partial.query(award).expect("award dependencies");
+        let (needed, known) = partial.query(award).unwrap().expect("award dependencies");
         assert!(needed.spells(&award_key));
         assert!(!known.spells(&award_key));
-        let Some(MustKeys::Keys(keys)) = partial.must(award) else {
+        let Some(MustKeys::Keys(keys)) = partial.must(award).unwrap() else {
             panic!("expected mandatory award input")
         };
         assert_eq!(keys.len(), 1);
@@ -223,14 +183,19 @@ fn check_rows(plan: &ExecutionPlan) {
         small_integer(&num_of(answer.heap(), twice).expect("repeated total")),
         Some(1000)
     );
-    let (needed, known) = answer.query(doubled).expect("paid bonus dependencies");
+    let (needed, known) = answer
+        .query(doubled)
+        .unwrap()
+        .expect("paid bonus dependencies");
     for row in [1, 2] {
         let bonus = plan.key(&bonus_path(row)).expect("row bonus");
         assert!(known.spells(&bonus));
         assert!(!needed.spells(&bonus));
     }
-    let owned = answer.heap().cells.len();
-    let trace = answer.trace(doubled).expect("explain repeated rows");
+    let trace = answer
+        .trace(doubled)
+        .unwrap()
+        .expect("explain repeated rows");
     for row in [1, 2] {
         let path = bonus_path(row);
         assert!(trace.iter().any(|step| {
@@ -242,18 +207,21 @@ fn check_rows(plan: &ExecutionPlan) {
                     .any(|origin| origin.declaration == "bonus")
         }));
     }
-    if usize::BITS == 32 {
-        assert_eq!(answer.heap().cells.len(), owned);
-    }
     // A count of 2^32 must keep both rows, even on a 32-bit target.
-    let Some(Outcome::Val(kept)) = answer.outcome_at(&[Segment::Member("kept".into())]) else {
+    let Some(Outcome::Val(kept)) = answer
+        .outcome_at(&[Segment::Member("kept".into())])
+        .unwrap()
+    else {
         panic!("expected retained row count")
     };
     assert_eq!(
         small_integer(&num_of(answer.heap(), kept).expect("row count")),
         Some(2)
     );
-    let Some(Outcome::Val(total)) = answer.outcome_at(&[Segment::Member("bonuses".into())]) else {
+    let Some(Outcome::Val(total)) = answer
+        .outcome_at(&[Segment::Member("bonuses".into())])
+        .unwrap()
+    else {
         panic!("expected total bonuses")
     };
     assert_eq!(
@@ -279,13 +247,7 @@ mod wasm {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn run_smoke(large: bool) {
-        ARTIFACT.with_borrow(|bytes| {
-            if large {
-                super::verify_large(bytes);
-            } else {
-                super::verify(bytes);
-            }
-        });
+    pub extern "C" fn run_smoke() {
+        ARTIFACT.with_borrow(|bytes| super::verify(bytes));
     }
 }

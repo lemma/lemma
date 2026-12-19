@@ -17,7 +17,7 @@ namespace QuerySimGiven
 /-! ## Keys -/
 
 /-- A key that the target may make of a key is the key itself, or holds the position `0`. -/
-theorem gen_eq_or_zero {c : Ctx} {κ κ' : Key} (h : Key.Gen c κ κ') :
+theorem gen_eq_or_zero {w : World} {κ κ' : Key} (h : Key.Gen w κ κ') :
     κ' = κ ∨ Segment.position 0 ∈ κ' := by
   induction h with
   | nil => exact Or.inl rfl
@@ -25,15 +25,14 @@ theorem gen_eq_or_zero {c : Ctx} {κ κ' : Key} (h : Key.Gen c κ κ') :
     rcases ih with rfl | h0
     · exact Or.inl rfl
     · exact Or.inr (List.mem_append_left _ h0)
-  | row _ _ _ _ => exact Or.inr (by simp)
+  | row _ _ _ => exact Or.inr (by simp [rowPath])
   | elem _ _ _ _ => exact Or.inr (by simp)
 
 /-- A request that a plan accepts supplies no key with the position `0`. -/
-theorem req_none_of_zero {c : Ctx} (hI : ∃ N, c.Intake N) {k : Key}
+theorem req_none_of_zero {c : Ctx} (hI : c.Intake) {k : Key}
     (h : Segment.position 0 ∈ k) : c.req k = none := by
   by_contra hn
-  obtain ⟨N, hN⟩ := hI
-  exact Evidence.KeyOf.no_zero (hN.1 k hn) h
+  exact Evidence.KeyOf.no_zero (hI.legal k hn) h
 
 /-- A `given` that no argument binds consults its own key. -/
 theorem consults_key {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr}
@@ -60,15 +59,16 @@ theorem rowKey_of_names {rv : ReqVal} {f : Key × Nat × Nat × Int} (h : rv.Nam
 
 /-- The key of a `given` of a related frame is the key of the source, or is supplied by no
 request of the target. -/
-theorem req_target_none {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {Φ₁ Φ₂ : Frame} {l : Nat}
-    {fb : Option Expr} (hag : LocalAgree w₁ w₂ ⟨Φ₁, .given l fb⟩)
+theorem req_target_none {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) {Φ₁ Φ₂ : Frame} {l : Nat}
+    {fb : Option Expr} (hag : LocalAgree w₁ w₂ O₁ O₂ ⟨Φ₁, .given l fb⟩)
     (hb : Φ₁.instance.argument l = none) (hΦ : FRel w₂ Φ₁ Φ₂)
     (hr : w₁.ctx.req (Φ₁.keyOf l) = none) : w₂.ctx.req (Φ₂.keyOf l) = none := by
   rcases gen_eq_or_zero (FRel.keyOf hΦ l) with he | h0
   · rw [he]
     by_cases h0 : Segment.position 0 ∈ Φ₁.keyOf l
     · exact req_none_of_zero hW.intake₂ h0
-    · rcases (hag _ (consults_key (fb := fb) hb h0)).2 with heq | ⟨hn, -⟩
+    · rcases (hag.keys _ (consults_key (fb := fb) hb h0)).2 with heq | ⟨hn, -⟩
       · rw [← heq, hr]
       · exact hn
   · exact req_none_of_zero hW.intake₂ h0
@@ -76,11 +76,13 @@ theorem req_target_none {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {Φ₁ Φ
 /-! ## The rows of a path -/
 
 /-- The two worlds agree on the keys of the lists whose rows a path passes through. -/
-def RowAgree (w₁ w₂ : World) (q : Key) : Prop :=
-  ∀ q' l j rest, q = q' ++ [.label l, .position j] ++ rest → KeyAgree w₁ w₂ (q' ++ [.label l])
+def RowAgree (w₁ w₂ : World) (O₁ O₂ : Key → Prop) (q : Key) : Prop :=
+  ∀ q' l j rest, q = q' ++ [.label l, .position j] ++ rest →
+    KeyAgree w₁ w₂ O₁ O₂ (q' ++ [.label l])
 
-theorem rowAgree_prefix {w₁ w₂ : World} {q p x : Key} (h : RowAgree w₁ w₂ q) (hq : q = p ++ x) :
-    RowAgree w₁ w₂ p := by
+theorem rowAgree_prefix {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {q p x : Key} (h : RowAgree w₁ w₂ O₁ O₂ q) (hq : q = p ++ x) :
+    RowAgree w₁ w₂ O₁ O₂ p := by
   intro q' l j r e
   exact h q' l j (r ++ x) (by rw [hq, e]; simp)
 
@@ -90,7 +92,8 @@ theorem pending_append {c : Ctx} {p : Key} (h : c.PathPending p) (x : Key) :
   exact ⟨q', l, j, r ++ x, d, D, m, by rw [e]; simp, hm, hr, hs, hD, hmm, hg, hns⟩
 
 /-- A path that the target makes, the source makes, with the same rows. -/
-theorem made_back {w₁ w₂ : World} {q : Key} (hA : RowAgree w₁ w₂ q) (hm : w₂.ctx.PathMade q) :
+theorem made_back {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {q : Key} (hA : RowAgree w₁ w₂ O₁ O₂ q) (hm : w₂.ctx.PathMade q) :
     w₁.ctx.PathMade q ∧ ∀ q' l j rest, q = q' ++ [.label l, .position j] ++ rest →
       w₂.ctx.req (q' ++ [.label l]) = w₁.ctx.req (q' ++ [.label l]) := by
   have heq : ∀ q' l j rest, q = q' ++ [.label l, .position j] ++ rest →
@@ -106,8 +109,9 @@ theorem made_back {w₁ w₂ : World} {q : Key} (hA : RowAgree w₁ w₂ q) (hm 
 
 /-- A path that the source makes is made in the target, or pending there: the first row whose list
 the two requests give differently is a row of a list that the target may yet give. -/
-theorem made_sim {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) (hsup : ∃ k rv, w₂.ctx.req k = some rv)
-    {q : Key} (hA : RowAgree w₁ w₂ q) (hm : w₁.ctx.PathMade q) :
+theorem made_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) (hsup : ∃ k rv, w₂.ctx.req k = some rv)
+    {q : Key} (hA : RowAgree w₁ w₂ O₁ O₂ q) (hm : w₁.ctx.PathMade q) :
     w₂.ctx.PathMade q ∨ w₂.ctx.PathPending q := by
   by_cases hall : ∀ q' l j rest, q = q' ++ [.label l, .position j] ++ rest →
       w₁.ctx.req (q' ++ [.label l]) = w₂.ctx.req (q' ++ [.label l])
@@ -145,11 +149,12 @@ theorem made_sim {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) (hsup : ∃ k rv
       exact ⟨q', l, j, rest, d, D, m, e, hmade, hn, hs, hD, hm', hexp, hseal⟩
 
 /-- A path pending in the source is pending in the target. -/
-theorem pending_sim {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) (hsup : ∃ k rv, w₂.ctx.req k = some rv)
-    {q : Key} (hA : RowAgree w₁ w₂ q) (hp : w₁.ctx.PathPending q) : w₂.ctx.PathPending q := by
+theorem pending_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) (hsup : ∃ k rv, w₂.ctx.req k = some rv)
+    {q : Key} (hA : RowAgree w₁ w₂ O₁ O₂ q) (hp : w₁.ctx.PathPending q) : w₂.ctx.PathPending q := by
   obtain ⟨q', l, j, rest, d, D, m, e, hm, hr, hs, hD, hmm, hg, hns⟩ := hp
   have hev : w₂.ctx.evidence = w₁.ctx.evidence := Ctx.evidence_eq hW.prog.symm hW.ann.symm
-  have hA' : RowAgree w₁ w₂ q' :=
+  have hA' : RowAgree w₁ w₂ O₁ O₂ q' :=
     rowAgree_prefix hA (x := [.label l, .position j] ++ rest) (by rw [e]; simp)
   rcases made_sim hW hsup hA' hm with hm₂ | hp₂
   · have hr₂ : w₂.ctx.req (q' ++ [.label l]) = none := by
@@ -165,8 +170,9 @@ theorem pending_sim {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) (hsup : ∃ k
 
 /-- With no path pending in the target, the source and the target make the same paths, and the
 source has none pending. -/
-theorem made_iff {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) (hsup : ∃ k rv, w₂.ctx.req k = some rv)
-    {q : Key} (hA : RowAgree w₁ w₂ q) (hn : ¬ w₂.ctx.PathPending q) :
+theorem made_iff {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) (hsup : ∃ k rv, w₂.ctx.req k = some rv)
+    {q : Key} (hA : RowAgree w₁ w₂ O₁ O₂ q) (hn : ¬ w₂.ctx.PathPending q) :
     (w₁.ctx.PathMade q ↔ w₂.ctx.PathMade q) ∧ ¬ w₁.ctx.PathPending q := by
   refine ⟨⟨fun hm => ?_, fun hm => (made_back hA hm).1⟩,
     fun hp => hn (pending_sim hW hsup hA hp)⟩
@@ -180,31 +186,42 @@ open QuerySimGiven
 
 /-! ## Members the target may yet supply -/
 
-theorem World.Supplies.sim {w₁ w₂ : World} {Φ₁ Φ₂ : Frame} {l : Nat}
-    {fb : Option Expr} (hag : LocalAgree w₁ w₂ ⟨Φ₁, .given l fb⟩)
+/-- The target may yet supply the member of a related frame whose key in the source frame matches
+a key that the target may yet supply. -/
+theorem SimWorlds.supplies {w₁ w₂ : World} {O₁ O₂ : Key → Prop} (hW : SimWorlds w₁ w₂ O₁ O₂)
+    {Φ₁ Φ₂ : Frame} {l : Nat} {fb : Option Expr}
+    (hag : LocalAgree w₁ w₂ O₁ O₂ ⟨Φ₁, .given l fb⟩) (hb : Φ₁.instance.argument l = none)
+    (hΦ : FRel w₂ Φ₁ Φ₂) {K : Key} (hm : Key.Matches (Φ₁.keyOf l) K) (ho : O₂ K) :
+    w₂.Supplies Φ₂ l :=
+  hW.sup₂ hΦ hag.sited ((IRel.argument_none (FRel.instance hΦ) l).mp hb) hm ho
+
+theorem World.Supplies.sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop} (hW : SimWorlds w₁ w₂ O₁ O₂)
+    {Φ₁ Φ₂ : Frame} {l : Nat}
+    {fb : Option Expr} (hag : LocalAgree w₁ w₂ O₁ O₂ ⟨Φ₁, .given l fb⟩)
     (hb : Φ₁.instance.argument l = none) (hΦ : FRel w₂ Φ₁ Φ₂) (h : w₁.Supplies Φ₁ l) :
     w₂.Supplies Φ₂ l := by
-  obtain ⟨k, hk, ho⟩ := h
-  have hK := hag k ⟨Φ₁, l, fb, rfl, hb, Or.inl hk⟩
-  exact ⟨k, (FRel.keyOf hΦ l).matches hk, hK.1 ho⟩
+  obtain ⟨k, hk, ho⟩ := hW.sup₁ _ _ h
+  have hK := hag.keys k ⟨Φ₁, l, fb, rfl, hb, Or.inl hk⟩
+  exact hW.supplies hag hb hΦ hk (hK.1 ho)
 
-theorem World.Unsettled.sim {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {Φ₁ Φ₂ : Frame} {l : Nat}
-    {fb : Option Expr} {T : Ty} (hag : LocalAgree w₁ w₂ ⟨Φ₁, .given l fb⟩)
+theorem World.Unsettled.sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) {Φ₁ Φ₂ : Frame} {l : Nat}
+    {fb : Option Expr} {T : Ty} (hag : LocalAgree w₁ w₂ O₁ O₂ ⟨Φ₁, .given l fb⟩)
     (hb : Φ₁.instance.argument l = none) (hΦ : FRel w₂ Φ₁ Φ₂) (h : w₁.Unsettled Φ₁ l T) :
     w₂.Unsettled Φ₂ l T := by
   rcases h with hs | ⟨rv, f, hr, hsh, hf, hp⟩
-  · exact Or.inl (World.Supplies.sim hag hb hΦ hs)
+  · exact Or.inl (World.Supplies.sim hW hag hb hΦ hs)
   · have h0 : Segment.position 0 ∉ Φ₁.keyOf l := no_zero_of_req hW.intake₁ (by rw [hr]; simp)
-    rcases (hag _ (consults_key (fb := fb) hb h0)).2 with heq | ⟨_, ho⟩
+    rcases (hag.keys _ (consults_key (fb := fb) hb h0)).2 with heq | ⟨_, ho⟩
     · have hr₂ : w₂.ctx.req (Φ₁.keyOf l) = some rv := by rw [← heq, hr]
       have hK2 : Φ₂.keyOf l = Φ₁.keyOf l :=
         Key.Gen.eq_of_req (rest := []) hW.intake₂ (FRel.keyOf hΦ l) (by simp [hr₂])
-      have hA : RowAgree w₁ w₂ f.1 := fun q' l' j rest e =>
-        hag _ (consults_row (fb := fb) hb h0 hr (rowKey_of_names hf e))
+      have hA : RowAgree w₁ w₂ O₁ O₂ f.1 := fun q' l' j rest e =>
+        hag.keys _ (consults_row (fb := fb) hb h0 hr (rowKey_of_names hf e))
       refine Or.inr ⟨rv, f, by rw [hK2]; exact hr₂, ?_, hf,
         pending_sim hW ⟨_, _, hr₂⟩ hA hp⟩
       rw [IRel.definition (FRel.instance hΦ)]
       exact Shape.congr hW.prog hW.ann hsh
-    · exact Or.inl ⟨_, (FRel.keyOf hΦ l).matches (Key.matches_self h0), ho⟩
+    · exact Or.inl (hW.supplies hag hb hΦ (Key.matches_self h0) ho)
 
 end Lemma.Ir

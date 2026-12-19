@@ -14,11 +14,11 @@ namespace Lemma.Link.QueryTop
 open Lemma.Link Lemma.Ir Lemma.Link.QueryAStep
 
 theorem aStepCtx_widening {ctx : eval.context.Ctx} {c : Ctx} (F : CtxFacts ctx c) (A : Annotations)
-    (L : Limits) : AStepCtx ctx (c.widening A L) :=
+    : AStepCtx ctx (c.widening A) :=
   ⟨F.prog, F.ann, F.wfProg, F.wfAnn, F.tables, F.repr, F.δ⟩
 
 theorem aStepCtx_accepting {ctx : eval.context.Ctx} {c : Ctx} (F : CtxFacts ctx c)
-    (A : Annotations) (L : Limits) : AStepCtx (mustCtx ctx) (c.accepting A L) :=
+    (A : Annotations) : AStepCtx (mustCtx ctx) (c.accepting A) :=
   ⟨F.prog, F.ann, F.wfProg, F.wfAnn, F.tables, representable_none F.repr, F.δ⟩
 
 end Lemma.Link.QueryTop

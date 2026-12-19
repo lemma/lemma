@@ -376,9 +376,9 @@ termination_by v.val.length - i.val
 decreasing_by omega
 
 /-- The rule of `and` and `or`. -/
-theorem s1_junction_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem s1_junction_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
-    (henv : StepEnv ctx heap c L memo es)
+    (henv : StepEnv ctx heap c memo es)
     (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (b : Bool) (v : alloc.vec.Vec Usize) (xs : List Expr)
     (hexp : List.Forall₂ (fun (x : Usize) (e : Expr) => ExprRep ctx.program.exprs.nodes.val x.val e)
@@ -495,7 +495,7 @@ theorem s1_junction_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
         exact ⟨pending, k, heap, π, rfl, hpending, pre, post', hpost', hM, fun r hr => s1_gets_mem hgp hr⟩
 
 theorem StepRefines.junction_proof : StepRefines.junction :=
-  fun ctx heap c L memo es place π henv hπ hfam _ _ _ => by
+  fun ctx heap c memo es place π henv hπ hfam _ _ _ => by
   obtain ⟨Φ, e⟩ := π
   obtain ⟨hfr, hex⟩ := hπ
   cases e with

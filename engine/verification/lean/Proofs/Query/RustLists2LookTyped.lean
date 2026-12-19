@@ -86,7 +86,7 @@ theorem lookup_keys_le (H : Hyp w A L) {Φ : Ir.Frame} {t : Expr} {ks : List Exp
 /-- A good `lookup` place is an expression of the program (`occ_hasExpr`). -/
 theorem lookup_hasExpr {Φ : Ir.Frame} {t : Expr} {ks : List Expr}
     (hg : GoodP w A ⟨Φ, .lookup t ks⟩) : w.ctx.prog.HasExpr (.lookup t ks) := by
-  obtain ⟨d, Γ, ns, a, hP⟩ := good_placeTyW hg
+  obtain ⟨d, Γ, a, hP⟩ := good_placeTyW hg
   exact (Lemma.Machine.occ_hasExpr hP.1).resolve_right (by rintro ⟨m, u, h⟩; cases h)
 
 end Cost

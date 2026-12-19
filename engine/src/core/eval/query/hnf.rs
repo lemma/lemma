@@ -1,13 +1,16 @@
 //! The Hermite normal form of integer vectors, and whether an integer vector is in the integer
-//! span of others (Lean `engine/verification/lean/Specification/Ir/Hnf.lean`, `hnf`, `member`), and whether the
-//! rows that `member` meets have room (`member_room`, Lean `Hnf.MemberRoom`).
+//! span of others (Lean `engine/verification/lean/Specification/Ir/Hnf.lean`, `hnf`, `member`).
 //!
 //! The vectors are the rows of a matrix. Column by column, Euclid on two rows gathers the greatest
 //! common divisor of the column into one row, the pivot, and leaves the others zero there; the
 //! pivot is made positive and the rows of the earlier pivots are reduced by it. Every operation is
 //! a row operation of determinant 1 or -1, so the rows keep their integer span. A vector is in the
 //! span iff reducing it by the pivots in column order leaves zero.
+//!
+//! The integers have any size. A sum, a product or a division needs room for the limbs of its
+//! operands (`storage::room`); without it, the operation stops for the indices.
 
+use crate::eval::storage::{self, Stop};
 use crate::math::naturals::{self, Natural};
 use crate::math::orders::Order;
 
@@ -72,21 +75,37 @@ pub fn negate(a: &Integer) -> Integer {
     signed(!a.negative, a.magnitude.clone())
 }
 
+/// Room for the limbs of two operands: each at most an eighth of the indices there are.
+fn operands_room(a: &Integer, b: &Integer) -> Result<(), Stop> {
+    storage::room(naturals::limb_count(&a.magnitude))?;
+    storage::room(naturals::limb_count(&b.magnitude))
+}
+
 /// The sum of two integers.
-pub fn add(a: &Integer, b: &Integer) -> Integer {
+pub fn add(a: &Integer, b: &Integer) -> Result<Integer, Stop> {
+    operands_room(a, b)?;
     if a.negative == b.negative {
-        signed(a.negative, naturals::add(&a.magnitude, &b.magnitude))
+        Ok(signed(
+            a.negative,
+            naturals::add(&a.magnitude, &b.magnitude),
+        ))
     } else {
         match naturals::compare(&a.magnitude, &b.magnitude) {
-            Order::Less => signed(b.negative, naturals::subtract(&b.magnitude, &a.magnitude)),
-            Order::Equal => zero(),
-            Order::Greater => signed(a.negative, naturals::subtract(&a.magnitude, &b.magnitude)),
+            Order::Less => Ok(signed(
+                b.negative,
+                naturals::subtract(&b.magnitude, &a.magnitude),
+            )),
+            Order::Equal => Ok(zero()),
+            Order::Greater => Ok(signed(
+                a.negative,
+                naturals::subtract(&a.magnitude, &b.magnitude),
+            )),
         }
     }
 }
 
 /// The difference of two integers.
-pub fn subtract(a: &Integer, b: &Integer) -> Integer {
+pub fn subtract(a: &Integer, b: &Integer) -> Result<Integer, Stop> {
     add(a, &negate(b))
 }
 
@@ -100,11 +119,12 @@ fn opposite(a: bool, b: bool) -> bool {
 }
 
 /// The product of two integers.
-pub fn multiply(a: &Integer, b: &Integer) -> Integer {
-    signed(
+pub fn multiply(a: &Integer, b: &Integer) -> Result<Integer, Stop> {
+    operands_room(a, b)?;
+    Ok(signed(
         opposite(a.negative, b.negative),
         naturals::multiply(&a.magnitude, &b.magnitude),
-    )
+    ))
 }
 
 /// A quotient and a remainder of the Euclidean division: `a = quotient * b + remainder` with
@@ -115,22 +135,23 @@ pub struct Division {
 }
 
 /// The Euclidean division of an integer by another, which is not zero.
-pub fn divide(a: &Integer, b: &Integer) -> Division {
+pub fn divide(a: &Integer, b: &Integer) -> Result<Division, Stop> {
     if is_zero(b) {
         panic!("BUG: an integer is divided by zero in the Hermite normal form");
     }
+    operands_room(a, b)?;
     let division = naturals::divide(&a.magnitude, &b.magnitude);
     if !a.negative || naturals::is_zero(&division.remainder) {
-        Division {
+        Ok(Division {
             quotient: signed(opposite(a.negative, b.negative), division.quotient),
             remainder: signed(false, division.remainder),
-        }
+        })
     } else {
         let quotient = naturals::add(&division.quotient, &naturals::one());
-        Division {
+        Ok(Division {
             quotient: signed(!b.negative, quotient),
             remainder: signed(false, naturals::subtract(&b.magnitude, &division.remainder)),
-        }
+        })
     }
 }
 
@@ -154,17 +175,23 @@ fn zeros(width: usize) -> Vec<Integer> {
 }
 
 /// The row `a - q * b` of `width` entries.
-fn minus_multiple(a: &[Integer], q: &Integer, b: &[Integer], width: usize) -> Vec<Integer> {
+fn minus_multiple(
+    a: &[Integer],
+    q: &Integer,
+    b: &[Integer],
+    width: usize,
+) -> Result<Vec<Integer>, Stop> {
     if is_zero(q) {
-        return copied(a, width);
+        return Ok(copied(a, width));
     }
     let mut out = Vec::with_capacity(width);
     let mut i = 0;
     while i < width {
-        out.push(subtract(&a[i], &multiply(q, &b[i])));
+        let p = multiply(q, &b[i])?;
+        out.push(subtract(&a[i], &p)?);
         i += 1;
     }
-    out
+    Ok(out)
 }
 
 /// The row `a` of `width` entries.
@@ -197,30 +224,35 @@ fn euclid(
     mut b: Vec<Integer>,
     column: usize,
     width: usize,
-) -> (Vec<Integer>, Vec<Integer>) {
+) -> Result<(Vec<Integer>, Vec<Integer>), Stop> {
     while !is_zero(&b[column]) {
-        let q = divide(&a[column], &b[column]).quotient;
-        let r = minus_multiple(&a, &q, &b, width);
+        let q = divide(&a[column], &b[column])?.quotient;
+        let r = minus_multiple(&a, &q, &b, width)?;
         a = b;
         b = r;
     }
-    (a, b)
+    Ok((a, b))
 }
 
 /// The rows of the earlier pivots, each less the multiple of a new pivot at a column that leaves
 /// its entry there at least zero and below the pivot.
-fn reduced_above(done: &[Pivot], row: &[Integer], column: usize, width: usize) -> Vec<Pivot> {
+fn reduced_above(
+    done: &[Pivot],
+    row: &[Integer],
+    column: usize,
+    width: usize,
+) -> Result<Vec<Pivot>, Stop> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < done.len() {
-        let q = divide(&done[i].row[column], &row[column]).quotient;
+        let q = divide(&done[i].row[column], &row[column])?.quotient;
         out.push(Pivot {
             column: done[i].column,
-            row: minus_multiple(&done[i].row, &q, row, width),
+            row: minus_multiple(&done[i].row, &q, row, width)?,
         });
         i += 1;
     }
-    out
+    Ok(out)
 }
 
 /// Panics unless a row has `width` entries.
@@ -234,7 +266,7 @@ fn check_width(row: &[Integer], width: usize) {
 /// increasing columns, each row zero before its column and above zero at it, every other pivot
 /// row at least zero and below the pivot in that column. Its rows have the integer span of the
 /// vectors.
-pub fn hnf(vectors: &[Vec<Integer>], width: usize) -> Vec<Pivot> {
+pub fn hnf(vectors: &[Vec<Integer>], width: usize) -> Result<Vec<Pivot>, Stop> {
     let mut rest: Vec<Vec<Integer>> = Vec::with_capacity(vectors.len());
     let mut i = 0;
     while i < vectors.len() {
@@ -245,43 +277,54 @@ pub fn hnf(vectors: &[Vec<Integer>], width: usize) -> Vec<Pivot> {
     let mut done: Vec<Pivot> = Vec::new();
     let mut column = 0;
     while column < width {
-        let mut acc = zeros(width);
-        let mut others: Vec<Vec<Integer>> = Vec::with_capacity(rest.len());
-        let mut j = 0;
-        while j < rest.len() {
-            let (a, b) = euclid(acc, rest[j].clone(), column, width);
-            acc = a;
-            others.push(b);
-            j += 1;
-        }
+        let (acc, others) = gather(&rest, column, width)?;
         if !is_zero(&acc[column]) {
             let row = if is_negative(&acc[column]) {
                 negated(&acc, width)
             } else {
                 acc
             };
-            done = reduced_above(&done, &row, column, width);
+            done = reduced_above(&done, &row, column, width)?;
             done.push(Pivot { column, row });
         }
         rest = others;
         column += 1;
     }
-    done
+    Ok(done)
+}
+
+/// Euclid of the rows at a column, one after the other, into a row that starts as zeros: that
+/// row, which holds the greatest common divisor of the column, and the other rows, zero there.
+fn gather(
+    rest: &[Vec<Integer>],
+    column: usize,
+    width: usize,
+) -> Result<(Vec<Integer>, Vec<Vec<Integer>>), Stop> {
+    let mut acc = zeros(width);
+    let mut others: Vec<Vec<Integer>> = Vec::with_capacity(rest.len());
+    let mut j = 0;
+    while j < rest.len() {
+        let (a, b) = euclid(acc, rest[j].clone(), column, width)?;
+        acc = a;
+        others.push(b);
+        j += 1;
+    }
+    Ok((acc, others))
 }
 
 /// Whether a vector of `width` entries is in the integer span of the rows of a Hermite normal
 /// form: in column order, the entry at each pivot is a multiple of the pivot, and the vector less
 /// those multiples of the rows is zero.
-pub fn reduces(basis: &[Pivot], x: &[Integer], width: usize) -> bool {
+pub fn reduces(basis: &[Pivot], x: &[Integer], width: usize) -> Result<bool, Stop> {
     check_width(x, width);
     let mut y = copied(x, width);
     let mut divides = true;
     let mut i = 0;
     while divides && i < basis.len() {
         let column = basis[i].column;
-        let division = divide(&y[column], &basis[i].row[column]);
+        let division = divide(&y[column], &basis[i].row[column])?;
         if is_zero(&division.remainder) {
-            y = minus_multiple(&y, &division.quotient, &basis[i].row, width);
+            y = minus_multiple(&y, &division.quotient, &basis[i].row, width)?;
             i += 1;
         } else {
             divides = false;
@@ -292,145 +335,14 @@ pub fn reduces(basis: &[Pivot], x: &[Integer], width: usize) -> bool {
         divides = is_zero(&y[j]);
         j += 1;
     }
-    divides
+    Ok(divides)
 }
 
 /// Whether an integer vector is in the integer span of a list of integer vectors of its width.
-pub fn member(vectors: &[Vec<Integer>], x: &[Integer]) -> bool {
+pub fn member(vectors: &[Vec<Integer>], x: &[Integer]) -> Result<bool, Stop> {
     let width = x.len();
-    reduces(&hnf(vectors, width), x, width)
-}
-
-/// The most limbs that the magnitude of an integer met by `member` may have for the planner to
-/// accept the program (Lean `Hnf.roomLimbs`).
-/// A product and its carry need up to twice this length plus two limbs before normalization.
-pub const ROOM_LIMBS: usize = if usize::MAX == u32::MAX as usize {
-    1 << 26
-} else {
-    1 << 30
-};
-
-/// Every entry of a row has at most `ROOM_LIMBS` limbs (Lean `Roomy` of each entry).
-fn roomy(row: &[Integer]) -> bool {
-    let mut ok = true;
-    let mut i = 0;
-    while ok && i < row.len() {
-        ok = naturals::limb_count(&row[i].magnitude) <= ROOM_LIMBS;
-        i += 1;
-    }
-    ok
-}
-
-/// Every row of the pivots has entries of at most `ROOM_LIMBS` limbs.
-fn pivots_roomy(done: &[Pivot]) -> bool {
-    let mut ok = true;
-    let mut i = 0;
-    while ok && i < done.len() {
-        ok = roomy(&done[i].row);
-        i += 1;
-    }
-    ok
-}
-
-/// `euclid`, stopped at the first row it meets with an entry of more than `ROOM_LIMBS` limbs (Lean
-/// `euclidRows`: the two rows it starts from and the new row of each step); the flag is whether
-/// every row it met is within.
-fn euclid_room(
-    mut a: Vec<Integer>,
-    mut b: Vec<Integer>,
-    column: usize,
-    width: usize,
-) -> (Vec<Integer>, Vec<Integer>, bool) {
-    let mut ok = roomy(&a) && roomy(&b);
-    while ok && !is_zero(&b[column]) {
-        let q = divide(&a[column], &b[column]).quotient;
-        let r = minus_multiple(&a, &q, &b, width);
-        a = b;
-        b = r;
-        ok = roomy(&b);
-    }
-    (a, b, ok)
-}
-
-/// `hnf`, stopped at the first row it meets with an entry of more than `ROOM_LIMBS` limbs (Lean
-/// `hnfRows`: per column the rows of each `euclid`, and, when the column has a pivot, its row and
-/// the rows of the earlier pivots before they are reduced); the flag is whether every row it met is
-/// within, and then the pivots are those of `hnf`.
-fn hnf_room(vectors: &[Vec<Integer>], width: usize) -> (Vec<Pivot>, bool) {
-    let mut rest: Vec<Vec<Integer>> = Vec::with_capacity(vectors.len());
-    let mut i = 0;
-    while i < vectors.len() {
-        check_width(&vectors[i], width);
-        rest.push(vectors[i].clone());
-        i += 1;
-    }
-    let mut done: Vec<Pivot> = Vec::new();
-    let mut ok = true;
-    let mut column = 0;
-    while ok && column < width {
-        let mut acc = zeros(width);
-        let mut others: Vec<Vec<Integer>> = Vec::with_capacity(rest.len());
-        let mut j = 0;
-        while ok && j < rest.len() {
-            let (a, b, within) = euclid_room(acc, rest[j].clone(), column, width);
-            acc = a;
-            others.push(b);
-            ok = within;
-            j += 1;
-        }
-        if ok && !is_zero(&acc[column]) {
-            let row = if is_negative(&acc[column]) {
-                negated(&acc, width)
-            } else {
-                acc
-            };
-            ok = roomy(&row) && pivots_roomy(&done);
-            if ok {
-                done = reduced_above(&done, &row, column, width);
-                done.push(Pivot { column, row });
-            }
-        }
-        rest = others;
-        column += 1;
-    }
-    (done, ok)
-}
-
-/// `reduces`, stopped at the first row it meets with an entry of more than `ROOM_LIMBS` limbs (Lean
-/// `reducesRows`: the vector at each pivot it reaches and the row of that pivot, and the vector left
-/// when it passes every pivot); whether every row it met is within.
-fn reduces_room(basis: &[Pivot], x: &[Integer], width: usize) -> bool {
-    check_width(x, width);
-    let mut y = copied(x, width);
-    let mut ok = true;
-    let mut divides = true;
-    let mut i = 0;
-    while ok && divides && i < basis.len() {
-        ok = roomy(&y) && roomy(&basis[i].row);
-        if ok {
-            let column = basis[i].column;
-            let division = divide(&y[column], &basis[i].row[column]);
-            if is_zero(&division.remainder) {
-                y = minus_multiple(&y, &division.quotient, &basis[i].row, width);
-                i += 1;
-            } else {
-                divides = false;
-            }
-        }
-    }
-    if ok && divides {
-        ok = roomy(&y);
-    }
-    ok
-}
-
-/// Whether every row that `member` meets on a list of vectors and a vector of their width has
-/// entries of at most `ROOM_LIMBS` limbs (Lean `Hnf.MemberRoom`). It stops at the first row past
-/// them, so it computes with integers of at most twice that many limbs and one more.
-pub fn member_room(vectors: &[Vec<Integer>], x: &[Integer]) -> bool {
-    let width = x.len();
-    let (basis, ok) = hnf_room(vectors, width);
-    ok && reduces_room(&basis, x, width)
+    let basis = hnf(vectors, width)?;
+    reduces(&basis, x, width)
 }
 
 #[cfg(test)]
@@ -494,7 +406,7 @@ mod tests {
         let mut x = int(1);
         let mut i = 0;
         while i < 100 {
-            x = multiply(&x, &int(2));
+            x = multiply(&x, &int(2)).expect("the integers of a test have room");
             i += 1;
         }
         x
@@ -502,16 +414,36 @@ mod tests {
 
     #[test]
     fn integer_arithmetic() {
-        assert!(same(&add(&int(-7), &int(3)), &int(-4)));
-        assert!(same(&add(&int(7), &int(-7)), &int(0)));
+        assert!(same(
+            &add(&int(-7), &int(3)).expect("the integers of a test have room"),
+            &int(-4)
+        ));
+        assert!(same(
+            &add(&int(7), &int(-7)).expect("the integers of a test have room"),
+            &int(0)
+        ));
         assert!(is_zero(&int(0)));
-        assert!(same(&subtract(&int(-7), &int(-9)), &int(2)));
-        assert!(same(&multiply(&int(-3), &int(-4)), &int(12)));
-        assert!(same(&multiply(&int(-3), &int(0)), &int(0)));
-        assert!(!multiply(&int(-3), &int(0)).negative);
+        assert!(same(
+            &subtract(&int(-7), &int(-9)).expect("the integers of a test have room"),
+            &int(2)
+        ));
+        assert!(same(
+            &multiply(&int(-3), &int(-4)).expect("the integers of a test have room"),
+            &int(12)
+        ));
+        assert!(same(
+            &multiply(&int(-3), &int(0)).expect("the integers of a test have room"),
+            &int(0)
+        ));
+        assert!(
+            !multiply(&int(-3), &int(0))
+                .expect("the integers of a test have room")
+                .negative
+        );
         assert!(same(
             &from_i128(i128::MIN),
             &subtract(&from_i128(i128::MIN + 1), &int(1))
+                .expect("the integers of a test have room")
         ));
         let cases: [(i128, i128); 8] = [
             (7, 2),
@@ -526,7 +458,7 @@ mod tests {
         let mut i = 0;
         while i < cases.len() {
             let (a, b) = cases[i];
-            let d = divide(&int(a), &int(b));
+            let d = divide(&int(a), &int(b)).expect("the integers of a test have room");
             let r = a.rem_euclid(b);
             assert!(same(&d.quotient, &int((a - r) / b)), "{a} / {b}");
             assert!(same(&d.remainder, &int(r)), "{a} % {b}");
@@ -537,14 +469,14 @@ mod tests {
     #[test]
     #[should_panic(expected = "BUG: an integer is divided by zero")]
     fn divide_by_zero_is_a_bug() {
-        divide(&int(1), &int(0));
+        divide(&int(1), &int(0)).expect("the integers of a test have room");
     }
 
     #[test]
     fn known_form_upper_triangular() {
         let vs = rows(&[&[3, 3, 1, 4], &[0, 1, 0, 0], &[0, 0, 19, 16], &[0, 0, 0, 3]]);
         assert_form(
-            &hnf(&vs, 4),
+            &hnf(&vs, 4).expect("the integers of a test have room"),
             &[0, 1, 2, 3],
             &[&[3, 0, 1, 1], &[0, 1, 0, 0], &[0, 0, 19, 1], &[0, 0, 0, 3]],
         );
@@ -554,98 +486,145 @@ mod tests {
     fn known_form_of_mixed_rows() {
         // The lattice of (2, 4) and (4, 2): (4, 2) - 2 (2, 4) = (0, -6).
         let vs = rows(&[&[2, 4], &[4, 2]]);
-        assert_form(&hnf(&vs, 2), &[0, 1], &[&[2, 4], &[0, 6]]);
+        assert_form(
+            &hnf(&vs, 2).expect("the integers of a test have room"),
+            &[0, 1],
+            &[&[2, 4], &[0, 6]],
+        );
         // Rows that are not in column order, with a zero column and a skipped pivot.
         let vs = rows(&[&[0, 0, 4, 2], &[0, 0, 6, 1], &[0, 0, 0, 5]]);
-        assert_form(&hnf(&vs, 4), &[2, 3], &[&[0, 0, 2, 0], &[0, 0, 0, 1]]);
+        assert_form(
+            &hnf(&vs, 4).expect("the integers of a test have room"),
+            &[2, 3],
+            &[&[0, 0, 2, 0], &[0, 0, 0, 1]],
+        );
     }
 
     #[test]
     fn negative_entries() {
         let vs = rows(&[&[-4, 0], &[6, 0]]);
-        assert_form(&hnf(&vs, 2), &[0], &[&[2, 0]]);
-        assert!(member(&vs, &row(&[-2, 0])));
-        assert!(member(&vs, &row(&[10, 0])));
-        assert!(!member(&vs, &row(&[1, 0])));
-        assert!(!member(&vs, &row(&[2, 1])));
+        assert_form(
+            &hnf(&vs, 2).expect("the integers of a test have room"),
+            &[0],
+            &[&[2, 0]],
+        );
+        assert!(member(&vs, &row(&[-2, 0])).expect("the integers of a test have room"));
+        assert!(member(&vs, &row(&[10, 0])).expect("the integers of a test have room"));
+        assert!(!member(&vs, &row(&[1, 0])).expect("the integers of a test have room"));
+        assert!(!member(&vs, &row(&[2, 1])).expect("the integers of a test have room"));
         let vs = rows(&[&[-3, -5]]);
-        assert_form(&hnf(&vs, 2), &[0], &[&[3, 5]]);
+        assert_form(
+            &hnf(&vs, 2).expect("the integers of a test have room"),
+            &[0],
+            &[&[3, 5]],
+        );
     }
 
     #[test]
     fn zero_vectors() {
         let vs = rows(&[&[0, 0], &[0, 0]]);
-        assert_form(&hnf(&vs, 2), &[], &[]);
-        assert!(member(&vs, &row(&[0, 0])));
-        assert!(!member(&vs, &row(&[1, 0])));
-        assert!(!member(&vs, &row(&[0, -1])));
+        assert_form(
+            &hnf(&vs, 2).expect("the integers of a test have room"),
+            &[],
+            &[],
+        );
+        assert!(member(&vs, &row(&[0, 0])).expect("the integers of a test have room"));
+        assert!(!member(&vs, &row(&[1, 0])).expect("the integers of a test have room"));
+        assert!(!member(&vs, &row(&[0, -1])).expect("the integers of a test have room"));
         let none: Vec<Vec<Integer>> = Vec::new();
-        assert!(member(&none, &row(&[0, 0, 0])));
-        assert!(!member(&none, &row(&[0, 0, 7])));
-        assert!(member(&none, &row(&[])));
+        assert!(member(&none, &row(&[0, 0, 0])).expect("the integers of a test have room"));
+        assert!(!member(&none, &row(&[0, 0, 7])).expect("the integers of a test have room"));
+        assert!(member(&none, &row(&[])).expect("the integers of a test have room"));
         let vs = rows(&[&[0, 0], &[0, 3], &[0, 0]]);
-        assert_form(&hnf(&vs, 2), &[1], &[&[0, 3]]);
+        assert_form(
+            &hnf(&vs, 2).expect("the integers of a test have room"),
+            &[1],
+            &[&[0, 3]],
+        );
     }
 
     #[test]
     fn duplicate_rows() {
         let vs = rows(&[&[3, 6], &[3, 6], &[3, 6]]);
-        assert_form(&hnf(&vs, 2), &[0], &[&[3, 6]]);
-        assert!(member(&vs, &row(&[-6, -12])));
-        assert!(!member(&vs, &row(&[1, 2])));
-        assert!(!member(&vs, &row(&[3, 7])));
+        assert_form(
+            &hnf(&vs, 2).expect("the integers of a test have room"),
+            &[0],
+            &[&[3, 6]],
+        );
+        assert!(member(&vs, &row(&[-6, -12])).expect("the integers of a test have room"));
+        assert!(!member(&vs, &row(&[1, 2])).expect("the integers of a test have room"));
+        assert!(!member(&vs, &row(&[3, 7])).expect("the integers of a test have room"));
     }
 
     #[test]
     fn integer_span_not_rational_span() {
         // `length` is in the rational span of `2 length`, not in the integer one.
         let vs = rows(&[&[2]]);
-        assert!(!member(&vs, &row(&[1])));
-        assert!(member(&vs, &row(&[4])));
-        assert!(member(&vs, &row(&[0])));
+        assert!(!member(&vs, &row(&[1])).expect("the integers of a test have room"));
+        assert!(member(&vs, &row(&[4])).expect("the integers of a test have room"));
+        assert!(member(&vs, &row(&[0])).expect("the integers of a test have room"));
         let vs = rows(&[&[2, 4], &[4, 2]]);
-        assert!(member(&vs, &row(&[2, -2])));
-        assert!(member(&vs, &row(&[0, 6])));
-        assert!(!member(&vs, &row(&[0, 3])));
-        assert!(!member(&vs, &row(&[1, 0])));
-        assert!(!member(&vs, &row(&[2, 1])));
+        assert!(member(&vs, &row(&[2, -2])).expect("the integers of a test have room"));
+        assert!(member(&vs, &row(&[0, 6])).expect("the integers of a test have room"));
+        assert!(!member(&vs, &row(&[0, 3])).expect("the integers of a test have room"));
+        assert!(!member(&vs, &row(&[1, 0])).expect("the integers of a test have room"));
+        assert!(!member(&vs, &row(&[2, 1])).expect("the integers of a test have room"));
         // In the span only through a combination of all three: no two have greatest common
         // divisor 1.
         let vs = rows(&[&[6], &[10], &[15]]);
-        assert_form(&hnf(&vs, 1), &[0], &[&[1]]);
-        assert!(member(&vs, &row(&[1])));
-        assert!(!member(&rows(&[&[6], &[10]]), &row(&[1])));
+        assert_form(
+            &hnf(&vs, 1).expect("the integers of a test have room"),
+            &[0],
+            &[&[1]],
+        );
+        assert!(member(&vs, &row(&[1])).expect("the integers of a test have room"));
+        assert!(
+            !member(&rows(&[&[6], &[10]]), &row(&[1])).expect("the integers of a test have room")
+        );
     }
 
     #[test]
     fn nonzero_outside_the_pivot_columns() {
         let vs = rows(&[&[1, 0, 0], &[0, 0, 1]]);
-        assert!(!member(&vs, &row(&[0, 1, 0])));
-        assert!(member(&vs, &row(&[5, 0, -3])));
+        assert!(!member(&vs, &row(&[0, 1, 0])).expect("the integers of a test have room"));
+        assert!(member(&vs, &row(&[5, 0, -3])).expect("the integers of a test have room"));
     }
 
     #[test]
     fn big_entries() {
         let b = big();
         let vs = vec![
-            vec![multiply(&b, &int(3)), int(0)],
-            vec![multiply(&b, &int(5)), int(1)],
+            vec![
+                multiply(&b, &int(3)).expect("the integers of a test have room"),
+                int(0),
+            ],
+            vec![
+                multiply(&b, &int(5)).expect("the integers of a test have room"),
+                int(1),
+            ],
         ];
         // 2 (3b, 0) - (5b, 1) = (b, -1); the determinant is 3b, so the second pivot is 3.
-        let form = hnf(&vs, 2);
+        let form = hnf(&vs, 2).expect("the integers of a test have room");
         assert_eq!(form.len(), 2);
         assert!(same_row(&form[0].row, &[b.clone(), int(2)]));
         assert!(same_row(&form[1].row, &row(&[0, 3])));
-        assert!(member(&vs, &[b.clone(), int(-1)]));
-        assert!(member(&vs, &[b.clone(), int(5)]));
-        assert!(!member(&vs, &[b.clone(), int(0)]));
-        assert!(!member(&vs, &[b.clone(), int(7)]));
-        assert!(!member(&vs, &[subtract(&b, &int(1)), int(0)]));
+        assert!(member(&vs, &[b.clone(), int(-1)]).expect("the integers of a test have room"));
+        assert!(member(&vs, &[b.clone(), int(5)]).expect("the integers of a test have room"));
+        assert!(!member(&vs, &[b.clone(), int(0)]).expect("the integers of a test have room"));
+        assert!(!member(&vs, &[b.clone(), int(7)]).expect("the integers of a test have room"));
+        assert!(!member(
+            &vs,
+            &[
+                subtract(&b, &int(1)).expect("the integers of a test have room"),
+                int(0)
+            ]
+        )
+        .expect("the integers of a test have room"));
     }
 
     #[test]
     #[should_panic(expected = "BUG: a vector of the Hermite normal form has another width")]
     fn another_width_is_a_bug() {
-        member(&rows(&[&[1, 2, 3]]), &row(&[1, 2]));
+        member(&rows(&[&[1, 2, 3]]), &row(&[1, 2])).expect("the integers of a test have room");
     }
 }

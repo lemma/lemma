@@ -81,8 +81,8 @@ theorem annotationShape_of {d : Nat} {P : Program} {e : Expr} {a : Ann} (h : ¬ 
 
 /-- The evidence of the expression at a spot does not fit it: the shape cause holds at the spot of
 the scope. -/
-theorem shape_fails {P : Program} {A : Annotations} {L : Limits} {s : Spot}
-    (h : ¬ Spot.RootFits P A s) : ∃ ns, Spot.Fails P A L .scope s (.annotationShape ns) := by
+theorem shape_fails {P : Program} {A : Annotations} {s : Spot}
+    (h : ¬ Spot.RootFits P A s) : ∃ ns, Spot.Fails P A .scope s (.annotationShape ns) := by
   cases s with
   | member d l =>
     simp only [Spot.RootFits, not_forall] at h
@@ -103,7 +103,7 @@ primary: at that path, a name that does not resolve, an application of a definit
 does not have, or an argument that is no `given`. -/
 theorem nameBreaks_scope {P : Program} {d : Nat} {e : Expr} {ns : List Nat} {Q : Expr → Prop}
     (a : Ann) (h : P.NameBreaks ⟨d, []⟩ e ns Q) :
-    ∃ c, c.InExpression ∧ P.ScopeFails A d e a c := by
+    ∃ c, P.ScopeFails A d e a c := by
   obtain ⟨Γ, x, hw, -, hn⟩ := h
   cases x with
   | apply f n args =>
@@ -111,10 +111,10 @@ theorem nameBreaks_scope {P : Program} {d : Nat} {e : Expr} {ns : List Nat} {Q :
     · have hg : ¬ ∀ a ∈ args, ((P.definitions[f]?).bind (·.member a.1)).any (·.expr.IsGiven) := by
         intro hg
         exact hn ⟨hf, hg⟩
-      exact ⟨.argumentNotGiven ns, trivial, Γ, .apply f n args, f, n, args, hw, rfl, hg⟩
-    · exact ⟨.unknownDefinition ns, trivial, Or.inl ⟨Γ, .apply f n args, f, n, args, hw, rfl, hf⟩⟩
+      exact ⟨.argumentNotGiven ns, Γ, .apply f n args, f, n, args, hw, rfl, hg⟩
+    · exact ⟨.unknownDefinition ns, Or.inl ⟨Γ, .apply f n args, f, n, args, hw, rfl, hf⟩⟩
   | _ =>
-    exact ⟨.unresolvedName ns, trivial, Γ, _, hw, hn, fun f n args h => nomatch h⟩
+    exact ⟨.unresolvedName ns, Γ, _, hw, hn, fun f n args h => nomatch h⟩
 
 end Primary
 

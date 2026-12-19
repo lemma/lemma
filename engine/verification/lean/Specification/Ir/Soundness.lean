@@ -12,38 +12,36 @@ open Classical
 
 /-! ## Occurrences with their scope -/
 
-/-- An expression of a program with its scope, the lengths of its binders and its evidence: the
-expression of a member or the size of a unit in the scope of its definition, and its parts, in the
-scope that each has. A binder that stands for an element has the length 0, and one that
-stands for the value of a member the length of the `given` of the member. -/
-inductive Occ (P : Program) (A : Annotations) : Nat → Scope → List Nat → Expr → Ann → Prop where
+/-- An expression of a program with its scope and its evidence: the expression of a member or the
+size of a unit in the scope of its definition, and its parts, in the scope that each has. -/
+inductive Occ (P : Program) (A : Annotations) : Nat → Scope → Expr → Ann → Prop where
   | member {d : Nat} {D : Definition} {m : MemberDecl} (hD : P.definitions[d]? = some D)
-      (hm : m ∈ D.members) : Occ P A d ⟨d, []⟩ [] m.expr (A.member d m.label)
+      (hm : m ∈ D.members) : Occ P A d ⟨d, []⟩ m.expr (A.member d m.label)
   | size {d : Nat} {D : Definition} {t : Table} {r : UnitRow} (hD : P.definitions[d]? = some D)
       (ht : t ∈ D.tables) (hr : r ∈ t.rows) :
-      Occ P A d ⟨d, []⟩ [] r.size (A.size d t.measure r.name)
+      Occ P A d ⟨d, []⟩ r.size (A.size d t.measure r.name)
   /-- The place of the size of a unit, in the size frame of an instance of the definition, which no
   program holds and no type has: it has no parts and no evidence. -/
   | sizeOf {d : Nat} {D : Definition} {t : Table} {r : UnitRow} (hD : P.definitions[d]? = some D)
       (ht : t ∈ D.tables) (hr : r ∈ t.rows) :
-      Occ P A d ⟨d, []⟩ [] (.sizeOf t.measure r.name) (.node 0 0 0 0 [])
+      Occ P A d ⟨d, []⟩ (.sizeOf t.measure r.name) (.node 0 0 [])
   /-- A part of an expression that holds no binder is in the same scope. -/
-  | part {d : Nat} {Γ : Scope} {ns : List Nat} {e p : Expr} {a pa : Ann}
-      (ho : Occ P A d Γ ns e a) (hp : (p, pa) ∈ e.parts.zip a.parts) (hn : e.bodyOp? = none)
-      (hg : ¬ e.IsGiven) : Occ P A d Γ ns p pa
+  | part {d : Nat} {Γ : Scope} {e p : Expr} {a pa : Ann}
+      (ho : Occ P A d Γ e a) (hp : (p, pa) ∈ e.parts.zip a.parts) (hn : e.bodyOp? = none)
+      (hg : ¬ e.IsGiven) : Occ P A d Γ p pa
   /-- The list operand of an operator with a body. -/
-  | operand {d : Nat} {Γ : Scope} {ns : List Nat} {e l b : Expr} {a al ab : Ann}
-      (ho : Occ P A d Γ ns e a) (hb : e.bodyOp? = some (l, b)) (hp : a.parts = [al, ab]) :
-      Occ P A d Γ ns l al
+  | operand {d : Nat} {Γ : Scope} {e l b : Expr} {a al ab : Ann}
+      (ho : Occ P A d Γ e a) (hb : e.bodyOp? = some (l, b)) (hp : a.parts = [al, ab]) :
+      Occ P A d Γ l al
   /-- The body of an operator: a binder of the type of an element of the operand. -/
-  | body {d : Nat} {Γ : Scope} {ns : List Nat} {e l b : Expr} {a al ab : Ann} {E : Elem}
-      (ho : Occ P A d Γ ns e a) (hb : e.bodyOp? = some (l, b)) (hp : a.parts = [al, ab])
+  | body {d : Nat} {Γ : Scope} {e l b : Expr} {a al ab : Ann} {E : Elem}
+      (ho : Occ P A d Γ e a) (hb : e.bodyOp? = some (l, b)) (hp : a.parts = [al, ab])
       (hT : Typed P Γ l (.list E)) {T₀ : Ty} (hb' : Typed P (Γ.push (.elem E)) b T₀) :
-      Occ P A d (Γ.push (.elem E)) (0 :: ns) b ab
+      Occ P A d (Γ.push (.elem E)) b ab
   /-- The fallback of a `given`. -/
-  | fallback {d : Nat} {Γ : Scope} {ns : List Nat} {l : Nat} {fb : Option Expr} {a pa : Ann}
-      {f : Expr} (ho : Occ P A d Γ ns (.given l fb) a)
-      (hp : (f, pa) ∈ fb.toList.zip a.parts) : Occ P A d Γ ns f pa
+  | fallback {d : Nat} {Γ : Scope} {l : Nat} {fb : Option Expr} {a pa : Ann}
+      {f : Expr} (ho : Occ P A d Γ (.given l fb) a)
+      (hp : (f, pa) ∈ fb.toList.zip a.parts) : Occ P A d Γ f pa
 
 /-! ## Typing of values -/
 
@@ -96,128 +94,91 @@ one instance. -/
 def Transports (Φ' Φ : Frame) (T' T : Ty) : Prop :=
   Ty.Sub T' T ∧ ((∃ D, T = .elem (.row D) ∨ T = .list (.row D)) → Φ'.instance = Φ.instance)
 
-/-- A structural derivation checks element types at every depth. A bounded
-derivation also checks each sequence against its annotated length. -/
-inductive LengthMode where
-  | bounded
-  | structural
-
-abbrev LengthMode.fits : LengthMode → Nat → Nat → Prop
-  | .bounded => (· ≤ ·)
-  | .structural => fun _ _ => True
-
 mutual
 
-/-- `Φ ⊨ v : T` within `n`. -/
-inductive ValTyFor (mode : LengthMode) (P : Program) (A : Annotations) :
-    Frame → Value → Ty → Nat → Prop where
-  | scalar {Φ : Frame} {v : Value} {E : Elem} {n : Nat} (h : v.OfElem E) :
-      ValTyFor mode P A Φ v (.elem E) n
-  | list {Φ : Frame} {ts : List Thunk} {E : Elem} {n : Nat} (hl : mode.fits ts.length n)
-      (h : ∀ t ∈ ts, ThunkTyFor mode P A Φ t (.elem E) 0) : ValTyFor mode P A Φ (.list ts) (.list E) n
+/-- `Φ ⊨ v : T`. -/
+inductive ValTy (P : Program) (A : Annotations) :
+    Frame → Value → Ty → Prop where
+  | scalar {Φ : Frame} {v : Value} {E : Elem} (h : v.OfElem E) :
+      ValTy P A Φ v (.elem E)
+  | list {Φ : Frame} {ts : List Thunk} {E : Elem}
+      (h : ∀ t ∈ ts, ThunkTy P A Φ t (.elem E)) : ValTy P A Φ (.list ts) (.list E)
   | keyed {Φ : Frame} {rows : List (Instance × List Value)} {S : Finset Nat} {ps : List KeyPart}
-      {n : Nat} (hl : mode.fits rows.length n) (hd : Distinct rows)
+      (hd : Distinct rows)
       (ho : ∀ a ∈ rows, ∀ b ∈ rows, KeyOrdered a.2 b.2)
-      (hi : ∀ r ∈ rows, InstTyFor mode P A r.1) (hs : ∀ r ∈ rows, r.1.definition ∈ S)
+      (hi : ∀ r ∈ rows, InstTy P A r.1) (hs : ∀ r ∈ rows, r.1.definition ∈ S)
       (hk : ∀ r ∈ rows, List.Forall₂ KeyPartOk r.2 ps) :
-      ValTyFor mode P A Φ (.keyed rows) (.keyed S ps) n
+      ValTy P A Φ (.keyed rows) (.keyed S ps)
   /-- A table with keys has the type of the list of its rows: the rows are the elements. -/
-  | keyedList {Φ : Frame} {rows : List (Instance × List Value)} {S : Finset Nat} {n : Nat}
-      (hl : mode.fits rows.length n) (hi : ∀ r ∈ rows, InstTyFor mode P A r.1)
-      (hs : ∀ r ∈ rows, r.1.definition ∈ S) : ValTyFor mode P A Φ (.keyed rows) (.list (.inst S)) n
-  | inst {Φ : Frame} {i : Instance} {S : Finset Nat} {n : Nat} (hi : InstTyFor mode P A i)
-      (hs : i.definition ∈ S) : ValTyFor mode P A Φ (.inst i) (.elem (.inst S)) n
-  | row {Φ : Frame} {i : Instance} {D n : Nat} (hi : InstTyFor mode P A i) (hd : i.definition = D)
-      (hr : RowOf P Φ i) : ValTyFor mode P A Φ (.inst i) (.elem (.row D)) n
+  | keyedList {Φ : Frame} {rows : List (Instance × List Value)} {S : Finset Nat}
+      (hi : ∀ r ∈ rows, InstTy P A r.1)
+      (hs : ∀ r ∈ rows, r.1.definition ∈ S) : ValTy P A Φ (.keyed rows) (.list (.inst S))
+  | inst {Φ : Frame} {i : Instance} {S : Finset Nat} (hi : InstTy P A i)
+      (hs : i.definition ∈ S) : ValTy P A Φ (.inst i) (.elem (.inst S))
+  | row {Φ : Frame} {i : Instance} {D : Nat} (hi : InstTy P A i) (hd : i.definition = D)
+      (hr : RowOf P Φ i) : ValTy P A Φ (.inst i) (.elem (.row D))
 
-/-- A thunk has a type at a frame, within `n`. -/
-inductive ThunkTyFor (mode : LengthMode) (P : Program) (A : Annotations) :
-    Frame → Thunk → Ty → Nat → Prop where
-  | ready {Φ : Frame} {v : Value} {T : Ty} {n : Nat} (h : ValTyFor mode P A Φ v T n) :
-      ThunkTyFor mode P A Φ (.ready v) T n
-  | pending {Φ Φ' : Frame} {Γ' : Scope} {ns : List Nat} {d : Nat} {a : Ann} {e : Expr}
-      {T' T : Ty} {n : Nat} (hf : FrameTyFor mode P A Φ' Γ' ns) (ho : Occ P A d Γ' ns e a)
-      (ht : Typed P Γ' e T') (hl : T'.IsSeq → mode.fits a.length n) (htr : Transports Φ' Φ T' T) :
-      ThunkTyFor mode P A Φ (.pending e Φ') T n
+/-- A thunk has a type at a frame. -/
+inductive ThunkTy (P : Program) (A : Annotations) :
+    Frame → Thunk → Ty → Prop where
+  | ready {Φ : Frame} {v : Value} {T : Ty} (h : ValTy P A Φ v T) :
+      ThunkTy P A Φ (.ready v) T
+  | pending {Φ Φ' : Frame} {Γ' : Scope} {d : Nat} {a : Ann} {e : Expr}
+      {T' T : Ty} (hf : FrameTy P A Φ' Γ') (ho : Occ P A d Γ' e a)
+      (ht : Typed P Γ' e T') (htr : Transports Φ' Φ T' T) :
+      ThunkTy P A Φ (.pending e Φ') T
 
-/-- An instance is well typed: every argument binds a member with a `given` and has its type within
-its length. -/
-inductive InstTyFor (mode : LengthMode) (P : Program) (A : Annotations) : Instance → Prop where
+/-- An instance is well typed: every argument binds a member with a `given` and has its type. -/
+inductive InstTy (P : Program) (A : Annotations) : Instance → Prop where
   | mk {d : Nat} {p : Key} {args : List (Nat × Thunk)}
       (hb : ∀ a ∈ args, ∃ (D : Definition) (m : MemberDecl),
         P.definitions[d]? = some D ∧ D.member a.1 = some m ∧ m.expr.IsGiven)
       (hs : ∀ a ∈ args, ∀ (D : Definition) (m : MemberDecl), P.definitions[d]? = some D →
-        D.member a.1 = some m → ThunkTyFor mode P A ((Instance.mk d p args).frame a.1) a.2 m.ty
-          (A.member d a.1).length) :
-      InstTyFor mode P A (.mk d p args)
+        D.member a.1 = some m → ThunkTy P A ((Instance.mk d p args).frame a.1) a.2 m.ty) :
+      InstTy P A (.mk d p args)
 
 /-- A frame is well typed for a scope: the types of the binders are well formed, its instance is a
-well-typed instance of the definition of the scope, and it binds each binder to a thunk of its type
-within its number. -/
-inductive FrameTyFor (mode : LengthMode) (P : Program) (A : Annotations) :
-    Frame → Scope → List Nat → Prop where
-  | mk {Φ : Frame} {Γ : Scope} {ns : List Nat}
-      (hw : ∀ T ∈ Γ.binders, T.WF P Γ.definition) (hi : InstTyFor mode P A Φ.instance)
+well-typed instance of the definition of the scope, and it binds each binder to a thunk of its type. -/
+inductive FrameTy (P : Program) (A : Annotations) :
+    Frame → Scope → Prop where
+  | mk {Φ : Frame} {Γ : Scope}
+      (hw : ∀ T ∈ Γ.binders, T.WF P Γ.definition) (hi : InstTy P A Φ.instance)
       (hd : Φ.instance.definition = Γ.definition) (hl : Φ.binders.length = Γ.binders.length)
-      (hn : ns.length = Γ.binders.length)
-      (hb : ∀ p ∈ Φ.binders.zip (Γ.binders.zip ns), ThunkTyFor mode P A Φ p.1 p.2.1 p.2.2) :
-      FrameTyFor mode P A Φ Γ ns
+      (hb : ∀ p ∈ Φ.binders.zip Γ.binders, ThunkTy P A Φ p.1 p.2) :
+      FrameTy P A Φ Γ
 
 end
 
-/-- An outcome has type `T` at a frame, within `n`: a value of that type, or any violation. -/
-def OutcomeTyFor (mode : LengthMode) (P : Program) (A : Annotations) (Φ : Frame) (T : Ty) (n : Nat) :
-    Outcome → Prop
-  | .val v => ValTyFor mode P A Φ v T n
+/-- An outcome has type `T` at a frame: a value of that type, or any violation. -/
+def OutcomeTy (P : Program) (A : Annotations) (Φ : Frame) (T : Ty) : Outcome → Prop
+  | .val v => ValTy P A Φ v T
   | .violation .. => True
-
-abbrev ValTy := ValTyFor .bounded
-namespace ValTy
-export ValTyFor (scalar list keyed keyedList inst row)
-end ValTy
-
-abbrev ThunkTy := ThunkTyFor .bounded
-namespace ThunkTy
-export ThunkTyFor (ready pending)
-end ThunkTy
-
-abbrev InstTy := InstTyFor .bounded
-namespace InstTy
-export InstTyFor (mk)
-end InstTy
-
-abbrev FrameTy := FrameTyFor .bounded
-namespace FrameTy
-export FrameTyFor (mk)
-end FrameTy
-
-abbrev OutcomeTy := OutcomeTyFor .bounded
 
 /-! ## Theorem 1: type soundness -/
 
 /-- Every place of an answer that a plan and an accepted request make has a frame well typed for a
 scope in which its expression is an occurrence, and its outcome has every type that the expression
-has, within its length. Its expression is typed, unless it is the size of a unit (`sizeOf`), which is
+has. Its expression is typed, unless it is the size of a unit (`sizeOf`), which is
 no part of a program and has no type (theorem 1). -/
-def TypeSoundness (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
-  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es,
-    ∃ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat),
-      Occ c.prog A d Γ ns e.place.expr a ∧
-      FrameTy c.prog A e.place.frame Γ ns ∧
+def TypeSoundness (c : Ctx) (A : Annotations) (es : List Entry) : Prop :=
+  Setup c A → SweepLaw c es → ∀ e ∈ es,
+    ∃ (d : Nat) (Γ : Scope) (a : Ann),
+      Occ c.prog A d Γ e.place.expr a ∧
+      FrameTy c.prog A e.place.frame Γ ∧
       (∀ T, Typed c.prog Γ e.place.expr T →
-        OutcomeTy c.prog A e.place.frame T a.length e.outcome) ∧
+        OutcomeTy c.prog A e.place.frame T e.outcome) ∧
       ((∀ m u, e.place.expr ≠ .sizeOf m u) → ∃ T, Typed c.prog Γ e.place.expr T)
 
-/-- The length holds for every well-typed frame, reachable or not: in an answer that a plan and an
-accepted request make, swept or not, a place whose frame is well typed for a scope, whose expression
-is an occurrence in it and is typed `T`, has an outcome of type `T` within its length (12, theorem 1). -/
-def LengthSoundness (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
-  Setup c A L → IsAnswer c es → ∀ e ∈ es,
-    ∀ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat),
-      Occ c.prog A d Γ ns e.place.expr a →
-      FrameTy c.prog A e.place.frame Γ ns →
+/-- The type holds for every well-typed frame, reachable or not: in an answer for a request of a
+plan, swept or not, a place whose frame is well typed for a scope, whose expression is an occurrence
+in it and is typed `T`, has an outcome of type `T` (12, theorem 1). -/
+def FrameSoundness (c : Ctx) (A : Annotations) (es : List Entry) : Prop :=
+  Setup c A → IsAnswer c es → ∀ e ∈ es,
+    ∀ (d : Nat) (Γ : Scope) (a : Ann),
+      Occ c.prog A d Γ e.place.expr a →
+      FrameTy c.prog A e.place.frame Γ →
       ∀ T, Typed c.prog Γ e.place.expr T →
-        OutcomeTy c.prog A e.place.frame T a.length e.outcome
+        OutcomeTy c.prog A e.place.frame T e.outcome
 
 /-! ## Theorem 6: units -/
 
@@ -301,10 +262,10 @@ def DerivedTablesLinked (P : Program) (A : Annotations) : Prop :=
 
 /-- A value that an expression of type `measure(M)` gives is an amount of `M` (a corollary of
 `TypeSoundness`: `ValTy.scalar` and `Value.OfElem`). -/
-def AmountsOfTheirMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
-  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es,
-    ∃ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat),
-      Occ c.prog A d Γ ns e.place.expr a ∧ FrameTy c.prog A e.place.frame Γ ns ∧
+def AmountsOfTheirMeasure (c : Ctx) (A : Annotations) (es : List Entry) : Prop :=
+  Setup c A → SweepLaw c es → ∀ e ∈ es,
+    ∃ (d : Nat) (Γ : Scope) (a : Ann),
+      Occ c.prog A d Γ e.place.expr a ∧ FrameTy c.prog A e.place.frame Γ ∧
       ∀ M, Typed c.prog Γ e.place.expr (.elem (.measure M)) →
         ∀ v, e.outcome = .val v →
           (∃ q, v = .amt q M ∧ Fits q) ∨
@@ -334,34 +295,34 @@ def ReadsOfOneMeasure (es : List Entry) (ps : List Place) : Prop :=
     ∀ m ∈ o.measures, ∀ m' ∈ o'.measures, m = m'
 
 /-- The ends of a range are amounts of one measure (the places `lo` and `hi` an entry reads). -/
-def RangesOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
-  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es, ∀ lo hi,
+def RangesOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) : Prop :=
+  Setup c A → SweepLaw c es → ∀ e ∈ es, ∀ lo hi,
     e.place.expr = .range lo hi → ReadsOfOneMeasure es e.reads
 
 /-- The amount that `member` tests and the ends of its range are of one measure (the places `x` and
 `r` an entry reads; the measures of the value of `r` are those of its ends). -/
-def MembersOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
-  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es, ∀ x r,
+def MembersOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) : Prop :=
+  Setup c A → SweepLaw c es → ∀ e ∈ es, ∀ x r,
     e.place.expr = .member x r → ReadsOfOneMeasure es e.reads
 
 /-- The amounts that a sum adds, of the body of every element, are of one measure, and of the
 measure of its type when that is one. -/
-def SumsOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
-  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es, ∀ l b ty,
+def SumsOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) : Prop :=
+  Setup c A → SweepLaw c es → ∀ e ∈ es, ∀ l b ty,
     e.place.expr = .sum l b ty → ReadsOfOneMeasure es e.reads ∧
       ∀ m, ty = .measure m → ∀ p ∈ e.reads, ∀ o, Memo.ofEntries es p = some o →
         ∀ m' ∈ o.measures, m' = m
 
 /-- The keys by which a sort orders are amounts of one measure (the places of the key of every
 element an entry reads). -/
-def SortsOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
-  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es, ∀ l k dir,
+def SortsOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) : Prop :=
+  Setup c A → SweepLaw c es → ∀ e ∈ es, ∀ l k dir,
     e.place.expr = .sort l k dir → ReadsOfOneMeasure es e.reads
 
 /-- The parts of the keys that `unique` and `index` compare, at one position of the keys of two
 elements of the list, are amounts of one measure. -/
-def KeyedOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
-  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es, ∀ l,
+def KeyedOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) : Prop :=
+  Setup c A → SweepLaw c es → ∀ e ∈ es, ∀ l,
     (e.place.expr = .unique l ∨ e.place.expr = .index l) →
     ∀ v ts, Memo.ofEntries es ⟨e.place.frame, l⟩ = some (.val v) → v.asList? = some ts →
     ∀ t ∈ ts, ∀ t' ∈ ts, ∀ rt rt' j j' ps ps',
@@ -372,8 +333,8 @@ def KeyedOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry)
 
 /-- The values that `lookup` matches are amounts of the measure of the part of the key they are
 matched with, in every row of the table. -/
-def LookupsOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
-  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es, ∀ t ks,
+def LookupsOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) : Prop :=
+  Setup c A → SweepLaw c es → ∀ e ∈ es, ∀ t ks,
     e.place.expr = .lookup t ks →
     ∀ rows, Memo.ofEntries es ⟨e.place.frame, t⟩ = some (.val (.keyed rows)) →
       ∀ r ∈ rows, ∀ (i : Nat) (part : Value) (k : Expr), r.2[i]? = some part → ks[i]? = some k →

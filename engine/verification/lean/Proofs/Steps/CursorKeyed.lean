@@ -88,8 +88,8 @@ theorem elemScan_mono {c : Ctx} {M M' : Memo} (hM : ∀ x v, M x = some v → M'
 
 /-- The first pass of `unique` and `index` from the element `j`: when it needs a place at the
 element `k`, every element from `j` to `k` is read in full in the memo. -/
-theorem keyed_trace {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo0 : eval.outcome.Memo} {es0 : List Entry} (hE0 : StepEnv ctx heap0 c L memo0 es0)
+theorem keyed_trace {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ctx}
+    {memo0 : eval.outcome.Memo} {es0 : List Entry} (hE0 : StepEnv ctx heap0 c memo0 es0)
     (fr : Usize) (index : Bool) (p : eval.outcome.Place) (v n : Usize) (x : Value)
     (ts : List Ir.Thunk) (hv : ValueRep ctx.program.exprs.nodes.val heap0 v.val x)
     (hts : x.asList? = some ts) (hn : n.val = ts.length) :
@@ -100,7 +100,7 @@ theorem keyed_trace {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ctx} 
           ∀ i (hi : i < ts.length), j.val ≤ i → i < k.val →
             ∃ rs os, elemScan c (Memo.ofEntries es0) ts[i] = .done rs os := by
   have hroom := listRoom_of_env hE0
-  have hlen : ts.length ≤ 2 ^ 30 := hroom.asList_len hv hts
+  have hlen : ts.length ≤ (Usize.max / 64) := hroom.asList_len hv hts
   intro d
   induction d with
   | zero =>
@@ -145,7 +145,7 @@ theorem keyed_trace {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ctx} 
         | done rs os =>
           rw [hS] at hpost
           obtain ⟨rfl, -⟩ := hpost
-          obtain ⟨i, hi, hiv⟩ := usize_succ (k := j) (by have := hroom.1; omega)
+          obtain ⟨i, hi, hiv⟩ := usize_succ (k := j) (by have := hroom.slack; omega)
           simp only [hi, bind_ok] at hb
           rcases hcase with ⟨x', rfl, hloop⟩ | rfl
           · simp only [ok.injEq, cont.injEq] at hb
@@ -161,8 +161,8 @@ theorem keyed_trace {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ctx} 
 
 /-- The first pass of `unique` and `index`, in a memo in which every element before `k` is read in
 full: from 0 it gives what it gives from `k`. -/
-theorem keyed_replay {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem keyed_replay {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (fr : Usize) (index : Bool) (p : eval.outcome.Place) (v n : Usize) (x : Value)
     (ts : List Ir.Thunk) (hv : ValueRep ctx.program.exprs.nodes.val heap v.val x)
     (hts : x.asList? = some ts) (hn : n.val = ts.length) (k : Usize) (hk : k.val ≤ n.val)
@@ -171,7 +171,7 @@ theorem keyed_replay {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} 
     eval.steps_lists.step_keyed_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo fr index p v n 0#usize =
       eval.steps_lists.step_keyed_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo fr index p v n k := by
   have hroom := listRoom_of_env hE
-  have hlen : ts.length ≤ 2 ^ 30 := hroom.asList_len hv hts
+  have hlen : ts.length ≤ (Usize.max / 64) := hroom.asList_len hv hts
   unfold eval.steps_lists.step_keyed_loop0
   apply cursor_loop_skip_usize _ (fun j => (heap, j)) k
   intro j hjk
@@ -193,14 +193,14 @@ theorem keyed_replay {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} 
     | Need _ => exact hpost.elim
     | Got pl item =>
       obtain ⟨rfl, -⟩ := hpost
-      obtain ⟨i, hi, hiv⟩ := usize_succ (k := j) (by have := hroom.1; omega)
+      obtain ⟨i, hi, hiv⟩ := usize_succ (k := j) (by have := hroom.slack; omega)
       exact ⟨i, hiv, by simp [hi]⟩
 
 theorem keyed_cursor {ctx : eval.context.Ctx} {heap0 heap1 heap : eval.heap.Heap} {c : Ctx}
-    {L : Limits} {memo0 memo : eval.outcome.Memo} {es0 es : List Entry}
+    {memo0 memo : eval.outcome.Memo} {es0 es : List Entry}
     (place : eval.outcome.Place) (l : Usize) (index : Bool)
     (Φ : Frame) (le : Expr) (q : eval.outcome.Place) (k : Usize)
-    (hE0 : StepEnv ctx heap0 c L memo0 es0) (hE : StepEnv ctx heap c L memo es)
+    (hE0 : StepEnv ctx heap0 c memo0 es0) (hE : StepEnv ctx heap c memo es)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap0 place.frame.val Φ)
     (hl : ExprRep ctx.program.exprs.nodes.val l.val le)
     (hrun : eval.steps_lists.step_keyed ctx heap0 memo0 place l index 0#usize =

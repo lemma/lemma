@@ -21,19 +21,19 @@ namespace Lemma.Ir.QueryDepthW.TS
 
 open Classical QueryTwo AbsStep Lemma.Link
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : Late.World} {A : Annotations}
 
 /-! ## Rigid witnesses -/
 
 /-- **A rigid witness** is a value the place may have, of a place that may have no `present` source,
 or a boolean of the mode `cond`. -/
-theorem witness_rigid {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (c' : Ctx) (m : Mode) {v : Value}
+theorem witness_rigid {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (c' : Ctx) (m : Mode) {v : Value}
     (ho : .val v ∈ witnesses c' ρ a.rep m) (hr : v.Rigid) :
-    MayOut w ρ (.val v) ∧ (¬ MayBePresent w ρ ∨ (m = .cond ∧ ∃ x : Bool, v = .bool x)) := by
+    Late.MayOut w ρ (.val v) ∧ (¬ Late.MayBePresent w ρ ∨ (m = .cond ∧ ∃ x : Bool, v = .bool x)) := by
   obtain ⟨x, hx, -, hxe⟩ := witness_real h c' m ho
   rw [hxe v rfl] at hx
   refine ⟨hx, ?_⟩
-  by_cases hp : MayBePresent w ρ
+  by_cases hp : Late.MayBePresent w ρ
   swap
   · exact Or.inl hp
   obtain ⟨p, hrep⟩ := h.top.mpr hp
@@ -63,25 +63,25 @@ theorem witness_rigid {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (c' : Ctx) (
 /-! ## Sizes -/
 
 /-- **A witness of the size of a unit** is a number greater than zero, but in the mode `cond`. -/
-theorem witness_size (H : Hyp w A L) {ρ : Place} (hg : GoodP w A ρ) {a : ARec} (h : ARec.Rep w ρ a) {m : Mode} (hm : m ≠ .cond)
+theorem witness_size (F : Family.FamWorld w A) {ρ : Place} (hg : Late.GoodP w A ρ) {a : ARec} (h : Late.ARec.Rep w ρ a) {m : Mode} (hm : m ≠ .cond)
     {Φ : Frame} {mm u : Nat} (hρ : ρ = ⟨Φ, .sizeOf mm u⟩) {v : Value}
     (ho : .val v ∈ witnesses w.ctx ρ a.rep m) : ∃ x, scaleFactor v = some x := by
   obtain ⟨x, hx, -, hxe⟩ := witness_real h w.ctx m ho
   rw [hxe v rfl] at hx
   subst hρ
-  have hrig : v.Rigid := QuerySimGiven.mayOut_sizeOf_scalar hx v rfl
+  have hrig : v.Rigid := QuerySimGiven.mayOut_sizeOf_scalar (hx.sound F.sound) v rfl
   obtain ⟨-, hnp | ⟨hc, -⟩⟩ := witness_rigid h w.ctx m ho hrig
   swap
   · exact absurd hc hm
-  exact pinned_size_factor H hg hx hnp
+  exact pinned_size_factor F hg hx hnp
 
-theorem witness_size_memo (H : Hyp w A L) {R : Place → ARec} {m : Mode}
+theorem witness_size_memo (F : Family.FamWorld w A) {R : Place → ARec} {m : Mode}
     {rs : List Place} {N : Memo} (hm : m ≠ .cond) (hW : WitMemo w.ctx R m rs N)
-    (hdom : ∀ ρ x, N ρ = some x → ρ ∈ rs) (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ))
-    (hg : ∀ ρ ∈ rs, GoodP w A ρ) : SizeInputsOk N := by
+    (hdom : ∀ ρ x, N ρ = some x → ρ ∈ rs) (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ))
+    (hg : ∀ ρ ∈ rs, Late.GoodP w A ρ) : SizeInputsOk N := by
   intro Φ mm u v hv
   have mem := hdom _ _ hv
-  exact witness_size H (hg _ mem) (hA _ mem) hm rfl (hW _ mem _ hv)
+  exact witness_size F (hg _ mem) (hA _ mem) hm rfl (hW _ mem _ hv)
 
 /-- The instance that the rule of an application makes. -/
 def applyInst (Φ : Frame) (f n : Nat) (args : List (Nat × Expr)) : Instance :=
@@ -89,11 +89,11 @@ def applyInst (Φ : Frame) (f n : Nat) (args : List (Nat × Expr)) : Instance :=
     (args.map fun a => (a.1, Thunk.pending a.2 Φ))
 
 /-- An application may only be the instance its rule makes, at any place (the induction). -/
-theorem apply_mayOut_gen : ∀ {π : Place} {o : Outcome}, MayOut w π o → ∀ f n args,
+theorem apply_mayOut_gen : ∀ {π : Place} {o : Outcome}, Late.MayOut w π o → ∀ f n args,
     π.expr = .apply f n args → o = .val (.inst (applyInst π.frame f n args))
   | _, _, .step hA _, f, n, args, he => by
     cases hA with
-    | step hs _ _ _ =>
+    | step hs _ _ =>
       cases hs <;> simp at he
       obtain ⟨rfl, rfl, rfl⟩ := he
       rfl
@@ -121,10 +121,11 @@ theorem apply_mayOut_gen : ∀ {π : Place} {o : Outcome}, MayOut w π o → ∀
   | _, _, .pickFree hx .., _, _, _, he => by simp only at he; simp [he, Expr.picksFrom?] at hx
   | _, _, .product .., _, _, _, he => by simp at he
   | _, _, .changing hb .., _, _, _, he => by simp only at he; simp [he, Expr.bodyOp?] at hb
+  | _, _, .lateMember .., _, _, _, he => by simp at he
 
 /-- **An application may only be the instance its rule makes**: no violation, no rigid value. -/
 theorem apply_mayOut {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)} {o : Outcome}
-    (h : MayOut w ⟨Φ, .apply f n args⟩ o) : o = .val (.inst (applyInst Φ f n args)) :=
+    (h : Late.MayOut w ⟨Φ, .apply f n args⟩ o) : o = .val (.inst (applyInst Φ f n args)) :=
   apply_mayOut_gen h f n args rfl
 
 /-! ## Witnesses of lists and of pending places -/
@@ -132,8 +133,8 @@ theorem apply_mayOut {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)} {o : O
 /-- **A witness that is a list or a table is of a place that may have no `present` source**: a `top`
 record holds no lists (`topLists`), and its other witnesses are violations, booleans, instances and
 values that are no lists. -/
-theorem listLike_witness_notPresent {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (c : Ctx) (m : Mode)
-    {v : Value} (ho : .val v ∈ witnesses c ρ a.rep m) (hl : v.IsListLike) : ¬ MayBePresent w ρ := by
+theorem listLike_witness_notPresent {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (c : Ctx) (m : Mode)
+    {v : Value} (ho : .val v ∈ witnesses c ρ a.rep m) (hl : v.IsListLike) : ¬ Late.MayBePresent w ρ := by
   intro hp
   obtain ⟨p, hrep⟩ := h.top.mpr hp
   have hparts : .val v ∉ partOuts p := fun hv => by
@@ -167,12 +168,12 @@ theorem listLike_witness_notPresent {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a
 rows of `Supplied`: its rule gives only `present`. -/
 theorem pendingGiven_val {Φ : Frame} {l : Nat} (hb : Φ.instance.argument l = none)
     (hr : w.ctx.req (Φ.instance.path ++ [.label l]) = none) {v : Value}
-    (h : MayOut w ⟨Φ, .given l none⟩ (.val v)) : v.Rigid ∨ v.IsListLike := by
+    (h : Late.MayOut w ⟨Φ, .given l none⟩ (.val v)) : v.Rigid ∨ v.IsListLike := by
   generalize hq : Outcome.val v = q at h
   cases h with
   | step hA _ =>
     cases hA with
-    | step hs _ _ _ =>
+    | step hs _ _ =>
       cases hs with
       | givenBound hb' _ =>
         rw [hb] at hb'
@@ -201,11 +202,10 @@ theorem pendingGiven_val {Φ : Frame} {l : Nat} (hb : Φ.instance.argument l = n
 rule gives `present`. -/
 theorem pendingGiven_present {Φ : Frame} {l : Nat} (hb : Φ.instance.argument l = none)
     (hr : w.ctx.req (Φ.instance.path ++ [.label l]) = none) :
-    MayBePresent w ⟨Φ, .given l none⟩ :=
-  ⟨_, MayOut.step (M := fun _ => none)
-    (AStep.step (Step.givenPresent hb hr) (fun ⟨k, hk, _⟩ => by cases hk)
-      (fun l' b' hb' => by simp [Expr.bodyOp?] at hb')
-      (hasPresent_depth (Outcome.raise_present_hasPresent _ _) _)) (none_reads _),
+    Late.MayBePresent w ⟨Φ, .given l none⟩ :=
+  ⟨_, Late.MayOut.step (M := fun _ => none)
+    (Late.AStep.step (Step.givenPresent hb hr) (fun ⟨k, hk, _⟩ => by cases hk)
+      (fun l' b' hb' => by simp [Expr.bodyOp?] at hb')) (none_reads _),
     Outcome.raise_present_hasPresent _ _⟩
 
 /-! ## `EntryOk` and `MemoOk` -/
@@ -214,7 +214,7 @@ theorem pendingGiven_present {Φ : Frame} {l : Nat} (hb : Φ.instance.argument l
 instance its rule makes (an application may be nothing else), and a list at a `given` is of a place
 that may have no `present` source, so its rule gives it (`AStep.step`; `AStep.supplied` makes the place
 `present`). -/
-theorem entryOk_witness {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (m : Mode) {o : Outcome}
+theorem entryOk_witness (T : w.Tops) {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (m : Mode) {o : Outcome}
     (ho : o ∈ witnesses w.ctx ρ a.rep m) : Lemma.Link.EntryOk w.ctx ρ o := by
   obtain ⟨x, hx, hcov, hxe⟩ := witness_real h w.ctx m ho
   obtain ⟨Φ, e⟩ := ρ
@@ -240,28 +240,28 @@ theorem entryOk_witness {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (m : Mode)
     have hxo := hxe _ rfl
     subst hxo
     have hnp := listLike_witness_notPresent h w.ctx m ho ⟨ts, rfl⟩
-    rcases classify hx with hp | ⟨M, rs, hA, -⟩
+    rcases classify T hx with hp | ⟨M, rs, hA, -⟩
     · exact absurd hp hnp
     generalize hq : Outcome.val (Value.list ts) = q at hA
     cases hA with
-    | step hs _ _ _ =>
+    | step hs _ _ =>
       subst hq
       exact ⟨_, _, hs⟩
     | supplied hb hD hm hs _ =>
-      exact absurd (present_of fun _ hv => MayOut.opened hb hD hm hs hv) hnp
+      exact absurd (present_of fun _ hv => Late.MayOut.opened hb hD hm hs hv) hnp
     | openReads => exact absurd hq (Ne.symm (raise_not_val _ _ _ _))
     | keys hx => rcases hx with ⟨h, _⟩ | ⟨h, _⟩ <;> cases h
 
 /-- **The memo of witnesses is a memo of a rule** (`MemoOk`): one entry per place (the Rust memo keeps
 one, `hnd`), each a witness of the exact record of its place. -/
-theorem memoOk_witnesses {R : Place → ARec} {m : Mode} {rs : List Place} {ws : List Entry}
+theorem memoOk_witnesses (T : w.Tops) {R : Place → ARec} {m : Mode} {rs : List Place} {ws : List Entry}
     (hnd : (ws.map (·.place)).Nodup) (hW : WitMemo w.ctx R m rs (Memo.ofEntries ws))
-    (hdom : ∀ ρ x, Memo.ofEntries ws ρ = some x → ρ ∈ rs) (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) :
+    (hdom : ∀ ρ x, Memo.ofEntries ws ρ = some x → ρ ∈ rs) (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) :
     Lemma.Link.MemoOk w.ctx ws := by
   refine ⟨hnd, fun e he => ?_⟩
   have hM := Memo.ofEntries_of_mem hnd he
   have hρ := hdom _ _ hM
-  exact entryOk_witness (hA _ hρ) m (hW _ hρ _ hM)
+  exact entryOk_witness T (hA _ hρ) m (hW _ hρ _ hM)
 
 /-! ## `PendingOk` -/
 
@@ -272,7 +272,7 @@ rigid or lists, and a `top` record holds no lists). In the mode `cond` the witne
 boolean `given` is not `present`, so the statement needs `m ≠ .cond`. -/
 theorem pendingOk_witnesses {R : Place → ARec} {m : Mode} {rs : List Place} {M : Memo}
     (hm : m ≠ .cond) (hW : WitMemo w.ctx R m rs M) (hdom : ∀ ρ x, M ρ = some x → ρ ∈ rs)
-    (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) : Lemma.Link.PendingGivenOk w.ctx M := by
+    (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) : Lemma.Link.PendingGivenOk w.ctx M := by
   intro Φ l o hM hb hr
   have hρ := hdom _ _ hM
   have h := hA _ hρ
@@ -305,34 +305,47 @@ theorem pendingOk_witnesses {R : Place → ARec} {m : Mode} {rs : List Place} {M
 
 /-! ## `StepSide` -/
 
-/-- The field `cost` of `StepSide`: the distinct places that the rule reads and the elements of what
-it gives are within `longest`. For a memo of witnesses it rests on the room of the query, which the
-planner bounds; it is a premise of `stepSide_witnesses`. -/
+/-- The field `cost` of `StepSide`: the distinct places that the rule reads, and the elements of what
+a rule that goes through them gives, have the room of a step. `rule_room` of `machine.rs` checks
+it before `search` steps a rule, so it is a premise of `stepSide_witnesses`. -/
 def SideCost (c : Ctx) (M : Memo) (π : Place) : Prop :=
-  ∀ rs o, Step c M π rs o → rs.dedup.length ≤ longest ∧ o.listLen ≤ longest
+  ∀ rs o, Step c M π rs o → rs.dedup.length ≤ Aeneas.Std.Usize.max / 64 ∧
+    (π.expr.GivesRows → o.listLen ≤ Aeneas.Std.Usize.max / 64)
 
-/-- The places that `search` of `astep.rs` steps in the mode `m`: no `unique` and no `index`
-(`lists::keyed` calls `keyed_out` and never `step`), and the mode `cond` only for `and`, `or` and
-`choose`. -/
+/-- The field `keyedRaw` of `StepSide`: the outcomes that a `unique` or an `index` reads, each as
+often as it is read, have room. `step_room` of the reads of the keys in `lists.rs` checks it before
+`search` steps the rule, so it is a premise of `stepSide_witnesses`. -/
+def SideRaw (c : Ctx) (M : Memo) (π : Place) : Prop :=
+  ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ v ts rs os,
+    M ⟨π.frame, le⟩ = some (.val v) → v.asList? = some ts → Keys c M ts rs os →
+    os.length ≤ Aeneas.Std.Usize.max / 8
+
+/-- Only `unique` and `index` have the premise `SideRaw`. -/
+theorem sideRaw_of_ne {c : Ctx} {M : Memo} {π : Place}
+    (h : ∀ le, π.expr ≠ .unique le ∧ π.expr ≠ .index le) : SideRaw c M π :=
+  fun le hx => False.elim (hx.elim (h le).1 (h le).2)
+
+/-- The places that `search` of `astep.rs` steps in the mode `m`: the mode `cond` is only for
+`and`, `or` and `choose`. -/
 def SearchStep (m : Mode) (π : Place) : Prop :=
-  (∀ le, π.expr ≠ .unique le ∧ π.expr ≠ .index le) ∧
-    (m = .cond → (∃ os, π.expr = .and os ∨ π.expr = .or os) ∨ ∃ d bs ty, π.expr = .choose d bs ty)
+  m = .cond → (∃ os, π.expr = .and os ∨ π.expr = .or os) ∨ ∃ d bs ty, π.expr = .choose d bs ty
 
 /-- **`StepSide` of a memo of witnesses** at a good place that `search` steps (`SearchStep`), in a
-world of a plan: every field but `cost`, which is the premise `hcost` (`SideCost`). The memo is one
+world of a plan: every field but `cost` and `keyedRaw`, which are the premises `hcost` (`SideCost`)
+and `hraw` (`SideRaw`). The memo is one
 of witnesses of the exact records `R` of good places `rs` that it is at. -/
-theorem stepSide_witnesses (H : Hyp w A L) (hR : Lemma.Link.StepInput w.ctx)
+theorem stepSide_witnesses (F : Family.FamWorld w A) (hR : Lemma.Link.StepInput w.ctx)
     {R : Place → ARec} {m : Mode} {rs : List Place} {M : Memo}
     (hW : WitMemo w.ctx R m rs M) (hdom : ∀ ρ x, M ρ = some x → ρ ∈ rs)
-    (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, GoodP w A ρ)
-    {π : Place} (hgπ : GoodP w A π) (hst : SearchStep m π)
-    (hcost : SideCost w.ctx M π) : Lemma.Link.StepSide w.ctx M π := by
-  obtain ⟨d, Γ, ns, a, hP⟩ := Family.good_placeTyW hgπ
+    (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, Late.GoodP w A ρ)
+    {π : Place} (hgπ : Late.GoodP w A π) (hst : SearchStep m π)
+    (hcost : SideCost w.ctx M π) (hraw : SideRaw w.ctx M π) : Lemma.Link.StepSide w.ctx M π := by
+  obtain ⟨d, Γ, a, hP⟩ := Family.good_placeTyW hgπ
   have hM : ∀ e, π.expr = e → (∀ os, e ≠ .and os ∧ e ≠ .or os) → (∀ d bs ty, e ≠ .choose d bs ty) →
       MemoTyW w.ctx.prog A M := by
     intro e he hj hc
-    refine memoTyW_witnesses_of_ne_cond H w.ctx (fun hm => ?_) hW hdom hA hg
-    rcases hst.2 hm with ⟨os, h | h⟩ | ⟨d, bs, ty, h⟩
+    refine memoTyW_witnesses_of_ne_cond F w.ctx (fun hm => ?_) hW hdom hA hg
+    rcases hst hm with ⟨os, h | h⟩ | ⟨d, bs, ty, h⟩
     · exact (hj os).1 (he ▸ h)
     · exact (hj os).2 (he ▸ h)
     · exact hc d bs ty (he ▸ h)
@@ -348,7 +361,7 @@ theorem stepSide_witnesses (H : Hyp w A L) (hR : Lemma.Link.StepInput w.ctx)
       product := ?_
       sort := ?_
       keyedTable := ?_
-      keyedRaw := fun le hx => False.elim (hx.elim (hst.1 le).1 (hst.1 le).2)
+      keyedRaw := hraw
       keyedRangeLast := ?_
       lookupDistinct := ?_
       lookupRangeLast := ?_
@@ -357,59 +370,62 @@ theorem stepSide_witnesses (H : Hyp w A L) (hR : Lemma.Link.StepInput w.ctx)
   · intro fl hx
     simp only at hx
     subst hx
-    exact side_unitFits H hP
+    exact side_unitFits F.hyp hP
   · intro fl os hx hgs
     simp only at hx hgs
     subst hx
-    exact side_unitSizes H (hM _ rfl (by simp) (by simp)) hP hgs
+    exact side_unitSizes F.hyp (hM _ rfl (by simp) (by simp)) hP hgs
   · intro op xs hx os vals hgs hvals
     simp only at hx hgs ⊢
     subst hx
-    exact side_prim H (hM _ rfl (by simp) (by simp)) hlit hP hgs hvals
+    exact side_prim F.hyp (hM _ rfl (by simp) (by simp)) hlit hP hgs hvals
   · intro l b ty hx
     simp only at hx ⊢
     subst hx
-    exact side_sum H (hM _ rfl (by simp) (by simp)) hP
+    exact side_sum F.hyp (hM _ rfl (by simp) (by simp)) hP
   · intro l b hx
     simp only at hx ⊢
     subst hx
-    exact side_product H (hM _ rfl (by simp) (by simp)) hP
+    exact side_product F.hyp (hM _ rfl (by simp) (by simp)) hP
   · intro l k dir hx
     simp only at hx ⊢
     subst hx
-    exact side_sort H (hM _ rfl (by simp) (by simp)) hP
+    exact side_sort F.hyp (hM _ rfl (by simp) (by simp)) hP
+  · intro le _ rl hm
+    have hρ := hdom _ _ hm
+    have ho := hW _ hρ _ hm
+    obtain ⟨y, hy, -, hye⟩ := witness_real (hA _ hρ) w.ctx m ho
+    rw [hye _ rfl] at hy
+    exact (pinned_keyed F _ (hg _ hρ) _ hy
+      (listLike_witness_notPresent (hA _ hρ) w.ctx m ho ⟨_, rfl⟩) rl rfl).2
   · intro le hx
-    rcases hx with hx | hx
-    · exact absurd hx (hst.1 le).1
-    · exact absurd hx (hst.1 le).2
-  · intro le hx
-    rcases hx with hx | hx
-    · exact absurd hx (hst.1 le).1
-    · exact absurd hx (hst.1 le).2
+    simp only at hx ⊢
+    exact side_keyedRangeLast F.hyp
+      (hM _ rfl (by rcases hx with rfl | rfl <;> simp) (by rcases hx with rfl | rfl <;> simp)) hx hP
   · intro xt xks hx
     simp only at hx ⊢
     subst hx
-    exact side_lookupDistinct H (hM _ rfl (by simp) (by simp)) hP
+    exact side_lookupDistinct F.hyp (hM _ rfl (by simp) (by simp)) hP
   · intro xt xks hx rows hm r hr
     simp only at hm
     have hρ := hdom _ _ hm
     have ho := hW _ hρ _ hm
     obtain ⟨y, hy, -, hye⟩ := witness_real (hA _ hρ) w.ctx m ho
     rw [hye _ rfl] at hy
-    exact pinned_keyed H _ (hg _ hρ) _ hy
-      (listLike_witness_notPresent (hA _ hρ) w.ctx m ho ⟨_, rfl⟩) rows rfl r hr
+    exact (pinned_keyed F _ (hg _ hρ) _ hy
+      (listLike_witness_notPresent (hA _ hρ) w.ctx m ho ⟨_, rfl⟩) rows rfl).1 r hr
   · intro l fb hx
     simp only at hx
     subst hx
     have ne : m ≠ .cond := by
       intro hm
-      rcases hst.2 hm with ⟨os, h | h⟩ | ⟨d, bs, ty, h⟩ <;> cases h
-    exact ⟨pendingOk_witnesses ne hW hdom hA,witness_size_memo H ne hW hdom hA hg⟩
+      rcases hst hm with ⟨os, h | h⟩ | ⟨d, bs, ty, h⟩ <;> cases h
+    exact ⟨pendingOk_witnesses ne hW hdom hA,witness_size_memo F ne hW hdom hA hg⟩
   · intro fs hx
     simp only at hx
     subst hx
-    refine witness_size_memo H (fun hm => ?_) hW hdom hA hg
-    rcases hst.2 hm with ⟨os, h | h⟩ | ⟨d, bs, ty, h⟩ <;> cases h
+    refine witness_size_memo F (fun hm => ?_) hW hdom hA hg
+    rcases hst hm with ⟨os, h | h⟩ | ⟨d, bs, ty, h⟩ <;> cases h
 
 /-! ## `StepAt` and `StepCursor` for a step of `search` -/
 
@@ -418,7 +434,7 @@ theorem stepSide_witnesses (H : Hyp w A L) (hR : Lemma.Link.StepInput w.ctx)
 and `StepSide` (`stepSide_witnesses`, `cost` the premise `hcost`). The Rust facts are the premises
 of the first two lines: the context and the heap, and the Rust memo `memo` stands for the entries
 `ws`, one per place (`hnd`). -/
-theorem witnesses_stepReady (H : Hyp w A L) (hann : w.ctx.ann = A)
+theorem witnesses_stepReady (F : Family.FamWorld w A) (hann : w.ctx.ann = A)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {memo : eval.outcome.Memo} {ws : List Entry}
     (hC : Lemma.Link.CtxRep ctx heap w.ctx) (hWf : Lemma.Link.WfCtx ctx heap)
     (hR : Lemma.Link.StepInput w.ctx) (hδ : w.ctx.δ = Lemma.Proofs.δRust)
@@ -428,18 +444,19 @@ theorem witnesses_stepReady (H : Hyp w A L) (hann : w.ctx.ann = A)
     {R : Place → ARec} {m : Mode} {rs : List Place}
     (hW : WitMemo w.ctx R m rs (Memo.ofEntries ws))
     (hdom : ∀ ρ x, Memo.ofEntries ws ρ = some x → ρ ∈ rs)
-    (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, GoodP w A ρ)
-    {π : Place} (hgπ : GoodP w A π) (hst : SearchStep m π)
-    (hcost : SideCost w.ctx (Memo.ofEntries ws) π) :
-    Lemma.Link.StepEnv ctx heap w.ctx L memo ws ∧
+    (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, Late.GoodP w A ρ)
+    {π : Place} (hgπ : Late.GoodP w A π) (hst : SearchStep m π)
+    (hcost : SideCost w.ctx (Memo.ofEntries ws) π)
+    (hraw : SideRaw w.ctx (Memo.ofEntries ws) π) :
+    Lemma.Link.StepEnv ctx heap w.ctx memo ws ∧
       Lemma.Link.StepSide w.ctx (Memo.ofEntries ws) π :=
-  ⟨⟨hC, hWf, hR, hδ, hann ▸ H.setup, hE, memoOk_witnesses hnd hW hdom hA, hroom, hsmall⟩,
-    stepSide_witnesses H hR hW hdom hA hg hgπ hst hcost⟩
+  ⟨⟨hC, hWf, hR, hδ, hann ▸ F.hyp.setup, hE, memoOk_witnesses F.tops hnd hW hdom hA, hroom, hsmall⟩,
+    stepSide_witnesses F hR hW hdom hA hg hgπ hst hcost hraw⟩
 
 open Aeneas.Std in
 /-- **The cursor of a step of `search`**: from `StepCursor`, a rule stepped over a memo of witnesses
 with a cursor of `CursorFrom` gives what it gives with the cursor `0`. -/
-theorem witnesses_cursor (hSC : Lemma.Link.StepCursor) (H : Hyp w A L) (hann : w.ctx.ann = A)
+theorem witnesses_cursor (hSC : Lemma.Link.StepCursor) (F : Family.FamWorld w A) (hann : w.ctx.ann = A)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {memo : eval.outcome.Memo} {ws : List Entry}
     (hC : Lemma.Link.CtxRep ctx heap w.ctx) (hWf : Lemma.Link.WfCtx ctx heap)
     (hR : Lemma.Link.StepInput w.ctx) (hδ : w.ctx.δ = Lemma.Proofs.δRust)
@@ -449,17 +466,18 @@ theorem witnesses_cursor (hSC : Lemma.Link.StepCursor) (H : Hyp w A L) (hann : w
     {R : Place → ARec} {m : Mode} {rs : List Place}
     (hW : WitMemo w.ctx R m rs (Memo.ofEntries ws))
     (hdom : ∀ ρ x, Memo.ofEntries ws ρ = some x → ρ ∈ rs)
-    (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, GoodP w A ρ)
+    (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, Late.GoodP w A ρ)
     {place : eval.outcome.Place} {π : Place} {k : Usize}
     (hp : Lemma.Link.PlaceRep ctx.program.exprs.nodes.val heap place π)
     (hfits : ∀ q, π.expr = .number q → Fits q)
     (hx : w.ctx.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u)
-    (hgπ : GoodP w A π) (hst : SearchStep m π)
+    (hgπ : Late.GoodP w A π) (hst : SearchStep m π)
     (hcost : SideCost w.ctx (Memo.ofEntries ws) π)
-    (hk : Lemma.Link.CursorFrom ctx w.ctx L place heap memo k) :
+    (hraw : SideRaw w.ctx (Memo.ofEntries ws) π)
+    (hk : Lemma.Link.CursorFrom ctx w.ctx place heap memo k) :
     eval.steps.step ctx heap memo place k = eval.steps.step ctx heap memo place 0#usize := by
-  obtain ⟨hEnv, hSide⟩ := witnesses_stepReady H hann hC hWf hR hδ hE hroom hsmall hnd hW hdom hA hg
-    hgπ hst hcost
-  exact hSC ctx heap w.ctx L memo ws place π k hEnv hp hfits hx hSide hk
+  obtain ⟨hEnv, hSide⟩ := witnesses_stepReady F hann hC hWf hR hδ hE hroom hsmall hnd hW hdom hA hg
+    hgπ hst hcost hraw
+  exact hSC ctx heap w.ctx memo ws place π k hEnv hp hfits hx hSide hk
 
 end Lemma.Ir.QueryDepthW.TS

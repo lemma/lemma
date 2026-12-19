@@ -42,7 +42,7 @@ theorem scopeA_Cnt.exists_ann {e : Expr} {n : Nat} (h : scopeA_Cnt e n) :
       intro i h1 h2
       have := hbr i (by omega) h2
       simpa using this
-    refine ⟨.node 0 0 0 0 bs, ?_, ?_⟩
+    refine ⟨.node 0 0 bs, ?_, ?_⟩
     · refine .node (by simpa [Ann.parts] using hbl') ?_
       intro p hp
       obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hp

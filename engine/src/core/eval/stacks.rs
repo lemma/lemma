@@ -45,6 +45,11 @@ impl IdStack {
         self.top == 0
     }
 
+    /// The number of items.
+    pub fn len(&self) -> usize {
+        self.top
+    }
+
     /// The item on top; the stack must not be empty.
     pub fn pop(&mut self) -> usize {
         self.top -= 1;
@@ -105,25 +110,28 @@ impl Default for PlaceStack {
     }
 }
 
-/// The same depth-first traversal serves bounded Core calls and a host
-/// that can refuse a stack allocation.
+/// The same depth-first traversal serves a stack that the allocator of the program grows, and a
+/// host that can refuse a stack allocation.
 pub(crate) trait WorkStack {
     fn schedule(&mut self, pending: Pending) -> Result<(), Stop>;
-    fn is_empty(&self) -> bool;
-    fn pop(&mut self) -> Pending;
+    /// Whether no place is scheduled.
+    fn is_idle(&self) -> bool;
+    /// The place scheduled last and its cursor; a place must be scheduled.
+    fn take(&mut self) -> Pending;
 }
 
 impl WorkStack for PlaceStack {
     fn schedule(&mut self, pending: Pending) -> Result<(), Stop> {
+        storage::room(self.top)?;
         self.push(pending);
         Ok(())
     }
 
-    fn is_empty(&self) -> bool {
+    fn is_idle(&self) -> bool {
         self.is_empty()
     }
 
-    fn pop(&mut self) -> Pending {
+    fn take(&mut self) -> Pending {
         self.pop()
     }
 }
@@ -138,11 +146,11 @@ impl<M: Storage> WorkStack for CheckedStack<M> {
         self.stack.try_push(&mut self.host, pending)
     }
 
-    fn is_empty(&self) -> bool {
+    fn is_idle(&self) -> bool {
         self.stack.is_empty()
     }
 
-    fn pop(&mut self) -> Pending {
+    fn take(&mut self) -> Pending {
         self.stack.pop()
     }
 }

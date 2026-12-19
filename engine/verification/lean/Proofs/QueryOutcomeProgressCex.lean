@@ -29,7 +29,7 @@ number `5` (`mayOut_number`).
 So for a program with a member `x: given` of a number type and a member `r: x + 5`, the place of
 `r` in the root frame, in the accepting world of a setup, has no `StepCompletes`, and when it is
 reached (the place of an entry of `total`) `WorldProgress` fails. Not checked in Lean: that some
-`Setup c A L` has such a program and an entry at that place.
+`Setup c A` has such a program and an entry at that place.
 
 `StepThrough` keeps no prefix outcome. The typed progress result is in `QueryOutcomeProgress.lean`. -/
 
@@ -231,9 +231,9 @@ theorem key_matches_self : ∀ (k : Key), (∀ s ∈ k, s ≠ .position 0) → K
     split <;> simp_all
 
 /-- **In the accepting world, a member that a request can supply is unsettled.** -/
-theorem accepting_unsettled {c : Ctx} {L : Limits} {Ch : Place → Prop} {Φ : Frame} {l : Nat}
+theorem accepting_unsettled {c : Ctx} {Ch : Place → Prop} {Φ : Frame} {l : Nat}
     {T : Ty} (hk : c.evidence.KeyOf c.prog (Φ.keyOf l))
-    (hz : ∀ s ∈ Φ.keyOf l, s ≠ .position 0) : (c.acceptingCh A L Ch).Unsettled Φ l T :=
+    (hz : ∀ s ∈ Φ.keyOf l, s ≠ .position 0) : (c.acceptingCh Ch).Unsettled Φ l T :=
   Or.inl ⟨Φ.keyOf l, key_matches_self _ hz, hk⟩
 
 end Lemma.Ir.OutcomeReach

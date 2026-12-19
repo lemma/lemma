@@ -43,9 +43,9 @@ def S1Body (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
 
 /-- `StepAt` is `S1Body` for every place of the family. -/
 theorem s1_stepAt_iff (fam : Expr → Prop) :
-    StepAt fam ↔ ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+    StepAt fam ↔ ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
-      StepEnv ctx heap c L memo es →
+      StepEnv ctx heap c memo es →
       PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
       (∀ q, π.expr = .number q → Fits q) →
       (c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u) →
@@ -54,16 +54,16 @@ theorem s1_stepAt_iff (fam : Expr → Prop) :
 
 /-- `StepAt`, for a heap with room. -/
 def S1StepAt (fam : Expr → Prop) : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
-      StepEnv ctx heap c L memo es → S1Room heap →
+      StepEnv ctx heap c memo es → S1Room heap →
       PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
       (∀ q, π.expr = .number q → Fits q) →
       (c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u) →
       S1Body ctx heap c memo es place π
 
-theorem s1_env_small {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c L memo es) :
+theorem s1_env_small {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c memo es) :
     CellsSmall heap := h.2.2.2.2.2.2.2.2
 
 theorem s1_ok_inj {α : Type} {a b : α} (h : (ok a : Result α) = ok b) : a = b :=

@@ -36,7 +36,7 @@ export type Error = {   "errors": Errors;   "kind": "multiple";   "message": str
   | {   "request_kind": "invalid_path";   "path": string;   "suggestion"?: string;   "kind": "request";   "message": string; }
   | {   "request_kind": "invalid_value";   "path": string;   "kind": "request";   "message": string; }
   | {   "request_kind": "invalid_path" | "invalid_value" | "duplicate_key";   "index": number;   "kind": "request";   "message": string; }
-  | {   "request_kind": "selection" | "too_large" | "intake";   "kind": "request";   "message": string; }
+  | {   "request_kind": "selection" | "index_overflow" | "layout_overflow" | "allocation_refused" | "intake";   "kind": "request";   "message": string; }
   | {   "source": Span;   "first": Span;   "kind": "duplicate_spec";   "message": string; }
   | {   "source": Span;   "suggestion"?: string;   "kind": "validation";   "message": string; }
   | {   "sources": Array<Span>;   "rules": Array<string>;   "data": Array<string>;   "kind": "cycle";   "message": string; }
@@ -50,11 +50,21 @@ export interface Rational {
   "denominator": string;
 }
 
+export interface RadicalTerm {
+  "coefficient": Rational;
+  "radicands": Array<Rational>;
+}
+
+export type Preview = {   "status": "rounded";   "decimal": string; }
+  | {   "status": "unavailable"; };
+
 export type Value = {   "type": "boolean";   "value": boolean; }
   | {   "type": "text";   "value": string; }
   | {   "type": "number";   "value": Rational; }
   | {   "type": "ratio";   "value": Rational; }
   | {   "type": "amount";   "value": [Rational, Array<[Span, number]>]; }
+  | {   "type": "radical";   "value": Array<RadicalTerm>; }
+  | {   "type": "radical_amount";   "value": [Array<RadicalTerm>, Array<[Span, number]>]; }
   | {   "type": "range";   "value": [Value, Value]; }
   | {   "type": "list";   "value": {   "len": number; }; }
   | {   "type": "keyed";   "value": {   "len": number; }; }
@@ -67,7 +77,7 @@ export interface Violation {
   "requirement": "Present" | "Shape" | "DivisorNotZero" | "StepPositive" | "InsideDomain" | "WithinExactLimit" | "PrecisionEnough" | "ScalePositive" | "ListNotEmpty" | "EmptyAverage" | "CountWhole" | "Match" | "KeyContainsValue" | "KeysDistinct" | "Lower" | "Upper" | "Minimum" | "Maximum" | "Length" | "Decimals" | "Options" | "Stated";
 }
 
-export type Outcome = {   "value": Value;   "violations": []; }
+export type Outcome = {   "value": Value;   "preview"?: Preview;   "violations": []; }
   | {   "value": null;   "violations": [Violation, ...Array<Violation>]; };
 
 export type Answer = Record<string, Outcome>;
@@ -81,6 +91,7 @@ export interface Explanation {
   "op": string;
   "expression": string;
   "value": Value | null;
+  "preview"?: Preview;
   "formatted": string | null;
   "violations": Array<Violation>;
   "repository": string | null;

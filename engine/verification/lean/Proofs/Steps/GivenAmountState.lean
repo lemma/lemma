@@ -14,7 +14,8 @@ open Lemma.Ir
 
 /-- The state of the loop over the factors, after `i` of them: the heap, the places and the outcomes
 so far, and what they stand for (`rjP`, `osP`), which are what `PathsReadW` says of the first `i`
-paths. -/
+paths. The places so far and those that the other paths may yet give are within the room of the
+call (`raw`). -/
 structure AmState (A : AmIn) (h1 : eval.heap.Heap) (reads : alloc.vec.Vec eval.outcome.Place)
     (os : alloc.vec.Vec eval.outcome.Outcome) (i : Nat) (rjP : List Place) (osP : List Outcome) :
     Prop where
@@ -26,28 +27,19 @@ structure AmState (A : AmIn) (h1 : eval.heap.Heap) (reads : alloc.vec.Vec eval.o
   reads : List.Forall₂ (PlaceRep A.nodes h1) reads.val rjP
   os : List.Forall₂ (OutcomeRep A.nodes h1) os.val osP
   paths : PathsReadW A.c A.M A.w (A.ks.take i) osP rjP
-  grow : ∀ S : List RoomLedger.SObj, (∀ x ∈ A.objs, x ∈ S) → Grow A.nodes S 0 A.heap0 h1
-
-/-- The growth of the heap by a reading of the amount: no cell besides the objects of reading the
-paths (`AmIn.objs`), and the objects of the outcome it gives. -/
-def AmGrowY (A : AmIn) (y : eval.outcome.Stepped × eval.heap.Heap) : Prop :=
-  ∀ S : List RoomLedger.SObj, (∀ x ∈ A.objs, x ∈ S) →
-    (match y.1 with
-     | .Done _ o => ∀ o', OutcomeRep A.nodes y.2 o o' → ∀ x ∈ outObjs A.c A.Φ o', x ∈ S
-     | .Need _ _ => True) →
-    Grow A.nodes S 0 A.heap0 y.2
+  raw : rjP.length + (A.ns.drop i).sum ≤ A.ns.sum
 
 /-- What the result of the reading must be, whatever it is: the heap grows by at most the cost of
-the value and by no cell besides the objects of the reading (`AmGrowY`), and the places and the
-outcome stand for a `ReadsSup` of the memo, or the place that is
+the value, and the places and the outcome stand for a `ReadsSup` of the memo, or the place that is
 needed stands for a place. `rjP` and `osP` are what the first `i` paths gave. -/
 def AmSound (A : AmIn) (i : Nat) (rjP : List Place) (osP : List Outcome)
     (y : eval.outcome.Stepped × eval.heap.Heap) : Prop :=
   PathsReadW A.c A.M A.w (A.ks.take i) osP rjP →
     HeapExtends A.heap0 y.2 ∧ WfHeap A.nodes y.2 ∧ CellsSmall y.2 ∧
-    y.2.cells.val.length ≤ A.heap0.cells.val.length + A.cost ∧ AmGrowY A y ∧
+    y.2.cells.val.length ≤ A.heap0.cells.val.length + A.cost ∧
     match y.1 with
     | .Done rs o =>
+      rs.val.length ≤ A.ns.sum + A.ns.length ∧
       (∃ rs' o', DoneRep A.nodes y.2 rs o rs' o') ∧
         ∀ rs' o', DoneRep A.nodes y.2 rs o rs' o' →
           ReadsSup A.c A.M A.Φ A.I A.l A.Tm (.elem (.measure A.M')) (.amount A.nq A.fl) rs' o'

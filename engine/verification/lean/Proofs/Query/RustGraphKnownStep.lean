@@ -16,16 +16,16 @@ open Lemma.Ir Lemma.Ir.Closure Lemma.Link Lemma.Link.TableSpec Lemma.Link.QueryT
   Lemma.Link.QueryGraph Lemma.Link.RoomUnit Lemma.Link.QueryClose
 
 /-- The direct runs spell the row keys of the `given`s `gs` that the ends keep. -/
-def DirSem (w : World) (L : Limits) (gs : List AGiven) (ends : eval.query.graph.Ends)
+def DirSem (w : World) (gs : List AGiven) (ends : eval.query.graph.Ends)
     (direct : List BRun) : Prop :=
   ∀ k, (∃ q ∈ direct, List.Forall₂ SegPat.Spells q.2.1 k) ↔
-    ∃ g ∈ gs, SupKeys w.ctx L g k ∧ EndsF w.ctx.prog w.ctx.ann ends k
+    ∃ g ∈ gs, SupKeys w.ctx g k ∧ EndsF w.ctx.prog w.ctx.ann ends k
 
 /-- The walks spell the open walks of the `given`s `gs` that a request may yet supply. -/
-def WalkSem (w : World) (L : Limits) (gs : List AGiven) (ends : eval.query.graph.Ends)
+def WalkSem (w : World) (gs : List AGiven) (ends : eval.query.graph.Ends)
     (walks : List WPart) : Prop :=
   ∀ k, (∃ w' ∈ walks, WSem w'.Ed L.rows w'.sel w.ctx.prog.root 0 k) ↔
-    ∃ g ∈ gs, g.opens = true ∧ OpenWalk w.ctx L g.definition g.label (EndsSel w.ctx.prog ends) k
+    ∃ g ∈ gs, g.opens = true ∧ OpenWalk w.ctx g.definition g.label (EndsSel w.ctx.prog ends) k
 
 /-- The members walked are those of the `given`s `gs` that a request may yet supply, of a member;
 one entry each at most. -/
@@ -179,22 +179,22 @@ theorem exists_mem_append' {α : Type} {p : α → Prop} (l1 l2 : List α) :
     (∃ x ∈ l1 ++ l2, p x) ↔ (∃ x ∈ l1, p x) ∨ ∃ x ∈ l2, p x := by
   simp only [List.mem_append, or_and_right, exists_or]
 
-theorem dirSem_nil (w : World) (L : Limits) (ends : eval.query.graph.Ends) :
-    DirSem w L [] ends [] := fun k => by simp
+theorem dirSem_nil (w : World) (ends : eval.query.graph.Ends) :
+    DirSem w [] ends [] := fun k => by simp
 
-theorem walkSem_nil (w : World) (L : Limits) (ends : eval.query.graph.Ends) :
-    WalkSem w L [] ends [] := fun k => by simp
+theorem walkSem_nil (w : World) (ends : eval.query.graph.Ends) :
+    WalkSem w [] ends [] := fun k => by simp
 
 section Step
 
-variable {nodes : List ir.program.Node} {W : eval.query.world.World} {w : World} {L : Limits}
+variable {nodes : List ir.program.Node} {W : eval.query.world.World} {w : World}
   {heap : eval.heap.Heap} {ps : List Place}
   {a : AClosed} {gsel : List AGiven} {direct : List BRun} {walks : List WPart}
   {b : eval.query.graph.GraphBuilder} {A : Built} {E : Nat}
 
 /-- **`consults_rows` of the next `given`** keeps the meaning of the runs, the walks and the
 members walked, for the `given`s with it. -/
-theorem cons_step (hC : CEnv nodes W w L heap ps)
+theorem cons_step (hC : CEnv nodes W w heap ps)
     {x : eval.query.machine.GivenAt} {g : AGiven}
     (hg : GivenRep W.ctx.request.values.val heap ps x g)
     (inClosure : g ∈ a.givens)
@@ -202,17 +202,17 @@ theorem cons_step (hC : CEnv nodes W w L heap ps)
     (hgc : ∀ rv, g.supplied = some rv → ∃ k, w.ctx.req k = some rv)
     (ends : eval.query.graph.Ends) {gs : List AGiven} {walked : eval.table.KeyTable}
     (hwk : WalkedSem w gs walked) (hgl : gs.length + 2 ≤ Usize.max)
-    (I : PState a gsel direct walks w.ctx.prog.root L.rows b A E) {B : Nat} (hS : Sz b (B + rowParts (emittedPool w.ctx L a) direct))
-    (hD : DirSem w L gs ends direct) (hW : WalkSem w L gs ends walks)
-    (hroom : B + rowBudget w.ctx L a + walkCharge w.ctx g.definition g.label g.opens (keyGet walked g.definition g.label 0 = none) (TW W w.ctx L.rows) + 4 ≤ Usize.max)
+    (I : PState a gsel direct walks w.ctx.prog.root L.rows b A E) {B : Nat} (hS : Sz b (B + rowParts (emittedPool w.ctx a) direct))
+    (hD : DirSem w gs ends direct) (hW : WalkSem w gs ends walks)
+    (hroom : B + rowBudget w.ctx a + walkCharge w.ctx g.definition g.label g.opens (keyGet walked g.definition g.label 0 = none) (TW W w.ctx L.rows) + 4 ≤ Usize.max)
     (hheap : heap.cells.val.length < Usize.max) :
     eval.query.graph.consults_rows W heap b x walked ends ⦃ r =>
       r.1 = W ∧ HeapExtends heap r.2.1 ∧ WfHeap nodes r.2.1 ∧
       r.2.1.cells.val.length ≤ heap.cells.val.length ∧
-      ConsultSite W w.ctx L g ends walked r.2.2.1 ∧
+      ConsultSite W w.ctx g ends walked r.2.2.1 ∧
       ∃ direct' walks' A' E', PState a gsel direct' walks' w.ctx.prog.root L.rows r.2.2.1 A' E' ∧
-        Sz r.2.2.1 (B + rowParts (emittedPool w.ctx L a) direct' + walkCharge w.ctx g.definition g.label g.opens (keyGet walked g.definition g.label 0 = none) (TW W w.ctx L.rows)) ∧
-        DirSem w L (gs ++ [g]) ends direct' ∧ WalkSem w L (gs ++ [g]) ends walks' ∧
+        Sz r.2.2.1 (B + rowParts (emittedPool w.ctx a) direct' + walkCharge w.ctx g.definition g.label g.opens (keyGet walked g.definition g.label 0 = none) (TW W w.ctx L.rows)) ∧
+        DirSem w (gs ++ [g]) ends direct' ∧ WalkSem w (gs ++ [g]) ends walks' ∧
         WalkedSem w (gs ++ [g]) r.2.2.2 ⦄ := by
   obtain ⟨hwf, hwg, hwl⟩ := hwk
   refine spec_mono (consults_rows_spec hC hg inClosure hgd hgc ends walked hwf (by omega) I hS hroom

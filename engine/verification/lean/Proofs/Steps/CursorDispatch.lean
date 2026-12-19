@@ -42,10 +42,10 @@ theorem exprRep_node {nodes : List ir.program.Node} {i : Nat} {e : Expr}
   | _ => refine ⟨_, by assumption, ?_⟩; exact True.intro
 
 theorem junction_cursor {ctx : eval.context.Ctx}
-    {heap0 heap1 heap : eval.heap.Heap} {c : Ctx} {L : Limits} {memo0 memo : eval.outcome.Memo}
+    {heap0 heap1 heap : eval.heap.Heap} {c : Ctx} {memo0 memo : eval.outcome.Memo}
     {es0 es : List Entry} {place : eval.outcome.Place} {Φ : Frame} {q : eval.outcome.Place}
     {k : Usize} (b : Bool) (v : alloc.vec.Vec Usize)
-    (hE0 : StepEnv ctx heap0 c L memo0 es0) (hE : StepEnv ctx heap c L memo es)
+    (hE0 : StepEnv ctx heap0 c memo0 es0) (hE : StepEnv ctx heap c memo es)
     (hfr : FrameRep ctx.program.exprs.nodes.val heap0 place.frame.val Φ)
     (hkids : ∃ xs : List Expr, List.Forall₂
       (fun (x : Usize) e => ExprRep ctx.program.exprs.nodes.val x.val e) v.val xs)
@@ -88,13 +88,13 @@ theorem junction_cursor {ctx : eval.context.Ctx}
 /-- The rule of a place stepped with the cursor of its `Need` from the cursor 0, in a heap and a memo
 that extend those of the `Need`, gives what it gives with the cursor 0. -/
 theorem need_cursor (hG : GivenCursorAt) {ctx : eval.context.Ctx}
-    {heap0 heap1 heap : eval.heap.Heap} {c : Ctx} {L : Limits} {memo0 memo : eval.outcome.Memo}
+    {heap0 heap1 heap : eval.heap.Heap} {c : Ctx} {memo0 memo : eval.outcome.Memo}
     {es0 es : List Entry} {place : eval.outcome.Place} {π : Place} {q : eval.outcome.Place}
-    {k : Usize} (hE0 : StepEnv ctx heap0 c L memo0 es0)
+    {k : Usize} (hE0 : StepEnv ctx heap0 c memo0 es0)
     (hrep0 : PlaceRep ctx.program.exprs.nodes.val heap0 place π)
     (hst : eval.steps.step ctx heap0 memo0 place 0#usize = ok (.Need q k, heap1))
     (hext : HeapExtends heap1 heap) (hpre : memo0.entries.val <+: memo.entries.val)
-    (hE : StepEnv ctx heap c L memo es) :
+    (hE : StepEnv ctx heap c memo es) :
     eval.steps.step ctx heap memo place k = eval.steps.step ctx heap memo place 0#usize := by
   obtain ⟨N, hN, hkids⟩ := exprRep_node hrep0.2
   have hidx : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Node)
@@ -105,7 +105,11 @@ theorem need_cursor (hG : GivenCursorAt) {ctx : eval.context.Ctx}
   cases N <;> try (with_reducible rfl)
   case And v => exact junction_cursor false v hE0 hE hrep0.1 hkids hst hext hpre
   case Or v => exact junction_cursor true v hE0 hE hrep0.1 hkids hst hext hpre
-  case Given l fb => exact hG place l fb π q k hE0 hrep0 hN hst hext hpre hE
+  case Given l fb =>
+    obtain ⟨kp, hkp, hst⟩ := cursor_bind_ok hst
+    rw [hkp]
+    simp only [bind_ok]
+    exact hG place l fb kp π q k hE0 hrep0 hN hst hext hpre hE
   all_goals
     unfold eval.steps_lists.step_list_operator at hst ⊢
     rw [hidx] at hst ⊢
@@ -146,10 +150,10 @@ theorem need_cursor (hG : GivenCursorAt) {ctx : eval.context.Ctx}
     exact keyed_cursor place a true π.frame x q k hE0 hE hrep0.1 hx hst hext hpre
 
 /-- A rule stepped with a cursor of `CursorFrom` gives what it gives with the cursor 0. -/
-theorem cursor_core (hG : GivenCursorAt) {ctx : eval.context.Ctx} {c : Ctx} {L : Limits}
+theorem cursor_core (hG : GivenCursorAt) {ctx : eval.context.Ctx} {c : Ctx}
     {place : eval.outcome.Place} {heap : eval.heap.Heap} {memo : eval.outcome.Memo} {k : Usize}
-    (h : CursorFrom ctx c L place heap memo k) :
-    ∀ es, StepEnv ctx heap c L memo es →
+    (h : CursorFrom ctx c place heap memo k) :
+    ∀ es, StepEnv ctx heap c memo es →
       eval.steps.step ctx heap memo place k = eval.steps.step ctx heap memo place 0#usize := by
   induction h with
   | start => intro _ _; rfl
@@ -160,7 +164,7 @@ theorem cursor_core (hG : GivenCursorAt) {ctx : eval.context.Ctx} {c : Ctx} {L :
 
 /-- `StepCursor`, once `GivenCursorAt` holds. -/
 theorem stepCursor_of_given (hG : GivenCursorAt) : StepCursor := by
-  intro ctx heap c L memo es place π k hE _ _ _ _ hcf
+  intro ctx heap c memo es place π k hE _ _ _ _ hcf
   exact cursor_core hG hcf es hE
 
 end Lemma.Link.Cursor

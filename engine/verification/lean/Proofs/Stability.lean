@@ -1067,20 +1067,20 @@ theorem Ctx.eq_withReq {c c' : Ctx} (hprog : c'.prog = c.prog) (hδ : c'.δ = c.
 
 /-- A `given` of a place of an answer is the expression of a member of the definition of its
 instance (theorem 1). -/
-theorem given_member {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hA : IsAnswer c es)
+theorem given_member {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) {e : Entry} (he : e ∈ es)
     {Φ : Frame} {l : Nat} {fb : Option Expr} (hp : e.place = ⟨Φ, .given l fb⟩) :
     ∃ (D : Definition) (m : MemberDecl), c.prog.definitions[Φ.instance.definition]? = some D ∧
       D.member l = some m ∧ m.expr = .given l fb := by
-  obtain ⟨d, Γ, a, ns, hocc, hF, -⟩ := typeSoundness' hS hA hall e he
+  obtain ⟨d, Γ, a, hocc, hF, -⟩ := typeSoundness' hS hA hall e he
   rw [hp] at hocc hF
-  obtain ⟨hΓ, hns, ha, D, m, hD, hm, hmexpr, hml⟩ :=
-    infra.occGivenRoot c A L d Γ ns l fb a hS hocc
-  subst hΓ hns
+  obtain ⟨hΓ, ha, D, m, hD, hm, hmexpr, hml⟩ :=
+    infra.occGivenRoot c A d Γ l fb a hS hocc
+  subst hΓ
   cases hF with
-  | mk hw hi hd hl hn hb =>
-    have hnd := (hS.planned.haccepted.htyped.2.2 d D hD).1.1
+  | mk hw hi hd hl hb =>
+    have hnd := (hS.planned.htyped.2.2 d D hD).1.1
     have hmem : D.member l = some m := FGiven.member_eq hnd hm hml
     have hd' : Φ.instance.definition = d := hd
     rw [hd']
@@ -1088,8 +1088,8 @@ theorem given_member {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
 
 /-- When the instances of the frames of the places of the first answer are at their sites, a place
 that both answers have keeps what it owes (`Ob`). -/
-theorem stabilityOb_of_sited' (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry)
-    (hsited : FramesSited c es) (hS : Setup c A L) (hS' : Setup c' A L) (hLA : IsAnswer c es)
+theorem stabilityOb_of_sited' (c c' : Ctx) (A : Annotations) (es es' : List Entry)
+    (hsited : FramesSited c es) (hS : Setup c A) (hS' : Setup c' A) (hLA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i)
     (hLA' : IsAnswer c' es') (hExt : Extends c c') : ∀ e ∈ es, ∀ e' ∈ es',
     e.place = e'.place → Ob e.outcome e'.outcome := by
@@ -1135,8 +1135,8 @@ theorem stabilityOb_of_sited' (c c' : Ctx) (A : Annotations) (L : Limits) (es es
 
 /-- **Theorem 7, stability**, when the instances of the frames of the places of the first answer are
 at their sites. -/
-theorem stability_of_sited' (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry)
-    (hsited : FramesSited c es) (hS : Setup c A L) (hS' : Setup c' A L) (hLA : IsAnswer c es)
+theorem stability_of_sited' (c c' : Ctx) (A : Annotations) (es es' : List Entry)
+    (hsited : FramesSited c es) (hS : Setup c A) (hS' : Setup c' A) (hLA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i)
     (hLA' : IsAnswer c' es') (hExt : Extends c c') : ∀ e ∈ es, ∀ e' ∈ es',
     e.place = e'.place →
@@ -1144,7 +1144,7 @@ theorem stability_of_sited' (c c' : Ctx) (A : Annotations) (L : Limits) (es es' 
       ((∀ s ∈ e.outcome.sources, s.IsFinal = true) →
         ∀ s ∈ e.outcome.sources, s ∈ e'.outcome.sources) := by
   intro e he e' he' hp
-  have hob := stabilityOb_of_sited' c c' A L es es' hsited hS hS' hLA hall hLA' hExt e he e' he' hp
+  have hob := stabilityOb_of_sited' c c' A es es' hsited hS hS' hLA hall hLA' hExt e he e' he' hp
   refine ⟨hob.1, fun hA s hs => ?_⟩
   rw [hob.2 hA]
   exact hs
@@ -1153,17 +1153,17 @@ theorem stability_of_sited' (c c' : Ctx) (A : Annotations) (L : Limits) (es es' 
 answer are at their sites: under an extension of the request by keys of members without a fallback,
 a place that both answers have and whose first outcome is a value or a violation whose sources are
 all final has the same outcome in the second answer. -/
-theorem stabilityExact_of_sited' (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry)
-    (hsited : FramesSited c es) (hS : Setup c A L) (hS' : Setup c' A L) (hLA : IsAnswer c es)
+theorem stabilityExact_of_sited' (c c' : Ctx) (A : Annotations) (es es' : List Entry)
+    (hsited : FramesSited c es) (hS : Setup c A) (hS' : Setup c' A) (hLA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i)
     (hLA' : IsAnswer c' es') (hExt : Extends c c') : ∀ e ∈ es, ∀ e' ∈ es',
     e.place = e'.place → e.outcome.AllFinal → e'.outcome = e.outcome :=
   fun e he e' he' hp =>
-    (stabilityOb_of_sited' c c' A L es es' hsited hS hS' hLA hall hLA' hExt e he e' he' hp).2
+    (stabilityOb_of_sited' c c' A es es' hsited hS hS' hLA hall hLA' hExt e he e' he' hp).2
 
-theorem stability_of_sited (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry)
-    (hsited : FramesSited c es) : Stability c c' A L es es' :=
+theorem stability_of_sited (c c' : Ctx) (A : Annotations) (es es' : List Entry)
+    (hsited : FramesSited c es) : Stability c c' A es es' :=
   fun hS hS' hL hL' hExt =>
-    stability_of_sited' c c' A L es es' hsited hS hS' hL.1 hL.placedIn hL'.1 hExt
+    stability_of_sited' c c' A es es' hsited hS hS' hL.1 hL.placedIn hL'.1 hExt
 
 end Lemma.Ir

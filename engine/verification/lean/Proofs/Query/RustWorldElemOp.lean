@@ -34,7 +34,7 @@ namespace Lemma.Link.QueryWorld
 
 open Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Ir.OutcomeReach Lemma.Ir.AbsStep
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The operator of an unknown element -/
 
@@ -227,7 +227,7 @@ def ElemProv (w : World) (G : List Key → Prop) (Ask : List Key → Place → P
 in `ν`**, under the provenance invariant: the operator of the element is the canonical place of a
 place asked for (`ElemProv`, `done_elemAt`), reached (`hRG`), so it demands its list
 (`op_list_demands`), which is then asked for (`hD`). -/
-theorem elem_step (E : Demand.Env w A L) {G : List Key → Prop} {Ask : List Key → Place → Prop}
+theorem elem_step (E : Demand.Env w A) {G : List Key → Prop} {Ask : List Key → Place → Prop}
     (hD : ∀ T a c σ, G T → Ask T a → Done w T a c → Demands w c σ → Ask T σ)
     (hP : ElemProv w G Ask)
     (hRG : ∀ T a c, G T → Ask T a → Done w T a c → Reached w A c ∧ GoodP w A c)

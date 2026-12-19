@@ -1,7 +1,5 @@
 module
 public import Specification.Link.Plan
-public import Specification.Link.ReasonsSize
-public import Proofs.Plan.BoundSize
 public import Proofs.Plan.ReportsShared
 public import Proofs.Plan.ReportsSpotsTop
 public import Proofs.Plan.ReportsTyped
@@ -26,24 +24,16 @@ structure Hyps : Prop where
   measureOk : Decide.measureOk
   programRootOk : Decide.programRootOk
   sizeOk : Decide.sizeOk
-  long : Decide.long
-  totalOk : Decide.totalOk
-  framesOfAll : Decide.framesOfAll
-  programBound : Decide.programBound
-  tooLarge : Decide.tooLarge
-  stepsHold : Decide.stepsHold
   facts : Decide.facts
-  holdsSteps : Decide.holdsSteps
 
-theorem hyps_of (h : Decisions) (hs : Decide.holdsSteps) : Hyps := by
-  obtain ⟨h1, h2, -, -, -, h6, h7, h8, h9, -, -, -, -, -, h15, h16, h17, -, h19, h20, h21, h22,
-    h23, h24, h25, h26⟩ := h
-  exact ⟨h1, h2, h6, h7, h8, h9, h16, h15, h17, h19, h20, h21, h22, h23, h24, h25, h26, hs⟩
+theorem hyps_of (h : Decisions) : Hyps := by
+  obtain ⟨h1, h2, -, -, -, h6, h7, h8, h9, -, -, -, -, -, h15, h16, h17, -, h19, h20⟩ := h
+  exact ⟨h1, h2, h6, h7, h8, h9, h16, h15, h17, h19, h20⟩
 
 /-- The order in which a decision of one kind may need the premises of earlier kinds (the decisions
-`Decide.ranked`, `Decide.memberOk`, `Decide.sizeOk` and `Decide.long` are made on expressions whose
+`Decide.ranked`, `Decide.memberOk` and `Decide.sizeOk` are made on expressions whose
 scope, or typing, holds). -/
-def rejectionOrder : List Rejection := [.scope, .ranking, .typing, .lengths, .size, .steps]
+def rejectionOrder : List Rejection := [.scope, .ranking, .typing]
 
 /-- A kind comes before another in the order of `rejectionOrder`. -/
 def KindBefore (k' k : Rejection) : Prop :=
@@ -51,18 +41,17 @@ def KindBefore (k' k : Rejection) : Prop :=
 
 /-- What the checks of a spot are given. -/
 structure Env (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
-    (A : Annotations) (L : Limits) (rl : plan.reports.Limits) (sh : plan.Shared) : Prop where
+    (A : Annotations) (sh : plan.Shared) : Prop where
   hy : Hyps
   hin : PlanInputs rp ra P A
-  hL : LimitsRep rl L
   hA : AnnRepAll ra A
-  hsh : SharedRep rp ra P A L sh
+  hsh : SharedRep rp ra P A sh
 
 /-- The kinds of the Rust are those of the Lean. -/
-theorem holds_program_spec {rp ra P A L rl sh} (E : Env rp ra P A L rl sh)
+theorem holds_program_spec {rp ra P A sh} (E : Env rp ra P A sh)
     (k : plan.reports.Rejection) :
-    ∃ b, plan.holds_program rp ra rl sh k = ok b ∧
-      (b = true ↔ Spot.Holds P A L (rejectionIr k) Spot.program) := by
+    ∃ b, plan.holds_program rp sh k = ok b ∧
+      (b = true ↔ Spot.Holds P A (rejectionIr k) Spot.program) := by
   have hrep := E.hin.2.2.2.2.1
   cases k with
   | Scope =>
@@ -77,20 +66,5 @@ theorem holds_program_spec {rp ra P A L rl sh} (E : Env rp ra P A L rl sh)
     simp only [plan.holds_program]
     obtain ⟨b, hb, hbi⟩ := E.hy.programRootOk rp ra P A E.hin
     exact ⟨b, hb, by simpa [rejectionIr, Spot.Holds] using hbi⟩
-  | Lengths =>
-    simp only [plan.holds_program]
-    exact ⟨true, rfl, by simp [rejectionIr, Spot.Holds]⟩
-  | Size =>
-    simp only [plan.holds_program]
-    obtain ⟨b, hb, hbi⟩ := E.hy.tooLarge rp ra P A (alloc.vec.Vec.deref sh.occs) E.hin
-      (by simpa using occsRep_zipIdx E.hsh.occs)
-    rw [hb]
-    simp only [bind_ok]
-    refine ⟨decide (¬ b = true), rfl, ?_⟩
-    simp only [decide_eq_true_eq, rejectionIr, Spot.Holds]
-    exact not_congr hbi
-  | Steps =>
-    exact E.hy.holdsSteps rp ra P A L rl sh E.hin E.hA E.hL
-      ⟨occsRep_zipIdx E.hsh.occs, E.hsh.frames⟩
 
 end Lemma.Link

@@ -213,27 +213,15 @@ theorem unit_case {w₁ w₂ : World} {M : Memo} {Φ Ψ : Frame} {x : Expr} {es 
     · obtain ⟨r', hrm, hP⟩ := forall₂_mem_left hBB hr
       exact ⟨r', hP, MayRead'.step hAst hr' (List.mem_append_right _ hrm)⟩
 
-/-- A target outcome related to a source outcome, or with a `present` source, nests no deeper than
-the target allows. -/
-theorem p4_or_depth {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {o o' : Outcome}
-    (hd : o.DepthLE w₁.depthLimit) (h : ORel w₂ o o' ∨ o'.HasPresent) :
-    o'.DepthLE w₂.depthLimit := by
-  rcases h with h | h
-  · exact hW.depth_out h hd
-  · cases o' with
-    | val v =>
-      obtain ⟨s, hs, -⟩ := h
-      simp [Outcome.sources] at hs
-    | violation => trivial
-
 end QuerySimStepStrict
 
 open QuerySimStepBasic QuerySimStepStrict
 
-theorem step_sim_strict {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs : List Place}
-    {o : Outcome} (hW : SimWorlds w₁ w₂) (h : Step w₁.ctx M π₁ rs o)
-    (he : ¬ π₁.IsElement) (hg : π₁.expr.simGroup = .strict) (hag : LocalAgree w₁ w₂ π₁)
-    (ih : ReadsCov w₁ w₂ M rs) (hπ : PRel w₂ π₁ π₂) (hd : o.DepthLE w₁.depthLimit) :
+theorem step_sim_strict {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {M : Memo} {π₁ π₂ : Place} {rs : List Place}
+    {o : Outcome} (hW : SimWorlds w₁ w₂ O₁ O₂) (h : Step w₁.ctx M π₁ rs o)
+    (he : ¬ π₁.IsElement) (hg : π₁.expr.simGroup = .strict) (hag : LocalAgree w₁ w₂ O₁ O₂ π₁)
+    (ih : ReadsCov w₁ w₂ M rs) (hπ : PRel w₂ π₁ π₂) :
     StepCov w₂ π₂ rs o := by
   obtain ⟨Φ, e₁⟩ := π₁
   obtain ⟨Ψ, e₂⟩ := π₂
@@ -248,7 +236,7 @@ theorem step_sim_strict {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs
       (fun y o' hy hM => hcovΦ y o' (List.mem_map_of_mem hy) hM) hgets ho
       (fun vs vs' hr h => primOut_sim hW.δ hr h)
       (fun hg' hs hor => AStep.step (Step.prim hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
-        (p3_noChange rfl) (p4_or_depth hW hd hor)) ?_ hΦ
+        (p3_noChange rfl)) ?_ hΦ
     rintro v rfl - - ⟨y, hy, u, o₁, hM, hu, -⟩
     obtain ⟨vs, rfl, hf⟩ := strict_val ho
     have hne : Op.apply w₁.ctx.δ op vs ≠ none := by
@@ -263,7 +251,7 @@ theorem step_sim_strict {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs
       (fun y o' hy hM => hcovΦ y o' (List.mem_map_of_mem hy) hM) hgets ho
       (fun vs vs' hr h => rangeOut_sim hr h)
       (fun hg' hs hor => AStep.step (Step.range hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
-        (p3_noChange rfl) (p4_or_depth hW hd hor)) ?_ hΦ
+        (p3_noChange rfl)) ?_ hΦ
     rintro v rfl hp - -
     obtain ⟨vs, hvs, hf⟩ := strict_val ho
     rcases vs with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> simp [rangeOut] at hf
@@ -283,7 +271,7 @@ theorem step_sim_strict {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs
       (fun y o' hy hM => hcovΦ y o' (List.mem_map_of_mem hy) hM) hgets ho
       (fun vs vs' hr h => endOut_sim hr h)
       (fun hg' hs hor => AStep.step (Step.lower hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
-        (p3_noChange rfl) (p4_or_depth hW hd hor)) ?_ hΦ
+        (p3_noChange rfl)) ?_ hΦ
     rintro v rfl hp - -
     obtain ⟨vs, hvs, hf⟩ := strict_val ho
     rcases vs with _ | ⟨u, _ | _⟩
@@ -294,8 +282,8 @@ theorem step_sim_strict {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs
         cases hv1 with
         | cons hMe _ =>
           have hres := end_cov (upper := false) (hcovΦ e _ (by simp) hMe)
-            (fun hg' hs hd' => AStep.step (Step.lower hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
-              (p3_noChange rfl) hd') hp rfl
+            (fun hg' hs => AStep.step (Step.lower hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
+              (p3_noChange rfl)) hp rfl
           simp only [endOut, Option.some.injEq, Outcome.val.injEq] at hf
           rw [← hf]
           exact hres
@@ -306,7 +294,7 @@ theorem step_sim_strict {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs
       (fun y o' hy hM => hcovΦ y o' (List.mem_map_of_mem hy) hM) hgets ho
       (fun vs vs' hr h => endOut_sim hr h)
       (fun hg' hs hor => AStep.step (Step.upper hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
-        (p3_noChange rfl) (p4_or_depth hW hd hor)) ?_ hΦ
+        (p3_noChange rfl)) ?_ hΦ
     rintro v rfl hp - -
     obtain ⟨vs, hvs, hf⟩ := strict_val ho
     rcases vs with _ | ⟨u, _ | _⟩
@@ -317,8 +305,8 @@ theorem step_sim_strict {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs
         cases hv1 with
         | cons hMe _ =>
           have hres := end_cov (upper := true) (hcovΦ e _ (by simp) hMe)
-            (fun hg' hs hd' => AStep.step (Step.upper hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
-              (p3_noChange rfl) hd') hp rfl
+            (fun hg' hs => AStep.step (Step.upper hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
+              (p3_noChange rfl)) hp rfl
           simp only [endOut, Option.some.injEq, Outcome.val.injEq] at hf
           rw [← hf]
           exact hres
@@ -329,7 +317,7 @@ theorem step_sim_strict {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs
       (fun y o' hy hM => hcovΦ y o' (List.mem_map_of_mem hy) hM) hgets ho
       (fun vs vs' hr h => memberOut_sim hr h)
       (fun hg' hs hor => AStep.step (Step.member hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
-        (p3_noChange rfl) (p4_or_depth hW hd hor)) ?_ hΦ
+        (p3_noChange rfl)) ?_ hΦ
     rintro v rfl hp - -
     obtain ⟨vs, -, hf⟩ := strict_val ho
     exact Covered.free hp (fun v' hv' => by cases hv'; exact memberOut_scalar hf)
@@ -342,7 +330,7 @@ theorem step_sim_strict {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs
         subst h
         exact ⟨_, rfl, .violation fun hp => absurd hp (raise_not_present (by simp))⟩)
       (fun hg' hs hor => AStep.step (Step.violate hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
-        (p3_noChange rfl) (p4_or_depth hW hd hor)) ?_ hΦ
+        (p3_noChange rfl)) ?_ hΦ
     rintro v rfl
     obtain ⟨vs, -, hf⟩ := strict_val ho
     simp [Ctx.raise] at hf
@@ -351,7 +339,7 @@ theorem step_sim_strict {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs
       (fun y o' hy hM => hcovΦ y o' (List.mem_map_of_mem hy) hM) hgets ho
       (fun vs vs' hr h => appendOut_sim hr h)
       (fun hg' hs hor => AStep.step (Step.append hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
-        (p3_noChange rfl) (p4_or_depth hW hd hor)) ?_ hΦ
+        (p3_noChange rfl)) ?_ hΦ
     rintro v rfl hp hrd -
     obtain ⟨vs, hvs, hf⟩ := strict_val ho
     obtain ⟨va, vb, xa, xb, rfl, ha, hb, rfl⟩ := appendOut_inv hf
@@ -371,7 +359,7 @@ theorem step_sim_strict {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs
       (fun y o' hy hM => hcovΦ y o' (List.mem_map_of_mem hy) hM) hgets ho
       (fun vs vs' hr h => topOut_sim hr h)
       (fun hg' hs hor => AStep.step (Step.top hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
-        (p3_noChange rfl) (p4_or_depth hW hd hor)) ?_ hΦ
+        (p3_noChange rfl)) ?_ hΦ
     rintro v rfl hp hrd -
     obtain ⟨vs, hvs, hf⟩ := strict_val ho
     obtain ⟨vl, q, ts, k, rfl, hl, rfl⟩ := topOut_inv hf
@@ -386,7 +374,7 @@ theorem step_sim_strict {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs
       (fun y o' hy hM => hcovΦ y o' (List.mem_map_of_mem hy) hM) hgets ho
       (fun vs vs' hr h => lookupOut_sim hr h)
       (fun hg' hs hor => AStep.step (Step.lookup hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
-        (p3_noChange rfl) (p4_or_depth hW hd hor)) ?_ hΦ
+        (p3_noChange rfl)) ?_ hΦ
     rintro v rfl - - ⟨y, hy, u, o₁, hM, hu, hmo, hp₁⟩
     obtain ⟨vs, hvs, hf⟩ := strict_val ho
     obtain ⟨rows, kvs, r, key, rfl, rfl, hmem, hks⟩ := lookupOut_inv hf
@@ -434,7 +422,7 @@ theorem step_sim_strict {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs
     · intro os' osS' o' M' hga hgb hst hor
       have hA := AStep.step (w := w₂) (Step.unit (Φ := Ψ) (fs := fs) (M := M')
         (by rw [e1 Ψ]; exact hga) hgb hst) (by rintro ⟨k, hk, -⟩; cases hk)
-        (p3_noChange rfl) (p4_or_depth hW hd hor)
+        (p3_noChange rfl)
       rw [e1 Ψ] at hA
       exact hA
   | _ => simp [Expr.simGroup] at hg

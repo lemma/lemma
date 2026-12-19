@@ -35,10 +35,6 @@ data bins: bin list
             name: "vault",
             instant: 0,
         },
-        lemma_engine::Limits {
-            steps: 5000,
-            rows: 5,
-        },
         &limits,
     )
     .err()
@@ -85,10 +81,6 @@ rule extended:
             repository: None,
             name: "vault",
             instant: 0,
-        },
-        lemma_engine::Limits {
-            steps: 5000,
-            rows: 5,
         },
         &limits,
     )
@@ -1666,7 +1658,7 @@ rule total_doubled: components -> sum(components.weight * 2)
     assert_eq!(value(&response, "total_doubled"), "120");
 }
 
-fn parts_plan(source: &str, depth: usize) -> lemma_engine::runtime::ExecutionPlan {
+fn parts_plan(source: &str) -> lemma_engine::runtime::ExecutionPlan {
     lemma_engine::compile_plan(
         "parts.lemma",
         source,
@@ -1675,29 +1667,9 @@ fn parts_plan(source: &str, depth: usize) -> lemma_engine::runtime::ExecutionPla
             name: "part",
             instant: 0,
         },
-        lemma_engine::Limits {
-            steps: lemma_engine::core::plan::bound::LONGEST,
-            rows: depth,
-        },
         &Default::default(),
     )
-    .unwrap_or_else(|error| {
-        use lemma_engine::core::plan::reports::Reason;
-        if let lemma_engine::Error::Admission(lemma_engine::runtime::LoadError::Rejected(reports)) =
-            &error
-        {
-            for diagnostic in reports {
-                match diagnostic.report.reason {
-                    Reason::RoomAboveLimit => panic!("depth {depth} exceeds planner room"),
-                    Reason::BoundAboveSteps | Reason::BoundAboveLongest => {
-                        panic!("depth {depth} exceeds planner steps")
-                    }
-                    _ => {}
-                }
-            }
-        }
-        panic!("cannot plan depth {depth}: {error}")
-    })
+    .unwrap_or_else(|error| panic!("cannot plan: {error}"))
 }
 
 fn component_chain(depth: usize, missing_leaf: bool) {
@@ -1712,7 +1684,7 @@ fn component_chain(depth: usize, missing_leaf: bool) {
         math::rationals::{from_i64, small_integer},
     };
     use lemma_engine::runtime::{Input, ReqVal};
-    let plan = parts_plan(part_spec(), depth);
+    let plan = parts_plan(part_spec());
     let (measure, unit) = plan.sources().definitions[0]
         .sizes
         .iter()
@@ -1764,14 +1736,14 @@ fn component_chain(depth: usize, missing_leaf: bool) {
             );
         }
     }
-    let (needed, known) = answer.query(total).expect("part dependencies");
+    let (needed, known) = answer.query(total).unwrap().expect("part dependencies");
     assert_eq!(needed.spells(&prefix), missing_leaf);
     assert_eq!(known.spells(&prefix), !missing_leaf);
     assert!(known.spells(&[cost]));
     assert!(known.spells(&[components]));
     assert!(!needed.spells(&[components]));
     assert!(!known.spells(&[quantity]));
-    let Some(MustKeys::Keys(keys)) = answer.must(total) else {
+    let Some(MustKeys::Keys(keys)) = answer.must(total).unwrap() else {
         panic!("a part can have a cost without components")
     };
     assert_eq!(keys.len(), 1);
@@ -1829,7 +1801,6 @@ fn required_component_cost_tracks_the_actual_row() {
 data components: part list
 data cost: number
 rule initial_cost: (components -> first).cost",
-        2,
     );
     let initial = plan.label("initial_cost").unwrap();
     let mut input = Input::default();
@@ -1839,7 +1810,7 @@ rule initial_cost: (components -> first).cost",
         answer.outcome(initial),
         Some(Outcome::Violation(_))
     ));
-    let (needed, known) = answer.query(initial).unwrap();
+    let (needed, known) = answer.query(initial).unwrap().unwrap();
     let rows = Segment::Member("components".into());
     let cost = |position| {
         plan.key(&[
@@ -1852,7 +1823,7 @@ rule initial_cost: (components -> first).cost",
     assert!(needed.spells(&cost(1)));
     assert!(!needed.spells(&cost(2)));
     assert!(known.spells(&plan.key(&[rows]).unwrap()));
-    let Some(MustKeys::Keys(keys)) = answer.must(initial) else {
+    let Some(MustKeys::Keys(keys)) = answer.must(initial).unwrap() else {
         panic!("one priced component suffices")
     };
     assert!(keys.is_empty());
@@ -1869,7 +1840,6 @@ data substitutes: part list
 data cost: number
 data substitute: boolean
 rule selected_cost: (primary -> first).cost unless substitute then (substitutes -> first).cost",
-        2,
     );
     let selected = plan.label("selected_cost").unwrap();
     let selector = [Segment::Member("substitute".into())];
@@ -1882,7 +1852,7 @@ rule selected_cost: (primary -> first).cost unless substitute then (substitutes 
             .set(&plan, "substitute", ReqVal::Bool(substitute))
             .unwrap();
         let mut answer = plan.evaluate(input).unwrap();
-        let (needed, known) = answer.query(selected).unwrap();
+        let (needed, known) = answer.query(selected).unwrap().unwrap();
         for (list, active) in [("primary", !substitute), ("substitutes", substitute)] {
             let path = [
                 Segment::Member(list.into()),
@@ -1892,7 +1862,7 @@ rule selected_cost: (primary -> first).cost unless substitute then (substitutes 
             assert_eq!(needed.spells(&plan.key(&path).unwrap()), active);
         }
         assert!(known.spells(&plan.key(&selector).unwrap()));
-        let Some(MustKeys::Keys(keys)) = answer.must(selected) else {
+        let Some(MustKeys::Keys(keys)) = answer.must(selected).unwrap() else {
             panic!("either priced component suffices")
         };
         assert_eq!(keys.len(), 1);
@@ -1914,7 +1884,6 @@ data components: part list
 rule price: veto \"withdrawn from sale\"
 rule chargeable: price > 0
 rule initial_price: (components -> first).price",
-        1,
     );
     let price = plan.label("initial_price").unwrap();
     for count in [0, 1] {
@@ -1922,7 +1891,7 @@ rule initial_price: (components -> first).price",
         input.set(&plan, "components", ReqVal::Rows(count)).unwrap();
         let mut answer = plan.evaluate(input).unwrap();
         assert!(matches!(answer.outcome(price), Some(Outcome::Violation(_))));
-        assert!(matches!(answer.must(price), Some(MustKeys::All)));
+        assert!(matches!(answer.must(price).unwrap(), Some(MustKeys::All)));
     }
 }
 
@@ -1940,7 +1909,6 @@ data assembly: number
 data labour: number
 rule assembled: assembly + (components -> sum components.worked)
 rule worked: labour + (components -> sum components.assembled)",
-        2,
     );
     let field = |name| Seg::Label(plan.label(name).unwrap());
     let assembly = field("assembly");
@@ -1955,7 +1923,7 @@ rule worked: labour + (components -> sum components.assembled)",
     let total = plan.label("assembled").unwrap();
     let mut answer = plan.evaluate(input).unwrap();
     assert!(matches!(answer.outcome(total), Some(Outcome::Violation(_))));
-    let (needed, known) = answer.query(total).unwrap();
+    let (needed, known) = answer.query(total).unwrap().unwrap();
     assert!(known.spells(&[assembly]));
     assert!(known.spells(&[components, first, labour]));
     assert!(needed.spells(&[components, first, components, first, assembly]));
@@ -1967,7 +1935,7 @@ rule worked: labour + (components -> sum components.assembled)",
         assert!(!known.spells(&other));
         assert!(!needed.spells(&other));
     }
-    let Some(MustKeys::Keys(keys)) = answer.must(total) else {
+    let Some(MustKeys::Keys(keys)) = answer.must(total).unwrap() else {
         panic!("assembly suffices when a part has no components")
     };
     assert_eq!(keys.len(), 1);

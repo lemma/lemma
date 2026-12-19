@@ -1,18 +1,21 @@
 module
 
 public import Proofs.Query.RustSearchPrefix
-public import Proofs.Query.RustSearchHyp
+public import Proofs.Query.RustAStepSpec
 
-/-! The rule of a searched place that is not a projection
-(`abstract_step`: `search` in the mode `Pass`, `Cond` for `choose`), with the representation premises
-(`searched_exact`).
+/-! **The rules that `search` steps** (`abstract_step`: `search` in the mode `Pass`, `Cond` for
+`choose`), from a search at a place of a world (`SearchAt`).
 
-- `searchStep_searched`: a searched rule is stepped by `search` (`TS.SearchStep` of its mode).
-- `searchEnv`: the loop of that search (no fixed entries, reads bounded by `Cr`).
-- `search_rule`: what `search` gives (`SearchPost`: `Err` of the first place missing, the others
-  to `more`), and on `Ok` the rep exact for the closure of `StepPart`, `StepPart ⊆ MayOut`,
-  `StepOut ⊆ StepPart ∪ GivenOut`, and the reads (each once) those of `AStepOwn`. The premise `hA`
-  of `searched_exact` is discharged by `searched_hA` (from the `Ok`: no leaf misses a place). -/
+- `SufficientAt`: witnesses are sufficient at the place, in full (`Sufficient`) and where only the
+  records of some places are exact (`PartSufficient`); proven in the widening and the accepting world.
+- `PinnedF`: an entry fixed is the only witness of its place.
+- `SearchAt.reads_given`: when no leaf of the search misses a place, a valid step reads only places
+  fixed or given, so the records of what it reads are exact (`SearchAt.step_recs`).
+- `SearchAt.witOut_iff`, `SearchAt.witRead_iff`: the entries fixed change no outcome and no read.
+- `search_part`: what `search` gives for a searched rule: its error is that of the rule (`AskErr`);
+  else the rep is exact for the closure of the outcomes of the steps over witnesses, the reads are
+  theirs, and the records of what a valid step reads are exact.
+- `search_rule_spec`: the rule of a searched place that is not a projection (`AStepPost`). -/
 
 @[expose] public section
 
@@ -22,201 +25,262 @@ namespace Lemma.Link.QuerySearch
 
 open Lemma.Link Lemma.Link.HeapSpec Lemma.Ir Lemma.Ir.AbsStep Lemma.Ir.QueryDepthW
 open Lemma.Ir.QueryDepthW.Family Lemma.Ir.RecordJoin
+open Lemma.Link.WorldEnsure (Fit AskErr)
+open Lemma.Link.QueryAStep (AStepPost AStepOk AStepSets)
 open Classical
 
-/-- **A searched rule is stepped by `search`** in its mode. -/
-theorem searchStep_searched {π : Place} (hk : Searched π.expr) : TS.SearchStep (modeOf π.expr) π := by
+/-- The mode of a rule is `cond` only for `and`, `or` and `choose`. -/
+theorem searched_mode (π : Place) : modeOf π.expr = .cond →
+    (∃ os, π.expr = .and os ∨ π.expr = .or os) ∨ ∃ d bs ty, π.expr = .choose d bs ty := by
   obtain ⟨Φ, e⟩ := π
-  refine ⟨fun le => ⟨fun h => ?_, fun h => ?_⟩, fun hm => ?_⟩
-  · simp only at h; subst h; exact hk.elim
-  · simp only at h; subst h; exact hk.elim
-  · cases e <;> simp_all [modeOf]
+  cases e <;> simp [modeOf]
 
-/-- The loop of the search of a searched rule at `π`: the mode of the rule, no fixed entries, the
-reads of a done leaf bounded by `Cr`, the witnesses by `witB`, the objects `Ob` (those
-the cells of a node are charged against besides `Cost`; none by default). -/
-noncomputable def searchEnv (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (w : World)
-    (R : Place → ARec) (ps : List Place) (π : Place) (Cr Cost : Nat)
-    (Ob : List RoomLedger.SObj := []) : LoopEnv where
-  nodes := ctx.program.exprs.nodes.val
-  heap0 := heap
-  c := w.ctx
-  R := R
-  ps := ps
-  m := modeOf π.expr
-  S := stepRes w.ctx π
-  fixedR := []
-  fixedL := []
-  lim := w.depthLimit
-  Cr := Cr
-  Cost := Cost
-  B := witB w.ctx R ps (modeOf π.expr)
-  Ob := Ob
+/-- Witnesses are sufficient at `π`, whatever the places given. -/
+structure SufficientAt (w : Late.World) (R : Place → ARec) (π : Place) : Prop where
+  full : Sufficient w R π
+  part : ∀ ps, PartSufficient w R ps π
 
-/-- The rep of the Rust stands for reps of one size. -/
-theorem repRep_size_eq {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {r : eval.query.table.Rep} {A B : ARep} (hA : RepRep nodes heap r A) (hB : RepRep nodes heap r B) :
-    A.size = B.size := by
-  have parts : ∀ {p : eval.query.table.Parts} {P Q : AParts}, PartsRep nodes heap p P →
-      PartsRep nodes heap p Q → P.size = Q.size := by
-    rintro p P Q ⟨⟨l1, hl1, fl1⟩, ⟨i1, hi1, fi1⟩, ⟨o1, ho1, fo1⟩⟩
-      ⟨⟨l2, hl2, fl2⟩, ⟨i2, hi2, fi2⟩, ⟨o2, ho2, fo2⟩⟩
-    have e1 : P.lists.length = Q.lists.length := by
-      rw [← fl1.length_eq, ← fl2.length_eq, ← hl1.1, ← hl2.1]
-    have e2 : P.insts.length = Q.insts.length := by
-      rw [← fi1.length_eq, ← fi2.length_eq, ← hi1.1, ← hi2.1]
-    have e3 : P.other.length = Q.other.length := by
-      rw [← fo1.length_eq, ← fo2.length_eq, ← ho1.1, ← ho2.1]
-    simp only [AParts.size, e1, e2, e3]
-  cases r <;> cases A <;> cases B <;> simp only [RepRep] at hA hB
-  · exact parts hA hB
-  · rfl
-  · exact parts hA.2 hB.2
+theorem sufficientAt_widening {c : Ctx} {A : Annotations} {Ch : Place → Prop} (hS : Setup c A)
+    (R : Place → ARec) {π : Place} (hk : Searched π.expr) :
+    SufficientAt (c.wideningCh Ch).whole R π :=
+  ⟨sufficient_widening hS R hk, fun ps => partSufficient_widening hS R ps hk⟩
 
-/-- The usual uniform charges for a search node. A search can also
-supply its proved node bound directly when its objects are shared. -/
-structure NodePayment (w : World) (R : Place → ARec) (ps : List Place) (π : Place)
-    (Cost : Nat) (Ob : List RoomLedger.SObj) : Prop where
-  done : (∀ l fb, π.expr ≠ .given l fb) → ∀ fs rs o,
-      Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
-      stepRes w.ctx π (nodeEntries [] fs) = .done rs o →
-      searchStepCost π (16 + 4 * max rs.dedup.length o.listLen + shapeCost π) ≤ Cost
-  need : NeedCost π Cost
-  objects : ∀ fs, Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
-      ∀ x ∈ GrowObjs.given w.ctx (Memo.ofEntries (nodeEntries [] fs)) π, x ∈ Ob
+theorem sufficientAt_accepting {w : Late.World} (hnone : ∀ k, w.ctx.req k = none) (R : Place → ARec)
+    {π : Place} (hk : Searched π.expr) : SufficientAt w R π :=
+  ⟨sufficient_accepting hnone R hk, fun ps => partSufficient_accepting hnone R ps hk⟩
 
-/-- **The search of a searched rule** (`search` in the mode of the rule, no fixed entries): what it
-gives (`SearchPost`), and on `Ok` the rep exact for the closure of the outcomes of its complete
-branches (`WitOut`), the reads (each once) those of the branches (`WitRead`), the records exact for
-the reads of every valid step, and the room of the rep and of the reads. The part shared by
-`search_rule` and `project_rule`. -/
-theorem search_part {fam : Expr → Prop} (hSA : StepAt fam) (hGG : StepRefinesGrow.given) (hProj : StepRefinesGrow.project)
-    (hNB : StepRefinesGrow.nameBinder)
-    {A : Annotations} {LL : Limits}
-    {w : World} (H : TS.Hyp w A LL) (hann : w.ctx.ann = A)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable}
-    {limit : Usize} {rr : eval.query.astep.ReadReps} {ps : List Place} {R : Place → ARec}
-    {place : eval.outcome.Place} {π : Place} {mode : eval.query.astep.Mode}
-    {more : alloc.vec.Vec eval.outcome.Place} {Cr Cost Lim : Nat} {Ob : List RoomLedger.SObj}
-    (hC : CtxRep ctx heap w.ctx) (hWf : WfCtx ctx heap) (hR : w.ctx.Representable)
-    (hδ : w.ctx.δ = δRust) (hn : WfExprs ctx.program.exprs.nodes.val) (hcs : CellsSmall heap)
-    (hD : DepthRep ctx.program.exprs.nodes.val heap depths)
-    (h : ReadRepsRep ctx.program.exprs.nodes.val heap rr ps R) (hlimit : limit.val = w.depthLimit)
-    (hp : PlaceRep ctx.program.exprs.nodes.val heap place π) (hfam : fam π.expr)
-    (hfits : ∀ q, π.expr = .number q → Fits q)
-    (hx : w.ctx.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u)
-    (hk : Searched π.expr)
-    (hel : ¬ π.IsElement) (hmode : modeOf' mode = modeOf π.expr)
-    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ ps, GoodP w A ρ) (hgπ : GoodP w A π)
-    (hps : PartSufficient w R ps π)
-    (hRF : TS.RowsFixed w)
-    (hcost : ∀ fs, Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
-      TS.SideCost w.ctx (Memo.ofEntries (nodeEntries [] fs)) π)
-    (pay : NodePayment w R ps π Cost Ob ∨ NodeOk (searchEnv ctx heap w R ps π Cr Cost Ob) ctx place Lim)
-    (hCr : ∀ fs rs o, Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
-      SK w.ctx R ps (modeOf π.expr) π fs = .leaf (.done rs o) → rs.dedup.length ≤ Cr)
-    (hroom : LoopRoom (searchEnv ctx heap w R ps π Cr Cost Ob) Lim rr)
-    (hLim : Lim + 2 ^ 45 ≤ Usize.max)
-    (hmore : more.val.length + (searchEnv ctx heap w R ps π Cr Cost Ob).T ≤ Usize.max) :
-    eval.query.astep.search heap depths { ctx := ctx, reps := rr, limit := limit } place mode
-        (Array.to_slice (Std.Array.empty eval.outcome.Entry)) more ⦃ r =>
-      SearchPost (searchEnv ctx heap w R ps π Cr Cost Ob) more r ∧
-      ∀ g, r.1 = .Ok g → ∃ sv rds, GatheredRep ctx.program.exprs.nodes.val r.2.1 g sv rds g.any ∧
-        Exact (Clo (WitOut w R (modeOf π.expr) π)) sv ∧
-        (∀ ρ, ρ ∈ rds ↔ WitRead w R (modeOf π.expr) π ρ) ∧
-        (∀ M rs o, Step w.ctx M π rs o → Valid w M rs → ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) ∧
-        sv.size ≤ (searchEnv ctx heap w R ps π Cr Cost Ob).T ∧
-        rds.length ≤ (searchEnv ctx heap w R ps π Cr Cost Ob).T * Cr ⦄ := by
-  have hTot := searchTotal_searched H hRF hA hg hgπ hel hk
-  set L := searchEnv ctx heap w R ps π Cr Cost Ob with hL
-  have HL : LoopHyp L Lim ctx.program ctx.annotations ctx.tables ctx.request place mode rr limit :=
-    { nodes := rfl
-      wfe := hn
-      raise := ⟨hC.1, hWf.1, hδ, hWf.2.2.2.2⟩
-      modeEq := hmode.symm
-      values := fun hv => by
-        subst hv
-        exact absurd hmode.symm (by simp only [modeOf']; exact modeOf_ne_values π.expr)
-      repsRep := h
-      lim := hlimit
-      wit := wit_of_ps witB_le
-      reads := hCr
-      room := hroom
-      node := pay.elim (fun bill => nodeOk_searchG (LL := LL) hSA hGG hProj hNB H hann
-        (L := L) (ctx := ctx) rfl rfl rfl rfl hp hfam hfits hx hTot hC hWf (.of_representable hR) hδ (.of_wide hLim) hA hg hgπ
-        (searchStep_searched hk) hcost bill.done bill.need bill.objects) id }
-  have hfx' : List.Forall₂ (EntryRep L.nodes L.heap0) L.fixedR L.fixedL := .nil
-  refine spec_mono (search_spec HL depths _ more (by simp [Array.to_slice, Std.Array.empty]; rfl)
-    hWf.2.2.1 hcs hD hfx' List.nodup_nil hmore) ?_
-  rintro ⟨res, heap', depths', more'⟩ hpost
-  refine ⟨hpost, fun g hres => ?_⟩
-  simp only at hres
-  subst hres
-  have hroomT : L.T + 2 ≤ Usize.max := by have := hroom.rep; omega
-  obtain ⟨-, -, -, -, sv, rds, hg', hex, hrd, -, -⟩ :=
-    searchOk_of_post (w := w) (π := π) rfl rfl rfl rfl hA hel H hRF hg hgπ (Or.inl (Or.inl hk))
-      (searched_mode π) (searched_size hk) hroomT hpost
-  have hnm : ∀ fs q, Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
-      SK w.ctx R ps (modeOf π.expr) π fs ≠ .leaf (.miss q) :=
-    no_miss_of_missed hpost.2.2.2.2.2.2.1
-  obtain ⟨-, -, -, -, -, -, -, a, rs, any, hga, -, -, -, hasz, hrl⟩ := hpost
-  refine ⟨sv, rds, hg', hex, hrd, searched_hA H hRF hps hA hg hgπ hel hk hnm, ?_, ?_⟩
-  · rw [repRep_size_eq hg'.1 hga.1]
-    exact hasz
-  · rw [← hg'.2.1.1.length_eq, hga.2.1.1.length_eq]
-    exact hrl
+/-- Each entry fixed is the only witness of its place. -/
+def PinnedF (w : Late.World) (R : Place → ARec) (m : Mode) (F : List Entry) : Prop :=
+  ∀ ρ v, Memo.ofEntries F ρ = some v → ∀ x ∈ witnesses w.ctx ρ (R ρ).rep m, x = v
 
-/-- **The rule of a searched place that is not a projection**: `search` in the mode of the rule.
-On `Ok`, the representation premises: the rep exact for the closure of `StepPart`, which is in `MayOut`, every
-outcome of `AStep` in `StepPart` or `GivenOut`, the reads (each once) those of `AStepOwn`. Premises
-left: `StepAt` of the family, `RowsFixed` (for `SearchTotal`, proven in the widening and the
-accepting world) (`Sufficient`, and its prefix form
-`PartSufficient`; both proven in the widening and the accepting world), `GoodP`, `SideCost` at the
-nodes, the cost bounds, the bound `Cr` on the reads of a done leaf, and the rooms. -/
-theorem search_rule {fam : Expr → Prop} (hSA : StepAt fam) (hGG : StepRefinesGrow.given) (hProj : StepRefinesGrow.project)
-    (hNB : StepRefinesGrow.nameBinder)
-    {A : Annotations} {LL : Limits}
-    {w : World} (H : TS.Hyp w A LL) (hann : w.ctx.ann = A)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable}
-    {limit : Usize} {rr : eval.query.astep.ReadReps} {ps : List Place} {R : Place → ARec}
-    {place : eval.outcome.Place} {π : Place} {mode : eval.query.astep.Mode}
-    {more : alloc.vec.Vec eval.outcome.Place} {Cr Cost Lim : Nat} {Ob : List RoomLedger.SObj}
-    (hC : CtxRep ctx heap w.ctx) (hWf : WfCtx ctx heap) (hR : w.ctx.Representable)
-    (hδ : w.ctx.δ = δRust) (hn : WfExprs ctx.program.exprs.nodes.val) (hcs : CellsSmall heap)
-    (hD : DepthRep ctx.program.exprs.nodes.val heap depths)
-    (h : ReadRepsRep ctx.program.exprs.nodes.val heap rr ps R) (hlimit : limit.val = w.depthLimit)
-    (hp : PlaceRep ctx.program.exprs.nodes.val heap place π) (hfam : fam π.expr)
-    (hfits : ∀ q, π.expr = .number q → Fits q)
-    (hx : w.ctx.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u)
+theorem pinnedF_nil (w : Late.World) (R : Place → ARec) (m : Mode) : PinnedF w R m [] :=
+  fun ρ v h => by rw [ofEntries_nil] at h; cases h
+
+/-- A memo with the entries fixed put over it. -/
+noncomputable def overF (F : List Entry) (M : Memo) : Memo := fun ρ =>
+  match Memo.ofEntries F ρ with
+  | some v => some v
+  | none => M ρ
+
+theorem overF_ext (F : List Entry) (M : Memo) : ExtOf F (overF F M) := fun ρ v h => by
+  simp only [overF, h]
+
+theorem overF_none {F : List Entry} {M : Memo} {ρ : Place} (h : Memo.ofEntries F ρ = none) :
+    overF F M ρ = M ρ := by
+  simp only [overF, h]
+
+/-- Over a memo of witnesses, the entries fixed change nothing that a step reads. -/
+theorem overF_eqOn {w : Late.World} {R : Place → ARec} {m : Mode} {F : List Entry}
+    (hpin : PinnedF w R m F) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+    (hs : Step w.ctx M π rs o)
+    (hW : ∀ ρ ∈ rs, Memo.ofEntries F ρ ≠ none → ∀ x, M ρ = some x →
+      x ∈ witnesses w.ctx ρ (R ρ).rep m) : M.EqOn (overF F M) rs := by
+  intro ρ hρ
+  cases hF : Memo.ofEntries F ρ with
+  | none => rw [overF_none hF]
+  | some v =>
+    obtain ⟨x, hx⟩ := hs.defd ρ hρ
+    have : x = v := hpin ρ v hF x (hW ρ hρ (by rw [hF]; simp) x hx)
+    rw [hx, this]
+    simp only [overF, hF]
+
+namespace SearchAt
+
+variable {w : Late.World} {A : Annotations} {look : eval.query.astep.Look} {heap : eval.heap.Heap}
+  {ps : List Place} {R : Place → ARec} {place : eval.outcome.Place} {π : Place}
+  {mode : eval.query.astep.Mode} {fixedR : List eval.outcome.Entry} {F : List Entry}
+
+/-- The place of an entry fixed. -/
+theorem fixed_mem {ρ : Place} (h : Memo.ofEntries F ρ ≠ none) : ρ ∈ F.map (·.place) := by
+  obtain ⟨v, hv⟩ := Option.ne_none_iff_exists'.mp h
+  obtain ⟨e, he, rfl, -⟩ := ofEntries_exists hv
+  exact List.mem_map.mpr ⟨e, he, rfl⟩
+
+/-- **A valid step reads only places fixed or given** when no leaf of the search misses a place. -/
+theorem reads_given (P : SearchAt w A look heap ps R place π mode fixedR F)
+    (hm : modeOf' mode = modeOf π.expr) (hps : SufficientAt w R π)
+    (hpin : PinnedF w R (modeOf π.expr) F)
+    (hnm : ∀ fs q, Reach (SKF w.ctx R ps (modeOf' mode) π F) fs →
+      SKF w.ctx R ps (modeOf' mode) π F fs ≠ .leaf (.miss q)) :
+    ∀ M rs o, Step w.ctx M π rs o → Valid w M rs → ∀ ρ ∈ rs, ρ ∈ F.map (·.place) ++ ps := by
+  intro M rs o hs hV ρ hρ
+  obtain ⟨M', o', hW, hs'⟩ := hps.part (F.map (·.place) ++ ps) hs hV (fun ρ _ hp => P.allRecs ρ hp)
+  have hE := overF_eqOn hpin hs' fun ρ hρ hF x hx =>
+    hW ρ hρ (List.mem_append_left _ (fixed_mem hF)) x hx
+  obtain ⟨gs, hr, hk⟩ := leaf_done_completeF P.total hnm (overF_ext F M')
+    (fun ρ hρ hp hF x hx => by
+      rw [overF_none hF] at hx
+      rw [hm]
+      exact hW ρ hρ (List.mem_append_right _ hp) x hx) (hs'.congr hE)
+  obtain ⟨_, _, hW', -⟩ := leaf_done_soundF hr hk
+  by_cases hF : Memo.ofEntries F ρ = none
+  · exact List.mem_append_right _ (hW' ρ hρ hF).1
+  · exact List.mem_append_left _ (fixed_mem hF)
+
+/-- **The records of what a valid step reads are exact** when no leaf of the search misses a place. -/
+theorem step_recs (P : SearchAt w A look heap ps R place π mode fixedR F)
+    (hm : modeOf' mode = modeOf π.expr) (hps : SufficientAt w R π)
+    (hpin : PinnedF w R (modeOf π.expr) F)
+    (hnm : ∀ fs q, Reach (SKF w.ctx R ps (modeOf' mode) π F) fs →
+      SKF w.ctx R ps (modeOf' mode) π F fs ≠ .leaf (.miss q)) :
+    ∀ M rs o, Step w.ctx M π rs o → Valid w M rs → ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ) :=
+  fun M rs o hs hV ρ hρ => P.allRecs ρ (P.reads_given hm hps hpin hnm M rs o hs hV ρ hρ)
+
+/-- A step over a memo that has the entries fixed and witnesses elsewhere is one over witnesses. -/
+theorem wit_of_fixed (P : SearchAt w A look heap ps R place π mode fixedR F) {M : Memo}
+    {rs : List Place} (hF : ExtOf F M)
+    (hW : ∀ ρ ∈ rs, Memo.ofEntries F ρ = none → ∀ x, M ρ = some x →
+      x ∈ witnesses w.ctx ρ (R ρ).rep (modeOf' mode))
+    (hA : ∀ ρ ∈ rs, Memo.ofEntries F ρ = none → Late.ARec.Rep w ρ (R ρ)) :
+    WitMemo w.ctx R (modeOf' mode) rs M ∧ ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ) := by
+  constructor
+  · intro ρ hρ x hx
+    cases hn : Memo.ofEntries F ρ with
+    | none => exact hW ρ hρ hn x hx
+    | some v =>
+      rw [hF ρ v hn] at hx
+      cases hx
+      obtain ⟨e, he, rfl, rfl⟩ := ofEntries_exists hn
+      exact P.fix.wit e he
+  · intro ρ hρ
+    cases hn : Memo.ofEntries F ρ with
+    | none => exact hA ρ hρ hn
+    | some v => exact P.allRecs ρ (List.mem_append_left _ (fixed_mem (by rw [hn]; simp)))
+
+/-- **The entries fixed change no outcome of the search.** -/
+theorem witOut_iff (P : SearchAt w A look heap ps R place π mode fixedR F)
+    (hpin : PinnedF w R (modeOf' mode) F) (o : Outcome) :
+    WitOutF w R (modeOf' mode) F π o ↔ WitOut w R (modeOf' mode) π o := by
+  constructor
+  · rintro ⟨he, M, rs, hF, hW, hA, hs⟩
+    obtain ⟨h1, h2⟩ := P.wit_of_fixed hF hW hA
+    exact ⟨he, M, rs, h1, h2, hs⟩
+  · rintro ⟨he, M, rs, hW, hA, hs⟩
+    exact ⟨he, overF F M, rs, overF_ext F M,
+      fun ρ hρ hn x hx => hW ρ hρ x (by rwa [overF_none hn] at hx), fun ρ hρ _ => hA ρ hρ,
+      hs.congr (overF_eqOn hpin hs fun ρ hρ _ x hx => hW ρ hρ x hx)⟩
+
+/-- **The entries fixed change no read of the search.** -/
+theorem witRead_iff (P : SearchAt w A look heap ps R place π mode fixedR F)
+    (hpin : PinnedF w R (modeOf' mode) F) (ρ : Place) :
+    WitReadF w R (modeOf' mode) F π ρ ↔ WitRead w R (modeOf' mode) π ρ := by
+  constructor
+  · rintro ⟨he, M, rs, o, hF, hW, hA, hs, hρ⟩
+    obtain ⟨h1, h2⟩ := P.wit_of_fixed hF hW hA
+    exact ⟨he, M, rs, o, h1, h2, hs, hρ⟩
+  · rintro ⟨he, M, rs, o, hW, hA, hs, hρ⟩
+    exact ⟨he, overF F M, rs, o, overF_ext F M,
+      fun ρ hρ hn x hx => hW ρ hρ x (by rwa [overF_none hn] at hx), fun ρ hρ _ => hA ρ hρ,
+      hs.congr (overF_eqOn hpin hs fun ρ hρ _ x hx => hW ρ hρ x hx), hρ⟩
+
+end SearchAt
+
+variable {w : Late.World} {A : Annotations} {look : eval.query.astep.Look} {heap : eval.heap.Heap}
+  {ps : List Place} {R : Place → ARec} {place : eval.outcome.Place} {π : Place}
+  {mode : eval.query.astep.Mode} {fixedR : List eval.outcome.Entry} {F : List Entry}
+
+/-- What the search of a searched rule gives when no place is missing, with the places `gs` fixed or
+given. -/
+def PartOk (nodes : List ir.program.Node) (w : Late.World) (R : Place → ARec) (gs : List Place) (π : Place)
+    (heap' : eval.heap.Heap) (g : eval.query.astep.Gathered) : Prop :=
+  Fit heap' 5 ∧ (∀ M rs o, Step w.ctx M π rs o → Valid w M rs → ∀ ρ ∈ rs, ρ ∈ gs) ∧
+  (∀ M rs o, Step w.ctx M π rs o → Valid w M rs → ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) ∧
+  ∃ sv rds, GatheredRep nodes heap' g sv rds g.any ∧
+    Exact (Clo (WitOut w R (modeOf π.expr) π)) sv ∧ ∀ ρ, ρ ∈ rds ↔ WitRead w R (modeOf π.expr) π ρ
+
+/-- A searched rule that is not a projection reads through no operand. -/
+theorem throughOk_searched {w : Late.World} {π : Place} (hk : Searched π.expr)
+    (hnp : ∀ e l ds ty, π.expr ≠ .project e l ds ty) (σ : Place) : ThroughOk w π σ := by
+  obtain ⟨Φ, x⟩ := π
+  refine throughOk_none ?_ ?_ <;>
+    cases x <;> first | exact hk.elim | rfl | exact absurd rfl (hnp _ _ _ _)
+
+/-- **The search of a searched rule.** -/
+theorem search_part (P : SearchAt w A look heap ps R place π mode fixedR F)
+    (hk : Searched π.expr) (ht : ∀ q, ThroughOk w π q) (hm : modeOf' mode = modeOf π.expr)
+    (hps : SufficientAt w R π) (hpin : PinnedF w R (modeOf π.expr) F) (fixed : Slice eval.outcome.Entry)
+    (hfx : fixed.val = fixedR) (more : alloc.vec.Vec eval.outcome.Place)
+    (hmore : more.val.length ≤ Usize.max / 8) :
+    eval.query.astep.search heap look place mode fixed more ⦃ r =>
+      Kept look.ctx.program.exprs.nodes.val heap r.2.1 ∧
+      (∀ e, r.1 = .Err e →
+        AskErr look.ctx.program.exprs.nodes.val w A ps π r.2.1 more r.2.2 e) ∧
+      ∀ g, r.1 = .Ok g → r.2.2 = more ∧
+        PartOk look.ctx.program.exprs.nodes.val w R (F.map (·.place) ++ ps) π r.2.1 g ⦄ := by
+  refine spec_mono (P.search fixed hfx more hmore) ?_
+  rintro ⟨res, heap1, more1⟩ hpost
+  cases res with
+  | Err e =>
+    obtain ⟨hK, hask⟩ := P.askErr_searched hk hm ht hpost
+    exact ⟨hK, fun e' he => by cases he; exact hask, fun g hg => (by cases hg)⟩
+  | Ok g =>
+    obtain ⟨hK, hmo, ⟨hfit, sv, rds, hg, hex, hrd, -⟩, hnm⟩ := P.ok hpost
+    refine ⟨hK, fun e he => (by cases he), fun g' hg' => ?_⟩
+    cases hg'
+    refine ⟨hmo, hfit, P.reads_given hm hps hpin hnm, P.step_recs hm hps hpin hnm, sv, rds, hg, ?_, fun ρ => ?_⟩
+    · rw [← hm] at hpin ⊢
+      exact exact_congr (clo_congr (P.witOut_iff hpin)) hex
+    · rw [← hm] at hpin ⊢
+      exact (hrd ρ).trans (P.witRead_iff hpin ρ)
+
+/-- **The rule of a searched place that is not a projection**: the search, then its result. -/
+theorem search_rule_spec (P : SearchAt w A look heap ps R place π mode fixedR F)
     (hk : Searched π.expr) (hnp : ∀ e l ds ty, π.expr ≠ .project e l ds ty)
-    (hel : ¬ π.IsElement) (hmode : modeOf' mode = modeOf π.expr)
-    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ ps, GoodP w A ρ) (hgπ : GoodP w A π)
-    (hsuf : Sufficient w R π) (hps : PartSufficient w R ps π)
-    (hRF : TS.RowsFixed w)
-    (hcost : ∀ fs, Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
-      TS.SideCost w.ctx (Memo.ofEntries (nodeEntries [] fs)) π)
-    (pay : NodePayment w R ps π Cost Ob ∨ NodeOk (searchEnv ctx heap w R ps π Cr Cost Ob) ctx place Lim)
-    (hCr : ∀ fs rs o, Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
-      SK w.ctx R ps (modeOf π.expr) π fs = .leaf (.done rs o) → rs.dedup.length ≤ Cr)
-    (hroom : LoopRoom (searchEnv ctx heap w R ps π Cr Cost Ob) Lim rr)
-    (hLim : Lim + 2 ^ 45 ≤ Usize.max)
-    (hmore : more.val.length + (searchEnv ctx heap w R ps π Cr Cost Ob).T ≤ Usize.max) :
-    eval.query.astep.search heap depths { ctx := ctx, reps := rr, limit := limit } place mode
-        (Array.to_slice (Std.Array.empty eval.outcome.Entry)) more ⦃ r =>
-      SearchPost (searchEnv ctx heap w R ps π Cr Cost Ob) more r ∧
-      ∀ g, r.1 = .Ok g → ∃ sv rds, GatheredRep ctx.program.exprs.nodes.val r.2.1 g sv rds g.any ∧
-        Exact (Clo (StepPart w π)) sv ∧ (∀ o, StepPart w π o → MayOut w π o) ∧
-        (∀ o, StepOut w π o → StepPart w π o ∨ GivenOut w π o) ∧
-        (∀ ρ, ρ ∈ rds ↔ ∃ M rs o, AStepOwn w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs) ∧
-        sv.size + 2 ≤ Usize.max ⦄ := by
-  have hroomT : (searchEnv ctx heap w R ps π Cr Cost Ob).T + 2 ≤ Usize.max := by
-    have := hroom.rep; omega
-  refine spec_mono (search_part hSA hGG hProj hNB H hann hC hWf hR hδ hn hcs hD h hlimit hp hfam hfits hx hk
-    hel hmode hA hg hgπ hps hRF hcost pay hCr hroom hLim hmore) ?_
-  rintro r ⟨hpost, hok⟩
-  refine ⟨hpost, fun g hres => ?_⟩
-  obtain ⟨sv, rds, hg', hex, hrd, hA', hsz, -⟩ := hok g hres
-  obtain ⟨hst, hmay, hout, hrds⟩ := searched_exact H hk hnp hsuf hA' hex
-  exact ⟨sv, rds, hg', hst, hmay, hout, fun ρ => (hrd ρ).trans (hrds ρ), by omega⟩
+    (hm : modeOf' mode = modeOf π.expr) (hps : SufficientAt w R π)
+    (hpin : PinnedF w R (modeOf π.expr) F) (fixed : Slice eval.outcome.Entry)
+    (hfx : fixed.val = fixedR) (more : alloc.vec.Vec eval.outcome.Place)
+    (hmore : more.val.length ≤ Usize.max / 8) :
+    (do
+      let (r, heap1, more1) ← eval.query.astep.search heap look place mode fixed more
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let a ← eval.query.astep.Gathered.into_result val
+        ok (core.result.Result.Ok a, heap1, more1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            eval.query.astep.AResult (core.convert.FromSame
+            eval.query.table.Halt) residual
+        ok (r1, heap1, more1)) ⦃ r =>
+      AStepPost look.ctx.program.exprs.nodes.val w A heap ps π more r ⦄ := by
+  refine spec_bind (search_part P hk (throughOk_searched hk hnp) hm hps hpin fixed hfx more hmore) ?_
+  rintro ⟨res, heap1, more1⟩ ⟨hK, herr, hok⟩
+  dsimp only at hK herr hok
+  simp only [Std.uncurry_apply_pair]
+  cases res with
+  | Err e =>
+    simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
+    exact ⟨hK, fun e' he => by cases he; exact herr e rfl, fun res hres => by cases hres⟩
+  | Ok g =>
+    obtain ⟨rfl, -, -, hA, sv, rds, hg, hex, hrd⟩ := hok g rfl
+    obtain ⟨h1, h2, h3, h4⟩ := searched_exact P.env.fam.hyp hk hnp hps.full hA hex
+    simp only [QueryWorld.branch_ok', bind_ok]
+    refine spec_bind (gathered_into_result_spec g) ?_
+    rintro a ⟨ha1, ha2⟩
+    rw [spec_ok]
+    refine ⟨hK, fun e he => (by cases he), fun r hr => ?_⟩
+    simp only [core.result.Result.Ok.injEq] at hr
+    subst hr
+    exact ⟨rfl, sv, rds, by rw [ha1]; exact hg.1, by rw [ha2]; exact hg.2.1.1, hg.2.1.2.1,
+      Or.inl ⟨StepPart w π, h1, h2, h3, fun ρ => (hrd ρ).trans (h4 ρ)⟩⟩
+
+/-- The search of a searched rule with nothing fixed. -/
+theorem searchAt_plain (P : RepsAt w A look heap ps R)
+    (Q : PlaceAt w A look.ctx.program.exprs.nodes.val heap place π) (hk : Searched π.expr)
+    (hng : ∀ l fb, π.expr ≠ .given l fb) (hm : modeOf' mode = modeOf π.expr) :
+    SearchAt w A look heap ps R place π mode [] [] where
+  toRepsAt := P
+  toPlaceAt := Q
+  fam := Or.inl (Or.inl hk)
+  step := fun h => searched_mode π (hm ▸ h)
+  keyed := fun _ h => by rcases h with h | h <;> rw [h] at hk <;> exact hk.elim
+  fix := fixOk_nil _ _ _ _
+  fixRep := .nil
+  fixLen := Nat.zero_le _
+  known := fun l' fb rv h => absurd h (hng l' fb)
+  values := fun h => by
+    subst h
+    exact absurd hm.symm (modeOf_ne_values π.expr)
 
 end Lemma.Link.QuerySearch

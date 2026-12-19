@@ -1,7 +1,7 @@
 module
 public import Proofs.Query.RustWorldGlobalMembers
 public import Proofs.Query.RustWorldGlobalSteps
-public import Proofs.Query.RustWorldGlobalUnits
+public import Proofs.Query.RustWorldGlobalLeadUnits
 public import Proofs.QueryDemandRegionDem
 
 /-! The children of `global_children` are what `global_steps` asks of them
@@ -42,8 +42,8 @@ theorem decided_of_readsFin {W : eval.query.world.World}
 `I` is reached by `AInstanceAt` at a sited key, `leads` are the marks of `leads_to_units` for the
 units of the member `l` of `d` (`named_of_lead`), and the child reads finished places of a world
 whose finished places are decided. -/
-theorem childIn_of_gchild {A : Annotations} {L : Limits} {nodes : List ir.program.Node}
-    {w : World} (E : Demand.Env w A L) {d l : Nat}
+theorem childIn_of_gchild {A : Annotations} {nodes : List ir.program.Node}
+    {w : World} (E : Demand.Env w A) {d l : Nat}
     {edges : List (alloc.vec.Vec (eval.heap.Seg × Usize))}
     (hok : ∀ d v, edges[d]? = some v → ∀ x ∈ v.val, EdgeOk w.ctx.prog w.ctx.ann d x)
     (hall : ∀ d f, Hnf.SiteEdge w.ctx.prog w.ctx.ann d f →

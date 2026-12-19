@@ -243,7 +243,7 @@ places waiting). The world stays a world of the model and keeps what `ensure` ke
 no position `0` (`shape_names_no_zero`), and the program has the node of the size
 (`shape_names_sizeNode`). -/
 theorem unit_reads_spec {nodes : List ir.program.Node} {w : World} {A : Annotations}
-    {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {gc : Nat → Nat} (hgc : Monotone gc)
     {G : List Key → Prop} {Ask : List Key → Place → Prop} {DE : Finset Place}
     {W : eval.query.world.World} (hc : WCtx nodes W.ctx w) {heap : eval.heap.Heap}

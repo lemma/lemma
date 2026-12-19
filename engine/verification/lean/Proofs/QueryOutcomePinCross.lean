@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryOutcomePinCrossBase
+public import Proofs.QueryChangesMono
 
 /-! **`PinCross`**. Every outcome of a good place of the widening world
 (`Ctx.widening`) is an outcome of the place in the accepting world (`Ctx.accepting`), or a value that
@@ -26,17 +27,17 @@ namespace PinCrossProof
 
 open QueryDepthW QueryDepthW.QueryTwo QueryDepthW.Rank QueryDepthW.Fix
 
-variable {c : Ctx} {A : Annotations} {L : Limits}
+variable {c : Ctx} {A : Annotations}
 
 /-! ## The two worlds -/
 
-theorem supplies_acc {Φ : Frame} {l : Nat} (h : (c.widening A L).Supplies Φ l) :
-    (c.accepting A L).Supplies Φ l := by
+theorem supplies_acc {Φ : Frame} {l : Nat} (h : (c.widening A).Supplies Φ l) :
+    (c.accepting A).Supplies Φ l := by
   obtain ⟨k, hk, hO⟩ := h
   exact ⟨k, hk, hO.2.2⟩
 
-theorem unsettled_acc (hS : Setup c A L) {Φ : Frame} {l : Nat} {T : Ty}
-    (h : (c.widening A L).Unsettled Φ l T) : (c.accepting A L).Unsettled Φ l T := by
+theorem unsettled_acc (hS : Setup c A) {Φ : Frame} {l : Nat} {T : Ty}
+    (h : (c.widening A).Unsettled Φ l T) : (c.accepting A).Unsettled Φ l T := by
   rcases h with h | ⟨rv, f, hr, -, -, -⟩
   · exact Or.inl (supplies_acc h)
   · exact unsettled_of_req hS hr
@@ -73,16 +74,16 @@ theorem zip_get {ps : List Place} {oks : List Outcome} {f : Place → Outcome �
 
 /-- The elements of `unique` and `index`, and the members of their keys, in the accepting world:
 the same outcomes, or outcomes one of which has a `present` source. -/
-theorem keysW_cov (hS : Setup c A L) : ∀ {ts : List Thunk} {rs : List Place} {os : List Outcome},
-    KeysW (c.widening A L) ts rs os →
-    (∀ r ∈ rs, ∀ o', MayOut (c.widening A L) r o' → Cov (c.accepting A L) r o') →
-    ∃ rs' os', KeysW (c.accepting A L) ts rs' os' ∧ (os' = os ∨ ∃ y ∈ os', y.HasPresent)
+theorem keysW_cov (hS : Setup c A) : ∀ {ts : List Thunk} {rs : List Place} {os : List Outcome},
+    KeysW (c.widening A) ts rs os →
+    (∀ r ∈ rs, ∀ o', MayOut (c.widening A) r o' → Cov (c.accepting A) r o') →
+    ∃ rs' os', KeysW (c.accepting A) ts rs' os' ∧ (os' = os ∨ ∃ y ∈ os', y.HasPresent)
   | _, _, _, .nil, _ => ⟨_, _, KeysW.nil, Or.inl rfl⟩
   | _, _, _, .cons (t := t) (j := j) (ps := ps) (oks := oks) hf hp hl hk hr, IH => by
     obtain ⟨rr', os', hK', hos⟩ := keysW_cov hS hr
       (fun r hm => IH r (List.mem_append_right _ hm))
-    have hT : ForceOut (c.accepting A L) t (.val (.inst j)) ∨
-        ∃ p, ForceOut (c.accepting A L) t p ∧ p.HasPresent := by
+    have hT : ForceOut (c.accepting A) t (.val (.inst j)) ∨
+        ∃ p, ForceOut (c.accepting A) t p ∧ p.HasPresent := by
       cases hf with
       | ready => exact Or.inl ForceOut.ready
       | pending hm =>
@@ -91,12 +92,12 @@ theorem keysW_cov (hS : Setup c A L) : ∀ {ts : List Thunk} {rs : List Place} {
         · obtain ⟨p, hp', hpp⟩ := hmb
           exact Or.inr ⟨p, ForceOut.pending hp', hpp⟩
     have hkC : ∀ (n : Nat) p x, ps[n]? = some p → oks[n]? = some x →
-        Cov (c.accepting A L) p x := fun n p x hpn hxn =>
+        Cov (c.accepting A) p x := fun n p x hpn hxn =>
       IH p (List.mem_append_left _ (List.mem_append_right _ (List.mem_of_getElem? hpn))) x
         (hk n p x hpn hxn)
     rcases hT with hT | ⟨p, hT, hpp⟩
     · by_cases hall : ∀ (n : Nat) p x, ps[n]? = some p → oks[n]? = some x →
-          MayOut (c.accepting A L) p x
+          MayOut (c.accepting A) p x
       · refine ⟨_, _, KeysW.cons hT hp hl hall hK', ?_⟩
         rcases hos with rfl | ⟨y, hy, hyp⟩
         · exact Or.inl rfl
@@ -104,20 +105,20 @@ theorem keysW_cov (hS : Setup c A L) : ∀ {ts : List Thunk} {rs : List Place} {
       · push Not at hall
         obtain ⟨n, p, x, hpn, hxn, hnx⟩ := hall
         let g : Place → Outcome → Outcome := fun p x =>
-          if MayOut (c.accepting A L) p x then x else presentOf (c.accepting A L) p
-        have hmb : MayBePresent (c.accepting A L) p := by
+          if MayOut (c.accepting A) p x then x else presentOf (c.accepting A) p
+        have hmb : MayBePresent (c.accepting A) p := by
           rcases hkC n p x hpn hxn with h' | ⟨h', -⟩
           · exact absurd h' hnx
           · exact h'
         have hl' : (List.zipWith g ps oks).length = ps.length := by
           rw [List.length_zipWith, hl, Nat.min_self]
         have hk' : ∀ (n : Nat) p x, ps[n]? = some p → (List.zipWith g ps oks)[n]? = some x →
-            MayOut (c.accepting A L) p x := by
+            MayOut (c.accepting A) p x := by
           intro n' p' x' hp' hx'
           obtain ⟨p'', y, hp'', hy, rfl⟩ := zip_at hx'
           rw [hp'] at hp''
           cases hp''
-          by_cases hm : MayOut (c.accepting A L) p' y
+          by_cases hm : MayOut (c.accepting A) p' y
           · simp only [g, hm, ↓reduceIte]
           · simp only [g, hm, ↓reduceIte]
             rcases hkC n' p' y hp' hy with h' | ⟨h', -⟩
@@ -134,7 +135,7 @@ theorem keysW_cov (hS : Setup c A L) : ∀ {ts : List Thunk} {rs : List Place} {
   | _, _, _, .none (t := t) (o := o) hf hn hr, IH => by
     obtain ⟨rr', os', hK', hos⟩ := keysW_cov hS hr
       (fun r hm => IH r (List.mem_append_right _ hm))
-    have hT : ForceOut (c.accepting A L) t o := by
+    have hT : ForceOut (c.accepting A) t o := by
       cases hf with
       | ready => exact absurd rfl (hn _)
       | pending hm => exact ForceOut.pending ((IH _ (by simp [Thunk.reads]) _ hm).noValue hn)
@@ -150,11 +151,11 @@ termination_by structural _ _ _ h => h
 source. -/
 theorem forces_cov {π : Place} {M : Memo} {t : Thunk} {rt : List Place} {o : Outcome}
     (h : Forces M t rt o)
-    (hr : ∀ r ∈ rt, ∀ o', M r = some o' → MayOut (c.widening A L) r o')
-    (IH : ∀ r ∈ rt, ∀ o', MayOut (c.widening A L) r o' → Cov (c.accepting A L) r o')
+    (hr : ∀ r ∈ rt, ∀ o', M r = some o' → MayOut (c.widening A) r o')
+    (IH : ∀ r ∈ rt, ∀ o', MayOut (c.widening A) r o' → Cov (c.accepting A) r o')
     (K : ∀ (M' : Memo) o', Forces M' t rt o' →
-      (∀ r x, M' r = some x → MayOut (c.accepting A L) r x) → MayOut (c.accepting A L) π o') :
-    Cov (c.accepting A L) π o := by
+      (∀ r x, M' r = some x → MayOut (c.accepting A) r x) → MayOut (c.accepting A) π o') :
+    Cov (c.accepting A) π o := by
   cases h with
   | ready => exact Or.inl (K (fun _ => none) _ Forces.ready (fun _ _ h => by cases h))
   | @pending e Ψ _ hm =>
@@ -174,18 +175,18 @@ theorem not_elem_project {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty
 
 /-- **A rule of a place of the widening world, in the accepting world**: when what it reads is
 covered there, so is its outcome. -/
-theorem aStep_cov (hS : Setup c A L) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
-    (hA : AStep (c.widening A L) M π rs o)
-    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → MayOut (c.widening A L) r o')
-    (IH : ∀ r ∈ rs, ∀ o', MayOut (c.widening A L) r o' → Cov (c.accepting A L) r o') :
-    Cov (c.accepting A L) π o := by
+theorem aStep_cov (hS : Setup c A) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+    (hA : AStep (c.widening A) M π rs o)
+    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → MayOut (c.widening A) r o')
+    (IH : ∀ r ∈ rs, ∀ o', MayOut (c.widening A) r o' → Cov (c.accepting A) r o') :
+    Cov (c.accepting A) π o := by
   cases hA with
   | step h he _ hd => exact step_cov hS h he hd fun r hm o' hM => IH r hm o' (hr r hm o' hM)
   | supplied hb hD hm hs _ =>
-    exact cov_of_all (fun o hv => MayOut.opened (w := c.accepting A L) hb hD hm
+    exact cov_of_all (fun o hv => MayOut.opened (w := c.accepting A) hb hD hm
       (unsettled_acc hS hs) hv) _
   | openReads hb hD hm hs _ _ _ =>
-    exact cov_of_all (fun o hv => MayOut.opened (w := c.accepting A L) hb hD hm
+    exact cov_of_all (fun o hv => MayOut.opened (w := c.accepting A) hb hD hm
       (Or.inl (supplies_acc hs)) hv) _
   | @member _ Φ e l ds ty j D m _ hj hD hm h =>
     rcases IH _ (by simp) _ hj with hj' | ⟨hmb, -⟩
@@ -214,13 +215,13 @@ theorem aStep_cov (hS : Setup c A L) {M : Memo} {π : Place} {rs : List Place} {
       exact cov_of_all (fun o hv => MayOut.pickFree (x := .last l) rfl hp hpp hv) _
   | @found _ Φ l cond v ts k t rt _ hl hv ht hf hc h _ =>
     rcases IH _ (by simp) _ hl with hl' | ⟨hmb, -⟩
-    · by_cases hca : (c.accepting A L).Changes ⟨Φ, l⟩
+    · by_cases hca : (c.accepting A).Changes ⟨Φ, l⟩
       · exact cov_of_all (fun o hv => MayOut.changing (e := .find l cond) rfl hca hv) _
-      have hf' : ∀ k' t', k' < k → ts[k']? = some t' → MayOut (c.accepting A L)
+      have hf' : ∀ k' t', k' < k → ts[k']? = some t' → MayOut (c.accepting A)
           ⟨Φ.extend (.find l cond) t' (k' + 1), cond⟩ (.val (.bool false)) :=
         fun k' t' hk ht' => (IH _ (found_mem (Nat.le_of_lt hk) ht') _ (hf k' t' hk ht')).rigid
           (rigid_bool _)
-      have hc' : MayOut (c.accepting A L) ⟨Φ.extend (.find l cond) t (k + 1), cond⟩
+      have hc' : MayOut (c.accepting A) ⟨Φ.extend (.find l cond) t (k + 1), cond⟩
           (.val (.bool true)) := (IH _ (found_mem (Nat.le_refl k) ht) _ hc).rigid (rigid_bool _)
       exact forces_cov h (fun r hm => hr r (List.mem_append_right _ hm))
         (fun r hm => IH r (List.mem_append_right _ hm))
@@ -235,7 +236,7 @@ theorem aStep_cov (hS : Setup c A L) {M : Memo} {π : Place} {rs : List Place} {
       rcases hos with rfl | ⟨y, hy, hyp⟩
       · exact Or.inl (MayOut.step (M := fun _ => none) (AStep.keys hx hl' hv hK' ho)
           (none_reads _))
-      · obtain ⟨o', ho', hp'⟩ := strict_present hy hyp (keyedOut (c.accepting A L).ctx Φ b)
+      · obtain ⟨o', ho', hp'⟩ := strict_present hy hyp (keyedOut (c.accepting A).ctx Φ b)
         exact cov_of_present (MayOut.step (M := fun _ => none) (AStep.keys hx hl' hv hK' ho')
           (none_reads _)) hp' _
     · obtain ⟨p, hp, hpp⟩ := hmb
@@ -251,13 +252,13 @@ theorem aStep_cov (hS : Setup c A L) {M : Memo} {π : Place} {rs : List Place} {
 /-! ## The ways a place may be -/
 
 /-- `product` of a list that may still change, in the accepting world. -/
-theorem product_cov (hR : RankedWorld (c.widening A L) A) {Φ : Frame} {l b : Expr}
-    {o₁ o : Outcome} (hg : GoodP (c.widening A L) A ⟨Φ, .product l b⟩)
-    (IH : ∀ ρ, μ (c.widening A L) A ρ < μ (c.widening A L) A ⟨Φ, .product l b⟩ →
-      GoodP (c.widening A L) A ρ → ∀ o, MayOut (c.widening A L) ρ o → Cov (c.accepting A L) ρ o)
-    (h₁ : MayOut (c.widening A L) ⟨Φ, l⟩ o₁) (hp : o₁.HasPresent)
-    (ho : MayOut (c.widening A L) ⟨Φ.extend (.product l b) (.pending l Φ) 0, b⟩ o) :
-    Cov (c.accepting A L) ⟨Φ, .product l b⟩ o := by
+theorem product_cov (hR : RankedWorld (c.widening A) A) {Φ : Frame} {l b : Expr}
+    {o₁ o : Outcome} (hg : GoodP (c.widening A) A ⟨Φ, .product l b⟩)
+    (IH : ∀ ρ, μ (c.widening A) A ρ < μ (c.widening A) A ⟨Φ, .product l b⟩ →
+      GoodP (c.widening A) A ρ → ∀ o, MayOut (c.widening A) ρ o → Cov (c.accepting A) ρ o)
+    (h₁ : MayOut (c.widening A) ⟨Φ, l⟩ o₁) (hp : o₁.HasPresent)
+    (ho : MayOut (c.widening A) ⟨Φ.extend (.product l b) (.pending l Φ) 0, b⟩ o) :
+    Cov (c.accepting A) ⟨Φ, .product l b⟩ o := by
   have h := hR.operand (l := l) hg (Or.inl rfl)
   obtain ⟨p, hp', hpp⟩ := (IH _ h.2 h.1 _ h₁).mbp hp
   have hb := hR.body hg (rfl : (Expr.product l b).bodyOp? = some (l, b))
@@ -267,28 +268,28 @@ theorem product_cov (hR : RankedWorld (c.widening A L) A) {Φ : Frame} {l b : Ex
     exact cov_of_present (MayOut.product hp' hpp hq) hqp _
 
 /-- A list operator whose list may change in the widening world, in the accepting world. -/
-theorem changing_cov (hS : Setup c A L) (hR : RankedWorld (c.widening A L) A) {Φ : Frame}
-    {e l b : Expr} {o : Outcome} (hg : GoodP (c.widening A L) A ⟨Φ, e⟩)
-    (IH : ∀ ρ, μ (c.widening A L) A ρ < μ (c.widening A L) A ⟨Φ, e⟩ →
-      GoodP (c.widening A L) A ρ → ∀ o, MayOut (c.widening A L) ρ o → Cov (c.accepting A L) ρ o)
-    (hb : e.bodyOp? = some (l, b)) (hc : (c.widening A L).Changes ⟨Φ, l⟩)
-    (hv : ∀ v, o = .val v → v.Rigid) : Cov (c.accepting A L) ⟨Φ, e⟩ o := by
-  have hmb : MayBePresent (c.widening A L) ⟨Φ, l⟩ := fix_changes (fix_exists hS) hc
+theorem changing_cov (hS : Setup c A) (hR : RankedWorld (c.widening A) A) {Φ : Frame}
+    {e l b : Expr} {o : Outcome} (hg : GoodP (c.widening A) A ⟨Φ, e⟩)
+    (IH : ∀ ρ, μ (c.widening A) A ρ < μ (c.widening A) A ⟨Φ, e⟩ →
+      GoodP (c.widening A) A ρ → ∀ o, MayOut (c.widening A) ρ o → Cov (c.accepting A) ρ o)
+    (hb : e.bodyOp? = some (l, b)) (hc : (c.widening A).Changes ⟨Φ, l⟩)
+    (hv : ∀ v, o = .val v → v.Rigid) : Cov (c.accepting A) ⟨Φ, e⟩ o := by
+  have hmb : MayBePresent (c.widening A) ⟨Φ, l⟩ := fix_changes (fix_exists hS) hc
   obtain ⟨p, hp, hpp⟩ := hmb
   have h := hR.operand (l := l) hg (Or.inl (by rw [hb]; rfl))
   obtain ⟨q, hq, hqp⟩ := (IH _ h.2 h.1 _ hp).mbp hpp
-  by_cases hca : (c.accepting A L).Changes ⟨Φ, l⟩
+  by_cases hca : (c.accepting A).Changes ⟨Φ, l⟩
   · exact Or.inl (MayOut.changing hb hca hv)
   · exact cov_of_present (MayOut.step (QuerySim.p8_noneStep hb hca q (hasPresent_noValue hqp))
       (QuerySimStepBasic.memo1_hr hq _)) hqp _
 
 /-- The ways a good place of the widening world may be, in the accepting world, when the places
 below it are covered. -/
-theorem mayOut_cov (hS : Setup c A L) (hR : RankedWorld (c.widening A L) A) :
-    ∀ {π : Place} {o : Outcome}, GoodP (c.widening A L) A π →
-    (∀ ρ, μ (c.widening A L) A ρ < μ (c.widening A L) A π → GoodP (c.widening A L) A ρ →
-      ∀ o, MayOut (c.widening A L) ρ o → Cov (c.accepting A L) ρ o) →
-    MayOut (c.widening A L) π o → Cov (c.accepting A L) π o
+theorem mayOut_cov (hS : Setup c A) (hR : RankedWorld (c.widening A) A) :
+    ∀ {π : Place} {o : Outcome}, GoodP (c.widening A) A π →
+    (∀ ρ, μ (c.widening A) A ρ < μ (c.widening A) A π → GoodP (c.widening A) A ρ →
+      ∀ o, MayOut (c.widening A) ρ o → Cov (c.accepting A) ρ o) →
+    MayOut (c.widening A) π o → Cov (c.accepting A) π o
   | _, _, hg, IH, .step hA hr =>
     aStep_cov hS hA hr fun r hm o' ho' =>
       have h := hR.step hg hA hr r hm
@@ -301,7 +302,7 @@ theorem mayOut_cov (hS : Setup c A L) (hR : RankedWorld (c.widening A L) A) :
       · exact cov_of_mbp hmb _
     · exact cov_of_mbp hmb _
   | _, _, _, _, .opened hb hD hm hs hv =>
-    Or.inl (MayOut.opened (w := c.accepting A L) hb hD hm (unsettled_acc hS hs) hv)
+    Or.inl (MayOut.opened (w := c.accepting A) hb hD hm (unsettled_acc hS hs) hv)
   | _, _, _, _, .unknown he hv => Or.inl (MayOut.unknown he hv)
   | _, _, _, _, .element hk _ _ =>
     cov_of_all (fun _ hv => MayOut.unknown (isElement_of_bound hk) hv) _
@@ -319,12 +320,12 @@ termination_by structural _ _ _ _ h => h
 
 /-- **Every outcome of a good place of the widening world is covered in the accepting world**: an
 outcome there, or a value that is not rigid at a place that may have a `present` source there. -/
-theorem cov (hS : Setup c A L) :
-    ∀ π, GoodP (c.widening A L) A π → ∀ o, MayOut (c.widening A L) π o →
-      Cov (c.accepting A L) π o := by
-  have hR : RankedWorld (c.widening A L) A := ranked_widening hS (chOf c A L)
+theorem cov (hS : Setup c A) :
+    ∀ π, GoodP (c.widening A) A π → ∀ o, MayOut (c.widening A) π o →
+      Cov (c.accepting A) π o := by
+  have hR : RankedWorld (c.widening A) A := ranked_widening hS (chOf c A)
   intro π
-  induction π using (InvImage.wf (μ (c.widening A L) A) wellFounded_lt).induction with
+  induction π using (InvImage.wf (μ (c.widening A) A) wellFounded_lt).induction with
   | _ π IH =>
     intro hg o h
     exact mayOut_cov hS hR hg (fun ρ hlt hgρ o' h' => IH ρ hlt hgρ o' h') h
@@ -338,13 +339,13 @@ open QueryDepthW.Fix PinCrossProof in
 of a setup has one list value in both; indeed a value it has in the widening world is its value in
 the accepting world, whenever it does not change in the accepting world. -/
 theorem pinCross {A : Annotations} : PinCross A := by
-  rintro c L hS κ v v' ⟨hga, hnca, hva⟩ ⟨hgw, -, hvw⟩
+  rintro c hS κ v v' ⟨hga, hnca, hva⟩ ⟨hgw, -, hvw⟩
   rcases cov hS κ hgw _ hvw with h | ⟨hmb, -⟩
   · have e := pin_accepting hS κ _ _ hga hnca hva h
     cases e
     rfl
-  · exact absurd ((fix_good (fix_existsA hS)
-      (good_of_with (w := c.acceptingCh A L (fun _ => False)) (Ch := chOfA c A L) hga)).mpr hmb)
+  · exact absurd ((fix_good fix_existsA
+      (good_of_with (w := c.acceptingCh (fun _ => False)) (Ch := chOfA c A) hga)).mpr hmb)
       hnca
 
 end OutcomeChain

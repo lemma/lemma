@@ -23,10 +23,13 @@ theorem rkR_typedAs : Decide.typedAs :=
 
 /-- `Decide.reasonsRanking`. -/
 theorem reasonsRanking_proof : Decide.reasonsRanking := by
-  intro d P A L hPlan hP hAr hL crowded hcr spot s out hspot hInP hout
+  intro d P A hPlan hP hAr spot s out hspot hInP hout
+  have hout : out.val.length ≤ 2 ^ 62 := by
+    have := pl2_usize_max_64 hP.1
+    omega
   have hin : PlanInputs d.program d.annotations P A :=
     ⟨hPlan.1, hPlan.2.1, hPlan.2.2.1, hPlan.2.2.2.1, hP, hAr⟩
-  have hAll : AnnRepAll d.annotations A := annRepAll_of hPlan.2.2.1 hPlan.2.2.2.2.1 hAr.2.2
+  have hAll : AnnRepAll d.annotations A := annRepAll_of hPlan.2.2.1 hPlan.2.2.2.2 hAr.2.2
   have hLt : Decide.leastType := SC.scopeR_leastType
   have hTy : Decide.typedAs := rkR_typedAs
   unfold plan.reasons.ranking_reasons
@@ -59,12 +62,12 @@ theorem reasonsRanking_proof : Decide.reasonsRanking := by
       have hdl : dl < P.definitions.length := hInP
       obtain ⟨D, hDl⟩ : ∃ D, P.definitions[dl]? = some D := ⟨P.definitions[dl], by simp [hdl]⟩
       obtain ⟨out', hout', new, hq, fs, hRk, hcase⟩ := Lemma.Proofs.spec_imp_exists
-        (rr_member_reasons hLt hTy hin hAll crowded hcr dd l dl ll hd hl D hDl out hout)
+        (rr_member_reasons hLt hTy hin hAll dd l dl ll hd hl D hDl out hout)
       have hnd : fs.Pairwise (fun a b => a.1 ≠ b.1) := by
-        rcases hcase with ⟨m, -, -, -, hRO⟩ | ⟨rfl, -⟩
+        rcases hcase with ⟨m, -, -, hRO⟩ | ⟨rfl, -⟩
         · exact hRO.1
         · exact List.Pairwise.nil
-      have hfin := rk_final (P := P) (A := A) (L := L) (sp := plan.reports.Spot.Member dd l) (s := Spot.member dl ll) ⟨hd, hl⟩ hRk hnd
+      have hfin := rk_final (P := P) (A := A) (sp := plan.reports.Spot.Member dd l) (s := Spot.member dl ll) ⟨hd, hl⟩ hRk hnd
         (fun x => (rk_member_char hDl hcase x).trans
           ⟨Or.inl, fun h => h.elim id (fun h => by simp at h)⟩)
       exact ⟨out', hout', new, hq, hfin⟩
@@ -81,8 +84,8 @@ theorem reasonsRanking_proof : Decide.reasonsRanking := by
           List.le_sum_of_mem (List.mem_map.mpr ⟨D, List.mem_of_getElem? hDl, rfl⟩)
         omega
       obtain ⟨out', hout', new, hq, U, fs, hRk, hU, hAgg⟩ := Lemma.Proofs.spec_imp_exists
-        (rr_size_reasons_of hLt hTy hin hAll crowded hcr dd m u dl ml ul hd hm hu D hDl hRD out hout)
-      have hfin := rk_final (P := P) (A := A) (L := L) (sp := plan.reports.Spot.Size dd m u) (s := Spot.size dl ml ul) ⟨hd, hm, hu⟩ hRk
+        (rr_size_reasons_of hLt hTy hin hAll dd m u dl ml ul hd hm hu D hDl hRD out hout)
+      have hfin := rk_final (P := P) (A := A) (sp := plan.reports.Spot.Size dd m u) (s := Spot.size dl ml ul) ⟨hd, hm, hu⟩ hRk
         hAgg.1 (fun x => rk_size_char hDl hU hAgg x)
       exact ⟨out', hout', new, hq, hfin⟩
 

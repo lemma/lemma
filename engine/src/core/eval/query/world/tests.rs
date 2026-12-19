@@ -6,23 +6,21 @@
 //! `present` source (`list`, `pass`, `member`, `head`, `tail`, `found`, `fallback`). `brute` runs that
 //! fixpoint directly and the records of the world are compared with it, place by place.
 //!
-//! Programs with `Top` places, regions and the global reads are checked against what the rules give
-//! by hand. The fixtures cover region renaming and open reads.
+//! Programs with `Top` places, possible rows and the global reads are checked against what the rules
+//! give by hand.
 
 use super::{Kind, Reached, World};
 use crate::eval::cells::{
     element, frame_instance, instance_argument, instance_definition, instance_of_value,
-    instance_path, list_len, make_frame, make_instance, member_place, path_push, value_inst,
+    instance_path, list_len, make_frame, make_instance, member_place, path_of_prefix, path_push,
+    value_inst,
 };
 use crate::eval::context::{Ctx, Prepared};
 use crate::eval::heap::{Cell, Heap, Seg};
 use crate::eval::outcome::{Entry, Memo, Outcome, Place, Stepped};
-use crate::eval::query::canon::{path_of, zero_to_one};
-use crate::eval::query::graph::{
-    known_graph, leads_to_units, nameable_units, needed_graph, site_edges, KeyGraph, SegPat,
-};
-use crate::eval::query::machine::{close, Closure};
-use crate::eval::query::table::{DepthTable, IdSet, Rep};
+use crate::eval::query::astep::row_path;
+use crate::eval::query::graph::{leads_to, mark_units, nameable_units, site_edges};
+use crate::eval::query::table::{Halt, IdSet, Rep};
 use crate::eval::query::world::flows;
 use crate::eval::reads::element_place;
 use crate::eval::request::{ReqFactor, ReqVal, Request};
@@ -34,8 +32,6 @@ use crate::ir::program::{
 };
 use crate::ir::syntax::{Elem, Meas, Op, Ty};
 use crate::math::rationals;
-
-const DEEP: usize = 1000;
 
 fn num_ty() -> Ty {
     Ty::Elem(Elem::Number)
@@ -89,8 +85,6 @@ fn ranked(d: usize, l: usize, ud: usize) -> Annotations {
         nodes: vec![AnnNode {
             rank: 5,
             layer: 0,
-            length: 1,
-            total: 1,
             parts: Vec::new(),
         }],
         members: vec![MemberAnn {
@@ -125,7 +119,7 @@ fn num(e: &mut Exprs, n: i64) -> usize {
 }
 
 fn key(heap: &mut Heap, segs: &[Seg]) -> usize {
-    path_of(heap, segs)
+    path_of_prefix(heap, segs, segs.len())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -198,7 +192,7 @@ impl Brute {
     }
 
     /// `MayOut.step` and `MayRead'.step`: the concrete step over every memo of outcomes.
-    fn search(&mut self, ctx: Ctx, heap: &mut Heap, depths: &mut DepthTable, i: usize) -> bool {
+    fn search(&mut self, ctx: Ctx, heap: &mut Heap, i: usize) -> bool {
         let p = self.places[i];
         let mut changed = false;
         let mut memo = Memo::new();
@@ -206,12 +200,10 @@ impl Brute {
         loop {
             let leaf = match step(ctx, heap, &memo, p, 0) {
                 Stepped::Done(reads, o) => {
-                    if depths.within(heap, o, DEEP) {
-                        changed |= self.add_out(i, o);
-                        for r in reads {
-                            let j = self.id(r);
-                            changed |= self.add_read(i, j);
-                        }
+                    changed |= self.add_out(i, o);
+                    for r in reads {
+                        let j = self.id(r);
+                        changed |= self.add_read(i, j);
                     }
                     true
                 }
@@ -385,12 +377,11 @@ fn brute(ctx: Ctx, heap: &mut Heap, entries: &[Place]) -> Brute {
     for e in entries {
         b.id(*e);
     }
-    let mut depths = DepthTable::new();
     loop {
         let mut changed = false;
         let mut i = 0;
         while i < b.places.len() {
-            changed |= b.search(ctx, heap, &mut depths, i);
+            changed |= b.search(ctx, heap, i);
             i += 1;
         }
         let mut i = 0;
@@ -407,10 +398,10 @@ fn brute(ctx: Ctx, heap: &mut Heap, entries: &[Place]) -> Brute {
 /// Every place of the brute force has the record that the fixpoint gives.
 fn check_against_brute(ctx: Ctx, heap: &mut Heap, entries: &[Place]) -> usize {
     let b = brute(ctx, heap, entries);
-    let mut w = World::new(ctx, Kind::Widening, 4, DEEP);
+    let mut w = World::new(ctx, Kind::Widening);
     for i in 0..b.places.len() {
         let p = b.places[i];
-        let r = w.record(heap, p);
+        let r = w.record(heap, p).unwrap();
         let mut rep = Rep::empty();
         for o in &b.outs[i] {
             rep = Rep::add(heap, &rep, *o);
@@ -425,16 +416,18 @@ fn check_against_brute(ctx: Ctx, heap: &mut Heap, entries: &[Place]) -> usize {
             p.frame,
             p.expr
         );
+        let at = w.id(p).expect("room for a place");
+        let reads = w.reads_of(at);
         assert_eq!(
-            r.reads.len(),
+            reads.len(),
             b.reads[i].len(),
             "reads of ({}, {})",
             p.frame,
             p.expr
         );
         for j in &b.reads[i] {
-            let id = w.id(b.places[*j]);
-            assert!(r.reads.contains(id), "a read of ({}, {})", p.frame, p.expr);
+            let id = w.id(b.places[*j]).expect("room for a place");
+            assert!(reads.contains(id), "a read of ({}, {})", p.frame, p.expr);
         }
         assert_eq!(
             r.elems.len(),
@@ -522,8 +515,8 @@ fn lists_and_picks_match_the_fixpoint() {
     let n = check_against_brute(ctx, &mut heap, &roots);
     assert!(n > 30);
     // append a a over one list is that list twice, and nothing else
-    let mut w = World::new(ctx, Kind::Widening, 4, DEEP);
-    let r = w.record(&mut heap, roots[8]);
+    let mut w = World::new(ctx, Kind::Widening);
+    let r = w.record(&mut heap, roots[8]).unwrap();
     match &r.rep {
         Rep::Plain(false, parts) => {
             assert_eq!(parts.lists.len(), 1);
@@ -560,8 +553,8 @@ fn a_find_reads_no_element_whose_condition_may_not_be_true() {
     let ctx = Ctx::new(&p, &request);
     let mut heap = Heap::new();
     let roots = ctx.root_places(&mut heap);
-    let mut w = World::new(ctx, Kind::Widening, 4, DEEP);
-    w.ensure(&mut heap, roots[3]);
+    let mut w = World::new(ctx, Kind::Widening);
+    w.ensure(&mut heap, roots[3]).unwrap();
     let ea = Place {
         frame: roots[2].frame,
         expr: name0,
@@ -644,74 +637,70 @@ fn instances_rows_and_keys_match_the_fixpoint() {
     let n = check_against_brute(ctx, &mut heap, &roots);
     assert!(n > 20);
     // the rows a request gives are the elements of the list
-    let mut w = World::new(ctx, Kind::Widening, 4, DEEP);
-    let r = w.record(&mut heap, roots[2]);
+    let mut w = World::new(ctx, Kind::Widening);
+    let r = w.record(&mut heap, roots[2]).unwrap();
     assert_eq!(r.elems.len(), 2);
     assert!(!r.rep.is_top());
 }
 
 // ---------------------------------------------------------------------------------------------
-// Top places and regions
+// Top places and possible rows
 
-/// The root holds `rows` and `others`, lists of rows of the definition `1` with no fallback, and
-/// `total`, a map over `rows`; the rows have `x := 3` and `me := self`.
-fn region_program() -> (Prepared, [usize; 4]) {
+/// The root holds `rows`, a list of rows of the definition `1` with no fallback, and `total`, a map
+/// over `rows`; the rows have `x := 3`.
+fn possible_row_program() -> (Prepared, [usize; 3]) {
     let mut e = Exprs::new();
     let n3 = num(&mut e, 3);
     let rows = e.intern(Node::Given(0, None));
-    let others = e.intern(Node::Given(2, None));
     let name0 = e.intern(Node::Name(0));
     let b0 = e.intern(Node::Binder(0));
     let px = e.intern(Node::Project(b0, 0, vec![1], num_ty()));
     let total = e.intern(Node::Map(name0, px));
-    let me = e.intern(Node::SelfInstance);
     let p = prepared(
         e,
         vec![
             def(vec![
                 member(0, Ty::List(Elem::Row(1)), rows),
                 member(1, Ty::List(Elem::Number), total),
-                member(2, Ty::List(Elem::Row(1)), others),
             ]),
-            def(vec![
-                member(0, num_ty(), n3),
-                member(1, Ty::Elem(Elem::Inst(vec![1])), me),
-            ]),
+            def(vec![member(0, num_ty(), n3)]),
         ],
         no_annotations(),
     );
-    (p, [name0, b0, px, me])
+    (p, [name0, b0, px])
 }
 
 #[test]
 fn a_list_that_may_change_and_its_unknown_element() {
-    let (p, [name0, b0, px, _]) = region_program();
+    let (p, [name0, b0, px]) = possible_row_program();
     let request = Request::new();
     let ctx = Ctx::new(&p, &request);
     let mut heap = Heap::new();
     let roots = ctx.root_places(&mut heap);
-    let mut w = World::new(ctx, Kind::Widening, 4, DEEP);
-    // rows: Supplied (shape, the row at the position 0), opened: Top; RowsGiven, so no family
-    let rows = w.record(&mut heap, roots[0]);
+    let mut w = World::new(ctx, Kind::Accepting);
+    // rows: Supplied (shape, the possible row), opened: Top; RowsGiven, so no family
+    let rows = w.record(&mut heap, roots[0]).unwrap();
     assert!(rows.rep.is_top());
     assert!(rows.global);
     assert!(rows.families.is_empty());
     assert_eq!(rows.elems.len(), 1);
-    let r0 = key(&mut heap, &[Seg::Label(0), Seg::Position(0)]);
+    let r0 = row_path(&mut heap);
     let row = make_instance(&mut heap, 1, r0, Vec::new());
     let rv = value_inst(&mut heap, row);
     let rt = crate::eval::cells::thunk_ready(&mut heap, rv);
     assert!(rows.elems.contains(rt));
     // total: map of a list that changes: changing, listOf, body, ElemFrom.map, its own family
-    let total = w.record(&mut heap, roots[1]);
+    let total = w.record(&mut heap, roots[1]).unwrap();
     assert!(total.rep.is_top());
-    assert!(w.changes(
-        &mut heap,
-        Place {
-            frame: roots[1].frame,
-            expr: name0
-        }
-    ));
+    assert!(w
+        .changes(
+            &mut heap,
+            Place {
+                frame: roots[1].frame,
+                expr: name0
+            }
+        )
+        .unwrap());
     let lt = crate::eval::cells::thunk_pending(&mut heap, name0, roots[1].frame);
     let bf = crate::eval::cells::frame_extend(&mut heap, roots[1].frame, roots[1].expr, lt, 0);
     let body = Place {
@@ -722,22 +711,24 @@ fn a_list_that_may_change_and_its_unknown_element() {
         frame: roots[1].frame,
         expr: name0,
     };
-    let body_id = w.id(body);
-    let list_id = w.id(list);
+    let body_id = w.id(body).expect("room for a place");
+    let list_id = w.id(list).expect("room for a place");
     assert_eq!(total.reads.len(), 2);
     assert!(total.reads.contains(body_id) && total.reads.contains(list_id));
     let body_thunk = crate::eval::cells::thunk_pending(&mut heap, px, bf);
     assert!(total.elems.contains(body_thunk));
-    let total_id = w.id(roots[1]);
+    let total_id = w.id(roots[1]).expect("room for a place");
     assert!(total.families.contains(total_id));
     // the unknown element: Top, with the row the list may hold; it reads no place
-    let el = w.record(
-        &mut heap,
-        Place {
-            frame: bf,
-            expr: b0,
-        },
-    );
+    let el = w
+        .record(
+            &mut heap,
+            Place {
+                frame: bf,
+                expr: b0,
+            },
+        )
+        .unwrap();
     match &el.rep {
         Rep::Top(parts) => {
             assert_eq!(parts.insts.len(), 1);
@@ -747,70 +738,48 @@ fn a_list_that_may_change_and_its_unknown_element() {
     }
     assert!(el.reads.is_empty());
     // the projection of the element: Top (projectNone), and the member of the row: 3
-    let pr = w.record(&mut heap, body);
+    let pr = w.record(&mut heap, body).unwrap();
     assert!(pr.rep.is_top());
     let xp = member_place(&mut heap, row, 0, ctx.member_expr(1, 0).unwrap());
-    let xid = w.id(xp);
-    assert!(pr.reads.contains(xid));
-    let x = w.record(&mut heap, xp);
+    let xid = w.id(xp).expect("room for a place");
+    // the row stands for every row that a request may yet give, and is one of them: what its member
+    // is, is read late (`Late.AStep.member`, `Late.MayOut.lateMember`), and is no read
+    let el_id = w
+        .id(Place {
+            frame: bf,
+            expr: b0,
+        })
+        .expect("room for a place");
+    assert!(pr.reads.contains(el_id));
+    assert!(!pr.reads.contains(xid));
+    let x = w.record(&mut heap, xp).unwrap();
     assert!(matches!(x.rep, Rep::Single(_)));
-}
-
-#[test]
-fn roots_of_one_class_share_a_record() {
-    let (p, [_, _, _, me]) = region_program();
-    let request = Request::new();
-    let ctx = Ctx::new(&p, &request);
-    let mut heap = Heap::new();
-    let roots = ctx.root_places(&mut heap);
-    let mut w = World::new(ctx, Kind::Widening, 4, DEEP);
-    w.record(&mut heap, roots[0]);
-    w.record(&mut heap, roots[2]);
-    let ka = key(&mut heap, &[Seg::Label(0), Seg::Position(0)]);
-    let kb = key(&mut heap, &[Seg::Label(2), Seg::Position(0)]);
-    let ra = make_instance(&mut heap, 1, ka, Vec::new());
-    let rb = make_instance(&mut heap, 1, kb, Vec::new());
-    let mea = member_place(&mut heap, ra, 1, me);
-    let meb = member_place(&mut heap, rb, 1, me);
-    let a = w.record(&mut heap, mea);
-    let b = w.record(&mut heap, meb);
-    let ida = w.id(mea);
-    let idb = w.id(meb);
-    // one class: the record of the second is that of the first, swapped back
-    assert_eq!(w.canonical(ida), Some(ida));
-    assert_eq!(w.canonical(idb), Some(ida));
-    assert_eq!(w.swaps_of(idb).len(), 1);
-    let va = value_inst(&mut heap, ra);
-    let vb = value_inst(&mut heap, rb);
-    match (&a.rep, &b.rep) {
-        (Rep::Plain(false, pa), Rep::Plain(false, pb)) => {
-            assert!(pa.insts.contains(va) && pa.insts.len() == 1);
-            assert!(pb.insts.contains(vb) && pb.insts.len() == 1);
-        }
-        _ => panic!("self is its instance"),
-    }
 }
 
 // ---------------------------------------------------------------------------------------------
 // The global reads by brute force
 
 /// The global reads of a member at concrete places: every instance that `AInstanceAt` reaches,
-/// walked one by one (exponential in the rows limit in general), with the reads on the ways to it.
+/// walked one by one, with the reads on the ways to it.
 fn brute_globals(w: &mut World, heap: &mut Heap, d: usize, l: usize) -> IdSet {
     loop {
         match brute_globals_of(w, heap, d, l) {
             Ok(x) => return x,
-            Err(q) => {
-                w.ensure(heap, q);
+            Err(Halt::Need(q)) => {
+                w.ensure(heap, q).unwrap();
             }
+            Err(Halt::Stop(_)) => panic!("a small world has room"),
         }
     }
 }
 
-fn brute_globals_of(w: &mut World, heap: &mut Heap, d: usize, l: usize) -> Result<IdSet, Place> {
+fn brute_globals_of(w: &mut World, heap: &mut Heap, d: usize, l: usize) -> Result<IdSet, Halt> {
     let ctx = w.ctx;
-    let units = nameable_units(ctx, d, l);
-    let leads = leads_to_units(&site_edges(ctx), &units);
+    let units = nameable_units(ctx, d, l).expect("the integers of a test have room");
+    let edges = site_edges(ctx);
+    let mut targets = vec![false; edges.len()];
+    mark_units(&mut targets, &units);
+    let leads = leads_to(&edges, targets);
     let mut out = IdSet::new();
     if units.is_empty() {
         return Ok(out);
@@ -826,15 +795,14 @@ fn brute_globals_of(w: &mut World, heap: &mut Heap, d: usize, l: usize) -> Resul
             let i = s.instance;
             let def = instance_definition(heap, i);
             let path = instance_path(heap, i);
-            let one = zero_to_one(heap, path);
-            let site = ctx.site(heap, one);
+            let site = ctx.site(heap, path);
             if let Some(sd) = site {
                 for u in &units {
                     if u.0 == sd {
                         let frame = make_frame(heap, i, None);
                         let expr = ctx.size_of_expr(u.1, u.2);
                         out.insert_all(&s.reads);
-                        out.insert(w.id(Place { frame, expr }));
+                        out.insert(w.id(Place { frame, expr }).expect("room for a place"));
                     }
                 }
             }
@@ -852,7 +820,7 @@ fn brute_globals_of(w: &mut World, heap: &mut Heap, d: usize, l: usize) -> Resul
                     if let (Some(_), Some(f)) = (site, Ctx::row_definition(&m.ty)) {
                         if leads[f] && ctx.is_given(m) {
                             out.insert_all(&s.reads);
-                            out.insert(w.id(lp));
+                            out.insert(w.id(lp).expect("room for a place"));
                         }
                     }
                     next.extend(w.row_children(heap, s, m.label, None)?);
@@ -864,31 +832,29 @@ fn brute_globals_of(w: &mut World, heap: &mut Heap, d: usize, l: usize) -> Resul
     Ok(out)
 }
 
-/// The places the global reads of a member stand for, checked against the brute walk.
-fn concrete_globals(w: &mut World, heap: &mut Heap, d: usize, l: usize) -> IdSet {
-    let expanded = w.global_places(heap, d, l);
+/// The global reads of a member, checked against the brute walk.
+fn checked_globals(w: &mut World, heap: &mut Heap, d: usize, l: usize) -> IdSet {
+    let reads = w.global_reads(heap, d, l).unwrap();
     let brute = brute_globals(w, heap, d, l);
-    assert_eq!(expanded.len(), brute.len(), "global reads of ({d}, {l})");
+    assert_eq!(reads.len(), brute.len(), "global reads of ({d}, {l})");
     for id in &brute.items {
-        assert!(expanded.contains(*id), "a global read of ({d}, {l})");
+        assert!(reads.contains(*id), "a global read of ({d}, {l})");
     }
-    expanded
+    reads
 }
 
 // ---------------------------------------------------------------------------------------------
-// Region and read counterexamples
+// The global reads
 
-/// The root has `a` (a list of rows of `1`, with a fallback when `a_fallback`) and `b` (no
-/// fallback); the definition `1` has the unit `0` of the measure `0` and `g`, an amount with a
-/// fallback, ranked above the unit.
-fn two_lists(a_fallback: bool) -> (Prepared, usize) {
+/// The root has `a` and `b`, lists of rows of `1` with the empty fallback; the definition `1` has the
+/// unit `0` of the measure `0` and `g`, an amount with no fallback, ranked above the unit.
+fn two_lists() -> (Prepared, usize) {
     let mut e = Exprs::new();
     let se = num(&mut e, 100);
-    let fg = num(&mut e, 1);
-    let fa = e.intern(Node::List(Vec::new(), Elem::Row(1)));
-    let a = e.intern(Node::Given(0, if a_fallback { Some(fa) } else { None }));
-    let b = e.intern(Node::Given(1, None));
-    let g = e.intern(Node::Given(0, Some(fg)));
+    let empty = e.intern(Node::List(Vec::new(), Elem::Row(1)));
+    let a = e.intern(Node::Given(0, Some(empty)));
+    let b = e.intern(Node::Given(1, Some(empty)));
+    let g = e.intern(Node::Given(0, None));
     let p = prepared(
         e,
         vec![
@@ -919,136 +885,42 @@ fn row_places(ctx: Ctx, heap: &mut Heap, d: usize, segs: &[Seg], g: usize) -> (P
 }
 
 #[test]
-fn a_root_that_is_not_reached_is_a_class_of_its_own() {
-    // RenameRegionCex: `a` has a fallback, so nothing reaches its row at the position 0
-    let (p, g) = two_lists(true);
-    let request = Request::new();
-    let ctx = Ctx::new(&p, &request);
+fn the_global_reads_are_the_sizes_in_the_rows_of_the_request_and_their_lists() {
+    let (p, g) = two_lists();
     let mut heap = Heap::new();
-    let mut w = World::new(ctx, Kind::Accepting, 4, DEEP);
-    let (ga, sa) = row_places(ctx, &mut heap, 1, &[Seg::Label(0), Seg::Position(0)], g);
-    let (gb, sb) = row_places(ctx, &mut heap, 1, &[Seg::Label(1), Seg::Position(0)], g);
-    let ra = w.record(&mut heap, ga);
-    let rb = w.record(&mut heap, gb);
-    let ida = w.id(ga);
-    let idb = w.id(gb);
-    assert_eq!(w.canonical(ida), Some(ida));
-    assert_eq!(w.canonical(idb), Some(idb));
-    assert!(ra.global && rb.global);
-    let global = concrete_globals(&mut w, &mut heap, 1, 0);
-    let sa_id = w.id(sa);
-    let sb_id = w.id(sb);
-    assert!(global.contains(sb_id));
-    assert!(!global.contains(sa_id));
-}
-
-#[test]
-fn a_root_reached_through_an_unreached_owner_is_a_class_of_its_own() {
-    // RenameRegionCex2: the roots [a,0,b,0] and [c,0,b,0]; `a` has a fallback, `c` not
-    let mut e = Exprs::new();
-    let se = num(&mut e, 100);
-    let fg = num(&mut e, 1);
-    let fa = e.intern(Node::List(Vec::new(), Elem::Row(1)));
-    let a = e.intern(Node::Given(0, Some(fa)));
-    let c = e.intern(Node::Given(1, None));
-    let b = e.intern(Node::Given(0, None));
-    let g = e.intern(Node::Given(0, Some(fg)));
-    let p = prepared(
-        e,
-        vec![
-            def(vec![
-                member(0, Ty::List(Elem::Row(1)), a),
-                member(1, Ty::List(Elem::Row(1)), c),
-            ]),
-            def(vec![member(0, Ty::List(Elem::Row(2)), b)]),
-            unit_def(vec![member(0, amount_ty(), g)], se),
-        ],
-        ranked(2, 0, 2),
-    );
-    let request = Request::new();
+    let mut request = Request::new();
+    let two = request.add(ReqVal::Rows(2));
+    let ka = key(&mut heap, &[Seg::Label(0)]);
+    request.supply(ka, two);
     let ctx = Ctx::new(&p, &request);
-    let mut heap = Heap::new();
-    let mut w = World::new(ctx, Kind::Accepting, 4, DEEP);
-    let k1 = [
-        Seg::Label(0),
-        Seg::Position(0),
-        Seg::Label(0),
-        Seg::Position(0),
-    ];
-    let k2 = [
-        Seg::Label(1),
-        Seg::Position(0),
-        Seg::Label(0),
-        Seg::Position(0),
-    ];
-    let (g1, s1) = row_places(ctx, &mut heap, 2, &k1, g);
-    let (g2, s2) = row_places(ctx, &mut heap, 2, &k2, g);
-    w.record(&mut heap, g1);
-    w.record(&mut heap, g2);
-    let id1 = w.id(g1);
-    let id2 = w.id(g2);
-    assert_eq!(w.canonical(id1), Some(id1));
-    assert_eq!(w.canonical(id2), Some(id2));
-    let global = concrete_globals(&mut w, &mut heap, 2, 0);
-    let s1_id = w.id(s1);
-    let s2_id = w.id(s2);
-    assert!(global.contains(s2_id));
-    assert!(!global.contains(s1_id));
-}
-
-#[test]
-fn the_global_reads_are_a_set_the_swap_maps_onto_itself() {
-    // OpenReadFixedCex: no fallback on either list, both roots reached, one class
-    let (p, g) = two_lists(false);
-    let request = Request::new();
-    let ctx = Ctx::new(&p, &request);
-    let mut heap = Heap::new();
-    let mut w = World::new(ctx, Kind::Accepting, 4, DEEP);
-    let (ga, sa) = row_places(ctx, &mut heap, 1, &[Seg::Label(0), Seg::Position(0)], g);
-    let (gb, sb) = row_places(ctx, &mut heap, 1, &[Seg::Label(1), Seg::Position(0)], g);
-    let ra = w.record(&mut heap, ga);
-    let rb = w.record(&mut heap, gb);
-    let ida = w.id(ga);
-    let idb = w.id(gb);
-    assert_eq!(w.canonical(idb), Some(ida));
-    assert!(ra.global && rb.global);
-    assert!(rb.rep.is_top());
-    let global = concrete_globals(&mut w, &mut heap, 1, 0);
-    let sa_id = w.id(sa);
-    let sb_id = w.id(sb);
-    assert!(global.contains(sa_id) && global.contains(sb_id));
-    // kept as one canonical place, with an edge for each root
-    let kept = w.global_reads(&mut heap, 1, 0);
-    assert!(kept.places.contains(sa_id) && !kept.places.contains(sb_id));
-    let ka = key(&mut heap, &[Seg::Label(0), Seg::Position(0)]);
-    let kb = key(&mut heap, &[Seg::Label(1), Seg::Position(0)]);
-    assert!(kept.edges.contains(&(0, ka, ka)) && kept.edges.contains(&(0, kb, ka)));
-    // the read of the size of each row is a global read of `g` of either row, not its own read
-    assert!(!ra.reads.contains(sa_id) && !rb.reads.contains(sb_id));
-}
-
-#[test]
-fn the_global_walk_reuses_the_first_row_instance_without_renaming_cells() {
-    let (p, g) = two_lists(false);
-    let request = Request::new();
-    let ctx = Ctx::new(&p, &request);
-    let mut heap = Heap::new();
-    let mut w = World::new(ctx, Kind::Widening, 4, DEEP);
-    let (first, size) = row_places(ctx, &mut heap, 1, &[Seg::Label(0), Seg::Position(0)], g);
-    let rep = instance_path(&heap, frame_instance(&heap, first.frame));
-    let other = key(&mut heap, &[Seg::Label(1), Seg::Position(0)]);
-    let global = w.global_reads(&mut heap, 1, 0);
-    assert_eq!(global.edges, vec![(0, rep, rep), (0, other, rep)]);
     let roots = ctx.root_places(&mut heap);
-    assert_eq!(
-        global.places.items,
-        vec![w.id(roots[0]), w.id(roots[1]), w.id(size)]
+    let mut w = World::new(ctx, Kind::Widening);
+    let at = |heap: &mut Heap, l: usize, j: usize| {
+        row_places(ctx, heap, 1, &[Seg::Label(l), Seg::Position(j)], g)
+    };
+    let (g1, s1) = at(&mut heap, 0, 1);
+    let (g2, s2) = at(&mut heap, 0, 2);
+    let (_, missing) = at(&mut heap, 1, 1);
+    let global = checked_globals(&mut w, &mut heap, 1, 0);
+    let (s1, s2, missing) = (
+        w.id(s1).expect("room for a place"),
+        w.id(s2).expect("room for a place"),
+        w.id(missing).expect("room for a place"),
     );
-    assert_eq!(w.renamer.memo_len(), 0);
-    let cached = w.global_reads(&mut heap, 1, 0);
-    assert_eq!(cached.edges, global.edges);
-    assert_eq!(cached.places.items, global.places.items);
-    assert_eq!(w.renamer.memo_len(), 0);
+    // the list `a`, and the size of the unit in each of its rows; the request makes no row of `b`
+    assert_eq!(global.len(), 3);
+    for id in [w.id(roots[0]).expect("room for a place"), s1, s2] {
+        assert!(global.contains(id));
+    }
+    assert!(!global.contains(missing));
+    // the size of the unit is a global read of the `g` of each row, not its own read
+    for (gp, size) in [(g1, s1), (g2, s2)] {
+        let r = w.record(&mut heap, gp).unwrap();
+        assert!(r.global);
+        assert!(!r.reads.contains(size));
+    }
+    let again = w.global_reads(&mut heap, 1, 0).unwrap();
+    assert_eq!(again.items, global.items);
 }
 
 #[test]
@@ -1086,8 +958,8 @@ fn a_supplied_amount_over_a_size_that_may_change_is_top() {
     request.supply(k0, list);
     let ctx = Ctx::new(&p, &request);
     let roots = ctx.root_places(&mut heap);
-    let mut w = World::new(ctx, Kind::Widening, 4, DEEP);
-    let r = w.record(&mut heap, roots[0]);
+    let mut w = World::new(ctx, Kind::Widening);
+    let r = w.record(&mut heap, roots[0]).unwrap();
     assert!(r.rep.is_top());
     assert!(!r.global);
     let root = make_instance(&mut heap, 0, 0, Vec::new());
@@ -1096,10 +968,11 @@ fn a_supplied_amount_over_a_size_that_may_change_is_top() {
         frame: sf,
         expr: ctx.size_of_expr(0, 0),
     };
-    let sid = w.id(size);
-    assert!(r.reads.contains(sid));
-    assert!(w.changes(&mut heap, size));
-    assert!(w.record(&mut heap, roots[1]).global);
+    let sid = w.id(size).expect("room for a place");
+    let at = w.id(roots[0]).expect("room for a place");
+    assert!(w.reads_of(at).contains(sid));
+    assert!(w.changes(&mut heap, size).unwrap());
+    assert!(w.record(&mut heap, roots[1]).unwrap().global);
 }
 
 #[test]
@@ -1110,9 +983,11 @@ fn the_global_walk_reads_no_place_off_a_way_to_a_unit() {
     let se = num(&mut e, 100);
     let fg = num(&mut e, 1);
     let n3 = num(&mut e, 3);
-    let a = e.intern(Node::Given(0, None));
+    let no_units = e.intern(Node::List(Vec::new(), Elem::Row(1)));
+    let no_others = e.intern(Node::List(Vec::new(), Elem::Row(2)));
+    let a = e.intern(Node::Given(0, Some(no_units)));
     let o = e.intern(Node::Apply(2, 0, Vec::new()));
-    let b = e.intern(Node::Given(2, None));
+    let b = e.intern(Node::Given(2, Some(no_others)));
     let g = e.intern(Node::Given(0, Some(fg)));
     let p = prepared(
         e,
@@ -1127,11 +1002,16 @@ fn the_global_walk_reads_no_place_off_a_way_to_a_unit() {
         ],
         ranked(1, 0, 1),
     );
-    let request = Request::new();
-    let ctx = Ctx::new(&p, &request);
     let mut heap = Heap::new();
-    let mut w = World::new(ctx, Kind::Accepting, 4, DEEP);
-    let global = w.global_reads(&mut heap, 1, 0);
+    let mut request = Request::new();
+    let one = request.add(ReqVal::Rows(1));
+    for l in [0, 2] {
+        let k = key(&mut heap, &[Seg::Label(l)]);
+        request.supply(k, one);
+    }
+    let ctx = Ctx::new(&p, &request);
+    let mut w = World::new(ctx, Kind::Widening);
+    let global = w.global_reads(&mut heap, 1, 0).unwrap();
     let root = make_instance(&mut heap, 0, 0, Vec::new());
     // the list `a` leads to the unit and is read
     let af = make_frame(&mut heap, root, Some(0));
@@ -1140,7 +1020,7 @@ fn the_global_walk_reads_no_place_off_a_way_to_a_unit() {
         .table
         .id_of(ap)
         .expect("the list of rows of the unit is read");
-    assert!(global.places.contains(aid));
+    assert!(global.contains(aid));
     // neither the application `o` nor the list `b` leads to a unit: neither is asked
     let (owner, oe) = ctx.application(0, 0).expect("the application `o`");
     let of = make_frame(&mut heap, root, owner);
@@ -1153,21 +1033,18 @@ fn the_global_walk_reads_no_place_off_a_way_to_a_unit() {
     );
     let bf = make_frame(&mut heap, root, Some(2));
     assert_eq!(w.table.id_of(Place { frame: bf, expr: b }), None);
-    // what the global reads stand for is what the brute walk reaches
-    concrete_globals(&mut w, &mut heap, 1, 0);
+    // the global reads are what the brute walk reaches
+    checked_globals(&mut w, &mut heap, 1, 0);
 }
 
-// ---------------------------------------------------------------------------------------------
-// Growth in the rows limit
-
-/// The root has `r`, a list of rows of `1`; a row has `a` and `b`, lists of rows of `1`, and `g`,
-/// an amount ranked above the unit `0` of the row, none with a fallback.
+/// The root has `r`, a list of rows of `1`; a row has `a` and `b`, lists of rows of `1`, all with the
+/// empty fallback, and `g`, an amount ranked above the unit `0` of the row.
 fn two_recursive_lists() -> Prepared {
     let mut e = Exprs::new();
     let se = num(&mut e, 100);
-    let r = e.intern(Node::Given(0, None));
-    let a = e.intern(Node::Given(0, None));
-    let b = e.intern(Node::Given(1, None));
+    let empty = e.intern(Node::List(Vec::new(), Elem::Row(1)));
+    let r = e.intern(Node::Given(0, Some(empty)));
+    let b = e.intern(Node::Given(1, Some(empty)));
     let g = e.intern(Node::Given(2, None));
     prepared(
         e,
@@ -1175,7 +1052,7 @@ fn two_recursive_lists() -> Prepared {
             def(vec![member(0, Ty::List(Elem::Row(1)), r)]),
             unit_def(
                 vec![
-                    member(0, Ty::List(Elem::Row(1)), a),
+                    member(0, Ty::List(Elem::Row(1)), r),
                     member(1, Ty::List(Elem::Row(1)), b),
                     member(2, amount_ty(), g),
                 ],
@@ -1187,27 +1064,37 @@ fn two_recursive_lists() -> Prepared {
 }
 
 #[test]
-fn global_reads_grow_polynomially_in_the_rows_limit() {
+fn the_global_reads_of_nested_rows_are_those_of_every_row() {
+    // one row of the root, and below it 5 levels of two rows in `a` and one in `b`
     let p = two_recursive_lists();
-    let request = Request::new();
-    let ctx = Ctx::new(&p, &request);
-    let mut counts = Vec::new();
-    let mut n = 1;
-    while n <= 10 {
-        let mut heap = Heap::new();
-        let mut w = World::new(ctx, Kind::Accepting, n, DEEP);
-        let g = w.global_reads(&mut heap, 1, 2);
-        let places = w.table.len();
-        // what they stand for is what the brute walk reaches, while that is small
-        if n <= 5 {
-            concrete_globals(&mut w, &mut heap, 1, 2);
+    let mut heap = Heap::new();
+    let mut request = Request::new();
+    let one = request.add(ReqVal::Rows(1));
+    let two = request.add(ReqVal::Rows(2));
+    let top = key(&mut heap, &[Seg::Label(0)]);
+    request.supply(top, one);
+    let mut rows = vec![path_push(&mut heap, top, Seg::Position(1))];
+    let mut count = 1;
+    for _ in 0..5 {
+        let mut below = Vec::new();
+        for row in rows {
+            for (l, made, n) in [(0, two, 2), (1, one, 1)] {
+                let list = path_push(&mut heap, row, Seg::Label(l));
+                request.supply(list, made);
+                for j in 1..=n {
+                    below.push(path_push(&mut heap, list, Seg::Position(j)));
+                }
+            }
         }
-        counts.push(g.places.len() + g.edges.len() + places);
-        n += 1;
+        count += below.len();
+        rows = below;
     }
-    // c at N = 1, and the count at N = 10 at most c N^2
-    let c = counts[0];
-    assert!(counts[9] <= c * 100, "counts {counts:?}");
+    let ctx = Ctx::new(&p, &request);
+    let mut w = World::new(ctx, Kind::Widening);
+    let global = checked_globals(&mut w, &mut heap, 1, 2);
+    // the list of the root, the size of each row, and the two lists of each row with rows below it
+    let lowest = rows.len();
+    assert_eq!(global.len(), 1 + count + 2 * (count - lowest));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1261,31 +1148,30 @@ fn the_stack_of_ensure_holds_each_place_once() {
     let roots = ctx.root_places(&mut heap);
     let quote = roots[2];
     // from the quote: each tier needs the next tier and then the freight
-    let mut w = World::new(ctx, Kind::Widening, 4, DEEP);
-    let r = w.record(&mut heap, quote);
+    let mut w = World::new(ctx, Kind::Widening);
+    let r = w.record(&mut heap, quote).unwrap();
     // the tiers from the last: no tier needs a place that is not computed yet
-    let mut bottom_up = World::new(ctx, Kind::Widening, 4, DEEP);
+    let mut bottom_up = World::new(ctx, Kind::Widening);
     for k in (0..tiers).rev() {
         let tier = Place {
             frame: quote.frame,
             expr: tier_exprs[k],
         };
-        bottom_up.ensure(&mut heap, tier);
+        bottom_up.ensure(&mut heap, tier).unwrap();
     }
-    let expected = bottom_up.record(&mut heap, quote);
+    let expected = bottom_up.record(&mut heap, quote).unwrap();
     assert!(Rep::same(&r.rep, &expected.rep));
     assert_eq!(r.reads.len(), expected.reads.len());
     // a flag that no request supplies may be `present`
     assert!(r.rep.is_top());
-    // the runs of the step of a tier need the flag, the next tier and the freight, each once:
-    // within `rd` of a choose of one branch, its three parts (`plan/room.rs`, `reads`)
+    // the runs of the step of a tier need the flag, the next tier and the freight, each once
     assert!(!w.asked_twice);
     for (k, expr) in tier_exprs.iter().enumerate().take(tiers - 1) {
         let tier = Place {
             frame: quote.frame,
             expr: *expr,
         };
-        let id = w.id(tier);
+        let id = w.id(tier).expect("room for a place");
         assert!(
             w.asked_peak[id] <= 3,
             "tier {}: {}",
@@ -1300,164 +1186,4 @@ fn the_stack_of_ensure_holds_each_place_once() {
         w.stack_peak,
         places
     );
-}
-
-// ---------------------------------------------------------------------------------------------
-// The ids of the place table
-
-/// Two lists of rows `a` and `b` of the item definition `1`, whose lists of rows `k1` and `k2` are
-/// of the line definition `2` (`x = 3`, `y = x`), and `u = s + t` with `s` the `y` of the first
-/// line of `k2` of the first item of `a` and `t` the `y` of the first line of `k1` of the first
-/// item of `b`. The first item of `a` and its first line of `k2` are met first, so the first line
-/// of `k1` of the first item of `b` is two swaps from its canonical place.
-fn two_swap_program() -> Prepared {
-    let mut e = Exprs::new();
-    // root 0: a (0), b (1), s (2), t (3), u (4)
-    let a = e.intern(Node::Given(0, None));
-    let b = e.intern(Node::Given(1, None));
-    let name_a = e.intern(Node::Name(0));
-    let name_b = e.intern(Node::Name(1));
-    let first_a = e.intern(Node::First(name_a));
-    let first_b = e.intern(Node::First(name_b));
-    let k2_of_a = e.intern(Node::Project(first_a, 1, vec![1], Ty::List(Elem::Row(2))));
-    let k1_of_b = e.intern(Node::Project(first_b, 0, vec![1], Ty::List(Elem::Row(2))));
-    let line_a = e.intern(Node::First(k2_of_a));
-    let line_b = e.intern(Node::First(k1_of_b));
-    let s = e.intern(Node::Project(line_a, 1, vec![2], num_ty()));
-    let t = e.intern(Node::Project(line_b, 1, vec![2], num_ty()));
-    let u = e.intern(Node::Prim(Op::Add, vec![s, t]));
-    // 1 (item): k1 (0), k2 (1)
-    let k1 = e.intern(Node::Given(0, None));
-    let k2 = e.intern(Node::Given(1, None));
-    // 2 (line): x (0) = 3, y (1) = x
-    let three = num(&mut e, 3);
-    let y = e.intern(Node::Name(0));
-    prepared(
-        e,
-        vec![
-            def(vec![
-                member(0, Ty::List(Elem::Row(1)), a),
-                member(1, Ty::List(Elem::Row(1)), b),
-                member(2, num_ty(), s),
-                member(3, num_ty(), t),
-                member(4, num_ty(), u),
-            ]),
-            def(vec![
-                member(0, Ty::List(Elem::Row(2)), k1),
-                member(1, Ty::List(Elem::Row(2)), k2),
-            ]),
-            def(vec![member(0, num_ty(), three), member(1, num_ty(), y)]),
-        ],
-        no_annotations(),
-    )
-}
-
-/// The ids of the table that are none of: a place with a canonical place decided (a canonical
-/// place, or a place asked for), a read or a family of a record (of a canonical place, or the final
-/// image of one materialized).
-fn ids_of_no_kind(w: &World) -> Vec<usize> {
-    let n = w.table.len();
-    let mut kind = vec![false; n];
-    let mut i = 0;
-    while i < n {
-        if w.canon[i].is_some() {
-            kind[i] = true;
-        }
-        if w.finished[i] {
-            let r = w.table.record(i);
-            for id in r.reads.items.iter().chain(r.families.items.iter()) {
-                kind[*id] = true;
-            }
-        }
-        i += 1;
-    }
-    (0..n).filter(|i| !kind[*i]).collect()
-}
-
-/// A key graph as text: its nodes, its edges in order, its ends.
-fn graph_text(g: &KeyGraph) -> String {
-    let mut out = format!("nodes {};", g.nodes);
-    for (from, p, to) in &g.edges {
-        let part = match p {
-            SegPat::Label(l) => format!("label {}", l),
-            SegPat::Application(n) => format!("application {}", n),
-            SegPat::Positions(i, j) => format!("positions {}..{}", i, j),
-            SegPat::AnyPosition => "any position".to_string(),
-        };
-        out.push_str(&format!(" {} -{}-> {};", from, part, to));
-    }
-    out.push_str(&format!(" ends {:?}", g.ends));
-    out
-}
-
-#[test]
-fn only_the_final_images_of_a_materialized_place_get_ids() {
-    let p = two_swap_program();
-    let request = Request::new();
-    let ctx = Ctx::new(&p, &request);
-    let mut heap = Heap::new();
-    let roots = ctx.root_places(&mut heap);
-    let u = roots[4];
-    // as `query` runs
-    let mut w = World::new(ctx, Kind::Widening, 4, DEEP);
-    let pending = close(&mut w, &mut heap, u, Closure::Pending);
-    let needed = needed_graph(&heap, &pending);
-    let reaches = close(&mut w, &mut heap, u, Closure::Reaches);
-    let known = known_graph(&mut w, &mut heap, &reaches);
-    let no_kind = ids_of_no_kind(&w);
-    assert!(
-        no_kind.is_empty(),
-        "ids of no kind {:?} of {}",
-        no_kind,
-        w.table.len()
-    );
-    // the place two swaps from its canonical place: the y of the first line of k1 of the first
-    // item of b, canonical the y of the first line of k2 of the first item of a
-    let line_at = |heap: &mut Heap, segs: &[Seg], l: usize, expr: usize| {
-        let k = key(heap, segs);
-        let i = make_instance(heap, 2, k, Vec::new());
-        member_place(heap, i, l, expr)
-    };
-    let (x_expr, y_expr) = match &ctx.program.definitions[2].members[..] {
-        [x, y] => (x.expr, y.expr),
-        _ => panic!("BUG: the line has two members"),
-    };
-    let a_k2 = [
-        Seg::Label(0),
-        Seg::Position(0),
-        Seg::Label(1),
-        Seg::Position(0),
-    ];
-    let a_k1 = [
-        Seg::Label(0),
-        Seg::Position(0),
-        Seg::Label(0),
-        Seg::Position(0),
-    ];
-    let b_k1 = [
-        Seg::Label(1),
-        Seg::Position(0),
-        Seg::Label(0),
-        Seg::Position(0),
-    ];
-    let y_b_k1 = line_at(&mut heap, &b_k1, 1, y_expr);
-    let y_a_k2 = line_at(&mut heap, &a_k2, 1, y_expr);
-    let x_b_k1 = line_at(&mut heap, &b_k1, 0, x_expr);
-    let x_a_k1 = line_at(&mut heap, &a_k1, 0, x_expr);
-    let id_y_b_k1 = w.table.id_of(y_b_k1).expect("y of [b,0,k1,0] has an id");
-    let id_y_a_k2 = w.table.id_of(y_a_k2).expect("y of [a,0,k2,0] has an id");
-    let id_x_b_k1 = w.table.id_of(x_b_k1).expect("x of [b,0,k1,0] has an id");
-    assert_eq!(w.swaps_of(id_y_b_k1).len(), 2);
-    assert_eq!(w.canonical(id_y_b_k1), Some(id_y_a_k2));
-    assert!(w.table.record(id_y_b_k1).reads.contains(id_x_b_k1));
-    // the halfway image, x of [a,0,k1,0], is never needed
-    assert!(w.table.id_of(x_a_k1).is_none());
-    // the answer, the same as when the halfway images got ids: a, b, k1 of an item of b and k2 of
-    // an item of a are needed, nothing is known
-    assert_eq!(
-        graph_text(&needed),
-        "nodes 6; 3 -any position-> 1; 0 -label 1-> 3; 4 -any position-> 2; 0 -label 0-> 4; \
-         1 -label 0-> 5; 0 -label 1-> 5; 2 -label 1-> 5; 0 -label 0-> 5; ends [5]"
-    );
-    assert_eq!(graph_text(&known), "nodes 1; ends []");
 }

@@ -21,9 +21,7 @@ open QuerySimStepBasic
 theorem map_case {w : World} {M : Memo} {Φ Ψ : Frame} {l body : Expr} {v : Value}
     {ts : List Thunk} (hΦ : FRel w Φ Ψ) (hl : M ⟨Φ, l⟩ = some (.val v))
     (hv : v.asList? = some ts) (hcov : HCov w M [⟨Φ, l⟩])
-    (hfix : ∀ ρ, w.Changes ρ → MayBePresent w ρ)
-    (hd : Outcome.DepthLE w.depthLimit
-      (.val (.list (ts.mapIdx fun j t => Thunk.pending body (Φ.extend (.map l body) t (j + 1)))))) :
+    (hfix : ∀ ρ, w.Changes ρ → MayBePresent w ρ) :
     StepCov w ⟨Ψ, .map l body⟩ [⟨Φ, l⟩]
       (.val (.list (ts.mapIdx fun j t => Thunk.pending body (Φ.extend (.map l body) t (j + 1))))) := by
   have hcL := hcov _ (by simp) _ hl ⟨Ψ, l⟩ ⟨rfl, hΦ⟩
@@ -42,15 +40,14 @@ theorem map_case {w : World} {M : Memo} {Φ Ψ : Frame} {l body : Expr} {v : Val
       obtain ⟨t', ht', rfl⟩ := hy
       exact .pending (.keep hΦ (forall₂_idx hts k t t' ht ht'))
     have hA := p5_step (w := w) (Step.map (M := memo1 ⟨Ψ, l⟩ (.val v')) (body := body)
-      (memo1_self _ _) hv') hne rfl hch (ORel.depth hrel hd)
+      (memo1_self _ _) hv') hne rfl hch
     have hr := memo1_hr hm' [⟨Ψ, l⟩]
     refine ⟨Or.inl ⟨_, MayOut.step hA hr, hrel⟩, fun r hr' => ?_⟩
     · simp only [List.mem_singleton] at hr'
       subst hr'
       exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, MayRead'.step hA hr (by simp)⟩
   · obtain ⟨hpx, hrd⟩ := pres_setupC hp (x := .map l body) (b := body) rfl
-      (fun hch o' hn' => p5_step (Step.mapNone (memo1_self _ _) hn') hne rfl hch
-        (p5_noValue_depth hn'))
+      (fun hch o' hn' => p5_step (Step.mapNone (memo1_self _ _) hn') hne rfl hch)
     obtain ⟨o₁, h₁, hp₁⟩ := hp
     refine ⟨Covered.of_present_list hpx rfl fun t ht => ?_, fun r hr' => ?_⟩
     · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp ht
@@ -85,7 +82,7 @@ theorem strict_family {w : World} {M : Memo} {Φ Ψ : Frame} {x l b : Expr} {v :
     (hpres : ∀ vs, os.mapM Outcome.value? = some vs → f vs = some o →
       MayBePresent w ⟨Ψ, x⟩ → MayRead' w ⟨Ψ, x⟩ ⟨Ψ, l⟩ → (∀ t ∈ ts, ElemCov w ⟨Ψ, l⟩ t) →
       ListCase w ⟨Ψ, l⟩ ts → Covered w ⟨Ψ, x⟩ o)
-    (hfix : ∀ ρ, w.Changes ρ → MayBePresent w ρ) (hd : o.DepthLE w.depthLimit) :
+    (hfix : ∀ ρ, w.Changes ρ → MayBePresent w ρ) :
     StepCov w ⟨Ψ, x⟩ (⟨Φ, l⟩ :: elementPlaces x Φ ts b) o := by
   have hcL := hcov _ (by simp) _ hl ⟨Ψ, l⟩ ⟨rfl, hΦ⟩
   obtain ⟨hcase, hel⟩ := Covered.list hcL hv
@@ -95,9 +92,6 @@ theorem strict_family {w : World} {M : Memo} {Φ Ψ : Frame} {x l b : Expr} {v :
       (fun r hr => List.mem_cons_of_mem _ hr) hcov
     obtain ⟨o', ho', hor⟩ := strict_sim hR ho (fun vs vs' hvs hvv hfv => hf ts' vs vs' hts hvs hvv hfv)
     have hA' := p5_step (hA _ _ _ _ _ (emem_L _ _ _ _ _ _ _ _) hv' hg' ho') hne hop hch
-      (by rcases hor with hor | ⟨hp', -⟩
-          · exact ORel.depth hor hd
-          · exact p5_present_depth hp')
     have hr := emem_ok (op := x) (b := b) (l := l) hΦ hts hcov hm'
       (⟨Ψ, l⟩ :: elementPlaces x Ψ ts' b) (fun r hr => List.mem_cons.mp hr)
     have hmo := MayOut.step hA' hr
@@ -111,7 +105,7 @@ theorem strict_family {w : World} {M : Memo} {Φ Ψ : Frame} {x l b : Expr} {v :
       · obtain ⟨r', hr'', hpr⟩ := eps_rel hΦ hts r hr'
         exact ⟨r', hpr, MayRead'.step hA' hr (List.mem_cons_of_mem _ hr'')⟩
   · obtain ⟨hpx, hrd⟩ := pres_setupC hp (x := x) hop
-      (fun hch o' hn' => p5_step (hN _ _ (memo1_self _ _) hn') hne hop hch (p5_noValue_depth hn'))
+      (fun hch o' hn' => p5_step (hN _ _ (memo1_self _ _) hn') hne hop hch)
     refine ⟨?_, fun r hr' => ?_⟩
     · rcases strict_cases ho with ⟨vs, hvs, hfv⟩ | ⟨S, hS, rfl⟩
       · exact hpres vs hvs hfv hpx hrd hel (Or.inl hp)
@@ -119,17 +113,6 @@ theorem strict_family {w : World} {M : Memo} {Φ Ψ : Frame} {x l b : Expr} {v :
     · rcases List.mem_cons.mp hr' with rfl | hr'
       · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, hrd⟩
       · exact body_reads hΦ hop hp hel r hr'
-
-/-- What `product` gives nests no deeper than what it reads. -/
-theorem p5_product_depth {n : Nat} {c : Ctx} {Ψ : Frame} {os : List Outcome} {o : Outcome}
-    (hos : ∀ x ∈ os, x.DepthLE n) (h : strict os (productOut c Ψ) = some o) : o.DepthLE n :=
-  QueryDepthW.strict_depth hos h fun vs hvs o' hf => by
-    cases o' with
-    | val v =>
-      rcases productOut_single hf with hr | rfl
-      · exact QueryDepthW.rigid_depth hr
-      · exact hvs v (by simp)
-    | violation => trivial
 
 /-- The product of one element at a related list: the target reads the related element. -/
 theorem product_single {w : World} {Φ Ψ : Frame} {l b : Expr} {v v' : Value} {t : Thunk}
@@ -171,10 +154,6 @@ theorem product_single {w : World} {Φ Ψ : Frame} {l b : Expr} {v v' : Value} {
       simp [elementPlaces]
     have hA := AStep.step (Step.product hML hv' hg hs) hne
       (fun l' b' hb' => by cases hb'; exact hch)
-      (p5_product_depth (fun x hx => by
-        simp only [List.mem_singleton] at hx
-        subst hx
-        exact MayOut.depth hm'') hs)
     exact ⟨MayOut.step hA hr, MayRead'.step hA hr hpm⟩
   have hs1 : ∀ x, strict [Outcome.val x] (productOut w.ctx Ψ) = some (.val x) := by
     intro x

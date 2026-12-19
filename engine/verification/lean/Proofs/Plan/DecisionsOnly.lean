@@ -10,11 +10,6 @@ public import Proofs.Plan.TypesOp8
 public import Proofs.Plan.TypingNarrowPrincipal
 public import Proofs.Plan.AcyclicMain
 public import Proofs.Plan.ScopeFitsB
-public import Proofs.Plan.LengthsLong
-public import Proofs.Plan.LengthsTotalOk
-public import Proofs.Plan.BoundFramesAll
-public import Proofs.Plan.BoundSum
-public import Proofs.Plan.BoundSize
 public import Proofs.Plan.OccWalk
 public import Proofs.Plan.OccDef
 public import Proofs.Plan.OccApps
@@ -88,8 +83,6 @@ theorem decisions : Decisions :=
     Decide.measureOk_proof, Decide.shapeOk_proof, Decide.programRootOk_proof,
     memberOk_proof typedAs_final tyWf_proof Produce.occurrences_proof Produce.applications_proof,
     sizeOk_proof typedAs_final Decide.dim_proof Produce.occurrences_proof,
-    Decide.long_proof, Decide.totalOk_proof, Decide.framesOfAll_proof, Decide.programBound_proof,
-    Decide.tooLarge_proof, Decide.stepsHold_proof,
     facts_proof typedAs_final tyWf_proof Produce.occurrences_proof Produce.applications_proof⟩
 
 end Lemma.Link

@@ -5,7 +5,6 @@ public import Specification.Link.Dimensions
 public import Proofs.Plan.MeasuresDimDecide
 public import Proofs.Plan.TypesDim1
 public import Proofs.Dimension
-public import Proofs.Reports.PrimaryChain
 public import Proofs.Steps.PureHas
 
 /-! `Ctx::dimension_of_measure`, `Ctx::factors_dimension` and
@@ -77,7 +76,7 @@ theorem wideVal_eq (v : List (Usize × I128)) (m : Nat) : wideVal v m = valOf (c
   rw [wideVal_find, valOf_conv]
 
 theorem dimWide_of_conv {v : List (Usize × I128)} {d : Dimension} (hs : KSorted (conv v))
-    (hv : ∀ p ∈ v, p.1.val < nameLimit ∧ p.2.val ≠ 0) (hd : ∀ m, d m = valOf (conv v) m) :
+    (hv : ∀ p ∈ v, p.1.val < measureLimit ∧ p.2.val ≠ 0) (hd : ∀ m, d m = valOf (conv v) m) :
     DimWide (v.map fun p => (p.1, p.2.val)) d := by
   refine ⟨?_, ?_, fun m => ?_⟩
   · simpa [KSorted, conv, List.map_map, Function.comp_def] using hs
@@ -149,7 +148,7 @@ theorem exists_of_mem_conv {v : List (Usize × I128)} {q : Nat × Int} (h : q �
 
 theorem conv_of_dimWide {v : List (Usize × I128)} {d : Dimension}
     (h : DimWide (v.map fun p => (p.1, p.2.val)) d) :
-    KSorted (conv v) ∧ (∀ p ∈ v, p.1.val < nameLimit ∧ p.2.val ≠ 0) ∧ ∀ m, d m = valOf (conv v) m := by
+    KSorted (conv v) ∧ (∀ p ∈ v, p.1.val < measureLimit ∧ p.2.val ≠ 0) ∧ ∀ m, d m = valOf (conv v) m := by
   obtain ⟨h1, h2, h3⟩ := h
   refine ⟨?_, fun p hp => h2 _ (List.mem_map.mpr ⟨p, hp, rfl⟩), fun m => ?_⟩
   · simpa [KSorted, conv, List.map_map, Function.comp_def] using h1
@@ -193,12 +192,12 @@ theorem factors_loop_spec {ctx : eval.context.Ctx} {c : Ctx} (hrep : ProgramRep 
     (hfl : List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
       NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) fs.val fl)
     (sum : alloc.vec.Vec (Usize × I128)) (i : Usize) (hi : i.val ≤ fs.val.length)
-    (hs : KSorted (conv sum.val)) (hv : ∀ p ∈ sum.val, p.1.val < nameLimit ∧ p.2.val ≠ 0)
+    (hs : KSorted (conv sum.val)) (hv : ∀ p ∈ sum.val, p.1.val < measureLimit ∧ p.2.val ≠ 0)
     (hb : ∀ p ∈ sum.val, p.2.val.natAbs ≤ i.val * (2 ^ 63 * 1024))
     (hd : ∀ m, valOf (conv sum.val) m = c.prog.factorsDim (fl.take i.val) m) :
     eval.context.Ctx.factors_dimension_loop ctx.program ctx.annotations ctx.tables ctx.request fs
       sum i ⦃ r =>
-      KSorted (conv r.val) ∧ (∀ p ∈ r.val, p.1.val < nameLimit ∧ p.2.val ≠ 0) ∧
+      KSorted (conv r.val) ∧ (∀ p ∈ r.val, p.1.val < measureLimit ∧ p.2.val ≠ 0) ∧
         ∀ m, valOf (conv r.val) m = c.prog.factorsDim fl m ⦄ := by
   have hfll := hfl.length_eq
   have hmax := space.1
@@ -206,7 +205,7 @@ theorem factors_loop_spec {ctx : eval.context.Ctx} {c : Ctx} (hrep : ProgramRep 
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (Usize × I128) × Usize) => fs.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ fs.val.length ∧ KSorted (conv q.1.val) ∧
-      (∀ p ∈ q.1.val, p.1.val < nameLimit ∧ p.2.val ≠ 0) ∧
+      (∀ p ∈ q.1.val, p.1.val < measureLimit ∧ p.2.val ≠ 0) ∧
       (∀ p ∈ q.1.val, p.2.val.natAbs ≤ q.2.val * (2 ^ 63 * 1024)) ∧
       ∀ m, valOf (conv q.1.val) m = c.prog.factorsDim (fl.take q.2.val) m)
   · rintro ⟨w, j⟩ ⟨hj, hws, hwv, hwb, hwd⟩
@@ -411,13 +410,12 @@ theorem narrow_dimension_spec (s : Slice (Usize × I128)) (d : Dimension)
   rw [hr]
   exact hw
 
-theorem envParts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnvCore ctx heap c L memo es) :
+theorem envParts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnvCore ctx heap c memo es) :
     ProgramRep ctx.program c.prog ∧ c.prog.Encodable ∧
       Meas.DimRoom c.prog.measures.length ∧ ∀ i, c.prog.MeasureOk i := by
   have plan := h.2.2.2.2.1.planned
-  exact ⟨h.1.1, h.2.2.1.1, .of_small (Nat.le_of_not_gt fun lt =>
-    plan.hsmall (Or.inr (Or.inl lt))), plan.haccepted.htyped.2.1⟩
+  exact ⟨h.1.1, h.2.2.1.1, .of_room h.2.2.1.1.2.1.2.1 h.2.2.1.2.2.2, plan.htyped.2.1⟩
 
 end Lemma.Link.F1
 
@@ -426,17 +424,17 @@ namespace Lemma.Link
 open Lemma.Ir Lemma.Link.F1
 
 theorem Helper.dimOfMeasure_proof : Helper.dimOfMeasure := by
-  intro ctx heap c L memo es m h
+  intro ctx heap c memo es m h
   obtain ⟨hrep, hP, space, _⟩ := envParts h
   exact s1_spec_exists (dimension_of_measure_spec hrep hP space m)
 
 theorem Helper.factorsDim_proof : Helper.factorsDim := by
-  intro ctx heap c L memo es fs fl h hlen hfl
+  intro ctx heap c memo es fs fl h hlen hfl
   obtain ⟨hrep, hP, space, hM⟩ := envParts h
   exact s1_spec_exists (factors_dimension_spec hrep hP space hM fs fl hlen hfl)
 
 theorem Helper.factorsDimNarrow_proof : Helper.factorsDimNarrow := by
-  intro ctx heap c L memo es fs fl h hlen hfl hfit
+  intro ctx heap c memo es fs fl h hlen hfl hfit
   obtain ⟨hrep, hP, space, hM⟩ := envParts h
   obtain ⟨v, hv, hw⟩ := s1_spec_exists (factors_dimension_spec hrep hP space hM fs fl hlen hfl)
   unfold eval.context.Ctx.factors_dimension_narrow

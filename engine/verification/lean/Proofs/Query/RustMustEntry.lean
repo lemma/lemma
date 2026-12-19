@@ -26,7 +26,7 @@ open Lemma.Ir Lemma.Link Lemma.Link.RoomLedger Lemma.Link.TableSpec Lemma.Link.Q
   Lemma.Ir.Demand Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.QueryDepthW.Family
   Lemma.Ir.Ren Lemma.Link.QueryCanon Lemma.Ir.Record
 
-variable {c : Lemma.Ir.Ctx} {A : Annotations} {L : Limits} {es : List Lemma.Ir.Entry}
+variable {c : Lemma.Ir.Ctx} {A : Annotations} {es : List Lemma.Ir.Entry}
   {e : Lemma.Ir.Entry}
 
 theorem askedMust_prefix {w : World} {T T' : List Key} (hp : T <+: T') {π₀ σ : Place}
@@ -43,26 +43,26 @@ theorem askedM_prefix {w : World} {T T' : List Key} (hp : T <+: T') {π₀ σ : 
 /-- **The canonical places of the run of `must` of the entry `e`**: the places of `MD`
 that are the canonical place of a place `AskedMust` reaches in a table of the run. The stack of
 `must` holds exactly such places (`mprem_must`). -/
-noncomputable def MDc (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+noncomputable def MDc (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) : Finset Place :=
-  (MD hS hT he).filter fun π => ∃ T σ, MRun c A L e T ∧ AskedMust (c.accepting A L) T e.place σ ∧
-    Done (c.accepting A L) T σ π
+  (MD hS hT he).filter fun π => ∃ T σ, MRun c A e T ∧ AskedMust (c.accepting A) T e.place σ ∧
+    Done (c.accepting A) T σ π
 
 /-- **The places of the stack of `must` under the tables of one run** (the form of LC's
 `MDcT`): those of `MDc` whose table is a prefix of `Tf`. The Rust runs one order, so its stack
 holds the places of its own run only: at a state with the table `T`, the places of `MDcR T`. -/
-noncomputable def MDcR (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+noncomputable def MDcR (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) (Tf : List Key) : Finset Place :=
-  (MD hS hT he).filter fun π => ∃ T σ, MRun c A L e T ∧ T <+: Tf ∧
-    AskedMust (c.accepting A L) T e.place σ ∧ Done (c.accepting A L) T σ π
+  (MD hS hT he).filter fun π => ∃ T σ, MRun c A e T ∧ T <+: Tf ∧
+    AskedMust (c.accepting A) T e.place σ ∧ Done (c.accepting A) T σ π
 
 /-- **The premises of the loop of `must` for the run of the entry `e`**, with `hlen` the bound `K`
 of the parts and branches. -/
-theorem mprem_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
-    {K : Nat} (hlen : ∀ T σ π', MRun c A L e T → AskedMust (c.accepting A L) T e.place σ →
-      Done (c.accepting A L) T σ π' → formLen π'.expr ≤ K ∧ π'.expr.strictParts.length ≤ K) :
-    MPrem (c.accepting A L) A (MRun c A L e) (fun T => AskedMust (c.accepting A L) T e.place)
-      (fun T σ => AskedMust (c.accepting A L) T e.place σ) (μ (c.accepting A L) A)
+theorem mprem_must (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es)
+    {K : Nat} (hlen : ∀ T σ π', MRun c A e T → AskedMust (c.accepting A) T e.place σ →
+      Done (c.accepting A) T σ π' → formLen π'.expr ≤ K ∧ π'.expr.strictParts.length ≤ K) :
+    MPrem (c.accepting A) A (MRun c A e) (fun T => AskedMust (c.accepting A) T e.place)
+      (fun T σ => AskedMust (c.accepting A) T e.place σ) (μ (c.accepting A) A)
       (MDc hS hT he) K where
   mono _ _ _ hp h := askedMust_prefix hp h
   need _ _ _ _ _ hσ hd hn := ⟨.need hσ hd hn, .need hσ hd hn⟩
@@ -79,61 +79,61 @@ theorem mprem_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) e
 
 /-- **`must` of the machine at the place of an entry**: every key, and then every key is one of
 `Must`, or path ids that stand for keys, exactly those of `Must`. -/
-theorem must_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem must_entry_spec (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) {nodes : List ir.program.Node} {ctx : eval.context.Ctx} (hn : WfExprs nodes)
     {P : Program} {N : Nat} {U : Univ} {heapB : eval.heap.Heap} {Dr : Place → Nat}
     {Wk : Key → Prop} {Da Kg Kel Dk Dm De Df : Place → Nat}
-    (hPw : (c.accepting A L).ctx.prog = P)
-    (hQW : QueryAStep.QWorld (c.accepting A L) A) (hFU : FamilyUnobserved (c.accepting A L) A)
-    (FW : FamWorld (c.accepting A L) A L) (hrows : RowsPinned (c.accepting A L))
-    (hrep : (c.accepting A L).ctx.Representable) (hδ : (c.accepting A L).ctx.δ = δRust)
-    (hset : Setup (c.accepting A L).ctx (c.accepting A L).ctx.ann L) {Kk : Nat}
-    (hKF : KeyFit (c.accepting A L) A Kk)
-    {Og : Place → List SObj} (hAS : QueryAStep.OwnStepSpecG nodes ctx (c.accepting A L) A N Da Og)
+    (hPw : (c.accepting A).ctx.prog = P)
+    (hQW : QueryAStep.QWorld (c.accepting A) A) (hFU : FamilyUnobserved (c.accepting A) A)
+    (FW : FamWorld (c.accepting A) A) (hrows : RowsPinned (c.accepting A))
+    (hrep : (c.accepting A).ctx.Representable) (hδ : (c.accepting A).ctx.δ = δRust)
+    (hset : Setup (c.accepting A).ctx (c.accepting A).ctx.ann) {Kk : Nat}
+    (hKF : KeyFit (c.accepting A) A Kk)
+    {Og : Place → List SObj} (hAS : QueryAStep.OwnStepSpecG nodes ctx (c.accepting A) A N Da Og)
     (hOg : ∀ π ∈ U.runs, ∀ x ∈ Og π, x ∈ U.obj)
-    (hc : WCtx nodes ctx (c.accepting A L))
-    (hann : AnnRep ctx.annotations (c.accepting A L).ctx.prog (c.accepting A L).ctx.ann)
+    (hc : WCtx nodes ctx (c.accepting A))
+    (hann : AnnRep ctx.annotations (c.accepting A).ctx.prog (c.accepting A).ctx.ann)
     (hwp : WfProgram ctx.program) (hwa : WfAnnotations ctx.annotations)
     (hN : nodes = ctx.program.exprs.nodes.val) (hord : ReqOrdered ctx)
-    (hwalkW : ∀ T, MRun c A L e T →
-      WalkWildF nodes P A N (U.current T) heapB ctx (c.accepting A L) false T
-        (FundedUnit (U.current T) (c.accepting A L) (RequestedUnit (c.accepting A L))))
-    (hwalk : CurrentWalk nodes P A N U heapB ctx (c.accepting A L) false Wk)
-    (hsite : SiteSpec nodes ctx (c.accepting A L))
-    (hAC : AskCover nodes P A N U (c.accepting A L) false Wk (MRun c A L e) (MAsk c A L e)
+    (hwalkW : ∀ T, MRun c A e T →
+      WalkWildF nodes P A N (U.current T) heapB ctx (c.accepting A) false T
+        (FundedUnit (U.current T) (c.accepting A) (RequestedUnit (c.accepting A))))
+    (hwalk : CurrentWalk nodes P A N U heapB ctx (c.accepting A) false Wk)
+    (hsite : SiteSpec nodes ctx (c.accepting A))
+    (hAC : AskCover nodes P A N U (c.accepting A) false Wk (MRun c A e) (MAsk c A e)
 )
-    (startSlot : ∀ T σ, MRun c A L e T → AskedMust (c.accepting A L) T e.place σ → EnsureFunds U (c.accepting A L) (MRun c A L e) T σ)
-    (hRC : ∀ T a π, MRun c A L e T → MAsk c A L e T a → Done (c.accepting A L) T a π →
-      RunCover U T (c.accepting A L) Da Kg Kel Dk Dm De Df π) {K : Nat}
-    (hlen : ∀ T σ π', MRun c A L e T → AskedMust (c.accepting A L) T e.place σ →
-      Done (c.accepting A L) T σ π' → formLen π'.expr ≤ K ∧ π'.expr.strictParts.length ≤ K)
-    (hroom : ∀ T, MRun c A L e T →
-      4 * ∑ π ∈ MDcR hS hT he T, (1 + nd (c.accepting A L) π) + 3 ≤ Usize.max)
+    (startSlot : ∀ T σ, MRun c A e T → AskedMust (c.accepting A) T e.place σ → EnsureFunds U (c.accepting A) (MRun c A e) T σ)
+    (hRC : ∀ T a π, MRun c A e T → MAsk c A e T a → Done (c.accepting A) T a π →
+      RunCover U T (c.accepting A) Da Kg Kel Dk Dm De Df π) {K : Nat}
+    (hlen : ∀ T σ π', MRun c A e T → AskedMust (c.accepting A) T e.place σ →
+      Done (c.accepting A) T σ π' → formLen π'.expr ≤ K ∧ π'.expr.strictParts.length ≤ K)
+    (hroom : ∀ T, MRun c A e T →
+      4 * ∑ π ∈ MDcR hS hT he T, (1 + nd (c.accepting A) π) + 3 ≤ Usize.max)
     (hKm : K ≤ Usize.max)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}
     {place : eval.outcome.Place}
-    (hM : MWorldL nodes ⟨P, A, N, U, heapB, Dr, QueryAStep.StepDone (c.accepting A L)⟩ ctx
-      (c.accepting A L) false (MRun c A L e) W heap ps T)
+    (hM : MWorldL nodes ⟨P, A, N, U, heapB, Dr, QueryAStep.StepDone (c.accepting A)⟩ ctx
+      (c.accepting A) false (MRun c A e) W heap ps T)
     (hp : PlaceRep nodes heap place e.place) :
     eval.query.machine.must W heap place ⦃ r =>
-      (∃ ps' T', MWorldL nodes ⟨P, A, N, U, heapB, Dr, QueryAStep.StepDone (c.accepting A L)⟩ ctx
-        (c.accepting A L) false (MRun c A L e) r.2.1 r.2.2 ps' T') ∧
-      (∃ ks, r.1 = mkOf ks ∧ KSet r.2.2 ks (mustSet (c.accepting A L) A e.place) ∧
-        MustRun (MustAt nodes ⟨P,A,N,U,heapB,Dr,QueryAStep.StepDone (c.accepting A L)⟩ ctx
-          (c.accepting A L) A (MRun c A L e) (fun T => AskedMust (c.accepting A L) T e.place)
-          (μ (c.accepting A L) A) (MDc hS hT he)) PrivateKeep Recorded W heap place ks r.2.1 r.2.2) ∧
+      (∃ ps' T', MWorldL nodes ⟨P, A, N, U, heapB, Dr, QueryAStep.StepDone (c.accepting A)⟩ ctx
+        (c.accepting A) false (MRun c A e) r.2.1 r.2.2 ps' T') ∧
+      (∃ ks, r.1 = mkOf ks ∧ KSet r.2.2 ks (mustSet (c.accepting A) A e.place) ∧
+        MustRun (MustAt nodes ⟨P,A,N,U,heapB,Dr,QueryAStep.StepDone (c.accepting A)⟩ ctx
+          (c.accepting A) A (MRun c A e) (fun T => AskedMust (c.accepting A) T e.place)
+          (μ (c.accepting A) A) (MDc hS hT he)) PrivateKeep Recorded W heap place ks r.2.1 r.2.2) ∧
       match r.1 with
-      | .All => ∀ k, Must c A L e.place k
+      | .All => ∀ k, Must c A e.place k
       | .Keys ks => (∃ xs, List.Forall₂ (fun i k => PathRep r.2.2 i.val k) ks.val xs) ∧
           ∀ xs, List.Forall₂ (fun i k => PathRep r.2.2 i.val k) ks.val xs →
-            ∀ k, Must c A L e.place k ↔ k ∈ xs ⦄ := by
+            ∀ k, Must c A e.place k ↔ k ∈ xs ⦄ := by
   have hens := ensure_askedM_L hS hT he hn hM.ok.h64 hM.ok.fits hM.ok.bound hPw hQW hFU FW hrows hrep hδ hset
     hKF hAS hOg hc hann hwp hwa hN hord hwalkW hwalk hsite hAC startSlot hRC
-  have hcan : ∀ T σ π', MRun c A L e T → AskedMust (c.accepting A L) T e.place σ → Done (c.accepting A L) T σ π' →
-      mustSet (c.accepting A L) A σ = mustSet (c.accepting A L) A π' :=
+  have hcan : ∀ T σ π', MRun c A e T → AskedMust (c.accepting A) T e.place σ → Done (c.accepting A) T σ π' →
+      mustSet (c.accepting A) A σ = mustSet (c.accepting A) A π' :=
     fun _ _ _ hG hA hd => (mustM_done hS hT he hG (mustM_stack hA) hd).1
-  have hDT : ∀ T σ π', MRun c A L e T → AskedMust (c.accepting A L) T e.place σ →
-      Done (c.accepting A L) T σ π' → π' ∈ MDcR hS hT he T := fun T σ π' hG hσ hd =>
+  have hDT : ∀ T σ π', MRun c A e T → AskedMust (c.accepting A) T e.place σ →
+      Done (c.accepting A) T σ π' → π' ∈ MDcR hS hT he T := fun T σ π' hG hσ hd =>
     Finset.mem_filter.mpr ⟨(Finset.mem_filter.mp ((mprem_must hS hT he hlen).inD T σ π' hG hσ hd)).1,
       T, σ, hG, List.prefix_refl T, hσ, hd⟩
   refine spec_mono (must_specL hn hc hens hcan (mprem_must hS hT he hlen)

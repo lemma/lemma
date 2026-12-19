@@ -17,7 +17,7 @@ namespace QueryDepthW
 
 namespace TS
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The rows of a table -/
 
@@ -29,7 +29,7 @@ def RowsOK (w : World) (A : Annotations) (Φ : Frame) (ts : List Thunk) (os : Li
   ∀ vs, os.mapM Outcome.value? = some vs → ∃ rows : List (Instance × List Value),
     vs = FKeyed.flat rows ∧ rows.length ≤ ts.length ∧ ∀ r ∈ rows,
       w.ctx.prog.keyLen r.1.definition = some r.2.length ∧
-      ∀ E, (∀ t ∈ ts, ThunkTyW w.ctx.prog A Φ t (.elem E) 0) →
+      ∀ E, (∀ t ∈ ts, ThunkTyW w.ctx.prog A Φ t (.elem E)) →
         InstTyW w.ctx.prog A r.1 ∧ ∀ s, E.instDefs = some s → r.1.definition ∈ s
 
 theorem rowsOK_nil {Φ : Frame} : RowsOK w A Φ [] [] := by
@@ -40,7 +40,7 @@ theorem rowsOK_nil {Φ : Frame} : RowsOK w A Φ [] [] := by
 
 theorem rowsOK_cons {Φ : Frame} {t : Thunk} {rest : List Thunk} {j : Instance}
     {oks os : List Outcome}
-    (hj : ∀ E, ThunkTyW w.ctx.prog A Φ t (.elem E) 0 →
+    (hj : ∀ E, ThunkTyW w.ctx.prog A Φ t (.elem E) →
       InstTyW w.ctx.prog A j ∧ ∀ s, E.instDefs = some s → j.definition ∈ s)
     (hk : w.ctx.prog.keyLen j.definition = some oks.length) (hr : RowsOK w A Φ rest os) :
     RowsOK w A Φ (t :: rest) (.val (.inst j) :: (oks ++ os)) := by
@@ -70,8 +70,8 @@ theorem rowsOK_none {Φ : Frame} {t : Thunk} {rest : List Thunk} {o : Outcome}
   simp at hm
 
 /-- An instance that a value of a type of an element is. -/
-theorem inst_fact {Φ : Frame} {j : Instance} {E : Elem} {n : Nat}
-    (h : ValTyW w.ctx.prog A Φ (.inst j) (.elem E) n) :
+theorem inst_fact {Φ : Frame} {j : Instance} {E : Elem}
+    (h : ValTyW w.ctx.prog A Φ (.inst j) (.elem E)) :
     InstTyW w.ctx.prog A j ∧ ∀ s, E.instDefs = some s → j.definition ∈ s := by
   obtain ⟨j', hj', hi, S, hS, hd⟩ := valTyW_elem_inst h (fun hr => Value.Rigid.ne_inst hr j rfl)
   cases hj'
@@ -122,32 +122,32 @@ theorem gets_len {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps
   | cons _ _ ih => simp [ih]
 
 /-- The places of the key of an instance of a well-typed instance are well typed. -/
-theorem keyPlaces_placed (H : Hyp w A L) {j : Instance} (hj : InstTyW w.ctx.prog A j)
+theorem keyPlaces_placed (H : Hyp w A) {j : Instance} (hj : InstTyW w.ctx.prog A j)
     {ps : List Place} (hp : keyPlaces w.ctx.prog j = some ps) {r : Place} (hr : r ∈ ps) :
-    ∃ d' Γ' ns' a', PlaceTyW w.ctx.prog A r d' Γ' ns' a' := by
+    ∃ d' Γ' a', PlaceTyW w.ctx.prog A r d' Γ' a' := by
   obtain ⟨D, l, m, hD, hm, rfl⟩ := keyPlaces_mem hp hr
-  exact ⟨_, _, _, _, (placed_member H hj hD hm).1⟩
+  exact ⟨_, _, _, (placed_member H hj hD hm).1⟩
 
 /-- `Keys`: its reads are well typed when the elements are, and its outcomes are rows. -/
-theorem keys_ok (H : Hyp w A L) {M : Memo} {ts : List Thunk} {rs : List Place}
+theorem keys_ok (H : Hyp w A) {M : Memo} {ts : List Thunk} {rs : List Place}
     {os : List Outcome} (h : Keys w.ctx M ts rs os)
     (hr : ∀ r ∈ rs, ∀ o', M r = some o' → OutOK w A r o') (Φ : Frame) :
-    RowsOK w A Φ ts os ∧ ∀ E, (∀ t ∈ ts, ThunkTyW w.ctx.prog A Φ t (.elem E) 0) →
-      ∀ r ∈ rs, ∃ d' Γ' ns' a', PlaceTyW w.ctx.prog A r d' Γ' ns' a' := by
+    RowsOK w A Φ ts os ∧ ∀ E, (∀ t ∈ ts, ThunkTyW w.ctx.prog A Φ t (.elem E)) →
+      ∀ r ∈ rs, ∃ d' Γ' a', PlaceTyW w.ctx.prog A r d' Γ' a' := by
   induction h with
   | nil => exact ⟨rowsOK_nil, fun _ _ r hr' => by simp at hr'⟩
   | @cons t rest j ps rt rr oks os hf hp hk hrest ih =>
     have hrt : ∀ r ∈ rt, ∀ o', M r = some o' → OutOK w A r o' :=
       fun r h1 o' hM => hr r (by simp [h1]) o' hM
     have ih' := ih (fun r h1 o' hM => hr r (by simp [h1]) o' hM)
-    have hj : ∀ E, ThunkTyW w.ctx.prog A Φ t (.elem E) 0 →
+    have hj : ∀ E, ThunkTyW w.ctx.prog A Φ t (.elem E) →
         InstTyW w.ctx.prog A j ∧ ∀ s, E.instDefs = some s → j.definition ∈ s :=
       fun E ht => inst_fact ((forces_ok hf hrt ht).2 _ rfl (fun hr' => Value.Rigid.ne_inst hr' j rfl))
     refine ⟨rowsOK_cons hj (by rw [keyPlaces_len hp, gets_len hk]) ih'.1, fun E hts r hr' => ?_⟩
     simp only [List.mem_append] at hr'
     rcases hr' with (hr' | hr') | hr'
-    · obtain ⟨d', Γ', ns', a', -, hP, -⟩ := (forces_ok hf hrt (hts t (by simp))).1 r hr'
-      exact ⟨d', Γ', ns', a', hP⟩
+    · obtain ⟨d', Γ', a', -, hP, -⟩ := (forces_ok hf hrt (hts t (by simp))).1 r hr'
+      exact ⟨d', Γ', a', hP⟩
     · exact keyPlaces_placed H (hj E (hts t (by simp))).1 hp hr'
     · exact ih'.2 E (fun t' ht' => hts t' (List.mem_cons_of_mem _ ht')) r hr'
   | @none t rest o rt rr os hf hn hrest ih =>
@@ -156,8 +156,8 @@ theorem keys_ok (H : Hyp w A L) {M : Memo} {ts : List Thunk} {rs : List Place}
     have ih' := ih (fun r h1 o' hM => hr r (by simp [h1]) o' hM)
     refine ⟨rowsOK_none hn, fun E hts r hr' => ?_⟩
     rcases List.mem_append.mp hr' with hr' | hr'
-    · obtain ⟨d', Γ', ns', a', -, hP, -⟩ := (forces_ok hf hrt (hts t (by simp))).1 r hr'
-      exact ⟨d', Γ', ns', a', hP⟩
+    · obtain ⟨d', Γ', a', -, hP, -⟩ := (forces_ok hf hrt (hts t (by simp))).1 r hr'
+      exact ⟨d', Γ', a', hP⟩
     · exact ih'.2 E (fun t' ht' => hts t' (List.mem_cons_of_mem _ ht')) r hr'
 
 /-! ## The table -/
@@ -180,12 +180,12 @@ theorem elem_sub_instDefs {E : Elem} {s : Finset Nat} (h : E.instDefs = some s) 
 /-- A value that is not rigid that `unique` or `index` gives from the outcomes it reads, which are
 rows (`RowsOK`) of the elements of a list that its operand may be: a table of rows of the
 definitions and the keys of the type of `index`, within its length. -/
-theorem keyedOut_ok (H : Hyp w A L) {Φ : Frame} {x l : Expr} {b : Bool}
+theorem keyedOut_ok (H : Hyp w A) {Φ : Frame} {x l : Expr} {b : Bool}
     (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true)) {v : Value}
     {ts : List Thunk} (hl : OutOK w A ⟨Φ, l⟩ (.val v)) (hva : v.asList? = some ts)
     {os : List Outcome} (hrow : RowsOK w A Φ ts os) {o : Outcome}
     (ho : strict os (keyedOut w.ctx Φ b) = some o) : OutOK w A ⟨Φ, x⟩ o := by
-  refine outOK_of fun v' hv' hrig d Γ ns a hP T0 hT0 => ?_
+  refine outOK_of fun v' hv' hrig d Γ a hP T0 hT0 => ?_
   subst hv'
   rcases FKeyed.strict_cases ho with ⟨S, hS, hvio⟩ | ⟨vs, hm, hf⟩
   · cases hvio
@@ -208,9 +208,8 @@ theorem keyedOut_ok (H : Hyp w A L) {Φ : Frame} {x l : Expr} {b : Bool}
     cases hT0 with
     | index hlT hs hk hw =>
     obtain ⟨al, hap, hal⟩ := occ_one H hP.1 rfl rfl (by simp [Expr.IsGiven])
-    have hla : al.length ≤ a.length := occ_self H hP.1 al hap
-    obtain ⟨hlt, hts⟩ := seekOperand_elems hl hva ⟨hal, hP.2⟩ hlT
-    refine ValTyW.keyed (by omega) hd (fun r hr => ((hall r hr).2 _ hts).1)
+    have hts := seekOperand_elems hl hva ⟨hal, hP.2⟩ hlT
+    refine ValTyW.keyed hd (fun r hr => ((hall r hr).2 _ hts).1)
       (fun r hr => ((hall r hr).2 _ hts).2 _ hs) (fun r hr => ?_)
     have h1 := (hall r hr).1
     rw [FKeyed.keyLen_eq hk (((hall r hr).2 _ hts).2 _ hs)] at h1
@@ -220,14 +219,14 @@ theorem keyedOut_ok (H : Hyp w A L) {Φ : Frame} {x l : Expr} {b : Bool}
 
 /-- `unique` and `index`: the list, the reads of the keys of its elements; the list passes its
 elements on to `index` only. -/
-theorem uniqIndex_ok (H : Hyp w A L) {M : Memo} {Φ : Frame} {x l : Expr} {b : Bool}
+theorem uniqIndex_ok (H : Hyp w A) {M : Memo} {Φ : Frame} {x l : Expr} {b : Bool}
     {rs : List Place} {o : Outcome} (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
     (hcase : (rs = [⟨Φ, l⟩] ∧ o.NoValue) ∨ ∃ v ts rs' os, M ⟨Φ, l⟩ = some (.val v) ∧
       v.asList? = some ts ∧ Keys w.ctx M ts rs' os ∧ strict os (keyedOut w.ctx Φ b) = some o ∧
       rs = ⟨Φ, l⟩ :: rs')
     (hr : ∀ r ∈ rs, ∀ o', M r = some o' → OutOK w A r o') :
-    (∀ (d : Nat) (Γ : Scope) (ns : List Nat) (a : Ann),
-      PlaceTyW w.ctx.prog A ⟨Φ, x⟩ d Γ ns a → ∀ r ∈ rs, ReadConcl w A ⟨Φ, x⟩ r Γ) ∧
+    (∀ (d : Nat) (Γ : Scope) (a : Ann),
+      PlaceTyW w.ctx.prog A ⟨Φ, x⟩ d Γ a → ∀ r ∈ rs, ReadConcl w A ⟨Φ, x⟩ r Γ) ∧
     OutOK w A ⟨Φ, x⟩ o := by
   have hpe : x.parts = [l] := by rcases hx with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> rfl
   have hb0 : x.bodyOp? = none := by rcases hx with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> rfl
@@ -238,11 +237,11 @@ theorem uniqIndex_ok (H : Hyp w A L) {M : Memo} {Φ : Frame} {x l : Expr} {b : B
     · simp [Place.Flows] at h
     · exact h
   -- the typings of the place: a list of elements of instance types
-  have htyp : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (a : Ann),
-      PlaceTyW w.ctx.prog A ⟨Φ, x⟩ d Γ ns a → ∃ E s, Typed w.ctx.prog Γ l (.list E) ∧
+  have htyp : ∀ (d : Nat) (Γ : Scope) (a : Ann),
+      PlaceTyW w.ctx.prog A ⟨Φ, x⟩ d Γ a → ∃ E s, Typed w.ctx.prog Γ l (.list E) ∧
         E.instDefs = some s := by
-    intro d Γ ns a hP
-    obtain ⟨T, hT⟩ := infra.occTyped w.ctx A L d Γ ns _ a H.setup hP.1 (by
+    intro d Γ a hP
+    obtain ⟨T, hT⟩ := infra.occTyped w.ctx A d Γ _ a H.setup hP.1 (by
       rcases hx with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp [Expr.IsSizeOf])
     obtain ⟨T0, -, hP0⟩ := Typed.principal hT
     rcases hx with ⟨rfl, -⟩ | ⟨rfl, -⟩
@@ -250,42 +249,42 @@ theorem uniqIndex_ok (H : Hyp w A L) {M : Memo} {Φ : Frame} {x l : Expr} {b : B
       | unique hl hs _ => exact ⟨_, _, hl, hs⟩
     · cases hP0 with
       | index hl hs _ _ => exact ⟨_, _, hl, hs⟩
-  have hlc : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (a : Ann),
-      PlaceTyW w.ctx.prog A ⟨Φ, x⟩ d Γ ns a → ReadConcl w A ⟨Φ, x⟩ ⟨Φ, l⟩ Γ := by
-    intro d Γ ns a hP
+  have hlc : ∀ (d : Nat) (Γ : Scope) (a : Ann),
+      PlaceTyW w.ctx.prog A ⟨Φ, x⟩ d Γ a → ReadConcl w A ⟨Φ, x⟩ ⟨Φ, l⟩ Γ := by
+    intro d Γ a hP
     refine readConcl_part H hP hb0 hg (by rw [hpe]; simp) (fun hf T0 hT0 => ?_)
     rcases hx with ⟨rfl, -⟩ | ⟨rfl, -⟩
     · simp [Place.Flows] at hf
     · cases hT0 with
       | index hl hs _ _ =>
         exact ⟨_, hl, fun t ht => thunkTyW_sub ht (Ty.Sub.elem (elem_sub_instDefs hs))⟩
-  have hother : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (a : Ann),
-      PlaceTyW w.ctx.prog A ⟨Φ, x⟩ d Γ ns a → ∀ r, (∃ d' Γ' ns' a',
-        PlaceTyW w.ctx.prog A r d' Γ' ns' a') → ReadConcl w A ⟨Φ, x⟩ r Γ := by
-    intro d Γ ns a hP r ⟨d', Γ', ns', a', hP'⟩
-    refine ⟨fun _ => ⟨d', Γ', ns', a', hP'⟩, fun hf => ?_⟩
+  have hother : ∀ (d : Nat) (Γ : Scope) (a : Ann),
+      PlaceTyW w.ctx.prog A ⟨Φ, x⟩ d Γ a → ∀ r, (∃ d' Γ' a',
+        PlaceTyW w.ctx.prog A r d' Γ' a') → ReadConcl w A ⟨Φ, x⟩ r Γ := by
+    intro d Γ a hP r ⟨d', Γ', a', hP'⟩
+    refine ⟨fun _ => ⟨d', Γ', a', hP'⟩, fun hf => ?_⟩
     obtain rfl := hfl r hf
-    exact (hlc d Γ ns a hP).2 hf
+    exact (hlc d Γ a hP).2 hf
   rcases hcase with ⟨rfl, hn⟩ | ⟨v, ts, rs', os, hm, hva, hk, ho, rfl⟩
-  · refine ⟨fun d Γ ns a hP r hr1 => ?_, outOK_noValue hn⟩
+  · refine ⟨fun d Γ a hP r hr1 => ?_, outOK_noValue hn⟩
     simp only [List.mem_singleton] at hr1
     subst hr1
-    exact hlc d Γ ns a hP
+    exact hlc d Γ a hP
   · have hol := hr _ (by simp) _ hm
     have hK := keys_ok H hk (fun r h1 o' hM => hr r (List.mem_cons_of_mem _ h1) o' hM) Φ
-    refine ⟨fun d Γ ns a hP r hr1 => ?_, keyedOut_ok H hx hol hva hK.1 ho⟩
+    refine ⟨fun d Γ a hP r hr1 => ?_, keyedOut_ok H hx hol hva hK.1 ho⟩
     rcases List.mem_cons.mp hr1 with rfl | hr1
-    · exact hlc d Γ ns a hP
-    · obtain ⟨E, s, hlT, -⟩ := htyp d Γ ns a hP
+    · exact hlc d Γ a hP
+    · obtain ⟨E, s, hlT, -⟩ := htyp d Γ a hP
       obtain ⟨al, -, hal⟩ := occ_one H hP.1 hpe hb0 hg
-      obtain ⟨-, hts⟩ := seekOperand_elems hol hva ⟨hal, hP.2⟩ hlT
-      exact hother d Γ ns a hP r (hK.2 E hts r hr1)
+      have hts := seekOperand_elems hol hva ⟨hal, hP.2⟩ hlT
+      exact hother d Γ a hP r (hK.2 E hts r hr1)
 
-theorem lookup_ok (H : Hyp w A L) {M : Memo} {Φ : Frame} {t : Expr} {ks : List Expr}
+theorem lookup_ok (H : Hyp w A) {M : Memo} {Φ : Frame} {t : Expr} {ks : List Expr}
     {rs : List Place} {o : Outcome} (h : Step w.ctx M ⟨Φ, .lookup t ks⟩ rs o)
     (hr : ∀ r ∈ rs, ∀ o', M r = some o' → OutOK w A r o') :
-    (∀ (d : Nat) (Γ : Scope) (ns : List Nat) (a : Ann),
-      PlaceTyW w.ctx.prog A ⟨Φ, .lookup t ks⟩ d Γ ns a → ∀ r ∈ rs,
+    (∀ (d : Nat) (Γ : Scope) (a : Ann),
+      PlaceTyW w.ctx.prog A ⟨Φ, .lookup t ks⟩ d Γ a → ∀ r ∈ rs,
         ReadConcl w A ⟨Φ, .lookup t ks⟩ r Γ) ∧
     OutOK w A ⟨Φ, .lookup t ks⟩ o := by
   have hb0 : (Expr.lookup t ks).bodyOp? = none := rfl
@@ -293,13 +292,13 @@ theorem lookup_ok (H : Hyp w A L) {M : Memo} {Φ : Frame} {t : Expr} {ks : List 
   have hnf : ∀ ρ, ¬ Place.Flows ⟨Φ, .lookup t ks⟩ ρ := fun ρ h => by simp [Place.Flows] at h
   cases h with
   | @lookup _ _ _ os _ hg' ho =>
-    refine ⟨fun d Γ ns a hP r hr1 => ?_, ?_⟩
+    refine ⟨fun d Γ a hP r hr1 => ?_, ?_⟩
     · have hr2 : r ∈ (Expr.lookup t ks).parts.map fun e => (⟨Φ, e⟩ : Place) := by
         simpa [Expr.parts] using hr1
       obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hr2
       obtain ⟨pa, hpa⟩ := occ_part H hP.1 hb0 hg hp
       exact readConcl_noflow ⟨hpa, hP.2⟩ (hnf _)
-    · refine outOK_of fun v hv hrig d Γ ns a hP T0 hT0 => ?_
+    · refine outOK_of fun v hv hrig d Γ a hP T0 hT0 => ?_
       subst hv
       cases hT0 with
       | lookup htT hl hk hw =>
@@ -310,16 +309,16 @@ theorem lookup_ok (H : Hyp w A L) {M : Memo} {Φ : Frame} {t : Expr} {ks : List 
       cases hF2 with
       | cons h0 _ =>
         obtain ⟨pa, hpa⟩ := occ_part H hP.1 hb0 hg (p := t) (by simp [Expr.parts])
-        have hv := hr _ (by simp) _ h0 _ rfl (keyed_not_rigid rows) d Γ ns pa ⟨hpa, hP.2⟩ _ htT
+        have hv := hr _ (by simp) _ h0 _ rfl (keyed_not_rigid rows) d Γ pa ⟨hpa, hP.2⟩ _ htT
         cases hv with
-        | keyed _ _ hi hs _ =>
+        | keyed _ hi hs _ =>
           rcases hcases with ⟨S, hS, hvio⟩ | ⟨r, key, hrk, hvr⟩
           · cases hvio
           · cases hvr
             exact ValTyW.inst (hi (r, key) hrk) (hs (r, key) hrk)
 
 /-- The keyed forms. -/
-theorem stepOK_keyed (H : Hyp w A L) {M : Memo} {Φ : Frame} {e : Expr} {rs : List Place}
+theorem stepOK_keyed (H : Hyp w A) {M : Memo} {Φ : Frame} {e : Expr} {rs : List Place}
     {o : Outcome} (h : Step w.ctx M ⟨Φ, e⟩ rs o) (hf : Fam.keyed e) :
     StepOK w A M ⟨Φ, e⟩ rs o := by
   intro hr

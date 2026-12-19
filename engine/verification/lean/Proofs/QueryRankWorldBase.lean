@@ -17,7 +17,7 @@ namespace QueryDepthW
 
 namespace Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## What the induction proves -/
 
@@ -101,14 +101,14 @@ theorem outRk_noValue {κ : Place} {o : Outcome} (h : o.NoValue) : OutRk w A κ 
 
 /-- The member of a good, well-typed instance is a good place with the rank and layer of the
 annotation of the member. -/
-theorem member_good (H : TS.Hyp w A L) {j : Instance} {D : Definition} {l : Nat} {m : MemberDecl}
+theorem member_good (H : TS.Hyp w A) {j : Instance} {D : Definition} {l : Nat} {m : MemberDecl}
     (hj : GoodI w A j) (hT : InstTyW w.ctx.prog A j)
     (hD : w.ctx.prog.definitions[j.definition]? = some D) (hm : D.member l = some m) :
     GoodP w A ⟨j.frame l, m.expr⟩ ∧
       TiedW w A ⟨j.frame l, m.expr⟩ (A.member j.definition l).rank (A.member j.definition l).layer := by
   have hmem : m ∈ D.members := List.mem_of_find?_eq_some hm
   have hlab : m.label = l := by simpa using List.find?_some hm
-  have hocc : OccR w.ctx.prog A j.definition ⟨j.definition, []⟩ [] []
+  have hocc : OccR w.ctx.prog A j.definition ⟨j.definition, []⟩ []
       (j.frame l).operators (j.frame l).owner m.expr (A.member j.definition l) := by
     simp only [Instance.frame, Frame.operators, Frame.bound, Frame.owner, List.map_nil]
     rw [← hlab]
@@ -120,11 +120,11 @@ theorem member_good (H : TS.Hyp w A L) {j : Instance} {D : Definition} {l : Nat}
   exact GoodF.mk hj (fun k t jj op hk => by simp at hk)
 
 /-- A tied occurrence of a `given` has the rank and the layer of its member. -/
-theorem tiedW_given (H : TS.Hyp w A L) {Φ : Frame} {l : Nat} {fb : Option Expr} {r l' : Nat}
+theorem tiedW_given (H : TS.Hyp w A) {Φ : Frame} {l : Nat} {fb : Option Expr} {r l' : Nat}
     (h : TiedW w A ⟨Φ, .given l fb⟩ r l') :
     r = (A.member Φ.instance.definition l).rank ∧ l' = (A.member Φ.instance.definition l).layer := by
-  obtain ⟨d, Γ, ns, ops, a, hd, hocc, -, hm⟩ := h
-  obtain ⟨-, -, ha, -⟩ := occGivenRoot w.ctx A L d Γ ns l fb a H.setup hocc.toOcc
+  obtain ⟨d, Γ, ops, a, hd, hocc, -, hm⟩ := h
+  obtain ⟨-, ha, -⟩ := occGivenRoot w.ctx A d Γ l fb a H.setup hocc.toOcc
   have hd' : d = Φ.instance.definition := hd
   subst hd'
   obtain ⟨h1, h2⟩ : a.rank = r ∧ a.layer = l' := hm

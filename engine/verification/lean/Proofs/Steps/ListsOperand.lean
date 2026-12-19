@@ -13,22 +13,22 @@ namespace Lemma.Link.Lists
 open Lemma.Ir
 
 
-/-- The scan allowance includes the second traversal that recovers a find's reads. -/
+/-- The room of the rules of the list operators: the heap has at most an eighth of the indices as
+cells (`HeapStepRoom`) and its cells are small. A list or a table of it has at most a 64th of the
+indices as elements (`ListRoom.asList_len`), so a rule that walks one a few times adds cells
+within the indices (`ListRoom.len`). -/
 structure ListRoom (heap : eval.heap.Heap) : Prop where
-  slack : heap.cells.val.length + 3 * 2 ^ 30 + 64 ≤ Usize.max
+  room : HeapStepRoom heap
   small : CellsSmall heap
-  traversal : ∀ {nodes : List ir.program.Node} {v : Nat} {x : Value} {ts : List Ir.Thunk},
-    ValueRep nodes heap v x → x.asList? = some ts →
-    heap.cells.val.length + 6 * ts.length + 16 ≤ Usize.max
 
 theorem small_keyed_len {heap : eval.heap.Heap} (h : CellsSmall heap) {i : Nat}
     {s : eval.heap.Span} {v : eval.heap.Span} (hi : heap.cells.val[i]? = some (.Keyed s v)) :
-    s.len.val ≤ 2 ^ 30 :=
+    s.len.val ≤ Usize.max / 64 :=
   (h _ (List.mem_of_getElem? hi)).1
 
 theorem small_list_len {heap : eval.heap.Heap} (h : CellsSmall heap) {i : Nat}
     {s : eval.heap.Span} (hi : heap.cells.val[i]? = some (.List s)) :
-    s.len.val ≤ 2 ^ 30 :=
+    s.len.val ≤ Usize.max / 64 :=
   h _ (List.mem_of_getElem? hi)
 
 /-- List and table lengths are the lengths of their represented spans. -/
@@ -63,64 +63,42 @@ theorem asList_len_of_spans {nodes : List ir.program.Node} {heap : eval.heap.Hea
 
 theorem asList_len_of_small {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (h : CellsSmall heap) {v : Nat} {x : Value} (hx : ValueRep nodes heap v x)
-    {ts : List Ir.Thunk} (hts : x.asList? = some ts) : ts.length ≤ 2 ^ 30 :=
+    {ts : List Ir.Thunk} (hts : x.asList? = some ts) : ts.length ≤ Usize.max / 64 :=
   asList_len_of_spans (fun _ _ hc _ => small_list_len h hc)
     (fun _ _ _ hc _ => small_keyed_len h hc) hx hts
 
 theorem ListRoom.asList_len {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (h : ListRoom heap) {v : Nat} {x : Value} (hx : ValueRep nodes heap v x)
-    {ts : List Ir.Thunk} (hts : x.asList? = some ts) : ts.length ≤ 2 ^ 30 :=
+    {ts : List Ir.Thunk} (hts : x.asList? = some ts) : ts.length ≤ Usize.max / 64 :=
   asList_len_of_small h.small hx hts
 
-theorem ListRoom.of_limit {heap : eval.heap.Heap} {n : Nat} (small : CellsSmall heap)
-    (limit : ∀ {nodes : List ir.program.Node} {v : Nat} {x : Value} {ts : List Ir.Thunk},
-      ValueRep nodes heap v x → x.asList? = some ts → ts.length ≤ n)
-    (room : heap.cells.val.length + max (3 * 2 ^ 30 + 64) (6 * n + 16) ≤ Usize.max) :
-    ListRoom heap := by
-  refine ⟨by omega, small, ?_⟩
-  intro nodes v x ts hx hts
-  have := limit hx hts
-  omega
-
-/-- Even a four-byte item has fewer than 2^28 slots under the 32-bit growth bound. -/
-theorem span_len_of_chunks {α : Type} {chunks : List (alloc.vec.Vec α)}
-    (fit : ∀ chunk ∈ chunks, (2 * chunk.val.length + 4) * 4 ≤ 2 ^ 31 - 1)
-    {s : eval.heap.Span} (hs : SpanIn chunks s) : s.len.val ≤ 2 ^ 28 := by
-  obtain ⟨chunk, hc, hlen⟩ := hs
-  have := fit chunk (List.mem_of_getElem? hc)
-  omega
-
-theorem ListRoom.of_chunks {heap : eval.heap.Heap}
-    (room : heap.cells.val.length + 3 * 2 ^ 30 + 64 ≤ Usize.max) (small : CellsSmall heap)
-    (ids : ∀ c ∈ heap.ids.val, (2 * c.val.length + 4) * 4 ≤ 2 ^ 31 - 1)
-    (rows : ∀ c ∈ heap.rows.val, (2 * c.val.length + 4) * 4 ≤ 2 ^ 31 - 1) :
-    ListRoom heap := by
-  apply ListRoom.of_limit (n := 2 ^ 28) small _ (by omega)
-  intro nodes v x ts hx hts
-  exact asList_len_of_spans (fun _ _ _ hs => span_len_of_chunks ids hs)
-    (fun _ _ _ _ hs => span_len_of_chunks rows hs) hx hts
-
-theorem ListRoom.of_room {heap : eval.heap.Heap} (room : HeapRoom heap) (small : CellsSmall heap) :
-    ListRoom heap :=
-  .of_limit (n := 2 ^ 30) small (fun hx hts => asList_len_of_small small hx hts)
-    (by unfold HeapRoom at room; omega)
-
 theorem ListRoom.of_stepRoom {heap : eval.heap.Heap} (room : HeapStepRoom heap)
-    (small : CellsSmall heap) : ListRoom heap := by
-  rcases room with wide | ⟨slack, ids, rows, -⟩
-  · exact .of_room wide small
-  · exact .of_chunks slack small ids rows
+    (small : CellsSmall heap) : ListRoom heap := ⟨room, small⟩
 
-theorem listRoom_of_env {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c L memo es) :
+theorem listRoom_of_env {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c memo es) :
     ListRoom heap := by
   have h1 : HeapStepRoom heap := h.2.2.2.2.2.2.2.1
   have h2 : CellsSmall heap := h.2.2.2.2.2.2.2.2
   exact .of_stepRoom h1 h2
 
-theorem ListRoom.len {heap : eval.heap.Heap} (h : ListRoom heap) (k : Nat) (hk : k ≤ 3 * 2 ^ 30 + 63) :
-    heap.cells.val.length + k < Usize.max := by
-  have := h.1
+theorem ListRoom.slack {heap : eval.heap.Heap} (h : ListRoom heap) :
+    heap.cells.val.length + 6 * (Usize.max / 64) + 64 ≤ Usize.max := h.room.slack
+
+/-- Six cells for each element of a list of the heap, and 16 more, are within the indices. -/
+theorem ListRoom.traversal {heap : eval.heap.Heap} (h : ListRoom heap)
+    {nodes : List ir.program.Node} {v : Nat} {x : Value} {ts : List Ir.Thunk}
+    (hx : ValueRep nodes heap v x) (hts : x.asList? = some ts) :
+    heap.cells.val.length + 6 * ts.length + 16 ≤ Usize.max := by
+  have := h.slack
+  have := h.asList_len hx hts
+  omega
+
+/-- A rule that adds `k` cells, at most six for each element of a list and 63, stays within the
+indices. -/
+theorem ListRoom.len {heap : eval.heap.Heap} (h : ListRoom heap) (k : Nat)
+    (hk : k ≤ 6 * (Usize.max / 64) + 63) : heap.cells.val.length + k < Usize.max := by
+  have := h.slack
   omega
 
 theorem list_operand_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
@@ -138,7 +116,7 @@ theorem list_operand_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
         PlaceRep nodes heap p ⟨Φ, le⟩ ∧ OutcomeRep nodes heap o (.violation ss hs)
       | some (.val x), .Elements p v n =>
         PlaceRep nodes heap p ⟨Φ, le⟩ ∧ ValueRep nodes heap v.val x ∧
-          ∃ ts, x.asList? = some ts ∧ n.val = ts.length ∧ ts.length ≤ 2 ^ 30
+          ∃ ts, x.asList? = some ts ∧ n.val = ts.length ∧ ts.length ≤ Usize.max / 64
       | _, _ => False ⦄ := by
   have hp : PlaceRep nodes heap ⟨frame, l⟩ ⟨Φ, le⟩ := ⟨hΦ, hl⟩
   unfold eval.steps_lists.list_operand

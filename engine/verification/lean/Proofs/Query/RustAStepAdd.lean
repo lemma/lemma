@@ -108,21 +108,21 @@ structure AStepCtx (ctx : eval.context.Ctx) (w : World) : Prop where
 
 /-- A reached place is in the world of a query, with its setup. -/
 theorem reached_setup {w : World} {A : Annotations} {π : Place} (h : OutcomeReach.Reached w A π) :
-    ∃ (c : Ctx) (L : Limits), Setup c A L ∧ (w = c.widening A L ∨ w = c.accepting A L) := by
-  obtain ⟨c, L, -, -, hS, hw, -⟩ := h
-  exact ⟨c, L, hS, hw⟩
+    ∃ (c : Ctx), Setup c A ∧ (w = c.widening A ∨ w = c.accepting A) := by
+  obtain ⟨c, -, -, hS, hw, -⟩ := h
+  exact ⟨c, hS, hw⟩
 
 /-- The typed world of a reached place. -/
 theorem reached_hyp {w : World} {A : Annotations} {π : Place} (h : OutcomeReach.Reached w A π) :
-    ∃ L : Limits, TS.Hyp w A L ∧ Demand.Env w A L ∧ QWorld w A := by
-  obtain ⟨c, L, hS, rfl | rfl⟩ := reached_setup h
-  · exact ⟨L, TS.hyp_widening hS _, Demand.env_widening hS, qWorld_widening hS⟩
-  · exact ⟨L, TS.hyp_accepting hS _, Demand.env_accepting hS, qWorld_accepting hS⟩
+    ∃ : Limits, TS.Hyp w A ∧ Demand.Env w A ∧ QWorld w A := by
+  obtain ⟨c, hS, rfl | rfl⟩ := reached_setup h
+  · exact ⟨TS.hyp_widening hS _, Demand.env_widening hS, qWorld_widening hS⟩
+  · exact ⟨TS.hyp_accepting hS _, Demand.env_accepting hS, qWorld_accepting hS⟩
 
 /-- The annotations of the world of a reached place are `A`. -/
 theorem reached_ann {w : World} {A : Annotations} {π : Place} (h : OutcomeReach.Reached w A π) :
     w.ctx.ann = A := by
-  obtain ⟨c, L, hS, rfl | rfl⟩ := reached_setup h
+  obtain ⟨c, hS, rfl | rfl⟩ := reached_setup h
   · exact hS.ann
   · exact hS.ann
 
@@ -154,15 +154,15 @@ theorem searchStatic_hOb {w : World} {A : Annotations} {π : Place}
       simp only [GrowObjs.given, hb, RoomCount.reqObjs, hr] at hx
       split at hx <;> simp at hx
     | some rv =>
-      obtain ⟨c, L, hS, hw⟩ := reached_setup hre
+      obtain ⟨c, hS, hw⟩ := reached_setup hre
       obtain ⟨L', H, -, hW⟩ := reached_hyp hre
       have hg : ∀ ρ ∈ gs, GoodP w A ρ := fun ρ hρ =>
         OutcomeReach.reached_good (OutcomeReach.reached_demand hre (hd ρ hρ))
       have hTot := searchTotal_searched H (qWorld_rowsFixed hW) hA hg
         (OutcomeReach.reached_good hre) hel (show Searched (.given l fb) from trivial)
       rcases hw with rfl | rfl
-      · have hS' : Setup (c.widening A L).ctx (c.widening A L).ctx.ann L := by
-          show Setup c c.ann L
+      · have hS' : Setup (c.widening A).ctx (c.widening A).ctx.ann := by
+          show Setup c c.ann
           rw [hS.ann]
           exact hS
         exact QuerySearch.given_objs_world (pinW_widening hS) hS' hb hr hA hg hTot hfs x hx
@@ -183,10 +183,10 @@ theorem aStepEnv_of {w : World} {A : Annotations} {N : Nat} {ctx : eval.context.
     (hA : ∀ ρ ∈ gs, ARec.Rep w ρ (R ρ)) (hd : ∀ ρ ∈ gs, Demands w π ρ)
     (hre : OutcomeReach.Reached w A π) (hB : heap.cells.val.length ≤ ledgerB w A N)
     (hmax : Usize.max = 2 ^ 64 - 1) :
-    ∃ L : Limits, AStepEnv w A L ctx heap depths limit reps gs R ∧ Demand.Env w A L := by
-  obtain ⟨L, H, E, hW⟩ := reached_hyp hre
+    ∃ : Limits, AStepEnv w A ctx heap depths limit reps gs R ∧ Demand.Env w A := by
+  obtain ⟨H, E, hW⟩ := reached_hyp hre
   have h55 : ledgerB w A N ≤ 2 ^ 55 := QueryLists.room_cells hplan
-  refine ⟨L,
+  refine ⟨
     { hW := hW, H := H, hann := reached_ann hre, hC := ⟨F.prog, F.ann, hrq⟩,
       hWf := ⟨F.wfProg, F.wfAnn, hw, hwr, F.tables⟩, hR := F.repr, hδ := F.δ, hn := F.wfProg.1,
       hw := hw, hcs := hcs, hroomC := by omega, hD := hD, hrr := hrr, hlimit := hlimit, hA := hA,

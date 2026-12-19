@@ -1,12 +1,14 @@
 module
 public import Proofs.QuerySimOk
+public import Proofs.QuerySimGiven2
 public import Proofs.QueryRankWorldPathInv
-public import Proofs.QueryDepthW
 
-/-! The rows that reading a unit along a path reads, in a world: an element of a list of rows that reading a unit reads (`World.RowsRead`) is a
-row of that list, at a position after its key; and an instance on a path with no unknown position
-is at the site of its path. The simulation follows the rows of the source into rows of the target
-with these. -/
+/-! The rows that reading a unit along a path reads, in a world: an element of a list of rows that
+reading a unit reads (`World.RowsRead`) is a row of that list that the request gives, at a position
+after its key, or the row that a request may yet give (`rowPath`); and an instance on a path with
+no unknown position is at the site of its path. The simulation follows the rows of the source into rows of the target
+with these: a row of a list that the source request gives is a row of the list that the target
+request gives alike. -/
 
 @[expose] public section
 
@@ -14,8 +16,58 @@ namespace Lemma.Ir
 
 open Classical QuerySimGiven QueryDepthW QueryDepthW.Rank
 
+/-! ## Keys that become the path of the rows that a request may yet give -/
+
+/-- Only the empty key becomes the empty key. -/
+theorem p8_gen_nil {w : World} {κ κ' : Key} (h : Key.Gen w κ κ') : κ' = [] → κ = [] := by
+  cases h with
+  | nil => exact fun _ => rfl
+  | same _ => intro e; simp at e
+  | row _ _ _ => intro e; simp [rowPath] at e
+  | elem _ _ _ => intro e; simp at e
+
+/-- The path of a row that becomes the path of the rows that a request may yet give is the path of
+a row of a list that the request does not give. -/
+theorem p8_gen_rowPath {w : World} {κ κ' : Key} (h : Key.Gen w κ κ') : κ' = rowPath →
+    ∀ a l j, κ = a ++ [.label l, .position j] → w.ctx.req (a ++ [.label l]) = none := by
+  cases h with
+  | nil => intro e; simp [rowPath] at e
+  | @same p p' s h =>
+    intro e a l j e2
+    obtain ⟨rfl, -⟩ := List.append_inj' (show p' ++ [s] = [] ++ [Segment.position 0] from e) rfl
+    rw [p8_gen_nil h rfl] at e2
+    have hlen := congrArg List.length e2
+    simp at hlen
+  | @row p l j _ _ hn =>
+    intro _ a l' j' e2
+    obtain ⟨rfl, h2⟩ := List.append_inj' e2 rfl
+    cases h2
+    exact hn
+  | elem _ _ _ =>
+    intro e
+    have hlen := congrArg List.length e
+    simp [rowPath] at hlen
+
+/-- A key that ends at a position becomes a key that ends at that position or at the position
+`0`. -/
+theorem p8_gen_last {w : World} {κ κ' : Key} (h : Key.Gen w κ κ') :
+    ∀ a j, κ = a ++ [.position j] →
+      ∃ a', κ' = a' ++ [.position j] ∨ κ' = a' ++ [.position 0] := by
+  cases h with
+  | nil => intro a j e; simp at e
+  | @same p p' s h =>
+    intro a j e
+    obtain ⟨-, h2⟩ := List.append_inj' e rfl
+    cases h2
+    exact ⟨p', Or.inl rfl⟩
+  | row _ _ _ => exact fun _ _ _ => ⟨[], Or.inr rfl⟩
+  | @elem p p' s s' j _ _ _ => exact fun _ _ _ => ⟨p' ++ [s'], Or.inr (by simp)⟩
+
+/-! ## The rows of a `given` -/
+
 /-- The lists that a `given` that no argument binds and that reads no fallback may have: their
-elements are ready, and an instance among them is a row at its key. -/
+elements are ready, and an instance among them is a row at its key that the request gives, or the
+row that a request may yet give (`rowPath`). -/
 theorem p8_given_list {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition}
     {m : MemberDecl}
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
@@ -23,9 +75,11 @@ theorem p8_given_list {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr} {D :
     (hrq : (∃ n, w.ctx.req (Φ.keyOf l) = some (.rows n)) ∨ fb = none)
     {v : Value} (h : MayOut w ⟨Φ, .given l fb⟩ (.val v)) {ts : List Thunk}
     (hv : v.asList? = some ts) {t : Thunk} (ht : t ∈ ts) :
-    ∃ x, t = .ready x ∧ ∀ j, x = .inst j → ∃ k dd,
+    ∃ x, t = .ready x ∧ ∀ j, x = .inst j → ∃ dd,
       (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) ∧ j.definition = dd ∧
-        j.path = Φ.keyOf l ++ [.position k] := by
+        ((∃ k n, w.ctx.req (Φ.keyOf l) = some (.rows n) ∧
+            j.path = Φ.keyOf l ++ [.position (k + 1)]) ∨
+          j.path = rowPath) := by
   have hrig : ¬ v.Rigid := fun h0 => by
     rw [Value.Rigid.asList_none h0] at hv
     cases hv
@@ -33,7 +87,7 @@ theorem p8_given_list {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr} {D :
   cases h with
   | step hA _ =>
     cases hA with
-    | step hs _ _ _ =>
+    | step hs _ _ =>
       cases hs with
       | givenBound hb' => rw [hb] at hb'; cases hb'
       | givenSupplied hb' hD' hm' hreq hRS =>
@@ -42,19 +96,19 @@ theorem p8_given_list {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr} {D :
         rw [hm] at hm'
         cases hm'
         rcases QuerySimGiven.ReadsSup.out_cases hRS ho.symm with hs0 | ⟨ts', rfl, hts⟩ |
-          ⟨n, dd, -, hT, rfl⟩
+          ⟨n, dd, hrv, hT, rfl⟩
         · exact (hrig hs0).elim
         · simp only [Value.asList?, Option.some.injEq] at hv
           subst hv
           obtain ⟨x, rfl, hx⟩ := hts t ht
           exact ⟨x, rfl, fun j hj => (TS.rigid_not_inst hx j hj).elim⟩
         · simp only [Value.asList?, Option.some.injEq] at hv
-          subst hv
+          subst hv hrv
           simp only [QuerySimGiven.rowsOf, List.mem_map, List.mem_range] at ht
           obtain ⟨k, -, rfl⟩ := ht
           refine ⟨_, rfl, fun j hj => ?_⟩
           cases hj
-          exact ⟨k + 1, dd, hT, rfl, by simp [Frame.keyOf, Instance.path]⟩
+          exact ⟨dd, hT, rfl, Or.inl ⟨k, n, hreq, by simp [Frame.keyOf, Instance.path]⟩⟩
       | givenFallback hb' hreq hM =>
         rcases hrq with ⟨n, hn⟩ | h0
         · have : w.ctx.req (Φ.keyOf l) = none := hreq
@@ -69,7 +123,7 @@ theorem p8_given_list {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr} {D :
       cases hm'
       cases ho' with
       | shape => simp [Ctx.raise] at ho
-      | rows hT hN =>
+      | rows hT =>
         simp only [Outcome.val.injEq] at ho
         subst ho
         simp only [Value.asList?, Option.some.injEq] at hv
@@ -78,7 +132,7 @@ theorem p8_given_list {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr} {D :
         subst ht
         refine ⟨_, rfl, fun j hj => ?_⟩
         cases hj
-        exact ⟨0, _, hT, rfl, rfl⟩
+        exact ⟨_, hT, rfl, Or.inr rfl⟩
     | openReads => simp [Ctx.raise] at ho
     | keys hx => rcases hx with ⟨h0, -⟩ | ⟨h0, -⟩ <;> cases h0
   | free _ _ hv => exact (hrig (hv _ ho.symm)).elim
@@ -89,16 +143,19 @@ theorem p8_given_list {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr} {D :
   | pickFree _ _ _ hv => exact (hrig (hv _ ho.symm)).elim
   | changing _ _ hv => exact (hrig (hv _ ho.symm)).elim
 
-/-- An element of such a `given` that may be an instance is a row at its key, of the definition of
-a type of rows or instances of the member. -/
+/-- An element of such a `given` that may be an instance is a row at its key that the request
+gives, or the row that a request may yet give, of the definition of a type of rows or instances of
+the member. -/
 theorem p8_given_elem {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr}
     {D : Definition} {m : MemberDecl}
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (hb : Φ.instance.argument l = none)
     (hrq : (∃ n, w.ctx.req (Φ.keyOf l) = some (.rows n)) ∨ fb = none) {t : Thunk}
     (h : ElemFrom w ⟨Φ, .given l fb⟩ t) {j : Instance} (hj : ForceOut w t (.val (.inst j))) :
-    ∃ k dd, (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) ∧ j.definition = dd ∧
-      j.path = Φ.keyOf l ++ [.position k] := by
+    ∃ dd, (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) ∧ j.definition = dd ∧
+      ((∃ k n, w.ctx.req (Φ.keyOf l) = some (.rows n) ∧
+          j.path = Φ.keyOf l ++ [.position (k + 1)]) ∨
+        j.path = rowPath) := by
   cases h with
   | list hmo hv ht =>
     obtain ⟨x, rfl, hx⟩ := p8_given_list hD hm hb hrq hmo hv ht
@@ -118,8 +175,8 @@ theorem p8_given_elem {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr}
 
 /-- The member that reading a unit along a path reads is the `given` of its label, and it reads
 no fallback: the request gives its rows, at the site of the instance, or it has none. -/
-theorem p8_member_given {w : World} (hP : ∃ A L, Planned w.ctx.prog A L)
-    (hI : ∃ N, w.ctx.Intake N) {i : Instance} {l : Nat} {D : Definition} {m : MemberDecl}
+theorem p8_member_given {w : World} (hP : ∃ A, Planned w.ctx.prog A)
+    (hI : w.ctx.Intake) {i : Instance} {l : Nat} {D : Definition} {m : MemberDecl}
     (hsite : Segment.position 0 ∉ i.path → w.ctx.evidence.site i.path = some i.definition)
     (hD : w.ctx.prog.definitions[i.definition]? = some D) (hm : D.member l = some m)
     (hr : w.RowsRead i l m) :
@@ -128,8 +185,7 @@ theorem p8_member_given {w : World} (hP : ∃ A L, Planned w.ctx.prog A L)
   rcases hr.2 with ⟨n, hn⟩ | hg
   · have h0 : Segment.position 0 ∉ i.path ++ [.label l] := no_zero_of_req hI (by rw [hn]; simp)
     have hs := hsite (fun h => h0 (List.mem_append_left _ h))
-    obtain ⟨N, hN⟩ := hI
-    obtain ⟨p', l', d', D', m', hk, hs', hD', hm', hg, -⟩ := hN.1 _ (by rw [hn]; simp)
+    obtain ⟨p', l', d', D', m', hk, hs', hD', hm', hg, -⟩ := hI.legal _ (by rw [hn]; simp)
     obtain ⟨hpp, hl⟩ := List.append_inj' hk (by simp)
     simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl
     subst hpp hl
@@ -139,30 +195,29 @@ theorem p8_member_given {w : World} (hP : ∃ A L, Planned w.ctx.prog A L)
     cases hD'
     rw [hm] at hm'
     cases hm'
-    obtain ⟨A, L, hPl⟩ := hP
+    obtain ⟨A, hPl⟩ := hP
     obtain ⟨fb, hfb⟩ := given_label hPl hD hm hg
     exact ⟨fb, hfb, Or.inl ⟨n, hn⟩⟩
   · exact ⟨none, hg, Or.inr rfl⟩
 
 /-- An instance that the world reaches at a key with no unknown position is at the site of the
 key. -/
-theorem p8_site {w : World} (hP : ∃ A L, Planned w.ctx.prog A L) (hI : ∃ N, w.ctx.Intake N)
-    (hO : ∀ k, w.Open k → w.ctx.req k = none) {q : Key} {i : Instance} {rs : List Place}
+theorem p8_site {w : World} (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake) {q : Key} {i : Instance} {rs : List Place}
     (h : AInstanceAt w q i rs) (h0 : Segment.position 0 ∉ q) :
     w.ctx.evidence.site q = some i.definition :=
   match h with
   | .root => (Ctx.sitesRight _ [] _).mpr Site.root
   | .app (l := l) hi he hj _ => by
-    have hs := p8_site hP hI hO hi (fun h => h0 (List.mem_append_left _ h))
+    have hs := p8_site hP hI hi (fun h => h0 (List.mem_append_left _ h))
     obtain ⟨f, args, rfl⟩ := application_apply he
     rw [MayOut.apply_inv hj]
     exact (Ctx.sitesRight _ _ _).mpr (Site.app ((Ctx.sitesRight _ _ _).mp hs) ⟨l, he⟩)
   | .row (i := i) (l := l) (k := k) hi hD hmm hr ht hF _ => by
     have hpath := hi.path_eq
-    have hs := p8_site hP hI hO hi (fun h => h0 (List.mem_append_left _ h))
+    have hs := p8_site hP hI hi (fun h => h0 (List.mem_append_left _ h))
     obtain ⟨fb, hfb, hrq⟩ := p8_member_given hP hI (fun _ => by rw [hpath]; exact hs) hD hmm hr
     rw [hfb] at ht
-    obtain ⟨k', dd, hT, hdd, -⟩ := p8_given_elem (Φ := i.frame l) hD hmm hr.1 hrq ht hF
+    obtain ⟨dd, hT, hdd, -⟩ := p8_given_elem (Φ := i.frame l) hD hmm hr.1 hrq ht hF
     have hk : 1 ≤ k := by
       rcases Nat.eq_zero_or_pos k with hk | hk
       · subst hk
@@ -174,23 +229,23 @@ theorem p8_site {w : World} (hP : ∃ A L, Planned w.ctx.prog A L) (hI : ∃ N, 
 termination_by structural h
 
 /-- The source program is planned. -/
-theorem p8_planned₁ {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) : ∃ A L, Planned w₁.ctx.prog A L := by
-  obtain ⟨L, hP⟩ := hW.planned
-  exact ⟨_, L, by rw [hW.prog]; exact hP⟩
+theorem p8_planned₁ {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) : ∃ A, Planned w₁.ctx.prog A :=
+  ⟨_, by rw [hW.prog]; exact hW.planned⟩
 
 /-- The target reads the list that the source reads along a path, at a related instance; the
 member is the `given` of its label. -/
-theorem p8_rowsRead_sim {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) (hnf : SimNoFallback w₂)
+theorem p8_rowsRead_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) (hnf : SimNoFallback w₂ O₂)
     {p : Key} {i i' : Instance} {rs : List Place} {l : Nat} {D : Definition} {m : MemberDecl}
     (hi : AInstanceAt w₁ p i rs) (hI : IRel w₂ i i')
     (hD : w₁.ctx.prog.definitions[i.definition]? = some D) (hm : D.member l = some m)
-    (hr : w₁.RowsRead i l m) (hag : LocalAgree w₁ w₂ ⟨i.frame l, m.expr⟩) :
+    (hr : w₁.RowsRead i l m) (hag : LocalAgree w₁ w₂ O₁ O₂ ⟨i.frame l, m.expr⟩) :
     w₂.RowsRead i' l m ∧ ∃ fb, m.expr = .given l fb := by
-  have hO₁ : ∀ k, w₁.Open k → w₁.ctx.req k = none := fun k hk => (hW.open₁ k hk).1
   have hsite : Segment.position 0 ∉ i.path → w₁.ctx.evidence.site i.path = some i.definition :=
     fun h0 => by
       rw [hi.path_eq] at h0 ⊢
-      exact p8_site (p8_planned₁ hW) hW.intake₁ hO₁ hi h0
+      exact p8_site (p8_planned₁ hW) hW.intake₁ hi h0
   obtain ⟨fb, hfb, hrq⟩ := p8_member_given (p8_planned₁ hW) hW.intake₁ hsite hD hm hr
   have hb' : i'.argument l = none := (IRel.argument_none hI l).mp hr.1
   refine ⟨⟨hb', ?_⟩, fb, hfb⟩
@@ -200,7 +255,7 @@ theorem p8_rowsRead_sim {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) (hnf : Si
       no_zero_of_req hW.intake₁ (by rw [hn']; simp)
     have hcons : w₁.Consults ⟨i.frame l, m.expr⟩ (i.path ++ [.label l]) :=
       ⟨i.frame l, l, fb, by rw [hfb], hr.1, Or.inl (Key.matches_self h0)⟩
-    rcases (hag _ hcons).2 with heq | ⟨-, ho⟩
+    rcases (hag.keys _ hcons).2 with heq | ⟨-, ho⟩
     · have hn2 : w₂.ctx.req (i.path ++ [.label l]) = some (.rows n) := by rw [← heq]; exact hn'
       have hip : i'.path = i.path :=
         Key.Gen.eq_of_req (rest := [.label l]) hW.intake₂ (IRel.path hI) (by rw [hn2]; simp)
@@ -220,13 +275,47 @@ theorem p8_rowsRead_sim {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) (hnf : Si
   · subst hf0
     exact Or.inr hfb
 
-/-- A row that the target reads along a path is at a position of the list. -/
+/-- A list of rows that the source request gives, at an instance that the source reaches along a
+path, the target request gives alike, at the related instance, which is at the same path: a target
+that may yet supply only keys of members with no fallback may not yet supply a list
+(`no_open_list`). -/
+theorem p8_rows_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) (hnf : SimNoFallback w₂ O₂)
+    {p : Key} {i i' : Instance} {rs : List Place} {l : Nat} {D : Definition} {m : MemberDecl}
+    {fb : Option Expr} {n : Nat} {E : Elem}
+    (hi : AInstanceAt w₁ p i rs) (hI : IRel w₂ i i')
+    (hD : w₁.ctx.prog.definitions[i.definition]? = some D) (hm : D.member l = some m)
+    (hb : i.argument l = none) (hfb : m.expr = .given l fb)
+    (hag : LocalAgree w₁ w₂ O₁ O₂ ⟨i.frame l, m.expr⟩)
+    (hn : w₁.ctx.req (i.path ++ [.label l]) = some (.rows n)) (hT : m.ty = .list E) :
+    i'.path = i.path ∧ w₂.ctx.req (i'.path ++ [.label l]) = some (.rows n) := by
+  have h0 : Segment.position 0 ∉ i.path ++ [.label l] :=
+    no_zero_of_req hW.intake₁ (by rw [hn]; simp)
+  have hcons : w₁.Consults ⟨i.frame l, m.expr⟩ (i.path ++ [.label l]) :=
+    ⟨i.frame l, l, fb, by rw [hfb], hb, Or.inl (Key.matches_self h0)⟩
+  rcases (hag.keys _ hcons).2 with heq | ⟨-, ho⟩
+  · have hn2 : w₂.ctx.req (i.path ++ [.label l]) = some (.rows n) := by rw [← heq]; exact hn
+    have hip : i'.path = i.path :=
+      Key.Gen.eq_of_req (rest := [.label l]) hW.intake₂ (IRel.path hI) (by rw [hn2]; simp)
+    exact ⟨hip, by rw [hip]; exact hn2⟩
+  · have hsite : w₁.ctx.evidence.site i.path = some i.definition := by
+      have h0' : Segment.position 0 ∉ i.path := fun h => h0 (List.mem_append_left _ h)
+      rw [hi.path_eq] at h0' ⊢
+      exact p8_site (p8_planned₁ hW) hW.intake₁ hi h0'
+    exact (no_open_list hW hnf hsite h0 ho hD hm hT).elim
+
+/-- A row that the world reads along a path is at a position of the list whose rows its request
+gives, or is the row that a request may yet give, in a world whose requests may give rows; the
+member is a list of rows or of instances. -/
 theorem p8_row_path {w : World} {i r : Instance} {l : Nat} {fb : Option Expr}
     {D : Definition} {m : MemberDecl} {t : Thunk}
     (hD : w.ctx.prog.definitions[i.definition]? = some D) (hm : D.member l = some m)
     (hr : w.RowsRead i l m) (hfb : m.expr = .given l fb)
     (ht : ElemFrom w ⟨i.frame l, m.expr⟩ t) (hF : ForceOut w t (.val (.inst r))) :
-    ∃ k, r.path = i.path ++ [.label l, .position k] := by
+    (∃ E, m.ty = .list E) ∧
+      ((∃ k n, w.ctx.req (i.path ++ [.label l]) = some (.rows n) ∧
+          r.path = i.path ++ [.label l, .position (k + 1)]) ∨
+        r.path = rowPath) := by
   have hrq : (∃ n, w.ctx.req ((i.frame l).keyOf l) = some (.rows n)) ∨ fb = none := by
     rcases hr.2 with hn | hg
     · exact Or.inl hn
@@ -234,7 +323,10 @@ theorem p8_row_path {w : World} {i r : Instance} {l : Nat} {fb : Option Expr}
       cases hg
       exact Or.inr rfl
   rw [hfb] at ht
-  obtain ⟨k, -, -, -, hp⟩ := p8_given_elem (Φ := i.frame l) hD hm hr.1 hrq ht hF
-  exact ⟨k, by simpa [Frame.keyOf, Instance.frame, Frame.instance] using hp⟩
+  obtain ⟨dd, hT, -, hp⟩ := p8_given_elem (Φ := i.frame l) hD hm hr.1 hrq ht hF
+  refine ⟨by rcases hT with h | h <;> exact ⟨_, h⟩, ?_⟩
+  rcases hp with ⟨k, n, hn, hp⟩ | hp
+  · exact Or.inl ⟨k, n, hn, by simpa [Frame.keyOf, Instance.frame, Frame.instance] using hp⟩
+  · exact Or.inr hp
 
 end Lemma.Ir

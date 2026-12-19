@@ -1,6 +1,5 @@
 module
 public import Proofs.QueryFinitePatternReach
-public import Proofs.QueryRenameSup
 public import Proofs.Hnf
 
 /-! The keys that a request that widens the request may consult through a value it supplies for a
@@ -9,19 +8,18 @@ of `graph.rs` spells them.
 
 `site_walk` walks the sites from the root along the parts one part below a site (`SiteEdge`:
 `site_edges`, `row_edge`), only into definitions from whose sites a site of the definition of a unit
-that an amount of the shape of the member may name is reached (`Leads`: `leads_to_units`), through at
-most `L.rows` rows (`WalkTo`, nodes `(definition, rows)`), and ends a key at the label of each list of
+that an amount of the shape of the member may name is reached (`Leads`: `leads_to`), through any
+number of rows (`WalkTo`, a node for each definition), and ends a key at the label of each list of
 rows (`WalkSpells`, with `Ends::Fallback` only at a member with a fallback: `HasFallback`,
 `has_fallback`). `nameable_units` gives the units (`OpenUnits`) when an amount of the dimension of
 the member that names only such units exists (`Gate`; `nameable_iff` decides it by `member`).
 
 - `walkSpells_iff`: the walk spells exactly the beginnings `q ++ [label l]` of the sites
-  `q ++ [label l, position j] ++ rest` of the definitions of the units, through at most `L.rows`
-  rows;
+  `q ++ [label l, position j] ++ rest` of the definitions of the units;
 - `walkSpells_fallback`: with the fallback ends, exactly those that are keys of members with a
   fallback (`Evidence.KeyOfFallback`);
 - `openWalk_iff`: the walk with the gate spells exactly the row keys of the values of the shape of
-  the member, through at most `L.rows` rows. -/
+  the member. -/
 
 @[expose] public section
 
@@ -31,8 +29,63 @@ open Classical
 
 namespace Closure
 
-open Ren QueryFinitePattern
+open QueryFinitePattern
 open Hnf (amountElemDim amountDim)
+
+section Sites
+
+variable {P : Program} {ev : Evidence}
+
+/-- The last part of a site: an application, or a position of a row. -/
+theorem site_snoc_inv {p : Key} {s : Segment} {d : Nat} (h : Site P ev (p ++ [s]) d) :
+    (∃ n d0 l args, s = .application n ∧ Site P ev p d0 ∧
+      ev.application d0 n = some (l, .apply d n args)) ∨
+    (∃ p0 lb j d0 D m, p = p0 ++ [.label lb] ∧ s = .position j ∧ Site P ev p0 d0 ∧
+      P.definitions[d0]? = some D ∧ D.member lb = some m ∧ m.expr.IsGiven ∧
+      (m.ty = .list (.inst {d}) ∨ m.ty = .list (.row d)) ∧ 1 ≤ j) := by
+  generalize hq : p ++ [s] = q at h
+  cases h with
+  | root => simp at hq
+  | @app p' d0 n f args hp ha =>
+    obtain ⟨rfl, hs⟩ := List.append_inj' hq rfl
+    simp only [List.cons.injEq, and_true] at hs
+    obtain ⟨l, hl⟩ := ha
+    exact Or.inl ⟨n, d0, l, args, hs, hp, hl⟩
+  | @row p' d0 lb f j D m hp hD hm hg ht hj =>
+    have hq' : p ++ [s] = (p' ++ [.label lb]) ++ [.position j] := by simpa using hq
+    obtain ⟨rfl, hs⟩ := List.append_inj' hq' rfl
+    simp only [List.cons.injEq, and_true] at hs
+    exact Or.inr ⟨p', lb, j, d0, D, m, rfl, hs, hp, hD, hm, hg, ht, hj⟩
+
+theorem last_ne_label {a : Key} {j : Nat} (ha : a.getLast? = some (.position j)) {p0 : Key}
+    {lb : Nat} (h : a = p0 ++ [.label lb]) : False := by
+  rw [h] at ha
+  simp at ha
+
+/-- A path below a row is a site only below a site of the row. -/
+theorem site_prefix : ∀ (n : Nat) (b : Key), b.length ≤ n → ∀ {a : Key} {d j : Nat},
+    a.getLast? = some (.position j) → Site P ev (a ++ b) d → ∃ d0, Site P ev a d0
+  | 0, b, hb, a, d, j, _, h => by
+    have : b = [] := List.length_eq_zero_iff.mp (Nat.le_zero.mp hb)
+    subst this
+    exact ⟨d, by simpa using h⟩
+  | n + 1, b, hb, a, d, j, ha, h => by
+    rcases List.eq_nil_or_concat b with rfl | ⟨b0, s, rfl⟩
+    · exact ⟨d, by simpa using h⟩
+    rw [List.concat_eq_append] at h hb
+    rw [← List.append_assoc] at h
+    have hb0 : b0.length ≤ n := by simp at hb; omega
+    rcases site_snoc_inv h with ⟨m, d1, l, args, rfl, h1, -⟩ |
+        ⟨p0, lb, j', d1, D, mm, hp0, rfl, h1, -⟩
+    · exact site_prefix n b0 hb0 ha h1
+    · rcases List.eq_nil_or_concat b0 with rfl | ⟨b1, t, rfl⟩
+      · exact (last_ne_label ha (by simpa using hp0)).elim
+      rw [List.concat_eq_append, ← List.append_assoc] at hp0
+      obtain ⟨rfl, -⟩ := List.append_inj' hp0 rfl
+      have hb1 : b1.length ≤ n := by simp at hb0; omega
+      exact site_prefix n b1 hb1 ha h1
+
+end Sites
 
 /-! ## The walk -/
 
@@ -50,24 +103,24 @@ inductive Leads (c : Ctx) (U : Nat → Prop) : Nat → Prop where
   | here {d : Nat} (h : U d) : Leads c U d
   | edge {d f : Nat} {s : Segment} (he : SiteEdge c d s f) (h : Leads c U f) : Leads c U d
 
-/-- The node `(d, r)` of the site walk that the path `q` from the start reaches: the root with no
-row, then an application, or a label and a position of at least 1 that adds a row, while fewer than
-`L.rows` rows are passed, each into a definition that leads to `U` (`site_walk`). -/
-inductive WalkTo (c : Ctx) (L : Limits) (U : Nat → Prop) : Key → Nat → Nat → Prop where
-  | root (h : Leads c U c.prog.root) : WalkTo c L U [] c.prog.root 0
-  | app {q : Key} {d r n f : Nat} {l : Option Nat} {args : List (Nat × Expr)}
-      (h : WalkTo c L U q d r) (he : c.evidence.application d n = some (l, .apply f n args))
-      (hf : Leads c U f) : WalkTo c L U (q ++ [.application n]) f r
-  | row {q : Key} {d r l f j : Nat} (h : WalkTo c L U q d r) (he : SiteEdge c d (.label l) f)
-      (hf : Leads c U f) (hr : r < L.rows) (hj : 1 ≤ j) :
-      WalkTo c L U (q ++ [.label l, .position j]) f (r + 1)
+/-- The definition `d` of the site walk that the path `q` from the start reaches: the root, then an
+application, or a label and a position of at least 1, each into a definition that leads to `U`
+(`site_walk`). -/
+inductive WalkTo (c : Ctx) (U : Nat → Prop) : Key → Nat → Prop where
+  | root (h : Leads c U c.prog.root) : WalkTo c U [] c.prog.root
+  | app {q : Key} {d n f : Nat} {l : Option Nat} {args : List (Nat × Expr)}
+      (h : WalkTo c U q d) (he : c.evidence.application d n = some (l, .apply f n args))
+      (hf : Leads c U f) : WalkTo c U (q ++ [.application n]) f
+  | row {q : Key} {d l f j : Nat} (h : WalkTo c U q d) (he : SiteEdge c d (.label l) f)
+      (hf : Leads c U f) (hj : 1 ≤ j) :
+      WalkTo c U (q ++ [.label l, .position j]) f
 
-/-- The keys that the site walk spells: a path to a node `(d, r)`, then the label of a list of
+/-- The keys that the site walk spells: a path to a definition `d`, then the label of a list of
 rows of a definition that leads to `U`, selected by `sel d l` (every label for `Ends::All`, a
 member with a fallback for `Ends::Fallback`). -/
-def WalkSpells (c : Ctx) (L : Limits) (U : Nat → Prop) (sel : Nat → Nat → Prop) (k : Key) :
+def WalkSpells (c : Ctx) (U : Nat → Prop) (sel : Nat → Nat → Prop) (k : Key) :
     Prop :=
-  ∃ q d r l f, WalkTo c L U q d r ∧ SiteEdge c d (.label l) f ∧ Leads c U f ∧ sel d l ∧
+  ∃ q d l f, WalkTo c U q d ∧ SiteEdge c d (.label l) f ∧ Leads c U f ∧ sel d l ∧
     k = q ++ [.label l]
 
 /-- The member `l` of `d` is a `given` with a fallback (`has_fallback`). -/
@@ -76,7 +129,7 @@ def HasFallback (P : Program) (d l : Nat) : Prop :=
 
 section Walk
 
-variable {c : Ctx} {L : Limits} {U : Nat → Prop}
+variable {c : Ctx} {U : Nat → Prop}
 
 theorem siteEdge_label {d l f : Nat} (h : SiteEdge c d (.label l) f) :
     ∃ D m, c.prog.definitions[d]? = some D ∧ D.member l = some m ∧ m.expr.IsGiven ∧
@@ -86,36 +139,30 @@ theorem siteEdge_label {d l f : Nat} (h : SiteEdge c d (.label l) f) :
   · cases h
     exact ⟨D, m, hD, hm, hg, ht⟩
 
-theorem rows_nil : Key.rows [] = 0 := rfl
-
-/-- **A node of the walk is a site that leads to `U`, its rows those of its path, at most
-`L.rows`.** -/
-theorem walkTo_site {q : Key} {d r : Nat} (h : WalkTo c L U q d r) :
-    Site c.prog c.evidence q d ∧ Leads c U d ∧ r = Key.rows q ∧ r ≤ L.rows := by
+/-- **A node of the walk is a site that leads to `U`.** -/
+theorem walkTo_site {q : Key} {d : Nat} (h : WalkTo c U q d) :
+    Site c.prog c.evidence q d ∧ Leads c U d := by
   induction h with
-  | root h => exact ⟨.root, h, rfl, Nat.zero_le _⟩
-  | app _ he hf ih =>
-    exact ⟨.app ih.1 ⟨_, he⟩, hf, by rw [finP_rows_app]; exact ih.2.2.1, ih.2.2.2⟩
-  | row _ he hf hr hj ih =>
+  | root h => exact ⟨.root, h⟩
+  | app _ he hf ih => exact ⟨.app ih.1 ⟨_, he⟩, hf⟩
+  | row _ he hf hj ih =>
     obtain ⟨D, m, hD, hm, hg, ht⟩ := siteEdge_label he
-    exact ⟨.row ih.1 hD hm hg ht hj, hf, by rw [finP_rows_row, ih.2.2.1], by omega⟩
+    exact ⟨.row ih.1 hD hm hg ht hj, hf⟩
 
-/-- **A site that leads to `U` through at most `L.rows` rows is a node of the walk.** -/
+/-- **A site that leads to `U` is a node of the walk.** -/
 theorem walkTo_of_site {q : Key} {d : Nat} (h : Site c.prog c.evidence q d) :
-    Leads c U d → Key.rows q ≤ L.rows → WalkTo c L U q d (Key.rows q) := by
+    Leads c U d → WalkTo c U q d := by
   induction h with
-  | root => intro hl _; exact .root hl
+  | root => intro hl; exact .root hl
   | @app p d0 n f args hs ha ih =>
-    intro hl hr
+    intro hl
     obtain ⟨l, hl'⟩ := ha
     have hL0 : Leads c U d0 := .edge (Or.inl ⟨n, l, args, rfl, hl'⟩) hl
-    rw [finP_rows_app] at hr ⊢
-    exact .app (ih hL0 hr) hl' hl
+    exact .app (ih hL0) hl' hl
   | @row p d0 l f j D m hs hD hm hg ht hj ih =>
-    intro hl hr
+    intro hl
     have hL0 : Leads c U d0 := .edge (Or.inr ⟨l, D, m, rfl, hD, hm, hg, ht⟩) hl
-    rw [finP_rows_row] at hr ⊢
-    exact .row (ih hL0 (by omega)) (Or.inr ⟨l, D, m, rfl, hD, hm, hg, ht⟩) hl (by omega) hj
+    exact .row (ih hL0) (Or.inr ⟨l, D, m, rfl, hD, hm, hg, ht⟩) hl hj
 
 /-- A site of a definition that leads to `U` has a site of a definition of `U` below it. -/
 theorem leads_site {f : Nat} (h : Leads c U f) :
@@ -180,27 +227,24 @@ theorem site_row_prefix {q rest : Key} {l j dd : Nat}
   exact ⟨d0, f, hs0, hf, Or.inr ⟨l, D, m, rfl, hD, hm, hg, ht⟩⟩
 
 /-- **The keys of the site walk**: the beginnings `q ++ [label l]` of the sites
-`q ++ [label l, position j] ++ rest` of the definitions of `U`, through at most `L.rows` rows, with
-`sel` at the site of `q`. -/
+`q ++ [label l, position j] ++ rest` of the definitions of `U`, with `sel` at the site of `q`. -/
 theorem walkSpells_iff (sel : Nat → Nat → Prop) (k : Key) :
-    WalkSpells c L U sel k ↔ ∃ p dd q l j rest d, Site c.prog c.evidence p dd ∧ U dd ∧
-      p = q ++ [.label l, .position j] ++ rest ∧ k = q ++ [.label l] ∧ Key.rows k ≤ L.rows ∧
+    WalkSpells c U sel k ↔ ∃ p dd q l j rest d, Site c.prog c.evidence p dd ∧ U dd ∧
+      p = q ++ [.label l, .position j] ++ rest ∧ k = q ++ [.label l] ∧
       Site c.prog c.evidence q d ∧ sel d l := by
   constructor
-  · rintro ⟨q, d, r, l, f, hw, he, hf, hs, rfl⟩
-    obtain ⟨hsq, -, rfl, hr⟩ := walkTo_site hw
+  · rintro ⟨q, d, l, f, hw, he, hf, hs, rfl⟩
+    obtain ⟨hsq, -⟩ := walkTo_site hw
     obtain ⟨D, m, hD, hm, hg, ht⟩ := siteEdge_label he
     obtain ⟨rest, dd, hsite, hU⟩ := leads_site hf (Site.row hsq hD hm hg ht (le_refl 1))
-    exact ⟨_, dd, q, l, 1, rest, d, hsite, hU, rfl, rfl, by rw [finP_rows_label]; exact hr, hsq,
-      hs⟩
-  · rintro ⟨p, dd, q, l, j, rest, d, hp, hU, rfl, rfl, hr, hq, hs⟩
+    exact ⟨_, dd, q, l, 1, rest, d, hsite, hU, rfl, rfl, hsq, hs⟩
+  · rintro ⟨p, dd, q, l, j, rest, d, hp, hU, rfl, rfl, hq, hs⟩
     obtain ⟨d0, f, hs0, hsf, he⟩ := site_row_prefix hp
     have hd := Site.unique hq hs0
     subst hd
     have hLf : Leads c U f := leads_prefix hp (.here hU) _ f hsf (List.prefix_append _ _)
     have hLd : Leads c U d := .edge he hLf
-    rw [finP_rows_label] at hr
-    exact ⟨q, d, Key.rows q, l, f, walkTo_of_site hq hLd hr, he, hLf, hs, rfl⟩
+    exact ⟨q, d, l, f, walkTo_of_site hq hLd, he, hLf, hs, rfl⟩
 
 /-- The key of the label `l` below a site of `d` is of a member with a fallback exactly when the
 member `l` of `d` has one. -/
@@ -220,14 +264,14 @@ theorem fallback_iff_site {q : Key} {d l : Nat} (h : Site c.prog c.evidence q d)
 /-- **The walk with the fallback ends** spells the keys of the walk that are keys of members with a
 fallback. -/
 theorem walkSpells_fallback (k : Key) :
-    WalkSpells c L U (HasFallback c.prog) k ↔
-      WalkSpells c L U (fun _ _ => True) k ∧ c.evidence.KeyOfFallback c.prog k := by
+    WalkSpells c U (HasFallback c.prog) k ↔
+      WalkSpells c U (fun _ _ => True) k ∧ c.evidence.KeyOfFallback c.prog k := by
   constructor
-  · rintro ⟨q, d, r, l, f, hw, he, hf, hs, rfl⟩
-    exact ⟨⟨q, d, r, l, f, hw, he, hf, trivial, rfl⟩,
+  · rintro ⟨q, d, l, f, hw, he, hf, hs, rfl⟩
+    exact ⟨⟨q, d, l, f, hw, he, hf, trivial, rfl⟩,
       (fallback_iff_site (walkTo_site hw).1).mpr hs⟩
-  · rintro ⟨⟨q, d, r, l, f, hw, he, hf, -, rfl⟩, hk⟩
-    exact ⟨q, d, r, l, f, hw, he, hf, (fallback_iff_site (walkTo_site hw).1).mp hk, rfl⟩
+  · rintro ⟨⟨q, d, l, f, hw, he, hf, -, rfl⟩, hk⟩
+    exact ⟨q, d, l, f, hw, he, hf, (fallback_iff_site (walkTo_site hw).1).mp hk, rfl⟩
 
 end Walk
 
@@ -251,8 +295,8 @@ def OpenUnits (c : Ctx) (d l : Nat) (dd : Nat) : Prop :=
 
 /-- The site walk of a member (`site_walk` with the units of `nameable_units`), with the ends
 `sel`. -/
-def OpenWalk (c : Ctx) (L : Limits) (d l : Nat) (sel : Nat → Nat → Prop) (k : Key) : Prop :=
-  Gate c d l ∧ WalkSpells c L (OpenUnits c d l) sel k
+def OpenWalk (c : Ctx) (d l : Nat) (sel : Nat → Nat → Prop) (k : Key) : Prop :=
+  Gate c d l ∧ WalkSpells c (OpenUnits c d l) sel k
 
 section Shapes
 
@@ -342,12 +386,12 @@ theorem amount_split {dim : Dimension} {κ : Key} :
         simp [Program.factorsDim]
 
 /-- **The open walk of a member** spells exactly the row keys of the values of the shape of the
-member, through at most `L.rows` rows: what a request that widens the request may consult by
-supplying a value at a key that it does not supply (`Ctx.Consults`, second disjunct). -/
-theorem openWalk_iff {L : Limits} {D : Definition} {m : MemberDecl}
+member: what a request that widens the request may consult by supplying a value at a key that it
+does not supply (`Ctx.Consults`, second disjunct). -/
+theorem openWalk_iff {D : Definition} {m : MemberDecl}
     (hD : c.prog.definitions[d]? = some D) (hm : D.member l = some m) (κ : Key) :
-    OpenWalk c L d l (fun _ _ => True) κ ↔
-      ∃ rv, Shape c d l m.ty rv ∧ ReqVal.RowKey rv κ ∧ Key.rows κ ≤ L.rows := by
+    OpenWalk c d l (fun _ _ => True) κ ↔
+      ∃ rv, Shape c d l m.ty rv ∧ ReqVal.RowKey rv κ := by
   constructor
   · rintro ⟨⟨D', m', dim, hD', hm', hdim, hsp⟩, hw⟩
     rw [hD] at hD'
@@ -355,31 +399,30 @@ theorem openWalk_iff {L : Limits} {D : Definition} {m : MemberDecl}
     rw [hm] at hm'
     cases hm'
     obtain ⟨p, dd, q, l', j, rest, -, hp, ⟨p0, mm, u, ⟨dd0, e, hs0, hsz, hrk⟩, hs0'⟩, rfl, rfl,
-      hr, -, -⟩ := (walkSpells_iff _ κ).mp hw
+      -, -⟩ := (walkSpells_iff _ κ).mp hw
     rw [hs0] at hs0'
     cases hs0'
     have hn : Hnf.Nameable c d l (q ++ [.label l', .position j] ++ rest) mm u :=
       ⟨_, e, (Ctx.sitesRight c _ _).mpr hp, hsz, hrk⟩
     obtain ⟨n, fs, hsh, hk⟩ := amount_split.mpr ⟨hsp, _, mm, u, q, l', j, rest, hn, rfl, rfl⟩
-    obtain ⟨rv, h1, h2⟩ := amount_rowKey hdim hsh hk
-    exact ⟨rv, h1, h2, hr⟩
-  · rintro ⟨rv, hsh, hk, hr⟩
+    exact amount_rowKey hdim hsh hk
+  · rintro ⟨rv, hsh, hk⟩
     obtain ⟨dim, hdim, n, fs, hsh', hk'⟩ := rowKey_amount hk hsh
     obtain ⟨hsp, p, mm, u, q, l', j, rest, hn, rfl, rfl⟩ := amount_split.mp ⟨n, fs, hsh', hk'⟩
     refine ⟨⟨D, m, dim, hD, hm, hdim, hsp⟩, (walkSpells_iff _ _).mpr ?_⟩
     obtain ⟨dd, e, hs, hsz, hrk⟩ := hn
     have hp := (Ctx.sitesRight c _ _).mp hs
     obtain ⟨d0, -, hq, -⟩ := site_row_prefix hp
-    exact ⟨_, dd, q, l', j, rest, d0, hp, ⟨_, mm, u, ⟨dd, e, hs, hsz, hrk⟩, hs⟩, rfl, rfl, hr, hq,
+    exact ⟨_, dd, q, l', j, rest, d0, hp, ⟨_, mm, u, ⟨dd, e, hs, hsz, hrk⟩, hs⟩, rfl, rfl, hq,
       trivial⟩
 
 /-- A key of the walk of the units of a member is a row key of a site of a unit it may name. -/
-theorem walk_nameable {L : Limits} {sel : Nat → Nat → Prop} {k : Key}
-    (hw : WalkSpells c L (OpenUnits c d l) sel k) :
+theorem walk_nameable {sel : Nat → Nat → Prop} {k : Key}
+    (hw : WalkSpells c (OpenUnits c d l) sel k) :
     ∃ p mm u q l' j rest, Hnf.Nameable c d l p mm u ∧ p = q ++ [.label l', .position j] ++ rest ∧
       k = q ++ [.label l'] := by
   obtain ⟨p, dd, q, l', j, rest, -, hp, ⟨p0, mm, u, ⟨dd0, e, hs0, hsz, hrk⟩, hs0'⟩, rfl, rfl,
-    -, -, -⟩ := (walkSpells_iff _ k).mp hw
+    -, -⟩ := (walkSpells_iff _ k).mp hw
   rw [hs0] at hs0'
   cases hs0'
   exact ⟨_, mm, u, q, l', j, rest, ⟨_, e, (Ctx.sitesRight c _ _).mpr hp, hsz, hrk⟩, rfl, rfl⟩
@@ -388,15 +431,15 @@ theorem walk_nameable {L : Limits} {sel : Nat → Nat → Prop} {k : Key}
 amounts of the shape of the member exist exactly when its dimension is in the integer span of the
 dimensions of the measures of the units it may name (`member`, `nameable_iff`), for measures `ms`
 and columns `axes` as `nameable_units` builds them. -/
-theorem openWalk_member {L : Limits} {D : Definition} {m : MemberDecl}
+theorem openWalk_member {D : Definition} {m : MemberDecl}
     (hD : c.prog.definitions[d]? = some D) (hm : D.member l = some m) {dim : Dimension}
     (hdim : amountDim m.ty = some dim) (ms axes : List Nat)
     (hms : ∀ x, x ∈ ms ↔ ∃ p u, Hnf.Nameable c d l p x u)
     (hax : ∀ i, (dim i ≠ 0 ∨ ∃ x ∈ ms, c.prog.dim x i ≠ 0) → i ∈ axes)
     (sel : Nat → Nat → Prop) (k : Key) :
-    OpenWalk c L d l sel k ↔
+    OpenWalk c d l sel k ↔
       Hnf.member (ms.map fun x => axes.map fun i => c.prog.dim x i) (axes.map fun i => dim i) =
-        true ∧ WalkSpells c L (OpenUnits c d l) sel k := by
+        true ∧ WalkSpells c (OpenUnits c d l) sel k := by
   constructor
   · rintro ⟨⟨D', m', dim', hD', hm', hdim', hsp⟩, hw⟩
     rw [hD] at hD'
@@ -416,12 +459,12 @@ theorem openWalk_member {L : Limits} {D : Definition} {m : MemberDecl}
 
 /-- `openWalk_member` with the measures and the columns of `nameable_units`
 (`Hnf.unitVectors`, `Hnf.unitTarget`). -/
-theorem openWalk_member_units {L : Limits} {D : Definition} {m : MemberDecl}
+theorem openWalk_member_units {D : Definition} {m : MemberDecl}
     (hD : c.prog.definitions[d]? = some D) (hm : D.member l = some m) {dim : Dimension}
     (hdim : amountDim m.ty = some dim) (sel : Nat → Nat → Prop) (k : Key) :
-    OpenWalk c L d l sel k ↔
+    OpenWalk c d l sel k ↔
       Hnf.member (Hnf.unitVectors c.prog c.ann d l dim) (Hnf.unitTarget c.prog c.ann d l dim) =
-        true ∧ WalkSpells c L (OpenUnits c d l) sel k :=
+        true ∧ WalkSpells c (OpenUnits c d l) sel k :=
   openWalk_member hD hm hdim _ _ (Hnf.mem_unitMeasures c d l)
     (Hnf.unitAxes_cover c.prog c.ann d l dim) sel k
 

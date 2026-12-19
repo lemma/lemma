@@ -36,8 +36,8 @@ theorem zip_toList_unique {α β : Type} {o : Option α} {xs : List β} {x : α}
 
 /-- **Every occurrence of a member is at most the member** in rank and layer. -/
 theorem occR_le_member {P : Program} {A : Annotations} (hR : RankedProgram P A) {d : Nat}
-    {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat}
-    {e : Expr} {a : Ann} (h : OccR P A d Γ ns ops oe ow e a) :
+    {Γ : Scope} {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat}
+    {e : Expr} {a : Ann} (h : OccR P A d Γ ops oe ow e a) :
     ∀ Y, ow = some Y → LeA a (A.member d Y).rank (A.member d Y).layer := by
   induction h with
   | member hD hm =>
@@ -65,19 +65,19 @@ theorem occR_le_member {P : Program} {A : Annotations} (hR : RankedProgram P A) 
     subst he
     exact LeA.below hb' (ih Y hY)
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- **A place of a member is not above that member of a sibling**: the rank part of an instance of
 the same definition with as many rows on its path fails at a good place (not a `sizeOf`) in a frame
 with owner `Y`. -/
-theorem not_rk_own (H : TS.Hyp w A L) {κ : Place} {Y : Nat} {i' : Instance} (hg : GoodP w A κ)
+theorem not_rk_own (H : TS.Hyp w A) {κ : Place} {Y : Nat} {i' : Instance} (hg : GoodP w A κ)
     (hse : ∀ m u, κ.expr ≠ .sizeOf m u) (hown : κ.frame.owner = some Y)
     (hd : i'.definition = κ.frame.instance.definition)
     (hrows : Key.rows i'.path = Key.rows κ.frame.instance.path) : ¬ Rk w A κ i' (some Y) := by
-  have hR := H.setup.planned.haccepted.hranked
+  have hR := H.setup.planned.hranked
   rintro ⟨-, hT⟩
   obtain ⟨ht, -⟩ := hg.inv
-  obtain ⟨d, Γ, ns, ops, a, hd', hocc, -, h1, h2⟩ := tiedW_inv hse (tiedW_least ht)
+  obtain ⟨d, Γ, ops, a, hd', hocc, -, h1, h2⟩ := tiedW_inv hse (tiedW_least ht)
   have hle := occR_le_member hR hocc Y hown
   subst hd'
   rw [hd] at hT
@@ -93,7 +93,7 @@ variable {c : Ctx} {L' : Limits}
 
 /-- **The outcomes and the elements of every good place whose frame satisfies `madeXC` satisfy its
 check** (`below_all` with `rk_up` and `at_rel`). -/
-theorem sib_hold (E : Env w A L') (hpin : PinS (SrcC w A c L')) (H : TS.Hyp w A L) (κ : Place)
+theorem sib_hold (E : Env w A L') (hpin : PinS (SrcC w A c L')) (H : TS.Hyp w A) (κ : Place)
     (hg : GoodP w A κ) (hB : FrameHold.HoldF (madeXC w A c L') κ.frame) :
     (∀ o, MayOut w κ o →
       FrameOwn.HoldO (relCheck w A (SrcC w A c L') w (madeXC w A c L') (Rk w A) κ) o) ∧

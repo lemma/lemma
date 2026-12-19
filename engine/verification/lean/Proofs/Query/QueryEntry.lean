@@ -90,7 +90,7 @@ theorem label_of_closed {nodes : List ir.program.Node} {vals : List eval.request
   | givenNone _ hl => exact hl.2
   | givenSome _ hl _ => exact hl.2
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
+variable {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
 
 /-! ## `eval::query` at an entry -/
 
@@ -101,60 +101,60 @@ entry, the rows of the limits; the keys of the forced instances (`KeyFit`); the 
 (`RunLedger`, `GlobLedgerRun`, the covers `PlaceCover` and `RouteCover`), whose base heap is the heap
 after `total`, with `N = L.rows` (so the planner's `queryRoom ≤ roomCap` bounds the rooms of
 `close`, `closeRoomL_of`). -/
-theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem query_entry_spec (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) {ctx : eval.context.Ctx} (F : CtxFacts ctx c) {heap : eval.heap.Heap}
     (hreq : RequestRep heap ctx.request c.req) (hwr : WfRequest heap ctx.request)
     (hw : WfHeap ctx.program.exprs.nodes.val heap) (hcs : CellsSmall heap)
     {memo : eval.outcome.Memo} (hm : MemoRep c ctx.program.exprs.nodes.val heap memo es)
     {place : eval.outcome.Place} (hp : PlaceRep ctx.program.exprs.nodes.val heap place e.place)
     {rows : Usize} (hrows : rows.val = L.rows) (hrl : L.rows < nameLimit)
-    {Kk : Nat} (hKF : KeyFit (c.widening A L) A Kk) {N : Nat} {U : Univ}
+    {Kk : Nat} (hKF : KeyFit (c.widening A) A Kk) {N : Nat} {U : Univ}
     {Dr : Place → Nat} {Wk : Key → Prop}
     {Da Kg Kel Dk Dm De Df : Place → Nat}
-    {M atOf ks Xr CI pb} (hU : UnivRun U (c.widening A L) A M atOf ks Xr CI pb)
-    (R : RunLedger ctx.program.exprs.nodes.val ctx (c.widening A L) A true (QRun c A L e)
-      (QAsk c A L e) N U heap Dr Wk Da Kg Kel Dk Dm De Df
-      (starts := CallerAsk (c.widening A L) e.place))
-    (hGL : QueryClose.GlobLedgerPrefix ctx.program.exprs.nodes.val (lΛ (c.widening A L) A N U heap Dr) ctx
-      (c.widening A L) A true e.place)
-    (hUC : ∀ T σ, QRun c A L e T → (∃ ρ, Asked (c.widening A L) T e.place ρ ∧
-      Done (c.widening A L) T ρ σ) → HoldF (Region (c.widening A L)) σ.frame →
-      σ ∈ U.slots T → PlaceCover U (c.widening A L) (QRun c A L e) T σ
-        (fun read => MayReadOwn (c.widening A L) σ read ∧ ∃ t, QRun c A L e t ∧ read ∈ U.slots t))
+    {M atOf ks Xr CI pb} (hU : UnivRun U (c.widening A) A M atOf ks Xr CI pb)
+    (R : RunLedger ctx.program.exprs.nodes.val ctx (c.widening A) A true (QRun c A e)
+      (QAsk c A e) N U heap Dr Wk Da Kg Kel Dk Dm De Df
+      (starts := CallerAsk (c.widening A) e.place))
+    (hGL : QueryClose.GlobLedgerPrefix ctx.program.exprs.nodes.val (lΛ (c.widening A) A N U heap Dr) ctx
+      (c.widening A) A true e.place)
+    (hUC : ∀ T σ, QRun c A e T → (∃ ρ, Asked (c.widening A) T e.place ρ ∧
+      Done (c.widening A) T ρ σ) → HoldF (Region (c.widening A)) σ.frame →
+      σ ∈ U.slots T → PlaceCover U (c.widening A) (QRun c A e) T σ
+        (fun read => MayReadOwn (c.widening A) σ read ∧ ∃ t, QRun c A e t ∧ read ∈ U.slots t))
     (hU0 : RouteCover U [] 0 e.place)
-    (counts : VisitCounts ctx (c.widening A L) true e.place c.prog A N)
-    (inverseCounts : ∀ t, QRun c A L e t →
-      RoomCount.PlaceCounts .query (c.widening A L) (firstMet (c.widening A L) t) e.place
-        (ChargeableRecord (c.widening A L) A) c.prog A N)
+    (counts : VisitCounts ctx (c.widening A) true e.place c.prog A N)
+    (inverseCounts : ∀ t, QRun c A e t →
+      RoomCount.PlaceCounts .query (c.widening A) (firstMet (c.widening A) t) e.place
+        (ChargeableRecord (c.widening A) A) c.prog A N)
     (hNr : N = L.rows) :
     eval.query ctx heap memo place rows ⦃ r =>
-      (∀ k, Needed c A L e.place k ↔ (decodeGraph r.1.1).Spells k) ∧
-      (∀ k, Known c A L e.place k ↔ (decodeGraph r.1.2).Spells k) ∧
-      GraphSizes c A L e.place (decodeGraph r.1.1) (decodeGraph r.1.2) ∧
+      (∀ k, Needed c A e.place k ↔ (decodeGraph r.1.1).Spells k) ∧
+      (∀ k, Known c A e.place k ↔ (decodeGraph r.1.2).Spells k) ∧
+      GraphSizes c A e.place (decodeGraph r.1.1) (decodeGraph r.1.2) ∧
       Lemma.Machine.QueryBuffers ctx heap place rows r.1.1 r.1.2 r.2 ∧
       ∃ W0 depth cl1 W1 heap1 ps1 T1 cl2 W2 heap2 ps2 T2,
         eval.query.world.World.new ctx .Widening rows depth = ok W0 ∧
         eval.query.machine.close W0 heap place .Pending = ok (cl1,W1,heap1) ∧
         eval.query.machine.close W1 heap1 place .Reaches = ok (cl2,W2,heap2) ∧
-        WorldRep ctx.program.exprs.nodes.val heap1 W1 (c.widening A L) true ps1 T1 ∧
-        WorldRep ctx.program.exprs.nodes.val heap2 W2 (c.widening A L) true ps2 T2 ∧
+        WorldRep ctx.program.exprs.nodes.val heap1 W1 (c.widening A) true ps1 T1 ∧
+        WorldRep ctx.program.exprs.nodes.val heap2 W2 (c.widening A) true ps2 T2 ∧
         ps1 <+: ps2 ∧ T1 <+: T2 ∧
-        EntryStartCharge ctx (c.widening A L) true e.place (QRun c A L e) W0 heap place ps1 T1 c.prog A N ∧
-        OrdinaryBalance ctx (c.widening A L) true e.place .query (QRun c A L e) T1 ps1 ∅ ∧
-        OrdinaryBalance ctx (c.widening A L) true e.place .query (QRun c A L e) T2 ps2 ∅ ∧
-        PaidGlobalVisits ctx (c.widening A L) true e.place W0 heap place .Pending W1 heap1 cl1 ps1 T1 ∅ ∧
-        PaidGlobalVisits ctx (c.widening A L) true e.place W1 heap1 place .Reaches W2 heap2 cl2 ps2 T2 ∅ ∧
-        AllocationReady ctx (lΛ (c.widening A L) A N U heap Dr) (c.widening A L) true e.place
-          .query (QRun c A L e) W1 heap1 ps1 T1 ∧
-        AllocationReady ctx (lΛ (c.widening A L) A N U heap Dr) (c.widening A L) true e.place
-          .query (QRun c A L e) W2 heap2 ps2 T2 ⦄ := by
+        EntryStartCharge ctx (c.widening A) true e.place (QRun c A e) W0 heap place ps1 T1 c.prog A N ∧
+        OrdinaryBalance ctx (c.widening A) true e.place .query (QRun c A e) T1 ps1 ∅ ∧
+        OrdinaryBalance ctx (c.widening A) true e.place .query (QRun c A e) T2 ps2 ∅ ∧
+        PaidGlobalVisits ctx (c.widening A) true e.place W0 heap place .Pending W1 heap1 cl1 ps1 T1 ∅ ∧
+        PaidGlobalVisits ctx (c.widening A) true e.place W1 heap1 place .Reaches W2 heap2 cl2 ps2 T2 ∅ ∧
+        AllocationReady ctx (lΛ (c.widening A) A N U heap Dr) (c.widening A) true e.place
+          .query (QRun c A e) W1 heap1 ps1 T1 ∧
+        AllocationReady ctx (lΛ (c.widening A) A N U heap Dr) (c.widening A) true e.place
+          .query (QRun c A e) W2 heap2 ps2 T2 ⦄ := by
   have hwe : WfExprs ctx.program.exprs.nodes.val := F.wfProg.1
-  have hq : (lΛ (c.widening A L) A N U heap Dr).P.queryRoom (lΛ (c.widening A L) A N U heap Dr).A
-      (lΛ (c.widening A L) A N U heap Dr).N ≤ Room.roomCap := by
+  have hq : (lΛ (c.widening A) A N U heap Dr).P.queryRoom (lΛ (c.widening A) A N U heap Dr).A
+      (lΛ (c.widening A) A N U heap Dr).N ≤ Room.roomCap := by
     show c.prog.queryRoom A N ≤ Room.roomCap
     rw [hNr]; exact hS.planned.hroom
   have hReads : ∀ σ, FinishedVisitReads ctx.program.exprs.nodes.val
-      (lΛ (c.widening A L) A N U heap Dr) ctx (c.widening A L) true e.place σ
+      (lΛ (c.widening A) A N U heap Dr) ctx (c.widening A) true e.place σ
       (Room.rrmax c.prog A N) := by
     subst N
     exact finishedVisitReads_query hS hT he
@@ -173,18 +173,18 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
   have depthSpace := Lemma.Machine.GlobalBytes.entryDepthBuffers hin (hrows ▸ hrl)
     (hrows ▸ hS.planned.hlimit) hd hdv
   -- World::new
-  have hwn := world_new_spec ctx.program.exprs.nodes.val heap (c.widening A L) true ctx .Widening rows
+  have hwn := world_new_spec ctx.program.exprs.nodes.val heap (c.widening A) true ctx .Widening rows
     depth (by simp) (by intro h; cases h) hrows (by rw [hdv, hrows]; rfl)
   obtain ⟨W0, hW0e, ⟨hW0, hW0c, -, -, -, -⟩, hwant, hmemo, hreach⟩ := spec_imp_exists
     (WP.spec_and hwn (world_new_wanted heap ctx .Widening rows depth (by intro h; cases h)))
-  have hC0 : MWorldL ctx.program.exprs.nodes.val (lΛ (c.widening A L) A N U heap Dr) ctx
-      (c.widening A L) true (QRun c A L e) W0 heap [] [] :=
+  have hC0 : MWorldL ctx.program.exprs.nodes.val (lΛ (c.widening A) A N U heap Dr) ctx
+      (c.widening A) true (QRun c A e) W0 heap [] [] :=
     ⟨⟨hW0c, hreq, hwr, hw, hcs, hW0, .nil, fun i h => by
       have := hW0.waitingLen
       simp only [List.length_nil, List.length_eq_zero_iff] at this
       rw [this] at h
       simp at h, hwant⟩, lg_new hW0 hmemo hreach rfl R.ok (R.robj [] .nil) (R.reached [] .nil), R.ok⟩
-  have hlen : ∀ T, QRun c A L e T → T.length ≤ Room.Sw c.prog A N := by
+  have hlen : ∀ T, QRun c A e T → T.length ≤ Room.Sw c.prog A N := by
     intro T hrun
     rw [hNr]
     exact (RoomCount.run_roots_query hS hT he hrun).2.2.2
@@ -196,8 +196,8 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
         (fun hI => hNr.symm ▸ closeInvL_entries hS hT he hI)
         (closeCountsL_query hS hT he hNr)))
   have h64 := R.ok.h64
-  have met := fun t (run : QRun c A L e t) => (run_query hS hT he run).1
-  have good : GoodP (c.widening A L) A e.place := QueryDepthW.Rank.answer_good_widening hS _ hT e he
+  have met := fun t (run : QRun c A e t) => (run_query hS hT he run).1
+  have good : GoodP (c.widening A) A e.place := QueryDepthW.Rank.answer_good_widening hS _ hT e he
   have region := entry_region_widening hS hT he
   obtain ⟨pending,pendingGlobals⟩ := visit1.complete rfl (env_widening hS) met good region OrdinaryBalance.empty
   have ready1 := allocation_ready hst1.state hst1.ok (physicalLedger_of_step hst1.stateL)
@@ -239,8 +239,8 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     exact ⟨raw, by simpa [Demand.zeroToOne] using normalized⟩
   -- known_graph
   have M2 := hst2.state
-  have hCE : CEnv ctx.program.exprs.nodes.val W2 (c.widening A L) L heap2 ps2 := by
-    have hset : Setup (c.widening A L).ctx (c.widening A L).ctx.ann L := by
+  have hCE : CEnv ctx.program.exprs.nodes.val W2 (c.widening A) heap2 ps2 := by
+    have hset : Setup (c.widening A).ctx (c.widening A).ctx.ann := by
       obtain rfl := hS.ann; exact hS
     refine ⟨F.repr, F.δ, hset, ?_, ?_, hw2, ?_, M2.rep.table, M2.rep.kind.mpr rfl, ?_⟩
     · rw [M2.hctx]; exact F.wctx hS _
@@ -261,11 +261,11 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     (label_of_closed hst2.state.rep hrep2 hsem2)
   have preN := Lemma.Machine.needPrefixes (Lemma.Machine.needCount hS hT he inv1 hsem1 F.repr)
   have storageN := Lemma.Machine.neededStorage h64 pendingGraph.1 hw1 bytes1.1.buffers.heap preN builtN
-  have capK : Lemma.Machine.KnownCount W2 (c.widening A L) L a2 := by
+  have capK : Lemma.Machine.KnownCount W2 (c.widening A) a2 := by
     unfold Lemma.Machine.KnownCount
     rw [tw_eq hCE]
     exact Lemma.Machine.knownCount hS hT he inv2 hsem2 F.repr
-  have limits : Lemma.Machine.ConsultLimits c L a2 := by
+  have limits : Lemma.Machine.ConsultLimits c a2 := by
     refine ⟨fun active => ?_,fun k hk => Lemma.Machine.emittedLength hS hT he inv2 hsem2 hk⟩
     rw [hS.ann]
     exact (graphUnitLimits hS.planned (terminal_walk_amount hS hT he inv2 hsem2 active)).1
@@ -291,12 +291,12 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     (.empty hW0.table.2.2.1) bytes1.1.records (bytes1.2.2 _ hrep1).limits pendingPrivate
   have reachesHistory := Lemma.Machine.GlobalBytes.passHistory h64 pendingHistory.finish
     pendingHistory.finalSlots bytes2.1.records (bytes2.2.2 _ hrep2).limits reachesPrivate
-  have privateCalls : Lemma.Machine.GlobalBytes.PrivateCalls ctx.program.exprs.nodes.val (c.widening A L) heap L.rows := by
+  have privateCalls : Lemma.Machine.GlobalBytes.PrivateCalls ctx.program.exprs.nodes.val (c.widening A) heap L.rows := by
     obtain rfl := hS.ann
     apply Lemma.Machine.GlobalBytes.privateCalls h64 (env_widening hS) hwe hS.planned.hroom
     rw [← hNr]
     exact R.ok.walkRoom
-  have keyCalls : Lemma.Machine.GlobalBytes.KeyCalls ctx (c.widening A L) heap L := by
+  have keyCalls : Lemma.Machine.GlobalBytes.KeyCalls ctx (c.widening A) heap := by
     obtain rfl := hS.ann
     apply Lemma.Machine.GlobalBytes.keyCalls h64 (env_widening hS) hwe (F.wctx hS _) hS.planned.hroom
     rw [← hNr]
@@ -313,7 +313,7 @@ theorem query_entry_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
     graphSizes_of hS hT he inv1 hsem1 inv2 hsem2 sizeN sizeK,
     ⟨last,depth,W0,cl1,W1,heap1,cl2,W2,heap2,W3,depthSpace,hW0e,hc1,hgn,hc2,hgk,
       bytes1.1,bytes1.2.2 _ hrep1,bytes2.1,bytes2.2.2 _ hrep2,hw1,hw2,hst1.ext,hst2.ext,hext3,
-      pendingGraph.1,reachesGraph.1,sameW,c.widening A L,L,ps1,ps2,a1,a2,hrep1,hrep2,
+      pendingGraph.1,reachesGraph.1,sameW,c.widening A,ps1,ps2,a1,a2,hrep1,hrep2,
       ⟨e.place,hp,pendingSpace,reachesSpace,
         pendingPrivate,reachesPrivate,pendingHistory,reachesHistory⟩,keyCalls,canonStart,canonStart.history,privateCalls,storageN,storageK⟩,
     W0,depth,cl1,W1,heap1,ps1,T1,cl2,W2,heap2,ps2,T2,hW0e,hc1,hc2,hst1.state.rep,hst2.state.rep,

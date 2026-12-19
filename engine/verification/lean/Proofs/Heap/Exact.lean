@@ -30,19 +30,6 @@ structure StoredPair (nodes : List ir.program.Node) (h : eval.heap.Heap)
   basis : ValueRep nodes h id.radicand.val (.num e)
   nonneg : 0 ≤ e
 
-open RoomLedger (SObj)
-
-/-- A physical insertion or a hit, followed by any further writes of the operand.
-The order of this list is the order in which the objects become available. -/
-inductive Writes (nodes : List ir.program.Node) :
-    eval.heap.Heap → eval.heap.Heap → List SObj → Prop where
-  | one {h w : eval.heap.Heap} {draft : eval.heap.Draft} {i : Usize} {v : Ir.Value}
-      (call : S1Interned nodes h draft i w) (rep : ValueRep nodes w i.val v) :
-      Writes nodes h w [.val v]
-  | append {h b w : eval.heap.Heap} {xs ys : List SObj}
-      (left : Writes nodes h b xs) (right : Writes nodes b w ys) :
-      Writes nodes h w (xs ++ ys)
-
 theorem interned_grew {w : eval.heap.Heap} {i : Usize} {draft : eval.heap.Draft}
     (hi : S1Interned nodes h draft i w) (hs : DraftSmall h.cells.val.length draft) :
     Grew nodes h w 1 :=
@@ -52,25 +39,25 @@ private theorem number_write (heap : eval.heap.Heap) (r : math.rationals.Rationa
     (hw : WfHeap nodes heap) (room : heap.cells.val.length + 2 ≤ Usize.max)
     (valid : Rational.Valid r) (eq : Rational.toQ r = q) :
     eval.cells.value_num heap r ⦃ s => Grew nodes heap s.2 1 ∧
-      ValueRep nodes s.2 s.1.val (.num q) ∧ Writes nodes heap s.2 [.val (.num q)] ⦄ := by
+      ValueRep nodes s.2 s.1.val (.num q) ⦄ := by
   obtain ⟨i,w,call,hi,rep⟩ := s1_value_num hw room r valid
   rw [call, spec_ok, ← eq]
-  exact ⟨interned_grew hi trivial,rep,.one hi rep⟩
+  exact ⟨interned_grew hi trivial,rep⟩
 
 theorem store_read_slots {x : math.quadratic.Quadratic} {a : Ir.Quadratic d}
     (hx : Quadratic.Rep x a) (hw : WfHeap nodes h) (room : h.cells.val.length + 4 ≤ Usize.max) :
     ∃ i h', eval.exact.store h x = ok (i,h') ∧ Grew nodes h h' 3 ∧
-      Stored nodes h' i a ∧ Writes nodes h h' (scalarParts (.single d a)) ∧
+      Stored nodes h' i a ∧
       ∀ f, HeapExtends h' f → eval.exact.read f i = ok x := by
-  obtain ⟨⟨c,h₁⟩, hc, g₁, vc, wc⟩ := spec_imp_exists
+  obtain ⟨⟨c,h₁⟩, hc, g₁, vc⟩ := spec_imp_exists
     (number_write h _ _ hw (by omega) hx.c hx.c_eq)
   have l₁ : h₁.cells.val.length ≤ h.cells.val.length + 1 := g₁.2.2.1
-  obtain ⟨⟨k,h₂⟩, hk, g₂, vk, wk⟩ := spec_imp_exists
+  obtain ⟨⟨k,h₂⟩, hk, g₂, vk⟩ := spec_imp_exists
     (number_write h₁ _ _ g₁.2.1 (by omega) hx.k hx.k_eq)
   have l₂ : h₂.cells.val.length ≤ h₁.cells.val.length + 1 := g₂.2.2.1
-  obtain ⟨⟨r,h₃⟩, hr, g₃, vr, wr⟩ := spec_imp_exists
+  obtain ⟨⟨r,h₃⟩, hr, g₃, vr⟩ := spec_imp_exists
     (number_write h₂ _ _ g₂.2.1 (by omega) hx.basis hx.basis_eq)
-  refine ⟨⟨c,k,r⟩,h₃, ?_, (g₁.trans g₂).trans g₃, ?_, (wc.append wk).append wr, ?_⟩
+  refine ⟨⟨c,k,r⟩,h₃, ?_, (g₁.trans g₂).trans g₃, ?_, ?_⟩
   · simp only [eval.exact.store, hc, hk, hr, bind_ok, uncurry_apply_pair]
   · have ext := heapExtends_trans g₂.1 g₃.1
     exact ⟨heapExtends_value ext vc,heapExtends_value g₃.1 vk,vr,hx.nonneg⟩
@@ -86,25 +73,25 @@ theorem store_read {x : math.quadratic.Quadratic} {a : Ir.Quadratic d}
     (hx : Quadratic.Rep x a) (hw : WfHeap nodes h) (room : h.cells.val.length + 4 ≤ Usize.max) :
     ∃ i h', eval.exact.store h x = ok (i,h') ∧ Grew nodes h h' 3 ∧
       ∀ f, HeapExtends h' f → eval.exact.read f i = ok x := by
-  obtain ⟨i,w,call,grew,_,_,read⟩ := store_read_slots hx hw room
+  obtain ⟨i,w,call,grew,_,read⟩ := store_read_slots hx hw room
   exact ⟨i,w,call,grew,read⟩
 
 theorem store_read_pair_slots {x : math.biquadratic.Biquadratic} {a : Ir.Biquadratic d e}
     (hx : Biquadratic.Rep x a) (hw : WfHeap nodes h) (room : h.cells.val.length + 7 ≤ Usize.max) :
     ∃ i h', eval.exact.store_pair h x = ok (i,h') ∧ Grew nodes h h' 6 ∧
-      StoredPair nodes h' i a ∧ Writes nodes h h' (scalarParts (.pair d e a)) ∧
+      StoredPair nodes h' i a ∧
       ∀ f, HeapExtends h' f → eval.exact.read_pair f i = ok x := by
-  obtain ⟨b,h₀,hb,g₀,base,wb,vb⟩ := store_read_slots hx.c hw (by omega)
+  obtain ⟨b,h₀,hb,g₀,base,vb⟩ := store_read_slots hx.c hw (by omega)
   have l₀ := g₀.2.2.1
-  obtain ⟨⟨c,h₁⟩, hc, g₁, vc, wc⟩ := spec_imp_exists
+  obtain ⟨⟨c,h₁⟩, hc, g₁, vc⟩ := spec_imp_exists
     (number_write h₀ _ _ g₀.2.1 (by omega) hx.k.c hx.k.c_eq)
   have l₁ : h₁.cells.val.length ≤ h₀.cells.val.length + 1 := g₁.2.2.1
-  obtain ⟨⟨k,h₂⟩, hk, g₂, vk, wk⟩ := spec_imp_exists
+  obtain ⟨⟨k,h₂⟩, hk, g₂, vk⟩ := spec_imp_exists
     (number_write h₁ _ _ g₁.2.1 (by omega) hx.k.k hx.k.k_eq)
   have l₂ : h₂.cells.val.length ≤ h₁.cells.val.length + 1 := g₂.2.2.1
-  obtain ⟨⟨r,h₃⟩, hr, g₃, vr, wr⟩ := spec_imp_exists
+  obtain ⟨⟨r,h₃⟩, hr, g₃, vr⟩ := spec_imp_exists
     (number_write h₂ _ _ g₂.2.1 (by omega) hx.basis hx.basis_eq)
-  refine ⟨⟨b,c,k,r⟩,h₃, ?_, ((g₀.trans g₁).trans g₂).trans g₃, ?_, ((wb.append wc).append wk).append wr, ?_⟩
+  refine ⟨⟨b,c,k,r⟩,h₃, ?_, ((g₀.trans g₁).trans g₂).trans g₃, ?_, ?_⟩
   · simp only [eval.exact.store_pair, hb, hc, hk, hr, bind_ok, uncurry_apply_pair]
   · have ext := heapExtends_trans g₂.1 g₃.1
     have all := heapExtends_trans g₁.1 ext
@@ -126,7 +113,7 @@ theorem store_read_pair {x : math.biquadratic.Biquadratic} {a : Ir.Biquadratic d
     (hx : Biquadratic.Rep x a) (hw : WfHeap nodes h) (room : h.cells.val.length + 7 ≤ Usize.max) :
     ∃ i h', eval.exact.store_pair h x = ok (i,h') ∧ Grew nodes h h' 6 ∧
       ∀ f, HeapExtends h' f → eval.exact.read_pair f i = ok x := by
-  obtain ⟨i,w,call,grew,_,_,read⟩ := store_read_pair_slots hx hw room
+  obtain ⟨i,w,call,grew,_,read⟩ := store_read_pair_slots hx hw room
   exact ⟨i,w,call,grew,read⟩
 
 open math.quadratic in

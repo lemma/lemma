@@ -40,7 +40,7 @@ namespace Demand
 
 open Ren FramesSitedProof QueryDepthW QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The table `classes` -/
 
@@ -184,7 +184,7 @@ theorem aInst_path {κ : Key} {i : Instance} {rs : List Place} (h : AInstanceAt 
 
 /-- **A root that the global walk meets is a root whose roots are roots, with at most
 `World.rowLimit` rows.** -/
-theorem globalRoot_good (E : Env w A L) {κ : Key} {i : Instance} {rs : List Place} {n : Nat}
+theorem globalRoot_good (E : Env w A) {κ : Key} {i : Instance} {rs : List Place} {n : Nat}
     (hi : AInstanceAt w κ i rs) (hs : Sited w κ) (hn : RootAt κ n) :
     (∃ dd, IsRoot w (κ.take n) dd) ∧ RootsOK w (κ.take n) ∧ Key.rows (κ.take n) ≤ w.rowLimit := by
   have hok : RootsOK w κ := by
@@ -198,7 +198,7 @@ theorem globalRoot_good (E : Env w A L) {κ : Key} {i : Instance} {rs : List Pla
   exact ⟨hok n hn, rootsOK_take hok hn, (rows_le_prefix (List.take_prefix n κ)).trans hr⟩
 
 /-- **The roots the global walk meets are finitely many.** -/
-theorem globalRoot_finite (E : Env w A L) : {R | GlobalRoot w R}.Finite := by
+theorem globalRoot_finite (E : Env w A) : {R | GlobalRoot w R}.Finite := by
   refine ((chains_finite E (finCBound w)).biUnion fun y _ =>
     (Set.finite_range (fun n : Fin (y.1.length + 1) => y.1.take n))).subset ?_
   rintro R ⟨κ, i, rs, n, hi, hs, hn, rfl⟩
@@ -318,7 +318,7 @@ theorem fixedIn_next {T : List Key} (hG : GoodMet w T) {s n : Nat} {π : Place}
 /-- **The loop of `canonicalize` keeps the check of the regions and the roots up to `start` the
 first of the table; a root that it meets next, or a canonical place that it ends at, is one of
 canonicalizing the place it started from.** -/
-theorem loop_inv {T : List Key} (E : Env w A L) (hG : GoodMet w T)
+theorem loop_inv {T : List Key} (E : Env w A) (hG : GoodMet w T)
     (hch : ClassChoice w (firstMet w T)) {s s' : Nat} {π π' : Place} (h : Loop w T s π s' π') :
     HoldF (Region w) π.frame → FixedIn w T s (Place.path π) →
       HoldF (Region w) π'.frame ∧ FixedIn w T s' (Place.path π') ∧
@@ -337,7 +337,7 @@ theorem loop_inv {T : List Key} (E : Env w A L) (hG : GoodMet w T)
 
 /-- At a state of the loop of a place of a region, the root met next can be met and its shorter
 roots are the first of the table with their keys, and the place is of a region. -/
-theorem state_good {T : List Key} (E : Env w A L) (hG : GoodMet w T)
+theorem state_good {T : List Key} (E : Env w A) (hG : GoodMet w T)
     (hch : ClassChoice w (firstMet w T)) {ρ π : Place} {s n : Nat} (hl : Loop w T 0 ρ s π)
     (hF : HoldF (Region w) ρ.frame) (hf : FirstRoot (Place.path π) s n) :
     HoldF (Region w) π.frame ∧ MetGood w (firstMet w T) ((Place.path π).take n) ∧
@@ -361,7 +361,7 @@ theorem state_good {T : List Key} (E : Env w A L) (hG : GoodMet w T)
     exact ⟨dd, isRoot_site E hR⟩
 
 /-- A place that canonicalizing ends at is its canonical place. -/
-theorem done_canon {T : List Key} (E : Env w A L) (hG : GoodMet w T)
+theorem done_canon {T : List Key} (E : Env w A) (hG : GoodMet w T)
     (hch : ClassChoice w (firstMet w T)) {ρ c : Place} (hF : HoldF (Region w) ρ.frame)
     (h : Done w T ρ c) : Canon w (firstMet w T) 0 ρ c := by
   obtain ⟨s, hl, hn⟩ := h
@@ -371,7 +371,7 @@ theorem done_canon {T : List Key} (E : Env w A L) (hG : GoodMet w T)
 
 /-- **Every place that `ensure` asks for is one that `query` asks for**, under the representatives
 of the table. -/
-theorem asked_demRaw {T : List Key} (E : Env w A L) (hG : GoodMet w T) {π₀ : Place}
+theorem asked_demRaw {T : List Key} (E : Env w A) (hG : GoodMet w T) {π₀ : Place}
     (hg : GoodP w A π₀) (hF : HoldF (Region w) π₀.frame) {σ : Place} (h : Asked w T π₀ σ) :
     DemRaw w (firstMet w T) π₀ σ := by
   have hch := firstMet_choice E (goodMet_roots hG)
@@ -392,7 +392,7 @@ theorem asked_demRaw {T : List Key} (E : Env w A L) (hG : GoodMet w T) {π₀ : 
     exact .tail ih (Or.inr (Or.inr ⟨_, _, hc, hq, done_canon E hG hch hFτ hx⟩))
 
 /-- The places on the stack of `must` are on its way, under the representatives of the table. -/
-theorem askedMust_chain {T : List Key} (E : Env w A L) (hG : GoodMet w T) {π₀ : Place}
+theorem askedMust_chain {T : List Key} (E : Env w A) (hG : GoodMet w T) {π₀ : Place}
     (hg : GoodP w A π₀) (hF : HoldF (Region w) π₀.frame) {σ : Place}
     (h : AskedMust w T π₀ σ) : Relation.ReflTransGen (MustStep w (firstMet w T)) π₀ σ := by
   have hch := firstMet_choice E (goodMet_roots hG)
@@ -404,7 +404,7 @@ theorem askedMust_chain {T : List Key} (E : Env w A L) (hG : GoodMet w T) {π₀
 
 /-- **Every place that `ensure` asks for in a run of `must` is one that `must` asks for**, under
 the representatives of the table. -/
-theorem askedM_mustDem {T : List Key} (E : Env w A L) (hG : GoodMet w T) {π₀ : Place}
+theorem askedM_mustDem {T : List Key} (E : Env w A) (hG : GoodMet w T) {π₀ : Place}
     (hg : GoodP w A π₀) (hF : HoldF (Region w) π₀.frame) {σ : Place} (h : AskedM w T π₀ σ) :
     MustDem w (firstMet w T) π₀ σ := by
   have hch := firstMet_choice E (goodMet_roots hG)
@@ -417,7 +417,7 @@ theorem askedM_mustDem {T : List Key} (E : Env w A L) (hG : GoodMet w T) {π₀ 
 
 /-- **Every table of a run is a table the run keeps**, when the places asked for under a table the
 run keeps are good and of a region. -/
-theorem run_good (E : Env w A L) {Ask : List Key → Place → Prop}
+theorem run_good (E : Env w A) {Ask : List Key → Place → Prop}
     (hAsk : ∀ T, GoodMet w T → ∀ ρ, Ask T ρ → HoldF (Region w) ρ.frame) {T : List Key}
     (h : Run w Ask T) : GoodMet w T := by
   induction h with
@@ -437,7 +437,7 @@ theorem run_good (E : Env w A L) {Ask : List Key → Place → Prop}
 
 /-- The panics of the loop at a state of a place asked for, under a table the run keeps: the root
 met is at a site (`class_root`), a root, and the place is below it (`all_below`). -/
-theorem state_panics {T : List Key} (E : Env w A L) (hG : GoodMet w T) {ρ π : Place} {s n : Nat}
+theorem state_panics {T : List Key} (E : Env w A) (hG : GoodMet w T) {ρ π : Place} {s n : Nat}
     (hF : HoldF (Region w) ρ.frame) (hl : Loop w T 0 ρ s π) (hf : FirstRoot (Place.path π) s n) :
     (∃ d, w.ctx.evidence.site (zeroToOne ((Place.path π).take n)) = some d) ∧
       (∃ dd, IsRoot w ((Place.path π).take n) dd) ∧
@@ -453,33 +453,33 @@ run keeps, its representatives are a `ClassChoice` with the premises on the root
 asked for is of `DemRaw` and every canonical place computed of `DemCanon`, its own canonical place;
 at every state of the loop of a place asked for the root met is at a site, a root, reached, and the
 place is below it. -/
-theorem run_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
-    {T : List Key} (hR : Run (c.widening A L) (fun T ρ => Asked (c.widening A L) T e.place ρ) T) :
-    GoodMet (c.widening A L) T ∧ ClassChoice (c.widening A L) (firstMet (c.widening A L) T) ∧
-      RepsOK (c.widening A L) (firstMet (c.widening A L) T)
-        (MetBy (c.widening A L) (firstMet (c.widening A L) T) e.place) ∧
-      RepsFixed (c.widening A L) (firstMet (c.widening A L) T)
-        (MetBy (c.widening A L) (firstMet (c.widening A L) T) e.place) ∧
-      (∀ σ, Asked (c.widening A L) T e.place σ →
-        DemRaw (c.widening A L) (firstMet (c.widening A L) T) e.place σ) ∧
-      (∀ ρ c', Asked (c.widening A L) T e.place ρ → Done (c.widening A L) T ρ c' →
-        DemCanon (c.widening A L) (firstMet (c.widening A L) T) e.place c' ∧
-        Canon (c.widening A L) (firstMet (c.widening A L) T) 0 c' c') ∧
-      (∀ ρ π s n, Asked (c.widening A L) T e.place ρ → Loop (c.widening A L) T 0 ρ s π →
+theorem run_query (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es)
+    {T : List Key} (hR : Run (c.widening A) (fun T ρ => Asked (c.widening A) T e.place ρ) T) :
+    GoodMet (c.widening A) T ∧ ClassChoice (c.widening A) (firstMet (c.widening A) T) ∧
+      RepsOK (c.widening A) (firstMet (c.widening A) T)
+        (MetBy (c.widening A) (firstMet (c.widening A) T) e.place) ∧
+      RepsFixed (c.widening A) (firstMet (c.widening A) T)
+        (MetBy (c.widening A) (firstMet (c.widening A) T) e.place) ∧
+      (∀ σ, Asked (c.widening A) T e.place σ →
+        DemRaw (c.widening A) (firstMet (c.widening A) T) e.place σ) ∧
+      (∀ ρ c', Asked (c.widening A) T e.place ρ → Done (c.widening A) T ρ c' →
+        DemCanon (c.widening A) (firstMet (c.widening A) T) e.place c' ∧
+        Canon (c.widening A) (firstMet (c.widening A) T) 0 c' c') ∧
+      (∀ ρ π s n, Asked (c.widening A) T e.place ρ → Loop (c.widening A) T 0 ρ s π →
         FirstRoot (Place.path π) s n →
-        (∃ d, (c.widening A L).ctx.evidence.site (zeroToOne ((Place.path π).take n)) = some d) ∧
-        (∃ dd, IsRoot (c.widening A L) ((Place.path π).take n) dd ∧
-          Ren.Reached (c.widening A L) ((Place.path π).take n) dd) ∧
+        (∃ d, (c.widening A).ctx.evidence.site (zeroToOne ((Place.path π).take n)) = some d) ∧
+        (∃ dd, IsRoot (c.widening A) ((Place.path π).take n) dd ∧
+          Ren.Reached (c.widening A) ((Place.path π).take n) dd) ∧
         oP (Below ((Place.path π).take n) ((Place.path π).take n)) π) := by
   have E := env_widening hS
-  have hg : GoodP (c.widening A L) A e.place := answer_good_widening hS _ hT e he
+  have hg : GoodP (c.widening A) A e.place := answer_good_widening hS _ hT e he
   have hF := entry_region_widening hS hT he
-  have hG : GoodMet (c.widening A L) T :=
+  have hG : GoodMet (c.widening A) T :=
     run_good E (fun T hG ρ hρ => (demRaw_metGood E hG (firstMet_choice E (goodMet_roots hG)) hg hF
       (asked_demRaw E hG hg hF hρ)).1) hR
   have hch := firstMet_choice E (goodMet_roots hG)
   obtain ⟨hok, hfx⟩ := reps_metBy E hG hg hF
-  have hD := fun σ (h : Asked (c.widening A L) T e.place σ) => asked_demRaw E hG hg hF h
+  have hD := fun σ (h : Asked (c.widening A) T e.place σ) => asked_demRaw E hG hg hF h
   refine ⟨hG, hch, hok, hfx, hD, fun ρ c' hρ hd => ?_, fun ρ π s n hρ hl hf => ?_⟩
   · have hFρ := (demRaw_metGood E hG hch hg hF (hD ρ hρ)).1
     have hc := done_canon E hG hch hFρ hd
@@ -494,40 +494,40 @@ run keeps, its representatives are a `ClassChoice` with the premises on the root
 asked for is of `MustDem` and every canonical place computed one of its canonical places, its own
 canonical place; at every state of the loop of a place asked for the root met is at a site, a root,
 and the place is below it. -/
-theorem run_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
-    {T : List Key} (hR : Run (c.accepting A L) (fun T ρ => AskedM (c.accepting A L) T e.place ρ) T) :
-    GoodMet (c.accepting A L) T ∧ ClassChoice (c.accepting A L) (firstMet (c.accepting A L) T) ∧
-      RepsOK (c.accepting A L) (firstMet (c.accepting A L) T)
-        (MetByMust (c.accepting A L) (firstMet (c.accepting A L) T) e.place) ∧
-      RepsFixed (c.accepting A L) (firstMet (c.accepting A L) T)
-        (MetByMust (c.accepting A L) (firstMet (c.accepting A L) T) e.place) ∧
-      (∀ σ, AskedM (c.accepting A L) T e.place σ →
-        MustDem (c.accepting A L) (firstMet (c.accepting A L) T) e.place σ) ∧
-      (∀ ρ c', AskedM (c.accepting A L) T e.place ρ → Done (c.accepting A L) T ρ c' →
-        (∃ σ, MustDem (c.accepting A L) (firstMet (c.accepting A L) T) e.place σ ∧
-          Canon (c.accepting A L) (firstMet (c.accepting A L) T) 0 σ c') ∧
-        Canon (c.accepting A L) (firstMet (c.accepting A L) T) 0 c' c') ∧
-      (∀ ρ π s n, AskedM (c.accepting A L) T e.place ρ → Loop (c.accepting A L) T 0 ρ s π →
+theorem run_must (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es)
+    {T : List Key} (hR : Run (c.accepting A) (fun T ρ => AskedM (c.accepting A) T e.place ρ) T) :
+    GoodMet (c.accepting A) T ∧ ClassChoice (c.accepting A) (firstMet (c.accepting A) T) ∧
+      RepsOK (c.accepting A) (firstMet (c.accepting A) T)
+        (MetByMust (c.accepting A) (firstMet (c.accepting A) T) e.place) ∧
+      RepsFixed (c.accepting A) (firstMet (c.accepting A) T)
+        (MetByMust (c.accepting A) (firstMet (c.accepting A) T) e.place) ∧
+      (∀ σ, AskedM (c.accepting A) T e.place σ →
+        MustDem (c.accepting A) (firstMet (c.accepting A) T) e.place σ) ∧
+      (∀ ρ c', AskedM (c.accepting A) T e.place ρ → Done (c.accepting A) T ρ c' →
+        (∃ σ, MustDem (c.accepting A) (firstMet (c.accepting A) T) e.place σ ∧
+          Canon (c.accepting A) (firstMet (c.accepting A) T) 0 σ c') ∧
+        Canon (c.accepting A) (firstMet (c.accepting A) T) 0 c' c') ∧
+      (∀ ρ π s n, AskedM (c.accepting A) T e.place ρ → Loop (c.accepting A) T 0 ρ s π →
         FirstRoot (Place.path π) s n →
-        (∃ d, (c.accepting A L).ctx.evidence.site (zeroToOne ((Place.path π).take n)) = some d) ∧
-        (∃ dd, IsRoot (c.accepting A L) ((Place.path π).take n) dd) ∧
+        (∃ d, (c.accepting A).ctx.evidence.site (zeroToOne ((Place.path π).take n)) = some d) ∧
+        (∃ dd, IsRoot (c.accepting A) ((Place.path π).take n) dd) ∧
         oP (Below ((Place.path π).take n) ((Place.path π).take n)) π) := by
   have E := env_accepting hS
-  have hg : GoodP (c.accepting A L) A e.place := answer_good_accepting hS _ hT e he
+  have hg : GoodP (c.accepting A) A e.place := answer_good_accepting hS _ hT e he
   have hF := entry_region_accepting hS hT he
-  have hRegion : ∀ T, GoodMet (c.accepting A L) T → ∀ σ,
-      MustDem (c.accepting A L) (firstMet (c.accepting A L) T) e.place σ →
-      HoldF (Region (c.accepting A L)) σ.frame := by
+  have hRegion : ∀ T, GoodMet (c.accepting A) T → ∀ σ,
+      MustDem (c.accepting A) (firstMet (c.accepting A) T) e.place σ →
+      HoldF (Region (c.accepting A)) σ.frame := by
     intro T hG σ hσ
     have hch := firstMet_choice E (goodMet_roots hG)
     obtain ⟨ρ, hρ, hd⟩ := hσ
     obtain ⟨hgρ, hFρ⟩ := mustChain_region E hG hch hg hF hρ
     exact (demRaw_metGood E hG hch hgρ hFρ hd).1
-  have hG : GoodMet (c.accepting A L) T :=
+  have hG : GoodMet (c.accepting A) T :=
     run_good E (fun T hG ρ hρ => hRegion T hG ρ (askedM_mustDem E hG hg hF hρ)) hR
   have hch := firstMet_choice E (goodMet_roots hG)
   obtain ⟨hok, hfx⟩ := reps_metByMust E hG hg hF
-  have hD := fun σ (h : AskedM (c.accepting A L) T e.place σ) => askedM_mustDem E hG hg hF h
+  have hD := fun σ (h : AskedM (c.accepting A) T e.place σ) => askedM_mustDem E hG hg hF h
   refine ⟨hG, hch, hok, hfx, hD, fun ρ c' hρ hd => ?_, fun ρ π s n hρ hl hf => ?_⟩
   · have hc := done_canon E hG hch (hRegion T hG ρ (hD ρ hρ)) hd
     obtain ⟨ρ', h1, h2⟩ := hD ρ hρ

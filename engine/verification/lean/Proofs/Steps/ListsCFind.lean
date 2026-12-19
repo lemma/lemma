@@ -46,8 +46,8 @@ theorem scanPost_prepend {nodes : List ir.program.Node} {heap : eval.heap.Heap} 
       rwa [List.append_assoc, List.singleton_append] at this
     | Need q k => simp [ScanPost, hr] at h
 
-theorem lc_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es) :
+theorem lc_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
     MemoReads ctx.program.exprs.nodes.val heap memo es ∧
     WfHeap ctx.program.exprs.nodes.val heap ∧ WfExprs ctx.program.exprs.nodes.val :=
   ⟨hE.memoReads, hE.2.1.2.2.1, hE.2.1.1.1⟩
@@ -72,7 +72,7 @@ theorem find_reads_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (hroom : ListRoom heap)
     (hΦ : FrameRep nodes heap place.frame.val Φ) (hop : ExprRep nodes place.expr.val op)
     (hce : ExprRep nodes cond.val ce)
-    (hx : ValueRep nodes heap v.val x) (hts : x.asList? = some ts) (h30 : ts.length ≤ 2 ^ 30)
+    (hx : ValueRep nodes heap v.val x) (hts : x.asList? = some ts) (h30 : ts.length ≤ (Usize.max / 64))
     (hp : PlaceRep nodes heap p π0) (hm : m.val ≤ ts.length)
     (hall : ∀ j (hj : j < ts.length), j < m.val →
       Memo.ofEntries es ⟨Φ.extend op ts[j] (j + 1), ce⟩ ≠ none) :
@@ -111,13 +111,13 @@ theorem find_reads_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
         exact ⟨i2, h, by simpa using h2⟩
       obtain ⟨⟨f, heap2⟩, hr3, hg2, hFr, hf2⟩ := spec_imp_exists
         (lc_frame_extend heap1 place.frame place.expr t i2 Φ op ts[k.val] (k.val + 1) hwf hprog
-          (by omega) hΦ hop hT1 ⟨hi2, by show k.val + 1 < 4294967296; omega⟩)
+          (by omega) hΦ hop hT1 (hi2 ▸ WordRep.of_val i2))
       dsimp only at hg2 hFr hf2
       have e2 : heap2 = heap1 := hf2 ⟨f0, hf0⟩
       subst e2
       have hcap : reads.val.length < Usize.max := by
         have h1 := hreads.length_eq
-        have h2 := hroom.1
+        have h2 := hroom.slack
         simp only [List.length_cons, List.length_take, lb_elementPlaces_length] at h1
         omega
       obtain ⟨reads1, hp1, hreads1⟩ := spec_imp_exists
@@ -145,15 +145,15 @@ def FindStopRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (k : Nat)
 
 /-- One iteration of the loop of `find`, at the element `k` of `ts`, before it stops: the
 condition is read, and it needs its place, or the loop goes on (to stop there or not). -/
-theorem find_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem find_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (i i1 cond v n : Usize) (p : eval.outcome.Place) (Φ : Frame) (op ce : Expr) (x : Value)
     (ts : List Ir.Thunk)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap i.val Φ)
     (hop : ExprRep ctx.program.exprs.nodes.val i1.val op)
     (hce : ExprRep ctx.program.exprs.nodes.val cond.val ce)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x) (hts : x.asList? = some ts)
-    (hn : n.val = ts.length) (h30 : ts.length ≤ 2 ^ 30)
+    (hn : n.val = ts.length) (h30 : ts.length ≤ (Usize.max / 64))
     (k : Usize) (pre : List Place) (hk : k.val < ts.length) :
     (findScan (Memo.ofEntries es) c op Φ ce (k.val + 1) (ts.drop k.val) = .stuck ∧
       ∃ e, eval.steps_lists.step_find_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo i i1 cond p v n
@@ -183,7 +183,7 @@ theorem find_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
     have := hg1.2.2.1; have := hroom.len 4 (by omega); omega
   obtain ⟨⟨f, heap2⟩, hr3, hg2, hFr, hf2⟩ := spec_imp_exists
     (lc_frame_extend heap1 i i1 t i2 Φ op ts[k.val] (k.val + 1) hg1.2.1 hprog hlen1
-      (frameMono hg1.1 hΦ) hop hT1 ⟨hi2, by show k.val + 1 < 4294967296; omega⟩)
+      (frameMono hg1.1 hΦ) hop hT1 (hi2 ▸ WordRep.of_val i2))
   dsimp only at hg2 hFr hf2
   have hext12 : HeapExtends heap heap2 := HeapSpec.heapExtends_trans hg1.1 hg2.1
   have hm2 : MemoReads ctx.program.exprs.nodes.val heap2 memo es :=
@@ -266,15 +266,15 @@ theorem find_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
 
 /-- The loop of `find` stopped at the element `k1`, whose condition is true: the element is forced,
 and the reads are the list, the conditions up to `k1`, and what forcing reads. -/
-theorem find_found {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem find_found {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (i i1 cond v n : Usize) (p : eval.outcome.Place) (Φ : Frame) (op le ce : Expr) (x : Value)
     (ts : List Ir.Thunk)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap i.val Φ)
     (hop : ExprRep ctx.program.exprs.nodes.val i1.val op)
     (hce : ExprRep ctx.program.exprs.nodes.val cond.val ce)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x) (hts : x.asList? = some ts)
-    (h30 : ts.length ≤ 2 ^ 30)
+    (h30 : ts.length ≤ (Usize.max / 64))
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p ⟨Φ, le⟩)
     (k1 k' : Usize) (hk : k1.val < ts.length)
     (hM : Memo.ofEntries es ⟨Φ.extend op ts[k1.val] (k1.val + 1), ce⟩ = some (.val (.bool true)))
@@ -320,7 +320,7 @@ theorem find_found {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L
       findScan (Memo.ofEntries es) c op Φ ce (k1.val + 1)
         (ts[k1.val] :: List.drop (k1.val + 1) ts) := by rw [hdrop]
   obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ :=
-    helper_force ctx heap c L memo es t ts[k1.val] hE.core hT1
+    helper_force ctx heap c memo es t ts[k1.val] hE.core hT1
   have hpush : ∀ (rt : alloc.vec.Vec eval.outcome.Place) (rs : List Place)
       (hrt : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) rt.val rs),
       rs.length ≤ 2 →
@@ -331,7 +331,7 @@ theorem find_found {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L
     intro rt rs hrt hrs
     have hcap : reads.val.length + rt.val.length ≤ Usize.max := by
       have h1 := hrt.length_eq
-      have h2 := hroom.1
+      have h2 := hroom.slack
       have h4 := hreads.length_eq
       rw [List.length_cons, List.length_append, List.length_take_of_le
         (by rw [lb_elementPlaces_length]; omega)] at h4
@@ -395,15 +395,15 @@ theorem find_found {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L
 
 /-- The loop of `find` stopped at the element `k1`, whose condition is no value: that is the
 outcome, and the reads are the list and the conditions up to `k1`. -/
-theorem find_noValue {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem find_noValue {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (i i1 cond v n : Usize) (p : eval.outcome.Place) (Φ : Frame) (op le ce : Expr) (x : Value)
     (ts : List Ir.Thunk)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap i.val Φ)
     (hop : ExprRep ctx.program.exprs.nodes.val i1.val op)
     (hce : ExprRep ctx.program.exprs.nodes.val cond.val ce)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x) (hts : x.asList? = some ts)
-    (h30 : ts.length ≤ 2 ^ 30)
+    (h30 : ts.length ≤ (Usize.max / 64))
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p ⟨Φ, le⟩)
     (k1 k' : Usize) (hk : k1.val < ts.length) (o : eval.outcome.Outcome) (o0 : Outcome)
     (hM : Memo.ofEntries es ⟨Φ.extend op ts[k1.val] (k1.val + 1), ce⟩ = some o0)
@@ -453,15 +453,15 @@ theorem find_noValue {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} 
     simpa using hreads
 
 /-- The loop of `find`, at the end of the list: no element has a true condition. -/
-theorem find_end {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem find_end {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (i i1 cond v n : Usize) (p : eval.outcome.Place) (Φ : Frame) (op le ce : Expr) (x : Value)
     (ts : List Ir.Thunk)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap i.val Φ)
     (hop : ExprRep ctx.program.exprs.nodes.val i1.val op)
     (hce : ExprRep ctx.program.exprs.nodes.val cond.val ce)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x) (hts : x.asList? = some ts)
-    (hn : n.val = ts.length) (h30 : ts.length ≤ 2 ^ 30)
+    (hn : n.val = ts.length) (h30 : ts.length ≤ (Usize.max / 64))
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p ⟨Φ, le⟩)
     (k : Usize) (hk : k.val = ts.length)
     (hall : ∀ j (hj : j < ts.length), j < k.val →
@@ -483,7 +483,7 @@ theorem find_end {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L :
       hΦ hop hce hx hts h30 hp (by omega) (fun j hj hjn => hall j hj (by omega)))
   dsimp only at hh2 hreads
   subst hh2
-  have hroom2 : heap2.cells.val.length + 4 ≤ Usize.max := by have := hroom.1; omega
+  have hroom2 : heap2.cells.val.length + 4 ≤ Usize.max := by have := hroom.slack; omega
   have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap2
       (eval.heap.Requirement.Match (alloc.vec.Vec.new Usize)) (.match_ []) := by
     simp [Lists.RequirementRep, ids, alloc.vec.Vec.new]
@@ -501,15 +501,15 @@ theorem find_end {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L :
 /-- The loop of `find`, from the element `k` (before it stops): it is `findScan` of the elements
 from there, and it panics when `findScan` is stuck. The conditions of the elements before `k` have
 outcomes, and the reads are the list and the conditions up to where the loop stops. -/
-theorem find_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem find_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (i i1 cond v n : Usize) (p : eval.outcome.Place) (Φ : Frame) (op le ce : Expr) (x : Value)
     (ts : List Ir.Thunk)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap i.val Φ)
     (hop : ExprRep ctx.program.exprs.nodes.val i1.val op)
     (hce : ExprRep ctx.program.exprs.nodes.val cond.val ce)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x) (hts : x.asList? = some ts)
-    (hn : n.val = ts.length) (h30 : ts.length ≤ 2 ^ 30)
+    (hn : n.val = ts.length) (h30 : ts.length ≤ (Usize.max / 64))
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p ⟨Φ, le⟩) :
     ∀ (m : Nat) (k : Usize),
       ts.length - k.val = m → k.val ≤ ts.length →

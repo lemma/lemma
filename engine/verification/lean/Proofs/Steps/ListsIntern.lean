@@ -84,7 +84,7 @@ theorem intern_grew {nodes : List ir.program.Node} (heap : eval.heap.Heap) (d : 
 
 theorem value_list_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (thunks : alloc.vec.Vec Usize) (ts : List Ir.Thunk) (hwf : WfHeap nodes heap)
-    (hroom : heap.cells.val.length + 2 ≤ Usize.max) (hl30 : thunks.val.length ≤ 2 ^ 30)
+    (hroom : heap.cells.val.length + 2 ≤ Usize.max) (hl30 : thunks.val.length ≤ Usize.max / 64)
     (hts : List.Forall₂ (ThunkRep nodes heap) (ids thunks) ts) :
     eval.cells.value_list heap thunks ⦃ r => Grew nodes heap r.2 1 ∧
       ValueRep nodes r.2 r.1.val (.list ts) ⦄ := by

@@ -82,7 +82,7 @@ theorem forall₂_keys {w : List (Usize × plan.measures.Wide)} {v : List (Usize
 
 /-- A well formed list of `i64` exponents stands for the dimension whose exponents it holds. -/
 theorem dimListRep_of {n : Nat} {B : Nat} {w : List (Usize × plan.measures.Wide)}
-    {v : List (Usize × I64)} {d : Dimension} (hn : n ≤ nameLimit) (hw : WDimOk n B w)
+    {v : List (Usize × I64)} {d : Dimension} (hn : n ≤ measureLimit) (hw : WDimOk n B w)
     (hr : List.Forall₂ (fun (p : Usize × plan.measures.Wide) (q : Usize × I64) =>
       q.1 = p.1 ∧ q.2.val = wint p.2) w v)
     (hd : ∀ m, wval w m = d m) : DimListRep v d := by
@@ -105,7 +105,7 @@ theorem small_wide {n : Nat} (space : DimRoom n) {w : List (Usize × plan.measur
   intro p hp
   have := (hw.2 p hp).2.2.2
   rw [wint_natAbs] at this
-  exact small_of_le this (by have := space.2; omega)
+  exact small_of_le this (by have := space.2.1; omega)
 
 theorem dim_spec_of_room {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
     (hp : DimRoom P.measures.length) (hP : P.Encodable) (m : Usize) :
@@ -123,7 +123,7 @@ theorem dim_spec_of_room {rp : ir.program.Program} {P : Program} (h : ProgramRep
   cases o with
   | some v =>
     simp only [deref_val] at ho
-    exact dimListRep_of (le_of_lt hn) hw1 ho (fun m' => hw2 m')
+    exact dimListRep_of hp.2.2 hw1 ho (fun m' => hw2 m')
   | none =>
     obtain ⟨p, hpm, hp2⟩ := ho
     simp only [deref_val] at hpm
@@ -161,7 +161,7 @@ theorem comb_loop_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep r
   have hmax : fs.val.length ≤ Usize.max := fs.property
   have hmax64 := dim_usize_max hp
   have space := DimRoom.of_wide hp hn
-  have capacity := space.2
+  have capacity := space.2.1
   have hnl : P.measures.length < 2 ^ 32 := by unfold nameLimit at hn; omega
   unfold plan.measures.comb_dim_wide_loop
   apply loop.spec_decr_nat
@@ -253,7 +253,7 @@ theorem comb_dim_spec' {rp : ir.program.Program} {P : Program} (h : ProgramRep r
   have hmax : fs.val.length ≤ Usize.max := fs.property
   have hmax64 := dim_usize_max hp
   have space := DimRoom.of_wide hp hn
-  have capacity := space.2
+  have capacity := space.2.1
   unfold plan.measures.comb_dim plan.measures.comb_dim_wide
   have hloop := comb_loop_spec h hP fs fl hr (alloc.vec.Vec.new (Usize × plan.measures.Wide)) 0#usize
     (by simp) (by simp [WDimOk, alloc.vec.Vec.new]) (by intro m; simp [wval, csum, alloc.vec.Vec.new])
@@ -275,7 +275,7 @@ theorem comb_dim_spec' {rp : ir.program.Program} {P : Program} (h : ProgramRep r
   cases o with
   | some v =>
     simp only [deref_val] at ho
-    exact dimListRep_of (le_of_lt hn) hw1 ho hv
+    exact dimListRep_of space.2.2 hw1 ho hv
   | none =>
     obtain ⟨p, hpm, hp2⟩ := ho
     simp only [deref_val] at hpm

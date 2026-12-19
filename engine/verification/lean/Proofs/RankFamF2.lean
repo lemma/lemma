@@ -58,11 +58,11 @@ theorem root_instReq {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) :
 theorem StructuralSetup.root_rank {c : Ctx} {A : Annotations} (hS : StructuralSetup c A)
     {π : Place} (hπ : c.RootPlace π) : FramedR c A π := by
   obtain ⟨D, m, hD, hm, rfl⟩ := hπ
-  have hi : InstTyFor .structural c.prog A c.rootInstance := InstTy.mk (by simp) (by simp)
+  have hi : InstTy c.prog A c.rootInstance := InstTy.mk (by simp) (by simp)
   have hD' : c.prog.definitions[c.rootInstance.definition]? = some D := hD
   obtain ⟨ht1, ht2⟩ := memberPlace_tied hi hD' hm
-  have hF : FramedGFor .structural c A ⟨c.rootInstance.frame m.label, m.expr⟩ :=
-    FramedG.of_typed (framed_root (infraFor .structural) hS.typed ⟨D, m, hD, hm, rfl⟩)
+  have hF : FramedG c A ⟨c.rootInstance.frame m.label, m.expr⟩ :=
+    FramedG.of_typed (framed_root (infra) hS.typed ⟨D, m, hD, hm, rfl⟩)
   refine ⟨hF, ht1, ht2, ?_⟩
   have hcl : ∀ Ψ, (fun Ψ : Frame => Ψ = c.rootInstance.sizeFrame) Ψ → FrameClosed c A
       (fun Ψ : Frame => Ψ = c.rootInstance.sizeFrame) Ψ := by
@@ -81,14 +81,14 @@ theorem StructuralSetup.root_rank {c : Ctx} {A : Annotations} (hS : StructuralSe
         Instance.arguments] at hl
     · intro d hd
       exact (((Ctx.sitesRight c) _ _).mp hd).root_eq rfl
-    · intro x d Γ ns ops a hd hocc
-      obtain ⟨hΓ, hns⟩ := OccR.of_noBinders hocc rfl
-      subst hΓ hns
+    · intro x d Γ ops a hd hocc
+      have hΓ := OccR.of_noBinders hocc rfl
+      subst hΓ
       subst hd
-      exact ((infraFor .structural).frameOfInstance c.prog A _ hi).2
+      exact ((infra).frameOfInstance c.prog A _ hi).2
   exact frameRk_of_sizeFrame hcl rfl _
 
 theorem rootsRank : RootsRank :=
-  fun _ _ _ _ hS hr => hS.structural.root_rank hr
+  fun _ _ _ hS hr => hS.structural.root_rank hr
 
 end Lemma.Ir

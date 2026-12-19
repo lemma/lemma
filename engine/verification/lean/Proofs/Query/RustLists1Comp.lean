@@ -23,7 +23,7 @@ namespace AbsStep
 open Classical
 open QueryDepthW Family Decide RecordJoin
 
-variable {w : World} {b : Bool}
+variable {w : Late.World} {b : Bool}
 
 /-! ## The places read, by the places looked at -/
 
@@ -41,7 +41,7 @@ theorem take_scan {R : Place → ARec} {ps : List Place} :
 /-- **The places below `junctionReads`** of the places looked at are the places that the runs of
 the junction over `ps` read. -/
 theorem jscan_read_iff {R : Place → ARec} {ps : List Place} (hnd : ps.Nodup)
-    (hA : ∀ ρ ∈ jScan b R ps, ARec.Rep w ρ (R ρ)) (ρ : Place) :
+    (hA : ∀ ρ ∈ jScan b R ps, Late.ARec.Rep w ρ (R ρ)) (ρ : Place) :
     ρ ∈ ps.take (junctionReads b ((jScan b R ps).map fun ρ => (R ρ).rep)) ↔
       ∃ M rs os, GetJunction M b ps rs os ∧ Valid w M rs ∧ ρ ∈ rs := by
   rw [jread_scan hA, take_scan]
@@ -75,7 +75,7 @@ theorem junctionReads_pos_iff : ∀ {rs : List ARep}, rs ≠ [] →
 
 /-- **A run of the junction exists** unless there is a place and none is read. -/
 theorem jscan_run_iff {R : Place → ARec} {ps : List Place} (hnd : ps.Nodup)
-    (hA : ∀ ρ ∈ jScan b R ps, ARec.Rep w ρ (R ρ)) :
+    (hA : ∀ ρ ∈ jScan b R ps, Late.ARec.Rep w ρ (R ρ)) :
     ¬ (0 < ps.length ∧ junctionReads b ((jScan b R ps).map fun ρ => (R ρ).rep) = 0) ↔
       ∃ M rs os, GetJunction M b ps rs os ∧ Valid w M rs := by
   have hc := junctionCompletes_iff (w := w) b (jScan_nodup hnd) (f2_of_mem hA)
@@ -99,7 +99,7 @@ theorem jscan_run_iff {R : Place → ARec} {ps : List Place} (hnd : ps.Nodup)
 of their operands. -/
 theorem andOr_read_iff {Φ : Frame} {x : Expr} {es : List Expr}
     (hx : (x = .and es ∧ b = false) ∨ (x = .or es ∧ b = true)) (ρ : Place) :
-    (∃ M rs o, AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
+    (∃ M rs o, Late.AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
       ∃ M rs os, GetJunction M b (andOrPlaces Φ es) rs os ∧ Valid w M rs ∧ ρ ∈ rs := by
   unfold andOrPlaces
   constructor
@@ -107,12 +107,12 @@ theorem andOr_read_iff {Φ : Frame} {x : Expr} {es : List Expr}
     have run : ∃ os, GetJunction M b (es.map fun e => (⟨Φ, e⟩ : Place)) rs os := by
       rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
       · cases hA with
-        | step hs _ _ _ =>
+        | step hs _ _ =>
           cases hs with
           | and hj _ => exact ⟨_, hj⟩
         | keys hx => rcases hx with ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
       · cases hA with
-        | step hs _ _ _ =>
+        | step hs _ _ =>
           cases hs with
           | or hj _ => exact ⟨_, hj⟩
         | keys hx => rcases hx with ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
@@ -120,27 +120,25 @@ theorem andOr_read_iff {Φ : Frame} {x : Expr} {es : List Expr}
     obtain ⟨rs2, os2, hj2, hm2, -⟩ := getJunction_eraseDups hj
     exact ⟨M, rs2, os2, hj2, valid_of_mem hm2 hV, (hm2 ρ).mp hρ⟩
   · rintro ⟨M, rs', os', hj', hV', hm'⟩
-    obtain ⟨o, ho, -⟩ := junction_some b os'
+    obtain ⟨o, ho⟩ := junction_some b os'
     obtain ⟨rs1, os1, hj1, hm1, hS⟩ := getJunction_of_eraseDups hj'
     have ho1 : junction b os1 = some o := by rw [junction_srcEq hS]; exact ho
     refine ⟨M, rs1, o, ?_, valid_of_mem (fun r => (hm1 r).symm) hV', (hm1 ρ).mpr hm'⟩
     rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · exact AStep.step (Step.and hj1 ho1) (not_element_of (by intro k h; cases h)) (no_bodyOp rfl)
-        (junction_depth ho1 _)
-    · exact AStep.step (Step.or hj1 ho1) (not_element_of (by intro k h; cases h)) (no_bodyOp rfl)
-        (junction_depth ho1 _)
+    · exact Late.AStep.step (Step.and hj1 ho1) (not_element_of (by intro k h; cases h)) (no_bodyOp rfl)
+    · exact Late.AStep.step (Step.or hj1 ho1) (not_element_of (by intro k h; cases h)) (no_bodyOp rfl)
 
 /-- The reads of `any` and `all` over the one list `v` of their list place: when a run of the
 junction over the conditions exists, the list and the reads of the runs. -/
 theorem anyAll_read_iff {Φ : Frame} {l cond x : Expr} {v : Value} {ts : List Thunk}
     (hx : (x = .any l cond ∧ b = true) ∨ (x = .all l cond ∧ b = false))
-    (hpin : ∀ o, MayOut w ⟨Φ, l⟩ o ↔ o = .val v) (hv : v.asList? = some ts)
+    (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v) (hv : v.asList? = some ts)
     (hch : ¬ w.Changes ⟨Φ, l⟩) (ρ : Place) :
-    (∃ M rs o, AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
+    (∃ M rs o, Late.AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
       (∃ M rs os, GetJunction M b (elementPlaces x Φ ts cond) rs os ∧ Valid w M rs) ∧
       (ρ = ⟨Φ, l⟩ ∨
         ∃ M rs os, GetJunction M b (elementPlaces x Φ ts cond) rs os ∧ Valid w M rs ∧ ρ ∈ rs) := by
-  have hinv : ∀ M rs o, AStep w M ⟨Φ, x⟩ rs o → Valid w M rs →
+  have hinv : ∀ M rs o, Late.AStep w M ⟨Φ, x⟩ rs o → Valid w M rs →
       ∃ rs' os, GetJunction M b (elementPlaces x Φ ts cond) rs' os ∧ rs = ⟨Φ, l⟩ :: rs' := by
     intro M rs o hA hV
     rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
@@ -182,9 +180,9 @@ theorem aRep_empty_size0 : ARep.empty.size = 0 := by
 the operands, from `Gathered::new`): when every place that the scan looks at is given, the rep is
 exact for the closure of the outcomes of the abstract step, the reads (each once) are its reads, and
 `any` says whether it has an outcome. -/
-theorem andOr_junction_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
+theorem andOr_junction_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {look : eval.query.astep.Look} {gv : List Place} {R : Place → ARec}
-    (hrr : ReadRepsRep nodes heap look.reps gv R) (hE : ∀ ρ ∈ gv, ARec.Rep w ρ (R ρ))
+    (hrr : ReadRepsRep nodes heap look.reps gv R) (hE : ∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ))
     (hsz : ∀ ρ ∈ gv, (R ρ).rep.size + 2 ≤ Usize.max)
     {Φ : Frame} {op : Expr} {es : List Expr} {b : Bool}
     (hx : (op = .and es ∧ b = false) ∨ (op = .or es ∧ b = true))
@@ -194,14 +192,14 @@ theorem andOr_junction_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes 
     (hroomH : heap.cells.val.length + (andOrPlaces Φ es).length + 3 ≤ Usize.max)
     (hroomR : (andOrPlaces Φ es).length + 3 ≤ Usize.max) :
     eval.query.astep.lists.junction heap look none ps b g ⦃ x =>
-      (∀ q, x.1 = .Err q → x.2.1 = heap ∧ x.2.2 = g ∧ ∃ k π,
+      (∀ e, x.1 = .Err e → x.2.1 = heap ∧ x.2.2 = g ∧ ∃ q k π, e = .Need q ∧
         (jScan b R (andOrPlaces Φ es))[k]? = some π ∧ π ∉ gv ∧
         (∀ ρ ∈ (jScan b R (andOrPlaces Φ es)).take k, ρ ∈ gv) ∧ ps.val[k]? = some q) ∧
       (∀ u, x.1 = .Ok u → (∀ ρ ∈ jScan b R (andOrPlaces Φ es), ρ ∈ gv) ∧
         Grew nodes heap x.2.1 ((andOrPlaces Φ es).length + 1) ∧
         ∃ C rs', GatheredRep nodes x.2.1 x.2.2 C rs' x.2.2.any ∧
           Exact (Clo (StepOut w ⟨Φ, op⟩)) C ∧ rs'.Nodup ∧
-          (∀ ρ, ρ ∈ rs' ↔ ∃ M rs o, AStep w M ⟨Φ, op⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ∧
+          (∀ ρ, ρ ∈ rs' ↔ ∃ M rs o, Late.AStep w M ⟨Φ, op⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ∧
           (x.2.2.any = true ↔ ∃ o, StepOut w ⟨Φ, op⟩ o)) ⦄ := by
   have hnd : (andOrPlaces Φ es).Nodup := nodup_eraseDups _
   apply spec_mono (junction_exact_spec (w := w) hn hw hrr hE hsz (list := none) (lam := none) trivial hp hnd b hg
@@ -209,7 +207,7 @@ theorem andOr_junction_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes 
   rintro x ⟨herr, hok⟩
   refine ⟨herr, fun u hu => ?_⟩
   obtain ⟨hgv, hG, C, rs', hgC, hC, -, hrs', hany⟩ := hok u hu
-  have hA' : ∀ ρ ∈ jScan b R (andOrPlaces Φ es), ARec.Rep w ρ (R ρ) := fun ρ h => hE ρ (hgv ρ h)
+  have hA' : ∀ ρ ∈ jScan b R (andOrPlaces Φ es), Late.ARec.Rep w ρ (R ρ) := fun ρ h => hE ρ (hgv ρ h)
   have hS : RecordJoin.Union (fun _ => False) (AbsStep.JOut w b (andOrPlaces Φ es)) = StepOut w ⟨Φ, op⟩ := by
     funext o
     apply propext
@@ -241,13 +239,13 @@ the one list `v` of the list place, into any `Gathered`): when every place that 
 is given, the rep is exact for the closure of what it had joined with the outcomes of the abstract
 step, the reads are those it had and the reads of the abstract step, and `any` is set exactly when
 it was or the step has an outcome. -/
-theorem anyAll_junction_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
+theorem anyAll_junction_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {look : eval.query.astep.Look} {gv : List Place} {R : Place → ARec}
-    (hrr : ReadRepsRep nodes heap look.reps gv R) (hE : ∀ ρ ∈ gv, ARec.Rep w ρ (R ρ))
+    (hrr : ReadRepsRep nodes heap look.reps gv R) (hE : ∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ))
     (hsz : ∀ ρ ∈ gv, (R ρ).rep.size + 2 ≤ Usize.max)
     {Φ : Frame} {l cond op : Expr} {v : Value} {ts : List Thunk} {b : Bool}
     (hx : (op = .any l cond ∧ b = true) ∨ (op = .all l cond ∧ b = false))
-    (hpin : ∀ o, MayOut w ⟨Φ, l⟩ o ↔ o = .val v) (hv : v.asList? = some ts)
+    (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v) (hv : v.asList? = some ts)
     (hch : ¬ w.Changes ⟨Φ, l⟩)
     {rho : eval.outcome.Place} (hl : PlaceRep nodes heap rho ⟨Φ, l⟩)
     {ps : Slice eval.outcome.Place}
@@ -257,7 +255,7 @@ theorem anyAll_junction_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes
     (hroomH : heap.cells.val.length + ts.length + 3 ≤ Usize.max)
     (hroomR : rs.length + ts.length + 3 ≤ Usize.max) (hroomA : A.size + 2 ≤ Usize.max) :
     eval.query.astep.lists.junction heap look (some rho) ps b g ⦃ x =>
-      (∀ q, x.1 = .Err q → x.2.1 = heap ∧ x.2.2 = g ∧ ∃ k π,
+      (∀ e, x.1 = .Err e → x.2.1 = heap ∧ x.2.2 = g ∧ ∃ q k π, e = .Need q ∧
         (jScan b R (elementPlaces op Φ ts cond))[k]? = some π ∧ π ∉ gv ∧
         (∀ ρ ∈ (jScan b R (elementPlaces op Φ ts cond)).take k, ρ ∈ gv) ∧ ps.val[k]? = some q) ∧
       (∀ u, x.1 = .Ok u → (∀ ρ ∈ jScan b R (elementPlaces op Φ ts cond), ρ ∈ gv) ∧
@@ -265,7 +263,7 @@ theorem anyAll_junction_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes
         ∃ C rs', GatheredRep nodes x.2.1 x.2.2 C rs' x.2.2.any ∧
           Exact (Clo (Union T (StepOut w ⟨Φ, op⟩))) C ∧ C.size ≤ A.size ∧
           (rs.Nodup → rs'.Nodup) ∧
-          (∀ ρ, ρ ∈ rs' ↔ ρ ∈ rs ∨ ∃ M rs o, AStep w M ⟨Φ, op⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ∧
+          (∀ ρ, ρ ∈ rs' ↔ ρ ∈ rs ∨ ∃ M rs o, Late.AStep w M ⟨Φ, op⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ∧
           (x.2.2.any = true ↔ any = true ∨ ∃ o, StepOut w ⟨Φ, op⟩ o)) ⦄ := by
   have hnd := elementPlaces_nodup op Φ ts cond
   have hlen : (elementPlaces op Φ ts cond).length = ts.length := by simp [elementPlaces]
@@ -274,7 +272,7 @@ theorem anyAll_junction_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes
   rintro x ⟨herr, hok⟩
   refine ⟨herr, fun u hu => ?_⟩
   obtain ⟨hgv, hG, C, rs', hgC, hC, hCs, hrs', hany⟩ := hok u hu
-  have hA' : ∀ ρ ∈ jScan b R (elementPlaces op Φ ts cond), ARec.Rep w ρ (R ρ) :=
+  have hA' : ∀ ρ ∈ jScan b R (elementPlaces op Φ ts cond), Late.ARec.Rep w ρ (R ρ) :=
     fun ρ h => hE ρ (hgv ρ h)
   have hJ : AbsStep.JOut w b (elementPlaces op Φ ts cond) = StepOut w ⟨Φ, op⟩ := by
     funext o

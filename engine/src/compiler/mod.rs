@@ -5,8 +5,8 @@ pub use analysis::Analysis;
 mod api;
 pub use api::{
     Answer, Bound, Choice, Data, Document, Effective, Engine, Explanation, ExplanationGraph,
-    InputKind, InputValue, ListPipeline, ListStage, Needed, Outcome, Plan, Requirement, Spec,
-    SpecName, Value, Violation,
+    InputKind, InputValue, ListPipeline, ListStage, Needed, Outcome, Plan, Preview, Requirement,
+    Spec, SpecName, Value, Violation,
 };
 mod lower;
 mod resolve;
@@ -17,7 +17,6 @@ mod limits;
 mod literals;
 pub mod parsing;
 
-pub use crate::runtime::plan::reports::Limits;
 use crate::runtime::Artifact;
 pub use crate::runtime::Span;
 pub use error::Error as ParseError;
@@ -218,10 +217,9 @@ pub fn compile(
     file: &str,
     text: &str,
     root: Selection<'_>,
-    limits: Limits,
     resources: &ResourceLimits,
 ) -> Result<Artifact, Error> {
-    admitted(file, text, root, limits, resources).map(crate::runtime::Admitted::into_artifact)
+    admitted(file, text, root, resources).map(crate::runtime::Admitted::into_artifact)
 }
 
 /// Compile directly for execution on this host. Core admits the program once.
@@ -229,10 +227,9 @@ pub fn compile_plan(
     file: &str,
     text: &str,
     root: Selection<'_>,
-    limits: Limits,
     resources: &ResourceLimits,
 ) -> Result<crate::runtime::ExecutionPlan, Error> {
-    admitted(file, text, root, limits, resources)?
+    admitted(file, text, root, resources)?
         .prepare()
         .map_err(Error::Admission)
 }
@@ -241,13 +238,12 @@ fn admitted(
     file: &str,
     text: &str,
     root: Selection<'_>,
-    limits: Limits,
     resources: &ResourceLimits,
 ) -> Result<crate::runtime::Admitted, Error> {
     let (program, parsed) = parse(file, text, resources)?;
     let scopes = resolve::resolve(&parsed, text, &program, root, resources)?;
     let graph = lower::lower(&scopes)?;
-    lower::emit(graph, scopes, program, limits, resources, None)
+    lower::emit(graph, scopes, program, resources, None)
 }
 
 /// Compile a chronological list of numeric contributions over [selection.instant, end).
@@ -267,10 +263,9 @@ pub fn compile_history(
     file: &str,
     text: &str,
     history: History<'_>,
-    limits: Limits,
     resources: &ResourceLimits,
 ) -> Result<Artifact, Error> {
-    compile_histories(file, text, history, &[], limits, resources)
+    compile_histories(file, text, history, &[], resources)
 }
 
 /// Another view of the same selected calculation. Each view discovers its
@@ -288,13 +283,10 @@ pub fn compile_histories(
     text: &str,
     history: History<'_>,
     additional: &[HistoryOutput<'_>],
-    limits: Limits,
     resources: &ResourceLimits,
 ) -> Result<Artifact, Error> {
     let (program, parsed) = parse(file, text, resources)?;
-    lower::history::compile(
-        &parsed, text, program, history, additional, limits, resources,
-    )
+    lower::history::compile(&parsed, text, program, history, additional, resources)
 }
 
 fn parse(

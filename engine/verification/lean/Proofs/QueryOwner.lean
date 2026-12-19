@@ -1,6 +1,6 @@
 module
-public import Proofs.BoundCoverMain
-public import Proofs.BoundInstances
+public import Proofs.Cover.Main
+public import Proofs.Cover.Instances
 public import Specification.Ir.QueryWorld
 
 /-! The frame of a `given` of an answer is the frame of its member: its owner is the member the
@@ -36,9 +36,9 @@ theorem bodyFrames_owner (M : Memo) (op l : Expr) (S : Finset Frame) (ow : Optio
     · simp at hΦ
   · simp at hΦ
 
-theorem kids_owner (M : Memo) (S : Finset Frame) (F : Nat) (b : Bool) (a : Ann) (e : Expr)
+theorem kids_owner (M : Memo) (S : Finset Frame) (b : Bool) (a : Ann) (e : Expr)
     (ow : Option Nat) (h : ∀ Φ ∈ S, Φ.owner = ow) :
-    ∀ c ∈ Expr.kids M S F b a e, ∀ Φ ∈ c.2.2.2.2, Φ.owner = ow := by
+    ∀ c ∈ Expr.kids M S b a e, ∀ Φ ∈ c.2.2.2, Φ.owner = ow := by
   intro c hc Φ hΦ
   unfold Expr.kids at hc
   split at hc
@@ -53,21 +53,21 @@ theorem kids_owner (M : Memo) (S : Finset Frame) (F : Nat) (b : Bool) (a : Ann) 
   · obtain ⟨p, _, rfl⟩ := List.mem_map.mp hc
     exact h Φ hΦ
 
-theorem occS_owner (M : Memo) (ow : Option Nat) : ∀ (k : Nat) (S : Finset Frame) (F : Nat)
+theorem occS_owner (M : Memo) (ow : Option Nat) : ∀ (k : Nat) (S : Finset Frame)
     (b : Bool) (a : Ann) (e : Expr), (∀ Φ ∈ S, Φ.owner = ow) →
-    ∀ ν ∈ Expr.occS M k S F b a e, ∀ Φ ∈ ν.2.2.2.2, Φ.owner = ow
-  | 0, S, F, b, a, e, h, ν, hν => by simp [Expr.occS] at hν
-  | k + 1, S, F, b, a, e, h, ν, hν => by
+    ∀ ν ∈ Expr.occS M k S b a e, ∀ Φ ∈ ν.2.2.2, Φ.owner = ow
+  | 0, S, b, a, e, h, ν, hν => by simp [Expr.occS] at hν
+  | k + 1, S, b, a, e, h, ν, hν => by
     unfold Expr.occS at hν
     rcases List.mem_cons.mp hν with rfl | hν
     · exact h
     · obtain ⟨c, hc, hν⟩ := List.mem_flatMap.mp hν
-      exact occS_owner M ow k c.2.2.2.2 c.2.2.1 c.2.2.2.1 c.2.1 c.1
-        (kids_owner M S F b a e ow h c hc) ν hν
+      exact occS_owner M ow k c.2.2.2 c.2.2.1 c.2.1 c.1
+        (kids_owner M S b a e ow h c hc) ν hν
 
-theorem rootNodes_owner (M : Memo) (I : Finset Instance) (F0 : Nat)
+theorem rootNodes_owner (M : Memo) (I : Finset Instance)
     (ro : Option Nat × Expr × Ann) :
-    ∀ ν ∈ rootNodes M I F0 ro, ∀ Φ ∈ ν.2.2.2.2, Φ.owner = ro.1 := by
+    ∀ ν ∈ rootNodes M I ro, ∀ Φ ∈ ν.2.2.2, Φ.owner = ro.1 := by
   apply occS_owner
   intro Φ hΦ
   obtain ⟨i, _, rfl⟩ := Finset.mem_image.mp hΦ
@@ -93,9 +93,9 @@ theorem bodyFrames_pos (M : Memo) (op l : Expr) (S : Finset Frame)
     · simp at hΦ
   · simp at hΦ
 
-theorem kids_pos (M : Memo) (S : Finset Frame) (F : Nat) (b : Bool) (a : Ann) (e : Expr)
+theorem kids_pos (M : Memo) (S : Finset Frame) (b : Bool) (a : Ann) (e : Expr)
     (h : ∀ Φ ∈ S, 0 ∉ Φ.positions) :
-    ∀ c ∈ Expr.kids M S F b a e, ∀ Φ ∈ c.2.2.2.2, 0 ∉ Φ.positions := by
+    ∀ c ∈ Expr.kids M S b a e, ∀ Φ ∈ c.2.2.2, 0 ∉ Φ.positions := by
   intro c hc Φ hΦ
   unfold Expr.kids at hc
   split at hc
@@ -110,21 +110,21 @@ theorem kids_pos (M : Memo) (S : Finset Frame) (F : Nat) (b : Bool) (a : Ann) (e
   · obtain ⟨p, _, rfl⟩ := List.mem_map.mp hc
     exact h Φ hΦ
 
-theorem occS_pos (M : Memo) : ∀ (k : Nat) (S : Finset Frame) (F : Nat)
+theorem occS_pos (M : Memo) : ∀ (k : Nat) (S : Finset Frame)
     (b : Bool) (a : Ann) (e : Expr), (∀ Φ ∈ S, 0 ∉ Φ.positions) →
-    ∀ ν ∈ Expr.occS M k S F b a e, ∀ Φ ∈ ν.2.2.2.2, 0 ∉ Φ.positions
-  | 0, S, F, b, a, e, h, ν, hν => by simp [Expr.occS] at hν
-  | k + 1, S, F, b, a, e, h, ν, hν => by
+    ∀ ν ∈ Expr.occS M k S b a e, ∀ Φ ∈ ν.2.2.2, 0 ∉ Φ.positions
+  | 0, S, b, a, e, h, ν, hν => by simp [Expr.occS] at hν
+  | k + 1, S, b, a, e, h, ν, hν => by
     unfold Expr.occS at hν
     rcases List.mem_cons.mp hν with rfl | hν
     · exact h
     · obtain ⟨c, hc, hν⟩ := List.mem_flatMap.mp hν
-      exact occS_pos M k c.2.2.2.2 c.2.2.1 c.2.2.2.1 c.2.1 c.1
-        (kids_pos M S F b a e h c hc) ν hν
+      exact occS_pos M k c.2.2.2 c.2.2.1 c.2.1 c.1
+        (kids_pos M S b a e h c hc) ν hν
 
-theorem rootNodes_pos (M : Memo) (I : Finset Instance) (F0 : Nat)
+theorem rootNodes_pos (M : Memo) (I : Finset Instance)
     (ro : Option Nat × Expr × Ann) :
-    ∀ ν ∈ rootNodes M I F0 ro, ∀ Φ ∈ ν.2.2.2.2, 0 ∉ Φ.positions := by
+    ∀ ν ∈ rootNodes M I ro, ∀ Φ ∈ ν.2.2.2, 0 ∉ Φ.positions := by
   apply occS_pos
   intro Φ hΦ
   obtain ⟨i, _, rfl⟩ := Finset.mem_image.mp hΦ
@@ -134,8 +134,8 @@ end QueryOwner
 
 /-- The frame of a `given` of an answer in which every entry is of `PlacedIn` or read later is owned by
 the member that the `given` names. -/
-theorem given_owner_of_answer {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hA : IsAnswer c es)
+theorem given_owner_of_answer {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) {e : Entry}
     (he : e ∈ es) {Φ : Frame} {l : Nat} {fb : Option Expr} (hp : e.place = ⟨Φ, .given l fb⟩) :
     Φ.owner = some l := by
@@ -144,8 +144,8 @@ theorem given_owner_of_answer {c : Ctx} {A : Annotations} {L : Limits} {es : Lis
     rw [hp] at hπ
     simp only [Place.mk.injEq] at hπ
     obtain ⟨rfl, hν1⟩ := hπ
-    have hown := QueryOwner.rootNodes_owner _ _ _ ro ν hν Φ hΦ'
-    obtain ⟨o, ho, ho1⟩ := BoundProof.rootNodes_occ _ _ _ ro ν hν
+    have hown := QueryOwner.rootNodes_owner _ _ ro ν hν Φ hΦ'
+    obtain ⟨o, ho, ho1⟩ := BoundProof.rootNodes_occ _ _ ro ν hν
     have hog : o.1 = .given l fb := ho1.trans hν1.symm
     have hdef := hS.definitionOk hD
     unfold Definition.rootsOf at hro
@@ -167,29 +167,29 @@ theorem given_owner_of_answer {c : Ctx} {A : Annotations} {L : Limits} {es : Lis
 
 /-- No frame of a place of an answer in which every entry is of `PlacedIn` or read later binds an
 element at the position `0`: every position of an answer is at least 1. -/
-theorem entry_positions {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hA : IsAnswer c es)
+theorem entry_positions {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) {e : Entry}
     (he : e ∈ es) : 0 ∉ e.place.frame.positions := by
   rcases BoundProof.answer_cover hS hA hall e he with hr | hs
   · obtain ⟨d, D, ro, ν, hD, hro, hν, Φ', hΦ', hπ⟩ := BoundProof.mem_rootPlaces.mp hr
     rw [hπ]
-    exact QueryOwner.rootNodes_pos _ _ _ ro ν hν Φ' hΦ'
+    exact QueryOwner.rootNodes_pos _ _ ro ν hν Φ' hΦ'
   · obtain ⟨d, D, j, t, r, -, -, -, -, hπ⟩ := BoundProof.mem_sizeOfPlaces.mp hs
     rw [hπ]
     simp [Instance.sizeFrame, Frame.positions, Frame.bound]
 
 /-- No place of such an answer is the unknown element of a list. -/
-theorem entry_not_element {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hA : IsAnswer c es)
+theorem entry_not_element {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) {e : Entry}
     (he : e ∈ es) : ¬ e.place.IsElement := by
   rintro ⟨k, -, hk⟩
   exact entry_positions hS hA hall he (List.mem_of_getElem? hk)
 
 /-- The path of an instance that such an answer makes has no position `0`. -/
-theorem made_path {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hA : IsAnswer c es)
+theorem made_path {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ∀ (n : Nat) (i : Instance), i.path.length = n → BoundProof.Made c es i →
       Segment.position 0 ∉ i.path := by
@@ -224,8 +224,8 @@ theorem made_path {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
       · simp at h
 
 /-- The path of the instance of every place of such an answer has no position `0`. -/
-theorem entry_path {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hA : IsAnswer c es)
+theorem entry_path {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) {e : Entry}
     (he : e ∈ es) : Segment.position 0 ∉ e.place.frame.instance.path :=
   made_path hS hA hall _ _ rfl (BoundProof.answer_made hS hA hall e he)

@@ -16,7 +16,6 @@ use crate::runtime::{
         naturals::from_u128,
         rationals::{ratio, Rational},
     },
-    plan::reports::Limits,
 };
 use crate::runtime::{Artifact, Span};
 use std::collections::BTreeMap;

@@ -29,7 +29,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Ir.FramesSitedProof
 
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {w : World} {A : Annotations}
-  {L : Limits} {wid : Bool} {G : List Key → Prop}
+  {wid : Bool} {G : List Key → Prop}
 
 /-- **A place met new by a visit** of `π` in `node` from `a`, at the table `T'`, `ps'` and world
 `W'`, in the closure `a'`: the canonical place of a read of `π` followed (finished, met in `node`

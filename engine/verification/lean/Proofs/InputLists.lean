@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.Pl2Base
 public import Proofs.InputMember
 public import Proofs.Encode.IntakeSealed
-public import Proofs.Query.RustGraphKnownFallback
+public import Proofs.Query.SiteWalk
 public import Proofs.TypeSound.F_Read
 
 /-! List availability at a finite set of definition and member indices. -/
@@ -13,7 +13,7 @@ open Aeneas Aeneas.Std Result WP Lemma Lemma.Ir Lemma.Proofs
 
 namespace Lemma.Link.RoomUnit
 
-open Lemma.Link.Encode Lemma.Link.RoomSpan Lemma.Link.QueryGraphKnown Lemma.Link.HeapSpec
+open Lemma.Link.Encode Lemma.Link.RoomSpan Lemma.Link.QueryGraphKnown Lemma.Link.QueryGraph Lemma.Link.HeapSpec
 
 theorem unbound_application {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
     (hT : TablesRep ctx.program ctx.annotations ctx.tables) (hprog : ProgramRep ctx.program P)

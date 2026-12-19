@@ -57,7 +57,7 @@ fn fixture_tags() -> Tags {
         let (def, many) = match name {
             "show_list.json" | "show_minimal.json" => ("Show", false),
             "explanation_list.json" => ("ExplanationGraph", false),
-            "response_list.json" => ("Answer", false),
+            "response_list.json" | "response_exact.json" => ("Answer", false),
             "error_kind_variants.json" => ("Error", true),
             "literal_value_variants.json" => ("Value", true),
             "show_expressions.json" => ("ShowExpression", true),

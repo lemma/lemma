@@ -2,6 +2,7 @@ module
 public import Proofs.QueryRankDefs
 public import Proofs.QueryWorldTS
 public import Proofs.RankSpec
+public import Proofs.QuerySiteBase
 
 /-! The order of `μ`, the occurrences tied to a
 frame (`TiedW`) of parts, operands and bodies, and the operator of a binder in the frame outside, with
@@ -19,6 +20,23 @@ namespace Rank
 
 variable {w : World} {A : Annotations}
 
+/-- The hypotheses about a world that `μ` orders: its request is one of a plan, no request of
+the world gives a row that its request does not make (`World.Rows`), and a member that a request of
+the world may yet supply has a key that stands for the key of a member with a `given` and no
+fallback, at a site (`sup`). A row that a request may yet give may have rows of its own definition,
+which are the same instance (`rowPath`), so a world with such rows is not ordered. -/
+structure RHyp (w : World) (A : Annotations) : Prop extends TS.Hyp w A where
+  norows : ¬ w.Rows
+  sup : ∀ Φ l, w.Supplies Φ l → ∃ k, Key.Matches (Φ.keyOf l) k ∧
+    w.ctx.evidence.KeyOfNoFallback w.ctx.prog k ∧ w.ctx.evidence.KeyOf w.ctx.prog k
+
+instance : Coe (RHyp w A) (TS.Hyp w A) := ⟨RHyp.toHyp⟩
+
+/-- The widening world satisfies the hypotheses, for every `Ch`. -/
+theorem rhyp_widening {c : Ctx} {A : Annotations} (hS : Setup c A) (Ch : Place → Prop) :
+    RHyp (Ctx.wideningCh c Ch) A :=
+  ⟨TS.hyp_widening hS Ch, fun h => h, fun _ _ ⟨k, hm, _, hn, hk⟩ => ⟨k, hm, hn, hk⟩⟩
+
 /-! ## The least tied occurrence -/
 
 theorem tiedW_least {π : Place} (h : ∃ r l, TiedW w A π r l) :
@@ -35,7 +53,8 @@ theorem layerW_le {π : Place} {l : Nat} (h : TiedW w A π (rankW w A π) l) : l
   Nat.sInf_le h
 
 /-- The rows left on the path of the instance of a place. -/
-def rowsL (w : World) (π : Place) : Nat := w.rowLimit - Key.rows π.frame.instance.path
+noncomputable def rowsL (w : World) (π : Place) : Nat :=
+  w.rowDepth - Key.rows π.frame.instance.path
 
 /-- A place is below another that reads something, when it has a tied occurrence below each tied
 occurrence of the other: of a lower rank; or of its rank with fewer rows left; or with as many and a
@@ -78,38 +97,36 @@ theorem mu_lt_leaf {π ρ : Place} (hl : LeafW w ρ) (hnl : ¬ LeafW w π) : μ 
 
 /-- An occurrence tied to the frame whose scope types the frame, of an expression that is no size,
 gives its rank and layer. -/
-theorem tiedW_of {π : Place} {d : Nat} {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)}
+theorem tiedW_of {π : Place} {d : Nat} {Γ : Scope} {ops : List (Nat × Nat)}
     {a : Ann} (hs : ∀ m u, π.expr ≠ .sizeOf m u) (hd : d = π.frame.instance.definition)
-    (h : OccR w.ctx.prog A d Γ ns ops π.frame.operators π.frame.owner π.expr a)
-    (hF : FrameTyW w.ctx.prog A π.frame Γ ns) : TiedW w A π a.rank a.layer := by
-  refine ⟨d, Γ, ns, ops, a, hd, h, hF, ?_⟩
+    (h : OccR w.ctx.prog A d Γ ops π.frame.operators π.frame.owner π.expr a)
+    (hF : FrameTyW w.ctx.prog A π.frame Γ) : TiedW w A π a.rank a.layer := by
+  refine ⟨d, Γ, ops, a, hd, h, hF, ?_⟩
   rcases π with ⟨Φ, e⟩
   cases e <;> first | exact ⟨rfl, rfl⟩ | exact absurd rfl (hs _ _)
 
 /-- The rank and layer of a tied occurrence of an expression that is no size. -/
 theorem tiedW_inv {π : Place} {r l : Nat} (hs : ∀ m u, π.expr ≠ .sizeOf m u)
-    (h : TiedW w A π r l) : ∃ (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
+    (h : TiedW w A π r l) : ∃ (d : Nat) (Γ : Scope) (ops : List (Nat × Nat)) (a : Ann),
       d = π.frame.instance.definition ∧
-      OccR w.ctx.prog A d Γ ns ops π.frame.operators π.frame.owner π.expr a ∧
-      FrameTyW w.ctx.prog A π.frame Γ ns ∧ a.rank = r ∧ a.layer = l := by
-  obtain ⟨d, Γ, ns, ops, a, hd, ho, hF, hm⟩ := h
-  refine ⟨d, Γ, ns, ops, a, hd, ho, hF, ?_⟩
+      OccR w.ctx.prog A d Γ ops π.frame.operators π.frame.owner π.expr a ∧
+      FrameTyW w.ctx.prog A π.frame Γ ∧ a.rank = r ∧ a.layer = l := by
+  obtain ⟨d, Γ, ops, a, hd, ho, hF, hm⟩ := h
+  refine ⟨d, Γ, ops, a, hd, ho, hF, ?_⟩
   rcases π with ⟨Φ, e⟩
   cases e <;> first | exact hm | exact absurd rfl (hs _ _)
 
-variable {L : Limits}
-
 /-- A part of a tied place, read in its frame, that is no list operator and no `given`, is tied below
 it. -/
-theorem part_lt (H : TS.Hyp w A L) {Φ : Frame} {e p : Expr} (hp : p ∈ e.parts)
+theorem part_lt (H : TS.Hyp w A) {Φ : Frame} {e p : Expr} (hp : p ∈ e.parts)
     (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven) (hse : ∀ m u, e ≠ .sizeOf m u)
     (hne : ∃ r l, TiedW w A ⟨Φ, e⟩ r l) (hnl : ¬ LeafW w ⟨Φ, e⟩) :
     (∃ r l, TiedW w A ⟨Φ, p⟩ r l) ∧ μ w A ⟨Φ, p⟩ < μ w A ⟨Φ, e⟩ := by
-  have hR := H.setup.planned.haccepted.hranked
+  have hR := H.setup.planned.hranked
   have hpt : ∀ r l, TiedW w A ⟨Φ, e⟩ r l → ∃ pa : Ann, TiedW w A ⟨Φ, p⟩ pa.rank pa.layer ∧
       (pa.rank < r ∨ (pa.rank = r ∧ pa.layer < l)) := by
     intro r l h
-    obtain ⟨d, Γ, ns, ops, a, hd, hocc, hF, h1, h2⟩ := tiedW_inv hse h
+    obtain ⟨d, Γ, ops, a, hd, hocc, hF, h1, h2⟩ := tiedW_inv hse h
     obtain ⟨pa, hmem, hb⟩ := (hocc.ranked hR).exists_part hp
     refine ⟨pa, tiedW_of (hocc.part_not_sizeOf H.setup.structural hp hn hg) hd (OccR.part hocc hmem hn hg) hF, ?_⟩
     subst h1 h2

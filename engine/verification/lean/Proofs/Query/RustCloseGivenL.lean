@@ -20,7 +20,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Demand Lemma.Ir.Closure L
   Lemma.Link.QueryCanon Lemma.Link.QueryWorld Lemma.Link.QueryMust Lemma.Link.RoomLedger
 
 variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {w : World}
-  {A : Annotations} {L : Limits} {wid : Bool} {G : List Key → Prop}
+  {A : Annotations} {wid : Bool} {G : List Key → Prop}
 
 /-- **`path_push`** of a key of the universe or charged against the table, in the ledger: a step of
 the world of the run that changes only the heap. -/

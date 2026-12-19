@@ -1,7 +1,7 @@
 module
 public import Proofs.FinitePlaces
 public import Proofs.AnswerExtend
-public import Proofs.FiniteRequest
+public import Specification.Ir.Theorems
 public import Proofs.PlacedLaw
 public import Specification.Ir.Execution
 
@@ -18,18 +18,18 @@ open Classical BoundProof
 variable {c : Ctx} {G : Memo} {A : Annotations} {Lower : Place → Place → Prop}
 
 private theorem finite_cover_space (shape : Shaped c.prog A) (scope : Scoped c.prog A)
-    (ann : c.ann = A) (intake : c.FiniteIntake) (G : Memo) (labels : Limits) :
+    (ann : c.ann = A) (intake : c.Intake) (G : Memo) :
     ∃ space : Finset Place, ∀ es : List Entry, IsAnswer c es →
       (∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) →
       (∀ e ∈ es, G e.place = some e.outcome) → ∀ e ∈ es, e.place ∈ space := by
-  let I := instanceSpace intake A labels.rows G c.prog.definitions.length
-  refine ⟨(rootPlaces c.prog A labels.rows G I ++ sizeOfPlaces c.prog I).toFinset,?_⟩
+  let I := instanceSpace intake A G c.prog.definitions.length
+  refine ⟨(rootPlaces c.prog A G I ++ sizeOfPlaces c.prog I).toFinset,?_⟩
   intro es ok reachable consistent
   have facts : CoverFacts c A := ⟨shape,by
     unfold Ctx.evidence
     rw [ann]
     exact Evidence.ofPlan_agrees shape scope⟩
-  have cv := answer_cv_of_shape (L := labels) facts ok reachable
+  have cv := answer_cv_of_shape facts ok reachable
   have agree : ∀ π o, Memo.ofEntries es π = some o → G π = some o :=
     fun _ _ h => G_ofEntries ok.1 consistent h
   have sub : ∀ d D, c.prog.definitions[d]? = some D → answerInstances es d ⊆ I d := by
@@ -42,13 +42,12 @@ private theorem finite_cover_space (shape : Shaped c.prog A) (scope : Scoped c.p
 
 theorem WeakAssignment.complete (h : WeakAssignment c Lower G)
     (shape : Shaped c.prog A) (scope : Scoped c.prog A) (ann : c.ann = A)
-    (intake : c.FiniteIntake) {R : List Entry → Place → Prop}
+    (intake : c.Intake) {R : List Entry → Place → Prop}
     (keep : ∀ es new π, R es π → R (es ++ new) π)
     (placed : ∀ es π, R es π → PlacedIn c es π)
     (defined : ∀ es, GoodAnsR c R G es → ∀ π, R es π → G π ≠ none) :
     ∃ es, GoodAnsR c R G es ∧ ∀ π, R es π → HasEntry es π := by
-  -- The occurrence labels can be arbitrary. No inequality uses either component.
-  obtain ⟨space,cover⟩ := finite_cover_space shape scope ann intake G ⟨0,0⟩
+  obtain ⟨space,cover⟩ := finite_cover_space shape scope ann intake G
   let lengths := (Finset.range (space.card + 1)).filter fun n =>
     ∃ es, GoodAnsR c R G es ∧ es.length = n
   have member : ∀ es, GoodAnsR c R G es → es.length ∈ lengths := by
@@ -76,7 +75,7 @@ theorem GoodAnsR.agree {R : List Entry → Place → Prop} {es : List Entry}
 
 theorem WeakAssignment.sweep_of_structure (h : WeakAssignment c Lower G)
     (shape : Shaped c.prog A) (scope : Scoped c.prog A) (ann : c.ann = A)
-    (intake : c.FiniteIntake) : ∃ es, G.Agree (Memo.ofEntries es) ∧ Execution.Sweep c es := by
+    (intake : c.Intake) : ∃ es, G.Agree (Memo.ofEntries es) ∧ SweepLaw c es := by
   obtain ⟨es,hg,hc⟩ := h.complete shape scope ann intake
     (R := fun es π => Swept c (Memo.ofEntries es) π)
     (fun _ _ _ hs => Swept.mono (fun _ _ sub => ofEntries_append_some sub) hs)
@@ -86,20 +85,19 @@ theorem WeakAssignment.sweep_of_structure (h : WeakAssignment c Lower G)
 
 theorem WeakAssignment.total_of_structure (h : WeakAssignment c Lower G)
     (shape : Shaped c.prog A) (scope : Scoped c.prog A) (ann : c.ann = A)
-    (intake : c.FiniteIntake)
+    (intake : c.Intake)
     (defined : ∀ es, GoodAnsR c (PlacedIn c) G es → ∀ π, PlacedIn c es π → G π ≠ none) :
-    ∃ es, G.Agree (Memo.ofEntries es) ∧ Execution.Total c es := by
+    ∃ es, G.Agree (Memo.ofEntries es) ∧ TotalLaw c es := by
   obtain ⟨es,hg,hc⟩ := h.complete shape scope ann intake
     (fun _ _ _ hp => hp.append) (fun _ _ hp => hp) defined
   exact ⟨es,hg.agree,hg.1,fun π hp => hc π (hp.placedIn hc),placed_all hg.1 hg.2.1⟩
 
 /-- Theorem 2, the answer exists, from an assignment of outcomes to places. -/
-theorem answer_of_weak {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
+theorem answer_of_weak {c : Ctx} {A : Annotations} (hS : Setup c A)
     {Lower : Place → Place → Prop} {G : Memo} (h : WeakAssignment c Lower G) :
-    ∃ es, SweepLaw c (c.prog.bound A L.rows) es := by
-  obtain ⟨es,-,ok,covered,used⟩ := h.sweep_of_structure hS.planned.haccepted.hshaped
-    hS.planned.haccepted.hscope hS.ann (finiteIntake_iff.mpr ⟨_,hS.intake⟩)
-  exact ⟨es,ok,covered,answerWithinBound c A L hS es ok
-    (fun i e he => (used i e he).imp_left swept_placedIn),used⟩
+    ∃ es, SweepLaw c es := by
+  obtain ⟨es,-,law⟩ := h.sweep_of_structure hS.planned.hshaped
+    hS.planned.hscope hS.ann (hS.intake)
+  exact ⟨es,law⟩
 
 end Lemma.Ir

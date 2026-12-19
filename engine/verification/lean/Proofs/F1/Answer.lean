@@ -1,6 +1,6 @@
 module
 public import Proofs.TypeSound.Main5
-public import Proofs.BoundCoverMain
+public import Proofs.Cover.Main
 public import Proofs.Determinism
 public import Specification.Link.Steps
 
@@ -18,13 +18,13 @@ open Lemma.Ir Lemma.Link
 open Classical
 
 /-- Every value of an answer has a type of a well-formed type, whose definition is any. -/
-theorem f1_entry_valty {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {es : List Entry}
+theorem f1_entry_valty {c : Ctx} {A : Annotations} (hS : Setup c A) {es : List Entry}
     (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ∀ (i : Nat) (e : Entry), es[i]? = some e → ∀ w, e.outcome = .val w →
-      ∃ (Φ : Frame) (D : Nat) (T : Ty) (n : Nat), ValTy c.prog A Φ w T n ∧ T.WF c.prog D := by
+      ∃ (Φ : Frame) (D : Nat) (T : Ty), ValTy c.prog A Φ w T ∧ T.WF c.prog D := by
   have hsnd : SoundIn c A (Memo.ofEntries es) := by
-    have := soundIn_take infra families hS hA es.length
+    have := soundIn_take infra families hS.structural hA es.length
     rwa [List.take_length] at this
   have hfr := framed_all' hS hA hall
   intro i
@@ -32,11 +32,11 @@ theorem f1_entry_valty {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A 
   | _ i ih =>
   intro e he w hw
   have hmem : e ∈ es := List.mem_of_getElem? he
-  rcases hfr e hmem with ⟨d, Γ, a, ns, hF, hocc, T, hT⟩ | ⟨m, u, j, hp, hj, -⟩
-  · have hv := hsnd _ _ (Memo.ofEntries_of_mem hA.1 hmem) d Γ a ns T hF hocc hT
+  rcases hfr e hmem with ⟨d, Γ, a, hF, hocc, T, hT⟩ | ⟨m, u, j, hp, hj, -⟩
+  · have hv := hsnd _ _ (Memo.ofEntries_of_mem hA.1 hmem) d Γ a T hF hocc hT
     rw [hw] at hv
-    refine ⟨e.place.frame, Γ.definition, T, a.length, hv, ?_⟩
-    refine infra.typedWF c A L Γ _ T hS ?_ hT
+    refine ⟨e.place.frame, Γ.definition, T, hv, ?_⟩
+    refine infra.typedWF c A Γ _ T hS ?_ hT
     cases hF with
     | mk hw' => exact hw'
   · have hstep := hA.2 i e he
@@ -85,14 +85,14 @@ theorem dimBounded_of_elem {P : Program} {D : Nat} {T : Elem} {w : Value}
   | _ => trivial
 
 theorem f1_dimBounded_of_valty {P : Program} {A : Annotations} {Φ : Frame} {w : Value} {D : Nat}
-    {T : Ty} {n : Nat} (h : ValTy P A Φ w T n) (hw : T.WF P D) : w.DimBounded := by
+    {T : Ty} (h : ValTy P A Φ w T) (hw : T.WF P D) : w.DimBounded := by
   cases h with
   | scalar ho => exact dimBounded_of_elem (P := P) (D := D) ho hw
   | _ => trivial
 
 /-- `hDB` for an answer of a planned program: the amounts of its values have dimensions within
 the bound. -/
-theorem f1_dimBounded_answer {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
+theorem f1_dimBounded_answer {c : Ctx} {A : Annotations} (hS : Setup c A)
     {es : List Entry} (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ∀ e ∈ es, e.outcome.DimBounded := by
@@ -101,7 +101,7 @@ theorem f1_dimBounded_answer {c : Ctx} {A : Annotations} {L : Limits} (hS : Setu
   cases ho : es[i].outcome with
   | violation S h => trivial
   | val w =>
-    obtain ⟨Φ, D, T, n, hv, hw⟩ := f1_entry_valty hS hA hall i es[i] (List.getElem?_eq_getElem hi) w ho
+    obtain ⟨Φ, D, T, hv, hw⟩ := f1_entry_valty hS hA hall i es[i] (List.getElem?_eq_getElem hi) w ho
     exact f1_dimBounded_of_valty hv hw
 
 

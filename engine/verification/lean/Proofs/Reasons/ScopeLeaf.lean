@@ -207,19 +207,19 @@ theorem unresolved_name_spec (hL : Decide.leastType) {rp : ir.program.Program}
 
 theorem innermost_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A)
-    (K : List (Expr × Nat × Bool × Ann)) (kids : alloc.vec.Vec plan.occurrences.Occurrence)
+    (K : List (Expr × Bool × Ann)) (kids : alloc.vec.Vec plan.occurrences.Occurrence)
     (hk : List.Forall₂ (OccurrenceRep rp ra) kids.val K) (hHE : ∀ x ∈ K, P.HasExpr x.1)
     (k0 : Usize) (hk0 : k0.val ≤ kids.val.length) :
     plan.scope_reasons.innermost_misfit_loop rp.exprs.nodes rp.exprs.slots rp.definitions rp.measures rp.root ra
       kids k0 ⦃ r =>
       r = true ↔ ∀ j, k0.val ≤ j → j < K.length → ∀ x, K[j]? = some x →
-        Ann.Fits x.2.2.2 x.1 ⦄ := by
+        Ann.Fits x.2.2 x.1 ⦄ := by
   unfold plan.scope_reasons.innermost_misfit_loop
   have hlen := hk.length_eq
   refine spec_mono (scopeA_all_loop (n := kids.val.length)
     (body := fun k1 => plan.scope_reasons.innermost_misfit_loop.body rp.exprs.nodes rp.exprs.slots
       rp.definitions rp.measures rp.root ra kids k1)
-    (P := fun j => ∀ x, K[j]? = some x → Ann.Fits x.2.2.2 x.1) ?_ ?_ k0 hk0) ?_
+    (P := fun j => ∀ x, K[j]? = some x → Ann.Fits x.2.2 x.1) ?_ ?_ k0 hk0) ?_
   · intro j hj
     unfold plan.scope_reasons.innermost_misfit_loop.body
     have hj' : j < alloc.vec.Vec.len kids := (vec_len_lt kids j).mpr hj
@@ -229,8 +229,8 @@ theorem innermost_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
     simp only [alloc.vec.Vec.index_slice_index]
     rw [vec_idx j ho]
     simp only [bind_ok]
-    obtain ⟨b, hb, hiff⟩ := Decide.fits_proof rp ra P A o.expr o.ann x.1 x.2.2.2 hin
-      (hHE x (List.mem_of_getElem? hx)) horep.1 horep.2.2.2
+    obtain ⟨b, hb, hiff⟩ := Decide.fits_proof rp ra P A o.expr o.ann x.1 x.2.2 hin
+      (hHE x (List.mem_of_getElem? hx)) horep.1 horep.2.2
     have hb' : plan.scope.fits { exprs := { nodes := rp.exprs.nodes, slots := rp.exprs.slots }, definitions := rp.definitions, measures := rp.measures, root := rp.root } ra o.expr o.ann = ok b := hb
     rw [hb']
     simp only [bind_ok]
@@ -254,28 +254,28 @@ theorem innermost_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
 
 
 theorem kidsB_getElem?_map (e : Expr) (a : Ann) (b : Bool) (j : Nat) :
-    (kidsB (e, a, b))[j]? = ((kidsOf 0 b a e)[j]?).map fun k => (k.1, k.2.2.2, k.2.2.1) := by
+    (kidsB (e, a, b))[j]? = ((kidsOf b a e)[j]?).map fun k => (k.1, k.2.2, k.2.1) := by
   rw [kidsB_eq_kidsOf]
   simp only [List.getElem?_map]
 
 theorem innermost_iff (e : Expr) (a : Ann) (b : Bool) :
     Walk.Innermost Expr.AnnStep (fun _ n => Ann.Fits n.2 n.1) b (e, a) ↔
       e.parts.length ≠ a.parts.length ∧
-        ∀ (j : Nat) (k : Expr × Nat × Bool × Ann), (kidsOf 0 b a e)[j]? = some k →
-          Ann.Fits k.2.2.2 k.1 := by
+        ∀ (j : Nat) (k : Expr × Bool × Ann), (kidsOf b a e)[j]? = some k →
+          Ann.Fits k.2.2 k.1 := by
   have hstep : (∀ i b' (n' : Expr × Ann), Expr.AnnStep b (e, a) i b' n' → Ann.Fits n'.2 n'.1) ↔
-      ∀ (j : Nat) (k : Expr × Nat × Bool × Ann), (kidsOf 0 b a e)[j]? = some k →
-          Ann.Fits k.2.2.2 k.1 := by
+      ∀ (j : Nat) (k : Expr × Bool × Ann), (kidsOf b a e)[j]? = some k →
+          Ann.Fits k.2.2 k.1 := by
     constructor
     · intro h j k hk
-      have hkb : (kidsB (e, a, b))[j]? = some (k.1, k.2.2.2, k.2.2.1) := by
+      have hkb : (kidsB (e, a, b))[j]? = some (k.1, k.2.2, k.2.1) := by
         rw [kidsB_getElem?_map, hk]; rfl
-      obtain ⟨h1, h2, h3⟩ := (kidsB_getElem? e a b j k.1 k.2.2.2 k.2.2.1).mp hkb
-      exact h j k.2.2.1 (k.1, k.2.2.2) ⟨h1, h2, h3⟩
+      obtain ⟨h1, h2, h3⟩ := (kidsB_getElem? e a b j k.1 k.2.2 k.2.1).mp hkb
+      exact h j k.2.1 (k.1, k.2.2) ⟨h1, h2, h3⟩
     · rintro h i b' ⟨x, xa⟩ ⟨h1, h2, h3⟩
       have hkb := (kidsB_getElem? e a b i x xa b').mpr ⟨h1, h2, h3⟩
       rw [kidsB_getElem?_map] at hkb
-      cases hk : (kidsOf 0 b a e)[i]? with
+      cases hk : (kidsOf b a e)[i]? with
       | none => rw [hk] at hkb; simp at hkb
       | some k =>
         rw [hk] at hkb
@@ -295,7 +295,7 @@ theorem innermost_iff (e : Expr) (a : Ann) (b : Bool) :
         if e.bodyOp?.isSome ∧ i = 1 ∧ a.parts.length = 2 then true else b) :=
       (kidsB_getElem? e a b i p.2 p.1 _).mpr ⟨h2, h1, rfl⟩
     rw [kidsB_getElem?_map] at hkb
-    cases hk : (kidsOf 0 b a e)[i]? with
+    cases hk : (kidsOf b a e)[i]? with
     | none => rw [hk] at hkb; simp at hkb
     | some k =>
       rw [hk] at hkb
@@ -352,16 +352,15 @@ theorem innermost_misfit_spec {rp : ir.program.Program} {ra : ir.annotations.Ann
   · simp only [heq, ↓reduceIte]
     have hl : e.parts.length ≠ a.parts.length := fun h => heq (hne_iff.mpr h)
     obtain ⟨kids, hkids, hkrep⟩ := children_spec hin
-      { expr := v.expr, frames := 0#u128, in_body := v.in_body, ann := v.ann } e a hE hX hpl 0
-      (by simp)
+      { expr := v.expr, in_body := v.in_body, ann := v.ann } e a hE hX hpl
     rw [hkids]
     simp only [bind_ok]
-    have hkrep' : List.Forall₂ (OccurrenceRep rp ra) kids.val (kidsOf 0 b a e) := by
+    have hkrep' : List.Forall₂ (OccurrenceRep rp ra) kids.val (kidsOf b a e) := by
       rw [← hb]
       exact hkrep
-    have hHE' : ∀ x ∈ kidsOf 0 b a e, P.HasExpr x.1 := fun x hx =>
+    have hHE' : ∀ x ∈ kidsOf b a e, P.HasExpr x.1 := fun x hx =>
       hasExpr_of_sub hHE (Relation.ReflTransGen.single (kidsOf_mem_parts hx))
-    step with innermost_loop_spec hin (kidsOf 0 b a e) kids hkrep' hHE' 0#usize (by simp) as ⟨r, hr⟩
+    step with innermost_loop_spec hin (kidsOf b a e) kids hkrep' hHE' 0#usize (by simp) as ⟨r, hr⟩
     rw [hr, innermost_iff]
     constructor
     · intro h

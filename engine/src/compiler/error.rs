@@ -186,7 +186,6 @@ impl serde::Serialize for crate::compiler::Error {
                     RequestError::IndexOverflow => ("index_overflow", None),
                     RequestError::LayoutOverflow => ("layout_overflow", None),
                     RequestError::AllocationRefused => ("allocation_refused", None),
-                    RequestError::TooLarge => ("too_large", None),
                     RequestError::InvalidPath(index) => ("invalid_path", Some(index)),
                     RequestError::InvalidValue(index) => ("invalid_value", Some(index)),
                     RequestError::DuplicateKey(index) => ("duplicate_key", Some(index)),

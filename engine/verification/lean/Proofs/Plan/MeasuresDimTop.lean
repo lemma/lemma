@@ -60,7 +60,7 @@ theorem dim_wide_proof {rp : ir.program.Program} {P : Program} (h : ProgramRep r
       have hcv := hcf.2 pp.val m v hpp hv
       have he : ((Std.Array.empty (Usize × plan.measures.Wide)).to_slice).val = [] := by
         simp [Array.to_slice, Std.Array.empty]
-      have capacity := hp.2
+      have capacity := hp.2.1
       have hs0 : Small 0 := small_of_le (e := 0) (by simp) (by omega)
       have hs1 : Small 1 := small_of_le (e := 0) (by simp) (by omega)
       have hse : Small (2 ^ (63 * f)) := small_of_le (e := 63 * f) le_rfl (by omega)

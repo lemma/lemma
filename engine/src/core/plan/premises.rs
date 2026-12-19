@@ -228,7 +228,6 @@ fn given_placement_ok(program: &Program, annotations: &Annotations, d: usize, mi
     let occ = occurrences(
         program,
         annotations,
-        0,
         expr,
         member_ann(annotations, d, label),
     );
@@ -411,7 +410,6 @@ pub(super) fn reads_no_given(
     let occ = occurrences(
         program,
         annotations,
-        0,
         size,
         size_ann(annotations, d, measure, name),
     );

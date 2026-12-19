@@ -1,8 +1,6 @@
 //! Compile finite selection alternatives to a list. A conditional chooses
 //! its continuation using the same guards and priority as the amount.
-use super::{
-    declarations, error, evidence, Artifact, Elem, Error, Form, Graph, Limits, Op, Scope, Span,
-};
+use super::{declarations, error, evidence, Artifact, Elem, Error, Form, Graph, Op, Scope, Span};
 use crate::compiler::parsing::{LemmaSpec, ParseResult};
 use crate::compiler::ResourceLimits;
 use crate::compiler::{resolve, History};
@@ -792,7 +790,6 @@ pub(crate) fn compile(
     program: Span,
     h: History,
     additional: &[crate::compiler::HistoryOutput],
-    limits: Limits,
     resources: &ResourceLimits,
 ) -> Result<Artifact, Error> {
     if h.selection.instant >= h.end || h.end > resolve::END {
@@ -1117,6 +1114,6 @@ pub(crate) fn compile(
             }));
         }
     }
-    evidence::build(g, scopes, program, limits, resources, None)
+    evidence::build(g, scopes, program, resources, None)
         .map(crate::runtime::Admitted::into_artifact)
 }

@@ -109,24 +109,24 @@ theorem Value.OfElem.measures {v : Value} {E : Elem} (h : v.OfElem E) :
       · exact h.2.1.scalarMeasures m hr
   | _ => exact h.scalarMeasures
 
-theorem OutcomeTyFor.measures {mode : LengthMode} {P : Program} {A : Annotations} {Φ : Frame} {E : Elem} {n : Nat}
-    {o : Outcome} (h : OutcomeTyFor mode P A Φ (.elem E) n o) : ∀ m ∈ o.measures, E.meas? = some m := by
+theorem OutcomeTy.measures {P : Program} {A : Annotations} {Φ : Frame} {E : Elem}
+    {o : Outcome} (h : OutcomeTy P A Φ (.elem E) o) : ∀ m ∈ o.measures, E.meas? = some m := by
   intro m hm
   cases o with
   | violation S hS => simp [Outcome.measures] at hm
   | val v =>
-    simp only [OutcomeTyFor] at h
+    simp only [OutcomeTy] at h
     cases h with
     | scalar h => exact h.measures m hm
     | inst => simp [Outcome.measures, Value.measures, Value.scalarMeasures] at hm
     | row => simp [Outcome.measures, Value.measures, Value.scalarMeasures] at hm
 
-theorem OutcomeTyFor.list_measures {mode : LengthMode} {P : Program} {A : Annotations} {Φ : Frame} {E : Elem} {n : Nat}
-    {o : Outcome} (h : OutcomeTyFor mode P A Φ (.list E) n o) : o.measures = [] := by
+theorem OutcomeTy.list_measures {P : Program} {A : Annotations} {Φ : Frame} {E : Elem}
+    {o : Outcome} (h : OutcomeTy P A Φ (.list E) o) : o.measures = [] := by
   cases o with
   | violation S hS => rfl
   | val v =>
-    simp only [OutcomeTyFor] at h
+    simp only [OutcomeTy] at h
     cases h <;> rfl
 
 theorem KeyPartOk.measures {v : Value} {kp : KeyPart} (h : KeyPartOk v kp) :

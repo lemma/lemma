@@ -21,7 +21,7 @@ open Lemma.Ir.QueryDepthW.Family Lemma.Ir.OutcomeReach
 
 section Typed
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- A value of a type of an element of instances is an instance. -/
 theorem valTyW_inst_of {P : Program} {Φ : Ir.Frame} {v : Value} {E : Elem} {n : Nat}
@@ -43,7 +43,7 @@ theorem keyPlaces_some {P : Program} {j : Instance} {D : Definition}
 
 /-- The typing of the list place of `unique` and `index` at a good place: a list of elements of
 instances of definitions with key parts. -/
-theorem keyed_listTy (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
+theorem keyed_listTy (H : Hyp w A) {Φ : Ir.Frame} {x l : Expr}
     (hx : x = .unique l ∨ x = .index l) (hg : GoodP w A ⟨Φ, x⟩) :
     ∃ d Γ ns pa E s ps, PlaceTyW w.ctx.prog A ⟨Φ, l⟩ d Γ ns pa ∧
       Typed w.ctx.prog Γ l (.list E) ∧ E.instDefs = some s ∧ KeyParts w.ctx.prog s ps := by
@@ -61,7 +61,7 @@ theorem keyed_listTy (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
 /-- **The elements of a list of the list place of `unique` and `index`** at a good place: an
 instance one may be forced to has key places, and one that may be forced may be forced to an
 outcome that fits. -/
-theorem keyed_elems_typed (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
+theorem keyed_elems_typed (H : Hyp w A) {Φ : Ir.Frame} {x l : Expr}
     (hx : x = .unique l ∨ x = .index l) (hg : GoodP w A ⟨Φ, x⟩) {v : Value} {ts : List Thunk}
     (hm : MayOut w ⟨Φ, l⟩ (.val v)) (hv : v.asList? = some ts) :
     ∀ t ∈ ts, (∀ j, ForceOut w t (.val (.inst j)) → ∃ qs, keyPlaces w.ctx.prog j = some qs) ∧
@@ -105,13 +105,13 @@ theorem keyed_elems_typed (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
       exact ⟨_, .pending hmo', Or.inr ⟨j, qs, rfl, hq⟩⟩
 
 /-- **`KeyedTyped`** at a good `unique`/`index` place. -/
-theorem keyedTyped_of (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
+theorem keyedTyped_of (H : Hyp w A) {Φ : Ir.Frame} {x l : Expr}
     (hx : x = .unique l ∨ x = .index l) (hg : GoodP w A ⟨Φ, x⟩) : KeyedTyped w Φ l :=
   fun _ _ hm hv t ht => (keyed_elems_typed H hx hg hm hv t ht).2
 
 /-- **`hKP` of `KeyedPrem`** at a good `unique`/`index` place: an instance among the values of an
 element whose places are given has key places. -/
-theorem keyedKP_of (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
+theorem keyedKP_of (H : Hyp w A) {Φ : Ir.Frame} {x l : Expr}
     (hx : x = .unique l ∨ x = .index l) (hg : GoodP w A ⟨Φ, x⟩) {ps : List Place}
     {R : Place → ARec} (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) {v : Value} {ts : List Thunk}
     (hm : MayOut w ⟨Φ, l⟩ (.val v)) (hv : v.asList? = some ts) :
@@ -175,7 +175,7 @@ pick have a range at most at their last part. A key value is the head of the val
 place that is not `Top`, so the place has no `present` source and the value is typed
 (`pinned_typed`): of its key part; or the default `.bool false`. A definition with a key has ranges
 at most at its last key part (`Program.KeyOk`). -/
-theorem keyedLast_of (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
+theorem keyedLast_of (H : Hyp w A) {Φ : Ir.Frame} {x l : Expr}
     (hx : x = .unique l ∨ x = .index l) (hg : GoodP w A ⟨Φ, x⟩) {ps : List Place}
     {R : Place → ARec} (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hgs : ∀ ρ ∈ ps, GoodP w A ρ)
     {v : Value} {ts : List Thunk} (hm : MayOut w ⟨Φ, l⟩ (.val v)) (hv : v.asList? = some ts) :
@@ -205,7 +205,7 @@ theorem keyedLast_of (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
   by_cases hne : D.key = []
   · rw [hne, List.length_nil] at hql
     omega
-  have hKO := (H.setup.planned.haccepted.htyped.2.2 _ D hD).1.2.2.2
+  have hKO := (H.setup.planned.htyped.2.2 _ D hD).1.2.2.2
   obtain ⟨kps', hkp', hrl⟩ := hKO.2.2 hne
   have hX := FKeyed.keyPlaces_forall₂ hD (fun p kp => ∀ x, OutAll w A p x → KeyPartOk x kp)
     (fun _ _ _ _ hm' hty hkp _ hx' => keyMember_partOk H hi hD hm' hty hkp hx') hkp' hq
@@ -246,9 +246,9 @@ theorem keyedLast_of (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
 /-- The key of a definition of a planned program is at most `largest` (`2^20`) labels: its key is
 distinct labels of its members (`Program.KeyOk`), at most `largest` (`TooLarge`); as
 `key_len_le_largest`, from `Setup`. -/
-theorem defKey_len_largest {c : Ctx} (hS : Setup c A L) {d : Nat} {D : Definition}
+theorem defKey_len_largest {c : Ctx} (hS : Setup c A) {d : Nat} {D : Definition}
     (hD : c.prog.definitions[d]? = some D) : D.key.length ≤ 2 ^ 20 := by
-  have hok := (hS.planned.haccepted.htyped.2.2 _ D hD).1
+  have hok := (hS.planned.htyped.2.2 _ D hD).1
   have hkey := hok.2.2.2
   have hsub : D.key.Subperm (D.members.map (·.label)) := by
     refine hkey.1.subperm (fun k hk => ?_)
@@ -268,7 +268,7 @@ theorem defKey_len_largest {c : Ctx} (hS : Setup c A L) {d : Nat} {D : Definitio
 
 /-- The key places of an instance of a planned program are at most `largest` (`2^20`)
 (`defKey_len_largest`). -/
-theorem keyPlaces_len_largest {c : Ctx} (hS : Setup c A L) {j : Instance} {qs : List Place}
+theorem keyPlaces_len_largest {c : Ctx} (hS : Setup c A) {j : Instance} {qs : List Place}
     (hp : keyPlaces c.prog j = some qs) : qs.length ≤ 2 ^ 20 := by
   unfold keyPlaces at hp
   obtain ⟨D, hD, hm⟩ := Option.bind_eq_some_iff.mp hp
@@ -277,7 +277,7 @@ theorem keyPlaces_len_largest {c : Ctx} (hS : Setup c A L) {j : Instance} {qs : 
 
 /-- The typed premises apply to every physical scan. The numerical bounds
 are only needed when the operand is pinned. -/
-theorem keyedScan_of_rooms (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
+theorem keyedScan_of_rooms (H : Hyp w A) {Φ : Ir.Frame} {x l : Expr}
     (hx : x = .unique l ∨ x = .index l) (hg : GoodP w A ⟨Φ, x⟩) {ps : List Place}
     {R : Place → ARec} (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hgs : ∀ ρ ∈ ps, GoodP w A ρ)
     {room : List Thunk → Prop}
@@ -294,7 +294,7 @@ theorem keyedScan_of_rooms (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
   exact ⟨by omega, keyedKP_of H hx hg hA hm hv, keyedLast_of H hx hg hA hgs hm hv,
     rooms (kappa_pos hk) v ts pin hv⟩
 
-theorem keyedPrem_of_rooms (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
+theorem keyedPrem_of_rooms (H : Hyp w A) {Φ : Ir.Frame} {x l : Expr}
     (hx : x = .unique l ∨ x = .index l) (hg : GoodP w A ⟨Φ, x⟩) {ps : List Place}
     {R : Place → ARec} (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hgs : ∀ ρ ∈ ps, GoodP w A ρ)
     {heap : eval.heap.Heap}
@@ -307,7 +307,7 @@ theorem keyedPrem_of_rooms (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
     KeyedPrem w heap ps R Φ l :=
   ⟨hmax, keyedScan_of_rooms H hx hg hA hgs rooms⟩
 
-theorem keyedScan_of_plan (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
+theorem keyedScan_of_plan (H : Hyp w A) {Φ : Ir.Frame} {x l : Expr}
     (hx : x = .unique l ∨ x = .index l) (hg : GoodP w A ⟨Φ, x⟩) {ps : List Place}
     {R : Place → ARec} (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hgs : ∀ ρ ∈ ps, GoodP w A ρ)
     {heap : eval.heap.Heap} {N : Nat}
@@ -323,7 +323,7 @@ theorem keyedScan_of_plan (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
 `largest`, the length of a list by its annotation (`longest`), `hKP` by `keyedKP_of`, the rooms by
 `keyed_rooms_num` from the planner (`hroom` = `Planned.hroom`, `KeyedCount`, `hcells`), `hlast` by
 `keyedLast_of`; left as premises: `hmax` (the platform), `hroom`, `hcount`, `hcells`. -/
-theorem keyedPrem_of (H : Hyp w A L) {Φ : Ir.Frame} {x l : Expr}
+theorem keyedPrem_of (H : Hyp w A) {Φ : Ir.Frame} {x l : Expr}
     (hx : x = .unique l ∨ x = .index l) (hg : GoodP w A ⟨Φ, x⟩) {ps : List Place}
     {R : Place → ARec} (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hgs : ∀ ρ ∈ ps, GoodP w A ρ)
     {heap : eval.heap.Heap} {N : Nat}

@@ -4,8 +4,8 @@ public import Proofs.Query.RustLists1BodySpec
 public import Proofs.Query.RustLists2Small
 
 /-! `rep_copy` of `astep/lists.rs`:
-`reps_in_order` (it replaced `reps_copy`), the copies of the reps of given places read in order up
-to and with the first empty one, which `lookup` and `choice_of` read. -/
+`reps_in_order`, the copies of the reps of given places read in order up
+to and with the first empty one, which `lookup` and `instance_keys` read. -/
 
 @[expose] public section
 
@@ -15,18 +15,18 @@ namespace Lemma.Link.QueryLists
 
 open Lemma.Link Lemma.Link.HeapSpec Lemma.Ir Lemma.Ir.RecordJoin
 open Lemma.Link.QueryTable Lemma.Link.QuerySearch Lemma.Link.Lists
-open Lemma.Link.QueryWorld (branch_ok' branch_err' from_residual_err')
+open Lemma.Link.WorldEnsure (from_halt)
 
 variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
-/-- **`rep_copy`**: a copy of the rep of a given place, `Err` with the place exactly when it is not
+/-- **`rep_copy`**: a copy of the rep of a given place, `Err (Need p)` exactly when it is not
 given. -/
 theorem rep_copy_lists_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {look : eval.query.astep.Look} {ps : List Place} {R : Place → ARec}
     (h : ReadRepsRep nodes heap look.reps ps R) (hsz : ∀ ρ ∈ ps, (R ρ).rep.size + 2 ≤ Usize.max)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) :
     eval.query.astep.lists.rep_copy look p ⦃ r =>
-      (∀ q, r = .Err q ↔ q = p ∧ π ∉ ps) ∧
+      (∀ h, r = .Err h ↔ h = .Need p ∧ π ∉ ps) ∧
         ∀ x, r = .Ok x → π ∈ ps ∧ RepRep nodes heap x (R π).rep ⦄ := by
   unfold eval.query.astep.lists.rep_copy
   obtain ⟨o, ho, hon, hos⟩ := spec_imp_exists (readReps_rep_spec hn hw h hp)
@@ -91,7 +91,7 @@ theorem reps_in_order_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {v : Slice eval.outcome.Place} {πs : List Place}
     (hv : List.Forall₂ (PlaceRep nodes heap) v.val πs) :
     eval.query.astep.lists.reps_in_order look v ⦃ r =>
-      (∀ q, r = .Err q → ∃ d σ, πs[d]? = some σ ∧ PlaceRep nodes heap q σ ∧ σ ∉ ps ∧
+      (∀ h, r = .Err h → ∃ q d σ, h = .Need q ∧ πs[d]? = some σ ∧ PlaceRep nodes heap q σ ∧ σ ∉ ps ∧
         ∀ σ' ∈ πs.take d, σ' ∈ ps ∧ (R σ').rep.isEmptyB = false) ∧
       ∀ xs, r = .Ok xs → ∃ m ≤ πs.length, (∀ σ ∈ πs.take m, σ ∈ ps) ∧
         List.Forall₂ (RepRep nodes heap) xs.val ((πs.take m).map fun σ => (R σ).rep) ∧
@@ -125,7 +125,7 @@ theorem reps_in_order_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
       simp only [hlt, ↓reduceIte]
       rw [show Slice.index_usize v k = ok p by simp [Slice.index_usize, hpv], bind_ok]
       obtain ⟨r1, hr1, herr, hok⟩ := spec_imp_exists
-        (rep_copy_lists_spec (look := { ctx := look.ctx, reps := look.reps, limit := look.limit })
+        (rep_copy_lists_spec (look := { ctx := look.ctx, reps := look.reps })
           hn hw h hsz hpσ)
       rw [hr1, bind_ok]
       have hnek : ∀ σ' ∈ πs.take k.val, σ' ∈ ps ∧ (R σ').rep.isEmptyB = false := by
@@ -147,13 +147,13 @@ theorem reps_in_order_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
       cases r1 with
       | Err q =>
         obtain ⟨rfl, hq⟩ := (herr q).mp rfl
-        simp only [branch_err', bind_ok, from_residual_err', spec_ok]
+        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
         refine ⟨fun q' hq' => ?_, fun xs hxs => by cases hxs⟩
         cases hq'
-        exact ⟨k.val, σ, hσ, hpσ, hq, hnek⟩
+        exact ⟨p, k.val, σ, rfl, hσ, hpσ, hq, hnek⟩
       | Ok x =>
         obtain ⟨hσin, hx⟩ := hok x rfl
-        simp only [branch_ok', bind_ok]
+        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
         obtain ⟨b, hbe, hb⟩ := spec_imp_exists (rep_is_empty_spec hx)
         rw [hbe, bind_ok]
         rw [isEmptyB_of hb]

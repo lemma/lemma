@@ -26,7 +26,7 @@ theorem pickW_case {w : World} {M : Memo} {Φ Ψ : Frame} {x l : Expr} {v : Valu
     (hF : Forces M t rt o) (hcov : HCov w M rt)
     (hsel : ∀ v' ts', MayOut w ⟨Ψ, l⟩ (.val v') → v'.asList? = some ts' →
       List.Forall₂ (TRel w) ts ts' → ∃ t', TRel w t t' ∧ t' ∈ ts' ∧
-        (∀ M' rt' o', o'.DepthLE w.depthLimit → Forces M' t' rt' o' →
+        (∀ M' rt' o', Forces M' t' rt' o' →
           AStep w M' ⟨Ψ, x⟩ ([⟨Ψ, l⟩] ++ rt') o') ∧
         ∀ e Ψt, t' = .pending e Ψt → ∀ o', MayOut w ⟨Ψt, e⟩ o' →
           ∀ t₀, ElemFrom w ⟨Ψt, e⟩ t₀ → ElemFrom w ⟨Ψ, x⟩ t₀)
@@ -37,13 +37,13 @@ theorem pickW_case {w : World} {M : Memo} {Φ Ψ : Frame} {x l : Expr} {v : Valu
   · obtain ⟨ts', hv', hts⟩ := vrel_asList hvv hv
     obtain ⟨t', htr, htm', hA, hft⟩ := hsel v' ts' hm' hv' hts
     have hEF : ElemFrom w ⟨Ψ, l⟩ t' := ElemFrom.list hm' hv' htm'
-    obtain ⟨hcv, hrds, hpre⟩ := forced_rel htr hF hcov (ElemFrom.depth hEF) hft hA
+    obtain ⟨hcv, hrds, hpre⟩ := forced_rel htr hF hcov hft hA
     refine ⟨hcv, fun r hr' => ?_⟩
     rcases List.mem_cons.mp hr' with rfl | hr'
     · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, hpre _ (by simp)⟩
     · exact hrds r hr'
   · obtain ⟨-, hrd⟩ := pres_setup hp (x := x)
-      (fun o' hn' => p5_stepN (hN _ _ (memo1_self _ _) hn') hne hxb (p5_noValue_depth hn'))
+      (fun o' hn' => p5_stepN (hN _ _ (memo1_self _ _) hn') hne hxb)
     obtain ⟨hcv, hrds⟩ := pick_forced hx hp (hel t htm) hF hcov
     refine ⟨hcv, fun r hr' => ?_⟩
     rcases List.mem_cons.mp hr' with rfl | hr'
@@ -60,7 +60,7 @@ theorem head_cov {w : World} {M : Memo} {Φ Ψ : Frame} {l : Expr} {v : Value} {
     (fun v' ts' hm' hv' hts => by
       cases hts with
       | cons htr _ =>
-        exact ⟨_, htr, List.mem_cons_self, fun _ _ _ _ hF' => AStep.head hm' hv' hF',
+        exact ⟨_, htr, List.mem_cons_self, fun _ _ _ hF' => AStep.head hm' hv' hF',
           fun e Ψt he o' ho' t₀ ht₀ => by
             subst he
             exact ElemFrom.head hm' hv' ho' ht₀⟩)
@@ -75,7 +75,7 @@ theorem tail_cov {w : World} {M : Memo} {Φ Ψ : Frame} {l : Expr} {v : Value} {
   pickW_case hΦ (fun _ h => by cases h) rfl rfl hL hv (List.mem_of_getLast? ht) hF hcov
     (fun v' ts' hm' hv' hts => by
       obtain ⟨t', ht', htr⟩ := forall₂_getLast hts ht
-      exact ⟨t', htr, List.mem_of_getLast? ht', fun _ _ _ _ hF' => AStep.tail hm' hv' ht' hF',
+      exact ⟨t', htr, List.mem_of_getLast? ht', fun _ _ _ hF' => AStep.tail hm' hv' ht' hF',
         fun e Ψt he o' ho' t₀ ht₀ => by
           subst he
           exact ElemFrom.tail hm' hv' ht' ho' ht₀⟩)
@@ -110,11 +110,10 @@ theorem found_cov {w : World} {M : Memo} {Φ Ψ : Frame} {l cond : Expr} {v : Va
     have hEF : ElemFrom w ⟨Ψ, l⟩ t' := ElemFrom.list hm' hv' (List.mem_of_getElem? ht')
     obtain ⟨hcv, hrds, hpre⟩ := forced_rel htr hF hcov
       (pre := ⟨Ψ, l⟩ :: elementPlaces (.find l cond) Ψ (ts'.take (k + 1)) cond)
-      (ElemFrom.depth hEF)
       (fun e Ψt he o' ho' t₀ ht₀ => by
         subst he
         exact ElemFrom.found hm' hv' ht' hf' hc' hch ho' ht₀)
-      (fun _ _ _ _ hF' => AStep.found hm' hv' ht' hf' hc' hF' hch)
+      (fun _ _ _ hF' => AStep.found hm' hv' ht' hf' hc' hF' hch)
     refine ⟨hcv, fun r hr' => ?_⟩
     rcases List.mem_append.mp hr' with hr' | hr'
     · rcases List.mem_cons.mp hr' with rfl | hr'
@@ -124,7 +123,7 @@ theorem found_cov {w : World} {M : Memo} {Φ Ψ : Frame} {l cond : Expr} {v : Va
     · exact hrds r hr'
   · obtain ⟨-, hrd⟩ := pres_setupC hp (x := .find l cond) rfl
       (fun hch o' hn' => p5_step (Step.findNone (memo1_self _ _) hn') (by intro k h; cases h) rfl
-        hch (p5_noValue_depth hn'))
+        hch)
     obtain ⟨hcv, hrds⟩ := pick_forced (x := .find l cond) rfl hp
       (hel t (List.mem_of_getElem? ht)) hF hcov
     refine ⟨hcv, fun r hr' => ?_⟩
@@ -189,7 +188,7 @@ theorem covs_tgt {w : World} : ∀ {ps ps' : List Place} {oks : List Outcome},
     | succ n => exact hm' n q y hq hy
 
 /-- `KeysC` over related elements gives what the target reads (`KeysW`). -/
-theorem keysC_rel {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) :
+theorem keysC_rel {w₁ w₂ : World} {O₁ O₂ : Key → Prop} (hW : SimWorlds w₁ w₂ O₁ O₂) :
     ∀ {ts : List Thunk} {rs : List Place} {os : List Outcome}, KeysC w₁ w₂ ts rs os →
       ∀ {ts' : List Thunk}, List.Forall₂ (TRel w₂) ts ts' →
       ∃ rs' os', KeysW w₂ ts' rs' os' ∧ (∀ r ∈ rs, ∃ r' ∈ rs', PRel w₂ r r') ∧
@@ -315,7 +314,8 @@ theorem keyedC_cov {w₁ w₂ : World} {π L : Place} {Φ : Frame} {bb : Bool}
     exact ElemCov.ready (ElemFrom.pass hr (hf (p6_keyed_index hfv)) hEF) hFo (.val (.inst hIj))
 
 /-- `AStep.keys`. -/
-theorem keys_cov {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {Φ Ψ : Frame} {x l : Expr} {bb : Bool}
+theorem keys_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) {Φ Ψ : Frame} {x l : Expr} {bb : Bool}
     {v : Value} {ts : List Thunk} {rs : List Place} {os : List Outcome} {o : Outcome}
     (hΦ : FRel w₂ Φ Ψ) (hx : (x = .unique l ∧ bb = false) ∨ (x = .index l ∧ bb = true))
     (hL : Covered w₂ ⟨Ψ, l⟩ (.val v)) (hv : v.asList? = some ts)
@@ -356,7 +356,7 @@ theorem keys_cov {w₁ w₂ : World} (hW : SimWorlds w₁ w₂) {Φ Ψ : Frame} 
       · exact Step.uniqueNone hm hn
       · exact Step.indexNone hm hn
     obtain ⟨hpx, hrd⟩ := pres_setup hp (x := x)
-      (fun o' hn' => p5_stepN (hN _ _ (memo1_self _ _) hn') hne hxb (p5_noValue_depth hn'))
+      (fun o' hn' => p5_stepN (hN _ _ (memo1_self _ _) hn') hne hxb)
     obtain ⟨o₁, h₁, hp₁⟩ := hp
     refine ⟨?_, fun r hr' => ?_⟩
     · rcases QuerySimStepList.strict_cases ho with ⟨vs, hvs, hfv⟩ | ⟨S, hS, rfl⟩

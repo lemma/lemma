@@ -27,7 +27,7 @@ open Lemma.Machine.GlobalBytes
 
 open Lemma.Link Lemma.Link.HeapSpec Lemma.Ir Lemma.Ir.RecordJoin
 open Lemma.Link.QueryTable Lemma.Link.QuerySearch Lemma.Link.Lists
-open Lemma.Link.QueryWorld (branch_ok' branch_err' from_residual_err')
+open Lemma.Link.WorldEnsure (from_halt)
 
 /-! ## The model of a `KeyRun` -/
 
@@ -274,7 +274,7 @@ theorem choice_of_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.Heap}
       exact ⟨rfl, I, ps, d, σ, rfl, hps, hσ, hq, hσgv, hbefore⟩
     | Ok val =>
       obtain ⟨m, hm, hin, hreps, -, hstop⟩ := hok val rfl
-      simp only [branch_ok', bind_ok]
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       have hvl : val.val.length = m := by
         have := hreps.length_eq
         simp only [List.length_map, List.length_take] at this

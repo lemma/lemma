@@ -16,7 +16,7 @@ public import Proofs.Query.RoomLedgerWildF
 public import Proofs.Query.RoomLedgerUniv
 
 /-! **`close` at the place of an entry of an answer of `total`**, in the world of
-`query` (`c.widening A L`), in the ledger, with every world premise of `close_closedL`
+`query` (`c.widening A`), in the ledger, with every world premise of `close_closedL`
 discharged but those of the ledger (`close_entry`): `Demand.Env` (`env_widening`), the context
 (`CtxAgree`, `WCtx`, `SiteSpec` from the program the context stands for), the run
 (`run_goodMet`, `askOk_query'`), `ensure` (`ensure_asked_L`), the entry (`answer_good_widening`,
@@ -112,45 +112,45 @@ theorem ctxFacts_of {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     CtxFacts ctx c :=
   ⟨hr.1, hr.2.1, hw.1, hw.2.1, hw.2.2.2.2, hw.2.2.2.1.1, hc, hδ⟩
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
+variable {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
   {ctx : eval.context.Ctx}
 
-theorem CtxFacts.agree (F : CtxFacts ctx c) (hS : Setup c A L) :
+theorem CtxFacts.agree (F : CtxFacts ctx c) (hS : Setup c A) :
     Encode.CtxAgree ctx c.prog c.ann := by
   obtain rfl := hS.ann
-  exact ⟨F.prog, F.tables, hS.planned.haccepted.hshaped, hS.planned.haccepted.hscope.1,
+  exact ⟨F.prog, F.tables, hS.planned.hshaped, hS.planned.hscope.1,
     Encode.partsBelow_of_wf F.wfProg.1⟩
 
-theorem CtxFacts.wctx (F : CtxFacts ctx c) (hS : Setup c A L) (Ch : Place → Prop) :
-    WCtx ctx.program.exprs.nodes.val ctx (c.wideningCh A L Ch) :=
+theorem CtxFacts.wctx (F : CtxFacts ctx c) (hS : Setup c A) (Ch : Place → Prop) :
+    WCtx ctx.program.exprs.nodes.val ctx (c.wideningCh Ch) :=
   ⟨F.agree hS, F.repr.1, rfl⟩
 
-theorem CtxFacts.site (F : CtxFacts ctx c) (hS : Setup c A L) :
-    SiteSpec ctx.program.exprs.nodes.val ctx (c.widening A L) := by
+theorem CtxFacts.site (F : CtxFacts ctx c) (hS : Setup c A) :
+    SiteSpec ctx.program.exprs.nodes.val ctx (c.widening A) := by
   have E := env_widening hS
-  have htyped : WellTyped (c.widening A L).ctx.prog (c.widening A L).ctx.ann := by
+  have htyped : WellTyped (c.widening A).ctx.prog (c.widening A).ctx.ann := by
     obtain rfl := hS.ann
-    exact hS.planned.haccepted.htyped
+    exact hS.planned.htyped
   exact siteSpec_holds (F.agree hS) fun k dd hk => by
     obtain ⟨D', hD'⟩ := site_def_w E htyped hk
     have := (List.getElem?_eq_some_iff.mp hD').1
-    have h2 : (c.widening A L).ctx.prog.definitions.length < nameLimit := F.repr.1.2.2.1.1
+    have h2 : (c.widening A).ctx.prog.definitions.length < nameLimit := F.repr.1.2.2.1.1
     omega
 
 /-- **`ensure` in the run of the entry `e` of `query`, in the ledger** (`ensure_asked_L` with its
 world facts discharged, the walks from their covers: `walkWildF_holds`, `walkLedger_holds`). -/
-theorem ensure_entry (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
-    (F : CtxFacts ctx c) {Kk : Nat} (hKF : KeyFit (c.widening A L) A Kk) {N : Nat} {U : Univ}
+theorem ensure_entry (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es)
+    (F : CtxFacts ctx c) {Kk : Nat} (hKF : KeyFit (c.widening A) A Kk) {N : Nat} {U : Univ}
     {heapB : eval.heap.Heap} {Dr : Place → Nat} {Wk : Key → Prop}
     {Da Kg Kel Dk Dm De Df : Place → Nat}
-    {M atOf ks Xr CI pb} (hU : UnivRun U (c.widening A L) A M atOf ks Xr CI pb)
-    (R : RunLedger ctx.program.exprs.nodes.val ctx (c.widening A L) A true (QRun c A L e)
-      (QAsk c A L e) N U heapB Dr Wk Da Kg Kel Dk Dm De Df
-      (starts := CallerAsk (c.widening A L) e.place)) (π : Place) :
-    EnsureAtL ctx.program.exprs.nodes.val (c.widening A L).ctx.prog A N U heapB ctx (c.widening A L)
-      A true (QueryAStep.StepDone (c.widening A L)) (QRun c A L e) (CallerAsk (c.widening A L) e.place) π := by
+    {M atOf ks Xr CI pb} (hU : UnivRun U (c.widening A) A M atOf ks Xr CI pb)
+    (R : RunLedger ctx.program.exprs.nodes.val ctx (c.widening A) A true (QRun c A e)
+      (QAsk c A e) N U heapB Dr Wk Da Kg Kel Dk Dm De Df
+      (starts := CallerAsk (c.widening A) e.place)) (π : Place) :
+    EnsureAtL ctx.program.exprs.nodes.val (c.widening A).ctx.prog A N U heapB ctx (c.widening A)
+      A true (QueryAStep.StepDone (c.widening A)) (QRun c A e) (CallerAsk (c.widening A) e.place) π := by
   have hQW := QueryAStep.qWorld_widening hS
-  have hset : Setup (c.widening A L).ctx (c.widening A L).ctx.ann L := by
+  have hset : Setup (c.widening A).ctx (c.widening A).ctx.ann := by
     obtain rfl := hS.ann; exact hS
   exact ensure_asked_L hS hT he F.wfProg.1 R.ok.h64 R.ok.fits R.ok.bound rfl hQW
     (QueryAStep.qWorld_family hQW) (QueryDepthW.Family.famW_widening hS)
@@ -165,49 +165,49 @@ theorem ensure_entry (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
 `query`: the premises of `close_closedL` from the context, the entry and the run; left: the ledger
 of the run (`RunLedger`), `KeyFit`, `GlobLedgerRun`, the covers (`PlaceCover`, `RouteCover`), the state
 of the world before (`MWorldL`) and the rooms of the machine (`CloseRoomL`). -/
-theorem close_entry (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
-    (F : CtxFacts ctx c) {Kk : Nat} (hKF : KeyFit (c.widening A L) A Kk) {N : Nat} {U : Univ}
+theorem close_entry (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es)
+    (F : CtxFacts ctx c) {Kk : Nat} (hKF : KeyFit (c.widening A) A Kk) {N : Nat} {U : Univ}
     {heapB : eval.heap.Heap} {Dr : Place → Nat} {Wk : Key → Prop}
     {Da Kg Kel Dk Dm De Df : Place → Nat}
-    {M atOf ks Xr CI pb} (hU : UnivRun U (c.widening A L) A M atOf ks Xr CI pb)
-    (R : RunLedger ctx.program.exprs.nodes.val ctx (c.widening A L) A true (QRun c A L e)
-      (QAsk c A L e) N U heapB Dr Wk Da Kg Kel Dk Dm De Df
-      (starts := CallerAsk (c.widening A L) e.place))
-    (hGL : GlobLedgerPrefix ctx.program.exprs.nodes.val (lΛ (c.widening A L) A N U heapB Dr) ctx
-      (c.widening A L) A true e.place)
-    (hUC : ∀ T σ, QRun c A L e T → (∃ ρ, Asked (c.widening A L) T e.place ρ ∧
-      Done (c.widening A L) T ρ σ) → HoldF (Region (c.widening A L)) σ.frame →
-      σ ∈ U.slots T → PlaceCover U (c.widening A L) (QRun c A L e) T σ
-        (fun read => MayReadOwn (c.widening A L) σ read ∧ ∃ t, QRun c A L e t ∧ read ∈ U.slots t))
+    {M atOf ks Xr CI pb} (hU : UnivRun U (c.widening A) A M atOf ks Xr CI pb)
+    (R : RunLedger ctx.program.exprs.nodes.val ctx (c.widening A) A true (QRun c A e)
+      (QAsk c A e) N U heapB Dr Wk Da Kg Kel Dk Dm De Df
+      (starts := CallerAsk (c.widening A) e.place))
+    (hGL : GlobLedgerPrefix ctx.program.exprs.nodes.val (lΛ (c.widening A) A N U heapB Dr) ctx
+      (c.widening A) A true e.place)
+    (hUC : ∀ T σ, QRun c A e T → (∃ ρ, Asked (c.widening A) T e.place ρ ∧
+      Done (c.widening A) T ρ σ) → HoldF (Region (c.widening A)) σ.frame →
+      σ ∈ U.slots T → PlaceCover U (c.widening A) (QRun c A e) T σ
+        (fun read => MayReadOwn (c.widening A) σ read ∧ ∃ t, QRun c A e t ∧ read ∈ U.slots t))
     {k : eval.query.machine.Closure} {kind : ClosureKind} (hk : KindRep k kind)
     {W0 : eval.query.world.World} {heap0 : eval.heap.Heap} {ps0 : List Place} {T0 : List Key}
-    (hW0 : MWorldL ctx.program.exprs.nodes.val (lΛ (c.widening A L) A N U heapB Dr) ctx
-      (c.widening A L) true (QRun c A L e) W0 heap0 ps0 T0) (hU0 : RouteCover U T0 0 e.place)
+    (hW0 : MWorldL ctx.program.exprs.nodes.val (lΛ (c.widening A) A N U heapB Dr) ctx
+      (c.widening A) true (QRun c A e) W0 heap0 ps0 T0) (hU0 : RouteCover U T0 0 e.place)
     {q : eval.outcome.Place}
     (hq : PlaceRep ctx.program.exprs.nodes.val heap0 q e.place)
-    (counts : QueryTop.VisitCounts ctx (c.widening A L) true e.place c.prog A N)
-    (prior : QueryTop.OrdinaryBalance ctx (c.widening A L) true e.place .query (QRun c A L e) T0 ps0 ∅)
-    (hroom : CloseRoomL ctx.program.exprs.nodes.val (lΛ (c.widening A L) A N U heapB Dr) ctx
-      (c.widening A L) e.place kind W0 heap0 ps0 T0) :
+    (counts : QueryTop.VisitCounts ctx (c.widening A) true e.place c.prog A N)
+    (prior : QueryTop.OrdinaryBalance ctx (c.widening A) true e.place .query (QRun c A e) T0 ps0 ∅)
+    (hroom : CloseRoomL ctx.program.exprs.nodes.val (lΛ (c.widening A) A N U heapB Dr) ctx
+      (c.widening A) e.place kind W0 heap0 ps0 T0) :
     eval.query.machine.close W0 heap0 q k ⦃ r => ∃ ps T a,
-      MStepL ctx.program.exprs.nodes.val (lΛ (c.widening A L) A N U heapB Dr) ctx (c.widening A L)
-        true (QRun c A L e) W0 heap0 ps0 T0 r.2.1 r.2.2 ps T .physical ∧
+      MStepL ctx.program.exprs.nodes.val (lΛ (c.widening A) A N U heapB Dr) ctx (c.widening A)
+        true (QRun c A e) W0 heap0 ps0 T0 r.2.1 r.2.2 ps T .physical ∧
       WfHeap ctx.program.exprs.nodes.val r.2.2 ∧
-      ClosedRep ctx.request.values.val r.2.2 ps r.1 a ∧ ClosedSem (c.widening A L) a e.place kind ∧
-      StartsPrefix ctx (c.widening A L) true e.place (QRun c A L e) W0 heap0 q k ps0 T0 ps T ∧
-      QueryTop.VisitInputBalance ctx (c.widening A L) true e.place kind (QRun c A L e) ps0 T0 W0 heap0 q k r.2.1 r.2.2 r.1 ps T ∧
-      ∃ M, CloseInvL ctx.program.exprs.nodes.val (lΛ (c.widening A L) A N U heapB Dr) ctx
-        (c.widening A L) true e.place ctx.request.values.val kind r.2.1 r.2.2 ps T M a ⦄ := by
+      ClosedRep ctx.request.values.val r.2.2 ps r.1 a ∧ ClosedSem (c.widening A) a e.place kind ∧
+      StartsPrefix ctx (c.widening A) true e.place (QRun c A e) W0 heap0 q k ps0 T0 ps T ∧
+      QueryTop.VisitInputBalance ctx (c.widening A) true e.place kind (QRun c A e) ps0 T0 W0 heap0 q k r.2.1 r.2.2 r.1 ps T ∧
+      ∃ M, CloseInvL ctx.program.exprs.nodes.val (lΛ (c.widening A) A N U heapB Dr) ctx
+        (c.widening A) true e.place ctx.request.values.val kind r.2.1 r.2.2 ps T M a ⦄ := by
   have E := env_widening hS
   have hwe : WfExprs ctx.program.exprs.nodes.val := F.wfProg.1
   have hens := ensure_entry hS hT he F hKF hU R
-  exact close_closedL E hwe (F.site hS) rfl (F.agree hS) (openOf_widening c A L _)
+  exact close_closedL E hwe (F.site hS) rfl (F.agree hS) (openOf_widening c A _)
     (fun _ h => run_goodMet E (fun _ hG _ hρ =>
       (asked_good E hG (QueryDepthW.Rank.answer_good_widening hS _ hT e he)
         (entry_region_widening hS hT he) hρ).2) h) (R.tables rfl) hGL rfl counts
     (askOk_query' hS hT he) hens hUC
     (QueryDepthW.Rank.answer_good_widening hS _ hT e he)
     (entry_region_widening hS hT he) (entry_noZ hS hT he) (entry_rootless hS hT he)
-    (tab_entry (w := c.widening A L) hT he) hk hW0 hU0 hq prior hroom
+    (tab_entry (w := c.widening A) hT he) hk hW0 hU0 hq prior hroom
 
 end Lemma.Link.QueryTop

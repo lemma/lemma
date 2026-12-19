@@ -47,15 +47,11 @@ fn a_given_is_the_whole_expression() {
             AnnNode {
                 rank: 0,
                 layer: 0,
-                length: 0,
-                total: 0,
                 parts: vec![],
             },
             AnnNode {
                 rank: 0,
                 layer: 0,
-                length: 0,
-                total: 0,
                 parts: vec![0, 0],
             },
         ],
@@ -108,15 +104,11 @@ fn an_instance_with_no_fallback_is_bound_by_every_application() {
             AnnNode {
                 rank: 0,
                 layer: 0,
-                length: 0,
-                total: 0,
                 parts: vec![],
             },
             AnnNode {
                 rank: 0,
                 layer: 0,
-                length: 0,
-                total: 0,
                 parts: vec![0],
             },
         ],

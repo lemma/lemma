@@ -7,21 +7,25 @@
 //! integer span of the units it may name.
 
 use super::{
-    key_of_fallback, known_graph, nameable_units, needed_graph, reach_graph, seg_spells, site_walk,
-    Ends, GraphBuilder, KeyGraph, SegPat,
+    key_of_fallback, known_graph, mark_units, nameable_units, needed_graph, reach_graph,
+    seg_spells, site_walk, Ends, GraphBuilder, KeyGraph, SegPat,
 };
+use crate::eval::cells::path_of_prefix;
 use crate::eval::context::{Ctx, Prepared};
 use crate::eval::heap::{Heap, Seg};
-use crate::eval::query::canon::path_of;
+use crate::eval::paths::Paths;
 use crate::eval::query::machine::{close, Closure};
 use crate::eval::query::world::{Kind, World};
 use crate::eval::request::{ReqFactor, ReqVal, Request};
 use crate::ir::annotations::{AnnNode, Annotations, MemberAnn, UnitRank};
 use crate::ir::program::{Definition, Exprs, MeasureDecl, Member, Node, Program, Table, UnitRow};
-use crate::ir::syntax::{Elem, Meas, Ty};
+use crate::ir::syntax::{Elem, Meas, Op, Ty};
 use crate::math::rationals;
 
-const DEEP: usize = 1000;
+/// The key of some parts.
+fn path_of(heap: &mut Heap, segs: &[Seg]) -> usize {
+    path_of_prefix(heap, segs, segs.len())
+}
 
 fn num_ty() -> Ty {
     Ty::Elem(Elem::Number)
@@ -89,8 +93,6 @@ fn ranked(
         nodes: vec![AnnNode {
             rank: member_rank,
             layer: 0,
-            length: 1,
-            total: 1,
             parts: Vec::new(),
         }],
         members: vec![MemberAnn {
@@ -167,13 +169,6 @@ pub(crate) fn all_keys(alphabet: &[Seg], len: usize) -> Vec<Vec<Seg>> {
         layer = next;
     }
     out
-}
-
-/// Lean `Key.rows`: the positions right after a label.
-pub(crate) fn rows_of(k: &[Seg]) -> usize {
-    (1..k.len())
-        .filter(|&i| matches!(k[i], Seg::Position(_)) && matches!(k[i - 1], Seg::Label(_)))
-        .count()
 }
 
 /// A key as text.
@@ -271,6 +266,7 @@ fn the_builder_spells_the_keys_its_chains_match() {
     let keys = all_keys(&requests, 4);
     let mut rng = Lcg(7);
     for case in 0..40 {
+        let mut heap = Heap::new();
         let mut b = GraphBuilder::new();
         let mut chains: Vec<Vec<Seg>> = Vec::new();
         let count = 1 + rng.next(6);
@@ -279,8 +275,8 @@ fn the_builder_spells_the_keys_its_chains_match() {
             let k: Vec<Seg> = (0..len)
                 .map(|_| alphabet[rng.next(alphabet.len())])
                 .collect();
-            let e = b.end_node();
-            b.chain_to(0, &k, e);
+            let path = path_of(&mut heap, &k);
+            b.chain(&heap, path);
             chains.push(k);
         }
         // nodes and edges that spell nothing: a node no end is reached from, a node not reached
@@ -292,8 +288,8 @@ fn the_builder_spells_the_keys_its_chains_match() {
         let before = b.node_count();
         // the same chains again add nothing
         for k in &chains {
-            let e = b.end_node();
-            b.chain_to(0, k, e);
+            let path = path_of(&mut heap, k);
+            b.chain(&heap, path);
         }
         assert_eq!(b.node_count(), before);
         let g = b.finish();
@@ -313,17 +309,14 @@ fn the_builder_spells_the_keys_its_chains_match() {
 #[test]
 fn the_builder_keeps_each_node_edge_and_end_once() {
     let mut b = GraphBuilder::new();
-    let x = b.node((7, 1, 2));
-    assert_eq!(b.node((7, 1, 2)), x);
-    assert_ne!(b.node((7, 1, 3)), x);
+    let x = b.fresh();
     assert!(b.edge(0, SegPat::Positions(1, 3), x));
     assert!(!b.edge(0, SegPat::Positions(1, 3), x));
     assert!(b.edge(0, SegPat::Positions(1, 4), x));
     assert!(b.end(x));
     assert!(!b.end(x));
-    assert!(b.bind((8, 0, 0), x));
-    assert!(!b.bind((8, 0, 0), 0));
-    assert_eq!(b.find((8, 0, 0)), Some(x));
+    let e = b.end_node();
+    assert_eq!(b.end_node(), e);
     let g = b.finish();
     assert_eq!(g.nodes, 2);
     assert_eq!(g.edges.len(), 2);
@@ -374,18 +367,17 @@ fn walk_program() -> Prepared {
 }
 
 /// The keys of `nameable_iff`, second conjunct, by brute force: `κ = q ++ [label l]` with
-/// `Key.rows κ ≤ limit` and a site path `κ ++ [position 1] ++ rest` (`rest` of at most two parts)
+/// a site path `κ ++ [position 1] ++ rest` (`rest` of at most two parts)
 /// whose site is the definition of a unit; with `fallback`, only those whose member has one.
 fn brute_walk(
     ctx: Ctx,
     heap: &mut Heap,
     k: &[Seg],
     unit_defs: &[usize],
-    limit: usize,
     fallback: bool,
     rests: &[Vec<Seg>],
 ) -> bool {
-    if !matches!(k.last(), Some(Seg::Label(_))) || rows_of(k) > limit {
+    if !matches!(k.last(), Some(Seg::Label(_))) {
         return false;
     }
     let found = rests.iter().any(|rest| {
@@ -399,7 +391,14 @@ fn brute_walk(
         return found;
     }
     let id = path_of(heap, k);
-    found && key_of_fallback(ctx, heap, id)
+    found && key_of_fallback(ctx, heap, &mut Paths::new(ctx.program.root), id)
+}
+
+/// The definitions of some units, one flag for each definition of the program.
+fn unit_targets(ctx: Ctx, units: &[(usize, usize, usize)]) -> Vec<bool> {
+    let mut targets = vec![false; ctx.program.definitions.len()];
+    mark_units(&mut targets, units);
+    targets
 }
 
 #[test]
@@ -408,7 +407,7 @@ fn the_site_walk_spells_the_keys_of_nameable_iff() {
     let request = Request::new();
     let ctx = Ctx::new(&p, &request);
     let mut heap = Heap::new();
-    let units = nameable_units(ctx, 0, 3);
+    let units = nameable_units(ctx, 0, 3).expect("the integers of a test have room");
     assert_eq!(units, vec![(4, 0, 0)]);
     let alphabet = [
         Seg::Label(0),
@@ -420,34 +419,23 @@ fn the_site_walk_spells_the_keys_of_nameable_iff() {
     ];
     let keys = all_keys(&alphabet, 5);
     let rests = all_keys(&alphabet, 2);
-    for limit in 0..3 {
-        for ends in [Ends::All, Ends::Fallback] {
-            let mut b = GraphBuilder::new();
-            site_walk(ctx, &mut b, 0, &units, limit, ends);
-            let g = b.finish();
-            let mut spelled = 0;
-            for k in &keys {
-                let brute = brute_walk(
-                    ctx,
-                    &mut heap,
-                    k,
-                    &[4],
-                    limit,
-                    ends == Ends::Fallback,
-                    &rests,
-                );
-                assert_eq!(g.spells(k), brute, "limit {} {}", limit, show(k));
-                if brute {
-                    spelled += 1;
-                }
+    for ends in [Ends::All, Ends::Fallback] {
+        let mut b = GraphBuilder::new();
+        site_walk(ctx, &mut b, 0, unit_targets(ctx, &units), ends).unwrap();
+        let g = b.finish();
+        let mut spelled = 0;
+        for k in &keys {
+            let brute = brute_walk(ctx, &mut heap, k, &[4], ends == Ends::Fallback, &rests);
+            assert_eq!(g.spells(k), brute, "{}", show(k));
+            if brute {
+                spelled += 1;
             }
-            // a `sub` (the only member with a fallback) is below a row
-            assert_eq!(spelled > 0, limit > 0 || ends == Ends::All);
         }
+        assert!(spelled > 0);
     }
-    // the keys by hand, limit 1: rows, app items, and below a row of rows its sub and deep
+    // the keys by hand: rows, app items, and below a row of rows its sub and deep
     let mut b = GraphBuilder::new();
-    site_walk(ctx, &mut b, 0, &units, 1, Ends::All);
+    site_walk(ctx, &mut b, 0, unit_targets(ctx, &units), Ends::All).unwrap();
     let g = b.finish();
     let (l, a, q) = (Seg::Label, Seg::Application, Seg::Position);
     assert!(g.spells(&[l(0)]));
@@ -455,28 +443,24 @@ fn the_site_walk_spells_the_keys_of_nameable_iff() {
     assert!(g.spells(&[l(0), q(7), l(0)]));
     assert!(g.spells(&[l(0), q(7), l(1)]));
     assert!(!g.spells(&[l(2)]));
-    assert!(!g.spells(&[l(0), q(7), l(0), q(1), l(1)]));
+    assert!(g.spells(&[l(0), q(7), l(0), q(1), l(1)]));
 }
 
 // ---------------------------------------------------------------------------------------------
 // Consults with the Hermite normal form
 
 /// The root: `g` (0), a `given` amount of the dimension `dim`, ranked 5, and `rows` (1), rows of 1
-/// with a fallback or none; the row (1) has the units `units` of size 10, ranked 1.
+/// with the empty fallback; the row (1) has the units `units` of size 10, ranked 1.
 fn amount_program(
     dim: Vec<(usize, i64)>,
     measures: Vec<MeasureDecl>,
     units: &[(usize, usize)],
-    rows_fallback: bool,
 ) -> Prepared {
     let mut e = Exprs::new();
     let n10 = num(&mut e, 10);
     let g = e.intern(Node::Given(0, None));
     let empty = e.intern(Node::List(Vec::new(), Elem::Row(1)));
-    let rows = e.intern(Node::Given(
-        1,
-        if rows_fallback { Some(empty) } else { None },
-    ));
+    let rows = e.intern(Node::Given(1, Some(empty)));
     let ranks: Vec<(usize, usize, usize)> = units.iter().map(|&(m, u)| (1, m, u)).collect();
     prepared(
         e,
@@ -496,10 +480,10 @@ fn amount_program(
 fn reach_and_known(p: &Prepared, request: &Request, heap: &mut Heap) -> (KeyGraph, KeyGraph) {
     let ctx = Ctx::new(p, request);
     let roots = ctx.root_places(heap);
-    let mut w = World::new(ctx, Kind::Widening, 2, DEEP);
-    let cl = close(&mut w, heap, roots[0], Closure::Reaches);
-    let reach = reach_graph(&mut w, heap, &cl);
-    let known = known_graph(&mut w, heap, &cl);
+    let mut w = World::new(ctx, Kind::Widening);
+    let cl = close(&mut w, heap, roots[0], Closure::Reaches).unwrap();
+    let reach = reach_graph(&mut w, heap, &cl).unwrap();
+    let known = known_graph(&mut w, heap, &cl).unwrap();
     (reach, known)
 }
 
@@ -509,16 +493,19 @@ fn an_amount_in_the_integer_span_consults_the_rows_of_its_units() {
     let mut heap = Heap::new();
     let request = Request::new();
     // length of a unit of length: [g] and [rows]
-    let p = amount_program(vec![(0, 1)], vec![MeasureDecl::Own], &[(0, 0)], false);
+    let p = amount_program(vec![(0, 1)], vec![MeasureDecl::Own], &[(0, 0)]);
     let ctx = Ctx::new(&p, &request);
-    assert_eq!(nameable_units(ctx, 0, 0), vec![(1, 0, 0)]);
+    assert_eq!(
+        nameable_units(ctx, 0, 0).expect("the integers of a test have room"),
+        vec![(1, 0, 0)]
+    );
     let (reach, known) = reach_and_known(&p, &request, &mut heap);
     assert!(reach.spells(&[l(0)]));
     assert!(reach.spells(&[l(1)]));
     assert!(!reach.spells(&[l(1), q(1), l(0)]));
-    // nothing has a value
+    // g has no value, and rows its fallback
     assert!(!known.spells(&[l(0)]));
-    assert!(!known.spells(&[l(1)]));
+    assert!(known.spells(&[l(1)]));
     // 1 = 3 * 3 - 2 * 4: the span of 4 and 3 times a length holds a length
     let p = amount_program(
         vec![(0, 1)],
@@ -528,10 +515,12 @@ fn an_amount_in_the_integer_span_consults_the_rows_of_its_units() {
             MeasureDecl::Derived(vec![(0, 3)]),
         ],
         &[(1, 0), (2, 0)],
-        true,
     );
     let ctx = Ctx::new(&p, &request);
-    assert_eq!(nameable_units(ctx, 0, 0), vec![(1, 1, 0), (1, 2, 0)]);
+    assert_eq!(
+        nameable_units(ctx, 0, 0).expect("the integers of a test have room"),
+        vec![(1, 1, 0), (1, 2, 0)]
+    );
     let (reach, known) = reach_and_known(&p, &request, &mut heap);
     assert!(reach.spells(&[l(0)]));
     assert!(reach.spells(&[l(1)]));
@@ -550,10 +539,11 @@ fn an_amount_outside_the_integer_span_consults_no_rows() {
         vec![(0, 1)],
         vec![MeasureDecl::Own, MeasureDecl::Derived(vec![(0, 2)])],
         &[(1, 0)],
-        true,
     );
     let ctx = Ctx::new(&p, &request);
-    assert!(nameable_units(ctx, 0, 0).is_empty());
+    assert!(nameable_units(ctx, 0, 0)
+        .expect("the integers of a test have room")
+        .is_empty());
     let (reach, known) = reach_and_known(&p, &request, &mut heap);
     assert!(reach.spells(&[l(0)]));
     assert!(!reach.spells(&[l(1)]));
@@ -563,10 +553,12 @@ fn an_amount_outside_the_integer_span_consults_no_rows() {
         vec![(0, 2)],
         vec![MeasureDecl::Own, MeasureDecl::Derived(vec![(0, 2)])],
         &[(1, 0)],
-        true,
     );
     let ctx = Ctx::new(&p, &request);
-    assert_eq!(nameable_units(ctx, 0, 0), vec![(1, 1, 0)]);
+    assert_eq!(
+        nameable_units(ctx, 0, 0).expect("the integers of a test have room"),
+        vec![(1, 1, 0)]
+    );
     let (reach, known) = reach_and_known(&p, &request, &mut heap);
     assert!(reach.spells(&[l(1)]));
     assert!(known.spells(&[l(1)]));
@@ -575,15 +567,17 @@ fn an_amount_outside_the_integer_span_consults_no_rows() {
         vec![(0, 2)],
         vec![MeasureDecl::Own, MeasureDecl::Own],
         &[(1, 0)],
-        true,
     );
     let ctx = Ctx::new(&p, &request);
-    assert!(nameable_units(ctx, 0, 0).is_empty());
+    assert!(nameable_units(ctx, 0, 0)
+        .expect("the integers of a test have room")
+        .is_empty());
     // a unit of a rank not lower than the member is not nameable
     let mut e = Exprs::new();
     let n10 = num(&mut e, 10);
     let g = e.intern(Node::Given(0, None));
-    let rows = e.intern(Node::Given(1, None));
+    let empty = e.intern(Node::List(Vec::new(), Elem::Row(1)));
+    let rows = e.intern(Node::Given(1, Some(empty)));
     let p = prepared(
         e,
         vec![
@@ -597,7 +591,9 @@ fn an_amount_outside_the_integer_span_consults_no_rows() {
         ranked(0, 0, 5, &[(1, 0, 0)], 5),
     );
     let ctx = Ctx::new(&p, &request);
-    assert!(nameable_units(ctx, 0, 0).is_empty());
+    assert!(nameable_units(ctx, 0, 0)
+        .expect("the integers of a test have room")
+        .is_empty());
     let (reach, _) = reach_and_known(&p, &request, &mut heap);
     assert!(!reach.spells(&[l(1)]));
 }
@@ -606,7 +602,7 @@ fn an_amount_outside_the_integer_span_consults_no_rows() {
 fn a_supplied_amount_consults_the_rows_it_names() {
     let (l, q) = (Seg::Label, Seg::Position);
     let mut heap = Heap::new();
-    let p = amount_program(vec![(0, 1)], vec![MeasureDecl::Own], &[(0, 0)], false);
+    let p = amount_program(vec![(0, 1)], vec![MeasureDecl::Own], &[(0, 0)]);
     // g names the unit of the first row of rows, which has one row
     let mut request = Request::new();
     let row = path_of(&mut heap, &[l(1), q(1)]);
@@ -630,7 +626,7 @@ fn a_supplied_amount_consults_the_rows_it_names() {
     assert!(known.spells(&[l(0)]));
     assert!(known.spells(&[l(1)]));
     assert!(!known.spells(&[l(1), q(1), l(0)]));
-    // without rows supplied: rows is consulted, and has no value
+    // without rows supplied: rows is consulted, and has its fallback
     let mut request = Request::new();
     let amount = request.add(ReqVal::Amount(
         rationals::from_i64(3),
@@ -645,9 +641,9 @@ fn a_supplied_amount_consults_the_rows_it_names() {
     let (reach, known) = reach_and_known(&p, &request, &mut heap);
     assert!(reach.spells(&[l(1)]));
     assert!(known.spells(&[l(0)]));
-    assert!(!known.spells(&[l(1)]));
+    assert!(known.spells(&[l(1)]));
     // an amount of another dimension has the wrong shape and names nothing it is read for
-    let p2 = amount_program(vec![(0, 2)], vec![MeasureDecl::Own], &[(0, 0)], false);
+    let p2 = amount_program(vec![(0, 2)], vec![MeasureDecl::Own], &[(0, 0)]);
     let (reach, known) = reach_and_known(&p2, &request, &mut heap);
     assert!(reach.spells(&[l(0)]));
     assert!(!reach.spells(&[l(1)]));
@@ -655,124 +651,26 @@ fn a_supplied_amount_consults_the_rows_it_names() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Recursive row graphs
-
-/// One definition, the root: `rows` (0) and, with `two`, `more` (2), lists of its own rows with no
-/// fallback, and `total` (1), the sum of `total` over the rows of each.
-fn recursive_program(two: bool) -> Prepared {
-    let mut e = Exprs::new();
-    let rows = e.intern(Node::Given(0, None));
-    let more = e.intern(Node::Given(2, None));
-    let name0 = e.intern(Node::Name(0));
-    let name2 = e.intern(Node::Name(2));
-    let b0 = e.intern(Node::Binder(0));
-    let pt = e.intern(Node::Project(b0, 1, vec![0], num_ty()));
-    let sum0 = e.intern(Node::Sum(name0, pt, Elem::Number));
-    let sum2 = e.intern(Node::Sum(name2, pt, Elem::Number));
-    let both = e.intern(Node::Prim(crate::ir::syntax::Op::Add, vec![sum0, sum2]));
-    let mut members = vec![member(0, Ty::List(Elem::Row(0)), rows)];
-    if two {
-        members.push(member(1, num_ty(), both));
-        members.push(member(2, Ty::List(Elem::Row(0)), more));
-    } else {
-        members.push(member(1, num_ty(), sum0));
-    }
-    prepared(
-        e,
-        vec![def(members)],
-        vec![MeasureDecl::Own],
-        no_annotations(),
-    )
-}
-
-/// The keys `[l, j1, l, j2, .., l]` through `depth` rows, each label one of `labels`, each
-/// position `j`.
-fn row_keys_through(labels: &[usize], depth: usize, j: usize) -> Vec<Vec<Seg>> {
-    let mut out: Vec<Vec<Seg>> = Vec::new();
-    let mut layer: Vec<Vec<Seg>> = vec![Vec::new()];
-    for d in 0..=depth {
-        let mut next = Vec::new();
-        for k in &layer {
-            for &l in labels {
-                let mut end = k.clone();
-                end.push(Seg::Label(l));
-                out.push(end.clone());
-                if d < depth {
-                    end.push(Seg::Position(j));
-                    next.push(end);
-                }
-            }
-        }
-        layer = next;
-    }
-    out
-}
-
-#[test]
-fn one_recursive_list_has_two_n_plus_two_nodes_and_three_n_plus_one_edges() {
-    let p = recursive_program(false);
-    let request = Request::new();
-    let ctx = Ctx::new(&p, &request);
-    let mut heap = Heap::new();
-    let roots = ctx.root_places(&mut heap);
-    for n in 1..7 {
-        let mut w = World::new(ctx, Kind::Widening, n, DEEP);
-        let cl = close(&mut w, &mut heap, roots[1], Closure::Pending);
-        let g = needed_graph(&heap, &cl);
-        assert_eq!(g.nodes, 2 * n + 2, "N = {}", n);
-        assert_eq!(g.edges.len(), 3 * n + 1, "N = {}", n);
-        // exactly the keys through at most N rows, at any positions
-        for j in [1, 3] {
-            for k in row_keys_through(&[0], n, j) {
-                assert!(g.spells(&k), "{}", show(&k));
-            }
-            for k in row_keys_through(&[0], n + 1, j) {
-                assert_eq!(g.spells(&k), rows_of(&k) <= n, "{}", show(&k));
-            }
-        }
-        assert!(!g.spells(&[Seg::Label(1)]));
-        assert!(!g.spells(&[Seg::Label(0), Seg::Position(1)]));
-    }
-}
-
-#[test]
-fn two_recursive_lists_have_two_n_plus_two_nodes_and_five_n_plus_two_edges() {
-    let p = recursive_program(true);
-    let request = Request::new();
-    let ctx = Ctx::new(&p, &request);
-    let mut heap = Heap::new();
-    let roots = ctx.root_places(&mut heap);
-    for n in 1..6 {
-        let mut w = World::new(ctx, Kind::Widening, n, DEEP);
-        let cl = close(&mut w, &mut heap, roots[1], Closure::Pending);
-        let g = needed_graph(&heap, &cl);
-        assert_eq!(g.nodes, 2 * n + 2, "N = {}", n);
-        assert_eq!(g.edges.len(), 5 * n + 2, "N = {}", n);
-        let keys = row_keys_through(&[0, 2], n + 1, 2);
-        assert_eq!(keys.len(), (1usize << (n + 3)) - 2);
-        for k in keys {
-            assert_eq!(g.spells(&k), rows_of(&k) <= n, "{}", show(&k));
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
 // `needed` and `known` against the keys of the closures
 
-/// The root: `rows` (0), rows of 1 with no fallback, and `total` (1), the sum of `total` over them;
-/// the row: `sub` (0), rows of 1 with no fallback, `v` (1) with the fallback 3, and `total` (2),
-/// `v` plus the sum of `total` over `sub`.
+/// The root: `rows` (0), rows of 1 with the empty fallback, and `total` (1), the sum of `total` over
+/// them; the row: `sub` (0), rows of 1 with the empty fallback, `v` (1) with the fallback 3, `w` (3)
+/// with none, and `total` (2), `v` plus `w` plus the sum of `total` over `sub`.
 fn fallback_program() -> Prepared {
     let mut e = Exprs::new();
     let n3 = num(&mut e, 3);
-    let rows = e.intern(Node::Given(0, None));
+    let empty = e.intern(Node::List(Vec::new(), Elem::Row(1)));
+    let rows = e.intern(Node::Given(0, Some(empty)));
     let v = e.intern(Node::Given(1, Some(n3)));
+    let w = e.intern(Node::Given(3, None));
     let name0 = e.intern(Node::Name(0));
     let name1 = e.intern(Node::Name(1));
+    let name3 = e.intern(Node::Name(3));
     let b0 = e.intern(Node::Binder(0));
     let pt = e.intern(Node::Project(b0, 2, vec![1], num_ty()));
     let sum0 = e.intern(Node::Sum(name0, pt, Elem::Number));
-    let row_total = e.intern(Node::Prim(crate::ir::syntax::Op::Add, vec![name1, sum0]));
+    let own = e.intern(Node::Prim(Op::Add, vec![name1, name3]));
+    let row_total = e.intern(Node::Prim(Op::Add, vec![own, sum0]));
     prepared(
         e,
         vec![
@@ -784,6 +682,7 @@ fn fallback_program() -> Prepared {
                 member(0, Ty::List(Elem::Row(1)), rows),
                 member(1, num_ty(), v),
                 member(2, num_ty(), row_total),
+                member(3, num_ty(), w),
             ]),
         ],
         vec![MeasureDecl::Own],
@@ -791,111 +690,86 @@ fn fallback_program() -> Prepared {
     )
 }
 
-/// The keys of the world of the `given`s of a closure: every path of edges from node 0 to the node
-/// of each, then the path of its instance and its label; with `needed`, those with no fallback and
-/// not supplied.
+/// The keys of the `given`s of a closure: the path of the instance of each and its label; with
+/// `needed`, those with no fallback and not supplied.
 fn closure_keys(
-    heap: &mut Heap,
+    heap: &Heap,
     cl: &crate::eval::query::machine::Closed,
     needed: bool,
 ) -> Vec<Vec<Seg>> {
-    let mut roots: Vec<Vec<Vec<Seg>>> = vec![Vec::new(); cl.contexts.len()];
-    let mut work: Vec<(usize, Vec<Seg>)> = vec![(0, Vec::new())];
-    while let Some((n, r)) = work.pop() {
-        roots[n].push(r.clone());
-        for e in &cl.edges {
-            if e.from == n {
-                let mut r2 = r.clone();
-                r2.extend(crate::eval::cells::path_segments(heap, e.path));
-                work.push((e.to, r2));
-            }
-        }
-    }
     let mut out = Vec::new();
     for g in &cl.givens {
         if needed && (g.fallback || g.supplied.is_some()) {
             continue;
         }
-        for r in &roots[g.node] {
-            let mut k = r.clone();
-            k.extend(crate::eval::cells::path_segments(heap, g.instance));
-            k.push(Seg::Label(g.label));
-            out.push(k);
-        }
+        let mut k = crate::eval::cells::path_segments(heap, g.instance);
+        k.push(Seg::Label(g.label));
+        out.push(k);
     }
     out
 }
 
 #[test]
 fn needed_and_known_spell_the_keys_of_the_closures() {
+    // two rows; the first has `v` and one row below it, that row has `w`
     let (l, q) = (Seg::Label, Seg::Position);
     let p = fallback_program();
     let mut heap = Heap::new();
     let mut request = Request::new();
     let k_rows = path_of(&mut heap, &[l(0)]);
     let k_v1 = path_of(&mut heap, &[l(0), q(1), l(1)]);
+    let k_sub1 = path_of(&mut heap, &[l(0), q(1), l(0)]);
+    let k_w11 = path_of(&mut heap, &[l(0), q(1), l(0), q(1), l(3)]);
     let two = request.add(ReqVal::Rows(2));
+    let one = request.add(ReqVal::Rows(1));
     let seven = request.add(ReqVal::Num(rationals::from_i64(7)));
     request.supply(k_rows, two);
     request.supply(k_v1, seven);
+    request.supply(k_sub1, one);
+    request.supply(k_w11, seven);
     let ctx = Ctx::new(&p, &request);
     let roots = ctx.root_places(&mut heap);
-    let alphabet = [l(0), l(1), l(2), q(1), q(2), q(3)];
-    let keys = all_keys(&alphabet, 6);
-    for limit in 1..4 {
-        let mut w = World::new(ctx, Kind::Widening, limit, DEEP);
-        let pending = close(&mut w, &mut heap, roots[1], Closure::Pending);
-        let reaches = close(&mut w, &mut heap, roots[1], Closure::Reaches);
-        let needed = needed_graph(&heap, &pending);
-        let reach = reach_graph(&mut w, &mut heap, &reaches);
-        let known = known_graph(&mut w, &mut heap, &reaches);
-        let kn = closure_keys(&mut heap, &pending, true);
-        let kr = closure_keys(&mut heap, &reaches, false);
-        let (mut n_needed, mut n_known) = (0, 0);
-        for k in &keys {
-            let id = path_of(&mut heap, k);
-            let supplied = request.lookup(id).is_some();
-            // Needed: a pending key with no fallback that matches k, and k not supplied
-            let b_needed = kn.iter().any(|c| key_matches(c, k)) && !supplied;
-            // Reach: no amount here, so the own keys; Known: Reach and HasValue
-            let b_reach = kr.iter().any(|c| key_matches(c, k));
-            let b_known = b_reach && (supplied || key_of_fallback(ctx, &mut heap, id));
-            assert_eq!(
-                needed.spells(k),
-                b_needed,
-                "needed, limit {} {}",
-                limit,
-                show(k)
-            );
-            assert_eq!(
-                reach.spells(k),
-                b_reach,
-                "reach, limit {} {}",
-                limit,
-                show(k)
-            );
-            assert_eq!(
-                known.spells(k),
-                b_known,
-                "known, limit {} {}",
-                limit,
-                show(k)
-            );
-            n_needed += b_needed as usize;
-            n_known += b_known as usize;
+    let alphabet = [l(0), l(1), l(2), l(3), q(1), q(2), q(3)];
+    let keys = all_keys(&alphabet, 5);
+    let mut w = World::new(ctx, Kind::Widening);
+    let pending = close(&mut w, &mut heap, roots[1], Closure::Pending).unwrap();
+    let reaches = close(&mut w, &mut heap, roots[1], Closure::Reaches).unwrap();
+    let needed = needed_graph(&heap, &pending).unwrap();
+    let reach = reach_graph(&mut w, &heap, &reaches).unwrap();
+    let known = known_graph(&mut w, &heap, &reaches).unwrap();
+    let kn = closure_keys(&heap, &pending, true);
+    let kr = closure_keys(&heap, &reaches, false);
+    let mut n_known = 0;
+    let mut spelled = Vec::new();
+    for k in &keys {
+        let id = path_of(&mut heap, k);
+        let supplied = request.lookup(id).is_some();
+        // Needed: a pending key with no fallback that matches k, and k not supplied
+        let b_needed = kn.iter().any(|c| key_matches(c, k)) && !supplied;
+        // Reach: no amount here, so the own keys; Known: Reach and HasValue
+        let b_reach = kr.iter().any(|c| key_matches(c, k));
+        let b_known = b_reach && (supplied || key_of_fallback(ctx, &heap, &mut w.paths, id));
+        assert_eq!(needed.spells(k), b_needed, "needed, {}", show(k));
+        assert_eq!(reach.spells(k), b_reach, "reach, {}", show(k));
+        assert_eq!(known.spells(k), b_known, "known, {}", show(k));
+        if b_needed {
+            spelled.push(id);
         }
-        assert!(n_needed > 0 && n_known > 0);
-        // by hand: the rows of the rows are needed, v of the second row is known by its fallback,
-        // v of the first by the request
-        assert!(needed.spells(&[l(0), q(2), l(0)]));
-        assert!(!needed.spells(&[l(0)]));
-        assert!(known.spells(&[l(0)]));
-        assert!(known.spells(&[l(0), q(1), l(1)]));
-        assert!(known.spells(&[l(0), q(2), l(1)]));
-        assert!(!known.spells(&[l(0), q(3), l(1)]));
-        assert!(!known.spells(&[l(0), q(2), l(0)]));
-        assert_eq!(known.spells(&[l(0), q(2), l(0), q(3), l(1)]), limit >= 2);
+        n_known += b_known as usize;
     }
+    // by hand: `w` of the two rows is needed; the lists, `v` of every row and the `w` supplied are
+    // known
+    let w1 = path_of(&mut heap, &[l(0), q(1), l(3)]);
+    let w2 = path_of(&mut heap, &[l(0), q(2), l(3)]);
+    spelled.sort();
+    let mut expected = vec![w1, w2];
+    expected.sort();
+    assert_eq!(spelled, expected);
+    assert_eq!(n_known, 1 + 2 + 1 + 2 + 1 + 1);
+    assert!(known.spells(&[l(0), q(2), l(0)]));
+    assert!(known.spells(&[l(0), q(1), l(0), q(1), l(0)]));
+    assert!(known.spells(&[l(0), q(1), l(0), q(1), l(3)]));
+    assert!(!known.spells(&[l(0), q(3), l(1)]));
 }
 
 #[test]

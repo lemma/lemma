@@ -7,7 +7,9 @@ instance, a lazy list or a read never needs an estimate of the answer size. -/
 
 @[expose] public section
 
-namespace Lemma.Ir.Execution
+namespace Lemma.Ir
+
+open Execution
 
 variable {M : Memo} {c : Ctx} {es fs : List Entry}
 
@@ -29,38 +31,38 @@ private theorem lookup (h : M.Agree (Memo.ofEntries fs)) (g : IsAnswer c fs)
   exact (h.eq he hf).symm ▸ hf
 
 mutual
-theorem Sweep.transport (h : M.Agree (Memo.ofEntries fs)) (g : IsAnswer c fs)
+theorem SweepLaw.transport (h : M.Agree (Memo.ofEntries fs)) (g : IsAnswer c fs)
     (cover : ∀ π, Swept c M π → Swept c (Memo.ofEntries fs) π → HasEntry fs π)
     {π : Place} (hp : Swept c M π) : Swept c (Memo.ofEntries fs) π :=
   match π, hp with
   | _, .root hr => .root hr
   | _, .list hπ hv ht he =>
-    have h1 := Sweep.transport h g cover hπ
+    have h1 := SweepLaw.transport h g cover hπ
     .list h1 (lookup h g (cover _ hπ h1) hv) ht he
   | _, .inst hπ hv hj hd hm =>
-    .inst (Sweep.transport h g cover hπ) (Sweep.value h g cover hv) hj hd hm
+    .inst (SweepLaw.transport h g cover hπ) (SweepLaw.value h g cover hv) hj hd hm
 
-theorem Sweep.value (h : M.Agree (Memo.ofEntries fs)) (g : IsAnswer c fs)
+theorem SweepLaw.value (h : M.Agree (Memo.ofEntries fs)) (g : IsAnswer c fs)
     (cover : ∀ π, Swept c M π → Swept c (Memo.ofEntries fs) π → HasEntry fs π)
     {v : Value} (hv : SweptValue c M v) : SweptValue c (Memo.ofEntries fs) v :=
   match v, hv with
   | _, .place hp ho =>
-    have h1 := Sweep.transport h g cover hp
+    have h1 := SweepLaw.transport h g cover hp
     .place h1 (lookup h g (cover _ hp h1) ho)
-  | _, .ready hp ht hr => .ready (Sweep.value h g cover hp) ht hr
-  | _, .row hp hr => .row (Sweep.value h g cover hp) hr
+  | _, .ready hp ht hr => .ready (SweepLaw.value h g cover hp) ht hr
+  | _, .row hp hr => .row (SweepLaw.value h g cover hp) hr
 end
 
-theorem Sweep.subset (h : Sweep c es) (g : Sweep c fs) : es ⊆ fs :=
-  subset_of_coverage h.1 g.1 h.2.2 fun π hp => g.2.1 π (Sweep.transport (agree h.1 g.1) g.1 (fun π _ => g.2.1 π) hp)
+theorem SweepLaw.subset (h : SweepLaw c es) (g : SweepLaw c fs) : es ⊆ fs :=
+  subset_of_coverage h.1 g.1 h.2.2 fun π hp => g.2.1 π (SweepLaw.transport (agree h.1 g.1) g.1 (fun π _ => g.2.1 π) hp)
 
-theorem Sweep.in_total (h : Sweep c es) (g : Total c fs) : es ⊆ fs := by
+theorem SweepLaw.in_total (h : SweepLaw c es) (g : TotalLaw c fs) : es ⊆ fs := by
   have cover : ∀ π, Swept c (Memo.ofEntries fs) π → HasEntry fs π :=
     fun π hp => g.2.1 π (swept_placedIn hp).placed
   exact subset_of_coverage h.1 g.1 h.2.2 fun π hp =>
-    cover π (Sweep.transport (agree h.1 g.1) g.1 (fun π _ => cover π) hp)
+    cover π (SweepLaw.transport (agree h.1 g.1) g.1 (fun π _ => cover π) hp)
 
-theorem Sweep.unique (h : Sweep c es) (g : Sweep c fs) : ∀ e, e ∈ es ↔ e ∈ fs :=
+theorem SweepLaw.unique (h : SweepLaw c es) (g : SweepLaw c fs) : ∀ e, e ∈ es ↔ e ∈ fs :=
   fun _ => ⟨fun he => h.subset g he, fun he => g.subset h he⟩
 
 private theorem transferRead (h : M.Agree (Memo.ofEntries fs)) (g : IsAnswer c fs)
@@ -79,38 +81,38 @@ private theorem transferRead (h : M.Agree (Memo.ofEntries fs)) (g : IsAnswer c f
     exact .read hs ((Step.det h step hs).1 ▸ mem)
 
 mutual
-theorem Total.transport (h : M.Agree (Memo.ofEntries fs)) (g : IsAnswer c fs)
+theorem TotalLaw.transport (h : M.Agree (Memo.ofEntries fs)) (g : IsAnswer c fs)
     (cover : ∀ π, Placed c M π → Placed c (Memo.ofEntries fs) π → HasEntry fs π)
     {π : Place} (hp : Placed c M π) : Placed c (Memo.ofEntries fs) π :=
   match π, hp with
   | _, .root hr => .root hr
   | _, .read hπ hr =>
-    have h1 := Total.transport h g cover hπ
+    have h1 := TotalLaw.transport h g cover hπ
     .read h1 (transferRead h g cover hπ h1 hr)
   | _, .list hπ hv ht he =>
-    have h1 := Total.transport h g cover hπ
+    have h1 := TotalLaw.transport h g cover hπ
     .list h1 (lookup h g (cover _ hπ h1) hv) ht he
-  | _, .inst hv hj hd hm => .inst (Total.value h g cover hv) hj hd hm
-  | _, .size hv hj hd ht hr => .size (Total.value h g cover hv) hj hd ht hr
+  | _, .inst hv hj hd hm => .inst (TotalLaw.value h g cover hv) hj hd hm
+  | _, .size hv hj hd ht hr => .size (TotalLaw.value h g cover hv) hj hd ht hr
 
-theorem Total.value (h : M.Agree (Memo.ofEntries fs)) (g : IsAnswer c fs)
+theorem TotalLaw.value (h : M.Agree (Memo.ofEntries fs)) (g : IsAnswer c fs)
     (cover : ∀ π, Placed c M π → Placed c (Memo.ofEntries fs) π → HasEntry fs π)
     {v : Value} (hv : PlacedValue c M v) : PlacedValue c (Memo.ofEntries fs) v :=
   match v, hv with
   | _, .place hp ho =>
-    have h1 := Total.transport h g cover hp
+    have h1 := TotalLaw.transport h g cover hp
     .place h1 (lookup h g (cover _ hp h1) ho)
-  | _, .ready hp ht hr => .ready (Total.value h g cover hp) ht hr
-  | _, .row hp hr => .row (Total.value h g cover hp) hr
+  | _, .ready hp ht hr => .ready (TotalLaw.value h g cover hp) ht hr
+  | _, .row hp hr => .row (TotalLaw.value h g cover hp) hr
 end
 
-theorem Total.subset (h : Total c es) (g : Total c fs) : es ⊆ fs :=
-  fun e he => entry_mem h.1 g.1 e he (g.2.1 _ (Total.transport (agree h.1 g.1) g.1 (fun π _ => g.2.1 π) (h.2.2 e he)))
+theorem TotalLaw.subset (h : TotalLaw c es) (g : TotalLaw c fs) : es ⊆ fs :=
+  fun e he => entry_mem h.1 g.1 e he (g.2.1 _ (TotalLaw.transport (agree h.1 g.1) g.1 (fun π _ => g.2.1 π) (h.2.2 e he)))
 
-theorem Total.unique (h : Total c es) (g : Total c fs) : ∀ e, e ∈ es ↔ e ∈ fs :=
+theorem TotalLaw.unique (h : TotalLaw c es) (g : TotalLaw c fs) : ∀ e, e ∈ es ↔ e ∈ fs :=
   fun _ => ⟨fun he => h.subset g he, fun he => g.subset h he⟩
 
-end Lemma.Ir.Execution
+end Lemma.Ir
 
 namespace Lemma.Ir
 
@@ -149,38 +151,38 @@ private theorem finite_cover (h : WeakAssignment c Lower G) {R : Place → Prop}
     fun π a b ha hb => Option.some.inj (ha.symm.trans (sub π b hb))⟩
 
 theorem WeakAssignment.sweep (h : WeakAssignment c Lower G) (fin : {π | Swept c G π}.Finite) :
-    ∃ es, Execution.Sweep c es := by
+    ∃ es, SweepLaw c es := by
   obtain ⟨es,ok,hc,required,sub,ha⟩ := finite_cover h h.swept fin
   exact ⟨es,ok,fun π hp => hc π (hp.mono sub),fun i e he =>
-    (required i e he).imp_left (Execution.Sweep.transport ha ok (fun π hp _ => hc π hp))⟩
+    (required i e he).imp_left (SweepLaw.transport ha ok (fun π hp _ => hc π hp))⟩
 
 theorem WeakAssignment.total (h : WeakAssignment c Lower G)
     (defined : ∀ π, Placed c G π → G π ≠ none) (fin : {π | Placed c G π}.Finite) :
-    ∃ es, Execution.Total c es := by
+    ∃ es, TotalLaw c es := by
   obtain ⟨es,ok,hc,required,sub,ha⟩ := finite_cover h defined fin
   have covers : ∀ π, Placed c (Memo.ofEntries es) π → HasEntry es π :=
     fun π hp => hc π (hp.mono sub)
   have coversIn : ∀ π, PlacedIn c es π → HasEntry es π := fun π hp => covers π hp.placed
   refine ⟨es,ok,covers,placed_all ok (fun i e he => (required i e he).imp_left ?_)⟩
   intro hp
-  exact (Execution.Total.transport ha ok (fun π _ => covers π) hp).placedIn coversIn
+  exact (TotalLaw.transport ha ok (fun π _ => covers π) hp).placedIn coversIn
 
 theorem WeakAssignment.finite_swept {A : Annotations} (h : WeakAssignment c Lower G)
     (shape : Shaped c.prog A) (scope : Scoped c.prog A) (ann : c.ann = A)
-    (intake : c.FiniteIntake) : {π | Swept c G π}.Finite := by
+    (intake : c.Intake) : {π | Swept c G π}.Finite := by
   obtain ⟨es,agree,ok,cover,-⟩ := h.sweep_of_structure shape scope ann intake
   refine (es.map (·.place)).finite_toSet.subset ?_
   intro π hp
-  exact List.mem_map.mpr (cover π (Execution.Sweep.transport agree ok (fun π _ => cover π) hp))
+  exact List.mem_map.mpr (cover π (SweepLaw.transport agree ok (fun π _ => cover π) hp))
 
 theorem WeakAssignment.finite_placed {A : Annotations} (h : WeakAssignment c Lower G)
     (shape : Shaped c.prog A) (scope : Scoped c.prog A) (ann : c.ann = A)
-    (intake : c.FiniteIntake)
+    (intake : c.Intake)
     (defined : ∀ es, GoodAnsR c (PlacedIn c) G es → ∀ π, PlacedIn c es π → G π ≠ none) :
     {π | Placed c G π}.Finite := by
   obtain ⟨es,agree,ok,cover,-⟩ := h.total_of_structure shape scope ann intake defined
   refine (es.map (·.place)).finite_toSet.subset ?_
   intro π hp
-  exact List.mem_map.mpr (cover π (Execution.Total.transport agree ok (fun π _ => cover π) hp))
+  exact List.mem_map.mpr (cover π (TotalLaw.transport agree ok (fun π _ => cover π) hp))
 
 end Lemma.Ir

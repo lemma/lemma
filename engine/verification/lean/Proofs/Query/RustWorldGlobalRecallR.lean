@@ -18,7 +18,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
 
 /-- **`RecallRSpec` holds**: `recall_walk`, with `StpR` from `Stp` (whose `keeps` is `KeepsR`). -/
 theorem recallRSpec_holds {nodes : List ir.program.Node} {w : World} {A : Annotations}
-    {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) : RecallRSpec nodes w wid g := by
   intro W heap ps T p π hw h hp hroom
   refine spec_mono (recall_walk E hg hK hwe hw h hp hroom) ?_
@@ -30,7 +30,7 @@ theorem recallRSpec_holds {nodes : List ir.program.Node} {w : World} {A : Annota
 /-- **`RecallFSpec` holds**: `recall_walk`, which also gives that the only place `recall` finishes
 is the place itself, and that it keeps the heap small. -/
 theorem recallFSpec_holds {nodes : List ir.program.Node} {w : World} {A : Annotations}
-    {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) : RecallFSpec nodes w wid g := by
   intro W heap ps T p π hw h hp hroom
   refine spec_mono (recall_walk E hg hK hwe hw h hp hroom) ?_

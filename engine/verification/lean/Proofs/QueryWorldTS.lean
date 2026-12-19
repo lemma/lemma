@@ -26,11 +26,11 @@ namespace QueryDepthW
 
 namespace TS
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The rule of a place -/
 
-theorem step_ok (H : Hyp w A L) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+theorem step_ok (H : Hyp w A) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
     (h : Step w.ctx M π rs o) (he : ¬ π.IsElement) : StepOK w A M π rs o := by
   obtain ⟨Φ, e⟩ := π
   cases e with
@@ -77,34 +77,34 @@ theorem step_ok (H : Hyp w A L) {M : Memo} {π : Place} {rs : List Place} {o : O
 def KeysWOK (w : World) (A : Annotations) (ts : List Thunk) (rs : List Place)
     (os : List Outcome) : Prop :=
   ∀ Φ : Frame, RowsOK w A Φ ts os ∧ ∀ E : Elem,
-    (∀ t ∈ ts, ThunkTyW w.ctx.prog A Φ t (.elem E) 0) → ∀ r ∈ rs, Placed w A r
+    (∀ t ∈ ts, ThunkTyW w.ctx.prog A Φ t (.elem E)) → ∀ r ∈ rs, Placed w A r
 
 /-- The places that forcing a thunk of a type reads are well typed. -/
-theorem thunk_reads_placed {Φ : Frame} {t : Thunk} {T : Ty} {n : Nat}
-    (ht : ThunkTyW w.ctx.prog A Φ t T n) : ∀ r ∈ t.reads, Placed w A r := by
+theorem thunk_reads_placed {Φ : Frame} {t : Thunk} {T : Ty}
+    (ht : ThunkTyW w.ctx.prog A Φ t T) : ∀ r ∈ t.reads, Placed w A r := by
   intro r hr
   cases t with
   | ready v => simp [Thunk.reads] at hr
   | pending e Ψ =>
     simp only [Thunk.reads, List.mem_singleton] at hr
     subst hr
-    obtain ⟨d', Γ', ns', a', -, hP', -⟩ := pending_read ht
-    exact fun _ => ⟨d', Γ', ns', a', hP'⟩
+    obtain ⟨d', Γ', a', -, hP', -⟩ := pending_read ht
+    exact fun _ => ⟨d', Γ', a', hP'⟩
 
-theorem keysW_cons_ok (H : Hyp w A L) {t : Thunk} {rest : List Thunk} {j : Instance}
+theorem keysW_cons_ok (H : Hyp w A) {t : Thunk} {rest : List Thunk} {j : Instance}
     {ps rr : List Place} {oks os : List Outcome} (h : ForceOK w A t (.val (.inst j)))
     (hp : keyPlaces w.ctx.prog j = some ps) (hl : oks.length = ps.length)
     (hr : KeysWOK w A rest rr os) :
     KeysWOK w A (t :: rest) (t.reads ++ ps ++ rr) (.val (.inst j) :: (oks ++ os)) := by
   have hrig : ¬ (Value.inst j).Rigid := fun h0 => rigid_not_inst h0 j rfl
   intro Φ
-  refine ⟨rowsOK_cons (fun E hth => inst_fact (h _ rfl hrig Φ _ 0 hth))
+  refine ⟨rowsOK_cons (fun E hth => inst_fact (h _ rfl hrig Φ _ hth))
     (by rw [keyPlaces_len hp, hl]) (hr Φ).1, fun E hts r hr' => ?_⟩
   have hth := hts t (List.mem_cons_self)
   rcases List.mem_append.mp hr' with hr' | hr'
   · rcases List.mem_append.mp hr' with hr' | hr'
     · exact thunk_reads_placed hth r hr'
-    · have hi := (inst_fact (h _ rfl hrig Φ _ 0 hth)).1
+    · have hi := (inst_fact (h _ rfl hrig Φ _ hth)).1
       exact fun _ => keyPlaces_placed H hi hp hr'
   · exact (hr Φ).2 E (fun t' ht' => hts t' (List.mem_cons_of_mem _ ht')) r hr'
 
@@ -117,7 +117,7 @@ theorem keysW_none_ok {t : Thunk} {rest : List Thunk} {o : Outcome} {rr : List P
   · exact thunk_reads_placed (hts t List.mem_cons_self) r hr'
   · exact (hr Φ).2 E (fun t' ht' => hts t' (List.mem_cons_of_mem _ ht')) r hr'
 
-theorem aStep_keys_ok (H : Hyp w A L) {M : Memo} {Φ : Frame} {x l : Expr} {b : Bool} {v : Value}
+theorem aStep_keys_ok (H : Hyp w A) {M : Memo} {Φ : Frame} {x l : Expr} {b : Bool} {v : Value}
     {ts : List Thunk} {rs : List Place} {os : List Outcome} {o : Outcome}
     (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
     (hl : OutOK w A ⟨Φ, l⟩ (.val v)) (hv : v.asList? = some ts) (hK : KeysWOK w A ts rs os)
@@ -127,21 +127,21 @@ theorem aStep_keys_ok (H : Hyp w A L) {M : Memo} {Φ : Frame} {x l : Expr} {b : 
     rcases hx with ⟨rfl, -⟩ | ⟨rfl, -⟩
     · exact Or.inl rfl
     · exact Or.inr rfl
-  refine ⟨fun d Γ ns a hP r hr' => ?_, keyedOut_ok H hx hl hv (hK Φ).1 ho⟩
+  refine ⟨fun d Γ a hP r hr' => ?_, keyedOut_ok H hx hl hv (hK Φ).1 ho⟩
   obtain ⟨pa, E, hPl, hlT, -⟩ := keyed_operand H hx' hP
   rcases List.mem_cons.mp hr' with rfl | hr'
-  · exact readConcl_keyed H hx' hP (fun _ => ⟨_, _, _, _, hPl⟩)
-  · have hts := (valTyW_elems (hl v rfl (not_rigid_of_asList hv) d Γ ns pa hPl _ hlT) hv).2
+  · exact readConcl_keyed H hx' hP (fun _ => ⟨_, _, _, hPl⟩)
+  · have hts := valTyW_elems (hl v rfl (not_rigid_of_asList hv) d Γ pa hPl _ hlT) hv
     exact readConcl_keyed H hx' hP ((hK Φ).2 E hts r hr')
 
 /-! ## The induction -/
 
 mutual
 
-theorem aStep_ok (H : Hyp w A L) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+theorem aStep_ok (H : Hyp w A) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
     (h : AStep w M π rs o) : StepOK w A M π rs o :=
   match h with
-  | .step hs he _ _ => step_ok H hs he
+  | .step hs he _ => step_ok H hs he
   | .supplied _ hD hm _ ho => aStep_supplied_ok H hD hm ho
   | .openReads hb _ _ _ _ _ hu => aStep_openReads_ok hb (unitReads_ok H hu)
   | .member hj hD hm hM => aStep_member_ok H (mayOut_ok H hj) hD hm hM
@@ -153,7 +153,7 @@ theorem aStep_ok (H : Hyp w A L) {M : Memo} {π : Place} {rs : List Place} {o : 
   | .keys hx hl hv hK ho => aStep_keys_ok H hx (mayOut_ok H hl) hv (keysW_ok H hK) ho
 termination_by structural h
 
-theorem keysW_ok (H : Hyp w A L) {ts : List Thunk} {rs : List Place} {os : List Outcome}
+theorem keysW_ok (H : Hyp w A) {ts : List Thunk} {rs : List Place} {os : List Outcome}
     (h : KeysW w ts rs os) : KeysWOK w A ts rs os :=
   match h with
   | .nil => fun _ => ⟨rowsOK_nil, fun _ _ r hr => by simp at hr⟩
@@ -161,7 +161,7 @@ theorem keysW_ok (H : Hyp w A L) {ts : List Thunk} {rs : List Place} {os : List 
   | .none _ hn hr => keysW_none_ok hn (keysW_ok H hr)
 termination_by structural h
 
-theorem aInst_ok (H : Hyp w A L) {p : Key} {i : Instance} {rs : List Place}
+theorem aInst_ok (H : Hyp w A) {p : Key} {i : Instance} {rs : List Place}
     (h : AInstanceAt w p i rs) : InstOK w A i rs :=
   match h with
   | .root => aInst_root_ok
@@ -170,14 +170,14 @@ theorem aInst_ok (H : Hyp w A L) {p : Key} {i : Instance} {rs : List Place}
       (forceOut_ok H hf)
 termination_by structural h
 
-theorem unitReads_ok (H : Hyp w A L) {f : Key × Nat × Nat × Int} {rs : List Place}
+theorem unitReads_ok (H : Hyp w A) {f : Key × Nat × Nat × Int} {rs : List Place}
     (h : UnitReads w f rs) : UnitOK w A rs :=
   match h with
   | .size _ hi => unitReads_size_ok (aInst_ok H hi)
   | .list _ _ hi hD hm _ => unitReads_list_ok H (aInst_ok H hi) hD hm
 termination_by structural h
 
-theorem mayOut_ok (H : Hyp w A L) {π : Place} {o : Outcome} (h : MayOut w π o) : OutOK w A π o :=
+theorem mayOut_ok (H : Hyp w A) {π : Place} {o : Outcome} (h : MayOut w π o) : OutOK w A π o :=
   match h with
   | .step hA hr => (aStep_ok H hA (fun r hr' o' hM => mayOut_ok H (hr r hr' o' hM))).2
   | .free _ _ hv => outOK_rigid hv
@@ -191,14 +191,14 @@ theorem mayOut_ok (H : Hyp w A L) {π : Place} {o : Outcome} (h : MayOut w π o)
   | .changing _ _ hv => outOK_rigid hv
 termination_by structural h
 
-theorem forceOut_ok (H : Hyp w A L) {t : Thunk} {o : Outcome} (h : ForceOut w t o) :
+theorem forceOut_ok (H : Hyp w A) {t : Thunk} {o : Outcome} (h : ForceOut w t o) :
     ForceOK w A t o :=
   match h with
   | .ready => forceOut_ready_ok
   | .pending hm => forceOut_pending_ok (mayOut_ok H hm)
 termination_by structural h
 
-theorem elemFrom_ok (H : Hyp w A L) {π : Place} {t : Thunk} (h : ElemFrom w π t) :
+theorem elemFrom_ok (H : Hyp w A) {π : Place} {t : Thunk} (h : ElemFrom w π t) :
     ElOK w A π t :=
   match h with
   | .list hm hv ht => elemFrom_list_ok (mayOut_ok H hm) hv ht
@@ -215,10 +215,10 @@ theorem elemFrom_ok (H : Hyp w A L) {π : Place} {t : Thunk} (h : ElemFrom w π 
   | .fallback _ _ _ ht => elemFrom_fallback_ok H (elemFrom_ok H ht)
 termination_by structural h
 
-theorem mayRead_ok (H : Hyp w A L) {π ρ : Place} (h : MayRead' w π ρ) : ReadOK w A π ρ :=
+theorem mayRead_ok (H : Hyp w A) {π ρ : Place} (h : MayRead' w π ρ) : ReadOK w A π ρ :=
   match h with
-  | .step hA hr hρ => fun d Γ ns a hP =>
-    (aStep_ok H hA (fun r hr' o' hM => mayOut_ok H (hr r hr' o' hM))).1 d Γ ns a hP _ hρ
+  | .step hA hr hρ => fun d Γ a hP =>
+    (aStep_ok H hA (fun r hr' o' hM => mayOut_ok H (hr r hr' o' hM))).1 d Γ a hP _ hρ
   | .listOf hb _ => mayRead_listOf_ok H hb
   | .body hb _ _ => mayRead_body_ok H hb
   | .element hk ht => mayRead_element_ok H hk (elemFrom_ok H ht)
@@ -233,16 +233,16 @@ end
 
 /-! ## Both worlds -/
 
-theorem hyp_widening {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (Ch : Place → Prop) : Hyp (Ctx.wideningCh c A L Ch) A L := ⟨hS, rfl⟩
+theorem hyp_widening {c : Ctx} {A : Annotations} (hS : Setup c A)
+    (Ch : Place → Prop) : Hyp (Ctx.wideningCh c Ch) A := ⟨hS⟩
 
-theorem hyp_accepting {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (Ch : Place → Prop) : Hyp (Ctx.acceptingCh c A L Ch) A L := ⟨setup_none hS, rfl⟩
+theorem hyp_accepting {c : Ctx} {A : Annotations} (hS : Setup c A)
+    (Ch : Place → Prop) : Hyp (Ctx.acceptingCh c Ch) A := ⟨setup_none hS⟩
 
 /-- The elements of a type of a list, or of a table with keys, are of the type of its elements. -/
 theorem elemTy_elem {P : Program} {Φ : Frame} {t : Thunk} {T : Ty} {E : Elem}
     (hT : T = .list E ∨ ∃ S ps, T = .keyed S ps ∧ E = .inst S) (h : ElemTy P A Φ t T) :
-    ThunkTyW P A Φ t (.elem E) 0 := by
+    ThunkTyW P A Φ t (.elem E) := by
   rcases hT with rfl | ⟨S, ps, rfl, rfl⟩
   · exact h
   · exact h
@@ -251,49 +251,49 @@ end TS
 
 /-! ## The statements of TS -/
 
-theorem tsOut (c : Ctx) (A : Annotations) (L : Limits) : TsOut c A L := by
-  intro hS Ch π v d Γ ns a h hr hP T hT
-  exact TS.mayOut_ok (TS.hyp_widening hS Ch) h v rfl hr d Γ ns a hP T hT
+theorem tsOut (c : Ctx) (A : Annotations) : TsOut c A := by
+  intro hS Ch π v d Γ a h hr hP T hT
+  exact TS.mayOut_ok (TS.hyp_widening hS Ch) h v rfl hr d Γ a hP T hT
 
-theorem tsElem (c : Ctx) (A : Annotations) (L : Limits) : TsElem c A L := by
-  intro hS Ch π t d Γ ns a h hP E hT
-  have hE := TS.elemFrom_ok (TS.hyp_widening hS Ch) h d Γ ns a hP
+theorem tsElem (c : Ctx) (A : Annotations) : TsElem c A := by
+  intro hS Ch π t d Γ a h hP E hT
+  have hE := TS.elemFrom_ok (TS.hyp_widening hS Ch) h d Γ a hP
   rcases hT with hT | ⟨S, ps, hT, rfl⟩
   · exact TS.elemTy_elem (Or.inl rfl) (hE _ hT)
   · exact TS.elemTy_elem (Or.inr ⟨S, ps, rfl, rfl⟩) (hE _ hT)
 
 /-- TS, elements, the stronger form: a well-typed place of a type of an element has no element. -/
-theorem tsElem_none {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    {Ch : Place → Prop} {π : Place} {t : Thunk} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
-    (h : ElemFrom (Ctx.wideningCh c A L Ch) π t) (hP : PlaceTyW c.prog A π d Γ ns a) {E : Elem}
+theorem tsElem_none {c : Ctx} {A : Annotations} (hS : Setup c A)
+    {Ch : Place → Prop} {π : Place} {t : Thunk} {d : Nat} {Γ : Scope} {a : Ann}
+    (h : ElemFrom (Ctx.wideningCh c Ch) π t) (hP : PlaceTyW c.prog A π d Γ a) {E : Elem}
     (hT : Typed c.prog Γ π.expr (.elem E)) : False :=
-  TS.elemTy_of_elem (TS.elemFrom_ok (TS.hyp_widening hS Ch) h d Γ ns a hP _ hT)
+  TS.elemTy_of_elem (TS.elemFrom_ok (TS.hyp_widening hS Ch) h d Γ a hP _ hT)
 
-theorem tsRead (c : Ctx) (A : Annotations) (L : Limits) : TsRead c A L := by
-  intro hS Ch π ρ d Γ ns a h hP hn
-  exact (TS.mayRead_ok (TS.hyp_widening hS Ch) h d Γ ns a hP).1 hn
+theorem tsRead (c : Ctx) (A : Annotations) : TsRead c A := by
+  intro hS Ch π ρ d Γ a h hP hn
+  exact (TS.mayRead_ok (TS.hyp_widening hS Ch) h d Γ a hP).1 hn
 
-theorem tsOutA (c : Ctx) (A : Annotations) (L : Limits) : TsOutA c A L := by
-  intro hS Ch π v d Γ ns a h hr hP T hT
-  exact TS.mayOut_ok (TS.hyp_accepting hS Ch) h v rfl hr d Γ ns a hP T hT
+theorem tsOutA (c : Ctx) (A : Annotations) : TsOutA c A := by
+  intro hS Ch π v d Γ a h hr hP T hT
+  exact TS.mayOut_ok (TS.hyp_accepting hS Ch) h v rfl hr d Γ a hP T hT
 
-theorem tsElemA (c : Ctx) (A : Annotations) (L : Limits) : TsElemA c A L := by
-  intro hS Ch π t d Γ ns a h hP E hT
-  have hE := TS.elemFrom_ok (TS.hyp_accepting hS Ch) h d Γ ns a hP
+theorem tsElemA (c : Ctx) (A : Annotations) : TsElemA c A := by
+  intro hS Ch π t d Γ a h hP E hT
+  have hE := TS.elemFrom_ok (TS.hyp_accepting hS Ch) h d Γ a hP
   rcases hT with hT | ⟨S, ps, hT, rfl⟩
   · exact TS.elemTy_elem (Or.inl rfl) (hE _ hT)
   · exact TS.elemTy_elem (Or.inr ⟨S, ps, rfl, rfl⟩) (hE _ hT)
 
 /-- `tsElem_none` for the world of the requests that a plan may accept. -/
-theorem tsElemA_none {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    {Ch : Place → Prop} {π : Place} {t : Thunk} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
-    (h : ElemFrom (Ctx.acceptingCh c A L Ch) π t) (hP : PlaceTyW c.prog A π d Γ ns a) {E : Elem}
+theorem tsElemA_none {c : Ctx} {A : Annotations} (hS : Setup c A)
+    {Ch : Place → Prop} {π : Place} {t : Thunk} {d : Nat} {Γ : Scope} {a : Ann}
+    (h : ElemFrom (Ctx.acceptingCh c Ch) π t) (hP : PlaceTyW c.prog A π d Γ a) {E : Elem}
     (hT : Typed c.prog Γ π.expr (.elem E)) : False :=
-  TS.elemTy_of_elem (TS.elemFrom_ok (TS.hyp_accepting hS Ch) h d Γ ns a hP _ hT)
+  TS.elemTy_of_elem (TS.elemFrom_ok (TS.hyp_accepting hS Ch) h d Γ a hP _ hT)
 
-theorem tsReadA (c : Ctx) (A : Annotations) (L : Limits) : TsReadA c A L := by
-  intro hS Ch π ρ d Γ ns a h hP hn
-  exact (TS.mayRead_ok (TS.hyp_accepting hS Ch) h d Γ ns a hP).1 hn
+theorem tsReadA (c : Ctx) (A : Annotations) : TsReadA c A := by
+  intro hS Ch π ρ d Γ a h hP hn
+  exact (TS.mayRead_ok (TS.hyp_accepting hS Ch) h d Γ a hP).1 hn
 
 end QueryDepthW
 

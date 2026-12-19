@@ -24,7 +24,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Demand Lemma.Link.QueryTa
   Lemma.Link.QueryCanon Lemma.Link.QueryWorld Lemma.Link.QueryMust
 
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {w : World} {A : Annotations}
-  {L : Limits} {wid : Bool} {G : List Key → Prop}
+  {wid : Bool} {G : List Key → Prop}
 
 /-- **The `given` that `visit_given` adds for the place `π` met in the node `n`**: none unless `π`
 is a `given` that no argument binds. -/

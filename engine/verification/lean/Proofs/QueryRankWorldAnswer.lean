@@ -3,15 +3,14 @@ public import Proofs.QueryRankWorldAnswerT
 public import Proofs.QueryOwner
 
 /-! The places of an answer are good places, in
-the widening world and in the accepting world of every `Ch` (`RKA.answer_good_widening`,
-`RKA.answer_good_accepting`).
+the widening world of every `Ch` (`RKA.answer_good_widening`).
 
 The answer is a derivation of the widening world in which no list may change (`RKA.w0`): every entry
-is a step of its rule (`RKA.entries_mayOut`, with D1 for the depth). The rule of a good place reads good
+is a step of its rule (`RKA.entries_mayOut`). The rule of a good place reads good
 places and gives values below it (`hstep`, the rule of a place of part R), so by the order of the
 entries every entry gives a value below its place (`RKA.entries_rk`), and the places of the answer,
 reached from the root places (`PlacedIn`), are good (`RKA.answer_good_w0`). Good places of that
-world are good places of the widening world of every `Ch` and of the accepting world
+world are good places of the widening world of every `Ch`
 (`Proofs/QueryRankWorldAnswerT.lean`). -/
 
 @[expose] public section
@@ -25,50 +24,33 @@ namespace QueryDepthW
 namespace Rank
 
 /-- The widening world in which no list may change. -/
-noncomputable abbrev RKA.w0 (c : Ctx) (A : Annotations) (L : Limits) : World :=
-  Ctx.wideningCh c A L (fun _ => False)
+noncomputable abbrev RKA.w0 (c : Ctx) : World :=
+  Ctx.wideningCh c (fun _ => False)
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
+variable {c : Ctx} {A : Annotations} {es : List Entry}
 
-theorem RKA.twin_ch (Ch : Place → Prop) : RKA.Twin (RKA.w0 c A L) (Ctx.wideningCh c A L Ch) where
+theorem RKA.twin_ch (Ch : Place → Prop) : RKA.Twin (RKA.w0 c) (Ctx.wideningCh c Ch) where
   prog := rfl
   rows := rfl
+  gives := fun h => h
+  ev := rfl
   leaf := fun _ h => h
   leaf2 := fun _ h hn => absurd h hn
-
-theorem RKA.twin_acc (Ch : Place → Prop) : RKA.Twin (RKA.w0 c A L) (Ctx.acceptingCh c A L Ch) where
-  prog := rfl
-  rows := rfl
-  leaf := fun _ h => by
-    rcases h with h | ⟨l, fb, D, m, dd, he, hb, hD, hm, hty, hr⟩
-    · exact Or.inl h
-    · refine Or.inr ⟨l, fb, D, m, dd, he, hb, hD, hm, hty, Or.inr ?_⟩
-      rcases hr with ⟨n, hn⟩ | hr
-      · exact absurd hn (by simp [Ctx.acceptingCh])
-      · exact hr
-  leaf2 := fun _ h hn => by
-    rcases h with ⟨f, n, args, he⟩ | ⟨l, fb, D, m, dd, he, -, hD, hm, hty, -⟩
-    · exact absurd (Or.inl ⟨f, n, args, he⟩) hn
-    · rcases hty with hty | hty
-      · exact ⟨l, fb, D, m, _, he, hD, hm, hty⟩
-      · exact ⟨l, fb, D, m, _, he, hD, hm, hty⟩
 
 /-! ## The entries in the world -/
 
 /-- Every entry of the answer is an outcome of its place in the widening world in which no list may
 change. -/
-theorem RKA.entries_mayOut (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) :
-    ∀ (i : Nat) (e : Entry), es[i]? = some e → MayOut (RKA.w0 c A L) e.place e.outcome := by
+theorem RKA.entries_mayOut (hS : Setup c A) (hT : TotalLaw c es) :
+    ∀ (i : Nat) (e : Entry), es[i]? = some e → MayOut (RKA.w0 c) e.place e.outcome := by
   have hA := hT.1
   intro i
   induction i using Nat.strong_induction_on with
   | _ i ih =>
     intro e he
     have hmem := List.mem_of_getElem? he
-    have hd : e.outcome.DepthLE (RKA.w0 c A L).depthLimit := by
-      exact answer_depth hS hT e hmem
-    have hs : AStep (RKA.w0 c A L) (Memo.ofEntries (es.take i)) e.place e.reads e.outcome :=
-      .step (hA.2 i e he) (entry_not_element hS hA hT.placedIn hmem) (fun _ _ _ h => h) hd
+    have hs : AStep (RKA.w0 c) (Memo.ofEntries (es.take i)) e.place e.reads e.outcome :=
+      .step (hA.2 i e he) (entry_not_element hS hA hT.placedIn hmem) (fun _ _ _ h => h)
     refine .step hs fun r _ o' hm => ?_
     obtain ⟨k, a, hk, hka, hap, hao⟩ := Memo.ofEntries_take hm
     have := ih k hk a hka
@@ -77,21 +59,21 @@ theorem RKA.entries_mayOut (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L
 
 /-- The step of a good place of the widening world in which no list may change: what it reads is good,
 and its value is below it. -/
-def RKA.StepHyp (c : Ctx) (A : Annotations) (L : Limits) : Prop :=
+def RKA.StepHyp (c : Ctx) (A : Annotations) : Prop :=
   ∀ {M : Memo} {π : Place} {rs : List Place} {o : Outcome},
-    Step (RKA.w0 c A L).ctx M π rs o → ¬ π.IsElement → RKStep (RKA.w0 c A L) A M π rs o
+    Step (RKA.w0 c).ctx M π rs o → ¬ π.IsElement → RKStep (RKA.w0 c) A M π rs o
 
 /-- Every entry gives a value below its place, and reads good places, when its place is good. -/
-theorem RKA.entries_rk (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (hstep : RKA.StepHyp c A L) :
-    ∀ (i : Nat) (e : Entry), es[i]? = some e → RKOut (RKA.w0 c A L) A e.place e.outcome ∧
-      (GoodP (RKA.w0 c A L) A e.place → ∀ r ∈ e.reads, GoodP (RKA.w0 c A L) A r) := by
+theorem RKA.entries_rk (hS : Setup c A) (hT : TotalLaw c es)
+    (hstep : RKA.StepHyp c A) :
+    ∀ (i : Nat) (e : Entry), es[i]? = some e → RKOut (RKA.w0 c) A e.place e.outcome ∧
+      (GoodP (RKA.w0 c) A e.place → ∀ r ∈ e.reads, GoodP (RKA.w0 c) A r) := by
   have hA := hT.1
   intro i
   induction i using Nat.strong_induction_on with
   | _ i ih =>
     intro e he
-    have hmemo : RKMemo (RKA.w0 c A L) A (Memo.ofEntries (es.take i)) e.reads := by
+    have hmemo : RKMemo (RKA.w0 c) A (Memo.ofEntries (es.take i)) e.reads := by
       intro r _ o' hm
       obtain ⟨k, a, hk, hka, hap, hao⟩ := Memo.ofEntries_take hm
       have h1 := RKA.entries_mayOut hS hT k a hka
@@ -112,10 +94,10 @@ theorem RKA.entry_of_memo {π : Place} {o : Outcome} (h : Memo.ofEntries es π =
 
 /-- A good place with a value in the answer: the value is below it and is an outcome of the place in
 the world. -/
-theorem RKA.memo_rk (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (hstep : RKA.StepHyp c A L) {π : Place} {v : Value} (hg : GoodP (RKA.w0 c A L) A π)
+theorem RKA.memo_rk (hS : Setup c A) (hT : TotalLaw c es)
+    (hstep : RKA.StepHyp c A) {π : Place} {v : Value} (hg : GoodP (RKA.w0 c) A π)
     (hv : Memo.ofEntries es π = some (.val v)) :
-    GoodV (RKA.w0 c A L) A π v ∧ MayOut (RKA.w0 c A L) π (.val v) := by
+    GoodV (RKA.w0 c) A π v ∧ MayOut (RKA.w0 c) π (.val v) := by
   obtain ⟨k, a, hka, hap, hao⟩ := RKA.entry_of_memo hv
   have h1 := (RKA.entries_rk hS hT hstep k a hka).1
   have h2 := RKA.entries_mayOut hS hT k a hka
@@ -157,32 +139,32 @@ theorem RKA.goodF_extend_pos {w : World} {Φ : Frame} {e l b : Expr} {t : Thunk}
       simp only [Frame.bound, List.getElem?_cons_succ] at hk
       exact GoodB.cons _ (hbs k t' j' op hk)
 
-theorem RKA.member_goodP (hS : Setup c A L) {j : Instance} {D : Definition} {m : MemberDecl}
-    (hj : GoodI (RKA.w0 c A L) A j) (hT : InstTyW c.prog A j)
+theorem RKA.member_goodP (hS : Setup c A) {j : Instance} {D : Definition} {m : MemberDecl}
+    (hj : GoodI (RKA.w0 c) A j) (hT : InstTyW c.prog A j)
     (hD : c.prog.definitions[j.definition]? = some D) (hm : m ∈ D.members) :
-    GoodP (RKA.w0 c A L) A ⟨j.frame m.label, m.expr⟩ := by
+    GoodP (RKA.w0 c) A ⟨j.frame m.label, m.expr⟩ := by
   have hns : ∀ m' u, m.expr ≠ .sizeOf m' u := by
     intro m' u h
-    have := (hS.planned.haccepted.htyped.2.2 _ D hD).2.1 m hm |>.2.2.2.1
+    have := (hS.planned.htyped.2.2 _ D hD).2.1 m hm |>.2.2.2.1
     rw [h] at this
     exact this.not_sizeOf trivial
-  have hocc : OccR c.prog A j.definition ⟨j.definition, []⟩ [] []
+  have hocc : OccR c.prog A j.definition ⟨j.definition, []⟩ []
       (j.frame m.label).operators (j.frame m.label).owner m.expr (A.member j.definition m.label) := by
     simp only [Instance.frame, Frame.operators, Frame.bound, Frame.owner, List.map_nil]
     exact OccR.member hD hm
-  have ht := tiedW_of (w := RKA.w0 c A L) (π := ⟨j.frame m.label, m.expr⟩) hns rfl hocc
+  have ht := tiedW_of (w := RKA.w0 c) (π := ⟨j.frame m.label, m.expr⟩) hns rfl hocc
     (TS.frameW_member hT m.label)
   refine GoodP.mk ⟨_, _, ht⟩ ?_
   rcases j with ⟨d, p, args⟩
   exact GoodF.mk hj (fun k t jj op hk => by simp at hk)
 
 theorem RKA.size_goodP {j : Instance} {D : Definition} {t : Table} {r : UnitRow}
-    (hj : GoodI (RKA.w0 c A L) A j) (hT : InstTyW c.prog A j)
+    (hj : GoodI (RKA.w0 c) A j) (hT : InstTyW c.prog A j)
     (hD : c.prog.definitions[j.definition]? = some D) (ht : t ∈ D.tables) (hr : r ∈ t.rows) :
-    GoodP (RKA.w0 c A L) A ⟨j.sizeFrame, .sizeOf t.measure r.name⟩ := by
-  have hocc : OccR c.prog A j.definition ⟨j.definition, []⟩ [] [] j.sizeFrame.operators
-      j.sizeFrame.owner (.sizeOf t.measure r.name) (.node 0 0 0 0 []) := OccR.sizeOf hD ht hr
-  refine GoodP.mk ⟨_, _, j.definition, _, _, _, _, rfl, hocc, TS.frameW_size hT, ⟨rfl, rfl⟩⟩ ?_
+    GoodP (RKA.w0 c) A ⟨j.sizeFrame, .sizeOf t.measure r.name⟩ := by
+  have hocc : OccR c.prog A j.definition ⟨j.definition, []⟩ [] j.sizeFrame.operators
+      j.sizeFrame.owner (.sizeOf t.measure r.name) (.node 0 0 []) := OccR.sizeOf hD ht hr
+  refine GoodP.mk ⟨_, _, j.definition, _, _, _, rfl, hocc, TS.frameW_size hT, ⟨rfl, rfl⟩⟩ ?_
   rcases j with ⟨d, p, args⟩
   exact GoodF.mk hj (fun k t jj op hk => by simp at hk)
 
@@ -190,11 +172,11 @@ theorem RKA.sizeOf_of {e : Expr} (h : e.IsSizeOf) : ∃ m u, e = .sizeOf m u := 
   cases e <;> simp_all [Expr.IsSizeOf]
 
 /-- A part of a good place, in its frame, is good. -/
-theorem RKA.part_goodP (hS : Setup c A L) {Φ : Frame} {e p : Expr}
-    (hg : GoodP (RKA.w0 c A L) A ⟨Φ, e⟩) (hp : p ∈ e.framedParts) :
-    GoodP (RKA.w0 c A L) A ⟨Φ, p⟩ := by
-  have H0 : TS.Hyp (RKA.w0 c A L) A L := TS.hyp_widening hS _
-  have hR := hS.planned.haccepted.hranked
+theorem RKA.part_goodP (hS : Setup c A) {Φ : Frame} {e p : Expr}
+    (hg : GoodP (RKA.w0 c) A ⟨Φ, e⟩) (hp : p ∈ e.framedParts) :
+    GoodP (RKA.w0 c) A ⟨Φ, p⟩ := by
+  have H0 : RHyp (RKA.w0 c) A := rhyp_widening hS _
+  have hR := hS.planned.hranked
   unfold Expr.framedParts at hp
   rcases hb : e.bodyOp? with _ | ⟨l, b⟩
   · rw [hb] at hp
@@ -205,7 +187,7 @@ theorem RKA.part_goodP (hS : Setup c A L) {Φ : Frame} {e p : Expr}
       simp [Expr.parts] at hp
     have hse' : ∀ m u, e ≠ .sizeOf m u := fun m u h => hse (by rw [h]; trivial)
     obtain ⟨r, l', h⟩ := ht
-    obtain ⟨d, Γ, ns, ops, a, hd, hocc, hF', -, -⟩ := tiedW_inv hse' h
+    obtain ⟨d, Γ, ops, a, hd, hocc, hF', -, -⟩ := tiedW_inv hse' h
     by_cases hgv : e.IsGiven
     · obtain ⟨gl, fb, rfl⟩ : ∃ gl fb, e = Expr.given gl fb := by
         cases e <;> first | exact ⟨_, _, rfl⟩ | exact absurd hgv (by simp [Expr.IsGiven])
@@ -228,20 +210,20 @@ theorem RKA.part_goodP (hS : Setup c A L) {Φ : Frame} {e p : Expr}
     exact (ranked_operand H0 hg (Or.inl (by simp [hb]))).1
 
 /-- The body of a good list operator at an element of its list, at its position, is good. -/
-theorem RKA.element_goodP (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (hstep : RKA.StepHyp c A L) {Φ : Frame} {e l b : Expr} {v : Value} {ts : List Thunk}
-    {t : Thunk} {j : Nat} (hg : GoodP (RKA.w0 c A L) A ⟨Φ, e⟩) (hb : e.bodyOp? = some (l, b))
+theorem RKA.element_goodP (hS : Setup c A) (hT : TotalLaw c es)
+    (hstep : RKA.StepHyp c A) {Φ : Frame} {e l b : Expr} {v : Value} {ts : List Thunk}
+    {t : Thunk} {j : Nat} (hg : GoodP (RKA.w0 c) A ⟨Φ, e⟩) (hb : e.bodyOp? = some (l, b))
     (hl : Memo.ofEntries es ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some ts)
-    (ht : ts[j]? = some t) : GoodP (RKA.w0 c A L) A ⟨Φ.extend e t (j + 1), b⟩ := by
-  have H0 : TS.Hyp (RKA.w0 c A L) A L := TS.hyp_widening hS _
-  have hR := hS.planned.haccepted.hranked
+    (ht : ts[j]? = some t) : GoodP (RKA.w0 c) A ⟨Φ.extend e t (j + 1), b⟩ := by
+  have H0 : RHyp (RKA.w0 c) A := rhyp_widening hS _
+  have hR := hS.planned.hranked
   have hgl := (ranked_operand H0 hg (l := l) (Or.inl (by simp [hb]))).1
   obtain ⟨hgv, hmo⟩ := RKA.memo_rk hS hT hstep hgl hl
   have hgt := RKA.goodV_asList hgv hv t (List.mem_of_getElem? ht)
   obtain ⟨ht0, hF⟩ := hg.inv
   have hse := Expr.not_sizeOf_of_bodyOp hb
   obtain ⟨r, l', h⟩ := ht0
-  obtain ⟨d, Γ, ns, ops, a, hd, hocc, hFt, -, -⟩ := tiedW_inv hse h
+  obtain ⟨d, Γ, ops, a, hd, hocc, hFt, -, -⟩ := tiedW_inv hse h
   have hr := hocc.ranked hR
   have hlen := hr.length_eq
   rw [Expr.parts_of_bodyOp hb] at hlen
@@ -249,12 +231,12 @@ theorem RKA.element_goodP (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.
     match hp : a.parts, hlen with
     | [x, y], _ => exact ⟨x, y, rfl⟩
   obtain ⟨-, -, E, T₀, hTl, hty, hrb⟩ := hr.body_inv hb hp
-  have hP : PlaceTyW c.prog A ⟨Φ, e⟩ d Γ ns a := ⟨hocc.toOcc, hFt⟩
-  have hPl : PlaceTyW c.prog A ⟨Φ, l⟩ d Γ ns al := ⟨(OccR.operand hocc hb hp).toOcc, hFt⟩
-  have htT := (TS.operand_elems (TS.mayOut_ok H0 hmo) hv hPl hTl).2 t (List.mem_of_getElem? ht)
-  have hF' : FrameTyW c.prog A (Φ.extend e t (j + 1)) (Γ.push (.elem E)) (0 :: ns) :=
-    TS.frameW_extend_pos hFt htT (TS.elem_wf H0 hP hTl) (Nat.succ_ne_zero j)
-  have hocc' : OccR c.prog A d (Γ.push (.elem E)) (0 :: ns) ((al.rank, al.layer) :: ops)
+  have hP : PlaceTyW c.prog A ⟨Φ, e⟩ d Γ a := ⟨hocc.toOcc, hFt⟩
+  have hPl : PlaceTyW c.prog A ⟨Φ, l⟩ d Γ al := ⟨(OccR.operand hocc hb hp).toOcc, hFt⟩
+  have htT := (TS.operand_elems (TS.mayOut_ok H0.toHyp hmo) hv hPl hTl) t (List.mem_of_getElem? ht)
+  have hF' : FrameTyW c.prog A (Φ.extend e t (j + 1)) (Γ.push (.elem E)) :=
+    TS.frameW_extend_pos hFt htT (TS.elem_wf H0.toHyp hP hTl) (Nat.succ_ne_zero j)
+  have hocc' : OccR c.prog A d (Γ.push (.elem E)) ((al.rank, al.layer) :: ops)
       (Φ.extend e t (j + 1)).operators (Φ.extend e t (j + 1)).owner b ab := by
     have h1 : (Φ.extend e t (j + 1)).operators = e :: Φ.operators := by
       simp [Frame.extend, Frame.operators, Frame.bound]
@@ -266,22 +248,22 @@ theorem RKA.element_goodP (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.
     (RKA.goodF_extend_pos hF hb (Nat.succ_ne_zero j) hgt)
 
 /-- The values of the places of the answer: below a place, and rigid or of a type. -/
-def RKA.ValOK (c : Ctx) (A : Annotations) (L : Limits) (v : Value) : Prop :=
-  (∃ κ, GoodV (RKA.w0 c A L) A κ v) ∧ (v.Rigid ∨ ∃ Φ T n, ValTyW c.prog A Φ v T n)
+def RKA.ValOK (c : Ctx) (A : Annotations) (v : Value) : Prop :=
+  (∃ κ, GoodV (RKA.w0 c) A κ v) ∧ (v.Rigid ∨ ∃ Φ T, ValTyW c.prog A Φ v T)
 
-theorem RKA.inst_ok {j : Instance} (h : RKA.ValOK c A L (.inst j)) :
-    GoodI (RKA.w0 c A L) A j ∧ InstTyW c.prog A j := by
+theorem RKA.inst_ok {j : Instance} (h : RKA.ValOK c A (.inst j)) :
+    GoodI (RKA.w0 c) A j ∧ InstTyW c.prog A j := by
   obtain ⟨⟨κ, hgv⟩, hty⟩ := h
   refine ⟨by cases hgv with | inst h => exact h, ?_⟩
-  rcases hty with hrig | ⟨Φ, T, n, hty⟩
+  rcases hty with hrig | ⟨Φ, T, hty⟩
   · exact absurd rfl (TS.rigid_not_inst hrig j)
   · exact TS.valTyW_inst hty
 
 /-- **The places of the answer are good** in the widening world in which no list may change. -/
-theorem RKA.answer_good_w0 (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (hstep : RKA.StepHyp c A L) : ∀ e ∈ es, GoodP (RKA.w0 c A L) A e.place := by
+theorem RKA.answer_good_w0 (hS : Setup c A) (hT : TotalLaw c es)
+    (hstep : RKA.StepHyp c A) : ∀ e ∈ es, GoodP (RKA.w0 c) A e.place := by
   have hA := hT.1
-  have I : PlacedInd c es (GoodP (RKA.w0 c A L) A) (RKA.ValOK c A L) := by
+  have I : PlacedInd c es (GoodP (RKA.w0 c) A) (RKA.ValOK c A) := by
     refine
       { root := ?_
         part := ?_
@@ -295,8 +277,8 @@ theorem RKA.answer_good_w0 (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L
         size := ?_ }
     · intro π hr
       obtain ⟨D, m, hD, hm, rfl⟩ := hr
-      have hI : GoodI (RKA.w0 c A L) A c.rootInstance :=
-        GoodI.mk (by simp [Key.rows, Key.rowsRev]) (by simp)
+      have hI : GoodI (RKA.w0 c) A c.rootInstance :=
+        GoodI.mk (by simp [Key.rows, Key.rowsRev]) (by simp) (Ren.ms_root c) (by simp)
       have hIT : InstTyW c.prog A c.rootInstance := InstTyW.mk (by simp) (by simp)
       exact RKA.member_goodP hS hI hIT hD hm
     · intro Φ e p _ hP hp
@@ -326,35 +308,35 @@ theorem RKA.answer_good_w0 (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L
         exact hrig (QuerySimStepStrict.magnitude_rigid hq)
       · have hse : ∀ m u, π.expr ≠ .sizeOf m u := fun m u h => hsz (by rw [h]; trivial)
         obtain ⟨r, l', h⟩ := hP.inv.1
-        obtain ⟨d, Γ, ns, ops, a, -, hocc, hFt, -, -⟩ := tiedW_inv hse h
-        obtain ⟨T0, hT0⟩ := occTyped c A L d Γ ns π.expr a hS hocc.toOcc hsz
-        exact ⟨π.frame, T0, a.length, TS.mayOut_ok (TS.hyp_widening hS _) hmo v rfl hrig d Γ ns a
+        obtain ⟨d, Γ, ops, a, -, hocc, hFt, -, -⟩ := tiedW_inv hse h
+        obtain ⟨T0, hT0⟩ := occTyped c A d Γ π.expr a hS hocc.toOcc hsz
+        exact ⟨π.frame, T0, TS.mayOut_ok (TS.hyp_widening hS _) hmo v rfl hrig d Γ a
           ⟨hocc.toOcc, hFt⟩ T0 hT0⟩
     · intro ts t v hQ ht hr
       subst hr
       obtain ⟨⟨κ, hgv⟩, hty⟩ := hQ
-      have hgt : GoodT (RKA.w0 c A L) A κ (.ready v) := by
+      have hgt : GoodT (RKA.w0 c) A κ (.ready v) := by
         cases hgv with
         | list h => exact h _ ht
       refine ⟨⟨κ, by cases hgt with | ready h => exact h⟩, ?_⟩
-      rcases hty with hrig | ⟨Φ, T, n, hty⟩
+      rcases hty with hrig | ⟨Φ, T, hty⟩
       · exact absurd (Value.Rigid.asList_none hrig) (by simp [Value.asList?])
       · cases hty with
-        | scalar ho => exact (RKA.list_ty (P := c.prog) (A := A) (Φ := Φ) (n := 0) (.scalar ho)).elim
-        | list _ h => exact Or.inr ⟨Φ, _, _, RKA.ready_inv (h _ ht)⟩
+        | scalar ho => exact (RKA.list_ty (P := c.prog) (A := A) (Φ := Φ) (.scalar ho)).elim
+        | list h => exact Or.inr ⟨Φ, _, RKA.ready_inv (h _ ht)⟩
     · intro rows j ks hQ hr
       obtain ⟨⟨κ, hgv⟩, hty⟩ := hQ
-      have hI : GoodI (RKA.w0 c A L) A j := by
+      have hI : GoodI (RKA.w0 c) A j := by
         cases hgv with
         | keyed hi _ => exact hi _ hr
       have hIT : InstTyW c.prog A j := by
-        rcases hty with hrig | ⟨Φ, T, n, hty⟩
+        rcases hty with hrig | ⟨Φ, T, hty⟩
         · exact absurd (Value.Rigid.asList_none hrig) (by simp [Value.asList?])
         · cases hty with
-          | scalar ho => exact (RKA.keyed_ty (P := c.prog) (A := A) (Φ := Φ) (n := 0) (.scalar ho)).elim
-          | keyed _ _ hi _ _ => exact hi _ hr
-          | keyedList _ hi _ => exact hi _ hr
-      exact ⟨⟨κ, .inst hI⟩, Or.inr ⟨κ.frame, .elem (.inst {j.definition}), 0,
+          | scalar ho => exact (RKA.keyed_ty (P := c.prog) (A := A) (Φ := Φ) (.scalar ho)).elim
+          | keyed _ hi _ _ => exact hi _ hr
+          | keyedList hi _ => exact hi _ hr
+      exact ⟨⟨κ, .inst hI⟩, Or.inr ⟨κ.frame, .elem (.inst {j.definition}),
         ValTyW.inst hIT (by simp)⟩⟩
     · intro j D m hQ hD hm
       obtain ⟨hI, hIT⟩ := RKA.inst_ok hQ
@@ -365,16 +347,10 @@ theorem RKA.answer_good_w0 (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L
   exact I.all hA hT.placedIn
 
 /-- **The places of the answer are good in the widening world**, for every `Ch`. -/
-theorem RKA.answer_good_widening {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (Ch : Place → Prop) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (hstep : RKA.StepHyp c A L) : ∀ e ∈ es, GoodP (Ctx.wideningCh c A L Ch) A e.place :=
+theorem RKA.answer_good_widening {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (Ch : Place → Prop) (hT : TotalLaw c es)
+    (hstep : RKA.StepHyp c A) : ∀ e ∈ es, GoodP (Ctx.wideningCh c Ch) A e.place :=
   fun e he => RKA.tP (RKA.twin_ch Ch) (RKA.answer_good_w0 hS hT hstep e he)
-
-/-- **The places of the answer are good in the accepting world**, for every `Ch`. -/
-theorem RKA.answer_good_accepting {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (Ch : Place → Prop) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (hstep : RKA.StepHyp c A L) : ∀ e ∈ es, GoodP (Ctx.acceptingCh c A L Ch) A e.place :=
-  fun e he => RKA.tP (RKA.twin_acc Ch) (RKA.answer_good_w0 hS hT hstep e he)
 
 end Rank
 

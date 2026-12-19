@@ -28,7 +28,6 @@ theorem empty_case {w : World} {c : Ctx} {M : Memo} {Φ Ψ : Frame} {x l : Expr}
   · obtain ⟨ts', hv', hts⟩ := vrel_asList hvv hv
     cases hts
     have hA := p5_stepN (hE _ _ (memo1_self _ _) hv') hne hxb
-      (p5_noValue_depth (fun v h => by simp [Ctx.raise] at h))
     have hr := memo1_hr hm' [⟨Ψ, l⟩]
     refine ⟨Or.inl ⟨_, MayOut.step hA hr, ?_⟩, fun r hr' => ?_⟩
     · unfold Ctx.raise
@@ -37,7 +36,7 @@ theorem empty_case {w : World} {c : Ctx} {M : Memo} {Φ Ψ : Frame} {x l : Expr}
       subst hr'
       exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, MayRead'.step hA hr (by simp)⟩
   · obtain ⟨hpx, hrd⟩ := pres_setup hp (x := x)
-      (fun o' hn' => p5_stepN (hN _ _ (memo1_self _ _) hn') hne hxb (p5_noValue_depth hn'))
+      (fun o' hn' => p5_stepN (hN _ _ (memo1_self _ _) hn') hne hxb)
     refine ⟨Covered.free hpx (fun v h => by simp [Ctx.raise] at h), fun r hr' => ?_⟩
     simp only [List.mem_singleton] at hr'
     subst hr'
@@ -105,7 +104,6 @@ theorem find_case {w : World} {c : Ctx} {M : Memo} {Φ Ψ : Frame} {l cond : Exp
           exact hfalse i t t' ht ht' hm (hall i t ht))
       rw [eps_zero] at hF'
       have hA := p5_step (Step.find (emem_L _ _ _ _ _ _ _ _) hv' hF') hne rfl hch
-        (p5_noValue_depth (fun v h => by simp [Ctx.raise] at h))
       have hr := emem_ok (op := .find l cond) (b := cond) (l := l) hΦ hts hcov hm' _
         (fun r hr => List.mem_cons.mp hr)
       refine ⟨Or.inl ⟨_, MayOut.step hA hr, ?_⟩, fun r hr' => ?_⟩
@@ -134,7 +132,6 @@ theorem find_case {w : World} {c : Ctx} {M : Memo} {Φ Ψ : Frame} {l cond : Exp
         (by simp only [Nat.zero_add]; exact hM' k t t' o ht ht' hmk hk)
       rw [eps_zero] at hF'
       have hA := p5_step (Step.find (emem_L _ _ _ _ _ _ _ _) hv' hF') hne rfl hch
-        (p5_noValue_depth hn')
       have hr := emem_ok (op := .find l cond) (b := cond) (l := l) hΦ hts hcov hm'
         (⟨Ψ, l⟩ :: elementPlaces (.find l cond) Ψ (ts'.take (k + 1)) cond)
         (fun r hr => (List.mem_cons.mp hr).imp_right ep_take_sub)
@@ -157,11 +154,10 @@ theorem find_case {w : World} {c : Ctx} {M : Memo} {Φ Ψ : Frame} {l cond : Exp
       obtain ⟨hcv, hrds, hpre'⟩ := forced_rel
         (pre := ⟨Ψ, l⟩ :: elementPlaces (.find l cond) Ψ (ts'.take (k + 1)) cond) htr hF
         (hcov.sub fun r hr => by simp [hr])
-        (ElemFrom.depth (ElemFrom.list hm' hv' (List.mem_of_getElem? ht')))
         (fun e Ψt he o' ho' t₀ ht₀ => by
           subst he
           exact ElemFrom.found hm' hv' ht' hf' hc' hch ho' ht₀)
-        (fun M' rt' o' _ hF' => AStep.found hm' hv' ht' hf' hc' hF' hch)
+        (fun M' rt' o' hF' => AStep.found hm' hv' ht' hf' hc' hF' hch)
       refine ⟨hcv, fun r hr' => ?_⟩
       rcases List.mem_cons.mp hr' with rfl | hr'
       · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, hpre' _ (by simp)⟩
@@ -170,8 +166,7 @@ theorem find_case {w : World} {c : Ctx} {M : Memo} {Φ Ψ : Frame} {l cond : Exp
           exact ⟨r', hpr, hpre' _ (List.mem_cons_of_mem _ hr'')⟩
         · exact hrds r hr'
   · obtain ⟨hpx, hrd⟩ := pres_setupC hp (x := .find l cond) (b := cond) rfl
-      (fun hch o' hn' => p5_step (Step.findNone (memo1_self _ _) hn') hne rfl hch
-        (p5_noValue_depth hn'))
+      (fun hch o' hn' => p5_step (Step.findNone (memo1_self _ _) hn') hne rfl hch)
     have hel' : ∀ n, ∀ t ∈ ts.take n, ElemCov w ⟨Ψ, l⟩ t :=
       fun n t ht => hel t (List.mem_of_mem_take ht)
     have hLr : ∃ r', PRel w ⟨Φ, l⟩ r' ∧ MayRead' w ⟨Ψ, .find l cond⟩ r' :=
@@ -272,7 +267,7 @@ theorem keys_case {w₁ w : World} {M : Memo} {Φ Ψ : Frame} {x l : Expr} {bb :
       · obtain ⟨r', hr'', hpr⟩ := hrr r hr'
         exact ⟨r', hpr, MayRead'.step hA hr (List.mem_cons_of_mem _ hr'')⟩
   · obtain ⟨hpx, hrd⟩ := pres_setup hp (x := x)
-      (fun o' hn' => p5_stepN (hN _ _ (memo1_self _ _) hn') hne hxb (p5_noValue_depth hn'))
+      (fun o' hn' => p5_stepN (hN _ _ (memo1_self _ _) hn') hne hxb)
     obtain ⟨o₁, h₁, hp₁⟩ := hp
     refine ⟨?_, fun r hr' => ?_⟩
     · rcases strict_cases ho with ⟨vs, hvs, hfv⟩ | ⟨S, hS, rfl⟩

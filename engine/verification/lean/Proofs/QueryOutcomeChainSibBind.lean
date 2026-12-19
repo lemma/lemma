@@ -81,18 +81,18 @@ theorem sizeOf_outside_lt {i : Instance} {bs : List ((Thunk × Nat) × Expr)} {o
 
 /-! ## What a frame holds -/
 
-variable {c : Ctx} {A : Annotations} {L : Limits}
+variable {c : Ctx} {A : Annotations}
 
 /-- **`K` holds a frame with the owner pair `(i, o)`, or an instance made on its path in such a
 frame**, with the makers of the accepting world. -/
-def HeldO (c : Ctx) (A : Annotations) (L : Limits) (K : Frame) (i : Instance) (o : Option Nat) :
+def HeldO (c : Ctx) (A : Annotations) (K : Frame) (i : Instance) (o : Option Nat) :
     Prop :=
-  ¬ FrameOwn.HoldF (avoidO (c.accepting A L) A (SrcC (c.accepting A L) A c L) i o) K
+  ¬ FrameOwn.HoldF (avoidO (c.accepting A) A (SrcC (c.accepting A) A c) i o) K
 
 /-- **The siblings at a frame**: an instance of the skeleton of the instance of `K` whose frame with the
 owner of `K` (or a maker on whose path) `K` holds has the path of the instance of `K`. -/
-def SibG (c : Ctx) (A : Annotations) (L : Limits) (K : Frame) : Prop :=
-  ∀ i', HeldO c A L K i' K.owner → skelI i' = skelI K.instance → i'.path = K.instance.path
+def SibG (c : Ctx) (A : Annotations) (K : Frame) : Prop :=
+  ∀ i', HeldO c A K i' K.owner → skelI i' = skelI K.instance → i'.path = K.instance.path
 
 /-- The ways a frame may fail `avoidO`. -/
 theorem not_holdF_avoidO {wm : World} {Src : Place → Value → Prop} {i' : Instance}
@@ -156,16 +156,16 @@ theorem not_sizeOf_of_list {w : World} {κ : Place} {v : Value} {ts : List Thunk
 
 /-- **The element of a list place `κ` that satisfies its check and holds a frame of a sibling with the
 owner of `κ` makes the frame of `κ` hold it.** -/
-theorem held_of_elem {w0 : World} {B : FrameHold.Check} (H0 : TS.Hyp w0 A L) {κ : Place}
+theorem held_of_elem {w0 : World} {B : FrameHold.Check} (H0 : TS.Hyp w0 A) {κ : Place}
     {t : Thunk} {i' : Instance} {v : Value} {ts : List Thunk}
-    (ht : FrameOwn.HoldT (relCheck w0 A (SrcC (c.accepting A L) A c L) (c.accepting A L) B
+    (ht : FrameOwn.HoldT (relCheck w0 A (SrcC (c.accepting A) A c) (c.accepting A) B
       (Rk w0 A) κ) t)
     (hgκ : GoodP w0 A κ) (hm : MayOut w0 κ (.val v)) (hv : v.asList? = some ts)
     (hd : i'.definition = κ.frame.instance.definition)
     (hrows : Key.rows i'.path = Key.rows κ.frame.instance.path)
-    (hn : ¬ FrameOwn.HoldT (avoidO (c.accepting A L) A (SrcC (c.accepting A L) A c L) i'
+    (hn : ¬ FrameOwn.HoldT (avoidO (c.accepting A) A (SrcC (c.accepting A) A c) i'
       κ.frame.owner) t) :
-    HeldO c A L κ.frame i' κ.frame.owner := by
+    HeldO c A κ.frame i' κ.frame.owner := by
   refine heldOwn_of_relT ht ?_ hn
   cases ho : κ.frame.owner with
   | none => exact fun h => h
@@ -175,14 +175,14 @@ theorem held_of_elem {w0 : World} {B : FrameHold.Check} (H0 : TS.Hyp w0 A L) {κ
 
 /-- **The binder case**: `SibG K` from `SibG` of the smaller frames of the world and the argument
 case. -/
-theorem sib_step (hS : Setup c A L) {w : World} (hw : w = c.widening A L ∨ w = c.accepting A L)
-    {K : Frame} (hF : FrameHold.HoldF (madeXC w A c L) K) (hg : GoodF w A K)
-    (IH : ∀ K' : Frame, sizeOf K' < sizeOf K → FrameHold.HoldF (madeXC w A c L) K' →
-      GoodF w A K' → SibG c A L K')
+theorem sib_step (hS : Setup c A) {w : World} (hw : w = c.widening A ∨ w = c.accepting A)
+    {K : Frame} (hF : FrameHold.HoldF (madeXC w A c) K) (hg : GoodF w A K)
+    (IH : ∀ K' : Frame, sizeOf K' < sizeOf K → FrameHold.HoldF (madeXC w A c) K' →
+      GoodF w A K' → SibG c A K')
     (hArg : ∀ i', skelI i' = skelI K.instance → ∀ a ∈ K.instance.arguments,
-      ¬ FrameOwn.HoldT (avoidO (c.accepting A L) A (SrcC (c.accepting A L) A c L) i' K.owner) a.2 →
+      ¬ FrameOwn.HoldT (avoidO (c.accepting A) A (SrcC (c.accepting A) A c) i' K.owner) a.2 →
         i'.path = K.instance.path) :
-    SibG c A L K := by
+    SibG c A K := by
   intro i' hH hsk
   have hlen : i'.path.length = K.instance.path.length := by
     have := congrArg (fun x => x.2.length) hsk
@@ -211,7 +211,7 @@ theorem sib_step (hS : Setup c A L) {w : World} (hw : w = c.widening A L ∨ w =
       | mk _ hb => exact hb k t j op hk
     cases hB with
     | zero hbo hgl =>
-      have hno : HeldO c A L (outside i bs o k) i' o := fun h => hnb (.pending h)
+      have hno : HeldO c A (outside i bs o k) i' o := fun h => hnb (.pending h)
       exact IH _ hlt hFo hgo i' hno hsk
     | @pos _ _ _ _ _ _ _ l0 b0 hbo hj ht0 =>
       obtain ⟨j', rfl⟩ : ∃ j', j = j' + 1 := ⟨j - 1, by omega⟩
@@ -220,13 +220,13 @@ theorem sib_step (hS : Setup c A L) {w : World} (hw : w = c.widening A L ∨ w =
       refine IH _ hlt hFo hgo i' ?_ hsk
       rcases hsrc with ⟨hgκ, -, hmo⟩ | ⟨-, hwa, hsw, hW⟩
       · rcases hw with rfl | rfl
-        · exact held_of_elem (TS.hyp_widening hS (chOf c A L))
+        · exact held_of_elem (TS.hyp_widening hS (chOf c A))
             ((sib_hold_wa hS _ hgκ hFo).2 t (.list hmo hv hmem)) hgκ hmo hv hd hrows hnb
-        · exact held_of_elem (TS.hyp_accepting hS (chOfA c A L))
+        · exact held_of_elem (TS.hyp_accepting hS (chOfA c A))
             ((sib_hold (env_accepting hS) (pinS_srcC hS (.inr rfl) pinCross)
-              (TS.hyp_accepting hS (chOfA c A L)) _ hgκ hFo).2 t (.list hmo hv hmem))
+              (TS.hyp_accepting hS (chOfA c A)) _ hgκ hFo).2 t (.list hmo hv hmem))
             hgκ hmo hv hd hrows hnb
-      · exact held_of_elem (TS.hyp_widening hS (chOf c A L))
+      · exact held_of_elem (TS.hyp_widening hS (chOf c A))
           ((sib_hold_wa hS _ hsw.1 (madeXC_wid_of_W hW)).2 t (.list hsw.2.2 hv hmem))
           hsw.1 hsw.2.2 hv hd hrows hnb
 

@@ -13,12 +13,12 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Ir
 namespace Lemma.Link
 
 theorem holds_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} {A : Annotations} {L : Limits} {rl : plan.reports.Limits} {sh : plan.Shared}
-    (E : Env rp ra P A L rl sh) (s : plan.reports.Spot) (S : Spot) (hS : SpotRep s S)
+    {P : Program} {A : Annotations} {sh : plan.Shared}
+    (E : Env rp ra P A sh) (s : plan.reports.Spot) (S : Spot) (hS : SpotRep s S)
     (hS' : InProg P S) (k : plan.reports.Rejection)
-    (hprev : ∀ k', KindBefore k' (rejectionIr k) → Spot.Holds P A L k' S) :
-    ∃ b, plan.holds rp ra rl sh s k = ok b ∧
-      (b = true ↔ Spot.Holds P A L (rejectionIr k) S) := by
+    (hprev : ∀ k', KindBefore k' (rejectionIr k) → Spot.Holds P A k' S) :
+    ∃ b, plan.holds rp ra sh s k = ok b ∧
+      (b = true ↔ Spot.Holds P A (rejectionIr k) S) := by
   cases s with
   | Program =>
     cases S <;> simp only [SpotRep] at hS
@@ -34,9 +34,6 @@ theorem holds_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
       exact E.hy.measureOk rp ra P A i il E.hin hS
     | Scope => exact ⟨true, rfl, by simp [rejectionIr, Spot.Holds]⟩
     | Ranking => exact ⟨true, rfl, by simp [rejectionIr, Spot.Holds]⟩
-    | Lengths => exact ⟨true, rfl, by simp [rejectionIr, Spot.Holds]⟩
-    | Size => exact ⟨true, rfl, by simp [rejectionIr, Spot.Holds]⟩
-    | Steps => exact ⟨true, rfl, by simp [rejectionIr, Spot.Holds]⟩
   | Definition d =>
     cases S <;> simp only [SpotRep] at hS
     rename_i dl
@@ -58,7 +55,7 @@ theorem holds_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
       have hz : (List.range P.definitions.length)[dl]? = some dl := by
         simp [show dl < P.definitions.length from hS']
       obtain ⟨v, hv, hvr⟩ := forall₂_getElem?' hocc hz
-      have hvr' : List.Forall₂ (OccurrenceRep rp ra) v.val (D.occs A dl 0) := by
+      have hvr' : List.Forall₂ (OccurrenceRep rp ra) v.val (D.occs A dl) := by
         unfold occsAt at hvr; rw [hD] at hvr; simpa using hvr
       simp only [alloc.vec.Vec.index_slice_index]
       rw [vec_idx d (by rw [hS.1]; exact hv)]
@@ -70,9 +67,6 @@ theorem holds_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
       simp only [rejectionIr, Spot.Holds]
       exact E.hy.shapeOk rp ra P A d dl E.hin hS
     | Ranking => exact ⟨true, rfl, by simp [rejectionIr, Spot.Holds]⟩
-    | Lengths => exact ⟨true, rfl, by simp [rejectionIr, Spot.Holds]⟩
-    | Size => exact ⟨true, rfl, by simp [rejectionIr, Spot.Holds]⟩
-    | Steps => exact ⟨true, rfl, by simp [rejectionIr, Spot.Holds]⟩
   | Member d l =>
     cases S <;> simp only [SpotRep] at hS
     rename_i dl ll

@@ -45,7 +45,7 @@ theorem scopeA_scope_ok_decides (hL : Decide.leastType) {rp : ir.program.Program
     (occs : Slice plan.occurrences.Occurrence) (dl : Nat) (e : Expr) (x : Ann)
     (hHE : P.HasExpr e) (hd : NatRep d dl) (hE : ExprRep rp.exprs.nodes.val expr.val e)
     (hX : AnnRefRep ra a x)
-    (hF : List.Forall₂ (OccurrenceRep rp ra) occs.val (Expr.occ 0 x e)) :
+    (hF : List.Forall₂ (OccurrenceRep rp ra) occs.val (Expr.occ x e)) :
     Decides (plan.scope.scope_ok rp ra sealed d expr a occs) (P.ScopeOk A dl e x) := by
   have hmax := pl2_usize_max_64 hin.2.2.2.2.1.1
   have hsz := AnnRefRep.size_lt hin.2.2.2.1 hX

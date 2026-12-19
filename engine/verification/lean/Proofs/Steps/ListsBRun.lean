@@ -12,14 +12,14 @@ namespace Lemma.Link.Lists
 open Lemma.Ir
 open Classical
 
-theorem lb_stepEnv_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es) :
+theorem lb_stepEnv_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
     MemoReads ctx.program.exprs.nodes.val heap memo es ∧
     WfHeap ctx.program.exprs.nodes.val heap ∧ WfExprs ctx.program.exprs.nodes.val :=
   ⟨hE.memoReads, hE.2.1.2.2.1, hE.2.1.1.1⟩
 
-theorem lb_pureEnv_self {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es) :
+theorem lb_pureEnv_self {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
     PureEnv ctx heap c :=
   ⟨hE.1.1, hE.2.1.1, hE.2.1.2.2.1, hE.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2,
     hE.2.1.2.2.2.2⟩

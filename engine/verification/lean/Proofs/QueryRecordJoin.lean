@@ -10,7 +10,7 @@ records, and the outcomes of the record that `compute` of `world.rs` builds.
   `S`, and every violation and rigid value when `S` has a `present` source or two outcomes apart.
 - `Exact S a`: the rep `a` is exact for the set `S`: the fields of `ARec.Rep` that are about the
   outcomes of the place (`top`, `single`, `plain`, `lists`, `listsLike`, `topLists`, `insts`,
-  `other`, `otherKind`), with `S` for `MayOut w π`. `rep_exact`, `ARec.Rep.ofExact`: that is what
+  `other`, `otherKind`), with `S` for `MayOut w π`. `rep_exact`, `rep_ofExact`: that is what
   `ARec.Rep` says of the rep.
 - `join_exact`, `join_exact_clo`: `ARep.join` of exact reps is exact for the closure of the
   union (`Rep::join`).
@@ -27,7 +27,7 @@ namespace RecordJoin
 open Classical
 open QueryDepthW Family
 
-variable {w : World}
+variable {w : Late.World}
 
 /-! ## Closed sets of outcomes -/
 
@@ -736,7 +736,7 @@ theorem ofOutcome_exact (o : Outcome) : Exact (· = o) (ofOutcome o) := by
 /-! ## Records -/
 
 /-- What `ARec.Rep` says of the rep of a record: it is exact for the outcomes of the place. -/
-theorem rep_exact {π : Place} {a : ARec} (h : ARec.Rep w π a) : Exact (MayOut w π) a.rep where
+theorem rep_exact {π : Place} {a : ARec} (h : Late.ARec.Rep w π a) : Exact (Late.MayOut w π) a.rep where
   top := h.top
   single := h.single
   plain := h.plain
@@ -752,12 +752,12 @@ theorem rep_exact {π : Place} {a : ARec} (h : ARec.Rep w π a) : Exact (MayOut 
   otherKind := h.otherKind
 
 /-- The lists of `ARec.Rep` from an exact rep. -/
-theorem lists_of_exact {π : Place} {a : ARep} (h : Exact (MayOut w π) a) (v : Value)
-    (hv : v.IsListLike) : MayOut w π (.val v) ↔ a.Lists w π v := by
+theorem lists_of_exact {π : Place} {a : ARep} (h : Exact (Late.MayOut w π) a) (v : Value)
+    (hv : v.IsListLike) : Late.MayOut w π (.val v) ↔ Late.ARep.Lists w π a v := by
   rcases a with p | r | ⟨f, p⟩
-  · simp only [ARep.Lists]
+  · simp only [Late.ARep.Lists]
     exact ⟨fun h' => ⟨hv, h'⟩, fun h' => h'.2⟩
-  · simp only [ARep.Lists, iff_false]
+  · simp only [Late.ARep.Lists, iff_false]
     intro h'
     have := ((h.single r rfl).2 _).mp h'
     cases this
@@ -767,15 +767,16 @@ theorem lists_of_exact {π : Place} {a : ARep} (h : Exact (MayOut w π) a) (v : 
 /-- A record is exact for a place when its rep is exact for the outcomes of the place, its
 elements, families, reads and global reads are those of the place, its elements cover its ready
 elements, and its families are reached by reads other than `AStep.openReads`. -/
-theorem ARec.Rep.ofExact {π : Place} {a : ARec} (h : Exact (MayOut w π) a.rep)
-    (helems : ∀ t, ElemFrom w π t ↔ t ∈ a.elems ∨ ∃ σ ∈ a.families, ReadyOf w σ t)
-    (hfam : ∀ σ ∈ a.families, MayBePresent w σ)
-    (hreads : ∀ ρ, MayRead' w π ρ ↔ ρ ∈ a.reads ∨ (a.global = true ∧ OpenRead w π ρ))
-    (hglobal : a.global = true ↔ OpenGiven w π)
-    (hown : ∀ ρ ∈ a.reads, MayReadOwn w π ρ)
-    (hcov : ∀ x, ElemFrom w π (.ready x) → x.Rigid ∨ ∃ t ∈ a.elems, ForceOut w t (.val x))
-    (hfr : ∀ σ ∈ a.families, Relation.ReflTransGen (MayReadOwn w) π σ) :
-    ARec.Rep w π a where
+theorem rep_ofExact {π : Place} {a : ARec} (h : Exact (Late.MayOut w π) a.rep)
+    (helems : ∀ t, Late.ElemFrom w π t ↔ t ∈ a.elems ∨ (¬ w.cut ∧ ∃ σ ∈ a.families, Late.ReadyOf w σ t))
+    (hfam : ¬ w.cut → ∀ σ ∈ a.families, Late.MayBePresent w σ)
+    (hreads : ∀ ρ, Late.MayRead' w π ρ ↔ ρ ∈ a.reads ∨ (¬ w.cut ∧ a.global = true ∧ Late.OpenRead w π ρ))
+    (hglobal : a.global = true ↔ Late.OpenGiven w π)
+    (hown : ∀ ρ ∈ a.reads, Late.MayReadOwn w π ρ)
+    (hcov : ¬ w.cut → ∀ x, Late.ElemFrom w π (.ready x) →
+      x.Rigid ∨ ∃ t ∈ a.elems, Late.ForceOut w t (.val x))
+    (hfr : ¬ w.cut → ∀ σ ∈ a.families, Relation.ReflTransGen (Late.MayReadOwn w) π σ) :
+    Late.ARec.Rep w π a where
   top := h.top
   single := h.single
   plain := h.plain
@@ -796,11 +797,11 @@ theorem ARec.Rep.ofExact {π : Place} {a : ARec} (h : Exact (MayOut w π) a.rep)
 /-! ## The rules of a place, as sets of outcomes -/
 
 /-- The outcomes of the abstract step at a place: `AStep` over a valid memo (`MayOut.step`). -/
-def StepOut (w : World) (π : Place) (o : Outcome) : Prop :=
-  ∃ M rs, AStep w M π rs o ∧ Valid w M rs
+def StepOut (w : Late.World) (π : Place) (o : Outcome) : Prop :=
+  ∃ M rs, Late.AStep w M π rs o ∧ Valid w M rs
 
 /-- A `given` that no argument binds and whose value may still change (`MayOut.opened`). -/
-def OpenedAt (w : World) (π : Place) : Prop :=
+def OpenedAt (w : Late.World) (π : Place) : Prop :=
   ∃ l fb D m, π.expr = .given l fb ∧ π.frame.instance.argument l = none ∧
     w.ctx.prog.definitions[π.frame.instance.definition]? = some D ∧ D.member l = some m ∧
     w.Unsettled π.frame l m.ty
@@ -808,10 +809,10 @@ def OpenedAt (w : World) (π : Place) : Prop :=
 /-- The outcomes of such a `given` besides those of its rule: every violation and rigid value
 (`MayOut.opened`), the outcomes `Supplied` (`AStep.supplied`), and so the outcome of
 `AStep.openReads`, a violation. `compute` takes them by `given_rules`, not from the abstract step. -/
-def GivenOut (w : World) (π : Place) (o : Outcome) : Prop :=
+def GivenOut (w : Late.World) (π : Place) (o : Outcome) : Prop :=
   ∃ l fb D m, π.expr = .given l fb ∧ π.frame.instance.argument l = none ∧
     w.ctx.prog.definitions[π.frame.instance.definition]? = some D ∧ D.member l = some m ∧
-    w.Unsettled π.frame l m.ty ∧ (Supplied w.ctx w.rowLimit π.frame l m.ty o ∨ RV o)
+    w.Unsettled π.frame l m.ty ∧ (Supplied w π.frame l m.ty o ∨ RV o)
 
 /-- `MayOut.unknown`. -/
 def UnknownOut (π : Place) (o : Outcome) : Prop := π.IsElement ∧ RV o
@@ -827,26 +828,33 @@ def elemList? (π : Place) : Option Place :=
   | _ => none
 
 /-- `MayOut.element`. -/
-def ElementOut (w : World) (π : Place) (o : Outcome) : Prop :=
-  ∃ lp t, elemList? π = some lp ∧ ElemFrom w lp t ∧ ForceOut w t o
+def ElementOut (w : Late.World) (π : Place) (o : Outcome) : Prop :=
+  ∃ lp t, elemList? π = some lp ∧ Late.ElemFrom w lp t ∧ Late.PickOut w t o
 
 /-- `MayOut.pick`, `MayOut.pickFree`. -/
-def PickOut (w : World) (π : Place) (o : Outcome) : Prop :=
-  ∃ l, π.expr.picksFrom? = some l ∧ MayBePresent w ⟨π.frame, l⟩ ∧
-    (RV o ∨ ∃ t, ElemFrom w ⟨π.frame, l⟩ t ∧ ForceOut w t o)
+def PickOut (w : Late.World) (π : Place) (o : Outcome) : Prop :=
+  ∃ l, π.expr.picksFrom? = some l ∧ Late.MayBePresent w ⟨π.frame, l⟩ ∧
+    (RV o ∨ ∃ t, Late.ElemFrom w ⟨π.frame, l⟩ t ∧ Late.PickOut w t o)
 
 /-- The place of the body of a list operator at the unknown element of its list. -/
 def bodyPlace (π : Place) (l b : Expr) : Place := ⟨π.frame.extend π.expr (.pending l π.frame) 0, b⟩
 
 /-- `MayOut.changing`, `MayOut.product`. -/
-def BodyOut (w : World) (π : Place) (o : Outcome) : Prop :=
+def BodyOut (w : Late.World) (π : Place) (o : Outcome) : Prop :=
   ∃ l b, π.expr.bodyOp? = some (l, b) ∧
     ((w.Changes ⟨π.frame, l⟩ ∧ RV o) ∨
-      (π.expr = .product l b ∧ MayBePresent w ⟨π.frame, l⟩ ∧ MayOut w (bodyPlace π l b) o))
+      (π.expr = .product l b ∧ Late.MayBePresent w ⟨π.frame, l⟩ ∧ Late.MayOut w (bodyPlace π l b) o))
+
+/-- `MayOut.lateMember`: the outcomes that the round before found of a member that is read late. -/
+def LateMemberOut (w : Late.World) (π : Place) (o : Outcome) : Prop :=
+  ∃ e l ds ty j D m, π.expr = .project e l ds ty ∧ w.CutAt π.frame e ∧
+    Late.MayOut w ⟨π.frame, e⟩ (.val (.inst j)) ∧ j.path = rowPath ∧
+    w.ctx.prog.definitions[j.definition]? = some D ∧ D.member l = some m ∧
+    w.out ⟨j.frame l, m.expr⟩ o
 
 /-- The outcomes of every rule of `MayOut` at `π` but `free` and `split`, with the set `S` of the
 abstract step, in the order `compute` joins them. -/
-def RuleOut (w : World) (S : Outcome → Prop) (π : Place) : Outcome → Prop :=
+def RuleOut (w : Late.World) (S : Outcome → Prop) (π : Place) : Outcome → Prop :=
   Union (Union (Union (Union S (GivenOut w π)) (Union (UnknownOut π) (ElementOut w π)))
     (PickOut w π)) (BodyOut w π)
 
@@ -869,10 +877,12 @@ theorem elemList?_isElement {π lp : Place} (h : elemList? π = some lp) : π.Is
   exact ⟨k, he, by simp [Frame.positions, List.getElem?_map, hk]⟩
 
 /-- Every outcome of a place is in the closure of the outcomes of its rules, when the outcomes of
-its abstract step are in `S` or those of `given_rules`. -/
+its abstract step are in `S` or those of `given_rules`, and those of the members read late are in
+`S`. -/
 theorem mayOut_rule {π : Place} {S : Outcome → Prop}
-    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o ∨ PickOut w π o) :
-    ∀ {o}, MayOut w π o → Clo (RuleOut w S π) o := by
+    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o ∨ PickOut w π o)
+    (hS3 : ∀ o, LateMemberOut w π o → S o) :
+    ∀ {o}, Late.MayOut w π o → Clo (RuleOut w S π) o := by
   intro o h
   match h with
   | .step hA hr =>
@@ -880,8 +890,8 @@ theorem mayOut_rule {π : Place} {S : Outcome → Prop}
     · exact clo_sub (Or.inl (Or.inl (Or.inl (Or.inl h))))
     · exact clo_sub (Or.inl (Or.inl (Or.inl (Or.inr h))))
     · exact clo_sub (Or.inl (Or.inr h))
-  | .free h₁ hp hv => exact clo_free (mayOut_rule hS2 h₁) hp hv
-  | .split h₁ h₂ ha hv => exact clo_split (mayOut_rule hS2 h₁) (mayOut_rule hS2 h₂) ha hv
+  | .free h₁ hp hv => exact clo_free (mayOut_rule hS2 hS3 h₁) hp hv
+  | .split h₁ h₂ ha hv => exact clo_split (mayOut_rule hS2 hS3 h₁) (mayOut_rule hS2 hS3 h₂) ha hv
   | .opened hb hD hm hs hv =>
     exact clo_sub (Or.inl (Or.inl (Or.inl (Or.inr ⟨_, _, _, _, rfl, hb, hD, hm, hs, Or.inr hv⟩))))
   | .unknown he hv => exact clo_sub (Or.inl (Or.inl (Or.inr (Or.inl ⟨he, hv⟩))))
@@ -892,45 +902,49 @@ theorem mayOut_rule {π : Place} {S : Outcome → Prop}
   | .pickFree hx h₁ hp hv => exact clo_sub (Or.inl (Or.inr ⟨_, hx, ⟨_, h₁, hp⟩, Or.inl hv⟩))
   | .product h₁ hp ho => exact clo_sub (Or.inr ⟨_, _, rfl, Or.inr ⟨rfl, ⟨_, h₁, hp⟩, ho⟩⟩)
   | .changing hb hc hv => exact clo_sub (Or.inr ⟨_, _, hb, Or.inl ⟨hc, hv⟩⟩)
+  | .lateMember hl hj hp hD hm h =>
+    exact clo_sub (Or.inl (Or.inl (Or.inl (Or.inl
+      (hS3 _ ⟨_, _, _, _, _, _, _, rfl, hl, hj, hp, hD, hm, h⟩)))))
 
 /-- The outcomes of the rules of a place are outcomes of the place. -/
-theorem rule_mayOut {π : Place} {S : Outcome → Prop} (hS1 : ∀ o, S o → MayOut w π o) {o : Outcome}
-    (h : RuleOut w S π o) : MayOut w π o := by
+theorem rule_mayOut {π : Place} {S : Outcome → Prop} (hS1 : ∀ o, S o → Late.MayOut w π o) {o : Outcome}
+    (h : RuleOut w S π o) : Late.MayOut w π o := by
   obtain ⟨Φ, e⟩ := π
   rcases h with (((h | h) | (h | h)) | h) | h
   · exact hS1 o h
   · obtain ⟨l, fb, D, m, he, hb, hD, hm, hs, ho | hv⟩ := h
     · simp only at he
       subst he
-      exact MayOut.step (AStep.supplied (M := fun _ => none) hb hD hm hs ho) (fun r hr => by cases hr)
+      exact Late.MayOut.step (Late.AStep.supplied (M := fun _ => none) hb hD hm hs ho) (fun r hr => by cases hr)
     · simp only at he
       subst he
-      exact MayOut.opened hb hD hm hs hv
-  · exact MayOut.unknown h.1 h.2
+      exact Late.MayOut.opened hb hD hm hs hv
+  · exact Late.MayOut.unknown h.1 h.2
   · obtain ⟨lp, t, hl, ht, ho⟩ := h
     obtain ⟨k, l, Ψ, op, he, hk, rfl⟩ := elemList?_spec hl
     simp only at he hk
     subst he
-    exact MayOut.element hk ht ho
+    exact Late.MayOut.element hk ht ho
   · obtain ⟨l, hx, ⟨o₁, h₁, hp⟩, hv | ⟨t, ht, ho⟩⟩ := h
-    · exact MayOut.pickFree hx h₁ hp hv
-    · exact MayOut.pick hx h₁ hp ht ho
+    · exact Late.MayOut.pickFree hx h₁ hp hv
+    · exact Late.MayOut.pick hx h₁ hp ht ho
   · obtain ⟨l, b, hb, ⟨hc, hv⟩ | ⟨hpr, ⟨o₁, h₁, hp⟩, ho⟩⟩ := h
-    · exact MayOut.changing hb hc hv
+    · exact Late.MayOut.changing hb hc hv
     · simp only at hpr
       subst hpr
-      exact MayOut.product h₁ hp ho
+      exact Late.MayOut.product h₁ hp ho
 
 /-- **The outcomes of a place** are the closure of the outcomes of its rules. -/
-theorem mayOut_iff {π : Place} {S : Outcome → Prop} (hS1 : ∀ o, S o → MayOut w π o)
-    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o ∨ PickOut w π o) (o : Outcome) :
-    MayOut w π o ↔ Clo (RuleOut w S π) o := by
-  refine ⟨mayOut_rule hS2, ?_⟩
+theorem mayOut_iff {π : Place} {S : Outcome → Prop} (hS1 : ∀ o, S o → Late.MayOut w π o)
+    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o ∨ PickOut w π o)
+    (hS3 : ∀ o, LateMemberOut w π o → S o) (o : Outcome) :
+    Late.MayOut w π o ↔ Clo (RuleOut w S π) o := by
+  refine ⟨mayOut_rule hS2 hS3, ?_⟩
   rintro (h | ⟨hs, hv⟩)
   · exact rule_mayOut hS1 h
   · rcases hs with ⟨o₁, h₁, hp⟩ | ⟨o₁, o₂, h₁, h₂, ha⟩
-    · exact MayOut.free (rule_mayOut hS1 h₁) hp hv
-    · exact MayOut.split (rule_mayOut hS1 h₁) (rule_mayOut hS1 h₂) ha hv
+    · exact Late.MayOut.free (rule_mayOut hS1 h₁) hp hv
+    · exact Late.MayOut.split (rule_mayOut hS1 h₁) (rule_mayOut hS1 h₂) ha hv
 
 /-! ## The rep that `compute` builds -/
 
@@ -938,33 +952,34 @@ theorem mayOut_iff {π : Place} {S : Outcome → Prop} (hS1 : ∀ o, S o → May
 def topR : ARep := .top AParts.empty
 
 /-- What forcing a thunk may give (`force_rep`): a ready value is itself, an expression what the
-record of its place holds. -/
-noncomputable def forceRep (R : Place → ARec) : Thunk → ARep
+record `E` of its place holds: that of the round, or in a world with late reads that of the round
+before (`late`). -/
+noncomputable def forceRep (E : Place → ARec) : Thunk → ARep
   | .ready v => ofOutcome (.val v)
-  | .pending e Ψ => (R ⟨Ψ, e⟩).rep
+  | .pending e Ψ => (E ⟨Ψ, e⟩).rep
 
 /-- The rep joined with what forcing each thunk may give, in order (`by_elements`). -/
-noncomputable def joinForced (R : Place → ARec) (ts : List Thunk) (acc : ARep) : ARep :=
-  ts.foldl (fun a t => ARep.join eqvV a (forceRep R t)) acc
+noncomputable def joinForced (E : Place → ARec) (ts : List Thunk) (acc : ARep) : ARep :=
+  ts.foldl (fun a t => ARep.join eqvV a (forceRep E t)) acc
 
 /-- `given_rules`: `Top` at a `given` that no argument binds and whose value may still change.
 (The Rust joins the outcomes `Supplied` first; `Top` holds them: a violation, or a list, which a
 `Top` set holds as the family of its place.) -/
-noncomputable def givenRep (w : World) (π : Place) (acc : ARep) : ARep :=
+noncomputable def givenRep (w : Late.World) (π : Place) (acc : ARep) : ARep :=
   if OpenedAt w π then ARep.join eqvV acc topR else acc
 
 /-- `element_rules`: `Top` at an unknown element, and what its elements may force to. -/
-noncomputable def elementRep (R : Place → ARec) (π : Place) (acc : ARep) : ARep :=
+noncomputable def elementRep (R E : Place → ARec) (π : Place) (acc : ARep) : ARep :=
   match elemList? π with
-  | some lp => joinForced R (R lp).elems (if π.IsElement then ARep.join eqvV acc topR else acc)
+  | some lp => joinForced E (R lp).elems (if π.IsElement then ARep.join eqvV acc topR else acc)
   | none => if π.IsElement then ARep.join eqvV acc topR else acc
 
 /-- `pick_rules`: a pick from a `Top` list is `Top`, and what its elements may force to. -/
-noncomputable def pickRep (R : Place → ARec) (π : Place) (acc : ARep) : ARep :=
+noncomputable def pickRep (R E : Place → ARec) (π : Place) (acc : ARep) : ARep :=
   match π.expr.picksFrom? with
   | some l =>
     if (R ⟨π.frame, l⟩).rep.isTop then
-      joinForced R (R ⟨π.frame, l⟩).elems (ARep.join eqvV acc topR)
+      joinForced E (R ⟨π.frame, l⟩).elems (ARep.join eqvV acc topR)
     else acc
   | none => acc
 
@@ -981,45 +996,72 @@ noncomputable def bodyRep (R : Place → ARec) (π : Place) (acc : ARep) : ARep 
 
 /-- **The rep of the record of `π`** (`compute` of `world.rs`): the rep `st` of the abstract step,
 then `given_rules`, `element_rules`, `pick_rules` and `body_rules`, each joined in order. -/
-noncomputable def aComputeRep (w : World) (st : ARep) (R : Place → ARec) (π : Place) : ARep :=
-  bodyRep R π (pickRep R π (elementRep R π (givenRep w π st)))
+noncomputable def aComputeRep (w : Late.World) (st : ARep) (R E : Place → ARec) (π : Place) : ARep :=
+  bodyRep R π (pickRep R E π (elementRep R E π (givenRep w π st)))
 
 /-! ## Its exactness -/
 
+/-- The record `a` that the round before has of the place `p` (an empty one when it has none): its rep
+is exact for the late outcomes, and its elements are the late elements, which only a place with an
+outcome has. -/
+def LateRep (w : Late.World) (p : Place) (a : ARec) : Prop :=
+  Exact (w.out p) a.rep ∧ (∀ t, w.elem p t ↔ (∃ o, w.out p o) ∧ t ∈ a.elems) ∧
+    ∀ t ∈ a.elems, ∃ o, w.out p o
+
+/-- The empty record is that of a place that the round before did not find an outcome of. -/
+theorem lateRep_empty {p : Place} (h : ∀ o, ¬ w.out p o) (he : ∀ t, w.elem p t → ∃ o, w.out p o) :
+    LateRep w p ⟨ARep.empty, [], [], [], false⟩ := by
+  have hn : ¬ Spread (w.out p) := by
+    rintro (⟨_, h', _⟩ | ⟨_, _, h', _⟩) <;> exact h _ h'
+  refine ⟨exact_congr (clo_of_not hn) (mkPlain hn (fun v _ => h _) ?_ ?_ ?_ ?_ ?_ ?_), fun t =>
+    ⟨fun ht => absurd (he t ht).choose_spec (h _), fun ⟨⟨o, ho⟩, _⟩ => absurd ho (h o)⟩,
+    fun t ht => by cases ht⟩
+  · simp [h]
+  · simp [h, AParts.empty]
+  · simp [AParts.empty]
+  · simp [h, AParts.empty]
+  · simp [h, AParts.empty]
+  · simp [AParts.empty]
+
+/-- The record `a` of the place `p` of a pending element (or of a member read late) is exact: for the
+place, or in a world with late reads for what the round before found. -/
+def PRep (w : Late.World) (p : Place) (a : ARec) : Prop :=
+  (¬ w.cut → Late.ARec.Rep w p a) ∧ (w.cut → LateRep w p a)
+
 /-- The ready elements of a list place are rigid or what an element of the record forces to: the
 ready elements of the families of the record add nothing but rigid values (`by_elements`). -/
-def ElemsCover (w : World) (ρ : Place) (a : ARec) : Prop :=
-  ∀ x, ElemFrom w ρ (.ready x) → x.Rigid ∨ ∃ t ∈ a.elems, ForceOut w t (.val x)
+def ElemsCover (w : Late.World) (ρ : Place) (a : ARec) : Prop :=
+  ¬ w.cut → ∀ x, Late.ElemFrom w ρ (.ready x) → x.Rigid ∨ ∃ t ∈ a.elems, Late.ForceOut w t (.val x)
 
 /-- The record of a list place whose elements `compute` forces is exact, covers its ready elements,
 and the records of the places of its pending elements are exact. -/
-structure ListExact (w : World) (R : Place → ARec) (ρ : Place) : Prop where
-  rep : ARec.Rep w ρ (R ρ)
+structure ListExact (w : Late.World) (R E : Place → ARec) (ρ : Place) : Prop where
+  rep : Late.ARec.Rep w ρ (R ρ)
   cover : ElemsCover w ρ (R ρ)
-  forced : ∀ e Ψ, Thunk.pending e Ψ ∈ (R ρ).elems → ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)
+  forced : ∀ e Ψ, Thunk.pending e Ψ ∈ (R ρ).elems → PRep w ⟨Ψ, e⟩ (E ⟨Ψ, e⟩)
 
 /-- The records that `compute` reads at `π` are exact, and a list read changes exactly when it is
 `Top` (`World.IsFix`, `fix_good`). -/
-structure ReadsExact (w : World) (R : Place → ARec) (π : Place) : Prop where
-  elem : ∀ lp, elemList? π = some lp → ListExact w R lp
-  pick : ∀ l, π.expr.picksFrom? = some l → ARec.Rep w ⟨π.frame, l⟩ (R ⟨π.frame, l⟩)
-  pickElems : ∀ l, π.expr.picksFrom? = some l → MayBePresent w ⟨π.frame, l⟩ →
-    ListExact w R ⟨π.frame, l⟩
-  bodyList : ∀ l b, π.expr.bodyOp? = some (l, b) → ARec.Rep w ⟨π.frame, l⟩ (R ⟨π.frame, l⟩)
-  body : ∀ l b, π.expr = .product l b → MayBePresent w ⟨π.frame, l⟩ →
-    ARec.Rep w (bodyPlace π l b) (R (bodyPlace π l b))
+structure ReadsExact (w : Late.World) (R E : Place → ARec) (π : Place) : Prop where
+  elem : ∀ lp, elemList? π = some lp → ListExact w R E lp
+  pick : ∀ l, π.expr.picksFrom? = some l → Late.ARec.Rep w ⟨π.frame, l⟩ (R ⟨π.frame, l⟩)
+  pickElems : ∀ l, π.expr.picksFrom? = some l → Late.MayBePresent w ⟨π.frame, l⟩ →
+    ListExact w R E ⟨π.frame, l⟩
+  bodyList : ∀ l b, π.expr.bodyOp? = some (l, b) → Late.ARec.Rep w ⟨π.frame, l⟩ (R ⟨π.frame, l⟩)
+  body : ∀ l b, π.expr = .product l b → Late.MayBePresent w ⟨π.frame, l⟩ →
+    Late.ARec.Rep w (bodyPlace π l b) (R (bodyPlace π l b))
   changes : ∀ l b, π.expr.bodyOp? = some (l, b) →
-    (w.Changes ⟨π.frame, l⟩ ↔ MayBePresent w ⟨π.frame, l⟩)
+    (w.Changes ⟨π.frame, l⟩ ↔ Late.MayBePresent w ⟨π.frame, l⟩)
 
 /-- In a world of the query, a record whose elements hold the explicit elements of its place covers
 its ready elements (`fam_ready_kind`, `fam_insts`). -/
-theorem elemsCover_of {A : Annotations} {L : Limits} (F : FamWorld w A L) {ρ : Place}
-    (hg : GoodP w A ρ) {a : ARec} (hE : ∀ t, ElemFromE w ρ t → t ∈ a.elems) :
+theorem elemsCover_of {A : Annotations} (F : FamWorld w A) {ρ : Place}
+    (hg : Late.GoodP w A ρ) {a : ARec} (hE : ∀ t, ElemFromE w ρ t → t ∈ a.elems) :
     ElemsCover w ρ a := by
-  intro x hx
+  intro hcut x hx
   rcases fam_ready_kind F hg hx with hr | ⟨r, rfl⟩
   · exact Or.inl hr
-  · obtain ⟨t, ht, hf⟩ := fam_insts F ρ hg r hx
+  · obtain ⟨t, ht, hf⟩ := fam_insts F hcut ρ hg r hx
     exact Or.inr ⟨t, hE t ht, hf⟩
 
 theorem topR_exact : Exact (Clo RV) topR :=
@@ -1041,49 +1083,65 @@ theorem union_none {T X : Outcome → Prop} {acc : ARep} (hacc : Exact (Clo T) a
     (hx : ∀ o, ¬ X o) : Exact (Clo (Union T X)) acc :=
   exact_congr (clo_congr (fun o => by simp [Union, hx o])) hacc
 
-theorem forceRep_exact (R : Place → ARec) (t : Thunk)
-    (h : ∀ e Ψ, t = .pending e Ψ → ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)) :
-    Exact (Clo (ForceOut w t)) (forceRep R t) := by
+theorem forceRep_exact (E : Place → ARec) (t : Thunk)
+    (h : ∀ e Ψ, t = .pending e Ψ → PRep w ⟨Ψ, e⟩ (E ⟨Ψ, e⟩)) :
+    Exact (Clo (Late.PickOut w t)) (forceRep E t) := by
   cases t with
   | ready v =>
     refine exact_congr (clo_congr (fun o => ?_)) (exact_clo (ofOutcome_exact (.val v)))
     constructor
     · rintro rfl
-      exact ForceOut.ready
+      exact Late.PickOut.ready
     · intro h
       cases h
       rfl
   | pending e Ψ =>
-    refine exact_congr (clo_congr (fun o => ?_)) (exact_clo (rep_exact (h e Ψ rfl)))
-    constructor
-    · exact ForceOut.pending
-    · intro h
-      cases h with
-      | pending h => exact h
+    obtain ⟨hn, hl⟩ := h e Ψ rfl
+    by_cases hc : w.cut
+    · refine exact_congr (clo_congr (fun o => ?_)) (exact_clo (hl hc).1)
+      constructor
+      · exact Late.PickOut.late hc
+      · intro h
+        cases h with
+        | pending hn _ => exact absurd hc hn
+        | late _ h => exact h
+    · refine exact_congr (clo_congr (fun o => ?_)) (exact_clo (rep_exact (hn hc)))
+      constructor
+      · exact Late.PickOut.pending hc
+      · intro h
+        cases h with
+        | pending _ h => exact h
+        | late h _ => exact absurd h hc
 
-theorem joinForced_exact (R : Place → ARec) :
+theorem joinForced_exact (E : Place → ARec) :
     ∀ (ts : List Thunk) {T : Outcome → Prop} {acc : ARep}, Exact (Clo T) acc →
-      (∀ e Ψ, Thunk.pending e Ψ ∈ ts → ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)) →
-      Exact (Clo (Union T (fun o => ∃ t ∈ ts, ForceOut w t o))) (joinForced R ts acc)
+      (∀ e Ψ, Thunk.pending e Ψ ∈ ts → PRep w ⟨Ψ, e⟩ (E ⟨Ψ, e⟩)) →
+      Exact (Clo (Union T (fun o => ∃ t ∈ ts, Late.PickOut w t o))) (joinForced E ts acc)
   | [], T, acc, hacc, _ => union_none hacc (fun o ⟨t, ht, _⟩ => by cases ht)
   | t :: ts, T, acc, hacc, hp => by
-    have h1 := join_rule hacc (forceRep_exact R t (fun e Ψ he => hp e Ψ (by simp [he])))
-    have h2 := joinForced_exact R ts h1 (fun e Ψ he => hp e Ψ (List.mem_cons_of_mem _ he))
+    have h1 := join_rule hacc (forceRep_exact E t (fun e Ψ he => hp e Ψ (by simp [he])))
+    have h2 := joinForced_exact E ts h1 (fun e Ψ he => hp e Ψ (List.mem_cons_of_mem _ he))
     refine exact_congr (clo_congr (fun o => ?_)) h2
     simp only [Union, List.mem_cons, exists_eq_or_imp]
     tauto
 
+theorem pickOut_of_force (hc : ¬ w.cut) {t : Thunk} {o : Outcome} (h : Late.ForceOut w t o) :
+    Late.PickOut w t o := by
+  cases h with
+  | ready => exact .ready
+  | pending h => exact .pending hc h
+
 /-- The ready elements of the families of a record force to rigid values or to what its elements
 force to. -/
-theorem forced_cover {ρ : Place} {a : ARec} (hr : ARec.Rep w ρ a) (hc : ElemsCover w ρ a)
-    {t : Thunk} {o : Outcome} (ht : ElemFrom w ρ t) (ho : ForceOut w t o) :
-    RV o ∨ ∃ t' ∈ a.elems, ForceOut w t' o := by
-  rcases (hr.elems t).mp ht with h | ⟨σ, -, x, ts, v, -, -, rfl, -⟩
+theorem forced_cover {ρ : Place} {a : ARec} (hr : Late.ARec.Rep w ρ a) (hc : ElemsCover w ρ a)
+    {t : Thunk} {o : Outcome} (ht : Late.ElemFrom w ρ t) (ho : Late.PickOut w t o) :
+    RV o ∨ ∃ t' ∈ a.elems, Late.PickOut w t' o := by
+  rcases (hr.elems t).mp ht with h | ⟨hcut, σ, -, x, ts, v, -, -, rfl, -⟩
   · exact Or.inr ⟨t, h, ho⟩
   · cases ho
-    rcases hc v ht with h | h
+    rcases hc hcut v ht with h | ⟨t', h, hf⟩
     · exact Or.inl (fun u hu => by cases hu; exact h)
-    · exact Or.inr h
+    · exact Or.inr ⟨t', h, pickOut_of_force hcut hf⟩
 
 theorem givenRep_exact {π : Place} {T : Outcome → Prop} {acc : ARep} (hacc : Exact (Clo T) acc) :
     Exact (Clo (Union T (GivenOut w π))) (givenRep w π acc) := by
@@ -1121,9 +1179,9 @@ theorem unknown_exact {π : Place} {T : Outcome → Prop} {acc : ARep} (hacc : E
   · simp only [he, ↓reduceIte]
     exact union_none hacc (fun o h => he h.1)
 
-theorem elementRep_exact {π : Place} {R : Place → ARec} (hR : ReadsExact w R π)
+theorem elementRep_exact {π : Place} {R E : Place → ARec} (hR : ReadsExact w R E π)
     {T : Outcome → Prop} {acc : ARep} (hacc : Exact (Clo T) acc) :
-    Exact (Clo (Union T (Union (UnknownOut π) (ElementOut w π)))) (elementRep R π acc) := by
+    Exact (Clo (Union T (Union (UnknownOut π) (ElementOut w π)))) (elementRep R E π acc) := by
   have h1 := unknown_exact (π := π) hacc
   unfold elementRep
   rcases hl : elemList? π with _ | lp
@@ -1133,7 +1191,7 @@ theorem elementRep_exact {π : Place} {R : Place → ARec} (hR : ReadsExact w R 
   · simp only
     have hE := hR.elem lp hl
     have he := elemList?_isElement hl
-    have h2 := joinForced_exact R (R lp).elems h1 hE.forced
+    have h2 := joinForced_exact E (R lp).elems h1 hE.forced
     refine exact_congr (clo_congr (fun o => ?_)) h2
     simp only [Union]
     constructor
@@ -1150,9 +1208,9 @@ theorem elementRep_exact {π : Place} {R : Place → ARec} (hR : ReadsExact w R 
         · exact Or.inl (Or.inr ⟨he, h⟩)
         · exact Or.inr h
 
-theorem pickRep_exact {π : Place} {R : Place → ARec} (hR : ReadsExact w R π)
+theorem pickRep_exact {π : Place} {R E : Place → ARec} (hR : ReadsExact w R E π)
     {T : Outcome → Prop} {acc : ARep} (hacc : Exact (Clo T) acc) :
-    Exact (Clo (Union T (PickOut w π))) (pickRep R π acc) := by
+    Exact (Clo (Union T (PickOut w π))) (pickRep R E π acc) := by
   unfold pickRep
   rcases hx : π.expr.picksFrom? with _ | l
   · simp only
@@ -1163,7 +1221,7 @@ theorem pickRep_exact {π : Place} {R : Place → ARec} (hR : ReadsExact w R π)
     · simp only [ht, ↓reduceIte]
       have hm := (AbsStep.rep_isTop hr).mp ht
       have hE := hR.pickElems l hx hm
-      have h2 := joinForced_exact R (R ⟨π.frame, l⟩).elems (join_rule hacc topR_exact) hE.forced
+      have h2 := joinForced_exact E (R ⟨π.frame, l⟩).elems (join_rule hacc topR_exact) hE.forced
       refine exact_congr (clo_congr (fun o => ?_)) h2
       simp only [Union, PickOut, hx, Option.some.injEq, exists_eq_left', hm, true_and]
       constructor
@@ -1178,13 +1236,13 @@ theorem pickRep_exact {π : Place} {R : Place → ARec} (hR : ReadsExact w R π)
           · exact Or.inl (Or.inr h)
           · exact Or.inr h
     · simp only [ht, Bool.false_eq_true, ↓reduceIte]
-      have hm : ¬ MayBePresent w ⟨π.frame, l⟩ := fun h => ht ((AbsStep.rep_isTop hr).mpr h)
+      have hm : ¬ Late.MayBePresent w ⟨π.frame, l⟩ := fun h => ht ((AbsStep.rep_isTop hr).mpr h)
       refine union_none hacc (fun o ⟨l', h, hm', _⟩ => ?_)
       rw [hx] at h
       cases h
       exact hm hm'
 
-theorem bodyRep_exact {π : Place} {R : Place → ARec} (hR : ReadsExact w R π)
+theorem bodyRep_exact {π : Place} {R E : Place → ARec} (hR : ReadsExact w R E π)
     {T : Outcome → Prop} {acc : ARep} (hacc : Exact (Clo T) acc) :
     Exact (Clo (Union T (BodyOut w π))) (bodyRep R π acc) := by
   unfold bodyRep
@@ -1195,7 +1253,7 @@ theorem bodyRep_exact {π : Place} {R : Place → ARec} (hR : ReadsExact w R π)
     have hr := hR.bodyList l b hb
     have hch := hR.changes l b hb
     have hB : ∀ o, BodyOut w π o ↔ (w.Changes ⟨π.frame, l⟩ ∧ RV o) ∨
-        (π.expr = .product l b ∧ MayBePresent w ⟨π.frame, l⟩ ∧ MayOut w (bodyPlace π l b) o) := by
+        (π.expr = .product l b ∧ Late.MayBePresent w ⟨π.frame, l⟩ ∧ Late.MayOut w (bodyPlace π l b) o) := by
       intro o
       constructor
       · rintro ⟨l', b', h, hh⟩
@@ -1222,7 +1280,7 @@ theorem bodyRep_exact {π : Place} {R : Place → ARec} (hR : ReadsExact w R π)
         rw [Union, Union, hB o]
         simp only [hc, true_and, hp, false_and, or_false]
     · simp only [ht, Bool.false_eq_true, ↓reduceIte]
-      have hm : ¬ MayBePresent w ⟨π.frame, l⟩ := fun h => ht ((AbsStep.rep_isTop hr).mpr h)
+      have hm : ¬ Late.MayBePresent w ⟨π.frame, l⟩ := fun h => ht ((AbsStep.rep_isTop hr).mpr h)
       refine union_none hacc (fun o h => ?_)
       rcases (hB o).mp h with ⟨hc, -⟩ | ⟨-, hm', -⟩
       · exact hm (hch.mp hc)
@@ -1232,23 +1290,25 @@ theorem bodyRep_exact {π : Place} {R : Place → ARec} (hR : ReadsExact w R π)
 outcomes of `π`, when the rep `st` of the abstract step is exact for the closure of a set `S` of
 outcomes of `π` that holds every outcome of `AStep` but those that `given_rules` gives, and the
 records it reads are exact. -/
-theorem aComputeRep_exact {π : Place} {S : Outcome → Prop} {st : ARep} {R : Place → ARec}
-    (hst : Exact (Clo S) st) (hS1 : ∀ o, S o → MayOut w π o)
-    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o ∨ PickOut w π o) (hR : ReadsExact w R π) :
-    Exact (MayOut w π) (aComputeRep w st R π) :=
-  exact_congr (fun o => (mayOut_iff hS1 hS2 o).symm)
+theorem aComputeRep_exact {π : Place} {S : Outcome → Prop} {st : ARep} {R E : Place → ARec}
+    (hst : Exact (Clo S) st) (hS1 : ∀ o, S o → Late.MayOut w π o)
+    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o ∨ PickOut w π o)
+    (hS3 : ∀ o, LateMemberOut w π o → S o) (hR : ReadsExact w R E π) :
+    Exact (Late.MayOut w π) (aComputeRep w st R E π) :=
+  exact_congr (fun o => (mayOut_iff hS1 hS2 hS3 o).symm)
     (bodyRep_exact hR (pickRep_exact hR (elementRep_exact hR (givenRep_exact hst))))
 
 /-- The fields `top`, `single`, `plain` (and with them the lists, instances and other values) of
 `ARec.Rep` for the rep that `compute` builds. -/
-theorem aComputeRep_top {π : Place} {S : Outcome → Prop} {st : ARep} {R : Place → ARec}
-    (hst : Exact (Clo S) st) (hS1 : ∀ o, S o → MayOut w π o)
-    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o ∨ PickOut w π o) (hR : ReadsExact w R π) :
-    ((∃ p, aComputeRep w st R π = .top p) ↔ MayBePresent w π) ∧
-    (∀ r, aComputeRep w st R π = .single r → r.Rigid ∧ ∀ o, MayOut w π o ↔ o = .val r) ∧
-    (∀ f p, aComputeRep w st R π = .plain f p →
-      (∀ v, v.Rigid → ¬ MayOut w π (.val v)) ∧ ((∃ o, MayOut w π o ∧ o.NoValue) ↔ f = true)) :=
-  have h := aComputeRep_exact hst hS1 hS2 hR
+theorem aComputeRep_top {π : Place} {S : Outcome → Prop} {st : ARep} {R E : Place → ARec}
+    (hst : Exact (Clo S) st) (hS1 : ∀ o, S o → Late.MayOut w π o)
+    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o ∨ PickOut w π o)
+    (hS3 : ∀ o, LateMemberOut w π o → S o) (hR : ReadsExact w R E π) :
+    ((∃ p, aComputeRep w st R E π = .top p) ↔ Late.MayBePresent w π) ∧
+    (∀ r, aComputeRep w st R E π = .single r → r.Rigid ∧ ∀ o, Late.MayOut w π o ↔ o = .val r) ∧
+    (∀ f p, aComputeRep w st R E π = .plain f p →
+      (∀ v, v.Rigid → ¬ Late.MayOut w π (.val v)) ∧ ((∃ o, Late.MayOut w π o ∧ o.NoValue) ↔ f = true)) :=
+  have h := aComputeRep_exact hst hS1 hS2 hS3 hR
   ⟨h.top, h.single, h.plain⟩
 
 end RecordJoin

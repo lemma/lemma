@@ -96,7 +96,7 @@ theorem find_prefix_gt {R : Place → ARec} {π : Place} {c : Expr} {ts : List T
 /-- **The records `compute` recalls are exact** (`Uses`): from the places its rules finish and the
 exact pending elements of a `Top` list of `unique`/`index`, with the reads of the record complete
 (`reads_complete`, in a world whose families are unobserved, `F`). -/
-theorem uses_of {A : Annotations} {L : Limits} (F : FamWorld w A L)
+theorem uses_of {A : Annotations} (F : FamWorld w A)
     (h : WorldRep nodes heap W w wid ps T) {π : Place} {sr ur : List Place}
     (hsr : ∀ M rs o ρ, AStepOwn w M π rs o → Valid w M rs → ρ ∈ rs →
       ρ ∈ sr ∨ PickElemRead w π ρ ∨ KeyElemRead w π ρ)

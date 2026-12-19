@@ -24,7 +24,7 @@ theorem value_list_ext {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     eval.cells.value_list heap thunks ⦃ r =>
       HeapExtends heap r.2 ∧ WfHeap nodes r.2 ∧
         r.2.cells.val.length ≤ heap.cells.val.length + 1 ∧
-        (thunks.val.length ≤ 2 ^ 30 → CellsSmall heap → CellsSmall r.2) ∧
+        (thunks.val.length ≤ (Usize.max / 64) → CellsSmall heap → CellsSmall r.2) ∧
         ValueRep nodes r.2 r.1.val (.list ts) ⦄ := by
   unfold eval.cells.value_list
   obtain ⟨id, heap', hi, hint⟩ := s1_intern hwf (.List (alloc.vec.Vec.deref thunks))
@@ -163,7 +163,7 @@ theorem append_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ct
       OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1 (Ir.appendOut xs) ∧
       ∀ o', Ir.appendOut xs = some o' →
         r.2.cells.val.length ≤ heap.cells.val.length + 1 + 2 * o'.listLen ∧
-        (o'.listLen ≤ 2 ^ 30 → CellsSmall r.2) ⦄ := by
+        (o'.listLen ≤ (Usize.max / 64) → CellsSmall r.2) ⦄ := by
   obtain ⟨hP, hWP, hwf, hδ, hroom, hsm, -⟩ := henv
   have hRoom := ListRoom.of_stepRoom hroom hsm
   unfold eval.lists.append_out
@@ -209,8 +209,8 @@ theorem append_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ct
           | some ty =>
             rw [hya] at hm2
             simp only
-            have hlx : tx.length ≤ 2 ^ 30 := hRoom.asList_len hx hxa
-            have hly : ty.length ≤ 2 ^ 30 := hRoom.asList_len hy hya
+            have hlx : tx.length ≤ (Usize.max / 64) := hRoom.asList_len hx hxa
+            have hly : ty.length ≤ (Usize.max / 64) := hRoom.asList_len hy hya
             have xroom := hRoom.traversal hx hxa
             have yroom := hRoom.traversal hy hya
             step with append_out_loop0_spec heap vs m a ha0 x tx (by omega) (by omega) hx hxa hm1

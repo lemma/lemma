@@ -22,10 +22,10 @@ namespace OutcomeReach
 
 open Demand QueryDepthW QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- The places reached from a good place are good. -/
-theorem reaching_good (E : Env w A L) {π₀ π : Place} (h0 : GoodP w A π₀)
+theorem reaching_good (E : Env w A) {π₀ π : Place} (h0 : GoodP w A π₀)
     (h : Reaching w π₀ π) : GoodP w A π := by
   induction h with
   | entry => exact h0

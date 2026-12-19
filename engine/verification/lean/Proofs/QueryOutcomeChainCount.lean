@@ -173,9 +173,9 @@ theorem keysOf_length (A : Annotations) (d : Nat) (D : Definition) (F : Nat) :
   · simp
 
 /-- **The key of every occurrence is a key of its definition.** -/
-theorem occR_key {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
+theorem occR_key {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow e a) :
+    (h : OccR P A d Γ ops oe ow e a) :
     ∃ D, P.definitions[d]? = some D ∧ (ow, oe, e) ∈ keysOf A d D := by
   have key : ∀ {D : Definition} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann},
       (∃ r ∈ D.rootsOf A d, r.1 = ow ∧ (oe, e, a) ∈ Expr.keysK r.2.2 r.2.1) →
@@ -215,7 +215,7 @@ theorem occR_key {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : Li
     rw [Expr.occK_succ]
     exact List.mem_cons_self
   | @sizeOf D t r hD ht hr => exact ⟨D, hD, Or.inr ⟨rfl, rfl, t, ht, r, hr, rfl⟩⟩
-  | @part Γ ns ops oe ow e p a pa ho hp hn hg ih =>
+  | @part Γ ops oe ow e p a pa ho hp hn hg ih =>
     obtain ⟨D, hD, H⟩ := ih
     rcases H with ⟨r, hr, hro, hm⟩ | H
     · refine ⟨D, hD, Or.inl ⟨r, hr, hro, ?_⟩⟩
@@ -225,7 +225,7 @@ theorem occR_key {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : Li
         exact List.mem_map.mpr ⟨(p, pa), hp, rfl⟩
       exact mem_keysK_child hm hc
     · exact absurd H (hnp (List.of_mem_zip hp).1)
-  | @operand Γ ns ops oe ow e l b a al ab ho hb hp ih =>
+  | @operand Γ ops oe ow e l b a al ab ho hb hp ih =>
     obtain ⟨D, hD, H⟩ := ih
     rcases H with ⟨r, hr, hro, hm⟩ | H
     · refine ⟨D, hD, Or.inl ⟨r, hr, hro, ?_⟩⟩
@@ -234,7 +234,7 @@ theorem occR_key {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : Li
         exact List.mem_cons_self
       exact mem_keysK_child hm hc
     · exact absurd H (hnp (p := l) (by rw [Expr.parts_of_bodyOp hb]; simp))
-  | @body Γ ns ops oe ow e l b a al ab E ho hb hp hT T₀ hty hrb ih =>
+  | @body Γ ops oe ow e l b a al ab E ho hb hp hT T₀ hty hrb ih =>
     obtain ⟨D, hD, H⟩ := ih
     rcases H with ⟨r, hr, hro, hm⟩ | H
     · refine ⟨D, hD, Or.inl ⟨r, hr, hro, ?_⟩⟩
@@ -243,7 +243,7 @@ theorem occR_key {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : Li
         exact List.mem_cons_of_mem _ List.mem_cons_self
       exact mem_keysK_child hm hc
     · exact absurd H (hnp (p := l) (by rw [Expr.parts_of_bodyOp hb]; simp))
-  | @fallback Γ ns ops oe ow l fb a pa f ho hp ih =>
+  | @fallback Γ ops oe ow l fb a pa f ho hp ih =>
     obtain ⟨D, hD, H⟩ := ih
     rcases H with ⟨r, hr, hro, hm⟩ | ⟨_, _, t, _, u, _, hx⟩
     · refine ⟨D, hD, Or.inl ⟨r, hr, hro, ?_⟩⟩
@@ -360,7 +360,7 @@ theorem length_le_bound {N : Nat} {cs : List Place} (hn : cs.Nodup)
   have hsub : cs.map slot ⊆ slots w.ctx.prog A cs := by
     intro x hx
     obtain ⟨ρ, hρ, rfl⟩ := List.mem_map.mp hx
-    obtain ⟨r, l, d, Γ, ns, ops, a, hd, ho, -, -⟩ := ht ρ hρ
+    obtain ⟨r, l, d, Γ, ops, a, hd, ho, -, -⟩ := ht ρ hρ
     obtain ⟨D, hD, hk⟩ := occR_key ho
     subst hd
     refine List.mem_flatMap.mpr ⟨(D, ρ.frame.instance.definition),

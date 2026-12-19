@@ -14,7 +14,7 @@ namespace Demand
 
 open Ren QueryDepthW QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- A part that `must` needs for every operand: the list of a list operator, or a part of an
 operator that is no list operator, no `given`, no size and no application. -/
@@ -26,7 +26,7 @@ theorem strict_part {e p : Expr} (hp : p ∈ e.strictParts) :
 
 /-- A part of a good place that is no list operator, no `given`, no size and no application is good
 and below it. -/
-theorem part_props (E : Env w A L) {Φ : Frame} {e p : Expr} (hg : GoodP w A ⟨Φ, e⟩)
+theorem part_props (E : Env w A) {Φ : Frame} {e p : Expr} (hg : GoodP w A ⟨Φ, e⟩)
     (hp : p ∈ e.parts) (hn : e.bodyOp? = none) (hgv : ¬ e.IsGiven)
     (hse : ∀ m u, e ≠ .sizeOf m u) (hap : ∀ f n args, e ≠ .apply f n args) :
     GoodP w A ⟨Φ, p⟩ ∧ μ w A ⟨Φ, p⟩ < μ w A ⟨Φ, e⟩ := by
@@ -34,12 +34,12 @@ theorem part_props (E : Env w A L) {Φ : Frame} {e p : Expr} (hg : GoodP w A ⟨
   exact ⟨goodP_same hg h.1, h.2⟩
 
 /-- The member that a name of a good place reads is good and below it (as `RKR.stepR_name`). -/
-theorem name_props (E : Env w A L) {Φ : Frame} {l : Nat} {D : Definition} {m : MemberDecl}
+theorem name_props (E : Env w A) {Φ : Frame} {l : Nat} {D : Definition} {m : MemberDecl}
     (hg : GoodP w A ⟨Φ, .name l⟩)
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m) :
     GoodP w A ⟨Φ.instance.frame l, m.expr⟩ ∧
       μ w A ⟨Φ.instance.frame l, m.expr⟩ < μ w A ⟨Φ, .name l⟩ := by
-  have hR := E.hyp.setup.planned.haccepted.hranked
+  have hR := E.hyp.setup.planned.hranked
   obtain ⟨ht, hF⟩ := hg.inv
   obtain ⟨r0, l0, h0⟩ := ht
   obtain ⟨_, _, _, _, _, _, _, hFT, _⟩ := tiedW_inv (by simp) h0
@@ -56,7 +56,7 @@ theorem name_props (E : Env w A L) {Φ : Frame} {l : Nat} {D : Definition} {m : 
   · exact Or.inr (Or.inr (Or.inl ⟨hb1, rfl, hb2⟩))
 
 /-- **What `must` needs at a good place is good and below it.** -/
-theorem mustNeeds_props (E : Env w A L) {π σ : Place} (hg : GoodP w A π) (h : MustNeeds w π σ) :
+theorem mustNeeds_props (E : Env w A) {π σ : Place} (hg : GoodP w A π) (h : MustNeeds w π σ) :
     GoodP w A σ ∧ μ w A σ < μ w A π := by
   cases h with
   | @bound Φ Φ' l fb e hb =>
@@ -110,7 +110,7 @@ theorem needSet_finite (π : Place) : (NeedSet π).Finite := by
   exact ⟨p, hp, rfl⟩
 
 /-- **What `must` needs at a good place is finitely many places.** -/
-theorem mustNeeds_finite (E : Env w A L) {π : Place} (hg : GoodP w A π) :
+theorem mustNeeds_finite (E : Env w A) {π : Place} (hg : GoodP w A π) :
     {σ | MustNeeds w π σ}.Finite := by
   obtain ⟨Φ, x⟩ := π
   have hbound : {σ : Place | ∃ l fb e Φ', x = .given l fb ∧

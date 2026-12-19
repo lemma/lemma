@@ -115,9 +115,9 @@ def GvRatioUnitSize : Prop :=
 
 /-- `Ctx::site`: the definition of the instance site at the path of a key. -/
 def GvSite : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (q : Usize) (k : Key),
-    StepEnvCore ctx heap c L memo es → PathRep heap q.val k →
+    StepEnvCore ctx heap c memo es → PathRep heap q.val k →
     eval.context.Ctx.site ctx heap q ⦃ r =>
       match r with
       | none => c.evidence.site k = none
@@ -126,9 +126,9 @@ def GvSite : Prop :=
 /-- `Ctx::application`: the application with a name in a definition, the member whose expression it
 is in and its expression. -/
 def GvApplication : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (d n : Usize),
-    StepEnvCore ctx heap c L memo es →
+    StepEnvCore ctx heap c memo es →
     eval.context.Ctx.application ctx d n ⦃ r =>
       match r with
       | none => c.evidence.application d.val n.val = none
@@ -139,52 +139,52 @@ def GvApplication : Prop :=
 /-- `Ctx::sealed`: the member `label` of the instance at a path is bound by the application that
 makes it (`Evidence.Sealed`). -/
 def GvSealed : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (q label : Usize) (k : Key),
-    StepEnvCore ctx heap c L memo es → PathRep heap q.val k →
+    StepEnvCore ctx heap c memo es → PathRep heap q.val k →
     eval.context.Ctx.sealed ctx heap q label ⦃ r =>
       (r = true ↔ c.evidence.Sealed k label.val) ⦄
 
 /-- `Ctx::size_row`: whether the table of a definition has the size of a unit
 (`Definition.size`). -/
 def GvSizeRow : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (d m u : Usize),
-    StepEnvCore ctx heap c L memo es →
+    StepEnvCore ctx heap c memo es →
     eval.context.Ctx.size_row ctx d m u ⦃ r =>
       (r.isSome = true ↔ ∃ e, ((c.prog.definitions[d.val]?).bind fun D => D.size m.val u.val) =
         some e) ⦄
 
 /-- `Ctx::unit_rank`: the rank of a unit, at a unit of a table of a definition. -/
 def GvUnitRank : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (d m u : Usize),
-    StepEnvCore ctx heap c L memo es →
+    StepEnvCore ctx heap c memo es →
     (∃ e, ((c.prog.definitions[d.val]?).bind fun D => D.size m.val u.val) = some e) →
     eval.context.Ctx.unit_rank ctx d m u ⦃ r => r.val = c.evidence.unit d.val m.val u.val ⦄
 
 /-- `Ctx::member_rank`: the rank of the `given` of a member of a definition. -/
 def GvMemberRank : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (d l : Usize),
-    StepEnvCore ctx heap c L memo es →
+    StepEnvCore ctx heap c memo es →
     (∃ D m, c.prog.definitions[d.val]? = some D ∧ D.member l.val = some m) →
     eval.context.Ctx.member_rank ctx d l ⦃ r => r.val = c.evidence.member d.val l.val ⦄
 
 /-- The dimension that a `Vec` of measures and exponents in `i128` stands for: sorted by measure,
 no exponent zero (`DimListRep` for `i128`). -/
 def WideDimRep (v : List (Usize × Int)) (d : Dimension) : Prop :=
-  (v.map (·.1.val)).Pairwise (· < ·) ∧ (∀ p ∈ v, p.1.val < nameLimit ∧ p.2 ≠ 0) ∧
+  (v.map (·.1.val)).Pairwise (· < ·) ∧ (∀ p ∈ v, p.1.val < measureLimit ∧ p.2 ≠ 0) ∧
     ∀ m, d m = ((v.find? fun p => p.1.val == m).map fun p => p.2).getD 0
 
 /-- `Ctx::factors_dimension`: the dimension of the units of the factors of an amount
 (`Program.factorsDim`), in `i128` (no overflow: fewer than 2^32 factors of exponent below 2^31 of
 dimensions of an `i64`). -/
 def GvFactorsDim : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (fs : Slice (Usize × I64))
     (fl : List (Key × Nat × Nat × Int)),
-    StepEnvCore ctx heap c L memo es → fl.length < nameLimit →
+    StepEnvCore ctx heap c memo es → fl.length < nameLimit →
     List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
       NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) fs.val fl →
     eval.context.Ctx.factors_dimension ctx fs ⦃ r =>
@@ -221,5 +221,49 @@ theorem gs_mem_cost {y : ReqVal} : ∀ {xs : List ReqVal}, y ∈ xs → y.cost �
     · omega
     · have := gs_mem_cost (xs := xs) h
       omega
+
+/-- What is known of the paths of a value is known of those of a value that names no other. -/
+theorem KnownRep.sub {nodes : List ir.program.Node} {heap : eval.heap.Heap} {c : Ctx} {M : Memo}
+    {F : Prop} {known : eval.given.KnownPaths} {rv y : ReqVal}
+    (hK : KnownRep nodes heap c M F known rv) (hy : ∀ k, y.NamesPath k → rv.NamesPath k) :
+    KnownRep nodes heap c M F known y :=
+  fun k hk => hK k (hy k hk)
+
+/-- A value names the paths that it names as an amount. -/
+theorem namesPath_of_amountPaths {rv : ReqVal} {k : Key} (h : k ∈ amountPaths rv) :
+    rv.NamesPath k := by
+  cases rv <;> simp_all [ReqVal.NamesPath, ReqVal.pathsRead, itemPaths, amountPaths]
+
+/-- The paths that a value names as an amount are among those that it names as an item. -/
+theorem itemPaths_of_amountPaths {rv : ReqVal} {k : Key} (h : k ∈ amountPaths rv) :
+    k ∈ itemPaths rv := by
+  cases rv <;> simp_all [itemPaths, amountPaths]
+
+/-- A value names the paths that it names as an item. -/
+theorem namesPath_of_itemPaths {rv : ReqVal} {k : Key} (h : k ∈ itemPaths rv) :
+    rv.NamesPath k := by
+  cases rv <;> simp_all [ReqVal.NamesPath, ReqVal.pathsRead, itemPaths, amountPaths]
+
+/-- An amount names the paths of its units. -/
+theorem namesPath_amount {n : ℚ} {fs : List (Key × Nat × Nat × Int)} {f : Key × Nat × Nat × Int}
+    (hf : f ∈ fs) : (ReqVal.amount n fs).NamesPath f.1 :=
+  namesPath_of_amountPaths (List.mem_map_of_mem (f := (·.1)) hf)
+
+/-- `KnownPaths::of` of a path that the supplied value names gives what is known of it. -/
+theorem gs_known_of {nodes : List ir.program.Node} {heap : eval.heap.Heap} {c : Ctx} {M : Memo}
+    {F : Prop} {known : eval.given.KnownPaths} {rv : ReqVal} (hwf : WfHeap nodes heap)
+    (hK : KnownRep nodes heap c M F known rv) {q : Usize} {k : Key} (hq : PathRep heap q.val k)
+    (hn : rv.NamesPath k) :
+    ∃ kp, eval.given.KnownPaths.of known q = .ok kp ∧ KnownPathRep nodes heap c M F kp k := by
+  obtain ⟨q', i, kp, hq', hget, hkp, hrep⟩ := hK k hn
+  have e : q' = q := by
+    have := hwf.2.2.1 _ _ _ hq' hq
+    exact UScalar.eq_of_val_eq this
+  subst e
+  refine ⟨kp, ?_, hrep⟩
+  unfold eval.given.KnownPaths.of
+  rw [hget]
+  simp only [bind_ok]
+  exact HeapSpec.vec_index_ok hkp
 
 end Lemma.Link

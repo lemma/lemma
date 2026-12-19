@@ -19,12 +19,12 @@ namespace Lemma.Link.QueryWorld
 
 open Aeneas Aeneas.Std Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Link.RoomUnit
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The global reads under the swap of two roots of one class -/
 
 /-- **The global reads of a member are closed under the swap of two roots of one class.** -/
-theorem globalRead_swap (E : Env w A L) {R1 R2 : Key} {dd : Nat} (hc : OneClass w R1 R2 dd)
+theorem globalRead_swap (E : Env w A) {R1 R2 : Key} {dd : Nat} (hc : OneClass w R1 R2 dd)
     {d l : Nat} {ρ : Place} (h : GlobalRead w d l ρ) :
     GlobalRead w d l (rP (swapK R1 R2) ρ) := by
   obtain ⟨D, m, rv, f, rs, hD, hm, hsh, hf, hu, hρ⟩ := h
@@ -34,7 +34,7 @@ theorem globalRead_swap (E : Env w A L) {R1 R2 : Key} {dd : Nat} (hc : OneClass 
 
 /-- **The global reads hold the canonical place of a place they hold** (its swaps are of roots of
 one class). -/
-theorem globalRead_canonOf (E : Env w A L) {d l : Nat} :
+theorem globalRead_canonOf (E : Env w A) {d l : Nat} :
     ∀ (ks : List (Key × Key)) (π : Place), SwapsOk w ks π → GlobalRead w d l π →
       GlobalRead w d l (canonOf ks π)
   | [], _, _, h => h
@@ -43,7 +43,7 @@ theorem globalRead_canonOf (E : Env w A L) {d l : Nat} :
     exact globalRead_canonOf E ss _ hss (globalRead_swap E hc h)
 
 /-- **The global reads hold a place whose canonical place they hold.** -/
-theorem globalRead_of_canonOf (E : Env w A L) {d l : Nat} :
+theorem globalRead_of_canonOf (E : Env w A) {d l : Nat} :
     ∀ (ks : List (Key × Key)) (π : Place), SwapsOk w ks π → GlobalRead w d l (canonOf ks π) →
       GlobalRead w d l π
   | [], _, _, h => h
@@ -55,7 +55,7 @@ theorem globalRead_of_canonOf (E : Env w A L) {d l : Nat} :
 /-! ## The roots that the edges spell -/
 
 /-- **A root below one root of a class, with the same part below the other, is of its class.** -/
-theorem oneClass_shift (E : Env w A L) {C F : Key} {dd dd' : Nat} (hc : OneClass w C F dd')
+theorem oneClass_shift (E : Env w A) {C F : Key} {dd dd' : Nat} (hc : OneClass w C F dd')
     {rel : Key} (hr : IsRoot w (F ++ rel) dd) : OneClass w (C ++ rel) (F ++ rel) dd := by
   refine ⟨isRoot_shift E hc.symm hr, hr, ?_, ⟨fun h => reached_swap E hc h,
     fun h => reached_swap E hc.symm h⟩⟩
@@ -63,7 +63,7 @@ theorem oneClass_shift (E : Env w A L) {C F : Key} {dd dd' : Nat} (hc : OneClass
 
 /-- **The roots that the edges spell for a first root are of its class**, or the empty key spells
 itself. -/
-theorem spells_class (Ev : Env w A L) {E : List (Key × Key × Key)} (hE : EdgesOk w E) {F C : Key}
+theorem spells_class (Ev : Env w A) {E : List (Key × Key × Key)} (hE : EdgesOk w E) {F C : Key}
     (h : Spells E F C) : (F = [] ∧ C = []) ∨ ∃ dd, OneClass w C F dd := by
   induction h with
   | nil => exact Or.inl ⟨rfl, rfl⟩
@@ -76,7 +76,7 @@ theorem spells_class (Ev : Env w A L) {E : List (Key × Key × Key)} (hE : Edges
 
 /-- **A `Globals` stands only for global reads** when its places are global reads and its edges are
 those of a walk. -/
-theorem globalsHold_sound (Ev : Env w A L) {d l : Nat} {ps : List Place} {P : List Nat}
+theorem globalsHold_sound (Ev : Env w A) {d l : Nat} {ps : List Place} {P : List Nat}
     {E : List (Key × Key × Key)} (hE : EdgesOk w E)
     (hP : ∀ x ∈ P, ∀ π, ps[x]? = some π → GlobalRead w d l π) {ρ : Place}
     (h : GlobalsHold ps P E ρ) : GlobalRead w d l ρ := by
@@ -148,7 +148,7 @@ theorem relRead_step {I J : Instance} {rsA : List Place} (hA : ARel w I.path I J
 
 /-- **What reading a unit reads from a root on, swapped, is what reading a unit at the shifted key
 reads from a root of its class on**, a unit with the same name at a site of the same definition. -/
-theorem relRead_swap (E : Env w A L) {Ra Rb : Key} {dd : Nat} (hc : OneClass w Ra Rb dd)
+theorem relRead_swap (E : Env w A) {Ra Rb : Key} {dd : Nat} (hc : OneClass w Ra Rb dd)
     {f : Key × Nat × Nat × Int} {rsb : List Place} (h : RelRead w (.mk dd Ra []) f rsb) :
     ∃ f', f'.2 = f.2 ∧ (∀ d, w.ctx.evidence.site f.1 = some d → w.ctx.evidence.site f'.1 = some d) ∧
       RelRead w (.mk dd Rb []) f' (rsb.map (rP (swapK Ra Rb))) := by
@@ -200,7 +200,7 @@ theorem down_step {d l : Nat} {I J : Instance} {rsA : List Place}
   ⟨f, rsA ++ rsb, hn, relRead_step hA hr⟩
 
 /-- A root of the class of a root on the way to a unit is on the way to a unit. -/
-theorem down_swap (E : Env w A L) {Ra Rb : Key} {dd d l : Nat} (hc : OneClass w Ra Rb dd)
+theorem down_swap (E : Env w A) {Ra Rb : Key} {dd d l : Nat} (hc : OneClass w Ra Rb dd)
     (h : Down w d l (.mk dd Ra [])) : Down w d l (.mk dd Rb []) := by
   obtain ⟨f, rsb, hn, hr⟩ := h
   obtain ⟨f', h2, hs, hr'⟩ := relRead_swap E hc hr
@@ -247,7 +247,7 @@ theorem named_of_nameable {d l : Nat} (hg : Closure.Gate w.ctx d l) {p : Key} {m
 /-- **An own place of an instance of the walk is read from it on, reading a unit that the shape of
 the member names**: a size of a unit at its site (`UnitReads.size` at its own key), or the list of
 a member walked (`UnitReads.list`, a unit below a row of it). -/
-theorem own_rel (E : Env w A L) {d l : Nat} {edges : List (alloc.vec.Vec (eval.heap.Seg × Usize))}
+theorem own_rel (E : Env w A) {d l : Nat} {edges : List (alloc.vec.Vec (eval.heap.Seg × Usize))}
     (hok : ∀ d v, edges[d]? = some v → ∀ x ∈ v.val, EdgeOk w.ctx.prog w.ctx.ann d x)
     (hall : ∀ d f, Hnf.SiteEdge w.ctx.prog w.ctx.ann d f →
       ∃ v, edges[d]? = some v ∧ ∃ x ∈ v.val, x.2.val = f)
@@ -323,7 +323,7 @@ theorem down_of_wanted {w0 : List Bool} {steps : List (Usize × Usize × eval.qu
 /-- **A step from `I` to the instance `J` one part below it, whose canonical instance is on the
 way to a unit, is from an instance on the way to a unit**: the canonical instance is `J` itself, or
 the row at a root of the class of the root `J` (`down_swap`). -/
-theorem down_of_child (E : Env w A L) {d l : Nat} {I J c : Instance} {rsA : List Place}
+theorem down_of_child (E : Env w A) {d l : Nat} {I J c : Instance} {rsA : List Place}
     (hA : ARel w I.path I J.path J rsA)
     (hc : c = J ∨ ∃ dd R F, J = .mk dd R [] ∧ c = .mk dd F [] ∧ OneClass w F R dd)
     (h : Down w d l c) : Down w d l I := by
@@ -334,7 +334,7 @@ theorem down_of_child (E : Env w A L) {d l : Nat} {I J c : Instance} {rsA : List
 /-! ## The places of the walk are global reads -/
 
 /-- **An own place of an instance of the walk is a global read.** -/
-theorem globalRead_of_own (E : Env w A L) {d l : Nat}
+theorem globalRead_of_own (E : Env w A) {d l : Nat}
     {edges : List (alloc.vec.Vec (eval.heap.Seg × Usize))}
     (hok : ∀ d v, edges[d]? = some v → ∀ x ∈ v.val, EdgeOk w.ctx.prog w.ctx.ann d x)
     (hall : ∀ d f, Hnf.SiteEdge w.ctx.prog w.ctx.ann d f →
@@ -353,7 +353,7 @@ theorem globalRead_of_own (E : Env w A L) {d l : Nat}
 
 /-- **The canonical place of a place that a step of the walk reads, to an instance whose
 canonical instance is on the way to a unit, is a global read.** -/
-theorem globalRead_of_step (E : Env w A L) {d l : Nat} {I J c : Instance} {rs0 rsA : List Place}
+theorem globalRead_of_step (E : Env w A) {d l : Nat} {I J c : Instance} {rs0 rsA : List Place}
     (hpar : AInstanceAt w I.path I rs0) (hA : ARel w I.path I J.path J rsA)
     (hc : c = J ∨ ∃ dd R F, J = .mk dd R [] ∧ c = .mk dd F [] ∧ OneClass w F R dd)
     (h : Down w d l c) {ρ : Place} (hρ : ρ ∈ rsA) {ks : List (Key × Key)} (hks : SwapsOk w ks ρ) :

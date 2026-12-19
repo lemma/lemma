@@ -358,16 +358,16 @@ theorem s1_two_ids (a b : Usize) : eval.copies.two_ids a b ⦃ r => r.val = [a, 
   unfold eval.copies.two_ids alloc.vec.Vec.with_capacity
   step*
 
-theorem s1_penv {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (henv : StepEnv ctx heap c L memo es) :
+theorem s1_penv {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (henv : StepEnv ctx heap c memo es) :
     PureEnv ctx heap c :=
   ⟨henv.1.1, henv.2.1.1, henv.2.1.2.2.1, henv.2.2.2.1, henv.2.2.2.2.2.2.2.1,
     s1_env_small henv, henv.2.1.2.2.2.2⟩
 
 /-- The rules of the strict operators of ranges. -/
-theorem s1_strict_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem s1_strict_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
-    (henv : StepEnv ctx heap c L memo es)
+    (henv : StepEnv ctx heap c memo es)
     (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (kind : eval.steps.StrictKind) (v : alloc.vec.Vec Usize) (xs : List Expr)
     (hexp : List.Forall₂ (fun (x : Usize) (e : Expr) => ExprRep ctx.program.exprs.nodes.val x.val e)
@@ -400,7 +400,7 @@ theorem s1_vals_of {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
 /-- The rule of `range`, `lower`, `upper` and `member`. -/
 theorem StepRefines.strictOps_proof : StepRefines.strictOps := by
-  rintro ctx heap c L memo es place π henv hπ hfam - - -
+  rintro ctx heap c memo es place π henv hπ hfam - - -
   obtain ⟨Φ, e⟩ := π
   obtain ⟨hfr, hex⟩ := hπ
   have penv := s1_penv henv

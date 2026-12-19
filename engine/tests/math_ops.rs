@@ -279,7 +279,13 @@ fn signed_sqrt_operand_preserves_domain_checks() {
         .evaluate("roots", "2026", lemma_engine::data! {"amount": 1})
         .expect("evaluate");
     assert!(answer["undefined"].value().is_none());
-    assert!(!answer["undefined"].violations().is_empty());
+    let causes = answer["undefined"].violations();
+    assert_eq!(causes.len(), 1);
+    assert_eq!(
+        causes[0].requirement,
+        lemma_engine::Requirement::InsideDomain
+    );
+    assert_eq!(causes[0].path, "undefined");
 }
 
 #[test]

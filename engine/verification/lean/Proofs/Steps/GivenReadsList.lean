@@ -108,7 +108,7 @@ def gvrListFin {γ : Type} (heap : eval.heap.Heap) (reads : alloc.vec.Vec eval.o
 
 theorem gvr_list_fin {γ : Type} {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap.Heap}
     (henv : GvPure ctx heap c) (reads : alloc.vec.Vec eval.outcome.Place)
-    (os : alloc.vec.Vec eval.outcome.Outcome) (hn : os.val.length ≤ 2 ^ 30)
+    (os : alloc.vec.Vec eval.outcome.Outcome) (hn : os.val.length ≤ Usize.max / 64)
     (hroom : heap.cells.val.length + os.val.length + 1 < Usize.max) {os' : List Outcome}
     (hos : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap) os.val os') :
     (gvrListFin (γ := γ) heap reads os) ⦃ r =>
@@ -139,7 +139,7 @@ theorem gvr_list_fin {γ : Type} {ctx : eval.context.Ctx} {c : Ctx} {heap : eval
     dsimp only
     rw [h1]
     simp only [bind_ok, uncurry]
-    have hthl : thunks.val.length ≤ 2 ^ 30 := by
+    have hthl : thunks.val.length ≤ Usize.max / 64 := by
       have := hth.length_eq; simp [ids] at this; omega
     obtain ⟨⟨i6, heap2⟩, h2, hg2, hval⟩ := s1_spec_exists
       (Lists.value_list_spec heap1 thunks (xs.map Thunk.ready) hg1.2.1
@@ -168,20 +168,19 @@ theorem gvr_list_fin {γ : Type} {ctx : eval.context.Ctx} {c : Ctx} {heap : eval
 `memo0` gives the same `Done` again, and leaves the heap unchanged, in a heap that extends `heap1` and a memo
 whose entries extend those of `memo0`, both of the environment of a rule. -/
 def GvReadsElemStable : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap0 heap1 heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo0 memo : eval.outcome.Memo) (es0 es : List Entry) (s : eval.given.Sup)
+  ∀ (ctx : eval.context.Ctx) (heap0 heap1 heap : eval.heap.Heap) (c : Ctx)
+    (memo0 memo : eval.outcome.Memo) (es0 es : List Entry) (known : eval.given.KnownPaths)
+    (s : eval.given.Sup)
     (e : ir.syntax.Elem) (id : Usize) (Φ : Frame) (I : Instance) (l : Nat) (Tm : Ty) (E : Elem)
     (rv : ReqVal) (rs : alloc.vec.Vec eval.outcome.Place) (o : eval.outcome.Outcome),
-    StepEnvCore ctx heap0 c L memo0 es0 → SizeNodes ctx c →
+    StepEnvCore ctx heap0 c memo0 es0 → SizeNodes ctx c →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
     SupRep ctx.program.exprs.nodes.val heap0 s Φ I l Tm → ElemRep e E →
     ReqValRep ctx.request.values.val heap0 id.val rv → GvDimElem E →
-    rv.cost + 64 ≤ 2 ^ 32 →
-    heap0.cells.val.length + rv.cost + 8 < Usize.max → CellsSmall heap0 →
-    eval.given.reads_elem ctx heap0 memo0 s e id = ok (.Done rs o, heap1) →
-    HeapExtends heap1 heap → StepEnvCore ctx heap c L memo es →
+    eval.given.reads_elem ctx heap0 memo0 known s e id = ok (.Done rs o, heap1) →
+    HeapExtends heap1 heap → StepEnvCore ctx heap c memo es →
     memo0.entries.val <+: memo.entries.val →
-      eval.given.reads_elem ctx heap memo s e id = ok (.Done rs o, heap)
+      eval.given.reads_elem ctx heap memo known s e id = ok (.Done rs o, heap)
 
 end Lemma.Link

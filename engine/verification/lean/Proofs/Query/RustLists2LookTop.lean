@@ -21,11 +21,12 @@ open Lemma.Link Lemma.Ir Lemma.Ir.AbsStep Lemma.Ir.RecordJoin
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family Lemma.Ir.Decide
 open Classical
 
-variable {w : World} {Φ : Frame} {tb : Expr} {ks : List Expr}
+variable {w : Late.World} {Φ : Frame} {tb : Expr} {ks : List Expr}
 
-/-- A value of `lookup` is an instance, and the table place may be a table. -/
-theorem lookup_val_table {u : Value} (h : StepOut w ⟨Φ, .lookup tb ks⟩ (.val u)) :
-    ∃ rows i, MayOut w ⟨Φ, tb⟩ (.val (.keyed rows)) ∧ u = .inst i := by
+/-- A value of `lookup` is the instance of a row of a table that the table place may be. -/
+theorem lookup_val_row {u : Value} (h : StepOut w ⟨Φ, .lookup tb ks⟩ (.val u)) :
+    ∃ rows i, Late.MayOut w ⟨Φ, tb⟩ (.val (.keyed rows)) ∧ u = .inst i ∧
+      Thunk.ready (.inst i) ∈ rows.map fun r => Thunk.ready (.inst r.1) := by
   obtain ⟨M, rs, hA, hV⟩ := h
   obtain ⟨rfl, ⟨os, hg, ho⟩, -⟩ := (lookup_astep_iff M rs _).mp hA
   obtain ⟨vs, hvs, hf⟩ := strict_val_of ho
@@ -44,16 +45,33 @@ theorem lookup_val_table {u : Value} (h : StepOut w ⟨Φ, .lookup tb ks⟩ (.va
       obtain ⟨rows, rfl⟩ : ∃ rows, v0 = .keyed rows := by
         cases v0 <;> first | exact ⟨_, rfl⟩ | simp [lookupOut] at hf
       have hm := hV _ List.mem_cons_self _ hM
-      rcases lookupOut_cases hf with ⟨i, hi⟩ | ⟨ks', hk⟩
-      · cases hi
-        exact ⟨rows, i, hm, rfl⟩
-      · simp [Ctx.raise] at hk
+      simp only [lookupOut, Option.map_eq_some_iff] at hf
+      obtain ⟨ks', -, hf⟩ := hf
+      split at hf
+      · rename_i hx
+        cases hf
+        obtain ⟨key, hk, -⟩ := hx.choose_spec
+        exact ⟨rows, _, hm, rfl, List.mem_map.mpr ⟨_, hk, rfl⟩⟩
+      · cases hf
+
+/-- The step of `lookup` gives no value over a table place whose rows are read late. -/
+theorem lookup_val_cut (hc : w.CutAt Φ tb) {u : Value} (h : StepOut w ⟨Φ, .lookup tb ks⟩ (.val u)) :
+    False := by
+  obtain ⟨_, i, -, rfl, -⟩ := lookup_val_row h
+  obtain ⟨M, rs, hA, -⟩ := h
+  exact not_rigid_inst' i (((lookup_astep_iff M rs _).mp hA).2.2 hc _ rfl)
+
+/-- A value of `lookup` is an instance, and the table place may be a table. -/
+theorem lookup_val_table {u : Value} (h : StepOut w ⟨Φ, .lookup tb ks⟩ (.val u)) :
+    ∃ rows i, Late.MayOut w ⟨Φ, tb⟩ (.val (.keyed rows)) ∧ u = .inst i :=
+  let ⟨rows, i, h1, h2, _⟩ := lookup_val_row h
+  ⟨rows, i, h1, h2⟩
 
 /-- **The branch `any_top`**: with every place read with an outcome and one that may have a
 `present` source, a rep exact for every violation and rigid value and for the instances `L` of the
 step is exact for the closure of the outcomes of the step. -/
-theorem lookup_keyTop_exact (hall : ∀ ρ ∈ lookupPs Φ tb ks, ∃ x, MayOut w ρ x)
-    (hm : ∃ ρ ∈ lookupPs Φ tb ks, MayBePresent w ρ) {L : Outcome → Prop}
+theorem lookup_keyTop_exact (hall : ∀ ρ ∈ lookupPs Φ tb ks, ∃ x, Late.MayOut w ρ x)
+    (hm : ∃ ρ ∈ lookupPs Φ tb ks, Late.MayBePresent w ρ) {L : Outcome → Prop}
     (hL : ∀ o, L o → ∃ i, o = .val (.inst i))
     (hinst : ∀ i, StepOut w ⟨Φ, .lookup tb ks⟩ (.val (.inst i)) ↔ L (.val (.inst i)))
     {C : ARep} (hC : Exact (Clo (Union RV L)) C) :
@@ -84,29 +102,29 @@ theorem lookup_keyTop_exact (hall : ∀ ρ ∈ lookupPs Φ tb ks, ∃ x, MayOut 
 
 /-- The instances of `LTabs`. -/
 theorem lTabs_inst {aps : List ARep} {K : List Nat} {tabs : List (List (Instance × List Value))}
-    {lim : Nat} (o : Outcome) (h : LTabs aps K tabs lim o) : ∃ i, o = .val (.inst i) := by
-  obtain ⟨-, -, i, -, -, -, rfl, -⟩ := h
+    (o : Outcome) (h : LTabs aps K tabs o) : ∃ i, o = .val (.inst i) := by
+  obtain ⟨-, -, i, -, -, -, rfl⟩ := h
   exact ⟨i, rfl⟩
 
 /-- **A pinned table place**: the instances of the step are those that `LTabs` keeps from its one
 table. -/
-theorem lookup_tabs_one {rows : List (Instance × List Value)}
-    (hpin : ∀ o, MayOut w ⟨Φ, tb⟩ o ↔ o = .val (.keyed rows)) (hD : Distinct rows)
-    {A : Place → ARec} (hA : ∀ e ∈ (lookupKeys ks).1, ARec.Rep w ⟨Φ, e⟩ (A ⟨Φ, e⟩)) (i : Instance) :
+theorem lookup_tabs_one (hcut : ¬ w.CutAt Φ tb) {rows : List (Instance × List Value)}
+    (hpin : ∀ o, Late.MayOut w ⟨Φ, tb⟩ o ↔ o = .val (.keyed rows)) (hD : Distinct rows)
+    {A : Place → ARec} (hA : ∀ e ∈ (lookupKeys ks).1, Late.ARec.Rep w ⟨Φ, e⟩ (A ⟨Φ, e⟩)) (i : Instance) :
     StepOut w ⟨Φ, .lookup tb ks⟩ (.val (.inst i)) ↔
       LTabs ((lookupKeys ks).1.map fun e => (A ⟨Φ, e⟩).rep) (lookupKeys ks).2 [rows]
-        w.depthLimit (.val (.inst i)) := by
-  refine (lookup_rows hpin hD hA i).trans ?_
+        (.val (.inst i)) := by
+  refine (lookup_rows hpin hcut hD hA i).trans ?_
   simp only [LTabs, LRows, List.mem_singleton, exists_eq_left, Outcome.val.injEq,
     Value.inst.injEq]
   constructor
-  · rintro ⟨⟨key, hk, hr⟩, hd⟩
-    exact ⟨i, key, hk, hr, rfl, hd⟩
-  · rintro ⟨i', key, hk, hr, rfl, hd⟩
-    exact ⟨⟨key, hk, hr⟩, hd⟩
+  · rintro ⟨key, hk, hr⟩
+    exact ⟨i, key, hk, hr, rfl⟩
+  · rintro ⟨i', key, hk, hr, rfl⟩
+    exact ⟨key, hk, hr⟩
 
 /-- **A table place with no table**: the step has no instance. -/
-theorem lookup_tabs_none (hnt : ∀ rows, ¬ MayOut w ⟨Φ, tb⟩ (.val (.keyed rows))) (i : Instance) :
+theorem lookup_tabs_none (hnt : ∀ rows, ¬ Late.MayOut w ⟨Φ, tb⟩ (.val (.keyed rows))) (i : Instance) :
     ¬ StepOut w ⟨Φ, .lookup tb ks⟩ (.val (.inst i)) := by
   intro h
   obtain ⟨rows, -, hm, -⟩ := lookup_val_table h

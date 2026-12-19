@@ -12,17 +12,20 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-theorem gs_amount_chain (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
+theorem gs_amount_chain (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
     (hMemberRank : GvMemberRank) (hFD : GvFactorsDim)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c L memo es)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c memo es)
     (s : eval.given.Sup) (d l : Nat) (hd : s.definition.val = d) (hl : s.label.val = l)
     (hm : ∃ D m, c.prog.definitions[d]? = some D ∧ D.member l = some m)
     (n : math.rationals.Rational) (fs : alloc.vec.Vec eval.request.ReqFactor)
     (dim : alloc.vec.Vec (Usize × I64)) (D : Dimension) (hdim : DimRep dim D)
     (fl : List (Key × Nat × Nat × Int)) (hn : Rational.Wf n)
     (hfs : List.Forall₂ (ReqFactorRep heap) fs.val fl)
-    (hflen : fl.length < nameLimit) :
+    (hflen : fl.length < nameLimit)
+    {known : eval.given.KnownPaths} {F : Prop} {rv : ReqVal}
+    (hK : KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) F known rv)
+    (hnames : ∀ f ∈ fl, rv.NamesPath f.1) :
     ∃ b, (do
       let b ← math.rationals.fits n
       if b then do
@@ -30,7 +33,7 @@ theorem gs_amount_chain (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvU
         if b1 then ok false
         else do
           let s1 := alloc.vec.Vec.deref fs
-          let b2 ← eval.given.units_ok ctx heap s s1
+          let b2 ← eval.given.units_ok ctx known s s1
           if b2 then do
             let s2 := alloc.vec.Vec.deref fs
             let v ← eval.given.measure_exponents s2
@@ -64,8 +67,8 @@ theorem gs_amount_chain (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvU
         exact this
       simp only [hz, decide_false, Bool.false_eq_true, ↓reduceIte]
       obtain ⟨b2, hb2, hu⟩ := spec_imp_exists
-        (gs_units_ok hSite hSizeRow hUnitRank hMemberRank hE s d l hd hl hm
-          (alloc.vec.Vec.deref fs) fl (by rw [deref_val]; exact hfs))
+        (gs_units_ok hSizeRow hUnitRank hMemberRank hE s d l hd hl hm
+          (alloc.vec.Vec.deref fs) fl (by rw [deref_val]; exact hfs) hK hnames)
       rw [hb2]
       simp only [bind_ok]
       by_cases hb : b2 = true
@@ -73,7 +76,7 @@ theorem gs_amount_chain (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvU
         obtain ⟨v, hv, hvv⟩ := spec_imp_exists (gs_measure_exponents (alloc.vec.Vec.deref fs))
         rw [hv]
         simp only [bind_ok]
-        have hfd := hFD ctx heap c L memo es (alloc.vec.Vec.deref v) fl hE hflen (by
+        have hfd := hFD ctx heap c memo es (alloc.vec.Vec.deref v) fl hE hflen (by
           rw [deref_val, hvv, deref_val, List.forall₂_map_left_iff]
           refine List.Forall₂.imp ?_ hfs
           intro f g hfg

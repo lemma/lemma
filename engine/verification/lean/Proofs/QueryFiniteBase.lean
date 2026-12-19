@@ -7,8 +7,8 @@ well-founded order `μ`, so the places reached from a good place are finitely ma
 good place reads finitely many places (`finBranch`). The outcomes, elements and keys of the reached
 places are then finite when every good place has finitely many instances, lists and elements.
 
-What remains is `finBranch` itself for the widening and the accepting world: that every good place
-reads finitely many places and has finitely many instances, lists and elements. -/
+What remains is `finBranch` itself for the widening world: that every good place reads finitely
+many places and has finitely many instances, lists and elements. -/
 
 @[expose] public section
 
@@ -92,32 +92,18 @@ theorem fin_all_of_branch {w : World} {A : Annotations} (hR : RankedWorld w A)
   · exact (hB ρ (fin_reaches_good hR hg h)).2.2.2
 
 /-- Fin for the widening world, from `finBranch` of it. -/
-theorem fin_widening_of_branch {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    {e : Entry} (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
-    (hB : finBranch (c.widening A L) A) :
-    {ρ | Reaches (c.widening A L) e.place ρ}.Finite ∧
-    (∀ ρ, Reaches (c.widening A L) e.place ρ →
-      {j | MayOut (c.widening A L) ρ (.val (.inst j))}.Finite) ∧
-    (∀ ρ, Reaches (c.widening A L) e.place ρ → {t | ElemFrom (c.widening A L) ρ t}.Finite) ∧
-    (∀ ρ, Reaches (c.widening A L) e.place ρ →
-      {ts | MayOut (c.widening A L) ρ (.val (.list ts))}.Finite) ∧
-    {k | ∃ ρ Φ l fb, Reaches (c.widening A L) e.place ρ ∧ ρ = ⟨Φ, .given l fb⟩ ∧
+theorem fin_widening_of_branch {c : Ctx} {A : Annotations} {es : List Entry}
+    {e : Entry} (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es)
+    (hB : finBranch (c.widening A) A) :
+    {ρ | Reaches (c.widening A) e.place ρ}.Finite ∧
+    (∀ ρ, Reaches (c.widening A) e.place ρ →
+      {j | MayOut (c.widening A) ρ (.val (.inst j))}.Finite) ∧
+    (∀ ρ, Reaches (c.widening A) e.place ρ → {t | ElemFrom (c.widening A) ρ t}.Finite) ∧
+    (∀ ρ, Reaches (c.widening A) e.place ρ →
+      {ts | MayOut (c.widening A) ρ (.val (.list ts))}.Finite) ∧
+    {k | ∃ ρ Φ l fb, Reaches (c.widening A) e.place ρ ∧ ρ = ⟨Φ, .given l fb⟩ ∧
       k = Φ.keyOf l}.Finite :=
   fin_all_of_branch (ranked_widening hS _) hB (answer_good_widening hS _ hT e he)
-
-/-- Fin for the accepting world, from `finBranch` of it. -/
-theorem fin_accepting_of_branch {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    {e : Entry} (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
-    (hB : finBranch (c.accepting A L) A) :
-    {ρ | Reaches (c.accepting A L) e.place ρ}.Finite ∧
-    (∀ ρ, Reaches (c.accepting A L) e.place ρ →
-      {j | MayOut (c.accepting A L) ρ (.val (.inst j))}.Finite) ∧
-    (∀ ρ, Reaches (c.accepting A L) e.place ρ → {t | ElemFrom (c.accepting A L) ρ t}.Finite) ∧
-    (∀ ρ, Reaches (c.accepting A L) e.place ρ →
-      {ts | MayOut (c.accepting A L) ρ (.val (.list ts))}.Finite) ∧
-    {k | ∃ ρ Φ l fb, Reaches (c.accepting A L) e.place ρ ∧ ρ = ⟨Φ, .given l fb⟩ ∧
-      k = Φ.keyOf l}.Finite :=
-  fin_all_of_branch (ranked_accepting hS _) hB (answer_good_accepting hS _ hT e he)
 
 end Rank
 

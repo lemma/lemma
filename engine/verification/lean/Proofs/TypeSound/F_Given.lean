@@ -11,21 +11,7 @@ namespace Lemma.Ir
 
 open Classical
 
-variable {mode : LengthMode}
-
 namespace FGiven
-
-/-- The length of an outcome may be changed to one that is larger when the type is a sequence, and
-to any when it is not. -/
-theorem outcomeTy_length (I : InfraFor mode) {P : Program} {A : Annotations} {Φ : Frame} {T : Ty}
-    {n n' : Nat} {o : Outcome} (h : OutcomeTyFor mode P A Φ T n o) (hl : T.IsSeq → mode.fits n n') :
-    OutcomeTyFor mode P A Φ T n' o := by
-  cases o with
-  | val v =>
-    by_cases hq : T.IsSeq
-    · exact I.valTyMono.1 P A Φ v T n n' h (hl hq)
-    · exact h.anyLength hq
-  | violation S hS => trivial
 
 theorem member_eq {D : Definition} {l : Nat} {m : MemberDecl}
     (hnd : (D.members.map (·.label)).Nodup) (hm : m ∈ D.members) (hl : m.label = l) :
@@ -43,22 +29,22 @@ theorem member_eq {D : Definition} {l : Nat} {m : MemberDecl}
     have := List.inj_on_of_nodup_map hnd h1 hm (h2.trans hl.symm)
     rw [this]
 
-theorem outcomeTy_frame (I : InfraFor mode) {P : Program} {A : Annotations} {Φ Φ' : Frame} {T : Ty}
-    {n : Nat} {o : Outcome} (h : OutcomeTyFor mode P A Φ T n o) (hi : Φ.instance = Φ'.instance) :
-    OutcomeTyFor mode P A Φ' T n o := by
+theorem outcomeTy_frame (I : Infra) {P : Program} {A : Annotations} {Φ Φ' : Frame} {T : Ty}
+    {o : Outcome} (h : OutcomeTy P A Φ T o) (hi : Φ.instance = Φ'.instance) :
+    OutcomeTy P A Φ' T o := by
   cases o with
-  | val v => exact I.valTyFrame.1 P A Φ Φ' v T n (Or.inl hi) h
+  | val v => exact I.valTyFrame.1 P A Φ Φ' v T (Or.inl hi) h
   | violation S hS => trivial
 
 end FGiven
 
-theorem soundFam_given (I : InfraFor mode) : SoundFamFor mode Fam.given := by
-  intro c A L Mi Φ Γ ns d e a T rs o hF hl hocc hP hstep
+theorem soundFam_given (I : Infra) : SoundFam Fam.given := by
+  intro c A Mi Φ Γ d e a T rs o hF hl hocc hP hstep
   obtain ⟨l, fb, rfl⟩ : ∃ l fb, e = .given l fb := by
     cases e <;> first | exact ⟨_, _, rfl⟩ | exact hF.elim
-  have setup := LengthMode.structure_of_check hl.setup
-  obtain ⟨hΓ, hns, ha, D, m, hD, hm, hmexpr, hml⟩ := setup.typed.given_root hocc
-  subst hΓ hns
+  have setup := hl.setup
+  obtain ⟨hΓ, ha, D, m, hD, hm, hmexpr, hml⟩ := setup.typed.given_root hocc
+  subst hΓ
   have hnd := (setup.typed.2.2 d D hD).1.1
   have hmem : D.member l = some m := FGiven.member_eq hnd hm hml
   cases hP with
@@ -71,9 +57,7 @@ theorem soundFam_given (I : InfraFor mode) : SoundFamFor mode Fam.given := by
       exact hty
     have hlenfb : fb.toList.length = a.parts.length := by
       simpa [Expr.parts] using (hocc.arity setup.shaped).symm
-    have hself (bounded : Setup c A L) : Expr.LongSelf c.prog A L.rows d [] a (.given l fb) :=
-      I.self_bound bounded hocc
-    obtain ⟨hw, hi, hdef, hlen0, hn0, hb0⟩ := hl.frame
+    obtain ⟨hw, hi, hdef, hlen0, hb0⟩ := hl.frame
     cases hstep with
     | givenPresent hb hr => trivial
     | givenBound hb hf' =>
@@ -90,8 +74,8 @@ theorem soundFam_given (I : InfraFor mode) : SoundFamFor mode Fam.given := by
       cases hi with
       | mk hb'' hs' =>
         have hth := hs' x hxm D m hD (by rw [hxl]; exact hmem)
-        rw [hxl, ← ha, hmT] at hth
-        have hf2 := I.forcesTyped c A Mi _ _ T _ rs o hl.sound hf' hth
+        rw [hxl, hmT] at hth
+        have hf2 := I.forcesTyped c A Mi _ _ T rs o hl.sound hf' hth
         exact FGiven.outcomeTy_frame I hf2 (by rw [hΦ]; rfl)
     | @givenSupplied Φ' l' fb' D' m' rv rr o' hb hD' hm' hr hs =>
       have hDe : D' = D := by
@@ -100,20 +84,13 @@ theorem soundFam_given (I : InfraFor mode) : SoundFamFor mode Fam.given := by
       rw [hDe, hmem] at hm'
       cases hm'
       rw [hmT] at hs
-      exact I.readsSupTyped c A L Mi Φ l T _ rs o a.length hl.setup hl.sound hs
+      exact I.readsSupTyped c A Mi Φ l T _ rs o hl.setup hl.sound hs
         ⟨D, m, by rw [hdef]; exact hD, hmem, hmT, by rw [hmexpr]; trivial⟩ hr
-        (fun hseq hsup => LengthMode.of_bound hl.setup fun bounded =>
-          (hself bounded T (by simp [Program.memberTy, hD, hmem, hmT]) hseq).2 hsup)
     | @givenFallback Φ' l' e' o' hb hr hh =>
       obtain ⟨pa, hpa⟩ : ∃ pa, a.parts = [pa] := by
         match hpl : a.parts, hlenfb with
         | [pa], _ => exact ⟨pa, rfl⟩
-      have hout := hl.sound ⟨Φ, e'⟩ o hh d ⟨d, []⟩ pa [] T hl.frame
+      exact hl.sound ⟨Φ, e'⟩ o hh d ⟨d, []⟩ pa T hl.frame
         (Occ.fallback hocc (by simp [hpa])) (hf e' rfl)
-      exact FGiven.outcomeTy_length I hout fun hseq => by
-        apply LengthMode.of_bound hl.setup
-        intro bounded
-        exact (hself bounded T (by simp [Program.memberTy, hD, hmem, hmT]) hseq).1
-          (e', pa) (by simp [hpa])
 
 end Lemma.Ir

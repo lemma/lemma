@@ -76,7 +76,7 @@ def S1Encl (b : eval.heap.Bind) : eval.heap.Enclosing := ⟨b.operator, b.positi
 /-- A binder of a frame cell and what the Lean reads: the thunk, the position and the operator. -/
 def S1BindRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (b : eval.heap.Bind)
     (x : (Thunk × Nat) × Expr) : Prop :=
-  ThunkRep nodes heap b.thunk.val x.1.1 ∧ NatRep b.position x.1.2 ∧ ExprRep nodes b.operator.val x.2
+  ThunkRep nodes heap b.thunk.val x.1.1 ∧ WordRep b.position x.1.2 ∧ ExprRep nodes b.operator.val x.2
 
 /-- A frame of a heap whose parts lie below their cells has fewer binders than its id. -/
 theorem s1_frame_bound_le {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -352,7 +352,7 @@ theorem s1_req_draft {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 /-- The lists of ids of a requirement draft are as long as the lists of values it stands for. -/
 theorem s1_req_draft_small {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {rd : eval.heap.ReqDraft} {q : Requirement} (h : ReqDraftRep nodes heap rd q)
-    (hq : ReqSmall q) : ∀ k ∈ reqDraftIdLens rd, k ≤ 2 ^ 51 := by
+    (hq : ReqSmall q) : ∀ k ∈ reqDraftIdLens rd, k ≤ Usize.max / 8 := by
   cases rd <;> cases q <;> simp only [ReqDraftRep] at h <;>
     simp only [reqDraftIdLens, List.not_mem_nil, false_imp_iff, imp_true_iff, List.mem_singleton,
       forall_eq] <;> simp only [ReqSmall, reqValueLens, List.mem_singleton, forall_eq] at hq

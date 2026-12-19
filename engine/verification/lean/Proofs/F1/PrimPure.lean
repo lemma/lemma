@@ -18,7 +18,7 @@ theorem Pure.primOutBounded_proof : Pure.primOutBounded := by
   obtain ⟨hp, hW, hwf, hδ, hroom, hsm, hT⟩ := henv
   have := hroom.slack
   obtain ⟨⟨r, heap'⟩, hr, hg, hrep⟩ := s1_spec_exists
-    (prim_out_spec hp hT hW hwf hδ hsm (by omega) hfr op vs xs (dimensionRoom_of_values hroom hvs) hvs hxb hrb)
+    (prim_out_spec hp hT hW hwf hδ hsm (by omega) hfr op vs xs (fun x _ => dimensionRoom x) hvs hxb hrb)
   exact ⟨r, heap', hr, hg.1, hg.2.1, hrep⟩
 
 /-- `GvPrimOutS` for operands and a result of bounded dimensions (`GvPrimOutS` is false for operands

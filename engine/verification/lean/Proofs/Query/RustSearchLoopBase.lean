@@ -15,7 +15,7 @@ and what the loop keeps of the leaves it has visited.
   `empty` when it has none (the Rust `ws.is_empty()`).
 - `FramesRep`: the frames of the Rust choices stand for frames of the Lean; `nextF` of the Rust is
   `tnext` of the Lean (`nextF_rep`).
-- `DoneOut`, `DoneRead`, `Missed`: the outcomes within the depth limit, the reads and the places
+- `DoneOut`, `DoneRead`, `Missed`: the outcomes, the reads and the places
   missing of the leaves of a set `V`; `*_insert` say what visiting one more leaf adds. -/
 
 @[expose] public section
@@ -193,17 +193,17 @@ theorem rankC_eq {B D : Nat} {c : eval.query.astep.Choices} {fs : List Frame}
 
 section Acc
 
-variable {K : List LFrame → TNode Place Outcome Lbl} {lim : Nat}
+variable {K : List LFrame → TNode Place Outcome Lbl}
 
-/-- The outcomes within the depth limit of the done leaves of `V`. -/
-def DoneOut (K : List LFrame → TNode Place Outcome Lbl) (lim : Nat) (V : List LFrame → Prop)
+/-- The outcomes of the done leaves of `V`. -/
+def DoneOut (K : List LFrame → TNode Place Outcome Lbl) (V : List LFrame → Prop)
     (o : Outcome) : Prop :=
-  ∃ gs rs, V gs ∧ K gs = .leaf (.done rs o) ∧ o.DepthLE lim
+  ∃ gs rs, V gs ∧ K gs = .leaf (.done rs o)
 
 /-- Their reads. -/
-def DoneRead (K : List LFrame → TNode Place Outcome Lbl) (lim : Nat) (V : List LFrame → Prop)
+def DoneRead (K : List LFrame → TNode Place Outcome Lbl) (V : List LFrame → Prop)
     (ρ : Place) : Prop :=
-  ∃ gs rs o, V gs ∧ K gs = .leaf (.done rs o) ∧ o.DepthLE lim ∧ ρ ∈ rs
+  ∃ gs rs o, V gs ∧ K gs = .leaf (.done rs o) ∧ ρ ∈ rs
 
 /-- The places missing of the leaves of `V`. -/
 def Missed (K : List LFrame → TNode Place Outcome Lbl) (V : List LFrame → Prop) (q : Place) : Prop :=
@@ -212,27 +212,27 @@ def Missed (K : List LFrame → TNode Place Outcome Lbl) (V : List LFrame → Pr
 variable {V V' : List LFrame → Prop} {fs : List LFrame}
 
 theorem doneOut_insert (hV : ∀ gs, V' gs ↔ V gs ∨ gs = fs) (o : Outcome) :
-    DoneOut K lim V' o ↔ DoneOut K lim V o ∨ ∃ rs, K fs = .leaf (.done rs o) ∧ o.DepthLE lim := by
+    DoneOut K V' o ↔ DoneOut K V o ∨ ∃ rs, K fs = .leaf (.done rs o) := by
   constructor
-  · rintro ⟨gs, rs, hg, hk, hd⟩
+  · rintro ⟨gs, rs, hg, hk⟩
     rcases (hV gs).mp hg with hg | rfl
-    · exact Or.inl ⟨gs, rs, hg, hk, hd⟩
-    · exact Or.inr ⟨rs, hk, hd⟩
-  · rintro (⟨gs, rs, hg, hk, hd⟩ | ⟨rs, hk, hd⟩)
-    · exact ⟨gs, rs, (hV gs).mpr (Or.inl hg), hk, hd⟩
-    · exact ⟨fs, rs, (hV fs).mpr (Or.inr rfl), hk, hd⟩
+    · exact Or.inl ⟨gs, rs, hg, hk⟩
+    · exact Or.inr ⟨rs, hk⟩
+  · rintro (⟨gs, rs, hg, hk⟩ | ⟨rs, hk⟩)
+    · exact ⟨gs, rs, (hV gs).mpr (Or.inl hg), hk⟩
+    · exact ⟨fs, rs, (hV fs).mpr (Or.inr rfl), hk⟩
 
 theorem doneRead_insert (hV : ∀ gs, V' gs ↔ V gs ∨ gs = fs) (ρ : Place) :
-    DoneRead K lim V' ρ ↔ DoneRead K lim V ρ ∨
-      ∃ rs o, K fs = .leaf (.done rs o) ∧ o.DepthLE lim ∧ ρ ∈ rs := by
+    DoneRead K V' ρ ↔ DoneRead K V ρ ∨
+      ∃ rs o, K fs = .leaf (.done rs o) ∧ ρ ∈ rs := by
   constructor
-  · rintro ⟨gs, rs, o, hg, hk, hd, hρ⟩
+  · rintro ⟨gs, rs, o, hg, hk, hρ⟩
     rcases (hV gs).mp hg with hg | rfl
-    · exact Or.inl ⟨gs, rs, o, hg, hk, hd, hρ⟩
-    · exact Or.inr ⟨rs, o, hk, hd, hρ⟩
-  · rintro (⟨gs, rs, o, hg, hk, hd, hρ⟩ | ⟨rs, o, hk, hd, hρ⟩)
-    · exact ⟨gs, rs, o, (hV gs).mpr (Or.inl hg), hk, hd, hρ⟩
-    · exact ⟨fs, rs, o, (hV fs).mpr (Or.inr rfl), hk, hd, hρ⟩
+    · exact Or.inl ⟨gs, rs, o, hg, hk, hρ⟩
+    · exact Or.inr ⟨rs, o, hk, hρ⟩
+  · rintro (⟨gs, rs, o, hg, hk, hρ⟩ | ⟨rs, o, hk, hρ⟩)
+    · exact ⟨gs, rs, o, (hV gs).mpr (Or.inl hg), hk, hρ⟩
+    · exact ⟨fs, rs, o, (hV fs).mpr (Or.inr rfl), hk, hρ⟩
 
 theorem missed_insert (hV : ∀ gs, V' gs ↔ V gs ∨ gs = fs) (q : Place) :
     Missed K V' q ↔ Missed K V q ∨ K fs = .leaf (.miss q) := by
@@ -246,11 +246,11 @@ theorem missed_insert (hV : ∀ gs, V' gs ↔ V gs ∨ gs = fs) (q : Place) :
     · exact ⟨fs, (hV fs).mpr (Or.inr rfl), hk⟩
 
 theorem doneOut_congr (hV : ∀ gs, V' gs ↔ V gs) (o : Outcome) :
-    DoneOut K lim V' o ↔ DoneOut K lim V o := by
+    DoneOut K V' o ↔ DoneOut K V o := by
   simp only [DoneOut, hV]
 
 theorem doneRead_congr (hV : ∀ gs, V' gs ↔ V gs) (ρ : Place) :
-    DoneRead K lim V' ρ ↔ DoneRead K lim V ρ := by
+    DoneRead K V' ρ ↔ DoneRead K V ρ := by
   simp only [DoneRead, hV]
 
 theorem missed_congr (hV : ∀ gs, V' gs ↔ V gs) (q : Place) : Missed K V' q ↔ Missed K V q := by

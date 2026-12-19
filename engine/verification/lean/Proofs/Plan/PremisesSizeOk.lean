@@ -12,7 +12,7 @@ namespace Lemma.Link
 open Classical
 
 theorem PremOccAny_iff {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {v : List plan.occurrences.Occurrence} {L : List (Expr × Nat × Bool × Ann)}
+    {v : List plan.occurrences.Occurrence} {L : List (Expr × Bool × Ann)}
     (hv : List.Forall₂ (OccurrenceRep rp ra) v L) :
     (∀ (k : Nat) (o : plan.occurrences.Occurrence), v[k]? = some o → ¬ PremGivenAt rp o.expr.val) ↔
       ¬ L.any (fun x => decide x.1.IsGiven) = true := by
@@ -77,7 +77,7 @@ theorem PremReadsNoGiven_spec (hOcc : Produce.occurrences) {rp : ir.program.Prog
     (r : UnitRow) (hd : NatRep d dl) (hD : P.definitions[dl]? = some D)
     (ht : D.tables[table.val]? = some t) (hr : t.rows[row.val]? = some r) :
     plan.premises.reads_no_given rp ra d table row ⦃ b =>
-      b = true ↔ ¬ (Expr.occ 0 (A.size dl t.measure r.name) r.size).any
+      b = true ↔ ¬ (Expr.occ (A.size dl t.measure r.name) r.size).any
         (fun x => decide x.1.IsGiven) = true ⦄ := by
   obtain ⟨hP, hW, hA, _, _, _⟩ := id hI
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hP hd hD
@@ -101,11 +101,11 @@ theorem PremReadsNoGiven_spec (hOcc : Produce.occurrences) {rp : ir.program.Prog
   simp only [hidx, hidx2, Std.bind_ok]
   step with PremSizeAnn_rep hA d rt.measure rr.name dl D t r hd hD (List.mem_of_getElem? ht)
     (List.mem_of_getElem? hr) htr.1 hrr'.1 as ⟨ar, har⟩
-  have hocc : plan.occurrences.occurrences rp ra 0#u128 rr.size ar ⦃ v =>
-      List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ 0 (A.size dl t.measure r.name) r.size) ⦄ := by
-    obtain ⟨v, hv, hf⟩ := hOcc rp ra P A 0#u128 rr.size ar 0 r.size (A.size dl t.measure r.name) hI
+  have hocc : plan.occurrences.occurrences rp ra rr.size ar ⦃ v =>
+      List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ (A.size dl t.measure r.name) r.size) ⦄ := by
+    obtain ⟨v, hv, hf⟩ := hOcc rp ra P A rr.size ar r.size (A.size dl t.measure r.name) hI
       ⟨D, List.mem_of_getElem? hD, Or.inr ⟨t, List.mem_of_getElem? ht, r, List.mem_of_getElem? hr,
-        Or.inl Relation.ReflTransGen.refl⟩⟩ (by simp) hrr'.2 har
+        Or.inl Relation.ReflTransGen.refl⟩⟩ hrr'.2 har
     rw [hv]; exact (spec_ok v).mpr hf
   step with hocc as ⟨occ, hoc⟩
   have hocc' : ∀ (k : Nat) (o : plan.occurrences.Occurrence), occ.val[k]? = some o →
@@ -155,7 +155,7 @@ theorem PremSizeOkWith_spec (hDim : Decide.dim) (hTyped : Decide.typedAs)
   have hmeas : rt.measure.val = t.measure := htr.1.1
   have hSO : P.SizeOk A dl t r ↔ ((Typed P ⟨dl, []⟩ r.size (P.sizeTy t.measure) ∧
         ∀ (q : ℚ), r.size = Expr.number q → 0 < q) ∧
-      ¬((Expr.occ 0 (A.size dl t.measure r.name) r.size).any fun x => decide x.1.IsGiven) = true) ∧
+      ¬((Expr.occ (A.size dl t.measure r.name) r.size).any fun x => decide x.1.IsGiven) = true) ∧
       ∀ fs, P.measures[t.measure]? = some (.derived fs) → Program.FactorSize fs r.size := by
     unfold Program.SizeOk
     simp only [and_assoc]

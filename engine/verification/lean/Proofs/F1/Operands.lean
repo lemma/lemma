@@ -53,7 +53,7 @@ theorem dimBound_of_rep {v : List (Usize × I64)} {d : Dimension} (h : DimListRe
 shaped, of measures below the limit of names, and bounded when the value is. -/
 def OperandOf (x : Value) (o : primitives.Operand) : Prop :=
   ∃ p, Ir.view x = some p ∧ primitives.Operand.Ok o ∧ o.view = p ∧
-    o.dimension.val.length ≤ nameLimit ∧ (∀ q ∈ o.dimension.val, q.1.val < nameLimit) ∧
+    o.dimension.val.length ≤ measureLimit ∧ (∀ q ∈ o.dimension.val, q.1.val < measureLimit) ∧
     (x.DimBounded → DimBound o.dimension.val)
 
 private theorem radical_operand {s : primitives.Sc} {a : Ir.Radical} {D : Dimension}
@@ -170,11 +170,9 @@ dimension are below the limit of names. -/
 theorem value_of_operand_accounted {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hwf : WfHeap nodes heap)
     (hlen : heap.cells.val.length + 8 ≤ Usize.max) {o : primitives.Operand}
-    (hok : primitives.Operand.Ok o) (hk : ∀ p ∈ o.dimension.val, p.1.val < nameLimit) :
+    (hok : primitives.Operand.Ok o) (hk : ∀ p ∈ o.dimension.val, p.1.val < measureLimit) :
     eval.cells.value_of_operand heap o ⦃ r => Lists.Grew nodes heap r.2 (operandCells o.toValue) ∧
-      ValueRep nodes r.2 r.1.val o.toValue ∧
-      ∀ S : List RoomLedger.SObj, (∀ x ∈ operandObjs o.toValue, x ∈ S) →
-        Grow nodes S 0 heap r.2 ⦄ := by
+      ValueRep nodes r.2 r.1.val o.toValue ⦄ := by
   obtain ⟨hsc, hsh, hnum⟩ := hok
   unfold eval.cells.value_of_operand
   obtain ⟨sc, dim⟩ := o
@@ -184,8 +182,7 @@ theorem value_of_operand_accounted {nodes : List ir.program.Node} {heap : eval.h
     simp only [primitives.Operand.toValue, primitives.Sc.toIr, make]
     obtain ⟨i,w,call,hi,rep⟩ := s1_value_bool hwf (by omega) b
     rw [call, spec_ok]
-    exact ⟨ExactHeap.interned_grew hi trivial,rep,fun S cover =>
-      (ExactHeap.Writes.one hi rep).grow cover⟩
+    exact ⟨ExactHeap.interned_grew hi trivial,rep⟩
   | Num r =>
     have hr : Rational.Valid r := hsc
     simp only [alloc.vec.Vec.is_empty, bind_ok]
@@ -197,8 +194,7 @@ theorem value_of_operand_accounted {nodes : List ir.program.Node} {heap : eval.h
       rw [hv]
       obtain ⟨i,w,call,hi,rep⟩ := s1_value_num hwf (by omega) r hr
       rw [call, spec_ok]
-      exact ⟨ExactHeap.interned_grew hi trivial,rep,fun S cover =>
-        (ExactHeap.Writes.one hi rep).grow cover⟩
+      exact ⟨ExactHeap.interned_grew hi trivial,rep⟩
     · have hl0 : ¬ alloc.vec.Vec.length dim = 0 := by simpa [alloc.vec.Vec.length] using he
       simp only [hl0, decide_false, Bool.false_eq_true, ↓reduceIte]
       have hne : dimOf dim.val ≠ 0 := fun h => he ((dimOf_eq_zero_iff hsh).mp h)
@@ -213,8 +209,7 @@ theorem value_of_operand_accounted {nodes : List ir.program.Node} {heap : eval.h
       rw [HeapSpec.number_draft_eq, bind_ok]
       obtain ⟨i,w,call,hi,rep⟩ := s1_amount hwf (by omega) r _ _ _ hr rfl hrep
       rw [call, spec_ok]
-      exact ⟨ExactHeap.interned_grew hi (HeapSpec.dimListRep_length (d := dimOf dim.val) hrep),rep,fun S cover =>
-        (ExactHeap.Writes.one hi rep).grow cover⟩
+      exact ⟨ExactHeap.interned_grew hi ((HeapSpec.dimListRep_length (d := dimOf dim.val) hrep).trans measureLimit_le),rep⟩
   | Ratio r =>
     have hr : Rational.Valid r := hsc
     have hd : dim.val = [] := hnum (by simp [primitives.Sc.IsNum])
@@ -222,30 +217,21 @@ theorem value_of_operand_accounted {nodes : List ir.program.Node} {heap : eval.h
     rw [HeapSpec.number_draft_eq, bind_ok]
     obtain ⟨i,w,call,hi,rep⟩ := s1_amount hwf (by omega) r .Ratio _ .ratio hr rfl trivial
     rw [call, spec_ok]
-    exact ⟨ExactHeap.interned_grew hi trivial,rep,fun S cover =>
-      (ExactHeap.Writes.one hi rep).grow cover⟩
+    exact ⟨ExactHeap.interned_grew hi trivial,rep⟩
   | Radical x =>
     obtain ⟨i,w,call,grew,write,_⟩ := ExactHeap.quadratic_operand_slots
-      (Quadratic.decoded (x := x) hsc) dim (HeapSpec.dimListRep_length (d := dimOf dim.val) (Tt_dimRep_iff.mpr ⟨hsh,hk,rfl⟩)) hwf (by omega)
+      (Quadratic.decoded (x := x) hsc) dim ((HeapSpec.dimListRep_length (d := dimOf dim.val) (Tt_dimRep_iff.mpr ⟨hsh,hk,rfl⟩)).trans measureLimit_le) hwf (by omega)
     unfold eval.cells.value_of_operand at call
     rw [call]
     simp only [spec_ok]
-    obtain ⟨rep,writes⟩ := write _ (Tt_dimRep_iff.mpr ⟨hsh,hk,rfl⟩)
-    refine ⟨grew,rep,fun S cover => writes.grow ?_⟩
-    intro x hx
-    apply cover
-    simpa [operandObjs,primitives.Operand.toValue,primitives.Sc.toIr,make,or_comm] using hx
+    exact ⟨grew,write _ (Tt_dimRep_iff.mpr ⟨hsh,hk,rfl⟩)⟩
   | Pair x =>
     obtain ⟨i,w,call,grew,write,_⟩ := ExactHeap.biquadratic_operand_slots
-      (Quadratic.decoded_pair (x := x) hsc) dim (HeapSpec.dimListRep_length (d := dimOf dim.val) (Tt_dimRep_iff.mpr ⟨hsh,hk,rfl⟩)) hwf (by omega)
+      (Quadratic.decoded_pair (x := x) hsc) dim ((HeapSpec.dimListRep_length (d := dimOf dim.val) (Tt_dimRep_iff.mpr ⟨hsh,hk,rfl⟩)).trans measureLimit_le) hwf (by omega)
     unfold eval.cells.value_of_operand at call
     rw [call]
     simp only [spec_ok]
-    obtain ⟨rep,writes⟩ := write _ (Tt_dimRep_iff.mpr ⟨hsh,hk,rfl⟩)
-    refine ⟨grew,rep,fun S cover => writes.grow ?_⟩
-    intro x hx
-    apply cover
-    simpa [operandObjs,primitives.Operand.toValue,primitives.Sc.toIr,make,or_comm] using hx
+    exact ⟨grew,write _ (Tt_dimRep_iff.mpr ⟨hsh,hk,rfl⟩)⟩
   | Text v =>
     simp only [primitives.Operand.toValue, primitives.Sc.toIr, make]
     obtain ⟨i, heap', hi, hint, hrep⟩ := s1_value_text hwf (by omega) (alloc.vec.Vec.deref v) (v.val.map (·.val))
@@ -253,22 +239,20 @@ theorem value_of_operand_accounted {nodes : List ir.program.Node} {heap : eval.h
     rw [hi]
     simp only [spec_ok]
     exact ⟨⟨hint.1, hint.2.1, hint.2.2.2.1, fun hs => s1_small_of_interned hs hint
-      (by simpa [HeapSpec.DraftSmall, s1_deref_val, primitives.Sc.Valid] using hsc)⟩, hrep,
-      fun S cover => (ExactHeap.Writes.one hint hrep).grow cover⟩
+      (by simpa [HeapSpec.DraftSmall, s1_deref_val, primitives.Sc.Valid] using hsc)⟩, hrep⟩
 
 theorem value_of_operand_cost {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hwf : WfHeap nodes heap)
     (hlen : heap.cells.val.length + 8 ≤ Usize.max) {o : primitives.Operand}
-    (hok : primitives.Operand.Ok o) (hk : ∀ p ∈ o.dimension.val, p.1.val < nameLimit) :
+    (hok : primitives.Operand.Ok o) (hk : ∀ p ∈ o.dimension.val, p.1.val < measureLimit) :
     eval.cells.value_of_operand heap o ⦃ r => Lists.Grew nodes heap r.2 (operandCells o.toValue) ∧
       ValueRep nodes r.2 r.1.val o.toValue ⦄ := by
-  exact spec_mono (value_of_operand_accounted hwf hlen hok hk)
-    fun r hr => ⟨hr.1, hr.2.1⟩
+  exact value_of_operand_accounted hwf hlen hok hk
 
 theorem value_of_operand_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hwf : WfHeap nodes heap)
     (hlen : heap.cells.val.length + 8 ≤ Usize.max) {o : primitives.Operand}
-    (hok : primitives.Operand.Ok o) (hk : ∀ p ∈ o.dimension.val, p.1.val < nameLimit) :
+    (hok : primitives.Operand.Ok o) (hk : ∀ p ∈ o.dimension.val, p.1.val < measureLimit) :
     eval.cells.value_of_operand heap o ⦃ r => Lists.Grew nodes heap r.2 7 ∧
       ValueRep nodes r.2 r.1.val o.toValue ⦄ := by
   exact spec_mono (value_of_operand_cost hwf hlen hok hk)

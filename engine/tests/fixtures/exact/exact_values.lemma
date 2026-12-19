@@ -1,0 +1,14 @@
+spec exact_values
+data length: measure
+  -> unit meter: 1
+data area: number
+data offset: number
+rule third: 1 / 3
+rule root: sqrt area
+rule shifted: root + 2
+rule two_roots: root + sqrt 3
+rule squared: two_roots * two_roots
+rule diagonal: root * 1 meter
+rule sine: sin 1
+rule recovered: (shifted - 2) * root
+rule reciprocal: 1 / offset

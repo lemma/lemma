@@ -46,20 +46,19 @@ theorem member_of_find {D : Definition} {l : Nat} {m : MemberDecl} (h : D.member
 
 /-- The reasons of the typing at the spot of a member are those of the member that the label names,
 filtered. -/
-theorem tyq_member {P : Program} {A : Annotations} {L : Limits} {dl ll : Nat} {D : Definition}
+theorem tyq_member {P : Program} {A : Annotations} {dl ll : Nat} {D : Definition}
     {m : MemberDecl} (hD : P.definitions[dl]? = some D) (hm : D.member ll = some m) (c : Reason) :
-    TyQ P A L (.member dl ll) c ↔ P.MemberFails A dl m c ∧
-      (c.InExpression → ¬ P.TooManyOccurrences A) ∧
+    TyQ P A (.member dl ll) c ↔ P.MemberFails A dl m c ∧
       (c.WalksExpression → Spot.RootFits P A (.member dl ll)) := by
   unfold TyQ Spot.Fails
   constructor
-  · rintro ⟨⟨D', m', hD', hm', hf⟩, h2, h3⟩
+  · rintro ⟨⟨D', m', hD', hm', hf⟩, h3⟩
     rw [hD] at hD'
     cases hD'
     rw [hm] at hm'
     cases hm'
-    exact ⟨hf, h2, h3⟩
-  · rintro ⟨hf, h2, h3⟩
-    exact ⟨⟨D, m, hD, hm, hf⟩, h2, h3⟩
+    exact ⟨hf, h3⟩
+  · rintro ⟨hf, h3⟩
+    exact ⟨⟨D, m, hD, hm, hf⟩, h3⟩
 
 end Lemma.Link

@@ -321,7 +321,6 @@ fn push_found(spot: Spot, found: &[Found], mut out: Vec<Report>) -> Vec<Report> 
 pub(super) fn member_reasons(
     program: &Program,
     annotations: &Annotations,
-    crowded: bool,
     d: usize,
     label: usize,
     out: Vec<Report>,
@@ -330,9 +329,6 @@ pub(super) fn member_reasons(
         Some(i) => i,
         None => return out,
     };
-    if crowded {
-        return out;
-    }
     let a = member_ann(annotations, d, label);
     let expr = program.definitions[d].members[mi].expr;
     if !fits(program, annotations, expr, a) {
@@ -348,14 +344,13 @@ pub(super) fn member_reasons(
 pub(super) fn size_reasons_of(
     program: &Program,
     annotations: &Annotations,
-    crowded: bool,
     spot: (usize, usize, usize),
     mut out: Vec<Report>,
 ) -> Vec<Report> {
     let (d, m, u) = spot;
     let a = size_ann(annotations, d, m, u);
     let rows = matching_rows(program, d, m, u);
-    let paths = !crowded && rows_fit(program, annotations, d, m, u, &rows);
+    let paths = rows_fit(program, annotations, d, m, u, &rows);
     let mut found: Vec<Found> = Vec::new();
     let mut any = false;
     let mut t = 0;

@@ -23,7 +23,7 @@ namespace Demand
 
 open Ren QueryDepthW QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The rule of a set -/
 
@@ -158,7 +158,7 @@ theorem mustRule_congr {S S' : Place → Set Key} {π : Place}
   | _ => rfl
 
 /-- **The set of a good place is its rule over the sets of the places it needs.** -/
-theorem mustSet_eq (E : Env w A L) {π : Place} (hg : GoodP w A π) :
+theorem mustSet_eq (E : Env w A) {π : Place} (hg : GoodP w A π) :
     mustSet w A π = mustRule w (mustSet w A) π := by
   unfold mustSet
   rw [WellFounded.fix_eq]
@@ -184,18 +184,18 @@ variable {c : Ctx}
 
 /-- The places that a `choose` needs, its default and the condition and body of every branch, are
 good and lower. -/
-theorem choose_needs (E : Env (c.accepting A L) A L) {Φ : Frame} {d : Expr}
-    {bs : List (Expr × Expr)} {ty : Ty} (hg : GoodP (c.accepting A L) A ⟨Φ, .choose d bs ty⟩)
+theorem choose_needs (E : Env (c.accepting A) A) {Φ : Frame} {d : Expr}
+    {bs : List (Expr × Expr)} {ty : Ty} (hg : GoodP (c.accepting A) A ⟨Φ, .choose d bs ty⟩)
     {p : Expr} (hp : p = d ∨ ∃ b ∈ bs, p = b.1 ∨ p = b.2) :
-    GoodP (c.accepting A L) A ⟨Φ, p⟩ ∧
-      μ (c.accepting A L) A ⟨Φ, p⟩ < μ (c.accepting A L) A ⟨Φ, .choose d bs ty⟩ :=
+    GoodP (c.accepting A) A ⟨Φ, p⟩ ∧
+      μ (c.accepting A) A ⟨Φ, p⟩ < μ (c.accepting A) A ⟨Φ, .choose d bs ty⟩ :=
   mustNeeds_props E hg (.choose hp)
 
 mutual
 
 /-- `Must` gives keys of the set (by induction on `Must`). -/
-theorem must_mem (E : Env (c.accepting A L) A L) {π : Place} {k : Key} (h : Must c A L π k) :
-    GoodP (c.accepting A L) A π → k ∈ mustSet (c.accepting A L) A π :=
+theorem must_mem (E : Env (c.accepting A) A) {π : Place} {k : Key} (h : Must c A π k) :
+    GoodP (c.accepting A) A π → k ∈ mustSet (c.accepting A) A π :=
   match h with
   | @MustFor.given _ _ Φ l hb hp => fun hg => by
     rw [mustSet_eq E hg]
@@ -210,7 +210,7 @@ theorem must_mem (E : Env (c.accepting A L) A L) {π : Place} {k : Key} (h : Mus
     rw [mustSet_eq E hg]
     left
     have ih := must_mem E h (mustNeeds_props E hg (.name hD hm)).1
-    have hD' : (c.accepting A L).ctx.prog.definitions[Φ.instance.definition]? = some D := hD
+    have hD' : (c.accepting A).ctx.prog.definitions[Φ.instance.definition]? = some D := hD
     simpa [formSet, hD', hm] using ih
   | @MustFor.binder _ _ Φ Φ' i e k ht hj h => fun hg => by
     rw [mustSet_eq E hg]
@@ -254,11 +254,11 @@ theorem must_mem (E : Env (c.accepting A L) A L) {π : Place} {k : Key} (h : Mus
 termination_by structural h
 
 /-- `MustChoose` gives keys of `chooseSet`. -/
-theorem mustChoose_mem (E : Env (c.accepting A L) A L) {Φ : Frame} {bs : List (Expr × Expr)}
-    {d : Expr} {k : Key} (h : MustChoose c A L Φ bs d k) :
-    (∀ b ∈ bs, GoodP (c.accepting A L) A ⟨Φ, b.1⟩ ∧ GoodP (c.accepting A L) A ⟨Φ, b.2⟩) →
-      GoodP (c.accepting A L) A ⟨Φ, d⟩ →
-      k ∈ chooseSet (mustSet (c.accepting A L) A) Φ bs d :=
+theorem mustChoose_mem (E : Env (c.accepting A) A) {Φ : Frame} {bs : List (Expr × Expr)}
+    {d : Expr} {k : Key} (h : MustChoose c A Φ bs d k) :
+    (∀ b ∈ bs, GoodP (c.accepting A) A ⟨Φ, b.1⟩ ∧ GoodP (c.accepting A) A ⟨Φ, b.2⟩) →
+      GoodP (c.accepting A) A ⟨Φ, d⟩ →
+      k ∈ chooseSet (mustSet (c.accepting A) A) Φ bs d :=
   match h with
   | .default h => fun _ hd => must_mem E h hd
   | @MustChooseFor.cond _ _ Φ cond body d rest k h => fun hb _ =>
@@ -273,11 +273,11 @@ end
 /-- Keys of `chooseSet` are keys of `MustChoose`, when they are keys of `Must` at every place it
 reads. -/
 theorem chooseSet_must {Φ : Frame} {d : Expr} {k : Key}
-    (hd : k ∈ mustSet (c.accepting A L) A ⟨Φ, d⟩ → Must c A L ⟨Φ, d⟩ k) :
+    (hd : k ∈ mustSet (c.accepting A) A ⟨Φ, d⟩ → Must c A ⟨Φ, d⟩ k) :
     ∀ {bs : List (Expr × Expr)},
-      (∀ b ∈ bs, (k ∈ mustSet (c.accepting A L) A ⟨Φ, b.1⟩ → Must c A L ⟨Φ, b.1⟩ k) ∧
-        (k ∈ mustSet (c.accepting A L) A ⟨Φ, b.2⟩ → Must c A L ⟨Φ, b.2⟩ k)) →
-      k ∈ chooseSet (mustSet (c.accepting A L) A) Φ bs d → MustChoose c A L Φ bs d k
+      (∀ b ∈ bs, (k ∈ mustSet (c.accepting A) A ⟨Φ, b.1⟩ → Must c A ⟨Φ, b.1⟩ k) ∧
+        (k ∈ mustSet (c.accepting A) A ⟨Φ, b.2⟩ → Must c A ⟨Φ, b.2⟩ k)) →
+      k ∈ chooseSet (mustSet (c.accepting A) A) Φ bs d → MustChoose c A Φ bs d k
   | [], _, h => .default (hd h)
   | (cond, body) :: rest, hb, h => by
     have h0 := hb (cond, body) (by simp)
@@ -286,13 +286,13 @@ theorem chooseSet_must {Φ : Frame} {d : Expr} {k : Key}
     · exact .ways (h0.2 h1) (chooseSet_must hd (fun b hb' => hb b (by simp [hb'])) h2)
 
 /-- Keys of the set are keys of `Must` (by induction on `μ`). -/
-theorem mem_must (E : Env (c.accepting A L) A L) (π : Place) :
-    GoodP (c.accepting A L) A π → ∀ k, k ∈ mustSet (c.accepting A L) A π → Must c A L π k := by
-  induction π using (InvImage.wf (μ (c.accepting A L) A) wellFounded_lt).induction with
+theorem mem_must (E : Env (c.accepting A) A) (π : Place) :
+    GoodP (c.accepting A) A π → ∀ k, k ∈ mustSet (c.accepting A) A π → Must c A π k := by
+  induction π using (InvImage.wf (μ (c.accepting A) A) wellFounded_lt).induction with
   | _ π ih =>
     intro hg k hk
-    have ihN : ∀ σ, MustNeeds (c.accepting A L) π σ → k ∈ mustSet (c.accepting A L) A σ →
-        Must c A L σ k := fun σ hσ =>
+    have ihN : ∀ σ, MustNeeds (c.accepting A) π σ → k ∈ mustSet (c.accepting A) A σ →
+        Must c A σ k := fun σ hσ =>
       ih σ (mustNeeds_props E hg hσ).2 (mustNeeds_props E hg hσ).1 k
     rw [mustSet_eq E hg] at hk
     obtain ⟨Φ, x⟩ := π
@@ -316,7 +316,7 @@ theorem mem_must (E : Env (c.accepting A L) A L) (π : Place) :
           simp only [formSet, ha] at hk
           exact .bound ha (ihN _ (.bound ha) hk)
     | «name» l =>
-      cases hD : (c.accepting A L).ctx.prog.definitions[Φ.instance.definition]? with
+      cases hD : (c.accepting A).ctx.prog.definitions[Φ.instance.definition]? with
       | none => simp [formSet, hD] at hk
       | some D =>
         cases hm : D.member l with
@@ -361,23 +361,23 @@ theorem mem_must (E : Env (c.accepting A L) A L) (π : Place) :
 
 /-- **`must` is the set.** At a good place of the accepting world, the keys of `Must` are
 exactly those of `mustSet`. -/
-theorem must_set_iff (hS : Setup c A L) {π : Place} (hg : GoodP (c.accepting A L) A π) (k : Key) :
-    Must c A L π k ↔ k ∈ mustSet (c.accepting A L) A π :=
+theorem must_set_iff (hS : Setup c A) {π : Place} (hg : GoodP (c.accepting A) A π) (k : Key) :
+    Must c A π k ↔ k ∈ mustSet (c.accepting A) A π :=
   ⟨fun h => must_mem (env_accepting hS) h hg, mem_must (env_accepting hS) π hg k⟩
 
 /-- **Mandatory keys at the place of an entry of an answer.** -/
-theorem must_set_entry {es : List Entry} {e : Entry} (hS : Setup c A L)
-    (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es) (k : Key) :
-    Must c A L e.place k ↔ k ∈ mustSet (c.accepting A L) A e.place :=
+theorem must_set_entry {es : List Entry} {e : Entry} (hS : Setup c A)
+    (hT : TotalLaw c es) (he : e ∈ es) (k : Key) :
+    Must c A e.place k ↔ k ∈ mustSet (c.accepting A) A e.place :=
   must_set_iff hS (answer_good_accepting hS _ hT e he) k
 
 /-! ## Canonical places share the set -/
 
 /-- **A place and its canonical place must have the same keys** (`must_iff` at every root
 swapped). -/
-theorem must_canon {ch : Key → Key} (hch : ClassChoice (c.accepting A L) ch) {s : Nat}
-    {π π' : Place} (h : Canon (c.accepting A L) ch s π π') (k : Key) :
-    Must c A L π k ↔ Must c A L π' k := by
+theorem must_canon {ch : Key → Key} (hch : ClassChoice (c.accepting A) ch) {s : Nat}
+    {π π' : Place} (h : Canon (c.accepting A) ch s π π') (k : Key) :
+    Must c A π k ↔ Must c A π' k := by
   induction h with
   | stop => exact Iff.rfl
   | @swap s n π π' hf hs hr hb h ih =>
@@ -390,10 +390,10 @@ theorem must_canon {ch : Key → Key} (hch : ClassChoice (c.accepting A L) ch) {
 
 /-- **A good place and its canonical place have the same set**, so `must` computes it once per
 canonical place. -/
-theorem mustSet_canon (hS : Setup c A L) {ch : Key → Key}
-    (hch : ClassChoice (c.accepting A L) ch) {s : Nat} {π π' : Place}
-    (h : Canon (c.accepting A L) ch s π π') (hg : GoodP (c.accepting A L) A π) :
-    mustSet (c.accepting A L) A π = mustSet (c.accepting A L) A π' := by
+theorem mustSet_canon (hS : Setup c A) {ch : Key → Key}
+    (hch : ClassChoice (c.accepting A) ch) {s : Nat} {π π' : Place}
+    (h : Canon (c.accepting A) ch s π π') (hg : GoodP (c.accepting A) A π) :
+    mustSet (c.accepting A) A π = mustSet (c.accepting A) A π' := by
   have hg' := (canon_props (env_accepting hS) hch h).1.2 hg
   ext k
   rw [← must_set_iff hS hg k, ← must_set_iff hS hg' k]

@@ -15,7 +15,7 @@ namespace Lemma.Link
 mutual
 /-- The number of nodes of a tree of annotations. -/
 def annSize : Ann → Nat
-  | .node _ _ _ _ ps => 1 + annSizes ps
+  | .node _ _ ps => 1 + annSizes ps
 /-- The number of nodes of a list of trees. -/
 def annSizes : List Ann → Nat
   | [] => 0
@@ -29,7 +29,7 @@ theorem annSizes_eq (ps : List Ann) : annSizes ps = (ps.map annSize).sum := by
 
 theorem annSize_eq (a : Ann) : annSize a = 1 + (a.parts.map annSize).sum := by
   cases a with
-  | node r l n t ps => simp [annSize, Ann.parts, annSizes_eq]
+  | node r l ps => simp [annSize, Ann.parts, annSizes_eq]
 
 theorem annSize_pos (a : Ann) : 1 ≤ annSize a := by
   rw [annSize_eq]; omega
@@ -135,7 +135,7 @@ theorem tree_ids {ra : ir.annotations.Annotations} (hw : WfAnnotations ra) :
   induction i using Nat.strong_induction_on with
   | _ i ih =>
     intro a ha
-    obtain ⟨n, hn, -, -, -, -, hp⟩ := AnnTreeRep.node_of ha
+    obtain ⟨n, hn, -, -, hp⟩ := AnnTreeRep.node_of ha
     have hpi : ∀ n', ra.nodes.val[i]? = some n' → ∀ x ∈ ids n'.parts, x < i :=
       fun n' hn' => hw.1 i n' hn'
     have hnd : (ids n.parts).Nodup := by
@@ -173,5 +173,17 @@ theorem annSize_le {ra : ir.annotations.Annotations} (hw : WfAnnotations ra) {i 
   have := List.Nodup.length_le_of_subset hnd hsub
   simp at this
   omega
+
+theorem annSize_ref_le {ra : ir.annotations.Annotations} (hw : WfAnnotations ra) {a : plan.AnnRef}
+    {xa : Ann} (h : AnnRefRep ra a xa) : annSize xa ≤ 4294967295 := by
+  cases a with
+  | Default =>
+    have : xa = default := h
+    subst this
+    simp [default, annSize, annSizes]
+  | Node i =>
+    have := annSize_le hw h
+    have := hw.2.2.2.2
+    omega
 
 end Lemma.Link

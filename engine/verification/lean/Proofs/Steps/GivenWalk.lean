@@ -202,4 +202,39 @@ theorem ReadFrom.mono {c : Ctx} {M M' : Memo} (hM : ∀ x v, M x = some v → M'
   | row hD hmm hm ht h hp hr ih =>
     exact .row hD hmm (hM _ _ hm) ht (h.mono hM) hp ih
 
+/-- An item of a supplied list is read, and its reads are among those of the list. -/
+theorem ReadsItems.reads_mem {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty}
+    {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
+    (h : ReadsItems c M Φ i l Tm e xs rs os) {x : ReqVal} (hx : x ∈ xs) :
+    ∃ rs' o', ReadsSup c M Φ i l Tm (.elem e) x rs' o' ∧ ∀ y ∈ rs', y ∈ rs := by
+  induction xs generalizing rs os with
+  | nil => simp at hx
+  | cons x0 xs ih =>
+    cases h with
+    | cons hx' hr =>
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact ⟨_, _, hx', fun y hy => List.mem_append_left _ hy⟩
+      · obtain ⟨rs', o', h1, h2⟩ := ih hr hx
+        exact ⟨rs', o', h1, fun y hy => List.mem_append_right _ (h2 y hy)⟩
+
+/-- A path that the request makes or may yet make, among those of an amount, is read. -/
+theorem PathsReadW.read_of {c : Ctx} {M : Memo} {w : Outcome} {qs : List Key} {os : List Outcome}
+    {rj : List Place} (h : PathsReadW c M w qs os rj) {q : Key} (hq : q ∈ qs)
+    (hok : c.PathMade q ∨ c.PathPending q) :
+    ∃ o r, PathRead c M q o r ∧ ∀ x ∈ r, x ∈ rj := by
+  revert hq hok
+  induction h with
+  | nil => intro hq; simp at hq
+  | read _ hp _ ih =>
+    intro hq hok
+    rcases List.mem_cons.mp hq with rfl | hq
+    · exact ⟨_, _, hp, fun x hx => List.mem_append_left _ hx⟩
+    · obtain ⟨o, r, h1, h2⟩ := ih hq hok
+      exact ⟨o, r, h1, fun x hx => List.mem_append_right _ (h2 x hx)⟩
+  | wrong hw _ ih =>
+    intro hq hok
+    rcases List.mem_cons.mp hq with rfl | hq
+    · exact absurd hok hw
+    · exact ih hq hok
+
 end Lemma.Ir

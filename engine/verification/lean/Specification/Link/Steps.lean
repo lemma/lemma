@@ -2,7 +2,6 @@ module
 public import Specification.Link.Scalars
 public import Specification.Link.Answering
 public import Specification.Ir.Soundness
-public import Specification.Link.Objects
 
 /-! The rule of a place, and the pure functions it uses, as refinements of the Lean.
 
@@ -61,24 +60,18 @@ def NeedOk (c : Ctx) (M : Memo) (π q : Place) : Prop :=
     (∀ x v, M x = some v → M' x = some v) ∧ Step c M' π rs o ∧
     ∃ pre post, rs = pre ++ q :: post ∧ q ∉ pre ∧ ∀ r ∈ pre, M r ≠ none
 
-/-- The heap has room for what a rule adds: `Heap::intern` pushes, which fails at `Usize.max` cells.
-The machine keeps it (the cells made are bounded by the bound). -/
-def HeapRoom (heap : eval.heap.Heap) : Prop := heap.cells.val.length + 2 ^ 45 ≤ Usize.max
+/-- The heap has room for what a rule adds: it has at most an eighth of the indices as cells, which
+the machine checks before every rule (`place_room`). A rule adds fewer cells than the rest: a few
+for each place it reads, each element of what it gives and each item of a supplied value, and
+these are within a 64th of the indices each (`StepSide.cost`, `Request::step_room`). -/
+def HeapStepRoom (heap : eval.heap.Heap) : Prop := heap.cells.val.length ≤ Usize.max / 8
 
-/-- On a narrow target the vector capacity bound also limits the length of a list traversal. -/
-def HeapStepRoom (heap : eval.heap.Heap) : Prop :=
-  HeapRoom heap ∨
-    (heap.cells.val.length + 3 * 2 ^ 30 + 64 ≤ Usize.max ∧
-     (∀ c ∈ heap.ids.val, (2 * c.val.length + 4) * 4 ≤ 2 ^ 31 - 1) ∧
-     (∀ c ∈ heap.rows.val, (2 * c.val.length + 4) * 4 ≤ 2 ^ 31 - 1) ∧
-     (∀ c ∈ heap.dims.val, (2 * c.val.length + 4) * 4 ≤ 2 ^ 31 - 1))
-
+/-- A heap with room has six 64ths of the indices and 64 more left. -/
 theorem HeapStepRoom.slack {heap : eval.heap.Heap} (h : HeapStepRoom heap) :
-    heap.cells.val.length + 3 * 2 ^ 30 + 64 ≤ Usize.max := by
-  rcases h with h | h
-  · unfold HeapRoom at h
-    omega
-  · exact h.1
+    heap.cells.val.length + 6 * (Usize.max / 64) + 64 ≤ Usize.max := by
+  unfold HeapStepRoom at h
+  have : 4294967295 ≤ Usize.max := by scalar_tac
+  omega
 
 /-- The dimension of an amount has exponents of at most 2^40: the values of a typed answer have the
 exponents of their types, within 1,024 (`Ty.WF`). -/
@@ -95,6 +88,12 @@ def _root_.Lemma.Ir.Outcome.listLen : Outcome → Nat
   | .val (.list ts) => ts.length
   | .val (.keyed rows) => rows.length
   | _ => 0
+
+/-- The expressions whose rule needs the room of the list or table that it gives: a list of
+expressions, an `append`, and `unique` and `index`, which go through the rows of a table. -/
+def _root_.Lemma.Ir.Expr.GivesRows : Expr → Prop
+  | .list _ _ | .append _ _ | .unique _ | .index _ => True
+  | _ => False
 
 /-- The cells that reading the supplied value of a `given` makes: its items are interned one by one,
 so a place that reads a request value pays the size of the value; no other place does. -/
@@ -160,10 +159,12 @@ of a typed answer are of the type of its elements; for a `product` the exponents
 add, so that without the bound the Rust gives `Undefined` where `Ir.productOut` gives a value). -/
 def Lists.FoldSide (op : Op) (T : Elem) (xs : List Value) : Prop :=
   opType op [(T, none), (T, none)] = some T ∧
-    ((∀ w : Value, Ir.Value.OfElem w T → w.DimBounded) ∧
-      ∃ P : Program, P.measures.length ≤ largest ∧
-        (T = .number ∨ ∃ m, T = .measure m ∧ m.WF P)) ∧
+    (∀ w : Value, Ir.Value.OfElem w T → w.DimBounded) ∧
     ∀ x ∈ xs, Ir.Value.OfElem x T
+
+/-- The most parts of a key of a definition of a program. -/
+def _root_.Lemma.Ir.Program.maxKey (P : Program) : Nat :=
+  (P.definitions.map (·.key.length)).foldr max 0
 
 /-- What the rule of the place `π` needs of the memo `M` and of the place, besides what `StepEnv`
 says: the room of what it reads and gives, the sizes of an application and of a unit, the types of
@@ -172,8 +173,10 @@ whose ranges are at their last part, and the violation `present` of a pending `g
 memo of an answer and a place of a reachable answer, these follow from the plan
 (`Proofs/Steps/SideAnswer.lean`). -/
 structure StepSide (c : Ctx) (M : Memo) (π : Place) : Prop where
-  /-- The distinct places that the rule reads and the elements of what it gives. -/
-  cost : ∀ rs o, Step c M π rs o → rs.dedup.length ≤ longest ∧ o.listLen ≤ longest
+  /-- The distinct places that the rule reads, and the elements of what it gives when it is a rule
+  that goes through them (`Expr.GivesRows`). -/
+  cost : ∀ rs o, Step c M π rs o →
+    rs.dedup.length ≤ Usize.max / 64 ∧ (π.expr.GivesRows → o.listLen ≤ Usize.max / 64)
   /-- The binders of the frame of an application. -/
   positions : ∀ f n args, π.expr = .apply f n args → π.frame.positions.length ≤ 2 ^ 28
   /-- The dimension of a unit. -/
@@ -208,10 +211,11 @@ structure StepSide (c : Ctx) (M : Memo) (π : Place) : Prop where
   keyedTable : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ rl,
     M ⟨π.frame, le⟩ = some (.val (.keyed rl)) →
     Distinct rl ∧ ∀ r ∈ rl, c.prog.keyLen r.1.definition = some r.2.length
-  /-- A key scan can visit each field and its owning row before deduplication. -/
-  keyedRaw : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ v ts,
-    M ⟨π.frame, le⟩ = some (.val v) → v.asList? = some ts →
-    ts.length * (1 + Room.κ c.prog) < Usize.max
+  /-- The outcomes that `unique` and `index` read, of the elements and of their key places, each as
+  often as it is read, have room. -/
+  keyedRaw : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ v ts rs os,
+    M ⟨π.frame, le⟩ = some (.val v) → v.asList? = some ts → Keys c M ts rs os →
+    os.length ≤ Usize.max / 8
   /-- The keys of the rows that `unique` and `index` make have a range at most at their last part. -/
   keyedRangeLast : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ (v : Value)
     (ts : List Thunk) (rs : List Place) (os : List Outcome) (xs : List Value),
@@ -228,47 +232,57 @@ structure StepSide (c : Ctx) (M : Memo) (π : Place) : Prop where
   pending : ∀ l fb, π.expr = .given l fb → PendingOk c M
   unitFactors : ∀ fs, π.expr = .unit fs → SizeInputsOk M
 
-/-- The input tables and limits used by a step, independently of the machine word width. -/
+/-- A run has indices for the exponents of the dimensions of a program (`storage::measures_room`,
+which a run checks before it starts): the Rust computes them with exponents of any size, of up to 63
+bits for each measure, so the measures are at most a 128th of the indices there are. -/
+def MeasureRoom (P : Program) : Prop := P.measures.length ≤ Usize.max / 128
+
+/-- On a machine of 64 bits every program whose measures are counted has the room. -/
+theorem MeasureRoom.of_platform64 {P : Program} (hp : Platform64) (h : P.Counted) :
+    MeasureRoom P := by
+  have bits : System.Platform.numBits = 64 := hp
+  have hn : P.measures.length < nameLimit := h.2.1
+  unfold nameLimit at hn
+  simp only [MeasureRoom, Usize.max, Usize.numBits, UScalarTy.numBits, bits]
+  omega
+
+/-- The input tables and limits used by a step, independently of the machine word width, and the
+room for the dimensions of the program. -/
 def StepInput (c : Ctx) : Prop :=
-  c.prog.Encodable ∧ Annotations.Representable c.prog c.ann ∧ c.RequestRepresentable
+  c.prog.Encodable ∧ Annotations.Representable c.prog c.ann ∧ c.RequestRepresentable ∧
+    MeasureRoom c.prog
 
 theorem StepInput.of_representable {c : Ctx} (h : c.Representable) : StepInput c :=
-  ⟨h.1.2, h.2⟩
+  ⟨h.1.2, h.2.1, h.2.2, MeasureRoom.of_platform64 h.1.1 h.1.2.2.1⟩
 
-theorem StepInput.of_encodable {c : Ctx} (h : c.Encodable) : StepInput c :=
-  ⟨h.1, h.2.1, h.2.2.1⟩
+theorem StepInput.of_encodable {c : Ctx} (h : c.Encodable) (hm : MeasureRoom c.prog) :
+    StepInput c :=
+  ⟨h.1, h.2.1, h.2.2.1, hm⟩
 
 /-- What a rule starts from: a context of the Lean and of the Rust, a plan and an accepted request,
 the working precision of the Rust, and a memo of the Rust for the entries `es` (`MemoOk`). -/
-def StepEnv (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+def StepEnv (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) : Prop :=
-  CtxRep ctx heap c ∧ WfCtx ctx heap ∧ StepInput c ∧ c.δ = δRust ∧ Setup c c.ann L ∧
+  CtxRep ctx heap c ∧ WfCtx ctx heap ∧ StepInput c ∧ c.δ = δRust ∧ Setup c c.ann ∧
     MemoEntriesRep ctx.program.exprs.nodes.val heap memo es ∧ MemoOk c es ∧ HeapStepRoom heap ∧ CellsSmall heap
 
 /-- `StepEnv` without the room of the heap: it is kept when the heap is extended by the cells that a
 rule adds (the room is used once, where a rule starts). -/
-def StepEnvCore (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+def StepEnvCore (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) : Prop :=
-  CtxRep ctx heap c ∧ WfCtx ctx heap ∧ StepInput c ∧ c.δ = δRust ∧ Setup c c.ann L ∧
+  CtxRep ctx heap c ∧ WfCtx ctx heap ∧ StepInput c ∧ c.δ = δRust ∧ Setup c c.ann ∧
     MemoEntriesRep ctx.program.exprs.nodes.val heap memo es ∧ MemoOk c es
 
-theorem StepEnv.core {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c L memo es) :
-    StepEnvCore ctx heap c L memo es :=
+theorem StepEnv.core {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c memo es) :
+    StepEnvCore ctx heap c memo es :=
   ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1⟩
 
-/-- The refinement of the rule of a place whose expression is of the form `fam`. -/
-def StepAt (fam : Expr → Prop) : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
-    StepEnv ctx heap c L memo es →
-    PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
-    -- a number written in a place that a plan reaches is within the limit of exact arithmetic
-    (∀ q, π.expr = .number q → Fits q) →
-    (c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u) →
-    -- what the rule needs of the memo and of the place
-    StepSide c (Memo.ofEntries es) π →
-    (∀ s heap', eval.steps.step ctx heap memo place 0#usize = .ok (s, heap') →
+/-- What a run of the rule of the place `π` gives, in the memo of the entries `es`: it is sound, and
+complete. -/
+abbrev StepConcl (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (es : List Entry) (π : Place) (run : Result (eval.outcome.Stepped × eval.heap.Heap)) : Prop :=
+    (∀ s heap', run = .ok (s, heap') →
       HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧
       CellsSmall heap' ∧
       match s with
@@ -289,44 +303,145 @@ def StepAt (fam : Expr → Prop) : Prop :=
     ∀ (M' : Memo) rs' o', (∀ x v, Memo.ofEntries es x = some v → M' x = some v) →
       Step c M' π rs' o' → o'.DimBounded →
       ((∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
-        ∃ rs o heap', eval.steps.step ctx heap memo place 0#usize = .ok (.Done rs o, heap') ∧
+        ∃ rs o heap', run = .ok (.Done rs o, heap') ∧
           DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o') ∧
       ((¬ ∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
-        ∃ q k heap' πq, eval.steps.step ctx heap memo place 0#usize = .ok (.Need q k, heap') ∧
+        ∃ q k heap' πq, run = .ok (.Need q k, heap') ∧
           PlaceRep ctx.program.exprs.nodes.val heap' q πq ∧
           ∃ pre post, rs' = pre ++ πq :: post ∧ Memo.ofEntries es πq = none ∧
             ∀ r ∈ pre, Memo.ofEntries es r ≠ none)
+
+/-- What a rule is stepped on: `StepEnv`, a place of the Lean, whose numbers are within the limit of
+exact arithmetic and whose expression is one of the program or the size of a unit, and what the rule
+needs of the memo and of the place (`StepSide`). -/
+def StepOn (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place) : Prop :=
+  StepEnv ctx heap c memo es ∧
+    PlaceRep ctx.program.exprs.nodes.val heap place π ∧
+    -- a number written in a place that a plan reaches is within the limit of exact arithmetic
+    (∀ q, π.expr = .number q → Fits q) ∧
+    (c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u) ∧
+    -- what the rule needs of the memo and of the place
+    StepSide c (Memo.ofEntries es) π
+
+/-- The refinement of the rule of a place whose expression is of the form `fam`. -/
+def StepAt (fam : Expr → Prop) : Prop :=
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
+    StepEnv ctx heap c memo es →
+    PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
+    -- a number written in a place that a plan reaches is within the limit of exact arithmetic
+    (∀ q, π.expr = .number q → Fits q) →
+    (c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u) →
+    -- what the rule needs of the memo and of the place
+    StepSide c (Memo.ofEntries es) π →
+    StepConcl ctx heap c es π (eval.steps.step ctx heap memo place 0#usize)
 
 /-! ## The cursor -/
 
 /-- The cursors that the rule of `place` may be stepped with in `heap` and `memo`: 0, and the
 cursor that a `Need` of it gave in a heap and a memo of the plan `c` that these extend (the memo by
 entries added after its own). -/
-inductive CursorFrom (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (place : eval.outcome.Place) :
+inductive CursorFrom (ctx : eval.context.Ctx) (c : Ctx) (place : eval.outcome.Place) :
     eval.heap.Heap → eval.outcome.Memo → Usize → Prop
   | start (heap : eval.heap.Heap) (memo : eval.outcome.Memo) :
-      CursorFrom ctx c L place heap memo 0#usize
+      CursorFrom ctx c place heap memo 0#usize
   | need {heap0 heap1 heap : eval.heap.Heap} {memo0 memo : eval.outcome.Memo} {es0 : List Entry}
       {π : Place} {k0 k : Usize} {q : eval.outcome.Place} :
-      CursorFrom ctx c L place heap0 memo0 k0 → StepEnv ctx heap0 c L memo0 es0 →
+      CursorFrom ctx c place heap0 memo0 k0 → StepEnv ctx heap0 c memo0 es0 →
       PlaceRep ctx.program.exprs.nodes.val heap0 place π →
       eval.steps.step ctx heap0 memo0 place k0 = .ok (.Need q k, heap1) →
       HeapExtends heap1 heap → memo0.entries.val <+: memo.entries.val →
-      CursorFrom ctx c L place heap memo k
+      CursorFrom ctx c place heap memo k
 
 /-- A rule stepped with a cursor of `CursorFrom` gives what it gives with the cursor 0, the heap
 included, for a place that `StepAt` is stated for. -/
 def StepCursor : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place)
     (k : Usize),
-    StepEnv ctx heap c L memo es →
+    StepEnv ctx heap c memo es →
     PlaceRep ctx.program.exprs.nodes.val heap place π →
     (∀ q, π.expr = .number q → Fits q) →
     (c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u) →
     StepSide c (Memo.ofEntries es) π →
-    CursorFrom ctx c L place heap memo k →
+    CursorFrom ctx c place heap memo k →
     eval.steps.step ctx heap memo place k = eval.steps.step ctx heap memo place 0#usize
+
+/-! ## What is known of the paths of a supplied value -/
+
+/-- How the Rust classifies a path that an amount names, for the Lean `PathMade` and `PathPending`
+of the key `k` (`Pending` holds the path before the first row that the request does not make, and
+the label of its list). -/
+def ClassRep (c : Ctx) (heap : eval.heap.Heap) : eval.given.PathClass → Key → Prop
+  | .Made, k => c.PathMade k
+  | .Pending b lb, k => ∃ (q' : Key) (l j : Nat) (rest : Key), PathRep heap b.val q' ∧
+      NatRep lb l ∧ k = q' ++ [.label l, .position j] ++ rest ∧ c.PathMade q' ∧
+      c.req (q' ++ [.label l]) = none ∧ c.PathPending k
+  | .Wrong, k => ¬ (c.PathMade k ∨ c.PathPending k)
+
+/-- The paths that a value names when it is an amount: that of each unit, in order. -/
+def amountPaths : ReqVal → List Key
+  | .amount _ fs => fs.map (·.1)
+  | _ => []
+
+/-- The paths that an item of a list names: those of an amount, or of the ends of a range. -/
+def itemPaths : ReqVal → List Key
+  | .range a b => amountPaths a ++ amountPaths b
+  | v => amountPaths v
+
+/-- The paths that reading a supplied value reads, in order: each as often as a unit names it. -/
+def _root_.Lemma.Ir.ReqVal.pathsRead : ReqVal → List Key
+  | .list items => items.flatMap itemPaths
+  | v => itemPaths v
+
+/-- The paths that a supplied value names, which the rule of its `given` may read
+(`Request::amounts`): those of the value when it is an amount, of the ends of a range, and of the
+items of a list and of the ends of an item (`pathsRead`). -/
+def _root_.Lemma.Ir.ReqVal.NamesPath (rv : ReqVal) (k : Key) : Prop := k ∈ rv.pathsRead
+
+/-- What the caller of the rule of a `given` knows of a path (`KnownPath`), for the key `k` and the
+memo `M`: its class, the definition of the instance site at it (as `Ctx::site` gives it), and, when the paths are followed (`followed`), the instance that finding the
+instance at the path gives and the places read to find it: the instance at the path when the request
+makes every row on it, and the instance at the path before the first list on it that may yet be
+given. -/
+def KnownPathRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (c : Ctx) (M : Memo)
+    (followed : Prop) (kp : eval.given.KnownPath) (k : Key) : Prop :=
+  PathRep heap kp.path.val k ∧ ClassRep c heap kp.class k ∧
+    (match kp.site with
+      | none => c.evidence.site k = none
+      | some d => c.evidence.site k = some d.val) ∧
+    (followed →
+      match kp.class with
+      | .Made => ∃ j i rs, kp.instance = some j ∧ InstanceAt c M k i rs ∧
+          InstanceRep nodes heap j.val i ∧ List.Forall₂ (PlaceRep nodes heap) kp.reads.val rs
+      | .Pending b _ => ∃ j q' i rs, kp.instance = some j ∧ PathRep heap b.val q' ∧
+          InstanceAt c M q' i rs ∧ InstanceRep nodes heap j.val i ∧
+          List.Forall₂ (PlaceRep nodes heap) kp.reads.val rs
+      | .Wrong => True)
+
+/-- What the caller of the rule of a `given` knows of the paths that a supplied value names
+(`KnownPaths`): every path that the value names is known (`KnownPathRep`), and the instances on
+them are found when the value has the shape of the member (`followed`). -/
+def KnownRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (c : Ctx) (M : Memo)
+    (followed : Prop) (known : eval.given.KnownPaths) (rv : ReqVal) : Prop :=
+  ∀ k, rv.NamesPath k → ∃ (q i : Usize) (kp : eval.given.KnownPath), PathRep heap q.val k ∧
+    eval.paths.PathIndex.get known.index q 0#usize = .ok (some i) ∧
+    known.paths.val[i.val]? = some kp ∧ KnownPathRep nodes heap c M followed kp k
+
+/-- The places that reading a unit of the path `k` holds at most: those read on the path, as the
+caller knows them, and one more. -/
+def KnownReads (heap : eval.heap.Heap) (known : eval.given.KnownPaths) (k : Key) (n : Nat) : Prop :=
+  ∃ (q : Usize) (kp : eval.given.KnownPath), PathRep heap q.val k ∧
+    eval.given.KnownPaths.of known q = .ok kp ∧ n = kp.reads.val.length + 1
+
+/-- One step can hold the places read on the paths that a supplied value names
+(`paths::reads_room`, which `NamedPaths::step` checks): an amount reads
+the places on a path once for each unit that names it, and one more for a list on it that may yet
+be given. All of them are within a 16th of the indices. -/
+def KnownReadsRoom (heap : eval.heap.Heap) (known : eval.given.KnownPaths) (rv : ReqVal) : Prop :=
+  ∃ ns : List Nat, List.Forall₂ (KnownReads heap known) rv.pathsRead ns ∧
+    ns.sum ≤ Usize.max / 16
 
 /-! ## The families of the rule -/
 
@@ -434,7 +549,134 @@ def StepRefines.leaf : Prop := StepAt Fam.leaf
 def StepRefines.nameBinder : Prop := StepAt Fam.nameBinder
 def StepRefines.project : Prop := StepAt Fam.project
 def StepRefines.apply : Prop := StepAt Fam.apply
-def StepRefines.given : Prop := StepAt Fam.given
+/-- The units that a value names when it is an amount. -/
+def amountUnits : ReqVal → Nat
+  | .amount _ fs => fs.length
+  | _ => 0
+
+/-- The units that an item of a list names: those of an amount, or of the ends of a range. -/
+def itemUnits : ReqVal → Nat
+  | .range a b => amountUnits a + amountUnits b
+  | v => amountUnits v
+
+/-- One step can read a supplied value (`Request::step_room`, which the machine checks before it
+runs): its rows, the units of each amount, and the items of each list and the units that they name
+are within a 64th of the indices. -/
+def ReqStepRoom (rv : ReqVal) : Prop :=
+  ∀ y, ReqVal.Sub y rv →
+    match y with
+    | .rows n => n ≤ Usize.max / 64
+    | .amount _ fs => fs.length ≤ Usize.max / 64
+    | .list items => items.length ≤ Usize.max / 64 ∧ (items.map itemUnits).sum ≤ Usize.max / 64
+    | _ => True
+
+/-- The cells that reading a value that is no range and no list adds at most: three for each unit of
+an amount (`reads_leaf`; a value that has not the shape of the member adds three). -/
+def leafCells : ReqVal → Nat
+  | .amount _ fs => 16 + 4 * fs.length
+  | .ratio _ _ => 12
+  | _ => 4
+
+/-- The cells that reading a value of an element type adds at most (`reads_elem`): a range reads
+both ends. -/
+def elemCells : ReqVal → Nat
+  | .range a b => 2 + leafCells a + leafCells b
+  | v => leafCells v
+
+/-- The cells that reading the supplied value of a member adds at most (`reads_top`): a list reads
+each item, and adds two cells for each. -/
+def topCells : ReqVal → Nat
+  | .list items => 16 + 2 * items.length + (items.map elemCells).sum
+  | .rows n => 16 + 8 * n
+  | v => elemCells v
+
+/-- A function that reads a supplied value has room in the heap for the `cells` that it adds, and
+64 more. -/
+def ReadRoom (heap : eval.heap.Heap) (cells : Nat) : Prop :=
+  heap.cells.val.length + cells + 64 ≤ Usize.max
+
+theorem leafCells_le (v : ReqVal) : leafCells v ≤ 16 + 4 * amountUnits v := by
+  cases v <;> simp [leafCells, amountUnits]
+
+theorem elemCells_le (v : ReqVal) : elemCells v ≤ 34 + 4 * itemUnits v := by
+  cases v with
+  | range a b =>
+    have := leafCells_le a
+    have := leafCells_le b
+    simp only [elemCells, itemUnits]
+    omega
+  | _ => simp [elemCells, leafCells, itemUnits, amountUnits] <;> omega
+
+theorem elemCells_sum_le (items : List ReqVal) :
+    (items.map elemCells).sum ≤ 34 * items.length + 4 * (items.map itemUnits).sum := by
+  induction items with
+  | nil => simp
+  | cons x xs ih =>
+    have := elemCells_le x
+    simp only [List.map_cons, List.sum_cons, List.length_cons]
+    omega
+
+/-- A value that one step can read adds at most 40 64ths of the indices and 34 cells. -/
+theorem ReqStepRoom.topCells_le {rv : ReqVal} (h : ReqStepRoom rv) :
+    topCells rv ≤ 40 * (Usize.max / 64) + 34 := by
+  have self := h rv .refl
+  cases rv with
+  | list items =>
+    have := elemCells_sum_le items
+    simp only [topCells]
+    simp only at self
+    omega
+  | rows n =>
+    simp only [topCells]
+    simp only at self
+    omega
+  | amount n fs =>
+    simp only [topCells, elemCells, leafCells]
+    simp only at self
+    omega
+  | range a b =>
+    have ha : amountUnits a ≤ Usize.max / 64 := by
+      have := h a (.single (by simp [ReqVal.parts]))
+      cases a <;> simp_all [amountUnits]
+    have hb : amountUnits b ≤ Usize.max / 64 := by
+      have := h b (.single (by simp [ReqVal.parts]))
+      cases b <;> simp_all [amountUnits]
+    have := leafCells_le a
+    have := leafCells_le b
+    simp only [topCells, elemCells]
+    omega
+  | _ => simp [topCells, elemCells, leafCells]
+
+/-- A rule that starts with room (`HeapStepRoom`) has room to read a supplied value that one step
+can read, after the cell of its key. -/
+theorem ReadRoom.of_step {heap heap' : eval.heap.Heap} {rv : ReqVal} (h : HeapStepRoom heap)
+    (hs : ReqStepRoom rv) (grow : heap'.cells.val.length ≤ heap.cells.val.length + 1) :
+    ReadRoom heap' (topCells rv) := by
+  have := hs.topCells_le
+  unfold HeapStepRoom at h
+  unfold ReadRoom
+  have : 4294967295 ≤ Usize.max := by scalar_tac
+  omega
+
+/-- The rule of a `given`, with what its caller knows of the paths that the supplied value names
+(`KnownRep`; nothing when no value is supplied) and the room for the places read on them
+(`KnownReadsRoom`), for a supplied value that one step can read (`ReqStepRoom`, which the machine
+checks of every value of the request before it runs): `eval.steps.step` knows no path, and is the
+rule for a `given` whose supplied value names none. -/
+def StepRefines.given : Prop :=
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place)
+    (known : eval.given.KnownPaths) (l : Nat) (fb : Option Expr) (lu : Usize)
+    (fbu : Option Usize),
+    StepOn ctx heap c memo es place π → π.expr = .given l fb →
+    ctx.program.exprs.nodes.val[place.expr.val]? = some (.Given lu fbu) →
+    (∀ rv, π.frame.instance.argument l = none →
+      c.req (π.frame.instance.path ++ [.label l]) = some rv → ReqStepRoom rv ∧
+      ∀ D m, c.prog.definitions[π.frame.instance.definition]? = some D → D.member l = some m →
+        KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es)
+          (Shape c π.frame.instance.definition l m.ty rv) known rv ∧
+        KnownReadsRoom heap known rv) →
+    StepConcl ctx heap c es π (eval.given.step_given ctx heap memo place (lu, fbu) 0#usize known)
 def StepRefines.unitSize : Prop := StepAt Fam.unitSize
 def StepRefines.prim : Prop := StepAt Fam.prim
 def StepRefines.strictOps : Prop := StepAt Fam.strictOps
@@ -477,410 +719,14 @@ theorem familiesCover : FamiliesCover := by
     Fam.filter, Fam.sort, Fam.find, Fam.anyAll, Fam.sumProduct, Fam.top, Fam.firstLast,
     Fam.keyed, Fam.lookup]
 
-/-! ## The cells a rule adds, relative to the objects it interns
-
-A heap is hash-consed (`WfHeap`): every cell stands for one object of the model (`RoomLedger.SObj`),
-and an object has at most one cell. So the cells a rule adds are counted by the objects it interns
-that the heap did not hold (`Grow`), and a search that steps many rules pays each shared object once,
-whatever the number of rules that intern it. `StepGrowAt objs flat fam` is that count for the
-places whose expression is of the form `fam`: the step adds at most `flat c π` cells besides the
-objects of `objs c M π` it newly holds, for every list `S` that holds those objects. `objs` lists the
-objects that the Rust rule interns (read off `eval/steps.rs`, `eval/steps_lists.rs`,
-`eval/given.rs`, `eval/cells.rs`), from the memo `M` of the entries so far, and `flat` the cells it
-adds that are no such object. `StepRefinesGrow.<family>` is it for one family. -/
-
-/-- **The cells a rule adds, relative to the objects it interns.** -/
-def StepGrowAt (objs : Ctx → Memo → Place → List RoomLedger.SObj) (flat : Ctx → Place → Nat)
-    (fam : Expr → Prop) : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
-    StepEnv ctx heap c L memo es →
-    PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
-    (∀ q, π.expr = .number q → Fits q) →
-    (c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u) →
-    StepSide c (Memo.ofEntries es) π →
-    ∀ s heap', eval.steps.step ctx heap memo place 0#usize = .ok (s, heap') →
-      ∀ S : List RoomLedger.SObj, (∀ x ∈ objs c (Memo.ofEntries es) π, x ∈ S) →
-        Grow ctx.program.exprs.nodes.val S (flat c π) heap heap'
-
-/-- The objects of `boolean`, `number`, `text` and `self`: the value (`value_bool`, `value_num`,
-`Draft::Text`, `value_inst` of the instance of the frame). -/
-def GrowObjs.leaf (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .boolean b => [.val (.bool b)]
-  | .number q => [.val (.num q)]
-  | .text s => [.val (.text s)]
-  | .self => [.val (.inst π.frame.instance)]
-  | _ => []
-
-/-- The objects of `name` and `binder`: the frame of the member a name reads (`member_place`); a
-binder forces its thunk, which interns nothing. -/
-def GrowObjs.nameBinder (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .name l => [.frame (π.frame.instance.frame l)]
-  | _ => []
-
-/-- The objects of `project`: the frame of the member of the instance that the operand is
-(`member_place`), once the memo has the operand; nothing before, or when it is no value. -/
-def GrowObjs.project (M : Memo) (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .project e l _ _ =>
-    match M ⟨π.frame, e⟩ with
-    | some (.val (.inst j)) => [.frame (j.frame l)]
-    | _ => []
-  | _ => []
-
-/-- The objects of `apply`: the path of the frame's instance with the application, then with each
-of the positions of the frame (`path_push`), the pending thunk of each argument (`thunk_pending`),
-the instance (`make_instance`) and its value (`value_inst`). -/
-def GrowObjs.apply (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .apply f n args =>
-    (List.range (π.frame.positions.length + 1)).map (fun k => .key (π.frame.instance.path ++
-      [.application n] ++ (π.frame.positions.take k).map Segment.position)) ++
-    args.map (fun a => .thunk (.pending a.2 π.frame)) ++
-    [.inst (OutcomeChain.appInstW π.frame f n args),
-      .val (.inst (OutcomeChain.appInstW π.frame f n args))]
-  | _ => []
-
-def StepRefinesGrow.leaf : Prop := StepGrowAt (fun _ _ π => GrowObjs.leaf π) (fun _ _ => 0) Fam.leaf
-def StepRefinesGrow.nameBinder : Prop :=
-  StepGrowAt (fun _ _ π => GrowObjs.nameBinder π) (fun _ _ => 0) Fam.nameBinder
-def StepRefinesGrow.project : Prop :=
-  StepGrowAt (fun _ M π => GrowObjs.project M π) (fun _ _ => 0) Fam.project
-def StepRefinesGrow.apply : Prop :=
-  StepGrowAt (fun _ _ π => GrowObjs.apply π) (fun _ _ => 0) Fam.apply
-
-/-- `choose` reads its conditions and a body and interns nothing (`step_choose` takes the heap
-unchanged). -/
-def StepRefinesGrow.choose : Prop := StepGrowAt (fun _ _ _ => []) (fun _ _ => 0) Fam.choose
-
-/-- The objects of `prim`, `range`, `lower`, `upper`, `member`, `and`, `or` and `violate`: those of
-their outcome (`stepObjs`): the value, the violation of the sources of the operands (`strict`,
-`junction`), or a raise (`prim_out`, `raise` of `violate`); nothing before the memo has what they
-read (`gather`, `junction_reads` take the heap unchanged). -/
-def StepRefinesGrow.prim : Prop := StepGrowAt stepObjs (fun _ _ => 0) Fam.prim
-def StepRefinesGrow.strictOps : Prop := StepGrowAt stepObjs (fun _ _ => 0) Fam.strictOps
-def StepRefinesGrow.junction : Prop := StepGrowAt stepObjs (fun _ _ => 0) Fam.junction
-def StepRefinesGrow.violate : Prop := StepGrowAt stepObjs (fun _ _ => 0) Fam.violate
-
-/-- The objects of `unit` before the sizes are read: the size frame of each instance that an
-operand is (`size_places`, `make_frame`), once the memo has the operand. -/
-def GrowObjs.unitFrames (M : Memo) (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .unit fs => fs.filterMap fun f => match M ⟨π.frame, f.1⟩ with
-    | some (.val (.inst j)) => some (.frame j.sizeFrame)
-    | _ => none
-  | _ => []
-
-/-- The objects of `unit` and `sizeOf`: the size frames of `unit`, and those of the outcome
-(`unit_out`, `size_out`). -/
-def StepRefinesGrow.unitSize : Prop :=
-  StepGrowAt (fun c M π => GrowObjs.unitFrames M π ++ stepObjs c M π) (fun _ _ => 0) Fam.unitSize
-
-/-- The objects of `given` (`step_given`, `eval/given.rs`): the key of the member and the objects of
-reading the value the request supplies there (`reqObjs`), read in the frame of the `given` at the
-type of the member. Bound by an argument, the rule forces its thunk, which interns nothing. -/
-noncomputable def GrowObjs.given (c : Ctx) (M : Memo) (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .given l _ =>
-    match π.frame.instance.argument l with
-    | some _ => []
-    | none =>
-      match (c.prog.definitions[π.frame.instance.definition]?).bind (·.member l) with
-      | some m => RoomCount.reqObjs c M ⟨π.frame, l, m.ty⟩ (π.frame.instance.path ++ [.label l])
-      | none => []
-  | _ => []
-
-/-- `given` adds at most 7 cells besides its objects: the raises of a reading, all of the subject of
-the frame of the `given` (`wrong` and a wrong path of a factor raise `shape` of the type of the
-member, `reads_ratio` and `supplied_out` raise `withinExactLimit` of `mul` or `pow`, which are the
-only faults of a product of numbers): one subject, three sources and the violation of each. With no
-value supplied, the key and the raise of `present` are 4; a fallback adds the key only. -/
-def StepRefinesGrow.given : Prop := StepGrowAt GrowObjs.given (fun _ _ => 7) Fam.given
-
-/-! ### The list families -/
-
-/-- The elements of the list operand `l` in the frame `Φ`, from the memo `M`: the thunks of the
-list, or of the rows of a table (`Value.asList?`); none when the memo has no list there. -/
-def GrowObjs.listOf (M : Memo) (Φ : Frame) (l : Expr) : List Thunk :=
-  match M ⟨Φ, l⟩ with
-  | some (.val v) =>
-    match v.asList? with
-    | some ts => ts
-    | none => []
-  | _ => []
-
-/-- The objects of taking the elements `ts` of a list (`element`, cells.rs): the thunk of each
-element, and for a row of a table the value of its instance (`value_inst`, `thunk_ready`); the
-thunks of a list are cells the heap has. -/
-def GrowObjs.elems (ts : List Thunk) : List RoomLedger.SObj :=
-  ts.flatMap fun t => match t with
-    | .ready v => [.val v, .thunk t]
-    | .pending .. => [.thunk t]
-
-/-- The objects of `list` and `append`: the pending thunk of each element of `list`
-(`step_list`, `thunk_pending`), and the elements of both lists of `append` (`append_out`). -/
-def GrowObjs.listAppend (M : Memo) (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .list xs _ => xs.map fun e => .thunk (.pending e π.frame)
-  | .append a b => GrowObjs.elems (GrowObjs.listOf M π.frame a) ++
-      GrowObjs.elems (GrowObjs.listOf M π.frame b)
-  | _ => []
-
-/-- The objects of `list` and `append`, and those of their outcome (`value_list`, `strict`). -/
-def StepRefinesGrow.listAppend : Prop :=
-  StepGrowAt (fun c M π => GrowObjs.listAppend M π ++ stepObjs c M π) (fun _ _ => 0) Fam.listAppend
-
-/-- The objects of `top`: the elements of the list that it keeps (`top_out`, `as_list_prefix`). -/
-def GrowObjs.top (M : Memo) (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .top l _ => GrowObjs.elems (GrowObjs.listOf M π.frame l)
-  | _ => []
-
-/-- The objects of `top`, and those of its outcome (`value_list`, `raise`, `strict`). -/
-def StepRefinesGrow.top : Prop :=
-  StepGrowAt (fun c M π => GrowObjs.top M π ++ stepObjs c M π) (fun _ _ => 0) Fam.top
-
-/-- The frames of the elements `ts` of a list that the operator `op` reads in (`frame_extend`,
-`element_place`), as `elementPlaces`. -/
-def GrowObjs.extFrames (op : Expr) (Φ : Frame) (ts : List Thunk) : List Frame :=
-  ts.mapIdx fun j t => Φ.extend op t (j + 1)
-
-/-- The objects of `map`: the elements of the list, and for each the frame of the element and the
-pending thunk of the body there (`step_map`, `frame_extend`, `thunk_pending`). -/
-def GrowObjs.map (M : Memo) (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .map l body => GrowObjs.elems (GrowObjs.listOf M π.frame l) ++
-      (GrowObjs.extFrames π.expr π.frame (GrowObjs.listOf M π.frame l)).flatMap fun Φ' =>
-        [.frame Φ', .thunk (.pending body Φ')]
-  | _ => []
-
-/-- The objects of `map`, and those of its outcome (`value_list`). -/
-def StepRefinesGrow.map : Prop :=
-  StepGrowAt (fun c M π => GrowObjs.map M π ++ stepObjs c M π) (fun _ _ => 0) Fam.map
-
-/-- The objects of `first` and `last`: the element they take (`element`); forcing its thunk
-interns nothing. -/
-def GrowObjs.firstLast (M : Memo) (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .first l | .last l => GrowObjs.elems (GrowObjs.listOf M π.frame l)
-  | _ => []
-
-/-- The objects of `first` and `last`, and those of their outcome (the raise of `listNotEmpty`). -/
-def StepRefinesGrow.firstLast : Prop :=
-  StepGrowAt (fun c M π => GrowObjs.firstLast M π ++ stepObjs c M π) (fun _ _ => 0) Fam.firstLast
-
-/-- The objects of `any` and `all`: the elements of the list (`element`) and the frame of each
-element that the condition is read in (`element_place`, `junction_stop`, `element_reads`). -/
-def GrowObjs.anyAll (M : Memo) (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .any l _ | .all l _ => GrowObjs.elems (GrowObjs.listOf M π.frame l) ++
-      (GrowObjs.extFrames π.expr π.frame (GrowObjs.listOf M π.frame l)).map .frame
-  | _ => []
-
-/-- The objects of `any` and `all`, and those of their outcome (`junction`). -/
-def StepRefinesGrow.anyAll : Prop :=
-  StepGrowAt (fun c M π => GrowObjs.anyAll M π ++ stepObjs c M π) (fun _ _ => 0) Fam.anyAll
-
-/-- The objects of `filter` and `sort`: the elements of the list (`element`) and the frame of each
-element that the condition or the key is read in (`element_place`, `first_missing`,
-`element_reads`); `keep` and `sort_thunks` intern nothing. -/
-def GrowObjs.filterSort (M : Memo) (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .filter l _ | .sort l _ _ => GrowObjs.elems (GrowObjs.listOf M π.frame l) ++
-      (GrowObjs.extFrames π.expr π.frame (GrowObjs.listOf M π.frame l)).map .frame
-  | _ => []
-
-/-- The objects of `filter`, and those of its outcome (`value_list`, `strict`). -/
-def StepRefinesGrow.filter : Prop :=
-  StepGrowAt (fun c M π => GrowObjs.filterSort M π ++ stepObjs c M π) (fun _ _ => 0) Fam.filter
-
-/-- The objects of `sort`, and those of its outcome (`value_list`, `strict`). -/
-def StepRefinesGrow.sort : Prop :=
-  StepGrowAt (fun c M π => GrowObjs.filterSort M π ++ stepObjs c M π) (fun _ _ => 0) Fam.sort
-
-/-- The objects of `find`: the elements of the list (`element`) and the frame of each element that
-the condition is read in (`frame_extend`, `find_reads`); forcing the element found interns
-nothing. -/
-def GrowObjs.find (M : Memo) (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .find l _ => GrowObjs.elems (GrowObjs.listOf M π.frame l) ++
-      (GrowObjs.extFrames π.expr π.frame (GrowObjs.listOf M π.frame l)).map .frame
-  | _ => []
-
-/-- The objects of `find`, and those of its outcome (the raise of `match`). -/
-def StepRefinesGrow.find : Prop :=
-  StepGrowAt (fun c M π => GrowObjs.find M π ++ stepObjs c M π) (fun _ _ => 0) Fam.find
-
-/-- The values of the outcomes of the places `ps` in the memo `M`, in order; a place without a
-value gives none. -/
-def GrowObjs.values (M : Memo) (ps : List Place) : List Value :=
-  ps.filterMap fun p => match M p with
-    | some (.val v) => some v
-    | _ => none
-
-/-- The accumulator of the left fold of `op` from `acc` over `vs` at its first failing step, which
-`fold_out` interns (`value_of_operand`) for the requirement that names it; none when no step
-fails. -/
-noncomputable def GrowObjs.foldFault (c : Ctx) (op : Op) : Value → List Value → List RoomLedger.SObj
-  | _, [] => []
-  | acc, v :: vs =>
-    match op.apply c.δ [acc, v] with
-    | some (.ok r) => GrowObjs.foldFault c op r vs
-    | some (.error _) => operandObjs acc
-    | none => []
-
-/-- The objects of a sum of the values `xs` besides its outcome: the zero of its type (`zero_of`)
-and the accumulator of the fold at its failing step. -/
-noncomputable def GrowObjs.sumObjs (c : Ctx) (ty : Elem) (xs : List Value) : List RoomLedger.SObj :=
-  match zeroOf ty with
-  | some z => .val z :: GrowObjs.foldFault c .add z xs
-  | none => []
-
-/-- The objects of a product of the values `xs` besides its outcome: the accumulator of the fold
-at its failing step. -/
-noncomputable def GrowObjs.productObjs (c : Ctx) : List Value → List RoomLedger.SObj
-  | v :: vs => GrowObjs.foldFault c .mul v vs
-  | [] => []
-
-/-- The objects of `sum` and `product`: the elements of the list (`element`), the frame of each
-element that the body is read in (`element_place`), and the objects of the fold of the values of
-the body (`sum_out`, `product_out`). -/
-noncomputable def GrowObjs.sumProduct (c : Ctx) (M : Memo) (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .sum l body ty => GrowObjs.elems (GrowObjs.listOf M π.frame l) ++
-      (GrowObjs.extFrames π.expr π.frame (GrowObjs.listOf M π.frame l)).map .frame ++
-      GrowObjs.sumObjs c ty
-        (GrowObjs.values M (elementPlaces π.expr π.frame (GrowObjs.listOf M π.frame l) body))
-  | .product l body => GrowObjs.elems (GrowObjs.listOf M π.frame l) ++
-      (GrowObjs.extFrames π.expr π.frame (GrowObjs.listOf M π.frame l)).map .frame ++
-      GrowObjs.productObjs c
-        (GrowObjs.values M (elementPlaces π.expr π.frame (GrowObjs.listOf M π.frame l) body))
-  | _ => []
-
-/-- The objects of `sum` and `product`, and those of their outcome (`value_of_operand`, `raise`,
-`strict`). -/
-def StepRefinesGrow.sumProduct : Prop :=
-  StepGrowAt (fun c M π => GrowObjs.sumProduct c M π ++ stepObjs c M π) (fun _ _ => 0)
-    Fam.sumProduct
-
-/-! ### The keyed families -/
-
-/-- The instance that the element `t` of a list is, from the memo `M`: the value of a ready thunk,
-or the outcome of the place of a pending one (`Forces`), when it is an instance. -/
-def GrowObjs.forcedInst (M : Memo) : Thunk → Option Instance
-  | .ready (.inst j) => some j
-  | .pending e Φ =>
-    match M ⟨Φ, e⟩ with
-    | some (.val (.inst j)) => some j
-    | _ => none
-  | _ => none
-
-/-- The frames of the members of the key of the instance `j` (`keyPlaces`; `key_place`,
-`member_place`, `make_frame`). -/
-def GrowObjs.keyFrames (c : Ctx) (j : Instance) : List Frame :=
-  match c.prog.definitions[j.definition]? with
-  | some D => D.key.map j.frame
-  | none => []
-
-/-- The objects of `unique` and `index` (`step_keyed`, `eval/steps_lists.rs`): the frame of each
-member of the key of each element that is an instance (`key_read`, `key_place`, made when the member
-is read), and for the rows of a table the value of the instance of each row (`item_outcomes`,
-`value_inst`). The elements of a list are cells the heap has (`element_source`), so they intern
-nothing. -/
-def GrowObjs.keyed (c : Ctx) (M : Memo) (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .unique l | .index l =>
-    (match M ⟨π.frame, l⟩ with
-     | some (.val (.keyed rows)) => rows.map fun r => .val (.inst r.1)
-     | _ => []) ++
-    (GrowObjs.listOf M π.frame l).flatMap fun t =>
-      match GrowObjs.forcedInst M t with
-      | some j => (GrowObjs.keyFrames c j).map .frame
-      | none => []
-  | _ => []
-
-open Classical in
-/-- The parts of a violation whose sources are all about the frame `Φ`: the subject of the frame
-and each source. A raise of several requirements (`raise_all`, `Ctx.raiseAll`) interns them;
-`outObjs` has the violation itself. -/
-noncomputable def GrowObjs.violParts (c : Ctx) (Φ : Frame) : Outcome → List RoomLedger.SObj
-  | .violation S _ =>
-    if ∀ s ∈ S, s.subject = c.subject Φ then .subj (c.subject Φ) :: S.map .src else []
-  | .val _ => []
-
-/-- The parts of the violation that the rule of `π` gives (`violParts`), when it gives one. -/
-noncomputable def GrowObjs.raiseAll (c : Ctx) (M : Memo) (π : Place) : List RoomLedger.SObj :=
-  match stepOut c M π with
-  | some o => GrowObjs.violParts c π.frame o
-  | none => []
-
-/-- The objects of `unique` and `index`, the parts of the violation of their keys, and the objects
-of their outcome (`value_bool`, `intern_table`, `raise_all`, `strict`). -/
-def StepRefinesGrow.keyed : Prop :=
-  StepGrowAt (fun c M π => GrowObjs.keyed c M π ++ GrowObjs.raiseAll c M π ++ stepObjs c M π)
-    (fun _ _ => 0) Fam.keyed
-
-/-- `lookup` reads its table and keys and interns nothing before the memo has them (`gather`);
-its objects are those of its outcome (`lookup_out`: `value_inst` of the instance of the row found,
-or the raise of `match`; `strict`). -/
-def StepRefinesGrow.lookup : Prop := StepGrowAt stepObjs (fun _ _ => 0) Fam.lookup
-
-/-! ### Every place -/
-
-/-- **The objects that the rule of a place interns**, by the family of its expression: those of
-`StepRefinesGrow.<family>`. -/
-noncomputable def GrowObjs.all (c : Ctx) (M : Memo) (π : Place) : List RoomLedger.SObj :=
-  match π.expr with
-  | .boolean _ | .number _ | .text _ | .self => GrowObjs.leaf π
-  | .name _ | .binder _ => GrowObjs.nameBinder π
-  | .project .. => GrowObjs.project M π
-  | .apply .. => GrowObjs.apply π
-  | .given .. => GrowObjs.given c M π
-  | .unit _ | .sizeOf .. => GrowObjs.unitFrames M π ++ stepObjs c M π
-  | .prim .. | .range .. | .lower _ | .upper _ | .member .. | .and _ | .or _ | .violate ..
-  | .lookup .. => stepObjs c M π
-  | .choose .. => []
-  | .list .. | .append .. => GrowObjs.listAppend M π ++ stepObjs c M π
-  | .map .. => GrowObjs.map M π ++ stepObjs c M π
-  | .filter .. | .sort .. => GrowObjs.filterSort M π ++ stepObjs c M π
-  | .find .. => GrowObjs.find M π ++ stepObjs c M π
-  | .any .. | .all .. => GrowObjs.anyAll M π ++ stepObjs c M π
-  | .sum .. | .product .. => GrowObjs.sumProduct c M π ++ stepObjs c M π
-  | .top .. => GrowObjs.top M π ++ stepObjs c M π
-  | .first _ | .last _ => GrowObjs.firstLast M π ++ stepObjs c M π
-  | .unique _ | .index _ => GrowObjs.keyed c M π ++ GrowObjs.raiseAll c M π ++ stepObjs c M π
-
-/-- **The cells that the rule of a place adds besides its objects**: the 7 of the raises of a
-`given` (`StepRefinesGrow.given`), none at any other place. -/
-def growFlat (π : Place) : Nat :=
-  match π.expr with
-  | .given .. => 7
-  | _ => 0
-
-/-- **The cells of the rule of every place, relative to the objects it interns.** -/
-def StepRefinesGrow : Prop :=
-  StepRefinesGrow.leaf ∧ StepRefinesGrow.nameBinder ∧ StepRefinesGrow.project ∧
-  StepRefinesGrow.apply ∧ StepRefinesGrow.given ∧ StepRefinesGrow.unitSize ∧ StepRefinesGrow.prim ∧
-  StepRefinesGrow.strictOps ∧ StepRefinesGrow.junction ∧ StepRefinesGrow.choose ∧
-  StepRefinesGrow.violate ∧ StepRefinesGrow.listAppend ∧ StepRefinesGrow.map ∧
-  StepRefinesGrow.filter ∧ StepRefinesGrow.sort ∧ StepRefinesGrow.find ∧ StepRefinesGrow.anyAll ∧
-  StepRefinesGrow.sumProduct ∧ StepRefinesGrow.top ∧ StepRefinesGrow.firstLast ∧
-  StepRefinesGrow.keyed ∧ StepRefinesGrow.lookup
-
-/-- **The cells of the rule of any place**: `StepGrowAt` at the objects `GrowObjs.all` and the flat
-charge `growFlat`, for every expression. -/
-def StepGrowAll : Prop := StepGrowAt GrowObjs.all (fun _ π => growFlat π) (fun _ => True)
-
 /-! ## The helpers of the rule that read the memo -/
 
 /-- `force` of a thunk gives what `Forces` says: the places read and the outcome, or the place
 that is needed. -/
 def Helper.force : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (t : Usize) (T : Thunk),
-    StepEnvCore ctx heap c L memo es →
+    StepEnvCore ctx heap c memo es →
     ThunkRep ctx.program.exprs.nodes.val heap t.val T →
     (∀ rs o, eval.reads.force heap memo t = .ok (.Got rs o) →
       ∃ rs' o', DoneRep ctx.program.exprs.nodes.val heap rs o rs' o' ∧
@@ -898,9 +744,9 @@ def Helper.force : Prop :=
 
 /-- `gather` reads the places in order: the outcomes, or the first place with none. -/
 def Helper.gather : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (ps : Slice eval.outcome.Place) (ps' : List Place),
-    StepEnvCore ctx heap c L memo es →
+    StepEnvCore ctx heap c memo es →
     List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) ps.val ps' →
     (∀ os, eval.reads.gather memo ps = .ok (.Got os) →
       ∃ os', List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap) os os' ∧
@@ -923,45 +769,6 @@ rule that is not a `Step`). -/
 def NeedOfReads (M : Memo) (R : Memo → List Place → Prop) (q : Place) : Prop :=
   M q = none ∧ ∃ (M' : Memo) (rs : List Place), (∀ x v, M x = some v → M' x = some v) ∧ R M' rs ∧
     ∃ pre post, rs = pre ++ q :: post ∧ q ∉ pre ∧ ∀ r ∈ pre, M r ≠ none
-
-/-- `instance_at` finds the instance at a path that `InstanceAt` finds in the memo: it ends with
-`Found`, never `Need` and never a panic, and the instance and the places it read are those of the
-Lean (a path of a site is found in one way). The heap has room for the cells that it adds: three for
-each part of the key and a few more (`Heap::push` fails at `Usize.max`). -/
-def Helper.instanceAt : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (q : Usize) (k : Key),
-    StepEnvCore ctx heap c L memo es →
-    PathRep heap q.val k →
-    heap.cells.val.length + 3 * k.length + 8 < Usize.max →
-    ∀ i rs, InstanceAt c (Memo.ofEntries es) k i rs →
-      ∃ j rs' heap', eval.given.instance_at ctx heap memo q = .ok (.Found j rs', heap') ∧
-        HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧
-        InstanceRep ctx.program.exprs.nodes.val heap' j.val i ∧
-        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap') rs'.val rs
-
-/-- `instance_at` for a path that `InstanceAt` finds in an extension of the memo: it ends, with an
-instance that `InstanceAt` finds in the memo, or with the first place that the memo has no outcome
-of, which the extension reads after places that the memo has. -/
-def Helper.instanceAtNeed : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (q : Usize) (k : Key),
-    StepEnvCore ctx heap c L memo es →
-    PathRep heap q.val k →
-    heap.cells.val.length + 3 * k.length + 8 < Usize.max →
-    ∀ (M' : Memo) i rs, (∀ x v, Memo.ofEntries es x = some v → M' x = some v) →
-      InstanceAt c M' k i rs →
-      ∃ s heap', eval.given.instance_at ctx heap memo q = .ok (s, heap') ∧
-        HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧
-        match s with
-        | .Found j rs' =>
-          ∀ I rs'', InstanceRep ctx.program.exprs.nodes.val heap' j.val I →
-            List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap') rs'.val rs'' →
-            InstanceAt c (Memo.ofEntries es) k I rs''
-        | .Need p =>
-          (∃ πp, PlaceRep ctx.program.exprs.nodes.val heap' p πp) ∧
-            ∀ πp, PlaceRep ctx.program.exprs.nodes.val heap' p πp →
-              NeedOfReads (Memo.ofEntries es) (fun M'' rs => InstanceAt c M'' k i rs) πp
 
 /-! ## The reading of a supplied value -/
 
@@ -1005,37 +812,20 @@ def ReadsSupAt (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : 
         ∃ pre post, rs' = pre ++ πq :: post ∧ Memo.ofEntries es πq = none ∧
           ∀ r ∈ pre, Memo.ofEntries es r ≠ none)
 
-/-- How the Rust classifies a path that an amount names, for the Lean `PathMade` and `PathPending`
-of the key `k` (`Pending` holds the path before the first row that the request does not make, and
-the label of its list). -/
-def ClassRep (c : Ctx) (heap : eval.heap.Heap) : eval.given.PathClass → Key → Prop
-  | .Made, k => c.PathMade k
-  | .Pending b lb, k => ∃ (q' : Key) (l j : Nat) (rest : Key), PathRep heap b.val q' ∧
-      NatRep lb l ∧ k = q' ++ [.label l, .position j] ++ rest ∧ c.PathMade q' ∧
-      c.req (q' ++ [.label l]) = none ∧ c.PathPending k
-  | .Wrong, k => ¬ (c.PathMade k ∨ c.PathPending k)
-
-/-- `classify` of the path of a key says which of `PathMade`, `PathPending` or neither it is. -/
-def Helper.classify : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (q : Usize) (k : Key),
-    StepEnvCore ctx heap c L memo es → PathRep heap q.val k →
-    heap.cells.val.length + 8 * (k.length + 3) < Usize.max →
-    ∃ cls heap', eval.given.classify ctx heap q = .ok (cls, heap') ∧ HeapExtends heap heap' ∧
-      WfHeap ctx.program.exprs.nodes.val heap' ∧ ClassRep c heap' cls k
-
-/-- `path_read` of a classified path that is read (`PathRead`): what it gives is a `PathRead` of the
+/-- `path_read` of a known path that is read (`PathRead`): what it gives is a `PathRead` of the
 memo (and no other); and for every extension `M'` of the memo and every `PathRead` of `M'`, it gives
 the places and the outcome of it when the memo has every place that it reads, and otherwise the
-first place that it reads that the memo has not. -/
+first place that it reads that the memo has not. It asks room for two cells and for one more place
+only, since `reads_amount` calls it once for each factor, in a heap that the factors before have
+grown. -/
 def Helper.pathRead : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (q : Usize) (k : Key)
-    (cls : eval.given.PathClass),
-    StepEnvCore ctx heap c L memo es → PendingOk c (Memo.ofEntries es) → PathRep heap q.val k →
-    ClassRep c heap cls k → (c.PathMade k ∨ c.PathPending k) →
-    heap.cells.val.length + 8 * (k.length + 3) < Usize.max →
-    (∀ r heap', eval.given.path_read ctx heap memo q cls = .ok (r, heap') →
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry) (kp : eval.given.KnownPath) (k : Key),
+    StepEnvCore ctx heap c memo es → PendingOk c (Memo.ofEntries es) →
+    KnownPathRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) True kp k →
+    (c.PathMade k ∨ c.PathPending k) →
+    heap.cells.val.length + 2 ≤ Usize.max → kp.reads.val.length < Usize.max →
+    (∀ r heap', eval.given.path_read ctx heap memo kp = .ok (r, heap') →
       HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧
       match r with
       | .Ok (rs, o) =>
@@ -1046,10 +836,10 @@ def Helper.pathRead : Prop :=
     ∀ (M' : Memo) rs' o', (∀ x v, Memo.ofEntries es x = some v → M' x = some v) →
       PathRead c M' k o' rs' →
       ((∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
-        ∃ rs o heap', eval.given.path_read ctx heap memo q cls = .ok (.Ok (rs, o), heap') ∧
+        ∃ rs o heap', eval.given.path_read ctx heap memo kp = .ok (.Ok (rs, o), heap') ∧
           DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o') ∧
       ((¬ ∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
-        ∃ p heap' πp, eval.given.path_read ctx heap memo q cls = .ok (.Err p, heap') ∧
+        ∃ p heap' πp, eval.given.path_read ctx heap memo kp = .ok (.Err p, heap') ∧
           PlaceRep ctx.program.exprs.nodes.val heap' p πp ∧
           ∃ pre post, rs' = pre ++ πp :: post ∧ Memo.ofEntries es πp = none ∧
             ∀ r ∈ pre, Memo.ofEntries es r ≠ none)
@@ -1057,18 +847,21 @@ def Helper.pathRead : Prop :=
 /-- `reads_amount`: an amount that has the shape of the member: what each path gives
 (`PathsReadW`), then the sizes, as a strict operator (`ReadsSup.amount`). -/
 def Helper.readsAmount : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (s : eval.given.Sup) (n : math.rationals.Rational)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry) (known : eval.given.KnownPaths)
+    (s : eval.given.Sup) (n : math.rationals.Rational)
     (fs : Slice eval.request.ReqFactor) (Φ : Frame) (I : Instance) (l : Nat) (Tm : Ty) (M' : Meas)
     (nq : ℚ) (fl : List (Key × Nat × Nat × Int)),
-    StepEnvCore ctx heap c L memo es → PendingOk c (Memo.ofEntries es) →
+    StepEnvCore ctx heap c memo es → PendingOk c (Memo.ofEntries es) →
     SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm →
     Rational.Valid n → Rational.toQ n = nq →
     List.Forall₂ (ReqFactorRep heap) fs.val fl →
     Shape c I.definition l (.elem (.measure M')) (.amount nq fl) →
-    heap.cells.val.length + (ReqVal.amount nq fl).cost + 8 < Usize.max → CellsSmall heap →
+    KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) True known (.amount nq fl) →
+    KnownReadsRoom heap known (.amount nq fl) →
+    ReadRoom heap (16 + 4 * fl.length) → fl.length ≤ Usize.max / 64 → CellsSmall heap →
     ReadsSupAt ctx heap c es Φ I l Tm (.elem (.measure M')) (.amount nq fl)
-      (eval.given.reads_amount ctx heap memo s n fs)
+      (eval.given.reads_amount ctx heap memo known s n fs)
 
 /-! ## The pure functions of the rule -/
 
@@ -1272,14 +1065,14 @@ def Pure.sortThunks : Prop :=
 def Pure.sumOut : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (frame : Usize) (Φ : Frame)
     (ty : ir.syntax.Elem) (T : Elem) (vs : Slice Usize) (xs : List Value), PureEnv ctx heap c →
-    vs.val.length ≤ 2 ^ 30 →
+    vs.val.length ≤ Usize.max / 64 →
     FrameRep ctx.program.exprs.nodes.val heap frame.val Φ → ElemRep ty T →
     ValuesRep ctx.program.exprs.nodes.val heap vs xs → Lists.FoldSide .add T xs →
     GivesOutcome ctx heap (eval.lists.sum_out ctx heap frame ty vs) (Ir.sumOut c Φ T xs)
 
 def Pure.productOut : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (frame : Usize) (Φ : Frame)
-    (vs : Slice Usize) (xs : List Value), PureEnv ctx heap c → vs.val.length ≤ 2 ^ 30 →
+    (vs : Slice Usize) (xs : List Value), PureEnv ctx heap c → vs.val.length ≤ Usize.max / 64 →
     FrameRep ctx.program.exprs.nodes.val heap frame.val Φ →
     ValuesRep ctx.program.exprs.nodes.val heap vs xs → (∃ T, Lists.FoldSide .mul T xs) →
     GivesOutcome ctx heap (eval.lists.product_out ctx heap frame vs) (Ir.productOut c Φ xs)
@@ -1340,7 +1133,7 @@ a radical. Each such size has passed the numeric and positivity checks. -/
 def F1.ScaleInputs (xs : List Value) (count : Nat) : Prop :=
   xs.length = count → (∃ (j : Nat) (r : Radical) (D : Dimension),
     xs[j]? = some (.radical r D)) →
-    xs.length ≤ 2 ^ 51 ∧ ∃ ss, List.Forall₂ (fun x s => scaleFactor x = some s) xs ss
+    xs.length ≤ Usize.max / 8 ∧ ∃ ss, List.Forall₂ (fun x s => scaleFactor x = some s) xs ss
 
 /-- `unitOut`: the product of the sizes of units to their exponents, as an amount. -/
 def Pure.unitOut : Prop :=
@@ -1395,10 +1188,11 @@ def PureRefines : Prop :=
 /-! ## The machine -/
 
 /-- The machine meets the laws of the functions when the rule of every place does (the pure
-functions are not needed here): `eval`, `sweep`, `total` and `explain` end, give the answers of their
-laws within the bound, for the root places, the swept places and every place of the request. -/
-def MachineOfStep : Prop :=
+functions are not needed here): `eval`, `sweep`, `total` and `explain` end, and give the answers of
+their laws for the root places, the swept places and every place of the request, or stop for the
+work of the answer. -/
+def MachineOfStep (W : Works) : Prop :=
   StepRefines → StepCursor → NewRefines → (∀ c, Determinism c) →
-    EvalRefines ∧ SweepRefines ∧ TotalRefines ∧ ExplainRefines
+    EvalRefines W ∧ SweepRefines W ∧ TotalRefines W ∧ ExplainRefines W
 
 end Lemma.Link

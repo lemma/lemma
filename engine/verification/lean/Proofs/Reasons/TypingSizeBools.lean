@@ -90,11 +90,11 @@ theorem size_reads_given_spec {rp : ir.program.Program} {ra : ir.annotations.Ann
     (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul) :
     plan.typing_reasons.size_reads_given rp ra d rows ⦃ b =>
       b = true ↔ ∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
-        (Expr.occ 0 (A.size dl ml ul) r.size).any (fun x => decide x.1.IsGiven) = true ⦄ := by
+        (Expr.occ (A.size dl ml ul) r.size).any (fun x => decide x.1.IsGiven) = true ⦄ := by
   unfold plan.typing_reasons.size_reads_given plan.typing_reasons.size_reads_given_loop
   have h := rows_fold_or hdr hrows
     (fun found k => plan.typing_reasons.size_reads_given_loop.body rp ra d rows found k)
-    (fun t r => (Expr.occ 0 (A.size dl ml ul) r.size).any (fun x => decide x.1.IsGiven) = true)
+    (fun t r => (Expr.occ (A.size dl ml ul) r.size).any (fun x => decide x.1.IsGiven) = true)
     (by
       intro acc k hk
       unfold plan.typing_reasons.size_reads_given_loop.body

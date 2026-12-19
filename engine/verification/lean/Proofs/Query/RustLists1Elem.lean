@@ -1,6 +1,7 @@
 module
 
 public import Proofs.Query.RustLists1Comp
+public import Proofs.Query.RustOutcome
 public import Proofs.Steps.CursorBase
 public import Proofs.Steps.ListsFound
 public import Proofs.Steps.ListsOperand
@@ -59,8 +60,9 @@ theorem element_places_spec (hw : WfHeap nodes heap) (hprog : WfExprs nodes)
     eval.query.astep.lists.element_places heap place list expr ⦃ r =>
       Grew nodes heap r.2 (3 * ts.length) ∧ List.Forall₂ (fun (i : Usize) t => ThunkRep nodes r.2 i.val t) r.1.1.val ts ∧
       List.Forall₂ (PlaceRep nodes r.2) r.1.2.val (elementPlaces op Φ ts cond) ⦄ := by
-  have hlen : ts.length ≤ 2 ^ 30 := hroom.asList_len hx hts
-  have hr1 := hroom.1
+  have hlen : ts.length ≤ Usize.max / 64 := hroom.asList_len hx hts
+  have hr1 : heap.cells.val.length ≤ Usize.max / 8 := hroom.1
+  have hbig : 4294967295 ≤ Usize.max := by scalar_tac
   unfold eval.query.astep.lists.element_places
   obtain ⟨n, hn, hnv⟩ := spec_imp_exists (length_spec (nodes := nodes) (heap := heap) list hx hts)
   rw [hn, bind_ok]
@@ -96,7 +98,7 @@ theorem element_places_spec (hw : WfHeap nodes heap) (hprog : WfExprs nodes)
         obtain ⟨i, hi, hiv⟩ := Cursor.usize_succ (k := k) (by omega)
         rw [hi, bind_ok]
         have hg01 : Grew nodes heap h1 (3 * k.val + 2) := hg.trans hg1
-        have hnat : NatRep i (k.val + 1) := ⟨hiv, by unfold nameLimit; omega⟩
+        have hnat : WordRep i (k.val + 1) := ⟨hiv, by unfold wordLimit; scalar_tac⟩
         obtain ⟨⟨p, h2⟩, hep, hg2, hp⟩ := spec_imp_exists
           (element_place_spec h1 place.expr place.frame t i expr Φ op ts[k.val] (k.val + 1) cond
             hg1.2.1 hprog (by have := hg01.2.2.1; omega) (heapExtends_frame hg01.1 hΦ) hop ht hnat
@@ -173,7 +175,7 @@ theorem forced_of_pending (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     (hsz : ∀ ρ ∈ gv, (R ρ).rep.size + 2 ≤ Usize.max)
     {t : Usize} {e : Expr} {Ψ : Frame} (ht : ThunkRep nodes heap t.val (.pending e Ψ)) :
     eval.query.astep.lists.forced_of heap look t ⦃ r => r.2 = heap ∧
-      (∀ q, r.1 = .Err q → PlaceRep nodes heap q ⟨Ψ, e⟩ ∧ (⟨Ψ, e⟩ : Place) ∉ gv) ∧
+      (∀ x, r.1 = .Err x → ∃ q, x = .Need q ∧ PlaceRep nodes heap q ⟨Ψ, e⟩ ∧ (⟨Ψ, e⟩ : Place) ∉ gv) ∧
       (∀ y, r.1 = .Ok y → (⟨Ψ, e⟩ : Place) ∈ gv ∧
         (y = none ↔ (R ⟨Ψ, e⟩).rep.isEmptyB = true) ∧
         ∀ a q, y = some (a, q) → RepRep nodes heap a (R ⟨Ψ, e⟩).rep ∧
@@ -186,11 +188,11 @@ theorem forced_of_pending (hn : WfExprs nodes) (hw : WfHeap nodes heap)
   rw [hr1, bind_ok]
   cases r1 with
   | Err q' =>
-    obtain ⟨rfl, hπg⟩ := (hr1e q').mp rfl
+    obtain ⟨hq', hπg⟩ := (hr1e q').mp rfl
     simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err']
     refine (spec_ok _).mpr ⟨rfl, fun q hq => ?_, fun y hy => by cases hy⟩
     cases hq
-    exact ⟨hp, hπg⟩
+    exact ⟨p, hq', hp, hπg⟩
   | Ok val =>
     obtain ⟨hπg, hvr⟩ := hr1o val rfl
     simp only [QueryWorld.branch_ok', bind_ok]

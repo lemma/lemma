@@ -36,11 +36,12 @@ noncomputable def encMeasureDecl : MeasureDecl → ir.program.MeasureDecl
   | .own => .Own
   | .derived fs => .Derived (vecOf (fs.map fun p => (uz p.1, iz p.2)))
 
-theorem exists_program (P : Program) (hN : P.Named) (hC : P.Counted) :
+theorem exists_program (P : Program) (hN : P.Named) (hC : P.Counted)
+    (hw : measureLimit = nameLimit) :
     ∃ rp : ir.program.Program, ProgramRep rp P ∧ WfProgram rp ∧
       rp.exprs.nodes.val.length < nameLimit ∧
       rp.exprs.slots.val.length ≤ max 16 (4 * rp.exprs.nodes.val.length) := by
-  obtain ⟨nodes, f, hlen, small, hwf, hrep⟩ := exists_exprTable P hN hC
+  obtain ⟨nodes, f, hlen, small, hwf, hrep⟩ := exists_exprTable P hN hC hw
   obtain ⟨hroot, hmeas, hdefs, -⟩ := hN
   obtain ⟨cdefs, cmeas, cmeasC, cdefsC, -, -, -, -⟩ := hC
   have hle : ∀ {α : Type} (l : List α), l.length < nameLimit → l.length ≤ Usize.max :=
@@ -64,7 +65,7 @@ theorem exists_program (P : Program) (hN : P.Named) (hC : P.Counted) :
     refine ⟨?_, ?_, ?_⟩
     · refine vecOf_forall₂ (hle _ cm) fun m hm => ?_
       obtain ⟨h1, h2, h3⟩ := hmem m hm
-      exact ⟨uz_natRep h1, tyRep_enc h3 (cty m hm), uz_natRep h2,
+      exact ⟨uz_natRep h1, tyRep_enc h3 (cty m hm) hw, uz_natRep h2,
         hrep' m.expr ⟨D, hD, Or.inl ⟨m, hm, Relation.ReflTransGen.refl⟩⟩⟩
     · refine vecOf_forall₂ (R := NatRep) (hle _ ck) fun l hl => ?_
       exact uz_natRep (hkey l hl)

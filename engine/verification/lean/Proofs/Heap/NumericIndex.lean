@@ -1,5 +1,5 @@
 module
-public import Proofs.Bytes.TableSlots
+public import Proofs.Table.Slots
 
 /-! A structural index for exact operations. Each entry refers to its original
 node, including after a rebuild of the probing table. -/

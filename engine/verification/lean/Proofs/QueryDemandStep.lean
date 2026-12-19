@@ -19,7 +19,7 @@ namespace Demand
 
 open Ren QueryDepthW QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits} {ch : Key → Key}
+variable {w : World} {A : Annotations} {ch : Key → Key}
 
 /-! ## Leaves read nothing -/
 
@@ -147,7 +147,7 @@ theorem unitKeys_walk {π : Place} : WalkKeys w (UnitKeys w π) := by
   exact toUnit_keys hs k hk hb
 
 /-- **What a good place demands is finitely many places.** -/
-theorem demands_finite (E : Env w A L) {π : Place} (hg : GoodP w A π) :
+theorem demands_finite (E : Env w A) {π : Place} (hg : GoodP w A π) :
     {σ | Demands w π σ}.Finite := by
   refine (((E.branch π hg).1).union (walk_finite E (unitKeys_walk (π := π)))).subset ?_
   intro σ hσ
@@ -156,7 +156,7 @@ theorem demands_finite (E : Env w A L) {π : Place} (hg : GoodP w A π) :
   | unit hf hw => exact Or.inr (walk_mono (fun k hk => ⟨_, hf, hk⟩) hw)
 
 /-- **What a good place demands is good: a read below it, or a leaf when it is none.** -/
-theorem demands_props (E : Env w A L) {π σ : Place} (hg : GoodP w A π) (h : Demands w π σ) :
+theorem demands_props (E : Env w A) {π σ : Place} (hg : GoodP w A π) (h : Demands w π σ) :
     GoodP w A σ ∧ ((MayRead' w π σ ∧ μ w A σ < μ w A π) ∨ (LeafW w σ ∧ ¬ LeafW w π)) := by
   cases h with
   | read h =>
@@ -199,7 +199,7 @@ theorem ν_eq {π π' : Place} (hl : LeafW w π' ↔ LeafW w π) (hμ : μ w A �
     simp [h, h', hμ]
 
 /-- What the canonical place of a good place demands is good and below it in `ν`. -/
-theorem demandStep_props (E : Env w A L) (hch : ClassChoice w ch) {ρ π σ : Place}
+theorem demandStep_props (E : Env w A) (hch : ClassChoice w ch) {ρ π σ : Place}
     (hg : GoodP w A ρ) (hc : Canon w ch 0 ρ π) (hd : Demands w π σ) :
     GoodP w A σ ∧ ν w A σ < ν w A ρ := by
   obtain ⟨c1, c2, c3, -⟩ := canon_props E hch hc
@@ -214,7 +214,7 @@ theorem demandStep_props (E : Env w A L) (hch : ClassChoice w ch) {ρ π σ : Pl
   · exact ν_lt_leaf hl (fun hL => hnl (c3.mpr hL))
 
 /-- **One step of the demand from a good place goes to a good place below it in `ν`.** -/
-theorem step_props (E : Env w A L) (hch : ClassChoice w ch) {ρ σ : Place} (hg : GoodP w A ρ)
+theorem step_props (E : Env w A) (hch : ClassChoice w ch) {ρ σ : Place} (hg : GoodP w A ρ)
     (h : Step w ch ρ σ) : GoodP w A σ ∧ ν w A σ < ν w A ρ := by
   rcases h with ⟨π, hc, hd⟩ | ⟨R, hm, hw⟩ | ⟨π, τ, hc, hq, hc'⟩
   · exact demandStep_props E hch hg hc hd
@@ -234,7 +234,7 @@ theorem step_props (E : Env w A L) (hch : ClassChoice w ch) {ρ σ : Place} (hg 
     exact ⟨c1.mpr hgτ, (ν_eq c3 c2 c4).trans_lt hlt⟩
 
 /-- **One step of the demand from a good place goes to finitely many places.** -/
-theorem step_finite (E : Env w A L) (hch : ClassChoice w ch) {ρ : Place} (hg : GoodP w A ρ) :
+theorem step_finite (E : Env w A) (hch : ClassChoice w ch) {ρ : Place} (hg : GoodP w A ρ) :
     {σ | Step w ch ρ σ}.Finite := by
   have hO : ∀ π, Canon w ch 0 ρ π → {τ | OpenRead w π τ}.Finite := fun π hπ =>
     ((E.branch π ((canon_props E hch hπ).1.mpr hg)).1).subset fun _ hτ => Ren.openRead_mayRead hτ

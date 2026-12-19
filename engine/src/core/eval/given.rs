@@ -4,8 +4,8 @@
 
 use crate::eval::cells::{
     frame_instance, instance_argument, instance_definition, instance_of_value, instance_path,
-    make_frame, make_instance, member_place, path_push, path_segments, thunk_ready, value_inst,
-    value_list, value_num,
+    make_frame, make_instance, member_place, path_push, thunk_ready, value_inst, value_list,
+    value_num,
 };
 use crate::eval::context::{same_wide_dimension, Ctx};
 use crate::eval::copies::{copy_elem, copy_tail, copy_ty, two_ids};
@@ -13,7 +13,8 @@ use crate::eval::heap::{number_draft, Cell, Draft, Heap, MeasDraft, Requirement,
 use crate::eval::lists::range_out;
 use crate::eval::outcome::{Memo, Outcome, Place, Stepped};
 use crate::eval::outcomes::{prim_out, raise, strict, Strict};
-use crate::eval::reads::{force, gather, get, pass, Forced, Gathered};
+use crate::eval::paths::PathIndex;
+use crate::eval::reads::{copy_places, force, gather, get, pass, Forced, Gathered};
 use crate::eval::request::{ratio_unit_size, ReqFactor, ReqVal};
 use crate::eval::units::size_places;
 use crate::ir::program::Node;
@@ -30,16 +31,19 @@ struct Sup {
     ty: Ty,
 }
 
-/// `given`: an argument, a supplied value, a fallback or `present` (Lean `Step.given*`).
+/// `given` of a label with its fallback: an argument, a supplied value, the fallback or `present`
+/// (Lean `Step.given*`). The caller follows the paths that a supplied value names: `known` has what
+/// it found.
 pub fn step_given(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     place: Place,
-    l: usize,
-    fallback: Option<usize>,
+    declared: (usize, Option<usize>),
     cursor: usize,
+    known: &KnownPaths,
 ) -> Stepped {
+    let (l, fallback) = declared;
     let instance = frame_instance(heap, place.frame);
     match instance_argument(heap, instance, l) {
         Some(t) => match force(heap, memo, t) {
@@ -64,7 +68,7 @@ pub fn step_given(
                                 label: l,
                                 ty: copy_ty(&m.ty),
                             };
-                            reads_top(ctx, heap, memo, &sup, rv, cursor)
+                            reads_top(ctx, heap, memo, known, &sup, rv, cursor)
                         }
                     }
                 }
@@ -110,11 +114,11 @@ fn measure_exponents(fs: &[ReqFactor]) -> Vec<(usize, i64)> {
 
 /// Whether every unit that an amount names exists, at an instance site, and ranks lower than the
 /// member (the units clause of Lean `Shape.amount`).
-fn units_ok(ctx: Ctx, heap: &Heap, s: &Sup, fs: &[ReqFactor]) -> bool {
+fn units_ok(ctx: Ctx, known: &KnownPaths, s: &Sup, fs: &[ReqFactor]) -> bool {
     let mut ok = true;
     let mut i = 0;
     while ok && i < fs.len() {
-        ok = match ctx.site(heap, fs[i].path) {
+        ok = match known.of(fs[i].path).site {
             None => false,
             Some(dd) => {
                 ctx.size_row(dd, fs[i].measure, fs[i].unit).is_some()
@@ -128,7 +132,7 @@ fn units_ok(ctx: Ctx, heap: &Heap, s: &Sup, fs: &[ReqFactor]) -> bool {
 }
 
 /// The shape of a request value of an element type that is no range (Lean `Shape`).
-fn shape_leaf(ctx: Ctx, heap: &Heap, s: &Sup, e: &Elem, rv: &ReqVal) -> bool {
+fn shape_leaf(ctx: Ctx, known: &KnownPaths, s: &Sup, e: &Elem, rv: &ReqVal) -> bool {
     match (e, rv) {
         (Elem::Boolean, ReqVal::Bool(_)) => true,
         (Elem::Number, ReqVal::Num(q)) => rationals::fits(q),
@@ -136,7 +140,7 @@ fn shape_leaf(ctx: Ctx, heap: &Heap, s: &Sup, e: &Elem, rv: &ReqVal) -> bool {
         (Elem::Measure(Meas::Dimension(dim)), ReqVal::Amount(n, fs)) => {
             rationals::fits(n)
                 && !fs.is_empty()
-                && units_ok(ctx, heap, s, fs)
+                && units_ok(ctx, known, s, fs)
                 && same_wide_dimension(&ctx.factors_dimension(&measure_exponents(fs)), dim)
         }
         (Elem::Measure(Meas::Ratio), ReqVal::Ratio(n, _)) => rationals::fits(n),
@@ -153,15 +157,15 @@ fn range_end_elem(r: &RangeOf) -> Elem {
 }
 
 /// The shape of a request value of an element type (Lean `Shape`).
-fn shape_elem(ctx: Ctx, heap: &Heap, s: &Sup, e: &Elem, rv: &ReqVal) -> bool {
+fn shape_elem(ctx: Ctx, known: &KnownPaths, s: &Sup, e: &Elem, rv: &ReqVal) -> bool {
     match (e, rv) {
         (Elem::Range(r), ReqVal::Range(a, b)) => {
             let end = range_end_elem(r);
-            shape_leaf(ctx, heap, s, &end, &ctx.request.values[*a])
-                && shape_leaf(ctx, heap, s, &end, &ctx.request.values[*b])
+            shape_leaf(ctx, known, s, &end, &ctx.request.values[*a])
+                && shape_leaf(ctx, known, s, &end, &ctx.request.values[*b])
         }
         (Elem::Range(_), _) => false,
-        _ => shape_leaf(ctx, heap, s, e, rv),
+        _ => shape_leaf(ctx, known, s, e, rv),
     }
 }
 
@@ -171,14 +175,14 @@ pub fn no_instance(e: &Elem) -> bool {
 }
 
 /// The shape of a request value of the type of a member (Lean `Shape`).
-fn shape_top(ctx: Ctx, heap: &Heap, s: &Sup, rv: &ReqVal) -> bool {
+fn shape_top(ctx: Ctx, known: &KnownPaths, s: &Sup, rv: &ReqVal) -> bool {
     match (&s.ty, rv) {
-        (Ty::Elem(e), _) => shape_elem(ctx, heap, s, e, rv),
+        (Ty::Elem(e), _) => shape_elem(ctx, known, s, e, rv),
         (Ty::List(e), ReqVal::List(items)) => {
             let mut ok = no_instance(e);
             let mut i = 0;
             while ok && i < items.len() {
-                ok = shape_elem(ctx, heap, s, e, &ctx.request.values[items[i]]);
+                ok = shape_elem(ctx, known, s, e, &ctx.request.values[items[i]]);
                 i += 1;
             }
             ok
@@ -191,29 +195,28 @@ fn shape_top(ctx: Ctx, heap: &Heap, s: &Sup, rv: &ReqVal) -> bool {
 
 /// A request value has the shape of the type of the member `label` of the instance of a frame
 /// (Lean `Shape`, for the definition of the instance).
-pub(crate) fn shape_of_member(
+pub fn shape_of_member(
     ctx: Ctx,
     heap: &Heap,
     frame: usize,
     label: usize,
-    ty: &Ty,
     rv: usize,
+    known: &KnownPaths,
 ) -> bool {
     let instance = frame_instance(heap, frame);
+    let definition = instance_definition(heap, instance);
+    let ty = match ctx.member(definition, label) {
+        Some(m) => copy_ty(&m.ty),
+        None => panic!("BUG: a given is of a member of the definition of its frame"),
+    };
     let s = Sup {
         frame,
         instance,
-        definition: instance_definition(heap, instance),
+        definition,
         label,
-        ty: copy_ty(ty),
+        ty,
     };
-    shape_top(ctx, heap, &s, &ctx.request.values[rv])
-}
-
-/// A path passes through a row that the request does not give and that may yet be given (Lean
-/// `Ctx.PathPending`).
-pub(crate) fn path_pending(ctx: Ctx, heap: &mut Heap, q: usize) -> bool {
-    matches!(classify(ctx, heap, q), PathClass::Pending(_, _))
+    shape_top(ctx, known, &s, &ctx.request.values[rv])
 }
 
 /// A value of the wrong shape is the violation `shape` (Lean `ReadsSup.wrong`).
@@ -231,9 +234,17 @@ fn split(step: Stepped) -> Result<(Vec<Place>, Outcome), Place> {
 }
 
 /// The reading of a value that is no range and no list (Lean `ReadsSup`).
-fn reads_leaf(ctx: Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, e: &Elem, id: usize) -> Stepped {
+fn reads_leaf(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    known: &KnownPaths,
+    s: &Sup,
+    e: &Elem,
+    id: usize,
+) -> Stepped {
     let rv = &ctx.request.values[id];
-    if !shape_leaf(ctx, heap, s, e, rv) {
+    if !shape_leaf(ctx, known, s, e, rv) {
         return wrong(ctx, heap, s);
     }
     match rv {
@@ -246,7 +257,7 @@ fn reads_leaf(ctx: Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, e: &Elem, id: usi
             let v = heap.intern(Draft::Text(t));
             Stepped::Done(Vec::new(), Outcome::Val(v))
         }
-        ReqVal::Amount(n, fs) => reads_amount(ctx, heap, memo, s, n, fs),
+        ReqVal::Amount(n, fs) => reads_amount(ctx, heap, memo, known, s, n, fs),
         ReqVal::Ratio(n, u) => reads_ratio(ctx, heap, s, n, *u),
         _ => panic!("BUG: no rule applies: a value of the shape of a leaf is a leaf"),
     }
@@ -278,21 +289,29 @@ fn reads_ratio(
 }
 
 /// The reading of a value of an element type, a range included (Lean `ReadsSup`).
-fn reads_elem(ctx: Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, e: &Elem, id: usize) -> Stepped {
+fn reads_elem(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    known: &KnownPaths,
+    s: &Sup,
+    e: &Elem,
+    id: usize,
+) -> Stepped {
     match e {
         Elem::Range(r) => {
             let rv = &ctx.request.values[id];
-            if !shape_elem(ctx, heap, s, e, rv) {
+            if !shape_elem(ctx, known, s, e, rv) {
                 return wrong(ctx, heap, s);
             }
             match rv {
                 ReqVal::Range(a, b) => {
                     let end = range_end_elem(r);
-                    let (ra, oa) = match split(reads_leaf(ctx, heap, memo, s, &end, *a)) {
+                    let (ra, oa) = match split(reads_leaf(ctx, heap, memo, known, s, &end, *a)) {
                         Ok(x) => x,
                         Err(p) => return Stepped::Need(p, 0),
                     };
-                    let (rb, ob) = match split(reads_leaf(ctx, heap, memo, s, &end, *b)) {
+                    let (rb, ob) = match split(reads_leaf(ctx, heap, memo, known, s, &end, *b)) {
                         Ok(x) => x,
                         Err(p) => return Stepped::Need(p, 0),
                     };
@@ -316,25 +335,33 @@ fn reads_elem(ctx: Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, e: &Elem, id: usi
                 _ => panic!("BUG: no rule applies: a value of the shape of a range is a range"),
             }
         }
-        _ => reads_leaf(ctx, heap, memo, s, e, id),
+        _ => reads_leaf(ctx, heap, memo, known, s, e, id),
     }
 }
 
 /// The reading of a supplied value of the type of the member (Lean `ReadsSup`). The items of a
 /// list are read from the item `cursor`, up to the first that needs a place; when none does, all
 /// of them are read in one pass.
-fn reads_top(ctx: Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, id: usize, cursor: usize) -> Stepped {
+fn reads_top(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    known: &KnownPaths,
+    s: &Sup,
+    id: usize,
+    cursor: usize,
+) -> Stepped {
     let rv = &ctx.request.values[id];
-    if !shape_top(ctx, heap, s, rv) {
+    if !shape_top(ctx, known, s, rv) {
         return wrong(ctx, heap, s);
     }
     match (&s.ty, rv) {
-        (Ty::Elem(e), _) => reads_elem(ctx, heap, memo, s, &copy_elem(e), id),
+        (Ty::Elem(e), _) => reads_elem(ctx, heap, memo, known, s, &copy_elem(e), id),
         (Ty::List(e), ReqVal::List(items)) => {
             let e = copy_elem(e);
             let mut i = cursor;
             while i < items.len() {
-                if let Err(p) = split(reads_elem(ctx, heap, memo, s, &e, items[i])) {
+                if let Err(p) = split(reads_elem(ctx, heap, memo, known, s, &e, items[i])) {
                     return Stepped::Need(p, i);
                 }
                 i += 1;
@@ -343,7 +370,7 @@ fn reads_top(ctx: Ctx, heap: &mut Heap, memo: &Memo, s: &Sup, id: usize, cursor:
             let mut os = Vec::new();
             let mut i = 0;
             while i < items.len() {
-                let (r, o) = match split(reads_elem(ctx, heap, memo, s, &e, items[i])) {
+                let (r, o) = match split(reads_elem(ctx, heap, memo, known, s, &e, items[i])) {
                     Ok(x) => x,
                     Err(_) => panic!("BUG: an item before the cursor needs a place"),
                 };
@@ -394,164 +421,173 @@ fn rows_list(heap: &mut Heap, s: &Sup, definition: usize, n: usize) -> Stepped {
 /// How a path that an amount names is read (Lean `PathMade`, `PathPending`): the request makes
 /// every row on it; or the first row on it is of a list that a `given` with no fallback holds,
 /// which the request does not give; or neither.
-enum PathClass {
+#[derive(Clone, Copy)]
+pub enum PathClass {
     Made,
     /// The path before the first row that is not made, and the label of its list.
     Pending(usize, usize),
     Wrong,
 }
 
-/// Whether a path that passes through a row of a list nobody gives may yet be given: the list is
-/// a `given` with no fallback that no application binds.
-fn may_yet_be_given(ctx: Ctx, heap: &Heap, before: usize, label: usize) -> bool {
-    match ctx.site(heap, before) {
+/// Whether a list that nobody gives may yet be given, the member `label` of a site of the
+/// definition `site`, unless an application binds it: it is a `given` with no fallback.
+pub fn may_yet_be_given(ctx: Ctx, site: Option<usize>, label: usize) -> bool {
+    match site {
         None => false,
         Some(d) => match ctx.member(d, label) {
             None => false,
             Some(m) => match &ctx.program.exprs.nodes[m.expr] {
-                Node::Given(l, None) => *l == label && !ctx.sealed(heap, before, label),
+                Node::Given(l, None) => *l == label,
                 _ => false,
             },
         },
     }
 }
 
-/// Classify a path that an amount names.
-fn classify(ctx: Ctx, heap: &mut Heap, q: usize) -> PathClass {
-    let segs = path_segments(heap, q);
-    let mut current = 0;
-    let mut i = 0;
-    while i < segs.len() {
-        if let Seg::Label(l) = segs[i] {
-            if i + 1 < segs.len() {
-                if let Seg::Position(j) = segs[i + 1] {
-                    let key = path_push(heap, current, Seg::Label(l));
-                    let given = ctx.request.lookup(key);
-                    let made = match given {
-                        Some(id) => match &ctx.request.values[id] {
-                            ReqVal::Rows(n) => 1 <= j && j <= *n,
-                            _ => false,
-                        },
-                        None => false,
-                    };
-                    if !made {
-                        return if given.is_none() && may_yet_be_given(ctx, heap, current, l) {
-                            PathClass::Pending(current, l)
-                        } else {
-                            PathClass::Wrong
-                        };
-                    }
-                }
-            }
-        }
-        current = path_push(heap, current, segs[i]);
-        i += 1;
+/// Whether the request makes the row at the position `j` of the list at a key, when it gives that
+/// list.
+pub fn row_made(ctx: Ctx, key: usize, j: usize) -> Option<bool> {
+    match ctx.request.lookup(key) {
+        Some(id) => match &ctx.request.values[id] {
+            ReqVal::Rows(n) => Some(1 <= j && j <= *n),
+            _ => Some(false),
+        },
+        None => None,
     }
-    PathClass::Made
 }
 
-/// The instance at a path, with the places read to find it, or the place that is needed (Lean
-/// `InstanceAt`).
-enum InstanceAt {
-    Need(Place),
-    Found(usize, Vec<Place>),
+/// What the caller of the rule of `given` knows of a path that the supplied value names.
+pub struct KnownPath {
+    pub path: usize,
+    /// The definition of the site at the path.
+    pub site: Option<usize>,
+    pub class: PathClass,
+    /// The instance that finding the instance at the path gives: that at the path when the request
+    /// makes every row on it, or that of the first list on it that may yet be given. None for a
+    /// path that is wrong.
+    pub instance: Option<usize>,
+    /// The places read to find that instance, when the caller wants them among the reads of the
+    /// rule.
+    pub reads: Vec<Place>,
 }
 
-/// The instance at a path: from the root, an application or a row of a list at each step.
-fn instance_at(ctx: Ctx, heap: &mut Heap, memo: &Memo, q: usize) -> InstanceAt {
-    let segs = path_segments(heap, q);
-    let mut instance = make_instance(heap, ctx.program.root, 0, Vec::new());
-    let mut path = 0;
-    let mut reads: Vec<Place> = Vec::new();
-    let mut i = 0;
-    while i < segs.len() {
-        match segs[i] {
-            Seg::Application(n) => {
-                let d = instance_definition(heap, instance);
-                let (owner, e) = match ctx.application(d, n) {
-                    Some(x) => x,
-                    None => panic!("BUG: no rule applies: a site path names an application"),
-                };
-                let frame = make_frame(heap, instance, owner);
-                let p = Place { frame, expr: e };
-                let next = match get(memo, p) {
-                    None => return InstanceAt::Need(p),
-                    Some(Outcome::Val(v)) => match instance_of_value(heap, v) {
-                        Some(j) => j,
-                        None => panic!("BUG: no rule applies: an application is an instance"),
-                    },
-                    Some(Outcome::Violation(_)) => {
-                        panic!("BUG: no rule applies: an application is an instance")
-                    }
-                };
-                reads.push(p);
-                path = path_push(heap, path, segs[i]);
-                if instance_path(heap, next) != path {
-                    panic!("BUG: no rule applies: the path of an application is its key");
-                }
-                instance = next;
-                i += 1;
-            }
-            Seg::Label(l) => {
-                let k = if i + 1 < segs.len() {
-                    match segs[i + 1] {
-                        Seg::Position(j) if j >= 1 => j,
-                        _ => {
-                            panic!("BUG: no rule applies: a site path has a position after a label")
-                        }
-                    }
-                } else {
-                    panic!("BUG: no rule applies: a site path has a position after a label")
-                };
-                let d = instance_definition(heap, instance);
-                let expr = match ctx.member(d, l) {
-                    Some(m) => m.expr,
-                    None => panic!("BUG: no rule applies: a row is of a member"),
-                };
-                let mp = member_place(heap, instance, l, expr);
-                let rows = match get(memo, mp) {
-                    None => return InstanceAt::Need(mp),
-                    Some(Outcome::Val(v)) => match &heap.cells[v] {
-                        Cell::List(s) => *s,
-                        _ => panic!("BUG: no rule applies: the list of rows is a list"),
-                    },
-                    Some(Outcome::Violation(_)) => {
-                        panic!("BUG: no rule applies: the list of rows is a list")
-                    }
-                };
-                if k > rows.len {
-                    panic!("BUG: no rule applies: the request makes the row");
-                }
-                let thunk = heap.ids_of(rows)[k - 1];
-                let (rt, o) = match force(heap, memo, thunk) {
-                    Forced::Need(p) => return InstanceAt::Need(p),
-                    Forced::Got(rt, o) => (rt, o),
-                };
-                let next = match o {
-                    Outcome::Val(v) => match instance_of_value(heap, v) {
-                        Some(j) => j,
-                        None => panic!("BUG: no rule applies: a row is an instance"),
-                    },
-                    Outcome::Violation(_) => panic!("BUG: no rule applies: a row is an instance"),
-                };
-                reads.push(mp);
-                let mut r = 0;
-                while r < rt.len() {
-                    reads.push(rt[r]);
-                    r += 1;
-                }
-                path = path_push(heap, path, Seg::Label(l));
-                path = path_push(heap, path, Seg::Position(k));
-                if instance_path(heap, next) != path {
-                    panic!("BUG: no rule applies: the path of a row is its key");
-                }
-                instance = next;
-                i += 2;
-            }
-            Seg::Position(_) => panic!("BUG: no rule applies: a site path has no lone position"),
+/// What the caller of the rule of `given` knows of the paths that the supplied value names, so that
+/// the rule does not follow them.
+pub struct KnownPaths {
+    /// A path to its position in `paths`.
+    pub index: PathIndex,
+    pub paths: Vec<KnownPath>,
+}
+
+impl KnownPaths {
+    pub fn new() -> KnownPaths {
+        KnownPaths {
+            index: PathIndex::new(),
+            paths: Vec::new(),
         }
     }
-    InstanceAt::Found(instance, reads)
+
+    /// The path that is followed for the path at the position `i` of `paths`: itself when the request
+    /// makes every row on it, the path to the first list on it that may yet be given, or none.
+    pub fn followed(&self, i: usize) -> Option<usize> {
+        match self.paths[i].class {
+            PathClass::Made => Some(self.paths[i].path),
+            PathClass::Pending(before, _) => Some(before),
+            PathClass::Wrong => None,
+        }
+    }
+
+    /// What is known of a path that the value names.
+    pub fn of(&self, path: usize) -> &KnownPath {
+        match self.index.get(path, 0) {
+            Some(k) => &self.paths[k],
+            None => panic!("BUG: every path that the supplied value names is known"),
+        }
+    }
+}
+
+impl Default for KnownPaths {
+    fn default() -> KnownPaths {
+        KnownPaths::new()
+    }
+}
+
+/// The instance that the application `n` makes in an instance at a site, and the place read, or the
+/// place that is needed.
+pub fn application_at(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    instance: usize,
+    n: usize,
+) -> Result<(usize, Place), Place> {
+    let d = instance_definition(heap, instance);
+    let (owner, e) = match ctx.application(d, n) {
+        Some(x) => x,
+        None => panic!("BUG: no rule applies: a site path names an application"),
+    };
+    let frame = make_frame(heap, instance, owner);
+    let p = Place { frame, expr: e };
+    match get(memo, p) {
+        None => Err(p),
+        Some(Outcome::Val(v)) => match instance_of_value(heap, v) {
+            Some(j) => Ok((j, p)),
+            None => panic!("BUG: no rule applies: an application is an instance"),
+        },
+        Some(Outcome::Violation(_)) => {
+            panic!("BUG: no rule applies: an application is an instance")
+        }
+    }
+}
+
+/// The row at the position `k` of the list of the member `l` of an instance at a site, and the
+/// places read, or the place that is needed.
+pub fn row_of(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    instance: usize,
+    l: usize,
+    k: usize,
+) -> Result<(usize, Vec<Place>), Place> {
+    if k == 0 {
+        panic!("BUG: no rule applies: the position of a row on a site path is at least 1");
+    }
+    let d = instance_definition(heap, instance);
+    let expr = match ctx.member(d, l) {
+        Some(m) => m.expr,
+        None => panic!("BUG: no rule applies: a row is of a member"),
+    };
+    let mp = member_place(heap, instance, l, expr);
+    let rows = match get(memo, mp) {
+        None => return Err(mp),
+        Some(Outcome::Val(v)) => match &heap.cells[v] {
+            Cell::List(s) => *s,
+            _ => panic!("BUG: no rule applies: the list of rows is a list"),
+        },
+        Some(Outcome::Violation(_)) => {
+            panic!("BUG: no rule applies: the list of rows is a list")
+        }
+    };
+    if k > rows.len {
+        panic!("BUG: no rule applies: the request makes the row");
+    }
+    let thunk = heap.ids_of(rows)[k - 1];
+    let (rt, o) = match force(heap, memo, thunk) {
+        Forced::Need(p) => return Err(p),
+        Forced::Got(rt, o) => (rt, o),
+    };
+    let next = match o {
+        Outcome::Val(v) => match instance_of_value(heap, v) {
+            Some(j) => j,
+            None => panic!("BUG: no rule applies: a row is an instance"),
+        },
+        Outcome::Violation(_) => panic!("BUG: no rule applies: a row is an instance"),
+    };
+    let mut reads = Vec::new();
+    reads.push(mp);
+    reads.extend_from_slice(&rt);
+    Ok((next, reads))
 }
 
 /// What a path gives when an amount names it (Lean `PathRead`): the instance, or the violation
@@ -560,35 +596,33 @@ fn path_read(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
-    q: usize,
-    class: &PathClass,
+    to: &KnownPath,
 ) -> Result<(Vec<Place>, Outcome), Place> {
-    match class {
-        PathClass::Made => match instance_at(ctx, heap, memo, q) {
-            InstanceAt::Need(p) => Err(p),
-            InstanceAt::Found(i, reads) => Ok((reads, Outcome::Val(value_inst(heap, i)))),
-        },
-        PathClass::Pending(before, label) => match instance_at(ctx, heap, memo, *before) {
-            InstanceAt::Need(p) => Err(p),
-            InstanceAt::Found(i, mut reads) => {
-                let d = instance_definition(heap, i);
-                let expr = match ctx.member(d, *label) {
-                    Some(m) => m.expr,
-                    None => panic!("BUG: no rule applies: a pending list is a member"),
-                };
-                if instance_argument(heap, i, *label).is_some() {
-                    panic!("BUG: no rule applies: no argument binds a list that is not sealed");
-                }
-                let mp = member_place(heap, i, *label, expr);
-                match get(memo, mp) {
-                    None => Err(mp),
-                    Some(o) => {
-                        reads.push(mp);
-                        Ok((reads, o))
-                    }
+    let i = match to.instance {
+        Some(i) => i,
+        None => panic!("BUG: the instance on a path that is read is known"),
+    };
+    let mut reads = copy_places(&to.reads);
+    match to.class {
+        PathClass::Made => Ok((reads, Outcome::Val(value_inst(heap, i)))),
+        PathClass::Pending(_, label) => {
+            let d = instance_definition(heap, i);
+            let expr = match ctx.member(d, label) {
+                Some(m) => m.expr,
+                None => panic!("BUG: no rule applies: a pending list is a member"),
+            };
+            if instance_argument(heap, i, label).is_some() {
+                panic!("BUG: no rule applies: no argument binds a list that is not sealed");
+            }
+            let mp = member_place(heap, i, label, expr);
+            match get(memo, mp) {
+                None => Err(mp),
+                Some(o) => {
+                    reads.push(mp);
+                    Ok((reads, o))
                 }
             }
-        },
+        }
         PathClass::Wrong => panic!("BUG: a path that is wrong is not read"),
     }
 }
@@ -607,16 +641,17 @@ fn read_factor(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
+    known: &KnownPaths,
     s: &Sup,
     q: usize,
 ) -> Result<(Vec<Place>, Outcome), Place> {
-    let class = classify(ctx, heap, q);
-    match class {
+    let to = known.of(q);
+    match to.class {
         PathClass::Wrong => {
             let o = raise(ctx, heap, s.frame, Requirement::Shape(copy_ty(&s.ty)));
             Ok((Vec::new(), o))
         }
-        _ => path_read(ctx, heap, memo, q, &class),
+        _ => path_read(ctx, heap, memo, to),
     }
 }
 
@@ -626,6 +661,7 @@ fn reads_amount(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
+    known: &KnownPaths,
     s: &Sup,
     n: &Rational,
     fs: &[ReqFactor],
@@ -634,7 +670,7 @@ fn reads_amount(
     let mut os: Vec<Outcome> = Vec::new();
     let mut i = 0;
     while i < fs.len() {
-        match read_factor(ctx, heap, memo, s, fs[i].path) {
+        match read_factor(ctx, heap, memo, known, s, fs[i].path) {
             Err(p) => return Stepped::Need(p, 0),
             Ok((r, o)) => {
                 let mut k = 0;

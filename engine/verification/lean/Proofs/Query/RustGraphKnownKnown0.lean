@@ -65,26 +65,26 @@ theorem OwnKeysHeld.mono {heap heap' : eval.heap.Heap} {a : AClosed}
 
 section Loop
 
-variable {nodes : List ir.program.Node} {W : eval.query.world.World} {w : World} {L : Limits}
+variable {nodes : List ir.program.Node} {W : eval.query.world.World} {w : World}
   {heap : eval.heap.Heap} {ps : List Place} {cl : eval.query.machine.Closed} {a : AClosed}
 
 /-- **The loop over the `given`s of `known_graph`.** -/
-theorem known_loop0_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld heap a)
+theorem known_loop0_spec (hC : CEnv nodes W w heap ps) (held : OwnKeysHeld heap a)
     (hrep : ClosedRep W.ctx.request.values.val heap ps cl a)
     (hlab : ∀ g ∈ a.givens, g.label < nameLimit)
     (hgd : ∀ g ∈ a.givens, g.place.frame.instance.definition = g.definition)
     (hgc : ∀ g ∈ a.givens, ∀ rv, g.supplied = some rv → ∃ k, w.ctx.req k = some rv)
     {av : alloc.vec.Vec Usize} (hat : av.val.map (·.val) = List.range a.nodes) {N0 : Nat}
-    (hroom : N0 + givenBudget allSel w.ctx (TW W w.ctx L.rows) a.givens + rowBudget w.ctx L a + 6 ≤ Usize.max)
+    (hroom : N0 + givenBudget allSel w.ctx (TW W w.ctx L.rows) a.givens + rowBudget w.ctx a + 6 ≤ Usize.max)
     (hheap : heap.cells.val.length < Usize.max)
     {b0 : eval.query.graph.GraphBuilder} {walked0 : eval.table.KeyTable}
-    (I0 : LP nodes w L heap a (knownSel w.ctx a) .Fallback (TW W w.ctx L.rows) N0 0 heap b0
+    (I0 : LP nodes w heap a (knownSel w.ctx a) .Fallback (TW W w.ctx L.rows) N0 0 heap b0
       walked0) :
     eval.query.graph.known_graph_loop0 W.ctx.program W.ctx.annotations W.ctx.tables W.ctx.request W.kind W.rows_limit W.depth_limit W.table W.canon W.swaps W.finished W.waiting W.asked W.wanted W.runs W.gives W.classes W.reached W.renamer W.depths W.globals W.global_sets heap cl W.ctx.program W.ctx.annotations W.ctx.tables W.ctx.request b0 av walked0 0#usize ⦃ y =>
       ∃ heap' b' walked', y = RD W heap' b' ∧
-        LP nodes w L heap a (knownSel w.ctx a) .Fallback (TW W w.ctx L.rows) N0 a.givens.length
+        LP nodes w heap a (knownSel w.ctx a) .Fallback (TW W w.ctx L.rows) N0 a.givens.length
           heap' b' walked' ∧
-        Consultations nodes W w L heap cl a .Fallback walked0 (fun _ => True) a.givens.length
+        Consultations nodes W w heap cl a .Fallback walked0 (fun _ => True) a.givens.length
           heap' walked' ⦄ := by
   have hGl : cl.givens.val.length = a.givens.length := hrep.givens.length_eq
   have hnl : a.givens.length ≤ givenBudget allSel w.ctx (TW W w.ctx L.rows) a.givens :=
@@ -94,9 +94,9 @@ theorem known_loop0_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld hea
     (measure := fun s => a.givens.length - s.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.val)
     (inv := fun s => ∃ (heap' : eval.heap.Heap) (b' : eval.query.graph.GraphBuilder)
       (walked' : eval.table.KeyTable) (i : Usize), s = RS W heap' b' walked' i ∧
-      LP nodes w L heap a (knownSel w.ctx a) .Fallback (TW W w.ctx L.rows) N0 i.val heap' b'
+      LP nodes w heap a (knownSel w.ctx a) .Fallback (TW W w.ctx L.rows) N0 i.val heap' b'
         walked' ∧
-      Consultations nodes W w L heap cl a .Fallback walked0 (fun _ => True) i.val heap' walked')
+      Consultations nodes W w heap cl a .Fallback walked0 (fun _ => True) i.val heap' walked')
   · rintro s ⟨heap', b', walked', i, rfl, hI, visits⟩
     simp only [RS]
     unfold eval.query.graph.known_graph_loop0.body
@@ -116,7 +116,7 @@ theorem known_loop0_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld hea
       have hsG := givenBudget_snoc (knownSel w.ctx a) w.ctx (TW W w.ctx L.rows) (a.givens.take i.val) g rfl hwk
       rw [← htk] at hsG
       have hlG := givenBudget_take (knownSel w.ctx a) w.ctx (TW W w.ctx L.rows) a.givens (i.val + 1)
-      have cap : rowParts (emittedPool w.ctx L a) direct ≤ rowBudget w.ctx L a := rowParts_le _
+      have cap : rowParts (emittedPool w.ctx a) direct ≤ rowBudget w.ctx a := rowParts_le _
       have hfil := filter_take_succ' hgi (knownSel w.ctx a)
       have hgn : g.node < a.nodes := I.parts.ok.2.2 g hgm
       have hxn : x.node.val = g.node := hg.1
@@ -174,7 +174,7 @@ theorem known_loop0_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld hea
       -- the own chain, when the own key is of a member with a fallback
       refine spec_bind (Pₘ := fun b2 => ∃ A2, PState a ((a.givens.take (i.val + 1)).filter
           (knownSel w.ctx a)) direct walks w.ctx.prog.root L.rows b2 A2 E ∧
-          Sz b2 (N0 + givenBudget (knownSel w.ctx a) w.ctx (TW W w.ctx L.rows) (a.givens.take i.val) + rowParts (emittedPool w.ctx L a) direct + memberDebit (knownSel w.ctx a) (a.givens.take i.val) g)) ?_ ?_
+          Sz b2 (N0 + givenBudget (knownSel w.ctx a) w.ctx (TW W w.ctx L.rows) (a.givens.take i.val) + rowParts (emittedPool w.ctx a) direct + memberDebit (knownSel w.ctx a) (a.givens.take i.val) g)) ?_ ?_
       · rw [hfil, hsel]
         cases bf with
         | false =>
@@ -196,7 +196,7 @@ theorem known_loop0_spec (hC : CEnv nodes W w L heap ps) (held : OwnKeysHeld hea
           exact ⟨_, I2, sizes⟩
       rintro b2 ⟨A2, I2, hS2⟩
       refine spec_bind (graphCall (cons_step (hC.mono hx hw) hg hgm (hgd g hgm) (hgc g hgm) .Fallback hwk
-        (by simp; omega) I2 (hS2.mono (by omega) : Sz _ (N0 + givenBudget (knownSel w.ctx a) w.ctx (TW W w.ctx L.rows) (a.givens.take i.val) + memberDebit (knownSel w.ctx a) (a.givens.take i.val) g + rowParts (emittedPool w.ctx L a) direct)) hD hW (by omega) (by omega))) ?_
+        (by simp; omega) I2 (hS2.mono (by omega) : Sz _ (N0 + givenBudget (knownSel w.ctx a) w.ctx (TW W w.ctx L.rows) (a.givens.take i.val) + memberDebit (knownSel w.ctx a) (a.givens.take i.val) g + rowParts (emittedPool w.ctx a) direct)) hD hW (by omega) (by omega))) ?_
       rintro ⟨W', heap3, b3, walked3⟩ ⟨call, hW', hx3, hw3, hc3, site, direct', walks', A', E', I3, hS3, hD3,
         hW3, hwk3⟩
       dsimp only at hW' hx3 hw3 hc3 I3 hS3 hD3 hW3 hwk3 ⊢

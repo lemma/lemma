@@ -35,7 +35,7 @@ namespace OutcomeReach
 
 open Demand QueryDepthW QueryDepthW.TS QueryDepthW.QueryTwo OutcomeShift ScopeSkel
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## Inverting the typing of a condition -/
 
@@ -104,9 +104,9 @@ theorem seek_cond {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (h : Typed P Γ
 of an element type of its operand. -/
 theorem occR_head {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {x : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow x a) :
+    (h : OccR P A d Γ ops oe ow x a) :
     ∀ e oe0, oe = e :: oe0 → ∃ (Γ' : Scope) (ns' : List Nat) (ops' : List (Nat × Nat)) (a' : Ann)
-      (l b : Expr) (E : Elem), e.bodyOp? = some (l, b) ∧ OccR P A d Γ' ns' ops' oe0 ow e a' ∧
+      (l b : Expr) (E : Elem), e.bodyOp? = some (l, b) ∧ OccR P A d Γ' ops' oe0 ow e a' ∧
       Typed P Γ' l (.list E) ∧ Γ = Γ'.push (.elem E) := by
   induction h with
   | member => intro e oe0 he; cases he
@@ -129,7 +129,7 @@ theorem SkC.rfl' {Γ : Scope} : SkC Γ Γ := ⟨rfl, rfl⟩
 
 /-- **A condition place of a reached place has a scope typing its frame, and a scope typing it
 boolean whose binders agree with it.** -/
-theorem cond_scope (H : Hyp w A L) {π ρ : Place} (hπ : GoodP w A π) (hρ : GoodP w A ρ)
+theorem cond_scope (H : Hyp w A) {π ρ : Place} (hπ : GoodP w A π) (hρ : GoodP w A ρ)
     (hC : CondPlace π ρ) :
     ∃ d0 Γ0 ns0 a0 Γ1, PlaceTyW w.ctx.prog A ρ d0 Γ0 ns0 a0 ∧ SkC Γ0 Γ1 ∧
       Typed w.ctx.prog Γ1 ρ.expr (.elem .boolean) := by
@@ -145,7 +145,7 @@ theorem cond_scope (H : Hyp w A L) {π ρ : Place} (hπ : GoodP w A π) (hρ : G
     obtain ⟨⟨r1, l1, d1, Γ1, ns1, ops1, a1, -, hocc1, hfr1, -⟩, -⟩ := hπ
     have hnsz : ¬ π.expr.IsSizeOf := by
       cases hC <;> simp [Expr.IsSizeOf]
-    obtain ⟨T, hT⟩ := occTyped w.ctx A L d1 Γ1 ns1 _ a1 H.setup hocc1.toOcc hnsz
+    obtain ⟨T, hT⟩ := occTyped w.ctx A d1 Γ1 ns1 _ a1 H.setup hocc1.toOcc hnsz
     rw [← hfe] at hfr1
     exact ⟨d0, Γ0, ns0, a0, Γ1, h0,
       frame_skel (sizeOf ρ.frame + 1) _ (by omega) hFρ _ _ _ _ hfr0 hfr1
@@ -161,7 +161,7 @@ theorem cond_scope (H : Hyp w A L) {π ρ : Place} (hπ : GoodP w A π) (hρ : G
       rcases hop with rfl | rfl | rfl <;> simp [Expr.bodyOp?] at hb <;> exact ⟨hb.1.symm, hb.2.symm⟩
     obtain ⟨rfl, rfl⟩ := hlb
     have hnsz : ¬ op.IsSizeOf := by rcases hop with rfl | rfl | rfl <;> simp [Expr.IsSizeOf]
-    obtain ⟨T, hT⟩ := occTyped w.ctx A L _ Γ' ns' _ a' H.setup ho'.toOcc hnsz
+    obtain ⟨T, hT⟩ := occTyped w.ctx A _ Γ' ns' _ a' H.setup ho'.toOcc hnsz
     obtain ⟨E', hl', hc'⟩ := seek_cond hT l' b' hop
     have hs := typed_skel hT' hl' SkC.rfl'
     simp only [Ty.skel, Ty.list.injEq] at hs
@@ -202,7 +202,7 @@ theorem condPlace_part {π ρ : Place} (h : CondPlace π ρ) : ρ.expr ∈ π.ex
 /-- **`CondTyped` holds.** -/
 theorem condTyped : CondTyped w A := by
   intro π ρ x hπ hρ hC hm
-  obtain ⟨L, H⟩ := reached_hyp hπ
+  obtain ⟨H⟩ := reached_hyp hπ
   have hgπ := reached_good hπ
   have hgρ := reached_good hρ
   have hng := goodP_parts_notGiven H hgπ ρ.expr (condPlace_part hC)

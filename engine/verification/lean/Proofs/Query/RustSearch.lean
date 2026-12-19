@@ -9,7 +9,7 @@ exact for the rule `AStep.step` of a place that it searches, as `aComputeRep_exa
 and the reads of `AStepOwn`.
 
 The search runs the concrete `step` over memos of witnesses, one witness per place read (`WitMemo`),
-and gathers the outcomes of the complete branches within the depth limit (`WitOut`) and their reads
+and gathers the outcomes of the complete branches (`WitOut`) and their reads
 (`WitRead`). A witness need not be an outcome of its place (a final violation stands for every
 final violation), so the outcomes gathered are not outcomes of the rule; each is of the class of
 one (`witness_sound`), and each outcome of the rule has one of its class (`Sufficient`,
@@ -37,7 +37,7 @@ namespace AbsStep
 open Classical
 open QueryDepthW Family Decide RecordJoin
 
-variable {w : World}
+variable {w : Late.World}
 
 /-! ## A memo that keeps values and `present` violations -/
 
@@ -98,13 +98,13 @@ end Hold
 
 section HoldSup
 
-variable {A : Annotations} {L : Limits} {M M' : Memo} {rs₀ : List Place}
+variable {A : Annotations} {M M' : Memo} {rs₀ : List Place}
 
 mutual
 
 /-- **A supplied value**: over a memo that covers and holds another, a supplied value is read by the
 same places and gives an outcome of the same class. -/
-theorem readsSup_hold (H : TS.Hyp w A L) (hC : MCov .pass M M' rs₀) (hK : MHold M M' rs₀)
+theorem readsSup_hold (H : TS.Hyp w A) (hC : MCov .pass M M' rs₀) (hK : MHold M M' rs₀)
     {Φ : Frame} {i : Instance} {l : Nat} {Tm T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome}
     (hi : Φ.instance = i) (h : ReadsSup w.ctx M Φ i l Tm T rv rs o) (hs : ∀ ρ ∈ rs, ρ ∈ rs₀) :
     ∃ o', ReadsSup w.ctx M' Φ i l Tm T rv rs o' ∧ WCov o o' := by
@@ -141,7 +141,7 @@ theorem readsSup_hold (H : TS.Hyp w A L) (hC : MCov .pass M M' rs₀) (hK : MHol
 termination_by structural h
 
 /-- **The items of a supplied list**: read by the same places, each of the same class. -/
-theorem readsItems_hold (H : TS.Hyp w A L) (hC : MCov .pass M M' rs₀) (hK : MHold M M' rs₀)
+theorem readsItems_hold (H : TS.Hyp w A) (hC : MCov .pass M M' rs₀) (hK : MHold M M' rs₀)
     {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {e : Elem} {xs : List ReqVal} {rs : List Place}
     {os : List Outcome} (hi : Φ.instance = i) (h : ReadsItems w.ctx M Φ i l Tm e xs rs os)
     (hs : ∀ ρ ∈ rs, ρ ∈ rs₀) :
@@ -188,14 +188,14 @@ theorem wcov_flip {x o : Outcome} (h : WCov x o) (hp : ¬ o.HasPresent) : WCov o
 
 /-- **A witness is real up to its class**: a witness of a place with an exact record has an outcome
 of the place of its class, the witness itself when it is a value or has a `present` source. -/
-theorem real_of_witness {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (c : Ctx) (m : Mode)
+theorem real_of_witness {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (c : Ctx) (m : Mode)
     {o : Outcome} (ho : o ∈ witnesses c ρ a.rep m) :
-    ∃ x, MayOut w ρ x ∧ WCov o x ∧ (((∃ v, o = .val v) ∨ o.HasPresent) → x = o) := by
+    ∃ x, Late.MayOut w ρ x ∧ WCov o x ∧ (((∃ v, o = .val v) ∨ o.HasPresent) → x = o) := by
   obtain ⟨x0, hx0, hc0, hv0⟩ := witness_real h c m ho
   by_cases hp : o.HasPresent
   · obtain ⟨p, hpt⟩ := witness_present_top ho hp
     obtain ⟨x1, hx1, hp1⟩ := h.top.mp ⟨p, hpt⟩
-    refine ⟨o, MayOut.free hx1 hp1 (fun v hv => absurd hv (present_noValue hp v)), WCov.same,
+    refine ⟨o, Late.MayOut.free hx1 hp1 (fun v hv => absurd hv (present_noValue hp v)), WCov.same,
       fun _ => rfl⟩
   · by_cases hv : ∃ v, o = .val v
     · obtain ⟨v, rfl⟩ := hv
@@ -206,10 +206,10 @@ theorem real_of_witness {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (c : Ctx) 
 /-- **A memo of outcomes for a memo of witnesses**: on the places of `rs`, an outcome of the place
 for each witness, of its class, the witness itself when it is a value or has a `present` source. -/
 theorem real_memo (c : Ctx) (R : Place → ARec) (m : Mode) {M' : Memo} {rs : List Place}
-    (hW : WitMemo c R m rs M') (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) :
+    (hW : WitMemo c R m rs M') (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) :
     ∃ M, Valid w M rs ∧ MCov m M' M rs ∧ MHold M' M rs := by
   have key : ∀ ρ, ∃ y : Option Outcome,
-      (ρ ∈ rs → ∀ x, y = some x → MayOut w ρ x) ∧
+      (ρ ∈ rs → ∀ x, y = some x → Late.MayOut w ρ x) ∧
       (ρ ∈ rs → ∀ x', M' ρ = some x' → ∃ x, y = some x ∧ WCov x' x ∧
         (((∃ v, x' = .val v) ∨ x'.HasPresent) → x = x')) := by
     intro ρ
@@ -233,10 +233,10 @@ theorem real_memo (c : Ctx) (R : Place → ARec) (m : Mode) {M' : Memo} {rs : Li
 /-- **Witnesses are sound (the converse of `witness_sufficient`)**: a searched rule over a memo
 of witnesses of exact records has the same rule over a memo of outcomes of the world, which reads
 the same places and gives an outcome of the class of its outcome. -/
-theorem witness_sound {A : Annotations} {L : Limits} (H : TS.Hyp w A L) (R : Place → ARec)
+theorem witness_sound {A : Annotations} (H : TS.Hyp w A) (R : Place → ARec)
     {M' : Memo} {π : Place} {rs : List Place} {o' : Outcome} (h : Step w.ctx M' π rs o')
     (hk : Searched π.expr) (hW : WitMemo w.ctx R (modeOf π.expr) rs M')
-    (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) :
+    (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) :
     ∃ M o, Valid w M rs ∧ Step w.ctx M π rs o ∧ WCov o' o := by
   obtain ⟨M, hV, hC, hK⟩ := real_memo w.ctx R _ hW hA
   obtain ⟨o, hs, hc⟩ := step_cov h hk (fun {Φ l fb Tm rv o} hπ _ hR => by
@@ -388,39 +388,37 @@ theorem exact_transfer {W S : Outcome → Prop} {a : ARep} (hW : Exact (Clo W) a
 /-! ## The searched rules -/
 
 /-- The outcomes of the complete branches of a search at `π` in the mode `m` (`search` of
-`astep.rs`): a step over a memo of witnesses of the records `R` of the places it reads, within the
-depth limit, at a place that is not the unknown element of a list (`abstract_step` gives nothing
+`astep.rs`): a step over a memo of witnesses of the records `R` of the places it reads, at a
+place that is not the unknown element of a list (`abstract_step` gives nothing
 there). -/
-def WitOut (w : World) (R : Place → ARec) (m : Mode) (π : Place) (o : Outcome) : Prop :=
-  ¬ π.IsElement ∧ ∃ M rs, WitMemo w.ctx R m rs M ∧ (∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) ∧
-    Step w.ctx M π rs o ∧ o.DepthLE w.depthLimit
+def WitOut (w : Late.World) (R : Place → ARec) (m : Mode) (π : Place) (o : Outcome) : Prop :=
+  ¬ π.IsElement ∧ ∃ M rs, WitMemo w.ctx R m rs M ∧ (∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) ∧
+    Step w.ctx M π rs o
 
 /-- The reads of those branches (`Gathered::add`). -/
-def WitRead (w : World) (R : Place → ARec) (m : Mode) (π ρ : Place) : Prop :=
-  ¬ π.IsElement ∧ ∃ M rs o, WitMemo w.ctx R m rs M ∧ (∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) ∧
-    Step w.ctx M π rs o ∧ o.DepthLE w.depthLimit ∧ ρ ∈ rs
+def WitRead (w : Late.World) (R : Place → ARec) (m : Mode) (π ρ : Place) : Prop :=
+  ¬ π.IsElement ∧ ∃ M rs o, WitMemo w.ctx R m rs M ∧ (∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) ∧
+    Step w.ctx M π rs o ∧ ρ ∈ rs
 
 /-- The outcomes of the rule `AStep.step` at a place with no list operand, over a valid memo. -/
-def StepPart (w : World) (π : Place) (o : Outcome) : Prop :=
-  ∃ M rs, Step w.ctx M π rs o ∧ ¬ π.IsElement ∧ o.DepthLE w.depthLimit ∧ Valid w M rs
+def StepPart (w : Late.World) (π : Place) (o : Outcome) : Prop :=
+  ∃ M rs, Step w.ctx M π rs o ∧ ¬ π.IsElement ∧ Valid w M rs
 
 /-- Witness sufficiency at `π` (`witness_sufficient_widening`, `witness_sufficient_accepting`): a step over a valid
 memo whose reads have exact records has a step over a memo of witnesses, in the mode of the rule,
-that reads the same places and gives an outcome of its class within the depth limit. -/
-def Sufficient (w : World) (R : Place → ARec) (π : Place) : Prop :=
-  ∀ {M : Memo} {rs : List Place} {o : Outcome}, Step w.ctx M π rs o → o.DepthLE w.depthLimit →
-    Valid w M rs → (∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) →
-    ∃ M' o', WitMemo w.ctx R (modeOf π.expr) rs M' ∧ Step w.ctx M' π rs o' ∧ WCov o o' ∧
-      o'.DepthLE w.depthLimit
+that reads the same places and gives an outcome of its class. -/
+def Sufficient (w : Late.World) (R : Place → ARec) (π : Place) : Prop :=
+  ∀ {M : Memo} {rs : List Place} {o : Outcome}, Step w.ctx M π rs o → Valid w M rs → (∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) →
+    ∃ M' o', WitMemo w.ctx R (modeOf π.expr) rs M' ∧ Step w.ctx M' π rs o' ∧ WCov o o'
 
-theorem sufficient_widening {c : Ctx} {A : Annotations} {L : Limits} {Ch : Place → Prop}
-    (hS : Setup c A L) (R : Place → ARec) {π : Place} (hk : Searched π.expr) :
-    Sufficient (c.wideningCh A L Ch) R π :=
-  fun h hd hV hA => witness_sufficient_widening hS R h hd hV hA hk
+theorem sufficient_widening {c : Ctx} {A : Annotations} {Ch : Place → Prop}
+    (hS : Setup c A) (R : Place → ARec) {π : Place} (hk : Searched π.expr) :
+    Sufficient (c.wideningCh Ch).whole R π :=
+  fun h hV hA => witness_sufficient_widening hS R h hV hA hk
 
 theorem sufficient_accepting (hnone : ∀ k, w.ctx.req k = none) (R : Place → ARec) {π : Place}
     (hk : Searched π.expr) : Sufficient w R π :=
-  fun h hd hV hA => witness_sufficient_accepting hnone w.ctx R h hd hV hA hk
+  fun h hV hA => witness_sufficient_accepting hnone w.ctx R h hV hA hk
 
 theorem searched_bodyOp {x : Expr} (hk : Searched x) : x.bodyOp? = none := by
   cases x <;> first | rfl | exact hk.elim
@@ -428,65 +426,69 @@ theorem searched_bodyOp {x : Expr} (hk : Searched x) : x.bodyOp? = none := by
 /-- The step part of a searched place: the branches of witnesses and the valid steps have outcomes of
 each other's classes, the valid steps are outcomes of the place, and the reads of the branches are
 those of the valid steps. `hA`: the records of the places that a valid step reads are exact. -/
-theorem stepPart_facts {A : Annotations} {L : Limits} (H : TS.Hyp w A L) {R : Place → ARec}
-    {π : Place} (hk : Searched π.expr) (hsuf : Sufficient w R π)
-    (hA : ∀ M rs o, Step w.ctx M π rs o → Valid w M rs → ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) :
+theorem stepPart_facts {A : Annotations} (H : TS.Hyp w A) {R : Place → ARec}
+    {π : Place} (hk : Searched π.expr)
+    (hcut : ∀ x, π.expr.through? = some x → ¬ w.CutAt π.frame x) (hsuf : Sufficient w R π)
+    (hA : ∀ M rs o, Step w.ctx M π rs o → Valid w M rs → ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) :
     (∀ o', WitOut w R (modeOf π.expr) π o' → ∃ o, StepPart w π o ∧ WCov o' o) ∧
       (∀ o, StepPart w π o → ∃ o', WitOut w R (modeOf π.expr) π o' ∧ WCov o o') ∧
-      (∀ o, StepPart w π o → MayOut w π o) ∧
+      (∀ o, StepPart w π o → Late.MayOut w π o) ∧
       (∀ ρ, WitRead w R (modeOf π.expr) π ρ ↔
-        ∃ M rs o, Step w.ctx M π rs o ∧ ¬ π.IsElement ∧ o.DepthLE w.depthLimit ∧ Valid w M rs ∧
+        ∃ M rs o, Step w.ctx M π rs o ∧ ¬ π.IsElement ∧ Valid w M rs ∧
           ρ ∈ rs) := by
   have hc : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩ := by
     intro l b hb
     rw [searched_bodyOp hk] at hb
     cases hb
   -- a branch of witnesses has a valid step of its class
-  have sound : ∀ {M' rs o'}, WitMemo w.ctx R (modeOf π.expr) rs M' → (∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) →
-      Step w.ctx M' π rs o' → o'.DepthLE w.depthLimit →
-      ∃ M o, Valid w M rs ∧ Step w.ctx M π rs o ∧ WCov o' o ∧ o.DepthLE w.depthLimit := by
-    intro M' rs o' hW hR hs hd
+  have sound : ∀ {M' rs o'}, WitMemo w.ctx R (modeOf π.expr) rs M' → (∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) →
+      Step w.ctx M' π rs o' → ∃ M o, Valid w M rs ∧ Step w.ctx M π rs o ∧ WCov o' o := by
+    intro M' rs o' hW hR hs
     obtain ⟨M, o, hV, hs', hcv⟩ := witness_sound H R hs hk hW hR
-    exact ⟨M, o, hV, hs', hcv, wcov_depth hcv _ hd⟩
+    exact ⟨M, o, hV, hs', hcv⟩
   refine ⟨?_, ?_, ?_, fun ρ => ⟨?_, ?_⟩⟩
-  · rintro o' ⟨he, M', rs, hW, hR, hs, hd⟩
-    obtain ⟨M, o, hV, hs', hcv, hd'⟩ := sound hW hR hs hd
-    exact ⟨o, ⟨M, rs, hs', he, hd', hV⟩, hcv⟩
-  · rintro o ⟨M, rs, hs, he, hd, hV⟩
-    obtain ⟨M', o', hW, hs', hcv, hd'⟩ := hsuf hs hd hV (hA M rs o hs hV)
-    exact ⟨o', ⟨he, M', rs, hW, hA M rs o hs hV, hs', hd'⟩, hcv⟩
-  · rintro o ⟨M, rs, hs, he, hd, hV⟩
-    exact MayOut.step (AStep.step hs he hc hd) hV
-  · rintro ⟨he, M', rs, o', hW, hR, hs, hd, hρ⟩
-    obtain ⟨M, o, hV, hs', -, hd'⟩ := sound hW hR hs hd
-    exact ⟨M, rs, o, hs', he, hd', hV, hρ⟩
-  · rintro ⟨M, rs, o, hs, he, hd, hV, hρ⟩
-    obtain ⟨M', o', hW, hs', -, hd'⟩ := hsuf hs hd hV (hA M rs o hs hV)
-    exact ⟨he, M', rs, o', hW, hA M rs o hs hV, hs', hd', hρ⟩
+  · rintro o' ⟨he, M', rs, hW, hR, hs⟩
+    obtain ⟨M, o, hV, hs', hcv⟩ := sound hW hR hs
+    exact ⟨o, ⟨M, rs, hs', he, hV⟩, hcv⟩
+  · rintro o ⟨M, rs, hs, he, hV⟩
+    obtain ⟨M', o', hW, hs', hcv⟩ := hsuf hs hV (hA M rs o hs hV)
+    exact ⟨o', ⟨he, M', rs, hW, hA M rs o hs hV, hs'⟩, hcv⟩
+  · rintro o ⟨M, rs, hs, he, hV⟩
+    exact Late.MayOut.step (Late.AStep.step hs he hc fun x hx h => absurd h (hcut x hx)) hV
+  · rintro ⟨he, M', rs, o', hW, hR, hs, hρ⟩
+    obtain ⟨M, o, hV, hs', -⟩ := sound hW hR hs
+    exact ⟨M, rs, o, hs', he, hV, hρ⟩
+  · rintro ⟨M, rs, o, hs, he, hV, hρ⟩
+    obtain ⟨M', o', hW, hs', -⟩ := hsuf hs hV (hA M rs o hs hV)
+    exact ⟨he, M', rs, o', hW, hA M rs o hs hV, hs', hρ⟩
 
 /-- **The representation premises for a searched place** that is not a projection (`aComputeRep_exact`,
 `Record.Hyp`): what the search gathers, exact for the closure of the outcomes of its complete
 branches, is exact for the closure of `StepPart`; `StepPart` is in `MayOut`; every outcome of the
 abstract step is in `StepPart` or `GivenOut`; and the reads of the branches are the reads of
 `AStepOwn`. `hA`: the records of the places that a valid step reads are exact. -/
-theorem searched_exact {A : Annotations} {L : Limits} (H : TS.Hyp w A L) {R : Place → ARec}
+theorem searched_exact {A : Annotations} (H : TS.Hyp w A) {R : Place → ARec}
     {π : Place} (hk : Searched π.expr) (hnp : ∀ e l ds ty, π.expr ≠ .project e l ds ty)
     (hsuf : Sufficient w R π)
-    (hA : ∀ M rs o, Step w.ctx M π rs o → Valid w M rs → ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ))
+    (hA : ∀ M rs o, Step w.ctx M π rs o → Valid w M rs → ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ))
     {st : ARep} (hst : Exact (Clo (WitOut w R (modeOf π.expr) π)) st) :
-    Exact (Clo (StepPart w π)) st ∧ (∀ o, StepPart w π o → MayOut w π o) ∧
+    Exact (Clo (StepPart w π)) st ∧ (∀ o, StepPart w π o → Late.MayOut w π o) ∧
       (∀ o, StepOut w π o → StepPart w π o ∨ GivenOut w π o) ∧
       (∀ ρ, WitRead w R (modeOf π.expr) π ρ ↔
-        ∃ M rs o, AStepOwn w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs) := by
+        ∃ M rs o, Late.AStepOwn w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs) := by
   have hc : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩ := by
     intro l b hb
     rw [searched_bodyOp hk] at hb
     cases hb
-  obtain ⟨hws, hsw, hmay, hrd⟩ := stepPart_facts H hk hsuf hA
+  have hcut : ∀ x, π.expr.through? = some x → ¬ w.CutAt π.frame x := by
+    intro x hx
+    obtain ⟨Φ, e⟩ := π
+    cases e <;> first | exact hk.elim | exact absurd rfl (hnp _ _ _ _) | simp [Expr.through?] at hx
+  obtain ⟨hws, hsw, hmay, hrd⟩ := stepPart_facts H hk hcut hsuf hA
   refine ⟨exact_transfer hst hws hsw, hmay, ?_, fun ρ => (hrd ρ).trans ⟨?_, ?_⟩⟩
   · rintro o ⟨M, rs, h, hV⟩
     cases h with
-    | step hs he _ hd => exact Or.inl ⟨M, rs, hs, he, hd, hV⟩
+    | step hs he _ => exact Or.inl ⟨M, rs, hs, he, hV⟩
     | supplied hb hD hm hs ho => exact Or.inr ⟨_, _, _, _, rfl, hb, hD, hm, hs, Or.inl ho⟩
     | openReads hb hD hm hs =>
       exact Or.inr ⟨_, _, _, _, rfl, hb, hD, hm, Or.inl hs,
@@ -497,11 +499,11 @@ theorem searched_exact {A : Annotations} {L : Limits} (H : TS.Hyp w A L) {R : Pl
     | found => exact hk.elim
     | keys hx =>
       rcases hx with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> exact hk.elim
-  · rintro ⟨M, rs, o, hs, he, hd, hV, hρ⟩
-    exact ⟨M, rs, o, AStepOwn.step hs he hc hd, hV, hρ⟩
+  · rintro ⟨M, rs, o, hs, he, hV, hρ⟩
+    exact ⟨M, rs, o, Late.AStepOwn.step hs he hc fun x hx h => absurd h (hcut x hx), hV, hρ⟩
   · rintro ⟨M, rs, o, h, hV, hρ⟩
     cases h with
-    | step hs he _ hd => exact ⟨M, rs, o, hs, he, hd, hV, hρ⟩
+    | step hs he _ => exact ⟨M, rs, o, hs, he, hV, hρ⟩
     | supplied => cases hρ
     | member => exact absurd rfl (hnp _ _ _ _)
     | head => exact hk.elim
@@ -558,10 +560,10 @@ theorem exact_same {S : Outcome → Prop} {a b : ARep} (hs : ARep.Same a b) (h :
 
 /-- The outcomes of `AStep.member` at `π`: an outcome of the member of an instance that the operand
 may be. -/
-def MemberOut (w : World) (π : Place) (o : Outcome) : Prop :=
-  ∃ Φ e l ds ty j D m, π = ⟨Φ, .project e l ds ty⟩ ∧ MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧
+def MemberOut (w : Late.World) (π : Place) (o : Outcome) : Prop :=
+  ∃ Φ e l ds ty j D m, π = ⟨Φ, .project e l ds ty⟩ ∧ Late.MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧
     w.ctx.prog.definitions[j.definition]? = some D ∧ D.member l = some m ∧
-    MayOut w ⟨j.frame l, m.expr⟩ o
+    Late.MayOut w ⟨j.frame l, m.expr⟩ o
 
 /-- A rep with no outcome (`Rep::is_empty`, `rep_is_empty_spec`). -/
 def _root_.Lemma.Ir.ARep.isNone : ARep → Bool
@@ -647,13 +649,13 @@ theorem exact_empty : Exact (Clo (fun _ => False)) ARep.empty := by
 exact for the closure of the outcomes of the places. -/
 theorem memberRep_exact {eqv : Value → Value → Bool}
     (heqv : ∀ r s, r.Rigid → s.Rigid → (eqv r s = true ↔ r = s)) {R : Place → ARec} :
-    ∀ (ps : List Place) (acc : ARep) (T : Outcome → Prop), (∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) →
+    ∀ (ps : List Place) (acc : ARep) (T : Outcome → Prop), (∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ)) →
       Exact (Clo T) acc →
-      Exact (Clo (fun o => T o ∨ ∃ ρ ∈ ps, MayOut w ρ o)) (memberRep eqv R ps acc)
+      Exact (Clo (fun o => T o ∨ ∃ ρ ∈ ps, Late.MayOut w ρ o)) (memberRep eqv R ps acc)
   | [], acc, T, _, h => exact_congr (clo_congr (fun o => by simp)) h
   | ρ :: ps, acc, T, hA, h => by
     have hρ := hA ρ List.mem_cons_self
-    have hstep : Exact (Clo (fun o => T o ∨ MayOut w ρ o))
+    have hstep : Exact (Clo (fun o => T o ∨ Late.MayOut w ρ o))
         (if (R ρ).rep.isNone then acc else ARep.join eqv acc (R ρ).rep) := by
       split
       · rename_i hn
@@ -667,19 +669,19 @@ theorem memberRep_exact {eqv : Value → Value → Bool}
 
 /-- The reads of `AStep.member` at `π`: the operand and the member place, when the member place may
 have an outcome. -/
-def MemberRead (w : World) (π ρ : Place) : Prop :=
-  ∃ Φ e l ds ty j D m o, π = ⟨Φ, .project e l ds ty⟩ ∧ MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧
+def MemberRead (w : Late.World) (π ρ : Place) : Prop :=
+  ∃ Φ e l ds ty j D m o, π = ⟨Φ, .project e l ds ty⟩ ∧ Late.MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧
     w.ctx.prog.definitions[j.definition]? = some D ∧ D.member l = some m ∧
-    MayOut w ⟨j.frame l, m.expr⟩ o ∧ (ρ = ⟨Φ, e⟩ ∨ ρ = ⟨j.frame l, m.expr⟩)
+    Late.MayOut w ⟨j.frame l, m.expr⟩ o ∧ (ρ = ⟨Φ, e⟩ ∨ ρ = ⟨j.frame l, m.expr⟩)
 
 /-- The member places of the instances of a list (`abstract_member`): each instance that the
 operand may be gives the place of its member. -/
 theorem memberOut_iff {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty}
     {ps : List Place}
-    (hps : ∀ ρ, ρ ∈ ps ↔ ∃ j D m, MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧
+    (hps : ∀ ρ, ρ ∈ ps ↔ ∃ j D m, Late.MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧
       w.ctx.prog.definitions[j.definition]? = some D ∧ D.member l = some m ∧ ρ = ⟨j.frame l, m.expr⟩)
     (o : Outcome) :
-    MemberOut w ⟨Φ, .project e l ds ty⟩ o ↔ ∃ ρ ∈ ps, MayOut w ρ o := by
+    MemberOut w ⟨Φ, .project e l ds ty⟩ o ↔ ∃ ρ ∈ ps, Late.MayOut w ρ o := by
   constructor
   · rintro ⟨Φ', e', l', ds', ty', j, D, m, he, hj, hD, hm, ho⟩
     cases he
@@ -692,38 +694,42 @@ theorem memberOut_iff {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : 
 theorem member_exact {eqv : Value → Value → Bool}
     (heqv : ∀ r s, r.Rigid → s.Rigid → (eqv r s = true ↔ r = s)) {R : Place → ARec} {Φ : Frame}
     {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {ps : List Place}
-    (hps : ∀ ρ, ρ ∈ ps ↔ ∃ j D m, MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧
+    (hps : ∀ ρ, ρ ∈ ps ↔ ∃ j D m, Late.MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧
       w.ctx.prog.definitions[j.definition]? = some D ∧ D.member l = some m ∧ ρ = ⟨j.frame l, m.expr⟩)
-    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) :
+    (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ)) :
     Exact (Clo (MemberOut w ⟨Φ, .project e l ds ty⟩)) (memberRep eqv R ps ARep.empty) := by
   refine exact_congr (clo_congr (fun o => ?_)) (memberRep_exact heqv ps _ _ hA exact_empty)
   rw [memberOut_iff hps]
   simp
 
 /-- **The representation premises at a projection**: the join of the search and of `abstract_member`. -/
-theorem project_exact {A : Annotations} {L : Limits} (H : TS.Hyp w A L) {R : Place → ARec}
+theorem project_exact {A : Annotations} (H : TS.Hyp w A) {R : Place → ARec}
     {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty}
-    (hsuf : Sufficient w R ⟨Φ, .project e l ds ty⟩)
+    (hcut : ¬ w.CutAt Φ e) (hsuf : Sufficient w R ⟨Φ, .project e l ds ty⟩)
     (hA : ∀ M rs o, Step w.ctx M ⟨Φ, .project e l ds ty⟩ rs o → Valid w M rs →
-      ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ))
+      ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ))
     {eqv : Value → Value → Bool} (heqv : ∀ r s, r.Rigid → s.Rigid → (eqv r s = true ↔ r = s))
     {st₁ st₂ : ARep} (hst₁ : Exact (Clo (WitOut w R .pass ⟨Φ, .project e l ds ty⟩)) st₁)
     (hst₂ : Exact (Clo (MemberOut w ⟨Φ, .project e l ds ty⟩)) st₂) :
     Exact (Clo (Union (StepPart w ⟨Φ, .project e l ds ty⟩) (MemberOut w ⟨Φ, .project e l ds ty⟩)))
         (ARep.join eqv st₁ st₂) ∧
       (∀ o, Union (StepPart w ⟨Φ, .project e l ds ty⟩) (MemberOut w ⟨Φ, .project e l ds ty⟩) o →
-        MayOut w ⟨Φ, .project e l ds ty⟩ o) ∧
+        Late.MayOut w ⟨Φ, .project e l ds ty⟩ o) ∧
       (∀ o, StepOut w ⟨Φ, .project e l ds ty⟩ o →
         Union (StepPart w ⟨Φ, .project e l ds ty⟩) (MemberOut w ⟨Φ, .project e l ds ty⟩) o ∨
           GivenOut w ⟨Φ, .project e l ds ty⟩ o) ∧
       (∀ ρ, WitRead w R .pass ⟨Φ, .project e l ds ty⟩ ρ ∨ MemberRead w ⟨Φ, .project e l ds ty⟩ ρ ↔
-        ∃ M rs o, AStepOwn w M ⟨Φ, .project e l ds ty⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) := by
+        ∃ M rs o, Late.AStepOwn w M ⟨Φ, .project e l ds ty⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) := by
   have hk : Searched (Expr.project e l ds ty) := trivial
   have hc : ∀ l' b, (Expr.project e l ds ty).bodyOp? = some (l', b) →
       ¬ w.Changes ⟨Φ, l'⟩ := fun l' b hb => by cases hb
-  obtain ⟨hws, hsw, hmay, hrd⟩ := stepPart_facts H (π := ⟨Φ, .project e l ds ty⟩) hk hsuf hA
+  have hl : ∀ x, (Expr.project e l ds ty).through? = some x → ¬ w.CutAt Φ x := by
+    intro x hx
+    cases hx
+    exact hcut
+  obtain ⟨hws, hsw, hmay, hrd⟩ := stepPart_facts H (π := ⟨Φ, .project e l ds ty⟩) hk hl hsuf hA
   -- the one-entry memo of a member place
-  have one : ∀ (mp : Place) (o : Outcome), MayOut w mp o → ∀ rs : List Place,
+  have one : ∀ (mp : Place) (o : Outcome), Late.MayOut w mp o → ∀ rs : List Place,
       Valid w (fun x => if x = mp then some o else none) rs := by
     intro mp o ho rs r _ o' hr
     by_cases hx : r = mp
@@ -736,25 +742,25 @@ theorem project_exact {A : Annotations} {L : Limits} (H : TS.Hyp w A L) {R : Pla
   · rintro o (ho | ⟨Φ', e', l', ds', ty', j, D, m, he, hj, hD, hm, ho⟩)
     · exact hmay o ho
     · cases he
-      exact MayOut.step (AStep.member (M := fun x => if x = ⟨j.frame l, m.expr⟩ then some o else none)
-        hj hD hm (by simp)) (one _ o ho _)
+      exact Late.MayOut.step (Late.AStep.member (M := fun x => if x = ⟨j.frame l, m.expr⟩ then some o else none)
+        hj hD hm (by simp) (fun h => absurd h hcut)) (one _ o ho _)
   · rintro o ⟨M, rs, h, hV⟩
     cases h with
-    | step hs he _ hd => exact Or.inl (Or.inl ⟨M, rs, hs, he, hd, hV⟩)
+    | step hs he _ => exact Or.inl (Or.inl ⟨M, rs, hs, he, hV⟩)
     | member hj hD hm hM =>
       exact Or.inl (Or.inr ⟨_, _, _, _, _, _, _, _, rfl, hj, hD, hm,
         hV _ (List.mem_cons_of_mem _ List.mem_cons_self) _ hM⟩)
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
   · rintro (hw | ⟨Φ', e', l', ds', ty', j, D, m, o, he, hj, hD, hm, ho, hρ⟩)
-    · obtain ⟨M, rs, o, hs, he, hd, hV, hρ⟩ := (hrd ρ).mp hw
-      exact ⟨M, rs, o, AStepOwn.step hs he hc hd, hV, hρ⟩
+    · obtain ⟨M, rs, o, hs, he, hV, hρ⟩ := (hrd ρ).mp hw
+      exact ⟨M, rs, o, Late.AStepOwn.step hs he hc fun x hx h => absurd h (hl x hx), hV, hρ⟩
     · cases he
       refine ⟨fun x => if x = ⟨j.frame l, m.expr⟩ then some o else none, _, o,
-        AStepOwn.member hj hD hm (by simp), one _ o ho _, ?_⟩
+        Late.AStepOwn.member hj hD hm (by simp) (fun h => absurd h hcut), one _ o ho _, ?_⟩
       rcases hρ with rfl | rfl <;> simp
   · rintro ⟨M, rs, o, h, hV, hρ⟩
     cases h with
-    | step hs he _ hd => exact Or.inl ((hrd ρ).mpr ⟨M, rs, o, hs, he, hd, hV, hρ⟩)
+    | step hs he _ => exact Or.inl ((hrd ρ).mpr ⟨M, rs, o, hs, he, hV, hρ⟩)
     | member hj hD hm hM =>
       refine Or.inr ⟨_, _, _, _, _, _, _, _, o, rfl, hj, hD, hm,
         hV _ (List.mem_cons_of_mem _ List.mem_cons_self) _ hM, ?_⟩

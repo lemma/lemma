@@ -28,7 +28,7 @@ namespace Demand
 
 open Ren FramesSitedProof QueryDepthW QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The definitions of the roots -/
 
@@ -123,7 +123,7 @@ theorem run_distinct {T : List Key} (h : Run w Ask T) :
   | meet _ _ _ _ ih => exact ins_distinct ih _
   | global _ _ _ _ _ _ _ _ _ ih => exact ins_distinct ih _
 
-variable (E : Env w A L)
+variable (E : Env w A)
   (hAsk : ∀ T, GoodMet w T → ∀ ρ, Ask T ρ → GoodP w A ρ ∧ HoldF (Region w) ρ.frame)
 
 include E hAsk
@@ -291,12 +291,12 @@ section Query
 variable {c : Ctx} {es : List Entry} {e : Entry}
 
 /-- What the run of `query` asks for is good and of a region, and finitely many places. -/
-theorem asked_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es) :
-    (∀ T, GoodMet (c.widening A L) T → ∀ ρ, Asked (c.widening A L) T e.place ρ →
-      GoodP (c.widening A L) A ρ ∧ HoldF (Region (c.widening A L)) ρ.frame) ∧
-    (∀ T, GoodMet (c.widening A L) T → {ρ | Asked (c.widening A L) T e.place ρ}.Finite) := by
+theorem asked_query (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es) :
+    (∀ T, GoodMet (c.widening A) T → ∀ ρ, Asked (c.widening A) T e.place ρ →
+      GoodP (c.widening A) A ρ ∧ HoldF (Region (c.widening A)) ρ.frame) ∧
+    (∀ T, GoodMet (c.widening A) T → {ρ | Asked (c.widening A) T e.place ρ}.Finite) := by
   have E := env_widening hS
-  have hg : GoodP (c.widening A L) A e.place := answer_good_widening hS _ hT e he
+  have hg : GoodP (c.widening A) A e.place := answer_good_widening hS _ hT e he
   have hF := entry_region_widening hS hT he
   refine ⟨fun T hG ρ hρ => ?_, fun T hG => ?_⟩
   · have hch := firstMet_choice E (goodMet_roots hG)
@@ -307,17 +307,17 @@ theorem asked_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) 
 
 /-- **`K` for `query`**: a table of the run of an entry has at most `2 * rowLimit * |RootDefs|`
 roots. -/
-theorem run_length_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem run_length_query (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) {T : List Key}
-    (h : Run (c.widening A L) (fun T ρ => Asked (c.widening A L) T e.place ρ) T) :
-    T.length ≤ 2 * (c.widening A L).rowLimit * (rootDefs_finite (c.widening A L)).toFinset.card :=
+    (h : Run (c.widening A) (fun T ρ => Asked (c.widening A) T e.place ρ) T) :
+    T.length ≤ 2 * (c.widening A).rowLimit * (rootDefs_finite (c.widening A)).toFinset.card :=
   run_length_le (env_widening hS) (asked_query hS hT he).1 h
 
 /-- **The places on the stack of `ensure` over the run of an entry of `query` are finitely many.** -/
-theorem stack_finite_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem stack_finite_query (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) :
-    {σ | ∃ T, Run (c.widening A L) (fun T ρ => Asked (c.widening A L) T e.place ρ) T ∧
-      OnStack (c.widening A L) (fun T ρ => Asked (c.widening A L) T e.place ρ) T σ}.Finite :=
+    {σ | ∃ T, Run (c.widening A) (fun T ρ => Asked (c.widening A) T e.place ρ) T ∧
+      OnStack (c.widening A) (fun T ρ => Asked (c.widening A) T e.place ρ) T σ}.Finite :=
   stack_finite (env_widening hS) (asked_query hS hT he).1 (asked_query hS hT he).2
 
 end Query

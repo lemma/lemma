@@ -36,7 +36,7 @@ theorem amount_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
   have hs : DraftSmall heap.cells.val.length (.Amount (numDraft r) md) := by
     cases md <;> cases n <;> simp only [MeasDraftRep] at hm
     · trivial
-    · exact dimListRep_length hm
+    · exact (dimListRep_length hm).trans measureLimit_le
   apply spec_mono (intern_grew heap (.Amount (numDraft r) md) hwf (fun h => False.elim h) hroom
     (by simp [draftParts]) ⟨r, rfl, hv⟩ trivial trivial hs)
   rintro s ⟨hg, c, hc, hv'⟩
@@ -77,7 +77,7 @@ theorem frame_extend_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
     (hroom : heap.cells.val.length + 2 ≤ Usize.max)
     (hΦ : FrameRep nodes heap frame.val Φ) (hop : ExprRep nodes operator.val op)
-    (ht : ThunkRep nodes heap thunk.val t) (hj : NatRep j jl) :
+    (ht : ThunkRep nodes heap thunk.val t) (hj : WordRep j jl) :
     eval.cells.frame_extend heap frame operator thunk j ⦃ r => Grew nodes heap r.2 1 ∧
       FrameRep nodes r.2 r.1.val (Φ.extend op t jl) ⦄ := by
   obtain ⟨I, bl, ol⟩ := Φ

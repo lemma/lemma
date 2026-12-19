@@ -186,9 +186,19 @@
     "message": "invalid request: Selection"
   },
   {
-    "request_kind": "too_large",
+    "request_kind": "index_overflow",
     "kind": "request",
-    "message": "invalid request: TooLarge"
+    "message": "invalid request: IndexOverflow"
+  },
+  {
+    "request_kind": "layout_overflow",
+    "kind": "request",
+    "message": "invalid request: LayoutOverflow"
+  },
+  {
+    "request_kind": "allocation_refused",
+    "kind": "request",
+    "message": "invalid request: AllocationRefused"
   },
   {
     "request_kind": "invalid_path",

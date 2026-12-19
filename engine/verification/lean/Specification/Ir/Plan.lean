@@ -1,5 +1,5 @@
 module
-public import Specification.Ir.Lengths
+public import Specification.Ir.Roots
 
 /-! What the plan makes of a program and its annotations: the application with a name in a
 definition, the instances that a request can reach, and the evidence of the ranking and the sites.
@@ -18,7 +18,7 @@ open Classical
 def Program.ApplicationAt (P : Program) (A : Annotations) (d n : Nat) (l : Option Nat) (e : Expr) :
     Prop :=
   ∃ (D : Definition), P.definitions[d]? = some D ∧ ∃ r ∈ D.rootsOf A d, r.1 = l ∧
-    ∃ o ∈ Expr.occ 0 r.2.2 r.2.1, o.2.2.1 = false ∧ o.1 = e ∧ ∃ f args, e = .apply f n args
+    ∃ o ∈ Expr.occ r.2.2 r.2.1, o.2.1 = false ∧ o.1 = e ∧ ∃ f args, e = .apply f n args
 
 /-- The parts of an expression outside the bodies of list operators: the list operand of a list
 operator with a body, the parts of any other expression. -/

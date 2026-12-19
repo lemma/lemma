@@ -215,7 +215,7 @@ the applications of the definition of `I` whose applied definition leads to a un
 (`app_children`), each reading what `s` reads and the place of its application; or the place of
 such an application, when its record is not known. -/
 theorem global_apps_loop_spec {nodes : List ir.program.Node} {w : World} {A : Annotations}
-    {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {W0 : eval.query.world.World}
     (hc : WCtx nodes W0.ctx w) {heap0 : eval.heap.Heap} {ps0 : List Place} {T : List Key}
     (hw0 : WfHeap nodes heap0) (h0 : WorldRep nodes heap0 W0 w wid ps0 T)
@@ -399,7 +399,7 @@ theorem global_apps_loop_spec {nodes : List ir.program.Node} {w : World} {A : An
 
 /-- **`World::global_apps`** from no children (`global_apps_loop_spec`). -/
 theorem global_apps_spec {nodes : List ir.program.Node} {w : World} {A : Annotations}
-    {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {W0 : eval.query.world.World}
     (hc : WCtx nodes W0.ctx w) {heap0 : eval.heap.Heap} {ps0 : List Place} {T : List Key}
     (hw0 : WfHeap nodes heap0) (h0 : WorldRep nodes heap0 W0 w wid ps0 T)

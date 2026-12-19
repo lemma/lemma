@@ -19,45 +19,45 @@ namespace Lemma.Ir.QueryDepthW.TS
 
 open Classical QueryTwo AbsStep Lemma.Link
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : Late.World} {A : Annotations}
 
 /-! ## Bounded dimension, booleans -/
 
 /-- **A witness at a good place that is no size is of bounded dimension.** -/
-theorem witness_dim (H : Hyp w A L) {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (hg : GoodP w A ρ)
+theorem witness_dim (F : Family.FamWorld w A) {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (hg : Late.GoodP w A ρ)
     (hs : ¬ ρ.expr.IsSizeOf) (m : Mode) {v : Value} (ho : .val v ∈ witnesses w.ctx ρ a.rep m) :
     v.DimBounded := by
   by_cases hr : v.Rigid
   · obtain ⟨hx, hnp | ⟨-, b, rfl⟩⟩ := witness_rigid h w.ctx m ho hr
-    · obtain ⟨d, Γ, ns, a', hP⟩ := Family.good_placeTyW hg
-      exact dim_of_outAll H (pinned_typed H ρ hg v hx hnp) hP hs
+    · obtain ⟨d, Γ, a', hP⟩ := Family.good_placeTyW hg
+      exact dim_of_outAll F.hyp (pinned_typed F ρ hg v hx hnp) hP hs
     · simp [Value.DimBounded]
   · exact dim_of_not_rigid hr
 
 /-- **A witness at a good place of the type boolean is a boolean**, in every mode. -/
-theorem witness_bool (H : Hyp w A L) {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (hg : GoodP w A ρ)
-    {d : Nat} {Γ : Scope} {ns : List Nat} {a' : Ann} (hP : PlaceTyW w.ctx.prog A ρ d Γ ns a')
+theorem witness_bool (F : Family.FamWorld w A) {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (hg : Late.GoodP w A ρ)
+    {d : Nat} {Γ : Scope} {a' : Ann} (hP : PlaceTyW w.ctx.prog A ρ d Γ a')
     (hT : Typed w.ctx.prog Γ ρ.expr (.elem .boolean)) (m : Mode) {v : Value}
     (ho : .val v ∈ witnesses w.ctx ρ a.rep m) : ∃ x : Bool, v = .bool x := by
   have hb : ∀ v, OutAll w A ρ v → ∃ x : Bool, v = .bool x := by
     intro v hv
-    have h' := valTyW_ofElem (hv d Γ ns a' hP _ hT) (by simp [Elem.NoInstance])
+    have h' := valTyW_ofElem (hv d Γ a' hP _ hT) (by simp [Elem.NoInstance])
     cases v <;> simp [Value.OfElem] at h'
     exact ⟨_, rfl⟩
   by_cases hr : v.Rigid
   · obtain ⟨hx, hnp | ⟨-, hb'⟩⟩ := witness_rigid h w.ctx m ho hr
-    · exact hb v (pinned_typed H ρ hg v hx hnp)
+    · exact hb v (pinned_typed F ρ hg v hx hnp)
     · exact hb'
   · obtain ⟨x, hx, -, hxe⟩ := witness_real h w.ctx m ho
     rw [hxe v rfl] at hx
-    exact hb v (outAll_of_not_rigid H hx hr)
+    exact hb v (outAll_of_not_rigid F.sound F.hyp hx hr)
 
 /-! ## The walk -/
 
 /-- The list of rows of a `given` that the request gives rows: every outcome the place may have is
 what its rule gives from every memo, reading nothing. -/
-def RowsFixed (w : World) : Prop :=
-  ∀ (Φ : Frame) (l : Nat) (fb : Option Expr) (o : Outcome), MayOut w ⟨Φ, .given l fb⟩ o →
+def RowsFixed (w : Late.World) : Prop :=
+  ∀ (Φ : Frame) (l : Nat) (fb : Option Expr) (o : Outcome), Late.MayOut w ⟨Φ, .given l fb⟩ o →
     Φ.instance.argument l = none →
     (∃ k, w.ctx.req (Φ.instance.path ++ [.label l]) = some (.rows k)) →
     (∃ (D : Definition) (m : MemberDecl), w.ctx.prog.definitions[Φ.instance.definition]? = some D ∧
@@ -65,18 +65,19 @@ def RowsFixed (w : World) : Prop :=
     ∀ M, Step w.ctx M ⟨Φ, .given l fb⟩ [] o
 
 /-- **The widening world fixes the rows** (`rows_pinned`). -/
-theorem rowsFixed_widening {c : Ctx} (hS : Setup c A L) (Ch : Place → Prop) :
-    RowsFixed (c.wideningCh A L Ch) := by
+theorem rowsFixed_widening {c : Ctx} (hS : Setup c A) (Ch : Place → Prop) :
+    RowsFixed (c.wideningCh Ch).whole := by
   rintro Φ l fb o hmay hb ⟨k, hk⟩ ⟨D, m, hD, hm, -, dd, hT⟩ M
-  have ho := rows_pinned (Ch := Ch) hS hb hk hD hm hT hmay fb rfl
+  have ho := rows_pinned (Ch := Ch) hS hb hk hD hm hT ((Late.mayOut_whole _).mp hmay) fb rfl
   subst ho
   rcases hT with hT | hT
   · exact Step.givenSupplied hb hD hm hk (hT ▸ ReadsSup.rowsInst (dd := dd) rfl)
   · exact Step.givenSupplied hb hD hm hk (hT ▸ ReadsSup.rowsRow (dd := dd))
 
 /-- **The accepting world has no rows to fix**: its request supplies nothing. -/
-theorem rowsFixed_accepting {c : Ctx} (Ch : Place → Prop) : RowsFixed (c.acceptingCh A L Ch) := by
+theorem rowsFixed_cut (hnone : ∀ k, w.ctx.req k = none) : RowsFixed w := by
   rintro Φ l fb o - - ⟨k, hk⟩
+  rw [hnone] at hk
   cases hk
 
 /-- The rule of a list of rows of a type of rows gives a value. -/
@@ -112,7 +113,7 @@ give** (`WalkN`): an application its instance (`apply_mayOut`), a `given` with n
 no fallback `present` (`pendingOk_witnesses`), and a list of rows its rows (`RowsFixed`). -/
 theorem witnesses_walk (hRF : RowsFixed w) {R : Place → ARec} {m : Mode} {rs : List Place}
     {N : Memo} (hm : m ≠ .cond) (hW : WitMemo w.ctx R m rs N) (hdom : ∀ ρ x, N ρ = some x → ρ ∈ rs)
-    (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) : WalkN w.ctx N := by
+    (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) : WalkN w.ctx N := by
   intro ρ o hN hwp M
   have hρ := hdom _ _ hN
   have h := hA _ hρ
@@ -139,7 +140,7 @@ theorem witnesses_walk (hRF : RowsFixed w) {R : Place → ARec} {m : Mode} {rs :
     rcases hr with hrows | ⟨hr, rfl⟩
     · obtain ⟨D, mm, hD, hmm, hme, hT⟩ := hmem
       have hfix := hRF Φ l fb x hx hb hrows ⟨D, mm, hD, hmm, hme, hT hrows⟩
-      have hval : ∀ p, MayOut w ⟨Φ, .given l fb⟩ p → ∃ v, p = .val v := fun p hp =>
+      have hval : ∀ p, Late.MayOut w ⟨Φ, .given l fb⟩ p → ∃ v, p = .val v := fun p hp =>
         rows_step_val hb hrows hD hmm (hT hrows)
           (hRF Φ l fb p hp hb hrows ⟨D, mm, hD, hmm, hme, hT hrows⟩ (fun _ => none))
       have hox : o = x := by
@@ -165,7 +166,7 @@ namespace Lemma.Ir.QueryDepthW.TS
 
 open Classical QueryTwo AbsStep Lemma.Link
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : Late.World} {A : Annotations}
 
 /-! ## The step over the extension of a memo of witnesses -/
 
@@ -174,10 +175,10 @@ dimension: the memo is of witnesses of exact records (`hA`) of good places (`hg`
 in the mode `m` of the place (`hst`: `cond` only for `and`, `or` and `choose`). The place is good,
 no unknown element, of the families `search` steps; a size of a unit is in the frame of sizes of
 an instance whose table has the unit (`hsize`). -/
-theorem witnesses_ext_step (H : Hyp w A L) (hRF : RowsFixed w) {R : Place → ARec} {m : Mode}
+theorem witnesses_ext_step (F : Family.FamWorld w A) (hRF : RowsFixed w) {R : Place → ARec} {m : Mode}
     {rs : List Place} {N : Memo} (hW : WitMemo w.ctx R m rs N)
-    (hdom : ∀ ρ x, N ρ = some x → ρ ∈ rs) (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ))
-    (hg : ∀ ρ ∈ rs, GoodP w A ρ) {π : Place} (hgπ : GoodP w A π) (hel : ¬ π.IsElement)
+    (hdom : ∀ ρ x, N ρ = some x → ρ ∈ rs) (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ))
+    (hg : ∀ ρ ∈ rs, Late.GoodP w A ρ) {π : Place} (hgπ : Late.GoodP w A π) (hel : ¬ π.IsElement)
     (hfam : SearchFam π.expr)
     (hst : m = .cond → (∃ os, π.expr = .and os ∨ π.expr = .or os) ∨
       ∃ d bs ty, π.expr = .choose d bs ty)
@@ -185,24 +186,24 @@ theorem witnesses_ext_step (H : Hyp w A L) (hRF : RowsFixed w) {R : Place → AR
       ∃ (D : Definition) (e : Expr), w.ctx.prog.definitions[π.frame.instance.definition]? = some D ∧
         D.size mm u = some e) :
     ∃ rs' o, Step w.ctx (extend w.ctx N) π rs' o ∧ o.DimBounded := by
-  obtain ⟨d, Γ, ns, a, hP⟩ := Family.good_placeTyW hgπ
+  obtain ⟨d, Γ, a, hP⟩ := Family.good_placeTyW hgπ
   have hdimN : DimMemo N := fun ρ v hv hs =>
-    witness_dim H (hA ρ (hdom _ _ hv)) (hg ρ (hdom _ _ hv)) hs m (hW ρ (hdom _ _ hv) _ hv)
+    witness_dim F (hA ρ (hdom _ _ hv)) (hg ρ (hdom _ _ hv)) hs m (hW ρ (hdom _ _ hv) _ hv)
   obtain ⟨Φ, e⟩ := π
   by_cases hj : (∃ es, e = .and es) ∨ ∃ es, e = .or es
   · exact ext_step_andOr hj
   by_cases hc : ∃ dd bs ty, e = .choose dd bs ty
   · obtain ⟨dd, bs, ty, rfl⟩ := hc
-    obtain ⟨T0, hT0⟩ := typedP_of H hP (by simp [Expr.IsSizeOf])
+    obtain ⟨T0, hT0⟩ := typedP_of F.hyp hP (by simp [Expr.IsSizeOf])
     cases hT0 with
     | choose htd hcd hbb hw =>
-    refine ext_step_choose H hdimN hP fun b hb v hv => ?_
+    refine ext_step_choose F.hyp hdimN hP fun b hb v hv => ?_
     have hρ := hdom _ _ hv
     have hp : b.1 ∈ (Expr.choose dd bs ty).parts := by
       simp only [Expr.parts, List.mem_cons, List.mem_flatMap]
       exact Or.inr ⟨b, hb, Or.inl rfl⟩
-    obtain ⟨pa, hpa⟩ := occ_part H hP.1 rfl (by simp [Expr.IsGiven]) hp
-    exact witness_bool H (hA _ hρ) (hg _ hρ) (a' := pa) ⟨hpa, hP.2⟩ (hcd b hb) m (hW _ hρ _ hv)
+    obtain ⟨pa, hpa⟩ := occ_part F.hyp hP.1 rfl (by simp [Expr.IsGiven]) hp
+    exact witness_bool F (hA _ hρ) (hg _ hρ) (a' := pa) ⟨hpa, hP.2⟩ (hcd b hb) m (hW _ hρ _ hv)
   have hm : m ≠ .cond := by
     intro hm
     rcases hst hm with ⟨os, h | h⟩ | ⟨dd, bs, ty, h⟩
@@ -210,11 +211,11 @@ theorem witnesses_ext_step (H : Hyp w A L) (hRF : RowsFixed w) {R : Place → AR
     · exact hj (Or.inr ⟨os, h⟩)
     · exact hc ⟨dd, bs, ty, h⟩
   have hty : ∀ ρ v, N ρ = some (.val v) → OutAll w A ρ v :=
-    memoTyW_witnesses_of_ne_cond H w.ctx hm hW hdom hA hg
+    memoTyW_witnesses_of_ne_cond F w.ctx hm hW hdom hA hg
   have hN : NodeOk w.ctx N :=
     { dim := hdimN
       lit := litMemo_witnesses w.ctx hW hdom hA
-      size := witness_size_memo H hm hW hdom hA hg
+      size := witness_size_memo F hm hW hdom hA hg
       walk := witnesses_walk hRF hm hW hdom hA }
   by_cases hs : e.IsSizeOf
   · obtain ⟨mm, u, rfl⟩ : ∃ mm u, e = .sizeOf mm u := by
@@ -222,9 +223,9 @@ theorem witnesses_ext_step (H : Hyp w A L) (hRF : RowsFixed w) {R : Place → AR
     obtain ⟨hΦ, hsz⟩ := hsize mm u rfl
     simp only at hΦ hsz
     have hj' := (frameW_inv hP.2).2.1
-    obtain ⟨rs', o, h, hd⟩ := ext_step_sizeOf H hN hty hj' hsz
+    obtain ⟨rs', o, h, hd⟩ := ext_step_sizeOf F.hyp hN hty hj' hsz
     rw [← hΦ] at h
     exact ⟨rs', o, h, hd⟩
-  · exact ext_step H hN hty hP hel hfam (fun dd bs ty h => hc ⟨dd, bs, ty, h⟩) hs
+  · exact ext_step F.hyp hN hty hP hel hfam (fun dd bs ty h => hc ⟨dd, bs, ty, h⟩) hs
 
 end Lemma.Ir.QueryDepthW.TS

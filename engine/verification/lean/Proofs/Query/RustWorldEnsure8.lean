@@ -35,7 +35,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
 
 open Lemma.Ir.FramesSitedProof
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The places asked for -/
 
@@ -65,41 +65,41 @@ section Runs
 variable {c : Lemma.Ir.Ctx} {es : List Lemma.Ir.Entry} {e : Lemma.Ir.Entry}
 
 /-- The places that the run of the entry `e` of `query` asks for. -/
-abbrev QAsk (c : Lemma.Ir.Ctx) (A : Annotations) (L : Limits) (e : Lemma.Ir.Entry) :
+abbrev QAsk (c : Lemma.Ir.Ctx) (A : Annotations) (e : Lemma.Ir.Entry) :
     List Key → Place → Prop :=
-  fun T ρ => Asked (c.widening A L) T e.place ρ
+  fun T ρ => Asked (c.widening A) T e.place ρ
 
 /-- The tables of the run of the entry `e` of `query`. -/
-abbrev QRun (c : Lemma.Ir.Ctx) (A : Annotations) (L : Limits) (e : Lemma.Ir.Entry) :
+abbrev QRun (c : Lemma.Ir.Ctx) (A : Annotations) (e : Lemma.Ir.Entry) :
     List Key → Prop :=
-  Demand.Run (c.widening A L) (QAsk c A L e)
+  Demand.Run (c.widening A) (QAsk c A e)
 
 /-- The places that may be on the stack of `ensure` over the run of the entry `e` of `query`. -/
-noncomputable def QD (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+noncomputable def QD (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) : Finset Place :=
   (stack_finite_query hS hT he).toFinset
 
 /-- **The canonical place of a place asked for in the run of `query` is reached and good.** -/
-theorem reachedGood_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) (T : List Key) (a c' : Place) (hR : QRun c A L e T) (ha : QAsk c A L e T a)
-    (hd : Done (c.widening A L) T a c') :
-    OutcomeReach.Reached (c.widening A L) A c' ∧ GoodP (c.widening A L) A c' := by
+theorem reachedGood_query (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) (T : List Key) (a c' : Place) (hR : QRun c A e T) (ha : QAsk c A e T a)
+    (hd : Done (c.widening A) T a c') :
+    OutcomeReach.Reached (c.widening A) A c' ∧ GoodP (c.widening A) A c' := by
   have E := env_widening hS
   obtain ⟨hg, hF⟩ := (asked_query hS hT he).1 T (run_query hS hT he hR).1 e.place .entry
   obtain ⟨hG, hch, -, -, -, hcan, -⟩ := run_query hS hT he hR
-  exact ⟨⟨c, L, es, e, hS, Or.inl rfl, hT, he, OutcomeReach.reaching_demCanon hch (hcan a c' ha hd).1⟩,
+  exact ⟨⟨c, es, e, hS, Or.inl rfl, hT, he, OutcomeReach.reaching_demCanon hch (hcan a c' ha hd).1⟩,
     (same_canon E hG hg hF ha hd).1⟩
 
 /-- **The steps of `advance` in the run of `query`**: a place on the walk of a place asked for is
 asked for and lower; a canonical place is as high; what a canonical place demands is asked for and
 lower. -/
-theorem askSteps_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem askSteps_query (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es)
-    (hP : ElemProv (c.widening A L) (QRun c A L e) (QAsk c A L e)) :
-    AskSteps (c.widening A L) A (QRun c A L e) (QAsk c A L e) := by
+    (hP : ElemProv (c.widening A) (QRun c A e) (QAsk c A e)) :
+    AskSteps (c.widening A) A (QRun c A e) (QAsk c A e) := by
   have E := env_widening hS
-  have hgF : ∀ T, QRun c A L e T → GoodP (c.widening A L) A e.place ∧
-      HoldF (Region (c.widening A L)) e.place.frame := fun T hR =>
+  have hgF : ∀ T, QRun c A e T → GoodP (c.widening A) A e.place ∧
+      HoldF (Region (c.widening A)) e.place.frame := fun T hR =>
     (asked_query hS hT he).1 T (run_query hS hT he hR).1 e.place .entry
   refine ⟨fun T ρ π σ s n hR hρ hl hf hw => ?_, fun T ρ c' hR hρ hd => ?_,
     fun T ρ c' σ hR hρ hd _ hq => ?_, fun T ρ c' σ hR hρ hd _ hq => ?_⟩
@@ -116,32 +116,32 @@ theorem askSteps_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.row
       (fun T ρ hR hρ => ((asked_query hS hT he).1 T (run_query hS hT he hR).1 ρ hρ).1) hR hρ hd hq
 
 /-- **The places asked for in the run of `query` are as `ensure_spec` needs them.** -/
-theorem askOk_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem askOk_query (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es)
-    (hP : ElemProv (c.widening A L) (QRun c A L e) (QAsk c A L e)) :
-    AskOk (c.widening A L) A true (QRun c A L e) (QAsk c A L e) (QD hS hT he) where
+    (hP : ElemProv (c.widening A) (QRun c A e) (QAsk c A e)) :
+    AskOk (c.widening A) A true (QRun c A e) (QAsk c A e) (QD hS hT he) where
   mono _ _ _ hp h := asked_prefix hp h
   steps := askSteps_query hS hT he hP
   inD T _ hG hσ := (Set.Finite.mem_toFinset _).mpr ⟨T, hG, hσ⟩
   model _ ρ hG hρ := ⟨_, canonModel_query hS hT he ρ, ⟨hG, hρ⟩, fun _ h => h.1⟩
 
 /-- The places that the run of the entry `e` of `must` asks for. -/
-abbrev MAsk (c : Lemma.Ir.Ctx) (A : Annotations) (L : Limits) (e : Lemma.Ir.Entry) :
+abbrev MAsk (c : Lemma.Ir.Ctx) (A : Annotations) (e : Lemma.Ir.Entry) :
     List Key → Place → Prop :=
-  fun T ρ => AskedM (c.accepting A L) T e.place ρ
+  fun T ρ => AskedM (c.accepting A) T e.place ρ
 
 /-- The tables of the run of the entry `e` of `must`. -/
-abbrev MRun (c : Lemma.Ir.Ctx) (A : Annotations) (L : Limits) (e : Lemma.Ir.Entry) :
+abbrev MRun (c : Lemma.Ir.Ctx) (A : Annotations) (e : Lemma.Ir.Entry) :
     List Key → Prop :=
-  Demand.Run (c.accepting A L) (MAsk c A L e)
+  Demand.Run (c.accepting A) (MAsk c A e)
 
 /-- What the run of `must` asks for is good and of a region, and finitely many places. -/
-theorem asked_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es) :
-    (∀ T, GoodMet (c.accepting A L) T → ∀ ρ, AskedM (c.accepting A L) T e.place ρ →
-      GoodP (c.accepting A L) A ρ ∧ HoldF (Region (c.accepting A L)) ρ.frame) ∧
-    (∀ T, GoodMet (c.accepting A L) T → {ρ | AskedM (c.accepting A L) T e.place ρ}.Finite) := by
+theorem asked_must (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es) :
+    (∀ T, GoodMet (c.accepting A) T → ∀ ρ, AskedM (c.accepting A) T e.place ρ →
+      GoodP (c.accepting A) A ρ ∧ HoldF (Region (c.accepting A)) ρ.frame) ∧
+    (∀ T, GoodMet (c.accepting A) T → {ρ | AskedM (c.accepting A) T e.place ρ}.Finite) := by
   have E := env_accepting hS
-  have hg : GoodP (c.accepting A L) A e.place :=
+  have hg : GoodP (c.accepting A) A e.place :=
     Lemma.Ir.QueryDepthW.Rank.answer_good_accepting hS _ hT e he
   have hF := entry_region_accepting hS hT he
   refine ⟨fun T hG ρ hρ => ?_, fun T hG => ?_⟩
@@ -153,23 +153,23 @@ theorem asked_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) e
     exact (mustDem_finite E hch hg).subset fun ρ hρ => askedM_mustDem E hG hg hF hρ
 
 /-- **The places on the stack of `ensure` over the run of an entry of `must` are finitely many.** -/
-theorem stack_finite_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem stack_finite_must (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) :
-    {σ | ∃ T, MRun c A L e T ∧ OnStack (c.accepting A L) (MAsk c A L e) T σ}.Finite :=
+    {σ | ∃ T, MRun c A e T ∧ OnStack (c.accepting A) (MAsk c A e) T σ}.Finite :=
   stack_finite (env_accepting hS) (asked_must hS hT he).1 (asked_must hS hT he).2
 
 /-- The places that may be on the stack of `ensure` over the run of the entry `e` of `must`. -/
-noncomputable def MD (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+noncomputable def MD (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) : Finset Place :=
   (stack_finite_must hS hT he).toFinset
 
 /-- **The canonical place of a place asked for in the run of `must` is reached and good.** -/
-theorem reachedGood_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) (T : List Key) (a c' : Place) (hR : MRun c A L e T) (ha : MAsk c A L e T a)
-    (hd : Done (c.accepting A L) T a c') :
-    OutcomeReach.Reached (c.accepting A L) A c' ∧ GoodP (c.accepting A L) A c' := by
+theorem reachedGood_must (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) (T : List Key) (a c' : Place) (hR : MRun c A e T) (ha : MAsk c A e T a)
+    (hd : Done (c.accepting A) T a c') :
+    OutcomeReach.Reached (c.accepting A) A c' ∧ GoodP (c.accepting A) A c' := by
   have E := env_accepting hS
-  have hg : GoodP (c.accepting A L) A e.place :=
+  have hg : GoodP (c.accepting A) A e.place :=
     Lemma.Ir.QueryDepthW.Rank.answer_good_accepting hS _ hT e he
   have hF := entry_region_accepting hS hT he
   obtain ⟨hG, hch, -, -, -, hcan, -⟩ := run_must hS hT he hR
@@ -177,20 +177,20 @@ theorem reachedGood_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.r
   obtain ⟨ρ0, h1, h2⟩ := ha
   obtain ⟨hg0, hF0⟩ := mustChain_region E hG (firstMet_choice E (goodMet_roots hG)) hg hF
     (askedMust_chain E hG hg hF h1)
-  exact ⟨⟨c, L, es, e, hS, Or.inr rfl, hT, he,
+  exact ⟨⟨c, es, e, hS, Or.inr rfl, hT, he,
     .canon hch (OutcomeReach.reaching_mustDem hch hσ') hc'⟩, (same_canon E hG hg0 hF0 h2 hd).1⟩
 
 /-- **The steps of `advance` in the run of `must`.** -/
-theorem askSteps_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem askSteps_must (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es)
-    (hP : ElemProv (c.accepting A L) (MRun c A L e) (MAsk c A L e)) :
-    AskSteps (c.accepting A L) A (MRun c A L e) (MAsk c A L e) := by
+    (hP : ElemProv (c.accepting A) (MRun c A e) (MAsk c A e)) :
+    AskSteps (c.accepting A) A (MRun c A e) (MAsk c A e) := by
   have E := env_accepting hS
-  have hg : GoodP (c.accepting A L) A e.place :=
+  have hg : GoodP (c.accepting A) A e.place :=
     Lemma.Ir.QueryDepthW.Rank.answer_good_accepting hS _ hT e he
   have hF := entry_region_accepting hS hT he
-  have hgF : ∀ T ρ0, GoodMet (c.accepting A L) T → AskedMust (c.accepting A L) T e.place ρ0 →
-      GoodP (c.accepting A L) A ρ0 ∧ HoldF (Region (c.accepting A L)) ρ0.frame := fun T ρ0 hG h1 =>
+  have hgF : ∀ T ρ0, GoodMet (c.accepting A) T → AskedMust (c.accepting A) T e.place ρ0 →
+      GoodP (c.accepting A) A ρ0 ∧ HoldF (Region (c.accepting A)) ρ0.frame := fun T ρ0 hG h1 =>
     mustChain_region E hG (firstMet_choice E (goodMet_roots hG)) hg hF
       (askedMust_chain E hG hg hF h1)
   refine ⟨fun T ρ π σ s n hR hρ hl hf hw => ?_, fun T ρ c' hR hρ hd => ?_,
@@ -216,10 +216,10 @@ theorem askSteps_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
     exact ⟨⟨ρ0, h1, .demand h2 hd hq⟩, (step_props E hch hgc (Or.inl ⟨_, hcc, hq⟩)).2⟩
 
 /-- **The places asked for in the run of `must` are as `ensure_spec` needs them.** -/
-theorem askOk_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem askOk_must (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es)
-    (hP : ElemProv (c.accepting A L) (MRun c A L e) (MAsk c A L e)) :
-    AskOk (c.accepting A L) A false (MRun c A L e) (MAsk c A L e) (MD hS hT he) where
+    (hP : ElemProv (c.accepting A) (MRun c A e) (MAsk c A e)) :
+    AskOk (c.accepting A) A false (MRun c A e) (MAsk c A e) (MD hS hT he) where
   mono _ _ _ hp h := askedM_prefix hp h
   steps := askSteps_must hS hT he hP
   inD T _ hG hσ := (Set.Finite.mem_toFinset _).mpr ⟨T, hG, hσ⟩
@@ -263,7 +263,7 @@ def EnsureAt (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (w : World)
 
 /-- `ensure` is right for a place when `compute` is right for the places at most as high that it
 computes (`ensure_spec`, with the premises on the places asked for as `AskOk`). -/
-theorem ensureAt_of (hn : WfExprs nodes) (E : Demand.Env w A L) {gc : Nat → Nat}
+theorem ensureAt_of (hn : WfExprs nodes) (E : Demand.Env w A) {gc : Nat → Nat}
     (hgc : Monotone gc) {π : Place}
     (hC : ComputeSpec nodes ctx w A wid gc G (CompP w A Ask π))
     (hwalk : WalkSpec nodes ctx w wid ensG) (hsite : SiteSpec nodes ctx w)
@@ -385,7 +385,7 @@ variable {gcs : Nat → Nat → Nat}
 
 /-- **The induction**: from the step, `compute` is right for every place of a rank at most `n`,
 with the bound `gcs n`. -/
-theorem computeAt_all (hn : WfExprs nodes) (E : Demand.Env w A L) (hmono : ∀ n, Monotone (gcs n))
+theorem computeAt_all (hn : WfExprs nodes) (E : Demand.Env w A) (hmono : ∀ n, Monotone (gcs n))
     (hlev : ∀ m n, m ≤ n → ∀ x, gcs m x ≤ gcs n x)
     (hwalk : WalkSpec nodes ctx w wid ensG) (hsite : SiteSpec nodes ctx w)
     (hA : AskOk w A wid G Ask D) (hstep : ComputeStep nodes ctx w A wid G Ask D gcs) :
@@ -409,7 +409,7 @@ theorem computeAt_all (hn : WfExprs nodes) (E : Demand.Env w A L) (hmono : ∀ n
 
 /-- **`ensure` finishes every place asked for, from the step alone** (no premise on `compute`),
 with the bound of the rank of the place. -/
-theorem ensureAt_all (hn : WfExprs nodes) (E : Demand.Env w A L) (hmono : ∀ n, Monotone (gcs n))
+theorem ensureAt_all (hn : WfExprs nodes) (E : Demand.Env w A) (hmono : ∀ n, Monotone (gcs n))
     (hlev : ∀ m n, m ≤ n → ∀ x, gcs m x ≤ gcs n x)
     (hwalk : WalkSpec nodes ctx w wid ensG) (hsite : SiteSpec nodes ctx w)
     (hA : AskOk w A wid G Ask D) (hstep : ComputeStep nodes ctx w A wid G Ask D gcs) (π : Place) :
@@ -428,59 +428,59 @@ variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {c : Lemma.Ir.C
 
 /-- **`World::ensure` finishes a place that the run of `query` asks for**, when `compute` is right
 (`ensure_spec` with the premises on `Asked` proven). -/
-theorem ensure_asked_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem ensure_asked_spec (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) (hn : WfExprs nodes) (hgc : Monotone gc)
     {π : Place}
-    (hC : ComputeSpec nodes ctx (c.widening A L) A true gc (QRun c A L e)
-      (CompP (c.widening A L) A (QAsk c A L e) π))
-    (hc : WCtx nodes ctx (c.widening A L))
-    (hsite : SiteSpec nodes ctx (c.widening A L))
-    (hP : ElemProv (c.widening A L) (QRun c A L e) (QAsk c A L e)) :
-    EnsureAt nodes ctx (c.widening A L) A true gc (QRun c A L e) (QAsk c A L e) (QD hS hT he) π :=
+    (hC : ComputeSpec nodes ctx (c.widening A) A true gc (QRun c A e)
+      (CompP (c.widening A) A (QAsk c A e) π))
+    (hc : WCtx nodes ctx (c.widening A))
+    (hsite : SiteSpec nodes ctx (c.widening A))
+    (hP : ElemProv (c.widening A) (QRun c A e) (QAsk c A e)) :
+    EnsureAt nodes ctx (c.widening A) A true gc (QRun c A e) (QAsk c A e) (QD hS hT he) π :=
   ensureAt_of hn (env_widening hS) hgc hC
     (walkSpec_kidsG (env_widening hS) hn hc true) hsite (askOk_query hS hT he hP)
 
 /-- **`World::ensure` finishes a place that the run of `must` asks for**, when `compute` is
 right. -/
-theorem ensure_askedM_spec (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem ensure_askedM_spec (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) (hn : WfExprs nodes) (hgc : Monotone gc)
     {π : Place}
-    (hC : ComputeSpec nodes ctx (c.accepting A L) A false gc (MRun c A L e)
-      (CompP (c.accepting A L) A (MAsk c A L e) π))
-    (hc : WCtx nodes ctx (c.accepting A L))
-    (hsite : SiteSpec nodes ctx (c.accepting A L))
-    (hP : ElemProv (c.accepting A L) (MRun c A L e) (MAsk c A L e)) :
-    EnsureAt nodes ctx (c.accepting A L) A false gc (MRun c A L e) (MAsk c A L e) (MD hS hT he) π :=
+    (hC : ComputeSpec nodes ctx (c.accepting A) A false gc (MRun c A e)
+      (CompP (c.accepting A) A (MAsk c A e) π))
+    (hc : WCtx nodes ctx (c.accepting A))
+    (hsite : SiteSpec nodes ctx (c.accepting A))
+    (hP : ElemProv (c.accepting A) (MRun c A e) (MAsk c A e)) :
+    EnsureAt nodes ctx (c.accepting A) A false gc (MRun c A e) (MAsk c A e) (MD hS hT he) π :=
   ensureAt_of hn (env_accepting hS) hgc hC
     (walkSpec_kidsG (env_accepting hS) hn hc false) hsite (askOk_must hS hT he hP)
 
 /-- **`World::ensure` finishes a place that the run of `query` asks for, from the step of
 `compute`**, with the bound of the rank of the place. -/
-theorem ensure_asked_step (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem ensure_asked_step (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) (hn : WfExprs nodes) (hmono : ∀ n, Monotone (gcs n))
     (hlev : ∀ m n, m ≤ n → ∀ x, gcs m x ≤ gcs n x)
-    (hc : WCtx nodes ctx (c.widening A L))
-    (hsite : SiteSpec nodes ctx (c.widening A L))
-    (hstep : ComputeStep nodes ctx (c.widening A L) A true (QRun c A L e) (QAsk c A L e)
+    (hc : WCtx nodes ctx (c.widening A))
+    (hsite : SiteSpec nodes ctx (c.widening A))
+    (hstep : ComputeStep nodes ctx (c.widening A) A true (QRun c A e) (QAsk c A e)
       (QD hS hT he) gcs)
-    (hP : ElemProv (c.widening A L) (QRun c A L e) (QAsk c A L e)) (π : Place) :
-    EnsureAt nodes ctx (c.widening A L) A true (gcs (rk (c.widening A L) A (QD hS hT he) π))
-      (QRun c A L e) (QAsk c A L e) (QD hS hT he) π :=
+    (hP : ElemProv (c.widening A) (QRun c A e) (QAsk c A e)) (π : Place) :
+    EnsureAt nodes ctx (c.widening A) A true (gcs (rk (c.widening A) A (QD hS hT he) π))
+      (QRun c A e) (QAsk c A e) (QD hS hT he) π :=
   ensureAt_all hn (env_widening hS) hmono hlev
     (walkSpec_kidsG (env_widening hS) hn hc true) hsite (askOk_query hS hT he hP) hstep π
 
 /-- **`World::ensure` finishes a place that the run of `must` asks for, from the step of
 `compute`**, with the bound of the rank of the place. -/
-theorem ensure_askedM_step (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem ensure_askedM_step (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) (hn : WfExprs nodes) (hmono : ∀ n, Monotone (gcs n))
     (hlev : ∀ m n, m ≤ n → ∀ x, gcs m x ≤ gcs n x)
-    (hc : WCtx nodes ctx (c.accepting A L))
-    (hsite : SiteSpec nodes ctx (c.accepting A L))
-    (hstep : ComputeStep nodes ctx (c.accepting A L) A false (MRun c A L e) (MAsk c A L e)
+    (hc : WCtx nodes ctx (c.accepting A))
+    (hsite : SiteSpec nodes ctx (c.accepting A))
+    (hstep : ComputeStep nodes ctx (c.accepting A) A false (MRun c A e) (MAsk c A e)
       (MD hS hT he) gcs)
-    (hP : ElemProv (c.accepting A L) (MRun c A L e) (MAsk c A L e)) (π : Place) :
-    EnsureAt nodes ctx (c.accepting A L) A false (gcs (rk (c.accepting A L) A (MD hS hT he) π))
-      (MRun c A L e) (MAsk c A L e) (MD hS hT he) π :=
+    (hP : ElemProv (c.accepting A) (MRun c A e) (MAsk c A e)) (π : Place) :
+    EnsureAt nodes ctx (c.accepting A) A false (gcs (rk (c.accepting A) A (MD hS hT he) π))
+      (MRun c A e) (MAsk c A e) (MD hS hT he) π :=
   ensureAt_all hn (env_accepting hS) hmono hlev
     (walkSpec_kidsG (env_accepting hS) hn hc false) hsite (askOk_must hS hT he hP) hstep π
 

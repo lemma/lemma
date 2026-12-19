@@ -40,21 +40,24 @@ theorem gs_setRep_one {v : alloc.vec.Vec Usize} {s : Finset Nat} (h : SetRep v s
     show v.val.length = 1
     omega
 
-theorem gs_top_loop (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
+theorem gs_top_loop (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
     (hMemberRank : GvMemberRank) (hFD : GvFactorsDim)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c L memo es)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c memo es)
     (fr inst df lb : Usize) (ty : ir.syntax.Ty) (e : ir.syntax.Elem) (I : Instance) (l : Nat)
     (E : Elem)
     (hdef : df.val = I.definition) (hlab : lb.val = l)
     (hm : ∃ D m, c.prog.definitions[I.definition]? = some D ∧ D.member l = some m)
     (hEl : ElemRep e E) (items : alloc.vec.Vec Usize) (its : List ReqVal)
     (hits : List.Forall₂ (ReqValRep ctx.request.values.val heap) (ids items) its)
-    (hcs : ∀ y ∈ its, y.cost + 64 ≤ 2 ^ 32)
+    (hcs : ∀ y ∈ its, y.Named)
+    {known : eval.given.KnownPaths} {F : Prop} {rv0 : ReqVal}
+    (hK : KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) F known rv0)
+    (hsub : ∀ y ∈ its, ∀ k ∈ itemPaths y, rv0.NamesPath k)
     (ok1 : Bool) (i : Usize) (hi : i.val ≤ items.val.length)
     (hok : ok1 = true ↔ E.NoInstance ∧ ∀ k y, k < i.val → its[k]? = some y →
       Shape c I.definition l (.elem E) y) :
-    eval.given.shape_top_loop ctx.program ctx.annotations ctx.tables ctx.request heap fr inst df lb ty e items ok1 i
+    eval.given.shape_top_loop ctx.program ctx.annotations ctx.tables ctx.request known fr inst df lb ty e items ok1 i
       ⦃ b => b = true ↔ E.NoInstance ∧ ∀ y ∈ its, Shape c I.definition l (.elem E) y ⦄ := by
   have hlen : (ids items).length = its.length := hits.length_eq
   have hlen' : (ids items).length = items.val.length := by simp [ids]
@@ -87,9 +90,10 @@ theorem gs_top_loop (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnitR
         simp only [bind_ok]
         rw [gs_index_ok hrvR]
         simp only [bind_ok]
-        obtain ⟨b2, hb2, hi2⟩ := gs_shape_elem hSite hSizeRow hUnitRank hMemberRank hFD hE
+        obtain ⟨b2, hb2, hi2⟩ := gs_shape_elem hSizeRow hUnitRank hMemberRank hFD hE
           ⟨fr, inst, df, lb, ty⟩ e I l E hdef hlab hm hEl u.val rvR y hry hrvR
           (hcs y (List.mem_iff_getElem?.mpr ⟨j.val, hy⟩))
+          hK (hsub y (List.mem_iff_getElem?.mpr ⟨j.val, hy⟩))
         rw [hb2]
         simp only [bind_ok]
         obtain ⟨i3, hi3, hi3v⟩ : ∃ i3, j + 1#usize = ok i3 ∧ i3.val = j.val + 1 := by
@@ -129,17 +133,19 @@ theorem gs_top_loop (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnitR
         exact ⟨h.1, fun k y _ hky => h.2 y (List.mem_iff_getElem?.mpr ⟨k, hky⟩)⟩
   · exact ⟨hi, hok⟩
 
-theorem gs_shape_top (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
+theorem gs_shape_top (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
     (hMemberRank : GvMemberRank) (hFD : GvFactorsDim)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c L memo es)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c memo es)
     (s : eval.given.Sup) (I : Instance) (l : Nat) (T : Ty)
     (hdef : s.definition.val = I.definition) (hlab : s.label.val = l)
     (hm : ∃ D m, c.prog.definitions[I.definition]? = some D ∧ D.member l = some m)
     (hT : TyRep s.ty T) (i : Nat) (rvR : eval.request.ReqVal) (rv : ReqVal)
     (hrv : ReqValRep ctx.request.values.val heap i rv)
-    (hid : ctx.request.values.val[i]? = some rvR) (hcost : rv.cost + 64 ≤ 2 ^ 32) :
-    ∃ b, eval.given.shape_top ctx heap s rvR = .ok b ∧
+    (hid : ctx.request.values.val[i]? = some rvR) (hnamed : rv.Named)
+    {known : eval.given.KnownPaths} {F : Prop}
+    (hK : KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) F known rv) :
+    ∃ b, eval.given.shape_top ctx known s rvR = .ok b ∧
       (b = true ↔ Shape c I.definition l T rv) := by
   have hinv := gs_reqValRep_inv hrv hid
   cases hty : s.ty with
@@ -147,8 +153,8 @@ theorem gs_shape_top (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnit
     rw [hty] at hT
     cases T <;> try (exfalso; exact hT)
     rename_i E
-    obtain ⟨b, hb, hiff⟩ := gs_shape_elem hSite hSizeRow hUnitRank hMemberRank hFD hE s e I l E hdef
-      hlab hm hT i rvR rv hrv hid hcost
+    obtain ⟨b, hb, hiff⟩ := gs_shape_elem hSizeRow hUnitRank hMemberRank hFD hE s e I l E hdef
+      hlab hm hT i rvR rv hrv hid hnamed hK (fun _ hk => namesPath_of_itemPaths hk)
     exact ⟨b, by simp [eval.given.shape_top, hty, hb], hiff⟩
   | List e =>
     rw [hty] at hT
@@ -164,12 +170,14 @@ theorem gs_shape_top (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnit
     · exact ⟨false, by simp [eval.given.shape_top, hty], by simp [gs_shape_list]⟩
     · exact ⟨false, by simp [eval.given.shape_top, hty], by simp [gs_shape_list]⟩
     · obtain ⟨bn, hbn, hbniff⟩ := gs_no_instance e E hT
-      obtain ⟨b, hb, hiff⟩ := spec_imp_exists (gs_top_loop hSite hSizeRow hUnitRank hMemberRank hFD
+      obtain ⟨b, hb, hiff⟩ := spec_imp_exists (gs_top_loop hSizeRow hUnitRank hMemberRank hFD
         hE s.frame s.instance s.definition s.label s.ty e I l E hdef hlab hm hT v items hi
-        (fun y hy => by
-          have := gs_mem_cost hy
-          simp only [ReqVal.cost] at hcost
-          omega) bn 0#usize
+        (fun y hy => by cases hnamed with | list hi' _ => exact hi' y hy)
+        hK (fun y hy k hk => by
+          show k ∈ (ReqVal.list items).pathsRead
+          simp only [ReqVal.pathsRead, List.mem_flatMap]
+          exact ⟨y, hy, hk⟩)
+        bn 0#usize
         (by simp) (by simp [hbniff]))
       refine ⟨b, ?_, ?_⟩
       · simp only [eval.given.shape_top, hty, bind_ok, hbn]
@@ -203,11 +211,11 @@ theorem gs_shape_top (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnit
     cases T <;> try (exfalso; exact hT)
     exact ⟨false, by simp [eval.given.shape_top, hty], by simp [gs_shape_keyed]⟩
 
-theorem gvShapeTop_proof (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
+theorem gvShapeTop_proof (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
     (hMemberRank : GvMemberRank) (hFD : GvFactorsDim) : GvShapeTop := by
-  intro ctx heap c L memo es s id rvR Φ I l T rv hE hm hSup hid hrv hcost
+  intro ctx heap c memo es known F s id rvR Φ I l T rv hE hm hSup hid hrv hnamed hK
   obtain ⟨-, -, -, hdef, hlab, hT⟩ := hSup
-  exact gs_shape_top hSite hSizeRow hUnitRank hMemberRank hFD hE s I l T hdef.1 hlab.1 hm hT
-    id.val rvR rv hrv hid hcost
+  exact gs_shape_top hSizeRow hUnitRank hMemberRank hFD hE s I l T hdef.1 hlab.1 hm hT
+    id.val rvR rv hrv hid hnamed hK
 
 end Lemma.Link

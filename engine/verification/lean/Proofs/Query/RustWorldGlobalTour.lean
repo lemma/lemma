@@ -206,7 +206,7 @@ theorem not_holds_nil {ps : List Place} {s : eval.query.table.IdSet} (hs : IdSet
   cases hi
 
 /-- **A walked instance is of a definition** (its sites are, `hdefs`). -/
-theorem walkInst_def {A : Annotations} {L : Limits} {w : World} (E : Demand.Env w A L)
+theorem walkInst_def {A : Annotations} {w : World} (E : Demand.Env w A)
     (hdefs : ∀ q dd, w.ctx.evidence.site q = some dd → ∃ D, w.ctx.prog.definitions[dd]? = some D)
     {I : Instance} (hI : WalkInst w I) : ∃ D, w.ctx.prog.definitions[I.definition]? = some D := by
   obtain ⟨⟨rs0, hpar⟩, q0, dd, hm0, hs0⟩ := hI
@@ -234,7 +234,7 @@ theorem insts_le_cells {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i
 /-- **The loop of `global_walk`**: from a state of the invariant after `k` instances whose size is
 within `walkF` iterated `k` times, the walk ends (`TourPost`). -/
 theorem global_walk_loop_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World}
-    {A : Annotations} {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat}
+    {A : Annotations} (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat}
     (hg : Grows g) (hK : KidsSpec nodes g) {G : List Key → Prop}
     {d l : Nat} {W0 : eval.query.world.World} {heap0 : eval.heap.Heap} {ps0 : List Place}
     {T0 : List Key} (hc : WCtx nodes W0.ctx w) (hwalk : WalkSpec nodes W0.ctx w wid g)
@@ -554,7 +554,7 @@ theorem global_walk_loop_spec {nodes : List ir.program.Node} (hn : WfExprs nodes
 
 /-- **`World::global_walk`** from its start (`TourInv` after no instance): `TourPost`. -/
 theorem global_walk_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World}
-    {A : Annotations} {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat}
+    {A : Annotations} (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat}
     (hg : Grows g) (hK : KidsSpec nodes g) {G : List Key → Prop}
     {d l : Nat} {W0 : eval.query.world.World} {heap0 : eval.heap.Heap} {ps0 : List Place}
     {T0 : List Key} (hc : WCtx nodes W0.ctx w) (hwalk : WalkSpec nodes W0.ctx w wid g)

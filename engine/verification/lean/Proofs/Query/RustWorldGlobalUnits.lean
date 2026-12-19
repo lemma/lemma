@@ -1,12 +1,15 @@
 module
 public import Proofs.Query.RustWorldGlobalLeads
-public import Proofs.Room.U14UnitSpan
+public import Proofs.Sites.U14UnitVectors
+public import Proofs.QueryClosureWalk
+public import Proofs.Query.RustHnfMember
 public import Proofs.Steps.GivenContext
-public import Proofs.Room.U6SiteEdgesLoops
+public import Proofs.Sites.U6SiteEdgesLoops
 
 /-! `graph::nameable_units`, the units that an amount of the shape of a member
 may name (`Hnf.nameableUnits`), when the dimension of the member is in the integer span of the
-dimensions of their measures (`NUGate`, decided by `member`), and none otherwise. With units, an
+dimensions of their measures (`NUGate`, decided by `member`), and none otherwise, or it stops for
+the indices when the integers of `member` have no room. With units, an
 amount of the shape exists (`Closure.Gate`, `gate_of_units`), and the definitions of the units are
 the definitions of `Closure.OpenUnits` (`openUnits_iff`). -/
 
@@ -24,41 +27,14 @@ def NUGate (P : Program) (A : Annotations) (d l : Nat) : Prop :=
   ∃ D m dim, P.definitions[d]? = some D ∧ D.member l = some m ∧ amountDim m.ty = some dim ∧
     member (unitVectors P A d l dim) (unitTarget P A d l dim) = true
 
-/-- The non-amount skip and the two outcomes of the integer span test.
-The false branch still carries the complete input of the HNF computation. -/
-def NameRun (ctx : eval.context.Ctx) (P : Program) (A : Annotations) (d l : Usize)
-    (out : alloc.vec.Vec (Usize × Usize × Usize))
-    (storage : Slice (Usize × I64) → eval.query.graph.UnitVectors → Prop) : Prop :=
-  ∃ D m rm, P.definitions[d.val]? = some D ∧ D.member l.val = some m ∧
-    ctx.member d l = ok (some rm) ∧ MemberRep ctx.program.exprs.nodes.val rm m ∧
-    ((eval.query.graph.amount_dimension rm.ty = ok none ∧ amountDim m.ty = none ∧
-      out = alloc.vec.Vec.new _) ∨
-    ∃ dimv dim u b,
-      eval.query.graph.amount_dimension rm.ty = ok (some dimv) ∧ amountDim m.ty = some dim ∧
-      DimRep dimv dim ∧ eval.query.graph.unit_vectors ctx d l dimv.deref = ok u ∧
-      VectorRun ctx P A d l dimv.deref u ∧ storage dimv.deref u ∧
-      u.units.val.map vals3 = nameableUnits P A d.val l.val ∧
-      QueryHnf.RowsRep u.vectors.val (unitVectors P A d.val l.val dim) ∧
-      QueryHnf.RowRep u.target.val (unitTarget P A d.val l.val dim) ∧
-      MemberRoom (unitVectors P A d.val l.val dim) (unitTarget P A d.val l.val dim) ∧
-      eval.query.hnf.member u.vectors.deref u.target.deref = ok b ∧
-      b = member (unitVectors P A d.val l.val dim) (unitTarget P A d.val l.val dim) ∧
-      out = if b then u.units else alloc.vec.Vec.new _)
-
 open Classical in
-/-- **`nameable_units`**: the units of `Hnf.nameableUnits` when `NUGate`, else none. The room of
-`member` is the planner's (`Program.HnfRoom`). -/
-theorem nameable_units_run {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
-    (V : VEnv ctx P A) (hH : P.HnfRoom A) (d l : Usize)
+/-- **`nameable_units`**: the units of `Hnf.nameableUnits` when `NUGate`, else none, or it stops
+for the indices. -/
+theorem nameable_units_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
+    (V : VEnv ctx P A) (d l : Usize)
     (hm : ∃ D m, P.definitions[d.val]? = some D ∧ D.member l.val = some m) :
-    ∀ storage : Slice (Usize × I64) → eval.query.graph.UnitVectors → Prop,
-    (∀ (dim : Slice (Usize × I64)) (u : eval.query.graph.UnitVectors) D, DimListRep dim.val D →
-      u.units.val.map vals3 = nameableUnits P A d.val l.val →
-      VectorRun ctx P A d l dim u → storage dim u) →
-    eval.query.graph.nameable_units ctx d l ⦃ u =>
-      u.val.map vals3 = (if NUGate P A d.val l.val then nameableUnits P A d.val l.val else []) ∧
-      NameRun ctx P A d l u storage ⦄ := by
-  intro storage pay
+    eval.query.graph.nameable_units ctx d l ⦃ r => IndexOr (fun u =>
+      u.val.map vals3 = if NUGate P A d.val l.val then nameableUnits P A d.val l.val else []) r ⦄ := by
   obtain ⟨D, mm, hD, hmm⟩ := hm
   unfold eval.query.graph.nameable_units
   obtain ⟨o, ho, hov⟩ := spec_imp_exists (given_member V.prog V.tables d l)
@@ -98,10 +74,8 @@ theorem nameable_units_run {ctx : eval.context.Ctx} {P : Program} {A : Annotatio
       unfold DimOptRep at hdr
       rw [hdm] at hdr
       exact hdr
-    refine ⟨by simp [hn],D,mm,rm,hD,hmm,ho,hmrep,.inl ⟨by rw [amount_dimension_eq,hro],?_,rfl⟩⟩
-    cases hdm : amountDim mm.ty with
-    | none => rfl
-    | some dim => rw [hdm] at hdr; exact hdr.elim
+    show _ = _
+    simp [hn]
   | some dimv =>
     rw [hro] at hdr
     cases hdm : amountDim mm.ty with
@@ -109,39 +83,31 @@ theorem nameable_units_run {ctx : eval.context.Ctx} {P : Program} {A : Annotatio
     | some Dm =>
       rw [hdm] at hdr
       dsimp only
-      obtain ⟨u, hu, hu1, hu2, hu3, run⟩ := spec_imp_exists (unit_vectors_run V d l ⟨D, mm, hD, hmm⟩
+      obtain ⟨u, hu, hu1, hu2, hu3⟩ := spec_imp_exists (unit_vectors_spec V d l ⟨D, mm, hD, hmm⟩
         (alloc.vec.Vec.deref dimv) (by rw [Proofs.deref_val]; exact hdr))
       rw [hu, bind_ok]
-      obtain ⟨b, hb, hbv⟩ := spec_imp_exists (member_spec (alloc.vec.Vec.deref u.vectors)
+      refine spec_bind (member_spec (alloc.vec.Vec.deref u.vectors)
         (alloc.vec.Vec.deref u.target) (by rw [Proofs.deref_val]; exact hu2)
-        (by rw [Proofs.deref_val]; exact hu3) (unitVectors_width P A d.val l.val Dm)
-        (hH d.val l.val D mm Dm hD hmm hdm))
-      rw [hb, bind_ok]
+        (by rw [Proofs.deref_val]; exact hu3) (unitVectors_width P A d.val l.val Dm)) ?_
+      rintro (b | s) hbv
+      swap
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+        exact hbv
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+      have hbv : b = _ := hbv
       have hg := hng Dm hdm
-      have paid := pay _ u Dm (by rw [deref_val]; exact hdr) hu1 run
-      have actual : NameRun ctx P A d l (if b then u.units else alloc.vec.Vec.new _) storage :=
-        ⟨D,mm,rm,hD,hmm,ho,hmrep,.inr ⟨dimv,Dm,u,b,by rw [amount_dimension_eq,hro],hdm,hdr,
-          hu,run,paid,hu1,hu2,hu3,hH d.val l.val D mm Dm hD hmm hdm,hb,hbv,rfl⟩⟩
       cases b with
       | true =>
         simp only [↓reduceIte, spec_ok]
         have h1 : NUGate P A d.val l.val := hg.mpr hbv.symm
+        show _ = _
         simp only [h1, ↓reduceIte]
-        exact ⟨hu1,actual⟩
+        exact hu1
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
         have h2 : ¬ NUGate P A d.val l.val := fun h => by rw [hg.mp h] at hbv; cases hbv
-        simp only [h2, ↓reduceIte]
-        exact ⟨rfl,actual⟩
-
-open Classical in
-theorem nameable_units_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
-    (V : VEnv ctx P A) (hH : P.HnfRoom A) (d l : Usize)
-    (hm : ∃ D m, P.definitions[d.val]? = some D ∧ D.member l.val = some m) :
-    eval.query.graph.nameable_units ctx d l ⦃ u =>
-      u.val.map vals3 = if NUGate P A d.val l.val then nameableUnits P A d.val l.val else [] ⦄ := by
-  exact spec_mono (nameable_units_run V hH d l hm (fun _ _ => True)
-    (fun _ _ _ _ _ _ => trivial)) fun _ h => h.1
+        show _ = _
+        simp [h2]
 
 /-! ## The gate and the definitions of the units -/
 
@@ -260,78 +226,73 @@ theorem gate_of_units (c : Ctx) (d l : Nat) (hg : NUGate c.prog c.ann d l)
   exact ⟨D, m, dim, hD, hm, hdim, spannable_of_member c d l dim _ _ (mem_unitMeasures c d l)
     (unitAxes_cover c.prog c.ann d l dim) hb hn⟩
 
-/-! ## The marks of `leads_to_units` are `Closure.Leads` -/
+/-- An amount of the dimension `dim` that has the shape of the member has `dim` in the integer span
+of the dimensions of the measures of the units it may name (decided by `member`): the part of
+`nameable_iff` without the key of a row. -/
+theorem member_of_spannable (c : Ctx) (d l : Nat) (dim : Dimension) (ms axes : List Nat)
+    (hms : ∀ m, m ∈ ms ↔ ∃ p u, Nameable c d l p m u)
+    (h : Closure.Spannable c d l dim) :
+    member (ms.map fun m => axes.map fun i => c.prog.dim m i) (axes.map fun i => dim i) =
+      true := by
+  rw [member_iff_width _ _ axes.length (by simp), range_get_eq_rowSet, vec_axes]
+  have hrow : ∀ m ∈ ms, dense axes (c.prog.dim m) ∈
+      rowSet axes.length (ms.map fun m => axes.map fun i => c.prog.dim m i) := by
+    intro m hm
+    exact ⟨_, List.mem_map_of_mem hm, vec_axes axes _⟩
+  obtain ⟨n, fs, hsh⟩ := h
+  cases hsh with
+  | amount _ hf hu hd =>
+    rw [← hd, Program.factorsDim]
+    clear hd hf
+    induction fs with
+    | nil => simp
+    | cons f fs ih =>
+      rw [List.map_cons, List.sum_cons, map_add, map_smul]
+      refine Submodule.add_mem _ (Submodule.smul_mem _ _ (Submodule.subset_span ?_))
+        (ih fun g hg => hu g (by simp [hg]))
+      obtain ⟨dd, e, h1, h2, h3⟩ := hu f (by simp)
+      exact hrow _ ((hms _).2 ⟨_, _, dd, e, h1, h2, h3⟩)
 
-/-- **The edges of `site_edges` lead where the site edges lead**: from a definition, a definition
-of `U` is reached along the edges exactly when it is reached along `Closure.SiteEdge`. -/
-theorem leadsE_iff (c : Ctx) {edges : List (alloc.vec.Vec (eval.heap.Seg × Usize))}
-    (hok : ∀ d v, edges[d]? = some v → ∀ x ∈ v.val, EdgeOk c.prog c.ann d x)
-    (hall : ∀ d f, Hnf.SiteEdge c.prog c.ann d f →
-      ∃ v, edges[d]? = some v ∧ ∃ x ∈ v.val, x.2.val = f)
-    {U U' : Nat → Prop} (hU : ∀ d, U' d ↔ U d) (d : Nat) :
-    LeadsE edges U' d ↔ Closure.Leads c U d := by
-  constructor
-  · intro h
-    induction h with
-    | here hu => exact .here ((hU _).mp hu)
-    | edge he _ ih =>
-      obtain ⟨v, hv, x, hx, rfl⟩ := he
-      rcases hok _ v hv x hx with ⟨nm, h1, l, args, h2⟩ | ⟨lab, D, m, h1, hD, hm, hg, ht⟩
-      · exact .edge (s := .application nm.val) (Or.inl ⟨nm.val, l, args, rfl, h2⟩) ih
-      · exact .edge (s := .label lab.val) (Or.inr ⟨lab.val, D, m, rfl, hD, hm, hg, ht⟩) ih
-  · intro h
-    induction h with
-    | here hu => exact .here ((hU _).mpr hu)
-    | @edge d0 f0 s0 he _ ih =>
-      refine .edge ?_ ih
-      have hse : Hnf.SiteEdge c.prog c.ann d0 f0 := by
-        rcases he with ⟨n, l, args, -, h⟩ | ⟨l, D, m, -, hD, hm, hg, ht⟩
-        · exact Or.inl ⟨n, l, args, h⟩
-        · exact Or.inr ⟨D, l, m, hD, hm, hg, ht⟩
-      exact hall _ _ hse
-
-/-- **The marks of `leads_to_units` on the units of `nameable_units` are `Closure.Leads` of
-`Closure.OpenUnits`**, when the member has units. -/
-theorem leads_open (c : Ctx) {d l : Nat} {edges : List (alloc.vec.Vec (eval.heap.Seg × Usize))}
-    (hok : ∀ d v, edges[d]? = some v → ∀ x ∈ v.val, EdgeOk c.prog c.ann d x)
-    (hall : ∀ d f, Hnf.SiteEdge c.prog c.ann d f →
-      ∃ v, edges[d]? = some v ∧ ∃ x ∈ v.val, x.2.val = f)
-    {units : List (Usize × Usize × Usize)}
-    (hu : units.map vals3 = nameableUnits c.prog c.ann d l) (f : Nat) :
-    LeadsE edges (UnitDef units) f ↔ Closure.Leads c (Closure.OpenUnits c d l) f := by
-  refine leadsE_iff c hok hall (fun dd => ?_) f
-  rw [openUnits_iff, ← hu]
-  constructor
-  · rintro ⟨x, hx, rfl⟩
-    exact ⟨vals3 x, List.mem_map_of_mem hx, rfl⟩
-  · rintro ⟨y, hy, rfl⟩
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
-    exact ⟨x, hx, rfl⟩
+/-- **An amount of the shape of the member exists only when `nameable_units` gives its units**
+(`NUGate`). -/
+theorem nugate_of_gate (c : Ctx) (d l : Nat) (h : Closure.Gate c d l) :
+    NUGate c.prog c.ann d l := by
+  obtain ⟨D, m, dim, hD, hm, hdim, hsp⟩ := h
+  exact ⟨D, m, dim, hD, hm, hdim, member_of_spannable c d l dim _ _ (mem_unitMeasures c d l) hsp⟩
 
 open Classical in
-/-- **The premise `hnamed` of `canonical_child_spec` from the marks of the Rust**: with the units
-of `nameable_units` not empty, a key at a site of a definition that `leads_to_units` marks is on
-the way to a unit that a value of the shape of the member names. -/
-theorem named_of_lead {w : World} {d l : Nat}
-    {edges : List (alloc.vec.Vec (eval.heap.Seg × Usize))}
-    (hok : ∀ d v, edges[d]? = some v → ∀ x ∈ v.val, EdgeOk w.ctx.prog w.ctx.ann d x)
-    (hall : ∀ d f, Hnf.SiteEdge w.ctx.prog w.ctx.ann d f →
-      ∃ v, edges[d]? = some v ∧ ∃ x ∈ v.val, x.2.val = f)
+/-- A unit of `nameable_units` is a unit of a table of a definition of the program, with a size. -/
+theorem mem_nameableUnits_def {P : Program} {A : Annotations} {d l : Nat} {x : Nat × Nat × Nat}
+    (h : x ∈ nameableUnits P A d l) :
+    ∃ D, P.definitions[x.1]? = some D ∧ (∃ t ∈ D.tables, x.2.1 = t.measure ∧
+      ∃ r ∈ t.rows, x.2.2 = r.name) ∧ ((P.definitions[x.1]?).bind (·.size x.2.1 x.2.2)).isSome := by
+  unfold nameableUnits at h
+  rw [List.mem_eraseDups, List.mem_filter, decide_eq_true_eq] at h
+  obtain ⟨hm, hn, -⟩ := h
+  obtain ⟨dd, -, hdd⟩ := List.mem_flatMap.mp hm
+  split_ifs at hdd
+  · unfold tableUnits at hdd
+    cases hD : P.definitions[dd]? with
+    | none => rw [hD] at hdd; simp at hdd
+    | some D =>
+      rw [hD] at hdd
+      obtain ⟨t, ht, hr0⟩ := List.mem_flatMap.mp hdd
+      obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hr0
+      exact ⟨D, hD, ⟨t, ht, rfl, r, hr, rfl⟩, by simpa [hD] using hn⟩
+  · simp at hdd
+
+open Classical in
+/-- The definition of a unit of `nameable_units` is a definition of the program. -/
+theorem units_def_lt {P : Program} {A : Annotations} {d l : Nat}
     {units : List (Usize × Usize × Usize)}
-    (hu : units.map vals3 =
-      if NUGate w.ctx.prog w.ctx.ann d l then nameableUnits w.ctx.prog w.ctx.ann d l else [])
-    (hne : units ≠ []) {leads : List Bool}
-    (hleads : ∀ x b, leads[x]? = some b → (b = true ↔ LeadsE edges (UnitDef units) x))
-    {f : Nat} (hf : leads[f]? = some true) {κ q : Key} (hm : Key.Matches κ q)
-    (hs : w.ctx.evidence.site q = some f) :
-    ∃ fu, NamedUnit w d l fu ∧ Demand.ToUnit fu.1 κ := by
-  by_cases hg : NUGate w.ctx.prog w.ctx.ann d l
-  · simp only [hg, ↓reduceIte] at hu
-    have hne' : nameableUnits w.ctx.prog w.ctx.ann d l ≠ [] := by
-      rw [← hu]; simpa using hne
-    have hL := (leads_open w.ctx hok hall hu f).mp ((hleads f true hf).mp rfl)
-    exact named_of_leads (gate_of_units w.ctx d l hg hne') hm hs hL
-  · simp only [hg, ↓reduceIte] at hu
-    exact absurd (List.map_eq_nil_iff.mp hu) hne
+    (hu : units.map vals3 = if NUGate P A d l then nameableUnits P A d l else []) :
+    ∀ x ∈ units, x.1.val < P.definitions.length := by
+  intro x hx
+  have hxm : vals3 x ∈ units.map vals3 := List.mem_map_of_mem hx
+  rw [hu] at hxm
+  split_ifs at hxm
+  · obtain ⟨D, hD, -⟩ := mem_nameableUnits_def hxm
+    exact (List.getElem?_eq_some_iff.mp hD).1
+  · simp at hxm
 
 end Lemma.Link.QueryWorld

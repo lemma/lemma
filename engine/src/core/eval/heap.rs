@@ -277,7 +277,8 @@ fn same_option(a: Option<usize>, b: Option<usize>) -> bool {
     }
 }
 
-fn same_seg(a: Seg, b: Seg) -> bool {
+/// Two parts of a key are equal.
+pub fn same_seg(a: Seg, b: Seg) -> bool {
     match (a, b) {
         (Seg::Label(x), Seg::Label(y)) => x == y,
         (Seg::Application(x), Seg::Application(y)) => x == y,

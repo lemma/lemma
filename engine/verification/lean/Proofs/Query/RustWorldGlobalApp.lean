@@ -310,7 +310,7 @@ theorem pFin_of_finRec {nodes : List ir.program.Node} {W : eval.query.world.Worl
 each reading what the state reads and the place of the application; or the place of the
 application, when its record is not known. -/
 theorem app_children_spec {nodes : List ir.program.Node} {w : World} {A : Annotations}
-    {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {W : eval.query.world.World}
     (hc : WCtx nodes W.ctx w)
     {heap : eval.heap.Heap} {ps : List Place} {T : List Key} (hw : WfHeap nodes heap)

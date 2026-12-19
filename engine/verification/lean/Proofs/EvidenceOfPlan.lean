@@ -164,17 +164,17 @@ theorem Program.ApplicationAt.unique {P : Program} {A : Annotations}
   rw [hD] at hD'
   obtain rfl := Option.some.inj hD'
   have hnd := hn d D hD
-  have hocc : D.occs A d 0 = (D.rootsOf A d).flatMap (fun q => Expr.occ 0 q.2.2 q.2.1) := by
+  have hocc : D.occs A d = (D.rootsOf A d).flatMap (fun q => Expr.occ q.2.2 q.2.1) := by
     simp [Definition.occs, Definition.roots, List.flatMap_map]
   have hnames : D.names A d = ((D.rootsOf A d).flatMap
-      (fun q => Expr.occ 0 q.2.2 q.2.1)).filterMap fun o =>
+      (fun q => Expr.occ q.2.2 q.2.1)).filterMap fun o =>
         match o.1 with
         | .apply _ n _ => some n
         | _ => none := by
     simp only [Definition.names, hocc]
     rfl
   rw [hnames] at hnd
-  have hg : ∀ (o : Expr × Nat × Bool × Ann) (f : Nat) (args : List (Nat × Expr)),
+  have hg : ∀ (o : Expr × Bool × Ann) (f : Nat) (args : List (Nat × Expr)),
       o.1 = .apply f n args →
       (match o.1 with
         | .apply _ n _ => some n
@@ -210,12 +210,12 @@ theorem Evidence.ofPlan_agrees {P : Program} {A : Annotations} (hsh : Shaped P A
 /-! ## The setup -/
 
 /-- The evidence of the plan of a context agrees with its annotations. -/
-theorem Setup.agrees {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
+theorem Setup.agrees {c : Ctx} {A : Annotations} (hS : Setup c A) :
     c.evidence.Agrees c.prog A := by
   have h := hS.ann
   unfold Ctx.evidence
   rw [h]
-  exact Evidence.ofPlan_agrees hS.planned.haccepted.hshaped hS.planned.haccepted.hscope
+  exact Evidence.ofPlan_agrees hS.planned.hshaped hS.planned.hscope
 
 /-- The sites of the evidence of the plan of a context are the sites of its program. -/
 theorem Ctx.sitesRight (c : Ctx) : c.evidence.SitesRight c.prog :=

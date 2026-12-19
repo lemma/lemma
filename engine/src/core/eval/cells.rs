@@ -15,6 +15,23 @@ pub fn path_push(heap: &mut Heap, path: usize, seg: Seg) -> usize {
     heap.intern(Draft::PathPush(path, seg))
 }
 
+#[cfg(test)]
+thread_local! {
+    static PATH_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A part of a path is read (tests).
+#[cfg(test)]
+pub(crate) fn count_path_step() {
+    PATH_STEPS.with(|c| c.set(c.get() + 1));
+}
+
+/// The parts of paths read on the thread (tests), and reset.
+#[cfg(test)]
+pub(crate) fn take_path_steps() -> usize {
+    PATH_STEPS.with(|c| c.replace(0))
+}
+
 /// The parts of a key, the first first.
 pub fn path_segments(heap: &Heap, path: usize) -> Vec<Seg> {
     let mut back = Vec::new();
@@ -22,6 +39,8 @@ pub fn path_segments(heap: &Heap, path: usize) -> Vec<Seg> {
     while current != 0 {
         match &heap.cells[current] {
             Cell::PathPush(before, seg) => {
+                #[cfg(test)]
+                count_path_step();
                 back.push(*seg);
                 current = *before;
             }

@@ -186,7 +186,7 @@ theorem enclosings_inj {nodes : List ir.program.Node} (he : ∀ i j e, ExprRep n
       cases h' with
       | @cons x' _ xs' _ h1' hr' =>
         have e1 : x.operator = x'.operator := usize_ext (he _ _ _ h1.1 h1'.1)
-        have e2 : x.position = x'.position := natRep_ext h1.2 h1'.2
+        have e2 : x.position = x'.position := usize_ext (h1.2.1.trans h1'.2.1.symm)
         rw [enclosings_inj he xs xs' _ hr hr']
         cases x; cases x'; simp only at e1 e2; rw [e1, e2]
 
@@ -408,7 +408,7 @@ theorem UniqBelow.frame_draft {d d' : eval.heap.Draft} {Φ : Frame}
     have eb : b = b' := by
       have e1 := usize_ext (hu.thunk _ _ _ ht ht' (hp _ (by simp [draftParts]))
         (hp' _ (by simp [draftParts])))
-      have e2 := natRep_ext hn hn'
+      have e2 := usize_ext (hn.1.trans hn'.1.symm)
       have e3 := usize_ext (hex trivial _ _ _ he he')
       cases b; cases b'; simp only at e1 e2 e3; rw [e1, e2, e3]
     rw [usize_ext (hu.inst _ _ _ hj hj' (hp _ (by simp [draftParts]))

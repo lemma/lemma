@@ -32,8 +32,8 @@ the expression of a member of the definition of its instance (`given_ctx`). -/
 theorem given_member_of_reached {A : Annotations} {π : Place} (hπ : OutcomeReach.Reached w A π)
     {Φ : Frame} {l : Nat} {fb : Option Expr} (he : π = ⟨Φ, .given l fb⟩) :
     ∃ D m, w.ctx.prog.definitions[Φ.instance.definition]? = some D ∧ D.member l = some m := by
-  obtain ⟨L, H⟩ := OutcomeReach.reached_hyp hπ
-  obtain ⟨d, Γ, ns, a, hP⟩ := QueryDepthW.Family.good_placeTyW (OutcomeReach.reached_good hπ)
+  obtain ⟨H⟩ := OutcomeReach.reached_hyp hπ
+  obtain ⟨d, Γ, a, hP⟩ := QueryDepthW.Family.good_placeTyW (OutcomeReach.reached_good hπ)
   subst he
   obtain ⟨-, -, -, hd, D, m, hD, hm, -⟩ := QueryDepthW.TS.GivenP.given_ctx H hP
   subst hd
@@ -364,9 +364,9 @@ theorem elemsOfVals_listsOf_cells {heap : eval.heap.Heap} (hs : CellsSmall heap)
 `step` of the abstract step standing for `St`, the rep `rep` for `A0`, the reads of `S0`, the
 elements of `E0` and the families of `F0`. `K` bounds the costs of the request values
 (`req_cost_bound`). The room is on the load (`givF`). -/
-theorem given_rules_R {A : Annotations} {L : Limits} (E : Demand.Env w A L) {Ar : Annotations}
+theorem given_rules_R {A : Annotations} (E : Demand.Env w A) {Ar : Annotations}
     (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust)
-    (hset : Setup w.ctx w.ctx.ann L) {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g)
+    (hset : Setup w.ctx w.ctx.ann) {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g)
     (hR : RecallFSpec nodes w wid g) {T : List Key} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hc : WCtx nodes W.ctx w)
     (hH : WHeap nodes W.ctx heap w) (hreq : RequestRep heap W.ctx.request w.ctx.req)

@@ -171,15 +171,14 @@ theorem Abs.done {c : Ctx} {E es0 es : List Entry} {π0 p : Place} {ps : List Pl
         exact hl
     · exact absurd hnil (List.cons_ne_nil _ _)
 
-/-- The rule of the place on top of the stack needs a place: it is pushed on top of it. -/
+/-- The rule of the place on top of the stack needs a place, which every rule of the place from a
+memo that has what the memo has reads: it is pushed on top of it. -/
 theorem Abs.need {c : Ctx} {E es0 es : List Entry} {π0 p q : Place} {ps : List Place}
     {i0 : Nat} {is : List Nat} (hdet : Determinism c) (hE : IsAnswer c E)
     (h : Abs c E es0 es π0 (p :: ps) (i0 :: is))
     (hq : Memo.ofEntries es q = none)
-    (hneed : ∃ (M' : Memo) (rs : List Place) (o : Outcome), (Memo.ofEntries es).Le M' ∧
-      Step c M' p rs o ∧ ∃ pre post, rs = pre ++ q :: post ∧ ∀ r ∈ pre, Memo.ofEntries es r ≠ none) :
+    (hf : Forced c (Memo.ofEntries es) p q) :
     ∃ j, j < i0 ∧ Abs c E es0 es π0 (q :: p :: ps) (j :: i0 :: is) := by
-  have hf := forced_of_need hneed
   obtain ⟨ep, hep, hpp⟩ := h.onref.head
   have hle := ofEntries_le_ref hdet h.ans hE h.sub
   have hstep := step_of_answer hE hep

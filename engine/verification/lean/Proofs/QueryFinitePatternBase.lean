@@ -348,7 +348,7 @@ theorem finP_dnum_le (P : Program) (A : Annotations) (d : Nat) :
 /-- The names of the applications of a program. -/
 noncomputable def finPNames (P : Program) (A : Annotations) : List Nat :=
   (P.definitions.zipIdx).flatMap fun p => (p.1.rootsOf A p.2).flatMap fun r =>
-    (Expr.occ 0 r.2.2 r.2.1).filterMap fun o =>
+    (Expr.occ r.2.2 r.2.1).filterMap fun o =>
       match o.1 with
       | .apply _ n _ => some n
       | _ => none
@@ -365,7 +365,7 @@ theorem finP_applies {P : Program} {A : Annotations} (hsh : Shaped P A) {d n : N
   change P.application A d n = some (l, e) at h
   have hs := Program.application_at hsh h
   obtain ⟨D, hD, r, hr, -, o, ho, -, hoe, f, args, he⟩ := hs
-  refine ⟨⟨f, args, he, ⟨(d, f, args, o.2.2.1, o.2.2.2), ?_, rfl, rfl⟩⟩, ?_⟩
+  refine ⟨⟨f, args, he, ⟨(d, f, args, o.2.1, o.2.2), ?_, rfl, rfl⟩⟩, ?_⟩
   · unfold Program.applications
     refine List.mem_flatMap.mpr ⟨(D, d), List.mem_zipIdx_iff_getElem?.mpr hD, ?_⟩
     refine List.mem_filterMap.mpr ⟨o, ?_, ?_⟩

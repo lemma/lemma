@@ -12,23 +12,23 @@ namespace Lemma.Ir.QueryDepthW.TS
 
 open Classical QueryTwo GivenP
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : Late.World} {A : Annotations}
 
 /-! ## Typed values -/
 
 /-- `OutAll` from the principal typings. -/
 theorem outAll_of {π : Place} {v : Value}
-    (h : ∀ d Γ ns a, PlaceTyW w.ctx.prog A π d Γ ns a → ∀ T, TypedP w.ctx.prog Γ π.expr T →
-      ValTyW w.ctx.prog A π.frame v T a.length) : OutAll w A π v := by
-  intro d Γ ns a hP T hT
+    (h : ∀ d Γ a, PlaceTyW w.ctx.prog A π d Γ a → ∀ T, TypedP w.ctx.prog Γ π.expr T →
+      ValTyW w.ctx.prog A π.frame v T) : OutAll w A π v := by
+  intro d Γ a hP T hT
   obtain ⟨T', hs, hP'⟩ := Typed.principal hT
-  exact valTyW_sub (h d Γ ns a hP T' hP') hs
+  exact valTyW_sub (h d Γ a hP T' hP') hs
 
 /-- A boolean is typed at a place whose principal typings are booleans. -/
 theorem outAll_bool {π : Place} {x : Bool}
     (hb : ∀ Γ T, TypedP w.ctx.prog Γ π.expr T → T = .elem .boolean) :
     OutAll w A π (.bool x) :=
-  outAll_of fun _ Γ _ _ _ T hT => by
+  outAll_of fun _ Γ _ _ T hT => by
     rw [hb Γ T hT]
     exact ValTyW.scalar (E := .boolean) trivial
 
@@ -42,15 +42,15 @@ theorem junction_val {b : Bool} {os : List Outcome} {v : Value} (h : junction b 
   · exact absurd rfl (combined_noValue h v)
 
 /-- A rigid supplied value is typed at its `given`. -/
-theorem supplied_rigid (H : Hyp w A L) {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr}
+theorem supplied_rigid (H : Hyp w A) {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr}
     {D : Definition} {m : MemberDecl} {rv : ReqVal} {rr : List Place} {v : Value}
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (h : ReadsSup w.ctx M Φ Φ.instance l m.ty m.ty rv rr (.val v)) (hrig : v.Rigid) :
     OutAll w A ⟨Φ, .given l fb⟩ v := by
-  have hty : ValTy w.ctx.prog A Φ v m.ty rv.weight :=
-    readsSup_ty (mode := .bounded) H.setup.planned.haccepted.htyped rfl h (fun _ _ _ => le_refl _) (fun _ _ => ⟨D, m, hD, hm, rfl⟩)
-  refine outAll_of fun d Γ ns a hP T hT => ?_
-  obtain ⟨-, -, -, hd, D', m', hD', hm', -, hTm⟩ := GivenP.given_ctx H hP
+  have hty : ValTy w.ctx.prog A Φ v m.ty :=
+    readsSup_ty H.setup.planned.htyped rfl h (fun _ _ => ⟨D, m, hD, hm, rfl⟩)
+  refine outAll_of fun d Γ a hP T hT => ?_
+  obtain ⟨-, -, hd, D', m', hD', hm', -, hTm⟩ := GivenP.given_ctx H hP
   subst hd
   rw [hD] at hD'
   cases hD'
@@ -62,7 +62,7 @@ theorem supplied_rigid (H : Hyp w A L) {M : Memo} {Φ : Frame} {l : Nat} {fb : O
 /-! ## The rules that `Step.keep` leaves out -/
 
 /-- **Rigid step type soundness of `Special` rules**, for any memo. -/
-theorem rigidSpecialTS (H : Hyp w A L) : RigidSpecialTS w A := by
+theorem rigidSpecialTS (H : Hyp w A) : RigidSpecialTS w A := by
   intro M π rs v h hsp hrig
   obtain ⟨Φ, e⟩ := π
   rcases hsp with ⟨es, he | he⟩ | ⟨l, cond, x, he | he, -⟩ | ⟨l, fb, rv, he, hb, hr⟩ <;>
@@ -93,20 +93,20 @@ theorem rigidSpecialTS (H : Hyp w A L) : RigidSpecialTS w A := by
 
 /-- **G2a, from rigid step type soundness for memos of typed values**: in a world of a plan, a good
 place that may have no `present` source has only typed values. -/
-theorem pinned_typed_of_step (H : Hyp w A L) (hst : RigidStepTS w A) :
-    ∀ π, GoodP w A π → ∀ v, MayOut w π (.val v) → ¬ MayBePresent w π → OutAll w A π v :=
-  pinned_typed_of H hst (rigidSpecialTS H)
+theorem pinned_typed_of_step (F : Family.FamWorld w A) (hst : RigidStepTS w A) :
+    ∀ π, Late.GoodP w A π → ∀ v, Late.MayOut w π (.val v) → ¬ Late.MayBePresent w π → OutAll w A π v :=
+  pinned_typed_of F hst (rigidSpecialTS F.hyp)
 
 /-! ## Every rule, for a memo of typed values -/
 
 /-- The value that a typed memo holds for a part of a well-typed place that holds no binder, of a
 type of an element that holds no instance, is of that element. -/
-theorem part_ofElem (H : Hyp w A L) {M : Memo} (hM : MemoTyW w.ctx.prog A M) {Φ : Frame}
-    {e p : Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
-    (hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ ns a) (hb : e.bodyOp? = none) (hg : ¬ e.IsGiven)
+theorem part_ofElem (H : Hyp w A) {M : Memo} (hM : MemoTyW w.ctx.prog A M) {Φ : Frame}
+    {e p : Expr} {d : Nat} {Γ : Scope} {a : Ann}
+    (hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ a) (hb : e.bodyOp? = none) (hg : ¬ e.IsGiven)
     (hp : p ∈ e.parts) {v : Value} (hv : M ⟨Φ, p⟩ = some (.val v)) {E : Elem}
     (hT : Typed w.ctx.prog Γ p (.elem E)) (hE : E.NoInstance) : v.OfElem E := by
-  obtain ⟨n, h⟩ := part_valTyW H hM hP hb hg hp hv hT
+  have h := part_valTyW H hM hP hb hg hp hv hT
   exact valTyW_ofElem h hE
 
 /-- A strict read that gives a value gives it from values. -/
@@ -122,7 +122,7 @@ theorem rangeOf_noInstance (r : RangeOf) : r.elem.NoInstance := by
 
 /-- **Rigid step type soundness**: a rigid value that a rule gives from a memo of typed values, in
 which the place of a literal number has that number, is typed. -/
-theorem rigidStepTS (H : Hyp w A L) : RigidStepTS w A := by
+theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
   intro M π rs v h he hrig hM hlit
   have hT : ∀ r ∈ rs, ∀ o', M r = some o' → OutOKP (fun _ => True) w A r o' := by
     intro r _ o' hMr x hx _
@@ -139,7 +139,7 @@ theorem rigidStepTS (H : Hyp w A L) : RigidStepTS w A := by
     exact outAll_number
   | text s =>
     cases h
-    refine outAll_of fun _ _ _ _ _ T hT => ?_
+    refine outAll_of fun _ _ _ _ T hT => ?_
     cases hT with
     | text h1 h2 => exact ValTyW.scalar (E := .text) ⟨h1, h2⟩
   | given l fb => exact (stepOKP_given H hR h trivial hT).2 v rfl trivial
@@ -159,7 +159,7 @@ theorem rigidStepTS (H : Hyp w A L) : RigidStepTS w A := by
       rcases FUnit.unitOut_cases hvs with ⟨S, h', hS⟩ | ⟨p, hp', hfit⟩
       · cases hS
       · cases hp'
-        refine outAll_of fun _ _ _ _ _ T hT => ?_
+        refine outAll_of fun _ _ _ _ T hT => ?_
         cases hT with
         | unit hne hf hss hi ht hone hd hw =>
           have hdim : w.ctx.prog.factorsDim (fs.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2)) =
@@ -171,7 +171,7 @@ theorem rigidStepTS (H : Hyp w A L) : RigidStepTS w A := by
     cases h with
     | prim hG ho =>
       obtain ⟨vals, hvals, hf⟩ := strictVal_of ho
-      refine outAll_of fun d Γ ns a hP T hT => ?_
+      refine outAll_of fun d Γ a hP T hT => ?_
       cases hT with
       | @prim _ _ ts E hlen hts hop hw =>
       have hF := FPrim.Gets.values hG hvals
@@ -213,7 +213,7 @@ theorem rigidStepTS (H : Hyp w A L) : RigidStepTS w A := by
       | cons h1 t =>
       cases t with
       | cons h2 _ =>
-      refine outAll_of fun d Γ ns a hP T hT => ?_
+      refine outAll_of fun d Γ a hP T hT => ?_
       cases hT with
       | range hlo hhi =>
         exact ValTyW.scalar (FPrim.orderedRange_ofElem
@@ -229,7 +229,7 @@ theorem rigidStepTS (H : Hyp w A L) : RigidStepTS w A := by
       have hF := FPrim.Gets.values hG hvs
       cases hF with
       | cons h1 _ =>
-      refine outAll_of fun d Γ ns a hP T hT => ?_
+      refine outAll_of fun d Γ a hP T hT => ?_
       cases hT with
       | lower hx =>
         obtain ⟨lo', hi', he', hlo, hhi⟩ := FPrim.ofElem_range (part_ofElem H hM hP rfl
@@ -246,7 +246,7 @@ theorem rigidStepTS (H : Hyp w A L) : RigidStepTS w A := by
       have hF := FPrim.Gets.values hG hvs
       cases hF with
       | cons h1 _ =>
-      refine outAll_of fun d Γ ns a hP T hT => ?_
+      refine outAll_of fun d Γ a hP T hT => ?_
       cases hT with
       | upper hx =>
         obtain ⟨lo', hi', he', hlo, hhi⟩ := FPrim.ofElem_range (part_ofElem H hM hP rfl
@@ -330,7 +330,7 @@ theorem rigidStepTS (H : Hyp w A L) : RigidStepTS w A := by
     cases h with
     | sum hl hva hG ho =>
       obtain ⟨xs, hxs, hf⟩ := strictVal_of ho
-      refine outAll_of fun d Γ ns a hP T hT => ?_
+      refine outAll_of fun d Γ a hP T hT => ?_
       cases hT with
       | @sum _ _ E _ hlT hbT hT hw =>
       have hwf : ty = .number ∨ ∃ m, ty = .measure m ∧ m.WF w.ctx.prog := by
@@ -348,7 +348,7 @@ theorem rigidStepTS (H : Hyp w A L) : RigidStepTS w A := by
     cases h with
     | product hl hva hG ho =>
       obtain ⟨xs, hxs, hf⟩ := strictVal_of ho
-      refine outAll_of fun d Γ ns a hP T hT => ?_
+      refine outAll_of fun d Γ a hP T hT => ?_
       cases hT with
       | @product _ _ E T hlT hbT hT =>
       have hT' : T = .number ∨ ∃ m, T = .measure m := by
@@ -395,13 +395,13 @@ theorem rigidStepTS (H : Hyp w A L) : RigidStepTS w A := by
       · cases hv
       · cases hv
         exact absurd rfl (rigid_not_inst hrig _)
-  | sizeOf m u => exact outAll_of fun _ _ _ _ _ T hT => by cases hT
+  | sizeOf m u => exact outAll_of fun _ _ _ _ T hT => by cases hT
 
 /-- **G2a** (`pinned_typed`): in a world of a plan (`Hyp`: the widening world, `hyp_widening`,
 and the accepting world, `hyp_accepting`), a good place that may have no `present` source has only
 typed values. -/
-theorem pinned_typed (H : Hyp w A L) :
-    ∀ π, GoodP w A π → ∀ v, MayOut w π (.val v) → ¬ MayBePresent w π → OutAll w A π v :=
-  pinned_typed_of_step H (rigidStepTS H)
+theorem pinned_typed (F : Family.FamWorld w A) :
+    ∀ π, Late.GoodP w A π → ∀ v, Late.MayOut w π (.val v) → ¬ Late.MayBePresent w π → OutAll w A π v :=
+  pinned_typed_of_step F (rigidStepTS F.hyp)
 
 end Lemma.Ir.QueryDepthW.TS

@@ -31,7 +31,7 @@ namespace Demand
 
 open Ren QueryDepthW QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits} {ch : Key → Key} {π₀ : Place}
+variable {w : World} {A : Annotations} {ch : Key → Key} {π₀ : Place}
 
 /-! ## A canonical place is its own canonical place -/
 
@@ -89,7 +89,7 @@ theorem boundary_root {k : Key} {n : Nat} (h : RootAt k n) : Boundary (k.take n)
 
 /-- What canonicalizing a place whose roots up to `s` are fixed ends at: a place all of whose roots
 are fixed. -/
-theorem canon_fixed (E : Env w A L) (hch : ClassChoice w ch) {M : Key → Prop}
+theorem canon_fixed (E : Env w A) (hch : ClassChoice w ch) {M : Key → Prop}
     (hfx : RepsFixed w ch M) {s : Nat} {π c : Place} (h : Canon w ch s π c) :
     (∀ R, Meets w ch s π R → M R) →
     (∀ n, RootAt (Place.path π) n → n ≤ s →
@@ -138,7 +138,7 @@ theorem canon_fixed (E : Env w A L) (hch : ClassChoice w ch) {M : Key → Prop}
           exact hch.one _ _ dd hO
 
 /-- **A canonical place is its own canonical place**, when the roots met are of `M`. -/
-theorem canon_idem (E : Env w A L) (hch : ClassChoice w ch) {M : Key → Prop}
+theorem canon_idem (E : Env w A) (hch : ClassChoice w ch) {M : Key → Prop}
     (hfx : RepsFixed w ch M) {ρ c : Place} (h : Canon w ch 0 ρ c)
     (hM : ∀ R, Meets w ch 0 ρ R → M R) : Canon w ch 0 c c :=
   canon_self _ 0 c (le_refl _) (canon_fixed E hch hfx h hM fun n hr hle => by
@@ -161,7 +161,7 @@ inductive EnsureStep (w : World) (ch : Key → Key) (π₀ : Place) : Place → 
 
 /-- A step of `ensure` from a good place goes to a good place lower in `ν`, or to its canonical
 place, as high, which is its own canonical place. -/
-theorem ensure_step (E : Env w A L) (hch : ClassChoice w ch)
+theorem ensure_step (E : Env w A) (hch : ClassChoice w ch)
     (hfx : RepsFixed w ch (MetBy w ch π₀)) {ρ σ : Place}
     (hg : GoodP w A ρ) (h : EnsureStep w ch π₀ ρ σ) :
     GoodP w A σ ∧ (ν w A σ < ν w A ρ ∨ (ν w A σ = ν w A ρ ∧ Canon w ch 0 σ σ)) := by
@@ -177,7 +177,7 @@ theorem ensure_step (E : Env w A L) (hch : ClassChoice w ch)
     exact ⟨this.1, Or.inl this.2⟩
 
 /-- From its own canonical place, every step of `ensure` goes lower in `ν`. -/
-theorem ensure_step_canonical (E : Env w A L) (hch : ClassChoice w ch)
+theorem ensure_step_canonical (E : Env w A) (hch : ClassChoice w ch)
     (hfx : RepsFixed w ch (MetBy w ch π₀))
     {ρ σ : Place} (hg : GoodP w A ρ) (hc : Canon w ch 0 ρ ρ) (h : EnsureStep w ch π₀ ρ σ) :
     ν w A σ < ν w A ρ := by
@@ -188,7 +188,7 @@ theorem ensure_step_canonical (E : Env w A L) (hch : ClassChoice w ch)
     | walk _ hm hw => exact (step_props E hch hg (Or.inr (Or.inl ⟨_, hm, hw⟩))).2
     | demand hc' hd => exact (step_props E hch hg (Or.inl ⟨_, hc', hd⟩)).2
 
-theorem ensure_chain (E : Env w A L) (hch : ClassChoice w ch)
+theorem ensure_chain (E : Env w A) (hch : ClassChoice w ch)
     (hfx : RepsFixed w ch (MetBy w ch π₀))
     {ρ σ : Place} (hg : GoodP w A ρ) (h : Relation.ReflTransGen (EnsureStep w ch π₀) ρ σ) :
     GoodP w A σ ∧ ν w A σ ≤ ν w A ρ := by
@@ -205,7 +205,7 @@ theorem ensure_chain (E : Env w A L) (hch : ClassChoice w ch)
 /-- **Acyclic demand for `ensure`: no good place asks for itself through places under way.** The places under
 way of `ensure` are a chain of `EnsureStep` from the place asked for, so `push_need` never meets a
 place under way. -/
-theorem ensure_acyclic (E : Env w A L) (hch : ClassChoice w ch)
+theorem ensure_acyclic (E : Env w A) (hch : ClassChoice w ch)
     (hfx : RepsFixed w ch (MetBy w ch π₀))
     {ρ : Place} (hg : GoodP w A ρ) : ¬ Relation.TransGen (EnsureStep w ch π₀) ρ ρ := by
   intro h
@@ -228,14 +228,14 @@ need (`Musts::get`, `canonical_of`). -/
 def MustEdge (w : World) (ch : Key → Key) (c c' : Place) : Prop :=
   ∃ σ, MustNeeds w c σ ∧ Canon w ch 0 σ c'
 
-theorem mustEdge_lt (E : Env w A L) (hch : ClassChoice w ch) {c c' : Place} (hg : GoodP w A c)
+theorem mustEdge_lt (E : Env w A) (hch : ClassChoice w ch) {c c' : Place} (hg : GoodP w A c)
     (h : MustEdge w ch c c') : GoodP w A c' ∧ μ w A c' < μ w A c := by
   obtain ⟨σ, hn, hc⟩ := h
   obtain ⟨hgσ, hlt⟩ := mustNeeds_props E hg hn
   obtain ⟨c1, c2, -, -⟩ := canon_props E hch hc
   exact ⟨c1.mpr hgσ, c2 ▸ hlt⟩
 
-theorem must_chain (E : Env w A L) (hch : ClassChoice w ch) {c c' : Place} (hg : GoodP w A c)
+theorem must_chain (E : Env w A) (hch : ClassChoice w ch) {c c' : Place} (hg : GoodP w A c)
     (h : Relation.TransGen (MustEdge w ch) c c') : GoodP w A c' ∧ μ w A c' < μ w A c := by
   induction h with
   | single h => exact mustEdge_lt E hch hg h
@@ -245,7 +245,7 @@ theorem must_chain (E : Env w A L) (hch : ClassChoice w ch) {c c' : Place} (hg :
     exact ⟨hg'', lt_trans hlt' hlt⟩
 
 /-- **Acyclic demand for `must`: no good place needs itself through places under way.** -/
-theorem must_acyclic (E : Env w A L) (hch : ClassChoice w ch) {c : Place} (hg : GoodP w A c) :
+theorem must_acyclic (E : Env w A) (hch : ClassChoice w ch) {c : Place} (hg : GoodP w A c) :
     ¬ Relation.TransGen (MustEdge w ch) c c :=
   fun h => lt_irrefl _ (must_chain E hch hg h).2
 

@@ -237,22 +237,22 @@ theorem special_run {c : Ctx} {M M' : Memo} {π : Place} {rs : List Place} {o : 
 
 /-! ## The rule of a place -/
 
-variable {c : Ctx} {A : Annotations} {L : Limits}
+variable {c : Ctx} {A : Annotations}
 
 /-- A `given` that the request of the widening world supplies is unsettled in the accepting world. -/
-theorem unsettled_of_req (hS : Setup c A L) {Φ : Frame} {l : Nat} {T : Ty} {rv : ReqVal}
+theorem unsettled_of_req (hS : Setup c A) {Φ : Frame} {l : Nat} {T : Ty} {rv : ReqVal}
     (hr : c.req (Φ.instance.path ++ [.label l]) = some rv) :
-    (c.accepting A L).Unsettled Φ l T := by
+    (c.accepting A).Unsettled Φ l T := by
   have hne : c.req (Φ.keyOf l) ≠ none := by simp [Frame.keyOf, hr]
   exact OutcomeReach.accepting_unsettled (hS.intake.1 _ hne)
     (fun s hs h0 => QuerySimGiven.no_zero_of_req ⟨_, hS.intake⟩ hne (h0 ▸ hs))
 
 /-- **The rule of a place of the widening world, in the accepting world**: when what it reads is
 covered there, so is its outcome. -/
-theorem step_cov (hS : Setup c A L) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+theorem step_cov (hS : Setup c A) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
     (h : Step c M π rs o) (he : ¬ π.IsElement) (hd : o.DepthLE (c.prog.bound A L.rows))
-    (hC : ∀ r ∈ rs, ∀ o', M r = some o' → Cov (c.accepting A L) r o') :
-    Cov (c.accepting A L) π o := by
+    (hC : ∀ r ∈ rs, ∀ o', M r = some o' → Cov (c.accepting A) r o') :
+    Cov (c.accepting A) π o := by
   by_cases hsup : ∃ Φ l fb rv, π = ⟨Φ, .given l fb⟩ ∧ Φ.instance.argument l = none ∧
       c.req (Φ.instance.path ++ [.label l]) = some rv
   · obtain ⟨Φ, l, fb, rv, rfl, hb, hr⟩ := hsup
@@ -265,28 +265,28 @@ theorem step_cov (hS : Setup c A L) {M : Memo} {π : Place} {rs : List Place} {o
   have hns : ∀ Φ l fb rv, π = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
       c.req (Φ.instance.path ++ [.label l]) ≠ some rv :=
     fun Φ l fb rv hπ hb hr => hsup ⟨Φ, l, fb, rv, hπ, hb, hr⟩
-  by_cases hch : ∃ l b, π.expr.bodyOp? = some (l, b) ∧ (c.accepting A L).Changes ⟨π.frame, l⟩
+  by_cases hch : ∃ l b, π.expr.bodyOp? = some (l, b) ∧ (c.accepting A).Changes ⟨π.frame, l⟩
   · obtain ⟨l, b, hb, hc⟩ := hch
     obtain ⟨Φ, x⟩ := π
     exact cov_of_all (fun o hv => MayOut.changing hb hc hv) o
-  have hc' : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ (c.accepting A L).Changes ⟨π.frame, l⟩ :=
+  have hc' : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ (c.accepting A).Changes ⟨π.frame, l⟩ :=
     fun l b hb hc => hch ⟨l, b, hb, hc⟩
   obtain ⟨rs', o', h'⟩ := Step.keepGen (repl_keeps hC)
     (special_run h (repl_keep hC) hns) h
   have hk : ∀ Φ l fb, π = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
       c.req (Φ.instance.path ++ [.label l]) =
-        (c.accepting A L).ctx.req (Φ.instance.path ++ [.label l]) ∧
-      ∀ rv k D m, (c.accepting A L).ctx.req (Φ.instance.path ++ [.label l]) = some rv →
-        (c.accepting A L).ctx.prog.definitions[Φ.instance.definition]? = some D →
-        D.member l = some m → Shape (c.accepting A L).ctx Φ.instance.definition l m.ty rv →
-        ReqVal.RowKey rv k → c.req k = (c.accepting A L).ctx.req k := by
+        (c.accepting A).ctx.req (Φ.instance.path ++ [.label l]) ∧
+      ∀ rv k D m, (c.accepting A).ctx.req (Φ.instance.path ++ [.label l]) = some rv →
+        (c.accepting A).ctx.prog.definitions[Φ.instance.definition]? = some D →
+        D.member l = some m → Shape (c.accepting A).ctx Φ.instance.definition l m.ty rv →
+        ReqVal.RowKey rv k → c.req k = (c.accepting A).ctx.req k := by
     intro Φ l fb hπ hb
     refine ⟨?_, fun rv _ _ _ hr => by cases hr⟩
     cases hq : c.req (Φ.instance.path ++ [.label l]) with
     | none => rfl
     | some rv => exact absurd hq (hns Φ l fb rv hπ hb)
-  have h'a : Step (c.accepting A L).ctx (repl (c.accepting A L) M rs) π rs' o' :=
-    Step.ofAgree (c := (c.accepting A L).ctx) (r := c.req) hk h'
+  have h'a : Step (c.accepting A).ctx (repl (c.accepting A) M rs) π rs' o' :=
+    Step.ofAgree (c := (c.accepting A).ctx) (r := c.req) hk h'
   have hob : Ob o' o := Step.ob (c := c) (r' := c.req) (repl_rel hC) (fun _ _ h => h)
     (fun _ h1 h2 => absurd h1 h2) (fun _ _ _ _ h => h) h' h
   have hr' := repl_out' hC

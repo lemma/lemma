@@ -1,6 +1,6 @@
 module
 public import Proofs.Machine.Eval
-public import Proofs.Room.U4RowEdge
+public import Proofs.Sites.U4RowEdge
 
 @[expose] public section
 

@@ -3,8 +3,8 @@ public import Specification.Ir.Typing
 
 /-! The parts of an expression, and the evidence given with a program: the ranking and the lengths.
 
-The evidence is a tree of annotations for every expression, of the shape of the expression: a rank,
-a layer and a length for every part. It is no part of the program, and checking it is what makes
+The evidence is a tree of annotations for every expression, of the shape of the expression: a rank
+and a layer for every part. It is no part of the program, and checking it is what makes
 a program accepted. -/
 
 @[expose] public section
@@ -47,12 +47,6 @@ def Expr.parts : Expr → List Expr
   | .lookup t ks => t :: ks
   | _ => []
 
-/-- The operands of an expression that `TooLarge` limits: the branches of a `choose`, the operands of any
-other expression (its parts). -/
-def Expr.operandCount : Expr → Nat
-  | .choose _ bs _ => bs.length
-  | e => e.parts.length
-
 /-- A list operator with a body: its list operand and its body, in which a binder stands for an
 element. -/
 def Expr.bodyOp? : Expr → Option (Expr × Expr)
@@ -79,27 +73,24 @@ inductive Ann.Fits : Ann → Expr → Prop where
 
 /-! ## Occurrences -/
 
-/-- The parts of an expression with their evidence, the number of frames of the scope each is in,
-and whether it is in the body of a list operator. A body has as many frames as the operand has
-elements in all the frames of the scope around it together, its total, and one more for each frame
-of that scope: a body over a list that is not known yet is read at a position of its own. -/
-def Expr.children (F : Nat) (b : Bool) (a : Ann) (e : Expr) : List (Expr × Ann × Nat × Bool) :=
+/-- The parts of an expression with their evidence, and whether each is in the body of a list
+operator. -/
+def Expr.children (b : Bool) (a : Ann) (e : Expr) : List (Expr × Ann × Bool) :=
   match e.bodyOp? with
   | some _ =>
     match e.parts, a.parts with
-    | [l, body], [al, ab] => [(l, al, F, b), (body, ab, al.total + F, true)]
-    | ps, as => (ps.zip as).map fun p => (p.1, p.2, F, b)
-  | none => (e.parts.zip a.parts).map fun p => (p.1, p.2, F, b)
+    | [l, body], [al, ab] => [(l, al, b), (body, ab, true)]
+    | ps, as => (ps.zip as).map fun p => (p.1, p.2, b)
+  | none => (e.parts.zip a.parts).map fun p => (p.1, p.2, b)
 
-/-- Every occurrence of an expression and of its parts, with the number of frames it has, whether it
-is in the body of a list operator, and its evidence. The fuel is the size of the expression. -/
-def Expr.occFuel : Nat → Nat → Bool → Ann → Expr → List (Expr × Nat × Bool × Ann)
-  | 0, _, _, _, _ => []
-  | fuel + 1, F, b, a, e =>
-    (e, F, b, a) :: (Expr.children F b a e).flatMap fun c =>
-      Expr.occFuel fuel c.2.2.1 c.2.2.2 c.2.1 c.1
+/-- Every occurrence of an expression and of its parts, with whether it is in the body of a list
+operator, and its evidence. The fuel is the size of the expression. -/
+def Expr.occFuel : Nat → Bool → Ann → Expr → List (Expr × Bool × Ann)
+  | 0, _, _, _ => []
+  | fuel + 1, b, a, e =>
+    (e, b, a) :: (Expr.children b a e).flatMap fun c => Expr.occFuel fuel c.2.2 c.2.1 c.1
 
-noncomputable def Expr.occ (F : Nat) (a : Ann) (e : Expr) : List (Expr × Nat × Bool × Ann) :=
-  Expr.occFuel (SizeOf.sizeOf e + 1) F false a e
+noncomputable def Expr.occ (a : Ann) (e : Expr) : List (Expr × Bool × Ann) :=
+  Expr.occFuel (SizeOf.sizeOf e + 1) false a e
 
 end Lemma.Ir

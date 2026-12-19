@@ -888,32 +888,32 @@ theorem SitI.site_inv {ev : Evidence} {i : Instance} (h : SitI ev i) :
 
 /-! ## The application that makes an instance -/
 
-theorem children_flag_none {F : Nat} {b : Bool} {a : Ann} {e : Expr} (h : e.bodyOp? = none) :
-    ∀ c ∈ Expr.children F b a e, c.2.2.2 = b := by
+theorem children_flag_none {b : Bool} {a : Ann} {e : Expr} (h : e.bodyOp? = none) :
+    ∀ c ∈ Expr.children b a e, c.2.2 = b := by
   intro c hc
   unfold Expr.children at hc
   simp only [h] at hc
   obtain ⟨q, _, rfl⟩ := List.mem_map.mp hc
   rfl
 
-theorem children_operand {F : Nat} {b : Bool} {a : Ann} {e l bd : Expr} {al ab : Ann}
+theorem children_operand {b : Bool} {a : Ann} {e l bd : Expr} {al ab : Ann}
     (hb : e.bodyOp? = some (l, bd)) (hp : a.parts = [al, ab]) :
-    (l, al, F, b) ∈ Expr.children F b a e := by
+    (l, al, b) ∈ Expr.children b a e := by
   unfold Expr.children
   simp [hb, Expr.parts_of_bodyOp hb, hp]
 
-theorem children_body {F : Nat} {b : Bool} {a : Ann} {e l bd : Expr} {al ab : Ann}
+theorem children_body {b : Bool} {a : Ann} {e l bd : Expr} {al ab : Ann}
     (hb : e.bodyOp? = some (l, bd)) (hp : a.parts = [al, ab]) :
-    (bd, ab, al.total + F, true) ∈ Expr.children F b a e := by
+    (bd, ab, true) ∈ Expr.children b a e := by
   unfold Expr.children
   simp [hb, Expr.parts_of_bodyOp hb, hp]
 
 /-- An occurrence in the scope of its definition with no binders is one that no list operator's body
 holds. -/
-theorem occ_flag {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
-    {e : Expr} {a : Ann} (h : Occ P A d Γ ns e a) :
-    ¬ e.IsSizeOf → ∃ D, P.definitions[d]? = some D ∧ ∃ r ∈ D.roots A d, ∃ (F : Nat) (b : Bool),
-      (e, F, b, a) ∈ Expr.occ 0 r.2 r.1 ∧ (ns = [] → b = false) := by
+theorem occ_flag {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
+    {e : Expr} {a : Ann} (h : Occ P A d Γ e a) :
+    ¬ e.IsSizeOf → ∃ D, P.definitions[d]? = some D ∧ ∃ r ∈ D.roots A d, ∃ (b : Bool),
+      (e, b, a) ∈ Expr.occ r.2 r.1 ∧ (Γ.binders = [] → b = false) := by
   have hne : ∀ {e : Expr} {p : Expr}, p ∈ e.parts → ¬ e.IsSizeOf := by
     intro e p hp hs
     cases e <;> simp [Expr.IsSizeOf, Expr.parts] at hs hp
@@ -921,47 +921,47 @@ theorem occ_flag {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : Li
   | @member D m hD hm =>
     intro _
     exact ⟨D, hD, (m.expr, A.member d m.label),
-      Definition.mem_roots.mpr (Or.inl ⟨m, hm, rfl⟩), 0, false,
+      Definition.mem_roots.mpr (Or.inl ⟨m, hm, rfl⟩), false,
       by simp [Expr.occ, Expr.occFuel_succ], fun _ => rfl⟩
   | sizeOf hD ht hr => intro hs; exact absurd trivial hs
   | @size D t r hD ht hr =>
     intro _
     exact ⟨D, hD, (r.size, A.size d t.measure r.name),
-      Definition.mem_roots.mpr (Or.inr ⟨t, ht, r, hr, rfl⟩), 0, false,
+      Definition.mem_roots.mpr (Or.inr ⟨t, ht, r, hr, rfl⟩), false,
       by simp [Expr.occ, Expr.occFuel_succ], fun _ => rfl⟩
-  | @part Γ ns e p a pa ho hp hn hg ih =>
+  | @part Γ e p a pa ho hp hn hg ih =>
     intro _
-    obtain ⟨D, hD, r, hr, F, b, hm, hfl⟩ := ih (hne (List.of_mem_zip hp).1)
-    obtain ⟨c, hc, h1, h2⟩ := Expr.children_cover (F := F) (b := b) hp
+    obtain ⟨D, hD, r, hr, b, hm, hfl⟩ := ih (hne (List.of_mem_zip hp).1)
+    obtain ⟨c, hc, h1, h2⟩ := Expr.children_cover (b := b) hp
     have := Expr.mem_occ_child hm hc
     simp only at h1 h2
     rw [h1, h2] at this
-    exact ⟨D, hD, r, hr, c.2.2.1, c.2.2.2, this,
+    exact ⟨D, hD, r, hr, c.2.2, this,
       fun hns => by rw [children_flag_none hn c hc]; exact hfl hns⟩
-  | @operand Γ ns e l b a al ab ho hb hp ih =>
+  | @operand Γ e l b a al ab ho hb hp ih =>
     intro _
     have hmem : (l, al) ∈ e.parts.zip a.parts := by
       rw [Expr.parts_of_bodyOp hb, hp]; simp
-    obtain ⟨D, hD, r, hr, F, bb, hm, hfl⟩ := ih (hne (List.of_mem_zip hmem).1)
-    have := Expr.mem_occ_child hm (children_operand (F := F) (b := bb) hb hp)
-    exact ⟨D, hD, r, hr, F, bb, this, hfl⟩
-  | @body Γ ns e l b a al ab E ho hb hp hT T₀ hb' ih =>
+    obtain ⟨D, hD, r, hr, bb, hm, hfl⟩ := ih (hne (List.of_mem_zip hmem).1)
+    have := Expr.mem_occ_child hm (children_operand (b := bb) hb hp)
+    exact ⟨D, hD, r, hr, bb, this, hfl⟩
+  | @body Γ e l b a al ab E ho hb hp hT T₀ hb' ih =>
     intro _
     have hmem : (l, al) ∈ e.parts.zip a.parts := by
       rw [Expr.parts_of_bodyOp hb, hp]; simp
-    obtain ⟨D, hD, r, hr, F, bb, hm, hfl⟩ := ih (hne (List.of_mem_zip hmem).1)
-    have := Expr.mem_occ_child hm (children_body (F := F) (b := bb) hb hp)
-    exact ⟨D, hD, r, hr, al.total + F, true, this, fun h => absurd h (by simp)⟩
-  | @fallback Γ ns l fb a pa f ho hp ih =>
+    obtain ⟨D, hD, r, hr, bb, hm, hfl⟩ := ih (hne (List.of_mem_zip hmem).1)
+    have := Expr.mem_occ_child hm (children_body (b := bb) hb hp)
+    exact ⟨D, hD, r, hr, true, this, fun h => absurd h (by simp [Scope.push])⟩
+  | @fallback Γ l fb a pa f ho hp ih =>
     intro _
-    obtain ⟨D, hD, r, hr, F, b, hm, hfl⟩ := ih (by simp [Expr.IsSizeOf])
+    obtain ⟨D, hD, r, hr, b, hm, hfl⟩ := ih (by simp [Expr.IsSizeOf])
     have hp' : (f, pa) ∈ (Expr.given l fb).parts.zip a.parts := by simpa [Expr.parts] using hp
-    obtain ⟨c, hc, h1, h2⟩ := Expr.children_cover (F := F) (b := b) hp'
+    obtain ⟨c, hc, h1, h2⟩ := Expr.children_cover (b := b) hp'
     have := Expr.mem_occ_child hm hc
     simp only at h1 h2
     rw [h1, h2] at this
     have hn : (Expr.given l fb).bodyOp? = none := by simp [Expr.bodyOp?]
-    exact ⟨D, hD, r, hr, c.2.2.1, c.2.2.2, this,
+    exact ⟨D, hD, r, hr, c.2.2, this,
       fun hns => by rw [children_flag_none hn c hc]; exact hfl hns⟩
 
 theorem filterMap_nodup_inj {α β : Type} {g : α → Option β} {l : List α}
@@ -984,7 +984,7 @@ theorem filterMap_nodup_inj {α β : Type} {g : α → Option β} {l : List α}
       | some w => rw [List.filterMap_cons_some hz] at hn; exact (List.nodup_cons.mp hn).2
 
 /-- The instance that an application makes is at the site of its path. -/
-theorem apply_sited {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {Φ : Frame}
+theorem apply_sited {c : Ctx} {A : Annotations} (hS : Setup c A) {Φ : Frame}
     {f n : Nat} {args : List (Nat × Expr)} (hFr : Framed c A ⟨Φ, .apply f n args⟩)
     (hF : SitF c.evidence Φ) :
     ∀ d', c.evidence.site
@@ -995,18 +995,17 @@ theorem apply_sited {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
   · rw [hpos, List.map_nil, List.append_nil] at hsite
     obtain ⟨d0, l, args', hs0, hap⟩ := site_app_inv (Ctx.sitesRight c) hsite
     have hd0 : d0 = Φ.instance.definition := SitI.site_inv hF.instance' d0 hs0
-    obtain ⟨d1, Γ, a, ns, hFT, hocc, -⟩ := hFr
-    have hΓ : Γ.definition = d1 := infra.occDefinition c.prog A d1 Γ ns _ a hocc
+    obtain ⟨d1, Γ, a, hFT, hocc, -⟩ := hFr
+    have hΓ : Γ.definition = d1 := infra.occDefinition c.prog A d1 Γ _ a hocc
     cases hFT with
-    | mk hw hi hd hl hn hb =>
+    | mk hw hi hd hl hb =>
       have hdd : Φ.instance.definition = d1 := hd.trans hΓ
       have hbound : Φ.bound = [] := List.map_eq_nil_iff.mp hpos
       have hbl : Φ.binders = [] := by simp [Frame.binders, hbound]
-      have hns : ns = [] := by
+      have hns : Γ.binders = [] := by
         have h1 : Γ.binders.length = 0 := by rw [← hl, hbl]; rfl
-        rw [h1] at hn
-        exact List.length_eq_zero_iff.mp hn
-      obtain ⟨D, hD, r, hr, F, b, hm, hflag⟩ := occ_flag hocc (by simp [Expr.IsSizeOf])
+        exact List.length_eq_zero_iff.mp h1
+      obtain ⟨D, hD, r, hr, b, hm, hflag⟩ := occ_flag hocc (by simp [Expr.IsSizeOf])
       have hb : b = false := hflag hns
       subst hb
       have hd01 : d0 = d1 := hd0.trans hdd
@@ -1017,17 +1016,17 @@ theorem apply_sited {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
         rw [hD] at hD'
         exact (Option.some.inj hD').symm
       subst hDD
-      have hnd := hS.planned.haccepted.hscope.1 d0 D' hD
+      have hnd := hS.planned.hscope.1 d0 D' hD
       unfold Definition.names at hnd
-      have hx : ((Expr.apply f n args), F, false, a) ∈ D'.occs A d0 0 :=
+      have hx : ((Expr.apply f n args), false, a) ∈ D'.occs A d0 :=
         List.mem_flatMap.mpr ⟨r, hr, hm⟩
-      have hy : o ∈ D'.occs A d0 0 :=
+      have hy : o ∈ D'.occs A d0 :=
         List.mem_flatMap.mpr ⟨r'.2, List.mem_map.mpr ⟨r', hr', rfl⟩, ho⟩
-      have gx : (fun (o : Expr × Nat × Bool × Ann) =>
+      have gx : (fun (o : Expr × Bool × Ann) =>
           match o.1 with
           | .apply _ n _ => some n
-          | _ => none) (Expr.apply f n args, F, false, a) = some n := rfl
-      have gy : (fun (o : Expr × Nat × Bool × Ann) =>
+          | _ => none) (Expr.apply f n args, false, a) = some n := rfl
+      have gy : (fun (o : Expr × Bool × Ann) =>
           match o.1 with
           | .apply _ n _ => some n
           | _ => none) o = some n := by
@@ -1271,7 +1270,7 @@ theorem step_at {G : Nat → Key → Prop} {c : Ctx} {M : Memo} {π : Place} (hr
 
 /-- The rule of a place in a sited frame, read in a sited memo, gives a sited outcome and reads
 places in sited frames. -/
-theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup c A L)
+theorem step_sit {c : Ctx} {A : Annotations} {M : Memo} (hS : Setup c A)
     (hM : SoundSit c.evidence M) {π : Place} {rs : List Place} {o : Outcome}
     (hFr : FramedG c A π) (hF : SitF c.evidence π.frame) (h : Step c M π rs o) :
     SitO c.evidence o ∧ ∀ r ∈ rs, SitF c.evidence r.frame := by
@@ -1336,15 +1335,15 @@ theorem soundHold_take' {es : List Entry}
       rw [List.take_of_length_le (by omega)]
       exact ih
 
-theorem soundSit_take' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hA : IsAnswer c es)
+theorem soundSit_take' {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ∀ i, SoundSit c.evidence (Memo.ofEntries (es.take i)) :=
   soundHold_take' fun i e he hM hF =>
     (step_sit hS hM (framed_all' hS hA hall e (List.mem_of_getElem? he)) hF (hA.2 i e he)).1
 
-theorem soundSit_take {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hL : SweepLaw c (c.prog.bound A L.rows) es) :
+theorem soundSit_take {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hL : SweepLaw c es) :
     ∀ i, SoundSit c.evidence (Memo.ofEntries (es.take i)) :=
   soundSit_take' hS hL.1 hL.placedIn
 
@@ -1418,7 +1417,7 @@ theorem hold_all' {c : Ctx} {es : List Entry} (hA : IsAnswer c es)
   fun _ e he => (placedIn_hold hroot hstep helem).all hA hall e (List.mem_of_getElem? he)
 
 /-- Sited frames are kept by every way that `PlacedIn` reaches a place. -/
-theorem placedIn_ind {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : Setup c A L)
+theorem placedIn_ind {c : Ctx} {A : Annotations} {es : List Entry} (hS : Setup c A)
     (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     PlacedInd c es (fun π => SitF c.evidence π.frame) (SitV c.evidence) :=
@@ -1429,21 +1428,21 @@ theorem placedIn_ind {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} 
 
 /-- Every entry of an answer each of which is of `PlacedIn` or read by a later entry is in a sited
 frame. -/
-theorem sit_all' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : Setup c A L)
+theorem sit_all' {c : Ctx} {A : Annotations} {es : List Entry} (hS : Setup c A)
     (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     ∀ (i : Nat) (e : Entry), es[i]? = some e → SitF c.evidence e.place.frame :=
   fun _ e he => (placedIn_ind hS hA hall).all hA hall e (List.mem_of_getElem? he)
 
-theorem sit_all {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : Setup c A L)
-    (hL : SweepLaw c (c.prog.bound A L.rows) es) :
+theorem sit_all {c : Ctx} {A : Annotations} {es : List Entry} (hS : Setup c A)
+    (hL : SweepLaw c es) :
     ∀ (i : Nat) (e : Entry), es[i]? = some e → SitF c.evidence e.place.frame :=
   sit_all' hS hL.1 hL.placedIn
 
 end FramesSitedProof
 
-theorem framesSited' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hA : IsAnswer c es)
+theorem framesSited' {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
     FramesSited c es := by
   intro e he d hd
@@ -1453,8 +1452,8 @@ theorem framesSited' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
 
 /-- **The frames of a swept answer are sited**: the instance of the frame of every entry is at the
 site of its path. -/
-theorem framesSited {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hL : SweepLaw c (c.prog.bound A L.rows) es) : FramesSited c es := by
+theorem framesSited {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hL : SweepLaw c es) : FramesSited c es := by
   intro e he d hd
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
   have hF := FramesSitedProof.sit_all hS hL i e hi
@@ -1463,9 +1462,9 @@ theorem framesSited {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
 /-- **Theorem 7, stability** (`Stability`): under an extension of the request by keys of
 members without a fallback, a place that both answers have keeps its value, and the final sources of
 its violation stay among those of the new one. -/
-theorem stability (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry) :
-    Stability c c' A L es es' := by
+theorem stability (c c' : Ctx) (A : Annotations) (es es' : List Entry) :
+    Stability c c' A es es' := by
   intro hS hS' hL hL' hExt
-  exact stability_of_sited c c' A L es es' (framesSited hS hL) hS hS' hL hL' hExt
+  exact stability_of_sited c c' A es es' (framesSited hS hL) hS hS' hL hL' hExt
 
 end Lemma.Ir

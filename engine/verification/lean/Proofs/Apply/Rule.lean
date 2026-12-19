@@ -22,9 +22,9 @@ theorem counted_es {c : Ctx} (hR : StepInput c) :
   obtain ⟨es, h1, -, h2⟩ := hR.1.2.1.2.2.2.2.2.2.2.2
   exact ⟨es, h1, h2⟩
 
-theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
-    {fl nl : Nat} {ars : List (Nat × Expr)} (henv : StepEnv ctx heap c L memo es)
+    {fl nl : Nat} {ars : List (Nat × Expr)} (henv : StepEnv ctx heap c memo es)
     (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.apply fl nl ars))
     (hhas : c.prog.HasExpr (.apply fl nl ars))
@@ -33,7 +33,8 @@ theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L
   have hwe : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1.1
   have hwf : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
   have hI := gvInternAt_of hwe
-  have hroomE := henv.2.2.2.2.2.2.2.1.slack
+  have hroomE : heap.cells.val.length ≤ Usize.max / 8 := henv.2.2.2.2.2.2.2.1
+  have hmax : 4294967295 ≤ Usize.max := by scalar_tac
   have hR := henv.2.2.1
   -- the sizes: arguments and positions
   have harsl : ars.length ≤ 2 ^ 28 := by
@@ -92,7 +93,7 @@ open Lemma.Ir
 
 theorem stepRefines_apply_proof : StepRefines.apply := by
   refine (s1_stepAt_iff Fam.apply).mpr ?_
-  intro ctx heap c L memo es place π henv hπ hfam hnum hhas hE
+  intro ctx heap c memo es place π henv hπ hfam hnum hhas hE
   obtain ⟨Φ, e⟩ := π
   obtain ⟨hfr, hex⟩ := hπ
   cases e with

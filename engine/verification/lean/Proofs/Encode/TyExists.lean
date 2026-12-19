@@ -108,7 +108,7 @@ theorem find_enc (l : List ℕ) (hl : ∀ x ∈ l, x < nameLimit) (f : ℕ → I
     · simp [hx, h, ih']
 
 theorem dimRep_enc {d : Dimension} (hn : ∀ m ∈ d.support, m < nameLimit) (hf : d.Fits64)
-    (hc : d.support.card < nameLimit) : DimRep (encDim d) d := by
+    (hc : d.support.card < nameLimit) (hw : measureLimit = nameLimit) : DimRep (encDim d) d := by
   have hl : ((d.support.sort (· ≤ ·)).map fun m => (uz m, iz (d m))).length < nameLimit := by
     simpa using hc
   have hmem : ∀ m ∈ d.support.sort (· ≤ ·), m < nameLimit := fun m hm =>
@@ -127,7 +127,7 @@ theorem dimRep_enc {d : Dimension} (hn : ∀ m ∈ d.support, m < nameLimit) (hf
     exact (Finset.sortedLT_sort d.support).pairwise
   · intro p hp
     obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hp
-    refine ⟨by rw [uz_val (hmem m hm)]; exact hmem m hm, ?_⟩
+    refine ⟨by rw [uz_val (hmem m hm), hw]; exact hmem m hm, ?_⟩
     rw [iz_val (hf m)]
     exact Finsupp.mem_support_iff.mp ((Finset.mem_sort _).mp hm)
   · intro m
@@ -202,57 +202,62 @@ noncomputable def encTy : Ty → ir.syntax.Ty
   | .list e => .List (encElem e)
   | .keyed s ps => .Keyed (encSet s) (vecOf (ps.map encKeyPart))
 
-theorem measRep_enc {m : Meas} (hn : m.Named) (hc : m.Counted) : MeasRep (encMeas m) m := by
+theorem measRep_enc {m : Meas} (hn : m.Named) (hc : m.Counted) (hw : measureLimit = nameLimit) :
+    MeasRep (encMeas m) m := by
   cases m with
   | ratio => exact trivial
-  | dimension d => exact dimRep_enc hn.1 hn.2 hc
+  | dimension d => exact dimRep_enc hn.1 hn.2 hc hw
 
 theorem measRep_fun {r : ir.syntax.Meas} {m m' : Meas} (h : MeasRep r m) (h' : MeasRep r m') :
     m = m' := by
   cases r <;> cases m <;> cases m' <;> simp_all [MeasRep]
   exact dimRep_fun h h'
 
-theorem rangeOfRep_enc {r : RangeOf} (hn : r.Named) (hc : r.Counted) :
+theorem rangeOfRep_enc {r : RangeOf} (hn : r.Named) (hc : r.Counted)
+    (hw : measureLimit = nameLimit) :
     RangeOfRep (encRangeOf r) r := by
   cases r with
   | number => exact trivial
-  | measure m => exact measRep_enc hn hc
+  | measure m => exact measRep_enc hn hc hw
 
 theorem rangeOfRep_fun {r : ir.syntax.RangeOf} {x x' : RangeOf} (h : RangeOfRep r x)
     (h' : RangeOfRep r x') : x = x' := by
   cases r <;> cases x <;> cases x' <;> simp_all [RangeOfRep]
   rw [measRep_fun h h']
 
-theorem partRep_enc {p : Part} (hn : p.Named) (hc : p.Counted) : PartRep (encPart p) p := by
+theorem partRep_enc {p : Part} (hn : p.Named) (hc : p.Counted) (hw : measureLimit = nameLimit) :
+    PartRep (encPart p) p := by
   cases p with
   | boolean => exact trivial
   | number => exact trivial
   | text => exact trivial
-  | measure m => exact measRep_enc hn hc
+  | measure m => exact measRep_enc hn hc hw
 
 theorem partRep_fun {r : ir.syntax.Part} {x x' : Part} (h : PartRep r x) (h' : PartRep r x') :
     x = x' := by
   cases r <;> cases x <;> cases x' <;> simp_all [PartRep]
   rw [measRep_fun h h']
 
-theorem keyPartRep_enc {p : KeyPart} (hn : p.Named) (hc : p.Counted) :
+theorem keyPartRep_enc {p : KeyPart} (hn : p.Named) (hc : p.Counted)
+    (hw : measureLimit = nameLimit) :
     KeyPartRep (encKeyPart p) p := by
   cases p with
-  | plain h => exact partRep_enc hn hc
-  | range h => exact partRep_enc hn hc
+  | plain h => exact partRep_enc hn hc hw
+  | range h => exact partRep_enc hn hc hw
 
 theorem keyPartRep_fun {r : ir.syntax.KeyPart} {x x' : KeyPart} (h : KeyPartRep r x)
     (h' : KeyPartRep r x') : x = x' := by
   cases r <;> cases x <;> cases x' <;> simp_all [KeyPartRep]
   all_goals rw [partRep_fun h h']
 
-theorem elemRep_enc {e : Elem} (hn : e.Named) (hc : e.Counted) : ElemRep (encElem e) e := by
+theorem elemRep_enc {e : Elem} (hn : e.Named) (hc : e.Counted) (hw : measureLimit = nameLimit) :
+    ElemRep (encElem e) e := by
   cases e with
   | boolean => exact trivial
   | number => exact trivial
   | text => exact trivial
-  | measure m => exact measRep_enc hn hc
-  | range r => exact rangeOfRep_enc hn hc
+  | measure m => exact measRep_enc hn hc hw
+  | range r => exact rangeOfRep_enc hn hc hw
   | inst s => exact setRep_enc hn hc
   | row d => exact uz_natRep hn
 
@@ -264,16 +269,17 @@ theorem elemRep_fun {r : ir.syntax.Elem} {x x' : Elem} (h : ElemRep r x) (h' : E
   · exact setRep_fun h h'
   · rw [← h.1, ← h'.1]
 
-theorem tyRep_enc {t : Ty} (hn : t.Named) (hc : t.Counted) : TyRep (encTy t) t := by
+theorem tyRep_enc {t : Ty} (hn : t.Named) (hc : t.Counted) (hw : measureLimit = nameLimit) :
+    TyRep (encTy t) t := by
   cases t with
-  | elem e => exact elemRep_enc hn hc
-  | list e => exact elemRep_enc hn hc
+  | elem e => exact elemRep_enc hn hc hw
+  | list e => exact elemRep_enc hn hc hw
   | keyed s ps =>
     obtain ⟨hn1, hn2⟩ := hn
     obtain ⟨hc1, hc2, hc3⟩ := hc
     refine ⟨setRep_enc hn1 hc1, ?_⟩
     rw [vecOf_val (by simpa using hc2)]
-    exact forall₂_enc fun p hp => keyPartRep_enc (hn2 p hp) (hc3 p hp)
+    exact forall₂_enc fun p hp => keyPartRep_enc (hn2 p hp) (hc3 p hp) hw
 
 theorem tyRep_fun {r : ir.syntax.Ty} {x x' : Ty} (h : TyRep r x) (h' : TyRep r x') : x = x' := by
   cases r <;> cases x <;> cases x' <;> simp_all [TyRep]

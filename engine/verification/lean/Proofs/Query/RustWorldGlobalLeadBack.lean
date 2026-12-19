@@ -1,6 +1,7 @@
 module
 public import Proofs.Query.RustWorldGlobalNamed
 public import Proofs.Query.RustWorldGlobalFacts
+public import Proofs.Query.RustWorldGlobalLeadUnits
 
 /-! Toward the completeness of `World::global_reads_of`: the pruning of the
 walk by `leads_to_units` keeps every instance on a way to a unit that the shape of the member
@@ -73,7 +74,7 @@ theorem site_back {c : Ctx} {U : Nat → Prop} {K : Key} {dd : Nat}
 
 /-- **The definition of the site of a key on the way to a named unit is marked by
 `leads_to_units`** (the converse of `named_of_lead`), when the key does not end in a label. -/
-theorem lead_of_named {A : Annotations} {L : Limits} {w : World} (E : Env w A L) {d l : Nat}
+theorem lead_of_named {A : Annotations} {w : World} (E : Env w A) {d l : Nat}
     {edges : List (alloc.vec.Vec (eval.heap.Seg × Usize))}
     (hok : ∀ d v, edges[d]? = some v → ∀ x ∈ v.val, EdgeOk w.ctx.prog w.ctx.ann d x)
     (hall : ∀ d f, Hnf.SiteEdge w.ctx.prog w.ctx.ann d f →

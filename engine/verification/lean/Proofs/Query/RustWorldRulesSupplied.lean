@@ -210,7 +210,7 @@ def SupRPost (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : List K
     (r : eval.query.world.World × eval.heap.Heap × eval.query.table.Rep × eval.query.world.Elems) :
     Prop :=
   r.1 = W ∧ StpR nodes w wid T W heap ps W r.2.1 ps ∧ load W r.2.1 ps ≤ B ∧ CellsSmall r.2.1 ∧
-    ∃ Os : List Outcome, Os.length ≤ 2 ∧ (∀ o, o ∈ Os ↔ Supplied w.ctx w.rowLimit Φ l m.ty o) ∧
+    ∃ Os : List Outcome, Os.length ≤ 2 ∧ (∀ o, o ∈ Os ↔ Supplied w Φ l m.ty o) ∧
       (∃ C, RepRep nodes r.2.1 r.2.2.1 C ∧ ARep.Same C (ARep.join eqvV (supAdd A Os) topR)) ∧
       r.2.2.2.families = el0.families ∧
       ThunksOf nodes r.2.1 r.2.2.2.elems (fun t => E0 t ∨ SupEls Os t)
@@ -277,7 +277,7 @@ def SupCPost (nodes : List ir.program.Node) (w : World) (W : eval.query.world.Wo
     Prop :=
   r.1 = W ∧ HeapExtends heap r.2.1 ∧ WfHeap nodes r.2.1 ∧
     r.2.1.cells.val.length ≤ heap.cells.val.length + 9 ∧ CellsSmall r.2.1 ∧
-    ∃ Os : List Outcome, Os.length ≤ 2 ∧ (∀ o, o ∈ Os ↔ Supplied w.ctx w.rowLimit Φ l m.ty o) ∧
+    ∃ Os : List Outcome, Os.length ≤ 2 ∧ (∀ o, o ∈ Os ↔ Supplied w Φ l m.ty o) ∧
       (∃ C, RepRep nodes r.2.1 r.2.2.1 C ∧ ARep.Same C (ARep.join eqvV (supAdd A Os) topR)) ∧
       r.2.2.2.families = el0.families ∧
       ThunksOf nodes r.2.1 r.2.2.2.elems (fun t => E0 t ∨ SupEls Os t)
@@ -436,7 +436,7 @@ theorem supEls_iff {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr} {D : De
     {m : MemberDecl} (hb : Φ.instance.argument l = none)
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (hU : w.Unsettled Φ l m.ty) {Os : List Outcome}
-    (hOs : ∀ o, o ∈ Os ↔ Supplied w.ctx w.rowLimit Φ l m.ty o) (t : Thunk) :
+    (hOs : ∀ o, o ∈ Os ↔ Supplied w Φ l m.ty o) (t : Thunk) :
     SupEls Os t ↔ t ∈ suppliedEls w ⟨Φ, .given l fb⟩ := by
   have hmo : memberOf? w Φ.instance l = some m := by simp [memberOf?, hD, hm]
   have hS : SupEls Os t ↔ ∃ dd, QuerySearch.RowsOf m.ty dd ∧

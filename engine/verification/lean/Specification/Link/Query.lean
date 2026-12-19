@@ -5,9 +5,10 @@ public import Specification.Link.Functions
 
 A key graph of the Rust is the Lean key graph of its numbers (`decodeGraph`). `query` and `must` of
 the Rust run on the place of the answer of `total` that stands for the place, on the memo and in the
-heap that `total` returns, with the rows of the limits. Each is stated to refine its Lean set of keys
-(`QueryRefines`, `MustRefines`): for Rust data that stand for the Lean data and are well formed, it
-returns `ok`, and what it returns stands for exactly the keys of `Needed` and `Known`, or of `Must`.
+heap that `total` returns. Each is stated to refine its Lean set of keys (`QueryRefines`,
+`MustRefines`): for Rust data that stand for the Lean data and are well formed, it returns `ok`, and
+what it returns stands for exactly the keys of `Needed` and `Known`, or of `Must`, or it is a stop
+for its work (`Returns`).
 `rustFunctions` is the `Functions` that the functions of the Rust give. -/
 
 @[expose] public section
@@ -38,25 +39,32 @@ def emptyGraph : KeyGraph := ⟨0, [], []⟩
 
 /-! ## The functions of the Rust -/
 
-/-- `query` of the Rust: on the place of the answer of `total` that stands for the place, in the heap
-that `total` returns, with the rows of the limits. Data that are not representable, a panic and a
-place with no entry give the empty graphs. -/
-noncomputable def rustQuery (c : Ctx) (L : Limits) (π : Place) : KeyGraph × KeyGraph :=
-  match encodeCtx c, encodeLimits L with
-  | some d, some rl =>
+/-- A function of the Rust that runs on the place of the answer of `total` that stands for a place,
+on the memo and in the heap that `total` returns. It is broken when `total` gives no answer with an
+entry for the place. -/
+noncomputable def onTotal {α β : Type} (work : Nat) (c : Ctx) (π : Place)
+    (run : eval.context.Ctx → eval.heap.Heap → eval.outcome.Memo → eval.outcome.Place →
+      Result (core.result.Result α eval.storage.Stop × eval.heap.Heap))
+    (f : α → eval.heap.Heap → β) : Execution.Run β :=
+  match encodeCtx c with
+  | none => .broken
+  | some d =>
     match runCtx d with
-    | none => (emptyGraph, emptyGraph)
+    | none => .broken
     | some ctx =>
       match okOpt (eval.total ctx d.heap) with
-      | none => (emptyGraph, emptyGraph)
-      | some (m, h1) =>
+      | some (.Ok m, h1) =>
         open Classical in
         if hp : ∃ e ∈ m.entries.val, PlaceRep ctx.program.exprs.nodes.val h1 e.place π then
-          match okOpt (eval.query ctx h1 m hp.choose.place rl.rows) with
-          | some ((gn, gk), _) => (decodeGraph gn, decodeGraph gk)
-          | none => (emptyGraph, emptyGraph)
-        else (emptyGraph, emptyGraph)
-  | _, _ => (emptyGraph, emptyGraph)
+          runStop work (run ctx h1 m hp.choose.place) f
+        else .broken
+      | _ => .broken
+
+/-- `query` of the Rust: on the place of the answer of `total` that stands for the place, in the heap
+that `total` returns. -/
+noncomputable def rustQuery (W : Works) (c : Ctx) (A : Annotations) (π : Place) :
+    Execution.Run (KeyGraph × KeyGraph) :=
+  onTotal (W.query c A π) c π eval.query fun g _ => (decodeGraph g.1, decodeGraph g.2)
 
 /-- The keys that path ids of a heap stand for, if there are some. -/
 noncomputable def decodeKeys (heap : eval.heap.Heap) (ks : alloc.vec.Vec Usize) : List Key :=
@@ -64,75 +72,67 @@ noncomputable def decodeKeys (heap : eval.heap.Heap) (ks : alloc.vec.Vec Usize) 
   if h : ∃ xs, List.Forall₂ (fun i k => PathRep heap i.val k) ks.val xs then h.choose else []
 
 /-- `must` of the Rust, as `rustQuery`: every key, or the keys that the path ids it returns stand
-for in the heap it returns. Data that are not representable, a panic and a place with no entry give
-no key. -/
-noncomputable def rustMust (c : Ctx) (L : Limits) (π : Place) : MustKeys :=
-  match encodeCtx c, encodeLimits L with
-  | some d, some rl =>
-    match runCtx d with
-    | none => .keys []
-    | some ctx =>
-      match okOpt (eval.total ctx d.heap) with
-      | none => .keys []
-      | some (m, h1) =>
-        open Classical in
-        if hp : ∃ e ∈ m.entries.val, PlaceRep ctx.program.exprs.nodes.val h1 e.place π then
-          match okOpt (eval.must ctx h1 m hp.choose.place rl.rows) with
-          | some (.All, _) => .all
-          | some (.Keys ks, h2) => .keys (decodeKeys h2 ks)
-          | none => .keys []
-        else .keys []
-  | _, _ => .keys []
+for in the heap it returns. -/
+noncomputable def rustMust (W : Works) (c : Ctx) (A : Annotations) (π : Place) :
+    Execution.Run MustKeys :=
+  onTotal (W.must c A π) c π eval.must fun mk h2 =>
+    match mk with
+    | .All => .all
+    | .Keys ks => .keys (decodeKeys h2 ks)
 
 /-- The functions of the Rust: `Functions` of the specification, with the working precision that the
-Rust decides. -/
-noncomputable def rustFunctions : Functions where
+Rust decides, for the work of the calls. -/
+noncomputable def rustFunctions (W : Works) : Functions where
   precision := δRust
+  machine := rustMachine
   plan := rustPlan
+  lists := rustLists
   intake := rustIntake
-  eval := fun c _ _ => rustAnswer eval.eval c
-  sweep := fun c _ _ => rustAnswer eval.sweep c
-  total := fun c _ _ => rustAnswer eval.total c
-  explain := fun c _ _ π => rustExplain c π
-  query := fun c _ L π => rustQuery c L π
-  must := fun c _ L π => rustMust c L π
+  eval := fun c _ => rustAnswer W eval.eval EvalLaw c
+  sweep := fun c _ => rustAnswer W eval.sweep SweepLaw c
+  total := fun c _ => rustAnswer W eval.total TotalLaw c
+  explain := fun c _ π => rustExplain W c π
+  query := rustQuery W
+  must := rustMust W
 
 /-! ## The refinements -/
 
 /-- `query`, run on a place of the answer of `total` (on the memo and in the heap that `total`
-returns), with the rows of the limits, returns two key graphs that spell exactly the keys that the
-answer for the place may still need (`Needed`) and those it knows (`Known`). -/
-def QueryRefines : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (rl : plan.reports.Limits) (memo : eval.outcome.Memo) (es : List Entry)
+returns), returns two key graphs that spell exactly the keys that the answer for the place may still
+need (`Needed`) and those it knows (`Known`), or it stops for its work. -/
+def QueryRefines (W : Works) : Prop :=
+  ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry)
     (place : eval.outcome.Place) (π : Place),
-    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap heap → c.Representable → c.δ = δRust →
-    Setup c c.ann L → LimitsRep rl L → L.Representable →
-    eval.total ctx heap = .ok (memo, heap1) → WfHeap ctx.program.exprs.nodes.val heap1 →
+    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap c heap → c.Representable → c.δ = δRust →
+    Setup c c.ann →
+    eval.total ctx heap = .ok (.Ok memo, heap1) → WfHeap ctx.program.exprs.nodes.val heap1 →
     MemoRep c ctx.program.exprs.nodes.val heap1 memo es →
     PlaceRep ctx.program.exprs.nodes.val heap1 place π → HasEntry es π →
-    ∃ gn gk heap2, eval.query ctx heap1 memo place rl.rows = .ok ((gn, gk), heap2) ∧
-      (∀ k, Needed c c.ann L π k ↔ (decodeGraph gn).Spells k) ∧
-      (∀ k, Known c c.ann L π k ↔ (decodeGraph gk).Spells k)
+    ∃ r heap2, eval.query ctx heap1 memo place = .ok (r, heap2) ∧
+      Returns (W.query c c.ann π) r fun g =>
+        (∀ k, Needed c c.ann π k ↔ (decodeGraph g.1).Spells k) ∧
+        (∀ k, Known c c.ann π k ↔ (decodeGraph g.2).Spells k)
 
 /-- `must`, run as `query`, returns every key, and then every key is one without which the place
 never has a value (`Must`), or path ids that stand for keys in the heap it returns, and exactly the
-keys of `Must`. -/
-def MustRefines : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (rl : plan.reports.Limits) (memo : eval.outcome.Memo) (es : List Entry)
+keys of `Must`; or it stops for its work. -/
+def MustRefines (W : Works) : Prop :=
+  ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry)
     (place : eval.outcome.Place) (π : Place),
-    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap heap → c.Representable → c.δ = δRust →
-    Setup c c.ann L → LimitsRep rl L → L.Representable →
-    eval.total ctx heap = .ok (memo, heap1) → WfHeap ctx.program.exprs.nodes.val heap1 →
+    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap c heap → c.Representable → c.δ = δRust →
+    Setup c c.ann →
+    eval.total ctx heap = .ok (.Ok memo, heap1) → WfHeap ctx.program.exprs.nodes.val heap1 →
     MemoRep c ctx.program.exprs.nodes.val heap1 memo es →
     PlaceRep ctx.program.exprs.nodes.val heap1 place π → HasEntry es π →
-    ∃ mk heap2, eval.must ctx heap1 memo place rl.rows = .ok (mk, heap2) ∧
-      match mk with
-      | .All => ∀ k, Must c c.ann L π k
-      | .Keys ks =>
-        (∃ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs) ∧
-        ∀ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs →
-          ∀ k, Must c c.ann L π k ↔ k ∈ xs
+    ∃ r heap2, eval.must ctx heap1 memo place = .ok (r, heap2) ∧
+      Returns (W.must c c.ann π) r fun mk =>
+        match mk with
+        | .All => ∀ k, Must c c.ann π k
+        | .Keys ks =>
+          (∃ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs) ∧
+          ∀ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs →
+            ∀ k, Must c c.ann π k ↔ k ∈ xs
 
 end Lemma.Link

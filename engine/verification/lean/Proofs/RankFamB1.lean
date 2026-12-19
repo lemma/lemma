@@ -68,14 +68,14 @@ theorem rankFam_read : RankFam Fam.read := by
         subst hv
         obtain ⟨S, hSΦ, hcl⟩ := hπ.2.2.2
         have hne := hπ.2.1
-        obtain ⟨r0, l0, d0, Γ0, ns0, ops0, a0, -, hocc, -⟩ := id hne
+        obtain ⟨r0, l0, d0, Γ0, ops0, a0, -, hocc, -⟩ := id hne
         obtain ⟨x, hx⟩ : ∃ x, Φ.bound[k]? = some x := by
           simp only [Frame.binders, List.getElem?_map, Option.map_eq_some_iff] at ht
           obtain ⟨x, hx, -⟩ := ht
           exact ⟨x, hx⟩
         have hop : Φ.operators[k]? = some x.2 := by
           simp [Frame.operators, hx]
-        obtain ⟨Γ1, ns1, ops1, ao, al, ab, l, b, h1, h2, h3, h4⟩ := hocc.operatorAt k hop
+        obtain ⟨Γ1, ops1, ao, al, ab, l, b, h1, h2, h3, h4⟩ := hocc.operatorAt k hop
         refine ⟨S, hcl, ?_⟩
         exact ValRk.up (fun y hy => Ctx.lower_binder hS.ranked hop h2
           (OccR.operand_not_sizeOf hS h1 h2).1 hne hy) ((hcl _ hSΦ).2.2.1 k _ ht _ l b hop h2)

@@ -14,7 +14,8 @@ open Lemma.Ir
 
 theorem given_segRep_functional {s : eval.heap.Seg} {g g' : Segment} (h : SegRep s g)
     (h' : SegRep s g') : g = g' := by
-  cases s <;> cases g <;> cases g' <;> simp_all [SegRep, NatRep]
+  cases s <;> cases g <;> cases g' <;> simp_all [SegRep, NatRep, WordRep]
+  all_goals omega
 
 /-- A cell of the heap stands for one key. -/
 theorem given_pathRep_functional {heap : eval.heap.Heap} {i : Nat} {k : Key}

@@ -159,17 +159,17 @@ theorem kd_mapM_getElem {α β : Type} (f : α → Option β) :
           obtain ⟨hl, hf⟩ := ih r' hr m (by simpa using hm)
           exact ⟨by simpa using hl, by simpa using hf⟩
 
-/-- A key member needs room for its frame at the current heap position. -/
-theorem keyPlace_at {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {i m : Usize}
-    {I : Instance} {ps : List Place} (hpe : PureEnvR ctx heap c)
+/-- **`key_place`**: the place of the member `m` of the key of an instance, with at most one more
+cell. -/
+theorem key_place_grew {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {P : Program} {i m : Usize}
+    {I : Instance} {ps : List Place} (hP : ProgramRep ctx.program P)
+    (hT : TablesRep ctx.program ctx.annotations ctx.tables)
+    (hwf : WfHeap ctx.program.exprs.nodes.val heap)
     (hroom : heap.cells.val.length + 2 ≤ Usize.max)
     (hI : InstanceRep ctx.program.exprs.nodes.val heap i.val I)
-    (hps : keyPlaces c.prog I = some ps) (hm : m.val < ps.length) :
-    ∃ p heap', eval.keyed.key_place ctx heap i m = .ok (p, heap') ∧ HeapExtends heap heap' ∧
-      WfHeap ctx.program.exprs.nodes.val heap' ∧ CellsSmall heap' ∧
-      heap'.cells.val.length ≤ heap.cells.val.length + 1 ∧
-      ∀ q, ps[m.val]? = some q → PlaceRep ctx.program.exprs.nodes.val heap' p q := by
-  obtain ⟨hP, -, hwf, -, hsm, hT⟩ := hpe
+    (hps : keyPlaces P I = some ps) (hm : m.val < ps.length) :
+    eval.keyed.key_place ctx heap i m ⦃ r => Grew ctx.program.exprs.nodes.val heap r.2 1 ∧
+      PlaceRep ctx.program.exprs.nodes.val r.2 r.1 ps[m.val] ⦄ := by
   unfold eval.keyed.key_place
   cases hI with
   | @mk _ dd pp args dl kk al hcell hd hpath hs ha =>
@@ -182,12 +182,12 @@ theorem keyPlace_at {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
     subst hd'
     rw [hd'r]
     simp only [Std.bind_ok]
-    obtain ⟨o1, ho1r, ho1⟩ := spec_imp_exists (kd_definition_spec ctx c.prog d' hP)
+    obtain ⟨o1, ho1r, ho1⟩ := spec_imp_exists (kd_definition_spec ctx P d' hP)
     rw [ho1r]
     simp only [Std.bind_ok]
     have hdl : d'.val = dl := hd.1
     rw [hdl] at ho1
-    cases hPD : c.prog.definitions[dl]? with
+    cases hPD : P.definitions[dl]? with
     | none => simp [keyPlaces, Instance.definition, hPD] at hps
     | some D =>
       rw [hPD] at ho1
@@ -200,7 +200,7 @@ theorem keyPlace_at {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
         rw [List.getElem?_eq_getElem hdlt] at h1
         rw [hrdeq] at h1
         exact h1.2.1
-      rw [kd_keyPlaces_eq c.prog dl kk al D hPD] at hps
+      rw [kd_keyPlaces_eq P dl kk al D hPD] at hps
       obtain ⟨hlt, hkp⟩ := kd_mapM_getElem _ _ _ hps m.val hm
       have hlen : m.val < rd.key.val.length := by rw [hkey.length_eq]; exact hlt
       have hidx : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) rd.key m =
@@ -208,7 +208,7 @@ theorem keyPlace_at {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
       rw [hidx]
       simp only [Std.bind_ok]
       obtain ⟨hh, hlabr⟩ := kd_forall₂_getElem hkey (j := m.val) hlen
-      obtain ⟨o, hor, ho⟩ := spec_imp_exists (kd_member_expr_spec ctx c.prog hP hT d' rd.key.val[m.val])
+      obtain ⟨o, hor, ho⟩ := spec_imp_exists (kd_member_expr_spec ctx P hP hT d' rd.key.val[m.val])
       rw [hor]
       simp only [Std.bind_ok]
       rw [hdl, hPD] at ho
@@ -225,16 +225,30 @@ theorem keyPlace_at {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
           (kd_member_place_spec heap i rd.key.val[m.val] e (.mk dl kk al) D.key[m.val] md.expr hwf hroom hI'
             hlabr he)
         rw [hr2]
-        refine ⟨p, h2, rfl, hg.1, hg.2.1, hg.2.2.2 hsm, hg.2.2.1, ?_⟩
-        intro q hq
         have : ps[m.val] = ⟨(Instance.mk dl kk al).frame D.key[m.val], md.expr⟩ := by
           have := hkp
           simp only [KdKeyPlace, hmem, Option.map_some, Option.some.injEq] at this
           exact this.symm
-        have hq' : q = ps[m.val] := by
-          rw [List.getElem?_eq_getElem hm] at hq; exact (Option.some.inj hq).symm
-        rw [hq', this]
-        exact hpp
+        rw [this]
+        exact (spec_ok _).mpr ⟨hg, hpp⟩
+
+/-- A key member needs room for its frame at the current heap position. -/
+theorem keyPlace_at {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {i m : Usize}
+    {I : Instance} {ps : List Place} (hpe : PureEnvR ctx heap c)
+    (hroom : heap.cells.val.length + 2 ≤ Usize.max)
+    (hI : InstanceRep ctx.program.exprs.nodes.val heap i.val I)
+    (hps : keyPlaces c.prog I = some ps) (hm : m.val < ps.length) :
+    ∃ p heap', eval.keyed.key_place ctx heap i m = .ok (p, heap') ∧ HeapExtends heap heap' ∧
+      WfHeap ctx.program.exprs.nodes.val heap' ∧ CellsSmall heap' ∧
+      heap'.cells.val.length ≤ heap.cells.val.length + 1 ∧
+      ∀ q, ps[m.val]? = some q → PlaceRep ctx.program.exprs.nodes.val heap' p q := by
+  obtain ⟨⟨p, heap'⟩, hr, hg, hpp⟩ := spec_imp_exists
+    (key_place_grew hpe.1 hpe.2.2.2.2.2 hpe.2.2.1 hroom hI hps hm)
+  refine ⟨p, heap', hr, hg.1, hg.2.1, hg.2.2.2 hpe.2.2.2.2.1, hg.2.2.1, ?_⟩
+  intro q hq
+  rw [List.getElem?_eq_getElem hm] at hq
+  cases hq
+  exact hpp
 
 theorem keyPlace_proof : Pure.keyPlace := by
   intro ctx heap c i m I ps hpe hI hps hm

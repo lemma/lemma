@@ -26,7 +26,7 @@ namespace ElemProvP
 
 open Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## Runs of the loop -/
 
@@ -54,7 +54,7 @@ theorem loop_split {T : List Key} {a b s : Nat} {x y c : Place} (h1 : Loop w T a
 
 /-- From a place whose roots up to `s` are the first of the table with their keys, the loop from
 `t` runs, each root its own representative, to a state `t'` with no root in `(t', s]`. -/
-theorem loop_fixed (E : Demand.Env w A L) {T : List Key} (hG : GoodMet w T) {z : Place} {s : Nat}
+theorem loop_fixed (E : Demand.Env w A) {T : List Key} (hG : GoodMet w T) {z : Place} {s : Nat}
     (hfx : FixedIn w T s (Place.path z)) :
     ∀ m t, s - t ≤ m → t ≤ s → ∃ t', t ≤ t' ∧ t' ≤ s ∧ Loop w T t z t' z ∧
       ∀ n, RootAt (Place.path z) n → t' < n → s < n := by
@@ -107,7 +107,7 @@ theorem fixedIn_mono {T : List Key} {s t : Nat} {k : Key} (h : FixedIn w T s k) 
 
 /-- **A place whose roots up to `s` are fixed, with `s = 0` or a root at `s`, ends where a run of the
 loop from `s` ends.** -/
-theorem loop_from_fixed (E : Demand.Env w A L) {T : List Key} (hG : GoodMet w T) {z c : Place}
+theorem loop_from_fixed (E : Demand.Env w A) {T : List Key} (hG : GoodMet w T) {z c : Place}
     {s se : Nat} (hfx : FixedIn w T s (Place.path z)) (hs : s = 0 ∨ RootAt (Place.path z) s)
     (hl : Loop w T s z se c) (hn : ∀ n, RootAt (Place.path c) n → n ≤ se) : Done w T z c := by
   obtain ⟨t', -, h2, hl0, hr⟩ := loop_fixed E hG hfx s 0 (by omega) (Nat.zero_le _)
@@ -187,7 +187,7 @@ theorem next_path_pre {T : List Key} (hG : GoodMet w T) {R : Key} (hin : InT w T
 ends.** The state: the roots of `p` up to `s` are fixed, the first root after `s` has the length
 `n`, at a site, of a class in the table. The place `z` is below the root, and in its region when the
 root is swapped. -/
-theorem done_next_back (E : Demand.Env w A L) {T : List Key} (hG : GoodMet w T) {s n : Nat}
+theorem done_next_back (E : Demand.Env w A) {T : List Key} (hG : GoodMet w T) {s n : Nat}
     {p : Key} (hfx : FixedIn w T s p) (hf : FirstRoot p s n) (hs : Sited w (p.take n))
     (hin : InT w T (p.take n)) {z : Place} (hz : p.take n <+: Place.path z)
     (hb : firstMet w T (p.take n) ≠ p.take n → oP (Below (p.take n) (p.take n)) z) {c : Place}

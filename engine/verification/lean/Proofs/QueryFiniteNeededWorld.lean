@@ -123,22 +123,21 @@ structure FinNHyp (G : Key → Prop) (w : World) : Prop where
   row : ∀ p l j, G p → G (p ++ [.label l, .position (j + 1)])
   app : ∀ p n (ps : List Nat), G p → G (p ++ [.application n] ++ ps.map .position)
   supplied : ∀ (Φ : Frame) (l : Nat) (T : Ty) (dd : Nat), w.Unsettled Φ l T →
-    (T = .list (.inst {dd}) ∨ T = .list (.row dd)) → G Φ.instance.path →
-    G (Φ.keyOf l ++ [.position 0])
+    (T = .list (.inst {dd}) ∨ T = .list (.row dd)) → G rowPath
 
 variable {w : World}
 
 theorem finN_supplied (H : FinNHyp G w) {Φ : Frame} {l : Nat} {T : Ty} {o : Outcome}
-    (hs : w.Unsettled Φ l T) (ho : Supplied w.ctx w.rowLimit Φ l T o) (hF : FinNF G Φ) :
+    (hs : w.Unsettled Φ l T) (ho : Supplied w Φ l T o) :
     FinNO G o := by
   cases ho with
   | shape => trivial
-  | @rows dd hT _ =>
+  | @rows dd hT =>
     refine AtV.list fun t ht => ?_
     simp only [List.mem_singleton] at ht
     subst ht
     refine AtT.ready (AtV.inst (AtI.mk ?_ (by simp)))
-    exact H.supplied Φ l T dd hs hT hF.instance'.holds
+    exact H.supplied Φ l T dd hs hT
 
 mutual
 
@@ -290,9 +289,9 @@ theorem finN_aStep (H : FinNHyp G w) {M : Memo} {π : Place} {rs : List Place} {
     (hM : ∀ r ∈ rs, ∀ o', M r = some o' → FinNF G r.frame → FinNO G o')
     (hF : FinNF G π.frame) : FinNO G o ∧ ∀ r ∈ rs, FinNF G r.frame :=
   match h with
-  | .step h _ _ _ =>
+  | .step h _ _ =>
     step_finN H.root H.row H.app (finN_on_sound hM) hF (Step.congr h (finN_on_eq M rs))
-  | .supplied _ _ _ hs ho => ⟨finN_supplied H hs ho hF, by simp⟩
+  | .supplied _ _ _ hs ho => ⟨finN_supplied H hs ho, by simp⟩
   | .openReads _ _ _ _ _ _ hu => ⟨trivial, finN_unitReads H hu⟩
   | .member hj _ _ h => by
     have hjI : FinNI G _ := (finN_mayOut H hj hF).inst_inv

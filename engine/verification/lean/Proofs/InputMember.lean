@@ -1,7 +1,7 @@
 module
 public import Proofs.ListFallback
 public import Proofs.Query.RustGraphKnownEdges
-public import Proofs.Room.U9SiteDefs
+public import Proofs.Sites.U9SiteDefs
 
 /-! The finite site graph decides which members a request can supply.
 An application binds arguments only at its destination. -/

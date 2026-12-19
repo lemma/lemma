@@ -1,7 +1,6 @@
 module
 public import Proofs.Steps.GivenReadsBase
 public import Proofs.F1.PrimPure
-public import Proofs.Encode.IntakeTop
 
 /-! `reads_ratio` (a ratio is supplied as an amount of one of its units). -/
 
@@ -41,10 +40,10 @@ theorem ratio_dimension_room {a b : ℚ} : ∀ x ∈ [Value.num a, .num b], F1.D
 
 /-- `reads_ratio`: the number times the size of the unit, by `mul`, as an amount of the ratio. -/
 theorem gvr_ratio (hPrim : GvPrimOutSBounded) (hRU : GvRatioUnitSize)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {s : eval.given.Sup} {Φ : Frame} {I : Instance}
     {l : Nat} {Tm : Ty} {r : math.rationals.Rational} {u : eval.request.RatioUnit} {q : ℚ}
-    (hE : StepEnvCore ctx heap c L memo es)
+    (hE : StepEnvCore ctx heap c memo es)
     (hS : SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm)
     (hv : Rational.Valid r) (hq : Rational.toQ r = q)
     (hroom : heap.cells.val.length + 24 + 8 < Usize.max) (hcs : CellsSmall heap) :

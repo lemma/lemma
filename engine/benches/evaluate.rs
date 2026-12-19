@@ -29,7 +29,12 @@ fn bench_fixture(criterion: &mut Criterion, fixture: &common::Fixture) {
     group.bench_function("evaluate_explain", |bencher| {
         bencher.iter(|| {
             let mut answer = fixture.evaluate(&engine, terminal);
-            std::hint::black_box(answer.explain(terminal).expect("benchmark explanation"));
+            std::hint::black_box(
+                answer
+                    .explain(terminal)
+                    .unwrap()
+                    .expect("benchmark explanation"),
+            );
         });
     });
 

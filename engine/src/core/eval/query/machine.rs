@@ -1,32 +1,27 @@
-//! The demand machine of the query (G.4; Lean `Specification/Ir/QueryWorld.lean`
-//! `Reaches`, `Pending`, and `Specification/Ir/Query.lean` `Must`).
+//! What an answer may still read (Lean `Specification/Ir/QueryWorld.lean` `Reaches`, `Pending`), and
+//! the keys it must have (`Specification/Ir/Query.lean` `Must`).
 //!
-//! `close` follows `Reaches` or `Pending` from an entry place over canonical places.
-//! The places are grouped in contexts: node 0 holds the places with no root on the path of their
-//! instance, whose keys are absolute; every other node is a region of one class entered at one
-//! canonical place, and holds the places reached from it in the region, whose keys are relative to
-//! the root (`world_rename`: what is reached from an entry of a region depends only on the entry,
-//! not on the root of the class it is at). A read into a deeper region is an edge to the node of
-//! its canonical place, labelled with the parts from the root of the node to the root of the
-//! region. The global reads of `openReads` (`Globals`) are canonical places with edges that spell
-//! the roots of their classes: each is met in node 0 when it has no root, else in a node of the
-//! first root of its class, whose roots those edges spell from node 0. The keys of a `given` met in a node are the labels of every path of edges from node 0 to
-//! the node, then the path of its instance below the root, then its label.
+//! `close` follows `Reaches` or `Pending` from an entry place.
 //!
-//! `must` computes `Must` bottom up in the accepting world, over canonical places (`must_iff`:
-//! a place of the regions must have what its renamed place must have), with an explicit stack.
+//! `must` computes `Must` bottom up in the accepting world, with an explicit stack. Below a possible
+//! row (`astep::row_path`) no key is one that every request must give, so there a place must have every
+//! key, when nothing gives it a value (`CanValue` does not hold), or none. A place there may need
+//! itself, as a row of its own definition is the same instance. Every request has finitely many rows,
+//! so a place that only ever reads itself one row deeper has no value: each place there is first taken
+//! to have none, and the sets are computed again until that stands (`must`). The other places are
+//! decided in the order `μ`.
 
 use crate::eval::cells::{
     frame_binder, frame_instance, frame_positions, instance_argument, instance_definition,
-    instance_of_value, instance_path, member_place, path_push, path_segments,
+    instance_of_value, instance_path, member_place, path_push,
 };
 use crate::eval::context::Ctx;
 use crate::eval::heap::{Cell, Heap, Seg};
 use crate::eval::outcome::Place;
-use crate::eval::query::astep::key_rows;
-use crate::eval::query::canon::{has_zero, innermost_root, path_of, starts_with, zero_to_one};
-use crate::eval::query::table::{IdSet, Rep};
-use crate::eval::query::world::{body_op, Globals, Kind, World};
+use crate::eval::query::table::{room, Halt, IdSet, Rep};
+use crate::eval::query::world::{body_op, Kind, World};
+use crate::eval::reads::places_of;
+use crate::eval::storage::{self, Stop};
 use crate::eval::table::KeyTable;
 use crate::ir::program::{Branch, Node};
 
@@ -39,426 +34,184 @@ pub enum Closure {
     Pending,
 }
 
-/// A context of places. Node 0: the places with no root on the path of their instance. Every other
-/// node: the places of a region of one class, entered at one canonical place.
-pub struct Context {
-    /// The canonical entry place (a world place id); `None` for node 0 and for the node of the
-    /// first root of a class met in the global reads (`Globals`), whose roots its edges spell.
-    pub entry: Option<usize>,
-    /// The canonical root of the region (a path id); the empty path for node 0.
-    pub base: usize,
-    /// The number of parts of `base`.
-    pub base_len: usize,
-    /// The class of the root: the definition of its row and its rows. Node 0: the root definition
-    /// and 0.
-    pub definition: usize,
-    pub rows: usize,
-}
-
-/// A region entered from a node: its root is the root of `from` (empty for node 0) followed by the
-/// parts of `path`, which ends in a label and the position `0`.
-#[derive(Clone, Copy)]
-pub struct Edge {
-    pub from: usize,
-    pub path: usize,
-    pub to: usize,
-}
-
-/// A `given` that no argument binds, met in a node.
+/// A `given` met that no argument binds.
 #[derive(Clone, Copy)]
 pub struct GivenAt {
-    pub node: usize,
-    /// The world place id (canonical) of the `given`.
+    /// The world place id of the `given`.
     pub place: usize,
-    /// The path of the instance of its frame below the root of its node (absolute in node 0).
+    /// The path of the instance of its frame.
     pub instance: usize,
     pub definition: usize,
     pub label: usize,
     /// The `given` has a fallback.
     pub fallback: bool,
-    /// The request value supplied at its key (node 0 only: no key below a root is supplied).
+    /// The request value supplied at its key.
     pub supplied: Option<usize>,
     /// A request of the world may yet supply it (`World.Supplies`).
     pub open: bool,
 }
 
-/// The closure from an entry place over canonical places.
+/// The closure from an entry place.
 pub struct Closed {
     pub closure: Closure,
-    pub contexts: Vec<Context>,
-    pub edges: Vec<Edge>,
     pub givens: Vec<GivenAt>,
-    /// Per node, the canonical place ids met in it, in the order first met.
-    pub places: Vec<IdSet>,
+    /// The ids of the places met, in the order first met.
+    pub places: IdSet,
 }
 
-/// The parts of the path of the instance of the frame of a place.
-fn place_segments(heap: &Heap, p: Place) -> Vec<Seg> {
-    path_segments(heap, instance_path(heap, frame_instance(heap, p.frame)))
-}
-
-#[cfg(test)]
-thread_local! {
-    static ROUTE_SEEN: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
-}
-
-#[cfg(test)]
-thread_local! {
-    static GIVEN_REL_SEEN: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
-}
-
-/// The cells that the key below the root of the node of a `given` added to the heap in
-/// `visit_given` on the thread, and the visits of a `given` that no argument binds (tests), and
-/// reset.
-#[cfg(test)]
-pub(crate) fn take_given_rel_seen() -> (usize, usize) {
-    GIVEN_REL_SEEN.with(|r| r.replace((0, 0)))
-}
-
-/// The cells that the paths of the edges of `route` added to the heap on the thread, and the most
-/// roots such a path held (tests), and reset.
-#[cfg(test)]
-pub(crate) fn take_route_seen() -> (usize, usize) {
-    ROUTE_SEEN.with(|r| r.replace((0, 0)))
-}
-
-/// The roots of a key that end after `from` parts and at most `to` parts (tests).
-#[cfg(test)]
-fn roots_between(segs: &[Seg], from: usize, to: usize) -> usize {
-    let mut n = 0;
-    let mut i = from;
-    while i + 1 < to {
-        if matches!(segs[i], Seg::Label(_)) && matches!(segs[i + 1], Seg::Position(0)) {
-            n += 1;
-        }
-        i += 1;
-    }
-    n
-}
-
-/// The canonical id of a place, once its record is computed.
-fn canonical_of(world: &mut World, heap: &mut Heap, p: Place) -> usize {
-    world.ensure(heap, p);
-    let id = world.id(p);
-    match world.canonical(id) {
-        Some(c) => c,
-        None => panic!("BUG: a place ensured has its canonical place"),
-    }
-}
-
-/// The work of `close`: the closure being built, the index of the nodes by entry, of the edges, and
-/// the places to visit.
+/// The work of `close`: the closure being built, the ways followed, and the places to visit.
 struct Machine {
     out: Closed,
-    /// (canonical entry, 0, 0) to its node.
-    nodes: KeyTable,
-    /// (from, path, to) of the edges made.
-    edge_index: KeyTable,
-    /// (first root, 0, 0) of a class met in the global reads to its node.
-    classes: KeyTable,
-    /// (node, canonical place) to visit.
-    work: Vec<(usize, usize)>,
+    /// (way, 0, 0) of the ways followed.
+    followed: KeyTable,
+    work: Vec<usize>,
 }
 
 impl Machine {
-    /// A place met in a node: kept, and visited once.
-    fn meet(&mut self, node: usize, c: usize) {
-        if self.out.places[node].insert(c) {
-            self.work.push((node, c));
+    /// A place met that the closure follows: kept, and visited once.
+    fn meet(&mut self, world: &mut World, heap: &mut Heap, id: usize) -> Result<(), Stop> {
+        if self.follows(world, heap, id)? && self.out.places.insert(id) {
+            self.work.push(id);
         }
-    }
-
-    /// The node of a region entered at a canonical place.
-    fn node_of(&mut self, world: &mut World, heap: &mut Heap, c: usize) -> usize {
-        if let Some(n) = self.nodes.get((c, 0, 0)) {
-            return n;
-        }
-        let p = world.table.place(c);
-        let segs = place_segments(heap, p);
-        let len = innermost_root(&segs);
-        if len == 0 {
-            panic!("BUG: the entry of a region is below a root");
-        }
-        let base = path_of(heap, &segs[..len]);
-        let one = zero_to_one(heap, base);
-        let definition = match world.ctx.site(heap, one) {
-            Some(d) => d,
-            None => panic!("BUG: a root is the row of a list at a site (IsRoot)"),
-        };
-        let n = self.out.contexts.len();
-        self.out.contexts.push(Context {
-            entry: Some(c),
-            base,
-            base_len: len,
-            definition,
-            rows: key_rows(heap, base),
-        });
-        self.out.places.push(IdSet::new());
-        self.nodes.insert((c, 0, 0), n);
-        n
-    }
-
-    /// A place read from a place of a node (or, for a global read, from node 0): in the node when
-    /// the innermost root of its path is the root of the node, else in the region it enters.
-    fn route(&mut self, world: &mut World, heap: &mut Heap, node: usize, q: Place) {
-        let base_len = self.out.contexts[node].base_len;
-        let segs = place_segments(heap, q);
-        if node != 0 {
-            let base = path_segments(heap, self.out.contexts[node].base);
-            if !starts_with(&base, &segs) {
-                panic!("BUG: a place of a region reads only below its root, besides global reads");
-            }
-        }
-        let len = innermost_root(&segs);
-        let c = canonical_of(world, heap, q);
-        if len < base_len {
-            panic!("BUG: a place read below the root of a node has that root");
-        }
-        if len == base_len {
-            if c != world.id(q) {
-                panic!("BUG: a place below the canonical root of its node is canonical");
-            }
-            self.meet(node, c);
-        } else {
-            #[cfg(test)]
-            let before = heap.cells.len();
-            let path = path_of(heap, &segs[base_len..len]);
-            #[cfg(test)]
-            ROUTE_SEEN.with(|r| {
-                let (cells, deep) = r.get();
-                let roots = roots_between(&segs, base_len, len);
-                r.set((cells + heap.cells.len() - before, deep.max(roots)));
-            });
-            let to = self.node_of(world, heap, c);
-            if self
-                .edge_index
-                .insert((node, path, to), self.out.edges.len())
-            {
-                self.out.edges.push(Edge {
-                    from: node,
-                    path,
-                    to,
-                });
-            }
-            self.meet(to, c);
-        }
+        Ok(())
     }
 
     /// Whether the closure follows a read of a place.
-    fn follows(&self, world: &mut World, heap: &mut Heap, q: Place) -> bool {
+    fn follows(&self, world: &mut World, heap: &mut Heap, id: usize) -> Result<bool, Stop> {
         match self.out.closure {
-            Closure::Reaches => true,
-            Closure::Pending => world.record(heap, q).rep.is_top(),
-        }
-    }
-
-    /// The node of the first root of a class met in the global reads (node 0 for the empty path).
-    fn class_node(&mut self, world: &mut World, heap: &mut Heap, root: usize) -> usize {
-        if root == 0 {
-            return 0;
-        }
-        if let Some(n) = self.classes.get((root, 0, 0)) {
-            return n;
-        }
-        let base_len = path_segments(heap, root).len();
-        let one = zero_to_one(heap, root);
-        let definition = match world.ctx.site(heap, one) {
-            Some(d) => d,
-            None => panic!("BUG: a root is the row of a list at a site (IsRoot)"),
-        };
-        let n = self.out.contexts.len();
-        self.out.contexts.push(Context {
-            entry: None,
-            base: root,
-            base_len,
-            definition,
-            rows: key_rows(heap, root),
-        });
-        self.out.places.push(IdSet::new());
-        self.classes.insert((root, 0, 0), n);
-        n
-    }
-
-    /// The global reads of a member (`Globals`): each place followed, in the node of the first
-    /// root of its region (node 0 when it has none), and the edges that spell the roots of those
-    /// nodes.
-    fn globals(&mut self, world: &mut World, heap: &mut Heap, g: &Globals) {
-        let mut met: Vec<(usize, usize)> = Vec::new();
-        let mut needed: Vec<usize> = Vec::new();
-        let mut i = 0;
-        while i < g.places.items.len() {
-            let c = g.places.items[i];
-            let q = world.table.place(c);
-            if self.follows(world, heap, q) {
-                let segs = place_segments(heap, q);
-                let root = path_of(heap, &segs[..innermost_root(&segs)]);
-                met.push((root, c));
-                if root != 0 && !needed.contains(&root) {
-                    needed.push(root);
-                }
+            Closure::Reaches => Ok(true),
+            Closure::Pending => {
+                let q = world.table.place(id);
+                world.changes(heap, q)
             }
-            i += 1;
-        }
-        // the first roots that the roots of those nodes are spelled from
-        let mut k = 0;
-        while k < needed.len() {
-            let mut e = 0;
-            while e < g.edges.len() {
-                let (from, _, to) = g.edges[e];
-                if to == needed[k] && from != 0 && !needed.contains(&from) {
-                    needed.push(from);
-                }
-                e += 1;
-            }
-            k += 1;
-        }
-        let mut e = 0;
-        while e < g.edges.len() {
-            let (from, path, to) = g.edges[e];
-            if needed.contains(&to) {
-                self.class_edge(world, heap, from, path, to);
-            }
-            e += 1;
-        }
-        let mut i = 0;
-        while i < met.len() {
-            let n = self.class_node(world, heap, met[i].0);
-            self.meet(n, met[i].1);
-            i += 1;
         }
     }
 
-    /// The edge of the first roots `from` and `to` of two classes, between their nodes, once.
-    fn class_edge(
-        &mut self,
-        world: &mut World,
-        heap: &mut Heap,
-        from: usize,
-        path: usize,
-        to: usize,
-    ) {
-        let f = self.class_node(world, heap, from);
-        let t = self.class_node(world, heap, to);
-        if self.edge_index.insert((f, path, t), self.out.edges.len()) {
-            self.out.edges.push(Edge {
-                from: f,
-                path,
-                to: t,
-            });
-        }
-    }
-
-    /// The `given` of a canonical place of a node, when no argument binds it.
-    fn visit_given(&mut self, world: &mut World, heap: &mut Heap, node: usize, c: usize, p: Place) {
+    /// The `given` of a place, when no argument binds it.
+    fn visit_given(&mut self, world: &mut World, heap: &mut Heap, id: usize, p: Place) {
         let ctx = world.ctx;
         if let Node::Given(l, fb) = &ctx.program.exprs.nodes[p.expr] {
             let instance = frame_instance(heap, p.frame);
             if instance_argument(heap, instance, *l).is_none() {
-                let segs = place_segments(heap, p);
-                let base_len = self.out.contexts[node].base_len;
-                #[cfg(test)]
-                let before = heap.cells.len();
-                let rel = path_of(heap, &segs[base_len..]);
-                #[cfg(test)]
-                GIVEN_REL_SEEN.with(|r| {
-                    let (cells, visits) = r.get();
-                    r.set((cells + heap.cells.len() - before, visits + 1));
-                });
-                if has_zero(heap, rel) {
-                    panic!("BUG: below the root of its node a place has no root");
-                }
-                let supplied = if node == 0 {
-                    let key = path_push(heap, rel, Seg::Label(*l));
-                    ctx.request.lookup(key)
-                } else {
-                    None
-                };
+                let path = instance_path(heap, instance);
+                let key = path_push(heap, path, Seg::Label(*l));
                 let open = world.supplies(heap, p.frame, *l);
                 self.out.givens.push(GivenAt {
-                    node,
-                    place: c,
-                    instance: rel,
+                    place: id,
+                    instance: path,
                     definition: instance_definition(heap, instance),
                     label: *l,
                     fallback: fb.is_some(),
-                    supplied,
+                    supplied: ctx.request.lookup(key),
                     open,
                 });
             }
         }
     }
 
-    /// Visit a canonical place of a node: its `given`, its reads and its global reads.
-    fn visit(&mut self, world: &mut World, heap: &mut Heap, node: usize, c: usize) {
-        let p = world.table.place(c);
-        let r = world.record(heap, p);
-        let ctx = world.ctx;
-        self.visit_given(world, heap, node, c, p);
+    /// The places read from a place, those that the closure follows.
+    fn visit_reads(
+        &mut self,
+        world: &mut World,
+        heap: &mut Heap,
+        reads: &IdSet,
+    ) -> Result<(), Stop> {
         let mut i = 0;
-        while i < r.reads.items.len() {
-            let q = world.table.place(r.reads.items[i]);
-            if self.follows(world, heap, q) {
-                self.route(world, heap, node, q);
+        while i < reads.items.len() {
+            self.meet(world, heap, reads.items[i])?;
+            i += 1;
+        }
+        Ok(())
+    }
+
+    /// The places read on the ways from a place. Each way is followed once: what it reads does not
+    /// depend on the place that has it.
+    fn visit_ways(&mut self, world: &mut World, heap: &mut Heap, ways: &IdSet) -> Result<(), Stop> {
+        let mut stack = Vec::new();
+        self.push_ways(ways, &mut stack);
+        while !stack.is_empty() {
+            self.way_step(world, heap, &mut stack)?;
+        }
+        Ok(())
+    }
+
+    /// Follow the way on top of the stack: its own places met, the ways before it on the stack.
+    fn way_step(
+        &mut self,
+        world: &mut World,
+        heap: &mut Heap,
+        stack: &mut Vec<usize>,
+    ) -> Result<(), Stop> {
+        let n = stack.len();
+        let k = stack[n - 1];
+        stack.resize(n - 1, 0);
+        let own = world.ways.way(k).own.copy();
+        self.visit_reads(world, heap, &own)?;
+        self.push_ways(&world.ways.way(k).before, stack);
+        Ok(())
+    }
+
+    /// The ways of a set that are not followed yet, on a stack.
+    fn push_ways(&mut self, ways: &IdSet, stack: &mut Vec<usize>) {
+        let mut i = 0;
+        while i < ways.items.len() {
+            if self.followed.insert((ways.items[i], 0, 0), 0) {
+                stack.push(ways.items[i]);
             }
             i += 1;
         }
+    }
+
+    /// Visit a place: its `given`, its reads and its global reads.
+    fn visit(&mut self, world: &mut World, heap: &mut Heap, id: usize) -> Result<(), Stop> {
+        let p = world.table.place(id);
+        let r = world.record(heap, p)?;
+        storage::room(heap.cells.len())?;
+        let ctx = world.ctx;
+        self.visit_given(world, heap, id, p);
+        self.visit_reads(world, heap, &r.reads)?;
+        self.visit_ways(world, heap, &r.ways)?;
         if r.global {
             let (d, l) = match &ctx.program.exprs.nodes[p.expr] {
                 Node::Given(l, _) => (instance_definition(heap, frame_instance(heap, p.frame)), *l),
                 _ => panic!("BUG: a place with global reads is a given"),
             };
-            let g = world.global_reads(heap, d, l);
-            self.globals(world, heap, &g);
+            let g = world.global_reads(heap, d, l)?;
+            self.visit_reads(world, heap, &g)?;
         }
+        Ok(())
     }
 }
 
-/// The closure from an entry has the entry: every entry for `Reaches`, an entry that may be
-/// `present` for `Pending`.
-fn starts(world: &mut World, heap: &mut Heap, entry: Place, closure: Closure) -> bool {
-    match closure {
-        Closure::Reaches => true,
-        Closure::Pending => world.record(heap, entry).rep.is_top(),
+/// `Pending` or `Reaches` of the world of the requests that widen the request, from an entry place.
+/// For `Pending`, an entry that may not be `present` gives no place.
+pub fn close(
+    world: &mut World,
+    heap: &mut Heap,
+    entry: Place,
+    closure: Closure,
+) -> Result<Closed, Stop> {
+    if world.kind != Kind::Widening {
+        panic!("BUG: a closure is of the world of the requests that widen the request");
     }
-}
-
-/// `Pending` or `Reaches` of the world from an entry place, over canonical places. For `Pending`,
-/// an entry that may not be `present` gives no place.
-pub fn close(world: &mut World, heap: &mut Heap, entry: Place, closure: Closure) -> Closed {
-    let root = world.ctx.program.root;
-    let mut contexts = Vec::new();
-    let mut places = Vec::new();
-    contexts.push(Context {
-        entry: None,
-        base: 0,
-        base_len: 0,
-        definition: root,
-        rows: 0,
-    });
-    places.push(IdSet::new());
     let mut m = Machine {
         out: Closed {
             closure,
-            contexts,
-            edges: Vec::new(),
             givens: Vec::new(),
-            places,
+            places: IdSet::new(),
         },
-        nodes: KeyTable::new(),
-        edge_index: KeyTable::new(),
-        classes: KeyTable::new(),
+        followed: KeyTable::new(),
         work: Vec::new(),
     };
-    if starts(world, heap, entry, closure) {
-        m.route(world, heap, 0, entry);
-    }
+    let first = world.id(entry)?;
+    m.meet(world, heap, first)?;
     while !m.work.is_empty() {
         let n = m.work.len();
-        let (node, c) = m.work[n - 1];
-        m.work.resize(n - 1, (0, 0));
-        m.visit(world, heap, node, c);
+        let id = m.work[n - 1];
+        m.work.resize(n - 1, 0);
+        m.visit(world, heap, id)?;
     }
-    m.out
+    Ok(m.out)
 }
 
 // -------------------------------------------------------------------------------------------
@@ -493,6 +246,10 @@ enum KeySet {
 impl KeySet {
     fn none() -> KeySet {
         KeySet::Keys(IdSet::new())
+    }
+
+    fn is_all(&self) -> bool {
+        matches!(self, KeySet::All)
     }
 
     fn copy(&self) -> KeySet {
@@ -579,6 +336,25 @@ fn insts_of(heap: &Heap, rep: &Rep) -> Vec<usize> {
     out
 }
 
+/// Add the place of the member `l` of an instance to `out`, when its definition has one.
+fn add_member(ctx: Ctx, heap: &mut Heap, out: &mut Vec<Place>, j: usize, l: usize) {
+    if let Some(m) = ctx.member(instance_definition(heap, j), l) {
+        out.push(member_place(heap, j, l, m.expr));
+    }
+}
+
+/// The places of the member `l` of some instances, of those that have one.
+fn member_places(ctx: Ctx, heap: &mut Heap, js: &[usize], l: usize) -> Result<Vec<Place>, Halt> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < js.len() {
+        room(heap.cells.len())?;
+        add_member(ctx, heap, &mut out, js[i], l);
+        i += 1;
+    }
+    Ok(out)
+}
+
 /// The place of a pending thunk.
 fn pending_place(heap: &Heap, t: usize) -> Option<Place> {
     match heap.cells[t] {
@@ -588,112 +364,153 @@ fn pending_place(heap: &Heap, t: usize) -> Option<Place> {
     }
 }
 
-/// The keys each canonical place must have, once computed.
+/// The keys each place must have.
 struct Musts {
-    /// (canonical place, 0, 0) to its set in `sets`.
-    index: KeyTable,
+    /// Per place id: its set, every key before it is computed.
     sets: Vec<KeySet>,
-    /// Per canonical place id: its set is under way (it is on the stack of `must` and was
-    /// computed at least once).
+    /// Per place id: its set is computed in this round.
+    finished: Vec<bool>,
+    /// Per place id: its set is under way (it is on the stack of `must` and was computed at least
+    /// once).
     waiting: Vec<bool>,
+    /// Per place id: it is below a possible row, so it may need itself.
+    possible: Vec<bool>,
+    /// Per place id: a rule read its set while it was under way, and whether such a set changed in this
+    /// round.
+    relied: Vec<bool>,
+    changed: bool,
+    /// The places whose sets this round computed.
+    made: Vec<usize>,
 }
 
 impl Musts {
-    /// The set of the member `l` of an instance, which `member_lacks` made sure of; every key when
-    /// the instance has no such member, which leaves an intersection as it is.
-    fn member_set(&self, world: &mut World, heap: &mut Heap, j: usize, l: usize) -> KeySet {
-        let ctx: Ctx = world.ctx;
-        let e = match ctx.member(instance_definition(heap, j), l) {
-            Some(m) => m.expr,
-            None => return KeySet::All,
-        };
-        let q = member_place(heap, j, l, e);
-        match self.get(world, heap, q) {
-            Ok(s) => s,
-            Err(_) => panic!("BUG: every member place has its set once none lacks one"),
+    fn new() -> Musts {
+        Musts {
+            sets: Vec::new(),
+            finished: Vec::new(),
+            waiting: Vec::new(),
+            possible: Vec::new(),
+            relied: Vec::new(),
+            changed: false,
+            made: Vec::new(),
         }
     }
 
-    /// The canonical place of the member `l` of an instance, when it has one whose set is not
-    /// computed yet.
-    fn member_lacks(
-        &self,
+    /// Hold an entry for a place id.
+    fn hold(&mut self, id: usize) {
+        while self.sets.len() <= id {
+            self.sets.push(KeySet::All);
+            self.finished.push(false);
+            self.waiting.push(false);
+            self.possible.push(false);
+            self.relied.push(false);
+        }
+    }
+
+    /// The set of a place: that of this round, or, below a possible row, the one it has so far when it
+    /// is under way; else the place, to compute first.
+    fn get(&mut self, world: &mut World, q: Place) -> Result<KeySet, Halt> {
+        let id = world.rule_id(q)?;
+        self.hold(id);
+        if !self.finished[id] {
+            if !self.waiting[id] {
+                return Err(Halt::Need(q));
+            }
+            if !self.possible[id] {
+                panic!(
+                    "BUG: the places of must are decided in the order μ, but ({}, {}) needs itself",
+                    q.frame, q.expr
+                );
+            }
+            self.relied[id] = true;
+        }
+        Ok(self.sets[id].copy())
+    }
+
+    /// Compute the set of a place id, under way from now on. `Halt::Need(q)` when the set of a place `q` is
+    /// not computed yet; then `wanted` gets the places without a set that a projection needs, when it
+    /// is one that lacks them.
+    fn advance(
+        &mut self,
         world: &mut World,
         heap: &mut Heap,
-        j: usize,
-        l: usize,
-    ) -> Option<Place> {
-        let ctx: Ctx = world.ctx;
-        let e = match ctx.member(instance_definition(heap, j), l) {
-            Some(m) => m.expr,
-            None => return None,
-        };
-        let q = member_place(heap, j, l, e);
-        let c = canonical_of(world, heap, q);
-        if self.index.get((c, 0, 0)).is_some() {
-            None
-        } else {
-            Some(world.table.place(c))
-        }
-    }
-
-    /// Mark the set of a canonical place id as under way.
-    fn wait(&mut self, id: usize) {
-        while self.waiting.len() <= id {
-            self.waiting.push(false);
-        }
+        id: usize,
+        wanted: &mut Vec<Place>,
+    ) -> Result<(), Halt> {
+        let p = world.table.place(id);
+        let path = instance_path(heap, frame_instance(heap, p.frame));
+        let possible = world.facts(heap, path).possible;
+        self.hold(id);
         self.waiting[id] = true;
-    }
-
-    /// The set of a place, when computed; else its canonical place, to compute first.
-    fn get(&self, world: &mut World, heap: &mut Heap, q: Place) -> Result<KeySet, Place> {
-        let c = canonical_of(world, heap, q);
-        match self.index.get((c, 0, 0)) {
-            Some(k) => Ok(self.sets[k].copy()),
-            None => Err(world.table.place(c)),
+        self.possible[id] = possible;
+        let rules = self.compute(world, heap, p, wanted)?;
+        let set = if possible && !rules.is_all() {
+            KeySet::none()
+        } else {
+            rules
+        };
+        if self.relied[id] && !set.is_all() && self.sets[id].is_all() {
+            self.changed = true;
         }
+        self.sets[id] = set;
+        self.finished[id] = true;
+        self.waiting[id] = false;
+        self.made.push(id);
+        Ok(())
     }
 
-    /// `Must` of a canonical place from the sets of the places its rules need (every rule of
-    /// `Must`, joined): the rule of its form, and `strict`.
-    /// `Err(q)` when the set of a place `q` is not computed yet; then `wanted` gets the other
-    /// places without a set that the rule needs whatever their sets are, in order.
+    /// The sets of the last round are to be computed again.
+    fn open_round(&mut self) {
+        let mut i = 0;
+        while i < self.made.len() {
+            let id = self.made[i];
+            self.finished[id] = false;
+            self.relied[id] = false;
+            i += 1;
+        }
+        self.made = Vec::new();
+        self.changed = false;
+    }
+
+    /// `Must` of a place from the sets of the places its rules need (every rule of `Must`, joined): the
+    /// rule of its form, and `strict`.
+    /// `Halt::Need(q)` when the set of a place `q` is not computed yet (`advance`).
     fn compute(
-        &self,
+        &mut self,
         world: &mut World,
         heap: &mut Heap,
         p: Place,
         wanted: &mut Vec<Place>,
-    ) -> Result<KeySet, Place> {
+    ) -> Result<KeySet, Halt> {
         let ctx: Ctx = world.ctx;
         let own = self.form_set(world, heap, p, wanted)?;
         let parts = strict_parts(&ctx.program.exprs.nodes[p.expr]);
-        let strict = self.union_of(world, heap, p.frame, &parts)?;
+        let strict = self.union_of(world, &places_of(p.frame, &parts))?;
         Ok(KeySet::union(&own, &strict))
     }
 
     /// The set by the rule of the form of a place: `given`, `bound`, `name`, `binder`, `and`, `or`,
     /// `choose`, `operand` and `member`, `violate`.
     fn form_set(
-        &self,
+        &mut self,
         world: &mut World,
         heap: &mut Heap,
         p: Place,
         wanted: &mut Vec<Place>,
-    ) -> Result<KeySet, Place> {
+    ) -> Result<KeySet, Halt> {
         let ctx: Ctx = world.ctx;
         let instance = frame_instance(heap, p.frame);
         match &ctx.program.exprs.nodes[p.expr] {
             Node::Given(l, fb) => match instance_argument(heap, instance, *l) {
                 // bound
                 Some(t) => match pending_place(heap, t) {
-                    Some(q) => self.get(world, heap, q),
+                    Some(q) => self.get(world, q),
                     None => Ok(KeySet::none()),
                 },
                 // given
                 None => {
                     let path = instance_path(heap, instance);
-                    if fb.is_none() && !has_zero(heap, path) {
+                    if fb.is_none() && !world.facts(heap, path).zero {
                         let mut s = IdSet::new();
                         s.insert(path_push(heap, path, Seg::Label(*l)));
                         Ok(KeySet::Keys(s))
@@ -705,7 +522,7 @@ impl Musts {
             Node::Name(l) => match ctx.member(instance_definition(heap, instance), *l) {
                 Some(m) => {
                     let q = member_place(heap, instance, *l, m.expr);
-                    self.get(world, heap, q)
+                    self.get(world, q)
                 }
                 None => Ok(KeySet::none()),
             },
@@ -714,7 +531,7 @@ impl Musts {
                 match frame_binder(heap, p.frame, *i) {
                     Some(t) if *i < positions.len() && positions[*i] != 0 => {
                         match pending_place(heap, t) {
-                            Some(q) => self.get(world, heap, q),
+                            Some(q) => self.get(world, q),
                             None => Ok(KeySet::none()),
                         }
                     }
@@ -725,30 +542,23 @@ impl Musts {
                 if es.is_empty() {
                     Ok(KeySet::none())
                 } else {
-                    self.inter_of(world, heap, p.frame, es)
+                    self.inter_of(world, &places_of(p.frame, es))
                 }
             }
-            Node::Choose(d, bs, _) => self.choose_set(world, heap, p.frame, *d, bs),
+            Node::Choose(d, bs, _) => self.choose_set(world, p.frame, *d, bs),
             Node::Project(e, l, _, _) => self.project_set(world, heap, p.frame, *e, *l, wanted),
             Node::Violate(_, _, _) => Ok(KeySet::All),
             _ => Ok(KeySet::none()),
         }
     }
 
-    /// The union of the sets of the places of some expressions in a frame.
-    fn union_of(
-        &self,
-        world: &mut World,
-        heap: &mut Heap,
-        frame: usize,
-        es: &[usize],
-    ) -> Result<KeySet, Place> {
+    /// The union of the sets of some places.
+    fn union_of(&mut self, world: &mut World, ps: &[Place]) -> Result<KeySet, Halt> {
         let mut acc = KeySet::none();
         let mut need = None;
         let mut i = 0;
-        while need.is_none() && i < es.len() {
-            let q = Place { frame, expr: es[i] };
-            match self.get(world, heap, q) {
+        while need.is_none() && i < ps.len() {
+            match self.get(world, ps[i]) {
                 Ok(s) => acc = KeySet::union(&acc, &s),
                 Err(x) => need = Some(x),
             }
@@ -760,21 +570,13 @@ impl Musts {
         }
     }
 
-    /// The intersection of the sets of the places of some expressions in a frame (every key for
-    /// none).
-    fn inter_of(
-        &self,
-        world: &mut World,
-        heap: &mut Heap,
-        frame: usize,
-        es: &[usize],
-    ) -> Result<KeySet, Place> {
+    /// The intersection of the sets of some places (every key for none).
+    fn inter_of(&mut self, world: &mut World, ps: &[Place]) -> Result<KeySet, Halt> {
         let mut all = KeySet::All;
         let mut need = None;
         let mut i = 0;
-        while need.is_none() && i < es.len() {
-            let q = Place { frame, expr: es[i] };
-            match self.get(world, heap, q) {
+        while need.is_none() && i < ps.len() {
+            match self.get(world, ps[i]) {
                 Ok(s) => all = KeySet::inter(&all, &s),
                 Err(x) => need = Some(x),
             }
@@ -789,18 +591,17 @@ impl Musts {
     /// `MustChoose` over the branches as read, the last first: from the default, each branch adds
     /// what its condition must have, or what its body and the rest must have.
     fn choose_set(
-        &self,
+        &mut self,
         world: &mut World,
-        heap: &mut Heap,
         frame: usize,
         d: usize,
         bs: &[Branch],
-    ) -> Result<KeySet, Place> {
-        let mut v = self.get(world, heap, Place { frame, expr: d })?;
+    ) -> Result<KeySet, Halt> {
+        let mut v = self.get(world, Place { frame, expr: d })?;
         let mut need = None;
         let mut i = 0;
         while need.is_none() && i < bs.len() {
-            match self.branch_set(world, heap, frame, &bs[i], &v) {
+            match self.branch_set(world, frame, &bs[i], &v) {
                 Ok(s) => v = s,
                 Err(x) => need = Some(x),
             }
@@ -815,16 +616,14 @@ impl Musts {
     /// One branch of `MustChoose` on the set `rest` of the branches after it: its condition, or
     /// both its body and the rest.
     fn branch_set(
-        &self,
+        &mut self,
         world: &mut World,
-        heap: &mut Heap,
         frame: usize,
         b: &Branch,
         rest: &KeySet,
-    ) -> Result<KeySet, Place> {
+    ) -> Result<KeySet, Halt> {
         let cond = self.get(
             world,
-            heap,
             Place {
                 frame,
                 expr: b.condition,
@@ -832,7 +631,6 @@ impl Musts {
         )?;
         let body = self.get(
             world,
-            heap,
             Place {
                 frame,
                 expr: b.value,
@@ -841,119 +639,133 @@ impl Musts {
         Ok(KeySet::union(&cond, &KeySet::inter(&body, rest)))
     }
 
+    /// The places of some whose set is not computed yet.
+    fn lacking(&mut self, world: &mut World, ps: &[Place]) -> Result<Vec<Place>, Halt> {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < ps.len() {
+            match self.get(world, ps[i]) {
+                Ok(_) => {}
+                Err(Halt::Need(q)) => out.push(q),
+                Err(Halt::Stop(s)) => return Err(Halt::Stop(s)),
+            }
+            i += 1;
+        }
+        Ok(out)
+    }
+
     /// `operand` and `member` of a projection: what the operand must have, and what the member
     /// must have in every instance the operand may be. Every member place is needed whatever the
-    /// sets of the others are, so when some have no set yet, the first is the error and the others
+    /// sets of the others are, so when some have no set yet, the first is the error and all of them
     /// go to `wanted`.
     fn project_set(
-        &self,
+        &mut self,
         world: &mut World,
         heap: &mut Heap,
         frame: usize,
         e: usize,
         l: usize,
         wanted: &mut Vec<Place>,
-    ) -> Result<KeySet, Place> {
+    ) -> Result<KeySet, Halt> {
         let op = Place { frame, expr: e };
-        let operand = self.get(world, heap, op)?;
-        let orec = world.record(heap, op);
+        let operand = self.get(world, op)?;
+        let orec = match world.record(heap, op) {
+            Ok(r) => r,
+            Err(s) => return Err(Halt::Stop(s)),
+        };
         let js = insts_of(heap, &orec.rep);
-        let mut missing: Vec<Place> = Vec::new();
-        let mut k = 0;
-        while k < js.len() {
-            let lacking = self.member_lacks(world, heap, js[k], l);
-            if let Some(c) = lacking {
-                missing.push(c);
-            }
-            k += 1;
-        }
+        let ps = member_places(world.ctx, heap, &js, l)?;
+        room(heap.cells.len())?;
+        let missing = self.lacking(world, &ps)?;
         if !missing.is_empty() {
-            let mut j = 1;
-            while j < missing.len() {
-                wanted.push(missing[j]);
-                j += 1;
-            }
-            return Err(missing[0]);
+            let first = missing[0];
+            *wanted = missing;
+            return Err(Halt::Need(first));
         }
-        let mut all = KeySet::All;
-        let mut k = 0;
-        while k < js.len() {
-            let s = self.member_set(world, heap, js[k], l);
-            all = KeySet::inter(&all, &s);
-            k += 1;
-        }
+        let all = self.inter_of(world, &ps)?;
         Ok(KeySet::union(&operand, &all))
     }
 }
 
 /// Put the places that a place under way needs on the stack of `must`: `q` on top, then the others
-/// in order. A place on the stack whose set is not under way is put on top again, to be computed
-/// first.
+/// in order. A place on the stack that is not under way is put on top again, to be computed first.
 fn push_needs(
-    waiting: &[bool],
     world: &mut World,
     q: Place,
     more: &[Place],
     stack: &mut Vec<usize>,
-) {
-    let mut k = more.len() + 1;
+) -> Result<(), Stop> {
+    let mut k = more.len();
     while k > 0 {
         k -= 1;
-        let x = if k == 0 { q } else { more[k - 1] };
-        let xc = world.id(x);
-        if xc < waiting.len() && waiting[xc] {
-            panic!(
-                "BUG: the places of must are decided in the order μ, but ({}, {}) needs itself",
-                x.frame, x.expr
-            );
-        }
-        stack.push(xc);
+        stack.push(world.id(more[k])?);
     }
+    stack.push(world.id(q)?);
+    Ok(())
 }
 
-/// `Must c A L π` (`Specification/Ir/Query.lean`) in the accepting world: every key, or the keys
+/// Compute the set of the place on top of the stack and take it off, or put the places it needs on
+/// top.
+fn must_step(
+    ms: &mut Musts,
+    world: &mut World,
+    heap: &mut Heap,
+    stack: &mut Vec<usize>,
+) -> Result<(), Stop> {
+    storage::room(heap.cells.len())?;
+    storage::room(world.table.len())?;
+    storage::room(stack.len())?;
+    let n = stack.len();
+    let top = stack[n - 1];
+    ms.hold(top);
+    if ms.finished[top] {
+        // put on the stack twice: computed already
+        stack.resize(n - 1, 0);
+    } else {
+        let mut more = Vec::new();
+        match ms.advance(world, heap, top, &mut more) {
+            Ok(()) => stack.resize(n - 1, 0),
+            Err(Halt::Need(q)) => {
+                storage::room(more.len())?;
+                push_needs(world, q, &more, stack)?;
+            }
+            Err(Halt::Stop(s)) => return Err(s),
+        }
+    }
+    Ok(())
+}
+
+/// Compute the set of a place id and of every place it needs that has none in this round, the places
+/// needed first.
+fn must_round(ms: &mut Musts, world: &mut World, heap: &mut Heap, id0: usize) -> Result<(), Stop> {
+    let mut stack = Vec::new();
+    stack.push(id0);
+    while !stack.is_empty() {
+        must_step(ms, world, heap, &mut stack)?;
+    }
+    Ok(())
+}
+
+/// `Must c A π` (`Specification/Ir/Query.lean`) in the accepting world: every key, or the keys
 /// without which the place never has a value. Bottom up: a place's set is computed after the sets
-/// of the places its rules need, which are lower in `μ`; meeting a place on the stack is a bug.
-pub fn must(world: &mut World, heap: &mut Heap, place: Place) -> MustKeys {
+/// of the places its rules need, which are lower in `μ`. Only a place below a possible row may need
+/// itself; its set is then taken to be every key, and when it turns out to be none, every set is
+/// computed again with that. No set grows from one round to the next and the places are finitely many,
+/// so a round comes in which none changes.
+pub fn must(world: &mut World, heap: &mut Heap, place: Place) -> Result<MustKeys, Stop> {
     if world.kind != Kind::Accepting {
         panic!("BUG: must is computed in the accepting world");
     }
-    let mut ms = Musts {
-        index: KeyTable::new(),
-        sets: Vec::new(),
-        waiting: Vec::new(),
-    };
-    let c0 = canonical_of(world, heap, place);
-    let mut stack = Vec::new();
-    stack.push(c0);
-    while !stack.is_empty() {
-        let n = stack.len();
-        let top = stack[n - 1];
-        if ms.index.get((top, 0, 0)).is_some() {
-            // put on the stack twice: computed already
-            stack.resize(n - 1, 0);
-        } else {
-            ms.wait(top);
-            let p = world.table.place(top);
-            let mut more = Vec::new();
-            let r = ms.compute(world, heap, p, &mut more);
-            match r {
-                Ok(s) => {
-                    ms.index.insert((top, 0, 0), ms.sets.len());
-                    ms.sets.push(s);
-                    ms.waiting[top] = false;
-                    stack.resize(n - 1, 0);
-                }
-                Err(q) => {
-                    push_needs(&ms.waiting, world, q, &more, &mut stack);
-                }
-            }
-        }
+    let id0 = world.id(place)?;
+    let mut ms = Musts::new();
+    must_round(&mut ms, world, heap, id0)?;
+    while ms.changed {
+        ms.open_round();
+        must_round(&mut ms, world, heap, id0)?;
     }
-    match ms.get(world, heap, place) {
-        Ok(KeySet::All) => MustKeys::All,
-        Ok(KeySet::Keys(s)) => MustKeys::Keys(s.items),
-        Err(_) => panic!("BUG: the set of the place is computed"),
+    match &ms.sets[id0] {
+        KeySet::All => Ok(MustKeys::All),
+        KeySet::Keys(s) => Ok(MustKeys::Keys(s.items.to_vec())),
     }
 }
 

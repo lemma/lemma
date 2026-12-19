@@ -1,6 +1,5 @@
 module
 public import Proofs.Steps.ListsStepGather
-public import Proofs.Machine.CostList
 
 /-! `StepRefines.listAppend`. -/
 
@@ -15,24 +14,24 @@ open Classical
 
 
 theorem stepAt_of_body_prem {fam : Expr → Prop}
-    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
-      StepEnv ctx heap c L memo es →
+      StepEnv ctx heap c memo es →
       PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
       StepSide c (Memo.ofEntries es) π →
       StepBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place 0#usize) heap) :
-    StepAt fam := fun ctx heap c L memo es place π hE hpl hfam _ _ hP =>
-  h ctx heap c L memo es place π hE hpl hfam hP
+    StepAt fam := fun ctx heap c memo es place π hE hpl hfam _ _ hP =>
+  h ctx heap c memo es place π hE hpl hfam hP
 
 theorem stepAt_of_body {fam : Expr → Prop}
-    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
-      StepEnv ctx heap c L memo es →
+      StepEnv ctx heap c memo es →
       PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
       StepBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place 0#usize) heap) :
     StepAt fam :=
-  stepAt_of_body_prem fun ctx heap c L memo es place π hE hpl hfam _ =>
-    h ctx heap c L memo es place π hE hpl hfam
+  stepAt_of_body_prem fun ctx heap c memo es place π hE hpl hfam _ =>
+    h ctx heap c memo es place π hE hpl hfam
 
 theorem gets_det_ext {M M' : Memo} (hA : M.Agree M') {ps : List Place} {os os' : List Outcome}
     (h : Gets M ps os) (h' : Gets M' ps os') : os = os' := Gets.det hA h h'
@@ -64,14 +63,15 @@ theorem gets_of_ext {M M' : Memo} (hext : ∀ x v, M x = some v → M' x = some 
 theorem stepAt_listAppend (hG : Helper.gather) :
     StepRefines.listAppend := by
   apply stepAt_of_body_prem
-  intro ctx heap c L memo es place π hE hpl hfam hP
+  intro ctx heap c memo es place π hE hpl hfam hP
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
+  have hrows : π.expr.GivesRows := by
+    obtain ⟨Φ, e⟩ := π
+    cases e <;> simp only [Fam.listAppend] at hfam <;> exact trivial
   have hlenok : ∀ (rs' : List Place) (o' : Outcome), Step c (Memo.ofEntries es) π rs' o' →
-      o'.listLen ≤ 2 ^ 30 := by
+      o'.listLen ≤ (Usize.max / 64) := by
     intro rs' o' hst
-    have h1 := (hP.cost rs' o' hst).2
-    have h2 : longest ≤ 2 ^ 30 := by unfold longest; norm_num
-    omega
+    exact (hP.cost rs' o' hst).2 hrows
   obtain ⟨Φ, e⟩ := π
   have hΦ := hpl.1
   have hop := hpl.2
@@ -82,7 +82,7 @@ theorem stepAt_listAppend (hG : Helper.gather) :
     rename_i es' t hn hes ht
     rw [step_eq_list hn]
     have hroomE := listRoom_of_env hE
-    have hlen_es : es'.val.length ≤ 2 ^ 30 := by
+    have hlen_es : es'.val.length ≤ (Usize.max / 64) := by
       have h1 := hlenok _ _
         (Step.list (c := c) (M := Memo.ofEntries es) (Φ := Φ) (es := xs) (ty := ty))
       have h2 := hes.length_eq
@@ -90,7 +90,7 @@ theorem stepAt_listAppend (hG : Helper.gather) :
       simp only [Outcome.listLen, List.length_map] at h1
       omega
     have hch := step_list_char heap place (alloc.vec.Vec.deref es') xs Φ hwf hprog
-      (by have := hroomE.1; omega) (by rw [deref_val]; exact hlen_es) hΦ
+      (by have := hE.2.2.2.2.2.2.2.1.slack; omega) (by rw [deref_val]; exact hlen_es) hΦ
       (by rw [deref_val]; exact hes)
     obtain ⟨⟨s0, h0⟩, hr0, hg, rs1, o1, hs, hd⟩ := spec_imp_exists hch
     have hs : s0 = .Done rs1 o1 := hs

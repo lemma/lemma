@@ -13,7 +13,6 @@
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Node, Program};
 use crate::ir::syntax::Ty;
-use crate::plan::bound::{counts, LARGEST};
 use crate::plan::measures::find_member;
 use crate::plan::occurrences::{body_op, children, node_parts, Occurrence};
 use crate::plan::ranking::list_element;
@@ -134,7 +133,6 @@ fn ann_positions(
             annotations,
             Occurrence {
                 expr: queue[next].expr,
-                frames: 0,
                 in_body: queue[next].in_body,
                 ann: queue[next].ann,
             },
@@ -205,7 +203,6 @@ fn innermost_misfit(program: &Program, annotations: &Annotations, p: &AnnPos) ->
         annotations,
         Occurrence {
             expr: p.expr,
-            frames: 0,
             in_body: p.in_body,
             ann: p.ann,
         },
@@ -323,12 +320,6 @@ fn position_reasons(
     out
 }
 
-/// The program has more expressions or scopes than `LARGEST` (`Program.TooManyOccurrences`).
-fn too_many_occurrences(program: &Program, shared: &Shared) -> bool {
-    let (expressions, scopes) = counts(program, &shared.occs);
-    expressions > LARGEST as u128 || scopes > LARGEST as u128
-}
-
 /// The reasons of the scope in the expression `expr` of the definition `d` with the evidence `ann`;
 /// those of the names only where the evidence of the spot fits (`fit`). At each position, those of
 /// `position_reasons`, then `ApplicationOpen` (`sealed`, the decisions of `Program.Sealed`).
@@ -423,8 +414,7 @@ fn size_reasons_of(
 }
 
 /// Every reason of the kind `Scope` that holds at the spot, appended to `out`: called where the
-/// premise of the scope does not hold at the spot. The reasons in an expression are not reported
-/// of a program with too many occurrences.
+/// premise of the scope does not hold at the spot.
 pub(super) fn scope_failures(
     program: &Program,
     annotations: &Annotations,
@@ -447,34 +437,30 @@ pub(super) fn scope_failures(
             secondary: false,
         }),
         Spot::Member(d, l) => {
-            if !too_many_occurrences(program, shared) {
-                if let Some(mi) = find_member(&program.definitions[d], l) {
-                    let expr = program.definitions[d].members[mi].expr;
-                    let ann = member_ann(annotations, d, l);
-                    let fit = fits(program, annotations, expr, ann);
-                    out = expression_reasons(
-                        program,
-                        annotations,
-                        &shared.facts.sealed,
-                        (d, expr, ann),
-                        (spot, start),
-                        fit,
-                        out,
-                    );
-                }
-            }
-        }
-        Spot::Size(d, m, u) => {
-            if !too_many_occurrences(program, shared) {
-                out = size_reasons_of(
+            if let Some(mi) = find_member(&program.definitions[d], l) {
+                let expr = program.definitions[d].members[mi].expr;
+                let ann = member_ann(annotations, d, l);
+                let fit = fits(program, annotations, expr, ann);
+                out = expression_reasons(
                     program,
                     annotations,
                     &shared.facts.sealed,
+                    (d, expr, ann),
                     (spot, start),
-                    (d, m, u),
+                    fit,
                     out,
                 );
             }
+        }
+        Spot::Size(d, m, u) => {
+            out = size_reasons_of(
+                program,
+                annotations,
+                &shared.facts.sealed,
+                (spot, start),
+                (d, m, u),
+                out,
+            );
         }
         Spot::Measure(_) => {}
     }

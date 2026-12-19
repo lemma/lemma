@@ -4,11 +4,12 @@ public import Proofs.QueryStepFacts
 public import Proofs.QueryElemReads
 
 /-! The places that may change, as a
-fixpoint. `chOfW w A` decides the places in the order of the measure `μ` of part R, each once: a
+fixpoint. `chFixW w A` decides the places in the order of the measure `μ` of part R, each once: a
 good place changes when it may have a `present` source in the world in which the places below it
-change as decided; a place that is not good never changes. It is a fixpoint (`fixW_exists`) and the
-only one (`fixW_unique`), for the widening world (`fix_exists`, `fix_unique`) and the accepting
-world (`fix_existsA`, `fix_uniqueA`).
+change as decided; a place that is not good never changes. In a world that `μ` ranks for every `Ch`
+it is a fixpoint and the only one, so it is `chOfW w A`, the places that change in every fixpoint
+(`chOfW_fixW`): `chOfW w A` is a fixpoint (`fixW_exists`) and the only one (`fixW_unique`), for the
+widening world (`fix_exists`, `fix_unique`).
 
 Both rest on locality (`local_mayOut` and the rules beside it): part R orders the premises of a
 derivation at a good place below it, and `w.Changes` is consulted only at a list operand, strictly
@@ -39,12 +40,16 @@ variable {w : World} {A : Annotations}
 theorem twin_of (Ch : Place → Prop) : RKA.Twin w (w.withChanges Ch) where
   prog := rfl
   rows := rfl
+  gives := fun h => h
+  ev := rfl
   leaf := fun _ h => h
   leaf2 := fun _ h hn => absurd h hn
 
 theorem twin_to (Ch : Place → Prop) : RKA.Twin (w.withChanges Ch) w where
   prog := rfl
   rows := rfl
+  gives := fun h => h
+  ev := rfl
   leaf := fun _ h => h
   leaf2 := fun _ h hn => absurd h hn
 
@@ -113,14 +118,21 @@ theorem found_mem {Φ : Frame} {l cond : Expr} {ts : List Thunk} {k k' : Nat} {t
   rw [List.getElem?_take]
   simp [show k' < k + 1 by omega, ht]
 
+/-- An outcome of a `given` whose value may still change is one whatever changes. -/
+theorem supplied_with {Φ : Frame} {l : Nat} {T : Ty} {o : Outcome} (h : Supplied w Φ l T o) :
+    Supplied (w.withChanges Ch) Φ l T o := by
+  cases h with
+  | shape => exact .shape
+  | rows hT => exact .rows hT
+
 mutual
 
 theorem local_aStep (hR : RankedWorld w A) (hag : Agree w A Ch n) {M : Memo} {π : Place}
     {rs : List Place} {o : Outcome} (h : AStep w M π rs o) :
     Within w A n π → (∀ r ∈ rs, Within w A n r) → AStep (w.withChanges Ch) M π rs o :=
   match h with
-  | .step hs he hc hd => fun hπ _ => AStep.step hs he (step_hc hR hag hπ hc) hd
-  | .supplied hb hD hm hs ho => fun _ _ => AStep.supplied hb hD hm hs ho
+  | .step hs he hc => fun hπ _ => AStep.step hs he (step_hc hR hag hπ hc)
+  | .supplied hb hD hm hs ho => fun _ _ => AStep.supplied hb hD hm hs (supplied_with ho)
   | .openReads hb hD hm hs hsh hf hu => fun _ hw =>
     AStep.openReads hb hD hm hs hsh hf (local_unit hR hag hu hw)
   | .member hj hD hm hM => fun _ hw =>
@@ -296,10 +308,17 @@ section Fixpoint
 
 variable {w : World} {A : Annotations}
 
-/-- The equation of `chOfW`. -/
-theorem chOfW_eq (π : Place) : chOfW w A π ↔ GoodP w A π ∧
-    MayBePresent (w.withChanges (fun ρ => μ w A ρ < μ w A π ∧ chOfW w A ρ)) π := by
-  unfold chOfW
+/-- The places decided in the order of `μ`, each once: a good place changes when it may have a
+`present` source in the world in which the places below it change as decided. A place that is not
+good never changes. -/
+noncomputable def chFixW (w : World) (A : Annotations) : Place → Prop :=
+  (InvImage.wf (μ w A) wellFounded_lt).fix fun π rec =>
+    GoodP w A π ∧ MayBePresent (w.withChanges (fun ρ => ∃ h : μ w A ρ < μ w A π, rec ρ h)) π
+
+/-- The equation of `chFixW`. -/
+theorem chFixW_eq (π : Place) : chFixW w A π ↔ GoodP w A π ∧
+    MayBePresent (w.withChanges (fun ρ => μ w A ρ < μ w A π ∧ chFixW w A ρ)) π := by
+  unfold chFixW
   rw [WellFounded.fix_eq]
   simp only [exists_prop]
 
@@ -314,20 +333,21 @@ theorem mbp_local (hR : ∀ Ch, RankedWorld (w.withChanges Ch) A) {Ch₁ Ch₂ :
     fun ρ hρ hlt => hag ρ (good_of_with hρ) hlt
   exact local_mayOut (hR Ch₁) hA ho ⟨good_with hg, le_refl _⟩
 
-/-- **The places that may change are a fixpoint.** -/
-theorem fixW_exists (hR : ∀ Ch, RankedWorld (w.withChanges Ch) A) : World.IsFix w A (chOfW w A) := by
+/-- The places decided in the order of `μ` are a fixpoint. -/
+theorem chFixW_fix (hR : ∀ Ch, RankedWorld (w.withChanges Ch) A) :
+    World.IsFix w A (chFixW w A) := by
   intro π
-  rw [chOfW_eq]
+  rw [chFixW_eq]
   constructor
   · rintro ⟨hg, h⟩
     exact ⟨hg, mbp_local hR hg (fun ρ _ hlt => ⟨fun h => h.2, fun h => ⟨hlt, h⟩⟩) h⟩
   · rintro ⟨hg, h⟩
     exact ⟨hg, mbp_local hR hg (fun ρ _ hlt => ⟨fun h => ⟨hlt, h⟩, fun h => h.2⟩) h⟩
 
-/-- **The fixpoint is unique.** -/
-theorem fixW_unique (hR : ∀ Ch, RankedWorld (w.withChanges Ch) A) {Ch : Place → Prop}
-    (h : World.IsFix w A Ch) : Ch = chOfW w A := by
-  have hC := fixW_exists hR
+/-- A fixpoint is the places decided in the order of `μ`. -/
+theorem chFixW_unique (hR : ∀ Ch, RankedWorld (w.withChanges Ch) A) {Ch : Place → Prop}
+    (h : World.IsFix w A Ch) : Ch = chFixW w A := by
+  have hC := chFixW_fix hR
   funext π
   apply propext
   induction π using (InvImage.wf (μ w A) wellFounded_lt).induction with
@@ -338,6 +358,35 @@ theorem fixW_unique (hR : ∀ Ch, RankedWorld (w.withChanges Ch) A) {Ch : Place 
       exact ⟨hg, mbp_local hR hg (fun ρ _ hlt => ih ρ hlt) hm⟩
     · rintro ⟨hg, hm⟩
       exact ⟨hg, mbp_local hR hg (fun ρ _ hlt => (ih ρ hlt).symm) hm⟩
+
+/-- The places that change in every fixpoint are the places decided in the order of `μ`. -/
+theorem chOfW_fixW (hR : ∀ Ch, RankedWorld (w.withChanges Ch) A) : chOfW w A = chFixW w A := by
+  funext π
+  apply propext
+  constructor
+  · intro h
+    exact h _ (chFixW_fix hR)
+  · intro h Ch hCh
+    rw [chFixW_unique hR hCh]
+    exact h
+
+/-- The equation of `chOfW`, in a world that `μ` ranks for every `Ch`. -/
+theorem chOfW_eq (hR : ∀ Ch, RankedWorld (w.withChanges Ch) A) (π : Place) :
+    chOfW w A π ↔ GoodP w A π ∧
+      MayBePresent (w.withChanges (fun ρ => μ w A ρ < μ w A π ∧ chOfW w A ρ)) π := by
+  rw [chOfW_fixW hR]
+  exact chFixW_eq π
+
+/-- **The places that may change are a fixpoint.** -/
+theorem fixW_exists (hR : ∀ Ch, RankedWorld (w.withChanges Ch) A) : World.IsFix w A (chOfW w A) := by
+  rw [chOfW_fixW hR]
+  exact chFixW_fix hR
+
+/-- **The fixpoint is unique.** -/
+theorem fixW_unique (hR : ∀ Ch, RankedWorld (w.withChanges Ch) A) {Ch : Place → Prop}
+    (h : World.IsFix w A Ch) : Ch = chOfW w A := by
+  rw [chOfW_fixW hR]
+  exact chFixW_unique hR h
 
 /-- At the fixpoint a place that changes may have a `present` source, at every place. -/
 theorem fix_changes {Ch : Place → Prop} (h : World.IsFix w A Ch) {π : Place} (hc : Ch π) :
@@ -351,31 +400,21 @@ theorem fix_good {Ch : Place → Prop} (h : World.IsFix w A Ch) {π : Place} (hg
 
 end Fixpoint
 
-/-! ## The two worlds -/
+/-! ## The widening world -/
 
 section Worlds
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {Ch : Place → Prop}
+variable {c : Ctx} {A : Annotations} {Ch : Place → Prop}
 
 /-- **`chOf` is a fixpoint of the widening world.** -/
-theorem fix_exists (hS : Setup c A L) :
-    World.IsFix (Ctx.wideningCh c A L (fun _ => False)) A (chOf c A L) :=
-  fixW_exists (w := Ctx.wideningCh c A L (fun _ => False)) fun Ch => ranked_widening hS Ch
+theorem fix_exists (hS : Setup c A) :
+    World.IsFix (Ctx.wideningCh c (fun _ => False)) A (chOf c A) :=
+  fixW_exists (w := Ctx.wideningCh c (fun _ => False)) fun Ch => ranked_widening hS Ch
 
 /-- **The fixpoint of the widening world is `chOf`.** -/
-theorem fix_unique (hS : Setup c A L) (h : World.IsFix (Ctx.wideningCh c A L (fun _ => False)) A Ch) :
-    Ch = chOf c A L :=
-  fixW_unique (w := Ctx.wideningCh c A L (fun _ => False)) (fun Ch => ranked_widening hS Ch) h
-
-/-- **`chOfA` is a fixpoint of the accepting world.** -/
-theorem fix_existsA (hS : Setup c A L) :
-    World.IsFix (Ctx.acceptingCh c A L (fun _ => False)) A (chOfA c A L) :=
-  fixW_exists (w := Ctx.acceptingCh c A L (fun _ => False)) fun Ch => ranked_accepting hS Ch
-
-/-- **The fixpoint of the accepting world is `chOfA`.** -/
-theorem fix_uniqueA (hS : Setup c A L) (h : World.IsFix (Ctx.acceptingCh c A L (fun _ => False)) A Ch) :
-    Ch = chOfA c A L :=
-  fixW_unique (w := Ctx.acceptingCh c A L (fun _ => False)) (fun Ch => ranked_accepting hS Ch) h
+theorem fix_unique (hS : Setup c A) (h : World.IsFix (Ctx.wideningCh c (fun _ => False)) A Ch) :
+    Ch = chOf c A :=
+  fixW_unique (w := Ctx.wideningCh c (fun _ => False)) (fun Ch => ranked_widening hS Ch) h
 
 end Worlds
 

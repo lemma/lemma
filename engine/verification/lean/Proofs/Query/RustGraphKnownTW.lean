@@ -185,7 +185,7 @@ an answer that `ClosedRep` relates to `a` (`ClosedSem`, what `close` establishes
 sizes: the context and member suffixes, first edges and distinct walked members (`givenBudget`), the parts of the keys the request supplies
 (`reqParts`), and the distinct supplied paths used for row chains. The given keys are already held in the heap. -/
 theorem known_graph_closed_build {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
-    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
+    (hS : Setup c A L) (hT : TotalLaw c es) (he : e ∈ es)
     (hcl : ClosedSem (c.widening A L) a e.place .reaches)
     (hC : CEnv nodes W (c.widening A L) L heap ps) (held : OwnKeysHeld heap a)
     (hrep : ClosedRep W.ctx.request.values.val heap ps cl a)
@@ -212,7 +212,7 @@ theorem known_graph_closed_build {c : Ctx} {A : Annotations} {es : List Entry} {
   exact ⟨built,h1, h2, h3, h4, size, h5, fun k => (h6 k).trans (hK k).symm⟩
 
 theorem known_graph_closed {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
-    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
+    (hS : Setup c A L) (hT : TotalLaw c es) (he : e ∈ es)
     (hcl : ClosedSem (c.widening A L) a e.place .reaches)
     (hC : CEnv nodes W (c.widening A L) L heap ps) (held : OwnKeysHeld heap a)
     (hrep : ClosedRep W.ctx.request.values.val heap ps cl a)

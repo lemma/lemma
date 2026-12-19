@@ -265,37 +265,6 @@ theorem Ranked.canon_innermost_body {P : Program} {A : Annotations}
   refine (Ranked.body_canonical_iff hΓ hb h0).mpr ⟨al, ab, hp, hbl, hbb, r0, ?_, r1⟩
   exact (Typed.canonical_has_iff hΓ h0).mp ⟨E, T₀, hl, hty⟩
 
-/-! ## The lengths: the walk is deterministic -/
-
-/-- Each step of `Expr.LongStep` is a function of the node, the context and the index. -/
-theorem longStep_det {c : Nat × Bool × List Nat} {n : Expr × Ann} {i : Nat}
-    {c1 c2 : Nat × Bool × List Nat} {n1 n2 : Expr × Ann}
-    (s1 : Expr.LongStep c n i c1 n1) (s2 : Expr.LongStep c n i c2 n2) : c1 = c2 ∧ n1 = n2 := by
-  obtain ⟨p1, a1, f1, g1, h1⟩ := s1
-  obtain ⟨p2, a2, f2, g2, h2⟩ := s2
-  exact ⟨Prod.ext (f1.trans f2.symm) (Prod.ext (g1.trans g2.symm) (h1.trans h2.symm)),
-    Prod.ext (Option.some.inj (p1.symm.trans p2)) (Option.some.inj (a1.symm.trans a2))⟩
-
-/-- A walk of a path of `Expr.LongStep` ends at one node and one context. -/
-theorem longWalk_det :
-    ∀ (ns : List Nat) (c : Nat × Bool × List Nat) (n : Expr × Ann)
-      (c1 c2 : Nat × Bool × List Nat) (n1 n2 : Expr × Ann),
-      Walk Expr.LongStep ns c n c1 n1 → Walk Expr.LongStep ns c n c2 n2 → c1 = c2 ∧ n1 = n2 := by
-  intro ns
-  induction ns with
-  | nil =>
-    intro c n c1 c2 n1 n2 w1 w2
-    obtain ⟨rfl, rfl⟩ := w1
-    obtain ⟨rfl, rfl⟩ := w2
-    exact ⟨rfl, rfl⟩
-  | cons i ns ih =>
-    intro c n c1 c2 n1 n2 w1 w2
-    obtain ⟨d1, m1, s1, w1⟩ := w1
-    obtain ⟨d2, m2, s2, w2⟩ := w2
-    obtain ⟨hd, hm⟩ := longStep_det s1 s2
-    subst hd hm
-    exact ih d1 m1 c1 c2 n1 n2 w1 w2
-
 end Scoped
 
 end Lemma.Ir

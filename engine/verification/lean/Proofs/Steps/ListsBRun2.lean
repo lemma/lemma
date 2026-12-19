@@ -21,7 +21,7 @@ def EWTailSpec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (place : eval.ou
     (ts' : List Thunk) (xs : List Value),
     List.Forall₂ (ThunkRep ctx.program.exprs.nodes.val heap) (ids ts) ts' →
     List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap) (ids vs) xs →
-    ts'.length ≤ 2 ^ 30 → xs.length = ts'.length → S xs →
+    ts'.length ≤ (Usize.max / 64) → xs.length = ts'.length → S xs →
     (F ts' xs = none ∧ ∃ e', ewTail ctx heap place kind ts vs reads1 = .fail e') ∨
     (∃ o', F ts' xs = some o' ∧
       ewTail ctx heap place kind ts vs reads1 ⦃ r =>
@@ -81,8 +81,8 @@ theorem ewPost_done {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
     EWPost nodes heap memo Φ e l body F (eval.outcome.Stepped.Done rs o, heap') :=
   ⟨hext, hwf, hsm, h⟩
 
-theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (Φ : Frame) (e l body : Expr) (xl xb : Usize)
     (kind : eval.steps_lists.Kind) (F : List Thunk → List Value → Option Outcome)
     (g : Nat → Nat)

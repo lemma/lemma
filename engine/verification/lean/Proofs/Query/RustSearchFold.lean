@@ -1,6 +1,7 @@
 module
 
 public import Proofs.Query.RustSearchGather
+public import Proofs.Query.WorldStep
 
 /-! The strict makers folded per operand
 (`strict_fold` of `astep.rs`), the abstract side.
@@ -35,7 +36,7 @@ namespace AbsStep
 open Classical
 open QueryDepthW Family Decide RecordJoin
 
-variable {w : World}
+variable {w : Late.World}
 
 /-- The rep that `strict_fold` gives from the reps `xs` of its operands, whether the maker is
 `violate`, and the rep `sv` of its search in the mode `values`. -/
@@ -59,8 +60,8 @@ variable {π : Place} {ps : List Place} {op : List Outcome → Option Outcome}
   {f : List Value → Option Outcome} {R : Place → ARec}
 
 /-- The final flag of a set that is not `Top` says whether it may have no value. -/
-theorem rep_isFin {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (ht : a.rep.isTop = false) :
-    a.rep.isFin = true ↔ ∃ o, MayOut w ρ o ∧ o.NoValue := by
+theorem rep_isFin {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (ht : a.rep.isTop = false) :
+    a.rep.isFin = true ↔ ∃ o, Late.MayOut w ρ o ∧ o.NoValue := by
   rw [← rep_mayViolation h]
   rcases hr : a.rep with p | r | ⟨g, p⟩
   · rw [hr] at ht
@@ -69,8 +70,8 @@ theorem rep_isFin {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (ht : a.rep.isTo
   · rfl
 
 /-- `foldValues` of a set that is not `Top` says whether it may be a value. -/
-theorem rep_foldValues {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (ht : a.rep.isTop = false) :
-    a.rep.foldValues = true ↔ ∃ u, MayOut w ρ (.val u) := by
+theorem rep_foldValues {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (ht : a.rep.isTop = false) :
+    a.rep.foldValues = true ↔ ∃ u, Late.MayOut w ρ (.val u) := by
   have hv := rep_hasValues h
   rw [ht] at hv
   simp only [true_and] at hv
@@ -82,14 +83,14 @@ theorem rep_foldValues {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (ht : a.rep
   · rfl
 
 theorem stepOut_out (hR : OpRule w π ps op) {o : Outcome} :
-    StepOut w π o ↔ Out w ps op o ∧ o.DepthLE w.depthLimit :=
+    StepOut w π o ↔ Out w ps op o :=
   out_iff hR o
 
 theorem any_map_iff (g : ARep → Bool) :
     (ps.map fun ρ => (R ρ).rep).any g = true ↔ ∃ ρ ∈ ps, g (R ρ).rep = true := by
   simp
 
-variable (hR : OpRule w π ps op) (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
+variable (hR : OpRule w π ps op) (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ))
 include hR hA
 
 /-- **Empty**: an operand with no outcome gives no outcome. -/
@@ -98,11 +99,11 @@ theorem fold_empty_none (he : (ps.map fun ρ => (R ρ).rep).any ARep.isEmptyB = 
   obtain ⟨ρ, hρ, hb⟩ := (any_map_iff _).mp he
   intro ho
   exact fold_empty hρ (fun x hx => (rep_isEmpty (hA ρ hρ)).mp hb ⟨x, hx⟩) o
-    ((stepOut_out hR).mp ho).1
+    ((stepOut_out hR).mp ho)
 
 omit hR in
 theorem fold_some (he : (ps.map fun ρ => (R ρ).rep).any ARep.isEmptyB = false) :
-    ∀ ρ ∈ ps, ∃ x, MayOut w ρ x := by
+    ∀ ρ ∈ ps, ∃ x, Late.MayOut w ρ x := by
   intro ρ hρ
   by_contra hn
   have := (rep_isEmpty (hA ρ hρ)).mpr hn
@@ -114,13 +115,13 @@ theorem fold_some (he : (ps.map fun ρ => (R ρ).rep).any ARep.isEmptyB = false)
 /-- **Top**: over operands with outcomes, a `Top` operand makes the maker `Top` with no parts, its
 values being rigid. -/
 theorem fold_top_exact (hS : StrictLike ps op f)
-    (hrig : ∀ M rs v, AStep w M π rs (.val v) → Valid w M rs → v.Rigid)
+    (hrig : ∀ M rs v, Late.AStep w M π rs (.val v) → Valid w M rs → v.Rigid)
     (he : (ps.map fun ρ => (R ρ).rep).any ARep.isEmptyB = false)
     (ht : (ps.map fun ρ => (R ρ).rep).any ARep.isTop = true) :
     Exact (Clo (StepOut w π)) (.top AParts.empty) ∧ ∃ o, StepOut w π o := by
   obtain ⟨ρ, hρ, hb⟩ := (any_map_iff _).mp ht
-  obtain ⟨o, ho, hp, hd⟩ := fold_top hS (fold_some hA he) hρ ((rep_isTop (hA ρ hρ)).mp hb)
-  have hso : StepOut w π o := (stepOut_out hR).mpr ⟨ho, hd⟩
+  obtain ⟨o, ho, hp⟩ := fold_top hS (fold_some hA he) hρ ((rep_isTop (hA ρ hρ)).mp hb)
+  have hso : StepOut w π o := (stepOut_out hR).mpr ho
   have nr : ∀ v, StepOut w π (.val v) → v.Rigid := by
     rintro v ⟨M, rs, hA', hV⟩
     exact hrig M rs v hA' hV
@@ -137,7 +138,7 @@ theorem fold_noPresent (hS : StrictLike ps op f) (hf : ∀ vs o, f vs = some o �
     (ht : (ps.map fun ρ => (R ρ).rep).any ARep.isTop = false) {o : Outcome} (ho : StepOut w π o) :
     ¬ o.HasPresent := by
   intro hp
-  obtain ⟨ρ, hρ, hm⟩ := fold_present hS hf ((stepOut_out hR).mp ho).1 hp
+  obtain ⟨ρ, hρ, hm⟩ := fold_present hS hf ((stepOut_out hR).mp ho) hp
   have h1 := (rep_isTop (hA ρ hρ)).mpr hm
   have h2 : (ps.map fun ρ => (R ρ).rep).any ARep.isTop = true :=
     (any_map_iff _).mpr ⟨ρ, hρ, h1⟩
@@ -159,13 +160,13 @@ omit hR in
 /-- The final flag of the operands: one may have no value. -/
 theorem fold_fin_iff (ht : (ps.map fun ρ => (R ρ).rep).any ARep.isTop = false) :
     (ps.map fun ρ => (R ρ).rep).any ARep.isFin = true ↔
-      ∃ ρ ∈ ps, ∃ x, MayOut w ρ x ∧ x.NoValue := by
+      ∃ ρ ∈ ps, ∃ x, Late.MayOut w ρ x ∧ x.NoValue := by
   rw [any_map_iff]
   exact exists_congr fun ρ => and_congr_right fun hρ =>
     rep_isFin (hA ρ hρ) (fold_notTop ht ρ hρ)
 
 /-- The violations of the maker that an operand gives, when one may give one. -/
-def FinOut (w : World) (π : Place) (fin : Bool) (o : Outcome) : Prop :=
+def FinOut (w : Late.World) (π : Place) (fin : Bool) (o : Outcome) : Prop :=
   fin = true ∧ StepOut w π o ∧ o.NoValue
 
 /-- The rep of the final flag (`gathered.rep` before the values): exact for `FinOut`. -/
@@ -181,8 +182,7 @@ theorem fold_fin_exact (hS : StrictLike ps op f) (hf : ∀ vs o, f vs = some o �
     obtain ⟨ρ, hρ, x, hx, hxn⟩ := (fold_fin_iff hA ht).mp hfin
     obtain ⟨o, ho, hon⟩ := (fold_violation hS (fold_some hA he)).mpr
       (Or.inl ⟨ρ, hρ, x, hx, hxn⟩)
-    have hd : o.DepthLE w.depthLimit := depth_noValue hon _
-    have hso : StepOut w π o := (stepOut_out hR).mpr ⟨ho, hd⟩
+    have hso : StepOut w π o := (stepOut_out hR).mpr ho
     have hnp : ∀ o, FinOut w π true o → ¬ o.HasPresent := fun o h =>
       fold_noPresent hR hA hS hf ht h.2.1
     have hnv : ∀ v, ¬ FinOut w π true (.val v) := fun v h => h.2.2 v rfl
@@ -197,20 +197,20 @@ theorem fold_fin_exact (hS : StrictLike ps op f) (hf : ∀ vs o, f vs = some o �
       (fun v hv => by simp [AParts.empty] at hv)
 
 /-- **The outcomes**, when no operand is empty or `Top`: the violations of the operands and the
-outcomes of the values within the depth limit. -/
+outcomes of the values. -/
 theorem fold_union (hS : StrictLike ps op f)
     (ht : (ps.map fun ρ => (R ρ).rep).any ARep.isTop = false) (o : Outcome) :
     StepOut w π o ↔ Union (FinOut w π ((ps.map fun ρ => (R ρ).rep).any ARep.isFin))
-      (fun o => ValOut w ps f o ∧ o.DepthLE w.depthLimit) o := by
+      (fun o => ValOut w ps f o) o := by
   constructor
   · intro ho
-    obtain ⟨hout, hd⟩ := (stepOut_out hR).mp ho
+    have hout := (stepOut_out hR).mp ho
     rcases fold_cases hS hout with hv | ⟨hon, ρ, hρ, x, hx, hxn⟩
-    · exact Or.inr ⟨hv, hd⟩
+    · exact Or.inr hv
     · exact Or.inl ⟨(fold_fin_iff hA ht).mpr ⟨ρ, hρ, x, hx, hxn⟩, ho, hon⟩
-  · rintro (⟨-, ho, -⟩ | ⟨⟨M, vs, hg, hV, hfv⟩, hd⟩)
+  · rintro (⟨-, ho, -⟩ | ⟨M, vs, hg, hV, hfv⟩)
     · exact ho
-    · exact (stepOut_out hR).mpr ⟨⟨M, ⟨_, hg, by rw [hS.vals]; exact hfv⟩, hV⟩, hd⟩
+    · exact (stepOut_out hR).mpr ⟨M, ⟨_, hg, by rw [hS.vals]; exact hfv⟩, hV⟩
 
 omit hR in
 /-- An operand that may be no value: the operation on values gives nothing. -/
@@ -234,12 +234,12 @@ theorem fold_violate_exact (hS : StrictLike ps op f)
     (ht : (ps.map fun ρ => (R ρ).rep).any ARep.isTop = false)
     (hv : (ps.map fun ρ => (R ρ).rep).all ARep.foldValues = true) :
     Exact (Clo (StepOut w π)) (.plain true AParts.empty) ∧ ∃ o, StepOut w π o := by
-  have hval : ∀ ρ ∈ ps, ∃ u, MayOut w ρ (.val u) := by
+  have hval : ∀ ρ ∈ ps, ∃ u, Late.MayOut w ρ (.val u) := by
     intro ρ hρ
     refine (rep_foldValues (hA ρ hρ) (fold_notTop ht ρ hρ)).mp ?_
     exact List.all_eq_true.mp hv _ (List.mem_map.mpr ⟨ρ, hρ, rfl⟩)
-  let ch : Place → Value := fun r => if h : ∃ u, MayOut w r (.val u) then h.choose else .bool true
-  have hch : ∀ ρ ∈ ps, MayOut w ρ (.val (ch ρ)) := by
+  let ch : Place → Value := fun r => if h : ∃ u, Late.MayOut w r (.val u) then h.choose else .bool true
+  have hch : ∀ ρ ∈ ps, Late.MayOut w ρ (.val (ch ρ)) := by
     intro ρ hρ
     simp only [ch, hval ρ hρ, ↓reduceDIte]
     exact (hval ρ hρ).choose_spec
@@ -248,10 +248,10 @@ theorem fold_violate_exact (hS : StrictLike ps op f)
     rw [List.map_map]
     exact gets_fun (fun r => Outcome.val (ch r)) ps
   have hso : StepOut w π o := (stepOut_out hR).mpr
-    ⟨⟨_, ⟨_, hg, by rw [hS.vals]; exact hfo⟩, valid_fun hch⟩, depth_noValue hon _⟩
+    ⟨_, ⟨_, hg, by rw [hS.vals]; exact hfo⟩, valid_fun hch⟩
   have nv : ∀ v, ¬ StepOut w π (.val v) := by
     intro v h
-    rcases fold_cases hS ((stepOut_out hR).mp h).1 with ⟨M, vs, -, -, hfv⟩ | ⟨hn, -⟩
+    rcases fold_cases hS ((stepOut_out hR).mp h) with ⟨M, vs, -, -, hfv⟩ | ⟨hn, -⟩
     · obtain ⟨o', ho', hn', -⟩ := hf vs
       rw [hfv] at ho'
       cases ho'
@@ -291,18 +291,25 @@ theorem folded_bodyOp {π : Place} (hk : Folded π.expr) :
   obtain ⟨Φ, x⟩ := π
   cases x <;> first | exact hk.elim | cases hb
 
-/-- The steps of a folded maker within the depth limit are those of its `OpRule`. -/
+theorem folded_bodyOp? {π : Place} (hk : Folded π.expr) : π.expr.bodyOp? = none := by
+  obtain ⟨Φ, x⟩ := π
+  cases x <;> first | exact hk.elim | rfl
+
+theorem folded_through {π : Place} (hk : Folded π.expr) : π.expr.through? = none := by
+  obtain ⟨Φ, x⟩ := π
+  cases x <;> first | exact hk.elim | rfl
+
+/-- The steps of a folded maker are those of its `OpRule`. -/
 theorem step_opRule {π : Place} {ps : List Place} {op : List Outcome → Option Outcome}
-    (hk : Folded π.expr) (hR : OpRule w π ps op) {M : Memo} {rs : List Place} {o : Outcome}
-    (hd : o.DepthLE w.depthLimit) :
+    (hk : Folded π.expr) (hR : OpRule w π ps op) {M : Memo} {rs : List Place} {o : Outcome} :
     Step w.ctx M π rs o ↔ rs = ps ∧ ∃ os, Gets M ps os ∧ op os = some o := by
   constructor
   · intro h
-    obtain ⟨h1, h2, -⟩ := (hR M rs o).mp (AStep.step h (folded_notElement hk) (folded_bodyOp hk) hd)
-    exact ⟨h1, h2⟩
+    exact (hR M rs o).mp (Late.AStep.step h (folded_notElement hk) (folded_bodyOp hk)
+      fun x hx => by rw [folded_through hk] at hx; cases hx)
   · rintro ⟨hrs, hg⟩
     rw [hrs]
-    have hA := (hR M ps o).mpr ⟨rfl, hg, hd⟩
+    have hA := (hR M ps o).mpr ⟨rfl, hg⟩
     cases hA with
     | step h => exact h
     | supplied => exact hk.elim
@@ -314,27 +321,27 @@ theorem step_opRule {π : Place} {ps : List Place} {op : List Outcome → Option
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> rw [h] at hk <;> exact hk.elim
 
 /-- **The search in the mode `values`** of a folded maker whose operands are not `Top`: the
-outcomes of its complete branches are those of the operation on values, within the depth limit. -/
+outcomes of its complete branches are those of the operation on values. -/
 theorem witOut_values {π : Place} {ps : List Place} {op : List Outcome → Option Outcome}
     {f : List Value → Option Outcome} {R : Place → ARec} (hk : Folded π.expr)
-    (hR : OpRule w π ps op) (hS : StrictLike ps op f) (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
+    (hR : OpRule w π ps op) (hS : StrictLike ps op f) (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ))
     (ht : (ps.map fun ρ => (R ρ).rep).any ARep.isTop = false) (o : Outcome) :
-    WitOut w R .values π o ↔ ValOut w ps f o ∧ o.DepthLE w.depthLimit := by
+    WitOut w R .values π o ↔ ValOut w ps f o := by
   have hnt : ∀ ρ ∈ ps, ∀ p, (R ρ).rep ≠ .top p := by
     intro ρ hρ p hp
     have := fold_notTop ht ρ hρ
     rw [hp] at this
     cases this
   constructor
-  · rintro ⟨-, M, rs, hW, -, hs, hd⟩
-    obtain ⟨rfl, os, hg, hop⟩ := (step_opRule hk hR hd).mp hs
-    refine ⟨(fold_values hS w.ctx hA hnt o).mpr ⟨M, fun ρ hρ => ?_, os, hg, hop⟩, hd⟩
+  · rintro ⟨-, M, rs, hW, -, hs⟩
+    obtain ⟨rfl, os, hg, hop⟩ := (step_opRule hk hR).mp hs
+    refine (fold_values hS w.ctx hA hnt o).mpr ⟨M, fun ρ hρ => ?_, os, hg, hop⟩
     obtain ⟨x, hx⟩ := gets_mem_left hg hρ
     exact ⟨x, hx, hW ρ hρ x hx⟩
-  · rintro ⟨hv, hd⟩
+  · intro hv
     obtain ⟨M, hW, os, hg, hop⟩ := (fold_values hS w.ctx hA hnt o).mp hv
-    refine ⟨folded_notElement hk, M, ps, fun ρ hρ x hx => ?_, hA, (step_opRule hk hR hd).mpr
-      ⟨rfl, os, hg, hop⟩, hd⟩
+    refine ⟨folded_notElement hk, M, ps, fun ρ hρ x hx => ?_, hA, (step_opRule hk hR).mpr
+      ⟨rfl, os, hg, hop⟩⟩
     obtain ⟨y, hy, hw⟩ := hW ρ hρ
     rw [hx] at hy
     cases hy
@@ -349,9 +356,9 @@ maker, and its flag `any` says whether the maker has one. `sv`, `svAny`: what th
 theorem foldRep_exact {π : Place} {ps : List Place} {op : List Outcome → Option Outcome}
     {f : List Value → Option Outcome} {R : Place → ARec} {eqv : Value → Value → Bool}
     (heqv : ∀ r s, r.Rigid → s.Rigid → (eqv r s = true ↔ r = s)) (hk : Folded π.expr)
-    (hR : OpRule w π ps op) (hS : StrictLike ps op f) (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
+    (hR : OpRule w π ps op) (hS : StrictLike ps op f) (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ))
     (hf : ∀ vs o, f vs = some o → ¬ o.HasPresent)
-    (hrig : ∀ M rs v, AStep w M π rs (.val v) → Valid w M rs → v.Rigid)
+    (hrig : ∀ M rs v, Late.AStep w M π rs (.val v) → Valid w M rs → v.Rigid)
     (violate : Bool) (hvi : violate = true → ∀ vs, ∃ o, f vs = some o ∧ o.NoValue)
     {sv : ARep} {svAny : Bool}
     (hsv : (ps.map fun ρ => (R ρ).rep).any ARep.isEmptyB = false →
@@ -374,7 +381,7 @@ theorem foldRep_exact {π : Place} {ps : List Place} {op : List Outcome → Opti
           obtain ⟨ρ, hρ, x, hx, hxn⟩ := (fold_fin_iff hA ht).mp hb
           obtain ⟨o, ho, hon⟩ := (fold_violation hS (fold_some hA he)).mpr
             (Or.inl ⟨ρ, hρ, x, hx, hxn⟩)
-          exact ⟨o, hb, (stepOut_out hR).mpr ⟨ho, depth_noValue hon _⟩, hon⟩
+          exact ⟨o, hb, (stepOut_out hR).mpr ho, hon⟩
         · rintro ⟨o, hb, -⟩
           exact hb
       cases hv : (ps.map fun ρ => (R ρ).rep).all ARep.foldValues
@@ -385,7 +392,7 @@ theorem foldRep_exact {π : Place} {ps : List Place} {op : List Outcome → Opti
           intro o
           rw [fold_union hR hA hS ht o]
           constructor
-          · rintro (h | ⟨h, -⟩)
+          · rintro (h | h)
             · exact h
             · exact (fold_noValues hA ht hv o h).elim
           · exact Or.inl
@@ -434,7 +441,8 @@ namespace Lemma.Link.QuerySearch
 
 open Lemma.Link Lemma.Link.TableSpec Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Ir
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family Lemma.Ir.RecordJoin Lemma.Ir.AbsStep
-open Lemma.Link.QueryWorld (repRep_mono)
+open Lemma.Link.WorldMono (repRep_mono)
+open Lemma.Link.WorldEnsure (Fit repRep_size)
 
 /-! ## `operand_kind` and the first loop of `strict_fold` -/
 
@@ -859,17 +867,35 @@ theorem strict_fold_loop1_spec {nodes : List ir.program.Node} {heap : eval.heap.
 
 /-! ## `strict_fold` -/
 
-/-- What `search` gives when every place it needs is given:
-the heap grows, the table of depths holds, the rep gathered is exact for the closure of the outcomes
-of the complete branches (`WitOut`), the reads are those of the branches (`WitRead`), each once,
-and `any` says whether a branch completed within the depth limit. -/
-def SearchOk (nodes : List ir.program.Node) (w : World) (R : Place → ARec) (m : Mode) (π : Place)
-    (heap heap' : eval.heap.Heap) (depths' : eval.query.table.DepthTable)
-    (g : eval.query.astep.Gathered) : Prop :=
-  HeapExtends heap heap' ∧ WfHeap nodes heap' ∧ CellsSmall heap' ∧ DepthRep nodes heap' depths' ∧
-    ∃ sv rs, GatheredRep nodes heap' g sv rs g.any ∧ Exact (Clo (WitOut w R m π)) sv ∧
-      (∀ ρ, ρ ∈ rs ↔ WitRead w R m π ρ) ∧ (g.any = true ↔ ∃ o, WitOut w R m π o) ∧
-      sv.size + 2 ≤ Usize.max
+/-- What a run on the heap keeps: the heap only grows, and stays well formed with small cells. -/
+def Kept (nodes : List ir.program.Node) (heap heap' : eval.heap.Heap) : Prop :=
+  HeapExtends heap heap' ∧ WfHeap nodes heap' ∧ CellsSmall heap'
+
+theorem Kept.trans {nodes : List ir.program.Node} {h1 h2 h3 : eval.heap.Heap}
+    (a : Kept nodes h1 h2) (b : Kept nodes h2 h3) : Kept nodes h1 h3 :=
+  ⟨heapExtends_trans a.1 b.1, b.2⟩
+
+theorem Kept.refl {nodes : List ir.program.Node} {heap : eval.heap.Heap} (hw : WfHeap nodes heap)
+    (hc : CellsSmall heap) : Kept nodes heap heap :=
+  ⟨heapExtends_refl heap, hw, hc⟩
+
+/-- What `search` gives when every place it needs is given: the heap has room but for the witnesses
+of one place, the rep gathered is exact for the closure of the outcomes of the complete branches
+(`WitOut`), the reads are those of the branches (`WitRead`), each once, and `any` says whether a
+branch completed. -/
+def SearchOk (nodes : List ir.program.Node) (w : Late.World) (R : Place → ARec) (m : Mode) (π : Place)
+    (heap' : eval.heap.Heap) (g : eval.query.astep.Gathered) : Prop :=
+  Fit heap' 5 ∧ ∃ sv rs, GatheredRep nodes heap' g sv rs g.any ∧ Exact (Clo (WitOut w R m π)) sv ∧
+    (∀ ρ, ρ ∈ rs ↔ WitRead w R m π ρ) ∧ (g.any = true ↔ ∃ o, WitOut w R m π o)
+
+/-- A heap that has room but for a few cells has room for the sizes of its reps. -/
+theorem fit_size {nodes : List ir.program.Node} {heap : eval.heap.Heap} (hf : Fit heap 5)
+    {r : eval.query.table.Rep} {A : ARep} (h : RepRep nodes heap r A) :
+    2 * A.size + 64 ≤ Usize.max := by
+  have h1 := repRep_size h
+  have h2 : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
+  unfold Fit at hf
+  omega
 
 theorem aRep_same_symm : ∀ {a b : ARep}, ARep.Same a b → ARep.Same b a
   | .top _, .top _, ⟨h1, h2, h3⟩ => ⟨fun v => (h1 v).symm, fun j => (h2 j).symm, fun v => (h3 v).symm⟩
@@ -882,13 +908,13 @@ theorem finRep_size (b : Bool) :
   cases b <;> rfl
 
 /-- The reads of a folded maker: its operands, when it has an outcome. -/
-theorem fold_reads_iff {w : World} {π : Place} {πs : List Place}
+theorem fold_reads_iff {w : Late.World} {π : Place} {πs : List Place}
     {op : List Outcome → Option Outcome} (hR : OpRule w π πs op) (any : Bool)
     (hany : any = true ↔ ∃ o, StepOut w π o) (ρ : Place) :
     ρ ∈ (if any then readsAdd [] πs else []) ↔
-      ∃ M rs o, AStep w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs := by
+      ∃ M rs o, Late.AStep w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs := by
   rw [reads_iff hR ρ]
-  have hs : (∃ o, Out w πs op o ∧ o.DepthLE w.depthLimit) ↔ ∃ o, StepOut w π o :=
+  have hs : (∃ o, Out w πs op o) ↔ ∃ o, StepOut w π o :=
     exists_congr fun o => (stepOut_out hR).symm
   rw [hs, ← hany]
   cases any <;> simp [mem_readsAdd]
@@ -898,13 +924,6 @@ theorem nodup_fold_reads (any : Bool) (πs : List Place) :
   cases any
   · exact List.nodup_nil
   · exact nodup_readsAdd List.nodup_nil πs
-
-/-- **Determinism of `strict_fold`**: it ends `Err` exactly when an operand it reads in order
-(`readPrefix`) has no set given. -/
-def FoldDet (ps : List Place) (R : Place → ARec) (πs : List Place)
-    (x : core.result.Result eval.query.astep.AResult eval.outcome.Place) : Prop :=
-  (∀ q, x = .Err q → ∃ ρ ∈ readPrefix ps R πs, ρ ∉ ps) ∧
-    ∀ res, x = .Ok res → ∀ ρ ∈ readPrefix ps R πs, ρ ∈ ps
 
 open Classical in
 /-- The first operand not given, every one before it given with a set that is not empty, is read
@@ -926,62 +945,116 @@ theorem mem_readPrefix_of_first {ps : List Place} {R : Place → ARec} :
     exact Or.inr (mem_readPrefix_of_first (by simpa using hk)
       fun j hj ρ hρ => hpre (j + 1) (by omega) ρ (by simpa using hρ))
 
+theorem strict_fold_loop2_eq : @eval.query.astep.strict_fold_loop2 = eval.query.astep.strict_fold_loop1 := rfl
+theorem strict_fold_loop3_eq : @eval.query.astep.strict_fold_loop3 = eval.query.astep.strict_fold_loop1 := rfl
+theorem strict_fold_loop4_eq : @eval.query.astep.strict_fold_loop4 = eval.query.astep.strict_fold_loop1 := rfl
+
+/-- What `strict_fold` gives for a maker at `π`: its result. -/
+def FoldOk (nodes : List ir.program.Node) (w : Late.World) (π : Place) (heap' : eval.heap.Heap)
+    (res : eval.query.astep.AResult) : Prop :=
+  ∃ a rds, RepRep nodes heap' res.rep a ∧ Exact (Clo (StepOut w π)) a ∧
+    List.Forall₂ (PlaceRep nodes heap') res.reads.val rds ∧ rds.Nodup ∧
+    ∀ ρ, ρ ∈ rds ↔ ∃ M rs o, Late.AStep w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs
+
+/-- The end of `strict_fold` when the maker has no outcome: no reads. -/
+theorem fold_end_none {nodes : List ir.program.Node} {heap : eval.heap.Heap} {w : Late.World}
+    {π : Place} {πs : List Place} {op : List Outcome → Option Outcome} (hR : OpRule w π πs op)
+    {g : eval.query.astep.Gathered} {a : ARep} (hg : GatheredRep nodes heap g a [] false)
+    (hex : Exact (Clo (StepOut w π)) a) (hno : ¬ ∃ o, StepOut w π o) :
+    eval.query.astep.Gathered.into_result g ⦃ res => FoldOk nodes w π heap res ⦄ := by
+  simp only [eval.query.astep.Gathered.into_result, spec_ok]
+  refine ⟨a, [], hg.1, hex, hg.2.1.1, List.nodup_nil, fun ρ => ?_⟩
+  have := fold_reads_iff hR false (by simpa using hno) ρ
+  simpa using this
+
 open Classical in
-/-- **`strict_fold`** (the representation premises `st`, `S1`, `S2` and the reads, for a folded maker): it reads
-the operands in order and stops at an operand given with an empty set (the maker has no outcome
-then); when an operand before that is not given, the first one is the error, every operand before
-it given with a set that is not empty; otherwise the rep is exact for the closure of the
-outcomes of the maker (`StepOut`) and the reads are its operands, each once, when it has an outcome.
-`hs`: what the search in the mode `values` gives (`SearchOk`). -/
+/-- The end of `strict_fold` when the maker has an outcome: the reads are the operands. -/
+theorem fold_end_some {nodes : List ir.program.Node} {heap : eval.heap.Heap} {w : Late.World}
+    (hn : WfExprs nodes) (hw : WfHeap nodes heap)
+    {π : Place} {πs : List Place} {op : List Outcome → Option Outcome} (hR : OpRule w π πs op)
+    {g : eval.query.astep.Gathered} {a : ARep} (hg : GatheredRep nodes heap g a [] true)
+    (hex : Exact (Clo (StepOut w π)) a) (hso : ∃ o, StepOut w π o)
+    {ops : alloc.vec.Vec eval.outcome.Place} (ho : List.Forall₂ (PlaceRep nodes heap) ops.val πs)
+    (hroom : πs.dedup.length + 2 ≤ Usize.max) :
+    ∃ g', eval.query.astep.strict_fold_loop1 ops g 0#usize = ok g' ∧
+      eval.query.astep.Gathered.into_result g' ⦃ res => FoldOk nodes w π heap res ⦄ := by
+  obtain ⟨g2, he, hg2, -⟩ := spec_imp_exists (strict_fold_loop1_spec hn hw hg ho (by
+    have := length_readsAdd_distinct List.nodup_nil πs
+    simp only [List.length_nil, Nat.zero_add] at this
+    omega))
+  refine ⟨g2, he, ?_⟩
+  simp only [eval.query.astep.Gathered.into_result, spec_ok]
+  refine ⟨a, readsAdd [] πs, hg2.1, hex, hg2.2.1.1, nodup_readsAdd List.nodup_nil πs, fun ρ => ?_⟩
+  have := fold_reads_iff hR true (by simpa using hso) ρ
+  simpa using this
+
+/-- What `strict_fold` gives: a place that has no set is the first operand with none, and every
+operand before it has a set that is not empty; it stops only for the room. -/
+def FoldPost (nodes : List ir.program.Node) (w : Late.World) (ps : List Place) (R : Place → ARec)
+    (π : Place) (πs : List Place) (ops : List eval.outcome.Place) (heap : eval.heap.Heap)
+    (r : core.result.Result eval.query.astep.AResult eval.query.table.Halt × eval.heap.Heap) :
+    Prop :=
+  Kept nodes heap r.2 ∧
+    (∀ q, r.1 = .Err (.Need q) → ∃ k : Nat, ops[k]? = some q ∧ FirstMissing ps πs k ∧
+      ∀ j < k, ∀ ρ, πs[j]? = some ρ → (R ρ).rep.isEmptyB = false) ∧
+    (∀ s, r.1 = .Err (.Stop s) → s = .Index) ∧
+    ∀ res, r.1 = .Ok res → FoldOk nodes w π r.2 res
+
+theorem foldPost_ok {nodes : List ir.program.Node} {w : Late.World} {ps : List Place}
+    {R : Place → ARec} {π : Place} {πs : List Place} {ops : List eval.outcome.Place}
+    {heap heap' : eval.heap.Heap} (hk : Kept nodes heap heap')
+    {m : Result eval.query.astep.AResult} (h : m ⦃ res => FoldOk nodes w π heap' res ⦄) :
+    (do let a ← m
+        ok (core.result.Result.Ok (E := eval.query.table.Halt) a, heap'))
+      ⦃ r => FoldPost nodes w ps R π πs ops heap r ⦄ := by
+  refine spec_bind h ?_
+  intro res hres
+  rw [spec_ok]
+  exact ⟨hk, fun q hq => (nomatch hq), fun s hs => (nomatch hs), fun r hr => by cases hr; exact hres⟩
+
+open Classical in
+/-- **`strict_fold`** (the representation premises `st`, `S1`, `S2` and the reads, for a folded
+maker): it reads the operands in order and stops at an operand given with an empty set (the maker
+has no outcome then); when an operand before that is not given, the first one is the error, every
+operand before it given with a set that is not empty; otherwise the rep is exact for the closure of
+the outcomes of the maker (`StepOut`) and the reads are its operands, each once, when it has an
+outcome. `hs`: what the search in the mode `values` gives (`SearchOk`), or that it stops for the
+room. -/
 theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    {depths : eval.query.table.DepthTable} {limit : Usize} {rr : eval.query.astep.ReadReps}
+    {rr : eval.query.astep.ReadReps}
     {ps : List Place} {R : Place → ARec} {place : eval.outcome.Place} {π : Place}
-    {fold : eval.query.astep.Fold} {πs : List Place} {w : World}
-    {op : List Outcome → Option Outcome} {f : List Value → Option Outcome} {Gs : Nat}
+    {fold : eval.query.astep.Fold} {πs : List Place} {w : Late.World}
+    {op : List Outcome → Option Outcome} {f : List Value → Option Outcome}
     (hn : WfExprs ctx.program.exprs.nodes.val) (hw : WfHeap ctx.program.exprs.nodes.val heap)
-    (hsm : CellsSmall heap) (hd : DepthRep ctx.program.exprs.nodes.val heap depths)
+    (hsm : CellsSmall heap)
     (h : ReadRepsRep ctx.program.exprs.nodes.val heap rr ps R)
     (ho : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) fold.operands.val πs)
     (hk : Folded π.expr) (hR : OpRule w π πs op) (hS : StrictLike πs op f)
     (hf : ∀ vs o, f vs = some o → ¬ o.HasPresent)
-    (hrig : ∀ M rs v, AStep w M π rs (.val v) → Valid w M rs → v.Rigid)
+    (hrig : ∀ M rs v, Late.AStep w M π rs (.val v) → Valid w M rs → v.Rigid)
     (hvi : fold.violate = true → ∀ vs, ∃ o, f vs = some o ∧ o.NoValue)
-    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
+    (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ))
     (hs : fold.violate = false → (∀ ρ ∈ πs, ρ ∈ ps) → (πs.map fun ρ => (R ρ).rep).any ARep.isTop = false →
-      eval.query.astep.search heap depths { ctx := ctx, reps := rr, limit := limit } place
+      eval.query.astep.search heap { ctx := ctx, reps := rr } place
         .Values (Array.to_slice (Std.Array.empty eval.outcome.Entry))
         (alloc.vec.Vec.new eval.outcome.Place) ⦃ r =>
-        ∃ g, r.1 = .Ok g ∧ SearchOk ctx.program.exprs.nodes.val w R .values π heap r.2.1 r.2.2.1 g ∧
-          r.2.1.cells.val.length ≤ heap.cells.val.length + Gs ⦄)
-    (hroom : πs.dedup.length + 2 ≤ Usize.max) :
-    eval.query.astep.strict_fold ctx heap depths limit rr place fold ⦃ r =>
-      (HeapExtends heap r.2.1 ∧ WfHeap ctx.program.exprs.nodes.val r.2.1 ∧ CellsSmall r.2.1 ∧
-      DepthRep ctx.program.exprs.nodes.val r.2.1 r.2.2 ∧
-      (∀ q, r.1 = .Err q → ∃ k, fold.operands.val[k]? = some q ∧ FirstMissing ps πs k ∧
-        ∀ j < k, ∀ ρ, πs[j]? = some ρ → (R ρ).rep.isEmptyB = false) ∧
-      (((∀ ρ ∈ πs, ρ ∈ ps) → ∃ res, r.1 = .Ok res) ∧ FoldDet ps R πs r.1) ∧
-      ∀ res, r.1 = .Ok res → ∃ a rds, RepRep ctx.program.exprs.nodes.val r.2.1 res.rep a ∧
-        Exact (Clo (StepOut w π)) a ∧
-        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) res.reads.val rds ∧ rds.Nodup ∧
-        ∀ ρ, ρ ∈ rds ↔ ∃ M rs o, AStep w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs) ∧
-      r.2.1.cells.val.length ≤ heap.cells.val.length + Gs ⦄ := by
+        Kept ctx.program.exprs.nodes.val heap r.2.1 ∧ (∀ q, r.1 ≠ .Err (.Need q)) ∧
+          (∀ s, r.1 = .Err (.Stop s) → s = .Index) ∧
+          ∀ g, r.1 = .Ok g → SearchOk ctx.program.exprs.nodes.val w R .values π r.2.1 g ⦄)
+    (hroom : (∀ ρ ∈ πs, ρ ∈ ps) → πs.dedup.length + 2 ≤ Usize.max) :
+    eval.query.astep.strict_fold ctx heap rr place fold ⦃ r =>
+      FoldPost ctx.program.exprs.nodes.val w ps R π πs fold.operands.val heap r ⦄ := by
   unfold eval.query.astep.strict_fold
+  simp only [strict_fold_loop2_eq, strict_fold_loop3_eq, strict_fold_loop4_eq]
+  have hkr := Kept.refl hw hsm
   refine spec_bind (strict_fold_loop0_spec hn hw h ho) ?_
   rintro ⟨e, t, fl, v, need⟩ ⟨hnone, hsome⟩
-  simp only [Std.uncurry_apply_pair]
+  simp only [uncurry]
   cases need with
   | some q =>
     simp only [spec_ok]
-    refine ⟨⟨heapExtends_refl heap, hw, hsm, hd, fun q' hq' => ?_, ⟨fun hall => ?_, fun q' hq' => ?_,
-      fun res hres => nomatch hres⟩,
-      fun res hres => nomatch hres⟩, Nat.le_add_right _ _⟩
-    · cases hq'
-      exact hsome q rfl
-    · obtain ⟨k, -, ⟨⟨π', hπ', hn'⟩, -⟩, -⟩ := hsome q rfl
-      exact absurd (hall π' (List.mem_of_getElem? hπ')) hn'
-    · cases hq'
-      obtain ⟨k, -, ⟨⟨σ, hσ, hσn⟩, hgv⟩, hne⟩ := hsome q rfl
-      exact ⟨σ, mem_readPrefix_of_first hσ fun j hj ρ hρ => ⟨hgv j hj ρ hρ, hne j hj ρ hρ⟩, hσn⟩
+    exact ⟨hkr, fun q' hq' => by cases hq'; exact hsome q rfl, fun s hs => (nomatch hs),
+      fun res hres => (nomatch hres)⟩
   | none =>
     obtain ⟨hpre, hfl⟩ := hnone rfl
     obtain ⟨g0, hg0, hg0r⟩ := spec_imp_exists (gathered_new_spec ctx.program.exprs.nodes.val heap)
@@ -995,17 +1068,10 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       have hno : ∀ o, ¬ StepOut w π o := fun o ho =>
         fold_empty (mem_of_mem_readPrefix hρ)
           (fun x hx => (Decide.rep_isEmpty (hA ρ (hpre ρ hρ))).mp hb ⟨x, hx⟩) o
-          ((stepOut_out hR).mp ho).1
-      simp only [hg0, bind_ok, ↓reduceIte, eval.query.astep.Gathered.into_result, spec_ok]
-      refine ⟨⟨heapExtends_refl heap, hw, hsm, hd, fun q hq => (by cases hq), ⟨fun _ => ⟨_, rfl⟩,
-        fun q hq => (by cases hq), fun _ _ => hpre⟩,
-        fun res hres => ?_⟩, Nat.le_add_right _ _⟩
-      cases hres
-      refine ⟨ARep.empty, [], hg0r.1,
-        exact_congr (clo_congr fun o => ⟨False.elim, hno o⟩) exact_empty, hg0r.2.1.1,
-        List.nodup_nil, fun ρ => ?_⟩
-      have := fold_reads_iff hR false (by simpa using hno) ρ
-      simpa using this
+          ((stepOut_out hR).mp ho)
+      simp only [hg0, bind_ok, ↓reduceIte]
+      exact foldPost_ok hkr (fold_end_none hR hg0r
+        (exact_congr (clo_congr fun o => ⟨False.elim, hno o⟩) exact_empty) (by simpa using hno))
     | false =>
       have hrp : readPrefix ps R πs = πs := by
         rcases readPrefix_self_or_stop (gs := ps) (R := R) πs with h' | ⟨ρ, hρ, hs⟩
@@ -1018,7 +1084,7 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
           cases this
       rw [hrp] at hpre hfl
       have hall : ∀ ρ ∈ πs, ρ ∈ ps := hpre
-      have hAπ : ∀ ρ ∈ πs, ARec.Rep w ρ (R ρ) := fun ρ hρ => hA ρ (hall ρ hρ)
+      have hAπ : ∀ ρ ∈ πs, Late.ARec.Rep w ρ (R ρ) := fun ρ hρ => hA ρ (hall ρ hρ)
       obtain ⟨he, ht, hfin, hv⟩ : false = (πs.map fun ρ => (R ρ).rep).any ARep.isEmptyB ∧
           t = (πs.map fun ρ => (R ρ).rep).any ARep.isTop ∧
           fl = (πs.map fun ρ => (R ρ).rep).any ARep.isFin ∧
@@ -1029,135 +1095,132 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
         foldRep_exact (eqv := fun x y => @decide (x = y) (Classical.propDecidable _))
           (fun r s _ _ => by simp) hk hR hS hAπ hf hrig fold.violate hvi (sv := sv)
           (svAny := svAny) hsv
+      -- the end of every branch: the rep and the flag of the abstract fold
+      have fin : ∀ {heap' : eval.heap.Heap}, Kept ctx.program.exprs.nodes.val heap heap' →
+          ∀ {g : eval.query.astep.Gathered} {a : ARep} {any : Bool},
+          GatheredRep ctx.program.exprs.nodes.val heap' g a [] any → Exact (Clo (StepOut w π)) a →
+          (any = true ↔ ∃ o, StepOut w π o) → any = true →
+          (do let g' ← eval.query.astep.strict_fold_loop1 fold.operands g 0#usize
+              let a ← eval.query.astep.Gathered.into_result g'
+              ok (core.result.Result.Ok (E := eval.query.table.Halt) a, heap')) ⦃ r =>
+            FoldPost ctx.program.exprs.nodes.val w ps R π πs fold.operands.val heap r ⦄ := by
+        intro heap' hk' g a any hg hex hany ha
+        subst ha
+        obtain ⟨g', he', h'⟩ := fold_end_some hn hk'.2.1 hR hg hex (hany.mp rfl)
+          (ho.imp fun _ _ hp => ⟨Lists.frameMono hk'.1 hp.1, hp.2⟩) (hroom hall)
+        rw [he', bind_ok]
+        exact foldPost_ok hk' h'
+      have fin0 : ∀ {heap' : eval.heap.Heap}, Kept ctx.program.exprs.nodes.val heap heap' →
+          ∀ {g : eval.query.astep.Gathered} {a : ARep},
+          GatheredRep ctx.program.exprs.nodes.val heap' g a [] false →
+          Exact (Clo (StepOut w π)) a → (false = true ↔ ∃ o, StepOut w π o) →
+          (do let a ← eval.query.astep.Gathered.into_result g
+              ok (core.result.Result.Ok (E := eval.query.table.Halt) a, heap')) ⦃ r =>
+            FoldPost ctx.program.exprs.nodes.val w ps R π πs fold.operands.val heap r ⦄ :=
+        fun hk' _ _ hg hex hany => foldPost_ok hk' (fold_end_none hR hg hex
+          (fun h => by simpa using hany.mpr h))
       simp only [hg0, bind_ok, Bool.false_eq_true, ↓reduceIte]
-      refine spec_bind (Pₘ := fun x => HeapExtends heap x.1 ∧ WfHeap ctx.program.exprs.nodes.val x.1 ∧ CellsSmall x.1 ∧
-        DepthRep ctx.program.exprs.nodes.val x.1 x.2.1 ∧ (∃ A', GatheredRep ctx.program.exprs.nodes.val x.1 x.2.2 A' [] x.2.2.any ∧
-          Exact (Clo (StepOut w π)) A' ∧ (x.2.2.any = true ↔ ∃ o, StepOut w π o)) ∧
-          x.1.cells.val.length ≤ heap.cells.val.length + Gs) ?_ ?_
-      · cases t with
-        | true =>
-          obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec ctx.program.exprs.nodes.val heap)
-          simp only [↓reduceIte, hp, bind_ok, spec_ok]
-          obtain ⟨hx, hany⟩ := key ARep.empty false (fun _ h' => by rw [← ht] at h'; cases h')
-          have hfr : foldRep (fun x y => @decide (x = y) (Classical.propDecidable _)) (πs.map fun ρ => (R ρ).rep)
-              fold.violate ARep.empty = .top AParts.empty := by simp [foldRep, ← he, ← ht]
-          have hfa : foldAny (πs.map fun ρ => (R ρ).rep) fold.violate false = true := by simp [foldAny, ← he, ← ht]
-          rw [hfr] at hx
-          rw [hfa] at hany
-          exact ⟨heapExtends_refl heap, hw, hsm, hd, ⟨.top AParts.empty, ⟨hpr, hg0r.2.1, rfl⟩, hx,
-            by simpa using hany⟩, Nat.le_add_right _ _⟩
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          refine spec_bind (Pₘ := fun g2 => GatheredRep ctx.program.exprs.nodes.val heap g2
-            (if fl then .plain true AParts.empty else ARep.empty) [] fl) ?_ ?_
-          · cases fl with
-            | false =>
-              simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-              exact hg0r
+      obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec ctx.program.exprs.nodes.val heap)
+      cases t with
+      | true =>
+        simp only [↓reduceIte, hp, bind_ok]
+        obtain ⟨hx, hany⟩ := key ARep.empty false (fun _ h' => by rw [← ht] at h'; cases h')
+        have hfr : foldRep (fun x y => @decide (x = y) (Classical.propDecidable _)) (πs.map fun ρ => (R ρ).rep)
+            fold.violate ARep.empty = .top AParts.empty := by simp [foldRep, ← he, ← ht]
+        have hfa : foldAny (πs.map fun ρ => (R ρ).rep) fold.violate false = true := by simp [foldAny, ← he, ← ht]
+        rw [hfr] at hx
+        rw [hfa] at hany
+        exact fin hkr (a := .top AParts.empty) (any := true) ⟨hpr, hg0r.2.1, rfl⟩ hx hany rfl
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        refine spec_bind (Pₘ := fun g2 => GatheredRep ctx.program.exprs.nodes.val heap g2
+          (if fl then .plain true AParts.empty else ARep.empty) [] fl) ?_ ?_
+        · cases fl with
+          | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
+            exact hg0r
+          | true =>
+            simp only [↓reduceIte, hp, bind_ok, spec_ok]
+            exact ⟨⟨rfl, hpr⟩, hg0r.2.1, rfl⟩
+        · intro g2 hg2
+          cases v with
+          | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte]
+            obtain ⟨hx, hany⟩ := key ARep.empty false (fun _ _ h' => by rw [← hv] at h'; cases h')
+            have hfr : foldRep (fun x y => @decide (x = y) (Classical.propDecidable _)) (πs.map fun ρ => (R ρ).rep)
+                fold.violate ARep.empty = (if fl then .plain true AParts.empty else ARep.empty) := by
+              simp [foldRep, ← he, ← ht, ← hv, ← hfin]
+            have hfa : foldAny (πs.map fun ρ => (R ρ).rep) fold.violate false = fl := by
+              simp [foldAny, ← he, ← ht, ← hv, ← hfin]
+            rw [hfr] at hx
+            rw [hfa] at hany
+            have hga := hg2.2.2
+            cases fl with
             | true =>
-              obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec ctx.program.exprs.nodes.val heap)
-              simp only [↓reduceIte, hp, bind_ok, spec_ok]
-              exact ⟨⟨rfl, hpr⟩, hg0r.2.1, rfl⟩
-          · intro g2 hg2
-            cases v with
+              simp only [hga, ↓reduceIte]
+              exact fin hkr hg2 hx hany rfl
             | false =>
-              simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-              obtain ⟨hx, hany⟩ := key ARep.empty false (fun _ _ h' => by rw [← hv] at h'; cases h')
+              simp only [hga, Bool.false_eq_true, ↓reduceIte]
+              exact fin0 hkr hg2 hx hany
+          | true =>
+            simp only [↓reduceIte]
+            cases hvio : fold.violate with
+            | true =>
+              simp only [↓reduceIte, hp, bind_ok]
+              obtain ⟨hx, hany⟩ := key ARep.empty false
+                (fun _ _ _ h' => by rw [hvio] at h'; cases h')
               have hfr : foldRep (fun x y => @decide (x = y) (Classical.propDecidable _)) (πs.map fun ρ => (R ρ).rep)
-                  fold.violate ARep.empty = (if fl then .plain true AParts.empty else ARep.empty) := by
-                simp [foldRep, ← he, ← ht, ← hv, ← hfin]
-              have hfa : foldAny (πs.map fun ρ => (R ρ).rep) fold.violate false = fl := by
-                simp [foldAny, ← he, ← ht, ← hv, ← hfin]
+                  fold.violate ARep.empty = .plain true AParts.empty := by
+                simp [foldRep, ← he, ← ht, ← hv, hvio]
+              have hfa : foldAny (πs.map fun ρ => (R ρ).rep) fold.violate false = true := by
+                simp [foldAny, ← he, ← ht, ← hv, hvio]
               rw [hfr] at hx
               rw [hfa] at hany
-              refine ⟨heapExtends_refl heap, hw, hsm, hd, ⟨_, ⟨hg2.1, hg2.2.1, rfl⟩, hx, ?_⟩,
-                Nat.le_add_right _ _⟩
-              rw [hg2.2.2]
-              exact hany
-            | true =>
-              simp only [↓reduceIte]
-              refine spec_bind (Pₘ := fun x => HeapExtends heap x.1 ∧ WfHeap ctx.program.exprs.nodes.val x.1 ∧
-                CellsSmall x.1 ∧ DepthRep ctx.program.exprs.nodes.val x.1 x.2.1 ∧ (∃ A', RepRep ctx.program.exprs.nodes.val x.1 x.2.2.1 A' ∧
-                  Exact (Clo (StepOut w π)) A' ∧ (x.2.2.2 = true ↔ ∃ o, StepOut w π o)) ∧
-                  x.1.cells.val.length ≤ heap.cells.val.length + Gs) ?_ ?_
-              · cases hvio : fold.violate with
+              exact fin hkr (a := .plain true AParts.empty) (any := true) ⟨⟨rfl, hpr⟩, hg2.2.1, rfl⟩
+                hx hany rfl
+            | false =>
+              simp only [Bool.false_eq_true, ↓reduceIte, lift, bind_ok]
+              refine spec_bind (hs hvio hall (by rw [← ht])) ?_
+              rintro ⟨r1, heap2, more2⟩ ⟨hk2, hnn, hst, hok⟩
+              simp only [uncurry]
+              cases r1 with
+              | Err hh =>
+                cases hh with
+                | Need q => exact absurd rfl (hnn q)
+                | Stop s =>
+                  simp only [spec_ok]
+                  exact ⟨hk2, fun q hq => (nomatch hq), fun s' hs' => by cases hs'; exact hst s rfl,
+                    fun res hres => (nomatch hres)⟩
+              | Ok g =>
+                obtain ⟨hfit, sv, rs2, hgr, hsx, -, hsa⟩ := hok g rfl
+                dsimp only
+                have h2r := repRep_mono hk2.1 hg2.1
+                refine spec_bind (rep_join_spec_wf hk2.2.1 h2r hgr.1
+                  (by rw [finRep_size]; have := fit_size hfit hgr.1; omega)) ?_
+                rintro rj ⟨C, hC, hCs⟩
+                have hb1 : (if g2.any = true then ok true else ok g.any : Result Bool) =
+                    ok (g2.any || g.any) := by cases g2.any <;> rfl
+                simp only [hb1, bind_ok]
+                obtain ⟨hx, hany⟩ := key sv g.any (fun _ _ _ _ => ⟨hsx, hsa⟩)
+                have hfr : foldRep (fun x y => @decide (x = y) (Classical.propDecidable _)) (πs.map fun ρ => (R ρ).rep)
+                    fold.violate sv = ARep.join (fun x y => @decide (x = y)
+                      (Classical.propDecidable _))
+                      (if fl then .plain true AParts.empty else ARep.empty) sv := by
+                  simp [foldRep, ← he, ← ht, ← hv, hvio, hfin]
+                have hfa : foldAny (πs.map fun ρ => (R ρ).rep) fold.violate g.any = (fl || g.any) := by
+                  simp [foldAny, ← he, ← ht, ← hv, hvio, ← hfin]
+                rw [hfr] at hx
+                rw [hfa, ← hg2.2.2] at hany
+                have hx' := exact_same (aRep_same_symm hCs) hx
+                have hseen := seenRep_mono hk2.1 hg2.2.1
+                cases hga : (g2.any || g.any) with
                 | true =>
-                  obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec ctx.program.exprs.nodes.val heap)
-                  simp only [↓reduceIte, hp, bind_ok, spec_ok]
-                  obtain ⟨hx, hany⟩ := key ARep.empty false
-                    (fun _ _ _ h' => by rw [hvio] at h'; cases h')
-                  have hfr : foldRep (fun x y => @decide (x = y) (Classical.propDecidable _)) (πs.map fun ρ => (R ρ).rep)
-                      fold.violate ARep.empty = .plain true AParts.empty := by
-                    simp [foldRep, ← he, ← ht, ← hv, hvio]
-                  have hfa : foldAny (πs.map fun ρ => (R ρ).rep) fold.violate false = true := by
-                    simp [foldAny, ← he, ← ht, ← hv, hvio]
-                  rw [hfr] at hx
-                  rw [hfa] at hany
-                  exact ⟨heapExtends_refl heap, hw, hsm, hd, ⟨ARep.plain true AParts.empty, ⟨rfl, hpr⟩,
-                    hx, by simpa using hany⟩, Nat.le_add_right _ _⟩
+                  simp only [↓reduceIte]
+                  rw [hga] at hany
+                  exact fin hk2 (a := C) (any := true) ⟨hC, hseen, rfl⟩ hx' hany rfl
                 | false =>
-                  simp only [Bool.false_eq_true, ↓reduceIte, lift, bind_ok]
-                  refine spec_bind (hs hvio hall (by rw [← ht])) ?_
-                  rintro ⟨r1, heap2, depths2, more2⟩ ⟨g, hr1, ⟨hx2, hw2, hsm2, hd2, sv, rs2, hgr, hsx,
-                    -, hsa, hsz⟩, hcl2⟩
-                  simp only at hr1
-                  subst hr1
-                  simp only [Std.uncurry_apply_pair]
-                  have h2r := repRep_mono hx2 hg2.1
-                  refine spec_bind (rep_join_spec_wf hw2 h2r hgr.1
-                    (by rw [finRep_size]; omega)) ?_
-                  rintro rj ⟨C, hC, hCs⟩
-                  have hb1 : (if g2.any = true then ok true else ok g.any : Result Bool) =
-                      ok (g2.any || g.any) := by cases g2.any <;> rfl
-                  simp only [hb1, bind_ok, spec_ok]
-                  obtain ⟨hx, hany⟩ := key sv g.any (fun _ _ _ _ => ⟨hsx, hsa⟩)
-                  have hfr : foldRep (fun x y => @decide (x = y) (Classical.propDecidable _)) (πs.map fun ρ => (R ρ).rep)
-                      fold.violate sv = ARep.join (fun x y => @decide (x = y)
-                        (Classical.propDecidable _))
-                        (if fl then .plain true AParts.empty else ARep.empty) sv := by
-                    simp [foldRep, ← he, ← ht, ← hv, hvio, hfin]
-                  have hfa : foldAny (πs.map fun ρ => (R ρ).rep) fold.violate g.any = (fl || g.any) := by
-                    simp [foldAny, ← he, ← ht, ← hv, hvio, ← hfin]
-                  rw [hfr] at hx
-                  rw [hfa] at hany
-                  refine ⟨hx2, hw2, hsm2, hd2, ⟨C, hC, exact_same (aRep_same_symm hCs) hx, ?_⟩, hcl2⟩
-                  rw [hg2.2.2]
-                  exact hany
-              · rintro ⟨h1, dt, r, b⟩ ⟨hx1, hw1, hsm1, hd1, ⟨A', hA', hex, hany⟩, hcl1⟩
-                simp only [Std.uncurry_apply_pair, spec_ok]
-                exact ⟨hx1, hw1, hsm1, hd1, ⟨A', ⟨hA', seenRep_mono hx1 hg2.2.1, rfl⟩, hex, hany⟩, hcl1⟩
-      · rintro ⟨heap1, depths1, g1⟩ ⟨hx1, hw1, hsm1, hd1, ⟨A', hg1, hex, hany⟩, hcl1⟩
-        simp only [Std.uncurry_apply_pair]
-        have ho1 : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1) fold.operands.val πs :=
-          ho.imp fun _ _ hp => ⟨Lists.frameMono hx1 hp.1, hp.2⟩
-        cases hb : g1.any with
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte, eval.query.astep.Gathered.into_result,
-            bind_ok, spec_ok]
-          refine ⟨⟨hx1, hw1, hsm1, hd1, fun q hq => (by cases hq), ⟨fun _ => ⟨_, rfl⟩,
-            fun q hq => (by cases hq), fun _ _ ρ hρ => hall ρ (mem_of_mem_readPrefix hρ)⟩,
-            fun res hres => ?_⟩,
-            hcl1⟩
-          cases hres
-          refine ⟨A', [], hg1.1, hex, hg1.2.1.1, List.nodup_nil, fun ρ => ?_⟩
-          have := fold_reads_iff hR false (by simpa [hb] using hany) ρ
-          simpa using this
-        | true =>
-          simp only [↓reduceIte]
-          refine spec_bind (strict_fold_loop1_spec hn hw1 hg1 ho1 (by
-            have := length_readsAdd_distinct List.nodup_nil πs
-            simp only [List.length_nil, Nat.zero_add] at this
-            omega)) ?_
-          rintro g2 ⟨hg2, -⟩
-          simp only [eval.query.astep.Gathered.into_result, bind_ok, spec_ok]
-          refine ⟨⟨hx1, hw1, hsm1, hd1, fun q hq => (by cases hq), ⟨fun _ => ⟨_, rfl⟩,
-            fun q hq => (by cases hq), fun _ _ ρ hρ => hall ρ (mem_of_mem_readPrefix hρ)⟩,
-            fun res hres => ?_⟩,
-            hcl1⟩
-          cases hres
-          refine ⟨A', readsAdd [] πs, hg2.1, hex, hg2.2.1.1, nodup_readsAdd List.nodup_nil πs,
-            fun ρ => ?_⟩
-          have := fold_reads_iff hR true (by simpa [hb] using hany) ρ
-          simpa using this
+                  simp only [Bool.false_eq_true, ↓reduceIte]
+                  rw [hga] at hany
+                  exact fin0 hk2 (a := C) ⟨hC, hseen, rfl⟩ hx' hany
 
 end Lemma.Link.QuerySearch

@@ -1,6 +1,4 @@
 module
-public import Proofs.QueryDemandCanon
-public import Proofs.QueryRenameInv
 
 /-! Walks: the chains of `AInstanceAt` at sited keys of a bounded length are finitely many
 (`chains_finite`), so a walk over sited keys demands finitely many places
@@ -18,13 +16,13 @@ namespace Demand
 
 open Ren QueryDepthW QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## Chains -/
 
 /-- An instance that `AInstanceAt` reaches at a sited key is good and well typed, and the places
 read to find it are good leaves. -/
-theorem chain_good (E : Env w A L) {κ : Key} {i : Instance} {rs : List Place}
+theorem chain_good (E : Env w A) {κ : Key} {i : Instance} {rs : List Place}
     (hi : AInstanceAt w κ i rs) (hs : Sited w κ) :
     GoodI w A i ∧ InstTyW w.ctx.prog A i ∧ (∀ d q, Key.Matches κ q →
       w.ctx.evidence.site q = some d → i.definition = d) ∧ ∀ r ∈ rs, GoodP w A r ∧ LeafW w r := by
@@ -51,7 +49,7 @@ def RowExt (w : World) (A : Annotations) (Y : Set (Key × Instance × List Place
       (fun r : Instance => (r.path, r, y.2.2 ++ [q] ++ t.reads)) '' {r | ForceOut w t (.val (.inst r))}
 
 /-- An element of a good place is an instance in finitely many ways. -/
-theorem force_finite (E : Env w A L) {q : Place} (hq : GoodP w A q) {t : Thunk}
+theorem force_finite (E : Env w A) {q : Place} (hq : GoodP w A q) {t : Thunk}
     (ht : ElemFrom w q t) : {r | ForceOut w t (.val (.inst r))}.Finite := by
   cases t with
   | ready v =>
@@ -68,17 +66,17 @@ theorem force_finite (E : Env w A L) {q : Place} (hq : GoodP w A q) {t : Thunk}
     cases hr with
     | pending h => exact h
 
-theorem appExt_finite (E : Env w A L) {Y : Set (Key × Instance × List Place)} (hY : Y.Finite) :
+theorem appExt_finite (E : Env w A) {Y : Set (Key × Instance × List Place)} (hY : Y.Finite) :
     (AppExt w A Y).Finite :=
   hY.biUnion fun y _ => ((QueryDepthW.Rank.finC_qApp_finite y.2.1).inter_of_left _).biUnion
     fun q hq => ((E.branch q hq.2).2.2.1).image _
 
-theorem rowExt_finite (E : Env w A L) {Y : Set (Key × Instance × List Place)} (hY : Y.Finite) :
+theorem rowExt_finite (E : Env w A) {Y : Set (Key × Instance × List Place)} (hY : Y.Finite) :
     (RowExt w A Y).Finite :=
   hY.biUnion fun y _ => ((QueryDepthW.Rank.finC_qRow_finite y.2.1).inter_of_left _).biUnion
     fun q hq => ((E.branch q hq.2).2.1).biUnion fun _ ht => (force_finite E hq.2 ht).image _
 
-theorem chains_succ (E : Env w A L) (n : Nat) :
+theorem chains_succ (E : Env w A) (n : Nat) :
     Chains w (n + 1) ⊆ {([], .mk w.ctx.prog.root [] [], [])} ∪ AppExt w A (Chains w n) ∪
       RowExt w A (Chains w n) := by
   rintro ⟨κ, i, rs⟩ ⟨hA, hlen, hs⟩
@@ -109,7 +107,7 @@ theorem chains_succ (E : Env w A L) (n : Nat) :
     omega
 
 /-- **The chains of `AInstanceAt` at sited keys at most `n` long are finitely many.** -/
-theorem chains_finite (E : Env w A L) : ∀ n, (Chains w n).Finite
+theorem chains_finite (E : Env w A) : ∀ n, (Chains w n).Finite
   | 0 => by
     refine (Set.finite_singleton ([], Instance.mk w.ctx.prog.root [] [], ([] : List Place))).subset ?_
     rintro ⟨κ, i, rs⟩ ⟨hA, hlen, -⟩
@@ -129,7 +127,7 @@ def WalkKeys (w : World) (K : Key → Prop) : Prop :=
   ∀ k, K k → Boundary k → Sited w k
 
 /-- A chain whose places are good is at most `finCBound` long. -/
-theorem chain_len (E : Env w A L) {κ : Key} {i : Instance} {rs : List Place}
+theorem chain_len (E : Env w A) {κ : Key} {i : Instance} {rs : List Place}
     (hi : AInstanceAt w κ i rs) (hg : ∀ r ∈ rs, GoodP w A r) : κ.length ≤ finCBound w := by
   have h1 := finC_inv E.shaped E.scope E.ann hi
   have h2 := finC_rows_le hi hg
@@ -138,7 +136,7 @@ theorem chain_len (E : Env w A L) {κ : Key} {i : Instance} {rs : List Place}
   omega
 
 /-- An element of a list that reading a unit along a path reads is ready. -/
-theorem walk_elem_ready (E : Env w A L) {κ : Key} {i : Instance} {rs : List Place} {l : Nat}
+theorem walk_elem_ready (E : Env w A) {κ : Key} {i : Instance} {rs : List Place} {l : Nat}
     {D : Definition} {m : MemberDecl} (hi : AInstanceAt w κ i rs)
     (hD : w.ctx.prog.definitions[i.definition]? = some D) (hm : D.member l = some m)
     (hr : w.RowsRead i l m) {e : Expr} {Ψ : Frame}
@@ -156,7 +154,7 @@ theorem boundary_row (κ : Key) (l j : Nat) : Boundary (κ ++ [.label l, .positi
   Or.inr (Or.inr ⟨j, by simp⟩)
 
 /-- **A walk over sited keys demands finitely many places.** -/
-theorem walk_finite (E : Env w A L) {K : Key → Prop} (hK : WalkKeys w K) :
+theorem walk_finite (E : Env w A) {K : Key → Prop} (hK : WalkKeys w K) :
     {σ | WalkDem w K σ}.Finite := by
   refine ((chains_finite E (finCBound w)).biUnion fun y _ =>
     ((QueryDepthW.Rank.finC_qApp_finite (w := w) y.2.1).union
@@ -184,7 +182,7 @@ theorem walk_mono {K K' : Key → Prop} (hKK : ∀ k, K k → K' k) {σ : Place}
   | elem hi hk hD hm hr ht => exact .elem hi (hKK _ hk) hD hm hr ht
 
 /-- **What a walk over sited keys demands is a good leaf at the path of an instance on the way.** -/
-theorem walk_props (E : Env w A L) {K : Key → Prop} (hK : WalkKeys w K) {σ : Place}
+theorem walk_props (E : Env w A) {K : Key → Prop} (hK : WalkKeys w K) {σ : Place}
     (h : WalkDem w K σ) :
     GoodP w A σ ∧ LeafW w σ ∧ ((∃ n, K (Place.path σ ++ [.application n])) ∨
       ∃ l j, K (Place.path σ ++ [.label l, .position j])) := by

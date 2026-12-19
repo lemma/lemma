@@ -22,15 +22,15 @@ theorem given_loop_eq (rp : ir.program.Program) (expr : Usize)
 
 /-- `given_reasons`. -/
 theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} {L : Limits} {d mi : Usize} {dl ll : Nat} {D : Definition} {m : MemberDecl}
+    {A : Annotations} {d mi : Usize} {dl ll : Nat} {D : Definition} {m : MemberDecl}
     {rd : ir.program.Definition} {rm : ir.program.Member} (E : MemEnv rp ra P A d mi dl ll D m rd rm)
     (sp : plan.reports.Spot) (out : alloc.vec.Vec plan.reports.Report)
     (hroom : out.val.length + 4 < Usize.max) :
     Spec' (plan.typing_reasons.given_reasons rp ra sp d mi out)
-      (fun out' => Acc sp (TyF P A L (.member dl ll)) out out'
+      (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
         (fun c => P.MemberFails A dl m c ∧ (c = .givenNotWhole ∨ c = .givenLabelMismatch)) 2) := by
   have hF : ∀ c : Reason, (∀ ns, c ≠ .noType ns) → c ≠ .declaredTypeMismatch →
-      (false = true ↔ TyF P A L (.member dl ll) c) := fun c h1 h2 =>
+      (false = true ↔ TyF P A (.member dl ll) c) := fun c h1 h2 =>
     ⟨fun h => absurd h (by simp), fun h => absurd h (tyf_member_not h1 h2)⟩
   have hmem := member_of_find E.hmem
   have hHE : P.HasExpr m.expr :=
@@ -45,8 +45,8 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
     E.hd.1 hlbl)
   rw [hann1]
   simp only [Std.bind_ok]
-  obtain ⟨occ, hocc1, hocc⟩ := Produce.occurrences_proof rp ra P A 0#u128 rm.expr ann 0 m.expr
-    (A.member dl m.label) E.hin hHE (by simp) E.hmr.2.2.2 hann
+  obtain ⟨occ, hocc1, hocc⟩ := Produce.occurrences_proof rp ra P A rm.expr ann m.expr
+    (A.member dl m.label) E.hin hHE E.hmr.2.2.2 hann
   rw [hocc1]
   simp only [Std.bind_ok]
   have hocc' : ∀ (k : Nat) (o : plan.occurrences.Occurrence), occ.val[k]? = some o →
@@ -57,11 +57,11 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
   obtain ⟨whole, hwhole1, hwhole⟩ := spec_imp_exists (PremGivenLoop_spec rp rm.expr occ hocc')
   rw [given_loop_eq, hwhole1]
   simp only [Std.bind_ok]
-  have hwhole' : whole = true ↔ ∀ x ∈ Expr.occ 0 (A.member dl m.label) m.expr,
+  have hwhole' : whole = true ↔ ∀ x ∈ Expr.occ (A.member dl m.label) m.expr,
       x.1.IsGiven → x.1 = m.expr := hwhole.trans (PremOcc_iff E.hin.2.1.1 E.hmr.2.2.2 hocc)
-  refine Spec'.bind (Acc.push_unless (n := 0) (Acc.refl sp (TyF P A L (.member dl ll)) out) whole
+  refine Spec'.bind (Acc.push_unless (n := 0) (Acc.refl sp (TyF P A (.member dl ll)) out) whole
     (P.MemberFails A dl m .givenNotWhole) (by
-      show whole = true ↔ ¬ ¬ ∀ x ∈ Expr.occ 0 (A.member dl m.label) m.expr,
+      show whole = true ↔ ¬ ¬ ∀ x ∈ Expr.occ (A.member dl m.label) m.expr,
         x.1.IsGiven → x.1 = m.expr
       rw [not_not]; exact hwhole')
     plan.reports.Reason.GivenNotWhole .givenNotWhole trivial false (hF _ (by simp) (by simp))
@@ -79,7 +79,7 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
       Spec' (if mm = true then (do
           let r ← plan.typing_reasons.report sp plan.reports.Reason.GivenLabelMismatch false
           alloc.vec.Vec.push out1 r) else ok out1)
-        (fun out' => Acc sp (TyF P A L (.member dl ll)) out out'
+        (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
           (fun c => P.MemberFails A dl m c ∧ (c = .givenNotWhole ∨ c = .givenLabelMismatch)) 2) := by
     intro mm hmm
     refine Spec'.mono (Acc.push_if (n := 1) hacc1 mm _ hmm plan.reports.Reason.GivenLabelMismatch

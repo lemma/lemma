@@ -26,7 +26,7 @@ namespace Family
 
 open QueryTwo Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : Late.World} {A : Annotations}
 
 /-! ## Values with no list -/
 
@@ -69,9 +69,9 @@ theorem elemExpr_not_sizeOf {e : Expr} (hE : ElemExpr e) : ¬ e.IsSizeOf := by
   cases e <;> simp_all [ElemExpr, Expr.IsSizeOf]
 
 /-- A good place of an expression whose types are those of an element has no list. -/
-theorem elemExpr_noList (H : TS.Hyp w A L) {π : Place} (hg : GoodP w A π) (hE : ElemExpr π.expr)
-    {v : Value} (h : MayOut w π (.val v)) : v.asList? = none :=
-  noList_of_elem H hg (elemExpr_not_sizeOf hE) (fun _ _ hΓ hT => elemExpr_typed hE hΓ hT) h
+theorem elemExpr_noList (S : w.Sound) (H : TS.Hyp w A) {π : Place} (hg : Late.GoodP w A π) (hE : ElemExpr π.expr)
+    {v : Value} (h : Late.MayOut w π (.val v)) : v.asList? = none :=
+  noList_of_elem S H hg (elemExpr_not_sizeOf hE) (fun _ _ hΓ hT => elemExpr_typed hE hΓ hT) h
 
 /-! ## Lists of ready values -/
 
@@ -175,22 +175,21 @@ theorem readsSup_ready {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat
 /-- A `given` whose lists are concrete (`World.RowsRead`, `LeafW`): of a list of
 instances or rows, that no argument binds, whose rows the request gives or that has no
 fallback. -/
-def RowsGiven (w : World) (ρ : Place) : Prop :=
+def RowsGiven (w : Late.World) (ρ : Place) : Prop :=
   ∃ (l : Nat) (fb : Option Expr) (D : Definition) (m : MemberDecl) (dd : Nat),
     ρ.expr = .given l fb ∧ ρ.frame.instance.argument l = none ∧
     w.ctx.prog.definitions[ρ.frame.instance.definition]? = some D ∧ D.member l = some m ∧
     (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) ∧
     ((∃ n, w.ctx.req (ρ.frame.keyOf l) = some (.rows n)) ∨ fb = none)
 
-/-- The lists of rows that a `given` makes itself: the row at the position `0` that a request may
-yet give (`Supplied.rows`), and the rows a request gives (`ReadsSup.rowsInst`). -/
-inductive GivenRows (w : World) : Place → Value → Prop where
+/-- The lists of rows that a `given` makes itself: the row that stands for the rows that a request
+may yet give (`rowPath`, `Supplied.rows`), and the rows a request gives (`ReadsSup.rowsInst`). -/
+inductive GivenRows (w : Late.World) : Place → Value → Prop where
   | supplied {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition} {m : MemberDecl} {dd : Nat}
       (hb : Φ.instance.argument l = none)
       (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
-      (hs : w.Unsettled Φ l m.ty) (hT : m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd))
-      (hN : Key.rows (Φ.keyOf l ++ [.position 0]) ≤ w.rowLimit) :
-      GivenRows w ⟨Φ, .given l fb⟩ (.list [.ready (.inst (.mk dd (Φ.keyOf l ++ [.position 0]) []))])
+      (hs : w.Unsettled Φ l m.ty) (hT : m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) :
+      GivenRows w ⟨Φ, .given l fb⟩ (.list [.ready (.inst (.mk dd rowPath []))])
   | rowsInst {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition} {m : MemberDecl}
       {dd n : Nat} (hb : Φ.instance.argument l = none)
       (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
@@ -244,7 +243,7 @@ theorem rowsGiven_step {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition
 /-- **L.3, concrete lists.** A `given` whose lists are concrete has only the lists of rows it makes
 itself. -/
 theorem rowsGiven_lists {ρ : Place} (hrg : RowsGiven w ρ) {v : Value} {ts : List Thunk}
-    (h : MayOut w ρ (.val v)) (hv : v.asList? = some ts) : GivenRows w ρ v := by
+    (h : Late.MayOut w ρ (.val v)) (hv : v.asList? = some ts) : GivenRows w ρ v := by
   obtain ⟨l, fb, D, m, dd, hx, hb, hD, hm, hT, hreq⟩ := hrg
   obtain ⟨Φ, e⟩ := ρ
   simp only at hx hb hD hreq
@@ -263,9 +262,9 @@ theorem rowsGiven_lists {ρ : Place} (hrg : RowsGiven w ρ) {v : Value} {ts : Li
       cases hm'
       cases hS with
       | shape => exact absurd ho.symm (raise_not_val _ _ _ v)
-      | rows hT' hN =>
+      | rows hT' =>
         cases ho
-        exact GivenRows.supplied hb hD hm hs hT' hN
+        exact GivenRows.supplied hb hD hm hs hT'
     | openReads => exact absurd ho.symm (raise_not_val _ _ _ v)
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
   | free _ _ hv'' => exact absurd (hv'' v ho.symm) hrig
@@ -279,35 +278,35 @@ theorem rowsGiven_lists {ρ : Place} (hrg : RowsGiven w ρ) {v : Value} {ts : Li
 /-! ## Row 6: pending elements of a `Top` place -/
 
 /-- One rule of `ElemFrom` that reads no list of its place: `pass`, `member`, `fallback`. -/
-inductive ElemStep (w : World) : Place → Thunk → Prop where
-  | pass {π ρ : Place} {t : Thunk} (hr : MayRead' w π ρ) (hf : Place.Flows π ρ)
-      (ht : ElemFrom w ρ t) : ElemStep w π t
+inductive ElemStep (w : Late.World) : Place → Thunk → Prop where
+  | pass {π ρ : Place} {t : Thunk} (hr : Late.MayRead' w π ρ) (hf : Place.Flows π ρ)
+      (ht : Late.ElemFrom w ρ t) : ElemStep w π t
   | member {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {j : Instance}
-      {D : Definition} {m : MemberDecl} {t : Thunk} (hj : MayOut w ⟨Φ, e⟩ (.val (.inst j)))
+      {D : Definition} {m : MemberDecl} {t : Thunk} (hj : Late.MayOut w ⟨Φ, e⟩ (.val (.inst j)))
       (hD : w.ctx.prog.definitions[j.definition]? = some D) (hm : D.member l = some m)
-      (hr : MayRead' w ⟨Φ, .project e l ds ty⟩ ⟨j.frame l, m.expr⟩)
-      (ht : ElemFrom w ⟨j.frame l, m.expr⟩ t) : ElemStep w ⟨Φ, .project e l ds ty⟩ t
+      (hr : Late.MayRead' w ⟨Φ, .project e l ds ty⟩ ⟨j.frame l, m.expr⟩)
+      (ht : Late.ElemFrom w ⟨j.frame l, m.expr⟩ t) : ElemStep w ⟨Φ, .project e l ds ty⟩ t
   | fallback {Φ : Frame} {l : Nat} {e : Expr} {o : Outcome} {t : Thunk}
       (hb : Φ.instance.argument l = none) (hr : w.ctx.req (Φ.keyOf l) = none)
-      (ho : MayOut w ⟨Φ, e⟩ o) (ht : ElemFrom w ⟨Φ, e⟩ t) :
+      (ho : Late.MayOut w ⟨Φ, e⟩ o) (ht : Late.ElemFrom w ⟨Φ, e⟩ t) :
       ElemStep w ⟨Φ, .given l (some e)⟩ t
 
-theorem elemStep_elemFrom {π : Place} {t : Thunk} (h : ElemStep w π t) : ElemFrom w π t := by
+theorem elemStep_elemFrom {π : Place} {t : Thunk} (h : ElemStep w π t) : Late.ElemFrom w π t := by
   cases h with
-  | pass hr hf ht => exact ElemFrom.pass hr hf ht
-  | member hj hD hm hr ht => exact ElemFrom.member hj hD hm hr ht
-  | fallback hb hr ho ht => exact ElemFrom.fallback hb hr ho ht
+  | pass hr hf ht => exact Late.ElemFrom.pass hr hf ht
+  | member hj hD hm hr ht => exact Late.ElemFrom.member hj hD hm hr ht
+  | fallback hb hr ho ht => exact Late.ElemFrom.fallback hb hr ho ht
 
 /-- The arguments of a good instance are pending. -/
-theorem good_argument {π : Place} (hg : GoodP w A π) {l : Nat} {t : Thunk}
+theorem good_argument {π : Place} (hg : Late.GoodP w A π) {l : Nat} {t : Thunk}
     (hb : π.frame.instance.argument l = some t) : ∃ e Ψ, t = .pending e Ψ := by
-  obtain ⟨-, hf⟩ := hg
+  obtain ⟨⟨-, hf⟩, -⟩ := hg
   obtain ⟨⟨i, bs, ow⟩, e⟩ := π
   cases hf with
   | mk hi =>
     obtain ⟨d, p, args⟩ := i
     cases hi with
-    | mk _ ha =>
+    | mk _ _ _ ha =>
       simp only [Instance.argument, Instance.arguments, Option.map_eq_some_iff] at hb
       obtain ⟨x, hx, rfl⟩ := hb
       have := ha x (List.mem_of_find?_eq_some hx)
@@ -353,10 +352,10 @@ theorem mapM_pair {x y : Outcome} {vs : List Value} (h : [x, y].mapM Outcome.val
 
 /-- A list literal has one outcome, with no `present` source. -/
 theorem list_not_top {Φ : Frame} {es : List Expr} {ty : Elem} :
-    ¬ MayBePresent w ⟨Φ, .list es ty⟩ := by
+    ¬ Late.MayBePresent w ⟨Φ, .list es ty⟩ := by
   refine stepOnly (fun _ h => by cases h) (fun _ _ h => by cases h) rfl (fun _ _ h => by cases h)
-    (no_body rfl) ?_
-  have key : ∀ M rs o, AStep w M ⟨Φ, .list es ty⟩ rs o →
+    (no_body rfl) (by simp [Expr.through?]) ?_
+  have key : ∀ M rs o, Late.AStep w M ⟨Φ, .list es ty⟩ rs o →
       o = .val (.list (es.map fun e => Thunk.pending e Φ)) := by
     intro M rs o hA
     cases hA with
@@ -369,20 +368,20 @@ theorem list_not_top {Φ : Frame} {es : List Expr} {ty : Elem} :
   simp [Outcome.sources] at hs
 
 /-- A `map` over a good list that does not change may have no `present` source. -/
-theorem map_not_top (F : FamWorld w A L) {Φ : Frame} {l b : Expr} (hg : GoodP w A ⟨Φ, .map l b⟩)
-    (hc : ¬ w.Changes ⟨Φ, l⟩) : ¬ MayBePresent w ⟨Φ, .map l b⟩ := by
+theorem map_not_top (F : FamWorld w A) {Φ : Frame} {l b : Expr} (hg : Late.GoodP w A ⟨Φ, .map l b⟩)
+    (hc : ¬ w.Changes ⟨Φ, l⟩) : ¬ Late.MayBePresent w ⟨Φ, .map l b⟩ := by
   obtain ⟨hgl, -⟩ := F.ranked.operand hg (Or.inl rfl)
-  have hnl : ¬ MayBePresent w ⟨Φ, l⟩ := fun hm => hc (top_changes F hgl hm)
-  have hone := fun {o o'} (h : MayOut w ⟨Φ, l⟩ o) (h' : MayOut w ⟨Φ, l⟩ o') =>
+  have hnl : ¬ Late.MayBePresent w ⟨Φ, l⟩ := fun hm => hc (top_changes F hgl hm)
+  have hone := fun {o o'} (h : Late.MayOut w ⟨Φ, l⟩ o) (h' : Late.MayOut w ⟨Φ, l⟩ o') =>
     pinned F hgl hnl h h'
   refine stepOnly (fun _ h => by cases h) (fun _ _ h => by cases h) rfl (fun _ _ h => by cases h)
-    ?_ ?_
+    ?_ (by simp [Expr.through?]) ?_
   · intro l' b' hb
     simp only [Expr.bodyOp?, Option.some.injEq, Prod.mk.injEq] at hb
     obtain ⟨rfl, -⟩ := hb
     exact hc
-  · have key : ∀ M rs o, AStep w M ⟨Φ, .map l b⟩ rs o → Valid w M rs →
-        ∃ x, MayOut w ⟨Φ, l⟩ x ∧ ((∃ v ts, x = .val v ∧ v.asList? = some ts ∧
+  · have key : ∀ M rs o, Late.AStep w M ⟨Φ, .map l b⟩ rs o → Valid w M rs →
+        ∃ x, Late.MayOut w ⟨Φ, l⟩ x ∧ ((∃ v ts, x = .val v ∧ v.asList? = some ts ∧
           o = .val (.list (ts.mapIdx fun j t => Thunk.pending b (Φ.extend (.map l b) t (j + 1)))))
           ∨ (o = x ∧ x.NoValue)) := by
       intro M rs o hA hv
@@ -479,10 +478,10 @@ theorem keyedOut_rows {c : Ctx} {Φ : Frame} {b : Bool} {vs : List Value} {v : V
 
 /-- The rows that `index` makes of what `KeysW` reads are instances of forced elements. -/
 theorem keysW_rows :
-    ∀ (ts : List Thunk) {rs : List Place} {os : List Outcome}, KeysW w ts rs os →
+    ∀ (ts : List Thunk) {rs : List Place} {os : List Outcome}, Late.KeysW w ts rs os →
       ∀ {vs : List Value}, os.mapM Outcome.value? = some vs → ∀ (fuel : Nat)
         {rows : List (Instance × List Value)}, w.ctx.prog.parseRows fuel vs = some rows →
-        ∀ r ∈ rows, ∃ t ∈ ts, ForceOut w t (.val (.inst r.1))
+        ∀ r ∈ rows, ∃ t ∈ ts, Late.ForceOut w t (.val (.inst r.1))
   | [], _, _, .nil, vs, hvs, fuel, rows, hrows => by
     simp at hvs; subst hvs
     cases fuel <;> simp [Program.parseRows] at hrows <;> subst hrows <;> simp
@@ -622,23 +621,23 @@ theorem givenSupplied_lists {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr}
 
 /-- The instances of the rows of `index` of a list: the forced values of elements of the list
 (`Keys`, `KeysW`), which `index` reads. -/
-def KeyedFrom (w : World) (ρ : Place) (t : Thunk) : Prop :=
-  ∃ Φ l t' r, ρ = ⟨Φ, .index l⟩ ∧ t = .ready (.inst r) ∧ MayRead' w ρ ⟨Φ, l⟩ ∧
-    ElemFrom w ⟨Φ, l⟩ t' ∧ ForceOut w t' (.val (.inst r))
+def KeyedFrom (w : Late.World) (ρ : Place) (t : Thunk) : Prop :=
+  ∃ Φ l t' r, ρ = ⟨Φ, .index l⟩ ∧ t = .ready (.inst r) ∧ Late.MayRead' w ρ ⟨Φ, l⟩ ∧
+    Late.ElemFrom w ⟨Φ, l⟩ t' ∧ Late.ForceOut w t' (.val (.inst r))
 
-/-- **Rows 6 and 7.** An element of a list of a good place that may have a `present` source: an
+/-- **Rows 6 and 7.** An element of a list of a good place that may have a `present` source, in a world with no late read: an
 element of the place by a rule that reads no list of the place (`ElemStep`), or of a list of rows
 the place makes itself (`GivenRows`), or an instance of a row of `index`, forced from an element of
 its list (`KeyedFrom`), or a supplied ready value that is no instance (`SupScalar`). -/
-theorem fam_elem_list (F : FamWorld w A L) {ρ : Place} (hg : GoodP w A ρ)
-    (hm : MayBePresent w ρ) {o : Outcome} (h : MayOut w ρ o) {v : Value} (ho : o = .val v)
+theorem fam_elem_list (F : FamWorld w A) (hc : ¬ w.cut) {ρ : Place} (hg : Late.GoodP w A ρ)
+    (hm : Late.MayBePresent w ρ) {o : Outcome} (h : Late.MayOut w ρ o) {v : Value} (ho : o = .val v)
     {ts : List Thunk} (hv : v.asList? = some ts) {t : Thunk} (ht : t ∈ ts) :
     ElemStep w ρ t ∨ GivenRows w ρ v ∨ KeyedFrom w ρ t ∨ SupScalar t := by
   have hv' : v.asList? ≠ none := by rw [hv]; simp
   have hrig : ¬ v.Rigid := fun hr => hv' hr.asList_none
   by_cases hE : ElemExpr ρ.expr
   · subst ho
-    exact absurd (elemExpr_noList F.hyp hg hE h) hv'
+    exact absurd (elemExpr_noList F.sound F.hyp hg hE h) hv'
   cases h with
   | free _ _ hv'' => exact absurd (hv'' v ho) hrig
   | split _ _ _ hv'' => exact absurd (hv'' v ho) hrig
@@ -648,20 +647,21 @@ theorem fam_elem_list (F : FamWorld w A L) {ρ : Place} (hg : GoodP w A ρ)
   | changing _ _ hv'' => exact absurd (hv'' v ho) hrig
   | element => exact absurd trivial hE
   | product => exact absurd trivial hE
+  | lateMember hl => exact absurd hl.1 hc
   | pick hx => exact absurd (elemExpr_pick hx) hE
   | step hA hr =>
     cases hA with
     | supplied hb hD hm' hs hS =>
       cases hS with
       | shape => exact absurd ho (raise_not_val _ _ _ v)
-      | rows hT hN =>
+      | rows hT =>
         cases ho
-        exact Or.inr (Or.inl (GivenRows.supplied hb hD hm' hs hT hN))
+        exact Or.inr (Or.inl (GivenRows.supplied hb hD hm' hs hT))
     | openReads => exact absurd ho (raise_not_val _ _ _ v)
-    | member hj hD hm' hM =>
+    | member hj hD hm' hM _ =>
       subst ho
-      exact Or.inl (ElemStep.member hj hD hm' (MayRead'.step (AStep.member hj hD hm' hM) hr
-        (by simp)) (ElemFrom.list (hr _ (by simp) _ hM) hv ht))
+      exact Or.inl (ElemStep.member hj hD hm' (Late.MayRead'.step (Late.AStep.member hj hD hm' hM fun h => absurd h.1 hc) hr
+        (by simp)) (Late.ElemFrom.list (hr _ (by simp) _ hM) hv ht fun h => absurd h hc))
     | head => exact absurd trivial hE
     | tail => exact absurd trivial hE
     | found => exact absurd trivial hE
@@ -674,10 +674,11 @@ theorem fam_elem_list (F : FamWorld w A L) {ρ : Place} (hg : GoodP w A ρ)
         obtain ⟨rows, r, hrows, hr', rfl⟩ := keyedOut_rows hf hv ht
         obtain ⟨t', ht', hfo⟩ := keysW_rows _ hK hvs _ hrows r hr'
         exact Or.inr (Or.inr (Or.inl ⟨_, _, t', r.1, rfl, rfl,
-          MayRead'.step (AStep.keys hx' hl hvl hK hko) hr List.mem_cons_self,
-          ElemFrom.list hl hvl ht', hfo⟩))
-    | step hs hE' hC hD' =>
-      have hrd := fun {r} (hm' : r ∈ _) => MayRead'.step (AStep.step hs hE' hC hD') hr hm'
+          Late.MayRead'.step (Late.AStep.keys hx' hl hvl hK hko fun h => hc h.1) hr List.mem_cons_self,
+          Late.ElemFrom.list hl hvl ht' fun h => absurd h hc, hfo⟩))
+    | step hs hE' hC _ =>
+      have hrd := fun {r} (hm' : r ∈ _) => Late.MayRead'.step (Late.AStep.step hs hE' hC
+        fun _ _ h => absurd h.1 hc) hr hm'
       cases hs with
       | boolean => exact absurd trivial hE
       | number => exact absurd trivial hE
@@ -686,12 +687,12 @@ theorem fam_elem_list (F : FamWorld w A L) {ρ : Place} (hg : GoodP w A ρ)
       | «name» hD hm' hM =>
         subst ho
         exact Or.inl (ElemStep.pass (hrd (List.mem_singleton_self _)) trivial
-          (ElemFrom.list (hr _ (List.mem_singleton_self _) _ hM) hv ht))
+          (Late.ElemFrom.list (hr _ (List.mem_singleton_self _) _ hM) hv ht fun h => absurd h hc))
       | binder => exact absurd trivial hE
       | project hj hD hm' hM =>
         subst ho
         exact Or.inl (ElemStep.member (hr _ (by simp) _ hj) hD hm' (hrd (by simp))
-          (ElemFrom.list (hr _ (by simp) _ hM) hv ht))
+          (Late.ElemFrom.list (hr _ (by simp) _ hM) hv ht fun h => absurd h hc))
       | projectNone _ hn => exact absurd ho (hn v)
       | apply => exact absurd trivial hE
       | givenBound hb hF =>
@@ -702,7 +703,7 @@ theorem fam_elem_list (F : FamWorld w A L) {ρ : Place} (hg : GoodP w A ρ)
         | pending hM =>
           subst ho
           exact Or.inl (ElemStep.pass (hrd (List.mem_singleton_self _)) ⟨_, _, hb, rfl⟩
-            (ElemFrom.list (hr _ (List.mem_singleton_self _) _ hM) hv ht))
+            (Late.ElemFrom.list (hr _ (List.mem_singleton_self _) _ hM) hv ht fun h => absurd h hc))
       | givenSupplied hb hD hm' hreq hR =>
         subst ho
         rcases givenSupplied_lists hb hD hm' hreq hR hv with h | h
@@ -711,7 +712,7 @@ theorem fam_elem_list (F : FamWorld w A L) {ρ : Place} (hg : GoodP w A ρ)
       | givenFallback hb hreq hM =>
         subst ho
         exact Or.inl (ElemStep.fallback hb hreq (hr _ (List.mem_singleton_self _) _ hM)
-          (ElemFrom.list (hr _ (List.mem_singleton_self _) _ hM) hv ht))
+          (Late.ElemFrom.list (hr _ (List.mem_singleton_self _) _ hM) hv ht fun h => absurd h hc))
       | givenPresent => exact absurd ho (raise_not_val _ _ _ v)
       | unit => exact absurd trivial hE
       | sizeOf _ _ _ _ hso =>
@@ -727,7 +728,7 @@ theorem fam_elem_list (F : FamWorld w A L) {ρ : Place} (hg : GoodP w A ρ)
       | choose hC =>
         subst ho
         rcases chooses_out hC with ⟨q, hq, hM, hf, hx⟩ | hn
-        · refine Or.inl (ElemStep.pass (hrd hq) ⟨hf, ?_⟩ (ElemFrom.list (hr _ hq _ hM) hv ht))
+        · refine Or.inl (ElemStep.pass (hrd hq) ⟨hf, ?_⟩ (Late.ElemFrom.list (hr _ hq _ hM) hv ht fun h => absurd h hc))
           rcases hx with hx | hx
           · exact Or.inl hx
           · exact Or.inr (by simpa [List.map_reverse] using hx)
@@ -746,9 +747,9 @@ theorem fam_elem_list (F : FamWorld w A L) {ρ : Place} (hg : GoodP w A ρ)
         cases hab
         rcases hmem _ ht with hin | hin
         · exact Or.inl (ElemStep.pass (hrd (by simp)) (Or.inl rfl)
-            (ElemFrom.list (hr _ (by simp) _ hMx) hxa hin))
+            (Late.ElemFrom.list (hr _ (by simp) _ hMx) hxa hin fun h => absurd h hc))
         · exact Or.inl (ElemStep.pass (hrd (by simp)) (Or.inr rfl)
-            (ElemFrom.list (hr _ (by simp) _ hMy) hyb hin))
+            (Late.ElemFrom.list (hr _ (by simp) _ hMy) hyb hin fun h => absurd h hc))
       | map => exact absurd hm (map_not_top F hg (hC _ _ rfl))
       | mapNone _ hn => exact absurd ho (hn v)
       | filter hl hvl _ hfo =>
@@ -759,7 +760,7 @@ theorem fam_elem_list (F : FamWorld w A L) {ρ : Place} (hg : GoodP w A ρ)
         simp only [Value.asList?, Option.some.injEq] at hv
         subst hv
         exact Or.inl (ElemStep.pass (hrd List.mem_cons_self) rfl
-          (ElemFrom.list (hr _ List.mem_cons_self _ hl) hvl (FIter.keep_mem ht)))
+          (Late.ElemFrom.list (hr _ List.mem_cons_self _ hl) hvl (FIter.keep_mem ht) fun h => absurd h hc))
       | filterNone _ hn => exact absurd ho (hn v)
       | sort hl hvl _ hso =>
         subst ho
@@ -769,7 +770,7 @@ theorem fam_elem_list (F : FamWorld w A L) {ρ : Place} (hg : GoodP w A ρ)
         simp only [Value.asList?, Option.some.injEq] at hv
         subst hv
         exact Or.inl (ElemStep.pass (hrd List.mem_cons_self) rfl
-          (ElemFrom.list (hr _ List.mem_cons_self _ hl) hvl (FIter.sortThunks_mem ht)))
+          (Late.ElemFrom.list (hr _ List.mem_cons_self _ hl) hvl (FIter.sortThunks_mem ht) fun h => absurd h hc))
       | sortNone _ hn => exact absurd ho (hn v)
       | find => exact absurd trivial hE
       | findNone => exact absurd trivial hE
@@ -789,7 +790,7 @@ theorem fam_elem_list (F : FamWorld w A L) {ρ : Place} (hg : GoodP w A ρ)
         obtain ⟨a', n, hab, ts₀, ha, hmem⟩ := topOut_mem hf hv
         cases hab
         exact Or.inl (ElemStep.pass (hrd (by simp)) rfl
-          (ElemFrom.list (hr _ (by simp) _ hMx) ha (hmem _ ht)))
+          (Late.ElemFrom.list (hr _ (by simp) _ hMx) ha (hmem _ ht) fun h => absurd h hc))
       | first => exact absurd trivial hE
       | firstEmpty => exact absurd trivial hE
       | firstNone => exact absurd trivial hE
@@ -805,7 +806,7 @@ theorem fam_elem_list (F : FamWorld w A L) {ρ : Place} (hg : GoodP w A ρ)
         obtain ⟨t', ht', rt, hF, hsub⟩ := QuerySimStepList.keys_rows hK hvs _ hrows r hr'
         have hfo := (forceOutC_of_forces hF (fun x hx => List.mem_cons_of_mem _ (hsub x hx)) hr).1
         exact Or.inr (Or.inr (Or.inl ⟨_, _, t', r.1, rfl, rfl, hrd List.mem_cons_self,
-          ElemFrom.list (hr _ List.mem_cons_self _ hl) hvl ht', hfo⟩))
+          Late.ElemFrom.list (hr _ List.mem_cons_self _ hl) hvl ht' fun h => absurd h hc, hfo⟩))
       | indexNone _ hn => exact absurd ho (hn v)
       | lookup => exact absurd trivial hE
 
@@ -824,12 +825,13 @@ theorem givenRows_ready {ρ : Place} {v : Value} (h : GivenRows w ρ v) {ts : Li
     exact ⟨_, rfl⟩
 
 /-- **Row 6.** A pending element of a list of a good place that may have a `present` source is an
-element of the place by a rule that reads no list of the place (`ElemStep`). -/
-theorem fam_pending (F : FamWorld w A L) {ρ : Place} (hg : GoodP w A ρ)
-    (hm : MayBePresent w ρ) {v : Value} (h : MayOut w ρ (.val v)) {ts : List Thunk}
+element of the place by a rule that reads no list of the place (`ElemStep`), in a world with no late
+read. -/
+theorem fam_pending (F : FamWorld w A) (hc : ¬ w.cut) {ρ : Place} (hg : Late.GoodP w A ρ)
+    (hm : Late.MayBePresent w ρ) {v : Value} (h : Late.MayOut w ρ (.val v)) {ts : List Thunk}
     (hv : v.asList? = some ts) {e : Expr} {Ψ : Frame} (ht : Thunk.pending e Ψ ∈ ts) :
     ElemStep w ρ (.pending e Ψ) := by
-  rcases fam_elem_list F hg hm h rfl hv ht with h | h | ⟨_, _, _, _, -, h, -⟩ | ⟨_, h, -⟩
+  rcases fam_elem_list F hc hg hm h rfl hv ht with h | h | ⟨_, _, _, _, -, h, -⟩ | ⟨_, h, -⟩
   · exact h
   · obtain ⟨x, hx⟩ := givenRows_ready h hv _ ht
     cases hx

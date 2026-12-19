@@ -32,7 +32,7 @@ def gvrRowThunk (dd : Nat) (kp : Key) (j : Nat) : Thunk :=
 
 theorem gvr_rows_loop {nodes : List ir.program.Node} (hI : GvInternAt nodes)
     {heap1 : eval.heap.Heap} (definition : Usize) (dd : Nat) (hd : NatRep definition dd)
-    (n : Usize) (hn30 : n.val ≤ 2 ^ 30) (list_path : Usize) (kp : Key)
+    (n : Usize) (hn30 : n.val < 4294967296) (list_path : Usize) (kp : Key)
     (hlp : PathRep heap1 list_path.val kp)
     (hroom : heap1.cells.val.length + 4 * n.val + 8 < Usize.max)
     (heapJ : eval.heap.Heap) (thunks : alloc.vec.Vec Usize) (j : Usize) (hj : j.val ≤ n.val)
@@ -64,7 +64,7 @@ theorem gvr_rows_loop {nodes : List ir.program.Node} (hI : GvInternAt nodes)
       obtain ⟨path, h2, hp2, hext2, hlen2, hcs2, hwf2, hpath, -⟩ :=
         gv_path_push_small hI hw hr1 (gv_pathRep_ext hex hlp)
           (show SegRep (eval.heap.Seg.Position i) (Segment.position (j.val + 1)) from
-            ⟨hi, by unfold nameLimit; omega⟩) hc
+            hi ▸ WordRep.of_val i) hc
       rw [hp2]
       simp only [bind_ok, uncurry]
       have hr2 : h2.cells.val.length + 2 ≤ Usize.max := by omega
@@ -114,7 +114,7 @@ theorem gvr_rows_list {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {s : eval
     (hwf : WfHeap ctx.program.exprs.nodes.val heap) (hcs : CellsSmall heap)
     (hS : SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm)
     {definition : Usize} {dd : Nat} (hd : NatRep definition dd) {n : Usize} {nl : Nat}
-    (hn : NatRep n nl) (hn30 : nl ≤ 2 ^ 29)
+    (hn : NatRep n nl) (hn30 : nl ≤ Usize.max / 64)
     (hroom : heap.cells.val.length + 4 * nl + 16 < Usize.max) :
     ∃ (i : Usize) (heap' : eval.heap.Heap),
       eval.given.rows_list heap s definition n =
@@ -134,7 +134,7 @@ theorem gvr_rows_list {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {s : eval
       (show SegRep (eval.heap.Seg.Label s.label) (Segment.label l) from hS.2.2.2.2.1) hcs
   rw [hlpe]
   simp only [bind_ok, uncurry]
-  have hn30' : n.val ≤ 2 ^ 30 := by rw [hn.1]; omega
+  have hn30' : n.val < 4294967296 := by rw [hn.1]; exact hn.2
   have hloop := gvr_rows_loop hI definition dd hd n hn30' lp (I.path ++ [.label l]) hlp
     (by rw [hn.1]; omega) heap1 (alloc.vec.Vec.new Usize) 0#usize (by simp) (HeapSpec.heapExtends_refl _)
     hwf1 hcs1 (by simp) (by simp [ids, alloc.vec.Vec.new])

@@ -1,5 +1,4 @@
 module
-public import Proofs.QueryRenameRead
 
 /-! `materialize` of `world.rs`. The record of a
 place that is not canonical is the record of its canonical place, swapped back (`swap_record`, last
@@ -321,11 +320,11 @@ theorem rep_ren {w : World} (hW : WLaws w fk K) {π : Place} (hπ : oP K π) {a 
 
 section Class
 
-variable {w : World} {A : Annotations} {L : Limits} {R1 R2 : Key} {dd : Nat}
+variable {w : World} {A : Annotations} {R1 R2 : Key} {dd : Nat}
 
 /-- **The swap of two roots of one class keeps a record exact** for a place of their regions:
 `swap_record`. -/
-theorem rep_swap (H : QueryDepthW.TS.Hyp w A L) (hW : WLaws w (swapK R1 R2) (Below R1 R2))
+theorem rep_swap (H : QueryDepthW.TS.Hyp w A) (hW : WLaws w (swapK R1 R2) (Below R1 R2))
     (hc : OneClass w R1 R2 dd) (hO : ∀ k, w.Open k → w.ctx.evidence.KeyOf w.ctx.prog k)
     {π : Place} (hπ : oP (Below R1 R2) π) {a : ARec} (h : ARec.Rep w π a) :
     ARec.Rep w (rP (swapK R1 R2) π) (renRec (swapK R1 R2) a) :=
@@ -354,7 +353,7 @@ def SwapsOk (w : World) : List (Key × Key) → Place → Prop
 
 /-- **`materialize` gives an exact record**: the record of the canonical place of a place, exact
 for it, swapped back. -/
-theorem materialize_rep {w : World} {A : Annotations} {L : Limits} (H : QueryDepthW.TS.Hyp w A L)
+theorem materialize_rep {w : World} {A : Annotations} (H : QueryDepthW.TS.Hyp w A)
     (hO : ∀ k, w.Open k → w.ctx.evidence.KeyOf w.ctx.prog k) {a : ARec} :
     ∀ (ss : List (Key × Key)) (π : Place), SwapsOk w ss π → ARec.Rep w (canonOf ss π) a →
       ARec.Rep w π (materialize ss a)

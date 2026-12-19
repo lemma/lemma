@@ -236,7 +236,7 @@ theorem typed_sub {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (h : Typed P Γ
 theorem typed_occMembers {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (h : Typed P Γ e T)
     (x : Ann) : P.OccMembers Γ.definition x e := by
   intro o ho
-  obtain ⟨Γ', T', hd, hT⟩ := typed_sub h (occ_sub 0 x e o ho)
+  obtain ⟨Γ', T', hd, hT⟩ := typed_sub h (occ_sub x e o ho)
   have := (typed_local hT).1
   rwa [hd] at this
 

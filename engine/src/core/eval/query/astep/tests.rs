@@ -6,22 +6,23 @@
 //! class of the closed set.
 
 use super::{
-    abstract_member, abstract_step, is_element, key_rows, open_reads_outcome, supplied_outcomes,
+    abstract_member, abstract_step, is_element, open_reads_outcome, row_path, supplied_outcomes,
     AResult, ReadReps,
 };
 use crate::eval::cells::{
-    element, frame_extend, instance_of_value, list_len, make_frame, make_instance, member_place,
-    path_push, thunk_pending, thunk_ready, value_bool, value_inst, value_list, value_num,
+    element, frame_extend, frame_instance, instance_of_value, instance_path, list_len, make_frame,
+    make_instance, member_place, path_push, thunk_pending, thunk_ready, value_bool, value_inst,
+    value_list, value_num,
 };
 use crate::eval::context::{Ctx, Prepared};
 use crate::eval::heap::{Arg, Cell, Heap, Requirement, Seg};
 use crate::eval::keyed::{key_len, key_place, keyed_out};
 use crate::eval::outcome::{Entry, Memo, Outcome, Place, Stepped};
 use crate::eval::outcomes::{raise, strict, Strict};
-use crate::eval::query::table::{DepthTable, Rep};
+use crate::eval::paths::{follow_alone, Followed, NamedPaths};
+use crate::eval::query::table::{Halt, Rep};
 use crate::eval::reads::element_place;
 use crate::eval::request::{ReqVal, Request};
-use crate::eval::steps::step;
 use crate::eval::table::KeyTable;
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{
@@ -29,8 +30,6 @@ use crate::ir::program::{
 };
 use crate::ir::syntax::{Direction, Elem, Meas, Op, Ty};
 use crate::math::rationals;
-
-const DEEP: usize = 100;
 
 fn num_ty() -> Ty {
     Ty::Elem(Elem::Number)
@@ -147,9 +146,26 @@ impl World {
     }
 }
 
+/// What following the paths that the value supplied at a `given` names gives.
+fn followed_at(ctx: Ctx, heap: &mut Heap, place: Place) -> Followed {
+    if let Node::Given(l, _) = &ctx.program.exprs.nodes[place.expr] {
+        let instance = frame_instance(heap, place.frame);
+        let base = instance_path(heap, instance);
+        let key = path_push(heap, base, Seg::Label(*l));
+        if let Some(rv) = ctx.request.lookup(key) {
+            let mut named = NamedPaths::new(ctx.program.root);
+            let mut met = Memo::new();
+            return match follow_alone(ctx, heap, &mut named, &mut met, place, (*l, rv)) {
+                Ok(followed) => followed,
+                Err(_) => panic!("the test values have room"),
+            };
+        }
+    }
+    Followed::new()
+}
+
 /// The concrete `step` over every memo of the world: each place none or one of its outcomes.
-fn brute(ctx: Ctx, heap: &mut Heap, limit: usize, world: &World, place: Place) -> AResult {
-    let mut depths = DepthTable::new();
+fn brute(ctx: Ctx, heap: &mut Heap, world: &World, place: Place) -> AResult {
     let n = world.places.len();
     let mut choice = vec![0usize; n];
     let mut rep = Rep::empty();
@@ -168,16 +184,18 @@ fn brute(ctx: Ctx, heap: &mut Heap, limit: usize, world: &World, place: Place) -
             }
             i += 1;
         }
-        if let Stepped::Done(rs, o) = step(ctx, heap, &memo, place, 0) {
-            if depths.within(heap, o, limit) {
-                rep = Rep::add(heap, &rep, o);
-                let mut k = 0;
-                while k < rs.len() {
-                    if seen.insert((rs[k].frame, rs[k].expr, 0), 0) {
-                        reads.push(rs[k]);
-                    }
-                    k += 1;
+        let mut named = NamedPaths::new(ctx.program.root);
+        let stepped = named
+            .step(ctx, heap, &memo, place, 0, true)
+            .expect("a step of a test has room");
+        if let Stepped::Done(rs, o) = stepped {
+            rep = Rep::add(heap, &rep, o);
+            let mut k = 0;
+            while k < rs.len() {
+                if seen.insert((rs[k].frame, rs[k].expr, 0), 0) {
+                    reads.push(rs[k]);
                 }
+                k += 1;
             }
         }
         let mut i = 0;
@@ -195,10 +213,11 @@ fn brute(ctx: Ctx, heap: &mut Heap, limit: usize, world: &World, place: Place) -
     AResult { rep, reads }
 }
 
-fn done(a: Result<AResult, Place>) -> AResult {
+fn done(a: Result<AResult, Halt>) -> AResult {
     match a {
         Ok(r) => r,
-        Err(p) => panic!("the world gives every place, not ({}, {})", p.frame, p.expr),
+        Err(Halt::Need(p)) => panic!("the world gives every place, not ({}, {})", p.frame, p.expr),
+        Err(Halt::Stop(_)) => panic!("a small world has room"),
     }
 }
 
@@ -229,21 +248,14 @@ enum Check {
 }
 
 /// The abstract step of a place equals the brute force over the world.
-fn agrees(ctx: Ctx, heap: &mut Heap, limit: usize, world: &World, place: Place) -> AResult {
-    agrees_checked(ctx, heap, limit, world, place, Check::Step)
+fn agrees(ctx: Ctx, heap: &mut Heap, world: &World, place: Place) -> AResult {
+    agrees_checked(ctx, heap, world, place, Check::Step)
 }
 
 /// The brute force of a world, with what `check` adds.
-fn expected(
-    ctx: Ctx,
-    heap: &mut Heap,
-    limit: usize,
-    world: &World,
-    place: Place,
-    check: Check,
-) -> AResult {
+fn expected(ctx: Ctx, heap: &mut Heap, world: &World, place: Place, check: Check) -> AResult {
     match check {
-        Check::Step => brute(ctx, heap, limit, world, place),
+        Check::Step => brute(ctx, heap, world, place),
         Check::Blocked(rho) => {
             let mut rep = Rep::empty();
             let set = set_of(world, rho);
@@ -258,11 +270,11 @@ fn expected(
                     reads: Vec::new(),
                 }
             } else {
-                brute(ctx, heap, limit, world, place)
+                brute(ctx, heap, world, place)
             }
         }
         Check::Keys(rho) => {
-            let a = brute(ctx, heap, limit, world, place);
+            let a = brute(ctx, heap, world, place);
             let b = brute_keys(ctx, heap, world, place, rho);
             let mut reads = a.reads;
             let mut i = 0;
@@ -304,26 +316,11 @@ fn set_of(world: &World, p: Place) -> Vec<Outcome> {
 }
 
 /// The abstract step of a place equals the brute force over the world, with what `check` adds.
-fn agrees_checked(
-    ctx: Ctx,
-    heap: &mut Heap,
-    limit: usize,
-    world: &World,
-    place: Place,
-    check: Check,
-) -> AResult {
-    let reps = world.reps(heap);
-    let mut depths = DepthTable::new();
-    let a = done(abstract_step(
-        ctx,
-        heap,
-        &mut depths,
-        limit,
-        &reps,
-        place,
-        &mut Vec::new(),
-    ));
-    let b = expected(ctx, heap, limit, world, place, check);
+fn agrees_checked(ctx: Ctx, heap: &mut Heap, world: &World, place: Place, check: Check) -> AResult {
+    let mut reps = world.reps(heap);
+    reps.followed = followed_at(ctx, heap, place);
+    let a = done(abstract_step(ctx, heap, &reps, place, &mut Vec::new()));
+    let b = expected(ctx, heap, world, place, check);
     assert!(
         Rep::same(&a.rep, &b.rep),
         "the outcomes agree: abstract {} brute {} sets {:?}",
@@ -399,7 +396,7 @@ fn agrees_on_all_checked(
             world.set(places[i], set);
             i += 1;
         }
-        agrees_checked(ctx, heap, DEEP, &world, place, check);
+        agrees_checked(ctx, heap, &world, place, check);
         count += 1;
         let mut i = 0;
         more = false;
@@ -515,7 +512,6 @@ fn prim_folds_per_operand() {
     let r = agrees(
         ctx,
         &mut heap,
-        DEEP,
         &w,
         Place {
             frame: f,
@@ -780,13 +776,7 @@ fn selectors_pass_their_read_on() {
         Place { frame: f, expr: g },
     );
     // given with neither: present, reading nothing
-    let r = agrees(
-        ctx,
-        &mut heap,
-        DEEP,
-        &World::new(),
-        Place { frame: f, expr: gp },
-    );
+    let r = agrees(ctx, &mut heap, &World::new(), Place { frame: f, expr: gp });
     assert!(r.rep.is_top() && r.reads.is_empty());
     // a binder at a position: its thunk; at the position 0: the unknown element, no step
     let t = thunk_pending(&mut heap, a, f);
@@ -811,12 +801,9 @@ fn selectors_pass_their_read_on() {
             expr: b0
         }
     ));
-    let mut depths = DepthTable::new();
     let r = done(abstract_step(
         ctx,
         &mut heap,
-        &mut depths,
-        DEEP,
         &ReadReps::new(),
         Place {
             frame: f0,
@@ -831,26 +818,12 @@ fn selectors_pass_their_read_on() {
     agrees(
         ctx,
         &mut heap,
-        DEEP,
         &World::new(),
         Place {
             frame: fr,
             expr: b0,
         },
     );
-    // the depth limit: a list of a pending thunk nests 1 deep, not within 0
-    let mut w = World::new();
-    w.set(m0, vec![list, j1]);
-    let deep = agrees(ctx, &mut heap, DEEP, &w, Place { frame: f, expr: a });
-    let shallow = agrees(ctx, &mut heap, 0, &w, Place { frame: f, expr: a });
-    match (&deep.rep, &shallow.rep) {
-        (Rep::Plain(false, p), Rep::Plain(false, q)) => {
-            assert_eq!(p.lists.len(), 1);
-            assert_eq!(q.lists.len(), 0);
-            assert_eq!(q.insts.len(), 1);
-        }
-        _ => panic!("two plain sets"),
-    }
 }
 
 #[test]
@@ -1116,23 +1089,19 @@ fn supplied_and_open_reads_outcomes() {
     let mut heap = Heap::new();
     let root = make_instance(&mut heap, 0, 0, Vec::new());
     let place = member_place(&mut heap, root, 0, rows);
-    let out = supplied_outcomes(ctx, &mut heap, place, 1);
+    let out = supplied_outcomes(ctx, &mut heap, place, true);
     assert_eq!(out.len(), 2);
     assert!(matches!(out[0], Outcome::Violation(_)));
     let key = path_push(&mut heap, 0, Seg::Label(0));
-    let path = path_push(&mut heap, key, Seg::Position(0));
-    assert_eq!(key_rows(&heap, path), 1);
+    let path = row_path(&mut heap);
     let row = make_instance(&mut heap, 1, path, Vec::new());
     let v = value_inst(&mut heap, row);
     let t = thunk_ready(&mut heap, v);
     let list = value_list(&mut heap, vec![t]);
     assert!(matches!(out[1], Outcome::Val(x) if x == list));
-    // a row on a path through more rows than the limit is not given
-    let out = supplied_outcomes(ctx, &mut heap, place, 0);
-    assert_eq!(out.len(), 1);
     // a number: only the violation shape
     let np = member_place(&mut heap, root, 1, n);
-    let out = supplied_outcomes(ctx, &mut heap, np, 1);
+    let out = supplied_outcomes(ctx, &mut heap, np, true);
     assert_eq!(out.len(), 1);
     let o = open_reads_outcome(ctx, &mut heap, np).expect("no argument binds it");
     assert!(
@@ -1143,7 +1112,7 @@ fn supplied_and_open_reads_outcomes() {
     let a = thunk_ready(&mut heap, one);
     let bound = make_instance(&mut heap, 0, key, vec![Arg { label: 1, thunk: a }]);
     let bp = member_place(&mut heap, bound, 1, n);
-    assert!(supplied_outcomes(ctx, &mut heap, bp, 1).is_empty());
+    assert!(supplied_outcomes(ctx, &mut heap, bp, true).is_empty());
     assert!(open_reads_outcome(ctx, &mut heap, bp).is_none());
     assert!(matches!(heap.cells[list], Cell::List(_)));
 }
@@ -1442,10 +1411,10 @@ fn operators_with_a_body_over_each_list() {
         // the empty list, and a list that is `Top`: no rule (`hc`)
         let mut w = World::new();
         w.set(rho, vec![empty]);
-        agrees_checked(ctx, &mut heap, DEEP, &w, at, Check::Blocked(rho));
+        agrees_checked(ctx, &mut heap, &w, at, Check::Blocked(rho));
         let mut w = World::new();
         w.set(rho, vec![pv, fv]);
-        let r = agrees_checked(ctx, &mut heap, DEEP, &w, at, Check::Blocked(rho));
+        let r = agrees_checked(ctx, &mut heap, &w, at, Check::Blocked(rho));
         assert!(r.rep.is_empty() && r.reads.is_empty());
         i += 1;
     }
@@ -1475,10 +1444,10 @@ fn operators_with_a_body_over_each_list() {
         );
         let mut w = World::new();
         w.set(rho, vec![empty]);
-        agrees_checked(ctx, &mut heap, DEEP, &w, at, Check::Blocked(rho));
+        agrees_checked(ctx, &mut heap, &w, at, Check::Blocked(rho));
         let mut w = World::new();
         w.set(rho, vec![pv]);
-        agrees_checked(ctx, &mut heap, DEEP, &w, at, Check::Blocked(rho));
+        agrees_checked(ctx, &mut heap, &w, at, Check::Blocked(rho));
         i += 1;
     }
     // find: a prefix of conditions, the element found read on its own, or no match
@@ -1567,12 +1536,9 @@ fn operators_with_a_body_over_each_list() {
     );
 }
 
-/// `filter`, `sort`, `sum` and `product` read their list and their element places only when the
-/// step gives an outcome within the depth limit, as the abstract step (`sort_exact`): a sort whose
-/// every outcome nests deeper than the limit gives nothing and reads nothing, though every element
-/// place has an outcome.
+/// `sort` gives its list and reads the list and the key of every element.
 #[test]
-fn an_elementwise_step_with_no_outcome_reads_nothing() {
+fn a_sort_reads_its_list_and_its_keys() {
     let mut e = Exprs::new();
     let l = e.intern(Node::Name(0));
     let b = e.intern(Node::Name(2));
@@ -1586,7 +1552,6 @@ fn an_elementwise_step_with_no_outcome_reads_nothing() {
     let f = make_frame(&mut heap, root, Some(0));
     let rho = Place { frame: f, expr: l };
     let one = num(&mut heap, 1);
-    // the sort of two pending elements nests one deeper than their frame: past the limit `0`
     let p1 = thunk_pending(&mut heap, x[0], f);
     let p2 = thunk_pending(&mut heap, x[1], f);
     let pending = Outcome::Val(value_list(&mut heap, vec![p1, p2]));
@@ -1599,10 +1564,7 @@ fn an_elementwise_step_with_no_outcome_reads_nothing() {
     w.set(rho, vec![pending]);
     w.set(qs[0], vec![one]);
     w.set(qs[1], vec![one]);
-    let r = agrees(ctx, &mut heap, 0, &w, at);
-    assert!(r.rep.is_empty() && r.reads.is_empty());
-    // within the limit the sort gives its list and reads the list and both keys
-    let r = agrees(ctx, &mut heap, DEEP, &w, at);
+    let r = agrees(ctx, &mut heap, &w, at);
     assert!(!r.rep.is_empty() && same_reads(&r.reads, &[rho, qs[0], qs[1]]));
 }
 
@@ -1679,7 +1641,6 @@ fn top_first_last_and_append() {
     let r = agrees(
         ctx,
         &mut heap,
-        DEEP,
         &w,
         Place {
             frame: f,
@@ -1724,7 +1685,7 @@ fn top_first_last_and_append() {
     );
     let mut w = World::new();
     w.set(rho, vec![pair, pending]);
-    let r = agrees(ctx, &mut heap, DEEP, &w, at);
+    let r = agrees(ctx, &mut heap, &w, at);
     match &r.rep {
         Rep::Plain(false, parts) => assert_eq!(parts.lists.len(), 2),
         other => panic!("two lists, not {}", show(other)),
@@ -1833,6 +1794,8 @@ fn unique_and_index_read_each_element_on_its_own() {
         vec![two, fv],
         top_num(ctx, &mut heap, f),
     ];
+    // a place that may have no `present` source has at most one outcome (`pinned_unique`), so every
+    // set here has one, or a `present` source
     let mut count = 0;
     let ops = [ko.unique, ko.index];
     let mut o = 0;
@@ -1845,10 +1808,9 @@ fn unique_and_index_read_each_element_on_its_own() {
             Vec::new(),
             vec![both],
             vec![twice],
-            vec![both, twice],
             vec![fv],
-            vec![twice, fv],
             vec![pv],
+            vec![fv, pv],
         ];
         let places = [rho, q1, q2];
         let all = [lists, keys.clone(), keys.clone()];
@@ -1870,7 +1832,15 @@ fn unique_and_index_read_each_element_on_its_own() {
             frame: f,
             expr: ko.x[1],
         };
-        let elems = vec![Vec::new(), vec![j1], vec![j1, j2], vec![j2, fv], vec![pv]];
+        let elems = vec![
+            Vec::new(),
+            vec![j1],
+            vec![fv],
+            vec![j1, pv],
+            vec![j1, j2, pv],
+            vec![j2, fv, pv],
+            vec![pv],
+        ];
         let few = vec![vec![two], vec![three], vec![fv], top_num(ctx, &mut heap, f)];
         let places = [rho, e1, e2, q1, q2];
         let all = [vec![vec![pending]], elems.clone(), elems, few.clone(), few];
@@ -1885,7 +1855,7 @@ fn unique_and_index_read_each_element_on_its_own() {
         );
         o += 1;
     }
-    assert_eq!(count, 2 * (7 * 36 + 25 * 16));
+    assert_eq!(count, 2 * (6 * 36 + 49 * 16));
 }
 
 #[test]
@@ -1971,7 +1941,6 @@ fn lookup_with_a_top_key_gives_the_rows_one_scalar_may_match() {
     let r = agrees(
         ctx,
         &mut heap,
-        DEEP,
         &w,
         Place {
             frame: f,
@@ -1991,22 +1960,22 @@ fn step_partial(
     heap: &mut Heap,
     world: &World,
     place: Place,
-) -> (Result<AResult, Place>, Vec<Place>) {
+) -> (Result<AResult, Halt>, Vec<Place>) {
     let reps = world.reps(heap);
-    let mut depths = DepthTable::new();
     let mut more = Vec::new();
-    let r = abstract_step(ctx, heap, &mut depths, DEEP, &reps, place, &mut more);
+    let r = abstract_step(ctx, heap, &reps, place, &mut more);
     (r, more)
 }
 
 /// Asserts the step gives nothing and reads nothing, needing no place.
-fn gives_nothing(r: (Result<AResult, Place>, Vec<Place>)) {
+fn gives_nothing(r: (Result<AResult, Halt>, Vec<Place>)) {
     match r {
         (Ok(a), more) => assert!(a.rep.is_empty() && a.reads.is_empty() && more.is_empty()),
-        (Err(p), _) => panic!(
+        (Err(Halt::Need(p)), _) => panic!(
             "a strict rule needs no place after an empty set, not ({}, {})",
             p.frame, p.expr
         ),
+        (Err(Halt::Stop(_)), _) => panic!("a small world has room"),
     }
 }
 

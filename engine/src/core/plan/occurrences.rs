@@ -10,8 +10,7 @@ use crate::eval::context::member_ann_table;
 use crate::eval::table::KeyTable;
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Argument, Branch, Factor, Node, Program};
-use crate::plan::bound::sat_add;
-use crate::plan::{ann_part, ann_parts_len, ann_total, size_ann, AnnRef};
+use crate::plan::{ann_part, ann_parts_len, size_ann, AnnRef};
 
 /// The list of one id.
 fn one(a: usize) -> Vec<usize> {
@@ -124,12 +123,11 @@ pub fn body_op(node: &Node) -> Option<(usize, usize)> {
     }
 }
 
-/// An occurrence (`Expr × Nat × Bool × Ann`): the expression, the number of frames of its scope
-/// (a count, saturated at `CAP`), whether it is in the body of a list operator, and its evidence.
+/// An occurrence (`Expr × Bool × Ann`): the expression, whether it is in the body of a list
+/// operator, and its evidence.
 #[derive(Clone, Copy)]
 pub struct Occurrence {
     pub expr: usize,
-    pub frames: u128,
     pub in_body: bool,
     pub ann: AnnRef,
 }
@@ -149,13 +147,11 @@ pub fn children(program: &Program, annotations: &Annotations, o: Occurrence) -> 
         let ab = ann_part(annotations, o.ann, 1);
         out.push(Occurrence {
             expr: parts[0],
-            frames: o.frames,
             in_body: o.in_body,
             ann: al,
         });
         out.push(Occurrence {
             expr: parts[1],
-            frames: sat_add(ann_total(annotations, al) as u128, o.frames),
             in_body: true,
             ann: ab,
         });
@@ -164,7 +160,6 @@ pub fn children(program: &Program, annotations: &Annotations, o: Occurrence) -> 
         while i < parts.len() && i < count {
             out.push(Occurrence {
                 expr: parts[i],
-                frames: o.frames,
                 in_body: o.in_body,
                 ann: ann_part(annotations, o.ann, i),
             });
@@ -180,7 +175,6 @@ pub fn children(program: &Program, annotations: &Annotations, o: Occurrence) -> 
 pub fn occurrences(
     program: &Program,
     annotations: &Annotations,
-    frames: u128,
     expr: usize,
     ann: AnnRef,
 ) -> Vec<Occurrence> {
@@ -188,7 +182,6 @@ pub fn occurrences(
     let mut stack = Vec::new();
     stack.push(Occurrence {
         expr,
-        frames,
         in_body: false,
         ann,
     });
@@ -284,13 +277,12 @@ pub fn definition_occurrences(
     program: &Program,
     annotations: &Annotations,
     d: usize,
-    frames: u128,
 ) -> Vec<Occurrence> {
     let roots = roots_of(program, annotations, d);
     let mut out = Vec::new();
     let mut i = 0;
     while i < roots.len() {
-        let occ = occurrences(program, annotations, frames, roots[i].expr, roots[i].ann);
+        let occ = occurrences(program, annotations, roots[i].expr, roots[i].ann);
         let mut k = 0;
         while k < occ.len() {
             out.push(occ[k]);
@@ -328,7 +320,7 @@ pub fn applications(program: &Program, annotations: &Annotations) -> Vec<Applica
     let mut out = Vec::new();
     let mut d = 0;
     while d < program.definitions.len() {
-        let occ = definition_occurrences(program, annotations, d, 0);
+        let occ = definition_occurrences(program, annotations, d);
         let mut i = 0;
         while i < occ.len() {
             if let Some(f) = applied_definition(program, occ[i].expr) {

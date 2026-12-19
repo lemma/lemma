@@ -45,7 +45,7 @@ def supply (c : Ctx) (n : Nat) : Ctx :=
 
 def target (c : Ctx) : Place := ⟨c.rootInstance.frame 0, .given 0 none⟩
 
-variable {c : Ctx} {n : Nat} {L : Limits} {A : Annotations}
+variable {c : Ctx} {n : Nat} {A : Annotations}
 
 theorem factor_mem {f : Key × Nat × Nat × Int} (h : f ∈ factors n) :
     ∃ i ≤ 2*n, f.1 = path (2*i+2) ∧ f.2.1 = 0 ∧ f.2.2.1 = 0 := by
@@ -83,8 +83,8 @@ theorem dimension (P : Program) (n : Nat) : P.factorsDim (factors n) = P.dim 0 :
     unfold Program.factorsDim at *
     simp [factors, ih]
 
-theorem setup (h : Layout c) (plan : Planned c.prog A L) (ann : c.ann = A) (n : Nat) :
-    Setup (supply c n) A L := by
+theorem setup (h : Layout c) (plan : Planned c.prog A) (ann : c.ann = A) (n : Nat) :
+    Setup (supply c n) A := by
   have sole (k : Key) (hk : (supply c n).req k ≠ none) : k = [.label 0] := by
     by_contra ne
     simp [supply, ne] at hk
@@ -167,7 +167,7 @@ theorem no_paths (h : Layout c) {M : Memo} {Φ : Frame} {T : Ty} {qs : List Key}
 /-- No abstract walk can cross the first row. -/
 theorem first_row (h : Layout c) {D : Definition} {m : MemberDecl}
     (hd : c.prog.definitions[c.prog.root]? = some D) (hm : D.member 1 = some m)
-    (hr : ((supply c n).widening A L).RowsRead c.rootInstance 1 m) : False := by
+    (hr : ((supply c n).widening A).RowsRead c.rootInstance 1 m) : False := by
   rw [h.defn] at hd
   cases hd
   rw [h.second] at hm
@@ -179,7 +179,7 @@ theorem first_row (h : Layout c) {D : Definition} {m : MemberDecl}
     cases he
 
 theorem no_walk (h : Layout c) {κ : Key} {i : Instance} {rs : List Place}
-    (walk : AInstanceAt ((supply c n).widening A L) κ i rs) :
+    (walk : AInstanceAt ((supply c n).widening A) κ i rs) :
     κ.head? ≠ some (.label 1) := by
   cases walk with
   | root => simp
@@ -206,10 +206,10 @@ termination_by κ.length
 decreasing_by all_goals subst p; simp
 
 theorem no_units (h : Layout c) {f : Key × Nat × Nat × Int} {rs : List Place}
-    (hf : f ∈ factors n) (hu : UnitReads ((supply c n).widening A L) f rs) : False := by
+    (hf : f ∈ factors n) (hu : UnitReads ((supply c n).widening A) f rs) : False := by
   obtain ⟨i, -, p, -⟩ := factor_mem hf
   have stop {κ q : Key} {j : Instance} {r : List Place}
-      (walk : AInstanceAt ((supply c n).widening A L) κ j r)
+      (walk : AInstanceAt ((supply c n).widening A) κ j r)
       (hm : Key.Matches κ q) (head : q.head? = some (.label 1)) : False := by
     have hz := congrArg List.head? (finP_matches hm).1
     rw [finPZero, finPZero, List.head?_map, List.head?_map, head] at hz
@@ -230,7 +230,7 @@ theorem no_units (h : Layout c) {f : Key × Nat × Nat × Int} {rs : List Place}
     · exact stop walk hm rfl
 
 theorem no_read (h : Layout c) {ρ : Place}
-    (read : MayRead' ((supply c n).widening A L) (target c) ρ) : False := by
+    (read : MayRead' ((supply c n).widening A) (target c) ρ) : False := by
   have supplied : (supply c n).req ((c.rootInstance.frame 0).keyOf 0) = some (.amount 1 (factors n)) :=
     by change (supply c n).req [.label 0] = _; simp [supply]
   cases read with
@@ -277,8 +277,8 @@ theorem no_read (h : Layout c) {ρ : Place}
     | amount hf => exact no_units h hf units
 
 /-- Exact section of Known at the second label. -/
-theorem known_iff (h : Layout c) (hs : Setup (supply c n) A L) (rows : 1 ≤ L.rows) (j : Nat) :
-    Known (supply c n) A L (target c) (key j) ↔ ∃ i ≤ 2*n, j = 2*i+2 := by
+theorem known_iff (h : Layout c) (hs : Setup (supply c n) A) (rows : 1 ≤ L.rows) (j : Nat) :
+    Known (supply c n) A (target c) (key j) ↔ ∃ i ≤ 2*n, j = 2*i+2 := by
   have supplied : (supply c n).req [.label 0] = some (.amount 1 (factors n)) := by simp [supply]
   constructor
   · rintro ⟨⟨ρ, κ, hr, consult, hm⟩, -⟩
@@ -360,7 +360,7 @@ theorem edge_lower (g : KeyGraph)
 
 /-- For every plan containing this layout a fixed allowance of at least
 one row suffices to refute the program-only factor, for all graph producers. -/
-theorem not_keyGraphs (h : Layout c) (plan : Planned c.prog c.ann L) (rows : 1 ≤ L.rows) :
+theorem not_keyGraphs (h : Layout c) (plan : Planned c.prog c.ann) (rows : 1 ≤ L.rows) :
     ¬ KeyGraphs c.prog c.ann := by
   rintro ⟨F, graphs⟩
   let n := F * (c.prog.bound c.ann L.rows +
@@ -371,11 +371,11 @@ theorem not_keyGraphs (h : Layout c) (plan : Planned c.prog c.ann L) (rows : 1 �
     have lab : h.amount.label = 0 := by simpa using List.find?_some h.first
     exact ⟨h.root, h.amount, h.defn, List.mem_of_find?_eq_some h.first, by rw [lab, h.given]; rfl⟩
   obtain ⟨e, he, hp⟩ := ht.2.1 _ (.root rootPlace)
-  obtain ⟨gn, gk, -, known, size⟩ := graphs (supply c n) L es rfl hs ht e he
+  obtain ⟨gn, gk, -, known, size⟩ := graphs (supply c n) es rfl hs ht e he
   rw [hp] at known
   have lower := edge_lower (n := n) gk fun j =>
     (known (key j)).symm.trans (known_iff h hs rows j)
-  have cap : F * queryWeight (supply c n) c.ann L es ≤ n :=
+  have cap : F * queryWeight (supply c n) c.ann es ≤ n :=
     Nat.mul_le_mul_left F (Nat.add_le_add_right ht.2.2.1 _)
   unfold KeyGraph.size at size
   omega

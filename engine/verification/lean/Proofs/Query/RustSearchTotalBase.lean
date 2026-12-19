@@ -20,14 +20,14 @@ namespace Lemma.Ir.QueryDepthW.TS
 
 open Classical Lemma.Link
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- A value typed in the world by a well-formed type is of bounded dimension. -/
-theorem valTyW_dimBounded {P : Program} {Φ : Frame} {v : Value} {T : Ty} {n D : Nat}
-    (h : ValTyW P A Φ v T n) (hw : T.WF P D) : v.DimBounded := by
+theorem valTyW_dimBounded {P : Program} {Φ : Frame} {v : Value} {T : Ty} {D : Nat}
+    (h : ValTyW P A Φ v T) (hw : T.WF P D) : v.DimBounded := by
   cases h with
   | scalar ho =>
-    exact F1.f1_dimBounded_of_valty (A := A) (Φ := Φ) (n := 0) (ValTy.scalar ho) hw
+    exact F1.f1_dimBounded_of_valty (A := A) (Φ := Φ) (ValTy.scalar ho) hw
   | _ => trivial
 
 /-- A memo that has an outcome at every place. -/
@@ -38,8 +38,8 @@ abbrev SizeMemo := SizeInputsOk
 
 /-! ## What a total memo typed in the world gives the step -/
 
-theorem VSh.of_valTyW {P : Program} {Φ : Frame} {v : Value} {T : Ty} {n : Nat}
-    (h : ValTyW P A Φ v T n) : VSh v T := by
+theorem VSh.of_valTyW {P : Program} {Φ : Frame} {v : Value} {T : Ty}
+    (h : ValTyW P A Φ v T) : VSh v T := by
   cases h with
   | scalar h =>
     refine ⟨fun _ => h, fun S hS => ?_⟩
@@ -54,14 +54,14 @@ theorem VSh.of_valTyW {P : Program} {Φ : Frame} {v : Value} {T : Ty} {n : Nat}
 /-- **A total memo typed in the world gives the step of a well-typed place what it reads**, every
 place read obeying `True`. Literals have their numbers where a primitive reads them (`hlit`), sizes
 are numbers greater than zero where a unit reads them (`hsize`). -/
-theorem worldReads (H : Hyp w A L) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
+theorem worldReads (H : Hyp w A) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
     {Φ : Frame} {e : Expr} (hlit : ∀ op es, e = .prim op es → LitMemo M)
-    (hsize : ∀ fs, e = .unit fs → SizeMemo M) {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
-    (hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ ns a) (hs : ¬ e.IsSizeOf) :
+    (hsize : ∀ fs, e = .unit fs → SizeMemo M) {d : Nat} {Γ : Scope} {a : Ann}
+    (hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ a) (hs : ¬ e.IsSizeOf) :
     StepReads w.ctx M (fun _ => True) Φ e Γ := by
-  obtain ⟨-, -, hd, hlen, -⟩ := frameW_inv hP.2
+  obtain ⟨-, -, hd, hlen⟩ := frameW_inv hP.2
   refine
-    { typed := infra.occTyped w.ctx A L d Γ ns e a H.setup hP.1 hs
+    { typed := infra.occTyped w.ctx A d Γ e a H.setup hP.1 hs
       defn := hd
       blen := by simpa [Frame.binders] using hlen
       lit := hlit
@@ -77,24 +77,24 @@ theorem worldReads (H : Hyp w A L) {M : Memo} (htot : Total M) (hM : MemoTyW w.c
     obtain ⟨o, ho⟩ := htot ⟨Φ, p⟩
     refine ⟨trivial, o, ho, fun v hv T hT => ?_⟩
     subst hv
-    obtain ⟨n, h⟩ := part_valTyW H hM hP hn hg hp ho hT
+    have h := part_valTyW H hM hP hn hg hp ho hT
     exact VSh.of_valTyW h
   · intro l b hb
     obtain ⟨o, ho⟩ := htot ⟨Φ, l⟩
     obtain ⟨al, ab, -, hocc⟩ := occ_operand H hP.1 hb
     refine ⟨trivial, o, ho, fun v hv T hT => ?_⟩
     subst hv
-    exact VSh.of_valTyW (hM _ v ho d Γ ns al ⟨hocc, hP.2⟩ T hT)
+    exact VSh.of_valTyW (hM _ v ho d Γ al ⟨hocc, hP.2⟩ T hT)
   · intro l b v ts j t E0 hb hl hlT hva hj
     obtain ⟨o, ho⟩ := htot ⟨Φ.extend e t (j + 1), b⟩
     refine ⟨trivial, o, ho, fun u hu T hT => ?_⟩
     subst hu
     obtain ⟨al, ab, -, hocc⟩ := occ_operand H hP.1 hb
-    have hth : ∀ t ∈ ts, ThunkTyW w.ctx.prog A Φ t (.elem E0) 0 :=
-      (valTyW_elems (hM _ v hl d Γ ns al ⟨hocc, hP.2⟩ _ hlT) hva).2
+    have hth : ∀ t ∈ ts, ThunkTyW w.ctx.prog A Φ t (.elem E0) :=
+      (valTyW_elems (hM _ v hl d Γ al ⟨hocc, hP.2⟩ _ hlT) hva)
     obtain ⟨ab', hpl⟩ := placed_body H hP hb hlT hT (hth t (List.mem_of_getElem? hj))
       (Nat.succ_ne_zero j)
-    exact VSh.of_valTyW (hM _ u ho _ _ _ _ hpl T hT)
+    exact VSh.of_valTyW (hM _ u ho _ _ _ hpl T hT)
   · intro fs f j he _ _ _
     obtain ⟨o, ho⟩ := htot ⟨j.sizeFrame, .sizeOf f.2.1 f.2.2.1⟩
     exact ⟨trivial, o, ho, fun v hv => hsize fs he _ _ _ _ (by rw [ho, hv])⟩
@@ -113,9 +113,9 @@ theorem total_apply {M : Memo} {Φ : Frame} {e : Expr} (hf : Fam.apply e) :
 
 /-! ## A member, a binder, a projection -/
 
-theorem total_read (H : Hyp w A L) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
-    {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
-    (hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ ns a) (hf : Fam.read e) :
+theorem total_read (H : Hyp w A) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
+    {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope} {a : Ann}
+    (hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ a) (hf : Fam.read e) :
     ∃ rs o, Step w.ctx M ⟨Φ, e⟩ rs o := by
   have G := worldReads H htot hM (fun op es he => by subst he; exact hf.elim)
     (fun fs he => by subst he; exact hf.elim) hP (by cases e <;> simp_all [Fam.read, Expr.IsSizeOf])
@@ -124,9 +124,9 @@ theorem total_read (H : Hyp w A L) {M : Memo} (htot : Total M) (hM : MemoTyW w.c
 
 /-! ## The primitives -/
 
-theorem total_prim (H : Hyp w A L) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
-    (hlit : LitMemo M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
-    (hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ ns a) (hf : Fam.prim e) :
+theorem total_prim (H : Hyp w A) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
+    (hlit : LitMemo M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope} {a : Ann}
+    (hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ a) (hf : Fam.prim e) :
     ∃ rs o, Step w.ctx M ⟨Φ, e⟩ rs o := by
   have G := worldReads H htot hM (fun _ _ _ => hlit) (fun fs he => by subst he; exact hf.elim) hP
     (by cases e <;> simp_all [Fam.prim, Expr.IsSizeOf])
@@ -135,9 +135,9 @@ theorem total_prim (H : Hyp w A L) {M : Memo} (htot : Total M) (hM : MemoTyW w.c
 
 /-! ## A unit -/
 
-theorem total_unit (H : Hyp w A L) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
-    (hsize : SizeMemo M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
-    (hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ ns a) (hf : Fam.unit e) :
+theorem total_unit (H : Hyp w A) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
+    (hsize : SizeMemo M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope} {a : Ann}
+    (hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ a) (hf : Fam.unit e) :
     ∃ rs o, Step w.ctx M ⟨Φ, e⟩ rs o := by
   have G := worldReads H htot hM (fun op es he => by subst he; exact hf.elim) (fun _ _ => hsize) hP
     (by cases e <;> simp_all [Fam.unit, Expr.IsSizeOf])

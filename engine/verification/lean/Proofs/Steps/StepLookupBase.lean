@@ -45,8 +45,8 @@ theorem strict_needed' {os : List Outcome} (h : ¬ os.all Outcome.IsVal = true)
   unfold strict
   simp only [h, Bool.false_eq_true, ↓reduceIte]
 
-theorem pureEnv_self' {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es) :
+theorem pureEnv_self' {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
     PureEnv ctx heap c :=
   ⟨hE.1.1, hE.2.1.1, hE.2.1.2.2.1, hE.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2,
     hE.2.1.2.2.2.2⟩
@@ -154,23 +154,23 @@ theorem stepBody_of_char' {nodes : List ir.program.Node} (c : Ctx) (es : List En
 
 
 theorem stepAt_of_body' {fam : Expr → Prop}
-    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
-      StepEnv ctx heap c L memo es →
+      StepEnv ctx heap c memo es →
       PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
       StepBody' ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place 0#usize) heap) :
-    StepAt fam := fun ctx heap c L memo es place π hE hpl hfam _ _ _ => h ctx heap c L memo es place π hE hpl hfam
+    StepAt fam := fun ctx heap c memo es place π hE hpl hfam _ _ _ => h ctx heap c memo es place π hE hpl hfam
 
 theorem stepAt_of_bodyE {fam : Expr → Prop}
-    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
-      StepEnv ctx heap c L memo es →
+      StepEnv ctx heap c memo es →
       PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
       (c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u) →
       StepSide c (Memo.ofEntries es) π →
       StepBody' ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place 0#usize) heap) :
-    StepAt fam := fun ctx heap c L memo es place π hE hpl hfam _ hHas hEx =>
-  h ctx heap c L memo es place π hE hpl hfam hHas hEx
+    StepAt fam := fun ctx heap c memo es place π hE hpl hfam _ hHas hEx =>
+  h ctx heap c memo es place π hE hpl hfam hHas hEx
 
 theorem gets_det_ext' {M M' : Memo} (hA : M.Agree M') {ps : List Place} {os os' : List Outcome}
     (h : Gets M ps os) (h' : Gets M' ps os') : os = os' := Gets.det hA h h'

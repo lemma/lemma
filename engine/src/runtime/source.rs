@@ -1,6 +1,6 @@
 //! Source locations are byte ranges. Each root stores one range per occurrence
 //! in preorder, visiting operands in Core order, including repeated operands.
-use super::{ExecutionPlan, LoadError};
+use super::{ExecutionPlan, LoadError, RequestError};
 use crate::verified::eval::{
     context::Ctx,
     heap::{Req, Seg},
@@ -9,7 +9,7 @@ use crate::verified::eval::{
 use crate::verified::ir::program::{Node, Program};
 use crate::verified::plan::{
     occurrences::node_parts,
-    reports::{Reason, Report, Root, Spot},
+    reports::{Reason, Report, Spot},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -326,15 +326,7 @@ impl Sources {
         let (spot, path): (_, &[usize]) = match &report.reason {
             AnnotationShape(v) | UnresolvedName(v) | UnknownDefinition(v)
             | DuplicateArgument(v) | ArgumentNotGiven(v) | ApplicationOpen(v) | Rank(v)
-            | NoType(v) | SizeNoType(v) | Length(v) => (report.spot, v),
-            TooManyOperands(d, r, v) | LengthTooLong(d, r, v) => (
-                match r {
-                    Root::Member(l) => Spot::Member(*d, *l),
-                    Root::Size(m, u) => Spot::Size(*d, *m, *u),
-                },
-                v,
-            ),
-            TooManyMembers(d) | TooManyRows(d, _) => (Spot::Definition(*d), &[]),
+            | NoType(v) | SizeNoType(v) => (report.spot, v),
             _ => (report.spot, &[]),
         };
         let locate = |mut expr: usize, decl: &Declaration| {
@@ -617,9 +609,12 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> crate::runtime::Response<P> {
         Some(self.outcome_sources(self.outcome(label)?))
     }
 
-    pub fn violations_at(&mut self, path: &[Segment]) -> Option<Vec<ViolationSource<'_>>> {
+    pub fn violations_at(
+        &mut self,
+        path: &[Segment],
+    ) -> Result<Option<Vec<ViolationSource<'_>>>, RequestError> {
         let outcome = self.outcome_at(path)?;
-        Some(self.outcome_sources(outcome))
+        Ok(outcome.map(|outcome| self.outcome_sources(outcome)))
     }
 
     /// Resolve the ordered sources of an outcome from this answer's own heap.
@@ -684,25 +679,28 @@ pub struct TraceStep<'a> {
 }
 
 impl<'a> crate::runtime::Answer<'a> {
-    pub fn trace(&mut self, label: usize) -> Option<Vec<TraceStep<'a>>> {
+    pub fn trace(&mut self, label: usize) -> Result<Option<Vec<TraceStep<'a>>>, RequestError> {
         let steps = self.explain(label)?;
-        Some(self.trace_steps(self.plan, steps))
+        Ok(steps.map(|steps| self.trace_steps(self.plan, steps)))
     }
 }
 
 impl crate::runtime::SharedAnswer {
-    pub fn trace_at(&mut self, path: &[Segment]) -> Option<Vec<TraceStep<'_>>> {
-        let (place, _) = self.resolve_outcome(path)?;
-        let steps = match place {
-            Some(target) => self.explain_place(target),
-            None => Vec::new(),
+    pub fn trace_at(
+        &mut self,
+        path: &[Segment],
+    ) -> Result<Option<Vec<TraceStep<'_>>>, RequestError> {
+        let steps = match self.resolve_outcome(path)? {
+            Some((Some(target), _)) => self.explain_place(target)?,
+            Some((None, _)) => Vec::new(),
+            None => return Ok(None),
         };
-        Some(self.trace_steps(&self.plan, steps))
+        Ok(Some(self.trace_steps(&self.plan, steps)))
     }
 
-    pub fn trace(&mut self, label: usize) -> Option<Vec<TraceStep<'_>>> {
+    pub fn trace(&mut self, label: usize) -> Result<Option<Vec<TraceStep<'_>>>, RequestError> {
         let steps = self.explain(label)?;
-        Some(self.trace_steps(&self.plan, steps))
+        Ok(steps.map(|steps| self.trace_steps(&self.plan, steps)))
     }
 }
 

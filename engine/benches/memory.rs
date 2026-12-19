@@ -78,7 +78,12 @@ fn main() {
             let totals = measure(EVAL_WARMUP_ITERATIONS, EVAL_MEASURED_ITERATIONS, || {
                 let mut answer = fixture.evaluate(&engine, terminal);
                 if explain {
-                    std::hint::black_box(answer.explain(terminal).expect("benchmark explanation"));
+                    std::hint::black_box(
+                        answer
+                            .explain(terminal)
+                            .unwrap()
+                            .expect("benchmark explanation"),
+                    );
                 }
             });
             push_row(

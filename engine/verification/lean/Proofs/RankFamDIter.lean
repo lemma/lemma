@@ -13,12 +13,12 @@ open Classical
 /-- The operator that binds the binders of an occurrence in a scope with an operator is an
 occurrence one scope out; the scope of the occurrence is that one extended by the element type of the
 operand. -/
-theorem OccR.scopeD {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
+theorem OccR.scopeD {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {x : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow x a) {op : Expr} {oe' : List Expr} (hoe : oe = op :: oe') :
-    ∃ (Γ' : Scope) (ns' : List Nat) (ops' : List (Nat × Nat)) (a_op al ab : Ann) (l b : Expr)
-      (E : Elem), OccR P A d Γ' ns' ops' oe' ow op a_op ∧ op.bodyOp? = some (l, b) ∧
-      a_op.parts = [al, ab] ∧ Typed P Γ' l (.list E) ∧ Γ = Γ'.push (.elem E) ∧ ns = 0 :: ns' := by
+    (h : OccR P A d Γ ops oe ow x a) {op : Expr} {oe' : List Expr} (hoe : oe = op :: oe') :
+    ∃ (Γ' : Scope) (ops' : List (Nat × Nat)) (a_op al ab : Ann) (l b : Expr)
+      (E : Elem), OccR P A d Γ' ops' oe' ow op a_op ∧ op.bodyOp? = some (l, b) ∧
+      a_op.parts = [al, ab] ∧ Typed P Γ' l (.list E) ∧ Γ = Γ'.push (.elem E) := by
   induction h generalizing op oe' with
   | member => simp at hoe
   | size => simp at hoe
@@ -28,7 +28,7 @@ theorem OccR.scopeD {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns :
   | body ho hb hp hT hty hrb ih =>
     simp only [List.cons.injEq] at hoe
     obtain ⟨rfl, rfl⟩ := hoe
-    exact ⟨_, _, _, _, _, _, _, _, _, ho, hb, hp, hT, rfl, rfl⟩
+    exact ⟨_, _, _, _, _, _, _, _, ho, hb, hp, hT, rfl⟩
   | fallback _ _ ih => exact ih hoe
 
 namespace RankFamD
@@ -137,25 +137,25 @@ theorem iter_common {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame}
       · rw [extend_instance]; exact c5
       · rw [extend_instance]; exact c6
       · rw [extend_instance]; exact c7
-      · intro x d Γ ns ops a hd hocc
+      · intro x d Γ ops a hd hocc
         rw [extend_instance] at hd
         rw [extend_operators, extend_owner] at hocc
-        obtain ⟨Γ', ns', ops', a_op, al, ab, l', b', E, ho, hb', hp, hT', rfl, rfl⟩ :=
+        obtain ⟨Γ', ops', a_op, al, ab, l', b', E, ho, hb', hp, hT', rfl⟩ :=
           hocc.scopeD rfl
         rw [hb] at hb'
         simp only [Option.some.injEq, Prod.mk.injEq] at hb'
         obtain ⟨rfl, rfl⟩ := hb'
-        have hFT : FrameTyFor .structural c.prog A Φ Γ' ns' := c8 e d Γ' ns' ops' a_op hd ho
+        have hFT : FrameTy c.prog A Φ Γ' := c8 e d Γ' ops' a_op hd ho
         have hbo : e.bodyOp? = some (l, b) := hb
-        have hocL : Occ c.prog A d Γ' ns' l al := Occ.operand ho.toOcc hbo hp
-        have hv : ValTyFor .structural c.prog A Φ v (.list E) al.length :=
-          OkO.sound hmo _ _ hm d Γ' al ns' _ hFT hocL hT'
-        exact FIter.body_frame_of_typed (infraFor .structural) (op := e) hS.typed hFT hT' hv hva t ht j
+        have hocL : Occ c.prog A d Γ' l al := Occ.operand ho.toOcc hbo hp
+        have hv : ValTy c.prog A Φ v (.list E) :=
+          OkO.sound hmo _ _ hm d Γ' al _ hFT hocL hT'
+        exact FIter.body_frame_of_typed (infra) (op := e) hS.typed hFT hT' hv hva t ht j
   refine ⟨S', hcl, s0 _ hΦ0, fun t ht => ?_, fun t ht j => ?_⟩
   · have := hth t ht
     exact thunkRk_mono s1 (lower_up hlow) this
   · have hlowb : c.Lower A ⟨Φ.extend e t j, b⟩ ⟨Φ, e⟩ := Ctx.lower_body' hS hb t j hT hnt
-    obtain ⟨r0, l0, d, Γ, ns, ops, a, hd, hocc, hm0⟩ := hT
+    obtain ⟨r0, l0, d, Γ, ops, a, hd, hocc, hm0⟩ := hT
     obtain ⟨ab, htd, -⟩ := Ctx.tied_body hR hd hocc hb
       (hocc.operand_not_sizeOf hS hb).2 t j
     refine ⟨⟨⟨_, _, htd⟩, ?_, hext t ht j⟩, hlowb⟩
@@ -164,9 +164,9 @@ theorem iter_common {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame}
 /-- The operand place of a framed and ranked list operator is framed and ranked. -/
 theorem operand_framedR {c : Ctx} {A : Annotations} {Φ : Frame} {e l b : Expr}
     (hS : StructuralSetup c A) (hb : e.bodyOp? = some (l, b)) (hF : FramedR c A ⟨Φ, e⟩)
-    (hG : FramedGFor .structural c A ⟨Φ, l⟩) : FramedR c A ⟨Φ, l⟩ := by
+    (hG : FramedG c A ⟨Φ, l⟩) : FramedR c A ⟨Φ, l⟩ := by
   obtain ⟨-, hT, hTy, hFr⟩ := hF
-  obtain ⟨r0, l0, d, Γ, ns, ops, a, hd, hocc, hm⟩ := hT
+  obtain ⟨r0, l0, d, Γ, ops, a, hd, hocc, hm⟩ := hT
   obtain ⟨al, ht, -⟩ := Ctx.tied_operand hS.ranked hd hocc hb
     (hocc.operand_not_sizeOf hS hb).1
   exact ⟨hG, ⟨_, _, ht⟩, hTy, hFr⟩

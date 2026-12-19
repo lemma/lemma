@@ -3,7 +3,7 @@ public import Proofs.Steps.GivenCells
 public import Proofs.Steps.ListsSrcFun
 public import Proofs.Steps.ListsWf
 public import Proofs.Table.Insert
-public import Proofs.Bytes.TableSlots
+public import Proofs.Table.Slots
 
 /-! The loops of `engine/src/core/eval/outcomes.rs` that read lists of ids: `dedup` and the
 table of the ids it has kept (`S1Seen`), also of `all_sources`. -/

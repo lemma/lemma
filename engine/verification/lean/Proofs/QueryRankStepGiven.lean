@@ -7,7 +7,7 @@ public import Proofs.QueryRankStepGivenSup
 argument and the fallback have a lower rank than the member, the places read on the way to a unit
 are leaves, and the `given` that reads them is none, as its type names a unit; the size of a unit has
 the rank of the unit, below the member (`Shape.amount`). Its values are below it: rigid values,
-lists of them, and rows of at most `rowLimit` rows with no argument. The instances at paths and the
+lists of them, and rows with no argument. The instances at paths and the
 units that the world reads are in `QueryRankWorldPath`. -/
 
 @[expose] public section
@@ -20,13 +20,25 @@ namespace QueryDepthW
 
 namespace Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## Helpers -/
 
 theorem RKP.goodF_inst {Φ : Frame} (h : GoodF w A Φ) : GoodI w A Φ.instance := by
   cases h with
   | mk hi _ => exact hi
+
+/-- A path below the path of a good instance is at the rows that a request may yet give only in a
+world whose requests may give rows, when what follows the path of the instance does not start
+there. -/
+theorem RKP.goodI_zero_append {i : Instance} (h : GoodI w A i) {q : Key}
+    (hq : q.head? ≠ some (.position 0)) :
+    (i.path ++ q).head? = some (.position 0) → w.Rows := by
+  cases h with
+  | @mk d p args _ hz _ _ =>
+    cases p with
+    | nil => intro h0; exact absurd (by simpa [Instance.path] using h0) hq
+    | cons a t => intro h0; exact hz (by simpa [Instance.path] using h0)
 
 /-- A `given` that is a leaf: no argument binds it, its type is a list of rows or instances, and the
 request gives its rows or it has no fallback. -/
@@ -44,11 +56,11 @@ theorem RKP.leaf_given {Φ : Frame} {l : Nat} {fb : Option Expr} (h : LeafW w �
 /-- Every tied occurrence of the size of a unit has the rank of the unit. -/
 theorem RKP.tiedW_sizeOf {Φ : Frame} {m u r l : Nat} (h : TiedW w A ⟨Φ, .sizeOf m u⟩ r l) :
     r = A.unitRank Φ.instance.definition m u := by
-  obtain ⟨d, Γ, ns, ops, a, -, -, -, hm⟩ := h
+  obtain ⟨d, Γ, ops, a, -, -, -, hm⟩ := h
   exact hm.1
 
 /-- What reading a unit that a value of the shape of a good `given` names reads is good and below it. -/
-theorem RKP.unit_lt (H : TS.Hyp w A L) {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition}
+theorem RKP.unit_lt (H : TS.Hyp w A) {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition}
     {m : MemberDecl} {rv : ReqVal} {f : Key × Nat × Nat × Int} {rs : List Place}
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (hsh : Shape w.ctx Φ.instance.definition l m.ty rv) (hf : rv.Names f)
@@ -80,21 +92,33 @@ theorem RKP.unit_lt (H : TS.Hyp w A L) {Φ : Frame} {l : Nat} {fb : Option Expr}
 
 /-! ## The rules of the world -/
 
-theorem RKP.aStep_supplied {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr} {T : Ty}
-    {o : Outcome} (ho : Supplied w.ctx w.rowLimit Φ l T o) :
+/-- A good `given` whose value may still change, in a world that `μ` orders, has only the violation
+`shape` besides the outcomes of its rule: its instance is at the site of its path, so a member of it
+that a request may yet supply has no fallback and is no list (`Ren.ms_no_list`), and a value of the
+shape of a list of rows or instances names no unit. -/
+theorem RKP.aStep_supplied (H : RHyp w A) {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr}
+    {D : Definition} {m : MemberDecl} {o : Outcome}
+    (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
+    (hs : w.Unsettled Φ l m.ty) (ho : Supplied w Φ l m.ty o) :
     RKStep w A M ⟨Φ, .given l fb⟩ [] o := by
-  rintro - -
+  intro hg _
   refine ⟨fun r hr => by simp at hr, fun v hv => ?_⟩
   cases ho with
   | shape => simp [Ctx.raise] at hv
-  | rows hT hN =>
-    cases hv
-    refine GoodV.list fun t ht => ?_
-    simp only [List.mem_singleton] at ht
-    subst ht
-    exact GoodT.ready (GoodV.inst (GoodI.mk hN (by simp)))
+  | @rows dd hT =>
+    exfalso
+    rcases hs with hs | ⟨rv, f, -, hsh, hf, -⟩
+    · obtain ⟨k, hk, hn, hko⟩ := H.sup Φ l hs
+      have hnl := Ren.ms_no_list H.setup (RKP.goodF_inst hg.inv.2).atSite hk hn hko D m hD hm
+      rcases hT with h | h
+      · exact hnl _ h
+      · exact hnl _ h
+    · have hnt := (RKP.shape_names hsh hf).2 dd
+      rcases hT with h | h
+      · exact hnt.1 h
+      · exact hnt.2 h
 
-theorem RKP.aStep_openReads (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l : Nat}
+theorem RKP.aStep_openReads (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l : Nat}
     {fb : Option Expr} {D : Definition} {m : MemberDecl} {rv : ReqVal}
     {f : Key × Nat × Nat × Int} {rs : List Place}
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
@@ -105,7 +129,7 @@ theorem RKP.aStep_openReads (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l : Nat}
   refine ⟨fun r hr => RKP.unit_lt H hD hm hsh hf huR hg hr, fun v hv => ?_⟩
   simp [Ctx.raise] at hv
 
-theorem RKP.mayRead_supplied (H : TS.Hyp w A L) {Φ : Frame} {l : Nat} {fb : Option Expr}
+theorem RKP.mayRead_supplied (H : TS.Hyp w A) {Φ : Frame} {l : Nat} {fb : Option Expr}
     {D : Definition} {m : MemberDecl} {rv : ReqVal} {f : Key × Nat × Nat × Int}
     {rs : List Place} {ρ : Place}
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
@@ -115,7 +139,7 @@ theorem RKP.mayRead_supplied (H : TS.Hyp w A L) {Φ : Frame} {l : Nat} {fb : Opt
 
 /-! ## The rule of a `given` -/
 
-theorem RKP.stepR_given (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr}
+theorem RKP.stepR_given (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr}
     {rs : List Place} {o : Outcome} (h : Step w.ctx M ⟨Φ, .given l fb⟩ rs o) :
     RKStep w A M ⟨Φ, .given l fb⟩ rs o := by
   intro hg hM
@@ -152,7 +176,7 @@ theorem RKP.stepR_given (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l : Nat} {fb
         rw [RKP.tiedW_sizeOf ht]
         exact hlt
     · rcases QuerySimGiven.ReadsSup.out_cases hRS hv with hs0 | ⟨ts, rfl, hts⟩ |
-        ⟨n, dd, rfl, -, rfl⟩
+        ⟨n, dd, rfl, hT, rfl⟩
       · exact goodV_rigid hs0
       · refine GoodV.list fun t ht => ?_
         obtain ⟨x, rfl, hx⟩ := hts t ht
@@ -160,9 +184,10 @@ theorem RKP.stepR_given (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l : Nat} {fb
       · refine GoodV.list fun t ht => ?_
         simp only [QuerySimGiven.rowsOf, List.mem_map, List.mem_range] at ht
         obtain ⟨k, hk, rfl⟩ := ht
-        refine GoodT.ready (GoodV.inst (GoodI.mk ?_ (by simp)))
-        rw [H.rows]
-        exact Ctx.Intake.rows_le H.setup.intake hreq (by omega) (by omega)
+        refine GoodT.ready (GoodV.inst (GoodI.mk ?_
+          (RKP.goodI_zero_append (RKP.goodF_inst hg.inv.2) (by simp))
+          (Ren.ms_row (RKP.goodF_inst hg.inv.2).atSite hD hm hT (k + 1)) (by simp)))
+        exact (Ctx.Intake.rows_le H.setup.intake hreq).trans (Nat.le_add_right _ _)
   | @givenFallback _ _ e o hb hreq hM' =>
     have hnl : ¬ LeafW w ⟨Φ, .given l (some e)⟩ := fun hL => by
       obtain ⟨-, -, -, -, -, -, -, hrq⟩ := RKP.leaf_given hL

@@ -16,11 +16,11 @@ open Lemma.Link Lemma.Ir
 /-- A child of an occurrence: its occurrences follow the occurrence in the list of the root, after
 the occurrences of the list operators with a body that enclose it. -/
 theorem occFuel_child_sublist {e : Expr} {n F : Nat} {b : Bool} {a : Ann}
-    {ch L : List (Expr × Nat × Bool × Ann)} (hn : SizeOf.sizeOf e < n)
-    (hs : (ch ++ Expr.occFuel n F b a e).Sublist L) {c : Expr × Ann × Nat × Bool}
+    {ch : List (Expr × Nat × Bool × Ann)} (hn : SizeOf.sizeOf e < n)
+    (hs : (ch ++ Expr.occFuel n F b a e).Sublist) {c : Expr × Ann × Nat × Bool}
     (hc : c ∈ Expr.children F b a e) :
     ∃ n', SizeOf.sizeOf c.1 < n' ∧
-      (ch ++ (e, F, b, a) :: Expr.occFuel n' c.2.2.1 c.2.2.2 c.2.1 c.1).Sublist L := by
+      (ch ++ (e, F, b, a) :: Expr.occFuel n' c.2.2.1 c.2.2.2 c.2.1 c.1).Sublist := by
   obtain ⟨k, rfl⟩ : ∃ k, n = k + 1 := ⟨n - 1, by omega⟩
   have hsz := Expr.children_size hc
   refine ⟨k, by omega, ?_⟩
@@ -32,8 +32,8 @@ theorem occFuel_child_sublist {e : Expr} {n F : Nat} {b : Bool} {a : Ann}
 
 /-- The list operators with a body that enclose an occurrence: occurrences of a root of its
 definition, at least as many as the binders of its scope, before its own occurrences. -/
-theorem occ_chain {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
-    {e : Expr} {a : Ann} (h : Occ P A d Γ ns e a) :
+theorem occ_chain {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
+    {e : Expr} {a : Ann} (h : Occ P A d Γ e a) :
     ¬ e.IsSizeOf → ∃ D, P.definitions[d]? = some D ∧ ∃ r ∈ D.roots A d,
       ∃ (n F : Nat) (b : Bool) (ch : List (Expr × Nat × Bool × Ann)),
         SizeOf.sizeOf e < n ∧ (ch ++ Expr.occFuel n F b a e).Sublist (Expr.occ 0 r.2 r.1) ∧
@@ -53,7 +53,7 @@ theorem occ_chain {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : L
     refine ⟨D, hD, (r.size, A.size d t.measure r.name), ?_, SizeOf.sizeOf r.size + 1, 0, false, [],
       by omega, by simp [Expr.occ], by simp, by simp⟩
     exact Definition.mem_roots.mpr (Or.inr ⟨t, ht, r, hr, rfl⟩)
-  | @part Γ ns e p a pa ho hp hn hg ih =>
+  | @part Γ e p a pa ho hp hn hg ih =>
     intro _
     obtain ⟨D, hD, r, hr, n, F, b, ch, hsz, hs, hch, hlen⟩ := ih (hne (List.of_mem_zip hp).1)
     obtain ⟨⟨cp, ca, cF, cb⟩, hc, h1, h2⟩ := Expr.children_cover (F := F) (b := b) hp
@@ -62,7 +62,7 @@ theorem occ_chain {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : L
     subst h1 h2
     exact ⟨D, hD, r, hr, n', cF, cb, ch, hn',
       List.Sublist.trans (List.Sublist.append_left (List.sublist_cons_self _ _) ch) hs', hch, hlen⟩
-  | @operand Γ ns e l b a al ab ho hb hp ih =>
+  | @operand Γ e l b a al ab ho hb hp ih =>
     intro _
     have hmem : (l, al) ∈ e.parts.zip a.parts := by
       rw [Expr.parts_of_bodyOp hb, hp]; simp
@@ -71,7 +71,7 @@ theorem occ_chain {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : L
       (FramesSitedProof.children_operand (F := F) (b := bb) hb hp)
     exact ⟨D, hD, r, hr, n', F, bb, ch, hn',
       List.Sublist.trans (List.Sublist.append_left (List.sublist_cons_self _ _) ch) hs', hch, hlen⟩
-  | @body Γ ns e l b a al ab E ho hb hp hT T₀ hb' ih =>
+  | @body Γ e l b a al ab E ho hb hp hT T₀ hb' ih =>
     intro _
     have hmem : (l, al) ∈ e.parts.zip a.parts := by
       rw [Expr.parts_of_bodyOp hb, hp]; simp
@@ -88,7 +88,7 @@ theorem occ_chain {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : L
         simp [hb]
     · simp only [Scope.push, List.length_cons, List.length_append]
       omega
-  | @fallback Γ ns l fb a pa f ho hp ih =>
+  | @fallback Γ l fb a pa f ho hp ih =>
     intro _
     obtain ⟨D, hD, r, hr, n, F, b, ch, hsz, hs, hch, hlen⟩ := ih (by simp [Expr.IsSizeOf])
     have hp' : (f, pa) ∈ (Expr.given l fb).parts.zip a.parts := by simpa [Expr.parts] using hp
@@ -106,7 +106,7 @@ def ShapesWithin (P : Program) (A : Annotations) (limit : Nat) : Prop :=
     (∀ o ∈ D.occs A d 0, o.1.operandCount ≤ limit) ∧
     ((D.occs A d 0).filter fun o => o.1.bodyOp?.isSome).length ≤ limit
 
-theorem shapesWithin_plan {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
+theorem shapesWithin_plan {c : Ctx} {A : Annotations} (hS : Setup c A) :
     ShapesWithin c.prog A largest := by
   intro d D hD
   have hsmall := hS.planned.hsmall
@@ -128,7 +128,7 @@ theorem shapesWithin_plan {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c
     omega
 
 theorem occ_shape {P : Program} {A : Annotations} {limit : Nat} (bounds : ShapesWithin P A limit)
-    {d : Nat} {Γ : Scope} {ns : List Nat} {e : Expr} {a : Ann} (h : Occ P A d Γ ns e a)
+    {d : Nat} {Γ : Scope} {e : Expr} {a : Ann} (h : Occ P A d Γ e a)
     (hne : ¬ e.IsSizeOf) : e.operandCount ≤ limit ∧ Γ.binders.length ≤ limit := by
   obtain ⟨D, hD, r, hr, n, F, b, ch, hsz, hs, hch, hlen⟩ := occ_chain h hne
   have hocc : (Expr.occ 0 r.2 r.1).Sublist (D.occs A d 0) := by
@@ -154,17 +154,17 @@ theorem occ_shape {P : Program} {A : Annotations} {limit : Nat} (bounds : Shapes
 
 /-- An occurrence of a planned program has at most `largest` operands, and its scope at most
 `largest` binders. -/
-theorem occ_small {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d : Nat} {Γ : Scope}
-    {ns : List Nat} {e : Expr} {a : Ann} (h : Occ c.prog A d Γ ns e a) (hne : ¬ e.IsSizeOf) :
+theorem occ_small {c : Ctx} {A : Annotations} (hS : Setup c A) {d : Nat} {Γ : Scope}
+    {e : Expr} {a : Ann} (h : Occ c.prog A d Γ e a) (hne : ¬ e.IsSizeOf) :
     e.operandCount ≤ largest ∧ Γ.binders.length ≤ largest := by
   exact occ_shape (shapesWithin_plan hS) h hne
 
-theorem shapeCost_le_limit {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {E : List Entry}
+theorem shapeCost_le_limit {c : Ctx} (hS : Setup c c.ann) {E : List Entry}
     (hE : IsAnswer c E) (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     {limit : Nat} (bounds : ShapesWithin c.prog c.ann limit) :
     ∀ e ∈ E, shapeCost e.place ≤ 2 * limit := by
   intro e he
-  rcases framed_all' hS hE hall e he with ⟨d, Γ, a, ns, hF, ho, -⟩ | ⟨m, u, j, hp, -⟩
+  rcases framed_all' hS hE hall e he with ⟨d, Γ, a, hF, ho, -⟩ | ⟨m, u, j, hp, -⟩
   · unfold shapeCost
     split
     · rename_i f n args hx
@@ -185,7 +185,7 @@ theorem shapeCost_le_limit {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {E : Li
   · rw [hp]
     simp [shapeCost]
 
-theorem shapeCostOk_answer {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {E : List Entry}
+theorem shapeCostOk_answer {c : Ctx} (hS : Setup c c.ann) {E : List Entry}
     (hE : IsAnswer c E) (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) :
     ShapeCostOk E := by
   exact shapeCost_le_limit hS hE hall (shapesWithin_plan hS)

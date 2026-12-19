@@ -32,7 +32,7 @@ namespace AbsStep
 open Classical
 open QueryDepthW Family Decide
 
-variable {w : World}
+variable {w : Late.World}
 
 /-! ## Witnesses -/
 
@@ -133,8 +133,8 @@ theorem bool_not_listLike (b : Bool) : ¬ (Value.bool b).IsListLike := by
 /-- **Witnesses cover**: every outcome of a place with an exact record has a witness of its class
 in the mode it is read in; a condition keeps its boolean. The mode `values` is for values of
 places that are not `Top`. -/
-theorem witness_cover {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) {x : Outcome}
-    (hx : MayOut w ρ x) (m : Mode) (hm : m = .values → (∃ v, x = .val v) ∧ ∀ p, a.rep ≠ .top p)
+theorem witness_cover {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) {x : Outcome}
+    (hx : Late.MayOut w ρ x) (m : Mode) (hm : m = .values → (∃ v, x = .val v) ∧ ∀ p, a.rep ≠ .top p)
     (c : Ctx) :
     ∃ o ∈ witnesses c ρ a.rep m, WCov x o ∧ (m = .cond → ∀ b, x = .val (.bool b) → o = x) := by
   have same : ∀ o, o ∈ partOuts a.rep.parts → o = x →
@@ -202,11 +202,11 @@ theorem witness_cover {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) {x : Outcome
 
 /-- **Witnesses are real**: every witness of a place with an exact record stands for an outcome of
 the place of its class, and a witness that is a value is an outcome of the place. -/
-theorem witness_real {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (c : Ctx) (m : Mode)
+theorem witness_real {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (c : Ctx) (m : Mode)
     {o : Outcome}
     (ho : o ∈ witnesses c ρ a.rep m) :
-    ∃ x, MayOut w ρ x ∧ WCov x o ∧ ∀ v, o = .val v → x = o := by
-  have parts : ∀ o, o ∈ partOuts a.rep.parts → ∃ x, MayOut w ρ x ∧ WCov x o ∧
+    ∃ x, Late.MayOut w ρ x ∧ WCov x o ∧ ∀ v, o = .val v → x = o := by
+  have parts : ∀ o, o ∈ partOuts a.rep.parts → ∃ x, Late.MayOut w ρ x ∧ WCov x o ∧
       ∀ v, o = .val v → x = o := by
     intro o ho
     obtain ⟨v, rfl, hv⟩ := partOuts_cases ho
@@ -224,14 +224,14 @@ theorem witness_real {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (c : Ctx) (m 
         exact hv
     · obtain ⟨hr, hl, hi⟩ := h.otherKind v hv
       exact (h.other v hr hl hi).mpr hv
-  have presentCase : ∀ p, a.rep = .top p → ∃ x, MayOut w ρ x ∧ WCov x (presentWitness c ρ) ∧
+  have presentCase : ∀ p, a.rep = .top p → ∃ x, Late.MayOut w ρ x ∧ WCov x (presentWitness c ρ) ∧
       ∀ v, presentWitness c ρ = .val v → x = presentWitness c ρ := by
     intro p hp
     obtain ⟨x, hx, hxp⟩ := h.top.mp ⟨p, hp⟩
     exact ⟨x, hx, WCov.present (Or.inl (present_noValue hxp)) (presentWitness_hasPresent c ρ),
       fun v hv => by simp [presentWitness, Ctx.raise] at hv⟩
   rcases hrep : a.rep with p | r | ⟨f, p⟩
-  · have hpp : ∀ o, o ∈ partOuts p → ∃ x, MayOut w ρ x ∧ WCov x o ∧ ∀ v, o = .val v → x = o :=
+  · have hpp : ∀ o, o ∈ partOuts p → ∃ x, Late.MayOut w ρ x ∧ WCov x o ∧ ∀ v, o = .val v → x = o :=
       fun o ho => parts o (by rw [hrep]; exact ho)
     rw [hrep] at ho
     cases m with
@@ -245,10 +245,10 @@ theorem witness_real {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (c : Ctx) (m 
       rcases ho with rfl | rfl | rfl | ho
       · exact presentCase p hrep
       · obtain ⟨x, hx, hxp⟩ := h.top.mp ⟨p, hrep⟩
-        exact ⟨_, MayOut.free hx hxp (fun v hv => by cases hv; exact rigid_bool true), WCov.same,
+        exact ⟨_, Late.MayOut.free hx hxp (fun v hv => by cases hv; exact rigid_bool true), WCov.same,
           fun _ _ => rfl⟩
       · obtain ⟨x, hx, hxp⟩ := h.top.mp ⟨p, hrep⟩
-        exact ⟨_, MayOut.free hx hxp (fun v hv => by cases hv; exact rigid_bool false), WCov.same,
+        exact ⟨_, Late.MayOut.free hx hxp (fun v hv => by cases hv; exact rigid_bool false), WCov.same,
           fun _ _ => rfl⟩
       · exact hpp o ho
     | values => exact hpp o ho
@@ -256,9 +256,9 @@ theorem witness_real {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (c : Ctx) (m 
     have ho' : o = .val r := by cases m <;> simpa [witnesses] using ho
     subst ho'
     exact ⟨_, ((h.single r hrep).2 _).mpr rfl, WCov.same, fun _ _ => rfl⟩
-  · have hpp : ∀ o, o ∈ partOuts p → ∃ x, MayOut w ρ x ∧ WCov x o ∧ ∀ v, o = .val v → x = o :=
+  · have hpp : ∀ o, o ∈ partOuts p → ∃ x, Late.MayOut w ρ x ∧ WCov x o ∧ ∀ v, o = .val v → x = o :=
       fun o ho => parts o (by rw [hrep]; exact ho)
-    have finalCase : f = true → ∃ x, MayOut w ρ x ∧ WCov x (finalWitness c ρ) ∧
+    have finalCase : f = true → ∃ x, Late.MayOut w ρ x ∧ WCov x (finalWitness c ρ) ∧
         ∀ v, finalWitness c ρ = .val v → x = finalWitness c ρ := by
       intro hf
       obtain ⟨x, hx, hxn⟩ := ((h.plain f p hrep).2).mpr hf
@@ -296,10 +296,10 @@ theorem witness_real {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (c : Ctx) (m 
 /-! ## The strict fold -/
 
 /-- A rule that reads its operands `ps`, all of them, and applies `op` to their outcomes: what
-`AStep` gives at the place, within the depth limit. -/
-def OpRule (w : World) (π : Place) (ps : List Place) (op : List Outcome → Option Outcome) : Prop :=
-  ∀ M rs o, AStep w M π rs o ↔
-    rs = ps ∧ (∃ os, Gets M ps os ∧ op os = some o) ∧ o.DepthLE w.depthLimit
+`AStep` gives at the place. -/
+def OpRule (w : Late.World) (π : Place) (ps : List Place) (op : List Outcome → Option Outcome) : Prop :=
+  ∀ M rs o, Late.AStep w M π rs o ↔
+    rs = ps ∧ ∃ os, Gets M ps os ∧ op os = some o
 
 /-- An operation on outcomes that is strict: the violation of the operands when one is not a value
 (with a `present` source exactly when an operand has one), and `f` on the values. -/
@@ -310,11 +310,11 @@ structure StrictLike (ps : List Place) (op : List Outcome → Option Outcome)
   vals : ∀ vs, op (vs.map .val) = f vs
 
 /-- The outcomes of a rule over operands that may have them: one memo of outcomes of the operands. -/
-def Out (w : World) (ps : List Place) (op : List Outcome → Option Outcome) (o : Outcome) : Prop :=
+def Out (w : Late.World) (ps : List Place) (op : List Outcome → Option Outcome) (o : Outcome) : Prop :=
   ∃ M, (∃ os, Gets M ps os ∧ op os = some o) ∧ Valid w M ps
 
 /-- The outcomes of the operation on values of the operands. -/
-def ValOut (w : World) (ps : List Place) (f : List Value → Option Outcome) (o : Outcome) : Prop :=
+def ValOut (w : Late.World) (ps : List Place) (f : List Value → Option Outcome) (o : Outcome) : Prop :=
   ∃ (M : Memo) (vs : List Value), Gets M ps (vs.map .val) ∧ Valid w M ps ∧ f vs = some o
 
 theorem gets_mem_left {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps os)
@@ -346,7 +346,7 @@ theorem gets_fun (ch : Place → Outcome) : ∀ ps : List Place,
   | [] => Gets.nil
   | _ :: ps => Gets.cons rfl (gets_fun ch ps)
 
-theorem valid_fun {ch : Place → Outcome} {ps : List Place} (h : ∀ ρ ∈ ps, MayOut w ρ (ch ρ)) :
+theorem valid_fun {ch : Place → Outcome} {ps : List Place} (h : ∀ ρ ∈ ps, Late.MayOut w ρ (ch ρ)) :
     Valid w (fun r => some (ch r)) ps := by
   intro r hr o hM
   cases hM
@@ -463,13 +463,13 @@ theorem opRule_prim (Φ : Frame) (op : Op) (es : List Expr) :
   constructor
   · intro hA
     cases hA with
-    | step h _ _ hd =>
+    | step h _ _ =>
       cases h with
-      | prim hg ho => exact ⟨rfl, ⟨_, hg, ho⟩, hd⟩
+      | prim hg ho => exact ⟨rfl, _, hg, ho⟩
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
-  · rintro ⟨rfl, ⟨os, hg, ho⟩, hd⟩
-    exact AStep.step (Step.prim hg ho) (not_element_of (fun k h => by cases h))
-      (no_bodyOp rfl) hd
+  · rintro ⟨rfl, os, hg, ho⟩
+    exact Late.AStep.step (Step.prim hg ho) (not_element_of (fun k h => by cases h))
+      (no_bodyOp rfl)
 
 theorem opRule_range (Φ : Frame) (lo hi : Expr) :
     OpRule w ⟨Φ, .range lo hi⟩ [⟨Φ, lo⟩, ⟨Φ, hi⟩] (fun os => strict os rangeOut) := by
@@ -477,13 +477,13 @@ theorem opRule_range (Φ : Frame) (lo hi : Expr) :
   constructor
   · intro hA
     cases hA with
-    | step h _ _ hd =>
+    | step h _ _ =>
       cases h with
-      | range hg ho => exact ⟨rfl, ⟨_, hg, ho⟩, hd⟩
+      | range hg ho => exact ⟨rfl, _, hg, ho⟩
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
-  · rintro ⟨rfl, ⟨os, hg, ho⟩, hd⟩
-    exact AStep.step (Step.range hg ho) (not_element_of (fun k h => by cases h))
-      (no_bodyOp rfl) hd
+  · rintro ⟨rfl, os, hg, ho⟩
+    exact Late.AStep.step (Step.range hg ho) (not_element_of (fun k h => by cases h))
+      (no_bodyOp rfl)
 
 theorem opRule_lower (Φ : Frame) (e : Expr) :
     OpRule w ⟨Φ, .lower e⟩ [⟨Φ, e⟩] (fun os => strict os (endOut false)) := by
@@ -491,13 +491,13 @@ theorem opRule_lower (Φ : Frame) (e : Expr) :
   constructor
   · intro hA
     cases hA with
-    | step h _ _ hd =>
+    | step h _ _ =>
       cases h with
-      | lower hg ho => exact ⟨rfl, ⟨_, hg, ho⟩, hd⟩
+      | lower hg ho => exact ⟨rfl, _, hg, ho⟩
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
-  · rintro ⟨rfl, ⟨os, hg, ho⟩, hd⟩
-    exact AStep.step (Step.lower hg ho) (not_element_of (fun k h => by cases h))
-      (no_bodyOp rfl) hd
+  · rintro ⟨rfl, os, hg, ho⟩
+    exact Late.AStep.step (Step.lower hg ho) (not_element_of (fun k h => by cases h))
+      (no_bodyOp rfl)
 
 theorem opRule_upper (Φ : Frame) (e : Expr) :
     OpRule w ⟨Φ, .upper e⟩ [⟨Φ, e⟩] (fun os => strict os (endOut true)) := by
@@ -505,13 +505,13 @@ theorem opRule_upper (Φ : Frame) (e : Expr) :
   constructor
   · intro hA
     cases hA with
-    | step h _ _ hd =>
+    | step h _ _ =>
       cases h with
-      | upper hg ho => exact ⟨rfl, ⟨_, hg, ho⟩, hd⟩
+      | upper hg ho => exact ⟨rfl, _, hg, ho⟩
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
-  · rintro ⟨rfl, ⟨os, hg, ho⟩, hd⟩
-    exact AStep.step (Step.upper hg ho) (not_element_of (fun k h => by cases h))
-      (no_bodyOp rfl) hd
+  · rintro ⟨rfl, os, hg, ho⟩
+    exact Late.AStep.step (Step.upper hg ho) (not_element_of (fun k h => by cases h))
+      (no_bodyOp rfl)
 
 theorem opRule_member (Φ : Frame) (x r : Expr) :
     OpRule w ⟨Φ, .member x r⟩ [⟨Φ, x⟩, ⟨Φ, r⟩] (fun os => strict os memberOut) := by
@@ -519,13 +519,13 @@ theorem opRule_member (Φ : Frame) (x r : Expr) :
   constructor
   · intro hA
     cases hA with
-    | step h _ _ hd =>
+    | step h _ _ =>
       cases h with
-      | member hg ho => exact ⟨rfl, ⟨_, hg, ho⟩, hd⟩
+      | member hg ho => exact ⟨rfl, _, hg, ho⟩
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
-  · rintro ⟨rfl, ⟨os, hg, ho⟩, hd⟩
-    exact AStep.step (Step.member hg ho) (not_element_of (fun k h => by cases h))
-      (no_bodyOp rfl) hd
+  · rintro ⟨rfl, os, hg, ho⟩
+    exact Late.AStep.step (Step.member hg ho) (not_element_of (fun k h => by cases h))
+      (no_bodyOp rfl)
 
 theorem opRule_violate (Φ : Frame) (g : Nat) (es : List Expr) (ty : Ty) :
     OpRule w ⟨Φ, .violate g es ty⟩ (es.map fun e => ⟨Φ, e⟩)
@@ -534,13 +534,13 @@ theorem opRule_violate (Φ : Frame) (g : Nat) (es : List Expr) (ty : Ty) :
   constructor
   · intro hA
     cases hA with
-    | step h _ _ hd =>
+    | step h _ _ =>
       cases h with
-      | violate hg ho => exact ⟨rfl, ⟨_, hg, ho⟩, hd⟩
+      | violate hg ho => exact ⟨rfl, _, hg, ho⟩
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
-  · rintro ⟨rfl, ⟨os, hg, ho⟩, hd⟩
-    exact AStep.step (Step.violate hg ho) (not_element_of (fun k h => by cases h))
-      (no_bodyOp rfl) hd
+  · rintro ⟨rfl, os, hg, ho⟩
+    exact Late.AStep.step (Step.violate hg ho) (not_element_of (fun k h => by cases h))
+      (no_bodyOp rfl)
 
 theorem opRule_sizeOf {Φ : Frame} {m u : Nat} {D : Definition} {e : Expr}
     (hΦ : Φ = Φ.instance.sizeFrame) (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D)
@@ -550,50 +550,50 @@ theorem opRule_sizeOf {Φ : Frame} {m u : Nat} {D : Definition} {e : Expr}
   constructor
   · intro hA
     cases hA with
-    | step h _ _ hd =>
+    | step h _ _ =>
       cases h with
       | sizeOf _ hD' he' hM ho =>
         rw [hD] at hD'
         cases hD'
         rw [he] at he'
         cases he'
-        exact ⟨rfl, ⟨_, Gets.cons hM Gets.nil, ho⟩, hd⟩
+        exact ⟨rfl, _, Gets.cons hM Gets.nil, ho⟩
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
-  · rintro ⟨rfl, ⟨os, hg, ho⟩, hd⟩
+  · rintro ⟨rfl, os, hg, ho⟩
     cases hg with
     | cons hM hr =>
       cases hr
-      exact AStep.step (Step.sizeOf hΦ hD he hM ho) (not_element_of (fun k h => by cases h))
-        (no_bodyOp rfl) hd
+      exact Late.AStep.step (Step.sizeOf hΦ hD he hM ho) (not_element_of (fun k h => by cases h))
+        (no_bodyOp rfl)
 
 /-! ### The fold over operands -/
 
-/-- What the rule gives and reads, from `Out`: the outcomes within the depth limit, and the
-operands whenever it gives one. -/
+/-- What the rule gives and reads, from `Out`: the outcomes, and the operands whenever it gives
+one. -/
 theorem out_iff {π : Place} {ps : List Place} {op : List Outcome → Option Outcome}
     (hR : OpRule w π ps op) (o : Outcome) :
-    (∃ M rs, AStep w M π rs o ∧ Valid w M rs) ↔ Out w ps op o ∧ o.DepthLE w.depthLimit := by
+    (∃ M rs, Late.AStep w M π rs o ∧ Valid w M rs) ↔ Out w ps op o := by
   constructor
   · rintro ⟨M, rs, hA, hV⟩
-    obtain ⟨rfl, hg, hd⟩ := (hR M rs o).mp hA
-    exact ⟨⟨M, hg, hV⟩, hd⟩
-  · rintro ⟨⟨M, hg, hV⟩, hd⟩
-    exact ⟨M, ps, (hR M ps o).mpr ⟨rfl, hg, hd⟩, hV⟩
+    obtain ⟨rfl, hg⟩ := (hR M rs o).mp hA
+    exact ⟨M, hg, hV⟩
+  · rintro ⟨M, hg, hV⟩
+    exact ⟨M, ps, (hR M ps o).mpr ⟨rfl, hg⟩, hV⟩
 
 theorem reads_iff {π : Place} {ps : List Place} {op : List Outcome → Option Outcome}
     (hR : OpRule w π ps op) (ρ : Place) :
-    (∃ M rs o, AStep w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
-      (∃ o, Out w ps op o ∧ o.DepthLE w.depthLimit) ∧ ρ ∈ ps := by
+    (∃ M rs o, Late.AStep w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
+      (∃ o, Out w ps op o) ∧ ρ ∈ ps := by
   constructor
   · rintro ⟨M, rs, o, hA, hV, hρ⟩
-    obtain ⟨rfl, hg, hd⟩ := (hR M rs o).mp hA
-    exact ⟨⟨o, ⟨M, hg, hV⟩, hd⟩, hρ⟩
-  · rintro ⟨⟨o, ⟨M, hg, hV⟩, hd⟩, hρ⟩
-    exact ⟨M, ps, o, (hR M ps o).mpr ⟨rfl, hg, hd⟩, hV, hρ⟩
+    obtain ⟨rfl, hg⟩ := (hR M rs o).mp hA
+    exact ⟨⟨o, M, hg, hV⟩, hρ⟩
+  · rintro ⟨⟨o, M, hg, hV⟩, hρ⟩
+    exact ⟨M, ps, o, (hR M ps o).mpr ⟨rfl, hg⟩, hV, hρ⟩
 
 /-- **Empty**: an operand with no outcome gives none (`any_empty`). -/
 theorem fold_empty {ps : List Place} {op : List Outcome → Option Outcome} {ρ : Place}
-    (hρ : ρ ∈ ps) (he : ∀ x, ¬ MayOut w ρ x) (o : Outcome) : ¬ Out w ps op o := by
+    (hρ : ρ ∈ ps) (he : ∀ x, ¬ Late.MayOut w ρ x) (o : Outcome) : ¬ Out w ps op o := by
   rintro ⟨M, ⟨os, hg, -⟩, hV⟩
   obtain ⟨x, hx⟩ := gets_mem_left hg hρ
   exact he x (hV ρ hρ x hx)
@@ -602,17 +602,17 @@ theorem fold_empty {ps : List Place} {op : List Outcome → Option Outcome} {ρ 
 gives an outcome with one (`any_top`). -/
 theorem fold_top {ps : List Place} {op : List Outcome → Option Outcome}
     {f : List Value → Option Outcome} (hS : StrictLike ps op f)
-    (hne : ∀ ρ ∈ ps, ∃ x, MayOut w ρ x) {ρ₀ : Place} (hρ₀ : ρ₀ ∈ ps) (hp : MayBePresent w ρ₀) :
-    ∃ o, Out w ps op o ∧ o.HasPresent ∧ o.DepthLE w.depthLimit := by
+    (hne : ∀ ρ ∈ ps, ∃ x, Late.MayOut w ρ x) {ρ₀ : Place} (hρ₀ : ρ₀ ∈ ps) (hp : Late.MayBePresent w ρ₀) :
+    ∃ o, Out w ps op o ∧ o.HasPresent := by
   obtain ⟨p, hpo, hpp⟩ := hp
   let ch : Place → Outcome := fun r =>
-    if r = ρ₀ then p else if h : ∃ x, MayOut w r x then h.choose else p
-  have hch : ∀ ρ ∈ ps, MayOut w ρ (ch ρ) := by
+    if r = ρ₀ then p else if h : ∃ x, Late.MayOut w r x then h.choose else p
+  have hch : ∀ ρ ∈ ps, Late.MayOut w ρ (ch ρ) := by
     intro ρ hρ
     by_cases h0 : ρ = ρ₀
     · subst h0
       simp [ch, hpo]
-    · have h1 : ∃ x, MayOut w ρ x := hne ρ hρ
+    · have h1 : ∃ x, Late.MayOut w ρ x := hne ρ hρ
       simp only [ch, h0, ↓reduceIte, h1, ↓reduceDIte]
       exact h1.choose_spec
   have hmem : p ∈ ps.map ch := List.mem_map.mpr ⟨ρ₀, hρ₀, by simp [ch]⟩
@@ -623,15 +623,14 @@ theorem fold_top {ps : List Place} {op : List Outcome → Option Outcome}
     | val v => exact present_noValue hpp v rfl
     | violation => simp [Outcome.IsVal] at this
   obtain ⟨o, ho, hon, hop⟩ := hS.viol _ (by simp) hnv
-  refine ⟨o, ⟨_, ⟨_, gets_fun ch ps, ho⟩, valid_fun hch⟩, hop.mpr ⟨p, hmem, hpp⟩, ?_⟩
-  exact depth_noValue hon _
+  exact ⟨o, ⟨_, ⟨_, gets_fun ch ps, ho⟩, valid_fun hch⟩, hop.mpr ⟨p, hmem, hpp⟩⟩
 
 /-- **No `present` source but from an operand**: an outcome with a `present` source comes from an
 operand that may have one, when the operation on values gives none. -/
 theorem fold_present {ps : List Place} {op : List Outcome → Option Outcome}
     {f : List Value → Option Outcome} (hS : StrictLike ps op f)
     (hf : ∀ vs o, f vs = some o → ¬ o.HasPresent) {o : Outcome} (ho : Out w ps op o)
-    (hp : o.HasPresent) : ∃ ρ ∈ ps, MayBePresent w ρ := by
+    (hp : o.HasPresent) : ∃ ρ ∈ ps, Late.MayBePresent w ρ := by
   obtain ⟨M, ⟨os, hg, hop⟩, hV⟩ := ho
   by_cases hall : os.all Outcome.IsVal = true
   · obtain ⟨vs, rfl⟩ := all_val (fun x hx => by
@@ -653,7 +652,7 @@ operand that may have one. -/
 theorem fold_cases {ps : List Place} {op : List Outcome → Option Outcome}
     {f : List Value → Option Outcome} (hS : StrictLike ps op f) {o : Outcome}
     (ho : Out w ps op o) :
-    ValOut w ps f o ∨ (o.NoValue ∧ ∃ ρ ∈ ps, ∃ x, MayOut w ρ x ∧ x.NoValue) := by
+    ValOut w ps f o ∨ (o.NoValue ∧ ∃ ρ ∈ ps, ∃ x, Late.MayOut w ρ x ∧ x.NoValue) := by
   obtain ⟨M, ⟨os, hg, hop⟩, hV⟩ := ho
   by_cases hall : os.all Outcome.IsVal = true
   · obtain ⟨vs, rfl⟩ := all_val (fun x hx => by
@@ -674,9 +673,9 @@ theorem fold_cases {ps : List Place} {op : List Outcome → Option Outcome}
 violation (`any_final`), and the values may give one. -/
 theorem fold_violation {ps : List Place} {op : List Outcome → Option Outcome}
     {f : List Value → Option Outcome} (hS : StrictLike ps op f)
-    (hne : ∀ ρ ∈ ps, ∃ x, MayOut w ρ x) :
+    (hne : ∀ ρ ∈ ps, ∃ x, Late.MayOut w ρ x) :
     (∃ o, Out w ps op o ∧ o.NoValue) ↔
-      (∃ ρ ∈ ps, ∃ x, MayOut w ρ x ∧ x.NoValue) ∨ ∃ o, ValOut w ps f o ∧ o.NoValue := by
+      (∃ ρ ∈ ps, ∃ x, Late.MayOut w ρ x ∧ x.NoValue) ∨ ∃ o, ValOut w ps f o ∧ o.NoValue := by
   constructor
   · rintro ⟨o, ho, hon⟩
     rcases fold_cases hS ho with hv | ⟨-, h⟩
@@ -684,13 +683,13 @@ theorem fold_violation {ps : List Place} {op : List Outcome → Option Outcome}
     · exact Or.inl h
   · rintro (⟨ρ₀, hρ₀, x₀, hx₀, hxn⟩ | ⟨o, ⟨M, vs, hg, hV, hf⟩, hon⟩)
     · let ch : Place → Outcome := fun r =>
-        if r = ρ₀ then x₀ else if h : ∃ x, MayOut w r x then h.choose else x₀
-      have hch : ∀ ρ ∈ ps, MayOut w ρ (ch ρ) := by
+        if r = ρ₀ then x₀ else if h : ∃ x, Late.MayOut w r x then h.choose else x₀
+      have hch : ∀ ρ ∈ ps, Late.MayOut w ρ (ch ρ) := by
         intro ρ hρ
         by_cases h0 : ρ = ρ₀
         · subst h0
           simp [ch, hx₀]
-        · have h1 : ∃ x, MayOut w ρ x := hne ρ hρ
+        · have h1 : ∃ x, Late.MayOut w ρ x := hne ρ hρ
           simp only [ch, h0, ↓reduceIte, h1, ↓reduceDIte]
           exact h1.choose_spec
       have hmem : x₀ ∈ ps.map ch := List.mem_map.mpr ⟨ρ₀, hρ₀, by simp [ch]⟩
@@ -721,7 +720,7 @@ theorem values_wit {c : Ctx} {ρ : Place} {a : ARep} {o : Outcome}
 on values are those of the memos of values witnesses (`search` in the mode `values`). -/
 theorem fold_values {ps : List Place} {op : List Outcome → Option Outcome}
     {f : List Value → Option Outcome} (hS : StrictLike ps op f) (c : Ctx) {A : Place → ARec}
-    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (A ρ)) (hnt : ∀ ρ ∈ ps, ∀ p, (A ρ).rep ≠ .top p) (o : Outcome) :
+    (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (A ρ)) (hnt : ∀ ρ ∈ ps, ∀ p, (A ρ).rep ≠ .top p) (o : Outcome) :
     ValOut w ps f o ↔
       ∃ M, (∀ ρ ∈ ps, ∃ x, M ρ = some x ∧ x ∈ witnesses c ρ (A ρ).rep .values) ∧
         ∃ os, Gets M ps os ∧ op os = some o := by
@@ -829,14 +828,14 @@ primitives, `member` a boolean, `violate` none, `sizeOf` a number, and `range`, 
 the typing of the world (TS) at a good place. -/
 
 theorem prim_rigid {Φ : Frame} {op : Op} {es : List Expr} {M : Memo} {rs : List Place} {v : Value}
-    (hA : AStep w M ⟨Φ, .prim op es⟩ rs (.val v)) : v.Rigid := by
-  obtain ⟨-, ⟨os, -, ho⟩, -⟩ := (opRule_prim Φ op es M rs _).mp hA
+    (hA : Late.AStep w M ⟨Φ, .prim op es⟩ rs (.val v)) : v.Rigid := by
+  obtain ⟨-, os, -, ho⟩ := (opRule_prim Φ op es M rs _).mp hA
   obtain ⟨vs, -, hf⟩ := strict_val_of ho
   exact TS.GivenP.primOut_rigid hf
 
 theorem member_rigid {Φ : Frame} {x r : Expr} {M : Memo} {rs : List Place} {v : Value}
-    (hA : AStep w M ⟨Φ, .member x r⟩ rs (.val v)) : v.Rigid := by
-  obtain ⟨-, ⟨os, -, ho⟩, -⟩ := (opRule_member Φ x r M rs _).mp hA
+    (hA : Late.AStep w M ⟨Φ, .member x r⟩ rs (.val v)) : v.Rigid := by
+  obtain ⟨-, os, -, ho⟩ := (opRule_member Φ x r M rs _).mp hA
   obtain ⟨vs, -, hf⟩ := strict_val_of ho
   match vs, hf with
   | [_, .range lo hi], hf =>
@@ -848,56 +847,56 @@ theorem member_rigid {Φ : Frame} {x r : Expr} {M : Memo} {rs : List Place} {v :
     · cases hf
 
 theorem violate_noValue {Φ : Frame} {g : Nat} {es : List Expr} {ty : Ty} {M : Memo}
-    {rs : List Place} {v : Value} (hA : AStep w M ⟨Φ, .violate g es ty⟩ rs (.val v)) : False := by
-  obtain ⟨-, ⟨os, -, ho⟩, -⟩ := (opRule_violate Φ g es ty M rs _).mp hA
+    {rs : List Place} {v : Value} (hA : Late.AStep w M ⟨Φ, .violate g es ty⟩ rs (.val v)) : False := by
+  obtain ⟨-, os, -, ho⟩ := (opRule_violate Φ g es ty M rs _).mp hA
   obtain ⟨vs, -, hf⟩ := strict_val_of ho
   simp [Ctx.raise] at hf
 
 theorem sizeOf_rigid {Φ : Frame} {m u : Nat} {M : Memo} {rs : List Place} {v : Value}
-    (hA : AStep w M ⟨Φ, .sizeOf m u⟩ rs (.val v)) : v.Rigid := by
+    (hA : Late.AStep w M ⟨Φ, .sizeOf m u⟩ rs (.val v)) : v.Rigid := by
   cases hA with
-  | step h _ _ _ =>
+  | step h _ _ =>
     cases h with
     | sizeOf _ _ _ _ ho => exact QuerySimGiven.sizeOut_val ho
   | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
 
-theorem range_rigid {A : Annotations} {L : Limits} (H : TS.Hyp w A L) {Φ : Frame} {lo hi : Expr}
-    (hg : GoodP w A ⟨Φ, .range lo hi⟩) {M : Memo} {rs : List Place} {v : Value}
-    (hA : AStep w M ⟨Φ, .range lo hi⟩ rs (.val v)) (hV : Valid w M rs) : v.Rigid := by
+theorem range_rigid {A : Annotations} (F : FamWorld w A) {Φ : Frame} {lo hi : Expr}
+    (hg : Late.GoodP w A ⟨Φ, .range lo hi⟩) {M : Memo} {rs : List Place} {v : Value}
+    (hA : Late.AStep w M ⟨Φ, .range lo hi⟩ rs (.val v)) (hV : Valid w M rs) : v.Rigid := by
   by_contra hnr
-  have hm : MayOut w ⟨Φ, .range lo hi⟩ (.val v) := MayOut.step hA hV
-  obtain ⟨d, Γ, ns, a, hP⟩ := good_placeTyW hg
-  obtain ⟨T, hT⟩ := occTyped w.ctx A L d Γ ns _ a H.setup hP.1 (by simp [Expr.IsSizeOf])
+  have hm : Late.MayOut w ⟨Φ, .range lo hi⟩ (.val v) := Late.MayOut.step hA hV
+  obtain ⟨d, Γ, a, hP⟩ := good_placeTyW hg
+  obtain ⟨T, hT⟩ := occTyped w.ctx A d Γ _ a F.hyp.setup hP.1 (by simp [Expr.IsSizeOf])
   obtain ⟨T0, -, hP0⟩ := Typed.principal hT
   cases hP0 with
   | range hlo hhi =>
-    have hv := TS.mayOut_ok H hm v rfl hnr d Γ ns a hP _ (Typed.range hlo hhi)
+    have hv := TS.mayOut_ok F.hyp (hm.sound F.sound) v rfl hnr d Γ a hP _ (Typed.range hlo hhi)
     exact hnr (TS.GivenP.rigid_of_scalar hv rfl)
 
-theorem lower_rigid {A : Annotations} {L : Limits} (H : TS.Hyp w A L) {Φ : Frame} {e : Expr}
-    (hg : GoodP w A ⟨Φ, .lower e⟩) {M : Memo} {rs : List Place} {v : Value}
-    (hA : AStep w M ⟨Φ, .lower e⟩ rs (.val v)) (hV : Valid w M rs) : v.Rigid := by
+theorem lower_rigid {A : Annotations} (F : FamWorld w A) {Φ : Frame} {e : Expr}
+    (hg : Late.GoodP w A ⟨Φ, .lower e⟩) {M : Memo} {rs : List Place} {v : Value}
+    (hA : Late.AStep w M ⟨Φ, .lower e⟩ rs (.val v)) (hV : Valid w M rs) : v.Rigid := by
   by_contra hnr
-  have hm : MayOut w ⟨Φ, .lower e⟩ (.val v) := MayOut.step hA hV
-  obtain ⟨d, Γ, ns, a, hP⟩ := good_placeTyW hg
-  obtain ⟨T, hT⟩ := occTyped w.ctx A L d Γ ns _ a H.setup hP.1 (by simp [Expr.IsSizeOf])
+  have hm : Late.MayOut w ⟨Φ, .lower e⟩ (.val v) := Late.MayOut.step hA hV
+  obtain ⟨d, Γ, a, hP⟩ := good_placeTyW hg
+  obtain ⟨T, hT⟩ := occTyped w.ctx A d Γ _ a F.hyp.setup hP.1 (by simp [Expr.IsSizeOf])
   obtain ⟨T0, -, hP0⟩ := Typed.principal hT
   cases hP0 with
   | lower hx =>
-    have hv := TS.mayOut_ok H hm v rfl hnr d Γ ns a hP _ (Typed.lower hx)
+    have hv := TS.mayOut_ok F.hyp (hm.sound F.sound) v rfl hnr d Γ a hP _ (Typed.lower hx)
     exact hnr (TS.GivenP.rigid_of_scalar hv (TS.GivenP.rangeOf_instDefs _))
 
-theorem upper_rigid {A : Annotations} {L : Limits} (H : TS.Hyp w A L) {Φ : Frame} {e : Expr}
-    (hg : GoodP w A ⟨Φ, .upper e⟩) {M : Memo} {rs : List Place} {v : Value}
-    (hA : AStep w M ⟨Φ, .upper e⟩ rs (.val v)) (hV : Valid w M rs) : v.Rigid := by
+theorem upper_rigid {A : Annotations} (F : FamWorld w A) {Φ : Frame} {e : Expr}
+    (hg : Late.GoodP w A ⟨Φ, .upper e⟩) {M : Memo} {rs : List Place} {v : Value}
+    (hA : Late.AStep w M ⟨Φ, .upper e⟩ rs (.val v)) (hV : Valid w M rs) : v.Rigid := by
   by_contra hnr
-  have hm : MayOut w ⟨Φ, .upper e⟩ (.val v) := MayOut.step hA hV
-  obtain ⟨d, Γ, ns, a, hP⟩ := good_placeTyW hg
-  obtain ⟨T, hT⟩ := occTyped w.ctx A L d Γ ns _ a H.setup hP.1 (by simp [Expr.IsSizeOf])
+  have hm : Late.MayOut w ⟨Φ, .upper e⟩ (.val v) := Late.MayOut.step hA hV
+  obtain ⟨d, Γ, a, hP⟩ := good_placeTyW hg
+  obtain ⟨T, hT⟩ := occTyped w.ctx A d Γ _ a F.hyp.setup hP.1 (by simp [Expr.IsSizeOf])
   obtain ⟨T0, -, hP0⟩ := Typed.principal hT
   cases hP0 with
   | upper hx =>
-    have hv := TS.mayOut_ok H hm v rfl hnr d Γ ns a hP _ (Typed.upper hx)
+    have hv := TS.mayOut_ok F.hyp (hm.sound F.sound) v rfl hnr d Γ a hP _ (Typed.upper hx)
     exact hnr (TS.GivenP.rigid_of_scalar hv (TS.GivenP.rangeOf_instDefs _))
 
 end AbsStep

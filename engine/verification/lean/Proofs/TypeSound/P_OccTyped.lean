@@ -99,7 +99,7 @@ theorem bodyOp_typed {P : Program} {Γ : Scope} {e l b : Expr} {T : Ty} (h : Typ
 
 /-- Every occurrence is typed in its scope. -/
 theorem WellTyped.occ {P : Program} {A : Annotations} (typed : WellTyped P A)
-    {d : Nat} {Γ : Scope} {ns : List Nat} {e : Expr} {a : Ann} (h : Occ P A d Γ ns e a) :
+    {d : Nat} {Γ : Scope} {e : Expr} {a : Ann} (h : Occ P A d Γ e a) :
     ¬ e.IsSizeOf → ∃ T, Typed P Γ e T := by
   induction h with
   | @member D m hD hm =>
@@ -109,7 +109,7 @@ theorem WellTyped.occ {P : Program} {A : Annotations} (typed : WellTyped P A)
     intro _
     exact ⟨_, ((typed.2.2 _ D hD).2.2 t ht r hr).1⟩
   | sizeOf hD ht hr => intro h; exact absurd trivial h
-  | @part Γ ns e p a pa ho hp hn hg ih =>
+  | @part Γ e p a pa ho hp hn hg ih =>
     intro hnp
     have hne : ¬ e.IsSizeOf := by
       intro hs
@@ -117,7 +117,7 @@ theorem WellTyped.occ {P : Program} {A : Annotations} (typed : WellTyped P A)
     obtain ⟨T, hT⟩ := ih hne
     obtain ⟨T', -, hP⟩ := Typed.principal hT
     exact parts_typed hP hn hg (List.of_mem_zip hp).1
-  | @operand Γ ns e l b a al ab ho hb hp ih =>
+  | @operand Γ e l b a al ab ho hb hp ih =>
     intro _
     have hne : ¬ e.IsSizeOf := by
       intro hs
@@ -126,8 +126,8 @@ theorem WellTyped.occ {P : Program} {A : Annotations} (typed : WellTyped P A)
     obtain ⟨T', -, hP⟩ := Typed.principal hT
     obtain ⟨E0, T0, hl, -⟩ := bodyOp_typed hP hb
     exact ⟨_, hl⟩
-  | @body Γ ns e l b a al ab E ho hb hp hT T₀ hb' ih => intro _; exact ⟨_, hb'⟩
-  | @fallback Γ ns l fb a pa f ho hp ih =>
+  | @body Γ e l b a al ab E ho hb hp hT T₀ hb' ih => intro _; exact ⟨_, hb'⟩
+  | @fallback Γ l fb a pa f ho hp ih =>
     intro _
     obtain ⟨T0, hT0⟩ := ih (by simp [Expr.IsSizeOf])
     obtain ⟨T', -, hP⟩ := Typed.principal hT0
@@ -139,6 +139,6 @@ theorem WellTyped.occ {P : Program} {A : Annotations} (typed : WellTyped P A)
       exact ⟨_, hf f hf'⟩
 
 theorem occTyped : OccTyped :=
-  fun _ _ _ _ _ _ _ _ hS => fun h => hS.planned.haccepted.htyped.occ h
+  fun _ _ _ _ _ _ hS => fun h => hS.planned.htyped.occ h
 
 end Lemma.Ir

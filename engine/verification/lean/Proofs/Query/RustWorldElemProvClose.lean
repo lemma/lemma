@@ -32,7 +32,7 @@ namespace ElemProvP
 
 open Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Ir.FramesSitedProof
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## Computed places -/
 
@@ -83,12 +83,12 @@ theorem isRoot_shape {R : Key} {dd : Nat} (h : IsRoot w R dd) :
   exact ⟨Φ.instance.path, l, by simp [Frame.keyOf]⟩
 
 /-- **A read that the swaps rename is below every root below which the reader is.** -/
-theorem rread_id (E : Demand.Env w A L) {x y : Place} (h : RRead w x y) {R : Key} {dd : Nat}
+theorem rread_id (E : Demand.Env w A) {x y : Place} (h : RRead w x y) {R : Key} {dd : Nat}
     (hR : IsRoot w R dd) (hx : oP (Below R R) x) : oP (Below R R) y :=
   rread_K (OutcomeChain.wlaws_self E.hyp.setup.intake (isRoot_shape hR)) h hx
 
 /-- **The swap of a root for one of its class keeps a read that the swaps rename.** -/
-theorem rread_swap (E : Demand.Env w A L) (hO : ∀ k, w.Open k → w.ctx.evidence.KeyOf w.ctx.prog k)
+theorem rread_swap (E : Demand.Env w A) (hO : ∀ k, w.Open k → w.ctx.evidence.KeyOf w.ctx.prog k)
     {R R' : Key} {dd : Nat} (hc : OneClass w R R' dd) {x y : Place} (h : RRead w x y)
     (hx : oP (Below R R') x) : RRead w (rP (swapK R R') x) (rP (swapK R R') y) := by
   have hW := E.wlaws hc
@@ -119,7 +119,7 @@ variable {T : List Key} {Ask : Place → Prop}
 
 /-- The end: the reader has no root after the state, so it ends there, at a computed place that
 reads the read, asked for; the read ends where its loop from the state ends. -/
-theorem close_end (E : Demand.Env w A L) (hG : GoodMet w T)
+theorem close_end (E : Demand.Env w A) (hG : GoodMet w T)
     (hch : ClassChoice w (firstMet w T))
     (hD : ∀ a c σ, Ask a → Done w T a c → Demands w c σ → Ask σ) {x x' y cy : Place}
     {s se : Nat} (hlx : Loop w T 0 x s x') (hFx : HoldF (Region w) x.frame)
@@ -144,7 +144,7 @@ theorem close_end (E : Demand.Env w A L) (hG : GoodMet w T)
   exact ⟨y, hay, loop_from_fixed E hG hfy.1 hfy.2 hly hn⟩
 
 /-- **The loop of the reader runs alongside the loop of the read.** -/
-theorem close_loop (E : Demand.Env w A L) (hG : GoodMet w T)
+theorem close_loop (E : Demand.Env w A) (hG : GoodMet w T)
     (hch : ClassChoice w (firstMet w T))
     (hO : ∀ k, w.Open k → w.ctx.evidence.KeyOf w.ctx.prog k)
     (hD : ∀ a c σ, Ask a → Done w T a c → Demands w c σ → Ask σ) {s se : Nat} {y cy : Place}
@@ -195,7 +195,7 @@ theorem close_loop (E : Demand.Env w A L) (hG : GoodMet w T)
         (.step hf hs hin hb hrest) hn
 
 /-- **`SP` goes from a place of a region to what it reads** (`RRead`). -/
-theorem close_read (E : Demand.Env w A L) (hG : GoodMet w T) (hch : ClassChoice w (firstMet w T))
+theorem close_read (E : Demand.Env w A) (hG : GoodMet w T) (hch : ClassChoice w (firstMet w T))
     (hO : ∀ k, w.Open k → w.ctx.evidence.KeyOf w.ctx.prog k)
     (hD : ∀ a c σ, Ask a → Done w T a c → Demands w c σ → Ask σ) {x y : Place}
     (hFx : HoldF (Region w) x.frame) (hr : RRead w x y) (hP : SP w T Ask x) : SP w T Ask y := by

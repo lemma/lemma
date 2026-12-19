@@ -73,11 +73,11 @@ theorem finP_first_split {x : Segment} : ∀ {l : Key}, x ∈ l → ∃ s t, l =
 
 /-- No key that the key of a `given` at a path with a position `0` matches is supplied, when the
 first row at the position `0` on the path is of a list the request gives no rows of. -/
-theorem finP_unsupplied {c : Ctx} {N : Nat} (hI : c.Intake N) {path : Key} {l : Nat}
+theorem finP_unsupplied {c : Ctx} (hI : c.Intake) {path : Key} {l : Nat}
     (hopen : finPOpenRows c path) (hz : Segment.position 0 ∈ path) {k : Key}
     (hm : Key.Matches (path ++ [.label l]) k) : c.req k = none := by
   by_contra hk
-  obtain ⟨hlab, hhead⟩ := finP_keyOf_shape (hI.1 k hk)
+  obtain ⟨hlab, hhead⟩ := finP_keyOf_shape (hI.legal k hk)
   obtain ⟨a, b, rfl, ha⟩ := finP_first_split hz
   have hm1 := List.forall₂_take a.length hm
   have hm2 := List.forall₂_drop a.length hm
@@ -104,29 +104,53 @@ theorem finP_unsupplied {c : Ctx} {N : Nat} (hI : c.Intake N) {path : Key} {l : 
     have hs : s = .label l0 := by
       rw [hk'] at hl0; simpa using hl0
     subst hs
-    obtain ⟨n, hn, -⟩ := hI.2.1 k a0 l0 j t' hk (by rw [hk']; simp)
+    obtain ⟨n, hn, -⟩ := hI.made k hk a0 l0 j t' (by rw [hk']; simp)
     exact hopen a0 l0 (b) (by simp) (fun h => ha (by simp [h])) n hn
+
+/-- The rows on a key are rows of sites when those on a key with the same parts but for its
+positions are, and it has no position `0`. -/
+theorem finP_rowsSited_move {c : Ctx} {k k' : Key} (hz : finPZero k = finPZero k')
+    (h0' : Segment.position 0 ∉ k') (h : c.RowsSited k) : c.RowsSited k' := by
+  intro a' l j' rest' e
+  subst e
+  rw [finP_zero_append, finP_zero_append] at hz
+  obtain ⟨ab, r, rfl, hab, -⟩ := List.map_eq_append_iff.mp hz
+  obtain ⟨a, m, rfl, ha, hm⟩ := List.map_eq_append_iff.mp hab
+  obtain ⟨s₁, s₂, rfl, h1, h2⟩ := finP_map_two hm
+  have hs1 := finPZ_label h1
+  obtain ⟨j, hs2⟩ := finPZ_pos h2
+  subst hs1 hs2
+  obtain ⟨d, hd⟩ := h a l j r rfl
+  have hs := (Ctx.sitesRight c _ _).mp hd
+  have ha' : finPZero a = finPZero a' := ha
+  refine ⟨d, (Ctx.sitesRight c _ _).mpr (finP_site_zero hs ?_ ?_)⟩
+  · rw [finP_zero_append, finP_zero_append, ha']
+    rfl
+  · exact fun hmem => h0' (List.mem_append_left _ hmem)
 
 /-- **The pattern of `needed`, from `finPOpenRows`**: when the answer for `π` reaches finitely many
 places and the first row at the position `0` on the path of every `given` with no fallback that a
 `present` source of it may come from is of a list that the request gives no rows of, the keys of
 `needed` are those that finitely many keys of the world match. -/
-theorem fin_needed_pattern_of_open {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    {π : Place} (hR : {ρ | Reaches (c.widening A L) π ρ}.Finite)
-    (hopen : ∀ Φ l, Pending (c.widening A L) π ⟨Φ, .given l none⟩ →
+theorem fin_needed_pattern_of_open {c : Ctx} {A : Annotations} (hS : Setup c A)
+    {π : Place} (hR : {ρ | Reaches (c.widening A) π ρ}.Finite)
+    (hopen : ∀ Φ l, Pending (c.widening A) π ⟨Φ, .given l none⟩ →
       finPOpenRows c Φ.instance.path) :
-    ∃ P : Finset Key, ∀ k, Needed c A L π k ↔ ∃ p ∈ P, Key.Matches p k := by
-  let G : Set Key := {p | ∃ Φ l, Pending (c.widening A L) π ⟨Φ, .given l none⟩ ∧
+    ∃ P : Finset Key, ∀ k, Needed c A π k ↔ ∃ p ∈ P, Key.Matches p k := by
+  let G : Set Key := {p | ∃ Φ l, Pending (c.widening A) π ⟨Φ, .given l none⟩ ∧
     Φ.instance.argument l = none ∧ p = Φ.keyOf l}
   have hG : G.Finite := by
     refine (hR.image fun ρ => ρ.frame.keyOf (match ρ.expr with | .given l _ => l | _ => 0)).subset ?_
     rintro p ⟨Φ, l, hp, -, rfl⟩
     exact ⟨⟨Φ, .given l none⟩, finP_pending_reaches hp, rfl⟩
-  refine ⟨hG.toFinset.filter fun p => ∀ k, Key.Matches p k → c.req k = none, fun k => ?_⟩
+  refine ⟨hG.toFinset.filter fun p => (∀ k, Key.Matches p k → c.req k = none) ∧
+    ∀ k, Key.Matches p k → c.RowsSited k, fun k => ?_⟩
   simp only [Finset.mem_filter, Set.Finite.mem_toFinset]
   constructor
-  · rintro ⟨Φ, l, hp, harg, hm, hk⟩
-    refine ⟨Φ.keyOf l, ⟨⟨Φ, l, hp, harg, rfl⟩, fun k' hm' => ?_⟩, hm⟩
+  · rintro ⟨Φ, l, hp, harg, hm, hk, hks⟩
+    refine ⟨Φ.keyOf l, ⟨⟨Φ, l, hp, harg, rfl⟩, fun k' hm' => ?_, fun k' hm' =>
+      finP_rowsSited_move (by rw [(finP_matches hm).1, (finP_matches hm').1]) (finP_matches hm').2
+        hks⟩, hm⟩
     by_cases hz : Segment.position 0 ∈ Φ.instance.path
     · exact finP_unsupplied hS.intake (hopen Φ l hp) hz hm'
     · have h0 : Segment.position 0 ∉ Φ.keyOf l := by
@@ -135,8 +159,8 @@ theorem fin_needed_pattern_of_open {c : Ctx} {A : Annotations} {L : Limits} (hS 
         exact hz
       rw [Key.eq_of_matches h0 hm', ← Key.eq_of_matches h0 hm]
       exact hk
-  · rintro ⟨p, ⟨⟨Φ, l, hp, harg, rfl⟩, hall⟩, hm⟩
-    exact ⟨Φ, l, hp, harg, hm, hall k hm⟩
+  · rintro ⟨p, ⟨⟨Φ, l, hp, harg, rfl⟩, hall, hsit⟩, hm⟩
+    exact ⟨Φ, l, hp, harg, hm, hall k hm, hsit k hm⟩
 
 end QueryFinitePattern
 

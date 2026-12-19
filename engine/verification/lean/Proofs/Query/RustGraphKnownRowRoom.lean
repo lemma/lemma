@@ -40,21 +40,21 @@ theorem rowPool_weight {c : Ctx} (rep : c.RequestRepresentable) :
 open Classical in
 /-- Reach emits exactly the eligible supplied row keys. Known's fallback pass
 selects a subset of the same keys. Both builders start with an empty direct list. -/
-noncomputable def emittedPool (c : Ctx) (L : Limits) (a : AClosed) : Finset Key :=
-  (rowPool c).filter fun k => ∃ g ∈ a.givens, SupKeys c L g k
+noncomputable def emittedPool (c : Ctx) (a : AClosed) : Finset Key :=
+  (rowPool c).filter fun k => ∃ g ∈ a.givens, SupKeys c g k
 
-noncomputable def rowBudget (c : Ctx) (L : Limits) (a : AClosed) : Nat :=
-  ∑ k ∈ emittedPool c L a, k.length
+noncomputable def rowBudget (c : Ctx) (a : AClosed) : Nat :=
+  ∑ k ∈ emittedPool c a, k.length
 
-theorem rowBudget_le {c : Ctx} (rep : c.RequestRepresentable) (L : Limits) (a : AClosed) :
-    rowBudget c L a ≤ 2 ^ 60 := by
+theorem rowBudget_le {c : Ctx} (rep : c.RequestRepresentable) (a : AClosed) :
+    rowBudget c a ≤ 2 ^ 60 := by
   classical
   exact (Finset.sum_le_sum_of_subset (Finset.filter_subset ..)).trans (rowPool_weight rep)
 
-theorem rowBudget_zero {c : Ctx} {L : Limits} {a : AClosed}
-    (none : ∀ g ∈ a.givens, ∀ k, ¬ SupKeys c L g k) : rowBudget c L a = 0 := by
+theorem rowBudget_zero {c : Ctx} {a : AClosed}
+    (none : ∀ g ∈ a.givens, ∀ k, ¬ SupKeys c g k) : rowBudget c a = 0 := by
   classical
-  have empty : emittedPool c L a = ∅ := by
+  have empty : emittedPool c a = ∅ := by
     apply Finset.eq_empty_iff_forall_notMem.mpr
     intro k hk
     obtain ⟨g, hg, eligible⟩ := (Finset.mem_filter.mp hk).2

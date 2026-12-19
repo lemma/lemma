@@ -22,13 +22,13 @@ theorem Ctx.evidence_eq {c c' : Ctx} (hprog : c'.prog = c.prog) (hann : c'.ann =
   rw [hprog, hann]
 
 /-- An accepted request widens itself. -/
-theorem Widens.refl {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) : Widens c c :=
-  ⟨⟨rfl, rfl, rfl, fun _ _ h => h, fun _ h h' => absurd h h'⟩, hS.intake.1⟩
+theorem Widens.refl {c : Ctx} {A : Annotations} (hS : Setup c A) : Widens c c :=
+  ⟨⟨rfl, rfl, rfl, fun _ _ h => h, fun _ h h' => absurd h h'⟩, hS.intake.legal⟩
 
 /-- An accepted extension widens the request it extends. -/
-theorem Widens.of_extends {c c' : Ctx} {A : Annotations} {L : Limits} (hS' : Setup c' A L)
+theorem Widens.of_extends {c c' : Ctx} {A : Annotations} (hS' : Setup c' A)
     (hE : Extends c c') : Widens c c' :=
-  ⟨hE, hS'.intake.1⟩
+  ⟨hE, hS'.intake.legal⟩
 
 /-- Widening is transitive. -/
 theorem Widens.trans {c c' c'' : Ctx} (h : Widens c c') (h' : Widens c' c'') : Widens c c'' := by
@@ -71,25 +71,27 @@ theorem Frame.keyOf_no_zero {Φ : Frame} {l : Nat} (h : Segment.position 0 ∉ �
 
 section Mono
 
-variable {c : Ctx} {N D : Nat} {Ch : Place → Prop} {O O' : Key → Prop}
+variable {c : Ctx} {Ch : Place → Prop} {O O' : Frame → Nat → Prop} {R : Prop} {n : Nat}
 
-theorem World.Supplies.mono (hO : ∀ k, O k → O' k) {Φ : Frame} {l : Nat}
-    (h : World.Supplies ⟨c, O, N, D, Ch⟩ Φ l) : World.Supplies ⟨c, O', N, D, Ch⟩ Φ l :=
-  let ⟨k, hk, ho⟩ := h
-  ⟨k, hk, hO k ho⟩
+theorem World.Supplies.mono (hO : ∀ Φ l, O Φ l → O' Φ l) {Φ : Frame} {l : Nat}
+    (h : World.Supplies ⟨c, O, R, Ch, n⟩ Φ l) : World.Supplies ⟨c, O', R, Ch, n⟩ Φ l :=
+  hO Φ l h
 
-theorem World.Unsettled.mono (hO : ∀ k, O k → O' k) {Φ : Frame} {l : Nat} {T : Ty}
-    (h : World.Unsettled ⟨c, O, N, D, Ch⟩ Φ l T) : World.Unsettled ⟨c, O', N, D, Ch⟩ Φ l T := by
+theorem World.Unsettled.mono (hO : ∀ Φ l, O Φ l → O' Φ l) {Φ : Frame} {l : Nat} {T : Ty}
+    (h : World.Unsettled ⟨c, O, R, Ch, n⟩ Φ l T) : World.Unsettled ⟨c, O', R, Ch, n⟩ Φ l T := by
   rcases h with h | h
   · exact Or.inl (h.mono hO)
   · exact Or.inr h
 
 mutual
 
-theorem AStep.mono (hO : ∀ k, O k → O' k) {M : Memo} {π : Place} {rs : List Place} {o : Outcome} :
-    AStep ⟨c, O, N, D, Ch⟩ M π rs o → AStep ⟨c, O', N, D, Ch⟩ M π rs o
-  | .step h he hc hd => .step h he hc hd
-  | .supplied hb hD hm hs ho => .supplied hb hD hm (hs.mono hO) ho
+theorem AStep.mono (hO : ∀ Φ l, O Φ l → O' Φ l) {M : Memo} {π : Place} {rs : List Place} {o : Outcome} :
+    AStep ⟨c, O, R, Ch, n⟩ M π rs o → AStep ⟨c, O', R, Ch, n⟩ M π rs o
+  | .step h he hc => .step h he hc
+  | .supplied hb hD hm hs ho =>
+    .supplied hb hD hm (hs.mono hO) (match ho with
+      | .shape => .shape
+      | .rows hT => .rows hT)
   | .openReads hb hD hm hs hsh hf hu => .openReads hb hD hm (hs.mono hO) hsh hf (UnitReads.mono hO hu)
   | .member hj hD hm h => .member (MayOut.mono hO hj) hD hm h
   | .head hl hv h => .head (MayOut.mono hO hl) hv h
@@ -99,28 +101,28 @@ theorem AStep.mono (hO : ∀ k, O k → O' k) {M : Memo} {π : Place} {rs : List
       (MayOut.mono hO hc) h hch
   | .keys hx hl hv h ho => .keys hx (MayOut.mono hO hl) hv (KeysW.mono hO h) ho
 
-theorem KeysW.mono (hO : ∀ k, O k → O' k) {ts : List Thunk} {rs : List Place}
-    {os : List Outcome} : KeysW ⟨c, O, N, D, Ch⟩ ts rs os → KeysW ⟨c, O', N, D, Ch⟩ ts rs os
+theorem KeysW.mono (hO : ∀ Φ l, O Φ l → O' Φ l) {ts : List Thunk} {rs : List Place}
+    {os : List Outcome} : KeysW ⟨c, O, R, Ch, n⟩ ts rs os → KeysW ⟨c, O', R, Ch, n⟩ ts rs os
   | .nil => .nil
   | .cons h hp hl hk hr =>
     .cons (ForceOut.mono hO h) hp hl (fun n p x h1 h2 => MayOut.mono hO (hk n p x h1 h2))
       (KeysW.mono hO hr)
   | .none h hn hr => .none (ForceOut.mono hO h) hn (KeysW.mono hO hr)
 
-theorem AInstanceAt.mono (hO : ∀ k, O k → O' k) {q : Key} {i : Instance} {rs : List Place} :
-    AInstanceAt ⟨c, O, N, D, Ch⟩ q i rs → AInstanceAt ⟨c, O', N, D, Ch⟩ q i rs
+theorem AInstanceAt.mono (hO : ∀ Φ l, O Φ l → O' Φ l) {q : Key} {i : Instance} {rs : List Place} :
+    AInstanceAt ⟨c, O, R, Ch, n⟩ q i rs → AInstanceAt ⟨c, O', R, Ch, n⟩ q i rs
   | .root => .root
   | .app hi he h hp => .app (AInstanceAt.mono hO hi) he (MayOut.mono hO h) hp
   | .row hi hD hmm hr ht h hp =>
     .row (AInstanceAt.mono hO hi) hD hmm hr (ElemFrom.mono hO ht) (ForceOut.mono hO h) hp
 
-theorem UnitReads.mono (hO : ∀ k, O k → O' k) {f : Key × Nat × Nat × Int} {rs : List Place} :
-    UnitReads ⟨c, O, N, D, Ch⟩ f rs → UnitReads ⟨c, O', N, D, Ch⟩ f rs
+theorem UnitReads.mono (hO : ∀ Φ l, O Φ l → O' Φ l) {f : Key × Nat × Nat × Int} {rs : List Place} :
+    UnitReads ⟨c, O, R, Ch, n⟩ f rs → UnitReads ⟨c, O', R, Ch, n⟩ f rs
   | .size hκ hi => .size hκ (AInstanceAt.mono hO hi)
   | .list hq hκ hi hD hm hr => .list hq hκ (AInstanceAt.mono hO hi) hD hm hr
 
-theorem MayOut.mono (hO : ∀ k, O k → O' k) {π : Place} {o : Outcome} :
-    MayOut ⟨c, O, N, D, Ch⟩ π o → MayOut ⟨c, O', N, D, Ch⟩ π o
+theorem MayOut.mono (hO : ∀ Φ l, O Φ l → O' Φ l) {π : Place} {o : Outcome} :
+    MayOut ⟨c, O, R, Ch, n⟩ π o → MayOut ⟨c, O', R, Ch, n⟩ π o
   | .step h hr => .step (AStep.mono hO h) fun r hr' o' hm => MayOut.mono hO (hr r hr' o' hm)
   | .free h₁ hp hv => .free (MayOut.mono hO h₁) hp hv
   | .split h₁ h₂ hne hv => .split (MayOut.mono hO h₁) (MayOut.mono hO h₂) hne hv
@@ -133,13 +135,13 @@ theorem MayOut.mono (hO : ∀ k, O k → O' k) {π : Place} {o : Outcome} :
   | .product h₁ hp ho => .product (MayOut.mono hO h₁) hp (MayOut.mono hO ho)
   | .changing hb hc hv => .changing hb hc hv
 
-theorem ForceOut.mono (hO : ∀ k, O k → O' k) {t : Thunk} {o : Outcome} :
-    ForceOut ⟨c, O, N, D, Ch⟩ t o → ForceOut ⟨c, O', N, D, Ch⟩ t o
+theorem ForceOut.mono (hO : ∀ Φ l, O Φ l → O' Φ l) {t : Thunk} {o : Outcome} :
+    ForceOut ⟨c, O, R, Ch, n⟩ t o → ForceOut ⟨c, O', R, Ch, n⟩ t o
   | .ready => .ready
   | .pending h => .pending (MayOut.mono hO h)
 
-theorem ElemFrom.mono (hO : ∀ k, O k → O' k) {π : Place} {t : Thunk} :
-    ElemFrom ⟨c, O, N, D, Ch⟩ π t → ElemFrom ⟨c, O', N, D, Ch⟩ π t
+theorem ElemFrom.mono (hO : ∀ Φ l, O Φ l → O' Φ l) {π : Place} {t : Thunk} :
+    ElemFrom ⟨c, O, R, Ch, n⟩ π t → ElemFrom ⟨c, O', R, Ch, n⟩ π t
   | .list h hv ht => .list (MayOut.mono hO h) hv ht
   | .map h₁ hp => .map (MayOut.mono hO h₁) hp
   | .pass hr hf ht => .pass (MayRead'.mono hO hr) hf (ElemFrom.mono hO ht)
@@ -155,8 +157,8 @@ theorem ElemFrom.mono (hO : ∀ k, O k → O' k) {π : Place} {t : Thunk} :
       (MayOut.mono hO hc) hch (MayOut.mono hO ho) (ElemFrom.mono hO ht)
   | .fallback hb hr ho ht => .fallback hb hr (MayOut.mono hO ho) (ElemFrom.mono hO ht)
 
-theorem MayRead'.mono (hO : ∀ k, O k → O' k) {π ρ : Place} :
-    MayRead' ⟨c, O, N, D, Ch⟩ π ρ → MayRead' ⟨c, O', N, D, Ch⟩ π ρ
+theorem MayRead'.mono (hO : ∀ Φ l, O Φ l → O' Φ l) {π ρ : Place} :
+    MayRead' ⟨c, O, R, Ch, n⟩ π ρ → MayRead' ⟨c, O', R, Ch, n⟩ π ρ
   | .step h hr hρ =>
     .step (AStep.mono hO h) (fun r hr' o' hm => MayOut.mono hO (hr r hr' o' hm)) hρ
   | .listOf hb hc => .listOf hb hc
@@ -170,24 +172,34 @@ theorem MayRead'.mono (hO : ∀ k, O k → O' k) {π ρ : Place} :
 
 end
 
-theorem MayBePresent.mono (hO : ∀ k, O k → O' k) {π : Place}
-    (h : MayBePresent ⟨c, O, N, D, Ch⟩ π) : MayBePresent ⟨c, O', N, D, Ch⟩ π :=
+theorem MayBePresent.mono (hO : ∀ Φ l, O Φ l → O' Φ l) {π : Place}
+    (h : MayBePresent ⟨c, O, R, Ch, n⟩ π) : MayBePresent ⟨c, O', R, Ch, n⟩ π :=
   let ⟨o, ho, hp⟩ := h
   ⟨o, ho.mono hO, hp⟩
 
-theorem Reaches.mono (hO : ∀ k, O k → O' k) {π ρ : Place}
-    (h : Reaches ⟨c, O, N, D, Ch⟩ π ρ) : Reaches ⟨c, O', N, D, Ch⟩ π ρ := by
+theorem Reaches.mono (hO : ∀ Φ l, O Φ l → O' Φ l) {π ρ : Place}
+    (h : Reaches ⟨c, O, R, Ch, n⟩ π ρ) : Reaches ⟨c, O', R, Ch, n⟩ π ρ := by
   induction h with
   | here => exact .here
   | read _ hr ih => exact .read ih (hr.mono hO)
 
-theorem Pending.mono (hO : ∀ k, O k → O' k) {π ρ : Place}
-    (h : Pending ⟨c, O, N, D, Ch⟩ π ρ) : Pending ⟨c, O', N, D, Ch⟩ π ρ := by
+theorem Pending.mono (hO : ∀ Φ l, O Φ l → O' Φ l) {π ρ : Place}
+    (h : Pending ⟨c, O, R, Ch, n⟩ π ρ) : Pending ⟨c, O', R, Ch, n⟩ π ρ := by
   induction h with
   | here h => exact .here (h.mono hO)
   | read _ hr hp ih => exact .read ih (hr.mono hO) (hp.mono hO)
 
 end Mono
+
+/-! ## Instances at paths -/
+
+/-- The instance that `AInstanceAt` reaches is at its key. -/
+theorem AInstanceAt.path_eq {w : World} {p : Key} {i : Instance} {rs : List Place}
+    (h : AInstanceAt w p i rs) : i.path = p := by
+  cases h with
+  | root => rfl
+  | app _ _ _ hp => exact hp
+  | row _ _ _ _ _ _ hp => exact hp
 
 /-! ## Pending -/
 
@@ -239,15 +251,15 @@ theorem Outcome.allFinal_of_not_hasPresent {o : Outcome} (h : ¬ o.HasPresent) :
 /-! ## The answer is a derivation in its world (L1) -/
 
 /-- The world in which the answer of `c` is a derivation: the requests that widen `c`, with no place
-that may change, and outcomes that nest at most `Program.bound` deep. -/
-noncomputable def Ctx.answerWorld (c : Ctx) (A : Annotations) (L : Limits) : World :=
-  { c.wideningCh A L (fun _ => False) with depthLimit := c.prog.bound A L.rows }
+that may change. -/
+noncomputable def Ctx.answerWorld (c : Ctx) : World :=
+  c.wideningCh (fun _ => False)
 
 /-- In an answer of `c` in which no place is the unknown element, every entry's outcome is one that
-its place may have in a world of `c` in which no place changes and whose depth limit bounds the
-outcomes of the answer, and every place it reads is one that its rule may read. -/
+its place may have in a world of `c` in which no place changes, and every place it reads is one
+that its rule may read. -/
 theorem answer_mayOut {c : Ctx} {w : World} {es : List Entry} (hA : IsAnswer c es)
-    (hc : w.ctx = c) (hch : ∀ ρ, ¬ w.Changes ρ) (hd : ∀ e ∈ es, e.outcome.DepthLE w.depthLimit)
+    (hc : w.ctx = c) (hch : ∀ ρ, ¬ w.Changes ρ)
     (hel : ∀ e ∈ es, ¬ e.place.IsElement) : ∀ (i : Nat) (e : Entry), es[i]? = some e →
       MayOut w e.place e.outcome ∧ ∀ ρ ∈ e.reads, MayRead' w e.place ρ := by
   subst hc
@@ -257,7 +269,7 @@ theorem answer_mayOut {c : Ctx} {w : World} {es : List Entry} (hA : IsAnswer c e
     intro e he
     have hmem := List.mem_of_getElem? he
     have hs : AStep w (Memo.ofEntries (es.take i)) e.place e.reads e.outcome :=
-      .step (hA.2 i e he) (hel e hmem) (fun _ _ _ => hch _) (hd e hmem)
+      .step (hA.2 i e he) (hel e hmem) (fun _ _ _ => hch _)
     have hr : ∀ r ∈ e.reads, ∀ o', Memo.ofEntries (es.take i) r = some o' →
         MayOut w r o' := by
       intro r _ o' hm

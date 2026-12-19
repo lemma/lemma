@@ -3,7 +3,7 @@ public import Proofs.QueryRankWorldBase
 
 /-! Good places of one world are good places of
 another world with the same program and rows whose leaves differ at most at a `given` of a list
-(`RKA.Twin`): the world of another `Ch`, and the accepting world against the widening one. The thunks
+(`RKA.Twin`): the world of another `Ch`. The thunks
 that a good place holds below another (`GoodT`) are of a type of an element, so a `given` they are
 pending at is of a member of a type of an element, no leaf in either world. -/
 
@@ -19,11 +19,14 @@ namespace Rank
 
 variable {A : Annotations}
 
-/-- Two worlds of one program and one limit of rows, whose leaves differ at most at a `given` of a
+/-- Two worlds of one program, one evidence and one depth of rows, the second with the rows that a request may yet
+give if the first has them, whose leaves differ at most at a `given` of a
 member of a list type, a leaf of the first world only. -/
 structure RKA.Twin (w w' : World) : Prop where
   prog : w'.ctx.prog = w.ctx.prog
-  rows : w'.rowLimit = w.rowLimit
+  rows : w'.rowDepth = w.rowDepth
+  gives : w.Rows → w'.Rows
+  ev : w'.ctx.evidence = w.ctx.evidence
   leaf : ∀ π, LeafW w' π → LeafW w π
   leaf2 : ∀ π, LeafW w π → ¬ LeafW w' π → ∃ (l : Nat) (fb : Option Expr) (D : Definition)
     (m : MemberDecl) (E : Elem), π.expr = .given l fb ∧
@@ -94,9 +97,9 @@ theorem RKA.typed_given_elem {P : Program} :
   | _ => intro l fb he; cases he
 
 /-- The binders of the scope of a tied occurrence are of types of elements. -/
-theorem RKA.occR_binders {P : Program} {d : Nat} {Γ : Scope} {ns : List Nat}
+theorem RKA.occR_binders {P : Program} {d : Nat} {Γ : Scope}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow e a) : ∀ T ∈ Γ.binders, ∃ E, T = .elem E := by
+    (h : OccR P A d Γ ops oe ow e a) : ∀ T ∈ Γ.binders, ∃ E, T = .elem E := by
   induction h with
   | member => simp
   | size => simp
@@ -114,7 +117,7 @@ theorem RKA.occR_binders {P : Program} {d : Nat} {Γ : Scope} {ns : List Nat}
 /-- A place typed at a type of an element is a leaf of one world exactly when it is one of the
 other. -/
 theorem RKA.leaf_iff_of_typed (T : RKA.Twin w w') {Ψ : Frame} {e : Expr} {Γ : Scope}
-    {ns : List Nat} {E : Elem} (hf : FrameTyW w.ctx.prog A Ψ Γ ns)
+    {E : Elem} (hf : FrameTyW w.ctx.prog A Ψ Γ)
     (ht : Typed w.ctx.prog Γ e (.elem E)) : LeafW w' ⟨Ψ, e⟩ ↔ LeafW w ⟨Ψ, e⟩ := by
   refine ⟨T.leaf _, fun h => ?_⟩
   by_contra hn
@@ -128,57 +131,56 @@ theorem RKA.leaf_iff_of_typed (T : RKA.Twin w w') {Ψ : Frame} {e : Expr} {Γ : 
   rw [← hd] at hE0
   simp [Program.memberTy, hD, hm, hty] at hE0
 
-theorem RKA.pending_leaf_iff (T : RKA.Twin w w') {Φ Ψ : Frame} {e : Expr} {E : Elem} {n : Nat}
-    (hty : ThunkTyW w.ctx.prog A Φ (.pending e Ψ) (.elem E) n) :
+theorem RKA.pending_leaf_iff (T : RKA.Twin w w') {Φ Ψ : Frame} {e : Expr} {E : Elem}
+    (hty : ThunkTyW w.ctx.prog A Φ (.pending e Ψ) (.elem E)) :
     LeafW w' ⟨Ψ, e⟩ ↔ LeafW w ⟨Ψ, e⟩ := by
   cases hty with
-  | pending hf _ ht _ htr =>
+  | pending hf _ ht htr =>
     rcases htr.1 with _ | ⟨hs⟩
     · exact RKA.leaf_iff_of_typed T hf ht
     · exact RKA.leaf_iff_of_typed T hf ht
 
-theorem RKA.ready_inv {P : Program} {Φ : Frame} {v : Value} {Ty' : Ty} {n : Nat}
-    (h : ThunkTyW P A Φ (.ready v) Ty' n) : ValTyW P A Φ v Ty' n := by
+theorem RKA.ready_inv {P : Program} {Φ : Frame} {v : Value} {Ty' : Ty}
+    (h : ThunkTyW P A Φ (.ready v) Ty') : ValTyW P A Φ v Ty' := by
   cases h with
   | ready h => exact h
 
-theorem RKA.range_ty {P : Program} {Φ : Frame} {a b : Value} {E : Elem} {n : Nat}
-    (h : ValTyW P A Φ (.range a b) (.elem E) n) :
-    ∃ E1 E2, ValTyW P A Φ a (.elem E1) n ∧ ValTyW P A Φ b (.elem E2) n := by
+theorem RKA.range_ty {P : Program} {Φ : Frame} {a b : Value} {E : Elem}
+    (h : ValTyW P A Φ (.range a b) (.elem E)) :
+    ∃ E1 E2, ValTyW P A Φ a (.elem E1) ∧ ValTyW P A Φ b (.elem E2) := by
   cases h with
   | scalar ho =>
     cases E <;> simp only [Value.OfElem] at ho
     exact ⟨_, _, .scalar ho.1, .scalar ho.2.1⟩
 
-theorem RKA.list_ty {P : Program} {Φ : Frame} {ts : List Thunk} {E : Elem} {n : Nat}
-    (h : ValTyW P A Φ (.list ts) (.elem E) n) : False := by
+theorem RKA.list_ty {P : Program} {Φ : Frame} {ts : List Thunk} {E : Elem}
+    (h : ValTyW P A Φ (.list ts) (.elem E)) : False := by
   cases h with
   | scalar ho => cases E <;> simp [Value.OfElem] at ho
 
 theorem RKA.keyed_ty {P : Program} {Φ : Frame} {rows : List (Instance × List Value)} {E : Elem}
-    {n : Nat} (h : ValTyW P A Φ (.keyed rows) (.elem E) n) : False := by
+    (h : ValTyW P A Φ (.keyed rows) (.elem E)) : False := by
   cases h with
   | scalar ho => cases E <;> simp [Value.OfElem] at ho
 
 /-- A binder of a well-typed frame at a position other than `0`, in a scope of binders of types of
 elements, is bound to a thunk of a type of an element. -/
 theorem RKA.binder_ty {P : Program} {i : Instance} {bs : List ((Thunk × Nat) × Expr)}
-    {ow : Option Nat} {Γ : Scope} {ns : List Nat} (hF : FrameTyW P A (.mk i bs ow) Γ ns)
+    {ow : Option Nat} {Γ : Scope} (hF : FrameTyW P A (.mk i bs ow) Γ)
     (hΓ : ∀ T ∈ Γ.binders, ∃ E, T = .elem E) {k : Nat} {t : Thunk} {j : Nat} {op : Expr}
     (hk : bs[k]? = some ((t, j), op)) (hj : j ≠ 0) :
-    ∃ E n, ThunkTyW P A (.mk i bs ow) t (.elem E) n := by
+    ∃ E, ThunkTyW P A (.mk i bs ow) t (.elem E) := by
   cases hF with
-  | mk _ _ _ hl hn hb _ =>
+  | mk _ _ _ hl hb _ =>
     have hl' : bs.length = Γ.binders.length := hl
     have hk' : k < bs.length := (List.getElem?_eq_some_iff.mp hk).1
     obtain ⟨T, hT⟩ : ∃ T, Γ.binders[k]? = some T :=
       ⟨Γ.binders[k]'(by omega), List.getElem?_eq_getElem _⟩
-    obtain ⟨n, hn'⟩ : ∃ n, ns[k]? = some n := ⟨ns[k]'(by omega), List.getElem?_eq_getElem _⟩
-    have hmem : (((t, j), op), (T, n)) ∈ bs.zip (Γ.binders.zip ns) := by
+    have hmem : (((t, j), op), T) ∈ bs.zip Γ.binders := by
       apply List.mem_iff_getElem?.mpr
-      exact ⟨k, by simp [List.getElem?_zip_eq_some, hk, hT, hn']⟩
+      exact ⟨k, by simp [List.getElem?_zip_eq_some, hk, hT]⟩
     obtain ⟨E, rfl⟩ := hΓ T (List.mem_of_getElem? hT)
-    exact ⟨E, n, hb _ hmem hj⟩
+    exact ⟨E, hb _ hmem hj⟩
 
 /-! ## The transfer -/
 
@@ -187,16 +189,16 @@ mutual
 theorem RKA.tP (T : RKA.Twin w w') {π : Place} (h : GoodP w A π) : GoodP w' A π :=
   match h with
   | .mk ht hf =>
-    have key : ∃ (Γ : Scope) (ns : List Nat), FrameTyW w.ctx.prog A π.frame Γ ns ∧
+    have key : ∃ (Γ : Scope), FrameTyW w.ctx.prog A π.frame Γ ∧
         ∀ T ∈ Γ.binders, ∃ E, T = .elem E := by
-      obtain ⟨r, l, d, Γ, ns, ops, a, -, ho, hF, -⟩ := ht
-      exact ⟨Γ, ns, hF, RKA.occR_binders ho⟩
-    key.elim fun _ hk => hk.elim fun _ hk' =>
-      GoodP.mk (by rw [RKA.tied_eq T]; exact ht) (RKA.tF T hf hk'.1 hk'.2)
+      obtain ⟨r, l, d, Γ, ops, a, -, ho, hF, -⟩ := ht
+      exact ⟨Γ, hF, RKA.occR_binders ho⟩
+    key.elim fun _ hk =>
+      GoodP.mk (by rw [RKA.tied_eq T]; exact ht) (RKA.tF T hf hk.1 hk.2)
 termination_by structural h
 
-theorem RKA.tF (T : RKA.Twin w w') {Φ : Frame} {Γ : Scope} {ns : List Nat} (h : GoodF w A Φ)
-    (hF : FrameTyW w.ctx.prog A Φ Γ ns) (hΓ : ∀ T ∈ Γ.binders, ∃ E, T = .elem E) :
+theorem RKA.tF (T : RKA.Twin w w') {Φ : Frame} {Γ : Scope} (h : GoodF w A Φ)
+    (hF : FrameTyW w.ctx.prog A Φ Γ) (hΓ : ∀ T ∈ Γ.binders, ∃ E, T = .elem E) :
     GoodF w' A Φ :=
   match h, hF with
   | .mk hi hb, hF => GoodF.mk (RKA.tI T hi) fun k t j op hk =>
@@ -205,16 +207,17 @@ termination_by structural h
 
 theorem RKA.tB (T : RKA.Twin w w') {i : Instance} {bs : List ((Thunk × Nat) × Expr)}
     {ow : Option Nat} {k : Nat} {t : Thunk} {j : Nat} {op : Expr} (h : GoodB w A i bs ow k t j op)
-    (hty : j ≠ 0 → ∃ E n, ThunkTyW w.ctx.prog A (.mk i bs ow) t (.elem E) n) :
+    (hty : j ≠ 0 → ∃ E, ThunkTyW w.ctx.prog A (.mk i bs ow) t (.elem E)) :
     GoodB w' A i bs ow k t j op :=
   match h with
   | .zero hb hg => GoodB.zero hb (RKA.tP T hg)
-  | .pos hb hj ht => (hty hj).elim fun _ hE => hE.elim fun _ hn => GoodB.pos hb hj (RKA.tT T ht hn)
+  | .pos hb hj ht => (hty hj).elim fun _ hn => GoodB.pos hb hj (RKA.tT T ht hn)
 termination_by structural h
 
 theorem RKA.tI (T : RKA.Twin w w') {i : Instance} (h : GoodI w A i) : GoodI w' A i :=
   match h with
-  | .mk hr ha => GoodI.mk (by rw [T.rows]; exact hr) fun x hx => RKA.tA T (ha x hx)
+  | .mk hr hz hs ha => GoodI.mk (by rw [T.rows]; exact hr) (fun h => T.gives (hz h)) (by rw [T.ev]; exact hs)
+    fun x hx => RKA.tA T (ha x hx)
 termination_by structural h
 
 theorem RKA.tA (T : RKA.Twin w w') {d : Nat} {x : Nat × Thunk} (h : GoodA w A d x) : GoodA w' A d x :=
@@ -222,15 +225,15 @@ theorem RKA.tA (T : RKA.Twin w w') {d : Nat} {x : Nat × Thunk} (h : GoodA w A d
   | .mk hg hr => GoodA.mk (RKA.tP T hg) (by rw [RKA.rank_eq T]; exact hr)
 termination_by structural h
 
-theorem RKA.tT (T : RKA.Twin w w') {κ : Place} {t : Thunk} {Φ : Frame} {E : Elem} {n : Nat}
-    (h : GoodT w A κ t) (hty : ThunkTyW w.ctx.prog A Φ t (.elem E) n) : GoodT w' A κ t :=
+theorem RKA.tT (T : RKA.Twin w w') {κ : Place} {t : Thunk} {Φ : Frame} {E : Elem}
+    (h : GoodT w A κ t) (hty : ThunkTyW w.ctx.prog A Φ t (.elem E)) : GoodT w' A κ t :=
   match t, h, hty with
   | _, .ready hv, hty => GoodT.ready (RKA.tV T hv (RKA.ready_inv hty))
   | _, .pending hg hle, hty => GoodT.pending (RKA.tP T hg) (RKA.mu_le T (RKA.pending_leaf_iff T hty) hle)
 termination_by structural h
 
-theorem RKA.tV (T : RKA.Twin w w') {κ : Place} {v : Value} {Φ : Frame} {E : Elem} {n : Nat}
-    (h : GoodV w A κ v) (hty : ValTyW w.ctx.prog A Φ v (.elem E) n) : GoodV w' A κ v :=
+theorem RKA.tV (T : RKA.Twin w w') {κ : Place} {v : Value} {Φ : Frame} {E : Elem}
+    (h : GoodV w A κ v) (hty : ValTyW w.ctx.prog A Φ v (.elem E)) : GoodV w' A κ v :=
   match v, h, hty with
   | _, .bool, _ => GoodV.bool
   | _, .num, _ => GoodV.num

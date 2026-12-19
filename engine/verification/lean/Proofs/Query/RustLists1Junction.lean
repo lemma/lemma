@@ -1,6 +1,7 @@
 module
 
 public import Proofs.Query.RustLists1Join
+public import Proofs.Query.RuleTry
 
 /-! **`junction`** of `astep/lists.rs` (the scan of `and`, `or`,
 `any` and `all`).
@@ -24,13 +25,14 @@ namespace Lemma.Link.QueryLists
 
 open Lemma.Link Lemma.Link.HeapSpec Lemma.Ir Lemma.Ir.AbsStep Lemma.Ir.RecordJoin
 open Lemma.Link.QueryTable Lemma.Link.QuerySearch Lemma.Link.Lists Lemma.Link.QueryDecide
-open Lemma.Link.QueryWorld (repRep_mono branch_ok' branch_err' from_residual_err')
+open Lemma.Link.WorldMono (repRep_mono)
+open Lemma.Link.WorldEnsure (from_halt)
 
 variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
 /-! ## What the Rust joins -/
 
-theorem jrust_iff {w : World} {b : Bool} {R : Place → ARec} {sc : List Place} {n : Nat}
+theorem jrust_iff {w : Late.World} {b : Bool} {R : Place → ARec} {sc : List Place} {n : Nat}
     (hl : sc.length ≤ n) (o : Outcome) :
     JRust w b R sc n o ↔
       JHit b (sc.map fun ρ => (R ρ).rep) (junctionReads b (sc.map fun ρ => (R ρ).rep)) o ∨
@@ -144,7 +146,7 @@ theorem readsAdd_append_list (rs l1 l2 : List Place) :
 
 /-- What `junction` gives when every place the scan looks at is given: the heap grew, the rep is
 exact for the closure of `T` joined with `JRust`, the reads, and `any`. -/
-abbrev JTail (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w : World) (b : Bool)
+abbrev JTail (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w : Late.World) (b : Bool)
     (R : Place → ARec) (πs : List Place) (lam : Option Place) (A : ARep) (rs : List Place)
     (any : Bool) (T : Outcome → Prop) (heap' : eval.heap.Heap) (g' : eval.query.astep.Gathered) :
     Prop :=
@@ -160,7 +162,7 @@ abbrev JTail (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w : World) 
 
 section Cases
 
-variable {w : World} {b : Bool} {R : Place → ARec} {sc : List Place} {n mv : Nat}
+variable {w : Late.World} {b : Bool} {R : Place → ARec} {sc : List Place} {n mv : Nat}
   {T : Outcome → Prop}
 
 theorem jset (hl : sc.length ≤ n) (hm : junctionReads b (sc.map fun ρ => (R ρ).rep) = mv)
@@ -224,12 +226,12 @@ theorem jcase_TFS (hl : sc.length ≤ n) (hm : junctionReads b (sc.map fun ρ =>
 end Cases
 
 /-- What `junction` gives (`junction_spec`). -/
-abbrev JPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w : World) (b : Bool)
+abbrev JPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w : Late.World) (b : Bool)
     (R : Place → ARec) (gv πs : List Place) (ps : Slice eval.outcome.Place) (lam : Option Place)
     (A : ARep) (rs : List Place) (any : Bool) (T : Outcome → Prop) (g : eval.query.astep.Gathered)
-    (y : core.result.Result Unit eval.outcome.Place × eval.heap.Heap × eval.query.astep.Gathered) :
+    (y : core.result.Result Unit eval.query.table.Halt × eval.heap.Heap × eval.query.astep.Gathered) :
     Prop :=
-  (∀ q, y.1 = .Err q → y.2.1 = heap ∧ y.2.2 = g ∧ ∃ k π, (jScan b R πs)[k]? = some π ∧
+  (∀ e, y.1 = .Err e → y.2.1 = heap ∧ y.2.2 = g ∧ ∃ q k π, e = .Need q ∧ (jScan b R πs)[k]? = some π ∧
     π ∉ gv ∧ (∀ ρ ∈ (jScan b R πs).take k, ρ ∈ gv) ∧ ps.val[k]? = some q) ∧
   (∀ u, y.1 = .Ok u → (∀ ρ ∈ jScan b R πs, ρ ∈ gv) ∧
     JTail nodes heap w b R πs lam A rs any T y.2.1 y.2.2)
@@ -237,19 +239,19 @@ abbrev JPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w : World) 
 /-- After the scan, the body of the loop is the tail whether it stopped by `go` or by the end. -/
 theorem body_true_eq (heap : eval.heap.Heap) (p : ir.program.Program)
     (a : ir.annotations.Annotations) (t : eval.context.Tables) (r : eval.request.Request)
-    (rr : eval.query.astep.ReadReps) (i : Usize) (list : Option eval.outcome.Place)
+    (rr : eval.query.astep.ReadReps) (list : Option eval.outcome.Place)
     (ps : Slice eval.outcome.Place) (b : Bool) (g : eval.query.astep.Gathered) (n : Usize)
     (reps : alloc.vec.Vec eval.query.table.Rep) (hge : ¬ (alloc.vec.Vec.len reps < n)) :
-    eval.query.astep.lists.junction_loop0.body heap p a t r rr i list ps b g n reps true =
-      eval.query.astep.lists.junction_loop0.body heap p a t r rr i list ps b g n reps false := by
+    eval.query.astep.lists.junction_loop0.body heap p a t r rr list ps b g n reps true =
+      eval.query.astep.lists.junction_loop0.body heap p a t r rr list ps b g n reps false := by
   unfold eval.query.astep.lists.junction_loop0.body
   simp only [↓reduceIte, hge, Bool.false_eq_true]
   rw [jloop2_eq, jloop3_eq, jloop4_eq, jloop5_eq, jloop6_eq, jloop7_eq]
 
 /-- **The tail of `junction`** (lines 335 to 376), after a scan whose places are all given. -/
-theorem junction_tail_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
+theorem junction_tail_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {look : eval.query.astep.Look} {gv : List Place} {R : Place → ARec}
-    (hE : ∀ ρ ∈ gv, ARec.Rep w ρ (R ρ))
+    (hE : ∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ))
     {list : Option eval.outcome.Place} {lam : Option Place} (hl : OptPlaceRep nodes heap list lam)
     {ps : Slice eval.outcome.Place} {πs : List Place}
     (hp : List.Forall₂ (PlaceRep nodes heap) ps.val πs) (b : Bool)
@@ -261,12 +263,12 @@ theorem junction_tail_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes h
     (hrsc : List.Forall₂ (RepRep nodes heap) reps.val ((jScan b R πs).map fun ρ => (R ρ).rep))
     (hgvsc : ∀ ρ ∈ jScan b R πs, ρ ∈ gv) :
     eval.query.astep.lists.junction_loop0.body heap look.ctx.program look.ctx.annotations
-      look.ctx.tables look.ctx.request look.reps look.limit list ps b g (Slice.len ps) reps false
+      look.ctx.tables look.ctx.request look.reps list ps b g (Slice.len ps) reps false
       ⦃ fun r => match r with
         | done y => JPost nodes heap w b R gv πs ps lam A rs any T g y
         | cont _ => False ⦄ := by
   have hlen : ps.val.length = πs.length := hp.length_eq
-  have hEsc : ∀ ρ ∈ jScan b R πs, ARec.Rep w ρ (R ρ) := fun ρ h => hE ρ (hgvsc ρ h)
+  have hEsc : ∀ ρ ∈ jScan b R πs, Late.ARec.Rep w ρ (R ρ) := fun ρ h => hE ρ (hgvsc ρ h)
   have hlsc : (jScan b R πs).length ≤ πs.length := jScan_length_le b R πs
   have hnv : (Slice.len ps).val = πs.length := (Slice.len_val ps).trans hlen
   unfold eval.query.astep.lists.junction_loop0.body
@@ -592,9 +594,9 @@ theorem junction_tail_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes h
 
 /-- **`junction`**: the first place that the scan looks at and that is not given is the error, and
 nothing changed; when every place it looks at is given, `JTail`. -/
-theorem junction_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
+theorem junction_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {look : eval.query.astep.Look} {gv : List Place} {R : Place → ARec}
-    (hrr : ReadRepsRep nodes heap look.reps gv R) (hE : ∀ ρ ∈ gv, ARec.Rep w ρ (R ρ))
+    (hrr : ReadRepsRep nodes heap look.reps gv R) (hE : ∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ))
     (hsz : ∀ ρ ∈ gv, (R ρ).rep.size + 2 ≤ Usize.max)
     {list : Option eval.outcome.Place} {lam : Option Place} (hl : OptPlaceRep nodes heap list lam)
     {ps : Slice eval.outcome.Place} {πs : List Place}
@@ -604,7 +606,7 @@ theorem junction_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     (hroomH : heap.cells.val.length + πs.length + 3 ≤ Usize.max)
     (hroomR : rs.length + πs.length + 3 ≤ Usize.max) (hroomA : A.size + 2 ≤ Usize.max) :
     eval.query.astep.lists.junction heap look list ps b g ⦃ x =>
-      (∀ q, x.1 = .Err q → x.2.1 = heap ∧ x.2.2 = g ∧ ∃ k π, (jScan b R πs)[k]? = some π ∧
+      (∀ e, x.1 = .Err e → x.2.1 = heap ∧ x.2.2 = g ∧ ∃ q k π, e = .Need q ∧ (jScan b R πs)[k]? = some π ∧
         π ∉ gv ∧ (∀ ρ ∈ (jScan b R πs).take k, ρ ∈ gv) ∧ ps.val[k]? = some q) ∧
       (∀ u, x.1 = .Ok u → (∀ ρ ∈ jScan b R πs, ρ ∈ gv) ∧
         JTail nodes heap w b R πs lam A rs any T x.2.1 x.2.2) ⦄ := by
@@ -634,7 +636,7 @@ theorem junction_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
       simp only [↓reduceIte, hlt', slice_index_ok _ _ _ hq', bind_ok]
       have hlook : ({ ctx := { program := look.ctx.program, annotations := look.ctx.annotations,
                                tables := look.ctx.tables, request := look.ctx.request },
-                      reps := look.reps, limit := look.limit } : eval.query.astep.Look) = look := rfl
+                      reps := look.reps } : eval.query.astep.Look) = look := rfl
       rw [hlook]
       obtain ⟨r1, hr1, hr1e, hr1o⟩ := spec_imp_exists (rep_of_spec hn hw hrr hqr)
       rw [hr1, bind_ok]
@@ -645,18 +647,18 @@ theorem junction_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
         rw [jScan_drop hπ]
       cases r1 with
       | Err q' =>
-        obtain ⟨rfl, hπg⟩ := (hr1e q').mp rfl
-        simp only [branch_err', bind_ok, from_residual_err', spec_ok]
+        obtain ⟨hq', hπg⟩ := (hr1e q').mp rfl
+        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
         refine ⟨fun q'' hq'' => ?_, fun u hu => by cases hu⟩
         cases hq''
-        refine ⟨trivial, trivial, reps.val.length, π, ?_, hπg, ?_, hq⟩
+        refine ⟨trivial, trivial, q, reps.val.length, π, hq', ?_, hπg, ?_, hq⟩
         · rw [hsc1, List.getElem?_append_right (by simp)]
           simp [List.length_take, Nat.min_eq_left hL]
         · rw [hsc1, List.take_left' (by simp; omega)]
           exact hgv
       | Ok val =>
         obtain ⟨hπg, hvr⟩ := hr1o val rfl
-        simp only [branch_ok', bind_ok]
+        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
         obtain ⟨go1, hgo1, hgo1v⟩ := spec_imp_exists (may_not_spec hvr b)
         rw [hgo1, bind_ok]
         obtain ⟨r2, hr2, hr2v⟩ := spec_imp_exists (rep_copy_spec hvr (hsz π hπg))
@@ -691,14 +693,14 @@ theorem junction_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
           ((jScan b R πs).map fun ρ => (R ρ).rep) := by rw [hsc']; exact hrs
       have hgvsc : ∀ ρ ∈ jScan b R πs, ρ ∈ gv := by rw [hsc']; exact hgv
       have hbody : eval.query.astep.lists.junction_loop0.body heap look.ctx.program
-          look.ctx.annotations look.ctx.tables look.ctx.request look.reps look.limit list ps b g
+          look.ctx.annotations look.ctx.tables look.ctx.request look.reps list ps b g
           (Slice.len ps) reps go =
           eval.query.astep.lists.junction_loop0.body heap look.ctx.program
-          look.ctx.annotations look.ctx.tables look.ctx.request look.reps look.limit list ps b g
+          look.ctx.annotations look.ctx.tables look.ctx.request look.reps list ps b g
           (Slice.len ps) reps false := by
         cases go
         · rfl
-        · refine body_true_eq _ _ _ _ _ _ _ _ _ _ _ _ _ (fun h => hstep ⟨rfl, ?_⟩)
+        · refine body_true_eq _ _ _ _ _ _ _ _ _ _ _ _ (fun h => hstep ⟨rfl, ?_⟩)
           have := alloc.vec.Vec.len_val reps
           have := Slice.len_val ps
           scalar_tac
@@ -713,9 +715,9 @@ theorem junction_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
 
 /-- **`junction` over distinct places**: as `junction_spec`, with the outcomes of the junction
 (`JOut`) in place of what the Rust joins (`jrust_exact`, `jrust_cover`). -/
-theorem junction_exact_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
+theorem junction_exact_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {look : eval.query.astep.Look} {gv : List Place} {R : Place → ARec}
-    (hrr : ReadRepsRep nodes heap look.reps gv R) (hE : ∀ ρ ∈ gv, ARec.Rep w ρ (R ρ))
+    (hrr : ReadRepsRep nodes heap look.reps gv R) (hE : ∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ))
     (hsz : ∀ ρ ∈ gv, (R ρ).rep.size + 2 ≤ Usize.max)
     {list : Option eval.outcome.Place} {lam : Option Place} (hl : OptPlaceRep nodes heap list lam)
     {ps : Slice eval.outcome.Place} {πs : List Place}
@@ -725,7 +727,7 @@ theorem junction_exact_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes 
     (hroomH : heap.cells.val.length + πs.length + 3 ≤ Usize.max)
     (hroomR : rs.length + πs.length + 3 ≤ Usize.max) (hroomA : A.size + 2 ≤ Usize.max) :
     eval.query.astep.lists.junction heap look list ps b g ⦃ x =>
-      (∀ q, x.1 = .Err q → x.2.1 = heap ∧ x.2.2 = g ∧ ∃ k π, (jScan b R πs)[k]? = some π ∧
+      (∀ e, x.1 = .Err e → x.2.1 = heap ∧ x.2.2 = g ∧ ∃ q k π, e = .Need q ∧ (jScan b R πs)[k]? = some π ∧
         π ∉ gv ∧ (∀ ρ ∈ (jScan b R πs).take k, ρ ∈ gv) ∧ ps.val[k]? = some q) ∧
       (∀ u, x.1 = .Ok u → (∀ ρ ∈ jScan b R πs, ρ ∈ gv) ∧
         Grew nodes heap x.2.1 (πs.length + 1) ∧ ∃ C rs', GatheredRep nodes x.2.1 x.2.2 C rs' x.2.2.any ∧
@@ -738,7 +740,7 @@ theorem junction_exact_spec {w : World} (hn : WfExprs nodes) (hw : WfHeap nodes 
   rintro x ⟨herr, hok⟩
   refine ⟨herr, fun u hu => ?_⟩
   obtain ⟨hgv, hG, C, rs', hgC, hC, hCs, hrs', hany⟩ := hok u hu
-  have hA' : ∀ ρ ∈ jScan b R πs, ARec.Rep w ρ (R ρ) := fun ρ h => hE ρ (hgv ρ h)
+  have hA' : ∀ ρ ∈ jScan b R πs, Late.ARec.Rep w ρ (R ρ) := fun ρ h => hE ρ (hgv ρ h)
   obtain ⟨h1, h2⟩ := jrust_cover (w := w) hnd hA'
   refine ⟨hgv, hG, C, rs', hgC, jrust_exact hnd hA' hC, hCs, hrs', ?_⟩
   rw [hany]

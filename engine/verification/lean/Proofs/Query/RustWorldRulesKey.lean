@@ -329,7 +329,7 @@ theorem keysOf_forced {heap : eval.heap.Heap} {τ : Thunk}
 /-- **`World::key_reads`** at the element `τ`: on `Ok`, its place and the places of the keys of the
 instances it may force to added to the reads, and the place of `τ`, when pending, finished; on
 `Err`, the place of `τ`, pending and not finished, the reads as they were. -/
-theorem key_reads_spec {A : Annotations} {L : Limits} (E : Demand.Env w A L) {g : Nat → Nat}
+theorem key_reads_spec {A : Annotations} (E : Demand.Env w A) {g : Nat → Nat}
     (hg : Grows g) (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {T : List Key}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hc : WCtx nodes W.ctx w) (hw : WfHeap nodes heap) (h : WorldRep nodes heap W w wid ps T)
@@ -467,7 +467,7 @@ theorem key_rules_loop1_eq : eval.query.world.World.key_rules_loop1 =
   rfl
 
 /-- **The loop of `key_rules`** over the ids of the elements `ts` of a list. -/
-theorem key_rules_loop_spec {A : Annotations} {L : Limits} (E : Demand.Env w A L)
+theorem key_rules_loop_spec {A : Annotations} (E : Demand.Env w A)
     {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {T : List Key}
     {W0 : eval.query.world.World} {heap0 : eval.heap.Heap} {ps0 : List Place}
     (hc : WCtx nodes W0.ctx w) (hw0 : WfHeap nodes heap0)
@@ -653,7 +653,7 @@ theorem key_rules_other {W : eval.query.world.World} {heap : eval.heap.Heap}
 
 open Lemma.Ir.Record in
 /-- **`key_rules` at a `unique` or `index`** whose list is at the expression `u`. -/
-theorem key_list_R {A : Annotations} {L : Limits} (E : Demand.Env w A L) {g : Nat → Nat}
+theorem key_list_R {A : Annotations} (E : Demand.Env w A) {g : Nat → Nat}
     (hg : Grows g) (hK : KidsSpec nodes g) (hwe : WfExprs nodes)
     (hR : RecallFSpec nodes w wid g) {K : Nat} (hKF : KeyFit w A K) {T : List Key}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
@@ -771,7 +771,7 @@ theorem key_list_R {A : Annotations} {L : Limits} (E : Demand.Env w A L) {g : Na
 open Lemma.Ir.Record in
 /-- **`World::key_rules`**: on `Ok`, the list place of a `unique` or `index` finished, and the
 reads `KeyRd` added; on `Err`, the list place or a pending element of it, not finished. -/
-theorem key_rules_R {A : Annotations} {L : Limits} (E : Demand.Env w A L) {g : Nat → Nat}
+theorem key_rules_R {A : Annotations} (E : Demand.Env w A) {g : Nat → Nat}
     (hg : Grows g) (hK : KidsSpec nodes g) (hwe : WfExprs nodes)
     (hR : RecallFSpec nodes w wid g) {K : Nat} (hKF : KeyFit w A K) {T : List Key}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}

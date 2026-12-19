@@ -25,7 +25,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Ir.FramesSitedProof
 
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {w : World} {A : Annotations}
-  {L : Limits} {wid : Bool}
+  {wid : Bool}
 
 /-- **The `given` of a place met is a `GivenOf`.** -/
 theorem givenAt_givenOf {a : AClosed} {n : Nat} {π : Place} (hπ : π ∈ a.places n)
@@ -86,7 +86,7 @@ theorem kindRep_eq {k : eval.query.machine.Closure} {k1 k2 : ClosureKind} (h1 : 
   cases k <;> cases k1 <;> cases k2 <;> simp_all [KindRep]
 
 /-- **`close` with its work list empty** gives `ClosedDone`. -/
-theorem closed_done (E : Demand.Env w A L) {π₀ : Place} (hGM : ∀ T, GR w π₀ T → GoodMet w T)
+theorem closed_done (E : Demand.Env w A) {π₀ : Place} (hGM : ∀ T, GR w π₀ T → GoodMet w T)
     (hg0 : GoodP w A π₀) (hF0 : HoldF (Region w) π₀.frame)
     (hZ0 : HoldF (NoZ w.ctx.prog A) π₀.frame) {vals : List eval.request.ReqVal}
     {kind : ClosureKind} {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}

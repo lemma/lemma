@@ -26,6 +26,7 @@ pub use source::{
     Sources, Span, Temporal, TraceStep, ViolationSource,
 };
 
+pub use crate::verified::eval::request::ReqVal;
 use crate::verified::eval::{
     context::{Ctx, Prepared},
     heap::Heap,
@@ -35,57 +36,18 @@ use crate::verified::eval::{
 };
 use crate::verified::ir::{annotations::Annotations, program::Program};
 use crate::verified::plan::plan;
-pub use crate::verified::{eval::request::ReqVal, plan::reports::Limits};
 pub use input::{Input, RequestError};
 
-// Core's vector room reserves one eighth of the address space before growth.
-const HEAP_ROOM: u64 = (1u64 << (usize::BITS - 3)) / size_of::<eval::heap::Cell>() as u64;
-const INITIAL_CELLS: u64 = if HEAP_ROOM < 1 << 40 {
-    HEAP_ROOM
-} else {
-    1 << 40
-};
-
-fn fits_wasm(
-    program: &Program,
-    annotations: &Annotations,
-    rows: usize,
-    initial: u64,
-    cost: u64,
-) -> bool {
-    crate::verified::plan::query_room_for(program, annotations, rows, initial, cost, true)
-        <= 1 << 29
-}
-
-fn request_heap(heap: &Heap, paths: usize) -> Heap {
-    let mut initial = Heap::new();
-    for cell in &heap.cells[1..paths] {
-        let eval::heap::Cell::PathPush(before, part) = cell else {
-            unreachable!("BUG: request heap holds only paths")
-        };
-        eval::cells::path_push(&mut initial, *before, *part);
-    }
-    initial
-}
-
-/// The RootExplain bound is checked by division to avoid overflowing the product.
-fn root_replay_fits(cells: u64, entries: u64) -> bool {
-    const REPLAY_CELLS: u64 = 16 + 4 * crate::verified::plan::bound::LONGEST as u64 + (1 << 29);
-    cells <= INITIAL_CELLS && entries <= (INITIAL_CELLS - cells) / REPLAY_CELLS
-}
-
-/// A compiled program with source mappings and proposed limits. Use [`Artifact::load`] to admit it.
+/// A compiled program with source mappings. Use [`Artifact::load`] to admit it.
 pub struct Artifact {
     pub program: Program,
     pub sources: Sources,
     pub annotations: Annotations,
-    pub limits: Limits,
 }
 
 /// Why a compiled artifact could not be admitted or prepared.
 pub enum LoadError {
     Platform,
-    HostLimits,
     Representation(&'static str),
     Expression(usize),
     Annotation(usize),
@@ -101,7 +63,6 @@ impl std::fmt::Debug for LoadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Platform => f.write_str("Core requires a 32-bit or 64-bit target"),
-            Self::HostLimits => f.write_str("artifact exceeds host limits"),
             Self::Representation(reason) => f.write_str(reason),
             Self::Expression(i) => write!(f, "invalid expression node {i}"),
             Self::Annotation(i) => write!(f, "invalid annotation node {i}"),
@@ -128,31 +89,26 @@ pub struct ExecutionPlan {
     names: Vec<source::Names>,
     bases: source::Bases,
     sources: Sources,
-    limits: Limits,
 }
 
-/// An immutable artifact admitted by Core for the supplied host limits.
+/// An immutable artifact admitted by Core.
 /// Extracting the editable artifact consumes the admission.
 pub struct Admitted(Artifact);
 
 impl Artifact {
     /// Verify the representation before Core traverses any expression or annotation.
-    pub fn checked(self, host: Limits) -> Result<Self, LoadError> {
-        self.admit(host).map(Admitted::into_artifact)
+    pub fn checked(self) -> Result<Self, LoadError> {
+        self.admit().map(Admitted::into_artifact)
     }
 
     /// Check once and retain ownership until preparation.
-    pub fn admit(mut self, host: Limits) -> Result<Admitted, LoadError> {
+    pub fn admit(mut self) -> Result<Admitted, LoadError> {
         if !matches!(usize::BITS, 32 | 64) {
             return Err(LoadError::Platform);
         }
-        let limits = self.limits;
-        if limits.rows > host.rows || limits.steps > host.steps {
-            return Err(LoadError::HostLimits);
-        }
         let sizes = representation::validate(&mut self)?;
         self.sources.check(&self.program, &sizes)?;
-        plan(&self.program, &self.annotations, &limits).map_err(|reports| {
+        plan(&self.program, &self.annotations).map_err(|reports| {
             LoadError::Rejected(
                 reports
                     .into_iter()
@@ -170,17 +126,12 @@ impl Artifact {
                 span,
             });
         }
-        if usize::BITS == 32 && !fits_wasm(&self.program, &self.annotations, limits.rows, 1, 0) {
-            return Err(LoadError::Representation(
-                "program exceeds 32-bit vector bounds",
-            ));
-        }
         Ok(Admitted(self))
     }
 
     /// Prepare a freshly admitted artifact for repeated requests.
-    pub fn load(self, host: Limits) -> Result<ExecutionPlan, LoadError> {
-        self.admit(host)?.prepare()
+    pub fn load(self) -> Result<ExecutionPlan, LoadError> {
+        self.admit()?.prepare()
     }
 }
 
@@ -195,7 +146,6 @@ impl Admitted {
 
     pub fn prepare(self) -> Result<ExecutionPlan, LoadError> {
         let mut artifact = self.0;
-        let limits = artifact.limits;
         Ok(ExecutionPlan {
             rows: Rows::new(&artifact.program, &artifact.sources)?,
             bases: artifact.sources.take_bases(),
@@ -207,7 +157,6 @@ impl Admitted {
                 .collect(),
             sources: artifact.sources,
             prepared: Prepared::new(artifact.program, artifact.annotations),
-            limits,
         })
     }
 }
@@ -216,10 +165,6 @@ impl ExecutionPlan {
     #[cfg(feature = "compiler")]
     pub(crate) fn prepared(&self) -> &Prepared {
         &self.prepared
-    }
-
-    pub fn limits(&self) -> Limits {
-        self.limits
     }
 
     /// Evaluate only if the caller selected the instant compiled into this plan.
@@ -261,21 +206,9 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             }
         }
         let replacements = plan.deliver(&mut input)?;
-        let (mut heap, request, cost) = input.finish()?;
+        let (mut heap, request) = input.finish()?;
         let ctx = Ctx::new(&plan.prepared, &request);
-        let paths = heap.cells.len();
-        if usize::BITS == 32
-            && !fits_wasm(
-                ctx.program,
-                ctx.annotations,
-                plan.limits.rows,
-                paths as u64,
-                cost,
-            )
-        {
-            return Err(RequestError::TooLarge);
-        }
-        if !eval::intake(ctx, &mut heap, plan.limits.rows) {
+        if !eval::intake(ctx, &heap) {
             return Err(RequestError::Intake);
         }
         // Every root run interns the root instance and one frame per member.
@@ -290,35 +223,15 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             &mut heap.cells,
             last_root_cell,
         )?;
-        let (memo, roots, total) = if usize::BITS == 32 {
-            (
-                eval::total(ctx, &mut heap),
-                ctx.root_places(&mut heap),
-                true,
-            )
-        } else {
-            let (memo, roots) =
-                eval::try_eval_with_roots(ctx, &mut heap, storage::Allocation::Growing)?;
-            if heap.cells.len() as u64 > INITIAL_CELLS {
-                // Restart from the admitted paths before publishing any IDs.
-                heap = request_heap(&heap, paths);
-                (
-                    eval::total(ctx, &mut heap),
-                    ctx.root_places(&mut heap),
-                    true,
-                )
-            } else {
-                (memo, roots, false)
-            }
-        };
+        let (memo, roots) =
+            eval::try_eval_with_roots(ctx, &mut heap, storage::Allocation::Growing)?;
         Ok(Self {
             plan,
             replacements,
             request,
-            paths,
             heap,
             memo,
-            total,
+            total: false,
             roots,
         })
     }
@@ -329,7 +242,6 @@ pub struct Response<P> {
     plan: P,
     replacements: Replacements,
     request: Request,
-    paths: usize,
     heap: Heap,
     memo: Memo,
     total: bool,
@@ -341,12 +253,13 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         &self.heap
     }
 
-    fn ensure_total(&mut self) {
+    fn ensure_total(&mut self) -> Result<(), RequestError> {
         if !self.total {
             let ctx = Ctx::new(&self.plan.prepared, &self.request);
-            self.memo = eval::total(ctx, &mut self.heap);
+            self.memo = eval::total(ctx, &mut self.heap)?;
             self.total = true;
         }
+        Ok(())
     }
 
     fn response_label(&self, definition: usize, label: usize) -> Option<usize> {
@@ -372,171 +285,178 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
 
     /// Read the checked unit size in this instance. An empty path denotes the
     /// root instance. The lookup shares the answer's total memo.
-    pub fn unit_size(&mut self, path: &[Segment], measure: usize, unit: usize) -> Option<Outcome> {
+    pub fn unit_size(
+        &mut self,
+        path: &[Segment],
+        measure: usize,
+        unit: usize,
+    ) -> Result<Option<Outcome>, RequestError> {
         use crate::verified::eval::{cells, reads};
         let instance = if path.is_empty() {
-            cells::frame_instance(&self.heap, self.roots.first()?.frame)
+            let Some(first) = self.roots.first() else {
+                return Ok(None);
+            };
+            cells::frame_instance(&self.heap, first.frame)
         } else {
             match self.outcome_at(path)? {
-                Outcome::Val(id) => cells::instance_of_value(&self.heap, id)?,
-                violation @ Outcome::Violation(_) => return Some(violation),
+                Some(Outcome::Val(id)) => match cells::instance_of_value(&self.heap, id) {
+                    Some(instance) => instance,
+                    None => return Ok(None),
+                },
+                other => return Ok(other),
             }
         };
         let d = cells::instance_definition(&self.heap, instance);
-        Ctx::new(&self.plan.prepared, &self.request).size_row(d, measure, unit)?;
-        self.ensure_total();
+        if Ctx::new(&self.plan.prepared, &self.request)
+            .size_row(d, measure, unit)
+            .is_none()
+        {
+            return Ok(None);
+        }
+        self.ensure_total()?;
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
         let expr = ctx.size_of_expr(measure, unit);
-        let frame = self
+        Ok(self
             .heap
             .find(crate::verified::eval::heap::Draft::FrameRoot(
                 instance, None,
-            ))?;
-        reads::get(&self.memo, Place { frame, expr })
+            ))
+            .and_then(|frame| reads::get(&self.memo, Place { frame, expr })))
     }
 
     /// Follow a result path through members, applied specs and one-based list positions.
-    /// A violation stops traversal. Empty, unknown and out-of-range paths return None.
-    pub fn outcome_at(&mut self, path: &[Segment]) -> Option<Outcome> {
-        self.resolve_outcome(path).map(|(_, result)| result)
+    /// A violation stops traversal. Empty, unknown and out-of-range paths give None.
+    pub fn outcome_at(&mut self, path: &[Segment]) -> Result<Option<Outcome>, RequestError> {
+        Ok(self.resolve_outcome(path)?.map(|(_, result)| result))
     }
 
     /// Keep the place that produced a nested result. A ready list item
     /// already holds its value and has no expression to replay.
-    fn resolve_outcome(&mut self, path: &[Segment]) -> Option<(Option<Place>, Outcome)> {
-        use crate::verified::eval::{cells, reads};
-        let (first, rest) = path.split_first()?;
-        let (Segment::Member(name) | Segment::Application(name)) = first else {
+    fn resolve_outcome(&mut self, path: &[Segment]) -> Result<Option<Resolved>, RequestError> {
+        let Some((first, rest)) = path.split_first() else {
+            return Ok(None);
+        };
+        let Some(mut at) = self.resolve_root(first) else {
+            return Ok(None);
+        };
+        for segment in rest {
+            let Outcome::Val(value) = at.1 else {
+                return Ok(Some(at));
+            };
+            let Some(child) = self.child(value, segment) else {
+                return Ok(None);
+            };
+            self.ensure_total()?;
+            at = self.resolve_child(value, child);
+        }
+        Ok(Some(at))
+    }
+
+    fn resolve_root(&self, segment: &Segment) -> Option<Resolved> {
+        let (Segment::Member(name) | Segment::Application(name)) = segment else {
             return None;
         };
         let root = self.plan.prepared.program.root;
         let label = self.plan.public_member(root, name)?;
-        let mut origin = Some(self.root(label)?);
-        let mut result = self.outcome(label)?;
-        for segment in rest {
-            let Outcome::Val(value) = result else {
-                return Some((origin, result));
-            };
-            result = match segment {
-                Segment::Position(position) => {
-                    let index = position.checked_sub(1)?;
-                    if index >= cells::list_len(&self.heap, value)? {
-                        return None;
-                    }
-                    self.ensure_total();
-                    let thunk = cells::element(&mut self.heap, value, index);
-                    let reads::Forced::Got(reads, item) =
-                        reads::force(&self.heap, &self.memo, thunk)
-                    else {
-                        unreachable!("BUG: total contains each list item")
-                    };
-                    origin = reads.first().copied();
-                    item
-                }
-                Segment::Member(name) | Segment::Application(name) => {
-                    let instance = cells::instance_of_value(&self.heap, value)?;
-                    let d = cells::instance_definition(&self.heap, instance);
-                    let field = self.response_label(d, self.plan.public_member(d, name)?)?;
-                    self.ensure_total();
-                    let ctx = Ctx::new(&self.plan.prepared, &self.request);
-                    let expr = ctx
-                        .member_expr(d, field)
-                        .expect("BUG: checked member mapping");
-                    let place = cells::member_place(&mut self.heap, instance, field, expr);
-                    origin = Some(place);
-                    reads::get(&self.memo, place)
-                        .expect("BUG: total contains every instance member")
-                }
-            };
+        Some((Some(self.root(label)?), self.outcome(label)?))
+    }
+
+    /// The part of a value that a segment names, if the value has it.
+    fn child(&self, value: usize, segment: &Segment) -> Option<Child> {
+        use crate::verified::eval::cells;
+        match segment {
+            Segment::Position(position) => {
+                let index = position.checked_sub(1)?;
+                (index < cells::list_len(&self.heap, value)?).then_some(Child::Item(index))
+            }
+            Segment::Member(name) | Segment::Application(name) => {
+                let instance = cells::instance_of_value(&self.heap, value)?;
+                let d = cells::instance_definition(&self.heap, instance);
+                let field = self.response_label(d, self.plan.public_member(d, name)?)?;
+                Some(Child::Field(instance, field))
+            }
         }
-        Some((origin, result))
     }
 
-    pub fn explain(&mut self, label: usize) -> Option<Vec<Explained>> {
-        let root = self.root(label)?;
-        Some(self.explain_place(root))
-    }
-
-    // A query budget starts at the end of total. Replaying the same request
-    // produces identical place IDs and keeps each traversal's scratch local.
-    fn replay_total(&self, ctx: Ctx) -> Heap {
-        let mut heap = request_heap(&self.heap, self.paths);
-        eval::total(ctx, &mut heap);
-        heap
-    }
-
-    fn explain_place(&mut self, root: Place) -> Vec<Explained> {
-        // RootExplain reserves the step, supplied value and shape costs per
-        // entry so that the heap can still start a total run after replay.
-        let cells = self.heap.cells.len();
-        if !self.total && !root_replay_fits(cells as u64, self.memo.entries.len() as u64) {
-            self.ensure_total();
+    /// Read a part from the total memo.
+    fn resolve_child(&mut self, value: usize, child: Child) -> Resolved {
+        use crate::verified::eval::{cells, reads};
+        match child {
+            Child::Item(index) => {
+                let thunk = cells::element(&mut self.heap, value, index);
+                let reads::Forced::Got(reads, item) = reads::force(&self.heap, &self.memo, thunk)
+                else {
+                    unreachable!("BUG: total contains each list item")
+                };
+                (reads.first().copied(), item)
+            }
+            Child::Field(instance, field) => {
+                let d = cells::instance_definition(&self.heap, instance);
+                let expr = Ctx::new(&self.plan.prepared, &self.request)
+                    .member_expr(d, field)
+                    .expect("BUG: checked member mapping");
+                let place = cells::member_place(&mut self.heap, instance, field, expr);
+                let outcome = reads::get(&self.memo, place)
+                    .expect("BUG: total contains every instance member");
+                (Some(place), outcome)
+            }
         }
+    }
+
+    /// Replay the steps of a root result. An unknown label gives None.
+    pub fn explain(&mut self, label: usize) -> Result<Option<Vec<Explained>>, RequestError> {
+        match self.root(label) {
+            Some(root) => Ok(Some(self.explain_place(root)?)),
+            None => Ok(None),
+        }
+    }
+
+    fn explain_place(&mut self, root: Place) -> Result<Vec<Explained>, RequestError> {
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
-        if usize::BITS == 32 {
-            return eval::explain(ctx, &mut self.replay_total(ctx), &self.memo, root);
-        }
-        let reads = eval::explain(ctx, &mut self.heap, &self.memo, root);
-        // Keep the original root memo only while its heap is unchanged.
-        if !self.total && self.heap.cells.len() != cells {
-            self.ensure_total();
-        }
-        reads
+        Ok(eval::explain(ctx, &mut self.heap, &self.memo, root)?)
     }
 
     /// Returns the Needed and Known graphs, in that order.
-    pub fn query(&mut self, label: usize) -> Option<(KeyGraph, KeyGraph)> {
-        let root = self.root(label)?;
-        Some(self.query_place(root))
+    pub fn query(&mut self, label: usize) -> Result<Option<(KeyGraph, KeyGraph)>, RequestError> {
+        match self.root(label) {
+            Some(root) => Ok(Some(self.query_place(root)?)),
+            None => Ok(None),
+        }
     }
 
     /// A ready element reads no additional data.
-    pub fn needed_at(&mut self, path: &[Segment]) -> Option<KeyGraph> {
-        let (place, _) = self.resolve_outcome(path)?;
-        Some(match place {
-            Some(target) => self.query_place(target).0,
-            None => eval::query::graph::GraphBuilder::new().finish(),
+    pub fn needed_at(&mut self, path: &[Segment]) -> Result<Option<KeyGraph>, RequestError> {
+        Ok(match self.resolve_outcome(path)? {
+            Some((Some(target), _)) => Some(self.query_place(target)?.0),
+            Some((None, _)) => Some(eval::query::graph::GraphBuilder::new().finish()),
+            None => None,
         })
     }
 
-    fn query_place(&mut self, root: Place) -> (KeyGraph, KeyGraph) {
-        self.ensure_total();
+    fn query_place(&mut self, root: Place) -> Result<(KeyGraph, KeyGraph), RequestError> {
+        self.ensure_total()?;
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
-        let mut scratch;
-        let heap = if usize::BITS == 32 {
-            scratch = self.replay_total(ctx);
-            &mut scratch
-        } else {
-            &mut self.heap
-        };
-        eval::query(ctx, heap, &self.memo, root, self.plan.limits.rows)
+        Ok(eval::query(ctx, &mut self.heap, &self.memo, root)?)
     }
 
-    /// Compute the required keys for a root label. An unknown label returns `None`.
-    pub fn must(&mut self, label: usize) -> Option<MustKeys> {
-        let root = self.root(label)?;
-        self.ensure_total();
+    /// Compute the required keys for a root label. An unknown label gives None.
+    pub fn must(&mut self, label: usize) -> Result<Option<MustKeys>, RequestError> {
+        let Some(root) = self.root(label) else {
+            return Ok(None);
+        };
+        self.ensure_total()?;
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
-        if usize::BITS == 32 {
-            let mut heap = self.replay_total(ctx);
-            let mut result = eval::must(ctx, &mut heap, &self.memo, root, self.plan.limits.rows);
-            // Only the returned key paths escape the accepting world.
-            if let MustKeys::Keys(keys) = &mut result {
-                for key in keys {
-                    let path = eval::cells::path_segments(&heap, *key);
-                    *key = eval::cells::path_of_prefix(&mut self.heap, &path, path.len());
-                }
-            }
-            return Some(result);
-        }
-        Some(eval::must(
-            ctx,
-            &mut self.heap,
-            &self.memo,
-            root,
-            self.plan.limits.rows,
-        ))
+        Ok(Some(eval::must(ctx, &mut self.heap, &self.memo, root)?))
     }
+}
+
+/// A result with the place that produced it, when it has one.
+type Resolved = (Option<Place>, Outcome);
+
+/// A part of a value: a list item by index, or a member of an instance.
+enum Child {
+    Item(usize),
+    Field(usize, usize),
 }
 
 #[cfg(test)]

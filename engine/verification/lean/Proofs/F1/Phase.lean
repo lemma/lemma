@@ -51,8 +51,8 @@ def F1Body (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
 theorem f1_ok_inj {α : Type} {a b : α} (h : (ok a : Result α) = ok b) : a = b :=
   Result.ok_injective h
 
-theorem f1_env_small {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c L memo es) :
+theorem f1_env_small {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c memo es) :
     CellsSmall heap := h.2.2.2.2.2.2.2.2
 
 open Classical in
@@ -61,16 +61,16 @@ read no supplied value. -/
 theorem f1_stepAt_of_body (fam : Expr → Prop)
     (hfam : ∀ e, fam e → (∀ x, e ≠ .index x) ∧ (∀ l f, e ≠ .given l f) ∧
       (∀ a b args, e ≠ .apply a b args) ∧ ∀ fs, e ≠ .unit fs)
-    (hbody : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+    (hbody : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
-      StepEnv ctx heap c L memo es →
+      StepEnv ctx heap c memo es →
       PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
       (∀ q, π.expr = .number q → Fits q) →
       StepSide c (Memo.ofEntries es) π →
       F1Body ctx heap c memo es place π (fun _ _ => 16) 16) :
     StepAt fam := by
-  intro ctx heap c L memo es place π henv hπ hf hnum _ hE
-  obtain ⟨h1, h2⟩ := hbody ctx heap c L memo es place π henv hπ hf hnum hE
+  intro ctx heap c memo es place π henv hπ hf hnum _ hE
+  obtain ⟨h1, h2⟩ := hbody ctx heap c memo es place π henv hπ hf hnum hE
   have hs : suppliedCost c π = 0 := by
     unfold suppliedCost
     split
@@ -159,9 +159,9 @@ def F1Phase (memo : eval.outcome.Memo) (reads : alloc.vec.Vec eval.outcome.Place
   | .Need p => ok (.Need p 0#usize, heap)
 
 /-- A rule that reads places, gathers their outcomes, applies a strict operator and finishes. -/
-theorem f1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem f1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
-    (henv : StepEnv ctx heap c L memo es)
+    (henv : StepEnv ctx heap c memo es)
     (reads : alloc.vec.Vec eval.outcome.Place) {ps' : List Place}
     (hps : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) reads.val ps')
     (Side : List Value → Prop) (f : List Value → Option Outcome)
@@ -183,7 +183,7 @@ theorem f1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       ∃ os, rs' = ps' ∧ Gets M ps' os ∧ strict os f = some o') :
     F1Body ctx heap c memo es place π (fun _ _ => 16) 16 := by
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
-  have hgat := helper_gather ctx heap c L memo es (alloc.vec.Vec.deref reads) ps' henv.core
+  have hgat := helper_gather ctx heap c memo es (alloc.vec.Vec.deref reads) ps' henv.core
     (by simpa [s1_deref_val] using hps)
   obtain ⟨hg1, hg2, hg3, ⟨r, hr⟩, hg5⟩ := hgat
   unfold F1Body

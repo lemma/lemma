@@ -28,21 +28,36 @@ site of that path, and none where there is none. -/
 def Evidence.SitesRight (ev : Evidence) (P : Program) : Prop :=
   ∀ k d, ev.site k = some d ↔ Site P ev k d
 
-/-- What a request value adds to the size of a request: the rows and the elements. -/
-def ReqVal.weight : ReqVal → Nat
-  | .rows n => n
-  | .list items => items.length
-  | _ => 0
+/-- The key of a member whose `given` has a fallback. -/
+def Evidence.KeyOfFallback (ev : Evidence) (P : Program) (k : Key) : Prop :=
+  ∃ (p : Key) (l d : Nat) (D : Definition) (m : MemberDecl) (e : Expr), k = p ++ [.label l] ∧
+    ev.site p = some d ∧ P.definitions[d]? = some D ∧ D.member l = some m ∧
+    m.expr = .given l (some e)
 
-/-- A request is accepted by a plan: its keys are of members, every key below rows is of a row
-that the request has, and its row counts and the lengths of its lists add up to at most `N`. A value
-of the wrong shape does not make a request ill formed. -/
-def Ctx.Intake (c : Ctx) (N : Nat) : Prop :=
-  (∀ k, c.req k ≠ none → c.evidence.KeyOf c.prog k) ∧
-  (∀ k q l j rest, c.req k ≠ none → k = q ++ [.label l, .position j] ++ rest →
-    ∃ n, c.req (q ++ [.label l]) = some (.rows n) ∧ 1 ≤ j ∧ j ≤ n) ∧
-  ∃ ks : Finset Key, (∀ k, c.req k ≠ none → k ∈ ks) ∧
-    (ks.sum fun k => ((c.req k).map ReqVal.weight).getD 0) ≤ N
+/-- The key of a list that a request can supply: of a member with a `given` of a list type that no
+application binds. The declared type decides this, also for a request of the wrong shape. -/
+def Evidence.ListInput (ev : Evidence) (P : Program) (k : Key) : Prop :=
+  ∃ (p : Key) (l d : Nat) (D : Definition) (m : MemberDecl) (e : Elem),
+    k = p ++ [.label l] ∧ ev.site p = some d ∧ P.definitions[d]? = some D ∧
+    D.member l = some m ∧ m.expr.IsGiven ∧ m.ty = .list e ∧
+    m.ty.Suppliable ∧ ¬ ev.Sealed p l
+
+/-- A list is never missing: every list that a request can supply has a fallback. -/
+def ListsNeverMissing (P : Program) (A : Annotations) : Prop :=
+  ∀ k, (Evidence.ofPlan P A).ListInput P k → (Evidence.ofPlan P A).KeyOfFallback P k
+
+/-- A plan holds for a program and its evidence: accepted, and no list is missing. It depends on no
+request and on no size. -/
+structure Planned (P : Program) (A : Annotations) : Prop extends Accepted P A where
+  hlists : ListsNeverMissing P A
+
+/-- A request belongs to a plan: its keys are of members, every key below rows is of a row that the
+request has, and it has finitely many keys. A value of the wrong shape does not make a request ill
+formed. -/
+structure Ctx.Intake (c : Ctx) : Prop where
+  legal : ∀ k, c.req k ≠ none → c.evidence.KeyOf c.prog k
+  made : ∀ k, c.req k ≠ none → c.PathMade k
+  finite : {k | c.req k ≠ none}.Finite
 
 /-! ## Answers -/
 
@@ -194,22 +209,21 @@ end
 
 /-! ## The laws of the functions (12, theorem 0) -/
 
-/-- `eval` gives an answer for the root places, with no more entries than the bound, in which every
-entry is for a root place or read by a later one. -/
-def EvalLaw (c : Ctx) (bound : Nat) (es : List Entry) : Prop :=
-  IsAnswer c es ∧ (∀ π, c.RootPlace π → HasEntry es π) ∧ es.length ≤ bound ∧
+/-- `eval` gives an answer for the root places, in which every entry is for a root place or read by
+a later one. -/
+def EvalLaw (c : Ctx) (es : List Entry) : Prop :=
+  IsAnswer c es ∧ (∀ π, c.RootPlace π → HasEntry es π) ∧
     ∀ i e, es[i]? = some e → c.RootPlace e.place ∨ ReadLater es i
 
-/-- `sweep` gives an answer for the swept places, with no more entries than the bound, each of them
-swept or read by a later one. -/
-def SweepLaw (c : Ctx) (bound : Nat) (es : List Entry) : Prop :=
-  IsAnswer c es ∧ (∀ π, Swept c (Memo.ofEntries es) π → HasEntry es π) ∧ es.length ≤ bound ∧
+/-- `sweep` gives an answer for the swept places, each of them swept or read by a later one. -/
+def SweepLaw (c : Ctx) (es : List Entry) : Prop :=
+  IsAnswer c es ∧ (∀ π, Swept c (Memo.ofEntries es) π → HasEntry es π) ∧
     ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i
 
-/-- `total` gives an answer for every place of the request (`Placed`), with no more entries than the
-bound, each of them a place of the request. -/
-def TotalLaw (c : Ctx) (bound : Nat) (es : List Entry) : Prop :=
-  IsAnswer c es ∧ (∀ π, Placed c (Memo.ofEntries es) π → HasEntry es π) ∧ es.length ≤ bound ∧
+/-- `total` gives an answer for every place of the request (`Placed`), each of them a place of the
+request. -/
+def TotalLaw (c : Ctx) (es : List Entry) : Prop :=
+  IsAnswer c es ∧ (∀ π, Placed c (Memo.ofEntries es) π → HasEntry es π) ∧
     ∀ e ∈ es, Placed c (Memo.ofEntries es) e.place
 
 /-- The places reached from a place by the reads of an answer. -/

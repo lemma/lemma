@@ -15,8 +15,9 @@ one after the other, each interns its value before the next is read, so that
   (`listLen = 0`) after the cells of all the amounts before it.
 
 `ReadsSupAtF` is `ReadsSupAt` with the growth of the heap bounded by the number of cells that the
-value of the request is worth (`ReqVal.cost`), which is what `Heap::push` needs (the room) and what
-`Ctx.RequestRepresentable` bounds (`rv.cost + 64 ≤ 2^32`). Everything else is as in `ReadsSupAt`. -/
+value of the request is worth (`ReqVal.cost`). Everything else is as in `ReadsSupAt`. The functions
+take what the caller knows of the paths that the value names (`KnownRep`), and a value that one
+step can read (`ReqStepRoom`). -/
 
 @[expose] public section
 
@@ -36,67 +37,76 @@ Rust (`AnnRep` is for the spots of the program), and a unit is compared with the
 `i64`. The measure of the element type of the member has a dimension that is a `Vec` of
 `(Usize, I64)` (`MeasRep`), which `gvr_measRep_named` turns into `Named`. -/
 def Helper.readsAmountNamed : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (s : eval.given.Sup) (n : math.rationals.Rational)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry) (known : eval.given.KnownPaths)
+    (s : eval.given.Sup) (n : math.rationals.Rational)
     (fs : Slice eval.request.ReqFactor) (Φ : Frame) (I : Instance) (l : Nat) (Tm : Ty) (M' : Meas)
-    (nq : ℚ) (fl : List (Key × Nat × Nat × Int)),
-    StepEnvCore ctx heap c L memo es → PendingOk c (Memo.ofEntries es) → SizeNodes ctx c →
+    (nq : ℚ) (fl : List (Key × Nat × Nat × Int)) (ns : List Nat),
+    StepEnvCore ctx heap c memo es → PendingOk c (Memo.ofEntries es) → SizeNodes ctx c →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
     SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm →
     Rational.Valid n → Rational.toQ n = nq →
     List.Forall₂ (ReqFactorRep heap) fs.val fl →
     Shape c I.definition l (.elem (.measure M')) (.amount nq fl) →
-    M'.Named →
-    (ReqVal.amount nq fl).cost + 64 ≤ 2 ^ 32 →
-    heap.cells.val.length + (ReqVal.amount nq fl).cost + 8 < Usize.max → CellsSmall heap →
-    ReadsSupAtF ctx heap c es Φ I l Tm (.elem (.measure M')) (.amount nq fl)
-      (eval.given.reads_amount ctx heap memo s n fs)
+    M'.Named → (ReqVal.amount nq fl).Named →
+    KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) True known (.amount nq fl) →
+    List.Forall₂ (KnownReads heap known) (fl.map (·.1)) ns → ns.sum ≤ Usize.max / 16 →
+    ReadRoom heap (16 + 4 * fl.length) → fl.length ≤ Usize.max / 64 → CellsSmall heap →
+    ReadsSupAtF ctx heap c es Φ I l Tm (.elem (.measure M')) (.amount nq fl) (16 + 4 * fl.length)
+      (ns.sum + ns.length)
+      (eval.given.reads_amount ctx heap memo known s n fs)
 
 /-! ## `Shape` -/
 
 /-- `shape_leaf` decides `Shape` for an element type that is no range. -/
 def GvShapeLeaf : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (s : eval.given.Sup) (e : ir.syntax.Elem)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry) (known : eval.given.KnownPaths) (F : Prop)
+    (s : eval.given.Sup) (e : ir.syntax.Elem)
     (id : Usize) (rvR : eval.request.ReqVal) (Φ : Frame) (I : Instance) (l : Nat) (Tm : Ty)
     (E : Elem) (rv : ReqVal),
-    StepEnvCore ctx heap c L memo es →
+    StepEnvCore ctx heap c memo es →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
     SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm → ElemRep e E → (∀ r, E ≠ .range r) →
     ctx.request.values.val[id.val]? = some rvR →
-    ReqValRep ctx.request.values.val heap id.val rv → rv.cost + 64 ≤ 2 ^ 32 →
-    ∃ b, eval.given.shape_leaf ctx heap s e rvR = .ok b ∧
+    ReqValRep ctx.request.values.val heap id.val rv → rv.Named →
+    KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) F known rv →
+    ∃ b, eval.given.shape_leaf ctx known s e rvR = .ok b ∧
       (b = true ↔ Shape c I.definition l (.elem E) rv)
 
 /-- `shape_elem` decides `Shape` for an element type, a range included. -/
 def GvShapeElem : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (s : eval.given.Sup) (e : ir.syntax.Elem)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry) (known : eval.given.KnownPaths) (F : Prop)
+    (s : eval.given.Sup) (e : ir.syntax.Elem)
     (id : Usize) (rvR : eval.request.ReqVal) (Φ : Frame) (I : Instance) (l : Nat) (Tm : Ty)
     (E : Elem) (rv : ReqVal),
-    StepEnvCore ctx heap c L memo es →
+    StepEnvCore ctx heap c memo es →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
     SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm → ElemRep e E →
     ctx.request.values.val[id.val]? = some rvR →
-    ReqValRep ctx.request.values.val heap id.val rv → rv.cost + 64 ≤ 2 ^ 32 →
-    ∃ b, eval.given.shape_elem ctx heap s e rvR = .ok b ∧
+    ReqValRep ctx.request.values.val heap id.val rv → rv.Named →
+    KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) F known rv →
+    ∃ b, eval.given.shape_elem ctx known s e rvR = .ok b ∧
       (b = true ↔ Shape c I.definition l (.elem E) rv)
 
 /-- `shape_top` decides `Shape` for the type of the member. -/
 def GvShapeTop : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (s : eval.given.Sup)
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry) (known : eval.given.KnownPaths) (F : Prop)
+    (s : eval.given.Sup)
     (id : Usize) (rvR : eval.request.ReqVal) (Φ : Frame) (I : Instance) (l : Nat) (T : Ty)
     (rv : ReqVal),
-    StepEnvCore ctx heap c L memo es →
+    StepEnvCore ctx heap c memo es →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
     SupRep ctx.program.exprs.nodes.val heap s Φ I l T →
     ctx.request.values.val[id.val]? = some rvR →
-    ReqValRep ctx.request.values.val heap id.val rv → rv.cost + 64 ≤ 2 ^ 32 →
-    ∃ b, eval.given.shape_top ctx heap s rvR = .ok b ∧ (b = true ↔ Shape c I.definition l T rv)
+    ReqValRep ctx.request.values.val heap id.val rv → rv.Named →
+    KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) F known rv →
+    ∃ b, eval.given.shape_top ctx known s rvR = .ok b ∧ (b = true ↔ Shape c I.definition l T rv)
 
 end Lemma.Link

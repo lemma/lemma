@@ -16,7 +16,7 @@ open Classical Lemma.Ir Lemma.Ir.Room Lemma.Ir.Demand Lemma.Ir.Closure Lemma.Ir.
   Lemma.Link.QueryWorld Lemma.Link.QueryClose Lemma.Link.QueryMust Lemma.Link.RoomLedger
   Lemma.Link.QueryGraph Lemma.Link.QueryGraphKnown Lemma.Link.RoomUnit
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
+variable {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
 
 /-- Closure nodes, the common end, suffixes by destination and first edges. -/
 noncomputable def closureCharge (P : Program) (A : Annotations) (N : Nat) : Nat :=
@@ -26,14 +26,14 @@ noncomputable def closureCharge (P : Program) (A : Annotations) (N : Nat) : Nat 
 /-- Counts for either closure. The selected keys need at most one copy of
 each proper suffix of each distinct canonical member place. -/
 theorem closure_charge {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx}
-    {W heap ps T M a kind} (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+    {W heap ps T M a kind} (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es)
-    (inv : CloseInvL nodes Λ ctx (c.widening A L) true e.place ctx.request.values.val kind W heap ps T M a)
-    (sem : ClosedSem (c.widening A L) a e.place kind) (sel : AGiven → Bool) (E : Nat) :
+    (inv : CloseInvL nodes Λ ctx (c.widening A) true e.place ctx.request.values.val kind W heap ps T M a)
+    (sem : ClosedSem (c.widening A) a e.place kind) (sel : AGiven → Bool) (E : Nat) :
     a.nodes + 1 + (runSlots (edgeRuns a ++ givenRuns E (a.givens.filter sel))).card +
       a.edges.length + a.givens.length ≤ closureCharge c.prog A L.rows := by
   have edges := close_edges_query hS hT he inv
-  have counts : CloseCounts c.prog A L.rows (c.widening A L) e.place T M a :=
+  have counts : CloseCounts c.prog A L.rows (c.widening A) e.place T M a :=
     ⟨visitOrigin_card hS hT he inv.world.run, closeInvL_entries hS hT he inv, edges⟩
   have ns := closeInvL_nodes inv counts (RoomCount.run_roots_query hS hT he inv.world.run).2.2.2
   have gs := closeCounts_givens inv counts
@@ -46,25 +46,25 @@ theorem closure_charge {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.co
 
 /-- Producer bound and the same charges with static closure counts. The
 distinct supplied row paths can grow independently of the row allowance. -/
-def GraphSizes (c : Ctx) (A : Annotations) (L : Limits) (π : Place) (gn gk : KeyGraph) : Prop :=
-  ∃ a b E, ClosedSem (c.widening A L) a π .pending ∧ ClosedSem (c.widening A L) b π .reaches ∧
+def GraphSizes (c : Ctx) (A : Annotations) (π : Place) (gn gk : KeyGraph) : Prop :=
+  ∃ a b E, ClosedSem (c.widening A) a π .pending ∧ ClosedSem (c.widening A) b π .reaches ∧
     gn.size ≤ neededSize a E ∧
-    gk.size ≤ knownSize c L (TWL c.prog A L.rows) b ∧
+    gk.size ≤ knownSize c (TWL c.prog A L.rows) b ∧
     gn.size + gk.size ≤ 4 * closureCharge c.prog A L.rows +
-      2 * (siteCharge c.prog A L.rows + rowBudget c L b + QueryGraphKnown.reqParts c.req) ∧
+      2 * (siteCharge c.prog A L.rows + rowBudget c b + QueryGraphKnown.reqParts c.req) ∧
     gn.size + gk.size ≤ producerCharge c.prog A L.rows +
-      2 * (rowBudget c L b + QueryGraphKnown.reqParts c.req)
+      2 * (rowBudget c b + QueryGraphKnown.reqParts c.req)
 
 theorem graphSizes_of {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx}
     {W heap ps T M a V heap' qs S M' b E gn gk}
-    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
-    (inv : CloseInvL nodes Λ ctx (c.widening A L) true e.place ctx.request.values.val .pending W heap ps T M a)
-    (sem : ClosedSem (c.widening A L) a e.place .pending)
-    (inv' : CloseInvL nodes Λ ctx (c.widening A L) true e.place ctx.request.values.val .reaches V heap' qs S M' b)
-    (sem' : ClosedSem (c.widening A L) b e.place .reaches)
+    (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es)
+    (inv : CloseInvL nodes Λ ctx (c.widening A) true e.place ctx.request.values.val .pending W heap ps T M a)
+    (sem : ClosedSem (c.widening A) a e.place .pending)
+    (inv' : CloseInvL nodes Λ ctx (c.widening A) true e.place ctx.request.values.val .reaches V heap' qs S M' b)
+    (sem' : ClosedSem (c.widening A) b e.place .reaches)
     (hn : KeyGraph.size gn ≤ neededSize a E)
-    (hk : KeyGraph.size gk ≤ knownSize c L (TWL c.prog A L.rows) b) :
-    GraphSizes c A L e.place gn gk := by
+    (hk : KeyGraph.size gk ≤ knownSize c (TWL c.prog A L.rows) b) :
+    GraphSizes c A e.place gn gk := by
   refine ⟨a, b, E, sem, sem', hn, hk, ?_⟩
   have n := closure_charge hS hT he inv sem neededSel E
   have k := closure_charge hS hT he inv' sem' (knownSel c b) 0
@@ -84,12 +84,12 @@ theorem graphSizes_of {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.con
 /-- Two passes over the direct paths suffice, even when both sets overlap.
 The producer counts are independent of request and row representability. -/
 theorem GraphSizes.weightWithPaths {π : Place} {gn gk : KeyGraph}
-    (sizes : GraphSizes c A L π gn gk) (hs : Setup c A L) (he : HasEntry es π) :
-    gn.size + gk.size ≤ pathFactor c.prog A * queryWeight c A L es + 4 * suppliedPathWeight c L := by
+    (sizes : GraphSizes c A π gn gk) (hs : Setup c A) (he : HasEntry es π) :
+    gn.size + gk.size ≤ pathFactor c.prog A * queryWeight c A es + 4 * suppliedPathWeight c := by
   obtain ⟨a, b, E, -, sem, -, -, -, charge⟩ := sizes
   have direct := direct_paths hs sem
   obtain ⟨e, mem, -⟩ := he
-  have pos : 1 ≤ queryWeight c A L es := (List.length_pos_of_mem mem).trans_le (Nat.le_add_right ..)
+  have pos : 1 ≤ queryWeight c A es := (List.length_pos_of_mem mem).trans_le (Nat.le_add_right ..)
   have static := (producer_le_factor hs).trans (Nat.le_mul_of_pos_right _ pos)
   omega
 
@@ -97,12 +97,12 @@ theorem GraphSizes.weightWithPaths {π : Place} {gn gk : KeyGraph}
 def directLength (P : Program) (N : Nat) : Nat :=
   N * (P.definitions.length + 2) + P.definitions.length + 1
 
-theorem direct_charge (hS : Setup c A L) {B : Nat}
+theorem direct_charge (hS : Setup c A) {B : Nat}
     (paths : ∃ ps : List Key, ps.length ≤ B ∧ ∀ k ∈ c.reqPaths, k ∈ ps) (a : AClosed) :
-    rowBudget c L a + QueryGraphKnown.reqParts c.req ≤
+    rowBudget c a + QueryGraphKnown.reqParts c.req ≤
       2 * B * directLength c.prog L.rows := by
   obtain ⟨ps, size, covers⟩ := paths
-  have lengths := @finP_site_len c A hS.planned.haccepted.hshaped hS.planned.haccepted.hscope hS.ann
+  have lengths := @finP_site_len c A hS.planned.hshaped hS.planned.hscope hS.ann
   have pay (s : Finset Key) (sub : ∀ k ∈ s, k ∈ c.reqPaths)
       (len : ∀ k ∈ s, k.length ≤ directLength c.prog L.rows) :
       ∑ k ∈ s, k.length ≤ B * directLength c.prog L.rows := by
@@ -157,14 +157,14 @@ noncomputable def graphCharge (P : Program) (A : Annotations) (B N : Nat) : Nat 
 Only admitted row counts enter the maximum. This finite envelope uses the
 limit on representable row counts, independently of the direct path budget. -/
 noncomputable def graphFactor (P : Program) (A : Annotations) (B : Nat) : Nat :=
-  ((Finset.range nameLimit).filter fun n => ∃ L, Planned P A L ∧ L.rows = n).sup fun n =>
+  ((Finset.range nameLimit).filter fun n => ∃, Planned P A ∧ L.rows = n).sup fun n =>
     graphCharge P A B n / (1 + P.definitions.length * (n + 1) * P.occurrences A) + 1
 
-theorem GraphSizes.weight {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    {π : Place} {gn gk : KeyGraph} (sizes : GraphSizes c A L π gn gk)
-    (hs : Setup c A L) (hl : L.Representable) (he : HasEntry es π)
+theorem GraphSizes.weight {c : Ctx} {A : Annotations} {es : List Entry}
+    {π : Place} {gn gk : KeyGraph} (sizes : GraphSizes c A π gn gk)
+    (hs : Setup c A) (hl : L.Representable) (he : HasEntry es π)
     {B : Nat} (paths : ∃ ps : List Key, ps.length ≤ B ∧ ∀ k ∈ c.reqPaths, k ∈ ps) :
-    gn.size + gk.size ≤ graphFactor c.prog A B * queryWeight c A L es := by
+    gn.size + gk.size ≤ graphFactor c.prog A B * queryWeight c A es := by
   obtain ⟨a, b, E, -, -, -, -, charge, -⟩ := sizes
   have direct := direct_charge hs paths b
   have paid : gn.size + gk.size ≤ graphCharge c.prog A B L.rows := by unfold graphCharge; omega
@@ -172,9 +172,9 @@ theorem GraphSizes.weight {c : Ctx} {A : Annotations} {L : Limits} {es : List En
   have bound : graphCharge c.prog A B L.rows / D + 1 ≤ graphFactor c.prog A B :=
     Finset.le_sup (f := fun n =>
       graphCharge c.prog A B n / (1 + c.prog.definitions.length * (n + 1) * c.prog.occurrences A) + 1)
-      (Finset.mem_filter.mpr ⟨Finset.mem_range.mpr hl.2, L, hs.planned, rfl⟩)
+      (Finset.mem_filter.mpr ⟨Finset.mem_range.mpr hl.2, hs.planned, rfl⟩)
   obtain ⟨e, mem, -⟩ := he
-  have weight : D ≤ queryWeight c A L es := Nat.add_le_add_right (List.length_pos_of_mem mem) _
+  have weight : D ≤ queryWeight c A es := Nat.add_le_add_right (List.length_pos_of_mem mem) _
   apply paid.trans
   rw [Nat.mul_comm]
   exact (Nat.lt_mul_div_succ _ (show D > 0 by unfold D; omega)).le.trans (Nat.mul_le_mul weight bound)

@@ -1029,7 +1029,7 @@ theorem kd_lookup_out_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (c : Ctx) (frame : Usize) (Φ : Frame) (vs : Slice Usize) (xs : List Value)
     (hpe : PureEnv ctx heap c)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
-    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) (hxl : xs.length ≤ 2 ^ 51)
+    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) (hxl : xs.length ≤ Usize.max / 8)
     (hD : ∀ rows vs', xs = .keyed rows :: vs' → Distinct rows)
     (hlast : ∀ rows vs', xs = .keyed rows :: vs' → ∀ r ∈ rows, Lemma.Link.KeyRangeLast r.2) :
     eval.keyed.lookup_out ctx heap frame vs ⦃ r =>
@@ -1157,13 +1157,13 @@ theorem kd_lookup_out_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
           obtain rfl := Result.ok_injective hws'
           have hr1 : RowsRep ctx.program.exprs.nodes.val heap (ws.val.map (·.val)) rs.val rl := by
             rw [hrsv, hwsv]; exact hr
-          have hsmall : rs.val.length ≤ 2 ^ 30 := by
+          have hsmall : rs.val.length ≤ Usize.max / 64 := by
             have := hsm _ (List.mem_of_getElem? h)
             simp only [CellSmall] at this
             rw [hrsv, HeapSpec.spanOf_length hs]
             exact this.1
           have hroom : rs.val.length + 2 ≤ Usize.max := by
-            have : 2 ^ 30 + 2 ≤ Usize.max := by scalar_tac
+            have : 4294967295 ≤ Usize.max := by scalar_tac
             omega
           obtain ⟨L', hL', hidx⟩ := spec_imp_exists
             (kd_keyed_index_spec heap rs ws rl hr1 hll hroom)

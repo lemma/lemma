@@ -64,22 +64,22 @@ inductive Reaching (w : World) (π₀ : Place) : Place → Prop where
 widening or the accepting world of a setup, and the place is reached (`Reaching`) from the place
 of an entry of the answer of `total` for it. -/
 def Reached (w : World) (A : Annotations) (π : Place) : Prop :=
-  ∃ (c : Ctx) (L : Limits) (es : List Entry) (e : Entry), Setup c A L ∧
-    (w = c.widening A L ∨ w = c.accepting A L) ∧ TotalLaw c (c.prog.bound A L.rows) es ∧
+  ∃ (c : Ctx) (es : List Entry) (e : Entry), Setup c A ∧
+    (w = c.widening A ∨ w = c.accepting A) ∧ TotalLaw c es ∧
     e ∈ es ∧ Reaching w e.place π
 
 variable {w : World} {A : Annotations} {π ρ σ : Place}
 
 /-- The place of an entry is reached. -/
-theorem reached_entry {c : Ctx} {L : Limits} {es : List Entry} {e : Entry} (hS : Setup c A L)
-    (hw : w = c.widening A L ∨ w = c.accepting A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem reached_entry {c : Ctx} {es : List Entry} {e : Entry} (hS : Setup c A)
+    (hw : w = c.widening A ∨ w = c.accepting A) (hT : TotalLaw c es)
     (he : e ∈ es) : Reached w A e.place :=
-  ⟨c, L, es, e, hS, hw, hT, he, .entry⟩
+  ⟨c, es, e, hS, hw, hT, he, .entry⟩
 
 /-- What a reached place demands is reached. -/
 theorem reached_demand (h : Reached w A π) (hd : Demands w π ρ) : Reached w A ρ :=
-  let ⟨c, L, es, e, hS, hw, hT, he, hr⟩ := h
-  ⟨c, L, es, e, hS, hw, hT, he, .demand hr hd⟩
+  let ⟨c, es, e, hS, hw, hT, he, hr⟩ := h
+  ⟨c, es, e, hS, hw, hT, he, .demand hr hd⟩
 
 /-- What the rule of a reached place reads is reached. -/
 theorem reached_mayRead (h : Reached w A π) (hd : MayRead' w π ρ) : Reached w A ρ :=
@@ -87,25 +87,25 @@ theorem reached_mayRead (h : Reached w A π) (hd : MayRead' w π ρ) : Reached w
 
 /-- What the rule of a reached place may read after outcomes of the world is reached. -/
 theorem reached_reads (h : Reached w A π) (hr : ReadsAfter w π ρ) : Reached w A ρ :=
-  let ⟨c, L, es, e, hS, hw, hT, he, h⟩ := h
-  ⟨c, L, es, e, hS, hw, hT, he, .reads h hr⟩
+  let ⟨c, es, e, hS, hw, hT, he, h⟩ := h
+  ⟨c, es, e, hS, hw, hT, he, .reads h hr⟩
 
 /-- The canonical place of a reached place is reached. -/
 theorem reached_canon {ch : Key → Key} (hch : ClassChoice w ch) (h : Reached w A π)
     (hc : Canon w ch 0 π ρ) : Reached w A ρ :=
-  let ⟨c, L, es, e, hS, hw, hT, he, h⟩ := h
-  ⟨c, L, es, e, hS, hw, hT, he, .canon hch h hc⟩
+  let ⟨c, es, e, hS, hw, hT, he, h⟩ := h
+  ⟨c, es, e, hS, hw, hT, he, .canon hch h hc⟩
 
 /-- The places on the walk to a root that canonicalizing a reached place meets are reached. -/
 theorem reached_walk {ch : Key → Key} {R : Key} (hch : ClassChoice w ch) (h : Reached w A π)
     (hm : Meets w ch 0 π R) (hw : WalkDem w (ToRoot R) σ) : Reached w A σ :=
-  let ⟨c, L, es, e, hS, hw', hT, he, h⟩ := h
-  ⟨c, L, es, e, hS, hw', hT, he, .walk hch h hm hw⟩
+  let ⟨c, es, e, hS, hw', hT, he, h⟩ := h
+  ⟨c, es, e, hS, hw', hT, he, .walk hch h hm hw⟩
 
 /-- What `must` needs at a reached place is reached. -/
 theorem reached_must (h : Reached w A π) (hn : MustNeeds w π ρ) : Reached w A ρ :=
-  let ⟨c, L, es, e, hS, hw, hT, he, h⟩ := h
-  ⟨c, L, es, e, hS, hw, hT, he, .must h hn⟩
+  let ⟨c, es, e, hS, hw, hT, he, h⟩ := h
+  ⟨c, es, e, hS, hw, hT, he, .must h hn⟩
 
 /-- A place that `query` asks for from the place of an entry (`DemRaw`) is reached. -/
 theorem reaching_demRaw {ch : Key → Key} (hch : ClassChoice w ch) {π₀ : Place}

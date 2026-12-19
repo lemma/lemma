@@ -27,7 +27,7 @@ structure PEnvB (c : Ctx) (A : Annotations) (Lower : Place → Place → Prop) (
   inv : Inv M π
   minv : ∀ π' o, M π' = some o → Inv M π'
   memo : MemoOk c A Lower π M
-  defd : ∀ π', FramedGFor .structural c A π' → Fr π' → Lower π' π → ∃ o, M π' = some o
+  defd : ∀ π', FramedG c A π' → Fr π' → Lower π' π → ∃ o, M π' = some o
   memoFr : ∀ π' o, M π' = some o → Fr π'
 
 /-- The environment of a step: `PEnvB`, and every outcome of the memo obeys the rule of its place. -/
@@ -39,16 +39,16 @@ variable {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Pl
   {M : Memo}
 
 /-- The outcome of a framed place below the place: it has one, framed and typed. -/
-theorem PEnvB.get (E : PEnvB c A Lower Fr Inv π M) {r : Place} (hg : FramedGFor .structural c A r) (hf : Fr r) (hl : Lower r π) :
+theorem PEnvB.get (E : PEnvB c A Lower Fr Inv π M) {r : Place} (hg : FramedG c A r) (hf : Fr r) (hl : Lower r π) :
     ∃ o, M r = some o ∧ OkO c A r o := by
   obtain ⟨o, ho⟩ := E.defd r hg hf hl
   exact ⟨o, ho, (E.memo.2 r o ho).2⟩
 
 /-- The outcome of a place is typed by every typing of its expression. -/
-def OutTy (c : Ctx) (A : Annotations) (Φ : Frame) (d : Nat) (Γ : Scope) (ns : List Nat) (p : Expr)
+def OutTy (c : Ctx) (A : Annotations) (Φ : Frame) (d : Nat) (Γ : Scope) (p : Expr)
     (o : Outcome) : Prop :=
-  ∀ (pa : Ann) (T : Ty), Occ c.prog A d Γ ns p pa → Typed c.prog Γ p T →
-    OutcomeTyFor .structural c.prog A Φ T pa.length o
+  ∀ (pa : Ann) (T : Ty), Occ c.prog A d Γ p pa → Typed c.prog Γ p T →
+    OutcomeTy c.prog A Φ T o
 
 theorem zip_mem' {α β : Type} {x : α} {l : List α} {l' : List β} (hx : x ∈ l)
     (hl : l.length = l'.length) : ∃ y, (x, y) ∈ l.zip l' := by
@@ -59,9 +59,9 @@ theorem zip_mem' {α β : Type} {x : α} {l : List α} {l' : List β} (hx : x �
 
 /-- A part of a typed expression that has no body and is no `given` is a typed place in the same
 frame and scope. -/
-theorem part_at {Φ : Frame} {e p : Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty}
-    (hS : StructuralSetup c A) (h : At c A Φ e d Γ ns a T) (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven)
-    (hp : p ∈ e.parts) : ∃ (pa : Ann) (Tp : Ty), At c A Φ p d Γ ns pa Tp := by
+theorem part_at {Φ : Frame} {e p : Expr} {d : Nat} {Γ : Scope} {a : Ann} {T : Ty}
+    (hS : StructuralSetup c A) (h : At c A Φ e d Γ a T) (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven)
+    (hp : p ∈ e.parts) : ∃ (pa : Ann) (Tp : Ty), At c A Φ p d Γ pa Tp := by
   obtain ⟨hF, hocc, ht⟩ := h
   have hlen := hocc.arity hS.shaped
   obtain ⟨pa, hpa⟩ := zip_mem' hp hlen.symm
@@ -70,9 +70,9 @@ theorem part_at {Φ : Frame} {e p : Expr} {d : Nat} {Γ : Scope} {ns : List Nat}
   exact ⟨pa, Tp, hF, Occ.part hocc hpa hn hg, hTp⟩
 
 /-- The operand of an operator with a body is a typed place in the same frame and scope. -/
-theorem operand_at {Φ : Frame} {e l b : Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
-    {T : Ty} (hS : StructuralSetup c A) (h : At c A Φ e d Γ ns a T) (hb : e.bodyOp? = some (l, b)) :
-    ∃ (al ab : Ann) (E : Elem), a.parts = [al, ab] ∧ At c A Φ l d Γ ns al (.list E) := by
+theorem operand_at {Φ : Frame} {e l b : Expr} {d : Nat} {Γ : Scope} {a : Ann}
+    {T : Ty} (hS : StructuralSetup c A) (h : At c A Φ e d Γ a T) (hb : e.bodyOp? = some (l, b)) :
+    ∃ (al ab : Ann) (E : Elem), a.parts = [al, ab] ∧ At c A Φ l d Γ al (.list E) := by
   obtain ⟨hF, hocc, ht⟩ := h
   have hlen := hocc.arity hS.shaped
   have hparts := Expr.parts_of_bodyOp hb
@@ -86,22 +86,22 @@ theorem operand_at {Φ : Frame} {e l b : Expr} {d : Nat} {Γ : Scope} {ns : List
 
 /-- The outcome of a part: it is typed by every typing of the part. -/
 theorem PEnvB.part_get (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e p : Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
+    {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ a T)
     (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven) (hna : ∀ f n args, e ≠ .apply f n args)
     (hp : p ∈ e.parts) :
-    ∃ o, M ⟨Φ, p⟩ = some o ∧ OutTy c A Φ d Γ ns p o := by
+    ∃ o, M ⟨Φ, p⟩ = some o ∧ OutTy c A Φ d Γ p o := by
   obtain ⟨pa, Tp, hat⟩ := part_at E.setup h hn hg hp
-  have hl : Lower ⟨Φ, p⟩ π ∧ Fr ⟨Φ, p⟩ := by subst hπ; exact E.spec.part Φ e p d Γ ns a T M E.inv E.minv h hn hg hna hp
-  obtain ⟨o, ho, hok⟩ := E.get (FramedG.of_typed ⟨d, Γ, pa, ns, hat.1, hat.2.1, Tp, hat.2.2⟩) hl.2 hl.1
-  exact ⟨o, ho, fun pa' T' hocc' ht' => hok.1 d Γ pa' ns T' hat.1 hocc' ht'⟩
+  have hl : Lower ⟨Φ, p⟩ π ∧ Fr ⟨Φ, p⟩ := by subst hπ; exact E.spec.part Φ e p d Γ a T M E.inv E.minv h hn hg hna hp
+  obtain ⟨o, ho, hok⟩ := E.get (FramedG.of_typed ⟨d, Γ, pa, hat.1, hat.2.1, Tp, hat.2.2⟩) hl.2 hl.1
+  exact ⟨o, ho, fun pa' T' hocc' ht' => hok.1 d Γ pa' T' hat.1 hocc' ht'⟩
 
 /-- The outcomes of the parts, as a function. -/
 theorem PEnvB.parts_out (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
+    {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ a T)
     (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven) (hna : ∀ f n args, e ≠ .apply f n args) :
-    ∃ out : Expr → Outcome, ∀ p ∈ e.parts, M ⟨Φ, p⟩ = some (out p) ∧ OutTy c A Φ d Γ ns p (out p) := by
+    ∃ out : Expr → Outcome, ∀ p ∈ e.parts, M ⟨Φ, p⟩ = some (out p) ∧ OutTy c A Φ d Γ p (out p) := by
   have : Nonempty Outcome := ⟨.val (.bool true)⟩
-  have key : ∀ p, ∃ o, p ∈ e.parts → M ⟨Φ, p⟩ = some o ∧ OutTy c A Φ d Γ ns p o := by
+  have key : ∀ p, ∃ o, p ∈ e.parts → M ⟨Φ, p⟩ = some o ∧ OutTy c A Φ d Γ p o := by
     intro p
     by_cases hp : p ∈ e.parts
     · obtain ⟨o, ho, hty⟩ := E.part_get hπ h hn hg hna hp
@@ -120,8 +120,8 @@ theorem gets_map {Φ : Frame} {es : List Expr} {out : Expr → Outcome}
     exact Gets.cons (h p (by simp)) (ih fun q hq => h q (by simp [hq]))
 
 /-- A value of an outcome typed at an element type is of it, when the type is not one of an instance. -/
-theorem ValTy.ofElem {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {E : Elem} {n : Nat}
-    (h : ValTyFor .structural P A Φ v (.elem E) n) (hE : (∀ s, E ≠ .inst s) ∧ ∀ d, E ≠ .row d) : v.OfElem E := by
+theorem ValTy.ofElem {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {E : Elem}
+    (h : ValTy P A Φ v (.elem E)) (hE : (∀ s, E ≠ .inst s) ∧ ∀ d, E ≠ .row d) : v.OfElem E := by
   cases h with
   | scalar h => exact h
   | inst => exact absurd rfl (hE.1 _)
@@ -144,8 +144,8 @@ def VSh (v : Value) : Ty → Prop
   | .list _ => ∃ ts, v.asList? = some ts
   | .keyed _ _ => ∃ rows, v = .keyed rows
 
-theorem VSh.of_valTy {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T : Ty} {n : Nat}
-    (h : ValTyFor .structural P A Φ v T n) : VSh v T := by
+theorem VSh.of_valTy {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T : Ty}
+    (h : ValTy P A Φ v T) : VSh v T := by
   cases h with
   | scalar h =>
     refine ⟨fun _ => h, fun S hS => ?_⟩
@@ -245,22 +245,22 @@ theorem memberTy_some {P : Program} {d l : Nat} {T : Ty} (h : P.memberTy d l = s
 
 /-- The operand of an operator with a body: an outcome in the memo, typed, and lower. -/
 theorem PEnvB.operand_get (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e l b : Expr} {d : Nat}
-    {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
+    {Γ : Scope} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ a T)
     (hb : e.bodyOp? = some (l, b)) :
-    ∃ o, M ⟨Φ, l⟩ = some o ∧ OutTy c A Φ d Γ ns l o ∧ (Lower ⟨Φ, l⟩ π ∧ Fr ⟨Φ, l⟩) := by
+    ∃ o, M ⟨Φ, l⟩ = some o ∧ OutTy c A Φ d Γ l o ∧ (Lower ⟨Φ, l⟩ π ∧ Fr ⟨Φ, l⟩) := by
   subst hπ
   obtain ⟨al, ab, E0, hpa, hat⟩ := operand_at E.setup h hb
-  have hl := E.spec.operand Φ e l b d Γ ns a T M E.inv E.minv h hb
-  obtain ⟨o, ho, hok⟩ := E.get (FramedG.of_typed ⟨d, Γ, al, ns, hat.1, hat.2.1, _, hat.2.2⟩) hl.2 hl.1
-  exact ⟨o, ho, fun pa' T' hocc' ht' => hok.1 d Γ pa' ns T' hat.1 hocc' ht', hl⟩
+  have hl := E.spec.operand Φ e l b d Γ a T M E.inv E.minv h hb
+  obtain ⟨o, ho, hok⟩ := E.get (FramedG.of_typed ⟨d, Γ, al, hat.1, hat.2.1, _, hat.2.2⟩) hl.2 hl.1
+  exact ⟨o, ho, fun pa' T' hocc' ht' => hok.1 d Γ pa' T' hat.1 hocc' ht', hl⟩
 
 /-- The list of an operand typed by a list type: its elements are typed. -/
-theorem PEnvB.list_elems {Φ : Frame} {d : Nat} {Γ : Scope} {ns : List Nat} {l : Expr} {o : Outcome}
-    {El : Elem} {pa : Ann} (hocc : Occ c.prog A d Γ ns l pa) (hl : Typed c.prog Γ l (.list El))
-    (hty : OutTy c A Φ d Γ ns l o) {v : Value} (hv : o = .val v) {ts : List Thunk}
-    (hva : v.asList? = some ts) : ∀ t ∈ ts, ThunkTyFor .structural c.prog A Φ t (.elem El) 0 := by
+theorem PEnvB.list_elems {Φ : Frame} {d : Nat} {Γ : Scope} {l : Expr} {o : Outcome}
+    {El : Elem} {pa : Ann} (hocc : Occ c.prog A d Γ l pa) (hl : Typed c.prog Γ l (.list El))
+    (hty : OutTy c A Φ d Γ l o) {v : Value} (hv : o = .val v) {ts : List Thunk}
+    (hva : v.asList? = some ts) : ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem El) := by
   subst hv
-  obtain ⟨ts', hts', -, hth⟩ := (hty pa _ hocc hl : ValTyFor .structural c.prog A Φ v (.list El) pa.length).asList
+  obtain ⟨ts', hts', hth⟩ := (hty pa _ hocc hl : ValTy c.prog A Φ v (.list El)).asList
   rw [hva] at hts'
   cases hts'
   exact hth
@@ -268,18 +268,18 @@ theorem PEnvB.list_elems {Φ : Frame} {d : Nat} {Γ : Scope} {ns : List Nat} {l 
 /-- **What the step of a framed place below which the memo is defined reads**: `PEnvB` gives it, with
 the places read lower and framed. -/
 theorem PEnvB.reads (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat}
-    {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T) :
+    {Γ : Scope} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ a T) :
     StepReads c M (fun r => Lower r π ∧ Fr r) Φ e Γ := by
   subst hπ
   have hh := h
   obtain ⟨hF, hocc, ht⟩ := h
-  obtain ⟨hw, hi, hd, hlen, hn, hb⟩ : (∀ T ∈ Γ.binders, T.WF c.prog Γ.definition) ∧
-      InstTyFor .structural c.prog A Φ.instance ∧ Φ.instance.definition = Γ.definition ∧
-      Φ.binders.length = Γ.binders.length ∧ ns.length = Γ.binders.length ∧
-      ∀ p ∈ Φ.binders.zip (Γ.binders.zip ns), ThunkTyFor .structural c.prog A Φ p.1 p.2.1 p.2.2 := by
+  obtain ⟨hw, hi, hd, hlen, hb⟩ : (∀ T ∈ Γ.binders, T.WF c.prog Γ.definition) ∧
+      InstTy c.prog A Φ.instance ∧ Φ.instance.definition = Γ.definition ∧
+      Φ.binders.length = Γ.binders.length ∧
+      ∀ p ∈ Φ.binders.zip Γ.binders, ThunkTy c.prog A Φ p.1 p.2 := by
     cases hF with
-    | mk hw hi hd hl hn hb => exact ⟨hw, hi, hd, hl, hn, hb⟩
-  have hsnd : SoundInFor .structural c A M := OkO.sound fun π' o ho => (E.memo.2 π' o ho).2
+    | mk hw hi hd hl hb => exact ⟨hw, hi, hd, hl, hb⟩
+  have hsnd : SoundIn c A M := OkO.sound fun π' o ho => (E.memo.2 π' o ho).2
   refine
     { typed := ⟨T, ht⟩
       defn := hd
@@ -296,7 +296,7 @@ theorem PEnvB.reads (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d
   · intro hn' hg hna p hp
     obtain ⟨o, ho, hty⟩ := E.part_get rfl hh hn' hg hna hp
     obtain ⟨pa, Tp, hat⟩ := part_at E.setup hh hn' hg hp
-    refine ⟨E.spec.part Φ e p d Γ ns a T M E.inv E.minv hh hn' hg hna hp, o, ho, ?_⟩
+    refine ⟨E.spec.part Φ e p d Γ a T M E.inv E.minv hh hn' hg hna hp, o, ho, ?_⟩
     intro v hv T' hT'
     subst hv
     exact VSh.of_valTy (hty pa T' hat.2.1 hT')
@@ -315,38 +315,38 @@ theorem PEnvB.reads (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d
     obtain ⟨T', -, hP⟩ := Typed.principal ht
     obtain ⟨E2, T2, hl2, hb2⟩ := bodyOp_typed hP hb'
     have hfrE : ∀ E3, Typed c.prog Γ l (.list E3) →
-        FrameTyFor .structural c.prog A (Φ.extend e t (j + 1)) (Γ.push (.elem E3)) (0 :: ns) := by
+        FrameTy c.prog A (Φ.extend e t (j + 1)) (Γ.push (.elem E3)) := by
       intro E3 hl3
       have hth := PEnvB.list_elems hat.2.1 hl3 hty rfl hva
-      exact (infraFor .structural).frameExtend c.prog A Φ Γ ns e t (.elem E3) 0 (j + 1) hF
+      exact (infra).frameExtend c.prog A Φ Γ e t (.elem E3) (j + 1) hF
         (hth _ (List.mem_of_getElem? hj)) (E.setup.typed.expression_wf (T := .list E3) hw hl3)
-    have hv : ValOk c A Φ d Γ ns l v := fun al' T' hocc' ht' => hty al' T' hocc' ht'
-    have hlow := E.spec.body Φ e l b d Γ ns a T M E.inv E.minv v ts t j hh hb' E.memo hl hv hva hj
-    obtain ⟨o, ho, hok⟩ := E.get (FramedG.of_typed ⟨_, _, _, _, hfrE E2 hl2,
+    have hv : ValOk c A Φ d Γ l v := fun al' T' hocc' ht' => hty al' T' hocc' ht'
+    have hlow := E.spec.body Φ e l b d Γ a T M E.inv E.minv v ts t j hh hb' E.memo hl hv hva hj
+    obtain ⟨o, ho, hok⟩ := E.get (FramedG.of_typed ⟨_, _, _, hfrE E2 hl2,
       Occ.body hocc hb' hpa hl2 hb2, _, hb2⟩) hlow.2 hlow.1
     refine ⟨hlow, o, ho, fun u hu T3 hT3 => ?_⟩
     subst hu
-    exact VSh.of_valTy (hok.1 _ _ _ _ _ (hfrE E0 hlT) (Occ.body hocc hb' hpa hlT hT3) hT3)
+    exact VSh.of_valTy (hok.1 _ _ _ _ (hfrE E0 hlT) (Occ.body hocc hb' hpa hlT hT3) hT3)
   · intro l D m he hD hm
     subst he
     obtain ⟨hmem, hlab⟩ := member_mem_label hm
-    have hlow := E.spec.name Φ _ D m d Γ ns a T M E.inv E.minv hh hD hm
+    have hlow := E.spec.name Φ _ D m d Γ a T M E.inv E.minv hh hD hm
     subst hlab
-    have hfr := framed_member_place (infraFor .structural) E.setup.typed hi hD hmem
+    have hfr := framed_member_place (infra) E.setup.typed hi hD hmem
     obtain ⟨o, ho, -⟩ := E.get (FramedG.of_typed (r := ⟨Φ.instance.frame m.label, m.expr⟩) hfr) hlow.2 hlow.1
     exact ⟨hlow, o, ho⟩
   · intro k e' Φ' he hk hbk
     subst he
-    have hkn : k < ns.length := by rw [hn]; exact hk
     have hT : Γ.binders[k]? = some Γ.binders[k] := List.getElem?_eq_getElem hk
-    have hnk : ns[k]? = some ns[k] := List.getElem?_eq_getElem hkn
-    have hth : ThunkTyFor .structural c.prog A Φ (.pending e' Φ') Γ.binders[k] ns[k] :=
-      hb _ (zip3_of_getElem hbk hT hnk)
+    have hth : ThunkTy c.prog A Φ (.pending e' Φ') Γ.binders[k] :=
+      hb (_, _) (by
+        rw [List.mem_iff_getElem?]
+        exact ⟨k, by simp [List.getElem?_zip_eq_some, hbk, hT]⟩)
     cases hth with
-    | pending hf' ho' ht' hl' htr =>
-      have hlow := E.spec.binder Φ k e' Φ' d Γ ns a T Γ.binders[k] ns[k] M E.inv E.minv hh hbk hT hnk
-        (ThunkTy.pending hf' ho' ht' hl' htr)
-      obtain ⟨o, ho, -⟩ := E.get (FramedG.of_typed ⟨_, _, _, _, hf', ho', _, ht'⟩) hlow.2 hlow.1
+    | pending hf' ho' ht' htr =>
+      have hlow := E.spec.binder Φ k e' Φ' d Γ a T Γ.binders[k] M E.inv E.minv hh hbk hT
+        (ThunkTy.pending hf' ho' ht' htr)
+      obtain ⟨o, ho, -⟩ := E.get (FramedG.of_typed ⟨_, _, _, hf', ho', _, ht'⟩) hlow.2 hlow.1
       exact ⟨hlow, o, ho⟩
   · intro e1 l ss ty j D mm he ho1 hD hmm
     subst he
@@ -364,17 +364,17 @@ theorem PEnvB.reads (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d
       | scalar h' => exact absurd h' (by simp [Value.OfElem])
       | inst hij hs =>
         obtain ⟨hmem, hlab⟩ := member_mem_label hmm
-        have hvok : ValOk c A Φ d Γ ns e1 (.inst j) := fun al T'' hocc' ht'' => hty al T'' hocc' ht''
-        have hlow := E.spec.project Φ e1 l ss ty d Γ ns a T M E.inv E.minv j D mm hh E.memo ho1 hij
+        have hvok : ValOk c A Φ d Γ e1 (.inst j) := fun al T'' hocc' ht'' => hty al T'' hocc' ht''
+        have hlow := E.spec.project Φ e1 l ss ty d Γ a T M E.inv E.minv j D mm hh E.memo ho1 hij
           hvok hD hmm
         subst hlab
-        have hfr := framed_member_place (infraFor .structural) E.setup.typed hij hD hmem
+        have hfr := framed_member_place (infra) E.setup.typed hij hD hmem
         obtain ⟨o, ho, -⟩ := E.get (FramedG.of_typed (r := ⟨j.frame mm.label, mm.expr⟩) hfr) hlow.2 hlow.1
         exact ⟨hlow, o, ho⟩
   · intro l v ts e' Φ' he hl hva hmem
     obtain ⟨T', -, hP⟩ := Typed.principal ht
-    have hget : ∃ El pa o, Typed c.prog Γ l (.list El) ∧ Occ c.prog A d Γ ns l pa ∧
-        M ⟨Φ, l⟩ = some o ∧ OutTy c A Φ d Γ ns l o := by
+    have hget : ∃ El pa o, Typed c.prog Γ l (.list El) ∧ Occ c.prog A d Γ l pa ∧
+        M ⟨Φ, l⟩ = some o ∧ OutTy c A Φ d Γ l o := by
       rcases he with rfl | rfl | ⟨cond, rfl⟩
       · cases hP with
         | first hlT =>
@@ -399,16 +399,16 @@ theorem PEnvB.reads (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d
     rw [hl] at ho
     cases ho
     have hth := PEnvB.list_elems hocl hlT hty rfl hva _ hmem
-    have hv : ValOk c A Φ d Γ ns l v := fun al T' hocc' ht' => hty al T' hocc' ht'
+    have hv : ValOk c A Φ d Γ l v := fun al T' hocc' ht' => hty al T' hocc' ht'
     have he' : e = .first l ∨ e = .last l ∨ e = .unique l ∨ e = .index l ∨ ∃ cond, e = .find l cond := by
       rcases he with h' | h' | h'
       · exact Or.inl h'
       · exact Or.inr (Or.inl h')
       · exact Or.inr (Or.inr (Or.inr (Or.inr h')))
-    have hlow := E.spec.element Φ e l d Γ ns a T M E.inv E.minv v ts e' Φ' hh he' E.memo hl hv hva hmem
+    have hlow := E.spec.element Φ e l d Γ a T M E.inv E.minv v ts e' Φ' hh he' E.memo hl hv hva hmem
     cases hth with
-    | pending hf ho' ht' _ _ =>
-      obtain ⟨o, ho'', -⟩ := E.get (FramedG.of_typed ⟨_, _, _, _, hf, ho', _, ht'⟩) hlow.2 hlow.1
+    | pending hf ho' ht' _ =>
+      obtain ⟨o, ho'', -⟩ := E.get (FramedG.of_typed ⟨_, _, _, hf, ho', _, ht'⟩) hlow.2 hlow.1
       exact ⟨hlow, o, ho''⟩
   · intro fs f j he hf hj hsz
     subst he
@@ -427,8 +427,8 @@ theorem PEnvB.reads (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d
       cases hty1 with
       | scalar h' => exact absurd h' (by simp [Value.OfElem])
       | inst hjT hjs =>
-        have hvalok : ValOk c A Φ d Γ ns f.1 (.inst j) := fun al T'' ho ht'' => hty al T'' ho ht''
-        have hlow := E.spec.unitSize Φ fs f d Γ ns a T M E.inv E.minv j hh E.memo hf hj hvalok hjT hsz
+        have hvalok : ValOk c A Φ d Γ f.1 (.inst j) := fun al T'' ho ht'' => hty al T'' ho ht''
+        have hlow := E.spec.unitSize Φ fs f d Γ a T M E.inv E.minv j hh E.memo hf hj hvalok hjT hsz
         obtain ⟨o, ho, hok⟩ := E.get (Or.inr ⟨f.2.1, f.2.2.1, j, rfl, hjT, hsz⟩) hlow.2 hlow.1
         exact ⟨hlow, o, ho, fun v hv => hok.2.2 j.sizeFrame _ _ v rfl hv⟩
 

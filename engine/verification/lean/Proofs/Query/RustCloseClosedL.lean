@@ -19,7 +19,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Ir.FramesSitedProof Lemma.Link.RoomLedger
 
 variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {w : World}
-  {A : Annotations} {L : Limits} {wid : Bool}
+  {A : Annotations} {wid : Bool}
 
 /-- The state of the loop in the ledger is a state of the loop. -/
 theorem CloseInvL.toCloseInv {π₀ : Place} {vals : List eval.request.ReqVal} {kind : ClosureKind}
@@ -32,7 +32,7 @@ theorem CloseInvL.toCloseInv {π₀ : Place} {vals : List eval.request.ReqVal} {
 /-- **`close` of the entry `π₀` in the ledger** for the closure `k` of the kind `kind`: in a step of
 the world of the run, the heap returned is well formed, the closure returned stands for a closure
 `a` (`ClosedRep`), and `a` is `ClosedSem` of the kind `kind` from `π₀`. -/
-theorem close_closedL (E : Demand.Env w A L) (hwe : WfExprs nodes)
+theorem close_closedL (E : Demand.Env w A) (hwe : WfExprs nodes)
     (hsite : SiteSpec nodes ctx w) (hN : ctx.program.exprs.nodes.val = nodes)
     (hca : Encode.CtxAgree ctx w.ctx.prog w.ctx.ann) (ho : OpenOf w wid) {π₀ : Place}
     (hGM : ∀ T, GR w π₀ T → GoodMet w T) (hTC : ∀ T, GR w π₀ T → TabCover Λ.U w T)

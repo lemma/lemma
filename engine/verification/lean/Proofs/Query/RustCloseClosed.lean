@@ -35,11 +35,11 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Ir.FramesSitedProof
 
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {w : World} {A : Annotations}
-  {L : Limits} {wid : Bool}
+  {wid : Bool}
 
 /-- **A walk from node 0 spells a root that its node stands for**, from the roots of the edges
 (`walk_corr` of `QueryClosure.lean`, from `edgeRoot` and `base0` alone). -/
-theorem walk_corr' (E : Env w A L) {a : AClosed} (hb0 : a.base 0 = [])
+theorem walk_corr' (E : Env w A) {a : AClosed} (hb0 : a.base 0 = [])
     (hroot : ∀ e ∈ a.edges, ∃ dd, IsRoot w (a.base e.1 ++ e.2.1) dd ∧
       OneClass w (a.base e.1 ++ e.2.1) (a.base e.2.2) dd)
     {es : List (Nat × Key × Nat)} {n : Nat} {P : Key} (h : CWalk a 0 es n P) : Corr w a n P := by
@@ -58,7 +58,7 @@ theorem walk_corr' (E : Env w A L) {a : AClosed} (hb0 : a.base 0 = [])
       exact oneClass_trans E hO.symm hs
 
 /-- **A global read renamed by two roots of one class is one.** -/
-theorem openRead_swapClass (E : Env w A L) {q ρ : Place} (h : OpenRead w q ρ) {R1 R2 : Key}
+theorem openRead_swapClass (E : Env w A) {q ρ : Place} (h : OpenRead w q ρ) {R1 R2 : Key}
     {dd : Nat} (hc : OneClass w R1 R2 dd) : OpenRead w q (rP (swapK R1 R2) ρ) := by
   obtain ⟨Φ, e⟩ := q
   obtain ⟨l, fb, rfl, -, -⟩ := openRead_given h
@@ -69,7 +69,7 @@ theorem openRead_swapClass (E : Env w A L) {q ρ : Place} (h : OpenRead w q ρ) 
 with its order, is the closure of `ClosedCore`, at the times of meeting `tm` and `et`. The named
 premise `hTab`: the canonical places of the run with no root on their path have distinct tables
 (`ClosedCore.below` at node 0; with a root, the check of the regions gives it). -/
-theorem closed_sem (E : Demand.Env w A L) {π₀ : Place} (hGM : ∀ T, GR w π₀ T → GoodMet w T)
+theorem closed_sem (E : Demand.Env w A) {π₀ : Place} (hGM : ∀ T, GR w π₀ T → GoodMet w T)
     (hg0 : GoodP w A π₀) (hF0 : HoldF (Region w) π₀.frame)
     (hZ0 : HoldF (NoZ w.ctx.prog A) π₀.frame)
     (hTab : ∀ T ρ σ, GR w π₀ T → Asked w T π₀ ρ → Done w T ρ σ →
@@ -132,8 +132,8 @@ theorem closed_sem (E : Demand.Env w A L) {π₀ : Place} (hGM : ∀ T, GR w π�
 /-- **F-C1 for the entries of an answer**: the path of the instance of the place of an entry of an
 answer of `total` has no position `0` (`entry_path`), the premise `hP0` of `close_closedL` at
 `π₀ = e.place`. -/
-theorem entry_rootless {c : Ctx} {es : List Entry} {e : Entry} (hS : Setup c A L)
-    (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es) :
+theorem entry_rootless {c : Ctx} {es : List Entry} {e : Entry} (hS : Setup c A)
+    (hT : TotalLaw c es) (he : e ∈ es) :
     Segment.position 0 ∉ e.place.frame.instance.path :=
   entry_path hS hT.1 (TotalLaw.placedIn hT) he
 

@@ -1,5 +1,5 @@
 module
-public import Proofs.Query.RustGraphCore
+public import Generated.Funs
 
 /-! Histories of successful KeyTable calls, including duplicate keys. -/
 

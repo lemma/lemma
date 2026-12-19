@@ -1,6 +1,6 @@
 module
 
-public import Proofs.QueryRenameSit
+public import Proofs.Query.RustSearchTotalWit
 
 /-! **What a step reads after a prefix** (the prefix form of `step_hold`
 and of the ranks of `RankedWorld.step`).

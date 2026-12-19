@@ -178,10 +178,10 @@ theorem foldRest_of {w : World} {A : Annotations} {LL : Limits} {N : Nat}
       (heap.cells.val.length + foldGrowth R π πs (foldEnv ctx heap w R gs π πs Cost)) ∧
     foldGrowth R π πs (foldEnv ctx heap w R gs π πs Cost) ≤ foldDr w π Cr Cost := by
   have h55 : ledgerB w A N ≤ 2 ^ 55 := QueryLists.room_cells hplan
-  set L := foldEnv ctx heap w R gs π πs Cost
+  set := foldEnv ctx heap w R gs π πs Cost
   have hD := gs_le_asDem hfin E.hrr.1.2.1 hd
   have hlen := S.hlen
-  have growth : foldGrowth R π πs L ≤ foldNodes w π * (Cost + 5) := by
+  have growth : foldGrowth R π πs ≤ foldNodes w π * (Cost + 5) := by
     unfold foldGrowth
     split
     · rename_i gate
@@ -476,56 +476,56 @@ open Lemma.Link Lemma.Ir Lemma.Link.QueryAStep
 
 /-- **`stepQ` in the additive room, against objects**: `AbstractStepSpecG` in the world of `query`
 (`c.widening` on `ctx`), at `drAS` and the objects `givenOg`. -/
-theorem abstractStepSpecG_query {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {N : Nat}
+theorem abstractStepSpecG_query {ctx : eval.context.Ctx} {c : Ctx} {N : Nat}
     {Cr Cost Dx Ck : Place → Nat} (F : CtxFacts ctx c)
-    (hplan : (c.widening c.ann L).ctx.prog.queryRoom c.ann N ≤ Room.roomCap)
+    (hplan : (c.widening c.ann).ctx.prog.queryRoom c.ann N ≤ Room.roomCap)
     (hmax : Usize.max = 2 ^ 64 - 1)
-    (hS : ∀ π, OutcomeReach.Reached (c.widening c.ann L) c.ann π → ¬ π.IsElement →
-      StepStatic (c.widening c.ann L) c.ann N Cr Cost Ck π)
-    (hO : OtherPrem ctx (c.widening c.ann L) c.ann N Dx) :
-    AbstractStepSpecG ctx.program.exprs.nodes.val ctx (c.widening c.ann L) c.ann N
-      (drAS (c.widening c.ann L) Cr Cost Dx Ck) (givenOg (c.widening c.ann L)) :=
-  abstractStepSpecG_of (aStepCtx_widening F c.ann L) hplan hmax hS hO
+    (hS : ∀ π, OutcomeReach.Reached (c.widening c.ann) c.ann π → ¬ π.IsElement →
+      StepStatic (c.widening c.ann) c.ann N Cr Cost Ck π)
+    (hO : OtherPrem ctx (c.widening c.ann) c.ann N Dx) :
+    AbstractStepSpecG ctx.program.exprs.nodes.val ctx (c.widening c.ann) c.ann N
+      (drAS (c.widening c.ann) Cr Cost Dx Ck) (givenOg (c.widening c.ann)) :=
+  abstractStepSpecG_of (aStepCtx_widening F c.ann) hplan hmax hS hO
 
 /-- **`stepM` in the additive room, against objects**: `AbstractStepSpecG` in the world of `must`
 (`c.accepting` on `mustCtx ctx`), at `drAS` and the objects `givenOg`. -/
-theorem abstractStepSpecG_must {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {N : Nat}
+theorem abstractStepSpecG_must {ctx : eval.context.Ctx} {c : Ctx} {N : Nat}
     {Cr Cost Dx Ck : Place → Nat} (F : CtxFacts ctx c)
-    (hplan : (c.accepting c.ann L).ctx.prog.queryRoom c.ann N ≤ Room.roomCap)
+    (hplan : (c.accepting c.ann).ctx.prog.queryRoom c.ann N ≤ Room.roomCap)
     (hmax : Usize.max = 2 ^ 64 - 1)
-    (hS : ∀ π, OutcomeReach.Reached (c.accepting c.ann L) c.ann π → ¬ π.IsElement →
-      StepStatic (c.accepting c.ann L) c.ann N Cr Cost Ck π)
-    (hO : OtherPrem (mustCtx ctx) (c.accepting c.ann L) c.ann N Dx) :
-    AbstractStepSpecG ctx.program.exprs.nodes.val (mustCtx ctx) (c.accepting c.ann L) c.ann N
-      (drAS (c.accepting c.ann L) Cr Cost Dx Ck) (givenOg (c.accepting c.ann L)) :=
-  abstractStepSpecG_of (aStepCtx_accepting F c.ann L) hplan hmax hS hO
+    (hS : ∀ π, OutcomeReach.Reached (c.accepting c.ann) c.ann π → ¬ π.IsElement →
+      StepStatic (c.accepting c.ann) c.ann N Cr Cost Ck π)
+    (hO : OtherPrem (mustCtx ctx) (c.accepting c.ann) c.ann N Dx) :
+    AbstractStepSpecG ctx.program.exprs.nodes.val (mustCtx ctx) (c.accepting c.ann) c.ann N
+      (drAS (c.accepting c.ann) Cr Cost Dx Ck) (givenOg (c.accepting c.ann)) :=
+  abstractStepSpecG_of (aStepCtx_accepting F c.ann) hplan hmax hS hO
 
 /-- **`stepQ` in the additive room** (`AbstractStepSpecA`, the ledger form): from
 `abstractStepSpecG_query`, the objects `givenOg` charged as cells. -/
-theorem abstractStepSpecA_query {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {N : Nat}
+theorem abstractStepSpecA_query {ctx : eval.context.Ctx} {c : Ctx} {N : Nat}
     {Cr Cost Dx Ck : Place → Nat} (F : CtxFacts ctx c)
-    (hplan : (c.widening c.ann L).ctx.prog.queryRoom c.ann N ≤ Room.roomCap)
+    (hplan : (c.widening c.ann).ctx.prog.queryRoom c.ann N ≤ Room.roomCap)
     (hmax : Usize.max = 2 ^ 64 - 1)
-    (hS : ∀ π, OutcomeReach.Reached (c.widening c.ann L) c.ann π → ¬ π.IsElement →
-      StepStatic (c.widening c.ann L) c.ann N Cr Cost Ck π)
-    (hO : OtherPrem ctx (c.widening c.ann L) c.ann N Dx) :
-    AbstractStepSpecA ctx.program.exprs.nodes.val ctx (c.widening c.ann L) c.ann N
-      (fun π => drAS (c.widening c.ann L) Cr Cost Dx Ck π +
-        (givenOg (c.widening c.ann L) π).length) :=
+    (hS : ∀ π, OutcomeReach.Reached (c.widening c.ann) c.ann π → ¬ π.IsElement →
+      StepStatic (c.widening c.ann) c.ann N Cr Cost Ck π)
+    (hO : OtherPrem ctx (c.widening c.ann) c.ann N Dx) :
+    AbstractStepSpecA ctx.program.exprs.nodes.val ctx (c.widening c.ann) c.ann N
+      (fun π => drAS (c.widening c.ann) Cr Cost Dx Ck π +
+        (givenOg (c.widening c.ann) π).length) :=
   abstractStepSpecA_of_G (abstractStepSpecG_query F hplan hmax hS hO)
 
 /-- **`stepM` in the additive room** (`AbstractStepSpecA`): from `abstractStepSpecG_must`, the
 objects `givenOg` charged as cells. -/
-theorem abstractStepSpecA_must {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {N : Nat}
+theorem abstractStepSpecA_must {ctx : eval.context.Ctx} {c : Ctx} {N : Nat}
     {Cr Cost Dx Ck : Place → Nat} (F : CtxFacts ctx c)
-    (hplan : (c.accepting c.ann L).ctx.prog.queryRoom c.ann N ≤ Room.roomCap)
+    (hplan : (c.accepting c.ann).ctx.prog.queryRoom c.ann N ≤ Room.roomCap)
     (hmax : Usize.max = 2 ^ 64 - 1)
-    (hS : ∀ π, OutcomeReach.Reached (c.accepting c.ann L) c.ann π → ¬ π.IsElement →
-      StepStatic (c.accepting c.ann L) c.ann N Cr Cost Ck π)
-    (hO : OtherPrem (mustCtx ctx) (c.accepting c.ann L) c.ann N Dx) :
-    AbstractStepSpecA ctx.program.exprs.nodes.val (mustCtx ctx) (c.accepting c.ann L) c.ann N
-      (fun π => drAS (c.accepting c.ann L) Cr Cost Dx Ck π +
-        (givenOg (c.accepting c.ann L) π).length) :=
+    (hS : ∀ π, OutcomeReach.Reached (c.accepting c.ann) c.ann π → ¬ π.IsElement →
+      StepStatic (c.accepting c.ann) c.ann N Cr Cost Ck π)
+    (hO : OtherPrem (mustCtx ctx) (c.accepting c.ann) c.ann N Dx) :
+    AbstractStepSpecA ctx.program.exprs.nodes.val (mustCtx ctx) (c.accepting c.ann) c.ann N
+      (fun π => drAS (c.accepting c.ann) Cr Cost Dx Ck π +
+        (givenOg (c.accepting c.ann) π).length) :=
   abstractStepSpecA_of_G (abstractStepSpecG_must F hplan hmax hS hO)
 
 end Lemma.Link.QueryTop

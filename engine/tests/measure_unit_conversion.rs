@@ -735,6 +735,7 @@ fn precision_many_prime_cycles_explain_tip_only() {
         let graph = result.explain();
         assert_eq!(graph.root().unwrap().member.as_deref(), Some("final_step"));
         assert_eq!(graph.root().unwrap().format(), result.format());
+        document::assert_amount(result, "base", 37, 1);
         result.format().unwrap().to_owned()
     };
     let first = tip();
@@ -865,6 +866,7 @@ rule r: x as minute
     .evaluate("t", "2026", lemma_engine::data! {"x":5})
     .unwrap();
     assert_eq!(a["r"].format(), Some("5 minute"));
+    document::assert_amount(&a["r"], "minute", 5, 1);
 }
 
 #[test]

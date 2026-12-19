@@ -143,17 +143,17 @@ a list operator, closed below. -/
 theorem scopeA_scope_ok_loop {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hP : ProgramRep rp P) (sealed : Slice Bool)
     (hS : SealedRep sealed.val P A) (occs : Slice plan.occurrences.Occurrence)
-    (L : List (Expr × Nat × Bool × Ann))
+    (L : List (Expr × Bool × Ann))
     (hF : List.Forall₂ (OccurrenceRep rp ra) occs.val L) :
     plan.scope.scope_ok_loop rp sealed occs 0#usize ⦃ r => r = true ↔ ∀ o ∈ L,
       ∀ f n args, o.1 = .apply f n args →
-        f < P.definitions.length ∧ (o.2.2.1 = true → P.ClosedBelow A f args) ⦄ := by
+        f < P.definitions.length ∧ (o.2.1 = true → P.ClosedBelow A f args) ⦄ := by
   unfold plan.scope.scope_ok_loop
   have hl := hF.length_eq
   have hlen := hP.1.length_eq
   have h := scopeA_all_loop (n := occs.val.length) (plan.scope.scope_ok_loop.body rp sealed occs)
     (P := fun j => ∀ o, L[j]? = some o → ∀ f n args, o.1 = .apply f n args →
-        f < P.definitions.length ∧ (o.2.2.1 = true → P.ClosedBelow A f args)) ?_ ?_ 0#usize
+        f < P.definitions.length ∧ (o.2.1 = true → P.ClosedBelow A f args)) ?_ ?_ 0#usize
     (by simp)
   · refine spec_mono h ?_
     intro r hr
@@ -169,9 +169,9 @@ theorem scopeA_scope_ok_loop {rp : ir.program.Program} {ra : ir.annotations.Anno
     have hlt : i < Slice.len occs := by simpa [Slice.len, UScalar.lt_equiv] using hi
     simp only [hlt, ite_true]
     step as ⟨o, ho⟩
-    obtain ⟨hE, -, hb, -⟩ := forall₂_getElem hF hi (by omega)
+    obtain ⟨hE, hb, -⟩ := forall₂_getElem hF hi (by omega)
     have hE' : ExprRep rp.exprs.nodes.val o.expr.val L[i.val].1 := by rw [ho]; exact hE
-    have hb' : o.in_body = L[i.val].2.2.1 := by rw [ho]; exact hb
+    have hb' : o.in_body = L[i.val].2.1 := by rw [ho]; exact hb
     obtain ⟨n0, hn0⟩ := scopeA_exprrep_node hE'
     have hlt0 : o.expr.val < rp.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hn0).1
     step as ⟨nd, hnd⟩

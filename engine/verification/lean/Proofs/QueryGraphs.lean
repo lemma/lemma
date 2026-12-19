@@ -168,11 +168,11 @@ theorem tails_card (ps : Finset Key) :
 /-- Two exact, well-formed graphs for arbitrary accepted data, including
 amounts with no representation as Rust requests. Size is charged by pattern
 and by distinct remaining suffix, independent of concrete wildcard matches. -/
-theorem query_graphs {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
-    (hs : Setup c A L) (ht : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es) :
+theorem query_graphs {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
+    (hs : Setup c A) (ht : TotalLaw c es) (he : e ∈ es) :
     ∃ pn pk : Finset Key,
-      (∀ k, Needed c A L e.place k ↔ (graph pn).Spells k) ∧
-      (∀ k, Known c A L e.place k ↔ (graph pk).Spells k) ∧
+      (∀ k, Needed c A e.place k ↔ (graph pn).Spells k) ∧
+      (∀ k, Known c A e.place k ↔ (graph pk).Spells k) ∧
       (graph pn).size + (graph pk).size ≤
         2 + pn.card + pk.card + 2 * ((tails pn).card + (tails pk).card) := by
   obtain ⟨pn, hn⟩ := QueryFinite.needed_pattern hs ht he

@@ -17,7 +17,7 @@ namespace QueryDepthW
 
 namespace Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## Leaves -/
 
@@ -51,7 +51,7 @@ theorem RKB.stepR_self {M : Memo} {Φ : Frame}
     exact ⟨fun r hr => by simp at hr,
       fun v hv => by cases hv; exact .inst (RKB.frame_inst hG.inv.2)⟩
 
-theorem RKB.stepR_list (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {es : List Expr} {ty : Elem}
+theorem RKB.stepR_list (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {es : List Expr} {ty : Elem}
     {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .list es ty⟩ rs o) : RKStep w A M ⟨Φ, .list es ty⟩ rs o := by
   intro hG _
@@ -67,7 +67,7 @@ theorem RKB.stepR_list (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {es : List Exp
 
 /-! ## Strict operators of their parts -/
 
-theorem RKB.stepR_prim (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {op : Op} {es : List Expr}
+theorem RKB.stepR_prim (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {op : Op} {es : List Expr}
     {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .prim op es⟩ rs o) : RKStep w A M ⟨Φ, .prim op es⟩ rs o := by
   intro hG hm
@@ -81,7 +81,7 @@ theorem RKB.stepR_prim (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {op : Op} {es 
     exact ⟨hrd, RKB.strict_out hgs (RKB.memo_out hm hrd) ho
       (fun _ _ v hv => goodV_rigid (TS.GivenP.primOut_rigid hv))⟩
 
-theorem RKB.stepR_violate (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {g : Nat} {es : List Expr}
+theorem RKB.stepR_violate (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {g : Nat} {es : List Expr}
     {ty : Ty} {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .violate g es ty⟩ rs o) : RKStep w A M ⟨Φ, .violate g es ty⟩ rs o := by
   intro hG hm
@@ -113,7 +113,7 @@ theorem RKB.one_part {Φ : Frame} {e x : Expr} (hp : e.parts = [x]) :
   simp only [List.mem_singleton] at hr
   exact ⟨x, by simp, hr⟩
 
-theorem RKB.stepR_range (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {lo hi : Expr}
+theorem RKB.stepR_range (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {lo hi : Expr}
     {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .range lo hi⟩ rs o) : RKStep w A M ⟨Φ, .range lo hi⟩ rs o := by
   intro hG hm
@@ -124,7 +124,7 @@ theorem RKB.stepR_range (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {lo hi : Expr
     exact ⟨hrd, RKB.strict_out hgs (RKB.memo_out hm hrd) ho
       (fun _ hvs _ hv => RKB.rangeOut_good hvs hv)⟩
 
-theorem RKB.stepR_lower (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {e : Expr}
+theorem RKB.stepR_lower (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {e : Expr}
     {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .lower e⟩ rs o) : RKStep w A M ⟨Φ, .lower e⟩ rs o := by
   intro hG hm
@@ -135,7 +135,7 @@ theorem RKB.stepR_lower (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {e : Expr}
     exact ⟨hrd, RKB.strict_out hgs (RKB.memo_out hm hrd) ho
       (fun _ hvs _ hv => RKB.endOut_good hvs hv)⟩
 
-theorem RKB.stepR_upper (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {e : Expr}
+theorem RKB.stepR_upper (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {e : Expr}
     {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .upper e⟩ rs o) : RKStep w A M ⟨Φ, .upper e⟩ rs o := by
   intro hG hm
@@ -146,7 +146,7 @@ theorem RKB.stepR_upper (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {e : Expr}
     exact ⟨hrd, RKB.strict_out hgs (RKB.memo_out hm hrd) ho
       (fun _ hvs _ hv => RKB.endOut_good hvs hv)⟩
 
-theorem RKB.stepR_member (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {x r : Expr}
+theorem RKB.stepR_member (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {x r : Expr}
     {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .member x r⟩ rs o) : RKStep w A M ⟨Φ, .member x r⟩ rs o := by
   intro hG hm
@@ -157,7 +157,7 @@ theorem RKB.stepR_member (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {x r : Expr}
     exact ⟨hrd, RKB.strict_out hgs (RKB.memo_out hm hrd) ho
       (fun _ _ _ hv => RKB.memberOut_good hv)⟩
 
-theorem RKB.stepR_append (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {a b : Expr}
+theorem RKB.stepR_append (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {a b : Expr}
     {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .append a b⟩ rs o) : RKStep w A M ⟨Φ, .append a b⟩ rs o := by
   intro hG hm
@@ -168,7 +168,7 @@ theorem RKB.stepR_append (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {a b : Expr}
     exact ⟨hrd, RKB.strict_out hgs (RKB.memo_out hm hrd) ho
       (fun _ hvs _ hv => RKB.appendOut_good hvs hv)⟩
 
-theorem RKB.stepR_top (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l n : Expr}
+theorem RKB.stepR_top (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l n : Expr}
     {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .top l n⟩ rs o) : RKStep w A M ⟨Φ, .top l n⟩ rs o := by
   intro hG hm
@@ -179,7 +179,7 @@ theorem RKB.stepR_top (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l n : Expr}
     exact ⟨hrd, RKB.strict_out hgs (RKB.memo_out hm hrd) ho
       (fun _ hvs _ hv => RKB.topOut_good hvs hv)⟩
 
-theorem RKB.stepR_lookup (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {t : Expr} {ks : List Expr}
+theorem RKB.stepR_lookup (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {t : Expr} {ks : List Expr}
     {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .lookup t ks⟩ rs o) : RKStep w A M ⟨Φ, .lookup t ks⟩ rs o := by
   intro hG hm
@@ -197,7 +197,7 @@ theorem RKB.stepR_lookup (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {t : Expr} {
 
 /-! ## `and`, `or`, `choose` -/
 
-theorem RKB.stepR_and (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {es : List Expr}
+theorem RKB.stepR_and (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {es : List Expr}
     {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .and es⟩ rs o) : RKStep w A M ⟨Φ, .and es⟩ rs o := by
   intro hG _
@@ -209,7 +209,7 @@ theorem RKB.stepR_and (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {es : List Expr
         obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (TS.getJunction_sub hgj r hr)
         exact ⟨x, hx, rfl⟩), outRk_rigid (QuerySimStepList.junction_scalar ho)⟩
 
-theorem RKB.stepR_or (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {es : List Expr}
+theorem RKB.stepR_or (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {es : List Expr}
     {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .or es⟩ rs o) : RKStep w A M ⟨Φ, .or es⟩ rs o := by
   intro hG _
@@ -221,7 +221,7 @@ theorem RKB.stepR_or (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {es : List Expr}
         obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (TS.getJunction_sub hgj r hr)
         exact ⟨x, hx, rfl⟩), outRk_rigid (QuerySimStepList.junction_scalar ho)⟩
 
-theorem RKB.stepR_choose (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {d : Expr}
+theorem RKB.stepR_choose (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {d : Expr}
     {bs : List (Expr × Expr)} {ty : Ty} {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .choose d bs ty⟩ rs o) : RKStep w A M ⟨Φ, .choose d bs ty⟩ rs o := by
   intro hG hm

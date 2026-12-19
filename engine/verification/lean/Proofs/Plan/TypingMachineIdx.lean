@@ -9,18 +9,18 @@ namespace Lemma.Ir.Typing
 
 open Lemma.Ir
 
-theorem Ann.size_node (r l n t : Nat) (ps : List Ann) :
-    Ann.size (.node r l n t ps) = 1 + (ps.map Ann.size).sum := by
+theorem Ann.size_node (r l : Nat) (ps : List Ann) :
+    Ann.size (.node r l ps) = 1 + (ps.map Ann.size).sum := by
   rw [Ann.size]
   simp
 
 theorem Ann.size_eq (a : Ann) : a.size = 1 + (a.parts.map Ann.size).sum := by
   cases a with
-  | node r l n t ps => exact Ann.size_node r l n t ps
+  | node r l ps => exact Ann.size_node r l ps
 
 theorem Ann.size_pos (a : Ann) : 1 ≤ a.size := by
   cases a with
-  | node r l n t ps => rw [Ann.size_node]; omega
+  | node r l ps => rw [Ann.size_node]; omega
 
 theorem parts_length_lt (a : Ann) : a.parts.length < a.size := by
   have h : ∀ l : List Ann, l.length ≤ (l.map Ann.size).sum := by

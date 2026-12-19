@@ -1,9 +1,8 @@
 module
 public import Specification.Link.Plan
-public import Proofs.Plan.BoundRep
+public import Proofs.Math.Basic
 
-/-! Facts about indexing, saturation and sums that the proofs of the frames, the bound, the sizes,
-the lengths and the reports use. -/
+/-! Facts about indexing and sums that the proofs of the planner use. -/
 
 @[expose] public section
 
@@ -18,6 +17,16 @@ theorem slice_at {T : Type} {s : Slice T} (i : Usize) {x : T} (h : s.val[i.val]?
 theorem vec_idx {T : Type} {v : alloc.vec.Vec T} (i : Usize) {x : T} (h : v.val[i.val]? = some x) :
     alloc.vec.Vec.index_usize v i = ok x := by
   simp [alloc.vec.Vec.index_usize, h]
+
+theorem vec_at {T : Type} {v : alloc.vec.Vec T} (i : Usize) {x : T} (h : v.val[i.val]? = some x) :
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice T) v i = ok x := by
+  rw [alloc.vec.Vec.index_slice_index]
+  simp [alloc.vec.Vec.index_usize, h]
+
+theorem node_at {nodes : alloc.vec.Vec ir.program.Node} (i : Usize) {n : ir.program.Node}
+    (h : nodes.val[i.val]? = some n) :
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Node) nodes i = ok n :=
+  vec_at i h
 
 theorem vec_idx_mut {T : Type} {v : alloc.vec.Vec T} (i : Usize) {x : T}
     (h : v.val[i.val]? = some x) :
@@ -47,50 +56,25 @@ theorem take_succ_filter {α : Type} (p : α → Bool) (ls : List α) (j : Nat) 
   simp [List.filter_append]
   by_cases hp : p x = true <;> simp [hp]
 
-theorem clamp_add_cap' (S a : Nat) : min (min S planCap + a) planCap = min (S + a) planCap := by
-  omega
+theorem forall₂_getElem? {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
+    (h : List.Forall₂ R l m) {i : Nat} {a : α} (hi : l[i]? = some a) :
+    ∃ b, m[i]? = some b ∧ R a b := by
+  induction h generalizing i with
+  | nil => simp at hi
+  | cons hr _ ih =>
+    cases i with
+    | zero => simp at hi; subst hi; exact ⟨_, rfl, hr⟩
+    | succ i => simpa using ih (by simpa using hi)
 
-theorem clamp_mul_cap (F R : Nat) : min (min F planCap * R) planCap = min (F * R) planCap := by
-  by_cases hF : F ≤ planCap
-  · rw [min_eq_left hF]
-  · have hF' : planCap < F := by omega
-    rw [min_eq_right (by omega : planCap ≤ F)]
-    rcases Nat.eq_zero_or_pos R with hR | hR
-    · simp [hR]
-    · have h1 : planCap ≤ planCap * R := Nat.le_mul_of_pos_right _ hR
-      have h2 : planCap ≤ F * R := (by omega : planCap ≤ F).trans (Nat.le_mul_of_pos_right _ hR)
-      omega
-
-theorem natMin_eq (a b : Nat) : Nat.min a b = min a b := rfl
-
-theorem planCap_pos : 0 < planCap := by unfold planCap; omega
-
-theorem usize_lt_cap (x : Usize) : x.val < planCap := by
-  have h1 := x.hBounds
-  have h2 : UScalarTy.Usize.numBits ≤ 64 := by
-    cases System.Platform.numBits_eq <;> simp [UScalarTy.numBits, *]
-  have h3 : 2 ^ UScalarTy.Usize.numBits ≤ 2 ^ 64 := Nat.pow_le_pow_right (by omega) h2
-  have h4 : 2 ^ 64 < planCap := by unfold planCap; exact Nat.pow_lt_pow_right (by omega) (by omega)
-  omega
-
-theorem usize_le_cap (x : Usize) : x.val ≤ planCap := (usize_lt_cap x).le
-
-end Lemma.Link
-
-namespace Lemma.Link
-
-/-- The frames that an occurrence adds: its own and those of its scope (`Fv` is the scope's), with
-the sum saturated. -/
-theorem here_ex (o : plan.occurrences.Occurrence) (x : Expr × Nat × Bool × Ann) (F : Nat)
-    (Fv : U128) (hr2 : o.frames.val = min x.2.1 planCap) (hFv : Fv.val = min F planCap) :
-    ∃ here : U128, plan.bound.sat_add o.frames Fv = ok here ∧ here.val ≤ planCap ∧
-      ∀ S, min (min S planCap + here.val) planCap = min (S + occFrames F x) planCap := by
-  obtain ⟨here, hh, hv⟩ := Lemma.Proofs.spec_imp_exists (sat_add_spec o.frames Fv (by omega))
-  refine ⟨here, hh, by omega, ?_⟩
-  intro S
-  rw [hv, hr2, hFv]
-  simp only [occFrames]
-  omega
+theorem forall₂_getElem?' {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
+    (h : List.Forall₂ R l m) {i : Nat} {b : β} (hi : m[i]? = some b) :
+    ∃ a, l[i]? = some a ∧ R a b := by
+  induction h generalizing i with
+  | nil => simp at hi
+  | cons hr _ ih =>
+    cases i with
+    | zero => simp at hi; subst hi; exact ⟨_, rfl, hr⟩
+    | succ i => simpa using ih (by simpa using hi)
 
 theorem pl2_usize_max_64 (hp : Lemma.Ir.Platform64) : Usize.max = 2 ^ 64 - 1 := by
   have h : System.Platform.numBits = 64 := hp

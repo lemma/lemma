@@ -65,35 +65,35 @@ the widening world and the tables of the run (`QRun`), and the machine standing 
 `a` built so far, each node with an entry at the innermost root of its entry, the roots of the nodes
 fixed by the table `T` (`NodesFixed`). -/
 structure QueryRun (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (c : Lemma.Ir.Ctx)
-    (A : Annotations) (L : Limits) (e : Lemma.Ir.Entry) (heap0 : eval.heap.Heap) (st : RunState) :
+    (A : Annotations) (e : Lemma.Ir.Entry) (heap0 : eval.heap.Heap) (st : RunState) :
     Prop where
-  world : WorldRun nodes ctx (c.widening A L) true (QRun c A L e) heap0 st
+  world : WorldRun nodes ctx (c.widening A) true (QRun c A e) heap0 st
   mach : MachRep ctx.request.values.val st.heap st.ps st.M st.a
   entryBase : EntryBase st.a
-  fixed : NodesFixed (c.widening A L) st.T st.a
+  fixed : NodesFixed (c.widening A) st.T st.a
 
 /-- The world part of a run of `must` (the accepting world, the tables `MRun`): what the machine keeps besides its own stack. -/
 abbrev MustRun (nodes : List ir.program.Node) (ctx : eval.context.Ctx) (c : Lemma.Ir.Ctx)
-    (A : Annotations) (L : Limits) (e : Lemma.Ir.Entry) (heap0 : eval.heap.Heap) (st : RunState) :
+    (A : Annotations) (e : Lemma.Ir.Entry) (heap0 : eval.heap.Heap) (st : RunState) :
     Prop :=
-  WorldRun nodes ctx (c.accepting A L) false (MRun c A L e) heap0 st
+  WorldRun nodes ctx (c.accepting A) false (MRun c A e) heap0 st
 
 /-! ## What a state of the run gives at once -/
 
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {c : Lemma.Ir.Ctx}
-  {A : Annotations} {L : Limits} {e : Lemma.Ir.Entry} {heap0 : eval.heap.Heap} {st : RunState}
+  {A : Annotations} {e : Lemma.Ir.Entry} {heap0 : eval.heap.Heap} {st : RunState}
 
 /-- The places of the table of a state are distinct. -/
-theorem QueryRun.nodup (h : QueryRun nodes ctx c A L e heap0 st) : st.ps.Nodup :=
+theorem QueryRun.nodup (h : QueryRun nodes ctx c A e heap0 st) : st.ps.Nodup :=
   h.world.cw.rep.table.2.1
 
 /-- Node 0 of a state has the empty root and no entry. -/
-theorem QueryRun.node0 (h : QueryRun nodes ctx c A L e heap0 st) :
+theorem QueryRun.node0 (h : QueryRun nodes ctx c A e heap0 st) :
     0 < st.a.nodes ∧ st.a.base 0 = [] ∧ st.a.entry 0 = none :=
   QueryClose.node0 h.mach h.world.cw.wf
 
 /-- Every place met in a node of a state is a place of the table. -/
-theorem QueryRun.places_mem (h : QueryRun nodes ctx c A L e heap0 st) {n : Nat} {π : Place}
+theorem QueryRun.places_mem (h : QueryRun nodes ctx c A e heap0 st) {n : Nat} {π : Place}
     (hn : n < st.a.nodes) (hπ : π ∈ st.a.places n) : π ∈ st.ps := by
   have hl : n < st.M.out.places.val.length := by rw [h.mach.out.placesLen]; exact hn
   obtain ⟨xs, -, hids⟩ := h.mach.out.places n _ (List.getElem?_eq_getElem hl)

@@ -41,8 +41,8 @@ theorem f1_mapM_value_all {os : List Outcome} {xs : List Value}
 
 /-- What the answer that has a place says of the operands of a `prim` in the memo of another
 answer: they are bounded, and so is what the primitive gives of them. -/
-theorem f1_prim_side {c : Ctx} {L : Limits} {es E : List Entry} {Φ : Frame} {op : Op}
-    {xs : List Expr} (hS : Setup c c.ann L) (hA : IsAnswer c es) (hE : IsAnswer c E)
+theorem f1_prim_side {c : Ctx} {es E : List Entry} {Φ : Frame} {op : Op}
+    {xs : List Expr} (hS : Setup c c.ann) (hA : IsAnswer c es) (hE : IsAnswer c E)
     (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (hent : HasEntry E ⟨Φ, .prim op xs⟩) :
     ∀ (os' : List Outcome) (vals : List Value),
@@ -221,9 +221,9 @@ theorem f1_prim_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : ev
   exact prim_inputs_eq ctx heap memo place o _ reads hreads
 
 /-- The rule of `prim`. -/
-theorem f1_stepAt_prim {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem f1_stepAt_prim {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
-    {op : Op} {xs : List Expr} (henv : StepEnv ctx heap c L memo es)
+    {op : Op} {xs : List Expr} (henv : StepEnv ctx heap c memo es)
     (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.prim op xs))
     (hE : StepSide c (Memo.ofEntries es) ⟨Φ, .prim op xs⟩) :
@@ -251,7 +251,7 @@ theorem f1_stepAt_prim {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       have hvs' := f1_vals_of hvs
       obtain ⟨⟨r, heap'⟩, hr, hg, hrep⟩ := s1_spec_exists
         (prim_out_spec hp henv.2.1.2.2.2.2 henv.2.1.1 hwf henv.2.2.2.1 (f1_env_small henv) (by omega) hfr o
-          (alloc.vec.Vec.deref vs) xs' (dimensionRoom_of_values hroomE hvs') hvs' hside.1 (fun v hv => hside.2 _ hv))
+          (alloc.vec.Vec.deref vs) xs' (fun x _ => dimensionRoom x) hvs' hside.1 (fun v hv => hside.2 _ hv))
       refine ⟨?_, ?_⟩
       · intro o2 heap2 h2e
         rw [hr] at h2e
@@ -278,7 +278,7 @@ theorem f1_stepAt_prim {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
 
 theorem StepRefines.prim_proof : StepRefines.prim := by
   apply f1_stepAt_of_body Fam.prim (fun e he => by cases e <;> simp_all [Fam.prim])
-  intro ctx heap c L memo es place π henv hπ hfam hnum hE
+  intro ctx heap c memo es place π henv hπ hfam hnum hE
   obtain ⟨Φ, e⟩ := π
   obtain ⟨hfr, hex⟩ := hπ
   cases e with

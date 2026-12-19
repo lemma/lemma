@@ -1344,16 +1344,16 @@ table matches some values, and no values match the keys of two of its rows; an `
 value holds the rows of every element, in order; a `lookup` that gives a value gives the instance of
 the row whose key matches. It needs the reachability of the entries that the law of the sweep gives,
 and no plan, no request and no evidence. -/
-theorem listKeys {c : Ctx} {bound : Nat} {es : List Entry} (hL : SweepLaw c bound es) :
+theorem listKeys {c : Ctx} {bound : Nat} {es : List Entry} (hL : SweepLaw c es) :
     ListKeys c.prog es :=
   ListKeysProof.listKeys_of_reachable hL.1 hL.placedIn
 
 /-- The same for an answer of `eval`: its entries are for root places or read by a later one. -/
-theorem listKeys_eval {c : Ctx} {bound : Nat} {es : List Entry} (hL : EvalLaw c bound es) :
+theorem listKeys_eval {c : Ctx} {es : List Entry} (hL : EvalLaw c es) :
     ListKeys c.prog es := by
   refine ListKeysProof.listKeys_of_reachable hL.1 ?_
   intro i e he
-  rcases hL.2.2.2 i e he with hr | hr
+  rcases hL.2.2 i e he with hr | hr
   · exact Or.inl (PlacedIn.root hr)
   · exact Or.inr hr
 

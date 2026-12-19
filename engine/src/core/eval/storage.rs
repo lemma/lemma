@@ -1,10 +1,43 @@
 //! Checked growth of a vector. The host supplies its physical layout and allocation result.
 
 /// The first machine operation that could not be completed.
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Debug))]
 pub enum Stop {
     Index,
     Layout,
     Refused,
+}
+
+/// Whether what a run holds leaves indices for its next step: at most an eighth of those there are.
+/// A step adds less than the rest, so no index of it overflows.
+pub fn room(items: usize) -> Result<(), Stop> {
+    if items > usize::MAX / 8 {
+        Err(Stop::Index)
+    } else {
+        Ok(())
+    }
+}
+
+/// Whether one step can go through some items: at most a 64th of the indices there are, since a step
+/// adds several cells for each.
+pub fn step_room(items: usize) -> Result<(), Stop> {
+    if items > usize::MAX / 64 {
+        Err(Stop::Index)
+    } else {
+        Ok(())
+    }
+}
+
+/// Whether a run has indices for the exponents of the dimensions of a program: they are of any
+/// size, of up to 63 bits for each measure, so the measures are at most a 128th of the indices
+/// there are.
+pub fn measures_room(measures: usize) -> Result<(), Stop> {
+    if measures > usize::MAX / 128 {
+        Err(Stop::Index)
+    } else {
+        Ok(())
+    }
 }
 
 /// Both calls preserve the length and elements. A successful growth provides
@@ -53,5 +86,23 @@ pub fn reserve_index<T, M: Storage>(
     match index.checked_add(1) {
         Some(count) => reserve(host, cells, count),
         None => Err(Stop::Index),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_has_room_for_an_eighth_of_the_indices_and_a_step_for_a_64th() {
+        assert!(room(usize::MAX / 8).is_ok());
+        assert!(matches!(room(usize::MAX / 8 + 1), Err(Stop::Index)));
+        assert!(step_room(usize::MAX / 64).is_ok());
+        assert!(matches!(step_room(usize::MAX / 64 + 1), Err(Stop::Index)));
+        assert!(measures_room(usize::MAX / 128).is_ok());
+        assert!(matches!(
+            measures_room(usize::MAX / 128 + 1),
+            Err(Stop::Index)
+        ));
     }
 }

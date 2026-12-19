@@ -36,27 +36,27 @@ namespace MadeXProof
 
 open FrameHold Ren Demand QueryDepthW QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The check -/
 
 /-- **The check of the made instances of the widening world** with its own sources (`SrcW`): the
 frames of the entries of the answer satisfy it (a binder of an entry frame of the accepting
 world is an element of a list of the widening world, whose frame satisfies it). -/
-def madeXW (A : Annotations) (c : Ctx) (L : Limits) : FrameHold.Check :=
-  ⟨fun i => MadeX (c.widening A L) A (SrcW (c.widening A L) A) i ∧ (RegionL (c.widening A L)).inst i,
-    fun Φ op t j => (RegionL (c.widening A L)).bind Φ.instance t ∧
+def madeXW (A : Annotations) (c : Ctx) : FrameHold.Check :=
+  ⟨fun i => MadeX (c.widening A) A (SrcW (c.widening A) A) i ∧ (RegionL (c.widening A)).inst i,
+    fun Φ op t j => (RegionL (c.widening A)).bind Φ.instance t ∧
       ∀ j', j = j' + 1 → ∃ l b v ts, op.bodyOp? = some (l, b) ∧
-        SrcW (c.widening A L) A ⟨Φ, l⟩ v ∧ v.asList? = some ts ∧ ts[j']? = some t⟩
+        SrcW (c.widening A) A ⟨Φ, l⟩ v ∧ v.asList? = some ts ∧ ts[j']? = some t⟩
 
 /-- **The sources of the induction**: a source of the world, or, in the accepting world of the
 setup, a source of its widening world at a list place in a frame whose instance path has no
 position `0` and that satisfies the check of the widening world (`madeXW`). -/
-def SrcI (w : World) (A : Annotations) (c : Ctx) (L : Limits) (κ : Place) (v : Value) : Prop :=
-  SrcW w A κ v ∨ (Segment.position 0 ∉ κ.frame.instance.path ∧ w = c.accepting A L ∧
-    SrcW (c.widening A L) A κ v ∧ FrameHold.HoldF (madeXW A c L) κ.frame)
+def SrcI (w : World) (A : Annotations) (c : Ctx) (κ : Place) (v : Value) : Prop :=
+  SrcW w A κ v ∨ (Segment.position 0 ∉ κ.frame.instance.path ∧ w = c.accepting A ∧
+    SrcW (c.widening A) A κ v ∧ FrameHold.HoldF (madeXW A c) κ.frame)
 
-theorem srcC_of_srcI {c : Ctx} {κ : Place} {v : Value} (h : SrcI w A c L κ v) : SrcC w A c L κ v := by
+theorem srcC_of_srcI {c : Ctx} {κ : Place} {v : Value} (h : SrcI w A c κ v) : SrcC w A c κ v := by
   rcases h with h | ⟨-, hw, h, -⟩
   · exact .inl h
   · exact .inr ⟨hw, h⟩
@@ -64,10 +64,10 @@ theorem srcC_of_srcI {c : Ctx} {κ : Place} {v : Value} (h : SrcI w A c L κ v) 
 /-- **The check of the made instances**: an instance is made and in the regions without their roots;
 a binder holds only keys below each root on the path of its frame, and at a position `j + 1` it is
 the element `j` of a source value of the list place of its operator. -/
-def madeXC (w : World) (A : Annotations) (c : Ctx) (L : Limits) : FrameHold.Check :=
-  ⟨fun i => MadeX w A (SrcI w A c L) i ∧ (RegionL w).inst i,
+def madeXC (w : World) (A : Annotations) (c : Ctx) : FrameHold.Check :=
+  ⟨fun i => MadeX w A (SrcI w A c) i ∧ (RegionL w).inst i,
     fun Φ op t j => (RegionL w).bind Φ.instance t ∧
-      ∀ j', j = j' + 1 → ∃ l b v ts, op.bodyOp? = some (l, b) ∧ SrcI w A c L ⟨Φ, l⟩ v ∧
+      ∀ j', j = j' + 1 → ∃ l b v ts, op.bodyOp? = some (l, b) ∧ SrcI w A c ⟨Φ, l⟩ v ∧
         v.asList? = some ts ∧ ts[j']? = some t⟩
 
 /-! ## From a `FrameHold` check to a check of `FramesSited` -/
@@ -126,24 +126,24 @@ end ToR
 variable {c : Ctx}
 
 /-- A frame that satisfies `madeXC` is in the regions without their roots. -/
-theorem regionF {Φ : Frame} (h : HoldF (madeXC w A c L) Φ) : FramesSitedProof.HoldF (RegionL w) Φ :=
-  toRF (C := madeXC w A c L) (C' := RegionL w) (fun _ h => h.2) (fun _ _ _ _ h => h.1) h
+theorem regionF {Φ : Frame} (h : HoldF (madeXC w A c) Φ) : FramesSitedProof.HoldF (RegionL w) Φ :=
+  toRF (C := madeXC w A c) (C' := RegionL w) (fun _ h => h.2) (fun _ _ _ _ h => h.1) h
 
-theorem regionI {i : Instance} (h : HoldI (madeXC w A c L) i) : FramesSitedProof.HoldI (RegionL w) i :=
-  toRI (C := madeXC w A c L) (C' := RegionL w) (fun _ h => h.2) (fun _ _ _ _ h => h.1) h
+theorem regionI {i : Instance} (h : HoldI (madeXC w A c) i) : FramesSitedProof.HoldI (RegionL w) i :=
+  toRI (C := madeXC w A c) (C' := RegionL w) (fun _ h => h.2) (fun _ _ _ _ h => h.1) h
 
 /-- The binders of a frame that satisfies `madeXC` are the elements at their positions of sources. -/
-theorem idxS_of {Φ : Frame} (h : HoldF (madeXC w A c L) Φ) : IdxS (SrcI w A c L) Φ :=
+theorem idxS_of {Φ : Frame} (h : HoldF (madeXC w A c) Φ) : IdxS (SrcI w A c) Φ :=
   fun k _ j _ hk => (h.binds k _ hk).2 j rfl
 
-theorem madeX_of {Φ : Frame} (h : HoldF (madeXC w A c L) Φ) : MadeX w A (SrcI w A c L) Φ.instance :=
+theorem madeX_of {Φ : Frame} (h : HoldF (madeXC w A c) Φ) : MadeX w A (SrcI w A c) Φ.instance :=
   h.instance'.holds.1
 
 /-! ## The regions of what an application and a row make -/
 
 /-- The instance an application at a good place in a frame of the regions makes is in the regions
 (`worldCheck_regionL`'s `app`, which uses no outcome of the place). -/
-theorem regionL_app (E : Env w A L) {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
+theorem regionL_app (E : Env w A) {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
     (hg : GoodP w A ⟨Φ, .apply f n args⟩) (hF : FramesSitedProof.HoldF (RegionL w) Φ) :
     (RegionL w).inst (.mk f (Φ.instance.path ++ [.application n] ++
       Φ.positions.map Segment.position) (args.map fun a => (a.1, Thunk.pending a.2 Φ))) := by
@@ -186,12 +186,12 @@ theorem regionL_row {Φ : Frame} {l : Nat} {D : Definition} {m : MemberDecl} {dd
 
 /-- A thunk pending at the position `0` in a frame that satisfies `madeXC` satisfies its `bind`
 (the field `pend` of `worldCheckX`, which uses neither the operator nor a `present` source). -/
-theorem madeXC_pend (E : Env w A L) {Φ : Frame} {op l : Expr} (hF : HoldF (madeXC w A c L) Φ) :
-    (madeXC w A c L).bind Φ op (.pending l Φ) 0 :=
+theorem madeXC_pend (E : Env w A) {Φ : Frame} {op l : Expr} (hF : HoldF (madeXC w A c) Φ) :
+    (madeXC w A c).bind Φ op (.pending l Φ) 0 :=
   ⟨(worldCheck_regionL E).pend (regionF hF), fun j' hj' => by omega⟩
 
 /-- **The world keeps `madeXC`.** -/
-theorem worldCheckX (E : Env w A L) : WorldCheck w A (madeXC w A c L) where
+theorem worldCheckX (E : Env w A) : WorldCheck w A (madeXC w A c) where
   root := ⟨.root, (worldCheck_regionL E).root⟩
   app {Φ f n args} hg hF hm :=
     ⟨MadeX.app hg (idxS_of hF) (regionF hF) (madeX_of hF), (worldCheck_regionL E).app hg (regionF hF) hm⟩
@@ -218,7 +218,7 @@ section Swap
 
 variable {R R' : Key} {dd : Nat}
 
-theorem srcW_swap (E : Env w A L) (hO : OneClass w R R' dd) {Ψ : Frame} {l : Expr} {v : Value}
+theorem srcW_swap (E : Env w A) (hO : OneClass w R R' dd) {Ψ : Frame} {l : Expr} {v : Value}
     (h : SrcW w A ⟨Ψ, l⟩ v) (ho : oF (Ren.Below R R) Ψ) :
     SrcW w A ⟨rF (swapK R R') Ψ, l⟩ (rV (swapK R R') v) := by
   have hW := E.wlaws hO
@@ -236,16 +236,16 @@ theorem zero_of_below (hR : IsRoot w R dd) {Ψ : Frame} (ho : oF (Ren.Below R R)
   obtain ⟨q, l, rfl⟩ := hR.shape
   exact hp.subset (by simp)
 
-theorem srcI_swap (E : Env w A L) (hR : IsRoot w R dd) (hO : OneClass w R R' dd) {Ψ : Frame}
-    {l : Expr} {v : Value} (h : SrcI w A c L ⟨Ψ, l⟩ v) (ho : oF (Ren.Below R R) Ψ) :
-    SrcI w A c L ⟨rF (swapK R R') Ψ, l⟩ (rV (swapK R R') v) := by
+theorem srcI_swap (E : Env w A) (hR : IsRoot w R dd) (hO : OneClass w R R' dd) {Ψ : Frame}
+    {l : Expr} {v : Value} (h : SrcI w A c ⟨Ψ, l⟩ v) (ho : oF (Ren.Below R R) Ψ) :
+    SrcI w A c ⟨rF (swapK R R') Ψ, l⟩ (rV (swapK R R') v) := by
   rcases h with h | ⟨hpath, -⟩
   · exact .inl (srcW_swap E hO h ho)
   · exact absurd (zero_of_below hR ho) hpath
 
-theorem idxS_swap (E : Env w A L) (hR : IsRoot w R dd) (hO : OneClass w R R' dd) {Φ : Frame}
-    (h : IdxS (SrcI w A c L) Φ) (ho : oF (Ren.Below R R) Φ) :
-    IdxS (SrcI w A c L) (rF (swapK R R') Φ) := by
+theorem idxS_swap (E : Env w A) (hR : IsRoot w R dd) (hO : OneClass w R R' dd) {Φ : Frame}
+    (h : IdxS (SrcI w A c) Φ) (ho : oF (Ren.Below R R) Φ) :
+    IdxS (SrcI w A c) (rF (swapK R R') Φ) := by
   obtain ⟨i, bs, o⟩ := Φ
   have ho' := (oF_iff _ (.mk i bs o)).1 ho
   have e : rF (swapK R R') (.mk i bs o) =
@@ -275,9 +275,9 @@ theorem row_swap_path {p : Key} (hp : R <+: p) (x : Key) :
     List.drop_append_of_le_length hp.length_le]
 
 /-- **The swap of a root for its representative keeps a made instance below the root made.** -/
-theorem madeX_swap (E : Env w A L) {ch : Key → Key} (hch : ClassChoice w ch) (hR : IsRoot w R dd)
-    (hne : ch R ≠ R) {i : Instance} (h : MadeX w A (SrcI w A c L) i) :
-    oI (Ren.Below R R) i → MadeX w A (SrcI w A c L) (rI (swapK R (ch R)) i) := by
+theorem madeX_swap (E : Env w A) {ch : Key → Key} (hch : ClassChoice w ch) (hR : IsRoot w R dd)
+    (hne : ch R ≠ R) {i : Instance} (h : MadeX w A (SrcI w A c) i) :
+    oI (Ren.Below R R) i → MadeX w A (SrcI w A c) (rI (swapK R (ch R)) i) := by
   have hO := hch.rep R dd hR
   induction h with
   | root =>
@@ -358,11 +358,11 @@ theorem madeX_swap (E : Env w A L) {ch : Key → Key} (hch : ClassChoice w ch) (
     exact ih (oF_instance _ hoΦ)
 
 /-- **The swap of a root for its representative keeps `madeXC`** at a frame below the root. -/
-theorem madeXC_swap (E : Env w A L) {ch : Key → Key} (hch : ClassChoice w ch) (hR : IsRoot w R dd)
-    (hne : ch R ≠ R) {Φ : Frame} (hF : HoldF (madeXC w A c L) Φ) (ho : oF (Ren.Below R R) Φ) :
-    HoldF (madeXC w A c L) (rF (swapK R (ch R)) Φ) := by
+theorem madeXC_swap (E : Env w A) {ch : Key → Key} (hch : ClassChoice w ch) (hR : IsRoot w R dd)
+    (hne : ch R ≠ R) {Φ : Frame} (hF : HoldF (madeXC w A c) Φ) (ho : oF (Ren.Below R R) Φ) :
+    HoldF (madeXC w A c) (rF (swapK R (ch R)) Φ) := by
   have hO := hch.rep R dd hR
-  refine FrameHold.hold_rF (C := madeXC w A c L) (C' := madeXC w A c L) (K := Ren.Below R R)
+  refine FrameHold.hold_rF (C := madeXC w A c) (C' := madeXC w A c) (K := Ren.Below R R)
     (fun _ hi hoi =>
     ⟨madeX_swap E hch hR hne hi.1 hoi, instL_swap E hO hi.2 hoi⟩) (fun Ψ op t j hc hΨ ht => ?_) hF ho
   refine ⟨?_, fun j' hj' => ?_⟩
@@ -375,9 +375,9 @@ theorem madeXC_swap (E : Env w A L) {ch : Key → Key} (hch : ClassChoice w ch) 
 end Swap
 
 /-- Meeting a root keeps `madeXC`. -/
-theorem next_madeX (E : Env w A L) {ch : Key → Key} (hch : ClassChoice w ch) {R : Key} {π : Place}
+theorem next_madeX (E : Env w A) {ch : Key → Key} (hch : ClassChoice w ch) {R : Key} {π : Place}
     (hr : ch R ≠ R → ∃ dd, IsRoot w R dd) (hb : ch R ≠ R → oP (Ren.Below R R) π)
-    (hF : HoldF (madeXC w A c L) π.frame) : HoldF (madeXC w A c L) (next ch R π).frame := by
+    (hF : HoldF (madeXC w A c) π.frame) : HoldF (madeXC w A c) (next ch R π).frame := by
   by_cases he : ch R = R
   · rw [next_self he]
     exact hF
@@ -386,9 +386,9 @@ theorem next_madeX (E : Env w A L) {ch : Key → Key} (hch : ClassChoice w ch) {
     exact madeXC_swap E hch hR he hF (hb he)
 
 /-- **Canonicalizing keeps `madeXC`.** -/
-theorem canon_madeX (E : Env w A L) {ch : Key → Key} (hch : ClassChoice w ch) {s : Nat}
-    {π π' : Place} (h : Canon w ch s π π') (hF : HoldF (madeXC w A c L) π.frame) :
-    HoldF (madeXC w A c L) π'.frame := by
+theorem canon_madeX (E : Env w A) {ch : Key → Key} (hch : ClassChoice w ch) {s : Nat}
+    {π π' : Place} (h : Canon w ch s π π') (hF : HoldF (madeXC w A c) π.frame) :
+    HoldF (madeXC w A c) π'.frame := by
   induction h with
   | stop => exact hF
   | swap _ _ hr hb _ ih => exact ih (next_madeX E hch hr hb hF)
@@ -400,45 +400,45 @@ theorem zero_of_rootAt {k : Key} {n : Nat} (h : RootAt k n) : Segment.position 0
   exact List.mem_of_getElem? h2
 
 /-- The sources of the widening world are its own sources (`SrcW`). -/
-theorem srcW_of_srcI_wid {κ : Place} {v : Value} (h : SrcI (c.widening A L) A c L κ v) :
-    SrcW (c.widening A L) A κ v := by
+theorem srcW_of_srcI_wid {κ : Place} {v : Value} (h : SrcI (c.widening A) A c κ v) :
+    SrcW (c.widening A) A κ v := by
   rcases h with h | ⟨-, -, h, -⟩ <;> exact h
 
 /-- **`madeXC` of the widening world is its check with its own sources** (`madeXW`). -/
-theorem madeXW_of_wid {Φ : Frame} (h : HoldF (madeXC (c.widening A L) A c L) Φ) :
-    HoldF (madeXW A c L) Φ := by
-  refine HoldF.mono (C := madeXC (c.widening A L) A c L) (C' := madeXW A c L) (fun i hi => ⟨hi.1.mono fun _ _ h => srcW_of_srcI_wid h, hi.2⟩)
+theorem madeXW_of_wid {Φ : Frame} (h : HoldF (madeXC (c.widening A) A c) Φ) :
+    HoldF (madeXW A c) Φ := by
+  refine HoldF.mono (C := madeXC (c.widening A) A c) (C' := madeXW A c) (fun i hi => ⟨hi.1.mono fun _ _ h => srcW_of_srcI_wid h, hi.2⟩)
     (fun Ψ op t j hb => ⟨hb.1, fun j' hj' => ?_⟩) h
   obtain ⟨l, b, v, ts, hbo, hs, hv, ht⟩ := hb.2 j' hj'
   exact ⟨l, b, v, ts, hbo, srcW_of_srcI_wid hs, hv, ht⟩
 
-theorem madeXC_wid_of_W {Φ : Frame} (h : HoldF (madeXW A c L) Φ) :
-    HoldF (madeXC (c.widening A L) A c L) Φ := by
-  refine HoldF.mono (C := madeXW A c L) (C' := madeXC (c.widening A L) A c L) (fun i hi => ⟨hi.1.mono fun _ _ h => .inl h, hi.2⟩)
+theorem madeXC_wid_of_W {Φ : Frame} (h : HoldF (madeXW A c) Φ) :
+    HoldF (madeXC (c.widening A) A c) Φ := by
+  refine HoldF.mono (C := madeXW A c) (C' := madeXC (c.widening A) A c) (fun i hi => ⟨hi.1.mono fun _ _ h => .inl h, hi.2⟩)
     (fun Ψ op t j hb => ⟨hb.1, fun j' hj' => ?_⟩) h
   obtain ⟨l, b, v, ts, hbo, hs, hv, ht⟩ := hb.2 j' hj'
   exact ⟨l, b, v, ts, hbo, .inl hs, hv, ht⟩
 
 /-- The frame of every entry of the answer of `total` satisfies `madeXC`, given the sources of the
 binders of the entry frames. -/
-theorem entry_holdG {es : List Entry} {e : Entry} (hS : Setup c A L)
-    (hw : w = c.widening A L ∨ w = c.accepting A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem entry_holdG {es : List Entry} {e : Entry} (hS : Setup c A)
+    (hw : w = c.widening A ∨ w = c.accepting A) (hT : TotalLaw c es)
     (hsrc : ∀ (Φ : Frame) (op l : Expr) (v : Value), HasEntry es ⟨Φ, op⟩ →
-      Segment.position 0 ∉ Φ.instance.path → SrcW (c.widening A L) A ⟨Φ, l⟩ v →
-        SrcI w A c L ⟨Φ, l⟩ v)
-    (he : e ∈ es) : HoldF (madeXC w A c L) e.place.frame := by
-  have E : Env w A L := by rcases hw with rfl | rfl; exacts [env_widening hS, env_accepting hS]
+      Segment.position 0 ∉ Φ.instance.path → SrcW (c.widening A) A ⟨Φ, l⟩ v →
+        SrcI w A c ⟨Φ, l⟩ v)
+    (he : e ∈ es) : HoldF (madeXC w A c) e.place.frame := by
+  have E : Env w A := by rcases hw with rfl | rfl; exacts [env_widening hS, env_accepting hS]
   have hA := hT.1
   have hall := hT.placedIn
   have hprog : w.ctx.prog = c.prog := by rcases hw with rfl | rfl <;> rfl
   have hgood : ∀ a ∈ es, GoodP w A a.place := by
     rcases hw with rfl | rfl
-    · exact QueryDepthW.Rank.answer_good_widening hS (chOf c A L) hT
-    · exact QueryDepthW.Rank.answer_good_accepting hS (chOfA c A L) hT
+    · exact QueryDepthW.Rank.answer_good_widening hS (chOf c A) hT
+    · exact QueryDepthW.Rank.answer_good_accepting hS (chOfA c A) hT
   have hbind : ∀ (Φ : Frame) (op l b : Expr) (v : Value) (ts : List Thunk) (t : Thunk) (j : Nat)
       (a : Entry), HasEntry es ⟨Φ, op⟩ → op.bodyOp? = some (l, b) → a ∈ es →
       a.place = ⟨Φ, l⟩ → a.outcome = .val v → v.asList? = some ts → ts[j]? = some t →
-      (madeXC w A c L).bind Φ op t (j + 1) := by
+      (madeXC w A c).bind Φ op t (j + 1) := by
     intro Φ op l b v ts t j a hE hb ham hap hao hv ht
     obtain ⟨e', he', hep⟩ := hE
     have hpath : Segment.position 0 ∉ Φ.instance.path := by
@@ -449,32 +449,32 @@ theorem entry_holdG {es : List Entry} {e : Entry} (hS : Setup c A L)
     have : j = j' := Nat.succ.inj hj'
     subst this
     obtain ⟨k, hka⟩ := List.mem_iff_getElem?.mp ham
-    have hmo : MayOut (c.widening A L) ⟨Φ, l⟩ (.val v) := by
+    have hmo : MayOut (c.widening A) ⟨Φ, l⟩ (.val v) := by
       have := ReachHold.entries_mayOut_widening hS hT k a hka
       rw [hap, hao] at this
       exact this
-    have hgw : GoodP (c.widening A L) A ⟨Φ, l⟩ := by
-      have := QueryDepthW.Rank.answer_good_widening hS (chOf c A L) hT a ham
+    have hgw : GoodP (c.widening A) A ⟨Φ, l⟩ := by
+      have := QueryDepthW.Rank.answer_good_widening hS (chOf c A) hT a ham
       rw [hap] at this
       exact this
-    have hnc : ¬ (c.widening A L).Changes ⟨Φ, l⟩ := by
+    have hnc : ¬ (c.widening A).Changes ⟨Φ, l⟩ := by
       intro hch
       have hmb := QueryDepthW.Fix.fix_changes (QueryDepthW.Fix.fix_exists hS) hch
       have := not_mayBePresent_total hS hT ham (by rw [hao]; exact val_not_present v)
       rw [hap] at this
       exact this hmb
-    have hsw : SrcW (c.widening A L) A ⟨Φ, l⟩ v := ⟨hgw, hnc, hmo⟩
+    have hsw : SrcW (c.widening A) A ⟨Φ, l⟩ v := ⟨hgw, hnc, hmo⟩
     exact ⟨l, b, v, ts, hb, hsrc Φ op l v ⟨e', he', hep⟩ hpath hsw, hv, ht⟩
-  have hroot : (madeXC w A c L).inst (.mk c.prog.root [] []) := by
+  have hroot : (madeXC w A c).inst (.mk c.prog.root [] []) := by
     rw [← hprog]
     exact ⟨.root, (worldCheck_regionL E).root⟩
-  refine (ReachHold.placedIn_holdF (C := madeXC w A c L) (HoldI.mk hroot (by simp))
+  refine (ReachHold.placedIn_holdF (C := madeXC w A c) (HoldI.mk hroot (by simp))
     (fun i x hi hM hF => ?_) (fun Φ op l b v ts t j hE _ hb hl hv ht => ?_)).all hA hall e he
   · have hmem := List.mem_of_getElem? hi
     have hgx := hgood x hmem
     obtain ⟨⟨Φ, ex⟩, o, rds⟩ := x
     have hs := hA.2 i _ hi
-    refine step_hold (C := madeXC w A c L) hroot (fun f n args hex => ?_)
+    refine step_hold (C := madeXC w A c) hroot (fun f n args hex => ?_)
       (fun l fb D m dd n hex hD hm hT _ _ j _ => ?_) (fun l b v ts hb hl hv j t ht => ?_) hM hF hs
     · simp only at hex
       subst hex
@@ -488,14 +488,14 @@ theorem entry_holdG {es : List Entry} {e : Entry} (hS : Setup c A L)
 
 /-- **The frame of every entry of the answer of `total` satisfies `madeXC`**, in the widening world
 and in the accepting world of the setup. -/
-theorem entry_holdX {es : List Entry} {e : Entry} (hS : Setup c A L)
-    (hw : w = c.widening A L ∨ w = c.accepting A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : HoldF (madeXC w A c L) e.place.frame := by
+theorem entry_holdX {es : List Entry} {e : Entry} (hS : Setup c A)
+    (hw : w = c.widening A ∨ w = c.accepting A) (hT : TotalLaw c es)
+    (he : e ∈ es) : HoldF (madeXC w A c) e.place.frame := by
   rcases hw with rfl | rfl
   · exact entry_holdG hS (.inl rfl) hT (fun _ _ _ _ _ _ hsw => .inl hsw) he
   · refine entry_holdG hS (.inr rfl) hT (fun Φ op l v hE hpath hsw => ?_) he
     obtain ⟨e', he', hep⟩ := hE
-    have h := madeXW_of_wid (entry_holdG (w := c.widening A L) hS (.inl rfl) hT
+    have h := madeXW_of_wid (entry_holdG (w := c.widening A) hS (.inl rfl) hT
       (fun _ _ _ _ _ _ hsw => .inl hsw) he')
     rw [hep] at h
     exact .inr ⟨hpath, rfl, hsw, h⟩
@@ -504,9 +504,9 @@ theorem entry_holdX {es : List Entry} {e : Entry} (hS : Setup c A L)
 
 /-- **A read after outcomes of the world at a reached place in a frame that satisfies `madeXC` is in
 such a frame.** -/
-theorem readsAfter_holdX (E : Env w A L) {π σ : Place} (hπ : OutcomeReach.Reached w A π)
-    (hF : HoldF (madeXC w A c L) π.frame) (hr : OutcomeReach.ReadsAfter w π σ) :
-    HoldF (madeXC w A c L) σ.frame := by
+theorem readsAfter_holdX (E : Env w A) {π σ : Place} (hπ : OutcomeReach.Reached w A π)
+    (hF : HoldF (madeXC w A c) π.frame) (hr : OutcomeReach.ReadsAfter w π σ) :
+    HoldF (madeXC w A c) σ.frame := by
   obtain ⟨hel, hch, M, rs, o, k, hs, hk, hpre⟩ := hr
   have hgood : ∀ r ∈ rs.take k, GoodP w A r := fun r hr => by
     obtain ⟨i, hi, hri⟩ := take_index hr
@@ -526,8 +526,8 @@ theorem readsAfter_holdX (E : Env w A L) {π σ : Place} (hπ : OutcomeReach.Rea
   subst this
   exact ⟨l, b, v, ts, hb, .inl ⟨hgood _ hp, hch l b hb, hm⟩, hv, ht⟩
 
-theorem mustNeeds_holdX (E : Env w A L) {π σ : Place} (hg : GoodP w A π)
-    (hF : HoldF (madeXC w A c L) π.frame) (h : MustNeeds w π σ) : HoldF (madeXC w A c L) σ.frame :=
+theorem mustNeeds_holdX (E : Env w A) {π σ : Place} (hg : GoodP w A π)
+    (hF : HoldF (madeXC w A c) π.frame) (h : MustNeeds w π σ) : HoldF (madeXC w A c) σ.frame :=
   ReachHold.mustNeeds_holdF E (worldCheckX E) hg hF h
 
 /-- **Every frame of a place that the query reaches satisfies `madeXC`**, with the setup of the
@@ -568,14 +568,14 @@ satisfy `madeXC`** of a setup of the world (`chainMadeX` takes their instances).
 theorem chainHoldX (π : Place) (M : Memo) (rs : List Place) (o : Outcome) (hπ : Reached w A π)
     (hel : ¬ π.IsElement) (hch : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩)
     (hs : Step w.ctx M π rs o) (hv : QueryDepthW.Family.Valid w M rs) :
-    ∃ (c : Ctx) (L : Limits), Setup c A L ∧ (w = c.widening A L ∨ w = c.accepting A L) ∧
-      ChainsHold (fun cs => ∀ ρ ∈ cs, HoldF (madeXC w A c L) ρ.frame) M π := by
+    ∃ (c : Ctx), Setup c A ∧ (w = c.widening A ∨ w = c.accepting A) ∧
+      ChainsHold (fun cs => ∀ ρ ∈ cs, HoldF (madeXC w A c) ρ.frame) M π := by
   obtain ⟨c, L', hS, hw, hF⟩ := reachedHoldX hπ
   refine ⟨c, L', hS, hw, ?_⟩
   have E : Env w A L' := by rcases hw with rfl | rfl; exacts [env_widening hS, env_accepting hS]
   have H := worldCheckX (c := c) E
   have hg := reached_good hπ
-  obtain ⟨L, HT⟩ := RankPrefix.reached_hyp hπ
+  obtain ⟨HT⟩ := RankPrefix.reached_hyp hπ
   have hrd := (QueryDepthW.Rank.stepR HT hs hg (RankPrefix.rkMemo_of HT hv)).1
   have hP : ∀ t cs, ChainT t cs → HoldT (madeXC w A c L') t →
       ∀ ρ ∈ cs, HoldF (madeXC w A c L') ρ.frame :=

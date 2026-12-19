@@ -21,7 +21,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Ir.FramesSitedProof Lemma.Link.RoomLedger
 
 variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {w : World}
-  {A : Annotations} {L : Limits} {wid : Bool}
+  {A : Annotations} {wid : Bool}
 
 /-- **`CloseInvL` of the start**: nothing met. -/
 theorem closeInvL_init {π₀ : Place} {vals : List eval.request.ReqVal} {kind : ClosureKind}
@@ -102,7 +102,7 @@ theorem closeInvL_route {π₀ : Place} {vals : List eval.request.ReqVal} {kind 
 /-- **`close` in the ledger** of the entry `π₀` (the place of `q`) for the closure `k` of the kind `kind`: in a
 step of the world of the run of `π₀`, the closure returned `M.out` with `CloseInvL` and an empty
 work list. -/
-theorem close_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
+theorem close_specL (E : Demand.Env w A) (hwe : WfExprs nodes)
     (hsite : SiteSpec nodes ctx w) (hN : ctx.program.exprs.nodes.val = nodes)
     (hca : Encode.CtxAgree ctx w.ctx.prog w.ctx.ann) (ho : OpenOf w wid) {π₀ : Place}
     (hGM : ∀ T, GR w π₀ T → GoodMet w T) (hTC : ∀ T, GR w π₀ T → TabCover Λ.U w T)

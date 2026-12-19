@@ -1,5 +1,5 @@
 module
-public import Proofs.FiniteRequest
+public import Specification.Ir.Theorems
 public import Proofs.RankOcc
 
 /-! The order of places (`Ranked`): a place that reads nothing is below every other; then the
@@ -60,7 +60,7 @@ noncomputable def Ctx.keysBelow (c : Ctx) (p : Key) : Nat :=
 
 /-- A row of an instance has fewer keys of the request below it than the instance, when the request
 has a key for the list the row is of. -/
-theorem Ctx.FiniteIntake.row_lt {c : Ctx} (h : c.FiniteIntake) {p : Key} {l j : Nat}
+theorem Ctx.Intake.row_lt {c : Ctx} (h : c.Intake) {p : Key} {l j : Nat}
     (hl : c.req (p ++ [.label l]) ≠ none) :
     c.keysBelow (p ++ [.label l, .position j]) < c.keysBelow p := by
   unfold Ctx.keysBelow
@@ -77,9 +77,9 @@ theorem Ctx.FiniteIntake.row_lt {c : Ctx} (h : c.FiniteIntake) {p : Key} {l j : 
 /-- The ranks and layers of the occurrences of a place that are tied to its frame. The size of a
 unit that a unit or a supplied amount reads has the rank of the unit. -/
 def Ctx.Tied (c : Ctx) (A : Annotations) (π : Place) (r l : Nat) : Prop :=
-  ∃ (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
+  ∃ (d : Nat) (Γ : Scope) (ops : List (Nat × Nat)) (a : Ann),
     d = π.frame.instance.definition ∧
-    OccR c.prog A d Γ ns ops π.frame.operators π.frame.owner π.expr a ∧
+    OccR c.prog A d Γ ops π.frame.operators π.frame.owner π.expr a ∧
       match π.expr with
       | .sizeOf m u => r = A.unitRank π.frame.instance.definition m u ∧ l = 0
       | _ => a.rank = r ∧ a.layer = l
@@ -156,19 +156,19 @@ theorem Ctx.key_lt {c : Ctx} {A : Annotations} {π π' : Place} (hne : ∃ r l, 
 
 /-- The tied occurrence of a place that is no size is an occurrence of its expression. -/
 theorem Ctx.tied_of_occ {c : Ctx} {A : Annotations} {π : Place} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {ops : List (Nat × Nat)} {a : Ann} (hs : ∀ m u, π.expr ≠ .sizeOf m u)
+    {ops : List (Nat × Nat)} {a : Ann} (hs : ∀ m u, π.expr ≠ .sizeOf m u)
     (hd : d = π.frame.instance.definition)
-    (h : OccR c.prog A d Γ ns ops π.frame.operators π.frame.owner π.expr a) :
+    (h : OccR c.prog A d Γ ops π.frame.operators π.frame.owner π.expr a) :
     c.Tied A π a.rank a.layer := by
-  refine ⟨d, Γ, ns, ops, a, hd, h, ?_⟩
+  refine ⟨d, Γ, ops, a, hd, h, ?_⟩
   rcases π with ⟨Φ, e⟩
   cases e <;> first | exact ⟨rfl, rfl⟩ | exact absurd rfl (hs _ _)
 
 /-- A part of a tied expression, with no body and no `given`, in the same frame, is tied below it. -/
 theorem Ctx.tied_part {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog A) {Φ : Frame}
-    {e p : Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {a : Ann}
+    {e p : Expr} {d : Nat} {Γ : Scope} {ops : List (Nat × Nat)} {a : Ann}
     (hd : d = Φ.instance.definition)
-    (h : OccR c.prog A d Γ ns ops Φ.operators Φ.owner e a) (hp : p ∈ e.parts)
+    (h : OccR c.prog A d Γ ops Φ.operators Φ.owner e a) (hp : p ∈ e.parts)
     (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven) (hs : ∀ m u, p ≠ .sizeOf m u) :
     ∃ pa : Ann, c.Tied A ⟨Φ, p⟩ pa.rank pa.layer ∧ pa.Below a := by
   obtain ⟨pa, hmem, hb⟩ := (h.ranked hR).exists_part hp
@@ -176,9 +176,9 @@ theorem Ctx.tied_part {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog A) 
 
 /-- The list operand of a tied list operator, in the same frame, is tied below it. -/
 theorem Ctx.tied_operand {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog A) {Φ : Frame}
-    {e l b : Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {a : Ann}
+    {e l b : Expr} {d : Nat} {Γ : Scope} {ops : List (Nat × Nat)} {a : Ann}
     (hd : d = Φ.instance.definition)
-    (h : OccR c.prog A d Γ ns ops Φ.operators Φ.owner e a) (hb : e.bodyOp? = some (l, b))
+    (h : OccR c.prog A d Γ ops Φ.operators Φ.owner e a) (hb : e.bodyOp? = some (l, b))
     (hs : ∀ m u, l ≠ .sizeOf m u) :
     ∃ al : Ann, c.Tied A ⟨Φ, l⟩ al.rank al.layer ∧ al.Below a := by
   have hr := h.ranked hR
@@ -191,9 +191,9 @@ theorem Ctx.tied_operand {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog 
 
 /-- The body of a tied list operator, in the frame extended by an element, is tied below it. -/
 theorem Ctx.tied_body {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog A) {Φ : Frame}
-    {e l b : Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {a : Ann}
+    {e l b : Expr} {d : Nat} {Γ : Scope} {ops : List (Nat × Nat)} {a : Ann}
     (hd : d = Φ.instance.definition)
-    (h : OccR c.prog A d Γ ns ops Φ.operators Φ.owner e a) (hb : e.bodyOp? = some (l, b))
+    (h : OccR c.prog A d Γ ops Φ.operators Φ.owner e a) (hb : e.bodyOp? = some (l, b))
     (hs : ∀ m u, b ≠ .sizeOf m u) (t : Thunk) (j : Nat) :
     ∃ ab : Ann, c.Tied A ⟨Φ.extend e t j, b⟩ ab.rank ab.layer ∧ ab.Below a := by
   have hr := h.ranked hR
@@ -211,7 +211,7 @@ theorem Ctx.lower_part {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog A)
     (hs : ∀ m u, p ≠ .sizeOf m u) (hse : ∀ m u, e ≠ .sizeOf m u)
     (hne : ∃ r l, c.Tied A ⟨Φ, e⟩ r l) (hnt : ¬ (⟨Φ, e⟩ : Place).Term c) :
     c.Lower A ⟨Φ, p⟩ ⟨Φ, e⟩ := by
-  refine Ctx.key_lt hne hnt fun r l ⟨d, Γ, ns, ops, a, hd, hocc, hm⟩ => ?_
+  refine Ctx.key_lt hne hnt fun r l ⟨d, Γ, ops, a, hd, hocc, hm⟩ => ?_
   have hm' : a.rank = r ∧ a.layer = l := by
     cases e <;> first | exact hm | exact absurd rfl (hse _ _)
   obtain ⟨pa, hpa, hb⟩ := Ctx.tied_part hR hd hocc hp hn hg hs
@@ -226,7 +226,7 @@ theorem Ctx.lower_operand {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog
     (hse : ∀ m u, e ≠ .sizeOf m u)
     (hne : ∃ r l, c.Tied A ⟨Φ, e⟩ r l) (hnt : ¬ (⟨Φ, e⟩ : Place).Term c) :
     c.Lower A ⟨Φ, l⟩ ⟨Φ, e⟩ := by
-  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ns, ops, a, hd, hocc, hm⟩ => ?_
+  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ops, a, hd, hocc, hm⟩ => ?_
   have hm' : a.rank = r ∧ a.layer = l' := by
     cases e <;> first | exact hm | exact absurd rfl (hse _ _)
   obtain ⟨pa, hpa, hb⟩ := Ctx.tied_operand hR hd hocc hb hs
@@ -241,7 +241,7 @@ theorem Ctx.lower_body {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog A)
     (hse : ∀ m u, e ≠ .sizeOf m u) (t : Thunk) (j : Nat)
     (hne : ∃ r l, c.Tied A ⟨Φ, e⟩ r l) (hnt : ¬ (⟨Φ, e⟩ : Place).Term c) :
     c.Lower A ⟨Φ.extend e t j, b⟩ ⟨Φ, e⟩ := by
-  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ns, ops, a, hd, hocc, hm⟩ => ?_
+  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ops, a, hd, hocc, hm⟩ => ?_
   have hm' : a.rank = r ∧ a.layer = l' := by
     cases e <;> first | exact hm | exact absurd rfl (hse _ _)
   obtain ⟨pa, hpa, hb⟩ := Ctx.tied_body hR hd hocc hb hs t j
@@ -257,7 +257,7 @@ theorem Ctx.lower_name {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog A)
     (hs : ∀ m' u, m.expr ≠ .sizeOf m' u)
     (hne : ∃ r l', c.Tied A ⟨Φ, .name l⟩ r l') (hnt : ¬ (⟨Φ, .name l⟩ : Place).Term c) :
     c.Lower A ⟨Φ.instance.frame l, m.expr⟩ ⟨Φ, .name l⟩ := by
-  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ns, ops, a, hd, hocc, hm'⟩ => ?_
+  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ops, a, hd, hocc, hm'⟩ => ?_
   have hm' : a.rank = r ∧ a.layer = l' := hm'
   have hb := (hocc.ranked hR).name_inv
   have hdef := hocc.definition
@@ -266,7 +266,7 @@ theorem Ctx.lower_name {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog A)
   have hd' : d = Φ.instance.definition := hd
   subst hd'
   rw [hdef] at hb
-  have hocc' : OccR c.prog A Φ.instance.definition ⟨Φ.instance.definition, []⟩ [] []
+  have hocc' : OccR c.prog A Φ.instance.definition ⟨Φ.instance.definition, []⟩ []
       (Φ.instance.frame l).operators (Φ.instance.frame l).owner m.expr
       (A.member Φ.instance.definition m.label) := by
     rw [Instance.frame] at *
@@ -299,10 +299,10 @@ theorem Ctx.lower_sizeOf {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog 
     (hΦ : Φ = Φ.instance.sizeFrame) (hs : ∀ m' u', e ≠ .sizeOf m' u')
     (hne : ∃ r l', c.Tied A ⟨Φ, .sizeOf m u⟩ r l') (hnt : ¬ (⟨Φ, .sizeOf m u⟩ : Place).Term c) :
     c.Lower A ⟨Φ, e⟩ ⟨Φ, .sizeOf m u⟩ := by
-  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ns, ops, a, hd, hocc, hm'⟩ => ?_
+  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ops, a, hd, hocc, hm'⟩ => ?_
   have hm'' : r = A.unitRank Φ.instance.definition m u ∧ l' = 0 := hm'
   obtain ⟨t, ht, row, hr, rfl, rfl, rfl⟩ := Definition.size_mem he
-  have hocc' : OccR c.prog A Φ.instance.definition ⟨Φ.instance.definition, []⟩ [] []
+  have hocc' : OccR c.prog A Φ.instance.definition ⟨Φ.instance.definition, []⟩ []
       Φ.operators Φ.owner row.size (A.size Φ.instance.definition t.measure row.name) := by
     rw [hΦ]
     exact OccR.size hD ht hr
@@ -321,14 +321,14 @@ theorem Ctx.binder_ge {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog A) 
     {op l b : Expr} (hop : Φ.operators[k]? = some op) (hb : op.bodyOp? = some (l, b))
     (hs : ∀ m u, l ≠ .sizeOf m u) {r l' : Nat} (h : c.Tied A ⟨Φ, .binder k⟩ r l') :
     ∃ r' l'', c.Tied A ⟨Φ.outside k, l⟩ r' l'' ∧ (r' < r ∨ (r' = r ∧ l'' ≤ l')) := by
-  obtain ⟨d, Γ, ns, ops, a, hd, hocc, hm⟩ := h
+  obtain ⟨d, Γ, ops, a, hd, hocc, hm⟩ := h
   have hm' : a.rank = r ∧ a.layer = l' := hm
-  obtain ⟨Γ', ns', ops', a_op, al, ab, l₀, b₀, h1, h2, h3, h4⟩ := hocc.operatorAt k hop
+  obtain ⟨Γ', ops', a_op, al, ab, l₀, b₀, h1, h2, h3, h4⟩ := hocc.operatorAt k hop
   have hrk := (hocc.ranked hR).binder_inv h4
   rw [hb] at h2
   simp only [Option.some.injEq, Prod.mk.injEq] at h2
   obtain ⟨rfl, rfl⟩ := h2
-  have hocc' : OccR c.prog A d Γ' ns' ops' (Φ.outside k).operators (Φ.outside k).owner op a_op := by
+  have hocc' : OccR c.prog A d Γ' ops' (Φ.outside k).operators (Φ.outside k).owner op a_op := by
     have : (Φ.outside k).operators = Φ.operators.drop (k + 1) := by
       simp [Frame.outside, Frame.operators, Frame.bound, List.map_drop]
     rw [this]; exact h1
@@ -375,30 +375,30 @@ theorem Ctx.lower_binder {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog 
 /-- The member that a projection reads in the instance its operand has is lower: of a lower rank, or
 in a row of the instance of the frame, with fewer keys of the request below it. -/
 theorem Ctx.lower_project {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog A)
-    (hI : c.FiniteIntake) {Φ : Frame} {e : Expr} {l : Nat} {s : Finset Nat} {ty : Ty} {j : Instance}
+    (hI : c.Intake) {Φ : Frame} {e : Expr} {l : Nat} {s : Finset Nat} {ty : Ty} {j : Instance}
     {D : Definition} {m : MemberDecl} (hD : c.prog.definitions[j.definition]? = some D)
     (hm : D.member l = some m) (hs : ∀ m' u, m.expr ≠ .sizeOf m' u)
-    (hT : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
+    (hT : ∀ (d : Nat) (Γ : Scope) (ops : List (Nat × Nat)) (a : Ann),
       d = Φ.instance.definition →
-      OccR c.prog A d Γ ns ops Φ.operators Φ.owner (.project e l s ty) a →
+      OccR c.prog A d Γ ops Φ.operators Φ.owner (.project e l s ty) a →
       Typed c.prog Γ e (.elem (.inst s)))
-    (hjs : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (al : Ann), FrameTyFor .structural c.prog A Φ Γ ns →
-      Occ c.prog A d Γ ns e al → Typed c.prog Γ e (.elem (.inst s)) → j.definition ∈ s)
-    (hF : ∀ (x : Expr) (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
-      d = Φ.instance.definition → OccR c.prog A d Γ ns ops Φ.operators Φ.owner x a →
-      FrameTyFor .structural c.prog A Φ Γ ns)
-    (hrow : ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (al : Ann), FrameTyFor .structural c.prog A Φ Γ ns →
-      Occ c.prog A d Γ ns e al → Typed c.prog Γ e (.elem (.row j.definition)) →
+    (hjs : ∀ (d : Nat) (Γ : Scope) (al : Ann), FrameTy c.prog A Φ Γ →
+      Occ c.prog A d Γ e al → Typed c.prog Γ e (.elem (.inst s)) → j.definition ∈ s)
+    (hF : ∀ (x : Expr) (d : Nat) (Γ : Scope) (ops : List (Nat × Nat)) (a : Ann),
+      d = Φ.instance.definition → OccR c.prog A d Γ ops Φ.operators Φ.owner x a →
+      FrameTy c.prog A Φ Γ)
+    (hrow : ∀ (d : Nat) (Γ : Scope) (al : Ann), FrameTy c.prog A Φ Γ →
+      Occ c.prog A d Γ e al → Typed c.prog Γ e (.elem (.row j.definition)) →
       ∃ l₀ q, j.path = Φ.instance.path ++ [.label l₀, .position q] ∧
         c.req (Φ.instance.path ++ [.label l₀]) ≠ none)
     (hne : ∃ r l', c.Tied A ⟨Φ, .project e l s ty⟩ r l')
     (hnt : ¬ (⟨Φ, .project e l s ty⟩ : Place).Term c) :
     c.Lower A ⟨j.frame l, m.expr⟩ ⟨Φ, .project e l s ty⟩ := by
-  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ns, ops, a, hd, hocc, hm'⟩ => ?_
+  refine Ctx.key_lt hne hnt fun r l' ⟨d, Γ, ops, a, hd, hocc, hm'⟩ => ?_
   have hm' : a.rank = r ∧ a.layer = l' := hm'
   have hmem : m ∈ D.members := List.mem_of_find?_eq_some hm
   have hlab : m.label = l := by simpa using List.find?_some hm
-  have hocc' : OccR c.prog A j.definition ⟨j.definition, []⟩ [] []
+  have hocc' : OccR c.prog A j.definition ⟨j.definition, []⟩ []
       (j.frame l).operators (j.frame l).owner m.expr (A.member j.definition m.label) := by
     simp only [Instance.frame, Frame.operators, Frame.bound, Frame.owner, List.map_nil]
     rw [← hlab]
@@ -408,16 +408,16 @@ theorem Ctx.lower_project {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog
   refine ⟨_, _, ht, ?_⟩
   have hmemp : e ∈ (Expr.project e l s ty).parts := by simp [Expr.parts]
   obtain ⟨pa, hpa, -⟩ := (hocc.ranked hR).exists_part hmemp
-  have hFT := hF _ d Γ ns ops a hd hocc
+  have hFT := hF _ d Γ ops a hd hocc
   have hoccE := (OccR.part hocc hpa (by rfl) (by simp [Expr.IsGiven])).toOcc
-  rcases (hocc.ranked hR).project_inv _ (hjs d Γ ns pa hFT hoccE (hT d Γ ns ops a hd hocc)) with
+  rcases (hocc.ranked hR).project_inv _ (hjs d Γ pa hFT hoccE (hT d Γ ops a hd hocc)) with
     h | ⟨hty, h⟩
   · left; omega
   · rcases Nat.lt_or_ge (A.member j.definition l).rank a.rank with h' | h'
     · left; omega
     · right; left
       refine ⟨by omega, ?_⟩
-      obtain ⟨l₀, q, hq, hreq⟩ := hrow d Γ ns pa hFT hoccE hty
+      obtain ⟨l₀, q, hq, hreq⟩ := hrow d Γ pa hFT hoccE hty
       show c.keysBelow j.path < c.keysBelow Φ.instance.path
       rw [hq]
       exact hI.row_lt hreq

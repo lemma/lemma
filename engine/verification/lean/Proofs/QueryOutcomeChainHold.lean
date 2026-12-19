@@ -120,7 +120,7 @@ theorem chainProv_of_hold (hRH : ReachedHold w A) : ChainProv w A := by
   intro π M rs o hπ hel hch hs hv
   have hg := reached_good hπ
   have hF := hRH π hπ
-  obtain ⟨L, H⟩ := RankPrefix.reached_hyp hπ
+  obtain ⟨H⟩ := RankPrefix.reached_hyp hπ
   have hR := QueryDepthW.Rank.ranked_world H
   have hrd := (QueryDepthW.Rank.stepR H hs hg (RankPrefix.rkMemo_of H hv)).1
   have hP : ∀ t cs, ChainT t cs → HoldT (provCheck w A) t → ∀ ρ ∈ cs, Prov w A ρ.frame :=
@@ -204,8 +204,8 @@ theorem provW_of_hold {Φ : Frame} (h : HoldF (provCheckW w A) Φ) : ProvW w A �
 
 /-- The widening world and the accepting world of one request are twins: one program, one row limit,
 and every leaf of the accepting world is one of the widening world. -/
-theorem twin_wa (c : Ctx) (A : Annotations) (L : Limits) :
-    QueryDepthW.Rank.RKA.Twin (c.widening A L) (c.accepting A L) where
+theorem twin_wa (c : Ctx) (A : Annotations) :
+    QueryDepthW.Rank.RKA.Twin (c.widening A) (c.accepting A) where
   prog := rfl
   rows := rfl
   leaf := fun _ h => by
@@ -232,20 +232,20 @@ theorem not_leaf_of_bodyOp {w' : World} {X : Frame} {op l b : Expr} (hb : op.bod
 
 /-- **The order of a list operator below a place carries from the widening world to the accepting
 world.** -/
-theorem mu_lt_accepting {c : Ctx} {L : Limits} {X : Frame} {op : Expr} {κ : Place}
+theorem mu_lt_accepting {c : Ctx} {X : Frame} {op : Expr} {κ : Place}
     (hop : ∃ l b, op.bodyOp? = some (l, b))
-    (h : μ (c.widening A L) A ⟨X, op⟩ < μ (c.widening A L) A κ) :
-    μ (c.accepting A L) A ⟨X, op⟩ < μ (c.accepting A L) A κ := by
-  have T := twin_wa c A L
+    (h : μ (c.widening A) A ⟨X, op⟩ < μ (c.widening A) A κ) :
+    μ (c.accepting A) A ⟨X, op⟩ < μ (c.accepting A) A κ := by
+  have T := twin_wa c A
   obtain ⟨l, b, hb⟩ := hop
-  have hρ : LeafW (c.accepting A L) ⟨X, op⟩ ↔ LeafW (c.widening A L) ⟨X, op⟩ :=
+  have hρ : LeafW (c.accepting A) ⟨X, op⟩ ↔ LeafW (c.widening A) ⟨X, op⟩ :=
     iff_of_false (not_leaf_of_bodyOp hb) (not_leaf_of_bodyOp hb)
-  by_cases hk : LeafW (c.widening A L) κ
+  by_cases hk : LeafW (c.widening A) κ
   · exfalso
-    have hn : ¬ LeafW (c.widening A L) ⟨X, op⟩ := not_leaf_of_bodyOp hb
+    have hn : ¬ LeafW (c.widening A) ⟨X, op⟩ := not_leaf_of_bodyOp hb
     unfold μ at h
     simp [hk, hn, Prod.Lex.toLex_lt_toLex] at h
-  · have hk' : ¬ LeafW (c.accepting A L) κ := fun h' => hk (T.leaf _ h')
+  · have hk' : ¬ LeafW (c.accepting A) κ := fun h' => hk (T.leaf _ h')
     rw [QueryDepthW.Rank.RKA.mu_eq T hρ, QueryDepthW.Rank.RKA.mu_eq T (iff_of_false hk' hk)]
     exact h
 
@@ -279,7 +279,7 @@ theorem chainProvW_of_hold (hRH : ReachedHoldW w A) : ChainProvW w A := by
   intro π M rs o hπ hel hch hs hv
   have hg := reached_good hπ
   have hF := hRH π hπ
-  obtain ⟨L, H⟩ := RankPrefix.reached_hyp hπ
+  obtain ⟨H⟩ := RankPrefix.reached_hyp hπ
   have hR := QueryDepthW.Rank.ranked_world H
   have hrd := (QueryDepthW.Rank.stepR H hs hg (RankPrefix.rkMemo_of H hv)).1
   have hP : ∀ t cs, ChainT t cs → HoldT (provCheckW w A) t → ∀ ρ ∈ cs, ProvW w A ρ.frame :=
@@ -309,7 +309,7 @@ theorem chainNoFork_ofW (hP : ChainProvW w A) (h2 : ∀ κ, GoodP w A κ → Ele
     (h2w : ElemsBelowWiden w A) : ChainNoFork w A := by
   intro π M rs o hπ hel hch hs hv
   have hg := reached_good hπ
-  obtain ⟨L, H⟩ := RankPrefix.reached_hyp hπ
+  obtain ⟨H⟩ := RankPrefix.reached_hyp hπ
   have hO := (QueryDepthW.Rank.stepR H hs hg (RankPrefix.rkMemo_of H hv)).2
   have hE : ∀ κ t, ElemW w A κ t → QueryDepthW.TS.ElOK w A κ t := by
     rintro κ t (ht | ⟨c', L', hS', rfl, -, ht⟩)

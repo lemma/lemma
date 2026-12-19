@@ -10,8 +10,8 @@ namespace Lemma.Machine
 
 open Lemma.Link Lemma.Ir Lemma.Ir.Room Classical
 
-theorem replayCostWithin {c : Ctx} {L : Limits} {E : List Entry}
-    (setup : Setup c c.ann L) (det : Determinism c) (ans : IsAnswer c E)
+theorem replayCostWithin {c : Ctx} {E : List Entry}
+    (setup : Setup c c.ann) (det : Determinism c) (ans : IsAnswer c E)
     (all : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (count : E.length ≤ c.prog.bound c.ann L.rows) {lists shape cells : Nat}
     (hl : RootListsWithin c.prog c.ann lists) (hs : ShapesWithin c.prog c.ann shape)

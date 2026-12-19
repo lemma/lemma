@@ -1,21 +1,21 @@
 module
 public import Proofs.Hnf
-public import Proofs.Bytes.Address
+public import Proofs.Heap.AddressFits
 public import Proofs.Math.NaturalsMachine
 public import Proofs.Math.ApproximateNaturals
 public import Proofs.Heap.Slots
+public import Proofs.Machine.PlaceRoom
 
 /-! The integers and the loops of rows of `engine/src/core/eval/query/hnf.rs` (proof
 plan 2.2). An `Integer` (a sign and a `Natural`, zero not negative) stands for an `Int` (`IntRep`),
 and `signed`, `zero`, `from_i128`, `is_zero`, `is_negative`, `same`, `negate`, `opposite`, `add`,
 `subtract`, `multiply` and `divide` (Euclidean, `Int.ediv` and `Int.emod`) refine the operations of
-`Int`; their room is a bound on the numbers of limbs of the magnitudes, as the specs of
-`math.naturals` take it. A row of `Integer`s stands for a row of `Int`s (`RowRep`), and the loops
-`zeros`, `copied`, `negated`, `minus_multiple`, `euclid`, `reduced_above`, the gathering loop and
-the column loop of `hnf` refine `zeros`, `copied`, `negated`, `minusMultiple`, `euclid`,
-`reducedAbove`, `gather` and `columns` of `Specification/Ir/Hnf.lean`, when every row that the Lean
-meets has entries of at most `roomLimbs` limbs (`RowsRoomy` of `euclidRows`, `gatherRows`,
-`columnsRows`).
+`Int`. `add`, `multiply` and `divide` first ask `storage::room` for the limbs of both magnitudes
+(`operands_room`), so they give the value of `Int` or stop for the indices (`IndexOr`). A row of
+`Integer`s stands for a row of `Int`s (`RowRep`), and the loops `zeros`, `copied`, `negated`,
+`minus_multiple`, `euclid`, `reduced_above`, `gather` and the column loop of `hnf` refine `zeros`,
+`copied`, `negated`, `minusMultiple`, `euclid`, `reducedAbove`, `gather` and `columns` of
+`Specification/Ir/Hnf.lean`, or stop for the indices.
 `RustHnfMember.lean` goes on with `hnf`, `reduces` and `member`. -/
 
 @[expose] public section
@@ -171,84 +171,133 @@ theorem negate_spec {a : eval.query.hnf.Integer} {z : Int} (ha : IntRep a z) :
   rw [he]
   exact hr
 
+
+/-! ## Results that stop for the indices -/
+
+/-- A result of the Rust that holds a value of which `P` holds, or stops for the indices. -/
+def IndexOr {α : Type} (P : α → Prop) : core.result.Result α eval.storage.Stop → Prop
+  | .Ok x => P x
+  | .Err s => s = .Index
+
+theorem res_err {T : Type} (e : eval.storage.Stop) :
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual T
+      (core.convert.FromSame eval.storage.Stop) (.Err e) = ok (.Err e) := by
+  simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+    core.convert.FromSame.from]
+
+theorem eighth_lt : Usize.max / 8 < Usize.max := by
+  have : 8 ≤ Usize.max := by scalar_tac
+  omega
+
+/-- `operands_room`: the magnitudes of both integers have room, or it stops for the indices. -/
+theorem operands_room_spec (a b : eval.query.hnf.Integer) :
+    eval.query.hnf.operands_room a b ⦃ r => IndexOr (fun _ =>
+      a.magnitude.limbs.val.length ≤ Usize.max / 8 ∧
+        b.magnitude.limbs.val.length ≤ Usize.max / 8) r ⦄ := by
+  unfold eval.query.hnf.operands_room
+  simp only [math.naturals.limb_count, bind_ok]
+  refine spec_bind (Machine.room_spec _) ?_
+  rintro (u | s) hro
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    refine spec_mono (Machine.room_spec _) ?_
+    rintro (u2 | s2) hro2
+    · rw [alloc.vec.Vec.len_val] at hro hro2
+      exact ⟨hro, hro2⟩
+    · exact hro2.1
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+    exact hro.1
+
 /-! ## Sums, products and quotients -/
 
-@[step]
-theorem add_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z) (hb : IntRep b w)
-    (hla : a.magnitude.limbs.val.length < Usize.max)
-    (hlb : b.magnitude.limbs.val.length < Usize.max) :
-    eval.query.hnf.add a b ⦃ r => IntRep r (z + w) ⦄ := by
+theorem add_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z) (hb : IntRep b w) :
+    eval.query.hnf.add a b ⦃ r => IndexOr (fun x => IntRep x (z + w)) r ⦄ := by
   unfold eval.query.hnf.add
-  obtain ⟨hwa, hna, rfl⟩ := ha
-  obtain ⟨hwb, hnb, rfl⟩ := hb
-  split_ifs with h
-  · step with add_natural_spec a.magnitude b.magnitude hla hlb as ⟨n, hn, hnv⟩
-    step with signed_spec a.negative hn as ⟨r, hr, _⟩
-    have he : ival a + ival b = signedVal a.negative (Natural.value n) := by
-      unfold ival signedVal
-      rw [hnv, ← h]
-      cases a.negative <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> push_cast <;> ring
-    rw [he]
-    exact hr
-  · step with compare_natural_spec hwa hwb as ⟨o, ho⟩
-    cases o with
-    | Less =>
-      have ho : Natural.value a.magnitude < Natural.value b.magnitude := ho
-      step with subtract_natural_spec hwa ho.le as ⟨n, hn, hnv⟩
-      step with signed_spec b.negative hn as ⟨r, hr, _⟩
-      have he : ival a + ival b = signedVal b.negative (Natural.value n) := by
-        unfold ival signedVal
-        rw [hnv]
-        cases hx : a.negative <;> cases hy : b.negative <;> simp_all <;> omega
-      rw [he]
-      exact hr
-    | Equal =>
-      have ho : Natural.value a.magnitude = Natural.value b.magnitude := ho
-      step with zero_spec as ⟨r, hr⟩
-      have he : ival a + ival b = 0 := by
-        unfold ival signedVal
-        cases hx : a.negative <;> cases hy : b.negative <;> simp_all
-      rw [he]
-      exact hr
-    | Greater =>
-      have ho : Natural.value b.magnitude < Natural.value a.magnitude := ho
-      step with subtract_natural_spec hwb ho.le as ⟨n, hn, hnv⟩
+  refine spec_bind (operands_room_spec a b) ?_
+  rintro (u | s) hro
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    have he8 := eighth_lt
+    have hla : a.magnitude.limbs.val.length < Usize.max := by have := hro.1; omega
+    have hlb : b.magnitude.limbs.val.length < Usize.max := by have := hro.2; omega
+    obtain ⟨hwa, hna, rfl⟩ := ha
+    obtain ⟨hwb, hnb, rfl⟩ := hb
+    split_ifs with h
+    · step with add_natural_spec a.magnitude b.magnitude hla hlb as ⟨n, hn, hnv⟩
       step with signed_spec a.negative hn as ⟨r, hr, _⟩
       have he : ival a + ival b = signedVal a.negative (Natural.value n) := by
         unfold ival signedVal
-        rw [hnv]
-        cases hx : a.negative <;> cases hy : b.negative <;> simp_all <;> omega
+        rw [hnv, ← h]
+        cases a.negative <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> push_cast <;> ring
+      show IntRep r _
       rw [he]
       exact hr
+    · step with compare_natural_spec hwa hwb as ⟨o, ho⟩
+      cases o with
+      | Less =>
+        have ho : Natural.value a.magnitude < Natural.value b.magnitude := ho
+        step with subtract_natural_spec hwa ho.le as ⟨n, hn, hnv⟩
+        step with signed_spec b.negative hn as ⟨r, hr, _⟩
+        have he : ival a + ival b = signedVal b.negative (Natural.value n) := by
+          unfold ival signedVal
+          rw [hnv]
+          cases hx : a.negative <;> cases hy : b.negative <;> simp_all <;> omega
+        show IntRep r _
+        rw [he]
+        exact hr
+      | Equal =>
+        have ho : Natural.value a.magnitude = Natural.value b.magnitude := ho
+        step with zero_spec as ⟨r, hr⟩
+        have he : ival a + ival b = 0 := by
+          unfold ival signedVal
+          cases hx : a.negative <;> cases hy : b.negative <;> simp_all
+        show IntRep r _
+        rw [he]
+        exact hr
+      | Greater =>
+        have ho : Natural.value b.magnitude < Natural.value a.magnitude := ho
+        step with subtract_natural_spec hwb ho.le as ⟨n, hn, hnv⟩
+        step with signed_spec a.negative hn as ⟨r, hr, _⟩
+        have he : ival a + ival b = signedVal a.negative (Natural.value n) := by
+          unfold ival signedVal
+          rw [hnv]
+          cases hx : a.negative <;> cases hy : b.negative <;> simp_all <;> omega
+        show IntRep r _
+        rw [he]
+        exact hr
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+    exact hro
 
-@[step]
 theorem subtract_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z)
-    (hb : IntRep b w) (hla : a.magnitude.limbs.val.length < Usize.max)
-    (hlb : b.magnitude.limbs.val.length < Usize.max) :
-    eval.query.hnf.subtract a b ⦃ r => IntRep r (z - w) ⦄ := by
+    (hb : IntRep b w) :
+    eval.query.hnf.subtract a b ⦃ r => IndexOr (fun x => IntRep x (z - w)) r ⦄ := by
   unfold eval.query.hnf.subtract
-  step with negate_spec hb as ⟨n, hn, hm⟩
-  step with add_spec ha hn hla (by rw [hm]; exact hlb) as ⟨r, hr⟩
+  step with negate_spec hb as ⟨n, hn, _⟩
   rw [sub_eq_add_neg]
-  exact hr
+  exact add_spec ha hn
 
-@[step]
 theorem multiply_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z)
-    (hb : IntRep b w)
-    (h : a.magnitude.limbs.val.length + b.magnitude.limbs.val.length ≤ Usize.max) :
-    eval.query.hnf.multiply a b ⦃ r => IntRep r (z * w) ⦄ := by
+    (hb : IntRep b w) :
+    eval.query.hnf.multiply a b ⦃ r => IndexOr (fun x => IntRep x (z * w)) r ⦄ := by
   unfold eval.query.hnf.multiply
-  obtain ⟨hwa, hna, rfl⟩ := ha
-  obtain ⟨hwb, hnb, rfl⟩ := hb
-  step with opposite_spec as ⟨s, hs⟩
-  step with multiply_natural_spec a.magnitude b.magnitude h as ⟨n, hn, hnv⟩
-  step with signed_spec s hn as ⟨r, hr, _⟩
-  have he : ival a * ival b = signedVal s (Natural.value n) := by
-    unfold ival signedVal
-    rw [hnv, hs]
-    cases a.negative <;> cases b.negative <;> simp
-  rw [he]
-  exact hr
+  refine spec_bind (operands_room_spec a b) ?_
+  rintro (u | s) hro
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    have h : a.magnitude.limbs.val.length + b.magnitude.limbs.val.length ≤ Usize.max := by
+      have := hro.1; have := hro.2; omega
+    obtain ⟨hwa, hna, rfl⟩ := ha
+    obtain ⟨hwb, hnb, rfl⟩ := hb
+    step with opposite_spec as ⟨s, hs⟩
+    step with multiply_natural_spec a.magnitude b.magnitude h as ⟨n, hn, hnv⟩
+    step with signed_spec s hn as ⟨r, hr, _⟩
+    have he : ival a * ival b = signedVal s (Natural.value n) := by
+      unfold ival signedVal
+      rw [hnv, hs]
+      cases a.negative <;> cases b.negative <;> simp
+    show IntRep r _
+    rw [he]
+    exact hr
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+    exact hro
+
 
 /-- The Euclidean quotient and remainder by an integer that is not zero, from those of the
 magnitudes: `Int.ediv` and `Int.emod` of the integers of signs and magnitudes. -/
@@ -281,10 +330,11 @@ theorem signed_ediv_emod (sa sb : Bool) (m k : Nat) (hk : 0 < k) (hm : sa = true
     · subst hR; simpa [signedVal] using hk
     · simp [signedVal, hR, Nat.cast_sub hlt.le]; refine ⟨by ring, by omega, by omega⟩
 
-@[step]
+
 theorem divide_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z)
-    (hb : IntRep b w) (hw0 : w ≠ 0) (hla : a.magnitude.limbs.val.length + 1 < Usize.max) :
-    eval.query.hnf.divide a b ⦃ d => IntRep d.quotient (z / w) ∧ IntRep d.remainder (z % w) ⦄ := by
+    (hb : IntRep b w) (hw0 : w ≠ 0) :
+    eval.query.hnf.divide a b ⦃ r => IndexOr (fun d =>
+      IntRep d.quotient (z / w) ∧ IntRep d.remainder (z % w)) r ⦄ := by
   unfold eval.query.hnf.divide
   have hza := ha.natAbs
   have hzb := hb.natAbs
@@ -304,6 +354,15 @@ theorem divide_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z)
     · exact absurd (hb0.mp rfl) hw0
   rw [hb0']
   simp only [massert, Bool.false_eq_true, not_false_eq_true, ↓reduceIte, bind_ok]
+  refine spec_bind (operands_room_spec a b) ?_
+  rintro (u | s) hro
+  swap
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+    exact hro
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  have hla : a.magnitude.limbs.val.length + 1 < Usize.max := by
+    have := hro.1; have : 16 ≤ Usize.max := by scalar_tac
+    omega
   step with divide_natural_spec hwfa hwfb hk (by omega) as ⟨dv, hq, hr, hqv, hrv⟩
   split_ifs with hneg
   · step with Lemma.Proofs.is_zero_spec hr as ⟨b2, hb2⟩
@@ -313,6 +372,7 @@ theorem divide_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z)
       step with opposite_spec as ⟨s, hs⟩
       step with signed_spec s hq as ⟨i, hi, _⟩
       step with signed_spec false hr as ⟨i1, hi1, _⟩
+      show _ ∧ _
       rw [hed.1, hed.2, ite_eq_left_of_eq_true _ _ (eq_true (Or.inr hR)),
         ite_eq_left_of_eq_true _ _ (eq_true (Or.inr hR))]
       refine ⟨by rw [hs] at hi; rw [← hqv]; exact hi, ?_⟩
@@ -341,6 +401,7 @@ theorem divide_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z)
       have hc : ¬ (a.negative = false ∨
           Natural.value a.magnitude % Natural.value b.magnitude = 0) := by
         simp [hneg, hR]
+      show _ ∧ _
       rw [hed.1, hed.2, ite_eq_right_of_eq_false _ _ (eq_false hc), ite_eq_right_of_eq_false _ _ (eq_false hc)]
       refine ⟨?_, ?_⟩
       · convert hi using 2
@@ -353,6 +414,7 @@ theorem divide_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z)
     step with opposite_spec as ⟨s, hs⟩
     step with signed_spec s hq as ⟨i, hi, _⟩
     step with signed_spec false hr as ⟨i1, hi1, _⟩
+    show _ ∧ _
     rw [hed.1, hed.2, ite_eq_left_of_eq_true _ _ (eq_true (Or.inl hneg')),
       ite_eq_left_of_eq_true _ _ (eq_true (Or.inl hneg'))]
     refine ⟨by rw [hs] at hi; rw [← hqv]; exact hi, ?_⟩
@@ -360,25 +422,13 @@ theorem divide_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z)
     rw [hrv]
     simp [signedVal]
 
+
 /-! ## Rows -/
 
 open Lemma.Ir.Hnf Lemma.Link.HeapSpec
 
 /-- A row of `Integer`s stands for a row of integers, entry by entry. -/
 def RowRep (v : List eval.query.hnf.Integer) (r : List Int) : Prop := List.Forall₂ IntRep v r
-
-theorem roomLimbs_lt : 2 * roomLimbs + 2 < Usize.max := by
-  have fit := Lemma.Bytes.AddressWidth.hnfScratch (w := .current)
-    (n := 2 * roomLimbs + 2) (by rw [roomLimbs_def])
-  have width : Lemma.Bytes.AddressWidth.current.bits = System.Platform.numBits := by
-    rcases System.Platform.numBits_eq with h | h <;>
-      simp [Lemma.Bytes.AddressWidth.current, h, Lemma.Bytes.AddressWidth.bits]
-  have idx := fit.index (by decide)
-  rw [width] at idx
-  simpa only [Usize.max, Usize.numBits, UScalarTy.numBits] using idx
-
-theorem IntRep.length_room {a : eval.query.hnf.Integer} {z : Int} (h : IntRep a z) (hr : Roomy z) :
-    a.magnitude.limbs.val.length ≤ roomLimbs := h.length_le.mpr hr
 
 theorem entry_eq {r : List Int} {i : Nat} (h : i < r.length) : entry r i = r[i] := by
   simp [entry, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h]
@@ -401,28 +451,6 @@ theorem range_map_succ (f : Nat → Int) (i : Nat) :
     (List.range (i + 1)).map f = (List.range i).map f ++ [f i] := by
   rw [List.range_succ, List.map_append]
   rfl
-
-/-- A Euclidean quotient is no larger than the dividend. -/
-theorem roomy_ediv {x y : Int} (h : Roomy x) : Roomy (x / y) :=
-  lt_of_le_of_lt (Int.natAbs_ediv_le_natAbs x y) h
-
-/-- The entry `a - q * b` of rows whose entries are `Roomy`: the room of `subtract` and
-`multiply`. -/
-theorem minus_entry_ok {x q y : eval.query.hnf.Integer} {a z b : Int} (hx : IntRep x a)
-    (hq : IntRep q z) (hy : IntRep y b) (ha : Roomy a) (hz : Roomy z) (hb : Roomy b) :
-    ∃ p r, eval.query.hnf.multiply q y = ok p ∧ eval.query.hnf.subtract x p = ok r ∧
-      IntRep r (a - z * b) := by
-  have hlq := hq.length_room hz
-  have hly := hy.length_room hb
-  have hlx := hx.length_room ha
-  have hl := roomLimbs_lt
-  obtain ⟨p, hp, hpv⟩ := spec_imp_exists (multiply_spec hq hy (by omega))
-  have hpl : p.magnitude.limbs.val.length ≤ 2 * roomLimbs := by
-    rw [hpv.length_le, Int.natAbs_mul, two_mul, pow_add]
-    unfold Roomy at hz hb
-    exact Nat.mul_lt_mul'' hz hb
-  obtain ⟨r, hr, hrv⟩ := spec_imp_exists (subtract_spec hx hpv (by omega) (by omega))
-  exact ⟨p, r, hp, hr, hrv⟩
 
 /-! ## The loops of rows -/
 
@@ -556,12 +584,11 @@ theorem negated_spec (a : Slice eval.query.hnf.Integer) (width : Usize) {ra : Li
 theorem minus_multiple_loop_spec (a : Slice eval.query.hnf.Integer) (q : eval.query.hnf.Integer)
     (b : Slice eval.query.hnf.Integer) (width : Usize) {ra rb : List Int} {z : Int}
     (ha : RowRep a.val ra) (hq : IntRep q z) (hb : RowRep b.val rb) (hwa : width.val ≤ ra.length)
-    (hwb : width.val ≤ rb.length) (hra : ∀ x ∈ ra, Roomy x) (hz : Roomy z)
-    (hrb : ∀ x ∈ rb, Roomy x)
+    (hwb : width.val ≤ rb.length)
     (out : alloc.vec.Vec eval.query.hnf.Integer) (i : Usize) (hi : i.val ≤ width.val)
     (h : RowRep out.val ((List.range i.val).map fun j => entry ra j - z * entry rb j)) :
     eval.query.hnf.minus_multiple_loop a q b width out i ⦃ r =>
-      RowRep r.val (minusMultiple width.val ra z rb) ⦄ := by
+      IndexOr (fun v => RowRep v.val (minusMultiple width.val ra z rb)) r ⦄ := by
   unfold eval.query.hnf.minus_multiple_loop
   apply loop.spec_decr_nat
     (measure := fun p : alloc.vec.Vec eval.query.hnf.Integer × Usize => width.val - p.2.val)
@@ -574,45 +601,49 @@ theorem minus_multiple_loop_spec (a : Slice eval.query.hnf.Integer) (q : eval.qu
     · have hlt' : j.val < width.val := hlt
       obtain ⟨x, hx, hxv⟩ := rowRep_get ha (i := j.val) (by omega)
       obtain ⟨y, hy, hyv⟩ := rowRep_get hb (i := j.val) (by omega)
-      rw [slice_index_ok hx, bind_ok, slice_index_ok hy, bind_ok]
-      have hxr : Roomy (entry ra j.val) := by
-        rw [entry_eq (by omega)]; exact hra _ (List.getElem_mem _)
-      have hyr : Roomy (entry rb j.val) := by
-        rw [entry_eq (by omega)]; exact hrb _ (List.getElem_mem _)
-      obtain ⟨p, r, hp, hr, hrv⟩ := minus_entry_ok hxv hq hyv hxr hz hyr
-      rw [hp, bind_ok, hr, bind_ok]
-      have hol : o.val.length < Usize.max := by
-        rw [rowRep_length ho]; simp; scalar_tac
-      obtain ⟨o1, ho1, ho1v⟩ := push_ok o r hol
-      rw [ho1, bind_ok]
-      obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
-      rw [hj1, bind_ok, spec_ok]
-      have hj1' : j1.val = j.val + 1 := by simpa using hj1v
-      refine ⟨⟨by simp only; omega, ?_⟩, by simp only; omega⟩
-      simp only
-      rw [ho1v, hj1', range_map_succ]
-      exact rowRep_append ho hrv
+      rw [slice_index_ok hy, bind_ok]
+      refine spec_bind (multiply_spec hq hyv) ?_
+      rintro (p | s) hp
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+        rw [slice_index_ok hx, bind_ok]
+        refine spec_bind (subtract_spec hxv hp) ?_
+        rintro (r | s) hr
+        · simp only [bind_ok]
+          have hol : o.val.length < Usize.max := by
+            rw [rowRep_length ho]; simp; scalar_tac
+          obtain ⟨o1, ho1, ho1v⟩ := push_ok o r hol
+          rw [ho1, bind_ok]
+          obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
+          rw [hj1, bind_ok, spec_ok]
+          have hj1' : j1.val = j.val + 1 := by simpa using hj1v
+          refine ⟨⟨by simp only; omega, ?_⟩, by simp only; omega⟩
+          simp only
+          rw [ho1v, hj1', range_map_succ]
+          exact rowRep_append ho hr
+        · simp only [bind_ok, res_err, spec_ok]
+          exact hr
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+        exact hp
     · rw [spec_ok]
       have hj' : j.val = width.val := by scalar_tac
       rw [hj'] at ho
       exact ho
   · exact ⟨hi, h⟩
 
-@[step]
 theorem minus_multiple_spec (a : Slice eval.query.hnf.Integer) (q : eval.query.hnf.Integer)
     (b : Slice eval.query.hnf.Integer) (width : Usize) {ra rb : List Int} {z : Int}
     (ha : RowRep a.val ra) (hq : IntRep q z) (hb : RowRep b.val rb) (hwa : width.val ≤ ra.length)
-    (hwb : width.val ≤ rb.length) (hra : ∀ x ∈ ra, Roomy x) (hz : Roomy z)
-    (hrb : ∀ x ∈ rb, Roomy x) :
+    (hwb : width.val ≤ rb.length) :
     eval.query.hnf.minus_multiple a q b width ⦃ r =>
-      RowRep r.val (minusMultiple width.val ra z rb) ⦄ := by
+      IndexOr (fun v => RowRep v.val (minusMultiple width.val ra z rb)) r ⦄ := by
   unfold eval.query.hnf.minus_multiple
   step with is_zero_spec hq as ⟨zero, hzq⟩
   split
   · rename_i h
     rw [hzq.mp h]
-    simpa [minusMultiple, copied] using copied_spec a width ha hwa
-  · exact minus_multiple_loop_spec a q b width ha hq hb hwa hwb hra hz hrb _ _ (by simp)
+    step with copied_spec a width ha hwa as ⟨v, hv⟩
+    simpa [IndexOr, minusMultiple, copied] using hv
+  · exact minus_multiple_loop_spec a q b width ha hq hb hwa hwb _ _ (by simp)
       (by simp [RowRep, alloc.vec.Vec.with_capacity])
 
 /-- `check_width`: a row of `width` entries passes. -/
@@ -640,25 +671,6 @@ theorem zeros_length (n : Nat) : (zeros n).length = n := by simp [zeros]
 
 theorem copied_length (n : Nat) (a : List Int) : (copied n a).length = n := by simp [copied]
 
-theorem euclidRows_zero {n col : Nat} {a b : List Int} (h : entry b col = 0) :
-    euclidRows n col a b = [a, b] := by
-  rw [euclidRows, ite_eq_left h]
-
-theorem euclidRows_step {n col : Nat} {a b : List Int} (h : entry b col ≠ 0) :
-    euclidRows n col a b =
-      a :: euclidRows n col b (minusMultiple n a (entry a col / entry b col) b) := by
-  rw [euclidRows, ite_eq_right h]
-
-theorem euclidRows_head {n col : Nat} {a b : List Int} : a ∈ euclidRows n col a b := by
-  by_cases h : entry b col = 0
-  · rw [euclidRows_zero h]; simp
-  · rw [euclidRows_step h]; simp
-
-theorem euclidRows_second {n col : Nat} {a b : List Int} : b ∈ euclidRows n col a b := by
-  by_cases h : entry b col = 0
-  · rw [euclidRows_zero h]; simp
-  · rw [euclidRows_step h]; exact List.mem_cons_of_mem _ euclidRows_head
-
 theorem euclid_zero {n col : Nat} {a b : List Int} (h : entry b col = 0) :
     euclid n col a b = (a, b) := by
   rw [euclid, ite_eq_left h]
@@ -674,21 +686,19 @@ def euclidMeasure (column : Nat)
   | some x => (ival x).natAbs
   | none => 0
 
-/-- `euclid`: the pair of rows that the Lean `euclid` gives. Every row it meets is `Roomy`. -/
-@[step]
+
+/-- `euclid`: the pair of rows that the Lean `euclid` gives, or it stops for the indices. -/
 theorem euclid_rust_spec (a b : alloc.vec.Vec eval.query.hnf.Integer) (column width : Usize)
     {ra rb : List Int} (ha : RowRep a.val ra) (hb : RowRep b.val rb)
-    (hla : ra.length = width.val) (hlb : rb.length = width.val) (hc : column.val < width.val)
-    (hroom : RowsRoomy (euclidRows width.val column.val ra rb)) :
-    eval.query.hnf.euclid a b column width ⦃ r =>
-      RowRep r.1.val (euclid width.val column.val ra rb).1 ∧
-        RowRep r.2.val (euclid width.val column.val ra rb).2 ⦄ := by
+    (hla : ra.length = width.val) (hlb : rb.length = width.val) (hc : column.val < width.val) :
+    eval.query.hnf.euclid a b column width ⦃ r => IndexOr (fun p =>
+      RowRep p.1.val (euclid width.val column.val ra rb).1 ∧
+        RowRep p.2.val (euclid width.val column.val ra rb).2) r ⦄ := by
   unfold eval.query.hnf.euclid eval.query.hnf.euclid_loop
   apply loop.spec_decr_nat (measure := euclidMeasure column.val)
     (inv := fun p => ∃ xa xb, RowRep p.1.val xa ∧ RowRep p.2.val xb ∧ xa.length = width.val ∧
-      xb.length = width.val ∧ euclid width.val column.val xa xb = euclid width.val column.val ra rb ∧
-      RowsRoomy (euclidRows width.val column.val xa xb))
-  · rintro ⟨A, B⟩ ⟨xa, xb, hA, hB, hxa, hxb, he, hr⟩
+      xb.length = width.val ∧ euclid width.val column.val xa xb = euclid width.val column.val ra rb)
+  · rintro ⟨A, B⟩ ⟨xa, xb, hA, hB, hxa, hxb, he⟩
     dsimp only at hA hB ⊢
     unfold eval.query.hnf.euclid_loop.body
     obtain ⟨y, hy, hyv⟩ := rowRep_get hB (i := column.val) (by omega)
@@ -698,39 +708,37 @@ theorem euclid_rust_spec (a b : alloc.vec.Vec eval.query.hnf.Integer) (column wi
     split_ifs with hz
     · rw [spec_ok]
       have h0 := hb1v.mp hz
+      show _ ∧ _
       rw [← he, euclid_zero h0]
       exact ⟨hA, hB⟩
     · have h0 : entry xb column.val ≠ 0 := fun h => hz (hb1v.mpr h)
       obtain ⟨x, hx, hxv⟩ := rowRep_get hA (i := column.val) (by omega)
       rw [vec_index_ok hx, bind_ok]
-      have hra : ∀ z ∈ xa, Roomy z := hr xa euclidRows_head
-      have hrb : ∀ z ∈ xb, Roomy z := hr xb euclidRows_second
-      have hxr : Roomy (entry xa column.val) := by
-        rw [entry_eq (by omega)]; exact hra _ (List.getElem_mem _)
-      have hxl := hxv.length_room hxr
-      have hl := roomLimbs_lt
-      obtain ⟨d, hd, hdq, -⟩ := spec_imp_exists (divide_spec hxv hyv h0 (by omega))
-      rw [hd, bind_ok]
-      obtain ⟨r, hr', hrv⟩ := spec_imp_exists (minus_multiple_spec (alloc.vec.Vec.deref A)
-        d.quotient (alloc.vec.Vec.deref B) width (ra := xa) (rb := xb) (by simpa using hA) hdq
-        (by simpa using hB) (by omega) (by omega) hra (roomy_ediv hxr) hrb)
-      simp only
-      rw [hr', bind_ok, spec_ok]
-      refine ⟨⟨xb, _, hB, hrv, hxb, minusMultiple_length _ _ _ _, ?_, ?_⟩, ?_⟩
-      · rw [← he, euclid_step h0]
-      · intro row hrow
-        exact hr row (by rw [euclidRows_step h0]; exact List.mem_cons_of_mem _ hrow)
-      · have hm : euclidMeasure column.val (A, B) = (entry xb column.val).natAbs := by
-          simp [euclidMeasure, hy, hyv.2.2]
-        obtain ⟨y', hy', hyv'⟩ := rowRep_get hrv (i := column.val)
-          (by rw [minusMultiple_length]; exact hc)
-        have hm' : euclidMeasure column.val (B, r) =
-            (entry (minusMultiple width.val xa (entry xa column.val / entry xb column.val) xb)
-              column.val).natAbs := by
-          simp [euclidMeasure, hy', hyv'.2.2]
-        rw [hm, hm']
-        exact natAbs_remainder_lt _ _ _ _ h0
-  · exact ⟨ra, rb, ha, hb, hla, hlb, rfl, hroom⟩
+      refine spec_bind (divide_spec hxv hyv h0) ?_
+      rintro (d | s) hd
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+        refine spec_bind (minus_multiple_spec (alloc.vec.Vec.deref A)
+          d.quotient (alloc.vec.Vec.deref B) width (ra := xa) (rb := xb) (by simpa using hA) hd.1
+          (by simpa using hB) (by omega) (by omega)) ?_
+        rintro (r | s) hr
+        · simp only [bind_ok, spec_ok]
+          refine ⟨⟨xb, _, hB, hr, hxb, minusMultiple_length _ _ _ _, ?_⟩, ?_⟩
+          · rw [← he, euclid_step h0]
+          · have hm : euclidMeasure column.val (A, B) = (entry xb column.val).natAbs := by
+              simp [euclidMeasure, hy, hyv.2.2]
+            obtain ⟨y', hy', hyv'⟩ := rowRep_get hr (i := column.val)
+              (by rw [minusMultiple_length]; exact hc)
+            have hm' : euclidMeasure column.val (B, r) =
+                (entry (minusMultiple width.val xa (entry xa column.val / entry xb column.val) xb)
+                  column.val).natAbs := by
+              simp [euclidMeasure, hy', hyv'.2.2]
+            rw [hm, hm']
+            exact natAbs_remainder_lt _ _ _ _ h0
+        · simp only [bind_ok, res_err, spec_ok]
+          exact hr
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+        exact hd
+  · exact ⟨ra, rb, ha, hb, hla, hlb, rfl⟩
 
 /-! ## Pivots -/
 
@@ -750,12 +758,11 @@ theorem reduced_above_loop_spec (done : Slice eval.query.hnf.Pivot)
     (row : Slice eval.query.hnf.Integer) (column width : Usize) {D : List Pivot} {rr : List Int}
     (hD : List.Forall₂ PivotRep done.val D) (hr : RowRep row.val rr) (hrl : rr.length = width.val)
     (hDl : ∀ P ∈ D, P.row.length = width.val) (hc : column.val < width.val)
-    (h0 : entry rr column.val ≠ 0) (hrr : ∀ z ∈ rr, Roomy z)
-    (hDr : ∀ P ∈ D, ∀ z ∈ P.row, Roomy z)
+    (h0 : entry rr column.val ≠ 0)
     (out : alloc.vec.Vec eval.query.hnf.Pivot) (i : Usize) (hi : i.val ≤ D.length)
     (h : List.Forall₂ PivotRep out.val ((reducedAbove width.val column.val D rr).take i.val)) :
-    eval.query.hnf.reduced_above_loop done row column width out i ⦃ r =>
-      List.Forall₂ PivotRep r.val (reducedAbove width.val column.val D rr) ⦄ := by
+    eval.query.hnf.reduced_above_loop done row column width out i ⦃ r => IndexOr (fun v =>
+      List.Forall₂ PivotRep v.val (reducedAbove width.val column.val D rr)) r ⦄ := by
   unfold eval.query.hnf.reduced_above_loop
   have hlen := hD.length_eq
   apply loop.spec_decr_nat
@@ -777,38 +784,40 @@ theorem reduced_above_loop_spec (done : Slice eval.query.hnf.Pivot)
       set P := D[j.val]
       have hPm : P ∈ D := List.getElem_mem _
       have hPl := hDl P hPm
-      have hPr := hDr P hPm
       obtain ⟨hpc, hpr⟩ := hP
       obtain ⟨x, hx, hxv⟩ := rowRep_get hpr (i := column.val) (by omega)
       rw [vec_index_ok hx, bind_ok]
       obtain ⟨y, hy, hyv⟩ := rowRep_get hr (i := column.val) (by omega)
       rw [slice_index_ok hy, bind_ok]
-      have hxr : Roomy (entry P.row column.val) := by
-        rw [entry_eq (by omega)]; exact hPr _ (List.getElem_mem _)
-      have hxl := hxv.length_room hxr
-      have hl := roomLimbs_lt
-      obtain ⟨d, hd, hdq, -⟩ := spec_imp_exists (divide_spec hxv hyv h0 (by omega))
-      rw [hd, bind_ok]
-      obtain ⟨v, hv, hvv⟩ := spec_imp_exists (minus_multiple_spec (alloc.vec.Vec.deref p.row)
-        d.quotient row width (ra := P.row) (rb := rr) (by simpa using hpr) hdq hr (by omega)
-        (by omega) hPr (roomy_ediv hxr) hrr)
-      rw [hv, bind_ok]
-      have hol : o.val.length < Usize.max := by
-        have := done.property
-        have := ho.length_eq
-        simp only [List.length_take, reducedAbove, List.length_map] at this
-        scalar_tac
-      obtain ⟨o1, ho1, ho1v⟩ := push_ok o { p with row := v } hol
-      rw [ho1, bind_ok]
-      obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
-      rw [hj1, bind_ok, spec_ok]
-      have hj1' : j1.val = j.val + 1 := by simpa using hj1v
-      refine ⟨⟨by simp only; omega, ?_⟩, by simp only; omega⟩
-      simp only
-      rw [ho1v, hj1', List.take_add_one, List.getElem?_eq_getElem (by simp [reducedAbove]; omega)]
-      refine List.rel_append ho (List.Forall₂.cons ⟨?_, ?_⟩ List.Forall₂.nil)
-      · simp [reducedAbove, P, hpc]
-      · simpa [reducedAbove, P] using hvv
+      refine spec_bind (divide_spec hxv hyv h0) ?_
+      rintro (d | s) hd
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+        refine spec_bind (minus_multiple_spec (alloc.vec.Vec.deref p.row)
+          d.quotient row width (ra := P.row) (rb := rr) (by simpa using hpr) hd.1 hr (by omega)
+          (by omega)) ?_
+        rintro (v | s) hvv
+        · simp only [bind_ok]
+          simp only [IndexOr] at hvv
+          have hol : o.val.length < Usize.max := by
+            have := done.property
+            have := ho.length_eq
+            simp only [List.length_take, reducedAbove, List.length_map] at this
+            scalar_tac
+          obtain ⟨o1, ho1, ho1v⟩ := push_ok o { p with row := v } hol
+          rw [ho1, bind_ok]
+          obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
+          rw [hj1, bind_ok, spec_ok]
+          have hj1' : j1.val = j.val + 1 := by simpa using hj1v
+          refine ⟨⟨by simp only; omega, ?_⟩, by simp only; omega⟩
+          simp only
+          rw [ho1v, hj1', List.take_add_one, List.getElem?_eq_getElem (by simp [reducedAbove]; omega)]
+          refine List.rel_append ho (List.Forall₂.cons ⟨?_, ?_⟩ List.Forall₂.nil)
+          · simp [reducedAbove, P, hpc]
+          · simpa [reducedAbove, P] using hvv
+        · simp only [bind_ok, res_err, spec_ok]
+          exact hvv
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+        exact hd
     · rw [spec_ok]
       have hj' : j.val = D.length := by
         have : done.val.length ≤ j.val := by scalar_tac
@@ -820,16 +829,14 @@ theorem reduced_above_loop_spec (done : Slice eval.query.hnf.Pivot)
       exact ho
   · exact ⟨hi, h⟩
 
-@[step]
 theorem reduced_above_spec (done : Slice eval.query.hnf.Pivot)
     (row : Slice eval.query.hnf.Integer) (column width : Usize) {D : List Pivot} {rr : List Int}
     (hD : List.Forall₂ PivotRep done.val D) (hr : RowRep row.val rr) (hrl : rr.length = width.val)
     (hDl : ∀ P ∈ D, P.row.length = width.val) (hc : column.val < width.val)
-    (h0 : entry rr column.val ≠ 0) (hrr : ∀ z ∈ rr, Roomy z)
-    (hDr : ∀ P ∈ D, ∀ z ∈ P.row, Roomy z) :
-    eval.query.hnf.reduced_above done row column width ⦃ r =>
-      List.Forall₂ PivotRep r.val (reducedAbove width.val column.val D rr) ⦄ :=
-  reduced_above_loop_spec done row column width hD hr hrl hDl hc h0 hrr hDr _ _ (by simp)
+    (h0 : entry rr column.val ≠ 0) :
+    eval.query.hnf.reduced_above done row column width ⦃ r => IndexOr (fun v =>
+      List.Forall₂ PivotRep v.val (reducedAbove width.val column.val D rr)) r ⦄ :=
+  reduced_above_loop_spec done row column width hD hr hrl hDl hc h0 _ _ (by simp)
     (by simp [alloc.vec.Vec.new])
 
 /-! ## The gathering loop of a column -/
@@ -846,15 +853,17 @@ theorem gather_drop {n col : Nat} {R : List (List Int)} {j : Nat} (hj : j < R.le
   rw [List.drop_eq_getElem_cons hj]
   rfl
 
-theorem gatherRows_drop {n col : Nat} {R : List (List Int)} {j : Nat} (hj : j < R.length)
-    (acc : List Int) :
-    gatherRows n col acc (R.drop j) =
-      euclidRows n col acc R[j] ++ gatherRows n col (euclid n col acc R[j]).1 (R.drop (j + 1)) := by
-  rw [List.drop_eq_getElem_cons hj]
-  rfl
+/-- What `gather` gives at a column: the Lean `gather` of the rows, with rows of the width. -/
+def GatherOut (width column : Nat) (xa : List Int) (xo R : List (List Int))
+    (p : alloc.vec.Vec eval.query.hnf.Integer × alloc.vec.Vec (alloc.vec.Vec eval.query.hnf.Integer)) :
+    Prop :=
+  RowRep p.1.val (gather width column xa xo R).1 ∧
+    RowsRep p.2.val (gather width column xa xo R).2 ∧
+    (gather width column xa xo R).1.length = width ∧
+    ∀ r ∈ (gather width column xa xo R).2, r.length = width
 
-/-- The gathering loop of `hnf` at a column (`hnf_loop1_loop0`): the Lean `gather`. -/
-theorem gather_loop_spec (width : Usize) (rest : alloc.vec.Vec (alloc.vec.Vec eval.query.hnf.Integer))
+/-- The loop of `gather`: the Lean `gather`. -/
+theorem gather_loop_spec (width : Usize) (rest : Slice (alloc.vec.Vec eval.query.hnf.Integer))
     (column : Usize) {R : List (List Int)} (hR : RowsRep rest.val R)
     (hRl : ∀ r ∈ R, r.length = width.val) (hc : column.val < width.val)
     (acc : alloc.vec.Vec eval.query.hnf.Integer)
@@ -862,16 +871,16 @@ theorem gather_loop_spec (width : Usize) (rest : alloc.vec.Vec (alloc.vec.Vec ev
     {xa : List Int} {xo : List (List Int)} (hj : j.val ≤ R.length) (hA : RowRep acc.val xa)
     (hO : RowsRep others.val xo) (hxa : xa.length = width.val)
     (hxo : ∀ r ∈ xo, r.length = width.val)
-    (hroom : RowsRoomy (gatherRows width.val column.val xa (R.drop j.val)))
     (hoth : others.val.length + R.length ≤ Usize.max) :
-    eval.query.hnf.hnf_loop1_loop0 width rest column acc others j ⦃ r =>
-      RowRep r.1.val (gather width.val column.val xa xo (R.drop j.val)).1 ∧
-      RowsRep r.2.val (gather width.val column.val xa xo (R.drop j.val)).2 ∧
-      (gather width.val column.val xa xo (R.drop j.val)).1.length = width.val ∧
-      ∀ r ∈ (gather width.val column.val xa xo (R.drop j.val)).2, r.length = width.val ⦄ := by
-  unfold eval.query.hnf.hnf_loop1_loop0
+    eval.query.hnf.gather_loop rest column width acc others j ⦃ r =>
+      IndexOr (GatherOut width.val column.val xa xo (R.drop j.val)) r ⦄ := by
+  unfold eval.query.hnf.gather_loop
   have hlen := hR.length_eq
   set G := gather width.val column.val xa xo (R.drop j.val)
+  have hG0 : GatherOut width.val column.val xa xo (R.drop j.val) =
+      fun p => RowRep p.1.val G.1 ∧ RowsRep p.2.val G.2 ∧ G.1.length = width.val ∧
+        ∀ r ∈ G.2, r.length = width.val := rfl
+  rw [hG0]
   apply loop.spec_decr_nat
     (measure := fun p : alloc.vec.Vec eval.query.hnf.Integer ×
       alloc.vec.Vec (alloc.vec.Vec eval.query.hnf.Integer) × Usize => R.length - p.2.2.val)
@@ -879,11 +888,10 @@ theorem gather_loop_spec (width : Usize) (rest : alloc.vec.Vec (alloc.vec.Vec ev
       p.2.1.val.length + j.val = others.val.length + p.2.2.val ∧
       ∃ ya yo, RowRep p.1.val ya ∧ RowsRep p.2.1.val yo ∧
       ya.length = width.val ∧ (∀ r ∈ yo, r.length = width.val) ∧
-      gather width.val column.val ya yo (R.drop p.2.2.val) = G ∧
-      RowsRoomy (gatherRows width.val column.val ya (R.drop p.2.2.val)))
-  · rintro ⟨A, O, k⟩ ⟨hk, hjk, hOl, ya, yo, hA', hO', hya, hyo, hG, hr⟩
-    dsimp only at hk hjk hOl hA' hO' hG hr ⊢
-    unfold eval.query.hnf.hnf_loop1_loop0.body
+      gather width.val column.val ya yo (R.drop p.2.2.val) = G)
+  · rintro ⟨A, O, k⟩ ⟨hk, hjk, hOl, ya, yo, hA', hO', hya, hyo, hG⟩
+    dsimp only at hk hjk hOl hA' hO' hG ⊢
+    unfold eval.query.hnf.gather_loop.body
     dsimp only
     split_ifs with hlt
     · have hlt' : k.val < R.length := by
@@ -891,39 +899,42 @@ theorem gather_loop_spec (width : Usize) (rest : alloc.vec.Vec (alloc.vec.Vec ev
         omega
       have hv : RowRep (rest.val[k.val]'(by omega)).val R[k.val] :=
         (List.forall₂_iff_get.mp hR).2 k.val (by omega) hlt'
-      rw [vec_index_ok (x := rest.val[k.val]'(by omega)) (List.getElem?_eq_getElem _), bind_ok,
+      rw [slice_index_ok (x := rest.val[k.val]'(by omega)) (List.getElem?_eq_getElem _), bind_ok,
         row_clone_eq, bind_ok]
       have hRk := hRl _ (List.getElem_mem hlt')
-      rw [gatherRows_drop hlt'] at hr
-      step with euclid_rust_spec A (rest.val[k.val]'(by omega)) column width hA' hv hya hRk hc
-        (fun r hr' => hr r (List.mem_append_left _ hr')) as ⟨e1, e2, he1, he2⟩
-      have hel := euclid_length (col := column.val) hya hRk
-      have hol : O.val.length < Usize.max := by omega
-      obtain ⟨o1, ho1, ho1v⟩ := push_ok O e2 hol
-      rw [ho1, bind_ok]
-      obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
-      rw [hk1, bind_ok, spec_ok]
-      have hk1' : k1.val = k.val + 1 := by simpa using hk1v
-      refine ⟨?_, ?_, ?_, ⟨_, yo ++ [(euclid width.val column.val ya R[k.val]).2], he1, ?_,
-        hel.1, ?_, ?_, ?_⟩, ?_⟩
-      · show k1.val ≤ R.length
-        omega
-      · show j.val ≤ k1.val
-        omega
-      · show o1.val.length + j.val = others.val.length + k1.val
-        rw [ho1v, List.length_append, List.length_singleton]
-        omega
-      · rw [ho1v]
-        exact List.rel_append hO' (List.Forall₂.cons he2 List.Forall₂.nil)
-      · intro r hr'
-        rcases List.mem_append.mp hr' with h | h
-        · exact hyo r h
-        · rw [List.mem_singleton.mp h]; exact hel.2
-      · rw [hk1', ← hG, gather_drop hlt']
-      · rw [hk1']
-        exact fun r hr' => hr r (List.mem_append_right _ hr')
-      · show R.length - k1.val < R.length - k.val
-        omega
+      refine spec_bind (euclid_rust_spec A (rest.val[k.val]'(by omega)) column width hA' hv hya
+        hRk hc) ?_
+      rintro (⟨e1, e2⟩ | s) he
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+        simp only [uncurry]
+        obtain ⟨he1, he2⟩ := he
+        have hel := euclid_length (col := column.val) hya hRk
+        have hol : O.val.length < Usize.max := by omega
+        obtain ⟨o1, ho1, ho1v⟩ := push_ok O e2 hol
+        rw [ho1, bind_ok]
+        obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
+        rw [hk1, bind_ok, spec_ok]
+        have hk1' : k1.val = k.val + 1 := by simpa using hk1v
+        refine ⟨⟨?_, ?_, ?_, _, yo ++ [(euclid width.val column.val ya R[k.val]).2], he1, ?_,
+          hel.1, ?_, ?_⟩, ?_⟩
+        · show k1.val ≤ R.length
+          omega
+        · show j.val ≤ k1.val
+          omega
+        · show o1.val.length + j.val = others.val.length + k1.val
+          rw [ho1v, List.length_append, List.length_singleton]
+          omega
+        · rw [ho1v]
+          exact List.rel_append hO' (List.Forall₂.cons he2 List.Forall₂.nil)
+        · intro r hr'
+          rcases List.mem_append.mp hr' with h | h
+          · exact hyo r h
+          · rw [List.mem_singleton.mp h]; exact hel.2
+        · rw [hk1', ← hG, gather_drop hlt']
+        · show R.length - k1.val < R.length - k.val
+          omega
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+        exact he
     · rw [spec_ok]
       have hk' : k.val = R.length := by
         have : rest.val.length ≤ k.val := by scalar_tac
@@ -931,7 +942,25 @@ theorem gather_loop_spec (width : Usize) (rest : alloc.vec.Vec (alloc.vec.Vec ev
       rw [hk', List.drop_length] at hG
       rw [← hG]
       exact ⟨hA', hO', hya, hyo⟩
-  · exact ⟨hj, le_rfl, rfl, xa, xo, hA, hO, hxa, hxo, rfl, hroom⟩
+  · exact ⟨hj, le_rfl, rfl, xa, xo, hA, hO, hxa, hxo, rfl⟩
+
+/-- `gather`: the Lean `gather` of the rows from a row of zeros, or it stops for the indices. -/
+theorem gather_spec (rest : Slice (alloc.vec.Vec eval.query.hnf.Integer)) (column width : Usize)
+    {R : List (List Int)} (hR : RowsRep rest.val R) (hRl : ∀ r ∈ R, r.length = width.val)
+    (hc : column.val < width.val) :
+    eval.query.hnf.gather rest column width ⦃ r =>
+      IndexOr (GatherOut width.val column.val (zeros width.val) [] R) r ⦄ := by
+  unfold eval.query.hnf.gather
+  step with zeros_spec width as ⟨acc, hacc⟩
+  have h00 : (0#usize : Usize).val = 0 := by simp
+  have hRRl : rest.val.length ≤ Usize.max := rest.property
+  have := gather_loop_spec width rest column hR hRl hc acc
+    (alloc.vec.Vec.with_capacity (alloc.vec.Vec eval.query.hnf.Integer) (Slice.len rest)) 0#usize
+    (xa := zeros width.val) (xo := []) (by simp) hacc
+    (by simp [RowsRep, alloc.vec.Vec.with_capacity]) (zeros_length _) (by simp)
+    (by simp [alloc.vec.Vec.with_capacity]; rw [← hR.length_eq]; exact hRRl)
+  rw [h00, List.drop_zero] at this
+  exact this
 
 /-! ## The column loop -/
 
@@ -948,12 +977,6 @@ theorem column_pivot {n col : Nat} {done : List Pivot} {rest : List (List Int)}
         (gather n col (zeros n) [] rest).2) := by
   simp only [column, h, ↓reduceIte, pivotRow]
 
-theorem columnsRows_succ {n col : Nat} {done : List Pivot} {rest : List (List Int)}
-    (h : col < n) :
-    columnsRows n col done rest = columnRows n col done rest ++
-      columnsRows n (col + 1) (column n col done rest).1 (column n col done rest).2 := by
-  rw [columnsRows, ite_eq_left h]
-
 /-- The gather of rows of length `n` gives rows of length `n`. -/
 theorem gather_length (n col : Nat) : ∀ (ys : List (List Int)) (acc : List Int)
     (others : List (List Int)), acc.length = n → (∀ r ∈ others, r.length = n) →
@@ -968,51 +991,53 @@ theorem gather_length (n col : Nat) : ∀ (ys : List (List Int)) (acc : List Int
     · exact ho r h
     · rw [List.mem_singleton.mp h]; exact he.2
 
-/-- The column loop of `hnf` (`hnf_loop1`): the Lean `columns`, with rows of the width. -/
+/-- What the column loop of `hnf` gives: the Lean `columns`, with rows of the width. -/
+def ColumnsOut (width start : Nat) (D : List Pivot) (R : List (List Int))
+    (v : alloc.vec.Vec eval.query.hnf.Pivot) : Prop :=
+  List.Forall₂ PivotRep v.val (columns width start D R) ∧
+    ∀ P ∈ columns width start D R, P.row.length = width
+
+/-- The column loop of `hnf` (`hnf_loop1`): the Lean `columns`, with rows of the width, or it stops
+for the indices. -/
 theorem columns_loop_spec (width : Usize)
     (rest : alloc.vec.Vec (alloc.vec.Vec eval.query.hnf.Integer))
     (done : alloc.vec.Vec eval.query.hnf.Pivot) (start : Usize) {R : List (List Int)}
     {D : List Pivot} (hc : start.val ≤ width.val) (hR : RowsRep rest.val R)
     (hD : List.Forall₂ PivotRep done.val D) (hRl : ∀ r ∈ R, r.length = width.val)
-    (hDl : ∀ P ∈ D, P.row.length = width.val) (hDc : D.length ≤ start.val)
-    (hroom : RowsRoomy (columnsRows width.val start.val D R)) :
+    (hDl : ∀ P ∈ D, P.row.length = width.val) (hDc : D.length ≤ start.val) :
     eval.query.hnf.hnf_loop1 width rest done start ⦃ r =>
-      List.Forall₂ PivotRep r.val (columns width.val start.val D R) ∧
-        ∀ P ∈ columns width.val start.val D R, P.row.length = width.val ⦄ := by
+      IndexOr (ColumnsOut width.val start.val D R) r ⦄ := by
   unfold eval.query.hnf.hnf_loop1
   set H := columns width.val start.val D R
+  have hH0 : ColumnsOut width.val start.val D R =
+      fun v => List.Forall₂ PivotRep v.val H ∧ ∀ P ∈ H, P.row.length = width.val := rfl
+  rw [hH0]
   apply loop.spec_decr_nat
     (measure := fun p : alloc.vec.Vec (alloc.vec.Vec eval.query.hnf.Integer) ×
       alloc.vec.Vec eval.query.hnf.Pivot × Usize => width.val - p.2.2.val)
     (inv := fun p => p.2.2.val ≤ width.val ∧ ∃ R' D', RowsRep p.1.val R' ∧
       List.Forall₂ PivotRep p.2.1.val D' ∧ (∀ r ∈ R', r.length = width.val) ∧
       (∀ P ∈ D', P.row.length = width.val) ∧ D'.length ≤ p.2.2.val ∧
-      columns width.val p.2.2.val D' R' = H ∧ RowsRoomy (columnsRows width.val p.2.2.val D' R'))
-  · rintro ⟨RR, DD, c⟩ ⟨hcw, R', D', hR', hD', hRl', hDl', hDc', hH, hr⟩
-    dsimp only at hcw hR' hD' hDc' hH hr ⊢
+      columns width.val p.2.2.val D' R' = H)
+  · rintro ⟨RR, DD, c⟩ ⟨hcw, R', D', hR', hD', hRl', hDl', hDc', hH⟩
+    dsimp only at hcw hR' hD' hDc' hH ⊢
     unfold eval.query.hnf.hnf_loop1.body
     split_ifs with hlt
     · have hlt' : c.val < width.val := hlt
-      rw [columnsRows_succ hlt'] at hr
-      have hcr : RowsRoomy (columnRows width.val c.val D' R') :=
-        fun r h => hr r (List.mem_append_left _ h)
       set g := gather width.val c.val (zeros width.val) [] R' with hg
       have hgl := gather_length width.val c.val R' (zeros width.val) [] (zeros_length _)
         (by simp) hRl'
-      step with zeros_spec width as ⟨acc, hacc⟩
-      have h00 : (0#usize : Usize).val = 0 := by simp
-      have hRRl : RR.val.length ≤ Usize.max := RR.property
-      step with gather_loop_spec width RR c hR' hRl' hlt' acc
-        (alloc.vec.Vec.with_capacity (alloc.vec.Vec eval.query.hnf.Integer) RR.len) 0#usize (xa := zeros width.val)
-        (xo := []) (by simp) hacc (by simp [RowsRep, alloc.vec.Vec.with_capacity]) (zeros_length _)
-        (by simp) (by
-          rw [h00, List.drop_zero]
-          exact fun r h => hcr r (List.mem_append_left _ h))
-        (by simp [alloc.vec.Vec.with_capacity]; rw [← hR'.length_eq]; exact hRRl)
-        as ⟨acc1, others, ha1, ho1, _, _⟩
-      rw [List.drop_zero] at ha1 ho1
+      refine spec_bind (gather_spec (alloc.vec.Vec.deref RR) c width (R := R')
+        (by simpa using hR') hRl' hlt') ?_
+      rintro (⟨acc1, others⟩ | s) hga
+      swap
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+        exact hga
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+      simp only [uncurry]
+      obtain ⟨ha1, ho1, -, -⟩ := hga
       obtain ⟨y, hy, hyv⟩ := rowRep_get ha1 (i := c.val) (by rw [hgl.1]; exact hlt')
-      rw [(vec_index_usize_eq_ok_iff _ _ _).mpr hy, bind_ok]
+      rw [vec_index_ok hy, bind_ok]
       obtain ⟨b, hb, hbv⟩ := spec_imp_exists (is_zero_spec hyv)
       rw [hb, bind_ok]
       have hcsucc : columns width.val (c.val + 1) (column width.val c.val D' R').1
@@ -1020,35 +1045,23 @@ theorem columns_loop_spec (width : Usize)
         rw [← hH, columns_succ _ _ _ _ hlt']
       by_cases hbz : b = true
       · have hz := hbv.mp hbz
-        simp only [hbz, ↓reduceIte, bind_ok]
+        simp only [hbz, ↓reduceIte]
         obtain ⟨c1, hc1, hc1v⟩ := usize_add_ok (x := c) (y := 1#usize) (by simp; scalar_tac)
         rw [hc1, bind_ok, spec_ok]
         have hc1' : c1.val = c.val + 1 := by simpa using hc1v
         have hcol := column_zero (done := D') hz
-        refine ⟨?_, ⟨g.2, D', ho1, hD', hgl.2, hDl', ?_, ?_, ?_⟩, ?_⟩
+        refine ⟨⟨?_, g.2, D', ho1, hD', hgl.2, hDl', ?_, ?_⟩, ?_⟩
         · show c1.val ≤ width.val
           omega
         · show D'.length ≤ c1.val
           omega
         · show columns width.val c1.val D' g.2 = H
           rw [hc1', ← hcsucc, hcol]
-        · show RowsRoomy (columnsRows width.val c1.val D' g.2)
-          rw [hc1']
-          have := fun r h => hr r (List.mem_append_right _ h)
-          rwa [hcol] at this
         · show width.val - c1.val < width.val - c.val
           omega
       · have hnz : entry g.1 c.val ≠ 0 := fun h => hbz (hbv.mpr h)
         simp only [hbz, Bool.false_eq_true, ↓reduceIte]
         have hcol := column_pivot (done := D') hnz
-        have hpr : pivotRow width.val c.val g.1 ∈ columnRows width.val c.val D' R' := by
-          simp only [columnRows, ← hg, hnz, ↓reduceIte]
-          exact List.mem_append_right _ (List.mem_cons_self ..)
-        have hDr : ∀ P ∈ D', ∀ z ∈ P.row, Roomy z := by
-          intro P hP
-          apply hcr
-          simp only [columnRows, ← hg, hnz, ↓reduceIte]
-          exact List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_map_of_mem hP))
         obtain ⟨b1, hb1, hb1v⟩ := spec_imp_exists (is_negative_spec hyv)
         rw [hb1, bind_ok]
         obtain ⟨row, hrow, hrowv⟩ : ∃ row : alloc.vec.Vec eval.query.hnf.Integer,
@@ -1077,10 +1090,14 @@ theorem columns_loop_spec (width : Usize)
           · rw [Lemma.Ir.Hnf.negated, entry_map_range]
             simp [hlt', hnz]
           · exact hnz
-        obtain ⟨d3, hd3, hd3v⟩ := spec_imp_exists (reduced_above_spec (alloc.vec.Vec.deref DD)
+        refine spec_bind (reduced_above_spec (alloc.vec.Vec.deref DD)
           (alloc.vec.Vec.deref row) c width (D := D') (by simpa using hD') (by simpa using hrowv)
-          hprl hDl' hlt' hpr0 (hcr _ hpr) hDr)
-        rw [hd3, bind_ok]
+          hprl hDl' hlt' hpr0) ?_
+        rintro (d3 | s) hd3v
+        swap
+        · simp only [bind_ok, res_err, spec_ok]
+          exact hd3v
+        simp only [bind_ok]
         have hd3l : d3.val.length < Usize.max := by
           have := hd3v.length_eq
           simp only [reducedAbove, List.length_map] at this
@@ -1092,9 +1109,9 @@ theorem columns_loop_spec (width : Usize)
         obtain ⟨c1, hc1, hc1v⟩ := usize_add_ok (x := c) (y := 1#usize) (by simp; scalar_tac)
         rw [hc1, bind_ok, spec_ok]
         have hc1' : c1.val = c.val + 1 := by simpa using hc1v
-        refine ⟨?_, ⟨g.2, reducedAbove width.val c.val D' (pivotRow width.val c.val g.1) ++
-          [{ column := c.val, row := pivotRow width.val c.val g.1 }], ho1, ?_, hgl.2, ?_, ?_, ?_,
-          ?_⟩, ?_⟩
+        refine ⟨⟨?_, g.2, reducedAbove width.val c.val D' (pivotRow width.val c.val g.1) ++
+          [{ column := c.val, row := pivotRow width.val c.val g.1 }], ho1, ?_, hgl.2, ?_, ?_, ?_⟩,
+          ?_⟩
         · show c1.val ≤ width.val
           omega
         · rw [hd4v]
@@ -1110,10 +1127,6 @@ theorem columns_loop_spec (width : Usize)
           omega
         · show columns width.val c1.val _ g.2 = H
           rw [hc1', ← hcsucc, hcol]
-        · show RowsRoomy (columnsRows width.val c1.val _ g.2)
-          rw [hc1']
-          have := fun r h => hr r (List.mem_append_right _ h)
-          rwa [hcol] at this
         · show width.val - c1.val < width.val - c.val
           omega
     · rw [spec_ok]
@@ -1121,7 +1134,7 @@ theorem columns_loop_spec (width : Usize)
       rw [hcw', columns_stop _ _ _ _ (Nat.lt_irrefl _)] at hH
       rw [← hH]
       exact ⟨hD', hDl'⟩
-  · exact ⟨hc, R, D, hR, hD, hRl, hDl, hDc, rfl, hroom⟩
+  · exact ⟨hc, R, D, hR, hD, hRl, hDl, hDc, rfl⟩
 
 /-- A pivot is cloned as itself. -/
 theorem pivot_clone_eq (p : eval.query.hnf.Pivot) :

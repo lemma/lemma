@@ -15,7 +15,7 @@ open Lemma.Ir
 
 theorem segRep_inj {s s' : eval.heap.Seg} {g : Segment} (h : SegRep s g) (h' : SegRep s' g) :
     s = s' := by
-  cases s <;> cases s' <;> cases g <;> simp only [SegRep, NatRep] at h h' <;>
+  cases s <;> cases s' <;> cases g <;> simp only [SegRep, NatRep, WordRep] at h h' <;>
     (congr 1; apply UScalar.eq_of_val_eq; omega)
 
 theorem pathRep_snoc_inv {heap : eval.heap.Heap} {q : Nat} {kp : Key} {g : Segment}

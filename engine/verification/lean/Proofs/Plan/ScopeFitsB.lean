@@ -31,12 +31,12 @@ theorem scopeA_itemsB {nodes : List ir.program.Node} {ra : ir.annotations.Annota
     | cons hp hps => exact .cons ⟨hv, hp⟩ (scopeA_itemsB _ _ _ _ hvs hps)
 
 theorem Ann.size_pos (X : Ann) : 1 ≤ X.size := by
-  obtain ⟨r, l, len, t, ps⟩ := X
+  obtain ⟨r, l, ps⟩ := X
   rw [Ann.size_node]; omega
 
 theorem Ann.size_eq (X : Ann) : X.size = 1 + (X.parts.map Ann.size).sum := by
-  obtain ⟨r, l, len, t, ps⟩ := X
-  exact Ann.size_node r l len t ps
+  obtain ⟨r, l, ps⟩ := X
+  exact Ann.size_node r l ps
 
 theorem length_le_sizeSum (l : List Ann) : l.length ≤ (l.map Ann.size).sum := by
   induction l with

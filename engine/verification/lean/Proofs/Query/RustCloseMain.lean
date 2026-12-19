@@ -22,7 +22,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Ir.FramesSitedProof
 
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {w : World} {A : Annotations}
-  {L : Limits} {wid : Bool}
+  {wid : Bool}
 
 /-- The closure of `close` before any place: node 0 alone, with the empty root and no entry. -/
 def aInit (kind : ClosureKind) : AClosed :=

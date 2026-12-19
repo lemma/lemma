@@ -85,7 +85,7 @@ theorem typed_lookup_table {P : Program} {Γ : Scope} {x : Expr} {T : Ty} (h : T
 /-- A table that the table place of a `lookup` of a reachable answer `E` has in the answer `es` has
 keys with a range at most at their last place: the place is typed at a table type, whose parts
 have a range at most at the last place (`Ty.WF`), and its outcome has that type (`SoundIn`). -/
-theorem lookup_tables_rangeLast {c : Ctx} {L : Limits} {es E : List Entry} (hS : Setup c c.ann L)
+theorem lookup_tables_rangeLast {c : Ctx} {es E : List Entry} (hS : Setup c c.ann)
     (hA : IsAnswer c es) (hE : IsAnswer c E)
     (hR : ∀ (i : Nat) (e : Entry), E[i]? = some e →
       PlacedIn c E e.place ∨ ReadLater E i)
@@ -95,26 +95,26 @@ theorem lookup_tables_rangeLast {c : Ctx} {L : Limits} {es E : List Entry} (hS :
   obtain ⟨e, he, hpe⟩ := hh
   have hfr := framed_all' hS hE hR e he
   rw [hpe] at hfr
-  rcases hfr with ⟨d, Γ, a, ns, hF, hOcc, T', hT⟩ | ⟨m, u, j, heq, -⟩
+  rcases hfr with ⟨d, Γ, a, hF, hOcc, T', hT⟩ | ⟨m, u, j, heq, -⟩
   · -- the table is typed at a table type
     obtain ⟨s, ps, ht⟩ := typed_lookup_table hT xt xks rfl
     have hbw : ∀ T ∈ Γ.binders, T.WF c.prog Γ.definition := by
       cases hF with
-      | mk hw _ _ _ _ _ => exact hw
-    have hw := typedWF c c.ann L Γ xt (.keyed s ps) hS hbw ht
-    have hlen := hOcc.arity hS.planned.haccepted.hshaped
+      | mk hw _ _ _ _ => exact hw
+    have hw := typedWF c c.ann Γ xt (.keyed s ps) hS hbw ht
+    have hlen := hOcc.arity hS.planned.hshaped
     have hlen' : 0 < a.parts.length := by simp [Expr.parts] at hlen; omega
     have hp : (xt, a.parts[0]) ∈ (Expr.lookup xt xks).parts.zip a.parts := by
       rw [List.mem_iff_getElem]
       exact ⟨0, by simp [Expr.parts]; omega, by simp [Expr.parts]⟩
     have hOcc' := Occ.part hOcc hp (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
     have hsnd : SoundIn c c.ann (Memo.ofEntries es) := by
-      have := soundIn_take infra families hS hA es.length
+      have := soundIn_take infra families hS.structural hA es.length
       rwa [List.take_length] at this
-    have hty := hsnd ⟨Φ, xt⟩ _ hm d Γ _ ns _ hF hOcc' ht
-    have hv : ValTy c.prog c.ann Φ (.keyed rows) (.keyed s ps) _ := hty
+    have hty := hsnd ⟨Φ, xt⟩ _ hm d Γ _ _ hF hOcc' ht
+    have hv : ValTy c.prog c.ann Φ (.keyed rows) (.keyed s ps) := hty
     cases hv with
-    | keyed _ _ _ _ _ hk =>
+    | keyed _ _ _ _ hk =>
       intro r hr
       exact kd_rangeLast_of_parts (hk r hr) hw.2.2
   · cases heq

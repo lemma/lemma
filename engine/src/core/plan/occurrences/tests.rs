@@ -4,18 +4,16 @@ use crate::ir::syntax::{Direction, Elem, Ty};
 use crate::plan::member_ann;
 use crate::plan::typing::fixtures::*;
 
-fn node(total: usize, parts: Vec<usize>) -> AnnNode {
+fn node(parts: Vec<usize>) -> AnnNode {
     AnnNode {
         rank: 0,
         layer: 0,
-        length: 0,
-        total,
         parts,
     }
 }
 
 #[test]
-fn a_body_has_the_total_of_its_operand_and_the_frames_of_its_scope_as_frames() {
+fn occurrences_follow_the_trees_and_mark_the_bodies() {
     let mut p = base();
     let xs = p.exprs.intern(Node::Name(1));
     let b = p.exprs.intern(Node::Binder(0));
@@ -30,13 +28,13 @@ fn a_body_has_the_total_of_its_operand_and_the_frames_of_its_scope_as_frames() {
     // the trees: xs, b, one, sum(b, one), map(xs, sum), one, sort(map, one)
     let a = Annotations {
         nodes: vec![
-            node(5, vec![]),
-            node(0, vec![]),
-            node(0, vec![]),
-            node(0, vec![1, 2]),
-            node(7, vec![0, 3]),
-            node(0, vec![]),
-            node(0, vec![4, 5]),
+            node(vec![]),
+            node(vec![]),
+            node(vec![]),
+            node(vec![1, 2]),
+            node(vec![0, 3]),
+            node(vec![]),
+            node(vec![4, 5]),
         ],
         members: vec![MemberAnn {
             definition: 0,
@@ -46,19 +44,18 @@ fn a_body_has_the_total_of_its_operand_and_the_frames_of_its_scope_as_frames() {
         sizes: vec![],
         unit_ranks: vec![],
     };
-    let occ = occurrences(&p, &a, 2, top, member_ann(&a, 0, 0));
-    let seen: Vec<(usize, u128, bool)> =
-        occ.iter().map(|o| (o.expr, o.frames, o.in_body)).collect();
+    let occ = occurrences(&p, &a, top, member_ann(&a, 0, 0));
+    let seen: Vec<(usize, bool)> = occ.iter().map(|o| (o.expr, o.in_body)).collect();
     assert_eq!(
         seen,
         vec![
-            (top, 2, false),
-            (map, 2, false),
-            (xs, 2, false),
-            (sum, 7, true),
-            (b, 7, true),
-            (one, 7, true),
-            (one, 9, true),
+            (top, false),
+            (map, false),
+            (xs, false),
+            (sum, true),
+            (b, true),
+            (one, true),
+            (one, true),
         ]
     );
 }
@@ -79,7 +76,7 @@ fn a_missing_tree_cuts_the_walk() {
         sizes: vec![],
         unit_ranks: vec![],
     };
-    let occ = occurrences(&p, &a, 1, sum, member_ann(&a, 0, 0));
+    let occ = occurrences(&p, &a, sum, member_ann(&a, 0, 0));
     assert_eq!(occ.len(), 1);
 }
 
@@ -98,7 +95,7 @@ fn applications_are_listed_by_definition() {
         call,
     )]));
     let a = Annotations {
-        nodes: vec![node(0, vec![]), node(0, vec![0])],
+        nodes: vec![node(vec![]), node(vec![0])],
         members: vec![MemberAnn {
             definition: 1,
             label: 0,
@@ -126,7 +123,7 @@ fn roots_use_the_first_annotation_of_each_scoped_label() {
         .collect();
     p.definitions.push(definition(members));
     let a = Annotations {
-        nodes: vec![node(0, vec![]), node(0, vec![]), node(0, vec![])],
+        nodes: vec![node(vec![]), node(vec![]), node(vec![])],
         members: [(1, 7), (0, 7), (0, 7)]
             .into_iter()
             .enumerate()

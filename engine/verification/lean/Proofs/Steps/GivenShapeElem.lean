@@ -29,17 +29,20 @@ theorem gs_range_end (r : ir.syntax.RangeOf) (r' : RangeOf) (h : RangeOfRep r r'
     refine ⟨ir.syntax.Elem.Measure m, ?_, h⟩
     simp [eval.given.range_end_elem, HeapSpec.copy_meas_ok]
 
-theorem gs_shape_elem (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
+theorem gs_shape_elem (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
     (hMemberRank : GvMemberRank) (hFD : GvFactorsDim)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c L memo es)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c memo es)
     (s : eval.given.Sup) (e : ir.syntax.Elem) (I : Instance) (l : Nat) (E : Elem)
     (hdef : s.definition.val = I.definition) (hlab : s.label.val = l)
     (hm : ∃ D m, c.prog.definitions[I.definition]? = some D ∧ D.member l = some m)
     (hEl : ElemRep e E) (i : Nat) (rvR : eval.request.ReqVal) (rv : ReqVal)
     (hrv : ReqValRep ctx.request.values.val heap i rv)
-    (hid : ctx.request.values.val[i]? = some rvR) (hcost : rv.cost + 64 ≤ 2 ^ 32) :
-    ∃ b, eval.given.shape_elem ctx heap s e rvR = .ok b ∧
+    (hid : ctx.request.values.val[i]? = some rvR) (hnamed : rv.Named)
+    {known : eval.given.KnownPaths} {F : Prop} {rv0 : ReqVal}
+    (hK : KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) F known rv0)
+    (hsub : ∀ k ∈ itemPaths rv, rv0.NamesPath k) :
+    ∃ b, eval.given.shape_elem ctx known s e rvR = .ok b ∧
       (b = true ↔ Shape c I.definition l (.elem E) rv) := by
   by_cases hr : ∃ r, E = .range r
   · obtain ⟨r', rfl⟩ := hr
@@ -57,14 +60,18 @@ theorem gs_shape_elem (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUni
     · exact ⟨false, by simp [eval.given.shape_elem], by simp [gs_shape_range]⟩
     · exact ⟨false, by simp [eval.given.shape_elem], by simp [gs_shape_range]⟩
     · exact ⟨false, by simp [eval.given.shape_elem], by simp [gs_shape_range]⟩
-    · have hcx : x.cost + 64 ≤ 2 ^ 32 := by simp only [ReqVal.cost] at hcost; omega
-      have hcy : y.cost + 64 ≤ 2 ^ 32 := by simp only [ReqVal.cost] at hcost; omega
+    · have hcx : x.Named := by cases hnamed with | range ha _ => exact ha
+      have hcy : y.Named := by cases hnamed with | range _ hb => exact hb
+      have hKx : ∀ k ∈ amountPaths x, rv0.NamesPath k :=
+        fun k hk => hsub k (by simp [itemPaths, hk])
+      have hKy : ∀ k ∈ amountPaths y, rv0.NamesPath k :=
+        fun k hk => hsub k (by simp [itemPaths, hk])
       obtain ⟨ra, hra⟩ := gs_reqValRep_get hx
       obtain ⟨rb, hrb⟩ := gs_reqValRep_get hy
-      obtain ⟨b1, hb1, hi1⟩ := gs_shape_leaf hSite hSizeRow hUnitRank hMemberRank hFD hE s en I l
-        r'.elem hdef hlab hm hene hnrEnd ra x ⟨_, _, hx, hra⟩ hcx
-      obtain ⟨b2, hb2, hi2⟩ := gs_shape_leaf hSite hSizeRow hUnitRank hMemberRank hFD hE s en I l
-        r'.elem hdef hlab hm hene hnrEnd rb y ⟨_, _, hy, hrb⟩ hcy
+      obtain ⟨b1, hb1, hi1⟩ := gs_shape_leaf hSizeRow hUnitRank hMemberRank hFD hE s en I l
+        r'.elem hdef hlab hm hene hnrEnd ra x ⟨_, _, hx, hra⟩ hcx hK hKx
+      obtain ⟨b2, hb2, hi2⟩ := gs_shape_leaf hSizeRow hUnitRank hMemberRank hFD hE s en I l
+        r'.elem hdef hlab hm hene hnrEnd rb y ⟨_, _, hy, hrb⟩ hcy hK hKy
       by_cases h1 : b1 = true
       · refine ⟨b2, ?_, ?_⟩
         · simp [eval.given.shape_elem, hen, gs_index_ok hra, hb1, h1, gs_index_ok hrb, hb2]
@@ -77,17 +84,18 @@ theorem gs_shape_elem (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUni
           exact fun h => absurd (hi1.mpr h) h1
     all_goals exact ⟨false, by simp [eval.given.shape_elem], by simp [gs_shape_range]⟩
   · have hnr : ∀ r, E ≠ .range r := fun r h => hr ⟨r, h⟩
-    obtain ⟨b, hb, hiff⟩ := gs_shape_leaf hSite hSizeRow hUnitRank hMemberRank hFD hE s e I l E hdef
-      hlab hm hEl hnr rvR rv ⟨_, _, hrv, hid⟩ hcost
+    obtain ⟨b, hb, hiff⟩ := gs_shape_leaf hSizeRow hUnitRank hMemberRank hFD hE s e I l E hdef
+      hlab hm hEl hnr rvR rv ⟨_, _, hrv, hid⟩ hnamed hK
+      (fun k hk => hsub k (itemPaths_of_amountPaths hk))
     refine ⟨b, ?_, hiff⟩
     cases e <;> first | (simp only [eval.given.shape_elem]; exact hb) |
       (exfalso; cases E <;> first | exact hEl | exact hr ⟨_, rfl⟩)
 
-theorem gvShapeElem_proof (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
+theorem gvShapeElem_proof (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
     (hMemberRank : GvMemberRank) (hFD : GvFactorsDim) : GvShapeElem := by
-  intro ctx heap c L memo es s e id rvR Φ I l Tm E rv hE hm hSup hEl hid hrv hcost
+  intro ctx heap c memo es known F s e id rvR Φ I l Tm E rv hE hm hSup hEl hid hrv hnamed hK
   obtain ⟨-, -, -, hdef, hlab, -⟩ := hSup
-  exact gs_shape_elem hSite hSizeRow hUnitRank hMemberRank hFD hE s e I l E hdef.1 hlab.1 hm hEl
-    id.val rvR rv hrv hid hcost
+  exact gs_shape_elem hSizeRow hUnitRank hMemberRank hFD hE s e I l E hdef.1 hlab.1 hm hEl
+    id.val rvR rv hrv hid hnamed hK (fun _ hk => namesPath_of_itemPaths hk)
 
 end Lemma.Link

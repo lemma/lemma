@@ -1,9 +1,11 @@
 module
 public import Proofs.QueryWorldTSDefs
-public import Proofs.QueryDepth
+public import Proofs.Cover.Main
+public import Proofs.Cover.Instances
+public import Proofs.PlacedLaw
 
 /-! a frame typed by `FrameTy` is typed by
-`FrameTyW` when every binder in it, and in every frame nested in its thunks and instances, is bound at
+`FrameTyW` when every binder, and in every frame nested in its thunks and instances, is bound at
 a position of `1` or more (`Frame.PositionsPos`); and the places and outcomes of an answer of `total`
 are such (`answer_positionsPos`), so the places of an answer start well typed in the world.
 
@@ -37,7 +39,7 @@ theorem inst_inv {d : Nat} {p : Key} {args : List (Nat × Thunk)}
   cases h with
   | mk h => exact h
 
-theorem mem_zip_bound {Φ : Frame} {ys : List (Ty × Nat)} {p : ((Thunk × Nat) × Expr) × Ty × Nat}
+theorem mem_zip_bound {Φ : Frame} {ys : List Ty} {p : ((Thunk × Nat) × Expr) × Ty}
     (hp : p ∈ Φ.bound.zip ys) : (p.1.1.1, p.2) ∈ Φ.binders.zip ys := by
   unfold Frame.binders
   rw [List.zip_map_left]
@@ -50,29 +52,29 @@ open TSPos
 mutual
 
 /-- A value typed by `ValTy` whose frames bind at positions of `1` or more is typed by `ValTyW`. -/
-theorem valTy_w {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T : Ty} {n : Nat}
-    (h : ValTy P A Φ v T n) (hp : Value.PositionsPos v) : ValTyW P A Φ v T n :=
+theorem valTy_w {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T : Ty}
+    (h : ValTy P A Φ v T) (hp : Value.PositionsPos v) : ValTyW P A Φ v T :=
   match v, h, hp with
   | _, .scalar h, _ => .scalar h
-  | _, .list hl h, .list hp => .list hl fun t ht => thunkTy_w (h t ht) (hp t ht)
-  | _, .keyed hl hd _ hi hs hk, .keyed hpi _ =>
-    .keyed hl hd (fun r hr => instTy_w (hi r hr) (hpi r hr)) hs
+  | _, .list h, .list hp => .list fun t ht => thunkTy_w (h t ht) (hp t ht)
+  | _, .keyed hd _ hi hs hk, .keyed hpi _ =>
+    .keyed hd (fun r hr => instTy_w (hi r hr) (hpi r hr)) hs
       (fun r hr => (hk r hr).length_eq)
-  | _, .keyedList hl hi hs, .keyed hpi _ =>
-    .keyedList hl (fun r hr => instTy_w (hi r hr) (hpi r hr)) hs
+  | _, .keyedList hi hs, .keyed hpi _ =>
+    .keyedList (fun r hr => instTy_w (hi r hr) (hpi r hr)) hs
   | _, .inst hi hs, .inst hp => .inst (instTy_w hi hp) hs
   | _, .row hi hd hr, .inst hp => by
     obtain ⟨D', m, j, h1, h2, h3, -, h5⟩ := hr
-    exact .row (instTy_w hi hp) hd ⟨D', m, j, h1, h2, h3, h5⟩
+    exact .row (instTy_w hi hp) hd (Or.inl ⟨D', m, j, h1, h2, h3, h5⟩)
 termination_by structural h
 
 /-- A thunk typed by `ThunkTy` whose frames bind at positions of `1` or more is typed by
 `ThunkTyW`. -/
-theorem thunkTy_w {P : Program} {A : Annotations} {Φ : Frame} {t : Thunk} {T : Ty} {n : Nat}
-    (h : ThunkTy P A Φ t T n) (hp : Thunk.PositionsPos t) : ThunkTyW P A Φ t T n :=
+theorem thunkTy_w {P : Program} {A : Annotations} {Φ : Frame} {t : Thunk} {T : Ty}
+    (h : ThunkTy P A Φ t T) (hp : Thunk.PositionsPos t) : ThunkTyW P A Φ t T :=
   match t, h, hp with
   | _, .ready h, .ready hp => .ready (valTy_w h hp)
-  | _, .pending hf ho ht hl htr, .pending hp => .pending (frameTy_w hf hp) ho ht hl htr
+  | _, .pending hf ho ht htr, .pending hp => .pending (frameTy_w hf hp) ho ht htr
 termination_by structural h
 
 /-- An instance typed by `InstTy` whose frames bind at positions of `1` or more is typed by
@@ -83,14 +85,14 @@ theorem instTy_w {P : Program} {A : Annotations} {i : Instance} (h : InstTy P A 
   | _, .mk hb hs => .mk hb fun a ha D m hD hm => thunkTy_w (hs a ha D m hD hm) (inst_inv hp a ha)
 termination_by structural h
 
-/-- **TS, answer frames**: a frame typed by `FrameTy` in which every binder, also in the frames
+/-- **TS, answer frames**: a frame typed by `FrameTy` in which every, also in the frames
 nested in it, is bound at a position of `1` or more is typed by `FrameTyW`. -/
-theorem frameTy_w {P : Program} {A : Annotations} {Φ : Frame} {Γ : Scope} {ns : List Nat}
-    (h : FrameTy P A Φ Γ ns) (hp : Frame.PositionsPos Φ) : FrameTyW P A Φ Γ ns :=
+theorem frameTy_w {P : Program} {A : Annotations} {Φ : Frame} {Γ : Scope}
+    (h : FrameTy P A Φ Γ) (hp : Frame.PositionsPos Φ) : FrameTyW P A Φ Γ :=
   match h with
-  | .mk hw hi hd hl hn hb =>
+  | .mk hw hi hd hl hb =>
     have hpos := frame_inv hp
-    .mk hw (instTy_w hi hpos.2.1) hd (by simpa [Frame.binders] using hl) hn
+    .mk hw (instTy_w hi hpos.2.1) hd (by simpa [Frame.binders] using hl)
       (fun p hpm _ => thunkTy_w (hb _ (mem_zip_bound hpm))
         (hpos.2.2 p.1 (List.of_mem_zip hpm).1))
       (fun p hpm h0 => absurd h0 (by have := hpos.1 p.1 (List.of_mem_zip hpm).1; omega))
@@ -102,7 +104,7 @@ end
 
 namespace TSPos
 
-open BoundProof QueryDepth
+open BoundProof
 
 variable {cov : Place → Prop} {mad : Instance → Prop}
 
@@ -136,12 +138,16 @@ theorem ic_pos (hcov : ∀ π, cov π → ∀ b ∈ π.frame.bound, 1 ≤ b.1.2)
 
 end
 
+theorem extend_bound (Φ : Frame) (op : Expr) (t : Thunk) (j : Nat) :
+    (Φ.extend op t j).bound = ((t, j), op) :: Φ.bound := by
+  cases Φ; rfl
+
 /-- The frames of the parts of an expression are its frames, or frames of the body of a list
 operator, which extend its frames by an element at a position of `1` or more. -/
-theorem kids_pos {M : Memo} {S : Finset Frame} {F : Nat} {b : Bool} {a : Ann} {e : Expr}
+theorem kids_pos {M : Memo} {S : Finset Frame} {b : Bool} {a : Ann} {e : Expr}
     (hS : ∀ Φ ∈ S, ∀ x ∈ Φ.bound, 1 ≤ x.1.2)
-    {c : Expr × Ann × Nat × Bool × Finset Frame} (hc : c ∈ Expr.kids M S F b a e) {Φ : Frame}
-    (hΦ : Φ ∈ c.2.2.2.2) : ∀ x ∈ Φ.bound, 1 ≤ x.1.2 := by
+    {c : Expr × Ann × Bool × Finset Frame} (hc : c ∈ Expr.kids M S b a e) {Φ : Frame}
+    (hΦ : Φ ∈ c.2.2.2) : ∀ x ∈ Φ.bound, 1 ≤ x.1.2 := by
   unfold Expr.kids at hc
   split at hc
   · split at hc
@@ -166,22 +172,22 @@ theorem kids_pos {M : Memo} {S : Finset Frame} {F : Nat} {b : Bool} {a : Ann} {e
   · obtain ⟨p, _, rfl⟩ := List.mem_map.mp hc
     exact hS Φ hΦ
 
-theorem occS_pos (M : Memo) : ∀ (k : Nat) (S : Finset Frame) (F : Nat) (b : Bool) (a : Ann)
+theorem occS_pos (M : Memo) : ∀ (k : Nat) (S : Finset Frame) (b : Bool) (a : Ann)
     (e : Expr), (∀ Φ ∈ S, ∀ x ∈ Φ.bound, 1 ≤ x.1.2) →
-    ∀ n ∈ Expr.occS M k S F b a e, ∀ Φ ∈ n.2.2.2.2, ∀ x ∈ Φ.bound, 1 ≤ x.1.2
-  | 0, _, _, _, _, _, _, n, hn, _, _ => by simp [Expr.occS] at hn
-  | k + 1, S, F, b, a, e, hS, n, hn, Φ, hΦ => by
+    ∀ n ∈ Expr.occS M k S b a e, ∀ Φ ∈ n.2.2.2, ∀ x ∈ Φ.bound, 1 ≤ x.1.2
+  | 0, _, _, _, _, _, n, hn, _, _ => by simp [Expr.occS] at hn
+  | k + 1, S, b, a, e, hS, n, hn, Φ, hΦ => by
     simp only [Expr.occS, List.mem_cons, List.mem_flatMap] at hn
     rcases hn with rfl | ⟨c, hc, hn⟩
     · exact hS Φ hΦ
-    · exact occS_pos M k _ _ _ _ _ (fun Φ' hΦ' => kids_pos hS hc hΦ') n hn Φ hΦ
+    · exact occS_pos M k _ _ _ _ (fun Φ' hΦ' => kids_pos hS hc hΦ') n hn Φ hΦ
 
 /-- A place of the cover of an answer binds at positions of `1` or more. -/
-theorem cov_pos {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {π : Place}
-    (h : Cov c A L es π) : ∀ x ∈ π.frame.bound, 1 ≤ x.1.2 := by
+theorem cov_pos {c : Ctx} {A : Annotations} {es : List Entry} {π : Place}
+    (h : Cov c A es π) : ∀ x ∈ π.frame.bound, 1 ≤ x.1.2 := by
   rcases h with h | h
   · obtain ⟨d, D, ro, n, hD, hro, hn, Φ, hΦ, rfl⟩ := mem_rootPlaces.mp h
-    refine occS_pos _ _ _ _ _ _ _ ?_ n hn Φ hΦ
+    refine occS_pos _ _ _ _ _ _ ?_ n hn Φ hΦ
     intro Φ' hΦ'
     simp only [rootFrames, Finset.mem_image] at hΦ'
     obtain ⟨i, _, rfl⟩ := hΦ'
@@ -195,15 +201,15 @@ open TSPos BoundProof
 
 /-- **TS, answers**: the frame of every place of an answer of `total`, and its outcome, bind every
 binder at a position of `1` or more. -/
-theorem answer_positionsPos {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) :
+theorem answer_positionsPos {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hT : TotalLaw c es) :
     ∀ e ∈ es, Frame.PositionsPos e.place.frame ∧ Outcome.PositionsPos e.outcome := by
   intro e he
   have hA := hT.1
   have hall := TotalLaw.placedIn hT
   have hcv := answer_cv hS hA hall e he
-  have ho := memo_cv ⟨hS.planned.haccepted.hshaped, hS.agrees⟩ hA (Memo.ofEntries_of_mem hA.1 he) hcv
-  have hcov : ∀ π, Cov c A L es π → ∀ x ∈ π.frame.bound, 1 ≤ x.1.2 := fun π h => cov_pos h
+  have ho := memo_cv ⟨hS.planned.hshaped, hS.agrees⟩ hA (Memo.ofEntries_of_mem hA.1 he) hcv
+  have hcov : ∀ π, Cov c A es π → ∀ x ∈ π.frame.bound, 1 ≤ x.1.2 := fun π h => cov_pos h
   refine ⟨frame_of (cov_pos hcv.1) (ic_pos hcov hcv.2.1)
     (fun b hb => tc_pos hcov (hcv.2.2 b hb)), ?_⟩
   cases ho' : e.outcome with
@@ -212,10 +218,10 @@ theorem answer_positionsPos {c : Ctx} {A : Annotations} {L : Limits} {es : List 
 
 /-- The places of an answer of `total` start well typed in the world: a frame of a place of the
 answer typed by `FrameTy` is typed by `FrameTyW`. -/
-theorem answer_frameTyW {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) {e : Entry} (he : e ∈ es)
-    {Γ : Scope} {ns : List Nat} (hF : FrameTy c.prog A e.place.frame Γ ns) :
-    FrameTyW c.prog A e.place.frame Γ ns :=
+theorem answer_frameTyW {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hT : TotalLaw c es) {e : Entry} (he : e ∈ es)
+    {Γ : Scope} (hF : FrameTy c.prog A e.place.frame Γ) :
+    FrameTyW c.prog A e.place.frame Γ :=
   frameTy_w hF (answer_positionsPos hS hT e he).1
 
 end QueryDepthW

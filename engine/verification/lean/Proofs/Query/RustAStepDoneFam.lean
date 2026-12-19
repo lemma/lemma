@@ -358,7 +358,7 @@ theorem jScanErr_iff {b : Bool} {R R' : Place → ARec} {ps : List Place}
   | ρ :: πs => by
     by_cases hρ : ρ ∈ ps
     · have ih := jScanErr_iff hm πs
-      have key : ∀ L : List Place, (∃ π ∈ ρ :: L, π ∉ ps) ↔ ∃ π ∈ L, π ∉ ps := fun L =>
+      have key : ∀ : List Place, (∃ π ∈ ρ ::, π ∉ ps) ↔ ∃ π ∈, π ∉ ps := fun L =>
         ⟨fun ⟨π, h1, h2⟩ => by
           rcases List.mem_cons.mp h1 with rfl | h1
           · exact absurd hρ h2

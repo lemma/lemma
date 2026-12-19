@@ -1157,21 +1157,16 @@ def FinishTrace (b : GraphBuilder) (g : eval.query.graph.KeyGraph) : Prop :=
 
 /-- **`GraphBuilder::finish`**: the graph is well formed and spells exactly the keys that the
 graph of the builder spells. -/
-theorem finish_counts {b : eval.query.graph.GraphBuilder} {A : Built} (h : BuilderRep b A) :
+theorem finish_counts {b : eval.query.graph.GraphBuilder} (ht : GraphTables b)
+    (hN : 0 < b.nodes.val) (hends : ∀ x ∈ b.ends.items.val, x.val < b.nodes.val) :
     eval.query.graph.GraphBuilder.finish b ⦃ g =>
       g.nodes.val ≤ b.nodes.val ∧ g.edges.val.length ≤ b.edges.val.length ∧
       g.ends.val.length ≤ b.ends.items.val.length ∧ FinishTrace b g ∧
       GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ (builderGraph b).Spells k ⦄ := by
-  have ht := builderRep_tables h
-  have hN := h.start.1
   set n := b.nodes.val with hn
   have hes : ∀ e ∈ b.edges.val, e.1.val < n ∧ e.2.2.val < n :=
     fun e he => ⟨(ht.edges_lt e he).1, (ht.edges_lt e he).2.2⟩
-  have hitems : ∀ x ∈ b.ends.items.val, x.val < n := by
-    intro x hx
-    apply h.ends_lt
-    rw [← h.ends.1]
-    exact List.mem_map_of_mem hx
+  have hitems : ∀ x ∈ b.ends.items.val, x.val < n := hends
   unfold eval.query.graph.GraphBuilder.finish
   show (do
     let r0 ← eval.query.graph.GraphBuilder.finish_loop0 b.nodes
@@ -1382,24 +1377,13 @@ theorem finish_counts {b : eval.query.graph.GraphBuilder} {A : Built} (h : Build
     rw [← hm] at hFm
     simpa [KeyGraph.Spells] using hFm
 
-theorem finish_spec {b : eval.query.graph.GraphBuilder} {A : Built} (h : BuilderRep b A) :
+theorem finish_spec {b : eval.query.graph.GraphBuilder} (ht : GraphTables b)
+    (hN : 0 < b.nodes.val) (hends : ∀ x ∈ b.ends.items.val, x.val < b.nodes.val) :
     eval.query.graph.GraphBuilder.finish b ⦃ g =>
       (decodeGraph g).size ≤ b.nodes.val + b.edges.val.length ∧
       GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ (builderGraph b).Spells k ⦄ := by
-  refine spec_mono (finish_counts h) ?_
+  refine spec_mono (finish_counts ht hN hends) ?_
   rintro g ⟨hn, he, -, -, wf, sem⟩
   exact ⟨by simpa [KeyGraph.size, decodeGraph] using Nat.add_le_add hn he, wf, sem⟩
-
-/-- **The keys of a finished builder**: what the builder has been given spells them. -/
-theorem finish_spells_size {b : eval.query.graph.GraphBuilder} {A : Built} (h : BuilderRep b A) :
-    eval.query.graph.GraphBuilder.finish b ⦃ g =>
-      (decodeGraph g).size ≤ b.nodes.val + b.edges.val.length ∧
-      GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ A.Spells k ⦄ :=
-  spec_mono (finish_spec h) (fun _ ⟨sz, hw, hs⟩ => ⟨sz, hw, fun k => (hs k).trans (builderRep_spells h k)⟩)
-
-theorem finish_spells {b : eval.query.graph.GraphBuilder} {A : Built} (h : BuilderRep b A) :
-    eval.query.graph.GraphBuilder.finish b ⦃ g =>
-      GraphWf g ∧ ∀ k, (decodeGraph g).Spells k ↔ A.Spells k ⦄ :=
-  spec_mono (finish_spells_size h) (fun _ post => post.2)
 
 end Lemma.Link.QueryGraph

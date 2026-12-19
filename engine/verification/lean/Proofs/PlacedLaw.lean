@@ -129,22 +129,22 @@ theorem placed_all (hA : IsAnswer c es)
   obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
   exact key es.length i _ (by omega) (List.getElem?_eq_getElem hi)
 
-/-- An answer within the bound, each entry of which is of `PlacedIn` or read later, and which gives
+/-- An answer each entry of which is of `PlacedIn` or read later, and which gives
 every place of `PlacedIn` an entry, meets the law of `total`. -/
-theorem totalLaw_of_cover {n : Nat} (hA : IsAnswer c es)
+theorem totalLaw_of_cover (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i)
-    (hcov : ∀ π, PlacedIn c es π → HasEntry es π) (hlen : es.length ≤ n) : TotalLaw c n es :=
-  ⟨hA, fun π h => hcov π (h.placedIn hcov), hlen, placed_all hA hall⟩
+    (hcov : ∀ π, PlacedIn c es π → HasEntry es π) : TotalLaw c es :=
+  ⟨hA, fun π h => hcov π (h.placedIn hcov), placed_all hA hall⟩
 
 /-- Every entry of an answer of `total` is of `PlacedIn`. -/
-theorem TotalLaw.placedIn {n : Nat} (hL : TotalLaw c n es) :
+theorem TotalLaw.placedIn (hL : TotalLaw c es) :
     ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i := by
   have hcov : ∀ π, PlacedIn c es π → HasEntry es π := fun π h => hL.2.1 π h.placed
   intro i e he
-  exact Or.inl ((hL.2.2.2 e (List.mem_of_getElem? he)).placedIn hcov)
+  exact Or.inl ((hL.2.2 e (List.mem_of_getElem? he)).placedIn hcov)
 
 /-- An answer of `total` gives every place of `PlacedIn` an entry. -/
-theorem TotalLaw.cover {n : Nat} (hL : TotalLaw c n es) :
+theorem TotalLaw.cover (hL : TotalLaw c es) :
     ∀ π, PlacedIn c es π → HasEntry es π :=
   fun π h => hL.2.1 π h.placed
 

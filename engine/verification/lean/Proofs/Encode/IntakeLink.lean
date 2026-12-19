@@ -87,7 +87,7 @@ theorem appFound_lean {nodes : List ir.program.Node} {nm d : Nat} {P : Program}
   obtain ⟨f', args', rfl⟩ := exprRep_named hx hn hnm
   refine ⟨rl.1, _, hx, ⟨Dl, hDl, rl, hrl, rfl, ?_⟩, hlab⟩
   have hf := hfit rl.2 (List.mem_map.mpr ⟨rl, hrl, rfl⟩)
-  obtain ⟨o', ho', h1, h2⟩ := (occ_outreach (F := 0) hf _).mpr hox
+  obtain ⟨o', ho', h1, h2⟩ := (occ_outreach hf _).mpr hox
   exact ⟨o', ho', h1, h2, f', args', rfl⟩
 
 /-- When no root of the Rust reaches an application with the name, the Lean has none. -/
@@ -102,7 +102,7 @@ theorem noApp_lean {nodes : List ir.program.Node} {nm d : Nat} {P : Program}
   obtain rfl := Option.some.inj hDl'
   have hfitr : Ann.Fits r.2.2 r.2.1 := hfit r.2 (List.mem_map.mpr ⟨r, hr, rfl⟩)
   have hreach : OutReach r.2.1 (.apply f nm args) :=
-    (occ_outreach (F := 0) hfitr _).mp ⟨o, ho, hflag, hox⟩
+    (occ_outreach hfitr _).mp ⟨o, ho, hflag, hox⟩
   obtain ⟨r', hr', hex⟩ := rootsOf_rep hD hr
   obtain ⟨j, hj, hreach'⟩ := outreach_nodeReach hreach hex
   obtain ⟨f', n', args', hn, hnm⟩ := exprRep_apply_named hj

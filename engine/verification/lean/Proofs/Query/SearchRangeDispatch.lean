@@ -51,19 +51,19 @@ theorem good_parts_room (admit : partsmax w.ctx.prog A N * bPlace ≤ AddressWid
   obtain ⟨o, site, eq, -⟩ := good_site good (RoomCount.not_sizeOf_of_part mem) N
   exact nodeParts_room admit site (eq.symm ▸ rep) get
 
-theorem good_given_member {L : Limits} (hyp : Hyp w A L)
+theorem good_given_member (hyp : Hyp w A)
     (good : GoodP w A π) {l fb} (eq : π.expr = .given l fb) : 0 < Mg w.ctx.prog := by
   obtain ⟨⟨_, _, d, Γ, ns, ops, a, -, occ, -, -⟩, -⟩ := good
   have source := occ.toOcc
   rw [eq] at source
   obtain ⟨-, -, -, D, m, hd, hm, expr, -⟩ :=
-    infra.occGivenRoot w.ctx A L d Γ ns l fb a hyp.setup source
+    infra.occGivenRoot w.ctx A d Γ ns l fb a hyp.setup source
   unfold Mg
   refine Nat.lt_of_lt_of_le ?_ (List.le_sum_of_mem (List.mem_map_of_mem (List.mem_of_getElem? hd)))
   exact List.length_pos_of_mem (List.mem_filter.mpr ⟨hm, by simp [expr, Expr.IsGiven]⟩)
 
-theorem step_ranges_using {ctx h m p s hv} {L : Limits} {es : List Entry}
-    (hyp : Hyp w A L) (env : StepEnv ctx h w.ctx L m es)
+theorem step_ranges_using {ctx h m p s hv} {es : List Entry}
+    (hyp : Hyp w A) (env : StepEnv ctx h w.ctx m es)
     (good : GoodP w A π) (rep : PlaceRep ctx.program.exprs.nodes.val h p π)
     (work : RawWork ctx h m p s hv) (ranges : HeapRanges h)
     (small : CellsSmall hv) (used : hv.cells.val.length * idBytes ≤ AddressWidth.w32.roomLimit)
@@ -101,9 +101,9 @@ theorem step_ranges_using {ctx h m p s hv} {L : Limits} {es : List Entry}
 
 /-- The selected node uses the current search memo. Its operand lengths come
 from the actual witnesses, and its storage limit comes from request admission. -/
-theorem step_ranges_at {ctx h m p s hv} {L : Limits} {R : Place → ARec}
+theorem step_ranges_at {ctx h m p s hv} {R : Place → ARec}
     {mode : Mode} {ps : List Place} {es : List Entry}
-    (hyp : Hyp w A L) (env : StepEnv ctx h w.ctx L m es)
+    (hyp : Hyp w A) (env : StepEnv ctx h w.ctx m es)
     (wits : WitMemo w.ctx R mode ps (Memo.ofEntries es))
     (domain : ∀ ρ x, Memo.ofEntries es ρ = some x → ρ ∈ ps)
     (records : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (sites : ∀ ρ ∈ ps, GoodP w A ρ)
@@ -122,9 +122,9 @@ theorem step_ranges_at {ctx h m p s hv} {L : Limits} {R : Place → ARec}
   · intro a b slot
     exact RangeWrites.appendAt hyp admit.lists env rep wits domain records sites work slot done
 
-theorem step_ranges_of_plan {ctx h m p s hv} {L : Limits} {R : Place → ARec}
+theorem step_ranges_of_plan {ctx h m p s hv} {R : Place → ARec}
     {mode : Mode} {ps : List Place} {es : List Entry}
-    (hyp : Hyp w A L) (env : StepEnv ctx h w.ctx L m es)
+    (hyp : Hyp w A) (env : StepEnv ctx h w.ctx m es)
     (wits : WitMemo w.ctx R mode ps (Memo.ofEntries es))
     (domain : ∀ ρ x, Memo.ofEntries es ρ = some x → ρ ∈ ps)
     (records : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (sites : ∀ ρ ∈ ps, GoodP w A ρ)

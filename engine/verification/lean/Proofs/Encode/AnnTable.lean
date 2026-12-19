@@ -78,16 +78,16 @@ theorem allOccs_named {ents : List Ann} (hN : ∀ t ∈ ents, t.Named) {o : Occ}
           have hm := List.mem_of_getElem? hj
           obtain ⟨π, a⟩ := x
           cases a with
-          | node r l n' t' ps =>
+          | node r l ps =>
             simp only [Ann.parts] at hm
             cases hn with
-            | node _ _ _ _ _ hp => exact hp _ hm
+            | node _ _ _ hp => exact hp _ hm
         exact ih _ (hx ▸ Occ.kids_size hy) y rfl hy' o hoy
   exact key _ _ rfl (hN t (List.mem_of_getElem? h)) o ho
 
 /-- The node of an occurrence, given the ids of the nodes of the occurrences. -/
 noncomputable def encAnn (g : Occ → Usize) (o : Occ) : ir.annotations.AnnNode :=
-  ⟨uz o.2.rank, uz o.2.layer, uz o.2.length, uz o.2.total, vecOf (o.kids.map g)⟩
+  ⟨uz o.2.rank, uz o.2.layer, vecOf (o.kids.map g)⟩
 
 theorem Occ.kids_length (o : Occ) : o.kids.length = o.2.parts.length := by
   simp [Occ.kids]
@@ -103,9 +103,9 @@ theorem Occ.kids_nodup (o : Occ) : o.kids.Nodup := by
 theorem Occ.kids_len_lt (o : Occ) (h : o.2.Named) : o.kids.length < nameLimit := by
   obtain ⟨π, a⟩ := o
   cases a with
-  | node r l n t ps =>
+  | node r l ps =>
     cases h with
-    | node _ _ _ _ hc _ => simpa [Occ.kids_length, Ann.parts] using hc
+    | node _ _ hc _ => simpa [Occ.kids_length, Ann.parts] using hc
 
 open Classical in
 /-- The table of annotation nodes that stands for the trees of a list of entries. -/
@@ -159,16 +159,15 @@ theorem exists_annNodes (ents : List Ann) (hN : ∀ t ∈ ents, t.Named)
       have hkm := hkids _ hm0
       obtain ⟨π, a, hx⟩ : ∃ π a, es[i] = (π, a) := ⟨es[i].1, es[i].2, rfl⟩
       rw [hx] at hn hk hnd' hids' hkm hm0 ⊢
-      obtain ⟨r, l, n', t', ps⟩ := a
+      obtain ⟨r, l, ps⟩ := a
       cases hn with
-      | node hr hl hn' ht hc hp =>
-        refine AnnTreeRep.node hnd' ⟨uz_val_word hr, hr⟩ ⟨uz_val_word hl, hl⟩ ⟨uz_val_word hn', hn'⟩
-          ⟨uz_val_word ht, ht⟩ ?_
+      | node hr hl hc hp =>
+        refine AnnTreeRep.node hnd' ⟨uz_val_word hr, hr⟩ ⟨uz_val_word hl, hl⟩ ?_
         rw [hids']
-        have hsn : ((Occ.kids (π, Ann.node r l n' t' ps)).map Prod.snd) = ps :=
-          Occ.kids_map_snd (π, Ann.node r l n' t' ps)
+        have hsn : ((Occ.kids (π, Ann.node r l ps)).map Prod.snd) = ps :=
+          Occ.kids_map_snd (π, Ann.node r l ps)
         have := forall₂_enc (R := fun (a : ℕ) (c : Occ) => AnnTreeRep nodes a c.2)
-          (f := fun y => idx y) (l := Occ.kids (π, Ann.node r l n' t' ps)) (by
+          (f := fun y => idx y) (l := Occ.kids (π, Ann.node r l ps)) (by
             intro y hy
             obtain ⟨hym, hlt⟩ := hk y hy
             have h2 := ih (idx y) hlt (hidx y hym)

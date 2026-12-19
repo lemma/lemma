@@ -167,11 +167,11 @@ theorem made_mayRead (hR : RankedWorld w A) {π ρ : Place} (h : MayRead' w π �
     (hg : GoodP w A π) (hF : HoldF (Made w A) π.frame) : HoldF (Made w A) ρ.frame :=
   hold_mayRead worldCheck_made hR h hg hF
 
-variable {c : Ctx} {L : Limits} {es : List Entry} {e : Entry}
+variable {c : Ctx} {es : List Entry} {e : Entry}
 
 /-- The frame of every entry of an answer satisfies `Made` of a world in which the places of the
 answer are good. -/
-theorem entry_made_of {w : World} (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem entry_made_of {w : World} (hT : TotalLaw c es)
     (hgood : ∀ e ∈ es, GoodP w A e.place) (he : e ∈ es) : HoldF (Made w A) e.place.frame := by
   have hA := hT.1
   refine hold_all' (C := Made w A) hA (TotalLaw.placedIn hT) (HoldI.mk (Or.inl rfl) (by simp))
@@ -190,14 +190,14 @@ theorem entry_made_of {w : World} (hT : TotalLaw c (c.prog.bound A L.rows) es)
     exact Or.inl rfl
 
 /-- **The frame of every entry of an answer of `total` satisfies `Made` of the widening world.** -/
-theorem entry_made_widening (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : HoldF (Made (c.widening A L) A) e.place.frame :=
-  entry_made_of hT (answer_good_widening hS (chOf c A L) hT) he
+theorem entry_made_widening (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) : HoldF (Made (c.widening A) A) e.place.frame :=
+  entry_made_of hT (answer_good_widening hS (chOf c A) hT) he
 
 /-- **The frame of every entry of an answer of `total` satisfies `Made` of the accepting world.** -/
-theorem entry_made_accepting (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : HoldF (Made (c.accepting A L) A) e.place.frame :=
-  entry_made_of hT (answer_good_accepting hS (chOfA c A L) hT) he
+theorem entry_made_accepting (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) : HoldF (Made (c.accepting A) A) e.place.frame :=
+  entry_made_of hT (answer_good_accepting hS (chOfA c A) hT) he
 
 end OutcomeChain
 

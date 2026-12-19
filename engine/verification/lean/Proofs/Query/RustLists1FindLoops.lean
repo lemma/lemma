@@ -30,8 +30,8 @@ theorem fScan_drop {R : Place → ARec} {πs : List Place} {L : Nat} {π : Place
 or the reps of all the conditions looked at. -/
 def FScanPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (gv : List Place)
     (R : Place → ARec) (ps : alloc.vec.Vec eval.outcome.Place) (πs : List Place)
-    (x : alloc.vec.Vec eval.query.table.Rep × Option eval.outcome.Place) : Prop :=
-  (∀ q, x.2 = some q → ∃ k π, (fScan R πs)[k]? = some π ∧ π ∉ gv ∧
+    (x : alloc.vec.Vec eval.query.table.Rep × Option eval.query.table.Halt) : Prop :=
+  (∀ e, x.2 = some e → ∃ q k π, e = .Need q ∧ (fScan R πs)[k]? = some π ∧ π ∉ gv ∧
     (∀ ρ ∈ (fScan R πs).take k, ρ ∈ gv) ∧ ps.val[k]? = some q) ∧
   (x.2 = none → (∀ ρ ∈ fScan R πs, ρ ∈ gv) ∧
     List.Forall₂ (RepRep nodes heap) x.1.val ((fScan R πs).map fun ρ => (R ρ).rep))
@@ -44,20 +44,20 @@ theorem find_loop0_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {ps : alloc.vec.Vec eval.outcome.Place} {πs : List Place}
     (hp : List.Forall₂ (PlaceRep nodes heap) ps.val πs) :
     eval.query.astep.lists.find_loop0 heap look.ctx.program look.ctx.annotations look.ctx.tables
-      look.ctx.request look.reps look.limit ps (alloc.vec.Vec.len ps)
+      look.ctx.request look.reps ps (alloc.vec.Vec.len ps)
       (alloc.vec.Vec.new eval.query.table.Rep) none true ⦃ x =>
       FScanPost nodes heap gv R ps πs x ⦄ := by
   have hlen : ps.val.length = πs.length := hp.length_eq
   unfold eval.query.astep.lists.find_loop0
   apply loop.spec_decr_nat
-    (measure := fun x : alloc.vec.Vec eval.query.table.Rep × Option eval.outcome.Place × Bool =>
+    (measure := fun x : alloc.vec.Vec eval.query.table.Rep × Option eval.query.table.Halt × Bool =>
       2 * (πs.length - x.1.val.length) + x.2.1.isNone.toNat)
     (inv := fun x => x.1.val.length ≤ πs.length ∧
       List.Forall₂ (RepRep nodes heap) x.1.val ((πs.take x.1.val.length).map fun ρ => (R ρ).rep) ∧
       (∀ ρ ∈ πs.take x.1.val.length, ρ ∈ gv) ∧
       (x.2.1 = none → fScan R πs = πs.take x.1.val.length ++
         (if x.2.2 then fScan R (πs.drop x.1.val.length) else [])) ∧
-      (∀ q, x.2.1 = some q → ∃ π, (fScan R πs)[x.1.val.length]? = some π ∧ π ∉ gv ∧
+      (∀ e, x.2.1 = some e → ∃ q π, e = .Need q ∧ (fScan R πs)[x.1.val.length]? = some π ∧ π ∉ gv ∧
         (fScan R πs).take x.1.val.length = πs.take x.1.val.length ∧
         ps.val[x.1.val.length]? = some q))
   · rintro ⟨reps, need, go⟩ ⟨hL, hrs, hgv, hsc, hneed⟩
@@ -67,10 +67,10 @@ theorem find_loop0_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     | some q =>
       simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
         spec_ok]
-      obtain ⟨π, hπ, hπg, htk, hq⟩ := hneed q rfl
+      obtain ⟨p, π, rfl, hπ, hπg, htk, hq⟩ := hneed q rfl
       refine ⟨fun q' hq' => ?_, fun h => by cases h⟩
       cases hq'
-      refine ⟨reps.val.length, π, hπ, hπg, ?_, hq⟩
+      refine ⟨p, reps.val.length, π, rfl, hπ, hπg, ?_, hq⟩
       rw [htk]
       exact hgv
     | none =>
@@ -90,7 +90,7 @@ theorem find_loop0_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
           vec_index_ok _ _ _ hq', bind_ok]
         have hlook : ({ ctx := { program := look.ctx.program, annotations := look.ctx.annotations,
                                  tables := look.ctx.tables, request := look.ctx.request },
-                        reps := look.reps, limit := look.limit } : eval.query.astep.Look) = look :=
+                        reps := look.reps } : eval.query.astep.Look) = look :=
           rfl
         rw [hlook]
         obtain ⟨r1, hr1, hr1e, hr1o⟩ := spec_imp_exists (rep_of_spec hn hw hrr hqr)
@@ -103,11 +103,11 @@ theorem find_loop0_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
           rw [fScan_drop hπ]
         cases r1 with
         | Err q' =>
-          obtain ⟨rfl, hπg⟩ := (hr1e q').mp rfl
+          obtain ⟨hqq, hπg⟩ := (hr1e q').mp rfl
           simp only [spec_ok]
           refine ⟨⟨hL, hrs, hgv, (fun h => by cases h), fun q'' hq'' => ?_⟩, ?_⟩
           · cases hq''
-            refine ⟨π, ?_, hπg, ?_, hq⟩
+            refine ⟨q, π, hqq, ?_, hπg, ?_, hq⟩
             · rw [hsc1, List.getElem?_append_right (by simp)]
               simp [List.length_take, Nat.min_eq_left hL]
             · rw [hsc1, List.take_left' (by simp; omega)]
@@ -148,7 +148,7 @@ theorem find_loop0_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
             rw [List.drop_of_length_le hge] at hsc
             simpa [fScan] using hsc
         have hdone : eval.query.astep.lists.find_loop0.body heap look.ctx.program
-            look.ctx.annotations look.ctx.tables look.ctx.request look.reps look.limit ps
+            look.ctx.annotations look.ctx.tables look.ctx.request look.reps ps
             (alloc.vec.Vec.len ps) reps none go = ok (done (reps, none)) := by
           unfold eval.query.astep.lists.find_loop0.body
           cases go
@@ -199,10 +199,10 @@ def PendAt (As : List ARep) (ts : List Thunk) (j : Nat) (ρ : Place) : Prop :=
 /-- What the loop of the forced elements gives. -/
 def FForcePost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (gv : List Place)
     (R : Place → ARec) (As : List ARep) (ts : List Thunk)
-    (x : eval.heap.Heap × Option eval.outcome.Place × alloc.vec.Vec Bool ×
+    (x : eval.heap.Heap × Option eval.query.table.Halt × alloc.vec.Vec Bool ×
       alloc.vec.Vec (Option (eval.query.table.Rep × Option eval.outcome.Place))) : Prop :=
   x.1 = heap ∧
-  (∀ q, x.2.1 = some q → ∃ k ρ, k < As.length ∧ PendAt As ts k ρ ∧ ρ ∉ gv ∧
+  (∀ e, x.2.1 = some e → ∃ q k ρ, e = .Need q ∧ k < As.length ∧ PendAt As ts k ρ ∧ ρ ∉ gv ∧
     PlaceRep nodes heap q ρ ∧ ∀ j ρ', j < k → PendAt As ts j ρ' → ρ' ∈ gv) ∧
   (x.2.1 = none → (∀ j ρ, j < As.length → PendAt As ts j ρ → ρ ∈ gv) ∧
     x.2.2.1.val = findForced As (ts.map (forcesB R)) ∧ x.2.2.2.val.length = As.length ∧
@@ -225,18 +225,18 @@ theorem find_loop1_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {reps : alloc.vec.Vec eval.query.table.Rep} {As : List ARep}
     (hr : List.Forall₂ (RepRep nodes heap) reps.val As) (hAt : As.length ≤ ts.length) :
     eval.query.astep.lists.find_loop1 heap look.ctx.program look.ctx.annotations look.ctx.tables
-      look.ctx.request look.reps look.limit tv reps none (alloc.vec.Vec.new Bool)
+      look.ctx.request look.reps tv reps none (alloc.vec.Vec.new Bool)
       (alloc.vec.Vec.new (Option (eval.query.table.Rep × Option eval.outcome.Place))) 0#usize
       ⦃ x => FForcePost nodes heap gv R As ts x ⦄ := by
   have hlA : reps.val.length = As.length := hr.length_eq
   have hlt : tv.val.length = ts.length := ht.length_eq
   unfold eval.query.astep.lists.find_loop1
   apply loop.spec_decr_nat
-    (measure := fun x : eval.heap.Heap × Option eval.outcome.Place × alloc.vec.Vec Bool ×
+    (measure := fun x : eval.heap.Heap × Option eval.query.table.Halt × alloc.vec.Vec Bool ×
       alloc.vec.Vec (Option (eval.query.table.Rep × Option eval.outcome.Place)) × Usize =>
       2 * (As.length - x.2.2.2.2.val) + x.2.1.isNone.toNat)
     (inv := fun x => heap = x.1 ∧ x.2.2.2.2.val ≤ As.length ∧
-      (∀ q, x.2.1 = some q → ∃ k ρ, k < As.length ∧ PendAt As ts k ρ ∧ ρ ∉ gv ∧
+      (∀ e, x.2.1 = some e → ∃ q k ρ, e = .Need q ∧ k < As.length ∧ PendAt As ts k ρ ∧ ρ ∉ gv ∧
         PlaceRep nodes heap q ρ ∧ ∀ j ρ', j < k → PendAt As ts j ρ' → ρ' ∈ gv) ∧
       (x.2.1 = none → (∀ j ρ, j < x.2.2.2.2.val → PendAt As ts j ρ → ρ ∈ gv) ∧
         x.2.2.1.val = findForced (As.take x.2.2.2.2.val) (ts.map (forcesB R)) ∧
@@ -272,7 +272,7 @@ theorem find_loop1_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
         have hlook : ({ ctx := { program := look.ctx.program,
                                  annotations := look.ctx.annotations,
                                  tables := look.ctx.tables, request := look.ctx.request },
-                        reps := look.reps, limit := look.limit } : eval.query.astep.Look) = look :=
+                        reps := look.reps } : eval.query.astep.Look) = look :=
           rfl
         -- the next state when the element gave `out` (no need)
         have hnext : ∀ (out : Option (eval.query.table.Rep × Option eval.outcome.Place))
@@ -281,10 +281,10 @@ theorem find_loop1_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
             fv1.val = fv.val ++ [fb] → dv1.val = dv.val ++ [out] →
             fb = (a.mayBool true && forcesB R t) → FoundRel nodes heap R a t out →
             (∀ ρ, PendAt As ts k.val ρ → ρ ∈ gv) →
-            ((∀ q, (none : Option eval.outcome.Place) = some q → ∃ k ρ, k < As.length ∧
+            ((∀ e, (none : Option eval.query.table.Halt) = some e → ∃ q k ρ, e = .Need q ∧ k < As.length ∧
               PendAt As ts k ρ ∧ ρ ∉ gv ∧ PlaceRep nodes heap q ρ ∧
               ∀ j ρ', j < k → PendAt As ts j ρ' → ρ' ∈ gv) ∧
-            ((none : Option eval.outcome.Place) = none →
+            ((none : Option eval.query.table.Halt) = none →
               (∀ j ρ, j < k1.val → PendAt As ts j ρ → ρ ∈ gv) ∧
               fv1.val = findForced (As.take k1.val) (ts.map (forcesB R)) ∧
               dv1.val.length = k1.val ∧
@@ -363,12 +363,12 @@ theorem find_loop1_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
             have hPk : PendAt As ts k.val ⟨Ψ, e⟩ := ⟨a, e, Ψ, ha, hab, htk, rfl⟩
             cases r2 with
             | Err q =>
-              obtain ⟨hq, hqg⟩ := herr q rfl
+              obtain ⟨q0, hq0, hq, hqg⟩ := herr q rfl
               simp only [bind_ok, Std.uncurry_apply_pair, hk1]
               refine (spec_ok _).mpr ?_
               refine ⟨⟨rfl, (by show k1.val ≤ As.length; omega), fun q' hq' => ?_, fun h => by cases h⟩, ?_⟩
               · cases hq'
-                exact ⟨k.val, ⟨Ψ, e⟩, hkA, hPk, hqg, hq, fun j ρ' hj hp => hpg j ρ' hj hp⟩
+                exact ⟨q0, k.val, ⟨Ψ, e⟩, hq0, hkA, hPk, hqg, hq, fun j ρ' hj hp => hpg j ρ' hj hp⟩
               · simp only [Option.isNone_some, Bool.toNat_false, Bool.toNat_true]
                 omega
             | Ok out =>

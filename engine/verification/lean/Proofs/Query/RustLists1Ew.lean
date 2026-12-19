@@ -2,7 +2,8 @@ module
 
 public import Proofs.Query.RustLists1EwAbs
 public import Proofs.Query.RustLists1Elem
-public import Proofs.Query.RustSearchOk
+public import Proofs.Query.RustSearchAt
+public import Proofs.Query.AStepErrRead
 
 /-! The parts of `elementwise` of `astep/lists.rs`.
 
@@ -10,8 +11,9 @@ public import Proofs.Query.RustSearchOk
 - `ew_loop0_spec`: the loop over the element places gives the four flags `foldFlags` of their
   reps, when every element place is given.
 - `ew_loop1_eq`: the loop that reads the element places is the one of `strict_fold`.
-- `loopHyp_heap`: the premises of the loop of `search` hold over a heap that extends the first,
-  when it has the room. -/
+- `ew_result`: a value that an operator of `EwX` gives is rigid or a list.
+- `ListAt`: the rule of a list operator over the one list of its list place; `OverPost`: what the
+  rule gives. -/
 
 @[expose] public section
 
@@ -60,15 +62,15 @@ theorem no_values_spec {r : eval.query.table.Rep} {A : ARep} (h : RepRep nodes h
 flags of their reps. -/
 theorem ew_loop0_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     (p : ir.program.Program) (a : ir.annotations.Annotations) (t : eval.context.Tables)
-    (rq : eval.request.Request) {rr : eval.query.astep.ReadReps} (i : Usize)
+    (rq : eval.request.Request) {rr : eval.query.astep.ReadReps}
     {gv : List Place} {R : Place → ARec} (h : ReadRepsRep nodes heap rr gv R)
     {ops : alloc.vec.Vec eval.outcome.Place} {πs : List Place}
     (ho : List.Forall₂ (PlaceRep nodes heap) ops.val πs) (hin : ∀ π ∈ πs, π ∈ gv) :
-    eval.query.astep.lists.elementwise_loop0 p a t rq rr i ops false false false true 0#usize
+    eval.query.astep.lists.elementwise_loop0 p a t rq rr ops false false false true 0#usize
       ⦃ x => x = foldFlags (πs.map fun π => (R π).rep) ⦄ := by
   have hlen : ops.val.length = πs.length := ho.length_eq
   let cx : eval.context.Ctx := ⟨p, a, t, rq⟩
-  let lk : eval.query.astep.Look := ⟨cx, rr, i⟩
+  let lk : eval.query.astep.Look := ⟨cx, rr⟩
   unfold eval.query.astep.lists.elementwise_loop0
   apply loop.spec_decr_nat
     (measure := fun x : Bool × Bool × Bool × Bool × Usize => πs.length + 1 - x.2.2.2.2.val)
@@ -135,32 +137,86 @@ theorem ew_loop0_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
       exact hfl
   · exact ⟨by simp, by simp [foldFlags]⟩
 
-/-- The loop that reads the element places is the loop of `strict_fold`. -/
+/-- The loops that read the element places are the loop of `strict_fold`. -/
 theorem ew_loop1_eq (g : eval.query.astep.Gathered) (ps : alloc.vec.Vec eval.outcome.Place)
     (k : Usize) :
     eval.query.astep.lists.elementwise_loop1 g ps k = eval.query.astep.strict_fold_loop1 ps g k := by
   unfold eval.query.astep.lists.elementwise_loop1 eval.query.astep.strict_fold_loop1
   rfl
 
-/-- **The premises of the loop of `search` over a heap that extends the first**, with the room of
-the loop. -/
-theorem loopHyp_heap {L : LoopEnv} {Lim : Nat} {p : ir.program.Program}
-    {a : ir.annotations.Annotations} {t : eval.context.Tables} {r : eval.request.Request}
-    {place : eval.outcome.Place} {mode : eval.query.astep.Mode} {reps : eval.query.astep.ReadReps}
-    {limit : Usize} (H : LoopHyp L Lim p a t r place mode reps limit) {heap1 : eval.heap.Heap}
-    (hx : HeapExtends L.heap0 heap1)
-    (hlim : heap1.cells.val.length + L.T * (L.Cost + 5) + unheld L.nodes heap1 L.Ob ≤ Lim) :
-    LoopHyp { L with heap0 := heap1 } Lim p a t r place mode reps limit where
-  nodes := H.nodes
-  wfe := H.wfe
-  raise := H.raise
-  modeEq := H.modeEq
-  values := H.values
-  repsRep := readRepsRep_mono hx H.repsRep
-  lim := H.lim
-  wit := H.wit
-  reads := H.reads
-  room := ⟨hlim, H.room.lim8, H.room.rep, H.room.reads, H.room.fixed, H.room.repLen⟩
-  node := fun fs heap memo hr hx' => H.node fs heap memo hr (heapExtends_trans hx hx')
+theorem ew_loop2_eq (g : eval.query.astep.Gathered) (ps : alloc.vec.Vec eval.outcome.Place)
+    (k : Usize) :
+    eval.query.astep.lists.elementwise_loop2 g ps k = eval.query.astep.strict_fold_loop1 ps g k := by
+  unfold eval.query.astep.lists.elementwise_loop2 eval.query.astep.strict_fold_loop1
+  rfl
+
+theorem ew_loop3_eq (g : eval.query.astep.Gathered) (ps : alloc.vec.Vec eval.outcome.Place)
+    (k : Usize) :
+    eval.query.astep.lists.elementwise_loop3 g ps k = eval.query.astep.strict_fold_loop1 ps g k := by
+  unfold eval.query.astep.lists.elementwise_loop3 eval.query.astep.strict_fold_loop1
+  rfl
+
+open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family Lemma.Link.WorldEnsure
+
+/-- A value that `filter`, `sort`, `sum` or `product` gives is rigid or a list. -/
+theorem ew_result {w : Late.World} {A : Annotations} {Φ : Ir.Frame} {x l e : Expr} (F : FamWorld w A)
+    (hx : EwX x l e) (good : Late.GoodP w A ⟨Φ, x⟩) (u : Value) (out : StepOut w ⟨Φ, x⟩ (.val u)) :
+    u.Rigid ∨ u.IsListLike := by
+  by_cases rigid : u.Rigid
+  · exact .inl rigid
+  obtain ⟨d, Γ, a, site⟩ := good_placeTyW good
+  obtain ⟨T, ty⟩ := TS.typedP_of F.hyp site (by
+    rcases hx with rfl | ⟨_, rfl⟩ | ⟨_, rfl⟩ | rfl <;> simp [Expr.IsSizeOf])
+  obtain ⟨M, rs, step, valid⟩ := out
+  have val := TS.mayOut_ok F.hyp ((Late.MayOut.step step valid).sound F.sound) u rfl rigid d Γ a site
+  rcases hx with rfl | ⟨dir, rfl⟩ | ⟨ty', rfl⟩ | rfl
+  · cases ty with
+    | filter hl hb => cases val _ (.filter hl hb) <;> exact .inr ⟨_, rfl⟩
+  · cases ty with
+    | sort hl hb hk => cases val _ (.sort hl hb hk) <;> exact .inr ⟨_, rfl⟩
+  · cases ty with
+    | sum hl hb ht hw =>
+      exact .inl (TS.GivenP.rigid_of_scalar (val _ (.sum hl hb ht hw))
+        (by rcases ht with rfl | ⟨_, rfl⟩ <;> rfl))
+  · cases ty with
+    | product hl hb ht =>
+      exact .inl (TS.GivenP.rigid_of_scalar (val _ (.product hl hb ht))
+        (by rcases ht with rfl | rfl <;> rfl))
+
+/-- **The rule of a list operator over one list** `v` (at `vI`) of its list place, which is given
+and may be nothing but `v`. -/
+structure ListAt (w : Late.World) (A : Annotations) («at» : eval.query.astep.lists.At)
+    (heap : eval.heap.Heap) (gv : List Place) (R : Place → ARec) (Φ : Ir.Frame) (x l : Expr)
+    (vI : Usize) (v : Value) (ts : List Thunk) : Prop where
+  reps : RepsAt w A «at».look heap gv R
+  ctx : «at».ctx = «at».look.ctx
+  place : PlaceAt w A «at».look.ctx.program.exprs.nodes.val heap «at».place ⟨Φ, x⟩
+  room : ListRoom heap
+  rho : PlaceRep «at».look.ctx.program.exprs.nodes.val heap «at».rho ⟨Φ, l⟩
+  list : (⟨Φ, l⟩ : Place) ∈ gv
+  wit : Outcome.val v ∈ witnesses w.ctx ⟨Φ, l⟩ (R ⟨Φ, l⟩).rep .values
+  val : ValueRep «at».look.ctx.program.exprs.nodes.val heap vI.val v
+  elems : v.asList? = some ts
+  pin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v
+  fix : ¬ w.Changes ⟨Φ, l⟩
+
+/-- What the rule of a list operator over one list gives when no place is missing: the rep is exact
+for the closure of what it had joined with the outcomes of the abstract step, and the reads are
+those it had and the reads of the abstract step. -/
+def OverOk (nodes : List ir.program.Node) (w : Late.World) (π : Place) (rs : List Place)
+    (T : Outcome → Prop) (heap' : eval.heap.Heap) (g' : eval.query.astep.Gathered) : Prop :=
+  ∃ C rs', GatheredRep nodes heap' g' C rs' g'.any ∧
+    Exact (Clo (Union T (StepOut w π))) C ∧ (rs.Nodup → rs'.Nodup) ∧
+    ∀ ρ, ρ ∈ rs' ↔ ρ ∈ rs ∨ ∃ M rs o, Late.AStep w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs
+
+/-- The post of the rule of a list operator over one list. -/
+def OverPost (nodes : List ir.program.Node) (w : Late.World) (A : Annotations) (heap : eval.heap.Heap)
+    (gv : List Place) (π : Place) (rs : List Place) (T : Outcome → Prop)
+    (more : alloc.vec.Vec eval.outcome.Place)
+    (r : core.result.Result Unit eval.query.table.Halt × eval.heap.Heap ×
+      eval.query.astep.Gathered × alloc.vec.Vec eval.outcome.Place) : Prop :=
+  Kept nodes heap r.2.1 ∧
+  (∀ e, r.1 = .Err e → AskErr nodes w A gv π r.2.1 more r.2.2.2 e) ∧
+  (∀ u, r.1 = .Ok u → r.2.2.2.val = more.val ∧ OverOk nodes w π rs T r.2.1 r.2.2.1)
 
 end Lemma.Link.QueryLists

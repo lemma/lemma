@@ -25,7 +25,7 @@ namespace Demand
 
 open Ren FramesSitedProof QueryDepthW QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## Tables of classes -/
 
@@ -133,7 +133,7 @@ theorem fixedTo_next {T : List Key} (hG : GoodMet w T) (hch : ClassChoice w (fir
       exact hch.one _ _ dd (hch.rep _ dd hR)
 
 /-- Meeting a root that can be met keeps the check of the regions. -/
-theorem region_next {T : List Key} (E : Env w A L) (hG : GoodMet w T)
+theorem region_next {T : List Key} (E : Env w A) (hG : GoodMet w T)
     (hch : ClassChoice w (firstMet w T)) {R : Key} {π : Place} (hg : MetGood w (firstMet w T) R)
     (hb : firstMet w T R ≠ R → oP (Below R R) π) (hF : HoldF (Region w) π.frame) :
     HoldF (Region w) (next (firstMet w T) R π).frame := by
@@ -146,7 +146,7 @@ theorem region_next {T : List Key} (E : Env w A L) (hG : GoodMet w T)
 
 /-- **Every root that canonicalizing a place of a region meets can be met**, when the roots up to
 the start are their own representatives. -/
-theorem meets_good {T : List Key} (E : Env w A L) (hG : GoodMet w T)
+theorem meets_good {T : List Key} (E : Env w A) (hG : GoodMet w T)
     (hch : ClassChoice w (firstMet w T)) {s : Nat} {π : Place} {R : Key}
     (h : Meets w (firstMet w T) s π R) :
     HoldF (Region w) π.frame → FixedTo (firstMet w T) s (Place.path π) →
@@ -160,7 +160,7 @@ theorem meets_good {T : List Key} (E : Env w A L) (hG : GoodMet w T)
 
 /-- **Every place that `query` asks for from a good place of a region is of a region, and every
 root that canonicalizing it meets can be met.** -/
-theorem demRaw_metGood {T : List Key} (E : Env w A L) (hG : GoodMet w T)
+theorem demRaw_metGood {T : List Key} (E : Env w A) (hG : GoodMet w T)
     (hch : ClassChoice w (firstMet w T)) {π₀ : Place} (hg : GoodP w A π₀)
     (hF : HoldF (Region w) π₀.frame) {ρ : Place} (h : DemRaw w (firstMet w T) π₀ ρ) :
     HoldF (Region w) ρ.frame ∧ ∀ R, Meets w (firstMet w T) 0 ρ R → MetGood w (firstMet w T) R := by
@@ -172,7 +172,7 @@ theorem demRaw_metGood {T : List Key} (E : Env w A L) (hG : GoodMet w T)
     exact ⟨hFσ, fun R hm => meets_good E hG hch hm hFσ (fixedTo_zero _ _)⟩
 
 /-- **The premises on the representatives hold for `query`.** -/
-theorem reps_metBy {T : List Key} (E : Env w A L) (hG : GoodMet w T) {π₀ : Place}
+theorem reps_metBy {T : List Key} (E : Env w A) (hG : GoodMet w T) {π₀ : Place}
     (hg : GoodP w A π₀) (hF : HoldF (Region w) π₀.frame) :
     RepsOK w (firstMet w T) (MetBy w (firstMet w T) π₀) ∧
       RepsFixed w (firstMet w T) (MetBy w (firstMet w T) π₀) := by
@@ -183,7 +183,7 @@ theorem reps_metBy {T : List Key} (E : Env w A L) (hG : GoodMet w T) {π₀ : Pl
     fun R dd hM hR => repsFixed_good hG R dd (key R hM) hR⟩
 
 /-- The places on the way of `must` are good and of a region. -/
-theorem mustChain_region {T : List Key} (E : Env w A L) (hG : GoodMet w T)
+theorem mustChain_region {T : List Key} (E : Env w A) (hG : GoodMet w T)
     (hch : ClassChoice w (firstMet w T)) {π₀ : Place} (hg : GoodP w A π₀)
     (hF : HoldF (Region w) π₀.frame) {ρ : Place}
     (h : Relation.ReflTransGen (MustStep w (firstMet w T)) π₀ ρ) :
@@ -198,7 +198,7 @@ theorem mustChain_region {T : List Key} (E : Env w A L) (hG : GoodMet w T)
       mustNeeds_region E hgπ (canon_keeps E hch (repsOK_good hG) hc hM ih.2) hn⟩
 
 /-- **The premises on the representatives hold for `must`.** -/
-theorem reps_metByMust {T : List Key} (E : Env w A L) (hG : GoodMet w T) {π₀ : Place}
+theorem reps_metByMust {T : List Key} (E : Env w A) (hG : GoodMet w T) {π₀ : Place}
     (hg : GoodP w A π₀) (hF : HoldF (Region w) π₀.frame) :
     RepsOK w (firstMet w T) (MetByMust w (firstMet w T) π₀) ∧
       RepsFixed w (firstMet w T) (MetByMust w (firstMet w T) π₀) := by

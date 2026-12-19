@@ -25,7 +25,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Ir.FramesSitedProof Lemma.Link.RoomLedger
 
 variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {w : World}
-  {A : Annotations} {L : Limits} {wid : Bool} {G : List Key → Prop}
+  {A : Annotations} {wid : Bool} {G : List Key → Prop}
 
 /-- **`World::record` of a place met, in the ledger**: finished (`record_finL`) or asked for
 (`record_specL`). -/
@@ -50,7 +50,7 @@ theorem record_metL {Ask : List Key → Place → Prop} (hwe : WfExprs nodes)
 /-- **The keys `compute` interned at a canonical place it finished are held**: a
 finished place is decided (`finCanon`); its canonical place is itself (`done_self`, `done_unique`),
 so `FamInv` gives `GivenHeld` of its clause at a canonical place. -/
-theorem givenHeld_of_fin (E : Demand.Env w A L) {π₀ : Place} (hGM : ∀ T, GR w π₀ T → GoodMet w T)
+theorem givenHeld_of_fin (E : Demand.Env w A) {π₀ : Place} (hGM : ∀ T, GR w π₀ T → GoodMet w T)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}
     (hW : MWorldL nodes Λ ctx w wid (GR w π₀) W heap ps T) {ρ π : Place} (hd : Done w T ρ π)
     {a : ARec} (hfr : FinRec nodes W heap ps π a) : GivenHeld heap π := by
@@ -88,7 +88,7 @@ theorem VisitInsertion.visitEdge {kind : ClosureKind} {ar : ARec} {node : Nat} {
   · exact Or.inr classEdge.1
 
 /-- **`Machine::visit` in the ledger** of the place `π` of the id `c`, met in the node `node`. -/
-theorem visit_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSpec nodes ctx w)
+theorem visit_specL (E : Demand.Env w A) (hwe : WfExprs nodes) (hsite : SiteSpec nodes ctx w)
     (hN : ctx.program.exprs.nodes.val = nodes)
     (hca : Encode.CtxAgree ctx w.ctx.prog w.ctx.ann) (ho : OpenOf w wid) {π₀ : Place}
     (hGM : ∀ T, GR w π₀ T → GoodMet w T) (hTC : ∀ T, GR w π₀ T → TabCover Λ.U w T)

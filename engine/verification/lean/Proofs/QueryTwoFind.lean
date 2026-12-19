@@ -18,24 +18,24 @@ namespace QueryDepthW
 
 namespace QueryTwo
 
-variable {w : World}
+variable {w : Late.World}
 
 /-- The conditions of `find` read in order from the position `k`, each an outcome of the world with
 F1 at its place: the first true one gives what its element may be; one with no value is the
 outcome; none true gives `match`. -/
-inductive FindsW (w : World) (op : Expr) (Φ : Frame) (cond : Expr) :
+inductive FindsW (w : Late.World) (op : Expr) (Φ : Frame) (cond : Expr) :
     Nat → List Thunk → Outcome → Prop where
   | nil {k : Nat} : FindsW w op Φ cond k [] (w.ctx.raise Φ (.match_ []))
   | isTrue {k : Nat} {t : Thunk} {rest : List Thunk} {o : Outcome}
-      (hc : MayOut w ⟨Φ.extend op t k, cond⟩ (.val (.bool true)))
+      (hc : Late.MayOut w ⟨Φ.extend op t k, cond⟩ (.val (.bool true)))
       (hT : Two w ⟨Φ.extend op t k, cond⟩) (he : ElemOut w t o) :
       FindsW w op Φ cond k (t :: rest) o
   | isFalse {k : Nat} {t : Thunk} {rest : List Thunk} {o : Outcome}
-      (hc : MayOut w ⟨Φ.extend op t k, cond⟩ (.val (.bool false)))
+      (hc : Late.MayOut w ⟨Φ.extend op t k, cond⟩ (.val (.bool false)))
       (hT : Two w ⟨Φ.extend op t k, cond⟩) (hr : FindsW w op Φ cond (k + 1) rest o) :
       FindsW w op Φ cond k (t :: rest) o
   | other {k : Nat} {t : Thunk} {rest : List Thunk} {o : Outcome}
-      (hc : MayOut w ⟨Φ.extend op t k, cond⟩ o) (hT : Two w ⟨Φ.extend op t k, cond⟩)
+      (hc : Late.MayOut w ⟨Φ.extend op t k, cond⟩ o) (hT : Two w ⟨Φ.extend op t k, cond⟩)
       (hn : o.NoValue) : FindsW w op Φ cond k (t :: rest) o
 
 /-! ## Frames of elements -/
@@ -64,7 +64,7 @@ theorem elem_mem {op : Expr} {Φ : Frame} {ts : List Thunk} {cond : Expr} {k k' 
 /-! ## The two ways as `FindsW` -/
 
 theorem findsW_of_finds {M : Memo} {rs : List Place}
-    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → MayOut w r o') (hT : ∀ r ∈ rs, Two w r)
+    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → Late.MayOut w r o') (hT : ∀ r ∈ rs, Two w r)
     {op : Expr} {Φ : Frame} {cond : Expr} {k : Nat} {ts : List Thunk} {rs' : List Place}
     {o : Outcome} (h : Finds w.ctx M op Φ cond k ts rs' o) (hsub : ∀ r ∈ rs', r ∈ rs) :
     FindsW w op Φ cond k ts o := by
@@ -82,9 +82,9 @@ theorem findsW_of_finds {M : Memo} {rs : List Place}
 theorem findsW_of_found {op : Expr} {Φ : Frame} {cond : Expr} {o : Outcome} :
     ∀ (ts : List Thunk) (n k : Nat) (t : Thunk), ts[k]? = some t →
       (∀ k' t', k' < k → ts[k']? = some t' →
-        MayOut w ⟨Φ.extend op t' (k' + n), cond⟩ (.val (.bool false)) ∧
+        Late.MayOut w ⟨Φ.extend op t' (k' + n), cond⟩ (.val (.bool false)) ∧
           Two w ⟨Φ.extend op t' (k' + n), cond⟩) →
-      MayOut w ⟨Φ.extend op t (k + n), cond⟩ (.val (.bool true)) →
+      Late.MayOut w ⟨Φ.extend op t (k + n), cond⟩ (.val (.bool true)) →
       Two w ⟨Φ.extend op t (k + n), cond⟩ → ElemOut w t o → FindsW w op Φ cond n ts o
   | [], _, _, _, ht, _, _, _, _ => by simp at ht
   | t₀ :: rest, n, 0, t, ht, _, hc, hT, he => by
@@ -107,13 +107,13 @@ theorem findsW_of_found {op : Expr} {Φ : Frame} {cond : Expr} {o : Outcome} :
       exact hT
 
 theorem find_view {M : Memo} {Φ : Frame} {l cond : Expr} {rs : List Place} {o : Outcome}
-    (hA : AStep w M ⟨Φ, .find l cond⟩ rs o)
-    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → MayOut w r o') (hT : ∀ r ∈ rs, Two w r) :
-    Two w ⟨Φ, l⟩ ∧ ((MayOut w ⟨Φ, l⟩ o ∧ o.NoValue) ∨
-      ∃ v ts, MayOut w ⟨Φ, l⟩ (.val v) ∧ v.asList? = some ts ∧
+    (hA : Late.AStep w M ⟨Φ, .find l cond⟩ rs o)
+    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → Late.MayOut w r o') (hT : ∀ r ∈ rs, Two w r) :
+    Two w ⟨Φ, l⟩ ∧ ((Late.MayOut w ⟨Φ, l⟩ o ∧ o.NoValue) ∨
+      ∃ v ts, Late.MayOut w ⟨Φ, l⟩ (.val v) ∧ v.asList? = some ts ∧
         FindsW w (.find l cond) Φ cond 1 ts o) := by
   cases hA with
-  | step hS _ _ _ =>
+  | step hS _ _ =>
     cases hS with
     | find hl hv hF =>
       exact ⟨hT _ (by simp), Or.inr ⟨_, _, hr _ (by simp) _ hl, hv,
@@ -214,13 +214,13 @@ theorem finds_pre {c : Ctx} {M : Memo} {op : Expr} {Φ : Frame} {cond : Expr} {r
     rw [Nat.zero_add] at h0
     exact ⟨_, Finds.isFalse h0 hF⟩
 
-theorem findsW_out {Φ : Frame} {l cond : Expr} {v : Value} (hl : MayOut w ⟨Φ, l⟩ (.val v))
+theorem findsW_out {Φ : Frame} {l cond : Expr} {v : Value} (hl : Late.MayOut w ⟨Φ, l⟩ (.val v))
     (hch : ¬ w.Changes ⟨Φ, l⟩) :
     ∀ (rest pre : List Thunk) (o : Outcome), v.asList? = some (pre ++ rest) →
       (∀ k' t', pre[k']? = some t' →
-        MayOut w ⟨Φ.extend (.find l cond) t' (k' + 1), cond⟩ (.val (.bool false))) →
+        Late.MayOut w ⟨Φ.extend (.find l cond) t' (k' + 1), cond⟩ (.val (.bool false))) →
       FindsW w (.find l cond) Φ cond (pre.length + 1) rest o → o.HasPresent →
-      MayOut w ⟨Φ, .find l cond⟩ o
+      Late.MayOut w ⟨Φ, .find l cond⟩ o
   | [], pre, o, _, _, h, hp => by
     cases h with
     | nil => exact absurd hp (match_not_present _ _)
@@ -229,13 +229,13 @@ theorem findsW_out {Φ : Frame} {l cond : Expr} {v : Value} (hl : MayOut w ⟨Φ
     | isTrue hc _ he =>
       have ht : (pre ++ t :: rest)[pre.length]? = some t := by simp
       have hf : ∀ k' t', k' < pre.length → (pre ++ t :: rest)[k']? = some t' →
-          MayOut w ⟨Φ.extend (.find l cond) t' (k' + 1), cond⟩ (.val (.bool false)) := by
+          Late.MayOut w ⟨Φ.extend (.find l cond) t' (k' + 1), cond⟩ (.val (.bool false)) := by
         intro k' t' hk ht'
         rw [List.getElem?_append_left hk] at ht'
         exact hpre k' t' ht'
       rcases he with ⟨u, rfl, rfl⟩ | ⟨e, Ψ, rfl, ho, -⟩
       · exact absurd hp (fun h => hasPresent_noValue h u rfl)
-      · exact MayOut.step (AStep.found hl hv ht hf hc forces_single hch) (single_reads ho _)
+      · exact Late.MayOut.step (Late.AStep.found hl hv ht hf hc forces_single hch) (single_reads ho _)
     | isFalse hc _ hr =>
       refine findsW_out hl hch rest (pre ++ [t]) o (by rw [List.append_assoc]; exact hv) ?_
         (by rw [List.length_append, List.length_singleton]; exact hr) hp
@@ -286,8 +286,7 @@ theorem findsW_out {Φ : Frame} {l cond : Expr} {v : Value} (hl : MayOut w ⟨Φ
       obtain ⟨rs', hF⟩ := finds_pre (c := w.ctx) (M := M) (op := op) (Φ := Φ) (cond := cond)
         (rest := t :: rest) pre 1 hMp (Finds.other hMc hn)
       have hstep : Step w.ctx M ⟨Φ, .find l cond⟩ (⟨Φ, l⟩ :: rs') o := Step.find hMl hv hF
-      refine MayOut.step (AStep.step hstep (not_element fun _ h => by cases h) ?_
-        (hasPresent_depth hp _)) ?_
+      refine Late.MayOut.step (Late.AStep.step hstep (not_element fun _ h => by cases h) ?_) ?_
       · intro l' b' hb
         simp only [Expr.bodyOp?, Option.some.injEq, Prod.mk.injEq] at hb
         obtain ⟨rfl, -⟩ := hb
@@ -310,10 +309,10 @@ theorem findsW_out {Φ : Frame} {l cond : Expr} {v : Value} (hl : MayOut w ⟨Φ
               exact hpre k' t' ht'
             · simp [M, h1, h2, h3] at hr
 
-theorem find_none {Φ : Frame} {l cond : Expr} (hp : MayBePresent w ⟨Φ, l⟩) :
-    MayBePresent w ⟨Φ, .find l cond⟩ := by
+theorem find_none {Φ : Frame} {l cond : Expr} (hp : Late.MayBePresent w ⟨Φ, l⟩) :
+    Late.MayBePresent w ⟨Φ, .find l cond⟩ := by
   by_cases hch : w.Changes ⟨Φ, l⟩
-  · exact present_of fun _ hv => MayOut.changing (rfl : (Expr.find l cond).bodyOp? = _) hch hv
+  · exact present_of fun _ hv => Late.MayOut.changing (rfl : (Expr.find l cond).bodyOp? = _) hch hv
   · obtain ⟨p, hp, hpp⟩ := hp
     refine present_by_step hp hpp (Step.findNone (single_eq _ _) (hasPresent_noValue hpp))
       (not_element fun _ h => by cases h) ?_
@@ -323,13 +322,13 @@ theorem find_none {Φ : Frame} {l cond : Expr} (hp : MayBePresent w ⟨Φ, l⟩)
     exact hch
 
 theorem find_two {Φ : Frame} {l cond : Expr} {o₁ o₂ : Outcome}
-    (h₁ : Two w ⟨Φ, l⟩ ∧ ((MayOut w ⟨Φ, l⟩ o₁ ∧ o₁.NoValue) ∨
-      ∃ v ts, MayOut w ⟨Φ, l⟩ (.val v) ∧ v.asList? = some ts ∧
+    (h₁ : Two w ⟨Φ, l⟩ ∧ ((Late.MayOut w ⟨Φ, l⟩ o₁ ∧ o₁.NoValue) ∨
+      ∃ v ts, Late.MayOut w ⟨Φ, l⟩ (.val v) ∧ v.asList? = some ts ∧
         FindsW w (.find l cond) Φ cond 1 ts o₁))
-    (h₂ : Two w ⟨Φ, l⟩ ∧ ((MayOut w ⟨Φ, l⟩ o₂ ∧ o₂.NoValue) ∨
-      ∃ v ts, MayOut w ⟨Φ, l⟩ (.val v) ∧ v.asList? = some ts ∧
+    (h₂ : Two w ⟨Φ, l⟩ ∧ ((Late.MayOut w ⟨Φ, l⟩ o₂ ∧ o₂.NoValue) ∨
+      ∃ v ts, Late.MayOut w ⟨Φ, l⟩ (.val v) ∧ v.asList? = some ts ∧
         FindsW w (.find l cond) Φ cond 1 ts o₂))
-    (hne : o₁ ≠ o₂) : MayBePresent w ⟨Φ, .find l cond⟩ := by
+    (hne : o₁ ≠ o₂) : Late.MayBePresent w ⟨Φ, .find l cond⟩ := by
   obtain ⟨hT, h₁⟩ := h₁
   obtain ⟨-, h₂⟩ := h₂
   rcases h₁ with ⟨ha₁, hn₁⟩ | ⟨v₁, ts₁, hl₁, hv₁, hF₁⟩ <;>
@@ -344,7 +343,7 @@ theorem find_two {Φ : Frame} {l cond : Expr} {o₁ o₂ : Outcome}
       obtain ⟨o₃, hF₃, hp₃⟩ := findsW_two hF₁ hF₂ hne
       by_cases hch : w.Changes ⟨Φ, l⟩
       · exact present_of fun _ hv =>
-          MayOut.changing (rfl : (Expr.find l cond).bodyOp? = _) hch hv
+          Late.MayOut.changing (rfl : (Expr.find l cond).bodyOp? = _) hch hv
       · exact ⟨o₃, findsW_out hl₁ hch ts₁ [] o₃ (by rw [List.nil_append]; exact hv₁) (by simp)
           hF₃ hp₃, hp₃⟩
     · exact find_none (hT _ _ hl₁ hl₂ (fun h => hv (by cases h; rfl)))

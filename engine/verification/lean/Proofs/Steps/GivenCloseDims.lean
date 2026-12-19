@@ -13,9 +13,9 @@ namespace Lemma.Link
 open Lemma.Ir
 
 theorem gvFactorsDim_proof : GvFactorsDim := by
-  intro ctx heap c L memo es fs fl hE hlen hfl
+  intro ctx heap c memo es fs fl hE hlen hfl
   have hl := hfl.length_eq
-  obtain ⟨r, hr, hw⟩ := Helper.factorsDim_proof ctx heap c L memo es fs fl hE (by omega) hfl
+  obtain ⟨r, hr, hw⟩ := Helper.factorsDim_proof ctx heap c memo es fs fl hE (by omega) hfl
   rw [hr]
   exact (WP.spec_ok _).2 hw
 

@@ -115,14 +115,14 @@ theorem memoReadsMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
   ⟨HeapSpec.heapExtends_memoEntries hp hm.1, hm.2⟩
 
 theorem _root_.Lemma.Link.StepEnvCore.memoReads {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    {c : Ctx} {L : Limits} {memo : eval.outcome.Memo} {es : List Entry}
-    (h : StepEnvCore ctx heap c L memo es) :
+    {c : Ctx} {memo : eval.outcome.Memo} {es : List Entry}
+    (h : StepEnvCore ctx heap c memo es) :
     MemoReads ctx.program.exprs.nodes.val heap memo es :=
   ⟨h.2.2.2.2.2.1, h.2.2.2.2.2.2.1⟩
 
 theorem _root_.Lemma.Link.StepEnv.memoReads {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    {c : Ctx} {L : Limits} {memo : eval.outcome.Memo} {es : List Entry}
-    (h : StepEnv ctx heap c L memo es) :
+    {c : Ctx} {memo : eval.outcome.Memo} {es : List Entry}
+    (h : StepEnv ctx heap c memo es) :
     MemoReads ctx.program.exprs.nodes.val heap memo es :=
   ⟨h.2.2.2.2.2.1, h.2.2.2.2.2.2.1.1⟩
 

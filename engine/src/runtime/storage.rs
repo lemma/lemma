@@ -60,14 +60,14 @@ mod tests {
 
     #[test]
     fn root_and_nested_stack_refusals_return_no_partial_answer() {
-        use super::super::tests::{earned, taxes, HOST};
+        use super::super::tests::{earned, taxes};
         use crate::verified::eval::{self, context::Ctx, outcome::same_place, outcome::Outcome};
 
-        let plan = taxes().load(HOST).expect("admitted tax program");
+        let plan = taxes().load().expect("admitted tax program");
         for remaining in [0, 1] {
-            let (mut heap, request, _) = earned(100).finish().unwrap();
+            let (mut heap, request) = earned(100).finish().unwrap();
             let ctx = Ctx::new(&plan.prepared, &request);
-            assert!(eval::intake(ctx, &mut heap, plan.limits.rows));
+            assert!(eval::intake(ctx, &heap));
             let host = RefuseAfter {
                 remaining,
                 calls: 0,
@@ -78,12 +78,13 @@ mod tests {
             ));
         }
 
-        for input in [earned(100), super::super::Input::default()] {
-            let (mut heap, request, _) = input.finish().unwrap();
+        for input in [|| earned(100), super::super::Input::default] {
+            let (mut heap, request) = input().finish().unwrap();
             let ctx = Ctx::new(&plan.prepared, &request);
-            assert!(eval::intake(ctx, &mut heap, plan.limits.rows));
-            let mut reference = super::super::request_heap(&heap, heap.cells.len());
-            let (expected, roots) = eval::eval_with_roots(ctx, &mut reference);
+            assert!(eval::intake(ctx, &heap));
+            let (mut reference, _) = input().finish().unwrap();
+            assert!(eval::intake(ctx, &reference));
+            let (expected, roots) = eval::eval_with_roots(ctx, &mut reference).unwrap();
             let Ok((actual, places)) =
                 eval::try_eval_with_roots(ctx, &mut heap, Allocation::Growing)
             else {
@@ -106,68 +107,27 @@ mod tests {
     }
 
     #[test]
-    fn restart_recreates_shared_paths_and_indexes_without_evaluation_cells() {
-        use super::super::{request_heap, Input};
-        use crate::verified::eval::heap::{Cell, Draft, Seg};
-
-        let mut input = Input::default();
-        input.paths.push(vec![Seg::Application(2), Seg::Label(5)]);
-        for row in 1..=32 {
-            let item = input.extend_path(0, vec![Seg::Position(row)]);
-            input.extend_path(item, vec![Seg::Label(7)]);
-        }
-        input.paths.push(vec![
-            Seg::Application(2),
-            Seg::Label(5),
-            Seg::Position(32),
-            Seg::Label(7),
-        ]);
-        let (mut heap, _, _) = input.finish().unwrap();
-        let paths = heap.cells.len();
-        assert_eq!(paths, 67);
-        let slots = heap.index.slots.clone();
-        for row in 33..=160 {
-            heap.intern(Draft::PathPush(2, Seg::Position(row)));
-        }
-        heap.intern(Draft::Bool(true));
-        assert!(heap.index.slots.len() > slots.len());
-
-        let restored = request_heap(&heap, paths);
-        assert_eq!(restored.cells.len(), paths);
-        assert_eq!(restored.index.slots, slots);
-        assert_eq!(restored.find(Draft::PathEnd), Some(0));
-        for (i, cell) in heap.cells[1..paths].iter().enumerate() {
-            let Cell::PathPush(parent, part) = cell else {
-                panic!("unexpected request cell");
-            };
-            assert_eq!(restored.find(Draft::PathPush(*parent, *part)), Some(i + 1));
-        }
-        assert_eq!(restored.find(Draft::PathPush(2, Seg::Position(33))), None);
-        assert_eq!(restored.find(Draft::Bool(true)), None);
-    }
-
-    #[test]
-    fn total_restart_preserves_root_explanations_for_values_and_violations() {
-        use super::super::tests::{earned, taxes, HOST};
+    fn a_total_run_preserves_root_explanations_for_values_and_violations() {
+        use super::super::tests::{earned, taxes};
         use crate::verified::eval::{self, context::Ctx, outcome::same_place, outcome::Outcome};
 
-        let plan = taxes().load(HOST).expect("admitted tax program");
-        for input in [earned(100), super::super::Input::default()] {
-            let (mut heap, request, _) = input.finish().unwrap();
+        let plan = taxes().load().expect("admitted tax program");
+        for input in [|| earned(100), super::super::Input::default] {
+            let (mut heap, request) = input().finish().unwrap();
             let ctx = Ctx::new(&plan.prepared, &request);
-            assert!(eval::intake(ctx, &mut heap, plan.limits.rows));
-            let paths = heap.cells.len();
+            assert!(eval::intake(ctx, &heap));
             let Ok((ordinary, roots)) =
                 eval::try_eval_with_roots(ctx, &mut heap, Allocation::Growing)
             else {
                 panic!("unexpected allocation refusal");
             };
-            let mut initial = super::super::request_heap(&heap, paths);
-            let total = eval::total(ctx, &mut initial);
+            let (mut initial, _) = input().finish().unwrap();
+            assert!(eval::intake(ctx, &initial));
+            let total = eval::total(ctx, &mut initial).unwrap();
             assert!(!roots.is_empty());
             for root in roots {
-                let before = eval::explain(ctx, &mut heap, &ordinary, root);
-                let after = eval::explain(ctx, &mut initial, &total, root);
+                let before = eval::explain(ctx, &mut heap, &ordinary, root).unwrap();
+                let after = eval::explain(ctx, &mut initial, &total, root).unwrap();
                 assert!(!before.is_empty());
                 assert_eq!(before.len(), after.len());
                 for (a, b) in before.into_iter().zip(after) {
@@ -175,7 +135,7 @@ mod tests {
                     match (a.outcome, b.outcome) {
                         (Outcome::Val(x), Outcome::Val(y))
                         | (Outcome::Violation(x), Outcome::Violation(y)) => assert_eq!(x, y),
-                        _ => panic!("a restart changed the outcome"),
+                        _ => panic!("a total run changed the outcome"),
                     }
                     assert_eq!(a.reads.len(), b.reads.len());
                     for (left, right) in a.reads.into_iter().zip(b.reads) {

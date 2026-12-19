@@ -161,7 +161,7 @@ theorem stepG_fold {c : Ctx} {M : Memo} {Rd : Place → Prop} {Φ : Frame} {e : 
 
 theorem stepEx_fold {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop}
     {π : Place} {M : Memo} (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat}
-    {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
+    {Γ : Scope} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ a T)
     (hf : Fam.fold e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have G := E.reads hπ h
   subst hπ
@@ -394,7 +394,7 @@ end
 
 theorem stepEx_seek {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop}
     {π : Place} {M : Memo} (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat}
-    {Γ : Scope} {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
+    {Γ : Scope} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ a T)
     (hf : Fam.seek e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have G := E.reads hπ h
   subst hπ

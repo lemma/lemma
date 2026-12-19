@@ -15,17 +15,17 @@ open Classical Lemma.Ir Lemma.Ir.Room Lemma.Ir.Demand Lemma.Ir.Closure Lemma.Ir.
   Lemma.Link.QueryGraph Lemma.Link.QueryGraphKnown Lemma.Link.RoomUnit Lemma.Link.RoomCount
   Lemma.Link.QueryCanon
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
+variable {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
 
 /-- A route is determined by its source node and the raw read ID, even
 when records of many places give rise to the same insertion. -/
 theorem route_edges {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx}
-    {W heap ps T M a kind} (hs : Setup c A L) (ht : TotalLaw c (c.prog.bound A L.rows) es)
+    {W heap ps T M a kind} (hs : Setup c A) (ht : TotalLaw c es)
     (he : e ∈ es)
-    (inv : CloseInvL nodes Λ ctx (c.widening A L) true e.place ctx.request.values.val kind W heap ps T M a) :
+    (inv : CloseInvL nodes Λ ctx (c.widening A) true e.place ctx.request.values.val kind W heap ps T M a) :
     a.edges.length ≤ Sw c.prog A L.rows + a.nodes * (3 * Hren c.prog A L.rows) := by
   obtain ⟨cls, card, classes⟩ := close_class_edges hs ht he inv
-  let w := c.widening A L
+  let w := c.widening A
   let ids := entryReadIds nodes W heap ps w T a
   let indices := Finset.range a.nodes ×ˢ ids
   let routes (i : Nat × Place) := a.edges.toFinset.filter fun z =>
@@ -59,10 +59,10 @@ theorem route_edges {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.conte
 
 /-- Count member suffixes by the same static length as the semantic graph. -/
 theorem member_slots {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx}
-    {W heap ps T M a kind} (hs : Setup c A L) (ht : TotalLaw c (c.prog.bound A L.rows) es)
+    {W heap ps T M a kind} (hs : Setup c A) (ht : TotalLaw c es)
     (he : e ∈ es)
-    (inv : CloseInvL nodes Λ ctx (c.widening A L) true e.place ctx.request.values.val kind W heap ps T M a)
-    (sem : ClosedSem (c.widening A L) a e.place kind) (sel : AGiven → Bool) :
+    (inv : CloseInvL nodes Λ ctx (c.widening A) true e.place ctx.request.values.val kind W heap ps T M a)
+    (sem : ClosedSem (c.widening A) a e.place kind) (sel : AGiven → Bool) :
     (memberSuffixes (a.givens.filter sel)).card ≤ Dc c.prog A L.rows * PatternGraph.memberLength c.prog A := by
   refine (member_suffixes_of_length inv sem sel (K := PatternGraph.memberLength c.prog A) ?_).trans
     (Nat.mul_le_mul_right _ (terminal_member_places hs ht he inv sem sel))
@@ -85,10 +85,10 @@ noncomputable def pathClosureCharge (P : Program) (A : Annotations) (N : Nat) : 
     (Sw P A N + (1 + 2 * Dc P A N) * (3 * Hren P A N)) + meets P A N
 
 theorem path_closure_charge {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx}
-    {W heap ps T M a kind} (hs : Setup c A L) (ht : TotalLaw c (c.prog.bound A L.rows) es)
+    {W heap ps T M a kind} (hs : Setup c A) (ht : TotalLaw c es)
     (he : e ∈ es)
-    (inv : CloseInvL nodes Λ ctx (c.widening A L) true e.place ctx.request.values.val kind W heap ps T M a)
-    (sem : ClosedSem (c.widening A L) a e.place kind) (sel : AGiven → Bool) (E : Nat) :
+    (inv : CloseInvL nodes Λ ctx (c.widening A) true e.place ctx.request.values.val kind W heap ps T M a)
+    (sem : ClosedSem (c.widening A) a e.place kind) (sel : AGiven → Bool) (E : Nat) :
     a.nodes + 1 + (runSlots (edgeRuns a ++ givenRuns E (a.givens.filter sel))).card +
       a.edges.length + a.givens.length ≤ pathClosureCharge c.prog A L.rows := by
   have canon := visitOrigin_card hs ht he inv.world.run
@@ -114,7 +114,7 @@ noncomputable def pathFactor (P : Program) (A : Annotations) : Nat :=
 
 /-- A row allowance exceeding every member total is immaterial. There
 are no given row lists, no met row roots, and no row steps on sites. -/
-theorem producer_le_factor (hs : Setup c A L) :
+theorem producer_le_factor (hs : Setup c A) :
     producerCharge c.prog A L.rows ≤ pathFactor c.prog A := by
   by_cases small : L.rows ≤ PatternGraph.memberTotal c.prog A
   · exact Finset.le_sup (f := producerCharge c.prog A) (Finset.mem_range.mpr (Nat.lt_succ_of_le small))
@@ -161,9 +161,9 @@ theorem producer_le_factor (hs : Setup c A L) :
   exact Finset.le_sup (f := producerCharge c.prog A) (Finset.mem_range.mpr (Nat.succ_pos _))
 
 /-- The two passes count subsets of the same distinct input support. -/
-theorem direct_paths (hs : Setup c A L) {π : Place} {b : AClosed}
-    (sem : ClosedSem (c.widening A L) b π .reaches) :
-    rowBudget c L b + QueryGraphKnown.reqParts c.req ≤ 2 * suppliedPathWeight c L := by
+theorem direct_paths (hs : Setup c A) {π : Place} {b : AClosed}
+    (sem : ClosedSem (c.widening A) b π .reaches) :
+    rowBudget c b + QueryGraphKnown.reqParts c.req ≤ 2 * suppliedPathWeight c := by
   obtain ⟨ks, keys, wt⟩ := PatternGraph.input_paths hs
   rw [wt, two_mul]
   apply Nat.add_le_add

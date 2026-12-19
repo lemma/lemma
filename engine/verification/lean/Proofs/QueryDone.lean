@@ -71,10 +71,9 @@ theorem Fails.present {c : Ctx} {M : Memo} {e : Entry} {s : Source} (h : Fails c
 
 /-- A `present` source of an entry of an answer of `c` in which no place is the unknown element comes
 from a `given` of the answer with no fallback, no argument and no supplied value, pending from the
-entry in a world of `c` in which no place changes and whose depth limit bounds the outcomes of the
-answer (`answer_mayOut`), whose subject it is. -/
+entry in a world of `c` in which no place changes (`answer_mayOut`), whose subject it is. -/
 theorem present_pending {c : Ctx} {w : World} {es : List Entry} (hA : IsAnswer c es)
-    (hc : w.ctx = c) (hch : ∀ ρ, ¬ w.Changes ρ) (hd : ∀ e ∈ es, e.outcome.DepthLE w.depthLimit)
+    (hc : w.ctx = c) (hch : ∀ ρ, ¬ w.Changes ρ)
     (hel : ∀ e ∈ es, ¬ e.place.IsElement) : ∀ (i : Nat) (e : Entry), es[i]? = some e →
       ∀ s ∈ e.outcome.sources, s.requirement = .present →
       ∃ e' ∈ es, ∃ Φ l, e'.place = ⟨Φ, .given l none⟩ ∧ Pending w e.place e'.place ∧
@@ -84,7 +83,7 @@ theorem present_pending {c : Ctx} {w : World} {es : List Entry} (hA : IsAnswer c
   induction i using Nat.strong_induction_on with
   | _ i ih =>
     intro e he s hs hreq
-    have hsound := answer_mayOut hA hc hch hd hel i e he
+    have hsound := answer_mayOut hA hc hch hel i e he
     have hmay : MayBePresent w e.place := ⟨e.outcome, hsound.1, s, hs, hreq⟩
     rcases (hP i e he).1 s hs with ⟨r, hr, o, hM, hso⟩ | hf
     · obtain ⟨k, a, hk, hka, hap, hao⟩ := Memo.ofEntries_take hM

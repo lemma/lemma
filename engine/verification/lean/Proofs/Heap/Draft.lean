@@ -76,8 +76,8 @@ theorem pairwise_lt_length_le {l : List Nat} {n : Nat} (h : l.Pairwise (· < ·)
 
 /-- The length of a dimension of the heap. -/
 theorem dimListRep_length {v : List (Usize × I64)} {d : Dimension} (h : DimListRep v d) :
-    v.length ≤ nameLimit := by
-  have h1 := pairwise_lt_length_le (n := nameLimit) h.1 (by
+    v.length ≤ measureLimit := by
+  have h1 := pairwise_lt_length_le (n := measureLimit) h.1 (by
     intro a ha
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp ha
     exact (h.2.1 p hp).1)
@@ -106,9 +106,9 @@ def reqValueLens : Requirement → List Nat
   | .stated _ ws => [ws.length]
   | _ => []
 
-/-- A requirement holds lists of at most `2 ^ 51` values (the operands of a primitive or of a
+/-- A requirement holds lists of values within an eighth of the indices (the operands of a primitive or of a
 `violate`, or the key of a row of a table). -/
-def ReqSmall (q : Requirement) : Prop := ∀ k ∈ reqValueLens q, k ≤ 2 ^ 51
+def ReqSmall (q : Requirement) : Prop := ∀ k ∈ reqValueLens q, k ≤ Usize.max / 8
 
 section Reps
 
@@ -157,7 +157,7 @@ def FrameDraftRep : eval.heap.Draft → Frame → Prop
   | .FrameRoot j o, .mk I [] ol => InstanceRep nodes heap j.val I ∧ OptNatRep o ol
   | .Frame j o b p, .mk I (((t, n), e) :: bl) ol =>
     InstanceRep nodes heap j.val I ∧ OptNatRep o ol ∧ ThunkRep nodes heap b.thunk.val t ∧
-      NatRep b.position n ∧ ExprRep nodes b.operator.val e ∧ FrameRep nodes heap p.val (.mk I bl ol)
+      WordRep b.position n ∧ ExprRep nodes b.operator.val e ∧ FrameRep nodes heap p.val (.mk I bl ol)
   | _, _ => False
 
 /-- The key that a draft stands for. -/

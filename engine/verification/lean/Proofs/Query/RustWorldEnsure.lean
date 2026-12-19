@@ -32,7 +32,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
 
 open Lemma.Ir.FramesSitedProof
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## What `ensure` asks for -/
 
@@ -84,7 +84,7 @@ theorem asked_prefix {T T' : List Key} (hp : T <+: T') {π₀ σ : Place} (h : A
 
 section Bridge
 
-variable (E : Demand.Env w A L) {T : List Key} (hG : GoodMet w T) {π₀ : Place}
+variable (E : Demand.Env w A) {T : List Key} (hG : GoodMet w T) {π₀ : Place}
   (hg : GoodP w A π₀) (hF : HoldF (Region w) π₀.frame)
 
 include E hG hg hF
@@ -160,7 +160,7 @@ end Bridge
 /-- **The list place of an unknown element is lower in `ν`**: what `element_rules` recalls
 (`elemList?`, world.rs `pending_place`) is a good place below the element (`RankedWorld.element`);
 the element, a binder, is no leaf. -/
-theorem lower_elemList (E : Demand.Env w A L) {ρ σ : Place} (hg : GoodP w A ρ)
+theorem lower_elemList (E : Demand.Env w A) {ρ σ : Place} (hg : GoodP w A ρ)
     (he : RecordJoin.elemList? ρ = some σ) : GoodP w A σ ∧ ν w A σ < ν w A ρ := by
   obtain ⟨k, l, Ψ, op, hx, hk, rfl⟩ := RecordJoin.elemList?_spec he
   obtain ⟨Φ, x⟩ := ρ

@@ -1,7 +1,7 @@
 module
 
 public import Proofs.QueryOutcomeChainBelow
-public import Proofs.BoundFrames
+public import Proofs.Cover.Frames
 
 /-! **Claim B (`ChainFrames`) from a closure of the instances of a chain**.
 
@@ -240,7 +240,7 @@ theorem card_le_framesOf (hsc : Scoped w.ctx.prog A) {N : Nat} {S T : Finset Ins
     obtain ⟨ρ, ⟨f, n, args, he, hg, hj'⟩, hρS, hs⟩ := makerSlot_spec (Finset.mem_filter.mp hj).2
     have hf : f = d := by rw [← hjd, hj']; rfl
     subst hf
-    obtain ⟨-, -, p, Γ, ns, ops, a, hp, ho, -, -⟩ := (by cases hg with | mk ht _ => exact ht :
+    obtain ⟨-, -, p, Γ, ops, a, hp, ho, -, -⟩ := (by cases hg with | mk ht _ => exact ht :
       ∃ r l, TiedW w A ρ r l)
     obtain ⟨D, hD, hk⟩ := occR_key ho
     subst hp
@@ -321,7 +321,7 @@ def ChainClosure (w : World) (A : Annotations) : Prop :=
 theorem chainFrames_of_closure (h : ChainClosure w A) : ChainFrames w A := by
   intro π M rs o hπ hel hch hs hv
   obtain ⟨L, H⟩ := RankPrefix.reached_hyp hπ
-  have hsc := H.setup.planned.haccepted.hscope
+  have hsc := H.setup.planned.hscope
   exact (h π M rs o hπ hel hch hs hv).imp fun cs ⟨S, T, hC, hin⟩ => framesOn_of_closure hsc hC hin
 
 /-- **`WorldDepth` from the premises left**: `ReachedHold` and `ChainClosure`. -/

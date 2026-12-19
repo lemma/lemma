@@ -16,12 +16,11 @@ use crate::verified::{
         naturals::{is_trimmed, is_zero, Natural},
         rationals::{parts, ratio},
     },
-    plan::reports::Limits,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 const CORE: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug)]
@@ -40,8 +39,6 @@ pub enum CodecError {
 struct Document {
     format: u32,
     core: String,
-    steps: usize,
-    rows: usize,
     root: usize,
     source: Span,
     messages: Vec<String>,
@@ -81,8 +78,6 @@ struct UnitTable {
 struct Evidence {
     rank: usize,
     parts: Vec<usize>,
-    length: usize,
-    total: usize,
     layer: usize,
 }
 
@@ -557,8 +552,6 @@ impl Artifact {
         let doc = Document {
             format: FORMAT,
             core: CORE.into(),
-            steps: self.limits.steps,
-            rows: self.limits.rows,
             root: p.root,
             source: s.program,
             messages: s.messages,
@@ -596,8 +589,6 @@ impl Artifact {
                 .map(|n| Evidence {
                     rank: n.rank,
                     parts: n.parts,
-                    length: n.length,
-                    total: n.total,
                     layer: n.layer,
                 })
                 .collect(),
@@ -614,20 +605,13 @@ impl Artifact {
 impl ExecutionPlan {
     /// Check the host byte ceiling before decoding any tables, then validate
     /// the program and admit it once, exactly as for an in-memory artifact.
-    pub fn from_bytes(bytes: &[u8], max_bytes: usize, host: Limits) -> Result<Self, CodecError> {
+    pub fn from_bytes(bytes: &[u8], max_bytes: usize) -> Result<Self, CodecError> {
         if bytes.len() > max_bytes {
             return Err(CodecError::TooLarge);
         }
         let doc: Document = serde_json::from_slice(bytes).map_err(CodecError::Encoding)?;
         if doc.format != FORMAT || doc.core != CORE {
             return Err(CodecError::Compatibility);
-        }
-        let limits = Limits {
-            steps: doc.steps,
-            rows: doc.rows,
-        };
-        if limits.steps > host.steps || limits.rows > host.rows {
-            return Err(CodecError::Admission(LoadError::HostLimits));
         }
         let mut definitions = Vec::new();
         let mut sources = Sources {
@@ -695,8 +679,6 @@ impl ExecutionPlan {
                 .map(|n| AnnNode {
                     rank: n.rank,
                     parts: n.parts,
-                    length: n.length,
-                    total: n.total,
                     layer: n.layer,
                 })
                 .collect(),
@@ -734,9 +716,8 @@ impl ExecutionPlan {
             program,
             annotations,
             sources,
-            limits,
         }
-        .load(host)
+        .load()
         .map_err(CodecError::Admission)
     }
 }

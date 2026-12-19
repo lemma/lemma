@@ -1,4 +1,4 @@
-use super::{CoreOutcome, Explanation, Outcome, Target, Value};
+use super::{on_demand, CoreOutcome, Explanation, Outcome, Target, Value};
 use crate::compiler::{
     api::decimal::render,
     literals::{DateGranularity, DateTimeValue, TimeValue, TimezoneValue},
@@ -28,7 +28,7 @@ impl super::AnswerFormats {
         if !matches!(owner.last(), Some(Segment::Position(_))) {
             return None;
         }
-        let CoreOutcome::Val(id) = answer.outcome_at(&owner)? else {
+        let CoreOutcome::Val(id) = on_demand(answer.outcome_at(&owner))? else {
             return None;
         };
         let heap = answer.heap();
@@ -64,7 +64,7 @@ impl Outcome {
                 let (last, path) = parts.split_last()?;
                 match last {
                     Segment::Member(name) | Segment::Application(name) => {
-                        let CoreOutcome::Val(id) = answer.outcome_at(path)? else {
+                        let CoreOutcome::Val(id) = on_demand(answer.outcome_at(path))? else {
                             return None;
                         };
                         let instance = cells::instance_of_value(answer.heap(), id)?;
@@ -74,7 +74,7 @@ impl Outcome {
                     Segment::Position(_) => {
                         // A written value retains the unit of its own literal,
                         // even when a filter changes the item's position.
-                        if let Some(trace) = answer.trace_at(parts) {
+                        if let Some(trace) = on_demand(answer.trace_at(parts)) {
                             if let Some(step) = trace.last() {
                                 if let Some(style) = step.origins.iter().find_map(|origin| {
                                     self.0.formats.step_styles.get(&origin.span.file)?.get(&(
@@ -100,7 +100,7 @@ impl Outcome {
                         let d = if owner.is_empty() {
                             0
                         } else {
-                            let CoreOutcome::Val(id) = answer.outcome_at(owner)? else {
+                            let CoreOutcome::Val(id) = on_demand(answer.outcome_at(owner))? else {
                                 return None;
                             };
                             let instance = cells::instance_of_value(answer.heap(), id)?;
@@ -125,7 +125,8 @@ impl Outcome {
             let key = (definition, l);
             if let Some(sum) = self.0.formats.sum_inputs.get(&key) {
                 let list = &sum[..sum.len() - 2];
-                let CoreOutcome::Val(id) = answer.outcome_at(&[path, list].concat())? else {
+                let CoreOutcome::Val(id) = on_demand(answer.outcome_at(&[path, list].concat()))?
+                else {
                     return None;
                 };
                 return (cells::list_len(answer.heap(), id) == Some(1)).then_some(sum);
@@ -199,7 +200,7 @@ impl Outcome {
         x: &Parts,
     ) -> Option<Parts> {
         let position = input.len() - 2;
-        let CoreOutcome::Val(list) = answer.outcome_at(&input[..position])? else {
+        let CoreOutcome::Val(list) = on_demand(answer.outcome_at(&input[..position]))? else {
             return None;
         };
         let len = cells::list_len(answer.heap(), list)?;
@@ -279,7 +280,7 @@ impl Outcome {
         let definition = if owner.is_empty() {
             0
         } else {
-            let CoreOutcome::Val(id) = answer.outcome_at(&owner)? else {
+            let CoreOutcome::Val(id) = on_demand(answer.outcome_at(&owner))? else {
                 return None;
             };
             let instance = cells::instance_of_value(answer.heap(), id)?;
@@ -299,7 +300,7 @@ impl Outcome {
             let d = if path.is_empty() {
                 0
             } else {
-                let CoreOutcome::Val(id) = answer.outcome_at(path)? else {
+                let CoreOutcome::Val(id) = on_demand(answer.outcome_at(path))? else {
                     return None;
                 };
                 let instance = cells::instance_of_value(answer.heap(), id)?;
@@ -387,10 +388,10 @@ fn scaled_parts(
         Size::Fixed(_) | Size::Compound(..) => q::parts(&size.constant()?),
         Size::Instance(measure, unit, reference) => {
             // A rate member can be settled even when no expression read this unit.
-            let outcome = answer.unit_size(owner, *measure, *unit).or_else(|| {
+            let outcome = on_demand(answer.unit_size(owner, *measure, *unit)).or_else(|| {
                 let mut path = owner.to_vec();
                 path.extend(super::segments(reference.as_deref()?)?);
-                answer.outcome_at(&path)
+                on_demand(answer.outcome_at(&path))
             })?;
             let CoreOutcome::Val(id) = outcome else {
                 return None;

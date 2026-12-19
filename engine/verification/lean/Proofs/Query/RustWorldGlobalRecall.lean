@@ -57,8 +57,8 @@ theorem finished_grown {W W' : eval.query.world.World} (h : Grown W W') {i : Nat
 
 /-- **`World::recall`** in the walk: besides the record, the only place that it finishes is the
 place itself, and it keeps the heap small (`CellsSmall`). -/
-theorem recall_walk {nodes : List ir.program.Node} {w : World} {A : Annotations} {L : Limits}
-    (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g)
+theorem recall_walk {nodes : List ir.program.Node} {w : World} {A : Annotations}
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g)
     (hwe : WfExprs nodes) {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     {T : List Key} (hw : WfHeap nodes heap) (h : WorldRep nodes heap W w wid ps T)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π)
@@ -206,8 +206,8 @@ theorem recall_walk {nodes : List ir.program.Node} {w : World} {A : Annotations}
       cases h1
 
 /-- **`World::rep`** in the walk: the rep of the exact record of the place. -/
-theorem rep_walk {nodes : List ir.program.Node} {w : World} {A : Annotations} {L : Limits}
-    (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g)
+theorem rep_walk {nodes : List ir.program.Node} {w : World} {A : Annotations}
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g)
     (hwe : WfExprs nodes) {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     {T : List Key} (hw : WfHeap nodes heap) (h : WorldRep nodes heap W w wid ps T)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π)

@@ -37,8 +37,8 @@ theorem sweptValue_rk {c : Ctx} {A : Annotations} {M : Memo} (hM : MemoR c A M) 
 
 /-- The instance of a value that is swept is well typed. -/
 theorem sweptInst_typed {c : Ctx} {A : Annotations} {M : Memo} (hS : WellTyped c.prog A)
-    (hM : MemoR c A M) {j : Instance} (h : SweptValue c M (.inst j)) : InstTyFor .structural c.prog A j := by
-  obtain ⟨Φ, T, n, hV⟩ := sweptValue_typed (infraFor .structural) hS (OkO.sound fun π o ho => (hM π o ho).2.1) h
+    (hM : MemoR c A M) {j : Instance} (h : SweptValue c M (.inst j)) : InstTy c.prog A j := by
+  obtain ⟨Φ, T, hV⟩ := sweptValue_typed (infra) hS (OkO.sound fun π o ho => (hM π o ho).2.1) h
   cases hV with
   | scalar h' => exact absurd h' (by simp [Value.OfElem])
   | inst hi _ => exact hi
@@ -48,8 +48,8 @@ theorem sweptInst_typed {c : Ctx} {A : Annotations} {M : Memo} (hS : WellTyped c
 ranked. -/
 theorem StructuralSetup.swept_rank {c : Ctx} {A : Annotations} (hS : StructuralSetup c A)
     {M : Memo} (hM : MemoR c A M) {π : Place} (hsw : Swept c M π) : FramedR c A π := by
-  have hsnd : SoundInFor .structural c A M := OkO.sound fun π o ho => (hM π o ho).2.1
-  have hF : FramedGFor .structural c A π := FramedG.of_typed (swept_framed (infraFor .structural) hS.typed hsnd hsw)
+  have hsnd : SoundIn c A M := OkO.sound fun π o ho => (hM π o ho).2.1
+  have hF : FramedG c A π := FramedG.of_typed (swept_framed (infra) hS.typed hsnd hsw)
   cases hsw with
   | root hr => exact hS.root_rank hr
   | list hπ hv ht he =>
@@ -63,7 +63,7 @@ theorem StructuralSetup.swept_rank {c : Ctx} {A : Annotations} (hS : StructuralS
   | inst hπ hv hj hD hm =>
     rename_i v j D m
     subst hj
-    have hi : InstTyFor .structural c.prog A j := sweptInst_typed hS.typed hM hv
+    have hi : InstTy c.prog A j := sweptInst_typed hS.typed hM hv
     obtain ⟨S, κ, hcl, hV⟩ := sweptValue_rk hM hv
     obtain ⟨hs, hreq⟩ : S j.sizeFrame ∧ InstReq c j := by
       cases hV with
@@ -72,6 +72,6 @@ theorem StructuralSetup.swept_rank {c : Ctx} {A : Annotations} (hS : StructuralS
     exact ⟨hF, ht1, ht2, frameRk_of_sizeFrame hcl hs _⟩
 
 theorem sweptRank : SweptRank :=
-  fun _ _ _ _ hS hM _ hsw => hS.structural.swept_rank hM hsw
+  fun _ _ _ hS hM _ hsw => hS.structural.swept_rank hM hsw
 
 end Lemma.Ir

@@ -71,20 +71,20 @@ theorem Site.inv_row {P : Program} {ev : Evidence} {p : Key} {l j d : Nat}
     exact ⟨d0, D, m, hp, hD, hm, hg, ht⟩
 
 /-- A member of a definition of a planned program that is a `given` is the `given` of its own label. -/
-theorem gv_member_given_label {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {d l : Nat}
+theorem gv_member_given_label {c : Ctx} (hS : Setup c c.ann) {d l : Nat}
     {D : Definition} {m : MemberDecl} (hD : c.prog.definitions[d]? = some D)
     (hm : D.member l = some m) {l' : Nat} {fb : Option Expr} (hg : m.expr = .given l' fb) :
     l' = l := by
   have hmem : m ∈ D.members := List.mem_of_find?_eq_some hm
   have hlab : m.label = l := by simpa using List.find?_some hm
-  have hok := hS.planned.haccepted.htyped.2.2 d D hD
+  have hok := hS.planned.htyped.2.2 d D hD
   have hmo := hok.2.1 m hmem
   have := hmo.2.2.2.2.2.1 l' fb hg
   rw [← hlab]; exact this
 
 /-- What the instance at the path of a site is, in the memo of an answer: it is of the definition of
 the site, and an argument of it is one that the application that makes it binds. -/
-theorem gv_instanceAt_siteM {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {M : Memo}
+theorem gv_instanceAt_siteM {c : Ctx} (hS : Setup c c.ann) {M : Memo}
     (hE : ∀ π o, M π = some o → Lemma.Link.EntryOk c π o) {q : Key} {i : Instance} {rs : List Place}
     (h : InstanceAt c M q i rs) :
     ∀ {d : Nat}, Site c.prog c.evidence q d → c.PathMade q →
@@ -200,7 +200,7 @@ theorem gv_instanceAt_siteM {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {M : M
       simp at hr'
 
 /-- `gv_instanceAt_siteM` over the memo of entries of `MemoOk`. -/
-theorem gv_instanceAt_site {c : Ctx} {L : Limits} (hS : Setup c c.ann L) {es : List Entry}
+theorem gv_instanceAt_site {c : Ctx} (hS : Setup c c.ann) {es : List Entry}
     (hA : Lemma.Link.MemoOk c es) {q : Key} {i : Instance} {rs : List Place}
     (h : InstanceAt c (Memo.ofEntries es) q i rs) :
     ∀ {d : Nat}, Site c.prog c.evidence q d → c.PathMade q →

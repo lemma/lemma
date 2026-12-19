@@ -40,17 +40,11 @@ def AnnRefRep (ra : ir.annotations.Annotations) : plan.AnnRef → Ann → Prop
   | .Default, a => a = default
   | .Node i, a => AnnTreeRep ra.nodes.val i.val a
 
-/-- The greatest count of the Rust (`plan::bound::CAP`, `2^100`, above every `usize`): the frames,
-the totals and the bound are saturated at it. -/
-def planCap : Nat := 2 ^ 100
-
-/-- An occurrence (`Expr × Nat × Bool × Ann`): the expression, the frames (saturated at the greatest
-count of the Rust), whether it is in the body of a list operator, and its evidence. -/
+/-- An occurrence (`Expr × Bool × Ann`): the expression, whether it is in the body of a list
+operator, and its evidence. -/
 def OccurrenceRep (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (o : plan.occurrences.Occurrence) (x : Expr × Nat × Bool × Ann) : Prop :=
-  ExprRep rp.exprs.nodes.val o.expr.val x.1 ∧ o.frames.val = Nat.min x.2.1 planCap ∧
-    o.in_body = x.2.2.1 ∧
-    AnnRefRep ra o.ann x.2.2.2
+    (o : plan.occurrences.Occurrence) (x : Expr × Bool × Ann) : Prop :=
+  ExprRep rp.exprs.nodes.val o.expr.val x.1 ∧ o.in_body = x.2.1 ∧ AnnRefRep ra o.ann x.2.2
 
 /-- An application of a program: the definition it occurs in, the definition applied, the
 arguments, whether it is in the body of a list operator, and its evidence. -/
@@ -72,18 +66,17 @@ that no member reaches does not need to be (a `choose` with `2^63` branches has 
 more than a `Vec` of the Rust holds). -/
 
 def Produce.occurrences (I : PlanRelation := PlanInputs) : Prop :=
-  ∀ rp ra P A (frames : U128) (expr : Usize) (a : plan.AnnRef) (F : Nat) (e : Expr) (x : Ann),
-    I rp ra P A → P.HasExpr e → frames.val = Nat.min F planCap →
+  ∀ rp ra P A (expr : Usize) (a : plan.AnnRef) (e : Expr) (x : Ann),
+    I rp ra P A → P.HasExpr e →
     ExprRep rp.exprs.nodes.val expr.val e → AnnRefRep ra a x →
-    ∃ v, plan.occurrences.occurrences rp ra frames expr a = .ok v ∧
-      List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ F x e)
+    ∃ v, plan.occurrences.occurrences rp ra expr a = .ok v ∧
+      List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ x e)
 
 def Produce.definitionOccurrences (I : PlanRelation := PlanInputs) : Prop :=
-  ∀ rp ra P A (d : Usize) (frames : U128) (F dl : Nat) (D : Definition),
+  ∀ rp ra P A (d : Usize) (dl : Nat) (D : Definition),
     I rp ra P A → NatRep d dl → P.definitions[dl]? = some D →
-    frames.val = Nat.min F planCap →
-    ∃ v, plan.occurrences.definition_occurrences rp ra d frames = .ok v ∧
-      List.Forall₂ (OccurrenceRep rp ra) v.val (D.occs A dl F)
+    ∃ v, plan.occurrences.definition_occurrences rp ra d = .ok v ∧
+      List.Forall₂ (OccurrenceRep rp ra) v.val (D.occs A dl)
 
 def Produce.applications (I : PlanRelation := PlanInputs) : Prop :=
   ∀ rp ra P A, I rp ra P A →
@@ -114,13 +107,13 @@ def Decide.scopeOk : Prop :=
     (occs : Slice plan.occurrences.Occurrence) (dl : Nat) (e : Expr) (x : Ann),
     PlanInputs rp ra P A → SealedRep sealed.val P A → P.HasExpr e → NatRep d dl →
     dl < P.definitions.length → ExprRep rp.exprs.nodes.val expr.val e → AnnRefRep ra a x →
-    List.Forall₂ (OccurrenceRep rp ra) occs.val (Expr.occ 0 x e) →
+    List.Forall₂ (OccurrenceRep rp ra) occs.val (Expr.occ x e) →
     Decides (plan.scope.scope_ok rp ra sealed d expr a occs) (P.ScopeOk A dl e x)
 
 def Decide.namesDistinct : Prop :=
   ∀ rp ra P A (occs : Slice plan.occurrences.Occurrence) (dl : Nat) (D : Definition),
     PlanInputs rp ra P A → P.definitions[dl]? = some D →
-    List.Forall₂ (OccurrenceRep rp ra) occs.val (D.occs A dl 0) →
+    List.Forall₂ (OccurrenceRep rp ra) occs.val (D.occs A dl) →
     Decides (plan.scope.names_distinct rp occs) (D.names A dl).Nodup
 
 def Decide.acyclic : Prop :=
@@ -299,13 +292,7 @@ def Decide.sizeOk : Prop :=
     (∃ a : Ann, Ann.Fits a r.size ∧ a.size < nameLimit) →
     Decides (plan.premises.size_ok rp ra d table row) (P.SizeOk A dl t r)
 
-/-! ## Lengths and the bound -/
-
-/-- The data of `Lengths`: the program, the annotations, the applications and the rows. -/
-def LengthsRep (lens : plan.lengths.Lengths) (rp : ir.program.Program)
-    (ra : ir.annotations.Annotations) (P : Program) (A : Annotations) (N : Nat) : Prop :=
-  lens.program = rp ∧ lens.annotations = ra ∧
-    List.Forall₂ (ApplicationRep rp ra) lens.apps.val (P.applications A) ∧ NatRep lens.rows N
+/-! ## The members that an expression names -/
 
 /-- The members that an expression names exist (`NameOk` of the scope, but for the scope of the
 binders): the member of a `given` or a name in the definition `d`, of a projection in every
@@ -321,70 +308,12 @@ def _root_.Lemma.Ir.Program.MembersOf (P : Program) (d : Nat) : Expr → Prop
 
 /-- The members that every expression of the occurrences of `e` names exist. -/
 def _root_.Lemma.Ir.Program.OccMembers (P : Program) (d : Nat) (x : Ann) (e : Expr) : Prop :=
-  ∀ o ∈ Expr.occ 0 x e, P.MembersOf d o.1
+  ∀ o ∈ Expr.occ x e, P.MembersOf d o.1
 
 /-- The members that every subexpression of `e` names exist (the parts of the parts of `e`, and `e`
-itself): the expressions that the walk of `Long` reaches. -/
+itself). -/
 def _root_.Lemma.Ir.Program.SubMembers (P : Program) (d : Nat) (e : Expr) : Prop :=
   ∀ u, u.Sub e → P.MembersOf d u
-
-/-- `Long` of the Rust is `Long` of the Lean for an expression whose names resolve (`SubMembers`:
-the planner gets it from the typing of the member or of the size), with the
-frames saturated. -/
-def Decide.long : Prop :=
-  ∀ rp ra P A (lens : plan.lengths.Lengths) (N : Nat) (d expr : Usize) (frames : U128)
-    (a : plan.AnnRef) (dl : Nat) (e : Expr) (x : Ann),
-    PlanInputs rp ra P A → P.HasExpr e → LengthsRep lens rp ra P A N → NatRep d dl →
-    frames.val = Nat.min (P.framesOf A N dl) planCap → ExprRep rp.exprs.nodes.val expr.val e →
-    AnnRefRep ra a x → P.SubMembers dl e →
-    Decides (plan.lengths.Lengths.long lens d frames expr a)
-      (Long P A N dl (P.framesOf A N dl) false [] e x)
-
-def Decide.totalOk : Prop :=
-  ∀ rp ra P A (lens : plan.lengths.Lengths) (N : Nat) (d mi : Usize) (dl : Nat) (D : Definition)
-    (m : MemberDecl),
-    PlanInputs rp ra P A → LengthsRep lens rp ra P A N → NatRep d dl →
-    P.definitions[dl]? = some D → D.members[mi.val]? = some m →
-    Decides (plan.lengths.Lengths.total_ok lens d mi) (P.TotalOk A N dl m)
-
-/-- The frames of every definition, saturated at the greatest count of the Rust (`2^100`).
-`request_rows` says, of each definition, whether a request makes instances of it
-(`RequestRows`). -/
-def Decide.framesOfAll (I : PlanRelation := PlanInputs) : Prop :=
-  ∀ rp ra P A (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
-    (rows : Slice Bool) (n : Usize) (N : Nat),
-    I rp ra P A → NatRep n N →
-    List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
-        List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) occs.val P.definitions.zipIdx →
-    List.Forall₂ (fun (b : Bool) (d : Nat) => b = true ↔ P.RequestRows A d) rows.val
-      (List.range P.definitions.length) →
-    ∃ v, plan.lengths.frames_of_all rp occs rows n = .ok v ∧
-      List.Forall₂ (fun (f : U128) (d : Nat) => f.val = Nat.min (P.framesOf A N d) planCap)
-        v.val (List.range P.definitions.length)
-
-/-- The bound, saturated at the greatest count of the Rust (`2^100`). -/
-def Decide.programBound : Prop :=
-  ∀ rp ra P A (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
-    (frames : Slice U128) (N : Nat),
-    PlanInputs rp ra P A →
-    List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
-        List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) occs.val P.definitions.zipIdx →
-    List.Forall₂ (fun (f : U128) (d : Nat) => f.val = Nat.min (P.framesOf A N d) planCap)
-      frames.val (List.range P.definitions.length) →
-    ∃ b, plan.bound.program_bound rp occs frames = .ok b ∧
-      b.val = Nat.min (P.bound A N) planCap
-
-def Decide.tooLarge : Prop :=
-  ∀ rp ra P A (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence)),
-    PlanInputs rp ra P A →
-    List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
-        List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) occs.val P.definitions.zipIdx →
-    Decides (plan.bound.too_large rp ra occs) (TooLarge P A)
-
-def Decide.stepsHold : Prop :=
-  ∀ (b : U128) (rl : plan.reports.Limits) (L : Limits) (B : Nat),
-    LimitsRep rl L → b.val = Nat.min B planCap →
-    Decides (plan.bound.steps_hold b rl) (B ≤ L.steps ∧ B ≤ longest)
 
 /-! ## The reports -/
 
@@ -409,18 +338,17 @@ def Decisions : Prop :=
   Decide.resolves ∧ Decide.scopeOk ∧ Decide.namesDistinct ∧ Decide.acyclic ∧ Decide.ranked ∧
   Decide.leastType ∧ Decide.typedAs ∧ Decide.tySub ∧ Decide.tyWf ∧ Decide.dim ∧
   Decide.measureOk ∧ Decide.shapeOk ∧ Decide.programRootOk ∧ Decide.memberOk ∧ Decide.sizeOk ∧
-  Decide.long ∧ Decide.totalOk ∧ Decide.framesOfAll ∧ Decide.programBound ∧ Decide.tooLarge ∧
-  Decide.stepsHold ∧ Decide.facts
+  Decide.facts
 
 /-- `plan.reports` ends and gives the reports of the Lean exactly: every report of the Rust stands
-for a report of `Reports P A L`, every report of `Reports P A L` is stood for by a report of the Rust,
+for a report of `Reports P A`, every report of `Reports P A` is stood for by a report of the Rust,
 and no two reports of the Rust stand for the same report. -/
 def Decide.reports : Prop :=
-  ∀ (d : PlanData) (P : Program) (A : Annotations) (L : Limits), PlanRep d P A L →
-    P.Representable → Annotations.Representable P A → L.Representable →
-    ∃ rs, plan.reports d.program d.annotations d.limits = .ok rs ∧
-      (∀ r ∈ rs.val, ∃ x ∈ Reports P A L, ReportRep r x) ∧
-      (∀ x ∈ Reports P A L, ∃ r ∈ rs.val, ReportRep r x) ∧
+  ∀ (d : PlanData) (P : Program) (A : Annotations), PlanRep d P A →
+    P.Representable → Annotations.Representable P A →
+    ∃ rs, plan.reports d.program d.annotations = .ok rs ∧
+      (∀ r ∈ rs.val, ∃ x ∈ Reports P A, ReportRep r x) ∧
+      (∀ x ∈ Reports P A, ∃ r ∈ rs.val, ReportRep r x) ∧
       rs.val.Pairwise (fun r r' => ∀ x, ReportRep r x → ¬ ReportRep r' x)
 
 theorem forall₂_choose {α β : Type} {R : α → β → Prop} :
@@ -468,14 +396,14 @@ theorem forall₂_nodup {rs : List plan.reports.Report} {xs : List Report}
 follows from the reports with `ReportsComplete`. -/
 theorem plan_of_reports (h : Decide.reports) (hc : ReportsComplete) : PlanRefines := by
   classical
-  intro d P A L hrep hP hA hL
-  obtain ⟨v, hv, h1, h2, h3⟩ := h d P A L hrep hP hA hL
+  intro d P A hrep hP hA
+  obtain ⟨v, hv, h1, h2, h3⟩ := h d P A hrep hP hA
   obtain ⟨xs0, hxs0⟩ := forall₂_choose v.val (fun r hr => by
     obtain ⟨x, -, hx⟩ := h1 r hr
     exact ⟨x, hx⟩)
   have hnd : ∀ xs, List.Forall₂ ReportRep v.val xs → xs.Nodup :=
     fun xs hxs => forall₂_nodup hxs h3
-  have hmem : ∀ xs, List.Forall₂ ReportRep v.val xs → ∀ x, x ∈ xs ↔ x ∈ Reports P A L := by
+  have hmem : ∀ xs, List.Forall₂ ReportRep v.val xs → ∀ x, x ∈ xs ↔ x ∈ Reports P A := by
     intro xs hxs x
     constructor
     · intro hx
@@ -492,28 +420,28 @@ theorem plan_of_reports (h : Decide.reports) (hc : ReportsComplete) : PlanRefine
   by_cases he : xs0 = []
   · subst he
     have hnil : v.val = [] := List.length_eq_zero_iff.mp (by simpa using hlen)
-    have hp : plan.plan d.program d.annotations d.limits = .ok (core.result.Result.Ok ()) := by
+    have hp : plan.plan d.program d.annotations = .ok (core.result.Result.Ok ()) := by
       unfold plan.plan
       rw [hv]
       simp [alloc.vec.Vec.is_empty, alloc.vec.Vec.length, hnil]
-    have hR : Reports P A L = ∅ := by
+    have hR : Reports P A = ∅ := by
       ext x
       simp only [Set.mem_empty_iff_false, iff_false]
       intro hx
       exact absurd ((hmem [] hxs0 x).mpr hx) (by simp)
-    exact ⟨_, hp, (hc P A L).mpr hR, hR⟩
+    exact ⟨_, hp, (hc P A).mpr hR, hR⟩
   · have hne : v.val ≠ [] := fun h0 => he (List.length_eq_zero_iff.mp (by simpa [h0] using hlen.symm))
-    have hp : plan.plan d.program d.annotations d.limits = .ok (core.result.Result.Err v) := by
+    have hp : plan.plan d.program d.annotations = .ok (core.result.Result.Err v) := by
       unfold plan.plan
       rw [hv]
       simp [alloc.vec.Vec.is_empty, alloc.vec.Vec.length, hne]
     refine ⟨_, hp, ?_⟩
-    show ¬ Planned P A L ∧ _
+    show ¬ Accepted P A ∧ _
     refine ⟨?_, ⟨xs0, hxs0⟩, fun xs hxs' => ⟨hnd xs hxs', fun h0 => hne (List.length_eq_zero_iff.mp (by simpa [h0] using hxs'.length_eq)), hmem xs hxs'⟩⟩
     intro hpl
-    have hR := (hc P A L).mp hpl
+    have hR := (hc P A).mp hpl
     obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil xs0 he
-    have : x ∈ Reports P A L := (hmem xs0 hxs0 x).mp hx
+    have : x ∈ Reports P A := (hmem xs0 hxs0 x).mp hx
     rw [hR] at this
     exact this
 

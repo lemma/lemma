@@ -16,13 +16,13 @@ namespace QueryDepthW
 
 namespace Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## Parts -/
 
 /-- A part of a good place, read in its frame, of an expression that is no list operator, no `given`,
 no size and no application, is good and below it. -/
-theorem RKB.part (H : TS.Hyp w A L) {Φ : Frame} {e p : Expr} (hp : p ∈ e.parts)
+theorem RKB.part (H : TS.Hyp w A) {Φ : Frame} {e p : Expr} (hp : p ∈ e.parts)
     (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven) (hse : ∀ m u, e ≠ .sizeOf m u)
     (hap : ∀ f n args, e ≠ .apply f n args) (hG : GoodP w A ⟨Φ, e⟩) :
     GoodP w A ⟨Φ, p⟩ ∧ μ w A ⟨Φ, p⟩ < μ w A ⟨Φ, e⟩ := by
@@ -31,7 +31,7 @@ theorem RKB.part (H : TS.Hyp w A L) {Φ : Frame} {e p : Expr} (hp : p ∈ e.part
   exact ⟨GoodP.mk (π := ⟨Φ, p⟩) h1 hF, h2⟩
 
 /-- Places read among the parts of a good place are good and below it. -/
-theorem RKB.reads_parts (H : TS.Hyp w A L) {Φ : Frame} {e : Expr} {rs : List Place}
+theorem RKB.reads_parts (H : TS.Hyp w A) {Φ : Frame} {e : Expr} {rs : List Place}
     (hG : GoodP w A ⟨Φ, e⟩) (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven)
     (hse : ∀ m u, e ≠ .sizeOf m u) (hap : ∀ f n args, e ≠ .apply f n args)
     (hsub : ∀ r ∈ rs, ∃ p ∈ e.parts, r = ⟨Φ, p⟩) :
@@ -139,9 +139,24 @@ theorem RKB.frame_inst {Φ : Frame} (h : GoodF w A Φ) : GoodI w A Φ.instance :
   cases h with
   | mk hi _ => exact hi
 
-theorem RKB.inst_rows {i : Instance} (h : GoodI w A i) : Key.rows i.path ≤ w.rowLimit := by
+theorem RKB.inst_rows {i : Instance} (h : GoodI w A i) : Key.rows i.path ≤ w.rowDepth := by
   cases h with
-  | mk hr _ => exact hr
+  | mk hr _ _ _ => exact hr
+
+/-- A good instance is at or below the rows that a request may yet give only in a world whose
+requests may give rows. -/
+theorem RKB.inst_zero {i : Instance} (h : GoodI w A i) :
+    i.path.head? = some (.position 0) → w.Rows := by
+  cases h with
+  | mk _ hz _ _ => exact hz
+
+/-- A path below a path that is not at the rows that a request may yet give is not at them either,
+when what follows does not start there. -/
+theorem RKB.zero_append {R : Prop} {p q : Key} (hp : p.head? = some (.position 0) → R)
+    (hq : q.head? ≠ some (.position 0)) : (p ++ q).head? = some (.position 0) → R := by
+  cases p with
+  | nil => intro h; exact absurd (by simpa using h) hq
+  | cons a t => intro h; exact hp (by simpa using h)
 
 /-! ## What the strict operators give -/
 

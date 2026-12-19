@@ -166,34 +166,33 @@ def Piece (sp : plan.reports.Spot) (F : Reason → Prop) (Q : Reason → Prop)
 
 /-! ## The reasons of the typing at a spot, filtered as `Reports` says -/
 
-/-- The reasons of `Reports P A L` of the kind typing at the spot `x`. -/
-def TyQ (P : Program) (A : Annotations) (L : Limits) (x : Spot) (c : Reason) : Prop :=
-  Spot.Fails P A L .typing x c ∧ (c.InExpression → ¬ P.TooManyOccurrences A) ∧
-    (c.WalksExpression → Spot.RootFits P A x)
+/-- The reasons of `Reports P A` of the kind typing at the spot `x`. -/
+def TyQ (P : Program) (A : Annotations) (x : Spot) (c : Reason) : Prop :=
+  Spot.Fails P A .typing x c ∧ (c.WalksExpression → Spot.RootFits P A x)
 
 /-- The flag of `Reports` at the spot. -/
-def TyF (P : Program) (A : Annotations) (L : Limits) (x : Spot) (c : Reason) : Prop :=
-  Spot.Secondary P A L .typing x c
+def TyF (P : Program) (A : Annotations) (x : Spot) (c : Reason) : Prop :=
+  Spot.Secondary P A .typing x c
 
 /-- From the reports that stand for the reasons of `TyQ` to the statement of `Decide.reasonsTyping`. -/
-theorem tyAre_final (P : Program) (A : Annotations) (L : Limits) (x : Spot) (sp : plan.reports.Spot)
+theorem tyAre_final (P : Program) (A : Annotations) (x : Spot) (sp : plan.reports.Spot)
     (hsp : SpotRep sp x) (new : List plan.reports.Report) (Q : Reason → Prop)
-    (h : TyAre sp (TyF P A L x) new Q) (hQ : ∀ c, Q c ↔ TyQ P A L x c) :
-    (∀ r ∈ new, ∃ y ∈ Reports P A L, y.kind = .typing ∧ y.spot = x ∧ ReportRep r y) ∧
-    (∀ y ∈ Reports P A L, y.kind = .typing → y.spot = x → ∃ r ∈ new, ReportRep r y) ∧
+    (h : TyAre sp (TyF P A x) new Q) (hQ : ∀ c, Q c ↔ TyQ P A x c) :
+    (∀ r ∈ new, ∃ y ∈ Reports P A, y.kind = .typing ∧ y.spot = x ∧ ReportRep r y) ∧
+    (∀ y ∈ Reports P A, y.kind = .typing → y.spot = x → ∃ r ∈ new, ReportRep r y) ∧
     new.Pairwise (fun r r' => ∀ y, ReportRep r y → ¬ ReportRep r' y) := by
   obtain ⟨h1, h2, h3⟩ := h
   refine ⟨fun r hr => ?_, fun y hy hyk hys => ?_, ?_⟩
   · obtain ⟨hs, hk, c, hQc, hrep, hf⟩ := h1 r hr
-    obtain ⟨hf1, hf2, hf3⟩ := (hQ c).mp hQc
-    refine ⟨⟨x, .typing, c, r.secondary⟩, ⟨hf1, hf2, hf3, ?_⟩, rfl, rfl, ?_⟩
+    obtain ⟨hf1, hf3⟩ := (hQ c).mp hQc
+    refine ⟨⟨x, .typing, c, r.secondary⟩, ⟨hf1, hf3, ?_⟩, rfl, rfl, ?_⟩
     · exact hf
     · refine ⟨?_, ?_, hrep, rfl⟩
       · rw [hs]; exact hsp
       · rw [hk]; rfl
-  · obtain ⟨hf, hfi, hfw, hyc⟩ := hy
+  · obtain ⟨hf, hfw, hyc⟩ := hy
     rw [hyk, hys] at hf
-    have hq : Q y.reason := (hQ _).mpr ⟨hf, hfi, by rw [hys] at hfw; exact hfw⟩
+    have hq : Q y.reason := (hQ _).mpr ⟨hf, by rw [hys] at hfw; exact hfw⟩
     obtain ⟨r, hr, hrep⟩ := h2 _ hq
     obtain ⟨hs, hk, c, hQc, hrep', hf'⟩ := h1 r hr
     have hc : c = y.reason := ReasonRep.unique hrep' hrep

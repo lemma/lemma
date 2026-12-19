@@ -35,23 +35,20 @@ theorem scopeR_leastType : Decide.leastType :=
 
 
 theorem scope_failures_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A) (L : Limits) (sh : plan.Shared)
-    (hocc : List.Forall₂
-      (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
-        List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2 0)) sh.occs.val
-      P.definitions.zipIdx) (hSe : SealedRep sh.facts.sealed.val P A)
+    {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A) (sh : plan.Shared)
+    (hSe : SealedRep sh.facts.sealed.val P A)
     (spot : plan.reports.Spot) (s : Spot) (hspot : SpotRep spot s)
     (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ 2 ^ 62)
-    (hnH : ¬ Spot.Holds P A L .scope s) :
+    (hnH : ¬ Spot.Holds P A .scope s) :
     plan.scope_reasons.scope_failures rp ra sh spot out ⦃ out' =>
-      ∃ new, out'.val = out.val ++ new ∧ ScOut spot new (QScope P A L s) ⦄ := by
+      ∃ new, out'.val = out.val ++ new ∧ ScOut spot new (QScope P A s) ⦄ := by
   have hmax := pl2_usize_max_64 hin.2.2.2.2.1.1
   cases spot with
   | Program =>
     cases s <;> simp only [SpotRep] at hspot
     unfold plan.scope_reasons.scope_failures
     dsimp only
-    exact scope_failures_program P A L out hout0 hmax hnH
+    exact scope_failures_program P A out hout0 hmax hnH
   | Measure m =>
     cases s <;> simp only [SpotRep] at hspot
     simp [Spot.Holds] at hnH
@@ -60,42 +57,42 @@ theorem scope_failures_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
     rename_i dl
     unfold plan.scope_reasons.scope_failures
     dsimp only
-    exact scope_failures_definition P A L d dl out hout0 hmax hnH
+    exact scope_failures_definition P A d dl out hout0 hmax hnH
   | Member d l =>
     cases s <;> simp only [SpotRep] at hspot
-    exact scope_failures_member scopeR_leastType TypesCloneTy_proof hin L sh hocc hSe d l _ _ hspot.1
+    exact scope_failures_member scopeR_leastType TypesCloneTy_proof hin sh hSe d l _ _ hspot.1
       hspot.2 out hout0 hnH
   | Size d m u =>
     cases s <;> simp only [SpotRep] at hspot
-    exact scope_failures_size scopeR_leastType TypesCloneTy_proof hin L sh hocc hSe d m u _ _ _
+    exact scope_failures_size scopeR_leastType TypesCloneTy_proof hin sh hSe d m u _ _ _
       hspot.1 hspot.2.1 hspot.2.2 out hout0 hnH
 
 
 /-- From the reasons that the reports stand for to the statement of `Decide.reasonsScope`. -/
-theorem scope_final (P : Program) (A : Annotations) (L : Limits) (spot : plan.reports.Spot)
+theorem scope_final (P : Program) (A : Annotations) (spot : plan.reports.Spot)
     (s : Spot) (hs : SpotRep spot s) (new : List plan.reports.Report) (Q : Reason → Prop)
-    (h : ScOut spot new Q) (hQ : ∀ c, Q c ↔ QScope P A L s c) :
-    (∀ r ∈ new, ∃ x ∈ Reports P A L, ReportRep r x ∧ x.kind = .scope ∧ x.spot = s) ∧
-    (∀ x ∈ Reports P A L, x.kind = .scope → x.spot = s → ∃ r ∈ new, ReportRep r x) ∧
+    (h : ScOut spot new Q) (hQ : ∀ c, Q c ↔ QScope P A s c) :
+    (∀ r ∈ new, ∃ x ∈ Reports P A, ReportRep r x ∧ x.kind = .scope ∧ x.spot = s) ∧
+    (∀ x ∈ Reports P A, x.kind = .scope → x.spot = s → ∃ r ∈ new, ReportRep r x) ∧
     new.Pairwise (fun r r' => ∀ x, ReportRep r x → ¬ ReportRep r' x) := by
   obtain ⟨h1, h2, h3⟩ := h
-  have hsec : ∀ c, ¬ Spot.Secondary P A L .scope s c := fun c => by
+  have hsec : ∀ c, ¬ Spot.Secondary P A .scope s c := fun c => by
     simp [Spot.Secondary]
   refine ⟨?_, ?_, ?_⟩
   · intro r hr
     obtain ⟨hsp, hk, hsc, c, hQc, hrep⟩ := h1 r hr
-    obtain ⟨hf, hfi, hfw⟩ := (hQ c).mp hQc
-    refine ⟨⟨s, .scope, c, false⟩, ⟨hf, hfi, hfw, ?_⟩, ?_, rfl, rfl⟩
+    obtain ⟨hf, hfw⟩ := (hQ c).mp hQc
+    refine ⟨⟨s, .scope, c, false⟩, ⟨hf, hfw, ?_⟩, ?_, rfl, rfl⟩
     · simp only [Bool.false_eq_true, false_iff]
       exact hsec c
     · refine ⟨?_, ?_, hrep, hsc⟩
       · rw [hsp]; exact hs
       · rw [hk]; rfl
   · intro x hx hxk hxs
-    obtain ⟨hf, hfi, hfw, hxsec⟩ := hx
+    obtain ⟨hf, hfw, hxsec⟩ := hx
     rw [hxk, hxs] at hf
     rw [hxk, hxs] at hxsec
-    have hq : Q x.reason := (hQ _).mpr ⟨hf, hfi, by rw [hxs] at hfw; exact hfw⟩
+    have hq : Q x.reason := (hQ _).mpr ⟨hf, by rw [hxs] at hfw; exact hfw⟩
     obtain ⟨r, hr, hrep⟩ := h2 _ hq
     obtain ⟨hsp, hk, hsc, -⟩ := h1 r hr
     have hy2 : x.secondary = false := by
@@ -117,7 +114,10 @@ open Lemma.Ir Classical
 
 /-- `Decide.reasonsScope`. -/
 theorem reasonsScope_proof : Decide.reasonsScope := by
-  intro rp ra rl sh P A L spot s out hin hlim hocc hSe hspot hout0 hhold
+  intro rp ra sh P A spot s out hin hocc hSe hspot hout0 hhold
+  have hout0 : out.val.length ≤ 2 ^ 62 := by
+    have := pl2_usize_max_64 hin.2.2.2.2.1.1
+    omega
   obtain ⟨b, hb, hiff⟩ := hhold
   unfold plan.reasons.scope_reasons
   rw [hb]
@@ -131,11 +131,11 @@ theorem reasonsScope_proof : Decide.reasonsScope := by
       have hH := hiff.mp hbt
       have hf := hx.1
       rw [hk, hs] at hf
-      exact (failsComplete P A L .scope s).mpr ⟨_, hf⟩ hH
+      exact (failsComplete P A .scope s).mpr ⟨_, hf⟩ hH
   · have hbF : b = false := by simpa using hbt
-    have hnH : ¬ Spot.Holds P A L .scope s := fun h => hbt (hiff.mpr h)
+    have hnH : ¬ Spot.Holds P A .scope s := fun h => hbt (hiff.mpr h)
     simp only [hbF, Bool.false_eq_true, ↓reduceIte]
-    obtain ⟨out', hout', new, hq, hS⟩ := scopeA_spec_ex (SC.scope_failures_spec hin L sh hocc hSe spot s hspot out hout0 hnH)
-    refine ⟨out', hout', new, hq, SC.scope_final P A L spot s hspot new _ hS (fun c => Iff.rfl)⟩
+    obtain ⟨out', hout', new, hq, hS⟩ := scopeA_spec_ex (SC.scope_failures_spec hin sh hSe spot s hspot out hout0 hnH)
+    refine ⟨out', hout', new, hq, SC.scope_final P A spot s hspot new _ hS (fun c => Iff.rfl)⟩
 
 end Lemma.Link

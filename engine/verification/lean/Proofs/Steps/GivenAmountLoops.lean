@@ -11,20 +11,14 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-theorem ga_loop0_eq : eval.given.reads_amount_loop0_loop0 = eval.given.instance_at_loop0_loop0 := by
-  unfold eval.given.instance_at_loop0_loop0 eval.given.reads_amount_loop0_loop0
-    eval.given.instance_at_loop0_loop0.body eval.given.reads_amount_loop0_loop0.body
-  rfl
-
-theorem ga_loop3_eq : eval.given.amount_sizes_loop1 = eval.given.instance_at_loop0_loop0 := by
-  unfold eval.given.instance_at_loop0_loop0 eval.given.amount_sizes_loop1
-    eval.given.instance_at_loop0_loop0.body eval.given.amount_sizes_loop1.body
+theorem ga_loop3_eq : eval.given.amount_sizes_loop1 = eval.given.reads_amount_loop0_loop0 := by
+  unfold eval.given.reads_amount_loop0_loop0 eval.given.amount_sizes_loop1
+    eval.given.reads_amount_loop0_loop0.body eval.given.amount_sizes_loop1.body
   rfl
 
 theorem ga_places_loop0 (reads r : alloc.vec.Vec eval.outcome.Place)
     (hroom : reads.val.length + r.val.length ≤ Usize.max) :
     eval.given.reads_amount_loop0_loop0 reads r 0#usize ⦃ out => out.val = reads.val ++ r.val ⦄ := by
-  rw [ga_loop0_eq]
   have := gv_places_loop reads r 0#usize (by simp) (by simpa using hroom)
   simpa using this
 

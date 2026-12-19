@@ -64,6 +64,55 @@ theorem fail_app_bad {P : Program} {ev : Evidence} {d1 : Nat} {k : Key} {i n : N
     obtain ⟨l, f, args, ha, _⟩ := hq.inv_app
     exact hbad l f args ha)
 
+/-- `Ctx::row_site`: the definition of the rows of a supplied list member, or none when the
+member is no such list. -/
+theorem row_site_agree {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
+    (hca : CtxAgree ctx P A) (d1 l : Usize) :
+    eval.context.Ctx.row_site ctx d1 l ⦃ r =>
+      (r = none → ∀ f D m, P.definitions[d1.val]? = some D → D.member l.val = some m →
+        m.expr.IsGiven → (m.ty = .list (.inst {f}) ∨ m.ty = .list (.row f)) → False) ∧
+      (∀ f, r = some f → ∃ D md, P.definitions[d1.val]? = some D ∧ D.member l.val = some md ∧
+        md.expr.IsGiven ∧ (md.ty = .list (.inst {f.val}) ∨ md.ty = .list (.row f.val))) ⦄ := by
+  unfold eval.context.Ctx.row_site
+  refine spec_bind (given_member hca.prog hca.tables d1 l) ?_
+  intro o ho
+  cases hDl : P.definitions[d1.val]? with
+  | none =>
+    rw [hDl] at ho
+    simp only at ho
+    subst ho
+    simp only [spec_ok]
+    exact ⟨fun _ f D m h1 => (by cases h1), fun f h => (by simp at h)⟩
+  | some D =>
+    rw [hDl] at ho
+    simp only at ho
+    cases hmm : D.member l.val with
+    | none =>
+      rw [hmm] at ho
+      simp only at ho
+      subst ho
+      simp only [spec_ok]
+      exact ⟨fun _ f D' m h1 h2 => (by cases h1; rw [hmm] at h2; cases h2),
+        fun f h => (by simp at h)⟩
+    | some md =>
+      rw [hmm] at ho
+      simp only at ho
+      obtain ⟨m, rfl, hmr⟩ := ho
+      refine spec_bind (is_given_agree _ m md hmr) ?_
+      intro b hb
+      by_cases hbt : b = true
+      · simp only [hbt, ↓reduceIte]
+        refine spec_mono (row_definition_agree m.ty md.ty hmr.2.1) ?_
+        rintro o1 ⟨hn1, hs1'⟩
+        refine ⟨fun h f D' m' h1 h2 _ h4 => ?_, fun f h => ?_⟩
+        · cases h1; rw [hmm] at h2; cases h2
+          exact hn1 h f h4
+        · exact ⟨D, md, rfl, hmm, hb.mp hbt, hs1' f h⟩
+      · simp only [hbt, Bool.false_eq_true, ↓reduceIte, spec_ok]
+        refine ⟨fun _ f D' m' h1 h2 h3 _ => ?_, fun f h => (by simp at h)⟩
+        cases h1; rw [hmm] at h2; cases h2
+        exact hbt (hb.mpr h3)
+
 theorem site_loop_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Definition)
     (v1 : alloc.vec.Vec ir.program.MeasureDecl) (d : Usize) (a : ir.annotations.Annotations)
     (t : eval.context.Tables) (r : eval.request.Request) (segs : alloc.vec.Vec eval.heap.Seg)
@@ -104,7 +153,7 @@ theorem site_loop_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Defi
           have hlab : k[i.val]'hik = Segment.label l.val := by
             revert hseg
             generalize k[i.val]'hik = g
-            cases g <;> simp [SegRep, NatRep]
+            cases g <;> simp [SegRep, NatRep, WordRep]
             intro h _; exact h.symm
           have hdrop : k.drop i.val = Segment.label l.val :: k.drop (i.val + 1) := by
             rw [List.drop_eq_getElem_cons hik, hlab]
@@ -148,71 +197,35 @@ theorem site_loop_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Defi
               have hpos : k[i.val + 1]'hik2 = Segment.position j2.val := by
                 revert hseg2
                 generalize k[i.val + 1]'hik2 = g
-                cases g <;> simp [SegRep, NatRep]
+                cases g <;> simp [SegRep, NatRep, WordRep]
                 intro h _; exact h.symm
               rw [hpos] at hdrop2
               by_cases hj : j2 ≥ 1#usize
               · simp only [hj, ↓reduceIte]
                 have hj1 : 1 ≤ j2.val := by scalar_tac
-                refine spec_bind (given_member hca.prog hca.tables d1 l) ?_
-                intro o ho
+                refine spec_bind (row_site_agree hca d1 l) ?_
+                intro o1 ⟨hn1, hs1'⟩
                 have hfail : (∀ f D m, P.definitions[d1.val]? = some D → D.member l.val = some m →
                     m.expr.IsGiven → (m.ty = .list (.inst {f}) ∨ m.ty = .list (.row f)) → False) →
                     ∀ q, ¬ Run P (Evidence.ofPlan P A) P.root k q := fun hb =>
                   fail_label_bad hrun (rest := k.drop (i.val + 2)) (l := l.val) (j := j2.val)
                     (by rw [hdrop, hdrop2]) (fun f D m h1 h2 h3 h4 _ => hb f D m h1 h2 h3 h4)
-                cases hDl : P.definitions[d1.val]? with
+                cases o1 with
                 | none =>
-                  rw [hDl] at ho
-                  simp only at ho
-                  subst ho
                   simp only [spec_ok]
-                  exact ⟨fun h => by simp at h, fun _ => hfail (fun f D m h1 _ _ _ => by
-                    rw [hDl] at h1; cases h1), by simp⟩
-                | some D =>
-                  rw [hDl] at ho
-                  simp only at ho
-                  cases hmm : D.member l.val with
-                  | none =>
-                    rw [hmm] at ho
-                    simp only at ho
-                    subst ho
-                    simp only [spec_ok]
-                    exact ⟨fun h => by simp at h, fun _ => hfail (fun f D' m h1 h2 _ _ => by
-                      rw [hDl] at h1; cases h1; rw [hmm] at h2; cases h2), by simp⟩
-                  | some md =>
-                    rw [hmm] at ho
-                    simp only at ho
-                    obtain ⟨m, rfl, hmr⟩ := ho
-                    refine spec_bind (is_given_agree _ m md hmr) ?_
-                    intro b hb
-                    by_cases hbt : b = true
-                    · simp only [hbt, ↓reduceIte]
-                      refine spec_bind (row_definition_agree m.ty md.ty hmr.2.1) ?_
-                      intro o1 ⟨hn1, hs1'⟩
-                      cases o1 with
-                      | none =>
-                        simp only [spec_ok]
-                        exact ⟨fun h => by simp at h, fun _ => hfail (fun f D' m' h1 h2 h3 h4 => by
-                          rw [hDl] at h1; cases h1; rw [hmm] at h2; cases h2
-                          exact hn1 rfl f h4), by simp⟩
-                      | some f =>
-                        step as ⟨i4, hi4⟩
-                        have hty := hs1' f rfl
-                        have hgiv : md.expr.IsGiven := hb.mp hbt
-                        have htk : k.take (i.val + 2) =
-                            k.take i.val ++ [Segment.label l.val, Segment.position j2.val] := by
-                          rw [List.take_add, hdrop, hdrop2]; simp
-                        have hnew : Run P (Evidence.ofPlan P A) P.root (k.take i4.val) f.val := by
-                          rw [hi4, htk]
-                          exact hrun.append (Run.row hDl hmm hgiv hty hj1 (Run.nil _))
-                        refine ⟨fun _ => ⟨by omega, hnew⟩, fun h => by simp at h, ?_⟩
-                        simp only [↓reduceIte]
-                        omega
-                    · simp only [hbt, Bool.false_eq_true, ↓reduceIte, spec_ok]
-                      exact ⟨fun h => by simp at h, fun _ => hfail (fun f D' m' h1 h2 h3 h4 => by
-                        rw [hDl] at h1; cases h1; rw [hmm] at h2; cases h2
-                        exact hbt (hb.mpr h3)), by simp⟩
+                  exact ⟨fun h => by simp at h, fun _ => hfail (hn1 rfl), by simp⟩
+                | some f =>
+                  obtain ⟨D, md, hDl, hmm, hgiv, hty⟩ := hs1' f rfl
+                  step as ⟨i4, hi4⟩
+                  have htk : k.take (i.val + 2) =
+                      k.take i.val ++ [Segment.label l.val, Segment.position j2.val] := by
+                    rw [List.take_add, hdrop, hdrop2]; simp
+                  have hnew : Run P (Evidence.ofPlan P A) P.root (k.take i4.val) f.val := by
+                    rw [hi4, htk]
+                    exact hrun.append (Run.row hDl hmm hgiv hty hj1 (Run.nil _))
+                  refine ⟨fun _ => ⟨by omega, hnew⟩, fun h => by simp at h, ?_⟩
+                  simp only [↓reduceIte]
+                  omega
               · simp only [hj, ↓reduceIte, spec_ok]
                 refine ⟨fun h => by simp at h, fun _ => fail_label_bad hrun
                   (rest := k.drop (i.val + 2)) (l := l.val) (j := j2.val) ?_ ?_, by simp⟩
@@ -234,7 +247,7 @@ theorem site_loop_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Defi
           have happ : k[i.val]'hik = Segment.application n.val := by
             revert hseg
             generalize k[i.val]'hik = g
-            cases g <;> simp [SegRep, NatRep]
+            cases g <;> simp [SegRep, NatRep, WordRep]
             intro h _; exact h.symm
           have hdrop : k.drop i.val = Segment.application n.val :: k.drop (i.val + 1) := by
             rw [List.drop_eq_getElem_cons hik, happ]
@@ -262,7 +275,7 @@ theorem site_loop_spec (e : ir.program.Exprs) (v : alloc.vec.Vec ir.program.Defi
           have hpos : k[i.val]'hik = Segment.position j.val := by
             revert hseg
             generalize k[i.val]'hik = g
-            cases g <;> simp [SegRep, NatRep]
+            cases g <;> simp [SegRep, NatRep, WordRep]
             intro h _; exact h.symm
           have hdrop : k.drop i.val = Segment.position j.val :: k.drop (i.val + 1) := by
             rw [List.drop_eq_getElem_cons hik, hpos]

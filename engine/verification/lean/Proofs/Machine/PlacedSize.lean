@@ -1,5 +1,6 @@
 module
 public import Proofs.Machine.ScanSwept
+public import Proofs.Machine.PlaceRoom
 public import Proofs.F1.Units
 
 /-! `add_size_places`, the places of the size of each unit of the tables of
@@ -288,11 +289,32 @@ theorem instSizes_iff {nodes : List ir.program.Node} {heap : eval.heap.Heap} {P 
   · intro hm
     exact ⟨J, D, hy, hD, hm⟩
 
+/-- What the loop of `add_value_places` over the instances ends with: the places it started with
+and distinct places of the sizes of the units of the instances, in a heap that has a cell more for
+each new one at most. It adds them all, or it stops when the heap or the places are more than an
+eighth of the indices. -/
+def SizesPost (nodes : List ir.program.Node) (heap0 : eval.heap.Heap) (P : Program)
+    (insts : List Usize) (ps0 : List Place)
+    (r : core.result.Result Unit eval.storage.Stop × eval.heap.Heap × eval.machine.PlaceSet) :
+    Prop :=
+  HeapExtends heap0 r.2.1 ∧ WfHeap nodes r.2.1 ∧ CellsSmall r.2.1 ∧
+    ∃ psk : List Place, PlaceSetRep nodes r.2.1 r.2.2 psk ∧ psk.Nodup ∧
+      (∀ π ∈ psk, π ∈ ps0 ∨ ∃ y ∈ insts, InstSizes nodes heap0 P y π) ∧
+      (∀ π ∈ ps0, π ∈ psk) ∧
+      r.2.1.cells.val.length + ps0.length ≤ heap0.cells.val.length + psk.length ∧
+      psk.length ≤ max ps0.length (Usize.max / 8 + Usize.max / 2) ∧
+      match r.1 with
+      | .Ok _ => ∀ π, (∃ y ∈ insts, InstSizes nodes heap0 P y π) → π ∈ psk
+      | .Err s => s = .Index ∧
+          (Usize.max / 8 < r.2.1.cells.val.length ∨ Usize.max / 8 < psk.length)
+
 /-- The loop of `add_value_places` over the instances inside a value: the places of the size of
 their units. -/
 theorem sizes_loop_spec {ctx : eval.context.Ctx} {P : Program} (hp : ProgramRep ctx.program P)
     (hn : WfExprs ctx.program.exprs.nodes.val)
     (hTs : TablesRep ctx.program ctx.annotations ctx.tables)
+    (hsz : ∀ (J : Instance) (D : Definition), D ∈ P.definitions →
+      (sizePlacesS J D).length + 2 ≤ Usize.max / 2)
     (heap0 : eval.heap.Heap) (scan : eval.machine.Scan)
     (places : eval.machine.PlaceSet) {ps0 : List Place}
     (hw : WfHeap ctx.program.exprs.nodes.val heap0) (hcs : CellsSmall heap0)
@@ -300,20 +322,10 @@ theorem sizes_loop_spec {ctx : eval.context.Ctx} {P : Program} (hp : ProgramRep 
       InstanceRep ctx.program.exprs.nodes.val heap0 y.val J ∧
       P.definitions[J.definition]? = some D)
     (hps : PlaceSetRep ctx.program.exprs.nodes.val heap0 places ps0)
-    (hnd : ps0.Nodup) {Bd : Nat} (hBd : heap0.cells.val.length + Bd + 1 < Usize.max)
-    (hBp : ps0.length + Bd < Usize.max)
-    (hcard : ∀ l : List Place, l.Nodup →
-      (∀ π ∈ l, π ∈ ps0 ∨ ∃ y ∈ scan.instances.val,
-        InstSizes ctx.program.exprs.nodes.val heap0 P y π) →
-      l.length ≤ ps0.length + Bd) :
+    (hnd : ps0.Nodup) :
     eval.machine.add_value_places_loop1 ctx.program ctx.annotations ctx.tables ctx.request
       heap0 places scan 0#usize ⦃ r =>
-      ∃ ps', PlaceSetRep ctx.program.exprs.nodes.val r.1 r.2 ps' ∧
-        ps'.Nodup ∧
-        (∀ π, π ∈ ps' ↔ π ∈ ps0 ∨ ∃ y ∈ scan.instances.val,
-          InstSizes ctx.program.exprs.nodes.val heap0 P y π) ∧
-        HeapExtends heap0 r.1 ∧ WfHeap ctx.program.exprs.nodes.val r.1 ∧
-        CellsSmall r.1 ∧ r.1.cells.val.length + ps0.length ≤ heap0.cells.val.length + ps'.length ⦄ := by
+      SizesPost ctx.program.exprs.nodes.val heap0 P scan.instances.val ps0 r ⦄ := by
   unfold eval.machine.add_value_places_loop1
   apply loop.spec_decr_nat
     (measure := fun (q : eval.heap.Heap × eval.machine.PlaceSet × Usize) =>
@@ -323,9 +335,10 @@ theorem sizes_loop_spec {ctx : eval.context.Ctx} {P : Program} (hp : ProgramRep 
       ∃ psk, PlaceSetRep ctx.program.exprs.nodes.val q.1 q.2.1 psk ∧ psk.Nodup ∧
         (∀ π, π ∈ psk ↔ π ∈ ps0 ∨ ∃ y ∈ scan.instances.val.take q.2.2.val,
           InstSizes ctx.program.exprs.nodes.val heap0 P y π) ∧
-        q.1.cells.val.length + ps0.length ≤ heap0.cells.val.length + psk.length)
-  · rintro ⟨h1, pl1, k⟩ ⟨hk, hext1, hw1, hcs1, psk, hpsk, hndk, hmem, hlenk⟩
-    simp only at hk hext1 hw1 hcs1 hpsk hndk hmem hlenk ⊢
+        q.1.cells.val.length + ps0.length ≤ heap0.cells.val.length + psk.length ∧
+        psk.length ≤ max ps0.length (Usize.max / 8 + Usize.max / 2))
+  · rintro ⟨h1, pl1, k⟩ ⟨hk, hext1, hw1, hcs1, psk, hpsk, hndk, hmem, hlenk, hbigk⟩
+    simp only at hk hext1 hw1 hcs1 hpsk hndk hmem hlenk hbigk ⊢
     unfold eval.machine.add_value_places_loop1.body
     have hsubk : ∀ π ∈ psk, π ∈ ps0 ∨ ∃ y ∈ scan.instances.val,
         InstSizes ctx.program.exprs.nodes.val heap0 P y π := by
@@ -333,55 +346,91 @@ theorem sizes_loop_spec {ctx : eval.context.Ctx} {P : Program} (hp : ProgramRep 
       rcases (hmem π).mp hπ with h | ⟨y, hy, h⟩
       · exact Or.inl h
       · exact Or.inr ⟨y, List.mem_of_mem_take hy, h⟩
-    have hpskle : psk.length ≤ ps0.length + Bd := hcard psk hndk hsubk
+    have hps0k : ∀ π ∈ ps0, π ∈ psk := fun π hπ => (hmem π).mpr (Or.inl hπ)
+    have hpl : pl1.places.length = psk.length := List.Forall₂.length_eq hpsk.1
     by_cases hlt : k.val < scan.instances.val.length
     · have hkl : k < alloc.vec.Vec.len scan.instances := by simpa using hlt
       simp only [hkl, ite_true]
-      obtain ⟨y, hy⟩ : ∃ y, scan.instances.val[k.val]? = some y :=
-        ⟨scan.instances.val[k.val], List.getElem?_eq_getElem hlt⟩
-      have hymem : y ∈ scan.instances.val := List.mem_of_getElem? hy
-      simp only [scan_vec_index_ok _ _ _ hy, bind_ok]
-      obtain ⟨J, D, hyJ, hD⟩ := hv y hymem
-      have hyJ1 : InstanceRep ctx.program.exprs.nodes.val h1 y.val J :=
-        Lists.instanceMono hext1 hyJ
-      have hcard' : ∀ l : List Place, l.Nodup →
-          (∀ π ∈ l, π ∈ psk ∨ π ∈ sizePlacesS J D) →
-          l.length ≤ psk.length + (ps0.length + Bd - psk.length) := by
-        intro l hl hsub
-        have := hcard l hl (fun π hπ => by
-          rcases hsub π hπ with h | h
-          · exact hsubk π h
-          · exact Or.inr ⟨y, hymem, (instSizes_iff hyJ hD).mpr h⟩)
-        omega
-      step with add_size_places_spec (ctx := ctx) hp hn hTs h1 pl1 y hD hw1 hcs1 hyJ1 hpsk hndk
-        (Bd := ps0.length + Bd - psk.length) (by omega) (by omega) hcard' as
-        ⟨h2, pl2, ps', hps', hnd', hmem', hext12, hw2, hcs2, hlen2⟩
-      step as ⟨k1, hk1⟩
-      have htake : scan.instances.val.take k1.val = scan.instances.val.take k.val ++ [y] := by
-        rw [hk1, List.take_add_one, hy]; simp
-      refine ⟨by omega, HeapSpec.heapExtends_trans hext1 hext12, hw2, hcs2,
-        ⟨ps', hps', hnd', fun π => ?_, by omega⟩, by omega⟩
-      rw [hmem' π, hmem π, htake]
-      constructor
-      · intro h
-        rcases h with (h | ⟨y', hy', h⟩) | h
-        · exact Or.inl h
-        · exact Or.inr ⟨y', List.mem_append_left _ hy', h⟩
-        · exact Or.inr ⟨y, List.mem_append_right _ (by simp), (instSizes_iff hyJ hD).mpr h⟩
-      · intro h
-        rcases h with h | ⟨y', hy', h⟩
-        · exact Or.inl (Or.inl h)
-        · rcases List.mem_append.mp hy' with hy' | hy'
-          · exact Or.inl (Or.inr ⟨y', hy', h⟩)
-          · simp only [List.mem_singleton] at hy'
-            subst hy'
-            exact Or.inr ((instSizes_iff hyJ hD).mp h)
+      obtain ⟨r1, hr1, hpost1⟩ := spec_imp_exists (room_spec (alloc.vec.Vec.len h1.cells))
+      rw [hr1]
+      cases r1 with
+      | Err s1 =>
+        have hpost : SizesPost ctx.program.exprs.nodes.val heap0 P scan.instances.val ps0
+            (.Err s1, h1, pl1) :=
+          ⟨hext1, hw1, hcs1, psk, hpsk, hndk, hsubk, hps0k, hlenk, hbigk, hpost1.1,
+            Or.inl (by simpa using hpost1.2)⟩
+        simpa [core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from] using hpost
+      | Ok u1 =>
+        have hroom1 : h1.cells.val.length ≤ Usize.max / 8 := by
+          have h : (alloc.vec.Vec.len h1.cells).val ≤ Usize.max / 8 := hpost1
+          rw [alloc.vec.Vec.len_val] at h
+          exact h
+        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+        obtain ⟨r2, hr2, hpost2⟩ := spec_imp_exists
+          (room_spec (alloc.vec.Vec.len pl1.places))
+        rw [hr2]
+        cases r2 with
+        | Err s2 =>
+          have hpost : SizesPost ctx.program.exprs.nodes.val heap0 P scan.instances.val ps0
+              (.Err s2, h1, pl1) :=
+            ⟨hext1, hw1, hcs1, psk, hpsk, hndk, hsubk, hps0k, hlenk, hbigk, hpost2.1,
+              Or.inr (by have := hpost2.2; simp only [alloc.vec.Vec.len_val] at this; omega)⟩
+          simpa [core.result.Result.Insts.CoreOpsTry.branch,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from] using hpost
+        | Ok u2 =>
+          have hroom2 : psk.length ≤ Usize.max / 8 := by
+            have : (alloc.vec.Vec.len pl1.places).val ≤ Usize.max / 8 := hpost2
+            simp only [alloc.vec.Vec.len_val] at this
+            omega
+          simp only [bind_ok]
+          obtain ⟨y, hy⟩ : ∃ y, scan.instances.val[k.val]? = some y :=
+            ⟨scan.instances.val[k.val], List.getElem?_eq_getElem hlt⟩
+          have hymem : y ∈ scan.instances.val := List.mem_of_getElem? hy
+          simp only [scan_vec_index_ok _ _ _ hy, bind_ok]
+          obtain ⟨J, D, hyJ, hD⟩ := hv y hymem
+          have hDs := hsz J D (List.mem_of_getElem? hD)
+          have hyJ1 : InstanceRep ctx.program.exprs.nodes.val h1 y.val J :=
+            Lists.instanceMono hext1 hyJ
+          have hcard' : ∀ l : List Place, l.Nodup →
+              (∀ π ∈ l, π ∈ psk ∨ π ∈ sizePlacesS J D) →
+              l.length ≤ psk.length + (sizePlacesS J D).length :=
+            fun l hl hsub => nodup_length_le_add hl hsub
+          step with add_size_places_spec (ctx := ctx) hp hn hTs h1 pl1 y hD hw1 hcs1 hyJ1 hpsk hndk
+            (Bd := (sizePlacesS J D).length) (by omega) (by omega) hcard' as
+            ⟨h2, pl2, ps', hps', hnd', hmem', hext12, hw2, hcs2, hlen2⟩
+          step as ⟨k1, hk1⟩
+          have htake : scan.instances.val.take k1.val = scan.instances.val.take k.val ++ [y] := by
+            rw [hk1, List.take_add_one, hy]; simp
+          have hps'l : ps'.length ≤ psk.length + (sizePlacesS J D).length :=
+            hcard' ps' hnd' (fun π hπ => (hmem' π).mp hπ)
+          refine ⟨by omega, HeapSpec.heapExtends_trans hext1 hext12, hw2, hcs2,
+            ⟨ps', hps', hnd', fun π => ?_, by omega, by omega⟩, by omega⟩
+          rw [hmem' π, hmem π, htake]
+          constructor
+          · intro h
+            rcases h with (h | ⟨y', hy', h⟩) | h
+            · exact Or.inl h
+            · exact Or.inr ⟨y', List.mem_append_left _ hy', h⟩
+            · exact Or.inr ⟨y, List.mem_append_right _ (by simp), (instSizes_iff hyJ hD).mpr h⟩
+          · intro h
+            rcases h with h | ⟨y', hy', h⟩
+            · exact Or.inl (Or.inl h)
+            · rcases List.mem_append.mp hy' with hy' | hy'
+              · exact Or.inl (Or.inr ⟨y', hy', h⟩)
+              · simp only [List.mem_singleton] at hy'
+                subst hy'
+                exact Or.inr ((instSizes_iff hyJ hD).mp h)
     · have hkl : ¬ k < alloc.vec.Vec.len scan.instances := by simpa using hlt
       simp only [hkl, ite_false, spec_ok]
       have hkn : k.val = scan.instances.val.length := by omega
-      refine ⟨psk, hpsk, hndk, fun π => ?_, hext1, hw1, hcs1, hlenk⟩
+      refine ⟨hext1, hw1, hcs1, psk, hpsk, hndk, hsubk, hps0k, hlenk, hbigk, fun π hπ => ?_⟩
       rw [hmem π, hkn, List.take_length]
-  · refine ⟨by simp, HeapSpec.heapExtends_refl _, hw, hcs, ⟨ps0, hps, hnd, fun π => ?_, by simp⟩⟩
+      exact Or.inr hπ
+  · refine ⟨by simp, HeapSpec.heapExtends_refl _, hw, hcs,
+      ⟨ps0, hps, hnd, fun π => ?_, by simp, by omega⟩⟩
     simp
 
 end Lemma.Machine

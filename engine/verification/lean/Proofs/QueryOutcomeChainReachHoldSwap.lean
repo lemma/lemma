@@ -132,11 +132,11 @@ namespace OutcomeChain
 
 open Ren Demand FrameHold QueryDepthW QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits} {ch : Key → Key}
+variable {w : World} {A : Annotations} {ch : Key → Key}
 
 /-- **The swap of a root for a root of its class keeps `provCheck`** at a frame that holds only keys
 below the root. -/
-theorem prov_swap (E : Env w A L) {R R' : Key} {dd : Nat} (hO : OneClass w R R' dd) {Φ : Frame}
+theorem prov_swap (E : Env w A) {R R' : Key} {dd : Nat} (hO : OneClass w R R' dd) {Φ : Frame}
     (hF : HoldF (provCheck w A) Φ) (ho : oF (Below R R) Φ) :
     HoldF (provCheck w A) (rF (swapK R R') Φ) := by
   have hW := E.wlaws hO
@@ -149,7 +149,7 @@ theorem prov_swap (E : Env w A L) {R R' : Key} {dd : Nat} (hO : OneClass w R R' 
   exact (elemFrom_ren hW he hp).2
 
 /-- Meeting a root keeps `provCheck`. -/
-theorem next_prov (E : Env w A L) (hch : ClassChoice w ch) {R : Key} {π : Place}
+theorem next_prov (E : Env w A) (hch : ClassChoice w ch) {R : Key} {π : Place}
     (hr : ch R ≠ R → ∃ dd, IsRoot w R dd) (hb : ch R ≠ R → oP (Below R R) π)
     (hF : HoldF (provCheck w A) π.frame) : HoldF (provCheck w A) (next ch R π).frame := by
   by_cases he : ch R = R
@@ -160,7 +160,7 @@ theorem next_prov (E : Env w A L) (hch : ClassChoice w ch) {R : Key} {π : Place
     exact prov_swap E (hch.rep R dd hR) hF (hb he)
 
 /-- **Canonicalizing keeps `provCheck`** (the canon risk of `ReachedHold`, settled). -/
-theorem canon_prov (E : Env w A L) (hch : ClassChoice w ch) {s : Nat} {π π' : Place}
+theorem canon_prov (E : Env w A) (hch : ClassChoice w ch) {s : Nat} {π π' : Place}
     (h : Canon w ch s π π') (hF : HoldF (provCheck w A) π.frame) :
     HoldF (provCheck w A) π'.frame := by
   induction h with

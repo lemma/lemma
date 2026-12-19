@@ -3,7 +3,7 @@ public import Proofs.Plan.OccLean
 public import Proofs.Plan.Pl2Base
 
 /-! `children` of `engine/src/core/plan/occurrences.rs` is `Expr.children`: the parts of an occurrence with
-their evidence, the frames and whether they are in the body of a list operator. -/
+their evidence and whether they are in the body of a list operator. -/
 
 @[expose] public section
 
@@ -28,12 +28,12 @@ theorem occ_exprrep_node {nodes : List ir.program.Node} {i : Nat} {e : Expr}
   cases h <;> exact ⟨_, by assumption⟩
 
 /-- The occurrence of the Rust that a part and its evidence make. -/
-def occMk (frames : U128) (b : Bool) (p : Usize × plan.AnnRef) : plan.occurrences.Occurrence :=
-  { expr := p.1, frames := frames, in_body := b, ann := p.2 }
+def occMk (b : Bool) (p : Usize × plan.AnnRef) : plan.occurrences.Occurrence :=
+  { expr := p.1, in_body := b, ann := p.2 }
 
-theorem kidsOf_plain {F : Nat} {b : Bool} {a : Ann} {e : Expr}
+theorem kidsOf_plain {b : Bool} {a : Ann} {e : Expr}
     (h : e.bodyOp? = none ∨ a.parts.length ≠ 2) :
-    kidsOf F b a e = (e.parts.zip a.parts).map fun p => (p.1, F, b, p.2) := by
+    kidsOf b a e = (e.parts.zip a.parts).map fun p => (p.1, b, p.2) := by
   unfold kidsOf Expr.children
   rcases h with h | h
   · rw [h]
@@ -49,9 +49,9 @@ theorem kidsOf_plain {F : Nat} {b : Bool} {a : Ann} {e : Expr}
         rw [hq]; rfl
       · simp [List.map_map, Function.comp_def]
 
-theorem kidsOf_body {F : Nat} {b : Bool} {a : Ann} {e l bd : Expr} {al ab : Ann}
+theorem kidsOf_body {b : Bool} {a : Ann} {e l bd : Expr} {al ab : Ann}
     (hb : e.bodyOp? = some (l, bd)) (ha : a.parts = [al, ab]) :
-    kidsOf F b a e = [(l, F, b, al), (bd, al.total + F, true, ab)] := by
+    kidsOf b a e = [(l, b, al), (bd, true, ab)] := by
   have hp : e.parts = [l, bd] := Expr.parts_of_bodyOp hb
   unfold kidsOf Expr.children
   rw [hb]
@@ -61,15 +61,15 @@ theorem kidsOf_body {F : Nat} {b : Bool} {a : Ann} {e l bd : Expr} {al ab : Ann}
 
 /-- The loop that makes the children when the parts are zipped with the evidence. -/
 theorem children_loop_spec {ra : ir.annotations.Annotations} (hw : WfAnnotations ra)
-    (frames : U128) (b : Bool) (ar : plan.AnnRef) (x : Ann) (hx : AnnRefRep ra ar x)
+    (b : Bool) (ar : plan.AnnRef) (x : Ann) (hx : AnnRefRep ra ar x)
     (parts : alloc.vec.Vec Usize) (count : Usize) (hcount : count.val = x.parts.length)
     (hpl : parts.val.length ≤ Usize.max) :
-    plan.occurrences.children_loop0 ra frames b ar parts count
+    plan.occurrences.children_loop0 ra b ar parts count
         (alloc.vec.Vec.new plan.occurrences.Occurrence) 0#usize ⦃ r =>
       ∃ ps : List plan.AnnRef, ps.length = min parts.val.length x.parts.length ∧
         List.Forall₂ (AnnRefRep ra) ps (x.parts.take (min parts.val.length x.parts.length)) ∧
         r.val = ((parts.val.take (min parts.val.length x.parts.length)).zip ps).map
-          (occMk frames b) ⦄ := by
+          (occMk b) ⦄ := by
   unfold plan.occurrences.children_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec plan.occurrences.Occurrence × Usize) =>
@@ -77,7 +77,7 @@ theorem children_loop_spec {ra : ir.annotations.Annotations} (hw : WfAnnotations
     (inv := fun q => q.2.val ≤ min parts.val.length x.parts.length ∧
       ∃ ps : List plan.AnnRef, ps.length = q.2.val ∧
         List.Forall₂ (AnnRefRep ra) ps (x.parts.take q.2.val) ∧
-        q.1.val = ((parts.val.take q.2.val).zip ps).map (occMk frames b))
+        q.1.val = ((parts.val.take q.2.val).zip ps).map (occMk b))
   · rintro ⟨o, j⟩ ⟨hj, ps, hpl', hps, ho⟩
     simp only at hj ps hpl' hps ho ⊢
     unfold plan.occurrences.children_loop0.body
@@ -140,15 +140,14 @@ theorem forall₂_ids_parts {nodes : List ir.program.Node} {v : alloc.vec.Vec Us
 
 /-- The plain case: the parts zipped with the evidence of the parts. -/
 theorem children_plain_rel {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {e : Expr} {x : Ann} {parts : alloc.vec.Vec Usize} {frames : U128} {b : Bool} {F : Nat}
-    (hF : frames.val = Nat.min F planCap)
+    {e : Expr} {x : Ann} {parts : alloc.vec.Vec Usize} {b : Bool}
     (hrel : List.Forall₂ (fun (w : Usize) (e' : Expr) => ExprRep rp.exprs.nodes.val w.val e')
       parts.val e.parts) {ps : List plan.AnnRef}
     (hps : List.Forall₂ (AnnRefRep ra) ps
       (x.parts.take (min parts.val.length x.parts.length))) :
     List.Forall₂ (OccurrenceRep rp ra)
-      (((parts.val.take (min parts.val.length x.parts.length)).zip ps).map (occMk frames b))
-      ((e.parts.zip x.parts).map fun p => (p.1, F, b, p.2)) := by
+      (((parts.val.take (min parts.val.length x.parts.length)).zip ps).map (occMk b))
+      ((e.parts.zip x.parts).map fun p => (p.1, b, p.2)) := by
   have hlen : parts.val.length = e.parts.length := hrel.length_eq
   have h1 := List.forall₂_take (min parts.val.length x.parts.length) hrel
   have h2 := forall₂_zip_rel h1 hps
@@ -161,15 +160,15 @@ theorem children_plain_rel {rp : ir.program.Program} {ra : ir.annotations.Annota
   rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
   refine List.Forall₂.imp ?_ h2
   rintro ⟨w, ar⟩ ⟨e', a'⟩ ⟨hw, ha⟩
-  exact ⟨hw, hF, rfl, ha⟩
+  exact ⟨hw, rfl, ha⟩
 
 
 theorem children_of_annotations {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     (hwa : WfAnnotations ra) (o : plan.occurrences.Occurrence) (e : Expr)
     (x : Ann) (hE : ExprRep rp.exprs.nodes.val o.expr.val e) (hX : AnnRefRep ra o.ann x)
-    (hpl : e.parts.length ≤ Usize.max) (F : Nat) (hF : o.frames.val = Nat.min F planCap) :
+    (hpl : e.parts.length ≤ Usize.max) :
     ∃ v, plan.occurrences.children rp ra o = ok v ∧
-      List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf F o.in_body x e) := by
+      List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf o.in_body x e) := by
   obtain ⟨n, hn⟩ := occ_exprrep_node hE
   have hPR := ExprRep.parts_rep hE hn
   have hnl : (nodeParts n).length ≤ Usize.max := by rw [hPR.length_eq]; exact hpl
@@ -179,7 +178,7 @@ theorem children_of_annotations {rp : ir.program.Program} {ra : ir.annotations.A
   have hrel := forall₂_ids_parts hids hPR
   have hvl : v.val.length = e.parts.length := hrel.length_eq
   have key : plan.occurrences.children rp ra o ⦃ r =>
-      List.Forall₂ (OccurrenceRep rp ra) r.val (kidsOf F o.in_body x e) ⦄ := by
+      List.Forall₂ (OccurrenceRep rp ra) r.val (kidsOf o.in_body x e) ⦄ := by
     have hn2 : rp.exprs.nodes[o.expr.val]? = some n := hn
     unfold plan.occurrences.children
     simp only [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, hn2, bind_ok, hv,
@@ -191,11 +190,11 @@ theorem children_of_annotations {rp : ir.program.Program} {ra : ir.annotations.A
       | none =>
         simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ite_false]
         rw [children_loop2_eq]
-        have hlp := children_loop_spec hwa o.frames o.in_body o.ann x hX v cnt hcv
+        have hlp := children_loop_spec hwa o.in_body o.ann x hX v cnt hcv
           (by rw [hvl]; exact hpl)
         step with hlp as ⟨r, ps, hpl', hps, hr⟩
         rw [kidsOf_plain (Or.inl hb), hr]
-        exact children_plain_rel hF hrel hps
+        exact children_plain_rel hrel hps
     | some ab =>
       obtain ⟨a, b⟩ := ab
       obtain ⟨x1, y1, hb, hnp, hxa, hyb⟩ : ∃ x1 y1, e.bodyOp? = some (x1, y1) ∧
@@ -242,48 +241,39 @@ theorem children_of_annotations {rp : ir.program.Program} {ra : ir.annotations.A
         step as ⟨out, hout⟩
         rw [h1]
         simp only [bind_ok]
-        obtain ⟨tot, htot, htv⟩ := AnnRefRep.total hrepal
-        rw [htot]
-        simp only [bind_ok, lift]
-        obtain ⟨i5, hi5, hi5v⟩ := spec_imp_exists
-          (sat_add_spec (UScalar.cast UScalarTy.U128 tot) o.frames (by rw [hF]; exact Nat.min_le_right _ _))
-        rw [hi5]
-        simp only [bind_ok]
         step as ⟨out2, hout2⟩
         rw [kidsOf_body hb hxp]
         simp only [alloc.vec.Vec.new] at hout hout2
         rw [hout2, hout]
-        simp only [hxp] at hrepal hrepab htv
+        simp only [hxp] at hrepal hrepab
         have e0 : (0#usize).val = 0 := rfl
         have e1 : (1#usize).val = 1 := rfl
-        simp only [e0, e1] at hrepal hrepab htv
-        simp only [List.getElem_cons_zero, List.getElem_cons_succ] at hrepal hrepab htv
+        simp only [e0, e1] at hrepal hrepab
+        simp only [List.getElem_cons_zero, List.getElem_cons_succ] at hrepal hrepab
         have hnil : ∀ pf, (alloc.vec.Vec.from ([] : List plan.occurrences.Occurrence) pf).val = [] :=
           fun _ => rfl
         rw [hnil]
         refine List.Forall₂.cons ?_ (List.Forall₂.cons ?_ List.Forall₂.nil)
-        · exact ⟨by rw [hu.1]; exact hxa, hF, rfl, hrepal⟩
-        · exact ⟨by rw [hu.2]; exact hyb, by
-            rw [hi5v, cast_usize_u128, htv, hF]; simp only [natMin_eq]; omega, rfl,
-            hrepab⟩
+        · exact ⟨by rw [hu.1]; exact hxa, rfl, hrepal⟩
+        · exact ⟨by rw [hu.2]; exact hyb, rfl, hrepab⟩
       · have hcnt2 : ¬ cnt = 2#usize := by
           intro h
           apply hc
           rw [← hcv, h]; rfl
         simp only [hcnt2, ite_false]
-        have hlp := children_loop_spec hwa o.frames o.in_body o.ann x hX v cnt hcv
+        have hlp := children_loop_spec hwa o.in_body o.ann x hX v cnt hcv
           (by rw [hvl]; exact hpl)
         step with hlp as ⟨r, ps, hpl', hps, hr⟩
         rw [kidsOf_plain (Or.inr hc), hr]
-        exact children_plain_rel hF hrel hps
+        exact children_plain_rel hrel hps
   exact spec_ex key
 
 theorem children_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hin : PlanInputs rp ra P A) (o : plan.occurrences.Occurrence) (e : Expr)
     (x : Ann) (hE : ExprRep rp.exprs.nodes.val o.expr.val e) (hX : AnnRefRep ra o.ann x)
-    (hpl : e.parts.length ≤ Usize.max) (F : Nat) (hF : o.frames.val = Nat.min F planCap) :
+    (hpl : e.parts.length ≤ Usize.max) :
     ∃ v, plan.occurrences.children rp ra o = ok v ∧
-      List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf F o.in_body x e) :=
-  children_of_annotations hin.2.2.2.1 o e x hE hX hpl F hF
+      List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf o.in_body x e) :=
+  children_of_annotations hin.2.2.2.1 o e x hE hX hpl
 
 end Lemma.Link

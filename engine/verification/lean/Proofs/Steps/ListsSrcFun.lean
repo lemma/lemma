@@ -40,8 +40,8 @@ theorem subjectFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : N
       cases cell_eq h h'
       rw [pathFun hp _ hp', optNatRep_fun hm hm']
       have hb2 := forall₂_fun (R := fun (e : eval.heap.Enclosing) (p : Expr × Nat) =>
-          ExprRep nodes e.operator.val p.1 ∧ NatRep e.position p.2) (fun e x y hx hy =>
-          Prod.ext (exprFun hx.1 _ hy.1) (natRep_fun hx.2 hy.2)) hb hb'
+          ExprRep nodes e.operator.val p.1 ∧ WordRep e.position p.2) (fun e x y hx hy =>
+          Prod.ext (exprFun hx.1 _ hy.1) (hx.2.1.symm.trans hy.2.1)) hb hb'
       rw [hb2]
 
 theorem reqFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {r : eval.heap.Req}

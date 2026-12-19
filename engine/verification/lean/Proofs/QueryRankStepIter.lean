@@ -16,7 +16,7 @@ namespace QueryDepthW
 
 namespace Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- The list operand alone. -/
 theorem RKI.reads_operand {Φ : Frame} {e l : Expr} {π : Place}
@@ -27,7 +27,7 @@ theorem RKI.reads_operand {Φ : Frame} {e l : Expr} {π : Place}
   exact hop
 
 /-- The list operand and the body at the elements of its list. -/
-theorem RKI.reads_elements (H : TS.Hyp w A L) {Φ : Frame} {e l b : Expr} {ts : List Thunk}
+theorem RKI.reads_elements (H : TS.Hyp w A) {Φ : Frame} {e l b : Expr} {ts : List Thunk}
     (hg : GoodP w A ⟨Φ, e⟩) (hb : e.bodyOp? = some (l, b))
     (hop : GoodP w A ⟨Φ, l⟩ ∧ μ w A ⟨Φ, l⟩ < μ w A ⟨Φ, e⟩)
     (hts : ∀ t ∈ ts, RKI.ElemOK w A Φ l t) :
@@ -45,7 +45,7 @@ theorem RKI.sublist_out {Φ : Frame} {e l : Expr} {ts us : List Thunk}
   cases hv
   exact GoodV.list fun t ht => (hts t (hsub t ht)).1.mono (le_of_lt hlt)
 
-theorem RKI.stepR_map (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l b : Expr} {rs : List Place}
+theorem RKI.stepR_map (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l b : Expr} {rs : List Place}
     {o : Outcome} (h : Step w.ctx M ⟨Φ, .map l b⟩ rs o) : RKStep w A M ⟨Φ, .map l b⟩ rs o := by
   intro hg hM
   have hbo : (Expr.map l b).bodyOp? = some (l, b) := rfl
@@ -62,7 +62,7 @@ theorem RKI.stepR_map (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l b : Expr} {r
     exact GoodT.pending hb'.1 (le_of_lt hb'.2)
   | mapNone hl hn => exact ⟨fun r hr => RKI.reads_operand hop hr, outRk_noValue hn⟩
 
-theorem RKI.stepR_filter (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l cond : Expr}
+theorem RKI.stepR_filter (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l cond : Expr}
     {rs : List Place} {o : Outcome} (h : Step w.ctx M ⟨Φ, .filter l cond⟩ rs o) :
     RKStep w A M ⟨Φ, .filter l cond⟩ rs o := by
   intro hg hM
@@ -79,7 +79,7 @@ theorem RKI.stepR_filter (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l cond : Ex
       exact RKI.sublist_out hop.2 hts fun t ht => FIter.keep_mem ht
   | filterNone hl hn => exact ⟨fun r hr => RKI.reads_operand hop hr, outRk_noValue hn⟩
 
-theorem RKI.stepR_sort (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l key : Expr} {dir : Direction}
+theorem RKI.stepR_sort (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l key : Expr} {dir : Direction}
     {rs : List Place} {o : Outcome} (h : Step w.ctx M ⟨Φ, .sort l key dir⟩ rs o) :
     RKStep w A M ⟨Φ, .sort l key dir⟩ rs o := by
   intro hg hM
@@ -96,7 +96,7 @@ theorem RKI.stepR_sort (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l key : Expr}
       exact RKI.sublist_out hop.2 hts fun t ht => FIter.sortThunks_mem ht
   | sortNone hl hn => exact ⟨fun r hr => RKI.reads_operand hop hr, outRk_noValue hn⟩
 
-theorem RKI.stepR_find (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l cond : Expr}
+theorem RKI.stepR_find (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l cond : Expr}
     {rs : List Place} {o : Outcome} (h : Step w.ctx M ⟨Φ, .find l cond⟩ rs o) :
     RKStep w A M ⟨Φ, .find l cond⟩ rs o := by
   intro hg hM
@@ -114,7 +114,7 @@ theorem RKI.stepR_find (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l cond : Expr
     · exact hF.1 r hr
   | findNone hl hn => exact ⟨fun r hr => RKI.reads_operand hop hr, outRk_noValue hn⟩
 
-theorem RKI.stepR_any (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l cond : Expr}
+theorem RKI.stepR_any (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l cond : Expr}
     {rs : List Place} {o : Outcome} (h : Step w.ctx M ⟨Φ, .any l cond⟩ rs o) :
     RKStep w A M ⟨Φ, .any l cond⟩ rs o := by
   intro hg hM
@@ -130,7 +130,7 @@ theorem RKI.stepR_any (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l cond : Expr}
     · exact RKI.elementPlaces_good H hg hbo hts r (TS.getJunction_sub hG r hr)
   | anyNone hl hn => exact ⟨fun r hr => RKI.reads_operand hop hr, outRk_noValue hn⟩
 
-theorem RKI.stepR_all (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l cond : Expr}
+theorem RKI.stepR_all (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l cond : Expr}
     {rs : List Place} {o : Outcome} (h : Step w.ctx M ⟨Φ, .all l cond⟩ rs o) :
     RKStep w A M ⟨Φ, .all l cond⟩ rs o := by
   intro hg hM
@@ -146,7 +146,7 @@ theorem RKI.stepR_all (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l cond : Expr}
     · exact RKI.elementPlaces_good H hg hbo hts r (TS.getJunction_sub hG r hr)
   | allNone hl hn => exact ⟨fun r hr => RKI.reads_operand hop hr, outRk_noValue hn⟩
 
-theorem RKI.stepR_sum (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l b : Expr} {ty : Elem}
+theorem RKI.stepR_sum (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l b : Expr} {ty : Elem}
     {rs : List Place} {o : Outcome} (h : Step w.ctx M ⟨Φ, .sum l b ty⟩ rs o) :
     RKStep w A M ⟨Φ, .sum l b ty⟩ rs o := by
   intro hg hM
@@ -162,7 +162,7 @@ theorem RKI.stepR_sum (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l b : Expr} {t
     · exact outRk_rigid fun v hv => QuerySimStepList.sumOut_scalar (hv ▸ hvs)
   | sumNone hl hn => exact ⟨fun r hr => RKI.reads_operand hop hr, outRk_noValue hn⟩
 
-theorem RKI.stepR_product (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l b : Expr}
+theorem RKI.stepR_product (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l b : Expr}
     {rs : List Place} {o : Outcome} (h : Step w.ctx M ⟨Φ, .product l b⟩ rs o) :
     RKStep w A M ⟨Φ, .product l b⟩ rs o := by
   intro hg hM
@@ -188,7 +188,7 @@ theorem RKI.stepR_product (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l b : Expr
 
 /-- `AStep.found`: `find` of a list that may change reads its list, the conditions at the elements
 up to the one it picks, and that element, all good and below it, and gives what the element gives. -/
-theorem RKI.aStep_found (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l cond : Expr} {v : Value}
+theorem RKI.aStep_found (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l cond : Expr} {v : Value}
     {ts : List Thunk} {k : Nat} {t : Thunk} {rt : List Place} {o : Outcome}
     (hl : MayOut w ⟨Φ, l⟩ (.val v)) (hlR : RKOut w A ⟨Φ, l⟩ (.val v))
     (hv : v.asList? = some ts) (ht : ts[k]? = some t) (h : Forces M t rt o) :

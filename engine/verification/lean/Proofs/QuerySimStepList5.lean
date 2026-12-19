@@ -37,7 +37,6 @@ theorem junction_family {w : World} {M : Memo} {Φ Ψ : Frame} {x l b : Expr} {v
       (fun p p' o hR hp ho => emem_rel hcov hΦ p p' o hR (List.mem_cons_of_mem _ hp) ho)
     obtain ⟨o', ho', hor⟩ := junction_sim hR ho
     have hA' := p5_step (hA _ _ _ _ _ _ (emem_L _ _ _ _ _ _ _ _) hv' hg' ho') hne hop hch
-      (QueryDepthW.rigid_outcome (junction_scalar ho'))
     have hsub := getJunction_sub hg'
     have hr := emem_ok (op := x) (b := b) (l := l) hΦ hts hcov hm' (⟨Ψ, l⟩ :: rs')
       (fun r hr => by
@@ -54,7 +53,7 @@ theorem junction_family {w : World} {M : Memo} {Φ Ψ : Frame} {x l b : Expr} {v
       · obtain ⟨r', hr'', hR'⟩ := forall₂_mem_left hrr hr'
         exact ⟨r', hR'.prel hΦ, MayRead'.step hA' hr (List.mem_cons_of_mem _ hr'')⟩
   · obtain ⟨hpx, hrd⟩ := pres_setupC hp (x := x) hop
-      (fun hch o' hn' => p5_step (hN _ _ (memo1_self _ _) hn') hne hop hch (p5_noValue_depth hn'))
+      (fun hch o' hn' => p5_step (hN _ _ (memo1_self _ _) hn') hne hop hch)
     refine ⟨Covered.free hpx (junction_scalar ho), fun r hr' => ?_⟩
     rcases List.mem_cons.mp hr' with rfl | hr'
     · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, hrd⟩
@@ -70,7 +69,7 @@ theorem pick_case {w : World} {M : Memo} {Φ Ψ : Frame} {x l : Expr} {v : Value
     (hF : Forces M t rt o) (hcov : HCov w M (⟨Φ, l⟩ :: rt))
     (hsel : ∀ ts', List.Forall₂ (TRel w) ts ts' → ∃ t', TRel w t t' ∧ t' ∈ ts' ∧
       ∀ v', MayOut w ⟨Ψ, l⟩ (.val v') →
-        v'.asList? = some ts' → (∀ M' rt' o', o'.DepthLE w.depthLimit → Forces M' t' rt' o' →
+        v'.asList? = some ts' → (∀ M' rt' o', Forces M' t' rt' o' →
         AStep w M' ⟨Ψ, x⟩ ([⟨Ψ, l⟩] ++ rt') o') ∧
         ∀ e Ψt, t' = .pending e Ψt → ∀ o', MayOut w ⟨Ψt, e⟩ o' →
           ∀ t₀, ElemFrom w ⟨Ψt, e⟩ t₀ → ElemFrom w ⟨Ψ, x⟩ t₀)
@@ -83,14 +82,14 @@ theorem pick_case {w : World} {M : Memo} {Φ Ψ : Frame} {x l : Expr} {v : Value
   · obtain ⟨ts', hv', hts⟩ := vrel_asList hvv hv
     obtain ⟨t', htr, htm', hA⟩ := hsel ts' hts
     have hEF : ElemFrom w ⟨Ψ, l⟩ t' := ElemFrom.list hm' hv' htm'
-    obtain ⟨hcv, hrds, hpre⟩ := forced_rel htr hF hcrt (ElemFrom.depth hEF)
+    obtain ⟨hcv, hrds, hpre⟩ := forced_rel htr hF hcrt
       (hA v' hm' hv').2 (hA v' hm' hv').1
     refine ⟨hcv, fun r hr' => ?_⟩
     rcases List.mem_cons.mp hr' with rfl | hr'
     · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, hpre _ (by simp)⟩
     · exact hrds r hr'
   · obtain ⟨-, hrd⟩ := pres_setup hp (x := x)
-      (fun o' hn' => p5_stepN (hN _ _ (memo1_self _ _) hn') hne hxb (p5_noValue_depth hn'))
+      (fun o' hn' => p5_stepN (hN _ _ (memo1_self _ _) hn') hne hxb)
     obtain ⟨hcv, hrds⟩ := pick_forced hx hp (hel t htm) hF hcrt
     refine ⟨hcv, fun r hr' => ?_⟩
     rcases List.mem_cons.mp hr' with rfl | hr'

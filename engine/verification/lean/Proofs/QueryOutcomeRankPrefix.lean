@@ -2,13 +2,13 @@ module
 
 public import Proofs.QueryOutcomeStepPrefix
 public import Proofs.QueryRank
-public import Proofs.QueryOutcomeReach
+
 
 /-! **The prefix form of part R** (`RankedWorld.step` for a read after a
 prefix).
 
 `RankedWorld.step` (and `stepR`) asks for outcomes of the world at every read of a step. A read after
-outcomes of the world (`OutcomeReach.ReadsAfter`) has them only before it. `step_rank_prefix`: the
+outcomes of the world has them only before it. `step_rank_prefix`: the
 read `rs[k]` of a step at a good place is good and below it in `μ`, when the reads before it have
 outcomes of the world. Most rules go through the ways a rule reads (`StepPrefix.ReadVia`,
 `readVia_rank`); a `given`, a unit, a size and an application are taken from the step itself (an
@@ -17,7 +17,7 @@ which `ReadVia.part` does not record; the sizes of a unit are read after all its
 reads of a supplied value after a prefix are `readsSup_pre`, the prefix form of
 `RKP.readsSup_good`.
 
-`readsAfter_rank` is the statement both `ReadsGood` (`reached_made`) and `ReadsBelow` need, at a good place. -/
+The search of a list operator and the rules of a place use it for the place a step needs. -/
 
 @[expose] public section
 
@@ -29,7 +29,7 @@ namespace RankPrefix
 
 open QueryDepthW QueryDepthW.Rank StepPrefix
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## Indices of a prefix -/
 
@@ -50,7 +50,7 @@ theorem pre_of_index {M : Memo} {rs : List Place} {k : Nat}
   hpre i hi r o hri hM
 
 /-- Outcomes of the world are below their places (`mayOutR`): an `RKMemo` of the reads `pre`. -/
-theorem rkMemo_of (H : TS.Hyp w A L) {M : Memo} {pre : List Place}
+theorem rkMemo_of (H : RHyp w A) {M : Memo} {pre : List Place}
     (h : ∀ r ∈ pre, ∀ o, M r = some o → MayOut w r o) : RKMemo w A M pre :=
   fun r hr o hM => ⟨h r hr o hM, mayOutR H (h r hr o hM)⟩
 
@@ -58,7 +58,7 @@ theorem rkMemo_of (H : TS.Hyp w A L) {M : Memo} {pre : List Place}
 
 /-- **A read of a good place by one of the ways a rule reads, after outcomes of the world, is good
 and below it**, for a place that is no `given`, no application, no size and no unit. -/
-theorem readVia_rank (H : TS.Hyp w A L) {M : Memo} {pre : List Place} {π σ : Place}
+theorem readVia_rank (H : RHyp w A) {M : Memo} {pre : List Place} {π σ : Place}
     (hg : GoodP w A π) (hpre : ∀ r ∈ pre, ∀ o, M r = some o → MayOut w r o)
     (hng : ¬ π.expr.IsGiven) (hap : ∀ f n args, π.expr ≠ .apply f n args)
     (hsz : ∀ m u, π.expr ≠ .sizeOf m u) (hu : ∀ fs, π.expr ≠ .unit fs)
@@ -79,15 +79,15 @@ theorem readVia_rank (H : TS.Hyp w A L) {M : Memo} {pre : List Place} {π σ : P
     simp only at he
     subst he
     rename_i l D m
-    have hR := H.setup.planned.haccepted.hranked
+    have hR := H.setup.planned.hranked
     obtain ⟨ht, hF⟩ := hg.inv
     obtain ⟨r0, l0, h0⟩ := ht
-    obtain ⟨_, _, _, _, _, _, _, hFT, _⟩ := tiedW_inv (by simp) h0
+    obtain ⟨_, _, _, _, _, _, hFT, _⟩ := tiedW_inv (by simp) h0
     obtain ⟨-, hiT, -, -⟩ := TS.frameW_inv hFT
     obtain ⟨hgm, htm⟩ := member_good H (RKR.goodF_inst hF) hiT hD hm
     refine ⟨hgm, ?_⟩
     refine mu_lt ⟨r0, l0, h0⟩ (not_leaf (by simp) (by simp [Expr.IsGiven])) fun r l' h => ?_
-    obtain ⟨_, _, _, _, a, hd, hocc, _, h1, h2⟩ := tiedW_inv (by simp) h
+    obtain ⟨_, _, _, a, hd, hocc, _, h1, h2⟩ := tiedW_inv (by simp) h
     have hb := (hocc.ranked hR).name_inv
     rw [hocc.definition, hd] at hb
     refine ⟨_, _, htm, ?_⟩
@@ -107,7 +107,8 @@ theorem readVia_rank (H : TS.Hyp w A L) {M : Memo} {pre : List Place} {π σ : P
     subst he
     have hpe := RKR.project_operand H hg
     have hmo := hpre _ hp _ hj
-    exact RKR.project_lt H hg hmo (RKR.goodI_of (mayOutR H hmo hpe.1 _ rfl)) hD hm
+    have hjI := RKR.goodI_of (mayOutR H hmo hpe.1 _ rfl)
+    exact RKR.project_lt H hg hmo hjI hD hm (fun _ => RKR.not_rowPath H hjI)
   | elem hb hp hl hv ht =>
     have hmo := hpre _ hp _ hl
     exact RKI.body_pos H hg hb
@@ -153,7 +154,7 @@ theorem readVia_rank (H : TS.Hyp w A L) {M : Memo} {pre : List Place} {π σ : P
 
 /-- **The prefix form of `RKP.instanceAt_good`**: a read of finding the instance at a path that the
 request makes, after reads below their places, is a good leaf. -/
-theorem instanceAt_pre (H : TS.Hyp w A L) {M : Memo} {q : Key} {i : Instance}
+theorem instanceAt_pre (H : RHyp w A) {M : Memo} {q : Key} {i : Instance}
     {rs : List Place} (h : InstanceAt w.ctx M q i rs) :
     w.ctx.PathMade q → ∀ d, w.ctx.evidence.site q = some d → ∀ {kk : Nat} {σ : Place},
       rs[kk]? = some σ → RKMemo w A M (rs.take kk) → GoodP w A σ ∧ LeafW w σ := by
@@ -175,7 +176,7 @@ theorem instanceAt_pre (H : TS.Hyp w A L) {M : Memo} {q : Key} {i : Instance}
       rw [← hdi, he] at hap'
       simp only [Option.some.injEq, Prod.mk.injEq] at hap'
       obtain ⟨rfl, rfl⟩ := hap'
-      have hiT := (TS.GivenP.instanceAt_ok H hi (RKP.memo_ok H hMi)).1
+      have hiT := (TS.GivenP.instanceAt_ok H.toHyp hi (RKP.memo_ok H hMi)).1
       exact RKP.app_good H hgi hiT he
   | @row q p i r l k D m ts t rs rt hi hD hmm hm ht hf hp hq ih =>
     intro hmade d hs kk σ hk hM
@@ -208,8 +209,8 @@ theorem instanceAt_pre (H : TS.Hyp w A L) {M : Memo} {q : Key} {i : Instance}
           cases ha : i.argument l with
           | none => rfl
           | some t' => exact (hns (hseal _ t' ha)).elim
-        obtain ⟨fb, hfb⟩ := RKP.member_given H hD hmm hg
-        have hiT := (TS.GivenP.instanceAt_ok H hi (RKP.memo_ok H hMi)).1
+        obtain ⟨fb, hfb⟩ := RKP.member_given H.toHyp hD hmm hg
+        have hiT := (TS.GivenP.instanceAt_ok H.toHyp hi (RKP.memo_ok H hMi)).1
         have hgm := (member_good H hgi hiT hD hmm).1
         have hrq : (∃ n, w.ctx.req ((i.frame l).keyOf l) = some (.rows n)) ∨ fb = none := by
           refine Or.inl ⟨n, ?_⟩
@@ -239,7 +240,7 @@ theorem instanceAt_pre (H : TS.Hyp w A L) {M : Memo} {q : Key} {i : Instance}
         cases ha : i.argument l with
         | none => rfl
         | some t' => exact (hns (hseal _ t' ha)).elim
-      obtain ⟨fb, hfb⟩ := RKP.member_given H hD hmm hg
+      obtain ⟨fb, hfb⟩ := RKP.member_given H.toHyp hD hmm hg
       have hrq : (∃ n, w.ctx.req ((i.frame l).keyOf l) = some (.rows n)) ∨ fb = none := by
         refine Or.inl ⟨n, ?_⟩
         show w.ctx.req (i.path ++ [.label l]) = _
@@ -254,7 +255,7 @@ theorem instanceAt_pre (H : TS.Hyp w A L) {M : Memo} {q : Key} {i : Instance}
       simp at h1
 
 /-- **The prefix form of `RKP.pathRead_good`** for the reads. -/
-theorem pathRead_pre (H : TS.Hyp w A L) {M : Memo} {q : Key} {o : Outcome} {rs : List Place}
+theorem pathRead_pre (H : RHyp w A) {M : Memo} {q : Key} {o : Outcome} {rs : List Place}
     (h : PathRead w.ctx M q o rs) {dd : Nat} (hs : w.ctx.evidence.site q = some dd)
     {kk : Nat} {σ : Place} (hk : rs[kk]? = some σ) (hM : RKMemo w A M (rs.take kk)) :
     GoodP w A σ ∧ LeafW w σ := by
@@ -272,12 +273,12 @@ theorem pathRead_pre (H : TS.Hyp w A L) {M : Memo} {q : Key} {o : Outcome} {rs :
       cases hD'
       rw [hmm] at hm'
       cases hm'
-      have hiT := (TS.GivenP.instanceAt_ok H hi (RKP.memo_ok H hMi)).1
+      have hiT := (TS.GivenP.instanceAt_ok H.toHyp hi (RKP.memo_ok H hMi)).1
       exact ⟨(member_good H hgi hiT hD hmm).1,
         Or.inr ⟨l, none, D, m, d', hg, hb, hD, hmm, hty, Or.inr rfl⟩⟩
 
 /-- **The prefix form of `RKP.pathsReadW_good`** for the reads. -/
-theorem pathsReadW_pre (H : TS.Hyp w A L) {M : Memo} {wo : Outcome} {ks : List Key}
+theorem pathsReadW_pre (H : RHyp w A) {M : Memo} {wo : Outcome} {ks : List Key}
     {os : List Outcome} {rj : List Place} (h : PathsReadW w.ctx M wo ks os rj) :
     (∀ q ∈ ks, ∃ dd, w.ctx.evidence.site q = some dd) → ∀ {kk : Nat} {σ : Place},
       rj[kk]? = some σ → RKMemo w A M (rj.take kk) → GoodP w A σ ∧ LeafW w σ := by
@@ -297,7 +298,7 @@ mutual
 
 /-- **The prefix form of `RKP.readsSup_good`**: a read of a supplied value after reads below their
 places is good, and a leaf or the size of a unit of a lower rank than the member. -/
-theorem readsSup_pre (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
+theorem readsSup_pre (H : RHyp w A) {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
     {Tm T : Ty} {rv : ReqVal} {rr : List Place} {o : Outcome}
     (h : ReadsSup w.ctx M Φ i l Tm T rv rr o) :
     ∀ {kk : Nat} {σ : Place}, rr[kk]? = some σ → RKMemo w A M (rr.take kk) →
@@ -349,7 +350,7 @@ theorem readsSup_pre (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {i : Instance} {
   | .rowsRow => fun hk => by simp at hk
 termination_by structural h
 
-theorem readsItems_pre (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
+theorem readsItems_pre (H : RHyp w A) {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
     {Tm : Ty} {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
     (h : ReadsItems w.ctx M Φ i l Tm e xs rs os) :
     ∀ {kk : Nat} {σ : Place}, rs[kk]? = some σ → RKMemo w A M (rs.take kk) →
@@ -366,9 +367,37 @@ end
 
 /-! ## The read of a step after a prefix -/
 
+/-- The size of a unit that a good place reads is good and below it. -/
+theorem sizeOf_rank (H : TS.Hyp w A) {Φ : Frame} {m u : Nat} {D : Definition} {e : Expr}
+    (hg : GoodP w A ⟨Φ, .sizeOf m u⟩) (hΦ : Φ = Φ.instance.sizeFrame)
+    (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (he : D.size m u = some e) :
+    GoodP w A ⟨Φ, e⟩ ∧ μ w A ⟨Φ, e⟩ < μ w A ⟨Φ, .sizeOf m u⟩ := by
+  have hR := H.setup.planned.hranked
+  obtain ⟨⟨r0, l0, ht0⟩, hF⟩ := hg.inv
+  rcases Φ with ⟨i, bs, ow⟩
+  have h1 : bs = [] := congrArg Frame.bound hΦ
+  have h2 : ow = none := congrArg Frame.owner hΦ
+  subst h1 h2
+  obtain ⟨d0, Γ0, ops0, a0, hd0, hocc0, hFT0, hm0⟩ := ht0
+  have hi := (TS.frameW_inv hFT0).2.1
+  have hne := StructuralSetup.size_not_sizeOf H.setup.structural hD he
+  obtain ⟨t, ht, r, hr, rfl, rfl, rfl⟩ := Definition.size_mem he
+  have hrow : TiedW w A ⟨.mk i [] none, r.size⟩ (A.size i.definition t.measure r.name).rank
+      (A.size i.definition t.measure r.name).layer :=
+    tiedW_of (π := ⟨.mk i [] none, r.size⟩) hne rfl (OccR.size hD ht hr) (TS.frameW_size hi)
+  refine ⟨GoodP.mk (π := ⟨.mk i [] none, r.size⟩) ⟨_, _, hrow⟩ hF, ?_⟩
+  refine mu_lt ⟨r0, l0, d0, Γ0, ops0, a0, hd0, hocc0, hFT0, hm0⟩
+    (not_leaf (π := ⟨.mk i [] none, .sizeOf t.measure r.name⟩)
+      (fun _ _ _ h => Expr.noConfusion h) (by simp [Expr.IsGiven]))
+    (fun r' l' h' => ?_)
+  obtain ⟨-, -, -, -, -, -, -, h1, -⟩ := h'
+  refine ⟨_, _, hrow, Or.inl ?_⟩
+  rw [h1]
+  exact (hR _ D hD).2 t ht r hr
+
 /-- **The prefix form of `RankedWorld.step`**: the read `rs[k]` of a step at a good place is good and
 below it in `μ`, when the reads before it have outcomes of the world. -/
-theorem step_rank_prefix (H : TS.Hyp w A L) {M : Memo} {π σ : Place} {rs : List Place}
+theorem step_rank_prefix (H : RHyp w A) {M : Memo} {π σ : Place} {rs : List Place}
     {o : Outcome} {k : Nat} (hg : GoodP w A π) (hs : Step w.ctx M π rs o)
     (hk : rs[k]? = some σ)
     (hpre : ∀ j < k, ∀ r o', rs[j]? = some r → M r = some o' → MayOut w r o') :
@@ -425,31 +454,10 @@ theorem step_rank_prefix (H : TS.Hyp w A L) {M : Memo} {π σ : Place} {rs : Lis
     · have hap' : ∀ f n args, e ≠ .apply f n args := fun f n args h => hap ⟨f, n, args, h⟩
       by_cases hsz : ∃ m u, e = .sizeOf m u
       · obtain ⟨m, u, rfl⟩ := hsz
-        have hR := H.setup.planned.haccepted.hranked
         cases hs with
         | @sizeOf Φ' m' u' D e oe o' hΦ hD he hMm ho =>
           rw [single_get hk]
-          obtain ⟨⟨r0, l0, ht0⟩, hF⟩ := hg.inv
-          rcases Φ with ⟨i, bs, ow⟩
-          have h1 : bs = [] := congrArg Frame.bound hΦ
-          have h2 : ow = none := congrArg Frame.owner hΦ
-          subst h1 h2
-          obtain ⟨d0, Γ0, ns0, ops0, a0, hd0, hocc0, hFT0, hm0⟩ := ht0
-          have hi := (TS.frameW_inv hFT0).2.1
-          have hne := StructuralSetup.size_not_sizeOf H.setup.structural hD he
-          obtain ⟨t, ht, r, hr, rfl, rfl, rfl⟩ := Definition.size_mem he
-          have hrow : TiedW w A ⟨.mk i [] none, r.size⟩ (A.size i.definition t.measure r.name).rank
-              (A.size i.definition t.measure r.name).layer :=
-            tiedW_of (π := ⟨.mk i [] none, r.size⟩) hne rfl (OccR.size hD ht hr) (TS.frameW_size hi)
-          refine ⟨GoodP.mk (π := ⟨.mk i [] none, r.size⟩) ⟨_, _, hrow⟩ hF, ?_⟩
-          refine mu_lt ⟨r0, l0, d0, Γ0, ns0, ops0, a0, hd0, hocc0, hFT0, hm0⟩
-            (not_leaf (π := ⟨.mk i [] none, .sizeOf t.measure r.name⟩)
-              (fun _ _ _ h => Expr.noConfusion h) (by simp [Expr.IsGiven]))
-            (fun r' l' h' => ?_)
-          obtain ⟨-, -, -, -, -, -, -, -, h1, -⟩ := h'
-          refine ⟨_, _, hrow, Or.inl ?_⟩
-          rw [h1]
-          exact (hR _ D hD).2 t ht r hr
+          exact sizeOf_rank H hg hΦ hD he
       · have hsz' : ∀ m u, e ≠ .sizeOf m u := fun m u h => hsz ⟨m, u, h⟩
         by_cases hun : ∃ fs, e = .unit fs
         · obtain ⟨fs, rfl⟩ := hun
@@ -463,35 +471,10 @@ theorem step_rank_prefix (H : TS.Hyp w A L) {M : Memo} {π σ : Place} {rs : Lis
           | unit hgs hss ho =>
             rcases split_append hk with ⟨h1, -⟩ | ⟨k', h1, h2, -⟩
             · exact hpart _ (List.mem_of_getElem? h1)
-            · exact RKB.unit_size H hg hgs hpart (fun x hx o' hx' => hM x (h2 x hx) o' hx')
+            · exact RKB.unit_size H hg hgs hpart (fun x hx o' hx' => RKB.inst_memo (hM x (h2 x hx) o' hx'))
                 (List.mem_of_getElem? h1)
         · have hun' : ∀ fs, e ≠ .unit fs := fun fs h => hun ⟨fs, h⟩
           exact readVia_rank H hg hP hgv hap' hsz' hun' (step_readVia hs hk)
-
-/-- **A read after outcomes of the world at a good place is good and below it.** -/
-theorem readsAfter_rank (H : TS.Hyp w A L) {π σ : Place} (hg : GoodP w A π)
-    (hr : OutcomeReach.ReadsAfter w π σ) : GoodP w A σ ∧ μ w A σ < μ w A π := by
-  obtain ⟨-, -, M, rs, o, k, hs, hk, hpre⟩ := hr
-  exact step_rank_prefix H hg hs hk hpre
-
-/-- The world of a reached place satisfies `TS.Hyp`. -/
-theorem reached_hyp {π : Place} (h : OutcomeReach.Reached w A π) : ∃ L, TS.Hyp w A L := by
-  obtain ⟨c, L, es, e, hS, hw, -⟩ := h
-  rcases hw with rfl | rfl
-  · exact ⟨L, TS.hyp_widening hS _⟩
-  · exact ⟨L, TS.hyp_accepting hS _⟩
-
-/-- **A read after outcomes of the world at a reached place that is good is good and below it**:
-the form `ReadsGood` and `ReadsBelow` rest on. -/
-theorem readsAfter_rank_reached {π σ : Place} (h : OutcomeReach.Reached w A π) (hg : GoodP w A π)
-    (hr : OutcomeReach.ReadsAfter w π σ) : GoodP w A σ ∧ μ w A σ < μ w A π :=
-  let ⟨_, H⟩ := reached_hyp h
-  readsAfter_rank H hg hr
-
-/-- **`ReadsBelow` from the goodness of the reached places.** -/
-theorem readsBelow_of_good (hG : ∀ π, OutcomeReach.Reached w A π → GoodP w A π) :
-    OutcomeReach.ReadsBelow w A := fun π _ hπ hr =>
-  (readsAfter_rank_reached hπ (hG π hπ) hr).2
 
 end RankPrefix
 

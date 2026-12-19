@@ -16,7 +16,7 @@ namespace Lemma.Ir.QueryDepthW.TS
 
 open Classical Lemma.Link
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## `and`, `or`, `choose` and `append` -/
 
@@ -36,12 +36,12 @@ theorem total_choose {M : Memo} (htot : Total M) {Φ : Frame} {dd : Expr} {bs : 
   exact ⟨rs, o, h⟩
 
 /-- `hB` of `total_choose` from a memo typed at its conditions. -/
-theorem choose_conds (H : Hyp w A L) {M : Memo} {Φ : Frame} {dd : Expr} {bs : List (Expr × Expr)}
-    {ty : Ty} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
-    (hP : PlaceTyW w.ctx.prog A ⟨Φ, .choose dd bs ty⟩ d Γ ns a)
-    (hM : ∀ b ∈ bs, ∀ v, M ⟨Φ, b.1⟩ = some (.val v) → ∀ d' Γ' ns' a',
-      PlaceTyW w.ctx.prog A ⟨Φ, b.1⟩ d' Γ' ns' a' →
-      ∀ T, Typed w.ctx.prog Γ' b.1 T → ValTyW w.ctx.prog A Φ v T a'.length) :
+theorem choose_conds (H : Hyp w A) {M : Memo} {Φ : Frame} {dd : Expr} {bs : List (Expr × Expr)}
+    {ty : Ty} {d : Nat} {Γ : Scope} {a : Ann}
+    (hP : PlaceTyW w.ctx.prog A ⟨Φ, .choose dd bs ty⟩ d Γ a)
+    (hM : ∀ b ∈ bs, ∀ v, M ⟨Φ, b.1⟩ = some (.val v) → ∀ d' Γ' a',
+      PlaceTyW w.ctx.prog A ⟨Φ, b.1⟩ d' Γ' a' →
+      ∀ T, Typed w.ctx.prog Γ' b.1 T → ValTyW w.ctx.prog A Φ v T) :
     ∀ b ∈ bs, ∀ v, M ⟨Φ, b.1⟩ = some (.val v) → ∃ x : Bool, v = .bool x := by
   intro b hb v hv
   obtain ⟨T0, hT0⟩ := typedP_of H hP (by simp [Expr.IsSizeOf])
@@ -51,14 +51,14 @@ theorem choose_conds (H : Hyp w A L) {M : Memo} {Φ : Frame} {dd : Expr} {bs : L
       simp only [Expr.parts, List.mem_cons, List.mem_flatMap]
       exact Or.inr ⟨b, hb, Or.inl rfl⟩
     obtain ⟨pa, hpa⟩ := occ_part H hP.1 rfl (by simp [Expr.IsGiven]) hp
-    have h := valTyW_ofElem (hM b hb v hv d Γ ns pa ⟨hpa, hP.2⟩ _ (hc b hb))
+    have h := valTyW_ofElem (hM b hb v hv d Γ pa ⟨hpa, hP.2⟩ _ (hc b hb))
       (by simp [Elem.NoInstance])
     cases v <;> simp [Value.OfElem] at h
     exact ⟨_, rfl⟩
 
-theorem total_append (H : Hyp w A L) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
-    {Φ : Frame} {x y : Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
-    (hP : PlaceTyW w.ctx.prog A ⟨Φ, .append x y⟩ d Γ ns a) :
+theorem total_append (H : Hyp w A) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
+    {Φ : Frame} {x y : Expr} {d : Nat} {Γ : Scope} {a : Ann}
+    (hP : PlaceTyW w.ctx.prog A ⟨Φ, .append x y⟩ d Γ a) :
     ∃ rs o, Step w.ctx M ⟨Φ, .append x y⟩ rs o := by
   have G := worldReads H htot hM (fun _ _ he => by cases he) (fun _ he => by cases he) hP
     (by simp [Expr.IsSizeOf])
@@ -67,9 +67,9 @@ theorem total_append (H : Hyp w A L) {M : Memo} (htot : Total M) (hM : MemoTyW w
 
 /-! ## `top` -/
 
-theorem total_top (H : Hyp w A L) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
-    {Φ : Frame} {l n : Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
-    (hP : PlaceTyW w.ctx.prog A ⟨Φ, .top l n⟩ d Γ ns a) :
+theorem total_top (H : Hyp w A) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
+    {Φ : Frame} {l n : Expr} {d : Nat} {Γ : Scope} {a : Ann}
+    (hP : PlaceTyW w.ctx.prog A ⟨Φ, .top l n⟩ d Γ a) :
     ∃ rs o, Step w.ctx M ⟨Φ, .top l n⟩ rs o := by
   have G := worldReads H htot hM (fun _ _ he => by cases he) (fun _ he => by cases he) hP
     (by simp [Expr.IsSizeOf])
@@ -95,11 +95,11 @@ theorem total_sizeOf {M : Memo} (htot : Total M) {j : Instance} {m u : Nat}
 
 /-- **A total memo with positive sizes and the walk gives the step of a well-typed `given` what it
 reads.** -/
-theorem worldGivenReads (H : Hyp w A L) {M : Memo} (htot : Total M) (hsize : SizeMemo M)
+theorem worldGivenReads (H : Hyp w A) {M : Memo} (htot : Total M) (hsize : SizeMemo M)
     (hW : WalkRules w.ctx M) {Φ : Frame} {l : Nat} {fb : Option Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} (hP : PlaceTyW w.ctx.prog A ⟨Φ, .given l fb⟩ d Γ ns a) :
+    {a : Ann} (hP : PlaceTyW w.ctx.prog A ⟨Φ, .given l fb⟩ d Γ a) :
     GivenReads w.ctx M (fun _ => True) Φ l fb := by
-  obtain ⟨-, -, -, hd, D, m, hD, hmem, -, -⟩ := GivenP.given_ctx H hP
+  obtain ⟨-, -, hd, D, m, hD, hmem, -, -⟩ := GivenP.given_ctx H hP
   subst hd
   refine ⟨⟨D, m, hD, hmem⟩, fun _ _ _ => ⟨trivial, htot _⟩, fun _ _ _ _ => ⟨trivial, htot _⟩, ?_⟩
   intro rv D' m' _ _ _ _
@@ -114,18 +114,18 @@ theorem worldGivenReads (H : Hyp w A L) {M : Memo} (htot : Total M) (hsize : Siz
     m'.ty hsz (sizeOf rv + 1) rv m'.ty (Nat.lt_succ_self _) (fun _ _ _ _ _ => ⟨trivial, trivial⟩)
   exact ⟨rr, o, hrs, fun _ _ => trivial⟩
 
-theorem total_given (H : Hyp w A L) {M : Memo} (htot : Total M) (hsize : SizeMemo M)
+theorem total_given (H : Hyp w A) {M : Memo} (htot : Total M) (hsize : SizeMemo M)
     (hW : WalkRules w.ctx M) {Φ : Frame} {l : Nat} {fb : Option Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} (hP : PlaceTyW w.ctx.prog A ⟨Φ, .given l fb⟩ d Γ ns a) :
+    {a : Ann} (hP : PlaceTyW w.ctx.prog A ⟨Φ, .given l fb⟩ d Γ a) :
     ∃ rs o, Step w.ctx M ⟨Φ, .given l fb⟩ rs o := by
   obtain ⟨rs, o, h, -⟩ := stepG_given (worldGivenReads H htot hsize hW hP)
   exact ⟨rs, o, h⟩
 
 /-! ## `first` and `last` -/
 
-theorem total_end (H : Hyp w A L) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
-    {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
-    (hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ ns a) (he : (∃ l, e = .first l) ∨ ∃ l, e = .last l) :
+theorem total_end (H : Hyp w A) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
+    {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope} {a : Ann}
+    (hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ a) (he : (∃ l, e = .first l) ∨ ∃ l, e = .last l) :
     ∃ rs o, Step w.ctx M ⟨Φ, e⟩ rs o := by
   have G := worldReads H htot hM
     (fun _ _ h' => by rcases he with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> cases h')

@@ -13,8 +13,8 @@ namespace Lemma.Link.Lists
 open Lemma.Ir
 open Classical
 
-theorem step_top_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem step_top_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (a b : Usize) (Φ : Frame) (xa xb : Expr)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (ha : ExprRep ctx.program.exprs.nodes.val a.val xa)
@@ -46,7 +46,7 @@ theorem step_top_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval
   have hreads' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
       (alloc.vec.Vec.deref reads).val [(⟨Φ, xa⟩ : Place), ⟨Φ, xb⟩] := by
     rw [deref_val]; exact hreads2
-  obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ := hG ctx heap c L memo es (alloc.vec.Vec.deref reads) _ hE.core hreads'
+  obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ := hG ctx heap c memo es (alloc.vec.Vec.deref reads) _ hE.core hreads'
   have hg0 : ExtWf ctx.program.exprs.nodes.val heap heap := (Grew.refl hwf).toExt
   rw [hgr]
   cases g with
@@ -106,8 +106,8 @@ theorem step_top_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval
             have := hgS.2.2.1
             omega⟩
 
-theorem step_top_fail (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem step_top_fail (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (a b : Usize) (Φ : Frame) (xa xb : Expr)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (ha : ExprRep ctx.program.exprs.nodes.val a.val xa)
@@ -132,7 +132,7 @@ theorem step_top_fail (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval
   have hreads' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
       (alloc.vec.Vec.deref reads).val [(⟨Φ, xa⟩ : Place), ⟨Φ, xb⟩] := by
     rw [deref_val]; exact hreads2
-  obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ := hG ctx heap c L memo es (alloc.vec.Vec.deref reads) _ hE.core hreads'
+  obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ := hG ctx heap c memo es (alloc.vec.Vec.deref reads) _ hE.core hreads'
   obtain ⟨os, hgr, hos⟩ := hcomp os' hgets
   rw [hgr]
   simp only [Std.bind_ok]
@@ -170,7 +170,7 @@ theorem step_top_fail (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval
 
 theorem stepAt_top (hG : Helper.gather) : StepRefines.top := by
   apply stepAt_of_body
-  intro ctx heap c L memo es place π hE hpl hfam
+  intro ctx heap c memo es place π hE hpl hfam
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   obtain ⟨Φ, e⟩ := π
   have hΦ := hpl.1

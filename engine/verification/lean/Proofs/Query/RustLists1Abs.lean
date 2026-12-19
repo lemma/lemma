@@ -28,7 +28,7 @@ namespace AbsStep
 open Classical
 open QueryDepthW Family Decide RecordJoin
 
-variable {w : World} {b : Bool}
+variable {w : Late.World} {b : Bool}
 
 /-! ## The places looked at -/
 
@@ -69,7 +69,7 @@ theorem jScan_all {b : Bool} {R : Place → ARec} : ∀ {ps : List Place},
     simp [jScan, h0, ih]
 
 theorem gj_scan {R : Place → ARec} {M : Memo} : ∀ {ps rs : List Place} {os : List Outcome},
-    GetJunction M b ps rs os → Valid w M rs → (∀ ρ ∈ jScan b R ps, ARec.Rep w ρ (R ρ)) →
+    GetJunction M b ps rs os → Valid w M rs → (∀ ρ ∈ jScan b R ps, Late.ARec.Rep w ρ (R ρ)) →
     GetJunction M b (jScan b R ps) rs os
   | _, _, _, .nil, _, _ => .nil
   | _, _, _, .hit h hd, _, _ => by
@@ -83,7 +83,7 @@ theorem gj_scan {R : Place → ARec} {M : Memo} : ∀ {ps rs : List Place} {os :
 
 theorem gj_unscan {R : Place → ARec} {M : Memo} : ∀ {ps rs : List Place} {os : List Outcome},
     GetJunction M b (jScan b R ps) rs os → Valid w M rs →
-    (∀ ρ ∈ jScan b R ps, ARec.Rep w ρ (R ρ)) → GetJunction M b ps rs os
+    (∀ ρ ∈ jScan b R ps, Late.ARec.Rep w ρ (R ρ)) → GetJunction M b ps rs os
   | [], _, _, h, _, _ => by
     simp only [jScan] at h
     exact h
@@ -104,7 +104,7 @@ theorem gj_unscan {R : Place → ARec} {M : Memo} : ∀ {ps rs : List Place} {os
 /-- **The runs over the places looked at**: a junction over `ps` has the runs of the junction over
 the places that the scan looks at. -/
 theorem jout_scan {R : Place → ARec} {ps : List Place}
-    (hA : ∀ ρ ∈ jScan b R ps, ARec.Rep w ρ (R ρ)) (o : Outcome) :
+    (hA : ∀ ρ ∈ jScan b R ps, Late.ARec.Rep w ρ (R ρ)) (o : Outcome) :
     JOut w b ps o ↔ JOut w b (jScan b R ps) o := by
   constructor
   · rintro ⟨M, rs, os, hj, hv, ho⟩
@@ -114,7 +114,7 @@ theorem jout_scan {R : Place → ARec} {ps : List Place}
 
 /-- The places read by the runs over `ps` are those of the runs over the places looked at. -/
 theorem jread_scan {R : Place → ARec} {ps : List Place}
-    (hA : ∀ ρ ∈ jScan b R ps, ARec.Rep w ρ (R ρ)) (ρ : Place) :
+    (hA : ∀ ρ ∈ jScan b R ps, Late.ARec.Rep w ρ (R ρ)) (ρ : Place) :
     (∃ M rs os, GetJunction M b ps rs os ∧ Valid w M rs ∧ ρ ∈ rs) ↔
       ∃ M rs os, GetJunction M b (jScan b R ps) rs os ∧ Valid w M rs ∧ ρ ∈ rs := by
   constructor
@@ -176,16 +176,16 @@ places, as a set of outcomes: the absorbing boolean when a place read may be it;
 place may be another outcome (then `sc` is every place), the other boolean when every place may be
 a value that is not the absorbing one (`may_other_value`, `otherValue`), and the violations that
 the places may have (`violation_rep`). -/
-def JRust (w : World) (b : Bool) (R : Place → ARec) (sc : List Place) (n : Nat) (o : Outcome) :
+def JRust (w : Late.World) (b : Bool) (R : Place → ARec) (sc : List Place) (n : Nat) (o : Outcome) :
     Prop :=
   (o = .val (.bool b) ∧ ∃ k ρ, k < junctionReads b (sc.map fun ρ => (R ρ).rep) ∧ sc[k]? = some ρ ∧
       (R ρ).rep.mayBool b = true) ∨
   (sc.length = n ∧ (∀ ρ ∈ sc, (R ρ).rep.mayNot b = true) ∧
     ((o = .val (.bool (!b)) ∧ ∀ ρ ∈ sc, otherValue b (R ρ).rep = true) ∨
-      (∃ ρ ∈ sc, MayOut w ρ o ∧ o.NoValue)))
+      (∃ ρ ∈ sc, Late.MayOut w ρ o ∧ o.NoValue)))
 
-theorem f2_of_mem {R : Place → ARec} : ∀ {sc : List Place}, (∀ ρ ∈ sc, ARec.Rep w ρ (R ρ)) →
-    List.Forall₂ (ARec.Rep w) sc (sc.map R)
+theorem f2_of_mem {R : Place → ARec} : ∀ {sc : List Place}, (∀ ρ ∈ sc, Late.ARec.Rep w ρ (R ρ)) →
+    List.Forall₂ (Late.ARec.Rep w) sc (sc.map R)
   | [], _ => .nil
   | ρ :: rest, h =>
     .cons (h ρ List.mem_cons_self) (f2_of_mem (sc := rest) fun r hr => h r (List.mem_cons_of_mem _ hr))
@@ -196,7 +196,7 @@ theorem map_rep (R : Place → ARec) (sc : List Place) :
 
 /-- The absorbing boolean of the runs, by the places looked at. -/
 theorem hit_scan {R : Place → ARec} {sc : List Place} (hnd : sc.Nodup)
-    (hA : ∀ ρ ∈ sc, ARec.Rep w ρ (R ρ)) :
+    (hA : ∀ ρ ∈ sc, Late.ARec.Rep w ρ (R ρ)) :
     JOut w b sc (.val (.bool b)) ↔ ∃ k ρ, k < junctionReads b (sc.map fun ρ => (R ρ).rep) ∧
       sc[k]? = some ρ ∧ (R ρ).rep.mayBool b = true := by
   rw [hit_iff b hnd (f2_of_mem hA), map_rep]
@@ -212,12 +212,12 @@ theorem hit_scan {R : Place → ARec} {sc : List Place} (hnd : sc.Nodup)
     exact ⟨k, R ρ, hk, by rw [List.getElem?_map, hρ]; rfl, hb⟩
 
 /-- A place that may be a value that is not the absorbing boolean, by its rep. -/
-theorem otherValue_iff {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) :
-    otherValue b a.rep = true ↔ ∃ v, MayOut w ρ (.val v) ∧ (Outcome.val v).IsBool b = false := by
+theorem otherValue_iff {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) :
+    otherValue b a.rep = true ↔ ∃ v, Late.MayOut w ρ (.val v) ∧ (Outcome.val v).IsBool b = false := by
   rcases hr : a.rep with p | r | ⟨f, p⟩
   · obtain ⟨o, ho, hp⟩ := h.top.mp ⟨p, hr⟩
     simp only [otherValue, true_iff]
-    refine ⟨.bool (!b), MayOut.free ho hp (fun v hv => by cases hv; exact rigid_bool _), ?_⟩
+    refine ⟨.bool (!b), Late.MayOut.free ho hp (fun v hv => by cases hv; exact rigid_bool _), ?_⟩
     cases b <;> rfl
   · rw [← hr]
     exact rep_otherValue h (fun p hp => by rw [hr] at hp; cases hp) b
@@ -225,11 +225,11 @@ theorem otherValue_iff {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) :
     exact rep_otherValue h (fun p hp => by rw [hr] at hp; cases hp) b
 
 /-- A place may be another outcome than the absorbing boolean, with no `present` source. -/
-theorem mayNot_notPresent {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (hn : a.rep.mayNot b = true) :
-    ∃ y, MayOut w ρ y ∧ y.IsBool b = false ∧ ¬ y.HasPresent := by
+theorem mayNot_notPresent {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (hn : a.rep.mayNot b = true) :
+    ∃ y, Late.MayOut w ρ y ∧ y.IsBool b = false ∧ ¬ y.HasPresent := by
   by_cases ht : ∃ p, a.rep = .top p
   · obtain ⟨o, ho, hp⟩ := h.top.mp ht
-    refine ⟨.val (.bool (!b)), MayOut.free ho hp (fun v hv => by cases hv; exact rigid_bool _),
+    refine ⟨.val (.bool (!b)), Late.MayOut.free ho hp (fun v hv => by cases hv; exact rigid_bool _),
       by cases b <;> rfl, val_not_present _⟩
   · obtain ⟨y, hy, hyb⟩ := (rep_mayNot h b).mp hn
     exact ⟨y, hy, hyb, fun hp => ht (h.top.mpr ⟨y, hy, hp⟩)⟩
@@ -243,7 +243,7 @@ theorem not_present_of_combined {os : List Outcome} {o : Outcome}
 /-- **The classes of `JRust` and of the junction**: every outcome of either has one of its class in
 the other, over the places looked at, when their records are exact. -/
 theorem jrust_cover {R : Place → ARec} {ps : List Place} (hnd : ps.Nodup)
-    (hA : ∀ ρ ∈ jScan b R ps, ARec.Rep w ρ (R ρ)) :
+    (hA : ∀ ρ ∈ jScan b R ps, Late.ARec.Rep w ρ (R ρ)) :
     (∀ o, JRust w b R (jScan b R ps) ps.length o → ∃ o', JOut w b ps o' ∧ WCov o o') ∧
       (∀ o, JOut w b ps o → ∃ o', JRust w b R (jScan b R ps) ps.length o' ∧ WCov o o') := by
   have hsnd := jScan_nodup (b := b) (R := R) hnd
@@ -256,7 +256,7 @@ theorem jrust_cover {R : Place → ARec} {ps : List Place} (hnd : ps.Nodup)
     · exact ⟨_, (hJ _).mpr ((hit_scan hsnd hA).mpr hk), .same⟩
     · refine ⟨_, (hJ _).mpr (other_iff.mpr fun ρ hρ => (otherValue_iff (hA ρ hρ)).mp (hov ρ hρ)),
         .same⟩
-    · have hne : ∀ ρ ∈ sc, ∃ x, MayOut w ρ x ∧ x.IsBool b = false :=
+    · have hne : ∀ ρ ∈ sc, ∃ x, Late.MayOut w ρ x ∧ x.IsBool b = false :=
         fun ρ hρ => (rep_mayNot (hA ρ hρ) b).mp (hall ρ hρ)
       by_cases hp : o.HasPresent
       · obtain ⟨o', ho', hp'⟩ := (violation_iff (w := w) (b := b) (ps := sc) Outcome.HasPresent
@@ -268,12 +268,12 @@ theorem jrust_cover {R : Place → ARec} {ps : List Place} (hnd : ps.Nodup)
         exact ⟨o', (hJ _).mpr ho', .present (Or.inl hxn) hp'⟩
       · -- a run with no `present` source: `o` at `ρ₀`, at every other place another outcome
         -- with none
-        have hgood : ∀ r ∈ sc, ∃ y, MayOut w r y ∧ y.IsBool b = false ∧ ¬ y.HasPresent :=
+        have hgood : ∀ r ∈ sc, ∃ y, Late.MayOut w r y ∧ y.IsBool b = false ∧ ¬ y.HasPresent :=
           fun r hr => mayNot_notPresent (hA r hr) (hall r hr)
         let ch : Place → Outcome := fun r =>
           if r = ρ₀ then o else
-            if h : ∃ y, MayOut w r y ∧ y.IsBool b = false ∧ ¬ y.HasPresent then h.choose else o
-        have hch : ∀ r ∈ sc, MayOut w r (ch r) ∧ (ch r).IsBool b = false ∧ ¬ (ch r).HasPresent := by
+            if h : ∃ y, Late.MayOut w r y ∧ y.IsBool b = false ∧ ¬ y.HasPresent then h.choose else o
+        have hch : ∀ r ∈ sc, Late.MayOut w r (ch r) ∧ (ch r).IsBool b = false ∧ ¬ (ch r).HasPresent := by
           intro r hr
           by_cases h1 : r = ρ₀
           · subst h1
@@ -335,7 +335,7 @@ theorem jrust_cover {R : Place → ARec} {ps : List Place} (hnd : ps.Nodup)
 /-- **`junction` is exact**: a rep exact for the closure of a set joined with what the Rust joins
 is exact for the closure of the set joined with the outcomes of the junction. -/
 theorem jrust_exact {R : Place → ARec} {ps : List Place} (hnd : ps.Nodup)
-    (hA : ∀ ρ ∈ jScan b R ps, ARec.Rep w ρ (R ρ)) {T : Outcome → Prop} {a : ARep}
+    (hA : ∀ ρ ∈ jScan b R ps, Late.ARec.Rep w ρ (R ρ)) {T : Outcome → Prop} {a : ARep}
     (h : Exact (Clo (Union T (JRust w b R (jScan b R ps) ps.length))) a) :
     Exact (Clo (Union T (JOut w b ps))) a := by
   obtain ⟨h1, h2⟩ := jrust_cover hnd hA
@@ -352,13 +352,13 @@ theorem jrust_exact {R : Place → ARec} {ps : List Place} (hnd : ps.Nodup)
 /-! ## The violations of a place -/
 
 /-- The violations that a place may have. -/
-def ViolOut (w : World) (ρ : Place) (o : Outcome) : Prop := MayOut w ρ o ∧ o.NoValue
+def ViolOut (w : Late.World) (ρ : Place) (o : Outcome) : Prop := Late.MayOut w ρ o ∧ o.NoValue
 
 theorem rv_of_noValue {o : Outcome} (h : o.NoValue) : RV o := fun v hv => absurd hv (h v)
 
 /-- **`violation_rep`**: `Top` for a place that is `Top`, else a final violation, is exact for the
 closure of the violations of a place that may have one. -/
-theorem violationRep_exact {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a)
+theorem violationRep_exact {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a)
     (hv : a.rep.mayViolation = true) :
     Exact (Clo (ViolOut w ρ)) (if a.rep.isTop then topR else .plain true AParts.empty) := by
   by_cases ht : a.rep.isTop = true

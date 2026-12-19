@@ -17,13 +17,13 @@ namespace Lemma.Link.QuerySearch
 open QueryAStep HeapSpec Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family
 open Lemma.Ir.QueryDepthW.TS Lemma.Ir.OutcomeReach Lemma.Ir.AbsStep
 
-variable {c : Ctx} {L : Limits} {es E : List Entry} {π : Place}
+variable {c : Ctx} {es E : List Entry} {π : Place}
 
 /-- Every entry of a traversal is also reached in the total answer.
 The two answers agree on the outcomes and reads of each shared place. -/
 theorem placed_in_total {T : List Entry} {n : Nat}
     (ans : IsAnswer c E) (all : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
-    (total : TotalLaw c n T) : ∀ e ∈ E, Placed c (Memo.ofEntries T) e.place := by
+    (total : TotalLaw c T) : ∀ e ∈ E, Placed c (Memo.ofEntries T) e.place := by
   have agree := @total_agree c E T n (determinism c) ans total
   have ind : PlacedInd c E (Placed c (Memo.ofEntries T)) (PlacedValue c (Memo.ofEntries T)) := by
     refine ⟨fun _ h => .root h, fun _ _ _ _ p hp => .read p (.part hp), ?_, ?_,
@@ -43,12 +43,12 @@ theorem placed_in_total {T : List Entry} {n : Nat}
       exact .read placed (.read (step_full total.1 idx) (same ▸ mem))
   exact ind.all ans all
 
-theorem placed_memo (setup : Setup c c.ann L) (ans : IsAnswer c es) (ref : IsAnswer c E)
+theorem placed_memo (setup : Setup c c.ann) (ans : IsAnswer c es) (ref : IsAnswer c E)
     (all : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (sub : ∀ e ∈ es, HasEntry E e.place) :
     MemoTyW c.prog c.ann (Memo.ofEntries es) := by
-  let w := c.widening c.ann L
-  have H : Hyp w c.ann L := ⟨setup,rfl⟩
+  let w := c.widening c.ann
+  have H : Hyp w c.ann := ⟨setup,rfl⟩
   have prefixes (i : Nat) : MemoTyW c.prog c.ann (Memo.ofEntries (es.take i)) := by
     induction i with
     | zero => intro ρ v get; simp [Memo.ofEntries] at get
@@ -71,16 +71,16 @@ theorem placed_memo (setup : Setup c c.ann L) (ans : IsAnswer c es) (ref : IsAns
         exact ih
   simpa using prefixes es.length
 
-theorem placed_good (setup : Setup c c.ann L) (ref : IsAnswer c E)
+theorem placed_good (setup : Setup c c.ann) (ref : IsAnswer c E)
     (all : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
-    (has : HasEntry E π) : GoodP (c.widening c.ann L) c.ann π := by
+    (has : HasEntry E π) : GoodP (c.widening c.ann) c.ann π := by
   obtain ⟨T, total⟩ := totalExists_final _ _ _ setup
   obtain ⟨e, mem, rfl⟩ := has
   obtain ⟨entry, present, eq⟩ := total.2.1 _ (placed_in_total ref all total e mem)
   rw [← eq]
   exact Rank.answer_good_widening setup _ total entry present
 
-theorem placed_lists (setup : Setup c c.ann L) (ans : IsAnswer c es) (ref : IsAnswer c E)
+theorem placed_lists (setup : Setup c c.ann) (ans : IsAnswer c es) (ref : IsAnswer c E)
     (all : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (sub : ∀ e ∈ es, HasEntry E e.place) (N : Nat) :
     ∀ ρ v ts, Memo.ofEntries es ρ = some (.val v) → v.asList? = some ts →
@@ -94,13 +94,13 @@ theorem placed_lists (setup : Setup c c.ann L) (ans : IsAnswer c es) (ref : IsAn
     obtain ⟨q, num⟩ := sizeOf_value ans get
     cases v <;> simp [Value.magnitude, Value.countMagnitude, Value.asList?] at num list
   obtain ⟨o,site,_,d,Γ,ns,typed⟩ := good_site good ordinary N
-  obtain ⟨T, ty⟩ := infra.occTyped c c.ann L d Γ ns ρ.expr o.a setup typed.1 ordinary
+  obtain ⟨T, ty⟩ := infra.occTyped c c.ann d Γ ns ρ.expr o.a setup typed.1 ordinary
   exact ⟨o, site, (valTyW_elems (placed_memo setup ans ref all sub ρ v get d Γ ns o.a typed T ty) list).1⟩
 
 theorem rawWork_placed {ctx h m p s hv}
-    (env : StepEnv ctx h c L m es) (ans : IsAnswer c es)
+    (env : StepEnv ctx h c m es) (ans : IsAnswer c es)
     (sizes : SizeInputsOk (Memo.ofEntries es))
-    (good : GoodP (c.widening c.ann L) c.ann π)
+    (good : GoodP (c.widening c.ann) c.ann π)
     (typed : MemoTyW c.prog c.ann (Memo.ofEntries es))
     (rep : PlaceRep ctx.program.exprs.nodes.val h p π)
     (direct : ConcreteVisit π.expr)
@@ -110,7 +110,7 @@ theorem rawWork_placed {ctx h m p s hv}
     RawWork ctx h m p s hv := by
   obtain ⟨d,Γ,ns,a,site⟩ := good_placeTyW good
   have setup := env.2.2.2.2.1
-  have hyp : Hyp (c.widening c.ann L) c.ann L := ⟨setup,rfl⟩
+  have hyp : Hyp (c.widening c.ann) c.ann := ⟨setup,rfl⟩
   have limit : hv.cells.val.length ≤ 2^54 := by
     have cap : AddressWidth.w32.roomLimit = 2^29 := by decide
     unfold bCell at fit
@@ -124,7 +124,7 @@ theorem rawWork_placed {ctx h m p s hv}
     ⟨_,_,_,_,π.frame,π.expr,env,rep,hyp,good,typed⟩
   have numbers : ∀ q, π.expr = .number q → Fits q := by
     intro q eq
-    obtain ⟨_,ty⟩ := infra.occTyped c c.ann L d Γ ns π.expr a setup site.1 (by rw [eq]; exact id)
+    obtain ⟨_,ty⟩ := infra.occTyped c c.ann d Γ ns π.expr a setup site.1 (by rw [eq]; exact id)
     exact typed_number_fits ty q eq
   have found : ∃ k, ctx.program.exprs.nodes.val[p.expr.val]? = some k ∧ VisitInput ctx p h m k := by
     have expr := rep.2
@@ -147,7 +147,7 @@ theorem rawWork_placed {ctx h m p s hv}
 admission, its own answer supplies their operand sizes and typed values. -/
 theorem step_ranges_placed {ctx h m p s hv N cells}
     (admit : StepBuffers c.prog c.ann N cells) (request : c.RequestCostWithin cells)
-    (env : StepEnv ctx h c L m es) (ans : IsAnswer c es) (ref : IsAnswer c E)
+    (env : StepEnv ctx h c m es) (ans : IsAnswer c es) (ref : IsAnswer c E)
     (all : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (sub : ∀ e ∈ es, HasEntry E e.place) (has : HasEntry E π)
     (rep : PlaceRep ctx.program.exprs.nodes.val h p π) (ranges : HeapRanges h)
@@ -157,7 +157,7 @@ theorem step_ranges_placed {ctx h m p s hv N cells}
     (small : CellsSmall hv) (fit : hv.cells.val.length * (bCell / 2) ≤ AddressWidth.w32.roomLimit) :
     HeapRanges hv := by
   have setup := env.2.2.2.2.1
-  have hyp : Hyp (c.widening c.ann L) c.ann L := ⟨setup,rfl⟩
+  have hyp : Hyp (c.widening c.ann) c.ann := ⟨setup,rfl⟩
   have good := placed_good setup ref all has
   have typed := placed_memo setup ans ref all sub
   have work := rawWork_placed env ans (F1.answer_size_factor setup ans ref all sub) good typed rep direct step ext wf small fit

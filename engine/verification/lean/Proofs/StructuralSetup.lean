@@ -1,5 +1,5 @@
 module
-public import Proofs.FiniteRequest
+public import Specification.Ir.Theorems
 public import Proofs.EvidenceOfPlan
 
 @[expose] public section
@@ -14,12 +14,12 @@ structure StructuralSetup (c : Ctx) (A : Annotations) : Prop where
   ranked : RankedProgram c.prog A
   typed : WellTyped c.prog A
   ann : c.ann = A
-  intake : c.FiniteIntake
+  intake : c.Intake
 
-theorem Setup.structural {c : Ctx} {A : Annotations} {L : Limits}
-    (h : Setup c A L) : StructuralSetup c A := by
-  have P := h.planned.haccepted
-  exact ⟨P.hshaped,P.hscope,P.hranked,P.htyped,h.ann,finiteIntake_iff.mpr ⟨_,h.intake⟩⟩
+theorem Setup.structural {c : Ctx} {A : Annotations}
+    (h : Setup c A) : StructuralSetup c A := by
+  have P := h.planned.toAccepted
+  exact ⟨P.hshaped,P.hscope,P.hranked,P.htyped,h.ann,h.intake⟩
 
 theorem StructuralSetup.agrees {c : Ctx} {A : Annotations} (h : StructuralSetup c A) :
     c.evidence.Agrees c.prog A := by

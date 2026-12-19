@@ -114,7 +114,7 @@ theorem site_def {P : Program} {A : Annotations} (hsh : Shaped P A) (hsc : Scope
       exact hwf.2
 
 /-- `site_def` in a world of the model. -/
-theorem site_def_w {w : World} {A : Annotations} {L : Limits} (E : Env w A L)
+theorem site_def_w {w : World} {A : Annotations} (E : Env w A)
     (hty : WellTyped w.ctx.prog w.ctx.ann) {q : Key} {dd : Nat}
     (h : w.ctx.evidence.site q = some dd) : ∃ D, w.ctx.prog.definitions[dd]? = some D :=
   site_def (E.ann ▸ E.shaped) (E.ann ▸ E.scope) hty h

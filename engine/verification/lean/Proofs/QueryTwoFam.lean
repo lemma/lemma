@@ -19,7 +19,7 @@ namespace QueryDepthW
 
 namespace QueryTwo
 
-variable {w : World}
+variable {w : Late.World}
 
 theorem not_element {Φ : Frame} {x : Expr} (hx : ∀ k, x ≠ .binder k) : ¬ Place.IsElement ⟨Φ, x⟩ := by
   rintro ⟨k, hk, -⟩
@@ -32,23 +32,26 @@ theorem no_body {Φ : Frame} {x : Expr} (hx : x.bodyOp? = none) :
   cases h
 
 /-- A place whose rule, at a memo of one outcome with a `present` source, gives that outcome. -/
-theorem present_by_step {π ρ : Place} {p : Outcome} (hp : MayOut w ρ p) (hpp : p.HasPresent)
+theorem present_by_step {π ρ : Place} {p : Outcome} (hp : Late.MayOut w ρ p) (hpp : p.HasPresent)
     {rs : List Place} (hS : Step w.ctx (single ρ p) π rs p) (he : ¬ π.IsElement)
-    (hc : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩) : MayBePresent w π :=
-  ⟨p, MayOut.step (AStep.step hS he hc (hasPresent_depth hpp _)) (single_reads hp _), hpp⟩
+    (hc : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩)
+    (hl : ∀ x, π.expr.through? = some x → rs = [⟨π.frame, x⟩] := by simp [Expr.through?]) :
+    Late.MayBePresent w π :=
+  ⟨p, Late.MayOut.step (Late.AStep.step hS he hc fun x hx _ =>
+    Late.Short.none (Or.inl (hl x hx)) (hasPresent_noValue hpp)) (single_reads hp _), hpp⟩
 
 /-! ## `project` -/
 
 /-- The ways of a projection: its operand has no value, which is the outcome; or its operand is an
 instance and the outcome is one of the member. -/
 theorem proj_view {M : Memo} {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty}
-    {rs : List Place} {o : Outcome} (hA : AStep w M ⟨Φ, .project e l ds ty⟩ rs o)
-    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → MayOut w r o') (hT : ∀ r ∈ rs, Two w r) :
-    Two w ⟨Φ, e⟩ ∧ ((MayOut w ⟨Φ, e⟩ o ∧ o.NoValue) ∨
-      ∃ j D m, MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧ w.ctx.prog.definitions[j.definition]? = some D ∧
-        D.member l = some m ∧ MayOut w ⟨j.frame l, m.expr⟩ o ∧ Two w ⟨j.frame l, m.expr⟩) := by
+    {rs : List Place} {o : Outcome} (hA : Late.AStep w M ⟨Φ, .project e l ds ty⟩ rs o)
+    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → Late.MayOut w r o') (hT : ∀ r ∈ rs, Two w r) :
+    Two w ⟨Φ, e⟩ ∧ ((Late.MayOut w ⟨Φ, e⟩ o ∧ o.NoValue) ∨
+      ∃ j D m, Late.MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧ w.ctx.prog.definitions[j.definition]? = some D ∧
+        D.member l = some m ∧ Late.MayOut w ⟨j.frame l, m.expr⟩ o ∧ Two w ⟨j.frame l, m.expr⟩) := by
   cases hA with
-  | step hS _ _ _ =>
+  | step hS _ _ =>
     cases hS with
     | project he hD hm hh =>
       exact ⟨hT _ (by simp), Or.inr ⟨_, _, _, hr _ (by simp) _ he, hD, hm, hr _ (by simp) _ hh,
@@ -59,19 +62,21 @@ theorem proj_view {M : Memo} {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat}
   | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
 
 theorem proj_none {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty}
-    (hp : MayBePresent w ⟨Φ, e⟩) : MayBePresent w ⟨Φ, .project e l ds ty⟩ := by
+    (hp : Late.MayBePresent w ⟨Φ, e⟩) : Late.MayBePresent w ⟨Φ, .project e l ds ty⟩ := by
   obtain ⟨p, hp, hpp⟩ := hp
   exact present_by_step hp hpp (Step.projectNone (single_eq _ _) (hasPresent_noValue hpp))
     (not_element fun _ h => by cases h) (no_body rfl)
 
-theorem proj_two {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {o₁ o₂ : Outcome}
-    (h₁ : Two w ⟨Φ, e⟩ ∧ ((MayOut w ⟨Φ, e⟩ o₁ ∧ o₁.NoValue) ∨
-      ∃ j D m, MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧ w.ctx.prog.definitions[j.definition]? = some D ∧
-        D.member l = some m ∧ MayOut w ⟨j.frame l, m.expr⟩ o₁ ∧ Two w ⟨j.frame l, m.expr⟩))
-    (h₂ : Two w ⟨Φ, e⟩ ∧ ((MayOut w ⟨Φ, e⟩ o₂ ∧ o₂.NoValue) ∨
-      ∃ j D m, MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧ w.ctx.prog.definitions[j.definition]? = some D ∧
-        D.member l = some m ∧ MayOut w ⟨j.frame l, m.expr⟩ o₂ ∧ Two w ⟨j.frame l, m.expr⟩))
-    (hne : o₁ ≠ o₂) : MayBePresent w ⟨Φ, .project e l ds ty⟩ := by
+theorem proj_two (T : w.Tops) {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {o₁ o₂ : Outcome}
+    (h₁ : Two w ⟨Φ, e⟩ ∧ ((Late.MayOut w ⟨Φ, e⟩ o₁ ∧ o₁.NoValue) ∨
+      ∃ j D m, Late.MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧ w.ctx.prog.definitions[j.definition]? = some D ∧
+        D.member l = some m ∧ Late.MayOut w ⟨j.frame l, m.expr⟩ o₁ ∧ Two w ⟨j.frame l, m.expr⟩))
+    (h₂ : Two w ⟨Φ, e⟩ ∧ ((Late.MayOut w ⟨Φ, e⟩ o₂ ∧ o₂.NoValue) ∨
+      ∃ j D m, Late.MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧ w.ctx.prog.definitions[j.definition]? = some D ∧
+        D.member l = some m ∧ Late.MayOut w ⟨j.frame l, m.expr⟩ o₂ ∧ Two w ⟨j.frame l, m.expr⟩))
+    (hne : o₁ ≠ o₂) : Late.MayBePresent w ⟨Φ, .project e l ds ty⟩ := by
+  by_cases hcut : w.CutAt Φ e
+  · exact proj_none (T hcut.1 _ hcut.2)
   obtain ⟨hT, h₁⟩ := h₁
   obtain ⟨-, h₂⟩ := h₂
   rcases h₁ with ⟨ha₁, hn₁⟩ | ⟨j₁, D₁, m₁, hj₁, hD₁, hm₁, ho₁, hT₁⟩ <;>
@@ -86,19 +91,19 @@ theorem proj_two {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {
       rw [hm₁] at hm₂
       cases hm₂
       obtain ⟨p, hp, hpp⟩ := hT₁ _ _ ho₁ ho₂ hne
-      exact ⟨p, MayOut.step (AStep.member hj₁ hD₁ hm₁ (single_eq _ _)) (single_reads hp _), hpp⟩
+      exact ⟨p, Late.MayOut.step (Late.AStep.member hj₁ hD₁ hm₁ (single_eq _ _) fun h => absurd h hcut) (single_reads hp _), hpp⟩
     · exact proj_none (hT _ _ hj₁ hj₂ (fun h => hj (by cases h; rfl)))
 
 /-! ## `first` and `last` -/
 
 theorem first_view {M : Memo} {Φ : Frame} {l : Expr} {rs : List Place} {o : Outcome}
-    (hA : AStep w M ⟨Φ, .first l⟩ rs o)
-    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → MayOut w r o') (hT : ∀ r ∈ rs, Two w r) :
-    Two w ⟨Φ, l⟩ ∧ ((MayOut w ⟨Φ, l⟩ o ∧ o.NoValue) ∨
-      ∃ v, MayOut w ⟨Φ, l⟩ (.val v) ∧ ((v.asList? = some [] ∧ o = w.ctx.raise Φ .listNotEmpty) ∨
+    (hA : Late.AStep w M ⟨Φ, .first l⟩ rs o)
+    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → Late.MayOut w r o') (hT : ∀ r ∈ rs, Two w r) :
+    Two w ⟨Φ, l⟩ ∧ ((Late.MayOut w ⟨Φ, l⟩ o ∧ o.NoValue) ∨
+      ∃ v, Late.MayOut w ⟨Φ, l⟩ (.val v) ∧ ((v.asList? = some [] ∧ o = w.ctx.raise Φ .listNotEmpty) ∨
         ∃ t ts, v.asList? = some (t :: ts) ∧ ElemOut w t o)) := by
   cases hA with
-  | step hS _ _ _ =>
+  | step hS _ _ =>
     cases hS with
     | first hl hv hF =>
       exact ⟨hT _ (by simp), Or.inr ⟨_, hr _ (by simp) _ hl, Or.inr ⟨_, _, hv,
@@ -110,20 +115,22 @@ theorem first_view {M : Memo} {Φ : Frame} {l : Expr} {rs : List Place} {o : Out
       elemOut_of_forces hF (fun r hm => List.mem_cons_of_mem _ hm) hr hT⟩⟩⟩
   | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
 
-theorem first_none {Φ : Frame} {l : Expr} (hp : MayBePresent w ⟨Φ, l⟩) :
-    MayBePresent w ⟨Φ, .first l⟩ := by
+theorem first_none {Φ : Frame} {l : Expr} (hp : Late.MayBePresent w ⟨Φ, l⟩) :
+    Late.MayBePresent w ⟨Φ, .first l⟩ := by
   obtain ⟨p, hp, hpp⟩ := hp
   exact present_by_step hp hpp (Step.firstNone (single_eq _ _) (hasPresent_noValue hpp))
     (not_element fun _ h => by cases h) (no_body rfl)
 
-theorem first_two {Φ : Frame} {l : Expr} {o₁ o₂ : Outcome}
-    (h₁ : Two w ⟨Φ, l⟩ ∧ ((MayOut w ⟨Φ, l⟩ o₁ ∧ o₁.NoValue) ∨
-      ∃ v, MayOut w ⟨Φ, l⟩ (.val v) ∧ ((v.asList? = some [] ∧ o₁ = w.ctx.raise Φ .listNotEmpty) ∨
+theorem first_two (T : w.Tops) {Φ : Frame} {l : Expr} {o₁ o₂ : Outcome}
+    (h₁ : Two w ⟨Φ, l⟩ ∧ ((Late.MayOut w ⟨Φ, l⟩ o₁ ∧ o₁.NoValue) ∨
+      ∃ v, Late.MayOut w ⟨Φ, l⟩ (.val v) ∧ ((v.asList? = some [] ∧ o₁ = w.ctx.raise Φ .listNotEmpty) ∨
         ∃ t ts, v.asList? = some (t :: ts) ∧ ElemOut w t o₁)))
-    (h₂ : Two w ⟨Φ, l⟩ ∧ ((MayOut w ⟨Φ, l⟩ o₂ ∧ o₂.NoValue) ∨
-      ∃ v, MayOut w ⟨Φ, l⟩ (.val v) ∧ ((v.asList? = some [] ∧ o₂ = w.ctx.raise Φ .listNotEmpty) ∨
+    (h₂ : Two w ⟨Φ, l⟩ ∧ ((Late.MayOut w ⟨Φ, l⟩ o₂ ∧ o₂.NoValue) ∨
+      ∃ v, Late.MayOut w ⟨Φ, l⟩ (.val v) ∧ ((v.asList? = some [] ∧ o₂ = w.ctx.raise Φ .listNotEmpty) ∨
         ∃ t ts, v.asList? = some (t :: ts) ∧ ElemOut w t o₂)))
-    (hne : o₁ ≠ o₂) : MayBePresent w ⟨Φ, .first l⟩ := by
+    (hne : o₁ ≠ o₂) : Late.MayBePresent w ⟨Φ, .first l⟩ := by
+  by_cases hcut : w.CutAt Φ l
+  · exact first_none (T hcut.1 _ hcut.2)
   obtain ⟨hT, h₁⟩ := h₁
   obtain ⟨-, h₂⟩ := h₂
   rcases h₁ with ⟨ha₁, hn₁⟩ | ⟨v₁, hl₁, hc₁⟩ <;> rcases h₂ with ⟨ha₂, hn₂⟩ | ⟨v₂, hl₂, hc₂⟩
@@ -142,17 +149,17 @@ theorem first_two {Φ : Frame} {l : Expr} {o₁ o₂ : Outcome}
       · rw [he₁] at he₂
         cases he₂
         obtain ⟨e, Ψ, p, rfl, hp, hpp⟩ := elemOut_two ht₁ ht₂ hne
-        exact ⟨p, MayOut.step (AStep.head hl₁ he₁ forces_single) (single_reads hp _), hpp⟩
+        exact ⟨p, Late.MayOut.step (Late.AStep.head hl₁ he₁ forces_single hcut) (single_reads hp _), hpp⟩
     · exact first_none (hT _ _ hl₁ hl₂ (fun h => hv (by cases h; rfl)))
 
 theorem last_view {M : Memo} {Φ : Frame} {l : Expr} {rs : List Place} {o : Outcome}
-    (hA : AStep w M ⟨Φ, .last l⟩ rs o)
-    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → MayOut w r o') (hT : ∀ r ∈ rs, Two w r) :
-    Two w ⟨Φ, l⟩ ∧ ((MayOut w ⟨Φ, l⟩ o ∧ o.NoValue) ∨
-      ∃ v, MayOut w ⟨Φ, l⟩ (.val v) ∧ ((v.asList? = some [] ∧ o = w.ctx.raise Φ .listNotEmpty) ∨
+    (hA : Late.AStep w M ⟨Φ, .last l⟩ rs o)
+    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → Late.MayOut w r o') (hT : ∀ r ∈ rs, Two w r) :
+    Two w ⟨Φ, l⟩ ∧ ((Late.MayOut w ⟨Φ, l⟩ o ∧ o.NoValue) ∨
+      ∃ v, Late.MayOut w ⟨Φ, l⟩ (.val v) ∧ ((v.asList? = some [] ∧ o = w.ctx.raise Φ .listNotEmpty) ∨
         ∃ ts t, v.asList? = some ts ∧ ts.getLast? = some t ∧ ElemOut w t o)) := by
   cases hA with
-  | step hS _ _ _ =>
+  | step hS _ _ =>
     cases hS with
     | last hl hv ht hF =>
       exact ⟨hT _ (by simp), Or.inr ⟨_, hr _ (by simp) _ hl, Or.inr ⟨_, _, hv, ht,
@@ -164,20 +171,22 @@ theorem last_view {M : Memo} {Φ : Frame} {l : Expr} {rs : List Place} {o : Outc
       elemOut_of_forces hF (fun r hm => List.mem_cons_of_mem _ hm) hr hT⟩⟩⟩
   | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
 
-theorem last_none {Φ : Frame} {l : Expr} (hp : MayBePresent w ⟨Φ, l⟩) :
-    MayBePresent w ⟨Φ, .last l⟩ := by
+theorem last_none {Φ : Frame} {l : Expr} (hp : Late.MayBePresent w ⟨Φ, l⟩) :
+    Late.MayBePresent w ⟨Φ, .last l⟩ := by
   obtain ⟨p, hp, hpp⟩ := hp
   exact present_by_step hp hpp (Step.lastNone (single_eq _ _) (hasPresent_noValue hpp))
     (not_element fun _ h => by cases h) (no_body rfl)
 
-theorem last_two {Φ : Frame} {l : Expr} {o₁ o₂ : Outcome}
-    (h₁ : Two w ⟨Φ, l⟩ ∧ ((MayOut w ⟨Φ, l⟩ o₁ ∧ o₁.NoValue) ∨
-      ∃ v, MayOut w ⟨Φ, l⟩ (.val v) ∧ ((v.asList? = some [] ∧ o₁ = w.ctx.raise Φ .listNotEmpty) ∨
+theorem last_two (T : w.Tops) {Φ : Frame} {l : Expr} {o₁ o₂ : Outcome}
+    (h₁ : Two w ⟨Φ, l⟩ ∧ ((Late.MayOut w ⟨Φ, l⟩ o₁ ∧ o₁.NoValue) ∨
+      ∃ v, Late.MayOut w ⟨Φ, l⟩ (.val v) ∧ ((v.asList? = some [] ∧ o₁ = w.ctx.raise Φ .listNotEmpty) ∨
         ∃ ts t, v.asList? = some ts ∧ ts.getLast? = some t ∧ ElemOut w t o₁)))
-    (h₂ : Two w ⟨Φ, l⟩ ∧ ((MayOut w ⟨Φ, l⟩ o₂ ∧ o₂.NoValue) ∨
-      ∃ v, MayOut w ⟨Φ, l⟩ (.val v) ∧ ((v.asList? = some [] ∧ o₂ = w.ctx.raise Φ .listNotEmpty) ∨
+    (h₂ : Two w ⟨Φ, l⟩ ∧ ((Late.MayOut w ⟨Φ, l⟩ o₂ ∧ o₂.NoValue) ∨
+      ∃ v, Late.MayOut w ⟨Φ, l⟩ (.val v) ∧ ((v.asList? = some [] ∧ o₂ = w.ctx.raise Φ .listNotEmpty) ∨
         ∃ ts t, v.asList? = some ts ∧ ts.getLast? = some t ∧ ElemOut w t o₂)))
-    (hne : o₁ ≠ o₂) : MayBePresent w ⟨Φ, .last l⟩ := by
+    (hne : o₁ ≠ o₂) : Late.MayBePresent w ⟨Φ, .last l⟩ := by
+  by_cases hcut : w.CutAt Φ l
+  · exact last_none (T hcut.1 _ hcut.2)
   obtain ⟨hT, h₁⟩ := h₁
   obtain ⟨-, h₂⟩ := h₂
   rcases h₁ with ⟨ha₁, hn₁⟩ | ⟨v₁, hl₁, hc₁⟩ <;> rcases h₂ with ⟨ha₂, hn₂⟩ | ⟨v₂, hl₂, hc₂⟩
@@ -200,7 +209,7 @@ theorem last_two {Φ : Frame} {l : Expr} {o₁ o₂ : Outcome}
         rw [hl₁'] at hl₂'
         cases hl₂'
         obtain ⟨e, Ψ, p, rfl, hp, hpp⟩ := elemOut_two ht₁ ht₂ hne
-        exact ⟨p, MayOut.step (AStep.tail hl₁ he₁ hl₁' forces_single) (single_reads hp _), hpp⟩
+        exact ⟨p, Late.MayOut.step (Late.AStep.tail hl₁ he₁ hl₁' forces_single hcut) (single_reads hp _), hpp⟩
     · exact last_none (hT _ _ hl₁ hl₂ (fun h => hv (by cases h; rfl)))
 
 /-! ## `unique` and `index` -/
@@ -222,24 +231,24 @@ theorem gets_index {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M 
 
 /-- The outcomes that `Keys` reads from outcomes of the world are outcomes that `KeysW` reads. -/
 theorem keysWC_of_keys {M : Memo} {rs : List Place}
-    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → MayOut w r o') :
+    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → Late.MayOut w r o') :
     ∀ {ts : List Thunk} {rs' : List Place} {os : List Outcome}, Keys w.ctx M ts rs' os →
-      (∀ r ∈ rs', r ∈ rs) → KeysW w ts rs' os
-  | _, _, _, .nil, _ => KeysW.nil
+      (∀ r ∈ rs', r ∈ rs) → Late.KeysW w ts rs' os
+  | _, _, _, .nil, _ => Late.KeysW.nil
   | _, _, _, .cons hF hp hk hr', hsub => by
     obtain ⟨hF', rfl⟩ := forceOutC_of_forces hF (fun r hm => hsub r (by simp [hm])) hr
-    exact KeysW.cons hF' hp (Gets.length_eq hk)
+    exact Late.KeysW.cons hF' hp (Gets.length_eq hk)
       (fun n p x hpn hx => hr p (hsub p (by simp [List.mem_of_getElem? hpn]))
         x (gets_index hk n p x hpn hx))
       (keysWC_of_keys hr hr' (fun r hm => hsub r (by simp [hm])))
   | _, _, _, .none hF hn hr', hsub => by
     obtain ⟨hF', rfl⟩ := forceOutC_of_forces hF (fun r hm => hsub r (by simp [hm])) hr
-    exact KeysW.none hF' hn (keysWC_of_keys hr hr' (fun r hm => hsub r (by simp [hm])))
+    exact Late.KeysW.none hF' hn (keysWC_of_keys hr hr' (fun r hm => hsub r (by simp [hm])))
 
 /-- Two different outcomes of forcing one thunk: its place may have a `present` source, and forcing
 it may give that. -/
-theorem forceOut_two {t : Thunk} {a b : Outcome} (ha : ForceOut w t a) (hb : ForceOut w t b)
-    (hne : a ≠ b) (hT : ∀ r ∈ t.reads, Two w r) : ∃ p, ForceOut w t p ∧ p.HasPresent := by
+theorem forceOut_two {t : Thunk} {a b : Outcome} (ha : Late.ForceOut w t a) (hb : Late.ForceOut w t b)
+    (hne : a ≠ b) (hT : ∀ r ∈ t.reads, Two w r) : ∃ p, Late.ForceOut w t p ∧ p.HasPresent := by
   cases ha with
   | ready =>
     cases hb with
@@ -248,7 +257,7 @@ theorem forceOut_two {t : Thunk} {a b : Outcome} (ha : ForceOut w t a) (hb : For
     cases hb with
     | pending hb =>
       obtain ⟨p, hp, hpp⟩ := hT _ (by simp [Thunk.reads]) _ _ ha hb hne
-      exact ⟨p, ForceOut.pending hp, hpp⟩
+      exact ⟨p, Late.ForceOut.pending hp, hpp⟩
 
 /-- Two lists of one length that differ differ at an index. -/
 theorem list_diff {α : Type} {a b : List α} (hl : a.length = b.length) (hne : a ≠ b) :
@@ -273,8 +282,8 @@ theorem list_diff {α : Type} {a b : List α} (hl : a.length = b.length) (hne : 
 outcomes differ may have a `present` source, and `KeysW` may read that. -/
 theorem keysW_two :
     ∀ {ts : List Thunk} {rs₁ rs₂ : List Place} {os₁ os₂ : List Outcome},
-      KeysW w ts rs₁ os₁ → KeysW w ts rs₂ os₂ → (∀ r ∈ rs₁, Two w r) → os₁ ≠ os₂ →
-      ∃ rs₃ os₃, KeysW w ts rs₃ os₃ ∧ ∃ x ∈ os₃, x.HasPresent
+      Late.KeysW w ts rs₁ os₁ → Late.KeysW w ts rs₂ os₂ → (∀ r ∈ rs₁, Two w r) → os₁ ≠ os₂ →
+      ∃ rs₃ os₃, Late.KeysW w ts rs₃ os₃ ∧ ∃ x ∈ os₃, x.HasPresent
   | _, _, _, _, _, .nil, .nil, _, hne => absurd rfl hne
   | _, _, _, _, _, .cons hf₁ hp₁ hl₁ hk₁ hr₁, .cons hf₂ hp₂ hl₂ hk₂ hr₂, hT, hne => by
     rename_i t rest j₁ ps₁ rr₁ oks₁ os₁ j₂ ps₂ rr₂ oks₂ os₂
@@ -287,7 +296,7 @@ theorem keysW_two :
         have hne' : os₁ ≠ os₂ := fun h => hne (by rw [h])
         obtain ⟨rs₃, os₃, hK, x, hx, hxp⟩ :=
           keysW_two hr₁ hr₂ (fun r hm => hT r (by simp [hm])) hne'
-        exact ⟨_, _, KeysW.cons hf₁ hp₁ hl₁ hk₁ hK, x, by simp [hx], hxp⟩
+        exact ⟨_, _, Late.KeysW.cons hf₁ hp₁ hl₁ hk₁ hK, x, by simp [hx], hxp⟩
       · obtain ⟨n, a, b, ha, hb, hab⟩ := list_diff (hl₁.trans hl₂.symm) hoks
         obtain ⟨p, hpn⟩ : ∃ p, ps₁[n]? = some p := by
           have hlt : n < ps₁.length := by
@@ -296,7 +305,7 @@ theorem keysW_two :
           exact ⟨ps₁[n], List.getElem?_eq_getElem hlt⟩
         have hpT : Two w p := hT p (by simp [List.mem_of_getElem? hpn])
         obtain ⟨q, hq, hqp⟩ := hpT _ _ (hk₁ n p a hpn ha) (hk₂ n p b hpn hb) hab
-        refine ⟨_, _, KeysW.cons (oks := oks₁.set n q) hf₁ hp₁ (by rw [List.length_set]; exact hl₁) ?_ hr₁, q, ?_, hqp⟩
+        refine ⟨_, _, Late.KeysW.cons (oks := oks₁.set n q) hf₁ hp₁ (by rw [List.length_set]; exact hl₁) ?_ hr₁, q, ?_, hqp⟩
         · intro n' p' x hp' hx
           by_cases hn : n' = n
           · subst hn
@@ -312,15 +321,15 @@ theorem keysW_two :
           exact Or.inr (Or.inl (List.mem_iff_getElem?.mpr ⟨n, List.getElem?_set_self hlt⟩))
     · obtain ⟨p, hp, hpp⟩ := forceOut_two hf₁ hf₂ (fun h => hj (by cases h; rfl))
         (fun r hm => hT r (by simp [hm]))
-      exact ⟨_, _, KeysW.none hp (hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
+      exact ⟨_, _, Late.KeysW.none hp (hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
   | _, _, _, _, _, .cons hf₁ hp₁ hl₁ hk₁ hr₁, .none hf₂ hn₂ hr₂, hT, hne => by
     obtain ⟨p, hp, hpp⟩ := forceOut_two hf₁ hf₂ (fun h => hn₂ _ h.symm)
       (fun r hm => hT r (by simp [hm]))
-    exact ⟨_, _, KeysW.none hp (hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
+    exact ⟨_, _, Late.KeysW.none hp (hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
   | _, _, _, _, _, .none hf₁ hn₁ hr₁, .cons hf₂ hp₂ hl₂ hk₂ hr₂, hT, hne => by
     obtain ⟨p, hp, hpp⟩ := forceOut_two hf₁ hf₂ (hn₁ _)
       (fun r hm => hT r (by simp [hm]))
-    exact ⟨_, _, KeysW.none hp (hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
+    exact ⟨_, _, Late.KeysW.none hp (hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
   | _, _, _, _, _, .none hf₁ hn₁ hr₁, .none hf₂ hn₂ hr₂, hT, hne => by
     rename_i t rest o₁ rr₁ os₁ o₂ rr₂ os₂
     by_cases ho : o₁ = o₂
@@ -328,21 +337,21 @@ theorem keysW_two :
       have hne' : os₁ ≠ os₂ := fun h => hne (by rw [h])
       obtain ⟨rs₃, os₃, hK, x, hx, hxp⟩ :=
         keysW_two hr₁ hr₂ (fun r hm => hT r (by simp [hm])) hne'
-      exact ⟨_, _, KeysW.none hf₁ hn₁ hK, x, by simp [hx], hxp⟩
+      exact ⟨_, _, Late.KeysW.none hf₁ hn₁ hK, x, by simp [hx], hxp⟩
     · obtain ⟨p, hp, hpp⟩ := forceOut_two hf₁ hf₂ ho (fun r hm => hT r (by simp [hm]))
-      exact ⟨_, _, KeysW.none hp (hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
+      exact ⟨_, _, Late.KeysW.none hp (hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
 
 /-- The ways of `unique` and `index`: the list has no value, which is the outcome; or the outcome is
 what `KeysW` reads of a list it may be. -/
 theorem keys_view {M : Memo} {Φ : Frame} {x l : Expr} {b : Bool} {rs : List Place} {o : Outcome}
-    (hA : AStep w M ⟨Φ, x⟩ rs o) (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
-    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → MayOut w r o') (hT : ∀ r ∈ rs, Two w r) :
-    Two w ⟨Φ, l⟩ ∧ ((MayOut w ⟨Φ, l⟩ o ∧ o.NoValue) ∨
-      ∃ v ts rs' os, MayOut w ⟨Φ, l⟩ (.val v) ∧ v.asList? = some ts ∧ KeysW w ts rs' os ∧
+    (hA : Late.AStep w M ⟨Φ, x⟩ rs o) (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
+    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → Late.MayOut w r o') (hT : ∀ r ∈ rs, Two w r) :
+    Two w ⟨Φ, l⟩ ∧ ((Late.MayOut w ⟨Φ, l⟩ o ∧ o.NoValue) ∨
+      ∃ v ts rs' os, Late.MayOut w ⟨Φ, l⟩ (.val v) ∧ v.asList? = some ts ∧ Late.KeysW w ts rs' os ∧
         (∀ r ∈ rs', Two w r) ∧ strict os (keyedOut w.ctx Φ b) = some o) := by
   rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · cases hA with
-    | step hS _ _ _ =>
+    | step hS _ _ =>
       cases hS with
       | unique hl hv hK ho =>
         exact ⟨hT _ (by simp), Or.inr ⟨_, _, _, _, hr _ (by simp) _ hl, hv,
@@ -354,7 +363,7 @@ theorem keys_view {M : Memo} {Φ : Frame} {x l : Expr} {b : Bool} {rs : List Pla
       exact ⟨hT _ (by simp), Or.inr ⟨_, _, _, _, hl, hv, hK,
         fun r hm => hT r (List.mem_cons_of_mem _ hm), ho⟩⟩
   · cases hA with
-    | step hS _ _ _ =>
+    | step hS _ _ =>
       cases hS with
       | index hl hv hK ho =>
         exact ⟨hT _ (by simp), Or.inr ⟨_, _, _, _, hr _ (by simp) _ hl, hv,
@@ -368,7 +377,7 @@ theorem keys_view {M : Memo} {Φ : Frame} {x l : Expr} {b : Bool} {rs : List Pla
 
 theorem keys_none {Φ : Frame} {x l : Expr} {b : Bool}
     (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
-    (hp : MayBePresent w ⟨Φ, l⟩) : MayBePresent w ⟨Φ, x⟩ := by
+    (hp : Late.MayBePresent w ⟨Φ, l⟩) : Late.MayBePresent w ⟨Φ, x⟩ := by
   obtain ⟨p, hp, hpp⟩ := hp
   rcases hx with ⟨rfl, -⟩ | ⟨rfl, -⟩
   · exact present_by_step hp hpp (Step.uniqueNone (single_eq _ _) (hasPresent_noValue hpp))
@@ -376,15 +385,17 @@ theorem keys_none {Φ : Frame} {x l : Expr} {b : Bool}
   · exact present_by_step hp hpp (Step.indexNone (single_eq _ _) (hasPresent_noValue hpp))
       (not_element fun _ h => by cases h) (no_body rfl)
 
-theorem keys_two {Φ : Frame} {x l : Expr} {b : Bool} {o₁ o₂ : Outcome}
+theorem keys_two (T : w.Tops) {Φ : Frame} {x l : Expr} {b : Bool} {o₁ o₂ : Outcome}
     (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
-    (h₁ : Two w ⟨Φ, l⟩ ∧ ((MayOut w ⟨Φ, l⟩ o₁ ∧ o₁.NoValue) ∨
-      ∃ v ts rs' os, MayOut w ⟨Φ, l⟩ (.val v) ∧ v.asList? = some ts ∧ KeysW w ts rs' os ∧
+    (h₁ : Two w ⟨Φ, l⟩ ∧ ((Late.MayOut w ⟨Φ, l⟩ o₁ ∧ o₁.NoValue) ∨
+      ∃ v ts rs' os, Late.MayOut w ⟨Φ, l⟩ (.val v) ∧ v.asList? = some ts ∧ Late.KeysW w ts rs' os ∧
         (∀ r ∈ rs', Two w r) ∧ strict os (keyedOut w.ctx Φ b) = some o₁))
-    (h₂ : Two w ⟨Φ, l⟩ ∧ ((MayOut w ⟨Φ, l⟩ o₂ ∧ o₂.NoValue) ∨
-      ∃ v ts rs' os, MayOut w ⟨Φ, l⟩ (.val v) ∧ v.asList? = some ts ∧ KeysW w ts rs' os ∧
+    (h₂ : Two w ⟨Φ, l⟩ ∧ ((Late.MayOut w ⟨Φ, l⟩ o₂ ∧ o₂.NoValue) ∨
+      ∃ v ts rs' os, Late.MayOut w ⟨Φ, l⟩ (.val v) ∧ v.asList? = some ts ∧ Late.KeysW w ts rs' os ∧
         (∀ r ∈ rs', Two w r) ∧ strict os (keyedOut w.ctx Φ b) = some o₂))
-    (hne : o₁ ≠ o₂) : MayBePresent w ⟨Φ, x⟩ := by
+    (hne : o₁ ≠ o₂) : Late.MayBePresent w ⟨Φ, x⟩ := by
+  by_cases hcut : w.CutAt Φ l
+  · exact keys_none hx (T hcut.1 _ hcut.2)
   obtain ⟨hT, h₁⟩ := h₁
   obtain ⟨-, h₂⟩ := h₂
   rcases h₁ with ⟨ha₁, hn₁⟩ | ⟨v₁, ts₁, rs₁, os₁, hl₁, hv₁, hK₁, hT₁, ho₁⟩ <;>
@@ -410,7 +421,7 @@ theorem keys_two {Φ : Frame} {x l : Expr} {b : Bool} {o₁ o₂ : Outcome}
       have hs : strict os₃ (keyedOut w.ctx Φ b) = some o₃ := by
         simp only [strict, hnv]
         exact ho₃
-      exact ⟨o₃, MayOut.step (M := fun _ => none) (AStep.keys hx hl₁ hv₁ hK₃ hs) (none_reads _),
+      exact ⟨o₃, Late.MayOut.step (M := fun _ => none) (Late.AStep.keys hx hl₁ hv₁ hK₃ hs hcut) (none_reads _),
         strict_hasPresent hs hy hyp⟩
     · exact keys_none hx (hT _ _ hl₁ hl₂ (fun h => hv (by cases h; rfl)))
 

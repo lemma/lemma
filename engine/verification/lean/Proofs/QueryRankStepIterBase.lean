@@ -17,14 +17,14 @@ namespace QueryDepthW
 
 namespace Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- An element of the list of `⟨Φ, l⟩`: a good thunk below it, of the type of the elements of every
 list type of `l`. -/
 def RKI.ElemOK (w : World) (A : Annotations) (Φ : Frame) (l : Expr) (t : Thunk) : Prop :=
-  GoodT w A ⟨Φ, l⟩ t ∧ ∀ (d : Nat) (Γ : Scope) (ns : List Nat) (al : Ann) (E : Elem),
-    PlaceTyW w.ctx.prog A ⟨Φ, l⟩ d Γ ns al → Typed w.ctx.prog Γ l (.list E) →
-    ThunkTyW w.ctx.prog A Φ t (.elem E) 0
+  GoodT w A ⟨Φ, l⟩ t ∧ ∀ (d : Nat) (Γ : Scope) (al : Ann) (E : Elem),
+    PlaceTyW w.ctx.prog A ⟨Φ, l⟩ d Γ al → Typed w.ctx.prog Γ l (.list E) →
+    ThunkTyW w.ctx.prog A Φ t (.elem E)
 
 /-- The elements of a good value that is a list are good thunks below its place. -/
 theorem RKI.goodV_elems {κ : Place} {v : Value} {ts : List Thunk} (h : GoodV w A κ v)
@@ -43,7 +43,7 @@ theorem RKI.goodV_elems {κ : Place} {v : Value} {ts : List Thunk} (h : GoodV w 
   | _ => simp [Value.asList?] at hv
 
 /-- The elements of a list that the operand of a good list operator may have. -/
-theorem RKI.elems (H : TS.Hyp w A L) {Φ : Frame} {e l b : Expr} {v : Value} {ts : List Thunk}
+theorem RKI.elems (H : TS.Hyp w A) {Φ : Frame} {e l b : Expr} {v : Value} {ts : List Thunk}
     (hg : GoodP w A ⟨Φ, e⟩) (hb : e.bodyOp? = some (l, b)) (hm : MayOut w ⟨Φ, l⟩ (.val v))
     (hR : RKOut w A ⟨Φ, l⟩ (.val v)) (hv : v.asList? = some ts) :
     ∀ t ∈ ts, RKI.ElemOK w A Φ l t := by
@@ -51,15 +51,15 @@ theorem RKI.elems (H : TS.Hyp w A L) {Φ : Frame} {e l b : Expr} {v : Value} {ts
   have hok := TS.mayOut_ok H hm
   intro t ht
   exact ⟨RKI.goodV_elems (hR hgl v rfl) hv t ht,
-    fun d Γ ns al E hP hT => (TS.operand_elems hok hv hP hT).2 t ht⟩
+    fun d Γ al E hP hT => TS.operand_elems hok hv hP hT t ht⟩
 
 /-- The body of a good list operator, at an element of its list at a position other than `0`, is
 good and below it. -/
-theorem RKI.body_pos (H : TS.Hyp w A L) {Φ : Frame} {e l b : Expr} {t : Thunk} {j : Nat}
+theorem RKI.body_pos (H : TS.Hyp w A) {Φ : Frame} {e l b : Expr} {t : Thunk} {j : Nat}
     (hg : GoodP w A ⟨Φ, e⟩) (hb : e.bodyOp? = some (l, b)) (ht : RKI.ElemOK w A Φ l t)
     (hj : j ≠ 0) :
     GoodP w A ⟨Φ.extend e t j, b⟩ ∧ μ w A ⟨Φ.extend e t j, b⟩ < μ w A ⟨Φ, e⟩ := by
-  have hR := H.setup.planned.haccepted.hranked
+  have hR := H.setup.planned.hranked
   have hse := Expr.not_sizeOf_of_bodyOp hb
   obtain ⟨hne, hF⟩ := hg.inv
   have hnl : ¬ LeafW w ⟨Φ, e⟩ :=
@@ -69,7 +69,7 @@ theorem RKI.body_pos (H : TS.Hyp w A L) {Φ : Frame} {e l b : Expr} {t : Thunk} 
       TiedW w A ⟨Φ.extend e t j, b⟩ pa.rank pa.layer ∧
       (pa.rank < r ∨ (pa.rank = r ∧ pa.layer < l')) := by
     intro r l' h
-    obtain ⟨d, Γ, ns, ops, a, hd, hocc, hFT, h1, h2⟩ := tiedW_inv hse h
+    obtain ⟨d, Γ, ops, a, hd, hocc, hFT, h1, h2⟩ := tiedW_inv hse h
     have hr := hocc.ranked hR
     have hl := hr.length_eq
     rw [Expr.parts_of_bodyOp hb] at hl
@@ -77,11 +77,11 @@ theorem RKI.body_pos (H : TS.Hyp w A L) {Φ : Frame} {e l b : Expr} {t : Thunk} 
       match hp : a.parts, hl with
       | [x, y], _ => exact ⟨x, y, rfl⟩
     obtain ⟨-, hbb, E, T₀, hT, hty, hrb⟩ := hr.body_inv hb hp
-    have hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ ns a := ⟨hocc.toOcc, hFT⟩
-    have hPl : PlaceTyW w.ctx.prog A ⟨Φ, l⟩ d Γ ns al := ⟨(OccR.operand hocc hb hp).toOcc, hFT⟩
-    have hF' : FrameTyW w.ctx.prog A (Φ.extend e t j) (Γ.push (.elem E)) (0 :: ns) :=
-      TS.frameW_extend_pos hFT (ht.2 d Γ ns al E hPl hT) (TS.elem_wf H hP hT) hj
-    have hocc' : OccR w.ctx.prog A d (Γ.push (.elem E)) (0 :: ns) ((al.rank, al.layer) :: ops)
+    have hP : PlaceTyW w.ctx.prog A ⟨Φ, e⟩ d Γ a := ⟨hocc.toOcc, hFT⟩
+    have hPl : PlaceTyW w.ctx.prog A ⟨Φ, l⟩ d Γ al := ⟨(OccR.operand hocc hb hp).toOcc, hFT⟩
+    have hF' : FrameTyW w.ctx.prog A (Φ.extend e t j) (Γ.push (.elem E)) :=
+      TS.frameW_extend_pos hFT (ht.2 d Γ al E hPl hT) (TS.elem_wf H hP hT) hj
+    have hocc' : OccR w.ctx.prog A d (Γ.push (.elem E)) ((al.rank, al.layer) :: ops)
         (Φ.extend e t j).operators (Φ.extend e t j).owner b ab := by
       have h1 : (Φ.extend e t j).operators = e :: Φ.operators := by
         simp [Frame.extend, Frame.operators, Frame.bound]
@@ -122,7 +122,7 @@ theorem RKI.body_pos (H : TS.Hyp w A L) {Φ : Frame} {e l b : Expr} {t : Thunk} 
 
 /-- The places of a body at the elements of the list of a good list operator are good and below
 it. -/
-theorem RKI.elementPlaces_good (H : TS.Hyp w A L) {Φ : Frame} {e l b : Expr} {ts : List Thunk}
+theorem RKI.elementPlaces_good (H : TS.Hyp w A) {Φ : Frame} {e l b : Expr} {ts : List Thunk}
     (hg : GoodP w A ⟨Φ, e⟩) (hb : e.bodyOp? = some (l, b))
     (hts : ∀ t ∈ ts, RKI.ElemOK w A Φ l t) :
     ∀ r ∈ elementPlaces e Φ ts b, GoodP w A r ∧ μ w A r < μ w A ⟨Φ, e⟩ := by
@@ -153,7 +153,7 @@ theorem RKI.forces {M : Memo} {t : Thunk} {rt : List Place} {o : Outcome} {κ π
       exact ⟨hgp, hlt'⟩
 
 /-- What `find` reads at the elements of its list, from a position of `1` or more, and gives. -/
-theorem RKI.finds (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {l cond : Expr}
+theorem RKI.finds (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l cond : Expr}
     (hg : GoodP w A ⟨Φ, .find l cond⟩) :
     ∀ {k : Nat} {ts : List Thunk} {rs : List Place} {o : Outcome},
       (∀ t ∈ ts, RKI.ElemOK w A Φ l t) → Finds w.ctx M (.find l cond) Φ cond k ts rs o → 1 ≤ k →

@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.SweepPlace
+public import Proofs.Machine.TrailNew
 
 /-! Every entry of the answer is for a place of a kind, or read by a later
 one (the last conjunct of `EvalLaw` and of `SweepLaw`), kept by the runs from a place. -/
@@ -11,6 +11,20 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Machine
 
 open Lemma.Link Lemma.Link.Lists Lemma.Ir
+
+open Classical in
+/-- An answer with places of the answer of reference has no more entries than it. -/
+theorem entries_le {c : Ctx} {E es : List Entry} (hE : IsAnswer c E) (hes : IsAnswer c es)
+    (hsub : ∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) : es.length ≤ E.length := by
+  have hsub' : (es.map (·.place)).toFinset ⊆ (E.map (·.place)).toFinset := by
+    intro x hx
+    simp only [List.mem_toFinset, List.mem_map] at hx ⊢
+    obtain ⟨e, he, rfl⟩ := hx
+    obtain ⟨e', he', hp⟩ := hsub e he
+    exact ⟨e', he', hp⟩
+  have h1 := Finset.card_le_card hsub'
+  rw [List.toFinset_card_of_nodup hes.1, List.toFinset_card_of_nodup hE.1] at h1
+  simpa using h1
 
 /-- Every entry is for a place of the kind `S`, or read by a later entry. -/
 def Claimed (S : Place → Prop) (es : List Entry) : Prop :=

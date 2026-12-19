@@ -24,11 +24,11 @@ namespace Lemma.Link.QueryClose
 open Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Ir.Closure Lemma.Link.QueryWorld
   Lemma.Ir.FramesSitedProof
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- **The loop of `canonicalize` of a place of a region below its innermost root `R` ends at a root
 of the class of `R`**: the root `R'` of the end, with `Place.path π' = R' ++ rest`. -/
-theorem loop_class (E : Env w A L) {T : List Key} (hG : GoodMet w T) {s s' : Nat}
+theorem loop_class (E : Env w A) {T : List Key} (hG : GoodMet w T) {s s' : Nat}
     {π π' : Place} (h : Loop w T s π s' π') :
     HoldF (Region w) π.frame → FixedIn w T s (Place.path π) →
       ∀ {R : Key}, R <+: Place.path π → (∀ n, RootAt (Place.path π) n → n ≤ R.length) →
@@ -145,7 +145,7 @@ theorem loop_class (E : Env w A L) {T : List Key} (hG : GoodMet w T) {s s' : Nat
 (`len > 0`) is not that of its node, and its canonical place `π'` with the innermost root `B` (a
 prefix of its path, the root of the node of `π'`): `ρ` is below `R`, `π'` is `ρ` with `R` swapped
 for `B`, and `R` is a root of the class of `B`. -/
-theorem done_route (E : Env w A L) {T : List Key} (hG : GoodMet w T) {ρ π' : Place}
+theorem done_route (E : Env w A) {T : List Key} (hG : GoodMet w T) {ρ π' : Place}
     (hd : Done w T ρ π') (hF : HoldF (Region w) ρ.frame) {len : Nat}
     (hinn : Innermost (Place.path ρ) len) (hlen : 0 < len) {B : Key}
     (hiB : Innermost (Place.path π') B.length) (hB : B <+: Place.path π') :

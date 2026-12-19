@@ -75,9 +75,9 @@ theorem s1_violate_node (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo :
   simp only [bind_ok]
 
 /-- The rule of `violate`. -/
-theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
-    {gl : Nat} {xs : List Expr} {ty : Ty} (henv : StepEnv ctx heap c L memo es)
+    {gl : Nat} {xs : List Expr} {ty : Ty} (henv : StepEnv ctx heap c memo es)
     (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.violate gl xs ty))
     (hHas : c.prog.HasExpr (.violate gl xs ty)) :
@@ -133,6 +133,7 @@ theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
       have hrs : HeapSpec.ReqSmall (.stated gl xs') := by
         simp only [List.length_map] at hxl
         simp only [HeapSpec.ReqSmall, HeapSpec.reqValueLens, List.mem_singleton, forall_eq]
+        have hmax : 4294967295 ≤ Usize.max := by scalar_tac
         omega
       obtain ⟨o, heap', hr, hpost⟩ := s1_spec_exists_pair
         (s1_raise hp hT rfl hwf hwe hroom (s1_env_small henv) hfr hreq hrs)
@@ -158,7 +159,7 @@ theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
       | violate hgets ho => exact ⟨_, rfl, hgets, ho⟩
 
 theorem StepRefines.violate_proof : StepRefines.violate :=
-  fun ctx heap c L memo es place π henv hπ hfam _ hHas _ => by
+  fun ctx heap c memo es place π henv hπ hfam _ hHas _ => by
   obtain ⟨Φ, e⟩ := π
   obtain ⟨hfr, hex⟩ := hπ
   cases e with

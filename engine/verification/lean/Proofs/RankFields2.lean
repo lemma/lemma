@@ -12,9 +12,9 @@ namespace Lemma.Ir
 open Classical
 
 theorem occR_child {P : Program} {A : Annotations} {d : Nat} {ow : Option Nat} {e : Expr} {a : Ann}
-    (hF : Ann.Fits a e) (ho : OccR P A d ⟨d, []⟩ [] [] [] ow e a) {F : Nat}
-    {c : Expr × Ann × Nat × Bool} (hc : c ∈ Expr.children F false a e) (hfl : c.2.2.2 = false) :
-    OccR P A d ⟨d, []⟩ [] [] [] ow c.1 c.2.1 := by
+    (hF : Ann.Fits a e) (ho : OccR P A d ⟨d, []⟩ [] [] ow e a)
+    {c : Expr × Ann × Bool} (hc : c ∈ Expr.children false a e) (hfl : c.2.2 = false) :
+    OccR P A d ⟨d, []⟩ [] [] ow c.1 c.2.1 := by
   have hpart := Expr.children_part hc
   cases hb : e.bodyOp? with
   | some v =>
@@ -40,32 +40,32 @@ theorem occR_child {P : Program} {A : Annotations} {d : Nat} {ow : Option Nat} {
     · exact OccR.part ho hpart hb hg
 
 theorem occFuel_occR {P : Program} {A : Annotations} {d : Nat} {ow : Option Nat} :
-    ∀ (n : Nat) (e : Expr) (F : Nat) (a : Ann), Ann.Fits a e →
-      OccR P A d ⟨d, []⟩ [] [] [] ow e a →
-      ∀ x ∈ Expr.occFuel n F false a e, x.2.2.1 = false →
-        OccR P A d ⟨d, []⟩ [] [] [] ow x.1 x.2.2.2
-  | 0, e, F, a, _, _, x, h, _ => by simp [Expr.occFuel] at h
-  | k + 1, e, F, a, hF, ho, x, h, hx => by
+    ∀ (n : Nat) (e : Expr) (a : Ann), Ann.Fits a e →
+      OccR P A d ⟨d, []⟩ [] [] ow e a →
+      ∀ x ∈ Expr.occFuel n false a e, x.2.1 = false →
+        OccR P A d ⟨d, []⟩ [] [] ow x.1 x.2.2
+  | 0, e, a, _, _, x, h, _ => by simp [Expr.occFuel] at h
+  | k + 1, e, a, hF, ho, x, h, hx => by
     rw [Expr.occFuel_succ] at h
     rcases List.mem_cons.mp h with rfl | h
     · exact ho
     · obtain ⟨c, hc, hxc⟩ := List.mem_flatMap.mp h
-      have hfl : c.2.2.2 = false := by
+      have hfl : c.2.2 = false := by
         by_contra hne
-        have : c.2.2.2 = true := by simpa using hne
+        have : c.2.2 = true := by simpa using hne
         rw [this] at hxc
-        rw [Expr.occFuel_flag_true k _ _ _ x hxc] at hx
+        rw [Expr.occFuel_flag_true k _ _ x hxc] at hx
         exact absurd hx (by simp)
-      exact occFuel_occR k c.1 _ c.2.1 (Expr.fits_child hF hc) (occR_child hF ho hc hfl) x
+      exact occFuel_occR k c.1 c.2.1 (Expr.fits_child hF hc) (occR_child hF ho hc hfl) x
         (by rw [hfl] at hxc; exact hxc) hx
 
 /-- An occurrence that no list operator's body holds, of a root of a definition, is tied. -/
 theorem occR_of_occ {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {d : Nat}
     {D : Definition} (hD : c.prog.definitions[d]? = some D) {r : Option Nat × Expr × Ann}
-    (hr : r ∈ D.rootsOf A d) {o : Expr × Nat × Bool × Ann} (ho : o ∈ Expr.occ 0 r.2.2 r.2.1)
-    (hfl : o.2.2.1 = false) : OccR c.prog A d ⟨d, []⟩ [] [] [] r.1 o.1 o.2.2.2 := by
+    (hr : r ∈ D.rootsOf A d) {o : Expr × Bool × Ann} (ho : o ∈ Expr.occ r.2.2 r.2.1)
+    (hfl : o.2.1 = false) : OccR c.prog A d ⟨d, []⟩ [] [] r.1 o.1 o.2.2 := by
   have hfit := hS.shaped d D hD r.2 (List.mem_map_of_mem hr)
-  have hroot : OccR c.prog A d ⟨d, []⟩ [] [] [] r.1 r.2.1 r.2.2 := by
+  have hroot : OccR c.prog A d ⟨d, []⟩ [] [] r.1 r.2.1 r.2.2 := by
     unfold Definition.rootsOf at hr
     rcases List.mem_append.mp hr with hr | hr
     · obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hr
@@ -73,7 +73,7 @@ theorem occR_of_occ {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {d : 
     · obtain ⟨t, ht, hr'⟩ := List.mem_flatMap.mp hr
       obtain ⟨r', hr'', rfl⟩ := List.mem_map.mp hr'
       exact OccR.size hD ht hr''
-  exact occFuel_occR _ r.2.1 0 r.2.2 hfit hroot o ho hfl
+  exact occFuel_occR _ r.2.1 r.2.2 hfit hroot o ho hfl
 
 /-- The place of an application, in the frame of the member it is in, is tied. -/
 theorem appPlace_tied {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {i : Instance}
@@ -100,7 +100,7 @@ theorem instanceAt_good {c : Ctx} {A : Annotations} {M : Memo} (hS : StructuralS
     ∃ S : Frame → Prop, (∀ Ψ, S Ψ → FrameClosed c A S Ψ) ∧ S j.sizeFrame ∧ InstReq c j := by
   induction h with
   | root hq =>
-    have hi : InstTyFor .structural c.prog A c.rootInstance := InstTy.mk (by simp) (by simp)
+    have hi : InstTy c.prog A c.rootInstance := InstTy.mk (by simp) (by simp)
     obtain ⟨S, hS0, hcl⟩ := RankFamC.frameRk_noArgs (c := c) (A := A) (i := c.rootInstance) rfl
       (root_instReq hS) hi (fun d hd => (((Ctx.sitesRight c) _ _).mp hd).root_eq rfl)
     exact ⟨S, hcl, hS0, root_instReq hS⟩
@@ -120,11 +120,11 @@ theorem Ctx.tiedP_sizeOf {c : Ctx} {A : Annotations} {j : Instance} {m u : Nat} 
     {e : Expr} (hD : c.prog.definitions[j.definition]? = some D) (he : D.size m u = some e) :
     TiedP c A ⟨j.sizeFrame, .sizeOf m u⟩ := by
   obtain ⟨t, htb, row, hr, h1, h2, -⟩ := Definition.size_mem he
-  have hocc' : OccR c.prog A j.definition ⟨j.definition, []⟩ [] []
-      j.sizeFrame.operators j.sizeFrame.owner (.sizeOf m u) (.node 0 0 0 0 []) := by
+  have hocc' : OccR c.prog A j.definition ⟨j.definition, []⟩ []
+      j.sizeFrame.operators j.sizeFrame.owner (.sizeOf m u) (.node 0 0 []) := by
     rw [← h1, ← h2]
     exact OccR.sizeOf hD htb hr
-  exact ⟨_, _, j.definition, _, _, [], _, rfl, hocc', ⟨rfl, rfl⟩⟩
+  exact ⟨_, _, j.definition, _, [], _, rfl, hocc', ⟨rfl, rfl⟩⟩
 
 /-- The application that the walk reads. -/
 theorem rf_suppliedApp {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : Frame)

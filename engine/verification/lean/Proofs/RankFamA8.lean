@@ -23,8 +23,8 @@ theorem path_not_row {P : Key} {n : Nat} {ps : List Nat} {q : Key} {l0 k : Nat} 
 /-- The instance that an application makes is as a request makes it. -/
 theorem apply_instReq {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {f n : Nat} {args : List (Nat × Expr)}
-    (hFr : ∃ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat), FrameTyFor .structural c.prog A Φ Γ ns ∧
-      Occ c.prog A d Γ ns (.apply f n args) a ∧ ∃ T, Typed c.prog Γ (.apply f n args) T)
+    (hFr : ∃ (d : Nat) (Γ : Scope) (a : Ann), FrameTy c.prog A Φ Γ ∧
+      Occ c.prog A d Γ (.apply f n args) a ∧ ∃ T, Typed c.prog Γ (.apply f n args) T)
     (hsite : ∀ d, c.evidence.site Φ.instance.path = some d → d = Φ.instance.definition) :
     InstReq c (.mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map Segment.position)
       (args.map fun a => (a.1, Thunk.pending a.2 Φ))) := by
@@ -72,17 +72,17 @@ theorem apply_instReq {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ
 /-- The instance that an application makes is well typed. -/
 theorem apply_instTy {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame} {f n : Nat}
     {args : List (Nat × Expr)} (hS : StructuralSetup c A) (hM : MemoR c A M)
-    (hG : FramedGFor .structural c A ⟨Φ, .apply f n args⟩) :
-    InstTyFor .structural c.prog A (.mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map Segment.position)
+    (hG : FramedG c A ⟨Φ, .apply f n args⟩) :
+    InstTy c.prog A (.mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map Segment.position)
       (args.map fun a => (a.1, Thunk.pending a.2 Φ))) := by
-  rcases hG with ⟨d, Γ, a, ns, hFr, hocc, T, ht⟩ | ⟨m, u, j, hp, -⟩
+  rcases hG with ⟨d, Γ, a, hFr, hocc, T, ht⟩ | ⟨m, u, j, hp, -⟩
   · have hmo : ∀ π o, M π = some o → OkO c A π o := fun π o h => (hM π o h).2.1
     obtain ⟨T', -, hP⟩ := Typed.principal ht
-    have hout := (familiesFor .structural).apply c A ⟨0,0⟩ M Φ Γ ns d (.apply f n args) a T' []
+    have hout := (families).apply c A M Φ Γ d (.apply f n args) a T' []
       (.val (.inst (.mk f (Φ.instance.path ++ [.application n] ++
         Φ.positions.map Segment.position) (args.map fun a => (a.1, Thunk.pending a.2 Φ))))) trivial
       ⟨hS, hFr, OkO.sound hmo, OkO.lit hmo⟩ hocc hP Step.apply
-    have hv' : ValTyFor .structural c.prog A Φ _ T' a.length := hout
+    have hv' : ValTy c.prog A Φ _ T' := hout
     cases hP with
     | apply ha hb hw =>
       cases hv' with
@@ -103,8 +103,8 @@ theorem rankFam_apply : RankFam Fam.apply := by
     intro v hv
     cases hv
     obtain ⟨hG, hT, -, hFrk⟩ := hπ
-    have hFr : ∃ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat), FrameTyFor .structural c.prog A Φ Γ ns ∧
-        Occ c.prog A d Γ ns (.apply f n args) a ∧ ∃ T, Typed c.prog Γ (.apply f n args) T := by
+    have hFr : ∃ (d : Nat) (Γ : Scope) (a : Ann), FrameTy c.prog A Φ Γ ∧
+        Occ c.prog A d Γ (.apply f n args) a ∧ ∃ T, Typed c.prog Γ (.apply f n args) T := by
       rcases hG with h | ⟨m, u, j, hp, -⟩
       · exact h
       · simp only [Place.mk.injEq] at hp

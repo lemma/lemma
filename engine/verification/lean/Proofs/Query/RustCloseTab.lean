@@ -80,7 +80,7 @@ theorem sound_restrictC {P : Program} {M : Memo} {rs : List Place}
   · cases h
 
 theorem supplied_clean {Φ : Frame} {l : Nat} {T : Ty} {o : Outcome}
-    (h : Supplied w.ctx w.rowLimit Φ l T o) : CleanO w.ctx.prog o := by
+    (h : Supplied w Φ l T o) : CleanO w.ctx.prog o := by
   cases h with
   | shape => exact CleanO.raise _ _ _
   | rows _ _ =>
@@ -463,7 +463,7 @@ theorem asked_clean {T : List Key} {π₀ σ : Place} (h0 : CleanF w.ctx.prog π
       (clean_mayRead (openRead_mayRead hq) (loop_clean hd.choose_spec.1 ih))
 
 /-- **The entries of an answer of `total` are clean** (`clean_all`, theorem 9). -/
-theorem entry_clean {c : Ctx} {n : Nat} {es : List Entry} {e : Entry} (hT : TotalLaw c n es)
+theorem entry_clean {c : Ctx} {n : Nat} {es : List Entry} {e : Entry} (hT : TotalLaw c es)
     (he : e ∈ es) : CleanF c.prog e.place.frame := by
   obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
   exact clean_all hT.1 hT.placedIn i _ (List.getElem?_eq_getElem hi)
@@ -485,7 +485,7 @@ theorem tab_of_clean {w : World} {π₀ : Place} (h0 : CleanF w.ctx.prog π₀.f
 
 /-- **The premise `hTab` of `close_closedL` at an entry of an answer of `total`** (`π₀ = e.place`,
 as `entry_rootless` discharges `hP0`). -/
-theorem tab_entry {w : World} {n : Nat} {es : List Entry} {e : Entry} (hT : TotalLaw w.ctx n es)
+theorem tab_entry {w : World} {n : Nat} {es : List Entry} {e : Entry} (hT : TotalLaw w.ctx es)
     (he : e ∈ es) :
     ∀ T ρ σ, GR w e.place T → Asked w T e.place ρ → Done w T ρ σ →
       (∀ k, ¬ RootAt (Place.path σ) k) → oP (fun _ => True) σ :=

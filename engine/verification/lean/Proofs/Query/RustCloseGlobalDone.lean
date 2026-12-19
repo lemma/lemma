@@ -27,7 +27,7 @@ namespace Lemma.Link.QueryClose
 
 open Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Ir.Closure Lemma.Link.QueryWorld
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- **The edges of a `Globals` under the roots met `T`**: the root each
 edge goes to is the first root of `T` with its key, and the path of an edge has a root after its
@@ -40,7 +40,7 @@ def EdgesFirst (w : World) (T : List Key) (Es : List (Key × Key × Key)) : Prop
 /-- **The loop of `canonicalize` along the roots that the edges spell**: from a place whose keys are
 all below a root `C` that the edges spell for `F`, the loop runs from `0` to `|F|`, at the place
 with `C` replaced by `F`. -/
-theorem spells_loop (E : Env w A L) {T : List Key} {Es : List (Key × Key × Key)}
+theorem spells_loop (E : Env w A) {T : List Key} {Es : List (Key × Key × Key)}
     (hEW : EdgesWf w Es) (hEF : EdgesFirst w T Es) {F C : Key} (hs : Spells Es F C) :
     ∀ π : Place, oP (fun k => C <+: k) π →
       Loop w T 0 π F.length (rP (fun k => F ++ k.drop C.length) π) := by
@@ -117,7 +117,7 @@ theorem spells_loop (E : Env w A L) {T : List Key} {Es : List (Key × Key × Key
 are the first of the table with their keys, with its innermost root `R` (length `n`) spelled as `C`
 by the edges, and its global read `τ = rP (swapK R C) x` below `C`: `canonicalize` of `τ` ends at
 `x`. -/
-theorem global_done (E : Env w A L) {T : List Key} {Es : List (Key × Key × Key)}
+theorem global_done (E : Env w A) {T : List Key} {Es : List (Key × Key × Key)}
     (hEW : EdgesWf w Es) (hEF : EdgesFirst w T Es) {x : Place} {n : Nat} {C : Key}
     (hinn : Innermost (Place.path x) n) (hsp : Spells Es ((Place.path x).take n) C)
     (hτ : oP (fun k => C <+: k) (rP (swapK ((Place.path x).take n) C) x)) :

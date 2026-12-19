@@ -151,9 +151,9 @@ theorem s1_binder_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : 
   cases f <;> simp [S1Stepped]
 
 /-- The rule of `binder`. -/
-theorem s1_stepAt_binder {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem s1_stepAt_binder {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
-    {k : Nat} (henv : StepEnv ctx heap c L memo es)
+    {k : Nat} (henv : StepEnv ctx heap c memo es)
     (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.binder k)) :
     S1Body ctx heap c memo es place ⟨Φ, .binder k⟩ := by
@@ -172,7 +172,7 @@ theorem s1_stepAt_binder {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
       have hx' : ∀ tl, Φ.binders[k]? = some tl → tl = x' := fun tl h => by
         rw [hbx] at h; exact (Option.some.inj h).symm
       have hfull := s1_force_full hwf hwe hm hxt
-      have hforce := helper_force ctx heap c L memo es t x' henv.core hxt
+      have hforce := helper_force ctx heap c memo es t x' henv.core hxt
       rcases hfull with ⟨rs, o, hF⟩ | ⟨q, y, Ψ, hF, hT, hq, hM⟩
       · have hexec := s1_binder_exec ctx heap memo place u t _ hn hfb hF
         obtain ⟨rs', o', hdone, hforces⟩ := hforce.1 rs o hF

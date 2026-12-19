@@ -138,12 +138,12 @@ theorem partOuts_nodup_of_repRep {w : World} {nodes : List ir.program.Node} {hea
 def PinPresent (w : World) (A : Annotations) : Prop :=
   ∀ ρ, GoodP w A ρ → ¬ MayBePresent w ρ → ∀ o o', MayOut w ρ o → MayOut w ρ o' → o = o'
 
-theorem pinW_widening {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
-    PinPresent (c.widening A L) A :=
+theorem pinW_widening {c : Ctx} {A : Annotations} (hS : Setup c A) :
+    PinPresent (c.widening A) A :=
   fun _ hg hnp _ _ h h' => pinned_unique hS hg hnp h h'
 
-theorem pinW_accepting {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
-    PinPresent (c.accepting A L) A :=
+theorem pinW_accepting {c : Ctx} {A : Annotations} (hS : Setup c A) :
+    PinPresent (c.accepting A) A :=
   fun _ hg hnp _ _ h h' => pinned_uniqueA hS hg hnp h h'
 
 /-- **At most one witness in the mode `pass`**: a place whose record is exact, whose parts hold each

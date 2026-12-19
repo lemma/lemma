@@ -37,14 +37,14 @@ theorem index_reads_list {w : World} {Ψ : Frame} {l : Expr} {ρ : Place}
     · cases hx
     · cases hx
       exact (pres_setup hp (fun o' hn => p5_stepN (Step.indexNone (memo1_self _ _) hn)
-        (fun k h => by cases h) rfl (p5_noValue_depth hn))).2
+        (fun k h => by cases h) rfl)).2
   cases h with
   | step hA' hr hρ =>
     cases hA' with
-    | step hs he hc hd =>
+    | step hs he hc =>
       cases hs with
-      | index hl hv hK ho => exact .step (.step (.index hl hv hK ho) he hc hd) hr (by simp)
-      | indexNone hl hn => exact .step (.step (.indexNone hl hn) he hc hd) hr (by simp)
+      | index hl hv hK ho => exact .step (.step (.index hl hv hK ho) he hc) hr (by simp)
+      | indexNone hl hn => exact .step (.step (.indexNone hl hn) he hc) hr (by simp)
     | keys hx hl hv hK ho =>
       rcases hx with ⟨hx, -⟩ | ⟨hx, hb⟩
       · cases hx

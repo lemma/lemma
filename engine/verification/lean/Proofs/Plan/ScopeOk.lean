@@ -27,7 +27,7 @@ theorem scopeA_name_rep {nodes : List ir.program.Node} {i : Nat} {e : Expr}
   cases h <;> simp_all [scopeA_nameOfNode, scopeA_nameOf] <;> subst_vars <;> simp_all [NatRep]
 
 theorem scopeA_names_collect {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    (occs : Slice plan.occurrences.Occurrence) (L : List (Expr × Nat × Bool × Ann))
+    (occs : Slice plan.occurrences.Occurrence) (L : List (Expr × Bool × Ann))
     (hF : List.Forall₂ (OccurrenceRep rp ra) occs.val L) :
     plan.scope.names_distinct_loop0 rp occs (alloc.vec.Vec.new Usize) 0#usize ⦃ r =>
       r.val.map (·.val) = L.filterMap (fun o => scopeA_nameOf o.1) ⦄ := by
@@ -175,7 +175,7 @@ theorem scopeA_names_nodup (names : alloc.vec.Vec Usize) :
     simp [this]
 
 theorem scopeA_names_eq (A : Annotations) (dl : Nat) (D : Definition) :
-    D.names A dl = (D.occs A dl 0).filterMap (fun o => scopeA_nameOf o.1) := by
+    D.names A dl = (D.occs A dl).filterMap (fun o => scopeA_nameOf o.1) := by
   unfold Definition.names
   congr 1
 
@@ -183,7 +183,7 @@ theorem scopeA_names_eq (A : Annotations) (dl : Nat) (D : Definition) :
 theorem scopeA_names_distinct {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {A : Annotations} (occs : Slice plan.occurrences.Occurrence) (dl : Nat)
     (D : Definition)
-    (hF : List.Forall₂ (OccurrenceRep rp ra) occs.val (D.occs A dl 0)) :
+    (hF : List.Forall₂ (OccurrenceRep rp ra) occs.val (D.occs A dl)) :
     Decides (plan.scope.names_distinct rp occs) (D.names A dl).Nodup := by
   have h : plan.scope.names_distinct rp occs ⦃ r => r = true ↔ (D.names A dl).Nodup ⦄ := by
     unfold plan.scope.names_distinct

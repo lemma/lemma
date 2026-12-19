@@ -32,12 +32,6 @@ inductive ReqVal.RowKey : ReqVal → Key → Prop where
   | item {items : List ReqVal} {x : ReqVal} {k : Key} (hx : x ∈ items) (h : ReqVal.RowKey x k) :
       ReqVal.RowKey (.list items) k
 
-/-- The key of a member whose `given` has a fallback. -/
-def Evidence.KeyOfFallback (ev : Evidence) (P : Program) (k : Key) : Prop :=
-  ∃ (p : Key) (l d : Nat) (D : Definition) (m : MemberDecl) (e : Expr), k = p ++ [.label l] ∧
-    ev.site p = some d ∧ P.definitions[d]? = some D ∧ D.member l = some m ∧
-    m.expr = .given l (some e)
-
 /-- A key has a value in a request: the request supplies it, or its member has a fallback. -/
 def Ctx.HasValue (c : Ctx) (k : Key) : Prop :=
   c.req k ≠ none ∨ c.evidence.KeyOfFallback c.prog k
@@ -45,36 +39,42 @@ def Ctx.HasValue (c : Ctx) (k : Key) : Prop :=
 /-- The keys that the rule of a place consults, in the request `c` or in one that widens it: the key
 of a `given` that no argument binds, and the keys of the lists whose rows a value supplied for it
 names, when the value has the shape of the member (a value of another shape is the violation
-`shape` and reads nothing, `ReadsSup.wrong`), on paths through at most `L.rows` rows. The key of a
-`given` in an instance at a path with an unknown position is a key of the world; the values supplied
-for it are those supplied for a key it matches. A value may name a unit at a path through any number
-of rows, but no request that a plan accepts gives a key on a path through more than `L.rows` rows
-(`Ctx.Intake`), so two such requests agree on every key of a longer path: reading it tells them
-apart from none. -/
-def Ctx.Consults (c : Ctx) (L : Limits) (π : Place) (κ : Key) : Prop :=
+`shape` and reads nothing, `ReadsSup.wrong`). The key of a `given` in an instance at a path with an
+unknown position is a key of the world; the values supplied for it are those supplied for a key it
+matches. A value may name a unit at a path through any number of rows. -/
+def Ctx.Consults (c : Ctx) (π : Place) (κ : Key) : Prop :=
   ∃ Φ l fb, π = ⟨Φ, .given l fb⟩ ∧ Φ.instance.argument l = none ∧
     (κ = Φ.keyOf l ∨
       ∃ c' K rv D m, Widens c c' ∧ Key.Matches (Φ.keyOf l) K ∧ c'.req K = some rv ∧
         c.prog.definitions[Φ.instance.definition]? = some D ∧ D.member l = some m ∧
-        Shape c' Φ.instance.definition l m.ty rv ∧ ReqVal.RowKey rv κ ∧ Key.rows κ ≤ L.rows)
+        Shape c' Φ.instance.definition l m.ty rv ∧ ReqVal.RowKey rv κ)
 
 /-! ## The query -/
 
 /-- The reach of the answer for `π` (RFC §7): the keys that the places it reads or may still read
 consult, in the world of the requests that widen `c`. -/
-def Reach (c : Ctx) (A : Annotations) (L : Limits) (π : Place) (k : Key) : Prop :=
-  ∃ ρ κ, Reaches (c.widening A L) π ρ ∧ c.Consults L ρ κ ∧ Key.Matches κ k
+def Reach (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
+  ∃ ρ κ, Reaches (c.widening A) π ρ ∧ c.Consults ρ κ ∧ Key.Matches κ k
+
+/-- The rows on a key are rows of sites: every path through a row that the key starts with is the
+path of a site. Every key of a request is such a key (`Ctx.Intake`), and so is the key of every
+`given` of a place of an answer. -/
+def Ctx.RowsSited (c : Ctx) (k : Key) : Prop :=
+  ∀ (a : Key) (l j : Nat) (rest : Key), k = a ++ [.label l, .position j] ++ rest →
+    ∃ d, c.evidence.site (a ++ [.label l, .position j]) = some d
 
 /-- `needed`: the keys without a value, the key of a `given` with no fallback that no argument binds
 and that the request does not supply, that a `present` source of the answer for `π` may still come
-from. -/
-def Needed (c : Ctx) (A : Annotations) (L : Limits) (π : Place) (k : Key) : Prop :=
-  ∃ Φ l, Pending (c.widening A L) π ⟨Φ, .given l none⟩ ∧ Φ.instance.argument l = none ∧
-    Key.Matches (Φ.keyOf l) k ∧ c.req k = none
+from. A key through a row that is the row of no site is no key of a request, and is not needed
+(`Ctx.RowsSited`): the row that a request may yet give at an instance that is not at the site of its
+path (`rowPath`) stands for no key. -/
+def Needed (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
+  ∃ Φ l, Pending (c.widening A) π ⟨Φ, .given l none⟩ ∧ Φ.instance.argument l = none ∧
+    Key.Matches (Φ.keyOf l) k ∧ c.req k = none ∧ c.RowsSited k
 
 /-- `known`: the keys of the reach that have a value, supplied by the request or by a fallback. -/
-def Known (c : Ctx) (A : Annotations) (L : Limits) (π : Place) (k : Key) : Prop :=
-  Reach c A L π k ∧ c.HasValue k
+def Known (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
+  Reach c A π k ∧ c.HasValue k
 
 /-! ## Must (RFC §5) -/
 
@@ -86,8 +86,21 @@ def Ctx.Accepts (c c' : Ctx) : Prop :=
 
 /-- The instances that a place may be in any request of the program of `c` (`Ctx.accepting`): an
 instance at a path with an unknown position stands for the instances at every path it matches. -/
-def Ctx.MayInst (c : Ctx) (A : Annotations) (L : Limits) (π : Place) (j : Instance) : Prop :=
-  MayOut (c.accepting A L) π (.val (.inst j))
+def Ctx.MayInst (c : Ctx) (A : Annotations) (π : Place) (j : Instance) : Prop :=
+  MayOut (c.accepting A) π (.val (.inst j))
+
+/-- An expression whose outcome needs a value of each of its strict parts (`Expr.strictParts`) and of
+nothing else: every form but those that `MustFor` and `CanValueFor` have a rule of their own for. -/
+def Expr.IsStrictForm : Expr → Prop
+  | .given .. => False
+  | .name _ => False
+  | .binder _ => False
+  | .and _ => False
+  | .or _ => False
+  | .choose .. => False
+  | .project .. => False
+  | .violate .. => False
+  | _ => True
 
 /-- The parts of an expression that its outcome needs a value of, whatever the others are: every
 operand of a strict operator, and the list of a list operator. -/
@@ -112,6 +125,57 @@ def Expr.strictParts (e : Expr) : List Expr :=
 
 mutual
 
+/-- A place may have a value, by its form alone: the least set that the rules below close. It is the
+complement of what gives a place every key in `MustFor`: a `given` that an argument binds as its
+argument, a name as its member, a binder at a known position as its element, a strict operator when
+every operand may, `and` and `or` when some operand may or there is none, a `choose` when its first
+condition read may and its way or a way onward may, a projection when its operand may and the member
+may in some instance that the operand may be, `violate` never. A place that reads only itself, as the
+member of a row of rows of its own definition does, has no value in any request, as a request has
+finitely many rows: it is not in the least set. -/
+inductive CanValueFor (c : Ctx) (receivers : Place → Instance → Prop) : Place → Prop where
+  | given {Φ : Frame} {l : Nat} {fb : Option Expr}
+      (h : ∀ e Φ', Φ.instance.argument l = some (.pending e Φ') → CanValueFor c receivers ⟨Φ', e⟩) :
+      CanValueFor c receivers ⟨Φ, .given l fb⟩
+  | name {Φ : Frame} {l : Nat}
+      (h : ∀ D m, c.prog.definitions[Φ.instance.definition]? = some D → D.member l = some m →
+        CanValueFor c receivers ⟨Φ.instance.frame l, m.expr⟩) : CanValueFor c receivers ⟨Φ, .name l⟩
+  | binder {Φ : Frame} {i : Nat}
+      (h : ∀ e Φ', Φ.binders[i]? = some (.pending e Φ') → Φ.positions[i]? ≠ some 0 →
+        CanValueFor c receivers ⟨Φ', e⟩) : CanValueFor c receivers ⟨Φ, .binder i⟩
+  | strict {Φ : Frame} {e : Expr} (hf : e.IsStrictForm)
+      (h : ∀ p ∈ e.strictParts, CanValueFor c receivers ⟨Φ, p⟩) : CanValueFor c receivers ⟨Φ, e⟩
+  | andNone {Φ : Frame} : CanValueFor c receivers ⟨Φ, .and []⟩
+  | orNone {Φ : Frame} : CanValueFor c receivers ⟨Φ, .or []⟩
+  | and {Φ : Frame} {es : List Expr} {p : Expr} (hp : p ∈ es) (h : CanValueFor c receivers ⟨Φ, p⟩) :
+      CanValueFor c receivers ⟨Φ, .and es⟩
+  | or {Φ : Frame} {es : List Expr} {p : Expr} (hp : p ∈ es) (h : CanValueFor c receivers ⟨Φ, p⟩) :
+      CanValueFor c receivers ⟨Φ, .or es⟩
+  | choose {Φ : Frame} {d : Expr} {bs : List (Expr × Expr)} {ty : Ty}
+      (h : CanChooseFor c receivers Φ bs.reverse d) : CanValueFor c receivers ⟨Φ, .choose d bs ty⟩
+  | project {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {j : Instance}
+      {D : Definition} {m : MemberDecl} (ho : CanValueFor c receivers ⟨Φ, e⟩)
+      (hj : receivers ⟨Φ, e⟩ j) (hD : c.prog.definitions[j.definition]? = some D)
+      (hm : D.member l = some m) (h : CanValueFor c receivers ⟨j.frame l, m.expr⟩) :
+      CanValueFor c receivers ⟨Φ, .project e l ds ty⟩
+
+/-- A `choose` may have a value, its branches in the order they are read: the default when there is
+no branch; otherwise the first condition may, and its way or a way onward may. -/
+inductive CanChooseFor (c : Ctx) (receivers : Place → Instance → Prop) :
+    Frame → List (Expr × Expr) → Expr → Prop where
+  | default {Φ : Frame} {d : Expr} (h : CanValueFor c receivers ⟨Φ, d⟩) :
+      CanChooseFor c receivers Φ [] d
+  | body {Φ : Frame} {cond body d : Expr} {rest : List (Expr × Expr)}
+      (hc : CanValueFor c receivers ⟨Φ, cond⟩) (hb : CanValueFor c receivers ⟨Φ, body⟩) :
+      CanChooseFor c receivers Φ ((cond, body) :: rest) d
+  | rest {Φ : Frame} {cond body d : Expr} {rest : List (Expr × Expr)}
+      (hc : CanValueFor c receivers ⟨Φ, cond⟩) (hr : CanChooseFor c receivers Φ rest d) :
+      CanChooseFor c receivers Φ ((cond, body) :: rest) d
+
+end
+
+mutual
+
 /-- `must` (RFC §5): the keys without which the place never has a value, in any request of the
 program of `c`. A `given` that no argument binds and that has no fallback must have its key, when its
 instance is at a path with no unknown position (an instance at an unknown position stands for many,
@@ -121,7 +185,9 @@ list must have nothing); a strict operator what any operand must have, a list op
 must have; `and` and `or` what every operand must have; a `choose` what its first condition read
 must have, and what every way onward must have; a projection what its operand must have, and what
 the member must have in every instance the operand may be; `violate` every key, as it never gives a
-value. -/
+value; and a place that may have no value (`CanValueFor`) every key. An instance that stands for the
+rows that a request may yet give is at a path with the position `0` (`rowPath`), so a place below it
+must have every key or none. -/
 inductive MustFor (c : Ctx) (receivers : Place → Instance → Prop) : Place → Key → Prop where
   | given {Φ : Frame} {l : Nat} (hb : Φ.instance.argument l = none)
       (hp : Segment.position 0 ∉ Φ.instance.path) :
@@ -154,6 +220,7 @@ inductive MustFor (c : Ctx) (receivers : Place → Instance → Prop) : Place �
       MustFor c receivers ⟨Φ, .project e l ds ty⟩ k
   | violate {Φ : Frame} {g : Nat} {es : List Expr} {ty : Ty} {k : Key} :
       MustFor c receivers ⟨Φ, .violate g es ty⟩ k
+  | never {π : Place} {k : Key} (h : ¬ CanValueFor c receivers π) : MustFor c receivers π k
 
 /-- What a `choose` must have, its branches in the order they are read: the default when there is no
 branch; otherwise what the first condition must have, or what both its body and the rest must have. -/
@@ -168,51 +235,12 @@ inductive MustChooseFor (c : Ctx) (receivers : Place → Instance → Prop) :
 
 end
 
-abbrev Must (c : Ctx) (A : Annotations) (L : Limits) := MustFor c (c.MayInst A L)
+abbrev Must (c : Ctx) (A : Annotations) := MustFor c (c.MayInst A)
 
-abbrev MustChoose (c : Ctx) (A : Annotations) (L : Limits) := MustChooseFor c (c.MayInst A L)
+abbrev MustChoose (c : Ctx) (A : Annotations) := MustChooseFor c (c.MayInst A)
 
-/-! ## Key graphs -/
-
-/-- The expression occurrences of a program: the sum over its definitions of their occurrences, as
-`TooLarge` counts them, so that a plan bounds it by `largest`. -/
-noncomputable def Program.occurrences (P : Program) (A : Annotations) : Nat :=
-  ((P.definitions.zipIdx).map fun p => (p.1.occs A p.2 0).length).sum
-
-/-- The weight of the world of a query: the places of the answer, and for each definition and each
-number of rows up to `L.rows` the expressions of the program. -/
-noncomputable def queryWeight (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Nat :=
-  es.length + c.prog.definitions.length * (L.rows + 1) * c.prog.occurrences A
-
-/-- Key graphs: for a program and its annotations there is a factor such that, for every request and
-limits of a plan of it, the keys of `needed` and of `known` of a place of an answer are those that
-key graphs spell, of a size at most the factor times the weight of the world. The factor depends on
-the program and its annotations only, not on the request, the limits or the answer. -/
-def KeyGraphs (P : Program) (A : Annotations) : Prop :=
-  ∃ F : Nat, ∀ (c : Ctx) (L : Limits) (es : List Entry), c.prog = P → Setup c A L →
-    TotalLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es,
-      ∃ gn gk : KeyGraph,
-        (∀ k, Needed c A L e.place k ↔ gn.Spells k) ∧ (∀ k, Known c A L e.place k ↔ gk.Spells k) ∧
-        gn.size + gk.size ≤ F * queryWeight c A L es
-
-/-- Input paths charged once each. Include every supplied key and every row key through
-the allowed depth named by a supplied value, even if the value is ill shaped or never read. -/
-def Ctx.SuppliedPath (c : Ctx) (L : Limits) (k : Key) : Prop :=
-  c.req k ≠ none ∨ ∃ K rv, c.req K = some rv ∧ ReqVal.RowKey rv k ∧ Key.rows k ≤ L.rows
-
-/-- Total length of the distinct input paths. Under intake the set of sums is a singleton,
-since the request has finite support and each value names finitely many rows. -/
-noncomputable def suppliedPathWeight (c : Ctx) (L : Limits) : Nat :=
-  sSup {n | ∃ ks : Finset Key, (∀ k, k ∈ ks ↔ c.SuppliedPath L k) ∧ n = ∑ k ∈ ks, k.length}
-
-/-- Compactness accounting for supplied paths. The two direct passes may each spend
-one node and one edge per part. Only the original world weight needs a program factor. -/
-def KeyGraphsWithPaths (P : Program) (A : Annotations) : Prop :=
-  ∃ F : Nat, ∀ (c : Ctx) (L : Limits) (es : List Entry), c.prog = P → Setup c A L →
-    TotalLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es,
-      ∃ gn gk : KeyGraph,
-        (∀ k, Needed c A L e.place k ↔ gn.Spells k) ∧ (∀ k, Known c A L e.place k ↔ gk.Spells k) ∧
-        gn.size + gk.size ≤ F * queryWeight c A L es + 4 * suppliedPathWeight c L
+/-- A place may have a value in some request of the program of `c`, by its form (`CanValueFor`). -/
+abbrev CanValue (c : Ctx) (A : Annotations) := CanValueFor c (c.MayInst A)
 
 /-! ## The theorems (RFC §7) -/
 
@@ -222,38 +250,38 @@ def Source.keyOf (s : Source) : Option Key :=
 
 /-- Covering: under an extension, every `present` source of the answer for a place names a key of the
 earlier `needed`. -/
-def Covering (c c' : Ctx) (A : Annotations) (L : Limits) (es' : List Entry) : Prop :=
-  Setup c A L → Setup c' A L → TotalLaw c' (c'.prog.bound A L.rows) es' → Extends c c' →
+def Covering (c c' : Ctx) (A : Annotations) (es' : List Entry) : Prop :=
+  Setup c A → Setup c' A → TotalLaw c' es' → Extends c c' →
     ∀ e' ∈ es', ∀ s ∈ e'.outcome.sources, s.requirement = .present →
-      ∃ k, s.keyOf = some k ∧ Needed c A L e'.place k
+      ∃ k, s.keyOf = some k ∧ Needed c A e'.place k
 
 /-- Shrinking: under an extension `needed` gains nothing, and `needed ∪ known` gains only keys of the
 reach that had no value and that the extension supplies. A row that the earlier request did not make
 stood for its row at every position, so it becoming concrete is no gain. -/
-def Shrinking (c c' : Ctx) (A : Annotations) (L : Limits) : Prop :=
-  Setup c A L → Setup c' A L → Extends c c' → ∀ π,
-    (∀ k, Needed c' A L π k → Needed c A L π k) ∧
-    ∀ k, Needed c' A L π k ∨ Known c' A L π k →
-      Needed c A L π k ∨ Known c A L π k ∨ (Reach c A L π k ∧ ¬ c.HasValue k ∧ c'.req k ≠ none)
+def Shrinking (c c' : Ctx) (A : Annotations) : Prop :=
+  Setup c A → Setup c' A → Extends c c' → ∀ π,
+    (∀ k, Needed c' A π k → Needed c A π k) ∧
+    ∀ k, Needed c' A π k ∨ Known c' A π k →
+      Needed c A π k ∨ Known c A π k ∨ (Reach c A π k ∧ ¬ c.HasValue k ∧ c'.req k ≠ none)
 
 /-- Irrelevance: a request that agrees with `c` on `needed ∪ known` of a place gives it the same
 outcome. -/
-def Irrelevance (c τ : Ctx) (A : Annotations) (L : Limits) (es esτ : List Entry) : Prop :=
-  Setup c A L → Setup τ A L → TotalLaw c (c.prog.bound A L.rows) es →
-    TotalLaw τ (τ.prog.bound A L.rows) esτ → τ.prog = c.prog → τ.δ = c.δ → τ.ann = c.ann →
+def Irrelevance (c τ : Ctx) (A : Annotations) (es esτ : List Entry) : Prop :=
+  Setup c A → Setup τ A → TotalLaw c es →
+    TotalLaw τ esτ → τ.prog = c.prog → τ.δ = c.δ → τ.ann = c.ann →
     ∀ e ∈ es, ∀ eτ ∈ esτ, e.place = eτ.place →
-    (∀ k, Needed c A L e.place k ∨ Known c A L e.place k → τ.req k = c.req k) →
+    (∀ k, Needed c A e.place k ∨ Known c A e.place k → τ.req k = c.req k) →
     eτ.outcome = e.outcome
 
 /-- Done: `needed` is empty exactly when the answer has no `present` source. -/
-def Done (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
-  Setup c A L → TotalLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es,
-    ((∀ k, ¬ Needed c A L e.place k) ↔ ¬ e.outcome.HasPresent)
+def Done (c : Ctx) (A : Annotations) (es : List Entry) : Prop :=
+  Setup c A → TotalLaw c es → ∀ e ∈ es,
+    ((∀ k, ¬ Needed c A e.place k) ↔ ¬ e.outcome.HasPresent)
 
 /-- Unavoidable: no accepted request of the program that leaves a `must` key of a place unsupplied
 gives the place a value; so no extension that leaves it unsupplied does. -/
-def Unavoidable (c c' : Ctx) (A : Annotations) (L : Limits) (es' : List Entry) : Prop :=
-  Setup c' A L → TotalLaw c' (c'.prog.bound A L.rows) es' → c'.prog = c.prog → c'.δ = c.δ →
-    c'.ann = c.ann → ∀ e' ∈ es', ∀ k, Must c A L e'.place k → c'.req k = none → e'.outcome.NoValue
+def Unavoidable (c c' : Ctx) (A : Annotations) (es' : List Entry) : Prop :=
+  Setup c' A → TotalLaw c' es' → c'.prog = c.prog → c'.δ = c.δ →
+    c'.ann = c.ann → ∀ e' ∈ es', ∀ k, Must c A e'.place k → c'.req k = none → e'.outcome.NoValue
 
 end Lemma.Ir

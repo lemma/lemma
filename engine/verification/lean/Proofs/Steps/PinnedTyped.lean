@@ -35,31 +35,31 @@ open Classical QueryTwo
 variable {A : Annotations}
 
 /-- A value is typed at a place: it has every type of the expression of the place, at every scope in
-which the place is well typed, within the length of its occurrence. -/
+which the place is well typed. -/
 def OutAll (w : World) (A : Annotations) (π : Place) (v : Value) : Prop :=
-  ∀ d Γ ns a, PlaceTyW w.ctx.prog A π d Γ ns a → ∀ T, Typed w.ctx.prog Γ π.expr T →
-    ValTyW w.ctx.prog A π.frame v T a.length
+  ∀ d Γ a, PlaceTyW w.ctx.prog A π d Γ a → ∀ T, Typed w.ctx.prog Γ π.expr T →
+    ValTyW w.ctx.prog A π.frame v T
 
 /-- Rigid step type soundness, for a memo of typed values: a rigid value that a rule gives is typed. -/
-def RigidStepTS (w : World) (A : Annotations) : Prop :=
+def RigidStepTS (w : Late.World) (A : Annotations) : Prop :=
   ∀ (M : Memo) (π : Place) (rs : List Place) (v : Value), Step w.ctx M π rs (.val v) →
     ¬ π.IsElement → v.Rigid → MemoTyW w.ctx.prog A M → LitMemo M → OutAll w A π v
 
 /-- Rigid step type soundness of the rules that `Step.keep` leaves out, for any memo. -/
-def RigidSpecialTS (w : World) (A : Annotations) : Prop :=
+def RigidSpecialTS (w : Late.World) (A : Annotations) : Prop :=
   ∀ (M : Memo) (π : Place) (rs : List Place) (v : Value), Step w.ctx M π rs (.val v) →
     Special w.ctx M π → v.Rigid → OutAll w A π v
 
 /-! ## The place of a literal number -/
 
 /-- The place of a literal number has only that number. -/
-theorem mayOut_number {w : World} {q : ℚ} :
-    ∀ {π : Place} {o : Outcome}, MayOut w π o → π.expr = .number q → o = .val (.num q)
+theorem mayOut_number {w : Late.World} {q : ℚ} :
+    ∀ {π : Place} {o : Outcome}, Late.MayOut w π o → π.expr = .number q → o = .val (.num q)
   | ⟨_, _⟩, _, .step h _, he => by
     simp only at he
     subst he
     cases h with
-    | step hs _ _ _ => cases hs; rfl
+    | step hs _ _ => cases hs; rfl
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
   | _, _, .free h₁ hp _, he =>
     absurd ((mayOut_number h₁ he) ▸ hp) (fun h => hasPresent_noValue h _ rfl)
@@ -72,10 +72,11 @@ theorem mayOut_number {w : World} {q : ℚ} :
   | _, _, .pickFree hx .., he => by simp only at he; subst he; cases hx
   | _, _, .product .., he => by simp at he
   | _, _, .changing hb .., he => by simp only at he; subst he; cases hb
+  | _, _, .lateMember .., he => by simp at he
 
 /-- A literal number is typed at its place. -/
 theorem outAll_number {w : World} {Φ : Frame} {q : ℚ} : OutAll w A ⟨Φ, .number q⟩ (.num q) := by
-  intro d Γ ns a _ T hT
+  intro d Γ a _ T hT
   obtain ⟨T', hs, hP⟩ := Typed.principal hT
   cases hP with
   | number hf => exact valTyW_sub (ValTyW.scalar (E := .number) hf) hs
@@ -105,19 +106,17 @@ theorem keptMemo_cases {Q : Place → Value → Prop} {M : Memo} {rs : List Plac
 
 section
 
-variable {L : Limits}
-
 /-- A rule of a place that reads one place `ρ` and passes on its outcome: when `ρ` may be `present`,
 so may the place. -/
-theorem present_of_single {w : World} {π ρ : Place} {p : Outcome} {rs : List Place}
-    (hA : AStep w (single ρ p) π rs p) (hp : MayOut w ρ p) (hpp : p.HasPresent) :
-    MayBePresent w π :=
-  ⟨p, MayOut.step hA (single_reads hp rs), hpp⟩
+theorem present_of_single {w : Late.World} {π ρ : Place} {p : Outcome} {rs : List Place}
+    (hA : Late.AStep w (single ρ p) π rs p) (hp : Late.MayOut w ρ p) (hpp : p.HasPresent) :
+    Late.MayBePresent w π :=
+  ⟨p, Late.MayOut.step hA (single_reads hp rs), hpp⟩
 
 /-- The values of a place are typed when they are not rigid (`mayOut_ok`). -/
-theorem outAll_of_not_rigid {w : World} (H : Hyp w A L) {π : Place} {v : Value}
-    (h : MayOut w π (.val v)) (hr : ¬ v.Rigid) : OutAll w A π v :=
-  fun d Γ ns a hP T hT => mayOut_ok H h v rfl hr d Γ ns a hP T hT
+theorem outAll_of_not_rigid {w : Late.World} (S : w.Sound) (H : Hyp w A) {π : Place} {v : Value}
+    (h : Late.MayOut w π (.val v)) (hr : ¬ v.Rigid) : OutAll w A π v :=
+  fun d Γ a hP T hT => mayOut_ok H (h.sound S) v rfl hr d Γ a hP T hT
 
 /-- A forced thunk passes on the value of its place, or a ready value. -/
 theorem forces_cases {M : Memo} {t : Thunk} {rt : List Place} {v : Value}
@@ -128,7 +127,7 @@ theorem forces_cases {M : Memo} {t : Thunk} {rt : List Place} {v : Value}
   | pending hm => exact Or.inr ⟨_, _, rfl, rfl, hm⟩
 
 /-- A forced value of a read that is typed is forced from a memo whose values are all typed. -/
-theorem pick_memo {w : World} {M : Memo} {t : Thunk} {rt : List Place} {v : Value}
+theorem pick_memo {w : Late.World} {M : Memo} {t : Thunk} {rt : List Place} {v : Value}
     (h : Forces M t rt (.val v))
     (hρ : ∀ e Ψ, t = .pending e Ψ → rt = [⟨Ψ, e⟩] → M ⟨Ψ, e⟩ = some (.val v) →
       OutAll w A ⟨Ψ, e⟩ v) :
@@ -178,7 +177,7 @@ all have `Q` (`hst`), and for the rules that `Step.keep` leaves out (`hsp`). The
 values of the run with `Q` and has a `present` outcome at the other reads (`keptMemo`) still runs
 the rule (`Step.keep`) and keeps what the run owes (`Step.ob`): its outcome is `v`, or has a
 `present` source, and the second makes the place `present`. -/
-theorem step_kept {w : World} (Q : Place → Value → Prop) (hlit : ∀ Φ q, Q ⟨Φ, .number q⟩ (.num q))
+theorem step_kept {w : Late.World} (Q : Place → Value → Prop) (hlit : ∀ Φ q, Q ⟨Φ, .number q⟩ (.num q))
     {π : Place} {v : Value}
     (hst : ∀ (M : Memo) (rs : List Place), Step w.ctx M π rs (.val v) →
       (∀ ρ x, M ρ = some (.val x) → Q ρ x) → LitMemo M → Q π v)
@@ -186,16 +185,18 @@ theorem step_kept {w : World} (Q : Place → Value → Prop) (hlit : ∀ Φ q, Q
       Q π v)
     {M : Memo} {rs : List Place} (hs : Step w.ctx M π rs (.val v)) (he : ¬ π.IsElement)
     (hc : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩)
-    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → MayOut w r o') (hnp : ¬ MayBePresent w π)
-    (hT : ∀ r ∈ rs, ∀ v', M r = some (.val v') → ¬ MayBePresent w r → Q r v') : Q π v := by
+    (hl : ∀ x, π.expr.through? = some x → w.CutAt π.frame x →
+      ∃ t ks, π.expr = .lookup t ks)
+    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → Late.MayOut w r o') (hnp : ¬ Late.MayBePresent w π)
+    (hT : ∀ r ∈ rs, ∀ v', M r = some (.val v') → ¬ Late.MayBePresent w r → Q r v') : Q π v := by
   by_cases hspc : Special w.ctx M π
   · exact hsp M rs hs hspc
   let P : Place → Outcome := fun r =>
-    if h : MayBePresent w r then Classical.choose h else w.ctx.raise r.frame .present
+    if h : Late.MayBePresent w r then Classical.choose h else w.ctx.raise r.frame .present
   have hPs : ∀ r ∈ rs, ∀ v', M r = some (.val v') → ¬ Q r v' →
-      MayOut w r (P r) ∧ (P r).HasPresent := by
+      Late.MayOut w r (P r) ∧ (P r).HasPresent := by
     intro r hm v' hM hn
-    have hmp : MayBePresent w r := by
+    have hmp : Late.MayBePresent w r := by
       by_contra h
       exact hn (hT r hm v' hM h)
     have hPr : P r = Classical.choose hmp := by simp [P, hmp]
@@ -220,7 +221,7 @@ theorem step_kept {w : World} (Q : Place → Value → Prop) (hlit : ∀ Φ q, Q
       · exact absurd h2.2 h1
       · rfl
   obtain ⟨rs', o', h'⟩ := Step.keep hk hspc hs
-  have hv' : ∀ r ∈ rs', ∀ y, M' r = some y → MayOut w r y := by
+  have hv' : ∀ r ∈ rs', ∀ y, M' r = some y → Late.MayOut w r y := by
     intro r _ y hy
     obtain ⟨hm, (⟨rfl, v', hM, hn⟩ | ⟨hM, -⟩)⟩ := keptMemo_cases hy
     · exact (hPs r hm v' hM hn).1
@@ -252,79 +253,82 @@ theorem step_kept {w : World} (Q : Place → Value → Prop) (hlit : ∀ Φ q, Q
         exact absurd (hlit _ _) hn
       · exact mayOut_number (hr _ hm _ hM) rfl
   · have hp := hasPresent_of_not_allFinal hAF
-    exact absurd ⟨o', MayOut.step (AStep.step h' he hc (hasPresent_depth hp _)) hv', hp⟩ hnp
+    exact absurd ⟨o', Late.MayOut.step (Late.AStep.step h' he hc
+      fun x hx h => Late.Short.none (Or.inr (hl x hx h)) (hasPresent_noValue hp)) hv', hp⟩ hnp
 
 
 /-- **G2a, from rigid step type soundness**: in a world of a plan, a good place that may have no
 `present` source has only typed values. -/
-theorem pinned_typed_of {w : World} {L : Limits} (H : Hyp w A L) (hst : RigidStepTS w A)
+theorem pinned_typed_of {w : Late.World} (F : Family.FamWorld w A) (hst : RigidStepTS w A)
     (hsp : RigidSpecialTS w A) :
-    ∀ π, GoodP w A π → ∀ v, MayOut w π (.val v) → ¬ MayBePresent w π → OutAll w A π v := by
-  have hR := Rank.ranked_world H
+    ∀ π, Late.GoodP w A π → ∀ v, Late.MayOut w π (.val v) → ¬ Late.MayBePresent w π → OutAll w A π v := by
+  have H := F.hyp
+  have hR := F.ranked
   intro π
   induction π using (InvImage.wf (μ w A) wellFounded_lt).induction with
   | _ π IH =>
   intro hg v hv hnp
   by_cases hrig : v.Rigid
   swap
-  · exact outAll_of_not_rigid H hv hrig
-  rcases classify hv with hp | ⟨M, rs, hA, hr⟩
+  · exact outAll_of_not_rigid F.sound H hv hrig
+  rcases classify F.tops hv with hp | ⟨M, rs, hA, hr⟩
   · exact absurd hp hnp
-  have hT : ∀ r ∈ rs, ∀ v', M r = some (.val v') → ¬ MayBePresent w r → OutAll w A r v' :=
+  have hT : ∀ r ∈ rs, ∀ v', M r = some (.val v') → ¬ Late.MayBePresent w r → OutAll w A r v' :=
     fun r hm v' hM hn =>
       have h := hR.step hg hA hr r hm
       IH r h.2 h.1 v' (hr r hm _ hM) hn
   -- a read that passes its value on: typed by induction, or `present` and so is the place
-  have hpass : ∀ ρ ∈ rs, M ρ = some (.val v) → (∀ p, MayOut w ρ p → p.HasPresent →
-      MayBePresent w π) → OutAll w A ρ v := by
+  have hpass : ∀ ρ ∈ rs, M ρ = some (.val v) → (∀ p, Late.MayOut w ρ p → p.HasPresent →
+      Late.MayBePresent w π) → OutAll w A ρ v := by
     intro ρ hρ hM hpres
-    by_cases hmp : MayBePresent w ρ
+    by_cases hmp : Late.MayBePresent w ρ
     · obtain ⟨p, hp, hpp⟩ := hmp
       exact absurd (hpres p hp hpp) hnp
     · exact hT ρ hρ v hM hmp
   cases hA with
-  | step hs he hc hd =>
+  | step hs he hc =>
     exact step_kept (fun ρ x => OutAll w A ρ x) (fun _ _ => outAll_number)
       (fun M' rs' h' hM hL => hst M' π rs' v h' he hrig hM hL)
-      (fun M' rs' h' hspc => hsp M' π rs' v h' hspc hrig) hs he hc hr hnp hT
+      (fun M' rs' h' hspc => hsp M' π rs' v h' hspc hrig) hs he hc
+      (Family.through_lookup F.tops hnp) hr hnp hT
   | supplied hb hD hm hs _ =>
-    exact absurd (present_of fun _ hv => MayOut.opened hb hD hm hs hv) hnp
-  | member hj hD hm hM =>
+    exact absurd (present_of fun _ hv => Late.MayOut.opened hb hD hm hs hv) hnp
+  | member hj hD hm hM hcut =>
     have hρ := hpass _ (by simp) hM (fun p hp hpp =>
-      present_of_single (AStep.member hj hD hm (single_eq _ p)) hp hpp)
-    have hOe : OutOK w A _ (.val (.inst _)) := mayOut_ok H hj
+      present_of_single (Late.AStep.member hj hD hm (single_eq _ p) hcut) hp hpp)
+    have hOe : OutOK w A _ (.val (.inst _)) := mayOut_ok H (hj.sound F.sound)
     refine (aStep_member_ok H (R := fun _ => True) hOe hD hm (single_eq _ (.val v))
       (fun r _ o' h => ?_)).2 v rfl trivial
     obtain ⟨rfl, rfl⟩ := single_some h
     intro x hx _
     cases hx
     exact hρ
-  | head hl hvl hF =>
+  | head hl hvl hF hcut =>
     obtain ⟨M', hF', hr'⟩ := pick_memo hF fun e Ψ ht' hrt hM => by
       subst ht' hrt
       exact hpass _ (by simp) hM (fun p hp hpp =>
-        present_of_single (AStep.head hl hvl forces_single) hp hpp)
-    exact (aStep_pick_ok H (R := fun _ => True) (Or.inl rfl) (mayOut_ok H hl) hvl
+        present_of_single (Late.AStep.head hl hvl forces_single) hp hpp)
+    exact (aStep_pick_ok H (R := fun _ => True) (Or.inl rfl) (mayOut_ok H (hl.sound F.sound)) hvl
       List.mem_cons_self hF' (fun r _ o' h => hr' r o' h)).2 v rfl trivial
-  | tail hl hvl ht hF =>
+  | tail hl hvl ht hF hcut =>
     obtain ⟨M', hF', hr'⟩ := pick_memo hF fun e Ψ ht' hrt hM => by
       subst ht' hrt
       exact hpass _ (by simp) hM (fun p hp hpp =>
-        present_of_single (AStep.tail hl hvl ht forces_single) hp hpp)
-    exact (aStep_pick_ok H (R := fun _ => True) (Or.inr rfl) (mayOut_ok H hl) hvl
+        present_of_single (Late.AStep.tail hl hvl ht forces_single) hp hpp)
+    exact (aStep_pick_ok H (R := fun _ => True) (Or.inr rfl) (mayOut_ok H (hl.sound F.sound)) hvl
       (List.mem_of_getLast? ht) hF' (fun r _ o' h => hr' r o' h)).2 v rfl trivial
   | found hl hvl ht hf hc hF hch =>
     obtain ⟨M', hF', hr'⟩ := pick_memo hF fun e Ψ ht' hrt hM => by
       subst ht' hrt
       exact hpass _ (List.mem_append_right _ (List.mem_singleton_self _)) hM (fun p hp hpp =>
-        present_of_single (AStep.found hl hvl ht hf hc forces_single hch) hp hpp)
-    exact (aStep_found_ok H (R := fun _ => True) (mayOut_ok H hl) hvl ht hF'
+        present_of_single (Late.AStep.found hl hvl ht hf hc forces_single hch) hp hpp)
+    exact (aStep_found_ok H (R := fun _ => True) (mayOut_ok H (hl.sound F.sound)) hvl ht hF'
       (fun r _ o' h => hr' r o' h)).2 v rfl trivial
   | keys hx hl hvl hK ho =>
     rcases Family.strict_cases ho with ⟨vs, -, hf⟩ | hn
     · rcases keyedOut_val hf with ⟨rfl, x, rfl⟩ | ⟨rfl, rows, rfl⟩
       · rcases hx with ⟨rfl, -⟩ | ⟨-, h⟩
-        · intro d Γ ns a _ T hT
+        · intro d Γ a _ T hT
           obtain ⟨T', hs, hP⟩ := Typed.principal hT
           cases hP with
           | unique => exact valTyW_sub (ValTyW.scalar (E := .boolean) trivial) hs

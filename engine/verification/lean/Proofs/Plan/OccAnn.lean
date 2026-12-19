@@ -2,9 +2,8 @@ module
 public import Specification.Link.Plan
 
 /-! The annotations of the Rust (`plan::AnnRef`) as the annotations of the Lean: the accessors
-`ann_rank`, `ann_layer`, `ann_length`, `ann_total`, `ann_parts_len` and `ann_part` of `plan/mod.rs`
-stand for `Ann.rank`, `Ann.layer`, `Ann.length`, `Ann.total`, `Ann.parts.length` and
-`Ann.parts[i]`. -/
+`ann_rank`, `ann_layer`, `ann_parts_len` and `ann_part` of `plan/mod.rs` stand for `Ann.rank`,
+`Ann.layer`, `Ann.parts.length` and `Ann.parts[i]`. -/
 
 @[expose] public section
 
@@ -24,10 +23,9 @@ theorem forall₂_getElem {α β : Type _} {R : α → β → Prop} {l₁ : List
 theorem AnnTreeRep.node_of {nodes : List ir.annotations.AnnNode} {i : Nat} {a : Ann}
     (h : AnnTreeRep nodes i a) :
     ∃ n : ir.annotations.AnnNode, nodes[i]? = some n ∧ WordRep n.rank a.rank ∧ WordRep n.layer a.layer ∧
-      WordRep n.length a.length ∧ WordRep n.total a.total ∧
       List.Forall₂ (AnnTreeRep nodes) (ids n.parts) a.parts := by
   cases h with
-  | node hn hr hl hl2 ht hp => exact ⟨_, hn, hr, hl, hl2, ht, hp⟩
+  | node hn hr hl hp => exact ⟨_, hn, hr, hl, hp⟩
 
 theorem AnnRefRep.rank {ra : ir.annotations.Annotations} {a : plan.AnnRef} {x : Ann}
     (h : AnnRefRep ra a x) : ∃ r, plan.ann_rank ra a = ok r ∧ r.val = x.rank := by
@@ -56,30 +54,6 @@ theorem AnnRefRep.layer {ra : ir.annotations.Annotations} {a : plan.AnnRef} {x :
     refine ⟨n.layer, ?_, hr.1⟩
     simp [plan.ann_layer, alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, hn]
 
-theorem AnnRefRep.length {ra : ir.annotations.Annotations} {a : plan.AnnRef} {x : Ann}
-    (h : AnnRefRep ra a x) : ∃ r, plan.ann_length ra a = ok r ∧ r.val = x.length := by
-  cases a with
-  | Default =>
-    have : x = default := h
-    subst this
-    exact ⟨0#usize, by simp [plan.ann_length], rfl⟩
-  | Node i =>
-    obtain ⟨n, hn, -, -, hr, -⟩ := AnnTreeRep.node_of h
-    refine ⟨n.length, ?_, hr.1⟩
-    simp [plan.ann_length, alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, hn]
-
-theorem AnnRefRep.total {ra : ir.annotations.Annotations} {a : plan.AnnRef} {x : Ann}
-    (h : AnnRefRep ra a x) : ∃ r, plan.ann_total ra a = ok r ∧ r.val = x.total := by
-  cases a with
-  | Default =>
-    have : x = default := h
-    subst this
-    exact ⟨0#usize, by simp [plan.ann_total], rfl⟩
-  | Node i =>
-    obtain ⟨n, hn, -, -, -, hr, -⟩ := AnnTreeRep.node_of h
-    refine ⟨n.total, ?_, hr.1⟩
-    simp [plan.ann_total, alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, hn]
-
 theorem AnnRefRep.parts_len {ra : ir.annotations.Annotations} {a : plan.AnnRef} {x : Ann}
     (h : AnnRefRep ra a x) : ∃ r, plan.ann_parts_len ra a = ok r ∧ r.val = x.parts.length := by
   cases a with
@@ -88,7 +62,7 @@ theorem AnnRefRep.parts_len {ra : ir.annotations.Annotations} {a : plan.AnnRef} 
     subst this
     exact ⟨0#usize, by simp [plan.ann_parts_len], rfl⟩
   | Node i =>
-    obtain ⟨n, hn, -, -, -, -, hp⟩ := AnnTreeRep.node_of h
+    obtain ⟨n, hn, -, -, hp⟩ := AnnTreeRep.node_of h
     refine ⟨alloc.vec.Vec.len n.parts, ?_, ?_⟩
     · simp [plan.ann_parts_len, alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, hn]
     · rw [alloc.vec.Vec.len_val]
@@ -105,7 +79,7 @@ theorem AnnRefRep.part {ra : ir.annotations.Annotations} {a : plan.AnnRef} {x : 
     subst this
     exact absurd hi (by simp [default, Ann.parts])
   | Node k =>
-    obtain ⟨n, hn, -, -, -, -, hp⟩ := AnnTreeRep.node_of h
+    obtain ⟨n, hn, -, -, hp⟩ := AnnTreeRep.node_of h
     have hlen := hp.length_eq
     simp only [ids, List.length_map] at hlen
     have hi' : i.val < n.parts.val.length := by omega

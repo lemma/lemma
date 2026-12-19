@@ -20,9 +20,9 @@ theorem parts_le_28 {P : Program} (hrep : P.Representable) {x : Expr} (h : P.Has
     x.parts.length ≤ 2 ^ 28 :=
   hrep.2.2.1.2.2.2.2.2.2.2.1 x h
 
-theorem goodParts {w : World} {A : Annotations} {π : Place}
-    (repr : w.ctx.prog.Representable) (good : GoodP w A π) : π.expr.parts.length ≤ 2^28 := by
-  obtain ⟨d,Γ,ns,a,typed⟩ := good_placeTyW good
+theorem goodParts {w : Late.World} {A : Annotations} {π : Place}
+    (repr : w.ctx.prog.Representable) (good : Late.GoodP w A π) : π.expr.parts.length ≤ 2^28 := by
+  obtain ⟨d, Γ, a, typed⟩ := good_placeTyW good
   rcases Lemma.Machine.occ_hasExpr typed.1 with h | ⟨m,u,h⟩
   · exact parts_le_28 repr h
   · rw [h]; simp [Expr.parts]

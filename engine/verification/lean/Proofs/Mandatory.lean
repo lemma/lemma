@@ -11,6 +11,35 @@ variable {c : Ctx} {R S : Place → Instance → Prop} {k : Key}
 
 mutual
 
+/-- More possible receivers keep every place that may have a value. -/
+theorem CanValueFor.widen (sub : ∀ p j, S p j → R p j) {π : Place}
+    (h : CanValueFor c S π) : CanValueFor c R π :=
+  match h with
+  | .given h => .given fun e Φ' ha => CanValueFor.widen sub (h e Φ' ha)
+  | .name h => .name fun D m hD hm => CanValueFor.widen sub (h D m hD hm)
+  | .binder h => .binder fun e Φ' ht hj => CanValueFor.widen sub (h e Φ' ht hj)
+  | .strict hf h => .strict hf fun p hp => CanValueFor.widen sub (h p hp)
+  | .andNone => .andNone
+  | .orNone => .orNone
+  | .and hp h => .and hp (CanValueFor.widen sub h)
+  | .or hp h => .or hp (CanValueFor.widen sub h)
+  | .choose h => .choose (CanChooseFor.widen sub h)
+  | .project ho hj hD hm h =>
+    .project (CanValueFor.widen sub ho) (sub _ _ hj) hD hm (CanValueFor.widen sub h)
+termination_by structural h
+
+theorem CanChooseFor.widen (sub : ∀ p j, S p j → R p j) {Φ : Frame} {bs : List (Expr × Expr)}
+    {d : Expr} (h : CanChooseFor c S Φ bs d) : CanChooseFor c R Φ bs d :=
+  match h with
+  | .default h => .default (CanValueFor.widen sub h)
+  | .body hc hb => .body (CanValueFor.widen sub hc) (CanValueFor.widen sub hb)
+  | .rest hc hr => .rest (CanValueFor.widen sub hc) (CanChooseFor.widen sub hr)
+termination_by structural h
+
+end
+
+mutual
+
 /-- Fewer possible receivers preserve every mandatory key. -/
 theorem MustFor.restrict {k : Key} (sub : ∀ p j, S p j → R p j)
     {π : Place} (h : MustFor c R π k) : MustFor c S π k :=
@@ -27,6 +56,7 @@ theorem MustFor.restrict {k : Key} (sub : ∀ p j, S p j → R p j)
   | .member h => .member fun j hj D m hd hm =>
     MustFor.restrict sub (h j (sub _ j hj) D m hd hm)
   | .violate => .violate
+  | .never h => .never fun hc => h (CanValueFor.widen sub hc)
 termination_by structural h
 
 theorem MustChooseFor.restrict {k : Key} (sub : ∀ p j, S p j → R p j)
@@ -70,10 +100,9 @@ theorem ReceiverSet.covers {t : Ctx} {es : List Entry} (run : runs t es)
 
 theorem ReceiverSet.unavoidable {t : Ctx} {es : List Entry} {a : Entry}
     (run : runs t es) (hp : t.prog = c.prog) (ans : IsAnswer t es)
-    (paths : ∀ e ∈ es, Segment.position 0 ∉ e.place.frame.instance.path)
     (ha : a ∈ es) (hm : MustFor c (ReceiverSet runs w R) a.place k)
     (missing : t.req k = none) : a.outcome.NoValue :=
-  unavoidable_of_receivers hp ans paths (ReceiverSet.covers run) ha hm missing
+  unavoidable_of_receivers hp ans (ReceiverSet.covers run) ha hm missing
 
 theorem ReceiverSet.preserves {π : Place}
     (cover : ∀ t es, runs t es → ∀ i e, es[i]? = some e →
@@ -86,12 +115,12 @@ theorem ReceiverSet.preserves {π : Place}
   obtain ⟨b,hb,link⟩ := cover t es run n a ha Φ x l ds ty proj _ found Ψ rel
   exact (absent b hb link).elim
 
-def AdmittedAnswers (c : Ctx) (A : Annotations) (L : Limits) (t : Ctx) (es : List Entry) : Prop :=
-  Setup t A L ∧ TotalLaw t (t.prog.bound A L.rows) es ∧
+def AdmittedAnswers (c : Ctx) (A : Annotations) (t : Ctx) (es : List Entry) : Prop :=
+  Setup t A ∧ TotalLaw t es ∧
     t.prog = c.prog ∧ t.δ = c.δ ∧ t.ann = c.ann
 
-theorem Must.preserved {π : Place} {A : Annotations} {L : Limits} (h : Must c A L π k) :
-    MustFor c (ReceiverSet (AdmittedAnswers c A L) (c.accepting A L) (c.MayInst A L)) π k := by
+theorem Must.preserved {π : Place} {A : Annotations} (h : Must c A π k) :
+    MustFor c (ReceiverSet (AdmittedAnswers c A) (c.accepting A) (c.MayInst A)) π k := by
   refine ReceiverSet.preserves ?_ h
   rintro t es ⟨hs,ht,hp,hd,ha⟩
   exact accepting_projection_coverage hs ht hp hd ha

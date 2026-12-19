@@ -32,7 +32,7 @@ namespace OutcomeChain
 
 open QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## Lemmas on occurrences -/
 
@@ -56,9 +56,9 @@ theorem Ranked.fallback_below {P : Program} {Γ : Scope} {ops : List (Nat × Nat
         exact ⟨pa, by simp, Or.inl (by simpa [hp] using hfb _ hm)⟩
 
 /-- An occurrence inside an operator is no size. -/
-theorem _root_.Lemma.Ir.OccR.not_sizeOf_of_ne {c : Ctx} {L : Limits} (hS : Setup c A L) {d : Nat} {Γ : Scope}
-    {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
-    (h : OccR c.prog A d Γ ns ops oe ow e a) (hne : oe ≠ []) : ∀ m u, e ≠ .sizeOf m u := by
+theorem _root_.Lemma.Ir.OccR.not_sizeOf_of_ne {c : Ctx} (hS : Setup c A) {d : Nat} {Γ : Scope}
+    {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
+    (h : OccR c.prog A d Γ ops oe ow e a) (hne : oe ≠ []) : ∀ m u, e ≠ .sizeOf m u := by
   cases h with
   | member => exact absurd rfl hne
   | size => exact absurd rfl hne
@@ -86,7 +86,7 @@ theorem tied_of_level {Y X : Frame} {e op : Expr} {ys : List ((Thunk × Nat) × 
     (ho : Y.owner = X.owner) (hb : Y.bound = ys ++ (β, op) :: X.bound) :
     (∃ r l, TiedW w A ⟨X, op⟩ r l) ∧ ∃ l b, op.bodyOp? = some (l, b) := by
   obtain ⟨xi, xb, xo⟩ := X
-  obtain ⟨⟨r, l, d, Γ, ns, ops, a, hd, hocc, hF, -⟩, -⟩ := hg.inv
+  obtain ⟨⟨r, l, d, Γ, ops, a, hd, hocc, hF, -⟩, -⟩ := hg.inv
   dsimp only at hd hocc hF
   change Y.instance = xi at hi
   change Y.owner = xo at ho
@@ -95,7 +95,7 @@ theorem tied_of_level {Y X : Frame} {e op : Expr} {ys : List ((Thunk × Nat) × 
     simp [Frame.operators, hb]
   rw [hops] at hocc
   have hk : (ys.map (·.2) ++ op :: xb.map (·.2))[ys.length]? = some op := by simp
-  obtain ⟨Γ', ns', ops', a_op, al, ab, l', b', h1, h2, -, -, h5, h6, h7⟩ :=
+  obtain ⟨Γ', ops', a_op, al, ab, l', b', h1, h2, -, -, h5, h6, h7⟩ :=
     OccR.operatorAtW ys.length hocc hk
   have hoe : (ys.map (·.2) ++ op :: xb.map (·.2)).drop (ys.length + 1) = xb.map (·.2) := by
     have := drop_level (ys.map (·.2)) op (xb.map (·.2))
@@ -123,7 +123,7 @@ theorem drop_cons_of_getElem? {α : Type} {l : List α} {n : Nat} {x : α} (h : 
 
 section Replay
 
-variable (H : QueryDepthW.TS.Hyp w A L) {K : Frame} (hK : GoodF w A K)
+variable (H : QueryDepthW.TS.Hyp w A) {K : Frame} (hK : GoodF w A K)
   (hP : ProvE (QueryDepthW.TS.ElOK w A) w A K)
 
 /-- The frame `K` without its `n` nearest binders. -/
@@ -136,12 +136,12 @@ the operator. -/
 theorem replay_body {n : Nat} {t : Thunk} {j : Nat} {e l b : Expr}
     (hn : K.bound[n]? = some ((t, j), e)) (hb : e.bodyOp? = some (l, b)) {d : Nat} {Γ : Scope}
     {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {a : Ann}
-    (hocc : OccR w.ctx.prog A d Γ ns ops oe ow e a)
-    (hF : FrameTyW w.ctx.prog A (dropF K (n + 1)) Γ ns) :
+    (hocc : OccR w.ctx.prog A d Γ ops oe ow e a)
+    (hF : FrameTyW w.ctx.prog A (dropF K (n + 1)) Γ) :
     ∃ (Γ' : Scope) (ns' : List Nat) (ops' : List (Nat × Nat)) (ab : Ann),
-      OccR w.ctx.prog A d Γ' ns' ops' (e :: oe) ow b ab ∧
-      FrameTyW w.ctx.prog A (dropF K n) Γ' ns' ∧ ab.Below a := by
-  have hR := H.setup.planned.haccepted.hranked
+      OccR w.ctx.prog A d Γ' ops' (e :: oe) ow b ab ∧
+      FrameTyW w.ctx.prog A (dropF K n) Γ' ∧ ab.Below a := by
+  have hR := H.setup.planned.hranked
   have hr := hocc.ranked hR
   have hl := hr.length_eq
   rw [Expr.parts_of_bodyOp hb] at hl
@@ -189,15 +189,15 @@ the level, whose scope types the frame, below the occurrence of `op`. -/
 theorem replay {zs R : List ((Thunk × Nat) × Expr)} {β : Thunk × Nat} {op : Expr}
     (hbd : K.bound = zs ++ (β, op) :: R) {d : Nat} {Γs : Scope} {nss : List Nat}
     {opss : List (Nat × Nat)} {aS : Ann}
-    (hs : OccR w.ctx.prog A d Γs nss opss (R.map (·.2)) K.owner op aS)
-    (hsF : FrameTyW w.ctx.prog A (.mk K.instance R K.owner) Γs nss)
+    (hs : OccR w.ctx.prog A d Γs opss (R.map (·.2)) K.owner op aS)
+    (hsF : FrameTyW w.ctx.prog A (.mk K.instance R K.owner) Γs)
     {d' : Nat} {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr}
-    {ow : Option Nat} {e : Expr} {a : Ann} (h : OccR w.ctx.prog A d' Γ ns ops oe ow e a) :
+    {ow : Option Nat} {e : Expr} {a : Ann} (h : OccR w.ctx.prog A d' Γ ops oe ow e a) :
     d' = d → ow = K.owner → ∀ n, n ≤ zs.length → oe = (K.bound.drop n).map (·.2) →
       ∃ (Γ' : Scope) (ns' : List Nat) (ops' : List (Nat × Nat)) (a' : Ann),
-        OccR w.ctx.prog A d Γ' ns' ops' oe K.owner e a' ∧
-        FrameTyW w.ctx.prog A (dropF K n) Γ' ns' ∧ a'.Below aS := by
-  have hR := H.setup.planned.haccepted.hranked
+        OccR w.ctx.prog A d Γ' ops' oe K.owner e a' ∧
+        FrameTyW w.ctx.prog A (dropF K n) Γ' ∧ a'.Below aS := by
+  have hR := H.setup.planned.hranked
   have hlen : ∀ n, n ≤ zs.length → K.bound.drop n ≠ [] := by
     intro n hn hnil
     have := congrArg List.length hnil
@@ -258,7 +258,7 @@ theorem replay {zs R : List ((Thunk × Nat) × Expr)} {β : Thunk × Nat} {op : 
       have hR' : K.bound.drop (zs.length + 1) = R := by rw [hbd]; simp
       rw [hR'] at hoe'
       subst hoe'
-      have hsF' : FrameTyW w.ctx.prog A (dropF K (zs.length + 1)) Γs nss := by
+      have hsF' : FrameTyW w.ctx.prog A (dropF K (zs.length + 1)) Γs := by
         simp only [dropF, hR']
         exact hsF
       exact replay_body H hK hP hx hb hs hsF'
@@ -270,7 +270,7 @@ end Replay
 /-- **`AboveInsideE` holds in every world of a plan** for binders whose elements have the element
 types of their list (`ElOK`): a good place whose frame has its binders from `E`, inside the body of an
 operator or its list operand, is below the operator (`aboveInside_of_hyp` for any `E`). -/
-theorem aboveInsideE_of_hyp (H : QueryDepthW.TS.Hyp w A L) {E : Place → Thunk → Prop}
+theorem aboveInsideE_of_hyp (H : QueryDepthW.TS.Hyp w A) {E : Place → Thunk → Prop}
     (hE : ∀ κ t, E κ t → QueryDepthW.TS.ElOK w A κ t) : AboveInsideE E w A := by
   intro κ X op hg hPκ' hin hH hlt
   have hPκ : ProvE (QueryDepthW.TS.ElOK w A) w A κ.frame := fun k t j op' hk hj => by
@@ -284,7 +284,7 @@ theorem aboveInsideE_of_hyp (H : QueryDepthW.TS.Hyp w A L) {E : Place → Thunk 
         cases op <;> simp_all [Expr.IsGiven, Expr.bodyOp?])
   suffices hk : μ w A κ < μ w A ⟨X, op⟩ from lt_asymm hlt hk
   rcases hin with ⟨hi, ho, zs, β', hbd⟩ | ⟨hX, b, hbo⟩
-  · obtain ⟨⟨r, l, d, Γ, ns, ops, a, hd, hocc, hF, -⟩, hK⟩ := hg.inv
+  · obtain ⟨⟨r, l, d, Γ, ops, a, hd, hocc, hF, -⟩, hK⟩ := hg.inv
     have hκne : κ.frame.operators ≠ [] := by simp [Frame.operators, hbd]
     have hse := hocc.not_sizeOf_of_ne H.setup hκne
     refine mu_lt hne hnl fun r' l' ht => ?_
@@ -298,12 +298,12 @@ theorem aboveInsideE_of_hyp (H : QueryDepthW.TS.Hyp w A L) {E : Place → Thunk 
       change κ.frame.owner = xo at ho
       rw [hi, ho]
       rfl
-    have hs' : OccR w.ctx.prog A ds Γs nss opss (X.bound.map (·.2)) κ.frame.owner op aS := by
+    have hs' : OccR w.ctx.prog A ds Γs opss (X.bound.map (·.2)) κ.frame.owner op aS := by
       rw [ho]; exact hs
     rw [hXK] at hsF
-    obtain ⟨Γ', ns', ops', a', h1, h2, h3⟩ :=
+    obtain ⟨Γ', ops', a', h1, h2, h3⟩ :=
       replay H hK hPκ hbd hs' hsF hocc rfl rfl 0 (Nat.zero_le _) (by simp [Frame.operators])
-    have h2' : FrameTyW w.ctx.prog A κ.frame Γ' ns' := by
+    have h2' : FrameTyW w.ctx.prog A κ.frame Γ' := by
       have : dropF κ.frame 0 = κ.frame := by
         cases κ.frame; simp [dropF, Frame.instance, Frame.bound, Frame.owner]
       rw [this] at h2
@@ -321,7 +321,7 @@ theorem aboveInsideE_of_hyp (H : QueryDepthW.TS.Hyp w A L) {E : Place → Thunk 
 
 /-- **`AboveInside` holds in every world of a plan**: a good place whose frame has its binders from
 the world, inside the body of an operator or its list operand, is below the operator. -/
-theorem aboveInside_of_hyp (H : QueryDepthW.TS.Hyp w A L) : AboveInside w A :=
+theorem aboveInside_of_hyp (H : QueryDepthW.TS.Hyp w A) : AboveInside w A :=
   aboveInsideE_of_hyp H fun _ _ h => QueryDepthW.TS.elemFrom_ok H h
 
 end OutcomeChain
@@ -337,7 +337,7 @@ variable {w : World} {A : Annotations}
 theorem chainNoFork_of_prov (hP : ChainProv w A) (h2 : ∀ κ, GoodP w A κ → ElemsBelow w A κ) :
     ChainNoFork w A := by
   intro π M rs o hπ hel hch hs hv
-  obtain ⟨L, H⟩ := RankPrefix.reached_hyp hπ
+  obtain ⟨H⟩ := RankPrefix.reached_hyp hπ
   exact chainNoFork_of hP h2 (aboveInside_of_hyp H) π M rs o hπ hel hch hs hv
 
 /-- **`ChainSlots` from the premises left**: the binders of the reached frames and of the

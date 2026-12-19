@@ -14,25 +14,25 @@ open Lemma.Ir
 open Classical
 
 theorem lb_stepAt_of_body {fam : Expr → Prop}
-    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
-      StepEnv ctx heap c L memo es →
+      StepEnv ctx heap c memo es →
       PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
       StepBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place 0#usize) heap) :
-    StepAt fam := fun ctx heap c L memo es place π hE hpl hfam _ _ _ => h ctx heap c L memo es place π hE hpl hfam
+    StepAt fam := fun ctx heap c memo es place π hE hpl hfam _ _ _ => h ctx heap c memo es place π hE hpl hfam
 
 theorem lb_stepAt_of_body_prem {fam : Expr → Prop}
-    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
-      StepEnv ctx heap c L memo es →
+      StepEnv ctx heap c memo es →
       PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
       StepSide c (Memo.ofEntries es) π →
       StepBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place 0#usize) heap) :
-    StepAt fam := fun ctx heap c L memo es place π hE hpl hfam _ _ hP => h ctx heap c L memo es place π hE hpl hfam hP
+    StepAt fam := fun ctx heap c memo es place π hE hpl hfam _ _ hP => h ctx heap c memo es place π hE hpl hfam hP
 
 /-- The rule of a place of one of the four kinds. -/
-theorem ew_stepBody {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem ew_stepBody {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (Φ : Frame) (e l body : Expr) (xl xb : Usize)
     (kind : eval.steps_lists.Kind) (F : List Thunk → List Value → Option Outcome)
     (g : Nat → Nat)
@@ -131,9 +131,9 @@ theorem ewTailSpec_product {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   obtain ⟨T, hside⟩ := hside
   exact ewTail_product hP place Φ ts vs reads1 xs hΦ hvs T hside
 
-theorem filter_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem filter_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
-    (hE : StepEnv ctx heap c L memo es)
+    (hE : StepEnv ctx heap c memo es)
     (hpl : PlaceRep ctx.program.exprs.nodes.val heap place π) (hfam : Fam.filter π.expr)
     : StepBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place 0#usize) heap := by
   obtain ⟨Φ, e⟩ := π
@@ -152,12 +152,12 @@ theorem filter_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
 
 theorem stepAt_filter : StepRefines.filter := by
   apply lb_stepAt_of_body
-  intro ctx heap c L memo es place π hE hpl hfam
+  intro ctx heap c memo es place π hE hpl hfam
   exact filter_body hE hpl hfam
 
-theorem sort_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem sort_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
-    (hE : StepEnv ctx heap c L memo es)
+    (hE : StepEnv ctx heap c memo es)
     (hpl : PlaceRep ctx.program.exprs.nodes.val heap place π) (hfam : Fam.sort π.expr)
   (sort : ∀ l k dir, π.expr = .sort l k dir → ∀ (x : Value) (ts : List Thunk) (os : List Outcome)
     (xs : List Value), Memo.ofEntries es ⟨π.frame, l⟩ = some (.val x) → x.asList? = some ts →
@@ -190,12 +190,12 @@ theorem sort_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
 
 theorem stepAt_sort : StepRefines.sort := by
   apply lb_stepAt_of_body_prem
-  intro ctx heap c L memo es place π hE hpl hfam hEx
+  intro ctx heap c memo es place π hE hpl hfam hEx
   exact sort_body hE hpl hfam hEx.sort
 
-theorem sumProduct_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem sumProduct_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
-    (hE : StepEnv ctx heap c L memo es)
+    (hE : StepEnv ctx heap c memo es)
     (hpl : PlaceRep ctx.program.exprs.nodes.val heap place π) (hfam : Fam.sumProduct π.expr)
   (sum : ∀ l b ty, π.expr = .sum l b ty → ∀ (x : Value) (ts : List Thunk) (os : List Outcome)
     (xs : List Value), Memo.ofEntries es ⟨π.frame, l⟩ = some (.val x) → x.asList? = some ts →
@@ -235,7 +235,7 @@ theorem sumProduct_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
 
 theorem stepAt_sumProduct : StepRefines.sumProduct := by
   apply lb_stepAt_of_body_prem
-  intro ctx heap c L memo es place π hE hpl hfam hEx
+  intro ctx heap c memo es place π hE hpl hfam hEx
   exact sumProduct_body hE hpl hfam hEx.sum hEx.product
 
 end Lemma.Link.Lists

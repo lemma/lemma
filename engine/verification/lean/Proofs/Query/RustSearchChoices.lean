@@ -1,6 +1,5 @@
 module
 public import Proofs.Query.RustSearchMemo
-public import Proofs.Bytes.MemoHigh
 import all Aeneas.Data.List.List
 
 /-! The choices of the search: `Choices::open` and `Choices::advance` of
@@ -185,23 +184,6 @@ theorem choicesRep_next {c : eval.query.astep.Choices} {fs : List Frame} {f : Fr
         simp only [Frame.next]
         omega
 
-/-! ## A push that keeps the mark -/
-
-/-- **`Memo::push` on the memo of the search**, in order (`push_ord_spec`) and with the mark
-raised to the entries after it when they pass it (`push_slots_spec`, `MemoHigh.push`). -/
-theorem push_high_spec (m : eval.outcome.Memo) (entry : eval.outcome.Entry) (hx : MemoOrd m)
-    (hnew : ∀ (i : Nat) (e : eval.outcome.Entry), m.entries.val[i]? = some e →
-      e.place ≠ entry.place)
-    (hroom : m.entries.val.length + 2 ≤ Usize.max) {H : Nat} (h : Lemma.Bytes.MemoHigh m H) :
-    eval.outcome.Memo.push m entry ⦃ m' => m'.entries.val = m.entries.val ++ [entry] ∧
-      MemoOrd m' ∧ Lemma.Bytes.MemoHigh m' (max H (m.entries.val.length + 1)) ⦄ := by
-  obtain ⟨m1, hm1, hm1e, hm1o⟩ := spec_imp_exists (push_ord_spec m entry hx hnew hroom)
-  obtain ⟨m2, hm2, -, -, hm2s⟩ :=
-    spec_imp_exists (Lemma.Bytes.push_slots_spec m entry hx.1 hnew hroom)
-  obtain rfl := Result.ok_injective (hm1.symm.trans hm2)
-  rw [hm1, spec_ok]
-  exact ⟨hm1e, hm1o, h.push hm1e hm2s⟩
-
 /-! ## `advance` -/
 
 /-- What `advance` gives: the next branch with its memo, or none and the memo of the fixed
@@ -211,26 +193,21 @@ def AdvPost (fixed : List eval.outcome.Entry) (fs0 : List Frame)
   (r.1 = true ∧ ∃ fs', nextF fs0 = some fs' ∧ ChoicesRep r.2.1 fs' ∧ MemoAt r.2.2 fixed fs') ∨
   (r.1 = false ∧ nextF fs0 = none ∧ ChoicesRep r.2.1 [] ∧ MemoAt r.2.2 fixed [])
 
-/-- **`Choices::advance`**: the next branch of the odometer, or none; the memo keeps its mark `H`
-(at least the fixed entries and one per frame). -/
+/-- **`Choices::advance`**: the next branch of the odometer, or none. -/
 theorem advance_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
     (fixed : List eval.outcome.Entry) (fs : List Frame) (hc : ChoicesRep c fs)
-    (hm : MemoAt memo fixed fs) (hroom : fixed.length + fs.length + 1 ≤ Usize.max) {H : Nat}
-    (hH : Lemma.Bytes.MemoHigh memo H) (hHl : fixed.length + fs.length ≤ H) :
-    eval.query.astep.Choices.advance c memo ⦃ r => AdvPost fixed fs r ∧
-      Lemma.Bytes.MemoHigh r.2.2 H ⦄ := by
+    (hm : MemoAt memo fixed fs) (hroom : fixed.length + fs.length + 1 ≤ Usize.max) :
+    eval.query.astep.Choices.advance c memo ⦃ r => AdvPost fixed fs r ⦄ := by
   unfold eval.query.astep.Choices.advance eval.query.astep.Choices.advance_loop
   apply loop.spec_decr_nat
     (measure := fun q : eval.query.astep.Choices × eval.outcome.Memo × Bool =>
       if q.2.2 then 0 else q.1.places.val.length + 1)
     (inv := fun q => (q.2.2 = false ∧ ∃ gs, ChoicesRep q.1 gs ∧ MemoAt q.2.1 fixed gs ∧
-        nextF gs = nextF fs ∧ fixed.length + gs.length + 1 ≤ Usize.max ∧
-        fixed.length + gs.length ≤ H ∧ Lemma.Bytes.MemoHigh q.2.1 H) ∨
-      (q.2.2 = true ∧ ∃ fs', nextF fs = some fs' ∧ ChoicesRep q.1 fs' ∧ MemoAt q.2.1 fixed fs' ∧
-        Lemma.Bytes.MemoHigh q.2.1 H))
+        nextF gs = nextF fs ∧ fixed.length + gs.length + 1 ≤ Usize.max) ∨
+      (q.2.2 = true ∧ ∃ fs', nextF fs = some fs' ∧ ChoicesRep q.1 fs' ∧ MemoAt q.2.1 fixed fs'))
   · rintro ⟨c, m, moved⟩ hinv
     unfold eval.query.astep.Choices.advance_loop.body
-    rcases hinv with ⟨hmv, gs, hc, hm, hnx, hr, hHg, hHm⟩ | ⟨hmv, fs', hnx, hc, hm, hHm⟩
+    rcases hinv with ⟨hmv, gs, hc, hm, hnx, hr⟩ | ⟨hmv, fs', hnx, hc, hm⟩
     · dsimp only at hmv hc hm
       subst hmv
       have hpl : c.places.val.length = gs.length := by rw [hc.1]; simp
@@ -240,7 +217,7 @@ theorem advance_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
         have hz : alloc.vec.Vec.length c.places = 0 := by
           simp only [alloc.vec.Vec.length]; simpa using hpl
         simp only [hz, decide_true, ↓reduceIte, spec_ok]
-        exact ⟨Or.inr ⟨rfl, hnx.symm.trans nextF_nil, hc, hm⟩, hHm⟩
+        exact Or.inr ⟨rfl, hnx.symm.trans nextF_nil, hc, hm⟩
       · have hnz : ¬ alloc.vec.Vec.length c.places = 0 := by
           simp only [alloc.vec.Vec.length, hpl]; simpa using hemp
         simp only [hnz, decide_false, Bool.false_eq_true, ↓reduceIte]
@@ -249,16 +226,16 @@ theorem advance_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
         obtain ⟨hord, hnd, es, hes, hfa⟩ := hm
         obtain ⟨es1, e, rfl, hfa1, he⟩ := forall₂_snoc_inv hfa
         have hne : m.entries.val ≠ [] := by rw [hes]; simp
-        obtain ⟨⟨e', m1⟩, hpop, hsplit, hord1, hH1⟩ :=
-          spec_imp_exists (Lemma.Bytes.pop_high_spec m hord hne hHm)
-        dsimp only at hsplit hord1 hH1
+        obtain ⟨⟨e', m1⟩, hpop, hsplit, hord1, -⟩ :=
+          spec_imp_exists (pop_spec m hord hne)
+        dsimp only at hsplit hord1
         rw [hes, ← List.append_assoc] at hsplit
         obtain ⟨hm1, he'⟩ := List.append_inj' hsplit.symm rfl
         simp only [List.cons.injEq, and_true] at he'
         subst he'
         have hlast := choicesRep_last hc
         obtain ⟨hpi, hpool, ht, s0, e0, k0, hs0, he0, hk0, hs0v, he0v, hk0v⟩ := hlast
-        simp only [List.length_append, List.length_singleton] at hpl hr hHg
+        simp only [List.length_append, List.length_singleton] at hpl hr
         have hlen1 := List.Forall₂.length_eq hfa1
         obtain ⟨i, hi, hiv⟩ := usize_sub_ok (x := alloc.vec.Vec.len c.places) (y := 1#usize)
           (by simp only [alloc.vec.Vec.len_val, hpl]; simp)
@@ -293,13 +270,12 @@ theorem advance_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
             exact ho
           simp only [hlt, ↓reduceIte, vec_index_mut_ok hk0, bind_ok, vec_index_ok hpi,
             vec_index_ok hpo]
-          refine spec_bind (push_high_spec m1 { place := f.place, outcome := o } hord1 hnew
-            (by omega) hH1) ?_
-          rintro m2 ⟨hm2e, hm2o, hm2H⟩
-          rw [max_eq_left (by omega)] at hm2H
+          refine spec_bind (push_ord_spec m1 { place := f.place, outcome := o } hord1 hnew
+            (by omega)) ?_
+          rintro m2 ⟨hm2e, hm2o⟩
           refine (spec_ok _).mpr ?_
           refine ⟨Or.inr ⟨rfl, fs1 ++ [f.next], hnx.symm.trans (nextF_move hmove) |>.symm ▸ rfl, ?_,
-            ⟨hm2o, ?_, es1 ++ [{ place := f.place, outcome := o }], ?_, ?_⟩, hm2H⟩, ?_⟩
+            ⟨hm2o, ?_, es1 ++ [{ place := f.place, outcome := o }], ?_, ?_⟩⟩, ?_⟩
           · exact choicesRep_next hc hmove i hiv' nx hnxv'
           · rw [hm2e]; simp only [List.map_append, List.map_cons, List.map_nil]; exact hnd
           · rw [hm2e, hm1, List.append_assoc]
@@ -326,7 +302,7 @@ theorem advance_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
           have hkl := hc.2.2.2.2.1
           simp only [List.length_append, List.length_singleton] at hsl hel hkl
           refine ⟨Or.inl ⟨rfl, fs1, ?_, ⟨hord1, hnd1, es1, hm1, hfa1⟩,
-            (nextF_drop hmove).symm.trans hnx, by omega, by omega, hH1⟩, ?_⟩
+            (nextF_drop hmove).symm.trans hnx, by omega⟩, ?_⟩
           · refine choicesRep_drop hc _ ?_ ?_ ?_ ?_ ?_
             · show v.val = _
               rw [hvv, resize_eq_take _ _ _ hil, hiv']
@@ -344,8 +320,8 @@ theorem advance_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
     · dsimp only at hmv hc hm
       subst hmv
       simp only [↓reduceIte, spec_ok]
-      exact ⟨Or.inl ⟨rfl, fs', hnx, hc, hm⟩, hHm⟩
-  · exact Or.inl ⟨rfl, fs, hc, hm, rfl, hroom, hHl, hH⟩
+      exact Or.inl ⟨rfl, fs', hnx, hc, hm⟩
+  · exact Or.inl ⟨rfl, fs, hc, hm, rfl, hroom⟩
 
 /-! ## `open` -/
 
@@ -389,12 +365,10 @@ theorem open_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
     (hws : ws.val ≠ [])
     (hnew : ∀ (k : Nat) (x : eval.outcome.Entry), memo.entries.val[k]? = some x → x.place ≠ p)
     (hroom : c.pool.val.length + ws.val.length ≤ Usize.max)
-    (hroom2 : fixed.length + fs.length + 2 ≤ Usize.max) {H : Nat}
-    (hH : Lemma.Bytes.MemoHigh memo H) (hHl : fixed.length + fs.length + 1 ≤ H) :
+    (hroom2 : fixed.length + fs.length + 2 ≤ Usize.max) :
     eval.query.astep.Choices.open c memo p ws ⦃ r =>
       ChoicesRep r.1 (fs ++ [{ place := p, ws := ws.val, t := 0 }]) ∧
-      MemoAt r.2 fixed (fs ++ [{ place := p, ws := ws.val, t := 0 }]) ∧
-      Lemma.Bytes.MemoHigh r.2 H ⦄ := by
+      MemoAt r.2 fixed (fs ++ [{ place := p, ws := ws.val, t := 0 }]) ⦄ := by
   obtain ⟨hp0, hpool0, hsl, hel, hkl, hfr⟩ := hc
   obtain ⟨hord, hnd, es, hes, hfa⟩ := hm
   have hlen := List.Forall₂.length_eq hfa
@@ -420,13 +394,12 @@ theorem open_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
     | nil => exact absurd h hws
     | cons a _ => exact ⟨a, rfl⟩
   rw [slice_index_ok (u := 0#usize) ho, bind_ok]
-  obtain ⟨m1, hm1, hm1e, hm1o, hm1H⟩ := spec_imp_exists (push_high_spec memo
-    { place := p, outcome := o } hord hnew (by omega) hH)
-  rw [max_eq_left (by omega)] at hm1H
+  obtain ⟨m1, hm1, hm1e, hm1o⟩ := spec_imp_exists (push_ord_spec memo
+    { place := p, outcome := o } hord hnew (by omega))
   rw [hm1, bind_ok, spec_ok]
   dsimp only
   have hpoolv : c.pool.val = (fs.map (·.ws)).flatten := hpool0
-  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨hm1o, ?_, es ++ [{ place := p, outcome := o }], ?_, ?_⟩, hm1H⟩
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨hm1o, ?_, es ++ [{ place := p, outcome := o }], ?_, ?_⟩⟩
   · rw [hv1v, hp0]; simp
   · rw [hvv, hpool0]; simp
   · rw [hv2v]; simp; omega

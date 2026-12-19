@@ -40,28 +40,21 @@ inductive ReqVal where
 
 /-! ## Annotations -/
 
-/-- The evidence for an expression: a rank, a layer, a length and a total, and the evidence for its
-parts, in the order of `Expr.parts`. The total bounds the sum of the lengths over all the frames of
-the scope. -/
+/-- The evidence for an expression: a rank, a layer, and the evidence for its parts, in the order of
+`Expr.parts`. -/
 inductive Ann where
-  | node (rank layer length total : Nat) (parts : List Ann)
+  | node (rank layer : Nat) (parts : List Ann)
 
-instance : Inhabited Ann := ⟨.node 0 0 0 0 []⟩
+instance : Inhabited Ann := ⟨.node 0 0 []⟩
 
 def Ann.rank : Ann → Nat
-  | .node r _ _ _ _ => r
+  | .node r _ _ => r
 
 def Ann.layer : Ann → Nat
-  | .node _ l _ _ _ => l
-
-def Ann.length : Ann → Nat
-  | .node _ _ n _ _ => n
-
-def Ann.total : Ann → Nat
-  | .node _ _ _ t _ => t
+  | .node _ l _ => l
 
 def Ann.parts : Ann → List Ann
-  | .node _ _ _ _ ps => ps
+  | .node _ _ ps => ps
 
 /-- The evidence of a program: the tree of every member's expression, by the definition
 and the label, and of the size of every unit, by the definition, the measure and the unit; and the

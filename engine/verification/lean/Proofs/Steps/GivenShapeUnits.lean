@@ -54,17 +54,20 @@ def UnitOk (c : Ctx) (d l : Nat) (f : Key × Nat × Nat × Int) : Prop :=
     (c.prog.definitions[dd]?).bind (·.size f.2.1 f.2.2.1) = some e ∧
     c.evidence.unit dd f.2.1 f.2.2.1 < c.evidence.member d l
 
-theorem gs_units_ok_loop (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
+theorem gs_units_ok_loop (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
     (hMemberRank : GvMemberRank)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c L memo es)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c memo es)
     (s : eval.given.Sup) (d l : Nat) (hd : s.definition.val = d) (hl : s.label.val = l)
     (hm : ∃ D m, c.prog.definitions[d]? = some D ∧ D.member l = some m)
     (fs : Slice eval.request.ReqFactor) (fl : List (Key × Nat × Nat × Int))
-    (hfs : List.Forall₂ (ReqFactorRep heap) fs.val fl) (ok1 : Bool) (i : Usize)
+    (hfs : List.Forall₂ (ReqFactorRep heap) fs.val fl)
+    {known : eval.given.KnownPaths} {F : Prop} {rv : ReqVal}
+    (hK : KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) F known rv)
+    (hnames : ∀ f ∈ fl, rv.NamesPath f.1) (ok1 : Bool) (i : Usize)
     (hi : i.val ≤ fs.val.length)
     (hok : ok1 = true ↔ ∀ k f, k < i.val → fl[k]? = some f → UnitOk c d l f) :
-    eval.given.units_ok_loop ctx.program ctx.annotations ctx.tables ctx.request heap s fs ok1 i
+    eval.given.units_ok_loop ctx.program ctx.annotations ctx.tables ctx.request known s fs ok1 i
       ⦃ b => b = true ↔ ∀ f ∈ fl, UnitOk c d l f ⦄ := by
   have hlen := hfs.length_eq
   unfold eval.given.units_ok_loop
@@ -110,10 +113,13 @@ theorem gs_units_ok_loop (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : Gv
             · exact hall k y (by omega) hky
           · intro h
             exact h j.val f (by omega) hfj
-        have hsite := hSite ctx heap c L memo es rf.path f.1 hE hrfr.1
-        step with hsite as ⟨o, ho⟩
-        cases o with
+        obtain ⟨kp, hof, -, -, hsite, -⟩ := gs_known_of hE.2.1.2.2.1 hK hrfr.1
+          (hnames f (List.mem_of_getElem? hfj))
+        rw [hof]
+        simp only [bind_ok]
+        cases ho0 : kp.site with
         | none =>
+          have ho : c.evidence.site f.1 = none := by rw [ho0] at hsite; exact hsite
           simp only [bind_ok, hi3]
           refine (spec_ok _).mpr ?_
           refine fin false ?_
@@ -122,7 +128,8 @@ theorem gs_units_ok_loop (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : Gv
           rw [ho] at h
           cases h
         | some dd =>
-          have hsz := hSizeRow ctx heap c L memo es dd rf.measure rf.unit hE
+          have ho : c.evidence.site f.1 = some dd.val := by rw [ho0] at hsite; exact hsite
+          have hsz := hSizeRow ctx heap c memo es dd rf.measure rf.unit hE
           step with hsz as ⟨o1, ho1⟩
           simp only at hd hl
           have hm1 : rf.measure.val = f.2.1 := hrfr.2.1.1
@@ -131,9 +138,9 @@ theorem gs_units_ok_loop (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : Gv
           by_cases hs : o1.isSome = true
           · simp only [hs, ↓reduceIte]
             obtain ⟨e, he⟩ := ho1.mp hs
-            have hur := hUnitRank ctx heap c L memo es dd rf.measure rf.unit hE ⟨e, he⟩
+            have hur := hUnitRank ctx heap c memo es dd rf.measure rf.unit hE ⟨e, he⟩
             step with hur as ⟨i2, hi2⟩
-            have hmr := hMemberRank ctx heap c L memo es s0.definition s0.label hE
+            have hmr := hMemberRank ctx heap c memo es s0.definition s0.label hE
               (by rw [hd, hl]; exact hm)
             step with hmr as ⟨i4, hi4⟩
             simp only [bind_ok, hi3]
@@ -173,17 +180,20 @@ theorem gs_units_ok_loop (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : Gv
         exact h f (List.mem_iff_getElem?.mpr ⟨k, hkf⟩)
   · exact ⟨rfl, hi, hok⟩
 
-theorem gs_units_ok (hSite : GvSite) (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
+theorem gs_units_ok (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
     (hMemberRank : GvMemberRank)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c L memo es)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c memo es)
     (s : eval.given.Sup) (d l : Nat) (hd : s.definition.val = d) (hl : s.label.val = l)
     (hm : ∃ D m, c.prog.definitions[d]? = some D ∧ D.member l = some m)
     (fs : Slice eval.request.ReqFactor) (fl : List (Key × Nat × Nat × Int))
-    (hfs : List.Forall₂ (ReqFactorRep heap) fs.val fl) :
-    eval.given.units_ok ctx heap s fs ⦃ b => b = true ↔ ∀ f ∈ fl, UnitOk c d l f ⦄ := by
+    (hfs : List.Forall₂ (ReqFactorRep heap) fs.val fl)
+    {known : eval.given.KnownPaths} {F : Prop} {rv : ReqVal}
+    (hK : KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) F known rv)
+    (hnames : ∀ f ∈ fl, rv.NamesPath f.1) :
+    eval.given.units_ok ctx known s fs ⦃ b => b = true ↔ ∀ f ∈ fl, UnitOk c d l f ⦄ := by
   unfold eval.given.units_ok
-  exact gs_units_ok_loop hSite hSizeRow hUnitRank hMemberRank hE s d l hd hl hm fs fl hfs true
+  exact gs_units_ok_loop hSizeRow hUnitRank hMemberRank hE s d l hd hl hm fs fl hfs hK hnames true
     0#usize (by simp) (by simp)
 
 end Lemma.Link

@@ -20,7 +20,7 @@ namespace Lemma.Link.QueryWorld
 
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Link.QueryTable
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- A table that extends `T` holds the roots that `T` holds (as `inT_prefix`). -/
 theorem inT_pre {T T' : List Key} (hp : T <+: T') {R : Key} (h : InT w T R) : InT w T' R := by
@@ -117,7 +117,7 @@ theorem childOut_spelled {nodes : List ir.program.Node} {T0 T' : List Key} (hT :
 
 /-- **The canonical child of `canonical_child` is an instance of the walk whose roots are first**,
 when the child is one (`ChildIn`) and the roots of its parent are first. -/
-theorem childOut_canon {nodes : List ir.program.Node} (E : Env w A L) {T0 T' : List Key}
+theorem childOut_canon {nodes : List ir.program.Node} (E : Env w A) {T0 T' : List Key}
     (hT : T0 <+: T') (hGM : GoodMet w T') {Kp : Key} (hfxP : RootsFirst w T' Kp) {I : Instance} {rs : List Place}
     (hai : AInstanceAt w I.path I rs) (hsI : Sited w I.path)
     (hstep : (∃ n, I.path = Kp ++ [.application n]) ∨ ∃ l j, I.path = Kp ++ [.label l, .position j])
@@ -197,7 +197,7 @@ theorem childOut_canon {nodes : List ir.program.Node} (E : Env w A L) {T0 T' : L
 /-- The instances of the walks of a world. -/
 def WalkInsts (w : World) : Set Instance := {I | WalkInst w I}
 
-theorem walkInsts_finite (E : Env w A L) : (WalkInsts w).Finite := by
+theorem walkInsts_finite (E : Env w A) : (WalkInsts w).Finite := by
   refine ((chains_finite E (QueryDepthW.Rank.finCBound w)).image (fun x => x.2.1)).subset ?_
   rintro I ⟨⟨rs, hai⟩, hs⟩
   refine ⟨(I.path, I, rs), ⟨hai, ?_, hs⟩, rfl⟩
@@ -208,7 +208,7 @@ noncomputable def instBound (w : World) : Nat := Nat.card (WalkInsts w)
 
 /-- **Distinct cells of instances of the walks are at most `instBound w`** (`WfHeap`: one cell per
 instance). -/
-theorem insts_length_le {nodes : List ir.program.Node} (E : Env w A L) {heap : eval.heap.Heap}
+theorem insts_length_le {nodes : List ir.program.Node} (E : Env w A) {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) {insts : List Usize} (hnd : insts.Nodup)
     (h : ∀ i ∈ insts, ∃ J, InstanceRep nodes heap i.val J ∧ WalkInst w J) :
     insts.length ≤ instBound w := by
@@ -261,7 +261,7 @@ variable {d l : Nat} {edges : List (alloc.vec.Vec (eval.heap.Seg × Usize))}
 
 /-- **The place of an application of a walked instance that leads to a unit is demanded by the
 global walk** (`WalkDem.app`, by `named_of_lead`). -/
-theorem globalDem_of_app (E : Env w A L)
+theorem globalDem_of_app (E : Env w A)
     (hok : ∀ d v, edges[d]? = some v → ∀ x ∈ v.val, EdgeOk w.ctx.prog w.ctx.ann d x)
     (hall : ∀ d f, Hnf.SiteEdge w.ctx.prog w.ctx.ann d f →
       ∃ v, edges[d]? = some v ∧ ∃ x ∈ v.val, x.2.val = f)
@@ -288,7 +288,7 @@ theorem globalDem_of_app (E : Env w A L)
 
 /-- **A place that the rows of a member walked of a walked instance demand is demanded by the
 global walk** (`WalkDem.list`, `WalkDem.elem`, at the position `1`, by `named_of_lead`). -/
-theorem globalDem_of_row (E : Env w A L)
+theorem globalDem_of_row (E : Env w A)
     (hok : ∀ d v, edges[d]? = some v → ∀ x ∈ v.val, EdgeOk w.ctx.prog w.ctx.ann d x)
     (hall : ∀ d f, Hnf.SiteEdge w.ctx.prog w.ctx.ann d f →
       ∃ v, edges[d]? = some v ∧ ∃ x ∈ v.val, x.2.val = f)

@@ -17,7 +17,7 @@ namespace QueryDepthW
 
 namespace Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## An application -/
 
@@ -44,18 +44,20 @@ theorem RKB.rows_app (k : Key) (n : Nat) :
       · simp at hl
 
 /-- The instance that an application in a good place makes is good. -/
-theorem RKB.apply_inst (H : TS.Hyp w A L) {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
+theorem RKB.apply_inst (H : TS.Hyp w A) {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
     (hG : GoodP w A ⟨Φ, .apply f n args⟩) :
     GoodI w A (.mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map .position)
       (args.map fun a => (a.1, Thunk.pending a.2 Φ))) := by
-  have hR := H.setup.planned.haccepted.hranked
+  have hR := H.setup.planned.hranked
   obtain ⟨⟨r0, l0, ht0⟩, hF⟩ := hG.inv
-  obtain ⟨d, Γ, ns, ops, an, hd, hocc, hFT, -, -⟩ :=
+  obtain ⟨d, Γ, ops, an, hd, hocc, hFT, -, -⟩ :=
     tiedW_inv (π := ⟨Φ, .apply f n args⟩) (fun _ _ h => Expr.noConfusion h) ht0
   have hg : ¬ (Expr.apply f n args).IsGiven := by simp [Expr.IsGiven]
-  refine GoodI.mk ?_ ?_
+  refine GoodI.mk ?_ ?_ (Ren.ms_apply H.setup ⟨r0, l0, ht0⟩ (RKB.frame_inst hF).atSite) ?_
   · rw [RKB.rows_app]
     exact RKB.inst_rows (RKB.frame_inst hF)
+  · rw [List.append_assoc]
+    exact RKB.zero_append (RKB.inst_zero (RKB.frame_inst hF)) (by simp)
   · intro x hx
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
     have hRk := hocc.ranked hR
@@ -78,7 +80,7 @@ theorem RKB.apply_inst (H : TS.Hyp w A L) {Φ : Frame} {f n : Nat} {args : List 
     | body ho => simp [Expr.bodyOp?] at ho
     | keyed hx => rcases hx with hx | hx <;> cases hx
 
-theorem RKB.stepR_apply (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {f n : Nat}
+theorem RKB.stepR_apply (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {f n : Nat}
     {args : List (Nat × Expr)} {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .apply f n args⟩ rs o) : RKStep w A M ⟨Φ, .apply f n args⟩ rs o := by
   intro hG _
@@ -98,7 +100,7 @@ theorem RKB.sizeOf_tied {j : Instance} {m u : Nat} {D : Definition} {e : Expr}
     (he : D.size m u = some e) :
     TiedW w A ⟨j.sizeFrame, .sizeOf m u⟩ (A.unitRank j.definition m u) 0 := by
   obtain ⟨t, ht, r, hr, rfl, rfl, -⟩ := Definition.size_mem he
-  exact ⟨j.definition, ⟨j.definition, []⟩, [], [], _, rfl, OccR.sizeOf hD ht hr,
+  exact ⟨j.definition, ⟨j.definition, []⟩, [], _, rfl, OccR.sizeOf hD ht hr,
     TS.frameW_size hi, rfl, rfl⟩
 
 /-- The place of the size of a unit in a good, well-typed instance whose definition has it is good. -/
@@ -109,11 +111,11 @@ theorem RKB.sizeOf_good {j : Instance} {m u : Nat} {D : Definition} {e : Expr}
   GoodP.mk ⟨_, _, RKB.sizeOf_tied hi hD he⟩
     (GoodF.mk (bs := []) (ow := none) hj (fun k t jj op hk => by simp at hk))
 
-theorem RKB.stepR_sizeOf (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {m u : Nat}
+theorem RKB.stepR_sizeOf (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {m u : Nat}
     {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .sizeOf m u⟩ rs o) : RKStep w A M ⟨Φ, .sizeOf m u⟩ rs o := by
   intro hG _
-  have hR := H.setup.planned.haccepted.hranked
+  have hR := H.setup.planned.hranked
   cases h with
   | @sizeOf Φ' m' u' D e oe o' hΦ hD he hM ho =>
     obtain ⟨⟨r0, l0, ht0⟩, hF⟩ := hG.inv
@@ -121,7 +123,7 @@ theorem RKB.stepR_sizeOf (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {m u : Nat}
     have h1 : bs = [] := congrArg Frame.bound hΦ
     have h2 : ow = none := congrArg Frame.owner hΦ
     subst h1 h2
-    obtain ⟨d0, Γ0, ns0, ops0, a0, hd0, hocc0, hFT0, hm0⟩ := ht0
+    obtain ⟨d0, Γ0, ops0, a0, hd0, hocc0, hFT0, hm0⟩ := ht0
     have hi := (TS.frameW_inv hFT0).2.1
     have hne := StructuralSetup.size_not_sizeOf H.setup.structural hD he
     obtain ⟨t, ht, r, hr, rfl, rfl, rfl⟩ := Definition.size_mem he
@@ -132,11 +134,11 @@ theorem RKB.stepR_sizeOf (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {m u : Nat}
     · simp only [List.mem_singleton] at hx
       subst hx
       refine ⟨GoodP.mk (π := ⟨.mk i [] none, r.size⟩) ⟨_, _, hrow⟩ hF, ?_⟩
-      refine mu_lt ⟨r0, l0, d0, Γ0, ns0, ops0, a0, hd0, hocc0, hFT0, hm0⟩
+      refine mu_lt ⟨r0, l0, d0, Γ0, ops0, a0, hd0, hocc0, hFT0, hm0⟩
         (not_leaf (π := ⟨.mk i [] none, .sizeOf t.measure r.name⟩)
           (fun _ _ _ h => Expr.noConfusion h) (by simp [Expr.IsGiven]))
         (fun r' l' h' => ?_)
-      obtain ⟨-, -, -, -, -, -, -, -, h1, -⟩ := h'
+      obtain ⟨-, -, -, -, -, -, -, h1, -⟩ := h'
       refine ⟨_, _, hrow, Or.inl ?_⟩
       rw [h1]
       exact (hR _ D hD).2 t ht r hr
@@ -165,18 +167,26 @@ theorem RKB.sizePlaces_mem {names : List (Nat × Nat)} {os : List Outcome} {r : 
       exact ⟨k, nm, j, hk.1, hk.2, hr.symm⟩
     | _ => simp at hr
 
+/-- What a unit takes of the outcome of a part: an instance that is good. -/
+theorem RKB.inst_memo {x : Place} {o : Outcome} (h : MayOut w x o ∧ RKOut w A x o) :
+    MayOut w x o ∧ ∀ j, o = .val (.inst j) → GoodP w A x → GoodI w A j := by
+  refine ⟨h.1, fun j hj hg => ?_⟩
+  have := h.2 hg (.inst j) hj
+  cases this with
+  | inst h => exact h
+
 /-- A size that a unit reads is good and below it. -/
-theorem RKB.unit_size (H : TS.Hyp w A L) {M : Memo} {Φ : Frame}
+theorem RKB.unit_size (H : TS.Hyp w A) {M : Memo} {Φ : Frame}
     {fs : List (Expr × Nat × Nat × Int)} {os : List Outcome} {r : Place}
     (hG : GoodP w A ⟨Φ, .unit fs⟩)
     (hgs : Gets M (fs.map fun f => (⟨Φ, f.1⟩ : Place)) os)
     (hpart : ∀ x ∈ fs.map (fun f => (⟨Φ, f.1⟩ : Place)),
       GoodP w A x ∧ μ w A x < μ w A ⟨Φ, .unit fs⟩)
     (hm : ∀ x ∈ fs.map (fun f => (⟨Φ, f.1⟩ : Place)), ∀ o', M x = some o' →
-      MayOut w x o' ∧ RKOut w A x o')
+      MayOut w x o' ∧ ∀ j, o' = .val (.inst j) → GoodP w A x → GoodI w A j)
     (hr : r ∈ sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) :
     GoodP w A r ∧ μ w A r < μ w A ⟨Φ, .unit fs⟩ := by
-  have hR := H.setup.planned.haccepted.hranked
+  have hR := H.setup.planned.hranked
   obtain ⟨k, nm, j, hnm, hos, rfl⟩ := RKB.sizePlaces_mem hr
   obtain ⟨f, hfk, rfl⟩ : ∃ f, fs[k]? = some f ∧ (f.2.1, f.2.2.1) = nm := by
     simpa [List.getElem?_map] using hnm
@@ -190,10 +200,7 @@ theorem RKB.unit_size (H : TS.Hyp w A L) {M : Memo} {Φ : Frame}
     List.mem_map_of_mem hfm
   obtain ⟨hgp, hlt⟩ := hpart _ hpm
   obtain ⟨hmay, hrk⟩ := hm _ hpm _ hM
-  have hgj : GoodI w A j := by
-    have := hrk hgp (.inst j) rfl
-    cases this with
-    | inst h => exact h
+  have hgj : GoodI w A j := hrk j rfl hgp
   have hout := TS.mayOut_ok H hmay
   have hnr : ¬ (Value.inst j).Rigid := fun h0 => TS.rigid_not_inst h0 j rfl
   have hg : ¬ (Expr.unit fs).IsGiven := by simp [Expr.IsGiven]
@@ -202,7 +209,7 @@ theorem RKB.unit_size (H : TS.Hyp w A L) {M : Memo} {Φ : Frame}
       InstTyW w.ctx.prog A j ∧ A.unitRank j.definition f.2.1 f.2.2.1 < r0 ∧
       ∃ D e, w.ctx.prog.definitions[j.definition]? = some D ∧ D.size f.2.1 f.2.2.1 = some e := by
     intro r0 l0 ht0
-    obtain ⟨d, Γ, ns, ops, an, hd, hocc, hFT, hr0, -⟩ :=
+    obtain ⟨d, Γ, ops, an, hd, hocc, hFT, hr0, -⟩ :=
       tiedW_inv (π := ⟨Φ, .unit fs⟩) (fun _ _ h => Expr.noConfusion h) ht0
     have hRk := hocc.ranked hR
     cases hRk with
@@ -220,20 +227,20 @@ theorem RKB.unit_size (H : TS.Hyp w A L) {M : Memo} {Φ : Frame}
         List.mem_iff_getElem.mpr ⟨i, by simp [List.length_zip]; omega, by simp⟩
       obtain ⟨E, hLe, hE⟩ := htl _ hmemS
       subst hfi
-      have hv := hout _ rfl hnr d Γ ns _ ⟨hocc'.toOcc, hFT⟩ _ hLe.1
+      have hv := hout _ rfl hnr d Γ _ ⟨hocc'.toOcc, hFT⟩ _ hLe.1
       obtain ⟨j', hj', hij, S, hS, hjS⟩ := TS.valTyW_elem_inst hv hnr
       cases hj'
       rw [hE] at hS
       cases hS
       refine ⟨hij, hr0 ▸ hu _ hmemS _ hjS, ?_⟩
       -- the size exists: from the typing of the unit
-      obtain ⟨T, hT⟩ := occTyped w.ctx A L d Γ ns _ an H.setup hocc.toOcc (by simp [Expr.IsSizeOf])
+      obtain ⟨T, hT⟩ := occTyped w.ctx A d Γ _ an H.setup hocc.toOcc (by simp [Expr.IsSizeOf])
       obtain ⟨T', -, hP⟩ := Typed.principal hT
       cases hP with
       | @unit _ ss' hne hf hss' hi' ht' hone hdim hw =>
         have hmemS' : (fs[i], ss'[i]'(by omega)) ∈ fs.zip ss' :=
           List.mem_iff_getElem.mpr ⟨i, by simp [List.length_zip]; omega, by simp⟩
-        have hv' := hout _ rfl hnr d Γ ns _ ⟨hocc'.toOcc, hFT⟩ _ (hi' _ hmemS')
+        have hv' := hout _ rfl hnr d Γ _ ⟨hocc'.toOcc, hFT⟩ _ (hi' _ hmemS')
         obtain ⟨j'', hj'', -, S', hS', hjS'⟩ := TS.valTyW_elem_inst hv' hnr
         cases hj''
         simp only [Elem.instDefs, Option.some.injEq] at hS'
@@ -255,7 +262,7 @@ theorem RKB.unit_size (H : TS.Hyp w A L) {M : Memo} {Φ : Frame}
     (not_leaf (π := ⟨Φ, .unit fs⟩) (fun _ _ _ h => Expr.noConfusion h) hg)
     (fun r' l' h' => ⟨_, _, hst, Or.inl (hocc_facts r' l' h').2.1⟩)
 
-theorem RKB.stepR_unit (H : TS.Hyp w A L) {M : Memo} {Φ : Frame}
+theorem RKB.stepR_unit (H : TS.Hyp w A) {M : Memo} {Φ : Frame}
     {fs : List (Expr × Nat × Nat × Int)} {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .unit fs⟩ rs o) : RKStep w A M ⟨Φ, .unit fs⟩ rs o := by
   intro hG hm
@@ -271,7 +278,7 @@ theorem RKB.stepR_unit (H : TS.Hyp w A L) {M : Memo} {Φ : Frame}
     · rcases List.mem_append.mp hr with hr | hr
       · exact hpart r hr
       · exact RKB.unit_size H hG hgs hpart
-          (fun x hx o' hM => hm x (List.mem_append_left _ hx) o' hM) hr
+          (fun x hx o' hM => RKB.inst_memo (hm x (List.mem_append_left _ hx) o' hM)) hr
     · rcases RKB.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hu⟩
       · intro v hv
         cases hv

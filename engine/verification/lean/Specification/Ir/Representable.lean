@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.Answers
 
-/-! The programs, annotations, requests and limits that `plan` and the functions take:
+/-! The programs, annotations and requests that `plan` and the functions take:
 the numbers that name things (labels, names, goals, definitions, measures, units,
 code points, row counts, positions) are below 4,294,967,296 and the exponents of units and measures
 are below 2,147,483,648 in absolute value; a program is data of that size, and there is no other.
@@ -177,18 +177,19 @@ def Program.Encodable (P : Program) : Prop := P.Named ∧ P.Counted ∧ P.DimsFi
 
 def Platform64 : Prop := System.Platform.numBits = 64
 
-/-- Programs admitted by the native planning and execution bounds. -/
+/-- The programs that `plan` takes: those that the Rust can hold, on a machine of 64 bits (the
+counts of `Program.Counted` are below `2^32`, and the planner is proven for words that hold them
+with room; the rules of evaluation need `Program.Encodable` alone). -/
 def Program.Representable (P : Program) : Prop := Platform64 ∧ P.Encodable
 
 /-- The numbers of a tree of annotations fit the target word and its parts fit the data format. -/
 inductive Ann.Named : Ann → Prop where
-  | node {r l n t : Nat} {ps : List Ann} (hr : r < wordLimit) (hl : l < wordLimit)
-      (hn : n < wordLimit) (ht : t < wordLimit) (hc : ps.length < nameLimit)
-      (hp : ∀ p ∈ ps, Ann.Named p) : Ann.Named (.node r l n t ps)
+  | node {r l : Nat} {ps : List Ann} (hr : r < wordLimit) (hl : l < wordLimit)
+      (hc : ps.length < nameLimit) (hp : ∀ p ∈ ps, Ann.Named p) : Ann.Named (.node r l ps)
 
 /-- The number of nodes of a tree of annotations. -/
 def Ann.size : Ann → Nat
-  | .node _ _ _ _ ps => 1 + (ps.attach.map fun p => Ann.size p.1).sum
+  | .node _ _ ps => 1 + (ps.attach.map fun p => Ann.size p.1).sum
 termination_by a => sizeOf a
 decreasing_by
   have := List.sizeOf_lt_of_mem p.2
@@ -211,7 +212,7 @@ def Annotations.spotNodes (P : Program) (A : Annotations) : Nat :=
 
 /-- The evidence is given at the spots of the program only: at a member that no definition
 has, and at a unit that no table has, the tree is the default tree and the rank of a unit is 0.
-The ranking and the lengths read the evidence at names, keys and units that the program may
+The ranking reads the evidence at names, keys and units that the program may
 not have (a rejected program), so what the evidence holds there is part of the input. -/
 def Annotations.OnSpots (P : Program) (A : Annotations) : Prop :=
   (∀ d l, (∀ D, P.definitions[d]? = some D → D.member l = none) → A.member d l = default) ∧
@@ -223,10 +224,7 @@ def Annotations.OnSpots (P : Program) (A : Annotations) : Prop :=
 def Annotations.Representable (P : Program) (A : Annotations) : Prop :=
   Annotations.SpotsNamed P A ∧ Annotations.spotNodes P A < nameLimit ∧ Annotations.OnSpots P A
 
-/-! ## Limits and requests -/
-
-/-- The limits are numbers below 4,294,967,296. -/
-def Limits.Representable (L : Limits) : Prop := L.steps < nameLimit ∧ L.rows < nameLimit
+/-! ## Requests -/
 
 /-- A key whose parts are below 4,294,967,296. -/
 def Key.Named (k : Key) : Prop :=
@@ -272,8 +270,8 @@ def Ctx.reqPaths (c : Ctx) : Set Key :=
 
 mutual
 
-/-- The number of cells that reading a supplied value adds to the heap, at most: a bound (the
-heap has room for it, `Heap::push` fails at `Usize.max`). A path of an amount adds a cell for each
+/-- The number of cells that reading a supplied value adds to the heap, at most: a part of the work
+of a call (`Works`), no limit of a request. A path of an amount adds a cell for each
 of its parts, and a few more. -/
 def ReqVal.cost : ReqVal → Nat
   | .bool _ => 4
@@ -291,10 +289,18 @@ def ReqVal.costs : List ReqVal → Nat
 
 end
 
-/-- Expanded cost counts repeated references inside a supplied value. -/
-abbrev Ctx.RequestCostWithin (c : Ctx) (cells : Nat) : Prop :=
+/-- The cells of the values of a request are at most `cells`: each key of the request once. -/
+def Ctx.RequestCostWithin (c : Ctx) (cells : Nat) : Prop :=
   ∃ ks : List Key, (∀ k, c.req k ≠ none → k ∈ ks) ∧
     (ks.map fun k => ((c.req k).map ReqVal.cost).getD 0).sum ≤ cells
+
+/-- The cells of the values of a request: the least number that they are within (`0` for a request
+that is not finite, which no context of the functions has). -/
+noncomputable def Ctx.requestCost (c : Ctx) : Nat := sInf {n | c.RequestCostWithin n}
+
+/-- The number of keys that a request names (`reqPaths`; `0` when they are not finite, which they are
+for every context of the functions). -/
+noncomputable def Ctx.requestPaths (c : Ctx) : Nat := c.reqPaths.ncard
 
 /-- The request of a context is finite, of keys and values within the limits, and it has fewer than
 4,294,967,296 distinct path prefixes and distinct subvalues (the Rust holds each once, in a table whose
@@ -302,14 +308,8 @@ ids are a `usize`). -/
 def Ctx.RequestRepresentable (c : Ctx) : Prop :=
   (∃ ks : List Key, ks.length < nameLimit ∧ ∀ k, c.req k ≠ none → k ∈ ks) ∧
     (∀ k rv, c.req k = some rv → k.Named ∧ k.length < nameLimit ∧ rv.Named) ∧
-    (∀ k rv, c.req k = some rv → rv.cost + 64 ≤ 2 ^ 32) ∧
     (∃ ps : List Key, ps.length < nameLimit ∧ ∀ k ∈ c.reqPaths, k ∈ ps) ∧
-    (∃ vs : List ReqVal, vs.length < nameLimit ∧ ∀ y ∈ c.reqVals, y ∈ vs) ∧
-    -- the request is data of at most 2^40 cells together: the values that the places read add up
-    c.RequestCostWithin (2 ^ 40) ∧
-    -- and a value is at most 2^29 cells: a place that reads it pays its cost, and a request value
-    -- is read by many places (the frames of one instance share its path)
-    (∀ k rv, c.req k = some rv → rv.cost ≤ 2 ^ 29)
+    (∃ vs : List ReqVal, vs.length < nameLimit ∧ ∀ y ∈ c.reqVals, y ∈ vs)
 
 /-- The request path table has room for the first unused index. -/
 def Ctx.PathRoom (c : Ctx) : Prop :=

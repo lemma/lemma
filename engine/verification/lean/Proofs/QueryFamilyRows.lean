@@ -6,8 +6,7 @@ lemma. `ρ` is a place that may have a `present` source (`Top`).
 
 - Row 1, `fam_blocked`: a list operator over `ρ` (good) takes no outcome of its rule; `found` neither.
 - Row 2, `fam_head`: `first` and `last` of `ρ` give what `pick` and `pickFree` give, read `ρ` and
-  what `MayRead'.pick` reads, and are `Top`; `ElemFrom.head`, `tail` are `ElemFrom.picked`
-  (`fam_head_elem`).
+  what `MayRead'.pick` reads, and are `Top`.
 - Row 3, `fam_lookup`: `lookup` with table `ρ` gives what `pick` and `pickFree` give, and reads its
   table and its keys in every case: also when the table is `present`.
 - Row 4, `fam_keys`: `unique` and `index` of `ρ` are `Top`, read `ρ` and what `MayRead'.keyElem` and
@@ -27,12 +26,12 @@ namespace Family
 
 open QueryTwo Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : Late.World} {A : Annotations}
 
 /-! ## Tools -/
 
-theorem single_valid {ρ : Place} {p : Outcome} (h : MayOut w ρ p) :
-    ∀ r x, single ρ p r = some x → MayOut w r x := by
+theorem single_valid {ρ : Place} {p : Outcome} (h : Late.MayOut w ρ p) :
+    ∀ r x, single ρ p r = some x → Late.MayOut w r x := by
   intro r x hs
   obtain ⟨rfl, rfl⟩ := single_some hs
   exact h
@@ -53,16 +52,16 @@ theorem valid_sub {M : Memo} {rs rs' : List Place} (hv : Valid w M rs) (h : ∀ 
   fun r hr => hv r (h r hr)
 
 /-- A present outcome of a place that may have one. -/
-theorem top_out {ρ : Place} (hm : MayBePresent w ρ) : ∃ p, MayOut w ρ p ∧ p.HasPresent := hm
+theorem top_out {ρ : Place} (hm : Late.MayBePresent w ρ) : ∃ p, Late.MayOut w ρ p ∧ p.HasPresent := hm
 
 /-! ## `Top` places that a `Top` list makes -/
 
 /-- A list operator over a list that may have a `present` source may have one: the list changes, or
 its rule takes the list's `present`. -/
 theorem fam_bodyOp_top {Φ : Frame} {e l b : Expr} (hb : e.bodyOp? = some (l, b))
-    (hm : MayBePresent w ⟨Φ, l⟩) : MayBePresent w ⟨Φ, e⟩ := by
+    (hm : Late.MayBePresent w ⟨Φ, l⟩) : Late.MayBePresent w ⟨Φ, e⟩ := by
   by_cases hc : w.Changes ⟨Φ, l⟩
-  · exact present_of fun _ hv => MayOut.changing hb hc hv
+  · exact present_of fun _ hv => Late.MayOut.changing hb hc hv
   obtain ⟨p, hp, hpp⟩ := hm
   have hn := hasPresent_noValue hpp
   have he : ¬ Place.IsElement ⟨Φ, e⟩ := by
@@ -87,13 +86,13 @@ theorem fam_bodyOp_top {Φ : Frame} {e l b : Expr} (hb : e.bodyOp? = some (l, b)
 
 /-- A pick from a list that may have a `present` source may have one (`pickFree`). -/
 theorem fam_pick_top {Φ : Frame} {x l : Expr} (hx : x.picksFrom? = some l)
-    (hm : MayBePresent w ⟨Φ, l⟩) : MayBePresent w ⟨Φ, x⟩ := by
+    (hm : Late.MayBePresent w ⟨Φ, l⟩) : Late.MayBePresent w ⟨Φ, x⟩ := by
   obtain ⟨p, hp, hpp⟩ := hm
-  exact present_of fun _ hv => MayOut.pickFree hx hp hpp hv
+  exact present_of fun _ hv => Late.MayOut.pickFree hx hp hpp hv
 
 /-- `unique` and `index` of a list that may have a `present` source may have one. -/
 theorem fam_keys_top {Φ : Frame} {x l : Expr} (hx : x = .unique l ∨ x = .index l)
-    (hm : MayBePresent w ⟨Φ, l⟩) : MayBePresent w ⟨Φ, x⟩ := by
+    (hm : Late.MayBePresent w ⟨Φ, l⟩) : Late.MayBePresent w ⟨Φ, x⟩ := by
   obtain ⟨p, hp, hpp⟩ := hm
   have hn := hasPresent_noValue hpp
   rcases hx with rfl | rfl
@@ -102,19 +101,33 @@ theorem fam_keys_top {Φ : Frame} {x l : Expr} (hx : x = .unique l ∨ x = .inde
   · exact present_by_step hp hpp (Step.indexNone (single_eq _ _) hn)
       (not_element fun _ h => by cases h) (no_body rfl)
 
+/-- At a place that may have no `present` source nothing is read late, but the table of a `lookup`. -/
+theorem through_lookup (T : w.Tops) {π : Place} (hnp : ¬ Late.MayBePresent w π) :
+    ∀ x, π.expr.through? = some x → w.CutAt π.frame x → ∃ t ks, π.expr = .lookup t ks := by
+  obtain ⟨Φ, e⟩ := π
+  intro x hx hc
+  have hm := T hc.1 _ hc.2
+  cases e <;> simp only [Expr.through?, reduceCtorEq, Option.some.injEq] at hx <;> subst hx
+  · exact absurd (proj_none hm) hnp
+  · exact absurd (fam_pick_top rfl hm) hnp
+  · exact absurd (fam_pick_top rfl hm) hnp
+  · exact absurd (fam_keys_top (Or.inl rfl) hm) hnp
+  · exact absurd (fam_keys_top (Or.inr rfl) hm) hnp
+  · exact ⟨_, _, rfl⟩
+
 /-! ## Row 1: blocked -/
 
 /-- **Row 1.** A list operator (`map`, `filter`, `sort`, `find`, `any`, `all`, `sum`, `product`)
 over a good list that may have a `present` source takes no outcome of its rule (`AStep.step`,
 premise `hc`; `AStep.found`, premise `hch`), and `ElemFrom.found` over it is blocked too (premise
 `hch`): the list changes. -/
-theorem fam_blocked (F : FamWorld w A L) {Φ : Frame} {e l b : Expr} (hb : e.bodyOp? = some (l, b))
-    (hg : GoodP w A ⟨Φ, l⟩) (hm : MayBePresent w ⟨Φ, l⟩) :
-    w.Changes ⟨Φ, l⟩ ∧ ∀ M rs o, ¬ AStep w M ⟨Φ, e⟩ rs o := by
+theorem fam_blocked (F : FamWorld w A) {Φ : Frame} {e l b : Expr} (hb : e.bodyOp? = some (l, b))
+    (hg : Late.GoodP w A ⟨Φ, l⟩) (hm : Late.MayBePresent w ⟨Φ, l⟩) :
+    w.Changes ⟨Φ, l⟩ ∧ ∀ M rs o, ¬ Late.AStep w M ⟨Φ, e⟩ rs o := by
   have hch := top_changes F hg hm
   refine ⟨hch, fun M rs o hA => ?_⟩
   cases hA with
-  | step _ _ hc _ => exact hc l b hb hch
+  | step _ _ hc => exact hc l b hb hch
   | supplied => simp [Expr.bodyOp?] at hb
   | openReads => simp [Expr.bodyOp?] at hb
   | member => simp [Expr.bodyOp?] at hb
@@ -131,51 +144,20 @@ theorem fam_blocked (F : FamWorld w A L) {Φ : Frame} {e l b : Expr} (hb : e.bod
 
 /-- What `pick` and `pickFree` give at a pick from `ρ`: what an element of `ρ` may be forced to,
 and any rigid value or violation. -/
-def PickOut (w : World) (ρ : Place) (o : Outcome) : Prop :=
-  (∃ t, ElemFrom w ρ t ∧ ForceOut w t o) ∨ ∀ v, o = .val v → v.Rigid
+def PickOut (w : Late.World) (ρ : Place) (o : Outcome) : Prop :=
+  (∃ t, Late.ElemFrom w ρ t ∧ Late.ForceOut w t o) ∨ ∀ v, o = .val v → v.Rigid
 
 /-- What a pick from `ρ` reads besides `ρ` by `MayRead'.pick`: an element of `ρ`. -/
-def PickRead (w : World) (ρ r : Place) : Prop :=
-  r = ρ ∨ ∃ e Ψ, r = ⟨Ψ, e⟩ ∧ ElemFrom w ρ (.pending e Ψ)
-
-/-- What `pick` and `pickFree` give is an outcome of the pick. -/
-theorem pickOut_mayOut {Φ : Frame} {x l : Expr} (hx : x.picksFrom? = some l)
-    (hm : MayBePresent w ⟨Φ, l⟩) {o : Outcome} (h : PickOut w ⟨Φ, l⟩ o) : MayOut w ⟨Φ, x⟩ o := by
-  obtain ⟨p, hp, hpp⟩ := hm
-  rcases h with ⟨t, ht, ho⟩ | hr
-  · exact MayOut.pick hx hp hpp ht ho
-  · exact MayOut.pickFree hx hp hpp hr
-
-/-- `first` and `last` read their list in every case: also when it is `present` (`firstNone`,
-`lastNone`). -/
-theorem fam_head_list {Φ : Frame} {x l : Expr} (hx : x = .first l ∨ x = .last l)
-    (hm : MayBePresent w ⟨Φ, l⟩) : MayRead' w ⟨Φ, x⟩ ⟨Φ, l⟩ := by
-  obtain ⟨p, hp, hpp⟩ := hm
-  have hn := hasPresent_noValue hpp
-  rcases hx with rfl | rfl
-  · exact MayRead'.step (AStep.step (Step.firstNone (single_eq _ _) hn)
-      (not_element fun _ h => by cases h) (no_body rfl) (hasPresent_depth hpp _))
-      (single_reads hp _) List.mem_cons_self
-  · exact MayRead'.step (AStep.step (Step.lastNone (single_eq _ _) hn)
-      (not_element fun _ h => by cases h) (no_body rfl) (hasPresent_depth hpp _))
-      (single_reads hp _) List.mem_cons_self
-
-/-- What a pick from `ρ` reads besides `ρ` it may read by `MayRead'.pick`. -/
-theorem pickRead_mayRead {Φ : Frame} {x l : Expr} (hx : x.picksFrom? = some l)
-    (hm : MayBePresent w ⟨Φ, l⟩) {r : Place} (h : PickRead w ⟨Φ, l⟩ r) (hne : r ≠ ⟨Φ, l⟩) :
-    MayRead' w ⟨Φ, x⟩ r := by
-  obtain ⟨p, hp, hpp⟩ := hm
-  rcases h with h | ⟨e, Ψ, rfl, ht⟩
-  · exact absurd h hne
-  · exact MayRead'.pick hx hp hpp ht
+def PickRead (w : Late.World) (ρ r : Place) : Prop :=
+  r = ρ ∨ ∃ e Ψ, r = ⟨Ψ, e⟩ ∧ Late.ElemFrom w ρ (.pending e Ψ)
 
 /-- The forced element of a list outcome of `ρ`, from a memo whose reads are outcomes. -/
 theorem forced_pick {M : Memo} {ρ : Place} {v : Value} {ts : List Thunk} {t : Thunk}
-    {rt rs : List Place} {o : Outcome} (hl : MayOut w ρ (.val v)) (hv : v.asList? = some ts)
-    (ht : t ∈ ts) (hF : Forces M t rt o) (hsub : ∀ r ∈ rt, r ∈ rs) (hval : Valid w M rs) :
+    {rt rs : List Place} {o : Outcome} (hl : Late.MayOut w ρ (.val v)) (hv : v.asList? = some ts)
+    (hn : w.cut → ¬ w.Changes ρ) (ht : t ∈ ts) (hF : Forces M t rt o) (hsub : ∀ r ∈ rt, r ∈ rs) (hval : Valid w M rs) :
     PickOut w ρ o ∧ ∀ r ∈ rt, PickRead w ρ r := by
   obtain ⟨hfo, hrt⟩ := forceOutC_of_forces hF hsub hval
-  refine ⟨Or.inl ⟨t, ElemFrom.list hl hv ht, hfo⟩, ?_⟩
+  refine ⟨Or.inl ⟨t, Late.ElemFrom.list hl hv ht hn, hfo⟩, ?_⟩
   intro r hr
   subst hrt
   cases t with
@@ -183,55 +165,75 @@ theorem forced_pick {M : Memo} {ρ : Place} {v : Value} {ts : List Thunk} {t : T
   | pending e Ψ =>
     simp only [Thunk.reads, List.mem_singleton] at hr
     subst hr
-    exact Or.inr ⟨e, Ψ, rfl, ElemFrom.list hl hv ht⟩
+    exact Or.inr ⟨e, Ψ, rfl, Late.ElemFrom.list hl hv ht hn⟩
+
+theorem notCut {Φ : Frame} {l : Expr} (h : ¬ w.CutAt Φ l) : w.cut → ¬ w.Changes ⟨Φ, l⟩ :=
+  fun hc hch => h ⟨hc, hch⟩
+
+/-- A run at a list that is read late gives no value but a rigid one, or an `index`. -/
+theorem short_rigid {π : Place} {x : Expr} {rs : List Place} {o : Outcome}
+    (h : Late.Short π x rs o) (hi : ∀ l, π.expr ≠ .index l) : ∀ v, o = .val v → v.Rigid :=
+  fun v hv => (h.2 v hv).resolve_right fun ⟨l, hl⟩ => hi l hl
+
+theorem short_reads {π : Place} {x : Expr} {rs : List Place} {o : Outcome}
+    (h : Late.Short π x rs o) (hi : ∀ t ks, π.expr ≠ .lookup t ks) : rs = [⟨π.frame, x⟩] :=
+  h.1.resolve_right fun ⟨t, ks, hl⟩ => hi t ks hl
 
 /-- A run of `first` or `last` of `ρ`: it forces an element of a list outcome of `ρ`, or it reads
 `ρ` alone and gives no value but a rigid one. -/
-def HeadRun (w : World) (M : Memo) (ρ : Place) (rs : List Place) (o : Outcome) : Prop :=
-  (∃ v ts t rt, MayOut w ρ (.val v) ∧ v.asList? = some ts ∧ t ∈ ts ∧ Forces M t rt o ∧
-    rs = ρ :: rt) ∨ (rs = [ρ] ∧ ∀ v, o = .val v → v.Rigid)
+def HeadRun (w : Late.World) (M : Memo) (ρ : Place) (rs : List Place) (o : Outcome) : Prop :=
+  (∃ v ts t rt, Late.MayOut w ρ (.val v) ∧ v.asList? = some ts ∧ (w.cut → ¬ w.Changes ρ) ∧ t ∈ ts ∧
+    Forces M t rt o ∧ rs = ρ :: rt) ∨ (rs = [ρ] ∧ ∀ v, o = .val v → v.Rigid)
 
 theorem headRun_first {Φ : Frame} {l : Expr} {M : Memo} {rs : List Place} {o : Outcome}
-    (hA : AStep w M ⟨Φ, .first l⟩ rs o) (hval : Valid w M rs) : HeadRun w M ⟨Φ, l⟩ rs o := by
+    (hA : Late.AStep w M ⟨Φ, .first l⟩ rs o) (hval : Valid w M rs) : HeadRun w M ⟨Φ, l⟩ rs o := by
   cases hA with
-  | step hs =>
+  | step hs _ _ hcut =>
+    by_cases hc : w.CutAt Φ l
+    · have hsh := hcut l rfl hc
+      exact Or.inr ⟨short_reads hsh (by simp), short_rigid hsh (by simp)⟩
     cases hs with
     | first hl hv hF =>
-      exact Or.inl ⟨_, _, _, _, hval _ List.mem_cons_self _ hl, hv, List.mem_cons_self, hF, rfl⟩
+      exact Or.inl ⟨_, _, _, _, hval _ List.mem_cons_self _ hl, hv, notCut hc,
+        List.mem_cons_self, hF, rfl⟩
     | firstEmpty => exact Or.inr ⟨rfl, raise_rigid _ _ _⟩
     | firstNone _ hn => exact Or.inr ⟨rfl, noValue_rigid hn⟩
-  | head hl hv hF => exact Or.inl ⟨_, _, _, _, hl, hv, List.mem_cons_self, hF, rfl⟩
+  | head hl hv hF hc => exact Or.inl ⟨_, _, _, _, hl, hv, notCut hc, List.mem_cons_self, hF, rfl⟩
   | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
 
 theorem headRun_last {Φ : Frame} {l : Expr} {M : Memo} {rs : List Place} {o : Outcome}
-    (hA : AStep w M ⟨Φ, .last l⟩ rs o) (hval : Valid w M rs) : HeadRun w M ⟨Φ, l⟩ rs o := by
+    (hA : Late.AStep w M ⟨Φ, .last l⟩ rs o) (hval : Valid w M rs) : HeadRun w M ⟨Φ, l⟩ rs o := by
   cases hA with
-  | step hs =>
+  | step hs _ _ hcut =>
+    by_cases hc : w.CutAt Φ l
+    · have hsh := hcut l rfl hc
+      exact Or.inr ⟨short_reads hsh (by simp), short_rigid hsh (by simp)⟩
     cases hs with
     | last hl hv ht hF =>
-      exact Or.inl ⟨_, _, _, _, hval _ List.mem_cons_self _ hl, hv, List.mem_of_getLast? ht, hF,
-        rfl⟩
+      exact Or.inl ⟨_, _, _, _, hval _ List.mem_cons_self _ hl, hv, notCut hc,
+        List.mem_of_getLast? ht, hF, rfl⟩
     | lastEmpty => exact Or.inr ⟨rfl, raise_rigid _ _ _⟩
     | lastNone _ hn => exact Or.inr ⟨rfl, noValue_rigid hn⟩
-  | tail hl hv ht hF => exact Or.inl ⟨_, _, _, _, hl, hv, List.mem_of_getLast? ht, hF, rfl⟩
+  | tail hl hv ht hF hc =>
+    exact Or.inl ⟨_, _, _, _, hl, hv, notCut hc, List.mem_of_getLast? ht, hF, rfl⟩
   | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
 
 /-- **Row 2.** `first` and `last` of a list `ρ` that may have a `present` source: every outcome of
-a rule is what `pick` or `pickFree` gives (`pickOut_mayOut`), every place read is `ρ` (read in every
-case, `fam_head_list`) or what `MayRead'.pick` reads (`pickRead_mayRead`), and the place may have a
+a rule is what `pick` or `pickFree` gives, every place read is `ρ` or what `MayRead'.pick` reads, and the
+place may have a
 `present` source. -/
 theorem fam_head {Φ : Frame} {x l : Expr} (hx : x = .first l ∨ x = .last l)
-    (hm : MayBePresent w ⟨Φ, l⟩) {M : Memo} {rs : List Place} {o : Outcome}
-    (hA : AStep w M ⟨Φ, x⟩ rs o) (hval : Valid w M rs) :
-    PickOut w ⟨Φ, l⟩ o ∧ (∀ r ∈ rs, PickRead w ⟨Φ, l⟩ r) ∧ MayBePresent w ⟨Φ, x⟩ := by
-  have htop : MayBePresent w ⟨Φ, x⟩ :=
+    (hm : Late.MayBePresent w ⟨Φ, l⟩) {M : Memo} {rs : List Place} {o : Outcome}
+    (hA : Late.AStep w M ⟨Φ, x⟩ rs o) (hval : Valid w M rs) :
+    PickOut w ⟨Φ, l⟩ o ∧ (∀ r ∈ rs, PickRead w ⟨Φ, l⟩ r) ∧ Late.MayBePresent w ⟨Φ, x⟩ := by
+  have htop : Late.MayBePresent w ⟨Φ, x⟩ :=
     fam_pick_top (by rcases hx with rfl | rfl <;> rfl) hm
   have hR : HeadRun w M ⟨Φ, l⟩ rs o := by
     rcases hx with rfl | rfl
     · exact headRun_first hA hval
     · exact headRun_last hA hval
-  rcases hR with ⟨v, ts, t, rt, hl, hv, ht, hF, rfl⟩ | ⟨rfl, hr⟩
-  · obtain ⟨h1, h2⟩ := forced_pick hl hv ht hF (fun r h => List.mem_cons_of_mem _ h) hval
+  rcases hR with ⟨v, ts, t, rt, hl, hv, hn, ht, hF, rfl⟩ | ⟨rfl, hr⟩
+  · obtain ⟨h1, h2⟩ := forced_pick hl hv hn ht hF (fun r h => List.mem_cons_of_mem _ h) hval
     refine ⟨h1, ?_, htop⟩
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
@@ -242,19 +244,10 @@ theorem fam_head {Φ : Frame} {x l : Expr} (hx : x = .first l ∨ x = .last l)
     simp only [List.mem_singleton] at hr'
     exact Or.inl hr'
 
-/-- **Row 2, elements.** `ElemFrom.head` and `ElemFrom.tail` over a list `ρ` that may have a
-`present` source are `ElemFrom.picked`: its premises hold for the element they take. -/
-theorem fam_head_elem {ρ : Place} (hm : MayBePresent w ρ) {v : Value} {ts : List Thunk}
-    {e : Expr} {Ψ : Frame} (hl : MayOut w ρ (.val v)) (hv : v.asList? = some ts)
-    (ht : Thunk.pending e Ψ ∈ ts) :
-    ∃ o₁, MayOut w ρ o₁ ∧ o₁.HasPresent ∧ ElemFrom w ρ (.pending e Ψ) := by
-  obtain ⟨p, hp, hpp⟩ := hm
-  exact ⟨p, hp, hpp, ElemFrom.list hl hv ht⟩
-
 /-! ## Row 3: `lookup` -/
 
 theorem lookupOut_pick {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome} {ρ : Place}
-    (h : lookupOut c Φ vs = some o) (hρ : ∀ v, vs.head? = some v → MayOut w ρ (.val v)) :
+    (h : lookupOut c Φ vs = some o) (hn : w.cut → ¬ w.Changes ρ) (hρ : ∀ v, vs.head? = some v → Late.MayOut w ρ (.val v)) :
     PickOut w ρ o := by
   unfold lookupOut at h
   split at h
@@ -264,7 +257,7 @@ theorem lookupOut_pick {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome} {�
     · rename_i hex
       subst h
       obtain ⟨key, hk, -⟩ := hex.choose_spec
-      refine Or.inl ⟨.ready (.inst hex.choose), ElemFrom.list (hρ _ rfl) rfl ?_, ForceOut.ready⟩
+      refine Or.inl ⟨.ready (.inst hex.choose), Late.ElemFrom.list (hρ _ rfl) rfl ?_ hn, Late.ForceOut.ready⟩
       exact List.mem_map.mpr ⟨_, hk, rfl⟩
     · subst h
       exact Or.inr (raise_rigid _ _ _)
@@ -285,22 +278,24 @@ theorem mapM_value_head {o : Outcome} {os : List Outcome} {vs : List Value}
 /-- **Row 3.** `lookup` with a table `ρ` that may have a `present` source: every outcome of its rule
 is what `pick` or `pickFree` gives, it reads its table and its keys, and it reads them in every
 case: also with the table's `present` outcome, which it gives. -/
-theorem fam_lookup {Φ : Frame} {tb : Expr} {ks : List Expr} (hm : MayBePresent w ⟨Φ, tb⟩)
-    {M : Memo} {rs : List Place} {o : Outcome} (hA : AStep w M ⟨Φ, .lookup tb ks⟩ rs o)
+theorem fam_lookup {Φ : Frame} {tb : Expr} {ks : List Expr} (hm : Late.MayBePresent w ⟨Φ, tb⟩)
+    {M : Memo} {rs : List Place} {o : Outcome} (hA : Late.AStep w M ⟨Φ, .lookup tb ks⟩ rs o)
     (hval : Valid w M rs) :
     PickOut w ⟨Φ, tb⟩ o ∧ rs = (⟨Φ, tb⟩ : Place) :: ks.map (fun e => ⟨Φ, e⟩) ∧
-      ∃ M' o', AStep w M' ⟨Φ, .lookup tb ks⟩ rs o' ∧ Valid w M' rs ∧ o'.HasPresent := by
+      ∃ M' o', Late.AStep w M' ⟨Φ, .lookup tb ks⟩ rs o' ∧ Valid w M' rs ∧ o'.HasPresent := by
   obtain ⟨p, hp, hpp⟩ := hm
   cases hA with
   | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
-  | step hs he hc =>
+  | step hs he hc hcut =>
     cases hs with
     | @lookup _ _ _ os _ hg ho =>
       refine ⟨?_, rfl, ?_⟩
-      · rcases strict_cases ho with ⟨vs, hvs, hf⟩ | hn
+      · by_cases hct : w.CutAt Φ tb
+        · exact Or.inr (short_rigid (hcut tb rfl hct) (by simp))
+        rcases strict_cases ho with ⟨vs, hvs, hf⟩ | hn
         · cases hg with
           | cons h0 _ =>
-            refine lookupOut_pick hf ?_
+            refine lookupOut_pick hf (notCut hct) ?_
             intro v hv
             have := mapM_value_head hvs v hv
             subst this
@@ -308,42 +303,21 @@ theorem fam_lookup {Φ : Frame} {tb : Expr} {ks : List Expr} (hm : MayBePresent 
         · exact Or.inr (noValue_rigid hn)
       · obtain ⟨os', hg', hmem⟩ := gets_upd (ρ := ⟨Φ, tb⟩) (p := p) hg (fun r h => h)
         obtain ⟨o', ho', hpo⟩ := strict_present (hmem List.mem_cons_self) hpp (lookupOut w.ctx Φ)
-        refine ⟨_, o', AStep.step (Step.lookup hg' ho') he hc (hasPresent_depth hpo _), ?_, hpo⟩
+        refine ⟨_, o', Late.AStep.step (Step.lookup hg' ho') he hc fun x _ _ =>
+          Late.Short.none (Or.inr ⟨_, _, rfl⟩) (hasPresent_noValue hpo), ?_, hpo⟩
         exact fun r _ x h => upd_valid hval hp r x h
 
 /-! ## Row 4: `unique`, `index` -/
 
 /-- What `unique` and `index` of `ρ` read besides `ρ` by `MayRead'.keyElem` and `keyPlace`: an
 element of `ρ`, and the members of the key of an instance that an element of `ρ` may be. -/
-def KeyRead (w : World) (ρ r : Place) : Prop :=
-  r = ρ ∨ (∃ e Ψ, r = ⟨Ψ, e⟩ ∧ ElemFrom w ρ (.pending e Ψ)) ∨
-    ∃ t j ps, ElemFrom w ρ t ∧ ForceOut w t (.val (.inst j)) ∧ keyPlaces w.ctx.prog j = some ps ∧
+def KeyRead (w : Late.World) (ρ r : Place) : Prop :=
+  r = ρ ∨ (∃ e Ψ, r = ⟨Ψ, e⟩ ∧ Late.ElemFrom w ρ (.pending e Ψ)) ∨
+    ∃ t j ps, Late.ElemFrom w ρ t ∧ Late.ForceOut w t (.val (.inst j)) ∧ keyPlaces w.ctx.prog j = some ps ∧
       r ∈ ps
 
-theorem keyRead_mayRead {Φ : Frame} {x l : Expr} (hx : x = .unique l ∨ x = .index l)
-    (hm : MayBePresent w ⟨Φ, l⟩) {r : Place} (h : KeyRead w ⟨Φ, l⟩ r) (hne : r ≠ ⟨Φ, l⟩) :
-    MayRead' w ⟨Φ, x⟩ r := by
-  obtain ⟨p, hp, hpp⟩ := hm
-  rcases h with h | ⟨e, Ψ, rfl, ht⟩ | ⟨t, j, ps, ht, hj, hk, hr⟩
-  · exact absurd h hne
-  · exact MayRead'.keyElem hx hp hpp ht
-  · exact MayRead'.keyPlace hx hp hpp ht hj hk hr
-
-/-- `unique` and `index` read their list in every case. -/
-theorem fam_keys_list {Φ : Frame} {x l : Expr} (hx : x = .unique l ∨ x = .index l)
-    (hm : MayBePresent w ⟨Φ, l⟩) : MayRead' w ⟨Φ, x⟩ ⟨Φ, l⟩ := by
-  obtain ⟨p, hp, hpp⟩ := hm
-  have hn := hasPresent_noValue hpp
-  rcases hx with rfl | rfl
-  · exact MayRead'.step (AStep.step (Step.uniqueNone (single_eq _ _) hn)
-      (not_element fun _ h => by cases h) (no_body rfl) (hasPresent_depth hpp _))
-      (single_reads hp _) List.mem_cons_self
-  · exact MayRead'.step (AStep.step (Step.indexNone (single_eq _ _) hn)
-      (not_element fun _ h => by cases h) (no_body rfl) (hasPresent_depth hpp _))
-      (single_reads hp _) List.mem_cons_self
-
 theorem keys_keyRead {M : Memo} {ρ : Place} {v : Value} {ts₀ : List Thunk}
-    (hl : MayOut w ρ (.val v)) (hv : v.asList? = some ts₀) :
+    (hl : Late.MayOut w ρ (.val v)) (hv : v.asList? = some ts₀) (hn : w.cut → ¬ w.Changes ρ) :
     ∀ {ts : List Thunk} {rs : List Place} {os : List Outcome}, Keys w.ctx M ts rs os →
       (∀ t ∈ ts, t ∈ ts₀) → Valid w M rs → ∀ r ∈ rs, KeyRead w ρ r := by
   intro ts rs os hK
@@ -351,7 +325,7 @@ theorem keys_keyRead {M : Memo} {ρ : Place} {v : Value} {ts₀ : List Thunk}
   | nil => intro _ _ r hr; simp at hr
   | @cons t rest j ps rt rr oks os hF hp hk hr ih =>
     intro hts hval r hrm
-    have ht : ElemFrom w ρ t := ElemFrom.list hl hv (hts t List.mem_cons_self)
+    have ht : Late.ElemFrom w ρ t := Late.ElemFrom.list hl hv (hts t List.mem_cons_self) hn
     obtain ⟨hfo, hrt⟩ := forceOutC_of_forces hF (fun r h => by simp [h]) hval
     rcases List.mem_append.mp hrm with hrm | hrm
     · rcases List.mem_append.mp hrm with hrm | hrm
@@ -364,9 +338,9 @@ theorem keys_keyRead {M : Memo} {ρ : Place} {v : Value} {ts₀ : List Thunk}
           exact Or.inr (Or.inl ⟨e, Ψ, rfl, ht⟩)
       · exact Or.inr (Or.inr ⟨t, j, ps, ht, hfo, hp, hrm⟩)
     · exact ih (fun t h => hts t (List.mem_cons_of_mem _ h)) (valid_sub hval (by simp_all)) r hrm
-  | @none t rest o rt rr os hF hn hr ih =>
+  | @none t rest o rt rr os hF _ hr ih =>
     intro hts hval r hrm
-    have ht : ElemFrom w ρ t := ElemFrom.list hl hv (hts t List.mem_cons_self)
+    have ht : Late.ElemFrom w ρ t := Late.ElemFrom.list hl hv (hts t List.mem_cons_self) hn
     obtain ⟨-, hrt⟩ := forceOutC_of_forces hF (fun r h => by simp [h]) hval
     rcases List.mem_append.mp hrm with hrm | hrm
     · subst hrt
@@ -379,12 +353,12 @@ theorem keys_keyRead {M : Memo} {ρ : Place} {v : Value} {ts₀ : List Thunk}
     · exact ih (fun t h => hts t (List.mem_cons_of_mem _ h)) (valid_sub hval (by simp_all)) r hrm
 
 theorem keysW_keyRead {ρ : Place} {v : Value} {ts₀ : List Thunk}
-    (hl : MayOut w ρ (.val v)) (hv : v.asList? = some ts₀) :
-    ∀ (ts : List Thunk) {rs : List Place} {os : List Outcome}, KeysW w ts rs os →
+    (hl : Late.MayOut w ρ (.val v)) (hv : v.asList? = some ts₀) (hn : w.cut → ¬ w.Changes ρ) :
+    ∀ (ts : List Thunk) {rs : List Place} {os : List Outcome}, Late.KeysW w ts rs os →
       (∀ t ∈ ts, t ∈ ts₀) → ∀ r ∈ rs, KeyRead w ρ r
   | [], _, _, .nil, _, r, hr => by simp at hr
   | t :: rest, _, _, .cons (j := j) (ps := ps) hf hp _ _ hr, hts, r, hrm => by
-    have ht : ElemFrom w ρ t := ElemFrom.list hl hv (hts t List.mem_cons_self)
+    have ht : Late.ElemFrom w ρ t := Late.ElemFrom.list hl hv (hts t List.mem_cons_self) hn
     rcases List.mem_append.mp hrm with hrm | hrm
     · rcases List.mem_append.mp hrm with hrm | hrm
       · cases t with
@@ -394,9 +368,9 @@ theorem keysW_keyRead {ρ : Place} {v : Value} {ts₀ : List Thunk}
           subst hrm
           exact Or.inr (Or.inl ⟨e, Ψ, rfl, ht⟩)
       · exact Or.inr (Or.inr ⟨t, j, ps, ht, hf, hp, hrm⟩)
-    · exact keysW_keyRead hl hv rest hr (fun t h => hts t (List.mem_cons_of_mem _ h)) r hrm
+    · exact keysW_keyRead hl hv hn rest hr (fun t h => hts t (List.mem_cons_of_mem _ h)) r hrm
   | t :: rest, _, _, .none _ _ hr, hts, r, hrm => by
-    have ht : ElemFrom w ρ t := ElemFrom.list hl hv (hts t List.mem_cons_self)
+    have ht : Late.ElemFrom w ρ t := Late.ElemFrom.list hl hv (hts t List.mem_cons_self) hn
     rcases List.mem_append.mp hrm with hrm | hrm
     · cases t with
       | ready => simp [Thunk.reads] at hrm
@@ -404,7 +378,7 @@ theorem keysW_keyRead {ρ : Place} {v : Value} {ts₀ : List Thunk}
         simp only [Thunk.reads, List.mem_singleton] at hrm
         subst hrm
         exact Or.inr (Or.inl ⟨e, Ψ, rfl, ht⟩)
-    · exact keysW_keyRead hl hv rest hr (fun t h => hts t (List.mem_cons_of_mem _ h)) r hrm
+    · exact keysW_keyRead hl hv hn rest hr (fun t h => hts t (List.mem_cons_of_mem _ h)) r hrm
 
 theorem violationOf_noVal {S : List Source} {o : Outcome} (h : violationOf S = some o) :
     o.NoValue := by
@@ -442,64 +416,70 @@ theorem unique_rigid {c : Ctx} {Φ : Frame} {os : List Outcome} {o : Outcome}
   · exact noValue_rigid hn
 
 /-- A run of `unique` or `index` of `ρ`: its keys from a list outcome of `ρ`, by the memo or each
-on its own, and a strict outcome; or it reads `ρ` alone and gives what it read, with no value. -/
-def KeyRun (w : World) (M : Memo) (Φ : Frame) (ρ : Place) (b : Bool) (rs : List Place)
+on its own, and a strict outcome; or it reads `ρ` alone, and a `unique` gives no value but a rigid one. -/
+def KeyRun (w : Late.World) (M : Memo) (Φ : Frame) (ρ : Place) (b : Bool) (rs : List Place)
     (o : Outcome) : Prop :=
-  (∃ v ts rk os, MayOut w ρ (.val v) ∧ v.asList? = some ts ∧
-    (Keys w.ctx M ts rk os ∧ Valid w M rk ∨ KeysW w ts rk os) ∧
-    strict os (keyedOut w.ctx Φ b) = some o ∧ rs = ρ :: rk) ∨ (rs = [ρ] ∧ o.NoValue)
+  (∃ v ts rk os, Late.MayOut w ρ (.val v) ∧ v.asList? = some ts ∧
+    (w.cut → ¬ w.Changes ρ) ∧ (Keys w.ctx M ts rk os ∧ Valid w M rk ∨ Late.KeysW w ts rk os) ∧
+    strict os (keyedOut w.ctx Φ b) = some o ∧ rs = ρ :: rk) ∨
+    (rs = [ρ] ∧ (b = false → ∀ v, o = .val v → v.Rigid))
 
 theorem keyRun_of {Φ : Frame} {x l : Expr} {b : Bool}
     (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true)) {M : Memo}
-    {rs : List Place} {o : Outcome} (hA : AStep w M ⟨Φ, x⟩ rs o) (hval : Valid w M rs) :
+    {rs : List Place} {o : Outcome} (hA : Late.AStep w M ⟨Φ, x⟩ rs o) (hval : Valid w M rs) :
     KeyRun w M Φ ⟨Φ, l⟩ b rs o := by
   rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · cases hA with
-    | step hs =>
+    | step hs _ _ hcut =>
+      by_cases hc : w.CutAt Φ l
+      · have hsh := hcut l rfl hc
+        exact Or.inr ⟨short_reads hsh (by simp), fun _ => short_rigid hsh (by simp)⟩
       cases hs with
       | unique hl hv hK ho =>
-        exact Or.inl ⟨_, _, _, _, hval _ List.mem_cons_self _ hl, hv,
+        exact Or.inl ⟨_, _, _, _, hval _ List.mem_cons_self _ hl, hv, notCut hc,
           Or.inl ⟨hK, valid_sub hval fun r h => List.mem_cons_of_mem _ h⟩, ho, rfl⟩
-      | uniqueNone _ hn => exact Or.inr ⟨rfl, hn⟩
-    | keys hx' hl hv hK ho =>
+      | uniqueNone _ hn => exact Or.inr ⟨rfl, fun _ => noValue_rigid hn⟩
+    | keys hx' hl hv hK ho hc =>
       rcases hx' with ⟨h1, rfl⟩ | ⟨h1, -⟩
       · cases h1
-        exact Or.inl ⟨_, _, _, _, hl, hv, Or.inr hK, ho, rfl⟩
+        exact Or.inl ⟨_, _, _, _, hl, hv, notCut hc, Or.inr hK, ho, rfl⟩
       · cases h1
   · cases hA with
-    | step hs =>
+    | step hs _ _ hcut =>
+      by_cases hc : w.CutAt Φ l
+      · have hsh := hcut l rfl hc
+        exact Or.inr ⟨short_reads hsh (by simp), fun h => by cases h⟩
       cases hs with
       | index hl hv hK ho =>
-        exact Or.inl ⟨_, _, _, _, hval _ List.mem_cons_self _ hl, hv,
+        exact Or.inl ⟨_, _, _, _, hval _ List.mem_cons_self _ hl, hv, notCut hc,
           Or.inl ⟨hK, valid_sub hval fun r h => List.mem_cons_of_mem _ h⟩, ho, rfl⟩
-      | indexNone _ hn => exact Or.inr ⟨rfl, hn⟩
-    | keys hx' hl hv hK ho =>
+      | indexNone _ hn => exact Or.inr ⟨rfl, fun _ => noValue_rigid hn⟩
+    | keys hx' hl hv hK ho hc =>
       rcases hx' with ⟨h1, -⟩ | ⟨h1, rfl⟩
       · cases h1
       · cases h1
-        exact Or.inl ⟨_, _, _, _, hl, hv, Or.inr hK, ho, rfl⟩
+        exact Or.inl ⟨_, _, _, _, hl, hv, notCut hc, Or.inr hK, ho, rfl⟩
 
 /-- **Row 4.** `unique` and `index` of a list `ρ` that may have a `present` source may have one
-themselves; every place a rule of theirs reads is `ρ` (read in every case, `fam_keys_list`) or what
-`MayRead'.keyElem` and `MayRead'.keyPlace` read (`keyRead_mayRead`); and `unique` gives no value but
-a boolean. -/
+themselves; every place a rule of theirs reads is `ρ` or what `MayRead'.keyElem` and
+`MayRead'.keyPlace` read; and `unique` gives no value but a boolean. -/
 theorem fam_keys {Φ : Frame} {x l : Expr} (hx : x = .unique l ∨ x = .index l)
-    (hm : MayBePresent w ⟨Φ, l⟩) {M : Memo} {rs : List Place} {o : Outcome}
-    (hA : AStep w M ⟨Φ, x⟩ rs o) (hval : Valid w M rs) :
-    MayBePresent w ⟨Φ, x⟩ ∧ (∀ r ∈ rs, KeyRead w ⟨Φ, l⟩ r) ∧
+    (hm : Late.MayBePresent w ⟨Φ, l⟩) {M : Memo} {rs : List Place} {o : Outcome}
+    (hA : Late.AStep w M ⟨Φ, x⟩ rs o) (hval : Valid w M rs) :
+    Late.MayBePresent w ⟨Φ, x⟩ ∧ (∀ r ∈ rs, KeyRead w ⟨Φ, l⟩ r) ∧
       (x = .unique l → ∀ v, o = .val v → v.Rigid) := by
   obtain ⟨b, hxb⟩ : ∃ b, (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true) := by
     rcases hx with h | h
     · exact ⟨false, Or.inl ⟨h, rfl⟩⟩
     · exact ⟨true, Or.inr ⟨h, rfl⟩⟩
   refine ⟨fam_keys_top hx hm, ?_, ?_⟩
-  · rcases keyRun_of hxb hA hval with ⟨v, ts, rk, os, hl, hv, hK, -, rfl⟩ | ⟨rfl, -⟩
+  · rcases keyRun_of hxb hA hval with ⟨v, ts, rk, os, hl, hv, hn, hK, -, rfl⟩ | ⟨rfl, -⟩
     · intro r hr
       rcases List.mem_cons.mp hr with rfl | hr
       · exact Or.inl rfl
       · rcases hK with ⟨hK, hvk⟩ | hK
-        · exact keys_keyRead hl hv hK (fun t h => h) hvk r hr
-        · exact keysW_keyRead hl hv _ hK (fun t h => h) r hr
+        · exact keys_keyRead hl hv hn hK (fun t h => h) hvk r hr
+        · exact keysW_keyRead hl hv hn _ hK (fun t h => h) r hr
     · intro r hr
       simp only [List.mem_singleton] at hr
       exact Or.inl hr
@@ -510,9 +490,9 @@ theorem fam_keys {Φ : Frame} {x l : Expr} (hx : x = .unique l ∨ x = .index l)
       · exact h
       · cases h
     subst hb
-    rcases keyRun_of hxb hA hval with ⟨v, ts, rk, os, -, -, -, ho, -⟩ | ⟨-, hn⟩
+    rcases keyRun_of hxb hA hval with ⟨v, ts, rk, os, -, -, -, -, ho, -⟩ | ⟨-, hn⟩
     · exact unique_rigid ho
-    · exact noValue_rigid hn
+    · exact hn rfl
 
 /-! ## Row 5: rules that pass a value on -/
 
@@ -573,8 +553,8 @@ theorem flows_pick {Φ : Frame} {x l : Expr} {ρ : Place} (hx : x.picksFrom? = s
 
 /-- **Row 5.** A rule that puts the value of a read `ρ` in its own value (`Place.Flows`) and reads
 a `ρ` that may have a `present` source: its place may have one too. -/
-theorem fam_flow_top {π ρ : Place} (hr : MayRead' w π ρ) (hf : Place.Flows π ρ)
-    (hm : MayBePresent w ρ) : MayBePresent w π := by
+theorem fam_flow_top {π ρ : Place} (hr : Late.MayRead' w π ρ) (hf : Place.Flows π ρ)
+    (hm : Late.MayBePresent w ρ) : Late.MayBePresent w π := by
   obtain ⟨p, hp, hpp⟩ := hm
   have hn := hasPresent_noValue hpp
   cases hr with
@@ -693,9 +673,9 @@ theorem fam_flow_top {π ρ : Place} (hr : MayRead' w π ρ) (hf : Place.Flows �
           exact fam_keys_top (Or.inr rfl) ⟨p, hp, hpp⟩
         · subst hf
           exact fam_keys_top (Or.inr rfl) ⟨p, hp, hpp⟩
-  | listOf hb hc => exact present_of fun _ hv => MayOut.changing hb hc hv
+  | listOf hb hc => exact present_of fun _ hv => Late.MayOut.changing hb hc hv
   | body hb h₁ hp₁ => exact fam_bodyOp_top hb ⟨_, h₁, hp₁⟩
-  | element hk => exact present_of fun _ hv => MayOut.unknown (isElement_of_bound hk) hv
+  | element hk => exact present_of fun _ hv => Late.MayOut.unknown (isElement_of_bound hk) hv
   | pick hx => exact absurd hf (flows_pick hx)
   | keyElem hx h₁ hp₁ => exact fam_keys_top hx ⟨_, h₁, hp₁⟩
   | keyPlace hx h₁ hp₁ => exact fam_keys_top hx ⟨_, h₁, hp₁⟩
@@ -707,20 +687,22 @@ theorem fam_flow_top {π ρ : Place} (hr : MayRead' w π ρ) (hf : Place.Flows �
 
 /-- **Row 5, `project`.** A projection that reads the member of an instance its operand may be
 (`AStep.member`, `ElemFrom.member`), where the member may have a `present` source, may have one. -/
-theorem fam_member_top {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {j : Instance}
-    {D : Definition} {m : MemberDecl} (hj : MayOut w ⟨Φ, e⟩ (.val (.inst j)))
+theorem fam_member_top (T : w.Tops) {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {j : Instance}
+    {D : Definition} {m : MemberDecl} (hj : Late.MayOut w ⟨Φ, e⟩ (.val (.inst j)))
     (hD : w.ctx.prog.definitions[j.definition]? = some D) (hm : D.member l = some m)
-    (hρ : MayBePresent w ⟨j.frame l, m.expr⟩) : MayBePresent w ⟨Φ, .project e l ds ty⟩ := by
+    (hρ : Late.MayBePresent w ⟨j.frame l, m.expr⟩) : Late.MayBePresent w ⟨Φ, .project e l ds ty⟩ := by
+  by_cases hc : w.CutAt Φ e
+  · exact proj_none (T hc.1 _ hc.2)
   obtain ⟨p, hp, hpp⟩ := hρ
-  refine ⟨p, MayOut.step (AStep.member hj hD hm (single_eq _ _)) ?_, hpp⟩
+  refine ⟨p, Late.MayOut.step (Late.AStep.member hj hD hm (single_eq _ _) (fun h => absurd h hc)) ?_, hpp⟩
   intro r _ x h
   exact single_valid hp r x h
 
 /-- **Row 5, fallback.** A `given` that takes its fallback (`ElemFrom.fallback`,
 `Step.givenFallback`), where the fallback may have a `present` source, may have one. -/
 theorem fam_fallback_top {Φ : Frame} {l : Nat} {e : Expr} (hb : Φ.instance.argument l = none)
-    (hr : w.ctx.req (Φ.keyOf l) = none) (hρ : MayBePresent w ⟨Φ, e⟩) :
-    MayBePresent w ⟨Φ, .given l (some e)⟩ := by
+    (hr : w.ctx.req (Φ.keyOf l) = none) (hρ : Late.MayBePresent w ⟨Φ, e⟩) :
+    Late.MayBePresent w ⟨Φ, .given l (some e)⟩ := by
   obtain ⟨p, hp, hpp⟩ := hρ
   exact present_by_step hp hpp (Step.givenFallback hb hr (single_eq _ _))
     (not_element fun _ h => by cases h) (no_body rfl)

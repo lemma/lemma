@@ -28,7 +28,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Ir.FramesSitedProof
 
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {w : World} {A : Annotations}
-  {L : Limits} {wid : Bool}
+  {wid : Bool}
 
 /-- The places asked for in the run of the entry `π₀`. -/
 abbrev GA (w : World) (π₀ : Place) : List Key → Place → Prop := fun T ρ => Asked w T π₀ ρ
@@ -55,7 +55,7 @@ def ClassEdgeOK (w : World) (a : AClosed) (e : Nat × Key × Nat) : Prop :=
 
 /-- A place of a `Globals` is a global read when the place with its innermost root swapped for a
 root of its class (or the empty key for itself) is. -/
-theorem globalRead_unswap (E : Demand.Env w A L) {F C : Key}
+theorem globalRead_unswap (E : Demand.Env w A) {F C : Key}
     (h : (F = [] ∧ C = []) ∨ ∃ dd, OneClass w C F dd) {d l : Nat} {σ : Place}
     (hg : GlobalRead w d l (rP (swapK F C) σ)) : GlobalRead w d l σ := by
   rcases h with ⟨rfl, rfl⟩ | ⟨dd, hc⟩

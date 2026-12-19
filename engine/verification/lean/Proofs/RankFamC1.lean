@@ -4,7 +4,7 @@ public import Proofs.RankFamE0
 public import Proofs.RankFamF1
 public import Proofs.RankFamF2
 public import Proofs.Units2
-public import Proofs.BoundTotalsLocal
+public import Proofs.Cover.Main
 public import Proofs.SiteInv
 
 /-! Facts for the preservation lemma of `given`: a tied `given` is the expression of its member in a
@@ -20,72 +20,72 @@ open Classical
 namespace RankFamC
 
 /-- A part of an occurrence of a root is an occurrence of the root. -/
-theorem occ_part_mem {a : Ann} {rt e' p : Expr} {a' pa : Ann} {F : Nat} {b : Bool}
-    (hm : (e', F, b, a') ∈ Expr.occ 0 a rt) (hp : (p, pa) ∈ e'.parts.zip a'.parts) :
-    ∃ F' b', (p, F', b', pa) ∈ Expr.occ 0 a rt := by
-  obtain ⟨c, hc, h1, h2⟩ := Expr.children_cover (F := F) (b := b) hp
+theorem occ_part_mem {a : Ann} {rt e' p : Expr} {a' pa : Ann} {b : Bool}
+    (hm : (e', b, a') ∈ Expr.occ a rt) (hp : (p, pa) ∈ e'.parts.zip a'.parts) :
+    ∃ b', (p, b', pa) ∈ Expr.occ a rt := by
+  obtain ⟨c, hc, h1, h2⟩ := Expr.children_cover (b := b) hp
   have := Expr.mem_occ_child hm hc
   simp only at h1 h2
   rw [h1, h2] at this
-  exact ⟨_, _, this⟩
+  exact ⟨_, this⟩
 
 /-- An occurrence that is no size of a unit is an occurrence of a root of the definition, with the
 member the root is the expression of. -/
-theorem _root_.Lemma.Ir.OccR.reach {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
+theorem _root_.Lemma.Ir.OccR.reach {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow e a) :
+    (h : OccR P A d Γ ops oe ow e a) :
     ¬ e.IsSizeOf → ∃ (D : Definition) (r : Option Nat × Expr × Ann), P.definitions[d]? = some D ∧
-      r ∈ D.rootsOf A d ∧ r.1 = ow ∧ ∃ F b, (e, F, b, a) ∈ Expr.occ 0 r.2.2 r.2.1 := by
+      r ∈ D.rootsOf A d ∧ r.1 = ow ∧ ∃ b, (e, b, a) ∈ Expr.occ r.2.2 r.2.1 := by
   have hne : ∀ {e p : Expr}, p ∈ e.parts → ¬ e.IsSizeOf := by
     intro e p hp hs
     cases e <;> simp [Expr.IsSizeOf, Expr.parts] at hs hp
   induction h with
   | @member D m hD hm =>
     intro _
-    refine ⟨D, (some m.label, m.expr, A.member d m.label), hD, ?_, rfl, 0, false, ?_⟩
+    refine ⟨D, (some m.label, m.expr, A.member d m.label), hD, ?_, rfl, false, ?_⟩
     · unfold Definition.rootsOf
       exact List.mem_append.mpr (Or.inl (List.mem_map.mpr ⟨m, hm, rfl⟩))
     · simp [Expr.occ, Expr.occFuel_succ]
   | @size D t r hD ht hr =>
     intro _
-    refine ⟨D, (none, r.size, A.size d t.measure r.name), hD, ?_, rfl, 0, false, ?_⟩
+    refine ⟨D, (none, r.size, A.size d t.measure r.name), hD, ?_, rfl, false, ?_⟩
     · unfold Definition.rootsOf
       exact List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr
         ⟨t, ht, List.mem_map.mpr ⟨r, hr, rfl⟩⟩))
     · simp [Expr.occ, Expr.occFuel_succ]
   | sizeOf hD ht hr => intro hs; exact absurd trivial hs
-  | @part Γ ns ops oe ow e p a pa ho hp hn hg ih =>
+  | @part Γ ops oe ow e p a pa ho hp hn hg ih =>
     intro _
-    obtain ⟨D, r, hD, hr, hro, F, b, hm⟩ := ih (hne (List.of_mem_zip hp).1)
-    obtain ⟨F', b', hm'⟩ := occ_part_mem hm hp
-    exact ⟨D, r, hD, hr, hro, F', b', hm'⟩
-  | @operand Γ ns ops oe ow e l b a al ab ho hb hp ih =>
+    obtain ⟨D, r, hD, hr, hro, b, hm⟩ := ih (hne (List.of_mem_zip hp).1)
+    obtain ⟨b', hm'⟩ := occ_part_mem hm hp
+    exact ⟨D, r, hD, hr, hro, b', hm'⟩
+  | @operand Γ ops oe ow e l b a al ab ho hb hp ih =>
     intro _
     have hmem : (l, al) ∈ e.parts.zip a.parts := by
       rw [Expr.parts_of_bodyOp hb, hp]; simp
-    obtain ⟨D, r, hD, hr, hro, F, bb, hm⟩ := ih (hne (List.of_mem_zip hmem).1)
-    obtain ⟨F', b', hm'⟩ := occ_part_mem hm hmem
-    exact ⟨D, r, hD, hr, hro, F', b', hm'⟩
-  | @body Γ ns ops oe ow e l b a al ab E ho hb hp hT T₀ hty hrb ih =>
+    obtain ⟨D, r, hD, hr, hro, bb, hm⟩ := ih (hne (List.of_mem_zip hmem).1)
+    obtain ⟨b', hm'⟩ := occ_part_mem hm hmem
+    exact ⟨D, r, hD, hr, hro, b', hm'⟩
+  | @body Γ ops oe ow e l b a al ab E ho hb hp hT T₀ hty hrb ih =>
     intro _
     have hmem : (b, ab) ∈ e.parts.zip a.parts := by
       rw [Expr.parts_of_bodyOp hb, hp]; simp
-    obtain ⟨D, r, hD, hr, hro, F, bb, hm⟩ := ih (hne (List.of_mem_zip hmem).1)
-    obtain ⟨F', b', hm'⟩ := occ_part_mem hm hmem
-    exact ⟨D, r, hD, hr, hro, F', b', hm'⟩
-  | @fallback Γ ns ops oe ow l fb a pa f ho hp ih =>
+    obtain ⟨D, r, hD, hr, hro, bb, hm⟩ := ih (hne (List.of_mem_zip hmem).1)
+    obtain ⟨b', hm'⟩ := occ_part_mem hm hmem
+    exact ⟨D, r, hD, hr, hro, b', hm'⟩
+  | @fallback Γ ops oe ow l fb a pa f ho hp ih =>
     intro _
     have hmem : (f, pa) ∈ (Expr.given l fb).parts.zip a.parts := by simpa [Expr.parts] using hp
-    obtain ⟨D, r, hD, hr, hro, F, b, hm⟩ := ih (by simp [Expr.IsSizeOf])
-    obtain ⟨F', b', hm'⟩ := occ_part_mem hm hmem
-    exact ⟨D, r, hD, hr, hro, F', b', hm'⟩
+    obtain ⟨D, r, hD, hr, hro, b, hm⟩ := ih (by simp [Expr.IsSizeOf])
+    obtain ⟨b', hm'⟩ := occ_part_mem hm hmem
+    exact ⟨D, r, hD, hr, hro, b', hm'⟩
 
 /-- A tied occurrence of a `given` is the expression of its member `l`. -/
 theorem _root_.Lemma.Ir.OccR.given_owner {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {d : Nat}
-    {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat}
+    {Γ : Scope} {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat}
     {l : Nat} {fb : Option Expr} {a : Ann}
-    (h : OccR c.prog A d Γ ns ops oe ow (.given l fb) a) : ow = some l := by
-  obtain ⟨D, r, hD, hr, hro, F, b, hm⟩ := h.reach (by simp [Expr.IsSizeOf])
+    (h : OccR c.prog A d Γ ops oe ow (.given l fb) a) : ow = some l := by
+  obtain ⟨D, r, hD, hr, hro, b, hm⟩ := h.reach (by simp [Expr.IsSizeOf])
   have hdef := hS.typed.2.2 _ _ hD
   unfold Definition.rootsOf at hr
   rcases List.mem_append.mp hr with hr | hr
@@ -106,11 +106,11 @@ theorem _root_.Lemma.Ir.OccR.given_owner {c : Ctx} {A : Annotations} (hS : Struc
 theorem given_frame {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {l : Nat} {fb : Option Expr} (h : TiedP c A ⟨Φ, .given l fb⟩) :
     Φ = Φ.instance.frame l := by
-  obtain ⟨r, l', d, Γ, ns, ops, a, hd, hocc, hm⟩ := h
+  obtain ⟨r, l', d, Γ, ops, a, hd, hocc, hm⟩ := h
   have how : Φ.owner = some l := hocc.given_owner hS
-  obtain ⟨-, hns, -, -⟩ := hS.typed.given_root hocc.toOcc
+  obtain ⟨hΓ, -, -⟩ := hS.typed.given_root hocc.toOcc
   have hlen := hocc.lengths
-  subst hns
+  subst hΓ
   have hop : Φ.operators = [] := List.length_eq_zero_iff.mp (by simpa using hlen.2)
   have hb : Φ.bound = [] := by
     simpa [Frame.operators] using hop

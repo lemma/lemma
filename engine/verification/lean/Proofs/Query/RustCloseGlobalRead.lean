@@ -25,7 +25,7 @@ namespace Lemma.Link.QueryClose
 open Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Ir.Closure Lemma.Link.QueryWorld
   Lemma.Ir.FramesSitedProof
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- The innermost root of a key is empty when its prefix of that length is. -/
 theorem innermost_nil {k : Key} {n : Nat} (hinn : Innermost k n) (hR : k.take n = []) :
@@ -43,7 +43,7 @@ theorem innermost_nil {k : Key} {n : Nat} (hinn : Innermost k n) (hR : k.take n 
 
 /-- **The canonical place of a global read is its place of the `Globals`**, with `τ` below `C` from
 the check of the regions. -/
-theorem global_hx (E : Demand.Env w A L) {T : List Key} {Es : List (Key × Key × Key)}
+theorem global_hx (E : Demand.Env w A) {T : List Key} {Es : List (Key × Key × Key)}
     (hEW : EdgesWf w Es) (hEF : EdgesFirst w T Es) {x : Place} {n : Nat} {C : Key}
     (hinn : Innermost (Place.path x) n) (hsp : Spells Es ((Place.path x).take n) C)
     (hF : HoldF (Region w) (rP (swapK ((Place.path x).take n) C) x).frame) :
@@ -64,14 +64,14 @@ theorem global_hx (E : Demand.Env w A L) {T : List Key} {Es : List (Key × Key �
     exact oF_mono (fun k (hk : Below C C k) => hk.elim id id) hb
 
 /-- **A read keeps the check of the regions** (the global read of a good place of a region). -/
-theorem region_openRead (E : Demand.Env w A L) {π τ : Place} (hg : GoodP w A π)
+theorem region_openRead (E : Demand.Env w A) {π τ : Place} (hg : GoodP w A π)
     (hF : HoldF (Region w) π.frame) (hq : OpenRead w π τ) : HoldF (Region w) τ.frame :=
   hold_mayRead (worldCheck_region E) E.ranked (openRead_mayRead hq) hg hF
 
 /-- **The places of the `Globals` of an open `given` are asked for**: the visited `given` `π` is the
 canonical place of a place asked for, each place `σ` of the `Globals` is the canonical place of a
 global read of `π` (`global_hx`), so `Asked.global`, at every table after the call. -/
-theorem globals_asked (E : Demand.Env w A L) {T3 T' : List Key} {π₀ ρ π : Place}
+theorem globals_asked (E : Demand.Env w A) {T3 T' : List Key} {π₀ ρ π : Place}
     (hρ : Asked w T3 π₀ ρ) (hd : Done w T3 ρ π) (hgP : GoodP w A π)
     (hF : HoldF (Region w) π.frame) (hog : OpenGiven w π) {Φ : Frame} {l : Nat}
     {fb : Option Expr} (hπ : π = ⟨Φ, .given l fb⟩) (hT : T3 <+: T') {ps' : List Place}
@@ -97,7 +97,7 @@ theorem globals_asked (E : Demand.Env w A L) {T3 T' : List Key} {π₀ ρ π : P
 /-- **The closure follows a global read exactly when it follows its place of the `Globals`**: the
 read is the place with its innermost root `R` swapped for a root `C` of its class, and the place
 holds only keys below `R`. -/
-theorem follows_global (E : Demand.Env w A L) {Es : List (Key × Key × Key)} (hEW : EdgesWf w Es)
+theorem follows_global (E : Demand.Env w A) {Es : List (Key × Key × Key)} (hEW : EdgesWf w Es)
     {σ : Place} {n : Nat} {C : Key} (hinn : Innermost (Place.path σ) n)
     (hsp : Spells Es ((Place.path σ).take n) C) (hF : HoldF (Region w) σ.frame)
     (kind : ClosureKind) :

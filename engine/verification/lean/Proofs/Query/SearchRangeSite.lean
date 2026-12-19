@@ -64,7 +64,7 @@ theorem search_inputs_of_plan {rust : eval.context.Ctx} {p Lim}
     rawSite input (occ_hasExpr site.1) rep.2,
     ⟨w.ctx, context.1, input.1,
       .of_small (Nat.le_of_not_gt fun lt => hyp.setup.planned.hsmall (Or.inr (Or.inl lt))),
-      hyp.setup.planned.haccepted.htyped.2.1⟩, ?_⟩
+      hyp.setup.planned.htyped.2.1⟩, ?_⟩
   intro n slot fs h memo reach ext wf small used entries nd
   rw [loopK_eq step fixed, ctx] at reach
   rw [fixed] at entries nd

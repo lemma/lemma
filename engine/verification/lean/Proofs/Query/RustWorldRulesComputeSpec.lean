@@ -78,8 +78,8 @@ theorem aCompute_families_sizeOf (w : World) (st : ARep) (sr ur : List Place) (R
 
 /-- **The record of `CompOk` stands for an exact record of `π`**, in a world of the model whose
 families are unobserved (`FamilyUnobserved`, `FamWorld`), at a good place, with the rows pinned. -/
-theorem compOk_record {A : Annotations} {L : Limits} (hFU : FamilyUnobserved w A)
-    (FW : FamWorld w A L) (hrows : RowsPinned w) {T : List Key} {W : eval.query.world.World}
+theorem compOk_record {A : Annotations} (hFU : FamilyUnobserved w A)
+    (FW : FamWorld w A) (hrows : RowsPinned w) {T : List Key} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (h : WorldRep nodes heap W w wid ps T) {π : Place}
     (hgood : GoodP w A π) {C : ARep} {rds : List Place} (hsets : QueryAStep.AStepSets w π C rds)
     {rc : eval.query.table.Record} (hok : CompOk nodes w π W heap ps C rds rc) :
@@ -91,7 +91,7 @@ theorem compOk_record {A : Annotations} {L : Limits} (hFU : FamilyUnobserved w A
   have hur : ∀ ρ, ρ ∈ urOf w π ps ↔ SupRead w π ρ := fun ρ => by
     simp only [urOf, List.mem_filter, decide_eq_true_eq]
     exact ⟨fun h => h.2, fun h => ⟨hsup ρ h, h⟩⟩
-  have H : Hyp w A L S C rds (urOf w π ps) R π :=
+  have H : Hyp w A S C rds (urOf w π ps) R π :=
     ⟨FW, hgood, hrows, hst, hS1, hS2, hall, hsr, hur, uses_of FW h hall hur hfin hKx⟩
   have hA := aRecord_rep H
   obtain ⟨xe, ⟨te, hte, hxe⟩, he⟩ := thunksOf_list hTh
@@ -104,8 +104,8 @@ theorem compOk_record {A : Annotations} {L : Limits} (hFU : FamilyUnobserved w A
 
 /-- **The record of `CompOk` at the size of a unit has the place alone as family** (`SizeFams` of
 RoomCountSupRecs, for a record that `compute` builds). -/
-theorem compOk_sizeFams {A : Annotations} {L : Limits} (hFU : FamilyUnobserved w A)
-    (FW : FamWorld w A L) (hrows : RowsPinned w) {T : List Key} {W : eval.query.world.World}
+theorem compOk_sizeFams {A : Annotations} (hFU : FamilyUnobserved w A)
+    (FW : FamWorld w A) (hrows : RowsPinned w) {T : List Key} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (h : WorldRep nodes heap W w wid ps T) {π : Place}
     (hgood : GoodP w A π) {C : ARep} {rds : List Place} (hsets : QueryAStep.AStepSets w π C rds)
     {rc : eval.query.table.Record} (hok : CompOk nodes w π W heap ps C rds rc) :
@@ -131,8 +131,8 @@ theorem mem_srcs_congr (w : World) (R : Place → ARec) (π : Place) {rd rd' : L
 
 /-- **The record of `CompOk` has its families from its element sources** (`FamSrc`), in the
 records of the world it was computed in. -/
-theorem compOk_famSrc {A : Annotations} {L : Limits} (hFU : FamilyUnobserved w A)
-    (FW : FamWorld w A L) (hrows : RowsPinned w) {T : List Key} {W : eval.query.world.World}
+theorem compOk_famSrc {A : Annotations} (hFU : FamilyUnobserved w A)
+    (FW : FamWorld w A) (hrows : RowsPinned w) {T : List Key} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (h : WorldRep nodes heap W w wid ps T) {π : Place}
     (hgood : GoodP w A π) {C : ARep} {rds : List Place} (hsets : QueryAStep.AStepSets w π C rds)
     {rc : eval.query.table.Record} (hok : CompOk nodes w π W heap ps C rds rc) :
@@ -143,7 +143,7 @@ theorem compOk_famSrc {A : Annotations} {L : Limits} (hFU : FamilyUnobserved w A
   have hur : ∀ ρ, ρ ∈ urOf w π ps ↔ SupRead w π ρ := fun ρ => by
     simp only [urOf, List.mem_filter, decide_eq_true_eq]
     exact ⟨fun h => h.2, fun h => ⟨hsup ρ h, h⟩⟩
-  have H : Hyp w A L S C rds (urOf w π ps) R π :=
+  have H : Hyp w A S C rds (urOf w π ps) R π :=
     ⟨FW, hgood, hrows, hst, hS1, hS2, hall, hsr, hur, uses_of FW h hall hur hfin hKx⟩
   have hA := aRecord_rep H
   obtain ⟨xe, ⟨te, hte, hxe⟩, he⟩ := thunksOf_list hTh
@@ -197,10 +197,10 @@ places of `P` that are their own canonical places: reached, good, and every plac
 the program and the request well formed, the nodes), and the specs of the parts that `compute` runs
 (`KidsSpec`, `RecallFSpec`, `AbstractStepSpec`, the cost of the request values
 `Kq`, the keys `KeyFit Kk`). -/
-theorem computeSpec_R {A : Annotations} {L : Limits} (E : Demand.Env w A L)
-    (hQW : QueryAStep.QWorld w A) (hFU : FamilyUnobserved w A) (FW : FamWorld w A L)
+theorem computeSpec_R {A : Annotations} (E : Demand.Env w A)
+    (hQW : QueryAStep.QWorld w A) (hFU : FamilyUnobserved w A) (FW : FamWorld w A)
     (hrows : RowsPinned w) (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust)
-    (hset : Setup w.ctx w.ctx.ann L) {g ga : Nat → Nat} (hg : Grows g) (hga : Grows ga)
+    (hset : Setup w.ctx w.ctx.ann) {g ga : Nat → Nat} (hg : Grows g) (hga : Grows ga)
     (hK : KidsSpec nodes g) (hR : RecallFSpec nodes w wid g) {Kq Kk : Nat}
     (hKc : ∀ k rv, w.ctx.req k = some rv → rv.cost ≤ Kq) (hKF : KeyFit w A Kk)
     {ctx : eval.context.Ctx} (hAS : AbstractStepSpec nodes ctx w A ga)
@@ -255,10 +255,10 @@ open Lemma.Ir.OutcomeReach in
 canonical place of a place asked for (`ComputeAt`), whose demands are in `D` (`demands_mem_D`), and
 which is reached and good (`hRG`). The premises are those of `computeSpec_R`; the `ensure` of the
 lower ranks is not used (`compute` reaches it through `RecallFSpec`). -/
-theorem computeStep_R {A : Annotations} {L : Limits} (E : Demand.Env w A L)
-    (hQW : QueryAStep.QWorld w A) (hFU : FamilyUnobserved w A) (FW : FamWorld w A L)
+theorem computeStep_R {A : Annotations} (E : Demand.Env w A)
+    (hQW : QueryAStep.QWorld w A) (hFU : FamilyUnobserved w A) (FW : FamWorld w A)
     (hrows : RowsPinned w) (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust)
-    (hset : Setup w.ctx w.ctx.ann L) {g ga : Nat → Nat} (hg : Grows g) (hga : Grows ga)
+    (hset : Setup w.ctx w.ctx.ann) {g ga : Nat → Nat} (hg : Grows g) (hga : Grows ga)
     (hK : KidsSpec nodes g) (hR : RecallFSpec nodes w wid g) {Kq Kk : Nat}
     (hKc : ∀ k rv, w.ctx.req k = some rv → rv.cost ≤ Kq) (hKF : KeyFit w A Kk)
     {ctx : eval.context.Ctx} (hAS : AbstractStepSpec nodes ctx w A ga)

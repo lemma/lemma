@@ -4,7 +4,7 @@ public import Proofs.SizeOut
 public import Proofs.Stability
 public import Proofs.ListKeys
 public import Proofs.SiteInv
-public import Proofs.QueryRenameSit
+public import Proofs.QuerySited
 public import Proofs.QueryRank
 
 /-! **The frame-hold lemma** (`step_hold`, the 54 rules of `Step` once) and
@@ -13,7 +13,7 @@ the whole binder: the frame outside it, its operator, its thunk and its position
 (`Check.bind : Frame → Expr → Thunk → Nat → Prop`).
 
 This is `FramesSitedProof` (`Proofs/FramesSited.lean`) and the world part of `Ren`
-(`Proofs/QueryRenameSit.lean`) with that one change: there `Check.bind` sees only the instance of the
+(`Proofs/QuerySited.lean`) with that one change: there `Check.bind` sees only the instance of the
 frame and the thunk, which cannot state where a binder comes from (`OutcomeChain.Prov`: the element of
 the list place of its operator in the frame outside it). A frame is extended only where a list
 operator binds an element of its list (`HoldF.extend`), so the check is asked there of the frame, the
@@ -1096,7 +1096,7 @@ theorem sound_restrict {M : Memo} {rs : List Place}
 
 section World
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 theorem getElem?_of_take {α : Type} {xs : List α} {n j : Nat} {x : α}
     (h : (xs.take n)[j]? = some x) : xs[j]? = some x := by
@@ -1118,8 +1118,8 @@ theorem elem_good (hR : RankedWorld w A) {κ : Place} {t : Thunk} (hκ : GoodP w
 
 /-- What a check `C` needs of the world for every outcome, element and read of a good place to keep
 it: `C.inst` holds at the root, at the instance that an application at a good place in a frame that
-satisfies `C` makes, at the rows that the request gives and at the row at the position `0` of an
-unsettled `given`; `C.bind` holds of the elements of a list that a good place in such a frame may
+satisfies `C` makes, at the rows that the request gives and at the row that stands for the rows that
+a request may yet give (`rowPath`) of an unsettled `given`; `C.bind` holds of the elements of a list that a good place in such a frame may
 have, and of a thunk pending in the frame at the position `0` over a list place that may have a
 `present` source, with the instance of the frame. -/
 structure WorldCheck (w : World) (A : Annotations) (C : Check) : Prop where
@@ -1140,8 +1140,7 @@ structure WorldCheck (w : World) (A : Annotations) (C : Check) : Prop where
     Φ.instance.argument l = none →
     w.ctx.prog.definitions[Φ.instance.definition]? = some D → D.member l = some m →
     (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) → w.Unsettled Φ l m.ty →
-    Key.rows (Φ.keyOf l ++ [.position 0]) ≤ w.rowLimit →
-    C.inst (.mk dd (Φ.keyOf l ++ [.position 0]) [])
+    C.inst (.mk dd rowPath [])
   list : ∀ {π : Place} {v : Value} {ts : List Thunk} {j : Nat} {t : Thunk}, GoodP w A π →
     HoldF C π.frame → ¬ w.Changes π → MayOut w π (.val v) → v.asList? = some ts →
     ts[j]? = some t → ∀ (op b : Expr), op.bodyOp? = some (π.expr, b) →
@@ -1152,14 +1151,14 @@ structure WorldCheck (w : World) (A : Annotations) (C : Check) : Prop where
 theorem supplied_hold {C : Check} (H : WorldCheck w A C) {Φ : Frame} {l : Nat} {D : Definition}
     {m : MemberDecl} {o : Outcome} (hF : HoldF C Φ) (hb : Φ.instance.argument l = none)
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
-    (hs : w.Unsettled Φ l m.ty) (h : Supplied w.ctx w.rowLimit Φ l m.ty o) : HoldO C o := by
+    (hs : w.Unsettled Φ l m.ty) (h : Supplied w Φ l m.ty o) : HoldO C o := by
   cases h with
   | shape => exact HoldO.raise _ _ _
-  | rows hT hN =>
+  | rows hT =>
     refine HoldV.list fun t ht => ?_
     simp only [List.mem_singleton] at ht
     subst ht
-    exact HoldT.ready (HoldV.inst (HoldI.mk (H.sup hF hb hD hm hT hs hN) (by simp)))
+    exact HoldT.ready (HoldV.inst (HoldI.mk (H.sup hF hb hD hm hT hs) (by simp)))
 
 section Hold
 
@@ -1176,14 +1175,14 @@ theorem hold_aStep (H : WorldCheck w A C) (hR : RankedWorld w A) {M : Memo} {π 
     (∀ r ∈ rs, HoldF C r.frame → ∀ o', M r = some o' → HoldO C o') →
     HoldO C o ∧ ∀ r ∈ rs, HoldF C r.frame :=
   match h with
-  | @AStep.step _ M π rs o hs hel hch hd => fun hg hF _ hB hM =>
+  | @AStep.step _ M π rs o hs hel hch => fun hg hF _ hB hM =>
     step_hold H.root
       (fun f n args he => by
         obtain ⟨Φ, e⟩ := π
         simp only at he
         subst he
         cases hs
-        exact H.app hg hF (MayOut.step (M := ‹Memo›) (AStep.step Step.apply hel hch hd) (by simp)))
+        exact H.app hg hF (MayOut.step (M := ‹Memo›) (AStep.step Step.apply hel hch) (by simp)))
       (fun l fb D m dd n he hD hm hT hb hr j hj => by
         obtain ⟨Φ, e⟩ := π
         simp only at he

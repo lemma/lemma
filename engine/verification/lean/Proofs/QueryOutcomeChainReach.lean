@@ -29,7 +29,7 @@ namespace OutcomeChain
 
 open Ren FramesSitedProof QueryDepthW QueryDepthW.Rank Demand OutcomeReach StepPrefix
 
-variable {w : World} {A : Annotations} {L : Limits} {ch : Key → Key}
+variable {w : World} {A : Annotations} {ch : Key → Key}
 
 /-- **Premise (the goodness of the reads after outcomes of the world)**: a place that the rule of a
 reached place may read after outcomes of the world is good. -/
@@ -87,7 +87,7 @@ theorem swap_appInstW {q R' : Key} {l : Nat} {Φ : Frame} {f n : Nat} {args : Li
   simp [Function.comp_def, rT, rF, rI, swap_one hR, rArgs_eq, rBs_eq]
 
 /-- **`Made` is kept by the swap of a root for its representative**, at a frame below the root. -/
-theorem made_swap (E : Env w A L) (hch : ClassChoice w ch) {R : Key} {dd : Nat} {Φ : Frame}
+theorem made_swap (E : Env w A) (hch : ClassChoice w ch) {R : Key} {dd : Nat} {Φ : Frame}
     (hR : IsRoot w R dd) (hne : ch R ≠ R) (hF : HoldF (Made w A) Φ) (ho : oF (Below R R) Φ) :
     HoldF (Made w A) (rF (swapK R (ch R)) Φ) := by
   obtain ⟨Ψ, l, D, m, hRk, -, -, -, -, -⟩ := id hR
@@ -126,7 +126,7 @@ theorem made_swap (E : Env w A L) (hch : ClassChoice w ch) {R : Key} {dd : Nat} 
       exact swap_appInstW hpre
 
 /-- Meeting a root keeps `Made`. -/
-theorem next_made (E : Env w A L) (hch : ClassChoice w ch) {R : Key} {π : Place}
+theorem next_made (E : Env w A) (hch : ClassChoice w ch) {R : Key} {π : Place}
     (hr : ch R ≠ R → ∃ dd, IsRoot w R dd) (hb : ch R ≠ R → oP (Below R R) π)
     (hF : HoldF (Made w A) π.frame) : HoldF (Made w A) (next ch R π).frame := by
   by_cases he : ch R = R
@@ -137,14 +137,14 @@ theorem next_made (E : Env w A L) (hch : ClassChoice w ch) {R : Key} {π : Place
     exact made_swap E hch hR he hF (hb he)
 
 /-- **Canonicalizing keeps `Made`.** -/
-theorem canon_made (E : Env w A L) (hch : ClassChoice w ch) {s : Nat} {π π' : Place}
+theorem canon_made (E : Env w A) (hch : ClassChoice w ch) {s : Nat} {π π' : Place}
     (h : Canon w ch s π π') (hF : HoldF (Made w A) π.frame) : HoldF (Made w A) π'.frame := by
   induction h with
   | stop => exact hF
   | swap _ _ hr hb _ ih => exact ih (next_made E hch hr hb hF)
 
 /-- **What `must` needs at a good place in a `Made` frame is in a `Made` frame.** -/
-theorem mustNeeds_made (E : Env w A L) {π σ : Place} (hg : GoodP w A π)
+theorem mustNeeds_made (E : Env w A) {π σ : Place} (hg : GoodP w A π)
     (hF : HoldF (Made w A) π.frame) (h : MustNeeds w π σ) : HoldF (Made w A) σ.frame := by
   cases h with
   | bound hb => exact pending_frame (hF.instance'.argument hb)
@@ -181,7 +181,7 @@ theorem readsAfter_before {π : Place} {M : Memo} {rs : List Place} {o : Outcome
 
 /-- **A read after outcomes of the world at a reached place in a `Made` frame is good and in a
 `Made` frame**, given that such reads are good (`ReadsGood`). -/
-theorem readsAfter_made (E : Env w A L) (hRG : ReadsGood w A) {π σ : Place}
+theorem readsAfter_made (E : Env w A) (hRG : ReadsGood w A) {π σ : Place}
     (hπ : OutcomeReach.Reached w A π) (hF : HoldF (Made w A) π.frame) (hr : ReadsAfter w π σ) :
     GoodP w A σ ∧ HoldF (Made w A) σ.frame := by
   refine ⟨hRG π σ hπ hr, ?_⟩
@@ -196,7 +196,7 @@ theorem readsAfter_made (E : Env w A L) (hRG : ReadsGood w A) {π σ : Place}
 
 /-- **The places reached from a good place in a `Made` frame are good and in `Made` frames**, when
 they are reached places. -/
-theorem reaching_made (E : Env w A L) (hRG : ReadsGood w A) {π₀ π : Place}
+theorem reaching_made (E : Env w A) (hRG : ReadsGood w A) {π₀ π : Place}
     (h0 : GoodP w A π₀) (hF0 : HoldF (Made w A) π₀.frame)
     (hreach : ∀ ρ, Reaching w π₀ ρ → OutcomeReach.Reached w A ρ) (h : Reaching w π₀ π) :
     GoodP w A π ∧ HoldF (Made w A) π.frame := by

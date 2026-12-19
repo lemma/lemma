@@ -1,6 +1,5 @@
 module
-public import Proofs.Bound
-public import Specification.Ir.Request
+public import Proofs.Cover.Main
 
 /-! A finite set of places for a fixed assignment. An application descends in
 definition order. A supplied row comes from the finite input, even when the row
@@ -23,9 +22,9 @@ theorem bodyFrames_mono (agree : ∀ π o, M π = some o → G π = some o)
   | some o => rw [agree _ _ eq,← eq]; exact member
 
 theorem kids_mono (agree : ∀ π o, M π = some o → G π = some o)
-    (sub : S ⊆ T) (F : Nat) (b : Bool) (a : Ann) (e : Expr)
-    {p α f flag U} (h : (p,α,f,flag,U) ∈ Expr.kids M S F b a e) :
-    ∃ V, (p,α,f,flag,V) ∈ Expr.kids G T F b a e ∧ U ⊆ V := by
+    (sub : S ⊆ T) (b : Bool) (a : Ann) (e : Expr)
+    {p α flag U} (h : (p,α,flag,U) ∈ Expr.kids M S b a e) :
+    ∃ V, (p,α,flag,V) ∈ Expr.kids G T b a e ∧ U ⊆ V := by
   unfold Expr.kids at *
   split at h
   · split at h
@@ -41,36 +40,36 @@ theorem kids_mono (agree : ∀ π o, M π = some o → G π = some o)
     exact ⟨T,List.mem_map.mpr ⟨x,hx,rfl⟩,sub⟩
 
 theorem occS_mono (agree : ∀ π o, M π = some o → G π = some o)
-    (sub : S ⊆ T) (k F : Nat) (b : Bool) (a : Ann) (e : Expr)
-    {p f flag α U} (h : (p,f,flag,α,U) ∈ Expr.occS M k S F b a e) :
-    ∃ V, (p,f,flag,α,V) ∈ Expr.occS G k T F b a e ∧ U ⊆ V := by
-  induction k generalizing S T F b a e with
+    (sub : S ⊆ T) (k : Nat) (b : Bool) (a : Ann) (e : Expr)
+    {p flag α U} (h : (p,flag,α,U) ∈ Expr.occS M k S b a e) :
+    ∃ V, (p,flag,α,V) ∈ Expr.occS G k T b a e ∧ U ⊆ V := by
+  induction k generalizing S T b a e with
   | zero => simp [Expr.occS] at h
   | succ k ih =>
     rw [Expr.occS,List.mem_cons] at h
     rcases h with eq | part
     · cases eq; exact ⟨T,by simp [Expr.occS],sub⟩
-    obtain ⟨⟨q,β,g,r,W⟩,child,mem⟩ := List.mem_flatMap.mp part
-    obtain ⟨X,hx,sx⟩ := kids_mono agree sub F b a e child
-    obtain ⟨V,hv,sv⟩ := ih sx g r β q mem
+    obtain ⟨⟨q,β,r,W⟩,child,mem⟩ := List.mem_flatMap.mp part
+    obtain ⟨X,hx,sx⟩ := kids_mono agree sub b a e child
+    obtain ⟨V,hv,sv⟩ := ih sx r β q mem
     refine ⟨V,?_,sv⟩
     rw [Expr.occS]
     exact List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨_,hx,hv⟩)
 
 theorem rootNodes_mono (agree : ∀ π o, M π = some o → G π = some o)
-    {I J : Finset Instance} (sub : I ⊆ J) {ro F ν Φ}
-    (mem : ν ∈ rootNodes M I F ro) (frame : Φ ∈ ν.2.2.2.2) :
-    ∃ μ ∈ rootNodes G J F ro, μ.1 = ν.1 ∧ Φ ∈ μ.2.2.2.2 := by
-  rcases ν with ⟨p,f,b,a,U⟩
+    {I J : Finset Instance} (sub : I ⊆ J) {ro ν Φ}
+    (mem : ν ∈ rootNodes M I ro) (frame : Φ ∈ ν.2.2.2) :
+    ∃ μ ∈ rootNodes G J ro, μ.1 = ν.1 ∧ Φ ∈ μ.2.2.2 := by
+  rcases ν with ⟨p,b,a,U⟩
   have roots : rootFrames I ro.1 ⊆ rootFrames J ro.1 := Finset.image_mono _ sub
-  obtain ⟨V,hv,sv⟩ := occS_mono agree roots _ F false ro.2.2 ro.2.1 mem
+  obtain ⟨V,hv,sv⟩ := occS_mono agree roots _ false ro.2.2 ro.2.1 mem
   exact ⟨_,hv,rfl,sv frame⟩
 
-variable {P : Program} {A : Annotations} {N : Nat} {I J : Nat → Finset Instance}
+variable {P : Program} {A : Annotations} {I J : Nat → Finset Instance}
 
 theorem rootPlaces_mono (agree : ∀ π o, M π = some o → G π = some o)
     (sub : ∀ d D, P.definitions[d]? = some D → I d ⊆ J d) :
-    rootPlaces P A N M I ⊆ rootPlaces P A N G J := by
+    rootPlaces P A M I ⊆ rootPlaces P A G J := by
   intro π h
   obtain ⟨d,D,ro,ν,hd,hr,hn,Φ,hΦ,rfl⟩ := mem_rootPlaces.mp h
   obtain ⟨μ,hm,eq,hf⟩ := rootNodes_mono agree (sub d D hd) hn hΦ
@@ -86,13 +85,13 @@ variable {c : Ctx} {es : List Entry}
 
 /-- A row has no captured arguments, so its path and definition identify it
 even if the list's owner was reached by many different computations. -/
-noncomputable def inputRows (intake : c.FiniteIntake) (d : Nat) : Finset Instance :=
+noncomputable def inputRows (intake : c.Intake) (d : Nat) : Finset Instance :=
   intake.finite.toFinset.biUnion fun k =>
     match c.req k with
     | some (.rows n) => (Finset.range n).image fun j => Instance.mk d (k ++ [.position (j+1)]) []
     | _ => ∅
 
-theorem inputRows_mem (intake : c.FiniteIntake) (d : Nat) {k : Key} {n j : Nat}
+theorem inputRows_mem (intake : c.Intake) (d : Nat) {k : Key} {n j : Nat}
     (rows : c.req k = some (.rows n)) (lt : j < n) :
     Instance.mk d (k ++ [.position (j+1)]) [] ∈ inputRows intake d := by
   refine Finset.mem_biUnion.mpr ⟨k,intake.finite.mem_toFinset.mpr (by
@@ -103,21 +102,21 @@ theorem inputRows_mem (intake : c.FiniteIntake) (d : Nat) {k : Key} {n j : Nat}
 
 /-- Only applications need the preceding stage. Neither a row nor a root
 consumes any part of the application order. -/
-noncomputable def instanceSpace (intake : c.FiniteIntake) (A : Annotations) (N : Nat)
+noncomputable def instanceSpace (intake : c.Intake) (A : Annotations)
     (G : Memo) : Nat → Nat → Finset Instance
   | 0, _ => ∅
   | k+1, d =>
     (if d = c.prog.root then {c.rootInstance} else ∅) ∪ inputRows intake d ∪
-      appInsts (applyInst d) d (allNodes c.prog A N G (instanceSpace intake A N G k))
+      appInsts (applyInst d) d (allNodes c.prog A G (instanceSpace intake A G k))
 
-theorem instanceSpace_covers (intake : c.FiniteIntake) (scope : Scoped c.prog A)
+theorem instanceSpace_covers (intake : c.Intake) (scope : Scoped c.prog A)
     (agree : ∀ π o, Memo.ofEntries es π = some o → G π = some o)
     (made : ∀ e ∈ es, Made c es e.place.frame.instance)
-    (cover : ∀ e ∈ es, e.place ∈ rootPlaces c.prog A N (Memo.ofEntries es) (answerInstances es) ∨
+    (cover : ∀ e ∈ es, e.place ∈ rootPlaces c.prog A (Memo.ofEntries es) (answerInstances es) ∨
       e.place ∈ sizeOfPlaces c.prog (answerInstances es))
     (k d : Nat) (D : Definition) (hd : c.prog.definitions[d]? = some D)
     (order : c.prog.definitions.length ≤ c.prog.dnum A d + k) :
-    answerInstances es d ⊆ instanceSpace intake A N G k d := by
+    answerInstances es d ⊆ instanceSpace intake A G k d := by
   induction k generalizing d D with
   | zero =>
     have := c.prog.dnum_lt_length scope (List.getElem?_eq_some_iff.mp hd).1
@@ -144,9 +143,9 @@ theorem instanceSpace_covers (intake : c.FiniteIntake) (scope : Scoped c.prog A)
       · rw [place] at root
         obtain ⟨p,D',ro,ν,hp,hr,hn,Ψ,hΨ,eq⟩ := mem_rootPlaces.mp root
         obtain ⟨rfl,expr⟩ := Place.mk.inj eq
-        obtain ⟨o,ho,oe⟩ := rootNodes_occ _ _ _ _ _ hn
+        obtain ⟨o,ho,oe⟩ := rootNodes_occ _ _ _ _ hn
         have higher := apply_lt scope hp (List.mem_map_of_mem hr : ro.2 ∈ D'.roots A p)
-          0 ho (oe.trans expr.symm)
+          ho (oe.trans expr.symm)
         obtain ⟨μ,hm,em,hf⟩ := rootNodes_mono agree (ih p D' hp (by omega)) hn hΨ
         refine (mem_appInsts _).mpr ⟨μ,?_,?_⟩
         · exact List.mem_flatMap.mpr ⟨(D',p),List.mem_zipIdx_iff_getElem?.mpr hp,

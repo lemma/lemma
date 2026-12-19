@@ -233,3 +233,302 @@ rule as_kg: (1 / zero) as kg
         Some("as_kg: Division by zero is not allowed.")
     );
 }
+
+const ROUTE: &str = r#"
+spec leg
+data area: number
+rule length: sqrt area
+spec route
+uses outbound: leg
+uses inbound: leg
+rule difference: outbound.length - inbound.length
+rule reverse: inbound.length - outbound.length
+rule quotient: outbound.length / inbound.length
+rule longer: outbound.length > inbound.length
+"#;
+
+/// The step that defines the value read by an operand: the last read of a
+/// reference or projection, followed until a declared member.
+fn defining(graph: &[Explanation], mut id: usize) -> &Explanation {
+    while graph[id].member.is_none() {
+        id = *graph[id]
+            .reads
+            .last()
+            .expect("a reference leads to its definition");
+    }
+    &graph[id]
+}
+
+fn radical_json(numerator: &str, denominator: &str, radicand: &str) -> serde_json::Value {
+    serde_json::json!({"type":"radical","value":[{
+        "coefficient":{"negative":false,"numerator":numerator,"denominator":denominator},
+        "radicands":[{"negative":false,"numerator":radicand,"denominator":"1"}]
+    }]})
+}
+
+#[test]
+fn operand_order_and_rule_references_hold_across_spec_instances() {
+    let mut engine = Engine::new();
+    engine.load(ROUTE).unwrap();
+    let answer = engine
+        .evaluate(
+            "route",
+            "2026",
+            data! {"outbound.area": 8, "inbound.area": 2},
+        )
+        .unwrap();
+    for (rule, op, order) in [
+        ("difference", "sub", ["outbound", "inbound"]),
+        ("reverse", "sub", ["inbound", "outbound"]),
+        ("quotient", "div", ["outbound", "inbound"]),
+        ("longer", "gt", ["outbound", "inbound"]),
+    ] {
+        let graph = answer[rule].explain();
+        let root = graph.root().unwrap();
+        assert_eq!(root.op, op, "{rule}");
+        assert_eq!(root.member.as_deref(), Some(rule));
+        assert_eq!(root.spec, "route");
+        assert_eq!(root.instance, "");
+        assert_eq!(root.reads.len(), 2, "{rule}");
+        for (&read, instance) in root.reads.iter().zip(order) {
+            let reference = &graph[read];
+            assert_eq!(reference.expression, format!("{instance}.length"), "{rule}");
+            assert_eq!(reference.spec, "route");
+            let length = defining(graph, read);
+            assert_eq!(length.member.as_deref(), Some("length"), "{rule}");
+            assert_eq!(length.op, "sqrt");
+            assert_eq!(length.spec, "leg");
+            assert_eq!(length.instance, instance, "{rule}");
+            assert_eq!(length.path(), format!("{instance}.length"));
+            let radicand = if instance == "outbound" { "8" } else { "2" };
+            assert_eq!(
+                serde_json::to_value(length.value()).unwrap(),
+                radical_json("1", "1", radicand),
+                "{rule}"
+            );
+            // The reference carries the value of its own instance.
+            assert_eq!(
+                serde_json::to_value(reference.value()).unwrap(),
+                serde_json::to_value(length.value()).unwrap()
+            );
+            let &[argument] = length.reads.as_slice() else {
+                panic!("the root reads one argument")
+            };
+            let area = defining(graph, argument);
+            assert_eq!(area.op, "given");
+            assert_eq!(area.path(), format!("{instance}.area"));
+            assert!(
+                area.value().unwrap() == rust_decimal::Decimal::from_str_exact(radicand).unwrap()
+            );
+        }
+        // Each instance is defined once, however often it is read.
+        for instance in order {
+            assert_eq!(
+                graph
+                    .iter()
+                    .filter(|step| step.member.as_deref() == Some("length")
+                        && step.instance == instance)
+                    .count(),
+                1,
+                "{rule}"
+            );
+        }
+    }
+    // `sqrt 8 - sqrt 2` is `sqrt 2`, stored on the first operand's root.
+    let value = |rule: &str| serde_json::to_value(answer[rule].value()).unwrap();
+    assert_eq!(value("difference"), radical_json("1", "2", "8"));
+    let mut negated = radical_json("1", "1", "2");
+    negated["value"][0]["coefficient"]["negative"] = true.into();
+    assert_eq!(value("reverse"), negated);
+    assert_eq!(answer["quotient"], 2);
+    assert!(matches!(
+        answer["longer"].value(),
+        Some(lemma_engine::Value::Boolean(true))
+    ));
+}
+
+const SURVEY: &str = r#"
+spec plot
+data label: text
+data area: number
+rule side: sqrt area
+spec survey
+uses plot
+data plots: plot list
+rule spread: (plots -> find 2).side - (plots -> find 1).side
+rule excess: (plots -> find 3).side - (plots -> find 1).side
+rule total: plots -> sum side
+"#;
+
+fn survey(areas: &[i64]) -> lemma_engine::Answer {
+    let mut engine = Engine::new();
+    engine.load(SURVEY).unwrap();
+    let mut input = lemma_engine::Data::new();
+    input.insert(
+        "plots",
+        lemma_engine::InputValue::Rows(
+            areas
+                .iter()
+                .map(|area| data! {"label": "plot", "area": *area})
+                .collect(),
+        ),
+    );
+    engine.evaluate("survey", "2026", input).unwrap()
+}
+
+#[test]
+fn equal_rows_keep_their_own_steps_and_operand_order() {
+    // Rows one and three have the same area and so the same exact side.
+    let answer = survey(&[2, 8, 2]);
+    for (rule, rows) in [("spread", [2, 1]), ("excess", [3, 1])] {
+        let graph = answer[rule].explain();
+        let root = graph.root().unwrap();
+        assert_eq!(root.op, "sub", "{rule}");
+        assert_eq!(root.reads.len(), 2, "{rule}");
+        let mut defined = Vec::new();
+        for (&read, row) in root.reads.iter().zip(rows) {
+            assert_eq!(
+                graph[read].expression,
+                format!("(plots -> find {row}).side"),
+                "{rule}"
+            );
+            let side = defining(graph, read);
+            assert_eq!(side.op, "sqrt");
+            assert_eq!(side.spec, "plot");
+            assert_eq!(side.instance, format!("plots.{row}"), "{rule}");
+            assert_eq!(side.path(), format!("plots.{row}.side"));
+            let &[argument] = side.reads.as_slice() else {
+                panic!("the root reads one argument")
+            };
+            assert_eq!(
+                defining(graph, argument).path(),
+                format!("plots.{row}.area")
+            );
+            defined.push(std::ptr::from_ref(side));
+        }
+        assert_ne!(defined[0], defined[1], "{rule}");
+    }
+    // Equal sides subtract to zero and still come from two separate rows.
+    assert_eq!(answer["excess"], 0);
+    assert_eq!(
+        serde_json::to_value(answer["spread"].value()).unwrap(),
+        radical_json("1", "2", "8")
+    );
+
+    let graph = answer["total"].explain();
+    let root = graph.root().unwrap();
+    assert_eq!(root.op, "sum");
+    let (&list, elements) = root.reads.split_first().expect("the list");
+    assert_eq!(graph[list].expression, "plots");
+    assert_eq!(elements.len(), 3);
+    for (index, &element) in elements.iter().enumerate() {
+        let row = index + 1;
+        assert_eq!(graph[element].positions, [row]);
+        assert_eq!(defining(graph, element).path(), format!("plots.{row}.side"));
+    }
+    assert_eq!(
+        serde_json::to_value(answer["total"].value()).unwrap(),
+        radical_json("4", "1", "2")
+    );
+}
+
+#[test]
+fn violation_sources_keep_row_order_in_the_explanation() {
+    let answer = survey(&[2, -8, -2]);
+    let outcome = &answer["total"];
+    assert!(outcome.value().is_none());
+    let sources = |violations: &[lemma_engine::Violation]| {
+        violations
+            .iter()
+            .map(|source| (source.path.clone(), format!("{:?}", source.requirement)))
+            .collect::<Vec<_>>()
+    };
+    let expected = [
+        ("plots.2.side".to_owned(), "InsideDomain".to_owned()),
+        ("plots.3.side".to_owned(), "InsideDomain".to_owned()),
+    ];
+    assert_eq!(sources(&outcome.violations()), expected);
+    let graph = outcome.explain();
+    assert_eq!(sources(graph.root().unwrap().violations()), expected);
+    assert_eq!(sources(&outcome.violations()), expected);
+}
+
+/// Everything a caller can learn from an answer without an explanation:
+/// each root's exact value, its ordered violation sources and its dependencies.
+fn observed(answer: &lemma_engine::Answer, paths: &[&str]) -> Vec<serde_json::Value> {
+    answer
+        .iter()
+        .map(|(name, outcome)| {
+            serde_json::json!({
+                "name": name,
+                "value": outcome.value(),
+                "violations": outcome.violations(),
+                "needs_nothing": outcome.needed().is_empty(),
+                "needed": paths
+                    .iter()
+                    .map(|path| outcome.needed().contains(path))
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect()
+}
+
+/// Request every explanation, text and preview of an answer.
+fn inspect(answer: &lemma_engine::Answer) {
+    for (_, outcome) in answer.iter() {
+        std::hint::black_box((outcome.format(), outcome.decimal_preview()));
+        let graph = outcome.explain();
+        for step in graph {
+            std::hint::black_box((
+                step.format(),
+                step.decimal_preview(),
+                step.value().is_some(),
+                step.violations().len(),
+            ));
+        }
+        std::hint::black_box((serde_json::to_string(graph).unwrap(), graph.to_string()));
+    }
+}
+
+#[test]
+fn explanations_and_previews_change_no_result_violation_or_dependency() {
+    let mut engine = Engine::new();
+    engine.load(ROUTE).unwrap();
+    let plan = engine.plan("route", "2026").unwrap();
+    let paths = ["outbound.area", "inbound.area", "outbound.length"];
+    for input in [
+        || data! {"outbound.area": 8, "inbound.area": 2},
+        || data! {"outbound.area": 8},
+        || data! {},
+        || data! {"outbound.area": -8, "inbound.area": -2},
+        || data! {"outbound.area": 8, "inbound.area": 0},
+    ] {
+        let plain = observed(&plan.evaluate(input()).unwrap(), &paths);
+
+        let inspected_first = plan.evaluate(input()).unwrap();
+        inspect(&inspected_first);
+        assert_eq!(observed(&inspected_first, &paths), plain);
+
+        let both = plan.evaluate(input()).unwrap();
+        assert_eq!(observed(&both, &paths), plain);
+        inspect(&both);
+        assert_eq!(observed(&both, &paths), plain);
+        inspect(&both);
+        assert_eq!(observed(&both, &paths), plain);
+    }
+}
+
+#[test]
+fn explanations_and_previews_change_no_row_result() {
+    let paths = ["plots", "plots.1.area", "plots.2.area", "plots.3.area"];
+    for areas in [&[2, 8, 2][..], &[2, -8, -2], &[2], &[]] {
+        let plain = observed(&survey(areas), &paths);
+        let inspected = survey(areas);
+        inspect(&inspected);
+        assert_eq!(observed(&inspected, &paths), plain);
+        let both = survey(areas);
+        assert_eq!(observed(&both, &paths), plain);
+        inspect(&both);
+        assert_eq!(observed(&both, &paths), plain);
+    }
+}

@@ -77,7 +77,7 @@ theorem find_trace {nodes : List ir.program.Node} (ctx : eval.context.Ctx) {heap
           ∀ i (hi : i < ts.length), j.val ≤ i → i < k.val →
             ∃ O, Memo.ofEntries es0 ⟨Φ.extend op ts[i] (i + 1), e⟩ = some O ∧
               O.IsBool true = false ∧ O.IsBool false = true := by
-  have hlen : ts.length ≤ 2 ^ 30 := hroom.asList_len hv hts
+  have hlen : ts.length ≤ (Usize.max / 64) := hroom.asList_len hv hts
   intro d
   induction d with
   | zero =>
@@ -109,14 +109,14 @@ theorem find_trace {nodes : List ir.program.Node} (ctx : eval.context.Ctx) {heap
       (element_spec h v j x ts hwf (by omega) (heapExtends_value hg.1 hv) hts hjt)
     rw [hel] at hb
     simp only [bind_ok, uncurry] at hb
-    obtain ⟨i, hi, hiv⟩ := usize_succ (k := j) (by have := hroom.1; omega)
+    obtain ⟨i, hi, hiv⟩ := usize_succ (k := j) (by have := hroom.slack; omega)
     rw [hi] at hb
     simp only [bind_ok] at hb
     have hg01 : Grew nodes heap0 h1 (3 * j.val + 2) := hg.trans hg1
-    have hnat : NatRep i (j.val + 1) := ⟨hiv, by unfold nameLimit; omega⟩
+    have hnat : WordRep i (j.val + 1) := hiv ▸ WordRep.of_val i
     obtain ⟨⟨f, h2⟩, hfe, hg2, hf⟩ := spec_imp_exists
       (frame_extend_spec h1 place.frame place.expr t i Φ op ts[j.val] (j.val + 1) hg1.2.1
-        hprog (by have := hg01.2.2.1; have := hroom.1; omega) (heapExtends_frame hg01.1 hΦ)
+        hprog (by have := hg01.2.2.1; have := hroom.slack; omega) (heapExtends_frame hg01.1 hΦ)
         hop ht hnat)
     simp only at hg2 hf
     simp only [hfe, bind_ok, uncurry] at hb
@@ -145,7 +145,7 @@ theorem find_trace {nodes : List ir.program.Node} (ctx : eval.context.Ctx) {heap
             simp only [hT, ↓reduceIte, bind_ok, ok.injEq, cont.injEq] at hb
             subst hb
             have hk := find_found_need ctx place.frame place.expr cond p v n h2 j i x ts hg02.2.1
-              (by have := hg02.2.2.1; have := hroom.1; omega) (heapExtends_value hg02.1 hv) hts hjt
+              (by have := hg02.2.2.1; have := hroom.slack; omega) (heapExtends_value hg02.1 hv) hts hjt
               q k h' hloop
             obtain ⟨hkj, hext⟩ := hk
             refine ⟨heapExtends_trans hg02.1 hext, by rw [hkj], by rw [hkj]; exact hjn,
@@ -194,7 +194,7 @@ theorem find_replay {nodes : List ir.program.Node} (ctx : eval.context.Ctx) {hea
     eval.steps_lists.step_find_loop0 .Nothing ctx.program ctx.annotations ctx.tables ctx.request heap memo place.frame place.expr cond p v n
         0#usize =
       eval.steps_lists.step_find_loop0 .Nothing ctx.program ctx.annotations ctx.tables ctx.request heap memo place.frame place.expr cond p v n k := by
-  have hlen : ts.length ≤ 2 ^ 30 := hroom.asList_len hv hts
+  have hlen : ts.length ≤ (Usize.max / 64) := hroom.asList_len hv hts
   unfold eval.steps_lists.step_find_loop0
   apply cursor_loop_skip_usize _ (fun j => (eval.steps_lists.FindStop.Nothing, heap, j)) k
   intro j hjk
@@ -213,10 +213,10 @@ theorem find_replay {nodes : List ir.program.Node} (ctx : eval.context.Ctx) {hea
   subst hh1
   rw [hel]
   simp only [bind_ok, uncurry]
-  obtain ⟨i, hi, hiv⟩ := usize_succ (k := j) (by have := hroom.1; omega)
+  obtain ⟨i, hi, hiv⟩ := usize_succ (k := j) (by have := hroom.slack; omega)
   rw [hi]
   simp only [bind_ok]
-  have hnat : NatRep i (j.val + 1) := ⟨hiv, by unfold nameLimit; omega⟩
+  have hnat : WordRep i (j.val + 1) := hiv ▸ WordRep.of_val i
   obtain ⟨⟨f, h2⟩, hfe, hh2, hf⟩ := spec_imp_exists
     (frame_extend_found h1 place.frame place.expr t i Φ op ts[j.val] (j.val + 1) hwf hprog hΦ hop
       ht hnat ⟨f0, hf0⟩)
@@ -235,10 +235,10 @@ theorem find_replay {nodes : List ir.program.Node} (ctx : eval.context.Ctx) {hea
     simp [s1_is_bool _ hpost true, s1_is_bool _ hpost false, hT, hF]
 
 theorem find_cursor {ctx : eval.context.Ctx} {heap0 heap1 heap : eval.heap.Heap} {c : Ctx}
-    {L : Limits} {memo0 memo : eval.outcome.Memo} {es0 es : List Entry}
+    {memo0 memo : eval.outcome.Memo} {es0 es : List Entry}
     (place : eval.outcome.Place) (l cond : Usize)
     (Φ : Frame) (op le e : Expr) (q : eval.outcome.Place) (k : Usize)
-    (hE0 : StepEnv ctx heap0 c L memo0 es0) (hE : StepEnv ctx heap c L memo es)
+    (hE0 : StepEnv ctx heap0 c memo0 es0) (hE : StepEnv ctx heap c memo es)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap0 place.frame.val Φ)
     (hop : ExprRep ctx.program.exprs.nodes.val place.expr.val op)
     (hl : ExprRep ctx.program.exprs.nodes.val l.val le)

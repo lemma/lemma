@@ -17,7 +17,7 @@ namespace Lemma.Link.QueryClose
 
 open Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Ir.Closure Lemma.Link.QueryWorld
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- A root on a key ends in the position `0`. -/
 theorem take_last_zero {k : Key} {n : Nat} (h : RootAt k n) :

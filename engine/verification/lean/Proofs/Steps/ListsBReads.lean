@@ -72,7 +72,7 @@ theorem lb_elem_place {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (hΦ : FrameRep nodes heap place.frame.val Φ)
     (hop : ExprRep nodes place.expr.val op) (hxe : ExprRep nodes expr.val xe)
     (hv : ValueRep nodes heap v.val x) (hts : x.asList? = some ts')
-    (hn30 : ts'.length ≤ 2 ^ 30) (hk : k.val < ts'.length) :
+    (hn30 : ts'.length ≤ (Usize.max / 64)) (hk : k.val < ts'.length) :
     ∃ t heap1 i q heap2, eval.cells.element heap v k = ok (t, heap1) ∧
       k + 1#usize = ok i ∧ i.val = k.val + 1 ∧
       eval.reads.element_place heap1 place.expr place.frame t i expr = ok (q, heap2) ∧
@@ -85,9 +85,7 @@ theorem lb_elem_place {nodes : List ir.program.Node} (heap : eval.heap.Heap)
   obtain ⟨i, hri, hi⟩ : ∃ i, k + 1#usize = ok i ∧ i.val = k.val + 1 := by
     obtain ⟨i, h, h2⟩ := spec_imp_exists (Usize.add_spec (x := k) (y := 1#usize) (by scalar_tac))
     exact ⟨i, h, by simpa using h2⟩
-  have hj1 : k.val + 1 < nameLimit := by
-    have : nameLimit = 4294967296 := rfl
-    omega
+  have hj1 : k.val + 1 < wordLimit := hi ▸ (WordRep.of_val i).2
   by_cases hm : Memo.ofEntries es ⟨Φ.extend op ts'[k.val] (k.val + 1), xe⟩ ≠ none
   · obtain ⟨o0, hm0⟩ := Option.ne_none_iff_exists'.mp hm
     obtain ⟨f0, hf0⟩ := lb_memo_frame hmemo.1.1 hm0
@@ -141,7 +139,7 @@ theorem lb_first_missing_loop_spec {nodes : List ir.program.Node} (heap : eval.h
     (hΦ : FrameRep nodes heap place.frame.val Φ)
     (hop : ExprRep nodes place.expr.val op) (hxe : ExprRep nodes expr.val xe)
     (hv : ValueRep nodes heap list.v.val x) (hts : x.asList? = some ts')
-    (hn : list.n.val = ts'.length) (hn30 : ts'.length ≤ 2 ^ 30) (k0 : Usize) :
+    (hn : list.n.val = ts'.length) (hn30 : ts'.length ≤ (Usize.max / 64)) (k0 : Usize) :
     eval.steps_lists.first_missing_loop heap memo place list expr k0 ⦃ r =>
       FirstMissingPost nodes heap es op Φ ts' xe k0.val r ⦄ := by
   unfold eval.steps_lists.first_missing_loop
@@ -211,7 +209,7 @@ theorem lb_element_reads_loop_spec {nodes : List ir.program.Node} (heap : eval.h
     (hΦ : FrameRep nodes heap place.frame.val Φ)
     (hop : ExprRep nodes place.expr.val op) (hxe : ExprRep nodes expr.val xe)
     (hv : ValueRep nodes heap v.val x) (hts : x.asList? = some ts')
-    (hn : n.val ≤ ts'.length) (hn30 : ts'.length ≤ 2 ^ 30)
+    (hn : n.val ≤ ts'.length) (hn30 : ts'.length ≤ (Usize.max / 64))
     (hall : ∀ j (hj : j < ts'.length), j < n.val →
       Memo.ofEntries es ⟨Φ.extend op ts'[j] (j + 1), xe⟩ ≠ none)
     (ts : alloc.vec.Vec Usize) (places : alloc.vec.Vec eval.outcome.Place)
@@ -257,7 +255,7 @@ theorem lb_element_reads_loop_spec {nodes : List ir.program.Node} (heap : eval.h
         simp only [List.length_take, lb_elementPlaces_length] at h1
         omega
       have hmax : j.val + 1 < Usize.max := by
-        have : n.val ≤ 2 ^ 30 := by omega
+        have : n.val ≤ (Usize.max / 64) := by omega
         scalar_tac
       have hmj := hall j.val hlt' hjn
       obtain ⟨o0, hm⟩ := Option.ne_none_iff_exists'.mp hmj
@@ -307,7 +305,7 @@ theorem lb_element_reads_spec {nodes : List ir.program.Node} (heap : eval.heap.H
     (hΦ : FrameRep nodes heap place.frame.val Φ)
     (hop : ExprRep nodes place.expr.val op) (hxe : ExprRep nodes expr.val xe)
     (hv : ValueRep nodes heap v.val x) (hts : x.asList? = some ts')
-    (hn : n.val ≤ ts'.length) (hn30 : ts'.length ≤ 2 ^ 30)
+    (hn : n.val ≤ ts'.length) (hn30 : ts'.length ≤ (Usize.max / 64))
     (hall : ∀ j (hj : j < ts'.length), j < n.val →
       Memo.ofEntries es ⟨Φ.extend op ts'[j] (j + 1), xe⟩ ≠ none) :
     eval.steps_lists.element_reads heap memo place v n expr ⦃ r =>

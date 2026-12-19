@@ -44,13 +44,13 @@ theorem unit_fits_of_typed {P : Program} {Γ : Scope} {fl : List (Expr × Nat ×
       constructor <;> norm_num
 
 /-- The dimension of the factors of a unit that has an entry in an answer fits an `i64`. -/
-theorem unit_fits64 {c : Ctx} {L : Limits} {E : List Entry} {Φ : Frame}
+theorem unit_fits64 {c : Ctx} {E : List Entry} {Φ : Frame}
     {fl : List (Expr × Nat × Nat × Int)}
-    (hS : Setup c c.ann L) (hA : IsAnswer c E)
+    (hS : Setup c c.ann) (hA : IsAnswer c E)
     (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (hent : HasEntry E ⟨Φ, .unit fl⟩) :
     (c.prog.factorsDim (fl.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2))).Fits64 := by
-  obtain ⟨d', Γ', a', ns', hF, hO, T0, hT0⟩ := framed_place hS hA hall hent (by intro m u h; cases h)
+  obtain ⟨d', Γ', a', hF, hO, T0, hT0⟩ := framed_place hS hA hall hent (by intro m u h; cases h)
   exact unit_fits_of_typed hT0
 
 theorem size_mem' {D : Definition} {m u : Nat} {e : Expr} (h : D.size m u = some e) :
@@ -69,9 +69,9 @@ theorem mem_sizePlaces_of_index {nl : List (Nat × Nat)} {os : List Outcome} {j 
 
 /-- For a unit that has an entry in an answer, the unit of a factor whose operand is an instance
 is a unit of a table of a definition. -/
-theorem unit_size_table {c : Ctx} {L : Limits} {es E : List Entry}
+theorem unit_size_table {c : Ctx} {es E : List Entry}
     {Φ : Frame} {fl : List (Expr × Nat × Nat × Int)} {os' : List Outcome}
-    (hS : Setup c c.ann L) (hA : IsAnswer c es) (hEa : IsAnswer c E)
+    (hS : Setup c c.ann) (hA : IsAnswer c es) (hEa : IsAnswer c E)
     (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (hent : HasEntry E ⟨Φ, .unit fl⟩)
     (hg : Gets (Memo.ofEntries es) (fl.map fun f => (⟨Φ, f.1⟩ : Place)) os') :
@@ -98,7 +98,7 @@ theorem unit_size_table {c : Ctx} {L : Limits} {es E : List Entry}
     obtain ⟨e', he', hpe', -⟩ := F1.ofEntries_mem ho1
     have hfr := framed_all' hS hEa hall e' (List.mem_of_mem_take he')
     rw [hpe'] at hfr
-    rcases hfr with ⟨d', Γ', a', ns', hF, hO, T0, hT0⟩ | ⟨m', u', j', hr, hinst, D, e0, hD, hsz⟩
+    rcases hfr with ⟨d', Γ', a', hF, hO, T0, hT0⟩ | ⟨m', u', j', hr, hinst, D, e0, hD, hsz⟩
     · exact absurd trivial hT0.not_sizeOf
     · have h1 := (Place.mk.inj hr)
       obtain ⟨h2, h3⟩ := h1

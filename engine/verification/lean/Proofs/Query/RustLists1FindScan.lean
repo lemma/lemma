@@ -26,7 +26,7 @@ namespace AbsStep
 open Classical
 open QueryDepthW Family Decide RecordJoin
 
-variable {w : World}
+variable {w : Late.World}
 
 /-! ## The flags of the elements matter only where the condition may be `true` -/
 
@@ -89,7 +89,7 @@ theorem reads_pos_of_completes : ∀ (rs : List ARep) (fs : List Bool), rs ≠ [
 theorem finds_take (c : Ctx) (M : Memo) (op : Expr) (Φ : Frame) (cond : Expr) (o : Outcome)
     (ts : List Thunk) : ∀ (k s : Nat) (rs : List Place), Valid w M rs →
     (s < ts.length → 0 < s ∧ ∀ t, ts[s - 1]? = some t →
-      ¬ MayOut w ⟨Φ.extend op t (k + (s - 1)), cond⟩ (.val (.bool false))) →
+      ¬ Late.MayOut w ⟨Φ.extend op t (k + (s - 1)), cond⟩ (.val (.bool false))) →
     (Finds c M op Φ cond k ts rs o ↔ Finds c M op Φ cond k (ts.take s) rs o) := by
   induction ts with
   | nil => intro k s rs _ _; simp
@@ -174,11 +174,11 @@ theorem forcesB_iff {R : Place → ARec}
     (hF : ∀ j t e Ψ, j < (fScan R (elementPlaces (.find l cond) Φ ts cond)).length →
       ts[j]? = some t → t = .pending e Ψ →
       (R ⟨Φ.extend (.find l cond) t (j + 1), cond⟩).rep.mayBool true = true →
-      ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩))
+      Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩))
     {j : Nat} {t : Thunk} (hl : j < (fScan R (elementPlaces (.find l cond) Φ ts cond)).length)
     (ht : ts[j]? = some t)
     (hb : (R ⟨Φ.extend (.find l cond) t (j + 1), cond⟩).rep.mayBool true = true) :
-    forcesB R t = true ↔ ∃ o, ForceOut w t o := by
+    forcesB R t = true ↔ ∃ o, Late.ForceOut w t o := by
   cases t with
   | ready u => exact ⟨fun _ => ⟨_, .ready⟩, fun _ => rfl⟩
   | pending e Ψ =>
@@ -192,14 +192,14 @@ it looks at: a run exists unless there is a condition and none is read (`findRea
 places read are then the list, the conditions below `findReads`, and what forcing an element that
 may be found reads. The records of the conditions looked at are exact, and so are those of the
 places of the elements looked at whose condition may be `true` (`hF`). -/
-theorem find_read_scan {R : Place → ARec} (hpin : ∀ o, MayOut w ⟨Φ, l⟩ o ↔ o = .val v)
+theorem find_read_scan {R : Place → ARec} (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v)
     (hv : v.asList? = some ts) (hch : ¬ w.Changes ⟨Φ, l⟩)
-    (hA : ∀ ρ ∈ fScan R (elementPlaces (.find l cond) Φ ts cond), ARec.Rep w ρ (R ρ))
+    (hA : ∀ ρ ∈ fScan R (elementPlaces (.find l cond) Φ ts cond), Late.ARec.Rep w ρ (R ρ))
     (hF : ∀ j t e Ψ, j < (fScan R (elementPlaces (.find l cond) Φ ts cond)).length →
       ts[j]? = some t → t = .pending e Ψ →
       (R ⟨Φ.extend (.find l cond) t (j + 1), cond⟩).rep.mayBool true = true →
-      ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)) (ρ : Place) :
-    (∃ M rs o, AStep w M ⟨Φ, .find l cond⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
+      Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)) (ρ : Place) :
+    (∃ M rs o, Late.AStep w M ⟨Φ, .find l cond⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
       ¬ (0 < ts.length ∧ findReads ((elementPlaces (.find l cond) Φ ts cond).map fun ρ => (R ρ).rep)
           (ts.map (forcesB R)) = 0) ∧
       (ρ = ⟨Φ, l⟩ ∨
@@ -227,11 +227,11 @@ theorem find_read_scan {R : Place → ARec} (hpin : ∀ o, MayOut w ⟨Φ, l⟩ 
   have hP : (sc.map R).map (·.rep) = findPrefix A := by
     rw [map_rep, hscdef, fScan_map]
   have hPl : (findPrefix A).length = s := by rw [← hP]; simp [hsdef]
-  set fsT := (ts.take s).map fun t => decide (∃ o, ForceOut w t o) with hfsT
+  set fsT := (ts.take s).map fun t => decide (∃ o, Late.ForceOut w t o) with hfsT
   have hfsTl : fsT.length = s := by simp [hfsT]; omega
-  have hr : List.Forall₂ (ARec.Rep w) (condPlaces (.find l cond) Φ cond 1 (ts.take s)) (sc.map R) := by
+  have hr : List.Forall₂ (Late.ARec.Rep w) (condPlaces (.find l cond) Φ cond 1 (ts.take s)) (sc.map R) := by
     rw [← hsc']; exact f2_of_mem hA
-  have hf : List.Forall₂ (fun t f => f = true ↔ ∃ o, ForceOut w t o) (ts.take s) fsT := by
+  have hf : List.Forall₂ (fun t f => f = true ↔ ∃ o, Late.ForceOut w t o) (ts.take s) fsT := by
     rw [hfsT, List.forall₂_map_right_iff, List.forall₂_same]
     intro t _
     simp
@@ -306,8 +306,8 @@ theorem find_read_scan {R : Place → ARec} (hpin : ∀ o, MayOut w ⟨Φ, l⟩ 
   -- `Earlier` by the places, as in `frust_iff`
   have hE := earlier_scan (w := w) hA
   have hEar : ∀ j, (∀ j' t', j' < j → ts[j']? = some t' →
-      MayOut w ⟨Φ.extend (.find l cond) t' (j' + 1), cond⟩ (.val (.bool false))) ↔
-      ∀ (i : Nat) ρ, i < j → ps[i]? = some ρ → MayOut w ρ (.val (.bool false)) := by
+      Late.MayOut w ⟨Φ.extend (.find l cond) t' (j' + 1), cond⟩ (.val (.bool false))) ↔
+      ∀ (i : Nat) ρ, i < j → ps[i]? = some ρ → Late.MayOut w ρ (.val (.bool false)) := by
     intro j
     constructor
     · intro h i ρ hi hρ
@@ -318,7 +318,7 @@ theorem find_read_scan {R : Place → ARec} (hpin : ∀ o, MayOut w ⟨Φ, l⟩ 
     · intro h i t hi ht
       exact h i _ hi (hpsj i t ht)
   have hjs : ∀ j t, ts[j]? = some t → (∀ j' t', j' < j → ts[j']? = some t' →
-      MayOut w ⟨Φ.extend (.find l cond) t' (j' + 1), cond⟩ (.val (.bool false))) → j < s := by
+      Late.MayOut w ⟨Φ.extend (.find l cond) t' (j' + 1), cond⟩ (.val (.bool false))) → j < s := by
     intro j t ht h
     have hall := (hE j).mp ((hEar j).mp h)
     exact fScan_lt (by rw [hpl]; exact (List.getElem?_eq_some_iff.mp ht).1) hall
@@ -337,7 +337,7 @@ theorem find_read_scan {R : Place → ARec} (hpin : ∀ o, MayOut w ⟨Φ, l⟩ 
           exact take_get_some hρ
         · exact Or.inr (Or.inr ⟨i, t, by rw [← hFAeq]; exact hfa', take_get_some ht, hρ⟩)
     · have hjs' := hjs j t ht hfs
-      have hfo : ForceOut w t o' := by
+      have hfo : Late.ForceOut w t o' := by
         refine forceOut_of_forces hft (Decide.valid_sub hV fun x hx => ?_)
         rw [hrs]
         exact List.mem_cons_of_mem _ (List.mem_append_right _ hx)
@@ -363,7 +363,7 @@ theorem find_read_scan {R : Place → ARec} (hpin : ∀ o, MayOut w ⟨Φ, l⟩ 
   · rintro ⟨hC, h⟩
     have hC' := hCeq.mpr hC
     have hlift : ∀ M rs o, Finds w.ctx M (.find l cond) Φ cond 1 (ts.take s) rs o → Valid w M rs →
-        ∃ M' o', AStep w M' ⟨Φ, .find l cond⟩ (⟨Φ, l⟩ :: rs) o' ∧ Valid w M' (⟨Φ, l⟩ :: rs) := by
+        ∃ M' o', Late.AStep w M' ⟨Φ, .find l cond⟩ (⟨Φ, l⟩ :: rs) o' ∧ Valid w M' (⟨Φ, l⟩ :: rs) := by
       intro M rs o hF' hV
       exact find_run hpin hv hch ((htr M rs o hV).mpr hF') hV
     have hRs : findReads A F ≤ s := by

@@ -82,7 +82,7 @@ export interface Diagnostic {
   spec: string | null;
   related_spec: string | null;
   request_kind: 'invalid_request' | 'spec_not_found' | 'invalid_path' | 'invalid_value'
-    | 'selection' | 'too_large' | 'duplicate_key' | 'intake' | null;
+    | 'selection' | 'index_overflow' | 'layout_overflow' | 'allocation_refused' | 'duplicate_key' | 'intake' | null;
   registry_kind: 'not_found' | 'unauthorized' | 'network_error' | 'server_error' | 'other' | null;
   limit_name: string | null;
   limit_value: string | null;
@@ -140,11 +140,24 @@ export interface Rational {
   denominator: string;
 }
 
+/** One term of an exact sum: the coefficient times the square root of each radicand. */
+export interface RadicalTerm {
+  coefficient: Rational;
+  radicands: Rational[];
+}
+
+/** A decimal rendering of a symbolic value. It never replaces the exact value. */
+export type Preview =
+  | { status: 'rounded'; decimal: string }
+  | { status: 'unavailable' };
+
 export type Value =
   | { type: 'boolean'; value: boolean }
   | { type: 'text'; value: string }
   | { type: 'number' | 'ratio'; value: Rational }
   | { type: 'amount'; value: [Rational, [Span, number][]] }
+  | { type: 'radical'; value: RadicalTerm[] }
+  | { type: 'radical_amount'; value: [RadicalTerm[], [Span, number][]] }
   | { type: 'range'; value: [Value, Value] }
   | { type: 'list' | 'keyed'; value: { len: number } }
   | { type: 'instance' };
@@ -168,6 +181,8 @@ export interface ExplanationStep {
   op: string;
   expression: string;
   value: Value | null;
+  /** Present only for a symbolic value. */
+  preview?: Preview;
   formatted: string | null;
   violations: Violation[];
   repository: string | null;

@@ -92,11 +92,11 @@ theorem site_zeroToOne_eq (c : Ctx) {x x' : Key} (hz : finPZero x = finPZero x')
 
 section Def
 
-variable {L : Limits} {Src : Place → Value → Prop}
+variable {Src : Place → Value → Prop}
 
 /-- The definition of a root of the world, at a path with the skeleton of that of a made instance at
 the site of its path with every position `0` made `1`. -/
-theorem root_def_of_ms (E : Env w A L) {R P : Key} {dd d : Nat} (hR : Ren.IsRoot w R dd)
+theorem root_def_of_ms (E : Env w A) {R P : Key} {dd d : Nat} (hR : Ren.IsRoot w R dd)
     (hms : Ren.MS w.ctx.evidence d P) (hz : finPZero R = finPZero P) : dd = d := by
   have hs := isRoot_site E hR
   rw [site_zeroToOne_eq w.ctx hz] at hs
@@ -110,7 +110,7 @@ theorem app_ne_trail {P Q : Key} {n l : Nat} {a b : Nat} :
   simp at this
 
 /-- **Two made instances whose paths have one skeleton have one definition.** -/
-theorem madeX_def (E : Env w A L) {i₁ : Instance} (h₁ : MadeX w A Src i₁) :
+theorem madeX_def (E : Env w A) {i₁ : Instance} (h₁ : MadeX w A Src i₁) :
     ∀ {i₂ : Instance}, MadeX w A Src i₂ → finPZero i₁.path = finPZero i₂.path →
       i₁.definition = i₂.definition := by
   have hsc : Scoped w.ctx.prog A := E.scope

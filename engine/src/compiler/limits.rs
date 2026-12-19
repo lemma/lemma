@@ -72,16 +72,15 @@ impl Default for ResourceLimits {
 }
 
 impl ResourceLimits {
-    /// Source and expression tables use 32-bit indices. Expanded programs
-    /// must also fit Core's checked occurrence and definition bounds.
+    /// The data format numbers sources, expressions and definitions with 32 bits.
     pub fn representation() -> Self {
         Self {
             max_source_size_bytes: u32::MAX as usize,
             max_expression_depth: u32::MAX as usize,
             max_expression_count: u32::MAX as usize,
-            max_normalized_expression_nodes: crate::runtime::plan::bound::LARGEST,
-            max_spec_dependency_depth: crate::runtime::plan::bound::LARGEST,
-            max_dag_specs: crate::runtime::plan::bound::LARGEST,
+            max_normalized_expression_nodes: u32::MAX as usize,
+            max_spec_dependency_depth: u32::MAX as usize,
+            max_dag_specs: u32::MAX as usize,
         }
     }
 }

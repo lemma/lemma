@@ -25,7 +25,7 @@ namespace OutcomeChain
 
 open Ren FramesSitedProof QueryDepthW QueryDepthW.Rank Demand OutcomeReach StepPrefix QueryDepthW.Family
 
-variable {w : World} {A : Annotations} {L : Limits} {ch : Key → Key} {rq : Key → Option ReqVal}
+variable {w : World} {A : Annotations} {ch : Key → Key} {rq : Key → Option ReqVal}
 
 /-! ## The swap of a root keeps the check -/
 
@@ -35,7 +35,7 @@ variable {R R' : Key} {dd : Nat}
 
 /-- The swap of a root for a root of its class keeps the instance part of the regions without
 their roots. -/
-theorem instL_swap (E : Env w A L) (hc : OneClass w R R' dd) {i : Instance}
+theorem instL_swap (E : Env w A) (hc : OneClass w R R' dd) {i : Instance}
     (h : (RegionL w).inst i) (ho : oI (Ren.Below R R) i) : (RegionL w).inst (rI (swapK R R') i) := by
   obtain ⟨hms, hbl⟩ := h
   have hp : R <+: i.path := (oI_path _ ho).elim id id
@@ -56,7 +56,7 @@ theorem instL_swap (E : Env w A L) (hc : OneClass w R R' dd) {i : Instance}
 
 /-- **The swap of a root for a root of its class keeps the regions without their roots** of a
 frame that holds only keys below the root. -/
-theorem regionL_swap (E : Env w A L) (hc : OneClass w R R' dd) {Φ : Frame}
+theorem regionL_swap (E : Env w A) (hc : OneClass w R R' dd) {Φ : Frame}
     (h : HoldF (RegionL w) Φ) (ho : oF (Ren.Below R R) Φ) : HoldF (RegionL w) (rF (swapK R R') Φ) :=
   hold_rF (fun _ hi hoi => instL_swap E hc hi hoi) (fun _ _ hb hoi hot => bind_swap hc hb hoi hot)
     h ho
@@ -90,7 +90,7 @@ theorem rF_instance (fk : Key → Key) (Φ : Frame) : (rF fk Φ).instance = rI f
   cases Φ; rfl
 
 /-- **The swap of a root for its representative keeps the made instances** below the root. -/
-theorem madeI_swap (E : Env w A L) (hch : ClassChoice w ch) (hR : IsRoot w R dd) (hne : ch R ≠ R)
+theorem madeI_swap (E : Env w A) (hch : ClassChoice w ch) (hR : IsRoot w R dd) (hne : ch R ≠ R)
     (hrq : ∀ k, rq k ≠ none → Segment.position 0 ∉ k) {i : Instance} (h : MadeI w A rq i) :
     oI (Ren.Below R R) i → MadeI w A rq (rI (swapK R (ch R)) i) := by
   induction h with
@@ -148,7 +148,7 @@ theorem madeI_swap (E : Env w A L) (hch : ClassChoice w ch) (hR : IsRoot w R dd)
 
 /-- **The swap of a root for its representative keeps the check of the made instances** of a frame
 below the root. -/
-theorem madeC_swap (E : Env w A L) (hch : ClassChoice w ch) (hR : IsRoot w R dd) (hne : ch R ≠ R)
+theorem madeC_swap (E : Env w A) (hch : ClassChoice w ch) (hR : IsRoot w R dd) (hne : ch R ≠ R)
     (hrq : ∀ k, rq k ≠ none → Segment.position 0 ∉ k) {Φ : Frame} (hF : HoldF (madeC w A rq) Φ)
     (ho : oF (Ren.Below R R) Φ) :
     HoldF (madeC w A rq) (rF (swapK R (ch R)) Φ) :=
@@ -160,7 +160,7 @@ theorem madeC_swap (E : Env w A L) (hch : ClassChoice w ch) (hR : IsRoot w R dd)
 end Swap
 
 /-- Meeting a root keeps the check of the made instances. -/
-theorem next_madeC (E : Env w A L) (hch : ClassChoice w ch)
+theorem next_madeC (E : Env w A) (hch : ClassChoice w ch)
     (hrq : ∀ k, rq k ≠ none → Segment.position 0 ∉ k) {R : Key} {π : Place}
     (hr : ch R ≠ R → ∃ dd, IsRoot w R dd) (hb : ch R ≠ R → oP (Ren.Below R R) π)
     (hF : HoldF (madeC w A rq) π.frame) : HoldF (madeC w A rq) (next ch R π).frame := by
@@ -172,7 +172,7 @@ theorem next_madeC (E : Env w A L) (hch : ClassChoice w ch)
     exact madeC_swap E hch hR he hrq hF (hb he)
 
 /-- **Canonicalizing keeps the check of the made instances.** -/
-theorem canon_madeC (E : Env w A L) (hch : ClassChoice w ch)
+theorem canon_madeC (E : Env w A) (hch : ClassChoice w ch)
     (hrq : ∀ k, rq k ≠ none → Segment.position 0 ∉ k) {s : Nat} {π π' : Place}
     (h : Canon w ch s π π') (hF : HoldF (madeC w A rq) π.frame) : HoldF (madeC w A rq) π'.frame := by
   induction h with
@@ -182,7 +182,7 @@ theorem canon_madeC (E : Env w A L) (hch : ClassChoice w ch)
 /-! ## Every reached place -/
 
 /-- **What `must` needs at a good place in a frame of made instances is in such a frame.** -/
-theorem mustNeeds_madeC (E : Env w A L) (H : WorldCheck w A (madeC w A rq)) {π σ : Place}
+theorem mustNeeds_madeC (E : Env w A) (H : WorldCheck w A (madeC w A rq)) {π σ : Place}
     (hg : GoodP w A π) (hF : HoldF (madeC w A rq) π.frame) (h : MustNeeds w π σ) :
     HoldF (madeC w A rq) σ.frame := by
   cases h with
@@ -199,7 +199,7 @@ theorem mustNeeds_madeC (E : Env w A L) (H : WorldCheck w A (madeC w A rq)) {π 
 
 /-- **A read after outcomes of the world at a reached place in a frame of made instances is in such
 a frame.** -/
-theorem readsAfter_madeC (E : Env w A L) (H : WorldCheck w A (madeC w A rq)) {π σ : Place}
+theorem readsAfter_madeC (E : Env w A) (H : WorldCheck w A (madeC w A rq)) {π σ : Place}
     (hπ : OutcomeReach.Reached w A π) (hF : HoldF (madeC w A rq) π.frame) (hr : ReadsAfter w π σ) :
     HoldF (madeC w A rq) σ.frame := by
   obtain ⟨hel, hch, M, rs, o, k, hs, hk, hpre⟩ := hr
@@ -213,7 +213,7 @@ theorem readsAfter_madeC (E : Env w A L) (H : WorldCheck w A (madeC w A rq)) {π
 
 /-- **The places reached from a place in a frame of made instances are in such frames**, when they
 are reached places. -/
-theorem reaching_madeC (E : Env w A L) (hO : ∀ k, w.Open k → w.ctx.evidence.KeyOf w.ctx.prog k)
+theorem reaching_madeC (E : Env w A) (hO : ∀ k, w.Open k → w.ctx.evidence.KeyOf w.ctx.prog k)
     (hrq' : ∀ k v, w.ctx.req k = some v → rq k = some v)
     (hrq : ∀ k, rq k ≠ none → Segment.position 0 ∉ k) {π₀ π : Place} (hF0 : HoldF (madeC w A rq) π₀.frame)
     (hreach : ∀ ρ, Reaching w π₀ ρ → OutcomeReach.Reached w A ρ) (h : Reaching w π₀ π) :

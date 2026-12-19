@@ -34,15 +34,15 @@ theorem pathHeapFit (T : List Key) (hl : T.length < Usize.max) :
   exact Encode.pathCells_isPath get
 
 theorem placedStepWritesIsolated {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {c : Ctx} {L : Limits} (inputs : BudgetInputs rp ra c.prog c.ann)
+    {c : Ctx} (inputs : BudgetInputs rp ra c.prog c.ann)
     {rows : Usize} (rowsEq : rows.val = L.rows) (rowsFit : rows.val < nameLimit)
     {initial cost : U64} {room : U128}
     (call : plan.query_room_for rp ra rows initial cost true = ok room)
     (admit : room.val ≤ AddressWidth.w32.roomLimit) (request : c.RequestCostWithin cost.val)
     {ctx : eval.context.Ctx} :
-    Lmax c.prog c.ann L.rows * (1 + κ c.prog) < Usize.max ∧ PlacedStepWrites ctx c L := by
-  have raw := keyedRawIsolated (c := c) (L := L) inputs rowsEq rowsFit call admit
-  have buffers := StepBuffers.isolated (c := c) (L := L) inputs rowsEq rowsFit call admit
+    Lmax c.prog c.ann L.rows * (1 + κ c.prog) < Usize.max ∧ PlacedStepWrites ctx c := by
+  have raw := keyedRawIsolated (c := c) inputs rowsEq rowsFit call admit
+  have buffers := StepBuffers.isolated (c := c) inputs rowsEq rowsFit call admit
   have limit : AddressWidth.w32.roomLimit < Usize.max := by
     simp only [AddressWidth.roomLimit, AddressWidth.bits]
     scalar_tac

@@ -667,6 +667,21 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// The definition of the sites at the rows of the member `l` of a site of the definition `d`:
+    /// the member is a `given` list of rows.
+    pub fn row_site(self, d: usize, l: usize) -> Option<usize> {
+        match self.member(d, l) {
+            Some(m) => {
+                if self.is_given(m) {
+                    Ctx::row_definition(&m.ty)
+                } else {
+                    None
+                }
+            }
+            None => None,
+        }
+    }
+
     /// The definition of the instance site at a path: Lean `Evidence.site`, by walking the
     /// path from the root.
     pub fn site(self, heap: &Heap, path: usize) -> Option<usize> {
@@ -690,19 +705,10 @@ impl<'a> Ctx<'a> {
                         None
                     };
                     match next {
-                        Some(Seg::Position(j)) if j >= 1 => match self.member(d, l) {
-                            Some(m) => {
-                                if self.is_given(m) {
-                                    match Ctx::row_definition(&m.ty) {
-                                        Some(f) => {
-                                            d = f;
-                                            i += 2;
-                                        }
-                                        None => ok = false,
-                                    }
-                                } else {
-                                    ok = false;
-                                }
+                        Some(Seg::Position(j)) if j >= 1 => match self.row_site(d, l) {
+                            Some(f) => {
+                                d = f;
+                                i += 2;
                             }
                             None => ok = false,
                         },

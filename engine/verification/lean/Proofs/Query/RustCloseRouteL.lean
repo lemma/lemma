@@ -20,7 +20,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Demand Lemma.Ir.Closure L
   Lemma.Link.QueryCanon Lemma.Link.QueryWorld Lemma.Link.QueryMust Lemma.Link.RoomLedger
 
 variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {w : World}
-  {A : Annotations} {L : Limits} {wid : Bool} {G : List Key → Prop}
+  {A : Annotations} {wid : Bool} {G : List Key → Prop}
 
 /-- **The keys `route` interns for the read `ρ` from a node whose root is `b` long**, besides the
 innermost root of its canonical place (a root of the table, `TabCover`): the parts of the
@@ -49,7 +49,7 @@ its path: in a step of the world, its canonical place `π'`, and the closure aft
 `RouteStep`; the roots of the nodes stay fixed and each node with an entry has the innermost root
 of its entry. The room: four times the bound of `canonical_of` (the heap after it holds the paths
 of `ρ` and `π'`; `path_of` and `node_of` add at most three times that). -/
-theorem route_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSpec nodes ctx w)
+theorem route_specL (E : Demand.Env w A) (hwe : WfExprs nodes) (hsite : SiteSpec nodes ctx w)
     (hGM : ∀ T, G T → GoodMet w T) (hTC : ∀ T, G T → TabCover Λ.U w T)
     {Ask : List Key → Place → Prop}
     {vals : List eval.request.ReqVal} {W : eval.query.world.World}

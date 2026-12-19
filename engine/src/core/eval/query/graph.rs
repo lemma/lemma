@@ -8,29 +8,27 @@
 //!   drops at the end the nodes that are not on a path from the start to an end, which spell no
 //!   key.
 //! - The site walk (`known`): the keys of the lists whose rows an amount of the shape
-//!   of a member may name (`nameable_iff`, second conjunct), as a graph over (definition, rows).
+//!   of a member may name (`nameable_iff`, second conjunct), as a graph over the definitions.
 //! - `consults_rows`: the keys that the rule of a `given` place consults besides its own key
 //!   (`Ctx.Consults`, second disjunct): the row keys of the value of the shape of the member
-//!   supplied at its key, and, when a request that widens the request may supply one, the site walk
-//!   of the units that such an amount may name (`nameable_units`, decided with `hnf::member` as
-//!   `nameable_iff` states).
+//!   supplied at its key, and, when a request that widens the request may supply one, the
+//!   definitions of the units that such an amount may name (`nameable_units`, decided with
+//!   `hnf::member` as `nameable_iff` states), which one site walk for all of them spells.
 //! - `needed_graph`, `reach_graph`, `known_graph`: from the closures of the machine
 //!   (`machine::close`), a node per context, the parts of each region entered as a chain between
 //!   the nodes, and the keys of the `given`s met (and what they consult) as chains to the end node.
 //!   A node of a context stands for every path of edges from node 0 to it, so a graph of the size
 //!   of the closure spells the keys of every instance of every region class.
 
-use crate::eval::cells::{path_of_prefix, path_segments};
 use crate::eval::context::Ctx;
-use crate::eval::given::shape_of_member;
-use crate::eval::heap::{Heap, Seg};
-use crate::eval::query::astep::key_rows;
-use crate::eval::query::canon::zero_to_one;
+use crate::eval::heap::{Cell, Heap, Seg};
+use crate::eval::paths::{known_above, PathIndex, Paths};
 use crate::eval::query::hnf::{from_sign_magnitude, member as hnf_member, zero, Integer};
 use crate::eval::query::machine::{Closed, Closure, GivenAt};
 use crate::eval::query::table::IdSet;
 use crate::eval::query::world::{Kind, World};
-use crate::eval::request::ReqVal;
+use crate::eval::request::{ReqFactor, ReqVal};
+use crate::eval::storage::{self, Stop};
 use crate::eval::table::KeyTable;
 use crate::ir::program::Node;
 use crate::ir::syntax::{Elem, Meas, RangeOf, Ty};
@@ -110,50 +108,132 @@ impl KeyGraph {
         }
     }
 
-    /// The graph spells a key (Lean `KeyGraph.Spells`): the nodes reached from the start along
-    /// the parts of the key, one part at a time, hold an end.
-    pub fn spells(&self, segs: &[Seg]) -> bool {
-        let mut current = vec![false; self.nodes];
-        if self.nodes == 0 {
-            return false;
+    /// The indices of the edges out of each node, in the order of the edges.
+    fn out_edges(&self) -> Vec<Vec<usize>> {
+        let mut outs: Vec<Vec<usize>> = Vec::new();
+        let mut n = 0;
+        while n < self.nodes {
+            outs.push(Vec::new());
+            n += 1;
         }
-        current[0] = true;
+        let mut e = 0;
+        while e < self.edges.len() {
+            outs[self.edges[e].0].push(e);
+            e += 1;
+        }
+        outs
+    }
+
+    /// The nodes that an edge spelling a part of a key leads to from some node of `from`.
+    fn follow(&self, outs: &[Vec<usize>], from: &IdSet, s: Seg) -> IdSet {
+        let mut next = IdSet::new();
         let mut i = 0;
-        while i < segs.len() {
-            let mut next = vec![false; self.nodes];
-            let mut e = 0;
-            while e < self.edges.len() {
-                let (from, p, to) = self.edges[e];
-                if current[from] && seg_spells(p, segs[i]) {
-                    next[to] = true;
+        while i < from.items.len() {
+            let es = &outs[from.items[i]];
+            let mut j = 0;
+            while j < es.len() {
+                let (_, p, to) = self.edges[es[j]];
+                if seg_spells(p, s) {
+                    next.insert(to);
                 }
-                e += 1;
+                j += 1;
             }
-            current = next;
             i += 1;
         }
+        next
+    }
+
+    /// Whether a key may end at some node of a set.
+    fn ends_in(&self, at: &IdSet) -> bool {
         let mut found = false;
         let mut k = 0;
         while !found && k < self.ends.len() {
-            found = current[self.ends[k]];
+            found = at.contains(self.ends[k]);
             k += 1;
         }
         found
     }
+
+    /// The start of the graph, when it has a node.
+    fn start(&self) -> IdSet {
+        let mut at = IdSet::new();
+        if self.nodes > 0 {
+            at.insert(0);
+        }
+        at
+    }
+
+    /// The graph spells a key (Lean `KeyGraph.Spells`): the nodes reached from the start along
+    /// the parts of the key, one part at a time, hold an end.
+    pub fn spells(&self, segs: &[Seg]) -> bool {
+        let outs = self.out_edges();
+        let mut current = self.start();
+        let mut i = 0;
+        while i < segs.len() {
+            current = self.follow(&outs, &current, segs[i]);
+            i += 1;
+        }
+        self.ends_in(&current)
+    }
 }
 
-/// The kinds of the keys of the nodes of a builder, the first number of a key: the node from which a
-/// part leads to a node (`chain_to`), the end node, and the node of a context of a closure.
-pub const NODE_SUFFIX: usize = 0;
-pub const NODE_END: usize = 1;
-pub const NODE_CONTEXT: usize = 2;
+/// The nodes of a key graph that are reached from its start along a key, per key asked about and
+/// per key above it: the nodes of a key are those that its last part leads to from the nodes of
+/// the key above it, so the keys of many rows share the work for the path to their list.
+struct Spelling {
+    graph: KeyGraph,
+    outs: Vec<Vec<usize>>,
+    /// A path to its position in `sets`.
+    index: PathIndex,
+    sets: Vec<IdSet>,
+}
 
-/// A key graph in the making: its nodes, the node of each key, its parts, its edges and its ends,
-/// each once. The start is node `0`.
+impl Spelling {
+    fn new(graph: KeyGraph) -> Spelling {
+        let mut index = PathIndex::new();
+        index.insert(0, 0, 0);
+        let start = graph.start();
+        let outs = graph.out_edges();
+        let mut spelling = Spelling {
+            graph,
+            outs,
+            index,
+            sets: Vec::new(),
+        };
+        spelling.sets.push(start);
+        spelling
+    }
+
+    /// The position in `sets` of the nodes of a key.
+    fn at(&mut self, heap: &Heap, path: usize) -> usize {
+        let (mut k, steps) = known_above(heap, &self.index, 0, path);
+        let mut i = steps.len();
+        while i > 0 {
+            i -= 1;
+            let (p, _, s) = steps[i];
+            let next = self.graph.follow(&self.outs, &self.sets[k], s);
+            k = self.sets.len();
+            self.index.insert(p, 0, k);
+            self.sets.push(next);
+        }
+        k
+    }
+
+    /// The graph spells a key, given as a path.
+    fn spells(&mut self, heap: &Heap, path: usize) -> bool {
+        let k = self.at(heap, path);
+        self.graph.ends_in(&self.sets[k])
+    }
+}
+
+/// A key graph in the making: its nodes, its parts, its edges and its ends, each once. The start is
+/// node `0`.
 pub struct GraphBuilder {
     nodes: usize,
-    /// (kind, a, b) of a node to the node.
-    keys: KeyTable,
+    /// The end node, once made (`end_node`).
+    last: Option<usize>,
+    /// The node after a path from the start (`after`).
+    paths: PathIndex,
     /// The parts of edges, and the index of a part to its position.
     pats: Vec<SegPat>,
     pat_index: KeyTable,
@@ -168,7 +248,8 @@ impl GraphBuilder {
     pub fn new() -> GraphBuilder {
         GraphBuilder {
             nodes: 1,
-            keys: KeyTable::new(),
+            last: None,
+            paths: PathIndex::new(),
             pats: Vec::new(),
             pat_index: KeyTable::new(),
             edges: Vec::new(),
@@ -177,35 +258,10 @@ impl GraphBuilder {
         }
     }
 
-    /// A new node of no key.
+    /// A new node.
     pub fn fresh(&mut self) -> usize {
         self.nodes += 1;
         self.nodes - 1
-    }
-
-    /// The node of a key, made when the key has none.
-    pub fn node(&mut self, key: (usize, usize, usize)) -> usize {
-        match self.keys.get(key) {
-            Some(n) => n,
-            None => {
-                let n = self.fresh();
-                self.keys.insert(key, n);
-                n
-            }
-        }
-    }
-
-    /// The node of a key, if it has one.
-    pub fn find(&self, key: (usize, usize, usize)) -> Option<usize> {
-        self.keys.get(key)
-    }
-
-    /// Give a key a node, when it has none. Whether it had none.
-    pub fn bind(&mut self, key: (usize, usize, usize), node: usize) -> bool {
-        if node >= self.nodes {
-            panic!("BUG: a key is bound to a node of the builder");
-        }
-        self.keys.insert(key, node)
     }
 
     /// The position of a part in `pats`.
@@ -244,30 +300,46 @@ impl GraphBuilder {
 
     /// The end node: one node with no edge out, where every key that ends after a last part goes.
     pub fn end_node(&mut self) -> usize {
-        let n = self.node((NODE_END, 0, 0));
-        self.end(n);
-        n
+        match self.last {
+            Some(n) => n,
+            None => {
+                let n = self.fresh();
+                self.last = Some(n);
+                self.end(n);
+                n
+            }
+        }
     }
 
-    /// The chain of a key of the world (at least one part) from a node to a node: an edge for each
-    /// part. The node before each part but the first is the node of (the node after the part, the
-    /// part), shared with every chain that ends the same way: it has that one edge out, so it
-    /// spells exactly what the chain spells from it.
-    pub fn chain_to(&mut self, from: usize, segs: &[Seg], to: usize) {
-        if segs.is_empty() {
-            panic!("BUG: a chain of a key has a part");
-        }
-        let mut at = to;
-        let mut i = segs.len() - 1;
+    /// The node after the parts of a path from the start. The paths share the nodes of the paths above
+    /// them. A node made for a path has one edge in, from the node of the path above it, so the one
+    /// key that leads to it is its path.
+    fn after(&mut self, heap: &Heap, path: usize) -> usize {
+        self.paths.insert(0, 0, 0);
+        let (mut at, steps) = known_above(heap, &self.paths, 0, path);
+        let mut i = steps.len();
         while i > 0 {
-            let p = of_segment(segs[i]);
-            let k = self.pat(p);
-            let before = self.node((NODE_SUFFIX, at, k));
-            self.edge(before, p, at);
-            at = before;
             i -= 1;
+            let (p, _, s) = steps[i];
+            let next = self.fresh();
+            self.edge(at, of_segment(s), next);
+            self.paths.insert(p, 0, next);
+            at = next;
         }
-        self.edge(from, of_segment(segs[0]), at);
+        at
+    }
+
+    /// The chain of a path of the world (at least one part) from the start to the end node: an edge
+    /// for each part, through the nodes of the paths above it (`after`).
+    pub fn chain(&mut self, heap: &Heap, path: usize) {
+        match heap.cells[path] {
+            Cell::PathPush(before, s) => {
+                let at = self.after(heap, before);
+                let e = self.end_node();
+                self.edge(at, of_segment(s), e);
+            }
+            _ => panic!("BUG: a chain of a key has a part"),
+        }
     }
 
     /// The number of nodes made so far.
@@ -413,21 +485,12 @@ fn has_fallback(ctx: Ctx, d: usize, l: usize) -> bool {
 /// A key is of a member whose `given` has a fallback (Lean `Evidence.KeyOfFallback`). The site
 /// reads a position only as at least 1, so every key a key of the world matches is one or none
 /// is.
-pub fn key_of_fallback(ctx: Ctx, heap: &mut Heap, key: usize) -> bool {
-    let one = zero_to_one(heap, key);
-    let segs = path_segments(heap, one);
-    if segs.is_empty() {
-        return false;
-    }
-    let last = segs.len() - 1;
-    match segs[last] {
-        Seg::Label(l) => {
-            let before = path_of_prefix(heap, &segs, last);
-            match ctx.site(heap, before) {
-                Some(d) => has_fallback(ctx, d, l),
-                None => false,
-            }
-        }
+pub fn key_of_fallback(ctx: Ctx, heap: &Heap, paths: &mut Paths, key: usize) -> bool {
+    match heap.cells[key] {
+        Cell::PathPush(before, Seg::Label(l)) => match paths.at(ctx, heap, before).site {
+            Some(d) => has_fallback(ctx, d, l),
+            None => false,
+        },
         _ => false,
     }
 }
@@ -485,22 +548,26 @@ fn row_edge(ctx: Ctx, d: usize, i: usize) -> Option<(Seg, usize)> {
     }
 }
 
-/// The definitions from whose sites a site of the definition of a unit of `units` is reached
-/// along the site edges.
-pub(crate) fn leads_to_units(
-    edges: &[Vec<(Seg, usize)>],
-    units: &[(usize, usize, usize)],
-) -> Vec<bool> {
-    let n = edges.len();
-    let mut leads = vec![false; n];
+/// Mark the definition of each unit of `units` in `targets`, one flag for each definition.
+pub(crate) fn mark_units(targets: &mut [bool], units: &[(usize, usize, usize)]) {
     let mut i = 0;
     while i < units.len() {
-        if units[i].0 >= n {
+        if units[i].0 >= targets.len() {
             panic!("BUG: a unit is of a definition of the program");
         }
-        leads[units[i].0] = true;
+        targets[units[i].0] = true;
         i += 1;
     }
+}
+
+/// The definitions from whose sites a site of a definition of `targets` is reached along the site
+/// edges.
+pub(crate) fn leads_to(edges: &[Vec<(Seg, usize)>], targets: Vec<bool>) -> Vec<bool> {
+    let n = edges.len();
+    if targets.len() != n {
+        panic!("BUG: the targets of the site walk are one for each definition");
+    }
+    let mut leads = targets;
     let mut changed = true;
     while changed {
         changed = false;
@@ -522,81 +589,85 @@ pub(crate) fn leads_to_units(
     leads
 }
 
-/// The site walk: from the node `from`, which stands for the root path, the keys
-/// `q ++ [label l]` such that some site path `q ++ [label l, position j] ++ rest` is a site of the
-/// definition of a unit of `units`, through at most `rows_limit` rows (`Key.rows`), each ending at
-/// the end node. With `Ends::Fallback`, only those whose member has a fallback. Nodes are
-/// (definition, rows); an application keeps the rows and a row adds one.
-pub fn site_walk(
-    ctx: Ctx,
-    b: &mut GraphBuilder,
-    from: usize,
-    units: &[(usize, usize, usize)],
-    rows_limit: usize,
+/// Whether some definition is a target of the site walk.
+fn any_target(targets: &[bool]) -> bool {
+    let mut found = false;
+    let mut d = 0;
+    while !found && d < targets.len() {
+        found = targets[d];
+        d += 1;
+    }
+    found
+}
+
+/// What `site_walk` keeps: the site edges, the definitions that lead to a target, the keys that
+/// end, the node of each definition met (`(definition, 0, 0)`), the node after each label from a
+/// node (`(node, label, 0)`), and the nodes of definitions not yet walked from.
+struct SiteWalk {
+    edges: Vec<Vec<(Seg, usize)>>,
+    leads: Vec<bool>,
     ends: Ends,
-) {
-    if units.is_empty() {
-        return;
+    at: KeyTable,
+    after: KeyTable,
+    stack: Vec<(usize, usize)>,
+}
+
+impl SiteWalk {
+    /// The node of the definition `f`: a new one, to be walked from, when it has none.
+    fn node_of(&mut self, b: &mut GraphBuilder, f: usize) -> usize {
+        match self.at.get((f, 0, 0)) {
+            Some(y) => y,
+            None => {
+                let y = b.fresh();
+                self.at.insert((f, 0, 0), y);
+                self.stack.push((f, y));
+                y
+            }
+        }
     }
-    let edges = site_edges(ctx);
-    let leads = leads_to_units(&edges, units);
-    let root = ctx.program.root;
-    if !leads[root] {
-        return;
+
+    /// The walk from every node on the stack, until none is left; each node taken from it needs the
+    /// room of `site_walk`.
+    fn run(&mut self, ctx: Ctx, b: &mut GraphBuilder) -> Result<(), Stop> {
+        while !self.stack.is_empty() {
+            storage::room(b.nodes)?;
+            storage::room(b.edges.len())?;
+            storage::room(b.pats.len())?;
+            let k = self.stack.len();
+            let (d, x) = self.stack[k - 1];
+            self.stack.resize(k - 1, (0, 0));
+            self.walk(ctx, b, d, x);
+        }
+        Ok(())
     }
-    // (definition, rows, 0) to the node; (node, label, 0) to the node after the label
-    let mut at = KeyTable::new();
-    let mut after = KeyTable::new();
-    at.insert((root, 0, 0), from);
-    let mut stack = Vec::new();
-    stack.push((root, 0, from));
-    while !stack.is_empty() {
-        let k = stack.len();
-        let (d, rows, x) = stack[k - 1];
-        stack.resize(k - 1, (0, 0, 0));
+
+    /// The site edges of the definition `d` that lead to a target, from its node `x`.
+    fn walk(&mut self, ctx: Ctx, b: &mut GraphBuilder, d: usize, x: usize) {
         let mut j = 0;
-        while j < edges[d].len() {
-            let (seg, f) = edges[d][j];
-            if leads[f] {
+        while j < self.edges[d].len() {
+            let (seg, f) = self.edges[d][j];
+            if self.leads[f] {
                 match seg {
                     Seg::Application(name) => {
-                        let y = match at.get((f, rows, 0)) {
-                            Some(y) => y,
-                            None => {
-                                let y = b.fresh();
-                                at.insert((f, rows, 0), y);
-                                stack.push((f, rows, y));
-                                y
-                            }
-                        };
+                        let y = self.node_of(b, f);
                         b.edge(x, SegPat::Application(name), y);
                     }
                     Seg::Label(l) => {
-                        if ends == Ends::All || has_fallback(ctx, d, l) {
+                        if self.ends == Ends::All || has_fallback(ctx, d, l) {
                             let e = b.end_node();
                             b.edge(x, SegPat::Label(l), e);
                         }
-                        if rows < rows_limit {
-                            let a = match after.get((x, l, 0)) {
-                                Some(a) => a,
-                                None => {
-                                    let a = b.fresh();
-                                    after.insert((x, l, 0), a);
-                                    a
-                                }
-                            };
-                            b.edge(x, SegPat::Label(l), a);
-                            let y = match at.get((f, rows + 1, 0)) {
-                                Some(y) => y,
-                                None => {
-                                    let y = b.fresh();
-                                    at.insert((f, rows + 1, 0), y);
-                                    stack.push((f, rows + 1, y));
-                                    y
-                                }
-                            };
-                            b.edge(a, SegPat::AnyPosition, y);
-                        }
+                        let a = match self.after.get((x, l, 0)) {
+                            Some(a) => a,
+                            None => {
+                                let a = b.fresh();
+                                self.after.insert((x, l, 0), a);
+                                a
+                            }
+                        };
+                        b.edge(x, SegPat::Label(l), a);
+                        let y = self.node_of(b, f);
+                        b.edge(a, SegPat::AnyPosition, y);
                     }
                     Seg::Position(_) => panic!("BUG: a site edge is an application or a row"),
                 }
@@ -604,6 +675,50 @@ pub fn site_walk(
             j += 1;
         }
     }
+}
+
+/// The site walk: from the node `from`, which stands for the root path, the keys
+/// `q ++ [label l]` such that some site path `q ++ [label l, position j] ++ rest` is a site of a
+/// definition of `targets` (one flag for each definition), each ending at the end node. With
+/// `Ends::Fallback`, only those whose member has a fallback. Below `from` there is one node for each
+/// definition, so a definition whose rows lead back to it gives a loop, and the keys through any
+/// number of rows. Other keys start at `from` too, so no edge leads back to it: rows of the root
+/// definition have their own node.
+///
+/// The definitions and the entries of the tables of members and of applications are each at most a
+/// 64th of the indices there are, so a definition has fewer site edges than a 32nd of them. Each
+/// node taken from the stack adds at most three nodes, edges and parts for each site edge of its
+/// definition, and before it the builder holds at most an eighth of the indices, so none of them
+/// overflows.
+pub fn site_walk(
+    ctx: Ctx,
+    b: &mut GraphBuilder,
+    from: usize,
+    targets: Vec<bool>,
+    ends: Ends,
+) -> Result<(), Stop> {
+    if !any_target(&targets) {
+        return Ok(());
+    }
+    storage::step_room(ctx.program.definitions.len())?;
+    storage::step_room(ctx.tables.members.entries.len())?;
+    storage::step_room(ctx.tables.application_of.entries.len())?;
+    let edges = site_edges(ctx);
+    let leads = leads_to(&edges, targets);
+    let root = ctx.program.root;
+    if !leads[root] {
+        return Ok(());
+    }
+    let mut w = SiteWalk {
+        edges,
+        leads,
+        ends,
+        at: KeyTable::new(),
+        after: KeyTable::new(),
+        stack: Vec::new(),
+    };
+    w.stack.push((root, from));
+    w.run(ctx, b)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -651,7 +766,7 @@ pub(crate) fn site_definitions(ctx: Ctx, edges: &[Vec<(Seg, usize)>]) -> Vec<boo
 /// a site, of a rank lower than the member), and the vectors that `member` decides on (Lean
 /// `Hnf.unitVectors`, `Hnf.unitTarget`): the dimension of the measure of each unit (`Program.dim`,
 /// exponents of any size) and the dimension of the member, at the columns of the measures that
-/// occur. The planner bounds the room of `member` on these vectors (`plan::room`).
+/// occur.
 pub struct UnitVectors {
     pub units: Vec<(usize, usize, usize)>,
     pub vectors: Vec<Vec<Integer>>,
@@ -736,8 +851,9 @@ pub fn unit_vectors(ctx: Ctx, d: usize, l: usize, dim: &[(usize, i64)]) -> UnitV
 /// unit), each once (Lean `Hnf.Nameable`: the unit of a table of a site, of a rank lower than the
 /// member), when an amount of that shape exists: the dimension of the member is in the integer span
 /// of the dimensions of their measures, decided by `member` (`nameable_iff`, first conjunct). None
-/// otherwise, and none when the member holds no amount.
-pub fn nameable_units(ctx: Ctx, d: usize, l: usize) -> Vec<(usize, usize, usize)> {
+/// otherwise, and none when the member holds no amount. It stops when the integers of `member` have
+/// no room.
+pub fn nameable_units(ctx: Ctx, d: usize, l: usize) -> Result<Vec<(usize, usize, usize)>, Stop> {
     let mut out = Vec::new();
     let m = match ctx.member(d, l) {
         Some(m) => m,
@@ -745,11 +861,11 @@ pub fn nameable_units(ctx: Ctx, d: usize, l: usize) -> Vec<(usize, usize, usize)
     };
     if let Some(dim) = amount_dimension(&m.ty) {
         let u = unit_vectors(ctx, d, l, dim);
-        if hnf_member(&u.vectors, &u.target) {
+        if hnf_member(&u.vectors, &u.target)? {
             out = u.units;
         }
     }
-    out
+    Ok(out)
 }
 
 /// The entries of a dimension at columns of measures, 0 where it has none (`Hnf.dense`).
@@ -771,9 +887,50 @@ fn dense(dim: &[(usize, Wide)], columns: &[usize]) -> Vec<Integer> {
     v
 }
 
+/// The keys of the lists that a path passes through a row of, outermost first, without those on a
+/// path of `seen`, which gets the path and every path above it.
+fn push_row_keys(heap: &Heap, path: usize, seen: &mut PathIndex, out: &mut Vec<usize>) {
+    seen.insert(0, 0, 0);
+    let (_, steps) = known_above(heap, seen, 0, path);
+    let mut i = steps.len();
+    while i > 0 {
+        i -= 1;
+        let (p, before, s) = steps[i];
+        seen.insert(p, 0, 0);
+        if matches!(s, Seg::Position(_))
+            && matches!(heap.cells[before], Cell::PathPush(_, Seg::Label(_)))
+        {
+            out.push(before);
+        }
+    }
+}
+
+/// The row keys of the paths of the factors of an amount (`push_row_keys` of each).
+fn factor_row_keys(heap: &Heap, fs: &[ReqFactor], seen: &mut PathIndex, out: &mut Vec<usize>) {
+    let mut i = 0;
+    while i < fs.len() {
+        push_row_keys(heap, fs[i].path, seen, out);
+        i += 1;
+    }
+}
+
+/// Push the items of a list, the last first, so that the first is on top. Each push needs room
+/// for one more value on the stack.
+fn push_items_back(stack: &mut Vec<usize>, items: &[usize]) -> Result<(), Stop> {
+    let mut i = items.len();
+    while i > 0 {
+        i -= 1;
+        storage::room(stack.len())?;
+        stack.push(items[i]);
+    }
+    Ok(())
+}
+
 /// The row keys of a request value (Lean `ReqVal.RowKey`): for every path of an amount, every
-/// list it passes through a row of, also in a range and in a list. Each as a path id, in order.
-fn row_keys(ctx: Ctx, heap: &mut Heap, rv: usize) -> Vec<usize> {
+/// list it passes through a row of, also in a range and in a list. Each as a path id, in order,
+/// except those on a path of `seen`, which gets the paths read. The stack of the values still to
+/// read needs room for each value pushed on it.
+fn row_keys(ctx: Ctx, heap: &Heap, rv: usize, seen: &mut PathIndex) -> Result<Vec<usize>, Stop> {
     let mut out = Vec::new();
     let mut stack = Vec::new();
     stack.push(rv);
@@ -782,189 +939,239 @@ fn row_keys(ctx: Ctx, heap: &mut Heap, rv: usize) -> Vec<usize> {
         let x = stack[n - 1];
         stack.resize(n - 1, 0);
         match &ctx.request.values[x] {
-            ReqVal::Amount(_, fs) => {
-                let mut i = 0;
-                while i < fs.len() {
-                    let segs = path_segments(heap, fs[i].path);
-                    let mut j = 0;
-                    while j + 1 < segs.len() {
-                        if matches!(segs[j], Seg::Label(_))
-                            && matches!(segs[j + 1], Seg::Position(_))
-                        {
-                            out.push(path_of_prefix(heap, &segs, j + 1));
-                        }
-                        j += 1;
-                    }
-                    i += 1;
-                }
-            }
+            ReqVal::Amount(_, fs) => factor_row_keys(heap, fs, seen, &mut out),
             ReqVal::Range(a, b) => {
+                storage::room(stack.len())?;
                 stack.push(*b);
                 stack.push(*a);
             }
-            ReqVal::List(items) => {
-                let mut i = items.len();
-                while i > 0 {
-                    i -= 1;
-                    stack.push(items[i]);
-                }
-            }
+            ReqVal::List(items) => push_items_back(&mut stack, items)?,
             _ => {}
         }
     }
-    out
+    Ok(out)
+}
+
+/// What `consults_rows` gave the builder of a graph already: the members whose units it marked, by
+/// (definition, label, 0), the paths whose row keys it added, and the definitions of the units
+/// marked, one flag for each definition, for the site walk.
+pub struct Consulted {
+    members: KeyTable,
+    paths: PathIndex,
+    targets: Vec<bool>,
+}
+
+impl Consulted {
+    pub fn new(ctx: Ctx) -> Consulted {
+        Consulted {
+            members: KeyTable::new(),
+            paths: PathIndex::new(),
+            targets: vec![false; ctx.program.definitions.len()],
+        }
+    }
 }
 
 /// The keys that the rule of a `given` met by a closure consults besides its own key (Lean
 /// `Ctx.Consults`, second disjunct), from the start of the builder to its end node:
 ///
 /// - the row keys of the value supplied at its key, when the value has the shape of the member,
-///   through at most `rows_limit` rows, each a chain (a key below a root is never supplied);
+///   each a chain;
 /// - when a request that widens the request may supply a key its key matches (`GivenAt::open`,
-///   `World.Supplies`), the site walk of the units that an amount of the shape of the member may
-///   name (`nameable_units`; `nameable_iff`), once per member (`walked`).
+///   `World.Supplies`), the definitions of the units that an amount of the shape of the member may
+///   name (`nameable_units`; `nameable_iff`), once per member, as targets of the site walk
+///   (`Consulted`).
 ///
-/// With `Ends::Fallback`, only the keys whose member has a fallback.
+/// With `Ends::Fallback`, only the row keys whose member has a fallback. It stops when the
+/// supplied value has no room to be walked, or the stack of `row_keys` has no room.
 pub fn consults_rows(
     world: &mut World,
-    heap: &mut Heap,
+    heap: &Heap,
     b: &mut GraphBuilder,
     g: &GivenAt,
-    walked: &mut KeyTable,
+    met: &mut Consulted,
     ends: Ends,
-) {
+) -> Result<(), Stop> {
     if world.kind != Kind::Widening {
         panic!("BUG: Consults is read in the world of the requests that widen the request");
     }
     let ctx = world.ctx;
-    let rows_limit = world.rows_limit;
-    let m = match ctx.member(g.definition, g.label) {
-        Some(m) => m,
-        None => return,
-    };
+    if ctx.member(g.definition, g.label).is_none() {
+        return Ok(());
+    }
     if let Some(rv) = g.supplied {
-        let frame = world.table.place(g.place).frame;
-        if shape_of_member(ctx, heap, frame, g.label, &m.ty, rv) {
-            let keys = row_keys(ctx, heap, rv);
-            let mut j = 0;
-            while j < keys.len() {
-                if key_rows(heap, keys[j]) <= rows_limit
-                    && (ends == Ends::All || key_of_fallback(ctx, heap, keys[j]))
-                {
-                    let segs = path_segments(heap, keys[j]);
-                    let e = b.end_node();
-                    b.chain_to(0, &segs, e);
-                }
-                j += 1;
-            }
+        supplied_rows(world, heap, b, g, rv, &mut met.paths, ends)?;
+    }
+    if g.open {
+        open_units(ctx, g, met)?;
+    }
+    Ok(())
+}
+
+/// The row keys of the value `rv` that the request supplies at the key of a `given` met, each a
+/// chain, when the value has the shape of the member (`chain_keys`). It stops when the value has no
+/// room to be walked, or the stack of `row_keys` has no room.
+fn supplied_rows(
+    world: &mut World,
+    heap: &Heap,
+    b: &mut GraphBuilder,
+    g: &GivenAt,
+    rv: usize,
+    seen: &mut PathIndex,
+    ends: Ends,
+) -> Result<(), Stop> {
+    let frame = world.table.place(g.place).frame;
+    if world.shape(heap, frame, g.label, rv)? {
+        let keys = row_keys(world.ctx, heap, rv, seen)?;
+        chain_keys(world.ctx, heap, &mut world.paths, b, &keys, ends);
+    }
+    Ok(())
+}
+
+/// Each key of `keys` as a chain; with `Ends::Fallback`, only the keys whose member has a
+/// fallback.
+fn chain_keys(
+    ctx: Ctx,
+    heap: &Heap,
+    paths: &mut Paths,
+    b: &mut GraphBuilder,
+    keys: &[usize],
+    ends: Ends,
+) {
+    let mut j = 0;
+    while j < keys.len() {
+        if ends == Ends::All || key_of_fallback(ctx, heap, paths, keys[j]) {
+            b.chain(heap, keys[j]);
         }
+        j += 1;
     }
-    if g.open && walked.insert((g.definition, g.label, 0), 0) {
-        let units = nameable_units(ctx, g.definition, g.label);
-        site_walk(ctx, b, 0, &units, rows_limit, ends);
+}
+
+/// The definitions of the units that an amount of the shape of the member of an open `given` may
+/// name, as targets of the site walk, once per member. It stops when the integers of `member` have
+/// no room.
+fn open_units(ctx: Ctx, g: &GivenAt, met: &mut Consulted) -> Result<(), Stop> {
+    if met.members.insert((g.definition, g.label, 0), 0) {
+        let units = nameable_units(ctx, g.definition, g.label)?;
+        mark_units(&mut met.targets, &units);
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
 // The graphs of `needed` and `known`
 
-/// The node of each context of a closure, the start for node 0, and an edge chain for each region
-/// entered: its parts from the node it is entered from to its node.
-fn contexts(heap: &Heap, b: &mut GraphBuilder, closed: &Closed) -> Vec<usize> {
-    let mut at = Vec::new();
-    let mut k = 0;
-    while k < closed.contexts.len() {
-        if k == 0 {
-            b.bind((NODE_CONTEXT, 0, 0), 0);
-            at.push(0);
-        } else {
-            at.push(b.node((NODE_CONTEXT, k, 0)));
-        }
-        k += 1;
-    }
-    let mut i = 0;
-    while i < closed.edges.len() {
-        let e = closed.edges[i];
-        let segs = path_segments(heap, e.path);
-        b.chain_to(at[e.from], &segs, at[e.to]);
-        i += 1;
-    }
-    at
-}
-
-/// The parts of the key of a `given` below the root of its node: the path of its instance, then
-/// its label.
-fn own_parts(heap: &Heap, g: &GivenAt) -> Vec<Seg> {
-    let mut segs = path_segments(heap, g.instance);
-    segs.push(Seg::Label(g.label));
-    segs
+/// The chain of the key of a `given` from the start to the end node: the path of its instance, then its
+/// label.
+fn end_given(heap: &Heap, b: &mut GraphBuilder, g: &GivenAt) {
+    let last = b.after(heap, g.instance);
+    let e = b.end_node();
+    b.edge(last, SegPat::Label(g.label), e);
 }
 
 /// `needed` of a place (Lean `Needed`) from the closure `Pending` from it: the key of every
-/// `given` with no fallback that no argument binds, met in a node, along every path of edges from
-/// node 0 to it, unless the request supplies it (only a key of node 0 can be supplied).
-pub fn needed_graph(heap: &Heap, closed: &Closed) -> KeyGraph {
+/// `given` met with no fallback that no argument binds, unless the request supplies it.
+///
+/// The builder has a node for each path of the heap it holds and the end node, and an edge into each
+/// of those nodes and one for each `given`, so a heap and a closure that each hold at most an eighth
+/// of the indices there are leave indices for all of them.
+pub fn needed_graph(heap: &Heap, closed: &Closed) -> Result<KeyGraph, Stop> {
     if closed.closure != Closure::Pending {
         panic!("BUG: needed is read from the closure Pending");
     }
+    storage::room(heap.cells.len())?;
+    storage::room(closed.givens.len())?;
     let mut b = GraphBuilder::new();
-    let at = contexts(heap, &mut b, closed);
     let mut i = 0;
     while i < closed.givens.len() {
         let g = closed.givens[i];
         if !g.fallback && g.supplied.is_none() {
-            let e = b.end_node();
-            b.chain_to(at[g.node], &own_parts(heap, &g), e);
+            end_given(heap, &mut b, &g);
         }
         i += 1;
     }
-    b.finish()
+    Ok(b.finish())
 }
 
 /// `known` of a place (Lean `Known`) from the closure `Reaches` from it: the keys of the reach
 /// (`Reach`: what every `given` met consults, `Ctx.Consults`) that have a value (`Ctx.HasValue`).
 /// The reach is built with every key (`Ends::All`) and `known` with the keys whose member has a
 /// fallback (`Ends::Fallback`), and then every key the request supplies that the reach spells.
-pub fn known_graph(world: &mut World, heap: &mut Heap, closed: &Closed) -> KeyGraph {
-    let spelled = reach_graph(world, heap, closed);
+///
+/// Besides what the reach needs (`reach_graph`), the builder has an edge into the end node for each
+/// entry of the request, so a request whose entries are at most an eighth of the indices there are
+/// leaves indices for them.
+pub fn known_graph(world: &mut World, heap: &Heap, closed: &Closed) -> Result<KeyGraph, Stop> {
+    let spelled = reach_graph(world, heap, closed)?;
     let ctx = world.ctx;
+    storage::room(ctx.request.entries.len())?;
     let mut known = GraphBuilder::new();
-    let at = contexts(heap, &mut known, closed);
-    let mut walked = KeyTable::new();
+    let mut met = Consulted::new(ctx);
+    givens_rows(world, heap, &mut known, closed, &mut met, Ends::Fallback)?;
+    known_entries(ctx, heap, &mut known, spelled);
+    site_walk(ctx, &mut known, 0, met.targets, Ends::Fallback)?;
+    Ok(known.finish())
+}
+
+/// `given_rows` of every `given` met, in order.
+fn givens_rows(
+    world: &mut World,
+    heap: &Heap,
+    b: &mut GraphBuilder,
+    closed: &Closed,
+    met: &mut Consulted,
+    ends: Ends,
+) -> Result<(), Stop> {
     let mut i = 0;
     while i < closed.givens.len() {
-        let g = &closed.givens[i];
-        // the member of the own key has a fallback: the site of the instance is that of the root
-        // of the node followed by the path of the instance
-        let own = own_parts(heap, g);
-        let mut whole = path_segments(heap, closed.contexts[g.node].base);
-        let mut j = 0;
-        while j < own.len() {
-            whole.push(own[j]);
-            j += 1;
-        }
-        let key = path_of_prefix(heap, &whole, whole.len());
-        if key_of_fallback(ctx, heap, key) {
-            let e = known.end_node();
-            known.chain_to(at[g.node], &own, e);
-        }
-        consults_rows(world, heap, &mut known, g, &mut walked, Ends::Fallback);
+        given_rows(world, heap, b, &closed.givens[i], met, ends)?;
         i += 1;
     }
-    let entries = &ctx.request.entries;
+    Ok(())
+}
+
+/// The own key of a `given` met, with `Ends::Fallback` only when its member has a fallback, and
+/// what it consults (`consults_rows`).
+fn given_rows(
+    world: &mut World,
+    heap: &Heap,
+    b: &mut GraphBuilder,
+    g: &GivenAt,
+    met: &mut Consulted,
+    ends: Ends,
+) -> Result<(), Stop> {
+    if own_end(world, heap, g, ends) {
+        end_given(heap, b, g);
+    }
+    consults_rows(world, heap, b, g, met, ends)
+}
+
+/// Add every key that the request supplies and that the graph `spelled` spells to the known keys.
+fn known_entries(ctx: Ctx, heap: &Heap, known: &mut GraphBuilder, spelled: KeyGraph) {
+    let mut spelling = Spelling::new(spelled);
     let mut i = 0;
-    while i < entries.len() {
-        let k = entries[i].0;
-        if first_entry_is(ctx, k, i) {
-            let segs = path_segments(heap, k);
-            if spelled.spells(&segs) {
-                let e = known.end_node();
-                known.chain_to(0, &segs, e);
-            }
-        }
+    while i < ctx.request.entries.len() {
+        known_entry(ctx, heap, known, &mut spelling, i);
         i += 1;
     }
-    known.finish()
+}
+
+/// The own key of a `given` met ends a chain: with `Ends::All` always, with `Ends::Fallback` when
+/// its member has a fallback.
+fn own_end(world: &mut World, heap: &Heap, g: &GivenAt, ends: Ends) -> bool {
+    let fallback = match world.facts(heap, g.instance).site {
+        Some(d) => has_fallback(world.ctx, d, g.label),
+        None => false,
+    };
+    ends == Ends::All || fallback
+}
+
+/// Add the key of the entry `i` of the request to the known keys, when the entry is the first of its
+/// key and the graph of `spelling` spells the key.
+fn known_entry(ctx: Ctx, heap: &Heap, known: &mut GraphBuilder, spelling: &mut Spelling, i: usize) {
+    let k = ctx.request.entries[i].0;
+    if first_entry_is(ctx, k, i) && spelling.spells(heap, k) {
+        known.chain(heap, k);
+    }
 }
 
 /// The entry `i` of the request is the first of its key `k`.
@@ -977,22 +1184,22 @@ fn first_entry_is(ctx: Ctx, k: usize, i: usize) -> bool {
 
 /// The reach of a place (Lean `Reach`) from the closure `Reaches` from it, as a key graph: what
 /// every `given` met consults.
-pub fn reach_graph(world: &mut World, heap: &mut Heap, closed: &Closed) -> KeyGraph {
+///
+/// The builder has a node for each path of the heap it holds and the end node, an edge into each of
+/// those nodes, one into the end node for each `given` and one for each row key, a path of the heap,
+/// and what the site walk adds (`site_walk`), so a heap and a closure that each hold at most an
+/// eighth of the indices there are leave indices for all of them.
+pub fn reach_graph(world: &mut World, heap: &Heap, closed: &Closed) -> Result<KeyGraph, Stop> {
     if closed.closure != Closure::Reaches {
         panic!("BUG: the reach is read from the closure Reaches");
     }
+    storage::room(heap.cells.len())?;
+    storage::room(closed.givens.len())?;
     let mut reach = GraphBuilder::new();
-    let at = contexts(heap, &mut reach, closed);
-    let mut walked = KeyTable::new();
-    let mut i = 0;
-    while i < closed.givens.len() {
-        let g = &closed.givens[i];
-        let e = reach.end_node();
-        reach.chain_to(at[g.node], &own_parts(heap, g), e);
-        consults_rows(world, heap, &mut reach, g, &mut walked, Ends::All);
-        i += 1;
-    }
-    reach.finish()
+    let mut met = Consulted::new(world.ctx);
+    givens_rows(world, heap, &mut reach, closed, &mut met, Ends::All)?;
+    site_walk(world.ctx, &mut reach, 0, met.targets, Ends::All)?;
+    Ok(reach.finish())
 }
 
 #[cfg(test)]

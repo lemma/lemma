@@ -20,7 +20,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Link.QueryCanon Lemma.Ir.Record
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family
 
-variable {A : Annotations} {L : Limits} {c : Lemma.Ir.Ctx} {es : List Lemma.Ir.Entry}
+variable {A : Annotations} {c : Lemma.Ir.Ctx} {es : List Lemma.Ir.Entry}
   {e : Lemma.Ir.Entry} {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
 
 end Lemma.Link.QueryWorld

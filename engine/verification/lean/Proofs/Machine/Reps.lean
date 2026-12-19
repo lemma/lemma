@@ -62,12 +62,17 @@ theorem same_place_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 /-! ## The entries of a memo -/
 
 /-- The entries of a memo stand for the entries of the Lean, one for one. -/
+theorem entriesRep_get {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {m : eval.outcome.Memo} {es : List Entry} (h : MemoEntriesRep nodes heap m es) :
+    m.entries.val.length = es.length ∧ ∀ (i : Nat) (e : Entry), es[i]? = some e →
+      ∃ x, m.entries.val[i]? = some x ∧ EntryRep nodes heap x e :=
+  ⟨List.Forall₂.length_eq h.1, fun _ _ he => forall₂_getElem?_right h.1 he⟩
+
 theorem memoRep_get {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {m : eval.outcome.Memo} {es : List Entry} (h : MemoRep c nodes heap m es) :
     m.entries.val.length = es.length ∧ ∀ (i : Nat) (e : Entry), es[i]? = some e →
-      ∃ x, m.entries.val[i]? = some x ∧ EntryRep nodes heap x e := by
-  refine ⟨List.Forall₂.length_eq h.1, fun i e he => ?_⟩
-  exact forall₂_getElem?_right h.1 he
+      ∃ x, m.entries.val[i]? = some x ∧ EntryRep nodes heap x e :=
+  entriesRep_get ⟨h.1, h.2.2⟩
 
 /-- What `index_of` finds: none when no entry has the place, and otherwise the index of an entry
 that has it. -/
@@ -76,12 +81,12 @@ def IndexOfPost (es : List Entry) (π : Place) (r : Option Usize) : Prop :=
 
 /-- `index_of` against the places of the Lean: by the index of the memo (`MemoSpec.index_of_spec`),
 on a heap that is well formed. -/
-theorem index_of_spec {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+theorem index_of_entries_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hn : WfExprs nodes) (hw : WfHeap nodes heap) {m : eval.outcome.Memo} {es : List Entry}
-    (hm : MemoRep c nodes heap m es) {p : eval.outcome.Place} {π : Place}
+    (hm : MemoEntriesRep nodes heap m es) {p : eval.outcome.Place} {π : Place}
     (hp : PlaceRep nodes heap p π) :
     eval.outcome.Memo.index_of m p ⦃ r => IndexOfPost es π r ⦄ := by
-  refine spec_mono (MemoSpec.index_of_spec m p hm.2.2) ?_
+  refine spec_mono (MemoSpec.index_of_spec m p hm.2) ?_
   intro r hr
   cases r with
   | none =>
@@ -100,5 +105,14 @@ theorem index_of_spec {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap
       exact ⟨x, List.mem_of_getElem? hx, hxπ⟩
     · cases hk
       exact ⟨x, hx, hxπ⟩
+
+
+/-- `Memo::index_of` in the memo of an answer. -/
+theorem index_of_spec {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hn : WfExprs nodes) (hw : WfHeap nodes heap) {m : eval.outcome.Memo} {es : List Entry}
+    (hm : MemoRep c nodes heap m es) {p : eval.outcome.Place} {π : Place}
+    (hp : PlaceRep nodes heap p π) :
+    eval.outcome.Memo.index_of m p ⦃ r => IndexOfPost es π r ⦄ :=
+  index_of_entries_spec hn hw ⟨hm.1, hm.2.2⟩ hp
 
 end Lemma.Machine

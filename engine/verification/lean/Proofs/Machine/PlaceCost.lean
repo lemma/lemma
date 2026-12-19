@@ -16,7 +16,7 @@ namespace Lemma.Machine
 
 open Lemma.Link Lemma.Ir
 
-theorem placeCostBound_of_input {c : Ctx} {L : Limits} (hR : StepInput c) (hS : Setup c c.ann L)
+theorem placeCostBound_of_input {c : Ctx} (hR : StepInput c) (hS : Setup c c.ann)
     {E : List Entry} (hE : IsAnswer c E)
     (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) : PlaceCostOk c E := by
   intro e he
@@ -28,7 +28,7 @@ theorem placeCostBound_of_input {c : Ctx} {L : Limits} (hR : StepInput c) (hS : 
   have hreq : ∀ k rv, c.req k = some rv → rv.cost ≤ 2 ^ 29 := hR.2.2.2.2.2.2.2.2
   have hin := placesInProgram_answer hS hE hall e he
   have hpos : (∃ m u, e.place.expr = .sizeOf m u) ∨ e.place.frame.positions.length ≤ 2 ^ 28 := by
-    rcases framed_all' hS hE hall e he with ⟨d, Γ, a, ns, hF, ho, -⟩ | ⟨m, u, j, hp, -⟩
+    rcases framed_all' hS hE hall e he with ⟨d, Γ, a, hF, ho, -⟩ | ⟨m, u, j, hp, -⟩
     · cases hF with
       | mk hw hi hd hl hn hb =>
         refine Or.inr ?_

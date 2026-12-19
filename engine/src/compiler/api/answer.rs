@@ -20,7 +20,17 @@ use std::{
 
 type State = Rc<RefCell<crate::runtime::SharedAnswer>>;
 
+/// Take a part that is computed when it is first read. Reading a part grows the
+/// storage of the answer. Like a growing `Vec`, it panics when the host cannot
+/// address what the part needs.
+fn on_demand<T>(part: Result<T, crate::runtime::RequestError>) -> T {
+    part.unwrap_or_else(|reason| panic!("the host has no room for this result: {reason:?}"))
+}
+
 /// Results of one evaluation. Index a declared root or use [`Answer::get`] for a nested path.
+///
+/// Nested results, texts, explanations and dependencies are computed when they are first read.
+/// Reading them panics when the host cannot address the storage they need.
 pub struct Answer {
     formats: Arc<AnswerFormats>,
     state: State,
@@ -37,8 +47,14 @@ impl serde::Serialize for Answer {
 impl serde::Serialize for Outcome {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let mut result = serializer.serialize_struct("Outcome", 2)?;
+        let preview = self.preview();
+        let fields = 2 + usize::from(preview.is_some());
+        let mut result = serializer.serialize_struct("Outcome", fields)?;
         result.serialize_field("value", &self.value())?;
+        // Only a symbolic value has a preview. A fraction is its own exact rendering.
+        if let Some(preview) = &preview {
+            result.serialize_field("preview", preview)?;
+        }
         result.serialize_field("violations", &self.violations())?;
         result.end()
     }
@@ -75,7 +91,7 @@ impl Answer {
         if path.len() < 2 {
             return None;
         }
-        let result = self.state.borrow_mut().outcome_at(&path)?;
+        let result = on_demand(self.state.borrow_mut().outcome_at(&path))?;
         Some(Outcome::new(
             self.state.clone(),
             Target::Nested(path),
@@ -229,6 +245,33 @@ impl Explanation {
     pub fn decimal_preview(&self) -> Option<String> {
         radical_preview(&self.state, self.result)
     }
+
+    /// The preview of a symbolic value, or that none is certified.
+    pub fn preview(&self) -> Option<Preview> {
+        preview(&self.state, self.result)
+    }
+}
+
+/// A decimal rendering of a symbolic value. It never replaces the exact value
+/// and is absent for fractions, which are their own exact rendering.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "status", content = "decimal", rename_all = "snake_case")]
+pub enum Preview {
+    /// The nearest multiple of 10⁻²⁸, certified against the exact value.
+    Rounded(String),
+    /// No rounding of this value is certified. Only the exact value is known.
+    Unavailable,
+}
+
+fn preview(state: &State, result: CoreOutcome) -> Option<Preview> {
+    let CoreOutcome::Val(id) = result else {
+        return None;
+    };
+    let symbolic = matches!(
+        state.borrow().heap().cells[id],
+        Cell::Radical(..) | Cell::Pair(..)
+    );
+    symbolic.then(|| radical_preview(state, result).map_or(Preview::Unavailable, Preview::Rounded))
 }
 
 impl Requirement {
@@ -322,6 +365,11 @@ impl Outcome {
         radical_preview(&self.0.state, self.0.result)
     }
 
+    /// The preview of a symbolic value, or that none is certified.
+    pub fn preview(&self) -> Option<Preview> {
+        preview(&self.0.state, self.0.result)
+    }
+
     /// The selected spec name and caller-visible instance path.
     pub fn instance(&self) -> Option<(String, String)> {
         use crate::runtime::eval::cells;
@@ -383,8 +431,8 @@ impl Outcome {
         self.0.needed.get_or_init(|| {
             let mut answer = self.0.state.borrow_mut();
             let graph = match &self.0.target {
-                Target::Root(label) => answer.query(*label).map(|pair| pair.0),
-                Target::Nested(path) => answer.needed_at(path),
+                Target::Root(label) => on_demand(answer.query(*label)).map(|pair| pair.0),
+                Target::Nested(path) => on_demand(answer.needed_at(path)),
             }
             .expect("BUG: missing query target");
             Needed {

@@ -31,9 +31,9 @@ theorem s1_prefix_ext {nodes : List ir.program.Node} {heap heap1 : eval.heap.Hea
   Lists.memoReadsMono hext hm
 
 /-- The rule of `project`, for a heap with room. -/
-theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
-    {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} (henv : StepEnv ctx heap c L memo es)
+    {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} (henv : StepEnv ctx heap c memo es)
     (hroom : S1Room heap)
     (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.project e l ds ty)) :
@@ -293,7 +293,7 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
 
 /-- The rule of `project`, for a heap with room. -/
 theorem stepAt_project_room : S1StepAt Fam.project := by
-  rintro ctx heap c L memo es place π henv hroom hπ hfam - -
+  rintro ctx heap c memo es place π henv hroom hπ hfam - -
   obtain ⟨Φ, e⟩ := π
   obtain ⟨hfr, hex⟩ := hπ
   cases e with

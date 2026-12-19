@@ -491,9 +491,9 @@ theorem s1_chooses_mem {M : Memo} :
     intro r hr; simp at hr; subst hr; simp [hc]
 
 /-- The rule of `choose`. -/
-theorem s1_choose_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem s1_choose_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
-    (henv : StepEnv ctx heap c L memo es)
+    (henv : StepEnv ctx heap c memo es)
     (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (default : Usize) {d : Expr} (hd : ExprRep ctx.program.exprs.nodes.val default.val d)
     (bs : alloc.vec.Vec ir.program.Branch) {bl : List (Expr × Expr)}
@@ -587,7 +587,7 @@ theorem choose_branches_small {c : Ctx} (hr : StepInput c) {d : Expr} {bl : List
   omega
 
 theorem StepRefines.choose_proof : StepRefines.choose :=
-  fun ctx heap c L memo es place π henv hπ hfam _ hHas _ => by
+  fun ctx heap c memo es place π henv hπ hfam _ hHas _ => by
   obtain ⟨Φ, e⟩ := π
   obtain ⟨hfr, hex⟩ := hπ
   cases e with

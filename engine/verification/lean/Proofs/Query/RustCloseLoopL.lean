@@ -23,7 +23,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Ir.FramesSitedProof Lemma.Link.RoomLedger
 
 variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {w : World}
-  {A : Annotations} {L : Limits} {wid : Bool}
+  {A : Annotations} {wid : Bool}
 
 /-- **The rooms of `visit_specL`** at a state of the loop, for the place `π` visited, with the
 machine `M` before the pair is taken off its work list: the vectors of the machine; at an open
@@ -106,7 +106,7 @@ theorem closeInvL_pcount {π₀ : Place} {D : Finset Place} {vals : List eval.re
 
 /-- **The loop of `close`** from a state of `CloseInv`: at its end the work list is empty, in a
 step of the world, with `CloseInv`. -/
-theorem close_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes)
+theorem close_loop_specL (E : Demand.Env w A) (hwe : WfExprs nodes)
     (hsite : SiteSpec nodes ctx w) (hN : ctx.program.exprs.nodes.val = nodes)
     (hca : Encode.CtxAgree ctx w.ctx.prog w.ctx.ann) (ho : OpenOf w wid) {π₀ : Place}
     (hGM : ∀ T, GR w π₀ T → GoodMet w T) (hTC : ∀ T, GR w π₀ T → TabCover Λ.U w T)

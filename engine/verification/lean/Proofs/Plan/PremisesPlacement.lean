@@ -109,7 +109,7 @@ theorem PremGivenLoop_spec (rp : ir.program.Program) (expr : Usize)
 theorem PremOcc_iff {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     (hW : WfExprs rp.exprs.nodes.val) {expr : Usize} {e : Expr}
     (he : ExprRep rp.exprs.nodes.val expr.val e)
-    {v : List plan.occurrences.Occurrence} {L : List (Expr × Nat × Bool × Ann)}
+    {v : List plan.occurrences.Occurrence} {L : List (Expr × Bool × Ann)}
     (hv : List.Forall₂ (OccurrenceRep rp ra) v L) :
     (∀ (k : Nat) (o : plan.occurrences.Occurrence), v[k]? = some o → PremGivenAt rp o.expr.val →
         o.expr = expr) ↔ ∀ x ∈ L, x.1.IsGiven → x.1 = e := by

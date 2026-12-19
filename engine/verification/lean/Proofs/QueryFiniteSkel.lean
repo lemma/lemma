@@ -5,8 +5,8 @@ public import Proofs.QueryFiniteSkelStep
 (`finStepSkel`), when the places below it are finite (`finIH`) and the places that a rule at a good
 place reads are finitely many (`finStepReads`, part (b)). Every such list is a list of boundedly
 many thunks of the lists that the places it reads pass on, the `map` of such a list, a list that the
-expression alone gives, a list that a supplied value is read as, or the row at the position `0` of a
-list that may still change (`Supplied.rows`). -/
+expression alone gives, a list that a supplied value is read as, or the row that a request may yet
+give (`rowPath`) of a list that may still change (`Supplied.rows`). -/
 
 @[expose] public section
 
@@ -22,12 +22,13 @@ variable {w : World} {A : Annotations}
 
 /-! ## More sets -/
 
-/-- The row at the position `0` of a list of the `given` of `π` that may still change. -/
+/-- The row that a request may yet give (`rowPath`) of a list of the `given` of `π` that may still
+change. -/
 def finARows (w : World) (π : Place) : Set (List Thunk) :=
   {x | ∃ l fb D m dd, π.expr = .given l fb ∧
     w.ctx.prog.definitions[π.frame.instance.definition]? = some D ∧ D.member l = some m ∧
     (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) ∧
-    x = [.ready (.inst (.mk dd (π.frame.keyOf l ++ [.position 0]) []))]}
+    x = [.ready (.inst (.mk dd rowPath []))]}
 
 theorem finARows_finite (w : World) (π : Place) : (finARows w π).Finite := by
   refine Set.Subsingleton.finite ?_
@@ -170,7 +171,7 @@ theorem finA_astep_cover {M : Memo} {π : Place} {rs : List Place} {v : Value}
     · exact rd q (hrt q hq) v (hr q (hrt q hq) _ hqm) x hx
   generalize ho : Outcome.val v = o at h
   cases h with
-  | step h _ _ _ =>
+  | step h _ _ =>
     subst ho
     have := finA_step_cover h hx hBK (fun p hp u hu y hy => hW p hp u (hr p hp _ hu) y hy) hready
       hfix hN
@@ -182,7 +183,7 @@ theorem finA_astep_cover {M : Memo} {π : Place} {rs : List Place} {v : Value}
   | supplied hb hD hm hs hso =>
     subst ho
     cases hso with
-    | rows hT _ =>
+    | rows hT =>
       cases hx
       exact Or.inr ⟨_, _, _, _, _, rfl, hD, hm, hT, rfl⟩
   | openReads => exact absurd ho.symm QuerySimGiven.raise_ne_val
@@ -244,14 +245,9 @@ theorem finA_stepSkel (hR : RankedWorld w A) (hb : finStepReads w A) : finStepSk
     exact hN ⟨y, hy, rfl⟩
 
 /-- (a) for the world of the requests that widen `c`. -/
-theorem fin_stepSkel_widening {c : Ctx} {L : Limits} (hS : Setup c A L)
-    (hb : finStepReads (c.widening A L) A) : finStepSkel (c.widening A L) A :=
+theorem fin_stepSkel_widening {c : Ctx} (hS : Setup c A)
+    (hb : finStepReads (c.widening A) A) : finStepSkel (c.widening A) A :=
   finA_stepSkel (ranked_widening hS _) hb
-
-/-- (a) for the world of the requests that a plan of the program of `c` may accept. -/
-theorem fin_stepSkel_accepting {c : Ctx} {L : Limits} (hS : Setup c A L)
-    (hb : finStepReads (c.accepting A L) A) : finStepSkel (c.accepting A L) A :=
-  finA_stepSkel (ranked_accepting hS _) hb
 
 end Rank
 

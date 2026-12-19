@@ -24,7 +24,7 @@ namespace AbsStep
 open Classical
 open QueryDepthW Family Decide
 
-variable {w : World}
+variable {w : Late.World}
 
 /-! ## Memos of witnesses -/
 
@@ -40,7 +40,7 @@ def WitMemo (c : Ctx) (A : Place → ARec) (m : Mode) (rs : List Place) (M' : Me
 /-- **One witness per place**: a memo whose reads are outcomes of places with exact records has a
 memo of witnesses that covers it. -/
 theorem witness_memo (c : Ctx) (A : Place → ARec) (m : Mode) (hm : m ≠ .values) {M : Memo}
-    {rs : List Place} (hV : Valid w M rs) (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (A ρ)) :
+    {rs : List Place} (hV : Valid w M rs) (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (A ρ)) :
     ∃ M', MCov m M M' rs ∧ WitMemo c A m rs M' := by
   have key : ∀ ρ, ∃ y : Option Outcome,
       (ρ ∈ rs → ∀ x, M ρ = some x → ∃ x', y = some x' ∧ WCov x x' ∧
@@ -477,13 +477,6 @@ theorem step_cov {c : Ctx} {M M' : Memo} {π : Place} {rs : List Place} {o : Out
     obtain ⟨o', ho', hco⟩ := strict_cov hc (topOut_kind _ _) ho
     exact ⟨o', Step.top hg' ho', hco⟩
   | _ => exact hk.elim
-
-theorem wcov_depth {o o' : Outcome} (h : WCov o o') (n : Nat) (hd : o.DepthLE n) :
-    o'.DepthLE n := by
-  cases h with
-  | same => exact hd
-  | present _ hp => exact depth_noValue (present_noValue hp) n
-  | final _ _ ho => exact depth_noValue ho n
 
 end AbsStep
 

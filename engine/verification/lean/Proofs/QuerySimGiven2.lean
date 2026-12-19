@@ -1,6 +1,5 @@
 module
 public import Proofs.QuerySimGiven1
-public import Proofs.QueryDepthW
 
 /-! The places that a supplied value reads, followed into the target world: an instance at a path is one that the target world may reach at the same key
 (`InstanceAt.sim`), and every place that reading the value reads relates to a place that reading a
@@ -46,8 +45,9 @@ theorem InstanceAt.no_zero {c : Ctx} {M : Memo} {q : Key} {i : Instance} {rs : L
 
 /-- The only lists that a `given` whose request gives rows may be are the rows: a key the request
 supplies is not one the world may yet supply. -/
-theorem rows_inv {w : World} (hI : ∃ N, w.ctx.Intake N)
-    (hO : ∀ k, w.Open k → w.ctx.req k = none) {Φ : Frame} {l : Nat} {fb : Option Expr}
+theorem rows_inv {w : World} (hI : w.ctx.Intake)
+    (hO : ∀ Φ l, w.Supplies Φ l → ∃ k, Key.Matches (Φ.keyOf l) k ∧ w.ctx.req k = none)
+    {Φ : Frame} {l : Nat} {fb : Option Expr}
     {n : Nat} {D : Definition} {m : MemberDecl} {o : Outcome} {v : Value}
     (h : MayOut w ⟨Φ, .given l fb⟩ o) (ho : o = .val v) (hb : Φ.instance.argument l = none)
     (hr : w.ctx.req (Φ.keyOf l) = some (.rows n))
@@ -83,10 +83,11 @@ theorem rows_inv {w : World} (hI : ∃ N, w.ctx.Intake N)
       cases hD'
       rw [hm] at hm'
       cases hm'
-      rcases hs with ⟨k, hk, hok⟩ | ⟨rv, f, hr'', -, hf, -⟩
-      · have h0 := no_zero_of_req hI (k := Φ.keyOf l) (by rw [hr]; simp)
+      rcases hs with hs | ⟨rv, f, hr'', -, hf, -⟩
+      · obtain ⟨k, hk, hok⟩ := hO _ _ hs
+        have h0 := no_zero_of_req hI (k := Φ.keyOf l) (by rw [hr]; simp)
         rw [Key.eq_of_matches h0 hk] at hok
-        rw [hO _ hok] at hr
+        rw [hok] at hr
         cases hr
       · rw [hr] at hr''
         cases hr''
@@ -100,13 +101,46 @@ theorem rows_inv {w : World} (hI : ∃ N, w.ctx.Intake N)
   | pickFree hx => simp [Expr.picksFrom?] at hx
   | changing hb => simp [Expr.bodyOp?] at hb
 
+/-- A member that the source may yet supply is at a key that its request does not supply. -/
+theorem _root_.Lemma.Ir.SimWorlds.supplies_none {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) (Φ : Frame) (l : Nat) (h : w₁.Supplies Φ l) :
+    ∃ k, Key.Matches (Φ.keyOf l) k ∧ w₁.ctx.req k = none := by
+  obtain ⟨k, hk, ho⟩ := hW.sup₁ Φ l h
+  exact ⟨k, hk, (hW.open₁ k ho).1⟩
+
+/-- An instance at a site, at a path with no position `0`, is at the site of its path. -/
+theorem ms_of_site {ev : Evidence} {i : Instance} (hs : ev.site i.path = some i.definition)
+    (h0 : Segment.position 0 ∉ i.path) : Ren.MS ev i.definition i.path := by
+  intro p' hp d' hs'
+  rw [Key.eq_of_matches h0 hp, hs] at hs'
+  exact (Option.some.inj hs').symm
+
+/-- No list is the member, at a key that the target may yet supply, of an instance at a site of the
+source, when the target may yet supply only keys of members with no fallback: a list that a request
+can supply has a fallback. -/
+theorem no_open_list {w₁ w₂ : World} {O₁ O₂ : Key → Prop} (hW : SimWorlds w₁ w₂ O₁ O₂)
+    (hnf : ∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k) {i : Instance} {l : Nat}
+    {D : Definition} {m : MemberDecl} {E : Elem}
+    (hs : w₁.ctx.evidence.site i.path = some i.definition)
+    (h0 : Segment.position 0 ∉ i.path ++ [.label l]) (ho : O₂ (i.path ++ [.label l]))
+    (hD : w₁.ctx.prog.definitions[i.definition]? = some D) (hm : D.member l = some m)
+    (hT : m.ty = .list E) : False := by
+  have hev : w₂.ctx.evidence = w₁.ctx.evidence := Ctx.evidence_eq hW.prog.symm hW.ann.symm
+  have hS : Setup w₂.ctx w₂.ctx.ann := ⟨hW.planned, rfl, hW.intake₂⟩
+  have hF : Ren.MS w₂.ctx.evidence (i.frame l).instance.definition (i.frame l).instance.path := by
+    rw [hev]
+    exact ms_of_site hs (fun h => h0 (List.mem_append_left _ h))
+  exact Ren.ms_no_list hS hF (Key.matches_self h0) (hnf _ ho) (hW.open₂ _ ho).2 D m
+    (by rw [← hW.prog]; exact hD) hm E hT
+
 end QuerySimGiven
 
 open QuerySimGiven
 
 /-- An instance at a path that the source request makes is at the site of its path, and no
 argument binds a member of it that no application seals. -/
-theorem InstanceAt.siteArgs {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂) {q : Key}
+theorem InstanceAt.siteArgs {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {M : Memo} (hW : SimWorlds w₁ w₂ O₁ O₂) {q : Key}
     {i : Instance} {rs : List Place} (h : InstanceAt w₁.ctx M q i rs)
     (hM : ∀ r ∈ rs, ∀ o, M r = some o → MayOut w₁ r o) (hmade : w₁.ctx.PathMade q) :
     w₁.ctx.evidence.site q = some i.definition ∧
@@ -144,8 +178,8 @@ theorem InstanceAt.siteArgs {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ 
     obtain ⟨hsite, hargs⟩ := ihi (fun x hx => hM x (by simp [hx])) (pathMade_prefix hmade rfl)
     obtain ⟨n, hn, -, hkn⟩ := hmade p l (k + 1) [] (by simp)
     have hpath : i.path = p := InstanceAt.path_eq hi
-    obtain ⟨N, hN⟩ := hW.intake₁
-    obtain ⟨p', l', d', D', m', hk, hs', hD', hm', hg, -, hseal⟩ := hN.1 _ (by rw [hn]; simp)
+    obtain ⟨p', l', d', D', m', hk, hs', hD', hm', hg, -, hseal⟩ :=
+      hW.intake₁.legal _ (by rw [hn]; simp)
     obtain ⟨hpp, hl⟩ := List.append_inj' hk (by simp)
     simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl
     subst hpp hl
@@ -155,12 +189,11 @@ theorem InstanceAt.siteArgs {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ 
     cases hD'
     rw [hmm] at hm'
     cases hm'
-    obtain ⟨L, hP⟩ := hW.planned
-    obtain ⟨fb, hfb⟩ := given_label hP (by rw [← hW.prog]; exact hD) hmm hg
+    obtain ⟨fb, hfb⟩ := given_label hW.planned (by rw [← hW.prog]; exact hD) hmm hg
     have hb : i.argument l = none := hargs l hseal
     have hmM := hM _ (by simp) _ hm
     rw [hfb] at hmM
-    obtain ⟨dd, hT, hts⟩ := rows_inv hW.intake₁ (fun k hk => (hW.open₁ k hk).1) hmM rfl hb
+    obtain ⟨dd, hT, hts⟩ := rows_inv hW.intake₁ hW.supplies_none hmM rfl hb
       (by show w₁.ctx.req (i.path ++ [.label l]) = _; rw [hpath]; exact hn) hD hmm
       (by simp [Value.asList?])
     simp only [Value.list.injEq] at hts
@@ -175,14 +208,15 @@ theorem InstanceAt.siteArgs {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ 
       (by omega)), fun l' _ => by simp [Instance.argument, Instance.arguments]⟩
 
 /-- A concrete instance at a path that the source request makes, read in the source, is one the
-target world may reach at the key of the target instance, which the key of the source generalizes,
-reading related places; when the target world may yet supply only keys of members with no
-fallback, so that a row list that the target does not give is read along a path. -/
-theorem InstanceAt.sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂)
-    (hnf : ∀ k, w₂.Open k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k) {q : Key}
+target world may reach at the key of the target instance, which the key of the source generalizes
+and which matches the path, reading related places; when the target world may yet supply only keys
+of members with no fallback, so that the target request gives every list of rows on the path: a
+list that a request can supply has a fallback (`no_open_list`). -/
+theorem InstanceAt.sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop} {M : Memo} (hW : SimWorlds w₁ w₂ O₁ O₂)
+    (hnf : ∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k) {q : Key}
     {i : Instance} {rs : List Place} (h : InstanceAt w₁.ctx M q i rs) (ih : ReadsCov w₁ w₂ M rs)
-    (hmade : w₁.ctx.PathMade q) (hA : RowAgree w₁ w₂ q) :
-    ∃ i' rs', AInstanceAt w₂ i'.path i' rs' ∧ IRel w₂ i i' ∧
+    (hmade : w₁.ctx.PathMade q) (hA : RowAgree w₁ w₂ O₁ O₂ q) :
+    ∃ i' rs', AInstanceAt w₂ i'.path i' rs' ∧ IRel w₂ i i' ∧ Key.Matches i'.path q ∧
       ∀ r ∈ rs, ∃ r' ∈ rs', PRel w₂ r r' := by
   have hev : w₂.ctx.evidence = w₁.ctx.evidence := Ctx.evidence_eq hW.prog.symm hW.ann.symm
   revert ih hmade hA
@@ -190,14 +224,15 @@ theorem InstanceAt.sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂)
   | root hq =>
     intro _ _ _
     subst hq
-    refine ⟨.mk w₂.ctx.prog.root [] [], [], AInstanceAt.root, ?_, by simp⟩
+    refine ⟨.mk w₂.ctx.prog.root [] [], [], AInstanceAt.root, ?_, List.Forall₂.nil, by simp⟩
     rw [hW.prog]
     exact .same
   | @app q p i j n l e rs hi he hj hp hq ihi =>
     intro ih hmade hA
     subst hq
-    obtain ⟨i', rs', hi', hii, hrs⟩ := ihi (ReadsCov.sub ih fun x hx => List.mem_append_left _ hx)
-      (pathMade_prefix hmade rfl) (rowAgree_prefix hA rfl)
+    obtain ⟨i', rs', hi', hii, hmt, hrs⟩ :=
+      ihi (ReadsCov.sub ih fun x hx => List.mem_append_left _ hx)
+        (pathMade_prefix hmade rfl) (rowAgree_prefix hA rfl)
     have hcov := (ih ⟨i.frameOf l, e⟩ (by simp) _ hj).2 ⟨i'.frameOf l, e⟩
       ⟨rfl, FRel.ofInstance hii l⟩
     obtain ⟨j', hj', hjj⟩ := Covered.inst hcov
@@ -207,9 +242,11 @@ theorem InstanceAt.sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂)
       obtain ⟨f, args, rfl⟩ := application_apply he
       rw [MayOut.apply_inv hj']
       simp [Instance.frameOf, Frame.positions, Frame.bound, Frame.instance, Instance.path]
-    refine ⟨j', rs' ++ [⟨i'.frameOf l, e⟩], ?_, hjj, ?_⟩
+    refine ⟨j', rs' ++ [⟨i'.frameOf l, e⟩], ?_, hjj, ?_, ?_⟩
     · rw [hp']
       exact AInstanceAt.app hi' he' hj' hp'
+    · rw [hp']
+      exact QuerySimBasic.matches_snoc hmt rfl
     intro r hr
     rcases List.mem_append.mp hr with hr | hr
     · obtain ⟨r', hr', hpr⟩ := hrs r hr
@@ -222,14 +259,14 @@ theorem InstanceAt.sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂)
     subst hq
     have hM : ∀ x ∈ rs ++ [⟨i.frame l, m.expr⟩] ++ rt, ∀ o, M x = some o → MayOut w₁ x o :=
       fun x hx o ho => (ih x hx o ho).1
-    obtain ⟨i', rs', hi', hii, hrs⟩ := ihi (ReadsCov.sub ih fun x hx => by simp [hx])
+    obtain ⟨i', rs', hi', hii, hmt, hrs⟩ := ihi (ReadsCov.sub ih fun x hx => by simp [hx])
       (pathMade_prefix hmade rfl) (rowAgree_prefix hA rfl)
     obtain ⟨hsite, hargs⟩ := InstanceAt.siteArgs hW hi (fun x hx => hM x (by simp [hx]))
       (pathMade_prefix hmade rfl)
     obtain ⟨n, hn, -, hkn⟩ := hmade p l (k + 1) [] (by simp)
     have hpath : i.path = p := InstanceAt.path_eq hi
-    obtain ⟨N, hN⟩ := hW.intake₁
-    obtain ⟨p', l', d', D', m', hk, hs', hD', hm', hg, -, hseal⟩ := hN.1 _ (by rw [hn]; simp)
+    obtain ⟨p', l', d', D', m', hk, hs', hD', hm', hg, -, hseal⟩ :=
+      hW.intake₁.legal _ (by rw [hn]; simp)
     obtain ⟨hpp, hl⟩ := List.append_inj' hk (by simp)
     simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl
     subst hpp hl
@@ -239,12 +276,11 @@ theorem InstanceAt.sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂)
     cases hD'
     rw [hmm] at hm'
     cases hm'
-    obtain ⟨L, hP⟩ := hW.planned
-    obtain ⟨fb, hfb⟩ := given_label hP (by rw [← hW.prog]; exact hD) hmm hg
+    obtain ⟨fb, hfb⟩ := given_label hW.planned (by rw [← hW.prog]; exact hD) hmm hg
     have hb : i.argument l = none := hargs l hseal
     have hmM := hM _ (by simp) _ hm
     rw [hfb] at hmM
-    obtain ⟨dd, hT, hts⟩ := rows_inv hW.intake₁ (fun k hk => (hW.open₁ k hk).1) hmM rfl hb
+    obtain ⟨dd, hT, hts⟩ := rows_inv hW.intake₁ hW.supplies_none hmM rfl hb
       (by show w₁.ctx.req (i.path ++ [.label l]) = _; rw [hpath]; exact hn) hD hmm
       (by simp [Value.asList?])
     simp only [Value.list.injEq] at hts
@@ -258,7 +294,7 @@ theorem InstanceAt.sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂)
     have hb' : i'.argument l = none := (IRel.argument_none hii l).mp hb
     have hD2 : w₂.ctx.prog.definitions[i'.definition]? = some D := by
       rw [IRel.definition hii, ← hW.prog]; exact hD
-    have hgen : Key.Gen w₂.ctx i.path i'.path := IRel.path hii
+    have hgen : Key.Gen w₂ i.path i'.path := IRel.path hii
     have hreads : ∀ x ∈ rs ++ [⟨i.frame l, m.expr⟩] ++ [], ∃ x' ∈ rs' ++ [⟨i'.frame l, m.expr⟩] ++ [],
         PRel w₂ x x' := by
       intro x hx
@@ -277,13 +313,10 @@ theorem InstanceAt.sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂)
         rw [hip, hpath]; exact hn2
       have hL : MayOut w₂ ⟨i'.frame l, m.expr⟩ (.val (.list (rowsOf dd i'.path l n))) := by
         rw [hfb]
-        have hdep := QueryDepth.outcome_mono (MayOut.depth hmM) hW.depth
-        have hii' : (i.frame l).instance = i := rfl
-        rw [hts, hii', ← hip] at hdep
         refine MayOut.step (M := fun _ => none) (rs := [])
           (AStep.step (Step.givenSupplied (rv := .rows n) hb' hD2 hmm hn2' ?_)
-            (by rintro ⟨k, hk, -⟩; cases hk) (by intro l b hb; simp [Expr.bodyOp?] at hb)
-            hdep) (by simp)
+            (by rintro ⟨k, hk, -⟩; cases hk) (by intro l b hb; simp [Expr.bodyOp?] at hb))
+          (by simp)
         rcases hT with hT | hT
         · rw [hT]; exact ReadsSup.rowsInst rfl
         · rw [hT]; exact ReadsSup.rowsRow
@@ -292,52 +325,26 @@ theorem InstanceAt.sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂)
         simp only [rowsOf, List.mem_map, List.mem_range]
         exact ⟨k, by omega, rfl⟩
       refine ⟨.mk dd (i'.path ++ [.label l, .position (k + 1)]) [],
-        rs' ++ [⟨i'.frame l, m.expr⟩] ++ [], ?_, ?_, hreads⟩
+        rs' ++ [⟨i'.frame l, m.expr⟩] ++ [], ?_, ?_, ?_, hreads⟩
       · have := AInstanceAt.row (k := k + 1) hi' hD2 hmm ⟨hb', Or.inl ⟨n, hn2'⟩⟩
           (ElemFrom.list hL rfl hmem) ForceOut.ready rfl
         show AInstanceAt w₂ (i'.path ++ [.label l, .position (k + 1)]) _ _
         simpa [Thunk.reads] using this
       · rw [hip]
         exact .same
-    · -- The target may yet give the rows: the row at the position `0`.
-      obtain ⟨p'', l'', d, D'', m'', hk, hs, hD'', hm'', hg0⟩ := hnf _ ho2
-      obtain ⟨hpp, hl⟩ := List.append_inj' hk (by simp)
-      simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl
-      subst hpp hl
-      rw [hev, hsite] at hs
-      cases hs
-      rw [← hW.prog, hD] at hD''
-      cases hD''
-      rw [hmm] at hm''
-      cases hm''
+      · show Key.Matches (i'.path ++ [.label l, .position (k + 1)])
+          (p ++ [.label l, .position (k + 1)])
+        rw [show i'.path ++ [Segment.label l, .position (k + 1)] =
+            i'.path ++ [.label l] ++ [.position (k + 1)] by simp,
+          show p ++ [Segment.label l, .position (k + 1)] =
+            p ++ [.label l] ++ [.position (k + 1)] by simp]
+        exact QuerySimBasic.matches_snoc (QuerySimBasic.matches_snoc hmt rfl) rfl
+    · -- The target may not yet give the rows: a list that a request can supply has a fallback.
       have h0 : Segment.position 0 ∉ i.path ++ [.label l] :=
         no_zero_of_req hW.intake₁ (by rw [hpath, hn]; simp)
-      have hgl : Key.Gen w₂.ctx (i.path ++ [.label l]) (i'.path ++ [.label l]) := .same hgen
-      have hreq0 : w₂.ctx.req (i'.path ++ [.label l]) = none := by
-        rcases gen_eq_or_zero hgl with he' | hz
-        · rw [he', hpath]; exact hn2
-        · exact req_none_of_zero hW.intake₂ hz
-      have hU : w₂.Unsettled (i'.frame l) l m.ty :=
-        Or.inl ⟨p ++ [.label l], hgl.matches (by rw [← hpath]; exact Key.matches_self h0), ho2⟩
-      have hgr : Key.Gen w₂.ctx (i.path ++ [.label l, .position (k + 1)])
-          (i'.path ++ [.label l, .position 0]) := Key.Gen.row hgen (by omega) hreq0
-      have hN' : Key.rows ((i'.frame l).keyOf l ++ [.position 0]) ≤ w₂.rowLimit := by
-        have h1 := hW.intakeR.rows_le (q := p) (l := l) (j := k + 1) hn (by omega) hkn
-        rw [← hpath, hgr.rows] at h1
-        simpa [Frame.keyOf, Instance.frame, Frame.instance] using h1
-      have hL : MayOut w₂ ⟨i'.frame l, m.expr⟩
-          (.val (.list [.ready (.inst (.mk dd ((i'.frame l).keyOf l ++ [.position 0]) []))])) := by
-        rw [hg0]
-        exact MayOut.step (M := fun _ => none)
-          (AStep.supplied hb' hD2 hmm hU (Supplied.rows hT hN')) (by simp)
-      refine ⟨.mk dd (i'.path ++ [.label l, .position 0]) [],
-        rs' ++ [⟨i'.frame l, m.expr⟩] ++ [], ?_, ?_, hreads⟩
-      · have := AInstanceAt.row (k := 0) hi' hD2 hmm ⟨hb', Or.inr hg0⟩
-          (ElemFrom.list hL rfl List.mem_cons_self) ForceOut.ready
-          (by simp [Frame.keyOf, Instance.frame, Frame.instance, Instance.path])
-        show AInstanceAt w₂ (i'.path ++ [.label l, .position 0]) _ _
-        simpa [Thunk.reads, Frame.keyOf, Instance.frame, Frame.instance] using this
-      · exact .mk hgr (by simp) (fun k a a' h1 => by simp at h1) (fun k a a' h1 => by simp at h1)
+      exact (no_open_list hW hnf (by rw [hpath]; exact hsite) h0 (by rw [hpath]; exact ho2) hD hmm
+        (E := if m.ty = .list (.inst {dd}) then .inst {dd} else .row dd)
+        (by rcases hT with hT | hT <;> simp [hT])).elim
 
 namespace QuerySimGiven
 
@@ -348,31 +355,25 @@ that path may read. -/
 def UnitRead (w₂ : World) (f : Key × Nat × Nat × Int) (r : Place) : Prop :=
   ∃ rs' r', UnitReads w₂ f rs' ∧ r' ∈ rs' ∧ PRel w₂ r r'
 
-theorem PathRead.reads_sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂)
-    (hnf : ∀ k, w₂.Open k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k) {q : Key}
+theorem PathRead.reads_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {M : Memo} (hW : SimWorlds w₁ w₂ O₁ O₂)
+    (hnf : ∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k) {q : Key}
     {o : Outcome} {rs : List Place} (h : PathRead w₁.ctx M q o rs) (ih : ReadsCov w₁ w₂ M rs)
-    (hA : RowAgree w₁ w₂ q) (f : Key × Nat × Nat × Int) (hf : f.1 = q) :
+    (hA : RowAgree w₁ w₂ O₁ O₂ q) (f : Key × Nat × Nat × Int) (hf : f.1 = q) :
     ∀ r ∈ rs, UnitRead w₂ f r := by
   cases h with
   | inst hi hm =>
-    obtain ⟨i', rs', hi', hii, hrs⟩ := InstanceAt.sim hW hnf hi ih hm hA
-    have hκ : Key.Matches i'.path f.1 := by
-      rw [hf, ← InstanceAt.path_eq hi]
-      exact (IRel.path hii).matches
-        (Key.matches_self (by rw [InstanceAt.path_eq hi]; exact InstanceAt.no_zero hi))
+    obtain ⟨i', rs', hi', hii, hκ, hrs⟩ := InstanceAt.sim hW hnf hi ih hm hA
+    rw [← hf] at hκ
     intro r hr
     obtain ⟨r', hr', hpr⟩ := hrs r hr
     exact ⟨_, r', UnitReads.size hκ hi', List.mem_append_left _ hr', hpr⟩
   | @missing p i rest l j D m rs hi hm hD hmm hg hb _ hq _ =>
-    obtain ⟨i', rs', hi', hii, hrs⟩ := InstanceAt.sim hW hnf hi
+    obtain ⟨i', rs', hi', hii, hκ, hrs⟩ := InstanceAt.sim hW hnf hi
       (ReadsCov.sub ih fun x hx => List.mem_append_left _ hx) hm
       (rowAgree_prefix hA (x := [.label l, .position j] ++ rest) (by rw [hq]; simp))
     have hD' : w₂.ctx.prog.definitions[i'.definition]? = some D := by
       rw [IRel.definition hii, ← hW.prog]; exact hD
-    have hκ : Key.Matches i'.path p := by
-      rw [← InstanceAt.path_eq hi]
-      exact (IRel.path hii).matches
-        (Key.matches_self (by rw [InstanceAt.path_eq hi]; exact InstanceAt.no_zero hi))
     have hu := UnitReads.list (f := f) (rest := rest) (j := j) (by rw [hf, hq]) hκ hi' hD' hmm
       ⟨(IRel.argument_none hii l).mp hb, Or.inr hg⟩
     intro r hr
@@ -383,10 +384,11 @@ theorem PathRead.reads_sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w
       subst hr
       exact ⟨_, ⟨i'.frame l, m.expr⟩, hu, by simp, rfl, .base hii⟩
 
-theorem PathsReadW.reads_sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂)
-    (hnf : ∀ k, w₂.Open k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k) {w : Outcome}
+theorem PathsReadW.reads_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {M : Memo} (hW : SimWorlds w₁ w₂ O₁ O₂)
+    (hnf : ∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k) {w : Outcome}
     {ks : List Key} {os : List Outcome} {rj : List Place} (h : PathsReadW w₁.ctx M w ks os rj)
-    (ih : ReadsCov w₁ w₂ M rj) (hA : ∀ q ∈ ks, RowAgree w₁ w₂ q) :
+    (ih : ReadsCov w₁ w₂ M rj) (hA : ∀ q ∈ ks, RowAgree w₁ w₂ O₁ O₂ q) :
     ∀ r ∈ rj, ∃ q ∈ ks, ∀ f : Key × Nat × Nat × Int, f.1 = q → UnitRead w₂ f r := by
   revert ih hA
   induction h with
@@ -438,11 +440,11 @@ theorem PathsReadW.inst_at {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key} {o
 
 /-- The sizes that reading an amount reads relate to places that reading a unit it names may read in
 the target. -/
-theorem sizes_reads_sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂)
-    (hnf : ∀ k, w₂.Open k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k) {w : Outcome}
+theorem sizes_reads_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop} {M : Memo} (hW : SimWorlds w₁ w₂ O₁ O₂)
+    (hnf : ∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k) {w : Outcome}
     {fs : List (Key × Nat × Nat × Int)} {os : List Outcome} {rj : List Place}
     (hj : PathsReadW w₁.ctx M w (fs.map (·.1)) os rj) (hw : ∀ v, w ≠ .val v)
-    (ih : ReadsCov w₁ w₂ M rj) (hA : ∀ f ∈ fs, RowAgree w₁ w₂ f.1) :
+    (ih : ReadsCov w₁ w₂ M rj) (hA : ∀ f ∈ fs, RowAgree w₁ w₂ O₁ O₂ f.1) :
     ∀ r ∈ sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os, ∃ f ∈ fs, UnitRead w₂ f r := by
   intro r hr
   obtain ⟨k, nm, j, hnm, hos, rfl⟩ := sizePlaces_mem hr
@@ -453,11 +455,8 @@ theorem sizes_reads_sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂
   simp only [Option.map_some, Option.some.injEq] at hq
   subst hq
   have hfm := List.mem_of_getElem? hfk
-  obtain ⟨j', rs', hi', hjj, -⟩ := InstanceAt.sim hW hnf hi (ReadsCov.sub ih hsub) hm (hA f hfm)
-  have hκ : Key.Matches j'.path f.1 := by
-    rw [← InstanceAt.path_eq hi]
-    exact (IRel.path hjj).matches
-      (Key.matches_self (by rw [InstanceAt.path_eq hi]; exact InstanceAt.no_zero hi))
+  obtain ⟨j', rs', hi', hjj, hκ, -⟩ :=
+    InstanceAt.sim hW hnf hi (ReadsCov.sub ih hsub) hm (hA f hfm)
   exact ⟨f, hfm, _, ⟨j'.sizeFrame, .sizeOf f.2.1 f.2.2.1⟩,
     UnitReads.size hκ hi', by simp, rfl, .base hjj⟩
 
@@ -465,11 +464,12 @@ mutual
 
 /-- Every place that reading a supplied value reads relates to a place that reading a unit it names
 may read in the target. -/
-theorem ReadsSup.reads_sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂) {Φ : Frame}
+theorem ReadsSup.reads_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {M : Memo} (hW : SimWorlds w₁ w₂ O₁ O₂) {Φ : Frame}
     {i : Instance} {l : Nat} {Tm T : Ty} {rv : ReqVal} {rr : List Place} {o : Outcome}
-    (hnf : ∀ k, w₂.Open k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k)
+    (hnf : ∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k)
     (h : ReadsSup w₁.ctx M Φ i l Tm T rv rr o) (ih : ReadsCov w₁ w₂ M rr)
-    (hA : ∀ f, rv.Names f → RowAgree w₁ w₂ f.1) :
+    (hA : ∀ f, rv.Names f → RowAgree w₁ w₂ O₁ O₂ f.1) :
     ∀ r ∈ rr, ∃ f, rv.Names f ∧ UnitRead w₂ f r := by
   cases h with
   | wrong => intro r hr; simp at hr
@@ -510,12 +510,13 @@ theorem ReadsSup.reads_sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w
   | rowsInst => intro r hr; simp at hr
   | rowsRow => intro r hr; simp at hr
 
-theorem ReadsItems.reads_sim {w₁ w₂ : World} {M : Memo} (hW : SimWorlds w₁ w₂) {Φ : Frame}
+theorem ReadsItems.reads_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {M : Memo} (hW : SimWorlds w₁ w₂ O₁ O₂) {Φ : Frame}
     {i : Instance} {l : Nat} {Tm : Ty} {e : Elem} {items : List ReqVal} {rs : List Place}
     {os : List Outcome}
-    (hnf : ∀ k, w₂.Open k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k)
+    (hnf : ∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k)
     (h : ReadsItems w₁.ctx M Φ i l Tm e items rs os) (ih : ReadsCov w₁ w₂ M rs)
-    (hA : ∀ x ∈ items, ∀ f, x.Names f → RowAgree w₁ w₂ f.1) :
+    (hA : ∀ x ∈ items, ∀ f, x.Names f → RowAgree w₁ w₂ O₁ O₂ f.1) :
     ∀ r ∈ rs, ∃ x ∈ items, ∃ f, x.Names f ∧ UnitRead w₂ f r := by
   cases h with
   | nil => intro r hr; simp at hr

@@ -222,9 +222,9 @@ world with no place wanted. The rule specs' premises are world facts: `Demand.En
 query (`QWorld`), the families unobserved, `Setup`, the context representable with `δRust`, `KidsSpec`, `RecallFSpec`, the cost of
 the request values (`Kq`), the keys (`KeyFit Kk`), and `AbstractStepSpec`; `rows_given` keeps the heap
 small (`rowsGivenSmall_holds`). -/
-theorem compute_R {A : Annotations} {L : Limits} (E : Demand.Env w A L)
+theorem compute_R {A : Annotations} (E : Demand.Env w A)
     (hQW : QueryAStep.QWorld w A) (hFU : QueryDepthW.Family.FamilyUnobserved w A)
-    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann L)
+    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann)
     {g ga : Nat → Nat} (hg : Grows g) (hga : Grows ga) (hK : KidsSpec nodes g)
     (hR : RecallFSpec nodes w wid g) {Kq Kk : Nat}
     (hKc : ∀ k rv, w.ctx.req k = some rv → rv.cost ≤ Kq) (hKF : KeyFit w A Kk)

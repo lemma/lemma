@@ -39,7 +39,7 @@ namespace OutcomeReach
 
 open Demand QueryDepthW QueryDepthW.TS QueryDepthW.QueryTwo OutcomeShift
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The premises -/
 
@@ -183,7 +183,7 @@ theorem rows_mayOut_gen (hRS : RowsSettled w) : ∀ {ρ : Place} {o : Outcome}, 
     obtain ⟨-, _, _, _, he, -⟩ := hR; simp only at he; simp [he, Expr.bodyOp?] at hb
 
 /-- **`RowsTyped` from `RowsSettled`.** -/
-theorem rowsTyped_of (H : Hyp w A L) (hRS : RowsSettled w) : RowsTyped w A := by
+theorem rowsTyped_of (H : Hyp w A) (hRS : RowsSettled w) : RowsTyped w A := by
   intro ρ o hR h
   obtain ⟨⟨ts, rfl⟩, hall⟩ := rows_mayOut_gen hRS h hR
   obtain ⟨-, l, fb, k, he, -⟩ := hR
@@ -235,8 +235,8 @@ theorem matches_noZero {κ k : Key} (h : Key.Matches κ k) (hz : ∀ s ∈ κ, s
 /-- **`RowsSettled` in the widening world**: a key the request gives has no position `0` (it is
 the key of a site, `Ctx.Intake`, `Ctx.sitesRight`), so it matches only itself, which is no key the
 world may yet supply; and rows name no unit. -/
-theorem rowsSettled_widening (c : Ctx) (A : Annotations) (L : Limits) (hI : c.Intake L.rows) :
-    RowsSettled (c.widening A L) := by
+theorem rowsSettled_widening (c : Ctx) (A : Annotations) (hI : c.Intake L.rows) :
+    RowsSettled (c.widening A) := by
   intro Φ l k T hk hU
   have hk' : c.req (Φ.instance.path ++ [.label l]) = some (.rows k) := hk
   rcases hU with ⟨k', hm, hopen, -, -⟩ | ⟨rv, f, hrv, -, hn, -⟩
@@ -262,8 +262,8 @@ theorem rowsSettled_widening (c : Ctx) (A : Annotations) (L : Limits) (hI : c.In
     cases hn
 
 /-- **`RowsSettled` in the accepting world**: its request gives no rows. -/
-theorem rowsSettled_accepting (c : Ctx) (A : Annotations) (L : Limits) :
-    RowsSettled (c.accepting A L) := by
+theorem rowsSettled_accepting (c : Ctx) (A : Annotations) :
+    RowsSettled (c.accepting A) := by
   intro Φ l k T hk
   cases hk
 
@@ -279,10 +279,10 @@ theorem reached_rowsSettled {π : Place} (h : Reached w A π) : RowsSettled w :=
 /-- **No part of the expression of a good place is a `given`** (`Reports.givenNotWhole`): the
 expression occurs in a root of its definition, and so does the part, smaller than the root; a
 `given` that occurs in a root is the whole of a member. -/
-theorem goodP_parts_notGiven (H : Hyp w A L) {π : Place} (hg : GoodP w A π) :
+theorem goodP_parts_notGiven (H : Hyp w A) {π : Place} (hg : GoodP w A π) :
     ∀ x ∈ π.expr.parts, ¬ x.IsGiven := by
   intro x hx hgx
-  obtain ⟨⟨-, -, d, Γ, ns, ops, a, -, hocc, -, -⟩, -⟩ := hg
+  obtain ⟨⟨-, -, d, Γ, ops, a, -, hocc, -, -⟩, -⟩ := hg
   have ho := hocc.toOcc
   have hns : ¬ π.expr.IsSizeOf := by
     intro hs
@@ -291,7 +291,7 @@ theorem goodP_parts_notGiven (H : Hyp w A L) {π : Place} (hg : GoodP w A π) :
     rw [he] at hx
     simp [Expr.parts] at hx
   obtain ⟨D, hD, r, hr, ⟨F, b, hm⟩, -⟩ := occ_reach ho hns
-  have hacc := H.setup.planned.haccepted
+  have hacc := H.setup.planned.toAccepted
   have hfit := ho.fits hacc.hshaped
   obtain ⟨i, hi, hxi⟩ := List.getElem_of_mem hx
   have hlen : a.parts.length = π.expr.parts.length := by cases hfit with | node hl _ => exact hl
@@ -316,14 +316,14 @@ theorem goodP_parts_notGiven (H : Hyp w A L) {π : Place} (hg : GoodP w A π) :
 
 /-! ## The world of a reached place -/
 
-theorem reached_hyp {π : Place} (h : Reached w A π) : ∃ L, Hyp w A L := by
+theorem reached_hyp {π : Place} (h : Reached w A π) : ∃, Hyp w A := by
   obtain ⟨c, L', es, e, hS, hw, -, -, -⟩ := h
   rcases hw with rfl | rfl
   · exact ⟨L', (env_widening hS).hyp⟩
   · exact ⟨L', (env_accepting hS).hyp⟩
 
 /-- In a world of a plan every `given` is of the label of its member. -/
-theorem hyp_labeled (H : Hyp w A L) : Labeled w.ctx.prog := by
+theorem hyp_labeled (H : Hyp w A) : Labeled w.ctx.prog := by
   intro d D l m l' fb hD hm he
   have hdef := H.setup.definitionOk hD
   have hmD : m ∈ D.members := List.mem_of_find?_eq_some hm
@@ -369,13 +369,13 @@ theorem walk_cases {c : Ctx} {ρ : Place} (h : WalkPlace c ρ) :
 
 /-- A value that is no rigid value, of a good place that is no place of the walk, is one the
 completion can take. -/
-theorem nonRigid_typedOut (H : Hyp w A L) {ρ : Place} {v : Value} (h : MayOut w ρ (.val v))
+theorem nonRigid_typedOut (H : Hyp w A) {ρ : Place} {v : Value} (h : MayOut w ρ (.val v))
     (hr : ¬ v.Rigid) (hw : ¬ WalkPlace w.ctx ρ) : TypedOut w A ρ (.val v) :=
   ⟨h, fun v' hv' => by cases hv'; exact outAll_of_not_rigid H h hr,
     fun m u v' he hv' => by cases hv'; exact sizeOf_nonRigid h he rfl hr, fun hw' => absurd hw' hw⟩
 
 /-- The instance of an application is one the completion can take. -/
-theorem apply_typedOut (H : Hyp w A L) {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
+theorem apply_typedOut (H : Hyp w A) {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
     {o : Outcome} (h : MayOut w ⟨Φ, .apply f n args⟩ o) : TypedOut w A ⟨Φ, .apply f n args⟩ o := by
   have e := apply_mayOut h
   subst e
@@ -384,7 +384,7 @@ theorem apply_typedOut (H : Hyp w A L) {Φ : Frame} {f n : Nat} {args : List (Na
   exact outAll_of_not_rigid H h (fun hr => rigid_not_inst hr _ rfl)
 
 /-- **An instance of the world is one the completion can take.** -/
-theorem inst_typedOut (H : Hyp w A L) (hRT : RowsTyped w A) {ρ : Place} {j : Instance}
+theorem inst_typedOut (H : Hyp w A) (hRT : RowsTyped w A) {ρ : Place} {j : Instance}
     (h : MayOut w ρ (.val (.inst j))) : TypedOut w A ρ (.val (.inst j)) := by
   have hr : ¬ (Value.inst j).Rigid := fun hr => rigid_not_inst hr j rfl
   by_cases hw : WalkPlace w.ctx ρ
@@ -404,7 +404,7 @@ theorem inst_typedOut (H : Hyp w A L) (hRT : RowsTyped w A) {ρ : Place} {j : In
 
 /-- **A list of the world is one the completion can take**, at a place that is no `given` with no
 fallback and no request value. -/
-theorem list_typedOut (H : Hyp w A L) (hRT : RowsTyped w A) {ρ : Place} {v : Value}
+theorem list_typedOut (H : Hyp w A) (hRT : RowsTyped w A) {ρ : Place} {v : Value}
     (h : MayOut w ρ (.val v)) (hl : v.asList? ≠ none) (hG : ¬ GivenNone w.ctx ρ) :
     TypedOut w A ρ (.val v) := by
   have hr : ¬ v.Rigid := Decide.listLike_not_rigid (by
@@ -443,7 +443,7 @@ theorem present_typedOut (hRT : RowsTyped w A) {ρ : Place}
 
 /-- **A place with an outcome of the world that the completion cannot take may have the violation
 `present` of its place, and that one the completion can take.** -/
-theorem canon_typedOut (H : Hyp w A L) (hRT : RowsTyped w A) {ρ : Place} (hg : GoodP w A ρ)
+theorem canon_typedOut (H : Hyp w A) (hRT : RowsTyped w A) {ρ : Place} (hg : GoodP w A ρ)
     {o : Outcome} (h : MayOut w ρ o) (hno : ¬ TypedOut w A ρ o) :
     TypedOut w A ρ (w.ctx.raise ρ.frame .present) := by
   have hn : (w.ctx.raise ρ.frame .present).NoValue := fun v hv => QueryTwo.raise_not_val _ _ _ _ hv
@@ -510,7 +510,7 @@ theorem readsAfter_pre {π : Place} {M : Memo} {rs : List Place} {o : Outcome} {
 theorem typedPrefix_of (hRT : RowsTyped w A) (hCT : CondTyped w A) (hPG : PartsNotGiven w A) :
     TypedPrefix w A := by
   intro π σ hπ hr
-  obtain ⟨L, H⟩ := reached_hyp hπ
+  obtain ⟨H⟩ := reached_hyp hπ
   obtain ⟨he, hc, M, rs, o, k, hs, hk, hpre⟩ := hr
   have hmay := RankPrefix.pre_of_index hpre
   have hreach : ∀ r ∈ rs.take k, Reached w A r := fun r hr =>
@@ -548,14 +548,14 @@ theorem typedPrefix_of (hRT : RowsTyped w A) (hCT : CondTyped w A) (hPG : PartsN
 /-- **`PartsNotGiven` holds** in every world. -/
 theorem partsNotGiven : PartsNotGiven w A := by
   intro π hπ
-  obtain ⟨L, H⟩ := reached_hyp hπ
+  obtain ⟨H⟩ := reached_hyp hπ
   exact goodP_parts_notGiven H (reached_good hπ)
 
 /-- **`TypedPrefix` from one fact of the world, `CondTyped`** (`RowsTyped` holds in the worlds of a
 plan: `rowsTyped_of`, `reached_rowsSettled`; `PartsNotGiven`: `partsNotGiven`). -/
 theorem typedPrefix_of_cond (hCT : CondTyped w A) : TypedPrefix w A := by
   intro π σ hπ hr
-  obtain ⟨L, H⟩ := reached_hyp hπ
+  obtain ⟨H⟩ := reached_hyp hπ
   exact typedPrefix_of (rowsTyped_of H (reached_rowsSettled hπ)) hCT partsNotGiven π σ hπ hr
 
 /-- **`ReachedThrough` from typed progress, `CondTyped` and the world depth** (`ReadsBelow`:

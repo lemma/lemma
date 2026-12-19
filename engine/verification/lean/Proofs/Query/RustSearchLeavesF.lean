@@ -1,6 +1,7 @@
 module
 
-public import Proofs.Query.RustSearchOk
+public import Proofs.Query.RustSearchLeaves
+public import Proofs.Query.RustSearchFold
 
 /-! The done leaves of the tree of `search` with fixed entries, for
 `elementwise` (`fixed = [ρ ↦ val v]`), `end` and `map` (no fixed entries), and any rule of a
@@ -17,8 +18,7 @@ by the witnesses taken. With `F = []` it is `SK` of `RustSearchLeaves.lean`.
 - `no_missF`, `missed_iffF`: the miss leaves.
 - `WitOutF`, `WitReadF` (with `witOutF_nil`, `witReadF_nil`: with no fixed entries they are `WitOut`,
   `WitRead`), `leaves_witOutF`, `leaves_witReadF`.
-- `SearchOkF`, `searchOkF_of_post`, `search_okF_spec`: `search` with fixed entries, as `SearchOk`,
-  `searchOk_of_post`, `search_ok_spec`. -/
+- `SearchOkF`: what `search` with fixed entries gives, as `SearchOk`. -/
 
 @[expose] public section
 
@@ -27,6 +27,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link.QuerySearch
 
 open Lemma.Link Lemma.Link.HeapSpec Lemma.Ir Lemma.Ir.AbsStep Lemma.Ir.RecordJoin
+open Lemma.Link.WorldEnsure (Fit)
 open Classical
 
 theorem ofEntries_append_none {a b : List Entry} {ρ : Place} {x : Outcome}
@@ -202,82 +203,82 @@ end LeavesF
 
 /-- The outcomes of the complete branches of a search at `π` with the fixed entries `F`: a step over
 a memo that extends `F` and holds witnesses of the records `R` at the other places it reads, those
-records exact, within the depth limit, at a place that is not the unknown element of a list. -/
-def WitOutF (w : World) (R : Place → ARec) (m : Mode) (F : List Entry) (π : Place)
+records exact, at a place that is not the unknown element of a list. -/
+def WitOutF (w : Late.World) (R : Place → ARec) (m : Mode) (F : List Entry) (π : Place)
     (o : Outcome) : Prop :=
   ¬ π.IsElement ∧ ∃ M rs, ExtOf F M ∧
     (∀ ρ ∈ rs, Memo.ofEntries F ρ = none → ∀ x, M ρ = some x → x ∈ witnesses w.ctx ρ (R ρ).rep m) ∧
-    (∀ ρ ∈ rs, Memo.ofEntries F ρ = none → ARec.Rep w ρ (R ρ)) ∧
-    Step w.ctx M π rs o ∧ o.DepthLE w.depthLimit
+    (∀ ρ ∈ rs, Memo.ofEntries F ρ = none → Late.ARec.Rep w ρ (R ρ)) ∧
+    Step w.ctx M π rs o
 
 /-- Their reads. -/
-def WitReadF (w : World) (R : Place → ARec) (m : Mode) (F : List Entry) (π ρ : Place) : Prop :=
+def WitReadF (w : Late.World) (R : Place → ARec) (m : Mode) (F : List Entry) (π ρ : Place) : Prop :=
   ¬ π.IsElement ∧ ∃ M rs o, ExtOf F M ∧
     (∀ ρ ∈ rs, Memo.ofEntries F ρ = none → ∀ x, M ρ = some x → x ∈ witnesses w.ctx ρ (R ρ).rep m) ∧
-    (∀ ρ ∈ rs, Memo.ofEntries F ρ = none → ARec.Rep w ρ (R ρ)) ∧
-    Step w.ctx M π rs o ∧ o.DepthLE w.depthLimit ∧ ρ ∈ rs
+    (∀ ρ ∈ rs, Memo.ofEntries F ρ = none → Late.ARec.Rep w ρ (R ρ)) ∧
+    Step w.ctx M π rs o ∧ ρ ∈ rs
 
 theorem ofEntries_nil (ρ : Place) : Memo.ofEntries [] ρ = none := by simp [Memo.ofEntries]
 
 /-- With no fixed entries, `WitOutF` is `WitOut`. -/
-theorem witOutF_nil {w : World} {R : Place → ARec} {m : Mode} {π : Place} (o : Outcome) :
+theorem witOutF_nil {w : Late.World} {R : Place → ARec} {m : Mode} {π : Place} (o : Outcome) :
     WitOutF w R m [] π o ↔ WitOut w R m π o := by
   constructor
-  · rintro ⟨he, M, rs, -, hW, hA, hs, hd⟩
+  · rintro ⟨he, M, rs, -, hW, hA, hs⟩
     exact ⟨he, M, rs, fun ρ hρ x hx => hW ρ hρ (ofEntries_nil ρ) x hx,
-      fun ρ hρ => hA ρ hρ (ofEntries_nil ρ), hs, hd⟩
-  · rintro ⟨he, M, rs, hW, hA, hs, hd⟩
+      fun ρ hρ => hA ρ hρ (ofEntries_nil ρ), hs⟩
+  · rintro ⟨he, M, rs, hW, hA, hs⟩
     exact ⟨he, M, rs, fun x v hv => (by rw [ofEntries_nil] at hv; cases hv),
-      fun ρ hρ _ x hx => hW ρ hρ x hx, fun ρ hρ _ => hA ρ hρ, hs, hd⟩
+      fun ρ hρ _ x hx => hW ρ hρ x hx, fun ρ hρ _ => hA ρ hρ, hs⟩
 
 /-- With no fixed entries, `WitReadF` is `WitRead`. -/
-theorem witReadF_nil {w : World} {R : Place → ARec} {m : Mode} {π : Place} (ρ : Place) :
+theorem witReadF_nil {w : Late.World} {R : Place → ARec} {m : Mode} {π : Place} (ρ : Place) :
     WitReadF w R m [] π ρ ↔ WitRead w R m π ρ := by
   constructor
-  · rintro ⟨he, M, rs, o, -, hW, hA, hs, hd, hρ⟩
+  · rintro ⟨he, M, rs, o, -, hW, hA, hs, hρ⟩
     exact ⟨he, M, rs, o, fun ρ hρ x hx => hW ρ hρ (ofEntries_nil ρ) x hx,
-      fun ρ hρ => hA ρ hρ (ofEntries_nil ρ), hs, hd, hρ⟩
-  · rintro ⟨he, M, rs, o, hW, hA, hs, hd, hρ⟩
+      fun ρ hρ => hA ρ hρ (ofEntries_nil ρ), hs, hρ⟩
+  · rintro ⟨he, M, rs, o, hW, hA, hs, hρ⟩
     exact ⟨he, M, rs, o, fun x v hv => (by rw [ofEntries_nil] at hv; cases hv),
-      fun ρ hρ _ x hx => hW ρ hρ x hx, fun ρ hρ _ => hA ρ hρ, hs, hd, hρ⟩
+      fun ρ hρ _ x hx => hW ρ hρ x hx, fun ρ hρ _ => hA ρ hρ, hs, hρ⟩
 
 section WorldF
 
-variable {w : World} {R : Place → ARec} {ps : List Place} {m : Mode} {π : Place} {F : List Entry}
+variable {w : Late.World} {R : Place → ARec} {ps : List Place} {m : Mode} {π : Place} {F : List Entry}
 
 /-- **The done outcomes of the reachable leaves are `WitOutF`.** -/
-theorem leaves_witOutF (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hel : ¬ π.IsElement)
+theorem leaves_witOutF (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ)) (hel : ¬ π.IsElement)
     (hTot : SearchTotal w.ctx π (SKF w.ctx R ps m π F) F)
     (hnm : ∀ fs q, Reach (SKF w.ctx R ps m π F) fs → SKF w.ctx R ps m π F fs ≠ .leaf (.miss q))
     (o : Outcome) :
-    DoneOut (SKF w.ctx R ps m π F) w.depthLimit
+    DoneOut (SKF w.ctx R ps m π F)
         (fun gs => Reach (SKF w.ctx R ps m π F) gs ∧ (SKF w.ctx R ps m π F gs).IsLeaf) o ↔
       WitOutF w R m F π o := by
   constructor
-  · rintro ⟨gs, rs, ⟨hr, -⟩, hk, hd⟩
+  · rintro ⟨gs, rs, ⟨hr, -⟩, hk⟩
     obtain ⟨M, hF, hW, -, hs, -⟩ := leaf_done_soundF hr hk
     exact ⟨hel, M, rs, hF, fun ρ hρ hn => (hW ρ hρ hn).2,
-      fun ρ hρ hn => hA ρ (hW ρ hρ hn).1, hs, hd⟩
-  · rintro ⟨-, M, rs, hF, hW, -, hs, hd⟩
+      fun ρ hρ hn => hA ρ (hW ρ hρ hn).1, hs⟩
+  · rintro ⟨-, M, rs, hF, hW, -, hs⟩
     obtain ⟨gs, hr, hk⟩ := leaf_done_completeF hTot hnm hF (fun ρ hρ _ hn => hW ρ hρ hn) hs
-    exact ⟨gs, rs, ⟨hr, by rw [hk]; trivial⟩, hk, hd⟩
+    exact ⟨gs, rs, ⟨hr, by rw [hk]; trivial⟩, hk⟩
 
 /-- **Their reads are `WitReadF`.** -/
-theorem leaves_witReadF (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hel : ¬ π.IsElement)
+theorem leaves_witReadF (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ)) (hel : ¬ π.IsElement)
     (hTot : SearchTotal w.ctx π (SKF w.ctx R ps m π F) F)
     (hnm : ∀ fs q, Reach (SKF w.ctx R ps m π F) fs → SKF w.ctx R ps m π F fs ≠ .leaf (.miss q))
     (ρ : Place) :
-    DoneRead (SKF w.ctx R ps m π F) w.depthLimit
+    DoneRead (SKF w.ctx R ps m π F)
         (fun gs => Reach (SKF w.ctx R ps m π F) gs ∧ (SKF w.ctx R ps m π F gs).IsLeaf) ρ ↔
       WitReadF w R m F π ρ := by
   constructor
-  · rintro ⟨gs, rs, o, ⟨hr, -⟩, hk, hd, hρ⟩
+  · rintro ⟨gs, rs, o, ⟨hr, -⟩, hk, hρ⟩
     obtain ⟨M, hF, hW, -, hs, -⟩ := leaf_done_soundF hr hk
     exact ⟨hel, M, rs, o, hF, fun ρ hρ hn => (hW ρ hρ hn).2,
-      fun ρ hρ hn => hA ρ (hW ρ hρ hn).1, hs, hd, hρ⟩
-  · rintro ⟨-, M, rs, o, hF, hW, -, hs, hd, hρ⟩
+      fun ρ hρ hn => hA ρ (hW ρ hρ hn).1, hs, hρ⟩
+  · rintro ⟨-, M, rs, o, hF, hW, -, hs, hρ⟩
     obtain ⟨gs, hr, hk⟩ := leaf_done_completeF hTot hnm hF (fun ρ hρ _ hn => hW ρ hρ hn) hs
-    exact ⟨gs, rs, o, ⟨hr, by rw [hk]; trivial⟩, hk, hd, hρ⟩
+    exact ⟨gs, rs, o, ⟨hr, by rw [hk]; trivial⟩, hk, hρ⟩
 
 end WorldF
 
@@ -285,19 +286,15 @@ end WorldF
 
 /-- What a `search` with the fixed entries `F` gives in the mode `m`: `SearchOk` with `WitOutF`,
 `WitReadF`. -/
-def SearchOkF (nodes : List ir.program.Node) (w : World) (R : Place → ARec) (m : Mode)
-    (F : List Entry) (π : Place) (heap heap' : eval.heap.Heap)
-    (depths' : eval.query.table.DepthTable) (g : eval.query.astep.Gathered) : Prop :=
-  HeapExtends heap heap' ∧ WfHeap nodes heap' ∧ CellsSmall heap' ∧ DepthRep nodes heap' depths' ∧
-    ∃ sv rs, GatheredRep nodes heap' g sv rs g.any ∧ Exact (Clo (WitOutF w R m F π)) sv ∧
-      (∀ ρ, ρ ∈ rs ↔ WitReadF w R m F π ρ) ∧ (g.any = true ↔ ∃ o, WitOutF w R m F π o) ∧
-      sv.size + 2 ≤ Usize.max
+def SearchOkF (nodes : List ir.program.Node) (w : Late.World) (R : Place → ARec) (m : Mode)
+    (F : List Entry) (π : Place) (heap' : eval.heap.Heap) (g : eval.query.astep.Gathered) : Prop :=
+  Fit heap' 5 ∧ ∃ sv rs, GatheredRep nodes heap' g sv rs g.any ∧ Exact (Clo (WitOutF w R m F π)) sv ∧
+    (∀ ρ, ρ ∈ rs ↔ WitReadF w R m F π ρ) ∧ (g.any = true ↔ ∃ o, WitOutF w R m F π o)
 
 /-- With no fixed entries, `SearchOkF` is `SearchOk`. -/
-theorem searchOkF_nil {nodes : List ir.program.Node} {w : World} {R : Place → ARec} {m : Mode}
-    {π : Place} {heap heap' : eval.heap.Heap} {depths' : eval.query.table.DepthTable}
-    {g : eval.query.astep.Gathered} :
-    SearchOkF nodes w R m [] π heap heap' depths' g ↔ SearchOk nodes w R m π heap heap' depths' g := by
+theorem searchOkF_nil {nodes : List ir.program.Node} {w : Late.World} {R : Place → ARec} {m : Mode}
+    {π : Place} {heap' : eval.heap.Heap} {g : eval.query.astep.Gathered} :
+    SearchOkF nodes w R m [] π heap' g ↔ SearchOk nodes w R m π heap' g := by
   have ho : ∀ o, WitOutF w R m [] π o ↔ WitOut w R m π o := witOutF_nil
   have hr : ∀ ρ, WitReadF w R m [] π ρ ↔ WitRead w R m π ρ := witReadF_nil
   simp only [SearchOkF, SearchOk, ho, hr, show WitOutF w R m [] π = WitOut w R m π from
@@ -307,63 +304,5 @@ theorem searchOkF_nil {nodes : List ir.program.Node} {w : World} {R : Place → 
 theorem loopKF_eq {L : LoopEnv} {π : Place} (hS : L.S = stepRes L.c π) :
     L.K = SKF L.c L.R L.ps L.m π L.fixedL := by
   simp only [LoopEnv.K, SKF, hS]
-
-/-- **The `Ok` of `search` with fixed entries is `SearchOkF`.** -/
-theorem searchOkF_of_post {L : LoopEnv} {w : World} {π : Place}
-    {more : alloc.vec.Vec eval.outcome.Place}
-    (hc : L.c = w.ctx) (hS : L.S = stepRes L.c π) (hlim : L.lim = w.depthLimit)
-    (hA : ∀ ρ ∈ L.ps, ARec.Rep w ρ (L.R ρ)) (hel : ¬ π.IsElement)
-    (hTot : SearchTotal L.c π L.K L.fixedL) (hroom : L.T + 2 ≤ Usize.max)
-    {g : eval.query.astep.Gathered} {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable}
-    {more' : alloc.vec.Vec eval.outcome.Place}
-    (h : SearchPost L more (.Ok g, heap, depths, more')) :
-    SearchOkF L.nodes w L.R L.m L.fixedL π L.heap0 heap depths g := by
-  obtain ⟨hx, hw, hcs, hD, -, -, hnm, a, rs, any, hg, hex, hrd, hany, hsz, -⟩ := h
-  have hK := loopKF_eq hS
-  rw [hK, hc] at hTot hnm hex hrd hany
-  rw [hlim] at hex hrd hany
-  have hnm' := no_miss_of_missed hnm
-  have hany' : g.any = any := hg.2.2
-  subst hany'
-  refine ⟨hx, hw, hcs, hD, a, rs, hg, ?_, ?_, ?_, by omega⟩
-  · exact exact_congr (clo_congr (leaves_witOutF hA hel hTot hnm')) hex
-  · intro ρ
-    rw [hrd ρ]
-    exact leaves_witReadF hA hel hTot hnm' ρ
-  · rw [hany]
-    exact exists_congr (leaves_witOutF hA hel hTot hnm')
-
-/-- **`search` with fixed entries gives `Ok` and `SearchOkF`** when every step over an extension of
-the fixed entries reads, besides their places, only places with a set. -/
-theorem search_okF_spec {L : LoopEnv} {Lim : Nat} {look : eval.query.astep.Look}
-    {place : eval.outcome.Place} {mode : eval.query.astep.Mode} {w : World} {π : Place}
-    (H : LoopHyp L Lim look.ctx.program look.ctx.annotations look.ctx.tables look.ctx.request place
-      mode look.reps look.limit)
-    (depths : eval.query.table.DepthTable) (fixed : Slice eval.outcome.Entry)
-    (more : alloc.vec.Vec eval.outcome.Place)
-    (hfR : fixed.val = L.fixedR) (hw : WfHeap L.nodes L.heap0) (hcs : CellsSmall L.heap0)
-    (hD : DepthRep L.nodes L.heap0 depths)
-    (hfx : List.Forall₂ (EntryRep L.nodes L.heap0) L.fixedR L.fixedL)
-    (hnd : (L.fixedL.map (·.place)).Nodup)
-    (hmore : more.val.length + L.T ≤ Usize.max)
-    (hc : L.c = w.ctx) (hS : L.S = stepRes L.c π) (hlim : L.lim = w.depthLimit)
-    (hA : ∀ ρ ∈ L.ps, ARec.Rep w ρ (L.R ρ)) (hel : ¬ π.IsElement)
-    (hTot : SearchTotal L.c π L.K L.fixedL)
-    (hreads : ∀ M rs o, ExtOf L.fixedL M → Step L.c M π rs o → ∀ ρ ∈ rs,
-      Memo.ofEntries L.fixedL ρ = none → ρ ∈ L.ps) :
-    eval.query.astep.search L.heap0 depths look place mode fixed more ⦃ r =>
-      ∃ g, r.1 = .Ok g ∧ SearchOkF L.nodes w L.R L.m L.fixedL π L.heap0 r.2.1 r.2.2.1 g ⦄ := by
-  refine spec_mono (search_spec H depths fixed more hfR hw hcs hD hfx hnd hmore) ?_
-  rintro ⟨res, heap, depths', more'⟩ hpost
-  have hK := loopKF_eq hS
-  have hroom : L.T + 2 ≤ Usize.max := by have := H.room.rep; omega
-  cases res with
-  | Ok g => exact ⟨g, rfl, searchOkF_of_post hc hS hlim hA hel hTot hroom hpost⟩
-  | Err q =>
-    exfalso
-    obtain ⟨-, -, -, -, -, π', ms, tl, -, -, hmiss, -⟩ := hpost
-    obtain ⟨gs, ⟨hr, -⟩, hk⟩ := (hmiss π').mp List.mem_cons_self
-    rw [hK] at hr hk hTot
-    exact no_missF hTot hreads gs π' hr hk
 
 end Lemma.Link.QuerySearch

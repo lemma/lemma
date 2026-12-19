@@ -44,7 +44,7 @@ theorem ordered (ks : List Key) (samples : List (List Key)) :
 /-- One successful request already reduces an all-keys result to a finite list.
 A family with no successes cannot remove a key. -/
 theorem witnesses (r : MustKeys) (success : Ctx → Prop)
-    (legal : ∀ w, success w → w.FiniteIntake) :
+    (legal : ∀ w, success w → w.Intake) :
     ∃ samples : List (List Key),
       (∀ ks ∈ samples, ∃ w, success w ∧ ∀ k, k ∈ ks ↔ w.req k ≠ none) ∧
       ∀ k, (samples.foldl intersect r).requires k ↔ r.requires k ∧ RequiredInput success k := by
@@ -72,10 +72,10 @@ namespace Execution
 
 /-- A success with no request weight, depth or entry ceiling. -/
 def Success (c : Ctx) (π : Place) (w : Ctx) : Prop :=
-  w.FiniteIntake ∧ w.prog = c.prog ∧ w.δ = c.δ ∧ w.ann = c.ann ∧
+  w.Intake ∧ w.prog = c.prog ∧ w.δ = c.δ ∧ w.ann = c.ann ∧
   ∃ es, Total w es ∧ ∃ e ∈ es, e.place = π ∧ ∃ v, e.outcome = .val v
 
-variable {c w : Ctx} {π : Place} {A : Annotations} {L : Limits} {k : Key}
+variable {c w : Ctx} {π : Place} {A : Annotations} {k : Key}
 
 /-- A value in an ordinary run witnesses success without executing any
 additional places. A violation at that place rules out success on this input. -/
@@ -116,23 +116,23 @@ theorem required_root_iff (setup : StructuralSetup c A) (root : c.RootPlace π) 
     apply (run.success_at valid program prec ann found).mp
     rwa [place]
 
-theorem success_iff (hs : Setup c A L) :
-    SuccessfulInput c A L π w ↔ Success c π w ∧ w.Intake L.rows := by
+theorem success_iff (hs : Setup c A) :
+    SuccessfulInput c A π w ↔ Success c π w ∧ w.Intake L.rows := by
   constructor
   · intro h
     have intake := h.intake
     obtain ⟨hw,hp,hd,ha,es,ht,rest⟩ := h
     exact ⟨⟨intake,hp,hd,ha,es,(totalLaw_iff.mp ht).1,rest⟩,hw.intake⟩
   · rintro ⟨⟨finite,hp,hd,ha,es,ht,rest⟩,intake⟩
-    have hw : Setup w A L := ⟨hp.symm ▸ hs.planned,ha.trans hs.ann,intake⟩
-    have law : TotalLaw w es.length es := totalLaw_iff.mpr ⟨ht,le_rfl⟩
+    have hw : Setup w A := ⟨hp.symm ▸ hs.planned,ha.trans hs.ann,intake⟩
+    have law : TotalLaw w es := totalLaw_iff.mpr ⟨ht,le_rfl⟩
     exact ⟨hw,hp,hd,ha,es,totalLaw_iff.mpr
-      ⟨ht,answerWithinBound w A L hw es ht.1 law.placedIn⟩,rest⟩
+      ⟨ht,answerWithinBound w A hw es ht.1 law.placedIn⟩,rest⟩
 
 /-- For an established requirement, every counterexample must exceed the
 request allowance. Changing only the evaluation or graph budget cannot lose it. -/
-theorem Success.outside (h : Success c π w) (hs : Setup c A L)
-    (mandatory : Must c A L π k) (omits : w.req k = none) : ¬ w.Intake L.rows := by
+theorem Success.outside (h : Success c π w) (hs : Setup c A)
+    (mandatory : Must c A π k) (omits : w.req k = none) : ¬ w.Intake L.rows := by
   intro intake
   exact mandatory.required w ((success_iff hs).mpr ⟨h,intake⟩) omits
 
@@ -143,8 +143,8 @@ theorem Success.absent_row (h : Success c π w) {q : Key} {l j : Nat}
   obtain ⟨n,hn,_,hj⟩ := h.1.made _ (needed w h) q l j rest rfl
   exact Nat.not_lt_of_ge hj (absent n hn)
 
-theorem Success.overweight (h : Success c π w) (hs : Setup c A L)
-    (mandatory : Must c A L π k) (omits : w.req k = none) :
+theorem Success.overweight (h : Success c π w) (hs : Setup c A)
+    (mandatory : Must c A π k) (omits : w.req k = none) :
     L.rows < h.1.finite.toFinset.sum (fun key => ((w.req key).map ReqVal.weight).getD 0) := by
   apply lt_of_not_ge
   intro fits

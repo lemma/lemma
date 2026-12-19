@@ -46,9 +46,9 @@ theorem take_set_succ {α : Type} (l : List α) (n : Nat) (p : α) (h : n < l.le
   have : (List.take n l).length = n := by simp; omega
   simp [this]
 
-/-- A push adds the item on top; the stack is below `B` before. -/
-theorem stack_push_fits (s : eval.stacks.PlaceStack) (B : Nat) (p : eval.stacks.Pending)
-    (hok : StackOk s B) (hlt : s.top.val < B) (hB : B ≤ Usize.max) :
+/-- A push adds the item on top; the stack is below `B` before, and below what a `usize` counts. -/
+theorem stack_push_room (s : eval.stacks.PlaceStack) (B : Nat) (p : eval.stacks.Pending)
+    (hok : StackOk s B) (hlt : s.top.val < B) (hroom : s.top.val < Usize.max) :
     eval.stacks.PlaceStack.push s p ⦃ r => StackOk r B ∧ r.top.val = s.top.val + 1 ∧
       stackOf r = stackOf s ++ [p] ⦄ := by
   unfold eval.stacks.PlaceStack.push
@@ -78,6 +78,13 @@ theorem stack_push_fits (s : eval.stacks.PlaceStack) (B : Nat) (p : eval.stacks.
     · simpa using hi
     · simp only [stackOf, hv, hi, he]
       simp
+
+/-- A push adds the item on top; the stack is below `B` before. -/
+theorem stack_push_fits (s : eval.stacks.PlaceStack) (B : Nat) (p : eval.stacks.Pending)
+    (hok : StackOk s B) (hlt : s.top.val < B) (hB : B ≤ Usize.max) :
+    eval.stacks.PlaceStack.push s p ⦃ r => StackOk r B ∧ r.top.val = s.top.val + 1 ∧
+      stackOf r = stackOf s ++ [p] ⦄ :=
+  stack_push_room s B p hok hlt (by omega)
 
 theorem stack_push (s : eval.stacks.PlaceStack) (B : Nat) (p : eval.stacks.Pending)
     (hok : StackOk s B) (hlt : s.top.val < B) (hB : B < Usize.max) :

@@ -83,7 +83,7 @@ theorem firstRP_append {c : Ctx} {M : Memo} {a b : List Place} (ha : FirstRP c M
 
 section Reads
 
-variable {c : Ctx} {L : Limits} {M M' : Memo}
+variable {c : Ctx} {M M' : Memo}
 
 /-- The memo of the step extends the memo of the node: on the places the node has, they agree. -/
 theorem eqOn_of_ext (hext : ∀ x v, M x = some v → M' x = some v) {rs : List Place}
@@ -93,7 +93,7 @@ theorem eqOn_of_ext (hext : ∀ x v, M x = some v → M' x = some v) {rs : List 
   rw [hv, hext _ _ hv]
 
 /-- **The walk to an instance at a made path of a site**: its first missing read is a `ReadPlace`. -/
-theorem instanceAt_firstRP (hS : Setup c c.ann L) (hext : ∀ x v, M x = some v → M' x = some v)
+theorem instanceAt_firstRP (hS : Setup c c.ann) (hext : ∀ x v, M x = some v → M' x = some v)
     (hE : ∀ π o, M π = some o → EntryOk c π o) {q : Key} {i : Instance} {rs : List Place}
     (h : InstanceAt c M' q i rs) :
     ∀ {d : Nat}, Site c.prog c.evidence q d → c.PathMade q → FirstRP c M rs := by
@@ -207,7 +207,7 @@ theorem instanceAt_firstRP (hS : Setup c c.ann L) (hext : ∀ x v, M x = some v 
           exact firstRP_nil
 
 /-- **A path an amount reads**, of a site: its first missing read is a `ReadPlace`. -/
-theorem pathRead_firstRP (hS : Setup c c.ann L) (hext : ∀ x v, M x = some v → M' x = some v)
+theorem pathRead_firstRP (hS : Setup c c.ann) (hext : ∀ x v, M x = some v → M' x = some v)
     (hE : ∀ π o, M π = some o → EntryOk c π o) {q : Key} {o : Outcome} {rs : List Place}
     (h : PathRead c M' q o rs) {d : Nat} (hsite : Site c.prog c.evidence q d) : FirstRP c M rs := by
   cases h with
@@ -227,7 +227,7 @@ theorem pathRead_firstRP (hS : Setup c c.ann L) (hext : ∀ x v, M x = some v �
     cases hk
 
 /-- The paths an amount names, each of a site. -/
-theorem pathsReadW_firstRP (hS : Setup c c.ann L) (hext : ∀ x v, M x = some v → M' x = some v)
+theorem pathsReadW_firstRP (hS : Setup c c.ann) (hext : ∀ x v, M x = some v → M' x = some v)
     (hE : ∀ π o, M π = some o → EntryOk c π o) {wv : Outcome} {qs : List Key} {os : List Outcome}
     {rs : List Place} (h : PathsReadW c M' wv qs os rs)
     (hsite : ∀ q ∈ qs, ∃ d, Site c.prog c.evidence q d) : FirstRP c M rs := by
@@ -252,7 +252,7 @@ theorem sizePlaces_readPlace {names : List (Nat × Nat)} {os : List Outcome} {r 
 mutual
 
 /-- **The reads of a supplied value**: the first missing one is a `ReadPlace`. -/
-theorem readsSup_firstRP (hS : Setup c c.ann L) (hext : ∀ x v, M x = some v → M' x = some v)
+theorem readsSup_firstRP (hS : Setup c c.ann) (hext : ∀ x v, M x = some v → M' x = some v)
     (hE : ∀ π o, M π = some o → EntryOk c π o) {Φ : Ir.Frame} {i : Instance} {l : Nat} {Tm T : Ty}
     {rv : ReqVal} {rs : List Place} {o : Outcome} (h : ReadsSup c M' Φ i l Tm T rv rs o) :
     FirstRP c M rs := by
@@ -277,7 +277,7 @@ theorem readsSup_firstRP (hS : Setup c c.ann L) (hext : ∀ x v, M x = some v �
   | rowsInst _ => exact firstRP_nil
   | rowsRow => exact firstRP_nil
 
-theorem readsItems_firstRP (hS : Setup c c.ann L) (hext : ∀ x v, M x = some v → M' x = some v)
+theorem readsItems_firstRP (hS : Setup c c.ann) (hext : ∀ x v, M x = some v → M' x = some v)
     (hE : ∀ π o, M π = some o → EntryOk c π o) {Φ : Ir.Frame} {i : Instance} {l : Nat} {Tm : Ty}
     {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
     (h : ReadsItems c M' Φ i l Tm e xs rs os) : FirstRP c M rs := by
@@ -297,7 +297,7 @@ reads** (`hrd` of `nodeMemo_agrees_pass`, for the places the search opens frames
 opened at the first place the memo of its node misses among the reads of a step of the rule
 (`stepRes`), a step of `givenSupplied` there, and the memo of a node holds witnesses of exact records,
 entries their rules give. -/
-theorem frames_readPlace {w : World} {L : Limits} (hS : Setup w.ctx w.ctx.ann L)
+theorem frames_readPlace {w : World} (hS : Setup w.ctx w.ctx.ann)
     {R : Place → ARec} {ps : List Place} {m : Mode} {Φ : Ir.Frame} {l : Nat} {fb : Option Expr}
     {rv : ReqVal} (hb : Φ.instance.argument l = none)
     (hr : w.ctx.req (Φ.instance.path ++ [.label l]) = some rv)
@@ -366,8 +366,8 @@ theorem frames_readPlace {w : World} {L : Limits} (hS : Setup w.ctx w.ctx.ann L)
 
 /-- **`nodeMemo_agrees_pass` with `hrd` discharged** at a supplied `given`: the memo of every node of
 the search there agrees with `M0`. -/
-theorem nodeMemo_agrees_given {w : World} {A : Annotations} {L : Limits} (hP : PinPresent w A)
-    (hS : Setup w.ctx w.ctx.ann L)
+theorem nodeMemo_agrees_given {w : World} {A : Annotations} (hP : PinPresent w A)
+    (hS : Setup w.ctx w.ctx.ann)
     {nodes : List ir.program.Node} {heap : eval.heap.Heap} (hwf : WfHeap nodes heap)
     {R : Place → ARec} {ps : List Place} {Φ : Ir.Frame} {l : Nat} {fb : Option Expr} {rv : ReqVal}
     (hb : Φ.instance.argument l = none)

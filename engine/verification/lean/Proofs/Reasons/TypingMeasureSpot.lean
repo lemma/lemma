@@ -10,16 +10,16 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma Lemma.Ir Lemma.Proofs Lemma.L
 
 namespace Lemma.Link
 
-theorem measure_tyQ (P : Program) (A : Annotations) (L : Limits) (il : Nat) (c : Reason) :
-    TyQ P A L (.measure il) c ↔ P.MeasureFails il c := by
+theorem measure_tyQ (P : Program) (A : Annotations) (il : Nat) (c : Reason) :
+    TyQ P A (.measure il) c ↔ P.MeasureFails il c := by
   constructor
-  · rintro ⟨h, -, -⟩; exact h
+  · rintro ⟨h, -⟩; exact h
   · intro h
-    refine ⟨h, ?_, ?_⟩ <;> intro hh <;>
-      cases c <;> simp_all [Program.MeasureFails, Reason.InExpression, Reason.WalksExpression]
+    refine ⟨h, ?_⟩ <;> intro hh <;>
+      cases c <;> simp_all [Program.MeasureFails, Reason.WalksExpression]
 
-theorem measure_tyF (P : Program) (A : Annotations) (L : Limits) (il : Nat) (c : Reason) :
-    ¬ TyF P A L (.measure il) c := by
+theorem measure_tyF (P : Program) (A : Annotations) (il : Nat) (c : Reason) :
+    ¬ TyF P A (.measure il) c := by
   simp [TyF, Spot.Secondary]
 
 theorem mf_none {P : Program} {il : Nat} (h : P.measures[il]? = none) (c : Reason) :
@@ -90,7 +90,7 @@ def mtail (program : ir.program.Program) (i : Usize) (out : alloc.vec.Vec plan.r
     alloc.vec.Vec.push out4 r
 
 theorem measurePiece_proof : MeasurePiece := by
-  intro dd P A L rep hP hA hL i il hi out hout
+  intro dd P A rep hP hA i il hi out hout
   have hmax := usize_max_64 hP.1
   have hprog : ProgramRep dd.program P := rep.1
   obtain ⟨hp, hn, hC⟩ := rep_parts hP
@@ -123,8 +123,8 @@ theorem measurePiece_proof : MeasurePiece := by
         plan.reports.Reason.OwnNotLinked bl
       rw [ho]
       refine ⟨o, _, rfl, hv, ?_, ?_⟩
-      · refine (tyAre_cond_not (plan.reports.Spot.Measure i) (TyF P A L (.measure il))
-          plan.reports.Reason.OwnNotLinked .ownNotLinked trivial (measure_tyF P A L il _) bl
+      · refine (tyAre_cond_not (plan.reports.Spot.Measure i) (TyF P A (.measure il))
+          plan.reports.Reason.OwnNotLinked .ownNotLinked trivial (measure_tyF P A il _) bl
           (¬ P.Linked il) (by rw [hbl]; exact not_not.symm)).congr (fun c => ?_)
         rw [measure_tyQ, mf_own hown]
       · unfold tyRoomNew; split <;> simp
@@ -229,16 +229,16 @@ theorem measurePiece_proof : MeasurePiece := by
       obtain ⟨o5, ho5, hv5, hl5⟩ := cond_push_not o4 (by omega) (plan.reports.Spot.Measure i)
         plan.reports.Reason.DimensionTooLarge bw
       rw [ho5]
-      have hF := measure_tyF P A L il
-      have t1 := tyAre_cond (plan.reports.Spot.Measure i) (TyF P A L (.measure il)) plan.reports.Reason.FactorOutOfRange
+      have hF := measure_tyF P A il
+      have t1 := tyAre_cond (plan.reports.Spot.Measure i) (TyF P A (.measure il)) plan.reports.Reason.FactorOutOfRange
         .factorOutOfRange trivial (hF _) oor _ hoo
-      have t2 := tyAre_cond (plan.reports.Spot.Measure i) (TyF P A L (.measure il)) plan.reports.Reason.FactorExponentZero
+      have t2 := tyAre_cond (plan.reports.Spot.Measure i) (TyF P A (.measure il)) plan.reports.Reason.FactorExponentZero
         .factorExponentZero trivial (hF _) zr _ hzz
-      have t3 := tyAre_cond (plan.reports.Spot.Measure i) (TyF P A L (.measure il)) plan.reports.Reason.MeasureCycle
+      have t3 := tyAre_cond (plan.reports.Spot.Measure i) (TyF P A (.measure il)) plan.reports.Reason.MeasureCycle
         .measureCycle trivial (hF _) bm _ hbm
-      have t4 := tyAre_cond (plan.reports.Spot.Measure i) (TyF P A L (.measure il)) plan.reports.Reason.DimensionEmpty
+      have t4 := tyAre_cond (plan.reports.Spot.Measure i) (TyF P A (.measure il)) plan.reports.Reason.DimensionEmpty
         .dimensionEmpty trivial (hF _) be _ hdim.symm
-      have t5 := tyAre_cond_not (plan.reports.Spot.Measure i) (TyF P A L (.measure il))
+      have t5 := tyAre_cond_not (plan.reports.Spot.Measure i) (TyF P A (.measure il))
         plan.reports.Reason.DimensionTooLarge .dimensionTooLarge trivial (hF _) bw
         (∃ m, ¬ ((P.dim il) m).natAbs ≤ 1024) (by
           rw [hbw]; simp only [not_exists, not_not])

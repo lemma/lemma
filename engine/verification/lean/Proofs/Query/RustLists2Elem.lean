@@ -23,7 +23,7 @@ namespace Lemma.Link.QueryLists
 
 open Lemma.Link Lemma.Link.HeapSpec Lemma.Ir Lemma.Ir.RecordJoin
 open Lemma.Link.QueryTable Lemma.Link.QuerySearch Lemma.Link.Lists
-open Lemma.Link.QueryWorld (branch_ok' branch_err' from_residual_err')
+open Lemma.Link.WorldEnsure (from_halt)
 
 /-! ## The model -/
 
@@ -504,7 +504,7 @@ theorem element_keys_spec (atc : eval.query.astep.lists.At) {heap : eval.heap.He
         subst hρ
         exact hin
       obtain ⟨hrH, hrR, hrP, hrS⟩ := hroom hgiv
-      simp only [branch_ok', bind_ok]
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       have hrl : run.reads.val.length < Usize.max := by
         rw [hrun.1.length_eq]; omega
       obtain ⟨v1,read,hv1⟩ := spec_imp_exists (alloc.vec.Vec.push_spec run.reads p hrl)

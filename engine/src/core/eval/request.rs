@@ -6,9 +6,21 @@
 //! the first is the value of the key (the Lean request is a function of keys). Path ids are small
 //! and dense, so the first entry of a key is found in a table indexed by the key.
 
+use crate::eval::stacks::IdStack;
 use crate::eval::storage::{self, Stop, Storage};
 use crate::math::naturals;
 use crate::math::rationals::{self, Rational};
+
+/// The items of a list pushed on the stack of a walk, while the stack has room.
+fn push_items(work: &mut IdStack, items: &[usize]) -> Result<(), Stop> {
+    let mut i = 0;
+    while i < items.len() {
+        storage::room(work.len())?;
+        work.push(items[i]);
+        i += 1;
+    }
+    Ok(())
+}
 
 /// The units of the ratio.
 #[derive(Clone, Copy)]
@@ -97,6 +109,120 @@ impl Request {
         storage::reserve_index(host, &mut self.first, key)?;
         self.supply(key, value);
         Ok(())
+    }
+
+    /// Whether one step can read each value. A step adds at most eight cells for each row, item and
+    /// unit of the value it reads, and sixteen for each number.
+    pub fn step_room(&self) -> Result<(), Stop> {
+        let mut i = 0;
+        while i < self.values.len() {
+            self.value_room(&self.values[i])?;
+            i += 1;
+        }
+        Ok(())
+    }
+
+    /// Whether one step can read a value and the values inside it (`value_room` of each one). A
+    /// value with no value inside it needs no walk.
+    pub fn tree_room(&self, value: usize) -> Result<(), Stop> {
+        match &self.values[value] {
+            ReqVal::Range(_, _) | ReqVal::List(_) => self.nested_room(value),
+            single => self.value_room(single),
+        }
+    }
+
+    /// `tree_room` of a value with values inside it: a walk with a stack, which holds no more
+    /// values than the value has.
+    fn nested_room(&self, value: usize) -> Result<(), Stop> {
+        let mut work = IdStack::new();
+        work.push(value);
+        while !work.is_empty() {
+            let v = work.pop();
+            self.value_room(&self.values[v])?;
+            match &self.values[v] {
+                ReqVal::Range(a, b) => {
+                    storage::room(work.len())?;
+                    work.push(*a);
+                    work.push(*b);
+                }
+                ReqVal::List(items) => push_items(&mut work, items)?,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn value_room(&self, value: &ReqVal) -> Result<(), Stop> {
+        match value {
+            ReqVal::Rows(n) => storage::step_room(*n),
+            ReqVal::List(items) => self.items_room(items),
+            ReqVal::Amount(_, fs) => storage::step_room(fs.len()),
+            _ => Ok(()),
+        }
+    }
+
+    fn items_room(&self, items: &[usize]) -> Result<(), Stop> {
+        storage::step_room(items.len())?;
+        let mut units = 0;
+        let mut i = 0;
+        while i < items.len() {
+            units += self.item_units(items[i])?;
+            storage::step_room(units)?;
+            i += 1;
+        }
+        Ok(())
+    }
+
+    /// The number of units that an item of a list names.
+    fn item_units(&self, item: usize) -> Result<usize, Stop> {
+        match &self.values[item] {
+            ReqVal::Range(a, b) => Ok(self.amount_units(*a)? + self.amount_units(*b)?),
+            _ => self.amount_units(item),
+        }
+    }
+
+    /// The number of units that a value names when it is an amount.
+    fn amount_units(&self, value: usize) -> Result<usize, Stop> {
+        match &self.values[value] {
+            ReqVal::Amount(_, fs) => {
+                storage::step_room(fs.len())?;
+                Ok(fs.len())
+            }
+            _ => Ok(0),
+        }
+    }
+
+    /// The amounts of a value that can be read: itself, or an end of a range, or an item of a list or
+    /// an end of an item, in order.
+    pub fn amounts(&self, value: usize) -> Vec<usize> {
+        let mut found = Vec::new();
+        match &self.values[value] {
+            ReqVal::List(items) => {
+                let mut i = 0;
+                while i < items.len() {
+                    self.amounts_of_item(items[i], &mut found);
+                    i += 1;
+                }
+            }
+            _ => self.amounts_of_item(value, &mut found),
+        }
+        found
+    }
+
+    /// The amounts of a value that is no list.
+    fn amounts_of_item(&self, value: usize, found: &mut Vec<usize>) {
+        match &self.values[value] {
+            ReqVal::Amount(_, _) => found.push(value),
+            ReqVal::Range(a, b) => {
+                if matches!(self.values[*a], ReqVal::Amount(_, _)) {
+                    found.push(*a);
+                }
+                if matches!(self.values[*b], ReqVal::Amount(_, _)) {
+                    found.push(*b);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// The index of the first entry of a key.

@@ -81,12 +81,13 @@ def amCont (reads : alloc.vec.Vec eval.outcome.Place) (os : alloc.vec.Vec eval.o
   | .Err p => ok (ControlFlow.done (eval.outcome.Stepped.Need p 0#usize, heap1))
 
 /-- The body of the loop over the factors, for a factor that there is. -/
-theorem am_body_eq (ctx : eval.context.Ctx) (memo : eval.outcome.Memo) (s : eval.given.Sup)
+theorem am_body_eq (ctx : eval.context.Ctx) (memo : eval.outcome.Memo) (known : eval.given.KnownPaths)
+    (s : eval.given.Sup)
     (n : math.rationals.Rational) (fs : Slice eval.request.ReqFactor) (heap : eval.heap.Heap)
     (reads : alloc.vec.Vec eval.outcome.Place) (os : alloc.vec.Vec eval.outcome.Outcome) (i : Usize)
     (f : eval.request.ReqFactor) (hlt : i.val < fs.val.length) (hf : fs.val[i.val]? = some f) :
-    eval.given.reads_amount_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo s n fs heap reads os i = (do
-      let (r, heap1) ← eval.given.read_factor ctx heap memo s f.path
+    eval.given.reads_amount_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo known s n fs heap reads os i = (do
+      let (r, heap1) ← eval.given.read_factor ctx heap memo known s f.path
       amCont reads os i r heap1) := by
   have hcmp : i < Slice.len fs := by
     have := Slice.len_val fs
@@ -98,19 +99,20 @@ theorem am_body_eq (ctx : eval.context.Ctx) (memo : eval.outcome.Memo) (s : eval
   rfl
 
 /-- The body of the loop, when every factor has been read: the rest of the rule. -/
-theorem am_end_ok (ctx : eval.context.Ctx) (memo : eval.outcome.Memo) (s : eval.given.Sup)
+theorem am_end_ok (ctx : eval.context.Ctx) (memo : eval.outcome.Memo) (known : eval.given.KnownPaths)
+    (s : eval.given.Sup)
     (n : math.rationals.Rational) (fs : Slice eval.request.ReqFactor) (heap : eval.heap.Heap)
     (reads : alloc.vec.Vec eval.outcome.Place) (os : alloc.vec.Vec eval.outcome.Outcome) (i : Usize)
     (hge : fs.val.length ≤ i.val) :
     (∀ y, eval.given.amount_sizes ctx heap memo s n fs { reads := reads, outcomes := os } = ok y →
-      eval.given.reads_amount_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo s n fs heap reads os i = ok (ControlFlow.done y)) ∧
-    (∀ r, eval.given.reads_amount_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo s n fs heap reads os i = ok r →
+      eval.given.reads_amount_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo known s n fs heap reads os i = ok (ControlFlow.done y)) ∧
+    (∀ r, eval.given.reads_amount_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo known s n fs heap reads os i = ok r →
       ∃ y, eval.given.amount_sizes ctx heap memo s n fs { reads := reads, outcomes := os } = ok y ∧
         r = ControlFlow.done y) := by
   have hcmp : ¬ i < Slice.len fs := by
     have := Slice.len_val fs
     scalar_tac
-  have hbody : eval.given.reads_amount_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo s n fs heap reads os i = (do
+  have hbody : eval.given.reads_amount_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo known s n fs heap reads os i = (do
       let (s1, heap1) ← eval.given.amount_sizes ctx heap memo s n fs
         { reads := reads, outcomes := os }
       ok (ControlFlow.done (s1, heap1))) := by

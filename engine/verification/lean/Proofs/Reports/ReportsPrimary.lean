@@ -135,18 +135,12 @@ end Primary
 /-- Every program that is not planned has a primary report. -/
 theorem reportsPrimary : ReportsPrimary := by
   refine reportsPrimary_of_unsupported (reportsComplete_of failsComplete) ?_
-  intro P A L r hr hs hu
-  have hT : ¬ P.TooManyOccurrences A := by
-    obtain ⟨-, hfil, -, -⟩ := hr
-    apply hfil
-    rcases r with ⟨sp, k, c, b⟩
-    cases k <;> cases sp <;> cases c <;> simp only [Primary.RankUnsupportedReport] at hu <;>
-      simp [Reason.InExpression]
+  intro P A r hr hs hu
   rcases r with ⟨sp, k, c, b⟩
   cases k <;> cases sp <;> cases c <;> simp only [Primary.RankUnsupportedReport] at hu
   · obtain ⟨D, m, hD, hm, hU⟩ := hu
-    exact Primary.noType_member hD hm (Primary.rankUnsupported_not_has hU) hT
+    exact Primary.noType_member hD hm (Primary.rankUnsupported_not_has hU)
   · obtain ⟨D, t, r, hD, ht, hm, hr2, hu2, hU⟩ := hu
-    exact Primary.noType_size hD ht hm hr2 hu2 (Primary.rankUnsupported_not_has hU) hT
+    exact Primary.noType_size hD ht hm hr2 hu2 (Primary.rankUnsupported_not_has hU)
 
 end Lemma.Ir

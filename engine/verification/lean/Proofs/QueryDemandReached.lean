@@ -28,14 +28,14 @@ namespace Demand
 
 open Ren FramesSitedProof QueryDepthW QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits} {ch : Key → Key}
+variable {w : World} {A : Annotations} {ch : Key → Key}
 
 /-! ## The application of the evidence -/
 
 /-- An occurrence is in a root of its definition whose owner is the owner of the occurrence, in the
 body of no list operator when it binds nothing. -/
 theorem occR_root {P : Program} {d : Nat} {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)}
-    {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann} (h : OccR P A d Γ ns ops oe ow e a) :
+    {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann} (h : OccR P A d Γ ops oe ow e a) :
     ¬ e.IsSizeOf → ∃ D, P.definitions[d]? = some D ∧ ∃ r ∈ D.rootsOf A d, r.1 = ow ∧
       ∃ (F : Nat) (b : Bool), (e, F, b, a) ∈ Expr.occ 0 r.2.2 r.2.1 ∧ (ns = [] → b = false) := by
   have hne : ∀ {e : Expr} {p : Expr}, p ∈ e.parts → ¬ e.IsSizeOf := by
@@ -90,7 +90,7 @@ theorem occR_root {P : Program} {d : Nat} {Γ : Scope} {ns : List Nat} {ops : Li
 
 /-- **An application at a good place that binds nothing is the application of the evidence of its
 name in the frame of its owner.** -/
-theorem app_evidence (hS : Setup w.ctx A L) {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
+theorem app_evidence (hS : Setup w.ctx A) {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
     (hg : GoodP w A ⟨Φ, .apply f n args⟩) (hpos : Φ.positions = []) :
     w.ctx.evidence.application Φ.instance.definition n = some (Φ.owner, .apply f n args) := by
   obtain ⟨⟨r0, l0, d1, Γ, ns, ops, a, hd1, hoccR, hFT, -⟩, -⟩ := hg.inv
@@ -117,7 +117,7 @@ theorem app_evidence (hS : Setup w.ctx A L) {Φ : Frame} {f n : Nat} {args : Lis
 
 /-- The instance that an application makes at a sited path is reached, when the instance of its
 frame is reached at a sited path. -/
-theorem reach_app (hS : Setup w.ctx A L) {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
+theorem reach_app (hS : Setup w.ctx A) {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
     (hg : GoodP w A ⟨Φ, .apply f n args⟩)
     (hi : Sited w Φ.instance.path → ∃ rs, AInstanceAt w Φ.instance.path Φ.instance rs)
     (hm : MayOut w ⟨Φ, .apply f n args⟩ (.val (.inst (.mk f (Φ.instance.path ++
@@ -165,7 +165,7 @@ theorem rows_depth (N : Nat) (ts : List Thunk)
 
 /-- A row that the request gives of a list of the instance of a good `given` is reached, when the
 instance is reached at a sited path. -/
-theorem reach_row (E : Env w A L) {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition}
+theorem reach_row (E : Env w A) {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition}
     {m : MemberDecl} {dd n : Nat} (hg : GoodP w A ⟨Φ, .given l fb⟩)
     (hi : Sited w Φ.instance.path → ∃ rs, AInstanceAt w Φ.instance.path Φ.instance rs)
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
@@ -210,14 +210,14 @@ theorem reach_row (E : Env w A L) {Φ : Frame} {l : Nat} {fb : Option Expr} {D :
 the instance is reached at a sited path. -/
 theorem reach_sup {c : Ctx} {Φ : Frame} {l : Nat} {D : Definition} {m : MemberDecl} {dd : Nat}
     (hms : MS c.evidence Φ.instance.definition Φ.instance.path)
-    (hi : Sited (c.widening A L) Φ.instance.path →
-      ∃ rs, AInstanceAt (c.widening A L) Φ.instance.path Φ.instance rs)
+    (hi : Sited (c.widening A) Φ.instance.path →
+      ∃ rs, AInstanceAt (c.widening A) Φ.instance.path Φ.instance rs)
     (hb : Φ.instance.argument l = none)
     (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (hT : m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd))
-    (hs : (c.widening A L).Unsettled Φ l m.ty)
-    (hN : Key.rows (Φ.keyOf l ++ [.position 0]) ≤ (c.widening A L).rowLimit) :
-    Ren.Reached (c.widening A L) (Φ.keyOf l ++ [.position 0]) dd := by
+    (hs : (c.widening A).Unsettled Φ l m.ty)
+    (hN : Key.rows (Φ.keyOf l ++ [.position 0]) ≤ (c.widening A).rowLimit) :
+    Ren.Reached (c.widening A) (Φ.keyOf l ++ [.position 0]) dd := by
   rcases hs with ⟨k, hk, hreq, hnf, hko⟩ | ⟨rv, f, -, hsh, hf, -⟩
   · obtain ⟨p, l', d', D', m', hkp, hsp, hD', hm', hge⟩ := hnf
     obtain ⟨a, b, rfl, ha, hb'⟩ := matches_append (show Key.Matches
@@ -237,18 +237,18 @@ theorem reach_sup {c : Ctx} {Φ : Frame} {l : Nat} {D : Definition} {m : MemberD
     obtain ⟨rs, hI⟩ := hi ⟨a, _, ha, hsp⟩
     have hnf : c.evidence.KeyOfNoFallback c.prog (a ++ [.label l]) :=
       ⟨a, l, _, D, m, rfl, hsp, hD, hm, hge⟩
-    have hs' : (c.widening A L).Unsettled (Φ.instance.frame l) l m.ty := by
+    have hs' : (c.widening A).Unsettled (Φ.instance.frame l) l m.ty := by
       left
       exact ⟨a ++ [.label l], (by simpa [Frame.keyOf, Instance.frame, Frame.instance] using hk),
         hreq, hnf, hko⟩
-    have hO : MayOut (c.widening A L) ⟨Φ.instance.frame l, .given l none⟩
+    have hO : MayOut (c.widening A) ⟨Φ.instance.frame l, .given l none⟩
         (.val (.list [.ready (.inst (.mk dd (Φ.instance.path ++ [.label l, .position 0]) []))])) := by
       have := MayOut.step (M := fun _ => none)
-        (AStep.supplied (w := c.widening A L) (Φ := Φ.instance.frame l) (fb := none) hb hD hm hs'
+        (AStep.supplied (w := c.widening A) (Φ := Φ.instance.frame l) (fb := none) hb hD hm hs'
           (Supplied.rows hT hN))
         (by simp)
       simpa [Frame.keyOf, Instance.frame, Frame.instance] using this
-    have ht : ElemFrom (c.widening A L) ⟨Φ.instance.frame l, m.expr⟩
+    have ht : ElemFrom (c.widening A) ⟨Φ.instance.frame l, m.expr⟩
         (.ready (.inst (.mk dd (Φ.instance.path ++ [.label l, .position 0]) []))) := by
       rw [hge]
       exact ElemFrom.list hO rfl (List.mem_singleton_self _)
@@ -293,8 +293,8 @@ theorem rootsReached_row {p : Key} (h : RootsReached w p) (l j : Nat) :
   · omega
 
 /-- **The widening world keeps the check of the reached roots.** -/
-theorem worldCheck_reach {c : Ctx} (hS : Setup c A L) :
-    WorldCheck (c.widening A L) A (Reach (c.widening A L)) := by
+theorem worldCheck_reach {c : Ctx} (hS : Setup c A) :
+    WorldCheck (c.widening A) A (Reach (c.widening A)) := by
   have E := env_widening hS
   have R := worldCheck_region E
   exact
@@ -314,7 +314,7 @@ theorem worldCheck_reach {c : Ctx} (hS : Setup c A L) :
       have hkey : Φ.keyOf l ++ [Segment.position 0] =
           Φ.instance.path ++ [Segment.label l, Segment.position 0] := by
         simp [Frame.keyOf]
-      have hR : IsRoot (c.widening A L) (Φ.keyOf l ++ [Segment.position 0]) dd :=
+      have hR : IsRoot (c.widening A) (Φ.keyOf l ++ [Segment.position 0]) dd :=
         ⟨Φ, l, D, m, rfl, hI.1.1, hD, hm, hT, hs⟩
       refine ⟨hReg, fun _ => hrch, fun k hk => ?_⟩
       change RootAt (Φ.keyOf l ++ [Segment.position 0]) k at hk
@@ -333,13 +333,13 @@ theorem worldCheck_reach {c : Ctx} (hS : Setup c A L) :
 
 /-! ## The swap -/
 
-theorem sited_shift (E : Env w A L) {R R' : Key} {dd : Nat} (hc : OneClass w R R' dd) {x : Key}
+theorem sited_shift (E : Env w A) {R R' : Key} {dd : Nat} (hc : OneClass w R R' dd) {x : Key}
     (h : Sited w (R' ++ x)) : Sited w (R ++ x) := by
   obtain ⟨q, d, hm, hs⟩ := h
   obtain ⟨k', hk', hsk⟩ := key_shift hc.root2 hc.root1 E.openKey hm
   exact ⟨k', d, hk', by simpa using hsk [] d (by simpa using hs)⟩
 
-theorem reached_swap (E : Env w A L) {R R' : Key} {dd d : Nat} (hc : OneClass w R R' dd) {y : Key}
+theorem reached_swap (E : Env w A) {R R' : Key} {dd d : Nat} (hc : OneClass w R R' dd) {y : Key}
     (h : Ren.Reached w (R ++ y) d) : Ren.Reached w (R' ++ y) d := by
   obtain ⟨rs, hA⟩ := h
   obtain ⟨rs0, rs1, rs2, heq, hfix, hbl, hoi, h'⟩ := aInst_swap E.hyp (E.wlaws hc) hc E.openKey hA
@@ -352,7 +352,7 @@ section Swap
 
 variable {R R' : Key} {dd : Nat}
 
-theorem reach_inst_swap (E : Env w A L) (hc : OneClass w R R' dd) (hR' : RootsOK w R')
+theorem reach_inst_swap (E : Env w A) (hc : OneClass w R R' dd) (hR' : RootsOK w R')
     (hRR : RootsReached w R') {i : Instance} (h : (Reach w).inst i) (ho : oI (Below R R) i) :
     (Reach w).inst (rI (swapK R R') i) := by
   obtain ⟨hreg, hsit, hrr⟩ := h
@@ -376,7 +376,7 @@ theorem reach_inst_swap (E : Env w A L) (hc : OneClass w R R' dd) (hR' : RootsOK
 
 /-- **The swap of a root for a root of its class whose roots are roots and reached keeps the check
 of the reached roots of a frame that holds only keys below the root.** -/
-theorem reach_swap (E : Env w A L) (hc : OneClass w R R' dd) (hR' : RootsOK w R')
+theorem reach_swap (E : Env w A) (hc : OneClass w R R' dd) (hR' : RootsOK w R')
     (hRR : RootsReached w R') {Φ : Frame} (h : HoldF (Reach w) Φ) (ho : oF (Below R R) Φ) :
     HoldF (Reach w) (rF (swapK R R') Φ) :=
   hold_rF (fun _ hi hoi => reach_inst_swap E hc hR' hRR hi hoi)
@@ -399,10 +399,10 @@ theorem rootAt_of_prefix {R k : Key} {dd : Nat} (hR : IsRoot w R dd) (hp : R <+:
 the root is on the path of the frame, so reached, and so is its representative (`OneClass`), whose
 instance `AInstanceAt` reaches satisfies the check. In the widening world the representatives need
 no premise. -/
-theorem reps_reach {c : Ctx} (hS : Setup c A L) (hch : ClassChoice (c.widening A L) ch) {R : Key}
-    {dd : Nat} {Φ : Frame} (hR : IsRoot (c.widening A L) R dd)
-    (hF : HoldF (Reach (c.widening A L)) Φ) (ho : oF (Below R R) Φ) :
-    RootsOK (c.widening A L) (ch R) ∧ RootsReached (c.widening A L) (ch R) := by
+theorem reps_reach {c : Ctx} (hS : Setup c A) (hch : ClassChoice (c.widening A) ch) {R : Key}
+    {dd : Nat} {Φ : Frame} (hR : IsRoot (c.widening A) R dd)
+    (hF : HoldF (Reach (c.widening A)) Φ) (ho : oF (Below R R) Φ) :
+    RootsOK (c.widening A) (ch R) ∧ RootsReached (c.widening A) (ch R) := by
   have E := env_widening hS
   have hp : R <+: Φ.instance.path := (oI_path _ ((oF_iff _ Φ).1 ho).1).elim id id
   obtain ⟨hn, ht⟩ := rootAt_of_prefix hR hp
@@ -418,8 +418,8 @@ theorem reps_reach {c : Ctx} (hS : Setup c A L) (hch : ClassChoice (c.widening A
 
 /-- The check of the reached roots is a check that the demand of the widening world keeps, at every
 root. -/
-theorem demCheck_reach {c : Ctx} (hS : Setup c A L) (hch : ClassChoice (c.widening A L) ch)
-    {M : Key → Prop} : DemCheck (c.widening A L) A ch (Reach (c.widening A L)) M where
+theorem demCheck_reach {c : Ctx} (hS : Setup c A) (hch : ClassChoice (c.widening A) ch)
+    {M : Key → Prop} : DemCheck (c.widening A) A ch (Reach (c.widening A)) M where
   world := worldCheck_reach hS
   region h := reach_region h
   swap _ hR _ hF ho :=
@@ -450,21 +450,21 @@ variable {c : Ctx} {es : List Entry} {e : Entry}
 
 /-- **The frame of every entry of an answer of `total` satisfies the check of the answers in the
 widening world.** -/
-theorem entry_reachA (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : HoldF (ReachA (c.widening A L)) e.place.frame := by
+theorem entry_reachA (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) : HoldF (ReachA (c.widening A)) e.place.frame := by
   have hA := hT.1
   have E := env_widening hS
-  refine hold_all' (C := ReachA (c.widening A L)) hA (TotalLaw.placedIn hT)
+  refine hold_all' (C := ReachA (c.widening A)) hA (TotalLaw.placedIn hT)
     (HoldI.mk ⟨⟨ms_root c, fun _ h => no_root_nil h⟩, fun _ => ⟨[], AInstanceAt.root⟩⟩ (by simp))
     (fun i x hi hM hF => ?_) (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial)
     _ _ (List.mem_iff_getElem?.mp he).choose_spec
   have hmem := List.mem_of_getElem? hi
   obtain ⟨⟨Φ, ex⟩, o, rds⟩ := x
-  have hg : GoodP (c.widening A L) A ⟨Φ, ex⟩ :=
-    answer_good_widening hS (chOf c A L) hT _ hmem
+  have hg : GoodP (c.widening A) A ⟨Φ, ex⟩ :=
+    answer_good_widening hS (chOf c A) hT _ hmem
   have hdep := answer_depth hS hT _ hmem
   have hs := hA.2 i _ hi
-  refine step_hold (C := ReachA (c.widening A L))
+  refine step_hold (C := ReachA (c.widening A))
     ⟨⟨ms_root c, fun _ h => no_root_nil h⟩, fun _ => ⟨[], AInstanceAt.root⟩⟩ ?_ ?_
     (fun _ _ _ _ _ _ _ => trivial) hM hF hs
   · intro f n args hx
@@ -472,11 +472,11 @@ theorem entry_reachA (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
     subst hx
     have hI := hF.instance'.holds
     cases hs
-    have hm : MayOut (c.widening A L) ⟨Φ, .apply f n args⟩ _ :=
+    have hm : MayOut (c.widening A) ⟨Φ, .apply f n args⟩ _ :=
       MayOut.step (M := fun _ => none)
         (AStep.step Step.apply (by simp [Place.IsElement]) (by simp [Expr.bodyOp?]) hdep) (by simp)
-    exact ⟨⟨ms_apply (w := c.widening A L) hS hg hI.1.1, fun k hk => hI.1.2 k (rootAt_app hk).2⟩,
-      reach_app (w := c.widening A L) hS hg hI.2 hm⟩
+    exact ⟨⟨ms_apply (w := c.widening A) hS hg hI.1.1, fun k hk => hI.1.2 k (rootAt_app hk).2⟩,
+      reach_app (w := c.widening A) hS hg hI.2 hm⟩
   · intro l fb D m dd n hx hD hm hTy hb hr j hj
     simp only at hx
     subst hx
@@ -489,9 +489,9 @@ theorem entry_reachA (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
 
 /-- **The entry frame invariant**: the frame of every entry of an answer of `total` satisfies the check
 of the reached roots in the widening world. -/
-theorem entry_reach (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : HoldF (Reach (c.widening A L)) e.place.frame :=
-  hold_monoF (C := ReachA (c.widening A L)) (C' := Reach (c.widening A L))
+theorem entry_reach (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) : HoldF (Reach (c.widening A)) e.place.frame :=
+  hold_monoF (C := ReachA (c.widening A)) (C' := Reach (c.widening A))
     (fun _ hi => ⟨⟨hi.1.1, fun n hn => (hi.1.2 n hn).elim, fun n hn => (hi.1.2 n hn).elim⟩, hi.2,
       fun n hn => (hi.1.2 n hn).elim⟩)
     (fun _ _ hi _ n hn => (hi.1.2 n hn).elim) (entry_reachA hS hT he)
@@ -501,10 +501,10 @@ theorem entry_reach (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) 
 /-- **Safety of `class_root` in the widening world**: from the place of an entry of an answer
 of `total`, for every place that `query` asks for, every root that canonicalizing it meets is a
 root and is reached. -/
-theorem demand_reached (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) (hch : ClassChoice (c.widening A L) ch) {σ : Place} {R : Key}
-    (h : DemRaw (c.widening A L) ch e.place σ) (hm : Meets (c.widening A L) ch 0 σ R) :
-    ∃ dd, IsRoot (c.widening A L) R dd ∧ Ren.Reached (c.widening A L) R dd :=
+theorem demand_reached (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) (hch : ClassChoice (c.widening A) ch) {σ : Place} {R : Key}
+    (h : DemRaw (c.widening A) ch e.place σ) (hm : Meets (c.widening A) ch 0 σ R) :
+    ∃ dd, IsRoot (c.widening A) R dd ∧ Ren.Reached (c.widening A) R dd :=
   have D := demCheck_reach hS hch (M := fun _ => True)
   meets_reach D hm (fun _ _ => trivial) (hold_demRaw (env_widening hS) hch D
     (answer_good_widening hS _ hT e he) (fun _ _ _ _ => trivial) (entry_reach hS hT he) h)

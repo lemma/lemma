@@ -136,7 +136,7 @@ theorem card_le_framesOfP (hsc : Scoped w.ctx.prog A) {N : Nat} {S T : Finset In
       makerSlotP_spec (Finset.mem_filter.mp hj).2
     have hf : f = d := by rw [← hjd, hj']; rfl
     subst hf
-    obtain ⟨-, -, p, Γ, ns, ops, a, hp, ho, -, -⟩ := (by cases hg with | mk ht _ => exact ht :
+    obtain ⟨-, -, p, Γ, ops, a, hp, ho, -, -⟩ := (by cases hg with | mk ht _ => exact ht :
       ∃ r l, TiedW w A ρ r l)
     obtain ⟨D, hD, hk⟩ := occR_key ho
     subst hp
@@ -466,7 +466,7 @@ theorem chainsHold_tails (M : Memo) (π : Place) : ChainsHold ChainTails M π :=
 theorem chainFrames_of_paths (h : ChainPaths w A) : ChainFrames w A := by
   intro π M rs o hπ hel hch hs hv
   obtain ⟨L, H⟩ := RankPrefix.reached_hyp hπ
-  have hsc := H.setup.planned.haccepted.hscope
+  have hsc := H.setup.planned.hscope
   have hg := reached_good hπ
   have hO := (QueryDepthW.Rank.stepR H hs hg (RankPrefix.rkMemo_of H hv)).2
   obtain ⟨c, L', hS, hw, hmade⟩ := chainsHold_madeC hπ hs hv

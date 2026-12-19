@@ -17,7 +17,6 @@ theorem step_map_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.Hea
     (frame operator body v n : Usize) (x : Value) (ts : List Ir.Thunk) (op be : Expr) (Φ : Frame)
     (hprog : WfExprs nodes)
     (hlen : heap0.cells.val.length + 4 * ts.length < Usize.max)
-    (hnl : ts.length < nameLimit)
     (hΦ : FrameRep nodes heap0 frame.val Φ) (hop : ExprRep nodes operator.val op)
     (hbody : ExprRep nodes body.val be)
     (hx : ValueRep nodes heap0 v.val x) (hts : x.asList? = some ts)
@@ -52,7 +51,7 @@ theorem step_map_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.Hea
       have hl2 : h1.cells.val.length + 2 ≤ Usize.max := by
         have := hg1.2.2.1; have := hgp.2.2.1; omega
       have hfe := frame_extend_spec h1 frame operator t k' Φ op ts[k.val] (k.val + 1)
-        hg1.2.1 hprog hl2 hΦ' hop hT ⟨hk', by show k.val + 1 < 4294967296; unfold nameLimit at hnl; omega⟩
+        hg1.2.1 hprog hl2 hΦ' hop hT (hk' ▸ WordRep.of_val k')
       step with hfe as ⟨f, h2, hg2, hfr⟩
       have hl3 : h2.cells.val.length + 2 ≤ Usize.max := by
         have := hg2.2.2.1; have := hg1.2.2.1; have := hgp.2.2.1; omega
@@ -175,7 +174,7 @@ theorem step_map_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
             have := hroom.traversal hvx hx'
             omega
           have hloop := step_map_loop_spec heap1 place.frame place.expr b v n x ts' (.map le be) be Φ
-            hprog hlen1 (by unfold nameLimit; omega) hΦ hop hbe hvx hx' hn heap1
+            hprog hlen1 hΦ hop hbe hvx hx' hn heap1
             (alloc.vec.Vec.new Usize) 0#usize (by simp) ((Grew.refl hwf).mono (by simp))
             (by simp [ids])
           step with hloop as ⟨heap2, thunks, hg2, hth⟩
@@ -185,7 +184,7 @@ theorem step_map_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
             omega
           have hlt2 := hth.length_eq
           simp only [ids, List.length_map, List.length_mapIdx] at hlt2
-          have hl30 : thunks.val.length ≤ 2 ^ 30 := by omega
+          have hl30 : thunks.val.length ≤ (Usize.max / 64) := by omega
           have hvl := value_list_spec heap2 thunks _ hg2.2.1 hl2 hl30 hth
           step with hvl as ⟨i, heap3, hg3, hvr⟩
           have hg4 : Grew nodes heap1 heap3 (4 * ((x.asList?).getD []).length + 1) := by
@@ -200,15 +199,15 @@ theorem step_map_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
 
 
 /-- The memo, the heap and the table of a rule's environment. -/
-theorem stepEnv_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es) :
+theorem stepEnv_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
     MemoReads ctx.program.exprs.nodes.val heap memo es ∧
     WfHeap ctx.program.exprs.nodes.val heap ∧ WfExprs ctx.program.exprs.nodes.val :=
   ⟨hE.memoReads, hE.2.1.2.2.1, hE.2.1.1.1⟩
 
 /-- A rule that returns `ok` ends in a heap that extends the heap, with the result of the rule. -/
 theorem stepAt_map : StepRefines.map := by
-  rintro ctx heap c L memo es place π hE hpl hfam - - -
+  rintro ctx heap c memo es place π hE hpl hfam - - -
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   obtain ⟨Φ, e⟩ := π
   cases e <;> simp only [Fam.map] at hfam

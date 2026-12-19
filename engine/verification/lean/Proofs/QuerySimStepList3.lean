@@ -71,15 +71,6 @@ theorem pres_setup {w : World} {Ψ : Frame} {l x : Expr} (hp : MayBePresent w �
   have hr := memo1_hr hm [⟨Ψ, l⟩]
   exact ⟨⟨_, MayOut.step hA' hr, hpr⟩, MayRead'.step hA' hr (by simp)⟩
 
-/-- An outcome with no value nests within any limit. -/
-theorem p5_noValue_depth {o : Outcome} {n : Nat} (h : o.NoValue) : o.DepthLE n := by
-  cases o with
-  | val v => exact absurd rfl (h v)
-  | violation => trivial
-
-theorem p5_present_depth {o : Outcome} {n : Nat} (h : o.HasPresent) : o.DepthLE n :=
-  p5_noValue_depth (hasPresent_noValue h)
-
 /-- The violation `present` of a frame has a `present` source. -/
 theorem p5_raise_present (c : Ctx) (Ψ : Frame) : (c.raise Ψ .present).HasPresent :=
   ⟨⟨c.subject Ψ, .present⟩, by simp [Ctx.raise, Outcome.sources], rfl⟩
@@ -108,17 +99,17 @@ theorem pres_setupC {w : World} {Ψ : Frame} {l x b : Expr} (hp : MayBePresent w
 /-- The rule of a list operator in the target, when its list does not change. -/
 theorem p5_step {w : World} {M : Memo} {Ψ : Frame} {x l b : Expr} {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Ψ, x⟩ rs o) (hne : ∀ k, x ≠ .binder k) (hb : x.bodyOp? = some (l, b))
-    (hch : ¬ w.Changes ⟨Ψ, l⟩) (hd : o.DepthLE w.depthLimit) : AStep w M ⟨Ψ, x⟩ rs o :=
+    (hch : ¬ w.Changes ⟨Ψ, l⟩) : AStep w M ⟨Ψ, x⟩ rs o :=
   AStep.step h (notElem hne) (fun l' b' hb' => by
     rw [hb] at hb'
     cases hb'
-    exact hch) hd
+    exact hch)
 
 /-- The rule of an operator with no body in the target. -/
 theorem p5_stepN {w : World} {M : Memo} {Ψ : Frame} {x : Expr} {rs : List Place} {o : Outcome}
-    (h : Step w.ctx M ⟨Ψ, x⟩ rs o) (hne : ∀ k, x ≠ .binder k) (hb : x.bodyOp? = none)
-    (hd : o.DepthLE w.depthLimit) : AStep w M ⟨Ψ, x⟩ rs o :=
-  AStep.step h (notElem hne) (p3_noChange (π := ⟨Ψ, x⟩) hb) hd
+    (h : Step w.ctx M ⟨Ψ, x⟩ rs o) (hne : ∀ k, x ≠ .binder k) (hb : x.bodyOp? = none) :
+    AStep w M ⟨Ψ, x⟩ rs o :=
+  AStep.step h (notElem hne) (p3_noChange (π := ⟨Ψ, x⟩) hb)
 
 /-- The body of a list operator at an element of a list that may have a `present` source relates
 to its body at the unknown element, which it reads. -/
@@ -165,10 +156,10 @@ theorem pick_forced {w : World} {Ψ : Frame} {x l : Expr} {M : Memo} {t : Thunk}
 /-- A forced element of a related list: the target forces the related element, read after `pre`. -/
 theorem forced_rel {w : World} {π : Place} {pre : List Place} {M : Memo} {t t' : Thunk}
     {rt : List Place} {o : Outcome} (htr : TRel w t t') (hF : Forces M t rt o)
-    (hcov : HCov w M rt) (htd : ∀ v, t' = .ready v → Value.DepthLE w.depthLimit v)
+    (hcov : HCov w M rt)
     (hft : ∀ e Ψt, t' = .pending e Ψt → ∀ o', MayOut w ⟨Ψt, e⟩ o' →
       ∀ t₀, ElemFrom w ⟨Ψt, e⟩ t₀ → ElemFrom w π t₀)
-    (hA : ∀ M' rt' o', o'.DepthLE w.depthLimit → Forces M' t' rt' o' →
+    (hA : ∀ M' rt' o', Forces M' t' rt' o' →
       AStep w M' π (pre ++ rt') o') :
     Covered w π o ∧ (∀ r ∈ rt, ∃ r', PRel w r r' ∧ MayRead' w π r') ∧
       ∀ r ∈ pre, MayRead' w π r := by
@@ -178,7 +169,7 @@ theorem forced_rel {w : World} {π : Place} {pre : List Place} {M : Memo} {t t' 
       cases htr with
       | same => exact ⟨v, rfl, .same⟩
       | ready h => exact ⟨_, rfl, h⟩
-    have hA' := hA (fun _ => none) [] (.val v') (htd _ rfl) .ready
+    have hA' := hA (fun _ => none) [] (.val v') .ready
     have hr : ∀ r ∈ pre ++ [], ∀ x, (fun _ => none : Memo) r = some x → MayOut w r x := by
       intro r _ x hx; cases hx
     exact ⟨Or.inl ⟨_, MayOut.step hA' hr, .val hvv⟩, by simp,
@@ -189,11 +180,11 @@ theorem forced_rel {w : World} {π : Place} {pre : List Place} {M : Memo} {t t' 
       | same => exact ⟨_, rfl, .same⟩
       | pending h => exact ⟨_, rfl, h⟩
     have hc := hcov _ (by simp) _ hM ⟨Ψt, e⟩ ⟨rfl, hΦt⟩
-    have hA'' : ∀ o', o'.DepthLE w.depthLimit → AStep w (memo1 ⟨Ψt, e⟩ o') π (pre ++ [⟨Ψt, e⟩]) o' :=
-      fun o' hd => hA _ _ _ hd (.pending (memo1_self _ o'))
+    have hA'' : ∀ o', AStep w (memo1 ⟨Ψt, e⟩ o') π (pre ++ [⟨Ψt, e⟩]) o' :=
+      fun o' => hA _ _ _ (.pending (memo1_self _ o'))
     obtain ⟨o', ho'⟩ := Covered.exists_mayOut hc
     obtain ⟨hcv, hrd⟩ := single_lift hA'' (by simp) (fun _ => hft _ _ rfl o' ho') hc
-    refine ⟨hcv, fun r hr => ?_, fun r hr => MayRead'.step (hA'' o' (MayOut.depth ho'))
+    refine ⟨hcv, fun r hr => ?_, fun r hr => MayRead'.step (hA'' o')
       (memo1_hr ho' _) (by simp [hr])⟩
     simp only [List.mem_singleton] at hr
     subst hr

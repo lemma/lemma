@@ -3,6 +3,7 @@ module
 public import Proofs.QueryOutcomeChainClosurePaths
 public import Proofs.QueryPinnedUnique
 public import Proofs.QueryFix
+public import Proofs.QueryChangesMono
 
 /-! **(F1) of `PathsOK` from pinning** (`madeX_unique`).
 
@@ -53,14 +54,14 @@ theorem pin_widening {c : Ctx} {L : Limits} (hS : Setup c A L) : PinW (c.widenin
   intro π o o' hg hnc h h'
   refine pinned_unique hS hg (fun hm => hnc ?_) h h'
   exact (fix_good (fix_exists hS)
-    (good_of_with (w := c.wideningCh A L (fun _ => False)) (Ch := chOf c A L) hg)).mpr hm
+    (good_of_with (w := c.wideningCh (fun _ => False)) (Ch := chOf c A L) hg)).mpr hm
 
 open QueryDepthW.Fix in
 theorem pin_accepting {c : Ctx} {L : Limits} (hS : Setup c A L) : PinW (c.accepting A L) A := by
   intro π o o' hg hnc h h'
   refine pinned_uniqueA hS hg (fun hm => hnc ?_) h h'
-  exact (fix_good (fix_existsA hS)
-    (good_of_with (w := c.acceptingCh A L (fun _ => False)) (Ch := chOfA c A L) hg)).mpr hm
+  exact (fix_good fix_existsA
+    (good_of_with (w := c.acceptingCh (fun _ => False)) (Ch := chOfA c A L) hg)).mpr hm
 
 /-! ## Binders made from the element of a list outcome at their position -/
 
@@ -303,10 +304,10 @@ theorem mem_rootKeys_of_apply {A : Annotations} {d : Nat} {D : Definition}
 definition are distinct in a planned program, `Scoped`): two occurrences of applications with one
 name in one definition have one owner, operators, definition applied and arguments. -/
 theorem apply_key_unique {P : Program} (hsc : Scoped P A) {d : Nat} {Γ Γ' : Scope}
-    {ns ns' : List Nat} {ops ops' : List (Nat × Nat)} {oe oe' : List Expr} {ow ow' : Option Nat}
+    {ops ops' : List (Nat × Nat)} {oe oe' : List Expr} {ow ow' : Option Nat}
     {f f' n : Nat} {args args' : List (Nat × Expr)} {a a' : Ann}
-    (h : OccR P A d Γ ns ops oe ow (.apply f n args) a)
-    (h' : OccR P A d Γ' ns' ops' oe' ow' (.apply f' n args') a') :
+    (h : OccR P A d Γ ops oe ow (.apply f n args) a)
+    (h' : OccR P A d Γ' ops' oe' ow' (.apply f' n args') a') :
     ow = ow' ∧ oe = oe' ∧ f = f' ∧ args = args' := by
   obtain ⟨D, hD, hk⟩ := occR_key h
   obtain ⟨D', hD', hk'⟩ := occR_key h'
@@ -370,7 +371,7 @@ theorem row_root_def {L : Limits} (E : Demand.Env w A L) {R : Key} {dd dd' : Nat
 
 theorem tied_apply {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
     (hg : GoodP w A ⟨Φ, .apply f n args⟩) :
-    ∃ Γ ns ops a, OccR w.ctx.prog A Φ.instance.definition Γ ns ops Φ.operators Φ.owner
+    ∃ Γ ns ops a, OccR w.ctx.prog A Φ.instance.definition Γ ops Φ.operators Φ.owner
       (.apply f n args) a := by
   cases hg with
   | mk ht _ =>

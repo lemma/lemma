@@ -136,14 +136,14 @@ theorem s1_gather_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       refine ⟨⟨oa, hoa, hga⟩, fun _ => ⟨os, rfl⟩⟩
   · exact ⟨hi, hlen, oacc, hacc, hg⟩
 
-theorem s1_step_env_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnvCore ctx heap c L memo es) :
+theorem s1_step_env_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnvCore ctx heap c memo es) :
     WfHeap ctx.program.exprs.nodes.val heap ∧ WfExprs ctx.program.exprs.nodes.val ∧
       Lists.MemoReads ctx.program.exprs.nodes.val heap memo es := by
   exact ⟨h.2.1.2.2.1, h.2.1.1.1, h.memoReads⟩
 
 theorem helper_gather : Helper.gather := by
-  intro ctx heap c L memo es ps ps' henv hps
+  intro ctx heap c memo es ps ps' henv hps
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv
   have hl := s1_gather_loop hwf hwe hm ps hps (alloc.vec.Vec.new eval.outcome.Outcome) 0#usize
     (by simp) [] (by simp [alloc.vec.Vec.new]) (by simp [Gets.nil, List.take_zero])
@@ -180,7 +180,7 @@ theorem s1_one_place (p : eval.outcome.Place) : eval.copies.one_place p ⦃ r =>
 
 /-- The rule of a thunk (`force`) against `Forces`. -/
 theorem helper_force : Helper.force := by
-  intro ctx heap c L memo es t T henv hT
+  intro ctx heap c memo es t T henv hT
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv
   cases hT with
   | ready hc hv =>

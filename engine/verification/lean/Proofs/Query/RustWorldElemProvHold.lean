@@ -24,7 +24,7 @@ namespace ElemProvP
 open Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Ir.FrameHold
 open Lemma.Ir.QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- An operand that `PCheck.operand` follows: the list of a pick, `unique` or `index`, the instance
 of a projection. -/
@@ -93,7 +93,7 @@ variable {C : Check} {P : Place → Prop}
 theorem suppliedP (H : PCheck w A C P) {Φ : Frame} {l : Nat} {D : Definition}
     {m : MemberDecl} {o : Outcome} (hF : HoldF C Φ) (hb : Φ.instance.argument l = none)
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
-    (hs : w.Unsettled Φ l m.ty) (h : Supplied w.ctx w.rowLimit Φ l m.ty o) : HoldO C o := by
+    (hs : w.Unsettled Φ l m.ty) (h : Supplied w Φ l m.ty o) : HoldO C o := by
   cases h with
   | shape => exact HoldO.raise _ _ _
   | rows hT hN =>

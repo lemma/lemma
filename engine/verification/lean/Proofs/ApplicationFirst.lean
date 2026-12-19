@@ -16,9 +16,9 @@ private theorem bodyOp_parts' {e l b : Expr} (h : e.bodyOp? = some (l, b)) :
     e.parts = [l, b] := by
   cases e <;> simp [Expr.bodyOp?] at h <;> (obtain ⟨rfl, rfl⟩ := h; simp [Expr.parts])
 
-private theorem children_flag' {F : Nat} {b : Bool} {a : Ann} {e : Expr}
-    {c : Expr × Ann × Nat × Bool} (h : c ∈ Expr.children F b a e) :
-    c.2.2.2 = b ∨ c.2.2.2 = true := by
+private theorem children_flag' {b : Bool} {a : Ann} {e : Expr}
+    {c : Expr × Ann × Bool} (h : c ∈ Expr.children b a e) :
+    c.2.2 = b ∨ c.2.2 = true := by
   unfold Expr.children at h
   split at h
   · split at h
@@ -31,30 +31,30 @@ private theorem children_flag' {F : Nat} {b : Bool} {a : Ann} {e : Expr}
     obtain ⟨p, _, rfl⟩ := h
     simp
 
-private theorem occFuel_true' : ∀ (fuel F : Nat) (a : Ann) (e : Expr)
-    (o : Expr × Nat × Bool × Ann), o ∈ Expr.occFuel fuel F true a e → o.2.2.1 = true
-  | 0, F, a, e, o, h => by simp [Expr.occFuel] at h
-  | fuel + 1, F, a, e, o, h => by
+private theorem occFuel_true' : ∀ (fuel : Nat) (a : Ann) (e : Expr)
+    (o : Expr × Bool × Ann), o ∈ Expr.occFuel fuel true a e → o.2.1 = true
+  | 0, a, e, o, h => by simp [Expr.occFuel] at h
+  | fuel + 1, a, e, o, h => by
     simp only [Expr.occFuel, List.mem_cons, List.mem_flatMap] at h
     rcases h with rfl | ⟨c, hc, ho⟩
     · rfl
     · have hf := children_flag' hc
-      have : c.2.2.2 = true := by simpa using hf
-      exact occFuel_true' fuel c.2.2.1 c.2.1 c.1 o (by rw [← this]; exact ho)
+      have : c.2.2 = true := by simpa using hf
+      exact occFuel_true' fuel c.2.1 c.1 o (by rw [← this]; exact ho)
 
 /-- For evidence of the shape of an expression, its occurrences outside bodies are its expressions
 outside bodies, in their order. -/
-theorem Expr.occFuel_outside (fuel : Nat) : ∀ (F : Nat) (a : Ann) (e : Expr), Ann.Fits a e →
-    ((Expr.occFuel fuel F false a e).filter fun o => !o.2.2.1).map (·.1) =
+theorem Expr.occFuel_outside (fuel : Nat) : ∀ (a : Ann) (e : Expr), Ann.Fits a e →
+    ((Expr.occFuel fuel false a e).filter fun o => !o.2.1).map (·.1) =
       Expr.outsideFuel fuel e := by
   induction fuel with
   | zero => intros; rfl
   | succ fuel ih =>
-    intro F a e hfit
+    intro a e hfit
     have hl : ∀ (xs : List Expr) (as : List Ann), as.length = xs.length →
         (∀ p ∈ as.zip xs, Ann.Fits p.1 p.2) →
-        ((xs.zip as).map fun p => (p.1, p.2, F, false)).flatMap (fun c =>
-          ((Expr.occFuel fuel c.2.2.1 c.2.2.2 c.2.1 c.1).filter fun o => !o.2.2.1).map (·.1)) =
+        ((xs.zip as).map fun p => (p.1, p.2, false)).flatMap (fun c =>
+          ((Expr.occFuel fuel c.2.2 c.2.1 c.1).filter fun o => !o.2.1).map (·.1)) =
           xs.flatMap (Expr.outsideFuel fuel) := by
       intro xs
       induction xs with
@@ -64,7 +64,7 @@ theorem Expr.occFuel_outside (fuel : Nat) : ∀ (F : Nat) (a : Ann) (e : Expr), 
         match as, hlen with
         | y :: ys, hlen =>
           simp only [List.zip_cons_cons, List.map_cons, List.flatMap_cons]
-          rw [ih F y x (hf (y, x) (by simp)),
+          rw [ih y x (hf (y, x) (by simp)),
             ihx ys (by simpa using hlen) (fun p hp => hf p (List.mem_cons_of_mem _ hp))]
     simp only [Expr.occFuel, Expr.outsideFuel, List.filter_cons, Bool.not_false, ↓reduceIte,
       List.map_cons, List.filter_flatMap, List.map_flatMap]
@@ -76,7 +76,7 @@ theorem Expr.occFuel_outside (fuel : Nat) : ∀ (F : Nat) (a : Ann) (e : Expr), 
     unfold Expr.outsideParts
     cases hbo : e.bodyOp? with
     | none =>
-      have hc : Expr.children F false a e = (e.parts.zip a.parts).map fun p => (p.1, p.2, F, false) := by
+      have hc : Expr.children false a e = (e.parts.zip a.parts).map fun p => (p.1, p.2, false) := by
         unfold Expr.children; rw [hbo]
       rw [hc]
       exact hl e.parts a.parts hlen hfp
@@ -87,23 +87,23 @@ theorem Expr.occFuel_outside (fuel : Nat) : ∀ (F : Nat) (a : Ann) (e : Expr), 
       obtain ⟨al, ab, hab⟩ : ∃ al ab, a.parts = [al, ab] := by
         match h : a.parts, hal with
         | [x, y], _ => exact ⟨x, y, rfl⟩
-      have hc : Expr.children F false a e = [(l, al, F, false), (b', ab, al.total + F, true)] := by
+      have hc : Expr.children false a e = [(l, al, false), (b', ab, true)] := by
         unfold Expr.children; rw [hbo]; simp only [hparts, hab]
       rw [hc]
       have hfl : Ann.Fits al l := by
         have := hfp (al, l) (by rw [hparts, hab]; simp)
         simpa using this
-      have htrue : (Expr.occFuel fuel (al.total + F) true ab b').filter (fun o => !o.2.2.1) = [] :=
+      have htrue : (Expr.occFuel fuel true ab b').filter (fun o => !o.2.1) = [] :=
         List.filter_eq_nil_iff.mpr fun o ho => by
-          simp [occFuel_true' fuel _ ab b' o ho]
+          simp [occFuel_true' fuel ab b' o ho]
       simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, htrue, List.map_nil]
-      exact ih F al l hfl
+      exact ih al l hfl
 
 /-- For evidence of the shape of an expression, its occurrences outside bodies are its expressions
 outside bodies (`Expr.outside`), in their order. -/
 theorem Expr.occ_outside {a : Ann} {e : Expr} (hfit : Ann.Fits a e) :
-    ((Expr.occ 0 a e).filter fun o => !o.2.2.1).map (·.1) = e.outside :=
-  Expr.occFuel_outside _ 0 a e hfit
+    ((Expr.occ a e).filter fun o => !o.2.1).map (·.1) = e.outside :=
+  Expr.occFuel_outside _ a e hfit
 
 /-- The applications with a name in a definition, in the order of the search, read from the
 occurrences outside bodies, for evidence of the shape of the expressions. -/
@@ -111,8 +111,8 @@ theorem Program.applicationsAt_occ {P : Program} {A : Annotations} (hsh : Shaped
     P.applicationsAt A d n =
       match P.definitions[d]? with
       | none => []
-      | some D => (D.rootsOf A d).flatMap fun r => (Expr.occ 0 r.2.2 r.2.1).filterMap fun o =>
-          match o.2.2.1, o.1 with
+      | some D => (D.rootsOf A d).flatMap fun r => (Expr.occ r.2.2 r.2.1).filterMap fun o =>
+          match o.2.1, o.1 with
           | false, .apply f n' args => if n' = n then some (r.1, .apply f n' args) else none
           | _, _ => none := by
   unfold Program.applicationsAt
@@ -125,7 +125,7 @@ theorem Program.applicationsAt_occ {P : Program} {A : Annotations} (hsh : Shaped
     rw [← Expr.occ_outside hfit, List.filterMap_map, List.filterMap_filter]
     congr 1
     funext o
-    obtain ⟨x, F, b, an⟩ := o
+    obtain ⟨x, b, an⟩ := o
     cases b
     · cases x <;> rfl
     · simp

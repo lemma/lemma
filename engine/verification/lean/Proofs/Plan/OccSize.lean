@@ -12,8 +12,8 @@ namespace Lemma.Link
 
 open Lemma.Ir Lemma.Proofs
 
-theorem Ann.size_node (r l n t : Nat) (ps : List Ann) :
-    (Ann.node r l n t ps).size = 1 + (ps.map Ann.size).sum := by
+theorem Ann.size_node (r l : Nat) (ps : List Ann) :
+    (Ann.node r l ps).size = 1 + (ps.map Ann.size).sum := by
   rw [Ann.size]
   congr 2
   exact List.attach_map_val (l := ps) (f := Ann.size)
@@ -124,8 +124,8 @@ theorem annSet_card {nodes : List ir.annotations.AnnNode}
   induction i using Nat.strong_induction_on with
   | _ i ih =>
     intro a h
-    obtain ⟨n, hn, -, -, -, -, hp⟩ := AnnTreeRep.node_of h
-    obtain ⟨r, l, len, t, ps⟩ := a
+    obtain ⟨n, hn, -, -, hp⟩ := AnnTreeRep.node_of h
+    obtain ⟨r, l, ps⟩ := a
     have hps : List.Forall₂ (AnnTreeRep nodes) (ids n.parts) ps := by simpa [Ann.parts] using hp
     have hsum : ∀ (L : List Nat) (qs : List Ann), List.Forall₂ (AnnTreeRep nodes) L qs →
         (∀ j ∈ L, j < i) → (qs.map Ann.size).sum = (L.map fun j => (annSet nodes j).card).sum := by

@@ -38,14 +38,14 @@ def KkBody (nodes : List ir.program.Node) (c : Ctx) (es : List Entry) (π : Plac
           ∀ r ∈ pre, Memo.ofEntries es r ≠ none)
 
 theorem kk_stepAt_of_body {fam : Expr → Prop}
-    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
+    (h : ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
-      StepEnv ctx heap c L memo es →
+      StepEnv ctx heap c memo es →
       PlaceRep ctx.program.exprs.nodes.val heap place π → fam π.expr →
       StepSide c (Memo.ofEntries es) π →
       KkBody ctx.program.exprs.nodes.val c es π (eval.steps.step ctx heap memo place 0#usize) heap) :
-    StepAt fam := fun ctx heap c L memo es place π hE hpl hfam _ _ hP =>
-  h ctx heap c L memo es place π hE hpl hfam hP
+    StepAt fam := fun ctx heap c memo es place π hE hpl hfam _ _ hP =>
+  h ctx heap c memo es place π hE hpl hfam hP
 
 /-- The expression of `unique` or of `index`. -/
 def keyedExpr (index : Bool) (l : Expr) : Expr := if index then .index l else .unique l

@@ -1,13 +1,21 @@
 module
 public import Specification.Ir.Query
+public import Specification.Ir.Execution
 
 /-! Theorem 0, answering: the functions of the core (`Functions`) and what they must give
 (`Answering`). They are stated after the query (`Query.lean`), whose sets of keys `query` and `must`
-give; the propositions that `Answering` uses of the answers are in `Theorems.lean`. -/
+give; the propositions that `Answering` uses of the answers are in `Theorems.lean`.
+
+A call of a function is a run (`Execution.Run`): it returns, it stops for a resource of the machine,
+or it is broken (a panic, an index outside a vector, no end). No run is broken. No size is a limit of
+the functions: a run stops only when the work of its call asks more indices than the machine has
+(`Execution.demand`). -/
 
 @[expose] public section
 
 namespace Lemma.Ir
+
+open Execution
 
 /-- What `must` gives: every key, or a finite list of keys. -/
 inductive MustKeys where
@@ -20,72 +28,84 @@ inductive MustKeys where
 structure Functions where
   /-- The working precision that the functions decide. -/
   precision : Precision
-  /-- `plan`: a plan, or the reports of the rejection. -/
-  plan : Program → Annotations → Limits → Except (List Report) Unit
-  /-- `intake`: whether a request is accepted by a plan. -/
-  intake : Ctx → Limits → Bool
+  /-- The machine that the functions run on. -/
+  machine : Machine
+  /-- `plan`: accepted, or the reports of the rejection. -/
+  plan : Program → Annotations → Run (Except (List Report) Unit)
+  /-- Whether no list that a request can supply is missing a fallback (`ListsNeverMissing`). -/
+  lists : Program → Annotations → Run Bool
+  /-- `intake`: whether a request belongs to a plan. -/
+  intake : Ctx → Run Bool
   /-- `eval`: the answer for the root places. -/
-  eval : Ctx → Annotations → Limits → List Entry
+  eval : Ctx → Annotations → Run (List Entry)
   /-- `sweep`: the answer for the swept places. -/
-  sweep : Ctx → Annotations → Limits → List Entry
+  sweep : Ctx → Annotations → Run (List Entry)
   /-- `total`: the answer for every place of the request. -/
-  total : Ctx → Annotations → Limits → List Entry
+  total : Ctx → Annotations → Run (List Entry)
   /-- `explain`: the answer for a place with its reads. -/
-  explain : Ctx → Annotations → Limits → Place → List Entry
+  explain : Ctx → Annotations → Place → Run (List Entry)
   /-- `query`: the keys that the answer for a place may still need and those it knows, as key
   graphs (`KeyGraph.Spells`). -/
-  query : Ctx → Annotations → Limits → Place → KeyGraph × KeyGraph
+  query : Ctx → Annotations → Place → Run (KeyGraph × KeyGraph)
   /-- `must`: every key, or the keys without which the place never has a value. -/
-  must : Ctx → Annotations → Limits → Place → MustKeys
+  must : Ctx → Annotations → Place → Run MustKeys
 
-/-- Theorem 0, answering: for the programs that `plan` takes (`Program.Representable`) and the working precision that the functions
-decide (`Faithful`), `plan` gives a plan exactly when the program is planned, and otherwise each
-report of `Reports` once, and none when the program is planned; `intake` accepts exactly the accepted requests;
-`eval`, `sweep` and `total` give the answers of their laws, within the bound, and `sweep` gives
-every place that `eval` gives, and `total` every place that `sweep` gives, the same outcome and the
-same reads; and `explain` gives the explanation of every place that has an entry in the answer of
-`total` (every place of the request and every place that one reads, directly or not, which holds
-every place that has an entry in the answer of `sweep`), with the outcome that `eval`, `sweep` and
-`total` give each of its places; and, for every place that has an entry in the answer of `total`,
-`query` gives two key graphs that spell exactly the keys that the answer for the place may still need
-(`Needed`) and those it knows (`Known`), and `must` gives either every key, and then every key is one
-without which the place never has a value (`Must`), or exactly the keys that are.
+/-- The work of the calls, as numbers of the call alone: of a call that makes an answer, by the
+request and the answer, and of `query` and `must`, by the request, the annotations and the place.
+They are given with the functions and read with them (`Answering`): the work that the Rust does is
+`Link.works`. -/
+structure Works where
+  answer : Ctx → List Entry → Nat
+  query : Ctx → Annotations → Place → Nat
+  must : Ctx → Annotations → Place → Nat
+
+/-- Theorem 0, answering: for the programs that `plan` takes (`Program.Representable`) and the
+working precision that the functions decide (`Faithful`), every run meets its contract
+(`Run.Meets`): none is broken, and
+
+- `plan` returns, accepted exactly when the program is accepted (`Accepted`), and otherwise each
+  report of `Reports` once;
+- the list check returns, true exactly when no list is missing (`ListsNeverMissing`), so that the two
+  decide `Planned`;
+- `intake` returns, true exactly for the requests that belong to the plan (`Ctx.Intake`);
+- `eval`, `sweep` and `total` return the answers of their laws when the machine has the indices
+  that the work of the answer asks (of an answer of the law, which there is), and stop only when it
+  does not; `sweep` gives every place that `eval` gives, and `total`
+  every place that `sweep` gives, the same outcome and the same reads;
+- `explain` returns the explanation of a place that has an entry in the answer of `total`, with the
+  outcome that `eval`, `sweep` and `total` give each of its places, when the machine has the indices that the work of that answer asks;
+- `query`, for a place that has an entry in the answer of `total`, returns two key graphs that spell
+  exactly the keys that the answer for the place may still need (`Needed`) and those it knows
+  (`Known`); and `must` returns every key, and then every key is one without which the place never
+  has a value (`Must`), or exactly the keys that are; both when the machine has the indices that their work asks, and
+  they stop only when it does not.
+
 The reports are given in one order, which the statement leaves open. -/
-def Answering (F : Functions) : Prop :=
+def Answering (F : Functions) (W : Works) : Prop :=
   Faithful F.precision ∧
-  (∀ P A L, P.Representable → Annotations.Representable P A → L.Representable →
-    (F.plan P A L = .ok () ↔ Planned P A L) ∧
-    ∀ rs, F.plan P A L = .error rs →
-      rs.Nodup ∧ rs ≠ [] ∧ ∀ r, r ∈ rs ↔ r ∈ Reports P A L) ∧
-  (∀ c L, c.Representable → L.Representable → Planned c.prog c.ann L →
-    (F.intake c L = true ↔ c.Intake L.rows)) ∧
-  (∀ c A L, c.δ = F.precision → c.Representable → Setup c A L →
-    EvalLaw c (c.prog.bound A L.rows) (F.eval c A L)) ∧
-  (∀ c A L, c.δ = F.precision → c.Representable → Setup c A L →
-    SweepLaw c (c.prog.bound A L.rows) (F.sweep c A L)) ∧
-  (∀ c A L, c.δ = F.precision → c.Representable → Setup c A L →
-    Entries.Agree (F.sweep c A L) (F.eval c A L)) ∧
-  (∀ c A L π, c.δ = F.precision → c.Representable → Setup c A L →
-    HasEntry (F.sweep c A L) π →
-    ExplainLaw c π (F.explain c A L π) ∧ Entries.Agree (F.explain c A L π) (F.sweep c A L) ∧
-      Entries.Agree (F.explain c A L π) (F.eval c A L)) ∧
-  (∀ c A L, c.δ = F.precision → c.Representable → Setup c A L →
-    TotalLaw c (c.prog.bound A L.rows) (F.total c A L)) ∧
-  (∀ c A L, c.δ = F.precision → c.Representable → Setup c A L →
-    Entries.Agree (F.total c A L) (F.sweep c A L)) ∧
-  (∀ c A L π, c.δ = F.precision → c.Representable → Setup c A L →
-    HasEntry (F.total c A L) π →
-    ExplainLaw c π (F.explain c A L π) ∧ Entries.Agree (F.explain c A L π) (F.total c A L) ∧
-      Entries.Agree (F.explain c A L π) (F.sweep c A L) ∧
-      Entries.Agree (F.explain c A L π) (F.eval c A L)) ∧
-  (∀ c A L π, c.δ = F.precision → c.Representable → L.Representable → Setup c A L →
-    HasEntry (F.total c A L) π →
-    (∀ k, Needed c A L π k ↔ (F.query c A L π).1.Spells k) ∧
-    (∀ k, Known c A L π k ↔ (F.query c A L π).2.Spells k)) ∧
-  (∀ c A L π, c.δ = F.precision → c.Representable → L.Representable → Setup c A L →
-    HasEntry (F.total c A L) π →
-    match F.must c A L π with
-    | .all => ∀ k, Must c A L π k
-    | .keys ks => ∀ k, Must c A L π k ↔ k ∈ ks)
+  (∀ P A, P.Representable → Annotations.Representable P A →
+    (F.plan P A).Meets F.machine free (fun r =>
+      (r = .ok () ↔ Accepted P A) ∧
+      ∀ rs, r = .error rs → rs.Nodup ∧ rs ≠ [] ∧ ∀ x, x ∈ rs ↔ x ∈ Reports P A)) ∧
+  (∀ P A, P.Representable → Annotations.Representable P A → Accepted P A →
+    (F.lists P A).Meets F.machine free (fun b => b = true ↔ ListsNeverMissing P A)) ∧
+  (∀ c, c.Representable → Planned c.prog c.ann →
+    (F.intake c).Meets F.machine free (fun b => b = true ↔ c.Intake)) ∧
+  (∀ c A, c.δ = F.precision → c.Representable → Setup c A →
+    (∃ es, EvalLaw c es ∧ (F.eval c A).Meets F.machine (demand (W.answer c es)) (EvalLaw c)) ∧
+    (∃ es, SweepLaw c es ∧ (F.sweep c A).Meets F.machine (demand (W.answer c es)) (SweepLaw c)) ∧
+    (∃ es, TotalLaw c es ∧ (F.total c A).Meets F.machine (demand (W.answer c es)) (TotalLaw c)) ∧
+    (∀ es ss, F.eval c A = .returned es → F.sweep c A = .returned ss → Entries.Agree ss es) ∧
+    (∀ ss ts, F.sweep c A = .returned ss → F.total c A = .returned ts → Entries.Agree ts ss)) ∧
+  (∀ c A ts π, c.δ = F.precision → c.Representable → Setup c A →
+    F.total c A = .returned ts → HasEntry ts π →
+    (F.explain c A π).Meets F.machine (demand (W.answer c ts))
+      (fun xs => ExplainLaw c π xs ∧ Entries.Agree xs ts) ∧
+    (F.query c A π).Meets F.machine (demand (W.query c A π)) (fun g =>
+      (∀ k, Needed c A π k ↔ g.1.Spells k) ∧ (∀ k, Known c A π k ↔ g.2.Spells k)) ∧
+    (F.must c A π).Meets F.machine (demand (W.must c A π)) (fun mk =>
+      match mk with
+      | .all => ∀ k, Must c A π k
+      | .keys ks => ∀ k, Must c A π k ↔ k ∈ ks))
 
 end Lemma.Ir

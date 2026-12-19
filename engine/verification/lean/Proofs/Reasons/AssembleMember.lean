@@ -66,13 +66,13 @@ theorem member_label (D : Definition) (ll : Nat) (m : MemberDecl) (hm : D.member
   exact ⟨by simpa using List.find?_some hm, List.mem_of_find?_eq_some hm⟩
 
 theorem holds_member_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} {A : Annotations} {L : Limits} {rl : plan.reports.Limits} {sh : plan.Shared}
-    (E : Env rp ra P A L rl sh) (d l : Usize) (dl ll : Nat) (D : Definition) (m : MemberDecl)
+    {P : Program} {A : Annotations} {sh : plan.Shared}
+    (E : Env rp ra P A sh) (d l : Usize) (dl ll : Nat) (D : Definition) (m : MemberDecl)
     (hd : NatRep d dl) (hl : NatRep l ll) (hD : P.definitions[dl]? = some D)
     (hm : D.member ll = some m) (k : plan.reports.Rejection)
-    (hprev : ∀ k', KindBefore k' (rejectionIr k) → Spot.Holds P A L k' (Spot.member dl ll)) :
-    ∃ b, plan.holds_member rp ra rl sh d l k = ok b ∧
-      (b = true ↔ Spot.Holds P A L (rejectionIr k) (Spot.member dl ll)) := by
+    (hprev : ∀ k', KindBefore k' (rejectionIr k) → Spot.Holds P A k' (Spot.member dl ll)) :
+    ∃ b, plan.holds_member rp ra sh d l k = ok b ∧
+      (b = true ↔ Spot.Holds P A (rejectionIr k) (Spot.member dl ll)) := by
   have hin := E.hin
   obtain ⟨hprog, hwp, hann, hwa, hrep, harep⟩ := hin
   obtain ⟨hml, hmmem⟩ := member_label D ll m hm
@@ -106,8 +106,8 @@ theorem holds_member_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
     | Scope =>
       simp only [rejectionIr, Spot.Holds]
       rw [forall_member_iff P dl ll D md hD hm]
-      obtain ⟨v, hv, hvr⟩ := E.hy.occ rp ra P A 0#u128 mr.expr a 0 md.expr (A.member dl ll)
-        E.hin hhas rfl hrep2.2.2.2 ha
+      obtain ⟨v, hv, hvr⟩ := E.hy.occ rp ra P A mr.expr a md.expr (A.member dl ll)
+        E.hin hhas hrep2.2.2.2 ha
       rw [hv]
       simp only [bind_ok]
       obtain ⟨b, hb, hbi⟩ := E.hy.scopeOk rp ra P A (alloc.vec.Vec.deref sh.facts.sealed) d mr.expr
@@ -134,39 +134,5 @@ theorem holds_member_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
       obtain ⟨b, hb, hbi⟩ := E.hsh.memberOk d i dl D md hd hD hmd ⟨A.member dl ll, hsc.1, by
         have := member_tree_lt harep hD hmmem; rwa [hml] at this⟩
       exact ⟨b, hb, hbi⟩
-    | Lengths =>
-      simp only [rejectionIr, Spot.Holds]
-      rw [forall_member_iff P dl ll D md hD hm]
-      have hty := hprev Rejection.typing ⟨2, 3, rfl, rfl, by omega⟩
-      simp only [Spot.Holds] at hty
-      rw [forall_member_iff P dl ll D md hD hm] at hty
-      have htyped : Typed P ⟨dl, []⟩ md.expr md.ty := hty.2.2.2.1
-      have hom : P.SubMembers dl md.expr := typed_subMembers htyped
-      have hdlt : dl < P.definitions.length := (List.getElem?_eq_some_iff.mp hD).1
-      obtain ⟨Fv, hFv, hFvv⟩ := forall₂_getElem?' E.hsh.frames (i := dl) (b := dl)
-        (by simp [hdlt])
-      rw [vec_idx d (by rw [hd.1]; exact hFv)]
-      simp only [bind_ok]
-      have hlens : LengthsRep ⟨rp, ra, alloc.vec.Vec.deref sh.facts.applications, rl.rows⟩
-          rp ra P A L.rows :=
-        ⟨rfl, rfl, by simpa using E.hsh.apps, E.hL.2⟩
-      obtain ⟨b, hb, hbi⟩ := E.hy.long rp ra P A ⟨rp, ra, alloc.vec.Vec.deref sh.facts.applications,
-        rl.rows⟩ L.rows d mr.expr Fv a dl md.expr (A.member dl ll) E.hin hhas hlens hd hFvv
-        hrep2.2.2.2 ha hom
-      rw [hb]
-      simp only [bind_ok]
-      obtain ⟨b2, hb2, hbi2⟩ := E.hy.totalOk rp ra P A ⟨rp, ra, alloc.vec.Vec.deref sh.facts.applications,
-        rl.rows⟩ L.rows d i dl D md E.hin hlens hd hD hmd
-      by_cases hbt : b = true
-      · simp only [hbt, ↓reduceIte]
-        exact ⟨b2, hb2, by rw [hbi2]; exact ⟨fun h => ⟨hbi.mp hbt, h⟩, fun h => h.2⟩⟩
-      · simp only [hbt, Bool.false_eq_true, ↓reduceIte]
-        exact ⟨false, rfl, ⟨fun h => absurd h (by simp), fun h => absurd (hbi.mpr h.1) hbt⟩⟩
-    | Size =>
-      simp only [rejectionIr, Spot.Holds]
-      exact ⟨true, rfl, by simp⟩
-    | Steps =>
-      simp only [rejectionIr, Spot.Holds]
-      exact ⟨true, rfl, by simp⟩
 
 end Lemma.Link

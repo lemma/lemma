@@ -125,16 +125,16 @@ theorem ga_find_unique (w : List (Usize × Int)) (hw : (w.map (·.1.val)).Pairwi
 
 /-- `factors_dimension_narrow` gives the dimension of the factors when it fits an `i64`. -/
 theorem ga_factors_narrow (hFD : GvFactorsDim)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (fs : Slice (Usize × I64))
-    (fl : List (Key × Nat × Nat × Int)) (hE : StepEnvCore ctx heap c L memo es)
+    (fl : List (Key × Nat × Nat × Int)) (hE : StepEnvCore ctx heap c memo es)
     (hfl : fl.length < nameLimit)
     (hf : List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
       NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) fs.val fl)
     (hFit : (c.prog.factorsDim fl).Fits64) :
     eval.context.Ctx.factors_dimension_narrow ctx fs ⦃ r => DimListRep r.val (c.prog.factorsDim fl) ⦄ := by
   unfold eval.context.Ctx.factors_dimension_narrow
-  have hwide := hFD ctx heap c L memo es fs fl hE hfl hf
+  have hwide := hFD ctx heap c memo es fs fl hE hfl hf
   step with hwide as ⟨v, hv⟩
   obtain ⟨hpw, hnm, hd⟩ := hv
   have hfit : ∀ p ∈ (alloc.vec.Vec.deref v).val, -(2 ^ 63 : Int) ≤ p.2.val ∧ p.2.val < 2 ^ 63 := by

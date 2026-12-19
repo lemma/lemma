@@ -31,7 +31,7 @@ theorem step_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
         ∀ m, wval r.val m = dsum P k fs fs.length m ⦄ := by
   unfold plan.measures.dim_of_step_loop
   have hfc : fcount P x.val = fs.length := by simp [fcount, hfs]
-  have capacity := hp.2
+  have capacity := hp.2.1
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (Usize × plan.measures.Wide) × Usize) =>
       fs.length - q.2.val)

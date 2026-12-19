@@ -32,7 +32,7 @@ open Lemma.Link.QuerySearch Lemma.Ir.Decide
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family
 open Classical
 
-variable {w : World}
+variable {w : Late.World}
 
 /-! ## The operators -/
 
@@ -57,11 +57,11 @@ theorem listBody_ne_map {x l e : Expr} (h : ListBody x l e) (l' b' : Expr) : x �
 /-- **A run of a body operator** reads a list place that may be a list, or gives the violation of
 the list and reads the list alone. -/
 theorem bodyOp_inv {M : Memo} {Φ : Ir.Frame} {x l e : Expr} {rs : List Place} {o : Outcome}
-    (hx : x.bodyOp? = some (l, e)) (hA : AStep w M ⟨Φ, x⟩ rs o) (hV : Valid w M rs) :
-    (∃ v ts, MayOut w ⟨Φ, l⟩ (.val v) ∧ v.asList? = some ts) ∨
-      (o.NoValue ∧ MayOut w ⟨Φ, l⟩ o ∧ rs = [⟨Φ, l⟩]) := by
+    (hx : x.bodyOp? = some (l, e)) (hA : Late.AStep w M ⟨Φ, x⟩ rs o) (hV : Valid w M rs) :
+    (∃ v ts, Late.MayOut w ⟨Φ, l⟩ (.val v) ∧ v.asList? = some ts) ∨
+      (o.NoValue ∧ Late.MayOut w ⟨Φ, l⟩ o ∧ rs = [⟨Φ, l⟩]) := by
   cases hA with
-  | step hs _ _ _ =>
+  | step hs _ _ =>
     cases x <;> simp only [Expr.bodyOp?, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at hx <;>
       obtain ⟨rfl, rfl⟩ := hx <;> cases hs <;>
       first
@@ -80,20 +80,22 @@ theorem bodyOp_inv {M : Memo} {Φ : Ir.Frame} {x l e : Expr} {rs : List Place} {
 
 /-- The run of a body operator that passes a violation of the list on. -/
 theorem bodyOp_none_run {Φ : Ir.Frame} {x l e : Expr} {y : Outcome} (hx : x.bodyOp? = some (l, e))
-    (hy : MayOut w ⟨Φ, l⟩ y) (hn : y.NoValue) (hch : ¬ w.Changes ⟨Φ, l⟩) :
-    AStep w (setM (fun _ => none) ⟨Φ, l⟩ y) ⟨Φ, x⟩ [⟨Φ, l⟩] y ∧
+    (hy : Late.MayOut w ⟨Φ, l⟩ y) (hn : y.NoValue) (hch : ¬ w.Changes ⟨Φ, l⟩) :
+    Late.AStep w (setM (fun _ => none) ⟨Φ, l⟩ y) ⟨Φ, x⟩ [⟨Φ, l⟩] y ∧
       Valid w (setM (fun _ => none) ⟨Φ, l⟩ y) [⟨Φ, l⟩] :=
-  ⟨AStep.step (step_none (bodyOp_listOf hx) (setM_at _ _ _) hn)
-      (listOp_notElement (bodyOp_listOf hx)) (notChanges_of hx hch) (depth_noValue hn _),
+  ⟨Late.AStep.step (step_none (bodyOp_listOf hx) (setM_at _ _ _) hn)
+      (listOp_notElement (bodyOp_listOf hx)) (notChanges_of hx hch) (fun y hy hc => by
+        obtain rfl : l = y := by cases x <;> simp_all [Expr.through?, Expr.bodyOp?]
+        exact absurd hc.2 hch),
     valid_set (valid_nil _) hy⟩
 
 /-! ## The violations of the list -/
 
 /-- The violations of a place. -/
-def NoneOut (w : World) (ρ : Place) (o : Outcome) : Prop := MayOut w ρ o ∧ o.NoValue
+def NoneOut (w : Late.World) (ρ : Place) (o : Outcome) : Prop := Late.MayOut w ρ o ∧ o.NoValue
 
 /-- The rep of a place that is not `Top` may be a violation exactly when the place may. -/
-theorem mayViolation_iff {ρ : Place} {a : ARec} (hA : ARec.Rep w ρ a) (hnt : ¬ MayBePresent w ρ) :
+theorem mayViolation_iff {ρ : Place} {a : ARec} (hA : Late.ARec.Rep w ρ a) (hnt : ¬ Late.MayBePresent w ρ) :
     a.rep.mayViolation = true ↔ ∃ o, NoneOut w ρ o := by
   rcases hr : a.rep with p | r | ⟨f, p⟩
   · exact absurd (hA.top.mp ⟨p, hr⟩) hnt
@@ -106,8 +108,8 @@ theorem mayViolation_iff {ρ : Place} {a : ARec} (hA : ARec.Rep w ρ a) (hnt : �
 
 /-- The rep of the final violation is exact for the violations of a place that is not `Top`, may be
 one, and has at most one outcome. -/
-theorem noneOut_exact {ρ : Place} (hnt : ¬ MayBePresent w ρ)
-    (hpu : ∀ o o', MayOut w ρ o → MayOut w ρ o' → o = o') (hs : ∃ o, NoneOut w ρ o) :
+theorem noneOut_exact {ρ : Place} (hnt : ¬ Late.MayBePresent w ρ)
+    (hpu : ∀ o o', Late.MayOut w ρ o → Late.MayOut w ρ o' → o = o') (hs : ∃ o, NoneOut w ρ o) :
     Exact (Clo (NoneOut w ρ)) (.plain true AParts.empty) := by
   have hnv : ∀ v, ¬ NoneOut w ρ (.val v) := fun v h => h.2 v rfl
   refine mkPlain ?_ (fun v _ => hnv v) ⟨fun _ => rfl, fun _ => ?_⟩ ?_ ?_ ?_ ?_ ?_
@@ -133,12 +135,12 @@ theorem noneOut_exact {ρ : Place} (hnt : ¬ MayBePresent w ρ)
 /-- **Over a list place with no list** (not `Top`), a body operator gives the violations of the
 list, and reads the list alone, exactly when it has one. -/
 theorem body_noList {Φ : Ir.Frame} {x l e : Expr} {a : ARec} (hx : x.bodyOp? = some (l, e))
-    (hA : ARec.Rep w ⟨Φ, l⟩ a) (hnt : ¬ MayBePresent w ⟨Φ, l⟩) (hnl : repLists a.rep = [])
+    (hA : Late.ARec.Rep w ⟨Φ, l⟩ a) (hnt : ¬ Late.MayBePresent w ⟨Φ, l⟩) (hnl : repLists a.rep = [])
     (hch : ¬ w.Changes ⟨Φ, l⟩) :
     (∀ o, StepOut w ⟨Φ, x⟩ o ↔ NoneOut w ⟨Φ, l⟩ o) ∧
-    ∀ ρ, (∃ M rs o, AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
+    ∀ ρ, (∃ M rs o, Late.AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
       (∃ o, NoneOut w ⟨Φ, l⟩ o) ∧ ρ = ⟨Φ, l⟩ := by
-  have inv : ∀ M rs o, AStep w M ⟨Φ, x⟩ rs o → Valid w M rs →
+  have inv : ∀ M rs o, Late.AStep w M ⟨Φ, x⟩ rs o → Valid w M rs →
       NoneOut w ⟨Φ, l⟩ o ∧ rs = [⟨Φ, l⟩] := by
     intro M rs o hA' hV
     rcases bodyOp_inv hx hA' hV with ⟨v, ts, hv, hts⟩ | ⟨hn, ho, hrs⟩
@@ -162,16 +164,16 @@ theorem body_noList {Φ : Ir.Frame} {x l e : Expr} {a : ARec} (hx : x.bodyOp? = 
 /-- **The lists of a pinned rep**: a place that is not `Top` and has at most one outcome, with
 lists that differ, has no list in its rep, or one list to which it is pinned and then no
 violation. -/
-theorem pinned_lists {ρ : Place} {a : ARec} (hA : ARec.Rep w ρ a) (hnt : ¬ MayBePresent w ρ)
-    (hpu : ∀ o o', MayOut w ρ o → MayOut w ρ o' → o = o') (hnd : (repLists a.rep).Nodup) :
+theorem pinned_lists {ρ : Place} {a : ARec} (hA : Late.ARec.Rep w ρ a) (hnt : ¬ Late.MayBePresent w ρ)
+    (hpu : ∀ o o', Late.MayOut w ρ o → Late.MayOut w ρ o' → o = o') (hnd : (repLists a.rep).Nodup) :
     repLists a.rep = [] ∨ ∃ v ts, repLists a.rep = [v] ∧ v.asList? = some ts ∧
-      (∀ o, MayOut w ρ o ↔ o = .val v) ∧ ∀ o, ¬ NoneOut w ρ o := by
+      (∀ o, Late.MayOut w ρ o ↔ o = .val v) ∧ ∀ o, ¬ NoneOut w ρ o := by
   rcases hvs : repLists a.rep with _ | ⟨v, tl⟩
   · exact Or.inl rfl
   · right
     have hv : v ∈ repLists a.rep := by rw [hvs]; exact List.mem_cons_self
     obtain ⟨⟨ts, hts⟩, hm⟩ := (mem_repLists hA hnt v).mp hv
-    have hpin : ∀ o, MayOut w ρ o ↔ o = .val v := fun o =>
+    have hpin : ∀ o, Late.MayOut w ρ o ↔ o = .val v := fun o =>
       ⟨fun ho => hpu o _ ho hm, fun h => h ▸ hm⟩
     have htl : tl = [] := by
       rcases tl with _ | ⟨u, tl'⟩
@@ -198,28 +200,26 @@ variable {R : Place → ARec} {Φ : Ir.Frame} {l b : Expr}
 theorem map_notElement : ¬ (⟨Φ, .map l b⟩ : Place).IsElement := listOp_notElement rfl
 
 /-- The run of `map` over a list of the list place. -/
-theorem map_run {v : Value} {ts : List Thunk} (hl : MayOut w ⟨Φ, l⟩ (.val v))
-    (hv : v.asList? = some ts) (hch : ¬ w.Changes ⟨Φ, l⟩)
-    (hd : (Outcome.val (.list (ts.mapIdx fun j t =>
-      Thunk.pending b (Φ.extend (.map l b) t (j + 1))))).DepthLE w.depthLimit) :
-    AStep w (setM (fun _ => none) ⟨Φ, l⟩ (.val v)) ⟨Φ, .map l b⟩ [⟨Φ, l⟩]
+theorem map_run {v : Value} {ts : List Thunk} (hl : Late.MayOut w ⟨Φ, l⟩ (.val v))
+    (hv : v.asList? = some ts) (hch : ¬ w.Changes ⟨Φ, l⟩) :
+    Late.AStep w (setM (fun _ => none) ⟨Φ, l⟩ (.val v)) ⟨Φ, .map l b⟩ [⟨Φ, l⟩]
         (.val (.list (ts.mapIdx fun j t => Thunk.pending b (Φ.extend (.map l b) t (j + 1))))) ∧
       Valid w (setM (fun _ => none) ⟨Φ, l⟩ (.val v)) [⟨Φ, l⟩] :=
-  ⟨AStep.step (Step.map (setM_at _ _ _) hv) map_notElement (notChanges_of rfl hch) hd,
+  ⟨Late.AStep.step (Step.map (setM_at _ _ _) hv) map_notElement (notChanges_of rfl hch),
     valid_set (valid_nil _) hl⟩
 
 /-- A step of `map` over witnesses of the list place has a run of the abstract step that reads the
 list alone and gives an outcome of its class. -/
-theorem map_wit_real (hA : ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hch : ¬ w.Changes ⟨Φ, l⟩)
+theorem map_wit_real (hA : Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hch : ¬ w.Changes ⟨Φ, l⟩)
     {M' : Memo} {rs : List Place} {o : Outcome} (hW : WitMemo w.ctx R .pass rs M')
-    (hs : Step w.ctx M' ⟨Φ, .map l b⟩ rs o) (hd : o.DepthLE w.depthLimit) :
-    rs = [⟨Φ, l⟩] ∧ ∃ M o', AStep w M ⟨Φ, .map l b⟩ [⟨Φ, l⟩] o' ∧ Valid w M [⟨Φ, l⟩] ∧
+    (hs : Step w.ctx M' ⟨Φ, .map l b⟩ rs o) :
+    rs = [⟨Φ, l⟩] ∧ ∃ M o', Late.AStep w M ⟨Φ, .map l b⟩ [⟨Φ, l⟩] o' ∧ Valid w M [⟨Φ, l⟩] ∧
       WCov o o' := by
   cases hs with
   | map hM hv =>
     obtain ⟨x, hx, -, he⟩ := real_of_witness hA w.ctx .pass (hW _ List.mem_cons_self _ hM)
     cases he (Or.inl ⟨_, rfl⟩)
-    obtain ⟨h1, h2⟩ := map_run hx hv hch hd
+    obtain ⟨h1, h2⟩ := map_run hx hv hch
     exact ⟨rfl, _, _, h1, h2, WCov.same⟩
   | mapNone hM hn =>
     obtain ⟨x, hx, hc, -⟩ := real_of_witness hA w.ctx .pass (hW _ List.mem_cons_self _ hM)
@@ -233,26 +233,26 @@ theorem map_wit_real (hA : ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hch : ¬ w.C
 
 /-- A run of the abstract step of `map` over a list place that is not `Top` is a step over
 witnesses that reads the list alone and gives an outcome of its class. -/
-theorem map_real_wit (hA : ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hnt : ¬ MayBePresent w ⟨Φ, l⟩)
-    {M : Memo} {rs : List Place} {o : Outcome} (h : AStep w M ⟨Φ, .map l b⟩ rs o)
+theorem map_real_wit (hA : Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hnt : ¬ Late.MayBePresent w ⟨Φ, l⟩)
+    {M : Memo} {rs : List Place} {o : Outcome} (h : Late.AStep w M ⟨Φ, .map l b⟩ rs o)
     (hV : Valid w M rs) :
     rs = [⟨Φ, l⟩] ∧ ∃ o', WitOut w R .pass ⟨Φ, .map l b⟩ o' ∧ WCov o o' ∧
       WitRead w R .pass ⟨Φ, .map l b⟩ ⟨Φ, l⟩ := by
-  have hR : ∀ ρ ∈ [(⟨Φ, l⟩ : Place)], ARec.Rep w ρ (R ρ) := fun ρ hρ => by
+  have hR : ∀ ρ ∈ [(⟨Φ, l⟩ : Place)], Late.ARec.Rep w ρ (R ρ) := fun ρ hρ => by
     cases List.mem_singleton.mp hρ
     exact hA
   cases h with
-  | step hs _ _ hd =>
+  | step hs _ _ =>
     cases hs with
     | map hM hv =>
-      have hx : MayOut w ⟨Φ, l⟩ (.val _) := hV _ List.mem_cons_self _ hM
+      have hx : Late.MayOut w ⟨Φ, l⟩ (.val _) := hV _ List.mem_cons_self _ hM
       have hy := list_witness w.ctx ⟨Φ, l⟩ ((mem_repLists hA hnt _).mpr ⟨⟨_, hv⟩, hx⟩)
       have hs' : Step w.ctx (setM (fun _ => none) ⟨Φ, l⟩ (.val _)) ⟨Φ, .map l b⟩ [⟨Φ, l⟩] _ :=
         Step.map (setM_at _ _ _) hv
-      exact ⟨rfl, _, ⟨map_notElement, _, _, witMemo_one hy, hR, hs', hd⟩, WCov.same,
-        ⟨map_notElement, _, _, _, witMemo_one hy, hR, hs', hd, List.mem_singleton_self _⟩⟩
+      exact ⟨rfl, _, ⟨map_notElement, _, _, witMemo_one hy, hR, hs'⟩, WCov.same,
+        ⟨map_notElement, _, _, _, witMemo_one hy, hR, hs', List.mem_singleton_self _⟩⟩
     | mapNone hM hn =>
-      have hx : MayOut w ⟨Φ, l⟩ o := hV _ List.mem_cons_self _ hM
+      have hx : Late.MayOut w ⟨Φ, l⟩ o := hV _ List.mem_cons_self _ hM
       obtain ⟨y, hy, hc, -⟩ := witness_cover hA hx .pass (fun h => by cases h) w.ctx
       have hyn : y.NoValue := by
         cases hc with
@@ -261,22 +261,21 @@ theorem map_real_wit (hA : ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hnt : ¬ May
         | final _ _ h _ => exact h
       have hs' : Step w.ctx (setM (fun _ => none) ⟨Φ, l⟩ y) ⟨Φ, .map l b⟩ [⟨Φ, l⟩] y :=
         Step.mapNone (setM_at _ _ _) hyn
-      have hdy := depth_noValue hyn w.depthLimit
-      exact ⟨rfl, y, ⟨map_notElement, _, _, witMemo_one hy, hR, hs', hdy⟩, hc,
-        ⟨map_notElement, _, _, _, witMemo_one hy, hR, hs', hdy, List.mem_singleton_self _⟩⟩
+      exact ⟨rfl, y, ⟨map_notElement, _, _, witMemo_one hy, hR, hs'⟩, hc,
+        ⟨map_notElement, _, _, _, witMemo_one hy, hR, hs', List.mem_singleton_self _⟩⟩
   | keys hk => rcases hk with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
 
 /-- **`map` over a list place that is not `Top`**: a rep exact for the closure of `T` joined with
 what the search in the mode `Pass` gathers is exact for the closure of `T` joined with the
 outcomes of the abstract step. -/
-theorem map_wit_exact (hA : ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hnt : ¬ MayBePresent w ⟨Φ, l⟩)
+theorem map_wit_exact (hA : Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hnt : ¬ Late.MayBePresent w ⟨Φ, l⟩)
     (hch : ¬ w.Changes ⟨Φ, l⟩) {T : Outcome → Prop} {a : ARep}
     (ha : Exact (Clo (Union T (WitOut w R .pass ⟨Φ, .map l b⟩))) a) :
     Exact (Clo (Union T (StepOut w ⟨Φ, .map l b⟩))) a := by
   refine exact_transfer ha ?_ ?_
-  · rintro o (hT | ⟨-, M', rs, hW, -, hs, hd⟩)
+  · rintro o (hT | ⟨-, M', rs, hW, -, hs⟩)
     · exact ⟨o, Or.inl hT, WCov.same⟩
-    · obtain ⟨-, M, o', h1, h2, hc⟩ := map_wit_real hA hch hW hs hd
+    · obtain ⟨-, M, o', h1, h2, hc⟩ := map_wit_real hA hch hW hs
       exact ⟨o', Or.inr ⟨M, _, h1, h2⟩, hc⟩
   · rintro o (hT | ⟨M, rs, h1, hV⟩)
     · exact ⟨o, Or.inl hT, WCov.same⟩
@@ -285,13 +284,13 @@ theorem map_wit_exact (hA : ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hnt : ¬ Ma
 
 /-- **The reads of the search of `map`** over a list place that is not `Top` are those of the
 abstract step. -/
-theorem map_wit_reads (hA : ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hnt : ¬ MayBePresent w ⟨Φ, l⟩)
+theorem map_wit_reads (hA : Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hnt : ¬ Late.MayBePresent w ⟨Φ, l⟩)
     (hch : ¬ w.Changes ⟨Φ, l⟩) (ρ : Place) :
     WitRead w R .pass ⟨Φ, .map l b⟩ ρ ↔
-      ∃ M rs o, AStep w M ⟨Φ, .map l b⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs := by
+      ∃ M rs o, Late.AStep w M ⟨Φ, .map l b⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs := by
   constructor
-  · rintro ⟨-, M', rs, o, hW, -, hs, hd, hρ⟩
-    obtain ⟨rfl, M, o', h1, h2, -⟩ := map_wit_real hA hch hW hs hd
+  · rintro ⟨-, M', rs, o, hW, -, hs, hρ⟩
+    obtain ⟨rfl, M, o', h1, h2, -⟩ := map_wit_real hA hch hW hs
     exact ⟨M, _, o', h1, h2, hρ⟩
   · rintro ⟨M, rs, o, h1, hV, hρ⟩
     obtain ⟨rfl, -, -, -, h⟩ := map_real_wit (R := R) hA hnt h1 hV

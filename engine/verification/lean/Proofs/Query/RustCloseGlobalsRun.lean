@@ -18,7 +18,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Demand Lemma.Link.QueryTa
   Lemma.Link.QueryCanon Lemma.Link.QueryWorld Lemma.Ir.Closure Lemma.Link.QueryMust
 
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {w : World} {A : Annotations}
-  {L : Limits} {wid : Bool} {G : List Key → Prop}
+  {wid : Bool} {G : List Key → Prop}
 
 theorem sum_map_le {α : Type} (l : List α) (f : α → Nat) (X : Nat) (h : ∀ x ∈ l, f x ≤ X) :
     (l.map f).sum ≤ l.length * X := by

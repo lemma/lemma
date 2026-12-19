@@ -1,5 +1,5 @@
 //! Typed results shared by compiled artifacts and source plans.
-use super::{segments, ExecutionPlan, Response, Span, ViolationSource};
+use super::{segments, ExecutionPlan, RequestError, Response, Span, ViolationSource};
 use crate::core::{
     eval::{
         exact,
@@ -101,9 +101,14 @@ pub enum ResultValue {
 
 impl<P: Deref<Target = ExecutionPlan>> Response<P> {
     /// Resolve a named result. Unknown paths have no outcome.
-    pub fn get(&mut self, path: &str) -> Option<ResultValue> {
-        let outcome = self.outcome_at(&segments(path)?)?;
-        Some(match outcome {
+    pub fn get(&mut self, path: &str) -> Result<Option<ResultValue>, RequestError> {
+        let Some(path) = segments(path) else {
+            return Ok(None);
+        };
+        let Some(outcome) = self.outcome_at(&path)? else {
+            return Ok(None);
+        };
+        Ok(Some(match outcome {
             Outcome::Val(id) => ResultValue::Value(self.decode(id)),
             Outcome::Violation(_) => ResultValue::Violation(
                 self.outcome_sources(outcome)
@@ -111,7 +116,7 @@ impl<P: Deref<Target = ExecutionPlan>> Response<P> {
                     .map(Violation::from)
                     .collect(),
             ),
-        })
+        }))
     }
     pub(crate) fn decode(&self, id: usize) -> Value {
         match self.heap().cells[id] {

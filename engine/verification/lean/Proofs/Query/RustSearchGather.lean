@@ -2,7 +2,7 @@ module
 
 public import Proofs.Query.RustSearchWit
 public import Proofs.Query.RustPlaceTable
-public import Proofs.Query.RustWorldDemand
+public import Proofs.Query.WorldRepMono
 
 /-! The places and sets of `astep.rs` that the search reads and
 gathers.
@@ -23,7 +23,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link.QuerySearch
 
 open Lemma.Link Lemma.Link.TableSpec Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Ir
-open Lemma.Link.QueryWorld (repRep_mono)
+open Lemma.Link.WorldMono (repRep_mono)
 
 /-! ## Places, each once -/
 

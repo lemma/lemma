@@ -1,9 +1,9 @@
 module
 public import Specification.Ir.Ranking
-public import Specification.Ir.Lengths
+public import Specification.Ir.Roots
 
 /-! The static semantics of a program: scope, well-formedness,
-acceptance, the limits, the bound and the plan. It evaluates no expression. -/
+acceptance and the plan. It evaluates no expression. -/
 
 @[expose] public section
 
@@ -171,7 +171,7 @@ def Program.MemberOk (P : Program) (A : Annotations) (d : Nat) (m : MemberDecl) 
     (∀ r l fb e, m.ty = .list (.row r) → m.expr = .given l fb → fb = some e → ∃ ty, e = .list [] ty)) ∧
   Typed P ⟨d, []⟩ m.expr m.ty ∧
   -- 5. a `given` is the whole expression of the member whose label it names
-  (∀ x ∈ (Expr.occ 0 (A.member d m.label) m.expr), x.1.IsGiven → x.1 = m.expr) ∧
+  (∀ x ∈ (Expr.occ (A.member d m.label) m.expr), x.1.IsGiven → x.1 = m.expr) ∧
   (∀ l fb, m.expr = .given l fb → l = m.label) ∧
   -- 6. an instance with no fallback is bound by every application, and no request makes one
   (m.expr = .given m.label none → m.ty.instDefs.isSome →
@@ -194,7 +194,7 @@ a unit of a derived measure is an amount of a combination of the units of its fa
 (`Program.FactorSize`). -/
 def Program.SizeOk (P : Program) (A : Annotations) (d : Nat) (t : Table) (r : UnitRow) : Prop :=
   Typed P ⟨d, []⟩ r.size (P.sizeTy t.measure) ∧
-    (∀ q, r.size = .number q → 0 < q) ∧ ¬ (Expr.occ 0 (A.size d t.measure r.name) r.size).any
+    (∀ q, r.size = .number q → 0 < q) ∧ ¬ (Expr.occ (A.size d t.measure r.name) r.size).any
       (fun x => decide x.1.IsGiven) ∧
     (∀ fs, P.measures[t.measure]? = some (.derived fs) → Program.FactorSize fs r.size)
 
@@ -250,49 +250,12 @@ def RankedProgram (P : Program) (A : Annotations) : Prop :=
     (∀ r ∈ D.roots A d, Ranked P A ⟨d, []⟩ [] r.1 r.2) ∧
     ∀ t ∈ D.tables, ∀ r ∈ t.rows, (A.size d t.measure r.name).rank < A.unitRank d t.measure r.name
 
-/-- The number of frames of a definition: the root has one, and so has every application of it in the
-expressions of a definition, for each frame of the scope of the application, counted to the depth
-of the definitions (the fuel of `Program.framesOf` is more than their number); and `2 * N` when a member
-open to the request is a list of them, twice the rows that a request may give. -/
-noncomputable def Program.frames (P : Program) (A : Annotations) (N : Nat) : Nat → Nat → Nat
-  | 0, _ => 0
-  | fuel + 1, d =>
-    (if d = P.root then 1 else 0) +
-    ((P.definitions.zipIdx).map fun p =>
-      ((p.1.roots A p.2).map fun r =>
-        ((Expr.occ (P.frames A N fuel p.2) r.2 r.1).filter fun o =>
-          match o.1 with
-          | .apply f _ _ => f = d
-          | _ => false).map (·.2.1)).flatten.sum).sum +
-    (if P.RequestRows A d then 2 * N else 0)
-
-/-- The number of frames of a definition, with enough fuel. -/
-noncomputable def Program.framesOf (P : Program) (A : Annotations) (N d : Nat) : Nat :=
-  P.frames A N (P.definitions.length + 1) d
-
-/-- The total of a member with a `given` of a list type holds the totals of its fallback, of the
-arguments that bind it, and `N` when a request can supply it. -/
-def Program.TotalOk (P : Program) (A : Annotations) (N d : Nat) (m : MemberDecl) : Prop :=
-  ∀ fb, m.expr = .given m.label fb → ∀ T, P.memberTy d m.label = some T → T.IsSeq →
-    P.argTotal A d m.label +
-      ((fb.toList.zip (A.member d m.label).parts).map (·.2.total)).sum +
-      (if T.Suppliable then N else 0) ≤ (A.member d m.label).total
-
-/-- The evidence has the lengths right, with `N` the greatest number of rows and elements of a
-request: the lengths and totals of every expression, and the total of every member with a `given` of
-a list type. -/
-def LengthsRight (P : Program) (A : Annotations) (N : Nat) : Prop :=
-  (∀ (d : Nat) (D : Definition), P.definitions[d]? = some D → ∀ r ∈ D.roots A d,
-    Long P A N d (P.framesOf A N d) false [] r.1 r.2) ∧
-  ∀ (d : Nat) (D : Definition), P.definitions[d]? = some D → ∀ m ∈ D.members, P.TotalOk A N d m
-
-/-- A program is accepted with evidence and `N`. It depends on no request. -/
-structure Accepted (P : Program) (A : Annotations) (N : Nat) : Prop where
+/-- A program is accepted with evidence. It depends on no request. -/
+structure Accepted (P : Program) (A : Annotations) : Prop where
   hshaped : Shaped P A
   hscope : Scoped P A
   hranked : RankedProgram P A
   htyped : WellTyped P A
-  hlengths : LengthsRight P A N
 
 /-- The evidence of a context is that of the annotations: the rank of the `given` of a member is
 that of its expression, and the rank of a unit is that of the annotations. The application of a name
@@ -302,52 +265,6 @@ def Evidence.Agrees (ev : Evidence) (P : Program) (A : Annotations) : Prop :=
   (∀ d l, ev.member d l = (A.member d l).rank) ∧ (∀ d m u, ev.unit d m u = A.unitRank d m u) ∧
   ∀ (d n : Nat) (l : Option Nat) (e : Expr), ev.application d n = some (l, e) ↔
     ∃ (D : Definition), P.definitions[d]? = some D ∧ ∃ r ∈ D.rootsOf A d, r.1 = l ∧
-      ∃ o ∈ Expr.occ 0 r.2.2 r.2.1, o.2.2.1 = false ∧ o.1 = e ∧ ∃ f args, e = .apply f n args
-
-/-! ## Limits, the bound and the plan -/
-
-/-- The limits that planning takes: the greatest number of steps of an evaluation, and the greatest
-number of rows and of elements of other lists of a request, together. -/
-structure Limits where
-  steps : Nat
-  rows : Nat
-
-/-- The most steps, expressions and so on that a program may have. -/
-def largest : Nat := 1048576
-
-/-- The most a length or a bound may be: `2^25 - 1`, the largest `2^k - 1` for which the heap that
-`total` returns fits in the bytes of a Rust `Vec` (`HeapBytes`, `total_bytes`). -/
-def longest : Nat := 33554431
-
-/-- The bound: the number of places that can exist, one step each. It is the sum over the
-scopes of the number of frames times the number of expressions that no list operator's body holds,
-and a `given` is one of its expressions, and a size is two: its expression and the place that reads
-it with the check that it is greater than zero, one for each unit row of each table and each
-frame of the definition. -/
-noncomputable def Program.bound (P : Program) (A : Annotations) (N : Nat) : Nat :=
-  ((P.definitions.zipIdx).map fun p =>
-    ((p.1.roots A p.2).map fun r =>
-      ((Expr.occ (P.framesOf A N p.2) r.2 r.1).map (·.2.1)).sum).sum).sum +
-  ((P.definitions.zipIdx).map fun p =>
-    P.framesOf A N p.2 * (p.1.tables.map fun t => t.rows.length).sum).sum
-
-/-- Every part of every annotation has a length at most this. -/
-inductive Ann.Within (n : Nat) : Ann → Prop where
-  | node {a : Ann} (h : a.length ≤ n) (hp : ∀ p ∈ a.parts, Ann.Within n p) : Ann.Within n a
-
-/-- A program is not too large: no more than `largest` expressions or scopes in the whole
-program (the sum over its definitions of the occurrences, and of the occurrences of a list operator
-with a body), definitions or measures; no definition with more members, no table with more units,
-no expression with more operands (a `choose`: branches); no length above `longest`. -/
-def TooLarge (P : Program) (A : Annotations) : Prop :=
-  largest < P.definitions.length ∨ largest < P.measures.length ∨
-  largest < ((P.definitions.zipIdx).map fun p => (p.1.occs A p.2 0).length).sum ∨
-  largest < ((P.definitions.zipIdx).map fun p =>
-    ((p.1.occs A p.2 0).filter fun o => o.1.bodyOp?.isSome).length).sum ∨
-  (∃ (d : Nat) (D : Definition), P.definitions[d]? = some D ∧
-    (largest < D.members.length ∨
-     (∃ t ∈ D.tables, largest < t.rows.length) ∨
-     (∃ o ∈ D.occs A d 0, largest < o.1.operandCount) ∨
-     (∃ r ∈ D.roots A d, ¬ Ann.Within longest r.2)))
+      ∃ o ∈ Expr.occ r.2.2 r.2.1, o.2.1 = false ∧ o.1 = e ∧ ∃ f args, e = .apply f n args
 
 end Lemma.Ir

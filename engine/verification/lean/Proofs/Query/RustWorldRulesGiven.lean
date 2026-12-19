@@ -109,7 +109,7 @@ def UPost' (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : List Key
     (∀ e, q.1 = .Err e → ∃ σ, PlaceRep nodes q.2.2.1 e σ ∧ Unfin q.2.1 ps' σ ∧ Er σ)
 
 /-- **The loop of `unit_reads_all`** over the named units `fs` (`NamedRep` of the units `Fs`). -/
-theorem unit_reads_all_spec {A : Annotations} {L : Limits} (E : Demand.Env w A L)
+theorem unit_reads_all_spec {A : Annotations} (E : Demand.Env w A)
     {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {T : List Key}
     {W0 : eval.query.world.World} {heap0 : eval.heap.Heap} {ps0 : List Place}
     (hc : WCtx nodes W0.ctx w) (hreq : RequestRep heap0 W0.ctx.request w.ctx.req)
@@ -220,8 +220,8 @@ theorem unitReads_pow {a : Key} {b c : Nat} {z z' : Int} {rs : List Place}
 
 /-- **`shape_of_member`** (`given.rs`): whether the request value has the shape of the member
 (`Shape`). The same proof as the `shape_of_member` step of `unsettled_spec`, as a lemma. -/
-theorem shape_of_member_spec {L : Limits} (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust)
-    (hset : Setup w.ctx w.ctx.ann L) {W : eval.query.world.World} {heap : eval.heap.Heap}
+theorem shape_of_member_spec (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust)
+    (hset : Setup w.ctx w.ctx.ann) {W : eval.query.world.World} {heap : eval.heap.Heap}
     {frame l : Usize} {Φ : Frame} {D : Definition} {m : MemberDecl} {ty : ir.syntax.Ty}
     (hca : Encode.CtxAgree W.ctx w.ctx.prog w.ctx.ann) (hH : WHeap nodes W.ctx heap w)
     (hw : WfHeap nodes heap) (hreq : RequestRep heap W.ctx.request w.ctx.req)
@@ -231,7 +231,7 @@ theorem shape_of_member_spec {L : Limits} (hrep : w.ctx.Representable) (hδ : w.
     (hRV : ReqValRep W.ctx.request.values.val heap v.val RV) (hcost : RV.cost + 64 ≤ 2 ^ 32) :
     eval.given.shape_of_member W.ctx heap frame l ty v ⦃ b =>
       (b = true ↔ Shape w.ctx Φ.instance.definition l.val m.ty RV) ⦄ := by
-  obtain ⟨memo, hE⟩ := stepEnvCore_of (L := L) hca hH hw hreq hrep hδ hset
+  obtain ⟨memo, hE⟩ := stepEnvCore_of hca hH hw hreq hrep hδ hset
   obtain ⟨rvR, hid⟩ := reqValRep_get hRV
   unfold eval.given.shape_of_member
   step with gv_frame_instance hf as ⟨i2, hi2⟩
@@ -282,8 +282,8 @@ def ReqErr (w : World) (d l : Nat) (T : Ty) (RV : ReqVal) (σ : Place) : Prop :=
 /-- **`World::request_reads`** at the `given` `l` of the frame `frame` (`Φ`) whose member is `m`,
 of the request value `RV` (the id `rv`, its cost within the limit of `Representable`). `named` gives
 at most `RV.cost` units (`named_spec`), so the loop over them runs at most `RV.cost` times. -/
-theorem request_reads_spec {A : Annotations} {L : Limits} (E : Demand.Env w A L)
-    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann L)
+theorem request_reads_spec {A : Annotations} (E : Demand.Env w A)
+    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann)
     {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g) {T : List Key} {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hc : WCtx nodes W.ctx w) (hH : WHeap nodes W.ctx heap w)
     (hreq : RequestRep heap W.ctx.request w.ctx.req) (hw : WfHeap nodes heap)
@@ -465,8 +465,8 @@ def GReadsPost (nodes : List ir.program.Node) (w : World) (wid : Bool) (T : List
 the id `supplied` of the request value `y` (as `Request::lookup` gives it) and the fallback `fb`
 standing for `fbl`. The bound `B` is at least that of the branch taken, and the room is that of
 the branch taken. -/
-theorem given_reads_spec {A : Annotations} {L : Limits} (E : Demand.Env w A L)
-    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann L)
+theorem given_reads_spec {A : Annotations} (E : Demand.Env w A)
+    (hrep : w.ctx.Representable) (hδ : w.ctx.δ = δRust) (hset : Setup w.ctx w.ctx.ann)
     {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g) (hR : RecallFSpec nodes w wid g)
     {T : List Key} {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hc : WCtx nodes W.ctx w) (hH : WHeap nodes W.ctx heap w)

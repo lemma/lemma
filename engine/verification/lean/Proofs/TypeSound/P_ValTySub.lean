@@ -38,12 +38,10 @@ theorem Elem.Sub.inst_right {a : Finset Nat} {e : Elem} (h : Elem.Sub (.inst a) 
   | refl => exact ⟨a, rfl, subset_rfl⟩
   | inst h1 => exact ⟨_, rfl, h1⟩
 
-variable {mode : LengthMode}
-
 mutual
 
-theorem valTySub_val {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T T' : Ty} {n : Nat}
-    (h : ValTyFor mode P A Φ v T n) (hs : Ty.Sub T T') : ValTyFor mode P A Φ v T' n := by
+theorem valTySub_val {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T T' : Ty}
+    (h : ValTy P A Φ v T) (hs : Ty.Sub T T') : ValTy P A Φ v T' := by
   cases h with
   | scalar ho =>
     cases hs with
@@ -53,24 +51,24 @@ theorem valTySub_val {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T
       | refl => exact ValTy.scalar ho
       | inst => cases v <;> exact ho.elim
       | row => cases v <;> exact ho.elim
-  | list hl ht =>
+  | list ht =>
     cases hs with
-    | refl => exact ValTy.list hl ht
+    | refl => exact ValTy.list ht
     | list h1 =>
-      exact ValTy.list hl (fun t hm => valTySub_thunk (ht t hm) (Ty.Sub.elem h1))
-  | keyedList hl hi hs' =>
+      exact ValTy.list (fun t hm => valTySub_thunk (ht t hm) (Ty.Sub.elem h1))
+  | keyedList hi hs' =>
     cases hs with
-    | refl => exact ValTy.keyedList hl hi hs'
+    | refl => exact ValTy.keyedList hi hs'
     | list h1 =>
       obtain ⟨b, rfl, hb⟩ := Elem.Sub.inst_right h1
-      exact ValTy.keyedList hl hi (fun r hr => hb (hs' r hr))
-  | keyed hl hd ho hi hs' hk =>
+      exact ValTy.keyedList hi (fun r hr => hb (hs' r hr))
+  | keyed hd ho hi hs' hk =>
     cases hs with
-    | refl => exact ValTy.keyed hl hd ho hi hs' hk
-    | keyed h1 => exact ValTy.keyed hl hd ho hi (fun r hr => h1 (hs' r hr)) hk
+    | refl => exact ValTy.keyed hd ho hi hs' hk
+    | keyed h1 => exact ValTy.keyed hd ho hi (fun r hr => h1 (hs' r hr)) hk
     | keyedList h1 =>
       obtain ⟨b, rfl, hb⟩ := Elem.Sub.inst_right h1
-      exact ValTy.keyedList hl hi (fun r hr => hb (hs' r hr))
+      exact ValTy.keyedList hi (fun r hr => hb (hs' r hr))
   | inst hi hmem =>
     cases hs with
     | refl => exact ValTy.inst hi hmem
@@ -87,14 +85,14 @@ theorem valTySub_val {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T
       | row h2 => exact ValTy.inst hi (hd ▸ h2)
 
 theorem valTySub_thunk {P : Program} {A : Annotations} {Φ : Frame} {t : Thunk} {T T' : Ty}
-    {n : Nat} (h : ThunkTyFor mode P A Φ t T n) (hs : Ty.Sub T T') : ThunkTyFor mode P A Φ t T' n := by
+    (h : ThunkTy P A Φ t T) (hs : Ty.Sub T T') : ThunkTy P A Φ t T' := by
   cases h with
   | ready h => exact ThunkTy.ready (valTySub_val h hs)
-  | pending hf ho ht hl htr => exact ThunkTy.pending hf ho ht hl (Transports.sub htr hs)
+  | pending hf ho ht htr => exact ThunkTy.pending hf ho ht (Transports.sub htr hs)
 
 end
 
-theorem valTySub (mode : LengthMode) : ValTySub mode :=
-  ⟨fun _ _ _ _ _ _ _ h hs => valTySub_val h hs, fun _ _ _ _ _ _ _ h hs => valTySub_thunk h hs⟩
+theorem valTySub : ValTySub :=
+  ⟨fun _ _ _ _ _ _ h hs => valTySub_val h hs, fun _ _ _ _ _ _ h hs => valTySub_thunk h hs⟩
 
 end Lemma.Ir

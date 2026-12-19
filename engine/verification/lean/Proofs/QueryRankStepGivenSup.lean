@@ -17,18 +17,18 @@ namespace QueryDepthW
 
 namespace Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 theorem RKP.memo_sub {M : Memo} {rs rs' : List Place} (h : RKMemo w A M rs)
     (hs : ∀ x ∈ rs', x ∈ rs) : RKMemo w A M rs' :=
   fun r hr o' hM => h r (hs r hr) o' hM
 
-theorem RKP.memo_ok (H : TS.Hyp w A L) {M : Memo} {rs : List Place} (h : RKMemo w A M rs) :
+theorem RKP.memo_ok (H : TS.Hyp w A) {M : Memo} {rs : List Place} (h : RKMemo w A M rs) :
     ∀ r ∈ rs, ∀ o', M r = some o' → TS.OutOK w A r o' :=
   fun r hr o' hM => TS.mayOut_ok H (h r hr o' hM).1
 
 /-- The instance at a path that the request makes, at a site, in the rule of a `given`. -/
-theorem RKP.instanceAt_good (H : TS.Hyp w A L) {M : Memo} {q : Key} {i : Instance}
+theorem RKP.instanceAt_good (H : TS.Hyp w A) {M : Memo} {q : Key} {i : Instance}
     {rs : List Place} (h : InstanceAt w.ctx M q i rs) :
     RKMemo w A M rs → w.ctx.PathMade q → ∀ d, w.ctx.evidence.site q = some d →
       GoodI w A i ∧ i.definition = d ∧
@@ -38,7 +38,7 @@ theorem RKP.instanceAt_good (H : TS.Hyp w A L) {M : Memo} {q : Key} {i : Instanc
   | root hq =>
     intro _ _ d hs
     subst hq
-    refine ⟨GoodI.mk (by simp [Key.rows, Key.rowsRev]) (by simp), ?_, ?_, by simp⟩
+    refine ⟨GoodI.mk (by simp [Key.rows, Key.rowsRev]) (by simp) (Ren.ms_root w.ctx) (by simp), ?_, ?_, by simp⟩
     · exact (FramesSitedProof.site_nil (Ctx.sitesRight w.ctx) hs).symm
     · intro l t ht
       simp [Instance.argument, Instance.arguments] at ht
@@ -143,7 +143,7 @@ theorem RKP.instanceAt_good (H : TS.Hyp w A L) {M : Memo} {q : Key} {i : Instanc
       · cases hx'
 
 /-- What a path that an amount names reads, and the instance it gives. -/
-theorem RKP.pathRead_good (H : TS.Hyp w A L) {M : Memo} {q : Key} {o : Outcome} {rs : List Place}
+theorem RKP.pathRead_good (H : TS.Hyp w A) {M : Memo} {q : Key} {o : Outcome} {rs : List Place}
     (h : PathRead w.ctx M q o rs) (hM : RKMemo w A M rs) {dd : Nat}
     (hs : w.ctx.evidence.site q = some dd) :
     (∀ r ∈ rs, GoodP w A r ∧ LeafW w r) ∧
@@ -173,7 +173,7 @@ theorem RKP.pathRead_good (H : TS.Hyp w A L) {M : Memo} {q : Key} {o : Outcome} 
         Or.inr ⟨l, none, D, m, d', hg, hb, hD, hmm, hty, Or.inr rfl⟩⟩
 
 /-- What the paths that an amount names read, and the instances they give. -/
-theorem RKP.pathsReadW_good (H : TS.Hyp w A L) {M : Memo} {wo : Outcome} {ks : List Key}
+theorem RKP.pathsReadW_good (H : TS.Hyp w A) {M : Memo} {wo : Outcome} {ks : List Key}
     {os : List Outcome} {rj : List Place} (h : PathsReadW w.ctx M wo ks os rj) :
     RKMemo w A M rj → (∀ q ∈ ks, ∃ dd, w.ctx.evidence.site q = some dd) → (∀ v, wo ≠ .val v) →
       (∀ r ∈ rj, GoodP w A r ∧ LeafW w r) ∧
@@ -219,7 +219,7 @@ def RKP.SupRead (w : World) (A : Annotations) (d l : Nat) (r : Place) : Prop :=
 
 mutual
 
-theorem RKP.readsSup_good (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
+theorem RKP.readsSup_good (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
     {Tm T : Ty} {rv : ReqVal} {rr : List Place} {o : Outcome}
     (h : ReadsSup w.ctx M Φ i l Tm T rv rr o) (hM : RKMemo w A M rr) :
     ∀ r ∈ rr, RKP.SupRead w A i.definition l r := by
@@ -271,7 +271,7 @@ theorem RKP.readsSup_good (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {i : Instan
   | rowsInst _ => intro r hr; simp at hr
   | rowsRow => intro r hr; simp at hr
 
-theorem RKP.readsItems_good (H : TS.Hyp w A L) {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
+theorem RKP.readsItems_good (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
     {Tm : Ty} {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
     (h : ReadsItems w.ctx M Φ i l Tm e xs rs os) (hM : RKMemo w A M rs) :
     ∀ r ∈ rs, RKP.SupRead w A i.definition l r := by

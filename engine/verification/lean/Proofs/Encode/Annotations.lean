@@ -49,8 +49,8 @@ def spotTrees (P : Program) (A : Annotations) : List Ann :=
   (memberSpots P).map (fun s => A.member s.1 s.2) ++
     (sizeSpots P).map (fun s => A.size s.1 s.2.1 s.2.2)
 
-theorem Ann.size_eq (r l n t : ℕ) (ps : List Ann) :
-    Ann.size (.node r l n t ps) = 1 + (ps.map Ann.size).sum := by
+theorem Ann.size_eq (r l : ℕ) (ps : List Ann) :
+    Ann.size (.node r l ps) = 1 + (ps.map Ann.size).sum := by
   rw [Ann.size]
   congr 2
   simp
@@ -63,14 +63,14 @@ theorem occs_length : ∀ (n : ℕ) (x : Occ), sizeOf x.2 = n → (occs x).lengt
     rw [occs_eq, List.length_cons, List.length_flatMap]
     obtain ⟨π, a⟩ := x
     cases a with
-    | node r l n' t ps =>
+    | node r l ps =>
       rw [Ann.size_eq]
-      have h : (Occ.kids (π, Ann.node r l n' t ps)).map (fun y => (occs y).length) =
+      have h : (Occ.kids (π, Ann.node r l ps)).map (fun y => (occs y).length) =
           ps.map Ann.size := by
-        have hsn : (Occ.kids (π, Ann.node r l n' t ps)).map Prod.snd = ps :=
-          Occ.kids_map_snd (π, Ann.node r l n' t ps)
-        have h1 : (Occ.kids (π, Ann.node r l n' t ps)).map (fun y => (occs y).length) =
-            (Occ.kids (π, Ann.node r l n' t ps)).map (Ann.size ∘ Prod.snd) :=
+        have hsn : (Occ.kids (π, Ann.node r l ps)).map Prod.snd = ps :=
+          Occ.kids_map_snd (π, Ann.node r l ps)
+        have h1 : (Occ.kids (π, Ann.node r l ps)).map (fun y => (occs y).length) =
+            (Occ.kids (π, Ann.node r l ps)).map (Ann.size ∘ Prod.snd) :=
           List.map_congr_left fun y hy => ih _ (hx ▸ Occ.kids_size hy) y rfl
         rw [h1, ← List.map_map, hsn]
       rw [h]

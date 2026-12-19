@@ -57,7 +57,7 @@ theorem frame_extend_found {nodes : List ir.program.Node} (heap : eval.heap.Heap
     (frame operator thunk j : Usize) (Φ : Frame) (op : Expr) (t : Ir.Thunk) (jl : Nat)
     (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
     (hΦ : FrameRep nodes heap frame.val Φ) (hop : ExprRep nodes operator.val op)
-    (ht : ThunkRep nodes heap thunk.val t) (hj : NatRep j jl)
+    (ht : ThunkRep nodes heap thunk.val t) (hj : WordRep j jl)
     (hex : ∃ f0, FrameRep nodes heap f0 (Φ.extend op t jl)) :
     eval.cells.frame_extend heap frame operator thunk j ⦃ r =>
       r.2 = heap ∧ FrameRep nodes heap r.1.val (Φ.extend op t jl) ⦄ := by
@@ -115,7 +115,7 @@ theorem element_place_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap
     (e : Expr) (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
     (hroom : heap.cells.val.length + 2 ≤ Usize.max)
     (hΦ : FrameRep nodes heap frame.val Φ) (hop : ExprRep nodes operator.val op)
-    (ht : ThunkRep nodes heap thunk.val t) (hj : NatRep j jl)
+    (ht : ThunkRep nodes heap thunk.val t) (hj : WordRep j jl)
     (he : ExprRep nodes expr.val e) :
     eval.reads.element_place heap operator frame thunk j expr ⦃ r =>
       Grew nodes heap r.2 1 ∧ PlaceRep nodes r.2 r.1 ⟨Φ.extend op t jl, e⟩ ⦄ := by
@@ -130,7 +130,7 @@ theorem element_place_found {nodes : List ir.program.Node} (heap : eval.heap.Hea
     (operator frame thunk j expr : Usize) (Φ : Frame) (op : Expr) (t : Ir.Thunk) (jl : Nat)
     (e : Expr) (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
     (hΦ : FrameRep nodes heap frame.val Φ) (hop : ExprRep nodes operator.val op)
-    (ht : ThunkRep nodes heap thunk.val t) (hj : NatRep j jl)
+    (ht : ThunkRep nodes heap thunk.val t) (hj : WordRep j jl)
     (he : ExprRep nodes expr.val e)
     (hex : ∃ f0, FrameRep nodes heap f0 (Φ.extend op t jl)) :
     eval.reads.element_place heap operator frame thunk j expr ⦃ r =>

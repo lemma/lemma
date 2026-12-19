@@ -47,7 +47,7 @@ theorem Expr.sizeOf_lt_of_getElem? {e p : Expr} {i : Nat} (h : e.parts[i]? = som
 theorem Ann.sizeOf_lt_of_getElem? {a p : Ann} {i : Nat} (h : a.parts[i]? = some p) :
     SizeOf.sizeOf p < SizeOf.sizeOf a := by
   have hm := List.mem_of_getElem? h
-  obtain ⟨r, l, n, t, ps⟩ := a
+  obtain ⟨r, l, ps⟩ := a
   have := List.sizeOf_lt_of_mem hm
   simp only [Ann.parts] at hm this
   simp only [Ann.node.sizeOf_spec]

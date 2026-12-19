@@ -9,7 +9,6 @@ public import Proofs.Plan.TypingRustFinal
 public import Proofs.Plan.TypesOp8
 public import Proofs.Plan.TypingNarrowPrincipal
 public import Proofs.Plan.ScopeFitsB
-public import Proofs.Plan.BoundFramesAll
 public import Proofs.Plan.OccWalk
 public import Proofs.Plan.OccDef
 public import Proofs.Plan.OccApps

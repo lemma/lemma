@@ -28,8 +28,8 @@ theorem strict_raise_violation {os : List Outcome} {c : Ctx} {Φ : Frame} {r : L
     exact ⟨_, _, rfl⟩
   · exact violationOf_isViolation h
 
-theorem soundFam_leaf (mode : LengthMode) (I : InfraFor mode) : SoundFamFor mode Fam.leaf := by
-  intro c A L Mi Φ Γ ns d e a T rs o hfam hh hocc hty hstep
+theorem soundFam_leaf (I : Infra) : SoundFam Fam.leaf := by
+  intro c A Mi Φ Γ d e a T rs o hfam hh hocc hty hstep
   cases hty with
   | boolean => cases hstep; exact ValTy.scalar (by trivial)
   | number hf => cases hstep; exact ValTy.scalar hf
@@ -37,7 +37,7 @@ theorem soundFam_leaf (mode : LengthMode) (I : InfraFor mode) : SoundFamFor mode
   | self hw =>
     cases hstep
     cases hh.frame with
-    | mk _ hi hd _ _ _ => exact ValTy.inst hi (by simp [hd])
+    | mk _ hi hd _ _ => exact ValTy.inst hi (by simp [hd])
   | violate hl h ha hw =>
     cases hstep with
     | violate _ ho =>
@@ -46,22 +46,18 @@ theorem soundFam_leaf (mode : LengthMode) (I : InfraFor mode) : SoundFamFor mode
   | list h hw =>
     rename_i es E
     cases hstep
-    have shape := (LengthMode.structure_of_check hh.setup).shaped
+    have shape := (hh.setup).shaped
     have hlen' : a.parts.length = es.length := hocc.arity shape
-    refine ValTy.list ?_ ?_
-    · apply LengthMode.of_bound hh.setup
-      intro setup
-      have hself : es.length ≤ a.length := I.self_bound setup hocc
-      simpa using hself
-    · intro t ht
-      obtain ⟨e', he', rfl⟩ := List.mem_map.1 ht
-      obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 he'
-      have hi' : i < a.parts.length := by omega
-      refine ThunkTy.pending hh.frame
-        (Occ.part (e := .list es E) (a := a) (pa := a.parts[i]) hocc ?_ rfl (by intro hg; exact hg))
-        (h _ (List.getElem_mem hi)) (by intro hs; exact hs.elim)
-        ⟨Ty.Sub.refl _, fun _ => rfl⟩
-      exact List.mem_iff_getElem.2 ⟨i, by simp [Expr.parts, hi, hi'], by simp [Expr.parts]⟩
+    refine ValTy.list ?_
+    intro t ht
+    obtain ⟨e', he', rfl⟩ := List.mem_map.1 ht
+    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 he'
+    have hi' : i < a.parts.length := by omega
+    refine ThunkTy.pending hh.frame
+      (Occ.part (e := .list es E) (a := a) (pa := a.parts[i]) hocc ?_ rfl (by intro hg; exact hg))
+      (h _ (List.getElem_mem hi))
+      ⟨Ty.Sub.refl _, fun _ => rfl⟩
+    exact List.mem_iff_getElem.2 ⟨i, by simp [Expr.parts, hi, hi'], by simp [Expr.parts]⟩
   | _ => exact absurd hfam (by simp [Fam.leaf])
 
 end Lemma.Ir

@@ -80,8 +80,8 @@ theorem step_list_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.He
 theorem step_list_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (place : eval.outcome.Place) (es : Slice Usize) (xs : List Expr) (Φ : Frame)
     (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
-    (hlen : heap.cells.val.length + 2 ^ 31 < Usize.max)
-    (hes_len : es.val.length ≤ 2 ^ 30)
+    (hlen : heap.cells.val.length + Usize.max / 64 + 2 ≤ Usize.max)
+    (hes_len : es.val.length ≤ (Usize.max / 64))
     (hΦ : FrameRep nodes heap place.frame.val Φ)
     (hes : List.Forall₂ (ExprRep nodes) (es.val.map (·.val)) xs) :
     eval.steps.step_list heap place es ⦃ r => Grew nodes heap r.2 (es.val.length + 1) ∧
@@ -95,7 +95,7 @@ theorem step_list_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
   have hl1 : heap1.cells.val.length + 2 ≤ Usize.max := by have := hg1.2.2.1; omega
   have hlt := hth.length_eq
   simp only [ids, List.length_map] at hlt
-  have hl30 : thunks.val.length ≤ 2 ^ 30 := by
+  have hl30 : thunks.val.length ≤ (Usize.max / 64) := by
     have := hes.length_eq; simp only [List.length_map] at this; omega
   have hvl := value_list_spec heap1 thunks _ hg1.2.1 hl1 hl30 hth
   unfold eval.cells.value_list at hvl

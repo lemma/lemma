@@ -13,7 +13,7 @@ use lemma_engine::core::{
         naturals::small,
         rationals::{from_i64, ratio, small_integer},
     },
-    plan::{plan, reports::Limits},
+    plan::plan,
     program::{Definition, Exprs, Member, Node, Program},
     syntax::{Elem, Op, Ty},
 };
@@ -69,15 +69,7 @@ fn main() {
         sizes: vec![],
         unit_ranks: vec![],
     };
-    assert!(plan(
-        &program,
-        &annotations,
-        &Limits {
-            steps: 5000,
-            rows: 0
-        }
-    )
-    .is_ok());
+    assert!(plan(&program, &annotations).is_ok());
     let prepared = Prepared::new(program, annotations);
     for (income, expected) in [(100, 80), (50, 40), (100, 80)] {
         let mut heap = Heap::new();
@@ -86,7 +78,7 @@ fn main() {
         let value = request.add(ReqVal::Num(from_i64(income)));
         request.supply(key, value);
         let ctx = Ctx::new(&prepared, &request);
-        assert!(eval::intake(ctx, &mut heap, 0));
+        assert!(eval::intake(ctx, &mut heap));
         let (memo, roots) = eval::eval_with_roots(ctx, &mut heap);
         let Outcome::Val(id) = memo.entries[memo.index_of(roots[1]).unwrap()].outcome else {
             panic!("net income")

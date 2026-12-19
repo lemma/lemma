@@ -1,6 +1,5 @@
 module
 public import Proofs.QueryDone
-public import Proofs.QueryDepth
 public import Proofs.QuerySimPairs
 public import Proofs.StepAgree
 public import Proofs.Steps.GivenWalk
@@ -10,15 +9,15 @@ gives it the same outcome.
 
 The places that the answer for `π` reaches through decided places (whose outcome holds no `present`
 source) or pending ones have the same outcome in both answers, by strong induction on the position in
-the answer of `c`, in the answer world of `c` (`answer_mayOut`, whose depth limit bounds the answer by
-D1, `answer_depth`). A place reached or pending from `π` there relates to one reached or pending from `π` in the world of the requests that widen `c`
-(`sim_reaches_answer`, `sim_pending_answer` with `c' = c`), whose key generalises it (`FRel.keyOf`,
-`Key.Gen.matches`). A pending place
+the answer of `c`, in the answer world of `c` (`answer_mayOut`). The place `π` is a place of the
+answer. A place reached or pending from `π` there relates to one reached or pending from `π` in the
+world of the requests that widen `c` (`sim_reaches_answer`, `sim_pending_answer` with `c' = c`),
+whose key generalises it (`FRel.keyOf`, `Key.Gen.matches`: the rows on the key of a `given` of the
+answer are on paths of sites, `entry_rowsSited`). A pending place
 reads decided or pending places only, and the keys it consults agree (`Step.agree`). A decided place is compared with the request `mix c τ`, which keeps `c` and adds
 the keys of `τ` that an extension may add: it widens `c`, a step of `τ` at a reached place is a step of
 it, and its outcome keeps what the decided outcome owes (`Step.ob`), so it is that outcome. A key that
-either request supplies has no position `0` and passes through at most `L.rows` rows (`Ctx.Intake`),
-so it matches itself and is a key of the reach when a reached place consults it. -/
+either request supplies has no position `0` (`Ctx.Intake`), so it matches itself and is a key of the reach when a reached place consults it. -/
 
 @[expose] public section
 
@@ -53,32 +52,13 @@ theorem mix_new' {c τ : Ctx} {k : Key} (hc : c.req k = none) (hne : mix c τ k 
 theorem mix_new {c τ : Ctx} : NewKeysOk c (mix c τ) :=
   fun _ hc hne => (mix_new' hc hne).1
 
-/-- A key that a request accepted within `N` rows supplies passes through at most `N` rows. -/
-theorem Ctx.Intake.rows_le_of_req {c : Ctx} {N : Nat} (hI : c.Intake N) {k : Key}
-    (hk : c.req k ≠ none) : Key.rows k ≤ N := by
-  obtain ⟨S, hc, hS, -⟩ := Key.rows_le_card (c := c) k
-    (fun q l j rest he => hI.2.1 k q l j rest hk he)
-  obtain ⟨ks, hks, hsum⟩ := hI.2.2
-  have hsub : S ⊆ ks := fun p hp => by
-    obtain ⟨n', hr', -⟩ := hS p hp
-    exact hks p (by rw [hr']; simp)
-  calc Key.rows k ≤ S.card := hc
-    _ = S.sum fun _ => 1 := by simp
-    _ ≤ S.sum fun p => ((c.req p).map ReqVal.weight).getD 0 := by
-      refine Finset.sum_le_sum fun p hp => ?_
-      obtain ⟨n', hr', h1⟩ := hS p hp
-      simp [hr', ReqVal.weight, h1]
-    _ ≤ ks.sum fun p => ((c.req p).map ReqVal.weight).getD 0 :=
-      Finset.sum_le_sum_of_subset hsub
-    _ ≤ N := hsum
-
 /-- The outcomes of an answer of `c` are what its places may be in the answer world of `c`, and its
 reads what they may read there. -/
-theorem answer_sound {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : Setup c A L)
-    (hT : TotalLaw c (c.prog.bound A L.rows) es) : ∀ (i : Nat) (e : Entry), es[i]? = some e →
-      MayOut (c.answerWorld A L) e.place e.outcome ∧
-        ∀ ρ ∈ e.reads, MayRead' (c.answerWorld A L) e.place ρ :=
-  answer_mayOut hT.1 rfl (fun _ h => h) (answer_depth hS hT)
+theorem answer_sound {c : Ctx} {A : Annotations} {es : List Entry} (hS : Setup c A)
+    (hT : TotalLaw c es) : ∀ (i : Nat) (e : Entry), es[i]? = some e →
+      MayOut (c.answerWorld) e.place e.outcome ∧
+        ∀ ρ ∈ e.reads, MayRead' (c.answerWorld) e.place ρ :=
+  answer_mayOut hT.1 rfl (fun _ h => h)
     (fun _ he => entry_not_element hS hT.1 hT.placedIn he)
 
 /-- A list `L` and its row `j`, met at two places of one path: the same row, or one before the
@@ -109,11 +89,11 @@ theorem split3 : ∀ {a b r1 r2 : Key} {l1 l2 j1 j2 : Nat},
     · exact Or.inr (Or.inr ⟨m, by simp⟩)
 
 /-- A key of a member that a request can supply, which no extension may add, has a fallback. -/
-theorem keyOfFallback_of_keyOf {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
+theorem keyOfFallback_of_keyOf {c : Ctx} {A : Annotations} (hS : Setup c A)
     {k : Key} (hk : c.evidence.KeyOf c.prog k) (hN : ¬ NK c k) :
     c.evidence.KeyOfFallback c.prog k := by
   obtain ⟨p, l, d, D, m, rfl, hs, hD, hm, hg, -, hseal⟩ := hk
-  have hmem := BoundProof.member_mem hm
+  have hmem := member_mem_label hm
   have hmo := (hS.definitionOk hD).2.1 m hmem.1
   have hgiv : ∀ x : Expr, x.IsGiven → ∃ l' fb, x = .given l' fb := by
     intro x hx
@@ -126,8 +106,8 @@ theorem keyOfFallback_of_keyOf {c : Ctx} {A : Annotations} {L : Limits} (hS : Se
   | some x => exact ⟨p, l', d, D, m, x, rfl, hs, hD, hm, hme⟩
 
 /-- The key of a `given` with a fallback of an answer is no key that an extension may add. -/
-theorem not_nk_of_fallback {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) {e₀ : Entry} (he : e₀ ∈ es)
+theorem not_nk_of_fallback {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hT : TotalLaw c es) {e₀ : Entry} (he : e₀ ∈ es)
     {Φ : Frame} {l : Nat} {x : Expr} (hpl : e₀.place = ⟨Φ, .given l (some x)⟩) :
     ¬ NK c (Φ.instance.path ++ [.label l]) := by
   rintro ⟨p, l', d, D, m, hk, hsite, hD, hm, hexpr, -⟩
@@ -163,20 +143,6 @@ theorem ReadsSup.eq_raise_of_not_shape {c : Ctx} {M : Memo} {Φ : Frame} {i : In
     subst hS
     exact absurd Shape.rowsInst hn
   | rowsRow => exact absurd Shape.rowsRow hn
-
-theorem ReadsItems.mem {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty}
-    {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
-    (h : ReadsItems c M Φ i l Tm e xs rs os) {x : ReqVal} (hx : x ∈ xs) :
-    ∃ rs' o', ReadsSup c M Φ i l Tm (.elem e) x rs' o' ∧ ∀ y ∈ rs', y ∈ rs := by
-  induction xs generalizing rs os with
-  | nil => simp at hx
-  | cons x0 xs ih =>
-    cases h with
-    | cons hx' hr =>
-      rcases List.mem_cons.mp hx with rfl | hx
-      · exact ⟨_, _, hx', fun y hy => List.mem_append_left _ hy⟩
-      · obtain ⟨rs', o', h1, h2⟩ := ih hr hx
-        exact ⟨rs', o', h1, fun y hy => List.mem_append_right _ (h2 y hy)⟩
 
 /-- A row key of a value of the right shape is of a path of an amount that the value reads, and
 every row on that path gives a row key. -/
@@ -226,127 +192,120 @@ theorem readsSup_path {c : Ctx} {M : Memo} {rv : ReqVal} {k : Key} (hk : ReqVal.
     | list _ hi _ =>
       cases hs with
       | list _ hi' =>
-        obtain ⟨rs', o', hx', hsub'⟩ := ReadsItems.mem hi hx
+        obtain ⟨rs', o', hx', hsub'⟩ := ReadsItems.reads_mem hi hx
         obtain ⟨fs, f, w, os, rj, q, l', j, rest, hf, hkq, hfq, hpw, hsub, hrow⟩ := ih hx' (hi' _ hx)
         exact ⟨fs, f, w, os, rj, q, l', j, rest, hf, hkq, hfq, hpw,
           fun x hx => hsub' x (hsub x hx),
           fun q₂ l₂ j₂ rest₂ h2 => ReqVal.RowKey.item hx (hrow q₂ l₂ j₂ rest₂ h2)⟩
 
-/-- A path that the request makes or may yet make, among those of an amount, is read. -/
-theorem PathsReadW.read_of {c : Ctx} {M : Memo} {w : Outcome} {qs : List Key} {os : List Outcome}
-    {rj : List Place} (h : PathsReadW c M w qs os rj) {q : Key} (hq : q ∈ qs)
-    (hok : c.PathMade q ∨ c.PathPending q) :
-    ∃ o r, PathRead c M q o r ∧ ∀ x ∈ r, x ∈ rj := by
-  revert hq hok
-  induction h with
-  | nil => intro hq; simp at hq
-  | read _ hp _ ih =>
-    intro hq hok
-    rcases List.mem_cons.mp hq with rfl | hq
-    · exact ⟨_, _, hp, fun x hx => List.mem_append_left _ hx⟩
-    · obtain ⟨o, r, h1, h2⟩ := ih hq hok
-      exact ⟨o, r, h1, fun x hx => List.mem_append_right _ (h2 x hx)⟩
-  | wrong hw _ ih =>
-    intro hq hok
-    rcases List.mem_cons.mp hq with rfl | hq
-    · exact absurd hok hw
-    · exact ih hq hok
-
 /-- A place reached from a place of the answer in the answer world of `c`, related to one reached
 from it in the world of the requests that widen `c`. -/
-theorem reach_sim {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {π ρ : Place}
-    (hr : Reaches (c.answerWorld A L) π ρ) {Φ : Frame}
+theorem reach_sim {c : Ctx} {A : Annotations} (hS : Setup c A) {π ρ : Place}
+    (hr : Reaches (c.answerWorld) π ρ) {Φ : Frame}
     {e : Expr} (hρ : ρ = ⟨Φ, e⟩) :
-    ∃ Ψ, FRel (c.widening A L) Φ Ψ ∧ Reaches (c.widening A L) π ⟨Ψ, e⟩ := by
+    ∃ Ψ, FRel (c.widening A) Φ Ψ ∧ Reaches (c.widening A) π ⟨Ψ, e⟩ := by
   subst hρ
   obtain ⟨ρ₂, hρ₂, hreach₂⟩ :=
     sim_reaches_answer hS hS (Widens.refl hS).1 hr (PRel.refl _ π)
   obtain ⟨Ψ, rfl, hΦ⟩ := QuerySim.prel_mk hρ₂
   exact ⟨Ψ, hΦ, hreach₂⟩
 
-/-- A reached `given` that no argument binds and whose key has no position `0` consults its key, a
-key of the reach. -/
-theorem reach_key {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {π ρ : Place}
-    (hr : Reaches (c.answerWorld A L) π ρ) {Φ : Frame}
+/-- A reached `given` that no argument binds and whose key has no position `0` and rows on paths
+of sites consults its key, a key of the reach. -/
+theorem reach_key {c : Ctx} {A : Annotations} (hS : Setup c A) {π ρ : Place}
+    (hr : Reaches (c.answerWorld) π ρ) {Φ : Frame}
     {l : Nat} {fb : Option Expr} (hρ : ρ = ⟨Φ, .given l fb⟩) (harg : Φ.instance.argument l = none)
-    (h0 : Segment.position 0 ∉ Φ.keyOf l) : Reach c A L π (Φ.keyOf l) := by
+    (h0 : Segment.position 0 ∉ Φ.keyOf l) (hks : c.RowsSited (Φ.keyOf l)) :
+    Reach c A π (Φ.keyOf l) := by
   obtain ⟨Ψ, hΦ, hreach₂⟩ := reach_sim hS hr hρ
   exact ⟨_, Ψ.keyOf l, hreach₂,
     ⟨Ψ, l, fb, rfl, (IRel.argument_none (FRel.instance hΦ) l).mp harg, Or.inl rfl⟩,
-    Key.Gen.matches (FRel.keyOf hΦ l) (Key.matches_self h0)⟩
+    Key.Gen.matches (fun h => h) (FRel.keyOf hΦ l) (Key.matches_self h0) hks⟩
 
-/-- A row key with no position `0`, through at most `L.rows` rows, of a value of its shape that a
+/-- A row key with no position `0` of a value of its shape that a
 widening supplies to a reached `given` whose key has no position `0` is a key of the reach. -/
-theorem reach_row {c c' : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {π ρ : Place}
-    (hr : Reaches (c.answerWorld A L) π ρ) {Φ : Frame}
+theorem reach_row {c c' : Ctx} {A : Annotations} (hS : Setup c A) {π ρ : Place}
+    (hr : Reaches (c.answerWorld) π ρ) {Φ : Frame}
     {l : Nat} {fb : Option Expr} (hρ : ρ = ⟨Φ, .given l fb⟩) (harg : Φ.instance.argument l = none)
     (h0 : Segment.position 0 ∉ Φ.keyOf l) (hW : Widens c c') {rv : ReqVal} {D : Definition}
     {m : MemberDecl} (hrv : c'.req (Φ.keyOf l) = some rv)
     (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (hsh : Shape c' Φ.instance.definition l m.ty rv) {k : Key} (hrk : ReqVal.RowKey rv k)
-    (hk0 : Segment.position 0 ∉ k) (hkr : Key.rows k ≤ L.rows) : Reach c A L π k := by
+    (hk0 : Segment.position 0 ∉ k) : Reach c A π k := by
   obtain ⟨Ψ, hΦ, hreach₂⟩ := reach_sim hS hr hρ
   have hdef := IRel.definition (FRel.instance hΦ)
+  have hks : c.RowsSited (Φ.keyOf l) :=
+    (hW.2 _ (by rw [hrv]; simp)).rowsSited.congr (Ctx.evidence_eq hW.1.1 hW.1.2.2.1)
   refine ⟨_, k, hreach₂, ⟨Ψ, l, fb, rfl, (IRel.argument_none (FRel.instance hΦ) l).mp harg,
-    Or.inr ⟨c', Φ.keyOf l, rv, D, m, hW, Key.Gen.matches (FRel.keyOf hΦ l) (Key.matches_self h0),
-      hrv, ?_, hm, ?_, hrk, hkr⟩⟩, Key.matches_self hk0⟩
+    Or.inr ⟨c', Φ.keyOf l, rv, D, m, hW,
+      Key.Gen.matches (fun h => h) (FRel.keyOf hΦ l) (Key.matches_self h0) hks,
+      hrv, ?_, hm, ?_, hrk⟩⟩, Key.matches_self hk0⟩
   · rw [hdef]; exact hD
   · rw [hdef]; exact hsh
 
 /-- A `given` with no fallback that no argument binds, pending from a place of the answer in the
-answer world of `c`, whose key matches a key that `c` does not supply, gives that key to `needed`. -/
-theorem needed_of_pending {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {π : Place}
+answer world of `c`, whose key matches a key that `c` does not supply and whose rows are on paths of
+sites, gives that key to `needed`. -/
+theorem needed_of_pending {c : Ctx} {A : Annotations} (hS : Setup c A) {π : Place}
     {Φ : Frame} {l : Nat}
-    (hp : Pending (c.answerWorld A L) π ⟨Φ, .given l none⟩) (harg : Φ.instance.argument l = none)
-    {k : Key} (hm : Key.Matches (Φ.keyOf l) k) (hk : c.req k = none) : Needed c A L π k := by
+    (hp : Pending (c.answerWorld) π ⟨Φ, .given l none⟩) (harg : Φ.instance.argument l = none)
+    {k : Key} (hm : Key.Matches (Φ.keyOf l) k) (hks : c.RowsSited k) (hk : c.req k = none) :
+    Needed c A π k := by
   obtain ⟨ρ₂, hρ, hpend₂⟩ := sim_pending_answer hS hS (Widens.refl hS).1 hp (PRel.refl _ π)
   obtain ⟨Ψ, rfl, hΦ⟩ := QuerySim.prel_mk hρ
   exact ⟨Ψ, l, hpend₂, (IRel.argument_none (FRel.instance hΦ) l).mp harg,
-    Key.Gen.matches (FRel.keyOf hΦ l) hm, hk⟩
+    Key.Gen.matches (fun h => h) (FRel.keyOf hΦ l) hm hks, hk, hks⟩
 
 /-- The key of a `given` of an entry of an answer has no position `0`. -/
-theorem entry_key_no_zero {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) {e₀ : Entry} (he : e₀ ∈ es)
+theorem entry_key_no_zero {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hT : TotalLaw c es) {e₀ : Entry} (he : e₀ ∈ es)
     {Φ : Frame} {l : Nat} {fb : Option Expr} (hρ : e₀.place = ⟨Φ, .given l fb⟩) :
     Segment.position 0 ∉ Φ.keyOf l := by
   have := entry_path hS hT.1 hT.placedIn he
   rw [hρ] at this
   exact Frame.keyOf_no_zero this
 
+/-- Every row on the key of a `given` of an entry of an answer is on the path of a site. -/
+theorem entry_key_rowsSited {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hT : TotalLaw c es) {e₀ : Entry} (he : e₀ ∈ es)
+    {Φ : Frame} {l : Nat} {fb : Option Expr} (hρ : e₀.place = ⟨Φ, .given l fb⟩) :
+    c.RowsSited (Φ.keyOf l) := by
+  have := entry_rowsSited hS hT he l
+  rw [hρ] at this
+  exact this
+
 section
 
-variable {c τ : Ctx} {A : Annotations} {L : Limits} {π : Place}
+variable {c τ : Ctx} {A : Annotations} {π : Place}
 
 /-- A key of the reach that `c` does not supply, and that no extension may add, `τ` does not supply
 either. -/
-theorem tau_none (hS : Setup c A L) (hSτ : Setup τ A L) (hp : τ.prog = c.prog)
-    (ha : τ.ann = c.ann) (H : ∀ k, Needed c A L π k ∨ Known c A L π k → τ.req k = c.req k)
-    {k : Key} (hr : Segment.position 0 ∉ k → Key.rows k ≤ L.rows → Reach c A L π k) (hc : c.req k = none) (hN : ¬ NK c k) :
+theorem tau_none (hS : Setup c A) (hSτ : Setup τ A) (hp : τ.prog = c.prog)
+    (ha : τ.ann = c.ann) (H : ∀ k, Needed c A π k ∨ Known c A π k → τ.req k = c.req k)
+    {k : Key} (hr : Segment.position 0 ∉ k → Reach c A π k) (hc : c.req k = none) (hN : ¬ NK c k) :
     τ.req k = none := by
   by_contra hne
-  have h0 := QuerySimGiven.no_zero_of_req ⟨_, hSτ.intake⟩ hne
-  have hk := hSτ.intake.1 k hne
+  have h0 := QuerySimGiven.no_zero_of_req hSτ.intake hne
+  have hk := hSτ.intake.legal k hne
   rw [Ctx.evidence_eq hp ha, hp] at hk
-  have := H k (Or.inr ⟨hr h0 (Ctx.Intake.rows_le_of_req hSτ.intake hne),
-    Or.inr (keyOfFallback_of_keyOf hS hk hN)⟩)
+  have := H k (Or.inr ⟨hr h0, Or.inr (keyOfFallback_of_keyOf hS hk hN)⟩)
   rw [hc] at this
   exact hne this
 
 /-- On the reach, `τ` agrees with `mix c τ`. -/
-theorem mix_agree (hS : Setup c A L) (hSτ : Setup τ A L) (hp : τ.prog = c.prog)
-    (ha : τ.ann = c.ann) (H : ∀ k, Needed c A L π k ∨ Known c A L π k → τ.req k = c.req k)
-    {k : Key} (hr : Segment.position 0 ∉ k → Key.rows k ≤ L.rows → Reach c A L π k) : τ.req k = mix c τ k := by
+theorem mix_agree (hS : Setup c A) (hSτ : Setup τ A) (hp : τ.prog = c.prog)
+    (ha : τ.ann = c.ann) (H : ∀ k, Needed c A π k ∨ Known c A π k → τ.req k = c.req k)
+    {k : Key} (hr : Segment.position 0 ∉ k → Reach c A π k) : τ.req k = mix c τ k := by
   by_cases hc : c.req k = none
   · by_cases hN : NK c k
     · simp [mix, hc, hN]
     · simp only [mix, hc, hN, ne_eq, not_true_eq_false, ite_false]
       exact tau_none hS hSτ hp ha H hr hc hN
   · simp only [mix, hc, ne_eq, not_false_eq_true, ite_true]
-    exact H k (Or.inr ⟨hr (QuerySimGiven.no_zero_of_req ⟨_, hS.intake⟩ hc)
-      (Ctx.Intake.rows_le_of_req hS.intake hc), Or.inl hc⟩)
+    exact H k (Or.inr ⟨hr (QuerySimGiven.no_zero_of_req hS.intake hc), Or.inl hc⟩)
 
 /-- `mix c τ` widens `c`. -/
-theorem widens_mix (hS : Setup c A L) (hSτ : Setup τ A L) (hp : τ.prog = c.prog)
+theorem widens_mix (hS : Setup c A) (hSτ : Setup τ A) (hp : τ.prog = c.prog)
     (ha : τ.ann = c.ann) : Widens c (c.withReq (mix c τ)) := by
   refine ⟨⟨rfl, rfl, rfl, fun k v h => mix_ext h, ?_⟩, ?_⟩
   · intro k hk hk'
@@ -354,26 +313,26 @@ theorem widens_mix (hS : Setup c A L) (hSτ : Setup τ A L) (hp : τ.prog = c.pr
     exact ⟨p, l, d, D, m, h1, h2, h3, h4, h5⟩
   · intro k hk
     by_cases hc : c.req k = none
-    · have := hSτ.intake.1 k (mix_new' hc hk).2
+    · have := hSτ.intake.legal k (mix_new' hc hk).2
       rw [Ctx.evidence_eq hp ha, hp] at this
       exact this
-    · exact hS.intake.1 k hc
+    · exact hS.intake.legal k hc
 
 /-- A row key of the value that `c` supplies to a pending place, of a list without a fallback that
 `c` does not supply, `τ` does not supply either: the first row on its path that `c` does not make is
 read, as `present`, at a pending `given` whose key is `needed`. -/
-theorem row_none {es : List Entry} (hS : Setup c A L) (hSτ : Setup τ A L)
-    (hT : TotalLaw c (c.prog.bound A L.rows) es) (hp : τ.prog = c.prog) (ha : τ.ann = c.ann)
-    (H : ∀ k, Needed c A L π k ∨ Known c A L π k → τ.req k = c.req k) {i : Nat} {e₀ : Entry}
+theorem row_none {es : List Entry} (hS : Setup c A) (hSτ : Setup τ A)
+    (hT : TotalLaw c es) (hp : τ.prog = c.prog) (ha : τ.ann = c.ann)
+    (H : ∀ k, Needed c A π k ∨ Known c A π k → τ.req k = c.req k) {i : Nat} {e₀ : Entry}
     (he₀ : es[i]? = some e₀)
-    (hreach : Reaches (c.answerWorld A L) π e₀.place)
-    (hpend : Pending (c.answerWorld A L) π e₀.place) (hP : e₀.outcome.HasPresent) {Φ : Frame} {l : Nat}
+    (hreach : Reaches (c.answerWorld) π e₀.place)
+    (hpend : Pending (c.answerWorld) π e₀.place) (hP : e₀.outcome.HasPresent) {Φ : Frame} {l : Nat}
     {fb : Option Expr} (hρ : e₀.place = ⟨Φ, .given l fb⟩) (harg : Φ.instance.argument l = none)
     {rv : ReqVal} (hrv : c.req (Φ.instance.path ++ [.label l]) = some rv) {k : Key}
     (hrk : ReqVal.RowKey rv k) (hck : c.req k = none) (hN : NK c k) : τ.req k = none := by
   by_contra hτk
   have hsound := answer_sound hS hT
-  have hk0 : Segment.position 0 ∉ k := QuerySimGiven.no_zero_of_req ⟨_, hSτ.intake⟩ hτk
+  have hk0 : Segment.position 0 ∉ k := QuerySimGiven.no_zero_of_req hSτ.intake hτk
   have hK0 : Segment.position 0 ∉ Φ.keyOf l :=
     entry_key_no_zero hS hT (List.mem_of_getElem? he₀) hρ
   have hstep := hT.1.2 i e₀ he₀
@@ -401,14 +360,14 @@ theorem row_none {es : List Entry} (hS : Setup c A L) (hSτ : Setup τ A L)
       subst hl
       have hck' : c.req (q ++ [.label l']) = none := hkq ▸ hck
       have hreachRow : ∀ q₂ l₂ j₂ rest₂, f.1 = q₂ ++ [.label l₂, .position j₂] ++ rest₂ →
-          Segment.position 0 ∉ q₂ ++ [.label l₂] → Key.rows (q₂ ++ [.label l₂]) ≤ L.rows →
-          Reach c A L π (q₂ ++ [.label l₂]) :=
+          Segment.position 0 ∉ q₂ ++ [.label l₂] →
+          Reach c A π (q₂ ++ [.label l₂]) :=
         fun q₂ l₂ j₂ rest₂ h2 =>
           reach_row hS hreach hρ harg hK0 (Widens.refl hS) hrv hD' hm' hsh
             (hrow q₂ l₂ j₂ rest₂ h2)
       have hσq : (c.withReq (mix c τ)).PathMade q := by
         intro q₂ l₂ j₂ rest₂ hq₂
-        obtain ⟨n, hn, hj⟩ := hSτ.intake.2.1 k q₂ l₂ j₂ (rest₂ ++ [.label l']) hτk
+        obtain ⟨n, hn, hj⟩ := hSτ.intake.made k hτk q₂ l₂ j₂ (rest₂ ++ [.label l'])
           (by rw [hkq, hq₂]; simp)
         refine ⟨n, ?_, hj⟩
         have := mix_agree hS hSτ hp ha H
@@ -434,25 +393,31 @@ theorem row_none {es : List Entry} (hS : Setup c A L) (hSτ : Setup τ A L)
           rw [hrs]
           exact hsub _ (hrf _ (List.mem_append_right _ (List.mem_singleton_self _)))
         obtain ⟨kk, b, hkk, hb, hbp, hbo⟩ := Memo.ofEntries_take hM2
-        have hmbp : MayBePresent (c.answerWorld A L) ⟨i'.frame l2, m2.expr⟩ := by
+        have hmbp : MayBePresent (c.answerWorld) ⟨i'.frame l2, m2.expr⟩ := by
           refine ⟨b.outcome, hbp ▸ (hsound kk b hb).1, ?_⟩
           rw [hbo]
           simp [Outcome.HasPresent, Ctx.raise, Outcome.sources]
         have hpend' := Pending.read hpend ((hsound i e₀ he₀).2 _ hin) hmbp
         rw [hg2] at hpend'
-        have hneed : Needed c A L π (p ++ [.label l2]) :=
+        have hneed : Needed c A π (p ++ [.label l2]) :=
           needed_of_pending hS hpend' hb2 (by
             have hpath := InstanceAt.path hi
             have hz : Segment.position 0 ∉ p ++ [.label l2] := by
               simpa using QuerySimGiven.InstanceAt.no_zero hi
             show Key.Matches (i'.path ++ [.label l2]) _
             rw [hpath]
-            exact Key.matches_self hz) hr2
+            exact Key.matches_self hz) (by
+            have hks := entry_rowsSited hS hT (List.mem_of_getElem? hb) l2
+            rw [hbp] at hks
+            have hpath := InstanceAt.path hi
+            show c.RowsSited (p ++ [.label l2])
+            rw [← hpath]
+            exact hks) hr2
         have hτp := H _ (Or.inl hneed)
         rw [hr2] at hτp
         rcases split3 (hq2.symm.trans hfq) with ⟨rfl, rfl⟩ | ⟨mid, hmid⟩ | ⟨mid, hmid⟩
         · exact hτk (by rw [hkq]; exact hτp)
-        · obtain ⟨n, hn, -⟩ := hSτ.intake.2.1 k p l2 j2 (mid ++ [.label l']) hτk
+        · obtain ⟨n, hn, -⟩ := hSτ.intake.made k hτk p l2 j2 (mid ++ [.label l'])
             (by rw [hkq, hmid]; simp)
           rw [hτp] at hn
           cases hn
@@ -465,12 +430,12 @@ theorem row_none {es : List Entry} (hS : Setup c A L) (hSτ : Setup τ A L)
 
 /-- The places that the answer for `π` reaches through decided or pending places have the same
 outcome in both answers. -/
-theorem core {es esτ : List Entry} (hS : Setup c A L) (hSτ : Setup τ A L)
-    (hT : TotalLaw c (c.prog.bound A L.rows) es) (hTτ : TotalLaw τ (τ.prog.bound A L.rows) esτ)
+theorem core {es esτ : List Entry} (hS : Setup c A) (hSτ : Setup τ A)
+    (hT : TotalLaw c es) (hTτ : TotalLaw τ esτ)
     (hp : τ.prog = c.prog) (hδ : τ.δ = c.δ) (ha : τ.ann = c.ann)
-    (H : ∀ k, Needed c A L π k ∨ Known c A L π k → τ.req k = c.req k) :
-    ∀ (i : Nat) (e₀ : Entry), es[i]? = some e₀ → Reaches (c.answerWorld A L) π e₀.place →
-      (¬ e₀.outcome.HasPresent ∨ Pending (c.answerWorld A L) π e₀.place) →
+    (H : ∀ k, Needed c A π k ∨ Known c A π k → τ.req k = c.req k) :
+    ∀ (i : Nat) (e₀ : Entry), es[i]? = some e₀ → Reaches (c.answerWorld) π e₀.place →
+      (¬ e₀.outcome.HasPresent ∨ Pending (c.answerWorld) π e₀.place) →
       ∀ eτ ∈ esτ, eτ.place = e₀.place → eτ.outcome = e₀.outcome := by
   have hsound := answer_sound hS hT
   intro i
@@ -485,7 +450,7 @@ theorem core {es esτ : List Entry} (hS : Setup c A L) (hSτ : Setup τ A L)
     have hs3 : Step c M3 e₀.place e₀.reads e₀.outcome :=
       Step.congr hstep (fun r hr => by simp [M3, hr])
     have hrd : ∀ r a o', M3 r = some a → Memo.ofEntries (esτ.take j) r = some o' →
-        (a.AllFinal ∨ Pending (c.answerWorld A L) π e₀.place) → o' = a := by
+        (a.AllFinal ∨ Pending (c.answerWorld) π e₀.place) → o' = a := by
       intro r a o' h3 hτ hor
       have hin : r ∈ e₀.reads := by
         by_contra hn
@@ -494,7 +459,7 @@ theorem core {es esτ : List Entry} (hS : Setup c A L) (hSτ : Setup τ A L)
       obtain ⟨k, b, hk, hb, hbp, hbo⟩ := Memo.ofEntries_take hM'
       obtain ⟨k', b', -, hb', hbp', hbo'⟩ := Memo.ofEntries_take hτ
       subst hbo hbo'
-      have hgood' : ¬ b.outcome.HasPresent ∨ Pending (c.answerWorld A L) π b.place := by
+      have hgood' : ¬ b.outcome.HasPresent ∨ Pending (c.answerWorld) π b.place := by
         by_cases hf : b.outcome.AllFinal
         · exact Or.inl fun h => (Outcome.hasPresent_iff_not_allFinal _).mp h hf
         · rcases hor with hf' | hpend
@@ -506,14 +471,15 @@ theorem core {es esτ : List Entry} (hS : Setup c A L) (hSτ : Setup τ A L)
       exact ih k hk b hb (by rw [hbp]; exact .read hreach ((hsound i e₀ he₀).2 r hin)) hgood' b'
         (List.mem_of_getElem? hb') (hbp'.trans hbp.symm)
     by_cases hP : e₀.outcome.HasPresent
-    · have hpend : Pending (c.answerWorld A L) π e₀.place := hgood.resolve_left (not_not.mpr hP)
+    · have hpend : Pending (c.answerWorld) π e₀.place := hgood.resolve_left (not_not.mpr hP)
       have hA : M3.Agree (Memo.ofEntries (esτ.take j)) := fun r a o' h3 hτ =>
         (hrd r a o' h3 hτ (Or.inr hpend)).symm
       refine ((Step.agree hp hδ ha hA hs3 hstepτ ?_).2).symm
       intro Φ l fb hρ harg
       have hK0 := entry_key_no_zero hS hT (List.mem_of_getElem? he₀) hρ
-      have hrkg : Reach c A L π (Φ.instance.path ++ [.label l]) :=
+      have hrkg : Reach c A π (Φ.instance.path ++ [.label l]) :=
         reach_key hS hreach hρ harg hK0
+          (entry_key_rowsSited hS hT (List.mem_of_getElem? he₀) hρ)
       refine ⟨?_, ?_⟩
       · cases hc : c.req (Φ.instance.path ++ [.label l]) with
         | some v =>
@@ -525,19 +491,19 @@ theorem core {es esτ : List Entry} (hS : Setup c A L) (hSτ : Setup τ A L)
             | some x => exact absurd hN (not_nk_of_fallback hS hT (List.mem_of_getElem? he₀) hρ)
             | none =>
               have := H (Φ.instance.path ++ [.label l])
-                (Or.inl (needed_of_pending hS (hρ ▸ hpend) harg (Key.matches_self hK0) hc))
+                (Or.inl (needed_of_pending hS (hρ ▸ hpend) harg (Key.matches_self hK0)
+                  (entry_key_rowsSited hS hT (List.mem_of_getElem? he₀) hρ) hc))
               rwa [hc] at this
-          · exact tau_none hS hSτ hp ha H (fun _ _ => hrkg) hc hN
+          · exact tau_none hS hSτ hp ha H (fun _ => hrkg) hc hN
       · intro rv k D m hrv hD hm hsh hrk
-        have hrk' : Segment.position 0 ∉ k → Key.rows k ≤ L.rows → Reach c A L π k :=
+        have hrk' : Segment.position 0 ∉ k → Reach c A π k :=
           reach_row hS hreach hρ harg hK0 (Widens.refl hS) hrv hD hm hsh hrk
         by_cases hck : c.req k = none
         · rw [hck]
           by_cases hN : NK c k
           · exact row_none hS hSτ hT hp ha H he₀ hreach hpend hP hρ harg hrv hrk hck hN
           · exact tau_none hS hSτ hp ha H hrk' hck hN
-        · exact H k (Or.inr ⟨hrk' (QuerySimGiven.no_zero_of_req ⟨_, hS.intake⟩ hck)
-            (Ctx.Intake.rows_le_of_req hS.intake hck), Or.inl hck⟩)
+        · exact H k (Or.inr ⟨hrk' (QuerySimGiven.no_zero_of_req hS.intake hck), Or.inl hck⟩)
     · have hAF := Outcome.allFinal_of_not_hasPresent hP
       have hW := widens_mix hS hSτ hp ha
       have hτσ : Step (c.withReq (mix c τ)) (Memo.ofEntries (esτ.take j)) e₀.place eτ.reads
@@ -545,7 +511,8 @@ theorem core {es esτ : List Entry} (hS : Setup c A L) (hSτ : Setup τ A L)
         refine Step.ofAgree (r := τ.req) ?_ (by rw [Ctx.eq_withReq hp hδ ha] at hstepτ; exact hstepτ)
         intro Φ l fb hρ harg
         have hK0 := entry_key_no_zero hS hT (List.mem_of_getElem? he₀) hρ
-        refine ⟨mix_agree hS hSτ hp ha H (fun _ _ => reach_key hS hreach hρ harg hK0), ?_⟩
+        refine ⟨mix_agree hS hSτ hp ha H (fun _ => reach_key hS hreach hρ harg hK0
+          (entry_key_rowsSited hS hT (List.mem_of_getElem? he₀) hρ)), ?_⟩
         intro rv k D m hrv hD hm hsh hrk
         exact mix_agree hS hSτ hp ha H (reach_row hS hreach hρ harg hK0 hW hrv hD hm hsh hrk)
       have hR : M3.Rel (Memo.ofEntries (esτ.take j)) := by
@@ -571,12 +538,11 @@ end QueryIrrelevance
 open QueryIrrelevance in
 /-- **Irrelevance**: a request that agrees with `c` on `needed ∪ known` of a place gives it the same
 outcome. -/
-theorem irrelevance (c τ : Ctx) (A : Annotations) (L : Limits) (es esτ : List Entry) :
-    Irrelevance c τ A L es esτ := by
+theorem irrelevance (c τ : Ctx) (A : Annotations) (es esτ : List Entry) :
+    Irrelevance c τ A es esτ := by
   intro hS hSτ hT hTτ hp hδ ha e he eτ heτ hpl H
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
-  refine core hS hSτ hT hTτ hp hδ ha H i e hi .here ?_ eτ heτ
-    hpl.symm
+  refine core hS hSτ hT hTτ hp hδ ha H i e hi .here ?_ eτ heτ hpl.symm
   by_cases hP : e.outcome.HasPresent
   · exact Or.inr (.here ⟨e.outcome, (answer_sound hS hT i e hi).1, hP⟩)
   · exact Or.inl hP

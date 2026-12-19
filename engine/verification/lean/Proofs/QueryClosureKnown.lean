@@ -46,7 +46,7 @@ noncomputable def knownSel (c : Ctx) (cl : AClosed) (g : AGiven) : Bool :=
 
 /-- The row keys of the value that the request supplies for a `given`, when it has the shape of the
 member, through at most `L.rows` rows (`consults_rows`, the supplied value). -/
-def SupKeys (c : Ctx) (L : Limits) (g : AGiven) (k : Key) : Prop :=
+def SupKeys (c : Ctx) (g : AGiven) (k : Key) : Prop :=
   ∃ D m rv, c.prog.definitions[g.definition]? = some D ∧ D.member g.label = some m ∧
     g.supplied = some rv ∧ Shape c g.definition g.label m.ty rv ∧ ReqVal.RowKey rv k ∧
     Key.rows k ≤ L.rows
@@ -54,39 +54,39 @@ def SupKeys (c : Ctx) (L : Limits) (g : AGiven) (k : Key) : Prop :=
 /-- The keys that `consults_rows` adds for the `given`s of a closure, from the start: the row keys
 of the supplied values that `F` keeps, and the site walk with the ends `sel` of every `given` that a
 request of the world may yet supply. -/
-def RowsSpelled (c : Ctx) (L : Limits) (cl : AClosed) (F : Key → Prop) (sel : Nat → Nat → Prop)
+def RowsSpelled (c : Ctx) (cl : AClosed) (F : Key → Prop) (sel : Nat → Nat → Prop)
     (k : Key) : Prop :=
-  ∃ g ∈ cl.givens, (SupKeys c L g k ∧ F k) ∨ (g.opens = true ∧ OpenWalk c L g.definition g.label sel k)
+  ∃ g ∈ cl.givens, (SupKeys c g k ∧ F k) ∨ (g.opens = true ∧ OpenWalk c g.definition g.label sel k)
 
 /-- The keys of the reach graph (`reach_graph`): the own key of every `given`, and what
 `consults_rows` adds with every end (`Ends::All`). -/
-def ReachSpells (c : Ctx) (L : Limits) (cl : AClosed) (k : Key) : Prop :=
-  (closedGraph cl allSel).Spells k ∨ RowsSpelled c L cl (fun _ => True) (fun _ _ => True) k
+def ReachSpells (c : Ctx) (cl : AClosed) (k : Key) : Prop :=
+  (closedGraph cl allSel).Spells k ∨ RowsSpelled c cl (fun _ => True) (fun _ _ => True) k
 
 /-- The keys of the known graph (`known_graph`): the own keys that `knownSel` keeps, what
 `consults_rows` adds with the fallback ends (`Ends::Fallback`), and every key the request supplies
 that the reach graph spells. -/
-def KnownSpells (c : Ctx) (L : Limits) (cl : AClosed) (k : Key) : Prop :=
+def KnownSpells (c : Ctx) (cl : AClosed) (k : Key) : Prop :=
   (closedGraph cl (knownSel c cl)).Spells k ∨
-    RowsSpelled c L cl (c.evidence.KeyOfFallback c.prog) (HasFallback c.prog) k ∨
-    (c.req k ≠ none ∧ ReachSpells c L cl k)
+    RowsSpelled c cl (c.evidence.KeyOfFallback c.prog) (HasFallback c.prog) k ∨
+    (c.req k ≠ none ∧ ReachSpells c cl k)
 
 /-! ## What a `given` consults -/
 
 section Consults
 
-variable {c : Ctx} {A : Annotations} {L : Limits}
+variable {c : Ctx} {A : Annotations}
 
 /-- **What the rule of a `given` consults**: its own key; the row keys of the value that the request
 supplies at a key its key matches; and, when a request of the world may yet supply it, the row keys
 of every value of the shape of the member. -/
-theorem consults_split (hS : Setup c A L) {Φ : Frame} {l : Nat} {fb : Option Expr} {κ : Key} :
-    c.Consults L ⟨Φ, .given l fb⟩ κ ↔ Φ.instance.argument l = none ∧
+theorem consults_split (hS : Setup c A) {Φ : Frame} {l : Nat} {fb : Option Expr} {κ : Key} :
+    c.Consults ⟨Φ, .given l fb⟩ κ ↔ Φ.instance.argument l = none ∧
       (κ = Φ.keyOf l ∨
         (∃ K rv D m, Key.Matches (Φ.keyOf l) K ∧ c.req K = some rv ∧
           c.prog.definitions[Φ.instance.definition]? = some D ∧ D.member l = some m ∧
           Shape c Φ.instance.definition l m.ty rv ∧ ReqVal.RowKey rv κ ∧ Key.rows κ ≤ L.rows) ∨
-        ((c.widening A L).Supplies Φ l ∧ ∃ D m rv,
+        ((c.widening A).Supplies Φ l ∧ ∃ D m rv,
           c.prog.definitions[Φ.instance.definition]? = some D ∧ D.member l = some m ∧
           Shape c Φ.instance.definition l m.ty rv ∧ ReqVal.RowKey rv κ ∧ Key.rows κ ≤ L.rows)) := by
   constructor
@@ -146,7 +146,7 @@ end Consults
 
 section Renamed
 
-variable {w : World} {A : Annotations} {L : Limits} {cl : AClosed} {n : Nat} {P : Key}
+variable {w : World} {A : Annotations} {cl : AClosed} {n : Nat} {P : Key}
 
 theorem rF_nil (h : cl.base n = []) (Φ : Frame) : rF (swapK (cl.base n) []) Φ = Φ := by
   rw [h]
@@ -156,7 +156,7 @@ theorem rF_nil (h : cl.base n = []) (Φ : Frame) : rF (swapK (cl.base n) []) Φ 
 
 /-- **A request of the world may yet supply a `given` of a node renamed to a root that the node
 stands for exactly when it may supply the `given`.** -/
-theorem supplies_unfold (E : Env w A L) (hc : Corr w cl n P) {Φ : Frame}
+theorem supplies_unfold (E : Env w A) (hc : Corr w cl n P) {Φ : Frame}
     (hΦ : oF (Below (cl.base n) (cl.base n)) Φ) (l : Nat) :
     w.Supplies (rF (swapK (cl.base n) P) Φ) l ↔ w.Supplies Φ l := by
   rcases hc with ⟨h0, rfl⟩ | ⟨dd, hc⟩
@@ -175,13 +175,13 @@ end Renamed
 
 section Reach
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry} {cl : AClosed}
+variable {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry} {cl : AClosed}
 
 /-- The places that `Reaches` reaches from the place of an entry of an answer are good and satisfy
 the check of the reached roots. -/
-theorem reaches_hold (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
-    {ρ : Place} (h : Reaches (c.widening A L) e.place ρ) :
-    GoodP (c.widening A L) A ρ ∧ HoldF (Demand.Reach (c.widening A L)) ρ.frame := by
+theorem reaches_hold (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es)
+    {ρ : Place} (h : Reaches (c.widening A) e.place ρ) :
+    GoodP (c.widening A) A ρ ∧ HoldF (Demand.Reach (c.widening A)) ρ.frame := by
   have hR := (env_widening hS).ranked
   induction h with
   | here => exact ⟨QueryDepthW.Rank.answer_good_widening hS _ hT e he, entry_reach hS hT he⟩
@@ -189,15 +189,15 @@ theorem reaches_hold (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
     exact ⟨(hR.read ih.1 hr).1, hold_mayRead (worldCheck_reach hS) hR hr ih.1 ih.2⟩
 
 /-- The `given` of a place of a node that no argument binds, as `close` records it. -/
-noncomputable def givenOf (c : Ctx) (A : Annotations) (L : Limits) (cl : AClosed) (n : Nat)
+noncomputable def givenOf (c : Ctx) (A : Annotations) (cl : AClosed) (n : Nat)
     (Φ : Frame) (l : Nat) (fb : Option Expr) : AGiven :=
   ⟨n, ⟨Φ, .given l fb⟩, Φ.instance.path.drop (cl.base n).length, Φ.instance.definition, l,
     fb.isSome, if n = 0 then c.req (Φ.keyOf l) else none,
-    decide ((c.widening A L).Supplies Φ l)⟩
+    decide ((c.widening A).Supplies Φ l)⟩
 
 /-- The path of the instance of a place of a node below the root of the node. -/
 theorem givenOf_path {time : Nat → Place → Nat} {etime : Nat × Key × Nat → Nat} {π₀ : Place}
-    {kind : ClosureKind} (hcl : ClosedCore (c.widening A L) cl π₀ kind time etime) {n : Nat}
+    {kind : ClosureKind} (hcl : ClosedCore (c.widening A) cl π₀ kind time etime) {n : Nat}
     {Φ : Frame} {l : Nat} {fb : Option Expr} (hp : ⟨Φ, .given l fb⟩ ∈ cl.places n) :
     cl.base n ++ Φ.instance.path.drop (cl.base n).length = Φ.instance.path ∧
       cl.base n <+: Φ.instance.path := by
@@ -206,9 +206,9 @@ theorem givenOf_path {time : Nat → Place → Nat} {etime : Nat × Key × Nat �
   exact ⟨List.prefix_iff_eq_append.mp hbase, hbase⟩
 
 theorem givenOf_mem {time : Nat → Place → Nat} {etime : Nat × Key × Nat → Nat} {π₀ : Place}
-    {kind : ClosureKind} (hcl : ClosedCore (c.widening A L) cl π₀ kind time etime) {n : Nat}
+    {kind : ClosureKind} (hcl : ClosedCore (c.widening A) cl π₀ kind time etime) {n : Nat}
     {Φ : Frame} {l : Nat} {fb : Option Expr} (hp : ⟨Φ, .given l fb⟩ ∈ cl.places n)
-    (hb : Φ.instance.argument l = none) : givenOf c A L cl n Φ l fb ∈ cl.givens :=
+    (hb : Φ.instance.argument l = none) : givenOf c A cl n Φ l fb ∈ cl.givens :=
   (hcl.givens _).mpr ⟨Φ, l, fb, rfl, hp, hb, rfl, rfl, rfl, (givenOf_path hcl hp).1.symm, rfl,
     decide_eq_true_iff⟩
 
@@ -226,9 +226,9 @@ theorem no_zero_rowKey {d l : Nat} {T : Ty} {rv : ReqVal} {κ : Key} (hsh : Shap
 
 /-- **Graph correctness for the reach**: the reach graph that `reach_graph` builds from the
 closure `Reaches` of the place of an entry of an answer spells exactly the keys of `Reach`. -/
-theorem closed_reach (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) (hcl : ClosedSem (c.widening A L) cl e.place .reaches) :
-    ∀ k, Reach c A L e.place k ↔ ReachSpells c L cl k := by
+theorem closed_reach (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) (hcl : ClosedSem (c.widening A) cl e.place .reaches) :
+    ∀ k, Reach c A e.place k ↔ ReachSpells c cl k := by
   obtain ⟨time, etime, hcl⟩ := hcl
   have E := env_widening hS
   intro k
@@ -313,7 +313,7 @@ theorem closed_reach (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
         rw [hsg] at hsup
         simp [hn] at hsup
       obtain ⟨es', P, hw, -⟩ := hcl.reach _ _ hmem
-      have hreq : (c.widening A L).ctx.req (Φ0.keyOf l) = some rv := by
+      have hreq : (c.widening A).ctx.req (Φ0.keyOf l) = some rv := by
         rw [hsg, hn] at hsup
         simpa using hsup
       rw [hn] at hw hmem hpath
@@ -356,7 +356,7 @@ end Reach
 
 section Known
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry} {cl : AClosed}
+variable {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry} {cl : AClosed}
 
 theorem zeroToOne_append (a b : Key) : zeroToOne (a ++ b) = zeroToOne a ++ zeroToOne b :=
   List.map_append
@@ -400,9 +400,9 @@ theorem keyOfFallback_shift {a a' y : Key} {d0 j : Nat} (ha : a.getLast? = some 
 /-- **The own key of a `given` of a node, along every walk to the node, is of a member with a
 fallback exactly when its key at the root of the node, with every position `0` made `1`, is**
 (`knownSel`): the roots of a class have one site. -/
-theorem own_fallback (E : Env (c.widening A L) A L) {π₀ : Place} {kind : ClosureKind}
+theorem own_fallback (E : Env (c.widening A) A) {π₀ : Place} {kind : ClosureKind}
     {time : Nat → Place → Nat} {etime : Nat × Key × Nat → Nat}
-    (hcl : ClosedCore (c.widening A L) cl π₀ kind time etime) {g : AGiven} (hg : g ∈ cl.givens)
+    (hcl : ClosedCore (c.widening A) cl π₀ kind time etime) {g : AGiven} (hg : g ∈ cl.givens)
     {es' : List (Nat × Key × Nat)} {P k : Key} (hw : CWalk cl 0 es' g.node P)
     (hm : Key.Matches (P ++ (g.inst ++ [.label g.label])) k) :
     c.evidence.KeyOfFallback c.prog k ↔ knownSel c cl g = true := by
@@ -445,9 +445,9 @@ theorem own_fallback (E : Env (c.widening A L) A L) {π₀ : Place} {kind : Clos
 
 /-- **Graph correctness for `known`**: the known graph that `known_graph` builds from the
 closure `Reaches` of the place of an entry of an answer spells exactly the keys of `Known`. -/
-theorem closed_known (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) (hcl : ClosedSem (c.widening A L) cl e.place .reaches) :
-    ∀ k, Known c A L e.place k ↔ KnownSpells c L cl k := by
+theorem closed_known (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) (hcl : ClosedSem (c.widening A) cl e.place .reaches) :
+    ∀ k, Known c A e.place k ↔ KnownSpells c cl k := by
   have hR := closed_reach hS hT he hcl
   obtain ⟨time, etime, hcl⟩ := hcl
   have E := env_widening hS

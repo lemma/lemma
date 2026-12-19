@@ -1,15 +1,11 @@
 module
 
 public import Proofs.Query.RustSearch
-public import Proofs.Query.RustDepth
+public import Proofs.Query.RustRep
 public import Proofs.Steps.ListsATop
 
-/-! The witnesses of `astep.rs` and the table of depths on a
-grown heap.
+/-! The witnesses of `astep.rs`.
 
-- `depthRep_extend`: the table of depths of a heap holds for every heap that extends it
-  (`HeapExtends`: the old cells keep their decodings, so their least depths), the transfer that
-  `search` needs after each `step`.
 - `push_values_spec`: the values of the parts of a rep, instances, lists and other values, in order.
 - `present_witness_spec`, `final_witness_spec`: `AbsStep.presentWitness`, `AbsStep.finalWitness`.
 - `push_witnesses_spec`, `witnesses_spec`: the witnesses of a rep in a mode, exactly
@@ -24,27 +20,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link.QuerySearch
 
 open Lemma.Link Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Ir Lemma.Ir.AbsStep
-
-/-! ## The table of depths on a grown heap -/
-
-/-- The least depth of a cell that stands for something is kept when the heap is extended. -/
-theorem cellDepth_extend {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
-    (hx : HeapExtends heap heap') {i n : Nat} (h : CellDepthLE nodes heap i n) (m : Nat) :
-    CellDepthLE nodes heap' i m ↔ CellDepthLE nodes heap i m := by
-  rcases h with ⟨v, hv, -⟩ | ⟨t, ht, -⟩ | ⟨I, hI, -⟩ | ⟨Φ, hΦ, -⟩
-  · rw [cellDepth_value (Lists.repMono hx hv), cellDepth_value hv]
-  · rw [cellDepth_thunk (Lists.thunkMono hx ht), cellDepth_thunk ht]
-  · rw [cellDepth_instance (Lists.instanceMono hx hI), cellDepth_instance hI]
-  · rw [cellDepth_frame (Lists.frameMono hx hΦ), cellDepth_frame hΦ]
-
-/-- **`DepthRep` on a grown heap**: a table of depths of a heap is one of
-every heap that extends it. -/
-theorem depthRep_extend {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
-    {d : eval.query.table.DepthTable} (hx : HeapExtends heap heap') (h : DepthRep nodes heap d) :
-    DepthRep nodes heap' d := by
-  intro i n hn
-  obtain ⟨h1, h2⟩ := h i n hn
-  exact ⟨(cellDepth_extend hx h1 n).mpr h1, fun m hm => h2 m ((cellDepth_extend hx h1 m).mp hm)⟩
 
 /-! ## The values of the parts -/
 

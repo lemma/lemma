@@ -126,7 +126,7 @@ theorem lookup_read_spec (Lm : LoopEnv) (Lim : Nat) {w : World} {A : Annotations
   cases r0 with
   | Err q =>
     obtain ⟨rfl, hq⟩ := (herr0 q).mp rfl
-    simp only [branch_err', bind_ok, from_residual_err', spec_ok]
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
     refine ⟨⟨heapExtends_refl heap, hw, hcs, hD, fun q' hq' => by
       cases hq'
       exact ⟨_, [], [], htp, hq, by simp, .nil, by simp⟩, fun res hres => by cases hres⟩,
@@ -137,7 +137,7 @@ theorem lookup_read_spec (Lm : LoopEnv) (Lim : Nat) {w : World} {A : Annotations
   | Ok val =>
     obtain ⟨hρt, hval⟩ := hok0 val rfl
     have hAt := hEx _ hρt
-    simp only [branch_ok', bind_ok]
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     obtain ⟨b0, hb0e, hb0⟩ := spec_imp_exists (rep_is_empty_spec hval)
     rw [hb0e, bind_ok, isEmptyB_of hb0]
     cases hte : (R ⟨Φ, t⟩).rep.isEmptyB with
@@ -173,7 +173,7 @@ theorem lookup_read_spec (Lm : LoopEnv) (Lim : Nat) {w : World} {A : Annotations
     cases r1 with
     | Err q =>
       obtain ⟨d, σ, hσd, hqσ, hσn, hpre⟩ := herr1 q rfl
-      simp only [branch_err', bind_ok, from_residual_err', spec_ok]
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
       obtain ⟨e, hde, rfl⟩ : ∃ e, DK[d]? = some e ∧ σ = ⟨Φ, e⟩ := by
         rw [hπsd, List.getElem?_map] at hσd
         obtain ⟨e, he, h⟩ := Option.map_eq_some_iff.mp hσd
@@ -189,7 +189,7 @@ theorem lookup_read_spec (Lm : LoopEnv) (Lim : Nat) {w : World} {A : Annotations
     | Ok val1 =>
       obtain ⟨m, hmle, hin, hreps, hneb, hlast⟩ := hok1 val1 rfl
       have hdone : LookupDone gv R Φ t ks := ⟨hρt, fun _ => ⟨m, hmle, hin, hneb, hlast⟩⟩
-      simp only [branch_ok', bind_ok]
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       obtain ⟨fl, hfle, hfl⟩ := spec_imp_exists (lookup_flags_spec hreps false)
       subst hfl
       simp only [hfle, bind_ok, Std.uncurry_apply_pair, Bool.false_or]

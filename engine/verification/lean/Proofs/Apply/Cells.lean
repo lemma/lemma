@@ -81,7 +81,7 @@ theorem make_instance_grew {nodes : List ir.program.Node} (hI : GvInternAt nodes
 theorem binds_positions {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {bs : List eval.heap.Bind} {bl : List ((Thunk × Nat) × Expr)}
     (h : List.Forall₂ (S1BindRep nodes heap) bs bl) :
-    List.Forall₂ NatRep (bs.map (·.position)) (bl.map (·.1.2)) := by
+    List.Forall₂ WordRep (bs.map (·.position)) (bl.map (·.1.2)) := by
   induction h with
   | nil => exact .nil
   | cons hx _ ih => exact .cons hx.2.1 ih
@@ -129,7 +129,7 @@ theorem frame_positions_loop_spec (binds : alloc.vec.Vec eval.heap.Bind)
 theorem frame_positions_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {f : Usize}
     {Φ : Frame} (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length < Usize.max)
     (h : FrameRep nodes heap f.val Φ) :
-    eval.cells.frame_positions heap f ⦃ r => List.Forall₂ NatRep r.val Φ.positions ⦄ := by
+    eval.cells.frame_positions heap f ⦃ r => List.Forall₂ WordRep r.val Φ.positions ⦄ := by
   unfold eval.cells.frame_positions
   step with s1_frame_binds hwf hroom h as ⟨bs, hbs⟩
   have := frame_positions_loop_spec bs (alloc.vec.Vec.new Usize) 0#usize (by simp)
@@ -141,7 +141,7 @@ theorem frame_positions_spec {nodes : List ir.program.Node} {heap : eval.heap.He
 
 theorem apply_loop0_spec {nodes : List ir.program.Node} (hI : GvInternAt nodes)
     (heap0 : eval.heap.Heap) (positions : alloc.vec.Vec Usize) (pl : List Nat)
-    (hpl : List.Forall₂ NatRep positions.val pl) (k0 : Key)
+    (hpl : List.Forall₂ WordRep positions.val pl) (k0 : Key)
     (hlen : heap0.cells.val.length + pl.length < Usize.max)
     (heap : eval.heap.Heap) (path : Usize) (j : Usize) (hj : j.val ≤ pl.length)
     (hg : Grew nodes heap0 heap j.val)
@@ -169,7 +169,7 @@ theorem apply_loop0_spec {nodes : List ir.program.Node} (hI : GvInternAt nodes)
           List.getElem?_eq_getElem hkp]
       rw [hx]
       simp only [bind_ok]
-      have hrep : NatRep positions.val[k.val] pl[k.val] := by
+      have hrep : WordRep positions.val[k.val] pl[k.val] := by
         have := List.forall₂_iff_get.mp hpl
         exact this.2 k.val hkp hlt'
       have hl1 : h1.cells.val.length + 2 ≤ Usize.max := by

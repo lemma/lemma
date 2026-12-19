@@ -31,8 +31,8 @@ theorem get_both {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   exact (spec_ok _).mpr ⟨p1, p2⟩
 
 /-- The step of the loop of `key_read` at a member of the key. -/
-theorem key_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem key_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (inst n m : Usize) (I : Instance) (D : Definition) (l : Nat)
     (hI : InstanceRep ctx.program.exprs.nodes.val heap inst.val I)
     (hD : c.prog.definitions[I.definition]? = some D) (hn : n.val = D.key.length)
@@ -157,8 +157,8 @@ def KeyReadPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (S : KSca
         List.Forall₂ (OutcomeRep nodes heap) ou.val oks
     | _, _ => False
 
-theorem key_read_loop_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem key_read_loop_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (inst n : Usize) (I : Instance) (D : Definition)
     (hI : InstanceRep ctx.program.exprs.nodes.val heap inst.val I)
     (hD : c.prog.definitions[I.definition]? = some D) (hn : n.val = D.key.length) :

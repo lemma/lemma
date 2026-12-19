@@ -1,5 +1,5 @@
 module
-public import Proofs.Steps.GivenAtHelpers
+public import Proofs.Steps.GivenAt
 public import Proofs.Steps.GivenRequest
 
 /-! The argument of an instance, and the request in an extended heap. -/

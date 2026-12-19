@@ -1,7 +1,6 @@
 module
 
 public import Proofs.QueryRecordJoin
-public import Proofs.QueryRenameRead
 
 /-! The record that `compute` of
 `world.rs` builds, as a Lean function `aCompute` of the rep `st` and the reads `sr` of the abstract
@@ -26,7 +25,7 @@ namespace Record
 open Classical
 open QueryDepthW Family RecordJoin
 
-variable {w : World}
+variable {w : Late.World}
 
 /-! ## Helpers -/
 
@@ -47,11 +46,11 @@ def pendingPlace : Thunk → Option Place
 def pendingPlaces (ts : List Thunk) : List Place := ts.filterMap pendingPlace
 
 /-- The member `l` of the definition of an instance: `Ctx::member`. -/
-def memberOf? (w : World) (i : Instance) (l : Nat) : Option MemberDecl :=
+def memberOf? (w : Late.World) (i : Instance) (l : Nat) : Option MemberDecl :=
   (w.ctx.prog.definitions[i.definition]?).bind fun D => D.member l
 
 /-- The place of the member `l` of an instance: `member_place`. -/
-def memberPlace? (w : World) (l : Nat) (j : Instance) : Option Place :=
+def memberPlace? (w : Late.World) (l : Nat) (j : Instance) : Option Place :=
   (memberOf? w j l).map fun m => ⟨j.frame l, m.expr⟩
 
 /-- The definition of the rows of a type of a list of rows: `Ctx::row_definition`. -/
@@ -66,7 +65,7 @@ def forcedInsts (R : Place → ARec) : Thunk → List Instance
 
 /-- What `key_reads` reads at one element of a `Top` list: its place, and the key places of every
 instance it may force to. -/
-def keyReadsOf (w : World) (R : Place → ARec) (t : Thunk) : List Place :=
+def keyReadsOf (w : Late.World) (R : Place → ARec) (t : Thunk) : List Place :=
   (pendingPlace t).toList ++ (forcedInsts R t).flatMap fun j => (keyPlaces w.ctx.prog j).getD []
 
 /-- Whether an element may be forced (`conditions`): a ready thunk, or a pending one whose place has
@@ -85,19 +84,16 @@ def endOf (first : Bool) (ts : List Thunk) : Option Thunk := if first then ts.he
 
 /-! ## The parts of `compute` -/
 
-/-- `supplied_rules`, elements: the row at the position `0` of a `given` of a list of rows whose
-value may still change, when its path passes through at most `rowLimit` rows. -/
-noncomputable def suppliedEls (w : World) (π : Place) : List Thunk :=
+/-- `supplied_rules`, elements: the instance that stands for the rows that a request may yet give
+(`rowPath`) of a `given` of a list of rows whose value may still change. -/
+noncomputable def suppliedEls (w : Late.World) (π : Place) : List Thunk :=
   match π.expr with
   | .given l _ =>
     match memberOf? w π.frame.instance l with
     | some m =>
       if π.frame.instance.argument l = none ∧ w.Unsettled π.frame l m.ty then
         match rowDef? m.ty with
-        | some dd =>
-          if Key.rows (π.frame.keyOf l ++ [.position 0]) ≤ w.rowLimit then
-            [.ready (.inst (.mk dd (π.frame.keyOf l ++ [.position 0]) []))]
-          else []
+        | some dd => [.ready (.inst (.mk dd rowPath []))]
         | none => []
       else []
     | none => []
@@ -105,7 +101,7 @@ noncomputable def suppliedEls (w : World) (π : Place) : List Thunk :=
 
 /-- `given_rows`: the elements of the lists of the abstract step at a `given` of a list of rows
 whose rows the request gives. -/
-noncomputable def givenRowsEls (w : World) (st : ARep) (π : Place) : List Thunk :=
+noncomputable def givenRowsEls (w : Late.World) (st : ARep) (π : Place) : List Thunk :=
   match π.expr with
   | .given l _ =>
     match memberOf? w π.frame.instance l with
@@ -125,20 +121,22 @@ noncomputable def mapEls (R : Place → ARec) (π : Place) : List Thunk :=
 
 /-- The elements that `compute` gives directly: of `supplied_rules`, `given_rows`, `map`, and the
 lists of the rep (`elements`, `add_list_elements`). -/
-noncomputable def directEls (w : World) (st : ARep) (R : Place → ARec) (π : Place) (rep : ARep) :
+noncomputable def directEls (w : Late.World) (st : ARep) (R : Place → ARec) (π : Place) (rep : ARep) :
     List Thunk :=
   suppliedEls w π ++ givenRowsEls w st π ++ mapEls R π ++ elemsOfVals (listsOf rep)
 
-/-- `element_rules`: the places of the pending elements of the list of an unknown element. -/
-def elemReads (R : Place → ARec) (π : Place) : List Place :=
+/-- `element_rules`: the places of the pending elements of the list of an unknown element, which a
+world with late reads does not read. -/
+noncomputable def elemReads (w : Late.World) (R : Place → ARec) (π : Place) : List Place :=
   match elemList? π with
-  | some lp => pendingPlaces (R lp).elems
+  | some lp => if w.cut then [] else pendingPlaces (R lp).elems
   | none => []
 
-/-- `pick_rules`: the places of the pending elements of a `Top` list picked from. -/
-def pickReads (R : Place → ARec) (π : Place) : List Place :=
+/-- `pick_rules`: the places of the pending elements of a `Top` list picked from, which a world with
+late reads does not read. -/
+noncomputable def pickReads (w : Late.World) (R : Place → ARec) (π : Place) : List Place :=
   match π.expr.picksFrom? with
-  | some l => if (R ⟨π.frame, l⟩).rep.isTop then pendingPlaces (R ⟨π.frame, l⟩).elems else []
+  | some l => if ¬ w.cut ∧ (R ⟨π.frame, l⟩).rep.isTop then pendingPlaces (R ⟨π.frame, l⟩).elems else []
   | none => []
 
 /-- `body_rules`: a list operator of a `Top` list reads its list and its body at the unknown
@@ -154,21 +152,22 @@ def keyList? : Expr → Option Expr
   | .index l => some l
   | _ => none
 
-/-- `key_rules`: `unique` and `index` of a `Top` list read each element and its key places. -/
-def keyReads (w : World) (R : Place → ARec) (π : Place) : List Place :=
+/-- `key_rules`: `unique` and `index` of a `Top` list read each element and its key places,
+except in a world with late reads. -/
+noncomputable def keyReads (w : Late.World) (R : Place → ARec) (π : Place) : List Place :=
   match keyList? π.expr with
   | some l =>
-    if (R ⟨π.frame, l⟩).rep.isTop then (R ⟨π.frame, l⟩).elems.flatMap (keyReadsOf w R) else []
+    if ¬ w.cut ∧ (R ⟨π.frame, l⟩).rep.isTop then (R ⟨π.frame, l⟩).elems.flatMap (keyReadsOf w R) else []
   | none => []
 
 /-- The reads of the record: the abstract step's `sr`, the units of a supplied value `ur`, and those
 of `element_rules`, `pick_rules`, `body_rules` and `key_rules`. -/
-def readsOf (w : World) (sr ur : List Place) (R : Place → ARec) (π : Place) : List Place :=
-  sr ++ ur ++ elemReads R π ++ pickReads R π ++ bodyReads R π ++ keyReads w R π
+noncomputable def readsOf (w : Late.World) (sr ur : List Place) (R : Place → ARec) (π : Place) : List Place :=
+  sr ++ ur ++ elemReads w R π ++ pickReads w R π ++ bodyReads R π ++ keyReads w R π
 
 /-- `fallback_elements`: the fallback of a `given` that no argument binds and the request does not
 supply, when it has an outcome. -/
-noncomputable def fallbackSrc (w : World) (R : Place → ARec) (π : Place) : List Place :=
+noncomputable def fallbackSrc (w : Late.World) (R : Place → ARec) (π : Place) : List Place :=
   match π.expr with
   | .given l (some e) =>
     if π.frame.instance.argument l = none ∧ w.ctx.req (π.frame.keyOf l) = none ∧
@@ -180,7 +179,7 @@ noncomputable def passSrc (π : Place) (rd : List Place) : List Place :=
   rd.filter fun ρ => decide (Place.Flows π ρ)
 
 /-- `member_elements`: the member of every instance a projection's operand may be, when read. -/
-noncomputable def memberSrc (w : World) (R : Place → ARec) (π : Place) (rd : List Place) :
+noncomputable def memberSrc (w : Late.World) (R : Place → ARec) (π : Place) (rd : List Place) :
     List Place :=
   match π.expr with
   | .project e l _ _ =>
@@ -188,7 +187,7 @@ noncomputable def memberSrc (w : World) (R : Place → ARec) (π : Place) (rd : 
   | _ => []
 
 /-- `picked_elements`: the places of the pending elements of a `Top` list picked from. -/
-def pickedSrc (R : Place → ARec) (π : Place) : List Place := pickReads R π
+noncomputable def pickedSrc (w : Late.World) (R : Place → ARec) (π : Place) : List Place := pickReads w R π
 
 /-- `end_elements`: the first or last element of each list of `first` or `last`, when pending and its
 place has an outcome. -/
@@ -213,70 +212,103 @@ def foundSrc (R : Place → ARec) (π : Place) : List Place :=
   | .find l c => (listsOf (R ⟨π.frame, l⟩).rep).flatMap fun v => foundIn R π c ((v.asList?).getD [])
   | _ => []
 
+/-- `late_rules`, in a world with late reads: the places whose elements the round before gives. They
+are the pending elements of the list of an unknown element and of a `Top` list picked from, and the member
+of the instance at `rowPath` that a projection of a `Top` operand may be of. -/
+noncomputable def lateSrc (w : Late.World) (R : Place → ARec) (π : Place) : List Place :=
+  (match elemList? π with
+    | some lp => pendingPlaces (R lp).elems
+    | none => []) ++
+  (match π.expr.picksFrom? with
+    | some l => if (R ⟨π.frame, l⟩).rep.isTop then pendingPlaces (R ⟨π.frame, l⟩).elems else []
+    | none => []) ++
+  (match π.expr with
+    | .project e l _ _ =>
+      if (R ⟨π.frame, e⟩).rep.isTop then
+        ((R ⟨π.frame, e⟩).rep.parts.insts.filter fun j => decide (j.path = rowPath)).filterMap
+          (memberPlace? w l)
+      else []
+    | _ => [])
+
+/-- The elements that the round before gives. -/
+noncomputable def lateEls (w : Late.World) (R E : Place → ARec) (π : Place) : List Thunk :=
+  if w.cut then ((lateSrc w R π).filter fun p => (E p).rep.isEmptyB = false).flatMap fun p => (E p).elems
+  else []
+
 /-- The places whose records' elements and families `compute` adds. -/
-noncomputable def srcs (w : World) (R : Place → ARec) (π : Place) (rd : List Place) : List Place :=
-  fallbackSrc w R π ++ passSrc π rd ++ memberSrc w R π rd ++ pickedSrc R π ++ endSrc R π ++
+noncomputable def srcs (w : Late.World) (R : Place → ARec) (π : Place) (rd : List Place) : List Place :=
+  fallbackSrc w R π ++ passSrc π rd ++ memberSrc w R π rd ++ pickedSrc w R π ++ endSrc R π ++
     foundSrc R π
 
 /-- **The record of `π`** that `compute` builds. -/
-noncomputable def aCompute (w : World) (st : ARep) (sr ur : List Place) (R : Place → ARec)
+noncomputable def aCompute (w : Late.World) (st : ARep) (sr ur : List Place) (R E : Place → ARec)
     (π : Place) : ARec :=
-  let rep := aComputeRep w st R π
+  let rep := aComputeRep w st R E π
   let rd := readsOf w sr ur R π
   let ss := srcs w R π rd
   { rep := rep
-    elems := directEls w st R π rep ++ ss.flatMap fun ρ => (R ρ).elems
+    elems := (directEls w st R π rep ++ lateEls w R E π) ++ ss.flatMap fun ρ => (R ρ).elems
     families := ss.flatMap (fun ρ => (R ρ).families) ++
       (if rep.isTop ∧ ¬ RowsGiven w π then [π] else [])
     reads := rd
-    global := decide (OpenGiven w π) }
+    global := decide (Late.OpenGiven w π) }
 
 /-! ## What is asked of the inputs -/
 
 /-- `MayRead'.supplied` at a place: what reading a unit that a supplied value of its shape names
 reads. -/
-def SupRead (w : World) (π ρ : Place) : Prop :=
+def SupRead (w : Late.World) (π ρ : Place) : Prop :=
   ∃ Φ l fb D m rv f rs, π = ⟨Φ, .given l fb⟩ ∧ Φ.instance.argument l = none ∧
     w.ctx.prog.definitions[Φ.instance.definition]? = some D ∧ D.member l = some m ∧
     w.ctx.req (Φ.keyOf l) = some rv ∧ Shape w.ctx Φ.instance.definition l m.ty rv ∧
-    rv.Names f ∧ UnitReads w f rs ∧ ρ ∈ rs
+    rv.Names f ∧ Late.UnitReads w f rs ∧ ρ ∈ rs
 
 /-- The records of the lists that the rules of `compute` recall (`element_rules`, `pick_rules`,
 `body_rules`, `key_rules`) are exact: what the reads of the record need (`reads_complete`). -/
-structure UsesL (w : World) (R : Place → ARec) (π : Place) : Prop where
-  elemList : ∀ lp, elemList? π = some lp → ARec.Rep w lp (R lp)
-  elemElems : ∀ lp, elemList? π = some lp → ∀ e Ψ, Thunk.pending e Ψ ∈ (R lp).elems →
-    ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)
-  pickList : ∀ l, π.expr.picksFrom? = some l → ARec.Rep w ⟨π.frame, l⟩ (R ⟨π.frame, l⟩)
-  pickElems : ∀ l, π.expr.picksFrom? = some l → MayBePresent w ⟨π.frame, l⟩ →
-    ∀ e Ψ, Thunk.pending e Ψ ∈ (R ⟨π.frame, l⟩).elems → ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)
-  bodyList : ∀ l b, π.expr.bodyOp? = some (l, b) → ARec.Rep w ⟨π.frame, l⟩ (R ⟨π.frame, l⟩)
-  body : ∀ l b, π.expr = .product l b → MayBePresent w ⟨π.frame, l⟩ →
-    ARec.Rep w (bodyPlace π l b) (R (bodyPlace π l b))
-  keyList : ∀ l, keyList? π.expr = some l → ARec.Rep w ⟨π.frame, l⟩ (R ⟨π.frame, l⟩)
-  keyElems : ∀ l, keyList? π.expr = some l → MayBePresent w ⟨π.frame, l⟩ →
-    ∀ e Ψ, Thunk.pending e Ψ ∈ (R ⟨π.frame, l⟩).elems → ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)
+structure UsesL (w : Late.World) (R : Place → ARec) (π : Place) : Prop where
+  elemList : ∀ lp, elemList? π = some lp → Late.ARec.Rep w lp (R lp)
+  elemElems : ¬ w.cut → ∀ lp, elemList? π = some lp → ∀ e Ψ, Thunk.pending e Ψ ∈ (R lp).elems →
+    Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)
+  pickList : ∀ l, π.expr.picksFrom? = some l → Late.ARec.Rep w ⟨π.frame, l⟩ (R ⟨π.frame, l⟩)
+  pickElems : ¬ w.cut → ∀ l, π.expr.picksFrom? = some l → Late.MayBePresent w ⟨π.frame, l⟩ →
+    ∀ e Ψ, Thunk.pending e Ψ ∈ (R ⟨π.frame, l⟩).elems → Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)
+  bodyList : ∀ l b, π.expr.bodyOp? = some (l, b) → Late.ARec.Rep w ⟨π.frame, l⟩ (R ⟨π.frame, l⟩)
+  body : ∀ l b, π.expr = .product l b → Late.MayBePresent w ⟨π.frame, l⟩ →
+    Late.ARec.Rep w (bodyPlace π l b) (R (bodyPlace π l b))
+  keyList : ¬ w.cut → ∀ l, keyList? π.expr = some l → Late.ARec.Rep w ⟨π.frame, l⟩ (R ⟨π.frame, l⟩)
+  keyElems : ¬ w.cut → ∀ l, keyList? π.expr = some l → Late.MayBePresent w ⟨π.frame, l⟩ →
+    ∀ e Ψ, Thunk.pending e Ψ ∈ (R ⟨π.frame, l⟩).elems → Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)
+
+/-- The records of pending elements and of the members read late: in a world with late reads those
+that the round before found, else those of the round. -/
+structure LateTable (w : Late.World) (R E : Place → ARec) : Prop where
+  same : ¬ w.cut → E = R
+  late : w.cut → ∀ p, LateRep w p (E p)
+
+theorem LateTable.pRep {R E : Place → ARec} (h : LateTable w R E) {p : Place}
+    (hR : ¬ w.cut → Late.ARec.Rep w p (R p)) : PRep w p (E p) :=
+  ⟨fun hc => by rw [h.same hc]; exact hR hc, fun hc => h.late hc p⟩
 
 /-- The records that `compute` recalls (`recall`, `rep`, `force_rep`) are exact. -/
-structure Uses (w : World) (R : Place → ARec) (π : Place) : Prop extends UsesL w R π where
-  pass : ∀ ρ, MayRead' w π ρ → Place.Flows π ρ → ARec.Rep w ρ (R ρ)
-  operand : ∀ e l ds ty, π.expr = .project e l ds ty → ARec.Rep w ⟨π.frame, e⟩ (R ⟨π.frame, e⟩)
+structure Uses (w : Late.World) (R : Place → ARec) (π : Place) : Prop extends UsesL w R π where
+  pass : ∀ ρ, Late.MayRead' w π ρ → Place.Flows π ρ → Late.ARec.Rep w ρ (R ρ)
+  operand : ∀ e l ds ty, π.expr = .project e l ds ty → Late.ARec.Rep w ⟨π.frame, e⟩ (R ⟨π.frame, e⟩)
   member : ∀ e l ds ty j m, π.expr = .project e l ds ty →
-    MayOut w ⟨π.frame, e⟩ (.val (.inst j)) → memberOf? w j l = some m →
-    MayRead' w π ⟨j.frame l, m.expr⟩ → ARec.Rep w ⟨j.frame l, m.expr⟩ (R ⟨j.frame l, m.expr⟩)
+    Late.MayOut w ⟨π.frame, e⟩ (.val (.inst j)) → memberOf? w j l = some m →
+    Late.MayRead' w π ⟨j.frame l, m.expr⟩ → Late.ARec.Rep w ⟨j.frame l, m.expr⟩ (R ⟨j.frame l, m.expr⟩)
   fallback : ∀ l e, π.expr = .given l (some e) → π.frame.instance.argument l = none →
-    w.ctx.req (π.frame.keyOf l) = none → ARec.Rep w ⟨π.frame, e⟩ (R ⟨π.frame, e⟩)
+    w.ctx.req (π.frame.keyOf l) = none → Late.ARec.Rep w ⟨π.frame, e⟩ (R ⟨π.frame, e⟩)
   endElem : ∀ l first v ts e Ψ, (π.expr = .first l ∧ first = true ∨ π.expr = .last l ∧ first = false) →
-    ¬ MayBePresent w ⟨π.frame, l⟩ → MayOut w ⟨π.frame, l⟩ (.val v) → v.asList? = some ts →
-    endOf first ts = some (.pending e Ψ) → ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)
-  findCond : ∀ l c v ts k t, π.expr = .find l c → ¬ MayBePresent w ⟨π.frame, l⟩ →
-    MayOut w ⟨π.frame, l⟩ (.val v) → v.asList? = some ts → ts[k]? = some t →
-    (∀ k' t', k' < k → ts[k']? = some t' → MayOut w (condPlace π c t' k') (.val (.bool false))) →
-    ARec.Rep w (condPlace π c t k) (R (condPlace π c t k))
-  findElem : ∀ l c v ts k e Ψ, π.expr = .find l c → ¬ MayBePresent w ⟨π.frame, l⟩ →
-    MayOut w ⟨π.frame, l⟩ (.val v) → v.asList? = some ts → ts[k]? = some (.pending e Ψ) →
-    (∀ k' t', k' < k → ts[k']? = some t' → MayOut w (condPlace π c t' k') (.val (.bool false))) →
-    MayOut w (condPlace π c (.pending e Ψ) k) (.val (.bool true)) → ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)
+    ¬ Late.MayBePresent w ⟨π.frame, l⟩ → Late.MayOut w ⟨π.frame, l⟩ (.val v) → v.asList? = some ts →
+    endOf first ts = some (.pending e Ψ) → Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)
+  findCond : ∀ l c v ts k t, π.expr = .find l c → ¬ Late.MayBePresent w ⟨π.frame, l⟩ →
+    Late.MayOut w ⟨π.frame, l⟩ (.val v) → v.asList? = some ts → ts[k]? = some t →
+    (∀ k' t', k' < k → ts[k']? = some t' → Late.MayOut w (condPlace π c t' k') (.val (.bool false))) →
+    Late.ARec.Rep w (condPlace π c t k) (R (condPlace π c t k))
+  findElem : ∀ l c v ts k e Ψ, π.expr = .find l c → ¬ Late.MayBePresent w ⟨π.frame, l⟩ →
+    Late.MayOut w ⟨π.frame, l⟩ (.val v) → v.asList? = some ts → ts[k]? = some (.pending e Ψ) →
+    (∀ k' t', k' < k → ts[k']? = some t' → Late.MayOut w (condPlace π c t' k') (.val (.bool false))) →
+    Late.MayOut w (condPlace π c (.pending e Ψ) k) (.val (.bool true)) → Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)
 
 /-! ## Basic facts -/
 
@@ -332,15 +364,15 @@ theorem listsOf_exact {S : Outcome → Prop} {a : ARep} (h : Exact S a) {v : Val
     · rintro ⟨hs, hl, -⟩
       exact (h.lists f p rfl v hl).mp hs
 
-theorem listsOf_rep {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) {v : Value} :
-    v ∈ listsOf a.rep ↔ MayOut w ρ (.val v) ∧ v.IsListLike ∧ ¬ MayBePresent w ρ :=
+theorem listsOf_rep {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) {v : Value} :
+    v ∈ listsOf a.rep ↔ Late.MayOut w ρ (.val v) ∧ v.IsListLike ∧ ¬ Late.MayBePresent w ρ :=
   listsOf_exact (rep_exact h)
 
-theorem isTop_iff {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) :
-    a.rep.isTop = true ↔ MayBePresent w ρ := AbsStep.rep_isTop h
+theorem isTop_iff {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) :
+    a.rep.isTop = true ↔ Late.MayBePresent w ρ := AbsStep.rep_isTop h
 
-theorem isEmptyB_false {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) :
-    a.rep.isEmptyB = false ↔ ∃ o, MayOut w ρ o := by
+theorem isEmptyB_false {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) :
+    a.rep.isEmptyB = false ↔ ∃ o, Late.MayOut w ρ o := by
   have := Decide.rep_isEmpty h
   cases hb : a.rep.isEmptyB
   · simp only [hb, Bool.false_eq_true, false_iff, not_not, true_iff] at this ⊢
@@ -349,42 +381,60 @@ theorem isEmptyB_false {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) :
     exact this
 
 /-- A pending element of a record's place is one of its elements. -/
-theorem pending_mem {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) {e : Expr} {Ψ : Frame}
-    (ht : ElemFrom w ρ (.pending e Ψ)) : Thunk.pending e Ψ ∈ a.elems := by
-  rcases (h.elems _).mp ht with h' | ⟨σ, -, hr⟩
+theorem pending_mem {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) {e : Expr} {Ψ : Frame}
+    (ht : Late.ElemFrom w ρ (.pending e Ψ)) : Thunk.pending e Ψ ∈ a.elems := by
+  rcases (h.elems _).mp ht with h' | ⟨-, σ, -, hr⟩
   · exact h'
   · exact absurd hr readyOf_pending
 
-theorem elem_of_mem {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) {t : Thunk} (ht : t ∈ a.elems) :
-    ElemFrom w ρ t := (h.elems t).mpr (Or.inl ht)
+theorem elem_of_mem {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) {t : Thunk} (ht : t ∈ a.elems) :
+    Late.ElemFrom w ρ t := (h.elems t).mpr (Or.inl ht)
 
 /-! ## `AStepOwn`, `MayReadOwn` -/
 
-theorem mayReadOwn_mayRead {π ρ : Place} (h : MayReadOwn w π ρ) : MayRead' w π ρ := by
+/-- A rule but `openReads` is a rule. -/
+theorem aStepOwn_aStep {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+    (h : Late.AStepOwn w M π rs o) : Late.AStep w M π rs o := by
+  cases h with
+  | step h he hc hl => exact .step h he hc hl
+  | supplied hb hD hm hs ho => exact .supplied hb hD hm hs ho
+  | member hj hD hm h hl => exact .member hj hD hm h hl
+  | head hl hv h => exact .head hl hv h
+  | tail hl hv ht h => exact .tail hl hv ht h
+  | found hl hv ht hf hc h hch => exact .found hl hv ht hf hc h hch
+  | keys hx hl hv h ho => exact .keys hx hl hv h ho
+
+/-- A global read is a read. -/
+theorem openRead_mayRead {π ρ : Place} (hc : ¬ w.cut) (h : Late.OpenRead w π ρ) : Late.MayRead' w π ρ := by
+  obtain ⟨Φ, l, fb, D, m, rv, f, us, rfl, hb, hD, hm, hs, hsh, hf, hu, hρ⟩ := h
+  exact .step (M := fun _ => none) (.openReads hb hD hm hs hsh hf hu hc) (fun _ _ _ h => by cases h) hρ
+
+theorem mayReadOwn_mayRead {π ρ : Place} (h : Late.MayReadOwn w π ρ) : Late.MayRead' w π ρ := by
   cases h with
   | step h hr hρ => exact .step (aStepOwn_aStep h) hr hρ
   | listOf hb hc => exact .listOf hb hc
   | body hb h₁ hp => exact .body hb h₁ hp
-  | element hk ht => exact .element hk ht
-  | pick hx h₁ hp ht => exact .pick hx h₁ hp ht
-  | keyElem hx h₁ hp ht => exact .keyElem hx h₁ hp ht
-  | keyPlace hx h₁ hp ht hj hk hρ => exact .keyPlace hx h₁ hp ht hj hk hρ
+  | element hk ht hn => exact .element hk ht hn
+  | pick hx h₁ hp ht hn => exact .pick hx h₁ hp ht hn
+  | keyElem hx h₁ hp ht hn => exact .keyElem hx h₁ hp ht hn
+  | keyPlace hx h₁ hp ht hj hk hρ hn => exact .keyPlace hx h₁ hp ht hj hk hρ hn
   | supplied hb hD hm hr hsh hf hu hρ => exact .supplied hb hD hm hr hsh hf hu hρ
 
 /-- An abstract step that is not `openReads` is an `AStepOwn`, or it reads what `openReads` reads. -/
-theorem aStep_cases {M : Memo} {π : Place} {rs : List Place} {o : Outcome} (h : AStep w M π rs o)
-    {ρ : Place} (hρ : ρ ∈ rs) : AStepOwn w M π rs o ∨ OpenRead w π ρ := by
+theorem aStep_cases {M : Memo} {π : Place} {rs : List Place} {o : Outcome} (h : Late.AStep w M π rs o)
+    {ρ : Place} (hρ : ρ ∈ rs) : Late.AStepOwn w M π rs o ∨ (¬ w.cut ∧ Late.OpenRead w π ρ) := by
   cases h with
-  | step h he hc hd => exact Or.inl (.step h he hc hd)
+  | step h he hc hl => exact Or.inl (.step h he hc hl)
   | supplied hb hD hm hs ho => exact Or.inl (.supplied hb hD hm hs ho)
-  | openReads hb hD hm hs hsh hf hu => exact Or.inr ⟨_, _, _, _, _, _, _, _, rfl, hb, hD, hm, hs, hsh, hf, hu, hρ⟩
-  | member hj hD hm h => exact Or.inl (.member hj hD hm h)
+  | openReads hb hD hm hs hsh hf hu hc =>
+    exact Or.inr ⟨hc, _, _, _, _, _, _, _, _, rfl, hb, hD, hm, hs, hsh, hf, hu, hρ⟩
+  | member hj hD hm h hl => exact Or.inl (.member hj hD hm h hl)
   | head hl hv h => exact Or.inl (.head hl hv h)
   | tail hl hv ht h => exact Or.inl (.tail hl hv ht h)
   | found hl hv ht hf hc h hch => exact Or.inl (.found hl hv ht hf hc h hch)
   | keys hx hl hv h ho => exact Or.inl (.keys hx hl hv h ho)
 
-theorem openRead_openGiven {π ρ : Place} (h : OpenRead w π ρ) : OpenGiven w π := by
+theorem openRead_openGiven {π ρ : Place} (h : Late.OpenRead w π ρ) : Late.OpenGiven w π := by
   obtain ⟨Φ, l, fb, D, m, rv, f, rs, rfl, hb, hD, hm, hs, -⟩ := h
   exact ⟨Φ, l, fb, D, m, rfl, hb, hD, hm, hs⟩
 
@@ -392,24 +442,24 @@ theorem openRead_openGiven {π ρ : Place} (h : OpenRead w π ρ) : OpenGiven w 
 
 section Reads
 
-variable {sr ur : List Place} {R : Place → ARec} {π : Place} {A : Annotations} {L : Limits}
+variable {sr ur : List Place} {R : Place → ARec} {π : Place} {A : Annotations}
 
 /-- A place that the abstract step of a pick from a list that may be present reads besides the
 list: the place of a pending element of the list (`PickRead`; `pick_rules` reads it,
 `MayRead'.pick`). -/
-def PickElemRead (w : World) (π ρ : Place) : Prop :=
-  ∃ l e Ψ, π.expr.picksFrom? = some l ∧ MayBePresent w ⟨π.frame, l⟩ ∧ ρ = ⟨Ψ, e⟩ ∧
-    ElemFrom w ⟨π.frame, l⟩ (.pending e Ψ)
+def PickElemRead (w : Late.World) (π ρ : Place) : Prop :=
+  ¬ w.cut ∧ ∃ l e Ψ, π.expr.picksFrom? = some l ∧ Late.MayBePresent w ⟨π.frame, l⟩ ∧ ρ = ⟨Ψ, e⟩ ∧
+    Late.ElemFrom w ⟨π.frame, l⟩ (.pending e Ψ)
 
 /-- A place that the abstract step of `unique` or `index` of a list that may be present reads
 besides the list: an element of the list, or a key place of an instance that an element may be
 (`KeyRead` but the list; `key_rules` reads it, `MayRead'.keyElem`, `MayRead'.keyPlace`). The list
 itself is not one: the abstract step reads it, so it is in `sr`. -/
-def KeyElemRead (w : World) (π ρ : Place) : Prop :=
-  ∃ l, keyList? π.expr = some l ∧ MayBePresent w ⟨π.frame, l⟩ ∧ KeyRead w ⟨π.frame, l⟩ ρ ∧
+def KeyElemRead (w : Late.World) (π ρ : Place) : Prop :=
+  ¬ w.cut ∧ ∃ l, keyList? π.expr = some l ∧ Late.MayBePresent w ⟨π.frame, l⟩ ∧ KeyRead w ⟨π.frame, l⟩ ρ ∧
     ρ ≠ ⟨π.frame, l⟩
 
-theorem elemReads_own (hU : UsesL w R π) {ρ : Place} (h : ρ ∈ elemReads R π) : MayReadOwn w π ρ := by
+theorem elemReads_own (hU : UsesL w R π) {ρ : Place} (h : ρ ∈ elemReads w R π) : Late.MayReadOwn w π ρ := by
   unfold elemReads at h
   rcases hl : elemList? π with _ | lp
   · rw [hl] at h
@@ -420,27 +470,30 @@ theorem elemReads_own (hU : UsesL w R π) {ρ : Place} (h : ρ ∈ elemReads R �
     simp only at he hk
     subst he
     have hr := hU.elemList _ hl
-    exact .element hk (elem_of_mem hr (mem_pendingPlaces.mp h))
+    by_cases hc : w.cut
+    · simp only [hc, ↓reduceIte, List.not_mem_nil] at h
+    · simp only [hc, ↓reduceIte] at h
+      exact .element hk (elem_of_mem hr (mem_pendingPlaces.mp h)) hc
 
-theorem top_present {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a) (ht : a.rep.isTop = true) :
-    ∃ o, MayOut w ρ o ∧ o.HasPresent := (isTop_iff h).mp ht
+theorem top_present {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (ht : a.rep.isTop = true) :
+    ∃ o, Late.MayOut w ρ o ∧ o.HasPresent := (isTop_iff h).mp ht
 
-theorem pickReads_own (hU : UsesL w R π) {ρ : Place} (h : ρ ∈ pickReads R π) : MayReadOwn w π ρ := by
+theorem pickReads_own (hU : UsesL w R π) {ρ : Place} (h : ρ ∈ pickReads w R π) : Late.MayReadOwn w π ρ := by
   unfold pickReads at h
   rcases hx : π.expr.picksFrom? with _ | l
   · rw [hx] at h
     cases h
   · rw [hx] at h
     have hr := hU.pickList l hx
-    by_cases ht : (R ⟨π.frame, l⟩).rep.isTop = true
-    · simp only [ht, ↓reduceIte] at h
-      obtain ⟨o, ho, hp⟩ := top_present hr ht
+    by_cases ht : ¬ w.cut ∧ (R ⟨π.frame, l⟩).rep.isTop = true
+    · simp only [ht, not_false_eq_true, and_self, ↓reduceIte] at h
+      obtain ⟨o, ho, hp⟩ := top_present hr ht.2
       obtain ⟨Φ, x⟩ := π
-      exact .pick hx ho hp (elem_of_mem hr (mem_pendingPlaces.mp h))
-    · simp [ht] at h
+      exact .pick hx ho hp (elem_of_mem hr (mem_pendingPlaces.mp h)) ht.1
+    · simp only [ht, ↓reduceIte, List.not_mem_nil] at h
 
-theorem bodyReads_own (F : FamWorld w A L) (hg : GoodP w A π) (hU : UsesL w R π) {ρ : Place}
-    (h : ρ ∈ bodyReads R π) : MayReadOwn w π ρ := by
+theorem bodyReads_own (F : FamWorld w A) (hg : Late.GoodP w A π) (hU : UsesL w R π) {ρ : Place}
+    (h : ρ ∈ bodyReads R π) : Late.MayReadOwn w π ρ := by
   unfold bodyReads at h
   rcases hb : π.expr.bodyOp? with _ | ⟨l, b⟩
   · rw [hb] at h
@@ -463,8 +516,8 @@ theorem keyList?_spec {x l : Expr} (h : keyList? x = some l) : x = .unique l ∨
   cases x <;> simp [keyList?] at h <;> subst h <;> simp
 
 theorem forcedInsts_force {R : Place → ARec} {t : Thunk}
-    (hR : ∀ e Ψ, t = .pending e Ψ → ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)) {j : Instance} :
-    j ∈ forcedInsts R t ↔ ForceOut w t (.val (.inst j)) := by
+    (hR : ∀ e Ψ, t = .pending e Ψ → Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)) {j : Instance} :
+    j ∈ forcedInsts R t ↔ Late.ForceOut w t (.val (.inst j)) := by
   cases t with
   | ready v =>
     constructor
@@ -481,16 +534,17 @@ theorem forcedInsts_force {R : Place → ARec} {t : Thunk}
     exact ⟨fun h => .pending h, fun h => by cases h with | pending h => exact h⟩
 
 theorem keyReads_own (hU : UsesL w R π) {ρ : Place} (h : ρ ∈ keyReads w R π) :
-    MayReadOwn w π ρ := by
+    Late.MayReadOwn w π ρ := by
   unfold keyReads at h
   rcases hx : keyList? π.expr with _ | l
   · rw [hx] at h
     cases h
   · rw [hx] at h
-    have hr := hU.keyList l hx
-    by_cases ht : (R ⟨π.frame, l⟩).rep.isTop = true
-    · simp only [ht, ↓reduceIte] at h
-      have hm := top_present hr ht
+    by_cases ht : ¬ w.cut ∧ (R ⟨π.frame, l⟩).rep.isTop = true
+    · have hr := hU.keyList ht.1 l hx
+      simp only [ht, not_false_eq_true, and_self, ↓reduceIte] at h
+      have hm := top_present hr ht.2
+      obtain ⟨hc, ht⟩ := ht
       obtain ⟨o, ho, hp⟩ := hm
       obtain ⟨t, htm, hρ⟩ := List.mem_flatMap.mp h
       have hte := elem_of_mem hr htm
@@ -503,21 +557,21 @@ theorem keyReads_own (hU : UsesL w R π) {ρ : Place} (h : ρ ∈ keyReads w R �
         | pending e Ψ =>
           simp only [pendingPlace, Option.toList_some, List.mem_singleton] at hρ
           subst hρ
-          exact .keyElem hxs ho hp hte
-      · have hj' := (forcedInsts_force (fun e Ψ he => hU.keyElems l hx ⟨o, ho, hp⟩ e Ψ
+          exact .keyElem hxs ho hp hte hc
+      · have hj' := (forcedInsts_force (fun e Ψ he => hU.keyElems hc l hx ⟨o, ho, hp⟩ e Ψ
           (he ▸ htm))).mp hj
         rcases hk : keyPlaces w.ctx.prog j with _ | ps
         · rw [hk] at hρ
           cases hρ
         · rw [hk] at hρ
-          exact .keyPlace hxs ho hp hte hj' hk hρ
-    · simp [ht] at h
+          exact .keyPlace hxs ho hp hte hj' hk hρ hc
+    · simp only [ht, ↓reduceIte, List.not_mem_nil] at h
 
 /-- **`readsOwn`**: every place of the reads is read by a rule other than `AStep.openReads`. -/
-theorem reads_own (F : FamWorld w A L) (hg : GoodP w A π) (hU : Uses w R π)
-    (hsr : ∀ ρ ∈ sr, ∃ M rs o, AStepOwn w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs)
+theorem reads_own (F : FamWorld w A) (hg : Late.GoodP w A π) (hU : Uses w R π)
+    (hsr : ∀ ρ ∈ sr, ∃ M rs o, Late.AStepOwn w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs)
     (hur : ∀ ρ, ρ ∈ ur ↔ SupRead w π ρ) :
-    ∀ ρ ∈ readsOf w sr ur R π, MayReadOwn w π ρ := by
+    ∀ ρ ∈ readsOf w sr ur R π, Late.MayReadOwn w π ρ := by
   intro ρ h
   simp only [readsOf, List.mem_append] at h
   rcases h with ((((h | h) | h) | h) | h) | h
@@ -533,23 +587,23 @@ theorem reads_own (F : FamWorld w A L) (hg : GoodP w A π) (hU : Uses w R π)
 /-- A place `KeyElemRead` is one of `key_rules`. -/
 theorem keyElemRead_mem (hU : UsesL w R π) {ρ : Place} (h : KeyElemRead w π ρ) :
     ρ ∈ keyReads w R π := by
-  obtain ⟨l, hkl, hm, hk, hne⟩ := h
+  obtain ⟨hc, l, hkl, hm, hk, hne⟩ := h
   obtain ⟨Φ, x⟩ := π
   dsimp only at hkl hm hk hne
-  have hr := hU.keyList l hkl
+  have hr := hU.keyList hc l hkl
   have htop := (isTop_iff hr).mpr hm
-  simp only [keyReads, hkl, htop, ↓reduceIte, List.mem_flatMap]
+  simp only [keyReads, hkl, htop, hc, not_false_eq_true, and_self, ↓reduceIte, List.mem_flatMap]
   rcases hk with h | ⟨e, Ψ', rfl, ht⟩ | ⟨t, j, ps, ht, hj, hk, hρ⟩
   · exact absurd h hne
   · exact ⟨_, pending_mem hr ht, by simp [keyReadsOf, pendingPlace]⟩
   · have hE : ∀ e Ψ t', t' ∈ (R ⟨Φ, l⟩).elems → t' = .pending e Ψ →
-        ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩) :=
-      fun e Ψ t' ht' he => hU.keyElems l hkl hm e Ψ (he ▸ ht')
-    have hin : ∃ t' ∈ (R ⟨Φ, l⟩).elems, ForceOut w t' (.val (.inst j)) := by
-      rcases (hr.elems t).mp ht with h' | ⟨σ, -, v, ts, x', -, -, rfl, -⟩
+        Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩) :=
+      fun e Ψ t' ht' he => hU.keyElems hc l hkl hm e Ψ (he ▸ ht')
+    have hin : ∃ t' ∈ (R ⟨Φ, l⟩).elems, Late.ForceOut w t' (.val (.inst j)) := by
+      rcases (hr.elems t).mp ht with h' | ⟨-, σ, -, v, ts, x', -, -, rfl, -⟩
       · exact ⟨t, h', hj⟩
       · cases hj
-        rcases hr.readyCovered _ ht with h' | h'
+        rcases hr.readyCovered hc _ ht with h' | h'
         · exact absurd h' (not_rigid_inst' j)
         · exact h'
     obtain ⟨t', ht', hf⟩ := hin
@@ -558,21 +612,21 @@ theorem keyElemRead_mem (hU : UsesL w R π) {ρ : Place} (h : KeyElemRead w π �
     exact Or.inr ⟨j, (forcedInsts_force (fun e Ψ he => hE e Ψ t' ht' he)).mpr hf, by simp [hk, hρ]⟩
 
 /-- Every read of a place is a read of the record, or one of the global reads. -/
-theorem reads_complete (F : FamWorld w A L) (hU : UsesL w R π)
-    (hsr : ∀ M rs o ρ, AStepOwn w M π rs o → Valid w M rs → ρ ∈ rs →
+theorem reads_complete (F : FamWorld w A) (hU : UsesL w R π)
+    (hsr : ∀ M rs o ρ, Late.AStepOwn w M π rs o → Valid w M rs → ρ ∈ rs →
       ρ ∈ sr ∨ PickElemRead w π ρ ∨ KeyElemRead w π ρ)
-    (hur : ∀ ρ, ρ ∈ ur ↔ SupRead w π ρ) {ρ : Place} (h : MayRead' w π ρ) :
-    ρ ∈ readsOf w sr ur R π ∨ OpenRead w π ρ := by
+    (hur : ∀ ρ, ρ ∈ ur ↔ SupRead w π ρ) {ρ : Place} (h : Late.MayRead' w π ρ) :
+    ρ ∈ readsOf w sr ur R π ∨ (¬ w.cut ∧ Late.OpenRead w π ρ) := by
   simp only [readsOf, List.mem_append]
   cases h with
   | step hA hr hρ =>
     rcases aStep_cases hA hρ with hA | ho
-    · rcases hsr _ _ _ _ hA hr hρ with h | ⟨l, e, Ψ', hx, hm, rfl, ht⟩ | h
+    · rcases hsr _ _ _ _ hA hr hρ with h | ⟨hc, l, e, Ψ', hx, hm, rfl, ht⟩ | h
       · exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl h)))))
       · have hr := hU.pickList l hx
         have htop := (isTop_iff hr).mpr hm
         refine Or.inl (Or.inl (Or.inl (Or.inr ?_)))
-        simp only [pickReads, hx, htop, ↓reduceIte]
+        simp only [pickReads, hx, htop, hc, not_false_eq_true, and_self, ↓reduceIte]
         exact mem_pendingPlaces.mpr (pending_mem hr ht)
       · exact Or.inl (Or.inr (keyElemRead_mem hU h))
     · exact Or.inr ho
@@ -586,39 +640,39 @@ theorem reads_complete (F : FamWorld w A L) (hU : UsesL w R π)
     have ht := (isTop_iff hr).mpr ⟨o₁, h₁, hp⟩
     refine Or.inl (Or.inl (Or.inr ?_))
     simp [bodyReads, hb, ht, bodyPlace]
-  | @element Φ k l Ψ op e Ψ' hk ht =>
+  | @element Φ k l Ψ op e Ψ' hk ht hc =>
     have hl : elemList? ⟨Φ, .binder k⟩ = some ⟨Ψ, l⟩ := by simp [elemList?, hk]
     have hr := hU.elemList _ hl
     refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ?_))))
-    simp only [elemReads, hl]
+    simp only [elemReads, hl, hc, ↓reduceIte]
     exact mem_pendingPlaces.mpr (pending_mem hr ht)
-  | @pick Φ x l e Ψ' o₁ hx h₁ hp ht =>
+  | @pick Φ x l e Ψ' o₁ hx h₁ hp ht hc =>
     have hr := hU.pickList l hx
     have htop := (isTop_iff hr).mpr ⟨o₁, h₁, hp⟩
     refine Or.inl (Or.inl (Or.inl (Or.inr ?_)))
-    simp only [pickReads, hx, htop, ↓reduceIte]
+    simp only [pickReads, hx, htop, hc, not_false_eq_true, and_self, ↓reduceIte]
     exact mem_pendingPlaces.mpr (pending_mem hr ht)
-  | @keyElem Φ x l e Ψ' o₁ hx h₁ hp ht =>
+  | @keyElem Φ x l e Ψ' o₁ hx h₁ hp ht hc =>
     have hk : keyList? x = some l := by rcases hx with rfl | rfl <;> rfl
-    have hr := hU.keyList l hk
+    have hr := hU.keyList hc l hk
     have htop := (isTop_iff hr).mpr ⟨o₁, h₁, hp⟩
     refine Or.inl (Or.inr ?_)
-    simp only [keyReads, hk, htop, ↓reduceIte, List.mem_flatMap]
+    simp only [keyReads, hk, htop, hc, not_false_eq_true, and_self, ↓reduceIte, List.mem_flatMap]
     exact ⟨_, pending_mem hr ht, by simp [keyReadsOf, pendingPlace]⟩
-  | @keyPlace Φ x l o₁ t j ps ρ hx h₁ hp ht hj hk hρ =>
+  | @keyPlace Φ x l o₁ t j ps ρ hx h₁ hp ht hj hk hρ hc =>
     have hkl : keyList? x = some l := by rcases hx with rfl | rfl <;> rfl
-    have hr := hU.keyList l hkl
-    have hm : MayBePresent w ⟨Φ, l⟩ := ⟨o₁, h₁, hp⟩
+    have hr := hU.keyList hc l hkl
+    have hm : Late.MayBePresent w ⟨Φ, l⟩ := ⟨o₁, h₁, hp⟩
     have htop := (isTop_iff hr).mpr hm
     refine Or.inl (Or.inr ?_)
-    simp only [keyReads, hkl, htop, ↓reduceIte, List.mem_flatMap]
-    have hE : ∀ e Ψ t', t' ∈ (R ⟨Φ, l⟩).elems → t' = .pending e Ψ → ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩) :=
-      fun e Ψ t' ht' he => hU.keyElems l hkl hm e Ψ (he ▸ ht')
-    have hin : ∃ t' ∈ (R ⟨Φ, l⟩).elems, ForceOut w t' (.val (.inst j)) := by
-      rcases (hr.elems t).mp ht with h' | ⟨σ, -, v, ts, x', -, -, rfl, -⟩
+    simp only [keyReads, hkl, htop, hc, not_false_eq_true, and_self, ↓reduceIte, List.mem_flatMap]
+    have hE : ∀ e Ψ t', t' ∈ (R ⟨Φ, l⟩).elems → t' = .pending e Ψ → Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩) :=
+      fun e Ψ t' ht' he => hU.keyElems hc l hkl hm e Ψ (he ▸ ht')
+    have hin : ∃ t' ∈ (R ⟨Φ, l⟩).elems, Late.ForceOut w t' (.val (.inst j)) := by
+      rcases (hr.elems t).mp ht with h' | ⟨-, σ, -, v, ts, x', -, -, rfl, -⟩
       · exact ⟨t, h', hj⟩
       · cases hj
-        rcases hr.readyCovered _ ht with h' | h'
+        rcases hr.readyCovered hc _ ht with h' | h'
         · exact absurd h' (not_rigid_inst' j)
         · exact h'
     obtain ⟨t', ht', hf⟩ := hin
@@ -631,20 +685,21 @@ theorem reads_complete (F : FamWorld w A L) (hU : UsesL w R π)
 
 /-- **`reads`**: the reads of a place are the reads of the record and, when it has them, its global
 reads. -/
-theorem reads_iff (F : FamWorld w A L) (hg : GoodP w A π) (hU : Uses w R π)
-    (hsr : ∀ ρ ∈ sr, ∃ M rs o, AStepOwn w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs)
-    (hsr' : ∀ M rs o ρ, AStepOwn w M π rs o → Valid w M rs → ρ ∈ rs →
+theorem reads_iff (F : FamWorld w A) (hg : Late.GoodP w A π) (hU : Uses w R π)
+    (hsr : ∀ ρ ∈ sr, ∃ M rs o, Late.AStepOwn w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs)
+    (hsr' : ∀ M rs o ρ, Late.AStepOwn w M π rs o → Valid w M rs → ρ ∈ rs →
       ρ ∈ sr ∨ PickElemRead w π ρ ∨ KeyElemRead w π ρ)
     (hur : ∀ ρ, ρ ∈ ur ↔ SupRead w π ρ) (ρ : Place) :
-    MayRead' w π ρ ↔ ρ ∈ readsOf w sr ur R π ∨ (decide (OpenGiven w π) = true ∧ OpenRead w π ρ) := by
+    Late.MayRead' w π ρ ↔ ρ ∈ readsOf w sr ur R π ∨
+      (¬ w.cut ∧ decide (Late.OpenGiven w π) = true ∧ Late.OpenRead w π ρ) := by
   constructor
   · intro h
     rcases reads_complete F hU.toUsesL hsr' hur h with h' | h'
     · exact Or.inl h'
-    · exact Or.inr ⟨decide_eq_true (openRead_openGiven h'), h'⟩
-  · rintro (h | ⟨-, h⟩)
+    · exact Or.inr ⟨h'.1, decide_eq_true (openRead_openGiven h'.2), h'.2⟩
+  · rintro (h | ⟨hc, -, h⟩)
     · exact mayReadOwn_mayRead (reads_own F hg hU hsr hur ρ h)
-    · exact Ren.openRead_mayRead h
+    · exact openRead_mayRead hc h
 
 end Reads
 

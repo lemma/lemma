@@ -118,12 +118,12 @@ each as it is. -/
 inductive AStepOwn (w : World) : Memo → Place → List Place → Outcome → Prop where
   | step {M : Memo} {π : Place} {rs : List Place} {o : Outcome} (h : Step w.ctx M π rs o)
       (he : ¬ π.IsElement)
-      (hc : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩)
-      (hd : o.DepthLE w.depthLimit) : AStepOwn w M π rs o
+      (hc : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩) :
+      AStepOwn w M π rs o
   | supplied {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition}
       {m : MemberDecl} {o : Outcome} (hb : Φ.instance.argument l = none)
       (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
-      (hs : w.Unsettled Φ l m.ty) (ho : Supplied w.ctx w.rowLimit Φ l m.ty o) :
+      (hs : w.Unsettled Φ l m.ty) (ho : Supplied w Φ l m.ty o) :
       AStepOwn w M ⟨Φ, .given l fb⟩ [] o
   | member {M : Memo} {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty}
       {j : Instance} {D : Definition} {m : MemberDecl} {o : Outcome}

@@ -2,7 +2,7 @@ module
 public import Proofs.Machine.Parts
 public import Proofs.Machine.Reps
 public import Proofs.Table.Insert
-public import Proofs.Bytes.TableSlots
+public import Proofs.Table.Slots
 
 /-! The tables of keys of the sweep (`engine/src/core/eval/machine.rs`): a
 `KeyTable` that holds the keys of a list of places or of ids, each once, in the order they were
@@ -209,19 +209,5 @@ theorem placeSetRep_mono {nodes : List ir.program.Node} {heap heap' : eval.heap.
     (hext : HeapExtends heap heap') {s : eval.machine.PlaceSet} {ps : List Place}
     (hs : PlaceSetRep nodes heap s ps) : PlaceSetRep nodes heap' s ps :=
   ⟨Lists.placesMono hext hs.1, hs.2⟩
-
-/-- The vectors of a set of places fit in bytes when it holds at most `2 ^ 56` places: its places,
-the entries of its table and the slots of its index. -/
-theorem PlaceSetRep.bytes {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {s : eval.machine.PlaceSet} {ps : List Place} (hs : PlaceSetRep nodes heap s ps)
-    (hn : ps.length ≤ 2 ^ 56) :
-    VecFits s.places.val.length placeBytes ∧ VecFits s.index.entries.val.length keyEntryBytes ∧
-      VecFits s.index.slots.val.length slotBytes := by
-  have hl : s.places.val.length = ps.length := List.Forall₂.length_eq hs.1
-  have he : s.index.entries.val.length = ps.length := by
-    rw [tableHolds_length hs.2.1, List.length_map, hl]
-  have hsl := hs.2.2
-  unfold VecFits placeBytes keyEntryBytes slotBytes isizeMax
-  omega
 
 end Lemma.Machine

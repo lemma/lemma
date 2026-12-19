@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.StepUse
+public import Proofs.Machine.Named
 public import Proofs.Machine.Stacks
 
 /-! `run_place`. The loop keeps the state of `Abs` (the stack against the
@@ -14,24 +14,14 @@ namespace Lemma.Machine
 open Lemma.Link Lemma.Link.Lists Lemma.Ir
 
 /-- The stack of the Rust stands for the stack of `Abs`, the top first, and each item has a cursor
-that its place may be stepped with in the heap and the memo. -/
-def StackInv (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (heap : eval.heap.Heap)
-    (memo : eval.outcome.Memo) (stack : eval.stacks.PlaceStack) (ps : List Place) (B : Nat) : Prop :=
+that its place may be stepped with in the heap and the memo, with what is found of the paths. -/
+def StackInv (model : NamedModel) (ctx : eval.context.Ctx) (c : Ctx) (heap : eval.heap.Heap)
+    (memo : eval.outcome.Memo) (named : eval.paths.NamedPaths) (stack : eval.stacks.PlaceStack)
+    (ps : List Place) (B : Nat) : Prop :=
   StackOk stack B ∧
     List.Forall₂ (fun it π => PlaceRep ctx.program.exprs.nodes.val heap it.place π)
       (stackOf stack).reverse ps ∧
-    ∀ it ∈ stackOf stack, CursorFrom ctx c L it.place heap memo it.cursor
-
-/-- A cursor stays one that the place may be stepped with when the heap grows and the memo gets
-entries. -/
-theorem cursorFrom_mono {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {place : eval.outcome.Place}
-    {heap heap' : eval.heap.Heap} {memo memo' : eval.outcome.Memo} {k : Usize}
-    (h : CursorFrom ctx c L place heap memo k) (hext : HeapExtends heap heap')
-    (hm : memo.entries.val <+: memo'.entries.val) : CursorFrom ctx c L place heap' memo' k := by
-  cases h with
-  | start => exact .start heap' memo'
-  | need h0 henv hrep hst hext1 hm1 =>
-    exact .need h0 henv hrep hst (HeapSpec.heapExtends_trans hext1 hext) (hm1.trans hm)
+    ∀ it ∈ stackOf stack, model.Cursor ctx c it.place heap memo named it.cursor
 
 /-- The reads that the machine keeps beside the memo stand for the reads of the entries `es`: those
 of each entry, in the order of the entries. -/
@@ -65,38 +55,6 @@ def RunDone (c : Ctx) (E es0 es : List Entry) (π0 : Place) : Prop :=
   IsAnswer c es ∧ (∃ new, es = es0 ++ new) ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧
     HasEntry es π0 ∧ ∀ i e, es[i]? = some e → es0.length ≤ i → e.place = π0 ∨ ReadLater es i
 
-open Classical in
-/-- The rule adds at most `16 + 4 * longest` cells for each entry (a rule reads at most `longest`
-distinct places, and its list has at most `longest` elements), and 16 for each place that it needs. -/
-def CostOk (c : Ctx) (E : List Entry) : Prop :=
-  ∀ es : List Entry, IsAnswer c es → (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) → ∀ e ∈ es,
-    16 + 4 * max e.reads.dedup.length e.outcome.listLen ≤ 16 + 4 * longest
-
-open Classical in
-/-- The bound that `CostOk` had for `longest = 2^30 - 1`, which every `longest` up to that keeps. -/
-theorem CostOk.le_old {c : Ctx} {E : List Entry} (h : CostOk c E) :
-    ∀ es : List Entry, IsAnswer c es → (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) → ∀ e ∈ es,
-      16 + 4 * max e.reads.dedup.length e.outcome.listLen ≤ 2 ^ 32 + 2 ^ 24 := by
-  intro es hes hsub e he
-  have := h es hes hsub e he
-  unfold longest at this
-  omega
-
-/-- A place of an answer costs at most `2^29` cells to read the value that the request supplies or
-to make the arguments, positions and factors of an application or a unit (`suppliedCost`,
-`shapeCost`; a place is a `given` or an application or a unit, so one of the two is 0): it is
-charged for the place when its rule is done, and once for each time it needs another place (that
-is, once for the entry and once for the push of the entry, at most `2 * 2^29` for each entry). -/
-def PlaceCostOk (c : Ctx) (E : List Entry) : Prop :=
-  ∀ e ∈ E, suppliedCost c e.place + shapeCost e.place ≤ 2 ^ 29
-
-/-- The bound that `PlaceCostOk` had: `2^30`. -/
-theorem PlaceCostOk.le_old {c : Ctx} {E : List Entry} (h : PlaceCostOk c E) :
-    ∀ e ∈ E, suppliedCost c e.place + shapeCost e.place ≤ 2 ^ 30 := by
-  intro e he
-  have := h e he
-  omega
-
 /-- The cells that the places of entries cost to read the values that the request supplies, together:
 the sum of `suppliedCost` over the entries. -/
 noncomputable def supSum (c : Ctx) (es : List Entry) : Nat :=
@@ -109,10 +67,6 @@ theorem supSum_append (c : Ctx) (es es' : List Entry) :
 theorem supSum_snoc (c : Ctx) (es : List Entry) (e : Entry) :
     supSum c (es ++ [e]) = supSum c es + suppliedCost c e.place := by
   simp [supSum, List.map_append, List.sum_append]
-
-/-- A place of an answer costs at most `2 * largest` cells for its shape (`shapeCost`). -/
-def ShapeCostOk (E : List Entry) : Prop :=
-  ∀ e ∈ E, shapeCost e.place ≤ 2 * largest
 
 /-- The supplied values that the entries of an answer within the answer of reference read add up
 to at most what those of the answer of reference read: the places are distinct places of it. -/
@@ -148,116 +102,82 @@ theorem supSum_ext {c : Ctx} {es es' : List Entry} (h : ∃ new, es' = es ++ new
   rw [supSum_append]
   omega
 
-/-- The supplied value of each place of an answer is at most `2^29` cells (`PlaceCostOk`), so the
-supplied values of `n` entries add up to at most `2^29 * n`. -/
-theorem supSum_le_mul {c : Ctx} {E es : List Entry} (hPC : PlaceCostOk c E)
-    (hsub : ∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) :
-    supSum c es ≤ 2 ^ 29 * es.length := by
-  unfold supSum
-  induction es with
-  | nil => simp
-  | cons x xs ih =>
-    simp only [List.map_cons, List.sum_cons, List.length_cons]
-    have h1 := ih (fun e he => hsub e (List.mem_cons_of_mem _ he))
-    obtain ⟨e', he', hp⟩ := hsub x List.mem_cons_self
-    have h2 := hPC e' he'
-    rw [hp] at h2
-    omega
-
-/-- What the cost of the places of a plan needs (a statement of `Representable`, see the report of
-the package): for every accepted request, every answer of the program in which each entry is for a
-swept place or read by a later one has `PlaceCostOk` (the request and the program are of the size
-that `Representable` says). -/
-def PlaceCostBound : Prop :=
-  ∀ (c : Ctx) (L : Limits), c.Representable → Setup c c.ann L → ∀ E : List Entry, IsAnswer c E →
-    (∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i) → PlaceCostOk c E
-
 /-- Cells per completed entry, per live dependency and for all supplied values. -/
 structure RunRates where
   entry : Nat
   push : Nat
   supplied : Nat
 
-def RunRates.native : RunRates :=
-  ⟨2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28, 16 + 2 ^ 29 + 2 ^ 21, 2 ^ 40⟩
-
 open Classical in
 /-- On completion the entry absorbs the charge for its stack slot. The supplied
 value is charged separately, once per distinct finished place. -/
 structure RunRates.Valid (r : RunRates) (c : Ctx) (E : List Entry) : Prop where
-  need : ∀ e ∈ E, 16 + suppliedCost c e.place + shapeCost e.place ≤ r.push
+  need : ∀ e ∈ E, 18 + suppliedCost c e.place + shapeCost e.place ≤ r.push
   done : ∀ es : List Entry, IsAnswer c es → (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) →
-    ∀ e ∈ es, r.push + 16 + 4 * max e.reads.dedup.length e.outcome.listLen +
+    ∀ e ∈ es, r.push + 18 + 4 * max e.reads.dedup.length e.outcome.listLen +
       shapeCost e.place ≤ r.entry
   values : supSum c E ≤ r.supplied
 
-theorem RunRates.native_valid {c : Ctx} {E : List Entry}
-    (cost : CostOk c E) (place : PlaceCostOk c E) (shape : ShapeCostOk E)
-    (values : supSum c E ≤ 2 ^ 40) : RunRates.native.Valid c E := by
-  refine ⟨?_, ?_, values⟩
-  · intro e he
-    have := place e he
-    simp only [native]
-    omega
-  · intro es ans sub e he
-    obtain ⟨f, hf, eq⟩ := sub e he
-    have hs := shape f hf
-    rw [eq] at hs
-    have hc := cost es ans sub e he
-    unfold largest at hs
-    unfold longest at hc
-    simp only [native]
-    omega
+/-- The work of a run against the answer of reference `E`, at most `W`: the entries, the rows of
+a list or a table times the parts of a key, and the places that a rule reads with the cost of a
+supplied value. A check of the machine that stops is of a quantity within these. -/
+structure WorkFor (c : Ctx) (E : List Entry) (W : Nat) : Prop where
+  len : E.length ≤ W
+  rows : ∀ e ∈ E, e.outcome.listLen * (c.prog.maxKey + 1) ≤ W
+  reads : ∀ e ∈ E, e.reads.length + suppliedCost c e.place ≤ W
+
+/-- The machine stops for the indices, and the work is more than a 64th of them. -/
+def Stopped (W : Nat) (s : eval.storage.Stop) : Prop := s = .Index ∧ Usize.max / 64 < W
+
+/-- What the machine holds besides the heap, the memo and the stack is kept by a run, but for what
+is found of the paths, which grows, and the reads kept. -/
+def TrailKept (model : NamedModel) (t0 t : eval.machine.Trail) : Prop :=
+  t.keep = t0.keep ∧ t.key = t0.key ∧ model.Ext t0.named t.named
 
 /-- The state of the loop of `run_place`. -/
-def RunInv (ctx : eval.context.Ctx) (c : Ctx) [RunLayout c] (L : Limits) (E : List Entry)
-    (heap0 : eval.heap.Heap) (es0 : List Entry) (π0 : Place) (keep : Bool)
-    (kept0 : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place))
-    (st : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place) ×
-      eval.stacks.PlaceStack) (rates : RunRates := .native) : Prop :=
+def RunInv (model : NamedModel) (ctx : eval.context.Ctx) (c : Ctx) (E : List Entry)
+    (heap0 : eval.heap.Heap) (es0 : List Entry) (π0 : Place) (trail0 : eval.machine.Trail)
+    (rates : RunRates)
+    (st : eval.heap.Heap × eval.outcome.Memo × eval.machine.Trail × eval.stacks.PlaceStack) :
+    Prop :=
   ∃ (es : List Entry) (ps : List Place) (is : List Nat), HeapExtends heap0 st.1 ∧
-    st.1.cells.val.length ≤
-      heap0.cells.val.length + rates.entry * (es.length - es0.length) +
-        (supSum c es - supSum c es0) + rates.push * ps.length ∧
-    AnswerEnv ctx st.1 c L st.2.1 es ∧ Abs c E es0 es π0 ps is ∧
-    StackInv ctx c L st.1 st.2.1 st.2.2.2 ps E.length ∧
-    KeptOk ctx.program.exprs.nodes.val st.1 keep kept0 st.2.2.1 es
-
-/-- What the loop ends with, the reads kept included. -/
-def RunPostK (ctx : eval.context.Ctx) (c : Ctx) [RunLayout c] (L : Limits) (E : List Entry)
-    (heap0 : eval.heap.Heap) (es0 : List Entry) (π0 : Place) (keep : Bool)
-    (kept0 : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place))
-    (r : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place))
-    (rates : RunRates := .native) : Prop :=
-  ∃ es, HeapExtends heap0 r.1 ∧
-    r.1.cells.val.length ≤ heap0.cells.val.length + rates.entry * (es.length - es0.length) +
-      (supSum c es - supSum c es0) ∧
-    AnswerEnv ctx r.1 c L r.2.1 es ∧ RunDone c E es0 es π0 ∧
-    KeptOk ctx.program.exprs.nodes.val r.1 keep kept0 r.2.2 es
+    st.1.cells.val.length + model.size trail0.named ≤
+      heap0.cells.val.length + model.size st.2.2.1.named +
+        rates.entry * (es.length - es0.length) + (supSum c es - supSum c es0) +
+        rates.push * ps.length ∧
+    AnswerEnv ctx st.1 c st.2.1 es ∧ Abs c E es0 es π0 ps is ∧
+    StackInv model ctx c st.1 st.2.1 st.2.2.1.named st.2.2.2 ps E.length ∧
+    KeptOk ctx.program.exprs.nodes.val st.1 trail0.keep trail0.reads st.2.2.1.reads es ∧
+    TrailKept model trail0 st.2.2.1 ∧
+    model.Inv ctx c st.1 (Memo.ofEntries es) st.2.2.1.named
 
 /-- What the loop ends with. -/
-def RunPost (ctx : eval.context.Ctx) (c : Ctx) (L : Limits) (E : List Entry)
-    (heap0 : eval.heap.Heap) (es0 : List Entry) (π0 : Place)
-    (r : eval.heap.Heap × eval.outcome.Memo) (rates : RunRates := .native) : Prop :=
+def RunPost (model : NamedModel) (ctx : eval.context.Ctx) (c : Ctx) (E : List Entry)
+    (heap0 : eval.heap.Heap) (es0 : List Entry) (π0 : Place) (trail0 : eval.machine.Trail)
+    (rates : RunRates) (r : eval.heap.Heap × eval.outcome.Memo × eval.machine.Trail) : Prop :=
   ∃ es, HeapExtends heap0 r.1 ∧
-    r.1.cells.val.length ≤ heap0.cells.val.length + rates.entry * (es.length - es0.length) +
-      (supSum c es - supSum c es0) ∧
-    AnswerEnv ctx r.1 c L r.2 es ∧ RunDone c E es0 es π0
+    r.1.cells.val.length + model.size trail0.named ≤
+      heap0.cells.val.length + model.size r.2.2.named +
+        rates.entry * (es.length - es0.length) + (supSum c es - supSum c es0) ∧
+    AnswerEnv ctx r.1 c r.2.1 es ∧ RunDone c E es0 es π0 ∧
+    KeptOk ctx.program.exprs.nodes.val r.1 trail0.keep trail0.reads r.2.2.reads es ∧
+    TrailKept model trail0 r.2.2 ∧ model.Inv ctx c r.1 (Memo.ofEntries es) r.2.2.named
 
 /-- The measure of the loop: the entries not yet made, and then the room on the stack. -/
 def RunMeasure (E : List Entry)
-    (st : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place) ×
-      eval.stacks.PlaceStack) : Nat :=
+    (st : eval.heap.Heap × eval.outcome.Memo × eval.machine.Trail × eval.stacks.PlaceStack) : Nat :=
   (E.length - st.2.1.entries.val.length) * (E.length + 1) + (E.length - st.2.2.2.top.val)
 
-theorem stackInv_pop {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {heap : eval.heap.Heap}
-    {memo : eval.outcome.Memo} {stack : eval.stacks.PlaceStack} {B : Nat} {p' : Place}
-    {ps' : List Place} (h : StackInv ctx c L heap memo stack (p' :: ps') B)
+theorem stackInv_pop {model : NamedModel} {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap.Heap}
+    {memo : eval.outcome.Memo} {named : eval.paths.NamedPaths} {stack : eval.stacks.PlaceStack}
+    {B : Nat} {p' : Place}
+    {ps' : List Place} (h : StackInv model ctx c heap memo named stack (p' :: ps') B)
     {r : eval.stacks.Pending × eval.stacks.PlaceStack}
     (hr1 : r.2.items = stack.items) (hr2 : r.2.top.val + 1 = stack.top.val)
     (hr3 : stackOf stack = stackOf r.2 ++ [r.1]) :
     PlaceRep ctx.program.exprs.nodes.val heap r.1.place p' ∧
-      CursorFrom ctx c L r.1.place heap memo r.1.cursor ∧ StackInv ctx c L heap memo r.2 ps' B := by
+      model.Cursor ctx c r.1.place heap memo named r.1.cursor ∧
+      StackInv model ctx c heap memo named r.2 ps' B := by
   obtain ⟨hok, hrep, hcur⟩ := h
   rw [hr3] at hcur
   rw [hr3, List.reverse_append, List.reverse_singleton, List.singleton_append] at hrep
@@ -268,23 +188,28 @@ theorem stackInv_pop {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {heap : eva
   rw [hr1]
   omega
 
-/-- The stack is kept when the heap grows and the memo gets entries. -/
-theorem stackInv_mono {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {heap heap' : eval.heap.Heap}
-    {memo memo' : eval.outcome.Memo} {stack : eval.stacks.PlaceStack} {ps : List Place} {B : Nat}
-    (h : StackInv ctx c L heap memo stack ps B) (hext : HeapExtends heap heap')
-    (hm : memo.entries.val <+: memo'.entries.val) : StackInv ctx c L heap' memo' stack ps B :=
+/-- The stack is kept when the heap grows, the memo gets entries and more is found. -/
+theorem stackInv_mono {model : NamedModel} {ctx : eval.context.Ctx} {c : Ctx}
+    {heap heap' : eval.heap.Heap} {memo memo' : eval.outcome.Memo}
+    {named named' : eval.paths.NamedPaths} {stack : eval.stacks.PlaceStack} {ps : List Place}
+    {B : Nat} (h : StackInv model ctx c heap memo named stack ps B) (hext : HeapExtends heap heap')
+    (hm : memo.entries.val <+: memo'.entries.val) (hn : model.Ext named named') :
+    StackInv model ctx c heap' memo' named' stack ps B :=
   ⟨h.1, h.2.1.imp (fun _ _ hr => placeMono hext hr),
-    fun it hit => cursorFrom_mono (h.2.2 it hit) hext hm⟩
+    fun it hit => model.cursor_mono (h.2.2 it hit) hext hm hn⟩
 
-theorem stackInv_push2 {ctx : eval.context.Ctx} {c : Ctx} {L : Limits} {heap : eval.heap.Heap}
-    {memo : eval.outcome.Memo} {s s1 s2 : eval.stacks.PlaceStack} {B : Nat} {ps : List Place}
-    {p q : eval.stacks.Pending} {p' q' : Place} (h : StackInv ctx c L heap memo s ps B)
+theorem stackInv_push2 {model : NamedModel} {ctx : eval.context.Ctx} {c : Ctx}
+    {heap : eval.heap.Heap} {memo : eval.outcome.Memo} {named : eval.paths.NamedPaths}
+    {s s1 s2 : eval.stacks.PlaceStack} {B : Nat} {ps : List Place}
+    {p q : eval.stacks.Pending} {p' q' : Place}
+    (h : StackInv model ctx c heap memo named s ps B)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p.place p')
-    (hpc : CursorFrom ctx c L p.place heap memo p.cursor)
+    (hpc : model.Cursor ctx c p.place heap memo named p.cursor)
     (hq : PlaceRep ctx.program.exprs.nodes.val heap q.place q')
-    (hqc : CursorFrom ctx c L q.place heap memo q.cursor) (h1 : stackOf s1 = stackOf s ++ [p])
+    (hqc : model.Cursor ctx c q.place heap memo named q.cursor)
+    (h1 : stackOf s1 = stackOf s ++ [p])
     (hs2 : StackOk s2 B) (h2 : stackOf s2 = stackOf s1 ++ [q]) :
-    StackInv ctx c L heap memo s2 (q' :: p' :: ps) B := by
+    StackInv model ctx c heap memo named s2 (q' :: p' :: ps) B := by
   refine ⟨hs2, ?_, ?_⟩
   · rw [h2, h1, List.append_assoc, List.reverse_append]
     simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.singleton_append]

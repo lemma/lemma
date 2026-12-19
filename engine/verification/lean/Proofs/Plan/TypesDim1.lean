@@ -39,7 +39,7 @@ theorem Tt_dimOf_apply {l : List (Usize × I64)} (h : DimShape l) (m : Nat) :
       simp [Tt_val, hm]
 
 theorem Tt_dimRep_iff {l : List (Usize × I64)} {d : Dimension} :
-    DimListRep l d ↔ DimShape l ∧ (∀ p ∈ l, p.1.val < nameLimit) ∧ d = dimOf l := by
+    DimListRep l d ↔ DimShape l ∧ (∀ p ∈ l, p.1.val < measureLimit) ∧ d = dimOf l := by
   constructor
   · intro h
     have hsh : DimShape l := ⟨List.pairwise_map.mp h.1, fun p hp => (h.2.1 p hp).2⟩

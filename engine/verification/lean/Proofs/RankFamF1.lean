@@ -53,62 +53,43 @@ theorem FrameClosed.mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop}
    fun l fb v hl => ValRk.mono hS (h.2.2.2.1 l fb v hl),
    h.2.2.2.2⟩
 
-/-- The scope of an occurrence has as many binders as the occurrence has layers. -/
-theorem OccR.binders_length {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
-    {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow e a) : Γ.binders.length = ns.length := by
-  induction h with
-  | member => rfl
-  | size => rfl
-  | sizeOf => rfl
-  | part _ _ _ _ ih => exact ih
-  | operand _ _ _ ih => exact ih
-  | body _ _ _ _ _ _ ih => simp [Scope.push, ih]
-  | fallback _ _ ih => exact ih
-
 /-- The occurrences of a place in a frame with no binder are those of the scope of its definition
 with no binder. -/
-theorem OccR.of_noBinders {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
+theorem OccR.of_noBinders {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow e a) (hoe : oe = []) : Γ = ⟨d, []⟩ ∧ ns = [] := by
+    (h : OccR P A d Γ ops oe ow e a) (hoe : oe = []) : Γ = ⟨d, []⟩ := by
   have hl := h.lengths
-  have hb := h.binders_length
   have hd := h.toOcc
-  have hns : ns = [] := by
-    subst hoe
-    have := hl.2
-    simp only [List.length_nil] at this
-    exact (List.length_eq_zero_iff.mp this.symm)
-  subst hns
-  refine ⟨?_, rfl⟩
-  have := (infraFor .structural).occDefinition _ _ _ _ _ _ _ hd
+  have := (infra).occDefinition _ _ _ _ _ _ hd
   rcases Γ with ⟨dd, bs⟩
-  simp only [List.length_nil, List.length_eq_zero_iff] at hb
+  subst hoe
+  simp only [List.length_nil] at hl
+  have hb : bs = [] := List.length_eq_zero_iff.mp hl.2.symm
   simp_all
 
 /-- A place with an occurrence tied to its frame has a tied occurrence. -/
 theorem Ctx.tiedP_of_occ {c : Ctx} {A : Annotations} {π : Place} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {ops : List (Nat × Nat)} {a : Ann} (hd : d = π.frame.instance.definition)
-    (h : OccR c.prog A d Γ ns ops π.frame.operators π.frame.owner π.expr a) : TiedP c A π := by
+    {ops : List (Nat × Nat)} {a : Ann} (hd : d = π.frame.instance.definition)
+    (h : OccR c.prog A d Γ ops π.frame.operators π.frame.owner π.expr a) : TiedP c A π := by
   by_cases hs : ∀ m u, π.expr ≠ .sizeOf m u
   · exact ⟨_, _, Ctx.tied_of_occ hs hd h⟩
   · simp only [not_forall, not_not] at hs
     obtain ⟨m, u, hmu⟩ := hs
-    exact ⟨_, _, d, Γ, ns, ops, a, hd, h, by rw [hmu]; exact ⟨rfl, rfl⟩⟩
+    exact ⟨_, _, d, Γ, ops, a, hd, h, by rw [hmu]; exact ⟨rfl, rfl⟩⟩
 
 /-- The place of a member of a well-typed instance has a tied occurrence, typed in each. -/
-theorem memberPlace_tied {c : Ctx} {A : Annotations} {j : Instance} (hj : InstTyFor .structural c.prog A j)
+theorem memberPlace_tied {c : Ctx} {A : Annotations} {j : Instance} (hj : InstTy c.prog A j)
     {D : Definition} {m : MemberDecl} (hD : c.prog.definitions[j.definition]? = some D)
     (hm : m ∈ D.members) : TiedP c A ⟨j.frame m.label, m.expr⟩ ∧
       TiedTy c A ⟨j.frame m.label, m.expr⟩ := by
-  have hocc : OccR c.prog A j.definition ⟨j.definition, []⟩ [] [] [] (some m.label) m.expr
+  have hocc : OccR c.prog A j.definition ⟨j.definition, []⟩ [] [] (some m.label) m.expr
       (A.member j.definition m.label) := OccR.member hD hm
   refine ⟨Ctx.tiedP_of_occ rfl hocc, ?_⟩
-  intro x d Γ ns ops a hd hocc'
-  obtain ⟨hΓ, hns⟩ := hocc'.of_noBinders rfl
-  subst hΓ hns
+  intro x d Γ ops a hd hocc'
+  have hΓ := hocc'.of_noBinders rfl
+  subst hΓ
   subst hd
-  exact ((infraFor .structural).frameOfInstance c.prog A j hj).1 m.label
+  exact ((infra).frameOfInstance c.prog A j hj).1 m.label
 
 /-- A set of good frames that has the frame of no binders of an instance has every frame of no binder of the instance. -/
 theorem frameRk_of_sizeFrame {c : Ctx} {A : Annotations} {S : Frame → Prop}
@@ -136,12 +117,12 @@ theorem frameRk_of_sizeFrame {c : Ctx} {A : Annotations} {S : Frame → Prop}
       simp [hbs] at hk
     · intro l fb v hl
       exact hc.2.2.2.1 l fb v hl
-    · intro x d Γ ns ops a hd hocc
-      obtain ⟨hΓ, hns⟩ := OccR.of_noBinders hocc rfl
-      subst hΓ hns
+    · intro x d Γ ops a hd hocc
+      have hΓ := OccR.of_noBinders hocc rfl
+      subst hΓ
       subst hd
       cases o' with
-      | none => exact ((infraFor .structural).frameOfInstance c.prog A i hty).2
-      | some l => exact ((infraFor .structural).frameOfInstance c.prog A i hty).1 l
+      | none => exact ((infra).frameOfInstance c.prog A i hty).2
+      | some l => exact ((infra).frameOfInstance c.prog A i hty).1 l
 
 end Lemma.Ir

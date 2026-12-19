@@ -28,12 +28,12 @@ namespace ElemProvP
 
 open Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Ir.FrameHold
 
-variable {w : World} {A : Annotations} {L : Limits} {T : List Key} {Ask : Place → Prop}
+variable {w : World} {A : Annotations} {T : List Key} {Ask : Place → Prop}
 
 /-- What the proof takes of a table of a run and the places asked for. -/
-structure Hyps (w : World) (A : Annotations) (L : Limits) (T : List Key) (Ask : Place → Prop) :
+structure Hyps (w : World) (A : Annotations) (T : List Key) (Ask : Place → Prop) :
     Prop where
-  env : Demand.Env w A L
+  env : Demand.Env w A
   met : GoodMet w T
   choice : ClassChoice w (firstMet w T)
   dem : ∀ a c σ, Ask a → Done w T a c → Demands w c σ → Ask σ
@@ -45,7 +45,7 @@ def PP (w : World) (T : List Key) (Ask : Place → Prop) (x : Place) : Prop :=
   FramesSitedProof.HoldF (Region w) x.frame ∧ SP w T Ask x
 
 /-- **`SP` goes from an operator to an operand that its computed place demands.** -/
-theorem sp_operand (H : Hyps w A L T Ask) {Φ : Frame} {x l : Expr}
+theorem sp_operand (H : Hyps w A T Ask) {Φ : Frame} {x l : Expr}
     (hdem : ∀ Ψ, OutcomeReach.Reached w A ⟨Ψ, x⟩ → Demands w ⟨Ψ, x⟩ ⟨Ψ, l⟩)
     (hP : SP w T Ask ⟨Φ, x⟩) : SP w T Ask ⟨Φ, l⟩ := by
   intro c hd
@@ -56,7 +56,7 @@ theorem sp_operand (H : Hyps w A L T Ask) {Φ : Frame} {x l : Expr}
   exact ⟨_, hl, done_self H.env H.met (done_expr hd l)⟩
 
 /-- **The canonical place of a place asked for has `PP`.** -/
-theorem pp_canon (H : Hyps w A L T Ask) {ρ c : Place} (hρ : Ask ρ) (hd : Done w T ρ c) :
+theorem pp_canon (H : Hyps w A T Ask) {ρ c : Place} (hρ : Ask ρ) (hd : Done w T ρ c) :
     PP w T Ask c := by
   refine ⟨(loop_inv H.env H.met H.choice hd.choose_spec.1 (H.good ρ hρ).2 (fixedIn_zero T _)).1,
     fun c' hd' => ?_⟩
@@ -64,7 +64,7 @@ theorem pp_canon (H : Hyps w A L T Ask) {ρ c : Place} (hρ : Ask ρ) (hd : Done
   exact ⟨ρ, hρ, hd⟩
 
 /-- **The check `CS` with the place predicate `PP` is as `hold_mayReadP` needs it.** -/
-theorem pcheck (H : Hyps w A L T Ask) : PCheck w A (CS w T Ask) (PP w T Ask) where
+theorem pcheck (H : Hyps w A T Ask) : PCheck w A (CS w T Ask) (PP w T Ask) where
   root := trivial
   app := fun _ _ => trivial
   row := fun _ _ _ _ _ _ _ _ _ => trivial
@@ -93,7 +93,7 @@ theorem pcheck (H : Hyps w A L T Ask) : PCheck w A (CS w T Ask) (PP w T Ask) whe
   unit := fun hu => unit_holdC H.env hu
 
 /-- **Every place that `ensure` asks for from a place of `CS` is of `CS`.** -/
-theorem asked_holdC (H : Hyps w A L T Ask) {π₀ : Place} (hA : ∀ σ, Asked w T π₀ σ → Ask σ)
+theorem asked_holdC (H : Hyps w A T Ask) {π₀ : Place} (hA : ∀ σ, Asked w T π₀ σ → Ask σ)
     (h0 : FrameHold.HoldF (CS w T Ask) π₀.frame) {σ : Place} (h : Asked w T π₀ σ) :
     FrameHold.HoldF (CS w T Ask) σ.frame := by
   induction h with
@@ -114,7 +114,7 @@ theorem asked_holdC (H : Hyps w A L T Ask) {π₀ : Place} (hA : ∀ σ, Asked w
     exact done_holdC H.env H.met H.choice hx (H.good τ (hA τ hτA)).2 hτ
 
 /-- **Every place on the stack of `must` from a place of `CS` is of `CS`.** -/
-theorem askedMust_holdC (H : Hyps w A L T Ask) {π₀ : Place}
+theorem askedMust_holdC (H : Hyps w A T Ask) {π₀ : Place}
     (hA : ∀ ρ, AskedMust w T π₀ ρ → Ask ρ) (h0 : FrameHold.HoldF (CS w T Ask) π₀.frame) {ρ : Place}
     (h : AskedMust w T π₀ ρ) : FrameHold.HoldF (CS w T Ask) ρ.frame := by
   induction h with
@@ -149,42 +149,42 @@ section Runs
 
 open Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand ElemProvP
 
-variable {A : Annotations} {L : Limits} {c : Lemma.Ir.Ctx} {es : List Lemma.Ir.Entry}
+variable {A : Annotations} {c : Lemma.Ir.Ctx} {es : List Lemma.Ir.Entry}
   {e : Lemma.Ir.Entry}
 
 /-- **`ElemProv` for the run of an entry of `query`.** -/
-theorem elemProv_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem elemProv_query (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) :
-    ElemProv (c.widening A L) (QRun c A L e) (QAsk c A L e) := by
+    ElemProv (c.widening A) (QRun c A e) (QAsk c A e) := by
   have E := env_widening hS
   refine elemProv_of (fun T ρ hR hρ => ?_)
   obtain ⟨hG, hch, -, -, -, hcan, -⟩ := run_query hS hT he hR
-  have hgood : ∀ a, Asked (c.widening A L) T e.place a →
-      GoodP (c.widening A L) A a ∧ FramesSitedProof.HoldF (Region (c.widening A L)) a.frame :=
+  have hgood : ∀ a, Asked (c.widening A) T e.place a →
+      GoodP (c.widening A) A a ∧ FramesSitedProof.HoldF (Region (c.widening A)) a.frame :=
     fun a ha => (asked_query hS hT he).1 T hG a ha
-  have H : Hyps (c.widening A L) A L T (QAsk c A L e T) :=
+  have H : Hyps (c.widening A) A T (QAsk c A e T) :=
     { env := E, met := hG, choice := hch,
       dem := fun _ _ _ ha hd hq => .demand ha hd hq,
       comp := fun a c' ha hd =>
-        ⟨⟨c, L, es, e, hS, Or.inl rfl, hT, he, OutcomeReach.reaching_demCanon hch (hcan a c' ha hd).1⟩,
+        ⟨⟨c, es, e, hS, Or.inl rfl, hT, he, OutcomeReach.reaching_demCanon hch (hcan a c' ha hd).1⟩,
           (same_canon E hG (hgood _ .entry).1 (hgood _ .entry).2 ha hd).1⟩,
       good := hgood }
   exact asked_holdC H (fun _ h => h) (entry_holdC hT he) hρ
 
 /-- **`ElemProv` for the run of an entry of `must`.** -/
-theorem elemProv_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem elemProv_must (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) :
-    ElemProv (c.accepting A L) (MRun c A L e) (MAsk c A L e) := by
+    ElemProv (c.accepting A) (MRun c A e) (MAsk c A e) := by
   have E := env_accepting hS
-  have hg : GoodP (c.accepting A L) A e.place :=
+  have hg : GoodP (c.accepting A) A e.place :=
     Lemma.Ir.QueryDepthW.Rank.answer_good_accepting hS _ hT e he
   have hF := entry_region_accepting hS hT he
   refine elemProv_of (fun T ρ hR hρ => ?_)
   obtain ⟨hG, hch, -, -, -, hcan, -⟩ := run_must hS hT he hR
-  have hgF : ∀ ρ0, AskedMust (c.accepting A L) T e.place ρ0 →
-      GoodP (c.accepting A L) A ρ0 ∧ FramesSitedProof.HoldF (Region (c.accepting A L)) ρ0.frame :=
+  have hgF : ∀ ρ0, AskedMust (c.accepting A) T e.place ρ0 →
+      GoodP (c.accepting A) A ρ0 ∧ FramesSitedProof.HoldF (Region (c.accepting A)) ρ0.frame :=
     fun ρ0 h1 => mustChain_region E hG hch hg hF (askedMust_chain E hG hg hF h1)
-  have H : Hyps (c.accepting A L) A L T (MAsk c A L e T) :=
+  have H : Hyps (c.accepting A) A T (MAsk c A e T) :=
     { env := E, met := hG, choice := hch,
       dem := fun a _ _ ha hd hq => by
         obtain ⟨ρ0, h1, h2⟩ := ha
@@ -193,7 +193,7 @@ theorem elemProv_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
         obtain ⟨σ', hσ', hc'⟩ := (hcan a c' ha hd).1
         obtain ⟨ρ0, h1, h2⟩ := ha
         obtain ⟨hg0, hF0⟩ := hgF ρ0 h1
-        exact ⟨⟨c, L, es, e, hS, Or.inr rfl, hT, he,
+        exact ⟨⟨c, es, e, hS, Or.inr rfl, hT, he,
           .canon hch (OutcomeReach.reaching_mustDem hch hσ') hc'⟩, (same_canon E hG hg0 hF0 h2 hd).1⟩,
       good := fun a ha => (asked_must hS hT he).1 T hG a ha }
   obtain ⟨ρ0, h1, h2⟩ := hρ

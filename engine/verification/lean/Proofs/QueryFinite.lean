@@ -11,10 +11,10 @@ namespace Lemma.Ir
 
 namespace QueryFinite
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
+variable {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
 
-theorem needed_pattern (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : ∃ P : Finset Key, ∀ k, Needed c A L e.place k ↔ ∃ p ∈ P, Key.Matches p k :=
+theorem needed_pattern (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) : ∃ P : Finset Key, ∀ k, Needed c A e.place k ↔ ∃ p ∈ P, Key.Matches p k :=
   QueryFiniteNeeded.needed_pattern_of_reach hS hT he (reach_finite hS hT he)
 
 end QueryFinite

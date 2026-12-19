@@ -125,7 +125,7 @@ theorem GetJunction.ne_nil {M : Memo} {b : Bool} {ps rs : List Place} {os : List
 
 section
 
-variable {c c' : Ctx} {A : Annotations} {L : Limits} {M : Memo} {k : Key}
+variable {c c' : Ctx} {A : Annotations} {M : Memo} {k : Key}
 
 /-- A strict part of an expression without a value gives the expression no value. -/
 theorem Step.strictPart {Φ : Frame} {e p : Expr} {rs : List Place} {o : Outcome}
@@ -255,15 +255,25 @@ theorem Chooses.mustNoValue {R : Place → Instance → Prop} {Φ Ψ : Frame} {b
     | ways _ hr => exact ih hr
   | other _ hn => exact hn
 
-/-- The path of a frame with no position `0` is the path of a related frame with none. -/
+/-- A `choose` that has a value may have one at a related frame (`CanChooseFor`), when every place it
+reads that has a value may have one at the related place. -/
+theorem Chooses.canValue {R : Place → Instance → Prop} {Φ Ψ : Frame} {bs : List (Expr × Expr)}
+    {d : Expr} {rs : List Place} {o : Outcome} (h : Chooses M Φ bs d rs o) (hv : ¬ o.NoValue)
+    (hgood : ∀ p o, M ⟨Φ, p⟩ = some o → ¬ o.NoValue → CanValueFor c R ⟨Ψ, p⟩) :
+    CanChooseFor c R Ψ bs d := by
+  induction h with
+  | default hd => exact .default (hgood _ _ hd hv)
+  | isTrue hc hb => exact .body (hgood _ _ hc fun h => h _ rfl) (hgood _ _ hb hv)
+  | isFalse hc _ ih => exact .rest (hgood _ _ hc fun h => h _ rfl) (ih hv)
+  | other _ hn => exact absurd hn hv
+
+/-- A related frame with no position `0` has the path of its source frame. -/
 theorem FRel.path_eq {w : World} {Φ Ψ : Frame} (hΦ : FRel w Φ Ψ)
-    (h : Segment.position 0 ∉ Φ.instance.path) (h' : Segment.position 0 ∉ Ψ.instance.path) :
+    (h' : Segment.position 0 ∉ Ψ.instance.path) :
     Φ.instance.path = Ψ.instance.path := by
-  have hk : Φ.keyOf 0 = Ψ.keyOf 0 :=
-    Key.eq_of_matches (Frame.keyOf_no_zero h')
-      (Key.Gen.matches (FRel.keyOf hΦ 0) (Key.matches_self (Frame.keyOf_no_zero h)))
-  unfold Frame.keyOf at hk
-  exact List.append_cancel_right hk
+  rcases QuerySimGiven.gen_eq_or_zero (IRel.path (FRel.instance hΦ)) with he | h0
+  · exact he.symm
+  · exact absurd h0 h'
 
 /-- The same expression in related frames is related. -/
 theorem PRel.ofFrame {w : World} {Φ Ψ : Frame} (h : FRel w Φ Ψ) {e : Expr} :
@@ -277,25 +287,150 @@ def ProjectionCoverage (w : World) (R : Place → Instance → Prop) (M : Memo) 
     ∀ Ψ, FRel w Φ Ψ →
       ∃ j', R ⟨Ψ,x⟩ j' ∧ IRel w j j'
 
+/-- The rule of a place that gives a value may give one at every related place, by its form
+(`CanValueFor`), when every place it reads that has a value may have one at every related place, and
+the instance that a projection reads is a receiver of the related operand. -/
+theorem Step.canValue {w : World} {R : Place → Instance → Prop} {π π' : Place} {rs : List Place}
+    {o : Outcome} (hp : c'.prog = c.prog)
+    (hcan : ∀ ρ o, M ρ = some o → ¬ o.NoValue → ∀ ρ', PRel w ρ ρ' → CanValueFor c R ρ')
+    (hcov : ProjectionCoverage w R M π)
+    (hs : Step c' M π rs o) (hπ : PRel w π π') (hv : ¬ o.NoValue) : CanValueFor c R π' := by
+  obtain ⟨Φ, e⟩ := π
+  obtain ⟨Ψ, e'⟩ := π'
+  obtain ⟨he, hΦ⟩ := hπ
+  simp only at he hΦ
+  subst he
+  have hI := FRel.instance hΦ
+  have strictCase : e.IsStrictForm → CanValueFor c R ⟨Ψ, e⟩ := fun hf =>
+    .strict hf fun p hp' => by
+      by_contra hc
+      apply hv
+      refine hs.strictPart hp' fun o' hM => ?_
+      by_contra hn
+      exact hc (hcan _ _ hM hn _ (PRel.ofFrame hΦ))
+  cases e with
+  | given l fb =>
+    refine .given fun e₂ Φ₂ harg => ?_
+    cases hs with
+    | givenBound hb' hf =>
+      obtain ⟨t', ht', htr⟩ := IRel.argument_some hI hb'
+      rw [harg] at ht'
+      cases ht'
+      cases htr with
+      | same =>
+        cases hf with
+        | pending hM => exact hcan _ _ hM hv _ (PRel.refl _ _)
+      | pending hF =>
+        cases hf with
+        | pending hM => exact hcan _ _ hM hv _ (PRel.ofFrame hF)
+    | givenSupplied hb' =>
+      rw [(IRel.argument_none hI _).mp hb'] at harg
+      cases harg
+    | givenFallback hb' =>
+      rw [(IRel.argument_none hI _).mp hb'] at harg
+      cases harg
+    | givenPresent hb' =>
+      rw [(IRel.argument_none hI _).mp hb'] at harg
+      cases harg
+  | «name» l =>
+    refine .name fun D m hD hm => ?_
+    cases hs with
+    | «name» hD' hm' hM =>
+      rw [hp, ← IRel.definition hI, hD] at hD'
+      cases hD'
+      rw [hm] at hm'
+      cases hm'
+      exact hcan _ _ hM hv _ (PRel.ofFrame (FRel.ofInstance hI (some _)))
+  | binder i =>
+    refine .binder fun e₂ Φ₂ ht hj => ?_
+    cases hs with
+    | binder ht' hf =>
+      simp only [Frame.binders, List.getElem?_map, Option.map_eq_some_iff] at ht'
+      obtain ⟨⟨⟨t₀, j₀⟩, op⟩, hb₀, rfl⟩ := ht'
+      obtain ⟨t', j', hb', hrel⟩ := FRel.bound hΦ _ hb₀
+      simp only [Frame.binders, Frame.positions, List.getElem?_map, hb', Option.map_some,
+        Option.some.injEq] at ht hj
+      subst ht
+      rcases hrel with ⟨-, htr⟩ | ⟨-, hj0, -⟩
+      · cases htr with
+        | same =>
+          cases hf with
+          | pending hM => exact hcan _ _ hM hv _ (PRel.refl _ _)
+        | pending hF =>
+          cases hf with
+          | pending hM => exact hcan _ _ hM hv _ (PRel.ofFrame hF)
+      · exact absurd (by rw [hj0]) hj
+  | and es =>
+    cases hs with
+    | and hj ho =>
+      by_cases hne : es = []
+      · subst hne
+        exact .andNone
+      · by_contra hc
+        apply hv
+        refine junction_noValue (hj.ne_nil (by simpa using hne)) (hj.noValue ?_) ho
+        intro ρ hρ o' hM
+        obtain ⟨p, hp', rfl⟩ := List.mem_map.mp hρ
+        by_contra hn
+        exact hc (.and hp' (hcan _ _ hM hn _ (PRel.ofFrame hΦ)))
+  | or es =>
+    cases hs with
+    | or hj ho =>
+      by_cases hne : es = []
+      · subst hne
+        exact .orNone
+      · by_contra hc
+        apply hv
+        refine junction_noValue (hj.ne_nil (by simpa using hne)) (hj.noValue ?_) ho
+        intro ρ hρ o' hM
+        obtain ⟨p, hp', rfl⟩ := List.mem_map.mp hρ
+        by_contra hn
+        exact hc (.or hp' (hcan _ _ hM hn _ (PRel.ofFrame hΦ)))
+  | choose d bs ty =>
+    cases hs with
+    | choose hc =>
+      exact .choose (hc.canValue hv fun p o hM hn => hcan _ _ hM hn _ (PRel.ofFrame hΦ))
+  | project x l ds ty =>
+    cases hs with
+    | project he hD hm' hM =>
+      obtain ⟨j', hj', hrel⟩ := hcov _ _ _ _ _ rfl _ he _ hΦ
+      rw [hp, ← IRel.definition hrel] at hD
+      exact .project (hcan _ _ he (fun h => h _ rfl) _ (PRel.ofFrame hΦ)) hj' hD hm'
+        (hcan _ _ hM hv _ (PRel.ofFrame (FRel.ofInstance hrel (some _))))
+    | projectNone _ hn => exact absurd hn hv
+  | violate g es ty =>
+    exfalso
+    apply hv
+    cases hs with
+    | violate _ ho =>
+      refine strict_raise_noValue ?_ ho
+      intro vs o' hf
+      cases hf
+      exact raise_noValue _ _ _
+  | _ => exact strictCase trivial
+
 /-- The rule of a place that relates to a place that must have a key that the request does not
 supply gives no value, when no place it reads that relates to a place that must have the key has a
 value. Only a projection that actually reads a receiver needs an instance
 in the accepting world. -/
 theorem Step.mustNoValue {w : World} {R : Place → Instance → Prop} {π π' : Place} {rs : List Place} {o : Outcome}
     (hp : c'.prog = c.prog) (hk : c'.req k = none)
-    (hpath : Segment.position 0 ∉ π.frame.instance.path)
     (hgood : ∀ ρ o, M ρ = some o → ∀ ρ', PRel w ρ ρ' → MustFor c R ρ' k →
       o.NoValue)
+    (hcan : ∀ ρ o, M ρ = some o → ¬ o.NoValue → ∀ ρ', PRel w ρ ρ' → CanValueFor c R ρ')
     (hcov : ProjectionCoverage w R M π)
     (hs : Step c' M π rs o) (hπ : PRel w π π') (hm : MustFor c R π' k) :
     o.NoValue := by
   obtain ⟨Φ, e⟩ := π
   obtain ⟨Ψ, e'⟩ := π'
   obtain ⟨he, hΦ⟩ := hπ
-  simp only at he hΦ hpath
+  simp only at he hΦ
   subst he
   have hI := FRel.instance hΦ
   cases hm with
+  | never h =>
+    by_contra hn
+    exact h (Step.canValue hp hcan hcov hs (PRel.ofFrame hΦ) hn)
   | given hb hp0 =>
     cases hs with
     | givenBound hb' =>
@@ -303,7 +438,7 @@ theorem Step.mustNoValue {w : World} {R : Place → Instance → Prop} {π π' :
       cases hb'
     | givenSupplied _ _ _ hr =>
       unfold Frame.keyOf at hk
-      rw [FRel.path_eq hΦ hpath hp0, hk] at hr
+      rw [FRel.path_eq hΦ hp0, hk] at hr
       cases hr
     | givenPresent => exact raise_noValue _ _ _
   | bound hb h =>
@@ -397,21 +532,20 @@ end
 
 /-- The requests that a plan of a program may accept, with the places `Ch` whose lists may change,
 depend on its program, precision and annotations only. -/
-theorem Ctx.acceptingCh_congr {c c' : Ctx} {A : Annotations} {L : Limits} (hp : c'.prog = c.prog)
+theorem Ctx.acceptingCh_congr {c c' : Ctx} (hp : c'.prog = c.prog)
     (hδ : c'.δ = c.δ) (ha : c'.ann = c.ann) (Ch : Place → Prop) :
-    c'.acceptingCh A L Ch = c.acceptingCh A L Ch := by
-  have hev := Ctx.evidence_eq hp ha
+    c'.acceptingCh Ch = c.acceptingCh Ch := by
   obtain ⟨P, R, δ, N⟩ := c
   obtain ⟨P', R', δ', N'⟩ := c'
-  simp only at hp hδ ha hev
+  simp only at hp hδ ha
   subst hp hδ ha
   unfold Ctx.acceptingCh
-  simp only [hev]
+  simp only
 
 /-- The requests that a plan of a program may accept depend on its program, precision and
 annotations only. -/
-theorem Ctx.accepting_congr {c c' : Ctx} {A : Annotations} {L : Limits} (hp : c'.prog = c.prog)
-    (hδ : c'.δ = c.δ) (ha : c'.ann = c.ann) : c'.accepting A L = c.accepting A L := by
+theorem Ctx.accepting_congr {c c' : Ctx} {A : Annotations} (hp : c'.prog = c.prog)
+    (hδ : c'.δ = c.δ) (ha : c'.ann = c.ann) : c'.accepting A = c.accepting A := by
   unfold Ctx.accepting chOfA
   rw [Ctx.acceptingCh_congr hp hδ ha, Ctx.acceptingCh_congr hp hδ ha]
 
@@ -422,12 +556,21 @@ Only receivers actually read by the steps need to be covered. -/
 theorem unavoidable_of_receivers {c c' : Ctx} {w : World} {R : Place → Instance → Prop}
     {es' : List Entry} {e' : Entry} {k : Key}
     (hp : c'.prog = c.prog) (hans : IsAnswer c' es')
-    (paths : ∀ e ∈ es', Segment.position 0 ∉ e.place.frame.instance.path)
     (receivers : ∀ i e, es'[i]? = some e →
       ProjectionCoverage w R (Memo.ofEntries (es'.take i)) e.place)
     (he' : e' ∈ es') (hm : MustFor c R e'.place k) (hk : c'.req k = none) :
     e'.outcome.NoValue := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he'
+  have can : ∀ (i : Nat) (e : Entry), es'[i]? = some e → ¬ e.outcome.NoValue →
+      ∀ π', PRel w e.place π' → CanValueFor c R π' := by
+    intro i
+    induction i using Nat.strong_induction_on with
+    | _ i ih =>
+      intro e he hv π' hπ
+      refine Step.canValue hp ?_ (receivers i e he) (hans.2 i e he) hπ hv
+      intro ρ o hM hn ρ' hρ
+      obtain ⟨j, a, hj, ha', rfl, rfl⟩ := Memo.ofEntries_take hM
+      exact ih j hj a ha' hn ρ' hρ
   suffices key : ∀ (i : Nat) (e : Entry), es'[i]? = some e →
       ∀ π', PRel w e.place π' → MustFor c R π' k → e.outcome.NoValue from
     key i e' hi _ (PRel.refl _ _) hm
@@ -435,50 +578,50 @@ theorem unavoidable_of_receivers {c c' : Ctx} {w : World} {R : Place → Instanc
   induction i using Nat.strong_induction_on with
   | _ i ih =>
     intro e he π' hπ hme
-    refine Step.mustNoValue hp hk (paths e (List.mem_of_getElem? he))
-      ?_ (receivers i e he) (hans.2 i e he) hπ hme
+    refine Step.mustNoValue hp hk ?_ ?_ (receivers i e he) (hans.2 i e he) hπ hme
     · intro ρ o hM ρ' hρ hρm
       obtain ⟨j, a, hj, ha', rfl, rfl⟩ := Memo.ofEntries_take hM
       exact ih j hj a ha' ρ' hρ hρm
+    · intro ρ o hM hn ρ' hρ
+      obtain ⟨j, a, -, ha', rfl, rfl⟩ := Memo.ofEntries_take hM
+      exact can j a ha' hn ρ' hρ
 
 /-- A new successful request that omits an established mandatory key
 must have evaluated a projection whose actual receiver was not represented.
 This locates the operand and its instance in the answer prefix. -/
-theorem omitted_requires_projection {c w : Ctx} {A : Annotations} {L : Limits}
+theorem omitted_requires_projection {c w : Ctx} {A : Annotations}
     {es : List Entry} {e : Entry} {v : Value} {k : Key}
     (hp : w.prog = c.prog) (hans : IsAnswer w es)
-    (paths : ∀ a ∈ es, Segment.position 0 ∉ a.place.frame.instance.path)
-    (he : e ∈ es) (hv : e.outcome = .val v) (hm : Must c A L e.place k)
+    (he : e ∈ es) (hv : e.outcome = .val v) (hm : Must c A e.place k)
     (hk : w.req k = none) :
     ∃ i a, es[i]? = some a ∧ ∃ Φ x l ds ty, a.place = ⟨Φ, .project x l ds ty⟩ ∧
       ∃ j, Memo.ofEntries (es.take i) ⟨Φ,x⟩ = some (.val (.inst j)) ∧
-        ∃ Ψ, FRel (c.accepting A L) Φ Ψ ∧
-          ∀ j', c.MayInst A L ⟨Ψ,x⟩ j' → ¬ IRel (c.accepting A L) j j' := by
+        ∃ Ψ, FRel (c.accepting A) Φ Ψ ∧
+          ∀ j', c.MayInst A ⟨Ψ,x⟩ j' → ¬ IRel (c.accepting A) j j' := by
   by_contra absent
-  apply unavoidable_of_receivers (w := c.accepting A L) hp hans paths _ he hm hk v hv
+  apply unavoidable_of_receivers (w := c.accepting A) hp hans _ he hm hk v hv
   intro i a ha Φ x l ds ty proj j found Ψ rel
   by_contra noReceiver
   exact absent ⟨i,a,ha,Φ,x,l,ds,ty,proj,j,found,Ψ,rel,
     fun j' hj' link => noReceiver ⟨j',hj',link⟩⟩
 
 /-- The accepting analysis covers each projection at its actual read. -/
-theorem accepting_projection_coverage {c c' : Ctx} {A : Annotations} {L : Limits}
-    {es' : List Entry} (hS' : Setup c' A L) (hT : TotalLaw c' (c'.prog.bound A L.rows) es')
+theorem accepting_projection_coverage {c c' : Ctx} {A : Annotations}
+    {es' : List Entry} (hS' : Setup c' A) (hT : TotalLaw c' es')
     (hp : c'.prog = c.prog) (hδ : c'.δ = c.δ) (ha : c'.ann = c.ann) :
     ∀ i e, es'[i]? = some e →
-      ProjectionCoverage (c.accepting A L) (c.MayInst A L) (Memo.ofEntries (es'.take i)) e.place := by
+      ProjectionCoverage (c.accepting A) (c.MayInst A) (Memo.ofEntries (es'.take i)) e.place := by
   have hacc : c'.Accepts c' := ⟨rfl, rfl, rfl, hS'.intake.1⟩
   have hans := hT.1
   have hel : ∀ e ∈ es', ¬ e.place.IsElement :=
     fun e he => entry_not_element hS' hans hT.placedIn he
-  have hmay := answer_mayOut
-    (w := ⟨c', fun _ => False, L.rows, c'.prog.bound A L.rows, fun _ => False⟩) hans rfl
-    (fun _ h => h) (answer_depth hS' hT) hel
+  have hmay := answer_mayOut (w := p8e_src c') hans rfl (fun _ h => h) hel
   have hcov : ∀ (j : Nat) (a : Entry), es'[j]? = some a →
-      ∀ ρ', PRel (c.accepting A L) a.place ρ' → Covered (c.accepting A L) ρ' a.outcome := by
+      ∀ ρ', PRel (c.accepting A) a.place ρ' → Covered (c.accepting A) ρ' a.outcome := by
     intro j a ha' ρ' hρ
     rw [← Ctx.accepting_congr hp hδ ha] at hρ ⊢
-    exact sim_mayOut_accepting hS' hS' hacc (hmay j a ha').1 hρ
+    obtain ⟨hg, hF⟩ := AccSited.answer_sited hS' hT j a ha'
+    exact sim_mayOut_accepting hS' hS' hacc (hmay j a ha').1 hg hF hρ
   intro i e he Φ x l ds ty proj j hM Ψ hΦ
   obtain ⟨idx,a,_,ha',hp',ho⟩ := Memo.ofEntries_take hM
   have cov := hcov idx a ha' ⟨Ψ,x⟩ (by rw [hp']; exact PRel.ofFrame hΦ)
@@ -489,10 +632,10 @@ theorem accepting_projection_coverage {c c' : Ctx} {A : Annotations} {L : Limits
 gives the place a value. The answer of the request is followed in the requests that a plan of the
 program accepts (`sim_mayOut_accepting`), where `must` is stated: by induction along the answer, an
 entry related to a place that must have the key has no value. -/
-theorem unavoidable (c c' : Ctx) (A : Annotations) (L : Limits) (es' : List Entry) :
-    Unavoidable c c' A L es' := by
+theorem unavoidable (c c' : Ctx) (A : Annotations) (es' : List Entry) :
+    Unavoidable c c' A es' := by
   intro hS' hT hp hδ ha e' he' k hm hk
-  exact unavoidable_of_receivers hp hT.1 (fun _ => entry_path hS' hT.1 hT.placedIn)
+  exact unavoidable_of_receivers hp hT.1
     (accepting_projection_coverage hS' hT hp hδ ha) he' hm hk
 
 end Lemma.Ir

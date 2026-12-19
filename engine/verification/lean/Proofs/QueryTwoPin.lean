@@ -1,6 +1,5 @@
 module
 public import Proofs.QueryStepFacts
-public import Proofs.QueryDepth
 public import Specification.Ir.QueryWorld
 
 /-! The instances at a made path: two memos
@@ -31,7 +30,7 @@ theorem apply_invC {w : World} {Φ : Frame} {f n : Nat} {args : List (Nat × Exp
   cases h with
   | step hA _ =>
     cases hA with
-    | step hs _ _ _ =>
+    | step hs _ _ =>
       cases hs with
       | apply => rfl
     | keys hx => rcases hx with ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
@@ -44,10 +43,10 @@ theorem apply_invC {w : World} {Φ : Frame} {f n : Nat} {args : List (Nat × Exp
 
 /-- The only lists that a `given` whose request gives rows may be in the widening world are the
 rows: a key the request supplies is not one the world may yet supply, and rows name no unit. -/
-theorem rows_invC {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
+theorem rows_invC {c : Ctx} {A : Annotations} (hS : Setup c A)
     {Ch : Place → Prop} {Φ : Frame} {l : Nat} {fb : Option Expr}
     {n : Nat} {D : Definition} {m : MemberDecl} {o : Outcome} {v : Value}
-    (h : MayOut (Ctx.wideningCh c A L Ch) ⟨Φ, .given l fb⟩ o) (ho : o = .val v)
+    (h : MayOut (Ctx.wideningCh c Ch) ⟨Φ, .given l fb⟩ o) (ho : o = .val v)
     (hb : Φ.instance.argument l = none)
     (hr : c.req (Φ.keyOf l) = some (.rows n))
     (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
@@ -58,7 +57,7 @@ theorem rows_invC {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
   cases h with
   | step hA _ =>
     cases hA with
-    | step hs _ _ _ =>
+    | step hs _ _ =>
       cases hs with
       | givenBound hb' _ => rw [hb] at hb'; cases hb'
       | givenSupplied _ hD' hm' hr'' hsup =>
@@ -90,7 +89,7 @@ theorem rows_invC {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
       rw [hm] at hm'
       cases hm'
       rcases hs with ⟨k, hk, hok⟩ | ⟨rv, f, hr'', -, hf, -⟩
-      · have h0 := no_zero_of_req ⟨L.rows, hS.intake⟩ (k := Φ.keyOf l) (by rw [hr]; simp)
+      · have h0 := no_zero_of_req hS.intake (k := Φ.keyOf l) (by rw [hr]; simp)
         rw [Key.eq_of_matches h0 hk] at hok
         have hn : c.req (Φ.keyOf l) = none := hok.1
         rw [hn] at hr
@@ -110,12 +109,12 @@ theorem rows_invC {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
 
 /-- The two runs find the same instance by the same places with the same outcomes; and the
 instance is at the site of its path, and no argument binds a member that no application seals. -/
-theorem instanceAt_pin_aux {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
+theorem instanceAt_pin_aux {c : Ctx} {A : Annotations} (hS : Setup c A)
     (Ch : Place → Prop) {M₁ M₂ : Memo} {q : Key} {i₁ : Instance} {r₁ : List Place}
     (h₁ : InstanceAt c M₁ q i₁ r₁) :
     ∀ {i₂ : Instance} {r₂ : List Place}, InstanceAt c M₂ q i₂ r₂ → c.PathMade q →
-      (∀ r ∈ r₁, ∀ x, M₁ r = some x → MayOut (Ctx.wideningCh c A L Ch) r x) →
-      (∀ r ∈ r₂, ∀ x, M₂ r = some x → MayOut (Ctx.wideningCh c A L Ch) r x) →
+      (∀ r ∈ r₁, ∀ x, M₁ r = some x → MayOut (Ctx.wideningCh c Ch) r x) →
+      (∀ r ∈ r₂, ∀ x, M₂ r = some x → MayOut (Ctx.wideningCh c Ch) r x) →
       i₁ = i₂ ∧ r₁ = r₂ ∧ M₁.EqOn M₂ r₁ ∧ c.evidence.site q = some i₁.definition ∧
         ∀ l, ¬ c.evidence.Sealed q l → i₁.argument l = none := by
   induction h₁ with
@@ -249,11 +248,11 @@ theorem instanceAt_pin_aux {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup 
 /-- **Instances at a made path are pinned**: two memos whose reads are outcomes of the widening
 world find the same instance at a path the request makes, by the same places, with the same
 outcomes there. -/
-theorem instanceAt_pin {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (Ch : Place → Prop)
+theorem instanceAt_pin {c : Ctx} {A : Annotations} (hS : Setup c A) (Ch : Place → Prop)
     {M₁ M₂ : Memo} {q : Key} {i₁ i₂ : Instance} {r₁ r₂ : List Place}
     (h₁ : InstanceAt c M₁ q i₁ r₁) (h₂ : InstanceAt c M₂ q i₂ r₂) (hq : c.PathMade q)
-    (hv₁ : ∀ r ∈ r₁, ∀ x, M₁ r = some x → MayOut (Ctx.wideningCh c A L Ch) r x)
-    (hv₂ : ∀ r ∈ r₂, ∀ x, M₂ r = some x → MayOut (Ctx.wideningCh c A L Ch) r x) :
+    (hv₁ : ∀ r ∈ r₁, ∀ x, M₁ r = some x → MayOut (Ctx.wideningCh c Ch) r x)
+    (hv₂ : ∀ r ∈ r₂, ∀ x, M₂ r = some x → MayOut (Ctx.wideningCh c Ch) r x) :
     i₁ = i₂ ∧ r₁ = r₂ ∧ M₁.EqOn M₂ r₁ :=
   have h := instanceAt_pin_aux hS Ch h₁ h₂ hq hv₁ hv₂
   ⟨h.1, h.2.1, h.2.2.1⟩

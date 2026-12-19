@@ -1,5 +1,5 @@
 //! Each step appears once. Edges address earlier steps in the same trace.
-use super::{format, path_string, Explanation, Outcome, Target, Violation};
+use super::{format, on_demand, path_string, Explanation, Outcome, Target, Violation};
 use crate::runtime::{ir::program::Node, ir::syntax::Op, Temporal};
 use serde::{ser::SerializeStruct, Serialize, Serializer};
 use std::{cell::OnceCell, collections::BTreeMap, ops::Deref};
@@ -51,8 +51,8 @@ impl Outcome {
     pub(super) fn build_explanation(&self) -> ExplanationGraph {
         let mut answer = self.0.state.borrow_mut();
         let trace = match &self.0.target {
-            Target::Root(label) => answer.trace(*label),
-            Target::Nested(path) => answer.trace_at(path),
+            Target::Root(label) => on_demand(answer.trace(*label)),
+            Target::Nested(path) => on_demand(answer.trace_at(path)),
         }
         .expect("BUG: missing explanation target");
         let formats = &self.0.formats;
@@ -267,7 +267,9 @@ impl Explanation {
 
 impl Serialize for Explanation {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut s = serializer.serialize_struct("Explanation", 17)?;
+        let preview = self.preview();
+        let mut s =
+            serializer.serialize_struct("Explanation", 17 + usize::from(preview.is_some()))?;
         s.serialize_field("pipeline", &self.pipeline)?;
         s.serialize_field("body", &self.body)?;
         s.serialize_field("path", &self.path())?;
@@ -276,6 +278,10 @@ impl Serialize for Explanation {
         s.serialize_field("op", &self.op)?;
         s.serialize_field("expression", &self.expression)?;
         s.serialize_field("value", &self.value())?;
+        // Only a symbolic value has a preview. A fraction is its own exact rendering.
+        if let Some(preview) = &preview {
+            s.serialize_field("preview", preview)?;
+        }
         s.serialize_field("formatted", &self.format())?;
         s.serialize_field("violations", &self.violations)?;
         s.serialize_field("repository", &self.repository)?;

@@ -117,24 +117,24 @@ theorem not_holdF_avoidI {Y : Instance} {K : Frame} (h : ¬ FrameOwn.HoldF (avoi
 
 /-! ## The makers of the accepting world -/
 
-variable {c : Ctx} {L : Limits}
+variable {c : Ctx}
 
-theorem madeX_acc (hS : Setup c A L) (hw : w = c.widening A L ∨ w = c.accepting A L) {i : Instance}
-    (h : MadeX w A (SrcI w A c L) i) : MadeX (c.accepting A L) A (SrcC (c.accepting A L) A c L) i := by
+theorem madeX_acc (hS : Setup c A) (hw : w = c.widening A ∨ w = c.accepting A) {i : Instance}
+    (h : MadeX w A (SrcI w A c) i) : MadeX (c.accepting A) A (SrcC (c.accepting A) A c) i := by
   rcases hw with rfl | rfl
   · exact madeX_wa hS h
   · exact MadeX.mono (fun _ _ hv => srcC_of_srcI hv) h
 
-theorem makerOf_acc (hS : Setup c A L) (hw : w = c.widening A L ∨ w = c.accepting A L) {Φ : Frame}
+theorem makerOf_acc (hS : Setup c A) (hw : w = c.widening A ∨ w = c.accepting A) {Φ : Frame}
     {f n : Nat} {args : List (Nat × Expr)} (hg : GoodP w A ⟨Φ, .apply f n args⟩)
-    (hI : IdxS (SrcI w A c L) Φ) (hi : MadeX w A (SrcI w A c L) Φ.instance) :
-    MakerOf (c.accepting A L) A (SrcC (c.accepting A L) A c L) (appInstW Φ f n args) Φ := by
+    (hI : IdxS (SrcI w A c) Φ) (hi : MadeX w A (SrcI w A c) Φ.instance) :
+    MakerOf (c.accepting A) A (SrcC (c.accepting A) A c) (appInstW Φ f n args) Φ := by
   rcases hw with rfl | rfl
   · exact ⟨f, n, args, rfl, goodP_wa hg, idxS_wa hI, madeX_wa hS hi⟩
   · exact ⟨f, n, args, rfl, hg, idxS_srcC hI, MadeX.mono (fun _ _ hv => srcC_of_srcI hv) hi⟩
 
 /-- **A frame that satisfies `madeXC` has its binders from the world or the widening world.** -/
-theorem provW_madeXC (hS : Setup c A L) {Φ : Frame} (h : FrameHold.HoldF (madeXC w A c L) Φ) :
+theorem provW_madeXC (hS : Setup c A) {Φ : Frame} (h : FrameHold.HoldF (madeXC w A c) Φ) :
     ProvW w A Φ := by
   intro k t j op hk hj
   obtain ⟨j', rfl⟩ : ∃ j', j = j' + 1 := ⟨j - 1, by omega⟩
@@ -143,7 +143,7 @@ theorem provW_madeXC (hS : Setup c A L) {Φ : Frame} (h : FrameHold.HoldF (madeX
   rcases hsrc with ⟨hg, -, hmo⟩ | ⟨-, hwa, hsw, -⟩
   · exact ⟨l, b, hbo, hg, .inl (.list hmo hv hmem)⟩
   · subst hwa
-    exact ⟨l, b, hbo, goodP_wa hsw.1, .inr ⟨c, L, hS, rfl, hsw.1, .list hsw.2.2 hv hmem⟩⟩
+    exact ⟨l, b, hbo, goodP_wa hsw.1, .inr ⟨c, hS, rfl, hsw.1, .list hsw.2.2 hv hmem⟩⟩
 
 /-! ## Forks and sizes -/
 
@@ -276,17 +276,17 @@ theorem levels_false {w0 : World} {L0 : Limits} (H0 : TS.Hyp w0 A L0) {Fo G : Fr
 /-- **An element of a list place that satisfies its check and holds an instance on the path of an
 application made in a parallel frame `G`: the frame of the list place holds it.** -/
 theorem elem_ancHeld {w0 : World} {L0 : Limits} (H0 : TS.Hyp w0 A L0)
-    (hTw : ∀ π r l, TiedW (c.accepting A L) A π r l → TiedW w0 A π r l) {B : FrameHold.Check}
+    (hTw : ∀ π r l, TiedW (c.accepting A) A π r l → TiedW w0 A π r l) {B : FrameHold.Check}
     {Fo : Frame} {l b op : Expr} {t : Thunk} (hbo : op.bodyOp? = some (l, b))
     (hgκ : GoodP w0 A ⟨Fo, l⟩) (hP : ProvW w0 A Fo)
-    (ht : FrameOwn.HoldT (relCheck w0 A (SrcC (c.accepting A L) A c L) (c.accepting A L) B
+    (ht : FrameOwn.HoldT (relCheck w0 A (SrcC (c.accepting A) A c) (c.accepting A) B
       (Rk w0 A) ⟨Fo, l⟩) t)
-    {Y : Instance} {G : Frame} (hM : MakerOf (c.accepting A L) A (SrcC (c.accepting A L) A c L) Y G)
+    {Y : Instance} {G : Frame} (hM : MakerOf (c.accepting A) A (SrcC (c.accepting A) A c) Y G)
     (hGi : G.instance = Fo.instance) (hGo : G.owner = Fo.owner)
     {xs R' : List ((Thunk × Nat) × Expr)} {β : Thunk × Nat} (hGb : G.bound = xs ++ (β, op) :: R')
     (hR : R'.map (·.2) = Fo.bound.map (·.2)) (hn : ¬ FrameOwn.HoldT (avoidI Y) t) :
     ¬ FrameOwn.HoldF (avoidI Y) Fo := by
-  obtain ⟨J, hJ, hpre⟩ : ∃ J, (relCheck w0 A (SrcC (c.accepting A L) A c L) (c.accepting A L) B
+  obtain ⟨J, hJ, hpre⟩ : ∃ J, (relCheck w0 A (SrcC (c.accepting A) A c) (c.accepting A) B
       (Rk w0 A) ⟨Fo, l⟩).inst J ∧ Y.path <+: J.path := by
     by_contra hno
     push Not at hno

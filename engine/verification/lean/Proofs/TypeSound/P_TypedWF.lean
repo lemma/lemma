@@ -21,9 +21,9 @@ theorem WellTyped.member_wf {P : Program} {A : Annotations} (typed : WellTyped P
   rw [← hty]
   exact (hok.2.1 m hmem).1
 
-theorem memberTy_wf {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d l : Nat}
+theorem memberTy_wf {c : Ctx} {A : Annotations} (hS : Setup c A) {d l : Nat}
     {T : Ty} (h : c.prog.memberTy d l = some T) : T.WF c.prog d :=
-  hS.planned.haccepted.htyped.member_wf h
+  hS.planned.htyped.member_wf h
 
 theorem RangeOf.elem_wf (P : Program) (D : Nat) (r : RangeOf) :
     Elem.WF P D r.elem ↔ r.WF P := by
@@ -75,6 +75,6 @@ theorem WellTyped.expression_wf {P : Program} {A : Annotations} (typed : WellTyp
   | lookup _ _ _ hw => exact hw
 
 theorem typedWF : TypedWF :=
-  fun _ _ _ _ _ _ hS hb h => hS.planned.haccepted.htyped.expression_wf hb h
+  fun _ _ _ _ _ hS hb h => hS.planned.htyped.expression_wf hb h
 
 end Lemma.Ir

@@ -83,10 +83,19 @@ noncomputable def segOf : Segment → eval.heap.Seg
   | .application n => .Application (usz n)
   | .position j => .Position (usz j)
 
-theorem segRep_segOf {g : Segment} (h : SegNamed g) : SegRep (segOf g) g := by
-  cases g <;> exact natRep_usz h
+theorem name_lt_word {n : Nat} (h : n < nameLimit) : n < wordLimit := by
+  have h1 := name_le_max h
+  have h2 : 0 < wordLimit := Nat.two_pow_pos _
+  have h3 := usize_max_word
+  omega
 
-theorem segOf_inj {g t : Segment} (hg : SegNamed g) (ht : SegNamed t) (h : SegRep (segOf t) g) :
+theorem segRep_segOf {g : Segment} (h : SegNamed g) : SegRep (segOf g) g := by
+  cases g
+  · exact natRep_usz h
+  · exact natRep_usz h
+  · exact ⟨usz_val (name_le_max h), name_lt_word h⟩
+
+theorem segOf_inj {g t : Segment} (ht : SegNamed t) (h : SegRep (segOf t) g) :
     g = t := by
   cases t <;> cases g <;> simp only [segOf, SegRep] at h
   all_goals
@@ -190,10 +199,8 @@ theorem mem_of_pathRep {T : List Key} (hg : GoodPaths T) {heap : eval.heap.Heap}
         rw [h1] at ih
         exact Option.some.inj ih
       have ht : SegNamed t := key_named_iff.mp (hg.named _ hkm) t (by simp)
-      have hgn : SegNamed g := by
-        cases s <;> cases g <;> simp only [SegRep, SegNamed] at hs ⊢ <;> exact hs.2
       have hs' : SegRep (segOf t) g := by rw [hc2]; exact hs
-      have h3 : g = t := segOf_inj hgn ht hs'
+      have h3 : g = t := segOf_inj ht hs'
       rw [← h2, h3]
       exact hkk
 

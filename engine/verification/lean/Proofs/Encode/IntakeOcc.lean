@@ -37,8 +37,8 @@ inductive OutReach : Expr → Expr → Prop where
       OutReach e x
   | operand {e l b x : Expr} (hb : e.bodyOp? = some (l, b)) (h : OutReach l x) : OutReach e x
 
-theorem children_flag {F : Nat} {b : Bool} {a : Ann} {e : Expr} {c : Expr × Ann × Nat × Bool}
-    (h : c ∈ Expr.children F b a e) : c.2.2.2 = b ∨ c.2.2.2 = true := by
+theorem children_flag {b : Bool} {a : Ann} {e : Expr} {c : Expr × Ann × Bool}
+    (h : c ∈ Expr.children b a e) : c.2.2 = b ∨ c.2.2 = true := by
   unfold Expr.children at h
   split at h
   · split at h
@@ -51,26 +51,26 @@ theorem children_flag {F : Nat} {b : Bool} {a : Ann} {e : Expr} {c : Expr × Ann
     obtain ⟨p, _, rfl⟩ := h
     simp
 
-theorem occFuel_true : ∀ (fuel F : Nat) (a : Ann) (e : Expr) (o : Expr × Nat × Bool × Ann),
-    o ∈ Expr.occFuel fuel F true a e → o.2.2.1 = true
-  | 0, F, a, e, o, h => by simp [Expr.occFuel] at h
-  | fuel + 1, F, a, e, o, h => by
+theorem occFuel_true : ∀ (fuel : Nat) (a : Ann) (e : Expr) (o : Expr × Bool × Ann),
+    o ∈ Expr.occFuel fuel true a e → o.2.1 = true
+  | 0, a, e, o, h => by simp [Expr.occFuel] at h
+  | fuel + 1, a, e, o, h => by
     simp only [Expr.occFuel, List.mem_cons, List.mem_flatMap] at h
     rcases h with rfl | ⟨c, hc, ho⟩
     · rfl
     · have hf := children_flag hc
-      have : c.2.2.2 = true := by simpa using hf
-      have := occFuel_true fuel c.2.2.1 c.2.1 c.1 o (by rw [← this]; exact ho)
+      have : c.2.2 = true := by simpa using hf
+      have := occFuel_true fuel c.2.1 c.1 o (by rw [← this]; exact ho)
       exact this
 
-theorem children_none {F : Nat} {b : Bool} {a : Ann} {e : Expr} (h : e.bodyOp? = none) :
-    Expr.children F b a e = (e.parts.zip a.parts).map fun p => (p.1, p.2, F, b) := by
+theorem children_none {b : Bool} {a : Ann} {e : Expr} (h : e.bodyOp? = none) :
+    Expr.children b a e = (e.parts.zip a.parts).map fun p => (p.1, p.2, b) := by
   unfold Expr.children
   rw [h]
 
-theorem children_some {F : Nat} {b : Bool} {a al ab : Ann} {e l b' : Expr}
+theorem children_some {b : Bool} {a al ab : Ann} {e l b' : Expr}
     (h : e.bodyOp? = some (l, b')) (ha : a.parts = [al, ab]) :
-    Expr.children F b a e = [(l, al, F, b), (b', ab, al.total + F, true)] := by
+    Expr.children b a e = [(l, al, b), (b', ab, true)] := by
   unfold Expr.children
   rw [h]
   simp only [Expr.bodyOp_parts h, ha]
@@ -85,19 +85,19 @@ theorem mem_zip_swap {α β : Type} {l : List α} {l' : List β} {x : α} {y : �
   rw [← List.zip_swap]
   exact List.mem_map.mpr ⟨(x, y), h, rfl⟩
 
-theorem occ_to_reach : ∀ (fuel F : Nat) (a : Ann) (e : Expr), Ann.Fits a e →
-    sizeOf e + 1 ≤ fuel → ∀ (o : Expr × Nat × Bool × Ann),
-    o ∈ Expr.occFuel fuel F false a e → o.2.2.1 = false → OutReach e o.1
-  | 0, F, a, e, _, hs, o, h, _ => by omega
-  | fuel + 1, F, a, e, hfit, hs, o, h, hflag => by
+theorem occ_to_reach : ∀ (fuel : Nat) (a : Ann) (e : Expr), Ann.Fits a e →
+    sizeOf e + 1 ≤ fuel → ∀ (o : Expr × Bool × Ann),
+    o ∈ Expr.occFuel fuel false a e → o.2.1 = false → OutReach e o.1
+  | 0, a, e, _, hs, o, h, _ => by omega
+  | fuel + 1, a, e, hfit, hs, o, h, hflag => by
     simp only [Expr.occFuel, List.mem_cons, List.mem_flatMap] at h
     rcases h with rfl | ⟨c, hc, ho⟩
     · exact OutReach.refl _
     · obtain ⟨hlen, hfp⟩ := fits_parts hfit
-      have hcflag : c.2.2.2 = false := by
+      have hcflag : c.2.2 = false := by
         by_contra hne
-        have : c.2.2.2 = true := by simpa using hne
-        have := occFuel_true fuel c.2.2.1 c.2.1 c.1 o (by rw [← this]; exact ho)
+        have : c.2.2 = true := by simpa using hne
+        have := occFuel_true fuel c.2.1 c.1 o (by rw [← this]; exact ho)
         rw [hflag] at this; simp at this
       cases hb : e.bodyOp? with
       | none =>
@@ -106,7 +106,7 @@ theorem occ_to_reach : ∀ (fuel F : Nat) (a : Ann) (e : Expr), Ann.Fits a e →
         obtain ⟨⟨p, pa⟩, hpz, rfl⟩ := hc
         have hp : p ∈ e.parts := (List.of_mem_zip hpz).1
         have hfit' := hfp (pa, p) (mem_zip_swap hpz)
-        have := occ_to_reach fuel F pa p hfit' (by have := parts_sizeOf_lt e p hp; omega) o ho hflag
+        have := occ_to_reach fuel pa p hfit' (by have := parts_sizeOf_lt e p hp; omega) o ho hflag
         exact OutReach.part hb hp this
       | some lb =>
         obtain ⟨l, b'⟩ := lb
@@ -122,20 +122,20 @@ theorem occ_to_reach : ∀ (fuel F : Nat) (a : Ann) (e : Expr), Ann.Fits a e →
             have := hfp (al, l) (by rw [hparts, hab]; simp)
             simpa using this
           have hl : l ∈ e.parts := by rw [hparts]; simp
-          have := occ_to_reach fuel F al l hfl (by have := parts_sizeOf_lt e l hl; omega) o ho hflag
+          have := occ_to_reach fuel al l hfl (by have := parts_sizeOf_lt e l hl; omega) o ho hflag
           exact OutReach.operand hb this
         · simp at hcflag
 
-theorem reach_to_occ {e x : Expr} (hr : OutReach e x) : ∀ (fuel F : Nat) (a : Ann),
+theorem reach_to_occ {e x : Expr} (hr : OutReach e x) : ∀ (fuel : Nat) (a : Ann),
     Ann.Fits a e → sizeOf e + 1 ≤ fuel →
-    ∃ o ∈ Expr.occFuel fuel F false a e, o.1 = x ∧ o.2.2.1 = false := by
+    ∃ o ∈ Expr.occFuel fuel false a e, o.1 = x ∧ o.2.1 = false := by
   induction hr with
   | refl e =>
-    intro fuel F a _ hs
+    intro fuel a _ hs
     obtain ⟨f, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
-    exact ⟨(e, F, false, a), by simp [Expr.occFuel], rfl, rfl⟩
+    exact ⟨(e, false, a), by simp [Expr.occFuel], rfl, rfl⟩
   | @part e p x hn hp _ ih =>
-    intro fuel F a hfit hs
+    intro fuel a hfit hs
     obtain ⟨f, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
     obtain ⟨hlen, hfp⟩ := fits_parts hfit
     obtain ⟨pa, hpa⟩ : ∃ pa, (p, pa) ∈ e.parts.zip a.parts := by
@@ -144,14 +144,14 @@ theorem reach_to_occ {e x : Expr} (hr : OutReach e x) : ∀ (fuel F : Nat) (a : 
       rw [List.mem_iff_getElem]
       exact ⟨i, by simp; omega, by simp [hip]⟩
     have hfit' := hfp (pa, p) (mem_zip_swap hpa)
-    obtain ⟨o, ho, h1, h2⟩ := ih f F pa hfit' (by have := parts_sizeOf_lt e p hp; omega)
+    obtain ⟨o, ho, h1, h2⟩ := ih f pa hfit' (by have := parts_sizeOf_lt e p hp; omega)
     refine ⟨o, ?_, h1, h2⟩
     simp only [Expr.occFuel, List.mem_cons, List.mem_flatMap]
-    refine Or.inr ⟨(p, pa, F, false), ?_, ho⟩
+    refine Or.inr ⟨(p, pa, false), ?_, ho⟩
     rw [children_none hn]
     exact List.mem_map.mpr ⟨(p, pa), hpa, rfl⟩
   | @operand e l b x hb _ ih =>
-    intro fuel F a hfit hs
+    intro fuel a hfit hs
     obtain ⟨f, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
     obtain ⟨hlen, hfp⟩ := fits_parts hfit
     have hparts := Expr.bodyOp_parts hb
@@ -163,22 +163,22 @@ theorem reach_to_occ {e x : Expr} (hr : OutReach e x) : ∀ (fuel F : Nat) (a : 
       have := hfp (al, l) (by rw [hparts, hab]; simp)
       simpa using this
     have hl : l ∈ e.parts := by rw [hparts]; simp
-    obtain ⟨o, ho, h1, h2⟩ := ih f F al hfl (by have := parts_sizeOf_lt e l hl; omega)
+    obtain ⟨o, ho, h1, h2⟩ := ih f al hfl (by have := parts_sizeOf_lt e l hl; omega)
     refine ⟨o, ?_, h1, h2⟩
     simp only [Expr.occFuel, List.mem_cons, List.mem_flatMap]
-    refine Or.inr ⟨(l, al, F, false), ?_, ho⟩
+    refine Or.inr ⟨(l, al, false), ?_, ho⟩
     rw [children_some hb hab]
     simp
 
 /-- The occurrences of an expression that no list operator's body holds are the expressions
 reachable from it outside bodies, for evidence of the shape of the expression. -/
-theorem occ_outreach {F : Nat} {a : Ann} {e : Expr} (hfit : Ann.Fits a e) (x : Expr) :
-    (∃ o ∈ Expr.occ F a e, o.2.2.1 = false ∧ o.1 = x) ↔ OutReach e x := by
+theorem occ_outreach {a : Ann} {e : Expr} (hfit : Ann.Fits a e) (x : Expr) :
+    (∃ o ∈ Expr.occ a e, o.2.1 = false ∧ o.1 = x) ↔ OutReach e x := by
   constructor
   · rintro ⟨o, ho, hf, rfl⟩
-    exact occ_to_reach _ F a e hfit (le_refl _) o ho hf
+    exact occ_to_reach _ a e hfit (le_refl _) o ho hf
   · intro h
-    obtain ⟨o, ho, h1, h2⟩ := reach_to_occ h _ F a hfit (le_refl _)
+    obtain ⟨o, ho, h1, h2⟩ := reach_to_occ h _ a hfit (le_refl _)
     exact ⟨o, ho, h2, h1⟩
 
 end Lemma.Ir

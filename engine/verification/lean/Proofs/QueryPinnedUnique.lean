@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryTwo
+public import Proofs.QueryLateRank
 
 /-! A good place that may have no `present` source has at
 most one outcome, in the world of the requests that widen an accepted request (`Ctx.widening`) and
@@ -28,25 +29,27 @@ open Rank
 
 /-- Two memos whose reads are outcomes of the world find the same instance at a path that the request
 of the world makes, by the same places, with the same outcomes there. -/
-def InstPin (w : World) : Prop :=
+def InstPin (w : Late.World) : Prop :=
   ∀ {M₁ M₂ : Memo} {q : Key} {i₁ i₂ : Instance} {r₁ r₂ : List Place},
     InstanceAt w.ctx M₁ q i₁ r₁ → InstanceAt w.ctx M₂ q i₂ r₂ → w.ctx.PathMade q →
-    (∀ r ∈ r₁, ∀ x, M₁ r = some x → MayOut w r x) →
-    (∀ r ∈ r₂, ∀ x, M₂ r = some x → MayOut w r x) →
+    (∀ r ∈ r₁, ∀ x, M₁ r = some x → Late.MayOut w r x) →
+    (∀ r ∈ r₂, ∀ x, M₂ r = some x → Late.MayOut w r x) →
     i₁ = i₂ ∧ r₁ = r₂ ∧ M₁.EqOn M₂ r₁
 
-theorem instPin_widening {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (Ch : Place → Prop) : InstPin (Ctx.wideningCh c A L Ch) :=
-  fun h₁ h₂ hq hv₁ hv₂ => instanceAt_pin hS Ch h₁ h₂ hq hv₁ hv₂
+theorem instPin_widening {c : Ctx} {A : Annotations} (hS : Setup c A)
+    (Ch : Place → Prop) : InstPin (Ctx.wideningCh c Ch).whole :=
+  fun h₁ h₂ hq hv₁ hv₂ => instanceAt_pin hS Ch h₁ h₂ hq
+    (fun r hr x hx => (Late.mayOut_whole _).mp (hv₁ r hr x hx))
+    (fun r hr x hx => (Late.mayOut_whole _).mp (hv₂ r hr x hx))
 
 /-- In a world whose request supplies nothing, a made path passes through no row, so the instances
 at it are found by applications only, each of one outcome. -/
-theorem instPin_noReq {w : World} (hreq : ∀ k, w.ctx.req k = none) {M₁ : Memo} {q : Key}
+theorem instPin_noReq {w : Late.World} (hw : w.Sound) (hreq : ∀ k, w.ctx.req k = none) {M₁ : Memo} {q : Key}
     {i₁ : Instance} {r₁ : List Place} (h₁ : InstanceAt w.ctx M₁ q i₁ r₁) :
     ∀ {M₂ : Memo} {i₂ : Instance} {r₂ : List Place}, InstanceAt w.ctx M₂ q i₂ r₂ →
       w.ctx.PathMade q →
-      (∀ r ∈ r₁, ∀ x, M₁ r = some x → MayOut w r x) →
-      (∀ r ∈ r₂, ∀ x, M₂ r = some x → MayOut w r x) →
+      (∀ r ∈ r₁, ∀ x, M₁ r = some x → Late.MayOut w r x) →
+      (∀ r ∈ r₂, ∀ x, M₂ r = some x → Late.MayOut w r x) →
       i₁ = i₂ ∧ r₁ = r₂ ∧ M₁.EqOn M₂ r₁ := by
   induction h₁ with
   | root hq =>
@@ -76,8 +79,8 @@ theorem instPin_noReq {w : World} (hreq : ∀ k, w.ctx.req k = none) {M₁ : Mem
       simp only [Option.some.injEq, Prod.mk.injEq] at he₂
       obtain ⟨rfl, rfl⟩ := he₂
       obtain ⟨f, args, rfl⟩ := QuerySimGiven.application_apply he
-      have hjeq := apply_invC (hv₁ _ (by simp) _ hj)
-      have hjeq₂ := apply_invC (hv₂ _ (by simp) _ hj₂)
+      have hjeq := apply_invC ((hv₁ _ (by simp) _ hj).sound hw)
+      have hjeq₂ := apply_invC ((hv₂ _ (by simp) _ hj₂).sound hw)
       have hjj : j = i₂ := hjeq.trans hjeq₂.symm
       subst hjj
       refine ⟨rfl, rfl, ?_⟩
@@ -94,21 +97,21 @@ theorem instPin_noReq {w : World} (hreq : ∀ k, w.ctx.req k = none) {M₁ : Mem
     rw [hreq] at hn
     cases hn
 
-theorem instPin_accepting {c : Ctx} {A : Annotations} {L : Limits} (Ch : Place → Prop) :
-    InstPin (Ctx.acceptingCh c A L Ch) :=
-  fun h₁ h₂ hq hv₁ hv₂ => instPin_noReq (fun _ => rfl) h₁ h₂ hq hv₁ hv₂
+theorem instPin_accepting {w : Late.World} (hw : w.Sound) (hreq : ∀ k, w.ctx.req k = none) :
+    InstPin w :=
+  fun h₁ h₂ hq hv₁ hv₂ => instPin_noReq hw hreq h₁ h₂ hq hv₁ hv₂
 
 /-! ## F1 in such a world -/
 
 section General
 
-variable {w : World} {A : Annotations}
+variable {w : Late.World} {A : Annotations}
 
 /-- Two memos whose reads are outcomes of the world read a path alike. -/
 theorem pathRead_pinW (hP : InstPin w) {M₁ M₂ : Memo} {q : Key} {o o' : Outcome}
     {r r' : List Place} (h : PathRead w.ctx M₁ q o r) (h' : PathRead w.ctx M₂ q o' r')
-    (hv₁ : ∀ x ∈ r, ∀ y, M₁ x = some y → MayOut w x y)
-    (hv₂ : ∀ x ∈ r', ∀ y, M₂ x = some y → MayOut w x y) :
+    (hv₁ : ∀ x ∈ r, ∀ y, M₁ x = some y → Late.MayOut w x y)
+    (hv₂ : ∀ x ∈ r', ∀ y, M₂ x = some y → Late.MayOut w x y) :
     o = o' ∧ r = r' ∧ M₁.EqOn M₂ r := by
   cases h with
   | inst hi hm =>
@@ -145,21 +148,22 @@ theorem pathRead_pinW (hP : InstPin w) {M₁ M₂ : Memo} {q : Key} {o o' : Outc
 
 /-- Two runs of one rule of a place with different outcomes, whose reads have F1: the merged run
 has an outcome with a `present` source (`step_two`, for a world with `InstPin`). -/
-theorem step_twoW (hP : InstPin w) {π : Place} {M₁ M₂ : Memo} {rs₁ rs₂ : List Place}
+theorem step_twoW (hP : InstPin w) {π : Place} (hth : ∀ x, π.expr.through? = some x →
+    ∃ t ks, π.expr = .lookup t ks) {M₁ M₂ : Memo} {rs₁ rs₂ : List Place}
     {o₁ o₂ : Outcome} (h₁ : Step w.ctx M₁ π rs₁ o₁) (he : ¬ π.IsElement)
     (hc : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩)
-    (hr₁ : ∀ r ∈ rs₁, ∀ o', M₁ r = some o' → MayOut w r o')
+    (hr₁ : ∀ r ∈ rs₁, ∀ o', M₁ r = some o' → Late.MayOut w r o')
     (hT₁ : ∀ r ∈ rs₁, Two w r)
     (h₂ : Step w.ctx M₂ π rs₂ o₂)
-    (hr₂ : ∀ r ∈ rs₂, ∀ o', M₂ r = some o' → MayOut w r o')
-    (hne : o₁ ≠ o₂) : MayBePresent w π := by
+    (hr₂ : ∀ r ∈ rs₂, ∀ o', M₂ r = some o' → Late.MayOut w r o')
+    (hne : o₁ ≠ o₂) : Late.MayBePresent w π := by
   let P : Place → Outcome := fun r =>
-    if h : MayBePresent w r then Classical.choose h else w.ctx.raise r.frame .present
-  have hPs : ∀ r ∈ rs₁, r ∈ rs₂ → M₁ r ≠ M₂ r → MayOut w r (P r) ∧ (P r).HasPresent := by
+    if h : Late.MayBePresent w r then Classical.choose h else w.ctx.raise r.frame .present
+  have hPs : ∀ r ∈ rs₁, r ∈ rs₂ → M₁ r ≠ M₂ r → Late.MayOut w r (P r) ∧ (P r).HasPresent := by
     intro r h1 h2 hd
     obtain ⟨a, ha⟩ := Step.defd h₁ r h1
     obtain ⟨b, hb⟩ := Step.defd h₂ r h2
-    have hmp : MayBePresent w r :=
+    have hmp : Late.MayBePresent w r :=
       hT₁ r h1 a b (hr₁ r h1 a ha) (hr₂ r h2 b hb) (fun h => hd (by rw [ha, hb, h]))
     have hPr : P r = Classical.choose hmp := by simp [P, hmp]
     rw [hPr]
@@ -169,7 +173,7 @@ theorem step_twoW (hP : InstPin w) {π : Place} {M₁ M₂ : Memo} {rs₁ rs₂ 
   obtain ⟨rs₃, o₃, h₃⟩ := Step.merge hPn
     (fun q o o' r r' hq hq' hs hs' => pathRead_pinW hP hq hq'
       (fun x hx y hy => hr₁ x (hs x hx) y hy) (fun x hx y hy => hr₂ x (hs' x hx) y hy)) h₁ h₂
-  have hv₃ : ∀ r ∈ rs₃, ∀ y, mergeMemo M₁ M₂ rs₁ rs₂ P r = some y → MayOut w r y := by
+  have hv₃ : ∀ r ∈ rs₃, ∀ y, mergeMemo M₁ M₂ rs₁ rs₂ P r = some y → Late.MayOut w r y := by
     intro r _ y hy
     unfold mergeMemo at hy
     split_ifs at hy with hd h1 h2
@@ -222,26 +226,27 @@ theorem step_twoW (hP : InstPin w) {π : Place} {M₁ M₂ : Memo} {rs₁ rs₂ 
   by_cases hA : o₃.AllFinal
   · exact absurd ((ob₁.2 hA).trans (ob₂.2 hA).symm) hne
   · have hp := hasPresent_of_not_allFinal hA
-    exact ⟨o₃, MayOut.step (AStep.step h₃ he hc (hasPresent_depth hp _)) hv₃, hp⟩
+    exact ⟨o₃, Late.MayOut.step (Late.AStep.step h₃ he hc fun x hx _ =>
+      Late.Short.none (Or.inr (hth x hx)) (hasPresent_noValue hp)) hv₃, hp⟩
 
 /-- Two rules of a place with different outcomes, whose reads have F1 (`pair`, for a world with
 `InstPin`). -/
-theorem pairW (hP : InstPin w) {π : Place} {M₁ M₂ : Memo} {rs₁ rs₂ : List Place}
-    {o₁ o₂ : Outcome} (hA₁ : AStep w M₁ π rs₁ o₁)
-    (hr₁ : ∀ r ∈ rs₁, ∀ o', M₁ r = some o' → MayOut w r o') (hT₁ : ∀ r ∈ rs₁, Two w r)
-    (hA₂ : AStep w M₂ π rs₂ o₂)
-    (hr₂ : ∀ r ∈ rs₂, ∀ o', M₂ r = some o' → MayOut w r o') (hT₂ : ∀ r ∈ rs₂, Two w r)
-    (hne : o₁ ≠ o₂) : MayBePresent w π := by
+theorem pairW (T : w.Tops) (hP : InstPin w) {π : Place} {M₁ M₂ : Memo} {rs₁ rs₂ : List Place}
+    {o₁ o₂ : Outcome} (hA₁ : Late.AStep w M₁ π rs₁ o₁)
+    (hr₁ : ∀ r ∈ rs₁, ∀ o', M₁ r = some o' → Late.MayOut w r o') (hT₁ : ∀ r ∈ rs₁, Two w r)
+    (hA₂ : Late.AStep w M₂ π rs₂ o₂)
+    (hr₂ : ∀ r ∈ rs₂, ∀ o', M₂ r = some o' → Late.MayOut w r o') (hT₂ : ∀ r ∈ rs₂, Two w r)
+    (hne : o₁ ≠ o₂) : Late.MayBePresent w π := by
   obtain ⟨Φ, x⟩ := π
   by_cases hp : ∃ e l ds ty, x = .project e l ds ty
   · obtain ⟨e, l, ds, ty, rfl⟩ := hp
-    exact proj_two (proj_view hA₁ hr₁ hT₁) (proj_view hA₂ hr₂ hT₂) hne
+    exact proj_two T (proj_view hA₁ hr₁ hT₁) (proj_view hA₂ hr₂ hT₂) hne
   by_cases hf : ∃ l, x = .first l
   · obtain ⟨l, rfl⟩ := hf
-    exact first_two (first_view hA₁ hr₁ hT₁) (first_view hA₂ hr₂ hT₂) hne
+    exact first_two T (first_view hA₁ hr₁ hT₁) (first_view hA₂ hr₂ hT₂) hne
   by_cases hl : ∃ l, x = .last l
   · obtain ⟨l, rfl⟩ := hl
-    exact last_two (last_view hA₁ hr₁ hT₁) (last_view hA₂ hr₂ hT₂) hne
+    exact last_two T (last_view hA₁ hr₁ hT₁) (last_view hA₂ hr₂ hT₂) hne
   by_cases hd : ∃ l cond, x = .find l cond
   · obtain ⟨l, cond, rfl⟩ := hd
     exact find_two (find_view hA₁ hr₁ hT₁) (find_view hA₂ hr₂ hT₂) hne
@@ -249,28 +254,30 @@ theorem pairW (hP : InstPin w) {π : Place} {M₁ M₂ : Memo} {rs₁ rs₂ : Li
   · obtain ⟨l, rfl⟩ := hu
     have hx : (Expr.unique l = .unique l ∧ false = false) ∨
         (Expr.unique l = .index l ∧ false = true) := Or.inl ⟨rfl, rfl⟩
-    exact keys_two hx (keys_view hA₁ hx hr₁ hT₁) (keys_view hA₂ hx hr₂ hT₂) hne
+    exact keys_two T hx (keys_view hA₁ hx hr₁ hT₁) (keys_view hA₂ hx hr₂ hT₂) hne
   by_cases hi : ∃ l, x = .index l
   · obtain ⟨l, rfl⟩ := hi
     have hx : (Expr.index l = .unique l ∧ true = false) ∨
         (Expr.index l = .index l ∧ true = true) := Or.inr ⟨rfl, rfl⟩
-    exact keys_two hx (keys_view hA₁ hx hr₁ hT₁) (keys_view hA₂ hx hr₂ hT₂) hne
+    exact keys_two T hx (keys_view hA₁ hx hr₁ hT₁) (keys_view hA₂ hx hr₂ hT₂) hne
   rcases aStep_plain hA₁ hp hf hl hd hu hi with h | ⟨hS₁, he, hc⟩
   · exact h
   rcases aStep_plain hA₂ hp hf hl hd hu hi with h | ⟨hS₂, -, -⟩
   · exact h
-  exact step_twoW hP hS₁ he hc hr₁ hT₁ hS₂ hr₂ hne
+  have hth : ∀ y, x.through? = some y → ∃ t ks, x = .lookup t ks := by
+    cases x <;> simp_all [Expr.through?]
+  exact step_twoW hP hth hS₁ he hc hr₁ hT₁ hS₂ hr₂ hne
 
 /-- F1 for every good place of a ranked world with `InstPin`, by induction on `μ`. -/
-theorem two_goodW (hR : RankedWorld w A) (hP : InstPin w) :
-    ∀ π, GoodP w A π → Two w π := by
+theorem two_goodW (T : w.Tops) (hR : Late.RankedWorld w A) (hP : InstPin w) :
+    ∀ π, Late.GoodP w A π → Two w π := by
   intro π
   induction π using (InvImage.wf (μ w A) wellFounded_lt).induction with
   | _ π IH =>
     intro hg a b ha hb hab
-    rcases classify ha with hp | ⟨M₁, rs₁, hA₁, hr₁⟩
+    rcases classify T ha with hp | ⟨M₁, rs₁, hA₁, hr₁⟩
     · exact hp
-    rcases classify hb with hp | ⟨M₂, rs₂, hA₂, hr₂⟩
+    rcases classify T hb with hp | ⟨M₂, rs₂, hA₂, hr₂⟩
     · exact hp
     have hT₁ : ∀ r ∈ rs₁, Two w r := fun r hm =>
       have h := hR.step hg hA₁ hr₁ r hm
@@ -278,7 +285,7 @@ theorem two_goodW (hR : RankedWorld w A) (hP : InstPin w) :
     have hT₂ : ∀ r ∈ rs₂, Two w r := fun r hm =>
       have h := hR.step hg hA₂ hr₂ r hm
       IH r h.2 h.1
-    exact pairW hP hA₁ hr₁ hT₁ hA₂ hr₂ hT₂ hab
+    exact pairW T hP hA₁ hr₁ hT₁ hA₂ hr₂ hT₂ hab
 
 end General
 
@@ -288,23 +295,21 @@ end QueryDepthW
 
 /-! ## `pinned_unique` -/
 
+open QueryDepthW QueryTwo Rank in
+/-- Every good place of the widening world has F1. -/
+theorem QueryDepthW.QueryTwo.two_good {c : Ctx} {A : Annotations} (hS : Setup c A)
+    (Ch : Place → Prop) : ∀ π, Late.GoodP (Ctx.wideningCh c Ch).whole A π → Two (Ctx.wideningCh c Ch).whole π :=
+  two_goodW (w := (Ctx.wideningCh c Ch).whole) (fun h => h.elim)
+    (Late.ranked_whole (ranked_widening hS Ch)) (instPin_widening hS Ch)
+
 open QueryDepthW QueryTwo in
 /-- **L.1, `pinned_unique`**, in the world of the requests that widen an accepted request: a good
 place that may have no `present` source has at most one outcome. -/
-theorem pinned_unique {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {π : Place}
-    (hg : GoodP (c.widening A L) A π) (hnp : ¬ MayBePresent (c.widening A L) π) {o o' : Outcome}
-    (h : MayOut (c.widening A L) π o) (h' : MayOut (c.widening A L) π o') : o = o' := by
+theorem pinned_unique {c : Ctx} {A : Annotations} (hS : Setup c A) {π : Place}
+    (hg : GoodP (c.widening A) A π) (hnp : ¬ MayBePresent (c.widening A) π) {o o' : Outcome}
+    (h : MayOut (c.widening A) π o) (h' : MayOut (c.widening A) π o') : o = o' := by
   by_contra hne
-  exact hnp (two_outcomes hS (chOf c A L) hg h h' hne)
-
-open QueryDepthW QueryTwo in
-/-- **L.1, `pinned_unique`**, in the world of the requests that a plan may accept. -/
-theorem pinned_uniqueA {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {π : Place}
-    (hg : GoodP (c.accepting A L) A π) (hnp : ¬ MayBePresent (c.accepting A L) π)
-    {o o' : Outcome} (h : MayOut (c.accepting A L) π o) (h' : MayOut (c.accepting A L) π o') :
-    o = o' := by
-  by_contra hne
-  exact hnp (two_goodW (Rank.ranked_accepting hS (chOfA c A L)) (instPin_accepting (chOfA c A L)) π hg
-    o o' h h' hne)
+  exact hnp ((Late.mayBePresent_whole _).mp (two_good hS (chOf c A) π (Late.goodP_whole.mpr hg) o o'
+    ((Late.mayOut_whole _).mpr h) ((Late.mayOut_whole _).mpr h') hne))
 
 end Lemma.Ir

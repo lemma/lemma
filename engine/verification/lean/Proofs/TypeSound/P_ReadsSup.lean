@@ -108,8 +108,8 @@ theorem orderedRange_ofElem {r : RangeOf} {va vb : Value} (ha : va.OfElem r.elem
     refine ⟨hb, ha, b, a, hsb, hsa, Or.inl ?_⟩
     simpa using Sc.cmp_swap hord
 
-theorem InstancesAt.typed {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hI : InstanceAtTyped) (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {ps : List Key}
+theorem InstancesAt.typed {c : Ctx} {A : Annotations} {Mi : Memo}
+    (hI : InstanceAtTyped) (hSet : StructuralSetup c A) (hSnd : SoundIn c A Mi) {ps : List Key}
     {js : List Instance} {rs : List Place} (h : InstancesAt c Mi ps js rs) :
     ∀ j ∈ js, InstTy c.prog A j := by
   induction h with
@@ -117,7 +117,7 @@ theorem InstancesAt.typed {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
   | cons hi _ ih =>
     intro j hj
     rcases List.mem_cons.mp hj with rfl | hj
-    · exact hI c A L _ _ _ _ hSet hSnd hi
+    · exact hI c A _ _ _ _ hSet hSnd hi
     · exact ih j hj
 
 theorem ratio_ty {c : Ctx} {Φ : Frame} {n : ℚ} {u : RatioUnit} {o : Outcome}
@@ -146,10 +146,8 @@ theorem ratio_ty {c : Ctx} {Φ : Frame} {n : ℚ} {u : RatioUnit} {o : Outcome}
 
 /-! ## Reading a supplied value -/
 
-variable {mode : LengthMode}
-
-theorem ValTyFor.ofElem_range {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {r : RangeOf}
-    {n : Nat} (h : ValTyFor mode P A Φ v (.elem r.elem) n) : v.OfElem r.elem := by
+theorem ValTy.ofElem_range {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {r : RangeOf}
+    (h : ValTy P A Φ v (.elem r.elem)) : v.OfElem r.elem := by
   cases r <;> simp only [RangeOf.elem] at h <;> cases h <;> assumption
 
 theorem member_row {c : Ctx} {A : Annotations} (hSet : WellTyped c.prog A) {d l dd : Nat}
@@ -164,13 +162,12 @@ theorem member_row {c : Ctx} {A : Annotations} (hSet : WellTyped c.prog A) {d l 
 mutual
 
 theorem readsSup_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
-    {l : Nat} {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome} {n : Nat} {i : Instance}
+    {l : Nat} {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome} {i : Instance}
     (hSet : WellTyped c.prog A) (hi : Φ.instance = i)
     (h : ReadsSup c Mi Φ i l Tm T rv rs o)
-    (hw : ∀ E, T = .list E → T.Suppliable → mode.fits rv.weight n)
     (hrow : ∀ dd, T = .list (.row dd) → ∃ (D : Definition) (m : MemberDecl),
       c.prog.definitions[Φ.instance.definition]? = some D ∧ D.member l = some m ∧ m.ty = T) :
-    OutcomeTyFor mode c.prog A Φ T n o := by
+    OutcomeTy c.prog A Φ T o := by
   cases h with
   | wrong _ => exact trivial
   | bool => exact ValTy.scalar trivial
@@ -213,10 +210,8 @@ theorem readsSup_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
     | violation _ _ => exact trivial
   | range hs ha hb ho =>
     rename_i r a b ra rb oa ob
-    have iha := readsSup_ty hSet hi ha (n := n) (fun _ h => by cases h)
-      (fun _ h => by cases h)
-    have ihb := readsSup_ty hSet hi hb (n := n) (fun _ h => by cases h)
-      (fun _ h => by cases h)
+    have iha := readsSup_ty hSet hi ha (fun _ h => by cases h)
+    have ihb := readsSup_ty hSet hi hb (fun _ h => by cases h)
     rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hf⟩
     · exact trivial
     · obtain ⟨va, vb, rfl, rfl, rfl⟩ := mapM_value_two hm
@@ -225,33 +220,21 @@ theorem readsSup_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
       exact ValTy.scalar (orderedRange_ofElem iha.ofElem_range ihb.ofElem_range)
   | list hs hr ho =>
     rename_i e items os
-    have hsup : (Ty.list e).Suppliable := by
-      cases hs with
-      | list he _ => exact Or.inl he
     obtain ⟨hty, hlen⟩ := readsItems_ty hSet hi rfl hr
-    have hn := hw e rfl hsup
     rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hf⟩
     · exact trivial
     · obtain ⟨hl, hmem⟩ := mapM_value hm
       cases hf
-      refine ValTy.list ?_ ?_
-      · simp only [List.length_map]
-        cases mode with
-        | structural => trivial
-        | bounded =>
-          have : items.length ≤ n := hn
-          change _ ≤ n
-          omega
-      · intro t ht
-        simp only [List.mem_map] at ht
-        obtain ⟨v, hv, rfl⟩ := ht
-        exact ThunkTy.ready (hty _ (hmem v hv))
+      refine ValTy.list ?_
+      intro t ht
+      simp only [List.mem_map] at ht
+      obtain ⟨v, hv, rfl⟩ := ht
+      exact ThunkTy.ready (hty _ (hmem v hv))
   | rowsInst hS =>
     rename_i S dd r
     subst hS
     subst hi
-    have hn := hw _ rfl (Or.inr (Or.inl ⟨dd, rfl⟩))
-    refine ValTy.list (by simpa [ReqVal.weight] using hn) ?_
+    refine ValTy.list ?_
     intro t ht
     simp only [List.mem_map, List.mem_range] at ht
     obtain ⟨j, _, rfl⟩ := ht
@@ -259,10 +242,9 @@ theorem readsSup_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
   | rowsRow =>
     rename_i dd r
     subst hi
-    have hn := hw _ rfl (Or.inr (Or.inr ⟨dd, rfl⟩))
     obtain ⟨D, m, hD, hm, hty⟩ := hrow dd rfl
     obtain ⟨hdd, hmem, hl⟩ := member_row hSet hD hm hty
-    refine ValTy.list (by simpa [ReqVal.weight] using hn) ?_
+    refine ValTy.list ?_
     intro t ht
     simp only [List.mem_map, List.mem_range] at ht
     obtain ⟨j, _, rfl⟩ := ht
@@ -274,7 +256,7 @@ theorem readsItems_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
     {i : Instance} {T' : Ty}
     (hSet : WellTyped c.prog A) (hi : Φ.instance = i) (hE : T' = .elem e)
     (h : ReadsItems c Mi Φ i l Tm e xs rs os) :
-    (∀ o' ∈ os, OutcomeTyFor mode c.prog A Φ T' 0 o') ∧ os.length ≤ xs.length := by
+    (∀ o' ∈ os, OutcomeTy c.prog A Φ T' o') ∧ os.length ≤ xs.length := by
   cases h with
   | nil => simp
   | cons hx hr =>
@@ -283,32 +265,17 @@ theorem readsItems_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
     refine ⟨?_, by simpa using h2⟩
     intro o' ho'
     rcases List.mem_cons.mp ho' with rfl | ho'
-    · exact readsSup_ty hSet hi hx (fun _ h => by cases h) (fun _ h => by cases h)
+    · exact readsSup_ty hSet hi hx (fun _ h => by cases h)
     · exact h1 o' ho'
 
 end
 
-theorem weight_le_rows {c : Ctx} {A : Annotations} {L : Limits} (hSet : Setup c A L) {k : Key}
-    {rv : ReqVal} (hreq : c.req k = some rv) : rv.weight ≤ L.rows := by
-  obtain ⟨ks, hks, hsum⟩ := hSet.intake.2.2
-  have hk : k ∈ ks := hks k (by rw [hreq]; simp)
-  have := Finset.single_le_sum (f := fun k => ((c.req k).map ReqVal.weight).getD 0)
-    (fun _ _ => Nat.zero_le _) hk
-  simp only [hreq, Option.map_some, Option.getD_some] at this
-  omega
-
-/-- A request value is read to an outcome of the type of its member. The proof needs only the plan
-(`Setup`); the infrastructure statements of the task are not used, and an unused hypothesis is a
-linter warning. -/
-theorem readsSupTyped (mode : LengthMode) : ReadsSupTyped mode := by
-  intro c A L Mi Φ l T rv rs o n hSet hSnd h hex hreq hrows
+/-- A request value is read to an outcome of the type of its member. -/
+theorem readsSupTyped : ReadsSupTyped := by
+  intro c A Mi Φ l T rv rs o hSet hSnd h hex hreq
   obtain ⟨D, m, hDef, hm, hty, _⟩ := hex
-  refine readsSup_ty (mode := mode) (LengthMode.structure_of_check hSet).typed rfl h ?_ ?_
-  · intro E hE hsup
-    cases mode with
-    | structural => trivial
-    | bounded => exact le_trans (weight_le_rows hSet hreq) (hrows (by rw [hE]; trivial) hsup)
-  · intro dd _
-    exact ⟨D, m, hDef, hm, hty⟩
+  refine readsSup_ty hSet.typed rfl h ?_
+  intro dd _
+  exact ⟨D, m, hDef, hm, hty⟩
 
 end Lemma.Ir

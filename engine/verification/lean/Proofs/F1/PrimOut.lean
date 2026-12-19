@@ -74,7 +74,7 @@ theorem cause_requirement_cost {nodes : List ir.program.Node} {heap : eval.heap.
     (xs : List Value) (hvs : ValuesRep nodes heap vs xs) (cause : primitives.Cause)
     (cause' : Cause) (hrep : cause.Rep cause')
     (cost : ∀ v, cause' = .stepNotPositive v → operandCells v = 1)
-    (hk : ∀ o, cause = .StepNotPositive o → ∀ p ∈ o.dimension.val, p.1.val < nameLimit) :
+    (hk : ∀ o, cause = .StepNotPositive o → ∀ p ∈ o.dimension.val, p.1.val < measureLimit) :
     eval.outcomes.cause_requirement heap op vs cause ⦃ r => Lists.Grew nodes heap r.2 1 ∧
       Lists.RequirementRep nodes r.2 r.1 (cause'.requirement (opIr op) xs) ⦄ := by
   unfold eval.outcomes.cause_requirement
@@ -126,7 +126,7 @@ theorem cause_requirement_spec {nodes : List ir.program.Node} {heap : eval.heap.
     (xs : List Value) (hvs : ValuesRep nodes heap vs xs) (cause : primitives.Cause)
     (cause' : Cause) (hrep : cause.Rep cause')
     (result : Op.apply δRust op.toIr xs = some (.error cause'))
-    (hk : ∀ o, cause = .StepNotPositive o → ∀ p ∈ o.dimension.val, p.1.val < nameLimit) :
+    (hk : ∀ o, cause = .StepNotPositive o → ∀ p ∈ o.dimension.val, p.1.val < measureLimit) :
     eval.outcomes.cause_requirement heap op vs cause ⦃ r => Lists.Grew nodes heap r.2 1 ∧
       Lists.RequirementRep nodes r.2 r.1 (cause'.requirement (opIr op) xs) ⦄ := by
   apply cause_requirement_cost hwf hlen op vs xs hvs cause cause' hrep _ hk
@@ -144,8 +144,8 @@ names, when the measures of the result are those of the operands. -/
 theorem keys_of_out {ops : List primitives.Operand} {x : primitives.Operand}
     (hx : primitives.Operand.Ok x)
     (hout : Out (ViewSupp (ops.map primitives.Operand.view)) x.toValue)
-    (hops : ∀ o ∈ ops, ∀ q ∈ o.dimension.val, q.1.val < nameLimit) :
-    ∀ p ∈ x.dimension.val, p.1.val < nameLimit := by
+    (hops : ∀ o ∈ ops, ∀ q ∈ o.dimension.val, q.1.val < measureLimit) :
+    ∀ p ∈ x.dimension.val, p.1.val < measureLimit := by
   intro p hp
   have hsh := hx.2.1
   have hk : dimOf x.dimension.val p.1.val ≠ 0 := by
@@ -180,15 +180,15 @@ def PrimitiveRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (op : ir
 /-- What `primitives::apply` gives, with the measures of the dimension of an operand that it makes
 below the limit of names. -/
 def AppliedOk (a : primitives.Applied) (r : Option Res) : Prop :=
-  a.RepValid r ∧ (∀ x, a = .Done x → ∀ p ∈ x.dimension.val, p.1.val < nameLimit) ∧
-    ∀ o, a = .Fault (.StepNotPositive o) → ∀ p ∈ o.dimension.val, p.1.val < nameLimit
+  a.RepValid r ∧ (∀ x, a = .Done x → ∀ p ∈ x.dimension.val, p.1.val < measureLimit) ∧
+    ∀ o, a = .Fault (.StepNotPositive o) → ∀ p ∈ o.dimension.val, p.1.val < measureLimit
 
 /-- An operand that is `Ok` and has measures below the limit of names is the operand of the value
 it stands for. -/
 theorem operandOf_toValue {o : primitives.Operand} (hok : primitives.Operand.Ok o)
-    (hk : ∀ p ∈ o.dimension.val, p.1.val < nameLimit) : OperandOf o.toValue o := by
+    (hk : ∀ p ∈ o.dimension.val, p.1.val < measureLimit) : OperandOf o.toValue o := by
   refine ⟨o.view, primitives.Operand.view_toValue hok, hok, rfl, ?_, hk, ?_⟩
-  · have h1 := HeapSpec.pairwise_lt_length_le (n := nameLimit) (l := o.dimension.val.map (·.1.val))
+  · have h1 := HeapSpec.pairwise_lt_length_le (n := measureLimit) (l := o.dimension.val.map (·.1.val))
       (List.pairwise_map.mpr hok.2.1.1) (by
         intro a ha
         obtain ⟨p, hp, rfl⟩ := List.mem_map.mp ha
@@ -217,7 +217,7 @@ theorem apply_operands_spec (op : ir.syntax.Op)
     intro o ho
     obtain ⟨x, hx, hxo⟩ := hmem o ho
     exact h2 x hx o hxo
-  have hkeys : ∀ o ∈ ops.val, ∀ q ∈ o.dimension.val, q.1.val < nameLimit := by
+  have hkeys : ∀ o ∈ ops.val, ∀ q ∈ o.dimension.val, q.1.val < measureLimit := by
     intro o ho
     obtain ⟨x, hx, p, hp, hOk, hv, hl, hk, hb⟩ := hmem o ho
     exact hk
@@ -313,7 +313,7 @@ theorem apply_primitive_spec {nodes : List ir.program.Node} {heap : eval.heap.He
       | ok v => rw [hR] at ha; exact ha.elim
       | error c =>
         rw [hR] at ha
-        have hk : ∀ o, cause = .StepNotPositive o → ∀ p ∈ o.dimension.val, p.1.val < nameLimit :=
+        have hk : ∀ o, cause = .StepNotPositive o → ∀ p ∈ o.dimension.val, p.1.val < measureLimit :=
           fun o ho => hkf o (by rw [ho])
         step with cause_requirement_spec hwf hlen op vs xs hvs cause c ha hR hk as ⟨req, heap1, hg, hrq⟩
         exact ⟨hg, req, rfl, hrq⟩
@@ -347,8 +347,12 @@ theorem op_apply_length {δ : Precision} {op : Op} {vs : List Value} {r : Res}
     | [_], hl => simp only [List.length_nil, List.length_cons] at hl; omega
     | [_, _], hl => simp only [List.length_nil, List.length_cons] at hl; omega
 
-/-- The requirement of a cause holds the operands: at most `2 ^ 51` when they are. -/
-theorem cause_req_small {op : Op} {vs : List Value} (cause : Cause) (h : vs.length ≤ 2 ^ 51) :
+theorem two_le_eighth : 2 ≤ Usize.max / 8 := by
+  have : 4294967295 ≤ Usize.max := by scalar_tac
+  omega
+
+/-- The requirement of a cause holds the operands: within an eighth of the indices when they are. -/
+theorem cause_req_small {op : Op} {vs : List Value} (cause : Cause) (h : vs.length ≤ Usize.max / 8) :
     HeapSpec.ReqSmall (cause.requirement op vs) := by
   cases cause <;> simp [Cause.requirement, HeapSpec.ReqSmall, HeapSpec.reqValueLens] <;> omega
 
@@ -424,7 +428,7 @@ theorem prim_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         have hroom1 : heap1.cells.val.length + 4 ≤ Usize.max := by
           have := hg.2.2.1; omega
         step with s1_raise hp hT rfl hg.2.1 hW.1 hroom1 hsm1 hfr1 hreq
-          (cause_req_small _ (le_trans (op_apply_length hR) (by norm_num))) as ⟨o, heap2, h2e, h2w, h2l, h2s, h2o⟩
+          (cause_req_small _ (le_trans (op_apply_length hR) two_le_eighth)) as ⟨o, heap2, h2e, h2w, h2l, h2s, h2o⟩
         refine ⟨⟨HeapSpec.heapExtends_trans hg.1 h2e, h2w, by have := hg.2.2.1; omega, fun _ => h2s⟩, ?_⟩
         exact h2o
 

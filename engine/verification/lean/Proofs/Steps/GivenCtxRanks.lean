@@ -48,7 +48,7 @@ theorem gvCtx_size_row {ctx : eval.context.Ctx}
   TableSpec.size_row_find hT d measure unit
 
 theorem gvSizeRow_proof : GvSizeRow := by
-  intro ctx heap c L memo es d m u h
+  intro ctx heap c memo es d m u h
   have hprog := h.1.1
   refine spec_mono (gvCtx_size_row h.2.1.2.2.2.2 d m u) ?_
   intro r hr
@@ -116,7 +116,7 @@ def gvMemberPred (d l : Nat) (x : ir.annotations.MemberAnn) : Bool :=
   x.definition.val == d && x.label.val == l
 
 theorem gvUnitRank_proof : GvUnitRank := by
-  intro ctx heap c L memo es d m u h hex
+  intro ctx heap c memo es d m u h hex
   obtain ⟨e, he⟩ := hex
   obtain ⟨D, hD, hsz⟩ := Option.bind_eq_some_iff.mp he
   unfold Definition.size at hsz
@@ -145,7 +145,7 @@ theorem gvUnitRank_proof : GvUnitRank := by
     exact (h2 x hf).trans hmatch.1
 
 theorem gvMemberRank_proof : GvMemberRank := by
-  intro ctx heap c L memo es d l h hex
+  intro ctx heap c memo es d l h hex
   obtain ⟨D, mm, hD, hm⟩ := hex
   have hmm : mm ∈ D.members := List.mem_of_find?_eq_some hm
   have hml : mm.label = l.val := by simpa using List.find?_some hm
@@ -172,7 +172,7 @@ theorem gvMemberRank_proof : GvMemberRank := by
     obtain ⟨n, hn, hr⟩ := h2 x hf
     generalize c.ann.member d.val l.val = a at hann ⊢
     cases hann with
-    | node hnode hrk _ _ _ =>
+    | node hnode hrk _ _ =>
       rw [hn] at hnode
       cases hnode
       exact hr.trans hrk.1

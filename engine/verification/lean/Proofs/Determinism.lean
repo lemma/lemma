@@ -812,13 +812,11 @@ theorem explainAgrees (c : Ctx) {es es' : List Entry} (h : IsAnswer c es) (h' : 
     Entries.Agree es es' :=
   fun e he e' he' hp => determinism c es es' h h' e he e' he' hp
 
-/-- Whatever implementation meets the laws of `eval`, `sweep` and `explain` gives the explanation of a
-swept place the outcomes of `eval` and `sweep`. -/
-theorem explainOutcomes (F : Functions) (c : Ctx) (A : Annotations) (L : Limits) (π : Place)
-    (hex : ExplainLaw c π (F.explain c A L π)) (hsw : SweepLaw c (c.prog.bound A L.rows) (F.sweep c A L))
-    (hev : EvalLaw c (c.prog.bound A L.rows) (F.eval c A L)) :
-    Entries.Agree (F.explain c A L π) (F.sweep c A L) ∧
-      Entries.Agree (F.explain c A L π) (F.eval c A L) :=
+/-- The answers of the laws of `eval`, `sweep` and `explain` give the explanation of a place the
+outcomes of `eval` and `sweep`. -/
+theorem explainOutcomes (c : Ctx) {π : Place} {xs ss es : List Entry}
+    (hex : ExplainLaw c π xs) (hsw : SweepLaw c ss) (hev : EvalLaw c es) :
+    Entries.Agree xs ss ∧ Entries.Agree xs es :=
   ⟨explainAgrees c hex.1 hsw.1, explainAgrees c hex.1 hev.1⟩
 
 end Lemma.Ir

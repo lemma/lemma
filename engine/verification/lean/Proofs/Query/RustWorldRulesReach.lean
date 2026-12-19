@@ -26,7 +26,7 @@ namespace Lemma.Link.QueryWorld
 
 open Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Ir.OutcomeReach
 
-variable {c : Lemma.Ir.Ctx} {A : Annotations} {L : Limits} {es : List Lemma.Ir.Entry}
+variable {c : Lemma.Ir.Ctx} {A : Annotations} {es : List Lemma.Ir.Entry}
   {e : Lemma.Ir.Entry}
 
 /-- **The places `compute` may run are reached and good**: the canonical place of a place asked for
@@ -36,40 +36,40 @@ def ReachGood (w : World) (A : Annotations) (G : List Key → Prop)
   ∀ T ρ π, G T → Ask T ρ → Done w T ρ π → OutcomeReach.Reached w A π ∧ GoodP w A π
 
 /-- The canonical place of a place that the run of `query` asks for is reached. -/
-theorem reached_qAsk (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) {T : List Key} (hR : QRun c A L e T) {ρ π : Place}
-    (hρ : QAsk c A L e T ρ) (hd : Done (c.widening A L) T ρ π) :
-    OutcomeReach.Reached (c.widening A L) A π := by
+theorem reached_qAsk (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) {T : List Key} (hR : QRun c A e T) {ρ π : Place}
+    (hρ : QAsk c A e T ρ) (hd : Done (c.widening A) T ρ π) :
+    OutcomeReach.Reached (c.widening A) A π := by
   obtain ⟨-, hch, -, -, -, hcan, -⟩ := run_query hS hT he hR
-  exact ⟨c, L, es, e, hS, Or.inl rfl, hT, he, reaching_demCanon hch (hcan ρ π hρ hd).1⟩
+  exact ⟨c, es, e, hS, Or.inl rfl, hT, he, reaching_demCanon hch (hcan ρ π hρ hd).1⟩
 
 /-- The canonical place of a place that the run of `must` asks for is reached. -/
-theorem reached_mAsk (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) {T : List Key} (hR : MRun c A L e T) {ρ π : Place}
-    (hρ : MAsk c A L e T ρ) (hd : Done (c.accepting A L) T ρ π) :
-    OutcomeReach.Reached (c.accepting A L) A π := by
+theorem reached_mAsk (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) {T : List Key} (hR : MRun c A e T) {ρ π : Place}
+    (hρ : MAsk c A e T ρ) (hd : Done (c.accepting A) T ρ π) :
+    OutcomeReach.Reached (c.accepting A) A π := by
   obtain ⟨-, hch, -, -, -, hcan, -⟩ := run_must hS hT he hR
   obtain ⟨σ, hσ, hc⟩ := (hcan ρ π hρ hd).1
-  exact ⟨c, L, es, e, hS, Or.inr rfl, hT, he, .canon hch (reaching_mustDem hch hσ) hc⟩
+  exact ⟨c, es, e, hS, Or.inr rfl, hT, he, .canon hch (reaching_mustDem hch hσ) hc⟩
 
 /-- The canonical place of a place that the run of `query` asks for is good. -/
-theorem good_qAsk (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) {T : List Key} (hR : QRun c A L e T) {ρ π : Place}
-    (hρ : QAsk c A L e T ρ) (hd : Done (c.widening A L) T ρ π) :
-    GoodP (c.widening A L) A π := by
+theorem good_qAsk (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) {T : List Key} (hR : QRun c A e T) {ρ π : Place}
+    (hρ : QAsk c A e T ρ) (hd : Done (c.widening A) T ρ π) :
+    GoodP (c.widening A) A π := by
   have E := env_widening hS
-  have hg : GoodP (c.widening A L) A e.place :=
+  have hg : GoodP (c.widening A) A e.place :=
     Lemma.Ir.QueryDepthW.Rank.answer_good_widening hS _ hT e he
   have hF := entry_region_widening hS hT he
   exact (same_canon E (run_query hS hT he hR).1 hg hF hρ hd).1
 
 /-- The canonical place of a place that the run of `must` asks for is good. -/
-theorem good_mAsk (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) {T : List Key} (hR : MRun c A L e T) {ρ π : Place}
-    (hρ : MAsk c A L e T ρ) (hd : Done (c.accepting A L) T ρ π) :
-    GoodP (c.accepting A L) A π := by
+theorem good_mAsk (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) {T : List Key} (hR : MRun c A e T) {ρ π : Place}
+    (hρ : MAsk c A e T ρ) (hd : Done (c.accepting A) T ρ π) :
+    GoodP (c.accepting A) A π := by
   have E := env_accepting hS
-  have hg : GoodP (c.accepting A L) A e.place :=
+  have hg : GoodP (c.accepting A) A e.place :=
     Lemma.Ir.QueryDepthW.Rank.answer_good_accepting hS _ hT e he
   have hF := entry_region_accepting hS hT he
   have hG := (run_must hS hT he hR).1
@@ -78,17 +78,17 @@ theorem good_mAsk (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es
   obtain ⟨hg0, hF0⟩ := mustChain_region E hG hch hg hF (askedMust_chain E hG hg hF h1)
   exact (same_canon E hG hg0 hF0 h2 hd).1
 
-theorem reachGood_query (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : ReachGood (c.widening A L) A (QRun c A L e) (QAsk c A L e) :=
+theorem reachGood_query (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) : ReachGood (c.widening A) A (QRun c A e) (QAsk c A e) :=
   fun _ _ _ hR hρ hd => ⟨reached_qAsk hS hT he hR hρ hd, good_qAsk hS hT he hR hρ hd⟩
 
-theorem reachGood_must (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : ReachGood (c.accepting A L) A (MRun c A L e) (MAsk c A L e) :=
+theorem reachGood_must (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) : ReachGood (c.accepting A) A (MRun c A e) (MAsk c A e) :=
   fun _ _ _ hR hρ hd => ⟨reached_mAsk hS hT he hR hρ hd, good_mAsk hS hT he hR hρ hd⟩
 
 /-- What a place that `compute` may run demands is finitely many places. -/
 theorem demands_finite_of {w : World} {G : List Key → Prop} {Ask : List Key → Place → Prop}
-    (E : Demand.Env w A L) (h : ReachGood w A G Ask) {T : List Key} {ρ π : Place} (hG : G T)
+    (E : Demand.Env w A) (h : ReachGood w A G Ask) {T : List Key} {ρ π : Place} (hG : G T)
     (hρ : Ask T ρ) (hd : Done w T ρ π) : {σ | Demands w π σ}.Finite :=
   demands_finite E (h T ρ π hG hρ hd).2
 

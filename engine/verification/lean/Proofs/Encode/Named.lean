@@ -43,7 +43,7 @@ theorem dimRep_named {v : alloc.vec.Vec (Usize × I64)} {d : Dimension} (h : Dim
   · have hm' : d m ≠ 0 := by simpa using hm
     obtain ⟨p, hp, hpm, _⟩ := key m hm'
     rw [← hpm]
-    exact (h.2.1 p hp).1
+    exact lt_of_lt_of_le (h.2.1 p hp).1 measureLimit_le
   · by_cases hm : d m = 0
     · rw [hm]; constructor <;> norm_num
     · obtain ⟨p, hp, _, hd⟩ := key m hm
@@ -260,6 +260,6 @@ theorem programRep_named {rp : ir.program.Program} {P : Program} (h : ProgramRep
       · exact ⟨ha.1.2, hb.1.2⟩
 
 theorem repNamed : RepNamed :=
-  ⟨fun _ _ h => programRep_named h, fun _ _ h => ⟨h.1.2, h.2.2⟩⟩
+  fun _ _ h => programRep_named h
 
 end Lemma.Link.Encode

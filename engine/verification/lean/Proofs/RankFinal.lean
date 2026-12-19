@@ -37,8 +37,8 @@ theorem rankFamilies : RankFamilies where
   size := rankFam_size
 
 /-- **Theorem 2.** An accepted request, for a planned program, has an answer. -/
-theorem answerExists_final (c : Ctx) (A : Annotations) (L : Limits) : AnswerExists c A L :=
-  answerExists_of_rank (fun c A L hS => progress_rank rankFamilies c A L hS) sweptRank c A L
+theorem answerExists_final (c : Ctx) (A : Annotations) : AnswerExists c A :=
+  answerExists_of_rank (fun c A hS => progress_rank rankFamilies c A hS) sweptRank c A
 
 theorem StructuralSetup.assignment {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) :
     ∃ G : Memo, WeakAssignment c (c.Lower A) G ∧ (∀ π o, G π = some o → FramedR c A π ∧ RankO c A π o) ∧
@@ -51,7 +51,7 @@ theorem StructuralSetup.assignment {c : Ctx} {A : Annotations} (hS : StructuralS
 The order, closure of the swept places and overall finiteness follow from
 the structure of the program and the current request. -/
 theorem StructuralSetup.sweep {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) :
-    ∃ es, Execution.Sweep c es := by
+    ∃ es, SweepLaw c es := by
   obtain ⟨G, hG, -, -⟩ := hS.assignment
   obtain ⟨es, -, result⟩ := hG.sweep_of_structure hS.shaped hS.scope hS.ann hS.intake
   exact ⟨es,result⟩

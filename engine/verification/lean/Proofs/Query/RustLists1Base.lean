@@ -115,7 +115,7 @@ theorem rep_of_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap) {look : eval.q
     {ps : List Place} {R : Place → ARec} (h : ReadRepsRep nodes heap look.reps ps R)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) :
     eval.query.astep.lists.rep_of look p ⦃ r =>
-      (∀ q, r = .Err q ↔ q = p ∧ π ∉ ps) ∧
+      (∀ q, r = .Err q ↔ q = .Need p ∧ π ∉ ps) ∧
         ∀ x, r = .Ok x → π ∈ ps ∧ RepRep nodes heap x (R π).rep ⦄ := by
   unfold eval.query.astep.lists.rep_of
   obtain ⟨o, ho, hon, hos⟩ := spec_imp_exists (readReps_rep_spec hn hw h hp)

@@ -52,9 +52,9 @@ theorem forall₂_map_imp {α β γ δ : Type} {R : α → β → Prop} {S : γ 
   | cons hr _ ih => exact .cons (hs _ _ hr) ih
 
 /-- The end of the rule of a unit: every read is in the memo, and the rule is done. -/
-theorem unit_finish {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem unit_finish {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
-    {fl : List (Expr × Nat × Nat × Int)} (henv : StepEnv ctx heap c L memo es)
+    {fl : List (Expr × Nat × Nat × Int)} (henv : StepEnv ctx heap c memo es)
     (rs : alloc.vec.Vec eval.outcome.Place) (o : eval.outcome.Outcome) (heapF : eval.heap.Heap)
     (os' osS' : List Outcome)
     (hexecD : eval.steps.step ctx heap memo place 0#usize = ok (.Done rs o, heapF))
@@ -109,9 +109,9 @@ theorem unit_finish {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
       · exact s1_gets_mem hgets hr
       · exact s1_gets_mem hgetsS hr
 
-theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
-    {fl : List (Expr × Nat × Nat × Int)} (henv : StepEnv ctx heap c L memo es)
+    {fl : List (Expr × Nat × Nat × Int)} (henv : StepEnv ctx heap c memo es)
     (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.unit fl))
     (hhas : c.prog.HasExpr (.unit fl))
@@ -152,7 +152,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
       have := f1_places_rep hfr hexprsRep
       simpa [List.map_map, Function.comp_def] using this
     have hexec := unit_exec ctx heap memo place factors hn exprs names exps mexps hl0 reads hreads
-    obtain ⟨hg1, hg2, hg3, ⟨g, hgdef⟩, hg5⟩ := helper_gather ctx heap c L memo es
+    obtain ⟨hg1, hg2, hg3, ⟨g, hgdef⟩, hg5⟩ := helper_gather ctx heap c memo es
       (alloc.vec.Vec.deref reads) (fl.map fun f => (⟨Φ, f.1⟩ : Place)) henv.core
       (by simpa [s1_deref_val] using hreadsRep)
     cases g with
@@ -187,6 +187,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
           (fl.map fun f => (f.2.1, f.2.2.1)) := by
         rw [s1_deref_val, hnames]
         exact forall₂_map_imp _ _ (fun f x h => ⟨h.2.1, h.2.2.1⟩) hFR
+      have hword : 4294967295 ≤ Usize.max := by scalar_tac
       have hzl : ((fl.map fun f => (f.2.1, f.2.2.1)).zip os').length = fl.length := by
         simp [List.length_zip, hosl]
       have hnamesl : (alloc.vec.Vec.deref names).val.length = fl.length := by
@@ -203,7 +204,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
         exact hsz
       rw [hzl] at hgrew
       have hE1 := ga_stepEnv_ext henv.core hgrew.1 hgrew.2.1
-      obtain ⟨hh1, hh2, hh3, ⟨g1, hg1def⟩, hh5⟩ := helper_gather ctx heap1 c L memo es
+      obtain ⟨hh1, hh2, hh3, ⟨g1, hg1def⟩, hh5⟩ := helper_gather ctx heap1 c memo es
         (alloc.vec.Vec.deref sizes) (sizePlaces (fl.map fun f => (f.2.1, f.2.2.1)) os') hE1
         (by simpa [s1_deref_val] using hsizesRep)
       cases g1 with
@@ -341,7 +342,7 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L 
             have := hfl'.length_eq
             simp only [List.length_map] at this
             omega
-          obtain ⟨dimension, hdim, hdimRep⟩ := Helper.factorsDimNarrow_proof ctx heap c L memo es
+          obtain ⟨dimension, hdim, hdimRep⟩ := Helper.factorsDimNarrow_proof ctx heap c memo es
             (alloc.vec.Vec.deref mexps) (fl.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2)) henv.core
             hmexpsl hfl' hfit
           have hvsl : (alloc.vec.Vec.deref vs).val.length = xs.length := by
@@ -437,7 +438,7 @@ open Lemma.Ir
 
 theorem stepRefines_unitSize_proof : StepRefines.unitSize := by
   refine (s1_stepAt_iff Fam.unitSize).mpr ?_
-  intro ctx heap c L memo es place π henv hπ hfam hnum hhas hE
+  intro ctx heap c memo es place π henv hπ hfam hnum hhas hE
   obtain ⟨Φ, e⟩ := π
   obtain ⟨hfr, hex⟩ := hπ
   cases e with

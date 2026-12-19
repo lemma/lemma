@@ -1,7 +1,6 @@
 module
 
-public import Proofs.Query.RustSearchGather
-public import Proofs.Query.RustSearchMember
+public import Proofs.Query.RustLists2Small
 public import Proofs.Query.RustSearchJunction
 
 /-! `distinct` of `astep.rs` gives the places of a list
@@ -34,7 +33,7 @@ theorem distinct_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     eval.query.astep.distinct ps ⦃ r => List.Forall₂ (PlaceRep nodes heap) r.val πs.eraseDups ⦄ := by
   have hlen : ps.val.length = πs.length := hp.length_eq
   unfold eval.query.astep.distinct
-  obtain ⟨t0, ht0, he0, hw0⟩ := QueryWorld.keyTable_new_ok
+  obtain ⟨t0, ht0, he0, hw0⟩ := spec_imp_exists new_spec
   rw [ht0, bind_ok]
   unfold eval.query.astep.distinct_loop
   apply loop.spec_decr_nat

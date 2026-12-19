@@ -88,8 +88,8 @@ theorem findStepScan_complete {c : Ctx} {M M' : Memo} {Φ : Frame} {le ce : Expr
       | violation ss hs => left; simp [findStepScan, hm]
 
 /-- What `step_find` does is `findStepScan`. -/
-theorem step_find_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem step_find_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (l cond : Usize) (Φ : Frame) (le ce : Expr)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hl : ExprRep ctx.program.exprs.nodes.val l.val le)
@@ -168,7 +168,7 @@ theorem step_find_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
 
 /-- The rule of `find`. -/
 theorem stepAt_find : StepRefines.find := by
-  rintro ctx heap c L memo es place π hE hpl hfam - - -
+  rintro ctx heap c memo es place π hE hpl hfam - - -
   obtain ⟨Φ, e⟩ := π
   cases e <;> simp only [Fam.find] at hfam
   rename_i le ce

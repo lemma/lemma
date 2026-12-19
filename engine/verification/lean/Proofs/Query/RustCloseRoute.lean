@@ -25,7 +25,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Demand Lemma.Link.QueryTa
   Lemma.Link.QueryCanon Lemma.Link.QueryWorld Lemma.Link.QueryMust
 
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {w : World} {A : Annotations}
-  {L : Limits} {wid : Bool} {G : List Key → Prop}
+  {wid : Bool} {G : List Key → Prop}
 
 /-! ## A larger table of places -/
 

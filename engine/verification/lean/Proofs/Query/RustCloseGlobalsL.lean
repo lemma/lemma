@@ -326,7 +326,7 @@ root, and every followed place of `P` a place of a node at the end of a walk alo
 path. The places of `P` asked for: the named premise `hAsk`. The keys interned are covered
 (`RootsCover`, `EdgesCover`); the rooms of the machine vectors and of the keys of the edges are
 explicit. -/
-theorem globals_specL {A' : Annotations} {L : Limits} (E : Demand.Env w A' L) (hwe : WfExprs nodes)
+theorem globals_specL {A' : Annotations} (E : Demand.Env w A') (hwe : WfExprs nodes)
     (hGM : ∀ T, G T → GoodMet w T) {Ask : List Key → Place → Prop}
     (hsite : SiteSpec nodes ctx w) {vals : List eval.request.ReqVal}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}

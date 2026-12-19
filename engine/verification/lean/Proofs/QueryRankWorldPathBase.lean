@@ -20,7 +20,7 @@ namespace QueryDepthW
 
 namespace Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## Arguments -/
 
@@ -39,7 +39,7 @@ theorem RKP.goodI_arg {i : Instance} {l : Nat} {t : Thunk} (hi : GoodI w A i)
     ∃ e Ψ, t = .pending e Ψ ∧ GoodP w A ⟨Ψ, e⟩ ∧ rankW w A ⟨Ψ, e⟩ < (A.member i.definition l).rank := by
   have hm := RKP.argument_mem h
   cases hi with
-  | mk hr ha =>
+  | mk hr _ _ ha =>
     have hx := ha _ hm
     cases hx with
     | mk hg hrk => exact ⟨_, _, rfl, hg, hrk⟩
@@ -47,7 +47,7 @@ theorem RKP.goodI_arg {i : Instance} {l : Nat} {t : Thunk} (hi : GoodI w A i)
 /-! ## Below a `given` -/
 
 /-- A place tied below every tied occurrence of a `given`'s member rank is below the `given`. -/
-theorem RKP.lt_given (H : TS.Hyp w A L) {Φ : Frame} {l : Nat} {fb : Option Expr} {ρ : Place}
+theorem RKP.lt_given (H : TS.Hyp w A) {Φ : Frame} {l : Nat} {fb : Option Expr} {ρ : Place}
     (hg : GoodP w A ⟨Φ, .given l fb⟩) (hnl : ¬ LeafW w ⟨Φ, .given l fb⟩) {r' l' : Nat}
     (ht : TiedW w A ρ r' l') (hlt : r' < (A.member Φ.instance.definition l).rank) :
     μ w A ρ < μ w A ⟨Φ, .given l fb⟩ := by
@@ -56,21 +56,21 @@ theorem RKP.lt_given (H : TS.Hyp w A L) {Φ : Frame} {l : Nat} {fb : Option Expr
   exact ⟨r', l', ht, Or.inl (by rw [h1]; exact hlt)⟩
 
 /-- A good place whose rank is below the member of a `given` is below it. -/
-theorem RKP.good_lt_given (H : TS.Hyp w A L) {Φ : Frame} {l : Nat} {fb : Option Expr} {ρ : Place}
+theorem RKP.good_lt_given (H : TS.Hyp w A) {Φ : Frame} {l : Nat} {fb : Option Expr} {ρ : Place}
     (hg : GoodP w A ⟨Φ, .given l fb⟩) (hnl : ¬ LeafW w ⟨Φ, .given l fb⟩) (hρ : GoodP w A ρ)
     (hlt : rankW w A ρ < (A.member Φ.instance.definition l).rank) :
     μ w A ρ < μ w A ⟨Φ, .given l fb⟩ :=
   RKP.lt_given H hg hnl (tiedW_least hρ.inv.1) hlt
 
 /-- The fallback of a good `given` is good and below it, when the `given` is no leaf. -/
-theorem RKP.fallback_lt (H : TS.Hyp w A L) {Φ : Frame} {l : Nat} {f : Expr}
+theorem RKP.fallback_lt (H : TS.Hyp w A) {Φ : Frame} {l : Nat} {f : Expr}
     (hg : GoodP w A ⟨Φ, .given l (some f)⟩) (hnl : ¬ LeafW w ⟨Φ, .given l (some f)⟩) :
     GoodP w A ⟨Φ, f⟩ ∧ μ w A ⟨Φ, f⟩ < μ w A ⟨Φ, .given l (some f)⟩ := by
-  have hR := H.setup.planned.haccepted.hranked
+  have hR := H.setup.planned.hranked
   have key : ∀ r l0, TiedW w A ⟨Φ, .given l (some f)⟩ r l0 →
       ∃ pa : Ann, TiedW w A ⟨Φ, f⟩ pa.rank pa.layer ∧ pa.rank < r := by
     intro r l0 h
-    obtain ⟨d, Γ, ns, ops, a, hd, hocc, hF, h1, -⟩ := tiedW_inv (fun m u h => by cases h) h
+    obtain ⟨d, Γ, ops, a, hd, hocc, hF, h1, -⟩ := tiedW_inv (fun m u h => by cases h) h
     have hrk := hocc.ranked hR
     cases hrk with
     | plain hpl => exact absurd hpl (by simp [Expr.Plain])
@@ -101,18 +101,18 @@ theorem RKP.size_good {j : Instance} {m u : Nat} {D : Definition} {e : Expr} (hj
     GoodP w A ⟨j.sizeFrame, .sizeOf m u⟩ ∧
       TiedW w A ⟨j.sizeFrame, .sizeOf m u⟩ (A.unitRank j.definition m u) 0 := by
   obtain ⟨t, htb, row, hr, h1, h2, -⟩ := Definition.size_mem he
-  have hocc : OccR w.ctx.prog A j.definition ⟨j.definition, []⟩ [] []
-      j.sizeFrame.operators j.sizeFrame.owner (.sizeOf m u) (.node 0 0 0 0 []) := by
+  have hocc : OccR w.ctx.prog A j.definition ⟨j.definition, []⟩ []
+      j.sizeFrame.operators j.sizeFrame.owner (.sizeOf m u) (.node 0 0 []) := by
     rw [← h1, ← h2]
     exact OccR.sizeOf hD htb hr
   have ht : TiedW w A ⟨j.sizeFrame, .sizeOf m u⟩ (A.unitRank j.definition m u) 0 :=
-    ⟨j.definition, _, [], [], _, rfl, hocc, TS.frameW_size hT, ⟨rfl, rfl⟩⟩
+    ⟨j.definition, _, [], _, rfl, hocc, TS.frameW_size hT, ⟨rfl, rfl⟩⟩
   refine ⟨GoodP.mk ⟨_, _, ht⟩ ?_, ht⟩
   rcases j with ⟨d, p, args⟩
   exact GoodF.mk hj (fun k t jj op hk => by simp at hk)
 
 /-- The place of an application of a good, well-typed instance is a good leaf. -/
-theorem RKP.app_good (H : TS.Hyp w A L) {i : Instance} {n : Nat} {l : Option Nat} {e : Expr}
+theorem RKP.app_good (H : TS.Hyp w A) {i : Instance} {n : Nat} {l : Option Nat} {e : Expr}
     (hi : GoodI w A i) (hT : InstTyW w.ctx.prog A i)
     (he : w.ctx.evidence.application i.definition n = some (l, e)) :
     GoodP w A ⟨i.frameOf l, e⟩ ∧ LeafW w ⟨i.frameOf l, e⟩ := by

@@ -1,19 +1,14 @@
 //! Structural preconditions of Specification/Ir/Representable.lean.
-//! Core decides scope, typing, ranks, lengths and costs after these checks.
+//! Core decides scope, typing, and ranks after these checks.
 
 use super::{Artifact, LoadError};
-use crate::verified::eval::query::graph::amount_dimension;
 use crate::verified::ir::{
     annotations::Annotations,
     program::{Exprs, MeasureDecl, Node, Program},
     syntax::{Elem, KeyPart, Meas, Part, RangeOf, Ty},
 };
 use crate::verified::math::rationals::Rational;
-use crate::verified::plan::{
-    bound::LARGEST,
-    measures::dim,
-    occurrences::{body_op, node_parts},
-};
+use crate::verified::plan::{measures::dim, occurrences::node_parts};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Checked = Result<(), LoadError>;
@@ -109,72 +104,25 @@ fn valid_node(node: &Node, max_parts: usize) -> bool {
     }
 }
 
-// Count expanded occurrences and retained diagnostic paths without walking
-// an exponentially shared tree. The planner can visit expressions and
-// annotations independently, even when they disagree.
-struct TreeSizes {
-    counts: Vec<usize>,
-    paths: Vec<usize>,
+/// The data format numbers the expanded expressions and their evidence with 32 bits.
+const UNNUMBERED: &str = "expanded program or evidence exceeds the data format";
+
+/// The size of the tree of each node of a shared table, without walking an exponentially
+/// shared tree.
+fn tree_size(counts: &[usize], parts: &[usize]) -> Option<usize> {
+    parts
+        .iter()
+        .try_fold(1usize, |sum, &i| sum.checked_add(*counts.get(i)?))
 }
 
-impl TreeSizes {
-    fn new(capacity: usize) -> Self {
-        Self {
-            counts: Vec::with_capacity(capacity),
-            paths: Vec::new(),
-        }
-    }
-
-    fn push<const NARROW: bool>(&mut self, parts: &[usize]) -> Option<()> {
-        let mut count = 1usize;
-        let mut paths = 0usize;
-        for &i in parts {
-            count = count.checked_add(*self.counts.get(i)?)?;
-            if NARROW {
-                paths = paths.saturating_add(self.paths[i]);
-            }
-        }
-        self.counts.push(count);
-        if NARROW {
-            // Sum of depth + 1 over the tree. Each child path gains a
-            // segment, and the root contributes one.
-            self.paths.push(paths.saturating_add(count));
-        }
-        Some(())
-    }
-}
-
-fn expressions<const NARROW: bool>(exprs: &mut Exprs) -> Result<TreeSizes, LoadError> {
+fn expressions(exprs: &mut Exprs) -> Result<Vec<usize>, LoadError> {
     let mut rebuilt = Exprs::new();
-    let mut sizes = TreeSizes::new(exprs.nodes.len());
-    let mut stack = 1usize;
-    let mut binders: Vec<u16> = Vec::new();
+    let mut sizes = Vec::with_capacity(exprs.nodes.len());
     for (i, node) in exprs.nodes.drain(..).enumerate() {
         if !valid_node(&node, EXPRESSION_LIMIT) {
             return Err(LoadError::Expression(i));
         }
-        let parts = node_parts(&node);
-        // Application search can push every direct child of each visited node once.
-        stack = stack
-            .checked_add(parts.len())
-            .ok_or(LoadError::Expression(i))?;
-        sizes
-            .push::<NARROW>(&parts)
-            .ok_or(LoadError::Expression(i))?;
-        if NARROW {
-            // Each active list body saves its outer bindings. The planner stores
-            // two u128s per binding, so 4096² entries fit the 2^29-byte budget.
-            let depth = match body_op(&node) {
-                Some((list, body)) => binders[list].max(1 + binders[body]),
-                None => parts.iter().fold(0, |n, &part| n.max(binders[part])),
-            };
-            if depth > 4096 {
-                return Err(LoadError::Representation(
-                    "nested list bodies exceed 32-bit vector bounds",
-                ));
-            }
-            binders.push(depth);
-        }
+        sizes.push(tree_size(&sizes, &node_parts(&node)).ok_or(LoadError::Expression(i))?);
         if rebuilt.intern(node) != i {
             return Err(LoadError::Expression(i));
         }
@@ -183,7 +131,7 @@ fn expressions<const NARROW: bool>(exprs: &mut Exprs) -> Result<TreeSizes, LoadE
     Ok(sizes)
 }
 
-fn declarations<const NARROW: bool>(p: &Program) -> Checked {
+fn declarations(p: &Program) -> Checked {
     let mut tables = 0usize;
     let mut rows = 0usize;
     let mut units = BTreeSet::new();
@@ -198,16 +146,6 @@ fn declarations<const NARROW: bool>(p: &Program) -> Checked {
         {
             return Err(LoadError::Representation(
                 "invalid member or key representation",
-            ));
-        }
-        if NARROW
-            && d.members.iter().any(|m| {
-                amount_dimension(&m.ty)
-                    .is_some_and(|axes| axes.iter().any(|&(i, _)| i == usize::MAX))
-            })
-        {
-            return Err(LoadError::Representation(
-                "dimension axis exceeds 32-bit workspace",
             ));
         }
         tables = tables
@@ -243,57 +181,21 @@ fn declarations<const NARROW: bool>(p: &Program) -> Checked {
             }
         }
     }
-    let mut axes = BTreeSet::new();
-    for i in 0..p.measures.len() {
-        let dimension = dim(p, i).ok_or(LoadError::Representation(
+    if (0..p.measures.len()).any(|i| dim(p, i).is_none()) {
+        return Err(LoadError::Representation(
             "dimension exceeds signed 64-bit range",
-        ))?;
-        if NARROW && units.range((i, 0)..=(i, usize::MAX)).next().is_some() {
-            axes.extend(dimension.into_iter().map(|(axis, _)| axis));
-        }
-    }
-    if NARROW {
-        // unit_vectors builds a dense matrix before the planner can check
-        // its room. Every selected row is a declared unit and every column
-        // occurs in its measure or the target. Include the target row.
-        const INTEGER_BYTES: usize = 16;
-        const {
-            assert!(
-                usize::BITS != 32
-                    || size_of::<crate::verified::eval::query::hnf::Integer>() == INTEGER_BYTES
-            );
-        }
-        let targets = p
-            .definitions
-            .iter()
-            .flat_map(|d| &d.members)
-            .filter_map(|m| amount_dimension(&m.ty));
-        for target in targets {
-            let extra = target.iter().filter(|(i, _)| !axes.contains(i)).count();
-            let columns = axes.len() + extra;
-            if columns > 0 {
-                // dense pushes into an empty vector, starting at four slots.
-                let capacity = columns.next_power_of_two().max(4);
-                if (rows + 1) > (1 << 29) / INTEGER_BYTES / capacity {
-                    return Err(LoadError::Representation(
-                        "unit matrix exceeds 32-bit planning workspace",
-                    ));
-                }
-            }
-        }
+        ));
     }
     Ok(())
 }
 
-fn evidence<const NARROW: bool>(p: &Program, a: &Annotations, expressions: &TreeSizes) -> Checked {
-    let mut sizes = TreeSizes::new(a.nodes.len());
+fn evidence(p: &Program, a: &Annotations, expressions: &[usize]) -> Checked {
+    let mut sizes = Vec::with_capacity(a.nodes.len());
     for (i, node) in a.nodes.iter().enumerate() {
         if !named(node.parts.len()) {
             return Err(LoadError::Annotation(i));
         }
-        sizes
-            .push::<NARROW>(&node.parts)
-            .ok_or(LoadError::Annotation(i))?;
+        sizes.push(tree_size(&sizes, &node.parts).ok_or(LoadError::Annotation(i))?);
     }
     // Index the sparse evidence once. An annotation names a declaration
     // exactly once, but a malformed program can declare the same label
@@ -340,80 +242,41 @@ fn evidence<const NARROW: bool>(p: &Program, a: &Annotations, expressions: &Tree
         || members
             .values()
             .chain(units.values())
-            .any(|&(root, found)| !found || root >= sizes.counts.len())
+            .any(|&(root, found)| !found || root >= sizes.len())
     {
         return Err(LoadError::Representation("invalid annotation target"));
     }
     let mut occurrences = 0usize;
     let mut nodes = 0usize;
-    let mut expr_paths = 0usize;
-    let mut ann_paths = 0usize;
     for (expr, root) in roots {
-        let size = expressions
-            .counts
-            .get(expr)
-            .ok_or(LoadError::Expression(expr))?;
-        occurrences = occurrences.saturating_add(*size);
+        let size = expressions.get(expr).ok_or(LoadError::Expression(expr))?;
+        occurrences = occurrences
+            .checked_add(*size)
+            .ok_or(LoadError::Representation(UNNUMBERED))?;
         // Core assigns the one-node default tree to an unannotated root.
         nodes = nodes
-            .checked_add(root.map_or(1, |i| sizes.counts[i]))
-            .ok_or(LoadError::Representation(
-                "expanded program or evidence exceeds limits",
-            ))?;
-        // Size diagnostics can traverse the entire annotation before rejecting
-        // a shape mismatch. Matching evidence has one node per occurrence.
-        if occurrences > LARGEST || !named(nodes) || (NARROW && nodes > LARGEST) {
-            return Err(LoadError::Representation(
-                "expanded program or evidence exceeds limits",
-            ));
-        }
-        if NARROW {
-            // Each retained path of depth d can reserve up to 2(d+1)
-            // four-byte indices when copied and extended. Bound each walk
-            // by the same 2^29-byte allowance as the planner vectors.
-            const PATH_LIMIT: usize = (1 << 29) / 8;
-            expr_paths = expr_paths.saturating_add(expressions.paths[expr]);
-            ann_paths = ann_paths.saturating_add(root.map_or(1, |i| sizes.paths[i]));
-            if expr_paths.max(ann_paths) > PATH_LIMIT {
-                return Err(LoadError::Representation(
-                    "diagnostic paths exceed 32-bit planning workspace",
-                ));
-            }
-        }
+            .checked_add(root.map_or(1, |i| sizes[i]))
+            .ok_or(LoadError::Representation(UNNUMBERED))?;
+    }
+    if !named(occurrences) || !named(nodes) {
+        return Err(LoadError::Representation(UNNUMBERED));
     }
     Ok(())
 }
 
 pub(super) fn validate(artifact: &mut Artifact) -> Result<Vec<usize>, LoadError> {
     let p = &mut artifact.program;
-    if ![
-        p.root,
-        p.definitions.len(),
-        p.measures.len(),
-        artifact.limits.rows,
-        artifact.limits.steps,
-    ]
-    .into_iter()
-    .all(named)
+    if ![p.root, p.definitions.len(), p.measures.len()]
+        .into_iter()
+        .all(named)
         || p.exprs.nodes.len() > EXPRESSION_LIMIT
     {
-        return Err(LoadError::Representation(
-            "program or limits exceed representation",
-        ));
+        return Err(LoadError::Representation("program exceeds the data format"));
     }
-    if usize::BITS == 32
-        && (p.definitions.len() > LARGEST
-            || p.measures.len() > LARGEST
-            || artifact.annotations.members.len() == usize::MAX)
-    {
-        return Err(LoadError::Representation(
-            "program exceeds 32-bit planning workspace",
-        ));
-    }
-    declarations::<{ usize::BITS == 32 }>(p)?;
-    let sizes = expressions::<{ usize::BITS == 32 }>(&mut p.exprs)?;
-    evidence::<{ usize::BITS == 32 }>(p, &artifact.annotations, &sizes)?;
-    Ok(sizes.counts)
+    declarations(p)?;
+    let sizes = expressions(&mut p.exprs)?;
+    evidence(p, &artifact.annotations, &sizes)?;
+    Ok(sizes)
 }
 
 #[cfg(test)]
@@ -421,7 +284,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn expanded_evidence_is_bounded_before_planning() {
+    fn expanded_evidence_fits_the_data_format() {
         use crate::verified::ir::{
             annotations::{AnnNode, MemberAnn},
             program::{Definition, Member},
@@ -451,8 +314,6 @@ mod tests {
                 .map(|i| AnnNode {
                     rank: 0,
                     layer: 0,
-                    length: 0,
-                    total: 0,
                     parts: if i == 0 { vec![] } else { vec![i - 1, i - 1] },
                 })
                 .collect(),
@@ -464,124 +325,16 @@ mod tests {
             sizes: vec![],
             unit_ranks: vec![],
         };
-        let sizes = expressions::<true>(&mut program.exprs).unwrap();
+        let sizes = expressions(&mut program.exprs).unwrap();
         // The second member contributes one default node.
-        assert!(evidence::<true>(&program, &annotations, &sizes).is_ok());
-        program.definitions[0].members.push(member(3));
-        assert!(matches!(
-            evidence::<true>(&program, &annotations, &sizes),
-            Err(LoadError::Representation(
-                "expanded program or evidence exceeds limits"
-            ))
-        ));
-        annotations.members[0].root = 28;
-        assert!(matches!(
-            evidence::<true>(&program, &annotations, &sizes),
-            Err(LoadError::Representation(
-                "expanded program or evidence exceeds limits"
-            ))
-        ));
-        assert!(evidence::<false>(&program, &annotations, &sizes).is_ok());
+        assert!(evidence(&program, &annotations, &sizes).is_ok());
         annotations.members[0].root = 31;
         assert!(matches!(
-            evidence::<false>(&program, &annotations, &sizes),
-            Err(LoadError::Representation(
-                "expanded program or evidence exceeds limits"
-            ))
+            evidence(&program, &annotations, &sizes),
+            Err(LoadError::Representation(UNNUMBERED))
         ));
         program.definitions[0].members.truncate(1);
-        assert!(evidence::<false>(&program, &annotations, &sizes).is_ok());
-
-        // An n-node chain retains 1 + ... + n path units. The last
-        // fitting chain on Wasm has 11,584 nodes.
-        annotations.nodes = (0..11_585usize)
-            .map(|i| AnnNode {
-                rank: 0,
-                layer: 0,
-                length: 0,
-                total: 0,
-                parts: i.checked_sub(1).into_iter().collect(),
-            })
-            .collect();
-        annotations.members[0].root = 11_583;
-        assert!(evidence::<true>(&program, &annotations, &sizes).is_ok());
-        annotations.members[0].root = 11_584;
-        assert!(matches!(
-            evidence::<true>(&program, &annotations, &sizes),
-            Err(LoadError::Representation(
-                "diagnostic paths exceed 32-bit planning workspace"
-            ))
-        ));
-        assert!(evidence::<false>(&program, &annotations, &sizes).is_ok());
-        annotations.members.clear();
-        let mut id = expr;
-        for _ in 1..11_585 {
-            id = program.exprs.intern(Node::First(id));
-        }
-        let sizes = expressions::<true>(&mut program.exprs).unwrap();
-        program.definitions[0].members[0].expr = id - 1;
-        assert!(evidence::<true>(&program, &annotations, &sizes).is_ok());
-        program.definitions[0].members[0].expr = id;
-        assert!(matches!(
-            evidence::<true>(&program, &annotations, &sizes),
-            Err(LoadError::Representation(
-                "diagnostic paths exceed 32-bit planning workspace"
-            ))
-        ));
-        assert!(evidence::<false>(&program, &annotations, &sizes).is_ok());
-    }
-
-    #[test]
-    fn dense_unit_vectors_charge_reserved_columns_and_the_target() {
-        use crate::verified::ir::program::{Definition, Member, Table, UnitRow};
-        let mut exprs = Exprs::new();
-        let expr = exprs.intern(Node::Boolean(true));
-        let target = |n| {
-            Ty::Elem(Elem::Measure(Meas::Dimension(
-                (0..n).map(|i| (i, 1)).collect(),
-            )))
-        };
-        let mut program = Program {
-            definitions: vec![Definition {
-                members: vec![Member {
-                    label: 1,
-                    about: 1,
-                    ty: target(4096),
-                    expr,
-                }],
-                key: vec![],
-                tables: vec![Table {
-                    measure: 0,
-                    rows: (0..8191).map(|name| UnitRow { name, size: expr }).collect(),
-                }],
-            }],
-            measures: (0..4097).map(|_| MeasureDecl::Own).collect(),
-            exprs,
-            root: 0,
-        };
-        // At 4096 columns the 8191 rows and target take exactly 2^29 bytes.
-        assert!(declarations::<true>(&program).is_ok());
-        program.definitions[0].tables[0].measure = 4096;
-        assert!(matches!(
-            declarations::<true>(&program),
-            Err(LoadError::Representation(
-                "unit matrix exceeds 32-bit planning workspace"
-            ))
-        ));
-        assert!(declarations::<false>(&program).is_ok());
-        program.definitions[0].tables[0].measure = 0;
-        program.definitions[0].members[0].ty = target(2049);
-        program.definitions[0].tables[0].rows.push(UnitRow {
-            name: 8191,
-            size: expr,
-        });
-        assert!(matches!(
-            declarations::<true>(&program),
-            Err(LoadError::Representation(
-                "unit matrix exceeds 32-bit planning workspace"
-            ))
-        ));
-        assert!(declarations::<false>(&program).is_ok());
+        assert!(evidence(&program, &annotations, &sizes).is_ok());
     }
 
     #[test]
@@ -611,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn only_nested_bodies_accumulate_saved_bindings() {
+    fn expanded_sizes_count_every_use_of_a_shared_expression() {
         let mut exprs = Exprs::new();
         let truth = exprs.intern(Node::Boolean(true));
         let list = exprs.intern(Node::List(vec![truth], Elem::Boolean));
@@ -623,16 +376,8 @@ mod tests {
         for _ in 0..4096 {
             body = exprs.intern(Node::Any(list, body));
         }
-        let sizes = expressions::<true>(&mut exprs).expect("bounded saved bindings");
-        assert_eq!(sizes.counts[chain], 10002);
-        assert_eq!(sizes.counts[body], 12289);
-        exprs.intern(Node::Any(list, body));
-        assert!(expressions::<false>(&mut exprs).is_ok());
-        assert!(matches!(
-            expressions::<true>(&mut exprs),
-            Err(LoadError::Representation(
-                "nested list bodies exceed 32-bit vector bounds"
-            ))
-        ));
+        let sizes = expressions(&mut exprs).expect("numbered expressions");
+        assert_eq!(sizes[chain], 10002);
+        assert_eq!(sizes[body], 12289);
     }
 }

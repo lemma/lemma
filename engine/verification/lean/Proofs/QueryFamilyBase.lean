@@ -7,10 +7,11 @@ public import Proofs.RankOcc
 /-! The facts of the two worlds that
 the lemmas of a family use, and the tools they share.
 
-`FamWorld w A L` collects them: the world is ranked (part R), typed (part TS), its places that may
-change are its good places that may have a `present` source (`World.IsFix`), and a good place with
-two outcomes may have a `present` source (F1, `QueryPinnedUnique`). Both `Ctx.widening` and
-`Ctx.accepting` are such worlds (`famW_widening`, `famW_accepting`).
+`FamWorld w A` collects them, for a world with late reads (`Late.World`): its late table is within the
+specification, the world is ranked (part R) and typed (part TS), its places that may change are its good
+places that may have a `present` source (`World.IsFix`), and a good place with two outcomes may have a
+`present` source (F1, `QueryPinnedUnique`). `Ctx.widening`, which has no late read, is such a world
+(`famW_widening`).
 
 A place that may have a `present` source is called `Top`. The tools: a memo that gives
 one read a `present` outcome and keeps the others (`upd`), a strict operator with such an operand
@@ -30,49 +31,53 @@ open QueryTwo Rank
 
 /-! ## The worlds -/
 
-/-- What the lemmas of a family use of a world. -/
-structure FamWorld (w : World) (A : Annotations) (L : Limits) : Prop where
-  ranked : RankedWorld w A
-  hyp : TS.Hyp w A L
-  fix : ∀ π, GoodP w A π → (w.Changes π ↔ MayBePresent w π)
-  changes : ∀ π, w.Changes π → MayBePresent w π
-  two : ∀ π, GoodP w A π → Two w π
+/-- What the lemmas of a family use of a world: its late table is within the specification, its
+places are ordered, it is typed (part TS), its places that may change are its good places that may have
+a `present` source, a good place with two outcomes may have one, and a world with late reads has a
+request that supplies nothing, and one with none satisfies the hypotheses of the order. -/
+structure FamWorld (w : Late.World) (A : Annotations) : Prop where
+  sound : w.Sound
+  ranked : Late.RankedWorld w A
+  hyp : TS.Hyp w A
+  fix : ∀ π, Late.GoodP w A π → (w.Changes π ↔ Late.MayBePresent w π)
+  changes : ∀ π, w.Changes π → Late.MayBePresent w π
+  two : ∀ π, Late.GoodP w A π → Two w π
+  noReq : w.cut → ∀ k, w.ctx.req k = none
+  rhyp : ¬ w.cut → Rank.RHyp w A
 
-theorem famW_widening {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
-    FamWorld (c.widening A L) A L where
-  ranked := ranked_widening hS _
-  hyp := TS.hyp_widening hS _
-  fix := fun _ hg => Fix.fix_good (Fix.fix_exists hS)
-    (Fix.good_of_with (w := Ctx.wideningCh c A L (fun _ => False)) (Ch := chOf c A L) hg)
-  changes := fun _ hc => Fix.fix_changes (Fix.fix_exists hS) hc
+theorem famW_widening {c : Ctx} {A : Annotations} (hS : Setup c A) :
+    FamWorld (c.widening A).whole A where
+  sound := Late.whole_sound _
+  ranked := Late.ranked_whole (ranked_widening hS _)
+  hyp := (rhyp_widening hS _).toHyp
+  fix := fun _ hg => (Fix.fix_good (Fix.fix_exists hS)
+    (Fix.good_of_with (w := Ctx.wideningCh c (fun _ => False)) (Ch := chOf c A) hg.1)).trans
+    (Late.mayBePresent_whole _).symm
+  changes := fun _ hc => (Late.mayBePresent_whole _).mpr (Fix.fix_changes (Fix.fix_exists hS) hc)
   two := fun π hg => two_good hS _ π hg
+  noReq := fun h => h.elim
+  rhyp := fun _ => rhyp_widening hS _
 
-theorem famW_accepting {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
-    FamWorld (c.accepting A L) A L where
-  ranked := ranked_accepting hS _
-  hyp := TS.hyp_accepting hS _
-  fix := fun _ hg => Fix.fix_good (Fix.fix_existsA hS)
-    (Fix.good_of_with (w := Ctx.acceptingCh c A L (fun _ => False)) (Ch := chOfA c A L) hg)
-  changes := fun _ hc => Fix.fix_changes (Fix.fix_existsA hS) hc
-  two := fun π hg => two_goodW (ranked_accepting hS _) (instPin_accepting _) π hg
+theorem FamWorld.tops {w : Late.World} {A : Annotations} (F : FamWorld w A) : w.Tops :=
+  fun _ => F.changes
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : Late.World} {A : Annotations}
 
 /-- A good place that may have a `present` source changes (`World.IsFix`). -/
-theorem top_changes (F : FamWorld w A L) {π : Place} (hg : GoodP w A π)
-    (hm : MayBePresent w π) : w.Changes π :=
+theorem top_changes (F : FamWorld w A) {π : Place} (hg : Late.GoodP w A π)
+    (hm : Late.MayBePresent w π) : w.Changes π :=
   (F.fix π hg).mpr hm
 
 /-- **L.1 in a family world**: a good place that may have no `present` source has at most one
 outcome. -/
-theorem pinned (F : FamWorld w A L) {π : Place} (hg : GoodP w A π) (hnp : ¬ MayBePresent w π)
-    {o o' : Outcome} (h : MayOut w π o) (h' : MayOut w π o') : o = o' := by
+theorem pinned (F : FamWorld w A) {π : Place} (hg : Late.GoodP w A π) (hnp : ¬ Late.MayBePresent w π)
+    {o o' : Outcome} (h : Late.MayOut w π o) (h' : Late.MayOut w π o') : o = o' := by
   by_contra hne
   exact hnp (F.two π hg o o' h h' hne)
 
 /-- The memos of a rule whose reads are outcomes of the world. -/
-def Valid (w : World) (M : Memo) (rs : List Place) : Prop :=
-  ∀ r ∈ rs, ∀ o', M r = some o' → MayOut w r o'
+def Valid (w : Late.World) (M : Memo) (rs : List Place) : Prop :=
+  ∀ r ∈ rs, ∀ o', M r = some o' → Late.MayOut w r o'
 
 /-! ## A memo with one read `present` -/
 
@@ -88,7 +93,7 @@ theorem upd_ne {M : Memo} {rs : List Place} {ρ r : Place} {p : Outcome} (hr : r
   simp [upd, hne, hr]
 
 theorem upd_valid {M : Memo} {rs : List Place} {ρ : Place} {p : Outcome} (hv : Valid w M rs)
-    (hp : MayOut w ρ p) : ∀ r, ∀ x, upd M rs ρ p r = some x → MayOut w r x := by
+    (hp : Late.MayOut w ρ p) : ∀ r, ∀ x, upd M rs ρ p r = some x → Late.MayOut w r x := by
   intro r x h
   unfold upd at h
   split_ifs at h with h1 h2
@@ -141,8 +146,11 @@ world, may have a `present` source. -/
 theorem mbp_of_step {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
     (hs : Step w.ctx M π rs o) (he : ¬ π.IsElement)
     (hc : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩)
-    (hv : ∀ r, ∀ x, M r = some x → MayOut w r x) (hp : o.HasPresent) : MayBePresent w π :=
-  ⟨o, MayOut.step (AStep.step hs he hc (hasPresent_depth hp _)) (fun r _ x h => hv r x h), hp⟩
+    (hv : ∀ r, ∀ x, M r = some x → Late.MayOut w r x) (hp : o.HasPresent)
+    (hl : ∀ x, π.expr.through? = some x → w.CutAt π.frame x →
+      rs = [⟨π.frame, x⟩] ∨ ∃ t ks, π.expr = .lookup t ks := by simp [Expr.through?]) : Late.MayBePresent w π :=
+  ⟨o, Late.MayOut.step (Late.AStep.step hs he hc fun x hx hx' =>
+    Late.Short.none (hl x hx hx') (hasPresent_noValue hp)) (fun r _ x h => hv r x h), hp⟩
 
 /-! ## Places whose outcomes only their rule gives -/
 
@@ -150,17 +158,18 @@ theorem stepOnly_key {π : Place} (hbind : ∀ k, π.expr ≠ .binder k)
     (hgiv : ∀ l fb, π.expr ≠ .given l fb)
     (hpick : π.expr.picksFrom? = none) (hprod : ∀ l b, π.expr ≠ .product l b)
     (hch : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩)
-    (hsteps : ∀ M M' rs rs' o o', AStep w M π rs o → Valid w M rs → AStep w M' π rs' o' →
+    (hcut : ∀ x, π.expr.through? = some x → ¬ w.CutAt π.frame x)
+    (hsteps : ∀ M M' rs rs' o o', Late.AStep w M π rs o → Valid w M rs → Late.AStep w M' π rs' o' →
       Valid w M' rs' → o = o' ∧ ¬ o.HasPresent) :
-    ∀ {π' : Place} {o : Outcome}, MayOut w π' o → π' = π →
-      ∃ M rs, AStep w M π rs o ∧ Valid w M rs
+    ∀ {π' : Place} {o : Outcome}, Late.MayOut w π' o → π' = π →
+      ∃ M rs, Late.AStep w M π rs o ∧ Valid w M rs
   | _, _, .step hA hr, rfl => ⟨_, _, hA, hr⟩
   | _, _, .free h₁ hp _, rfl => by
-    obtain ⟨M, rs, hA, hr⟩ := stepOnly_key hbind hgiv hpick hprod hch hsteps h₁ rfl
+    obtain ⟨M, rs, hA, hr⟩ := stepOnly_key hbind hgiv hpick hprod hch hcut hsteps h₁ rfl
     exact absurd hp (hsteps _ _ _ _ _ _ hA hr hA hr).2
   | _, _, .split h₁ h₂ hne _, rfl => by
-    obtain ⟨M, rs, hA, hr⟩ := stepOnly_key hbind hgiv hpick hprod hch hsteps h₁ rfl
-    obtain ⟨M', rs', hA', hr'⟩ := stepOnly_key hbind hgiv hpick hprod hch hsteps h₂ rfl
+    obtain ⟨M, rs, hA, hr⟩ := stepOnly_key hbind hgiv hpick hprod hch hcut hsteps h₁ rfl
+    obtain ⟨M', rs', hA', hr'⟩ := stepOnly_key hbind hgiv hpick hprod hch hcut hsteps h₂ rfl
     exact absurd (hsteps _ _ _ _ _ _ hA hr hA' hr').1 hne.1
   | _, _, .opened .., rfl => absurd rfl (hgiv _ _)
   | _, _, .unknown ⟨k, hk, _⟩ _, rfl => absurd hk (hbind k)
@@ -169,6 +178,7 @@ theorem stepOnly_key {π : Place} (hbind : ∀ k, π.expr ≠ .binder k)
   | _, _, .pickFree hx .., rfl => by simp_all
   | _, _, .product .., rfl => absurd rfl (hprod _ _)
   | _, _, .changing hb hc _, rfl => absurd hc (hch _ _ hb)
+  | _, _, .lateMember hl .., rfl => absurd hl (hcut _ rfl)
 
 /-- A place that is no binder, no `given`, no pick and no `product`, whose list (if it is a list
 operator) does not change, and whose rules all give one outcome with no `present` source, may have
@@ -176,18 +186,19 @@ no `present` source: `free` needs one, and `split` two outcomes that are apart. 
 theorem stepOnly {π : Place} (hbind : ∀ k, π.expr ≠ .binder k) (hgiv : ∀ l fb, π.expr ≠ .given l fb)
     (hpick : π.expr.picksFrom? = none) (hprod : ∀ l b, π.expr ≠ .product l b)
     (hch : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩)
-    (hsteps : ∀ M M' rs rs' o o', AStep w M π rs o → Valid w M rs → AStep w M' π rs' o' →
+    (hcut : ∀ x, π.expr.through? = some x → ¬ w.CutAt π.frame x)
+    (hsteps : ∀ M M' rs rs' o o', Late.AStep w M π rs o → Valid w M rs → Late.AStep w M' π rs' o' →
       Valid w M' rs' → o = o' ∧ ¬ o.HasPresent) :
-    ¬ MayBePresent w π := by
+    ¬ Late.MayBePresent w π := by
   rintro ⟨o, ho, hp⟩
-  obtain ⟨M, rs, hA, hr⟩ := stepOnly_key hbind hgiv hpick hprod hch hsteps ho rfl
+  obtain ⟨M, rs, hA, hr⟩ := stepOnly_key hbind hgiv hpick hprod hch hcut hsteps ho rfl
   exact (hsteps _ _ _ _ _ _ hA hr hA hr).2 hp
 
 /-! ## Types: a place of an element type has no list -/
 
 /-- Every binder of a scope of an occurrence is of an element type. -/
-theorem occ_scope_elem {P : Program} {d : Nat} {Γ : Scope} {ns : List Nat} {e : Expr} {a : Ann}
-    (h : Occ P A d Γ ns e a) : ∀ T ∈ Γ.binders, ∃ E, T = .elem E := by
+theorem occ_scope_elem {P : Program} {d : Nat} {Γ : Scope} {e : Expr} {a : Ann}
+    (h : Occ P A d Γ e a) : ∀ T ∈ Γ.binders, ∃ E, T = .elem E := by
   induction h with
   | member => simp
   | size => simp
@@ -203,18 +214,18 @@ theorem occ_scope_elem {P : Program} {d : Nat} {Γ : Scope} {ns : List Nat} {e :
   | fallback _ _ ih => exact ih
 
 /-- A good place is a well-typed place of the world. -/
-theorem good_placeTyW {π : Place} (hg : GoodP w A π) :
-    ∃ d Γ ns a, PlaceTyW w.ctx.prog A π d Γ ns a := by
-  obtain ⟨⟨r, l, d, Γ, ns, ops, a, -, hocc, hfr, -⟩, -⟩ := hg
-  exact ⟨d, Γ, ns, a, hocc.toOcc, hfr⟩
+theorem good_placeTyW {π : Place} (hg : Late.GoodP w A π) :
+    ∃ d Γ a, PlaceTyW w.ctx.prog A π d Γ a := by
+  obtain ⟨⟨⟨r, l, d, Γ, ops, a, -, hocc, hfr, -⟩, -⟩, -⟩ := hg
+  exact ⟨d, Γ, a, hocc.toOcc, hfr⟩
 
 theorem sub_elem {E : Elem} {T : Ty} (h : Ty.Sub (.elem E) T) : ∃ E', T = .elem E' := by
   cases h with
   | refl => exact ⟨E, rfl⟩
   | elem => exact ⟨_, rfl⟩
 
-theorem valTyW_elem_asList {P : Program} {Φ : Frame} {v : Value} {E : Elem} {n : Nat}
-    (h : ValTyW P A Φ v (.elem E) n) : v.asList? = none := by
+theorem valTyW_elem_asList {P : Program} {Φ : Frame} {v : Value} {E : Elem}
+    (h : ValTyW P A Φ v (.elem E)) : v.asList? = none := by
   cases h with
   | scalar h =>
     cases v <;> cases E <;> simp_all [Value.OfElem, Value.asList?]
@@ -222,19 +233,19 @@ theorem valTyW_elem_asList {P : Program} {Φ : Frame} {v : Value} {E : Elem} {n 
   | row => rfl
 
 /-- A good place whose expression has only types of an element has no list or table. -/
-theorem noList_of_elem (H : TS.Hyp w A L) {π : Place} (hg : GoodP w A π)
+theorem noList_of_elem (S : w.Sound) (H : TS.Hyp w A) {π : Place} (hg : Late.GoodP w A π)
     (hne : ¬ π.expr.IsSizeOf)
     (hT : ∀ Γ T, (∀ T ∈ Γ.binders, ∃ E, T = .elem E) → TypedP w.ctx.prog Γ π.expr T →
       ∃ E, T = .elem E)
-    {v : Value} (h : MayOut w π (.val v)) : v.asList? = none := by
+    {v : Value} (h : Late.MayOut w π (.val v)) : v.asList? = none := by
   by_cases hr : v.Rigid
   · exact hr.asList_none
-  obtain ⟨d, Γ, ns, a, hP⟩ := good_placeTyW hg
-  obtain ⟨T, hTy⟩ := infra.occTyped w.ctx A L d Γ ns π.expr a H.setup hP.1 hne
+  obtain ⟨d, Γ, a, hP⟩ := good_placeTyW hg
+  obtain ⟨T, hTy⟩ := infra.occTyped w.ctx A d Γ π.expr a H.setup hP.1 hne
   obtain ⟨T', hs, hTP⟩ := Typed.principal hTy
   obtain ⟨E, rfl⟩ := hT Γ T' (occ_scope_elem hP.1) hTP
   obtain ⟨E', rfl⟩ := sub_elem hs
-  exact valTyW_elem_asList (TS.mayOut_ok H h v rfl hr d Γ ns a hP _ hTy)
+  exact valTyW_elem_asList (TS.mayOut_ok H (h.sound S) v rfl hr d Γ a hP _ hTy)
 
 end Family
 

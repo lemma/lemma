@@ -431,7 +431,7 @@ theorem unit_below (O : Below w A C κ) {f : Key × Nat × Nat × Int} {rs : Lis
       exact ih.1.frame _
 
 theorem supplied_below (O : Below w A C κ) {Φ : Frame} {l : Nat} {m : MemberDecl} {o : Outcome}
-    (h : Supplied w.ctx w.rowLimit Φ l m.ty o) : HoldO C o := by
+    (h : Supplied w Φ l m.ty o) : HoldO C o := by
   cases h with
   | shape => exact HoldO.raise _ _ _
   | rows hT hN =>

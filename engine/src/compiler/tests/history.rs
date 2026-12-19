@@ -21,10 +21,6 @@ rule some: 0 unless staff -> any qualifies then 1
 rule every: 0 unless staff -> all exempt then 1";
 
 fn payroll(source: &str, rule: &str) -> ExecutionPlan {
-    payroll_with_limits(source, rule, LIMITS)
-}
-
-fn payroll_with_limits(source: &str, rule: &str, limits: Limits) -> ExecutionPlan {
     let a = compile_history(
         "payroll.lemma",
         source,
@@ -39,12 +35,11 @@ fn payroll_with_limits(source: &str, rule: &str, limits: Limits) -> ExecutionPla
             shared: &[],
             consumer: None,
         },
-        limits,
         &ResourceLimits::default(),
     )
     .expect("payroll");
     let saved = a.into_bytes().expect("save payroll");
-    ExecutionPlan::from_bytes(&saved, saved.len(), limits).expect("reload payroll")
+    ExecutionPlan::from_bytes(&saved, saved.len()).expect("reload payroll")
 }
 
 fn field(month: u32, pos: usize, name: &str) -> Vec<Segment> {
@@ -103,7 +98,10 @@ fn filters_and_direct_reads_keep_the_selected_employee() {
                 vec![(date(2026, 1), date(2027, 1), 0)]
             };
             assert_eq!(periods(&p, &mut a), want, "{rule}");
-            let reads = a.explain(label(&p, "total")).expect("payroll reads");
+            let reads = a
+                .explain(label(&p, "total"))
+                .unwrap()
+                .expect("payroll reads");
             let heap = a.heap();
             let consulted = reads.iter().any(|e| {
                 let path = path_segments(
@@ -257,7 +255,7 @@ fn only_missing_eligibility_of_a_selected_row_prevents_discovery() {
     for name in ["total", "periods"] {
         let l = label(&p, name);
         assert!(matches!(a.outcome(l), Some(Outcome::Violation(_))));
-        let (needed, _) = a.query(l).expect("unknown eligibility");
+        let (needed, _) = a.query(l).unwrap().expect("unknown eligibility");
         assert!(needed.spells(&p.key(&field(1, 2, "eligible")).expect("selected")));
         assert!(!needed.spells(&p.key(&field(1, 1, "eligible")).expect("filtered")));
     }
@@ -354,7 +352,10 @@ rule higher: 0 unless charges -> any > 10 then 1";
             assert_eq!(keys.len(), 2);
             let marker = &keys[1];
             assert_eq!(p.caller_path(marker).expect("public key"), path);
-            let (_, known) = replaced.query(label(&p, "total")).expect("dependencies");
+            let (_, known) = replaced
+                .query(label(&p, "total"))
+                .unwrap()
+                .expect("dependencies");
             assert!(known.spells(marker));
             let mut private = Input::default();
             private.supply(marker.clone(), ReqVal::Bool(false));
@@ -556,7 +557,6 @@ rule charge: 0 unless clock > 09:00 then 20";
                 shared: &["clock"],
                 consumer: None,
             },
-            LIMITS,
             &ResourceLimits::default(),
         )
         .expect("shared time")
@@ -639,7 +639,7 @@ fn partially_and_wholly_uncovered_intervals_report_the_requested_start() {
                 small_integer(&num_of(a.heap(), lower).expect("start")),
                 Some(i128::from(date(2026, 1) / 1_000_000))
             );
-            let reads = a.explain(rule).expect("coverage");
+            let reads = a.explain(rule).unwrap().expect("coverage");
             let heap = a.heap();
             assert!(reads.iter().all(|e| path_segments(
                 heap,
@@ -675,7 +675,7 @@ rule payroll: 0 unless staff -> any positive then 1";
         panic!("periods must depend only on eligibility")
     };
     assert_eq!(crate::runtime::eval::cells::list_len(a.heap(), id), Some(2));
-    let Some(Outcome::Val(start)) = a.outcome_at(&period_path(2, "start")) else {
+    let Some(Outcome::Val(start)) = a.outcome_at(&period_path(2, "start")).unwrap() else {
         panic!("July")
     };
     assert_eq!(
@@ -789,7 +789,7 @@ rule tax: 30"
             panic!("March is unconditional")
         };
         assert_eq!(crate::runtime::eval::cells::list_len(a.heap(), id), Some(2));
-        let Some(Outcome::Val(second)) = a.outcome_at(&period_path(2, "amount")) else {
+        let Some(Outcome::Val(second)) = a.outcome_at(&period_path(2, "amount")).unwrap() else {
             panic!("known second period")
         };
         assert_eq!(
@@ -804,7 +804,12 @@ rule tax: 30"
                 Segment::Member("eligible".into()),
             ])
             .expect("eligibility");
-        assert!(a.query(total).expect("missing eligibility").0.spells(&key));
+        assert!(a
+            .query(total)
+            .unwrap()
+            .expect("missing eligibility")
+            .0
+            .spells(&key));
     }
 }
 
@@ -819,10 +824,6 @@ data staff: employee list
 rule recent: staff -> where(joined in past calendar month) -> count
 rule service: staff -> sum ((joined...ended) as month as number)
 rule days: staff -> sum (((joined + 1 month + 1 day) - joined) / 1 day)";
-    let limits = Limits {
-        steps: 50_000,
-        ..LIMITS
-    };
     let p = compile(
         "return.lemma",
         source,
@@ -831,11 +832,10 @@ rule days: staff -> sum (((joined + 1 month + 1 day) - joined) / 1 day)";
             name: "annual_return",
             instant: 0,
         },
-        limits,
         &ResourceLimits::default(),
     )
     .expect("calendar calls")
-    .load(limits)
+    .load()
     .expect("calendar plan");
     let key = |pos, name: &str| {
         p.key(&[
@@ -852,7 +852,10 @@ rule days: staff -> sum (((joined + 1 month + 1 day) - joined) / 1 day)";
     );
     let mut partial = p.evaluate(missing).expect("missing dates");
     for rule in ["days", "service", "recent"] {
-        let (needed, _) = partial.query(label(&p, rule)).expect("calendar inputs");
+        let (needed, _) = partial
+            .query(label(&p, rule))
+            .unwrap()
+            .expect("calendar inputs");
         assert!(needed.spells(&key(1, "joined")), "{rule}");
     }
     let mut input = Input::default();
@@ -885,14 +888,7 @@ uses allowance
 spec annual_return
 data staff: employee list
 rule payroll: staff -> sum (payments -> where(issued >= staff.joined + 1 month) -> sum staff.allowance.amount)";
-    let p = payroll_with_limits(
-        source,
-        "payroll",
-        Limits {
-            steps: 50_000,
-            ..LIMITS
-        },
-    );
+    let p = payroll(source, "payroll");
     for active in [true, false] {
         let mut input = Input::default();
         for month in [1, 7] {
@@ -948,7 +944,6 @@ rule days: current_tax.elapsed + prior.elapsed + chosen.elapsed",
             name: "annual_return",
             instant: july,
         },
-        LIMITS,
         &ResourceLimits::default(),
     )
     .expect("three selection domains");
@@ -970,7 +965,7 @@ rule days: current_tax.elapsed + prior.elapsed + chosen.elapsed",
     };
     let mut partial = p.evaluate(request()).expect("missing clocks");
     let days = label(&p, "days");
-    let needed = partial.query(days).expect("demand").0;
+    let needed = partial.query(days).unwrap().expect("demand").0;
     let mut input = request();
     for (name, instant) in [("prior", july), ("chosen", june), ("current_tax", june)] {
         let path = now(name);
@@ -991,7 +986,7 @@ rule days: current_tax.elapsed + prior.elapsed + chosen.elapsed",
     ] {
         let l = label(&p, rule);
         assert_eq!(integer(&a, l), amount);
-        let reads = a.trace(l).expect("selected versions");
+        let reads = a.trace(l).unwrap().expect("selected versions");
         for (spec, start) in [("tariff", date(version, 1)), ("adjustment", date(2023, 4))] {
             assert!(
                 reads.iter().any(|entry| entry.identity.name == spec
@@ -1030,8 +1025,8 @@ rule payroll: staff -> sum payable";
     );
     let mut a = p.evaluate(Input::default()).expect("missing dates");
     let filing = p.key(&[Segment::Member("filing".into())]).expect("filing");
-    let worked = a.query(label(&p, "worked")).expect("employees").0;
-    let payroll = a.query(label(&p, "payroll")).expect("contracts").0;
+    let worked = a.query(label(&p, "worked")).unwrap().expect("employees").0;
+    let payroll = a.query(label(&p, "payroll")).unwrap().expect("contracts").0;
     assert!(worked.spells(&filing));
     assert!(payroll.spells(&filing));
     let mut input = Input::default();
@@ -1100,7 +1095,6 @@ rule payable: periods -> sum version.tax";
                 ..selection
             }),
         },
-        LIMITS,
         &ResourceLimits::default(),
     )
     .expect("clipped contributions");
@@ -1141,8 +1135,8 @@ rule payable: periods -> sum version.tax";
         };
         assert_eq!(periods(&p, &mut a), expected);
         assert_eq!(integer(&a, payable), expected.iter().map(|t| t.2).sum());
-        let (needed, known) = a.query(payable).expect("period demand");
-        let trace = a.trace(payable).expect("contribution reads");
+        let (needed, known) = a.query(payable).unwrap().expect("period demand");
+        let trace = a.trace(payable).unwrap().expect("contribution reads");
         assert_eq!(
             trace.iter().any(|e| e.identity.name == "allowance"),
             children
@@ -1152,7 +1146,8 @@ rule payable: periods -> sum version.tax";
             children
         );
         for (pos, (start, _, _)) in expected.into_iter().enumerate() {
-            let Some(Outcome::Val(v)) = a.outcome_at(&period_path(pos + 1, "version")) else {
+            let Some(Outcome::Val(v)) = a.outcome_at(&period_path(pos + 1, "version")).unwrap()
+            else {
                 panic!("selected version")
             };
             let h = a.heap();
@@ -1214,7 +1209,6 @@ rule tax: 0 unless children then credit";
             periods: "credits",
             total: "credit_total",
         }],
-        LIMITS,
         &ResourceLimits::default(),
     )
     .expect("two calculations");
@@ -1262,7 +1256,7 @@ rule tax: 0 unless children then credit";
             }
         }
         for (rule, read) in [(direct, true), (tax, children == Some(true))] {
-            let trace = a.trace(rule).expect("consultations");
+            let trace = a.trace(rule).unwrap().expect("consultations");
             assert_eq!(trace.iter().any(|e| e.identity.name == "allowance"), read);
             assert_eq!(
                 trace.iter().any(|e| e.instance.first() == Some(&march)),
@@ -1436,7 +1430,7 @@ rule subtotal: duty + charge + (components -> sum components.subtotal)"
             vec![(jan, jul, 30), (jul, end, 40)]
         };
         assert_eq!(periods(&p, &mut a), expected);
-        let trace = a.trace(label(&p, "total")).expect("demand");
+        let trace = a.trace(label(&p, "total")).unwrap().expect("demand");
         assert_eq!(trace.iter().any(|e| e.identity.name == "levy"), two);
     }
 }
@@ -1469,7 +1463,7 @@ rule score: 1 unless qualifies then 0",
             );
             let mut a = p.evaluate(input).expect("component charges");
             assert_eq!(periods(&p, &mut a), expected);
-            let trace = a.trace(label(&p, "total")).expect("demand");
+            let trace = a.trace(label(&p, "total")).unwrap().expect("demand");
             assert_eq!(
                 trace.iter().any(|e| e.identity.name == "levy"),
                 first == "taxable"

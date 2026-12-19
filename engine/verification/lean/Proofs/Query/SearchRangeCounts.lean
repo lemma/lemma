@@ -16,7 +16,7 @@ open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.TS Lemma.Ir.QueryDepthW.Family
 open Lemma.Ir.OutcomeReach
 
 variable {P : Program} {A : Annotations} {N : Nat} {o : Room.Occ}
-  {w : World} {π : Place} {L : Limits}
+  {w : World} {π : Place}
 
 theorem good_site (good : GoodP w A π) (ordinary : ¬ π.expr.IsSizeOf) (N : Nat) :
     ∃ o ∈ occs w.ctx.prog A N, o.e = π.expr ∧
@@ -34,11 +34,11 @@ theorem good_site (good : GoodP w A π) (ordinary : ¬ π.expr.IsSizeOf) (N : Na
   have ax : x.a = a := congrArg (fun t => t.2.2) eq
   exact ⟨x, mem, ex, d, Γ, ns, ax.symm ▸ occ.toOcc, frame⟩
 
-theorem good_operand (hyp : Hyp w A L) (good : GoodP w A π) (ordinary : ¬ π.expr.IsSizeOf)
+theorem good_operand (hyp : Hyp w A) (good : GoodP w A π) (ordinary : ¬ π.expr.IsSizeOf)
     {v ts} (may : MayOut w π (.val v)) (list : v.asList? = some ts) (N : Nat) :
     ∃ o ∈ occs w.ctx.prog A N, ts.length ≤ o.a.length := by
   obtain ⟨x, mem, -, d, Γ, ns, typed⟩ := good_site good ordinary N
-  obtain ⟨T, ty⟩ := infra.occTyped w.ctx A L d Γ ns π.expr x.a hyp.setup typed.1 ordinary
+  obtain ⟨T, ty⟩ := infra.occTyped w.ctx A d Γ ns π.expr x.a hyp.setup typed.1 ordinary
   exact ⟨x, mem, (valTyW_elems (mayOut_ok hyp may v rfl
     (not_rigid_of_asList list) d Γ ns x.a typed T ty) list).1⟩
 

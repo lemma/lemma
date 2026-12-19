@@ -199,24 +199,14 @@ theorem finC_chains_of_len (hR : RankedWorld w A) {B : Nat} (hB : finChainLen w 
 end Chains
 
 /-- (c) The chains of the widening world are at most `finCBound` long. -/
-theorem fin_chainLen_widening {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
-    finChainLen (c.widening A L) A (finCBound (c.widening A L)) :=
-  finC_chainLen (ranked_widening hS _) (hS.ann ▸ hS.planned.haccepted.hshaped) (hS.ann ▸ hS.planned.haccepted.hscope) hS.ann
-
-/-- (c) The chains of the accepting world are at most `finCBound` long. -/
-theorem fin_chainLen_accepting {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
-    finChainLen (c.accepting A L) A (finCBound (c.accepting A L)) :=
-  finC_chainLen (ranked_accepting hS _) (hS.ann ▸ hS.planned.haccepted.hshaped) (hS.ann ▸ hS.planned.haccepted.hscope) hS.ann
+theorem fin_chainLen_widening {c : Ctx} {A : Annotations} (hS : Setup c A) :
+    finChainLen (c.widening A) A (finCBound (c.widening A)) :=
+  finC_chainLen (ranked_widening hS _) (hS.ann ▸ hS.planned.hshaped) (hS.ann ▸ hS.planned.hscope) hS.ann
 
 /-- (c) The chains of the widening world are finitely many. -/
-theorem fin_chains_widening {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
-    finChains (c.widening A L) A :=
+theorem fin_chains_widening {c : Ctx} {A : Annotations} (hS : Setup c A) :
+    finChains (c.widening A) A :=
   finC_chains_of_len (ranked_widening hS _) (fin_chainLen_widening hS)
-
-/-- (c) The chains of the accepting world are finitely many. -/
-theorem fin_chains_accepting {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
-    finChains (c.accepting A L) A :=
-  finC_chains_of_len (ranked_accepting hS _) (fin_chainLen_accepting hS)
 
 end Rank
 

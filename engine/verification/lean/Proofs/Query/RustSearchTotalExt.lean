@@ -1,6 +1,7 @@
 module
 public import Proofs.Query.RustSearchTotalRest
 public import Proofs.Query.RustSearchFold
+public import Proofs.Query.MetMemo
 
 /-! The extension: a memo `N` (the memo of a node of the search)
 is extended at every place it has not by an outcome that the rule of the place gives from any memo
@@ -15,14 +16,9 @@ namespace Lemma.Ir.QueryDepthW.TS
 
 open Classical Lemma.Link
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : Late.World} {A : Annotations}
 
 /-! ## The extension -/
-
-/-- An outcome that the rule of a place gives from every memo, reading nothing, of bounded
-dimension, at a place that is no unknown element. -/
-def StepFree (c : Ctx) (ρ : Place) (o : Outcome) : Prop :=
-  ¬ ρ.IsElement ∧ o.DimBounded ∧ ∀ M, Step c M ρ [] o
 
 /-- The outcome the extension gives a place: one of `StepFree`, else a violation. -/
 noncomputable def fill (c : Ctx) (ρ : Place) : Outcome :=
@@ -83,23 +79,23 @@ theorem dim_of_not_rigid {v : Value} (h : ¬ v.Rigid) : v.DimBounded := by
   | _ => simp [Value.DimBounded]
 
 /-- A value typed at a well-typed place that is no size is of bounded dimension. -/
-theorem dim_of_outAll (H : Hyp w A L) {ρ : Place} {v : Value} (hv : OutAll w A ρ v) {d : Nat}
-    {Γ : Scope} {ns : List Nat} {a : Ann} (hP : PlaceTyW w.ctx.prog A ρ d Γ ns a)
+theorem dim_of_outAll (H : Hyp w A) {ρ : Place} {v : Value} (hv : OutAll w A ρ v) {d : Nat}
+    {Γ : Scope} {a : Ann} (hP : PlaceTyW w.ctx.prog A ρ d Γ a)
     (hs : ¬ ρ.expr.IsSizeOf) : v.DimBounded := by
-  obtain ⟨T, hT⟩ := infra.occTyped w.ctx A L d Γ ns ρ.expr a H.setup hP.1 hs
-  exact valTyW_dimBounded (hv d Γ ns a hP T hT) (typed_wf H hP hT)
+  obtain ⟨T, hT⟩ := infra.occTyped w.ctx A d Γ ρ.expr a H.setup hP.1 hs
+  exact valTyW_dimBounded (hv d Γ a hP T hT) (typed_wf H hP hT)
 
 /-- What a rule gives from every memo reading nothing is typed. -/
-theorem stepFree_typed (H : Hyp w A L) {ρ : Place} {v : Value} (h : StepFree w.ctx ρ (.val v)) :
+theorem stepFree_typed (H : Hyp w A) {ρ : Place} {v : Value} (h : StepFree w.ctx ρ (.val v)) :
     OutAll w A ρ v := by
   have hs := h.2.2 (fun _ => none)
   by_cases hr : v.Rigid
   · exact rigidStepTS H _ ρ [] v hs h.1 hr (fun _ _ h => by cases h) (fun _ _ _ h => by cases h)
-  · intro d Γ ns a hP T hT
-    exact (step_ok H hs h.1 (by simp)).2 v rfl hr d Γ ns a hP T hT
+  · intro d Γ a hP T hT
+    exact (step_ok H hs h.1 (by simp)).2 v rfl hr d Γ a hP T hT
 
 /-- The extension at a place it fills is typed. -/
-theorem fill_typed (H : Hyp w A L) {ρ : Place} {v : Value} (h : fill w.ctx ρ = .val v) :
+theorem fill_typed (H : Hyp w A) {ρ : Place} {v : Value} (h : fill w.ctx ρ = .val v) :
     OutAll w A ρ v := by
   rcases fill_cases w.ctx ρ with hf | hf
   · rw [h] at hf; exact stepFree_typed H hf
@@ -222,7 +218,7 @@ theorem NodeOk.size_ext {c : Ctx} {N : Memo} (h : NodeOk c N) : SizeMemo (extend
     simp [Ctx.raise] at h'
 
 /-- The extension is typed where `N` is (`hty`, at the places `Q`). -/
-theorem extend_typed (H : Hyp w A L) {N : Memo} {Q : Place → Prop}
+theorem extend_typed (H : Hyp w A) {N : Memo} {Q : Place → Prop}
     (hty : ∀ ρ v, N ρ = some (.val v) → Q ρ → OutAll w A ρ v) :
     ∀ ρ v, extend w.ctx N ρ = some (.val v) → Q ρ → OutAll w A ρ v := by
   intro ρ v hv hq
@@ -232,14 +228,14 @@ theorem extend_typed (H : Hyp w A L) {N : Memo} {Q : Place → Prop}
 
 theorem memoTyW_of_outAll {M : Memo} (h : ∀ ρ v, M ρ = some (.val v) → OutAll w A ρ v) :
     MemoTyW w.ctx.prog A M :=
-  fun ρ v hv d Γ ns a hP T hT => h ρ v hv d Γ ns a hP T hT
+  fun ρ v hv d Γ a hP T hT => h ρ v hv d Γ a hP T hT
 
 /-! ## The step over the extension -/
 
 /-- A step whose outcome, a value, is typed when rigid, is of bounded dimension. -/
-theorem step_dim (H : Hyp w A L) {M : Memo} (hM : MemoTyW w.ctx.prog A M) (hlit : LitMemo M)
+theorem step_dim (H : Hyp w A) {M : Memo} (hM : MemoTyW w.ctx.prog A M) (hlit : LitMemo M)
     {π : Place} {rs : List Place} {o : Outcome} (h : Step w.ctx M π rs o) (hel : ¬ π.IsElement)
-    {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann} (hP : PlaceTyW w.ctx.prog A π d Γ ns a)
+    {d : Nat} {Γ : Scope} {a : Ann} (hP : PlaceTyW w.ctx.prog A π d Γ a)
     (hs : ¬ π.expr.IsSizeOf) : o.DimBounded := by
   cases o with
   | violation => simp [Outcome.DimBounded]
@@ -250,17 +246,19 @@ theorem step_dim (H : Hyp w A L) {M : Memo} (hM : MemoTyW w.ctx.prog A M) (hlit 
 
 /-- The families of the places that `search` steps: those of `abstract_step` (`Searched`) and `map`
 (`body_operator` of `astep/lists.rs`), the folded makers (`Folded`), `first` and `last` (`end`
-of `astep/lists.rs`), and `lookup` (`lookup` of `astep/lists.rs`). -/
+of `astep/lists.rs`), `lookup` (`lookup` of `astep/lists.rs`), and `unique` and `index` (`keyed` of
+`astep/lists.rs`). -/
 def SearchFam (e : Expr) : Prop :=
   (AbsStep.Searched e ∨ ∃ l b, e = .map l b) ∨ AbsStep.Folded e ∨ (∃ l, e = .first l) ∨
-    (∃ l, e = .last l) ∨ ∃ t ks, e = .lookup t ks
+    (∃ l, e = .last l) ∨ (∃ t ks, e = .lookup t ks) ∨ (∃ l, e = .unique l ∨ e = .index l) ∨
+    ∃ l b, e = .filter l b ∨ (∃ dir, e = .sort l b dir) ∨ (∃ ty, e = .sum l b ty) ∨ e = .product l b
 
 /-- **The step over the extension**, for the families that `search` steps but `choose` and the size
 of a unit: a typed memo `N` of a node (`NodeOk`) has an extension with a step at a well-typed place,
 of bounded dimension. -/
-theorem ext_step (H : Hyp w A L) {N : Memo} (hN : NodeOk w.ctx N)
+theorem ext_step (H : Hyp w A) {N : Memo} (hN : NodeOk w.ctx N)
     (hty : ∀ ρ v, N ρ = some (.val v) → OutAll w A ρ v) {π : Place} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} (hP : PlaceTyW w.ctx.prog A π d Γ ns a) (hel : ¬ π.IsElement)
+    {a : Ann} (hP : PlaceTyW w.ctx.prog A π d Γ a) (hel : ¬ π.IsElement)
     (hfam : SearchFam π.expr)
     (hc : ∀ dd bs ty, π.expr ≠ .choose dd bs ty) (hs : ¬ π.expr.IsSizeOf) :
     ∃ rs o, Step w.ctx (extend w.ctx N) π rs o ∧ o.DimBounded := by
@@ -305,17 +303,27 @@ theorem ext_step (H : Hyp w A L) {N : Memo} (hN : NodeOk w.ctx N)
     obtain ⟨rs, o, h, -⟩ := stepG_iter (worldReads H htot hM (fun _ _ he => by cases he)
       (fun _ he => by cases he) hP hs) trivial
     exact ⟨rs, o, h⟩
+  | filter | sort =>
+    obtain ⟨rs, o, h, -⟩ := stepG_iter (worldReads H htot hM (fun _ _ he => by cases he)
+      (fun _ he => by cases he) hP hs) trivial
+    exact ⟨rs, o, h⟩
+  | sum | product =>
+    obtain ⟨rs, o, h, -⟩ := stepG_fold (worldReads H htot hM (fun _ _ he => by cases he)
+      (fun _ he => by cases he) hP hs) trivial
+    exact ⟨rs, o, h⟩
   | lookup =>
     obtain ⟨rs, o, h, -⟩ := ProgressKeyed.stepG_lookup (worldReads H htot hM
       (fun _ _ he => by cases he) (fun _ he => by cases he) hP hs)
     exact ⟨rs, o, h⟩
+  | unique => exact total_keyed H htot hM (Or.inl rfl) hP
+  | index => exact total_keyed H htot hM (Or.inr rfl) hP
   | _ => simp [SearchFam, AbsStep.Searched, AbsStep.Folded] at hfam
 
 /-- **The step of `choose` over the extension**: `N` holds booleans at the conditions (`hB`) and
 values of bounded dimension (`hdim`). -/
-theorem ext_step_choose (H : Hyp w A L) {N : Memo} (hdim : DimMemo N) {Φ : Frame} {dd : Expr}
-    {bs : List (Expr × Expr)} {ty : Ty} {d : Nat} {Γ : Scope} {ns : List Nat} {a : Ann}
-    (hP : PlaceTyW w.ctx.prog A ⟨Φ, .choose dd bs ty⟩ d Γ ns a)
+theorem ext_step_choose (H : Hyp w A) {N : Memo} (hdim : DimMemo N) {Φ : Frame} {dd : Expr}
+    {bs : List (Expr × Expr)} {ty : Ty} {d : Nat} {Γ : Scope} {a : Ann}
+    (hP : PlaceTyW w.ctx.prog A ⟨Φ, .choose dd bs ty⟩ d Γ a)
     (hB : ∀ b ∈ bs, ∀ v, N ⟨Φ, b.1⟩ = some (.val v) → ∃ x : Bool, v = .bool x) :
     ∃ rs o, Step w.ctx (extend w.ctx N) ⟨Φ, .choose dd bs ty⟩ rs o ∧ o.DimBounded := by
   obtain ⟨T0, hT0⟩ := typedP_of H hP (by simp [Expr.IsSizeOf])
@@ -329,7 +337,7 @@ theorem ext_step_choose (H : Hyp w A L) {N : Memo} (hdim : DimMemo N) {Φ : Fram
         simp only [Expr.parts, List.mem_cons, List.mem_flatMap]
         exact Or.inr ⟨b, hb, Or.inl rfl⟩
       obtain ⟨pa, hpa⟩ := occ_part H hP.1 rfl (by simp [Expr.IsGiven]) hp
-      have h := valTyW_ofElem (fill_typed H h'.symm d Γ ns pa ⟨hpa, hP.2⟩ _ (hc b hb))
+      have h := valTyW_ofElem (fill_typed H h'.symm d Γ pa ⟨hpa, hP.2⟩ _ (hc b hb))
         (by simp [Elem.NoInstance])
       cases v <;> simp [Value.OfElem] at h
       exact ⟨_, rfl⟩
@@ -362,8 +370,8 @@ theorem ext_step_andOr {N : Memo} {Φ : Frame} {e : Expr}
     · cases h with
       | «or» _ ho => obtain ⟨x, rfl⟩ := junction_val ho; simp [Outcome.DimBounded, Value.DimBounded]
 
-theorem magnitude_of_sizeTyW {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {m n : Nat}
-    (h : ValTyW P A Φ v (P.sizeTy m) n) : ∃ q, v.magnitude = some q := by
+theorem magnitude_of_sizeTyW {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {m : Nat}
+    (h : ValTyW P A Φ v (P.sizeTy m)) : ∃ q, v.magnitude = some q := by
   unfold Program.sizeTy at h
   split at h <;> cases h with
   | scalar h => cases v <;> simp_all [Value.OfElem, Value.magnitude, Value.countMagnitude]
@@ -371,7 +379,7 @@ theorem magnitude_of_sizeTyW {P : Program} {A : Annotations} {Φ : Frame} {v : V
 
 /-- **The step of the size of a unit over the extension**: in the frame of sizes of a well-typed
 instance whose table has the unit, `N` typed. -/
-theorem ext_step_sizeOf (H : Hyp w A L) {N : Memo} (hN : NodeOk w.ctx N)
+theorem ext_step_sizeOf (H : Hyp w A) {N : Memo} (hN : NodeOk w.ctx N)
     (hty : ∀ ρ v, N ρ = some (.val v) → OutAll w A ρ v) {j : Instance} {m u : Nat}
     (hj : InstTyW w.ctx.prog A j)
     (hsz : ∃ (D : Definition) (e : Expr), w.ctx.prog.definitions[j.definition]? = some D ∧
@@ -383,13 +391,13 @@ theorem ext_step_sizeOf (H : Hyp w A L) {N : Memo} (hN : NodeOk w.ctx N)
     intro v hv
     obtain ⟨t, r, ht, hr, hm, hu, rfl⟩ := Definition.size_spec he
     subst hm hu
-    have hocc : Occ w.ctx.prog A j.definition ⟨j.definition, []⟩ [] r.size
+    have hocc : Occ w.ctx.prog A j.definition ⟨j.definition, []⟩ r.size
         (A.size j.definition t.measure r.name) := Occ.size hD ht hr
-    have hT := ((H.setup.planned.haccepted.htyped.2.2 _ D hD).2.2 t ht r hr).1
-    exact magnitude_of_sizeTyW (hty' _ v hv trivial _ _ _ _ ⟨hocc, frameW_size hj⟩ _ hT)
+    have hT := ((H.setup.planned.htyped.2.2 _ D hD).2.2 t ht r hr).1
+    exact magnitude_of_sizeTyW (hty' _ v hv trivial _ _ _ ⟨hocc, frameW_size hj⟩ _ hT)
   have hTe : ¬ (Place.expr ⟨j.sizeFrame, e⟩).IsSizeOf := by
     obtain ⟨t, r, ht, hr, hm, hu, rfl⟩ := Definition.size_spec he
-    exact ((H.setup.planned.haccepted.htyped.2.2 _ D hD).2.2 t ht r hr).1.not_sizeOf
+    exact ((H.setup.planned.htyped.2.2 _ D hD).2.2 t ht r hr).1.not_sizeOf
   obtain ⟨rs, o, h⟩ := total_sizeOf (extend_total w.ctx N) ⟨D, e, hD, he⟩
     fun D' e' hD' he' v hv => by
       rw [hD] at hD'

@@ -315,8 +315,8 @@ theorem witnesses_worldMemo {w : World} {ρ : Place} {a : ARec} (h : ARec.Rep w 
 /-- **The memo of every node of the search at a supplied `given` is below the world's memo**: each
 of its entries is the witness of a frame at a place that reading a supplied value reads
 (`frames_readPlace`), which is the world's memo there (`witnesses_worldMemo`). -/
-theorem nodeMemo_le_world {w : World} {A : Annotations} {L : Limits} (hP : PinPresent w A)
-    (hS : Setup w.ctx w.ctx.ann L) {R : Place → ARec} {ps : List Place} {Φ : Ir.Frame} {l : Nat}
+theorem nodeMemo_le_world {w : World} {A : Annotations} (hP : PinPresent w A)
+    (hS : Setup w.ctx w.ctx.ann) {R : Place → ARec} {ps : List Place} {Φ : Ir.Frame} {l : Nat}
     {fb : Option Expr} {rv : ReqVal} (hb : Φ.instance.argument l = none)
     (hr : w.ctx.req (Φ.instance.path ++ [.label l]) = some rv)
     (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ ps, GoodP w A ρ)
@@ -341,8 +341,8 @@ theorem nodeMemo_le_world {w : World} {A : Annotations} {L : Limits} (hP : PinPr
 
 /-- **The objects of a supplied `given` at every node of its search are those at the world's
 memo.** -/
-theorem given_objs_world {w : World} {A : Annotations} {L : Limits} (hP : PinPresent w A)
-    (hS : Setup w.ctx w.ctx.ann L) {R : Place → ARec} {ps : List Place} {Φ : Ir.Frame} {l : Nat}
+theorem given_objs_world {w : World} {A : Annotations} (hP : PinPresent w A)
+    (hS : Setup w.ctx w.ctx.ann) {R : Place → ARec} {ps : List Place} {Φ : Ir.Frame} {l : Nat}
     {fb : Option Expr} {rv : ReqVal} (hb : Φ.instance.argument l = none)
     (hr : w.ctx.req (Φ.instance.path ++ [.label l]) = some rv)
     (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ ps, GoodP w A ρ)

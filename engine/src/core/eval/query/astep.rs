@@ -38,15 +38,17 @@
 
 use crate::eval::cells::{
     frame_instance, frame_positions, instance_argument, instance_definition, instance_of_value,
-    instance_path, make_instance, member_place, path_push, path_segments, thunk_ready, value_bool,
-    value_inst, value_list,
+    list_len, make_instance, member_place, path_push, thunk_ready, value_bool, value_inst,
+    value_list,
 };
 use crate::eval::context::Ctx;
 use crate::eval::copies::{copy_ty, one_id, two_ids};
+use crate::eval::given::step_given;
 use crate::eval::heap::{Heap, Requirement, Seg};
 use crate::eval::outcome::{Entry, Memo, Outcome, Place, Stepped};
 use crate::eval::outcomes::raise;
-use crate::eval::query::table::{DepthTable, Parts, Rep};
+use crate::eval::paths::Followed;
+use crate::eval::query::table::{room, rule_room, step_room, Halt, Parts, Rep};
 use crate::eval::reads::places_of;
 use crate::eval::steps::step;
 use crate::eval::table::KeyTable;
@@ -60,14 +62,22 @@ pub struct ReadReps {
     pub places: Vec<Place>,
     pub reps: Vec<Rep>,
     pub index: KeyTable,
+    /// For a `given` with a supplied value: what following the paths that the value names gives. The
+    /// places read on them have one outcome each, whatever the request of the world supplies more.
+    pub followed: Followed,
 }
 
 impl ReadReps {
     pub fn new() -> ReadReps {
+        ReadReps::with_followed(Followed::new())
+    }
+
+    pub fn with_followed(followed: Followed) -> ReadReps {
         ReadReps {
             places: Vec::new(),
             reps: Vec::new(),
             index: KeyTable::new(),
+            followed,
         }
     }
 
@@ -105,7 +115,7 @@ impl Default for ReadReps {
 
 /// Every place of `ps` has a set given; else the first that has none is the error, and the others
 /// that have none go to `more` (`abstract_step`). For places a rule reads whatever their sets are.
-fn need_all(reps: &ReadReps, ps: &[Place], more: &mut Vec<Place>) -> Result<(), Place> {
+fn need_all(reps: &ReadReps, ps: &[Place], more: &mut Vec<Place>) -> Result<(), Halt> {
     let mut missing: Vec<Place> = Vec::new();
     let mut k = 0;
     while k < ps.len() {
@@ -122,7 +132,7 @@ fn need_all(reps: &ReadReps, ps: &[Place], more: &mut Vec<Place>) -> Result<(), 
         more.push(missing[j]);
         j += 1;
     }
-    Err(missing[0])
+    Err(Halt::Need(missing[0]))
 }
 
 /// Whether the set given of a place is empty, when it was given.
@@ -138,7 +148,7 @@ fn given_empty(reps: &ReadReps, place: Place) -> Option<bool> {
 /// run reads past it, so the places after it are not read); else the first that has no set is the
 /// error, and the later ones that have none, up to the first empty set, go to `more`
 /// (`abstract_step`).
-fn need_in_order(reps: &ReadReps, ps: &[Place], more: &mut Vec<Place>) -> Result<bool, Place> {
+fn need_in_order(reps: &ReadReps, ps: &[Place], more: &mut Vec<Place>) -> Result<bool, Halt> {
     let mut first = ps.len();
     let mut empty = false;
     let mut k = 0;
@@ -153,7 +163,7 @@ fn need_in_order(reps: &ReadReps, ps: &[Place], more: &mut Vec<Place>) -> Result
         k += 1;
     }
     if first < ps.len() {
-        Err(ps[first])
+        Err(Halt::Need(ps[first]))
     } else {
         Ok(!empty)
     }
@@ -388,33 +398,43 @@ impl Choices {
     }
 }
 
-/// What the abstract rules look at besides the heap: the context, the given sets of outcomes and
-/// the depth limit of the world.
+/// What the abstract rules look at besides the heap: the context and the given sets of outcomes.
 #[derive(Clone, Copy)]
 struct Look<'c, 'r> {
     ctx: Ctx<'c>,
     reps: &'r ReadReps,
-    limit: usize,
+}
+
+/// The concrete rule of a place, with room for it before and for the next one after.
+fn concrete_step(look: Look, heap: &mut Heap, memo: &Memo, place: Place) -> Result<Stepped, Halt> {
+    rule_room(look.ctx, heap, memo, place)?;
+    let stepped = match &look.ctx.program.exprs.nodes[place.expr] {
+        Node::Given(l, fallback) => {
+            let known = &look.reps.followed.known;
+            step_given(look.ctx, heap, memo, place, (*l, *fallback), 0, known)
+        }
+        _ => step(look.ctx, heap, memo, place, 0),
+    };
+    room(heap.cells.len())?;
+    Ok(stepped)
 }
 
 /// The search over the concrete `step` of a place: every branch of witnesses, the outcomes of the
-/// complete branches within the depth limit, and their reads. The `fixed` entries are in the memo
-/// in every branch (the one list of a list operator, chosen by the caller). A branch that needs a
+/// complete branches, and their reads. The `fixed` entries are in the memo
+/// in every branch (chosen by the caller). A branch that needs a
 /// place with no set given ends there; the branches are apart, so the others still run, and every
 /// place they need with no set is read whatever the sets of the others are: the first is the
 /// error, and the others go to `more` (`abstract_step`).
 fn search(
     heap: &mut Heap,
-    depths: &mut DepthTable,
     look: Look,
     place: Place,
     mode: Mode,
     fixed: &[Entry],
     more: &mut Vec<Place>,
-) -> Result<Gathered, Place> {
+) -> Result<Gathered, Halt> {
     let ctx = look.ctx;
     let reps = look.reps;
-    let limit = look.limit;
     let mut memo = Memo::new();
     let mut f = 0;
     while f < fixed.len() {
@@ -428,11 +448,17 @@ fn search(
     let mut searching = true;
     while searching {
         let mut leaf = false;
-        match step(ctx, heap, &memo, place, 0) {
+        room(gathered.reads.len())?;
+        room(missing.len())?;
+        room(choices.pool.len())?;
+        match concrete_step(look, heap, &memo, place)? {
             Stepped::Done(reads, o) => {
-                if depths.within(heap, o, limit) {
-                    gathered.add(heap, &reads, o);
+                if let Outcome::Val(v) = o {
+                    if let Some(n) = list_len(heap, v) {
+                        step_room(n)?;
+                    }
                 }
+                gathered.add(heap, &reads, o);
                 leaf = true;
             }
             Stepped::Need(p, _) => match reps.rep(p) {
@@ -462,7 +488,7 @@ fn search(
             more.push(missing[k]);
             k += 1;
         }
-        return Err(missing[0]);
+        return Err(Halt::Need(missing[0]));
     }
     Ok(gathered)
 }
@@ -529,12 +555,10 @@ fn operand_kind(reps: &ReadReps, q: Place) -> Option<OperandKind> {
 fn strict_fold(
     ctx: Ctx,
     heap: &mut Heap,
-    depths: &mut DepthTable,
-    limit: usize,
     reps: &ReadReps,
     place: Place,
     fold: &Fold,
-) -> Result<AResult, Place> {
+) -> Result<AResult, Halt> {
     let operands = &fold.operands;
     let mut any_empty = false;
     let mut any_top = false;
@@ -555,7 +579,7 @@ fn strict_fold(
         i += 1;
     }
     if let Some(q) = need {
-        return Err(q);
+        return Err(Halt::Need(q));
     }
     let mut gathered = Gathered::new();
     if any_empty {
@@ -574,17 +598,10 @@ fn strict_fold(
                 gathered.rep = Rep::Plain(true, crate::eval::query::table::Parts::empty());
                 gathered.any = true;
             } else {
-                let look = Look { ctx, reps, limit };
-                match search(
-                    heap,
-                    depths,
-                    look,
-                    place,
-                    Mode::Values,
-                    &[],
-                    &mut Vec::new(),
-                ) {
-                    Err(p) => panic!(
+                let look = Look { ctx, reps };
+                match search(heap, look, place, Mode::Values, &[], &mut Vec::new()) {
+                    Err(Halt::Stop(s)) => return Err(Halt::Stop(s)),
+                    Err(Halt::Need(p)) => panic!(
                         "BUG: a folded strict maker reads only its operands, given ({}, {})",
                         p.frame, p.expr
                     ),
@@ -608,25 +625,26 @@ fn strict_fold(
 
 /// The rules of `AStep` at a place, but `supplied` and `openReads` (whose premises are facts of the
 /// world: `supplied_outcomes`, `open_reads_outcome`): `step`, the concrete `step` over the outcomes
-/// that the places it reads may have, within the depth limit of the world and nothing at the unknown
+/// that the places it reads may have, and nothing at the unknown
 /// element of a list; and the rules that read through a value on their own, `member` at a
 /// projection, `head` and `tail` at `first` and `last`, `found` at `find`, `keys` at `unique` and
 /// `index` (module `lists`). The outcomes and reads are those of all of them together.
 ///
-/// `Err(q)` when a place `q` has no set given; then `more` gets the other places without a set
+/// `Halt::Need(q)` when a place `q` has no set given; then `more` gets the other places without a set
 /// that the step reads after `q` whatever the sets of `q` and of them are (the element places of
 /// `filter`, `sort`, `sum` and `product`, the member places of `AStep.member`, those of the other
 /// branches of the search), in the order read, so that the caller gives them all before the step
 /// runs again.
+///
+/// A `given` with a supplied value reads the places on the paths that the value names with the one
+/// outcome that each has (`ReadReps::followed`).
 pub fn abstract_step(
     ctx: Ctx,
     heap: &mut Heap,
-    depths: &mut DepthTable,
-    limit: usize,
     reps: &ReadReps,
     place: Place,
     more: &mut Vec<Place>,
-) -> Result<AResult, Place> {
+) -> Result<AResult, Halt> {
     if is_element(ctx, heap, place) {
         return Ok(Gathered::new().into_result());
     }
@@ -648,10 +666,10 @@ pub fn abstract_step(
         _ => None,
     };
     let violate = matches!(node, Node::Violate(_, _, _));
-    let look = Look { ctx, reps, limit };
+    let look = Look { ctx, reps };
     if let Some(operands) = folded {
         let fold = Fold { operands, violate };
-        return strict_fold(ctx, heap, depths, limit, reps, place, &fold);
+        return strict_fold(ctx, heap, reps, place, &fold);
     }
     match node {
         Node::Map(l, _)
@@ -661,27 +679,32 @@ pub fn abstract_step(
         | Node::Any(l, _)
         | Node::All(l, _)
         | Node::Sum(l, _, _)
-        | Node::Product(l, _) => lists::body_operator(ctx, heap, depths, look, place, *l, more),
-        Node::First(l) | Node::Last(l) => lists::end(ctx, heap, depths, look, place, *l, more),
-        Node::Unique(l) | Node::Index(l) => lists::keyed(ctx, heap, look, place, *l),
-        Node::Lookup(_, _) => lists::lookup(ctx, heap, depths, look, place, more),
+        | Node::Product(l, _) => lists::body_operator(ctx, heap, look, place, *l, more),
+        Node::First(l) | Node::Last(l) => lists::end(ctx, heap, look, place, *l, more),
+        Node::Unique(l) | Node::Index(l) => lists::keyed(heap, look, place, *l, more),
+        Node::Lookup(_, _) => lists::lookup(ctx, heap, look, place, more),
         Node::Project(_, _, _, _) => {
-            let mut gathered = search(heap, depths, look, place, Mode::Pass, &[], more)?;
+            let mut gathered = search(heap, look, place, Mode::Pass, &[], more)?;
             let member = abstract_member(ctx, heap, reps, place, more)?;
             gathered.join(&member);
             Ok(gathered.into_result())
         }
         Node::Choose(_, _, _) => {
-            Ok(search(heap, depths, look, place, Mode::Cond, &[], more)?.into_result())
+            Ok(search(heap, look, place, Mode::Cond, &[], more)?.into_result())
         }
         Node::And(es) | Node::Or(es) => {
             let absorbing = matches!(node, Node::Or(_));
+            step_room(es.len())?;
             let ps = distinct(&places_of(place.frame, es));
             let mut g = Gathered::new();
             lists::junction(heap, look, None, &ps, absorbing, &mut g)?;
             Ok(g.into_result())
         }
-        _ => Ok(search(heap, depths, look, place, Mode::Pass, &[], more)?.into_result()),
+        Node::Given(_, _) => {
+            let met = &reps.followed.met;
+            Ok(search(heap, look, place, Mode::Pass, met, more)?.into_result())
+        }
+        _ => Ok(search(heap, look, place, Mode::Pass, &[], more)?.into_result()),
     }
 }
 
@@ -695,7 +718,7 @@ pub fn abstract_member(
     reps: &ReadReps,
     place: Place,
     more: &mut Vec<Place>,
-) -> Result<AResult, Place> {
+) -> Result<AResult, Halt> {
     let (e, l) = match &ctx.program.exprs.nodes[place.expr] {
         Node::Project(e, l, _, _) => (*e, *l),
         _ => panic!("BUG: AStep.member is of a projection"),
@@ -705,7 +728,7 @@ pub fn abstract_member(
         expr: e,
     };
     let insts = match reps.rep(operand) {
-        None => return Err(operand),
+        None => return Err(Halt::Need(operand)),
         Some(Rep::Single(_)) => Vec::new(),
         Some(Rep::Top(parts)) | Some(Rep::Plain(_, parts)) => {
             let mut v = Vec::new();
@@ -732,6 +755,7 @@ pub fn abstract_member(
         ps.push(member_place(heap, j, l, m.expr));
         i += 1;
     }
+    room(heap.cells.len())?;
     need_all(reps, &ps, more)?;
     let mut gathered = Gathered::new();
     let mut k = 0;
@@ -751,24 +775,9 @@ pub fn abstract_member(
     Ok(gathered.into_result())
 }
 
-/// The number of rows that a path passes through: its positions right after a label (Lean
-/// `Key.rows`).
-pub fn key_rows(heap: &Heap, path: usize) -> usize {
-    let segs = path_segments(heap, path);
-    let mut rows = 0;
-    let mut i = 1;
-    while i < segs.len() {
-        if matches!(segs[i], Seg::Position(_)) && matches!(segs[i - 1], Seg::Label(_)) {
-            rows += 1;
-        }
-        i += 1;
-    }
-    rows
-}
-
-/// The member of a `given` place that no argument binds: its label and its type, or none when an
+/// The type of the member of a `given` place that no argument binds, or none when an
 /// argument binds it (the premise `hb` of `AStep.supplied` and `AStep.openReads`).
-fn unbound_given(ctx: Ctx, heap: &Heap, place: Place) -> Option<(usize, Ty)> {
+fn unbound_given(ctx: Ctx, heap: &Heap, place: Place) -> Option<Ty> {
     let l = match &ctx.program.exprs.nodes[place.expr] {
         Node::Given(l, _) => *l,
         _ => panic!("BUG: AStep.supplied and AStep.openReads are of a given"),
@@ -779,23 +788,25 @@ fn unbound_given(ctx: Ctx, heap: &Heap, place: Place) -> Option<(usize, Ty)> {
     }
     let d = instance_definition(heap, instance);
     match ctx.member(d, l) {
-        Some(m) => Some((l, copy_ty(&m.ty))),
+        Some(m) => Some(copy_ty(&m.ty)),
         None => panic!("BUG: a given is of a member of the definition of its frame"),
     }
 }
 
+/// The path of the rows that a request may yet give: the position `0` alone, which is the path of no
+/// instance that a request makes, as a position of a request is at least 1 and follows a label. One
+/// instance for each definition stands for all its possible rows (Lean `World.row`).
+pub fn row_path(heap: &mut Heap) -> usize {
+    path_push(heap, 0, Seg::Position(0))
+}
+
 /// `AStep.supplied`: the outcomes `Supplied` of a `given` whose value may still change (the caller
 /// decides `World.Unsettled`): the violation `shape`, and for a list of rows of one definition the
-/// list of the row at the position `0` when its path passes through at most `rows_limit` rows.
-/// None when an argument binds the `given`.
-pub fn supplied_outcomes(
-    ctx: Ctx,
-    heap: &mut Heap,
-    place: Place,
-    rows_limit: usize,
-) -> Vec<Outcome> {
+/// list of its possible row (`row_path`), when the world has possible rows (`rows`). None when an
+/// argument binds the `given`.
+pub fn supplied_outcomes(ctx: Ctx, heap: &mut Heap, place: Place, rows: bool) -> Vec<Outcome> {
     let mut out = Vec::new();
-    let (l, ty) = match unbound_given(ctx, heap, place) {
+    let ty = match unbound_given(ctx, heap, place) {
         None => return out,
         Some(x) => x,
     };
@@ -811,16 +822,14 @@ pub fn supplied_outcomes(
         _ => None,
     };
     if let Some(dd) = dd {
-        let instance = frame_instance(heap, place.frame);
-        let base = instance_path(heap, instance);
-        let key = path_push(heap, base, Seg::Label(l));
-        let path = path_push(heap, key, Seg::Position(0));
-        if key_rows(heap, path) <= rows_limit {
-            let row = make_instance(heap, dd, path, Vec::new());
-            let v = value_inst(heap, row);
-            let t = thunk_ready(heap, v);
-            out.push(Outcome::Val(value_list(heap, one_id(t))));
+        if !rows {
+            panic!("BUG: a list of rows that a request may supply has a fallback");
         }
+        let path = row_path(heap);
+        let row = make_instance(heap, dd, path, Vec::new());
+        let v = value_inst(heap, row);
+        let t = thunk_ready(heap, v);
+        out.push(Outcome::Val(value_list(heap, one_id(t))));
     }
     out
 }
@@ -830,7 +839,7 @@ pub fn supplied_outcomes(
 /// when an argument binds the `given`.
 pub fn open_reads_outcome(ctx: Ctx, heap: &mut Heap, place: Place) -> Option<Outcome> {
     match unbound_given(ctx, heap, place) {
-        Some((_, ty)) => {
+        Some(ty) => {
             let o = raise(ctx, heap, place.frame, Requirement::Shape(ty));
             Some(o)
         }

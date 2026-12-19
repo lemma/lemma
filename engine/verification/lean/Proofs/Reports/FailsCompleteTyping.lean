@@ -24,7 +24,7 @@ theorem Program.not_memberOk_iff (P : Program) (A : Annotations) (d : Nat) (m : 
       · by_cases hD : ∀ r l fb e, m.ty = .list (.row r) → m.expr = .given l fb → fb = some e →
             ∃ ty, e = .list [] ty
         · by_cases hE : Typed P ⟨d, []⟩ m.expr m.ty
-          · by_cases hF : ∀ x ∈ (Expr.occ 0 (A.member d m.label) m.expr), x.1.IsGiven → x.1 = m.expr
+          · by_cases hF : ∀ x ∈ (Expr.occ (A.member d m.label) m.expr), x.1.IsGiven → x.1 = m.expr
             · by_cases hG : ∀ l fb, m.expr = .given l fb → l = m.label
               · by_cases hH : m.expr = .given m.label none → m.ty.instDefs.isSome →
                     (∀ a ∈ P.applications A, a.2.1 = d → m.label ∈ a.2.2.1.map Prod.fst) ∧
@@ -73,7 +73,7 @@ theorem Program.not_sizeOk_iff (P : Program) (A : Annotations) (d : Nat) (t : Ta
   · intro hn
     by_cases hE : Typed P ⟨d, []⟩ r.size (P.sizeTy t.measure)
     · by_cases hB : ∀ q, r.size = .number q → 0 < q
-      · by_cases hC : ¬ (Expr.occ 0 (A.size d t.measure r.name) r.size).any
+      · by_cases hC : ¬ (Expr.occ (A.size d t.measure r.name) r.size).any
             (fun x => decide x.1.IsGiven)
         · by_cases hD : ∀ fs, P.measures[t.measure]? = some (.derived fs) → Program.FactorSize fs r.size
           · exact absurd ⟨hE, hB, hC, hD⟩ hn

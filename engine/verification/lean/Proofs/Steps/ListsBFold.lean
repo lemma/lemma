@@ -120,7 +120,7 @@ theorem lb_copy_operand_spec (x : primitives.Operand) :
 /-- A step of the fold after the first: the operand made so far and a value of the heap. -/
 theorem lb_fold_step_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (op : ir.syntax.Op) (m : primitives.Operand)
-    (hm : primitives.Operand.Ok m) (hmk : ∀ p ∈ m.dimension.val, p.1.val < nameLimit)
+    (hm : primitives.Operand.Ok m) (hmk : ∀ p ∈ m.dimension.val, p.1.val < measureLimit)
     (v : Usize) (x : Value) (hsm : CellsSmall heap) (hv : ValueRep nodes heap v.val x)
     (h2 : ∀ y ∈ [m.toValue, x], F1.DimensionRoom y)
     (hxb : ∀ y ∈ [m.toValue, x], y.DimBounded)
@@ -153,7 +153,7 @@ theorem lb_fold_step_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 operand that stands for the value. -/
 def MadeRep (a : Value) : Option primitives.Operand → Value → Prop
   | none, ak => ak = a
-  | some m, ak => primitives.Operand.Ok m ∧ (∀ p ∈ m.dimension.val, p.1.val < nameLimit) ∧
+  | some m, ak => primitives.Operand.Ok m ∧ (∀ p ∈ m.dimension.val, p.1.val < measureLimit) ∧
       m.toValue = ak
 
 abbrev foldBody (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize) (op : ir.syntax.Op)
@@ -164,8 +164,8 @@ def FoldTrace (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize) (op : ir
     (acc : Usize) (vs : Slice Usize) (made : Option primitives.Operand) (k : Usize)
     (r : Option eval.outcome.Outcome × eval.heap.Heap) :=
   Machine.History (foldBody ctx h f op acc vs) (fun z _ =>
-    (∀ m, z.1 = some m → m.dimension.val.length ≤ largest) ∧ z.2.val ≤ vs.val.length ∧
-    ∀ m, z.1 = some m → primitives.Operand.Ok m ∧ ∀ p ∈ m.dimension.val, p.1.val < nameLimit)
+    z.2.val ≤ vs.val.length ∧
+    ∀ m, z.1 = some m → primitives.Operand.Ok m ∧ ∀ p ∈ m.dimension.val, p.1.val < measureLimit)
     (made,k) r
 
 /-- The loop of `fold_out`: the fold of the values from position `k` on, from what is made so far.
@@ -199,11 +199,7 @@ theorem lb_fold_loop_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
         foldOut c Φ (opIr op) bk (xs.drop q.2.val) = foldOut c Φ (opIr op) ak (xs.drop k.val))
   · rintro ⟨md, j⟩ ⟨hj, hmj, bk, hbk, hbkT, hf⟩
     simp only at hj hmj hbk hbkT hf ⊢
-    have keys : ∀ m, md = some m → m.dimension.val.length ≤ largest := by
-      rintro m rfl
-      obtain ⟨P, small, ty⟩ := hside.2.1.2
-      exact F1.dimensionLength_of_plan small ty hbkT (hbk.2.2 ▸ F1.operandOf_toValue hbk.1 hbk.2.1)
-    refine spec_mono ?_ (fun _ facts => ⟨⟨keys,hj,?_⟩,facts⟩)
+    refine spec_mono ?_ (fun _ facts => ⟨⟨hj,?_⟩,facts⟩)
     swap
     · rintro m rfl
       exact ⟨hbk.1,hbk.2.1⟩
@@ -227,11 +223,11 @@ theorem lb_fold_loop_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
         intro y hy
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
         rcases hy with rfl | rfl
-        · exact hside.2.1.1 _ hbkT
-        · exact hside.2.1.1 _ hxjT
+        · exact hside.2.1 _ hbkT
+        · exact hside.2.1 _ hxjT
       have hrb : ∀ v, Op.apply δRust op.toIr [bk, xs[j.val]] = some (.ok v) → v.DimBounded := by
         intro v hv
-        apply hside.2.1.1
+        apply hside.2.1
         apply lb_primOut_ofElem (c := c) (Φ := Φ) hside.1 hbkT hxjT
         simp [primOut, hδ, hopE, hv]
       have hdrop : xs.drop j.val = xs[j.val] :: xs.drop (j.val + 1) :=
@@ -292,7 +288,9 @@ theorem lb_fold_loop_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
               have hroom2 : heap1.cells.val.length + 4 ≤ Usize.max := by
                 have := hg.2.2.1; omega
               step with s1_raise hpre.1 hpre.2.2.2.2.2 rfl hg.2.1 hpre.2.1.1 hroom2
-                (hg.2.2.2 hsm) (frameMono hg.1 hΦ) hrq (F1.cause_req_small _ (by simp))
+                (hg.2.2.2 hsm) (frameMono hg.1 hΦ) hrq (F1.cause_req_small _ (by
+                  have : 4294967295 ≤ Usize.max := by scalar_tac
+                  simp; omega))
                 as ⟨o, heap2, h2e, h2w, h2l, h2s, h2o⟩
               refine ⟨⟨HeapSpec.heapExtends_trans hg.1 h2e, h2w, by have := hg.2.2.1; omega,
                 fun _ => h2s⟩, ?_⟩
@@ -364,7 +362,9 @@ theorem lb_fold_loop_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
                 have := hg1.2.2.1; have := hg.2.2.1; omega
               step with s1_raise hpre.1 hpre.2.2.2.2.2 rfl hg.2.1 hpre.2.1.1 hroom2
                 (hg.2.2.2 (hg1.2.2.2 hsm)) (frameMono hg.1 (frameMono hg1.1 hΦ)) hrq
-                (F1.cause_req_small _ (by simp)) as ⟨o, heap3, h3e, h3w, h3l, h3s, h3o⟩
+                (F1.cause_req_small _ (by
+                  have : 4294967295 ≤ Usize.max := by scalar_tac
+                  simp; omega)) as ⟨o, heap3, h3e, h3w, h3l, h3s, h3o⟩
               refine ⟨⟨HeapSpec.heapExtends_trans (HeapSpec.heapExtends_trans hg1.1 hg.1) h3e, h3w,
                 by have := hg1.2.2.1; have := hg.2.2.1; omega, fun _ => h3s⟩, ?_⟩
               rw [← hf, hdrop, lb_foldOut_error hR']

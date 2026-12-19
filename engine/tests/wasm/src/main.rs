@@ -1,10 +1,9 @@
 use std::io::{self, Write};
 
 use lemma_engine::{compile, ResourceLimits, Selection};
-use lemma_wasm_smoke::{verify, verify_large, LARGE, LIMITS};
+use lemma_wasm_smoke::verify;
 
 fn main() {
-    let large = std::env::args().nth(1).as_deref() == Some("--large");
     let bytes = compile(
         "payroll.lemma",
         "spec adjustment
@@ -24,17 +23,12 @@ rule kept: extras -> top 4294967296 -> count",
             name: "payroll",
             instant: 0,
         },
-        if large { LARGE } else { LIMITS },
         &ResourceLimits::default(),
     )
     .expect("compile payroll")
     .into_bytes()
     .expect("encode payroll");
-    if large {
-        verify_large(&bytes);
-    } else {
-        verify(&bytes);
-    }
+    verify(&bytes);
     io::stdout()
         .write_all(&bytes)
         .expect("write payroll artifact");

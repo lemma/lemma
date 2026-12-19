@@ -101,8 +101,8 @@ private theorem prepend_site (sh : Shaped c.prog c.ann) (arcs : Enumerates c U s
     exact ih (edge_lt sh he) (.chain ((arcs _).mpr (.row he hd))
       (.cons rfl (.cons ⟨j,rfl,hj⟩ .nil)) hk)
 
-theorem of_walk (sh : Shaped c.prog c.ann) (arcs : Enumerates c U sel cs) {L : Limits}
-    {k : Key} (hw : WalkSpells c L U sel k) : HubFrom (last c) cs 0 k := by
+theorem of_walk (sh : Shaped c.prog c.ann) (arcs : Enumerates c U sel cs)
+    {k : Key} (hw : WalkSpells c U sel k) : HubFrom (last c) cs 0 k := by
   obtain ⟨q,d,r,l,f,path,he,lead,chosen,rfl⟩ := hw
   exact prepend_site sh arcs (walkTo_site path).1 (edge_lt sh he)
     (.chain (a := [.label l]) (b := []) ((arcs _).mpr (.finish he lead chosen))
@@ -115,7 +115,7 @@ private theorem nil_of_match {k : Key} (h : Key.Matches [] k) : k = [] := by
 private theorem to_walk (sh : Shaped c.prog c.ann) (arcs : Enumerates c U sel cs)
     {n : Nat} {k : Key} (h : HubFrom (last c) cs n k)
     (hq : Site c.prog c.evidence q d) (eq : n = node c d) (lt : n < last c) :
-    ∃ L, WalkSpells c L U sel (q ++ k) := by
+    ∃, WalkSpells c U sel (q ++ k) := by
   induction h generalizing q d with
   | stop => exact (lt_irrefl _ lt).elim
   | @chain ch a b hm ha hb ih =>
@@ -152,13 +152,13 @@ def graph (c : Ctx) (cs : List (Nat × Key × Nat)) : KeyGraph where
   ends := [last c]
 
 theorem spells (sh : Shaped c.prog c.ann) (arcs : Enumerates c U sel cs) (k : Key) :
-    (graph c cs).Spells k ↔ ∃ L, WalkSpells c L U sel k := by
+    (graph c cs).Spells k ↔ ∃, WalkSpells c U sel k := by
   unfold KeyGraph.Spells
   rw [from_hubFrom (chains_ok sh arcs) (g := graph c cs) rfl rfl k.length k le_rfl 0 (Nat.zero_le _)]
   constructor
   · intro h
     simpa using to_walk sh arcs h (q := []) .root (by simp [node]) (by simp [last])
-  · rintro ⟨L,hw⟩
+  · rintro ⟨hw⟩
     exact of_walk sh arcs hw
 
 theorem valid (c : Ctx) (cs : List (Nat × Key × Nat)) :
@@ -187,7 +187,7 @@ noncomputable def siteGraph (sh : Shaped c.prog c.ann) (U : Nat → Prop)
 
 theorem siteGraph_spells (sh : Shaped c.prog c.ann) (U : Nat → Prop)
     (sel : Nat → Nat → Prop) (k : Key) :
-    (siteGraph sh U sel).Spells k ↔ ∃ L, WalkSpells c L U sel k := by
+    (siteGraph sh U sel).Spells k ↔ ∃, WalkSpells c U sel k := by
   apply spells sh _ k
   intro a
   simp
@@ -201,11 +201,11 @@ theorem fallback_keys (sh : Shaped c.prog c.ann) {l : Nat} {D : Definition} {m :
       (∃ rv, Shape c d l m.ty rv ∧ rv.RowKey k) ∧ c.evidence.KeyOfFallback c.prog k := by
   rw [siteGraph_spells]
   constructor
-  · rintro ⟨L,q,f,r,a,b,path,edge,lead,⟨gate,chosen⟩,eq⟩
-    have walk : WalkSpells c L (OpenUnits c d l) (HasFallback c.prog) k :=
+  · rintro ⟨q,f,r,a,b,path,edge,lead,⟨gate,chosen⟩,eq⟩
+    have walk : WalkSpells c (OpenUnits c d l) (HasFallback c.prog) k :=
       ⟨q,f,r,a,b,path,edge,lead,chosen,eq⟩
     obtain ⟨hw,fb⟩ := (walkSpells_fallback k).mp walk
-    obtain ⟨rv,shape,row,_⟩ := (openWalk_iff (L := L) hd hm k).mp ⟨gate,hw⟩
+    obtain ⟨rv,shape,row,_⟩ := (openWalk_iff hd hm k).mp ⟨gate,hw⟩
     exact ⟨⟨rv,shape,row⟩,fb⟩
   · rintro ⟨⟨rv,shape,row⟩,fb⟩
     obtain ⟨gate,hw⟩ := (openWalk_iff (L := ⟨0,Key.rows k⟩) hd hm k).mpr

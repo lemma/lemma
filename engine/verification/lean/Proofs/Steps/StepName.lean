@@ -84,9 +84,9 @@ theorem s1_name_exec (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap)
   simp [hpass]
 
 /-- The rule of `name`, for a heap with room. -/
-theorem s1_stepAt_name {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem s1_stepAt_name {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
-    {l : Nat} (henv : StepEnv ctx heap c L memo es) (hroom : S1Room heap)
+    {l : Nat} (henv : StepEnv ctx heap c memo es) (hroom : S1Room heap)
     (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.name l)) :
     S1Body ctx heap c memo es place ⟨Φ, .name l⟩ := by
@@ -198,7 +198,7 @@ theorem s1_stepAt_name {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
 
 /-- The rule of `name` and `binder`, for a heap with room. -/
 theorem stepAt_nameBinder_room : S1StepAt Fam.nameBinder := by
-  rintro ctx heap c L memo es place π henv hroom hπ hfam - -
+  rintro ctx heap c memo es place π henv hroom hπ hfam - -
   obtain ⟨Φ, e⟩ := π
   obtain ⟨hfr, hex⟩ := hπ
   cases e with

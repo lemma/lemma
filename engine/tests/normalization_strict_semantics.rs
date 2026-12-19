@@ -40,6 +40,15 @@ rule r: x * 0
     assert_eq!(*result, 0);
 }
 
+/// A zero amount keeps its measure: the exact magnitude is zero in `eur`.
+fn assert_zero_eur(outcome: &lemma_engine::Outcome) {
+    assert!(outcome.violations().is_empty());
+    assert!(matches!(outcome.value(), Some(Value::Amount(..))));
+    let (unit, magnitude) = outcome.amount().expect("amount");
+    assert_eq!(unit, "eur");
+    assert!(Value::Number(magnitude) == rust_decimal::Decimal::ZERO);
+}
+
 #[test]
 fn multiply_measure_data_by_zero_keeps_unit() {
     let code = r#"
@@ -56,6 +65,7 @@ rule r: price * 0
         )
         .unwrap();
     assert_eq!(a["r"].format(), Some("0 eur"));
+    assert_zero_eur(&a["r"]);
     let missing = document::evaluate(code, "strict_measure_multiply");
     assert_eq!(document::present_paths(&missing, "r"), ["price"]);
 }
@@ -73,6 +83,7 @@ rule r: rate * 0
     .evaluate("folded_measure_multiply", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(a["r"].format(), Some("0 eur"));
+    assert_zero_eur(&a["r"]);
 }
 
 #[test]
@@ -145,6 +156,10 @@ rule r: exp (log offset)
         result.value().is_none(),
         "log of a negative operand must veto; the exp/log collapse would erase it"
     );
+    let causes = result.violations();
+    assert_eq!(causes.len(), 1);
+    assert_eq!(causes[0].requirement, Requirement::InsideDomain);
+    assert_eq!(causes[0].path, "r");
 
     let positive = engine
         .evaluate("strict_exp_log", "2026", data! {"offset": 5})

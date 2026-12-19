@@ -1,6 +1,5 @@
 module
 public import Proofs.AnswerExists
-public import Proofs.Bound
 
 /-! Extend an answer by the lower places its next rule needs, retaining
 earlier entries and recording which places are read by later ones. -/

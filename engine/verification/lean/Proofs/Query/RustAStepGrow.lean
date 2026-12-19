@@ -127,9 +127,9 @@ def RulePremG (w : World) (A : Annotations) (LL : Limits) (ctx : eval.context.Ct
   | .product l e => ∀ lI : Usize, ExprRep ctx.program.exprs.nodes.val lI.val l →
     ∃ Lm Lim Hb Sz, BodyRest w A LL ctx heap limit rr ps R place lI Φ x l e more Lm Lim Hb Sz ∧
       Hb ≤ D
-  | .first l => ∃ L Lim, EndRest w ctx heap limit rr ps R place Φ true l more L Lim ∧
+  | .first l => ∃ Lim, EndRest w ctx heap limit rr ps R place Φ true l more L Lim ∧
     L.T * (L.Cost + 5) + 2 * opLists ps R ⟨Φ, l⟩ ≤ D
-  | .last l => ∃ L Lim, EndRest w ctx heap limit rr ps R place Φ false l more L Lim ∧
+  | .last l => ∃ Lim, EndRest w ctx heap limit rr ps R place Φ false l more L Lim ∧
     L.T * (L.Cost + 5) + 2 * opLists ps R ⟨Φ, l⟩ ≤ D
   | .unique l | .index l => ∀ lI : Usize, ExprRep ctx.program.exprs.nodes.val lI.val l →
     KeyedPost ctx heap depths limit rr place lI more w ps ⟨Φ, x⟩ ∧
@@ -232,7 +232,7 @@ theorem abstract_step_grow_spec {w : World} {A : Annotations} {LL : Limits}
         E.hA E.hsz hp.1 hp.2 hl hbo ⟨n, hnode, hs⟩ B.hMap B.hEw B.hFz B.hHb B.hSz) fun _ h =>
         ⟨h.1, (AStepGrow.toS h.1.1.1 h.2.1).mono hG, astepDet_of_done h.2.2⟩
     have fin : ∀ {first : Bool} {l : Expr}, x = endX first l →
-        (∃ L Lim, EndRest w ctx heap limit rr ps R place Φ first l more L Lim ∧
+        (∃ Lim, EndRest w ctx heap limit rr ps R place Φ first l more L Lim ∧
           L.T * (L.Cost + 5) + 2 * opLists ps R ⟨Φ, l⟩ ≤ D) →
         eval.query.astep.abstract_step ctx heap depths limit rr place more ⦃ r =>
           AStepFull ctx.program.exprs.nodes.val w ps ⟨Φ, x⟩ heap more r ∧

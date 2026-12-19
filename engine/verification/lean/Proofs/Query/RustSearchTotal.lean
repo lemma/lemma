@@ -31,14 +31,14 @@ theorem node_wit {c : Ctx} {R : Place → ARec} {ps : List Place} {m : Mode}
   · obtain ⟨f, hf, rfl, -⟩ := ofEntries_chosen hx
     exact (hfr f hf).1
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- **Every node of the tree of a search has a step over an extension of its memo**, of bounded
 dimension: the records exact at the places with a set (`hA`), which are good (`hg`), the place good
 (`hgπ`), no unknown element, of the families `search` steps (`SearchFam`), in the mode `cond` only for
 `and`, `or` and `choose` (`hst`), a size in the frame of sizes of an instance whose table has the
 unit (`hsize`), and the world fixes the rows (`RowsFixed`). -/
-theorem searchTotal_witnesses (H : Hyp w A L) (hRF : RowsFixed w) {R : Place → ARec}
+theorem searchTotal_witnesses (H : Hyp w A) (hRF : RowsFixed w) {R : Place → ARec}
     {ps : List Place} {m : Mode} {π : Place} (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
     (hg : ∀ ρ ∈ ps, GoodP w A ρ) (hgπ : GoodP w A π) (hel : ¬ π.IsElement)
     (hfam : SearchFam π.expr)
@@ -61,7 +61,7 @@ section World
 variable {R : Place → ARec} {ps : List Place} {m : Mode} {π : Place}
 
 /-- **The done outcomes of the reachable leaves are `WitOut`.** -/
-theorem leaves_witOut (H : Hyp w A L) (hRF : RowsFixed w) (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
+theorem leaves_witOut (H : Hyp w A) (hRF : RowsFixed w) (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
     (hg : ∀ ρ ∈ ps, GoodP w A ρ) (hgπ : GoodP w A π) (hel : ¬ π.IsElement)
     (hfam : SearchFam π.expr)
     (hst : m = .cond → (∃ os, π.expr = .and os ∨ π.expr = .or os) ∨
@@ -84,7 +84,7 @@ theorem leaves_witOut (H : Hyp w A L) (hRF : RowsFixed w) (hA : ∀ ρ ∈ ps, A
     exact ⟨gs, rs, ⟨hr, by rw [hk]; trivial⟩, hk, hd⟩
 
 /-- **Their reads are `WitRead`.** -/
-theorem leaves_witRead (H : Hyp w A L) (hRF : RowsFixed w) (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
+theorem leaves_witRead (H : Hyp w A) (hRF : RowsFixed w) (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
     (hg : ∀ ρ ∈ ps, GoodP w A ρ) (hgπ : GoodP w A π) (hel : ¬ π.IsElement)
     (hfam : SearchFam π.expr)
     (hst : m = .cond → (∃ os, π.expr = .and os ∨ π.expr = .or os) ∨

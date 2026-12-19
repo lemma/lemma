@@ -1,337 +1,496 @@
 module
 
-public import Proofs.Steps.GrowS1
-public import Proofs.Query.RustAStepFold
-public import Proofs.Query.RustAStepJunction
-public import Proofs.Query.RustAStepBody
-public import Proofs.Query.RustAStepEnd
-public import Proofs.Query.RustAStepKeyed
-public import Proofs.Query.RustWorldRulesPick
-public import Proofs.StepRefinesAll
-public import Proofs.Steps.GrowGivenFinal
+public import Proofs.Query.RustAStepGiven
+public import Proofs.Query.RustAStepAndOr
+public import Proofs.Query.RustSearchFoldRule
+public import Proofs.Query.RustSearchProject
+public import Proofs.Query.RustLists1BodySpec
+public import Proofs.Query.RustLists2KeyedSpec
+public import Proofs.Query.WorldForce
+public import Proofs.Apply.Size
+public import Proofs.Steps.StepName
 
-/-! **The whole `abstract_step`** (`astep.rs`), by cases on the node, from the
-search, list and keyed rules. `is_element` (`is_element_spec`) splits the elements off; at any
-other place the node picks the rule.
+/-! **`abstract_step`** (`astep.rs`): the rule of the form of its node.
 
-The facts the world has for every rule are `AStepEnv` (with `QWorld`, which gives `Sufficient`,
-`PartSufficient`, `RowsFixed`, `FamilyUnobserved` and `pinned_unique`). `StepAt` is
-`stepAny stepRefines`. What a rule needs beyond them (the costs, the rooms, the loop environment
-of the search) is its premise in `RulePrem`, by the expression at the place. -/
+- `occR_sizeOf`, `good_sizeOf`: a good place of the size of a unit is in the size frame of its
+  instance, whose definition has the row of the unit.
+- `placeAt_of_good`: the premises of the rules at a good place that is no element.
+- `astep_element`: an element binder has the empty result.
+- `searchNode`, `astep_search`: the nodes whose rule is the search alone.
+- `astep_fold`: the makers that are folds over their operands.
+- `abstract_step_spec`: every place has `AStepPost`. -/
 
 @[expose] public section
 
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
+open Classical
 
 namespace Lemma.Link.QueryAStep
 
 open Lemma.Link Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Ir Lemma.Ir.AbsStep
-open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family Lemma.Ir.RecordJoin
-open Lemma.Link.QuerySearch Lemma.Link.QueryLists
-open Classical
+open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family
+open Lemma.Link.QuerySearch Lemma.Link.Follow Lemma.Link.WorldEnsure
 
-/-- `StepAt` at every expression. -/
-theorem stepAtAll : StepAt (fun _ => True) :=
-  Lemma.Machine.stepAny Lemma.Proofs.stepRefines
+variable {w : Late.World} {A : Annotations} {ctx : eval.context.Ctx} {rr : eval.query.astep.ReadReps}
+  {heap : eval.heap.Heap} {gv : List Place} {R : Place → ARec} {place : eval.outcome.Place}
+  {π : Place} {more : alloc.vec.Vec eval.outcome.Place}
 
-/-- **The facts of the world of a query that every rule of `abstract_step` uses**: the world,
-the reps of the context, the heap and the table of depths, and the sets `R` given at the places
-`ps`, each exact and good. -/
-structure AStepEnv (w : World) (A : Annotations) (LL : Limits) (ctx : eval.context.Ctx)
-    (heap : eval.heap.Heap) (depths : eval.query.table.DepthTable) (limit : Usize)
-    (rr : eval.query.astep.ReadReps) (ps : List Place) (R : Place → ARec) : Prop where
-  hW : QWorld w A
-  H : TS.Hyp w A LL
-  hann : w.ctx.ann = A
-  hC : CtxRep ctx heap w.ctx
-  hWf : WfCtx ctx heap
-  hR : w.ctx.Representable
-  hδ : w.ctx.δ = δRust
-  hn : WfExprs ctx.program.exprs.nodes.val
-  hw : WfHeap ctx.program.exprs.nodes.val heap
-  hcs : CellsSmall heap
-  hroomC : heap.cells.val.length < Usize.max
-  hD : DepthRep ctx.program.exprs.nodes.val heap depths
-  hrr : ReadRepsRep ctx.program.exprs.nodes.val heap rr ps R
-  hlimit : limit.val = w.depthLimit
-  hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)
-  hg : ∀ ρ ∈ ps, GoodP w A ρ
-  hsz : ∀ ρ ∈ ps, (R ρ).rep.size + 2 ≤ Usize.max
+/-! ## The size of a unit -/
 
-/-- The premises of `search_rule` beyond `AStepEnv`: the costs, the objects `Ob` of the
-loop (they hold the objects of a `given` at every node, and `Cost` has no
-`suppliedCost`) and the rooms. -/
-structure SearchRest (w : World) (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
-    (rr : eval.query.astep.ReadReps) (ps : List Place) (R : Place → ARec) (π : Place)
-    (more : alloc.vec.Vec eval.outcome.Place) (Cr Cost Lim : Nat) (Ob : List RoomLedger.SObj) :
-    Prop where
-  hfits : ∀ q, π.expr = .number q → Fits q
-  hx : w.ctx.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u
-  hcost : ∀ fs, Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
-    TS.SideCost w.ctx (Memo.ofEntries (nodeEntries [] fs)) π
-  hCost : (∀ l fb, π.expr ≠ .given l fb) → ∀ fs rs o,
-    Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
-      stepRes w.ctx π (nodeEntries [] fs) = .done rs o →
-    searchStepCost π (16 + 4 * max rs.dedup.length o.listLen + shapeCost π) ≤ Cost
-  hCostN : NeedCost π Cost
-  hOb : ∀ fs, Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
-    ∀ x ∈ GrowObjs.given w.ctx (Memo.ofEntries (nodeEntries [] fs)) π, x ∈ Ob
-  hCr : ∀ fs rs o, Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
-    SK w.ctx R ps (modeOf π.expr) π fs = .leaf (.done rs o) → rs.dedup.length ≤ Cr
-  hroom : LoopRoom (searchEnv ctx heap w R ps π Cr Cost Ob) Lim rr
-  hLim : Lim + 2 ^ 45 ≤ Usize.max
-  hmore : more.val.length + (searchEnv ctx heap w R ps π Cr Cost Ob).T ≤ Usize.max
+/-- A tied occurrence of the size of a unit is the size of a unit of its definition, owned by no
+member, under no operator. -/
+theorem occR_sizeOf {c : Ctx} (hS : Setup c A) {d : Nat} {Γ : Scope}
+    {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {m u : Nat} {a : Ann}
+    (h : OccR c.prog A d Γ ops oe ow (.sizeOf m u) a) :
+    ow = none ∧ Γ = ⟨d, []⟩ ∧ ∃ (D : Definition) (t : Table) (r : UnitRow),
+      c.prog.definitions[d]? = some D ∧ t ∈ D.tables ∧ r ∈ t.rows ∧ t.measure = m ∧
+        r.name = u := by
+  generalize hx : Expr.sizeOf m u = x at h
+  cases h with
+  | member hD hm =>
+    have ht := ((hS.planned.htyped.2.2 _ _ hD).2.1 _ hm).2.2.2.1
+    rw [← hx] at ht
+    exact absurd trivial ht.not_sizeOf
+  | size hD ht hr =>
+    have hT := ((hS.planned.htyped.2.2 _ _ hD).2.2 _ ht _ hr).1
+    rw [← hx] at hT
+    exact absurd trivial hT.not_sizeOf
+  | sizeOf hD ht hr =>
+    simp only [Expr.sizeOf.injEq] at hx
+    obtain ⟨rfl, rfl⟩ := hx
+    exact ⟨rfl, rfl, _, _, _, hD, ht, hr, rfl, rfl⟩
+  | part ho hp hn hg =>
+    exact absurd hx.symm (ho.part_not_sizeOf hS.structural (List.of_mem_zip hp).1 hn hg m u)
+  | operand ho hb => exact absurd hx.symm ((ho.operand_not_sizeOf hS.structural hb).1 m u)
+  | body ho hb => exact absurd hx.symm ((ho.operand_not_sizeOf hS.structural hb).2 m u)
+  | fallback ho hp =>
+    have hf := (List.of_mem_zip hp).1
+    exact absurd hx.symm (ho.fallback_not_sizeOf hS.structural (by
+      revert hf
+      cases ‹Option Expr› <;> simp [eq_comm]) m u)
 
-/-- The premises of `project_rule` beyond `AStepEnv`. -/
-structure ProjectRest (w : World) (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
-    (rr : eval.query.astep.ReadReps) (ps : List Place) (R : Place → ARec) (Φ : Ir.Frame)
-    (e : Expr) (lab : Nat) (ds : Finset Nat) (ty : Ty) (more : alloc.vec.Vec eval.outcome.Place)
-    (Cr Cost Lim : Nat) : Prop where
-  hx : w.ctx.prog.HasExpr (.project e lab ds ty)
-  hcost : ∀ fs, Reach (SK w.ctx R ps .pass ⟨Φ, .project e lab ds ty⟩) fs →
-    TS.SideCost w.ctx (Memo.ofEntries (nodeEntries [] fs)) ⟨Φ, .project e lab ds ty⟩
-  hCost : ∀ fs rs o, Reach (SK w.ctx R ps .pass ⟨Φ, .project e lab ds ty⟩) fs →
-      stepRes w.ctx ⟨Φ, .project e lab ds ty⟩ (nodeEntries [] fs) = .done rs o →
-    searchStepCost ⟨Φ, .project e lab ds ty⟩ (16 + 4 * max rs.dedup.length o.listLen + shapeCost ⟨Φ, .project e lab ds ty⟩) ≤ Cost
-  hCostN : NeedCost ⟨Φ, .project e lab ds ty⟩ Cost
-  hCr : ∀ fs rs o, Reach (SK w.ctx R ps .pass ⟨Φ, .project e lab ds ty⟩) fs →
-    SK w.ctx R ps .pass ⟨Φ, .project e lab ds ty⟩ fs = .leaf (.done rs o) → rs.dedup.length ≤ Cr
-  hroom : LoopRoom (searchEnv ctx heap w R ps ⟨Φ, .project e lab ds ty⟩ Cr Cost) Lim rr
-  hLim : Lim + 2 ^ 45 ≤ Usize.max
-  hmore : more.val.length + (searchEnv ctx heap w R ps ⟨Φ, .project e lab ds ty⟩ Cr Cost).T ≤
-    Usize.max
-  hpg : ProgramRep ctx.program w.ctx.prog
-  hT : TablesRep ctx.program ctx.annotations ctx.tables
-  hI : Lemma.Machine.GvInternAt ctx.program.exprs.nodes.val
-  hmem : ∀ j, MayOut w ⟨Φ, e⟩ (.val (.inst j)) → ∃ ρ, memberPlace w.ctx.prog lab j = some ρ
-  hroomH : ⟨Φ, e⟩ ∈ ps → 6 * (heap.cells.val.length +
-    (searchEnv ctx heap w R ps ⟨Φ, .project e lab ds ty⟩ Cr Cost).T * (Cost + 5) +
-      (R ⟨Φ, e⟩).rep.parts.insts.length) + ps.length + 4 ≤ Usize.max
-  hroomm : ⟨Φ, e⟩ ∈ ps → more.val.length + (R ⟨Φ, e⟩).rep.parts.insts.length ≤ Usize.max
+/-- A good place of the size of a unit: its frame is the size frame of its instance, whose
+definition has the row of the unit. -/
+theorem good_sizeOf (H : TS.Hyp w A) (hg : Late.GoodP w A π) (mm u : Nat) (hx : π.expr = .sizeOf mm u) :
+    π.frame = π.frame.instance.sizeFrame ∧
+      ∃ (D : Definition) (e : Expr), w.ctx.prog.definitions[π.frame.instance.definition]? = some D ∧
+        D.size mm u = some e := by
+  obtain ⟨⟨r0, l0, d, Γ, ops, a, hd, hocc, hF, -⟩, -⟩ := hg.1.inv
+  rw [hx] at hocc
+  obtain ⟨hown, hΓ, D, t, r, hD, ht, hr, rfl, rfl⟩ := occR_sizeOf H.setup hocc
+  subst hΓ hd
+  refine ⟨?_, D, r.size, hD, Definition.size_of_mem (H.setup.planned.htyped.2.2 _ D hD).1 ht hr⟩
+  obtain ⟨⟨i, bs, ow⟩, x⟩ := π
+  have hl := (TS.frameW_inv hF).2.2.2
+  simp only [Frame.bound, List.length_nil] at hl
+  have hl0 : bs = [] := List.eq_nil_of_length_eq_zero hl
+  simp only [Frame.owner] at hown
+  subst hl0 hown
+  rfl
 
-/-- The premises of `strict_fold_rule` beyond `AStepEnv`: the operands, the costs and the
-rooms. -/
-structure FoldRest (w : World) (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
-    (rr : eval.query.astep.ReadReps) (ps : List Place) (R : Place → ARec) (π : Place)
-    (πs : List Place) (Cost Lim : Nat) : Prop where
-  hfo : foldOperands w.ctx π = some πs
-  hsz : ∀ m u, π.expr = .sizeOf m u → π.frame = π.frame.instance.sizeFrame
-  hfits : ∀ q, π.expr = .number q → Fits q
-  hx : w.ctx.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u
-  hcost : ∀ fs, Reach (SK w.ctx R ps .values π) fs →
-    TS.SideCost w.ctx (Memo.ofEntries (nodeEntries [] fs)) π
-  hCost : ∀ fs rs o, Reach (SK w.ctx R ps .values π) fs →
-      stepRes w.ctx π (nodeEntries [] fs) = .done rs o →
-    16 + 4 * max rs.dedup.length o.listLen + suppliedCost w.ctx π + shapeCost π ≤ Cost
-  hCostN : 16 + suppliedCost w.ctx π + shapeCost π ≤ Cost
-  hroomL : FoldGate R π πs → LoopRoom (foldEnv ctx heap w R ps π πs Cost) Lim rr
-  hLim : Lim + 2 ^ 45 ≤ Usize.max
-  hroom : πs.dedup.length + 2 ≤ Usize.max
+theorem placeAt_of_good (H : TS.Hyp w A) (hp : PlaceRep ctx.program.exprs.nodes.val heap place π)
+    (hg : Late.GoodP w A π) (hel : ¬ π.IsElement) :
+    PlaceAt w A ctx.program.exprs.nodes.val heap place π :=
+  ⟨hp, hg, hel, good_sizeOf H hg⟩
 
-/-- The rooms of `andOr_junction_spec`. -/
-structure JunctionRest (heap : eval.heap.Heap) (Φ : Ir.Frame) (es : List Expr) : Prop where
-  hroomE : es.length + 2 ≤ Usize.max
-  hroomH : heap.cells.val.length + (andOrPlaces Φ es).length + 3 ≤ Usize.max
-  hroomR : (andOrPlaces Φ es).length + 3 ≤ Usize.max
+/-! ## An element binder -/
 
-/-- The premises of `body_operator_spec` beyond `AStepEnv`, for the list node `lI`. -/
-structure BodyRest (w : World) (A : Annotations) (LL : Limits) (ctx : eval.context.Ctx)
-    (heap : eval.heap.Heap) (limit : Usize) (rr : eval.query.astep.ReadReps)
-    (ps : List Place) (R : Place → ARec) (place : eval.outcome.Place) (lI : Usize)
-    (Φ : Ir.Frame) (x l e : Expr) (more : alloc.vec.Vec eval.outcome.Place)
-    (Lm : LoopEnv) (Lim Hb Sz : Nat) : Prop where
-  hE : RaiseEnv ctx w.ctx
-  hroom : Lists.ListRoom heap
-  hMap : x = .map l e → MapPrem Lm Lim { ctx, reps := rr, limit } place w A LL
-    ctx.program.exprs.nodes.val heap ps R ⟨Φ, x⟩ more Hb Sz
-  hEw : EwX x l e → ∀ (vI : Usize) v ts, ValueRep ctx.program.exprs.nodes.val heap vI.val v →
-    v.asList? = some ts → (∀ o, MayOut w ⟨Φ, l⟩ o ↔ o = .val v) →
-    EwPrem w A LL (atOf ctx { ctx, reps := rr, limit } place lI) ctx.program.exprs.nodes.val heap
-      ps R Φ x l e vI v ts more Hb Sz
-  hFz : x = .find l e → 6 * (heap.cells.val.length + Hb) + 2 ≤ Usize.max ∧
-    3 * (heap.cells.val.length + Hb) ≤ Sz
-  hHb : ListBody x l e → ∀ v ts, (∀ o, MayOut w ⟨Φ, l⟩ o ↔ o = .val v) → v.asList? = some ts →
-    4 * ts.length + 3 ≤ Hb
-  hSz : Sz + 2 ≤ Usize.max
+/-- **An element binder has no rule**: no outcome of the abstract step, and no read. -/
+theorem astep_element (hel : π.IsElement) (hie : eval.query.astep.is_element ctx heap place = ok true)
+    (hw : WfHeap ctx.program.exprs.nodes.val heap) (hcs : CellsSmall heap) :
+    eval.query.astep.abstract_step ctx heap rr place more ⦃ r =>
+      AStepPost ctx.program.exprs.nodes.val w A heap gv π more r ⦄ := by
+  unfold eval.query.astep.abstract_step
+  rw [hie, bind_ok]
+  simp only [↓reduceIte]
+  refine spec_bind (gathered_new_spec ctx.program.exprs.nodes.val heap) ?_
+  intro g hg
+  refine spec_bind (gathered_into_result_spec g) ?_
+  rintro a ⟨ha1, ha2⟩
+  rw [spec_ok]
+  refine ⟨Kept.refl hw hcs, (fun e he => by cases he), fun res hres => ?_⟩
+  cases hres
+  obtain ⟨Φ, x⟩ := π
+  have hno : ∀ M rs o, ¬ Late.AStep w M ⟨Φ, x⟩ rs o := by
+    obtain ⟨k, hk, hpos⟩ := hel
+    dsimp only at hk
+    subst hk
+    intro M rs o h
+    cases h with
+    | step h he hc => exact he ⟨k, rfl, hpos⟩
+    | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
+  refine ⟨rfl, ARep.empty, [], ha1 ▸ hg.1, ?_, List.nodup_nil, Or.inl ⟨fun _ => False, exact_empty,
+    fun o h => h.elim, fun o ⟨M, rs, h, _⟩ => (hno M rs o h).elim, fun ρ => ⟨fun h => (by cases h),
+      fun ⟨M, rs, o, h, _⟩ => (hno M rs o (Record.aStepOwn_aStep h)).elim⟩⟩⟩
+  rw [ha2]
+  exact hg.2.1.1
 
-/-- The premises of `end_spec` beyond `AStepEnv`: the search in the mode `Pass` as
-`LoopHyp` over the heap, the places and the sets given, with no objects (`Ob`), and the rooms. -/
-structure EndRest (w : World) (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (limit : Usize)
-    (rr : eval.query.astep.ReadReps) (ps : List Place) (R : Place → ARec)
-    (place : eval.outcome.Place) (Φ : Ir.Frame) (first : Bool) (l : Expr)
-    (more : alloc.vec.Vec eval.outcome.Place) (L : LoopEnv) (Lim : Nat) : Prop where
-  hL0 : L.heap0 = heap
-  hLp : L.ps = ps
-  hLR : L.R = R
-  H : LoopHyp L Lim ctx.program ctx.annotations ctx.tables ctx.request place .Pass rr limit
-  hfR0 : L.fixedR = []
-  hfx : L.fixedL = []
-  hOb : L.Ob = []
-  hmore : more.val.length + L.T ≤ Usize.max
-  hc : L.c = w.ctx
-  hS : L.S = stepRes L.c ⟨Φ, endX first l⟩
-  hlim : L.lim = w.depthLimit
-  hroom : (⟨Φ, l⟩ : Place) ∈ L.ps → 6 * (L.heap0.cells.val.length + L.T * (L.Cost + 5) +
-    2 * (repLists (L.R ⟨Φ, l⟩).rep).length) + L.ps.length + 4 ≤ Usize.max
+/-! ## The search alone -/
 
-/-- **The premise of the rule of `abstract_step` at `⟨Φ, x⟩`**, by the expression `x`. -/
-def RulePrem (w : World) (A : Annotations) (LL : Limits) (ctx : eval.context.Ctx)
-    (heap : eval.heap.Heap) (depths : eval.query.table.DepthTable) (limit : Usize)
-    (rr : eval.query.astep.ReadReps) (ps : List Place) (R : Place → ARec)
-    (place : eval.outcome.Place) (Φ : Ir.Frame) (x : Expr)
-    (more : alloc.vec.Vec eval.outcome.Place) : Prop :=
-  match x with
-  | .project e lab ds ty => ∃ Cr Cost Lim, ProjectRest w ctx heap rr ps R Φ e lab ds ty more Cr Cost Lim
-  | .prim .. | .violate .. | .range .. | .member .. | .lower .. | .upper .. | .sizeOf .. =>
-    ∃ πs Cost Lim, FoldRest w ctx heap rr ps R ⟨Φ, x⟩ πs Cost Lim
-  | .and es | .or es => JunctionRest heap Φ es
-  | .map l e | .filter l e | .sort l e _ | .find l e | .any l e | .all l e | .sum l e _
-  | .product l e => ∀ lI : Usize, ExprRep ctx.program.exprs.nodes.val lI.val l →
-    ∃ Lm Lim Hb Sz, BodyRest w A LL ctx heap limit rr ps R place lI Φ x l e more Lm Lim Hb Sz
-  | .first l => ∃ L Lim, EndRest w ctx heap limit rr ps R place Φ true l more L Lim
-  | .last l => ∃ L Lim, EndRest w ctx heap limit rr ps R place Φ false l more L Lim
-  | .unique l | .index l => ∀ lI : Usize, ExprRep ctx.program.exprs.nodes.val lI.val l →
-    KeyedPost ctx heap depths limit rr place lI more w ps ⟨Φ, x⟩ ∧
-      KeyedErrPost ctx heap limit rr place lI more w ⟨Φ, x⟩
-  | .lookup .. => LookupPost ctx heap depths limit rr place more w ps ⟨Φ, x⟩ ∧
-    LookupErrPost ctx heap depths limit rr place more w ⟨Φ, x⟩
-  | _ => ∃ Cr Cost Lim Ob, SearchRest w ctx heap rr ps R ⟨Φ, x⟩ more Cr Cost Lim Ob
+/-- The nodes whose rule in `abstract_step` is the search alone, and its mode. -/
+def searchNode : ir.program.Node → Option eval.query.astep.Mode
+  | .Boolean _ | .Number _ | .Text _ | .SelfInstance | .Name _ | .Binder _
+  | .Apply _ _ _ | .Unit _ | .List _ _ | .Append _ _ | .Top _ _ => some .Pass
+  | .Choose _ _ _ => some .Cond
+  | _ => none
 
-theorem disp_search {w : World} {A : Annotations} {LL : Limits} {ctx : eval.context.Ctx}
-    {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable} {limit : Usize}
-    {rr : eval.query.astep.ReadReps} {ps : List Place} {R : Place → ARec}
-    {place : eval.outcome.Place} {π : Place} {more : alloc.vec.Vec eval.outcome.Place}
-    (E : AStepEnv w A LL ctx heap depths limit rr ps R)
-    (hp : PlaceRep ctx.program.exprs.nodes.val heap place π) (hgπ : GoodP w A π)
-    (hk : Searched π.expr) (hnp : ∀ e l ds ty, π.expr ≠ .project e l ds ty)
-    (hao : ∀ es, π.expr ≠ .and es ∧ π.expr ≠ .or es)
-    (hie : eval.query.astep.is_element ctx heap place = ok false) (hel : ¬ π.IsElement)
-    (B : ∃ Cr Cost Lim Ob, SearchRest w ctx heap rr ps R π more Cr Cost Lim Ob) :
-    eval.query.astep.abstract_step ctx heap depths limit rr place more ⦃ r =>
-      AStepFull ctx.program.exprs.nodes.val w ps π heap more r ⦄ := by
-  obtain ⟨Cr, Cost, Lim, Ob, B⟩ := B
-  exact spec_mono (astep_search_spec stepAtAll StepRefinesGrow.given_proof stepGrow_project stepGrow_nameBinder E.H E.hann E.hC E.hWf
-    E.hR E.hδ E.hn E.hcs E.hD E.hrr E.hlimit hp trivial B.hfits B.hx hk hnp hao hie hel E.hA E.hg hgπ
-    (qWorld_sufficient E.hW R hk) (qWorld_partSufficient E.hW R ps hk) (qWorld_rowsFixed E.hW)
-    B.hcost (.inl ⟨B.hCost,B.hCostN,B.hOb⟩) B.hCr B.hroom B.hLim B.hmore) fun _ h => h.1
+/-- The branch of `abstract_step` that runs the search alone, as extracted. -/
+def searchRule (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (reps : eval.query.astep.ReadReps)
+    (place : eval.outcome.Place) (mode : eval.query.astep.Mode)
+    (more : alloc.vec.Vec eval.outcome.Place) :
+    Result ((core.result.Result eval.query.astep.AResult eval.query.table.Halt) ×
+      eval.heap.Heap × (alloc.vec.Vec eval.outcome.Place)) := do
+  let s ← lift (Array.to_slice (Std.Array.empty eval.outcome.Entry))
+  let (r, heap1, more1) ← eval.query.astep.search heap { ctx, reps } place mode s more
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let a ← eval.query.astep.Gathered.into_result val
+    ok (core.result.Result.Ok a, heap1, more1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        eval.query.astep.AResult (core.convert.FromSame eval.query.table.Halt) residual
+    ok (r1, heap1, more1)
 
-theorem disp_fold {w : World} {A : Annotations} {LL : Limits} {ctx : eval.context.Ctx}
-    {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable} {limit : Usize}
-    {rr : eval.query.astep.ReadReps} {ps : List Place} {R : Place → ARec}
-    {place : eval.outcome.Place} {π : Place} {more : alloc.vec.Vec eval.outcome.Place}
-    (E : AStepEnv w A LL ctx heap depths limit rr ps R)
-    (hp : PlaceRep ctx.program.exprs.nodes.val heap place π) (hgπ : GoodP w A π)
-    (hie : eval.query.astep.is_element ctx heap place = ok false)
-    (B : ∃ πs Cost Lim, FoldRest w ctx heap rr ps R π πs Cost Lim) :
-    eval.query.astep.abstract_step ctx heap depths limit rr place more ⦃ r =>
-      AStepFull ctx.program.exprs.nodes.val w ps π heap more r ⦄ := by
-  obtain ⟨πs, Cost, Lim, B⟩ := B
-  refine spec_mono (astep_fold_spec (hSA := stepAtAll)
-    { hH := E.H, hann := E.hann, hC := E.hC, hWf := E.hWf, hR := E.hR, hδ := E.hδ, hn := E.hn,
-      hcs := E.hcs, hD := E.hD, hreps := E.hrr, hlimit := E.hlimit, hfo := B.hfo, hsz := B.hsz,
-      hp := hp, hfam := trivial, hfits := B.hfits, hx := B.hx, hA := E.hA, hg := E.hg,
-      hgπ := hgπ, hRF := qWorld_rowsFixed E.hW, hcost := B.hcost, hCost := B.hCost,
-      hCostN := B.hCostN, hroomL := B.hroomL, hLim := B.hLim, hroom := B.hroom } hie more)
-    fun _ h => h.1
+/-- At a node of `searchNode` that is no element, `abstract_step` is `searchRule` in its mode. -/
+theorem abstract_step_search {n : ir.program.Node} {mode : eval.query.astep.Mode}
+    (hel : eval.query.astep.is_element ctx heap place = ok false)
+    (hnode : ctx.program.exprs.nodes.val[place.expr.val]? = some n)
+    (hs : searchNode n = some mode) :
+    eval.query.astep.abstract_step ctx heap rr place more =
+      searchRule ctx heap rr place mode more := by
+  unfold eval.query.astep.abstract_step searchRule
+  rw [hel, bind_ok]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [s1_node_index ctx place _ hnode, bind_ok]
+  cases n <;> simp only [searchNode, reduceCtorEq, Option.some.injEq] at hs <;> subst hs <;>
+    simp only [bind_ok] <;> rfl
 
-theorem disp_body {w : World} {A : Annotations} {LL : Limits} {ctx : eval.context.Ctx}
-    {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable} {limit : Usize}
-    {rr : eval.query.astep.ReadReps} {ps : List Place} {R : Place → ARec}
-    {place : eval.outcome.Place} {Φ : Ir.Frame} {x l e : Expr} {lI : Usize}
-    {n : ir.program.Node} {more : alloc.vec.Vec eval.outcome.Place}
-    (E : AStepEnv w A LL ctx heap depths limit rr ps R)
-    (hp : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, x⟩)
-    (hie : eval.query.astep.is_element ctx heap place = ok false)
-    (hb : x.bodyOp? = some (l, e))
-    (hnode : ctx.program.exprs.nodes.val[place.expr.val]? = some n) (hs : bodyNode n = some lI)
-    (hl : ExprRep ctx.program.exprs.nodes.val lI.val l)
-    (B : ∃ Lm Lim Hb Sz, BodyRest w A LL ctx heap limit rr ps R place lI Φ x l e more Lm Lim Hb Sz) :
-    eval.query.astep.abstract_step ctx heap depths limit rr place more ⦃ r =>
-      AStepFull ctx.program.exprs.nodes.val w ps ⟨Φ, x⟩ heap more r ⦄ := by
-  obtain ⟨Lm, Lim, Hb, Sz, B⟩ := B
-  exact spec_mono (astep_body_spec Lm Lim E.hW E.hg hie E.hn E.hw E.hcs B.hroom E.hD B.hE E.hrr E.hA E.hsz
-    hp.1 hp.2 hl hb ⟨n, hnode, hs⟩ B.hMap B.hEw B.hFz B.hHb B.hSz) fun _ h => h.1
+/-- **A node whose rule is the search alone.** -/
+theorem astep_search (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
+    (Q : PlaceAt w A ctx.program.exprs.nodes.val heap place π) {n : ir.program.Node}
+    {mode : eval.query.astep.Mode}
+    (hel : eval.query.astep.is_element ctx heap place = ok false)
+    (hnode : ctx.program.exprs.nodes.val[place.expr.val]? = some n)
+    (hs : searchNode n = some mode) (hk : Searched π.expr) (hng : ∀ l fb, π.expr ≠ .given l fb)
+    (hnp : ∀ e l ds ty, π.expr ≠ .project e l ds ty) (hm : modeOf' mode = modeOf π.expr)
+    (hmore : more.val.length ≤ Usize.max / 8) :
+    eval.query.astep.abstract_step ctx heap rr place more ⦃ r =>
+      AStepPost ctx.program.exprs.nodes.val w A heap gv π more r ⦄ := by
+  rw [abstract_step_search hel hnode hs]
+  unfold searchRule
+  simp only [lift, bind_ok]
+  exact search_rule_spec (searchAt_plain P Q hk hng hm) hk hnp hm (W.sufficient _ _ hk)
+    (pinnedF_nil _ _ _) _ (by simp [Array.to_slice, Std.Array.empty]) more hmore
 
-theorem disp_end {w : World} {A : Annotations} {LL : Limits} {ctx : eval.context.Ctx}
-    {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable} {limit : Usize}
-    {rr : eval.query.astep.ReadReps} {ps : List Place} {R : Place → ARec}
-    {place : eval.outcome.Place} {Φ : Ir.Frame} {first : Bool} {l : Expr}
-    {more : alloc.vec.Vec eval.outcome.Place}
-    (E : AStepEnv w A LL ctx heap depths limit rr ps R)
-    (hp : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, endX first l⟩)
-    (hgπ : GoodP w A ⟨Φ, endX first l⟩)
-    (hie : eval.query.astep.is_element ctx heap place = ok false)
-    (B : ∃ L Lim, EndRest w ctx heap limit rr ps R place Φ first l more L Lim) :
-    eval.query.astep.abstract_step ctx heap depths limit rr place more ⦃ r =>
-      AStepFull ctx.program.exprs.nodes.val w ps ⟨Φ, endX first l⟩ heap more r ⦄ := by
-  obtain ⟨L, Lim, B⟩ := B
-  have hN : ctx.program.exprs.nodes.val = L.nodes := B.H.nodes
-  obtain ⟨hL0, hLp, hLR⟩ := And.intro B.hL0 (And.intro B.hLp B.hLR)
-  subst hL0 hLp hLR
-  have hw := E.hw
-  have hD := E.hD
-  rw [hN] at hp hw hD ⊢
-  exact spec_mono (astep_end_spec B.H E.hW hie depths more B.hfR0 B.hfx B.hOb hw E.hcs hD B.hmore B.hc B.hS
-    B.hlim E.hA E.H E.hg hgπ hp.1 hp.2 E.hsz B.hroom) fun _ h => h.1
+/-! ## The folds over the operands -/
 
-/-- **`abstract_step`** at the place `⟨Φ, x⟩`: the post `AStepPost` and the post of its error
-`AStepErrPost` (`AStepFull`), from the facts of the world
-(`AStepEnv`), the place good, and, at a place that is not an element, the premise of its rule
-(`RulePrem`). -/
-theorem abstract_step_spec {w : World} {A : Annotations} {LL : Limits} {ctx : eval.context.Ctx}
-    {heap : eval.heap.Heap} {depths : eval.query.table.DepthTable} {limit : Usize}
-    {rr : eval.query.astep.ReadReps} {ps : List Place} {R : Place → ARec}
-    {place : eval.outcome.Place} {Φ : Ir.Frame} {x : Expr}
-    {more : alloc.vec.Vec eval.outcome.Place}
-    (E : AStepEnv w A LL ctx heap depths limit rr ps R)
-    (hp : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, x⟩) (hgπ : GoodP w A ⟨Φ, x⟩)
-    (hP : ¬ Place.IsElement ⟨Φ, x⟩ → RulePrem w A LL ctx heap depths limit rr ps R place Φ x more) :
-    eval.query.astep.abstract_step ctx heap depths limit rr place more ⦃ r =>
-      AStepFull ctx.program.exprs.nodes.val w ps ⟨Φ, x⟩ heap more r ⦄ := by
-  obtain ⟨b, hb, hbe⟩ := s1_spec_exists (QueryWorld.is_element_spec rfl E.hw E.hroomC hp)
-  by_cases hel : Place.IsElement ⟨Φ, x⟩
-  · obtain rfl : b = true := hbe.2 hel
-    exact spec_mono (astep_element_spec E.hw E.hcs E.hD hb hel) fun _ h => h.1
-  · obtain rfl : b = false := by
-      cases b
-      · rfl
-      · exact absurd (hbe.1 rfl) hel
-    have P := hP hel
-    have hx := hp.2
-    generalize hi : place.expr.val = i at hx
-    have nd : ∀ {n}, ctx.program.exprs.nodes.val[i]? = some n →
-        ctx.program.exprs.nodes.val[place.expr.val]? = some n := fun h => by rw [hi]; exact h
-    cases hx with
-    | boolean | number | text | givenNone | givenSome | «self» | «name» | binder | apply | unit
-    | choose | list | append | top =>
-      exact disp_search E hp hgπ trivial (fun _ _ _ _ h => by cases h)
-        (fun _ => ⟨fun h => (by cases h), fun h => (by cases h)⟩) hb hel P
-    | project h =>
-      obtain ⟨Cr, Cost, Lim, B⟩ := P
-      refine spec_mono (astep_project_spec stepAtAll StepRefinesGrow.given_proof stepGrow_project stepGrow_nameBinder E.H E.hann E.hC E.hWf E.hR E.hδ E.hn E.hcs E.hD E.hrr
-        E.hlimit hp trivial B.hx hb hel E.hA E.hg hgπ (qWorld_sufficient E.hW R (π := ⟨Φ, .project _ _ _ _⟩) trivial)
-        (qWorld_partSufficient E.hW R ps (π := ⟨Φ, .project _ _ _ _⟩) trivial) (qWorld_rowsFixed E.hW) B.hcost B.hCost
-        B.hCostN B.hCr B.hroom B.hLim B.hmore B.hpg B.hT B.hI B.hmem B.hroomH B.hroomm)
-        fun _ h => h.1
-    | prim | range | lower | upper | member | violate | sizeOf => exact disp_fold E hp hgπ hb P
-    | and h =>
-      exact spec_mono (astep_andOr_spec E.hn E.hw E.hcs E.hD E.hrr E.hA E.hsz
-        (Or.inl ⟨rfl, rfl⟩) hp hb P.hroomE P.hroomH P.hroomR more) fun _ h => h.1
-    | or h =>
-      exact spec_mono (astep_andOr_spec E.hn E.hw E.hcs E.hD E.hrr E.hA E.hsz
-        (Or.inr ⟨rfl, rfl⟩) hp hb P.hroomE P.hroomH P.hroomR more) fun _ h => h.1
-    | map h hl => exact disp_body E hp hb rfl (nd h) rfl hl (P _ hl)
-    | filter h hl => exact disp_body E hp hb rfl (nd h) rfl hl (P _ hl)
-    | sort h hl => exact disp_body E hp hb rfl (nd h) rfl hl (P _ hl)
-    | find h hl => exact disp_body E hp hb rfl (nd h) rfl hl (P _ hl)
-    | any h hl => exact disp_body E hp hb rfl (nd h) rfl hl (P _ hl)
-    | all h hl => exact disp_body E hp hb rfl (nd h) rfl hl (P _ hl)
-    | sum h hl => exact disp_body E hp hb rfl (nd h) rfl hl (P _ hl)
-    | product h hl => exact disp_body E hp hb rfl (nd h) rfl hl (P _ hl)
-    | first h => exact disp_end (first := true) E hp hgπ hb P
-    | last h => exact disp_end (first := false) E hp hgπ hb P
-    | unique h hl => exact astep_keyed_spec hb (nd h) rfl (P _ hl).1 (P _ hl).2
-    | index h hl => exact astep_keyed_spec hb (nd h) rfl (P _ hl).1 (P _ hl).2
-    | lookup h => exact astep_lookup_spec hb (nd h) P.1 P.2
+theorem forall₂_ids {nodes : List ir.program.Node} {v : alloc.vec.Vec Usize} {es : List Expr}
+    (he : List.Forall₂ (ExprRep nodes) (ids v) es) :
+    List.Forall₂ (ExprRep nodes) ((alloc.vec.Vec.deref v).val.map (·.val)) es := by
+  simpa [ids, alloc.vec.Vec.deref] using he
+
+/-- **A maker that is a fold over its operands** (`prim`, `violate`, `range`, `member`, `lower`,
+`upper`, `sizeOf`): the places of the operands (at `sizeOf` the row of the definition of the
+instance, in its size frame), then `strict_fold`. -/
+theorem astep_fold (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
+    (Q : PlaceAt w A ctx.program.exprs.nodes.val heap place π)
+    (hie : eval.query.astep.is_element ctx heap place = ok false) {πs : List Place}
+    (hfo : foldOperands w.ctx π = some πs) :
+    eval.query.astep.abstract_step ctx heap rr place more ⦃ r =>
+      AStepPost ctx.program.exprs.nodes.val w A heap gv π more r ⦄ := by
+  have hng : ∀ l fb, π.expr ≠ .given l fb := by
+    intro l fb h
+    simp [foldOperands, h] at hfo
+  obtain ⟨hf, hx⟩ := Q.rep
+  have fin : ∀ fold : eval.query.astep.Fold,
+      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) fold.operands.val πs →
+      fold.violate = foldViolate π.expr →
+      (do
+        let (r, heap1) ← eval.query.astep.strict_fold ctx heap rr place fold
+        ok (r, heap1, more)) ⦃ r => AStepPost ctx.program.exprs.nodes.val w A heap gv π more r ⦄ :=
+    fun fold ho hv => spec_mono (strict_fold_rule_spec P Q hfo ho hv more)
+      fun r h => astepPost_body hng h
+  unfold eval.query.astep.abstract_step
+  rw [hie, bind_ok]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  obtain ⟨Φ, x⟩ := π
+  cases hx with
+  | prim h he =>
+    rw [s1_node_index ctx place _ h, bind_ok]
+    obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ _ _ hf
+      (forall₂_ids he))
+    simp only [foldOperands, Option.some.injEq] at hfo
+    subst hfo
+    simp only [hv, bind_ok]
+    exact fin _ hvr rfl
+  | violate h hg he ht =>
+    rw [s1_node_index ctx place _ h, bind_ok]
+    obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ _ _ hf
+      (forall₂_ids he))
+    simp only [foldOperands, Option.some.injEq] at hfo
+    subst hfo
+    simp only [hv, bind_ok]
+    exact fin _ hvr rfl
+  | @range _ a b _ _ h ha hb =>
+    rw [s1_node_index ctx place _ h, bind_ok]
+    obtain ⟨u, hu, hur⟩ := s1_spec_exists (Lists.two_ids_spec a b)
+    obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ
+      (alloc.vec.Vec.deref u) [_, _] hf (by
+        simp only [alloc.vec.Vec.deref, hur]; exact .cons ha (.cons hb .nil)))
+    simp only [foldOperands, Option.some.injEq] at hfo
+    subst hfo
+    simp only [hu, hv, bind_ok]
+    exact fin _ hvr rfl
+  | @member _ a b _ _ h ha hb =>
+    rw [s1_node_index ctx place _ h, bind_ok]
+    obtain ⟨u, hu, hur⟩ := s1_spec_exists (Lists.two_ids_spec a b)
+    obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ
+      (alloc.vec.Vec.deref u) [_, _] hf (by
+        simp only [alloc.vec.Vec.deref, hur]; exact .cons ha (.cons hb .nil)))
+    simp only [foldOperands, Option.some.injEq] at hfo
+    subst hfo
+    simp only [hu, hv, bind_ok]
+    exact fin _ hvr rfl
+  | @lower _ a _ h ha =>
+    rw [s1_node_index ctx place _ h, bind_ok]
+    obtain ⟨u, hu, hur⟩ := s1_spec_exists (s1_one_id a)
+    obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ
+      (alloc.vec.Vec.deref u) [_] hf (by
+        simp only [alloc.vec.Vec.deref, hur]; exact .cons ha .nil))
+    simp only [foldOperands, Option.some.injEq] at hfo
+    subst hfo
+    simp only [hu, hv, bind_ok]
+    exact fin _ hvr rfl
+  | @upper _ a _ h ha =>
+    rw [s1_node_index ctx place _ h, bind_ok]
+    obtain ⟨u, hu, hur⟩ := s1_spec_exists (s1_one_id a)
+    obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ
+      (alloc.vec.Vec.deref u) [_] hf (by
+        simp only [alloc.vec.Vec.deref, hur]; exact .cons ha .nil))
+    simp only [foldOperands, Option.some.injEq] at hfo
+    subst hfo
+    simp only [hu, hv, bind_ok]
+    exact fin _ hvr rfl
+  | @sizeOf _ mU uU ml ul h hm hu =>
+    rw [s1_node_index ctx place _ h, bind_ok]
+    obtain ⟨b, hb, hbs⟩ := s1_spec_exists (Apply.is_size_frame_spec hf)
+    have hbt : b = true := hbs.mpr (Q.size _ _ rfl).1
+    subst hbt
+    obtain ⟨j, hfi, hjI⟩ := s1_frame_inst heap hf
+    obtain ⟨d, hdef, hd⟩ := s1_inst_def heap hjI
+    obtain ⟨r, hr, hr1, hr2⟩ := s1_spec_exists
+      (Apply.size_row_char P.env.ctxRep.1 P.env.wf.2.2.2.2 d mU uU)
+    simp only [foldOperands] at hfo
+    obtain ⟨D, hD, hfo⟩ := Option.bind_eq_some_iff.mp hfo
+    obtain ⟨e, he, hfo⟩ := Option.map_eq_some_iff.mp hfo
+    subst hfo
+    have hDd : w.ctx.prog.definitions[d.val]? = some D := by rw [hd.1]; exact hD
+    obtain ⟨i, rfl⟩ := hr2 D e hDd (by rw [hm.1, hu.1]; exact he)
+    obtain ⟨D', e', hD', he', hee⟩ := hr1 i rfl
+    rw [hDd] at hD'
+    cases hD'
+    have hee' : e' = e := by
+      rw [hm.1, hu.1] at he'
+      exact Option.some.inj (he'.symm.trans he)
+    subst hee'
+    obtain ⟨u, hu', hur⟩ := s1_spec_exists (s1_one_id i)
+    obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ
+      (alloc.vec.Vec.deref u) [e'] hf (by
+        simp only [alloc.vec.Vec.deref, hur]; exact .cons hee .nil))
+    simp only [hb, massert, ↓reduceIte, hfi, hdef, hr, hu', hv, bind_ok]
+    exact fin _ hvr rfl
+  | _ => simp [foldOperands] at hfo
+
+/-! ## Every form -/
+
+/-- **`abstract_step` is right at every good place**: it keeps the heap and either gives the rep and
+the reads of the abstract step (`AStepSets`) or reports places that are asked for (`AskErr`). -/
+theorem abstract_step_spec (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
+    (hp : PlaceRep ctx.program.exprs.nodes.val heap place π) (hg : Late.GoodP w A π)
+    (hk : KnownOk ctx.program.exprs.nodes.val heap w π rr.followed)
+    (hcut : ∀ e l ds ty, π.expr = .project e l ds ty → ¬ w.CutAt π.frame e)
+    (hcap : heap.cells.val.length ≤ Usize.max / 8) (hmore : more.val.length ≤ Usize.max / 8) :
+    eval.query.astep.abstract_step ctx heap rr place more ⦃ r =>
+      AStepPost ctx.program.exprs.nodes.val w A heap gv π more r ⦄ := by
+  have hbig : 4294967295 ≤ Usize.max := by scalar_tac
+  have H := P.env.fam.hyp
+  obtain ⟨b, hie, hb⟩ := spec_imp_exists
+    (is_element_spec (ctx := ctx) rfl P.env.wf.2.2.1 (by omega) hp)
+  cases b with
+  | true => exact astep_element (hb.mp rfl) hie P.env.wf.2.2.1 P.env.small
+  | false =>
+  have hel : ¬ π.IsElement := fun h => by simpa using hb.mpr h
+  have Q := placeAt_of_good H hp hg hel
+  obtain ⟨-, hx⟩ := hp
+  obtain ⟨Φ, x⟩ := π
+  have fold : (∃ πs, foldOperands w.ctx ⟨Φ, x⟩ = some πs) →
+      eval.query.astep.abstract_step ctx heap rr place more ⦃ r =>
+        AStepPost ctx.program.exprs.nodes.val w A heap gv ⟨Φ, x⟩ more r ⦄ :=
+    fun ⟨_, h⟩ => astep_fold P Q hie h
+  have body : ∀ {lI : Usize} {l e : Expr}, x.bodyOp? = some (l, e) →
+      ExprRep ctx.program.exprs.nodes.val lI.val l →
+      eval.query.astep.lists.body_operator ctx heap { ctx, reps := rr } place lI more ⦃ r =>
+        AStepPost ctx.program.exprs.nodes.val w A heap gv ⟨Φ, x⟩ more r ⦄ :=
+    fun hb hl => spec_mono (QueryLists.body_operator_spec (look := ⟨ctx, rr⟩) W.fam P Q hl hb hmore)
+      fun r h => astepPost_body (fun l' fb hx => by
+        dsimp only at hx; subst hx; simp [Expr.bodyOp?] at hb) h
+  dsimp only at hx
+  cases hx with
+  | boolean h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
+  | number h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
+  | text h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
+  | «self» h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
+  | «name» h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
+  | binder h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
+  | apply h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
+  | unit h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
+  | choose h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
+  | list h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
+  | append h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
+  | top h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
+  | givenNone h =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact given_rule_spec W P Q hk more hmore
+  | givenSome h =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact given_rule_spec W P Q hk more hmore
+  | project h =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact project_rule_spec P Q (W.sufficient _ _ trivial) (hcut _ _ _ _ rfl) more hmore
+  | prim => exact fold ⟨_, rfl⟩
+  | range => exact fold ⟨_, rfl⟩
+  | lower => exact fold ⟨_, rfl⟩
+  | upper => exact fold ⟨_, rfl⟩
+  | member => exact fold ⟨_, rfl⟩
+  | violate => exact fold ⟨_, rfl⟩
+  | sizeOf =>
+    obtain ⟨-, D, e, hD, he⟩ := Q.size _ _ rfl
+    exact fold ⟨[⟨Φ, e⟩], by simp only [foldOperands, hD, he, Option.bind_some, Option.map_some]⟩
+  | «and» h he =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact spec_mono (QueryLists.andOr_rule_spec P.env.fam P Q (Or.inl ⟨rfl, rfl⟩) he hcap)
+      fun r hr => astepPost_body (by simp) hr
+  | «or» h he =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact spec_mono (QueryLists.andOr_rule_spec P.env.fam P Q (Or.inr ⟨rfl, rfl⟩) he hcap)
+      fun r hr => astepPost_body (by simp) hr
+  | map h hl =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact body rfl hl
+  | filter h hl =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact body rfl hl
+  | sort h hl =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact body rfl hl
+  | find h hl =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact body rfl hl
+  | any h hl =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact body rfl hl
+  | all h hl =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact body rfl hl
+  | sum h hl =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact body rfl hl
+  | product h hl =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact body rfl hl
+  | first h hl =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact spec_mono (QueryLists.end_spec (look := ⟨ctx, rr⟩) (first := true) P.env.fam P Q hl hmore)
+      fun r hr => astepPost_end (first := true) hr
+  | last h hl =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact spec_mono (QueryLists.end_spec (look := ⟨ctx, rr⟩) (first := false) P.env.fam P Q hl hmore)
+      fun r hr => astepPost_end (first := false) hr
+  | unique h hl =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact spec_mono (QueryLists.keyed_spec (look := ⟨ctx, rr⟩) W.fam P Q hl (Or.inl ⟨rfl, rfl⟩) hcap hmore)
+      fun r hr => astepPost_keyed (Or.inl rfl) hr
+  | index h hl =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact spec_mono (QueryLists.keyed_spec (look := ⟨ctx, rr⟩) W.fam P Q hl (Or.inr ⟨rfl, rfl⟩) hcap hmore)
+      fun r hr => astepPost_keyed (Or.inr rfl) hr
+  | lookup h ht hks =>
+    unfold eval.query.astep.abstract_step
+    rw [hie, bind_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [s1_node_index ctx place _ h, bind_ok]
+    simp only [bind_ok]
+    exact spec_mono (QueryLists.lookup_spec (look := ⟨ctx, rr⟩) W.fam P Q hcap hmore)
+      fun r hr => astepPost_lookup hr
 
 end Lemma.Link.QueryAStep

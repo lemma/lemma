@@ -38,7 +38,7 @@ namespace OutcomeChain
 
 open Ren FramesSitedProof QueryDepthW QueryDepthW.Rank Demand
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The rename that keeps every key -/
 
@@ -144,7 +144,7 @@ theorem region_regionL {Φ : Frame} (h : HoldF (Region w) Φ) : HoldF (RegionL w
   hold_monoF (C := Region w) (C' := RegionL w) (fun _ hi => ⟨hi.1, hi.2.2⟩) (fun _ _ _ hb => hb) h
 
 /-- **The world keeps the check of the regions without its roots.** -/
-theorem worldCheck_regionL (E : Env w A L) : WorldCheck w A (RegionL w) where
+theorem worldCheck_regionL (E : Env w A) : WorldCheck w A (RegionL w) where
   root := ⟨ms_root w.ctx, fun _ hn => (no_root_nil hn).elim⟩
   app {Φ f n args} hg hF _ := by
     have hI := regionL_inst hF.instance'
@@ -217,7 +217,7 @@ def OpenAt (w : World) (A : Annotations) (i : Instance) : Prop :=
 theorem good_app {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
     (hg : GoodP w A ⟨Φ, .apply f n args⟩) :
     ∃ a ∈ w.ctx.prog.applications A, a.2.1 = f ∧ a.2.2.1 = args := by
-  obtain ⟨⟨r0, l0, d1, Γ, ns, ops, a, hd1, hoccR, hFT, -⟩, -⟩ := hg.inv
+  obtain ⟨⟨r0, l0, d1, Γ, ops, a, hd1, hoccR, hFT, -⟩, -⟩ := hg.inv
   obtain ⟨D, hD, r, hr, -, F, b, hm, -⟩ := occR_root hoccR (by simp [Expr.IsSizeOf])
   refine ⟨(d1, f, args, b, a), ?_, rfl, rfl⟩
   unfold Program.applications
@@ -322,7 +322,7 @@ theorem regionL_of_madeC {rq : Key → Option ReqVal} {Φ : Frame} (h : HoldF (m
 
 /-- **The world keeps the check of the made instances**, when every key it may supply is a key of a
 member. -/
-theorem worldCheck_madeC {rq : Key → Option ReqVal} (E : Env w A L)
+theorem worldCheck_madeC {rq : Key → Option ReqVal} (E : Env w A)
     (hO : ∀ k, w.Open k → w.ctx.evidence.KeyOf w.ctx.prog k)
     (hrq : ∀ k v, w.ctx.req k = some v → rq k = some v) : WorldCheck w A (madeC w A rq) where
   root := ⟨(worldCheck_regionL E).root, .root⟩
@@ -428,7 +428,7 @@ variable {c : Ctx} {es : List Entry} {e : Entry}
 
 /-- The frame of every entry of an answer satisfies the check of the made instances of a world of
 its program and evidence in which the places of the answer are good and in frames of the regions. -/
-theorem entry_madeC_of (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem entry_madeC_of (hS : Setup c A) (hT : TotalLaw c es)
     (hp : w.ctx.prog = c.prog) (hev : w.ctx.evidence = c.evidence)
     (hgood : ∀ e ∈ es, GoodP w A e.place) (hreg : ∀ e ∈ es, HoldF (RegionL w) e.place.frame)
     (he : e ∈ es) : HoldF (madeC w A c.req) e.place.frame := by
@@ -463,26 +463,26 @@ theorem entry_madeC_of (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.row
 
 /-- **The frame of every entry of an answer of `total` satisfies the check of the made instances of
 the widening world.** -/
-theorem entry_madeC_widening (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : HoldF (madeC (c.widening A L) A c.req) e.place.frame :=
+theorem entry_madeC_widening (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) : HoldF (madeC (c.widening A) A c.req) e.place.frame :=
   entry_madeC_of hS hT rfl rfl (answer_good_widening hS _ hT)
     (fun _ he => region_regionL (entry_region_widening hS hT he)) he
 
 /-- **The frame of every entry of an answer of `total` satisfies the check of the made instances of
 the accepting world.** -/
-theorem entry_madeC_accepting (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : HoldF (madeC (c.accepting A L) A c.req) e.place.frame :=
+theorem entry_madeC_accepting (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) : HoldF (madeC (c.accepting A) A c.req) e.place.frame :=
   entry_madeC_of hS hT rfl rfl (answer_good_accepting hS _ hT)
     (fun _ he => region_regionL (entry_region_accepting hS hT he)) he
 
 /-- Every key the widening world may supply is a key of a member. -/
-theorem open_widening (k : Key) (h : (c.widening A L).Open k) :
-    (c.widening A L).ctx.evidence.KeyOf (c.widening A L).ctx.prog k :=
+theorem open_widening (k : Key) (h : (c.widening A).Open k) :
+    (c.widening A).ctx.evidence.KeyOf (c.widening A).ctx.prog k :=
   h.2.2
 
 /-- Every key the accepting world may supply is a key of a member. -/
-theorem open_accepting (k : Key) (h : (c.accepting A L).Open k) :
-    (c.accepting A L).ctx.evidence.KeyOf (c.accepting A L).ctx.prog k :=
+theorem open_accepting (k : Key) (h : (c.accepting A).Open k) :
+    (c.accepting A).ctx.evidence.KeyOf (c.accepting A).ctx.prog k :=
   h
 
 end OutcomeChain

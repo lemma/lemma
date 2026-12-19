@@ -1,7 +1,7 @@
 module
 public import Proofs.Plan.AcyclicMain
 public import Proofs.Plan.ScopeOk2
-public import Proofs.Plan.BoundRep
+public import Proofs.Plan.Pl2Base
 
 /-! `sealed` and `closed_below` of `engine/src/core/plan/scope.rs`: `sealed` decides `Program.Sealed` of
 every definition of the program (`SealedRep`), and `closed_below` with it decides

@@ -43,15 +43,14 @@ def RkFit (A : Annotations) (D : Definition) (dl ml ul : Nat) : Prop :=
 theorem rr_member_reasons (hL : Decide.leastType) (hTy : Decide.typedAs)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A)
-    (b : Bool) (hb : b = true ↔ P.TooManyOccurrences A)
     (d l : Usize) (dl ll : Nat) (hd : NatRep d dl) (hl : NatRep l ll) (D : Definition)
     (hDl : P.definitions[dl]? = some D)
-    (out : alloc.vec.Vec plan.reports.Report) (hout : out.val.length < 2 ^ 40) :
-    plan.ranking_reasons.member_reasons rp ra b d l out ⦃ out' =>
+    (out : alloc.vec.Vec plan.reports.Report) (hout : out.val.length ≤ 2 ^ 62) :
+    plan.ranking_reasons.member_reasons rp ra d l out ⦃ out' =>
       ∃ new, out'.val = out.val ++ new ∧ ∃ fs, RkOut (plan.reports.Spot.Member d l) new false fs ∧
-        ((∃ m, D.member ll = some m ∧ ¬ P.TooManyOccurrences A ∧ Ann.Fits (A.member dl ll) m.expr ∧
+        ((∃ m, D.member ll = some m ∧ Ann.Fits (A.member dl ll) m.expr ∧
           RankOut P A dl m.expr (A.member dl ll) fs) ∨
-          (fs = [] ∧ (D.member ll = none ∨ P.TooManyOccurrences A ∨
+          (fs = [] ∧ (D.member ll = none ∨
             ∃ m, D.member ll = some m ∧ ¬ Ann.Fits (A.member dl ll) m.expr))) ⦄ := by
   have hbig := rk_nameLimit_lt hin
   have hmax := pl2_usize_max_64 hin.2.2.2.2.1.1
@@ -70,20 +69,13 @@ theorem rr_member_reasons (hL : Decide.leastType) (hTy : Decide.typedAs)
     simp only []
     obtain ⟨m, hm', hmem⟩ := ho
     rw [hl.1] at hmem
-    by_cases hbT : b = true
-    · simp only [hbT, ↓reduceIte, spec_ok]
-      exact ⟨[], by simp, [], ⟨[], rfl, by simp, by simp⟩, Or.inr ⟨rfl, Or.inr (Or.inl (hb.mp hbT))⟩⟩
-    · have hbF : b = false := by simpa using hbT
-      subst hbF
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      have hT : ¬ P.TooManyOccurrences A := fun h => hbT (hb.mpr h)
-      obtain ⟨rm, hrm, hmrep⟩ := forall₂_getElem?' hdr.1 hm'
-      rw [vec_idx mi hrm]
-      simp only [bind_ok]
+    · obtain ⟨rm, hrm, hmrep⟩ := forall₂_getElem?' hdr.1 hm'
       have hmmem := SC.member_mem' hmem
       step with SC.member_ann_rep hin hDl hmmem.1 d l hd.1 (by rw [hl.1]; exact hmmem.2.symm)
         as ⟨ann, hann⟩
       rw [hmmem.2] at hann
+      rw [vec_idx mi hrm]
+      simp only [bind_ok]
       have hHE : P.HasExpr m.expr :=
         ⟨D, List.mem_of_getElem? hDl, Or.inl ⟨m, hmmem.1, Relation.ReflTransGen.refl⟩⟩
       obtain ⟨fit, hfitc, hfiti⟩ := Decide.fits_proof rp ra P A rm.expr ann m.expr
@@ -107,7 +99,7 @@ theorem rr_member_reasons (hL : Decide.leastType) (hTy : Decide.typedAs)
         unfold plan.ranking_reasons.push_found
         step with rr_push_found_loop (plan.reports.Spot.Member d l) found.deref out 0#usize (by simp) hcap
           as ⟨out', hout''⟩
-        refine ⟨_, hout'', fs, ⟨found.val, hfs, ?_, ?_⟩, Or.inl ⟨m, hmem, hT, hFit, hout'⟩⟩
+        refine ⟨_, hout'', fs, ⟨found.val, hfs, ?_, ?_⟩, Or.inl ⟨m, hmem, hFit, hout'⟩⟩
         · intro g hg i hi
           have hmem' : (g.path.val.map (·.val), g.secondary) ∈ fs := by
             rw [← hfs]; exact List.mem_map.mpr ⟨g, hg, rfl⟩
@@ -116,7 +108,7 @@ theorem rr_member_reasons (hL : Decide.leastType) (hTy : Decide.typedAs)
       · have hfb' : fit = false := by simpa using hfb
         simp only [hfb', Bool.false_eq_true, ↓reduceIte, spec_ok]
         exact ⟨[], by simp, [], ⟨[], rfl, by simp, by simp⟩,
-          Or.inr ⟨rfl, Or.inr (Or.inr ⟨m, hmem, fun h => by simp [hfiti.mpr h] at hfb'⟩)⟩⟩
+          Or.inr ⟨rfl, Or.inr ⟨m, hmem, fun h => by simp [hfiti.mpr h] at hfb'⟩⟩⟩
 
 end Lemma.Link
 
@@ -792,20 +784,19 @@ theorem rr_found_idx {fs : List (List Nat × Bool)} {F S : List Nat → Prop} {g
 theorem rr_size_reasons_of (hL : Decide.leastType) (hTy : Decide.typedAs)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A)
-    (b : Bool) (hb : b = true ↔ P.TooManyOccurrences A)
     (d m u : Usize) (dl ml ul : Nat) (hd : NatRep d dl) (hm : NatRep m ml) (hu : NatRep u ul)
     (D : Definition) (hDl : P.definitions[dl]? = some D)
     (hRD : (D.tables.map fun tb => tb.rows.length).sum < nameLimit)
-    (out : alloc.vec.Vec plan.reports.Report) (hout : out.val.length < 2 ^ 40) :
-    plan.ranking_reasons.size_reasons_of rp ra b (d, m, u) out ⦃ out' =>
+    (out : alloc.vec.Vec plan.reports.Report) (hout : out.val.length ≤ 2 ^ 62) :
+    plan.ranking_reasons.size_reasons_of rp ra (d, m, u) out ⦃ out' =>
       ∃ new, out'.val = out.val ++ new ∧ ∃ (U : Bool) (fs : List (List Nat × Bool)),
         RkOut (plan.reports.Spot.Size d m u) new U fs ∧
         (U = true ↔ (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) ∧
           ¬ (A.size dl ml ul).rank < A.unitRank dl ml ul) ∧
-        Agg fs (fun ns => ¬ P.TooManyOccurrences A ∧ RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
+        Agg fs (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
             tb.measure = ml ∧
             ∃ rw ∈ tb.rows, rw.name = ul ∧ Ranked.FailsAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns)
-          (fun ns => ¬ P.TooManyOccurrences A ∧ RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
+          (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
             tb.measure = ml ∧
             ∃ rw ∈ tb.rows, rw.name = ul ∧ Ranked.SecondaryAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns) ⦄ := by
   have hbig := rk_nameLimit_lt hin
@@ -827,20 +818,15 @@ theorem rr_size_reasons_of (hL : Decide.leastType) (hTy : Decide.typedAs)
       rowPairsIn D ml ul := by rw [deref_val]; exact hrows
   have hann0 : (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) →
       AnnRefRep ra ann (A.size dl ml ul) := fun ⟨tb, htb, hmt, rw, hrw, hn⟩ => hann tb htb hmt rw hrw hn
-  obtain ⟨pb, hpbE, hpaths⟩ : ∃ pb : Bool, (if b = true then ok false else
-      plan.typing_reasons.rows_fit rp ra d m u (alloc.vec.Vec.deref rows)) = ok pb ∧
-      (pb = true ↔ ¬ P.TooManyOccurrences A ∧ RkFit A D dl ml ul) := by
-    by_cases hbT : b = true
-    · exact ⟨false, by simp [hbT], by simp [hb.mp hbT]⟩
-    · obtain ⟨pb, hpb, hpbi⟩ := PremSpec_ok (rows_fit_spec hin d m u dl ml ul hd hm hu hDl hrd' hdr
-        (alloc.vec.Vec.deref rows) hdrow)
-      refine ⟨pb, by simp [hbT, hpb], ?_⟩
-      rw [hpbi]
-      exact ⟨fun h => ⟨fun hT => hbT (hb.mpr hT), h⟩, fun h => h.2⟩
+  obtain ⟨pb, hpbE, hpaths⟩ : ∃ pb : Bool,
+      plan.typing_reasons.rows_fit rp ra d m u (alloc.vec.Vec.deref rows) = ok pb ∧
+      (pb = true ↔ RkFit A D dl ml ul) :=
+    PremSpec_ok (rows_fit_spec hin d m u dl ml ul hd hm hu hDl hrd' hdr
+      (alloc.vec.Vec.deref rows) hdrow)
   rw [hpbE]
   simp only [bind_ok]
   step with rr_size_tables hL hTy hin hAll d m u dl ml ul hd hm hu rd hrd' D hDl hdr ann hann0 hRD
-    pb (fun hp tb htb hmt rw hrw hn => ⟨A.size dl ml ul, (hpaths.mp hp).2 tb htb hmt rw hrw hn, by
+    pb (fun hp tb htb hmt rw hrw hn => ⟨A.size dl ml ul, (hpaths.mp hp) tb htb hmt rw hrw hn, by
       have := annSize_ref_le hin.2.2.2.1 (hann0 ⟨tb, htb, hmt, rw, hrw, hn⟩)
       have h2 := ty_annSize_eq _ (A.size dl ml ul) le_rfl
       unfold nameLimit; omega⟩)
@@ -848,27 +834,27 @@ theorem rr_size_reasons_of (hL : Decide.leastType) (hTy : Decide.typedAs)
     (alloc.vec.Vec.new plan.ranking_reasons.Found) false [] (by simp [FoundRep, alloc.vec.Vec.new])
     ⟨List.Pairwise.nil, by simp, fun _ h => h.elim, fun _ h => h⟩ (by simp [alloc.vec.Vec.new])
     as ⟨found, any, fs, hfs, hAgg, hany⟩
-  have hAgg' : Agg fs (fun ns => ¬ P.TooManyOccurrences A ∧ RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
+  have hAgg' : Agg fs (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
       tb.measure = ml ∧
       ∃ rw ∈ tb.rows, rw.name = ul ∧ Ranked.FailsAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns)
-      (fun ns => ¬ P.TooManyOccurrences A ∧ RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
+      (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
       tb.measure = ml ∧
       ∃ rw ∈ tb.rows, rw.name = ul ∧ Ranked.SecondaryAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns) := by
     refine hAgg.congr (fun ns => ?_) (fun ns => ?_)
     · constructor
       · rintro (h | ⟨i, -, tb, htb, hmt, rw, hrw, hn, hp, hf⟩)
         · exact h.elim
-        · exact ⟨(hpaths.mp hp).1, (hpaths.mp hp).2, tb, List.mem_of_getElem? htb, hmt, rw, hrw, hn, hf⟩
-      · rintro ⟨hT, hFit, tb, htb, hmt, rw, hrw, hn, hf⟩
+        · exact ⟨hpaths.mp hp, tb, List.mem_of_getElem? htb, hmt, rw, hrw, hn, hf⟩
+      · rintro ⟨hFit, tb, htb, hmt, rw, hrw, hn, hf⟩
         obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp htb
-        exact Or.inr ⟨i, by simp, tb, hi, hmt, rw, hrw, hn, hpaths.mpr ⟨hT, hFit⟩, hf⟩
+        exact Or.inr ⟨i, by simp, tb, hi, hmt, rw, hrw, hn, hpaths.mpr hFit, hf⟩
     · constructor
       · rintro (h | ⟨i, -, tb, htb, hmt, rw, hrw, hn, hp, hf⟩)
         · exact h.elim
-        · exact ⟨(hpaths.mp hp).1, (hpaths.mp hp).2, tb, List.mem_of_getElem? htb, hmt, rw, hrw, hn, hf⟩
-      · rintro ⟨hT, hFit, tb, htb, hmt, rw, hrw, hn, hf⟩
+        · exact ⟨hpaths.mp hp, tb, List.mem_of_getElem? htb, hmt, rw, hrw, hn, hf⟩
+      · rintro ⟨hFit, tb, htb, hmt, rw, hrw, hn, hf⟩
         obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp htb
-        exact Or.inr ⟨i, by simp, tb, hi, hmt, rw, hrw, hn, hpaths.mpr ⟨hT, hFit⟩, hf⟩
+        exact Or.inr ⟨i, by simp, tb, hi, hmt, rw, hrw, hn, hpaths.mpr hFit, hf⟩
   have hanyx : any = true ↔ ∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul := by
     rw [hany]
     constructor
@@ -882,10 +868,10 @@ theorem rr_size_reasons_of (hL : Decide.leastType) (hTy : Decide.typedAs)
   have hidx : ∀ g ∈ fs, ∀ i ∈ g.1, i < nameLimit := by
     intro g hg i hi
     have hay : any = true := by
-      obtain ⟨-, -, tb, htb, hmt, rw, hrw, hn, -⟩ := (hAgg'.2.1 g hg).1
+      obtain ⟨-, tb, htb, hmt, rw, hrw, hn, -⟩ := (hAgg'.2.1 g hg).1
       exact hanyx.mpr ⟨tb, htb, hmt, rw, hrw, hn⟩
     have hsz := annSize_ref_le hin.2.2.2.1 (hann' hay)
-    obtain ⟨-, -, tb, -, -, rw, -, -, hf⟩ := (hAgg'.2.1 g hg).1
+    obtain ⟨-, tb, -, -, rw, -, -, hf⟩ := (hAgg'.2.1 g hg).1
     have := rr_follow_idx g.1 _ (rr_failsAt_follow hf) i hi
     have hW : nameLimit = 4294967296 := rfl
     omega
@@ -898,7 +884,7 @@ theorem rr_size_reasons_of (hL : Decide.leastType) (hTy : Decide.typedAs)
         rw [List.Nodup, List.pairwise_map]; exact hAgg'.1
       have := SC.paths_le (A.size dl ml ul) (fs.map (·.1)) hnd (fun q hq => by
         obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hq
-        obtain ⟨-, -, tb, -, -, rw, -, -, hf⟩ := (hAgg'.2.1 g hg).1
+        obtain ⟨-, tb, -, -, rw, -, -, hf⟩ := (hAgg'.2.1 g hg).1
         exact rr_failsAt_follow hf)
       simp only [List.length_map] at this
       have hW : nameLimit = 4294967296 := rfl
@@ -907,14 +893,14 @@ theorem rr_size_reasons_of (hL : Decide.leastType) (hTy : Decide.typedAs)
         rcases fs with _ | ⟨g, fs'⟩
         · rfl
         · exfalso
-          obtain ⟨-, -, tb, htb, hmt, rw, hrw, hn, -⟩ := (hAgg'.2.1 g (by simp)).1
+          obtain ⟨-, tb, htb, hmt, rw, hrw, hn, -⟩ := (hAgg'.2.1 g (by simp)).1
           exact hay (hanyx.mpr ⟨tb, htb, hmt, rw, hrw, hn⟩)
       subst this
       simp only [List.length_nil] at hlen
       have hW : nameLimit = 4294967296 := rfl
       omega
   step with rr_unit_step hAll d m u dl ml ul hd hm hu ann (A.size dl ml ul) any hann' out
-    (by have : (2 : Nat) ^ 40 < Usize.max := by rw [hmax]; norm_num
+    (by have : (2 : Nat) ^ 62 < Usize.max := by rw [hmax]; norm_num
         omega) as ⟨out1, U, hU1, hU2⟩
   have hcap : out1.val.length + (found.deref.val.length - (0#usize).val) < Usize.max := by
     rw [hU1, scopeA_deref_val]

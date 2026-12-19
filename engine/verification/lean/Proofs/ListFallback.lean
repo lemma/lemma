@@ -1,6 +1,6 @@
 module
-public import Proofs.Room.U3SiteEdge
-public import Specification.Ir.Request
+public import Proofs.Sites.U3SiteEdge
+public import Specification.Ir.Answers
 
 /-! Whether a request can supply a list depends on the last step to
 its instance. Earlier steps only have to reach the parent definition. -/

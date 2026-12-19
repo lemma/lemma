@@ -13,11 +13,11 @@ namespace Lemma.Ir
 
 open Classical
 
-theorem amountsOfTheirMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) :
-    AmountsOfTheirMeasure c A L es := by
+theorem amountsOfTheirMeasure (c : Ctx) (A : Annotations) (es : List Entry) :
+    AmountsOfTheirMeasure c A es := by
   intro hS hL e he
-  obtain ⟨d, Γ, a, ns, hocc, hF, hT, -⟩ := typeSoundness c A L es hS hL e he
-  refine ⟨d, Γ, a, ns, hocc, hF, fun M ht v hv => ?_⟩
+  obtain ⟨d, Γ, a, hocc, hF, hT, -⟩ := typeSoundness c A es hS hL e he
+  refine ⟨d, Γ, a, hocc, hF, fun M ht v hv => ?_⟩
   have h := hT _ ht
   rw [hv] at h
   cases h with
@@ -247,19 +247,19 @@ theorem ReadsOfOneMeasure.of_meas {es : List Entry} {ps : List Place} (k : Optio
 
 /-! ## The amounts that the operators of one measure combine -/
 
-theorem soundIn_answer {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hL : SweepLaw c (c.prog.bound A L.rows) es) :
+theorem soundIn_answer {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hL : SweepLaw c es) :
     SoundIn c A (Memo.ofEntries es) := by
-  have := soundIn_take infra families hS hL.1 es.length
+  have := soundIn_take infra families hS.structural hL.1 es.length
   rwa [List.take_length] at this
 
 /-- The parts of an occurrence that holds no binder are occurrences in its scope. -/
-theorem occ_parts {c : Ctx} {A : Annotations} {L : Limits} {d : Nat} {Γ : Scope} {ns : List Nat}
-    {x : Expr} {a : Ann} (hS : Setup c A L) (hocc : Occ c.prog A d Γ ns x a)
+theorem occ_parts {c : Ctx} {A : Annotations} {d : Nat} {Γ : Scope}
+    {x : Expr} {a : Ann} (hS : Setup c A) (hocc : Occ c.prog A d Γ x a)
     (hn : x.bodyOp? = none) (hg : ¬ x.IsGiven) :
-    ∀ p ∈ x.parts, ∃ pa, Occ c.prog A d Γ ns p pa := by
+    ∀ p ∈ x.parts, ∃ pa, Occ c.prog A d Γ p pa := by
   intro p hp
-  have hl := hocc.arity hS.planned.haccepted.hshaped
+  have hl := hocc.arity hS.planned.hshaped
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
   have hk' : k < a.parts.length := by rw [hl]; exact (List.getElem?_eq_some_iff.mp hk).1
   refine ⟨a.parts[k], Occ.part hocc ?_ hn hg⟩
@@ -277,12 +277,12 @@ theorem entry_step {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {e : Entry} 
   rw [hpl] at hst
   exact hst
 
-theorem rangesOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) :
-    RangesOfOneMeasure c A L es := by
+theorem rangesOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) :
+    RangesOfOneMeasure c A es := by
   intro hS hL e he lo hi hex
   have hsnd := soundIn_answer hS hL
-  obtain ⟨d, Γ, a, ns, hocc, hF, -⟩ := typeSoundness c A L es hS hL e he
-  obtain ⟨T, hT⟩ := infra.occTyped c A L d Γ ns _ a hS hocc (by rw [hex]; simp [Expr.IsSizeOf])
+  obtain ⟨d, Γ, a, hocc, hF, -⟩ := typeSoundness c A es hS hL e he
+  obtain ⟨T, hT⟩ := infra.occTyped c A d Γ _ a hS hocc (by rw [hex]; simp [Expr.IsSizeOf])
   obtain ⟨T', -, hP⟩ := hT.principal
   rw [hex] at hP
   obtain ⟨r, hlo, hhi⟩ : ∃ r : RangeOf, Typed c.prog Γ lo (.elem r.elem) ∧
@@ -298,23 +298,23 @@ theorem rangesOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List E
   intro p hp o hpo
   rcases List.mem_cons.mp hp with rfl | hp
   · obtain ⟨pa, hpa⟩ := hoccs lo (by rw [hex]; simp [Expr.parts])
-    have := hsnd _ o hpo d Γ pa ns _ hF hpa hlo
+    have := hsnd _ o hpo d Γ pa _ hF hpa hlo
     intro m hm
     rw [← r.elem_meas?]
     exact this.measures m hm
   · obtain rfl : p = ⟨e.place.frame, hi⟩ := List.mem_singleton.mp hp
     obtain ⟨pa, hpa⟩ := hoccs hi (by rw [hex]; simp [Expr.parts])
-    have := hsnd _ o hpo d Γ pa ns _ hF hpa hhi
+    have := hsnd _ o hpo d Γ pa _ hF hpa hhi
     intro m hm
     rw [← r.elem_meas?]
     exact this.measures m hm
 
-theorem membersOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) :
-    MembersOfOneMeasure c A L es := by
+theorem membersOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) :
+    MembersOfOneMeasure c A es := by
   intro hS hL e he x r hex
   have hsnd := soundIn_answer hS hL
-  obtain ⟨d, Γ, a, ns, hocc, hF, -⟩ := typeSoundness c A L es hS hL e he
-  obtain ⟨T, hT⟩ := infra.occTyped c A L d Γ ns _ a hS hocc (by rw [hex]; simp [Expr.IsSizeOf])
+  obtain ⟨d, Γ, a, hocc, hF, -⟩ := typeSoundness c A es hS hL e he
+  obtain ⟨T, hT⟩ := infra.occTyped c A d Γ _ a hS hocc (by rw [hex]; simp [Expr.IsSizeOf])
   obtain ⟨T', -, hP⟩ := hT.principal
   rw [hex] at hP
   obtain ⟨rr, hx, hr⟩ : ∃ rr : RangeOf, Typed c.prog Γ x (.elem rr.elem) ∧
@@ -330,13 +330,13 @@ theorem membersOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List 
   intro p hp o hpo
   rcases List.mem_cons.mp hp with rfl | hp
   · obtain ⟨pa, hpa⟩ := hoccs x (by rw [hex]; simp [Expr.parts])
-    have := hsnd _ o hpo d Γ pa ns _ hF hpa hx
+    have := hsnd _ o hpo d Γ pa _ hF hpa hx
     intro m hm
     rw [← rr.elem_meas?]
     exact this.measures m hm
   · obtain rfl : p = ⟨e.place.frame, r⟩ := List.mem_singleton.mp hp
     obtain ⟨pa, hpa⟩ := hoccs r (by rw [hex]; simp [Expr.parts])
-    have := hsnd _ o hpo d Γ pa ns _ hF hpa hr
+    have := hsnd _ o hpo d Γ pa _ hF hpa hr
     intro m hm
     exact this.measures m hm
 
@@ -346,8 +346,8 @@ theorem bodyOp_parts {x l b : Expr} (h : x.bodyOp? = some (l, b)) : x.parts = [l
 
 /-- The amounts that the body of an operator holds, for each element of its operand, are of the
 measure of the type of the body. -/
-theorem iter_meas {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : Setup c A L)
-    (hL : SweepLaw c (c.prog.bound A L.rows) es) {e : Entry} (he : e ∈ es) {l b : Expr}
+theorem iter_meas {c : Ctx} {A : Annotations} {es : List Entry} (hS : Setup c A)
+    (hL : SweepLaw c es) {e : Entry} (he : e ∈ es) {l b : Expr}
     (hbo : e.place.expr.bodyOp? = some (l, b)) (Q : Elem → Prop)
     (hty : ∀ (Γ : Scope) (T : Ty), Typed c.prog Γ e.place.expr T →
       ∃ E K, Q K ∧ Typed c.prog Γ l (.list E) ∧ Typed c.prog (Γ.push (.elem E)) b (.elem K))
@@ -358,36 +358,36 @@ theorem iter_meas {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS
     ∃ K, Q K ∧ ∀ p ∈ e.reads, ∀ o, Memo.ofEntries es p = some o → ∀ m ∈ o.measures,
       K.meas? = some m := by
   have hsnd := soundIn_answer hS hL
-  obtain ⟨d, Γ, a, ns, hocc, hF, -⟩ := typeSoundness c A L es hS hL e he
-  obtain ⟨T, hT⟩ := infra.occTyped c A L d Γ ns _ a hS hocc (by
+  obtain ⟨d, Γ, a, hocc, hF, -⟩ := typeSoundness c A es hS hL e he
+  obtain ⟨T, hT⟩ := infra.occTyped c A d Γ _ a hS hocc (by
     cases hx : e.place.expr <;> simp_all [Expr.IsSizeOf, Expr.bodyOp?])
   obtain ⟨E, K, hQ, hl, hb⟩ := hty Γ T hT
   refine ⟨K, hQ, ?_⟩
   have hp2 : a.parts.length = 2 := by
-    rw [hocc.arity hS.planned.haccepted.hshaped, bodyOp_parts hbo]; rfl
+    rw [hocc.arity hS.planned.hshaped, bodyOp_parts hbo]; rfl
   obtain ⟨al, ab, hp⟩ := List.length_eq_two.mp hp2
   have occL := Occ.operand hocc hbo hp
   have occB := Occ.body hocc hbo hp hl hb
   intro p hp' o hpo m hm
   rcases hshape p hp' with rfl | ⟨v, ts, t, j, hv, hva, ht, rfl⟩
-  · have := (hsnd _ o hpo d Γ al ns _ hF occL hl).list_measures
+  · have := (hsnd _ o hpo d Γ al _ hF occL hl).list_measures
     rw [this] at hm
     cases hm
-  · have hvTy := hsnd _ _ hv d Γ al ns _ hF occL hl
-    simp only [OutcomeTyFor] at hvTy
-    obtain ⟨u, hu, -, h⟩ := hvTy.asList
+  · have hvTy := hsnd _ _ hv d Γ al _ hF occL hl
+    simp only [OutcomeTy] at hvTy
+    obtain ⟨u, hu, h⟩ := hvTy.asList
     rw [hva] at hu
     cases hu
     have hw : Ty.WF c.prog Γ.definition (.list E) := by
-      refine infra.typedWF c A L Γ l _ hS ?_ hl
+      refine infra.typedWF c A Γ l _ hS ?_ hl
       cases hF with
-      | mk hw _ _ _ _ _ => exact hw
-    have hF' := infra.frameExtend c.prog A e.place.frame Γ ns e.place.expr t (.elem E) 0 j hF
+      | mk hw _ _ _ _ => exact hw
+    have hF' := infra.frameExtend c.prog A e.place.frame Γ e.place.expr t (.elem E) j hF
       (h t ht) hw
-    exact (hsnd _ o hpo d _ ab _ _ hF' occB hb).measures m hm
+    exact (hsnd _ o hpo d _ ab _ hF' occB hb).measures m hm
 
-theorem sumsOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) :
-    SumsOfOneMeasure c A L es := by
+theorem sumsOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) :
+    SumsOfOneMeasure c A es := by
   intro hS hL e he l b ty hex
   obtain ⟨i, hst, hsub⟩ := entry_step hL.1 he hex
   have hbo : e.place.expr.bodyOp? = some (l, b) := by rw [hex]; rfl
@@ -423,8 +423,8 @@ theorem sumsOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Ent
   rw [hty'] at this
   exact (Option.some.inj this).symm
 
-theorem sortsOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) :
-    SortsOfOneMeasure c A L es := by
+theorem sortsOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) :
+    SortsOfOneMeasure c A es := by
   intro hS hL e he l k dir hex
   obtain ⟨i, hst, hsub⟩ := entry_step hL.1 he hex
   have hbo : e.place.expr.bodyOp? = some (l, k) := by rw [hex]; rfl
@@ -470,12 +470,12 @@ theorem forall₂_getElem? {α β : Type} {R : α → β → Prop} {lefts : List
       exact ⟨_, rfl, hr⟩
     | succ i => exact ih ha
 
-theorem lookupsOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) :
-    LookupsOfOneMeasure c A L es := by
+theorem lookupsOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) :
+    LookupsOfOneMeasure c A es := by
   intro hS hL e he t ks hex rows hrows r hr i part k hpart hk o ho m hm m' hm'
   have hsnd := soundIn_answer hS hL
-  obtain ⟨d, Γ, a, ns, hocc, hF, -⟩ := typeSoundness c A L es hS hL e he
-  obtain ⟨T, hT⟩ := infra.occTyped c A L d Γ ns _ a hS hocc (by rw [hex]; simp [Expr.IsSizeOf])
+  obtain ⟨d, Γ, a, hocc, hF, -⟩ := typeSoundness c A es hS hL e he
+  obtain ⟨T, hT⟩ := infra.occTyped c A d Γ _ a hS hocc (by rw [hex]; simp [Expr.IsSizeOf])
   obtain ⟨T', -, hP⟩ := hT.principal
   rw [hex] at hP
   obtain ⟨s, ps, ht, hlen, hks⟩ : ∃ (s : Finset Nat) (ps : List KeyPart),
@@ -485,25 +485,25 @@ theorem lookupsOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List 
   have hoccs := occ_parts hS hocc (by rw [hex]; rfl) (by rw [hex]; simp [Expr.IsGiven])
   obtain ⟨ta, hta⟩ := hoccs t (by rw [hex]; simp [Expr.parts])
   obtain ⟨ka, hka⟩ := hoccs k (by rw [hex]; simp [Expr.parts]; exact Or.inr (List.mem_of_getElem? hk))
-  have hvt := hsnd _ _ hrows d Γ ta ns _ hF hta ht
-  simp only [OutcomeTyFor] at hvt
+  have hvt := hsnd _ _ hrows d Γ ta _ hF hta ht
+  simp only [OutcomeTy] at hvt
   cases hvt with
-  | keyed hl hd ho' hi hs hkk =>
+  | keyed hd ho' hi hs hkk =>
     obtain ⟨kp, hkp, hok⟩ := forall₂_getElem? (hkk r hr) hpart
     have hkt := hks (k, kp) (List.mem_iff_getElem?.mpr ⟨i, by
       simp [List.getElem?_zip_eq_some, hk, hkp]⟩)
-    have h1 := hsnd _ o ho d Γ ka ns _ hF hka hkt
+    have h1 := hsnd _ o ho d Γ ka _ hF hka hkt
     have h2 := hok.measures m hm
     have h3 := h1.measures m' hm'
     rw [h2] at h3
     exact Option.some.inj h3
 
-theorem keyedOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) :
-    KeyedOfOneMeasure c A L es := by
+theorem keyedOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) :
+    KeyedOfOneMeasure c A es := by
   intro hS hL e he l hex v ts hv hva t ht t' ht' rt rt' j j' ps ps' hf hf' hp hp' i p q hpi hqi
   have hsnd := soundIn_answer hS hL
-  obtain ⟨d, Γ, a, ns, hocc, hF, -⟩ := typeSoundness c A L es hS hL e he
-  obtain ⟨T, hT⟩ := infra.occTyped c A L d Γ ns _ a hS hocc (by
+  obtain ⟨d, Γ, a, hocc, hF, -⟩ := typeSoundness c A es hS hL e he
+  obtain ⟨T, hT⟩ := infra.occTyped c A d Γ _ a hS hocc (by
     rcases hex with hex | hex <;> rw [hex] <;> simp [Expr.IsSizeOf])
   obtain ⟨T', -, hP⟩ := hT.principal
   obtain ⟨E, s, ks, hl, hs, hk⟩ : ∃ (E : Elem) (s : Finset Nat) (ks : List KeyPart),
@@ -513,20 +513,20 @@ theorem keyedOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List En
   have hoccs := occ_parts hS hocc (by rcases hex with hex | hex <;> rw [hex] <;> rfl)
     (by rcases hex with hex | hex <;> rw [hex] <;> simp [Expr.IsGiven])
   obtain ⟨la, hla⟩ := hoccs l (by rcases hex with hex | hex <;> rw [hex] <;> simp [Expr.parts])
-  have hvTy := hsnd _ _ hv d Γ la ns _ hF hla hl
-  simp only [OutcomeTyFor] at hvTy
-  obtain ⟨u, hu, -, h⟩ := hvTy.asList
+  have hvTy := hsnd _ _ hv d Γ la _ hF hla hl
+  simp only [OutcomeTy] at hvTy
+  obtain ⟨u, hu, h⟩ := hvTy.asList
   rw [hva] at hu
   cases hu
-  have hj := infra.forcesTyped c A (Memo.ofEntries es) _ t (.elem E) 0 rt _ hsnd hf (h t ht)
-  have hj' := infra.forcesTyped c A (Memo.ofEntries es) _ t' (.elem E) 0 rt' _ hsnd hf' (h t' ht')
-  simp only [OutcomeTyFor] at hj hj'
+  have hj := infra.forcesTyped c A (Memo.ofEntries es) _ t (.elem E) rt _ hsnd hf (h t ht)
+  have hj' := infra.forcesTyped c A (Memo.ofEntries es) _ t' (.elem E) rt' _ hsnd hf' (h t' ht')
+  simp only [OutcomeTy] at hj hj'
   obtain ⟨hIj, hjs⟩ := FKeyed.valty_inst hj hs
   obtain ⟨hIj', hjs'⟩ := FKeyed.valty_inst hj' hs
   obtain ⟨D, hD, -, hkpD⟩ := hk.2 _ hjs
   obtain ⟨D', hD', -, hkpD'⟩ := hk.2 _ hjs'
-  have hK := FKeyed.keyPlaces_KP infra hS.planned.haccepted.htyped hsnd hIj hD hkpD hp
-  have hK' := FKeyed.keyPlaces_KP infra hS.planned.haccepted.htyped hsnd hIj' hD' hkpD' hp'
+  have hK := FKeyed.keyPlaces_KP infra hS.planned.htyped hsnd hIj hD hkpD hp
+  have hK' := FKeyed.keyPlaces_KP infra hS.planned.htyped hsnd hIj' hD' hkpD' hp'
   obtain ⟨kp, hkp, hq1⟩ := forall₂_getElem? hK hpi
   obtain ⟨kp', hkp', hq2⟩ := forall₂_getElem? hK' hqi
   rw [hkp] at hkp'

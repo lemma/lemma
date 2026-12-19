@@ -14,8 +14,6 @@ the type of its expression. -/
 
 namespace Lemma.Ir
 
-variable {mode : LengthMode}
-
 open Classical
 
 namespace FPrim
@@ -78,24 +76,24 @@ theorem Gets.values {M : Memo} {ps : List Place} {os : List Outcome}
 
 /-- The outcome of a part of an expression that holds no binder, at the place of the part, is typed
 by every typing of the part, at the length of its evidence. -/
-theorem part_outcome {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
-    {Γ : Scope} {ns : List Nat} {d : Nat} {e : Expr} {a : Ann} {ps : List Expr}
-    (H : LocalHypFor mode c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a) (hps : e.parts = ps)
+theorem part_outcome {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
+    {Γ : Scope} {d : Nat} {e : Expr} {a : Ann} {ps : List Expr}
+    (H : LocalHyp c A Mi Φ Γ) (ho : Occ c.prog A d Γ e a) (hps : e.parts = ps)
     (hl : a.parts.length = ps.length) (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven) (i : Nat)
     (hi : i < ps.length) {T : Ty} {o : Outcome} (hT : Typed c.prog Γ ps[i] T)
     (hm : Mi ⟨Φ, ps[i]⟩ = some o) :
-    OutcomeTyFor mode c.prog A Φ T (a.parts[i]'(by omega)).length o := by
+    OutcomeTy c.prog A Φ T o := by
   have hp : (ps[i], a.parts[i]'(by omega)) ∈ e.parts.zip a.parts := by
     subst hps
     rw [List.mem_iff_getElem]
     exact ⟨i, by simp; omega, by simp⟩
-  exact H.sound _ _ hm d Γ _ ns T H.frame (Occ.part ho hp hn hg) hT
+  exact H.sound _ _ hm d Γ _ T H.frame (Occ.part ho hp hn hg) hT
 
 /-- The values read by a strict read have the types of the parts, when those are types of elements
 that are no instances. -/
-theorem values_ofElem {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
-    {Γ : Scope} {ns : List Nat} {d : Nat} {e : Expr} {a : Ann} {ps : List Expr}
-    (H : LocalHypFor mode c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a) (hps : e.parts = ps)
+theorem values_ofElem {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
+    {Γ : Scope} {d : Nat} {e : Expr} {a : Ann} {ps : List Expr}
+    (H : LocalHyp c A Mi Φ Γ) (ho : Occ c.prog A d Γ e a) (hps : e.parts = ps)
     (hl : a.parts.length = ps.length) (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven)
     {ts : List Elem} (hlen : ps.length = ts.length)
     (hts : ∀ i (hi : i < ps.length), Typed c.prog Γ ps[i] (.elem (ts[i]'(by omega))))
@@ -113,7 +111,7 @@ theorem values_ofElem {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ :
     simpa using h2
   have := part_outcome H ho hps hl hn hg i hip (hts i hip) hmi
   have hnoi := hni ts[i] (List.getElem_mem hit)
-  change ValTyFor mode c.prog A Φ vs[i] (.elem ts[i]) _ at this
+  change ValTy c.prog A Φ vs[i] (.elem ts[i]) at this
   generalize vs[i] = v at this ⊢
   generalize ts[i] = t at this hnoi ⊢
   cases this with
@@ -278,33 +276,33 @@ theorem ofElem_range {r : RangeOf} {v : Value} (h : v.OfElem (.range r)) :
 
 /-- A strict read of parts that are typed as elements that are no instances gives an outcome of a
 type when the operation does, on values of those types. -/
-theorem strict_sound {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
-    {Γ : Scope} {ns : List Nat} {d : Nat} {e : Expr} {a : Ann} {ps : List Expr}
-    (H : LocalHypFor mode c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a) (hps : e.parts = ps)
+theorem strict_sound {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
+    {Γ : Scope} {d : Nat} {e : Expr} {a : Ann} {ps : List Expr}
+    (H : LocalHyp c A Mi Φ Γ) (hocc : Occ c.prog A d Γ e a) (hps : e.parts = ps)
     (hl : a.parts.length = ps.length) (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven)
     {ts : List Elem} (hlen : ps.length = ts.length)
     (hts : ∀ i (hi : i < ps.length), Typed c.prog Γ ps[i] (.elem (ts[i]'(by omega))))
     (hni : ∀ t ∈ ts, t.NoInstance) {os : List Outcome}
-    {f : List Value → Option Outcome} {o : Outcome} {T : Ty} {n : Nat}
+    {f : List Value → Option Outcome} {o : Outcome} {T : Ty}
     (hG : Gets Mi (ps.map fun x => ⟨Φ, x⟩) os) (hstr : strict os f = some o)
     (hfin : ∀ vs, List.Forall₂ (fun π v => Mi π = some (.val v)) (ps.map fun x => ⟨Φ, x⟩) vs →
       vs.length = ts.length → (∀ i (hi : i < vs.length) (hit : i < ts.length),
-        vs[i].OfElem ts[i]) → f vs = some o → OutcomeTyFor mode c.prog A Φ T n o) :
-    OutcomeTyFor mode c.prog A Φ T n o := by
+        vs[i].OfElem ts[i]) → f vs = some o → OutcomeTy c.prog A Φ T o) :
+    OutcomeTy c.prog A Φ T o := by
   rcases strict_cases hstr with ⟨S, h', rfl⟩ | ⟨vs, hm, hf⟩
   · exact trivial
   · have hF := Gets.values hG hm
     obtain ⟨hlen', hv⟩ := values_ofElem H hocc hps hl hn hg hlen hts hni hF
     exact hfin vs hF hlen' (fun i hi _ => hv i hi) hf
 
-theorem sound_range {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame} {Γ : Scope}
-    {ns : List Nat} {d : Nat} {lo hi : Expr} {a : Ann} {T : Ty} {rs : List Place} {o : Outcome}
-    (H : LocalHypFor mode c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns (.range lo hi) a)
+theorem sound_range {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {Γ : Scope}
+    {d : Nat} {lo hi : Expr} {a : Ann} {T : Ty} {rs : List Place} {o : Outcome}
+    (H : LocalHyp c A Mi Φ Γ) (hocc : Occ c.prog A d Γ (.range lo hi) a)
     (hT : TypedP c.prog Γ (.range lo hi) T) (hs : Step c Mi ⟨Φ, .range lo hi⟩ rs o) :
-    OutcomeTyFor mode c.prog A Φ T a.length o := by
+    OutcomeTy c.prog A Φ T o := by
   cases hT with
   | @range _ _ r hlo hhi =>
-    have hl : a.parts.length = [lo, hi].length := hocc.arity (LengthMode.structure_of_check H.setup).shaped
+    have hl : a.parts.length = [lo, hi].length := hocc.arity (H.setup).shaped
     cases hs with
     | range hG hstr =>
       refine strict_sound H hocc (ps := [lo, hi]) (ts := [r.elem, r.elem]) rfl hl rfl
@@ -324,14 +322,14 @@ theorem sound_range {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : F
         subst hf
         exact ValTy.scalar (orderedRange_ofElem (hv 0 (by simp) (by simp)) (hv 1 (by simp) (by simp)))
 
-theorem sound_lower {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame} {Γ : Scope}
-    {ns : List Nat} {d : Nat} {x : Expr} {a : Ann} {T : Ty} {rs : List Place} {o : Outcome}
-    (H : LocalHypFor mode c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns (.lower x) a)
+theorem sound_lower {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {Γ : Scope}
+    {d : Nat} {x : Expr} {a : Ann} {T : Ty} {rs : List Place} {o : Outcome}
+    (H : LocalHyp c A Mi Φ Γ) (hocc : Occ c.prog A d Γ (.lower x) a)
     (hT : TypedP c.prog Γ (.lower x) T) (hs : Step c Mi ⟨Φ, .lower x⟩ rs o) :
-    OutcomeTyFor mode c.prog A Φ T a.length o := by
+    OutcomeTy c.prog A Φ T o := by
   cases hT with
   | @lower _ r hx =>
-    have hl : a.parts.length = [x].length := hocc.arity (LengthMode.structure_of_check H.setup).shaped
+    have hl : a.parts.length = [x].length := hocc.arity (H.setup).shaped
     cases hs with
     | lower hG hstr =>
       refine strict_sound H hocc (ps := [x]) (ts := [.range r]) rfl hl rfl
@@ -348,14 +346,14 @@ theorem sound_lower {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : F
         subst hf
         exact ValTy.scalar hlo
 
-theorem sound_upper {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame} {Γ : Scope}
-    {ns : List Nat} {d : Nat} {x : Expr} {a : Ann} {T : Ty} {rs : List Place} {o : Outcome}
-    (H : LocalHypFor mode c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns (.upper x) a)
+theorem sound_upper {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {Γ : Scope}
+    {d : Nat} {x : Expr} {a : Ann} {T : Ty} {rs : List Place} {o : Outcome}
+    (H : LocalHyp c A Mi Φ Γ) (hocc : Occ c.prog A d Γ (.upper x) a)
     (hT : TypedP c.prog Γ (.upper x) T) (hs : Step c Mi ⟨Φ, .upper x⟩ rs o) :
-    OutcomeTyFor mode c.prog A Φ T a.length o := by
+    OutcomeTy c.prog A Φ T o := by
   cases hT with
   | @upper _ r hx =>
-    have hl : a.parts.length = [x].length := hocc.arity (LengthMode.structure_of_check H.setup).shaped
+    have hl : a.parts.length = [x].length := hocc.arity (H.setup).shaped
     cases hs with
     | upper hG hstr =>
       refine strict_sound H hocc (ps := [x]) (ts := [.range r]) rfl hl rfl
@@ -372,14 +370,14 @@ theorem sound_upper {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : F
         subst hf
         exact ValTy.scalar hhi
 
-theorem sound_within {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame} {Γ : Scope}
-    {ns : List Nat} {d : Nat} {x y : Expr} {a : Ann} {T : Ty} {rs : List Place} {o : Outcome}
-    (H : LocalHypFor mode c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns (.member x y) a)
+theorem sound_within {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {Γ : Scope}
+    {d : Nat} {x y : Expr} {a : Ann} {T : Ty} {rs : List Place} {o : Outcome}
+    (H : LocalHyp c A Mi Φ Γ) (hocc : Occ c.prog A d Γ (.member x y) a)
     (hT : TypedP c.prog Γ (.member x y) T) (hs : Step c Mi ⟨Φ, .member x y⟩ rs o) :
-    OutcomeTyFor mode c.prog A Φ T a.length o := by
+    OutcomeTy c.prog A Φ T o := by
   cases hT with
   | @member _ _ r hx hy =>
-    have hl : a.parts.length = [x, y].length := hocc.arity (LengthMode.structure_of_check H.setup).shaped
+    have hl : a.parts.length = [x, y].length := hocc.arity (H.setup).shaped
     cases hs with
     | member hG hstr =>
       refine strict_sound H hocc (ps := [x, y]) (ts := [r.elem, .range r]) rfl hl rfl
@@ -431,14 +429,14 @@ theorem operands_of {Mi : Memo} {Φ : Frame} {es : List Expr} {ts : List Elem} {
     have := hlit _ _ _ hm
     simpa using this
 
-theorem sound_prim {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame} {Γ : Scope}
-    {ns : List Nat} {d : Nat} {op : Op} {es : List Expr} {a : Ann} {T : Ty} {rs : List Place}
-    {o : Outcome} (hlit : LitMemo Mi) (H : LocalHypFor mode c A L Mi Φ Γ ns)
-    (hocc : Occ c.prog A d Γ ns (.prim op es) a) (hT : TypedP c.prog Γ (.prim op es) T)
-    (hs : Step c Mi ⟨Φ, .prim op es⟩ rs o) : OutcomeTyFor mode c.prog A Φ T a.length o := by
+theorem sound_prim {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {Γ : Scope}
+    {d : Nat} {op : Op} {es : List Expr} {a : Ann} {T : Ty} {rs : List Place}
+    {o : Outcome} (hlit : LitMemo Mi) (H : LocalHyp c A Mi Φ Γ)
+    (hocc : Occ c.prog A d Γ (.prim op es) a) (hT : TypedP c.prog Γ (.prim op es) T)
+    (hs : Step c Mi ⟨Φ, .prim op es⟩ rs o) : OutcomeTy c.prog A Φ T o := by
   cases hT with
   | @prim _ _ ts E hlen hts hop hw =>
-    have hl : a.parts.length = es.length := hocc.arity (LengthMode.structure_of_check H.setup).shaped
+    have hl : a.parts.length = es.length := hocc.arity (H.setup).shaped
     cases hs with
     | prim hG hstr =>
       have hni : ∀ t ∈ ts, t.NoInstance := by
@@ -484,15 +482,15 @@ def Fam.primOp : Expr → Prop
   | _ => False
 
 /-- `SoundFam`, for a memo that gives the place of a literal number that number. -/
-def SoundFamLit (mode : LengthMode) (Fam : Expr → Prop) : Prop :=
-  ∀ (c : Ctx) (A : Annotations) (L : Limits) (Mi : Memo) (Φ : Frame) (Γ : Scope) (ns : List Nat)
+def SoundFamLit (Fam : Expr → Prop) : Prop :=
+  ∀ (c : Ctx) (A : Annotations) (Mi : Memo) (Φ : Frame) (Γ : Scope)
     (d : Nat) (e : Expr) (a : Ann) (T : Ty) (rs : List Place) (o : Outcome),
-    LitMemo Mi → Fam e → LocalHypFor mode c A L Mi Φ Γ ns → Occ c.prog A d Γ ns e a →
-    TypedP c.prog Γ e T → Step c Mi ⟨Φ, e⟩ rs o → OutcomeTyFor mode c.prog A Φ T a.length o
+    LitMemo Mi → Fam e → LocalHyp c A Mi Φ Γ → Occ c.prog A d Γ e a →
+    TypedP c.prog Γ e T → Step c Mi ⟨Φ, e⟩ rs o → OutcomeTy c.prog A Φ T o
 
 /-- Ranges, their ends and `member`: the local soundness lemma as it is stated. -/
-theorem soundFam_primRest : SoundFamFor mode Fam.primRest := by
-  intro c A L Mi Φ Γ ns d e a T rs o hf H hocc hT hs
+theorem soundFam_primRest : SoundFam Fam.primRest := by
+  intro c A Mi Φ Γ d e a T rs o hf H hocc hT hs
   cases e <;> simp only [Fam.primRest] at hf
   · exact FPrim.sound_range H hocc hT hs
   · exact FPrim.sound_lower H hocc hT hs
@@ -500,14 +498,14 @@ theorem soundFam_primRest : SoundFamFor mode Fam.primRest := by
   · exact FPrim.sound_within H hocc hT hs
 
 /-- Primitives, when the memo gives the place of a literal number that number. -/
-theorem soundFamLit_primOp : SoundFamLit mode Fam.primOp := by
-  intro c A L Mi Φ Γ ns d e a T rs o hlit hf H hocc hT hs
+theorem soundFamLit_primOp : SoundFamLit Fam.primOp := by
+  intro c A Mi Φ Γ d e a T rs o hlit hf H hocc hT hs
   cases e <;> simp only [Fam.primOp] at hf
   exact FPrim.sound_prim hlit H hocc hT hs
 
 /-- The family of the task, when the memo gives the place of a literal number that number. -/
-theorem soundFamLit_prim : SoundFamLit mode Fam.prim := by
-  intro c A L Mi Φ Γ ns d e a T rs o hlit hf H hocc hT hs
+theorem soundFamLit_prim : SoundFamLit Fam.prim := by
+  intro c A Mi Φ Γ d e a T rs o hlit hf H hocc hT hs
   cases e <;> simp only [Fam.prim] at hf
   · exact FPrim.sound_prim hlit H hocc hT hs
   · exact FPrim.sound_range H hocc hT hs
@@ -516,8 +514,8 @@ theorem soundFamLit_prim : SoundFamLit mode Fam.prim := by
   · exact FPrim.sound_within H hocc hT hs
 
 /-- The local soundness of the primitives and the forms of ranges. -/
-theorem soundFam_prim : SoundFamFor mode Fam.prim := by
-  intro c A L Mi Φ Γ ns d e a T rs o hf H hocc hT hs
-  exact soundFamLit_prim c A L Mi Φ Γ ns d e a T rs o H.lit hf H hocc hT hs
+theorem soundFam_prim : SoundFam Fam.prim := by
+  intro c A Mi Φ Γ d e a T rs o hf H hocc hT hs
+  exact soundFamLit_prim c A Mi Φ Γ d e a T rs o H.lit hf H hocc hT hs
 
 end Lemma.Ir

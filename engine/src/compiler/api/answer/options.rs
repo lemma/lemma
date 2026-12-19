@@ -1,4 +1,4 @@
-use super::{segments, Outcome, Target, Value};
+use super::{on_demand, segments, Outcome, Target, Value};
 use crate::compiler::{parsing::ParsedValue, Plan};
 use crate::runtime::{eval::heap::Seg, Segment};
 use std::collections::BTreeSet;
@@ -92,13 +92,13 @@ impl Outcome {
             }
             let name = &plan.sources().definitions[owner].members[&rule].name;
             path.push(Segment::Member(name.clone()));
-            let list = self.0.state.borrow_mut().outcome_at(&path)?;
+            let list = on_demand(self.0.state.borrow_mut().outcome_at(&path))?;
             let Value::List { len } = super::decode_result(&self.0.state, list)? else {
                 return None;
             };
             for position in 1..=len {
                 path.push(Segment::Position(position));
-                let item = self.0.state.borrow_mut().outcome_at(&path)?;
+                let item = on_demand(self.0.state.borrow_mut().outcome_at(&path))?;
                 let item = Outcome::new(
                     self.0.state.clone(),
                     Target::Nested(path.clone()),

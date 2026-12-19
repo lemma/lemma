@@ -114,36 +114,22 @@ end
 
 -- from QuerySimBasic
 section
-/-- A key at a position of a row that a request accepted within `N` rows gives passes through at
-most `N` rows. -/
-theorem Ctx.Intake.rows_le {c : Ctx} {N : Nat} (hI : c.Intake N) {q : Key} {l n j : Nat}
-    (hr : c.req (q ++ [.label l]) = some (.rows n)) (hj : 1 ≤ j) (hjn : j ≤ n) :
-    Key.rows (q ++ [.label l, .position j]) ≤ N := by
-  obtain ⟨S, hc, hS, -⟩ := Key.rows_le_card (c := c) (q ++ [.label l, .position j]) (by
-    intro q' l' j' rest he
-    rcases List.eq_nil_or_concat rest with rfl | ⟨rest0, x, rfl⟩
-    · have he' : q ++ [.label l, .position j] = q' ++ [.label l', .position j'] := by simpa using he
-      obtain ⟨rfl, h2⟩ := List.append_inj' he' rfl
-      simp only [List.cons.injEq, Segment.label.injEq, Segment.position.injEq, and_true] at h2
-      obtain ⟨rfl, rfl⟩ := h2
-      exact ⟨n, hr, hj, hjn⟩
-    · have he' : (q ++ [.label l]) ++ [.position j] =
-          (q' ++ [.label l', .position j'] ++ rest0) ++ [x] := by simpa using he
-      have hk := (List.append_inj' he' rfl).1
-      exact hI.2.1 _ q' l' j' rest0 (by rw [hr]; simp) hk)
-  obtain ⟨ks, hks, hsum⟩ := hI.2.2
-  have hsub : S ⊆ ks := fun p hp => by
-    obtain ⟨n', hr', -⟩ := hS p hp
-    exact hks p (by rw [hr']; simp)
-  calc Key.rows (q ++ [.label l, .position j]) ≤ S.card := hc
-    _ = S.sum fun _ => 1 := by simp
-    _ ≤ S.sum fun p => ((c.req p).map ReqVal.weight).getD 0 := by
-      refine Finset.sum_le_sum fun p hp => ?_
-      obtain ⟨n', hr', h1⟩ := hS p hp
-      simp [hr', ReqVal.weight, h1]
-    _ ≤ ks.sum fun p => ((c.req p).map ReqVal.weight).getD 0 :=
-      Finset.sum_le_sum_of_subset hsub
-    _ ≤ N := hsum
+/-- A key that a request of a plan supplies passes through at most `Ctx.rowDepth` rows. -/
+theorem Ctx.Intake.rows_le_depth {c : Ctx} (hI : c.Intake) {k : Key} (h : c.req k ≠ none) :
+    Key.rows k ≤ c.rowDepth :=
+  le_csSup (Set.Finite.bddAbove (Set.Finite.subset (hI.finite.image Key.rows) (by
+    rintro n ⟨k', hk', rfl⟩
+    exact ⟨k', hk', rfl⟩))) ⟨k, h, rfl⟩
+
+/-- A key at a position of a row that a request of a plan gives passes through at most one row more
+than the keys of the request. -/
+theorem Ctx.Intake.rows_le {c : Ctx} (hI : c.Intake) {q : Key} {l n j : Nat}
+    (hr : c.req (q ++ [.label l]) = some (.rows n)) :
+    Key.rows (q ++ [.label l, .position j]) ≤ c.rowDepth + 1 := by
+  have h1 := hI.rows_le_depth (k := q ++ [.label l]) (by rw [hr]; simp)
+  have h2 : Key.rows (q ++ [.label l, .position j]) = Key.rows (q ++ [.label l]) + 1 := by
+    simp [Key.rows, Key.rowsRev, Segment.kind]
+  omega
 end
 
 -- from QuerySimBasic
@@ -473,10 +459,9 @@ end
 section
 namespace QuerySimGiven
 /-- A key that a request that a plan accepts supplies has no position `0`. -/
-theorem no_zero_of_req {c : Ctx} (hI : ∃ N, c.Intake N) {k : Key} (h : c.req k ≠ none) :
-    Segment.position 0 ∉ k := by
-  obtain ⟨N, hN⟩ := hI
-  exact Evidence.KeyOf.no_zero (hN.1 k h)
+theorem no_zero_of_req {c : Ctx} (hI : c.Intake) {k : Key} (h : c.req k ≠ none) :
+    Segment.position 0 ∉ k :=
+  Evidence.KeyOf.no_zero (hI.legal k h)
 end QuerySimGiven
 end
 
@@ -708,7 +693,7 @@ section
 namespace QuerySimGiven
 /-- A member with a `given` expression, in a definition of a planned program, is the `given` of its
 own label. -/
-theorem given_label {P : Program} {A : Annotations} {L : Limits} (hP : Planned P A L) {d l : Nat}
+theorem given_label {P : Program} {A : Annotations} (hP : Planned P A) {d l : Nat}
     {D : Definition} {m : MemberDecl} (hD : P.definitions[d]? = some D)
     (hm : D.member l = some m) (hg : m.expr.IsGiven) : ∃ fb, m.expr = .given l fb := by
   have hmem : m ∈ D.members := List.mem_of_find?_eq_some hm
@@ -716,7 +701,7 @@ theorem given_label {P : Program} {A : Annotations} {L : Limits} (hP : Planned P
   obtain ⟨l2, fb, hexp⟩ : ∃ l2 fb, m.expr = .given l2 fb := by
     revert hg
     cases hx : m.expr <;> simp [Expr.IsGiven]
-  have hok := (hP.haccepted.htyped.2.2 d D hD).2.1 m hmem
+  have hok := (hP.htyped.2.2 d D hD).2.1 m hmem
   have hl2 : l2 = m.label := hok.2.2.2.2.2.1 l2 fb hexp
   exact ⟨fb, by rw [hexp, hl2, hlab]⟩
 end QuerySimGiven

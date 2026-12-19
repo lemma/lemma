@@ -6,14 +6,13 @@ public import Proofs.Steps.GivenArg
 public import Proofs.Steps.GivenWalk
 public import Proofs.Steps.PureOutcomes
 public import Proofs.Steps.ListsSrcFun
-public import Specification.Link.Objects
 
 /-! What the proof of `reads_amount` takes from the functions it calls and from the
 heap, and the small facts about `PathRead`, `PathsReadW` and `Gets` that it uses.
 
-`GvClassifyGrow` and `GvPathReadGrow` are the growth of the heap that `classify` and `path_read`
-cause: the Link statements `Helper.classify` and `Helper.pathRead` say that the heap is extended and
-well formed, not by how many cells, and not that its cells are small. -/
+`GvPathReadGrow` is the growth of the heap that `path_read` causes: the Link statement
+`Helper.pathRead` says that the heap is extended and well formed, not by how many cells, and not
+that its cells are small. -/
 
 @[expose] public section
 
@@ -23,28 +22,19 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-/-- `classify` adds no cell: every prefix of a path of the heap is in the heap. -/
-def GvClassifyGrow : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (q : Usize) (k : Key),
-    StepEnvCore ctx heap c L memo es → PathRep heap q.val k → CellsSmall heap →
-    heap.cells.val.length + 8 * (k.length + 3) < Usize.max →
-    ∀ cls heap', eval.given.classify ctx heap q = .ok (cls, heap') → heap' = heap
-
-/-- `path_read` of a classified path that is read adds at most three cells for each part of the key
-and three more, and the cells stay small; at the path of a site, it adds no cell besides the objects
-of reading the path (`factorObjs`). -/
+/-- `path_read` of a known path that is read adds at most one cell (the value of the instance, or
+the frame of the member of a list that may yet be given), and the cells stay small. It gives the
+places that are known to be read on the path, and at most one more. -/
 def GvPathReadGrow : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (q : Usize) (k : Key)
-    (cls : eval.given.PathClass),
-    StepEnvCore ctx heap c L memo es → PendingOk c (Memo.ofEntries es) → PathRep heap q.val k →
-    ClassRep c heap cls k → (c.PathMade k ∨ c.PathPending k) → CellsSmall heap →
-    heap.cells.val.length + 8 * (k.length + 3) < Usize.max →
-    ∀ r heap', eval.given.path_read ctx heap memo q cls = .ok (r, heap') →
-      heap'.cells.val.length ≤ heap.cells.val.length + 3 * k.length + 3 ∧ CellsSmall heap' ∧
-      ((∃ d, c.evidence.site k = some d) → ∀ S : List RoomLedger.SObj,
-        (∀ x ∈ RoomCount.factorObjs c k, x ∈ S) → Grow ctx.program.exprs.nodes.val S 0 heap heap')
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry) (kp : eval.given.KnownPath) (k : Key),
+    StepEnvCore ctx heap c memo es → PendingOk c (Memo.ofEntries es) →
+    KnownPathRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) True kp k →
+    (c.PathMade k ∨ c.PathPending k) → heap.cells.val.length + 2 ≤ Usize.max →
+    kp.reads.val.length < Usize.max → CellsSmall heap →
+    ∀ r heap', eval.given.path_read ctx heap memo kp = .ok (r, heap') →
+      heap'.cells.val.length ≤ heap.cells.val.length + 1 ∧ CellsSmall heap' ∧
+        ∀ rs o, r = .Ok (rs, o) → rs.val.length ≤ kp.reads.val.length + 1
 
 /-- `size_places` keeps the cells small: it adds places and frames with no binder (the premises are
 those of `GvSizePlaces`). -/
@@ -62,11 +52,37 @@ def GvSizeSmall : Prop :=
       ∀ (r : alloc.vec.Vec eval.outcome.Place) (heap' : eval.heap.Heap),
         eval.units.size_places ctx heap names os = .ok (r, heap') → CellsSmall heap'
 
+/-- What is known of a path, in a heap that extends the heap. -/
+theorem ga_knownPathRep_ext {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap} {c : Ctx}
+    {M : Memo} {F : Prop} {kp : eval.given.KnownPath} {k : Key} (hext : HeapExtends heap heap')
+    (h : KnownPathRep nodes heap c M F kp k) : KnownPathRep nodes heap' c M F kp k := by
+  obtain ⟨hp, hc, hs, hf⟩ := h
+  refine ⟨gv_pathRep_ext hext hp, ?_, hs, fun hF => ?_⟩
+  · cases hcl : kp.class with
+    | Made => rw [hcl] at hc; exact hc
+    | Wrong => rw [hcl] at hc; exact hc
+    | Pending b lb =>
+      rw [hcl] at hc
+      obtain ⟨q', l, j, rest, hb, hrest⟩ := hc
+      exact ⟨q', l, j, rest, gv_pathRep_ext hext hb, hrest⟩
+  · have hf' := hf hF
+    cases hcl : kp.class with
+    | Made =>
+      rw [hcl] at hf'
+      obtain ⟨j, i, rs, hj, hat, hi, hrs⟩ := hf'
+      exact ⟨j, i, rs, hj, hat, gv_instanceRep_ext hext hi, gv_placesRep_ext hext hrs⟩
+    | Wrong => trivial
+    | Pending b lb =>
+      rw [hcl] at hf'
+      obtain ⟨j, q', i, rs, hj, hb, hat, hi, hrs⟩ := hf'
+      exact ⟨j, q', i, rs, hj, gv_pathRep_ext hext hb, hat, gv_instanceRep_ext hext hi,
+        gv_placesRep_ext hext hrs⟩
+
 /-- The environment of a rule, in a heap that extends the heap and is well formed. -/
-theorem ga_stepEnv_ext {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c L memo es)
+theorem ga_stepEnv_ext {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c memo es)
     (hext : HeapExtends heap heap') (hwf : WfHeap ctx.program.exprs.nodes.val heap') :
-    StepEnvCore ctx heap' c L memo es := by
+    StepEnvCore ctx heap' c memo es := by
   obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
   refine ⟨⟨hP, hAnn, gv_requestRep_ext hext hReq⟩, ⟨hWP, hWA, hwf, ?_, hT⟩, hRepr, hδ, hSet,
     gv_memoRep_ext hext hMemo, hAns⟩
@@ -91,8 +107,8 @@ theorem ga_outcomesRep_ext {nodes : List ir.program.Node} {heap heap' : eval.hea
   h.imp fun _ _ h => gv_outcomeRep_ext hext h
 
 /-- `GvPure` from the environment of a rule. -/
-theorem ga_pure {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c L memo es)
+theorem ga_pure {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c memo es)
     (hcs : CellsSmall heap) : GvPure ctx heap c :=
   ⟨hE.1.1, hE.2.1.1, hE.2.1.2.2.1, hE.2.2.2.1, hcs, hE.2.1.2.2.2.2⟩
 

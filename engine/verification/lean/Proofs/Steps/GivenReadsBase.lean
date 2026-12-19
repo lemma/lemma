@@ -36,8 +36,8 @@ theorem gvr_bind_ok_inv {α β : Type} {x : Result α} {f : α → Result β} {y
     simp at h'
 
 /-- The pieces of the environment of a reading that the proofs use. -/
-theorem gvr_env_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnvCore ctx heap c L memo es) :
+theorem gvr_env_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnvCore ctx heap c memo es) :
     ProgramRep ctx.program c.prog ∧ WfProgram ctx.program ∧
       WfHeap ctx.program.exprs.nodes.val heap ∧ c.δ = δRust ∧
       TablesRep ctx.program ctx.annotations ctx.tables := by
@@ -46,10 +46,10 @@ theorem gvr_env_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
 
 /-- The environment of a rule, in a heap that extends the heap and is well formed. -/
 theorem gvr_stepEnv_ext {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c : Ctx}
-    {L : Limits} {memo : eval.outcome.Memo} {es : List Entry}
-    (hE : StepEnvCore ctx heap c L memo es) (hext : HeapExtends heap heap')
+    {memo : eval.outcome.Memo} {es : List Entry}
+    (hE : StepEnvCore ctx heap c memo es) (hext : HeapExtends heap heap')
     (hwf : WfHeap ctx.program.exprs.nodes.val heap') :
-    StepEnvCore ctx heap' c L memo es := by
+    StepEnvCore ctx heap' c memo es := by
   obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
   refine ⟨⟨hP, hAnn, gv_requestRep_ext hext hReq⟩, ⟨hWP, hWA, hwf, ?_, hT⟩, hRepr, hδ, hSet,
     gv_memoRep_ext hext hMemo, hAns⟩
@@ -66,8 +66,8 @@ theorem gvr_supRep_ext {nodes : List ir.program.Node} {heap heap' : eval.heap.He
 
 /-- `wrong`: the violation `shape`, at most three new cells. -/
 theorem gvr_wrong (hRaise : GvRaise) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {L : Limits} {memo : eval.outcome.Memo} {es : List Entry} {s : eval.given.Sup} {Φ : Frame}
-    {I : Instance} {l : Nat} {Tm : Ty} (hE : StepEnvCore ctx heap c L memo es)
+    {memo : eval.outcome.Memo} {es : List Entry} {s : eval.given.Sup} {Φ : Frame}
+    {I : Instance} {l : Nat} {Tm : Ty} (hE : StepEnvCore ctx heap c memo es)
     (hS : SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm)
     (hroom : heap.cells.val.length + 3 < Usize.max) (hcs : CellsSmall heap) :
     ∃ (o : eval.outcome.Outcome) (heap' : eval.heap.Heap),
@@ -88,16 +88,16 @@ theorem gvr_wrong (hRaise : GvRaise) {ctx : eval.context.Ctx} {heap : eval.heap.
 
 /-- A reading that reads nothing and gives one outcome. -/
 theorem rsf_const {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {es : List Entry}
-    {Φ : Frame} {I : Instance} {l : Nat} {Tm T : Ty} {rv : ReqVal}
+    {Φ : Frame} {I : Instance} {l : Nat} {Tm T : Ty} {rv : ReqVal} {cells reads : Nat}
     {run : Result (eval.outcome.Stepped × eval.heap.Heap)} {o : eval.outcome.Outcome}
     {heap1 : eval.heap.Heap} {o0 : Outcome}
     (hrun : run = .ok (.Done (alloc.vec.Vec.new eval.outcome.Place) o, heap1))
     (hext : HeapExtends heap heap1) (hwf : WfHeap ctx.program.exprs.nodes.val heap1)
-    (hsm : CellsSmall heap1) (hgrow : heap1.cells.val.length ≤ heap.cells.val.length + rv.cost)
+    (hsm : CellsSmall heap1) (hgrow : heap1.cells.val.length ≤ heap.cells.val.length + cells)
     (hrep : OutcomeRep ctx.program.exprs.nodes.val heap1 o o0)
     (hD : ReadsSup c (Memo.ofEntries es) Φ I l Tm T rv [] o0)
     (hU : ∀ (M' : Memo) rs' o', ReadsSup c M' Φ I l Tm T rv rs' o' → rs' = [] ∧ o' = o0) :
-    ReadsSupAtF ctx heap c es Φ I l Tm T rv run := by
+    ReadsSupAtF ctx heap c es Φ I l Tm T rv cells reads run := by
   have hdone : DoneRep ctx.program.exprs.nodes.val heap1
       (alloc.vec.Vec.new eval.outcome.Place) o [] o0 := ⟨by simp [alloc.vec.Vec.new], hrep⟩
   refine ⟨?_, ?_⟩
@@ -106,7 +106,7 @@ theorem rsf_const {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {es
     have h' := Result.ok_injective h
     injection h' with h1 h2
     subst h1 h2
-    refine ⟨hext, hwf, hsm, hgrow, ⟨_, _, hdone⟩, ?_⟩
+    refine ⟨hext, hwf, hsm, hgrow, by simp [alloc.vec.Vec.new], ⟨_, _, hdone⟩, ?_⟩
     intro rs' o' hd
     obtain ⟨hr, ho⟩ := hd
     have hr0 : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1)
@@ -141,5 +141,15 @@ theorem readsSup_unshaped {c : Ctx} {M : Memo} {Φ : Frame} {I : Instance} {l : 
 theorem readsSup_wrong_of {c : Ctx} {M : Memo} {Φ : Frame} {I : Instance} {l : Nat} {Tm T : Ty}
     {rv : ReqVal} (hn : ¬ Shape c I.definition l T rv) :
     ReadsSup c M Φ I l Tm T rv [] (c.raise Φ (.shape Tm)) := .wrong hn
+
+/-- A reading that adds at most `cells` adds at most any more. -/
+theorem rsf_mono_cells {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {es : List Entry} {Φ : Frame} {I : Instance} {l : Nat} {Tm T : Ty} {rv : ReqVal}
+    {cells cells' reads : Nat} {run : Result (eval.outcome.Stepped × eval.heap.Heap)}
+    (hc : cells ≤ cells') (h : ReadsSupAtF ctx heap c es Φ I l Tm T rv cells reads run) :
+    ReadsSupAtF ctx heap c es Φ I l Tm T rv cells' reads run := by
+  refine ⟨fun st heap' hrun => ?_, h.2⟩
+  obtain ⟨h1, h2, h3, h4, h5⟩ := h.1 st heap' hrun
+  exact ⟨h1, h2, h3, by omega, h5⟩
 
 end Lemma.Link

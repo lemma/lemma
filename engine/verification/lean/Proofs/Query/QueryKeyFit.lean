@@ -11,7 +11,7 @@ public import Proofs.Query.MustParts
   `inst_fact`, `keyPlaces_len_largest`). Without the place good it is false in every world
   (`keyFit_ungood_false`: a binder of a frame that is not good may be bound to a list of an instance
   of no definition), so `KeyFit` asks it good, which `compute` has (`reached_good`).
-- `MustLen c A L e K` (MustEntry.lean): the forms of the places that `must` finishes have at most
+- `MustLen c A e K` (MustEntry.lean): the forms of the places that `must` finishes have at most
   `K` list operands and strict parts. It holds with `K = 2^28` (`mustLen_holds`): such a place has
   the expression of a place on the stack of `must` (`loop_expr`), which is good (`asked_must`), so an
   expression of the program or a `sizeOf` (`occ_hasExpr`), whose parts are at most `2^28`
@@ -68,7 +68,7 @@ theorem keyFit_ungood_false (w : World) (K : Nat) :
 the list of a good `unique` or `index` is of its element type (`elemFrom_ok`), an instance it forces
 to is of a definition of that type (`forceOut_ok`, `inst_fact`), which has key parts, so key places
 (`keyPlaces_some`), at most `largest` (`keyPlaces_len_largest`). -/
-theorem keyFit_holds {w : World} {A : Annotations} {L : Limits} (H : Hyp w A L) :
+theorem keyFit_holds {w : World} {A : Annotations} (H : Hyp w A) :
     KeyFit w A (2 ^ 20) := by
   intro Φ x l t J hkl hg hef hfo
   have hx : x = .unique l ∨ x = .index l := by
@@ -83,13 +83,13 @@ theorem keyFit_holds {w : World} {A : Annotations} {L : Limits} (H : Hyp w A L) 
   exact ⟨kps, hkps, keyPlaces_len_largest H.setup hkps⟩
 
 /-- `KeyFit` of the world of `query`. -/
-theorem keyFit_widening {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
-    KeyFit (c.widening A L) A (2 ^ 20) :=
+theorem keyFit_widening {c : Ctx} {A : Annotations} (hS : Setup c A) :
+    KeyFit (c.widening A) A (2 ^ 20) :=
   keyFit_holds (hyp_widening hS _)
 
 /-- `KeyFit` of the world of `must`. -/
-theorem keyFit_accepting {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
-    KeyFit (c.accepting A L) A (2 ^ 20) :=
+theorem keyFit_accepting {c : Ctx} {A : Annotations} (hS : Setup c A) :
+    KeyFit (c.accepting A) A (2 ^ 20) :=
   keyFit_holds (hyp_accepting hS _)
 
 /-! ## `MustLen` -/
@@ -114,9 +114,9 @@ theorem formLen_le_parts (x : Expr) : QueryMust.formLen x ≤ x.parts.length := 
 on its stack (`loop_expr`), which is good (`asked_must`), so an expression of the program or a
 `sizeOf` (`occ_hasExpr`, `good_placeTyW`); a `sizeOf` has no parts, an expression of the program at
 most `2^28` (`Program.Counted`), and the list operands and the strict parts are parts. -/
-theorem mustLen_holds {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
-    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
-    (hrep : c.Representable) : MustLen c A L e (2 ^ 28) := by
+theorem mustLen_holds {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
+    (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es)
+    (hrep : c.Representable) : MustLen c A e (2 ^ 28) := by
   intro T σ π' hR hσ hd
   have hG := (run_must hS hT he hR).1
   have hgσ := ((asked_must hS hT he).1 T hG σ ⟨σ, hσ, .entry⟩).1

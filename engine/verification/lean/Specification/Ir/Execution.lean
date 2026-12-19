@@ -66,20 +66,22 @@ structure Correct {α : Type} (events : List Event) (law : α → Prop)
   stopped : ∀ m r, execute m = .stopped r → ResourceFailureAt m events r
   completes : ∀ m, InputFits m events → Sufficient m events → ∃ a, execute m = .returned a
 
-/-- Every evaluated entry is a root or a dependency of a later entry. -/
-def Evaluation (c : Ctx) (es : List Entry) : Prop :=
-  IsAnswer c es ∧ (∀ π, c.RootPlace π → HasEntry es π) ∧
-    ∀ i e, es[i]? = some e → c.RootPlace e.place ∨ ReadLater es i
+/-- A run of a call on a machine meets its contract, for the events of the call: it is never
+broken, what it returns satisfies the law, it stops only for the first event that the machine does
+not meet, and it returns when the machine meets them all. The events are those of the mathematical
+computation of the call, not of what the run gives: a function that always stops does not meet the
+contract of a call whose events the machine meets. -/
+structure Run.Meets {α : Type} (run : Run α) (m : Machine) (events : List Event)
+    (law : α → Prop) : Prop where
+  safe : run ≠ .broken
+  sound : ∀ a, run = .returned a → law a
+  stopped : ∀ cause, run = .stopped cause → ResourceFailureAt m events cause
+  completes : InputFits m events → Sufficient m events → ∃ a, run = .returned a
 
-/-- The sweep covers the roots and all members and delayed elements
-encountered by following their values. -/
-def Sweep (c : Ctx) (es : List Entry) : Prop :=
-  IsAnswer c es ∧ (∀ π, Swept c (Memo.ofEntries es) π → HasEntry es π) ∧
-    ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i
+/-- The indices that an amount of work asks of a machine: 64 for each unit of work. -/
+def demand (work : Nat) : List Event := [.index (64 * work)]
 
-/-- A total answer covers exactly the places of the request. -/
-def Total (c : Ctx) (es : List Entry) : Prop :=
-  IsAnswer c es ∧ (∀ π, Placed c (Memo.ofEntries es) π → HasEntry es π) ∧
-    ∀ e ∈ es, Placed c (Memo.ofEntries es) e.place
+/-- A call with no event: it returns on every machine. -/
+def free : List Event := []
 
 end Lemma.Ir.Execution

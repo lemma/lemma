@@ -54,7 +54,7 @@ theorem unit_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     rw [hq] at ho
     cases o with
     | none =>
-      obtain ⟨⟨out,w⟩,call,g,hr,_⟩ := s1_spec_exists
+      obtain ⟨⟨out,w⟩,call,g,hr⟩ := s1_spec_exists
         (exact_amount_fallback hp hT hW hwf hsm hroom hfr hvs hdim
           (exps := exps) (hel.symm ▸ inputs) (n := none) (by simp))
       rw [call,spec_ok]

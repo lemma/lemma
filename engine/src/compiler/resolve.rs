@@ -493,15 +493,7 @@ fn add_scope<'a>(
     }
     *count += child.labels.len();
     let index = scopes.len();
-    if *count
-        > resources
-            .max_expression_count
-            .min(crate::runtime::plan::bound::LARGEST)
-        || index
-            >= resources
-                .max_dag_specs
-                .min(crate::runtime::plan::bound::LARGEST)
-    {
+    if *count > resources.max_expression_count || index >= resources.max_dag_specs {
         return Err(error(
             at,
             "expanded calculation exceeds configured size limits",
@@ -2118,9 +2110,7 @@ fn link_list_arguments(
     // Each named occurrence creates its own application, including every
     // nested occurrence. Check the expanded size before building the tree.
     let mut sizes = vec![0usize; scopes.len()];
-    let limit = resources
-        .max_expression_count
-        .min(crate::runtime::plan::bound::LARGEST);
+    let limit = resources.max_expression_count;
     let mut total = 0usize;
     for i in super::lower::evidence::dependency_order(copies.clone(), 0..scopes.len(), |i| {
         sites[i].clone()

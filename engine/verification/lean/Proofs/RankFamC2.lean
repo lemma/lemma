@@ -73,7 +73,7 @@ theorem rows_ok {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {p : Key}
 /-- A frame of no binder, of an instance with no argument, as a request makes it, typed and sited,
 is good. -/
 theorem frameRk_noArgs {c : Ctx} {A : Annotations} {i : Instance} (harg : i.arguments = [])
-    (hreq : InstReq c i) (hty : InstTyFor .structural c.prog A i)
+    (hreq : InstReq c i) (hty : InstTy c.prog A i)
     (hsite : ∀ d, c.evidence.site i.path = some d → d = i.definition) :
     FrameRk c A i.sizeFrame := by
   refine ⟨fun Ψ => Ψ = i.sizeFrame, rfl, ?_⟩
@@ -90,11 +90,11 @@ theorem frameRk_noArgs {c : Ctx} {A : Annotations} {i : Instance} (harg : i.argu
   · intro l fb v hl
     have : i.sizeFrame.instance.argument l = none := harg' l
     rw [this] at hl; simp at hl
-  · intro x d Γ ns ops a hd hocc
-    obtain ⟨hΓ, hns⟩ := OccR.of_noBinders hocc rfl
-    subst hΓ hns
+  · intro x d Γ ops a hd hocc
+    have hΓ := OccR.of_noBinders hocc rfl
+    subst hΓ
     subst hd
-    exact ((infraFor .structural).frameOfInstance c.prog A i hty).2
+    exact ((infra).frameOfInstance c.prog A i hty).2
 
 /-- The value that a supplied value is read to is ranked, when the rows that it makes are good. -/
 theorem readsSup_rank {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame} {i : Instance}

@@ -1,8 +1,13 @@
 module
 public import Proofs.Machine.Start
-public import Proofs.Machine.SuppliedSum
+public import Proofs.Machine.NamedProof
+public import Proofs.Machine.RunLoop0
+public import Proofs.Machine.RunLoop1
+public import Proofs.Machine.RunAll
+import Proofs.PlacedLaw
 
-/-! `eval` and `sweep` refine their laws. -/
+/-! `eval` and `sweep` refine their laws: the run from the root places, and from the swept places,
+for the work of an answer of the law (`machineWork`). -/
 
 @[expose] public section
 
@@ -18,125 +23,317 @@ theorem hasEntry_idx {E : List Entry} {π : Place} (h : HasEntry E π) :
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
   exact ⟨i, e, hi, hp⟩
 
-/-- The selected list, shape and request bounds determine the stack charges.
-The pending step charges its value or its frame. Their combined cost is also
-bounded by the per-place limit. -/
-def RunRates.ofBounds (answer lists shape cells : Nat) : RunRates :=
-  let push := 16 + min (2 ^ 29) (cells + 2 * shape)
-  ⟨push + 16 + 4 * max answer lists + 2 * shape, push, cells⟩
+/-- What a function returns when it stops only for the work of the machine. -/
+theorem returns_of_stopped {α : Type} {W : Nat} {r : core.result.Result α eval.storage.Stop}
+    {good : α → Prop}
+    (h : match r with
+      | .Ok a => good a
+      | .Err s => Stopped W s) : Returns W r good := by
+  cases r with
+  | Ok a => exact ⟨h, fun _ => ⟨a, rfl⟩⟩
+  | Err s => exact ⟨stopFor_of_stopped h, fun hw => absurd hw (stopFor_of_stopped h).2⟩
 
-theorem RunRates.ofBounds_valid {c : Ctx} {L : Limits} {E : List Entry}
-    (setup : Setup c c.ann L) (det : Determinism c) (ans : IsAnswer c E)
-    (all : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
-    (place : PlaceCostOk c E) {lists shape cells : Nat}
-    (hl : RootListsWithin c.prog c.ann lists) (hs : ShapesWithin c.prog c.ann shape)
-    (hc : c.RequestCostWithin cells) :
-    (ofBounds (c.prog.bound c.ann L.rows) lists shape cells).Valid c E := by
-  have values := supSum_le_budget setup hc ans all
-  have shapes := shapeCost_le_limit setup ans all hs
-  refine ⟨?_, ?_, values⟩
-  · intro e he
-    have := place e he
-    have := shapes e he
-    have cost : suppliedCost c e.place ≤ supSum c E :=
-      List.le_sum_of_mem (List.mem_map_of_mem (f := fun f : Entry => suppliedCost c f.place) he)
-    simp only [ofBounds]
-    omega
-  · intro es valid sub e he
-    obtain ⟨f, hf, eq⟩ := sub e he
-    have bound := shapes f hf
-    rw [eq] at bound
-    have := stepCostWithin setup det ans all hl es valid sub e he
-    simp only [ofBounds]
+theorem measures_room_spec (i : Usize) :
+    eval.storage.measures_room i ⦃ r => match r with
+      | .Ok _ => i.val ≤ Usize.max / 128
+      | .Err s => s = .Index ∧ Usize.max / 128 < i.val ⦄ := by
+  unfold eval.storage.measures_room
+  step as ⟨m, hm⟩
+  have hmax : m.val = Usize.max / 128 := by scalar_tac
+  by_cases h : i > m
+  · have : m.val < i.val := by scalar_tac
+    simp only [h, ite_true, spec_ok]
+    exact ⟨trivial, by omega⟩
+  · have : i.val ≤ m.val := by scalar_tac
+    simp only [h, ite_false, spec_ok]
     omega
 
-theorem RunRates.ofBounds_le {answer lists shape : Nat} (ha : answer ≤ longest)
-    (hl : lists ≤ longest) (hs : shape ≤ largest) (cells : Nat) :
-    (ofBounds answer lists shape cells).entry ≤ native.entry ∧
-    (ofBounds answer lists shape cells).push ≤ native.push := by
-  simp only [ofBounds, native]
-  unfold longest at ha hl
-  unfold largest at hs
-  omega
+/-- `run_room` has room for the measures of a program that the functions take. -/
+theorem run_room_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    (hrep : CtxRep ctx heap c) (hrepr : c.Representable) :
+    eval.run_room ctx = ok (.Ok ()) := by
+  have hmax := usizeMax_of hrepr
+  have hlen := List.Forall₂.length_eq hrep.1.2.1
+  have hn : c.prog.measures.length < nameLimit := hrepr.1.2.2.1.2.1
+  unfold nameLimit at hn
+  unfold eval.run_room
+  obtain ⟨r, hr, hpost⟩ := spec_imp_exists
+    (measures_room_spec (alloc.vec.Vec.len ctx.program.measures))
+  rw [hr]
+  cases r with
+  | Ok u => rfl
+  | Err s =>
+    have := hpost.2
+    simp only [alloc.vec.Vec.len_val] at this
+    have h3 : ctx.program.measures.length = c.prog.measures.length := hlen
+    omega
 
-/-- The root run retains its reference answer and the environment for replaying reads. -/
+/-- `start_room`: the heap has room for the root places, or the request is more than the indices of
+the machine hold. -/
+theorem start_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    (hrep : CtxRep ctx heap c) (hrepr : c.Representable) :
+    ∃ r, eval.start_room ctx heap = ok r ∧
+      match r with
+      | .Ok _ => heap.cells.val.length ≤ Usize.max / 8
+      | .Err s => s = .Index ∧ Usize.max / 8 < heap.cells.val.length := by
+  unfold eval.start_room
+  rw [run_room_ok hrep hrepr]
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  obtain ⟨r, hr, hpost⟩ := spec_imp_exists (room_spec (alloc.vec.Vec.len heap.cells))
+  refine ⟨r, hr, ?_⟩
+  cases r with
+  | Ok u => simpa using hpost
+  | Err s => simpa using hpost
+
+/-- The run from the root places, against an answer of the law of `eval`: it stops only for the
+work of the answer or when the work stack does, and what it returns is the memo of an answer of the
+law, with the root places. -/
 theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap heap)
-    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann L)
-    {lists shape cells : Nat} (hl : RootListsWithin c.prog c.ann lists)
-    (hs : ShapesWithin c.prog c.ann shape) (hc : c.RequestCostWithin cells)
-    (listCap : lists ≤ longest) (shapeCap : shape ≤ largest) (cellCap : cells ≤ 2 ^ 40)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
+    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap c heap)
+    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : EvalLaw c E)
     {S : Type} {ops : eval.stacks.WorkStack S} (model : WorkModel ops) (stack : S)
     (fresh : eval.stacks.PlaceStack.new = ok (model.view stack)) (active : model.live stack) :
     eval.evaluate_roots ops ctx heap stack ⦃ r => match r.1 with
-      | .Err reason => model.stopped (2 ^ 30) reason
-      | .Ok (m,roots) => ∃ (E : List Entry) (es : List Entry) (ps : List Place),
-        (SweepLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
-          (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
-          PlacesInProgram c E ∧ PlaceCostOk c E) ∧
+      | .Err reason => model.stopped E.length reason ∨ Stopped (machineWork c E) reason
+      | .Ok (m, roots) => ∃ (es : List Entry) (ps : List Place),
         model.live r.2.2 ∧ HeapExtends heap r.2.1 ∧
         List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) roots.val ps ∧
         (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
           ps = memberPlaces (.mk c.prog.root [] []) D.members) ∧
         (∀ π, c.RootPlace π ↔ π ∈ ps) ∧
-        (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
-          r.2.1.cells.val.length ≤ heap.cells.val.length + D.members.length + 1 +
-            (RunRates.ofBounds (c.prog.bound c.ann L.rows) lists shape cells).entry * es.length +
-            supSum c es) ∧
-        AnswerEnv ctx r.2.1 c L m es ∧
-        (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ EvalLaw c (c.prog.bound c.ann L.rows) es ⦄ := by
-  obtain ⟨E, hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩ := reference (hdet c) hrepr hset
-  have valid := RunRates.ofBounds_valid hset (hdet c) hEl.1 hEl.placedIn hPC hl hs hc
-  obtain ⟨entry, push⟩ := RunRates.ofBounds_le hset.planned.hlimit listCap shapeCap cells
-  have hentry := Nat.mul_le_mul_right E.length entry
-  have hpush := Nat.mul_le_mul_right E.length push
-  simp only [RunRates.native] at hentry hpush
+        AnswerEnv ctx r.2.1 c m es ∧ EvalLaw c es ⦄ := by
+  have hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i :=
+    fun i e h => (hE.2.2 i e h).imp_left .root
+  have hDB := dimBounded_answer hset hE.1 hall
+  have hNum := numsFit_answer hset hE.1 hall
+  have hHas := placesInProgram_answer hset hE.1 hall
+  have valid := ratesOf_valid (hdet c) hE.1
   have hmax := usizeMax_of hrepr
-  obtain ⟨roots, heap1, psR, hrp, hext, hwf1, hcs1, hlen1, ⟨D, hd, initial⟩, hpsR, hF, order, hiff⟩ :=
-    start_roots_ordered hrep hwf hinit hrepr hset
-  obtain ⟨m0, hm0, hm0e, hm0x, hm0s⟩ := spec_imp_exists Lemma.Bytes.memo_new_slots_spec
-  have henv0 := start_env hrep hwf hrepr hδ hset hext hwf1 hcs1 hlen1 hm0e hm0x hm0s
-  have hs0 := stack_new
-  rw [fresh,spec_ok] at hs0
-  obtain ⟨-,hs2,hs3⟩ := hs0
-  have hrun := run_loop0_spec hS hC (hdet c) hEl.1 hEl.placedIn hDB hNum hHas
-    valid (by omega) henv0 (by simp only [RunRates.ofBounds] at hentry hpush ⊢; omega)
-    (roots := alloc.vec.Vec.deref roots) (psR := psR) (by simpa [alloc.vec.Vec.deref] using hF) (fun π h => (hiff π).mpr h)
-    (fun π h => hasEntry_idx (hEl.2.1 π (Swept.root ((hiff π).mpr h))))
-    model stack active (by refine ⟨?_,?_⟩ <;> simp [hs2,hs3]) hs2
   unfold eval.evaluate_roots
-  rw [hrp,bind_ok]
-  simp only [MemoSpec.memo_capacity_eq,hm0,bind_ok]
-  obtain ⟨⟨result,h2,m2,st⟩,call,post⟩ := spec_imp_exists hrun
-  simp only [call,bind_ok,uncurry]
-  cases result
-  case Err reason =>
-    have failure := model.weaken E.length (2^30) reason hE30 post
+  obtain ⟨r0, hr0, hpost0⟩ := start_room_spec hrep hrepr
+  rw [hr0]
+  cases r0 with
+  | Err s =>
+    have hstop : Stopped (machineWork c E) s := by
+      refine ⟨hpost0.1, ?_⟩
+      have h1 := hpost0.2
+      have h2 := hinit.1
+      have : c.requestCost + c.requestPaths ≤ machineWork c E := by
+        unfold machineWork; omega
+      omega
     simpa [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-      core.convert.FromSame.from] using failure
-  obtain ⟨⟨es,hext2,hgrow,henv,hsub,hhas,hcl⟩,alive⟩ := post
-  simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,spec_ok]
-  refine ⟨E,es,psR,⟨hEl,hE30,hDB,hNum,hCost,hHas,hPC⟩,alive,HeapSpec.heapExtends_trans hext hext2,placesMono hext2 hF,order,hiff,
-    ⟨D,hd,?_⟩,henv,hsub,henv.2.2.2.2.2.2.1,fun π hπ => hhas π ((hiff π).mp hπ),?_,hcl⟩
-  · simp only at hgrow
-    omega
-  · exact le_trans (entries_le hEl.1 henv.2.2.2.2.2.2.1 hsub) hEl.2.2.1
+      core.convert.FromSame.from] using Or.inr hstop
+  | Ok u =>
+    obtain ⟨roots, heap1, psR, hrp, hext, hwf1, hcs1, hlen1, hpsR, order, hiff⟩ :=
+      start_roots_ordered hrep hwf hinit.2 hpost0 hrepr hset
+    obtain ⟨m0, hm0, hm0e, hm0x, hm0s⟩ := spec_imp_exists Lemma.Bytes.memo_new_slots_spec
+    have henv0 := start_env hrep hwf hrepr hδ hset hext hwf1 hcs1 hm0e hm0x hm0s
+    have hs0 := stack_new
+    rw [fresh, spec_ok] at hs0
+    obtain ⟨-, hs2, hs3⟩ := hs0
+    have hbud := machineWork_budget c E (cells := heap1.cells.val.length) (by
+      have := hinit.1; omega)
+    have hrun := run_roots_spec (rustNamed hS hC) (hdet c) hE.1 hall hDB hNum hHas valid
+      (machineWork_for c E) henv0 hbud
+      (roots := alloc.vec.Vec.deref roots) (psR := psR)
+      (by simpa [alloc.vec.Vec.deref] using hpsR) (fun π h => (hiff π).mpr h)
+      (fun π h => hasEntry_idx (hE.2.1 π ((hiff π).mpr h)))
+      model stack active (by refine ⟨?_, ?_⟩ <;> simp [hs2, hs3]) hs2
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, hrp]
+    simp only [MemoSpec.memo_capacity_eq, hm0, bind_ok]
+    obtain ⟨⟨result, h2, m2, st⟩, call, post⟩ := spec_imp_exists hrun
+    simp only [call, bind_ok, uncurry]
+    cases result with
+    | Err reason =>
+      simpa [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from] using post
+    | Ok v =>
+      obtain ⟨⟨es, hext2, -, henv, -, hhas, hcl⟩, alive⟩ := post
+      simp only [bind_ok, spec_ok]
+      exact ⟨es, psR, alive, HeapSpec.heapExtends_trans hext hext2, placesMono hext2 hpsR, order,
+        hiff, henv, henv.2.2.2.2.2.2.1, fun π hπ => hhas π ((hiff π).mp hπ), hcl⟩
 
-/-- For an admitted context the checked root loop either gives the evaluation
-and the actual root mapping or reports a refused or unrepresentable stack push. -/
+/-- `eval` returns the memo of an answer of its law, or stops for the work of the answer
+(`EvalRefines`, for works whose work of an answer is `machineWork`). -/
+theorem eval_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+    {W : Works} (hW : ∀ c es, W.answer c es = machineWork c es) : EvalRefines W := by
+  intro ctx heap c E hrep hwf hinit hrepr hδ hset hE
+  obtain ⟨stack, fresh, -⟩ := spec_imp_exists stack_new
+  obtain ⟨⟨result, h, st⟩, call, post⟩ := spec_imp_exists
+    (evaluate_roots_spec hS hC hdet hrep hwf hinit hrepr hδ hset hE boundedWork stack fresh trivial)
+  unfold eval.eval eval.eval_with_roots
+  rw [fresh]
+  simp only [bind_ok, call, uncurry]
+  rw [hW]
+  cases result with
+  | Err reason =>
+    refine ⟨.Err reason, h, by
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from], returns_of_stopped ?_⟩
+    rcases post with hst | hst
+    · have := (machineWork_for c E).len
+      exact ⟨hst.1, by have := hst.2; omega⟩
+    · exact hst
+  | Ok v =>
+    obtain ⟨m, roots⟩ := v
+    obtain ⟨es, ps, -, -, -, -, -, henv, hlaw⟩ := post
+    refine ⟨.Ok m, h, by simp [core.result.Result.Insts.CoreOpsTry.branch],
+      returns_of_stopped ⟨henv.2.1.2.2.1, ⟨es, henv.2.2.2.2.2.1⟩, fun es' hes' => ?_⟩⟩
+    rw [memoRep_fun hes' henv.2.2.2.2.2.1]
+    exact hlaw
+
+/-- `sweep` returns the memo of an answer of its law, or stops for the work of the answer
+(`SweepRefines`, for works whose work of an answer is `machineWork`). -/
+theorem sweep_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+    {W : Works} (hW : ∀ c es, W.answer c es = machineWork c es) : SweepRefines W := by
+  intro ctx heap c E hrep hwf hinit hrepr hδ hset hE
+  have hall := hE.placedIn
+  have hDB := dimBounded_answer hset hE.1 hall
+  have hNum := numsFit_answer hset hE.1 hall
+  have hHas := placesInProgram_answer hset hE.1 hall
+  have valid := ratesOf_valid (hdet c) hE.1
+  rw [hW]
+  unfold eval.sweep
+  obtain ⟨r0, hr0, hpost0⟩ := start_room_spec hrep hrepr
+  rw [hr0]
+  cases r0 with
+  | Err s =>
+    refine ⟨.Err s, heap, by
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from], returns_of_stopped ⟨hpost0.1, ?_⟩⟩
+    have h1 := hpost0.2
+    have h2 := hinit.1
+    have : c.requestCost + c.requestPaths ≤ machineWork c E := by
+      unfold machineWork; omega
+    omega
+  | Ok u =>
+    obtain ⟨roots, heap1, psR, hrp, hext, hwf1, hcs1, hlen1, hpsR, ⟨D, hD, order⟩, hiff⟩ :=
+      start_roots_ordered hrep hwf hinit.2 hpost0 hrepr hset
+    obtain ⟨m0, hm0, hm0e, hm0x, hm0s⟩ := spec_imp_exists Lemma.Bytes.memo_new_slots_spec
+    have henv0 := start_env hrep hwf hrepr hδ hset hext hwf1 hcs1 hm0e hm0x hm0s
+    have hroots : psR.length ≤ rootMembers c := by
+      simp [rootMembers, hD, order, memberPlaces]
+    have hbud := machineWork_sweep c E (cells := heap1.cells.val.length) (by
+      have := hinit.1; omega) hroots
+    obtain ⟨⟨result, h2, m2⟩, call, post⟩ := spec_imp_exists
+      (run_sweep_spec (rustNamed hS hC) (hdet c) hE.1 hall hE.2.1 hDB hNum hHas valid
+        (machineWork_for c E) (instDefined_answer hset) henv0
+        (roots := alloc.vec.Vec.deref roots) (psR := psR)
+        (by simpa [alloc.vec.Vec.deref] using hpsR) (fun π h => (hiff π).mpr h)
+        (fun π h => (hiff π).mp h)
+        (fun π h => hasEntry_idx (hE.2.1 π (Swept.root ((hiff π).mpr h)))) hbud)
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, hrp,
+      MemoSpec.memo_capacity_eq, hm0, call, uncurry]
+    cases result with
+    | Err reason =>
+      exact ⟨.Err reason, h2, by
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from], returns_of_stopped post⟩
+    | Ok v =>
+      obtain ⟨es, -, henv, -, hcl, hcover⟩ := post
+      refine ⟨.Ok m2, h2, by simp,
+        returns_of_stopped ⟨henv.2.1.2.2.1, ⟨es, henv.2.2.2.2.2.1⟩, fun es' hes' => ?_⟩⟩
+      rw [memoRep_fun hes' henv.2.2.2.2.2.1]
+      exact ⟨henv.2.2.2.2.2.2.1, hcover, hcl⟩
+
+/-- `total` on an accepted request, against an answer of its law: it stops for the work of the
+answer, or it returns the memo of an answer of the law, in a heap of at most the cells of the
+request, of the root places, of the entries and of the places that their values gave. -/
+theorem total_run (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
+    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap c heap)
+    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : TotalLaw c E) :
+    ∃ r heap', eval.total ctx heap = ok (r, heap') ∧
+      match r with
+      | .Err s => Stopped (machineWork c E) s
+      | .Ok memo => ∃ es, AnswerEnv ctx heap' c memo es ∧ TotalLaw c es ∧
+          heap'.cells.val.length ≤ c.requestCost + 3 * c.requestPaths + rootMembers c + 1 +
+            entryRate c E * es.length + supSum c es + 3 * E.length +
+              2 * (E.length * E.length) := by
+  have hall := hE.placedIn
+  have hDB := dimBounded_answer hset hE.1 hall
+  have hNum := numsFit_answer hset hE.1 hall
+  have hHas := placesInProgram_answer hset hE.1 hall
+  have valid := ratesOf_valid (hdet c) hE.1
+  unfold eval.total
+  obtain ⟨r0, hr0, hpost0⟩ := start_room_spec hrep hrepr
+  rw [hr0]
+  cases r0 with
+  | Err s =>
+    refine ⟨.Err s, heap, by
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from], hpost0.1, ?_⟩
+    have h1 := hpost0.2
+    have h2 := hinit.1
+    have : c.requestCost + c.requestPaths ≤ machineWork c E := by
+      unfold machineWork; omega
+    omega
+  | Ok u =>
+    obtain ⟨roots, heap1, psR, hrp, hext, hwf1, hcs1, hlen1, hpsR, ⟨D, hD, order⟩, hiff⟩ :=
+      start_roots_ordered hrep hwf hinit.2 hpost0 hrepr hset
+    obtain ⟨m0, hm0, hm0e, hm0x, hm0s⟩ := spec_imp_exists Lemma.Bytes.memo_new_slots_spec
+    have henv0 := start_env hrep hwf hrepr hδ hset hext hwf1 hcs1 hm0e hm0x hm0s
+    have hroots : psR.length ≤ rootMembers c := by
+      simp [rootMembers, hD, order, memberPlaces]
+    have hbase : heap1.cells.val.length ≤ c.requestCost + c.requestPaths + rootMembers c + 1 := by
+      have := hinit.1; omega
+    have hbud := machineWork_total c E (cells := heap1.cells.val.length) hbase hroots
+    obtain ⟨⟨result, h2, m2⟩, call, post⟩ := spec_imp_exists
+      (run_total_spec (rustNamed hS hC) (hdet c) hE.1 hall hE.cover hDB hNum hHas valid
+        (machineWork_for c E) (instDefined_placed hset) henv0
+        (roots := alloc.vec.Vec.deref roots) (psR := psR)
+        (by simpa [alloc.vec.Vec.deref] using hpsR) (fun π h => (hiff π).mpr h)
+        (fun π h => (hiff π).mp h) hbud)
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, hrp,
+      MemoSpec.memo_capacity_eq, hm0, call, uncurry]
+    cases result with
+    | Err reason =>
+      exact ⟨.Err reason, h2, by
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from], post⟩
+    | Ok v =>
+      obtain ⟨es, -, hcells, henv, -, hcl, hcover⟩ := post
+      refine ⟨.Ok m2, h2, by simp, es, henv,
+        totalLaw_of_cover henv.2.2.2.2.2.2.1 hcl hcover, ?_⟩
+      simp only [ratesOf] at hcells
+      omega
+
+/-- `total` returns the memo of an answer of its law, or stops for the work of the answer
+(`TotalRefines`, for works whose work of an answer is `machineWork`). -/
+theorem total_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+    {W : Works} (hW : ∀ c es, W.answer c es = machineWork c es) : TotalRefines W := by
+  intro ctx heap c E hrep hwf hinit hrepr hδ hset hE
+  rw [hW]
+  obtain ⟨r, heap', hrun, hpost⟩ := total_run hS hC hdet hrep hwf hinit hrepr hδ hset hE
+  refine ⟨r, heap', hrun, returns_of_stopped ?_⟩
+  cases r with
+  | Err s => exact hpost
+  | Ok memo =>
+    obtain ⟨es, henv, hlaw, -⟩ := hpost
+    refine ⟨henv.2.1.2.2.1, ⟨es, henv.2.2.2.2.2.1⟩, fun es' hes' => ?_⟩
+    rw [memoRep_fun hes' henv.2.2.2.2.2.1]
+    exact hlaw
+
+/-- For an accepted request the checked root loop gives the evaluation and the root places, or it
+stops for the work of the answer, or it reports a refused or unrepresentable push of the stack. -/
 def CheckedRoots {M : Type} (host : eval.storage.Storage M)
     (machine : Execution.Machine) (initial : M) : Prop :=
-  ∀ {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits},
-    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap heap →
-    c.Representable → c.δ = δRust → Setup c c.ann L →
+  ∀ {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry},
+    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap c heap →
+    c.Representable → c.δ = δRust → Setup c c.ann → EvalLaw c E →
     eval.try_eval_with_roots host ctx heap initial ⦃ r => match r.1 with
-      | .Err reason => Execution.StackStop host machine initial (2^30) reason
-      | .Ok (memo,roots) => ∃ es ps,
+      | .Err reason => Execution.StackStop host machine initial E.length reason ∨
+          Stopped (machineWork c E) reason
+      | .Ok (memo, roots) => ∃ es ps,
         (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
           ps = memberPlaces (.mk c.prog.root [] []) D.members) ∧
-        HeapExtends heap r.2 ∧ AnswerEnv ctx r.2 c L memo es ∧ EvalLaw c (c.prog.bound c.ann L.rows) es ∧
+        HeapExtends heap r.2 ∧ AnswerEnv ctx r.2 c memo es ∧ EvalLaw c es ∧
         List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) roots.val ps ∧
         ∀ π, c.RootPlace π ↔ π ∈ ps ⦄
 
@@ -144,339 +341,46 @@ theorem checked_roots (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determ
     {M : Type} {host : eval.storage.Storage M} {machine : Execution.Machine} {initial : M}
     (physical : Execution.StackHost host machine initial) (width : machine.bits = Usize.numBits) :
     CheckedRoots host machine initial := by
-  intro ctx heap c L hrep hwf hinit hrepr hδ hset
-  obtain ⟨stack,fresh,-⟩ := spec_imp_exists stack_new
+  intro ctx heap c E hrep hwf hinit hrepr hδ hset hE
+  obtain ⟨stack, fresh, -⟩ := spec_imp_exists stack_new
   let model := checkedWork host machine initial physical width
-  have hrun := evaluate_roots_spec hS hC hdet hrep hwf hinit hrepr hδ hset
-    (rootListsWithin_plan hset) (shapesWithin_plan hset) hrepr.2.2.2.2.2.2.2.1
-    le_rfl le_rfl le_rfl model ⟨stack,initial⟩ fresh ⟨[],Execution.StackHistory.start fresh⟩
+  have hrun := evaluate_roots_spec hS hC hdet hrep hwf hinit hrepr hδ hset hE
+    model ⟨stack, initial⟩ fresh ⟨[], Execution.StackHistory.start fresh⟩
   unfold eval.try_eval_with_roots
-  rw [fresh,bind_ok]
+  rw [fresh, bind_ok]
   refine spec_bind hrun ?_
-  rintro ⟨result,h,st⟩ post
+  rintro ⟨result, h, st⟩ post
   apply (spec_ok _).mpr
   cases result with
   | Err => exact post
   | Ok pair =>
-    obtain ⟨memo,roots⟩ := pair
-    obtain ⟨E,es,ps,-,-,ext,places,order,iff,-,env,-,law⟩ := post
-    exact ⟨es,ps,order,ext,env,law,places,iff⟩
+    obtain ⟨memo, roots⟩ := pair
+    obtain ⟨es, ps, -, ext, places, order, iff, env, law⟩ := post
+    exact ⟨es, ps, order, ext, env, law, places, iff⟩
 
+/-- With room for the stack and the indices that the work of the answer asks, the checked root loop
+returns. -/
 theorem CheckedRoots.completes {M : Type} {host : eval.storage.Storage M}
     {machine : Execution.Machine} {initial : M} (checked : CheckedRoots host machine initial)
-    (room : Execution.StackRoom host machine initial (2^30))
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap heap)
-    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann L) :
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
+    (room : Execution.StackRoom host machine initial E.length)
+    (work : 64 * machineWork c E < 2 ^ Usize.numBits)
+    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap c heap)
+    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : EvalLaw c E) :
     ∃ memo roots h es ps,
-      eval.try_eval_with_roots host ctx heap initial = ok (.Ok (memo,roots),h) ∧
-      AnswerEnv ctx h c L memo es ∧ EvalLaw c (c.prog.bound c.ann L.rows) es ∧
+      eval.try_eval_with_roots host ctx heap initial = ok (.Ok (memo, roots), h) ∧
+      AnswerEnv ctx h c memo es ∧ EvalLaw c es ∧
       List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val h) roots.val ps ∧
       ∀ π, c.RootPlace π ↔ π ∈ ps := by
-  obtain ⟨⟨result,h⟩,run,post⟩ := spec_imp_exists (checked hrep hwf hinit hrepr hδ hset)
+  obtain ⟨⟨result, h⟩, run, post⟩ := spec_imp_exists (checked hrep hwf hinit hrepr hδ hset hE)
   cases result with
-  | Err reason => exact False.elim (room.no_stop reason post)
+  | Err reason =>
+    rcases post with hst | hst
+    · exact False.elim (room.no_stop reason hst)
+    · exact absurd work (stopFor_of_stopped hst).2
   | Ok pair =>
-    obtain ⟨memo,roots⟩ := pair
-    obtain ⟨es,ps,-,-,facts⟩ := post
-    exact ⟨memo,roots,h,es,ps,run,facts⟩
-
-theorem eval_run_bounded (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap heap)
-    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann L)
-    {lists shape cells : Nat} (hl : RootListsWithin c.prog c.ann lists)
-    (hs : ShapesWithin c.prog c.ann shape) (hc : c.RequestCostWithin cells)
-    (listCap : lists ≤ longest) (shapeCap : shape ≤ largest) (cellCap : cells ≤ 2 ^ 40) :
-    ∃ (E : List Entry) (m : eval.outcome.Memo) (h : eval.heap.Heap) (es : List Entry),
-      (SweepLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
-        (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
-        PlacesInProgram c E ∧ PlaceCostOk c E) ∧
-      eval.eval ctx heap = ok (m, h) ∧
-      (∃ roots ps, eval.eval_with_roots ctx heap = ok ((m, roots), h) ∧
-        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val h) roots.val ps ∧
-        ∀ π, c.RootPlace π ↔ π ∈ ps) ∧
-      (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
-        h.cells.val.length ≤ heap.cells.val.length + D.members.length + 1 +
-          (RunRates.ofBounds (c.prog.bound c.ann L.rows) lists shape cells).entry * es.length +
-          supSum c es) ∧
-      AnswerEnv ctx h c L m es ∧
-      (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ EvalLaw c (c.prog.bound c.ann L.rows) es := by
-  obtain ⟨stack,fresh,-⟩ := spec_imp_exists stack_new
-  have hrun := evaluate_roots_spec hS hC hdet hrep hwf hinit hrepr hδ hset hl hs hc
-    listCap shapeCap cellCap boundedWork stack fresh trivial
-  obtain ⟨⟨result,h2,st⟩,run,post⟩ := spec_imp_exists hrun
-  cases result
-  case Err => exact False.elim post
-  case Ok pair =>
-    obtain ⟨m2,roots⟩ := pair
-    obtain ⟨E,es,psR,facts,-,-,places,-,iff,rest⟩ := post
-    have hroots : eval.eval_with_roots ctx heap = ok ((m2,roots),h2) := by
-      unfold eval.eval_with_roots
-      rw [fresh,bind_ok,run]
-      simp [eval.machine.bounded_result]
-    exact ⟨E,m2,h2,es,facts,by simp [eval.eval,hroots],⟨roots,psR,hroots,places,iff⟩,rest⟩
-
-theorem eval_run (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap heap)
-    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann L) :
-    ∃ (E : List Entry) (m : eval.outcome.Memo) (h : eval.heap.Heap) (es : List Entry),
-      (SweepLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
-        (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
-        PlacesInProgram c E ∧ PlaceCostOk c E) ∧
-      eval.eval ctx heap = ok (m, h) ∧
-      (∃ roots ps, eval.eval_with_roots ctx heap = ok ((m, roots), h) ∧
-        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val h) roots.val ps ∧
-        ∀ π, c.RootPlace π ↔ π ∈ ps) ∧
-      AnswerEnv ctx h c L m es ∧
-      (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ EvalLaw c (c.prog.bound c.ann L.rows) es := by
-  obtain ⟨E, m, h, es, ref, hev, roots, -, env⟩ :=
-    eval_run_bounded hS hC hdet hrep hwf hinit hrepr hδ hset (rootListsWithin_plan hset)
-      (shapesWithin_plan hset) hrepr.2.2.2.2.2.2.2.1 le_rfl le_rfl le_rfl
-  exact ⟨E, m, h, es, ref, hev, roots, env⟩
-
-theorem eval_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) :
-    EvalRefines := by
-  intro ctx heap c L hrep hwf hinit hrepr hδ hset
-  obtain ⟨E, memo, h, es, -, hev, -, henv, -, hlaw⟩ := eval_run hS hC hdet hrep hwf hinit hrepr hδ hset
-  have hm := henv.2.2.2.2.2.1
-  refine ⟨memo, h, hev, henv.2.1.2.2.1, ⟨es, hm⟩, fun es' hm' => ?_⟩
-  rwa [← memoRep_fun hm hm']
-
-theorem sweep_run_bounded (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) {ctx : eval.context.Ctx}
-    {heap : eval.heap.Heap} {c : Ctx} {L : Limits} (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap)
-    (hinit : InitialHeap heap) (hrepr : c.Representable) (hδ : c.δ = δRust)
-    (hset : Setup c c.ann L)
-    {lists shape cells : Nat} (hl : RootListsWithin c.prog c.ann lists)
-    (hs : ShapesWithin c.prog c.ann shape) (hc : c.RequestCostWithin cells)
-    (listCap : lists ≤ longest) (shapeCap : shape ≤ largest) (cellCap : cells ≤ 2 ^ 40) :
-    ∃ (E : List Entry) (m2 : eval.outcome.Memo) (h2 : eval.heap.Heap) (es : List Entry),
-      (SweepLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
-        (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
-        PlacesInProgram c E ∧ PlaceCostOk c E) ∧
-      eval.sweep ctx heap = ok (m2, h2) ∧ HeapExtends heap h2 ∧
-      (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
-        h2.cells.val.length ≤ heap.cells.val.length + D.members.length + 1 +
-          (RunRates.ofBounds (c.prog.bound c.ann L.rows) lists shape cells).entry * es.length +
-        supSum c es + E.length * E.length) ∧
-      AnswerEnv ctx h2 c L m2 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ ClaimedSwept c es ∧
-      ∀ π, Swept c (Memo.ofEntries es) π → HasEntry es π := by
-  obtain ⟨E, hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩ := reference (hdet c) hrepr hset
-  have valid := RunRates.ofBounds_valid hset (hdet c) hEl.1 hEl.placedIn hPC hl hs hc
-  obtain ⟨entry, push⟩ := RunRates.ofBounds_le hset.planned.hlimit listCap shapeCap cells
-  have hentry := Nat.mul_le_mul_right E.length entry
-  have hpush := Nat.mul_le_mul_right E.length push
-  simp only [RunRates.native] at hentry hpush
-  have hmax := usizeMax_of hrepr
-  obtain ⟨roots, heap1, psR, hrp, hext, hwf1, hcs1, hlen1, ⟨D, hd, growth⟩, hpsR, hF, hiff⟩ :=
-    start_roots hrep hwf hinit hrepr hset
-  obtain ⟨m0, hm0, hm0e, hm0x, hm0s⟩ := spec_imp_exists Lemma.Bytes.memo_new_slots_spec
-  have henv0 := start_env hrep hwf hrepr hδ hset hext hwf1 hcs1 hlen1 hm0e hm0x hm0s
-  have hEE : E.length * E.length ≤ 2 ^ 60 := by
-    calc E.length * E.length ≤ 2 ^ 30 * 2 ^ 30 := Nat.mul_le_mul hE30 hE30
-      _ = 2 ^ 60 := by norm_num
-  have hrun := run_sweep_spec hS hC (hdet c) hEl.1 hEl.placedIn hEl.2.1 hDB hNum hHas valid (by omega) hE30
-    (sweptValSpec_proof ctx c E) (instDefined_answer hset) henv0
-    (roots := alloc.vec.Vec.deref roots) (psR := psR) (by omega)
-    (by simpa [alloc.vec.Vec.deref] using hF) (fun π h => (hiff π).mpr h)
-    (fun π h => (hiff π).mp h)
-    (fun π h => hasEntry_idx (hEl.2.1 π (Swept.root ((hiff π).mpr h))))
-    (by simp only [RunRates.ofBounds] at hentry hpush ⊢; omega)
-  obtain ⟨⟨h2, m2⟩, hr, es, hext2, hgrow, henv, hsub, hcl, hhas⟩ := spec_imp_exists hrun
-  have hev : eval.sweep ctx heap = ok (m2, h2) := by
-    unfold eval.sweep
-    rw [hrp]
-    simp [MemoSpec.memo_capacity_eq, hm0, hr]
-  exact ⟨E, m2, h2, es, ⟨hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩, hev, HeapSpec.heapExtends_trans hext hext2,
-    ⟨D, hd, by
-      have : h2.cells.val.length ≤ heap1.cells.val.length +
-          (RunRates.ofBounds (c.prog.bound c.ann L.rows) lists shape cells).entry * es.length + supSum c es + E.length * E.length := hgrow
-      omega⟩, henv, hsub, hcl, hhas⟩
-
-/-- The run of `sweep`: the answer of reference, and what the run ends with. An entry adds at most
-`2^29 + 2^27 + 2^22 + 28` cells (`RunInv`: `16 + 4 * longest`, its shape and its place on the stack)
-and the cost of the supplied value it reads, which add up to `supSum` (at most `2^40`,
-`supSum_le`). -/
-theorem sweep_run_cells (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) {ctx : eval.context.Ctx}
-    {heap : eval.heap.Heap} {c : Ctx} {L : Limits} (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap)
-    (hinit : InitialHeap heap) (hrepr : c.Representable) (hδ : c.δ = δRust)
-    (hset : Setup c c.ann L) :
-    ∃ (E : List Entry) (m2 : eval.outcome.Memo) (h2 : eval.heap.Heap) (es : List Entry),
-      (SweepLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
-        (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
-        PlacesInProgram c E ∧ PlaceCostOk c E) ∧
-      eval.sweep ctx heap = ok (m2, h2) ∧ HeapExtends heap h2 ∧
-      h2.cells.val.length ≤ 2 ^ 40 + 2 ^ 32 + 1 + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * es.length +
-        supSum c es + E.length * E.length ∧
-      AnswerEnv ctx h2 c L m2 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ ClaimedSwept c es ∧
-      ∀ π, Swept c (Memo.ofEntries es) π → HasEntry es π := by
-  obtain ⟨E, m2, h2, es, hE, hev, hext, ⟨D, hd, growth⟩, rest⟩ :=
-    sweep_run_bounded hS hC hdet hrep hwf hinit hrepr hδ hset
-      (rootListsWithin_plan hset) (shapesWithin_plan hset) hrepr.2.2.2.2.2.2.2.1 le_rfl le_rfl le_rfl
-  have rate := Nat.mul_le_mul_right es.length (RunRates.ofBounds_le hset.planned.hlimit le_rfl le_rfl (2 ^ 40)).1
-  simp only [RunRates.native] at rate
-  have count := (hrepr.1.2.2.1.2.2.2.1 D (List.mem_of_getElem? hd)).1
-  unfold nameLimit at count
-  have initial := hinit.1
-  exact ⟨E, m2, h2, es, hE, hev, hext, by omega, rest⟩
-
-/-- The run of `sweep`, with the bound on the cells that it had for `longest = 2^30 - 1`. -/
-theorem sweep_run (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) {ctx : eval.context.Ctx}
-    {heap : eval.heap.Heap} {c : Ctx} {L : Limits} (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap)
-    (hinit : InitialHeap heap) (hrepr : c.Representable) (hδ : c.δ = δRust)
-    (hset : Setup c c.ann L) :
-    ∃ (E : List Entry) (m2 : eval.outcome.Memo) (h2 : eval.heap.Heap) (es : List Entry),
-      (SweepLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
-        (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
-        PlacesInProgram c E ∧ PlaceCostOk c E) ∧
-      eval.sweep ctx heap = ok (m2, h2) ∧ HeapExtends heap h2 ∧
-      h2.cells.val.length ≤ 2 ^ 40 + 2 ^ 32 + 1 + (2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * es.length +
-        E.length * E.length ∧
-      AnswerEnv ctx h2 c L m2 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ ClaimedSwept c es ∧
-      ∀ π, Swept c (Memo.ofEntries es) π → HasEntry es π := by
-  obtain ⟨E, m2, h2, es, hE, hev, hext, hgrow, rest⟩ :=
-    sweep_run_cells hS hC hdet hrep hwf hinit hrepr hδ hset
-  have hS2 := supSum_le_mul hE.2.2.2.2.2.2 rest.2.1
-  exact ⟨E, m2, h2, es, hE, hev, hext, by omega, rest⟩
-
-theorem sweep_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) :
-    SweepRefines := by
-  intro ctx heap c L hrep hwf hinit hrepr hδ hset
-  obtain ⟨E, m2, h2, es, ⟨hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩, hev, hext, hgrow, henv, hsub, hcl, hhas⟩ :=
-    sweep_run hS hC hdet hrep hwf hinit hrepr hδ hset
-  rw [hev]
-  have hwfr : WfHeap ctx.program.exprs.nodes.val h2 := henv.2.1.2.2.1
-  refine ⟨m2, h2, rfl, hwfr, ⟨es, henv.2.2.2.2.2.1⟩, ?_⟩
-  intro es' hes'
-  have := memoRep_fun henv.2.2.2.2.2.1 hes'
-  subst this
-  refine ⟨henv.2.2.2.2.2.2.1, hhas, ?_, hcl⟩
-  have h1 := entries_le hEl.1 henv.2.2.2.2.2.2.1 hsub
-  have h2 := hEl.2.2.1
-  omega
-
-/-- The run of `total`: the answer of reference, and what the run ends with. An entry adds at most
-`2^29 + 2^27 + 2^22 + 28` cells (`RunInv`: `16 + 4 * longest`, its shape and its place on the stack)
-and the cost of the supplied value it reads, which add up to `supSum` (at most `2^40`,
-`supSum_le`). -/
-theorem total_run_from_heap (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) {ctx : eval.context.Ctx}
-    {heap : eval.heap.Heap} {c : Ctx} {L : Limits} (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap)
-    (hinit : InitialHeap heap) (hrepr : c.Representable) (hδ : c.δ = δRust)
-    (hset : Setup c c.ann L)
-    {lists shape cells : Nat} (hl : RootListsWithin c.prog c.ann lists)
-    (hs : ShapesWithin c.prog c.ann shape) (hc : c.RequestCostWithin cells)
-    (listCap : lists ≤ longest) (shapeCap : shape ≤ largest) (cellCap : cells ≤ 2 ^ 40) :
-    ∃ (E : List Entry) (m2 : eval.outcome.Memo) (h2 : eval.heap.Heap) (es : List Entry),
-      (TotalLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
-        (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
-        PlacesInProgram c E ∧ PlaceCostOk c E) ∧
-      eval.total ctx heap = ok (m2, h2) ∧ HeapExtends heap h2 ∧
-      (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
-        h2.cells.val.length ≤ heap.cells.val.length + D.members.length + 1 +
-          (RunRates.ofBounds (c.prog.bound c.ann L.rows) lists shape cells).entry * es.length + supSum c es +
-          3 * E.length + 2 * (E.length * E.length)) ∧
-      AnswerEnv ctx h2 c L m2 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ ClaimedPlaced c es ∧
-      ∀ π, PlacedIn c es π → HasEntry es π := by
-  obtain ⟨E, hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩ := reference_total (hdet c) hrepr hset
-  have valid := RunRates.ofBounds_valid hset (hdet c) hEl.1 hEl.placedIn hPC hl hs hc
-  obtain ⟨entry, push⟩ := RunRates.ofBounds_le hset.planned.hlimit listCap shapeCap cells
-  have hentry := Nat.mul_le_mul_right E.length entry
-  have hpush := Nat.mul_le_mul_right E.length push
-  simp only [RunRates.native] at hentry hpush
-  have hmax := usizeMax_of hrepr
-  obtain ⟨roots, heap1, psR, hrp, hext, hwf1, hcs1, hlen1, ⟨D, hd, growth⟩, hpsR, hF, hiff⟩ :=
-    start_roots hrep hwf hinit hrepr hset
-  obtain ⟨m0, hm0, hm0e, hm0x, hm0s⟩ := spec_imp_exists Lemma.Bytes.memo_new_slots_spec
-  have henv0 := start_env hrep hwf hrepr hδ hset hext hwf1 hcs1 hlen1 hm0e hm0x hm0s
-  have hEE : E.length * E.length ≤ 2 ^ 60 := by
-    calc E.length * E.length ≤ 2 ^ 30 * 2 ^ 30 := Nat.mul_le_mul hE30 hE30
-      _ = 2 ^ 60 := by norm_num
-  have hrun := run_total_spec hS hC (hdet c) hEl.1 hEl.placedIn hEl.cover hDB hNum hHas valid
-    (by omega) (instDefined_placed hset) henv0
-    (roots := alloc.vec.Vec.deref roots) (psR := psR) (by omega)
-    (by simpa [alloc.vec.Vec.deref] using hF) (fun π h => (hiff π).mpr h)
-    (fun π h => (hiff π).mp h) (by simp only [RunRates.ofBounds] at hentry hpush ⊢; omega)
-  obtain ⟨⟨h2, m2⟩, hr, es, hext2, hgrow, henv, hsub, hcl, hhas⟩ := spec_imp_exists hrun
-  have hev : eval.total ctx heap = ok (m2, h2) := by
-    unfold eval.total
-    rw [hrp]
-    simp [MemoSpec.memo_capacity_eq, hm0, hr]
-  exact ⟨E, m2, h2, es, ⟨hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩, hev,
-    HeapSpec.heapExtends_trans hext hext2,
-    ⟨D, hd, by
-      have : h2.cells.val.length ≤ heap1.cells.val.length +
-          (RunRates.ofBounds (c.prog.bound c.ann L.rows) lists shape cells).entry * es.length + supSum c es + 3 * E.length +
-            2 * (E.length * E.length) := hgrow
-      omega⟩, henv, hsub, hcl, hhas⟩
-
-theorem total_run_cells (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) {ctx : eval.context.Ctx}
-    {heap : eval.heap.Heap} {c : Ctx} {L : Limits} (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap)
-    (hinit : InitialHeap heap) (hrepr : c.Representable) (hδ : c.δ = δRust)
-    (hset : Setup c c.ann L) :
-    ∃ (E : List Entry) (m2 : eval.outcome.Memo) (h2 : eval.heap.Heap) (es : List Entry),
-      (TotalLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
-        (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
-        PlacesInProgram c E ∧ PlaceCostOk c E) ∧
-      eval.total ctx heap = ok (m2, h2) ∧ HeapExtends heap h2 ∧
-      h2.cells.val.length ≤ 2 ^ 40 + 2 ^ 32 + 1 + (2 ^ 29 + 2 ^ 27 + 2 ^ 22 + 28) * es.length +
-        supSum c es + 3 * E.length + 2 * (E.length * E.length) ∧
-      AnswerEnv ctx h2 c L m2 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ ClaimedPlaced c es ∧
-      ∀ π, PlacedIn c es π → HasEntry es π := by
-  obtain ⟨E, m2, h2, es, hE, hev, hext, ⟨D, hd, growth⟩, rest⟩ :=
-    total_run_from_heap hS hC hdet hrep hwf hinit hrepr hδ hset
-      (rootListsWithin_plan hset) (shapesWithin_plan hset) hrepr.2.2.2.2.2.2.2.1 le_rfl le_rfl le_rfl
-  have rate := Nat.mul_le_mul_right es.length (RunRates.ofBounds_le hset.planned.hlimit le_rfl le_rfl (2 ^ 40)).1
-  simp only [RunRates.native] at rate
-  have count := (hrepr.1.2.2.1.2.2.2.1 D (List.mem_of_getElem? hd)).1
-  unfold nameLimit at count
-  have initial := hinit.1
-  exact ⟨E, m2, h2, es, hE, hev, hext, by omega, rest⟩
-
-/-- The run of `total`, with the bound on the cells that it had for `longest = 2^30 - 1`. -/
-theorem total_run (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) {ctx : eval.context.Ctx}
-    {heap : eval.heap.Heap} {c : Ctx} {L : Limits} (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap)
-    (hinit : InitialHeap heap) (hrepr : c.Representable) (hδ : c.δ = δRust)
-    (hset : Setup c c.ann L) :
-    ∃ (E : List Entry) (m2 : eval.outcome.Memo) (h2 : eval.heap.Heap) (es : List Entry),
-      (TotalLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
-        (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
-        PlacesInProgram c E ∧ PlaceCostOk c E) ∧
-      eval.total ctx heap = ok (m2, h2) ∧ HeapExtends heap h2 ∧
-      h2.cells.val.length ≤ 2 ^ 40 + 2 ^ 32 + 1 + (2 ^ 32 + 2 ^ 24 + 16 + 2 ^ 31) * es.length +
-        3 * E.length + 2 * (E.length * E.length) ∧
-      AnswerEnv ctx h2 c L m2 es ∧ (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧ ClaimedPlaced c es ∧
-      ∀ π, PlacedIn c es π → HasEntry es π := by
-  obtain ⟨E, m2, h2, es, hE, hev, hext, hgrow, rest⟩ :=
-    total_run_cells hS hC hdet hrep hwf hinit hrepr hδ hset
-  have hS2 := supSum_le_mul hE.2.2.2.2.2.2 rest.2.1
-  exact ⟨E, m2, h2, es, hE, hev, hext, by omega, rest⟩
-
-/-- Completing a memo extends the supplied heap. A caller retaining IDs into
-the original heap can continue to use them with the complete answer. -/
-theorem total_extends (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap heap)
-    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann L) :
-    ∃ memo dst es, eval.total ctx heap = ok (memo,dst) ∧ HeapExtends heap dst ∧
-      AnswerEnv ctx dst c L memo es ∧ TotalLaw c (c.prog.bound c.ann L.rows) es := by
-  obtain ⟨E, m2, h2, es, ⟨hEl, hE30, hDB, hNum, hCost, hHas, hPC⟩, hev, hext, hgrow, henv,
-    hsub, hcl, hhas⟩ := total_run hS hC hdet hrep hwf hinit hrepr hδ hset
-  refine ⟨m2,h2,es,hev,hext,henv,?_⟩
-  have hA := henv.2.2.2.2.2.2.1
-  refine totalLaw_of_cover hA hcl hhas ?_
-  have h1 := entries_le hEl.1 hA hsub
-  have h2 := hEl.2.2.1
-  omega
-
-theorem total_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) :
-    TotalRefines := by
-  intro ctx heap c L hrep hwf hinit hrepr hδ hset
-  obtain ⟨memo,dst,es,call,_,env,law⟩ :=
-    total_extends hS hC hdet hrep hwf hinit hrepr hδ hset
-  have rep := env.2.2.2.2.2.1
-  refine ⟨memo,dst,call,env.2.1.2.2.1,⟨es,rep⟩,?_⟩
-  intro es' other
-  rwa [← memoRep_fun rep other]
+    obtain ⟨memo, roots⟩ := pair
+    obtain ⟨es, ps, -, -, facts⟩ := post
+    exact ⟨memo, roots, h, es, ps, run, facts⟩
 
 end Lemma.Machine

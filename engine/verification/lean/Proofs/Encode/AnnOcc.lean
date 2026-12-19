@@ -17,7 +17,7 @@ open Lemma.Ir
 theorem Ann.sizeOf_part (a : Ann) : ∀ p ∈ a.parts, sizeOf p < sizeOf a := by
   intro p hp
   cases a with
-  | node r l n t ps =>
+  | node r l ps =>
     simp only [Ann.parts] at hp
     have := List.sizeOf_lt_of_mem hp
     simp

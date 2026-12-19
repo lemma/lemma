@@ -2,7 +2,6 @@ module
 public import Proofs.Reasons.ScopeExpr
 public import Proofs.Reasons.ScopeCount
 public import Proofs.Plan.PremisesBasic
-public import Proofs.Reasons.SizeBound
 
 /-! The rows of the tables of a spot of a size: `sizes_fit` and `size_reasons_of` of
 `engine/src/core/plan/scope_reasons.rs`. -/

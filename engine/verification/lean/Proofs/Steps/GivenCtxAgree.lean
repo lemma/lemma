@@ -19,15 +19,15 @@ open Lemma.Ir
 
 /-- The context of a step environment is what the lookups need: it stands for the program, its
 tables agree with the program and the annotations, and the program is planned. -/
-theorem gvCtxAgree {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnvCore ctx heap c L memo es) :
+theorem gvCtxAgree {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnvCore ctx heap c memo es) :
     Encode.CtxAgree ctx c.prog c.ann := by
   obtain ⟨⟨hprog, _, _⟩, ⟨hwp, _, _, _, hT⟩, _, _, hS, _⟩ := h
-  have hplan : Planned c.prog c.ann L := hS.planned
-  exact ⟨hprog, hT, hplan.haccepted.hshaped, hplan.haccepted.hscope.1, Encode.partsBelow_of_wf hwp.1⟩
+  have hplan : Planned c.prog c.ann := hS.planned
+  exact ⟨hprog, hT, hplan.hshaped, hplan.hscope.1, Encode.partsBelow_of_wf hwp.1⟩
 
 theorem gvSite_proof : GvSite := by
-  intro ctx heap c L memo es q k h hp
+  intro ctx heap c memo es q k h hp
   have hca := gvCtxAgree h
   refine spec_mono (Encode.site_agree ctx heap h.2.1.2.2.1 q k hca hp) ?_
   intro r ⟨hn, hs⟩
@@ -43,7 +43,7 @@ theorem gvSite_proof : GvSite := by
     exact (hsites k d.val).mpr (hs d rfl)
 
 theorem gvSealed_proof : GvSealed := by
-  intro ctx heap c L memo es q label k h hp
+  intro ctx heap c memo es q label k h hp
   exact Encode.sealed_agree ctx heap h.2.1.2.2.1 q label k (gvCtxAgree h) hp
 
 /-- The label of a member of the program is a name. -/
@@ -59,7 +59,7 @@ theorem gvOwner_name {c : Ctx} (hP : c.prog.Encodable) {d : Nat} {l : Nat} {D : 
   · simp at hl
 
 theorem gvApplication_proof : GvApplication := by
-  intro ctx heap c L memo es d n h
+  intro ctx heap c memo es d n h
   have hca := gvCtxAgree h
   refine spec_mono (Encode.application_agree ctx d n hca.prog hca.tables hca.shaped hca.wf) ?_
   intro r ⟨hn, hs⟩

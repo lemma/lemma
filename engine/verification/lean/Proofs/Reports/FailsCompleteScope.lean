@@ -83,12 +83,12 @@ theorem Program.not_scopeOk_iff (P : Program) (A : Annotations) (d : Nat) (e : E
   · intro hn
     by_cases hf : Ann.Fits a e
     · by_cases hr : P.Resolves ⟨d, []⟩ e
-      · have h3 : ¬ ∀ o ∈ Expr.occ 0 a e, ∀ f n args, o.1 = .apply f n args →
-            f < P.definitions.length ∧ (o.2.2.1 = true → P.ClosedBelow A f args) :=
+      · have h3 : ¬ ∀ o ∈ Expr.occ a e, ∀ f n args, o.1 = .apply f n args →
+            f < P.definitions.length ∧ (o.2.1 = true → P.ClosedBelow A f args) :=
           fun h => hn ⟨hf, hr, h⟩
-        obtain ⟨o, ho, f, n, args, h1, h2⟩ : ∃ o ∈ Expr.occ 0 a e, ∃ f n args,
+        obtain ⟨o, ho, f, n, args, h1, h2⟩ : ∃ o ∈ Expr.occ a e, ∃ f n args,
             o.1 = .apply f n args ∧ ¬ (f < P.definitions.length ∧
-              (o.2.2.1 = true → P.ClosedBelow A f args)) := by
+              (o.2.1 = true → P.ClosedBelow A f args)) := by
           by_contra hc
           apply h3
           intro o ho f n args h1
@@ -96,7 +96,7 @@ theorem Program.not_scopeOk_iff (P : Program) (A : Annotations) (d : Nat) (e : E
           exact hc ⟨o, ho, f, n, args, h1, hh⟩
         obtain ⟨ns, b, x, xa, hw, hx, hb, _⟩ := Expr.occ_walk ho
         by_cases hl : f < P.definitions.length
-        · have hbt : o.2.2.1 = true := by
+        · have hbt : o.2.1 = true := by
             by_contra hbt
             exact h2 ⟨hl, fun h => absurd h hbt⟩
           have hnc : ¬ P.ClosedBelow A f args := fun hc => h2 ⟨hl, fun _ => hc⟩
@@ -129,7 +129,7 @@ theorem Program.not_scopeOk_iff (P : Program) (A : Annotations) (d : Nat) (e : E
       · have := (Program.resolves_iff _ _ _).mp hr ns Γ _ hw
         simp only [Program.NameOk] at this
         exact hl this.1
-      · obtain ⟨F', hm⟩ := Expr.walk_occ (F := 0) hw
+      · have hm := Expr.walk_occ hw
         exact hl (h3 _ hm f n args rfl).1
     | duplicateArgument ns =>
       obtain ⟨Γ, x, f, n, args, hw, rfl, hl⟩ := hc
@@ -143,7 +143,7 @@ theorem Program.not_scopeOk_iff (P : Program) (A : Annotations) (d : Nat) (e : E
       exact hl this.2.2
     | applicationOpen ns =>
       obtain ⟨x, xa, f, n, args, hw, rfl, hl⟩ := hc
-      obtain ⟨F', hm⟩ := Expr.walk_occ (F := 0) hw
+      have hm := Expr.walk_occ hw
       exact hl ((h3 _ hm f n args rfl).2 rfl)
     | _ => exact False.elim hc
 

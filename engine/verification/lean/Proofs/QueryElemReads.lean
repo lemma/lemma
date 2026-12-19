@@ -1,5 +1,5 @@
 module
-public import Proofs.QueryDepthW
+public import Specification.Ir.QueryWorld
 
 /-! The reads by which the rules of `ElemFrom` take an element (`Specification/Ir/QueryWorld.lean`):
 `picked`, `head`, `tail`, `found` and `fallback` take it from a place that the rule of the place
@@ -85,8 +85,7 @@ theorem fallback_read {Φ : Frame} {l : Nat} {e : Expr} {o : Outcome}
     (hb : Φ.instance.argument l = none) (hr : w.ctx.req (Φ.keyOf l) = none)
     (ho : MayOut w ⟨Φ, e⟩ o) : MayRead' w ⟨Φ, .given l (some e)⟩ ⟨Φ, e⟩ :=
   MayRead'.step (AStep.step (M := single ⟨Φ, e⟩ o) (Step.givenFallback hb hr (single_self _ _))
-      (by rintro ⟨k, hk, -⟩; cases hk) (by intro l b h; simp [Expr.bodyOp?] at h)
-      (MayOut.depth ho))
+      (by rintro ⟨k, hk, -⟩; cases hk) (by intro l b h; simp [Expr.bodyOp?] at h))
     (single_reads ho _) (by simp)
 
 /-- The elements of a place, by the rule that passes them on: of a list it may have, of `map` at the

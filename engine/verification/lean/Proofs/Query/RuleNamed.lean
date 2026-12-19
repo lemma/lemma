@@ -1,0 +1,272 @@
+module
+
+public import Proofs.Query.RuleUnits
+public import Proofs.Query.RuleGiven
+public import Proofs.Query.ComputeDefs
+
+/-! **What the query knows of the value supplied for a `given`** (`World::named_by`): what following
+the paths that the value names gives (`KnownOk`), and the ways of what reading
+its units reads (`SupRead`). -/
+
+@[expose] public section
+
+open Classical
+
+open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
+
+namespace Lemma.Link.WorldEnsure
+
+open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable
+open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.QueryDepthW.Family
+open Lemma.Ir.RecordJoin Lemma.Ir.Record
+open Lemma.Link.Lists Lemma.Ir.QuerySimGiven Lemma.Link.PathsSpec
+
+variable {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {R E : Place → ARec} {id : Usize} {π : Place}
+  {pi : eval.outcome.Place} {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
+
+/-! ## The shape of the value -/
+
+/-- Whether the value supplied for a `given` has the shape of the member, with what following its
+paths gives. -/
+theorem shape_at (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+    (A : At nodes c w R E id.val π pi W heap ps) {frame : Usize} {Φ : Frame}
+    (hf : FrameRep nodes heap frame.val Φ) {l : Usize} {D : Definition} {m : MemberDecl}
+    (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l.val = some m)
+    {rv : Usize} {RV : ReqVal} (hRV : ReqValRep W.ctx.request.values.val heap rv.val RV)
+    (hreq : c.req (Φ.keyOf l.val) = some RV) {F : Prop} {M : Memo} {kn : eval.given.KnownPaths}
+    (hk : KnownRep nodes heap c M F kn RV) :
+    ∃ b, eval.given.shape_of_member W.ctx heap frame l rv kn = ok b ∧
+      (b = true ↔ Shape c Φ.instance.definition l.val m.ty RV) := by
+  obtain ⟨memo, -, hm0, hmi⟩ := spec_imp_exists MemoSpec.new_spec
+  have hE : StepEnvCore W.ctx heap c memo [] :=
+    ⟨A.ctxRep hS, A.known.core.wfCtx, .of_representable hrep, hδ, hS.setup,
+      ⟨by rw [hm0]; exact .nil, hmi⟩, by simp [MemoOk]⟩
+  have hN := A.known.core.nodesEq
+  refine Machine.shape_of_member_ok hE (by rw [hN]; exact hf) rfl hD hm hRV
+    (hrep.2.2.2.1 _ RV hreq).2.2 (F := False) fun k hk' => ?_
+  obtain ⟨q, i, kp, h1, h2, h3, h4, h5, h6, -⟩ := hk k hk'
+  exact ⟨q, i, kp, h1, h2, h3, h4, h5, h6, False.elim⟩
+
+/-! ## `named_by` -/
+
+/-- A rule that adds cells to the heap, and to the world what is found of the paths that supplied
+values name. -/
+theorem At.followed (A : At nodes c w R E id.val π pi W heap ps) {heap' : eval.heap.Heap}
+    (he : HeapExtends heap heap') (hwf : WfHeap nodes heap') (hsm : CellsSmall heap')
+    {np : eval.paths.NamedPaths} {m : eval.outcome.Memo}
+    (hN : Follow.NamedOk (wide c) c.ann nodes W.ctx heap' np m) :
+    Move nodes c w id.val W heap ps { W with named := np, met := m } heap' ps 0 ∧
+      At nodes c w R E id.val π pi { W with named := np, met := m } heap' ps := by
+  have hC : WorldCore nodes c w { W with named := np, met := m } heap' ps :=
+    { WorldMono.worldCore_mono A.known.core he hwf hsm with named := fun _ => hN }
+  have M : Move nodes c w id.val W heap ps { W with named := np, met := m } heap' ps 0 :=
+    ⟨⟨he, hwf, rfl, rfl, List.prefix_refl _, rfl, List.prefix_refl _, rfl, rfl, rfl, by simp, by simp,
+      List.prefix_refl _, hC⟩, by simp, fun _ _ => rfl, fun _ _ _ h => Or.inl h⟩
+  exact ⟨M, A.next M (A.known.move M A.known.wanted fun _ h => Or.inl h)⟩
+
+/-- At a place that is no `given` nothing is known. -/
+theorem named_by_other {n : ir.program.Node} (hn : W.ctx.program.exprs.nodes.val[pi.expr.val]? = some n)
+    (hG : ∀ l fb, n ≠ .Given l fb) :
+    eval.query.world.World.named_by W heap pi = (do
+      let ways ← eval.query.table.IdSet.new
+      let kp ← eval.paths.Followed.new
+      ok (core.result.Result.Ok (kp, ways), W, heap)) := by
+  unfold eval.query.world.World.named_by
+  rw [HeapSpec.vec_index_ok hn]
+  cases n <;> first
+    | exact absurd rfl (hG _ _)
+    | simp only [bind_ok]
+
+/-- **`World::named_by`**: what is known of the paths that the value supplied for a `given` names,
+and the ways of what reading its units reads (`SupRead`). -/
+theorem named_by_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+    (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit heap 0) :
+    eval.query.world.World.named_by W heap pi ⦃ r =>
+      Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2 fun t ps' =>
+        KnownOk nodes r.2.2 w π t.1 ∧
+        WaysOf ps' r.2.1.ways t.2 (SupRead w π) ⦄ := by
+  have hbig := usize_big
+  have hN := A.known.core.nodesEq
+  obtain ⟨kn0, hkn0, hmet0⟩ : ∃ f, eval.paths.Followed.new = ok f ∧ f.met.val = [] := by
+    obtain ⟨k, hk, -⟩ := Machine.KnownBase.new (c := c) (heap := heap)
+    exact ⟨⟨k, alloc.vec.Vec.new _⟩, by unfold eval.paths.Followed.new; rw [hk, bind_ok], rfl⟩
+  obtain ⟨s0, hs0e, hs0⟩ := spec_imp_exists idSet_new_spec
+  -- with no value supplied at the place nothing is named
+  have hcx := hS.ctx
+  have hoff : ∀ {heap' : eval.heap.Heap} {k : Nat}, Grew nodes heap heap' k →
+      (∀ Φ l fb rv, π = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
+        c.req (Φ.keyOf l) ≠ some rv) →
+      Post nodes c w R E id.val π W heap ps (.Ok (kn0, s0)) W heap' fun t ps' =>
+        KnownOk nodes heap' w π t.1 ∧
+        WaysOf ps' W.ways t.2 (SupRead w π) := by
+    intro heap' k hg hno
+    obtain ⟨M, A'⟩ := A.grew hg
+    refine ⟨ps, 0, M, A'.known, ⟨fun Φ l fb rv D m hπ hb _ _ hr => (hno Φ l fb rv hπ hb (hcx ▸ hr)).elim, fun _ => hmet0⟩,
+      WaysOf.congr (WaysOf.empty hs0) fun σ => ⟨False.elim, ?_⟩⟩
+    rintro ⟨Φ, l, fb, D, m, rv, f, rs, hπ, hb, -, -, hr, -⟩
+    exact hno Φ l fb rv hπ hb (hcx ▸ hr)
+  have hg0 : Grew nodes heap heap 0 := Grew.refl A.known.wf
+  obtain ⟨Φ, x⟩ := π
+  rcases given_node A.rep.2 with ⟨u, j, l, fb, hnode, rfl, ⟨hul, hlt⟩, hj⟩ | ⟨n, hn, hG, hx⟩
+  swap
+  · rw [named_by_other (hN ▸ hn) hG, hs0e, bind_ok,
+      hkn0, bind_ok, spec_ok]
+    exact hoff hg0 fun Φ l fb rv h => by cases h; exact absurd rfl (hx l fb)
+  subst hul
+  unfold eval.query.world.World.named_by
+  rw [hs0e, bind_ok, HeapSpec.vec_index_ok (hN ▸ hnode), bind_ok]
+  dsimp only
+  refine spec_bind (gv_frame_instance A.rep.1) ?_
+  intro i hi
+  refine spec_bind (gv_instance_argument hi u) ?_
+  intro o ho
+  cases o with
+  | some t =>
+    obtain ⟨T0, hT0, -⟩ := ho
+    simp only [core.option.Option.is_some, Option.isSome_some, ↓reduceIte, hkn0, bind_ok, spec_ok]
+    refine hoff hg0 fun Φ l fb rv h hb => ?_
+    cases h
+    rw [hT0] at hb
+    cases hb
+  | none =>
+  have hb : Φ.instance.argument u.val = none := ho
+  simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+  obtain ⟨D, m, hD, hm⟩ := given_member_of_good hS A.good
+  refine spec_bind (gv_instance_path hi) ?_
+  intro path hpath
+  refine spec_bind (Apply.path_push_grew (Machine.gvInternAt_of A.exprs) (s := .Label u)
+    (g := .label u.val) A.known.wf (hfit.room (by omega)) hpath ⟨rfl, hlt⟩) ?_
+  rintro ⟨key, heap1⟩ ⟨hg1, hkey⟩
+  dsimp only at hg1 hkey
+  simp only [uncurry]
+  obtain ⟨M1, A1⟩ := A.grew hg1
+  refine spec_bind (given_request_lookup hg1.2.1 (A1.env hS).req hkey) ?_
+  rintro o (⟨rfl, hnone⟩ | ⟨rv, RV, rfl, hRV, hsome⟩)
+  · simp only [hkn0, bind_ok, spec_ok]
+    refine hoff hg1 fun Φ l fb rv h _ hr => ?_
+    cases h
+    exact absurd (hnone.symm.trans hr) (by simp)
+  simp only
+  have hreq : c.req (Φ.keyOf u.val) = some RV := hsome
+  -- a world with late reads has no request
+  have hnc : ¬ w.cut := fun hc => by rw [hS.req hc] at hreq; cases hreq
+  obtain rfl := hS.wide hnc
+  have hf1 := heapExtends_frame hg1.1 A.rep.1
+  have hleaf : ∀ f, Shape c Φ.instance.definition u.val m.ty RV → RV.Names f →
+      ¬ LeafW (wide c) ⟨Φ, .given u.val fb⟩ :=
+    fun f hsh hf hL => leaf_names hL hD hm hsh hf
+  have hn1 := A1.known.core.nodesEq
+  have E0 : Follow.Env (wide c) c.ann W.ctx heap1 :=
+    ⟨hS.fam, rfl, hrep, hδ, A1.ctxRep hS, A1.known.core.wfCtx, A1.known.core.small⟩
+  have V : Follow.Sup (wide c) c.ann W.ctx heap1 pi u rv Φ fb D m RV :=
+    ⟨by rw [hn1]; exact A1.rep, A.good, hb, hD, hm, hreq, hRV⟩
+  have hNO : Follow.NamedOk (wide c) c.ann W.ctx.program.exprs.nodes.val W.ctx heap1 W.named W.met := by
+    rw [hn1]
+    refine A1.known.core.named ?_
+    cases hk : W.kind with
+    | Widening => rfl
+    | Accepting => exact (hnc (A1.known.core.kind.mp hk)).elim
+  refine spec_bind (Follow.follow_alone_spec E0 V hNO) ?_
+  rintro ⟨r, heap2, np, mm⟩ ⟨⟨hext2, hw2, hcs2⟩, hr⟩
+  dsimp only at hext2 hw2 hcs2 hr
+  simp only [uncurry]
+  rw [hn1] at hw2
+  cases r with
+  | Err s =>
+    simp only [spec_ok]
+    exact hr ▸ rfl
+  | Ok f =>
+  obtain ⟨hNO2, hr⟩ := hr
+  rw [hn1] at hr hNO2
+  obtain ⟨M2, A2⟩ := A1.followed hext2 hw2 hcs2 hNO2
+  have M12 := M1.trans M2
+  simp only
+  refine spec_bind (world_room_spec A2.known.core) ?_
+  intro r2 hr2
+  cases r2 with
+  | Err h =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+    replace hr2 : h = .Stop .Index := hr2
+    subst hr2
+    exact rfl
+  | Ok _ =>
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  have hRV2 := heapExtends_reqVal hext2 hRV
+  have hf2 := heapExtends_frame hext2 hf1
+  have hknown : ∀ {heap' : eval.heap.Heap}, HeapExtends heap2 heap' →
+      KnownOk nodes heap' (wide c) ⟨Φ, .given u.val fb⟩ f := by
+    intro heap' he
+    refine ⟨fun Φ' l' fb' rv' D' m' h _ hD' hm' hr' => ?_, fun h => (h _ _ _ _ rfl hb hreq).elim⟩
+    cases h
+    rw [show c.prog.definitions[Φ.instance.definition]? = some D' from hD'] at hD
+    cases hD
+    rw [hm] at hm'
+    cases hm'
+    rw [show c.req (Φ.keyOf u.val) = some rv' from hr'] at hreq
+    cases hreq
+    exact hr.mono he
+  obtain ⟨es, -, -, -, -, -, hroom, hkn, -⟩ := hr
+  obtain ⟨b, hbe, hiff⟩ := shape_at hS hrep hδ A2 hf2 hD hm hRV2 hreq hkn
+  rw [hbe, bind_ok]
+  cases b with
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
+    refine ⟨ps, _, M12, A2.known, hknown (heapExtends_refl _),
+      WaysOf.congr (WaysOf.empty hs0) fun σ => ⟨False.elim, ?_⟩⟩
+    rintro ⟨Φ', l', fb', D', m', rv', f, rs, h, -, hD', hm', hr', hsh, -⟩
+    cases h
+    rw [show c.prog.definitions[Φ.instance.definition]? = some D' from hD'] at hD
+    cases hD
+    rw [hm] at hm'
+    cases hm'
+    rw [show c.req (Φ.keyOf u.val) = some rv' from hr'] at hreq
+    cases hreq
+    simpa using hiff.mpr hsh
+  | true =>
+    have hsh := hiff.mp rfl
+    simp only [↓reduceIte]
+    refine spec_bind (named_spec W.ctx hRV2 hroom) ?_
+    intro v hv
+    have hdv : (alloc.vec.Vec.deref v).val = v.val := by simp [alloc.vec.Vec.deref]
+    -- with no unit named there is no walk, and a place that names one is no leaf
+    have hways : eval.query.world.World.unit_ways { W with named := np, met := mm } heap2
+        (alloc.vec.Vec.deref v) ⦃ r =>
+        Post nodes c (wide c) R E id.val ⟨Φ, .given u.val fb⟩ { W with named := np, met := mm } heap2 ps r.1 r.2.1 r.2.2 fun s ps' =>
+          WaysOf ps' r.2.1.ways s fun ρ => ∃ f ∈ RV.factorsRead,
+            UnitRead (wide c) f ρ ⦄ := by
+      rcases hfr : RV.factorsRead with _ | ⟨f, fs⟩
+      · rw [hfr] at hv
+        have hv0 : v.val = [] := by cases h : v.val <;> [rfl; (rw [h] at hv; cases hv)]
+        unfold eval.query.world.World.unit_ways eval.query.world.World.unit_ways_loop
+        rw [hs0e, bind_ok, loop.eq_def]
+        dsimp only
+        unfold eval.query.world.World.unit_ways_loop.body
+        have hlt : ¬ (0#usize < Slice.len (alloc.vec.Vec.deref v)) := by simp [hdv, hv0]
+        simp only [hlt, ↓reduceIte, bind_ok, spec_ok]
+        exact A2.ok (WaysOf.congr (WaysOf.empty hs0) fun σ => by simp)
+      · rw [← hfr]
+        have hmem : f ∈ RV.factorsRead := by rw [hfr]; exact List.mem_cons_self
+        exact unit_ways_spec hS.setup hrep (hleaf f hsh (factorsRead_names hmem))
+          (fun g hg => unitOk_of_shape hS.setup A2 hsh (factorsRead_names hg)) A2 (by rw [hdv]; exact hv)
+    refine spec_bind hways ?_
+    rintro ⟨r, W3, heap3⟩ hr
+    simp only [uncurry]
+    cases r with
+    | Err h =>
+      simp only [bind_ok, from_halt, spec_ok]
+      exact hr.err.after M12
+    | Ok s =>
+    simp only [bind_ok, spec_ok]
+    obtain ⟨ps3, n3, M3, K3, hs⟩ := hr
+    dsimp only at M3 K3 hs
+    refine ⟨ps3, _, M12.trans M3, K3, hknown M3.step.heap, WaysOf.congr hs fun σ => ?_⟩
+    constructor
+    · rintro ⟨f, hf, rs, h1, h2⟩
+      exact ⟨Φ, u.val, fb, D, m, RV, f, rs, rfl, hb, hD, hm, hreq, hsh, factorsRead_names hf, h1, h2⟩
+    · rintro ⟨Φ', l', fb', D', m', rv', f, rs, h, -, -, -, hr', -, hf, h1, h2⟩
+      cases h
+      rw [show c.req (Φ.keyOf u.val) = some rv' from hr'] at hreq
+      cases hreq
+      exact ⟨f, names_factorsRead hsh hf, rs, h1, h2⟩
+
+end Lemma.Link.WorldEnsure

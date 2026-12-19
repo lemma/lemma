@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.Has
+public import Proofs.Machine.Reps
 public import Proofs.Machine.IdStacks
 
 /-! `value_of_place`, the value that a place of the memo has. -/
@@ -18,13 +18,13 @@ def ValuePost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (es : List 
   (∀ v, r = some v → ∃ w, Memo.ofEntries es π = some (.val w) ∧ ValueRep nodes heap v.val w) ∧
   (r = none → ∀ w, Memo.ofEntries es π ≠ some (.val w))
 
-theorem value_of_place_spec {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+theorem value_of_entries_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hn : WfExprs nodes) (hw : WfHeap nodes heap) {m : eval.outcome.Memo} {es : List Entry}
-    (hm : MemoRep c nodes heap m es) (hdup : (es.map (·.place)).Nodup)
+    (hm : MemoEntriesRep nodes heap m es) (hdup : (es.map (·.place)).Nodup)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) :
     eval.machine.value_of_place m p ⦃ r => ValuePost nodes heap es π r ⦄ := by
   unfold eval.machine.value_of_place
-  have hidx := index_of_spec hn hw hm hp
+  have hidx := index_of_entries_spec hn hw hm hp
   step with hidx as ⟨o, ho⟩
   cases o with
   | none =>
@@ -35,7 +35,7 @@ theorem value_of_place_spec {c : Ctx} {nodes : List ir.program.Node} {heap : eva
     simp at hw'
   | some k =>
     obtain ⟨e, he, hep⟩ := ho.2 k rfl
-    obtain ⟨hlen, hget⟩ := memoRep_get hm
+    obtain ⟨hlen, hget⟩ := entriesRep_get hm
     obtain ⟨x, hx, hxe⟩ := hget k.val e he
     have hk : k.val < m.entries.val.length := (List.getElem?_eq_some_iff.mp hx).1
     have hmem : Memo.ofEntries es π = some e.outcome := by
@@ -63,5 +63,14 @@ theorem value_of_place_spec {c : Ctx} {nodes : List ir.program.Node} {heap : eva
         refine ⟨fun v hv => by simp at hv, fun _ w hw' => ?_⟩
         rw [hmem] at hw'
         simp at hw'
+
+/-- `value_of_place` in the memo of an answer. -/
+theorem value_of_place_spec {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hn : WfExprs nodes) (hw : WfHeap nodes heap) {m : eval.outcome.Memo} {es : List Entry}
+    (hm : MemoRep c nodes heap m es) (hdup : (es.map (·.place)).Nodup)
+    {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) :
+    eval.machine.value_of_place m p ⦃ r => ValuePost nodes heap es π r ⦄ :=
+  value_of_entries_spec hn hw ⟨hm.1, hm.2.2⟩ hdup hp
+
 
 end Lemma.Machine

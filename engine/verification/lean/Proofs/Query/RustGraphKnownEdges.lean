@@ -1,5 +1,5 @@
 module
-public import Proofs.Room.U6SiteEdgesLoops
+public import Proofs.Sites.U6SiteEdgesLoops
 
 /-! `graph::site_edges` with the parts of the edges. `site_edges_spec` (Room)
 says that every site edge of the Lean has an edge of the Rust to the same definition; the site walk

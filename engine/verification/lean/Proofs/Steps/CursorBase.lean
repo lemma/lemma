@@ -117,8 +117,8 @@ macro_rules
       all_goals (simp at $h:ident; done)))
 
 /-- What a rule starts from, in parts. -/
-theorem env_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es) :
+theorem env_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
     MemoReads ctx.program.exprs.nodes.val heap memo es ∧
     WfHeap ctx.program.exprs.nodes.val heap ∧ WfExprs ctx.program.exprs.nodes.val :=
   ⟨hE.core.memoReads, hE.2.1.2.2.1, hE.2.1.1.1⟩
@@ -247,8 +247,8 @@ theorem cursor_memo_elem {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 /-! ## The list operand -/
 
 /-- The list operand of a rule, when it gives elements: a list of the memo. -/
-theorem cursor_operand0 {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo0 : eval.outcome.Memo} {es0 : List Entry} (hE0 : StepEnv ctx heap0 c L memo0 es0)
+theorem cursor_operand0 {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ctx}
+    {memo0 : eval.outcome.Memo} {es0 : List Entry} (hE0 : StepEnv ctx heap0 c memo0 es0)
     (frame l : Usize) (Φ : Frame) (le : Expr)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap0 frame.val Φ)
     (hl : ExprRep ctx.program.exprs.nodes.val l.val le) :
@@ -278,8 +278,8 @@ theorem cursor_operand0 {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : C
         exact ⟨x, ts, rfl, hx, hts, hn⟩
 
 /-- The list operand of a rule, in a memo that has the list: its elements. -/
-theorem cursor_operand1 {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem cursor_operand1 {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (frame l : Usize) (Φ : Frame) (le : Expr)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hl : ExprRep ctx.program.exprs.nodes.val l.val le) (x : Value) (ts : List Ir.Thunk)

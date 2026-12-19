@@ -53,15 +53,15 @@ theorem jstopPost_prepend {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
 /-- The loop of `any` and `all`, from the element `k` (any cursor): it is `quantScan` of the
 elements from there. -/
-theorem quant_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem quant_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (list : eval.steps_lists.ListAt) (body : eval.steps_lists.Body)
     (absorbing : Bool) (Φ : Frame) (op ce : Expr) (x : Value) (ts : List Ir.Thunk)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hop : ExprRep ctx.program.exprs.nodes.val place.expr.val op)
     (hce : ExprRep ctx.program.exprs.nodes.val body.expr.val ce)
     (hx : ValueRep ctx.program.exprs.nodes.val heap list.v.val x) (hts : x.asList? = some ts)
-    (hn : list.n.val = ts.length) (h30 : ts.length ≤ 2 ^ 30) :
+    (hn : list.n.val = ts.length) (h30 : ts.length ≤ (Usize.max / 64)) :
     ∀ (m : Nat) (k : Usize), ts.length - k.val = m → k.val ≤ ts.length →
       eval.steps_lists.junction_stop_loop heap memo place list body absorbing k ⦃ r =>
         JStopPost ctx.program.exprs.nodes.val heap op Φ ce ts k.val

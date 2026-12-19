@@ -24,10 +24,10 @@ theorem cursor_memo_ne {nodes : List ir.program.Node} {heap0 heap : eval.heap.He
   simp
 
 theorem elementwise_cursor {ctx : eval.context.Ctx} {heap0 heap1 heap : eval.heap.Heap} {c : Ctx}
-    {L : Limits} {memo0 memo : eval.outcome.Memo} {es0 es : List Entry}
+    {memo0 memo : eval.outcome.Memo} {es0 es : List Entry}
     (place : eval.outcome.Place) (body : eval.steps_lists.Body) (kind : eval.steps_lists.Kind)
     (Φ : Frame) (op le e : Expr) (q : eval.outcome.Place) (k : Usize)
-    (hE0 : StepEnv ctx heap0 c L memo0 es0) (hE : StepEnv ctx heap c L memo es)
+    (hE0 : StepEnv ctx heap0 c memo0 es0) (hE : StepEnv ctx heap c memo es)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap0 place.frame.val Φ)
     (hop : ExprRep ctx.program.exprs.nodes.val place.expr.val op)
     (hl : ExprRep ctx.program.exprs.nodes.val body.l.val le)

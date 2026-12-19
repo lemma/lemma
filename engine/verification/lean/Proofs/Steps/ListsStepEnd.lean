@@ -62,8 +62,8 @@ theorem forces_len_le {M : Memo} {T : Ir.Thunk} {rt : List Place} {o : Outcome}
   cases h <;> simp
 
 theorem end_force_char (hF : Helper.force) {ctx : eval.context.Ctx} {heap2 : eval.heap.Heap}
-    {c : Ctx} {L : Limits} {memo : eval.outcome.Memo} {es : List Entry}
-    (hE2 : StepEnvCore ctx heap2 c L memo es)
+    {c : Ctx} {memo : eval.outcome.Memo} {es : List Entry}
+    (hE2 : StepEnvCore ctx heap2 c memo es)
     (t : Usize) (T : Ir.Thunk) (hT : ThunkRep ctx.program.exprs.nodes.val heap2 t.val T)
     (reads : alloc.vec.Vec eval.outcome.Place) (p : eval.outcome.Place) (π : Place)
     (hreads : reads.val = [p]) (hpp : PlaceRep ctx.program.exprs.nodes.val heap2 p π)
@@ -79,7 +79,7 @@ theorem end_force_char (hF : Helper.force) {ctx : eval.context.Ctx} {heap2 : eva
             ∃ e Φ', T = .pending e Φ' ∧ πq = ⟨Φ', e⟩ ∧ Memo.ofEntries es πq = none
       | .Done rs o => ∃ rt o', Forces (Memo.ofEntries es) T rt o' ∧
           DoneRep ctx.program.exprs.nodes.val heap2 rs o (π :: rt) o' ⦄ := by
-  obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ := hF ctx heap2 c L memo es t T hE2 hT
+  obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ := hF ctx heap2 c memo es t T hE2 hT
   unfold endForce
   rw [hgr]
   simp only [Std.bind_ok]
@@ -133,8 +133,8 @@ theorem end_post {nodes : List ir.program.Node} {heap heap2 : eval.heap.Heap} {c
     exact Or.inl ⟨rt, o', rs, o, hfor, rfl, hdr⟩
 
 theorem step_end_char (hF : Helper.force) (hR : GvRaise)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (l : Usize) (first : Bool) (Φ : Frame) (le : Expr)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hle : ExprRep ctx.program.exprs.nodes.val l.val le) (hroom : ListRoom heap) :
@@ -197,10 +197,10 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
           obtain ⟨hpp, hvx, ts', hx', hn, hlts⟩ := hmatch
           step with one_read_spec p as ⟨reads, hreads⟩
           have hreads' : reads.val = [p] := hreads
-          have hlen2 : heap1.cells.val.length + 3 < Usize.max := by have := hroom.1; omega
+          have hlen2 : heap1.cells.val.length + 3 < Usize.max := by have := hroom.slack; omega
           have hcap : ∀ rt : alloc.vec.Vec eval.outcome.Place, rt.val.length ≤ 1 →
               [p].length + rt.val.length ≤ Usize.max := by
-            intro rt h; simp only [List.length_singleton]; have := hroom.1; omega
+            intro rt h; simp only [List.length_singleton]; have := hroom.slack; omega
           by_cases hn0 : n = 0#usize
           · have hts' : ts' = [] := by
               apply List.eq_nil_of_length_eq_zero
@@ -350,9 +350,9 @@ theorem pickEnd_some (first : Bool) (ts : List Ir.Thunk) (h : ts ≠ []) :
 /-- The generated first/last step adds at most three cells for any successful result,
 including a forwarded list of arbitrary admissible length. -/
 theorem end_cells (hF : Helper.force) (hR : GvRaise) {ctx : eval.context.Ctx}
-    {heap heap' : eval.heap.Heap} {c : Ctx} {L : Limits} {memo : eval.outcome.Memo}
+    {heap heap' : eval.heap.Heap} {c : Ctx} {memo : eval.outcome.Memo}
     {es : List Entry} {place : eval.outcome.Place} {Φ : Frame} {x : Expr} (first : Bool)
-    (hE : StepEnv ctx heap c L memo es)
+    (hE : StepEnv ctx heap c memo es)
     (hpl : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, endExpr first x⟩)
     {s : eval.outcome.Stepped} (hs : eval.steps.step ctx heap memo place 0#usize = .ok (s, heap')) :
     heap'.cells.val.length ≤ heap.cells.val.length + 3 := by
@@ -378,7 +378,7 @@ theorem end_cells (hF : Helper.force) (hR : GvRaise) {ctx : eval.context.Ctx}
 
 theorem stepAt_firstLast (hF : Helper.force) (hR : GvRaise) : StepRefines.firstLast := by
   apply stepAt_of_body
-  intro ctx heap c L memo es place π hE hpl hfam
+  intro ctx heap c memo es place π hE hpl hfam
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   obtain ⟨Φ, e⟩ := π
   have hΦ := hpl.1

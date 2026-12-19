@@ -2,16 +2,14 @@
 //! a tree of annotations of the shape of the expression, and a rank for every unit.
 //!
 //! The evidence is by occurrence, not by expression: two occurrences of one expression have
-//! trees of their own. A tree is a node with a rank, a layer, a length, a total and the ids of the
-//! nodes of its parts, in the order of the parts of the expression (`Expr.parts`); a part has a
+//! trees of their own. A tree is a node with a rank, a layer and the ids of the nodes
+//! of its parts, in the order of the parts of the expression (`Expr.parts`); a part has a
 //! smaller id than its whole.
 
 /// A node of an annotation tree.
 pub struct AnnNode {
     pub rank: usize,
     pub layer: usize,
-    pub length: usize,
-    pub total: usize,
     pub parts: Vec<usize>,
 }
 

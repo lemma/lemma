@@ -184,7 +184,7 @@ theorem stepG_logic {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
   | _ => exact hf.elim
 
 theorem stepEx_logic (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
+    {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ a T)
     (hf : Fam.logic e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have G := E.reads hπ h
   subst hπ
@@ -267,7 +267,7 @@ theorem stepG_iter {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
   | _ => exact hf.elim
 
 theorem stepEx_iter (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
+    {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ a T)
     (hf : Fam.iter e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have G := E.reads hπ h
   subst hπ

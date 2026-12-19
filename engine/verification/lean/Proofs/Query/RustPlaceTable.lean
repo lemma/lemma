@@ -164,13 +164,14 @@ and a place that it lacks is added after its places, with the empty record. -/
 theorem placeTable_add_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hn : WfExprs nodes) (hw : WfHeap nodes heap) {t : eval.query.table.PlaceTable}
     {ps : List Place} (h : PlaceTableRep nodes heap t ps) {p : eval.outcome.Place} {π : Place}
-    (hp : PlaceRep nodes heap p π) (hroom : ps.length + 2 ≤ Usize.max) :
+    (hp : PlaceRep nodes heap p π) (hroom : ps.length + 2 ≤ Usize.max)
+    (ws : eval.query.ways.Ways) :
     eval.query.table.PlaceTable.add t p ⦃ r =>
       (π ∈ ps → r.2 = t ∧ ps[r.1.val]? = some π) ∧
       (π ∉ ps → r.1.val = ps.length ∧ PlaceTableRep nodes heap r.2 (ps ++ [π]) ∧
         r.2.places.val = t.places.val ++ [p] ∧
         ∃ r0, r.2.records.val = t.records.val ++ [r0] ∧
-          RecordRep nodes heap (ps ++ [π]) r0 ⟨ARep.empty, [], [], [], false⟩) ⦄ := by
+          RecordRep nodes heap (ps ++ [π]) ws r0 ⟨ARep.empty, [], [], [], false⟩) ⦄ := by
   have hent := placeTable_entries h
   have hlen := h.1.length_eq
   unfold eval.query.table.PlaceTable.add
@@ -207,7 +208,7 @@ theorem placeTable_add_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
     have hpl : t.places.val.length = ps.length := h1.length_eq
     obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec t.places p (by omega))
     rw [hv, bind_ok]
-    obtain ⟨r0, hr0, hr0r⟩ := spec_imp_exists (record_empty_spec nodes heap (ps ++ [π]))
+    obtain ⟨r0, hr0, hr0r⟩ := spec_imp_exists (record_empty_spec nodes heap (ps ++ [π]) ws)
     rw [hr0, bind_ok]
     obtain ⟨v1, hv1, hv1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec t.records r0
       (by omega))

@@ -26,7 +26,7 @@ namespace Lemma.Link.QueryClose
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Demand Lemma.Link.QueryTable
   Lemma.Link.QueryCanon Lemma.Link.QueryWorld
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## Fixed roots -/
 
@@ -54,7 +54,7 @@ theorem fixedIn_take {T : List Key} {s m : Nat} {k : Key} (h : FixedIn w T s k) 
   exact h n hR (by omega)
 
 /-- **A read whose innermost root is the fixed root of its node is its own canonical place.** -/
-theorem done_local (E : Demand.Env w A L) {T : List Key} (hG : GoodMet w T) {B : Key} {ρ : Place}
+theorem done_local (E : Demand.Env w A) {T : List Key} (hG : GoodMet w T) {B : Key} {ρ : Place}
     (hB : FixedIn w T B.length B) (hpre : B <+: ρ.frame.instance.path)
     (hinn : Innermost ρ.frame.instance.path B.length) : Done w T ρ ρ := by
   have hfx : FixedIn w T B.length (Place.path ρ) := fixedIn_of_prefix hB hpre
@@ -88,7 +88,7 @@ theorem done_fixed {T : List Key} (hG : GoodMet w T) {ρ π' : Place} (h : Done 
   exact ⟨s, loop_fixedIn hG hl (fixedIn_zero T _), hr⟩
 
 /-- **Each root of a canonical place is a root of the world, at a site.** -/
-theorem done_root_site (E : Demand.Env w A L) {T : List Key} (hG : GoodMet w T) {ρ π' : Place}
+theorem done_root_site (E : Demand.Env w A) {T : List Key} (hG : GoodMet w T) {ρ π' : Place}
     (h : Done w T ρ π') (n : Nat) (hn : RootAt (Place.path π') n) :
     ∃ dd, w.ctx.evidence.site (Demand.zeroToOne ((Place.path π').take n)) = some dd := by
   obtain ⟨s, hfx, hr⟩ := done_fixed hG h

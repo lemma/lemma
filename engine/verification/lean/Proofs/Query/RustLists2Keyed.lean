@@ -25,7 +25,7 @@ namespace Lemma.Link.QueryLists
 open Lemma.Link Lemma.Link.HeapSpec Lemma.Ir Lemma.Ir.AbsStep Lemma.Ir.RecordJoin
 open Lemma.Link.QueryTable Lemma.Link.QuerySearch Lemma.Link.Lists Lemma.Link.QueryDecide
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family Lemma.Link.QueryAStep
-open Lemma.Link.QueryWorld (branch_ok' branch_err' from_residual_err')
+open Lemma.Link.WorldEnsure (from_halt)
 
 /-! ## The records hidden off the places given -/
 
@@ -313,14 +313,14 @@ theorem keyed_spec (hraise : KdRaiseAllR) {w : World} {A : Annotations} {ctx : e
   cases r0 with
   | Err q =>
     obtain ⟨rfl, hq⟩ := (herr0 q).mp rfl
-    simp only [branch_err', bind_ok, from_residual_err', spec_ok]
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
     exact ⟨heapExtends_refl _, hw, hcs, fun q' hq' => by cases hq'; exact Or.inl ⟨hrho, hq⟩,
       (fun res hres => by cases hres), fun G _ => Nat.le_add_right _ _,
       fun _ _ hd => hq hd.1, fun res hres => (by cases hres)⟩
   | Ok val =>
   obtain ⟨hρl, hval⟩ := hok0 val rfl
   have hAl := hA _ hρl
-  simp only [branch_ok', bind_ok]
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   obtain ⟨a, hnode⟩ := keyed_node hxb hop
   rw [vec_index_ok _ _ _ hnode, bind_ok]
   refine spec_bind (Pₘ := fun ix => ix = b) (by cases b <;> exact (spec_ok _).mpr rfl) ?_

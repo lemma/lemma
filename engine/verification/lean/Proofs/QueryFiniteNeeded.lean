@@ -130,28 +130,16 @@ theorem finN_keyOf_no_zero {Φ : Frame} {l : Nat} (h : Segment.position 0 ∉ Φ
   exact h
 
 /-- The world of the requests that widen `c` keeps the first row at the position `0` open. -/
-theorem finN_hyp_widening (c : Ctx) (A : Annotations) (L : Limits) :
-    FinNHyp (finPOpenRows c) (c.widening A L) where
+theorem finN_hyp_widening (c : Ctx) (A : Annotations) :
+    FinNHyp (finPOpenRows c) (c.widening A) where
   root := finN_open_nil c
   row := fun _ l j hp => finN_open_row l j hp
   app := fun _ n ps hp => finN_open_app n ps hp
   supplied := by
-    intro Φ l T dd hs _ hp
-    have he : Φ.keyOf l ++ [.position 0] = Φ.instance.path ++ [.label l, .position 0] := by
-      simp [Frame.keyOf]
-    rw [he]
-    refine finN_open_supplied l hp ?_
-    intro h0 n hn
-    rcases hs with ⟨k, hm, hO⟩ | ⟨rv, f, hr, -, hnames, -⟩
-    · have hk : k = Φ.keyOf l := Key.eq_of_matches (finN_keyOf_no_zero h0) hm
-      subst hk
-      have hnone : c.req (Φ.keyOf l) = none := hO.1
-      rw [show Φ.keyOf l = Φ.instance.path ++ [.label l] from rfl, hn] at hnone
-      cases hnone
-    · have hr' : c.req (Φ.instance.path ++ [.label l]) = some rv := hr
-      rw [hn] at hr'
-      cases hr'
-      cases hnames
+    intro Φ l T dd _ _ q l0 rest he
+    have := congrArg List.length he
+    simp only [rowPath, List.length_append, List.length_cons, List.length_nil] at this
+    omega
 
 /-! ## The answer -/
 
@@ -215,29 +203,29 @@ theorem finN_placedIn_ind {c : Ctx} {es : List Entry} (hA : IsAnswer c es) :
 
 /-- Every instance in the frame of every place of an answer keeps the first row at the position `0`
 open. -/
-theorem finN_answer {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hT : TotalLaw c (c.prog.bound A L.rows) es) :
+theorem finN_answer {c : Ctx} {es : List Entry}
+    (hT : TotalLaw c es) :
     ∀ e ∈ es, FinNF (finPOpenRows c) e.place.frame :=
   (finN_placedIn_ind hT.1).all hT.1 hT.placedIn
 
 /-- Every place that the answer for a place of an answer reads or may still read, in the world of
 the requests that widen `c`, is in a frame whose instances keep the first row at the position `0`
 open. -/
-theorem finN_reaches {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hT : TotalLaw c (c.prog.bound A L.rows) es) {e : Entry} (he : e ∈ es) {ρ : Place}
-    (h : Reaches (c.widening A L) e.place ρ) : FinNF (finPOpenRows c) ρ.frame := by
+theorem finN_reaches {c : Ctx} {A : Annotations} {es : List Entry}
+    (hT : TotalLaw c es) {e : Entry} (he : e ∈ es) {ρ : Place}
+    (h : Reaches (c.widening A) e.place ρ) : FinNF (finPOpenRows c) ρ.frame := by
   induction h with
   | here => exact finN_answer hT e he
-  | read _ hr ih => exact finN_mayRead (finN_hyp_widening c A L) hr ih
+  | read _ hr ih => exact finN_mayRead (finN_hyp_widening c A) hr ih
 
 /-! ## The pattern of `needed` -/
 
 /-- **The pattern of `needed`**: when the answer for a place of an answer reaches finitely many
 places, the keys of `needed` are those that finitely many keys of the world match. -/
-theorem needed_pattern_of_reach {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) {e : Entry} (he : e ∈ es)
-    (hR : {ρ | Reaches (c.widening A L) e.place ρ}.Finite) :
-    ∃ P : Finset Key, ∀ k, Needed c A L e.place k ↔ ∃ p ∈ P, Key.Matches p k :=
+theorem needed_pattern_of_reach {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (hT : TotalLaw c es) {e : Entry} (he : e ∈ es)
+    (hR : {ρ | Reaches (c.widening A) e.place ρ}.Finite) :
+    ∃ P : Finset Key, ∀ k, Needed c A e.place k ↔ ∃ p ∈ P, Key.Matches p k :=
   fin_needed_pattern_of_open hS hR fun _ _ hp =>
     (finN_reaches hT he (finP_pending_reaches hp)).instance'.holds
 

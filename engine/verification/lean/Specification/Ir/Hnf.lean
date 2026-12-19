@@ -1,16 +1,12 @@
 module
 public import Mathlib.Data.Finset.Sort
-public import Mathlib.Tactic.IrreducibleDef
 public import Specification.Ir.Plan
-public import Specification.Ir.Address
 
 /-! The Hermite normal form of integer vectors and the membership of a vector in their integer
 span (`engine/src/core/eval/query/hnf.rs`, `hnf`, `member`), as a computable model of the same loops and
-the same operations; the rows that it meets and their room (`MemberRoom`: entries of at most
-`roomLimbs` limbs); and the vectors that `nameable_units` (`engine/src/core/eval/query/graph.rs`) gives
+the same operations; the rows that it meets; and the vectors that `nameable_units` (`engine/src/core/eval/query/graph.rs`) gives
 `member` for a member that holds amounts (`unitVectors`, `unitTarget`), in the order of the Rust.
-Planning bounds the room of these vectors (`Program.HnfRoom`, `Room.lean`). What `member` decides is
-proven in `Proofs/Hnf.lean`.
+What `member` decides is proven in `Proofs/Hnf.lean`.
 
 A row is a list of integers; its first `n` entries are a vector (`Proofs/Hnf.lean`, `vec`), an
 entry past the end of the list being 0. The Rust takes rows of `n` entries and panics otherwise. -/
@@ -130,69 +126,8 @@ def reduces (n : Nat) : List Pivot → List Int → Bool
 def member (vs : List (List Int)) (x : List Int) : Bool :=
   reduces x.length (hnf x.length vs) (copied x.length x)
 
-/-! ## The rows that the model meets -/
-
-/-- The rows that `euclid` meets: the two it starts from, and those of each pair after a step. -/
-def euclidRows (n col : Nat) (a b : List Int) : List (List Int) :=
-  if entry b col = 0 then [a, b]
-  else a :: euclidRows n col b (minusMultiple n a (entry a col / entry b col) b)
-termination_by (entry b col).natAbs
-decreasing_by exact natAbs_remainder_lt n col a b ‹_›
-
-/-- The rows that the gathering loop of a column meets: those of each `euclid`. -/
-def gatherRows (n col : Nat) : List Int → List (List Int) → List (List Int)
-  | acc, [] => [acc]
-  | acc, y :: ys => euclidRows n col acc y ++ gatherRows n col (euclid n col acc y).1 ys
-
 /-- The pivot row of a gathered row: made above zero at the column. -/
 def pivotRow (n col : Nat) (g : List Int) : List Int := if entry g col < 0 then negated n g else g
-
-/-- The rows that a pass of the column loop meets: those of the gathering loop, then, when the
-column has a pivot, its row and the rows of the earlier pivots. -/
-def columnRows (n col : Nat) (done : List Pivot) (rest : List (List Int)) : List (List Int) :=
-  gatherRows n col (zeros n) rest ++
-    (if entry (gather n col (zeros n) [] rest).1 col = 0 then []
-     else pivotRow n col (gather n col (zeros n) [] rest).1 :: done.map Pivot.row)
-
-/-- The rows that the column loop meets from the column `col`. -/
-def columnsRows (n col : Nat) (done : List Pivot) (rest : List (List Int)) : List (List Int) :=
-  if col < n then
-    columnRows n col done rest ++
-      columnsRows n (col + 1) (column n col done rest).1 (column n col done rest).2
-  else []
-termination_by n - col
-
-/-- The rows that the Lean `hnf` meets. -/
-def hnfRows (n : Nat) (vs : List (List Int)) : List (List Int) := columnsRows n 0 [] vs
-
-/-- The rows that the Lean `reduces` meets: the row at each pivot, and the pivot rows. -/
-def reducesRows (n : Nat) : List Pivot → List Int → List (List Int)
-  | [], y => [y]
-  | p :: ps, y => y :: p.row ::
-      (if entry y p.column % entry p.row p.column = 0 then
-        reducesRows n ps (minusMultiple n y (entry y p.column / entry p.row p.column) p.row)
-      else [])
-
-/-! ## The room -/
-
-/-- The limbs that the magnitude of an integer the Hermite normal form meets may have. -/
-irreducible_def roomLimbs : Nat := Lemma.Bytes.AddressWidth.current.hnfLimbs
-
-theorem roomLimbs_le : roomLimbs ≤ 2 ^ 30 := by
-  rw [roomLimbs_def]
-  cases Lemma.Bytes.AddressWidth.current <;> decide
-
-/-- An integer whose magnitude has at most `roomLimbs` limbs (of `u32`, base `2 ^ 32`). -/
-def Roomy (z : Int) : Prop := z.natAbs < (2 ^ 32) ^ roomLimbs
-
-/-- Rows whose every entry is `Roomy`. -/
-def RowsRoomy (L : List (List Int)) : Prop := ∀ r ∈ L, ∀ z ∈ r, Roomy z
-
-/-- The room of `member`: every row that the Lean `member` meets has `Roomy` entries. Planning
-bounds it for the vectors of `nameable_units` (`Program.HnfRoom`). -/
-def MemberRoom (vs : List (List Int)) (x : List Int) : Prop :=
-  RowsRoomy (hnfRows x.length vs) ∧
-    RowsRoomy (reducesRows x.length (hnf x.length vs) (copied x.length x))
 
 /-! ## The vectors of the units that a member may name (`nameable_units`) -/
 

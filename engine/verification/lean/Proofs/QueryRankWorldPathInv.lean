@@ -17,7 +17,7 @@ namespace QueryDepthW
 
 namespace Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## Keys -/
 
@@ -168,7 +168,7 @@ theorem RKP.app_val {Ψ : Frame} {f n : Nat} {args : List (Nat × Expr)} {j : In
   cases h with
   | step hA _ =>
     cases hA with
-    | step hs _ _ _ =>
+    | step hs _ _ =>
       cases hs
       simp only [Outcome.val.injEq, Value.inst.injEq] at ho
       exact ho
@@ -200,7 +200,7 @@ theorem RKP.given_list {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition
   cases h with
   | step hA _ =>
     cases hA with
-    | step hs _ _ _ =>
+    | step hs _ _ =>
       cases hs with
       | givenBound hb' => rw [hb] at hb'; cases hb'
       | givenSupplied hb' hD' hm' hreq hRS =>
@@ -236,7 +236,7 @@ theorem RKP.given_list {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition
       cases hm'
       cases ho' with
       | shape => simp [Ctx.raise] at ho
-      | rows hT hN =>
+      | rows hT =>
         simp only [Outcome.val.injEq] at ho
         subst ho
         simp only [Value.asList?, Option.some.injEq] at hv
@@ -267,7 +267,7 @@ theorem RKP.given_noRead {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definiti
   cases h with
   | step hA _ hρ =>
     cases hA with
-    | step hs _ _ _ =>
+    | step hs _ _ =>
       cases hs with
       | givenBound hb' => rw [hb] at hb'; cases hb'
       | givenSupplied hb' hD' hm' hreq hRS =>

@@ -1,7 +1,7 @@
 module
 public import Proofs.Heap.InternLight
-public import Proofs.Bytes.HeapSlots
-public import Proofs.Bytes.TableSlots
+public import Proofs.Heap.InternSlots
+public import Proofs.Table.Slots
 
 /-! `Heap::intern` of a draft in a well formed heap (`heap_intern_spec`): the id of the cell that is
 the draft, an old one when there is one (the heap is then unchanged), or a new cell at the end, in a

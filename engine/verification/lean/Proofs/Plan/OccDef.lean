@@ -51,17 +51,17 @@ theorem copy_occ_loop_spec (occ out : alloc.vec.Vec plan.occurrences.Occurrence)
 
 
 /-- The occurrences of the roots are no more than the nodes of the evidence of the roots. -/
-theorem rootsOcc_length_le (Rs : List (Option Nat × Expr × Ann)) (F : Nat) :
-    (Rs.flatMap fun x => Expr.occ F x.2.2 x.2.1).length ≤ (Rs.map fun x => x.2.2.size).sum := by
+theorem rootsOcc_length_le (Rs : List (Option Nat × Expr × Ann)) :
+    (Rs.flatMap fun x => Expr.occ x.2.2 x.2.1).length ≤ (Rs.map fun x => x.2.2.size).sum := by
   rw [List.length_flatMap]
   apply List.sum_le_sum
   intro x _
-  exact occ_length_le F x.2.2 x.2.1
+  exact occ_length_le x.2.2 x.2.1
 
-theorem rootsOcc_take_length_le (Rs : List (Option Nat × Expr × Ann)) (F j : Nat) :
-    ((Rs.take j).flatMap fun x => Expr.occ F x.2.2 x.2.1).length ≤
+theorem rootsOcc_take_length_le (Rs : List (Option Nat × Expr × Ann)) (j : Nat) :
+    ((Rs.take j).flatMap fun x => Expr.occ x.2.2 x.2.1).length ≤
       (Rs.map fun x => x.2.2.size).sum := by
-  have h1 := rootsOcc_length_le (Rs.take j) F
+  have h1 := rootsOcc_length_le (Rs.take j)
   have h2 := congrArg (fun l : List (Option Nat × Expr × Ann) => (l.map fun x => x.2.2.size).sum)
     (List.take_append_drop j Rs)
   simp only [List.map_append, List.sum_append] at h2
@@ -69,17 +69,16 @@ theorem rootsOcc_take_length_le (Rs : List (Option Nat × Expr × Ann)) (F j : N
 
 /-- The loop over the roots of a definition. -/
 theorem def_occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} {A : Annotations} (hin : BudgetInputs rp ra P A) (F : Nat) (frames : U128)
-    (hF : frames.val = Nat.min F planCap) (roots : alloc.vec.Vec plan.occurrences.Root)
+    {P : Program} {A : Annotations} (hin : BudgetInputs rp ra P A) (roots : alloc.vec.Vec plan.occurrences.Root)
     (Rs : List (Option Nat × Expr × Ann))
     (hR : List.Forall₂ (RootEntryRep rp ra) roots.val Rs) (hH : ∀ x ∈ Rs, P.HasExpr x.2.1)
     (hB : (Rs.map fun x => x.2.2.size).sum ≤ Usize.max)
     (out : alloc.vec.Vec plan.occurrences.Occurrence) (i : Usize)
     (hi : i.val ≤ roots.val.length)
     (hout : List.Forall₂ (OccurrenceRep rp ra) out.val
-      ((Rs.take i.val).flatMap fun x => Expr.occ F x.2.2 x.2.1)) :
-    plan.occurrences.definition_occurrences_loop0 rp ra frames roots out i ⦃ r =>
-      List.Forall₂ (OccurrenceRep rp ra) r.val (Rs.flatMap fun x => Expr.occ F x.2.2 x.2.1) ⦄ := by
+      ((Rs.take i.val).flatMap fun x => Expr.occ x.2.2 x.2.1)) :
+    plan.occurrences.definition_occurrences_loop0 rp ra roots out i ⦃ r =>
+      List.Forall₂ (OccurrenceRep rp ra) r.val (Rs.flatMap fun x => Expr.occ x.2.2 x.2.1) ⦄ := by
   have hRl : roots.val.length = Rs.length := hR.length_eq
   unfold plan.occurrences.definition_occurrences_loop0
   apply loop.spec_decr_nat
@@ -87,7 +86,7 @@ theorem def_occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
       roots.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ roots.val.length ∧
       List.Forall₂ (OccurrenceRep rp ra) q.1.val
-        ((Rs.take q.2.val).flatMap fun x => Expr.occ F x.2.2 x.2.1))
+        ((Rs.take q.2.val).flatMap fun x => Expr.occ x.2.2 x.2.1))
   · rintro ⟨o, j⟩ ⟨hj, ho⟩
     simp only at hj ho ⊢
     unfold plan.occurrences.definition_occurrences_loop0.body
@@ -100,18 +99,18 @@ theorem def_occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
       have hjR : j.val < Rs.length := by omega
       have hrep := forall₂_getElem hR hj' hjR
       have hxm : Rs[j.val] ∈ Rs := List.getElem_mem hjR
-      obtain ⟨v, hv, hvrel⟩ := Produce.occurrences_budget rp ra P A frames roots.val[j.val].expr
-        roots.val[j.val].ann F Rs[j.val].2.1 Rs[j.val].2.2 hin (hH _ hxm) hF hrep.1 hrep.2
+      obtain ⟨v, hv, hvrel⟩ := Produce.occurrences_budget rp ra P A roots.val[j.val].expr
+        roots.val[j.val].ann Rs[j.val].2.1 Rs[j.val].2.2 hin (hH _ hxm) hrep.1 hrep.2
       rw [hv]
       simp only [bind_ok]
       have hl1 := hvrel.length_eq
       have hl2 := ho.length_eq
-      have hsum := rootsOcc_take_length_le Rs F (j.val + 1)
+      have hsum := rootsOcc_take_length_le Rs (j.val + 1)
       have hxtake : Rs.take (j.val + 1) = Rs.take j.val ++ [Rs[j.val]] := by
         rw [List.take_add_one, List.getElem?_eq_getElem hjR]; simp
-      have hflat : ((Rs.take (j.val + 1)).flatMap fun x => Expr.occ F x.2.2 x.2.1) =
-          ((Rs.take j.val).flatMap fun x => Expr.occ F x.2.2 x.2.1) ++
-            Expr.occ F Rs[j.val].2.2 Rs[j.val].2.1 := by
+      have hflat : ((Rs.take (j.val + 1)).flatMap fun x => Expr.occ x.2.2 x.2.1) =
+          ((Rs.take j.val).flatMap fun x => Expr.occ x.2.2 x.2.1) ++
+            Expr.occ Rs[j.val].2.2 Rs[j.val].2.1 := by
         rw [hxtake, List.flatMap_append, List.flatMap_singleton]
       have hcopy := copy_occ_loop_spec v o 0#usize (Nat.zero_le _) (by
         rw [hflat] at hsum
@@ -146,18 +145,18 @@ theorem rootsOf_hasExpr {P : Program} {A : Annotations} {dl : Nat} {D : Definiti
 
 /-- `Produce.definitionOccurrences`, as it is stated. -/
 theorem Produce.definitionOccurrences_budget : Produce.definitionOccurrences BudgetInputs := by
-  intro rp ra P A d frames F dl D hin hd hD hF
+  intro rp ra P A d dl D hin hd hD
   have hspot := rootsOf_size_le_spot (A := A) hD
   have hsn := hin.2.2.2.2.2.1.2.1
   have hmax : 4294967295 ≤ Usize.max := by scalar_tac
   have hB : ((D.rootsOf A dl).map fun x => x.2.2.size).sum ≤ Usize.max := by
     unfold nameLimit at hsn
     omega
-  have key : plan.occurrences.definition_occurrences rp ra d frames ⦃ r =>
-      List.Forall₂ (OccurrenceRep rp ra) r.val (D.occs A dl F) ⦄ := by
+  have key : plan.occurrences.definition_occurrences rp ra d ⦃ r =>
+      List.Forall₂ (OccurrenceRep rp ra) r.val (D.occs A dl) ⦄ := by
     unfold plan.occurrences.definition_occurrences
     step with roots_budget_spec rp ra P A hin d dl D hd hD as ⟨roots, hroots⟩
-    have := def_occ_loop_spec hin F frames hF roots (D.rootsOf A dl) hroots
+    have := def_occ_loop_spec hin roots (D.rootsOf A dl) hroots
       (rootsOf_hasExpr hD) hB (alloc.vec.Vec.new plan.occurrences.Occurrence) 0#usize
       (Nat.zero_le _) (by simp)
     unfold Definition.occs Definition.roots
@@ -166,7 +165,7 @@ theorem Produce.definitionOccurrences_budget : Produce.definitionOccurrences Bud
   exact spec_ex key
 
 theorem Produce.definitionOccurrences_proof : Produce.definitionOccurrences :=
-  fun rp ra P A d fr F dl D hin =>
-    Produce.definitionOccurrences_budget rp ra P A d fr F dl D hin.budget
+  fun rp ra P A d dl D hin =>
+    Produce.definitionOccurrences_budget rp ra P A d dl D hin.budget
 
 end Lemma.Link

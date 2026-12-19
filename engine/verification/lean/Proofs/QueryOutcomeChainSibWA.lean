@@ -28,32 +28,32 @@ namespace OutcomeSib
 
 open QueryDepthW QueryDepthW.Rank OutcomeChain OutcomeChain.MadeXProof Demand
 
-variable {c : Ctx} {A : Annotations} {L : Limits}
+variable {c : Ctx} {A : Annotations}
 
 /-! ## From the widening world to the accepting world -/
 
-theorem goodP_wa {π : Place} (h : GoodP (c.widening A L) A π) : GoodP (c.accepting A L) A π :=
-  RKA.tP (twin_wa c A L) h
+theorem goodP_wa {π : Place} (h : GoodP (c.widening A) A π) : GoodP (c.accepting A) A π :=
+  RKA.tP (twin_wa c A) h
 
-theorem isRoot_wa (hS : Setup c A L) {R : Key} {dd : Nat} (h : Ren.IsRoot (c.widening A L) R dd) :
-    Ren.IsRoot (c.accepting A L) R dd := by
+theorem isRoot_wa (hS : Setup c A) {R : Key} {dd : Nat} (h : Ren.IsRoot (c.widening A) R dd) :
+    Ren.IsRoot (c.accepting A) R dd := by
   obtain ⟨Φ, l, D, m, hR, hms, hD, hm, hT, hu⟩ := h
   exact ⟨Φ, l, D, m, hR, hms, hD, hm, hT, PinCrossProof.unsettled_acc hS hu⟩
 
-theorem srcC_wa {κ : Place} {v : Value} (h : SrcI (c.widening A L) A c L κ v) :
-    SrcC (c.accepting A L) A c L κ v :=
+theorem srcC_wa {κ : Place} {v : Value} (h : SrcI (c.widening A) A c κ v) :
+    SrcC (c.accepting A) A c κ v :=
   .inr ⟨rfl, srcW_of_srcI_wid h⟩
 
-theorem idxS_wa {Φ : Frame} (h : IdxS (SrcI (c.widening A L) A c L) Φ) :
-    IdxS (SrcC (c.accepting A L) A c L) Φ := by
+theorem idxS_wa {Φ : Frame} (h : IdxS (SrcI (c.widening A) A c) Φ) :
+    IdxS (SrcC (c.accepting A) A c) Φ := by
   intro k t j op hk
   obtain ⟨l, b, v, ts, h1, h2, h3, h4⟩ := h k t j op hk
   exact ⟨l, b, v, ts, h1, srcC_wa h2, h3, h4⟩
 
 /-- **An instance made in the widening world is made in the accepting world.** -/
-theorem madeX_wa (hS : Setup c A L) {i : Instance}
-    (h : MadeX (c.widening A L) A (SrcI (c.widening A L) A c L) i) :
-    MadeX (c.accepting A L) A (SrcC (c.accepting A L) A c L) i := by
+theorem madeX_wa (hS : Setup c A) {i : Instance}
+    (h : MadeX (c.widening A) A (SrcI (c.widening A) A c) i) :
+    MadeX (c.accepting A) A (SrcC (c.accepting A) A c) i := by
   induction h with
   | root => exact .root
   | row _ hRg hD hm hT ih => exact .row ih hRg hD hm hT
@@ -64,14 +64,14 @@ theorem madeX_wa (hS : Setup c A L) {i : Instance}
 
 /-- **The obligations of the rules at a good place of the widening world whose frame satisfies its
 `madeXC`, with the makers of the accepting world.** -/
-theorem at_rel_wa (hS : Setup c A L) (κ : Place) (hg : GoodP (c.widening A L) A κ)
-    (hB : FrameHold.HoldF (madeXC (c.widening A L) A c L) κ.frame) :
-    FrameOwn.At (c.widening A L) (relCheck (c.widening A L) A (SrcC (c.accepting A L) A c L)
-      (c.accepting A L) (madeXC (c.widening A L) A c L) (Rk (c.widening A L) A) κ) κ where
+theorem at_rel_wa (hS : Setup c A) (κ : Place) (hg : GoodP (c.widening A) A κ)
+    (hB : FrameHold.HoldF (madeXC (c.widening A) A c) κ.frame) :
+    FrameOwn.At (c.widening A) (relCheck (c.widening A) A (SrcC (c.accepting A) A c)
+      (c.accepting A) (madeXC (c.widening A) A c) (Rk (c.widening A) A) κ) κ where
   app f n args he hmo := by
-    have E : Env (c.widening A L) A L := env_widening hS
-    have Ea : Env (c.accepting A L) A L := env_accepting hS
-    have hpin : PinS (SrcC (c.accepting A L) A c L) := pinS_srcC hS (.inr rfl) pinCross
+    have E : Env (c.widening A) A := env_widening hS
+    have Ea : Env (c.accepting A) A := env_accepting hS
+    have hpin : PinS (SrcC (c.accepting A) A c) := pinS_srcC hS (.inr rfl) pinCross
     obtain ⟨Φ, e⟩ := κ
     change e = _ at he
     subst he
@@ -83,7 +83,7 @@ theorem at_rel_wa (hS : Setup c A L) (κ : Place) (hg : GoodP (c.widening A L) A
     · left
       rw [hXp] at h
       obtain ⟨hpp, rfl, hpos⟩ := app_path_inj h
-      have hmΦ : MadeX (c.accepting A L) A (SrcC (c.accepting A L) A c L) Φ.instance :=
+      have hmΦ : MadeX (c.accepting A) A (SrcC (c.accepting A) A c) Φ.instance :=
         madeX_wa hS (madeX_of hB)
       have hii : M.instance = Φ.instance := madeX_unique Ea hpin hmM hmΦ hpp
       obtain ⟨Γ₁, ns₁, ops₁, a₁, ho₁⟩ := tied_apply hgM
@@ -99,7 +99,7 @@ theorem at_rel_wa (hS : Setup c A L) (κ : Place) (hg : GoodP (c.widening A L) A
       subst hMΦ
       exact ⟨levels_self ⟨M, _⟩, Or.inr (heldOwn_self ⟨M, _⟩)⟩
   row l fb D m dd n he hD hm hT hb hreq j hj := by
-    have E : Env (c.widening A L) A L := env_widening hS
+    have E : Env (c.widening A) A := env_widening hS
     obtain ⟨Φ, e⟩ := κ
     change e = _ at he
     subst he
@@ -107,50 +107,50 @@ theorem at_rel_wa (hS : Setup c A L) (κ : Place) (hg : GoodP (c.widening A L) A
       fun X M ⟨⟨f', n', args', hX, _⟩, hp⟩ => Or.inr (ancHeld_of_prefix ?_)⟩
     exact app_prefix_row (by rw [hX]; rfl) hp
   sup l fb D m dd he hb hD hm hT hs hN := by
-    have E : Env (c.widening A L) A L := env_widening hS
+    have E : Env (c.widening A) A := env_widening hS
     refine ⟨(worldCheckX (c := c) E).sup hB hb hD hm hT hs hN,
       fun X M ⟨⟨f', n', args', hX, _⟩, hp⟩ => Or.inr (ancHeld_of_prefix ?_)⟩
     refine app_prefix_row (l := l) (k := 0) (by rw [hX]; rfl) ?_
     simpa [Frame.keyOf, Instance.path] using hp
   list l b v ts j t hbo hnc hmo hv ht := by
-    have E : Env (c.widening A L) A L := env_widening hS
-    have H : TS.Hyp (c.widening A L) A L := TS.hyp_widening hS (chOf c A L)
+    have E : Env (c.widening A) A := env_widening hS
+    have H : TS.Hyp (c.widening A) A := TS.hyp_widening hS (chOf c A)
     have hgl := (ranked_operand H hg (l := l) (Or.inl (by simp [hbo]))).1
     exact And.intro ((worldCheckX (c := c) E).list (π := ⟨κ.frame, l⟩) hgl hB hnc hmo hv ht κ.expr b hbo)
       (Or.inr (Or.inl ⟨rfl, rfl⟩))
   pend l b hbo := by
-    have E : Env (c.widening A L) A L := env_widening hS
+    have E : Env (c.widening A) A := env_widening hS
     exact ⟨madeXC_pend (c := c) E hB, Or.inr (Or.inl ⟨rfl, rfl⟩)⟩
   nm l he := by
-    have H : TS.Hyp (c.widening A L) A L := TS.hyp_widening hS (chOf c A L)
+    have H : TS.Hyp (c.widening A) A := TS.hyp_widening hS (chOf c A)
     obtain ⟨Φ, e⟩ := κ
     change e = _ at he
     subst he
     exact Or.inl (rk_name H hg)
   proj e l ds ty j he hj := by
-    have H : TS.Hyp (c.widening A L) A L := TS.hyp_widening hS (chOf c A L)
+    have H : TS.Hyp (c.widening A) A := TS.hyp_widening hS (chOf c A)
     obtain ⟨Φ, e'⟩ := κ
     change e' = _ at he
     subst he
     exact Or.inl (rk_project H hg hj)
   key l v ts hx hm hv t ht j hj D hD k hk := by
-    have H : TS.Hyp (c.widening A L) A L := TS.hyp_widening hS (chOf c A L)
+    have H : TS.Hyp (c.widening A) A := TS.hyp_widening hS (chOf c A)
     obtain ⟨Φ, e⟩ := κ
     exact Or.inl (rk_key H hg hx hm hv ht hj hD hk)
 
 /-- **The outcomes and the elements of every good place of the widening world whose frame satisfies
 its `madeXC` satisfy its check, with the makers of the accepting world.** -/
-theorem sib_hold_wa (hS : Setup c A L) (κ : Place) (hg : GoodP (c.widening A L) A κ)
-    (hB : FrameHold.HoldF (madeXC (c.widening A L) A c L) κ.frame) :
-    (∀ o, MayOut (c.widening A L) κ o →
-      FrameOwn.HoldO (relCheck (c.widening A L) A (SrcC (c.accepting A L) A c L) (c.accepting A L)
-        (madeXC (c.widening A L) A c L) (Rk (c.widening A L) A) κ) o) ∧
-    (∀ t, ElemFrom (c.widening A L) κ t →
-      FrameOwn.HoldT (relCheck (c.widening A L) A (SrcC (c.accepting A L) A c L) (c.accepting A L)
-        (madeXC (c.widening A L) A c L) (Rk (c.widening A L) A) κ) t) :=
-  below_all (w := c.widening A L) (wm := c.accepting A L) (Src := SrcC (c.accepting A L) A c L)
-    (B := madeXC (c.widening A L) A c L) (Rk := Rk (c.widening A L) A)
-    (ranked_world (TS.hyp_widening hS (chOf c A L))) (fun _ hlt h => rk_up hlt h)
+theorem sib_hold_wa (hS : Setup c A) (κ : Place) (hg : GoodP (c.widening A) A κ)
+    (hB : FrameHold.HoldF (madeXC (c.widening A) A c) κ.frame) :
+    (∀ o, MayOut (c.widening A) κ o →
+      FrameOwn.HoldO (relCheck (c.widening A) A (SrcC (c.accepting A) A c) (c.accepting A)
+        (madeXC (c.widening A) A c) (Rk (c.widening A) A) κ) o) ∧
+    (∀ t, ElemFrom (c.widening A) κ t →
+      FrameOwn.HoldT (relCheck (c.widening A) A (SrcC (c.accepting A) A c) (c.accepting A)
+        (madeXC (c.widening A) A c) (Rk (c.widening A) A) κ) t) :=
+  below_all (w := c.widening A) (wm := c.accepting A) (Src := SrcC (c.accepting A) A c)
+    (B := madeXC (c.widening A) A c) (Rk := Rk (c.widening A) A)
+    (ranked_world (TS.hyp_widening hS (chOf c A))) (fun _ hlt h => rk_up hlt h)
     (fun κ' hg' hB' => at_rel_wa hS κ' hg' hB') κ hg hB
 
 end OutcomeSib

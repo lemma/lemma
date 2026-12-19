@@ -206,8 +206,8 @@ theorem forcedOk_mono {nodes : List ir.program.Node} {w : World} {heap heap' : e
     exact ⟨e, Ψ, rfl, gv_placeRep_ext he hpr⟩
 
 /-- **`World::forced_insts`** in the walk. -/
-theorem forced_insts_walk {nodes : List ir.program.Node} {w : World} {A : Annotations} {L : Limits}
-    (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g)
+theorem forced_insts_walk {nodes : List ir.program.Node} {w : World} {A : Annotations}
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g) (hK : KidsSpec nodes g)
     (hwe : WfExprs nodes) {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     {T : List Key} (hw : WfHeap nodes heap) (h : WorldRep nodes heap W w wid ps T)
     {t : Usize} {τ : Thunk} (ht : ThunkRep nodes heap t.val τ)

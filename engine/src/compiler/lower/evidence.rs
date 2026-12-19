@@ -1,6 +1,6 @@
 //! Emit children before parents. Recursive row reads share the rank of their member.
 //! A request list and every name reading it share the admitted row ceiling.
-use super::{dates::duration, error, Artifact, Error, Form, Graph, Limits, Scope, Span};
+use super::{dates::duration, error, Artifact, Error, Form, Graph, Scope, Span};
 use crate::runtime::{
     ir::{
         annotations::{AnnNode, Annotations, MemberAnn, SizeAnn, UnitRank},
@@ -802,7 +802,6 @@ fn emit_nodes<'s>(
     scopes: &mut Vec<Scope<'s>>,
     calendar_spec: &'s crate::compiler::parsing::LemmaSpec,
     resources: &crate::compiler::ResourceLimits,
-    rows: usize,
     g: &mut Graph,
     exprs: &mut Exprs,
     a: &mut Annotations,
@@ -1101,70 +1100,6 @@ fn emit_nodes<'s>(
             }
         }
 
-        let length = match o.form {
-            Form::Across(ref ds, l) if list => ds
-                .iter()
-                .map(|&d| a.nodes[get(g.roots[&(d, l)]).ann].length)
-                .max()
-                .expect("BUG: nonempty selection"),
-            Form::Argument(m) if list => rows.max(a.nodes[get(g.bindings[&m]).ann].length),
-            Form::Append => a.nodes[parts[0]]
-                .length
-                .checked_add(a.nodes[parts[1]].length)
-                .ok_or_else(|| error(&o.at, "list length exceeds platform limit"))?,
-            Form::Choose => parts
-                .iter()
-                .step_by(2)
-                .map(|&p| a.nodes[p].length)
-                .max()
-                .expect("BUG: choose has a default"),
-            Form::Items(_) | Form::AddedItems(_) => parts.len(),
-            Form::Rows(member) => arguments
-                .get(&member)
-                .into_iter()
-                .flatten()
-                .chain(g.bindings.get(&member))
-                .map(|&arg| a.nodes[get(arg).ann].length)
-                .fold(rows.max(a.nodes[parts[0]].length), usize::max),
-            Form::Index(..) | Form::Map | Form::Filter | Form::Sort(_) | Form::Top => {
-                a.nodes[parts[0]].length
-            }
-            Form::Projection(_) if inferred.is_some() => 0,
-            Form::Name(m) | Form::Projection(m) => a.nodes[get(g.roots[&m]).ann].length,
-            _ => 0,
-        };
-        // The per-request length takes the larger alternative. The total
-        // covers the written rows and the entire request allowance together.
-        let total = match o.form {
-            Form::Across(ref ds, l) if list => ds
-                .iter()
-                .try_fold(0usize, |sum, &d| {
-                    sum.checked_add(a.nodes[get(g.roots[&(d, l)]).ann].total)
-                })
-                .ok_or_else(|| error(&o.at, "selected list total exceeds platform limit"))?,
-            Form::Argument(m) if list => {
-                rows.checked_add(a.nodes[get(g.bindings[&m]).ann].total)
-                    .ok_or_else(|| error(&o.at, "bound list exceeds the platform limit"))?
-            }
-            Form::Append => a.nodes[parts[0]]
-                .total
-                .checked_add(a.nodes[parts[1]].total)
-                .ok_or_else(|| error(&o.at, "list total exceeds platform limit"))?,
-            Form::Choose => parts
-                .iter()
-                .step_by(2)
-                .try_fold(0usize, |n, &p| n.checked_add(a.nodes[p].total))
-                .ok_or_else(|| error(&o.at, "branch total exceeds the platform limit"))?,
-            Form::Rows(..) => rows
-                .checked_add(a.nodes[parts[0]].total)
-                .ok_or_else(|| error(&o.at, "row total exceeds the platform limit"))?,
-            Form::Index(..) | Form::Map | Form::Filter | Form::Sort(_) | Form::Top => {
-                a.nodes[parts[0]].total
-            }
-            Form::Projection(_) if inferred.is_some() => 0,
-            Form::Name(m) | Form::Projection(m) => a.nodes[get(g.roots[&m]).ann].total,
-            _ => length,
-        };
         let ann = a.nodes.len();
         let rank = 2 * ann + 2;
         let (rank, layer) = if !ordering.recursive.is_empty() && i < ordering.groups.len() {
@@ -1227,13 +1162,7 @@ fn emit_nodes<'s>(
         } else {
             (rank, 0)
         };
-        a.nodes.push(AnnNode {
-            rank,
-            parts,
-            length,
-            total,
-            layer,
-        });
+        a.nodes.push(AnnNode { rank, parts, layer });
         // Only a given member can expose a row type. Row-valued rule
         // results are ordinary instances to every reader of that rule.
         let elem = match elem {
@@ -2134,7 +2063,6 @@ pub(crate) fn build(
     mut graph: Graph,
     scopes: Vec<Scope>,
     program: Span,
-    limits: Limits,
     resources: &crate::compiler::ResourceLimits,
     formats: Option<&mut super::display::Formats>,
 ) -> Result<crate::runtime::Admitted, Error> {
@@ -2171,8 +2099,6 @@ pub(crate) fn build(
             annotations.nodes.push(AnnNode {
                 rank: 0,
                 parts: vec![],
-                length: 0,
-                total: 0,
                 layer: 0,
             });
             units.push((name, size, root));
@@ -2185,7 +2111,6 @@ pub(crate) fn build(
         &mut scopes,
         &calendar_spec,
         resources,
-        limits.rows,
         &mut graph,
         &mut exprs,
         &mut annotations,
@@ -2642,16 +2567,12 @@ pub(crate) fn build(
         measures: graph.measures.declarations(sources.measures.len()),
         exprs,
     };
-    if results.iter().flatten().any(|r| r.list) {
-        complete_list_totals(&program, &mut annotations, limits.rows, &sources.program)?;
-    }
     let artifact = Artifact {
         program,
         annotations,
-        limits,
         sources,
     }
-    .admit(limits)
+    .admit()
     .map_err(Error::Admission)?;
     let mut constants = BTreeMap::new();
     let artifact = if graph
@@ -2676,7 +2597,7 @@ pub(crate) fn build(
         source.annotations = prepared.annotations;
         source.program.exprs.nodes.truncate(count);
         source.program.exprs.slots = slots;
-        source.admit(limits).map_err(Error::Admission)?
+        source.admit().map_err(Error::Admission)?
     } else {
         let source = artifact.artifact();
         let program = &source.program;
@@ -2699,128 +2620,6 @@ pub(crate) fn build(
         out.references.prune(&graph, &results, &constants);
     }
     Ok(artifact)
-}
-
-// A list literal or projection can run in every enclosing frame. Updating
-// its total can enlarge the frame count of a later application. Keep the
-// tighter totals where Core already accepts a definition's evidence.
-fn complete_list_totals(
-    program: &Program,
-    annotations: &mut Annotations,
-    rows: usize,
-    at: &Span,
-) -> Result<(), Error> {
-    use crate::runtime::plan::{
-        lengths::{frames_of_all, Lengths},
-        occurrences::{definition_occurrences, roots_of, Occurrence},
-        premises::Facts,
-        AnnRef,
-    };
-    let facts = Facts::new(program, annotations);
-    let defs = 0..program.definitions.len();
-    let requests = defs
-        .clone()
-        .map(|d| facts.request_rows(program, d))
-        .collect::<Vec<_>>();
-    // Only applications inside a list body depend on a changing operand total.
-    // Otherwise the application sites already collected by Core suffice for
-    // every round, with zero enclosing body frames.
-    let fixed_frames = (!facts.applications.iter().any(|app| app.in_body)).then(|| {
-        let mut sites = vec![Vec::new(); defs.len()];
-        for app in &facts.applications {
-            sites[app.definition].push(Occurrence {
-                expr: app.expr,
-                frames: 0,
-                in_body: false,
-                ann: app.ann,
-            });
-        }
-        frames_of_all(program, &sites, &requests, rows)
-    });
-    let roots = defs
-        .clone()
-        .map(|d| roots_of(program, annotations, d))
-        .collect::<Vec<_>>();
-    let limit = || error(at, "nested list expansion exceeds the platform limit");
-    for _ in 0..=annotations.nodes.len() {
-        let sites = |d| definition_occurrences(program, annotations, d, 0);
-        let computed;
-        let (frames, mut occurrences) = if let Some(frames) = &fixed_frames {
-            (frames, None)
-        } else {
-            let all = defs.clone().map(sites).collect::<Vec<_>>();
-            computed = frames_of_all(program, &all, &requests, rows);
-            (&computed, Some(all))
-        };
-        let lengths = Lengths {
-            program,
-            annotations,
-            apps: &facts.applications,
-            rows,
-        };
-        let mut updates = BTreeMap::new();
-        for d in defs.clone() {
-            if roots[d]
-                .iter()
-                .all(|root| lengths.long(d, frames[d], root.expr, root.ann))
-                && (0..program.definitions[d].members.len()).all(|i| lengths.total_ok(d, i))
-            {
-                continue;
-            }
-            let sites = match &mut occurrences {
-                Some(all) => std::mem::take(&mut all[d]),
-                None => sites(d),
-            };
-            for site in sites {
-                let AnnRef::Node(id) = site.ann else {
-                    unreachable!("BUG: each occurrence has an annotation")
-                };
-                let a = &annotations.nodes[id];
-                let node = &program.exprs.nodes[site.expr];
-                let count = frames[d].checked_add(site.frames).ok_or_else(limit)?;
-                // Outside a list body a name may share its member's
-                // total. A larger list elsewhere in the definition does
-                // not multiply this request by the number of row frames.
-                if !site.in_body
-                    && matches!(node, Node::Name(_))
-                    && lengths.long(d, count, site.expr, site.ann)
-                {
-                    continue;
-                }
-                let mut total = a.total as u128;
-                if !matches!(node, Node::Given(..)) {
-                    total = count.checked_mul(a.length as u128).ok_or_else(limit)?;
-                }
-                if let Node::Given(label, fb) = node {
-                    if a.length > 0 {
-                        let fallback = if fb.is_some() {
-                            annotations.nodes[a.parts[0]].total
-                        } else {
-                            0
-                        };
-                        total = total.max(
-                            lengths
-                                .arg_total(d, *label)
-                                .checked_add(rows as u128 + fallback as u128)
-                                .ok_or_else(limit)?,
-                        );
-                    }
-                }
-                if total > a.total as u128 {
-                    let n = usize::try_from(total).map_err(|_| limit())?;
-                    let target = updates.entry(id).or_insert(n);
-                    *target = (*target).max(n);
-                }
-            }
-        }
-        if updates.is_empty() {
-            return Ok(());
-        }
-        for (id, total) in updates {
-            annotations.nodes[id].total = total;
-        }
-    }
-    Err(error(at, "cyclic list size dependencies"))
 }
 
 fn check_ranges(
@@ -2946,7 +2745,8 @@ fn check_ranges(
                     frame,
                     expr: check.expr,
                 };
-                run_place(ctx, &mut heap, &mut memo, place);
+                run_place(ctx, &mut heap, &mut memo, place)
+                    .map_err(|_| error(&node.at, NO_ROOM))?;
                 let outcome =
                     reads::get(&memo, place).expect("BUG: checked range condition has an outcome");
                 if !matches!(outcome, Outcome::Val(value) if is_bool_value(&heap, value, false)) {
@@ -2960,6 +2760,9 @@ fn check_ranges(
     }
     Ok(())
 }
+
+/// The evaluation of a constant stopped at the end of the index space of this host.
+const NO_ROOM: &str = "constant expression needs more storage than this host can address";
 
 /// Only evaluate terms whose operands are independent of request and frame.
 /// For a declared constraint the input itself can also be fixed by its literal
@@ -3012,33 +2815,35 @@ fn check_constants(
     check_ranges(ctx, graph, results)?;
     let mut heap = Heap::new();
     let mut memo = Memo::new();
-    let mut violation = |d, owner, expr| {
+    let mut violation = |d, owner, expr, at: &Span| {
         let instance = make_instance(&mut heap, d, 0, vec![]);
         let frame = make_frame(&mut heap, instance, owner);
         let place = Place { frame, expr };
-        run_place(ctx, &mut heap, &mut memo, place);
-        match crate::runtime::eval::reads::get(&memo, place)
-            .expect("BUG: evaluated constant has an outcome")
-        {
-            Outcome::Violation(id) => {
-                let first = heap.sources_of(id)[0];
-                let Cell::Source(_, requirement) = heap.cells[first] else {
-                    unreachable!("BUG: a violation holds source cells")
-                };
-                Some(requirement)
-            }
-            Outcome::Val(id) => {
-                if owner.is_none() {
-                    if let Cell::Bool(value) = heap.cells[id] {
-                        constants.insert(expr, value);
-                    }
+        run_place(ctx, &mut heap, &mut memo, place).map_err(|_| error(at, NO_ROOM))?;
+        Ok(
+            match crate::runtime::eval::reads::get(&memo, place)
+                .expect("BUG: evaluated constant has an outcome")
+            {
+                Outcome::Violation(id) => {
+                    let first = heap.sources_of(id)[0];
+                    let Cell::Source(_, requirement) = heap.cells[first] else {
+                        unreachable!("BUG: a violation holds source cells")
+                    };
+                    Some(requirement)
                 }
-                None
-            }
-        }
+                Outcome::Val(id) => {
+                    if owner.is_none() {
+                        if let Cell::Bool(value) = heap.cells[id] {
+                            constants.insert(expr, value);
+                        }
+                    }
+                    None
+                }
+            },
+        )
     };
     for (expr, at) in checks {
-        if let Some(requirement) = violation(program.root, None, expr) {
+        if let Some(requirement) = violation(program.root, None, expr, at)? {
             let message = match requirement {
                 Req::DivisorNotZero => "constant expression divides by zero",
                 Req::WithinExactLimit(_) => {
@@ -3091,9 +2896,10 @@ fn check_constants(
                 }
             }
         }
-        if fixed && violation(d, Some(checked), result.expr).is_some() {
+        let at = &graph.nodes[raw].at;
+        if fixed && violation(d, Some(checked), result.expr, at)?.is_some() {
             return Err(error(
-                &graph.nodes[raw].at,
+                at,
                 "literal fallback violates a declared requirement",
             ));
         }

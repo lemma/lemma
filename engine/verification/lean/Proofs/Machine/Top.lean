@@ -1,16 +1,11 @@
 module
-public import Proofs.Machine.RunAll
 public import Proofs.Machine.Roots
-public import Proofs.Machine.Cost
 public import Proofs.Machine.TypedFacts
-public import Proofs.Machine.PlaceCost
-public import Proofs.Machine.ScanSpec
+public import Proofs.Machine.Work
 public import Proofs.Steps.ListsSrcFun
-public import Proofs.RankFinal
-public import Proofs.TotalExists
 
-/-! What `eval`, `sweep` and `explain` start from, and the facts about the
-answer of reference that all three use. -/
+/-! What `eval`, `sweep`, `total` and `explain` start from, and facts about memos and answers
+that all of them use. -/
 
 @[expose] public section
 
@@ -62,58 +57,6 @@ theorem memoRep_fun {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap.H
         subst hp ho hr
         rfl
   rw [← List.take_length (l := es), ← List.take_length (l := es'), key, hl]
-
-/-- The answer of reference of the machine for a planned program and an accepted request, and what the
-rules of the machine need to know of it. -/
-theorem reference {c : Ctx} {L : Limits} (hdet : Determinism c)
-    (hR : c.Representable) (hS : Setup c c.ann L) :
-    ∃ E : List Entry, SweepLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
-      (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
-      PlacesInProgram c E ∧ PlaceCostOk c E := by
-  obtain ⟨E, hE⟩ := answerExists_final c c.ann L hS
-  have hlim := hS.planned.hlimit
-  have hlen : E.length ≤ 2 ^ 30 := by
-    have := hE.2.2.1
-    unfold longest at hlim
-    omega
-  exact ⟨E, hE, hlen, dimBounded_answer hS hE.1 hE.placedIn,
-    numsFit_answer hS hE.1 hE.placedIn, costOkDistinct hS hdet hE.1 hE.placedIn,
-    placesInProgram_answer hS hE.1 hE.placedIn, placeCostBound_proof c L hR hS E hE.1 hE.placedIn⟩
-
-/-- The answer of reference of the machine for every place of the request, and what the rules of
-the machine need to know of it. -/
-theorem reference_total_input {c : Ctx} {L : Limits} (hdet : Determinism c)
-    (hR : StepInput c) (hS : Setup c c.ann L) :
-    ∃ E : List Entry, TotalLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
-      (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
-      PlacesInProgram c E ∧ PlaceCostOk c E := by
-  obtain ⟨E, hE⟩ := totalExists_final c c.ann L hS
-  have hlim := hS.planned.hlimit
-  have hlen : E.length ≤ 2 ^ 30 := by
-    have := hE.2.2.1
-    unfold longest at hlim
-    omega
-  exact ⟨E, hE, hlen, dimBounded_answer hS hE.1 hE.placedIn,
-    numsFit_answer hS hE.1 hE.placedIn, costOkDistinct hS hdet hE.1 hE.placedIn,
-    placesInProgram_answer hS hE.1 hE.placedIn,
-    placeCostBound_of_input hR hS hE.1 hE.placedIn⟩
-
-theorem reference_total {c : Ctx} {L : Limits} (hdet : Determinism c)
-    (hR : c.Representable) (hS : Setup c c.ann L) :
-    ∃ E : List Entry, TotalLaw c (c.prog.bound c.ann L.rows) E ∧ E.length ≤ 2 ^ 30 ∧
-      (∀ e ∈ E, e.outcome.DimBounded) ∧ NumsFit E ∧ CostOk c E ∧
-      PlacesInProgram c E ∧ PlaceCostOk c E :=
-  reference_total_input hdet (.of_representable hR) hS
-
-/-- A value of an answer each entry of which is for a place of the request, or read by a later one,
-is made of instances of defined definitions. -/
-theorem instDefined_placed {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
-    ∀ es : List Entry, IsAnswer c es → ClaimedPlaced c es → ∀ e ∈ es, ∀ w,
-      e.outcome = .val w → InstDefinedIn c w := by
-  intro es hA hcl e he w ho
-  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
-  obtain ⟨Φ, D, T, n, hv, hw⟩ := entry_valty hS hA hcl i es[i] (List.getElem?_eq_getElem hi) w ho
-  exact instDefined_of_valty hv hw
 
 /-- A place that a place reads, directly or not, in an answer in which every entry other than the one
 for the place is read by a later one. -/

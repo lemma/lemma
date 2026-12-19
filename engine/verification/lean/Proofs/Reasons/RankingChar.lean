@@ -11,26 +11,25 @@ namespace Lemma.Link
 
 open Aeneas Aeneas.Std Lemma.Ir Lemma.Proofs Classical
 
-theorem rk_member_char {P : Program} {A : Annotations} {L : Limits} {dl ll : Nat} {D : Definition}
+theorem rk_member_char {P : Program} {A : Annotations} {dl ll : Nat} {D : Definition}
     (hDl : P.definitions[dl]? = some D) {fs : List (List Nat × Bool)}
-    (h : (∃ m, D.member ll = some m ∧ ¬ P.TooManyOccurrences A ∧ Ann.Fits (A.member dl ll) m.expr ∧
+    (h : (∃ m, D.member ll = some m ∧ Ann.Fits (A.member dl ll) m.expr ∧
           RankOut P A dl m.expr (A.member dl ll) fs) ∨
-        (fs = [] ∧ (D.member ll = none ∨ P.TooManyOccurrences A ∨
+        (fs = [] ∧ (D.member ll = none ∨
           ∃ m, D.member ll = some m ∧ ¬ Ann.Fits (A.member dl ll) m.expr))) (x : Report) :
-    (x ∈ Reports P A L ∧ x.spot = .member dl ll ∧ x.kind = .ranking) ↔
+    (x ∈ Reports P A ∧ x.spot = .member dl ll ∧ x.kind = .ranking) ↔
       ∃ ns b, (ns, b) ∈ fs ∧ x = ⟨.member dl ll, .ranking, .rank ns, b⟩ := by
   obtain ⟨xs, xk, xr, xc⟩ := x
   simp only
   constructor
-  · rintro ⟨⟨hf, hin, hw, hsec⟩, rfl, rfl⟩
+  · rintro ⟨⟨hf, hw, hsec⟩, rfl, rfl⟩
     simp only [Spot.Fails] at hf
     obtain ⟨D', m, hD', hm, hrf⟩ := hf
     rw [hDl] at hD'; cases hD'
     cases xr with
     | rank ns =>
       simp only [Program.RankFails] at hrf
-      have hT := hin trivial
-      rcases h with ⟨m', hm', -, -, hRO⟩ | ⟨rfl, hnone | hT' | ⟨m', hm', hnf⟩⟩
+      rcases h with ⟨m', hm', -, hRO⟩ | ⟨rfl, hnone | ⟨m', hm', hnf⟩⟩
       · rw [hm] at hm'; cases hm'
         obtain ⟨b, hb⟩ := hRO.2.2 ns hrf
         refine ⟨ns, b, hb, ?_⟩
@@ -40,14 +39,13 @@ theorem rk_member_char {P : Program} {A : Annotations} {L : Limits} {dl ll : Nat
           cases xc <;> cases b <;> simp_all
         rw [this]
       · rw [hnone] at hm; cases hm
-      · exact absurd hT' hT
       · rw [hm] at hm'; cases hm'
         exact absurd (hw trivial D m hDl hm) hnf
     | _ => simp [Program.RankFails] at hrf
   · rintro ⟨ns, b, hb, h'⟩
     cases h'
-    rcases h with ⟨m, hm, hT, hFit, hRO⟩ | ⟨rfl, -⟩
-    · refine ⟨⟨?_, fun _ => hT, fun _ D' m' hD' hm' => ?_, ?_⟩, rfl, rfl⟩
+    rcases h with ⟨m, hm, hFit, hRO⟩ | ⟨rfl, -⟩
+    · refine ⟨⟨?_, fun _ D' m' hD' hm' => ?_, ?_⟩, rfl, rfl⟩
       · exact ⟨D, m, hDl, hm, (hRO.2.1 _ hb).1⟩
       · rw [hDl] at hD'; cases hD'
         rw [hm] at hm'; cases hm'
@@ -63,24 +61,24 @@ theorem rk_member_char {P : Program} {A : Annotations} {L : Limits} {dl ll : Nat
     · simp at hb
 
 
-theorem rk_size_char {P : Program} {A : Annotations} {L : Limits} {dl ml ul : Nat} {D : Definition}
+theorem rk_size_char {P : Program} {A : Annotations} {dl ml ul : Nat} {D : Definition}
     (hDl : P.definitions[dl]? = some D) {fs : List (List Nat × Bool)} {U : Bool}
     (hU : U = true ↔ (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) ∧
       ¬ (A.size dl ml ul).rank < A.unitRank dl ml ul)
-    (hAgg : Agg fs (fun ns => ¬ P.TooManyOccurrences A ∧ RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
+    (hAgg : Agg fs (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
         tb.measure = ml ∧
         ∃ rw ∈ tb.rows, rw.name = ul ∧ Ranked.FailsAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns)
-      (fun ns => ¬ P.TooManyOccurrences A ∧ RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
+      (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
         tb.measure = ml ∧
         ∃ rw ∈ tb.rows, rw.name = ul ∧ Ranked.SecondaryAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns))
     (x : Report) :
-    (x ∈ Reports P A L ∧ x.spot = .size dl ml ul ∧ x.kind = .ranking) ↔
+    (x ∈ Reports P A ∧ x.spot = .size dl ml ul ∧ x.kind = .ranking) ↔
       ((∃ ns b, (ns, b) ∈ fs ∧ x = ⟨.size dl ml ul, .ranking, .rank ns, b⟩) ∨
         (U = true ∧ x = ⟨.size dl ml ul, .ranking, .unitRank, false⟩)) := by
   obtain ⟨xs, xk, xr, xc⟩ := x
   simp only
   constructor
-  · rintro ⟨⟨hf, hin, hw, hsec⟩, rfl, rfl⟩
+  · rintro ⟨⟨hf, hw, hsec⟩, rfl, rfl⟩
     simp only [Spot.Fails] at hf
     obtain ⟨D', tb, rw, hD', htb, hm, hrw, hn, hrf⟩ := hf
     rw [hDl] at hD'; cases hD'
@@ -88,15 +86,14 @@ theorem rk_size_char {P : Program} {A : Annotations} {L : Limits} {dl ml ul : Na
     | rank ns =>
       rcases hrf with hrf | ⟨h, -⟩
       · simp only [Program.RankFails] at hrf
-        have hT := hin trivial
         have hFit : RkFit A D dl ml ul := fun t ht hmt r hr hnr => by
           have := hw trivial D t r hDl ht hmt hr hnr
           exact this
-        have hF : (fun ns => ¬ P.TooManyOccurrences A ∧ RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
+        have hF : (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
             tb.measure = ml ∧
             ∃ rw ∈ tb.rows, rw.name = ul ∧
               Ranked.FailsAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns) ns :=
-          ⟨hT, hFit, tb, htb, hm, rw, hrw, hn, hrf⟩
+          ⟨hFit, tb, htb, hm, rw, hrw, hn, hrf⟩
         obtain ⟨b, hb⟩ := hAgg.2.2.1 ns hF
         refine Or.inl ⟨ns, b, hb, ?_⟩
         have hs := (hAgg.2.1 _ hb).2
@@ -105,7 +102,7 @@ theorem rk_size_char {P : Program} {A : Annotations} {L : Limits} {dl ml ul : Na
           have h1 : xc = true ↔ ∃ D' t r, P.definitions[dl]? = some D' ∧ t ∈ D'.tables ∧
               t.measure = ml ∧ r ∈ t.rows ∧ r.name = ul ∧
               Ranked.SecondaryAt P A ⟨dl, []⟩ r.size (A.size dl ml ul) ns := hsec
-          have h2 : b = true ↔ (¬ P.TooManyOccurrences A ∧ RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
+          have h2 : b = true ↔ (RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
               tb.measure = ml ∧
               ∃ rw ∈ tb.rows, rw.name = ul ∧
                 Ranked.SecondaryAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns) := hs
@@ -114,8 +111,8 @@ theorem rk_size_char {P : Program} {A : Annotations} {L : Limits} {dl ml ul : Na
             constructor
             · rintro ⟨D'', t, r, hD'', ht, hmt, hr, hnr, hS⟩
               rw [hDl] at hD''; cases hD''
-              exact ⟨hT, hFit, t, ht, hmt, r, hr, hnr, hS⟩
-            · rintro ⟨-, -, t, ht, hmt, r, hr, hnr, hS⟩
+              exact ⟨hFit, t, ht, hmt, r, hr, hnr, hS⟩
+            · rintro ⟨-, t, ht, hmt, r, hr, hnr, hS⟩
               exact ⟨D, t, r, hDl, ht, hmt, hr, hnr, hS⟩
           cases xc <;> cases b <;> simp_all
         rw [this]
@@ -131,22 +128,22 @@ theorem rk_size_char {P : Program} {A : Annotations} {L : Limits} {dl ml ul : Na
   · rintro (⟨ns, b, hb, h'⟩ | ⟨hu, h'⟩)
     · cases h'
       obtain ⟨hF, hS⟩ := hAgg.2.1 _ hb
-      obtain ⟨hT, hFit, tb, htb, hm, rw, hrw, hn, hf⟩ := hF
-      refine ⟨⟨?_, fun _ => hT, fun _ D' t r hD' ht hmt hr hnr => ?_, ?_⟩, rfl, rfl⟩
+      obtain ⟨hFit, tb, htb, hm, rw, hrw, hn, hf⟩ := hF
+      refine ⟨⟨?_, fun _ D' t r hD' ht hmt hr hnr => ?_, ?_⟩, rfl, rfl⟩
       · exact ⟨D, tb, rw, hDl, htb, hm, hrw, hn, Or.inl hf⟩
       · rw [hDl] at hD'; cases hD'
         exact hFit t ht hmt r hr hnr
       · simp only [Spot.Secondary]
         constructor
         · intro hbt
-          obtain ⟨-, -, t, ht, hmt, r, hr, hnr, hS'⟩ := hS.mp hbt
+          obtain ⟨-, t, ht, hmt, r, hr, hnr, hS'⟩ := hS.mp hbt
           exact ⟨D, t, r, hDl, ht, hmt, hr, hnr, hS'⟩
         · rintro ⟨D', t, r, hD', ht, hmt, hr, hnr, hS'⟩
           rw [hDl] at hD'; cases hD'
-          exact hS.mpr ⟨hT, hFit, t, ht, hmt, r, hr, hnr, hS'⟩
+          exact hS.mpr ⟨hFit, t, ht, hmt, r, hr, hnr, hS'⟩
     · cases h'
       obtain ⟨⟨tb, htb, hm, rw, hrw, hn⟩, hr⟩ := hU.mp hu
-      refine ⟨⟨?_, fun h => h.elim, fun h => h.elim, ?_⟩, rfl, rfl⟩
+      refine ⟨⟨?_, fun h => h.elim, ?_⟩, rfl, rfl⟩
       · exact ⟨D, tb, rw, hDl, htb, hm, hrw, hn, Or.inr ⟨rfl, hr⟩⟩
       · simp [Spot.Secondary]
 
@@ -165,15 +162,15 @@ theorem indexPathRep_map {p : List Usize} {ns : List Nat} (h : List.Forall₂ Na
   | nil => rfl
   | cons h _ ih => simp [h.1, ih]
 
-theorem rk_final {P : Program} {A : Annotations} {L : Limits} {sp : plan.reports.Spot} {s : Spot}
+theorem rk_final {P : Program} {A : Annotations} {sp : plan.reports.Spot} {s : Spot}
     (hs : SpotRep sp s) {new : List plan.reports.Report} {U : Bool}
     {fs : List (List Nat × Bool)} (hout : RkOut sp new U fs)
     (hnd : fs.Pairwise (fun a b => a.1 ≠ b.1))
-    (hchar : ∀ x : Report, (x ∈ Reports P A L ∧ x.spot = s ∧ x.kind = .ranking) ↔
+    (hchar : ∀ x : Report, (x ∈ Reports P A ∧ x.spot = s ∧ x.kind = .ranking) ↔
       ((∃ ns b, (ns, b) ∈ fs ∧ x = ⟨s, .ranking, .rank ns, b⟩) ∨
         (U = true ∧ x = ⟨s, .ranking, .unitRank, false⟩))) :
-    (∀ r ∈ new, ∃ x ∈ Reports P A L, x.spot = s ∧ x.kind = .ranking ∧ ReportRep r x) ∧
-    (∀ x ∈ Reports P A L, x.spot = s → x.kind = .ranking → ∃ r ∈ new, ReportRep r x) ∧
+    (∀ r ∈ new, ∃ x ∈ Reports P A, x.spot = s ∧ x.kind = .ranking ∧ ReportRep r x) ∧
+    (∀ x ∈ Reports P A, x.spot = s → x.kind = .ranking → ∃ r ∈ new, ReportRep r x) ∧
     new.Pairwise (fun r r' => ∀ x, ReportRep r x → ¬ ReportRep r' x) := by
   obtain ⟨fl, hfl, hidx, rfl⟩ := hout
   have hmapfs : ∀ g ∈ fl, (g.path.val.map (·.val), g.secondary) ∈ fs := by

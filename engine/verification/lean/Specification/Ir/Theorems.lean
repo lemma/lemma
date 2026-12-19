@@ -14,14 +14,14 @@ namespace Lemma.Ir
 
 open Classical
 
-/-- What planning and evaluation are given: a plan for the program with its annotations and limits, the
-annotations of the context being those of the plan, and an accepted request. The evidence of
+/-- What planning and evaluation are given: a plan for the program with its annotations, the
+annotations of the context being those of the plan, and a request that belongs to it. The evidence of
 the ranking, the sites and the applications is that of the plan (`Ctx.evidence`): it is no part of
 the setup, it follows from `planned` (`Setup.agrees`, `Setup.sites`). -/
-structure Setup (c : Ctx) (A : Annotations) (L : Limits) : Prop where
-  planned : Planned c.prog A L
+structure Setup (c : Ctx) (A : Annotations) : Prop where
+  planned : Planned c.prog A
   ann : c.ann = A
-  intake : c.Intake L.rows
+  intake : c.Intake
 
 /-! ## Determinism (theorem 3) -/
 
@@ -405,9 +405,9 @@ def Extends (c c' : Ctx) : Prop :=
 /-- Under extension a value stays the same value, and a violation whose sources are all final keeps
 them: they stay among those of the new one. It is stated for the answers for the swept places of an accepted request and of
 its extension, the places that evaluation reaches (12, theorem 7). -/
-def Stability (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry) : Prop :=
-  Setup c A L → Setup c' A L → SweepLaw c (c.prog.bound A L.rows) es →
-    SweepLaw c' (c'.prog.bound A L.rows) es' → Extends c c' → ∀ e ∈ es, ∀ e' ∈ es',
+def Stability (c c' : Ctx) (A : Annotations) (es es' : List Entry) : Prop :=
+  Setup c A → Setup c' A → SweepLaw c es →
+    SweepLaw c' es' → Extends c c' → ∀ e ∈ es, ∀ e' ∈ es',
     e.place = e'.place →
       (∀ v, e.outcome = .val v → e'.outcome = .val v) ∧
       ((∀ s ∈ e.outcome.sources, s.IsFinal = true) →
@@ -416,9 +416,9 @@ def Stability (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry) 
 /-- Under extension a value stays the same value, and a violation whose sources are all final keeps
 them: they stay among those of the new one, for every place of the request: the answers for all the places of an accepted
 request and of its extension, also those that evaluation does not reach (12, theorem 7). -/
-def StabilityTotal (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry) : Prop :=
-  Setup c A L → Setup c' A L → TotalLaw c (c.prog.bound A L.rows) es →
-    TotalLaw c' (c'.prog.bound A L.rows) es' → Extends c c' → ∀ e ∈ es, ∀ e' ∈ es',
+def StabilityTotal (c c' : Ctx) (A : Annotations) (es es' : List Entry) : Prop :=
+  Setup c A → Setup c' A → TotalLaw c es →
+    TotalLaw c' es' → Extends c c' → ∀ e ∈ es, ∀ e' ∈ es',
     e.place = e'.place →
       (∀ v, e.outcome = .val v → e'.outcome = .val v) ∧
       ((∀ s ∈ e.outcome.sources, s.IsFinal = true) →
@@ -426,15 +426,15 @@ def StabilityTotal (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List En
 
 /-! ## The answer exists (theorem 2) -/
 
-/-- For every accepted request there is an answer for the swept places, with at most as many entries
-as the bound, each of them swept or read by a later one. -/
-def AnswerExists (c : Ctx) (A : Annotations) (L : Limits) : Prop :=
-  Setup c A L → ∃ es, SweepLaw c (c.prog.bound A L.rows) es
+/-- For every request of a plan there is an answer for the swept places, each of them swept or read
+by a later one. -/
+def AnswerExists (c : Ctx) (A : Annotations) : Prop :=
+  Setup c A → ∃ es, SweepLaw c es
 
-/-- For every accepted request there is an answer for every place of the request, with at most as
-many entries as the bound, each of them a place of the request. -/
-def TotalExists (c : Ctx) (A : Annotations) (L : Limits) : Prop :=
-  Setup c A L → ∃ es, TotalLaw c (c.prog.bound A L.rows) es
+/-- For every request of a plan there is an answer for every place of the request, each of them a
+place of the request. -/
+def TotalExists (c : Ctx) (A : Annotations) : Prop :=
+  Setup c A → ∃ es, TotalLaw c es
 
 /-! ## List keys (theorem 9) -/
 

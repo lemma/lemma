@@ -1,11 +1,10 @@
 module
-public import Proofs.Query.RustWorldGlobalLead
 public import Proofs.Steps.KeyedBasics
 
-/-! `graph::leads_to_units`, the definitions from whose sites a site of the
-definition of a unit is reached along the site edges, as the least fixed point of the edges
-(`LeadsE`). The first loop marks the definitions of the units; the second repeats a pass over the
-definitions not marked, marking one with an edge to a marked one, until a pass marks none. Then the
+/-! `graph::mark_units` and `graph::leads_to`: the targets with the definitions of the units, and
+the definitions from whose sites a target is reached along the site edges, as the least fixed point
+of the edges (`LeadsE`). `mark_units` marks the definitions of the units; `leads_to` repeats a pass
+over the definitions not marked, marking one with an edge to a marked one, until a pass marks none. Then the
 marks are closed under the edges back (`Closed`), and every mark has a way to a unit (`Sound`). -/
 
 @[expose] public section
@@ -91,19 +90,20 @@ theorem getElem?_set_true {L : List Bool} {d j : Nat} {b : Bool}
     · simp at h
   · right; exact ⟨fun e => by subst e; simp at *, h⟩
 
-/-! ## The first loop: the definitions of the units -/
+/-! ## `mark_units`: the definitions of the units join the targets -/
 
-theorem leads_loop0_spec (units : Slice (Usize × Usize × Usize)) (n : Usize)
-    (hU : ∀ x ∈ units.val, x.1.val < n.val) (leads : alloc.vec.Vec Bool) (i : Usize)
-    (hi : i.val ≤ units.val.length) (hl : leads.val.length = n.val)
-    (hinv : ∀ d b, leads.val[d]? = some b → (b = true ↔ UnitDef (units.val.take i.val) d)) :
-    eval.query.graph.leads_to_units_loop0 units n leads i ⦃ r =>
-      r.val.length = n.val ∧ ∀ d b, r.val[d]? = some b → (b = true ↔ UnitDef units.val d) ⦄ := by
-  unfold eval.query.graph.leads_to_units_loop0 eval.query.graph.leads_to_units_loop0.body
+theorem mark_units_loop_spec (units : Slice (Usize × Usize × Usize)) (T : Nat → Prop)
+    (targets : Slice Bool) (i : Usize)
+    (hU : ∀ x ∈ units.val, x.1.val < targets.val.length) (hi : i.val ≤ units.val.length)
+    (hinv : ∀ d b, targets.val[d]? = some b → (b = true ↔ T d ∨ UnitDef (units.val.take i.val) d)) :
+    eval.query.graph.mark_units_loop targets units i ⦃ r =>
+      r.val.length = targets.val.length ∧
+        ∀ d b, r.val[d]? = some b → (b = true ↔ T d ∨ UnitDef units.val d) ⦄ := by
+  unfold eval.query.graph.mark_units_loop eval.query.graph.mark_units_loop.body
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Bool × Usize) => units.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ units.val.length ∧ q.1.val.length = n.val ∧
-      ∀ d b, q.1.val[d]? = some b → (b = true ↔ UnitDef (units.val.take q.2.val) d))
+    (measure := fun (q : Slice Bool × Usize) => units.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ units.val.length ∧ q.1.val.length = targets.val.length ∧
+      ∀ d b, q.1.val[d]? = some b → (b = true ↔ T d ∨ UnitDef (units.val.take q.2.val) d))
   · rintro ⟨L, k⟩ ⟨hk, hL, hI⟩
     dsimp only at hk hL hI ⊢
     by_cases hkn : k.val < units.val.length
@@ -111,22 +111,24 @@ theorem leads_loop0_spec (units : Slice (Usize × Usize × Usize)) (n : Usize)
       simp only [hkn', ↓reduceIte]
       step with Slice.index_usize_spec units k (by scalar_tac) as ⟨a, b0, c0, hxe⟩
       have hx : units.val[k.val]? = some (a, b0, c0) := by rw [List.getElem?_eq_getElem hkn, hxe]
-      have ha : a.val < n.val := hU _ (List.mem_of_getElem? hx)
-      step with massert_spec as ⟨⟩
-      have hLa : L.val[a.val]? = some L.val[a.val] := List.getElem?_eq_getElem (by omega)
-      rw [vec_index_mut_usize_ok L a hLa, bind_ok]
+      have ha : a.val < L.val.length := by rw [hL]; exact hU _ (List.mem_of_getElem? hx)
+      have hna : ¬ (a ≥ Slice.len L) := by simp; scalar_tac
+      simp only [hna, not_false_eq_true, massert, ↓reduceIte, bind_ok]
+      have hLa : L.val[a.val]? = some L.val[a.val] := List.getElem?_eq_getElem ha
+      step with Slice.update_spec L a true (by simpa using ha) as ⟨L', hL'⟩
       step as ⟨k1, hk1⟩
-      refine ⟨by omega, by simp [hL], fun d b hd => ?_, by omega⟩
+      refine ⟨by omega, by simp [hL', hL], fun d b hd => ?_, by omega⟩
       rw [hk1, List.take_add_one, hx]
-      simp only [alloc.vec.Vec.set_val_eq] at hd
+      simp only [hL', Slice.set_val_eq] at hd
       have hmem : ∀ y, y ∈ units.val.take k.val ++ [(a, b0, c0)] ↔ y ∈ units.val.take k.val ∨
           y = (a, b0, c0) := by simp
       unfold UnitDef
       rcases getElem?_set_true hd with ⟨rfl, rfl⟩ | ⟨hne, hd'⟩
       · simp only [Option.toList_some, true_iff]
-        exact ⟨(a, b0, c0), by simp, rfl⟩
+        exact Or.inr ⟨(a, b0, c0), by simp, rfl⟩
       · rw [hI d b hd']
         simp only [Option.toList_some, UnitDef]
+        apply or_congr_right
         constructor
         · rintro ⟨y, hy, hyd⟩
           exact ⟨y, List.mem_append_left _ hy, hyd⟩
@@ -139,7 +141,18 @@ theorem leads_loop0_spec (units : Slice (Usize × Usize × Usize)) (n : Usize)
       have hke : k.val = units.val.length := by omega
       refine ⟨hL, fun d b hd => ?_⟩
       rw [hI d b hd, hke, List.take_length]
-  · exact ⟨hi, hl, hinv⟩
+  · exact ⟨hi, rfl, hinv⟩
+
+/-- **`mark_units`**: the targets and the definitions of the units. -/
+theorem mark_units_spec (targets : Slice Bool) (units : Slice (Usize × Usize × Usize))
+    (T : Nat → Prop) (hU : ∀ x ∈ units.val, x.1.val < targets.val.length)
+    (hT : ∀ d b, targets.val[d]? = some b → (b = true ↔ T d)) :
+    eval.query.graph.mark_units targets units ⦃ r =>
+      r.val.length = targets.val.length ∧
+        ∀ d b, r.val[d]? = some b → (b = true ↔ T d ∨ UnitDef units.val d) ⦄ :=
+  mark_units_loop_spec units T targets 0#usize hU (by simp) (fun d b hd => by
+    rw [hT d b hd]
+    simp [UnitDef])
 
 /-! ## The pass over the edges of one definition -/
 
@@ -155,10 +168,10 @@ theorem leads_k_spec (edges : Slice (alloc.vec.Vec (eval.heap.Seg × Usize))) (d
     (L0 : List Bool) (hE : ∀ x ∈ v.val, x.2.val < L0.length) (hd : d.val < L0.length)
     (c0 : Bool) (leads : alloc.vec.Vec Bool) (c : Bool) (k : Usize) (hk : k.val ≤ v.val.length)
     (hs : KState L0 d.val c0 v.val k.val (leads.val, c)) :
-    eval.query.graph.leads_to_units_loop1_loop0_loop0 edges leads c d k ⦃ r =>
+    eval.query.graph.leads_to_loop0_loop0_loop0 edges leads c d k ⦃ r =>
       KState L0 d.val c0 v.val v.val.length (r.1.val, r.2) ⦄ := by
-  unfold eval.query.graph.leads_to_units_loop1_loop0_loop0
-    eval.query.graph.leads_to_units_loop1_loop0_loop0.body
+  unfold eval.query.graph.leads_to_loop0_loop0_loop0
+    eval.query.graph.leads_to_loop0_loop0_loop0.body
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec Bool × Bool × Usize) => v.val.length - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ v.val.length ∧ KState L0 d.val c0 v.val q.2.2.val (q.1.val, q.2.1))
@@ -230,10 +243,10 @@ theorem leads_d_spec (edges : Slice (alloc.vec.Vec (eval.heap.Seg × Usize))) (n
     (hE : ∀ (d : Nat) v, edges.val[d]? = some v → ∀ x ∈ v.val, x.2.val < edges.val.length)
     (L0 : List Bool) (hL0 : L0.length = n.val) (leads : alloc.vec.Vec Bool) (c : Bool) (d : Usize)
     (hd : d.val ≤ n.val) (hI : DInv edges.val U L0 d.val (leads.val, c)) :
-    eval.query.graph.leads_to_units_loop1_loop0 edges n leads c d ⦃ r =>
+    eval.query.graph.leads_to_loop0_loop0 edges n leads c d ⦃ r =>
       DInv edges.val U L0 n.val (r.1.val, r.2) ⦄ := by
-  unfold eval.query.graph.leads_to_units_loop1_loop0
-    eval.query.graph.leads_to_units_loop1_loop0.body
+  unfold eval.query.graph.leads_to_loop0_loop0
+    eval.query.graph.leads_to_loop0_loop0.body
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec Bool × Bool × Usize) => n.val - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ n.val ∧ DInv edges.val U L0 q.2.2.val (q.1.val, q.2.1))
@@ -298,7 +311,7 @@ theorem leads_d_spec (edges : Slice (alloc.vec.Vec (eval.heap.Seg × Usize))) (n
       exact ⟨hlen, hmono, hsound, hcnt, hch, hcl⟩
   · exact ⟨hd, hI⟩
 
-/-! ## `leads_to_units` -/
+/-! ## `leads_to` -/
 
 /-- The marks are closed back along the edges: a definition not marked has no edge to a marked
 one. -/
@@ -312,9 +325,9 @@ theorem leads_outer_spec (edges : Slice (alloc.vec.Vec (eval.heap.Seg × Usize))
     (hbase : ∀ j, j < n.val → U j → leads.val[j]? = some true)
     (hsound : ∀ j : Nat, leads.val[j]? = some true → LeadsE edges.val U j)
     (hcl : c = false → Closed edges.val leads.val) :
-    eval.query.graph.leads_to_units_loop1 edges n leads c ⦃ r =>
+    eval.query.graph.leads_to_loop0 edges n leads c ⦃ r =>
       r.val.length = n.val ∧ ∀ d b, r.val[d]? = some b → (b = true ↔ LeadsE edges.val U d) ⦄ := by
-  unfold eval.query.graph.leads_to_units_loop1 eval.query.graph.leads_to_units_loop1.body
+  unfold eval.query.graph.leads_to_loop0 eval.query.graph.leads_to_loop0.body
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec Bool × Bool) =>
       q.1.val.count false + (if q.2 then 1 else 0))
@@ -369,35 +382,26 @@ theorem leads_outer_spec (edges : Slice (alloc.vec.Vec (eval.heap.Seg × Usize))
       exact Option.some.inj this
   · exact ⟨hl, hbase, hsound, hcl⟩
 
-/-- **`leads_to_units`**: the marks of the definitions from which a definition of a unit is reached
-along the edges (`LeadsE`), one per definition. -/
-theorem leads_to_units_spec (edges : Slice (alloc.vec.Vec (eval.heap.Seg × Usize)))
-    (units : Slice (Usize × Usize × Usize))
-    (hE : ∀ (d : Nat) v, edges.val[d]? = some v → ∀ x ∈ v.val, x.2.val < edges.val.length)
-    (hU : ∀ x ∈ units.val, x.1.val < edges.val.length) :
-    eval.query.graph.leads_to_units edges units ⦃ r =>
-      r.val.length = edges.val.length ∧
-        ∀ d b, r.val[d]? = some b → (b = true ↔ LeadsE edges.val (UnitDef units.val) d) ⦄ := by
-  unfold eval.query.graph.leads_to_units
+/-- **`leads_to`**: the marks of the definitions from which a marked target is reached along the
+edges (`LeadsE`), one per definition. -/
+theorem leads_to_spec (edges : Slice (alloc.vec.Vec (eval.heap.Seg × Usize)))
+    (targets : alloc.vec.Vec Bool) (hl : targets.val.length = edges.val.length)
+    (hE : ∀ (d : Nat) v, edges.val[d]? = some v → ∀ x ∈ v.val, x.2.val < edges.val.length) :
+    eval.query.graph.leads_to edges targets ⦃ r =>
+      r.val.length = edges.val.length ∧ ∀ d b, r.val[d]? = some b →
+        (b = true ↔ LeadsE edges.val (fun j => targets.val[j]? = some true) d) ⦄ := by
+  unfold eval.query.graph.leads_to
   have hn : (Slice.len edges).val = edges.val.length := rfl
-  step with alloc.vec.from_elem_spec core.clone.CloneBool false (Slice.len edges) (by rfl) as
-    ⟨L0, hL0, hL0l⟩
-  step with leads_loop0_spec units (Slice.len edges) (by rw [hn]; exact hU) L0 0#usize
-    (by simp) (by rw [hL0]; simp) (fun d b hd => by
-      rw [hL0, List.getElem?_replicate] at hd
-      split at hd
-      · simp only [Option.some.injEq] at hd
-        subst hd
-        simp [UnitDef]
-      · cases hd) as ⟨L1, hL1l, hL1⟩
-  refine spec_mono (leads_outer_spec edges (Slice.len edges) (UnitDef units.val) hn hE L1 true
-    hL1l (fun j hj hu => ?_) (fun j hj => .here ((hL1 j true hj).mp rfl))
+  have hne : ¬ ((alloc.vec.Vec.len targets != Slice.len edges) = true) := by
+    simp only [bne_iff_ne, ne_eq, not_not]
+    apply UScalar.eq_of_val_eq
+    simp [hl, hn]
+  simp only [hne, massert]
+  simp only [Bool.false_eq_true, not_false_eq_true, ↓reduceIte, bind_ok]
+  refine spec_mono (leads_outer_spec edges (Slice.len edges) (fun j => targets.val[j]? = some true)
+    hn hE targets true (by rw [hl, hn]) (fun j _ hu => hu) (fun j hj => .here hj)
     (fun h => absurd h (by simp))) ?_
-  · have hjL : j < L1.val.length := by omega
-    rw [List.getElem?_eq_getElem hjL] at ⊢
-    have := (hL1 j _ (List.getElem?_eq_getElem hjL)).mpr hu
-    rw [this]
-  · rintro r ⟨h1, h2⟩
-    exact ⟨by rw [h1, hn], h2⟩
+  rintro r ⟨h1, h2⟩
+  exact ⟨by rw [h1, hn], h2⟩
 
 end Lemma.Link.QueryWorld

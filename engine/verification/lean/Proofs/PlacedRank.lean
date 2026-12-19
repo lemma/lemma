@@ -21,7 +21,7 @@ theorem not_term_of_bodyOp {c : Ctx} {Φ : Frame} {e l b : Expr} (hb : e.bodyOp?
 
 /-- A part, in its frame, of a framed and ranked place is framed and ranked, when it is framed. -/
 theorem framedR_part {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
-    {e p : Expr} (hF : FramedR c A ⟨Φ, e⟩) (hp : p ∈ e.framedParts) (hG : FramedGFor .structural c A ⟨Φ, p⟩) :
+    {e p : Expr} (hF : FramedR c A ⟨Φ, e⟩) (hp : p ∈ e.framedParts) (hG : FramedG c A ⟨Φ, p⟩) :
     FramedR c A ⟨Φ, p⟩ := by
   unfold Expr.framedParts at hp
   rcases hb : e.bodyOp? with _ | ⟨l, bd⟩
@@ -50,7 +50,7 @@ theorem placedRank_ind {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {e
     PlacedInd c es (fun π => PlacedIn c es π ∧ FramedR c A π)
       (fun v => PlacedInValue c es v ∧ ∃ (S : Frame → Prop) (κ : Place),
         (∀ Ψ, S Ψ → FrameClosed c A S Ψ) ∧ ValRk c A S κ v) := by
-  have hG := PlacedFramed.of_sound (infraFor .structural) hS hA
+  have hG := PlacedFramed.of_sound (infra) hS hA
     (OkO.sound fun π o ho => (hM π o ho).2.1)
     (fun hi _ r hr => (step_reads_framedR hM (step_full hA hi) r hr).1)
   refine
@@ -106,8 +106,8 @@ theorem placedRank_ind {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {e
   · intro j D m hQ hD hm
     obtain ⟨hQ1, S, κ, hcl, hV⟩ := hQ
     have hpi : PlacedIn c es ⟨j.frame m.label, m.expr⟩ := .inst hQ1 rfl hD hm
-    have hi : InstTyFor .structural c.prog A j := by
-      rcases hG.holdsV hA hQ1 with ⟨Φ, T, n, hV'⟩ | ⟨q, hq⟩
+    have hi : InstTy c.prog A j := by
+      rcases hG.holdsV hA hQ1 with ⟨Φ, T, hV'⟩ | ⟨q, hq⟩
       · cases hV' with
         | scalar h' => exact absurd h' (by simp [Value.OfElem])
         | inst hi _ => exact hi
@@ -125,10 +125,10 @@ theorem placedRank_ind {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {e
       cases hV with
       | inst h hr => exact ⟨h, hr⟩
     have hR : FrameRk c A j.sizeFrame := ⟨S, hs, hcl⟩
-    have hocc : OccR c.prog A j.definition ⟨j.definition, []⟩ [] []
-        j.sizeFrame.operators j.sizeFrame.owner (.sizeOf t.measure r.name) (.node 0 0 0 0 []) :=
+    have hocc : OccR c.prog A j.definition ⟨j.definition, []⟩ []
+        j.sizeFrame.operators j.sizeFrame.owner (.sizeOf t.measure r.name) (.node 0 0 []) :=
       OccR.sizeOf hD ht hr
-    exact ⟨hpi, hG.holds hA hpi, ⟨_, _, j.definition, _, _, _, _, rfl, hocc, ⟨rfl, rfl⟩⟩,
+    exact ⟨hpi, hG.holds hA hpi, ⟨_, _, j.definition, _, _, _, rfl, hocc, ⟨rfl, rfl⟩⟩,
       frameRk_tiedTy hR _, hR⟩
 
 /-- Every place of `PlacedIn` is framed and ranked, in an answer whose memo holds framed and ranked

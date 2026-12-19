@@ -9,14 +9,14 @@ to it).
 
 - `EwX`, `ewVal`: the four operators and their operations on the values of the element places.
 - `ew_exact`: the outcomes of the abstract step are those of the strict operation over the element
-  places, within the depth limit, and it reads the list and the element places exactly when it has
+  places, and it reads the list and the element places exactly when it has
   one (`filter_exact` .. `product_exact`).
 - `ew_step`: over a memo with the list at its place, the concrete step reads the list and the
   element places and applies the operation.
 - The fold lemmas of `RustSearchFold.lean` with that form of the outcomes in place of `OpRule`
   (`ew_empty_none`, `ew_top_exact`, `ew_noPresent`, `ew_fin_exact`, `ew_union`).
 - `witOutF_ew`: the search in the mode `values` with the fixed entry of the list gives the outcomes
-  of the operation on the values of the element places, within the depth limit. -/
+  of the operation on the values of the element places. -/
 
 @[expose] public section
 
@@ -27,7 +27,7 @@ namespace AbsStep
 open Classical
 open QueryDepthW Family Decide RecordJoin
 
-variable {w : World}
+variable {w : Late.World}
 
 /-! ## The four operators -/
 
@@ -49,14 +49,13 @@ theorem ewX_notElement {Φ : Frame} {x l e : Expr} (hx : EwX x l e) : ¬ (⟨Φ,
 /-- **The outcomes and the reads of the abstract step** at an operator of `EwX` over the one list
 `v` of its list place. -/
 theorem ew_exact {Φ : Frame} {x l e : Expr} (hx : EwX x l e) {v : Value} {ts : List Thunk}
-    (hpin : ∀ o, MayOut w ⟨Φ, l⟩ o ↔ o = .val v) (hv : v.asList? = some ts)
+    (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v) (hv : v.asList? = some ts)
     (hch : ¬ w.Changes ⟨Φ, l⟩) :
     (∀ o, StepOut w ⟨Φ, x⟩ o ↔
-      Out w (elementPlaces x Φ ts e) (fun os => strict os (ewVal w.ctx Φ ts x)) o ∧
-        o.DepthLE w.depthLimit) ∧
-    ∀ r, (∃ M rs o, AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs ∧ r ∈ rs) ↔
-      (∃ o, Out w (elementPlaces x Φ ts e) (fun os => strict os (ewVal w.ctx Φ ts x)) o ∧
-        o.DepthLE w.depthLimit) ∧ (r = ⟨Φ, l⟩ ∨ r ∈ elementPlaces x Φ ts e) := by
+      Out w (elementPlaces x Φ ts e) (fun os => strict os (ewVal w.ctx Φ ts x)) o) ∧
+    ∀ r, (∃ M rs o, Late.AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs ∧ r ∈ rs) ↔
+      (∃ o, Out w (elementPlaces x Φ ts e) (fun os => strict os (ewVal w.ctx Φ ts x)) o) ∧
+        (r = ⟨Φ, l⟩ ∨ r ∈ elementPlaces x Φ ts e) := by
   rcases hx with rfl | ⟨dir, rfl⟩ | ⟨ty, rfl⟩ | rfl
   · exact filter_exact hpin hv hch
   · exact sort_exact hpin hv hch
@@ -180,25 +179,25 @@ variable {π : Place} {ps : List Place} {op : List Outcome → Option Outcome}
   {f : List Value → Option Outcome} {R : Place → ARec}
 
 /-- **Empty**: an element place with no outcome gives no outcome. -/
-theorem ew_empty_none (hO : ∀ o, StepOut w π o ↔ Out w ps op o ∧ o.DepthLE w.depthLimit)
-    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
+theorem ew_empty_none (hO : ∀ o, StepOut w π o ↔ Out w ps op o)
+    (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ))
     (he : (ps.map fun ρ => (R ρ).rep).any ARep.isEmptyB = true) (o : Outcome) :
     ¬ StepOut w π o := by
   obtain ⟨ρ, hρ, hb⟩ := (any_map_iff _).mp he
   intro ho
-  exact fold_empty hρ (fun x hx => (rep_isEmpty (hA ρ hρ)).mp hb ⟨x, hx⟩) o ((hO o).mp ho).1
+  exact fold_empty hρ (fun x hx => (rep_isEmpty (hA ρ hρ)).mp hb ⟨x, hx⟩) o ((hO o).mp ho)
 
 /-- **Top**: over element places with outcomes, a `Top` one makes the operator `Top` with no
 parts, its values being rigid or lists. -/
-theorem ew_top_exact (hO : ∀ o, StepOut w π o ↔ Out w ps op o ∧ o.DepthLE w.depthLimit)
-    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hS : StrictLike ps op f)
+theorem ew_top_exact (hO : ∀ o, StepOut w π o ↔ Out w ps op o)
+    (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ)) (hS : StrictLike ps op f)
     (hrig : ∀ v, StepOut w π (.val v) → v.Rigid ∨ v.IsListLike)
     (he : (ps.map fun ρ => (R ρ).rep).any ARep.isEmptyB = false)
     (ht : (ps.map fun ρ => (R ρ).rep).any ARep.isTop = true) :
     Exact (Clo (StepOut w π)) topR ∧ ∃ o, StepOut w π o := by
   obtain ⟨ρ, hρ, hb⟩ := (any_map_iff _).mp ht
-  obtain ⟨o, ho, hp, hd⟩ := fold_top hS (fold_some hA he) hρ ((rep_isTop (hA ρ hρ)).mp hb)
-  have hso : StepOut w π o := (hO o).mpr ⟨ho, hd⟩
+  obtain ⟨o, ho, hp⟩ := fold_top hS (fold_some hA he) hρ ((rep_isTop (hA ρ hρ)).mp hb)
+  have hso : StepOut w π o := (hO o).mpr ho
   refine ⟨mkTop (Or.inl ⟨o, hso, hp⟩) rfl ?_ ?_ (fun v hv => by simp [AParts.empty] at hv), o, hso⟩
   · intro j
     simp only [AParts.empty, List.not_mem_nil, iff_false]
@@ -214,13 +213,13 @@ theorem ew_top_exact (hO : ∀ o, StepOut w π o ↔ Out w ps op o ∧ o.DepthLE
     · exact hl h2
 
 /-- **No `present` source** when no element place is `Top`. -/
-theorem ew_noPresent (hO : ∀ o, StepOut w π o ↔ Out w ps op o ∧ o.DepthLE w.depthLimit)
-    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hS : StrictLike ps op f)
+theorem ew_noPresent (hO : ∀ o, StepOut w π o ↔ Out w ps op o)
+    (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ)) (hS : StrictLike ps op f)
     (hf : ∀ vs o, f vs = some o → ¬ o.HasPresent)
     (ht : (ps.map fun ρ => (R ρ).rep).any ARep.isTop = false) {o : Outcome} (ho : StepOut w π o) :
     ¬ o.HasPresent := by
   intro hp
-  obtain ⟨ρ, hρ, hm⟩ := fold_present hS hf ((hO o).mp ho).1 hp
+  obtain ⟨ρ, hρ, hm⟩ := fold_present hS hf ((hO o).mp ho) hp
   have h1 := (rep_isTop (hA ρ hρ)).mpr hm
   have h2 : (ps.map fun ρ => (R ρ).rep).any ARep.isTop = true :=
     (any_map_iff _).mpr ⟨ρ, hρ, h1⟩
@@ -228,8 +227,8 @@ theorem ew_noPresent (hO : ∀ o, StepOut w π o ↔ Out w ps op o ∧ o.DepthLE
   cases h2
 
 /-- The rep of the final flag: exact for `FinOut`. -/
-theorem ew_fin_exact (hO : ∀ o, StepOut w π o ↔ Out w ps op o ∧ o.DepthLE w.depthLimit)
-    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hS : StrictLike ps op f)
+theorem ew_fin_exact (hO : ∀ o, StepOut w π o ↔ Out w ps op o)
+    (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ)) (hS : StrictLike ps op f)
     (hf : ∀ vs o, f vs = some o → ¬ o.HasPresent)
     (he : (ps.map fun ρ => (R ρ).rep).any ARep.isEmptyB = false)
     (ht : (ps.map fun ρ => (R ρ).rep).any ARep.isTop = false) :
@@ -242,8 +241,7 @@ theorem ew_fin_exact (hO : ∀ o, StepOut w π o ↔ Out w ps op o ∧ o.DepthLE
     obtain ⟨ρ, hρ, x, hx, hxn⟩ := (fold_fin_iff hA ht).mp hfin
     obtain ⟨o, ho, hon⟩ := (fold_violation hS (fold_some hA he)).mpr
       (Or.inl ⟨ρ, hρ, x, hx, hxn⟩)
-    have hd : o.DepthLE w.depthLimit := depth_noValue hon _
-    have hso : StepOut w π o := (hO o).mpr ⟨ho, hd⟩
+    have hso : StepOut w π o := (hO o).mpr ho
     have hnp : ∀ o, FinOut w π true o → ¬ o.HasPresent := fun o h =>
       ew_noPresent hO hA hS hf ht h.2.1
     have hnv : ∀ v, ¬ FinOut w π true (.val v) := fun v h => h.2.2 v rfl
@@ -258,30 +256,29 @@ theorem ew_fin_exact (hO : ∀ o, StepOut w π o ↔ Out w ps op o ∧ o.DepthLE
       (fun v hv => by simp [AParts.empty] at hv)
 
 /-- **The outcomes**, when no element place is `Top`: the violations of the element places and the
-outcomes of the values within the depth limit. -/
-theorem ew_union (hO : ∀ o, StepOut w π o ↔ Out w ps op o ∧ o.DepthLE w.depthLimit)
-    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hS : StrictLike ps op f)
+outcomes of the values. -/
+theorem ew_union (hO : ∀ o, StepOut w π o ↔ Out w ps op o)
+    (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ)) (hS : StrictLike ps op f)
     (ht : (ps.map fun ρ => (R ρ).rep).any ARep.isTop = false) (o : Outcome) :
     StepOut w π o ↔ Union (FinOut w π ((ps.map fun ρ => (R ρ).rep).any ARep.isFin))
-      (fun o => ValOut w ps f o ∧ o.DepthLE w.depthLimit) o := by
+      (ValOut w ps f) o := by
   constructor
   · intro ho
-    obtain ⟨hout, hd⟩ := (hO o).mp ho
-    rcases fold_cases hS hout with hv | ⟨hon, ρ, hρ, x, hx, hxn⟩
-    · exact Or.inr ⟨hv, hd⟩
+    rcases fold_cases hS ((hO o).mp ho) with hv | ⟨hon, ρ, hρ, x, hx, hxn⟩
+    · exact Or.inr hv
     · exact Or.inl ⟨(fold_fin_iff hA ht).mpr ⟨ρ, hρ, x, hx, hxn⟩, ho, hon⟩
-  · rintro (⟨-, ho, -⟩ | ⟨⟨M, vs, hg, hV, hfv⟩, hd⟩)
+  · rintro (⟨-, ho, -⟩ | ⟨M, vs, hg, hV, hfv⟩)
     · exact ho
-    · exact (hO o).mpr ⟨⟨M, ⟨_, hg, by rw [hS.vals]; exact hfv⟩, hV⟩, hd⟩
+    · exact (hO o).mpr ⟨M, ⟨_, hg, by rw [hS.vals]; exact hfv⟩, hV⟩
 
 /-- Whether the operator has an outcome, when no element place is empty or `Top`: an element place
 may be a violation, or the values give one. -/
-theorem ew_any_iff (hO : ∀ o, StepOut w π o ↔ Out w ps op o ∧ o.DepthLE w.depthLimit)
-    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hS : StrictLike ps op f)
+theorem ew_any_iff (hO : ∀ o, StepOut w π o ↔ Out w ps op o)
+    (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ)) (hS : StrictLike ps op f)
     (he : (ps.map fun ρ => (R ρ).rep).any ARep.isEmptyB = false)
     (ht : (ps.map fun ρ => (R ρ).rep).any ARep.isTop = false) :
     (∃ o, StepOut w π o) ↔ (ps.map fun ρ => (R ρ).rep).any ARep.isFin = true ∨
-      ∃ o, ValOut w ps f o ∧ o.DepthLE w.depthLimit := by
+      ∃ o, ValOut w ps f o := by
   constructor
   · rintro ⟨o, ho⟩
     rcases (ew_union hO hA hS ht o).mp ho with ⟨h, -⟩ | h
@@ -291,7 +288,7 @@ theorem ew_any_iff (hO : ∀ o, StepOut w π o ↔ Out w ps op o ∧ o.DepthLE w
     · obtain ⟨ρ, hρ, x, hx, hxn⟩ := (fold_fin_iff hA ht).mp hfin
       obtain ⟨o, ho, hon⟩ := (fold_violation hS (fold_some hA he)).mpr
         (Or.inl ⟨ρ, hρ, x, hx, hxn⟩)
-      exact ⟨o, (hO o).mpr ⟨ho, depth_noValue hon _⟩⟩
+      exact ⟨o, (hO o).mpr ho⟩
     · exact ⟨o, (ew_union hO hA hS ht o).mpr (Or.inr h)⟩
 
 end Ew
@@ -322,16 +319,15 @@ theorem extOf_ewF {ρ : Place} {v : Value} {M : Memo} :
     · cases hx
 
 /-- **The search in the mode `values`** with the fixed entry of the list, over element places that
-are not `Top`: its outcomes are those of the operation on the values of the element places, within
-the depth limit. -/
+are not `Top`: its outcomes are those of the operation on the values of the element places, . -/
 theorem witOutF_ew {π ρ : Place} {ps : List Place} {op : List Outcome → Option Outcome}
     {f : List Value → Option Outcome} {R : Place → ARec} {v : Value}
     (hρ : ρ ∉ ps) (hel : ¬ π.IsElement)
     (hstep : ∀ M rs o, M ρ = some (.val v) →
       (Step w.ctx M π rs o ↔ rs = ρ :: ps ∧ ∃ os, Gets M ps os ∧ op os = some o))
-    (hS : StrictLike ps op f) (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
+    (hS : StrictLike ps op f) (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ))
     (ht : (ps.map fun ρ => (R ρ).rep).any ARep.isTop = false) (o : Outcome) :
-    Lemma.Link.QuerySearch.WitOutF w R .values (ewF ρ v) π o ↔ ValOut w ps f o ∧ o.DepthLE w.depthLimit := by
+    Lemma.Link.QuerySearch.WitOutF w R .values (ewF ρ v) π o ↔ ValOut w ps f o := by
   have hnt : ∀ ρ ∈ ps, ∀ p, (R ρ).rep ≠ .top p := by
     intro ρ hρ p hp
     have := fold_notTop ht ρ hρ
@@ -343,18 +339,18 @@ theorem witOutF_ew {π ρ : Place} {ps : List Place} {op : List Outcome → Opti
     have : ρ ≠ r := fun h => hρ (h ▸ hr)
     simp [this]
   constructor
-  · rintro ⟨-, M, rs, hF, hW, -, hs, hd⟩
+  · rintro ⟨-, M, rs, hF, hW, -, hs⟩
     have hM := extOf_ewF.mp hF
     obtain ⟨rfl, os, hg, hop⟩ := (hstep M rs o hM).mp hs
-    refine ⟨(fold_values hS w.ctx hA hnt o).mpr ⟨M, fun r hr => ?_, os, hg, hop⟩, hd⟩
+    refine (fold_values hS w.ctx hA hnt o).mpr ⟨M, fun r hr => ?_, os, hg, hop⟩
     obtain ⟨x, hx⟩ := gets_mem_left hg hr
     exact ⟨x, hx, hW r (List.mem_cons_of_mem _ hr) (hne r hr) x hx⟩
-  · rintro ⟨hv, hd⟩
+  · intro hv
     obtain ⟨M, hW, os, hg, hop⟩ := (fold_values hS w.ctx hA hnt o).mp hv
     have hg' := gets_congr (M' := setM M ρ (.val v)) hg
       (fun r hr => setM_ne _ (fun h => hρ (h ▸ hr)))
     refine ⟨hel, setM M ρ (.val v), ρ :: ps, extOf_ewF.mpr (setM_at _ _ _), ?_, ?_,
-      (hstep _ _ o (setM_at _ _ _)).mpr ⟨rfl, os, hg', hop⟩, hd⟩
+      (hstep _ _ o (setM_at _ _ _)).mpr ⟨rfl, os, hg', hop⟩⟩
     · intro r hr hn x hx
       have hr' : r ∈ ps := by
         rcases List.mem_cons.mp hr with rfl | h

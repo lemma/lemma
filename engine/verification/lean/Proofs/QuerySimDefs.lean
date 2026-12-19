@@ -1,15 +1,18 @@
 module
 public import Proofs.QueryDone
 public import Proofs.QueryStepFacts
+public import Proofs.QuerySited
 
 /-! The definitions of the simulation of one world in another: what a place,
 a frame, an instance, a thunk, a value and an outcome of a source world may become in a target world,
 what it is for an outcome to be covered there, and what the two worlds must have in common.
 
 A source world `w₁` is followed in a target world `w₂` over related places: a position of an element
-of a list that may have a `present` source in the target becomes the position `0`, the row at a
-position of a list that the target request does not give becomes the row at the position `0`, and
-everything else stays. A value relates to a value of the same shape; a violation relates to a
+of a list that may have a `present` source in the target becomes the position `0`, the path of a row
+of a list that the target request does not give becomes the path of the rows that a request may yet
+give (`rowPath`), and everything else stays; in a target whose requests give no rows, such a row is
+on a path that stands for the path of no site. A value relates to a value of the same shape; a
+violation relates to a
 violation, keeping a `present` source. An outcome of the source is covered at a target place when the
 place may have a related outcome, or, for a list, when the place may have a `present` source and its
 elements are covered by what its lists may hold (`ElemFrom`), or, for a range that holds such a list,
@@ -24,19 +27,24 @@ open Classical
 
 /-! ## Keys -/
 
-/-- A key of the source and the key it may become in the target request `c`: every part stays,
-the position of a row of a list that `c` does not give becomes `0`, and so does a position after an
-application or a position of the source (the position of an element in the path of an application),
-whatever the part before it becomes, so that the positions of nested elements may all become `0`. -/
-inductive Key.Gen (c : Ctx) : Key → Key → Prop where
-  | nil : Key.Gen c [] []
-  | same {p p' : Key} {s : Segment} (h : Key.Gen c p p') : Key.Gen c (p ++ [s]) (p' ++ [s])
-  | row {p p' : Key} {l j : Nat} (h : Key.Gen c p p') (hj : 1 ≤ j)
-      (hn : c.req (p' ++ [.label l]) = none) :
-      Key.Gen c (p ++ [.label l, .position j]) (p' ++ [.label l, .position 0])
-  | elem {p p' : Key} {s s' : Segment} {j : Nat} (h : Key.Gen c (p ++ [s]) (p' ++ [s']))
+/-- A key of the source and the key it may become in the target world `w`: every part stays; the
+path of a row of a list that the request of `w` does not give becomes the path of the rows that a
+request may yet give (`rowPath`), whatever list the row is of and however deep, and in a world
+whose requests give no rows (`World.Rows`) only when the path of the row stands for the path of no
+site; and a position after an application or a position of the source (the position of an element
+in the path of an application) becomes `0`, whatever the part before it becomes, so that the
+positions of nested elements may all become `0`. -/
+inductive Key.Gen (w : World) : Key → Key → Prop where
+  | nil : Key.Gen w [] []
+  | same {p p' : Key} {s : Segment} (h : Key.Gen w p p') : Key.Gen w (p ++ [s]) (p' ++ [s])
+  | row {p : Key} {l j : Nat} (hj : 1 ≤ j)
+      (hns : ¬ w.Rows → ∀ p' d, Key.Matches (p ++ [.label l, .position j]) p' →
+        w.ctx.evidence.site p' ≠ some d)
+      (hn : w.ctx.req (p ++ [.label l]) = none) :
+      Key.Gen w (p ++ [.label l, .position j]) rowPath
+  | elem {p p' : Key} {s s' : Segment} {j : Nat} (h : Key.Gen w (p ++ [s]) (p' ++ [s']))
       (hs : (∃ n : Nat, s = .application n) ∨ ∃ k : Nat, s = .position k) (hj : 1 ≤ j) :
-      Key.Gen c (p ++ [s, .position j]) (p' ++ [s', .position 0])
+      Key.Gen w (p ++ [s, .position j]) (p' ++ [s', .position 0])
 
 /-! ## Values, thunks, instances, frames and outcomes -/
 
@@ -71,7 +79,7 @@ inductive TRel (w : World) : Thunk → Thunk → Prop where
 definition, a path it may become, and related arguments for the same members. -/
 inductive IRel (w : World) : Instance → Instance → Prop where
   | same {i : Instance} : IRel w i i
-  | mk {d : Nat} {p p' : Key} {args args' : List (Nat × Thunk)} (hp : Key.Gen w.ctx p p')
+  | mk {d : Nat} {p p' : Key} {args args' : List (Nat × Thunk)} (hp : Key.Gen w p p')
       (hl : args.length = args'.length)
       (hm : ∀ (k : Nat) a a', args[k]? = some a → args'[k]? = some a' → a.1 = a'.1)
       (h : ∀ (k : Nat) a a', args[k]? = some a → args'[k]? = some a' → TRel w a.2 a'.2) :
@@ -158,27 +166,34 @@ def ReadsCov (w₁ w₂ : World) (M : Memo) (rs : List Place) : Prop :=
 
 /-! ## The two worlds -/
 
-/-- What the source and the target worlds have in common: the program, precision and annotations,
-a planned program, requests that a plan accepts, and keys that may yet be supplied that a request
-can supply and does not; a key that the target may yet supply while its request supplies some key is
-of a member with no fallback; the target makes rows on every path that the source does, and the
-source request is one that a plan within the target's limit of rows accepts; the source nests no
-deeper than the target, and a place changes in either world only when it may have a `present`
-source there (`World.IsFix`). -/
-structure SimWorlds (w₁ w₂ : World) : Prop where
+/-- What the source and the target worlds have in common, with the keys `O₁` and `O₂` that their
+requests may yet supply: the program, precision and annotations, a planned program, requests that a
+plan accepts, and keys that may yet be supplied that a request can supply and does not; a key that
+the target may yet supply while its request supplies some key is of a member with no fallback. A
+member that the source may yet supply is at a key that it may yet supply (`sup₁`). The target may
+yet supply the member of a frame that a source frame becomes, when the key of the source matches a
+key that the target may yet supply, the source frame being at the site of its path when the requests
+of the target may give rows (`sup₂`); and no key that a target whose requests give no rows may yet
+supply is the key of a list (`nolist₂`). A place changes in either world only when it may have a
+`present` source there (`World.IsFix`). -/
+structure SimWorlds (w₁ w₂ : World) (O₁ O₂ : Key → Prop) : Prop where
   prog : w₁.ctx.prog = w₂.ctx.prog
   δ : w₁.ctx.δ = w₂.ctx.δ
   ann : w₁.ctx.ann = w₂.ctx.ann
-  planned : ∃ L, Planned w₂.ctx.prog w₂.ctx.ann L
-  intake₁ : ∃ N, w₁.ctx.Intake N
-  intake₂ : ∃ N, w₂.ctx.Intake N
-  open₁ : ∀ k, w₁.Open k → w₁.ctx.req k = none ∧ w₁.ctx.evidence.KeyOf w₁.ctx.prog k
-  open₂ : ∀ k, w₂.Open k → w₂.ctx.req k = none ∧ w₂.ctx.evidence.KeyOf w₂.ctx.prog k
-  pend₂ : ∀ k k' rv, w₂.Open k → w₂.ctx.req k' = some rv →
+  planned : Planned w₂.ctx.prog w₂.ctx.ann
+  intake₁ : w₁.ctx.Intake
+  intake₂ : w₂.ctx.Intake
+  open₁ : ∀ k, O₁ k → w₁.ctx.req k = none ∧ w₁.ctx.evidence.KeyOf w₁.ctx.prog k
+  open₂ : ∀ k, O₂ k → w₂.ctx.req k = none ∧ w₂.ctx.evidence.KeyOf w₂.ctx.prog k
+  pend₂ : ∀ k k' rv, O₂ k → w₂.ctx.req k' = some rv →
     w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k
-  rows : w₁.rowLimit ≤ w₂.rowLimit
-  intakeR : w₁.ctx.Intake w₂.rowLimit
-  depth : w₁.depthLimit ≤ w₂.depthLimit
+  sup₁ : ∀ Φ l, w₁.Supplies Φ l → ∃ k, Key.Matches (Φ.keyOf l) k ∧ O₁ k
+  sup₂ : ∀ {Φ₁ Φ₂ : Frame} {l : Nat} {K : Key}, FRel w₂ Φ₁ Φ₂ →
+    (w₂.Rows → Ren.MS w₁.ctx.evidence Φ₁.instance.definition Φ₁.instance.path) →
+    Φ₂.instance.argument l = none → Key.Matches (Φ₁.keyOf l) K → O₂ K → w₂.Supplies Φ₂ l
+  nolist₂ : ¬ w₂.Rows → ∀ {K p : Key} {l d : Nat} {D : Definition} {m : MemberDecl} {E : Elem},
+    O₂ K → K = p ++ [.label l] → w₂.ctx.evidence.site p = some d →
+    w₂.ctx.prog.definitions[d]? = some D → D.member l = some m → m.ty ≠ .list E
   fix₁ : ∀ ρ, w₁.Changes ρ → MayBePresent w₁ ρ
   fix₂ : ∀ ρ, w₂.Changes ρ → MayBePresent w₂ ρ
 
@@ -186,9 +201,9 @@ structure SimWorlds (w₁ w₂ : World) : Prop where
 
 /-- The two worlds agree on a key: a key the source may yet supply the target may too, and the
 target request supplies what the source request does, or the target may yet supply it. -/
-def KeyAgree (w₁ w₂ : World) (K : Key) : Prop :=
-  (w₁.Open K → w₂.Open K) ∧
-    (w₁.ctx.req K = w₂.ctx.req K ∨ (w₂.ctx.req K = none ∧ w₂.Open K))
+def KeyAgree (w₁ w₂ : World) (O₁ O₂ : Key → Prop) (K : Key) : Prop :=
+  (O₁ K → O₂ K) ∧
+    (w₁.ctx.req K = w₂.ctx.req K ∨ (w₂.ctx.req K = none ∧ O₂ K))
 
 /-- The keys whose request values the rule of a `given` of the world consults: the keys its key
 matches, and the keys of the lists whose rows a value supplied for one of them names. -/
@@ -212,13 +227,17 @@ inductive World.Dep (w : World) (π : Place) : Place → Prop where
   | elem {ρ : Place} {e : Expr} {Ψ : Frame} (h : World.Dep w π ρ)
       (ht : ElemFrom w ρ (.pending e Ψ)) : World.Dep w π ⟨Ψ, e⟩
 
-/-- The two worlds agree on the keys that the rule of a source place consults. -/
-def LocalAgree (w₁ w₂ : World) (π : Place) : Prop :=
-  ∀ K, w₁.Consults π K → KeyAgree w₁ w₂ K
+/-- The two worlds agree on the keys that the rule of a source place consults, and, when the
+requests of the target may give rows, the frame of the place is at the site of its path: every site
+that the path of its instance stands for has the definition of the instance (`Ren.MS`). -/
+structure LocalAgree (w₁ w₂ : World) (O₁ O₂ : Key → Prop) (π : Place) : Prop where
+  keys : ∀ K, w₁.Consults π K → KeyAgree w₁ w₂ O₁ O₂ K
+  sited : w₂.Rows → Ren.MS w₁.ctx.evidence π.frame.instance.definition π.frame.instance.path
 
-/-- The two worlds agree on the keys that the source consults for what a place may be. -/
-def SimAgree (w₁ w₂ : World) (π : Place) : Prop :=
-  ∀ ρ, World.Dep w₁ π ρ → LocalAgree w₁ w₂ ρ
+/-- The two worlds agree on the keys that the source consults for what a place may be, at places in
+frames at the sites of their paths when the requests of the target may give rows. -/
+def SimAgree (w₁ w₂ : World) (O₁ O₂ : Key → Prop) (π : Place) : Prop :=
+  ∀ ρ, World.Dep w₁ π ρ → LocalAgree w₁ w₂ O₁ O₂ ρ
 
 /-! ## The groups of the rules of places -/
 

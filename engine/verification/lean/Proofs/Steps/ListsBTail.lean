@@ -138,7 +138,7 @@ theorem ewTail_filter {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (reads1 : alloc.vec.Vec eval.outcome.Place) (ts' : List Thunk) (xs : List Value)
     (hts : List.Forall₂ (ThunkRep ctx.program.exprs.nodes.val heap) (ids ts) ts')
     (hvs : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap) (ids vs) xs)
-    (hlen : ts'.length ≤ 2 ^ 30) :
+    (hlen : ts'.length ≤ (Usize.max / 64)) :
     ewTail ctx heap place eval.steps_lists.Kind.Filter ts vs reads1 ⦃ r =>
       ∃ o heap3, r = (eval.outcome.Stepped.Done reads1 o, heap3) ∧
         OutcomeRep ctx.program.exprs.nodes.val heap3 o
@@ -149,7 +149,7 @@ theorem ewTail_filter {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   dsimp only
   rw [hk]
   simp only [Std.bind_ok]
-  have hl30 : kept.val.length ≤ 2 ^ 30 := by
+  have hl30 : kept.val.length ≤ (Usize.max / 64) := by
     have h1 := hkr.length_eq
     simp only [ids, List.length_map] at h1
     have h2 : (keep ts' xs).length ≤ ts'.length := by
@@ -170,7 +170,7 @@ theorem ewTail_sort {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (reads1 : alloc.vec.Vec eval.outcome.Place) (ts' : List Thunk) (xs : List Value)
     (hts : List.Forall₂ (ThunkRep ctx.program.exprs.nodes.val heap) (ids ts) ts')
     (hvs : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap) (ids vs) xs)
-    (hlen : ts'.length ≤ 2 ^ 30) (hK : ∃ K : Elem, K.Ordered ∧ ∀ x ∈ xs, x.OfElem K) :
+    (hlen : ts'.length ≤ (Usize.max / 64)) (hK : ∃ K : Elem, K.Ordered ∧ ∀ x ∈ xs, x.OfElem K) :
     ewTail ctx heap place (eval.steps_lists.Kind.Sort desc) ts vs reads1 ⦃ r =>
       ∃ o heap3, r = (eval.outcome.Stepped.Done reads1 o, heap3) ∧
         OutcomeRep ctx.program.exprs.nodes.val heap3 o
@@ -181,7 +181,7 @@ theorem ewTail_sort {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   dsimp only
   rw [hk]
   simp only [Std.bind_ok]
-  have hl30 : sorted.val.length ≤ 2 ^ 30 := by
+  have hl30 : sorted.val.length ≤ (Usize.max / 64) := by
     have h1 := hkr.length_eq
     simp only [ids, List.length_map] at h1
     have h2 := lb_sortThunks_length desc ts' xs
@@ -205,9 +205,8 @@ theorem fold_room {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   omega
 
 theorem fold_dimensions {op : Op} {T : Elem} {xs : List Value} (side : FoldSide op T xs) :
-    ∀ x : Value, x.OfElem T → F1.DimensionRoom x := by
-  obtain ⟨P, small, ty⟩ := side.2.1.2
-  exact F1.dimensionRoom_of_plan small ty
+    ∀ x : Value, x.OfElem T → F1.DimensionRoom x :=
+  fun x _ => F1.dimensionRoom x
 
 /-- The tail of `sum`. -/
 theorem ewTail_sum {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}

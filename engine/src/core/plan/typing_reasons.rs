@@ -13,7 +13,6 @@
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{MeasureDecl, Node, Program};
 use crate::ir::syntax::{same_ids, Elem, Ty};
-use crate::plan::bound::{counts, LARGEST};
 use crate::plan::measures::{
     dim_wide, distinct_labels, distinct_tables, factor_count, factor_exponent, factor_measure,
     find_member, is_own, key_parts, linked, made_of_itself, only_last_range, wide_within,
@@ -37,14 +36,6 @@ fn report(spot: Spot, reason: Reason, secondary: bool) -> Report {
         reason,
         secondary,
     }
-}
-
-/// The program has more occurrences than `largest`: of expressions and scopes, or of list operators
-/// with a body (`Program.TooManyOccurrences`). Of such a program the reasons that carry a path in an
-/// expression are not reported.
-fn too_many_occurrences(program: &Program, shared: &Shared) -> bool {
-    let (expressions, scopes) = counts(program, &shared.occs);
-    expressions > LARGEST as u128 || scopes > LARGEST as u128
 }
 
 /// `Spot.Fails .typing .program`.
@@ -376,7 +367,6 @@ fn declared_reasons(program: &Program, spot: Spot, d: usize, mi: usize, out: &mu
 fn typed_reasons(
     program: &Program,
     annotations: &Annotations,
-    shared: &Shared,
     spot: Spot,
     d: usize,
     mi: usize,
@@ -403,9 +393,7 @@ fn typed_reasons(
                 }
             }
             None => {
-                if !too_many_occurrences(program, shared) {
-                    push_no_type(program, spot, d, expr, out);
-                }
+                push_no_type(program, spot, d, expr, out);
             }
         }
     }
@@ -426,7 +414,6 @@ fn given_reasons(
     let occ = occurrences(
         program,
         annotations,
-        0,
         expr,
         member_ann(annotations, d, label),
     );
@@ -497,7 +484,7 @@ fn member_reasons(
     if d < program.definitions.len() {
         if let Some(mi) = find_member(&program.definitions[d], l) {
             declared_reasons(program, spot, d, mi, out);
-            typed_reasons(program, annotations, shared, spot, d, mi, out);
+            typed_reasons(program, annotations, spot, d, mi, out);
             given_reasons(program, annotations, spot, d, mi, out);
             instance_reasons(program, shared, spot, d, mi, out);
             about_reasons(program, spot, d, mi, out);
@@ -573,7 +560,6 @@ fn size_mismatch(program: &Program, d: usize, want: &Ty, rows: &[(usize, usize)]
 /// The reasons `SizeNoType` of every row, each once, from `start` in `out`, with the flag of some row.
 fn size_no_type(
     program: &Program,
-    shared: &Shared,
     spot: Spot,
     d: usize,
     rows: &[(usize, usize)],
@@ -587,7 +573,7 @@ fn size_no_type(
     let mut k = 0;
     while k < rows.len() {
         let size = program.definitions[d].tables[rows[k].0].rows[rows[k].1].size;
-        if least_type(program, &scope, size).is_none() && !too_many_occurrences(program, shared) {
+        if least_type(program, &scope, size).is_none() {
             let found = no_type_paths(program, d, size);
             let mut j = 0;
             while j < found.len() {
@@ -688,7 +674,6 @@ fn size_not_factor_form(program: &Program, d: usize, m: usize, rows: &[(usize, u
 fn size_spot_reasons(
     program: &Program,
     annotations: &Annotations,
-    shared: &Shared,
     spot: Spot,
     place: (usize, usize, usize),
     out: &mut Vec<Report>,
@@ -709,7 +694,7 @@ fn size_spot_reasons(
                     panic!("BUG: the dimension of a measure has an exponent that no i64 holds")
                 }
             }
-            size_no_type(program, shared, spot, d, &rows, start, out);
+            size_no_type(program, spot, d, &rows, start, out);
         }
         if size_not_positive(program, d, &rows) {
             out.push(report(spot, Reason::SizeNotPositive, false));
@@ -737,9 +722,7 @@ pub(super) fn reasons(
         Spot::Measure(i) => measure_reasons(program, i, &mut out),
         Spot::Definition(d) => definition_reasons(program, d, &mut out),
         Spot::Member(d, l) => member_reasons(program, annotations, shared, spot, d, l, &mut out),
-        Spot::Size(d, m, u) => {
-            size_spot_reasons(program, annotations, shared, spot, (d, m, u), &mut out)
-        }
+        Spot::Size(d, m, u) => size_spot_reasons(program, annotations, spot, (d, m, u), &mut out),
     }
     out
 }

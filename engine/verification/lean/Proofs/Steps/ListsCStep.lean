@@ -21,8 +21,8 @@ open Classical
 entries: what the rule gives is `sc` (`hcorr`), `sc` is a rule of the memo (`hsound`), and a rule of
 an extension of the memo is `sc`, or `sc` needs the first place of it that the memo has not
 (`hcomplete`). -/
-theorem lc_body_of_scan {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem lc_body_of_scan {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (π : Place)
     (R : Result (eval.outcome.Stepped × eval.heap.Heap)) (sc : Scan)
     (hcorr : (sc = .stuck ∧ ∃ e, R = .fail e) ∨

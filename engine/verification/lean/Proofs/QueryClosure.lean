@@ -317,7 +317,7 @@ def ClosedSem (w : World) (cl : AClosed) (π₀ : Place) (kind : ClosureKind) : 
 
 section Unfold
 
-variable {w : World} {A : Annotations} {L : Limits} {cl : AClosed} {n : Nat} {P : Key}
+variable {w : World} {A : Annotations} {cl : AClosed} {n : Nat} {P : Key}
 
 theorem swapK_nil (k : Key) : swapK [] [] k = k := by simp [swapK]
 
@@ -331,7 +331,7 @@ theorem unfold_nil (h : cl.base n = []) (p : Place) : unfoldP cl n [] p = p := b
 theorem below_mono {B P : Key} {p : Place} (h : oP (Below B B) p) : oP (Below B P) p :=
   oF_mono (fun _ hk => hk.elim Or.inl Or.inl) h
 
-theorem follows_iff (E : Env w A L) (hc : Corr w cl n P) {p : Place}
+theorem follows_iff (E : Env w A) (hc : Corr w cl n P) {p : Place}
     (hp : oP (Below (cl.base n) (cl.base n)) p) (kind : ClosureKind) :
     Follows w kind p ↔ Follows w kind (unfoldP cl n P p) := by
   rcases hc with ⟨h0, rfl⟩ | ⟨dd, hc⟩
@@ -340,14 +340,14 @@ theorem follows_iff (E : Env w A L) (hc : Corr w cl n P) {p : Place}
     | reaches => exact Iff.rfl
     | pending => exact mayBePresent_iff (E.wlaws hc) (below_mono hp)
 
-theorem mayRead_unfold (E : Env w A L) (hc : Corr w cl n P) {p : Place}
+theorem mayRead_unfold (E : Env w A) (hc : Corr w cl n P) {p : Place}
     (hp : oP (Below (cl.base n) (cl.base n)) p) (q : Place) :
     MayRead' w p q ↔ MayRead' w (unfoldP cl n P p) (unfoldP cl n P q) := by
   rcases hc with ⟨h0, rfl⟩ | ⟨dd, hc⟩
   · rw [unfold_nil h0, unfold_nil h0]
   · exact mayRead_iff E.hyp (E.wlaws hc) hc E.openKey (below_mono hp) q
 
-theorem openRead_unfold (E : Env w A L) (hc : Corr w cl n P) {p q : Place}
+theorem openRead_unfold (E : Env w A) (hc : Corr w cl n P) {p q : Place}
     (hp : oP (Below (cl.base n) (cl.base n)) p) (h : OpenRead w p q) :
     OpenRead w (unfoldP cl n P p) (unfoldP cl n P q) := by
   rcases hc with ⟨h0, rfl⟩ | ⟨dd, hc⟩
@@ -375,7 +375,7 @@ theorem openRead_transfer {Φ Φ' : Frame} {l : Nat} {fb : Option Expr} {ρ : Pl
   exact ⟨Φ', _, _, D, m, rv, f, us, rfl, hb, by rw [hd]; exact hD, hm, hs,
     by rw [hd]; exact hsh, hf, hu, hρ⟩
 
-theorem openRead_unfold_iff (E : Env w A L) (hc : Corr w cl n P) {p : Place}
+theorem openRead_unfold_iff (E : Env w A) (hc : Corr w cl n P) {p : Place}
     (hp : oP (Below (cl.base n) (cl.base n)) p) (ρ : Place) :
     OpenRead w (unfoldP cl n P p) ρ ↔ OpenRead w p ρ := by
   rcases hc with ⟨h0, rfl⟩ | ⟨dd, hc⟩
@@ -402,7 +402,7 @@ theorem openRead_unfold_iff (E : Env w A L) (hc : Corr w cl n P) {p : Place}
 
 /-- A read of a place of a node renamed: the renamed read of a read of the place, or a global
 read. -/
-theorem read_back (E : Env w A L) (hc : Corr w cl n P) {p ρ' : Place} {kind : ClosureKind}
+theorem read_back (E : Env w A) (hc : Corr w cl n P) {p ρ' : Place} {kind : ClosureKind}
     (hp : oP (Below (cl.base n) (cl.base n)) p) (h : MayRead' w (unfoldP cl n P p) ρ')
     (hf : Follows w kind ρ') :
     (MayRead' w p (unfoldP cl n P ρ') ∧ unfoldP cl n P (unfoldP cl n P ρ') = ρ' ∧
@@ -437,7 +437,7 @@ end Unfold
 
 section Walks
 
-variable {w : World} {A : Annotations} {L : Limits} {cl : AClosed} {π₀ : Place}
+variable {w : World} {A : Annotations} {cl : AClosed} {π₀ : Place}
   {kind : ClosureKind} {time : Nat → Place → Nat} {etime : Nat × Key × Nat → Nat}
 
 theorem isRoot_ne_nil {R : Key} {dd : Nat} (h : IsRoot w R dd) : R ≠ [] := by
@@ -465,7 +465,7 @@ theorem walk_root (hcl : ClosedCore w cl π₀ kind time etime) {es : List (Nat 
     exact ⟨dd, hO.root2⟩
 
 /-- **A walk to a node spells a root that the node stands for.** -/
-theorem walk_corr (E : Env w A L) (hcl : ClosedCore w cl π₀ kind time etime)
+theorem walk_corr (E : Env w A) (hcl : ClosedCore w cl π₀ kind time etime)
     {es : List (Nat × Key × Nat)} {n : Nat} {P : Key} (h : CWalk cl 0 es n P) : Corr w cl n P := by
   induction h with
   | nil => exact Or.inl ⟨hcl.base0, rfl⟩
@@ -511,10 +511,10 @@ theorem tmax_le {etime : Nat × Key × Nat → Nat} {es : List (Nat × Key × Na
 
 section Sound
 
-variable {w : World} {A : Annotations} {L : Limits} {cl : AClosed} {π₀ : Place}
+variable {w : World} {A : Annotations} {cl : AClosed} {π₀ : Place}
   {kind : ClosureKind} {time : Nat → Place → Nat} {etime : Nat × Key × Nat → Nat}
 
-theorem sound_aux (E : Env w A L) (hcl : ClosedCore w cl π₀ kind time etime) :
+theorem sound_aux (E : Env w A) (hcl : ClosedCore w cl π₀ kind time etime) :
     ∀ a b c n p es P, max (time n p) (tmax etime es) ≤ a → es.length ≤ b → time n p ≤ c →
       p ∈ cl.places n → CWalk cl 0 es n P → Closes w kind π₀ (unfoldP cl n P p) := by
   intro a
@@ -581,7 +581,7 @@ theorem sound_aux (E : Env w A L) (hcl : ClosedCore w cl π₀ kind time etime) 
 
 /-- **Soundness**: a place of a node, renamed along a walk to its node, is a place of the
 closure. -/
-theorem sound (E : Env w A L) (hcl : ClosedCore w cl π₀ kind time etime) {n : Nat} {p : Place}
+theorem sound (E : Env w A) (hcl : ClosedCore w cl π₀ kind time etime) {n : Nat} {p : Place}
     {es : List (Nat × Key × Nat)} {P : Key} (hp : p ∈ cl.places n) (hw : CWalk cl 0 es n P) :
     Closes w kind π₀ (unfoldP cl n P p) :=
   sound_aux E hcl _ _ _ n p es P (le_refl _) (le_refl _) (le_refl _) hp hw
@@ -590,7 +590,7 @@ theorem sound (E : Env w A L) (hcl : ClosedCore w cl π₀ kind time etime) {n :
 
 /-- **Completeness**: every place of the closure is a place of a node, renamed along a walk to its
 node. -/
-theorem complete (E : Env w A L) (hcl : ClosedCore w cl π₀ kind time etime) {ρ : Place}
+theorem complete (E : Env w A) (hcl : ClosedCore w cl π₀ kind time etime) {ρ : Place}
     (h : Closes w kind π₀ ρ) :
     ∃ es n P p, CWalk cl 0 es n P ∧ p ∈ cl.places n ∧ ρ = unfoldP cl n P p := by
   induction h with
@@ -620,13 +620,13 @@ end Sound
 
 section Needed
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry} {cl : AClosed}
+variable {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry} {cl : AClosed}
 
 /-- The places that `Pending` reaches from the place of an entry of an answer are good and satisfy
 the check of the reached roots. -/
-theorem pending_hold (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es)
-    {ρ : Place} (h : Pending (c.widening A L) e.place ρ) :
-    GoodP (c.widening A L) A ρ ∧ HoldF (Demand.Reach (c.widening A L)) ρ.frame := by
+theorem pending_hold (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es)
+    {ρ : Place} (h : Pending (c.widening A) e.place ρ) :
+    GoodP (c.widening A) A ρ ∧ HoldF (Demand.Reach (c.widening A)) ρ.frame := by
   have hR := (env_widening hS).ranked
   induction h with
   | here => exact ⟨QueryDepthW.Rank.answer_good_widening hS _ hT e he, entry_reach hS hT he⟩
@@ -635,9 +635,9 @@ theorem pending_hold (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows)
 
 /-- A key below a root on the path of the instance of a frame that satisfies the check of the
 reached roots is not supplied. -/
-theorem req_below_root (hS : Setup c A L) {Φ : Frame}
-    (hF : HoldF (Demand.Reach (c.widening A L)) Φ) {R : Key} {dd : Nat}
-    (hR : IsRoot (c.widening A L) R dd) (hpre : R <+: Φ.instance.path) {rest k : Key}
+theorem req_below_root (hS : Setup c A) {Φ : Frame}
+    (hF : HoldF (Demand.Reach (c.widening A)) Φ) {R : Key} {dd : Nat}
+    (hR : IsRoot (c.widening A) R dd) (hpre : R <+: Φ.instance.path) {rest k : Key}
     (hm : Key.Matches (R ++ rest) k) : c.req k = none := by
   obtain ⟨hn, ht⟩ := rootAt_of_prefix hR hpre
   obtain ⟨dd', hR', hre⟩ := hF.instance'.holds.2.2 _ hn
@@ -647,9 +647,9 @@ theorem req_below_root (hS : Setup c A L) {Φ : Frame}
 
 /-- **Graph correctness for `needed`**: the graph that `needed_graph` builds from the closure
 `Pending` of the place of an entry of an answer spells exactly the keys of `Needed`. -/
-theorem closed_needed (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) (hcl : ClosedSem (c.widening A L) cl e.place .pending) :
-    ∀ k, Needed c A L e.place k ↔ (closedGraph cl neededSel).Spells k := by
+theorem closed_needed (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) (hcl : ClosedSem (c.widening A) cl e.place .pending) :
+    ∀ k, Needed c A e.place k ↔ (closedGraph cl neededSel).Spells k := by
   obtain ⟨time, etime, hcl⟩ := hcl
   have E := env_widening hS
   intro k
@@ -667,7 +667,7 @@ theorem closed_needed (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows
       List.prefix_iff_eq_append.mp hbase
     let g : AGiven := ⟨n, ⟨Φ0, .given l none⟩, Φ0.instance.path.drop (cl.base n).length,
       Φ0.instance.definition, l, false, if n = 0 then c.req (Φ0.keyOf l) else none,
-      decide ((c.widening A L).Supplies Φ0 l)⟩
+      decide ((c.widening A).Supplies Φ0 l)⟩
     have hg : g ∈ cl.givens :=
       (hcl.givens g).mpr ⟨Φ0, l, none, rfl, hp, hb0, rfl, rfl, rfl, hpath.symm, rfl,
         decide_eq_true_iff⟩

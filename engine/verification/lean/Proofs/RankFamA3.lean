@@ -14,12 +14,12 @@ namespace RankA
 
 /-- The places that a step reads are framed, for a framed place that is no size. -/
 theorem framedG_reads {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame} {e : Expr}
-    {rs : List Place} {o : Outcome} (hS : StructuralSetup c A) (hF : FramedGFor .structural c A ⟨Φ, e⟩)
+    {rs : List Place} {o : Outcome} (hS : StructuralSetup c A) (hF : FramedG c A ⟨Φ, e⟩)
     (hns : ∀ m u, e ≠ .sizeOf m u) (hM : MemoR c A M) (hstep : Step c M ⟨Φ, e⟩ rs o) :
-    ∀ r ∈ rs, FramedGFor .structural c A r := by
-  rcases hF with ⟨d, Γ, a, ns, hF', hocc, T, ht⟩ | ⟨m, u, j, hp, -⟩
+    ∀ r ∈ rs, FramedG c A r := by
+  rcases hF with ⟨d, Γ, a, hF', hocc, T, ht⟩ | ⟨m, u, j, hp, -⟩
   · have hmo : ∀ π o, M π = some o → OkO c A π o := fun π o h => (hM π o h).2.1
-    exact stepFramed (L := ⟨0,0⟩) (framedFamiliesFor .structural) ⟨hS, hF', OkO.sound hmo, OkO.lit hmo⟩ hocc ht hstep
+    exact stepFramed (framedFamilies) ⟨hS, hF', OkO.sound hmo, OkO.lit hmo⟩ hocc ht hstep
   · simp only [Place.mk.injEq] at hp
     exact absurd hp.2 (hns m u)
 
@@ -27,7 +27,7 @@ theorem framedG_reads {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame} {e : E
 theorem tiedP_part {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {e x : Expr} (hT : TiedP c A ⟨Φ, e⟩) (hx : x ∈ e.parts) (hn : e.bodyOp? = none)
     (hg : ¬ e.IsGiven) : TiedP c A ⟨Φ, x⟩ := by
-  obtain ⟨r0, l0, d, Γ, ns, ops, a, hd, hocc, hm⟩ := hT
+  obtain ⟨r0, l0, d, Γ, ops, a, hd, hocc, hm⟩ := hT
   obtain ⟨pa, ht, -⟩ := Ctx.tied_part hS.ranked hd hocc hx hn hg
     (hocc.part_not_sizeOf hS hx hn hg)
   exact ⟨_, _, ht⟩
@@ -47,17 +47,17 @@ theorem parts_framedR {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame} {e : E
 
 /-- A value of a primitive form is of an element type. -/
 theorem prim_val_ofElem {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame}
-    {e : Expr} {rs : List Place} {o : Outcome} (hS : StructuralSetup c A) (hG : FramedGFor .structural c A ⟨Φ, e⟩)
+    {e : Expr} {rs : List Place} {o : Outcome} (hS : StructuralSetup c A) (hG : FramedG c A ⟨Φ, e⟩)
     (hM : MemoR c A M) (hF : Fam.prim e) (hstep : Step c M ⟨Φ, e⟩ rs o) :
     ∀ v, o = .val v → ∃ E, v.OfElem E := by
-  rcases hG with ⟨d, Γ, a, ns, hFr, hocc, T, ht⟩ | ⟨m, u, j, hp, -⟩
+  rcases hG with ⟨d, Γ, a, hFr, hocc, T, ht⟩ | ⟨m, u, j, hp, -⟩
   · have hmo : ∀ π o, M π = some o → OkO c A π o := fun π o h => (hM π o h).2.1
     obtain ⟨T', -, hP⟩ := Typed.principal ht
-    have hout := (familiesFor .structural).prim c A ⟨0,0⟩ M Φ Γ ns d e a T' rs o hF
+    have hout := (families).prim c A M Φ Γ d e a T' rs o hF
       ⟨hS, hFr, OkO.sound hmo, OkO.lit hmo⟩ hocc hP hstep
     intro v hv
     subst hv
-    have hv' : ValTyFor .structural c.prog A Φ v T' a.length := hout
+    have hv' : ValTy c.prog A Φ v T' := hout
     cases e <;> simp only [Fam.prim] at hF
     · cases hP with
       | prim hl hts ho hw =>

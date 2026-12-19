@@ -1,7 +1,7 @@
 module
 public import Proofs.Table.Build
 public import Proofs.Encode.IntakeStack
-public import Proofs.Bytes.TableSlots
+public import Proofs.Table.Slots
 
 /-! What the search for the applications of the definitions (`ApplicationSearch` of
 `eval/context.rs`) keeps: the marks of the nodes that the walks of a definition reached

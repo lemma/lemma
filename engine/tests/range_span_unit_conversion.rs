@@ -18,6 +18,35 @@ pub mod document;
 
 const USES_UNITS: &str = "uses lemma std";
 
+fn assert_fraction(
+    parts: &lemma_engine::core::math::rationals::Parts,
+    numerator: u32,
+    denominator: u32,
+) {
+    assert!(!parts.is_negative());
+    assert_eq!(parts.numerator().limbs, [numerator]);
+    assert_eq!(parts.denominator().limbs, [denominator]);
+}
+
+/// The width is the exact fraction `numerator / denominator`. Its text is checked separately.
+fn assert_span(code: impl AsRef<str>, numerator: u32, denominator: u32, text: &str) {
+    let answer = document::evaluate(code.as_ref(), "test");
+    let Some(lemma_engine::Value::Number(span)) = answer["span"].value() else {
+        panic!("expected a numeric width, got {:?}", answer["span"])
+    };
+    assert_fraction(&span, numerator, denominator);
+    assert_eq!(answer["span"].format(), Some(text));
+}
+
+fn assert_ratio_span(code: &str, numerator: u32, denominator: u32, text: &str) {
+    let answer = document::evaluate(code, "test");
+    let Some(lemma_engine::Value::Ratio(span)) = answer["span"].value() else {
+        panic!("expected a ratio width, got {:?}", answer["span"])
+    };
+    assert_fraction(&span, numerator, denominator);
+    assert_eq!(answer["span"].format(), Some(text));
+}
+
 const MONEY: &str = r#"data money: measure
   -> unit eur: 1.00
   -> unit usd: 0.91"#;
@@ -40,7 +69,7 @@ mod date_range {
 {USES_UNITS}
 rule span: 2024-01-01...2024-01-11 as day as number"#
         );
-        assert_eq!(document::formatted(&code, "test", "span"), "10");
+        assert_span(&code, 10, 1, "10");
     }
 
     #[test]
@@ -50,7 +79,7 @@ rule span: 2024-01-01...2024-01-11 as day as number"#
 {USES_UNITS}
 rule span: 2024-01-01...2024-01-02 as second as number"#
         );
-        assert_eq!(document::formatted(&code, "test", "span"), "86400");
+        assert_span(&code, 86400, 1, "86400");
     }
 
     #[test]
@@ -58,7 +87,7 @@ rule span: 2024-01-01...2024-01-02 as second as number"#
         let code = r#"spec test
 uses lemma std
 rule span: 2024-01-15...2025-01-15 as year as number"#;
-        assert_eq!(document::formatted(code, "test", "span"), "1");
+        assert_span(code, 1, 1, "1");
     }
 
     #[test]
@@ -66,7 +95,7 @@ rule span: 2024-01-15...2025-01-15 as year as number"#;
         let code = r#"spec test
 uses lemma std
 rule span: 2024-01-16...2024-02-16 as month as number"#;
-        assert_eq!(document::formatted(code, "test", "span"), "1");
+        assert_span(code, 1, 1, "1");
     }
 
     #[test]
@@ -116,24 +145,29 @@ mod number_range {
         let code = r#"spec test
 rule span: (0...100) as number
 rule scalar: 100 as number"#;
-        let span = document::formatted(code, "test", "span");
-        let scalar = document::formatted(code, "test", "scalar");
-        assert_eq!(span, "100");
-        assert_eq!(span, scalar, "span and scalar cast should match");
+        assert_span(code, 100, 1, "100");
+        let answer = document::evaluate(code, "test");
+        assert_eq!(answer["span"], 100);
+        assert_eq!(answer["scalar"], 100);
+        assert_eq!(
+            answer["span"].format(),
+            answer["scalar"].format(),
+            "span and scalar cast should match"
+        );
     }
 
     #[test]
     fn span_48_as_number() {
         let code = r#"spec test
 rule span: (0...48) as number"#;
-        assert_eq!(document::formatted(code, "test", "span"), "48");
+        assert_span(code, 48, 1, "48");
     }
 
     #[test]
     fn reversed_endpoints_span_as_number() {
         let code = r#"spec test
 rule span: (100...0) as number"#;
-        assert_eq!(document::formatted(code, "test", "span"), "100");
+        assert_span(code, 100, 1, "100");
     }
 
     #[test]
@@ -176,7 +210,7 @@ mod duration_measure_range {
 {USES_UNITS}
 rule span: (7 day...14 day) as day as number"#
         );
-        assert_eq!(document::formatted(&code, "test", "span"), "7");
+        assert_span(&code, 7, 1, "7");
     }
 
     #[test]
@@ -186,7 +220,7 @@ rule span: (7 day...14 day) as day as number"#
 {USES_UNITS}
 rule span: (2 hour...5 hour) as hour as number"#
         );
-        assert_eq!(document::formatted(&code, "test", "span"), "3");
+        assert_span(&code, 3, 1, "3");
     }
 
     #[test]
@@ -196,7 +230,7 @@ rule span: (2 hour...5 hour) as hour as number"#
 {USES_UNITS}
 rule span: (7 day...14 day) as second as number"#
         );
-        assert_eq!(document::formatted(&code, "test", "span"), "604800");
+        assert_span(&code, 604800, 1, "604800");
     }
 
     #[test]
@@ -206,7 +240,7 @@ rule span: (7 day...14 day) as second as number"#
 {USES_UNITS}
 rule span: (7 day...2 week) as day as number"#
         );
-        assert_eq!(document::formatted(&code, "test", "span"), "7");
+        assert_span(&code, 7, 1, "7");
     }
 
     #[test]
@@ -271,7 +305,7 @@ rule bad: (3 stone...5 stone) as day as number"#
 {WEIGHT}
 rule span: (3 stone...5 stone) as stone as number"#
         );
-        assert_eq!(document::formatted(&code, "test", "span"), "2");
+        assert_span(&code, 2, 1, "2");
     }
 
     #[test]
@@ -292,7 +326,7 @@ rule span: (1 stone...3 stone) as lb as number"#
         let imperial = code
             .replace("stone: 1", "stone: 14")
             .replace("lb: 14", "lb: 1");
-        assert_eq!(document::formatted(&imperial, "test", "span"), "28");
+        assert_span(&imperial, 28, 1, "28");
     }
 
     #[test]
@@ -328,7 +362,7 @@ rule bad: (10 eur...50 eur) as day as number"#
 {MONEY}
 rule span: (10 eur...50 eur) as eur as number"#
         );
-        assert_eq!(document::formatted(&code, "test", "span"), "40");
+        assert_span(&code, 40, 1, "40");
     }
 
     #[test]
@@ -338,10 +372,8 @@ rule span: (10 eur...50 eur) as eur as number"#
 {MONEY}
 rule span: (10 eur...50 eur) as usd as number"#
         );
-        assert_eq!(
-            document::formatted(&code, "test", "span"),
-            "43.956043956043956043956043956"
-        );
+        // 40 eur at 0.91 eur per usd is exactly 4000/91 usd.
+        assert_span(&code, 4000, 91, "43.956043956043956043956043956");
     }
 }
 
@@ -357,14 +389,14 @@ mod ratio_range {
         // Ratio range span in same ratio unit.
         let code = r#"spec test
 rule span: (10%...50%) as percent"#;
-        assert_eq!(document::formatted(code, "test", "span"), "40%");
+        assert_ratio_span(code, 2, 5, "40%");
     }
 
     #[test]
     fn span_as_permille() {
         let code = r#"spec test
 rule span: (100 permille...500 permille) as permille"#;
-        assert_eq!(document::formatted(code, "test", "span"), "400%%");
+        assert_ratio_span(code, 2, 5, "400%%");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.RustIdSet
-public import Proofs.Query.RustWorldGlobalDet
+public import Proofs.Steps.GivenRequest
 public import Proofs.Heap.Mono
 public import Proofs.Heap.Parts
 
@@ -19,7 +19,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link.HeapSpec
 
 namespace Lemma.Link.QueryMust
 
-open Lemma.Ir Lemma.Link Lemma.Link.TableSpec Lemma.Link.QueryTable Lemma.Link.QueryWorld
+open Lemma.Ir Lemma.Link Lemma.Link.TableSpec Lemma.Link.QueryTable
 
 /-- The set of keys that a `KeySet` stands for in a heap: every key, or the keys that its ids stand
 for, each a path id. -/
@@ -53,7 +53,7 @@ theorem kSet_mono {heap heap' : eval.heap.Heap} (he : HeapExtends heap heap')
         exact ⟨i, hi, pathRep_mono he hik⟩
       · rintro ⟨i, hi, hik⟩
         obtain ⟨k0, hk0⟩ := hk i hi
-        have := pathRep_fun (pathRep_mono he hk0) hik
+        have := given_pathRep_functional (pathRep_mono he hk0) hik
         subst this
         exact ⟨i, hi, hk0⟩
 

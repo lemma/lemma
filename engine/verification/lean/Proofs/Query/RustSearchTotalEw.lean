@@ -82,7 +82,7 @@ theorem searchTotal_ew (H : Hyp w A LL) {R : Place → ARec} {ps : List Place} {
   set N0 := Memo.ofEntries (fs.filterMap chosenE) with hN0
   obtain ⟨hW0,hdom0⟩ := ew_witnesses hr
   -- the place of the operator, and its list typed as a list
-  obtain ⟨d, Γ, ns, a, hP⟩ := Family.good_placeTyW hgπ
+  obtain ⟨d, Γ, a, hP⟩ := Family.good_placeTyW hgπ
   have hs : ¬ x.IsSizeOf := by rcases hX with rfl | ⟨_, rfl⟩ | ⟨_, rfl⟩ | rfl <;> simp [Expr.IsSizeOf]
   have hb : x.bodyOp? = some (l, e) := by rcases hX with rfl | ⟨_, rfl⟩ | ⟨_, rfl⟩ | rfl <;> rfl
   obtain ⟨T0, hT0⟩ := typedP_of H hP hs

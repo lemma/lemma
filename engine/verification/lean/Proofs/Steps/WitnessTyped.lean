@@ -21,7 +21,7 @@ namespace Lemma.Ir.QueryDepthW.TS
 
 open Classical QueryTwo AbsStep
 
-variable {A : Annotations} {L : Limits}
+variable {A : Annotations}
 
 /-- A witness with a `present` source is a witness of `top`. -/
 theorem witness_top_of_present {c : Ctx} {ρ : Place} {a : ARep} {m : Mode} {o : Outcome}
@@ -49,31 +49,31 @@ theorem witness_top_of_present {c : Ctx} {ρ : Place} {a : ARep} {m : Mode} {o :
       · exact hval p ho
 
 /-- A boolean is typed at a place that every scope of the place types boolean. -/
-theorem outAll_bool_scoped {w : World} {π : Place} {x : Bool}
-    (hb : ∀ d Γ ns a, PlaceTyW w.ctx.prog A π d Γ ns a → ∀ T, TypedP w.ctx.prog Γ π.expr T →
+theorem outAll_bool_scoped {w : Late.World} {π : Place} {x : Bool}
+    (hb : ∀ d Γ a, PlaceTyW w.ctx.prog A π d Γ a → ∀ T, TypedP w.ctx.prog Γ π.expr T →
       T = .elem .boolean) :
     OutAll w A π (.bool x) :=
-  outAll_of fun d Γ ns a hP T hT => by
-    rw [hb d Γ ns a hP T hT]
+  outAll_of fun d Γ a hP T hT => by
+    rw [hb d Γ a hP T hT]
     exact ValTyW.scalar (E := .boolean) trivial
 
 /-- **A witness that is a value is typed** in a world of a plan, at a good place: by `mayOut_ok` when
 it is not rigid, by `pinned_typed` when the place may have no `present` source, and as a boolean of
 the mode `cond` at a place of the type boolean. -/
-theorem witness_typed {w : World} (H : Hyp w A L) {ρ : Place} {a : ARec} (h : ARec.Rep w ρ a)
-    (hg : GoodP w A ρ) (c' : Ctx) (m : Mode)
-    (hcond : m = .cond → MayBePresent w ρ →
-      ∀ d Γ ns a, PlaceTyW w.ctx.prog A ρ d Γ ns a → ∀ T, TypedP w.ctx.prog Γ ρ.expr T →
+theorem witness_typed {w : Late.World} (F : Family.FamWorld w A) {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a)
+    (hg : Late.GoodP w A ρ) (c' : Ctx) (m : Mode)
+    (hcond : m = .cond → Late.MayBePresent w ρ →
+      ∀ d Γ a, PlaceTyW w.ctx.prog A ρ d Γ a → ∀ T, TypedP w.ctx.prog Γ ρ.expr T →
         T = .elem .boolean)
     {v : Value} (ho : .val v ∈ witnesses c' ρ a.rep m) : OutAll w A ρ v := by
   obtain ⟨x, hx, -, hxe⟩ := witness_real h c' m ho
   rw [hxe v rfl] at hx
   by_cases hr : v.Rigid
   swap
-  · exact outAll_of_not_rigid H hx hr
-  by_cases hp : MayBePresent w ρ
+  · exact outAll_of_not_rigid F.sound F.hyp hx hr
+  by_cases hp : Late.MayBePresent w ρ
   swap
-  · exact pinned_typed H ρ hg v hx hp
+  · exact pinned_typed F ρ hg v hx hp
   obtain ⟨p, hrep⟩ := h.top.mpr hp
   have hparts : .val v ∉ partOuts p := fun hv => by
     obtain ⟨v', hv', hk⟩ := partOuts_cases hv
@@ -103,50 +103,50 @@ theorem witness_typed {w : World} (H : Hyp w A L) {ρ : Place} {a : ARec} (h : A
 /-- **The memo of witnesses is typed** (`MemoTyW`) in a world of a plan: a memo whose entries are
 at good places read, with exact records, each a witness of its record; in the mode `cond`, the places
 read that may have a `present` source are of the type boolean. -/
-theorem memoTyW_witnesses {w : World} (H : Hyp w A L) (c' : Ctx)
+theorem memoTyW_witnesses {w : Late.World} (F : Family.FamWorld w A) (c' : Ctx)
     {R : Place → ARec} {m : Mode} {rs : List Place} {M : Memo}
     (hW : WitMemo c' R m rs M) (hdom : ∀ ρ x, M ρ = some x → ρ ∈ rs)
-    (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, GoodP w A ρ)
-    (hcond : m = .cond → ∀ ρ ∈ rs, MayBePresent w ρ →
-      ∀ d Γ ns a, PlaceTyW w.ctx.prog A ρ d Γ ns a → ∀ T, TypedP w.ctx.prog Γ ρ.expr T →
+    (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, Late.GoodP w A ρ)
+    (hcond : m = .cond → ∀ ρ ∈ rs, Late.MayBePresent w ρ →
+      ∀ d Γ a, PlaceTyW w.ctx.prog A ρ d Γ a → ∀ T, TypedP w.ctx.prog Γ ρ.expr T →
         T = .elem .boolean) :
     MemoTyW w.ctx.prog A M := by
   intro ρ v hv
   have hρ := hdom ρ _ hv
-  exact witness_typed H (hA ρ hρ) (hg ρ hρ) c' m (fun hm => hcond hm ρ hρ) (hW ρ hρ _ hv)
+  exact witness_typed F (hA ρ hρ) (hg ρ hρ) c' m (fun hm => hcond hm ρ hρ) (hW ρ hρ _ hv)
 
 /-- **The memo of witnesses is typed when the places read in the mode `cond` are conditions**: a
 place read that may have a `present` source is typed boolean in one of its scopes; then every scope
 of it types it boolean (`ScopeSkel.place_boolean`), which discharges `hcond` of
 `memoTyW_witnesses`. -/
-theorem memoTyW_witnesses_of_place {w : World} (H : Hyp w A L) (c' : Ctx)
+theorem memoTyW_witnesses_of_place {w : Late.World} (F : Family.FamWorld w A) (c' : Ctx)
     {R : Place → ARec} {m : Mode} {rs : List Place} {M : Memo}
     (hW : WitMemo c' R m rs M) (hdom : ∀ ρ x, M ρ = some x → ρ ∈ rs)
-    (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, GoodP w A ρ)
-    (hcond : m = .cond → ∀ ρ ∈ rs, MayBePresent w ρ →
-      ∃ d0 Γ0 ns0 a0, PlaceTyW w.ctx.prog A ρ d0 Γ0 ns0 a0 ∧
+    (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, Late.GoodP w A ρ)
+    (hcond : m = .cond → ∀ ρ ∈ rs, Late.MayBePresent w ρ →
+      ∃ d0 Γ0 a0, PlaceTyW w.ctx.prog A ρ d0 Γ0 a0 ∧
         Typed w.ctx.prog Γ0 ρ.expr (.elem .boolean)) :
     MemoTyW w.ctx.prog A M :=
-  memoTyW_witnesses H c' hW hdom hA hg fun hm ρ hρ hp => by
-    obtain ⟨d0, Γ0, ns0, a0, h0, t0⟩ := hcond hm ρ hρ hp
-    obtain ⟨-, hF⟩ := hg ρ hρ
+  memoTyW_witnesses F c' hW hdom hA hg fun hm ρ hρ hp => by
+    obtain ⟨d0, Γ0, a0, h0, t0⟩ := hcond hm ρ hρ hp
+    obtain ⟨-, hF⟩ := (hg ρ hρ).1
     exact ScopeSkel.place_boolean hF h0 t0
 
 /-- **The memo of witnesses of a search not in the mode `cond` is typed**: `search` of `astep.rs`
 reads in the mode `cond` only for `choose`, `and` and `or`, at whose places no field of `StepSide`
 reads a type; every other search (`Mode::Pass`, `Mode::Values`) has a typed memo. -/
-theorem memoTyW_witnesses_of_ne_cond {w : World} (H : Hyp w A L) (c' : Ctx)
+theorem memoTyW_witnesses_of_ne_cond {w : Late.World} (F : Family.FamWorld w A) (c' : Ctx)
     {R : Place → ARec} {m : Mode} {rs : List Place} {M : Memo} (hm : m ≠ .cond)
     (hW : WitMemo c' R m rs M) (hdom : ∀ ρ x, M ρ = some x → ρ ∈ rs)
-    (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, GoodP w A ρ) :
+    (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, Late.GoodP w A ρ) :
     MemoTyW w.ctx.prog A M :=
-  memoTyW_witnesses H c' hW hdom hA hg (fun h => absurd h hm)
+  memoTyW_witnesses F c' hW hdom hA hg (fun h => absurd h hm)
 
 /-- **The memo of witnesses has the number of a literal** (`LitMemo`), in any world: a place of a
 literal number has only that number, so its record is not `top`, and its witnesses are that number. -/
-theorem litMemo_witnesses {w : World} (c' : Ctx) {R : Place → ARec} {m : Mode} {rs : List Place}
+theorem litMemo_witnesses {w : Late.World} (c' : Ctx) {R : Place → ARec} {m : Mode} {rs : List Place}
     {M : Memo} (hW : WitMemo c' R m rs M) (hdom : ∀ ρ x, M ρ = some x → ρ ∈ rs)
-    (hA : ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ)) : LitMemo M := by
+    (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) : LitMemo M := by
   intro Φ q o hM
   have hρ := hdom _ _ hM
   have hR := hA _ hρ

@@ -433,7 +433,9 @@
             "request_kind": {
               "enum": [
                 "selection",
-                "too_large",
+                "index_overflow",
+                "layout_overflow",
+                "allocation_refused",
                 "intake"
               ]
             },
@@ -583,6 +585,58 @@
       ],
       "additionalProperties": false
     },
+    "RadicalTerm": {
+      "type": "object",
+      "properties": {
+        "coefficient": {
+          "$ref": "#/$defs/Rational"
+        },
+        "radicands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rational"
+          }
+        }
+      },
+      "required": [
+        "coefficient",
+        "radicands"
+      ],
+      "additionalProperties": false
+    },
+    "Preview": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "rounded"
+            },
+            "decimal": {
+              "type": "string",
+              "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+            }
+          },
+          "required": [
+            "status",
+            "decimal"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "unavailable"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
     "Value": {
       "oneOf": [
         {
@@ -660,6 +714,67 @@
               "prefixItems": [
                 {
                   "$ref": "#/$defs/Rational"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "$ref": "#/$defs/Span"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ],
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "radical"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/RadicalTerm"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "radical_amount"
+            },
+            "value": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/RadicalTerm"
+                  }
                 },
                 {
                   "type": "array",
@@ -842,6 +957,9 @@
             "value": {
               "$ref": "#/$defs/Value"
             },
+            "preview": {
+              "$ref": "#/$defs/Preview"
+            },
             "violations": {
               "type": "array",
               "maxItems": 0
@@ -956,6 +1074,9 @@
               "type": "null"
             }
           ]
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
         },
         "formatted": {
           "type": [

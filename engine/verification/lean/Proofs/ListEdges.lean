@@ -2,7 +2,7 @@ module
 public import Proofs.ListBindings
 public import Proofs.ListSites
 public import Proofs.InputLists
-public import Proofs.Query.RustWorldGlobalCount
+public import Proofs.Query.SiteWalk
 
 /-! Each edge checks its own argument bindings, even when two edges have the same target. -/
 
@@ -40,7 +40,7 @@ theorem check_edges_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations
       obtain ⟨seg,target⟩ := pair
       have mem := List.mem_of_getElem? atIndex
       have okEdge := valid _ mem
-      have targetOk := QueryWorld.siteEdge_lt env.shaped env.scopeOk env.typed (edgeOk_siteEdge okEdge)
+      have targetOk := QueryGraph.siteEdge_lt env.shaped env.scopeOk env.typed (edgeOk_siteEdge okEdge)
       let free := fun l => UnboundEdge P A parent.val l seg
       let routeOf : Result (Option (Usize × Usize)) := match seg with
           | .Label _ => ok none

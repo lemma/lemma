@@ -18,7 +18,7 @@ open Lemma.Ir.OutcomeReach Lemma.Ir.AbsStep HeapSpec
 
 namespace RangeWrites
 
-variable {w : World} {A : Annotations} {L : Limits} {R : Place → ARec}
+variable {w : World} {A : Annotations} {R : Place → ARec}
   {mode : Mode} {ps : List Place} {es : List Entry}
 
 theorem gatheredList {nodes h vals reads os xs P A N}
@@ -42,7 +42,7 @@ theorem gatheredList {nodes h vals reads os xs P A N}
 
 theorem appendAtWith {N ctx h m p π s hv a b} {c : Ctx}
     (plan : Lmax c.prog A N * bOutcome ≤ AddressWidth.w32.roomLimit)
-    (env : StepEnv ctx h c L m es) (rep : PlaceRep ctx.program.exprs.nodes.val h p π)
+    (env : StepEnv ctx h c m es) (rep : PlaceRep ctx.program.exprs.nodes.val h p π)
     (bound : ∀ ρ v ts, Memo.ofEntries es ρ = some (.val v) → v.asList? = some ts →
       ∃ o ∈ occs c.prog A N, ts.length ≤ o.a.length)
     (work : RawWork ctx h m p s hv)
@@ -69,7 +69,7 @@ theorem appendAtWith {N ctx h m p π s hv a b} {c : Ctx}
       have args := rep.2.parts_rep node
       have inputs := spec_at (Lists.places_of_rep p.frame π.frame ids.deref π.expr.parts rep.1
         (by simpa [eq, nodeParts] using args)) make
-      obtain ⟨outs, reps, read⟩ := (Helper.gather_proof ctx h c L m es places.deref
+      obtain ⟨outs, reps, read⟩ := (Helper.gather_proof ctx h c m es places.deref
         (π.expr.parts.map fun e => ⟨π.frame, e⟩) env.core
         (by simpa using inputs)).1 os get
       have wf := env.2.1.2.2.1
@@ -83,9 +83,9 @@ theorem appendAtWith {N ctx h m p π s hv a b} {c : Ctx}
       obtain ⟨_, ra, rb⟩ := gatheredList bound read strict vr ir lr
       exact append_room plan la ra lb rb
 
-theorem appendAt {N ctx h m p π s hv a b} (hyp : Hyp w A L)
+theorem appendAt {N ctx h m p π s hv a b} (hyp : Hyp w A)
     (plan : Lmax w.ctx.prog A N * bOutcome ≤ AddressWidth.w32.roomLimit)
-    (env : StepEnv ctx h w.ctx L m es) (rep : PlaceRep ctx.program.exprs.nodes.val h p π)
+    (env : StepEnv ctx h w.ctx m es) (rep : PlaceRep ctx.program.exprs.nodes.val h p π)
     (wits : WitMemo w.ctx R mode ps (Memo.ofEntries es))
     (domain : ∀ ρ x, Memo.ofEntries es ρ = some x → ρ ∈ ps)
     (records : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (good : ∀ ρ ∈ ps, GoodP w A ρ)

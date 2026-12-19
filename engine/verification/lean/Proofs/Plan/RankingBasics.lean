@@ -155,8 +155,8 @@ theorem rkB_factors_length {nodes : List ir.program.Node} {fs : List ir.program.
   | nil => cases h; rfl
   | cons y ys ih => cases h with | cons he hm hu hz hr => simp [ih hr]
 
-theorem rkB_size_node (r l n t : Nat) (ps : List Ann) :
-    (Ann.node r l n t ps).size = 1 + (ps.map Ann.size).sum := by
+theorem rkB_size_node (r l : Nat) (ps : List Ann) :
+    (Ann.node r l ps).size = 1 + (ps.map Ann.size).sum := by
   rw [Ann.size]
   congr 1
   exact congrArg List.sum (List.attach_map_val (l := ps) (f := Ann.size))
@@ -169,7 +169,7 @@ theorem rkB_fits_parts {t : Ann} {e : Expr} (h : Ann.Fits t e) :
 
 theorem rkB_size_eq (t : Ann) : t.size = 1 + (t.parts.map Ann.size).sum := by
   cases t with
-  | node r l n tt ps => rw [rkB_size_node]; rfl
+  | node r l ps => rw [rkB_size_node]; rfl
 
 theorem rkB_parts_of_bodyOp {e l b : Expr} (h : e.bodyOp? = some (l, b)) : e.parts = [l, b] := by
   cases e <;> simp_all [Expr.bodyOp?, Expr.parts]

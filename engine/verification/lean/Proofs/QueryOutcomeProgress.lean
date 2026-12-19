@@ -150,8 +150,6 @@ section Untyped
 
 open QueryDepthW.QueryTwo
 
-variable {L : Limits}
-
 /-- A place that may have a `present` source may have every outcome with no value. -/
 theorem mayOut_noValue_of_present {ρ : Place} (hp : MayBePresent w ρ) {o : Outcome}
     (hn : o.NoValue) : MayOut w ρ o :=
@@ -171,7 +169,7 @@ theorem step_sizeOf_val {c : Ctx} {M : Memo} {Φ : Frame} {m u : Nat} {rs : List
 
 /-- A value at the size of a unit is a positive number, or the place may have a `present`
 source. -/
-theorem size_or_present (H : Hyp w A L) {ρ : Place} (hg : GoodP w A ρ) {m u : Nat} (he : ρ.expr = .sizeOf m u) {v : Value}
+theorem size_or_present (H : Hyp w A) {ρ : Place} (hg : GoodP w A ρ) {m u : Nat} (he : ρ.expr = .sizeOf m u) {v : Value}
     (h : MayOut w ρ (.val v)) : (∃ x, scaleFactor v = some x) ∨ MayBePresent w ρ := by
   by_cases hp : MayBePresent w ρ
   · exact .inr hp
@@ -182,7 +180,7 @@ theorem size_or_present (H : Hyp w A L) {ρ : Place} (hg : GoodP w A ρ) {m u : 
 
 /-- **A value of a good place is typed, and a positive number at a size, or the place may have a
 `present` source** (`pinned_typed`). -/
-theorem typedVal_or_present (H : Hyp w A L) {ρ : Place} (hg : GoodP w A ρ) {v : Value}
+theorem typedVal_or_present (H : Hyp w A) {ρ : Place} (hg : GoodP w A ρ) {v : Value}
     (h : MayOut w ρ (.val v)) :
     (OutAll w A ρ v ∧ ∀ m u, ρ.expr = .sizeOf m u → ∃ x, scaleFactor v = some x) ∨
       MayBePresent w ρ := by
@@ -195,7 +193,7 @@ theorem typedVal_or_present (H : Hyp w A L) {ρ : Place} (hg : GoodP w A ρ) {v 
 
 /-- **Every good place with an outcome has one that is typed and positive at a size**: its own, or
 a violation of its `present` source. -/
-theorem typed_exists (H : Hyp w A L) {ρ : Place} (hg : GoodP w A ρ) {o : Outcome}
+theorem typed_exists (H : Hyp w A) {ρ : Place} (hg : GoodP w A ρ) {o : Outcome}
     (h : MayOut w ρ o) : ∃ o', MayOut w ρ o' ∧ (∀ v, o' = .val v → OutAll w A ρ v) ∧
       ∀ m u v, ρ.expr = .sizeOf m u → o' = .val v → ∃ x, scaleFactor v = some x := by
   cases o with

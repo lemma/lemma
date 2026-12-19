@@ -92,16 +92,16 @@ theorem open_instance_spec {rp : ir.program.Program} {ra : ir.annotations.Annota
 
 /-- `instance_reasons`. -/
 theorem instance_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} {L : Limits} {d mi : Usize} {dl ll : Nat} {D : Definition} {m : MemberDecl}
+    {A : Annotations} {d mi : Usize} {dl ll : Nat} {D : Definition} {m : MemberDecl}
     {rd : ir.program.Definition} {rm : ir.program.Member} (E : MemEnv rp ra P A d mi dl ll D m rd rm)
     (sh : plan.Shared) (hsh : PremFactsOk rp ra P A sh.facts)
     (sp : plan.reports.Spot) (out : alloc.vec.Vec plan.reports.Report)
     (hroom : out.val.length + 3 < Usize.max) :
     Spec' (plan.typing_reasons.instance_reasons rp sh sp d mi out)
-      (fun out' => Acc sp (TyF P A L (.member dl ll)) out out'
+      (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
         (fun c => P.MemberFails A dl m c ∧ (c = .instanceNotBound ∨ c = .requestMakesInstance)) 2) := by
   have hF : ∀ c : Reason, (∀ ns, c ≠ .noType ns) → c ≠ .declaredTypeMismatch →
-      (false = true ↔ TyF P A L (.member dl ll) c) := fun c h1 h2 =>
+      (false = true ↔ TyF P A (.member dl ll) c) := fun c h1 h2 =>
     ⟨fun h => absurd h (by simp), fun h => absurd h (tyf_member_not h1 h2)⟩
   unfold plan.typing_reasons.instance_reasons
   rw [E.idx_def]
@@ -121,14 +121,14 @@ theorem instance_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     have hpNB : P.MemberFails A dl m .instanceNotBound ↔
         ¬ ∀ a ∈ P.applications A, a.2.1 = dl → m.label ∈ a.2.2.1.map Prod.fst :=
       ⟨fun h => h.2.2, fun h => ⟨hmx, hinst, h⟩⟩
-    refine Spec'.bind (Spec'.bind (Acc.push_unless (n := 0) (Acc.refl sp (TyF P A L (.member dl ll)) out) b1
+    refine Spec'.bind (Spec'.bind (Acc.push_unless (n := 0) (Acc.refl sp (TyF P A (.member dl ll)) out) b1
       (P.MemberFails A dl m .instanceNotBound) (by
         rw [hpNB, not_not]; exact hb1i.trans hbind)
       plan.reports.Reason.InstanceNotBound .instanceNotBound trivial false
       (hF _ (by simp) (by simp)) (by simp) (by omega))
       (fun v hv => Spec'.of_ok (a := (sh, v))
         (Q := fun p : plan.Shared × alloc.vec.Vec plan.reports.Report => p.1 = sh ∧
-          Acc sp (TyF P A L (.member dl ll)) out p.2
+          Acc sp (TyF P A (.member dl ll)) out p.2
             (fun c => False ∨ c = Reason.instanceNotBound ∧
               P.MemberFails A dl m Reason.instanceNotBound) (0 + 1)) ⟨rfl, hv⟩)) ?_
     rintro ⟨s1, out1⟩ ⟨hs1, hacc1⟩
@@ -179,7 +179,7 @@ theorem instance_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
   · have hOf : O = false := Bool.eq_false_iff.mpr hOt
     simp only [hOf, Bool.false_eq_true, ↓reduceIte, Std.bind_ok]
     refine Spec'.of_ok ?_
-    refine (Acc.refl sp (TyF P A L (.member dl ll)) out).congr (fun c => ?_) |>.mono (by omega)
+    refine (Acc.refl sp (TyF P A (.member dl ll)) out).congr (fun c => ?_) |>.mono (by omega)
     constructor
     · intro h; exact h.elim
     · rintro ⟨h, (rfl | rfl)⟩ <;> exact hOt (hO.mpr ⟨h.1, h.2.1⟩)

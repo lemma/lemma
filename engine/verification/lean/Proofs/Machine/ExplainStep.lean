@@ -1,15 +1,14 @@
 module
-public import Proofs.Machine.Start
-public import Proofs.Steps.SideAnswer
+public import Proofs.Machine.StepTop
+public import Proofs.Machine.Stops
 public import Proofs.Machine.ExplainSub
 public import Proofs.Machine.OrderKeys
-public import Proofs.Bytes.StepLookups
 
-/-! What the explanation of a place reads of the finished memo. The rule of
-an entry of the memo, stepped on the memo with the cursor 0, is done and gives the reads of the entry
-again (`explain_step`), since every place that it reads has an earlier entry; the cells it adds are
-at most the cost of the entry (`explCost`), and the costs of distinct entries sum to at most those of
-all entries (`cost_sub_le`). -/
+/-! What the explanation of a place reads of the finished memo. The rule of an entry of the memo,
+stepped on the memo with the cursor 0, is done and gives the reads of the entry again
+(`explain_step`), since every place that it reads has an earlier entry; the cells it adds are at
+most the cost of the entry (`explCost`) and the paths that it finds, and the costs of distinct
+entries sum to at most those of all entries (`cost_sub_le`). -/
 
 @[expose] public section
 
@@ -19,89 +18,65 @@ namespace Lemma.Machine
 
 open Lemma.Link Lemma.Link.Lists Lemma.Ir Classical
 
-/-- The cells that the rule of an entry adds, at most (`StepAt`). -/
+/-- The cells that the rule of an entry adds, at most (`NamedStepPost`). -/
 noncomputable def explCost (c : Ctx) (e : Entry) : Nat :=
-  16 + 4 * max e.reads.dedup.length e.outcome.listLen + suppliedCost c e.place +
+  18 + 4 * max e.reads.dedup.length e.outcome.listLen + suppliedCost c e.place +
     shapeCost e.place
 
-/-- The rule of an entry of the memo of an answer, stepped on the memo with the cursor 0, is done
-with the reads of the entry. -/
-theorem explain_step (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {L : Limits} {memo : eval.outcome.Memo} {es E : List Entry} (hdet : Determinism c)
-    (hE : IsAnswer c E)
-    (hEall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
-    (hDB : ∀ e ∈ E, e.outcome.DimBounded) (hNum : NumsFit E) (hHas : PlacesInProgram c E)
-    (hsub : ∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) (henv : AnswerEnv ctx heap c L memo es)
-    {k : Nat} {e : Entry} (hk : es[k]? = some e) {p : eval.outcome.Place}
+/-- The rule of an entry of the memo of an answer for every place of the request, stepped on the
+memo with the cursor 0 after `place_room`: it is done with the reads of the entry, or it stops
+because one step cannot read the supplied value and hold the places read, or because the heap has
+no room for the rule. -/
+theorem explain_step (model : NamedModel) {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
+    {c : Ctx} {memo : eval.outcome.Memo} {es : List Entry} {named : eval.paths.NamedPaths}
+    (hEall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i)
+    (hDB : ∀ e ∈ es, e.outcome.DimBounded) (hNum : NumsFit es)
+    (hHas : ∀ e ∈ es, c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u)
+    (henv : AnswerEnv ctx heap c memo es) {k : Nat} {e : Entry} (hk : es[k]? = some e)
+    (hroom : PlaceRoomOk c es e.place heap)
+    (hinv : model.Inv ctx c heap (Memo.ofEntries es) named) {p : eval.outcome.Place}
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p e.place) :
-    ∃ rs o heap1, eval.steps.step ctx heap memo p 0#usize = .ok (.Done rs o, heap1) ∧
+    ∃ r named' heap1, eval.paths.NamedPaths.step named ctx heap memo p 0#usize true =
+        .ok (r, named', heap1) ∧
       HeapExtends heap heap1 ∧ WfHeap ctx.program.exprs.nodes.val heap1 ∧ CellsSmall heap1 ∧
-      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1) rs.val e.reads ∧
-      OutcomeRep ctx.program.exprs.nodes.val heap1 o e.outcome ∧
-      heap1.cells.val.length ≤ heap.cells.val.length + explCost c e := by
+      model.Ext named named' ∧ model.Inv ctx c heap1 (Memo.ofEntries es) named' ∧
+      match r with
+      | .Err s => s = .Index ∧ (Usize.max / 64 < e.reads.length + suppliedCost c e.place ∨
+          (Usize.max / 8 < heap1.cells.val.length ∧
+            heap1.cells.val.length + model.size named ≤
+              heap.cells.val.length + model.size named'))
+      | .Ok (.Done rs _) =>
+        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1) rs.val e.reads ∧
+          heap1.cells.val.length + model.size named ≤
+            heap.cells.val.length + model.size named' + explCost c e
+      | .Ok (.Need _ _) => False := by
   have hA : IsAnswer c es := henv.2.2.2.2.2.2.1
   have he : e ∈ es := List.mem_of_getElem? hk
-  obtain ⟨e', he', hpe⟩ := hsub e he
-  have hagree := hdet es E hA hE e he e' he' hpe.symm
-  have hDBe : e.outcome.DimBounded := by rw [hagree.1]; exact hDB e' he'
-  have hfits : ∀ q, e.place.expr = .number q → Fits q :=
-    fun q hq => hNum e' he' q (by rw [hpe]; exact hq)
-  have hhas : c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u := by
-    rw [← hpe]; exact hHas e' he'
-  have hans : StepSide c (Memo.ofEntries es) e.place :=
-    stepSide_of_answer henv.2.2.2.2.1 (.of_representable henv.2.2.1) hA hE hEall hsub ⟨e', he', hpe⟩
-      (keyedRaw_of_wide henv.2.2.2.2.1 (by have := Encode.usize_max_64 henv.2.2.1.1.1; omega))
-  obtain ⟨hsound, hcomp⟩ := stepAny hS ctx heap c L memo es p e.place henv.step hp trivial hfits hhas
-    hans
   have hstep := step_of_answer hA hk
-  have hall : ∀ r ∈ e.reads, Memo.ofEntries es r ≠ none := by
-    intro r hr
-    obtain ⟨e0, he0, he0p⟩ := reads_have_entries hA hk r hr
-    rw [← he0p, Memo.ofEntries_of_mem hA.1 (List.mem_of_mem_take he0)]
-    simp
-  obtain ⟨rs, o, heap1, hst, hdone⟩ :=
-    (hcomp (Memo.ofEntries es) e.reads e.outcome (fun _ _ h => h) hstep hDBe).1 hall
-  obtain ⟨hext, hwf, hcs, hsd⟩ := hsound _ _ hst
-  have hb := (hsd.2 _ _ hdone).2
-  refine ⟨rs, o, heap1, hst, hext, hwf, hcs, hdone.1, hdone.2, ?_⟩
-  unfold explCost
-  omega
-
-/-- An outcome that stands for a value is a cell that stands for it. -/
-theorem outcomeRep_val_inv {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {o : eval.outcome.Outcome} {x : Value} (h : OutcomeRep nodes heap o (.val x)) :
-    ∃ v : Usize, o = .Val v ∧ ValueRep nodes heap v.val x := by
-  cases h with
-  | val hv => exact ⟨_, rfl, hv⟩
-
-/-- A cell that is an outcome stands for a value. -/
-theorem outcomeRep_Val_inv {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {v : Usize} {o : Outcome} (h : OutcomeRep nodes heap (.Val v) o) :
-    ∃ x : Value, o = .val x ∧ ValueRep nodes heap v.val x := by
-  cases h with
-  | val hv => exact ⟨_, rfl, hv⟩
-
-/-- The rule of an entry of a memo, stepped again, adds no index of a table with keys: a rule adds
-one only when it is done with a table that is a new cell (`step_lookups`), and the table it is done
-with is the outcome of the entry, which the heap already holds (no two cells stand for one value). -/
-theorem step_done_lookups {c : Ctx} {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
-    {heap heap1 : eval.heap.Heap} {memo : eval.outcome.Memo} {p : eval.outcome.Place}
-    {rs : alloc.vec.Vec eval.outcome.Place} {o : eval.outcome.Outcome} {es : List Entry} {k : Nat}
-    {e : Entry} (hst : eval.steps.step ctx heap memo p 0#usize = .ok (.Done rs o, heap1))
-    (hext : HeapExtends heap heap1) (hw1 : WfHeap nodes heap1) (hm : MemoRep c nodes heap memo es)
-    (hk : es[k]? = some e) (ho : OutcomeRep nodes heap1 o e.outcome) :
-    heap1.lookups = heap.lookups := by
-  rcases Lemma.Bytes.Lk.step_lookups hst with h | ⟨rs', v, hs, hv⟩
-  · exact h
-  · exfalso
-    obtain ⟨-, rfl⟩ : rs = rs' ∧ o = .Val v := by simpa using hs
-    obtain ⟨x, -, -, hxo⟩ := forall₂_getElem?_right hm.1 hk
-    obtain ⟨y, hy, hv1⟩ := outcomeRep_Val_inv ho
-    rw [hy] at hxo
-    obtain ⟨u, -, hu⟩ := outcomeRep_val_inv hxo
-    have hlt := hu.lt
-    have e1 := hw1.inv.value _ _ _ (HeapSpec.valueRep_mono (HeapSpec.nodesMono_refl _) hext hu) hv1
+  have hfits : ∀ q, e.place.expr = .number q → Fits q := fun q hq => hNum e he q hq
+  have hhas : c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u := hHas e he
+  have hans : StepSide c (Memo.ofEntries es) e.place :=
+    stepSide_of_answer henv.2.2.2.2.1 (henv.step hroom.1).2.2.1 hA hA hEall
+      (fun x hx => ⟨x, hx, rfl⟩) ⟨e, he, rfl⟩ (cost_of_room henv hroom hhas) (raw_of_room hroom)
+  obtain ⟨r, named', heap1, hrun, hext, hwf, hcs, hx, hinv', hpost⟩ :=
+    model.step ctx heap c memo es named p e.place 0#usize true (Memo.ofEntries es) e.reads
+      e.outcome henv hroom.1 hinv hp hfits hhas hans (model.cursor_start ctx c p heap memo named)
+      (fun _ _ h => h) hstep (hDB e he)
+  refine ⟨r, named', heap1, hrun, hext, hwf, hcs, hx, hinv', ?_⟩
+  unfold NamedStepPost at hpost
+  match r, hpost with
+  | .Err s, hpost => exact hpost
+  | .Ok (.Done rs o), ⟨rs', o', _, hreads, hsd, hcells⟩ =>
+    obtain ⟨hrs, ho⟩ := Step.det (Memo.Agree.refl _) hsd hstep
+    subst hrs ho
+    refine ⟨hreads rfl, ?_⟩
+    unfold explCost
     omega
+  | .Ok (.Need q k'), ⟨πq, _, hnone, hf, _, _⟩ =>
+    have hmem : πq ∈ e.reads := hf _ (fun _ _ h => h) _ _ hstep
+    obtain ⟨e0, he0, he0p⟩ := reads_have_entries hA hk πq hmem
+    rw [← he0p, Memo.ofEntries_of_mem hA.1 (List.mem_of_mem_take he0)] at hnone
+    cases hnone
 
 /-- Two entries of the memo of an answer with one place are one entry. -/
 theorem memo_index_unique {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap.Heap}

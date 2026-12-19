@@ -1,23 +1,18 @@
-//! Tests of `plan`: a program that is planned, a program rejected for each kind of premise, and the
-//! counts that the checks read.
+//! Tests of `plan`: a program that is planned, and a program rejected for each kind of premise.
 
 use crate::ir::annotations::{AnnNode, Annotations, MemberAnn};
 use crate::ir::program::{Argument, Definition, Exprs, MeasureDecl, Member, Node, Program};
 use crate::ir::syntax::{Elem, Op, Ty};
 use crate::math::rationals::from_i64;
-use crate::plan::bound::{program_bound, sat_add, sat_mul, too_large, CAP, LONGEST};
-use crate::plan::lengths::frames_of_all;
-use crate::plan::occurrences::{applications, definition_occurrences};
-use crate::plan::reports::{Limits, Reason, Rejection, Report, Root, Spot};
+use crate::plan::occurrences::applications;
+use crate::plan::reports::{Reason, Rejection, Report, Spot};
 use crate::plan::scope::acyclic;
 use crate::plan::{plan, reports};
 
-fn node(rank: usize, length: usize, total: usize, parts: &[usize]) -> AnnNode {
+fn node(rank: usize, parts: &[usize]) -> AnnNode {
     AnnNode {
         rank,
         layer: 0,
-        length,
-        total,
         parts: parts.to_vec(),
     }
 }
@@ -51,12 +46,7 @@ pub(super) fn base() -> (Program, Annotations) {
         measures: Vec::new(),
         root: 0,
     };
-    let nodes = vec![
-        node(0, 0, 0, &[]),
-        node(1, 0, 0, &[]),
-        node(0, 0, 0, &[]),
-        node(2, 0, 0, &[1, 2]),
-    ];
+    let nodes = vec![node(0, &[]), node(1, &[]), node(0, &[]), node(2, &[1, 2])];
     let members = vec![
         MemberAnn {
             definition: 0,
@@ -78,13 +68,6 @@ pub(super) fn base() -> (Program, Annotations) {
     (program, annotations)
 }
 
-pub(super) fn limits() -> Limits {
-    Limits {
-        steps: 100,
-        rows: 10,
-    }
-}
-
 fn same_spot(a: Spot, b: Spot) -> bool {
     match (a, b) {
         (Spot::Program, Spot::Program) => true,
@@ -102,18 +85,7 @@ fn same_rejection(a: Rejection, b: Rejection) -> bool {
         (Rejection::Scope, Rejection::Scope)
             | (Rejection::Ranking, Rejection::Ranking)
             | (Rejection::Typing, Rejection::Typing)
-            | (Rejection::Lengths, Rejection::Lengths)
-            | (Rejection::Size, Rejection::Size)
-            | (Rejection::Steps, Rejection::Steps)
     )
-}
-
-fn same_root(a: Root, b: Root) -> bool {
-    match (a, b) {
-        (Root::Member(x), Root::Member(y)) => x == y,
-        (Root::Size(x, m), Root::Size(y, n)) => x == y && m == n,
-        _ => false,
-    }
 }
 
 fn same_reason(a: &Reason, b: &Reason) -> bool {
@@ -147,15 +119,7 @@ fn same_reason(a: &Reason, b: &Reason) -> bool {
         | (Reason::SizeTypeMismatch, Reason::SizeTypeMismatch)
         | (Reason::SizeNotPositive, Reason::SizeNotPositive)
         | (Reason::SizeReadsGiven, Reason::SizeReadsGiven)
-        | (Reason::SizeNotFactorForm, Reason::SizeNotFactorForm)
-        | (Reason::Total, Reason::Total)
-        | (Reason::TooManyDefinitions, Reason::TooManyDefinitions)
-        | (Reason::TooManyMeasures, Reason::TooManyMeasures)
-        | (Reason::TooManyOccurrences, Reason::TooManyOccurrences)
-        | (Reason::TooManyBodyOccurrences, Reason::TooManyBodyOccurrences)
-        | (Reason::BoundAboveSteps, Reason::BoundAboveSteps)
-        | (Reason::BoundAboveLongest, Reason::BoundAboveLongest)
-        | (Reason::RoomAboveLimit, Reason::RoomAboveLimit) => true,
+        | (Reason::SizeNotFactorForm, Reason::SizeNotFactorForm) => true,
         (Reason::AnnotationShape(x), Reason::AnnotationShape(y))
         | (Reason::UnresolvedName(x), Reason::UnresolvedName(y))
         | (Reason::UnknownDefinition(x), Reason::UnknownDefinition(y))
@@ -164,17 +128,9 @@ fn same_reason(a: &Reason, b: &Reason) -> bool {
         | (Reason::ApplicationOpen(x), Reason::ApplicationOpen(y))
         | (Reason::Rank(x), Reason::Rank(y))
         | (Reason::NoType(x), Reason::NoType(y))
-        | (Reason::SizeNoType(x), Reason::SizeNoType(y))
-        | (Reason::Length(x), Reason::Length(y)) => x == y,
-        (Reason::UnitSpanTooLarge(a, b), Reason::UnitSpanTooLarge(c, d)) => a == c && b == d,
+        | (Reason::SizeNoType(x), Reason::SizeNoType(y)) => x == y,
         (Reason::TableMeasureOutOfRange(x), Reason::TableMeasureOutOfRange(y))
-        | (Reason::DuplicateUnitName(x), Reason::DuplicateUnitName(y))
-        | (Reason::TooManyMembers(x), Reason::TooManyMembers(y)) => x == y,
-        (Reason::TooManyRows(x, m), Reason::TooManyRows(y, n)) => x == y && m == n,
-        (Reason::TooManyOperands(x, r, p), Reason::TooManyOperands(y, s, q))
-        | (Reason::LengthTooLong(x, r, p), Reason::LengthTooLong(y, s, q)) => {
-            x == y && same_root(*r, *s) && p == q
-        }
+        | (Reason::DuplicateUnitName(x), Reason::DuplicateUnitName(y)) => x == y,
         _ => false,
     }
 }
@@ -219,15 +175,15 @@ fn has(found: &[Report], spot: Spot, kind: Rejection) -> bool {
 #[test]
 fn a_planned_program_has_no_reports() {
     let (program, annotations) = base();
-    assert!(plan(&program, &annotations, &limits()).is_ok());
-    assert!(reports(&program, &annotations, &limits()).is_empty());
+    assert!(plan(&program, &annotations).is_ok());
+    assert!(reports(&program, &annotations).is_empty());
 }
 
 #[test]
 fn an_unresolved_name_is_a_scope_rejection() {
     let (mut program, annotations) = base();
     program.exprs.nodes[1] = Node::Name(7);
-    let found = match plan(&program, &annotations, &limits()) {
+    let found = match plan(&program, &annotations) {
         Ok(()) => panic!("the program is planned"),
         Err(found) => found,
     };
@@ -254,7 +210,7 @@ fn an_unresolved_name_is_a_scope_rejection() {
 fn evidence_that_is_no_ranking_is_a_ranking_rejection() {
     let (program, mut annotations) = base();
     annotations.nodes[3].rank = 1;
-    let found = reports(&program, &annotations, &limits());
+    let found = reports(&program, &annotations);
     assert_reports(
         &found,
         vec![want(
@@ -270,7 +226,7 @@ fn evidence_that_is_no_ranking_is_a_ranking_rejection() {
 fn a_member_that_has_not_its_type_is_a_typing_rejection() {
     let (mut program, annotations) = base();
     program.definitions[0].members[1].ty = Ty::Elem(Elem::Boolean);
-    let found = reports(&program, &annotations, &limits());
+    let found = reports(&program, &annotations);
     assert_reports(
         &found,
         vec![want(
@@ -283,75 +239,10 @@ fn a_member_that_has_not_its_type_is_a_typing_rejection() {
 }
 
 #[test]
-fn a_length_that_is_too_small_is_a_lengths_rejection() {
-    let (mut program, mut annotations) = base();
-    let one = 2;
-    let list = program.exprs.intern(Node::List(vec![one], Elem::Number));
-    program.definitions[0].members[1].expr = list;
-    program.definitions[0].members[1].ty = Ty::List(Elem::Number);
-    annotations.nodes[3] = node(2, 0, 0, &[2]);
-    let found = reports(&program, &annotations, &limits());
-    assert_reports(
-        &found,
-        vec![want(
-            Spot::Member(0, 1),
-            Rejection::Lengths,
-            Reason::Length(Vec::new()),
-            false,
-        )],
-    );
-}
-
-#[test]
-fn a_length_above_longest_is_a_size_rejection() {
-    let (program, mut annotations) = base();
-    annotations.nodes[0].length = LONGEST + 1;
-    annotations.nodes[0].total = LONGEST + 1;
-    annotations.nodes[1].length = LONGEST + 1;
-    annotations.nodes[1].total = LONGEST + 1;
-    let found = reports(&program, &annotations, &limits());
-    assert_reports(
-        &found,
-        vec![
-            want(
-                Spot::Program,
-                Rejection::Size,
-                Reason::LengthTooLong(0, Root::Member(0), Vec::new()),
-                false,
-            ),
-            want(
-                Spot::Program,
-                Rejection::Size,
-                Reason::LengthTooLong(0, Root::Member(1), vec![0]),
-                false,
-            ),
-        ],
-    );
-}
-
-#[test]
-fn a_bound_above_the_steps_is_a_steps_rejection() {
-    let (program, annotations) = base();
-    let few = Limits { steps: 3, rows: 10 };
-    let found = reports(&program, &annotations, &few);
-    assert_reports(
-        &found,
-        vec![want(
-            Spot::Program,
-            Rejection::Steps,
-            Reason::BoundAboveSteps,
-            false,
-        )],
-    );
-    let exact = Limits { steps: 4, rows: 10 };
-    assert!(plan(&program, &annotations, &exact).is_ok());
-}
-
-#[test]
 fn a_measure_made_of_itself_is_a_typing_rejection() {
     let (mut program, annotations) = base();
     program.measures.push(MeasureDecl::Derived(vec![(0, 1)]));
-    let found = reports(&program, &annotations, &limits());
+    let found = reports(&program, &annotations);
     assert_reports(
         &found,
         vec![
@@ -392,9 +283,9 @@ fn applying() -> (Program, Annotations) {
     m3.ty = Ty::Elem(Elem::Inst(vec![0]));
     program.definitions[0].members.push(m2);
     program.definitions[0].members.push(m3);
-    annotations.nodes.push(node(0, 0, 0, &[])); // 4: the argument 2
-    annotations.nodes.push(node(1, 0, 0, &[2])); // 5: the first application
-    annotations.nodes.push(node(1, 0, 0, &[4])); // 6: the second
+    annotations.nodes.push(node(0, &[])); // 4: the argument 2
+    annotations.nodes.push(node(1, &[2])); // 5: the first application
+    annotations.nodes.push(node(1, &[4])); // 6: the second
     annotations.members.push(MemberAnn {
         definition: 0,
         label: 2,
@@ -409,21 +300,9 @@ fn applying() -> (Program, Annotations) {
 }
 
 #[test]
-fn frame_counts_keep_the_fuel_limit_for_unsettled_applications() {
-    // Admission also counts invalid programs. With two self-applications the
-    // root advances from zero to one to three before the fuel runs out.
-    let (program, annotations) = applying();
-    let sites = definition_occurrences(&program, &annotations, 0, 0);
-    assert_eq!(frames_of_all(&program, &[sites], &[false], 0), [3]);
-
-    let saturated = definition_occurrences(&program, &annotations, 0, CAP);
-    assert_eq!(frames_of_all(&program, &[saturated], &[false], 0), [CAP]);
-}
-
-#[test]
 fn a_definition_that_applies_itself_and_a_repeated_name_are_scope_rejections() {
     let (program, annotations) = applying();
-    let found = reports(&program, &annotations, &limits());
+    let found = reports(&program, &annotations);
     assert!(has(&found, Spot::Program, Rejection::Scope));
     assert!(has(&found, Spot::Definition(0), Rejection::Scope));
     assert!(!acyclic(&program, &applications(&program, &annotations)));
@@ -439,19 +318,7 @@ fn a_definition_that_applies_itself_and_a_repeated_name_are_scope_rejections() {
 }
 
 #[test]
-fn counts_saturate_at_the_cap() {
-    assert_eq!(sat_add(CAP, CAP), CAP);
-    assert_eq!(sat_add(3, 4), 7);
-    assert_eq!(sat_mul(CAP, 2), CAP);
-    assert_eq!(sat_mul(CAP, 0), 0);
-    assert_eq!(sat_mul(1 << 60, 1 << 60), CAP);
-    assert_eq!(sat_mul(1 << 40, 1 << 40), 1 << 80);
-}
-
-/// Two definitions, the root applies the other: both have one frame, and the bound counts the
-/// application and the number.
-#[test]
-fn frames_and_the_bound_follow_the_applications() {
+fn an_application_of_another_definition_is_planned() {
     let mut exprs = Exprs::new();
     let apply = exprs.intern(Node::Apply(1, 0, Vec::new()));
     let one = exprs.intern(Node::Number(from_i64(1)));
@@ -480,7 +347,7 @@ fn frames_and_the_bound_follow_the_applications() {
         measures: Vec::new(),
         root: 0,
     };
-    let nodes = vec![node(1, 0, 0, &[]), node(0, 0, 0, &[])];
+    let nodes = vec![node(1, &[]), node(0, &[])];
     let members = vec![
         MemberAnn {
             definition: 0,
@@ -499,16 +366,8 @@ fn frames_and_the_bound_follow_the_applications() {
         sizes: Vec::new(),
         unit_ranks: Vec::new(),
     };
-    let occs = vec![
-        definition_occurrences(&program, &annotations, 0, 0),
-        definition_occurrences(&program, &annotations, 1, 0),
-    ];
-    let request = [false, false];
-    let frames = frames_of_all(&program, &occs, &request, 10);
-    assert_eq!(frames, vec![1, 1]);
-    assert_eq!(program_bound(&program, &occs, &frames), 2);
     assert!(acyclic(&program, &applications(&program, &annotations)));
-    assert!(plan(&program, &annotations, &limits()).is_ok());
+    assert!(plan(&program, &annotations).is_ok());
 }
 
 /// The base program with `z = map [1] with the element` (label 2). Annotations 4 to 7: the
@@ -522,10 +381,10 @@ pub(super) fn mapping(element_rank: usize) -> (Program, Annotations) {
     let mut m = number(2, map);
     m.ty = Ty::List(Elem::Number);
     program.definitions[0].members.push(m);
-    annotations.nodes.push(node(0, 0, 0, &[]));
-    annotations.nodes.push(node(1, 1, 1, &[4]));
-    annotations.nodes.push(node(element_rank, 0, 0, &[]));
-    annotations.nodes.push(node(2, 1, 1, &[5, 6]));
+    annotations.nodes.push(node(0, &[]));
+    annotations.nodes.push(node(1, &[4]));
+    annotations.nodes.push(node(element_rank, &[]));
+    annotations.nodes.push(node(2, &[5, 6]));
     annotations.members.push(MemberAnn {
         definition: 0,
         label: 2,
@@ -537,9 +396,9 @@ pub(super) fn mapping(element_rank: usize) -> (Program, Annotations) {
 #[test]
 fn the_element_of_a_list_operator_is_not_below_its_operand() {
     let (program, annotations) = mapping(1);
-    assert!(plan(&program, &annotations, &limits()).is_ok());
+    assert!(plan(&program, &annotations).is_ok());
     let (program, annotations) = mapping(0);
-    let found = reports(&program, &annotations, &limits());
+    let found = reports(&program, &annotations);
     assert_reports(
         &found,
         vec![want(
@@ -561,7 +420,7 @@ fn sizing(unit_rank: usize) -> (Program, Annotations) {
     program.definitions[0]
         .tables
         .push(crate::ir::program::Table { measure: 0, rows });
-    annotations.nodes.push(node(0, 0, 0, &[]));
+    annotations.nodes.push(node(0, &[]));
     annotations.sizes.push(crate::ir::annotations::SizeAnn {
         definition: 0,
         measure: 0,
@@ -582,9 +441,9 @@ fn sizing(unit_rank: usize) -> (Program, Annotations) {
 #[test]
 fn the_size_of_a_unit_is_below_the_unit() {
     let (program, annotations) = sizing(1);
-    assert!(plan(&program, &annotations, &limits()).is_ok());
+    assert!(plan(&program, &annotations).is_ok());
     let (program, annotations) = sizing(0);
-    let found = reports(&program, &annotations, &limits());
+    let found = reports(&program, &annotations);
     assert_reports(
         &found,
         vec![want(
@@ -597,8 +456,8 @@ fn the_size_of_a_unit_is_below_the_unit() {
 }
 
 /// The base program with `z = given` of a list of numbers (label 2) that a request supplies: its
-/// evidence is node 4 with this length and total.
-fn supplied(length: usize, total: usize) -> (Program, Annotations) {
+/// evidence is node 4.
+fn supplied() -> (Program, Annotations) {
     let (mut program, mut annotations) = base();
     let given = program.exprs.intern(Node::Given(2, None));
     program.definitions[0].members.push(Member {
@@ -607,7 +466,7 @@ fn supplied(length: usize, total: usize) -> (Program, Annotations) {
         about: 2,
         expr: given,
     });
-    annotations.nodes.push(node(0, length, total, &[]));
+    annotations.nodes.push(node(0, &[]));
     annotations.members.push(MemberAnn {
         definition: 0,
         label: 2,
@@ -617,100 +476,9 @@ fn supplied(length: usize, total: usize) -> (Program, Annotations) {
 }
 
 #[test]
-fn a_list_that_a_request_supplies_has_the_length_and_the_total_of_the_limit() {
-    let (program, annotations) = supplied(10, 10);
-    assert!(plan(&program, &annotations, &limits()).is_ok());
-    let (program, annotations) = supplied(9, 10);
-    let found = reports(&program, &annotations, &limits());
-    assert_reports(
-        &found,
-        vec![want(
-            Spot::Member(0, 2),
-            Rejection::Lengths,
-            Reason::Length(Vec::new()),
-            false,
-        )],
-    );
-    let (program, annotations) = supplied(10, 9);
-    let found = reports(&program, &annotations, &limits());
-    assert_reports(
-        &found,
-        vec![
-            want(
-                Spot::Member(0, 2),
-                Rejection::Lengths,
-                Reason::Length(Vec::new()),
-                false,
-            ),
-            want(Spot::Member(0, 2), Rejection::Lengths, Reason::Total, false),
-        ],
-    );
-}
-
-/// `members` members, each `index [1]` (the same expression), whose list has the evidence length
-/// `length` and total `total`. Annotations: 0 the number, 1 the list, 2 the index.
-fn indexing(members: usize, length: usize, total: usize) -> (Program, Annotations) {
-    let mut exprs = Exprs::new();
-    let one = exprs.intern(Node::Number(from_i64(1)));
-    let list = exprs.intern(Node::List(vec![one], Elem::Number));
-    let index = exprs.intern(Node::Index(list));
-    let mut ms = Vec::new();
-    let mut anns = Vec::new();
-    let mut i = 0;
-    while i < members {
-        ms.push(number(i, index));
-        anns.push(MemberAnn {
-            definition: 0,
-            label: i,
-            root: 2,
-        });
-        i += 1;
-    }
-    let program = Program {
-        exprs,
-        definitions: vec![Definition {
-            members: ms,
-            key: Vec::new(),
-            tables: Vec::new(),
-        }],
-        measures: Vec::new(),
-        root: 0,
-    };
-    let annotations = Annotations {
-        nodes: vec![
-            node(0, 0, 0, &[]),
-            node(1, length, total, &[0]),
-            node(2, 0, 0, &[1]),
-        ],
-        members: anns,
-        sizes: Vec::new(),
-        unit_ranks: Vec::new(),
-    };
-    (program, annotations)
-}
-
-fn too_large_of(program: &Program, annotations: &Annotations) -> bool {
-    let occs = vec![definition_occurrences(program, annotations, 0, 0)];
-    too_large(program, annotations, &occs)
-}
-
-#[test]
-fn index_expressions_over_lists_within_longest_are_not_too_large() {
-    let side = 1 << 20;
-    let (program, annotations) = indexing(2, side, side);
-    assert!(!too_large_of(&program, &annotations));
-    assert!(!has(
-        &reports(&program, &annotations, &limits()),
-        Spot::Program,
-        Rejection::Size
-    ));
-    let (program, annotations) = indexing(3, LONGEST, usize::MAX);
-    assert!(!too_large_of(&program, &annotations));
-    assert!(!has(
-        &reports(&program, &annotations, &limits()),
-        Spot::Program,
-        Rejection::Size
-    ));
+fn a_list_that_a_request_supplies_is_planned() {
+    let (program, annotations) = supplied();
+    assert!(plan(&program, &annotations).is_ok());
 }
 
 /// The base program with a row member `r` (label 2) and `z = unit(first(r), 0, 0, 1)` (label 3),
@@ -743,10 +511,10 @@ fn row_factor(table: bool) -> (Program, Annotations) {
     program.definitions[0].members.push(r);
     program.definitions[0].members.push(number(3, unit));
     let base_nodes = annotations.nodes.len();
-    annotations.nodes.push(node(0, 0, 0, &[]));
-    annotations.nodes.push(node(1, 0, 0, &[]));
-    annotations.nodes.push(node(2, 0, 0, &[base_nodes + 1]));
-    annotations.nodes.push(node(3, 0, 0, &[base_nodes + 2]));
+    annotations.nodes.push(node(0, &[]));
+    annotations.nodes.push(node(1, &[]));
+    annotations.nodes.push(node(2, &[base_nodes + 1]));
+    annotations.nodes.push(node(3, &[base_nodes + 2]));
     annotations.members.push(MemberAnn {
         definition: 0,
         label: 2,
@@ -763,9 +531,9 @@ fn row_factor(table: bool) -> (Program, Annotations) {
 #[test]
 fn a_unit_factor_of_a_row_needs_the_unit_in_its_definition() {
     let (program, annotations) = row_factor(false);
-    let found = reports(&program, &annotations, &limits());
+    let found = reports(&program, &annotations);
     assert!(has(&found, Spot::Member(0, 3), Rejection::Scope));
     let (program, annotations) = row_factor(true);
-    let found = reports(&program, &annotations, &limits());
+    let found = reports(&program, &annotations);
     assert!(!has(&found, Spot::Member(0, 3), Rejection::Scope));
 }

@@ -84,13 +84,13 @@ rule total: staff -> sum charge";
                 assert_eq!(integer(&a, original), 17);
                 if complete {
                     assert_eq!(integer(&a, total), 334);
-                    let (_, known) = a.query(total).expect("deduction demand");
+                    let (_, known) = a.query(total).unwrap().expect("deduction demand");
                     assert!(known.spells(&p.key(&deduction).expect("deduction")));
                 } else {
                     let violations = a.violations(total).expect("missing amount");
                     assert_eq!(violations.len(), 1);
                     assert_eq!(violations[0].path, missing);
-                    let (needed, _) = a.query(total).expect("amount demand");
+                    let (needed, _) = a.query(total).unwrap().expect("amount demand");
                     assert!(needed.spells(&a.key(&missing).expect("amount")));
                 }
             }
@@ -226,7 +226,7 @@ rule charge: (payments -> find 20).amount";
         let mut answer = p.evaluate(input).expect("intake");
         let charge = label(&p, "charge");
         assert_eq!(integer(&answer, charge), amount);
-        let (_, known) = answer.query(charge).expect("selected payment");
+        let (_, known) = answer.query(charge).unwrap().expect("selected payment");
         for (name, selected) in [("amount", year == 2024), ("income", year == 2026)] {
             assert_eq!(
                 known.spells(&answer.key(&path(name)).expect("declared input")),
@@ -285,7 +285,6 @@ rule charge: rates -> sum amount"
                 shared: &[],
                 consumer: None,
             },
-            LIMITS,
             &ResourceLimits::default(),
         )
         .expect("pinned rates");
@@ -522,7 +521,7 @@ fn selectable_rows_report_the_missing_leaf_below_the_individual_contract() {
         let violations = a.violations(total).expect("missing hours");
         assert_eq!(violations.len(), 1);
         assert_eq!(violations[0].path, path(2));
-        let (needed, known) = a.query(total).expect("staff inputs");
+        let (needed, known) = a.query(total).unwrap().expect("staff inputs");
         assert!(needed.spells(&a.key(&path(2)).expect("missing hours")));
         assert!(known.spells(&a.key(&path(1)).expect("known hours")));
     }
@@ -562,7 +561,7 @@ rule total: staff -> sum charge";
         ]
     );
     let wage = violations[0].path[..3].to_vec();
-    let trace = a.trace(total).expect("levy trace");
+    let trace = a.trace(total).unwrap().expect("levy trace");
     assert!(trace.iter().any(|step| step.instance == wage
         && step.identity.name == "payment"
         && step.origins.iter().any(|o| o.declaration == "levy")));
@@ -688,7 +687,7 @@ spec employee 2023",
         }
         input.supply(p.key(&path).expect("hours"), ReqVal::Num(from_i64(3)));
         let mut a = p.evaluate(input).expect("intake");
-        let trace = a.trace(total).expect("contract trace");
+        let trace = a.trace(total).unwrap().expect("contract trace");
         assert!(trace.iter().any(|step| step.instance == path[..3]
             && step.identity.name == "contract"
             && step.origins.iter().any(|o| o.declaration == "hours")));
@@ -885,7 +884,7 @@ rule total: agreements -> sum (deliveries -> sum (purchases -> sum (price * quan
         Position(2),
         Member("price".into()),
     ];
-    let Some(Outcome::Val(id)) = a.outcome_at(&path) else {
+    let Some(Outcome::Val(id)) = a.outcome_at(&path).unwrap() else {
         panic!("purchase price")
     };
     assert_eq!(
@@ -894,12 +893,13 @@ rule total: agreements -> sum (deliveries -> sum (purchases -> sum (price * quan
     );
     for position in [0, 3, usize::MAX] {
         path[5] = Position(position);
-        assert!(a.outcome_at(&path).is_none());
+        assert!(a.outcome_at(&path).unwrap().is_none());
     }
-    assert!(a.outcome_at(&[]).is_none());
-    assert!(a.outcome_at(&[Position(1)]).is_none());
+    assert!(a.outcome_at(&[]).unwrap().is_none());
+    assert!(a.outcome_at(&[Position(1)]).unwrap().is_none());
     assert!(a
         .outcome_at(&[Member("total".into()), Position(1)])
+        .unwrap()
         .is_none());
     assert!(a
         .outcome_at(&[
@@ -907,6 +907,7 @@ rule total: agreements -> sum (deliveries -> sum (purchases -> sum (price * quan
             Position(1),
             Member("missing".into())
         ])
+        .unwrap()
         .is_none());
 }
 
@@ -967,7 +968,7 @@ rule total: staff -> sum (staff.payments -> sum (amount * rate))";
                 .map(|s| s.path)
                 .collect();
             assert_eq!(paths, [amount.clone(), field(2, "rate")]);
-            let (needed, _) = a.query(total).expect("payroll demand");
+            let (needed, _) = a.query(total).unwrap().expect("payroll demand");
             for path in paths {
                 assert!(needed.spells(&a.key(&path).expect("required field")));
             }
@@ -1279,7 +1280,10 @@ rule grandchildren: components -> sum components.subtotal";
     let mut a = p.evaluate(input).expect("intake");
     assert_eq!(integer(&a, label(&p, "subtotal")), 3);
     assert_eq!(integer(&a, label(&p, "grandchildren")), 40);
-    let (_, known) = a.query(label(&p, "grandchildren")).expect("demand");
+    let (_, known) = a
+        .query(label(&p, "grandchildren"))
+        .unwrap()
+        .expect("demand");
     assert!(known.spells(&p.key(&path).expect("cost")));
 }
 
@@ -1311,7 +1315,7 @@ rule total: cost + (components -> sum components.total)";
     }
     let mut a = p.evaluate(input).expect("intake");
     assert_eq!(integer(&a, label(&p, "total")), 35);
-    let (_, known) = a.query(label(&p, "total")).expect("demand");
+    let (_, known) = a.query(label(&p, "total")).unwrap().expect("demand");
     path.push(cost);
     assert!(known.spells(&p.key(&path).expect("cost")));
 }
@@ -1559,7 +1563,7 @@ rule children: components -> sum components.total";
         path.push(Segment::Position(1));
     }
     let mut a = p.evaluate(input).expect("intake");
-    let trace = a.trace(total).expect("cost trace");
+    let trace = a.trace(total).unwrap().expect("cost trace");
     assert!(trace
         .iter()
         .any(|step| step.instance == path && step.origins.iter().any(|o| o.declaration == "cost")));
@@ -1568,7 +1572,7 @@ rule children: components -> sum components.total";
     assert_eq!(failures.len(), 1);
     assert_eq!(failures[0].path, path);
     assert!(matches!(failures[0].requirement, Req::Present));
-    let (needed, _) = a.query(total).expect("demand");
+    let (needed, _) = a.query(total).unwrap().expect("demand");
     assert!(needed.spells(&p.key(&path).expect("cost")));
 }
 
@@ -1636,7 +1640,7 @@ rule total: rates -> sum charge";
             input.supply(p.key(&fees(2)).expect("fees"), ReqVal::List(vec![]));
             let mut a = p.evaluate(input).expect("intake");
             assert_eq!(integer(&a, total), expected);
-            let (_, known) = a.query(total).expect("fees demand");
+            let (_, known) = a.query(total).unwrap().expect("fees demand");
             for n in [1, 2] {
                 assert!(known.spells(&a.key(&fees(n)).expect("fees")));
             }
@@ -1707,7 +1711,7 @@ rule total: rates -> sum charge";
                     assert_eq!(missing.len(), 1);
                     assert_eq!(missing[0].path, costs[1]);
                 }
-                let (needed, known) = a.query(total).expect("demand");
+                let (needed, known) = a.query(total).unwrap().expect("demand");
                 assert!(known.spells(&a.key(&costs[0]).expect("cost")));
                 assert_eq!(needed.spells(&a.key(&costs[1]).expect("cost")), !complete);
             }
@@ -1790,14 +1794,14 @@ rule total: rates -> sum charge";
                         Req::Stated(crate::runtime::goal::MINIMUM, _)
                     ));
                     assert_eq!(errors[0].path, field(2, "amount"));
-                    let trace = a.trace(total).expect("amount trace");
+                    let trace = a.trace(total).unwrap().expect("amount trace");
                     assert!(trace
                         .iter()
                         .any(|step| step.instance == field(2, "amount")[..4]
                             && step.identity.name == "payment"
                             && step.origins.iter().any(|o| o.declaration == "amount")));
                 }
-                let (_, known) = a.query(total).expect("demand");
+                let (_, known) = a.query(total).unwrap().expect("demand");
                 assert!(!known.spells(&a.key(&field(1, "amount")).expect("other amount")));
             }
         }

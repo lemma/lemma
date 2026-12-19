@@ -11,16 +11,14 @@ public import Proofs.Order
 
 namespace Lemma.Ir
 
-variable {mode : LengthMode}
-
 open Classical
 
 /-- The definition applied has a smaller number (`Program.dnum`) than the one the application occurs
 in (Scoped): no definition applies itself. -/
 theorem apply_lt {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {d : Nat}
-    {Γ : Scope} {ns : List Nat} {f n : Nat} {args : List (Nat × Expr)} {a : Ann}
-    (ho : Occ c.prog A d Γ ns (.apply f n args) a) : c.prog.dnum A f < c.prog.dnum A d := by
-  obtain ⟨D, hD, r, hr, ⟨F, b, hm⟩, -⟩ := occ_reach ho (by simp [Expr.IsSizeOf])
+    {Γ : Scope} {f n : Nat} {args : List (Nat × Expr)} {a : Ann}
+    (ho : Occ c.prog A d Γ (.apply f n args) a) : c.prog.dnum A f < c.prog.dnum A d := by
+  obtain ⟨D, hD, r, hr, ⟨b, hm⟩, -⟩ := occ_reach ho (by simp [Expr.IsSizeOf])
   have hmem : (D, d) ∈ c.prog.definitions.zipIdx := by
     have hd : d < c.prog.definitions.length := (List.getElem?_eq_some_iff.mp hD).1
     have : (c.prog.definitions.zipIdx)[d]? = some (D, d) := by
@@ -29,7 +27,7 @@ theorem apply_lt {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {d : Nat
   have happ : (d, f, args, b, a) ∈ c.prog.applications A := by
     unfold Program.applications
     refine List.mem_flatMap.mpr ⟨(D, d), hmem, ?_⟩
-    refine List.mem_filterMap.mpr ⟨(Expr.apply f n args, F, b, a), ?_, rfl⟩
+    refine List.mem_filterMap.mpr ⟨(Expr.apply f n args, b, a), ?_, rfl⟩
     unfold Definition.occs
     exact List.mem_flatMap.mpr ⟨r, hr, hm⟩
   exact c.prog.dnum_lt_of_mem hS.scope happ
@@ -67,18 +65,18 @@ theorem member_not_row {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {f
   exact ⟨hok.2.1, fun r hr => (hok.2.2.1.1 r hr).1⟩
 
 /-- The local soundness of an application: the instance it makes is well typed. -/
-theorem soundFam_apply (I : InfraFor mode) : SoundFamFor mode Fam.apply := by
-  intro c A L Mi Φ Γ ns d e a T rs o hFam hL hOcc hTP hStep
+theorem soundFam_apply (I : Infra) : SoundFam Fam.apply := by
+  intro c A Mi Φ Γ d e a T rs o hFam hL hOcc hTP hStep
   obtain ⟨f, n, args, rfl⟩ : ∃ f n args, e = .apply f n args := by
     cases e <;> first | exact ⟨_, _, _, rfl⟩ | exact absurd hFam (by simp [Fam.apply])
-  have hS := LengthMode.structure_of_check hL.setup
+  have hS := hL.setup
   cases hTP with
   | apply ha hb hw =>
   cases hStep
   have hlen : a.parts.length = args.length := by simpa [Expr.parts] using hOcc.arity hS.shaped
   have hbw : ∀ T' ∈ Γ.binders, T'.WF c.prog Γ.definition := by
     cases hL.frame with
-    | mk hw' _ _ _ _ _ => exact hw'
+    | mk hw' _ _ _ _ => exact hw'
   refine ValTy.inst (InstTy.mk ?_ ?_) (Finset.mem_singleton.mpr rfl)
   · intro p hp
     obtain ⟨⟨l, e⟩, hmem, rfl⟩ := List.mem_map.mp hp
@@ -93,14 +91,14 @@ theorem soundFam_apply (I : InfraFor mode) : SoundFamFor mode Fam.apply := by
     obtain ⟨pa, hpa⟩ := exists_mem_zip hlen hmem
     have hpart : (e, pa) ∈ (Expr.apply f n args).parts.zip a.parts :=
       mem_zip_map (fun x : Nat × Expr => x.2) hpa
-    have hocc : Occ c.prog A d Γ ns e pa :=
+    have hocc : Occ c.prog A d Γ e pa :=
       Occ.part hOcc hpart rfl (by simp [Expr.IsGiven])
     have hlist : ∀ D', m.ty = .list (.row D') → Ty.WF c.prog Γ.definition m.ty → False := by
       intro D' h hwf
       have h1 := hnr.2 D' h
       rw [h] at hwf
       have h2 : D' = Γ.definition := hwf.1
-      have h3 := I.occDefinition c.prog A d Γ ns _ a hOcc
+      have h3 := I.occDefinition c.prog A d Γ _ a hOcc
       have h4 := apply_lt hS hOcc
       have h5 : f = d := by omega
       subst h5
@@ -111,8 +109,7 @@ theorem soundFam_apply (I : InfraFor mode) : SoundFamFor mode Fam.apply := by
       · exact hnr.1 D' h
       · exact hlist D' h hwf
     have hty := hb _ hmem m.ty hT
-    refine ThunkTy.pending hL.frame hocc hty (fun _ =>
-      LengthMode.of_bound hL.setup fun bounded => I.self_bound bounded hOcc _ hpa) ⟨Ty.Sub.refl _, ?_⟩
+    refine ThunkTy.pending hL.frame hocc hty ⟨Ty.Sub.refl _, ?_⟩
     intro hr
     exact (hrow hr (hS.typed.expression_wf hbw hty)).elim
 

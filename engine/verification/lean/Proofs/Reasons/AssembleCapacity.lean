@@ -1,7 +1,7 @@
 module
 public import Specification.Ir.Reports
 public import Specification.Ir.Representable
-public import Proofs.Reasons.LengthsCount
+public import Proofs.Plan.Pl2Tree
 
 /-! The reports of a representable program are fewer than 2^40. A report is fixed by its spot, its
 kind and its reason (the flag `secondary` is that of `Spot.Secondary`), and every such triple of a
@@ -20,10 +20,15 @@ open Classical
 
 /-! ## The paths of the evidence -/
 
+/-- The path is a path of the evidence: each index is a part. -/
+def AnnPath : Ann → List Nat → Prop
+  | _, [] => True
+  | x, i :: ns => ∃ y, x.parts[i]? = some y ∧ AnnPath y ns
+
 mutual
 /-- Every path of a tree of evidence, the root `[]` first. -/
 def annPaths : Ann → List (List Nat)
-  | .node _ _ _ _ ps => [] :: annPathsFrom 0 ps
+  | .node _ _ ps => [] :: annPathsFrom 0 ps
 /-- The paths into a list of parts, the first at index `i`. -/
 def annPathsFrom : Nat → List Ann → List (List Nat)
   | _, [] => []
@@ -32,7 +37,7 @@ end
 
 mutual
 theorem annPaths_length : (a : Ann) → (annPaths a).length = annSize a
-  | .node _ _ _ _ ps => by
+  | .node _ _ ps => by
     simp only [annPaths, annSize, List.length_cons, annPathsFrom_length 0 ps]
     omega
 theorem annPathsFrom_length : (i : Nat) → (ps : List Ann) → (annPathsFrom i ps).length = annSizes ps
@@ -44,7 +49,7 @@ end
 
 mutual
 theorem cap_annSize_eq_size : (a : Ann) → annSize a = a.size
-  | .node r l n t ps => by
+  | .node r l ps => by
     rw [annSize, Ann.size, List.attach_map_val (l := ps) (f := Ann.size), cap_annSizes_eq ps]
 theorem cap_annSizes_eq : (ps : List Ann) → annSizes ps = (ps.map Ann.size).sum
   | [] => rfl
@@ -86,7 +91,7 @@ theorem annPath_mem : ∀ (ns : List Nat) (a : Ann), AnnPath a ns → ns ∈ ann
   | i :: ns, a, h => by
     obtain ⟨y, hy, hp⟩ := h
     cases a with
-    | node r l n t ps =>
+    | node r l ps =>
       have := annPathsFrom_mem ns y (annPath_mem ns y hp) ps 0 i hy
       simp only [Nat.zero_add] at this
       simp only [annPaths, List.mem_cons]
@@ -142,15 +147,6 @@ theorem rankFailsAt_annPath (P : Program) (A : Annotations) {ns : List Nat} {Γ 
   exact annPath_mem ns a
     (walk_ann_annPath P.RankStep Prod.snd (fun _ _ _ _ _ h => h.2.1) ns _ _ _ _ hw)
 
-theorem longFailsAt_annPath (P : Program) (A : Annotations) {N d : Nat} {ns : List Nat} {e : Expr}
-    {a : Ann} (h : Long.FailsAt P A N d e a ns) : ns ∈ annPaths a :=
-  annPath_mem ns a (failsAt_annPath P A N d e a ns h)
-
-theorem annFailsAt_annPath {R : Unit → Ann → Prop} {ns : List Nat} {a : Ann}
-    (h : Walk.FailsAt Ann.Step R () a ns) : ns ∈ annPaths a := by
-  obtain ⟨-, c, n, hw, -⟩ := h
-  exact annPath_mem ns a (walk_ann_annPath Ann.Step id (fun _ _ _ _ _ h => h) ns _ _ _ _ hw)
-
 /-! ## The candidates -/
 
 /-- A spot, a kind and a reason: what fixes a report of `Reports`. -/
@@ -172,8 +168,7 @@ def pathCands (d : Nat) (r : Root) (ns : List Nat) : List Cand :=
   flatAt (rootSpot d r) .scope [.annotationShape ns, .unresolvedName ns, .unknownDefinition ns,
     .duplicateArgument ns, .argumentNotGiven ns, .applicationOpen ns] ++
   [(rootSpot d r, .ranking, .rank ns), (rootSpot d r, .typing, .noType ns),
-    (rootSpot d r, .typing, .sizeNoType ns), (rootSpot d r, .lengths, .length ns),
-    (.program, .size, .tooManyOperands d r ns), (.program, .size, .lengthTooLong d r ns)]
+    (rootSpot d r, .typing, .sizeNoType ns)]
 
 /-- The reasons with a path of the root `r` of the definition `d` with the evidence `a`. -/
 def rootCands (d : Nat) (r : Root) (a : Ann) : List Cand := (annPaths a).flatMap (pathCands d r)
@@ -183,8 +178,7 @@ def memberCands (A : Annotations) (d l : Nat) : List Cand :=
   rootCands d (.member l) (A.member d l) ++
   flatAt (.member d l) .typing [.declaredTypeNotWellFormed, .rowMemberType, .rowFallbackNotEmpty,
     .declaredTypeMismatch, .givenNotWhole, .givenLabelMismatch, .instanceNotBound,
-    .requestMakesInstance, .aboutMissing, .givenAboutOther] ++
-  [(.member d l, .lengths, .total), (.program, .steps, .unitSpanTooLarge d l)]
+    .requestMakesInstance, .aboutMissing, .givenAboutOther]
 
 /-- The candidates of the size of the unit `u` of the measure `m` of the definition `d`. -/
 def sizeCands (A : Annotations) (d m u : Nat) : List Cand :=
@@ -200,17 +194,13 @@ def defCands (A : Annotations) (d : Nat) (D : Definition) : List Cand :=
     .duplicateKeyLabel, .keyMemberMissing, .keyNotPart, .keyPartRange] ++
   (List.range D.tables.length).flatMap (fun i =>
     [(.definition d, .typing, .tableMeasureOutOfRange i),
-      (.definition d, .typing, .duplicateUnitName i), (.program, .size, .tooManyRows d i)]) ++
-  [(.program, .size, .tooManyMembers d)] ++
+      (.definition d, .typing, .duplicateUnitName i)]) ++
   D.members.flatMap (fun m => memberCands A d m.label) ++
   D.tables.flatMap (fun t => t.rows.flatMap fun r => sizeCands A d t.measure r.name)
 
 /-- The candidates of the program as a whole. -/
 def progCands : List Cand :=
-  [(.program, .scope, .cycle), (.program, .typing, .rootOutOfRange)] ++
-  flatAt .program .size [.tooManyDefinitions, .tooManyMeasures, .tooManyOccurrences,
-    .tooManyBodyOccurrences] ++
-  flatAt .program .steps [.boundAboveSteps, .boundAboveLongest, .roomAboveLimit]
+  [(.program, .scope, .cycle), (.program, .typing, .rootOutOfRange)]
 
 /-- The candidates of a measure. -/
 def measureCands (i : Nat) : List Cand :=
@@ -253,7 +243,7 @@ theorem mem_member_root {A : Annotations} {d l : Nat} {ns : List Nat}
     (hns : ns ∈ annPaths (A.member d l)) {x : Cand} (hx : x ∈ pathCands d (.member l) ns) :
     x ∈ memberCands A d l := by
   unfold memberCands
-  exact List.mem_append_left _ (List.mem_append_left _ (mem_rootCands hns hx))
+  exact List.mem_append_left _ (mem_rootCands hns hx)
 
 theorem mem_size_root {A : Annotations} {d m u : Nat} {ns : List Nat}
     (hns : ns ∈ annPaths (A.size d m u)) {x : Cand} (hx : x ∈ pathCands d (.size m u) ns) :
@@ -288,8 +278,8 @@ theorem scopeFails_mem (P : Program) (d : Nat) (e : Expr) (a : Ann) (c : Reason)
     obtain ⟨x, xa, f, n, args, hwk, -⟩ := hc
     exact ⟨ns, annStep_annPath hwk, by simp⟩
 
-theorem member_mem (P : Program) (A : Annotations) (L : Limits) (d l : Nat) (k : Rejection)
-    (c : Reason) (hf : Spot.Fails P A L k (.member d l) c)
+theorem member_mem (P : Program) (A : Annotations) (d l : Nat) (k : Rejection)
+    (c : Reason) (hf : Spot.Fails P A k (.member d l) c)
     (hw : c.WalksExpression → Spot.RootFits P A (.member d l)) :
     (Spot.member d l, k, c) ∈ cands P A := by
   have key : ∃ D m, P.definitions[d]? = some D ∧ D.member l = some m ∧
@@ -311,17 +301,12 @@ theorem member_mem (P : Program) (A : Annotations) (L : Limits) (d l : Nat) (k :
         exact mem_member_root (noTypeAt_annPath P hc (hw trivial D m hD hm))
           (by simp [pathCands, rootSpot])
       all_goals simp [memberCands, flatAt]
-    · obtain ⟨D, m, hD, hm, hc⟩ := hf
-      refine ⟨D, m, hD, hm, ?_⟩
-      rcases hc with ⟨ns, rfl, hl⟩ | ⟨rfl, -⟩
-      · exact mem_member_root (longFailsAt_annPath P A hl) (by simp [pathCands, rootSpot])
-      · simp [memberCands]
   obtain ⟨D, m, hD, hm, hx⟩ := key
   obtain ⟨hmm, rfl⟩ := cap_member_some hm
   exact mem_cands_def hD (mem_defCands_member hmm hx)
 
-theorem size_mem (P : Program) (A : Annotations) (L : Limits) (d mu u : Nat) (k : Rejection)
-    (c : Reason) (hf : Spot.Fails P A L k (.size d mu u) c)
+theorem size_mem (P : Program) (A : Annotations) (d mu u : Nat) (k : Rejection)
+    (c : Reason) (hf : Spot.Fails P A k (.size d mu u) c)
     (hw : c.WalksExpression → Spot.RootFits P A (.size d mu u)) :
     (Spot.size d mu u, k, c) ∈ cands P A := by
   have key : ∃ D t r, P.definitions[d]? = some D ∧ t ∈ D.tables ∧ t.measure = mu ∧ r ∈ t.rows ∧
@@ -346,62 +331,19 @@ theorem size_mem (P : Program) (A : Annotations) (L : Limits) (d mu u : Nat) (k 
         exact mem_size_root (noTypeAt_annPath P hc (hw trivial D t r hD ht htm hr hru))
           (by simp [pathCands, rootSpot])
       all_goals simp [sizeCands, flatAt]
-    · obtain ⟨D, t, r, hD, ht, htm, hr, hru, ns, rfl, hl⟩ := hf
-      exact ⟨D, t, r, hD, ht, htm, hr, hru,
-        mem_size_root (longFailsAt_annPath P A hl) (by simp [pathCands, rootSpot])⟩
   obtain ⟨D, t, r, hD, ht, rfl, hr, rfl, hx⟩ := key
   exact mem_cands_def hD (mem_defCands_size ht hr hx)
 
-theorem program_mem (P : Program) (A : Annotations) (L : Limits) (k : Rejection) (c : Reason)
-    (hf : Spot.Fails P A L k .program c) : (Spot.program, k, c) ∈ cands P A := by
+theorem program_mem (P : Program) (A : Annotations) (k : Rejection) (c : Reason)
+    (hf : Spot.Fails P A k .program c) : (Spot.program, k, c) ∈ cands P A := by
   have hp : ∀ x ∈ progCands, x ∈ cands P A := fun x hx =>
     List.mem_append_left _ (List.mem_append_left _ hx)
   cases k <;> simp only [Spot.Fails] at hf
   · obtain ⟨rfl, -⟩ := hf; exact hp _ (by simp [progCands])
   · obtain ⟨rfl, -⟩ := hf; exact hp _ (by simp [progCands])
-  · cases c <;> simp only [Program.TooLargeFails] at hf
-    case tooManyMembers d =>
-      obtain ⟨D, hD, -⟩ := hf
-      exact mem_cands_def hD (by simp [defCands])
-    case tooManyRows d i =>
-      obtain ⟨D, t, hD, ht, -⟩ := hf
-      have hi : i < D.tables.length := (List.getElem?_eq_some_iff.mp ht).1
-      refine mem_cands_def hD ?_
-      unfold defCands
-      refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-        (List.mem_append_right _ (List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, by simp⟩))))
-    case tooManyOperands d r ns =>
-      obtain ⟨D, e, a, hD, hr, b, x, xa, hwk, -⟩ := hf
-      have hns := annStep_annPath hwk
-      refine mem_cands_def hD ?_
-      cases r with
-      | member l =>
-        obtain ⟨m, hm, rfl, -, rfl⟩ := hr
-        exact mem_defCands_member hm (mem_member_root hns (by simp [pathCands]))
-      | size mu u =>
-        obtain ⟨t, ht, rfl, r, hr, rfl, -, rfl⟩ := hr
-        exact mem_defCands_size ht hr (mem_size_root hns (by simp [pathCands]))
-    case lengthTooLong d r ns =>
-      obtain ⟨D, e, a, hD, hr, hl⟩ := hf
-      have hns := annFailsAt_annPath hl
-      refine mem_cands_def hD ?_
-      cases r with
-      | member l =>
-        obtain ⟨m, hm, rfl, -, rfl⟩ := hr
-        exact mem_defCands_member hm (mem_member_root hns (by simp [pathCands]))
-      | size mu u =>
-        obtain ⟨t, ht, rfl, r, hr, rfl, -, rfl⟩ := hr
-        exact mem_defCands_size ht hr (mem_size_root hns (by simp [pathCands]))
-    all_goals exact hp _ (by simp [progCands, flatAt])
-  · rcases hf with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨d, l, D, m, -, rfl, hD, hm, -⟩
-    · exact hp _ (by simp [progCands, flatAt])
-    · exact hp _ (by simp [progCands, flatAt])
-    · exact hp _ (by simp [progCands, flatAt])
-    · obtain ⟨hmem, rfl⟩ := cap_member_some hm
-      exact mem_cands_def hD (mem_defCands_member hmem (by simp [memberCands]))
 
-theorem measure_mem (P : Program) (A : Annotations) (L : Limits) (i : Nat) (k : Rejection)
-    (c : Reason) (hf : Spot.Fails P A L k (.measure i) c) : (Spot.measure i, k, c) ∈ cands P A := by
+theorem measure_mem (P : Program) (A : Annotations) (i : Nat) (k : Rejection)
+    (c : Reason) (hf : Spot.Fails P A k (.measure i) c) : (Spot.measure i, k, c) ∈ cands P A := by
   cases k <;> simp only [Spot.Fails] at hf
   have hi : i < P.measures.length := by
     cases c <;> simp only [Program.MeasureFails] at hf
@@ -414,8 +356,8 @@ theorem measure_mem (P : Program) (A : Annotations) (L : Limits) (i : Nat) (k : 
   exact List.mem_append_left _ (List.mem_append_right _
     (List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, hc⟩))
 
-theorem definition_mem (P : Program) (A : Annotations) (L : Limits) (d : Nat) (k : Rejection)
-    (c : Reason) (hf : Spot.Fails P A L k (.definition d) c) :
+theorem definition_mem (P : Program) (A : Annotations) (d : Nat) (k : Rejection)
+    (c : Reason) (hf : Spot.Fails P A k (.definition d) c) :
     (Spot.definition d, k, c) ∈ cands P A := by
   cases k <;> simp only [Spot.Fails] at hf
   · obtain ⟨rfl, D, hD, -⟩ := hf
@@ -427,36 +369,36 @@ theorem definition_mem (P : Program) (A : Annotations) (L : Limits) (d : Nat) (k
       obtain ⟨t, ht, -⟩ := hc
       have hi : i < D.tables.length := (List.getElem?_eq_some_iff.mp ht).1
       unfold defCands
-      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-        (List.mem_append_right _ (List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, by simp⟩))))
+      exact List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_right _ (List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, by simp⟩)))
     case duplicateUnitName i =>
       obtain ⟨t, ht, -⟩ := hc
       have hi : i < D.tables.length := (List.getElem?_eq_some_iff.mp ht).1
       unfold defCands
-      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-        (List.mem_append_right _ (List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, by simp⟩))))
+      exact List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_right _ (List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, by simp⟩)))
     all_goals simp [defCands, flatAt]
 
 /-- The key of every report is a candidate of the program. -/
-theorem key_mem_cands (P : Program) (A : Annotations) (L : Limits) (y : Report)
-    (hy : y ∈ Reports P A L) : reportKey y ∈ cands P A := by
-  obtain ⟨hf, -, hw, -⟩ := hy
+theorem key_mem_cands (P : Program) (A : Annotations) (y : Report)
+    (hy : y ∈ Reports P A) : reportKey y ∈ cands P A := by
+  obtain ⟨hf, hw, -⟩ := hy
   unfold reportKey
   generalize y.kind = k at hf hw
   generalize y.reason = c at hf hw
   generalize y.spot = s at hf hw
   cases s with
-  | program => exact program_mem P A L k c hf
-  | measure i => exact measure_mem P A L i k c hf
-  | definition d => exact definition_mem P A L d k c hf
-  | member d l => exact member_mem P A L d l k c hf hw
-  | size d mu u => exact size_mem P A L d mu u k c hf hw
+  | program => exact program_mem P A k c hf
+  | measure i => exact measure_mem P A i k c hf
+  | definition d => exact definition_mem P A d k c hf
+  | member d l => exact member_mem P A d l k c hf hw
+  | size d mu u => exact size_mem P A d mu u k c hf hw
 
 /-- Two reports with one key are one: the flag is that of `Spot.Secondary`. -/
-theorem key_inj (P : Program) (A : Annotations) (L : Limits) (y y' : Report)
-    (hy : y ∈ Reports P A L) (hy' : y' ∈ Reports P A L) (h : reportKey y = reportKey y') : y = y' := by
-  obtain ⟨-, -, -, hs⟩ := hy
-  obtain ⟨-, -, -, hs'⟩ := hy'
+theorem key_inj (P : Program) (A : Annotations) (y y' : Report)
+    (hy : y ∈ Reports P A) (hy' : y' ∈ Reports P A) (h : reportKey y = reportKey y') : y = y' := by
+  obtain ⟨-, -, hs⟩ := hy
+  obtain ⟨-, -, hs'⟩ := hy'
   obtain ⟨s, k, c, b⟩ := y
   obtain ⟨s', k', c', b'⟩ := y'
   simp only [reportKey, Prod.mk.injEq] at h
@@ -472,10 +414,10 @@ theorem flatAt_length (s : Spot) (k : Rejection) (cs : List Reason) :
     (flatAt s k cs).length = cs.length := by simp [flatAt]
 
 theorem rootCands_length (d : Nat) (r : Root) (a : Ann) :
-    (rootCands d r a).length = 12 * a.size := by
+    (rootCands d r a).length = 9 * a.size := by
   unfold rootCands
   rw [List.length_flatMap, ← annPaths_length_size]
-  have : ∀ ns, (pathCands d r ns).length = 12 := by intro ns; simp [pathCands, flatAt]
+  have : ∀ ns, (pathCands d r ns).length = 9 := by intro; simp [pathCands, flatAt]
   simp only [this, List.map_const', List.sum_replicate, smul_eq_mul]
   omega
 
@@ -509,7 +451,7 @@ theorem defCands_length (A : Annotations) (d : Nat) (D : Definition) :
   unfold defCands defNodes
   simp only [List.length_append, List.length_flatMap, flatAt_length, List.length_cons,
     List.length_nil]
-  have h1 : ((List.range D.tables.length).map fun _ => 0 + 1 + 1 + 1).sum = 3 * D.tables.length := by
+  have h1 : ((List.range D.tables.length).map fun _ => 0 + 1 + 1).sum = 2 * D.tables.length := by
     simp [List.map_const', List.sum_replicate, Nat.mul_comm]
   have h2 : (D.members.map fun m => (memberCands A d m.label).length).sum ≤
       24 * (D.members.map fun m => (A.member d m.label).size).sum := by
@@ -530,7 +472,7 @@ theorem cands_length (P : Program) (A : Annotations) :
       3 * (P.definitions.map fun D => D.tables.length).sum + 24 * Annotations.spotNodes P A := by
   unfold cands
   simp only [List.length_append, List.length_flatMap]
-  have hp : progCands.length = 9 := by simp [progCands, flatAt]
+  have hp : progCands.length = 2 := by simp [progCands]
   have hm : ((List.range P.measures.length).map fun i => (measureCands i).length).sum =
       6 * P.measures.length := by
     simp [measureCands, flatAt, List.map_const', List.sum_replicate, Nat.mul_comm]
@@ -566,18 +508,18 @@ open Lemma.Link.Cap Classical
 /-! ## The capacity -/
 
 /-- The reports of a representable program with representable evidence are fewer than 2^40. -/
-theorem reports_capacity (P : Program) (A : Annotations) (L : Limits) (hP : P.Representable)
+theorem reports_capacity (P : Program) (A : Annotations) (hP : P.Representable)
     (hA : Annotations.Representable P A) (ys : List Report) (hnd : ys.Nodup)
-    (hy : ∀ y ∈ ys, y ∈ Reports P A L) : ys.length < 2 ^ 40 := by
+    (hy : ∀ y ∈ ys, y ∈ Reports P A) : ys.length < 2 ^ 40 := by
   obtain ⟨-, -, hc, -⟩ := hP
   obtain ⟨hDn, hMs, -, -, -, hT, -⟩ := hc
   have hN := hA.2.1
   have hknd : (ys.map reportKey).Nodup :=
-    hnd.map_on (fun y hy' y' hy'' h => key_inj P A L y y' (hy y hy') (hy y' hy'') h)
+    hnd.map_on (fun y hy' y' hy'' h => key_inj P A y y' (hy y hy') (hy y' hy'') h)
   have hsub : ys.map reportKey ⊆ cands P A := by
     intro x hx
     obtain ⟨y, hy', rfl⟩ := List.mem_map.mp hx
-    exact key_mem_cands P A L y (hy y hy')
+    exact key_mem_cands P A y (hy y hy')
   have hle := (List.subperm_of_subset hknd hsub).length_le
   have hcl := cands_length P A
   rw [List.length_map] at hle

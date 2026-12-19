@@ -11,10 +11,6 @@ use crate::runtime::{
 };
 use crate::runtime::{ExecutionPlan, Input, LoadError, RequestError, Segment};
 
-const LIMITS: Limits = Limits {
-    steps: 5000,
-    rows: 5,
-};
 const RETURN: &str = "spec tax
 data income: number
 rule net: income * 80%
@@ -34,12 +30,11 @@ fn artifact(text: &str) -> Result<Artifact, Error> {
             name: "annual_return",
             instant: 0,
         },
-        LIMITS,
         &ResourceLimits::default(),
     )
 }
 fn load(a: Artifact) -> ExecutionPlan {
-    match a.load(LIMITS) {
+    match a.load() {
         Ok(p) => p,
         Err(LoadError::Rejected(rs)) => panic!(
             "Core rejection: {:?}",
@@ -87,7 +82,7 @@ fn result_paths_follow_each_tax_instance_and_propagate_missing_income() {
             64,
         ),
     ] {
-        let Some(Outcome::Val(id)) = answer.outcome_at(&path) else {
+        let Some(Outcome::Val(id)) = answer.outcome_at(&path).unwrap() else {
             panic!("expected tax value at {path:?}")
         };
         assert_eq!(
@@ -96,11 +91,11 @@ fn result_paths_follow_each_tax_instance_and_propagate_missing_income() {
         );
     }
     let mut open = plan.evaluate(Input::default()).expect("missing income");
-    let Some(Outcome::Violation(missing)) = open.outcome_at(&income("local_tax")) else {
+    let Some(Outcome::Violation(missing)) = open.outcome_at(&income("local_tax")).unwrap() else {
         panic!("missing local income")
     };
     assert!(
-        matches!(open.outcome_at(&income("federal_tax")), Some(Outcome::Violation(id)) if id == missing)
+        matches!(open.outcome_at(&income("federal_tax")).unwrap(), Some(Outcome::Violation(id)) if id == missing)
     );
 }
 
@@ -126,7 +121,7 @@ fn check_return(plan: ExecutionPlan) {
                 Some(want)
             );
         }
-        let trace = answer.trace(result).expect("named trace");
+        let trace = answer.trace(result).unwrap().expect("named trace");
         for name in ["local_tax", "federal_tax"] {
             assert!(trace.iter().any(|entry| entry.identity.name == "tax"
                 && entry.instance == [Segment::Application(name.into())]
@@ -135,7 +130,7 @@ fn check_return(plan: ExecutionPlan) {
                     .iter()
                     .any(|o| o.declaration == "net" && o.span.file == "return.lemma")));
         }
-        let steps = answer.explain(result).expect("explain result");
+        let steps = answer.explain(result).unwrap().expect("explain result");
         for name in ["local_tax", "federal_tax"] {
             assert!(steps.iter().any(|e| {
                 let h = answer.heap();
@@ -165,10 +160,10 @@ fn check_return(plan: ExecutionPlan) {
         plan.caller_path(&segments).expect("named input"),
         income("local_tax")
     );
-    let (needed, known) = open.query(result).expect("query");
+    let (needed, known) = open.query(result).unwrap().expect("query");
     assert!(needed.spells(&key()));
     assert!(!known.spells(&key()));
-    let Some(MustKeys::Keys(keys)) = open.must(result) else {
+    let Some(MustKeys::Keys(keys)) = open.must(result).unwrap() else {
         panic!("finite inputs")
     };
     assert_eq!(keys.len(), 1);
@@ -264,7 +259,6 @@ rule current_due: current_tax.due";
                 name: "annual_return",
                 instant: 63_839_664_000_000_000,
             },
-            LIMITS,
             &ResourceLimits::default(),
         )
         .expect("selected versions"),
@@ -286,7 +280,6 @@ fn qualified_import_resolves_the_selected_repository() {
                 name: "annual_return",
                 instant: 0,
             },
-            LIMITS,
             &ResourceLimits::default(),
         )
         .expect("qualified tax"),
@@ -381,7 +374,7 @@ rule result: lead.available";
             .expect("nested uses")
             .into_bytes()
             .expect("encode");
-        let p = ExecutionPlan::from_bytes(&bytes, bytes.len(), LIMITS).expect("admit nested uses");
+        let p = ExecutionPlan::from_bytes(&bytes, bytes.len()).expect("admit nested uses");
         let result = label(&p, "result");
         let path = |alias: &str, name: &str| {
             vec![
@@ -391,7 +384,7 @@ rule result: lead.available";
             ]
         };
         let mut empty = p.evaluate(Input::default()).expect("empty request");
-        let (needed, known) = empty.query(result).expect("dependency query");
+        let (needed, known) = empty.query(result).unwrap().expect("dependency query");
         let Some(Outcome::Violation(v)) = empty.outcome(result) else {
             panic!("missing income")
         };
@@ -483,7 +476,7 @@ rule result: staff -> sum contribution";
             (1, false, salary.then_some(100)),
             (2, false, Some(200)),
         ] {
-            match (answer.outcome_at(&field(i, address)), expected) {
+            match (answer.outcome_at(&field(i, address)).unwrap(), expected) {
                 (Some(Outcome::Val(id)), Some(n)) => assert_eq!(
                     small_integer(&num_of(answer.heap(), id).expect("number")),
                     Some(n)
@@ -527,7 +520,7 @@ rule result: staff -> sum contribution";
             .map(|s| s.path)
             .collect();
         assert_eq!(mapped, expected);
-        let (needed, _) = answer.query(result).expect("needed row inputs");
+        let (needed, _) = answer.query(result).unwrap().expect("needed row inputs");
         for key in expected {
             assert!(needed.spells(&p.key(&key).expect("row input")))
         }
@@ -535,7 +528,7 @@ rule result: staff -> sum contribution";
 }
 
 fn load_saved(bytes: &[u8]) -> ExecutionPlan {
-    match ExecutionPlan::from_bytes(bytes, bytes.len(), LIMITS) {
+    match ExecutionPlan::from_bytes(bytes, bytes.len()) {
         Ok(plan) => plan,
         Err(crate::runtime::CodecError::Admission(LoadError::Rejected(rs))) => panic!(
             "row admission: {:?}",
@@ -579,7 +572,7 @@ rule repeated: result + result";
     empty.supply(p.key(&[staff()]).expect("staff"), ReqVal::Rows(0));
     let mut empty = p.evaluate(empty).expect("empty replacement");
     assert_eq!(integer(&empty, result), 0);
-    let (needed, _) = empty.query(result).expect("empty staff query");
+    let (needed, _) = empty.query(result).unwrap().expect("empty staff query");
     assert!(!needed.spells(&p.key(&[Segment::Member("rate".into())]).expect("rate")));
     let request = |replacement: bool| {
         let mut input = Input::default();
@@ -634,7 +627,10 @@ rule repeated: result + result";
                 .collect::<Vec<_>>(),
             missing
         );
-        let (needed, _) = answer.query(result).expect("configured row dependencies");
+        let (needed, _) = answer
+            .query(result)
+            .unwrap()
+            .expect("configured row dependencies");
         for key in missing {
             assert!(needed.spells(&answer.key(&key).expect("delivered key")));
         }
@@ -660,7 +656,7 @@ rule repeated: result + result";
         assert_eq!(actual.len(), if replace { 3 } else { 2 });
         let input = request(replace);
         let mut answer = p.evaluate(input).expect("shared rate is missing");
-        let (needed, _) = answer.query(result).expect("shared input");
+        let (needed, _) = answer.query(result).unwrap().expect("shared input");
         assert!(needed.spells(&p.key(&[Segment::Member("rate".into())]).expect("rate")));
         assert!(p
             .key(&[
@@ -701,7 +697,6 @@ fn selected_version_is_inclusive_and_missing_versions_are_errors() {
                 name: "annual_return",
                 instant,
             },
-            LIMITS,
             &ResourceLimits::default(),
         )
     };
@@ -763,7 +758,7 @@ rule deduction: 0
             ));
         }
         for (rule, expected) in [(direct, true), (deduction, eligibility == Some(true))] {
-            let steps = answer.explain(rule).expect("reads");
+            let steps = answer.explain(rule).unwrap().expect("reads");
             let h = answer.heap();
             assert_eq!(
                 steps.iter().any(|e| {
@@ -843,7 +838,7 @@ fn nested_binding_is_lazy_sealed_and_local_to_the_instance() {
         .expect("rate");
     let total = label(&p, "total");
     let mut missing = p.evaluate(Input::default()).expect("no data");
-    let (needed, known) = missing.query(total).expect("query");
+    let (needed, known) = missing.query(total).unwrap().expect("query");
     assert!(needed.spells(&rate));
     assert!(needed.spells(&path("wholesale")));
     assert!(!needed.spells(&path("retail")));
@@ -915,7 +910,6 @@ fn history_plan(text: &str, rule: &str) -> ExecutionPlan {
             shared: &["children", "mortgage"],
             consumer: None,
         },
-        LIMITS,
         &ResourceLimits::default(),
     )
     .expect("history");
@@ -974,7 +968,7 @@ fn periods(plan: &ExecutionPlan, answer: &mut crate::runtime::Answer) -> Vec<(u6
     };
     let n = crate::runtime::eval::cells::list_len(answer.heap(), id).expect("list");
     let mut read = |pos, name| {
-        let Some(Outcome::Val(id)) = answer.outcome_at(&period_path(pos, name)) else {
+        let Some(Outcome::Val(id)) = answer.outcome_at(&period_path(pos, name)).unwrap() else {
             panic!("missing {name} in period {pos}")
         };
         small_integer(&num_of(answer.heap(), id).expect("number")).expect("integer")
@@ -1019,7 +1013,10 @@ fn period_payment_follows_july_across_an_inserted_march_boundary() {
                 vec![(jan, jul, 30), (jul, end, 47)]
             }
         );
-        let steps = answer.explain(label(&plan, "total")).expect("total reads");
+        let steps = answer
+            .explain(label(&plan, "total"))
+            .unwrap()
+            .expect("total reads");
         let heap = answer.heap();
         let paths: Vec<_> = steps
             .iter()
@@ -1055,7 +1052,7 @@ fn missing_eligibility_keeps_the_period_unresolved() {
     for name in ["periods", "total"] {
         let l = label(&plan, name);
         assert!(matches!(answer.outcome(l), Some(Outcome::Violation(_))));
-        let (needed, _) = answer.query(l).expect("missing input");
+        let (needed, _) = answer.query(l).unwrap().expect("missing input");
         assert!(needed.spells(
             &plan
                 .key(&[Segment::Member("children".into())])
@@ -1118,8 +1115,8 @@ fn an_authored_consumer_sums_clipped_periods() {
             ..selection
         }),
     };
-    let a = compile_history("year.lemma", &source, h, LIMITS, &ResourceLimits::default())
-        .expect("consumer");
+    let a =
+        compile_history("year.lemma", &source, h, &ResourceLimits::default()).expect("consumer");
     let p = load_saved(&a.into_bytes().expect("save"));
     let mut answer = p
         .evaluate(eligibility(&p, Some(true), true))
@@ -1130,11 +1127,11 @@ fn an_authored_consumer_sums_clipped_periods() {
         28 * 40 + 122 * 50 + 31 * 60
     );
     assert!(matches!(
-        answer.outcome_at(&period_path(1, "version")),
+        answer.outcome_at(&period_path(1, "version")).unwrap(),
         Some(Outcome::Val(_))
     ));
     assert!(matches!(
-        answer.outcome_at(&period_path(1, "period")),
+        answer.outcome_at(&period_path(1, "period")).unwrap(),
         Some(Outcome::Val(_))
     ));
 }
@@ -1230,7 +1227,6 @@ rule rates: prior.rate + current_tax.rate";
             name: "annual_return",
             instant: date(2026, 7),
         },
-        LIMITS,
         &ResourceLimits::default(),
     )
     .expect("local now");
@@ -1251,6 +1247,7 @@ rule rates: prior.rate + current_tax.rate";
     ));
     assert!(answer
         .query(elapsed)
+        .unwrap()
         .expect("missing prior.now")
         .0
         .spells(&key));
@@ -1324,6 +1321,14 @@ fn dynamic_selection_inherits_the_exact_date_into_the_subtree() {
     assert!(matches!(answer.outcome(rate), Some(Outcome::Violation(_))));
 }
 
+/// Two paths of one length have the same parts.
+fn same_path(a: &[crate::runtime::eval::heap::Seg], b: &[crate::runtime::eval::heap::Seg]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(&x, &y)| crate::runtime::eval::heap::same_seg(x, y))
+}
+
 #[test]
 fn dynamic_versions_share_a_caller_key_but_keep_their_own_input_labels() {
     let plan = load_saved(
@@ -1340,9 +1345,7 @@ fn dynamic_versions_share_a_caller_key_but_keep_their_own_input_labels() {
     assert_eq!(keys.len(), 3);
     let first = plan.key(&path).expect("first tariff");
     assert_eq!(first.len(), keys[0].len());
-    assert!(crate::runtime::eval::query::canon::starts_with(
-        &first, &keys[0]
-    ));
+    assert!(same_path(&first, &keys[0]));
     for key in &keys {
         assert_eq!(plan.caller_path(key).expect("tariff.now"), path);
     }
@@ -1357,10 +1360,8 @@ fn dynamic_versions_share_a_caller_key_but_keep_their_own_input_labels() {
         let first = missing.key(&path).expect("first delivered tariff");
         let all = missing.keys(&path);
         assert_eq!(first.len(), all[0].len());
-        assert!(crate::runtime::eval::query::canon::starts_with(
-            &first, &all[0]
-        ));
-        let (needed, _) = missing.query(days).expect("missing");
+        assert!(same_path(&first, &all[0]));
+        let (needed, _) = missing.query(days).unwrap().expect("missing");
         assert_eq!(keys.iter().filter(|k| needed.spells(k)).count(), 1);
         let mut complete = Input::default();
         complete.supply_instant(
@@ -1400,14 +1401,8 @@ rule tax: tariff.amount";
         shared: &[],
         consumer: None,
     };
-    let a = compile_history(
-        "return.lemma",
-        source,
-        h,
-        LIMITS,
-        &ResourceLimits::default(),
-    )
-    .expect("dynamic pin");
+    let a = compile_history("return.lemma", source, h, &ResourceLimits::default())
+        .expect("dynamic pin");
     let p = load_saved(&a.into_bytes().expect("save"));
     let mut answer = p.evaluate(Input::default()).expect("history");
     assert_eq!(
@@ -1583,7 +1578,7 @@ rule result: staff -> sum days"
             input.supply_instant(p.key(&row(1)).expect("first date"), date(2026, 2));
         }
         let mut a = p.evaluate(input).expect("missing date");
-        let (needed, _) = a.query(result).expect("requested dates");
+        let (needed, _) = a.query(result).unwrap().expect("requested dates");
         assert_eq!(needed.spells(&a.key(&filing).expect("filing date")), shared);
         if !shared {
             assert!(!needed.spells(&a.key(&row(1)).expect("first date")));
@@ -1644,7 +1639,6 @@ fn specialization_respects_the_hosts_expansion_limits() {
                 name: "annual_return",
                 instant: 0,
             },
-            LIMITS,
             &limits,
         );
         assert!(matches!(result, Err(Error::Source { .. })));
@@ -1673,7 +1667,11 @@ fn simultaneous_schedule_changes_create_one_period_and_no_calendar_input() {
     let mut partial = p
         .evaluate(eligibility(&p, Some(true), true))
         .expect("missing dates");
-    let needed = partial.query(label(&p, "total")).expect("demand").0;
+    let needed = partial
+        .query(label(&p, "total"))
+        .unwrap()
+        .expect("demand")
+        .0;
     for start in [date(2026, 1), date(2026, 7)] {
         let path = [
             Segment::Application(format!("annual_return@{start}")),
@@ -1827,7 +1825,7 @@ rule total: staff -> sum contribution";
         if complete {
             assert_eq!(integer(&a, total), 80);
         } else {
-            let needed = a.query(total).expect("missing income").0;
+            let needed = a.query(total).unwrap().expect("missing income").0;
             assert!(a.keys(&path(1)).iter().all(|k| !needed.spells(k)));
             assert_eq!(
                 a.keys(&path(2)).iter().filter(|k| needed.spells(k)).count(),
@@ -1902,7 +1900,6 @@ rule tax: tariff.rate";
         "tariffs.lemma",
         source,
         selection,
-        LIMITS,
         &ResourceLimits::default(),
     )
     .expect("January");
@@ -2003,7 +2000,6 @@ fn one_plan_computes_independent_histories_for_each_requested_rule() {
         &source,
         history,
         &additional,
-        LIMITS,
         &ResourceLimits::default(),
     )
     .expect("two histories");
@@ -2019,7 +2015,7 @@ fn check_histories(p: ExecutionPlan) {
     let fee = label(&p, "fee_total");
     let mut partial = p.evaluate(Input::default()).expect("partial return");
     assert_eq!(integer(&partial, fee), 5);
-    let needed = partial.query(fee).expect("flat fee").0;
+    let needed = partial.query(fee).unwrap().expect("flat fee").0;
     for name in ["children", "mortgage"] {
         assert!(!needed.spells(&p.key(&[Segment::Member(name.into())]).expect("eligibility")));
     }
@@ -2274,7 +2270,10 @@ rule sterling: (3 as gbp) as eur as number";
         ReqVal::Num(from_i64(2)),
     );
     let mut a = p.evaluate(input).expect("converted");
-    let trace = a.trace(label(&p, "result")).expect("conversion trace");
+    let trace = a
+        .trace(label(&p, "result"))
+        .unwrap()
+        .expect("conversion trace");
     assert!(trace
         .iter()
         .flat_map(|step| &step.origins)
@@ -2686,6 +2685,7 @@ rule original: template.contribution";
                 assert_eq!(violations[0].path, missing);
                 assert!(a
                     .query(total)
+                    .unwrap()
                     .expect("needed")
                     .0
                     .spells(&a.key(&missing).expect("row bonus")));
@@ -2769,7 +2769,6 @@ rule interest: periods -> sum (36500 * version.annual_rate * ((upper(period) - l
                     ..selection
                 }),
             },
-            LIMITS,
             &ResourceLimits::default(),
         )
     };
@@ -2820,7 +2819,6 @@ rule tax: tariff.due";
                 shared: &["filed", "eligible"],
                 consumer: None,
             },
-            LIMITS,
             &ResourceLimits::default(),
         )
         .expect("history")
@@ -2884,7 +2882,6 @@ rule net: fee_total - fee_total * total";
             periods: "fees",
             total: "fee_total",
         }],
-        LIMITS,
         &ResourceLimits::default(),
     )
     .expect("histories");
@@ -2939,7 +2936,12 @@ rule relief: 0 unless mortgage or allowance.available then 5";
         missing.outcome(total),
         Some(Outcome::Violation(_))
     ));
-    assert!(missing.query(total).expect("needed").0.spells(&key));
+    assert!(missing
+        .query(total)
+        .unwrap()
+        .expect("needed")
+        .0
+        .spells(&key));
 }
 
 #[test]
@@ -2968,7 +2970,6 @@ rule payroll: staff -> sum premium";
                 shared: &[],
                 consumer: None,
             },
-            LIMITS,
             &ResourceLimits::default(),
         )
         .expect("history")
@@ -3071,7 +3072,7 @@ rule refund: allowance unless eligible then veto"#;
     let mut broken = artifact(source).expect("tax");
     broken.sources.messages.clear();
     assert!(matches!(
-        broken.load(LIMITS),
+        broken.load(),
         Err(LoadError::Representation("invalid source map"))
     ));
     let mut extra = artifact(source).expect("tax");
@@ -3081,7 +3082,7 @@ rule refund: allowance unless eligible then veto"#;
         .push("No allowance for this filing".to_owned());
     let bytes = extra.into_bytes().expect("save");
     assert!(matches!(
-        ExecutionPlan::from_bytes(&bytes, bytes.len(), LIMITS),
+        ExecutionPlan::from_bytes(&bytes, bytes.len()),
         Err(crate::runtime::CodecError::Admission(
             LoadError::Representation("invalid source map")
         ))
@@ -3112,7 +3113,12 @@ rule refund: allowance unless eligible then veto"#;
         let key = p
             .key(&[Segment::Member("allowance".into())])
             .expect("allowance");
-        assert!(!a.query(stated).expect("stated query").0.spells(&key));
+        assert!(!a
+            .query(stated)
+            .unwrap()
+            .expect("stated query")
+            .0
+            .spells(&key));
     }
 }
 
@@ -3318,9 +3324,6 @@ rule result: schedule.tax";
         p.evaluate(malformed),
         Err(RequestError::InvalidValue(1))
     ));
-    let mut over_limit = Input::default();
-    over_limit.supply(p.key(&staff).expect("staff"), ReqVal::Rows(3));
-    assert!(matches!(p.evaluate(over_limit), Err(RequestError::Intake)));
     let result = label(&p, "result");
     for (year, tax) in [(2024, 60), (2026, 90)] {
         for complete in [false, true] {
@@ -3343,7 +3346,7 @@ rule result: schedule.tax";
             } else {
                 let keys = answer.keys(&path(2));
                 assert_eq!(keys.len(), 2);
-                let (needed, _) = answer.query(result).expect("salary demand");
+                let (needed, _) = answer.query(result).unwrap().expect("salary demand");
                 assert_eq!(keys.iter().filter(|k| needed.spells(k)).count(), 1);
             }
         }
@@ -3499,7 +3502,6 @@ rule payroll: staff -> sum premium";
                 shared: &[],
                 consumer: None,
             },
-            LIMITS,
             &ResourceLimits::default(),
         )
         .expect("row history")
@@ -3529,7 +3531,7 @@ rule payroll: staff -> sum premium";
         } else {
             vec![(date(2026, 1), date(2027, 1), 0)]
         };
-        let trace = a.trace(label(&p, "total")).expect("payroll trace");
+        let trace = a.trace(label(&p, "total")).unwrap().expect("payroll trace");
         for (i, flag) in flags.iter().enumerate() {
             let path = [
                 Segment::Application(format!("annual_return@{}", date(2026, 1))),
@@ -3651,7 +3653,7 @@ fn saved_trace_preserves_each_use_of_an_interned_operand() {
         ReqVal::Num(from_i64(40)),
     );
     let mut answer = p.evaluate(input).expect("request");
-    let trace = answer.trace(label(&p, "amount")).expect("explain");
+    let trace = answer.trace(label(&p, "amount")).unwrap().expect("explain");
     let starts = trace
         .iter()
         .flat_map(|s| &s.origins)
@@ -4199,7 +4201,7 @@ fn long_unless_chains_keep_priority_and_only_demand_visited_guards() {
         let exempt = plan
             .key(&[Segment::Member("exempt".into())])
             .expect("exemption");
-        let (needed, _) = answer.query(result).expect("discount inputs");
+        let (needed, _) = answer.query(result).unwrap().expect("discount inputs");
         assert_eq!(needed.spells(&exempt), expected.is_none());
     }
 }
@@ -4214,8 +4216,8 @@ fn written_keys_compare_normalized_numbers_across_rows() {
 }
 
 #[test]
-fn direct_plan_checks_admission_and_preserves_explanations() {
-    let build = |text, limits| {
+fn direct_plan_checks_the_source_and_preserves_explanations() {
+    let build = |text| {
         compile_plan(
             "return.lemma",
             text,
@@ -4224,11 +4226,10 @@ fn direct_plan_checks_admission_and_preserves_explanations() {
                 name: "annual_return",
                 instant: 0,
             },
-            limits,
             &ResourceLimits::default(),
         )
     };
-    let plan = build(RETURN, LIMITS).expect("direct plan");
+    let plan = build(RETURN).expect("direct plan");
     let mut input = Input::default();
     input.supply(
         plan.key(&income("local_tax")).expect("income"),
@@ -4237,13 +4238,9 @@ fn direct_plan_checks_admission_and_preserves_explanations() {
     let mut answer = plan.evaluate(input).expect("return");
     let result = label(&plan, "result");
     assert_eq!(integer(&answer, result), 64);
-    assert!(!answer.explain(result).expect("reads").is_empty());
+    assert!(!answer.explain(result).unwrap().expect("reads").is_empty());
     assert!(matches!(
-        build(RETURN, Limits { steps: 0, rows: 5 }),
-        Err(Error::Admission(_))
-    ));
-    assert!(matches!(
-        build("spec annual_return\nrule amount: 1 / 0", LIMITS),
+        build("spec annual_return\nrule amount: 1 / 0"),
         Err(Error::Source { .. })
     ));
 }
@@ -4261,9 +4258,12 @@ fn root_explanations_keep_the_same_ordered_reads_after_dependency_queries() {
         let plan = load(artifact(source).expect("calculation"));
         let target = label(&plan, rule);
         let mut answer = plan.evaluate(Input::default()).expect("root outcomes");
-        let before = answer.trace(target).expect("root trace");
-        answer.query(target).expect("dependencies");
-        let after = answer.trace(target).expect("trace after dependency query");
+        let before = answer.trace(target).unwrap().expect("root trace");
+        answer.query(target).unwrap().expect("dependencies");
+        let after = answer
+            .trace(target)
+            .unwrap()
+            .expect("trace after dependency query");
         assert_eq!(before.len(), after.len());
         for (a, b) in before.iter().zip(&after) {
             assert!(same_place(a.step.place, b.step.place));
@@ -4315,10 +4315,10 @@ rule result: local_tax.due + federal_tax.due";
         panic!("missing rate")
     };
     assert_eq!(open.heap().sources_of(v).len(), 1);
-    let (needed, known) = open.query(result).unwrap();
+    let (needed, known) = open.query(result).unwrap().unwrap();
     assert!(needed.spells(&key));
     assert!(!known.spells(&key));
-    let Some(MustKeys::Keys(keys)) = open.must(result) else {
+    let Some(MustKeys::Keys(keys)) = open.must(result).unwrap() else {
         panic!("finite inputs")
     };
     assert_eq!(keys.len(), 1);
@@ -4331,7 +4331,7 @@ rule result: local_tax.due + federal_tax.due";
     input.supply(key.clone(), ReqVal::Num(from_i64(3)));
     let mut filled = plan.evaluate(input).unwrap();
     assert_eq!(integer(&filled, result), 12);
-    let (needed, known) = filled.query(result).unwrap();
+    let (needed, known) = filled.query(result).unwrap().unwrap();
     assert!(!needed.spells(&key));
     assert!(known.spells(&key));
 }

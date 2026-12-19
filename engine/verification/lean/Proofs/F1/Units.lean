@@ -66,7 +66,11 @@ theorem size_out_cases {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
         refine ⟨rfl,?_⟩
         rw [ids,contents]
         exact .cons hv .nil
-      obtain ⟨o,w,r,g⟩ := raised rep (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens])
+      obtain ⟨o,w,r,g⟩ := raised rep (by
+        simp only [HeapSpec.ReqSmall, HeapSpec.reqValueLens, List.mem_singleton, forall_eq,
+          List.length_singleton]
+        have := two_le_eighth
+        omega)
       exact ⟨o,w,call,r,g⟩
     by_cases sym : ∃ r D, x = .radical r D
     · obtain ⟨r,D,rfl⟩ := sym

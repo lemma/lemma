@@ -192,7 +192,7 @@ theorem open_walk_spec (hC : CEnv nodes W w L heap ps) {d l : Usize}
       change (if (true : Bool) = true then _ else _) ⦃ _ ⦄
       simp only [↓reduceIte]
       have V := QueryWorld.vEnv_of_w hC.wc hC.wh hC.rep.2.1
-      have hAc := hC.set.planned.haccepted
+      have hAc := hC.set.planned.toAccepted
       have hrt : W.ctx.program.root.val = w.ctx.prog.root := hC.wc.agree.prog.2.2.1.1
       obtain ⟨units, hU1, hu⟩ := spec_imp_exists
         (QueryWorld.nameable_units_spec V hC.set.planned.hhnf d l hdl)

@@ -40,7 +40,7 @@ theorem WeakAssignment.cover_targets (h : WeakAssignment c Lower G)
 
 /-- A finite evaluation exists without a preassigned maximum number of steps. -/
 theorem WeakAssignment.evaluate (h : WeakAssignment c Lower G) :
-    ∃ es, Execution.Evaluation c es := by
+    ∃ es, EvalLaw c es := by
   let roots := (c.prog.definitions[c.prog.root]?).toList.flatMap fun D =>
     D.members.map fun m => (⟨c.rootInstance.frame m.label, m.expr⟩ : Place)
   have mem (π : Place) : π ∈ roots ↔ c.RootPlace π := by
@@ -57,7 +57,7 @@ theorem WeakAssignment.evaluate (h : WeakAssignment c Lower G) :
 theorem evaluation_of_progress {Fr : Place → Prop} {Ok : Place → Outcome → Prop}
     (hwf : WellFounded Lower) (htr : ∀ a b d, Lower a b → Lower b d → Lower a d)
     (progress : Progress c Fr Ok Lower) (closure : SweptFramed c Fr Ok) :
-    ∃ es, Execution.Evaluation c es := by
+    ∃ es, EvalLaw c es := by
   obtain ⟨_,h,_,_⟩ := weak_of_progress hwf htr progress closure
   exact h.evaluate
 
@@ -98,27 +98,18 @@ theorem subset_of_coverage {R : Place → Prop} (h : IsAnswer c es) (hf : IsAnsw
   obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp he
   exact covers i e hi
 
+end Execution
+
+variable {es fs : List Entry}
+
 /-- Every entry of a root evaluation occurs in every correct answer that
 covers the roots, including a sweep or total answer. -/
-theorem Evaluation.subset (h : Evaluation c es) (hf : IsAnswer c fs)
+theorem EvalLaw.subset (h : EvalLaw c es) (hf : IsAnswer c fs)
     (roots : ∀ π, c.RootPlace π → HasEntry fs π) : es ⊆ fs :=
-  subset_of_coverage h.1 hf h.2.2 roots
+  Execution.subset_of_coverage h.1 hf h.2.2 roots
 
-theorem Evaluation.unique (h : Evaluation c es) (k : Evaluation c fs) :
+theorem EvalLaw.unique (h : EvalLaw c es) (k : EvalLaw c fs) :
     ∀ e, e ∈ es ↔ e ∈ fs :=
   fun _ => ⟨fun he => h.subset k.1 k.2.1 he, fun he => k.subset h.1 h.2.1 he⟩
 
-theorem evalLaw_iff {n : Nat} :
-    EvalLaw c n es ↔ Evaluation c es ∧ es.length ≤ n :=
-  ⟨fun ⟨h, r, b, d⟩ => ⟨⟨h, r, d⟩, b⟩, fun ⟨⟨h, r, d⟩, b⟩ => ⟨h, r, b, d⟩⟩
-
-theorem sweepLaw_iff {n : Nat} :
-    SweepLaw c n es ↔ Sweep c es ∧ es.length ≤ n :=
-  ⟨fun ⟨h, r, b, d⟩ => ⟨⟨h, r, d⟩, b⟩, fun ⟨⟨h, r, d⟩, b⟩ => ⟨h, r, b, d⟩⟩
-
-theorem totalLaw_iff {n : Nat} :
-    TotalLaw c n es ↔ Total c es ∧ es.length ≤ n :=
-  ⟨fun ⟨h, r, b, d⟩ => ⟨⟨h, r, d⟩, b⟩, fun ⟨⟨h, r, d⟩, b⟩ => ⟨h, r, b, d⟩⟩
-
-end Execution
 end Lemma.Ir

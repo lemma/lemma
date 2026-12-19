@@ -74,20 +74,19 @@ theorem snRep_tyAre (sp : plan.reports.Spot) (F : Reason → Prop) (rest : List 
       · exact Or.inr ⟨q', hq', hc⟩
 
 /-- The reasons of the typing at the spot of a size, by the rows of the spot. -/
-theorem size_tyQ_iff {P : Program} {A : Annotations} {L : Limits} {dl ml ul : Nat}
+theorem size_tyQ_iff {P : Program} {A : Annotations} {dl ml ul : Nat}
     {D : Definition} (hD : P.definitions[dl]? = some D) (c : Reason) :
-    TyQ P A L (.size dl ml ul) c ↔
+    TyQ P A (.size dl ml ul) c ↔
       (∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧ P.SizeFails A dl t r c) ∧
-      (c.InExpression → ¬ P.TooManyOccurrences A) ∧
       (c.WalksExpression → Spot.RootFits P A (.size dl ml ul)) := by
   unfold TyQ Spot.Fails
   constructor
-  · rintro ⟨⟨D', t, r, hD', ht, hm, hr, hn, hf⟩, h2, h3⟩
+  · rintro ⟨⟨D', t, r, hD', ht, hm, hr, hn, hf⟩, h3⟩
     rw [hD] at hD'
     cases hD'
-    exact ⟨⟨t, ht, hm, r, hr, hn, hf⟩, h2, h3⟩
-  · rintro ⟨⟨t, ht, hm, r, hr, hn, hf⟩, h2, h3⟩
-    exact ⟨⟨D, t, r, hD, ht, hm, hr, hn, hf⟩, h2, h3⟩
+    exact ⟨⟨t, ht, hm, r, hr, hn, hf⟩, h3⟩
+  · rintro ⟨⟨t, ht, hm, r, hr, hn, hf⟩, h3⟩
+    exact ⟨⟨D, t, r, hD, ht, hm, hr, hn, hf⟩, h3⟩
 
 theorem sizeFails_cases {P : Program} {A : Annotations} {d : Nat} {t : Table} {r : UnitRow}
     {c : Reason} (hf : P.SizeFails A d t r c) :
@@ -98,8 +97,8 @@ theorem sizeFails_cases {P : Program} {A : Annotations} {d : Nat} {t : Table} {r
 /-- The part of the size spot where the evidence fits every row: the mismatch of the type of the sizes,
 and the reasons `SizeNoType`. -/
 theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} {A : Annotations} {L : Limits} (hI : PlanInputs rp ra P A) (sh : plan.Shared)
-    (hsh : TypingShared rp ra P A sh) (sp : plan.reports.Spot) (d m : Usize) (dl ml ul : Nat)
+    {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A)
+    (sp : plan.reports.Spot) (d m : Usize) (dl ml ul : Nat)
     (hd : NatRep d dl) (hm : NatRep m ml) (D : Definition) (hD : P.definitions[dl]? = some D)
     (rd : ir.program.Definition) (hrd : rp.definitions.val[d.val]? = some rd)
     (hdr : DefRep rp.exprs.nodes.val rd D) (rows : Slice (Usize × Usize))
@@ -121,12 +120,12 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
             let r ← plan.typing_reasons.report sp plan.reports.Reason.SizeTypeMismatch (¬ wf)
             alloc.vec.Vec.push out r
           else ok out
-        plan.typing_reasons.size_no_type rp sh sp d rows start out2)
+        plan.typing_reasons.size_no_type rp sp d rows start out2)
       (fun out' => ∃ new, out'.val = out.val ++ new ∧
-        TyAre sp (TyF P A L (.size dl ml ul)) new (fun c =>
+        TyAre sp (TyF P A (.size dl ml ul)) new (fun c =>
           (c = .sizeTypeMismatch ∧ ∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
             (Typed.Has P ⟨dl, []⟩ r.size ∧ ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml))) ∨
-          (∃ ns, c = .sizeNoType ns ∧ ¬ P.TooManyOccurrences A ∧ ∃ t ∈ D.tables, t.measure = ml ∧
+          (∃ ns, c = .sizeNoType ns ∧ ∃ t ∈ D.tables, t.measure = ml ∧
             ∃ r ∈ t.rows, r.name = ul ∧ Typed.NoTypeAt P ⟨dl, []⟩ r.size ns)) ∧
         new.length ≤ 2 ^ 33) := by
   have hp64 : Platform64 := hI.2.2.2.2.1.1
@@ -144,7 +143,7 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
         let r ← plan.typing_reasons.report sp plan.reports.Reason.SizeTypeMismatch (¬ wf)
         alloc.vec.Vec.push out r) else ok out)
       (fun out2 => ∃ skip, out2.val = out.val ++ skip ∧
-        TyAre sp (TyF P A L (.size dl ml ul)) skip (fun c => c = .sizeTypeMismatch ∧ ∃ t ∈ D.tables,
+        TyAre sp (TyF P A (.size dl ml ul)) skip (fun c => c = .sizeTypeMismatch ∧ ∃ t ∈ D.tables,
           t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
             (Typed.Has P ⟨dl, []⟩ r.size ∧ ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml))) ∧
         skip.length ≤ 1 ∧ ∀ r ∈ skip, ∀ p, r.reason ≠ plan.reports.Reason.SizeNoType p) := by
@@ -158,7 +157,7 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
       intro out2 hv
       refine ⟨[⟨sp, plan.reports.Rejection.Typing, plan.reports.Reason.SizeTypeMismatch,
         decide (¬ wf = true)⟩], hv, ?_, by simp, by simp⟩
-      have hf : (decide (¬ wf = true)) = true ↔ TyF P A L (.size dl ml ul) .sizeTypeMismatch := by
+      have hf : (decide (¬ wf = true)) = true ↔ TyF P A (.size dl ml ul) .sizeTypeMismatch := by
         simp only [decide_eq_true_eq]
         rw [hwfi.not.symm.symm]
         constructor
@@ -183,34 +182,33 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
   rintro out2 ⟨skip, hv2, hskipA, hskipl, hskipn⟩
   have hroom2 : out2.val.length + 2 * nameLimit < Usize.max := by
     rw [hv2]; simp only [List.length_append]; unfold nameLimit at hroom ⊢; omega
-  refine Spec'.mono (size_outer_spec hNT hI sh hsh sp d dl ml ul hd D hD rd hrd hdr rows hrows hfit
+  refine Spec'.mono (size_outer_spec hNT hI sp d dl ml ul hd D hD rd hrd hdr rows hrows hfit
     out.val skip hskipn out2 (by rw [hv2]) start hstart hroom2) ?_
   rintro out' ⟨rest, Ls, ho', hrep, hnd, hlen, hsem⟩
   refine ⟨skip ++ rest, ho', ?_, ?_⟩
   · refine (hskipA.append (snRep_tyAre sp _ rest Ls hrep hnd (fun q hq => ?_)) (by
       rintro c ⟨rfl, -⟩ ⟨q, -, h⟩; cases h)).congr (fun c => ?_)
-    · obtain ⟨h1, -⟩ := (hsem.1 q.1).mp ⟨q, hq, rfl⟩
-      rw [hsem.2.1 q hq]
+    · rw [hsem.2.1 q hq]
       constructor
-      · rintro ⟨-, t, ht, hmm, r, hr, hn, h⟩
+      · rintro ⟨t, ht, hmm, r, hr, hn, h⟩
         exact ⟨D, t, r, hD, ht, hmm, hr, hn, h⟩
       · rintro ⟨D', t, r, h1', ht, hmm, hr, hn, h⟩
         rw [hD] at h1'; cases h1'
-        exact ⟨h1, t, ht, hmm, r, hr, hn, h⟩
+        exact ⟨t, ht, hmm, r, hr, hn, h⟩
     · constructor
       · rintro (h | ⟨q, hq, rfl⟩)
         · exact Or.inl h
-        · obtain ⟨h1, h2⟩ := (hsem.1 q.1).mp ⟨q, hq, rfl⟩
-          exact Or.inr ⟨q.1, rfl, h1, h2⟩
-      · rintro (h | ⟨ns, rfl, h1, h2⟩)
+        · have h2 := (hsem.1 q.1).mp ⟨q, hq, rfl⟩
+          exact Or.inr ⟨q.1, rfl, h2⟩
+      · rintro (h | ⟨ns, rfl, h2⟩)
         · exact Or.inl h
-        · obtain ⟨q, hq, hqn⟩ := (hsem.1 ns).mpr ⟨h1, h2⟩
+        · obtain ⟨q, hq, hqn⟩ := (hsem.1 ns).mpr h2
           exact Or.inr ⟨q, hq, by rw [hqn]⟩
   · have hrl := hrep.length_eq
     have hszNL : Ls ≠ [] → (A.size dl ml ul).size < nameLimit := by
       intro hne
       obtain ⟨q, hq⟩ := List.exists_mem_of_ne_nil _ hne
-      obtain ⟨-, t, ht, hmm, r, hr, hn, -⟩ := (hsem.1 q.1).mp ⟨q, hq, rfl⟩
+      obtain ⟨t, ht, hmm, r, hr, hn, -⟩ := (hsem.1 q.1).mp ⟨q, hq, rfl⟩
       have := size_tree_lt (hI.2.2.2.2.2) hD ht hr
       rw [hmm, hn] at this; exact this
     simp only [List.length_append]
@@ -222,29 +220,29 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
       unfold nameLimit at this
       omega
 
-theorem size_tyF_not {P : Program} {A : Annotations} {L : Limits} {dl ml ul : Nat} {c : Reason}
+theorem size_tyF_not {P : Program} {A : Annotations} {dl ml ul : Nat} {c : Reason}
     (h1 : ∀ ns, c ≠ .sizeNoType ns) (h2 : c ≠ .sizeTypeMismatch) :
-    ¬ TyF P A L (.size dl ml ul) c := by
+    ¬ TyF P A (.size dl ml ul) c := by
   intro h
   unfold TyF Spot.Secondary at h
   cases c <;> first | exact h.elim | exact h2 rfl | exact h1 _ rfl
 
-theorem size_q_iff {P : Program} {A : Annotations} {L : Limits} {dl ml ul : Nat} {D : Definition}
+theorem size_q_iff {P : Program} {A : Annotations} {dl ml ul : Nat} {D : Definition}
     (hD : P.definitions[dl]? = some D) (b : Bool)
     (hbi : b = true ↔ ∀ t ∈ D.tables, t.measure = ml → ∀ r ∈ t.rows, r.name = ul →
       Ann.Fits (A.size dl ml ul) r.size) (c : Reason) :
     (((b = true ∧ ((c = .sizeTypeMismatch ∧ ∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows,
           r.name = ul ∧ (Typed.Has P ⟨dl, []⟩ r.size ∧
             ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml))) ∨
-        (∃ ns, c = .sizeNoType ns ∧ ¬ P.TooManyOccurrences A ∧ ∃ t ∈ D.tables, t.measure = ml ∧
+        (∃ ns, c = .sizeNoType ns ∧ ∃ t ∈ D.tables, t.measure = ml ∧
           ∃ r ∈ t.rows, r.name = ul ∧ Typed.NoTypeAt P ⟨dl, []⟩ r.size ns)) ∨
       c = .sizeNotPositive ∧ ∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
         ∃ q, r.size = .number q ∧ ¬ 0 < q) ∨
       c = .sizeReadsGiven ∧ ∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
-        (Expr.occ 0 (A.size dl ml ul) r.size).any (fun x => decide x.1.IsGiven) = true) ∨
+        (Expr.occ (A.size dl ml ul) r.size).any (fun x => decide x.1.IsGiven) = true) ∨
       c = .sizeNotFactorForm ∧ ∃ fs, P.measures[ml]? = some (.derived fs) ∧
         ∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧ ¬ Program.FactorSize fs r.size) ↔
-      TyQ P A L (.size dl ml ul) c := by
+      TyQ P A (.size dl ml ul) c := by
   rw [size_tyQ_iff hD c]
   have hroot : Spot.RootFits P A (.size dl ml ul) ↔ b = true := by
     rw [hbi]
@@ -255,35 +253,35 @@ theorem size_q_iff {P : Program} {A : Annotations} {L : Limits} {dl ml ul : Nat}
       rw [hD] at hD'; cases hD'
       exact h t ht hm r hr hn
   constructor
-  · rintro ((((⟨hb, ⟨rfl, hE⟩ | ⟨ns, rfl, hT, hE⟩⟩ | ⟨rfl, hE⟩) | ⟨rfl, hE⟩) | ⟨rfl, hE⟩))
-    · refine ⟨?_, fun h => by simp [Reason.InExpression] at h, fun _ => hroot.mpr hb⟩
+  · rintro ((((⟨hb, ⟨rfl, hE⟩ | ⟨ns, rfl, hE⟩⟩ | ⟨rfl, hE⟩) | ⟨rfl, hE⟩) | ⟨rfl, hE⟩))
+    · refine ⟨?_, fun _ => hroot.mpr hb⟩
       obtain ⟨t, ht, hm, r, hr, hn, h⟩ := hE
       exact ⟨t, ht, hm, r, hr, hn, by
         show Typed.Has P ⟨dl, []⟩ r.size ∧ ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy t.measure)
         rw [hm]; exact h⟩
-    · refine ⟨?_, fun _ => hT, fun _ => hroot.mpr hb⟩
+    · refine ⟨?_, fun _ => hroot.mpr hb⟩
       obtain ⟨t, ht, hm, r, hr, hn, h⟩ := hE
       exact ⟨t, ht, hm, r, hr, hn, h⟩
-    · refine ⟨?_, fun h => by simp [Reason.InExpression] at h, fun h => by simp [Reason.WalksExpression] at h⟩
+    · refine ⟨?_, fun h => by simp [Reason.WalksExpression] at h⟩
       obtain ⟨t, ht, hm, r, hr, hn, h⟩ := hE
       exact ⟨t, ht, hm, r, hr, hn, h⟩
-    · refine ⟨?_, fun h => by simp [Reason.InExpression] at h, fun h => by simp [Reason.WalksExpression] at h⟩
+    · refine ⟨?_, fun h => by simp [Reason.WalksExpression] at h⟩
       obtain ⟨t, ht, hm, r, hr, hn, h⟩ := hE
       refine ⟨t, ht, hm, r, hr, hn, ?_⟩
-      show (Expr.occ 0 (A.size dl t.measure r.name) r.size).any (fun x => decide x.1.IsGiven) = true
+      show (Expr.occ (A.size dl t.measure r.name) r.size).any (fun x => decide x.1.IsGiven) = true
       rw [hm, hn]; exact h
-    · refine ⟨?_, fun h => by simp [Reason.InExpression] at h, fun h => by simp [Reason.WalksExpression] at h⟩
+    · refine ⟨?_, fun h => by simp [Reason.WalksExpression] at h⟩
       obtain ⟨fs, hfs, t, ht, hm, r, hr, hn, h⟩ := hE
       exact ⟨t, ht, hm, r, hr, hn, fs, by rw [hm]; exact hfs, h⟩
-  · rintro ⟨⟨t, ht, hm, r, hr, hn, hf⟩, hi, hw⟩
+  · rintro ⟨⟨t, ht, hm, r, hr, hn, hf⟩, hw⟩
     rcases sizeFails_cases hf with rfl | ⟨ns, rfl⟩ | rfl | rfl | rfl
     · exact Or.inl (Or.inl (Or.inl ⟨hroot.mp (hw (by simp [Reason.WalksExpression])),
         Or.inl ⟨rfl, t, ht, hm, r, hr, hn, by rw [← hm]; exact hf⟩⟩))
     · exact Or.inl (Or.inl (Or.inl ⟨hroot.mp (hw (by simp [Reason.WalksExpression])),
-        Or.inr ⟨ns, rfl, hi (by simp [Reason.InExpression]), t, ht, hm, r, hr, hn, hf⟩⟩))
+        Or.inr ⟨ns, rfl, t, ht, hm, r, hr, hn, hf⟩⟩))
     · exact Or.inl (Or.inl (Or.inr ⟨rfl, t, ht, hm, r, hr, hn, hf⟩))
     · refine Or.inl (Or.inr ⟨rfl, t, ht, hm, r, hr, hn, ?_⟩)
-      have hf' : (Expr.occ 0 (A.size dl t.measure r.name) r.size).any
+      have hf' : (Expr.occ (A.size dl t.measure r.name) r.size).any
           (fun x => decide x.1.IsGiven) = true := hf
       rw [hm, hn] at hf'; exact hf'
     · obtain ⟨fs, hfs, h⟩ := hf
@@ -291,7 +289,7 @@ theorem size_q_iff {P : Program} {A : Annotations} {L : Limits} {dl ml ul : Nat}
 
 /-- `size_spot_reasons` after its place is split. -/
 def sizeSpotBody (program : ir.program.Program) (annotations : ir.annotations.Annotations)
-    (shared : plan.Shared) (spot : plan.reports.Spot) (d m u : Usize)
+    (spot : plan.reports.Spot) (d m u : Usize)
     (out : alloc.vec.Vec plan.reports.Report) : Result (alloc.vec.Vec plan.reports.Report) := do
   let i := alloc.vec.Vec.len program.definitions
   if d < i
@@ -321,7 +319,7 @@ def sizeSpotBody (program : ir.program.Program) (annotations : ir.annotations.An
               alloc.vec.Vec.push out r
             else ok out
           let s2 := alloc.vec.Vec.deref rows
-          plan.typing_reasons.size_no_type program shared spot d s2 start out2
+          plan.typing_reasons.size_no_type program spot d s2 start out2
       else ok out
     let s1 := alloc.vec.Vec.deref rows
     let b1 ← plan.typing_reasons.size_not_positive program d s1
@@ -357,17 +355,17 @@ def sizeSpotBody (program : ir.program.Program) (annotations : ir.annotations.An
   else ok out
 
 theorem sizePiece_proof : SizePiece := by
-  intro hNT dd P A L rep hP hA hL sh hshared d m u dl ml ul hd hm hu out hout
+  intro hNT dd P A rep hP hA d m u dl ml ul hd hm hu out hout
   have hin : PlanInputs dd.program dd.annotations P A :=
     ⟨rep.1, rep.2.1, rep.2.2.1, rep.2.2.2.1, hP, hA⟩
   have hmax := usize_max_64 hP.1
-  suffices hS : Spec' (plan.typing_reasons.size_spot_reasons dd.program dd.annotations sh
+  suffices hS : Spec' (plan.typing_reasons.size_spot_reasons dd.program dd.annotations
       (plan.reports.Spot.Size d m u) (d, m, u) out) (fun out' => ∃ new, out'.val = out.val ++ new ∧
-        TyAre (plan.reports.Spot.Size d m u) (TyF P A L (.size dl ml ul)) new
-          (TyQ P A L (.size dl ml ul)) ∧ new.length ≤ tyRoomNew) by
+        TyAre (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul)) new
+          (TyQ P A (.size dl ml ul)) ∧ new.length ≤ tyRoomNew) by
     obtain ⟨o, h1, new, h2, h3, h4⟩ := hS
     exact ⟨o, new, h1, h2, h3, h4⟩
-  show Spec' (sizeSpotBody dd.program dd.annotations sh (plan.reports.Spot.Size d m u) d m u out) _
+  show Spec' (sizeSpotBody dd.program dd.annotations (plan.reports.Spot.Size d m u) d m u out) _
   unfold sizeSpotBody
   have hroomN : out.val.length + 2 * nameLimit + 4 < Usize.max := by
     unfold tyRoomIn at hout; unfold nameLimit; omega
@@ -400,16 +398,16 @@ theorem sizePiece_proof : SizePiece := by
     have hstartv : (alloc.vec.Vec.len out).val = out.val.length := alloc.vec.Vec.len_val out
     refine Spec'.bind (Q := fun out1 : alloc.vec.Vec plan.reports.Report => ∃ new1,
       out1.val = out.val ++ new1 ∧
-      TyAre (plan.reports.Spot.Size d m u) (TyF P A L (.size dl ml ul)) new1
+      TyAre (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul)) new1
         (fun c => b = true ∧ ((c = .sizeTypeMismatch ∧ ∃ t ∈ D.tables, t.measure = ml ∧
           ∃ r ∈ t.rows, r.name = ul ∧ (Typed.Has P ⟨dl, []⟩ r.size ∧
             ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml))) ∨
-          (∃ ns, c = .sizeNoType ns ∧ ¬ P.TooManyOccurrences A ∧ ∃ t ∈ D.tables,
+          (∃ ns, c = .sizeNoType ns ∧ ∃ t ∈ D.tables,
             t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
               Typed.NoTypeAt P ⟨dl, []⟩ r.size ns))) ∧ new1.length ≤ 2 ^ 33) ?_ ?_
     · by_cases hbT : b = true
       · simp only [hbT]
-        refine Spec'.mono (size_fit_part (L := L) hNT hin sh hshared _ d m dl ml ul hd hm D hD _ hget hdr
+        refine Spec'.mono (size_fit_part hNT hin _ d m dl ml ul hd hm D hD _ hget hdr
           (alloc.vec.Vec.deref rows) hdrow (hbi.mp hbT) out (alloc.vec.Vec.len out) hstartv
           (by unfold nameLimit; unfold nameLimit at hroomN; omega)) ?_
         rintro out' ⟨new, hnew, hare, hlen⟩
@@ -450,13 +448,13 @@ theorem sizePiece_proof : SizePiece := by
       obtain ⟨o4, ho4, hv4, hl4⟩ := cond_push o3 hroom3 (plan.reports.Spot.Size d m u)
         plan.reports.Reason.SizeNotFactorForm bF
       rw [ho4]
-      have hTP := tyAre_cond (plan.reports.Spot.Size d m u) (TyF P A L (.size dl ml ul))
+      have hTP := tyAre_cond (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul))
         plan.reports.Reason.SizeNotPositive .sizeNotPositive trivial
         (size_tyF_not (fun ns h => by cases h) (fun h => by cases h)) bP _ hbPi
-      have hTG := tyAre_cond (plan.reports.Spot.Size d m u) (TyF P A L (.size dl ml ul))
+      have hTG := tyAre_cond (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul))
         plan.reports.Reason.SizeReadsGiven .sizeReadsGiven trivial
         (size_tyF_not (fun ns h => by cases h) (fun h => by cases h)) bG _ hbGi
-      have hTF := tyAre_cond (plan.reports.Spot.Size d m u) (TyF P A L (.size dl ml ul))
+      have hTF := tyAre_cond (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul))
         plan.reports.Reason.SizeNotFactorForm .sizeNotFactorForm trivial
         (size_tyF_not (fun ns h => by cases h) (fun h => by cases h)) bF _ hbFi
       refine Spec'.of_ok ⟨new1 ++ (if bP = true then [tyRep (plan.reports.Spot.Size d m u)
@@ -469,7 +467,7 @@ theorem sizePiece_proof : SizePiece := by
       · have hd1 : ∀ c, (b = true ∧ ((c = Reason.sizeTypeMismatch ∧ ∃ t ∈ D.tables, t.measure = ml ∧
             ∃ r ∈ t.rows, r.name = ul ∧ (Typed.Has P ⟨dl, []⟩ r.size ∧
               ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml))) ∨
-            (∃ ns, c = Reason.sizeNoType ns ∧ ¬ P.TooManyOccurrences A ∧ ∃ t ∈ D.tables,
+            (∃ ns, c = Reason.sizeNoType ns ∧ ∃ t ∈ D.tables,
               t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
                 Typed.NoTypeAt P ⟨dl, []⟩ r.size ns))) → c = Reason.sizeTypeMismatch ∨
             ∃ ns, c = Reason.sizeNoType ns := by
@@ -504,7 +502,7 @@ theorem sizePiece_proof : SizePiece := by
     refine Spec'.of_ok ⟨[], by simp, (TyAre.nil _ _).congr (fun c => ?_), by simp⟩
     constructor
     · intro h; exact h.elim
-    · rintro ⟨⟨D', t, r, hD', -⟩, -, -⟩
+    · rintro ⟨⟨D', t, r, hD', -⟩, -⟩
       have h1 : ¬ d.val < dd.program.definitions.val.length := fun h => hdlt ((vec_len_lt _ d).mpr h)
       have h2 : dd.program.definitions.val.length = P.definitions.length := rep.1.1.length_eq
       have := (List.getElem?_eq_some_iff.mp hD').1

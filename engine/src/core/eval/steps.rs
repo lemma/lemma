@@ -11,7 +11,7 @@ use crate::eval::cells::{
 };
 use crate::eval::context::Ctx;
 use crate::eval::copies::{one_id, one_place, two_ids, two_places};
-use crate::eval::given::step_given;
+use crate::eval::given::{step_given, KnownPaths};
 use crate::eval::heap::{Arg, Draft, Heap, Requirement, Seg};
 use crate::eval::lists::{end_out, member_out, range_out};
 use crate::eval::outcome::{Memo, Outcome, Place, Stepped};
@@ -49,7 +49,18 @@ pub(super) fn step_with_reads(
         Node::Binder(k) => step_binder(heap, memo, place, *k),
         Node::Project(e, l, _, _) => step_project(ctx, heap, memo, place, *e, *l),
         Node::Apply(f, n, args) => step_apply(heap, place, *f, *n, args),
-        Node::Given(l, fallback) => step_given(ctx, heap, memo, place, *l, *fallback, cursor),
+        Node::Given(l, fallback) => {
+            // a supplied value that names paths is read through `NamedPaths::step`
+            step_given(
+                ctx,
+                heap,
+                memo,
+                place,
+                (*l, *fallback),
+                cursor,
+                &KnownPaths::new(),
+            )
+        }
         Node::Unit(factors) => step_unit(ctx, heap, memo, place, factors),
         Node::SizeOf(m, u) => step_size_of(ctx, heap, memo, place, *m, *u),
         Node::Prim(op, es) => step_prim(ctx, heap, memo, place, *op, es, keep),

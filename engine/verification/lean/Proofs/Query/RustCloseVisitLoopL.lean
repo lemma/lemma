@@ -20,12 +20,12 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Demand Lemma.Link.QueryTa
   Lemma.Link.QueryCanon Lemma.Link.QueryWorld Lemma.Link.QueryMust Lemma.Link.RoomLedger
 
 variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {w : World}
-  {A : Annotations} {L : Limits} {wid : Bool} {G : List Key → Prop}
+  {A : Annotations} {wid : Bool} {G : List Key → Prop}
 
 /-- **The loop of `Machine::visit`** over the reads of the record `r`, from the node `node`: in a
 step of the world, the closure grown from `a0` (`AExt`, `WorkMet`), and each read that follows routed
 (`RoutedR`) to its canonical place, finished. -/
-theorem visit_loop_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) (hsite : SiteSpec nodes ctx w)
+theorem visit_loop_specL (E : Demand.Env w A) (hwe : WfExprs nodes) (hsite : SiteSpec nodes ctx w)
     (hGM : ∀ T, G T → GoodMet w T) (hTC : ∀ T, G T → TabCover Λ.U w T)
     {Ask : List Key → Place → Prop} {vals : List eval.request.ReqVal}
     {W0 : eval.query.world.World} {heap0 : eval.heap.Heap} {ps0 : List Place} {T0 : List Key}

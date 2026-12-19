@@ -79,7 +79,7 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
         | none => rw [hxa] at hlm; exact hlm.elim
         | some ts =>
           rw [hxa] at hlm
-          have hlts : ts.length ≤ 2 ^ 30 := hRoom.asList_len hx hxa
+          have hlts : ts.length ≤ (Usize.max / 64) := hRoom.asList_len hx hxa
           cases cnt with
           | Not =>
             have hnex : ¬ ∃ n : ℕ, (n : ℝ) = q := hcm
@@ -101,14 +101,14 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
               omega
           | Some n =>
             have hpre := as_list_prefix_spec heap a n x ts hwf (by
-              have := hRoom.len (2 * 2 ^ 30 + 2) (by norm_num); omega) hx hxa
+              have := hRoom.len (2 * (Usize.max / 64) + 2) (by omega); omega) hx hxa
             step with hpre as ⟨first, heap1, hg1, hth1⟩
-            have hl30 : first.val.length ≤ 2 ^ 30 := by
+            have hl30 : first.val.length ≤ (Usize.max / 64) := by
               have := hth1.length_eq
               simp only [ids, List.length_map, List.length_take] at this
               omega
             have hl1 : heap1.cells.val.length + 2 ≤ Usize.max := by
-              have := hg1.2.2.1; have := hRoom.len (2 * 2 ^ 30 + 2) (by norm_num); omega
+              have := hg1.2.2.1; have := hRoom.len (2 * (Usize.max / 64) + 2) (by omega); omega
             have hvl := value_list_spec heap1 first _ hg1.2.1 hl1 hl30 hth1
             unfold eval.cells.value_list at hvl
             step with hvl as ⟨v, heap2, hg2, hvr⟩
@@ -129,14 +129,14 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
             obtain ⟨N, hNq, hN⟩ := hcm
             have hlenv : len.val = ts.length := hlm
             have hpre := as_list_prefix_spec heap a len x ts hwf (by
-              have := hRoom.len (2 * 2 ^ 30 + 2) (by norm_num); omega) hx hxa
+              have := hRoom.len (2 * (Usize.max / 64) + 2) (by omega); omega) hx hxa
             step with hpre as ⟨first, heap1, hg1, hth1⟩
-            have hl30 : first.val.length ≤ 2 ^ 30 := by
+            have hl30 : first.val.length ≤ (Usize.max / 64) := by
               have := hth1.length_eq
               simp only [ids, List.length_map, List.length_take] at this
               omega
             have hl1 : heap1.cells.val.length + 2 ≤ Usize.max := by
-              have := hg1.2.2.1; have := hRoom.len (2 * 2 ^ 30 + 2) (by norm_num); omega
+              have := hg1.2.2.1; have := hRoom.len (2 * (Usize.max / 64) + 2) (by omega); omega
             have hvl := value_list_spec heap1 first _ hg1.2.1 hl1 hl30 hth1
             unfold eval.cells.value_list at hvl
             step with hvl as ⟨v, heap2, hg2, hvr⟩

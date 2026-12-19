@@ -1,8 +1,6 @@
 module
 public import Proofs.Fails
 public import Proofs.QuerySimBasic
-public import Proofs.QueryDepthRel
-public import Proofs.QueryDepthW
 
 /-! The basic rules of a place, followed from a source world into a target world: literals, `self`, members, binders, projections, applications,
 sizes, `choose`, `and` and `or`.
@@ -76,20 +74,20 @@ theorem memo1_hr {w : World} {ρ : Place} {o : Outcome} (h : MayOut w ρ o) (rs 
 
 /-- A target rule that reads one place and passes on its outcome, along which a value flows. -/
 theorem single {w : World} {π ρ : Place} {rs : List Place} {o : Outcome}
-    (hA : ∀ o', o'.DepthLE w.depthLimit → AStep w (memo1 ρ o') π rs o') (hρ : ρ ∈ rs)
+    (hA : ∀ o', AStep w (memo1 ρ o') π rs o') (hρ : ρ ∈ rs)
     (hf : Place.Flows π ρ) (h : Covered w ρ o) :
     Covered w π o ∧ MayRead' w π ρ :=
-  cov_pass (fun o' ho' => MayOut.step (hA o' (MayOut.depth ho')) (memo1_hr ho' _))
-    (fun o' ho' => MayRead'.step (hA o' (MayOut.depth ho')) (memo1_hr ho' _) hρ) hf h
+  cov_pass (fun o' ho' => MayOut.step (hA o') (memo1_hr ho' _))
+    (fun o' ho' => MayRead'.step (hA o') (memo1_hr ho' _) hρ) hf h
 
 /-- A target rule that reads one place and passes on its outcome, and whose elements it passes on
 by how it reads it. -/
 theorem single_lift {w : World} {π ρ : Place} {rs : List Place} {o : Outcome}
-    (hA : ∀ o', o'.DepthLE w.depthLimit → AStep w (memo1 ρ o') π rs o') (hρ : ρ ∈ rs)
+    (hA : ∀ o', AStep w (memo1 ρ o') π rs o') (hρ : ρ ∈ rs)
     (hf : MayRead' w π ρ → ∀ t, ElemFrom w ρ t → ElemFrom w π t) (h : Covered w ρ o) :
     Covered w π o ∧ MayRead' w π ρ :=
-  cov_lift (fun o' ho' => MayOut.step (hA o' (MayOut.depth ho')) (memo1_hr ho' _))
-    (fun o' ho' => MayRead'.step (hA o' (MayOut.depth ho')) (memo1_hr ho' _) hρ) hf h
+  cov_lift (fun o' ho' => MayOut.step (hA o') (memo1_hr ho' _))
+    (fun o' ho' => MayRead'.step (hA o') (memo1_hr ho' _) hρ) hf h
 
 /-- A rule with no body has no list that may change. -/
 theorem p3_noChange {w : World} {π : Place} (h : π.expr.bodyOp? = none) :
@@ -546,18 +544,6 @@ theorem junction_sim {w : World} {b : Bool} {os os' : List Outcome}
         | violation _ _ => rfl
       exact (combined_hasPresent ho').mpr ⟨x', hx', (jrel_isVal hj hxv).2 hxp⟩
 
-/-- `and` and `or` give a boolean or a violation, which nest no deeper than any limit. -/
-theorem p3_junction_depth {n : Nat} {b : Bool} {os : List Outcome} {o : Outcome}
-    (h : junction b os = some o) : o.DepthLE n := by
-  unfold junction at h
-  split_ifs at h
-  · cases h
-    exact QueryDepthW.rigid_outcome (fun v hv => by cases hv; exact .scalar (by simp [view]))
-  · cases h
-    exact QueryDepthW.rigid_outcome (fun v hv => by cases hv; exact .scalar (by simp [view]))
-  · obtain ⟨S, hS, rfl⟩ := combined_violation h
-    trivial
-
 /-! ## Sizes -/
 
 theorem raise_not_present {c : Ctx} {Φ : Frame} {r : Requirement} (hr : r ≠ .present) :
@@ -630,10 +616,11 @@ open QuerySimStepBasic
 /-- One basic rule of a place, followed in the target. The source outcome nests within the source
 limit (`AStep.step`). A projection passes on the elements of the member it reads
 (`ElemFrom.member`). -/
-theorem step_sim_basic {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs : List Place}
-    {o : Outcome} (hW : SimWorlds w₁ w₂) (h : Step w₁.ctx M π₁ rs o)
-    (he : ¬ π₁.IsElement) (hg : π₁.expr.simGroup = .basic) (hag : LocalAgree w₁ w₂ π₁)
-    (ih : ReadsCov w₁ w₂ M rs) (hπ : PRel w₂ π₁ π₂) (hd : o.DepthLE w₁.depthLimit) :
+theorem step_sim_basic {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    {M : Memo} {π₁ π₂ : Place} {rs : List Place}
+    {o : Outcome} (hW : SimWorlds w₁ w₂ O₁ O₂) (h : Step w₁.ctx M π₁ rs o)
+    (he : ¬ π₁.IsElement) (hg : π₁.expr.simGroup = .basic) (hag : LocalAgree w₁ w₂ O₁ O₂ π₁)
+    (ih : ReadsCov w₁ w₂ M rs) (hπ : PRel w₂ π₁ π₂) :
     StepCov w₂ π₂ rs o := by
   obtain ⟨Φ, e₁⟩ := π₁
   obtain ⟨Ψ, e₂⟩ := π₂
@@ -644,8 +631,6 @@ theorem step_sim_basic {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs 
       ∀ l b, (⟨Ψ, x⟩ : Place).expr.bodyOp? = some (l, b) →
         ¬ w₂.Changes ⟨(⟨Ψ, x⟩ : Place).frame, l⟩ :=
     fun x hx => p3_noChange (π := ⟨Ψ, x⟩) hx
-  have hdo : ∀ {o' : Outcome}, ORel w₂ o o' → o'.DepthLE w₂.depthLimit :=
-    fun hr => hW.depth_out hr hd
   have hI := FRel.instance hΦ
   have hid : Ψ.instance.definition = Φ.instance.definition := IRel.definition hI
   have hcovΦ : ∀ x o', (⟨Φ, x⟩ : Place) ∈ rs → M ⟨Φ, x⟩ = some o' → Covered w₂ ⟨Ψ, x⟩ o' :=
@@ -653,20 +638,16 @@ theorem step_sim_basic {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs 
   cases h with
   | boolean =>
     exact ⟨Covered.of_mayOut (MayOut.step (M := fun _ => none)
-      (AStep.step Step.boolean (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)
-        (hdo (ORel.refl _ _))) (by simp)), by simp⟩
+      (AStep.step Step.boolean (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)) (by simp)), by simp⟩
   | number =>
     exact ⟨Covered.of_mayOut (MayOut.step (M := fun _ => none)
-      (AStep.step Step.number (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)
-        (hdo (ORel.refl _ _))) (by simp)), by simp⟩
+      (AStep.step Step.number (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)) (by simp)), by simp⟩
   | text =>
     exact ⟨Covered.of_mayOut (MayOut.step (M := fun _ => none)
-      (AStep.step Step.text (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)
-        (hdo (ORel.refl _ _))) (by simp)), by simp⟩
+      (AStep.step Step.text (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)) (by simp)), by simp⟩
   | self =>
     exact ⟨Or.inl ⟨_, MayOut.step (M := fun _ => none)
-      (AStep.step Step.self (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)
-        (hdo (.val (.inst hI)))) (by simp), .val (.inst hI)⟩,
+      (AStep.step Step.self (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)) (by simp), .val (.inst hI)⟩,
       by simp⟩
   | @apply _ f n args =>
     suffices hIa : IRel w₂
@@ -675,8 +656,7 @@ theorem step_sim_basic {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs 
         (.mk f (Ψ.instance.path ++ [.application n] ++ Ψ.positions.map .position)
           (args.map fun a => (a.1, Thunk.pending a.2 Ψ))) by
       exact ⟨Or.inl ⟨_, MayOut.step (M := fun _ => none)
-        (AStep.step Step.apply (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)
-          (hdo (.val (.inst hIa)))) (by simp), .val (.inst hIa)⟩, by simp⟩
+        (AStep.step Step.apply (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)) (by simp), .val (.inst hIa)⟩, by simp⟩
     refine IRel.mk (FRel.applyPath hΦ n) (by simp) ?_ ?_
     · intro k a a' h1 h2
       simp only [List.getElem?_map, Option.map_eq_some_iff] at h1 h2
@@ -699,8 +679,8 @@ theorem step_sim_basic {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs 
       ⟨rfl, FRel.ofInstance hI (some l)⟩
     have hc := (ih _ (by simp) o hM).2 _ hpr
     obtain ⟨hcov, hrd⟩ := single (π := ⟨Ψ, .name l⟩)
-      (fun o' hd' => AStep.step (Step.name hD₂ hm (memo1_self _ o'))
-        (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl) hd') (by simp) trivial hc
+      (fun o' => AStep.step (Step.name hD₂ hm (memo1_self _ o'))
+        (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)) (by simp) trivial hc
     refine ⟨hcov, fun r hr => ?_⟩
     simp only [List.mem_singleton] at hr
     subst hr
@@ -731,7 +711,7 @@ theorem step_sim_basic {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs 
           | same => exact ⟨_, rfl, .same⟩
           | ready h => exact ⟨_, rfl, h⟩
         exact ⟨Or.inl ⟨_, MayOut.step (M := fun _ => none)
-          (AStep.step (Step.binder ht' Forces.ready) hnel (hnc _ rfl) (hdo (.val hvv)))
+          (AStep.step (Step.binder ht' Forces.ready) hnel (hnc _ rfl))
           (by simp), .val hvv⟩, by simp⟩
       | @pending e Φ' o hM =>
         obtain ⟨Φ'', rfl, hΦ'⟩ : ∃ Φ'', t' = .pending e Φ'' ∧ FRel w₂ Φ' Φ'' := by
@@ -740,8 +720,8 @@ theorem step_sim_basic {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs 
           | pending h => exact ⟨_, rfl, h⟩
         have hc := (ih ⟨Φ', e⟩ (by simp) o hM).2 ⟨Φ'', e⟩ ⟨rfl, hΦ'⟩
         obtain ⟨hcov, hrd⟩ := single (π := ⟨Ψ, .binder k⟩)
-          (fun o' hd' => AStep.step (Step.binder ht' (Forces.pending (memo1_self _ o'))) hnel
-            (hnc _ rfl) hd')
+          (fun o' => AStep.step (Step.binder ht' (Forces.pending (memo1_self _ o'))) hnel
+            (hnc _ rfl))
           (by simp) trivial hc
         refine ⟨hcov, fun r hr => ?_⟩
         simp only [List.mem_singleton] at hr
@@ -798,7 +778,7 @@ theorem step_sim_basic {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs 
     have hn' := (ORel.noValue hor).mp hn
     have hA : AStep w₂ (memo1 ⟨Ψ, e⟩ o') ⟨Ψ, .project e l ds ty⟩ [⟨Ψ, e⟩] o' :=
       AStep.step (Step.projectNone (memo1_self _ o') hn') (by rintro ⟨k, hk, -⟩; cases hk)
-        (hnc _ rfl) (hdo hor)
+        (hnc _ rfl)
     refine ⟨Or.inl ⟨o', MayOut.step hA (memo1_hr ho' _), hor⟩, fun r hr => ?_⟩
     simp only [List.mem_singleton] at hr
     subst hr
@@ -821,7 +801,7 @@ theorem step_sim_basic {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs 
     obtain ⟨o', ho', hoo⟩ := sizeOut_sim (c' := w₂.ctx) (Ψ := Ψ) ho hor
     have hA : AStep w₂ (memo1 ⟨Ψ, e⟩ oe') ⟨Ψ, .sizeOf m u⟩ [⟨Ψ, e⟩] o' :=
       AStep.step (Step.sizeOf hΨs hD₂ he' (memo1_self _ oe') ho')
-        (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl) (hdo hoo)
+        (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)
     refine ⟨Or.inl ⟨o', MayOut.step hA (memo1_hr hoe' _), hoo⟩, fun r hr => ?_⟩
     simp only [List.mem_singleton] at hr
     subst hr
@@ -829,11 +809,11 @@ theorem step_sim_basic {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs 
   | @and _ es rs os o hgj hj =>
     exact junction_case hcovΦ hgj hj
       (fun hg' hj' => AStep.step (Step.and hg' hj') (by rintro ⟨k, hk, -⟩; cases hk)
-        (hnc _ rfl) (p3_junction_depth hj')) hΦ
+        (hnc _ rfl)) hΦ
   | @or _ es rs os o hgj hj =>
     exact junction_case hcovΦ hgj hj
       (fun hg' hj' => AStep.step (Step.or hg' hj') (by rintro ⟨k, hk, -⟩; cases hk)
-        (hnc _ rfl) (p3_junction_depth hj')) hΦ
+        (hnc _ rfl)) hΦ
   | @choose _ d bs ty rs o hch =>
     have hfr := chooses_frames hch
     obtain ⟨x, hx, hxo, hch', hlast⟩ := chooses_sim (w := w₂) (Ψ := Ψ) hch
@@ -841,7 +821,6 @@ theorem step_sim_basic {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs 
     have hc := hcovΦ x o hx hxo
     have hA : AStep w₂ (fmemo w₂ Φ Ψ M) ⟨Ψ, .choose d bs ty⟩ (rs.map (rl Ψ)) (tgt w₂ ⟨Ψ, x⟩ o) :=
       AStep.step (Step.choose hch') (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)
-        (MayOut.depth (tgt_spec hc).1)
     have hhr := fmemo_hr (w := w₂) hfr (fun x o' hM hm => hcovΦ x o' hm hM)
     have hrd : ∀ r ∈ rs, ∃ r', PRel w₂ r r' ∧ MayRead' w₂ ⟨Ψ, .choose d bs ty⟩ r' := by
       intro r hr
@@ -858,7 +837,7 @@ theorem step_sim_basic {w₁ w₂ : World} {M : Memo} {π₁ π₂ : Place} {rs 
     rw [hlast] at hlast'
     cases hlast'
     exact MayOut.step (AStep.step (Step.choose (hch'' v')) (by rintro ⟨k, hk, -⟩; cases hk)
-      (hnc _ rfl) (MayOut.depth hm'))
+      (hnc _ rfl))
       (gmemo_hr hm' hfr (fun x o' hM hm => hcovΦ x o' hm hM))
   | _ => simp [Expr.simGroup] at hg
 

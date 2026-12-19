@@ -28,7 +28,7 @@ theorem apply_arg_tied {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {�
     {f n : Nat} {args : List (Nat × Expr)} (hT : TiedP c A ⟨Φ, .apply f n args⟩) {l : Nat}
     {x : Expr} (hx : (l, x) ∈ args) :
     TiedP c A ⟨Φ, x⟩ ∧ ∃ r' l'', c.Tied A ⟨Φ, x⟩ r' l'' ∧ r' < (A.member f l).rank := by
-  obtain ⟨r0, l0, d, Γ, ns, ops, a, hd, hocc, hm⟩ := hT
+  obtain ⟨r0, l0, d, Γ, ops, a, hd, hocc, hm⟩ := hT
   have hr := hocc.ranked hS.ranked
   obtain ⟨hl, hk⟩ := ranked_apply_inv hr
   obtain ⟨i, hi, hxi⟩ := List.getElem_of_mem hx
@@ -64,8 +64,8 @@ theorem argument_mem {f : Nat} {p : Key} {Φ : Frame} {args : List (Nat × Expr)
 then the site is the definition applied, and what the application binds is sealed. -/
 theorem apply_site {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {f n : Nat} {args : List (Nat × Expr)}
-    (hFr : ∃ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat), FrameTyFor .structural c.prog A Φ Γ ns ∧
-      Occ c.prog A d Γ ns (.apply f n args) a ∧ ∃ T, Typed c.prog Γ (.apply f n args) T)
+    (hFr : ∃ (d : Nat) (Γ : Scope) (a : Ann), FrameTy c.prog A Φ Γ ∧
+      Occ c.prog A d Γ (.apply f n args) a ∧ ∃ T, Typed c.prog Γ (.apply f n args) T)
     (hsite : ∀ d, c.evidence.site Φ.instance.path = some d → d = Φ.instance.definition) :
     ∀ d', c.evidence.site
       (Φ.instance.path ++ [.application n] ++ Φ.positions.map Segment.position) = some d' →
@@ -76,18 +76,17 @@ theorem apply_site {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : 
   · rw [hpos, List.map_nil, List.append_nil] at hs
     obtain ⟨d0, l, args', hs0, hap⟩ := FramesSitedProof.site_app_inv (Ctx.sitesRight c) hs
     have hd0 : d0 = Φ.instance.definition := hsite d0 hs0
-    obtain ⟨d1, Γ, a, ns, hFT, hocc, -⟩ := hFr
-    have hΓ : Γ.definition = d1 := (infraFor .structural).occDefinition c.prog A d1 Γ ns _ a hocc
+    obtain ⟨d1, Γ, a, hFT, hocc, -⟩ := hFr
+    have hΓ : Γ.definition = d1 := (infra).occDefinition c.prog A d1 Γ _ a hocc
     cases hFT with
-    | mk hw hi hd hl hn hb =>
+    | mk hw hi hd hl hb =>
       have hdd : Φ.instance.definition = d1 := hd.trans hΓ
       have hbound : Φ.bound = [] := List.map_eq_nil_iff.mp hpos
       have hbl : Φ.binders = [] := by simp [Frame.binders, hbound]
-      have hns : ns = [] := by
+      have hns : Γ.binders = [] := by
         have h1 : Γ.binders.length = 0 := by rw [← hl, hbl]; rfl
-        rw [h1] at hn
-        exact List.length_eq_zero_iff.mp hn
-      obtain ⟨D, hD, r, hr, F, b, hm, hflag⟩ :=
+        exact List.length_eq_zero_iff.mp h1
+      obtain ⟨D, hD, r, hr, b, hm, hflag⟩ :=
         FramesSitedProof.occ_flag hocc (by simp [Expr.IsSizeOf])
       have hb : b = false := hflag hns
       subst hb
@@ -101,15 +100,15 @@ theorem apply_site {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : 
       subst hDD
       have hnd := hS.scope.1 d0 D' hD
       unfold Definition.names at hnd
-      have hx : ((Expr.apply f n args), F, false, a) ∈ D'.occs A d0 0 :=
+      have hx : ((Expr.apply f n args), false, a) ∈ D'.occs A d0 :=
         List.mem_flatMap.mpr ⟨r, hr, hm⟩
-      have hy : o ∈ D'.occs A d0 0 :=
+      have hy : o ∈ D'.occs A d0 :=
         List.mem_flatMap.mpr ⟨r'.2, List.mem_map.mpr ⟨r', hr', rfl⟩, ho⟩
-      have gx : (fun (o : Expr × Nat × Bool × Ann) =>
+      have gx : (fun (o : Expr × Bool × Ann) =>
           match o.1 with
           | .apply _ n _ => some n
-          | _ => none) (Expr.apply f n args, F, false, a) = some n := rfl
-      have gy : (fun (o : Expr × Nat × Bool × Ann) =>
+          | _ => none) (Expr.apply f n args, false, a) = some n := rfl
+      have gy : (fun (o : Expr × Bool × Ann) =>
           match o.1 with
           | .apply _ n _ => some n
           | _ => none) o = some n := by

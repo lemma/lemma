@@ -5,14 +5,14 @@ public import Proofs.QueryRankStepIter
 public import Proofs.QueryRankStepGiven
 public import Proofs.QueryRankWorldAnswer
 
-/-! The rank of world places. In the world of
-every `Ch`, for `Ctx.wideningCh` and for `Ctx.acceptingCh`, a good place reads good places below it
+/-! The rank of world places. In a world whose requests give no row that its request does not make
+(`RHyp`), so in the world of every `Ch` for `Ctx.wideningCh`, a good place reads good places below it
 in `μ`, the elements of its lists are below it, and its values are below it (`RankedWorld`,
-`ranked_widening`, `ranked_accepting`); the places of an answer are good in both worlds
-(`answer_good_widening`, `answer_good_accepting`).
+`ranked_widening`); the places of an answer are good in the widening world
+(`answer_good_widening`).
 
 The proof is one induction over the derivations of the world (`MayOut`, `ElemFrom`, `MayRead'`,
-`AStep`, `KeysW`, `AInstanceAt`, `UnitReads`, `ForceOut`), for any world with `TS.Hyp w A L`.
+`AStep`, `KeysW`, `AInstanceAt`, `UnitReads`, `ForceOut`), for any world with `RHyp w A`.
 The rule of a place (`Step`) is in the files by group: `QueryRankStepBasic` (`RKB`),
 `QueryRankStepRead` (`RKR`, with the keys of `unique` and `index`), `QueryRankStepIter` (`RKI`),
 `QueryRankStepGiven` (`RKP`, with the paths of units); the answer in `QueryRankWorldAnswer`
@@ -28,11 +28,11 @@ namespace QueryDepthW
 
 namespace Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## The rule of a place -/
 
-theorem stepR (H : TS.Hyp w A L) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+theorem stepR (H : RHyp w A) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
     (h : Step w.ctx M π rs o) : RKStep w A M π rs o := by
   obtain ⟨Φ, e⟩ := π
   cases e with
@@ -103,7 +103,7 @@ theorem elemR_list {π : Place} {v : Value} {ts : List Thunk} {t : Thunk}
     (hm : RKOut w A π (.val v)) (hv : v.asList? = some ts) (ht : t ∈ ts) : RKEl w A π t :=
   fun hg => RKI.goodV_elems (hm hg v rfl) hv t ht
 
-theorem elemR_map (H : TS.Hyp w A L) {Φ : Frame} {l b : Expr} :
+theorem elemR_map (H : TS.Hyp w A) {Φ : Frame} {l b : Expr} :
     RKEl w A ⟨Φ, .map l b⟩ (.pending b (Φ.extend (.map l b) (.pending l Φ) 0)) := by
   intro hg
   obtain ⟨hg', hlt⟩ := ranked_body H hg (rfl : (Expr.map l b).bodyOp? = some (l, b))
@@ -116,7 +116,7 @@ theorem elemR_pass {π ρ : Place} {t : Thunk} (hr : RKRead w A π ρ) (ht : RKE
   exact (ht hg').mono (le_of_lt hlt)
 
 /-- An element of an element that a pick takes from its list is below the pick. -/
-theorem elemR_picked (H : TS.Hyp w A L) {Φ : Frame} {x l e : Expr} {Ψ : Frame} {t : Thunk}
+theorem elemR_picked (H : TS.Hyp w A) {Φ : Frame} {x l e : Expr} {Ψ : Frame} {t : Thunk}
     (hx : x.picksFrom? = some l) (hl : RKEl w A ⟨Φ, l⟩ (.pending e Ψ)) (ht : RKEl w A ⟨Ψ, e⟩ t) :
     RKEl w A ⟨Φ, x⟩ t := by
   intro hg
@@ -126,7 +126,7 @@ theorem elemR_picked (H : TS.Hyp w A L) {Φ : Frame} {x l e : Expr} {Ψ : Frame}
 
 /-- An element of the fallback of a `given` whose key the request does not supply is below the
 `given`. -/
-theorem elemR_fallback (H : TS.Hyp w A L) {Φ : Frame} {l : Nat} {e : Expr} {t : Thunk}
+theorem elemR_fallback (H : TS.Hyp w A) {Φ : Frame} {l : Nat} {e : Expr} {t : Thunk}
     (hreq : w.ctx.req (Φ.keyOf l) = none) (ht : RKEl w A ⟨Φ, e⟩ t) :
     RKEl w A ⟨Φ, .given l (some e)⟩ t := by
   intro hg
@@ -143,11 +143,11 @@ theorem elemR_fallback (H : TS.Hyp w A L) {Φ : Frame} {l : Nat} {e : Expr} {t :
 
 mutual
 
-theorem aStepR (H : TS.Hyp w A L) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+theorem aStepR (H : RHyp w A) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
     (h : AStep w M π rs o) : RKStep w A M π rs o :=
   match h with
-  | .step hs _ _ _ => stepR H hs
-  | .supplied _ _ _ _ ho => RKP.aStep_supplied ho
+  | .step hs _ _ => stepR H hs
+  | .supplied _ hD hm hs ho => RKP.aStep_supplied H hD hm hs ho
   | .openReads _ hD hm _ hsh hf hu => RKP.aStep_openReads H hD hm hsh hf (unitR H hu)
   | .member hj hD hm hM => RKR.aStep_member H hj (mayOutR H hj) hD hm hM
   | .head hl hv hF => RKR.aStep_head H (mayOutR H hl) hv hF
@@ -156,7 +156,7 @@ theorem aStepR (H : TS.Hyp w A L) {M : Memo} {π : Place} {rs : List Place} {o :
   | .keys hx hl hv hK ho => RKR.aStep_keys H hx hl (mayOutR H hl) hv (keysR H hK) ho
 termination_by structural h
 
-theorem keysR (H : TS.Hyp w A L) {ts : List Thunk} {rs : List Place} {os : List Outcome}
+theorem keysR (H : RHyp w A) {ts : List Thunk} {rs : List Place} {os : List Outcome}
     (h : KeysW w ts rs os) : RKR.Keys w A ts rs os :=
   match h with
   | .nil => RKR.keys_nil
@@ -166,7 +166,7 @@ theorem keysR (H : TS.Hyp w A L) {ts : List Thunk} {rs : List Place} {os : List 
   | .none _ hn hr => RKR.keys_none hn (keysR H hr)
 termination_by structural h
 
-theorem aInstR (H : TS.Hyp w A L) {p : Key} {i : Instance} {rs : List Place}
+theorem aInstR (H : RHyp w A) {p : Key} {i : Instance} {rs : List Place}
     (h : AInstanceAt w p i rs) : RKP.Inst w A p i rs :=
   match h with
   | .root => RKP.aInst_root
@@ -174,14 +174,14 @@ theorem aInstR (H : TS.Hyp w A L) {p : Key} {i : Instance} {rs : List Place}
   | .row hi hD hmm hr ht hf _ => RKP.aInst_row H hi (aInstR H hi) hD hmm hr ht (elemR H ht) hf
 termination_by structural h
 
-theorem unitR (H : TS.Hyp w A L) {f : Key × Nat × Nat × Int} {rs : List Place}
+theorem unitR (H : RHyp w A) {f : Key × Nat × Nat × Int} {rs : List Place}
     (h : UnitReads w f rs) : RKP.Unit w A f rs :=
   match h with
   | .size hκ hi => RKP.unit_size H hκ hi (aInstR H hi)
   | .list hq hκ hi hD hm hr => RKP.unit_list H hq hκ hi (aInstR H hi) hD hm hr
 termination_by structural h
 
-theorem mayOutR (H : TS.Hyp w A L) {π : Place} {o : Outcome} (h : MayOut w π o) :
+theorem mayOutR (H : RHyp w A) {π : Place} {o : Outcome} (h : MayOut w π o) :
     RKOut w A π o :=
   match h with
   | .step hA hr => fun hg =>
@@ -203,14 +203,14 @@ theorem mayOutR (H : TS.Hyp w A L) {π : Place} {o : Outcome} (h : MayOut w π o
   | .changing _ _ hv => fun _ => outRk_rigid hv
 termination_by structural h
 
-theorem forceR (H : TS.Hyp w A L) {t : Thunk} {o : Outcome} (h : ForceOut w t o) :
+theorem forceR (H : RHyp w A) {t : Thunk} {o : Outcome} (h : ForceOut w t o) :
     RKForce w A t o :=
   match h with
   | .ready => forceR_ready
   | .pending hm => forceR_pending (mayOutR H hm)
 termination_by structural h
 
-theorem elemR (H : TS.Hyp w A L) {π : Place} {t : Thunk} (h : ElemFrom w π t) : RKEl w A π t :=
+theorem elemR (H : RHyp w A) {π : Place} {t : Thunk} (h : ElemFrom w π t) : RKEl w A π t :=
   match h with
   | .list hm hv ht => elemR_list (mayOutR H hm) hv ht
   | .map _ _ => elemR_map H
@@ -226,7 +226,7 @@ theorem elemR (H : TS.Hyp w A L) {π : Place} {t : Thunk} (h : ElemFrom w π t) 
   | .fallback _ hr _ ht => elemR_fallback H hr (elemR H ht)
 termination_by structural h
 
-theorem mayReadR (H : TS.Hyp w A L) {π ρ : Place} (h : MayRead' w π ρ) : RKRead w A π ρ :=
+theorem mayReadR (H : RHyp w A) {π ρ : Place} (h : MayRead' w π ρ) : RKRead w A π ρ :=
   match h with
   | .step hA hr hρ => fun hg =>
     (aStepR H hA hg (fun r hr' o' hM => ⟨hr r hr' o' hM, mayOutR H (hr r hr' o' hM)⟩)).1 _ hρ
@@ -250,8 +250,8 @@ end
 
 /-! ## The ranked world -/
 
-/-- Every world with `TS.Hyp` is ranked by `μ`. -/
-theorem ranked_world (H : TS.Hyp w A L) : RankedWorld w A where
+/-- Every world with `RHyp` is ranked by `μ`. -/
+theorem ranked_world (H : RHyp w A) : RankedWorld w A where
   read hg h := mayReadR H h hg
   step hg h hr := (aStepR H h hg (fun r hr' o' hM => ⟨hr r hr' o' hM, mayOutR H (hr r hr' o' hM)⟩)).1
   operand hg he := ranked_operand H hg he
@@ -264,32 +264,21 @@ theorem ranked_world (H : TS.Hyp w A L) : RankedWorld w A where
   out hg h := mayOutR H h hg
 
 /-- **The widening world is ranked**, for every `Ch`. -/
-theorem ranked_widening {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (Ch : Place → Prop) : RankedWorld (Ctx.wideningCh c A L Ch) A :=
-  ranked_world (TS.hyp_widening hS Ch)
-
-/-- **The accepting world is ranked**, for every `Ch`. -/
-theorem ranked_accepting {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (Ch : Place → Prop) : RankedWorld (Ctx.acceptingCh c A L Ch) A :=
-  ranked_world (TS.hyp_accepting hS Ch)
+theorem ranked_widening {c : Ctx} {A : Annotations} (hS : Setup c A)
+    (Ch : Place → Prop) : RankedWorld (Ctx.wideningCh c Ch) A :=
+  ranked_world (rhyp_widening hS Ch)
 
 /-! ## The places of an answer -/
 
-theorem stepHyp {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) :
-    RKA.StepHyp c A L :=
-  fun h _ => stepR (TS.hyp_widening hS (fun _ => False)) h
+theorem stepHyp {c : Ctx} {A : Annotations} (hS : Setup c A) :
+    RKA.StepHyp c A :=
+  fun h _ => stepR (rhyp_widening hS (fun _ => False)) h
 
 /-- **The places of an answer are good in the widening world**, for every `Ch`. -/
-theorem answer_good_widening {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (Ch : Place → Prop) (hT : TotalLaw c (c.prog.bound A L.rows) es) :
-    ∀ e ∈ es, GoodP (Ctx.wideningCh c A L Ch) A e.place :=
+theorem answer_good_widening {c : Ctx} {A : Annotations} {es : List Entry}
+    (hS : Setup c A) (Ch : Place → Prop) (hT : TotalLaw c es) :
+    ∀ e ∈ es, GoodP (Ctx.wideningCh c Ch) A e.place :=
   RKA.answer_good_widening hS Ch hT (stepHyp hS)
-
-/-- **The places of an answer are good in the accepting world**, for every `Ch`. -/
-theorem answer_good_accepting {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (Ch : Place → Prop) (hT : TotalLaw c (c.prog.bound A L.rows) es) :
-    ∀ e ∈ es, GoodP (Ctx.acceptingCh c A L Ch) A e.place :=
-  RKA.answer_good_accepting hS Ch hT (stepHyp hS)
 
 end Rank
 

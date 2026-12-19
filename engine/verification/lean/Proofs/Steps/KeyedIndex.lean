@@ -1,6 +1,6 @@
 module
 public import Proofs.Steps.KeyedMarks
-public import Proofs.Bytes.TableSlots
+public import Proofs.Table.Slots
 
 /-! `keyed_index` of `engine/src/core/eval/keyed.rs`: the index of the rows of a table for `lookup`. Every
 row whose parts all match some scalar is in one group (`group_of`), of the key of the hash of its
@@ -1674,5 +1674,30 @@ theorem kd_keyed_index_spec (heap : eval.heap.Heap) {nodes : List ir.program.Nod
     (kd_members_lt H.perm hKn) as ⟨v3, hl3, hp3, hs3⟩
   have hl3' : (kdGs v3.val).length = (kdGs v.val).length := by simp [kdGs, hl3]
   exact ⟨ks, kd_idxInv_perm H hl3' hp3, hs3, HP⟩
+
+/-- The index of `keyed_index` of `n` rows is sized by the rows: its groups partition the kept
+rows below `n` (`KdIdxInv.perm`), each group non-empty, the chains have a link per group, the
+first groups of the keys at most one entry per group (`KdChainOk.room`), and the places of the
+ranges at most one per row (`KdPlacesOk`). -/
+theorem KdIdx.sized {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {n : Nat} {rl : List (Instance × List Value)} {L : eval.keyed.KeyedIndex}
+    (h : KdIdx nodes heap n rl L) : KeyedIndexSized L n := by
+  obtain ⟨ks, H, -, HP⟩ := h
+  have hK := kd_keptUpto_length rl n
+  have hGl : (kdGs L.groups.val).length = L.groups.val.length := by simp [kdGs]
+  have hgle := kd_groups_le H.ne H.perm
+  have hnl : L.next.val.length = L.groups.val.length := by
+    have := H.chain.len_next
+    simp only [List.length_map] at this
+    rw [this, hGl]
+  have hfr := H.chain.room
+  have hpl : L.places.val.length ≤ n := by
+    have := HP.len
+    simpa using this
+  refine ⟨by omega, fun g hg => ?_, by omega, hpl, by omega, H.chain.slots, HP.room, HP.slots⟩
+  have hm : g.val.map (·.val) ∈ kdGs L.groups.val := List.mem_map_of_mem hg
+  have hsub := (List.sublist_flatten_of_mem hm).length_le
+  rw [H.perm.length_eq, List.length_map] at hsub
+  omega
 
 end Lemma.Proofs

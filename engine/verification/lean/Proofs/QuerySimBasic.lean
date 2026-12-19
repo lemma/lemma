@@ -11,28 +11,6 @@ namespace Lemma.Ir
 
 open Classical
 
-/-! ## Rows of a key -/
-
-/-- A key and the key it may become have the same kinds of parts. -/
-theorem Key.Gen.kinds {c : Ctx} {p p' : Key} (h : Key.Gen c p p') :
-    p.map Segment.kind = p'.map Segment.kind := by
-  induction h with
-  | nil => rfl
-  | same _ ih => simp [ih]
-  | row _ _ _ ih => simp [ih, Segment.kind]
-  | elem _ _ _ ih =>
-    have := congrArg (· ++ [2]) ih
-    simpa [Segment.kind] using this
-
-theorem Key.rows_of_kinds {p p' : Key} (h : p.map Segment.kind = p'.map Segment.kind) :
-    p.rows = p'.rows := by
-  unfold Key.rows
-  rw [List.map_reverse, List.map_reverse, h]
-
-/-- A key and the key it may become pass through the same number of rows. -/
-theorem Key.Gen.rows {c : Ctx} {p p' : Key} (h : Key.Gen c p p') : p.rows = p'.rows :=
-  Key.rows_of_kinds h.kinds
-
 /-! ## Keys -/
 
 namespace QuerySimBasic
@@ -83,8 +61,9 @@ theorem labelsBefore_prefix {p x : Key} (h : LabelsBefore (p ++ x)) : LabelsBefo
   exact h q s j (rest ++ x) (by rw [hp]; simp)
 
 /-- A key whose rows are given and whose positions follow labels is not generalized. -/
-theorem gen_eq_aux {c : Ctx} {κ κ' : Key} (h : Key.Gen c κ κ') :
-    (∀ q l j rest, κ = q ++ [.label l, .position j] ++ rest → c.req (q ++ [.label l]) ≠ none) →
+theorem gen_eq_aux {w : World} {κ κ' : Key} (h : Key.Gen w κ κ') :
+    (∀ q l j rest, κ = q ++ [.label l, .position j] ++ rest →
+      w.ctx.req (q ++ [.label l]) ≠ none) →
     LabelsBefore κ → κ' = κ := by
   induction h with
   | nil => intro _ _; rfl
@@ -92,11 +71,8 @@ theorem gen_eq_aux {c : Ctx} {κ κ' : Key} (h : Key.Gen c κ κ') :
     intro hrow hs
     rw [ih (fun q l j rest e => hrow q l j (rest ++ [s]) (by rw [e]; simp))
       (labelsBefore_prefix hs)]
-  | @row p p' l j _ _ hn ih =>
-    intro hrow hs
-    have e := ih (fun q l₁ j₁ rest e => hrow q l₁ j₁ (rest ++ [.label l, .position j])
-      (by rw [e]; simp)) (labelsBefore_prefix (x := [.label l, .position j]) (by simpa using hs))
-    rw [e] at hn
+  | @row p l j _ _ hn =>
+    intro hrow _
     exact absurd hn (hrow p l j [] (by simp))
   | @elem p p' s s' j _ hs' _ _ =>
     intro _ hs
@@ -109,34 +85,103 @@ end QuerySimBasic
 
 open QuerySimBasic
 
-theorem Key.Gen.refl (c : Ctx) (κ : Key) : Key.Gen c κ κ := by
+theorem Key.Gen.refl (w : World) (κ : Key) : Key.Gen w κ κ := by
   induction κ using List.reverseRecOn with
   | nil => exact .nil
   | append_singleton p s ih => exact .same ih
 
-theorem Key.Gen.matches {c : Ctx} {κ κ' k : Key} (hg : Key.Gen c κ κ') (hm : Key.Matches κ k) :
-    Key.Matches κ' k := by
+/-- A part of the path of a site that ends at a position is the path of a site. -/
+theorem Site.prefix_pos {P : Program} {ev : Evidence} {q : Key} {d : Nat} (h : Site P ev q d) :
+    ∀ (a : Key) (j : Nat) (rest : Key), q = a ++ [.position j] ++ rest →
+      ∃ d', Site P ev (a ++ [.position j]) d' := by
+  induction h with
+  | root => intro a j rest e; simp at e
+  | @app p d n f args hs ha ih =>
+    intro a j rest e
+    rcases List.eq_nil_or_concat rest with rfl | ⟨r0, x, rfl⟩
+    · rw [List.append_nil] at e
+      have := (List.append_inj' e rfl).2
+      simp at this
+    · have e' : p ++ [.application n] = (a ++ [.position j] ++ r0) ++ [x] := by simpa using e
+      exact ih a j r0 (List.append_inj' e' rfl).1
+  | @row p d l f j' D m hs hD hm hg ht hj ih =>
+    intro a j rest e
+    rcases List.eq_nil_or_concat rest with rfl | ⟨r0, x, rfl⟩
+    · rw [List.append_nil] at e
+      rw [← e]
+      exact ⟨f, .row hs hD hm hg ht hj⟩
+    rcases List.eq_nil_or_concat r0 with rfl | ⟨r1, y, rfl⟩
+    · have e' : (p ++ [.label l]) ++ [.position j'] = (a ++ [.position j]) ++ [x] := by
+        simpa using e
+      have := (List.append_inj' (List.append_inj' e' rfl).1 rfl).2
+      simp at this
+    · have e' : p ++ [.label l, .position j'] = (a ++ [.position j] ++ r1) ++ [y, x] := by
+        simpa using e
+      exact ih a j r1 (List.append_inj' e' rfl).1
+
+theorem Ctx.RowsSited.init {c : Ctx} {k x : Key} (h : c.RowsSited (k ++ x)) : c.RowsSited k :=
+  fun a l j rest e => h a l j (rest ++ x) (by rw [e]; simp)
+
+theorem Ctx.RowsSited.congr {c c' : Ctx} {k : Key} (h : c'.evidence = c.evidence)
+    (hk : c'.RowsSited k) : c.RowsSited k :=
+  fun a l j rest e => h ▸ hk a l j rest e
+
+/-- Every row on the key of a member of a site is on the path of a site. -/
+theorem Ctx.rowsSited_of_site {c : Ctx} {sp : Key} {d : Nat} (hs : c.evidence.site sp = some d)
+    (l : Nat) : c.RowsSited (sp ++ [.label l]) := by
+  intro a l' j rest e
+  rcases List.eq_nil_or_concat rest with rfl | ⟨r0, x, rfl⟩
+  · rw [List.append_nil] at e
+    have e' : sp ++ [Segment.label l] = (a ++ [.label l']) ++ [.position j] := by simpa using e
+    have := (List.append_inj' e' rfl).2
+    simp at this
+  · have e' : sp ++ [Segment.label l] = (a ++ [.label l'] ++ [.position j] ++ r0) ++ [x] := by
+      simpa using e
+    obtain ⟨d', hd'⟩ := ((Ctx.sitesRight c _ _).mp hs).prefix_pos (a ++ [.label l']) j r0
+      (List.append_inj' e' rfl).1
+    exact ⟨d', (Ctx.sitesRight c _ _).mpr (by simpa using hd')⟩
+
+/-- Every row on a key of a member that a request can supply is on the path of a site. -/
+theorem Evidence.KeyOf.rowsSited {c : Ctx} {k : Key} (h : c.evidence.KeyOf c.prog k) :
+    c.RowsSited k := by
+  obtain ⟨p, l, d, D, m, rfl, hs, -⟩ := h
+  exact Ctx.rowsSited_of_site hs l
+
+/-- Every row on a key of a member with a fallback is on the path of a site. -/
+theorem Evidence.KeyOfFallback.rowsSited {c : Ctx} {k : Key}
+    (h : c.evidence.KeyOfFallback c.prog k) : c.RowsSited k := by
+  obtain ⟨p, l, d, D, m, e, rfl, hs, -⟩ := h
+  exact Ctx.rowsSited_of_site hs l
+
+/-- In a world whose requests give no rows, a key that a key may become matches every key that the
+key matches and whose rows are on paths of sites: a row that becomes the row that a request may yet
+give is on a path that stands for the path of no site. -/
+theorem Key.Gen.matches {w : World} (hw : ¬ w.Rows) {κ κ' k : Key} (hg : Key.Gen w κ κ')
+    (hm : Key.Matches κ k) (hk : w.ctx.RowsSited k) : Key.Matches κ' k := by
   induction hg generalizing k with
   | nil => exact hm
   | same _ ih =>
-    obtain ⟨k₀, x, rfl, hk, hx⟩ := matches_snoc_inv hm
-    exact matches_snoc (ih hk) hx
-  | @row p p' l j _ hj _ ih =>
-    rw [show p ++ [Segment.label l, .position j] = p ++ [.label l] ++ [.position j] by simp] at hm
-    rw [show p' ++ [Segment.label l, .position 0] = p' ++ [.label l] ++ [.position 0] by simp]
-    obtain ⟨k₁, y, rfl, hk₁, hy⟩ := matches_snoc_inv hm
-    obtain ⟨k₀, x, rfl, hk₀, hx⟩ := matches_snoc_inv hk₁
-    rw [eq_of_matches_pos hj hy]
-    exact matches_snoc (matches_snoc (ih hk₀) hx) (zero_matches hj)
+    obtain ⟨k₀, x, rfl, hk₀, hx⟩ := matches_snoc_inv hm
+    exact matches_snoc (ih hk₀ hk.init) hx
+  | @row p l j hj hns _ =>
+    exfalso
+    have hm' := hm
+    rw [show p ++ [Segment.label l, Segment.position j] = p ++ [.label l] ++ [.position j] by
+      simp] at hm'
+    obtain ⟨k₁, y, rfl, hk₁, hy⟩ := matches_snoc_inv hm'
+    obtain ⟨k₀, x, rfl, -, hx⟩ := matches_snoc_inv hk₁
+    rw [eq_of_matches_pos hj hy, Segment.eq_of_matches (by simp) hx] at hk hm
+    obtain ⟨d, hd⟩ := hk k₀ l j [] (by simp)
+    exact hns hw _ d (by simpa using hm) hd
   | @elem p p' s s' j _ _ hj ih =>
     rw [show p ++ [s, Segment.position j] = p ++ [s] ++ [.position j] by simp] at hm
     rw [show p' ++ [s', Segment.position 0] = p' ++ [s'] ++ [.position 0] by simp]
     obtain ⟨k₁, y, rfl, hk₁, hy⟩ := matches_snoc_inv hm
     rw [eq_of_matches_pos hj hy]
-    exact matches_snoc (ih hk₁) (zero_matches hj)
+    exact matches_snoc (ih hk₁ hk.init) (zero_matches hj)
 
-theorem Key.Gen.append_label {c : Ctx} {p p' : Key} (h : Key.Gen c p p') (l : Nat) :
-    Key.Gen c (p ++ [.label l]) (p' ++ [.label l]) :=
+theorem Key.Gen.append_label {w : World} {p p' : Key} (h : Key.Gen w p p') (l : Nat) :
+    Key.Gen w (p ++ [.label l]) (p' ++ [.label l]) :=
   .same h
 
 theorem Evidence.KeyOf.label_before {c : Ctx} {k : Key} (h : c.evidence.KeyOf c.prog k) :
@@ -145,18 +190,17 @@ theorem Evidence.KeyOf.label_before {c : Ctx} {k : Key} (h : c.evidence.KeyOf c.
   exact labelsBefore_of_idx (labelIdx_app (site_label hs).2 _ (fun j => by simp))
 
 /-- A key with a supplied key below it is not generalized. -/
-theorem Key.Gen.eq_of_req {c : Ctx} (hI : ∃ N, c.Intake N) {κ κ' rest : Key}
-    (h : Key.Gen c κ κ') (hr : c.req (κ ++ rest) ≠ none) : κ' = κ := by
-  obtain ⟨N, hN⟩ := hI
+theorem Key.Gen.eq_of_req {w : World} (hI : w.ctx.Intake) {κ κ' rest : Key}
+    (h : Key.Gen w κ κ') (hr : w.ctx.req (κ ++ rest) ≠ none) : κ' = κ := by
   refine gen_eq_aux h ?_ ?_
   · intro q l j r e
-    obtain ⟨n, hn, -⟩ := hN.2.1 (κ ++ rest) q l j (r ++ rest) hr (by rw [e]; simp)
+    obtain ⟨n, hn, -⟩ := hI.made (κ ++ rest) hr q l j (r ++ rest) (by rw [e]; simp)
     rw [hn]; simp
   · intro q s j r e
-    exact Evidence.KeyOf.label_before (hN.1 _ hr) q s j (r ++ rest) (by rw [e]; simp)
+    exact Evidence.KeyOf.label_before (hI.legal _ hr) q s j (r ++ rest) (by rw [e]; simp)
 
 /-- A path that the request makes, every position of which follows a label, is not generalized. -/
-theorem Key.Gen.eq_of_made {c : Ctx} {q q' : Key} (h : Key.Gen c q q') (hm : c.PathMade q)
+theorem Key.Gen.eq_of_made {w : World} {q q' : Key} (h : Key.Gen w q q') (hm : w.ctx.PathMade q)
     (hs : ∀ q₀ s j rest, q = q₀ ++ [s, .position j] ++ rest → ∃ l, s = .label l) : q' = q := by
   refine gen_eq_aux h ?_ hs
   intro q₀ l j r e
@@ -238,7 +282,7 @@ theorem IRel.definition {w : World} {i i' : Instance} (h : IRel w i i') :
   cases h <;> rfl
 
 theorem IRel.path {w : World} {i i' : Instance} (h : IRel w i i') :
-    Key.Gen w.ctx i.path i'.path := by
+    Key.Gen w i.path i'.path := by
   cases h with
   | same => exact Key.Gen.refl _ _
   | mk hp _ _ _ => exact hp
@@ -308,7 +352,7 @@ theorem FRel.ofInstance {w : World} {i i' : Instance} (h : IRel w i i') (o : Opt
   .base h
 
 theorem FRel.keyOf {w : World} {Φ Ψ : Frame} (h : FRel w Φ Ψ) (l : Nat) :
-    Key.Gen w.ctx (Φ.keyOf l) (Ψ.keyOf l) :=
+    Key.Gen w (Φ.keyOf l) (Ψ.keyOf l) :=
   (IRel.path (FRel.instance h)).append_label l
 
 namespace QuerySimBasic
@@ -322,17 +366,17 @@ theorem FRel.positions {w : World} : ∀ {Φ Ψ : Frame},
   | _, _, .elem h hj _ _ _ => List.Forall₂.cons (Or.inr ⟨hj, rfl⟩) (FRel.positions h)
 
 /-- Positions appended after an application or a position: each stays or becomes `0`. -/
-theorem gen_positions {c : Ctx} {ps ps' : List Nat}
+theorem gen_positions {w : World} {ps ps' : List Nat}
     (h : List.Forall₂ (fun j j' => j' = j ∨ (j ≠ 0 ∧ j' = 0)) ps ps') :
-    ∀ {K K' : Key}, Key.Gen c K K' →
+    ∀ {K K' : Key}, Key.Gen w K K' →
       (∃ p s p' s', K = p ++ [s] ∧ K' = p' ++ [s'] ∧
         ((∃ n : Nat, s = .application n) ∨ ∃ k : Nat, s = .position k)) →
-      Key.Gen c (K ++ ps.map .position) (K' ++ ps'.map .position) := by
+      Key.Gen w (K ++ ps.map .position) (K' ++ ps'.map .position) := by
   induction h with
   | nil => intro K K' hg _; simpa using hg
   | @cons j j' rest rest' hj _ ih =>
     intro K K' hg hK
-    have hg' : Key.Gen c (K ++ [.position j]) (K' ++ [.position j']) := by
+    have hg' : Key.Gen w (K ++ [.position j]) (K' ++ [.position j']) := by
       rcases hj with rfl | ⟨hj0, rfl⟩
       · exact .same hg
       · obtain ⟨p, s, p', s', rfl, rfl, hs⟩ := hK
@@ -350,7 +394,7 @@ theorem FRel.length {w : World} : ∀ {Φ Ψ : Frame}, FRel w Φ Ψ → Ψ.bound
 end QuerySimBasic
 
 theorem FRel.applyPath {w : World} {Φ Ψ : Frame} (h : FRel w Φ Ψ) (n : Nat) :
-    Key.Gen w.ctx (Φ.instance.path ++ [.application n] ++ Φ.positions.map .position)
+    Key.Gen w (Φ.instance.path ++ [.application n] ++ Φ.positions.map .position)
       (Ψ.instance.path ++ [.application n] ++ Ψ.positions.map .position) :=
   QuerySimBasic.gen_positions (QuerySimBasic.FRel.positions h)
     (.same (IRel.path (FRel.instance h)))
@@ -611,105 +655,148 @@ theorem World.Dep.trans {w : World} {π ρ τ : Place} (h : World.Dep w π ρ)
   | bound _ hk ih => exact .bound ih hk
   | elem _ ht ih => exact .elem ih ht
 
-theorem SimAgree.dep {w₁ w₂ : World} {π ρ : Place} (h : SimAgree w₁ w₂ π)
-    (hd : World.Dep w₁ π ρ) : SimAgree w₁ w₂ ρ :=
+theorem SimAgree.dep {w₁ w₂ : World} {O₁ O₂ : Key → Prop} {π ρ : Place}
+    (h : SimAgree w₁ w₂ O₁ O₂ π) (hd : World.Dep w₁ π ρ) : SimAgree w₁ w₂ O₁ O₂ ρ :=
   fun τ hτ => h τ (hd.trans hτ)
 
-theorem SimAgree.read {w₁ w₂ : World} {π ρ : Place} (h : SimAgree w₁ w₂ π)
-    (hr : MayRead' w₁ π ρ) : SimAgree w₁ w₂ ρ :=
+theorem SimAgree.read {w₁ w₂ : World} {O₁ O₂ : Key → Prop} {π ρ : Place}
+    (h : SimAgree w₁ w₂ O₁ O₂ π) (hr : MayRead' w₁ π ρ) : SimAgree w₁ w₂ O₁ O₂ ρ :=
   h.dep (.read .here hr)
 
-theorem SimAgree.local {w₁ w₂ : World} {π : Place} (h : SimAgree w₁ w₂ π) : LocalAgree w₁ w₂ π :=
+theorem SimAgree.local {w₁ w₂ : World} {O₁ O₂ : Key → Prop} {π : Place}
+    (h : SimAgree w₁ w₂ O₁ O₂ π) : LocalAgree w₁ w₂ O₁ O₂ π :=
   h π .here
 
 /-! ## The pairs of worlds -/
 
 /-- At the fixpoint, a place that changes in the world of the requests that widen `c` may have a
 `present` source there. -/
-theorem widening_fix {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (ρ : Place)
-    (hc : (c.widening A L).Changes ρ) : MayBePresent (c.widening A L) ρ :=
+theorem widening_fix {c : Ctx} {A : Annotations} (hS : Setup c A) (ρ : Place)
+    (hc : (c.widening A).Changes ρ) : MayBePresent (c.widening A) ρ :=
   QueryDepthW.Fix.fix_changes (QueryDepthW.Fix.fix_exists hS) hc
 
-/-- At the fixpoint, a place that changes in the world of the requests that a plan accepts may have
-a `present` source there. -/
-theorem accepting_fix {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) (ρ : Place)
-    (hc : (c.accepting A L).Changes ρ) : MayBePresent (c.accepting A L) ρ :=
-  QueryDepthW.Fix.fix_changes (QueryDepthW.Fix.fix_existsA hS) hc
+/-- The keys that a request that widens `c` may yet supply: the keys of the members with a `given`
+and no fallback that a request can supply and that `c` does not supply. -/
+def Ctx.openW (c : Ctx) (k : Key) : Prop :=
+  c.req k = none ∧ c.evidence.KeyOfNoFallback c.prog k ∧ c.evidence.KeyOf c.prog k
+
+/-- The request of a setup, as the request of a target of the simulation. -/
+theorem Setup.planned' {c : Ctx} {A : Annotations} (hS : Setup c A) : Planned c.prog c.ann := by
+  rw [hS.ann]
+  exact hS.planned
+
+/-- A world whose requests widen `c` may yet supply the member of a frame that a frame becomes,
+whose key matches a key that a request that widens `c` may yet supply. -/
+theorem widening_sup₂ {c : Ctx} {Ch : Place → Prop} {Φ₁ Φ₂ : Frame} {l : Nat} {K : Key}
+    (hΦ : FRel (c.wideningCh Ch) Φ₁ Φ₂) (hm : Key.Matches (Φ₁.keyOf l) K) (ho : c.openW K) :
+    (c.wideningCh Ch).Supplies Φ₂ l :=
+  ⟨K, (FRel.keyOf hΦ l).matches (fun h => h) hm ho.2.2.rowsSited, ho⟩
+
+/-- No key that a request that widens `c` may yet supply is the key of a list: a list that a request
+can supply has a fallback. -/
+theorem openW_no_list {c : Ctx} {A : Annotations} (hS : Setup c A) {K p : Key} {l d : Nat}
+    {D : Definition} {m : MemberDecl} {E : Elem} (ho : c.openW K) (hK : K = p ++ [.label l])
+    (hs : c.evidence.site p = some d) (hD : c.prog.definitions[d]? = some D)
+    (hmm : D.member l = some m) : m.ty ≠ .list E := by
+  intro hE
+  subst hK
+  have hev : c.evidence = Evidence.ofPlan c.prog A := by
+    unfold Ctx.evidence
+    rw [hS.ann]
+  have hin : c.evidence.ListInput c.prog (p ++ [.label l]) := by
+    obtain ⟨p', l', d', D', m', hk', hs', hD', hm', hg, hsu, hse⟩ := ho.2.2
+    obtain ⟨hp, hl⟩ := List.append_inj' hk' rfl
+    have hl' : l = l' := by simpa using hl
+    subst hl' hp
+    cases hs.symm.trans hs'
+    cases hD.symm.trans hD'
+    cases hmm.symm.trans hm'
+    exact ⟨p, l, d, D, m, E, rfl, hs, hD, hmm, hg, hE, hsu, hse⟩
+  rw [hev] at hin
+  have hfb := hS.planned.hlists _ hin
+  rw [← hev] at hfb
+  obtain ⟨p₁, l₁, d₁, D₁, m₁, e, hk₁, hs₁, hD₁, hm₁, he₁⟩ := hfb
+  obtain ⟨p₂, l₂, d₂, D₂, m₂, hk₂, hs₂, hD₂, hm₂, he₂⟩ := ho.2.1
+  rw [hk₁] at hk₂
+  obtain ⟨hp, hl⟩ := List.append_inj' hk₂ rfl
+  have hl' : l₁ = l₂ := by simpa using hl
+  subst hl' hp
+  cases hs₁.symm.trans hs₂
+  cases hD₁.symm.trans hD₂
+  cases hm₁.symm.trans hm₂
+  rw [he₁] at he₂
+  cases he₂
 
 /-- The requests that widen an extension, into the requests that widen the request it extends
 (Shrinking). -/
-theorem SimWorlds.widening {c c' : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (hS' : Setup c' A L) (hE : Extends c c') : SimWorlds (c'.widening A L) (c.widening A L) where
+theorem SimWorlds.widening {c c' : Ctx} {A : Annotations} (hS : Setup c A)
+    (hS' : Setup c' A) (hE : Extends c c') :
+    SimWorlds (c'.widening A) (c.widening A) c'.openW c.openW where
   prog := hE.1
   δ := hE.2.1
   ann := hE.2.2.1
-  planned := ⟨L, by
-    show Planned c.prog c.ann L
-    rw [hS.ann]
-    exact hS.planned⟩
-  intake₁ := ⟨L.rows, hS'.intake⟩
-  intake₂ := ⟨L.rows, hS.intake⟩
+  planned := hS.planned'
+  intake₁ := hS'.intake
+  intake₂ := hS.intake
   open₁ := fun _ h => ⟨h.1, h.2.2⟩
   open₂ := fun _ h => ⟨h.1, h.2.2⟩
   pend₂ := fun _ _ _ h _ => h.2.1
-  rows := le_refl _
-  intakeR := hS'.intake
-  depth := by
-    show c'.prog.bound A L.rows ≤ c.prog.bound A L.rows
-    rw [hE.1]
+  sup₁ := fun _ _ h => h
+  sup₂ := fun hΦ _ _ hm ho => widening_sup₂ hΦ hm ho
+  nolist₂ := fun _ => openW_no_list hS
   fix₁ := widening_fix hS'
   fix₂ := widening_fix hS
 
 /-- The world of the answer of an extension, into the requests that widen the request it extends
 (Covering; Done with the extension the request itself). -/
-theorem SimWorlds.answer {c c' : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (hS' : Setup c' A L) (hE : Extends c c') :
-    SimWorlds (c'.answerWorld A L) (c.widening A L) where
+theorem SimWorlds.answer {c c' : Ctx} {A : Annotations} (hS : Setup c A)
+    (hS' : Setup c' A) (hE : Extends c c') :
+    SimWorlds (c'.answerWorld) (c.widening A) c'.openW c.openW where
   prog := hE.1
   δ := hE.2.1
   ann := hE.2.2.1
-  planned := ⟨L, by
-    show Planned c.prog c.ann L
-    rw [hS.ann]
-    exact hS.planned⟩
-  intake₁ := ⟨L.rows, hS'.intake⟩
-  intake₂ := ⟨L.rows, hS.intake⟩
+  planned := hS.planned'
+  intake₁ := hS'.intake
+  intake₂ := hS.intake
   open₁ := fun _ h => ⟨h.1, h.2.2⟩
   open₂ := fun _ h => ⟨h.1, h.2.2⟩
   pend₂ := fun _ _ _ h _ => h.2.1
-  rows := le_refl _
-  intakeR := hS'.intake
-  depth := by
-    show c'.prog.bound A L.rows ≤ c.prog.bound A L.rows
-    rw [hE.1]
+  sup₁ := fun _ _ h => h
+  sup₂ := fun hΦ _ _ hm ho => widening_sup₂ hΦ hm ho
+  nolist₂ := fun _ => openW_no_list hS
   fix₁ := fun _ h => h.elim
   fix₂ := widening_fix hS
 
 /-- The world of an accepted request that supplies what it supplies and may yet supply nothing, into
-the requests that a plan of the program accepts (Unavoidable). -/
-theorem SimWorlds.accepting {c τ : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
-    (hτ : Setup τ A L) (hacc : c.Accepts τ) :
-    SimWorlds ⟨τ, fun _ => False, L.rows, τ.prog.bound A L.rows, fun _ => False⟩
-      (c.accepting A L) where
+the requests that a plan of the program accepts (Unavoidable), when a place that changes in that
+world may have a `present` source there. -/
+theorem SimWorlds.accepting {c τ : Ctx} {A : Annotations} (hS : Setup c A)
+    (hτ : Setup τ A) (hacc : c.Accepts τ)
+    (hfix : ∀ ρ, (c.accepting A).Changes ρ → MayBePresent (c.accepting A) ρ) :
+    SimWorlds ⟨τ, fun _ _ => False, False, fun _ => False, 0⟩ (c.accepting A)
+      (fun _ => False) (fun k => c.evidence.KeyOf c.prog k) where
   prog := hacc.1
   δ := hacc.2.1
   ann := hacc.2.2.1
-  planned := ⟨L, by
-    show Planned c.prog c.ann L
-    rw [hS.ann]
-    exact hS.planned⟩
-  intake₁ := ⟨L.rows, hτ.intake⟩
-  intake₂ := ⟨0, fun _ h => absurd rfl h, fun _ _ _ _ _ h => absurd rfl h,
-    ⟨∅, fun _ h => absurd rfl h, by simp⟩⟩
+  planned := hS.planned'
+  intake₁ := hτ.intake
+  intake₂ := ⟨fun _ h => absurd rfl h, fun _ h => absurd rfl h,
+    Set.finite_empty.subset fun _ h => absurd rfl h⟩
   open₁ := fun _ h => h.elim
   open₂ := fun _ h => ⟨rfl, h⟩
   pend₂ := fun _ _ _ _ h => by cases h
-  rows := le_refl _
-  intakeR := hτ.intake
-  depth := by
-    show τ.prog.bound A L.rows ≤ c.prog.bound A L.rows
-    rw [hacc.1]
+  sup₁ := fun _ _ h => h.elim
+  sup₂ := fun {Φ₁ Φ₂ l K} hΦ hF' hb hm ho => by
+    have hF := hF' trivial
+    have hk : τ.evidence.KeyOf τ.prog K := by
+      rw [Ctx.evidence_eq hacc.1 hacc.2.2.1, hacc.1]
+      exact ho
+    obtain ⟨D, m, hD, hmm, hg, hsu, -⟩ := Ren.ms_key_member hF hm hk
+    refine ⟨hb, D, m, ?_, hmm, hg, hsu⟩
+    rw [IRel.definition (FRel.instance hΦ), ← hacc.1]
+    exact hD
+  nolist₂ := fun h => (h trivial).elim
   fix₁ := fun _ h => h.elim
-  fix₂ := accepting_fix hS
+  fix₂ := hfix
 
 end Lemma.Ir

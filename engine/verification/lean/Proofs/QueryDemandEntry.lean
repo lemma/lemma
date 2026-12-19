@@ -1,5 +1,4 @@
 module
-public import Proofs.QueryDemandRegionDem
 
 /-! The entry premise of the demand (item 1): the place of every entry of an answer of
 `total` is in a frame that satisfies the check of the regions (`Region`), in the world of the
@@ -69,24 +68,24 @@ end
 root on its path. -/
 def NoRoot (ev : Evidence) (d : Nat) (p : Key) : Prop := MS ev d p ∧ ∀ n, ¬ RootAt p n
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} {e : Entry}
+variable {c : Ctx} {A : Annotations} {es : List Entry} {e : Entry}
 
 /-- **The frame of every entry of an answer of `total` satisfies the check of the answers.** -/
-theorem entry_noRoot (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem entry_noRoot (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) : AtF (NoRoot c.evidence) e.place.frame := by
   have hA := hT.1
   refine hold_all' hA (TotalLaw.placedIn hT)
     (AtI.mk ⟨ms_root c, fun _ h => no_root_nil h⟩ (by simp))
     (fun i x hi hM hF => ?_) (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial)
     _ _ (List.mem_iff_getElem?.mp he).choose_spec
-  have hg : GoodP (c.widening A L) A ⟨x.place.frame, x.place.expr⟩ :=
-    answer_good_widening hS (chOf c A L) hT x (List.mem_of_getElem? hi)
+  have hg : GoodP (c.widening A) A ⟨x.place.frame, x.place.expr⟩ :=
+    answer_good_widening hS (chOf c A) hT x (List.mem_of_getElem? hi)
   refine step_at (G := NoRoot c.evidence) ⟨ms_root c, fun _ h => no_root_nil h⟩ ?_ ?_ hM hF
     (hA.2 i x hi)
   · intro f n args hx
     rw [hx] at hg
     have hI := hF.instance'.holds
-    refine ⟨ms_apply (w := c.widening A L) hS hg hI.1, fun k hk => ?_⟩
+    refine ⟨ms_apply (w := c.widening A) hS hg hI.1, fun k hk => ?_⟩
     exact hI.2 k (rootAt_app hk).2
   · intro l D m dd hD hm hTy j
     have hI := hF.instance'.holds
@@ -103,15 +102,15 @@ theorem noRoot_region {w : World} {Φ : Frame} (h : AtF (NoRoot w.ctx.evidence) 
     (fun _ _ hi _ n hn => (hi.2 n hn).elim) h
 
 /-- **The entry premise, the widening world.** -/
-theorem entry_region_widening (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : HoldF (Region (c.widening A L)) e.place.frame :=
-  noRoot_region (w := c.widening A L) (entry_noRoot hS hT he)
+theorem entry_region_widening (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) : HoldF (Region (c.widening A)) e.place.frame :=
+  noRoot_region (w := c.widening A) (entry_noRoot hS hT he)
 
 /-- **The entry premise, the accepting world.** -/
-theorem entry_region_accepting (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
-    (he : e ∈ es) : HoldF (Region (c.accepting A L)) e.place.frame :=
+theorem entry_region_accepting (hS : Setup c A) (hT : TotalLaw c es)
+    (he : e ∈ es) : HoldF (Region (c.accepting A)) e.place.frame :=
   have h : AtF (NoRoot c.evidence) e.place.frame := entry_noRoot hS hT he
-  noRoot_region (w := c.accepting A L) h
+  noRoot_region (w := c.accepting A) h
 
 end Demand
 

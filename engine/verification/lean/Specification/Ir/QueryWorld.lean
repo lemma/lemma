@@ -16,17 +16,16 @@ gives it. Whether a place may have a `present` source is a fact of the world alo
 Every place is followed on its own: what two places may be is not related, so two conditions on the
 unknown element are unrelated, and an unknown element may be anything that an element may be.
 
-Three limits keep the world small. A list operator whose list may still change (`World.Changes`)
+Two rules keep the world small. A list operator whose list may still change (`World.Changes`)
 reads its body only at the unknown element and may be `present` or any rigid value
 (`MayOut.changing`); the places that may change are those that may have a `present` source in the
-world in which they change, decided in the order of the places (`chOf`). The elements of a list pass
-only along the reads whose value the rule puts in its own value: by the read itself (`Place.Flows`),
-or, for a projection, a pick and a fallback, by how the rule takes it (`ElemFrom.member`,
-`ElemFrom.picked`, `ElemFrom.head`, `ElemFrom.tail`, `ElemFrom.found`, `ElemFrom.fallback`), never
-by a read that only happens to be at the same place. And a rule gives no value that nests deeper than
-`Program.bound` (`World.depthLimit`), where a binder bound to the unknown element is not counted
-(`Frame.DepthLE`). One element stands for every element of a list that may change, one row for every
-row that a request may yet give. -/
+world in which they change (`chOf`, `chOfA`). And the elements of a list pass only along the reads whose
+value the rule puts in its own value: by the read itself (`Place.Flows`), or, for a projection, a
+pick and a fallback, by how the rule takes it (`ElemFrom.member`, `ElemFrom.picked`,
+`ElemFrom.head`, `ElemFrom.tail`, `ElemFrom.found`, `ElemFrom.fallback`), never by a read that only
+happens to be at the same place. One element stands for every element of a list that may change, and
+one instance of a definition for every row of it that a request may yet give (`rowPath`), whatever
+list the row is of and however deep that list nests. -/
 
 @[expose] public section
 
@@ -134,50 +133,72 @@ def Key.rowsRev : List Nat → Nat
 `Ctx.Intake`). The position of an element after an application is no row. -/
 def Key.rows (k : Key) : Nat := Key.rowsRev (k.reverse.map Segment.kind)
 
+/-- An instance of the definition `d` at the path `p` is at the site of its path: every path of a
+site that `p` stands for (`Key.Matches`) has the definition `d`. The path of the rows that a request
+may yet give (`rowPath`) stands for the path of no site. -/
+def Evidence.AtSite (ev : Evidence) (d : Nat) (p : Key) : Prop :=
+  ∀ p', Key.Matches p p' → ∀ d', ev.site p' = some d' → d' = d
+
 /-! ## Worlds -/
 
-/-- A world of requests: the request whose rules are followed, the keys that a request of the world
-may supply that it does not, the most rows that a path of a request of the world passes through, how
-deep a value that a rule gives may nest, and the places whose lists may still change. A request that
-a plan accepts gives a row count of at least one for every row on the path of a row it makes, and at
-most `L.rows` rows in all (`Ctx.Intake`), so its paths pass through at most `L.rows` rows. Its
-answers nest at most `Program.bound` deep. A list operator whose list may change (`Changes`) reads
-its body only at the unknown element (`MayOut.changing`, `MayRead'.listOf`, `AStep.step`). -/
+/-- The most rows that the path of a key of a request passes through. A request has finitely many
+keys (`Ctx.Intake`), so this is a number of the request: no limit on it. -/
+noncomputable def Ctx.rowDepth (c : Ctx) : Nat := sSup {n | ∃ k, c.req k ≠ none ∧ n = Key.rows k}
+
+/-- A world of requests: the request whose rules are followed, the members that a request of the
+world may yet supply, and the places whose lists may still change. A list operator whose list may
+change (`Changes`) reads its body only at the unknown element (`MayOut.changing`, `MayRead'.listOf`,
+`AStep.step`). -/
 structure World where
   ctx : Ctx
-  Open : Key → Prop
-  rowLimit : Nat
-  depthLimit : Nat
+  /-- A request of the world may yet supply the member `l` of the instance of the frame. -/
+  Supplies : Frame → Nat → Prop
+  /-- The instance that stands for the rows that a request may yet give (`rowPath`) is an instance
+  of the world: a request of the world may give rows, at an instance at the site of its path, that
+  the request of the world does not make. -/
+  Rows : Prop
   Changes : Place → Prop
+  /-- The rows that the path of a good instance may pass through besides those that the request of
+  the world makes (`World.rowDepth`). -/
+  more : Nat
 
-/-- The requests that widen `c` and that a plan with the limits `L` accepts, with the places `Ch`
-whose lists may change: the rules of `c`, the keys of members with a `given` and no fallback, at a
-site, that no application binds and that `c` does not supply, paths through at most `L.rows` rows,
-and values that nest at most `Program.bound` deep. `Ctx.widening` is this world with the places that
-may change in it (`chOf`). -/
-noncomputable def Ctx.wideningCh (c : Ctx) (A : Annotations) (L : Limits) (Ch : Place → Prop) :
-    World where
+/-- The most rows on the path of a good instance: one more than those of the keys of the request of the
+world, as a row is below the key of its list, and `World.more`. -/
+noncomputable def World.rowDepth (w : World) : Nat := w.ctx.rowDepth + 1 + w.more
+
+/-- The requests that widen `c`, with the places `Ch` whose lists may change: the rules of `c`, and
+the members whose key matches the key of a member with a `given` and no fallback, at a site, that
+no application binds and that `c` does not supply. A list that a request can supply has a fallback
+(`ListsNeverMissing`), so no request of this world gives a row that `c` does not make at an instance
+at the site of its path (`World.Rows`, `GoodI`).
+`Ctx.widening` is this world with the places that may change in it (`chOf`). -/
+noncomputable def Ctx.wideningCh (c : Ctx) (Ch : Place → Prop) : World where
   ctx := c
-  Open k := c.req k = none ∧ c.evidence.KeyOfNoFallback c.prog k ∧ c.evidence.KeyOf c.prog k
-  rowLimit := L.rows
-  depthLimit := c.prog.bound A L.rows
+  Supplies Φ l := ∃ k, Key.Matches (Φ.keyOf l) k ∧
+    c.req k = none ∧ c.evidence.KeyOfNoFallback c.prog k ∧ c.evidence.KeyOf c.prog k
+  Rows := False
   Changes := Ch
+  more := 0
 
-/-- The requests that a plan of the program of `c` with the limits `L` may accept, with the places
-`Ch` whose lists may change: the rules of the request that supplies nothing, every key of a member
-that a request can supply, paths through at most `L.rows` rows, and values that nest at most
-`Program.bound` deep. `Ctx.accepting` is this world with the places that may change in it
-(`chOfA`). -/
-noncomputable def Ctx.acceptingCh (c : Ctx) (A : Annotations) (L : Limits) (Ch : Place → Prop) :
-    World where
+/-- The requests that a plan of the program of `c` may accept, with the places `Ch` whose lists may
+change: the rules of the request that supplies nothing, and every member with a `given` that a
+request can supply and that no argument binds, also of an instance that stands for the rows that a
+request may yet give (`rowPath`). `Ctx.accepting` is this world with the places that may change in
+it (`chOfA`). -/
+noncomputable def Ctx.acceptingCh (c : Ctx) (Ch : Place → Prop) : World where
   ctx := { c with req := fun _ => none }
-  Open k := c.evidence.KeyOf c.prog k
-  rowLimit := L.rows
-  depthLimit := c.prog.bound A L.rows
+  Supplies Φ l := Φ.instance.argument l = none ∧
+    ∃ D m, c.prog.definitions[Φ.instance.definition]? = some D ∧ D.member l = some m ∧
+      m.expr.IsGiven ∧ m.ty.Suppliable
+  Rows := True
   Changes := Ch
+  more := 0
 
 /-- The world `w` with the places `Ch` whose lists may change. -/
 def World.withChanges (w : World) (Ch : Place → Prop) : World := { w with Changes := Ch }
+
+/-- The world `w` whose good instances may be at paths of `n` more rows (`World.more`). -/
+def World.deeper (w : World) (n : Nat) : World := { w with more := n }
 
 /-! ## Supplied values -/
 
@@ -191,11 +212,6 @@ inductive ReqVal.Names : ReqVal → (Key × Nat × Nat × Int) → Prop where
       ReqVal.Names (.range a b) f
   | item {items : List ReqVal} {x : ReqVal} {f : Key × Nat × Nat × Int} (hx : x ∈ items)
       (h : ReqVal.Names x f) : ReqVal.Names (.list items) f
-
-/-- A request of the world may yet supply the member `l` of the instance of `Φ`: its key matches a
-key that the world may supply. -/
-def World.Supplies (w : World) (Φ : Frame) (l : Nat) : Prop :=
-  ∃ k, Key.Matches (Φ.keyOf l) k ∧ w.Open k
 
 /-- What the `given` of the member `l` of the instance of `Φ`, of type `T`, reads may still change in
 the world: a request may yet supply it, or the request supplies a value of the shape of `T` that
@@ -219,18 +235,20 @@ def World.RowsRead (w : World) (i : Instance) (l : Nat) (m : MemberDecl) : Prop 
   i.argument l = none ∧
     ((∃ n, w.ctx.req (i.path ++ [.label l]) = some (.rows n)) ∨ m.expr = .given l none)
 
+/-- The path of the rows that a request may yet give: the position `0` alone, which is the path of
+no instance that a request makes, as a position of a request is at least 1 and follows a label. One
+instance for each definition stands for all the rows of it that a request may yet give. -/
+def rowPath : Key := [.position 0]
+
 /-- Outcomes of a `given` of type `T` whose value may still change, besides those of its rule: the
-violation `shape`; and, for a list of rows, the list of the row at the position `0`, when its path
-passes through at most `N` rows (`World.rowLimit`): no request that a plan accepts makes a row on a
-longer path, so the world has finitely many rows. A value that a request may yet supply is not one
-of them: the place may have any violation and any rigid value (`MayOut.opened`), and a list operator
-reads its list at the unknown element (`MayRead'.body`). -/
-inductive Supplied (c : Ctx) (N : Nat) (Φ : Frame) (l : Nat) (T : Ty) : Outcome → Prop where
-  | shape : Supplied c N Φ l T (c.raise Φ (.shape T))
-  | rows {dd : Nat} (hT : T = .list (.inst {dd}) ∨ T = .list (.row dd))
-      (hN : Key.rows (Φ.keyOf l ++ [.position 0]) ≤ N) :
-      Supplied c N Φ l T
-        (.val (.list [.ready (.inst (.mk dd (Φ.keyOf l ++ [.position 0]) []))]))
+violation `shape`; and, for a list of rows, the list of the instance that stands for the rows that a
+request may yet give (`rowPath`). A value that a request may yet supply is not one of them: the
+place may have any violation and any rigid value (`MayOut.opened`), and a list operator reads its
+list at the unknown element (`MayRead'.body`). -/
+inductive Supplied (w : World) (Φ : Frame) (l : Nat) (T : Ty) : Outcome → Prop where
+  | shape : Supplied w Φ l T (w.ctx.raise Φ (.shape T))
+  | rows {dd : Nat} (hT : T = .list (.inst {dd}) ∨ T = .list (.row dd)) :
+      Supplied w Φ l T (.val (.list [.ready (.inst (.mk dd rowPath []))]))
 
 /-- The places that forcing a thunk reads: none for a ready value, its place for an expression. -/
 def Thunk.reads : Thunk → List Place
@@ -259,8 +277,8 @@ mutual
 outcomes in `M`.
 
 - `step`: the rule of the place (`Step`) for the request of the world, but at an unknown element,
-  at a list operator whose list may change (`World.Changes`, read at the unknown element instead), and
-  for an outcome that nests deeper than `World.depthLimit`.
+  and at a list operator whose list may change (`World.Changes`, read at the unknown element
+  instead).
 - `supplied`: a `given` whose value may still change (`World.Unsettled`) may have the outcomes
   `Supplied`.
 - `openReads`: a `given` that a request of the world may yet supply reads what reading a unit
@@ -276,12 +294,11 @@ outcomes in `M`.
 inductive AStep (w : World) : Memo → Place → List Place → Outcome → Prop where
   | step {M : Memo} {π : Place} {rs : List Place} {o : Outcome} (h : Step w.ctx M π rs o)
       (he : ¬ π.IsElement)
-      (hc : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩)
-      (hd : o.DepthLE w.depthLimit) : AStep w M π rs o
+      (hc : ∀ l b, π.expr.bodyOp? = some (l, b) → ¬ w.Changes ⟨π.frame, l⟩) : AStep w M π rs o
   | supplied {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition}
       {m : MemberDecl} {o : Outcome} (hb : Φ.instance.argument l = none)
       (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
-      (hs : w.Unsettled Φ l m.ty) (ho : Supplied w.ctx w.rowLimit Φ l m.ty o) :
+      (hs : w.Unsettled Φ l m.ty) (ho : Supplied w Φ l m.ty o) :
       AStep w M ⟨Φ, .given l fb⟩ [] o
   | openReads {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition}
       {m : MemberDecl} {rv : ReqVal} {f : Key × Nat × Nat × Int} {rs : List Place}
@@ -570,10 +587,10 @@ expression with the operators that its frame binds and the member that owns its 
 whose scope types the frame (`FrameTyW`). The place of the size of a unit has the rank of the unit
 and the layer `0`. -/
 def TiedW (w : World) (A : Annotations) (π : Place) (r l : Nat) : Prop :=
-  ∃ (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
+  ∃ (d : Nat) (Γ : Scope) (ops : List (Nat × Nat)) (a : Ann),
     d = π.frame.instance.definition ∧
-    OccR w.ctx.prog A d Γ ns ops π.frame.operators π.frame.owner π.expr a ∧
-    FrameTyW w.ctx.prog A π.frame Γ ns ∧
+    OccR w.ctx.prog A d Γ ops π.frame.operators π.frame.owner π.expr a ∧
+    FrameTyW w.ctx.prog A π.frame Γ ∧
       match π.expr with
       | .sizeOf m u => r = A.unitRank π.frame.instance.definition m u ∧ l = 0
       | _ => a.rank = r ∧ a.layer = l
@@ -598,13 +615,13 @@ def LeafW (w : World) (π : Place) : Prop :=
       ((∃ n, w.ctx.req (π.frame.keyOf l) = some (.rows n)) ∨ fb = none)
 
 /-- The measure of a place, compared in order: leaves first (`LeafW`), then the rank, the rows left
-on the path of its instance up to `World.rowLimit`, the layer, and the binders of its frame. The
+on the path of its instance up to `World.rowDepth`, the layer, and the binders of its frame. The
 rank orders the parts, operands, bodies, names, fallbacks, arguments, keys and units of an
 expression below it; the rows left order a projection into a row of the same rank, one row deeper;
 the binders order a binder after its list, in the frame outside with fewer binders. -/
 noncomputable def μ (w : World) (A : Annotations) (π : Place) : Nat ×ₗ Nat ×ₗ Nat ×ₗ Nat ×ₗ Nat :=
   toLex (if LeafW w π then 0 else 1, toLex (rankW w A π,
-    toLex (w.rowLimit - Key.rows π.frame.instance.path, toLex (layerW w A π, π.frame.bound.length))))
+    toLex (w.rowDepth - Key.rows π.frame.instance.path, toLex (layerW w A π, π.frame.bound.length))))
 
 /-- The frame outside the binder `k` of a frame with instance `i`, binders `bs` and owner `ow`: the
 frame in which the operator of the binder reads its list. -/
@@ -636,9 +653,14 @@ inductive GoodB (w : World) (A : Annotations) :
       {t : Thunk} {j : Nat} {op l b : Expr} (hb : op.bodyOp? = some (l, b)) (hj : j ≠ 0)
       (ht : GoodT w A ⟨outside i bs ow k, l⟩ t) : GoodB w A i bs ow k t j op
 
-/-- A good instance: at a path of at most `World.rowLimit` rows, its arguments good (`GoodA`). -/
+/-- A good instance: at a path of at most `World.rowDepth` rows, that is at or below the rows that
+a request may yet give (`rowPath`) only in a world whose requests may give rows (`World.Rows`), at
+the site of its path (`Evidence.AtSite`), its arguments good (`GoodA`). An instance that is not at
+the site of its path is one that no request makes: the member of its definition need not be the
+member that a key of its path is of. -/
 inductive GoodI (w : World) (A : Annotations) : Instance → Prop where
-  | mk {d : Nat} {p : Key} {args : List (Nat × Thunk)} (hr : Key.rows p ≤ w.rowLimit)
+  | mk {d : Nat} {p : Key} {args : List (Nat × Thunk)} (hr : Key.rows p ≤ w.rowDepth)
+      (hz : p.head? = some (.position 0) → w.Rows) (hs : w.ctx.evidence.AtSite d p)
       (ha : ∀ x ∈ args, GoodA w A d x) : GoodI w A (.mk d p args)
 
 /-- A good argument of an instance of the definition `d`: pending at a good place of a lower rank
@@ -678,32 +700,38 @@ changes. -/
 def World.IsFix (w : World) (A : Annotations) (Ch : Place → Prop) : Prop :=
   ∀ π, Ch π ↔ GoodP w A π ∧ MayBePresent (w.withChanges Ch) π
 
-/-- The places that may change in `w`, decided in the order of `μ`, each once: a good place changes
-when it may have a `present` source in the world in which the places below it change as decided. A
-place that is not good never changes. What a good place may be depends only on the places below it
-that change, so for the worlds of a request that a plan accepts (`Setup`) this is a fixpoint
-(`World.IsFix`), and the only one. -/
-noncomputable def chOfW (w : World) (A : Annotations) : Place → Prop :=
-  (InvImage.wf (μ w A) wellFounded_lt).fix fun π rec =>
-    GoodP w A π ∧ MayBePresent (w.withChanges (fun ρ => ∃ h : μ w A ρ < μ w A π, rec ρ h)) π
+/-- The places that may change in `w`: those that change in every fixpoint of the world
+(`World.IsFix`), the least one when there is one. In the world of the requests that widen a request
+of a plan every place that a good place reads is lower in `μ`, so there is one fixpoint and no
+other. -/
+def chOfW (w : World) (A : Annotations) : Place → Prop :=
+  fun π => ∀ Ch, w.IsFix A Ch → Ch π
 
 /-- The places that may change in the world of the requests that widen `c`. -/
-noncomputable def chOf (c : Ctx) (A : Annotations) (L : Limits) : Place → Prop :=
-  chOfW (c.wideningCh A L (fun _ => False)) A
+noncomputable def chOf (c : Ctx) (A : Annotations) : Place → Prop :=
+  chOfW (c.wideningCh (fun _ => False)) A
+
+/-- `Ch` is a fixpoint of the world `w` over places of any depth: `World.IsFix`, where a place is good
+when it is for some number of rows (`World.deeper`). A request that a plan may accept may have rows of
+any depth, and the request of the world of those requests has none. -/
+def World.IsDeepFix (w : World) (A : Annotations) (Ch : Place → Prop) : Prop :=
+  ∀ π, Ch π ↔ (∃ n, GoodP (w.deeper n) A π) ∧ MayBePresent (w.withChanges Ch) π
 
 /-- The places that may change in the world of the requests that a plan of the program of `c` may
-accept. -/
-noncomputable def chOfA (c : Ctx) (A : Annotations) (L : Limits) : Place → Prop :=
-  chOfW (c.acceptingCh A L (fun _ => False)) A
+accept: those that change in every fixpoint (`World.IsDeepFix`), so in the least one. A row that a
+request may yet give may have rows of its own definition, which are the same instance (`rowPath`), so
+a place below it may read itself. -/
+noncomputable def chOfA (c : Ctx) (A : Annotations) : Place → Prop :=
+  fun π => ∀ Ch, (c.acceptingCh (fun _ => False)).IsDeepFix A Ch → Ch π
 
-/-- The world of the requests that widen `c` and that a plan with the annotations `A` and the
-limits `L` accepts (`Ctx.wideningCh`), with the places that may change in it (`chOf`). -/
-noncomputable def Ctx.widening (c : Ctx) (A : Annotations) (L : Limits) : World :=
-  c.wideningCh A L (chOf c A L)
+/-- The world of the requests that widen `c` (`Ctx.wideningCh`), with the places that may change in
+it (`chOf`). -/
+noncomputable def Ctx.widening (c : Ctx) (A : Annotations) : World :=
+  c.wideningCh (chOf c A)
 
-/-- The world of the requests that a plan of the program of `c` with the annotations `A` and the
-limits `L` may accept (`Ctx.acceptingCh`), with the places that may change in it (`chOfA`). -/
-noncomputable def Ctx.accepting (c : Ctx) (A : Annotations) (L : Limits) : World :=
-  c.acceptingCh A L (chOfA c A L)
+/-- The world of the requests that a plan of the program of `c` may accept (`Ctx.acceptingCh`),
+with the places that may change in it (`chOfA`). -/
+noncomputable def Ctx.accepting (c : Ctx) (A : Annotations) : World :=
+  c.acceptingCh (chOfA c A)
 
 end Lemma.Ir

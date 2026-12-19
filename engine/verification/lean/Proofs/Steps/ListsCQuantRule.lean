@@ -134,15 +134,15 @@ theorem quantStepScan_complete {c : Ctx} {M M' : Memo} {b : Bool} {op : Expr} {�
       | val v => exact absurd rfl (hn v)
       | violation ss hs => left; simp [quantStepScan, hm]
 
-theorem lc_pureEnv {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es) :
+theorem lc_pureEnv {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
     PureEnv ctx heap c :=
   ⟨hE.1.1, hE.2.1.1, hE.2.1.2.2.1, hE.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2,
     hE.2.1.2.2.2.2⟩
 
 /-- What `step_quantifier` does is `quantStepScan`. -/
 theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {L : Limits} {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (l cond : Usize) (b : Bool) (Φ : Frame) (op le ce : Expr)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hl : ExprRep ctx.program.exprs.nodes.val l.val le)
@@ -263,7 +263,7 @@ theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
                   rv.val [(⟨Φ, le⟩ : Place)] := by
                 rw [hrv']; exact .cons hpp .nil
               have hcap : rv.val.length + rds.val.length ≤ Usize.max := by
-                have h1 := hroom.1
+                have h1 := hroom.slack
                 have h2 := hrds.length_eq
                 have h3 := quantScan_len ts 1 rs os hsc
                 have h4 := hreadsP.length_eq
@@ -295,7 +295,7 @@ theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
 
 /-- The rule of `any` and `all`. -/
 theorem stepAt_anyAll : StepRefines.anyAll := by
-  rintro ctx heap c L memo es place π hE hpl hfam - - -
+  rintro ctx heap c memo es place π hE hpl hfam - - -
   obtain ⟨Φ, e⟩ := π
   have hΦ := hpl.1
   have hop := hpl.2

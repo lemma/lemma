@@ -218,14 +218,7 @@ theorem range_cov {w : World} {Ψ : Frame} {lo hi : Expr} {a b : Value}
   have hst : strict [.val a', .val b'] rangeOut = some (.val (orderedRange a' b')) := by
     simp [strict, Outcome.IsVal, Outcome.value?, rangeOut]
   have hA : AStep w M2 ⟨Ψ, .range lo hi⟩ [⟨Ψ, lo⟩, ⟨Ψ, hi⟩] (.val (orderedRange a' b')) :=
-    AStep.step (Step.range hg hst) (by rintro ⟨k, hk, -⟩; cases hk) (p3_noChange rfl) (by
-      have hda : Value.DepthLE w.depthLimit a' := MayOut.depth hma
-      have hdb : Value.DepthLE w.depthLimit b' := MayOut.depth hmb
-      show Value.DepthLE w.depthLimit (orderedRange a' b')
-      unfold orderedRange
-      split
-      · exact .range hdb hda
-      · exact .range hda hdb)
+    AStep.step (Step.range hg hst) (by rintro ⟨k, hk, -⟩; cases hk) (p3_noChange rfl)
   have hr : ∀ r ∈ [(⟨Ψ, lo⟩ : Place), ⟨Ψ, hi⟩], ∀ o', M2 r = some o' → MayOut w r o' := by
     intro r hr o' hM
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
@@ -247,22 +240,11 @@ theorem range_cov {w : World} {Ψ : Frame} {lo hi : Expr} {a b : Value}
     · exact hhole (Or.inr hrb)
   · exact hhole (Or.inl hra)
 
-/-- An end of a range nests no deeper than the range. -/
-theorem p4_endOut_depth {n : Nat} {upper : Bool} {r : Value} {o : Outcome}
-    (hr : Value.DepthLE n r) (h : endOut upper [r] = some o) : o.DepthLE n := by
-  cases r with
-  | range lo hi =>
-    simp only [endOut, Option.some.injEq] at h
-    subst h
-    cases hr with
-    | range ha hb => cases upper <;> assumption
-  | _ => simp [endOut] at h
-
 /-- `lower` and `upper` of a covered range, at a place that may have a `present` source. -/
 theorem end_cov {w : World} {Ψ : Frame} {e x : Expr} {upper : Bool} {lo hi : Value}
     (hc : Covered w ⟨Ψ, e⟩ (.val (.range lo hi)))
     (hA : ∀ {M' : Memo} {os' : List Outcome} {o' : Outcome}, Gets M' [⟨Ψ, e⟩] os' →
-      strict os' (endOut upper) = some o' → o'.DepthLE w.depthLimit →
+      strict os' (endOut upper) = some o' →
       AStep w M' ⟨Ψ, x⟩ [⟨Ψ, e⟩] o')
     (hp : MayBePresent w ⟨Ψ, x⟩) (hfx : Place.Flows ⟨Ψ, x⟩ ⟨Ψ, e⟩) :
     Covered w ⟨Ψ, x⟩ (.val (if upper then hi else lo)) := by
@@ -272,7 +254,6 @@ theorem end_cov {w : World} {Ψ : Frame} {e x : Expr} {upper : Bool} {lo hi : Va
     have hst : strict [.val r'] (endOut upper) = some o' := by
       simpa [strict, Outcome.IsVal, Outcome.value?] using ho'
     have hA' := hA (M' := memo1 ⟨Ψ, e⟩ (.val r')) (.cons (memo1_self _ _) .nil) hst
-      (p4_endOut_depth (MayOut.depth hm) ho')
     exact ⟨MayOut.step hA' (memo1_hr hm _), MayRead'.step hA' (memo1_hr hm _) (by simp)⟩
   have hexact : ∀ r', MayOut w ⟨Ψ, e⟩ (.val r') → VRel w (.range lo hi) r' →
       Covered w ⟨Ψ, x⟩ (.val (if upper then hi else lo)) := by

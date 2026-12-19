@@ -32,9 +32,9 @@ theorem sweptValue_placedIn {v : Value} (h : SweptValue c (Memo.ofEntries es) v)
 end
 
 /-- Every entry of an answer of `sweep` is of `PlacedIn` or read later. -/
-theorem SweepLaw.placedIn {n : Nat} (hL : SweepLaw c n es) :
+theorem SweepLaw.placedIn (hL : SweepLaw c es) :
     ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i :=
-  fun i e h => (hL.2.2.2 i e h).imp_left swept_placedIn
+  fun i e h => (hL.2.2 i e h).imp_left swept_placedIn
 
 /-- The memo of the first entries of a list is part of the memo of all of them. -/
 theorem ofEntries_take_some {i : Nat} {π : Place} {o : Outcome}

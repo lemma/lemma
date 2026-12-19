@@ -1,21 +1,17 @@
 module
 
-public import Proofs.Query.RustSearchLeavesF
+public import Proofs.Query.RustSearchLeaves
 public import Proofs.QueryAbsStepSup
 
-/-! The premise `hA` of `searched_exact`, the records exact at
-every place that a valid step reads, from an `Ok` of `search` (no leaf misses a place).
-
-The prefix form of witness sufficiency (`PartSufficient`): a valid step whose reads have exact
+/-! The prefix form of witness sufficiency (`PartSufficient`): a valid step whose reads have exact
 records at the places of `ps` has a step reading the same places over a memo that holds witnesses at
 those places of `ps` and the outcomes of the valid memo elsewhere (`hybrid_memo`). It holds in the
 widening world (`partSufficient_widening`, with `instanceAt_covH` .. `readsItems_covH`, the copies
 of `instanceAt_cov` .. `readsItems_cov` of `QueryAbsStepSup.lean` for that memo: the record is asked
 only where the memo was changed) and in the accepting world (`partSufficient_accepting`).
 
-Then `searched_reads_ps`: the walk of `leaf_done_completeF` follows that step down the tree; a
-place it reads that is not in `ps` would be a miss leaf; so the done leaf it reaches reads only
-places of `ps` (`leaf_done_soundF`). `searched_hA` is the premise `hA` of `searched_exact`. -/
+`RustSearchRule.lean` derives from it that a search with no miss leaf has the exact records of
+every place that a valid step reads. -/
 
 @[expose] public section
 
@@ -27,20 +23,20 @@ open Classical
 open QueryDepthW Family Decide QueryTwo QuerySimGiven
 
 /-- `M'` is `M`, or keeps at `ρ` an outcome of `M` that is a witness of an exact record. -/
-def HKeep (w : World) (c : Ctx) (R : Place → ARec) (M M' : Memo) (rs : List Place) : Prop :=
+def HKeep (w : Late.World) (c : Ctx) (R : Place → ARec) (M M' : Memo) (rs : List Place) : Prop :=
   ∀ ρ ∈ rs, M' ρ = M ρ ∨
-    (ARec.Rep w ρ (R ρ) ∧ ∀ x, M ρ = some x → x ∈ witnesses c ρ (R ρ).rep .pass → M' ρ = some x)
+    (Late.ARec.Rep w ρ (R ρ) ∧ ∀ x, M ρ = some x → x ∈ witnesses c ρ (R ρ).rep .pass → M' ρ = some x)
 
 /-! ## The reads of a supplied value over a memo changed at some places -/
 
 section SuppliedH
 
-variable {c : Ctx} {A : Annotations} {L : Limits} {Ch : Place → Prop} {R : Place → ARec}
+variable {c : Ctx} {A : Annotations} {Ch : Place → Prop} {R : Place → ARec}
   {M M' : Memo} {rs₀ : List Place}
 
-theorem instanceAt_covH (hS : Setup c A L)
-    (hV : Valid (c.wideningCh A L Ch) M rs₀) (hC : MCov .pass M M' rs₀)
-    (hK : HKeep (c.wideningCh A L Ch) c R M M' rs₀) {p : Key} {i : Instance} {rs : List Place}
+theorem instanceAt_covH (hS : Setup c A)
+    (hV : Valid (c.wideningCh Ch).whole M rs₀) (hC : MCov .pass M M' rs₀)
+    (hK : HKeep (c.wideningCh Ch).whole c R M M' rs₀) {p : Key} {i : Instance} {rs : List Place}
     (h : InstanceAt c M p i rs) : (∀ ρ ∈ rs, ρ ∈ rs₀) → c.PathMade p → InstanceAt c M' p i rs := by
   induction h with
   | root hq => exact fun _ _ => InstanceAt.root hq
@@ -60,14 +56,15 @@ theorem instanceAt_covH (hS : Setup c A L)
       have hmade : c.PathMade (p ++ [.label l, .position (k + 1)]) := by
         rw [← hq]
         exact hm
-      have hpin := row_pinned hS hi hmade (fun r hr x hx => hV r (hsi r hr) x hx) hD hmm
-        (hV _ hρ _ hM)
+      have hpin := row_pinned hS hi hmade (fun r hr x hx =>
+        (hV r (hsi r hr) x hx).sound (Late.whole_sound _)) hD hmm
+        ((hV _ hρ _ hM).sound (Late.whole_sound _))
       have hL := (hrep.lists _ ⟨ts, rfl⟩).mp (hV _ hρ _ hM)
       have hmem : Outcome.val (.list ts) ∈
           witnesses c ⟨i.frame l, m.expr⟩ (R ⟨i.frame l, m.expr⟩).rep .pass := by
         rcases hr : (R ⟨i.frame l, m.expr⟩).rep with q' | r' | ⟨f, q'⟩
         · obtain ⟨o, ho, hop⟩ := hrep.top.mp ⟨q', hr⟩
-          rw [hpin o ho] at hop
+          rw [hpin o (ho.sound (Late.whole_sound _))] at hop
           exact absurd hop (val_notPresent _)
         · rw [hr] at hL
           exact hL.elim
@@ -78,9 +75,9 @@ theorem instanceAt_covH (hS : Setup c A L)
     rw [wcov_inst hc] at hF'
     exact InstanceAt.row (ih hsi (pathMade_prefix hm hq)) hD hmm hM' ht hF' hp hq
 
-theorem pathRead_covH (hS : Setup c A L)
-    (hV : Valid (c.wideningCh A L Ch) M rs₀) (hC : MCov .pass M M' rs₀)
-    (hK : HKeep (c.wideningCh A L Ch) c R M M' rs₀) {q : Key} {o : Outcome} {rs : List Place}
+theorem pathRead_covH (hS : Setup c A)
+    (hV : Valid (c.wideningCh Ch).whole M rs₀) (hC : MCov .pass M M' rs₀)
+    (hK : HKeep (c.wideningCh Ch).whole c R M M' rs₀) {q : Key} {o : Outcome} {rs : List Place}
     (h : PathRead c M q o rs) (hs : ∀ ρ ∈ rs, ρ ∈ rs₀) : PathRead c M' q o rs := by
   cases h with
   | inst hi hm => exact PathRead.inst (instanceAt_covH hS hV hC hK hi hs hm) hm
@@ -101,9 +98,9 @@ theorem pathRead_covH (hS : Setup c A L)
       (instanceAt_covH hS hV hC hK hi (fun ρ h => hs ρ (List.mem_append_left _ h)) hm)
       hm hD hmm hg hb hr hq hM'
 
-theorem pathsReadW_covH (hS : Setup c A L)
-    (hV : Valid (c.wideningCh A L Ch) M rs₀) (hC : MCov .pass M M' rs₀)
-    (hK : HKeep (c.wideningCh A L Ch) c R M M' rs₀) {wv : Outcome} {qs : List Key}
+theorem pathsReadW_covH (hS : Setup c A)
+    (hV : Valid (c.wideningCh Ch).whole M rs₀) (hC : MCov .pass M M' rs₀)
+    (hK : HKeep (c.wideningCh Ch).whole c R M M' rs₀) {wv : Outcome} {qs : List Key}
     {os : List Outcome} {rs : List Place} (h : PathsReadW c M wv qs os rs) :
     (∀ ρ ∈ rs, ρ ∈ rs₀) → PathsReadW c M' wv qs os rs := by
   induction h with
@@ -117,13 +114,13 @@ theorem pathsReadW_covH (hS : Setup c A L)
 
 mutual
 
-theorem readsSup_covH (hS : Setup c A L)
-    (hV : Valid (c.wideningCh A L Ch) M rs₀) (hC : MCov .pass M M' rs₀)
-    (hK : HKeep (c.wideningCh A L Ch) c R M M' rs₀) {Φ : Frame} {i : Instance} {l : Nat}
+theorem readsSup_covH (hS : Setup c A)
+    (hV : Valid (c.wideningCh Ch).whole M rs₀) (hC : MCov .pass M M' rs₀)
+    (hK : HKeep (c.wideningCh Ch).whole c R M M' rs₀) {Φ : Frame} {i : Instance} {l : Nat}
     {Tm T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome} (hi : Φ.instance = i)
     (h : ReadsSup c M Φ i l Tm T rv rs o) (hs : ∀ ρ ∈ rs, ρ ∈ rs₀) :
     ∃ o', ReadsSup c M' Φ i l Tm T rv rs o' ∧ WCov o o' := by
-  have H : TS.Hyp (c.wideningCh A L Ch) A L := ⟨hS, rfl⟩
+  have H : TS.Hyp (c.wideningCh Ch) A := TS.hyp_widening hS Ch
   match h with
   | .wrong hw => exact ⟨_, ReadsSup.wrong hw, WCov.same⟩
   | .bool => exact ⟨_, ReadsSup.bool, WCov.same⟩
@@ -156,9 +153,9 @@ theorem readsSup_covH (hS : Setup c A L)
   | .rowsRow => exact ⟨_, ReadsSup.rowsRow, WCov.same⟩
 termination_by structural h
 
-theorem readsItems_covH (hS : Setup c A L)
-    (hV : Valid (c.wideningCh A L Ch) M rs₀) (hC : MCov .pass M M' rs₀)
-    (hK : HKeep (c.wideningCh A L Ch) c R M M' rs₀) {Φ : Frame} {i : Instance} {l : Nat}
+theorem readsItems_covH (hS : Setup c A)
+    (hV : Valid (c.wideningCh Ch).whole M rs₀) (hC : MCov .pass M M' rs₀)
+    (hK : HKeep (c.wideningCh Ch).whole c R M M' rs₀) {Φ : Frame} {i : Instance} {l : Nat}
     {Tm : Ty} {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
     (hi : Φ.instance = i) (h : ReadsItems c M Φ i l Tm e xs rs os) (hs : ∀ ρ ∈ rs, ρ ∈ rs₀) :
     ∃ os', ReadsItems c M' Φ i l Tm e xs rs os' ∧ List.Forall₂ WCov os os' := by
@@ -180,9 +177,9 @@ end SuppliedH
 
 /-- **Witnesses at the places of `ps`, the valid memo elsewhere**: it covers the valid memo, holds
 witnesses at the places of `ps` read, and keeps an outcome that is itself a witness. -/
-theorem hybrid_memo {w : World} (c : Ctx) (R : Place → ARec) (m : Mode) (hm : m ≠ .values)
+theorem hybrid_memo {w : Late.World} (c : Ctx) (R : Place → ARec) (m : Mode) (hm : m ≠ .values)
     (ps : List Place) {M : Memo} {rs : List Place} (hV : Valid w M rs)
-    (hA : ∀ ρ ∈ rs, ρ ∈ ps → ARec.Rep w ρ (R ρ)) :
+    (hA : ∀ ρ ∈ rs, ρ ∈ ps → Late.ARec.Rep w ρ (R ρ)) :
     ∃ M', MCov m M M' rs ∧
       (∀ ρ ∈ rs, ρ ∈ ps → ∀ x, M' ρ = some x → x ∈ witnesses c ρ (R ρ).rep m) ∧
       ∀ ρ ∈ rs, M' ρ = M ρ ∨
@@ -191,7 +188,7 @@ theorem hybrid_memo {w : World} (c : Ctx) (R : Place → ARec) (m : Mode) (hm : 
     List.mem_filter.mpr ⟨h1, by simpa using h2⟩
   have hV' : Valid w M (rs.filter (· ∈ ps)) := fun ρ hρ =>
     hV ρ (List.mem_filter.mp hρ).1
-  have hA' : ∀ ρ ∈ rs.filter (· ∈ ps), ARec.Rep w ρ (R ρ) := fun ρ hρ =>
+  have hA' : ∀ ρ ∈ rs.filter (· ∈ ps), Late.ARec.Rep w ρ (R ρ) := fun ρ hρ =>
     hA ρ (List.mem_filter.mp hρ).1 (by simpa using (List.mem_filter.mp hρ).2)
   obtain ⟨Mw, hC, hW, hK⟩ := witness_memo_keep c R m hm hV' hA'
   refine ⟨fun ρ => if ρ ∈ ps then Mw ρ else M ρ, ?_, ?_, ?_⟩
@@ -215,9 +212,9 @@ theorem hybrid_memo {w : World} (c : Ctx) (R : Place → ARec) (m : Mode) (hm : 
 /-- **The prefix form of witness sufficiency**: a valid step whose reads have exact records at the
 places of `ps` has a step reading the same places over a memo with witnesses, in the mode of the
 rule, at the places of `ps` it reads. -/
-def PartSufficient (w : World) (R : Place → ARec) (ps : List Place) (π : Place) : Prop :=
+def PartSufficient (w : Late.World) (R : Place → ARec) (ps : List Place) (π : Place) : Prop :=
   ∀ {M : Memo} {rs : List Place} {o : Outcome}, Step w.ctx M π rs o → Valid w M rs →
-    (∀ ρ ∈ rs, ρ ∈ ps → ARec.Rep w ρ (R ρ)) →
+    (∀ ρ ∈ rs, ρ ∈ ps → Late.ARec.Rep w ρ (R ρ)) →
     ∃ M' o', (∀ ρ ∈ rs, ρ ∈ ps → ∀ x, M' ρ = some x → x ∈ witnesses w.ctx ρ (R ρ).rep (modeOf π.expr)) ∧
       Step w.ctx M' π rs o'
 
@@ -225,9 +222,9 @@ theorem modeOf_ne_values (x : Expr) : modeOf x ≠ .values := by
   cases x <;> simp [modeOf]
 
 /-- `PartSufficient` in the widening world. -/
-theorem partSufficient_widening {c : Ctx} {A : Annotations} {L : Limits} {Ch : Place → Prop}
-    (hS : Setup c A L) (R : Place → ARec) (ps : List Place) {π : Place} (hk : Searched π.expr) :
-    PartSufficient (c.wideningCh A L Ch) R ps π := by
+theorem partSufficient_widening {c : Ctx} {A : Annotations} {Ch : Place → Prop}
+    (hS : Setup c A) (R : Place → ARec) (ps : List Place) {π : Place} (hk : Searched π.expr) :
+    PartSufficient (c.wideningCh Ch).whole R ps π := by
   intro M rs o h hV hA
   obtain ⟨M', hC, hW, hK⟩ := hybrid_memo c R _ (modeOf_ne_values π.expr) ps hV hA
   obtain ⟨o', hs, -⟩ := step_cov h hk (fun {Φ l fb Tm rv o} hπ _ hR => by
@@ -239,7 +236,7 @@ theorem partSufficient_widening {c : Ctx} {A : Annotations} {L : Limits} {Ch : P
   exact ⟨M', o', hW, hs⟩
 
 /-- `PartSufficient` in a world whose request supplies nothing. -/
-theorem partSufficient_accepting {w : World} (hnone : ∀ k, w.ctx.req k = none) (R : Place → ARec)
+theorem partSufficient_accepting {w : Late.World} (hnone : ∀ k, w.ctx.req k = none) (R : Place → ARec)
     (ps : List Place) {π : Place} (hk : Searched π.expr) : PartSufficient w R ps π := by
   intro M rs o h hV hA
   obtain ⟨M', hC, hW, -⟩ := hybrid_memo w.ctx R _ (modeOf_ne_values π.expr) ps hV hA
@@ -251,61 +248,3 @@ theorem partSufficient_accepting {w : World} (hnone : ∀ k, w.ctx.req k = none)
 end AbsStep
 
 end Lemma.Ir
-
-namespace Lemma.Link.QuerySearch
-
-open Lemma.Ir Lemma.Ir.AbsStep Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family
-open Classical
-
-/-- The mode of a rule is `cond` only for `and`, `or` and `choose`. -/
-theorem searched_mode (π : Place) : modeOf π.expr = .cond →
-    (∃ os, π.expr = .and os ∨ π.expr = .or os) ∨ ∃ d bs ty, π.expr = .choose d bs ty := by
-  obtain ⟨Φ, e⟩ := π
-  cases e <;> simp [modeOf]
-
-/-- A searched rule is no size of a unit. -/
-theorem searched_size {w : World} {π : Place} (hk : Searched π.expr) :
-    ∀ mm u, π.expr = .sizeOf mm u → π.frame = π.frame.instance.sizeFrame ∧
-      ∃ (D : Definition) (e : Expr), w.ctx.prog.definitions[π.frame.instance.definition]? = some D ∧
-        D.size mm u = some e := by
-  intro mm u he
-  rw [he] at hk
-  exact hk.elim
-
-/-- **`SearchTotal` of a searched rule** in its mode. -/
-theorem searchTotal_searched {A : Annotations} {LL : Limits} {w : World} (H : TS.Hyp w A LL)
-    (hRF : TS.RowsFixed w) {R : Place → ARec} {ps : List Place} {π : Place}
-    (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ ps, GoodP w A ρ) (hgπ : GoodP w A π)
-    (hel : ¬ π.IsElement) (hk : Searched π.expr) :
-    SearchTotal w.ctx π (SK w.ctx R ps (modeOf π.expr) π) [] :=
-  searchTotal_witnesses H hRF hA hg hgπ hel (Or.inl (Or.inl hk)) (searched_mode π) (searched_size hk)
-
-/-- **A valid step reads only places of `ps`** when no leaf of the search misses a place: the
-witnesses of `PartSufficient` lead the walk to a done leaf that reads the same places. -/
-theorem searched_reads_ps {A : Annotations} {LL : Limits} {w : World} (H : TS.Hyp w A LL)
-    (hRF : TS.RowsFixed w) {R : Place → ARec} {ps : List Place} {π : Place}
-    (hps : PartSufficient w R ps π) (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
-    (hg : ∀ ρ ∈ ps, GoodP w A ρ) (hgπ : GoodP w A π) (hel : ¬ π.IsElement) (hk : Searched π.expr)
-    (hnm : ∀ fs q, Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
-      SK w.ctx R ps (modeOf π.expr) π fs ≠ .leaf (.miss q)) :
-    ∀ M rs o, Step w.ctx M π rs o → Valid w M rs → ∀ ρ ∈ rs, ρ ∈ ps := by
-  intro M rs o hs hV ρ hρ
-  have hTot := searchTotal_searched (R := R) H hRF hA hg hgπ hel hk
-  obtain ⟨M', o', hW, hs'⟩ := hps hs hV (fun ρ _ hp => hA ρ hp)
-  obtain ⟨gs, hr, hk⟩ := leaf_done_completeF (F := []) hTot hnm
-    (fun x v hv => by rw [ofEntries_nil] at hv; cases hv) (fun ρ hρ hp _ x hx => hW ρ hρ hp x hx)
-    hs'
-  obtain ⟨_, _, hW', -⟩ := leaf_done_soundF hr hk
-  exact (hW' ρ hρ (ofEntries_nil ρ)).1
-
-/-- **The premise `hA` of `searched_exact`**, from the `Ok` of `search` (no miss leaf). -/
-theorem searched_hA {A : Annotations} {LL : Limits} {w : World} (H : TS.Hyp w A LL)
-    (hRF : TS.RowsFixed w) {R : Place → ARec} {ps : List Place} {π : Place}
-    (hps : PartSufficient w R ps π) (hA : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ))
-    (hg : ∀ ρ ∈ ps, GoodP w A ρ) (hgπ : GoodP w A π) (hel : ¬ π.IsElement) (hk : Searched π.expr)
-    (hnm : ∀ fs q, Reach (SK w.ctx R ps (modeOf π.expr) π) fs →
-      SK w.ctx R ps (modeOf π.expr) π fs ≠ .leaf (.miss q)) :
-    ∀ M rs o, Step w.ctx M π rs o → Valid w M rs → ∀ ρ ∈ rs, ARec.Rep w ρ (R ρ) :=
-  fun M rs o hs hV ρ hρ => hA ρ (searched_reads_ps H hRF hps hA hg hgπ hel hk hnm M rs o hs hV ρ hρ)
-
-end Lemma.Link.QuerySearch

@@ -20,7 +20,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Ir.FramesSitedProof Lemma.Link.RoomLedger
 
 variable {nodes : List ir.program.Node} {Λ : Ledg} {ctx : eval.context.Ctx} {w : World}
-  {A : Annotations} {L : Limits} {wid : Bool}
+  {A : Annotations} {wid : Bool}
 
 /-- The global reads of a visited open given, including their edge and place counts.
 Every retry extends the table at the call. The visit origin identifies the raw source
@@ -132,7 +132,7 @@ theorem ClassInsertion.ext {w : World} {T T' : List Key} {a a' : AClosed} {e : N
 
 /-- **The branch of the global reads of `Machine::visit` in the ledger** of the open `given` `π`
 (the place of `p`), the canonical place of the place `ρ` asked for. -/
-theorem visit_global_specL (E : Demand.Env w A L) (hwe : WfExprs nodes) {π₀ : Place}
+theorem visit_global_specL (E : Demand.Env w A) (hwe : WfExprs nodes) {π₀ : Place}
     (hGM : ∀ T, GR w π₀ T → GoodMet w T) (hTC : ∀ T, GR w π₀ T → TabCover Λ.U w T)
     (hGL : GlobLedgerPrefix nodes Λ ctx w A wid π₀)
     (hsite : SiteSpec nodes ctx w)

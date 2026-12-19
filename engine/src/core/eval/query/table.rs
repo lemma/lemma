@@ -1,11 +1,44 @@
 //! The tables of the query: sets of ids, the record of a place with its `Rep`
-//! and the join of two of them, the table of the records of places, and the table of the depth
-//! of the values of the heap (`Value.DepthLE`). No `std` `HashMap`: every index is a `KeyTable`,
+//! and the join of two of them, and the table of the records of places. No `std` `HashMap`: every index is a `KeyTable`,
 //! and every set keeps the order its ids were added in.
 
+use crate::eval::context::Ctx;
 use crate::eval::heap::{Cell, Heap, Req};
-use crate::eval::outcome::{Outcome, Place};
+use crate::eval::machine;
+use crate::eval::outcome::{Memo, Outcome, Place};
+use crate::eval::storage::{self, Stop};
 use crate::eval::table::KeyTable;
+
+/// Why a rule of the query does not go on: it needs the place first, or the run stops.
+#[derive(Clone, Copy)]
+pub enum Halt {
+    Need(Place),
+    Stop(Stop),
+}
+
+/// `storage::room`, for a rule of the query.
+pub fn room(items: usize) -> Result<(), Halt> {
+    match storage::room(items) {
+        Ok(()) => Ok(()),
+        Err(s) => Err(Halt::Stop(s)),
+    }
+}
+
+/// `storage::step_room`, for a rule of the query.
+pub fn step_room(items: usize) -> Result<(), Halt> {
+    match storage::step_room(items) {
+        Ok(()) => Ok(()),
+        Err(s) => Err(Halt::Stop(s)),
+    }
+}
+
+/// `machine::rule_room`, for a rule of the query.
+pub fn rule_room(ctx: Ctx, heap: &Heap, memo: &Memo, place: Place) -> Result<(), Halt> {
+    match machine::rule_room(ctx, heap, memo, place) {
+        Ok(()) => Ok(()),
+        Err(s) => Err(Halt::Stop(s)),
+    }
+}
 
 /// A finite set of ids: the ids in the order they were first added, and an index from an id
 /// `(id, 0, 0)` to its position.
@@ -330,15 +363,19 @@ pub fn has_present(heap: &Heap, violation: usize) -> bool {
     found
 }
 
-/// The record of a canonical place: its outcomes, the elements of its lists
+/// The record of a place: its outcomes, the elements of its lists
 /// (`ElemFrom`): the thunks `elems` and the ready elements of the lists of the `Top` places
 /// `families` (ids of the `PlaceTable`), the places it may read (`MayRead'`, ids of the
-/// `PlaceTable`), and whether it reads places outside its region (the global reads of A.7).
+/// `PlaceTable`; `ways` as well), and whether it has
+/// global reads (`World::global_reads`).
 pub struct Record {
     pub rep: Rep,
     pub elems: IdSet,
     pub families: IdSet,
     pub reads: IdSet,
+    /// The reads along the paths of the units that a supplied value names, which the records of the
+    /// rows on those paths share (ids of `Ways`).
+    pub ways: IdSet,
     pub global: bool,
 }
 
@@ -350,6 +387,7 @@ impl Record {
             elems: IdSet::new(),
             families: IdSet::new(),
             reads: IdSet::new(),
+            ways: IdSet::new(),
             global: false,
         }
     }
@@ -360,6 +398,7 @@ impl Record {
             elems: self.elems.copy(),
             families: self.families.copy(),
             reads: self.reads.copy(),
+            ways: self.ways.copy(),
             global: self.global,
         }
     }
@@ -371,16 +410,25 @@ impl Record {
             elems: IdSet::union(&a.elems, &b.elems),
             families: IdSet::union(&a.families, &b.families),
             reads: IdSet::union(&a.reads, &b.reads),
+            ways: IdSet::union(&a.ways, &b.ways),
             global: a.global || b.global,
         }
     }
 
+    /// Two records hold the same (tests).
+    #[cfg(test)]
     pub fn same(a: &Record, b: &Record) -> bool {
         Rep::same(&a.rep, &b.rep)
             && IdSet::same(&a.elems, &b.elems)
             && IdSet::same(&a.families, &b.families)
             && IdSet::same(&a.reads, &b.reads)
+            && IdSet::same(&a.ways, &b.ways)
             && a.global == b.global
+    }
+
+    /// A late read takes the same from the two records: the same outcomes and the same elements.
+    pub fn same_late(a: &Record, b: &Record) -> bool {
+        Rep::same(&a.rep, &b.rep) && IdSet::same(&a.elems, &b.elems)
     }
 }
 
@@ -456,214 +504,13 @@ impl Default for PlaceTable {
     }
 }
 
-/// The least depth of the value, thunk, instance and frame cells that the query asks about and of
-/// the cells they reach: the least `n` with `Value.DepthLE n`, `Thunk.DepthLE n`,
-/// `Instance.DepthLE n`, `Frame.DepthLE n` (`DepthLE` is monotone in `n`, so `DepthLE n x` exactly
-/// when the depth of `x` is at most `n`). An entry is made when a depth is asked for, and kept; a
-/// cell that is never asked about, such as a cell of a path, has none.
-pub struct DepthTable {
-    pub depths: Vec<Option<usize>>,
-}
-
-/// A cell on the stack of `DepthTable::depth` and the position of its next part.
-#[derive(Clone, Copy)]
-pub struct Visit {
-    pub cell: usize,
-    pub next: usize,
-}
-
-impl DepthTable {
-    pub fn new() -> DepthTable {
-        DepthTable { depths: Vec::new() }
-    }
-
-    /// The depth of a cell that has one, made before.
-    fn known(&self, id: usize) -> usize {
-        match self.depths[id] {
-            Some(d) => d,
-            None => panic!("BUG: a value, thunk, instance or frame holds only cells with a depth"),
-        }
-    }
-
-    /// The depth of the cell `id` from the depths of its parts, which are made: the greatest of
-    /// them (0 for none), one more for a pending thunk.
-    fn depth_of(&self, heap: &Heap, id: usize) -> usize {
-        let mut m = 0;
-        let mut k = 0;
-        let mut more = true;
-        while more {
-            match part(heap, id, k) {
-                Some(p) => {
-                    m = max(m, self.known(p));
-                    k += 1;
-                }
-                None => more = false,
-            }
-        }
-        match &heap.cells[id] {
-            Cell::Pending(_, _) => m + 1,
-            _ => m,
-        }
-    }
-
-    /// An entry, none made, for each of the first `n` cells that the table has none for.
-    fn grow(&mut self, n: usize) {
-        while self.depths.len() < n {
-            self.depths.push(None);
-        }
-    }
-
-    /// The depth of a value, thunk, instance or frame cell. The depths of the cells it reaches
-    /// that the table lacks are made first, the parts of a cell before the cell, with a stack: a
-    /// cell holds only ids of earlier cells, so the ids on the stack fall from the bottom to the
-    /// top, and the stack holds each id once. The depths made stay in the table.
-    pub fn depth(&mut self, heap: &Heap, id: usize) -> usize {
-        self.grow(heap.cells.len());
-        if self.depths[id].is_none() {
-            let mut stack = Vec::new();
-            stack.push(Visit { cell: id, next: 0 });
-            let mut top = 1;
-            while top > 0 {
-                let v = stack[top - 1];
-                match part(heap, v.cell, v.next) {
-                    Some(p) => {
-                        stack[top - 1] = Visit {
-                            cell: v.cell,
-                            next: v.next + 1,
-                        };
-                        if self.depths[p].is_none() {
-                            let w = Visit { cell: p, next: 0 };
-                            if top < stack.len() {
-                                stack[top] = w;
-                            } else {
-                                stack.push(w);
-                            }
-                            top += 1;
-                        }
-                    }
-                    None => {
-                        let d = self.depth_of(heap, v.cell);
-                        self.depths[v.cell] = Some(d);
-                        top -= 1;
-                    }
-                }
-            }
-        }
-        self.known(id)
-    }
-
-    /// The least depth of an outcome (`Outcome.DepthLE`): a violation 0, a value its depth.
-    pub fn outcome_depth(&mut self, heap: &Heap, o: Outcome) -> usize {
-        match o {
-            Outcome::Val(v) => self.depth(heap, v),
-            Outcome::Violation(_) => 0,
-        }
-    }
-
-    /// `Outcome.DepthLE limit o`.
-    pub fn within(&mut self, heap: &Heap, o: Outcome, limit: usize) -> bool {
-        self.outcome_depth(heap, o) <= limit
-    }
-}
-
-/// The `k`th of the cells whose depths make the depth of a value, thunk, instance or frame cell,
-/// none past the last: the ends of a range; the elements of a list; the values of a table (for
-/// each row an `Inst` cell of its instance, then the parts of its key); the instance of an
-/// instance value; the value of a ready thunk and the frame of a pending one; the thunks of the
-/// arguments of an instance; the instance of a frame, its rest and the thunk of its binder at a
-/// known position.
-fn part(heap: &Heap, id: usize, k: usize) -> Option<usize> {
-    match &heap.cells[id] {
-        Cell::PathEnd
-        | Cell::PathPush(_, _)
-        | Cell::Subject(_, _, _)
-        | Cell::Source(_, _)
-        | Cell::Violation(_) => {
-            panic!("BUG: only a value, a thunk, an instance or a frame has a depth")
-        }
-        Cell::Bool(_)
-        | Cell::Num(_)
-        | Cell::Radical(_, _)
-        | Cell::Pair(_, _)
-        | Cell::Amount(_, _)
-        | Cell::Text(_) => None,
-        Cell::Range(a, b) => {
-            if k == 0 {
-                Some(*a)
-            } else if k == 1 {
-                Some(*b)
-            } else {
-                None
-            }
-        }
-        Cell::List(s) => nth(heap.ids_of(*s), k),
-        Cell::Keyed(_, vs) => nth(heap.ids_of(*vs), k),
-        Cell::Inst(i) => only(*i, k),
-        Cell::Ready(v) => only(*v, k),
-        Cell::Pending(_, f) => only(*f, k),
-        Cell::Instance(_, _, s) => {
-            let args = heap.args_of(*s);
-            if k < args.len() {
-                Some(args[k].thunk)
-            } else {
-                None
-            }
-        }
-        Cell::FrameRoot(i, _) => only(*i, k),
-        Cell::Frame(i, _, b, rest) => {
-            if k == 0 {
-                Some(*i)
-            } else if k == 1 {
-                Some(*rest)
-            } else if k == 2 && b.position != 0 {
-                Some(b.thunk)
-            } else {
-                None
-            }
-        }
-    }
-}
-
-/// The `k`th id, none past the last.
-fn nth(ids: &[usize], k: usize) -> Option<usize> {
-    if k < ids.len() {
-        Some(ids[k])
-    } else {
-        None
-    }
-}
-
-/// The one part `x` at the position 0, none past it.
-fn only(x: usize, k: usize) -> Option<usize> {
-    if k == 0 {
-        Some(x)
-    } else {
-        None
-    }
-}
-
-impl Default for DepthTable {
-    fn default() -> DepthTable {
-        DepthTable::new()
-    }
-}
-
-fn max(a: usize, b: usize) -> usize {
-    if a < b {
-        b
-    } else {
-        a
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{has_present, is_rigid, DepthTable, IdSet, Parts, PlaceTable, Record, Rep};
+    use super::{has_present, is_rigid, IdSet, Parts, PlaceTable, Record, Rep};
     use crate::eval::cells::{
-        frame_extend, make_frame, make_instance, thunk_pending, thunk_ready, value_bool,
-        value_inst, value_list, value_num,
+        make_instance, thunk_ready, value_bool, value_inst, value_list, value_num,
     };
-    use crate::eval::heap::{Arg, Draft, Heap, ReqDraft, Row};
+    use crate::eval::heap::{Draft, Heap, ReqDraft};
     use crate::eval::outcome::{Outcome, Place};
     use crate::math::rationals::from_i64;
 
@@ -918,91 +765,5 @@ mod tests {
         t.set(a, r);
         assert!(t.record(a).global);
         assert!(!t.record(b).global);
-    }
-
-    #[test]
-    fn depths_follow_depth_le() {
-        let mut heap = Heap::new();
-        let mut depths = DepthTable::new();
-        let one = num(&mut heap, 1);
-        let ready = thunk_ready(&mut heap, one);
-        let i0 = make_instance(&mut heap, 0, 0, Vec::new());
-        let f0 = make_frame(&mut heap, i0, Some(1));
-        let p1 = thunk_pending(&mut heap, 5, f0);
-        let i1 = make_instance(
-            &mut heap,
-            0,
-            0,
-            vec![Arg {
-                label: 1,
-                thunk: p1,
-            }],
-        );
-        let f1 = make_frame(&mut heap, i1, Some(1));
-        let p2 = thunk_pending(&mut heap, 5, f1);
-        let l = value_list(&mut heap, vec![ready, p2]);
-        let iv = value_inst(&mut heap, i1);
-        // a binder at a known position counts, at the position 0 it does not
-        let g = frame_extend(&mut heap, f0, 9, p2, 1);
-        let g0 = frame_extend(&mut heap, f0, 9, p2, 0);
-        let p3 = thunk_pending(&mut heap, 5, g);
-        let p30 = thunk_pending(&mut heap, 5, g0);
-        let fin = violation(&mut heap, false);
-        let row = Row {
-            instance: i1,
-            key_start: 1,
-            key_len: 1,
-        };
-        // the values of a table: the instance of the row, then its key
-        let keyed = heap.intern(Draft::Keyed(&[row], &[iv, one]));
-        let keyed_list = heap.intern(Draft::Keyed(&[row], &[iv, l]));
-        // the instance and the key parts of the rows count
-        assert_eq!(depths.depth(&heap, keyed), 1);
-        assert_eq!(depths.depth(&heap, keyed_list), 2);
-        assert_eq!(depths.depth(&heap, one), 0);
-        assert_eq!(depths.depth(&heap, ready), 0);
-        assert_eq!(depths.depth(&heap, f0), 0);
-        assert_eq!(depths.depth(&heap, p1), 1);
-        assert_eq!(depths.depth(&heap, i1), 1);
-        assert_eq!(depths.depth(&heap, p2), 2);
-        assert_eq!(depths.depth(&heap, l), 2);
-        assert_eq!(depths.depth(&heap, iv), 1);
-        assert_eq!(depths.depth(&heap, g), 2);
-        assert_eq!(depths.depth(&heap, g0), 0);
-        assert_eq!(depths.depth(&heap, p3), 3);
-        assert_eq!(depths.depth(&heap, p30), 1);
-        assert_eq!(depths.outcome_depth(&heap, Outcome::Violation(fin)), 0);
-        assert!(depths.within(&heap, Outcome::Val(l), 2));
-        assert!(!depths.within(&heap, Outcome::Val(l), 1));
-        // cells added later get their depths when they are asked for
-        let r = heap.intern(Draft::Range(one, one));
-        assert_eq!(depths.depth(&heap, r), 0);
-    }
-
-    #[test]
-    fn a_depth_is_made_only_for_the_cells_asked_about() {
-        // the heap may hold a cell that stands for nothing, such as a range whose ends are the
-        // empty path; a depth asked about cells that do not reach it is made without it
-        let mut heap = Heap::new();
-        let nothing = heap.intern(Draft::Range(0, 0));
-        let one = num(&mut heap, 1);
-        let t = thunk_ready(&mut heap, one);
-        let l = value_list(&mut heap, vec![t, t]);
-        let mut depths = DepthTable::new();
-        assert!(depths.within(&heap, Outcome::Val(l), 0));
-        assert_eq!(depths.depths[nothing], None);
-        assert_eq!(depths.depths[0], None);
-        assert_eq!(depths.depths[l], Some(0));
-        assert_eq!(depths.depths[t], Some(0));
-        assert_eq!(depths.depths[one], Some(0));
-    }
-
-    #[test]
-    #[should_panic(expected = "BUG: only a value, a thunk, an instance or a frame has a depth")]
-    fn a_reached_cell_that_stands_for_nothing_is_a_bug() {
-        let mut heap = Heap::new();
-        let nothing = heap.intern(Draft::Range(0, 0));
-        let mut depths = DepthTable::new();
-        depths.depth(&heap, nothing);
     }
 }

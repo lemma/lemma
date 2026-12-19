@@ -43,9 +43,9 @@ theorem size_exec_prefix (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo 
   rfl
 
 
-theorem rule_sizeOf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+theorem rule_sizeOf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
-    {ml ul : Nat} (henv : StepEnv ctx heap c L memo es)
+    {ml ul : Nat} (henv : StepEnv ctx heap c memo es)
     (hfr : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hex : ExprRep ctx.program.exprs.nodes.val place.expr.val (.sizeOf ml ul)) :
     S1Body ctx heap c memo es place ⟨Φ, .sizeOf ml ul⟩ := by

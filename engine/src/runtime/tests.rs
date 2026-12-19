@@ -15,10 +15,6 @@ use crate::verified::math::{
 };
 use crate::verified::plan::reports::{Rejection, Spot};
 
-pub(super) const HOST: Limits = Limits {
-    steps: 10000,
-    rows: 5,
-};
 const INCOME: usize = 10;
 const NET: usize = 11;
 const FIRST: usize = 20;
@@ -45,8 +41,6 @@ fn annotation(rank: usize, parts: &[usize]) -> AnnNode {
     AnnNode {
         rank,
         parts: parts.to_vec(),
-        length: 0,
-        total: 0,
         layer: 0,
     }
 }
@@ -121,10 +115,6 @@ pub(super) fn taxes() -> Artifact {
             sizes: vec![],
             unit_ranks: vec![],
         },
-        limits: Limits {
-            steps: 5000,
-            rows: 1,
-        },
     }
 }
 
@@ -145,7 +135,7 @@ fn amount(answer: &Answer, label: usize) -> crate::verified::math::rationals::Ra
 
 #[test]
 fn one_plan_reuses_only_program_data() {
-    let plan = taxes().load(HOST).expect("admitted tax program");
+    let plan = taxes().load().expect("admitted tax program");
     for income in [100, 50, 100] {
         let mut answer = plan.evaluate(earned(income)).expect("accepted income");
         assert_eq!(
@@ -156,7 +146,7 @@ fn one_plan_reuses_only_program_data() {
             small_integer(&amount(&answer, SECOND_NET)),
             Some(i128::from(income * 16 / 25))
         );
-        let steps = answer.explain(SECOND_NET).expect("second rule");
+        let steps = answer.explain(SECOND_NET).unwrap().expect("second rule");
         for application in ["first", "second"] {
             assert!(steps.iter().any(|e| {
                 let h = answer.heap();
@@ -165,7 +155,7 @@ fn one_plan_reuses_only_program_data() {
                     == Some(vec![Segment::Application(application.into())])
             }));
         }
-        let (needed, known) = answer.query(SECOND_NET).expect("second rule");
+        let (needed, known) = answer.query(SECOND_NET).unwrap().expect("second rule");
         assert!(known.spells(&key(FIRST)));
         assert!(!needed.spells(&key(FIRST)));
     }
@@ -178,7 +168,7 @@ fn one_plan_reuses_only_program_data() {
 
 #[test]
 fn opening_and_filling_a_requirement_are_independent_requests() {
-    let plan = taxes().load(HOST).expect("admitted tax program");
+    let plan = taxes().load().expect("admitted tax program");
     let mut open = plan.evaluate(Input::default()).expect("empty request");
     let Some(Outcome::Violation(id)) = open.outcome(SECOND_NET) else {
         panic!("missing income")
@@ -197,10 +187,10 @@ fn opening_and_filling_a_requirement_are_independent_requests() {
         path_segments(h, path).as_slice(),
         [Seg::Application(FIRST)]
     ));
-    let (needed, known) = open.query(SECOND_NET).expect("second rule");
+    let (needed, known) = open.query(SECOND_NET).unwrap().expect("second rule");
     assert!(needed.spells(&key(FIRST)));
     assert!(!known.spells(&key(FIRST)));
-    let Some(MustKeys::Keys(keys)) = open.must(SECOND_NET) else {
+    let Some(MustKeys::Keys(keys)) = open.must(SECOND_NET).unwrap() else {
         panic!("expected finite mandatory inputs")
     };
     assert_eq!(keys.len(), 1);
@@ -224,19 +214,16 @@ fn opening_and_filling_a_requirement_are_independent_requests() {
 fn rejects_broken_tables_before_planning() {
     let mut a = taxes();
     a.program.exprs.nodes[1] = Node::Append(1, 2);
-    assert!(matches!(a.load(HOST), Err(LoadError::Expression(1))));
+    assert!(matches!(a.load(), Err(LoadError::Expression(1))));
     let mut a = taxes();
     a.program.definitions[1].members[0].expr = usize::MAX;
-    assert!(matches!(
-        a.load(HOST),
-        Err(LoadError::Expression(usize::MAX))
-    ));
+    assert!(matches!(a.load(), Err(LoadError::Expression(usize::MAX))));
     let mut a = taxes();
     a.annotations.nodes[3].parts[0] = 3;
-    assert!(matches!(a.load(HOST), Err(LoadError::Annotation(3))));
+    assert!(matches!(a.load(), Err(LoadError::Annotation(3))));
     let mut a = taxes();
     a.annotations.members[0].definition = 77;
-    assert!(matches!(a.load(HOST), Err(LoadError::Representation(_))));
+    assert!(matches!(a.load(), Err(LoadError::Representation(_))));
 }
 
 #[test]
@@ -246,24 +233,24 @@ fn annotation_targets_are_scoped_sparse_and_unique() {
     sparse.annotations.members.remove(0);
     sparse.annotations.members.reverse();
     sparse
-        .load(HOST)
+        .load()
         .expect("an unannotated leaf has the default tree");
 
     let mut missing = taxes();
     missing.annotations.members.remove(1);
-    assert!(matches!(missing.load(HOST), Err(LoadError::Rejected(_))));
+    assert!(matches!(missing.load(), Err(LoadError::Rejected(_))));
 
     let mut duplicate = taxes();
     duplicate.annotations.members[0].definition = 2;
     assert!(matches!(
-        duplicate.load(HOST),
+        duplicate.load(),
         Err(LoadError::Representation("duplicate annotation target"))
     ));
 
     let mut invalid = taxes();
     invalid.annotations.members[0].root = invalid.annotations.nodes.len();
     assert!(matches!(
-        invalid.load(HOST),
+        invalid.load(),
         Err(LoadError::Representation("invalid annotation target"))
     ));
 
@@ -275,7 +262,7 @@ fn annotation_targets_are_scoped_sparse_and_unique() {
         root: 0,
     });
     assert!(matches!(
-        size.load(HOST),
+        size.load(),
         Err(LoadError::Representation("invalid annotation target"))
     ));
 
@@ -287,25 +274,16 @@ fn annotation_targets_are_scoped_sparse_and_unique() {
         rank: 1,
     });
     assert!(matches!(
-        rank.load(HOST),
+        rank.load(),
         Err(LoadError::Representation("invalid annotation target"))
     ));
 }
 
 #[test]
-fn host_policy_and_core_admission_are_both_required() {
-    for host in [
-        Limits {
-            steps: 4999,
-            ..HOST
-        },
-        Limits { rows: 0, ..HOST },
-    ] {
-        assert!(matches!(taxes().load(host), Err(LoadError::HostLimits)));
-    }
+fn core_admission_is_required() {
     let mut a = taxes();
     a.annotations.nodes[12].rank = 0;
-    let Err(LoadError::Rejected(reports)) = a.load(HOST) else {
+    let Err(LoadError::Rejected(reports)) = a.load() else {
         panic!("expected a ranking report")
     };
     assert!(reports.iter().any(|r| matches!(
@@ -316,7 +294,7 @@ fn host_policy_and_core_admission_are_both_required() {
 
 #[test]
 fn rejects_duplicate_sealed_and_unknown_inputs() {
-    let plan = taxes().load(HOST).expect("tax plan");
+    let plan = taxes().load().expect("tax plan");
     let mut input = earned(100);
     input.supply(key(FIRST), ReqVal::Num(from_i64(200)));
     assert!(matches!(
@@ -340,7 +318,7 @@ fn request_scratch_only_exposes_existing_paths_and_previous_values() {
             }
             input
         };
-        let (_, request, _) = input().finish().expect("distinct keys");
+        let (_, request) = input().finish().expect("distinct keys");
         assert_eq!(request.entries.len(), count);
         let mut invalid = input();
         invalid.entries.push((count, 0));
@@ -359,29 +337,19 @@ fn request_scratch_only_exposes_existing_paths_and_previous_values() {
 }
 
 #[test]
-fn request_references_and_expanded_size_are_checked() {
-    let plan = taxes().load(HOST).expect("tax plan");
+fn request_references_are_checked() {
+    let plan = taxes().load().expect("tax plan");
     let mut input = Input::default();
     input.supply(key(FIRST), ReqVal::Range(0, 0));
     assert!(matches!(
         plan.evaluate(input),
         Err(RequestError::InvalidValue(0))
     ));
-    let mut input = earned(1);
-    for i in 0..28 {
-        input.values.push(ReqVal::Range(i, i));
-    }
-    input.entries[0].1 = 28;
-    assert!(matches!(plan.evaluate(input), Err(RequestError::TooLarge)));
 }
 
 #[test]
-fn intake_uses_admitted_limit_and_keeps_shape_violations() {
-    let plan = taxes().load(HOST).expect("tax plan");
-    let mut input = Input::default();
-    input.values.push(ReqVal::Num(from_i64(100)));
-    input.supply(key(FIRST), ReqVal::List(vec![0, 0]));
-    assert!(matches!(plan.evaluate(input), Err(RequestError::Intake)));
+fn intake_keeps_shape_violations() {
+    let plan = taxes().load().expect("tax plan");
     let mut input = Input::default();
     input.supply(key(FIRST), ReqVal::Bool(true));
     let answer = plan.evaluate(input).expect("a shape mismatch is a result");
@@ -473,7 +441,7 @@ fn tax_sources() -> Sources {
 
 #[test]
 fn shared_tax_definitions_keep_distinct_caller_paths() {
-    let plan = taxes().load(HOST).expect("tax plan");
+    let plan = taxes().load().expect("tax plan");
     for (name, label) in [("first", FIRST), ("second", SECOND)] {
         let path = [
             Segment::Application(name.into()),
@@ -491,10 +459,7 @@ fn shared_tax_definitions_keep_distinct_caller_paths() {
     broken.sources.definitions[0]
         .applications
         .insert(FIRST, "second".into());
-    assert!(matches!(
-        broken.load(HOST),
-        Err(LoadError::Representation(_))
-    ));
+    assert!(matches!(broken.load(), Err(LoadError::Representation(_))));
     let mut broken = taxes();
     broken.sources.definitions[2]
         .members
@@ -502,17 +467,14 @@ fn shared_tax_definitions_keep_distinct_caller_paths() {
         .expect("net")
         .occurrences
         .pop();
-    assert!(matches!(
-        broken.load(HOST),
-        Err(LoadError::Representation(_))
-    ));
+    assert!(matches!(broken.load(), Err(LoadError::Representation(_))));
 }
 
 #[test]
 fn ranking_diagnostic_identifies_the_argument_occurrence() {
     let mut a = taxes();
     a.annotations.nodes[6].rank = 0;
-    let Err(LoadError::Rejected(reports)) = a.load(HOST) else {
+    let Err(LoadError::Rejected(reports)) = a.load() else {
         panic!("expected a ranking report")
     };
     let argument = location("annual_return.lemma", RETURN, "first_net");
@@ -562,12 +524,10 @@ fn payroll(fallback: bool) -> Artifact {
             root: 0,
         },
     ];
-    artifact.annotations.nodes.push(AnnNode {
-        length: 2,
-        total: 2,
-        ..annotation(usize::from(fallback), &parts)
-    });
-    artifact.limits.rows = 2;
+    artifact
+        .annotations
+        .nodes
+        .push(annotation(usize::from(fallback), &parts));
     let text = "spec payroll\ndata staff: list of tax";
     let span = location("payroll.lemma", text, text);
     artifact.sources.program = span.clone();
@@ -597,14 +557,14 @@ fn payroll(fallback: bool) -> Artifact {
 fn admission_locates_missing_list_fallback() {
     let artifact = payroll(false);
     let expected = artifact.sources.definitions[0].members[&STAFF].occurrences[0].clone();
-    assert!(matches!(artifact.admit(HOST),
+    assert!(matches!(artifact.admit(),
         Err(LoadError::MissingListFallback { definition: 0, label: STAFF, span }) if span == expected));
 }
 
 #[test]
 fn a_shared_definition_keeps_each_rows_income_separate() {
     let artifact = payroll(true);
-    let plan = artifact.load(HOST).expect("two staff rows");
+    let plan = artifact.load().expect("two staff rows");
     let mut input = Input::default();
     input.supply(vec![Seg::Label(STAFF)], ReqVal::Rows(2));
     for position in [1, 2] {
@@ -633,9 +593,9 @@ fn a_shared_definition_keeps_each_rows_income_separate() {
 fn portable_artifacts_require_compatibility_and_fresh_admission() {
     use serde_json::{json, Value};
     let bytes = taxes().into_bytes().expect("encode");
-    let decode = |b: &[u8]| ExecutionPlan::from_bytes(b, bytes.len() * 2, HOST);
+    let decode = |b: &[u8]| ExecutionPlan::from_bytes(b, bytes.len() * 2);
     assert!(matches!(
-        ExecutionPlan::from_bytes(&bytes, bytes.len() - 1, HOST),
+        ExecutionPlan::from_bytes(&bytes, bytes.len() - 1),
         Err(CodecError::TooLarge)
     ));
     assert!(matches!(
@@ -648,16 +608,12 @@ fn portable_artifacts_require_compatibility_and_fresh_admission() {
         decode(&serde_json::to_vec(&doc).expect("altered artifact"))
     };
     assert!(matches!(
-        change("/format", json!(2)),
+        change("/format", json!(1)),
         Err(CodecError::Compatibility)
     ));
     assert!(matches!(
         change("/core", json!("0.0.1")),
         Err(CodecError::Compatibility)
-    ));
-    assert!(matches!(
-        change("/rows", json!(6)),
-        Err(CodecError::Admission(LoadError::HostLimits))
     ));
     assert!(matches!(
         change("/expressions/2/Number/2", json!([])),
@@ -709,7 +665,7 @@ fn generated_change_inputs_are_private_even_with_physical_labels() {
         .get_mut(&INCOME)
         .unwrap()
         .name = "#change10".into();
-    let plan = art.load(HOST).expect("checked program");
+    let plan = art.load().expect("checked program");
     let path = vec![Seg::Application(FIRST), Seg::Label(INCOME)];
     let named = plan.caller_path(&path).expect("internal path");
     assert!(plan.key(&named).is_none());
@@ -732,7 +688,7 @@ fn a_history_marker_requires_a_boolean_default_and_a_replaceable_input() {
             .name = name.into();
         let bytes = art.into_bytes().expect("save");
         assert!(matches!(
-            ExecutionPlan::from_bytes(&bytes, bytes.len(), HOST),
+            ExecutionPlan::from_bytes(&bytes, bytes.len()),
             Err(CodecError::Admission(LoadError::Representation(
                 "invalid history supply marker"
             )))
@@ -751,7 +707,7 @@ fn written_row_selection_requires_a_matching_list_and_supply_marker() {
             .name = name.into();
         let bytes = art.into_bytes().expect("save");
         assert!(matches!(
-            ExecutionPlan::from_bytes(&bytes, bytes.len(), HOST),
+            ExecutionPlan::from_bytes(&bytes, bytes.len()),
             Err(CodecError::Admission(LoadError::Representation(
                 "invalid written row selection"
             )))
@@ -763,7 +719,7 @@ fn written_row_selection_requires_a_matching_list_and_supply_marker() {
 fn root_lookup_follows_declaration_order_across_completion() {
     let mut artifact = taxes();
     artifact.program.definitions[0].members.reverse();
-    let plan = artifact.load(HOST).expect("taxes with dependent rule first");
+    let plan = artifact.load().expect("taxes with dependent rule first");
     let mut answer = plan.evaluate(earned(100)).expect("accepted income");
     let check = |response: &Answer<'_>| {
         assert_eq!(small_integer(&amount(response, FIRST_NET)), Some(80));
@@ -772,7 +728,7 @@ fn root_lookup_follows_declaration_order_across_completion() {
     };
     check(&answer);
     assert!(!answer.total);
-    let (needed, known) = answer.query(SECOND_NET).expect("second rule");
+    let (needed, known) = answer.query(SECOND_NET).unwrap().expect("second rule");
     assert!(!needed.spells(&key(FIRST)));
     assert!(known.spells(&key(FIRST)));
     assert!(answer.total);
@@ -781,13 +737,14 @@ fn root_lookup_follows_declaration_order_across_completion() {
 
 #[test]
 fn inspecting_roots_extends_the_same_answer_once() {
-    let plan = taxes().load(HOST).expect("taxes");
+    let plan = taxes().load().expect("taxes");
     for income in [None, Some(100)] {
         let input = || income.map_or_else(Input::default, earned);
         let mut answer = plan.evaluate(input()).expect("root evaluation");
         let mut queried = plan.evaluate(input()).expect("second evaluation");
         queried
             .query(SECOND_NET)
+            .unwrap()
             .expect("dependencies before explanation");
         assert!(!answer.total);
         assert!(queried.total);
@@ -797,16 +754,22 @@ fn inspecting_roots_extends_the_same_answer_once() {
         };
         let before = root_id(&answer);
         let roots = answer.memo.entries.as_ptr();
-        let trace = answer.explain(SECOND_NET).expect("net trace");
+        let trace = answer.explain(SECOND_NET).unwrap().expect("net trace");
         assert!(!answer.total);
         assert_eq!(roots, answer.memo.entries.as_ptr());
         assert_eq!(before, root_id(&answer));
-        let full = queried.explain(SECOND_NET).expect("trace after query");
+        let full = queried
+            .explain(SECOND_NET)
+            .unwrap()
+            .expect("trace after query");
         assert_eq!(trace.len(), full.len());
-        let (needed, known) = answer.query(SECOND_NET).expect("net dependencies");
+        let (needed, known) = answer.query(SECOND_NET).unwrap().expect("net dependencies");
         assert!(answer.total);
         let memo = answer.memo.entries.as_ptr();
-        let repeated = answer.explain(SECOND_NET).expect("net trace after query");
+        let repeated = answer
+            .explain(SECOND_NET)
+            .unwrap()
+            .expect("net trace after query");
         assert_eq!(trace.len(), repeated.len());
         for (a, b) in trace.iter().zip(&repeated) {
             use crate::verified::eval::outcome::same_place;
@@ -826,21 +789,9 @@ fn inspecting_roots_extends_the_same_answer_once() {
 }
 
 #[test]
-fn root_replay_respects_the_initial_heap_ceiling() {
-    let charge = 16 + 4 * crate::verified::plan::bound::LONGEST as u64 + (1 << 29);
-    let entries = (INITIAL_CELLS / charge).min(3);
-    let at_limit = INITIAL_CELLS - entries * charge;
-    assert!(root_replay_fits(at_limit, entries));
-    assert!(!root_replay_fits(at_limit + 1, entries));
-    assert!(!root_replay_fits(at_limit, entries + 1));
-    assert!(!root_replay_fits(INITIAL_CELLS + 1, 0));
-    assert!(!root_replay_fits(1, u64::MAX));
-}
-
-#[test]
 fn deployed_plan_maps_names_to_exact_results_and_missing_sources() {
     let bytes = taxes().into_bytes().unwrap();
-    let plan = ExecutionPlan::from_bytes(&bytes, bytes.len(), HOST).unwrap();
+    let plan = ExecutionPlan::from_bytes(&bytes, bytes.len()).unwrap();
     assert_eq!(plan.label("second_net"), Some(SECOND_NET));
     let mut input = Input::default();
     assert_eq!(
@@ -851,15 +802,15 @@ fn deployed_plan_maps_names_to_exact_results_and_missing_sources() {
         .set(&plan, "first.income", ReqVal::Num(from_i64(1)))
         .unwrap();
     let mut answer = plan.evaluate(input).unwrap();
-    assert!(answer.get("unknown").is_none());
-    let Some(ResultValue::Value(Value::Number(net))) = answer.get("second_net") else {
+    assert!(answer.get("unknown").unwrap().is_none());
+    let Some(ResultValue::Value(Value::Number(net))) = answer.get("second_net").unwrap() else {
         panic!("expected the second tax result")
     };
     assert!(!net.is_negative());
     assert_eq!(net.numerator().limbs, [16]);
     assert_eq!(net.denominator().limbs, [25]);
     let mut missing = plan.evaluate(Input::default()).unwrap();
-    let Some(ResultValue::Violation(sources)) = missing.get("second_net") else {
+    let Some(ResultValue::Violation(sources)) = missing.get("second_net").unwrap() else {
         panic!("expected missing income")
     };
     assert_eq!(sources.len(), 1);

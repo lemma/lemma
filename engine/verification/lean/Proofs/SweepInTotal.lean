@@ -3,7 +3,7 @@ public import Proofs.PlacedLaw
 public import Specification.Link.Answering
 
 /-! Every place that has an entry in an answer for the swept places has one in an answer for every
-place of the request (`SweepInTotal`): a swept place is a place of the request, and so is every place
+place of the request (`sweep_placed_total`): a swept place is a place of the request, and so is every place
 that one reads, by the outcomes and the reads that every answer gives a place (`Determinism`). -/
 
 @[expose] public section
@@ -14,7 +14,7 @@ variable {c : Ctx} {es T : List Entry} {n : Nat}
 
 /-- A place of the request has, in an answer for every place of the request, the outcome that another
 answer gives it. -/
-theorem total_agree (hdet : Determinism c) (hA : IsAnswer c es) (hL : TotalLaw c n T) {π : Place}
+theorem total_agree (hdet : Determinism c) (hA : IsAnswer c es) (hL : TotalLaw c T) {π : Place}
     {o : Outcome} (hp : Placed c (Memo.ofEntries T) π) (ho : Memo.ofEntries es π = some o) :
     Memo.ofEntries T π = some o := by
   obtain ⟨e', he', hp'⟩ := hL.2.1 π hp
@@ -29,7 +29,7 @@ mutual
 
 /-- A swept place of an answer is a place of the request of an answer for every place of the
 request. -/
-theorem Swept.placed_total (hdet : Determinism c) (hA : IsAnswer c es) (hL : TotalLaw c n T)
+theorem Swept.placed_total (hdet : Determinism c) (hA : IsAnswer c es) (hL : TotalLaw c T)
     {π : Place} (h : Swept c (Memo.ofEntries es) π) : Placed c (Memo.ofEntries T) π :=
   match π, h with
   | _, .root hr => .root hr
@@ -38,7 +38,7 @@ theorem Swept.placed_total (hdet : Determinism c) (hA : IsAnswer c es) (hL : Tot
     .list h1 (total_agree hdet hA hL h1 hv) ht he
   | _, .inst _ hv hj hD hm => .inst (SweptValue.placed_total hdet hA hL hv) hj hD hm
 
-theorem SweptValue.placed_total (hdet : Determinism c) (hA : IsAnswer c es) (hL : TotalLaw c n T)
+theorem SweptValue.placed_total (hdet : Determinism c) (hA : IsAnswer c es) (hL : TotalLaw c T)
     {v : Value} (h : SweptValue c (Memo.ofEntries es) v) : PlacedValue c (Memo.ofEntries T) v :=
   match v, h with
   | _, .place hπ hv =>
@@ -51,8 +51,8 @@ end
 
 /-- Every entry of an answer for the swept places is for a place of the request of an answer for
 every place of the request. -/
-theorem sweep_placed_total (hdet : Determinism c) {m : Nat} (hS : SweepLaw c m es)
-    (hL : TotalLaw c n T) : ∀ e ∈ es, Placed c (Memo.ofEntries T) e.place := by
+theorem sweep_placed_total (hdet : Determinism c) (hS : SweepLaw c es)
+    (hL : TotalLaw c T) : ∀ e ∈ es, Placed c (Memo.ofEntries T) e.place := by
   have key : ∀ k i e, es.length - i ≤ k → es[i]? = some e →
       Placed c (Memo.ofEntries T) e.place := by
     intro k
@@ -63,7 +63,7 @@ theorem sweep_placed_total (hdet : Determinism c) {m : Nat} (hS : SweepLaw c m e
       omega
     | succ k ih =>
       intro i e hk he
-      rcases hS.2.2.2 i e he with hp | ⟨j, e1, e2, hij, h1, h2, hr⟩
+      rcases hS.2.2 i e he with hp | ⟨j, e1, e2, hij, h1, h2, hr⟩
       · exact hp.placed_total hdet hS.1 hL
       · have h1' : e1 = e := by rw [he] at h1; exact (Option.some.inj h1).symm
         subst h1'
@@ -81,15 +81,3 @@ theorem sweep_placed_total (hdet : Determinism c) {m : Nat} (hS : SweepLaw c m e
   exact key es.length i _ (by omega) (List.getElem?_eq_getElem hi)
 
 end Lemma.Ir
-
-namespace Lemma.Link
-
-open Lemma.Ir
-
-/-- Every place that has an entry in an answer for the swept places has one in an answer for every
-place of the request. -/
-theorem sweepInTotal : SweepInTotal := by
-  intro c A L es T _ hSw hT π ⟨e, he, hp⟩
-  exact hp ▸ hT.2.1 _ (sweep_placed_total (determinism c) hSw hT e he)
-
-end Lemma.Link

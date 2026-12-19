@@ -1,7 +1,7 @@
 module
 
 public import Specification.Ir.QueryMeasure
-public import Proofs.BoundTotalsStatic
+public import Proofs.RankParts
 
 /-! The occurrences of a place tied to its frame (`Ranked`): an occurrence with the ranks of the
 operands of the list operators around it, and those operators themselves, so that the occurrences of
@@ -13,9 +13,9 @@ namespace Lemma.Ir
 
 open Classical
 
-theorem OccR.toOcc {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
+theorem OccR.toOcc {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow e a) : Occ P A d Γ ns e a := by
+    (h : OccR P A d Γ ops oe ow e a) : Occ P A d Γ e a := by
   induction h with
   | member hD hm => exact Occ.member hD hm
   | size hD ht hr => exact Occ.size hD ht hr
@@ -26,16 +26,16 @@ theorem OccR.toOcc {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : 
   | fallback _ hp ih => exact Occ.fallback ih hp
 
 /-- The operators of the scope are as many as its binders, and the ranks of their operands. -/
-theorem OccR.lengths {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
+theorem OccR.lengths {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow e a) : ops.length = ns.length ∧ oe.length = ns.length := by
+    (h : OccR P A d Γ ops oe ow e a) : ops.length = Γ.binders.length ∧ oe.length = Γ.binders.length := by
   induction h with
   | member => simp
   | size => simp
   | sizeOf => simp
   | part _ _ _ _ ih => exact ih
   | operand _ _ _ ih => exact ih
-  | body _ _ _ _ _ _ ih => simp [ih.1, ih.2]
+  | body _ _ _ _ _ _ ih => simp [Scope.push, ih.1, ih.2]
   | fallback _ _ ih => exact ih
 
 /-- A part of a ranked expression that has no body and is no `given` is ranked, below it, in the
@@ -114,8 +114,8 @@ theorem Ranked.fallback {P : Program} {A : Annotations} {Γ : Scope} {ops : List
 
 /-- An occurrence in a ranked program is ranked, with the operands of its operators. -/
 theorem OccR.ranked {P : Program} {A : Annotations} (hR : RankedProgram P A) {d : Nat} {Γ : Scope}
-    {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow e a) : Ranked P A Γ ops e a := by
+    {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
+    (h : OccR P A d Γ ops oe ow e a) : Ranked P A Γ ops e a := by
   induction h with
   | member hD hm =>
     exact (hR _ _ hD).1 _ (Definition.mem_roots.mpr (Or.inl ⟨_, hm, rfl⟩))
@@ -181,9 +181,9 @@ theorem Ranked.exists_part {P : Program} {A : Annotations} {Γ : Scope} {ops : L
     (List.getElem?_eq_getElem hi')).1⟩
 
 /-- The scope of an occurrence is that of its definition. -/
-theorem OccR.definition {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
+theorem OccR.definition {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow e a) : Γ.definition = d := by
+    (h : OccR P A d Γ ops oe ow e a) : Γ.definition = d := by
   induction h with
   | member => rfl
   | size => rfl
@@ -205,11 +205,11 @@ theorem Ranked.name_inv {P : Program} {A : Annotations} {Γ : Scope} {ops : List
 
 /-- The nearest operator of an occurrence is an occurrence one scope out, and the operand of its
 evidence has the rank and the layer that the occurrence has first among its operands. -/
-theorem OccR.nearest {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
+theorem OccR.nearest {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow e a) {op : Expr} {oe' : List Expr} (hoe : oe = op :: oe') :
-    ∃ (Γ' : Scope) (ns' : List Nat) (ops' : List (Nat × Nat)) (a_op al ab : Ann) (l b : Expr),
-      OccR P A d Γ' ns' ops' oe' ow op a_op ∧ op.bodyOp? = some (l, b) ∧
+    (h : OccR P A d Γ ops oe ow e a) {op : Expr} {oe' : List Expr} (hoe : oe = op :: oe') :
+    ∃ (Γ' : Scope) (ops' : List (Nat × Nat)) (a_op al ab : Ann) (l b : Expr),
+      OccR P A d Γ' ops' oe' ow op a_op ∧ op.bodyOp? = some (l, b) ∧
       a_op.parts = [al, ab] ∧ ops = (al.rank, al.layer) :: ops' := by
   induction h generalizing oe' op with
   | member => simp at hoe
@@ -220,34 +220,34 @@ theorem OccR.nearest {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns 
   | body ho hb hp _ _ _ _ =>
     simp only [List.cons.injEq] at hoe
     obtain ⟨rfl, rfl⟩ := hoe
-    exact ⟨_, _, _, _, _, _, _, _, ho, hb, hp, rfl⟩
+    exact ⟨_, _, _, _, _, _, _, ho, hb, hp, rfl⟩
   | fallback _ _ ih => exact ih hoe
 
 /-- The `k`-th operator of an occurrence is an occurrence in the scope outside it, with the rank and
 layer of its operand at the `k`-th place of the operands. -/
 theorem OccR.operatorAt {P : Program} {A : Annotations} :
-    ∀ (k : Nat) {d : Nat} {Γ : Scope} {ns : List Nat} {ops : List (Nat × Nat)} {oe : List Expr}
-      {ow : Option Nat} {e : Expr} {a : Ann} (_ : OccR P A d Γ ns ops oe ow e a) {op : Expr},
+    ∀ (k : Nat) {d : Nat} {Γ : Scope} {ops : List (Nat × Nat)} {oe : List Expr}
+      {ow : Option Nat} {e : Expr} {a : Ann} (_ : OccR P A d Γ ops oe ow e a) {op : Expr},
       oe[k]? = some op →
-      ∃ (Γ' : Scope) (ns' : List Nat) (ops' : List (Nat × Nat)) (a_op al ab : Ann) (l b : Expr),
-        OccR P A d Γ' ns' ops' (oe.drop (k + 1)) ow op a_op ∧ op.bodyOp? = some (l, b) ∧
+      ∃ (Γ' : Scope) (ops' : List (Nat × Nat)) (a_op al ab : Ann) (l b : Expr),
+        OccR P A d Γ' ops' (oe.drop (k + 1)) ow op a_op ∧ op.bodyOp? = some (l, b) ∧
         a_op.parts = [al, ab] ∧ ops[k]? = some (al.rank, al.layer)
-  | 0, _, _, _, _, oe, _, _, _, h, op, hk => by
+  | 0, _, _, _, oe, _, _, _, h, op, hk => by
     cases oe with
     | nil => simp at hk
     | cons x tl =>
       simp only [List.getElem?_cons_zero, Option.some.injEq] at hk
       subst hk
-      obtain ⟨Γ', ns', ops', a_op, al, ab, l, b, h1, h2, h3, h4⟩ := h.nearest rfl
-      exact ⟨Γ', ns', ops', a_op, al, ab, l, b, h1, h2, h3, by simp [h4]⟩
-  | k + 1, _, _, _, _, oe, _, _, _, h, op, hk => by
+      obtain ⟨Γ', ops', a_op, al, ab, l, b, h1, h2, h3, h4⟩ := h.nearest rfl
+      exact ⟨Γ', ops', a_op, al, ab, l, b, h1, h2, h3, by simp [h4]⟩
+  | k + 1, _, _, _, oe, _, _, _, h, op, hk => by
     cases oe with
     | nil => simp at hk
     | cons x tl =>
       simp only [List.getElem?_cons_succ] at hk
-      obtain ⟨Γ', ns', ops', a_op, al, ab, l, b, h1, h2, h3, h4⟩ := h.nearest rfl
-      obtain ⟨Γ'', ns'', ops'', a_op', al', ab', l', b', g1, g2, g3, g4⟩ := OccR.operatorAt k h1 hk
-      exact ⟨Γ'', ns'', ops'', a_op', al', ab', l', b', g1, g2, g3, by simp [h4, g4]⟩
+      obtain ⟨Γ', ops', a_op, al, ab, l, b, h1, h2, h3, h4⟩ := h.nearest rfl
+      obtain ⟨Γ'', ops'', a_op', al', ab', l', b', g1, g2, g3, g4⟩ := OccR.operatorAt k h1 hk
+      exact ⟨Γ'', ops'', a_op', al', ab', l', b', g1, g2, g3, by simp [h4, g4]⟩
 
 /-- A binder is not below its list operand. -/
 theorem Ranked.binder_inv {P : Program} {A : Annotations} {Γ : Scope} {ops : List (Nat × Nat)}
@@ -314,13 +314,13 @@ theorem Ranked.unit_inv {P : Program} {A : Annotations} {Γ : Scope} {ops : List
   | keyed hx => simp at hx
 
 /-- An occurrence in no list operator is in the scope of its definition with no binders. -/
-theorem OccR.root_scope {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
+theorem OccR.root_scope {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow e a) (hoe : oe = []) : Γ.binders = [] ∧ ns = [] := by
+    (h : OccR P A d Γ ops oe ow e a) (hoe : oe = []) : Γ.binders = [] := by
   induction h with
-  | member => exact ⟨rfl, rfl⟩
-  | size => exact ⟨rfl, rfl⟩
-  | sizeOf => exact ⟨rfl, rfl⟩
+  | member => rfl
+  | size => rfl
+  | sizeOf => rfl
   | part _ _ _ _ ih => exact ih hoe
   | operand _ _ _ ih => exact ih hoe
   | body => simp at hoe
@@ -328,13 +328,13 @@ theorem OccR.root_scope {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {
 
 /-- The nearest operator of an occurrence is an occurrence one scope out, and the scope of the
 occurrence has a binder of the type of an element of its operand. -/
-theorem OccR.nearest' {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
+theorem OccR.nearest' {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow e a) {op : Expr} {oe' : List Expr} (hoe : oe = op :: oe') :
-    ∃ (Γ' : Scope) (ns' : List Nat) (ops' : List (Nat × Nat)) (a_op al ab : Ann) (l b : Expr)
-      (E : Elem), OccR P A d Γ' ns' ops' oe' ow op a_op ∧ op.bodyOp? = some (l, b) ∧
+    (h : OccR P A d Γ ops oe ow e a) {op : Expr} {oe' : List Expr} (hoe : oe = op :: oe') :
+    ∃ (Γ' : Scope) (ops' : List (Nat × Nat)) (a_op al ab : Ann) (l b : Expr)
+      (E : Elem), OccR P A d Γ' ops' oe' ow op a_op ∧ op.bodyOp? = some (l, b) ∧
       a_op.parts = [al, ab] ∧ ops = (al.rank, al.layer) :: ops' ∧ Γ = Γ'.push (.elem E) ∧
-      ns = 0 :: ns' ∧ Typed P Γ' l (.list E) := by
+      Typed P Γ' l (.list E) := by
   induction h generalizing oe' op with
   | member => simp at hoe
   | size => simp at hoe
@@ -344,7 +344,7 @@ theorem OccR.nearest' {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns
   | body ho hb hp hT _ _ _ =>
     simp only [List.cons.injEq] at hoe
     obtain ⟨rfl, rfl⟩ := hoe
-    exact ⟨_, _, _, _, _, _, _, _, _, ho, hb, hp, rfl, rfl, rfl, hT⟩
+    exact ⟨_, _, _, _, _, _, _, _, ho, hb, hp, rfl, rfl, hT⟩
   | fallback _ _ ih => exact ih hoe
 
 end Lemma.Ir

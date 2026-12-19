@@ -448,8 +448,50 @@ rule out: (exp(log(5))) + 0
     let root = graph.root().expect("rule");
     assert_eq!(root.member.as_deref(), Some("out"));
     assert_eq!(graph.body(), "exp log 5 + 0");
-    assert_eq!(out.format(), Some("5"));
-    assert_eq!(reads(graph, root)[0], ("exp log 5", Some("5")));
+    // `log` and `exp` each round to 28 decimals, so the result is not the fraction 5.
+    assert_eq!(out.format(), Some("4.9999999999999999999999999999"));
+    assert_eq!(
+        reads(graph, root)[0],
+        ("exp log 5", Some("4.9999999999999999999999999999"))
+    );
+}
+
+#[test]
+fn nested_exponential_retains_both_authored_calls() {
+    let answer = document::evaluate(
+        r#"
+spec nested_identity
+rule out: (exp(log(5))) + 0
+"#,
+        "nested_identity",
+    );
+    let graph = answer["out"].explain();
+    let sum = graph.root().expect("rule");
+    assert_eq!(sum.op, "add");
+    let &[exponential, zero] = sum.reads.as_slice() else {
+        panic!("the sum must read the exponential and the literal")
+    };
+    assert_eq!(graph[zero].op, "number");
+    assert_eq!(graph[zero].expression, "0");
+    assert_eq!(graph[exponential].op, "exp");
+    assert_eq!(graph[exponential].expression, "exp log 5");
+    let &[logarithm] = graph[exponential].reads.as_slice() else {
+        panic!("the exponential must read the logarithm")
+    };
+    assert_eq!(graph[logarithm].op, "log");
+    assert_eq!(graph[logarithm].expression, "log 5");
+    let &[argument] = graph[logarithm].reads.as_slice() else {
+        panic!("the logarithm must read its argument")
+    };
+    assert_eq!(graph[argument].op, "number");
+    assert!(graph[argument].value().unwrap() == rust_decimal::Decimal::from(5));
+    assert_eq!(
+        graph
+            .iter()
+            .filter(|step| matches!(step.op.as_str(), "exp" | "log"))
+            .count(),
+        2
+    );
 }
 
 #[test]

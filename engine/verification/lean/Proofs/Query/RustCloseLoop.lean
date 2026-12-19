@@ -27,7 +27,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma
   Lemma.Ir.FramesSitedProof
 
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {w : World} {A : Annotations}
-  {L : Limits} {wid : Bool}
+  {wid : Bool}
 
 /-- A machine with fewer pairs on its work list keeps the representation. -/
 theorem machRep_work {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {ps : List Place}

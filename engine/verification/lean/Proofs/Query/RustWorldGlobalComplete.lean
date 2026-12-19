@@ -1,6 +1,6 @@
 module
 public import Proofs.Query.RustWorldGlobalSound
-public import Proofs.Room.U8AppAgree
+public import Proofs.Sites.U8AppAgree
 
 /-! Toward the completeness of a finished global walk (`GlobalRead ->
 GlobalsHold`). A step of the model from a walked instance (at an application that leads to a unit,
@@ -20,7 +20,7 @@ namespace Lemma.Link.QueryWorld
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Link.QueryTable
   Lemma.Link.QueryCanon Lemma.Link.RoomUnit Lemma.Ir.Hnf
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- A step of the model from the instance `I` of the definition `D` to `J` reading `ρ` that the walk
 takes: at an application whose definition leads to a unit (`AppliesLead`), reading its place, or at

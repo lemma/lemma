@@ -37,7 +37,7 @@ theorem Tt_dim_length {l : List (Usize × I64)} {d : Dimension} (h : DimListRep 
     intro x hx
     simp only [List.mem_toFinset, List.mem_map] at hx
     obtain ⟨p, hp, rfl⟩ := hx
-    exact Finset.mem_range.mpr (h.2.1 p hp).1
+    exact Finset.mem_range.mpr (lt_of_lt_of_le (h.2.1 p hp).1 (Nat.min_le_left _ _))
   have := Finset.card_le_card hsub
   rw [List.toFinset_card_of_nodup hnd] at this
   simpa using this

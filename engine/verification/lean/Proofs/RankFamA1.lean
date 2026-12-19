@@ -59,7 +59,7 @@ theorem frameClosed_mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop}
 theorem frameRk_tiedTy {c : Ctx} {A : Annotations} {Φ : Frame} (h : FrameRk c A Φ) (x : Expr) :
     TiedTy c A ⟨Φ, x⟩ := by
   obtain ⟨S, hS, hc⟩ := h
-  exact fun x' d Γ ns ops a hd hocc => (hc Φ hS).2.2.2.2.2.2.2 x' d Γ ns ops a hd hocc
+  exact fun x' d Γ ops a hd hocc => (hc Φ hS).2.2.2.2.2.2.2 x' d Γ ops a hd hocc
 
 theorem frameRk_instReq {c : Ctx} {A : Annotations} {Φ : Frame} (h : FrameRk c A Φ) :
     InstReq c Φ.instance := by
@@ -67,7 +67,7 @@ theorem frameRk_instReq {c : Ctx} {A : Annotations} {Φ : Frame} (h : FrameRk c 
   exact (hc Φ hS).2.2.2.2.1
 
 theorem frameRk_instTy {c : Ctx} {A : Annotations} {Φ : Frame} (h : FrameRk c A Φ) :
-    InstTyFor .structural c.prog A Φ.instance := by
+    InstTy c.prog A Φ.instance := by
   obtain ⟨S, hS, hc⟩ := h
   exact (hc Φ hS).2.2.2.2.2.1
 
@@ -107,9 +107,9 @@ theorem rankV_violation {c : Ctx} {A : Annotations} {π : Place} {S : List Sourc
 
 /-! ## Frames of no binders -/
 
-theorem occR_noBinders {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
+theorem occR_noBinders {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
     {ops : List (Nat × Nat)} {oe : List Expr} {ow : Option Nat} {e : Expr} {a : Ann}
-    (h : OccR P A d Γ ns ops oe ow e a) : Γ.binders.length = oe.length := by
+    (h : OccR P A d Γ ops oe ow e a) : Γ.binders.length = oe.length := by
   induction h with
   | member => rfl
   | size => rfl
@@ -121,19 +121,17 @@ theorem occR_noBinders {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {n
 
 /-- A frame of no binders of a well-typed instance is typed in the scope of every occurrence. -/
 theorem frameTy_noBinders {c : Ctx} {A : Annotations} {Φ : Frame} (hb : Φ.bound = [])
-    (hi : InstTyFor .structural c.prog A Φ.instance) :
-    ∀ (x : Expr) (d : Nat) (Γ : Scope) (ns : List Nat) (ops : List (Nat × Nat)) (a : Ann),
+    (hi : InstTy c.prog A Φ.instance) :
+    ∀ (x : Expr) (d : Nat) (Γ : Scope) (ops : List (Nat × Nat)) (a : Ann),
       d = Φ.instance.definition →
-      OccR c.prog A d Γ ns ops Φ.operators Φ.owner x a → FrameTyFor .structural c.prog A Φ Γ ns := by
-  intro x d Γ ns ops a hd hocc
+      OccR c.prog A d Γ ops Φ.operators Φ.owner x a → FrameTy c.prog A Φ Γ := by
+  intro x d Γ ops a hd hocc
   have h1 := occR_noBinders hocc
   have h2 := hocc.lengths
   have hop : Φ.operators = [] := by simp [Frame.operators, hb]
   simp only [hop, List.length_nil] at h1 h2
   have hΓ : Γ.binders = [] := List.length_eq_zero_iff.mp h1
-  have hns : ns = [] := List.length_eq_zero_iff.mp (by omega)
-  subst hns
-  refine FrameTy.mk (by simp [hΓ]) hi ?_ (by simp [Frame.binders, hb, hΓ]) (by simp [hΓ]) ?_
+  refine FrameTy.mk (by simp [hΓ]) hi ?_ (by simp [Frame.binders, hb, hΓ]) ?_
   · rw [← hd]
     exact hocc.definition.symm
   · simp [Frame.binders, hb]
@@ -146,7 +144,7 @@ theorem sizeFrame_closed {c : Ctx} {A : Annotations} {S : Frame → Prop} {j : I
         r' < (A.member j.definition l).rank)
     (h4 : ∀ (l : Nat) (fb : Option Expr) (v : Value), j.argument l = some (.ready v) →
       ValRk c A S ⟨j.frame l, .given l fb⟩ v)
-    (h5 : InstReq c j) (h6 : InstTyFor .structural c.prog A j)
+    (h5 : InstReq c j) (h6 : InstTy c.prog A j)
     (h7 : ∀ d, c.evidence.site j.path = some d → d = j.definition) :
     FrameClosed c A S j.sizeFrame :=
   ⟨fun k e' Φ' hk => by simp [Frame.binders, Instance.sizeFrame, Frame.bound] at hk,
@@ -176,7 +174,7 @@ theorem rankFam_size : RankFam Fam.size := by
   cases e <;> simp only [Fam.size] at hF
   rename_i m u
   obtain ⟨hG, -, -, hR⟩ := hπ
-  rcases hG with ⟨d, Γ, a, ns, -, -, T, hT⟩ | ⟨m', u', j, hp, hj, -⟩
+  rcases hG with ⟨d, Γ, a, -, -, T, hT⟩ | ⟨m', u', j, hp, hj, -⟩
   · exact absurd trivial (Typed.not_sizeOf hT)
   · obtain rfl : Φ = j.sizeFrame := (Place.mk.inj hp).1
     cases hstep with
@@ -185,9 +183,9 @@ theorem rankFam_size : RankFam Fam.size := by
       · intro r hr
         simp only [List.mem_singleton] at hr
         subst hr
-        refine ⟨Or.inl (sizeRow_framed (L := ⟨0,0⟩) (infraFor .structural) hS hj hD he), ?_, frameRk_tiedTy hR _, hR⟩
+        refine ⟨Or.inl (sizeRow_framed (infra) hS hj hD he), ?_, frameRk_tiedTy hR _, hR⟩
         obtain ⟨t, ht, row, hr, rfl, rfl, rfl⟩ := Definition.size_mem he
-        have hocc : OccR c.prog A j.definition ⟨j.definition, []⟩ [] []
+        have hocc : OccR c.prog A j.definition ⟨j.definition, []⟩ []
             j.sizeFrame.operators j.sizeFrame.owner row.size
             (A.size j.definition t.measure row.name) := OccR.size hD ht hr
         exact ⟨_, _, Ctx.tied_of_occ (c := c) (A := A) (π := ⟨j.sizeFrame, row.size⟩)

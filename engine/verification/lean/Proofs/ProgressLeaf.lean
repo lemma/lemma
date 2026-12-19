@@ -37,7 +37,7 @@ theorem stepG_leaf {Rd : Place → Prop} {Φ : Frame} {e : Expr} (hf : Fam.leaf 
   | _ => exact hf.elim
 
 theorem stepEx_leaf (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
+    {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ a T)
     (hf : Fam.leaf e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have G := E.reads hπ h
   subst hπ
@@ -57,7 +57,7 @@ theorem stepG_apply {Rd : Place → Prop} {Φ : Frame} {e : Expr} (hf : Fam.appl
   | _ => exact hf.elim
 
 theorem stepEx_apply (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
+    {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ a T)
     (hf : Fam.apply e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   subst hπ
   cases e with
@@ -108,14 +108,14 @@ theorem stepG_read {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
   | _ => exact hf.elim
 
 theorem stepEx_read (E : PEnvB c A Lower Fr Inv π M) {Φ : Frame} {e : Expr} {d : Nat} {Γ : Scope}
-    {ns : List Nat} {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ ns a T)
+    {a : Ann} {T : Ty} (hπ : π = ⟨Φ, e⟩) (h : At c A Φ e d Γ a T)
     (hf : Fam.read e) : ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
   have G := E.reads hπ h
   subst hπ
   exact stepG_read G hf
 
-theorem magnitude_of_sizeTy {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {m n : Nat}
-    (h : ValTyFor .structural P A Φ v (P.sizeTy m) n) : ∃ q, v.magnitude = some q := by
+theorem magnitude_of_sizeTy {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {m : Nat}
+    (h : ValTy P A Φ v (P.sizeTy m)) : ∃ q, v.magnitude = some q := by
   unfold Program.sizeTy at h
   split at h <;> cases h with
   | scalar h => cases v <;> simp_all [Value.OfElem, Value.magnitude, Value.countMagnitude]
@@ -145,7 +145,7 @@ theorem stepG_sizeOf {Rd : Place → Prop} {j : Instance} {m u : Nat}
 /-- The place of the size of a unit. It has a step when the table of the definition of the instance
 has the unit (`hsz`): the framed places of sizes (`FramedG`) do not say so. -/
 theorem stepEx_sizeOf (E : PEnvB c A Lower Fr Inv π M) {j : Instance} {m u : Nat}
-    (hπ : π = ⟨j.sizeFrame, .sizeOf m u⟩) (hj : InstTyFor .structural c.prog A j)
+    (hπ : π = ⟨j.sizeFrame, .sizeOf m u⟩) (hj : InstTy c.prog A j)
     (hsz : ∃ (D : Definition) (e : Expr), c.prog.definitions[j.definition]? = some D ∧
       D.size m u = some e) :
     ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π ∧ Fr r := by
@@ -154,12 +154,12 @@ theorem stepEx_sizeOf (E : PEnvB c A Lower Fr Inv π M) {j : Instance} {m u : Na
   have hlow := E.spec.sizeRow j m u D e M E.inv E.minv hj hD he
   obtain ⟨t, r, ht, hr, hm, hu, rfl⟩ := Definition.size_spec he
   subst hm hu
-  have hocc : Occ c.prog A j.definition ⟨j.definition, []⟩ [] r.size
+  have hocc : Occ c.prog A j.definition ⟨j.definition, []⟩ r.size
       (A.size j.definition t.measure r.name) := Occ.size hD ht hr
   have hty := ((E.setup.typed.2.2 _ D hD).2.2 t ht r hr).1
-  have hF := ((infraFor .structural).frameOfInstance c.prog A j hj).2
-  obtain ⟨oe, hoe, hok⟩ := E.get (FramedG.of_typed ⟨_, _, _, _, hF, hocc, _, hty⟩) hlow.2 hlow.1
-  have hv := hok.1 _ _ _ _ _ hF hocc hty
+  have hF := ((infra).frameOfInstance c.prog A j hj).2
+  obtain ⟨oe, hoe, hok⟩ := E.get (FramedG.of_typed ⟨_, _, _, hF, hocc, _, hty⟩) hlow.2 hlow.1
+  have hv := hok.1 _ _ _ _ hF hocc hty
   refine ⟨hlow, oe, hoe, fun v hv' => ?_⟩
   subst hv'
   exact magnitude_of_sizeTy hv

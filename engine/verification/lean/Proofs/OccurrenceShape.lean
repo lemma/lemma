@@ -14,8 +14,8 @@ private theorem child_shape {a pa : Ann} {e p : Expr} (fit : Ann.Fits a e)
 
 /-- Shape evidence follows occurrences, including synthetic size expressions.
 No request or length estimate is needed. -/
-theorem Occ.fits {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
-    {e : Expr} {a : Ann} (occ : Occ P A d Γ ns e a) (shape : Shaped P A) :
+theorem Occ.fits {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
+    {e : Expr} {a : Ann} (occ : Occ P A d Γ e a) (shape : Shaped P A) :
     Ann.Fits a e := by
   induction occ with
   | @member D m hd hm =>
@@ -30,8 +30,8 @@ theorem Occ.fits {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : Li
   | body _ hb hp _ _ ih => exact child_shape ih (by simp [Expr.parts_of_bodyOp hb,hp])
   | fallback _ hp ih => exact child_shape ih hp
 
-theorem Occ.arity {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
-    {e : Expr} {a : Ann} (occ : Occ P A d Γ ns e a) (shape : Shaped P A) :
+theorem Occ.arity {P : Program} {A : Annotations} {d : Nat} {Γ : Scope}
+    {e : Expr} {a : Ann} (occ : Occ P A d Γ e a) (shape : Shaped P A) :
     a.parts.length = e.parts.length := by
   cases occ.fits shape with
   | node hl _ => exact hl

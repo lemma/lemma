@@ -16,7 +16,7 @@ open Lemma.Ir.OutcomeReach Lemma.Ir.AbsStep HeapSpec
 
 namespace RangeWrites
 
-variable {w : World} {A : Annotations} {L : Limits} {N cells base : Nat}
+variable {w : World} {A : Annotations} {N cells base : Nat}
 
 theorem measureRoom {P : Program} (plan : P.queryRoom A N cells base ≤ AddressWidth.w32.roomLimit) :
     P.measures.length * dimBytes ≤ AddressWidth.w32.roomLimit := by
@@ -28,7 +28,7 @@ theorem measureRoom {P : Program} (plan : P.queryRoom A N cells base ≤ Address
 theorem unitAt {ctx h m es p s hv} {fs : alloc.vec.Vec ir.program.Factor} {c : Ctx}
     (plan : c.prog.measures.length * dimBytes ≤ AddressWidth.w32.roomLimit)
     (count : fs.val.length * idBytes ≤ AddressWidth.w32.roomLimit)
-    (env : StepEnv ctx h c L m es) (work : RawWork ctx h m p s hv)
+    (env : StepEnv ctx h c m es) (work : RawWork ctx h m p s hv)
     (node : ctx.program.exprs.nodes.val[p.expr.val]? = some (.Unit fs))
     (done : ∀ rs o, s = .Done rs o → CellsSmall hv ∧ hv.cells.val.length * idBytes ≤ AddressWidth.w32.roomLimit) :
     RangeWrites h hv := by
@@ -45,7 +45,7 @@ theorem unitAt {ctx h m es p s hv} {fs : alloc.vec.Vec ir.program.Factor} {c : C
   exact (Nat.mul_le_mul_right dimBytes bound).trans plan
 
 private theorem inputs {Φ op args d Γ ns a M os vals views}
-    (hyp : Hyp w A L) (memo : MemoTyW w.ctx.prog A M)
+    (hyp : Hyp w A) (memo : MemoTyW w.ctx.prog A M)
     (place : PlaceTyW w.ctx.prog A ⟨Φ, .prim op args⟩ d Γ ns a)
     (read : Gets M (args.map fun e => (⟨Φ, e⟩ : Place)) os)
     (values : os.mapM Outcome.value? = some vals) (viewed : vals.mapM Ir.view = some views)
@@ -105,7 +105,7 @@ private theorem paidOperand {P : Program} {x : primitives.Operand} {h i hv}
   exact shape.2 p hp
 
 private theorem paidPrimitive {ctx : eval.context.Ctx} {h f op vs o hv M Φ args d Γ ns a xs os}
-    (hyp : Hyp w A L) (plan : w.ctx.prog.measures.length * dimBytes ≤ AddressWidth.w32.roomLimit)
+    (hyp : Hyp w A) (plan : w.ctx.prog.measures.length * dimBytes ≤ AddressWidth.w32.roomLimit)
     (memo : MemoTyW w.ctx.prog A M) (lit : LitMemo M)
     (place : PlaceTyW w.ctx.prog A ⟨Φ, .prim (opIr op) args⟩ d Γ ns a)
     (read : Gets M (args.map fun e => (⟨Φ, e⟩ : Place)) os)
@@ -120,7 +120,7 @@ private theorem paidPrimitive {ctx : eval.context.Ctx} {h f op vs o hv M Φ args
     intro v hv
     apply side.2 (.val v)
     simp [primOut, delta, F1.opIr_eq, hv]
-  have ok := (spec_at (F1.applied_to_spec op vs xs (F1.dimensionRoom_of_values room reps)
+  have ok := (spec_at (F1.applied_to_spec op vs xs (fun x _ => F1.dimensionRoom x)
     reps small side.1 bound) call).1
   have supported {r} (res : Op.apply δRust op.toIr xs = some r) :
       F1.ResOut (fun k => k < w.ctx.prog.measures.length) r := by
@@ -170,8 +170,8 @@ private theorem primRep {nodes i e op args} (rep : ExprRep nodes i e)
   cases rep <;> simp_all
 
 theorem primAtTyped {ctx h m es p π s hv op args}
-    (hyp : Hyp w A L) (plan : w.ctx.prog.measures.length * dimBytes ≤ AddressWidth.w32.roomLimit)
-    (env : StepEnv ctx h w.ctx L m es) (rep : PlaceRep ctx.program.exprs.nodes.val h p π)
+    (hyp : Hyp w A) (plan : w.ctx.prog.measures.length * dimBytes ≤ AddressWidth.w32.roomLimit)
+    (env : StepEnv ctx h w.ctx m es) (rep : PlaceRep ctx.program.exprs.nodes.val h p π)
     (memo : MemoTyW w.ctx.prog A (Memo.ofEntries es)) (lit : LitMemo (Memo.ofEntries es))
     (good : GoodP w A π)
     (work : RawWork ctx h m p s hv)
@@ -193,7 +193,7 @@ theorem primAtTyped {ctx h m es p π s hv op args}
   obtain ⟨_, _, _, _, place⟩ := good_placeTyW good
   have inputs := spec_at (Lists.places_of_rep p.frame Φ args.deref xs fr
     (by simpa [Expr.parts, nodeParts, ids] using expr.parts_rep node)) build
-  obtain ⟨outs, reps, read⟩ := (Helper.gather_proof ctx h w.ctx L m es places.deref
+  obtain ⟨outs, reps, read⟩ := (Helper.gather_proof ctx h w.ctx m es places.deref
     (xs.map fun e => ⟨Φ, e⟩) env.core (by simpa using inputs)).1 os gather
   have wf := env.2.1.2.2.1
   obtain ⟨_, vals, strict, values⟩ := spec_at (s1_strict wf (s1_pure_room (Lists.pureEnv_self env))
@@ -204,8 +204,8 @@ theorem primAtTyped {ctx h m es p π s hv op args}
     env.2.2.2.2.2.2.2.1 env.2.2.2.1 act (by simpa [len] using cap)
 
 theorem primAt {ctx h m es p π s hv op args R mode ps}
-    (hyp : Hyp w A L) (plan : w.ctx.prog.measures.length * dimBytes ≤ AddressWidth.w32.roomLimit)
-    (env : StepEnv ctx h w.ctx L m es) (rep : PlaceRep ctx.program.exprs.nodes.val h p π)
+    (hyp : Hyp w A) (plan : w.ctx.prog.measures.length * dimBytes ≤ AddressWidth.w32.roomLimit)
+    (env : StepEnv ctx h w.ctx m es) (rep : PlaceRep ctx.program.exprs.nodes.val h p π)
     (wits : WitMemo w.ctx R mode ps (Memo.ofEntries es))
     (domain : ∀ ρ x, Memo.ofEntries es ρ = some x → ρ ∈ ps)
     (records : ∀ ρ ∈ ps, ARec.Rep w ρ (R ρ)) (sites : ∀ ρ ∈ ps, GoodP w A ρ)

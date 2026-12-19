@@ -28,7 +28,7 @@ namespace ElemProvP
 
 open Lemma.Link Lemma.Ir Lemma.Ir.Ren Lemma.Ir.Demand Lemma.Ir.FrameHold
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- **The check of `ElemProv`**: a binder at the position `0` with a pending thunk `⟨Ψ, l⟩` and the
 operator `op` has `SP ⟨Ψ, op⟩`. -/
@@ -51,7 +51,7 @@ theorem cs_elem {Φ : Frame} (hF : FrameHold.HoldF (CS w T Ask) Φ) {k : Nat} {l
 /-! ## The swaps of the loop -/
 
 /-- **A step of the loop keeps `CS`.** -/
-theorem next_holdC (E : Demand.Env w A L) (hG : GoodMet w T) {s n : Nat} {π : Place}
+theorem next_holdC (E : Demand.Env w A) (hG : GoodMet w T) {s n : Nat} {π : Place}
     (hfx : FixedIn w T s (Place.path π)) (hf : FirstRoot (Place.path π) s n)
     (hs : Sited w ((Place.path π).take n)) (hin : InT w T ((Place.path π).take n))
     (hb : firstMet w T ((Place.path π).take n) ≠ (Place.path π).take n →
@@ -86,7 +86,7 @@ theorem next_holdC (E : Demand.Env w A L) (hG : GoodMet w T) {s n : Nat} {π : P
       exact hd
 
 /-- **The loop keeps `CS`** from a place of a region with its roots up to `s` fixed. -/
-theorem loop_holdC (E : Demand.Env w A L) (hG : GoodMet w T) (hch : ClassChoice w (firstMet w T))
+theorem loop_holdC (E : Demand.Env w A) (hG : GoodMet w T) (hch : ClassChoice w (firstMet w T))
     {s s' : Nat} {π π' : Place} (h : Loop w T s π s' π') :
     FramesSitedProof.HoldF (Region w) π.frame → FixedIn w T s (Place.path π) →
       FrameHold.HoldF (CS w T Ask) π.frame → FrameHold.HoldF (CS w T Ask) π'.frame := by
@@ -98,7 +98,7 @@ theorem loop_holdC (E : Demand.Env w A L) (hG : GoodMet w T) (hch : ClassChoice 
     exact ih h1.1 h1.2.1 (next_holdC E hG hfx hf hs hin hb hF)
 
 /-- **The canonical place of a place of a region of `CS` is of `CS`.** -/
-theorem done_holdC (E : Demand.Env w A L) (hG : GoodMet w T) (hch : ClassChoice w (firstMet w T))
+theorem done_holdC (E : Demand.Env w A) (hG : GoodMet w T) (hch : ClassChoice w (firstMet w T))
     {ρ c : Place} (hd : Done w T ρ c) (hR : FramesSitedProof.HoldF (Region w) ρ.frame)
     (hF : FrameHold.HoldF (CS w T Ask) ρ.frame) : FrameHold.HoldF (CS w T Ask) c.frame :=
   loop_holdC E hG hch hd.choose_spec.1 hR (fixedIn_zero T _) hF
@@ -106,7 +106,7 @@ theorem done_holdC (E : Demand.Env w A L) (hG : GoodMet w T) (hch : ClassChoice 
 /-! ## The walks -/
 
 /-- **The instances on the way to a key are of `CS`, and so are the places read to find them.** -/
-theorem aInst_holdC (E : Demand.Env w A L) {p : Key} {i : Instance} {rs : List Place}
+theorem aInst_holdC (E : Demand.Env w A) {p : Key} {i : Instance} {rs : List Place}
     (h : AInstanceAt w p i rs) :
     FrameHold.HoldI (CS w T Ask) i ∧ ∀ r ∈ rs, FrameHold.HoldF (CS w T Ask) r.frame :=
   match h with
@@ -144,7 +144,7 @@ theorem aInst_holdC (E : Demand.Env w A L) {p : Key} {i : Instance} {rs : List P
 termination_by structural h
 
 /-- **The places that reading a unit reads are of `CS`.** -/
-theorem unit_holdC (E : Demand.Env w A L) {f : Key × Nat × Nat × Int} {rs : List Place}
+theorem unit_holdC (E : Demand.Env w A) {f : Key × Nat × Nat × Int} {rs : List Place}
     (h : UnitReads w f rs) : ∀ r ∈ rs, FrameHold.HoldF (CS w T Ask) r.frame := by
   cases h with
   | size _ hi =>
@@ -165,7 +165,7 @@ theorem unit_holdC (E : Demand.Env w A L) {f : Key × Nat × Nat × Int} {rs : L
       exact ih.1.frame _
 
 /-- **What a walk demands is of `CS`.** -/
-theorem walk_holdC (E : Demand.Env w A L) {K : Key → Prop} {σ : Place} (h : WalkDem w K σ) :
+theorem walk_holdC (E : Demand.Env w A) {K : Key → Prop} {σ : Place} (h : WalkDem w K σ) :
     FrameHold.HoldF (CS w T Ask) σ.frame := by
   cases h with
   | app hi _ _ => exact (aInst_holdC E hi).1.frameOf _
@@ -176,7 +176,7 @@ theorem walk_holdC (E : Demand.Env w A L) {K : Key → Prop} {σ : Place} (h : W
 
 /-- **The frame of an entry of the answer of `total` is of `CS`.** -/
 theorem entry_holdC {c : Lemma.Ir.Ctx} {es : List Lemma.Ir.Entry} {e : Lemma.Ir.Entry}
-    (hT : TotalLaw c (c.prog.bound A L.rows) es) (he : e ∈ es) :
+    (hT : TotalLaw c es) (he : e ∈ es) :
     FrameHold.HoldF (CS w T Ask) e.place.frame := by
   have hA := hT.1
   have hall := hT.placedIn

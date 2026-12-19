@@ -16,10 +16,10 @@ open Lemma.Ir Lemma.Link.Lists
 
 /-- The room of a heap that a pass has grown by three cells for each element before `j`. -/
 theorem pass_room {nodes : List ir.program.Node} {heap0 h : eval.heap.Heap} {j : Nat}
-    (hroom : ListRoom heap0) (hg : Grew nodes heap0 h (3 * j)) (hj : j ≤ 2 ^ 30) :
+    (hroom : ListRoom heap0) (hg : Grew nodes heap0 h (3 * j)) (hj : j ≤ (Usize.max / 64)) :
     h.cells.val.length + 3 < Usize.max := by
   have := hg.2.2.1
-  have := hroom.1
+  have := hroom.slack
   omega
 
 /-- The first pass of `filter`, `sort`, `sum` and `product` from the element `j`: when it stops at
@@ -37,7 +37,7 @@ theorem fm_trace {nodes : List ir.program.Node} {heap0 : eval.heap.Heap}
         HeapExtends heap0 r.2 ∧ ∀ q k, r.1 = some (q, k) → j.val ≤ k.val ∧ k.val < n.val ∧
           ∀ i (hi : i < ts.length), j.val ≤ i → i < k.val →
             Memo.ofEntries es0 ⟨Φ.extend op ts[i] (i + 1), e⟩ ≠ none := by
-  have hlen : ts.length ≤ 2 ^ 30 := hroom.asList_len hv hts
+  have hlen : ts.length ≤ (Usize.max / 64) := hroom.asList_len hv hts
   intro d
   induction d with
   | zero =>
@@ -71,14 +71,14 @@ theorem fm_trace {nodes : List ir.program.Node} {heap0 : eval.heap.Heap}
       (element_spec h v j x ts hwf (by omega) (heapExtends_value hg.1 hv) hts hjt)
     rw [hel] at hb
     simp only [bind_ok, uncurry] at hb
-    obtain ⟨i, hi, hiv⟩ := usize_succ (k := j) (by have := hroom.1; omega)
+    obtain ⟨i, hi, hiv⟩ := usize_succ (k := j) (by have := hroom.slack; omega)
     rw [hi] at hb
     simp only [bind_ok] at hb
     have hg01 : Grew nodes heap0 h1 (3 * j.val + 2) := hg.trans hg1
-    have hnat : NatRep i (j.val + 1) := ⟨hiv, by unfold nameLimit; omega⟩
+    have hnat : WordRep i (j.val + 1) := hiv ▸ WordRep.of_val i
     obtain ⟨⟨q', h2⟩, hep, hg2, hq'⟩ := spec_imp_exists
       (element_place_spec h1 place.expr place.frame t i expr Φ op ts[j.val] (j.val + 1) e hg1.2.1
-        hprog (by have := hg01.2.2.1; have := hroom.1; omega) (heapExtends_frame hg01.1 hΦ) hop ht
+        hprog (by have := hg01.2.2.1; have := hroom.slack; omega) (heapExtends_frame hg01.1 hΦ) hop ht
         hnat he)
     simp only at hg2 hq'
     simp only [hep, bind_ok, uncurry] at hb
@@ -133,7 +133,7 @@ theorem fm_replay {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       Memo.ofEntries es ⟨Φ.extend op ts[i] (i + 1), e⟩ ≠ none) :
     eval.steps_lists.first_missing heap memo place { v, n } expr 0#usize =
       eval.steps_lists.first_missing heap memo place { v, n } expr k := by
-  have hlen : ts.length ≤ 2 ^ 30 := hroom.asList_len hv hts
+  have hlen : ts.length ≤ (Usize.max / 64) := hroom.asList_len hv hts
   unfold eval.steps_lists.first_missing eval.steps_lists.first_missing_loop
   apply cursor_loop_skip_usize _ (fun j => (heap, j)) k
   intro j hjk
@@ -152,10 +152,10 @@ theorem fm_replay {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   subst hh1
   rw [hel]
   simp only [bind_ok, uncurry]
-  obtain ⟨i, hi, hiv⟩ := usize_succ (k := j) (by have := hroom.1; omega)
+  obtain ⟨i, hi, hiv⟩ := usize_succ (k := j) (by have := hroom.slack; omega)
   rw [hi]
   simp only [bind_ok]
-  have hnat : NatRep i (j.val + 1) := ⟨hiv, by unfold nameLimit; omega⟩
+  have hnat : WordRep i (j.val + 1) := hiv ▸ WordRep.of_val i
   obtain ⟨⟨q, h2⟩, hep, hh2, hq⟩ := spec_imp_exists
     (element_place_found h1 place.expr place.frame t i expr Φ op ts[j.val] (j.val + 1) e hwf hprog
       hΦ hop ht hnat he ⟨f0, hf0⟩)

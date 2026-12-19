@@ -32,7 +32,7 @@ namespace Demand
 
 open Ren FramesSitedProof QueryDepthW QueryDepthW.Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-! ## Positions that follow no label -/
 
@@ -179,7 +179,7 @@ theorem matches_loose {κ k : Key} (hm : Key.Matches κ k) (h : LooseZ κ) : ¬ 
 /-- `occ_flag` with both directions: an occurrence is in the body of a list operator exactly when
 its scope has binders. -/
 theorem occ_flag_iff {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
-    {e : Expr} {a : Ann} (h : Occ P A d Γ ns e a) :
+    {e : Expr} {a : Ann} (h : Occ P A d Γ e a) :
     ¬ e.IsSizeOf → ∃ D, P.definitions[d]? = some D ∧ ∃ r ∈ D.roots A d, ∃ (F : Nat) (b : Bool),
       (e, F, b, a) ∈ Expr.occ 0 r.2 r.1 ∧ (b = true ↔ ns ≠ []) := by
   have hne : ∀ {e : Expr} {p : Expr}, p ∈ e.parts → ¬ e.IsSizeOf := by
@@ -246,7 +246,7 @@ theorem good_application {π : Place} (hg : GoodP w A π) {f n : Nat}
     {args : List (Nat × Expr)} (he : π.expr = .apply f n args) :
     ∃ b a, (π.frame.instance.definition, f, args, b, a) ∈ w.ctx.prog.applications A ∧
       (π.frame.positions ≠ [] → b = true) := by
-  obtain ⟨⟨r0, l0, d1, Γ, ns, ops, a, hd1, hoccR, hFT, -⟩, -⟩ := hg
+  obtain ⟨⟨r0, l0, d1, Γ, ops, a, hd1, hoccR, hFT, -⟩, -⟩ := hg
   have hocc := hoccR.toOcc
   rw [he] at hocc
   obtain ⟨D, hD, r, hr, F, b, hm, hfl⟩ := occ_flag_iff hocc (by simp [Expr.IsSizeOf])
@@ -296,11 +296,11 @@ theorem sealed_app {P : Program} {A : Annotations} {d f : Nat} {args : List (Nat
   exact hs d Relation.ReflTransGen.refl _ ha rfl
 
 /-- The member of a `given` at a good place is that `given`. -/
-theorem good_given (E : Env w A L) {Φ : Frame} {l : Nat} {fb : Option Expr}
+theorem good_given (E : Env w A) {Φ : Frame} {l : Nat} {fb : Option Expr}
     (hg : GoodP w A ⟨Φ, .given l fb⟩) :
     ∃ D m, w.ctx.prog.definitions[Φ.instance.definition]? = some D ∧ m ∈ D.members ∧
       m.label = l ∧ m.expr = .given l fb := by
-  obtain ⟨d, Γ, ns, a, hP⟩ := QueryDepthW.Family.good_placeTyW hg
+  obtain ⟨d, Γ, a, hP⟩ := QueryDepthW.Family.good_placeTyW hg
   obtain ⟨-, -, -, hd, D, m, hD, hm, hme, -⟩ := QueryDepthW.TS.GivenP.given_ctx E.hyp hP
   subst hd
   unfold Definition.member at hm
@@ -308,7 +308,7 @@ theorem good_given (E : Env w A L) {Φ : Frame} {l : Nat} {fb : Option Expr}
 
 /-- A frame whose instance satisfies the check, with a `given` at a good place that no argument
 binds, is at a path with no loose position. -/
-theorem given_noLoose (E : Env w A L) {Φ : Frame} {l : Nat} {fb : Option Expr}
+theorem given_noLoose (E : Env w A) {Φ : Frame} {l : Nat} {fb : Option Expr}
     (hg : GoodP w A ⟨Φ, .given l fb⟩) (hI : (NoZ w.ctx.prog A).inst Φ.instance)
     (hb : Φ.instance.argument l = none) : ¬ LooseZ Φ.instance.path := by
   intro hl
@@ -318,7 +318,7 @@ theorem given_noLoose (E : Env w A L) {Φ : Frame} {l : Nat} {fb : Option Expr}
   exact absurd this (by simp)
 
 /-- **A `given` whose list a request may supply, or does, is at a path with no loose position.** -/
-theorem unsettled_noLoose (E : Env w A L) {Φ : Frame} {l : Nat} {T : Ty}
+theorem unsettled_noLoose (E : Env w A) {Φ : Frame} {l : Nat} {T : Ty}
     (hs : w.Unsettled Φ l T) : ¬ LooseZ Φ.instance.path := by
   intro hl
   have hk : LooseZ (Φ.keyOf l) := looseZ_append_left hl [Segment.label l]
@@ -332,7 +332,7 @@ theorem unsettled_noLoose (E : Env w A L) {Φ : Frame} {l : Nat} {T : Ty}
     exact h0 (List.mem_of_getElem? hi)
 
 /-- **A root has no loose position.** -/
-theorem isRoot_noLoose (E : Env w A L) {R : Key} {dd : Nat} (h : IsRoot w R dd) : ¬ LooseZ R := by
+theorem isRoot_noLoose (E : Env w A) {R : Key} {dd : Nat} (h : IsRoot w R dd) : ¬ LooseZ R := by
   obtain ⟨Φ, l, D, m, rfl, -, -, -, -, hs⟩ := h
   intro hl
   have : LooseZ (Φ.instance.path ++ [.label l, .position 0]) := by
@@ -343,7 +343,7 @@ theorem isRoot_noLoose (E : Env w A L) {R : Key} {dd : Nat} (h : IsRoot w R dd) 
 /-- **The instance that an application at a good place makes satisfies the check**, when the
 instance of the frame does: an application in a body is closed below (`Scoped`), one in a sealed
 definition is closed and of a sealed definition. -/
-theorem noZ_apply (E : Env w A L) {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
+theorem noZ_apply (E : Env w A) {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
     (hg : GoodP w A ⟨Φ, .apply f n args⟩) (hI : (NoZ w.ctx.prog A).inst Φ.instance) :
     (NoZ w.ctx.prog A).inst (.mk f (Φ.instance.path ++ [.application n] ++
       Φ.positions.map Segment.position) (args.map fun a => (a.1, Thunk.pending a.2 Φ))) := by
@@ -358,14 +358,14 @@ theorem noZ_apply (E : Env w A L) {Φ : Frame} {f n : Nat} {args : List (Nat × 
 
 /-- A row of a `given` at a good place that no argument binds satisfies the check, when the instance
 of the frame does: the path of the frame has no loose position. -/
-theorem noZ_row (E : Env w A L) {Φ : Frame} {l : Nat} {fb : Option Expr}
+theorem noZ_row (E : Env w A) {Φ : Frame} {l : Nat} {fb : Option Expr}
     (hg : GoodP w A ⟨Φ, .given l fb⟩) (hI : (NoZ w.ctx.prog A).inst Φ.instance)
     (hb : Φ.instance.argument l = none) (dd j : Nat) :
     (NoZ w.ctx.prog A).inst (.mk dd (Φ.instance.path ++ [.label l, .position j]) []) :=
   fun hl => (given_noLoose E hg hI hb (looseZ_row hl)).elim
 
 /-- **The world keeps the check of the loose positions.** -/
-theorem worldCheck_noZ (E : Env w A L) : WorldCheck w A (NoZ w.ctx.prog A) where
+theorem worldCheck_noZ (E : Env w A) : WorldCheck w A (NoZ w.ctx.prog A) where
   root := fun ⟨i, hi, _⟩ => by simp [Instance.path] at hi
   app {Φ f n args} hg hF _ := noZ_apply E hg hF.instance'.holds
   row {Φ l fb D m dd n} hg hF _ _ _ hb _ j _ := noZ_row E hg hF.instance'.holds hb dd (j + 1)
@@ -383,7 +383,7 @@ theorem worldCheck_noZ (E : Env w A L) : WorldCheck w A (NoZ w.ctx.prog A) where
 variable {c : Ctx} {es : List Entry} {e : Entry}
 
 /-- **The frame of every entry of an answer of `total` satisfies the check of the loose positions.** -/
-theorem entry_noZ (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es)
+theorem entry_noZ (hS : Setup c A) (hT : TotalLaw c es)
     (he : e ∈ es) : HoldF (NoZ c.prog A) e.place.frame := by
   have hA := hT.1
   have E := env_widening hS
@@ -393,8 +393,8 @@ theorem entry_noZ (hS : Setup c A L) (hT : TotalLaw c (c.prog.bound A L.rows) es
     _ _ (List.mem_iff_getElem?.mp he).choose_spec
   have hmem := List.mem_of_getElem? hi
   obtain ⟨⟨Φ, ex⟩, o, rds⟩ := x
-  have hg : GoodP (c.widening A L) A ⟨Φ, ex⟩ :=
-    answer_good_widening hS (chOf c A L) hT _ hmem
+  have hg : GoodP (c.widening A) A ⟨Φ, ex⟩ :=
+    answer_good_widening hS (chOf c A) hT _ hmem
   refine step_hold (C := NoZ c.prog A) hroot ?_ ?_ (fun _ _ _ _ _ _ _ => trivial) hM hF
     (hA.2 i _ hi)
   · intro f n args hx
@@ -446,7 +446,7 @@ theorem noZ_swap {P : Program} {R R' : Key} (hR' : ¬ LooseZ R')
   exact hab D hD m hm hg
 
 /-- **Canonicalizing keeps the check of the loose positions**, when the roots met are roots. -/
-theorem loop_noZ (E : Env w A L) {T : List Key} (hT : ∀ x ∈ T, ∃ dd, IsRoot w x dd) {s s' : Nat}
+theorem loop_noZ (E : Env w A) {T : List Key} (hT : ∀ x ∈ T, ∃ dd, IsRoot w x dd) {s s' : Nat}
     {ρ π : Place} (h : Loop w T s ρ s' π) (hF : HoldF (NoZ w.ctx.prog A) ρ.frame) :
     HoldF (NoZ w.ctx.prog A) π.frame := by
   induction h with
@@ -492,7 +492,7 @@ theorem noZero_drop {p : Key} {n : Nat} (hp : ¬ LooseZ p) (hin : Lemma.Link.Que
 
 /-- **A `given` that no argument binds, at a good place in a frame that satisfies the check, has no
 position `0` on its path after its innermost root** (`visit_given`: `has_zero(rel)` is false). -/
-theorem given_noZero (E : Env w A L) {Φ : Frame} {l : Nat} {fb : Option Expr}
+theorem given_noZero (E : Env w A) {Φ : Frame} {l : Nat} {fb : Option Expr}
     (hg : GoodP w A ⟨Φ, .given l fb⟩) (hF : HoldF (NoZ w.ctx.prog A) Φ)
     (hb : Φ.instance.argument l = none) {n : Nat} (hin : Lemma.Link.QueryWorld.Innermost Φ.instance.path n) :
     Segment.position 0 ∉ Φ.instance.path.drop n :=

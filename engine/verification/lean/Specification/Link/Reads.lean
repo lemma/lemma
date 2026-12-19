@@ -4,10 +4,10 @@ public import Specification.Link.Steps
 /-! The reading of a supplied value of a `given` (`eval.given.reads_top`, `reads_elem`,
 `reads_leaf`) as refinements of the Lean `ReadsSup`, in the form that is true.
 
-A reading adds at most the cells that the value of the request is worth (`ReqVal.cost`): the
-elements of a list are read one after the other and each interns its value before the next is read.
-The exponents of the element type are within `2^40` (`GvDimTy`), and the cost of the value within
-`2^32`. -/
+A reading adds at most the cells of the value that it reads (`topCells`, `elemCells`, `leafCells`),
+and has room for them (`ReadRoom`): the elements of a list are read one after the other and each
+interns its value before the next is read. The exponents of the element type are within `2^40`
+(`GvDimTy`). -/
 
 @[expose] public section
 
@@ -35,15 +35,16 @@ def GvDimTy : Ty → Prop
   | .list e => GvDimElem e
   | _ => True
 
-/-- `ReadsSupAt` with the growth bounded by `rv.cost`. -/
+/-- `ReadsSupAt` with the growth bounded by `cells` and the places read by `reads`. -/
 def ReadsSupAtF (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : List Entry)
-    (Φ : Frame) (I : Instance) (l : Nat) (Tm T : Ty) (rv : ReqVal)
+    (Φ : Frame) (I : Instance) (l : Nat) (Tm T : Ty) (rv : ReqVal) (cells reads : Nat)
     (run : Result (eval.outcome.Stepped × eval.heap.Heap)) : Prop :=
   (∀ st heap', run = .ok (st, heap') →
     HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧
-    CellsSmall heap' ∧ heap'.cells.val.length ≤ heap.cells.val.length + rv.cost ∧
+    CellsSmall heap' ∧ heap'.cells.val.length ≤ heap.cells.val.length + cells ∧
     match st with
     | .Done rs o =>
+      rs.val.length ≤ reads ∧
       (∃ rs' o', DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o') ∧
         ∀ rs' o', DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o' →
           ReadsSup c (Memo.ofEntries es) Φ I l Tm T rv rs' o'
@@ -69,51 +70,65 @@ def SizeNodes (ctx : eval.context.Ctx) (c : Ctx) : Prop :=
       ctx.program.exprs.nodes.val[i]? = some (ir.program.Node.SizeOf mU uU) ∧ NatRep mU m ∧
         NatRep uU u
 
-/-- `reads_top` with the bound on the exponents of the type of the member and the cost of the value
-within `2^32` (the lists and tables of the heap stay within `2^30`, `CellsSmall`), of a value whose
-texts are below `nameLimit` (`ReqVal.Named`, a value of a representable request). -/
+/-- `reads_top` with the bound on the exponents of the type of the member, of a value that one step
+can read (`ReqStepRoom`) and whose texts are below `nameLimit` (`ReqVal.Named`, a value of a
+representable request), with what the caller knows of the paths that it names (`KnownRep`) and
+the room for the places read on them (`KnownReadsRoom`). -/
 def Helper.readsTop : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (s : eval.given.Sup) (id : Usize) (Φ : Frame)
-    (I : Instance) (l : Nat) (T : Ty) (rv : ReqVal),
-    StepEnvCore ctx heap c L memo es → PendingOk c (Memo.ofEntries es) → SizeNodes ctx c →
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry) (known : eval.given.KnownPaths)
+    (s : eval.given.Sup) (id : Usize) (Φ : Frame)
+    (I : Instance) (l : Nat) (T : Ty) (rv : ReqVal) (ns : List Nat),
+    StepEnvCore ctx heap c memo es → PendingOk c (Memo.ofEntries es) → SizeNodes ctx c →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
     SupRep ctx.program.exprs.nodes.val heap s Φ I l T →
     ReqValRep ctx.request.values.val heap id.val rv → GvDimTy T →
-    rv.cost + 64 ≤ 2 ^ 32 → rv.Named →
-    heap.cells.val.length + rv.cost + 8 < Usize.max → CellsSmall heap →
-    ReadsSupAtF ctx heap c es Φ I l T T rv (eval.given.reads_top ctx heap memo s id 0#usize)
+    ReqStepRoom rv → rv.Named →
+    KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) (Shape c I.definition l T rv)
+      known rv →
+    List.Forall₂ (KnownReads heap known) rv.pathsRead ns → ns.sum ≤ Usize.max / 16 →
+    ReadRoom heap (topCells rv) → CellsSmall heap →
+    ReadsSupAtF ctx heap c es Φ I l T T rv (topCells rv) (ns.sum + ns.length) (eval.given.reads_top ctx heap memo known s id 0#usize)
 
 /-- `reads_elem` with the bound on the exponents of the element type: the ends of a range of amounts
 have outcomes whose exponents are bounded only by those of the type, which the outcome of the range
-(a range) does not say. The cost of the supplied value is below 2^32: the factors of an amount are
-fewer than `nameLimit`, which `factors_dimension` needs. -/
+(a range) does not say. One step can read the supplied value (`ReqStepRoom`). -/
 def Helper.readsElem : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (s : eval.given.Sup) (e : ir.syntax.Elem)
-    (id : Usize) (Φ : Frame) (I : Instance) (l : Nat) (Tm : Ty) (E : Elem) (rv : ReqVal),
-    StepEnvCore ctx heap c L memo es → PendingOk c (Memo.ofEntries es) → SizeNodes ctx c →
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry) (known : eval.given.KnownPaths)
+    (s : eval.given.Sup) (e : ir.syntax.Elem)
+    (id : Usize) (Φ : Frame) (I : Instance) (l : Nat) (Tm : Ty) (E : Elem) (rv : ReqVal)
+    (ns : List Nat),
+    StepEnvCore ctx heap c memo es → PendingOk c (Memo.ofEntries es) → SizeNodes ctx c →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
     SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm → ElemRep e E →
     ReqValRep ctx.request.values.val heap id.val rv → GvDimElem E →
-    rv.cost + 64 ≤ 2 ^ 32 → rv.Named →
-    heap.cells.val.length + rv.cost + 8 < Usize.max → CellsSmall heap →
-    ReadsSupAtF ctx heap c es Φ I l Tm (.elem E) rv (eval.given.reads_elem ctx heap memo s e id)
+    ReqStepRoom rv → rv.Named →
+    KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es)
+      (Shape c I.definition l (.elem E) rv) known rv →
+    List.Forall₂ (KnownReads heap known) rv.pathsRead ns → ns.sum ≤ Usize.max / 16 →
+    ReadRoom heap (elemCells rv) → CellsSmall heap →
+    ReadsSupAtF ctx heap c es Φ I l Tm (.elem E) rv (elemCells rv) (ns.sum + ns.length) (eval.given.reads_elem ctx heap memo known s e id)
 
 /-- `reads_leaf`: a supplied value of an element type that is no range. -/
 def Helper.readsLeaf : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits)
-    (memo : eval.outcome.Memo) (es : List Entry) (s : eval.given.Sup) (e : ir.syntax.Elem)
-    (id : Usize) (Φ : Frame) (I : Instance) (l : Nat) (Tm : Ty) (E : Elem) (rv : ReqVal),
-    StepEnvCore ctx heap c L memo es → PendingOk c (Memo.ofEntries es) → SizeNodes ctx c →
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (memo : eval.outcome.Memo) (es : List Entry) (known : eval.given.KnownPaths)
+    (s : eval.given.Sup) (e : ir.syntax.Elem)
+    (id : Usize) (Φ : Frame) (I : Instance) (l : Nat) (Tm : Ty) (E : Elem) (rv : ReqVal)
+    (ns : List Nat),
+    StepEnvCore ctx heap c memo es → PendingOk c (Memo.ofEntries es) → SizeNodes ctx c →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[I.definition]? = some D ∧
       D.member l = some m) →
     SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm → ElemRep e E →
     (∀ r, E ≠ .range r) →
-    ReqValRep ctx.request.values.val heap id.val rv → rv.cost + 64 ≤ 2 ^ 32 → rv.Named →
-    heap.cells.val.length + rv.cost + 8 < Usize.max → CellsSmall heap →
-    ReadsSupAtF ctx heap c es Φ I l Tm (.elem E) rv (eval.given.reads_leaf ctx heap memo s e id)
+    ReqValRep ctx.request.values.val heap id.val rv → ReqStepRoom rv → rv.Named →
+    KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es)
+      (Shape c I.definition l (.elem E) rv) known rv →
+    List.Forall₂ (KnownReads heap known) rv.pathsRead ns → ns.sum ≤ Usize.max / 16 →
+    ReadRoom heap (leafCells rv) → CellsSmall heap →
+    ReadsSupAtF ctx heap c es Φ I l Tm (.elem E) rv (leafCells rv) (ns.sum + ns.length) (eval.given.reads_leaf ctx heap memo known s e id)
 
 end Lemma.Link

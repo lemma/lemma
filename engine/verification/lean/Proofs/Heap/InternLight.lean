@@ -72,14 +72,14 @@ def reqDraftIdLens : eval.heap.ReqDraft → List Nat
 
 /-- A draft interned in a heap of `n` cells is small (`CellSmall` of the cell it is). -/
 def DraftSmall (n : Nat) : eval.heap.Draft → Prop
-  | .List l => l.val.length ≤ 2 ^ 30
-  | .Keyed rs vs => rs.val.length ≤ 2 ^ 30 ∧ vs.val.length ≤ 2 ^ 51
+  | .List l => l.val.length ≤ Usize.max / 64
+  | .Keyed rs vs => rs.val.length ≤ Usize.max / 64 ∧ vs.val.length ≤ Usize.max / 8
   | .Text w => w.val.length < nameLimit
   | .Amount _ (.Dimension d) => d.val.length ≤ nameLimit
   | .Radical _ d | .Pair _ d => d.val.length ≤ nameLimit
   | .Instance _ _ a => a.val.length ≤ 2 ^ 28
   | .Subject _ _ e => e.val.length ≤ n
-  | .Source _ r => ∀ k ∈ reqDraftIdLens r, k ≤ 2 ^ 51
+  | .Source _ r => ∀ k ∈ reqDraftIdLens r, k ≤ Usize.max / 8
   | .Violation l => l.val.length ≤ n
   | _ => True
 
@@ -104,11 +104,11 @@ theorem cellsSmall_push {h h' : eval.heap.Heap} {c : eval.heap.Cell} {d : eval.h
   · have hc := (view_eq_ok_iff _ _ _).mp hv
     cases c' <;> cases d <;> simp only [CellDraft] at hc
     case List.List s l =>
-      show s.len.val ≤ 2 ^ 30
+      show s.len.val ≤ Usize.max / 64
       rw [← spanOf_length hc.1, ← hc.2]
       exact hd
     case Keyed.Keyed r v rs vs =>
-      show r.len.val ≤ 2 ^ 30 ∧ v.len.val ≤ 2 ^ 51
+      show r.len.val ≤ Usize.max / 64 ∧ v.len.val ≤ Usize.max / 8
       rw [← spanOf_length hc.1, ← hc.2.1, ← spanOf_length hc.2.2.1, ← hc.2.2.2]
       exact hd
     case Text.Text s w =>
@@ -140,7 +140,7 @@ theorem cellsSmall_push {h h' : eval.heap.Heap} {c : eval.heap.Cell} {d : eval.h
       rw [← spanOf_length hc.2.2.1, ← hc.2.2.2]
       exact le_trans hd hn
     case Source.Source s r t q =>
-      show ∀ k ∈ reqIdLens r, k ≤ 2 ^ 51
+      show ∀ k ∈ reqIdLens r, k ≤ Usize.max / 8
       have hq := hc.2
       cases r <;> cases q <;> simp only [ReqDraftOf] at hq <;>
         simp only [DraftSmall, reqIdLens, reqDraftIdLens, List.mem_singleton, List.not_mem_nil, false_imp_iff,

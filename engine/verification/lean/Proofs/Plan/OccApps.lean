@@ -12,15 +12,15 @@ namespace Lemma.Link
 open Lemma.Ir Lemma.Proofs
 
 /-- The applications among some occurrences of the definition `dl`. -/
-def appsOf (dl : Nat) (os : List (Expr × Nat × Bool × Ann)) :
+def appsOf (dl : Nat) (os : List (Expr × Bool × Ann)) :
     List (Nat × Nat × List (Nat × Expr) × Bool × Ann) :=
   os.filterMap fun o =>
     match o.1 with
-    | .apply f _ args => some (dl, f, args, o.2.2.1, o.2.2.2)
+    | .apply f _ args => some (dl, f, args, o.2.1, o.2.2)
     | _ => none
 
 theorem applications_eq (P : Program) (A : Annotations) :
-    P.applications A = P.definitions.zipIdx.flatMap fun p => appsOf p.2 (p.1.occs A p.2 0) := rfl
+    P.applications A = P.definitions.zipIdx.flatMap fun p => appsOf p.2 (p.1.occs A p.2) := rfl
 
 /-- The definition that an expression applies is given by its node. -/
 theorem applied_definition_spec (rp : ir.program.Program) (u : Usize) {e : Expr}
@@ -42,7 +42,7 @@ theorem applied_definition_spec (rp : ir.program.Program) (u : Usize) {e : Expr}
 /-- The loop over the occurrences of one definition. -/
 theorem apps_inner_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hin : BudgetInputs rp ra P A) (d : Usize) (dl : Nat) (hd : NatRep d dl)
-    (occ : alloc.vec.Vec plan.occurrences.Occurrence) (O : List (Expr × Nat × Bool × Ann))
+    (occ : alloc.vec.Vec plan.occurrences.Occurrence) (O : List (Expr × Bool × Ann))
     (hO : List.Forall₂ (OccurrenceRep rp ra) occ.val O) (hH : ∀ o ∈ O, P.HasExpr o.1)
     (pre : List (Nat × Nat × List (Nat × Expr) × Bool × Ann))
     (hB : (pre ++ appsOf dl O).length ≤ Usize.max)
@@ -77,14 +77,14 @@ theorem apps_inner_spec {rp : ir.program.Program} {ra : ir.annotations.Annotatio
         have h2 := congrArg (fun l => (appsOf dl l).length) (List.take_append_drop (j.val + 1) O)
         simp only [appsOf, List.filterMap_append, List.length_append] at h2 ⊢
         omega
-      obtain ⟨⟨e', F', b', a'⟩, hxe⟩ : ∃ x, O[j.val] = x := ⟨_, rfl⟩
+      obtain ⟨⟨e', b', a'⟩, hxe⟩ : ∃ x, O[j.val] = x := ⟨_, rfl⟩
       rw [hxe] at hrel hHx hxtake
       obtain ⟨r, hr, hrm⟩ := applied_definition_spec
         ({ exprs := rp.exprs, definitions := rp.definitions, measures := rp.measures,
            root := rp.root } : ir.program.Program) occ.val[j.val].expr hrel.1
       rw [hr]
       simp only [bind_ok]
-      obtain ⟨hE, hF, hb, hX⟩ := hrel
+      obtain ⟨hE, hb, hX⟩ := hrel
       have hol := ho.length_eq
       cases e' with
       | apply f n args =>
@@ -124,16 +124,16 @@ theorem apps_inner_spec {rp : ir.program.Program} {ra : ir.annotations.Annotatio
 
 
 /-- The applications of the occurrences of a definition are no more than its occurrences. -/
-theorem appsOf_length_le (dl : Nat) (O : List (Expr × Nat × Bool × Ann)) :
+theorem appsOf_length_le (dl : Nat) (O : List (Expr × Bool × Ann)) :
     (appsOf dl O).length ≤ O.length := by
   unfold appsOf
   exact List.length_filterMap_le _ _
 
-theorem defOccs_length_le (A : Annotations) (dl : Nat) (D : Definition) (F : Nat) :
-    (D.occs A dl F).length ≤ ((D.rootsOf A dl).map fun x => x.2.2.size).sum := by
+theorem defOccs_length_le (A : Annotations) (dl : Nat) (D : Definition) :
+    (D.occs A dl).length ≤ ((D.rootsOf A dl).map fun x => x.2.2.size).sum := by
   unfold Definition.occs Definition.roots
   rw [List.flatMap_map]
-  exact rootsOcc_length_le _ F
+  exact rootsOcc_length_le _
 
 theorem apps_total_le (P : Program) (A : Annotations) :
     (P.applications A).length ≤ Annotations.spotNodes P A := by
@@ -142,7 +142,7 @@ theorem apps_total_le (P : Program) (A : Annotations) :
   apply List.sum_le_sum
   rintro ⟨D, dl⟩ hmem
   have hD : P.definitions[dl]? = some D := List.mem_zipIdx_iff_getElem?.mp hmem
-  refine le_trans (appsOf_length_le _ _) (le_trans (defOccs_length_le A dl D 0) ?_)
+  refine le_trans (appsOf_length_le _ _) (le_trans (defOccs_length_le A dl D) ?_)
   refine le_trans (le_of_eq ?_) (le_refl _)
   simp only [Definition.rootsOf, List.map_append, List.sum_append, List.map_map]
   rw [sum_flatMap_nat]
@@ -155,7 +155,7 @@ theorem apps_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotatio
     (out : alloc.vec.Vec plan.occurrences.Application) (d : Usize)
     (hd : d.val ≤ P.definitions.length)
     (hout : List.Forall₂ (ApplicationRep rp ra) out.val
-      ((P.definitions.zipIdx.take d.val).flatMap fun p => appsOf p.2 (p.1.occs A p.2 0))) :
+      ((P.definitions.zipIdx.take d.val).flatMap fun p => appsOf p.2 (p.1.occs A p.2))) :
     plan.occurrences.applications_loop0 rp ra out d ⦃ r =>
       List.Forall₂ (ApplicationRep rp ra) r.val (P.applications A) ⦄ := by
   have hin' := hin
@@ -169,7 +169,7 @@ theorem apps_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotatio
       P.definitions.length - q.2.val)
     (inv := fun q => q.2.val ≤ P.definitions.length ∧
       List.Forall₂ (ApplicationRep rp ra) q.1.val
-        ((P.definitions.zipIdx.take q.2.val).flatMap fun p => appsOf p.2 (p.1.occs A p.2 0)))
+        ((P.definitions.zipIdx.take q.2.val).flatMap fun p => appsOf p.2 (p.1.occs A p.2)))
   · rintro ⟨o, j⟩ ⟨hj, ho⟩
     simp only at hj ho ⊢
     unfold plan.occurrences.applications_loop0.body
@@ -182,11 +182,11 @@ theorem apps_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotatio
         ⟨_, List.getElem?_eq_getElem hjP⟩
       have hnat : NatRep j j.val := ⟨rfl, lt_trans hjP hrep.2.2.1.1⟩
       obtain ⟨occ, hocc, hOrel⟩ :=
-        Produce.definitionOccurrences_budget rp ra P A j 0#u128 0 j.val D hin' hnat hD (by simp)
+        Produce.definitionOccurrences_budget rp ra P A j j.val D hin' hnat hD
       rw [hocc]
       simp only [bind_ok]
-      have hOrel' : List.Forall₂ (OccurrenceRep rp ra) occ.val (D.occs A j.val 0) := hOrel
-      have hH := occs_hasExpr P A j.val D 0 hD
+      have hOrel' : List.Forall₂ (OccurrenceRep rp ra) occ.val (D.occs A j.val) := hOrel
+      have hH := occs_hasExpr P A j.val D hD
       have hxz : P.definitions.zipIdx.take (j.val + 1) =
           P.definitions.zipIdx.take j.val ++ [(D, j.val)] := by
         rw [List.take_add_one]
@@ -194,25 +194,25 @@ theorem apps_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotatio
           rw [List.getElem?_zipIdx, hD]; simp
         rw [this]; simp
       have hflat : ((P.definitions.zipIdx.take (j.val + 1)).flatMap fun p =>
-            appsOf p.2 (p.1.occs A p.2 0)) =
-          ((P.definitions.zipIdx.take j.val).flatMap fun p => appsOf p.2 (p.1.occs A p.2 0)) ++
-            appsOf j.val (D.occs A j.val 0) := by
+            appsOf p.2 (p.1.occs A p.2)) =
+          ((P.definitions.zipIdx.take j.val).flatMap fun p => appsOf p.2 (p.1.occs A p.2)) ++
+            appsOf j.val (D.occs A j.val) := by
         rw [hxz, List.flatMap_append, List.flatMap_singleton]
       have hlenfull : ((P.definitions.zipIdx.take (j.val + 1)).flatMap fun p =>
-            appsOf p.2 (p.1.occs A p.2 0)).length ≤ (P.applications A).length := by
-        have h2 := congrArg (fun l => (l.flatMap fun p => appsOf p.2 (p.1.occs A p.2 0)).length)
+            appsOf p.2 (p.1.occs A p.2)).length ≤ (P.applications A).length := by
+        have h2 := congrArg (fun l => (l.flatMap fun p => appsOf p.2 (p.1.occs A p.2)).length)
           (List.take_append_drop (j.val + 1) P.definitions.zipIdx)
         simp only [List.flatMap_append, List.length_append] at h2
         rw [applications_eq]
         omega
       have hB : (((P.definitions.zipIdx.take j.val).flatMap fun p =>
-            appsOf p.2 (p.1.occs A p.2 0)) ++ appsOf j.val (D.occs A j.val 0)).length ≤
+            appsOf p.2 (p.1.occs A p.2)) ++ appsOf j.val (D.occs A j.val)).length ≤
           Usize.max := by
         rw [← hflat]
         have := apps_total_le P A
         unfold nameLimit at hfit
         omega
-      have hinner := apps_inner_spec hin' j j.val hnat occ (D.occs A j.val 0) hOrel' hH _ hB o
+      have hinner := apps_inner_spec hin' j j.val hnat occ (D.occs A j.val) hOrel' hH _ hB o
         0#usize (Nat.zero_le _) (by simpa [appsOf] using ho)
       step with hinner as ⟨out1, hout1⟩
       step as ⟨d1, hd1⟩

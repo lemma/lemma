@@ -401,14 +401,14 @@ def OpenOf (w : World) (wid : Bool) : Prop :=
   ∀ k, w.Open k ↔ ((wid = true → w.ctx.req k = none ∧ w.ctx.evidence.KeyOfNoFallback w.ctx.prog k) ∧
     w.ctx.evidence.KeyOf w.ctx.prog k)
 
-theorem openOf_widening (c : Ctx) (A : Annotations) (L : Limits) (Ch : Place → Prop) :
-    OpenOf (c.wideningCh A L Ch) true := by
+theorem openOf_widening (c : Ctx) (A : Annotations) (Ch : Place → Prop) :
+    OpenOf (c.wideningCh Ch) true := by
   intro k
   simp only [Ctx.wideningCh, forall_const]
   exact ⟨fun ⟨a, b, d⟩ => ⟨⟨a, b⟩, d⟩, fun ⟨⟨a, b⟩, d⟩ => ⟨a, b, d⟩⟩
 
-theorem openOf_accepting (c : Ctx) (A : Annotations) (L : Limits) (Ch : Place → Prop) :
-    OpenOf (c.acceptingCh A L Ch) false := by
+theorem openOf_accepting (c : Ctx) (A : Annotations) (Ch : Place → Prop) :
+    OpenOf (c.acceptingCh Ch) false := by
   intro k
   simp only [Ctx.acceptingCh, Bool.false_eq_true, false_implies, true_and]
   rfl

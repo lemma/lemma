@@ -2,6 +2,7 @@ module
 
 public import Proofs.Query.RustSearchFold
 public import Proofs.Query.RustSearchChoices
+public import Proofs.Query.RustOutcome
 
 /-! `Gathered::add` of `astep.rs`, a branch that gives an
 outcome from the places it read: the rep joined with the outcome, the reads added each once in the
@@ -89,20 +90,18 @@ namespace Lemma.Link.QuerySearch
 open Lemma.Link.MemoSpec Lemma.Link.HeapSpec
 
 /-- **The fixed entries of `search`** (its first loop): pushed in order on the new memo, which then
-holds them and no frame, with the mark of the fixed entries (`Lemma.Bytes.MemoHigh`). -/
+holds them and no frame. -/
 theorem search_loop0_spec (fixed : Slice eval.outcome.Entry)
     (hnd : (fixed.val.map (·.place)).Nodup) (hroom : fixed.val.length + 2 ≤ Usize.max)
-    {m0 : eval.outcome.Memo} (h0 : m0.entries.val = [] ∧ MemoOrd m0)
-    (hH0 : Lemma.Bytes.MemoHigh m0 0) :
-    eval.query.astep.search_loop0 fixed m0 0#usize ⦃ m => MemoAt m fixed.val [] ∧
-      Lemma.Bytes.MemoHigh m fixed.val.length ⦄ := by
+    {m0 : eval.outcome.Memo} (h0 : m0.entries.val = [] ∧ MemoOrd m0) :
+    eval.query.astep.search_loop0 fixed m0 0#usize ⦃ m => MemoAt m fixed.val [] ⦄ := by
   unfold eval.query.astep.search_loop0
   apply loop.spec_decr_nat
     (measure := fun q : eval.outcome.Memo × Usize => fixed.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ fixed.val.length ∧ q.1.entries.val = fixed.val.take q.2.val ∧
-      MemoOrd q.1 ∧ Lemma.Bytes.MemoHigh q.1 q.2.val)
-  · rintro ⟨m, k⟩ ⟨hk, he, ho, hH⟩
-    dsimp only at hk he ho hH ⊢
+      MemoOrd q.1)
+  · rintro ⟨m, k⟩ ⟨hk, he, ho⟩
+    dsimp only at hk he ho ⊢
     unfold eval.query.astep.search_loop0.body
     by_cases hlt : k < Slice.len fixed
     · have hlt' : k.val < fixed.val.length := by
@@ -128,23 +127,21 @@ theorem search_loop0_spec (fixed : Slice eval.outcome.Entry)
         exact List.disjoint_of_nodup_append hd hx hy
       have hml : m.entries.val.length = k.val := by
         rw [he]; simp only [List.length_take]; omega
-      obtain ⟨m1, hm1, hm1e, hm1o, hm1H⟩ := spec_imp_exists (push_high_spec m e ho hnew (by
-        omega) hH)
-      rw [hml, max_eq_right (by omega)] at hm1H
+      obtain ⟨m1, hm1, hm1e, hm1o⟩ := spec_imp_exists (push_ord_spec m e ho hnew (by
+        omega))
       rw [hm1, bind_ok]
       obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
       rw [hk1, bind_ok, spec_ok]
       have hk1' : k1.val = k.val + 1 := by simpa using hk1v
       dsimp only
       rw [hk1', htake, hm1e, he]
-      exact ⟨⟨by omega, rfl, hm1o, hk1' ▸ hm1H⟩, by omega⟩
+      exact ⟨⟨by omega, rfl, hm1o⟩, by omega⟩
     · simp only [hlt, ↓reduceIte, spec_ok]
       have hge : fixed.val.length ≤ k.val := by
         have := Slice.len_val fixed
         scalar_tac
       rw [List.take_of_length_le hge] at he
-      refine ⟨⟨ho, by rw [he]; exact hnd, [], by rw [he, List.append_nil], .nil⟩,
-        hH.mono (by omega)⟩
-  · exact ⟨by simp, by rw [h0.1]; simp, h0.2, hH0⟩
+      exact ⟨ho, by rw [he]; exact hnd, [], by rw [he, List.append_nil], .nil⟩
+  · exact ⟨by simp, by rw [h0.1]; simp, h0.2⟩
 
 end Lemma.Link.QuerySearch

@@ -31,7 +31,7 @@ theorem gvr_measRep_named {m : ir.syntax.Meas} {M : Meas} (h : MeasRep m M) : M.
           have hm := List.mem_of_find?_eq_some hf
           have hk' : p.1.val = k := by simpa using List.find?_some hf
           rw [← hk']
-          exact (hlt p hm).1
+          exact lt_of_lt_of_le (hlt p hm).1 measureLimit_le
       · rw [hd k]
         cases hf : v.val.find? (fun p => p.1.val == k) with
         | none => simp
@@ -41,8 +41,8 @@ theorem gvr_measRep_named {m : ir.syntax.Meas} {M : Meas} (h : MeasRep m M) : M.
           have := p.2.hmax
           constructor <;> simp_all
 
-theorem gvr_cost_ge (rv : ReqVal) : 4 ≤ rv.cost := by
-  cases rv <;> simp [ReqVal.cost] <;> omega
+theorem gvr_cost_ge (rv : ReqVal) : 4 ≤ leafCells rv := by
+  cases rv <;> simp [leafCells] <;> omega
 
 theorem gvr_reqval_get {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {i : Nat}
     {x : Ir.ReqVal} (h : ReqValRep vals heap i x) : ∃ r, vals[i]? = some r := by
@@ -52,16 +52,19 @@ theorem gvr_reqval_get {vals : List eval.request.ReqVal} {heap : eval.heap.Heap}
 theorem helper_readsLeaf_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
     (hAmount : Helper.readsAmountNamed) (hPrim : GvPrimOutSBounded) (hRU : GvRatioUnitSize) :
     Helper.readsLeaf := by
-  intro ctx heap c L memo es s e id Φ I l Tm E rv hE hPd hSz hMem hS hEl hnr hrv hc32 hnm hroom hcs
+  intro ctx heap c memo es known s e id Φ I l Tm E rv ns hE hPd hSz hMem hS hEl hnr hrv hstep hnm hkn
+    hns hnsum hhelper hcs
   obtain ⟨hP, hWP, hwf, hδ, hT⟩ := gvr_env_parts hE
   have hcost := gvr_cost_ge rv
+  have hroom := hhelper
+  unfold ReadRoom at hroom
   have hlen : heap.cells.val.length + 2 ≤ Usize.max := by omega
   obtain ⟨rvR, hget⟩ := gvr_reqval_get hrv
   unfold eval.given.reads_leaf
   rw [gv_index_ok hget]
   simp only [bind_ok]
-  obtain ⟨bsh, hb, hiff⟩ := hShapeLeaf ctx heap c L memo es s e id rvR Φ I l Tm E rv hE hMem hS hEl
-    hnr hget hrv hc32
+  obtain ⟨bsh, hb, hiff⟩ := hShapeLeaf ctx heap c memo es known _ s e id rvR Φ I l Tm E rv hE hMem hS hEl
+    hnr hget hrv hnm hkn
   rw [hb]
   simp only [bind_ok]
   by_cases hbb : bsh = true
@@ -78,7 +81,7 @@ theorem helper_readsLeaf_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
       dsimp only
       rw [h1]
       simp only [bind_ok, uncurry]
-      refine rsf_const rfl hg.1 hg.2.1 (hg.2.2.2 hcs) (by have := hg.2.2.1; simp [ReqVal.cost]; omega)
+      refine rsf_const rfl hg.1 hg.2.1 (hg.2.2.2 hcs) (by have := hg.2.2.1; simp [leafCells]; omega)
         (.val hv) .bool ?_
       intro M' rs' o' d
       cases d with
@@ -100,7 +103,7 @@ theorem helper_readsLeaf_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
         rw [h1]
         simp only [bind_ok, uncurry]
         refine rsf_const rfl hg.1 hg.2.1 (hg.2.2.2 hcs)
-          (by have := hg.2.2.1; simp [ReqVal.cost]; omega) (.val hv') (.num hfit) ?_
+          (by have := hg.2.2.1; simp [leafCells]; omega) (.val hv') (.num hfit) ?_
         intro M' rs' o' d
         cases d with
         | wrong hh => exact absurd hshape0 hh
@@ -121,7 +124,7 @@ theorem helper_readsLeaf_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
           cases hnm with
           | text _ hc => rw [← hp, List.length_map] at hc; exact hc
         refine rsf_const rfl hint.1 hint.2.1 (s1_small_of_interned hcs hint htl)
-          (by have := hint.2.2.2.1; simp [ReqVal.cost]; omega) (.val hrep) (.text hshape0) ?_
+          (by have := hint.2.2.2.1; simp [leafCells]; omega) (.val hrep) (.text hshape0) ?_
         intro M' rs' o' d
         cases d with
         | wrong hh => exact absurd hshape0 hh
@@ -133,13 +136,18 @@ theorem helper_readsLeaf_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
       cases hshape with
       | amount hfit hne hu hd =>
         dsimp only
-        exact hAmount ctx heap c L memo es s r (alloc.vec.Vec.deref v) Φ I l Tm _ n fs hE hPd hSz hMem
+        have hknT : KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) True known
+            (.amount n fs) := fun k hk => by
+          obtain ⟨q, i, kp, h1, h2, h3, h4⟩ := hkn k hk
+          exact ⟨q, i, kp, h1, h2, h3, h4.1, h4.2.1, h4.2.2.1, fun _ => h4.2.2.2 hshape0⟩
+        have hfsl : fs.length ≤ Usize.max / 64 := hstep _ .refl
+        exact hAmount ctx heap c memo es known s r (alloc.vec.Vec.deref v) Φ I l Tm _ n fs ns hE hPd hSz hMem
           hS (Rational.valid_iff.mpr ⟨hv, by rw [hq]; exact hfit⟩) hq (by simpa using hf) hshape0
           (by
             cases e with
             | Measure m => exact gvr_measRep_named hEl
             | _ => exact absurd hEl (by simp [ElemRep]))
-          hc32 hroom hcs
+          hnm hknT hns hnsum hhelper hfsl hcs
     | @ratio _ r u n h hv hq =>
       rw [hget] at h
       obtain rfl := Option.some.inj h
@@ -149,9 +157,9 @@ theorem helper_readsLeaf_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
         dsimp only
         obtain ⟨o, heap', o0, hrun, hext, hlen', hcs', hwf', hrep, hmap⟩ :=
           gvr_ratio hPrim hRU hE hS (Rational.valid_iff.mpr ⟨hv, by rw [hq]; exact hfit⟩) hq
-            (by simp [ReqVal.cost] at hroom; omega) hcs
+            (by omega) hcs
         rw [hrun]
-        refine rsf_const rfl hext hwf' hcs' (by simp [ReqVal.cost]; omega) hrep
+        refine rsf_const rfl hext hwf' hcs' (by simp [leafCells]; omega) hrep
           (.ratio hshape0 hmap) ?_
         intro M' rs' o' d
         cases d with

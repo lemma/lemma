@@ -40,26 +40,26 @@ theorem tied_sizeOf {c : Ctx} {A : Annotations} {j : Instance} {D : Definition} 
     {e : Expr} (hD : c.prog.definitions[j.definition]? = some D) (he : D.size m u = some e) :
     TiedP c A ⟨j.sizeFrame, .sizeOf m u⟩ := by
   obtain ⟨t, ht, row, hr, rfl, rfl, rfl⟩ := Definition.size_mem he
-  have hocc : OccR c.prog A j.definition ⟨j.definition, []⟩ [] []
-      j.sizeFrame.operators j.sizeFrame.owner (.sizeOf t.measure row.name) (.node 0 0 0 0 []) :=
+  have hocc : OccR c.prog A j.definition ⟨j.definition, []⟩ []
+      j.sizeFrame.operators j.sizeFrame.owner (.sizeOf t.measure row.name) (.node 0 0 []) :=
     OccR.sizeOf hD ht hr
-  exact ⟨_, _, j.definition, _, _, _, _, rfl, hocc, ⟨rfl, rfl⟩⟩
+  exact ⟨_, _, j.definition, _, _, _, rfl, hocc, ⟨rfl, rfl⟩⟩
 
 end RankA
 
 /-- A value of the unit form is of an element type. -/
 theorem unit_val_ofElem {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame}
-    {e : Expr} {rs : List Place} {o : Outcome} (hS : StructuralSetup c A) (hG : FramedGFor .structural c A ⟨Φ, e⟩)
+    {e : Expr} {rs : List Place} {o : Outcome} (hS : StructuralSetup c A) (hG : FramedG c A ⟨Φ, e⟩)
     (hM : MemoR c A M) (hF : Fam.unit e) (hstep : Step c M ⟨Φ, e⟩ rs o) :
     ∀ v, o = .val v → ∃ E, v.OfElem E := by
-  rcases hG with ⟨d, Γ, a, ns, hFr, hocc, T, ht⟩ | ⟨m, u, j, hp, -⟩
+  rcases hG with ⟨d, Γ, a, hFr, hocc, T, ht⟩ | ⟨m, u, j, hp, -⟩
   · have hmo : ∀ π o, M π = some o → OkO c A π o := fun π o h => (hM π o h).2.1
     obtain ⟨T', -, hP⟩ := Typed.principal ht
-    have hout := (familiesFor .structural).unit c A ⟨0,0⟩ M Φ Γ ns d e a T' rs o hF
+    have hout := (families).unit c A M Φ Γ d e a T' rs o hF
       ⟨hS, hFr, OkO.sound hmo, OkO.lit hmo⟩ hocc hP hstep
     intro v hv
     subst hv
-    have hv' : ValTyFor .structural c.prog A Φ v T' a.length := hout
+    have hv' : ValTy c.prog A Φ v T' := hout
     cases e <;> simp only [Fam.unit] at hF
     cases hP with
     | unit hne hf hss hi ht hone hd hw =>
@@ -96,7 +96,7 @@ theorem rankFam_unit : RankFam Fam.unit := by
         have hMj := gets_zip hg1 _ _ hmem'
         obtain ⟨hFr, -⟩ := frameRk_of_inst hM hMj
         have hGr := hG' _ (List.mem_append_right _ hr)
-        rcases hGr with ⟨d, Γ, a, ns, hF', hocc, T, ht⟩ | ⟨m', u', j', hp, hj', D, e', hD, he'⟩
+        rcases hGr with ⟨d, Γ, a, hF', hocc, T, ht⟩ | ⟨m', u', j', hp, hj', D, e', hD, he'⟩
         · exact absurd trivial (Typed.not_sizeOf ht)
         · have hp' := hp
           simp only [Place.mk.injEq, Expr.sizeOf.injEq] at hp'

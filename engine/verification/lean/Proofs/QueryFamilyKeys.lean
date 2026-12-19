@@ -18,7 +18,7 @@ namespace Family
 
 open QueryTwo Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : Late.World} {A : Annotations}
 
 /-- `Keys` with the memo that gives `κ` an outcome `p` with no value: it still completes, and when
 it read `κ`, `p` is among its outcomes. -/
@@ -102,9 +102,9 @@ theorem zipWith_upd {ps : List Place} {oks : List Outcome} {κ : Place} {p : Out
 
 /-- `KeysW` with the outcome `p` at a place `κ` it reads: it still completes, and `p` is among its
 outcomes. -/
-theorem keysW_upd {κ : Place} {p : Outcome} (hp : MayOut w κ p) (hn : p.NoValue) :
-    ∀ (ts : List Thunk) {rs : List Place} {os : List Outcome}, KeysW w ts rs os → κ ∈ rs →
-      ∃ rs' os', KeysW w ts rs' os' ∧ p ∈ os'
+theorem keysW_upd {κ : Place} {p : Outcome} (hp : Late.MayOut w κ p) (hn : p.NoValue) :
+    ∀ (ts : List Thunk) {rs : List Place} {os : List Outcome}, Late.KeysW w ts rs os → κ ∈ rs →
+      ∃ rs' os', Late.KeysW w ts rs' os' ∧ p ∈ os'
   | [], _, _, .nil, hκ => by simp at hκ
   | t :: rest, _, _, .cons (j := j) (ps := ps) (oks := oks) hf hpk hl hk hr, hκ => by
     rcases List.mem_append.mp hκ with hκ | hκ
@@ -114,16 +114,16 @@ theorem keysW_upd {κ : Place} {p : Outcome} (hp : MayOut w κ p) (hn : p.NoValu
         | pending e Ψ =>
           simp only [Thunk.reads, List.mem_singleton] at hκ
           subst hκ
-          exact ⟨_, _, KeysW.none (ForceOut.pending hp) hn hr, List.mem_cons_self⟩
+          exact ⟨_, _, Late.KeysW.none (Late.ForceOut.pending hp) hn hr, List.mem_cons_self⟩
       · obtain ⟨hl', hk', hm'⟩ := zipWith_upd (κ := κ) (p := p) hl
-        refine ⟨_, _, KeysW.cons hf hpk hl' ?_ hr,
+        refine ⟨_, _, Late.KeysW.cons hf hpk hl' ?_ hr,
           List.mem_cons_of_mem _ (List.mem_append_left _ (hm' hκ))⟩
         intro n q x hq hx
         rcases hk' n q x hq hx with ⟨rfl, rfl⟩ | ⟨-, hx'⟩
         · exact hp
         · exact hk n q x hq hx'
     · obtain ⟨rr', os', hK', hm'⟩ := keysW_upd hp hn rest hr hκ
-      exact ⟨_, _, KeysW.cons hf hpk hl hk hK', List.mem_cons_of_mem _ (List.mem_append_right _ hm')⟩
+      exact ⟨_, _, Late.KeysW.cons hf hpk hl hk hK', List.mem_cons_of_mem _ (List.mem_append_right _ hm')⟩
   | t :: rest, _, _, .none hf hn' hr, hκ => by
     rcases List.mem_append.mp hκ with hκ | hκ
     · cases t with
@@ -131,9 +131,9 @@ theorem keysW_upd {κ : Place} {p : Outcome} (hp : MayOut w κ p) (hn : p.NoValu
       | pending e Ψ =>
         simp only [Thunk.reads, List.mem_singleton] at hκ
         subst hκ
-        exact ⟨_, _, KeysW.none (ForceOut.pending hp) hn hr, List.mem_cons_self⟩
+        exact ⟨_, _, Late.KeysW.none (Late.ForceOut.pending hp) hn hr, List.mem_cons_self⟩
     · obtain ⟨rr', os', hK', hm'⟩ := keysW_upd hp hn rest hr hκ
-      exact ⟨_, _, KeysW.none hf hn' hK', List.mem_cons_of_mem _ hm'⟩
+      exact ⟨_, _, Late.KeysW.none hf hn' hK', List.mem_cons_of_mem _ hm'⟩
 
 /-- The memo run of `unique` or `index` with a key place or element `κ` that may have a `present`
 source: with that outcome at `κ` it gives one. -/
@@ -143,10 +143,11 @@ theorem keys_memo_top {Φ : Frame} {x l : Expr} {b : Bool} {v : Value} {ts : Lis
       strict os' (keyedOut w.ctx Φ b) = some o' → Step w.ctx M' ⟨Φ, x⟩ (⟨Φ, l⟩ :: rk') o')
     (he : ¬ Place.IsElement ⟨Φ, x⟩)
     (hc : ∀ l' b', (⟨Φ, x⟩ : Place).expr.bodyOp? = some (l', b') → ¬ w.Changes ⟨Φ, l'⟩)
+    (hcut : ∀ y, (⟨Φ, x⟩ : Place).expr.through? = some y → ¬ w.CutAt Φ y)
     {M : Memo} {rk : List Place} {os : List Outcome} (hl : M ⟨Φ, l⟩ = some (.val v))
     (hK : Keys w.ctx M ts rk os) (hval : Valid w M (⟨Φ, l⟩ :: rk)) {κ : Place} (hκ : κ ∈ rk)
-    (hlκ : (⟨Φ, l⟩ : Place) ≠ κ) {p : Outcome} (hp : MayOut w κ p) (hpp : p.HasPresent) :
-    MayBePresent w ⟨Φ, x⟩ := by
+    (hlκ : (⟨Φ, l⟩ : Place) ≠ κ) {p : Outcome} (hp : Late.MayOut w κ p) (hpp : p.HasPresent) :
+    Late.MayBePresent w ⟨Φ, x⟩ := by
   obtain ⟨rk', os', hK', hmem⟩ :=
     keys_upd (R := ⟨Φ, l⟩ :: rk) (κ := κ) (hasPresent_noValue hpp) hK
       (fun r h => List.mem_cons_of_mem _ h)
@@ -154,28 +155,35 @@ theorem keys_memo_top {Φ : Frame} {x l : Expr} {b : Bool} {v : Value} {ts : Lis
   have hl' : upd M (⟨Φ, l⟩ :: rk) κ p ⟨Φ, l⟩ = some (.val v) :=
     (upd_ne List.mem_cons_self hlκ).trans hl
   exact mbp_of_step (hstep _ _ _ _ hl' hK' ho') he hc (fun r x h => upd_valid hval hp r x h) hpo
+    fun y hy h => absurd h (hcut y hy)
 
 /-- The run of `unique` or `index` that reads each on its own, with a place `κ` it reads that may
 have a `present` source: with that outcome there it gives one. -/
 theorem keysW_top {Φ : Frame} {x l : Expr} {b : Bool}
     (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true)) {v : Value} {ts : List Thunk}
-    (hl : MayOut w ⟨Φ, l⟩ (.val v)) (hv : v.asList? = some ts) {rk : List Place}
-    {os : List Outcome} (hK : KeysW w ts rk os) {κ : Place} (hκ : κ ∈ rk) {p : Outcome}
-    (hp : MayOut w κ p) (hpp : p.HasPresent) : MayBePresent w ⟨Φ, x⟩ := by
+    (hl : Late.MayOut w ⟨Φ, l⟩ (.val v)) (hv : v.asList? = some ts) {rk : List Place}
+    {os : List Outcome} (hK : Late.KeysW w ts rk os) {κ : Place} (hκ : κ ∈ rk) {p : Outcome}
+    (hp : Late.MayOut w κ p) (hpp : p.HasPresent) (hcut : ¬ w.CutAt Φ l) :
+    Late.MayBePresent w ⟨Φ, x⟩ := by
   obtain ⟨rk', os', hK', hmem⟩ := keysW_upd hp (hasPresent_noValue hpp) ts hK hκ
   obtain ⟨o', ho', hpo⟩ := strict_present hmem hpp (keyedOut w.ctx Φ b)
-  exact ⟨o', MayOut.step (M := fun _ => none) (AStep.keys hx hl hv hK' ho') (none_reads _), hpo⟩
+  exact ⟨o', Late.MayOut.step (M := fun _ => none) (Late.AStep.keys hx hl hv hK' ho') (none_reads _), hpo⟩
 
 /-- **L.4, keys.** A run of `unique` or `index` that reads a place that may have a `present` source
 (the list, an element, or a member of a key): the place may have one too. With no such place read,
 every place read has at most one outcome (`pinned`), so `Keys` is concrete. -/
-theorem fam_keys_read_top {Φ : Frame} {x l : Expr} (hx : x = .unique l ∨ x = .index l)
-    {M : Memo} {rs : List Place} {o : Outcome} (hA : AStep w M ⟨Φ, x⟩ rs o) (hval : Valid w M rs)
-    {κ : Place} (hκ : κ ∈ rs) (hm : MayBePresent w κ) : MayBePresent w ⟨Φ, x⟩ := by
+theorem fam_keys_read_top (T : w.Tops) {Φ : Frame} {x l : Expr} (hx : x = .unique l ∨ x = .index l)
+    {M : Memo} {rs : List Place} {o : Outcome} (hA : Late.AStep w M ⟨Φ, x⟩ rs o) (hval : Valid w M rs)
+    {κ : Place} (hκ : κ ∈ rs) (hm : Late.MayBePresent w κ) : Late.MayBePresent w ⟨Φ, x⟩ := by
   obtain ⟨p, hp, hpp⟩ := hm
-  have hlist : (⟨Φ, l⟩ : Place) = κ → MayBePresent w ⟨Φ, x⟩ := by
+  have hlist : (⟨Φ, l⟩ : Place) = κ → Late.MayBePresent w ⟨Φ, x⟩ := by
     rintro rfl
     exact fam_keys_top hx ⟨p, hp, hpp⟩
+  by_cases hcut : w.CutAt Φ l
+  · exact fam_keys_top hx (T hcut.1 _ hcut.2)
+  have hcut' : ∀ y, (x.through? = some y) → ¬ w.CutAt Φ y := by
+    intro y hy
+    rcases hx with rfl | rfl <;> cases hy <;> exact hcut
   rcases hx with rfl | rfl
   · cases hA with
     | step hs he hc =>
@@ -185,7 +193,7 @@ theorem fam_keys_read_top {Φ : Frame} {x l : Expr} (hx : x = .unique l ∨ x = 
         · exact hlist h.symm
         by_cases hlκ : (⟨Φ, l⟩ : Place) = κ
         · exact hlist hlκ
-        exact keys_memo_top (b := false) (fun _ _ _ _ h1 h2 h3 => Step.unique h1 hv h2 h3) he hc hl
+        exact keys_memo_top (b := false) (fun _ _ _ _ h1 h2 h3 => Step.unique h1 hv h2 h3) he hc hcut' hl
           hK hval hκ' hlκ hp hpp
       | uniqueNone =>
         simp only [List.mem_singleton] at hκ
@@ -195,7 +203,7 @@ theorem fam_keys_read_top {Φ : Frame} {x l : Expr} (hx : x = .unique l ∨ x = 
       rcases hx' with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
       rcases List.mem_cons.mp hκ with h | hκ'
       · exact hlist h.symm
-      exact keysW_top hx2 hl hv hK hκ' hp hpp
+      exact keysW_top hx2 hl hv hK hκ' hp hpp hcut
   · cases hA with
     | step hs he hc =>
       cases hs with
@@ -204,7 +212,7 @@ theorem fam_keys_read_top {Φ : Frame} {x l : Expr} (hx : x = .unique l ∨ x = 
         · exact hlist h.symm
         by_cases hlκ : (⟨Φ, l⟩ : Place) = κ
         · exact hlist hlκ
-        exact keys_memo_top (b := true) (fun _ _ _ _ h1 h2 h3 => Step.index h1 hv h2 h3) he hc hl
+        exact keys_memo_top (b := true) (fun _ _ _ _ h1 h2 h3 => Step.index h1 hv h2 h3) he hc hcut' hl
           hK hval hκ' hlκ hp hpp
       | indexNone =>
         simp only [List.mem_singleton] at hκ
@@ -214,7 +222,7 @@ theorem fam_keys_read_top {Φ : Frame} {x l : Expr} (hx : x = .unique l ∨ x = 
       rcases hx' with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
       rcases List.mem_cons.mp hκ with h | hκ'
       · exact hlist h.symm
-      exact keysW_top hx2 hl hv hK hκ' hp hpp
+      exact keysW_top hx2 hl hv hK hκ' hp hpp hcut
 
 end Family
 

@@ -223,31 +223,24 @@ theorem element_loop_spec {nodes : List ir.program.Node} (hn : WfExprs nodes)
     (hw : WfHeap nodes heap)
     (hΦ : FrameRep nodes heap frame.val Φ) (hop : ExprRep nodes op.val e)
     (hb : ExprRep nodes b.val B) (hv : ValueRep nodes heap v.val w)
-    (hts : w.asList? = some ts) (hnl : n.val = ts.length) (hts30 : ts.length ≤ 2 ^ 30)
+    (hts : w.asList? = some ts) (hnl : n.val = ts.length)
     (hroom : heap.cells.val.length + 3 * ts.length + 3 < Usize.max)
     (hps : PlaceSetRep nodes heap places ps0) (hnd : ps0.Nodup)
-    {Bc : Nat} (hBc : Bc < Usize.max)
-    (hcard : ∀ l : List Place, l.Nodup → (∀ π ∈ l, π ∈ ps0 ∨ ElemPlaces Φ e B ts ts.length π) →
-      l.length ≤ Bc) :
+    (hpsroom : ps0.length + ts.length < Usize.max) :
     eval.machine.add_element_places_loop heap places frame op b v n 0#usize ⦃ r =>
       Grew nodes heap r.1 (3 * ts.length) ∧
-      ∃ ps', PlaceSetRep nodes r.1 r.2 ps' ∧ ps'.Nodup ∧
+      ∃ ps', PlaceSetRep nodes r.1 r.2 ps' ∧ ps'.Nodup ∧ ps'.length ≤ ps0.length + ts.length ∧
         ∀ π, π ∈ ps' ↔ π ∈ ps0 ∨ ElemPlaces Φ e B ts ts.length π ⦄ := by
   unfold eval.machine.add_element_places_loop
   apply loop.spec_decr_nat
     (measure := fun (q : eval.heap.Heap × eval.machine.PlaceSet × Usize) =>
       ts.length - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ ts.length ∧ Grew nodes heap q.1 (3 * q.2.2.val) ∧
-      ∃ psk, PlaceSetRep nodes q.1 q.2.1 psk ∧ psk.Nodup ∧
+      ∃ psk, PlaceSetRep nodes q.1 q.2.1 psk ∧ psk.Nodup ∧ psk.length ≤ ps0.length + q.2.2.val ∧
         ∀ π, π ∈ psk ↔ π ∈ ps0 ∨ ElemPlaces Φ e B ts q.2.2.val π)
-  · rintro ⟨h1, pl1, k⟩ ⟨hk, hg1, psk, hpsk, hndk, hmem⟩
-    simp only at hk hg1 hpsk hndk hmem ⊢
+  · rintro ⟨h1, pl1, k⟩ ⟨hk, hg1, psk, hpsk, hndk, hpskl, hmem⟩
+    simp only at hk hg1 hpsk hndk hpskl hmem ⊢
     unfold eval.machine.add_element_places_loop.body
-    have hsubk : ∀ π ∈ psk, π ∈ ps0 ∨ ElemPlaces Φ e B ts ts.length π := by
-      intro π hπ
-      rcases (hmem π).mp hπ with h | ⟨k', t, hk', ht, h⟩
-      · exact Or.inl h
-      · exact Or.inr ⟨k', t, by omega, ht, h⟩
     have hext1 := hg1.1
     have hw1 := hg1.2.1
     have hl1 : h1.cells.val.length ≤ heap.cells.val.length + 3 * k.val := hg1.2.2.1
@@ -262,7 +255,7 @@ theorem element_loop_spec {nodes : List ir.program.Node} (hn : WfExprs nodes)
       have hext2 := hg2.1
       have hl2 : h2.cells.val.length ≤ h1.cells.val.length + 2 := hg2.2.2.1
       have hΦ2 := frameMono (HeapSpec.heapExtends_trans hext1 hext2) hΦ
-      have hk1n : NatRep k1 (k.val + 1) := ⟨hk1, by unfold nameLimit; omega⟩
+      have hk1n : WordRep k1 (k.val + 1) := hk1 ▸ WordRep.of_val k1
       step with frame_extend_spec h2 frame op t k1 Φ e ts[k.val] (k.val + 1) hg2.2.1 hn (by omega)
         hΦ2 hop ht2 hk1n as ⟨f, h3, hg3, hf3⟩
       have hext3 := hg3.1
@@ -273,17 +266,17 @@ theorem element_loop_spec {nodes : List ir.program.Node} (hn : WfExprs nodes)
       have hp3 : PlaceRep nodes h3 { frame := f, expr := b }
           ⟨Φ.extend e ts[k.val] (k.val + 1), B⟩ := ⟨hf3, hb⟩
       have hcq : (⟨Φ.extend e ts[k.val] (k.val + 1), B⟩ : Place) ∉ psk →
-          psk.length + 1 ≤ Bc := by
-        intro hout
-        have := hcard (psk ++ [⟨Φ.extend e ts[k.val] (k.val + 1), B⟩])
-          (scan_nodup_snoc hndk hout) (by
-          intro π hπ
-          rcases List.mem_append.mp hπ with hπ | hπ
-          · exact hsubk π hπ
-          · simp only [List.mem_singleton] at hπ
-            exact Or.inr ⟨k.val, ts[k.val], hlt, List.getElem?_eq_getElem hlt, hπ⟩)
+          psk.length + 1 ≤ ps0.length + ts.length := fun _ => by omega
+      step with add_one_spec hn hw3 hpsk3 hndk hp3 hpsroom hcq as
+        ⟨added, pl2, ps', hps', hnd', hmem'⟩
+      have hps'l : ps'.length ≤ psk.length + 1 := by
+        have := nodup_length_le_add (a := psk)
+          (b := [(⟨Φ.extend e ts[k.val] (k.val + 1), B⟩ : Place)]) hnd'
+          (fun π hπ => by
+            rcases (hmem' π).mp hπ with h | h
+            · exact Or.inl h
+            · exact Or.inr (by simp [h]))
         simpa using this
-      step with add_one_spec hn hw3 hpsk3 hndk hp3 hBc hcq as ⟨added, pl2, ps', hps', hnd', hmem'⟩
       have hg13 : Grew nodes heap h3 (3 * k1.val) :=
         ((hg1.trans hg2).trans hg3).mono (by rw [hk1]; omega)
       have hnew : ∀ π, ElemPlaces Φ e B ts k1.val π ↔
@@ -301,7 +294,7 @@ theorem element_loop_spec {nodes : List ir.program.Node} (hn : WfExprs nodes)
         · rintro (⟨k', t', hk', ht', rfl⟩ | rfl)
           · exact ⟨k', t', by omega, ht', rfl⟩
           · exact ⟨k.val, ts[k.val], by omega, List.getElem?_eq_getElem hlt, rfl⟩
-      refine ⟨by omega, hg13, ⟨ps', hps', hnd', fun π => ?_⟩, by omega⟩
+      refine ⟨by omega, hg13, ⟨ps', hps', hnd', by omega, fun π => ?_⟩, by omega⟩
       rw [hmem' π, hmem π, hnew π]
       tauto
     · have hkl : ¬ k < n := by
@@ -310,9 +303,9 @@ theorem element_loop_spec {nodes : List ir.program.Node} (hn : WfExprs nodes)
         omega
       simp only [hkl, ite_false, spec_ok]
       have hkn : k.val = ts.length := by omega
-      rw [hkn] at hg1 hmem
-      exact ⟨hg1, psk, hpsk, hndk, hmem⟩
-  · refine ⟨by simp, (Grew.refl hw).mono (by simp), ps0, hps, hnd, fun π => ?_⟩
+      rw [hkn] at hg1 hmem hpskl
+      exact ⟨hg1, psk, hpsk, hndk, hpskl, hmem⟩
+  · refine ⟨by simp, (Grew.refl hw).mono (by simp), ps0, hps, hnd, by simp, fun π => ?_⟩
     simp only [ElemPlaces]
     constructor
     · intro h; exact Or.inl h

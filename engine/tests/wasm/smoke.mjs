@@ -27,11 +27,8 @@ const library = artifacts.find(event => event.target.name === "lemma_wasm_smoke"
 const file = library.filenames.find(name => name.endsWith(".wasm"));
 const { instance } = await WebAssembly.instantiate(readFileSync(file));
 const { memory, artifact_buffer, run_smoke } = instance.exports;
-for (const large of [false, true]) {
-  const args = large ? ["--large"] : [];
-  const bytes = cargo("run", "--features", "compiler", "--bin", "compile-smoke", "--", ...args);
-  const address = artifact_buffer(bytes.length);
-  new Uint8Array(memory.buffer, address, bytes.length).set(bytes);
-  run_smoke(large);
-}
+const bytes = cargo("run", "--features", "compiler", "--bin", "compile-smoke");
+const address = artifact_buffer(bytes.length);
+new Uint8Array(memory.buffer, address, bytes.length).set(bytes);
+run_smoke();
 console.log("Native and wasm32 payroll evaluation, explanations, query and must passed.");

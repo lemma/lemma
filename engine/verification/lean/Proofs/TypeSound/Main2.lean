@@ -57,9 +57,9 @@ theorem lit_take {c : Ctx} {es : List Entry} (hA : IsAnswer c es) :
 
 /-- The outcomes of the places of the first entries of an answer are typed, when their frames and
 expressions are. -/
-theorem soundIn_take {mode : LengthMode} (I : InfraFor mode) (F : FamiliesFor mode) {c : Ctx} {A : Annotations} {L : Limits}
-    (hS : mode.check c A L) {es : List Entry} (hA : IsAnswer c es) :
-    ∀ i, SoundInFor mode c A (Memo.ofEntries (es.take i)) := by
+theorem soundIn_take (I : Infra) (F : Families) {c : Ctx} {A : Annotations}
+    (hS : StructuralSetup c A) {es : List Entry} (hA : IsAnswer c es) :
+    ∀ i, SoundIn c A (Memo.ofEntries (es.take i)) := by
   intro i
   induction i with
   | zero =>
@@ -70,10 +70,10 @@ theorem soundIn_take {mode : LengthMode} (I : InfraFor mode) (F : FamiliesFor mo
     · have he : es[i]? = some es[i] := by simp [hi]
       have hstep := hA.2 i es[i] he
       rw [List.take_add_one, he]
-      intro π o hπ d Γ a ns T hF hocc ht
+      intro π o hπ d Γ a T hF hocc ht
       simp only [Option.toList_some] at hπ
       rcases Memo.ofEntries_snoc hπ with h1 | ⟨h1, h2⟩
-      · exact ih π o h1 d Γ a ns T hF hocc ht
+      · exact ih π o h1 d Γ a T hF hocc ht
       · subst h2
         rw [← h1] at hF hocc ht ⊢
         exact stepSound I F ⟨hS, hF, ih, lit_take hA i⟩ hocc ht hstep

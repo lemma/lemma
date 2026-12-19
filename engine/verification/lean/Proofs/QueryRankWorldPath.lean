@@ -18,7 +18,7 @@ namespace QueryDepthW
 
 namespace Rank
 
-variable {w : World} {A : Annotations} {L : Limits}
+variable {w : World} {A : Annotations}
 
 /-- An instance found at a key `p`: for every site that `p` matches, the instance is good and of the
 definition of the site, and the places read to find it are good leaves. -/
@@ -35,14 +35,14 @@ def RKP.Unit (w : World) (A : Annotations) (f : Key × Nat × Nat × Int) (rs : 
       (LeafW w r ∨ ∃ i : Instance, i.definition = dd ∧ r = ⟨i.sizeFrame, .sizeOf f.2.1 f.2.2.1⟩)
 
 /-- A member of a definition of the program that is a `given` is the `given` of its own label. -/
-theorem RKP.member_given (H : TS.Hyp w A L) {d l : Nat} {D : Definition} {m : MemberDecl}
+theorem RKP.member_given (H : TS.Hyp w A) {d l : Nat} {D : Definition} {m : MemberDecl}
     (hD : w.ctx.prog.definitions[d]? = some D) (hm : D.member l = some m) (hg : m.expr.IsGiven) :
     ∃ fb, m.expr = .given l fb := by
   obtain ⟨l', fb, hfb⟩ : ∃ l' fb, m.expr = .given l' fb := by
     cases hx : m.expr with
     | given l' fb => exact ⟨l', fb, rfl⟩
     | _ => rw [hx] at hg; exact hg.elim
-  have hS' : Setup w.ctx w.ctx.ann L := by rw [H.setup.ann]; exact H.setup
+  have hS' : Setup w.ctx w.ctx.ann := by rw [H.setup.ann]; exact H.setup
   have hl := gv_member_given_label hS' hD hm hfb
   subst hl
   exact ⟨fb, hfb⟩
@@ -50,10 +50,10 @@ theorem RKP.member_given (H : TS.Hyp w A L) {d l : Nat} {D : Definition} {m : Me
 theorem RKP.aInst_root : RKP.Inst w A [] (.mk w.ctx.prog.root [] []) [] := by
   intro q d hq hs
   cases hq
-  refine ⟨GoodI.mk (by simp [Key.rows, Key.rowsRev]) (by simp), ?_, by simp⟩
+  refine ⟨GoodI.mk (by simp [Key.rows, Key.rowsRev]) (by simp) (Ren.ms_root w.ctx) (by simp), ?_, by simp⟩
   exact (FramesSitedProof.site_nil (Ctx.sitesRight w.ctx) hs).symm
 
-theorem RKP.aInst_app (H : TS.Hyp w A L) {p : Key} {i j : Instance} {n : Nat} {l : Option Nat}
+theorem RKP.aInst_app (H : TS.Hyp w A) {p : Key} {i j : Instance} {n : Nat} {l : Option Nat}
     {e : Expr} {rs : List Place} (hi : AInstanceAt w p i rs) (hiR : RKP.Inst w A p i rs)
     (he : w.ctx.evidence.application i.definition n = some (l, e))
     (h : MayOut w ⟨i.frameOf l, e⟩ (.val (.inst j)))
@@ -82,7 +82,7 @@ theorem RKP.aInst_app (H : TS.Hyp w A L) {p : Key} {i j : Instance} {n : Nat} {l
       subst hr
       exact ⟨hgp, hleaf⟩
 
-theorem RKP.aInst_row (H : TS.Hyp w A L) {p : Key} {i r : Instance} {l k : Nat} {D : Definition}
+theorem RKP.aInst_row (H : TS.Hyp w A) {p : Key} {i r : Instance} {l k : Nat} {D : Definition}
     {m : MemberDecl} {t : Thunk} {rs : List Place} (hi : AInstanceAt w p i rs)
     (hiR : RKP.Inst w A p i rs) (hD : w.ctx.prog.definitions[i.definition]? = some D)
     (hmm : D.member l = some m) (hr : w.RowsRead i l m)
@@ -127,7 +127,7 @@ theorem RKP.aInst_row (H : TS.Hyp w A L) {p : Key} {i r : Instance} {l k : Nat} 
       exact ⟨hgm, hleaf⟩
   · simp [Thunk.reads] at hx'
 
-theorem RKP.unit_size (H : TS.Hyp w A L) {f : Key × Nat × Nat × Int} {κ : Key} {i : Instance}
+theorem RKP.unit_size (H : TS.Hyp w A) {f : Key × Nat × Nat × Int} {κ : Key} {i : Instance}
     {rs : List Place} (hκ : Key.Matches κ f.1) (hi : AInstanceAt w κ i rs)
     (hiR : RKP.Inst w A κ i rs) :
     RKP.Unit w A f (rs ++ [⟨i.sizeFrame, .sizeOf f.2.1 f.2.2.1⟩]) := by
@@ -141,7 +141,7 @@ theorem RKP.unit_size (H : TS.Hyp w A L) {f : Key × Nat × Nat × Int} {κ : Ke
     rw [← hdi] at hD
     exact ⟨(RKP.size_good hgi (TS.aInst_ok H hi).1 hD hsz).1, Or.inr ⟨i, hdi, rfl⟩⟩
 
-theorem RKP.unit_list (H : TS.Hyp w A L) {f : Key × Nat × Nat × Int} {κ q rest : Key}
+theorem RKP.unit_list (H : TS.Hyp w A) {f : Key × Nat × Nat × Int} {κ q rest : Key}
     {i : Instance} {rs : List Place} {l j : Nat} {D : Definition} {m : MemberDecl}
     (hq : f.1 = q ++ [.label l, .position j] ++ rest) (hκ : Key.Matches κ q)
     (hi : AInstanceAt w κ i rs) (hiR : RKP.Inst w A κ i rs)

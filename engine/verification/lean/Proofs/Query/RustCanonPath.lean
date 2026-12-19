@@ -276,16 +276,6 @@ theorem path_of_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
       r.2.cells.val.length ≤ heap.cells.val.length + segs.val.length ⦄ :=
   spec_mono (path_of_kids_spec heap hw segs k hs hroom) fun _ h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1⟩
 
-/-- A key is no longer than the id of its cell in a well formed heap. -/
-theorem pathRep_length_le {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (hw : WfHeap nodes heap) {i : Nat} {k : Key} (h : PathRep heap i k) : k.length ≤ i := by
-  induction h with
-  | nil => simp
-  | @push i p s k g hc hp hs ih =>
-    have := hw.2.1 _ _ hc p.val (by simp [cellParts])
-    simp only [List.length_append, List.length_singleton]
-    omega
-
 /-! ## Roots on the parts of a key -/
 
 theorem is_label_spec {s : eval.heap.Seg} {g : Segment} (hs : SegRep s g) :

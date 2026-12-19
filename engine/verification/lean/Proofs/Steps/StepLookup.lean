@@ -18,9 +18,8 @@ open Lemma.Ir
 
 /-- The keys of a `lookup` of the program are fewer than `nameLimit` (`Program.Counted`). -/
 theorem lookup_arity {c : Ctx} (hr : StepInput c) {t : Expr} {ks : List Expr}
-    (hH : c.prog.HasExpr (.lookup t ks)) : ks.length < nameLimit := by
-  have h := hr.1.2.1.2.2.2.2.2.2.1 _ hH
-  have h1 := h.1
+    (hH : c.prog.HasExpr (.lookup t ks)) : ks.length < 2 ^ 28 := by
+  have h1 := hr.1.2.1.2.2.2.2.2.2.2.1 _ hH
   simp only [Expr.parts, List.length_cons] at h1
   omega
 
@@ -143,21 +142,21 @@ theorem lk_mapM_value_length : ∀ {os : List Outcome} {xs : List Value},
         simp [lk_mapM_value_length hh]
     | violation S hS => simp [List.mapM_cons, Outcome.value?] at h
 
-/-- The values that `lookup` reads: the table and one for each key, at most `2 ^ 51`. -/
+/-- The values that `lookup` reads: the table and one for each key. -/
 theorem lk_values_length {M : Memo} {Φ : Frame} {xt : Expr} {xks : List Expr}
-    {os : List Outcome} {xs : List Value} (hxk : xks.length < nameLimit)
+    {os : List Outcome} {xs : List Value} (hxk : xks.length < 2 ^ 28)
     (hg : Gets M (lookupPlaces Φ xt xks) os) (hxs : os.mapM Outcome.value? = some xs) :
-    xs.length ≤ 2 ^ 51 := by
+    xs.length ≤ Usize.max / 8 := by
   rw [lk_mapM_value_length hxs, s1_gets_length hg]
   simp only [lookupPlaces, List.length_map, List.length_cons]
-  unfold nameLimit at hxk
+  have : 4294967295 ≤ Usize.max := by scalar_tac
   omega
 
 theorem step_lookup_char (hG : Helper.gather)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {L : Limits} {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (t : Usize) (ks : Slice Usize) (Φ : Frame) (xt : Expr)
-    (xks : List Expr) (hkl : ks.val.length < Usize.max) (hxk : xks.length < nameLimit)
+    (xks : List Expr) (hkl : ks.val.length < Usize.max) (hxk : xks.length < 2 ^ 28)
     (hD : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) → Distinct rows)
     (hRL : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) →
       ∀ r ∈ rows, Lemma.Link.KeyRangeLast r.2)
@@ -193,7 +192,7 @@ theorem step_lookup_char (hG : Helper.gather)
       (alloc.vec.Vec.deref reads).val (lookupPlaces Φ xt xks) := by
     rw [deref_val]; exact hreads
   obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ :=
-    hG ctx heap c L memo es (alloc.vec.Vec.deref reads) _ hE.core hreads'
+    hG ctx heap c memo es (alloc.vec.Vec.deref reads) _ hE.core hreads'
   have hg0 : ExtWf' ctx.program.exprs.nodes.val heap heap := (Grew.refl hwf).toExt'
   rw [hgr]
   cases g with
@@ -255,9 +254,9 @@ theorem step_lookup_char (hG : Helper.gather)
 
 theorem step_lookup_fail (hG : Helper.gather)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {L : Limits} {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (place : eval.outcome.Place) (t : Usize) (ks : Slice Usize) (Φ : Frame) (xt : Expr)
-    (xks : List Expr) (hkl : ks.val.length < Usize.max) (hxk : xks.length < nameLimit)
+    (xks : List Expr) (hkl : ks.val.length < Usize.max) (hxk : xks.length < 2 ^ 28)
     (hD : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) → Distinct rows)
     (hRL : ∀ rows, Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows)) →
       ∀ r ∈ rows, Lemma.Link.KeyRangeLast r.2)
@@ -283,7 +282,7 @@ theorem step_lookup_fail (hG : Helper.gather)
       (alloc.vec.Vec.deref reads).val (lookupPlaces Φ xt xks) := by
     rw [deref_val]; exact hreads
   obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ :=
-    hG ctx heap c L memo es (alloc.vec.Vec.deref reads) _ hE.core hreads'
+    hG ctx heap c memo es (alloc.vec.Vec.deref reads) _ hE.core hreads'
   obtain ⟨os, hgr, hos⟩ := hcomp os' hgets
   rw [hgr]
   simp only [Std.bind_ok]
@@ -337,7 +336,7 @@ program (the premise of `StepAt`: `c.prog.HasExpr π.expr`). -/
 theorem stepAt_lookup : StepRefines.lookup := by
   have hG := helper_gather
   apply stepAt_of_bodyE
-  intro ctx heap c L memo es place π hE hpl hfam hHas' hEx
+  intro ctx heap c memo es place π hE hpl hfam hHas' hEx
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   obtain ⟨Φ, e⟩ := π
   have hΦ := hpl.1

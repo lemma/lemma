@@ -226,7 +226,7 @@ theorem grows_memB {g : Nat → Nat} (hg : Grows g) : Grows (memB g) := by
 /-- **`World::first_rows`** of the label `l` of a canonical instance `i` (`I`): when `lead`, its
 rows (`lead_rows`, `row_children` from a state that reads nothing) and its list in `mine`. -/
 theorem first_rows_spec {nodes : List ir.program.Node} {w : World} {A : Annotations}
-    {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {W : eval.query.world.World}
     (hc : WCtx nodes W.ctx w) {heap : eval.heap.Heap}
     (hreq : RequestRep heap W.ctx.request w.ctx.req) {ps : List Place} {T : List Key}
@@ -337,7 +337,7 @@ def MemGo (leads : List Bool) (atSite : Bool) (D : Definition) (mi : Nat) (mm : 
 /-- **`World::global_rows`** of the member at `mi` (`mm`) of the definition `D` of a canonical
 instance `i` (`I`). -/
 theorem global_rows_spec {nodes : List ir.program.Node} {w : World} {A : Annotations}
-    {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {W : eval.query.world.World}
     (hc : WCtx nodes W.ctx w) {heap : eval.heap.Heap}
     (hreq : RequestRep heap W.ctx.request w.ctx.req) {ps : List Place} {T : List Key}
@@ -508,7 +508,7 @@ theorem sameState_readsFin {W : eval.query.world.World} {y a : eval.query.world.
 canonical instance `i` (`I`), the rows of each member walked (`global_rows`), or the place one of
 them needs. -/
 theorem global_member_rows_loop_spec {nodes : List ir.program.Node} {w : World} {A : Annotations}
-    {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {W0 : eval.query.world.World}
     (hc : WCtx nodes W0.ctx w) {heap0 : eval.heap.Heap}
     (hreq : RequestRep heap0 W0.ctx.request w.ctx.req) {ps0 : List Place} {T : List Key}
@@ -679,7 +679,7 @@ theorem global_member_rows_loop_spec {nodes : List ir.program.Node} {w : World} 
 
 /-- **`World::global_member_rows`** (`global_member_rows_loop_spec`). -/
 theorem global_member_rows_spec {nodes : List ir.program.Node} {w : World} {A : Annotations}
-    {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {W0 : eval.query.world.World}
     (hc : WCtx nodes W0.ctx w) {heap0 : eval.heap.Heap}
     (hreq : RequestRep heap0 W0.ctx.request w.ctx.req) {ps0 : List Place} {T : List Key}
@@ -722,7 +722,7 @@ children at its applications that lead to a unit and at the rows of its members 
 finished places, and all of them; in `mine` its size places and the lists of its members walked; or
 a place needed. -/
 theorem global_children_spec {nodes : List ir.program.Node} {w : World} {A : Annotations}
-    {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
+    (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat} (hg : Grows g)
     (hK : KidsSpec nodes g) (hwe : WfExprs nodes) {W : eval.query.world.World}
     (hc : WCtx nodes W.ctx w) (hsite : SiteSpec nodes W.ctx w) {heap : eval.heap.Heap}
     (hreq : RequestRep heap W.ctx.request w.ctx.req) {ps : List Place} {T : List Key}

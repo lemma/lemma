@@ -14,7 +14,7 @@ namespace Lemma.Link
 
 theorem ann_size_pos (a : Ann) : 1 ≤ a.size := by
   cases a with
-  | node r l n t ps => rw [Ann.size]; omega
+  | node r l ps => rw [Ann.size]; omega
 
 theorem defs_map_eq_range (P : Program) (f : Definition → Nat) :
     P.definitions.map f = (List.range P.definitions.length).map

@@ -4,7 +4,6 @@ use lemma_engine::core::{
         naturals::from_u128,
         rationals::{from_i64, ratio},
     },
-    plan::reports::Limits,
 };
 use lemma_engine::runtime::{ExecutionPlan, Input, Segment};
 use lemma_engine::{compile, compile_plan, Selection};
@@ -17,10 +16,6 @@ pub struct Fixture {
 
 impl Fixture {
     pub fn plan(&self, direct: bool) -> ExecutionPlan {
-        let limits = Limits {
-            steps: 5000,
-            rows: 5,
-        };
         let selection = Selection {
             repository: None,
             name: self.spec_name,
@@ -31,7 +26,6 @@ impl Fixture {
                 self.lemma_path,
                 self.source,
                 selection,
-                limits,
                 &lemma_engine::ResourceLimits::default(),
             )
             .expect("benchmark must compile into a plan");
@@ -40,11 +34,10 @@ impl Fixture {
             self.lemma_path,
             self.source,
             selection,
-            limits,
             &lemma_engine::ResourceLimits::default(),
         )
         .expect("benchmark must compile")
-        .load(limits)
+        .load()
         .expect("benchmark must load")
     }
 

@@ -1,6 +1,5 @@
 //! Compare independent outputs with the same number of dependent outputs.
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
-use lemma_engine::core::plan::reports::Limits;
 use lemma_engine::runtime::{Input, Segment};
 use lemma_engine::ResourceLimits;
 use lemma_engine::{compile, Selection};
@@ -24,10 +23,6 @@ fn scaling(c: &mut Criterion) {
                     base = format!("balance_{i}");
                 }
             }
-            let limits = Limits {
-                steps: 5000,
-                rows: 5,
-            };
             let build = || {
                 compile(
                     "balances.lemma",
@@ -37,11 +32,10 @@ fn scaling(c: &mut Criterion) {
                         name: "balances",
                         instant: 0,
                     },
-                    limits,
                     &ResourceLimits::default(),
                 )
                 .expect("balance program")
-                .load(limits)
+                .load()
                 .expect("plan")
             };
             let plan = build();
@@ -54,7 +48,7 @@ fn scaling(c: &mut Criterion) {
                 };
                 let mut answer = plan.evaluate(Input::default()).expect("balances");
                 group.bench_function(BenchmarkId::new("trace", n), |b| {
-                    b.iter(|| answer.trace(*last).expect("balance trace"))
+                    b.iter(|| answer.trace(*last).unwrap().expect("balance trace"))
                 });
             }
             group.bench_function(BenchmarkId::new("plan", n), |b| b.iter(build));
@@ -66,10 +60,6 @@ fn scaling(c: &mut Criterion) {
     }
 }
 fn discounts(source: &str) -> lemma_engine::runtime::ExecutionPlan {
-    let limits = Limits {
-        steps: 5000,
-        rows: 5,
-    };
     compile(
         "discounts.lemma",
         source,
@@ -78,11 +68,10 @@ fn discounts(source: &str) -> lemma_engine::runtime::ExecutionPlan {
             name: "discounts",
             instant: 0,
         },
-        limits,
         &ResourceLimits::default(),
     )
     .expect("discount program")
-    .load(limits)
+    .load()
     .expect("plan")
 }
 

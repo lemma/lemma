@@ -39,33 +39,17 @@ theorem elemScan_of_forces {c : Ctx} {M : Memo} {t : Thunk} {rt : List Place} {o
 theorem KScan.prepend_nil (S : KScan) : S.prepend [] [] = S := by
   cases S <;> simp [KScan.prepend]
 
-/-- The key of a definition of a planned program has at most `largest` parts: they are distinct
-labels of its members (`Program.KeyOk`), at most `largest` (`TooLarge`). -/
-theorem key_len_le_largest {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+/-- The key of a definition of a program that the Rust holds has fewer than `nameLimit` parts
+(`Program.Counted`). -/
+theorem key_len_lt_nameLimit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     {d : Nat} {D : Definition} (hD : c.prog.definitions[d]? = some D) :
-    D.key.length ≤ largest := by
-  have hset := hE.2.2.2.2.1
-  have hok := (hset.planned.haccepted.htyped.2.2 d D hD).1
-  have hkey := hok.2.2.2
-  have hsub : D.key.Subperm (D.members.map (·.label)) := by
-    refine hkey.1.subperm (fun k hk => ?_)
-    obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp (hkey.2.1 k hk)
-    have hmem := List.mem_of_find?_eq_some hm
-    have hl := List.find?_some hm
-    simp only [decide_eq_true_eq] at hl
-    exact List.mem_map.mpr ⟨m, hmem, hl⟩
-  have hlen := hsub.length_le
-  simp only [List.length_map] at hlen
-  have hsmall := hset.planned.hsmall
-  have hm : D.members.length ≤ largest := by
-    by_contra hgt
-    exact hsmall (Or.inr (Or.inr (Or.inr (Or.inr ⟨d, D, hD, Or.inl (by omega)⟩))))
-  omega
+    D.key.length < nameLimit :=
+  (hE.2.2.1.1.2.1.2.2.2.1 D (List.mem_of_getElem? hD)).2.1
 
 /-- The members of the key of an instance. -/
-theorem key_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem key_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (inst : Usize) (I : Instance)
     (hI : InstanceRep ctx.program.exprs.nodes.val heap inst.val I) :
     (keyScanI c (Memo.ofEntries es) I = .stuck ∧
@@ -157,18 +141,78 @@ theorem forces_len_le' {M : Memo} {T : Ir.Thunk} {rt : List Place} {o : Outcome}
     (h : Forces M T rt o) : rt.length ≤ 1 := by
   cases h <;> simp
 
-theorem keyScanI_done_len {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem kd_forall₂_mem_left {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β}
+    (h : List.Forall₂ R l l') {a : α} (ha : a ∈ l) : ∃ b ∈ l', R a b := by
+  induction h with
+  | nil => cases ha
+  | cons hh _ ih =>
+    rcases List.mem_cons.mp ha with rfl | ha'
+    · exact ⟨_, List.mem_cons_self, hh⟩
+    · obtain ⟨x, hx, hxr⟩ := ih ha'
+      exact ⟨x, List.mem_cons_of_mem _ hx, hxr⟩
+
+theorem kd_frameRep_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat} {Φ : Frame}
+    (h : FrameRep nodes heap i Φ) : i < heap.cells.val.length := by
+  cases h with
+  | root hc _ _ => exact (List.getElem?_eq_some_iff.mp hc).1
+  | cons hc _ _ _ _ _ _ => exact (List.getElem?_eq_some_iff.mp hc).1
+
+/-- The places of the key of an instance that are in a heap are at most its cells: the frames of the
+members of a key are distinct (`Program.KeyOk`), and a cell is one frame (`frameFun`). -/
+theorem keyScanI_done_len {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     {M : Memo} {j : Instance} {ps : List Place} {oks : List Outcome}
-    (h : keyScanI c M j = .done ps oks) : ps.length ≤ largest := by
+    (h : keyScanI c M j = .done ps oks) {nodes : List ir.program.Node} {h' : eval.heap.Heap}
+    {pl : List eval.outcome.Place} (hpl : List.Forall₂ (PlaceRep nodes h') pl ps) :
+    ps.length ≤ h'.cells.val.length := by
   unfold keyScanI at h
   cases hD : c.prog.definitions[j.definition]? with
   | none => rw [hD] at h; cases h
   | some D =>
     rw [hD] at h
     have h1 := ((keyScan_done_iff M _ _ ps oks).mp h).1
-    have h2 := ListKeysProof.mapM_length_some h1
-    have h3 := key_len_le_largest hE hD
+    have hset := hE.2.2.2.2.1
+    have hnd : D.key.Nodup := ((hset.planned.htyped.2.2 j.definition D hD).1).2.2.2.1
+    have hfr : ∀ (ls : List Nat) (qs : List Place), ls.mapM (KdKeyPlace D j) = some qs →
+        qs.map (·.frame) = ls.map j.frame := by
+      intro ls
+      induction ls with
+      | nil => intro qs hq; simp at hq; subst hq; rfl
+      | cons l ls ih =>
+        intro qs hq
+        simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+          Option.some.injEq] at hq
+        obtain ⟨q, hq1, qs', hq2, rfl⟩ := hq
+        simp only [KdKeyPlace, Option.map_eq_some_iff] at hq1
+        obtain ⟨m, -, rfl⟩ := hq1
+        simp [ih qs' hq2]
+    have hpf : (ps.map (·.frame)).Nodup := by
+      rw [hfr _ _ h1]
+      refine hnd.map (fun a b hab => ?_)
+      simpa [Instance.frame] using hab
+    have hrel : List.Forall₂ (fun (p : eval.outcome.Place) (π : Place) =>
+        FrameRep nodes h' p.frame.val π.frame) pl ps := hpl.imp fun _ _ hp => hp.1
+    have hcells : (pl.map (·.frame.val)).Nodup ∧ ∀ i ∈ pl.map (·.frame.val), i < h'.cells.val.length := by
+      clear h h1 hfr hpl
+      induction hrel with
+      | nil => simp
+      | @cons p π pl ps hp _ ih =>
+        simp only [List.map_cons, List.nodup_cons] at hpf
+        obtain ⟨ihn, ihl⟩ := ih hpf.2
+        refine ⟨List.nodup_cons.mpr ⟨fun hm => hpf.1 ?_, ihn⟩, fun i hi => ?_⟩
+        · obtain ⟨p', hp', he⟩ := List.mem_map.mp hm
+          rename_i hrest
+          obtain ⟨π', hπ', hr'⟩ := kd_forall₂_mem_left hrest hp'
+          rw [he] at hr'
+          rw [frameFun hp _ hr']
+          exact List.mem_map_of_mem hπ'
+        · rcases List.mem_cons.mp hi with rfl | hi'
+          · exact kd_frameRep_lt hp
+          · exact ihl i hi'
+    have hsub := (hcells.1.subperm (l₂ := List.range h'.cells.val.length)
+      (fun i hi => List.mem_range.mpr (hcells.2 i hi))).length_le
+    have hl := hpl.length_eq
+    simp only [List.length_map, List.length_range] at hsub
     omega
 
 /-- What an item that `unique` and `index` read of an element is: its outcomes. -/
@@ -206,8 +250,8 @@ theorem element_read_loop_spec (reads places : alloc.vec.Vec eval.outcome.Place)
   exact pushBody_loop_spec places reads.val reads 0#usize (by simp) hcap (by simp)
 
 /-- One element of `unique` and `index`. -/
-theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c L memo es)
+theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (v k : Usize) (x : Value) (ts : List Ir.Thunk)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
     (hts : x.asList? = some ts) (hk : k.val < ts.length) :
@@ -226,7 +270,7 @@ theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
   · -- the thunk of the element
     simp only
     obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ :=
-      helper_force ctx heap c L memo es t _ hE.core hT
+      helper_force ctx heap c memo es t _ hE.core hT
     rw [hgr]
     cases g with
     | Need q =>
@@ -297,11 +341,10 @@ theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
                 | done ps oks =>
                   rw [hks] at hm1
                   obtain ⟨rfl, hpl, hou⟩ := hm1
-                  have hpsl : ps.length ≤ largest := keyScanI_done_len hE hks
+                  have hpsl := keyScanI_done_len hE hks hpl
                   have hpl1 := hpl.length_eq
                   have hcap : rs.val.length + places.val.length ≤ Usize.max := by
                     have := hroom.slack
-                    unfold largest at hpsl
                     omega
                   obtain ⟨reads1, hr1, hr1v⟩ := spec_imp_exists (element_read_loop_spec rs places hcap)
                   simp only [hr1, Std.bind_ok]

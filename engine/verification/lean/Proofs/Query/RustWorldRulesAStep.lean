@@ -818,19 +818,6 @@ theorem forall₂_placeRep_fun {heap : eval.heap.Heap} {xs : List eval.outcome.P
     cases h' with
     | cons hr' t' => rw [placeRep_eq hr hr', ih t']
 
-theorem extend_places_spec (v : alloc.vec.Vec eval.outcome.Place) (s : Slice eval.outcome.Place)
-    (h : v.val.length + s.val.length ≤ Usize.max) :
-    alloc.vec.Vec.extend_from_slice eval.outcome.Place.Insts.CoreCloneClone v s
-      ⦃ r => r.val = v.val ++ s.val ⦄ := by
-  unfold alloc.vec.Vec.extend_from_slice
-  have hl : v.length + s.length ≤ Usize.max := by simpa using h
-  simp only [hl, ↓reduceDIte]
-  have hc := List.clone_spec (clone := eval.outcome.Place.Insts.CoreCloneClone.clone) (l := s.val)
-    (fun x _ => rfl)
-  refine spec_bind hc ?_
-  intro s' hs'
-  simp [hs'.1]
-
 theorem le_recF (hg : Grows g) (n : Nat) : n + 1 ≤ recF g n := by
   have := recF_ge hg n
   nlinarith

@@ -99,8 +99,8 @@ empty key or a root of the child's path), and from it the child's root, of the c
 root met of it, a root the global walk of the member `l` of `d` meets (`GlobalRootAt`: the child is
 on the way to a unit the member names, and the roots of the parent are the first of `T`); its path
 is not empty. -/
-theorem childOut_edge {nodes : List ir.program.Node} {w : World} {A : Annotations} {L : Limits}
-    (E : Demand.Env w A L) {T : List Key} (hGM : GoodMet w T) {Kp : Key} {I : Instance}
+theorem childOut_edge {nodes : List ir.program.Node} {w : World} {A : Annotations}
+    (E : Demand.Env w A) {T : List Key} (hGM : GoodMet w T) {Kp : Key} {I : Instance}
     {rs : List Place} (hai : AInstanceAt w I.path I rs) (hsI : Sited w I.path)
     (hstep : (∃ n, I.path = Kp ++ [.application n]) ∨ ∃ l j, I.path = Kp ++ [.label l, .position j])
     {d l : Nat} (hnamed : ∃ f, NamedUnit w d l f ∧ ToUnit f.1 I.path)
@@ -480,7 +480,7 @@ theorem steps_index_spec (gw : eval.query.world.GlobalWalk) (ci : Usize) (o : Op
 
 /-- **The loop of `global_steps`**: `GInv` after every child, until a child needs a place. -/
 theorem global_steps_loop_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World}
-    {A : Annotations} {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat}
+    {A : Annotations} (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat}
     (hg : Grows g) (hK : KidsSpec nodes g) {G : List Key → Prop}
     {d l : Nat}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}
@@ -683,7 +683,7 @@ theorem global_steps_loop_spec {nodes : List ir.program.Node} (hn : WfExprs node
 to its children (`GInv` after all children): on `Ok` one step per child, in order (`StepOut`); on
 `Err` a place of `GlobalDem` whose record is not known. -/
 theorem global_steps_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World}
-    {A : Annotations} {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat}
+    {A : Annotations} (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat}
     (hg : Grows g) (hK : KidsSpec nodes g) {G : List Key → Prop}
     {d l : Nat}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}

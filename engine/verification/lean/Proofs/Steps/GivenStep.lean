@@ -1,5 +1,7 @@
 module
 public import Proofs.Steps.GivenArg
+public import Proofs.Steps.GivenAmountBase
+public import Proofs.Steps.GivenReadsElem
 public import Proofs.Steps.GivenReadsSpecs
 public import Proofs.Steps.GivenSizeNodes
 
@@ -68,33 +70,6 @@ def GivenPost (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : L
         DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o') ∧
     ((¬ ∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
       ∃ q k heap' πq, r = (.Need q k, heap') ∧
-        PlaceRep ctx.program.exprs.nodes.val heap' q πq ∧
-        ∃ pre post, rs' = pre ++ πq :: post ∧ Memo.ofEntries es πq = none ∧
-          ∀ r ∈ pre, Memo.ofEntries es r ≠ none)
-
-/-- The conclusion of `StepAt` for a run of the rule of the place `π`. -/
-def StepConcl (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : List Entry)
-    (π : Place) (run : Result (eval.outcome.Stepped × eval.heap.Heap)) : Prop :=
-  (∀ s heap', run = .ok (s, heap') →
-    HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧
-    CellsSmall heap' ∧
-    match s with
-    | .Done rs o =>
-      (∃ rs' o', DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o') ∧
-        ∀ rs' o', DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o' →
-          Step c (Memo.ofEntries es) π rs' o' ∧
-            heap'.cells.val.length ≤ heap.cells.val.length + 16 + 4 * max rs'.dedup.length o'.listLen +
-              suppliedCost c π + shapeCost π
-    | .Need q _ =>
-      (∃ πq, PlaceRep ctx.program.exprs.nodes.val heap' q πq) ∧
-        heap'.cells.val.length ≤ heap.cells.val.length + 16 + suppliedCost c π + shapeCost π) ∧
-  ∀ (M' : Memo) rs' o', (∀ x v, Memo.ofEntries es x = some v → M' x = some v) →
-    Step c M' π rs' o' → o'.DimBounded →
-    ((∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
-      ∃ rs o heap', run = .ok (.Done rs o, heap') ∧
-        DoneRep ctx.program.exprs.nodes.val heap' rs o rs' o') ∧
-    ((¬ ∀ r ∈ rs', Memo.ofEntries es r ≠ none) →
-      ∃ q k heap' πq, run = .ok (.Need q k, heap') ∧
         PlaceRep ctx.program.exprs.nodes.val heap' q πq ∧
         ∃ pre post, rs' = pre ++ πq :: post ∧ Memo.ofEntries es πq = none ∧
           ∀ r ∈ pre, Memo.ofEntries es r ≠ none)
@@ -263,23 +238,62 @@ theorem gv_concl_bind {α : Type} {ctx : eval.context.Ctx} {heap : eval.heap.Hea
     (h : StepConcl ctx heap c es π (k x)) : StepConcl ctx heap c es π (Std.bind m k) := by
   simp only [hm, bind_ok]; exact h
 
+theorem gv_units_cost (fs : List (Key × Nat × Nat × Int)) :
+    4 * fs.length ≤ (fs.map fun f => 8 * (f.1.length + 3)).sum := by
+  induction fs with
+  | nil => simp
+  | cons f fs ih => simp only [List.map_cons, List.sum_cons, List.length_cons]; omega
+
+theorem gv_leafCells_cost (v : ReqVal) : leafCells v ≤ v.cost := by
+  cases v with
+  | amount n fs => have := gv_units_cost fs; simp only [leafCells, ReqVal.cost]; omega
+  | _ => simp [leafCells, ReqVal.cost] <;> omega
+
+theorem gv_elemCells_cost (v : ReqVal) : elemCells v ≤ v.cost := by
+  cases v with
+  | range a b =>
+    have := gv_leafCells_cost a
+    have := gv_leafCells_cost b
+    simp only [elemCells, ReqVal.cost]
+    omega
+  | amount n fs => exact gv_leafCells_cost (.amount n fs)
+  | _ => simp [elemCells, leafCells, ReqVal.cost] <;> omega
+
+theorem gv_elemCells_costs (xs : List ReqVal) : (xs.map elemCells).sum ≤ ReqVal.costs xs := by
+  induction xs with
+  | nil => simp [ReqVal.costs]
+  | cons x xs ih =>
+    have := gv_elemCells_cost x
+    simp only [List.map_cons, List.sum_cons, ReqVal.costs]
+    omega
+
+/-- Reading the supplied value of a member adds at most the cells that the value is worth. -/
+theorem gv_topCells_cost (v : ReqVal) : topCells v ≤ v.cost := by
+  cases v with
+  | list xs => have := gv_elemCells_costs xs; simp only [topCells, ReqVal.cost]; omega
+  | rows n => simp [topCells, ReqVal.cost]
+  | range a b => exact gv_elemCells_cost (.range a b)
+  | amount n fs => exact gv_elemCells_cost (.amount n fs)
+  | _ => simp [topCells, elemCells, leafCells, ReqVal.cost]
+
 theorem gv_concl_supplied {ctx : eval.context.Ctx} {heap0 heap1 : eval.heap.Heap} {c : Ctx}
     {es : List Entry} {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition} {mm : MemberDecl}
-    {rv : ReqVal} {run : Result (eval.outcome.Stepped × eval.heap.Heap)}
+    {rv : ReqVal} {reads : Nat} {run : Result (eval.outcome.Stepped × eval.heap.Heap)}
     (hext : HeapExtends heap0 heap1) (hlen1 : heap1.cells.val.length ≤ heap0.cells.val.length + 1)
     (hb : Φ.instance.argument l = none)
     (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some mm)
     (hr : c.req (Φ.instance.path ++ [.label l]) = some rv)
-    (hRS : ReadsSupAtF ctx heap1 c es Φ Φ.instance l mm.ty mm.ty rv run) :
+    (hRS : ReadsSupAtF ctx heap1 c es Φ Φ.instance l mm.ty mm.ty rv (topCells rv) reads run) :
     StepConcl ctx heap0 c es ⟨Φ, .given l fb⟩ run := by
   obtain ⟨hs, hc⟩ := hRS
   have hsc : suppliedCost c ⟨Φ, .given l fb⟩ = rv.cost := by simp [suppliedCost, hr]
+  have htc := gv_topCells_cost rv
   refine ⟨fun s heap' hrun => ?_, fun M' rs' o' hM hstep hdb => ?_⟩
   · obtain ⟨hex, hwf, hcs', hlen, hrest⟩ := hs s heap' hrun
     refine ⟨(HeapSpec.heapExtends_trans hext hex), hwf, hcs', ?_⟩
     cases s with
     | Done rs o =>
-      obtain ⟨hdr, hall⟩ := hrest
+      obtain ⟨-, hdr, hall⟩ := hrest
       refine ⟨hdr, fun rs' o' hd => ?_⟩
       exact ⟨.givenSupplied hb hD hm hr (hall rs' o' hd), by rw [hsc, gv_shapeCost_given]; omega⟩
     | Need q _ => exact ⟨hrest, by rw [hsc, gv_shapeCost_given]; omega⟩
@@ -297,10 +311,10 @@ theorem gv_concl_supplied {ctx : eval.context.Ctx} {heap0 heap1 : eval.heap.Heap
       exact hc M' _ o' hM h hdb
 
 /-- The environment of a rule, in a heap that extends the heap and is well formed. -/
-theorem gv_stepEnv_ext {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c L memo es)
+theorem gv_stepEnv_ext {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c memo es)
     (hext : HeapExtends heap heap') (hwf : WfHeap ctx.program.exprs.nodes.val heap') :
-    StepEnvCore ctx heap' c L memo es := by
+    StepEnvCore ctx heap' c memo es := by
   obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
   refine ⟨⟨hP, hAnn, gv_requestRep_ext hext hReq⟩, ⟨hWP, hWA, hwf, ?_, hT⟩, hRepr, hδ, hSet,
     gv_memoRep_ext hext hMemo, hAns⟩
@@ -316,38 +330,32 @@ def GvFbRep (nodes : List ir.program.Node) : Option Usize → Option Expr → Pr
   | some j, some e => ExprRep nodes j.val e
   | _, _ => False
 
-/-- The key takes one cell before the supplied value is read. -/
-theorem given_room {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} {Φ : Frame} {l : Nat} {fb : Option Expr}
-    (env : StepEnv ctx heap c L memo es) :
-    heap.cells.val.length + suppliedCost c ⟨Φ, .given l fb⟩ + 10 ≤ Usize.max := by
-  have room := env.2.2.2.2.2.2.2.1
-  have := room.slack
-  simp only [suppliedCost]
-  cases h : c.req (Φ.instance.path ++ [.label l]) with
-  | none => simp; omega
-  | some rv =>
-    have := env.2.2.1.2.2.2.2.2.2.2.2 _ _ h
-    simp
-    omega
-
 theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
     (hCopy : GvCopyTy)
-    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
     {l : Nat} {fb : Option Expr} {lU : Usize} {fbU : Option Usize}
-    (hE : StepEnvCore ctx heap c L memo es) (hPd : PendingOk c (Memo.ofEntries es))
-    (hroom : heap.cells.val.length + suppliedCost c ⟨Φ, .given l fb⟩ + 10 ≤ Usize.max)
+    {known : eval.given.KnownPaths}
+    (hE : StepEnvCore ctx heap c memo es) (hPd : PendingOk c (Memo.ofEntries es))
+    (hRoom : HeapStepRoom heap)
     (hcs : CellsSmall heap)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hl : NatRep lU l)
-    (hfb : GvFbRep ctx.program.exprs.nodes.val fbU fb) :
+    (hfb : GvFbRep ctx.program.exprs.nodes.val fbU fb)
+    (hKnown : ∀ rv, Φ.instance.argument l = none →
+      c.req (Φ.instance.path ++ [.label l]) = some rv → ReqStepRoom rv ∧
+      ∀ D m, c.prog.definitions[Φ.instance.definition]? = some D → D.member l = some m →
+        KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es)
+          (Shape c Φ.instance.definition l m.ty rv) known rv ∧
+        KnownReadsRoom heap known rv) :
     StepConcl ctx heap c es ⟨Φ, .given l fb⟩
-      (eval.given.step_given ctx heap memo place lU fbU 0#usize) := by
+      (eval.given.step_given ctx heap memo place (lU, fbU) 0#usize known) := by
   have hE' := hE
+  have hroom := hRoom.slack
   obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
   have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
   unfold eval.given.step_given
+  simp only [uncurry_apply_pair]
   obtain ⟨inst, hinstEq, hinst⟩ := gv_spec_ok (gv_frame_instance hΦ)
   rw [hinstEq]
   simp only [bind_ok]
@@ -463,19 +471,20 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
             { frame := place.frame, «instance» := inst, definition := d, label := lU, ty := mm.ty }
             Φ Φ.instance l md.ty := ⟨hΦ1, hinst1, rfl, hd, hl, hmr.2.1⟩
         have hE1 := gv_stepEnv_ext hE' hext1 hwf1
-        have hroomT : heap1.cells.val.length + rv.cost + 8 < Usize.max := by
-          simp only [suppliedCost, hreqrv, Option.map_some, Option.getD_some] at hroom
-          omega
-        have hrs := hTop ctx heap1 c L memo es _ v Φ Φ.instance l md.ty rv hE1 hPd
+        obtain ⟨hstep, hkn⟩ := hKnown rv harg0 hreqrv
+        obtain ⟨hkr, hkroom⟩ := hkn D md hD hmmd
+        obtain ⟨ns, hns, hnsum⟩ := gv_knownReadsRoom_ext hext1 hkroom
+        have hrs := hTop ctx heap1 c memo es known _ v Φ Φ.instance l md.ty rv ns hE1 hPd
           (sizeNodes_of_program hP) ⟨D, md, hD, hmmd⟩ hsup hrvrep
-          (gv_dimTy_of_wf ((hSet.planned.haccepted.htyped.2.2 _ D hD).2.1 md
-            (List.mem_of_find?_eq_some hmmd)).1) (hRepr.2.2.2.2.1 _ _ hreqrv)
-            (hRepr.2.2.2.1 _ _ hreqrv).2.2
-          hroomT hcs1
+          (gv_dimTy_of_wf ((hSet.planned.htyped.2.2 _ D hD).2.1 md
+            (List.mem_of_find?_eq_some hmmd)).1) hstep
+            (hRepr.2.2.1.2.1 _ _ hreqrv).2.2
+          (gv_knownRep_ext hext1 hkr) hns hnsum
+          (ReadRoom.of_step hRoom hstep hlen1) hcs1
         exact gv_concl_supplied hext1 hlen1 harg0 hD hmmd hreqrv hrs
 
-theorem StepEnv.cellsSmall {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {L : Limits}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c L memo es) :
+theorem StepEnv.cellsSmall {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c memo es) :
     CellsSmall heap := h.2.2.2.2.2.2.2.2
 
 /-- `StepRefines.given`: the rule of `given` refines the Lean (`Step.givenBound`, `givenSupplied`,
@@ -484,24 +493,21 @@ that the machine keeps in the heap. -/
 theorem stepRefines_given (hRaise : GvRaise) (hTop : Helper.readsTop)
     (hCopy : GvCopyTy) :
     StepRefines.given := by
-  rintro ctx heap c L memo es place π hE hπ hfam - - hSd
-  obtain ⟨Φ, e⟩ := π
-  have hg : ∃ l fb, e = .given l fb := by
-    cases e <;> simp only [Fam.given] at hfam; exact ⟨_, _, rfl⟩
-  obtain ⟨l, fb, rfl⟩ := hg
-  have hRm := given_room hE (Φ := Φ) (l := l) (fb := fb)
+  rintro ctx heap c memo es place ⟨Φ, e⟩ known l fb lu fbu ⟨hE, hπ, -, -, hSd⟩ he hnode hKnown
+  simp only at he hKnown
+  subst he
   obtain ⟨hΦ, hexpr⟩ := hπ
-  have key : ∀ (lU : Usize) (fbU : Option Usize), ctx.program.exprs.nodes.val[place.expr.val]? =
-      some (ir.program.Node.Given lU fbU) → NatRep lU l →
-      GvFbRep ctx.program.exprs.nodes.val fbU fb →
-      StepConcl ctx heap c es ⟨Φ, .given l fb⟩ (eval.steps.step ctx heap memo place 0#usize) := by
-    intro lU fbU hnode hl hfb
-    unfold eval.steps.step eval.steps.step_with_reads
-    rw [gv_index_ok hnode]
-    simp only [bind_ok]
-    exact gv_step_given hRaise hTop hCopy hE.core (hSd.pending l fb rfl) hRm hE.cellsSmall hΦ hl hfb
-  cases hexpr with
-  | givenNone h hl => exact key _ none h hl (by simp [GvFbRep])
-  | givenSome h hl he => exact key _ (some _) h hl he
+  have hrep : NatRep lu l ∧ GvFbRep ctx.program.exprs.nodes.val fbu fb := by
+    cases hexpr with
+    | givenNone h hl =>
+      rw [hnode] at h
+      cases h
+      exact ⟨hl, by simp [GvFbRep]⟩
+    | givenSome h hl he =>
+      rw [hnode] at h
+      cases h
+      exact ⟨hl, he⟩
+  exact gv_step_given hRaise hTop hCopy hE.core (hSd.pending l fb rfl)
+    hE.2.2.2.2.2.2.2.1 hE.cellsSmall hΦ hrep.1 hrep.2 hKnown
 
 end Lemma.Link

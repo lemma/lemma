@@ -29,8 +29,14 @@ open Lemma.Ir
 /-- A `usize` of a number that names something: below `2^32`. -/
 def NatRep (u : Usize) (n : Nat) : Prop := u.val = n ∧ n < nameLimit
 
-/-- A `usize` of a number of the evidence: a rank, a layer, a length, a total (below 2^64). -/
+/-- A `usize` of a number of the evidence: a rank or a layer. -/
 def WordRep (u : Usize) (n : Nat) : Prop := u.val = n ∧ n < wordLimit
+
+/-- Every `usize` is a number of the evidence. -/
+theorem WordRep.of_val (u : Usize) : WordRep u u.val := by
+  refine ⟨rfl, ?_⟩
+  have := u.hBounds
+  simpa [wordLimit, Usize.numBits, UScalarTy.numBits] using this
 
 /-- An `i64` of an exponent of a unit or a measure. -/
 def IntRep (z : I64) (n : Int) : Prop := z.val = n ∧ Exponent n
@@ -42,10 +48,33 @@ def ids (v : alloc.vec.Vec Usize) : List Nat := v.val.map (·.val)
 def SetRep (v : alloc.vec.Vec Usize) (s : Finset Nat) : Prop :=
   (ids v).Pairwise (· < ·) ∧ (∀ x ∈ ids v, x < nameLimit) ∧ s = (ids v).toFinset
 
+/-- The measures of a dimension are below this: below the limit of names and within a 128th of the
+indices. On a 64-bit machine it is the limit of names. A run stops before its first step when the
+program has more measures (`storage::measures_room`), so two dimensions merge in one vector. -/
+def measureLimit : Nat := min nameLimit (Usize.max / 128 + 1)
+
+theorem measureLimit_le : measureLimit ≤ nameLimit := Nat.min_le_left _ _
+
+theorem lt_measureLimit {n : Nat} (h : n < nameLimit) (hr : n ≤ Usize.max / 128) :
+    n < measureLimit := by
+  unfold measureLimit
+  omega
+
+theorem measureLimit_of_platform64 (hp : Platform64) : measureLimit = nameLimit := by
+  have bits : System.Platform.numBits = 64 := hp
+  simp only [measureLimit, nameLimit, Usize.max, Usize.numBits, UScalarTy.numBits, bits]
+  omega
+
+/-- Two dimensions fit one vector. -/
+theorem measureLimit_twice : 2 * measureLimit < Usize.max := by
+  have : 4294967295 ≤ Usize.max := by scalar_tac
+  unfold measureLimit nameLimit
+  omega
+
 /-- The dimension that a `Vec` of measures and exponents stands for: sorted by measure, no
-exponent zero, the exponents of an `i64`. -/
+exponent zero, the exponents of an `i64`, the measures below `measureLimit`. -/
 def DimListRep (v : List (Usize × I64)) (d : Dimension) : Prop :=
-  (v.map (·.1.val)).Pairwise (· < ·) ∧ (∀ p ∈ v, p.1.val < nameLimit ∧ p.2.val ≠ 0) ∧
+  (v.map (·.1.val)).Pairwise (· < ·) ∧ (∀ p ∈ v, p.1.val < measureLimit ∧ p.2.val ≠ 0) ∧
     ∀ m, d m = ((v.find? fun p => p.1.val == m).map fun p => p.2.val).getD 0
 
 /-- The dimension that a `Vec` of measures and exponents stands for. -/
@@ -335,11 +364,10 @@ def WfProgram (rp : ir.program.Program) : Prop :=
 
 /-- The node `i` of the table of annotations stands for the tree `a`. -/
 inductive AnnTreeRep (nodes : List ir.annotations.AnnNode) : Nat → Ann → Prop where
-  | node {i : Nat} {n : ir.annotations.AnnNode} {r l len t : Nat} {ps : List Ann}
+  | node {i : Nat} {n : ir.annotations.AnnNode} {r l : Nat} {ps : List Ann}
       (h : nodes[i]? = some n) (hr : WordRep n.rank r) (hl : WordRep n.layer l)
-      (hn : WordRep n.length len) (ht : WordRep n.total t)
       (hp : List.Forall₂ (AnnTreeRep nodes) (ids n.parts) ps) :
-      AnnTreeRep nodes i (.node r l len t ps)
+      AnnTreeRep nodes i (.node r l ps)
 
 /-- The tree of a spot: the one that the first entry names, and the default tree when no entry
 names one (`Annotations` of the Lean is total). -/
@@ -394,18 +422,12 @@ def AnnAtSpots (ra : ir.annotations.Annotations) (P : Program) : Prop :=
   (∀ e ∈ ra.unit_ranks.val, ∃ D, P.definitions[e.definition.val]? = some D ∧
     ∃ t ∈ D.tables, t.measure = e.measure.val ∧ ∃ r ∈ t.rows, r.name = e.unit.val)
 
-/-! ## Limits and reports -/
-
-def LimitsRep (rl : plan.reports.Limits) (L : Limits) : Prop :=
-  NatRep rl.steps L.steps ∧ NatRep rl.rows L.rows
+/-! ## Reports -/
 
 def rejectionIr : plan.reports.Rejection → Rejection
   | .Scope => .scope
   | .Ranking => .ranking
   | .Typing => .typing
-  | .Lengths => .lengths
-  | .Size => .size
-  | .Steps => .steps
 
 def SpotRep : plan.reports.Spot → Spot → Prop
   | .Program, .program => True
@@ -417,11 +439,6 @@ def SpotRep : plan.reports.Spot → Spot → Prop
 
 /-- A path of the Rust stands for a path of the Lean: the indices of the parts. -/
 def IndexPathRep (p : alloc.vec.Vec Usize) (ns : List Nat) : Prop := List.Forall₂ NatRep p.val ns
-
-def RootRep : plan.reports.Root → Root → Prop
-  | .Member l, .member k => NatRep l k
-  | .Size m u, .size n v => NatRep m n ∧ NatRep u v
-  | _, _ => False
 
 /-- A reason of the Rust stands for a reason of the Lean, constructor for constructor. -/
 def ReasonRep : plan.reports.Reason → Reason → Prop
@@ -455,14 +472,6 @@ def ReasonRep : plan.reports.Reason → Reason → Prop
   | .SizeNotPositive, .sizeNotPositive => True
   | .SizeReadsGiven, .sizeReadsGiven => True
   | .SizeNotFactorForm, .sizeNotFactorForm => True
-  | .Total, .total => True
-  | .TooManyDefinitions, .tooManyDefinitions => True
-  | .TooManyMeasures, .tooManyMeasures => True
-  | .TooManyOccurrences, .tooManyOccurrences => True
-  | .TooManyBodyOccurrences, .tooManyBodyOccurrences => True
-  | .BoundAboveSteps, .boundAboveSteps => True
-  | .BoundAboveLongest, .boundAboveLongest => True
-  | .RoomAboveLimit, .roomAboveLimit => True
   | .AnnotationShape p, .annotationShape ns => IndexPathRep p ns
   | .UnresolvedName p, .unresolvedName ns => IndexPathRep p ns
   | .UnknownDefinition p, .unknownDefinition ns => IndexPathRep p ns
@@ -472,14 +481,8 @@ def ReasonRep : plan.reports.Reason → Reason → Prop
   | .Rank p, .rank ns => IndexPathRep p ns
   | .NoType p, .noType ns => IndexPathRep p ns
   | .SizeNoType p, .sizeNoType ns => IndexPathRep p ns
-  | .Length p, .length ns => IndexPathRep p ns
   | .TableMeasureOutOfRange d, .tableMeasureOutOfRange e => NatRep d e
   | .DuplicateUnitName d, .duplicateUnitName e => NatRep d e
-  | .TooManyMembers d, .tooManyMembers e => NatRep d e
-  | .TooManyRows d t, .tooManyRows e u => NatRep d e ∧ NatRep t u
-  | .UnitSpanTooLarge d l, .unitSpanTooLarge e k => NatRep d e ∧ NatRep l k
-  | .TooManyOperands d r p, .tooManyOperands e s ns => NatRep d e ∧ RootRep r s ∧ IndexPathRep p ns
-  | .LengthTooLong d r p, .lengthTooLong e s ns => NatRep d e ∧ RootRep r s ∧ IndexPathRep p ns
   | _, _ => False
 
 /-- A report of the Rust stands for a report of the Lean. -/
@@ -500,13 +503,6 @@ theorem IndexPathRep.unique {p : alloc.vec.Vec Usize} {a b : List Nat} (ha : Ind
     cases hb with
     | cons h' hr => rw [NatRep.unique h h', ih hr]
 
-theorem RootRep.unique {r : plan.reports.Root} {x y : Root} (hx : RootRep r x) (hy : RootRep r y) :
-    x = y := by
-  cases r <;> cases x <;> simp only [RootRep] at hx <;> cases y <;> simp only [RootRep] at hy <;>
-    first
-    | (rw [NatRep.unique hx hy])
-    | (rw [NatRep.unique hx.1 hy.1, NatRep.unique hx.2 hy.2])
-
 theorem SpotRep.unique {r : plan.reports.Spot} {x y : Spot} (hx : SpotRep r x) (hy : SpotRep r y) :
     x = y := by
   cases r <;> cases x <;> simp only [SpotRep] at hx <;> cases y <;> simp only [SpotRep] at hy <;>
@@ -523,8 +519,7 @@ theorem ReasonRep.unique {r : plan.reports.Reason} {x y : Reason} (hx : ReasonRe
     | rfl
     | (rw [IndexPathRep.unique hx hy])
     | (rw [NatRep.unique hx hy])
-    | (rw [NatRep.unique hx.1 hy.1, NatRep.unique hx.2 hy.2])
-    | (rw [NatRep.unique hx.1 hy.1, RootRep.unique hx.2.1 hy.2.1, IndexPathRep.unique hx.2.2 hy.2.2])
+
 
 theorem ReportRep.unique {r : plan.reports.Report} {x y : Report} (hx : ReportRep r x)
     (hy : ReportRep r y) : x = y := by
@@ -544,6 +539,6 @@ within the limit of exact arithmetic. A Rust `Vec` may have more items than `2^3
 counts (`Counted`, `DimsFit`) are no part of what a representation implies; they are what
 `EncodeExists` needs of the Lean data. -/
 def RepNamed : Prop :=
-  (∀ rp P, ProgramRep rp P → P.Named) ∧ (∀ rl L, LimitsRep rl L → L.Representable)
+  ∀ rp P, ProgramRep rp P → P.Named
 
 end Lemma.Link

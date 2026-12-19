@@ -97,8 +97,8 @@ theorem child_root {Kp : Key} {I : Instance}
 
 /-- A reached row at a whole-path root has no arguments. The Rust guard checks its
 interned path and argument span. Interning the instance at the representative gives its rename. -/
-theorem rowChild_rep {nodes : List ir.program.Node} {w : World} {A : Annotations} {L : Limits}
-    (E : Demand.Env w A L) {heap : eval.heap.Heap} (hw : WfHeap nodes heap)
+theorem rowChild_rep {nodes : List ir.program.Node} {w : World} {A : Annotations}
+    (E : Demand.Env w A) {heap : eval.heap.Heap} (hw : WfHeap nodes heap)
     {I : Instance} {rs : List Place} {dd : Nat} {R : Key} (hR : IsRoot w R dd)
     (hai : AInstanceAt w R I rs) {root child : Usize} (hr : PathRep heap root.val R)
     (hi : InstanceRep nodes heap child.val I) :
@@ -124,7 +124,7 @@ keys (the parent is canonical). The roots met grow within `G` (one root at most,
 `reached` by at most one; an `Ok` is `ChildOut`, an `Err` a place the global walk demands, not
 finished. -/
 theorem canonical_child_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) {w : World}
-    {A : Annotations} {L : Limits} (E : Demand.Env w A L) {wid : Bool} {g : Nat → Nat}
+    {A : Annotations} (E : Demand.Env w A) {wid : Bool} {g : Nat → Nat}
     (hg : Grows g) (hK : KidsSpec nodes g) {G : List Key → Prop}
     {d l : Nat}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {T : List Key}

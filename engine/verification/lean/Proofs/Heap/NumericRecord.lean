@@ -350,26 +350,26 @@ theorem Budget.inverse_pair {c : Ctx} {es : List Entry} {entry : Entry} {q : ℚ
 /-- Capacity for any sequence of checked writes scheduled at completed entries. -/
 def Capacity (f : eval.context.Ctx → eval.heap.Heap → Result (eval.outcome.Memo × eval.heap.Heap)) :
     Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (L : Limits),
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx),
     CtxRep ctx heap c → WfCtx ctx heap → InitialHeap heap → c.Representable → c.δ = δRust →
-    Setup c c.ann L →
+    Setup c c.ann →
     ∃ memo heap', f ctx heap = ok (memo,heap') ∧ Budget memo
 
 theorem capacity (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c) :
     Capacity eval.eval ∧ Capacity eval.sweep ∧ Capacity eval.total := by
-  refine ⟨?_,?_,?_⟩ <;> intro ctx heap c L rep wf init hc hδ setup
+  refine ⟨?_,?_,?_⟩ <;> intro ctx heap c rep wf init hc hδ setup
   · obtain ⟨m,h,call,_,⟨es,hm⟩,law⟩ :=
-      Lemma.Machine.eval_proof hS hC hdet ctx heap c L rep wf init hc hδ setup
+      Lemma.Machine.eval_proof hS hC hdet ctx heap c rep wf init hc hδ setup
     refine ⟨m,h,call,budget ?_⟩
     rw [hm.1.length_eq]
     exact (law es hm).2.2.1.trans setup.planned.hlimit
   · obtain ⟨m,h,call,_,⟨es,hm⟩,law⟩ :=
-      Lemma.Machine.sweep_proof hS hC hdet ctx heap c L rep wf init hc hδ setup
+      Lemma.Machine.sweep_proof hS hC hdet ctx heap c rep wf init hc hδ setup
     refine ⟨m,h,call,budget ?_⟩
     rw [hm.1.length_eq]
     exact (law es hm).2.2.1.trans setup.planned.hlimit
   · obtain ⟨m,h,call,_,⟨es,hm⟩,law⟩ :=
-      Lemma.Machine.total_proof hS hC hdet ctx heap c L rep wf init hc hδ setup
+      Lemma.Machine.total_proof hS hC hdet ctx heap c rep wf init hc hδ setup
     refine ⟨m,h,call,budget ?_⟩
     rw [hm.1.length_eq]
     exact (law es hm).2.2.1.trans setup.planned.hlimit

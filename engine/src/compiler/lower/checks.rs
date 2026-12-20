@@ -257,6 +257,7 @@ impl Graph {
             }
             let date = !self.durations.contains(&(d, l))
                 && match &self.nodes[i].form {
+                    Form::Argument(_) if self.local_amounts.contains_key(&(d, l)) => false,
                     Form::Given(_, Some(e)) => calendar_input(e),
                     Form::Given(_, None) => {
                         matches!(
@@ -361,11 +362,17 @@ impl Graph {
             } else {
                 raw
             };
-            let raw = self.amount_input((d, l), raw, at);
-            let raw = if let Some(&(active, value)) = self.row_overrides.get(&(d, l)) {
+            let inherited = if let Some(&(active, value)) = self.row_overrides.get(&(d, l)) {
                 self.push(at, Form::Choose, vec![raw, active, value])
             } else {
                 raw
+            };
+            let inherited = self.amount_input((d, l), inherited, at);
+            let raw = if let Some(&marker) = self.row_inherited.get(&(d, l)) {
+                let supplied = self.push(at, Form::Name((d, marker)), vec![]);
+                self.push(at, Form::Choose, vec![inherited, supplied, raw])
+            } else {
+                inherited
             };
             let mut tests = Vec::new();
             let form = &self.nodes[self.roots[&(d, l)]].form;
@@ -626,7 +633,7 @@ impl Graph {
                         }
                         _ => return Err(error(&site, "unsupported constraint or argument count")),
                     }
-                    if d == 0
+                    if d == crate::compiler::resolve::public_root(scopes)
                         && matches!(
                             command,
                             Command::Lower

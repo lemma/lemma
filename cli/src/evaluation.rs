@@ -299,11 +299,7 @@ impl<'a> Evaluation<'a> {
         for &name in &self.rules {
             let outcome = &self.answer[name];
             let violations = outcome.violations();
-            let missing: indexmap::IndexSet<_> = violations
-                .iter()
-                .filter(|v| v.requirement == Requirement::Present)
-                .map(|v| &v.path)
-                .collect();
+            let missing = outcome.missing_data();
             let mut row = self.result_json(name, outcome, &mut rows);
             row["violations"] = json!(violations);
             row["missing_data"] = json!(missing);
@@ -318,7 +314,7 @@ impl<'a> Evaluation<'a> {
                 .filter_map(|path| {
                     outcome
                         .options(path)
-                        .map(|values| ((*path).clone(), json!(values)))
+                        .map(|values| (path.clone(), json!(values)))
                 })
                 .collect::<serde_json::Map<_, _>>();
             if !choices.is_empty() {
@@ -439,5 +435,39 @@ impl<'a> Evaluation<'a> {
             }
         }
         table.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn missing_options_include_later_branches_but_prompts_start_with_the_guard() {
+        let mut engine = lemma_engine::Engine::new();
+        engine
+            .load(
+                "spec pricing
+data quantity: number -> options 1, 5
+data waived: boolean
+rule charge: quantity * 10
+  unless waived then 0",
+            )
+            .unwrap();
+        let plan = engine.plan("pricing", "2026").unwrap();
+        let evaluation = Evaluation::run(&plan, Data::new(), &[]).unwrap();
+        assert_eq!(
+            evaluation.missing().into_iter().collect::<Vec<_>>(),
+            ["waived"]
+        );
+        for explain in [false, true] {
+            let response = evaluation.json(explain);
+            let charge = &response["results"]["charge"];
+            assert_eq!(charge["missing_data"], json!(["waived", "quantity"]));
+            assert_eq!(charge["violations"].as_array().unwrap().len(), 1);
+            assert_eq!(
+                charge["missing_data_options"]["quantity"],
+                json!(evaluation.choices("quantity").unwrap())
+            );
+        }
     }
 }

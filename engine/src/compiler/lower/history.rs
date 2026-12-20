@@ -8,6 +8,18 @@ use crate::runtime::math::rationals::from_i64;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Graph {
+    pub(super) fn application_arguments(&self) -> BTreeMap<super::MemberId, Vec<(usize, usize)>> {
+        let mut bindings = BTreeMap::<_, Vec<_>>::new();
+        for (app, o) in self.nodes.iter().enumerate() {
+            if let Form::Application(d, _, labels) = &o.form {
+                for (&label, &arg) in labels.iter().zip(&o.parts) {
+                    bindings.entry((*d, label)).or_default().push((app, arg));
+                }
+            }
+        }
+        bindings
+    }
+
     pub(super) fn member(&mut self, d: usize, label: usize, name: String, id: usize) {
         assert!(
             self.roots.insert((d, label), id).is_none(),
@@ -41,7 +53,7 @@ impl Graph {
     // A change has the same lexical scope as the value whose demand it
     // describes. Project through the very same receiver, including row
     // binders, direct selections and dynamically chosen applications.
-    fn project_change(
+    pub(super) fn project_change(
         &mut self,
         scopes: &[Scope],
         at: &Span,
@@ -87,13 +99,25 @@ impl Graph {
         self.push(at, Form::Name((d, k)), vec![])
     }
 
-    fn change_port(
+    pub(super) fn change_port(
         &mut self,
         scopes: &[Scope],
         at: &Span,
         d: usize,
         arguments: &[(usize, usize)],
         fallback: Option<usize>,
+    ) -> usize {
+        self.auxiliary_port(scopes, at, d, arguments, fallback, false)
+    }
+
+    pub(super) fn auxiliary_port(
+        &mut self,
+        scopes: &[Scope],
+        at: &Span,
+        d: usize,
+        arguments: &[(usize, usize)],
+        fallback: Option<usize>,
+        list: bool,
     ) -> usize {
         let label = self.change_label(scopes, &[d]);
         let key = (d, label);
@@ -107,7 +131,15 @@ impl Graph {
             self.arguments.push((key, change));
         }
         let port = if let Some(value) = fallback {
-            self.push(at, Form::Given(key, Some(Elem::Number)), vec![value])
+            self.push(
+                at,
+                if list {
+                    Form::Rows(key)
+                } else {
+                    Form::Given(key, Some(Elem::Number))
+                },
+                vec![value],
+            )
         } else {
             self.bindings.insert(key, arguments[0].1);
             self.push(at, Form::Argument(key), vec![])
@@ -316,7 +348,7 @@ struct ChangeDates {
     recursive: BTreeMap<super::MemberId, BTreeSet<usize>>,
 }
 
-fn dependencies(
+pub(super) fn dependencies(
     g: &Graph,
     bindings: &BTreeMap<super::MemberId, Vec<(usize, usize)>>,
     mut stack: Vec<usize>,
@@ -360,14 +392,7 @@ fn boundaries(
     end: usize,
     resources: &ResourceLimits,
 ) -> Result<Vec<usize>, Error> {
-    let mut bindings = BTreeMap::<_, Vec<_>>::new();
-    for (app, o) in g.nodes.iter().enumerate() {
-        if let Form::Application(d, _, labels) = &o.form {
-            for (&label, &arg) in labels.iter().zip(&o.parts) {
-                bindings.entry((*d, label)).or_default().push((app, arg));
-            }
-        }
-    }
+    let bindings = g.application_arguments();
     let order = evidence::order(g, scopes)?;
     let needed = dependencies(
         g,
@@ -813,14 +838,21 @@ pub(crate) fn compile(
     }
     let mut roots = Vec::new();
     let mut selection = h.selection;
-    let first = resolve::first_covered(parsed, text, &program, selection)?;
+    let catalog = resolve::source_catalog(parsed, text, &program)?;
+    let first = resolve::first_covered(&catalog, &program, selection)?;
     let uncovered = first > selection.instant;
     selection.instant = first;
     let mut count = 0;
     // Even a wholly uncovered interval needs a definition to type the
     // requested contribution. No application of it is consulted.
     while selection.instant < h.end || roots.is_empty() {
-        let mut batch = resolve::resolve(parsed, text, &program, selection, resources)?;
+        let mut batch = resolve::resolve_catalog(
+            &catalog,
+            &program,
+            selection,
+            resources,
+            resolve::RootSelection::HistoryPeriod,
+        )?;
         let offset = scopes.len();
         if batch.len() + offset > resources.max_dag_specs {
             return Err(error(&program, "expanded history exceeds the spec limit"));
@@ -878,10 +910,6 @@ pub(crate) fn compile(
     let mut snapshots = Vec::new();
     for (start, d) in roots {
         let s = &scopes[d];
-        let amount = *s
-            .labels
-            .get(h.rule)
-            .ok_or_else(|| error(&s.at, format!("missing contribution {}", h.rule)))?;
         let mut labels = Vec::new();
         let mut args = Vec::new();
         for (&name, &m) in &shared {
@@ -916,12 +944,7 @@ pub(crate) fn compile(
             g.member(0, label, name, app);
             g.push(&s.at, Form::Name((0, label)), vec![])
         };
-        snapshots.push(Snapshot {
-            start,
-            root: d,
-            amount,
-            application,
-        });
+        snapshots.push((start, d, application));
     }
     g.share_inputs(&scopes)?;
     let end = g.instant(&program, h.end);
@@ -934,7 +957,37 @@ pub(crate) fn compile(
     scopes[0]
         .labels
         .extend(shared.iter().map(|(&name, &l)| (name, l)));
-    for output in std::iter::once(primary).chain(additional.iter().copied()) {
+    // Lower each shared dependency's change expression once. Each output
+    // still follows only its own guards and has its own continuation.
+    let outputs = std::iter::once(primary).chain(additional.iter().copied());
+    let mut contributions = Vec::new();
+    if snapshots.len() > resources.max_expression_count / (additional.len() + 1) {
+        return Err(error(&program, "history exceeds the expression limit"));
+    }
+    for output in outputs.clone() {
+        for &(start, root, application) in &snapshots {
+            let scope = &scopes[root];
+            let amount = *scope
+                .labels
+                .get(output.rule)
+                .ok_or_else(|| error(&scope.at, format!("missing contribution {}", output.rule)))?;
+            contributions.push(Snapshot {
+                start,
+                root,
+                application,
+                amount,
+            });
+        }
+    }
+    let dates = if uncovered {
+        None
+    } else {
+        Some(boundaries(&mut g, &scopes, &contributions, end, resources)?)
+    };
+    let width = snapshots.len();
+    for (index, output) in outputs.enumerate() {
+        let range = index * width..(index + 1) * width;
+        let snapshots = &contributions[range.clone()];
         for name in [output.periods, output.total] {
             if name.trim().is_empty()
                 || name.contains(['#', '@', '.'])
@@ -946,13 +999,6 @@ pub(crate) fn compile(
                     format!("invalid or duplicate history output {name}"),
                 ));
             }
-        }
-        for snapshot in &mut snapshots {
-            let scope = &scopes[snapshot.root];
-            snapshot.amount = *scope
-                .labels
-                .get(output.rule)
-                .ok_or_else(|| error(&scope.at, format!("missing contribution {}", output.rule)))?;
         }
         let row = if scopes[1].labels.is_empty() {
             1
@@ -998,30 +1044,8 @@ pub(crate) fn compile(
             snapshots.iter().map(|s| (Some(s.start), s.root)).collect(),
         );
         g.history_rules.insert(row, output.rule.to_owned());
-        let list = if uncovered {
-            for s in &snapshots {
-                let amount = g.push(
-                    &scopes[s.root].at,
-                    Form::Projection((s.root, s.amount)),
-                    vec![s.application],
-                );
-                g.bindings.entry((row, 2)).or_insert(amount);
-                g.arguments.push(((row, 2), amount));
-            }
-            let lower = g.date(0, &program, h.selection.instant);
-            let ty = g.push(&program, Form::Items(Elem::Inst(vec![row])), vec![]);
-            let failure = g.push(
-                &program,
-                Form::Violation(crate::runtime::goal::VERSIONS_DO_NOT_COVER, ty),
-                vec![lower],
-            );
-            let label = g.extra.entry(0).or_default().len();
-            g.member(0, label, output.periods.into(), failure);
-            scopes[0].labels.insert(output.periods, label);
-            scopes[0].rows.insert(label, row);
-            g.push(&program, Form::Name((0, label)), vec![])
-        } else {
-            let dates = boundaries(&mut g, &scopes, &snapshots, end, resources)?;
+        let list = if let Some(dates) = &dates {
+            let dates = dates[range].iter().copied();
             // A continuation can only refer to strictly later starts. Each alternative
             // is a lazy named list, so skipped periods contribute no rows or reads.
             let mut tails = Vec::new();
@@ -1075,6 +1099,28 @@ pub(crate) fn compile(
                 tails.push((start, tail));
             }
             tails.last().expect("BUG: nonempty interval").1
+        } else {
+            for s in snapshots {
+                let amount = g.push(
+                    &scopes[s.root].at,
+                    Form::Projection((s.root, s.amount)),
+                    vec![s.application],
+                );
+                g.bindings.entry((row, 2)).or_insert(amount);
+                g.arguments.push(((row, 2), amount));
+            }
+            let lower = g.date(0, &program, h.selection.instant);
+            let ty = g.push(&program, Form::Items(Elem::Inst(vec![row])), vec![]);
+            let failure = g.push(
+                &program,
+                Form::Violation(crate::runtime::goal::VERSIONS_DO_NOT_COVER, ty),
+                vec![lower],
+            );
+            let label = g.extra.entry(0).or_default().len();
+            g.member(0, label, output.periods.into(), failure);
+            scopes[0].labels.insert(output.periods, label);
+            scopes[0].rows.insert(label, row);
+            g.push(&program, Form::Name((0, label)), vec![])
         };
         let binder = g.push(&program, Form::Binder(list), vec![]);
         let value = g.push(&program, Form::Projection((row, 2)), vec![binder]);
@@ -1084,7 +1130,13 @@ pub(crate) fn compile(
         scopes[0].labels.insert(output.total, total);
     }
     if let Some(selection) = h.consumer {
-        let consumer = resolve::resolve(parsed, text, &program, selection, resources)?;
+        let consumer = resolve::resolve_catalog(
+            &catalog,
+            &program,
+            selection,
+            resources,
+            resolve::RootSelection::HistoryPeriod,
+        )?;
         let spec = consumer[0].spec;
         if !spec.data.is_empty() || spec.rules.is_empty() {
             return Err(error(

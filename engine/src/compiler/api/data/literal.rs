@@ -15,6 +15,7 @@ impl Plan {
     pub(super) fn request_text(
         &self,
         input: &mut Input,
+        instant: u64,
         key: &[Seg],
         path: &str,
         text: String,
@@ -32,7 +33,7 @@ impl Plan {
                 .map(|kind| (site, kind))
         });
         let Some((site, kind)) = target else {
-            return InputValue::Text(text).item(self, input, path);
+            return InputValue::Text(text).item(self, input, instant, path);
         };
         let invalid = |message: String| Error::InvalidValue {
             path: path.to_owned(),
@@ -58,11 +59,11 @@ impl Plan {
             if matches!(unit.as_str(), "percent" | "permille") {
                 return Err(invalid("expected a measure unit".into()));
             }
-            return InputValue::Amount(value, unit).item(self, input, path);
+            return InputValue::Amount(value, unit).item(self, input, instant, path);
         }
         match unit.as_str() {
-            "percent" => return InputValue::Percent(value).item(self, input, path),
-            "permille" => return InputValue::Permille(value).item(self, input, path),
+            "percent" => return InputValue::Percent(value).item(self, input, instant, path),
+            "permille" => return InputValue::Permille(value).item(self, input, instant, path),
             _ => {}
         }
         let (qualifier, name) = unit

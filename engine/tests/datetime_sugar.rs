@@ -875,9 +875,9 @@ data event_date: 2026-12-31T23:00:00Z
 rule check: event_date in calendar year
     "#;
     document::plan_all(&mut engine, code).unwrap();
-    // The supplied offset selects an instant. Calendar boundaries use UTC.
+    // At +05:00 the following year begins at 19:00 UTC on December 31.
     let effective = "2026-06-15T12:00:00+05:00".to_string();
-    assert!(document::boolean_with_clock(
+    assert!(!document::boolean_with_clock(
         &engine, "test", "check", &effective
     ));
 }

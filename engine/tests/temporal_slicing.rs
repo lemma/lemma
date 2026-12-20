@@ -1,16 +1,29 @@
 #![cfg(feature = "compiler")]
 
-//! Integration tests for temporal slicing of execution plans.
-//!
-//! When a spec's active range spans dependency spec boundaries,
-//! planning must produce one ExecutionPlan per temporal slice and each
-//! slice must independently validate.
+//! Temporal selections must have a common type within a consumer declaration.
 
 #[path = "support/temporal.rs"]
 mod temporal;
 use temporal::{assert_rule_value, date, eval};
 
 use lemma_engine::Engine;
+fn assert_incompatible(engine: &Engine, root: &str, message: &str) {
+    let errors = engine
+        .validate()
+        .expect_err("incompatible reachable versions");
+    assert!(
+        errors.iter().any(|e| e.to_string().contains(message)),
+        "{errors:?}"
+    );
+    for date in ["2025-01-01", "2025-07-01"] {
+        let error = engine
+            .plan(root, date)
+            .map(drop)
+            .expect_err("incompatible selection");
+        assert!(error.to_string().contains(message), "{error}");
+    }
+}
+
 fn eval_with(
     engine: &Engine,
     name: &str,
@@ -1479,12 +1492,7 @@ rule sy: b.y
 "#,
         ))
         .unwrap();
-    engine.validate().unwrap();
-    for (date, x, y) in [("2025-01-01", 10, "5"), ("2025-06-01", 20, "five")] {
-        let answer = eval(&engine, "consumer", date);
-        assert_eq!(answer["sx"], x);
-        assert_rule_value(&answer, "sy", y);
-    }
+    assert_incompatible(&engine, "consumer", "one common result type");
 }
 
 // ============================================================================
@@ -1503,7 +1511,7 @@ data main_val: 10
 data alt_val: 20
 
 spec dep 2025-06-01
-data main_val: "ten"
+data main_val: 10
 data alt_val: "twenty"
 "#,
         ))
@@ -1520,15 +1528,7 @@ rule result: d.main_val
 "#,
         ))
         .unwrap();
-    engine.validate().unwrap();
-    for (at, main, alt) in [("2025-01-01", "10", "20"), ("2025-06-01", "ten", "twenty")] {
-        for (flag, value) in [(true, alt), (false, main)] {
-            let answer = engine
-                .evaluate("caller", at, lemma_engine::data! {"use_alt":flag})
-                .unwrap();
-            assert_rule_value(&answer, "result", value);
-        }
-    }
+    assert_incompatible(&engine, "caller", "one common result type");
 }
 
 #[test]
@@ -1621,9 +1621,7 @@ rule total: a.amount
 "#,
         ))
         .unwrap();
-    engine.validate().unwrap();
-    assert_eq!(eval(&engine, "shop", "2025-01-01")["total"], 100);
-    assert_rule_value(&eval(&engine, "shop", "2025-06-01"), "total", "later");
+    assert_incompatible(&engine, "shop", "one common result type");
 }
 
 #[test]
@@ -1651,9 +1649,7 @@ rule total: c.fee
 "#,
         ))
         .unwrap();
-    engine.validate().unwrap();
-    assert_eq!(eval(&engine, "invoice", "2025-01-01")["total"], 1);
-    assert_rule_value(&eval(&engine, "invoice", "2025-06-01"), "total", "waived");
+    assert_incompatible(&engine, "invoice", "one common result type");
 }
 
 #[test]
@@ -1693,9 +1689,7 @@ rule total: m.s.fee
 "#,
         ))
         .unwrap();
-    engine.validate().unwrap();
-    assert_eq!(eval(&engine, "invoice", "2025-01-01")["total"], 1);
-    assert_rule_value(&eval(&engine, "invoice", "2025-06-01"), "total", "later");
+    assert_incompatible(&engine, "invoice", "one common result type");
 }
 
 #[test]
@@ -1784,8 +1778,8 @@ rule total: a.amount
 }
 
 #[test]
-fn slice_drift_help_change_on_imported_type_is_local_to_the_selection() {
-    let engine = load_amounts_then_shop(
+fn slice_drift_help_change_on_imported_type_is_rejected() {
+    let errors = load_amounts_then_shop(
         r#"
 spec amounts
 data money: number -> help "Amount"
@@ -1800,27 +1794,19 @@ data price: a.money
 rule total: price
 "#,
     )
-    .unwrap();
-    for (at, help) in [("2025-01-01", "Amount"), ("2025-06-01", "Amount in euros")] {
-        assert_eq!(
-            engine.plan("amounts", at).unwrap().help("money"),
-            Some(help)
-        );
-        let plan = engine.plan("shop", at).unwrap();
-        assert_eq!(
-            plan.primitive("price"),
-            Some(lemma_engine::parsing::PrimitiveKind::Number)
-        );
-        assert_eq!(
-            plan.evaluate(lemma_engine::data! {"price":10}).unwrap()["total"],
-            10
-        );
-    }
+    .err()
+    .expect("changed money constraints");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.to_string().contains("common constraints on money")),
+        "{errors:?}"
+    );
 }
 
 #[test]
-fn slice_drift_maximum_change_on_bound_data_is_local_to_the_selection() {
-    let engine = load_amounts_then_shop(
+fn slice_drift_maximum_change_on_bound_data_is_rejected() {
+    let errors = load_amounts_then_shop(
         r#"
 spec amounts
 data cap: number -> maximum 10
@@ -1835,19 +1821,14 @@ uses a: amounts
 rule total: a.cap
 "#,
     )
-    .unwrap();
-    for (at, max) in [("2025-01-01", "10"), ("2025-06-01", "20")] {
-        let plan = engine.plan("amounts", at).unwrap();
-        let [limit] = plan.bounds("cap").unwrap() else {
-            panic!("one maximum")
-        };
-        assert_eq!(
-            limit.command,
-            lemma_engine::parsing::TypeConstraintCommand::Maximum
-        );
-        assert_eq!(limit.value.to_string(), max);
-        assert_eq!(eval(&engine, "shop", at)["total"], 5);
-    }
+    .err()
+    .expect("changed cap constraints");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.to_string().contains("common constraints on cap")),
+        "{errors:?}"
+    );
 }
 
 // ============================================================================
@@ -1930,12 +1911,7 @@ rule r: d.rate
 "#,
         ))
         .unwrap();
-    engine.validate().unwrap();
-    use lemma_engine::parsing::PrimitiveKind::{Number, Text};
-    for (at, kind) in [("2025-01-01", Number), ("2025-07-01", Text)] {
-        let plan = engine.plan("app", at).unwrap();
-        assert_eq!(plan.primitive("r"), Some(kind));
-    }
+    assert_incompatible(&engine, "app", "one common result type");
 }
 
 #[test]
@@ -1963,12 +1939,7 @@ rule out: d.discount
 "#,
         ))
         .unwrap();
-    engine.validate().unwrap();
-    assert_eq!(eval(&engine, "app", "2025-01-01")["out"], 5);
-    assert!(matches!(
-        eval(&engine, "app", "2025-07-01")["out"].value(),
-        Some(lemma_engine::Value::Boolean(true))
-    ));
+    assert_incompatible(&engine, "app", "one common result type");
 }
 
 #[test]
@@ -2000,14 +1971,7 @@ rule x: 1
 "#,
         ))
         .unwrap();
-    engine.validate().unwrap();
-    let usd = || lemma_engine::data! {"m":lemma_engine::InputValue::Amount(1.into(),"usd".into())};
-    let early = engine.plan("app", "2025-01-01").unwrap();
-    let later = engine.plan("app", "2025-07-01").unwrap();
-    assert!(
-        matches!(early.evaluate(usd()),Err(lemma_engine::Error::InvalidValue{path,..}) if path=="m")
-    );
-    assert_eq!(later.evaluate(usd()).unwrap()["m"].format(), Some("1 usd"));
+    assert_incompatible(&engine, "app", "common constraints on money");
 }
 
 #[test]
@@ -2038,14 +2002,174 @@ rule r: d.rate
 "#,
         ))
         .unwrap();
-    engine.validate().unwrap();
-    use lemma_engine::parsing::PrimitiveKind::{Number, Text};
-    for (at, kind) in [
-        ("2025-01-01", Number),
-        ("2025-04-01", Text),
-        ("2025-10-01", Number),
-    ] {
-        let plan = engine.plan("app", at).unwrap();
-        assert_eq!(plan.primitive("r"), Some(kind));
+    assert_incompatible(&engine, "app", "one common result type");
+}
+
+#[test]
+fn prepared_invoice_selects_the_grandchild_without_moving_a_pinned_sibling() {
+    let mut engine = Engine::new();
+    engine
+        .load(
+            r#"
+spec tariff
+rule rate: 10%
+spec tariff 2026-03-01
+rule rate: 20%
+spec schedule
+uses tariff
+rule rate: tariff.rate
+spec invoice 2025
+uses current: schedule
+uses original: schedule 2025-01-01
+data amount: number
+rule tax: amount * current.rate
+rule previous: amount * original.rate
+"#,
+        )
+        .unwrap();
+    let plan = engine.plan("invoice", "2025").unwrap();
+    for (at, tax) in [("2026-02-28", 10), ("2026-03-01", 20), ("2025-01-01", 10)] {
+        let answer = plan
+            .evaluate_at(at, lemma_engine::data! {"amount":100})
+            .unwrap();
+        assert_eq!(answer["tax"], tax);
+        assert_eq!(answer["previous"], 10);
+    }
+}
+
+#[test]
+fn inherited_inputs_only_reach_the_active_application() {
+    let mut engine = Engine::new();
+    engine
+        .load(
+            r#"
+spec factors
+data units: number
+rule net: units
+spec factors 2026
+data discount: number -> with 1
+data units: number
+rule net: units - discount
+spec invoice
+uses f: factors
+rule quantity: f.net
+"#,
+        )
+        .unwrap();
+    let plan = engine.plan("invoice", "2025").unwrap();
+    let discounted = || lemma_engine::data! {"f.units":10,"f.discount":2};
+    assert!(plan.evaluate(discounted()).is_err());
+    assert_eq!(
+        plan.evaluate_at("2026", discounted()).unwrap()["quantity"],
+        8
+    );
+    assert_eq!(
+        plan.evaluate_at("2025", lemma_engine::data! {"f.units":10})
+            .unwrap()["quantity"],
+        10
+    );
+}
+
+#[test]
+fn invoice_rows_follow_the_request_even_when_input_labels_move() {
+    let mut engine = Engine::new();
+    engine
+        .load(
+            r#"
+spec tariff 2025
+data income: number
+data deduction: number
+rule tax: (income - deduction) * 20%
+spec tariff 2026
+data deduction: number
+data income: number
+rule tax: (income - deduction) * 30%
+spec invoice 2025
+data staff: band list
+uses band: tariff
+rule total: staff -> sum tax
+"#,
+        )
+        .unwrap();
+    let plan = engine.plan("invoice", "2025").unwrap();
+    for (at, want) in [("2025", 20), ("2026", 30), ("2025", 20)] {
+        let data = lemma_engine::data! {"staff":[{"income":60,"deduction":10},{"income":70,"deduction":20}]};
+        assert_eq!(plan.evaluate_at(at, data).unwrap()["total"], want);
+    }
+}
+
+#[test]
+fn one_plan_exposes_each_root_interface_at_its_own_instant() {
+    let mut engine = Engine::new();
+    engine
+        .load(
+            r#"
+spec rate
+data percent: number
+rule factor: percent / 100
+spec rate 2026
+data surcharge: number -> with 1
+data percent: number
+rule factor: (percent + surcharge) / 100
+spec invoice 2025
+uses rate
+data net: number
+rule tax: net * rate.factor
+spec invoice 2027
+data gross: number
+rule tax: gross / 6
+rule net: gross - tax
+"#,
+        )
+        .unwrap();
+    let plan = engine.plan("invoice", "2027").unwrap();
+    assert!(plan.analysis().root_member("gross").is_some());
+    assert!(plan.analysis().root_member("rate").is_none());
+    assert_eq!(
+        plan.evaluate(lemma_engine::data! {"gross":120}).unwrap()["net"],
+        100
+    );
+    for (date, expected) in [("2026", 21), ("2025", 20), ("2026", 21)] {
+        let answer = plan
+            .evaluate_at(date, lemma_engine::data! {"rate.percent":20,"net":100})
+            .unwrap();
+        assert_eq!(answer["tax"], expected);
+        let trace = answer["tax"].explain();
+        assert_eq!(trace.root().unwrap().spec, "invoice");
+        assert_eq!(
+            trace.root().unwrap().format().unwrap(),
+            expected.to_string()
+        );
+        assert!(trace
+            .steps()
+            .iter()
+            .any(|step| step.spec == "rate" && step.member.as_deref() == Some("factor")));
+        assert!(answer.get("gross").is_none());
+        assert_eq!(answer.get("rate.percent").unwrap(), 20);
+        let missing = plan
+            .evaluate_at(date, lemma_engine::data! {"net":100})
+            .unwrap();
+        assert_eq!(missing["tax"].missing_data(), ["rate.percent"]);
+        assert!(plan
+            .evaluate_at(date, lemma_engine::data! {"gross":120})
+            .is_err());
+    }
+    assert_eq!(
+        plan.evaluate(lemma_engine::data! {"gross":60}).unwrap()["tax"],
+        10
+    );
+}
+
+#[test]
+fn global_inputs_stay_in_the_selected_root() {
+    let mut engine = Engine::new();
+    engine.load("global spec rates\ndata vat: number\nspec invoice 2025\nuses current: rates\nrule tax: current.vat\nspec invoice 2026\nuses current: rates\nrule tax: current.vat * 2").unwrap();
+    let plan = engine.plan("invoice", "2025").unwrap();
+    for (date, tax) in [("2026", 40), ("2025", 20)] {
+        assert_eq!(
+            plan.evaluate_at(date, lemma_engine::data! {"rates.vat":20})
+                .unwrap()["tax"],
+            tax
+        );
     }
 }

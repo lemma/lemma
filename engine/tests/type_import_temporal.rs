@@ -3,7 +3,7 @@
 //! Type-only imports inherit the selected instant unless the import pins a version.
 #[path = "support/document.rs"]
 pub mod document;
-use lemma_engine::{data, Engine, Error, InputValue};
+use lemma_engine::{data, Engine, InputValue};
 #[test]
 fn qualified_data_import_pins_to_referenced_version() {
     let mut engine = Engine::new();
@@ -130,7 +130,7 @@ rule doubled: price * 2
 
 // Type-only uses inherit the caller selection even on an unranged spec.
 #[test]
-fn unranged_spec_with_type_only_dep_tracks_changed_interface() {
+fn unranged_spec_with_type_only_dep_rejects_changed_interface() {
     let mut engine = Engine::new();
 
     engine
@@ -159,13 +159,16 @@ rule heavy: item_weight > 100.0 kg
 "#,
         ))
         .unwrap();
-    engine.validate().unwrap();
-    let input = || data! {"item_weight":InputValue::Amount(10.into(),"lb".into())};
+    let errors = engine.validate().expect_err("changed unit set");
     assert!(
-        matches!(engine.evaluate("warehouse","2025-01-01",input()),Err(Error::InvalidValue{path,..}) if path=="item_weight")
+        errors
+            .iter()
+            .any(|e| e.to_string().contains("common constraints on weight")),
+        "{errors:?}"
     );
-    let later = engine.evaluate("warehouse", "2025-06-01", input()).unwrap();
-    assert_eq!(later["item_weight"].format(), Some("10 lb"));
+    for at in ["2025-01-01", "2025-06-01"] {
+        assert!(engine.plan("warehouse", at).is_err());
+    }
 }
 
 // A type import and a value import select the same dependency version.
@@ -257,9 +260,9 @@ rule total: ref.base_price + price
     );
 }
 
-// Inline imports follow the selected finance version.
+// An inline import exposes the unit set to its caller.
 #[test]
-fn inline_data_import_tracks_changed_unpinned_dep() {
+fn inline_data_import_rejects_changed_unpinned_dep() {
     let mut engine = Engine::new();
 
     engine
@@ -291,13 +294,16 @@ rule doubled: price * 2
 "#,
         ))
         .unwrap();
-    engine.validate().unwrap();
-    let input = || data! {"price":InputValue::Amount(10.into(),"usd".into())};
+    let errors = engine.validate().expect_err("changed unit set");
     assert!(
-        matches!(engine.evaluate("shop","2025-01-01",input()),Err(Error::InvalidValue{path,..}) if path=="price")
+        errors
+            .iter()
+            .any(|e| e.to_string().contains("common constraints on money")),
+        "{errors:?}"
     );
-    let later = engine.evaluate("shop", "2025-07-01", input()).unwrap();
-    assert_eq!(later["price"].format(), Some("10 usd"));
+    for at in ["2025-01-01", "2025-07-01"] {
+        assert!(engine.plan("shop", at).is_err());
+    }
 }
 
 // Qualified `uses` with explicit effective datetime pins resolution to that version.

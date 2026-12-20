@@ -37,7 +37,7 @@ pub(crate) struct Formats {
     pub calendar_subjects: BTreeMap<String, (usize, String)>,
     /// Core's declaration tag applies only to scalar dates and times.
     pub temporal_ranges: BTreeMap<MemberId, crate::runtime::Temporal>,
-    pub repository_declarations: BTreeMap<String, String>,
+    pub repository_declarations: BTreeMap<(usize, String), String>,
     pub choices: BTreeMap<MemberId, Choices>,
     pub references: super::evidence::References,
     pub formulas: super::formulas::Formulas,
@@ -54,7 +54,7 @@ pub(crate) struct Formats {
     pub sum_inputs: BTreeMap<MemberId, Arc<[Segment]>>,
     pub ratio_units: BTreeMap<usize, Vec<(String, String, Rational)>>,
     pub input_kinds: BTreeMap<MemberId, crate::compiler::parsing::PrimitiveKind>,
-    pub primitives: BTreeMap<String, crate::compiler::parsing::PrimitiveKind>,
+    pub primitives: BTreeMap<usize, BTreeMap<String, crate::compiler::parsing::PrimitiveKind>>,
 }
 
 #[derive(Clone)]

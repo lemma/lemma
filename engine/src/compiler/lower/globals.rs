@@ -8,7 +8,7 @@ impl Graph {
     // Forward presence separately so Core evaluates that default in its owner.
     pub(super) fn prepare_repository_defaults(&mut self, scopes: &[Scope]) {
         for (d, s) in scopes.iter().enumerate().skip(1) {
-            if !s.spec.global || s.open_fields.is_some() {
+            if d == s.request_root || !s.spec.global || s.open_fields.is_some() {
                 continue;
             }
             for (l, data) in s.spec.data.iter().enumerate() {
@@ -81,11 +81,12 @@ impl Graph {
         at: &Span,
     ) -> Result<(usize, Option<usize>), Error> {
         let s = &scopes[d];
+        let root = s.request_root;
         let repo = &scopes[s.parent.unwrap_or(0)].repo;
         let marker = self.repository_defaults.get(&(d, l)).copied();
-        let label = self.change_label(scopes, &[0]);
+        let label = self.change_label(scopes, &[root]);
         let field = &s.spec.data[l].reference.name;
-        let mut name = if repo == &scopes[0].repo {
+        let mut name = if repo == &scopes[root].repo {
             String::new()
         } else {
             format!("{}.", repo.as_deref().unwrap_or("local"))
@@ -96,7 +97,7 @@ impl Graph {
         }
         name.push('.');
         name.push_str(field);
-        let mut owners = vec![0];
+        let mut owners = vec![root];
         for segment in name.split('.').take(name.matches('.').count()) {
             let mut next = Vec::new();
             for owner in owners {
@@ -119,7 +120,7 @@ impl Graph {
             !std::ptr::eq(scopes[i].spec, s.spec) && scopes[i].labels.contains_key(field.as_str())
         }) || self
             .extra
-            .get(&0)
+            .get(&root)
             .is_some_and(|e| e.values().any(|n| n == &name))
         {
             return Err(error(at, format!("ambiguous repository input {name}")));
@@ -128,11 +129,11 @@ impl Graph {
         let mut parts = original.parts.clone();
         let form = match &original.form {
             Form::Given(_, None) if marker.is_some() => {
-                self.bindings.insert((0, label), parts[0]);
-                Form::Argument((0, label))
+                self.bindings.insert((root, label), parts[0]);
+                Form::Argument((root, label))
             }
-            Form::Given(_, ty) => Form::Given((0, label), ty.as_ref().map(clone_elem)),
-            Form::Rows(_) => Form::Rows((0, label)),
+            Form::Given(_, ty) => Form::Given((root, label), ty.as_ref().map(clone_elem)),
+            Form::Rows(_) => Form::Rows((root, label)),
             _ => return Err(error(at, "expected an external data declaration")),
         };
         if marker.is_some() {
@@ -147,17 +148,18 @@ impl Graph {
         }
         let value = self.push(at, form, parts);
         if self.times.contains(&(d, l)) {
-            self.times.insert((0, label));
+            self.times.insert((root, label));
         }
         if self.durations.contains(&(d, l)) {
-            self.durations.insert((0, label));
+            self.durations.insert((root, label));
         }
-        self.repository_declarations.insert(name.clone(), (d, l));
-        self.member(0, label, name, value);
-        let read = self.push(at, Form::Name((0, label)), vec![]);
+        self.repository_declarations
+            .insert((root, name.clone()), (d, l));
+        self.member(root, label, name, value);
+        let read = self.push(at, Form::Name((root, label)), vec![]);
         let present = marker.map(|_| {
-            let supplied = self.supplied_label(scopes, at, (0, label));
-            self.push(at, Form::Name((0, supplied)), vec![])
+            let supplied = self.supplied_label(scopes, at, (root, label));
+            self.push(at, Form::Name((root, supplied)), vec![])
         });
 
         Ok((read, present))
@@ -176,7 +178,7 @@ impl Graph {
         let mut sources = BTreeMap::new();
         let mut forwarded = BTreeMap::new();
         for (d, s) in scopes.iter().enumerate().skip(1) {
-            if !s.spec.global || s.open_fields.is_some() {
+            if d == s.request_root || !s.spec.global || s.open_fields.is_some() {
                 continue;
             }
             let owner = s.parent.unwrap_or(0);
@@ -195,7 +197,7 @@ impl Graph {
                 let mut ancestors = Vec::new();
                 let mut caller = owner;
                 let mut inherited = None;
-                while caller != 0 && scopes[caller].repo == *repo {
+                while caller != s.request_root && scopes[caller].repo == *repo {
                     ancestors.push(caller);
                     let parent = scopes[caller].parent.unwrap_or(0);
                     if scopes[parent].repo != *repo {
@@ -224,11 +226,11 @@ impl Graph {
                         marker.map(|_| self.push(&at, Form::Boolean(true), vec![])),
                     )
                 } else {
-                    while caller != 0 {
+                    while caller != s.request_root {
                         ancestors.push(caller);
                         caller = scopes[caller].parent.unwrap_or(0);
                     }
-                    let id = (repo, &s.repo, &s.spec.name, s.effective, l);
+                    let id = (s.request_root, repo, &s.repo, &s.spec.name, s.effective, l);
                     if let Some(&read) = sources.get(&id) {
                         read
                     } else {

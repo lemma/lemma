@@ -167,18 +167,23 @@ impl ExecutionPlan {
         &self.prepared
     }
 
-    /// Evaluate only if the caller selected the instant compiled into this plan.
-    /// A descendant may change even while the root declaration stays in force.
+    /// Whether this artifact was prepared for the requested UTC instant.
+    pub fn covers(&self, instant: u64) -> bool {
+        self.sources
+            .selection_window
+            .map_or(instant == self.sources.selection, |(start, end)| {
+                (start..end).contains(&instant)
+            })
+    }
+
+    /// Select the root and inherited dependencies at the requested UTC instant.
     pub fn evaluate_at(&self, instant: u64, input: Input) -> Result<Answer<'_>, RequestError> {
-        if self.sources.selection != instant {
-            return Err(RequestError::Selection);
-        }
-        self.evaluate(input)
+        Response::evaluate(self, instant, input)
     }
 
     /// Evaluate root members. The answer computes nested results and dependencies on demand.
     pub fn evaluate(&self, input: Input) -> Result<Answer<'_>, RequestError> {
-        Response::evaluate(self, input)
+        Response::evaluate(self, self.sources.selection, input)
     }
 
     /// Retain the plan for queries after the caller releases its handle.
@@ -186,7 +191,16 @@ impl ExecutionPlan {
         self: &std::sync::Arc<Self>,
         input: Input,
     ) -> Result<SharedAnswer, RequestError> {
-        Response::evaluate(self.clone(), input)
+        self.evaluate_shared_at(self.sources.selection, input)
+    }
+
+    /// Keep a prepared program alive for a response at the selected instant.
+    pub fn evaluate_shared_at(
+        self: &std::sync::Arc<Self>,
+        instant: u64,
+        input: Input,
+    ) -> Result<SharedAnswer, RequestError> {
+        Response::evaluate(self.clone(), instant, input)
     }
 }
 
@@ -196,7 +210,10 @@ pub type Answer<'a> = Response<&'a ExecutionPlan>;
 pub type SharedAnswer = Response<std::sync::Arc<ExecutionPlan>>;
 
 impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
-    fn evaluate(plan: P, mut input: Input) -> Result<Self, RequestError> {
+    fn evaluate(plan: P, instant: u64, mut input: Input) -> Result<Self, RequestError> {
+        if !plan.covers(instant) {
+            return Err(RequestError::Selection);
+        }
         if !plan.bases.is_empty() {
             for (i, value) in input.values.iter().enumerate() {
                 if matches!(value, eval::request::ReqVal::Amount(_, fs) if fs.iter().any(|f|plan.bases.contains_key(&(f.measure,f.unit))))
@@ -205,7 +222,11 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
                 }
             }
         }
-        let replacements = plan.deliver(&mut input)?;
+        let replacements = plan.deliver(instant, &mut input)?;
+        if let Some(label) = plan.rows.selection_key {
+            let value = input.instant(instant);
+            input.try_supply(vec![eval::heap::Seg::Label(label)], value)?;
+        }
         let (mut heap, request) = input.finish()?;
         let ctx = Ctx::new(&plan.prepared, &request);
         if !eval::intake(ctx, &heap) {
@@ -223,10 +244,50 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             &mut heap.cells,
             last_root_cell,
         )?;
-        let (memo, roots) =
+        let (mut memo, mut roots) =
             eval::try_eval_with_roots(ctx, &mut heap, storage::Allocation::Growing)?;
+        let mut definition = ctx.program.root;
+        if let Some(label) = plan.rows.family {
+            use eval::{cells, reads, stacks};
+            let root = roots[ctx
+                .member_index(definition, label)
+                .expect("BUG: admitted family")];
+            let Some(Outcome::Val(value)) = reads::get(&memo, root) else {
+                unreachable!("BUG: covered family selection")
+            };
+            let instance =
+                cells::instance_of_value(&heap, value).expect("BUG: selected application");
+            definition = cells::instance_definition(&heap, instance);
+            let members = &ctx.program.definitions[definition].members;
+            roots.clear();
+            eval::storage::reserve_index(
+                &mut storage::Allocation::Exact,
+                &mut roots,
+                members.len(),
+            )?;
+            for member in members {
+                roots.push(cells::member_place(
+                    &mut heap,
+                    instance,
+                    member.label,
+                    member.expr,
+                ));
+            }
+            eval::machine::run_roots(
+                ctx,
+                &mut heap,
+                &mut memo,
+                &roots,
+                &mut stacks::CheckedStack {
+                    stack: stacks::PlaceStack::new(),
+                    host: storage::Allocation::Growing,
+                },
+            )?;
+        }
         Ok(Self {
+            definition,
             plan,
+            instant,
             replacements,
             request,
             heap,
@@ -239,7 +300,9 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
 
 /// All cell IDs and places returned by this answer are local to its heap.
 pub struct Response<P> {
+    definition: usize,
     plan: P,
+    instant: u64,
     replacements: Replacements,
     request: Request,
     heap: Heap,
@@ -269,8 +332,8 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
 
     fn root(&self, label: usize) -> Option<Place> {
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
-        let label = self.response_label(ctx.program.root, label)?;
-        let index = ctx.member_index(ctx.program.root, label)?;
+        let label = self.response_label(self.definition, label)?;
+        let index = ctx.member_index(self.definition, label)?;
         Some(self.roots[index])
     }
 
@@ -356,7 +419,7 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         let (Segment::Member(name) | Segment::Application(name)) = segment else {
             return None;
         };
-        let root = self.plan.prepared.program.root;
+        let root = self.definition;
         let label = self.plan.public_member(root, name)?;
         Some((Some(self.root(label)?), self.outcome(label)?))
     }
@@ -486,8 +549,7 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             eval::cells::num_of,
             math::rationals::{from_i64, multiply, small_integer, Exact},
         };
-        let ctx = Ctx::new(&self.plan.prepared, &self.request);
-        let source = &self.plan.sources.definitions[ctx.program.root];
+        let source = &self.plan.sources.definitions[self.definition];
         if source
             .members
             .get(&label)

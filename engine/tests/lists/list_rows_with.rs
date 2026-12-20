@@ -333,10 +333,7 @@ rule paid:
     );
     // The row copied from `ada` has its own key; `ada.salary` is the instance's.
     let open = evaluate(&engine, "payroll", Data::new());
-    assert_eq!(
-        present_paths(&open, "paid"),
-        vec!["staff.1.salary".to_string()]
-    );
+    assert_eq!(present_paths(&open, "paid"), vec!["ada.salary".to_string()]);
     let response = evaluate(
         &engine,
         "payroll",

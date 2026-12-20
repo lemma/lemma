@@ -25,12 +25,18 @@ rule out: M.m
 "#,
         ))
         .unwrap();
-    engine.validate().unwrap();
-    for (at, expected) in [
-        ("2025-01-01", lemma_engine::parsing::PrimitiveKind::Number),
-        ("2025-07-01", lemma_engine::parsing::PrimitiveKind::Text),
-    ] {
-        let plan = engine.plan("app", at).unwrap();
-        assert_eq!(plan.primitive("out"), Some(expected));
+    let errors = engine.validate().expect_err("incompatible leaf");
+    assert_eq!(errors.len(), 2);
+    for root in ["middle", "app"] {
+        for at in ["2025-01-01", "2025-07-01"] {
+            let error = engine
+                .plan(root, at)
+                .map(drop)
+                .expect_err("incompatible leaf");
+            assert!(
+                error.to_string().contains("one common result type"),
+                "{error}"
+            );
+        }
     }
 }

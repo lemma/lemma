@@ -191,6 +191,22 @@ impl Outcome {
                     .get(&(d, l))
                     .copied()
                     .unwrap_or(member.temporal);
+                // Only a range uses a pair of offsets for one formatted
+                // result. List items have their own indexed offset paths.
+                if step.temporal != Temporal::Plain
+                    && matches!(step.result, super::CoreOutcome::Val(id) if crate::runtime::eval::cells::list_len(answer.heap(),id).is_none())
+                {
+                    if let Some(style) = format::zone_style(
+                        &mut answer,
+                        &step.path,
+                        l,
+                        step.temporal,
+                        step.style.as_deref(),
+                        None,
+                    ) {
+                        step.style = Some(style.into());
+                    }
+                }
             }
             if let Some((owner, style, written)) =
                 input.and_then(|input| formats.row_unit(&mut answer, &step.path, input))

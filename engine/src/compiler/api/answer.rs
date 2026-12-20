@@ -345,7 +345,12 @@ impl Outcome {
                     v.path.push(Segment::Member(subject.to_owned()));
                 }
                 let kind = match v.path.as_slice() {
-                    [Segment::Member(name)] => self.0.formats.primitives.get(name),
+                    [Segment::Member(name)] => self
+                        .0
+                        .formats
+                        .primitives
+                        .get(&self.0.formats.public)
+                        .and_then(|kinds| kinds.get(name)),
                     _ => None,
                 };
                 let mut violation = Violation::from(v);
@@ -356,6 +361,75 @@ impl Outcome {
                 violation
             })
             .collect()
+    }
+
+    /// Concrete caller inputs that can still contribute to this result, in
+    /// query order. A possible future row has no caller position yet. Its
+    /// symbolic dependencies remain available through Needed::contains.
+    pub fn missing_data(&self) -> Vec<String> {
+        use crate::runtime::eval::{heap::Seg, query::graph::SegPat};
+        let graph = &self.needed().graph;
+        if graph.ends.is_empty() {
+            return Vec::new();
+        }
+        let mut edges = vec![Vec::new(); graph.nodes];
+        let mut ends = vec![false; graph.nodes];
+        for &(from, part, to) in &graph.edges {
+            edges[from].push((part, to));
+        }
+        for &end in &graph.ends {
+            ends[end] = true;
+        }
+        let mut paths = indexmap::IndexSet::new();
+        let mut stack = vec![(0, 0, None)];
+        let mut key = Vec::new();
+        let mut active = vec![false; graph.nodes];
+        while let Some((node, depth, step)) = stack.pop() {
+            key.truncate(depth);
+            if let Some(part) = step {
+                key.push(part);
+            }
+            if active[node] {
+                active[node] = false;
+                continue;
+            }
+            active[node] = true;
+            stack.push((node, key.len(), None));
+            if ends[node] {
+                let path = self
+                    .0
+                    .formats
+                    .execution
+                    .caller_path(&key)
+                    .expect("BUG: query key must have a caller path");
+                // Only expose paths which resolve back to this physical
+                // input. Do not search the entire graph again for each end.
+                if self.0.state.borrow().keys(&path).iter().any(|candidate| {
+                    candidate.len() == key.len()
+                        && candidate
+                            .iter()
+                            .zip(&key)
+                            .all(|(&a, &b)| crate::runtime::eval::heap::same_seg(a, b))
+                }) {
+                    paths.insert(path_string(&path));
+                }
+            }
+            for &(part, to) in &edges[node] {
+                if active[to] {
+                    continue;
+                }
+                let mut push = |segment| stack.push((to, key.len(), Some(segment)));
+                match part {
+                    SegPat::Application(l) => push(Seg::Application(l)),
+                    SegPat::Label(l) => push(Seg::Label(l)),
+                    SegPat::Positions(lo, hi) => {
+                        (lo..=hi).rev().for_each(|p| push(Seg::Position(p)))
+                    }
+                    SegPat::AnyPosition => {}
+                }
+            }
+        }
+        paths.into_iter().collect()
     }
 
     /// Compute missing dependencies on first use and reuse the graph on subsequent calls.

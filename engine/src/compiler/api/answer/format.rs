@@ -59,7 +59,7 @@ impl Outcome {
         let value = self.value()?;
         let mut answer = self.0.state.borrow_mut();
         let (path, definition, label) = match &self.0.target {
-            Target::Root(label) => (&[][..], 0, Some(*label)),
+            Target::Root(label) => (&[][..], self.0.formats.public, Some(*label)),
             Target::Nested(parts) => {
                 let (last, path) = parts.split_last()?;
                 match last {
@@ -98,7 +98,7 @@ impl Outcome {
                             return None;
                         };
                         let d = if owner.is_empty() {
-                            0
+                            self.0.formats.public
                         } else {
                             let CoreOutcome::Val(id) = on_demand(answer.outcome_at(owner))? else {
                                 return None;
@@ -184,7 +184,11 @@ impl Outcome {
                     let Target::Root(label) = self.0.target else {
                         return None;
                     };
-                    let input = self.0.formats.sum_inputs.get(&(0, label))?;
+                    let input = self
+                        .0
+                        .formats
+                        .sum_inputs
+                        .get(&(self.0.formats.public, label))?;
                     self.sum_in(answer, input, unit, &x)
                 })
         })
@@ -278,7 +282,7 @@ impl Outcome {
         let mut owner = path.to_vec();
         owner.extend_from_slice(receiver);
         let definition = if owner.is_empty() {
-            0
+            self.0.formats.public
         } else {
             let CoreOutcome::Val(id) = on_demand(answer.outcome_at(&owner))? else {
                 return None;
@@ -298,7 +302,7 @@ impl Outcome {
         };
         let factor = self.present(|answer, path, _, _, _| {
             let d = if path.is_empty() {
-                0
+                self.0.formats.public
             } else {
                 let CoreOutcome::Val(id) = on_demand(answer.outcome_at(path))? else {
                     return None;
@@ -316,14 +320,126 @@ impl Outcome {
         )))
     }
 
+    fn selected_style(
+        &self,
+        answer: &mut SharedAnswer,
+        temporal: Temporal,
+        style: Option<&Format>,
+    ) -> Option<Format> {
+        let (parent, label, position) = match &self.0.target {
+            Target::Root(label) => (&[][..], *label, None),
+            Target::Nested(parts) => {
+                let (parts, position) = match parts.as_slice() {
+                    [prefix @ .., Segment::Position(n)] => (prefix, Some(*n)),
+                    other => (other, None),
+                };
+                let (Segment::Member(name), parent) = parts.split_last()? else {
+                    return None;
+                };
+                let d = if parent.is_empty() {
+                    self.0.formats.public
+                } else {
+                    let CoreOutcome::Val(id) = on_demand(answer.outcome_at(parent))? else {
+                        return None;
+                    };
+                    cells::instance_definition(
+                        answer.heap(),
+                        cells::instance_of_value(answer.heap(), id)?,
+                    )
+                };
+                (
+                    parent,
+                    answer.sources().definitions[d].label(name)?,
+                    position,
+                )
+            }
+        };
+        zone_style(answer, parent, label, temporal, style, position)
+    }
+
     /// Format a scalar or range on first use. A violation, a structured
     /// collection or an unavailable display unit has no scalar text.
     #[must_use]
     pub fn format(&self) -> Option<&str> {
         self.0
             .formatted
-            .get_or_init(|| self.present(step_text))
+            .get_or_init(|| {
+                self.present(|answer, path, style, temporal, value| {
+                    if temporal != Temporal::Plain
+                        && matches!(value, Value::Amount(..) | Value::Range(_))
+                    {
+                        if let Some(selected) = self.selected_style(answer, temporal, style) {
+                            return step_text(answer, path, Some(&selected), temporal, value);
+                        }
+                    }
+                    step_text(answer, path, style, temporal, value)
+                })
+            })
             .as_deref()
+    }
+}
+
+pub(super) fn zone_style(
+    answer: &mut SharedAnswer,
+    parent: &[Segment],
+    label: usize,
+    temporal: Temporal,
+    style: Option<&Format>,
+    position: Option<usize>,
+) -> Option<Format> {
+    let mut path = parent.to_vec();
+    path.push(Segment::Member(format!("#zone{label}")));
+    if let Some(position) = position {
+        path.push(Segment::Position(position));
+    }
+    let CoreOutcome::Val(id) = on_demand(answer.outcome_at(&path))? else {
+        return None;
+    };
+    if cells::list_len(answer.heap(), id).is_some() {
+        let (a, b) = match style {
+            Some(Format::Range(a, b)) => (a.as_deref(), b.as_deref()),
+            _ => (None, None),
+        };
+        let mut endpoint = |index, style: Option<&Format>| {
+            path.push(Segment::Position(index));
+            let result = on_demand(answer.outcome_at(&path));
+            path.pop();
+            let CoreOutcome::Val(id) = result? else {
+                return None;
+            };
+            offset_style(answer, id, temporal, style)
+                .or_else(|| style.cloned())
+                .map(std::sync::Arc::new)
+        };
+        return Some(Format::Range(endpoint(1, a), endpoint(2, b)));
+    }
+    offset_style(answer, id, temporal, style)
+}
+
+fn offset_style(
+    answer: &SharedAnswer,
+    id: usize,
+    temporal: Temporal,
+    style: Option<&Format>,
+) -> Option<Format> {
+    let crate::runtime::eval::heap::Cell::Num(seconds) = answer.heap().cells[id] else {
+        unreachable!("BUG: a timezone is numeric");
+    };
+    let delta = i32::try_from(
+        q::small_integer(&answer.heap().rational(seconds)).expect("BUG: UTC offset is integral"),
+    )
+    .expect("BUG: UTC offset fits in seconds");
+    let zone = TimezoneValue::from_offset_seconds(delta).expect("BUG: checked UTC offset");
+    match (temporal, style) {
+        (Temporal::Time, Some(Format::Time(None))) if delta == 0 => None,
+        (Temporal::Time, _) => Some(Format::Time(Some(zone))),
+        (Temporal::Date, Some(Format::Date(granularity, old)))
+            if old.is_some() || zone.offset_minutes != 0 =>
+        {
+            Some(Format::Date(*granularity, Some(zone)))
+        }
+        (Temporal::Date, None) => Some(Format::Date(DateGranularity::DateTime, Some(zone))),
+        _ => None,
     }
 }
 

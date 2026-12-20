@@ -1163,7 +1163,7 @@ rule total:
 }
 
 #[test]
-fn named_instance_open_bonus_asks_row_bonus() {
+fn named_instance_open_bonus_asks_source_bonus() {
     let engine = load_ok(format!(
         "{ITEM}
 spec cart
@@ -1181,7 +1181,7 @@ rule total:
     let response = evaluate(&engine, "cart", Data::new());
     assert_eq!(
         missing_sorted(&response, "total"),
-        vec!["staff.1.bonus".to_string()]
+        vec!["ada.bonus".to_string()]
     );
 }
 

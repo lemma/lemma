@@ -204,8 +204,9 @@ fn error(at: &Span, message: impl Into<String>) -> Error {
     }
 }
 
-/// Select a single calculation at compile time. The selection instant is UTC
-/// microseconds since 0001-01-01. It is never introduced as evaluation data.
+/// Select a spec family and the default instant for its prepared program.
+/// Requests can change this UTC instant (microseconds since 0001-01-01)
+/// through evaluate_at. The selector is private to the runtime.
 #[derive(Clone, Copy)]
 pub struct Selection<'a> {
     pub repository: Option<&'a str>,
@@ -243,7 +244,9 @@ fn admitted(
     resources: &ResourceLimits,
 ) -> Result<crate::runtime::Admitted, Error> {
     let (program, parsed) = parse(file, text, resources)?;
-    let scopes = resolve::resolve(&parsed, text, &program, root, resources)?;
+    let catalog = resolve::source_catalog(&parsed, text, &program)?;
+    let mut wrapper = parsing::LemmaSpec::new("#family".into());
+    let scopes = resolve::family(&catalog, &program, root, resources, &mut wrapper)?;
     let graph = lower::lower(&scopes)?;
     lower::emit(graph, scopes, program, resources, None)
 }

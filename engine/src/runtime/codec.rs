@@ -43,6 +43,10 @@ struct Document {
     source: Span,
     messages: Vec<String>,
     selection: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    selection_window: Option<(u64, u64)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    inherited: Vec<(usize, usize)>,
     measures: Vec<Span>,
     derived: Vec<(usize, Vec<(usize, i64)>)>,
     sizes: Vec<(usize, usize, usize, usize)>,
@@ -556,6 +560,8 @@ impl Artifact {
             source: s.program,
             messages: s.messages,
             selection: s.selection,
+            selection_window: s.selection_window,
+            inherited: s.inherited.into_iter().collect(),
             measures: s.measures,
             derived: p
                 .measures
@@ -614,10 +620,20 @@ impl ExecutionPlan {
             return Err(CodecError::Compatibility);
         }
         let mut definitions = Vec::new();
+        let count = doc.inherited.len();
+        let inherited = doc
+            .inherited
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>();
+        if inherited.len() != count {
+            return Err(CodecError::DuplicateLabel);
+        }
         let mut sources = Sources {
             program: doc.source,
             messages: doc.messages,
             selection: doc.selection,
+            selection_window: doc.selection_window,
+            inherited,
             definitions: vec![],
             measures: doc.measures,
         };

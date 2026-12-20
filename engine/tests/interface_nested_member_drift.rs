@@ -1,8 +1,8 @@
 #![cfg(feature = "compiler")]
 
-//! A fixed selection resolves one nested type. A runtime selection must have one common type.
+//! All reachable nested projections must have one common type.
 
-use lemma_engine::{data, Engine};
+use lemma_engine::Engine;
 
 const SOURCE: &str = r#"
 spec sub 2025-01-01
@@ -20,16 +20,19 @@ rule out: m.s.r
 "#;
 
 #[test]
-fn fixed_date_selects_the_nested_member_type() {
+fn inherited_selection_rejects_nested_member_drift() {
     let mut engine = Engine::new();
     engine.load(("nested_drift.lemma", SOURCE)).unwrap();
-    assert_eq!(
-        engine.evaluate("app", "2025-01-01", data! {}).unwrap()["out"],
-        1
-    );
-    assert!(
-        matches!(engine.evaluate("app","2025-07-01",data!{}).unwrap()["out"].value(),Some(lemma_engine::Value::Text(text)) if text=="one")
-    );
+    for at in ["2025-01-01", "2025-07-01"] {
+        let error = engine
+            .plan("app", at)
+            .map(drop)
+            .expect_err("incompatible nested member");
+        assert!(
+            error.to_string().contains("one common result type"),
+            "{error}"
+        );
+    }
 }
 
 #[test]

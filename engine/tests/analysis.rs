@@ -224,7 +224,7 @@ spec rate 2026-01-01
 data amount: number -> with 4
 rule net: amount * 3
 
-spec quote
+spec quote 2025
 data principal: number -> suggest 7
 uses primary: rate -> with amount: principal
 uses secondary: rate
@@ -254,14 +254,31 @@ fn applications_keep_separate_bindings_and_selected_definitions() {
     let nodes = &a.program().exprs.nodes;
     let application = |name| {
         let member = a.root_member(name).unwrap();
-        let Node::Apply(d, label, args) = &nodes[member.expr] else {
+        let expr = if name == "pinned" {
+            member.expr
+        } else {
+            let Node::Choose(default, arms, _) = &nodes[member.expr] else {
+                panic!("expected inherited selection")
+            };
+            assert!(matches!(nodes[*default], Node::Apply(..)));
+            let [latest] = arms.as_slice() else {
+                panic!("expected one change")
+            };
+            latest.value
+        };
+        let Node::Apply(d, label, args) = &nodes[expr] else {
             panic!("expected application")
         };
         let source = &a.sources().definitions[*d];
-        assert_eq!(
-            a.sources().definitions[a.program().root].applications[label],
-            name
-        );
+        let application = &a.sources().definitions[a.program().root].applications[label];
+        if name == "pinned" {
+            assert_eq!(application, name);
+        } else {
+            assert_eq!(
+                application,
+                &format!("{name}@{}", source.identity.effective_from.unwrap())
+            );
+        }
         assert!(std::ptr::eq(
             plan.identity_at(name).unwrap(),
             &source.identity

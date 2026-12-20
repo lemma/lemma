@@ -164,8 +164,8 @@ rule doubled: x * 2
 
 // Unpinned consumer spanning versions that change a unit: interface drift Error.
 #[test]
-fn unpinned_changed_unit_follows_the_selected_version() {
-    let engine = load_ok(
+fn unpinned_changed_unit_is_rejected() {
+    let error = document::load_planning_err(
         r#"
 spec pricing 2024-01-01
 data money: measure
@@ -181,16 +181,7 @@ data x: p.money
 rule doubled: x * 2
 "#,
     );
-    for (at, unit, expected) in [("2024", "eur", "20 eur"), ("2025", "usd", "20 usd")] {
-        let answer = engine
-            .evaluate(
-                "report",
-                at,
-                data! {"x":InputValue::Amount(10.into(),unit.into())},
-            )
-            .unwrap();
-        assert_eq!(answer["doubled"].format(), Some(expected));
-    }
+    assert!(error.contains("common constraints on money"), "{error}");
 }
 
 // Local mass must not steal units from an imported type named mass.
@@ -215,4 +206,12 @@ rule std_total: std_weight + 1 kilogram
     );
     document::assert_amount(&engine.evaluate("bag","2024-01-01",data!{"bag_weight":InputValue::Amount(2.into(),"kg".into()), "std_weight":InputValue::Amount(3.into(),"kilogram".into())}).unwrap()["bag_total"],"kg",3,1);
     document::assert_amount(&engine.evaluate("bag","2024-01-01",data!{"bag_weight":InputValue::Amount(2.into(),"kg".into()), "std_weight":InputValue::Amount(3.into(),"kilogram".into())}).unwrap()["std_total"],"kilogram",4,1);
+}
+
+#[test]
+fn independent_root_declarations_can_replace_their_measure_tables() {
+    let mut engine = lemma_engine::Engine::new();
+    engine.load("spec pricing 2024\ndata money: measure\n  -> unit eur: 1\nspec pricing 2025\ndata money: measure\n  -> unit usd: 1").unwrap();
+    let plan = engine.plan("pricing", "2024").unwrap();
+    assert_eq!(plan.show().declaration.name, "pricing");
 }

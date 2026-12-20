@@ -38,7 +38,7 @@ impl Plan {
             allocated: BTreeMap::new(),
             pending: Vec::new(),
         };
-        let mut document = builder.object(0, false);
+        let mut document = builder.object(self.public, false);
         let mut defs = BTreeMap::new();
         while let Some(site) = builder.pending.pop() {
             let row = builder.object(site, true);
@@ -73,7 +73,7 @@ fn title(spec: &Spec) -> String {
 }
 
 pub(super) fn member_type(plan: &Plan, member: &str) -> Value {
-    let key = (0, plan.labels[member]);
+    let key = (plan.public, plan.labels[member]);
     if plan.formats.member_types.contains_key(&key) {
         resolved_type(plan, key)
     } else {

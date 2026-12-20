@@ -2,6 +2,12 @@
 
 ## [0.12.0]
 
+- One prepared plan and one saved artifact cover the root spec’s versions, inherited imports and list templates. Fixed pins keep their own selection date.
+- Named rows inherit open inputs from their source. A row-specific input overrides that value. Configured templates retain their bindings.
+- JSON evaluation reports possible missing inputs and their options separately from current violations.
+- Quantities passed between instances retain their coefficient and unit name. The receiving instance applies its own rate.
+- Date-to-time projections preserve the clock offset in scalar values, lists and ranges. Calendar boundaries follow the calculation clock.
+
 - **[breaking] Mathematical prefixes bind before arithmetic.** `sqrt amount + 2` now means `sqrt(amount) + 2`. Signed and nested operands such as `sqrt abs -amount` are accepted. For `lower` and `upper`, arithmetic after a bare range now applies to the selected endpoint. To keep the previous meaning of `lower a...b + 1`, write `lower (a...b + 1)`. The formatter and explanations use the new spelling.
 - `lemma-engine` includes the source compiler by default. Enable just `runtime` to load compiled artifacts, or just `core` for dependency-free planning and evaluation.
 - `Engine::plan` selects a specification and its imports for repeated, independent evaluations. Results expose typed values, ordered violations, missing inputs and explanations on demand.

@@ -920,9 +920,11 @@ rule payroll: staff -> sum (payments -> where(issued >= staff.joined + 1 month) 
 
 #[test]
 fn temporal_siblings_inherit_the_exact_pin_and_keep_independent_clocks() {
-    let source = DYNAMIC.replace(
-        "uses tariff -> effective filed\nrule rate: tariff.due\nrule days: tariff.elapsed",
-        "uses current_tax: tariff
+    let source = DYNAMIC
+        .replace("spec annual_return\n", "spec annual_return 2023\n")
+        .replace(
+            "uses tariff -> effective filed\nrule rate: tariff.due\nrule days: tariff.elapsed",
+            "uses current_tax: tariff
 uses prior: tariff 2023-06-01
 uses chosen: tariff -> effective filed
 uses bound_tax: tariff -> with now: 2023-06-01
@@ -933,7 +935,7 @@ rule bound_due: bound_tax.due
 rule bound_days: bound_tax.elapsed
 rule prior_days: prior.elapsed
 rule days: current_tax.elapsed + prior.elapsed + chosen.elapsed",
-    );
+        );
     let july = date(2026, 7) + 14 * 86_400_000_000;
     let june = date(2023, 6);
     let compiled = compile(

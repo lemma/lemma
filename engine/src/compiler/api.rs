@@ -55,6 +55,28 @@ pub enum Effective<'a> {
     Instant(chrono::DateTime<chrono::Utc>),
 }
 
+impl Effective<'_> {
+    fn resolve(self) -> Result<(u64, Span), Error> {
+        let at = Span {
+            file: "selection".into(),
+            start: 0,
+            end: match &self {
+                Effective::Literal(text) => text.len(),
+                Effective::Instant(_) => 0,
+            },
+        };
+        let instant = match self {
+            Effective::Literal(text) => {
+                let date =
+                    parsing::parser::selection_date(text).map_err(|e| Error::Parse(Box::new(e)))?;
+                resolve::instant(&date, &at)?
+            }
+            Effective::Instant(date) => resolve::instant_at(date.naive_utc(), 0, &at)?,
+        };
+        Ok((instant, at))
+    }
+}
+
 impl<'a> From<&'a str> for Effective<'a> {
     fn from(value: &'a str) -> Self {
         Self::Literal(value)
@@ -137,7 +159,7 @@ impl Engine {
         Self::default()
     }
 
-    /// Check every loaded root at every selection boundary in the catalog.
+    /// Check every loaded root at every boundary of its reachable composition.
     /// Independent field and binding errors are returned in source order.
     pub fn validate(&self) -> Result<(), Vec<Error>> {
         let errors: Vec<_> = self
@@ -152,33 +174,6 @@ impl Engine {
         } else {
             Err(errors)
         }
-    }
-
-    fn validation_errors(&self) -> impl Iterator<Item = Error> + '_ {
-        let starts = self
-            .specs
-            .values()
-            .flat_map(|versions| versions.keys())
-            .map(|start| start.unwrap_or(0))
-            .collect::<std::collections::BTreeSet<_>>();
-        self.specs.iter().flat_map(move |((repo, name), versions)| {
-            let (start, spec) = versions.first_key_value().expect("BUG: empty spec family");
-            let at = &spec.location;
-            let first = start.unwrap_or(0);
-            starts
-                .range(first..)
-                .filter_map(move |&instant| {
-                    let root = Selection {
-                        repository: repo.as_deref(),
-                        name,
-                        instant,
-                    };
-                    self.plan_selected(root, at)
-                        .err()
-                        .map(|error| self.independent_rules(root, at, error))
-                })
-                .collect::<Vec<_>>()
-        })
     }
 
     /// Replace a named document atomically. Previously prepared plans remain independent.
@@ -375,23 +370,7 @@ impl Engine {
         effective: impl Into<Effective<'b>>,
     ) -> Result<Plan, Error> {
         let SpecName { repository, name } = spec.into();
-        let effective = effective.into();
-        let at = Span {
-            file: "selection".into(),
-            start: 0,
-            end: match &effective {
-                Effective::Literal(text) => text.len(),
-                Effective::Instant(_) => 0,
-            },
-        };
-        let instant = match effective {
-            Effective::Literal(text) => {
-                let date =
-                    parsing::parser::selection_date(text).map_err(|e| Error::Parse(Box::new(e)))?;
-                resolve::instant(&date, &at)?
-            }
-            Effective::Instant(date) => resolve::instant_at(date.naive_utc(), 0, &at)?,
-        };
+        let (instant, at) = effective.into().resolve()?;
         let root = Selection {
             repository,
             name,
@@ -401,7 +380,11 @@ impl Engine {
     }
 
     fn plan_selected(&self, root: Selection<'_>, at: &Span) -> Result<Plan, Error> {
-        let catalog = self
+        self.plan_in(&self.resolution_catalog(), root, at, true)
+    }
+
+    fn resolution_catalog(&self) -> resolve::Catalog<'_> {
+        let mut catalog = self
             .specs
             .iter()
             .map(|(family, versions)| {
@@ -414,32 +397,72 @@ impl Engine {
                 )
             })
             .collect();
-        let scopes =
-            resolve::resolve_catalog(catalog, at, root, &ResourceLimits::representation())?;
-        let selected = &scopes[0];
+        resolve::include_standard(&mut catalog);
+        catalog
+    }
+
+    /// Isolate one declaration only when recovering validation diagnostics.
+    fn plan_in(
+        &self,
+        catalog: &resolve::Catalog,
+        root: Selection<'_>,
+        at: &Span,
+        family: bool,
+    ) -> Result<Plan, Error> {
+        let mut wrapper = parsing::LemmaSpec::new("#family".into());
+        let scopes = if family {
+            resolve::family(
+                catalog,
+                at,
+                root,
+                &ResourceLimits::representation(),
+                &mut wrapper,
+            )?
+        } else {
+            resolve::resolve_catalog(
+                catalog,
+                at,
+                root,
+                &ResourceLimits::representation(),
+                resolve::RootSelection::Declaration,
+            )?
+        };
+        let selected = &scopes[resolve::public_root(&scopes)];
         let declaration = if selected.repo.as_deref() == Some(resolve::STANDARD_REPO) {
             resolve::standard().clone()
         } else {
             self.specs[&(selected.repo.clone(), selected.spec.name.clone())][&selected.effective]
                 .clone()
         };
-        let mut labels: indexmap::IndexMap<_, _> = selected
-            .labels
-            .iter()
-            .map(|(&name, &label)| (name.to_owned(), label))
-            .collect();
-        let spec = &selected.spec;
-        labels.sort_by_cached_key(|_, &label| {
-            if label < spec.data.len() {
-                spec.data[label].source_location.span.start
-            } else {
-                spec.rules[label - spec.data.len()]
-                    .source_location
-                    .span
-                    .start
+        let public = resolve::public_root(&scopes);
+        let labels_for = |selected: &resolve::Scope| {
+            let mut labels: indexmap::IndexMap<_, _> = selected
+                .labels
+                .iter()
+                .map(|(&name, &label)| (name.to_owned(), label))
+                .collect();
+            let spec = &selected.spec;
+            labels.sort_by_cached_key(|_, &label| {
+                if label < spec.data.len() {
+                    spec.data[label].source_location.span.start
+                } else {
+                    spec.rules[label - spec.data.len()]
+                        .source_location
+                        .span
+                        .start
+                }
+            });
+            Arc::new(labels)
+        };
+        let labels = labels_for(selected);
+        let mut alternatives = BTreeMap::new();
+        if public != 0 {
+            for &(_, d) in &scopes[0].alternatives[&0] {
+                if d != public {
+                    alternatives.insert(d, labels_for(&scopes[d]));
+                }
             }
-        });
-        let labels = Arc::new(labels);
+        }
         let mut graph = lower::lower(&scopes)?;
         let bounds = std::mem::take(&mut graph.bounds);
         let mut formats = lower::display::Formats::default();
@@ -456,6 +479,8 @@ impl Engine {
             formats: Arc::new(formats),
             bounds,
             labels,
+            public,
+            alternatives,
             declaration,
             execution: Arc::new(execution),
         })
@@ -486,6 +511,7 @@ impl std::fmt::Display for Bound {
 }
 
 struct AnswerFormats {
+    public: usize,
     execution: Arc<ExecutionPlan>,
     plan: Arc<lower::display::Formats>,
     supplied: data::InputStyles,
@@ -515,12 +541,15 @@ impl AnswerFormats {
     }
 }
 
-/// A validated selection with fixed imports. Reuse it across independent [`Plan::evaluate`] calls.
+type Labels = Arc<indexmap::IndexMap<String, usize>>;
+/// One prepared family. Metadata describes the default instant.
 pub struct Plan {
+    public: usize,
+    alternatives: BTreeMap<usize, Labels>,
     catalog: Engine,
     formats: Arc<lower::display::Formats>,
     bounds: BTreeMap<usize, Option<Vec<Bound>>>,
-    labels: Arc<indexmap::IndexMap<String, usize>>,
+    labels: Labels,
     declaration: Arc<Spec>,
     execution: Arc<ExecutionPlan>,
 }
@@ -544,7 +573,7 @@ impl Plan {
     /// Exclusive upper boundary of this declaration in its repository.
     pub fn effective_to(&self) -> Option<&parsing::DateTimeValue> {
         use std::ops::Bound::{Excluded, Unbounded};
-        let identity = &self.execution.sources().definitions[0].identity;
+        let identity = &self.execution.sources().definitions[self.public].identity;
         self.catalog
             .specs
             .get(&(identity.repository.clone(), identity.name.clone()))?
@@ -575,6 +604,7 @@ impl Plan {
     pub fn primitive(&self, member: &str) -> Option<parsing::PrimitiveKind> {
         self.formats
             .primitives
+            .get(&self.public)?
             .get(&member.to_ascii_lowercase())
             .copied()
     }
@@ -586,7 +616,7 @@ impl Plan {
             measure,
             declaration,
             ..
-        } = self.formats.styles.get(&(0, label))?.as_ref()
+        } = self.formats.styles.get(&(self.public, label))?.as_ref()
         else {
             return None;
         };
@@ -652,20 +682,41 @@ impl Plan {
 
     /// A rejected input is an error. Missing data can produce a valid violation.
     pub fn evaluate(&self, data: Data) -> Result<Answer, Error> {
-        let (input, supplied) = data.into_input(self)?;
+        self.evaluate_instant(self.execution.sources().selection, data)
+    }
+
+    /// Reuse the prepared program at another instant within its selection window.
+    /// This does not change the default instant used for plan metadata.
+    pub fn evaluate_at<'a>(
+        &self,
+        effective: impl Into<Effective<'a>>,
+        data: Data,
+    ) -> Result<Answer, Error> {
+        let (instant, _) = effective.into().resolve()?;
+        self.evaluate_instant(instant, data)
+    }
+
+    fn evaluate_instant(&self, instant: u64, data: Data) -> Result<Answer, Error> {
+        let Some(public) = self.execution.definition_at(instant) else {
+            return Err(Error::Input(crate::runtime::RequestError::Selection));
+        };
+        let (input, supplied) = data.into_input(self, instant)?;
         let answer = self
             .execution
-            .clone()
-            .evaluate_shared(input)
+            .evaluate_shared_at(instant, input)
             .map_err(Error::Input)?;
         Ok(Answer::new(
             Arc::new(AnswerFormats {
+                public,
                 execution: self.execution.clone(),
                 plan: self.formats.clone(),
                 supplied,
             }),
             answer,
-            self.labels.clone(),
+            self.alternatives
+                .get(&public)
+                .unwrap_or(&self.labels)
+                .clone(),
         ))
     }
 }

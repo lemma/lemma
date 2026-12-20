@@ -22,9 +22,21 @@ pub(super) struct WrittenRow {
     parent: Option<usize>,
 }
 
+struct AmountInput {
+    measure: usize,
+    unit: usize,
+    flag: usize,
+    coefficient: usize,
+}
+
 #[derive(Default)]
 pub(super) struct Rows {
+    pub selection_key: Option<usize>,
+    pub family: Option<usize>,
+    pub inherited: BTreeMap<(usize, usize), Vec<u64>>,
     pub children: BTreeMap<(usize, usize), usize>,
+    offsets: BTreeMap<(usize, usize), usize>,
+    amounts: BTreeMap<(usize, usize), Vec<AmountInput>>,
     supplied: BTreeMap<(usize, usize), usize>,
     pub private_inputs: BTreeMap<(usize, usize), Option<usize>>,
     pub alternatives: BTreeMap<(usize, usize), Vec<usize>>,
@@ -78,6 +90,120 @@ impl Rows {
         }
     }
 
+    // Build the caller-path index from the admitted choice expressions.
+    // Artifact metadata identifies the aliases but carries no second timeline.
+    fn index_selections(&mut self, p: &Program, sources: &super::Sources) -> Result<(), LoadError> {
+        use crate::verified::{
+            ir::syntax::Op,
+            math::rationals::{from_i64, multiply, small_integer, Exact},
+        };
+        let invalid = || LoadError::Representation("inconsistent effective input");
+        let Some(key) = self.selection_key else {
+            return if sources.inherited.is_empty() {
+                Ok(())
+            } else {
+                Err(invalid())
+            };
+        };
+        if sources.selection_window.is_none() {
+            return Err(invalid());
+        }
+        let nodes = &p.exprs.nodes;
+        let mut selectors = BTreeMap::from([(p.root, key)]);
+        if let Some(label) = self.family {
+            let member = p.definitions[p.root]
+                .members
+                .iter()
+                .find(|m| m.label == label)
+                .ok_or_else(invalid)?;
+            let Node::Choose(base, arms, _) = &nodes[member.expr] else {
+                return Err(invalid());
+            };
+            for id in std::iter::once(*base).chain(arms.iter().map(|b| b.value)) {
+                let Node::Apply(target, _, args) = &nodes[id] else {
+                    return Err(invalid());
+                };
+                for arg in args {
+                    if matches!(nodes[arg.expr],Node::Name(k) if k==key)
+                        && selectors.insert(*target, arg.label).is_some()
+                    {
+                        return Err(invalid());
+                    }
+                }
+            }
+        }
+        for (&d, &selector) in &selectors {
+            for member in &p.definitions[d].members {
+                let site = (d, member.label);
+                if !sources.inherited.contains(&site) {
+                    // A missing site would route input to a different
+                    // application than the one the program evaluates.
+                    if let Node::Choose(base, arms, _) = &nodes[member.expr] {
+                        if matches!(nodes[*base], Node::Apply(..)) && arms.iter().any(|arm| {
+                            matches!(&nodes[arm.condition], Node::Prim(Op::Ge, args)
+                                if matches!(args.first(), Some(&id) if matches!(nodes[id], Node::Name(l) if l==selector)))
+                        }) {
+                            return Err(invalid());
+                        }
+                    }
+                    continue;
+                }
+                let Node::Choose(base, arms, _) = &nodes[member.expr] else {
+                    return Err(invalid());
+                };
+                if arms.is_empty() || !matches!(nodes[*base], Node::Apply(..)) {
+                    return Err(invalid());
+                }
+                let mut starts = Vec::new();
+                for arm in arms {
+                    let Node::Prim(Op::Ge, args) = &nodes[arm.condition] else {
+                        return Err(invalid());
+                    };
+                    let [left, right] = args.as_slice() else {
+                        return Err(invalid());
+                    };
+                    if !matches!(nodes[*left],Node::Name(l) if l==selector)
+                        || !matches!(nodes[arm.value], Node::Apply(..))
+                    {
+                        return Err(invalid());
+                    }
+                    let Node::Prim(Op::Mul, parts) = &nodes[*right] else {
+                        return Err(invalid());
+                    };
+                    let [number, unit] = parts.as_slice() else {
+                        return Err(invalid());
+                    };
+                    let (Node::Number(seconds), Node::Unit(factors)) =
+                        (&nodes[*number], &nodes[*unit])
+                    else {
+                        return Err(invalid());
+                    };
+                    if !matches!(factors.as_slice(),[f] if f.measure==0 && f.unit==0 && f.exponent==1 && matches!(nodes[f.instance],Node::SelfInstance))
+                    {
+                        return Err(invalid());
+                    }
+                    let Exact::Value(us) = multiply(seconds, &from_i64(1_000_000)) else {
+                        return Err(invalid());
+                    };
+                    let start = small_integer(&us)
+                        .and_then(|n| u64::try_from(n).ok())
+                        .ok_or_else(invalid)?;
+                    if start >= super::END_OF_DATES
+                        || starts.last().is_some_and(|&prev| prev >= start)
+                    {
+                        return Err(invalid());
+                    }
+                    starts.push(start);
+                }
+                self.inherited.insert(site, starts);
+            }
+        }
+        if self.inherited.len() != sources.inherited.len() {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
     pub fn new(p: &Program, sources: &super::Sources) -> Result<Self, LoadError> {
         let mut rows = Self::default();
         for (d, def) in p.definitions.iter().enumerate() {
@@ -89,7 +215,78 @@ impl Rows {
                     }
                 }
                 let name = &sources.definitions[d].members[&m.label].name;
-                if let Some(target) = name.strip_prefix("#complete") {
+                if name == "#root"
+                    && d == p.root
+                    && (!sources.inherited.contains(&(d, m.label))
+                        || rows.family.replace(m.label).is_some())
+                {
+                    return Err(LoadError::Representation("invalid family selection"));
+                }
+                if name == "#effective" {
+                    if d != p.root
+                        || sources.definitions[d].members[&m.label].temporal
+                            != super::Temporal::Date
+                        || rows.selection_key.replace(m.label).is_some()
+                        || !matches!(p.exprs.nodes[m.expr], Node::Given(label, Some(_)) if label == m.label)
+                    {
+                        return Err(LoadError::Representation("invalid effective input"));
+                    }
+                    rows.private_inputs.insert((d, m.label), None);
+                } else if let Some(target) = name.strip_prefix("#offset") {
+                    let invalid = || LoadError::Representation("invalid UTC offset input");
+                    let list = target.starts_with('s');
+                    let label = target
+                        .strip_prefix('s')
+                        .unwrap_or(target)
+                        .parse::<usize>()
+                        .map_err(|_| invalid())?;
+                    if !matches!(p.exprs.nodes[m.expr], Node::Given(_, Some(_)))
+                        || !sources.definitions[d].members.get(&label).is_some_and(|c| {
+                            if list {
+                                use crate::verified::ir::syntax::{Ty,Elem,RangeOf,Meas};
+                                matches!(crate::verified::plan::measures::member_ty(p,d,label),
+                                    Some(Ty::List(Elem::Measure(Meas::Dimension(dim))) | Ty::Elem(Elem::Range(RangeOf::Measure(Meas::Dimension(dim))))) if dim.as_slice()==[(0,1)])
+                                    && matches!(m.ty,Ty::List(Elem::Number))
+                            } else { matches!(c.temporal, super::Temporal::Date | super::Temporal::Time) }
+                        })
+                        || rows.offsets.insert((d, label), m.label).is_some()
+                    {
+                        return Err(invalid());
+                    }
+                    rows.private_inputs.insert((d, m.label), Some(label));
+                } else if let Some(target) = name.strip_prefix("#amount.") {
+                    let invalid = || LoadError::Representation("invalid amount input");
+                    let mut parts = target
+                        .split('.')
+                        .map(|s| s.parse::<usize>().map_err(|_| invalid()));
+                    let [label, measure, unit, coefficient] =
+                        [(); 4].map(|()| parts.next().ok_or_else(invalid).and_then(|v| v));
+                    let (label, measure, unit, coefficient) =
+                        (label?, measure?, unit?, coefficient?);
+                    if parts.next().is_some()
+                        || !matches!(p.exprs.nodes[m.expr],Node::Given(_,Some(v)) if matches!(p.exprs.nodes[v],Node::Boolean(_)) || matches!(p.exprs.nodes[v],Node::Name(k) if sources.definitions[d].members.get(&k).is_some_and(|s| s.name==format!("#bound{k}"))))
+                        || !sources.definitions[d]
+                            .members
+                            .get(&coefficient)
+                            .is_some_and(|c| c.name == format!("#override{coefficient}"))
+                        || sources.definitions[d]
+                            .members
+                            .get(&label)
+                            .is_none_or(|c| c.name.starts_with('#'))
+                    {
+                        return Err(invalid());
+                    }
+                    rows.amounts
+                        .entry((d, label))
+                        .or_default()
+                        .push(AmountInput {
+                            measure,
+                            unit,
+                            coefficient,
+                            flag: m.label,
+                        });
+                    rows.private_inputs.insert((d, m.label), Some(label));
+                } else if let Some(target) = name.strip_prefix("#complete") {
                     selections.push((target, m.expr));
                 } else if let Some(target) = name.strip_prefix("#supplied") {
                     let invalid = || LoadError::Representation("invalid history supply marker");
@@ -247,12 +444,17 @@ impl Rows {
                 }
             }
         }
+        rows.index_selections(p, sources)?;
         Ok(rows)
     }
 }
 
 impl ExecutionPlan {
-    pub(super) fn deliver(&self, input: &mut Input) -> Result<Replacements, RequestError> {
+    pub(super) fn deliver(
+        &self,
+        instant: u64,
+        input: &mut Input,
+    ) -> Result<Replacements, RequestError> {
         let mut given = Replacements::new();
         if self.rows.private_inputs.is_empty()
             && self.rows.forward.is_empty()
@@ -281,7 +483,7 @@ impl ExecutionPlan {
         for i in 0..n {
             let path = &mut input.paths[i];
             let key = self.input_path(path).ok_or(RequestError::InvalidPath(i))?;
-            let mut keys = self.delivery_keys(&key, &given);
+            let mut keys = self.delivery_keys(&key, &given, instant);
             *path = keys.next().ok_or(RequestError::InvalidPath(i))?;
             let first = input.paths.len();
             for key in keys {
@@ -298,6 +500,55 @@ impl ExecutionPlan {
                 if let Some(extra) = more.get(&p) {
                     for i in extra.clone() {
                         append(&mut Allocation::Growing, &mut input.entries, (i, v))?;
+                    }
+                }
+            }
+        }
+        if !self.rows.offsets.is_empty() {
+            for i in 0..input.entries.len() {
+                let (p, v) = input.entries[i];
+                let Some((Seg::Label(field), prefix)) = input.paths[p].split_last() else {
+                    continue;
+                };
+                if let Some(&label) = self
+                    .site_at(prefix)
+                    .and_then(|d| self.rows.offsets.get(&(d, *field)))
+                {
+                    let mut key = prefix.to_vec();
+                    let value = input.clock_offsets(v)?;
+                    key.push(Seg::Label(label));
+                    input.try_supply(key, value)?;
+                }
+            }
+        }
+        if !self.rows.amounts.is_empty() {
+            for i in 0..input.entries.len() {
+                let (p, v) = input.entries[i];
+                let Some((Seg::Label(field), prefix)) = input.paths[p].split_last() else {
+                    continue;
+                };
+                let Some(ports) = self
+                    .site_at(prefix)
+                    .and_then(|d| self.rows.amounts.get(&(d, *field)))
+                else {
+                    continue;
+                };
+                let parent = prefix.to_vec();
+                for port in ports {
+                    let magnitude = match &input.values[v] {
+                        ReqVal::Amount(n, fs) if matches!(fs.as_slice(),[f] if f.measure==port.measure && f.unit==port.unit && f.exponent==1) => {
+                            Some(n.clone())
+                        }
+                        _ => None,
+                    };
+                    let key = |label| {
+                        let mut path = parent.clone();
+                        path.push(Seg::Label(label));
+                        path
+                    };
+                    input.try_supply(key(port.flag), ReqVal::Bool(magnitude.is_some()))?;
+                    if let Some(n) = magnitude {
+                        input.try_supply(key(port.coefficient), ReqVal::Num(n))?;
                     }
                 }
             }
@@ -348,8 +599,9 @@ impl ExecutionPlan {
         &'a self,
         path: &'a [Segment],
         given: &'a Replacements,
+        instant: u64,
     ) -> impl Iterator<Item = Vec<Seg>> + 'a {
-        self.resolve_keys(path)
+        self.resolve_keys(path, instant)
             .filter_map(move |key| self.replace_rows(key, path, given))
     }
 
@@ -379,7 +631,9 @@ impl ExecutionPlan {
                     let Seg::Label(list) = key[written - 1] else {
                         unreachable!("BUG: a row follows a list")
                     };
-                    if !given.contains(&path[..i + fixed_rows]) {
+                    if !given
+                        .contains(&path[..i + fixed_rows - usize::from(self.rows.family.is_some())])
+                    {
                         let &app = self.rows.forward.get(&(d, list, pos))?;
                         d = ctx.applied_definition(d, app)?;
                         key[written - 1] = Seg::Application(app);
@@ -400,12 +654,17 @@ impl ExecutionPlan {
 impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     /// Key used by the dependency graphs for this request, including written rows.
     pub fn key(&self, path: &[Segment]) -> Option<Vec<Seg>> {
-        self.plan.delivery_keys(path, &self.replacements).next()
+        self.plan
+            .delivery_keys(path, &self.replacements, self.instant)
+            .next()
     }
 
     /// Physical graph keys of one path across selectable versions.
     pub fn keys(&self, path: &[Segment]) -> Vec<Vec<Seg>> {
-        let mut keys: Vec<_> = self.plan.delivery_keys(path, &self.replacements).collect();
+        let mut keys: Vec<_> = self
+            .plan
+            .delivery_keys(path, &self.replacements, self.instant)
+            .collect();
         if !self.plan.rows.supplied.is_empty() {
             for i in 0..keys.len() {
                 if let Some(marker) = self.plan.supply_marker(&keys[i]) {

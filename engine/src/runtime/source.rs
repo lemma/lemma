@@ -65,8 +65,13 @@ pub struct DefinitionSource {
 pub struct Sources {
     /// Authored requirements, indexed from goal::FIRST_MESSAGE.
     pub messages: Vec<String>,
-    /// The fixed selection instant of the root, in UTC microseconds from year one.
+    /// The default selection instant of the root, in UTC microseconds from year one.
     pub selection: u64,
+    /// Half-open interval supported by the private effective input.
+    /// Without it only the compiled instant is valid.
+    pub selection_window: Option<(u64, u64)>,
+    /// Application choices driven by the request instant, by definition and label.
+    pub inherited: BTreeSet<(usize, usize)>,
     pub program: Span,
     pub definitions: Vec<DefinitionSource>,
     pub measures: Vec<Span>,
@@ -162,6 +167,9 @@ impl Sources {
     pub(super) fn check(&self, p: &Program, sizes: &[u64]) -> Result<(), LoadError> {
         let invalid = LoadError::Representation("invalid source map");
         if self.selection >= crate::runtime::END_OF_DATES
+            || self.selection_window.is_some_and(|(start, end)| {
+                !(start..end).contains(&self.selection) || end > crate::runtime::END_OF_DATES
+            })
             || !self.program.valid()
             || self.definitions.len() != p.definitions.len()
             || p.root >= self.definitions.len()
@@ -189,7 +197,7 @@ impl Sources {
         if self.definitions[p.root]
             .identity
             .effective_from
-            .is_some_and(|start| start > self.selection)
+            .is_some_and(|start| start > self.selection_window.map_or(self.selection, |w| w.0))
         {
             return Err(invalid);
         }
@@ -375,16 +383,49 @@ impl ExecutionPlan {
 
     /// Translate a caller key or instance path. Intake checks supply permissions.
     pub fn key(&self, path: &[Segment]) -> Option<Vec<Seg>> {
-        if let [Segment::Member(name)] = path {
+        self.key_at(self.sources.selection, path)
+    }
+
+    /// Resolve a caller path against the same selection used by evaluate_at.
+    pub fn key_at(&self, instant: u64, path: &[Segment]) -> Option<Vec<Seg>> {
+        if !self.covers(instant) {
+            return None;
+        }
+        if let (None, [Segment::Member(name)]) = (self.rows.family, path) {
             let d = self.prepared.program.root;
             return Some(vec![Seg::Label(self.public_member(d, name)?)]);
         }
-        self.resolve_keys(path).next()
+        self.resolve_keys(path, instant).next()
     }
 
     /// Resolve a public root member for traces and dependency queries.
     pub fn label(&self, name: &str) -> Option<usize> {
-        self.public_member(self.prepared.program.root, &name.to_ascii_lowercase())
+        self.label_at(self.sources.selection, name)
+    }
+
+    pub fn label_at(&self, instant: u64, name: &str) -> Option<usize> {
+        self.public_member(self.definition_at(instant)?, &name.to_ascii_lowercase())
+    }
+
+    /// The public root definition selected at a covered instant.
+    pub fn definition_at(&self, instant: u64) -> Option<usize> {
+        if !self.covers(instant) {
+            return None;
+        }
+        let d = self.prepared.program.root;
+        let Some(app) = self.root_application(instant) else {
+            return Some(d);
+        };
+        Ctx::new(&self.prepared, &Request::new()).applied_definition(d, app)
+    }
+
+    fn root_application(&self, instant: u64) -> Option<usize> {
+        let d = self.prepared.program.root;
+        let label = self.rows.family?;
+        Some(
+            self.rows.alternatives[&(d, label)]
+                [self.rows.inherited[&(d, label)].partition_point(|&start| start <= instant)],
+        )
     }
 
     pub(super) fn public_member(&self, d: usize, name: &str) -> Option<usize> {
@@ -395,37 +436,51 @@ impl ExecutionPlan {
     /// Resolve each selected application separately. Members can have different
     /// labels in different versions, even for an identical caller path.
     pub fn keys(&self, path: &[Segment]) -> Vec<Vec<Seg>> {
-        self.resolve_keys(path).collect()
+        self.resolve_keys(path, self.sources.selection).collect()
     }
 
-    pub(super) fn resolve_keys<'a>(
+    pub(crate) fn resolve_keys<'a>(
         &'a self,
         path: &'a [Segment],
+        instant: u64,
     ) -> impl Iterator<Item = Vec<Seg>> + 'a {
-        let shared = self.names[self.prepared.program.root]
-            .repository_inputs
-            .get(path)
+        let shared = self
+            .definition_at(instant)
+            .and_then(|d| self.names[d].repository_inputs.get(path))
             .copied();
+        let prefix = self
+            .rows
+            .family
+            .map(|_| Segment::Application("#root".into()));
         let mut pending = vec![Vec::<usize>::new()];
         std::iter::from_fn(move || loop {
             let choices = pending.pop()?;
             if let Some(label) = shared {
-                return Some(vec![Seg::Label(label)]);
+                return Some(
+                    self.root_application(instant)
+                        .map(Seg::Application)
+                        .into_iter()
+                        .chain([Seg::Label(label)])
+                        .collect(),
+                );
             }
             let mut index = 0;
-            let resolved = self.translate(path.iter(), false, |d, s| {
+            let resolved = self.translate(prefix.iter().chain(path), false, |d, s| {
                 let names = &self.names[d];
                 Some(match s {
                     Segment::Member(name) => Seg::Label(self.public_member(d, name)?),
                     Segment::Position(i) => Seg::Position(*i),
                     Segment::Application(name) => {
-                        if let Some(apps) = names
-                            .members
-                            .get(name)
-                            .copied()
-                            .and_then(|l| self.rows.alternatives.get(&(d, l)))
+                        if let Some((label, apps)) =
+                            names.members.get(name).copied().and_then(|l| {
+                                self.rows.alternatives.get(&(d, l)).map(|apps| (l, apps))
+                            })
                         {
-                            if let Some(&app) = choices.get(index) {
+                            if let Some(starts) = self.rows.inherited.get(&(d, label)) {
+                                Seg::Application(
+                                    apps[starts.partition_point(|&start| start <= instant)],
+                                )
+                            } else if let Some(&app) = choices.get(index) {
                                 index += 1;
                                 Seg::Application(app)
                             } else {
@@ -468,8 +523,16 @@ impl ExecutionPlan {
         if path.is_empty() {
             return Some(result);
         }
-        if let [Seg::Label(label)] = path {
-            let root = &self.sources.definitions[self.prepared.program.root];
+        if let Some((Seg::Label(label), prefix)) = path
+            .split_last()
+            .filter(|(_, p)| p.is_empty() || self.rows.family.is_some() && p.len() == 1)
+        {
+            let d = if prefix.is_empty() {
+                self.prepared.program.root
+            } else {
+                self.site_at(prefix)?
+            };
+            let root = &self.sources.definitions[d];
             let name = &root.members.get(label)?.name;
             if let Some(path) = repository_path(name) {
                 return Some(path);
@@ -486,6 +549,9 @@ impl ExecutionPlan {
                     return Some(*s);
                 }
                 if let Some(l) = self.rows.alias.get(&(d, *id)) {
+                    if d == self.prepared.program.root && self.rows.family == Some(*l) {
+                        return Some(*s);
+                    }
                     result.push(Segment::Application(src.members.get(l)?.name.clone()));
                     return Some(*s);
                 }

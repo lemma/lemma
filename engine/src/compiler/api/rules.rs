@@ -166,7 +166,9 @@ fn expression(plan: &Plan, ratios: &BTreeSet<(usize, usize)>, expr: &Expression)
                 reference(
                     plan,
                     r,
-                    plan.formats.formulas.row_qualifier(0, at.start, at.end),
+                    plan.formats
+                        .formulas
+                        .row_qualifier(plan.public, at.start, at.end),
                 )
             }
             Kind::ImplicitRowValue => json!({"type":"row_value"}),

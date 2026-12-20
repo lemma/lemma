@@ -17,10 +17,10 @@ rule pay: staff -> sum salary
 rule ada_pay: ada.salary
 "#;
 #[test]
-fn spec_row_salary_is_data_of_the_row() {
+fn spec_row_requests_source_salary() {
     let engine = load_ok(STAFF);
     let response = evaluate(&engine, "b", Data::new());
-    assert_eq!(present_paths(&response, "pay"), vec!["staff.1.salary"]);
+    assert_eq!(present_paths(&response, "pay"), vec!["ada.salary"]);
     assert_eq!(present_paths(&response, "ada_pay"), vec!["ada.salary"]);
 }
 
@@ -37,7 +37,7 @@ fn spec_row_salary_does_not_fill_the_named_instance() {
 }
 
 #[test]
-fn named_instance_salary_does_not_fill_the_spec_row() {
+fn named_instance_salary_fills_the_spec_row() {
     let engine = load_ok(STAFF);
     let response = evaluate(
         &engine,
@@ -45,7 +45,7 @@ fn named_instance_salary_does_not_fill_the_spec_row() {
         data([("ada.salary", InputValue::Integer(100))]),
     );
     assert_eq!(value(&response, "ada_pay"), "100");
-    assert_eq!(present_paths(&response, "pay"), vec!["staff.1.salary"]);
+    assert_eq!(value(&response, "pay"), "100");
 }
 
 #[test]
@@ -89,10 +89,7 @@ rule total: more_items -> sum salary
 fn appended_instance_row_has_its_own_inputs() {
     let engine = load_ok(ITEMS);
     let response = evaluate(&engine, "c", Data::new());
-    assert_eq!(
-        present_paths(&response, "total"),
-        vec!["more_items.1.salary"]
-    );
+    assert_eq!(present_paths(&response, "total"), vec!["kim.salary"]);
     let response = evaluate(
         &engine,
         "c",

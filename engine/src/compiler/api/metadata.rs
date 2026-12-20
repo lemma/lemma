@@ -29,7 +29,10 @@ impl Plan {
         let key = self.input_member(&path).ok_or_else(invalid)?;
         // Repository inputs live at a generated root label outside the authored fields.
         if !self.formats.references.writable.contains(&key)
-            && !self.formats.repository_declarations.contains_key(&path)
+            && !self
+                .formats
+                .repository_declarations
+                .contains_key(&(self.public, path.clone()))
         {
             return Err(Error::InvalidValue {
                 path,
@@ -65,7 +68,7 @@ impl Plan {
     /// A suggested value is guidance only. It never supplies the input.
     pub fn suggestion(&self, input: &str) -> Option<&ParsedValue> {
         let label = self.labels.get(&input.to_ascii_lowercase())?;
-        self.formats.suggestions.get(&(0, *label))
+        self.formats.suggestions.get(&(self.public, *label))
     }
 
     /// Data expose units declared by their type and its ancestors. A computed
@@ -78,7 +81,7 @@ impl Plan {
             _ => return None,
         };
         if label < self.declaration.declaration.data.len() {
-            if let Some(units) = self.formats.declared_units.get(&(0, label)) {
+            if let Some(units) = self.formats.declared_units.get(&(self.public, label)) {
                 for name in units {
                     if !names.contains(&name.as_str()) {
                         names.push(name);
@@ -87,7 +90,13 @@ impl Plan {
                 return Some(names);
             }
         } else if !names.is_empty() {
-            for (_, name, _) in self.formats.ratio_units.get(&0).into_iter().flatten() {
+            for (_, name, _) in self
+                .formats
+                .ratio_units
+                .get(&self.public)
+                .into_iter()
+                .flatten()
+            {
                 if !names.contains(&name.as_str()) {
                     names.push(name);
                 }
@@ -108,7 +117,7 @@ impl Plan {
     }
 
     fn measure_table(&self, label: usize) -> Option<(usize, usize)> {
-        let (receiver, measure) = self.measure_receiver(0, label)?;
+        let (receiver, measure) = self.measure_receiver(self.public, label)?;
         let owner = self.execution.site_at(&self.execution.key(receiver)?)?;
         Some((owner, measure))
     }
@@ -150,13 +159,13 @@ impl Plan {
         let amount = match self.primitive(member)? {
             PrimitiveKind::Ratio | PrimitiveKind::RatioRange => {
                 let Exact::Value(canonical) =
-                    divide(&literal, &self.formats.ratio_factor(0, unit)?)
+                    divide(&literal, &self.formats.ratio_factor(self.public, unit)?)
                 else {
                     return None;
                 };
                 if let Some(target) = target {
                     let Exact::Value(amount) =
-                        multiply(&canonical, &self.formats.ratio_factor(0, target)?)
+                        multiply(&canonical, &self.formats.ratio_factor(self.public, target)?)
                     else {
                         return None;
                     };

@@ -17,6 +17,15 @@ pub(super) struct SuppliedStyle {
     pub owner: Vec<Segment>,
     pub style: Arc<Format>,
 }
+impl SuppliedStyle {
+    fn record_offset(style: Option<&Self>, input: &mut Input, index: usize) {
+        if let Some(Format::Date(_, Some(zone)) | Format::Time(Some(zone))) =
+            style.map(|s| s.style.as_ref())
+        {
+            input.offsets.insert(index, zone.offset_minutes);
+        }
+    }
+}
 pub(super) type InputStyles = BTreeMap<Vec<Segment>, SuppliedStyle>;
 
 /// Input entries stay ordered until intake, including duplicate keys.
@@ -59,6 +68,7 @@ impl super::Plan {
     fn input_suggestion(
         &self,
         parts: &[Segment],
+        instant: u64,
         supplied: &Input,
         pending: &[(Cow<'static, str>, InputValue)],
     ) -> Option<String> {
@@ -79,7 +89,7 @@ impl super::Plan {
         let field = crate::compiler::lower::string_distance::closest_name(name, candidates)?;
         let mut path = owner.to_vec();
         path.push(Segment::Member(field.to_owned()));
-        let key = self.execution.key(&path)?;
+        let key = self.execution.key_at(instant, &path)?;
         let suggestion = path_string(&path);
         if supplied.entries.iter().any(|&(i, _)| {
             supplied.paths[i].len() == key.len()
@@ -160,6 +170,7 @@ impl super::Plan {
         &self,
         path: &str,
         spelling: &str,
+        instant: u64,
     ) -> Result<(Vec<crate::runtime::eval::heap::Seg>, usize, usize), &'static str> {
         let plan = &self.execution;
         let mut owner = segments(spelling).ok_or("invalid unit path")?;
@@ -180,19 +191,26 @@ impl super::Plan {
             let declaration = self
                 .formats
                 .repository_declarations
-                .get(path)
+                .get(&(
+                    plan.definition_at(instant).expect("BUG: covered request"),
+                    path.to_owned(),
+                ))
                 .map_or(path, String::as_str);
             owner = segments(declaration).expect("BUG: checked input path");
             field = owner.pop();
         } else if let Some((Segment::Application(measure), instance)) = owner.split_last() {
-            if let [prefix] = plan.keys(instance).as_slice() {
+            if let [prefix] = plan
+                .resolve_keys(instance, instant)
+                .collect::<Vec<_>>()
+                .as_slice()
+            {
                 let site = plan.site_at(prefix).ok_or("invalid unit owner")?;
                 if let Some(&m) = self.formats.measure_names.get(&(site, measure.clone())) {
                     return in_measure(prefix, m).ok_or("unknown unit for measure");
                 }
             }
         }
-        let paths = plan.keys(&owner);
+        let paths = plan.resolve_keys(&owner, instant).collect::<Vec<_>>();
         let [prefix] = paths.as_slice() else {
             return Err("unit requires one instance");
         };
@@ -205,7 +223,10 @@ impl super::Plan {
                 .label(member)
                 .and_then(|label| self.measure_receiver(site, label))
             {
-                if let Some(key) = plan.key(&[owner.as_slice(), receiver].concat()) {
+                if let Some(key) = plan
+                    .resolve_keys(&[owner.as_slice(), receiver].concat(), instant)
+                    .next()
+                {
                     if let Some(unit) = in_measure(&key, measure) {
                         return Ok(unit);
                     }
@@ -223,7 +244,7 @@ impl super::Plan {
             None;
         for alias in plan.sources().definitions[site].applications.values() {
             owner.push(Segment::Application(alias.clone()));
-            for path in plan.keys(&owner) {
+            for path in plan.resolve_keys(&owner, instant) {
                 if let Some((measure, label)) = plan.unit_at(&path, &name) {
                     let definition = plan
                         .site_at(&path)
@@ -255,6 +276,7 @@ impl InputValue {
         &self,
         plan: &super::Plan,
         input: &mut Input,
+        instant: u64,
         path: &str,
     ) -> Result<(ReqVal, Option<SuppliedStyle>), Error> {
         let invalid = |message: &str| Error::InvalidValue {
@@ -266,7 +288,8 @@ impl InputValue {
         let value = match self {
             Self::Amount(q, unit) => {
                 use crate::runtime::eval::request::ReqFactor;
-                let (prefix, measure, label) = plan.input_unit(path, unit).map_err(invalid)?;
+                let (prefix, measure, label) =
+                    plan.input_unit(path, unit, instant).map_err(invalid)?;
                 spelling = Some(unit.clone());
                 let value = q.rational();
                 let id = input.paths.len();
@@ -328,15 +351,18 @@ impl InputValue {
         &self,
         plan: &super::Plan,
         input: &mut Input,
+        instant: u64,
         path: &str,
     ) -> Result<(ReqVal, Option<SuppliedStyle>), Error> {
         let Self::Range(pair) = self else {
-            return self.scalar(plan, input, path);
+            return self.scalar(plan, input, instant, path);
         };
         let (lo, hi) = pair.as_ref();
-        let (lo, _) = lo.scalar(plan, input, path)?;
-        let (hi, _) = hi.scalar(plan, input, path)?;
+        let (lo, first) = lo.scalar(plan, input, instant, path)?;
+        let (hi, last) = hi.scalar(plan, input, instant, path)?;
         let start = input.values.len();
+        SuppliedStyle::record_offset(first.as_ref(), input, start);
+        SuppliedStyle::record_offset(last.as_ref(), input, start + 1);
         input.values.extend([lo, hi]);
         Ok((ReqVal::Range(start, start + 1), None))
     }
@@ -433,7 +459,11 @@ impl Data {
         self.entries.push((path, value));
     }
 
-    pub(super) fn into_input(mut self, plan: &super::Plan) -> Result<(Input, InputStyles), Error> {
+    pub(super) fn into_input(
+        mut self,
+        plan: &super::Plan,
+        instant: u64,
+    ) -> Result<(Input, InputStyles), Error> {
         let mut styles = InputStyles::new();
         let mut input = Input::default();
         // Keep ownership in Data until conversion succeeds. On an error
@@ -442,12 +472,16 @@ impl Data {
         while let Some(((name, value), pending)) = self.entries.split_last_mut() {
             // The root declaration already indexes its public labels. Only
             // qualified paths and spelling changes need path translation.
-            let (path, parts) = if let Some(&label) = plan.labels.get(name.as_ref()) {
+            let (path, parts) = if let Some(&label) = plan
+                .labels
+                .get(name.as_ref())
+                .filter(|_| plan.execution.definition_at(instant) == Some(0))
+            {
                 (vec![crate::runtime::eval::heap::Seg::Label(label)], None)
             } else {
                 let parts = segments(name).ok_or_else(|| Error::InvalidPath(name.to_string()))?;
-                let key = plan.execution.key(&parts).ok_or_else(|| {
-                    match plan.input_suggestion(&parts, &input, pending) {
+                let key = plan.execution.key_at(instant, &parts).ok_or_else(|| {
+                    match plan.input_suggestion(&parts, instant, &input, pending) {
                         Some(suggestion) => Error::UnknownMember {
                             path: name.to_string(),
                             suggestion,
@@ -462,20 +496,24 @@ impl Data {
                 InputValue::List(items) => {
                     let mut indices = Vec::with_capacity(items.len());
                     for item in items {
-                        let (value, _) = item.item(plan, &mut input, name)?;
+                        let (value, style) = item.item(plan, &mut input, instant, name)?;
+                        let index = input.values.len();
+                        SuppliedStyle::record_offset(style.as_ref(), &mut input, index);
                         indices.push(input.values.len());
                         input.values.push(value);
                     }
                     (ReqVal::List(indices), None)
                 }
                 InputValue::Text(text) => {
-                    plan.request_text(&mut input, &path, name, std::mem::take(text))?
+                    plan.request_text(&mut input, instant, &path, name, std::mem::take(text))?
                 }
-                other => other.item(plan, &mut input, name)?,
+                other => other.item(plan, &mut input, instant, name)?,
             };
             if let Some(style) = style {
                 let key = parts
                     .unwrap_or_else(|| vec![Segment::Member(std::mem::take(name).into_owned())]);
+                let index = input.values.len();
+                SuppliedStyle::record_offset(Some(&style), &mut input, index);
                 styles.insert(key, style);
             }
             input.supply(path, value);

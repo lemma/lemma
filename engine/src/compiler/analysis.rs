@@ -71,7 +71,10 @@ impl<'a> Analysis<'a> {
             .labels
             .get(name)
             .or_else(|| self.labels.get(&name.to_ascii_lowercase()))?;
-        self.member(self.program().root, label)
+        self.member(
+            self.execution.definition_at(self.sources().selection)?,
+            label,
+        )
     }
 
     /// Follow a Core name in its definition. A label can differ from its

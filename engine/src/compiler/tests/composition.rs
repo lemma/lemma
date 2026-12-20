@@ -624,6 +624,7 @@ uses tariff
 rule rate: tariff.rate";
     let (program, parsed) =
         parse("tariffs.lemma", source, &ResourceLimits::representation()).expect("parse tariffs");
+    let catalog = resolve::source_catalog(&parsed, source, &program).expect("tariff catalog");
     for (name, start, expected) in [
         ("Tariff", 1, 3),
         ("tariff", 3, 3),
@@ -637,7 +638,7 @@ rule rate: tariff.rate";
             instant: date(2026, start),
         };
         assert_eq!(
-            resolve::first_covered(&parsed, source, &program, root).expect("covered root"),
+            resolve::first_covered(&catalog, &program, root).expect("covered root"),
             date(2026, expected)
         );
     }

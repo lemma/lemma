@@ -1,4 +1,4 @@
-//! Gregorian arithmetic on UTC days. Number months from March of year zero
+//! Gregorian arithmetic on local calendar days. Number months from March of year zero
 //! so that a leap day always ends the last month of a computational year.
 use super::{units::Unit, Error, Form, Graph, Op, Scope, Span};
 use crate::compiler::parsing::{CalendarPeriodUnit, DateCalendarKind};
@@ -10,6 +10,7 @@ pub(super) struct Calendar<'a> {
     at: Span,
     next: usize,
     application: usize,
+    offset: Option<usize>,
 }
 struct Civil {
     month: usize,
@@ -94,8 +95,15 @@ impl<'a> Calendar<'a> {
         scopes: &mut Vec<Scope<'s>>,
         spec: &'s crate::compiler::parsing::LemmaSpec,
     ) -> Result<Self, Error> {
-        let args = g.nodes[i].parts.clone();
-        Self::with_inputs(g, caller, i, scopes, spec, args)
+        let mut args = g.nodes[i].parts.clone();
+        let offset = g.clock_offsets.get(&args[0]).copied().map(|value| {
+            let label = args.len();
+            args.push(value);
+            label
+        });
+        let mut calendar = Self::with_inputs(g, caller, i, scopes, spec, args)?;
+        calendar.offset = offset;
+        Ok(calendar)
     }
 
     pub(super) fn with_inputs<'s>(
@@ -130,6 +138,7 @@ impl<'a> Calendar<'a> {
             at,
             next,
             application,
+            offset: None,
         })
     }
     fn input(&mut self, label: usize) -> usize {
@@ -164,7 +173,13 @@ impl<'a> Calendar<'a> {
     fn seconds(&mut self, x: usize) -> usize {
         let unit = self.g.duration_unit(self.d, &self.at, 0);
         let id = self.g.push(&self.at, Form::DateCount, vec![x, unit]);
-        self.save(id)
+        let local = if let Some(label) = self.offset {
+            let delta = self.input(label);
+            self.op(Op::Add, id, delta)
+        } else {
+            id
+        };
+        self.save(local)
     }
     fn days(&mut self, x: usize) -> (usize, usize) {
         let t = self.seconds(x);
@@ -244,7 +259,13 @@ impl<'a> Calendar<'a> {
             .g
             .push(&self.at, Form::Choose, vec![target, clip, last]);
         let secs = self.by(Op::Mul, day, 86400);
-        let instant = self.op(Op::Add, secs, c.clock);
+        let local = self.op(Op::Add, secs, c.clock);
+        let instant = if let Some(label) = self.offset {
+            let delta = self.input(label);
+            self.op(Op::Sub, local, delta)
+        } else {
+            local
+        };
         let second = self.g.duration_unit(self.d, &self.at, 0);
         let raw = self.g.push(&self.at, Form::Date, vec![instant, second]);
         self.save(raw)

@@ -333,6 +333,12 @@ rule total:
 
 An **unpinned** import (`uses p: policy`) follows the dependency's timeline: it selects the version in force at the consumer's effective instant, and resolved values can change when the dependency gains a new row. A **pinned** import (`uses f: finance 2025-06-01`) freezes that edge (and its transitive imports) to the body active at that instant. A **dynamic** pin (`uses iso: alpha2` with `-> effective birth_date`) chooses the body at evaluation from a local date or datetime data or rule; dependency version dates do not split the consumer. Every version an import can select must provide what the consumer uses (the names it reads and binds, their types, and the units it names); help text, constraints and units the consumer does not name may differ across versions, and measures from different versions meet at their shared units, of which one must have a fixed value. Coverage gaps, and the interface compatibility of every version an import can select, are checked at planning: details in [Composing specs](../learn/composing_specs.md#unpinned-vs-pinned-uses).
 
+### Reusing a plan across dates
+
+In Rust, `Engine::plan` prepares the requested spec family. The date passed to it is the default for `Plan::evaluate` and plan metadata. Use `Plan::evaluate_at` to run the same plan at another covered date. Each request uses the inputs and outputs of the root version in force on that date. A request before the first version fails with a selection error.
+
+A saved plan has the same behavior. When working directly with `ExecutionPlan`, use `key_at` and `label_at` for the date passed to `evaluate_at`. An older artifact without a selection window supports only its original instant.
+
 ### `uses` and imported types
 
 Bring another spec into scope with `uses <alias>: <target>` (optional effective datetime on the target). Reference data types defined there as a parent type with the alias: `data x: alias.name`. A bare name that an import declares is a planning error naming the qualified form(s). Temporal pins belong on the `uses` line.
@@ -387,7 +393,7 @@ An import without a per-edge pin selects among the dependency's temporal version
 
 Under a `uses` line, `  -> with path: value` sets a literal or reference on a **data slot of the imported spec**. The path is relative to that import (no alias prefix). Several pairs on one line are comma-separated (`-> with name: "Ada", monthly_salary: 7_500`). Standalone `with alias.field: …` is a parse error; nest under `uses`. Use `data` for local slots.
 
-When the target slot is an instance list, the value is either one or more local `uses` names of the list's row Spec, or one list-typed data or rule reference (the same wiring as a scalar `-> with y: p.doubled`). `-> with components: spoke` adds one row and `-> with components: rim, hub, spoke` adds three rows in that comma order. Each alias row is a copy of the named instance: it lives under the list's own path (`components.1`) and its bindings are a copy of that instance's `-> with` bindings. A field the copy does not bind is data of that row (`components.1.weight`). A list reference (`-> with items: holder.items`, `-> with rows: catalog.rows`) seals the slot to that list value; evaluation data cannot replace it. The `uses` declarations may appear before or after an alias binding. Repeating a name is valid on a numbered list. On a list with `-> key`, the copied literal keys must be unique; conflicts are planning errors.
+When the target slot is an instance list, the value is either one or more local `uses` names of the list's row Spec, or one list-typed data or rule reference (the same wiring as a scalar `-> with y: p.doubled`). `-> with components: spoke` adds one row and `-> with components: rim, hub, spoke` adds three rows in that comma order. Each alias row is a copy of the named instance: it lives under the list's own path (`components.1`) and its bindings are a copy of that instance's `-> with` bindings. An open field inherits the source input. For a row copied from `spoke`, supplying `components.1.weight` overrides `spoke.weight` for that row alone. A list reference (`-> with items: holder.items`, `-> with rows: catalog.rows`) seals the slot to that list value; evaluation data cannot replace it. The `uses` declarations may appear before or after an alias binding. Repeating a name is valid on a numbered list. On a list with `-> key`, the copied literal keys must be unique; conflicts are planning errors.
 
 Every bound slot is sealed: evaluation data for it is a request error. Only data a `uses` leaves unbound can be supplied at evaluate.
 
@@ -736,7 +742,7 @@ data fares: money list
 
 - On a value list, `-> with` takes comma-separated literals.
 - On an instance list, `-> with field: value, field: value` adds one inline row. Fields are paths relative to the row Spec (`product.price`). A row may also continue over several lines after each comma.
-- `-> with ada, grace` adds named instances, declared with `uses`, as rows. One `-> with` cannot mix field pairs and references.
+- `-> with ada, grace` adds named instances, declared with `uses`, as rows. Open fields inherit inputs from the named instance. A row override such as `staff.1.salary` takes precedence over `ada.salary`. Bindings on the list template apply to every row. Writing the same field on both the template and the source is a planning error. One `-> with` cannot mix field pairs and references.
 - `-> with` only appends; it never replaces a row. In a Rule, `fares -> with 64 eur` appends to the current value of `fares`.
 - A Spec may declare a list of its own rows (`data components: part list` inside `spec part`). Such a self-list has no source rows. Single-instance self-reference stays an error.
 
@@ -1176,6 +1182,8 @@ A veto is not a boolean: it prevents the rule from producing any result at all. 
 ## Date and time formats
 
 ### Dates and datetimes
+
+`2025-01-01T00:15:00+02:00 as time` yields `00:15:00+02:00`. Date comparisons use the instant, so that date equals `2024-12-31T22:15:00Z`. Calendar membership uses the offset of the calculation's `now`.
 
 Dates use UTC when the offset is omitted. This applies to effective starts, pins, literals and input data. The host timezone and the value of `now` have no effect on a date’s interpretation.
 

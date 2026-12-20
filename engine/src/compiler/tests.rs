@@ -713,7 +713,7 @@ fn selected_version_is_inclusive_and_missing_versions_are_errors() {
         assert_eq!(
             integer(
                 &p.evaluate(Input::default()).expect("amount"),
-                label(&p, "amount")
+                p.label("amount").expect("selected root member")
             ),
             want
         );
@@ -1213,7 +1213,7 @@ data now: date
 rule rate: 20
 rule days: (now - 2023-06-01) / 1 day
 
-spec annual_return
+spec annual_return 2023
 uses prior: tariff 2023-06-01
 uses current_tax: tariff -> with now: 2023-06-01
 rule elapsed: prior.days
@@ -1883,14 +1883,119 @@ rule batches: 2.1 -> ceil";
 }
 
 #[test]
-fn saved_plan_retains_the_exact_root_selection() {
+fn saved_plan_routes_queries_and_inputs_to_the_selected_version() {
+    let source = "spec tariff
+data salary: number
+rule tax: salary * 10%
+spec tariff 2026
+data income: number
+rule tax: income * 20%
+spec annual_return
+uses tariff
+data credit: number
+rule result: tariff.tax - credit";
+    let p = load_saved(&artifact(source).unwrap().into_bytes().unwrap());
+    let result = label(&p, "result");
+    let credit = [Segment::Member("credit".into())];
+    for (year, member, absent, expected) in [
+        (2025, "salary", "income", 10),
+        (2026, "income", "salary", 20),
+        (2025, "salary", "income", 10),
+    ] {
+        let instant = date(year, 1);
+        let path = [
+            Segment::Application("tariff".into()),
+            Segment::Member(member.into()),
+        ];
+        let key = p.key_at(instant, &path).expect("selected input");
+        let mut open = p.evaluate_at(instant, Input::default()).unwrap();
+        let (needed, known) = open.query(result).unwrap().unwrap();
+        assert!(needed.spells(&key));
+        assert!(!known.spells(&key));
+        let other = [
+            Segment::Application("tariff".into()),
+            Segment::Member(absent.into()),
+        ];
+        let inactive = p
+            .key_at(date(if year == 2025 { 2026 } else { 2025 }, 1), &other)
+            .unwrap();
+        assert!(!needed.spells(&inactive));
+        assert!(needed.spells(&p.key(&credit).unwrap()));
+        // Must ranges over every accepted request, including both selection dates.
+
+        let Some(MustKeys::Keys(keys)) = open.must(result).unwrap() else {
+            panic!("finite mandatory inputs")
+        };
+        assert_eq!(keys.len(), 1);
+        assert_eq!(
+            p.caller_path(&path_segments(open.heap(), keys[0])).unwrap(),
+            credit
+        );
+        let mut input = Input::default();
+        input.set(&p, "credit", ReqVal::Num(from_i64(2))).unwrap();
+        assert!(matches!(
+            input.set_at(
+                &p,
+                instant,
+                &format!("tariff.{absent}"),
+                ReqVal::Num(from_i64(100))
+            ),
+            Err(RequestError::InvalidPath(_))
+        ));
+        input
+            .set_at(
+                &p,
+                instant,
+                &format!("tariff.{member}"),
+                ReqVal::Num(from_i64(100)),
+            )
+            .unwrap();
+        let answer = p.evaluate_at(instant, input).unwrap();
+        assert_eq!(integer(&answer, result), expected - 2);
+    }
+}
+
+#[test]
+fn saved_root_queries_use_the_selected_definition_and_input_path() {
+    let source = "spec annual_return
+data salary: number
+rule tax: salary / 10
+spec annual_return 2026
+data income: number
+rule tax: income / 5";
+    let p = load_saved(&artifact(source).unwrap().into_bytes().unwrap());
+    for (year, member) in [(2026, "income"), (2025, "salary"), (2026, "income")] {
+        let instant = date(year, 1);
+        let path = [Segment::Member(member.into())];
+        let key = p.key_at(instant, &path).unwrap();
+        let tax = p.label_at(instant, "tax").unwrap();
+        let mut answer = p.evaluate_at(instant, Input::default()).unwrap();
+        let (needed, known) = answer.query(tax).unwrap().unwrap();
+        assert!(needed.spells(&key));
+        assert!(!known.spells(&key));
+        let Some(MustKeys::Keys(keys)) = answer.must(tax).unwrap() else {
+            panic!("finite mandatory inputs")
+        };
+        assert_eq!(keys.len(), 1);
+        assert_eq!(
+            p.caller_path(&path_segments(answer.heap(), keys[0]))
+                .unwrap(),
+            path
+        );
+    }
+}
+
+#[test]
+fn saved_plan_selects_root_and_dependency_versions() {
     let source = "spec tariff
 rule rate: 10
 spec tariff 2026-03-01
 rule rate: 20
 spec annual_return 2025
 uses tariff
-rule tax: tariff.rate";
+rule tax: tariff.rate
+spec annual_return 2027
+rule tax: 30";
     let selection = Selection {
         repository: None,
         name: "annual_return",
@@ -1903,7 +2008,23 @@ rule tax: tariff.rate";
         &ResourceLimits::representation(),
     )
     .expect("January");
-    let p = load_saved(&a.into_bytes().expect("save"));
+    let saved = a.into_bytes().expect("save");
+    let p = load_saved(&saved);
+    let mut doc: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+    let sites = doc["inherited"].as_array_mut().unwrap();
+    assert_eq!(sites.len(), 2);
+    sites.push(sites[0].clone());
+    let duplicate = serde_json::to_vec(&doc).unwrap();
+    assert!(matches!(
+        ExecutionPlan::from_bytes(&duplicate, duplicate.len()),
+        Err(crate::runtime::CodecError::DuplicateLabel)
+    ));
+    doc["inherited"] = serde_json::json!([]);
+    let missing = serde_json::to_vec(&doc).unwrap();
+    assert!(matches!(
+        ExecutionPlan::from_bytes(&missing, missing.len()),
+        Err(crate::runtime::CodecError::Admission(_))
+    ));
     assert_eq!(p.sources().selection, selection.instant);
     assert_eq!(
         p.sources().definitions[0].identity.effective_from,
@@ -1913,14 +2034,44 @@ rule tax: tariff.rate";
         integer(
             &p.evaluate_at(selection.instant, Input::default())
                 .expect("January"),
-            label(&p, "tax")
+            p.label("tax").unwrap()
         ),
         10
     );
+    assert_eq!(p.label("#effective"), None);
+    let mut forged = Input::default();
+    let selector = p.sources().definitions[0]
+        .label("#effective")
+        .expect("private selection");
+    forged.supply_instant(
+        vec![crate::runtime::eval::heap::Seg::Label(selector)],
+        date(2026, 3),
+    );
     assert!(matches!(
-        p.evaluate_at(date(2026, 3), Input::default()),
-        Err(RequestError::Selection)
+        p.evaluate(forged),
+        Err(RequestError::InvalidPath(_))
     ));
+    for (instant, expected) in [
+        (date(2026, 3) - 1, 10),
+        (date(2026, 3), 20),
+        (date(2027, 1), 30),
+        (date(2025, 1), 10),
+    ] {
+        let answer = p
+            .evaluate_at(instant, Input::default())
+            .expect("covered selection");
+        assert_eq!(
+            integer(&answer, p.label_at(instant, "tax").unwrap()),
+            expected
+        );
+    }
+    {
+        let instant = date(2025, 1) - 1;
+        assert!(matches!(
+            p.evaluate_at(instant, Input::default()),
+            Err(RequestError::Selection)
+        ));
+    }
 }
 
 #[test]

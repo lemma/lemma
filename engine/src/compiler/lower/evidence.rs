@@ -101,6 +101,9 @@ fn dependencies(g: &Graph, scopes: &[Scope]) -> Vec<Vec<usize>> {
             deps
         })
         .collect();
+    for (&id, &offset) in &g.clock_offsets {
+        dependencies[id].push(offset);
+    }
     for (m, &arg) in &g.bindings {
         dependencies[g.roots[m]].push(arg)
     }
@@ -199,7 +202,7 @@ impl References {
                 if let Some(path) = member_path(scopes, d, label) {
                     refs.inputs.entry(path).or_default().push(id);
                 }
-            } else if d == 0 {
+            } else if d == crate::compiler::resolve::public_root(scopes) {
                 if let Some(rule) = scopes[d].spec.rules.get(label - scopes[d].spec.data.len()) {
                     refs.rules.insert(rule.name.clone(), id);
                 }
@@ -374,7 +377,9 @@ fn member_path(scopes: &[Scope], mut definition: usize, label: usize) -> Option<
             .iter()
             .chain(&owner.rows)
             .find(|&(_, &child)| child == definition)?;
-        names.push(&owner.spec.data.get(alias)?.reference.name);
+        if owner.spec.name != "#family" {
+            names.push(&owner.spec.data.get(alias)?.reference.name);
+        }
         definition = parent;
     }
     names.reverse();
@@ -810,11 +815,16 @@ fn emit_nodes<'s>(
     if widen_projections(g, &ordering) {
         ordering = order(g, scopes)?;
     }
+    g.clock_offsets = g.clock_offsets(scopes, &ordering);
+    if !g.clock_offsets.is_empty() {
+        ordering = order(g, scopes)?;
+    }
     let mut results: Vec<Option<Emitted>> = (0..g.nodes.len()).map(|_| None).collect();
     let mut arguments = BTreeMap::<_, Vec<usize>>::new();
     for &(member, arg) in &g.arguments {
         arguments.entry(member).or_default().push(arg);
     }
+    let mut clock_sources = BTreeMap::new();
     let mut binding_errors = Vec::new();
     let member_roots = g
         .roots
@@ -893,6 +903,23 @@ fn emit_nodes<'s>(
                 g.nodes[i].parts[0] = span;
             }
         }
+        if matches!(g.nodes[i].form, Form::Required) {
+            let at = g.nodes[i].at.clone();
+            let field = g.nodes[i].parts[0];
+            if get(field).list {
+                let yes = g.push(&at, Form::Boolean(true), vec![]);
+                g.nodes[i].form = Form::All;
+                g.nodes[i].parts.push(yes);
+            } else {
+                let value = if matches!(get(field).elem, Elem::Range(_)) {
+                    g.range_bounds(&at, field)[0]
+                } else {
+                    field
+                };
+                g.nodes[i].form = Form::Primitive(Op::Is);
+                g.nodes[i].parts = vec![value, value];
+            }
+        }
         if let Form::Primitive(op @ (Op::ToNumber | Op::ToRatio)) = g.nodes[i].form {
             let range = g.nodes[i].parts[0];
             if let Elem::Range(kind) = &get(range).elem {
@@ -942,6 +969,7 @@ fn emit_nodes<'s>(
             {
                 return Err(error(&at, "as time requires a date or time"));
             }
+            clock_sources.insert(i, input);
             if value.temporal == Temporal::Date {
                 let first = g.nodes.len();
                 let unit = g.duration_unit(d, &at, 1);
@@ -951,7 +979,23 @@ fn emit_nodes<'s>(
                     Form::Number(crate::runtime::math::rationals::from_i64(86_400_000_000)),
                     vec![],
                 );
-                let rest = g.push(&at, Form::Primitive(Op::Mod), vec![count, day]);
+                // Time literals are signed distances from UTC midnight of
+                // the local day. Take the remainder in the local calendar.
+                let offset = g.clock_offsets.get(&input).copied().map(|seconds| {
+                    let scale = g.push(
+                        &at,
+                        Form::Number(crate::runtime::math::rationals::from_i64(1_000_000)),
+                        vec![],
+                    );
+                    g.push(&at, Form::Primitive(Op::Mul), vec![seconds, scale])
+                });
+                let local = offset.map_or(count, |delta| {
+                    g.push(&at, Form::Primitive(Op::Add), vec![count, delta])
+                });
+                let rest = g.push(&at, Form::Primitive(Op::Mod), vec![local, day]);
+                let rest = offset.map_or(rest, |delta| {
+                    g.push(&at, Form::Primitive(Op::Sub), vec![rest, delta])
+                });
                 g.nodes[i].form = Form::Time;
                 g.nodes[i].parts = vec![rest, unit];
                 results.resize_with(g.nodes.len(), || None);
@@ -1178,7 +1222,19 @@ fn emit_nodes<'s>(
             })
         };
         let mut format_input = None;
-        if !g.formats.contains_key(&i) {
+        if let Some(&source) = clock_sources.get(&i) {
+            format_input = get(source).format_input.clone();
+            let style = match g.formats.get(&source).map(AsRef::as_ref) {
+                Some(super::Format::Date(_, Some(zone))) => {
+                    Some(super::Format::Time(Some(zone.clone())))
+                }
+                Some(style @ super::Format::Time(Some(_))) => Some(style.clone()),
+                _ => None,
+            };
+            if let Some(style) = style {
+                g.formats.insert(i, style.into());
+            }
+        } else if !g.formats.contains_key(&i) {
             if !list && matches!(elem, Elem::Measure(_)) {
                 format_input = g.format_input(
                     scopes,
@@ -1411,7 +1467,11 @@ impl Emission<'_> {
         let o = &g.nodes[i];
         let get = |j| self.get(j);
         let (node, elem) = match &o.form {
-            Form::Calendar(..) | Form::Additive(..) | Form::WidthCheck(..) | Form::Compare(..) => {
+            Form::Required
+            | Form::Calendar(..)
+            | Form::Additive(..)
+            | Form::WidthCheck(..)
+            | Form::Compare(..) => {
                 unreachable!("BUG: unresolved arithmetic")
             }
             Form::AsTime(_) => (
@@ -1746,12 +1806,20 @@ impl Emission<'_> {
             Form::Text(s) => (Node::Text(s.clone()), Elem::Text),
             Form::Across(ds, label) => {
                 let first = get(g.roots[&(ds[0], *label)]);
-                if ds.iter().any(|&d| {
+                if let Some(index) = ds.iter().position(|&d| {
                     let t = get(g.roots[&(d, *label)]);
                     t.temporal != first.temporal
                         || t.list != first.list
                         || !crate::runtime::ir::syntax::same_elem(&first.elem, &t.elem)
                 }) {
+                    if let Some((caller, path, owners)) = g.inherited_reads.get(&i) {
+                        let consumer = self.scopes[*caller].identity();
+                        let first = self.scopes[owners[0]].identity();
+                        let conflict = self.scopes[owners[index]].identity();
+                        return Err(error(&o.at, format!(
+                            "{consumer} reads {path} from {first} and {conflict}. The selected versions need one common result type"
+                        )));
+                    }
                     return Err(error(
                         &o.at,
                         "selected versions need one common result type",
@@ -2120,6 +2188,34 @@ pub(crate) fn build(
             graph.roots.insert(key, value);
         }
     }
+    // Expose the selected offset to presentation without replaying
+    // branch guards or inferring the timezone from a normalized instant.
+    let mut zones = Vec::new();
+    for (&(d, l), &id) in &graph.roots {
+        let Some(&offset) = graph.clock_offsets.get(&id) else {
+            continue;
+        };
+        let Some(item) = &results[id] else {
+            continue;
+        };
+        if l < scopes[d].labels.len()
+            && super::checks::calendar_input(&item.elem)
+            && item.temporal != Temporal::Plain
+            && (!matches!(graph.nodes[id].form, Form::Given(..))
+                || matches!(item.elem, Elem::Range(_)))
+        {
+            zones.push((d, l, offset));
+        }
+    }
+    for (d, l, offset) in zones {
+        let label = graph.change_label(&scopes, &[d]);
+        graph.member(d, label, format!("#zone{l}"), offset);
+    }
+    scopes[0].select_metadata();
+    let public = crate::compiler::resolve::public_root(&scopes);
+    if public != 0 {
+        scopes[public].select_metadata();
+    }
     let mut formats = formats;
     if let Some(out) = formats.as_mut() {
         for (input, &(definition, field)) in &graph.repository_declarations {
@@ -2129,15 +2225,24 @@ pub(crate) fn build(
         }
         out.choices = std::mem::take(&mut graph.choices);
         out.references = References::new(&graph, &scopes);
-        for (&name, &label) in &scopes[0].labels {
-            if graph.polymorphic.contains_key(&(0, label)) {
-                continue;
-            }
-            if let Some(kind) = results[graph.roots[&(0, label)]]
-                .as_ref()
-                .and_then(Emitted::primitive_kind)
-            {
-                out.primitives.insert(name.to_owned(), kind);
+        for (public, scope) in scopes
+            .iter()
+            .enumerate()
+            .filter(|(d, s)| *d == 0 || (s.parent == Some(0) && scopes[0].spec.name == "#family"))
+        {
+            for (&name, &label) in &scope.labels {
+                if graph.polymorphic.contains_key(&(public, label)) {
+                    continue;
+                }
+                if let Some(kind) = results[graph.roots[&(public, label)]]
+                    .as_ref()
+                    .and_then(Emitted::primitive_kind)
+                {
+                    out.primitives
+                        .entry(public)
+                        .or_default()
+                        .insert(name.to_owned(), kind);
+                }
             }
         }
     }
@@ -2163,7 +2268,7 @@ pub(crate) fn build(
             out.inputs.insert(key, input.clone());
         }
         if let (Some(out), Some(item)) = (formats.as_mut(), results[id].as_ref()) {
-            if (key.0 == 0 || out.references.writable.contains(&key))
+            if (key.0 == public || out.references.writable.contains(&key))
                 && !graph.polymorphic.contains_key(&key)
             {
                 let dimension = match &item.elem {
@@ -2180,7 +2285,9 @@ pub(crate) fn build(
                     },
                 );
             }
-            if item.temporal != Temporal::Plain && matches!(item.elem, Elem::Range(_)) {
+            if item.temporal != Temporal::Plain
+                && (item.list || matches!(item.elem, Elem::Range(_)))
+            {
                 out.temporal_ranges.insert(key, item.temporal);
             }
         }
@@ -2289,6 +2396,17 @@ pub(crate) fn build(
     let mut sources = Sources {
         messages: messages.into_iter().map(|(message, _)| message).collect(),
         selection: scopes[0].key,
+        selection_window: graph.selection_window,
+        inherited: scopes
+            .iter()
+            .enumerate()
+            .flat_map(|(d, s)| {
+                s.alternatives
+                    .keys()
+                    .filter(|&&l| s.inherited(l))
+                    .map(move |&l| (d, l))
+            })
+            .collect(),
         measures: temporal
             .then(|| program.clone())
             .into_iter()
@@ -2442,9 +2560,7 @@ pub(crate) fn build(
             .chain(ports)
             .chain(graph.extra.remove(&d).into_iter().flatten())
         {
-            if !name.starts_with("#supplied")
-                && !name.starts_with("#bound")
-                && !name.starts_with("#override")
+            if !name.starts_with('#')
                 && s.open_fields.as_ref().is_some_and(|open| {
                     !open.contains(graph.about.get(&(d, label)).unwrap_or(&label))
                 })

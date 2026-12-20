@@ -2325,11 +2325,21 @@ rule line_count: lines -> count
 "#;
     let mut engine = Engine::new();
     engine.load(code).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan(("r", "fx"), "2026") else {
-        panic!("expected a configured-field diagnostic")
+    let error = engine
+        .plan(("r", "fx"), "2026")
+        .map(drop)
+        .expect_err("both fields are already bound");
+    let lemma_engine::Error::Multiple(errors) = error else {
+        panic!("expected both row assignments to be rejected: {error:?}")
     };
-    assert_eq!(&code[at.start..at.end], "-> unit gbp: rate");
-    assert_eq!(message, "the open row cannot read configured member rate");
+    assert_eq!(errors.len(), 2);
+    for (error, field) in errors.iter().zip(["amount", "rate"]) {
+        let lemma_engine::Error::Source { at, message } = error else {
+            panic!("expected a row assignment diagnostic: {error:?}")
+        };
+        assert!(code[at.start..at.end].contains(field), "{at:?}");
+        assert_eq!(message, &format!("expected an open row field {field}"));
+    }
 }
 
 #[test]

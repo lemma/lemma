@@ -16,6 +16,8 @@ pub struct Input {
     pub paths: Vec<Vec<Seg>>,
     /// A prefix refers to an earlier path. Omitted entries start at the root.
     pub prefixes: Vec<Option<usize>>,
+    /// UTC offset in minutes by value index for offset-bearing date inputs.
+    pub offsets: std::collections::BTreeMap<usize, i16>,
     pub values: Vec<ReqVal>,
     pub entries: Vec<(usize, usize)>,
 }
@@ -33,6 +35,48 @@ pub enum RequestError {
 }
 
 impl Input {
+    /// Match the order of the supplied list or the ordered range. An
+    /// instant without an explicit timezone denotes UTC.
+    pub(super) fn clock_offsets(&mut self, value: usize) -> Result<ReqVal, RequestError> {
+        use crate::verified::math::{orders, rationals};
+        let indices = match &self.values[value] {
+            ReqVal::List(items) => items.clone(),
+            ReqVal::Range(a, b) if *a < value && *b < value => {
+                let (ReqVal::Amount(x, _), ReqVal::Amount(y, _)) =
+                    (&self.values[*a], &self.values[*b])
+                else {
+                    return Err(RequestError::InvalidValue(value));
+                };
+                if orders::is_greater(rationals::compare(x, y)) {
+                    vec![*b, *a]
+                } else {
+                    vec![*a, *b]
+                }
+            }
+            _ => return self.clock_offset(value),
+        };
+        let mut offsets = Vec::new();
+        for index in indices {
+            if index >= value {
+                return Err(RequestError::InvalidValue(value));
+            }
+            let seconds = self.clock_offset(index)?;
+            let id = storage::append(&mut Allocation::Growing, &mut self.values, seconds)?;
+            storage::append(&mut Allocation::Growing, &mut offsets, id)?;
+        }
+        Ok(ReqVal::List(offsets))
+    }
+
+    fn clock_offset(&self, value: usize) -> Result<ReqVal, RequestError> {
+        let minutes = self.offsets.get(&value).copied().unwrap_or(0);
+        if minutes.unsigned_abs() >= 1440 {
+            return Err(RequestError::InvalidValue(value));
+        }
+        Ok(ReqVal::Num(crate::verified::math::rationals::from_i64(
+            i64::from(minutes) * 60,
+        )))
+    }
+
     /// Append a suffix to a shared path and return the new path index.
     pub fn extend_path(&mut self, parent: usize, suffix: Vec<Seg>) -> usize {
         let index = self.paths.len();
@@ -82,8 +126,22 @@ impl Input {
         name: &str,
         value: ReqVal,
     ) -> Result<(), RequestError> {
+        self.set_at(plan, plan.sources().selection, name, value)
+    }
+
+    /// Bind an input exposed by the application active at the requested instant.
+    pub fn set_at(
+        &mut self,
+        plan: &super::ExecutionPlan,
+        instant: u64,
+        name: &str,
+        value: ReqVal,
+    ) -> Result<(), RequestError> {
+        if !plan.covers(instant) {
+            return Err(RequestError::Selection);
+        }
         let path = super::segments(name)
-            .and_then(|parts| plan.key(&parts))
+            .and_then(|parts| plan.key_at(instant, &parts))
             .ok_or(RequestError::InvalidPath(self.paths.len()))?;
         self.try_supply(path, value)
     }

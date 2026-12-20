@@ -1,8 +1,8 @@
 #![cfg(feature = "compiler")]
 
-use lemma_engine::{data, Engine};
+use lemma_engine::Engine;
 #[test]
-fn missing_repository_is_reported_and_sibling_rows_select_their_own_interfaces() {
+fn missing_repository_and_incompatible_sibling_are_both_reported() {
     let mut engine = Engine::new();
     engine
         .load((
@@ -33,7 +33,7 @@ rule sy: b.y
     let errors = engine.validate().unwrap_err();
     assert_eq!(
         errors.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        ["consumer.lemma:26..54: unknown spec helper required by consumer"]
+        ["consumer.lemma:26..54: unknown spec helper required by consumer","consumer.lemma:129..132: consumer effective 2025-01-01T00:00:00Z reads b.y from unstable_dep and unstable_dep effective 2025-06-01T00:00:00Z. The selected versions need one common result type"]
     );
     assert_eq!(
         serde_json::to_value(&errors[0]).unwrap(),
@@ -45,8 +45,7 @@ rule sy: b.y
             "source":{"file":"consumer.lemma","start":26,"end":54}
         })
     );
-    for (at, sy) in [("2025-01-01", "5"), ("2025-06-01", "five")] {
-        let answer = engine.evaluate("consumer", at, data! {}).unwrap();
-        assert_eq!(answer["sy"].format(), Some(sy));
+    for at in ["2025-01-01", "2025-06-01"] {
+        assert!(engine.plan("consumer", at).is_err());
     }
 }

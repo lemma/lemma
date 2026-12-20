@@ -52,6 +52,8 @@ pub(super) fn instant_at(
 #[derive(Clone)]
 pub(super) struct Scope<'a> {
     pub spec: &'a LemmaSpec,
+    /// The declaration owning request inputs and local measure identities.
+    pub request_root: usize,
     pub repo: Option<String>,
     pub effective: Option<u64>,
     pub at: Span,
@@ -59,6 +61,7 @@ pub(super) struct Scope<'a> {
     pub children: BTreeMap<usize, usize>,
     pub alternatives: BTreeMap<usize, Vec<(Option<u64>, usize)>>,
     pub rows: BTreeMap<usize, usize>,
+    pub forwarded_rows: BTreeMap<usize, usize>,
     pub catalogs: BTreeMap<usize, usize>,
     // Instance-valued rules, resolved after list argument forwarding.
     pub row_results: BTreeMap<usize, usize>,
@@ -68,6 +71,7 @@ pub(super) struct Scope<'a> {
     pub range_key: Option<usize>,
     pub repository_rows: BTreeSet<usize>,
     pub templates: BTreeMap<usize, usize>,
+    pub fixed_templates: BTreeMap<usize, usize>,
     pub storage: Option<usize>,
     pub mapped_children: BTreeMap<usize, usize>,
     pub selection_storage: bool,
@@ -203,6 +207,7 @@ impl<'a> Scope<'a> {
         }
         Ok(Scope {
             spec,
+            request_root: 0,
             repo,
             effective,
             at: location.clone(),
@@ -210,11 +215,13 @@ impl<'a> Scope<'a> {
             children: BTreeMap::new(),
             alternatives: BTreeMap::new(),
             rows: BTreeMap::new(),
+            forwarded_rows: BTreeMap::new(),
             catalogs: BTreeMap::new(),
             row_results: BTreeMap::new(),
             keyed_rows: BTreeSet::new(),
             repository_rows: BTreeSet::new(),
             templates: BTreeMap::new(),
+            fixed_templates: BTreeMap::new(),
             fallback: BTreeMap::new(),
             fields: vec![],
             range_key: None,
@@ -231,6 +238,17 @@ impl<'a> Scope<'a> {
             follows: true,
             window: None,
         })
+    }
+
+    /// Only descendants inheriting the caller's key can change with it.
+    fn inherit_selection(&mut self, parent: &Self, follows: bool) {
+        if self.key == parent.key {
+            self.window = parent.window;
+        }
+        self.follows = follows;
+        if !follows {
+            self.next = None;
+        }
     }
 
     pub(super) fn identity(&self) -> String {
@@ -273,6 +291,42 @@ impl<'a> Scope<'a> {
         )
     }
 
+    /// For source metadata, expose the candidate selected by the initial
+    /// request. The executable expression retains every reachable candidate.
+    pub(super) fn select_metadata(&mut self) {
+        for (&label, versions) in &self.alternatives {
+            if self.inherited(label) {
+                let active = versions.partition_point(|(start, _)| *start <= Some(self.key));
+                let (_, child) = versions[..active]
+                    .last()
+                    .expect("BUG: inherited selection covers the root");
+                self.children.insert(label, *child);
+            }
+        }
+    }
+
+    pub(super) fn inherited(&self, label: usize) -> bool {
+        matches!(
+            self.spec.data.get(label).map(|d| &d.value),
+            Some(DataValue::Import {
+                effective_ref: None,
+                ..
+            })
+        )
+    }
+
+    pub(super) fn selection_window(scopes: &[Scope]) -> (u64, u64) {
+        scopes.iter().filter(|s| s.follows).fold(
+            (0, crate::runtime::END_OF_DATES),
+            |(start, end), scope| {
+                (
+                    start.max(scope.effective.unwrap_or(0)),
+                    end.min(scope.next.unwrap_or(end)),
+                )
+            },
+        )
+    }
+
     pub fn mapped_list(&self, label: usize) -> bool {
         self.repository_rows.contains(&label)
             || self.templates.contains_key(&label)
@@ -307,6 +361,7 @@ impl<'a> Scope<'a> {
             .children
             .values_mut()
             .chain(self.rows.values_mut())
+            .chain(self.forwarded_rows.values_mut())
             .chain(self.mapped_children.values_mut())
             .chain(self.catalogs.values_mut())
             .chain(self.row_results.values_mut())
@@ -318,7 +373,7 @@ impl<'a> Scope<'a> {
     }
 }
 
-// A dynamic key follows the same instant down every unpinned import.
+// A selection key follows the same instant down every unpinned import.
 // At each start, inspect just that selected subtree for the next split.
 fn slices<'a>(
     catalog: &Catalog<'a>,
@@ -326,12 +381,27 @@ fn slices<'a>(
     name: &str,
     at: &Span,
     parent: usize,
+    inherited: Option<&Scope>,
 ) -> Result<Vec<(Option<u64>, Scope<'a>)>, Error> {
-    let mut start = first_start(catalog, repo, name, at)?;
+    // An inherited key ranges over the consumer declaration's half-open
+    // period. A date read from data may select the entire dependency family.
+    let mut start = match inherited {
+        Some(owner) => owner.effective,
+        None => first_start(catalog, repo, name, at)?,
+    };
+    let end = inherited.and_then(|owner| owner.next);
     let mut result = Vec::new();
     loop {
         let key = start.unwrap_or(0);
-        let mut root = select(catalog, repo, name, key, at, Some(parent), None)?;
+        let mut root = select(
+            catalog,
+            repo,
+            name,
+            key,
+            at,
+            Some(parent),
+            inherited.map(|owner| owner.spec),
+        )?;
         let mut pending = vec![(root.repo.clone(), root.spec)];
         let mut seen = BTreeSet::new();
         let mut next = root.next;
@@ -393,10 +463,18 @@ fn slices<'a>(
                 }
             }
         }
-        root.window = Some((key, next));
+        next = next.filter(|&t| end.is_none_or(|limit| t < limit));
+        root.window = inherited.is_none().then_some((key, next.or(end)));
         root.follows = false;
         root.next = None;
-        result.push((start, root));
+        // The first inherited alternative covers the beginning of the
+        // domain, so it is the default even for a dated consumer.
+        let guard = if inherited.is_some() && result.is_empty() {
+            None
+        } else {
+            start
+        };
+        result.push((guard, root));
         let Some(t) = next else {
             break;
         };
@@ -1048,7 +1126,7 @@ pub(super) fn user_catalog<'a>(
     Ok(declarations)
 }
 
-fn include_standard(catalog: &mut Catalog<'_>) {
+pub(super) fn include_standard(catalog: &mut Catalog<'_>) {
     let spec = standard();
     catalog.insert(
         (spec.repository.clone(), spec.declaration.name.clone()),
@@ -1113,20 +1191,27 @@ fn first_start(
         .0)
 }
 
+pub(super) fn source_catalog<'a>(
+    parsed: &'a ParseResult,
+    text: &str,
+    program: &Span,
+) -> Result<Catalog<'a>, Error> {
+    let mut catalog = user_catalog(parsed, text, program, None)?;
+    include_standard(&mut catalog);
+    Ok(catalog)
+}
+
 /// Earliest instant at or after the requested selection with a root declaration.
 pub(super) fn first_covered(
-    parsed: &ParseResult,
-    text: &str,
+    catalog: &Catalog,
     program: &Span,
     root: Selection<'_>,
 ) -> Result<u64, Error> {
     if root.instant >= END {
         return Err(error(program, "invalid selection instant"));
     }
-    let mut catalog = user_catalog(parsed, text, program, None)?;
-    include_standard(&mut catalog);
     let first = first_start(
-        &catalog,
+        catalog,
         root.repository,
         &root.name.to_ascii_lowercase(),
         program,
@@ -1134,33 +1219,24 @@ pub(super) fn first_covered(
     Ok(root.instant.max(first.unwrap_or(0)))
 }
 
-pub(super) fn resolve<'a>(
-    parsed: &'a ParseResult,
-    text: &str,
-    program: &Span,
-    root: Selection<'_>,
-    resources: &crate::compiler::ResourceLimits,
-) -> Result<Vec<Scope<'a>>, Error> {
-    resolve_catalog(
-        user_catalog(parsed, text, program, None)?,
-        program,
-        root,
-        resources,
-    )
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RootSelection {
+    Declaration,
+    HistoryPeriod,
 }
 
 pub(super) fn resolve_catalog<'a>(
-    mut catalog: Catalog<'a>,
+    catalog: &Catalog<'a>,
     program: &Span,
     root: Selection<'_>,
     resources: &crate::compiler::ResourceLimits,
+    selection: RootSelection,
 ) -> Result<Vec<Scope<'a>>, Error> {
     if root.instant >= END {
         return Err(error(program, "invalid selection instant"));
     }
-    include_standard(&mut catalog);
     let mut scopes = vec![select(
-        &catalog,
+        catalog,
         root.repository,
         &root.name.to_ascii_lowercase(),
         root.instant,
@@ -1177,7 +1253,15 @@ pub(super) fn resolve_catalog<'a>(
     while i < scopes.len() {
         let spec = scopes[i].spec;
         let mut recursive_rows = None;
-        for (label, data) in spec.data.iter().enumerate() {
+        // A list may use a template declared later in the source. Its
+        // storage must be based on the same candidates as the template.
+        let declarations = spec.data.iter().enumerate();
+        let imports = declarations
+            .clone()
+            .filter(|(_, data)| matches!(data.value, DataValue::Import { .. }));
+        let fields =
+            declarations.filter(|(_, data)| !matches!(data.value, DataValue::Import { .. }));
+        for (label, data) in imports.chain(fields) {
             let at = span(&data.source_location);
             if !data.reference.segments.is_empty() {
                 return Err(error(&at, "expected a local declaration"));
@@ -1196,33 +1280,55 @@ pub(super) fn resolve_catalog<'a>(
                         .as_ref()
                         .map(|r| r.name.as_str())
                         .or(scopes[i].repo.as_deref());
-                    if effective_ref.is_some() {
-                        let candidates = slices(&catalog, repo, &spec_ref.name, &at, i)?;
-                        let mut versions = Vec::new();
-                        for (start, child) in candidates {
-                            let index = add_scope(&mut scopes, &mut count, child, &at, resources)?;
-                            versions.push((start, index));
-                        }
-                        scopes[i].alternatives.insert(label, versions);
-                        continue;
-                    }
-                    follows &= spec_ref.effective.is_none();
-                    let key = match &spec_ref.effective {
-                        Some(t) => instant(t, &at)?,
-                        None => scopes[i].key,
-                    };
-                    (
-                        select(
-                            &catalog,
+                    let inherited = selection == RootSelection::Declaration
+                        && i == 0
+                        && spec_ref.effective.is_none()
+                        && effective_ref.is_none();
+                    if inherited || effective_ref.is_some() {
+                        let mut candidates = slices(
+                            catalog,
                             repo,
                             &spec_ref.name,
-                            key,
                             &at,
-                            Some(i),
-                            spec_ref.effective.is_none().then_some(spec),
-                        )?,
-                        false,
-                    )
+                            i,
+                            inherited.then_some(&scopes[i]),
+                        )?;
+                        if !inherited || candidates.len() > 1 {
+                            let mut versions = Vec::new();
+                            for (start, child) in candidates {
+                                let index =
+                                    add_scope(&mut scopes, &mut count, child, &at, resources)?;
+                                versions.push((start, index));
+                            }
+                            scopes[i].alternatives.insert(label, versions);
+                            continue;
+                        }
+                        // No boundary in the consumer's lifetime. Keep the
+                        // resolved scope and pass the actual key on to its children.
+                        let (_, mut only) = candidates
+                            .pop()
+                            .expect("BUG: an inherited use has coverage");
+                        only.key = scopes[i].key;
+                        (only, false)
+                    } else {
+                        follows &= spec_ref.effective.is_none();
+                        let key = match &spec_ref.effective {
+                            Some(t) => instant(t, &at)?,
+                            None => scopes[i].key,
+                        };
+                        (
+                            select(
+                                catalog,
+                                repo,
+                                &spec_ref.name,
+                                key,
+                                &at,
+                                Some(i),
+                                spec_ref.effective.is_none().then_some(spec),
+                            )?,
+                            false,
+                        )
+                    }
                 }
                 DataValue::Definition {
                     base: Some(crate::compiler::parsing::ParentType::List { inner }),
@@ -1353,23 +1459,49 @@ pub(super) fn resolve_catalog<'a>(
                                             format!("expected a named use at {}", target.name),
                                         )
                                     })?;
-                                let configured = matches!(declaration,Some((_,DataValue::Import{bindings,effective_ref,..})) if !bindings.is_empty() || effective_ref.is_some());
-                                if configured && target.name != *name {
+                                let template = declaration.map(|(label, _)| label);
+                                if scopes[i].alternatives.contains_key(&alias)
+                                    && template != Some(alias)
+                                {
                                     return Err(error(
                                         &source,
-                                        "expected a row of the configured template",
+                                        "a row needs a fixed source instance",
                                     ));
                                 }
                                 fallback.push((
                                     source.clone(),
                                     irow,
-                                    (!configured).then_some(alias),
+                                    (template != Some(alias)).then_some(alias),
                                 ));
                             }
                         }
                     }
+                    if selection == RootSelection::Declaration && i == 0 && !imported {
+                        let candidates = slices(
+                            catalog,
+                            scopes[i].repo.as_deref(),
+                            name,
+                            &at,
+                            i,
+                            Some(&scopes[i]),
+                        )?;
+                        if candidates.len() > 1 {
+                            let mut versions = Vec::new();
+                            for (start, child) in candidates {
+                                let v = add_scope(&mut scopes, &mut count, child, &at, resources)?;
+                                versions.push((start, v));
+                            }
+                            scopes[i].alternatives.insert(label, versions);
+                            template = Some(label);
+                            follows = false;
+                        }
+                    }
                     let mut repo = scopes[i].repo.as_deref();
-                    let mut key = scopes[i].key;
+                    let mut key = if template == Some(label) {
+                        scopes[scopes[i].alternatives[&label][0].1].key
+                    } else {
+                        scopes[i].key
+                    };
                     let mut target = name.as_str();
                     if let Some((
                         alias,
@@ -1381,8 +1513,11 @@ pub(super) fn resolve_catalog<'a>(
                         },
                     )) = declaration
                     {
-                        follows &= spec_ref.effective.is_none() && effective_ref.is_none();
-                        if !bindings.is_empty() || effective_ref.is_some() {
+                        let versions = scopes[i].alternatives.get(&alias);
+                        follows &= spec_ref.effective.is_none()
+                            && versions.is_none()
+                            && effective_ref.is_none();
+                        if !bindings.is_empty() || versions.is_some() || effective_ref.is_some() {
                             template = Some(alias);
                         }
                         repo = spec_ref
@@ -1391,15 +1526,15 @@ pub(super) fn resolve_catalog<'a>(
                             .map(|r| r.name.as_str())
                             .or(repo);
                         target = &spec_ref.name;
-                        if effective_ref.is_some() {
-                            key = first_start(&catalog, repo, target, &at)?.unwrap_or(0);
+                        if let Some(versions) = versions {
+                            key = scopes[versions[0].1].key;
                         }
                         if let Some(t) = &spec_ref.effective {
                             key = instant(t, &at)?
                         }
                     }
                     (
-                        select(&catalog, repo, target, key, &at, Some(i), None)?,
+                        select(catalog, repo, target, key, &at, Some(i), None)?,
                         true,
                     )
                 }
@@ -1414,13 +1549,7 @@ pub(super) fn resolve_catalog<'a>(
                     scopes[i].keyed_rows.insert(label);
                 }
             }
-            if child.key == scopes[i].key {
-                child.window = scopes[i].window;
-            }
-            child.follows = follows;
-            if !child.follows {
-                child.next = None;
-            }
+            child.inherit_selection(&scopes[i], follows);
             let index = add_scope(&mut scopes, &mut count, child, &at, resources)?;
             if is_list {
                 scopes[i].rows.insert(label, index);
@@ -1469,6 +1598,7 @@ pub(super) fn resolve_catalog<'a>(
             };
             let at = span(&rule.source_location);
             let mut target = name.as_str();
+            let mut follows = scopes[i].follows;
             let mut key = scopes[i].key;
             let mut repo = scopes[i].repo.as_deref();
             if let Some(data) = scopes[i].labels.get(target).and_then(|&l| spec.data.get(l)) {
@@ -1490,10 +1620,12 @@ pub(super) fn resolve_catalog<'a>(
                     .map(|r| r.name.as_str())
                     .or(repo);
                 if let Some(date) = &spec_ref.effective {
+                    follows = false;
                     key = instant(date, &at)?;
                 }
             }
-            let mut child = select(&catalog, repo, target, key, &at, Some(i), None)?;
+            let mut child = select(catalog, repo, target, key, &at, Some(i), None)?;
+            child.inherit_selection(&scopes[i], follows);
             if let Some(fields) = fields {
                 assign_key(&mut child, fields, at.clone())?;
             }
@@ -1640,7 +1772,7 @@ pub(super) fn resolve_catalog<'a>(
                     }
                 }
             }
-            if !distinct_keys && !needs_ports {
+            if list == alias || (!distinct_keys && !needs_ports) {
                 continue;
             }
             for (_, v) in versions {
@@ -1654,6 +1786,48 @@ pub(super) fn resolve_catalog<'a>(
     }
     // A row that reads a repository input needs a calculated application.
     // Keep the repository import off the open request row.
+    // A list sealed with named uses has no request rows. Apply its
+    // template directly at each copy, without a second storage instance
+    // that could not read its configured unit sizes.
+    for host in 0..scopes.len() {
+        for (alias, child) in scopes[host].children.clone() {
+            if scopes[child].templates.is_empty() {
+                continue;
+            }
+            let Some(DataValue::Import { bindings, .. }) =
+                scopes[host].spec.data.get(alias).map(|d| &d.value)
+            else {
+                continue;
+            };
+            for binding in bindings {
+                let crate::compiler::parsing::UsesBindingRhs::References { targets } = &binding.rhs
+                else {
+                    continue;
+                };
+                if !binding.path.segments.is_empty()
+                    || targets.is_empty()
+                    || !targets.iter().all(|r| {
+                        r.segments.is_empty()
+                            && scopes[host]
+                                .labels
+                                .get(r.name.as_str())
+                                .is_some_and(|l| scopes[host].children.contains_key(l))
+                    })
+                {
+                    continue;
+                }
+                let Some(&list) = scopes[child].labels.get(binding.path.name.as_str()) else {
+                    continue;
+                };
+                if let Some(&template) = scopes[child].templates.get(&list) {
+                    if !scopes[child].alternatives.contains_key(&template) {
+                        scopes[child].templates.remove(&list);
+                        scopes[child].fixed_templates.insert(list, template);
+                    }
+                }
+            }
+        }
+    }
     let mut shared = BTreeMap::<usize, BTreeSet<usize>>::new();
     for d in (0..scopes.len()).rev() {
         for (&field, &child) in &scopes[d].children {
@@ -1695,7 +1869,11 @@ pub(super) fn resolve_catalog<'a>(
                     );
                 }
             }
-            if let Some(&alias) = scopes[d].templates.get(&list) {
+            if let Some(&alias) = scopes[d]
+                .templates
+                .get(&list)
+                .filter(|&&alias| alias != list)
+            {
                 let DataValue::Import { bindings, .. } = &scopes[d].spec.data[alias].value else {
                     unreachable!("BUG: a row template is an import")
                 };
@@ -2004,6 +2182,15 @@ fn link_list_arguments(
                         .labels
                         .get(r.name.as_str())
                         .ok_or_else(|| error(&at, format!("unknown row source {}", r.name)))?;
+                    if owner.alternatives.contains_key(&member) && !owner.inherited(member) {
+                        return Err(error(
+                            &at,
+                            format!(
+                                "cannot seal `uses {}` into a list: it uses `-> effective`",
+                                r.name
+                            ),
+                        ));
+                    }
                     let row = if let Some(&target) = owner.children.get(&member) {
                         if !r.segments.is_empty() {
                             return Err(error(&at, "a row copy needs a local use"));
@@ -2171,7 +2358,175 @@ fn link_list_arguments(
                 scopes[row].range_key = scopes[target].range_key;
             }
         }
+        if let Some((origin, member)) =
+            source.filter(|_| scopes[child].templates.contains_key(&label))
+        {
+            let target = scopes[child].rows[&label];
+            if let Some(raw) = scopes[target].storage {
+                let open = scopes[raw]
+                    .open_fields
+                    .as_ref()
+                    .expect("BUG: template storage fields");
+                let owner = &scopes[origin];
+                let check = |name: &str| -> Result<(), Error> {
+                    if scopes[target]
+                        .labels
+                        .get(name)
+                        .is_some_and(|l| !open.contains(l))
+                    {
+                        return Err(error(
+                            &sites[child],
+                            format!("a value is filled once: {name} is bound by the list template"),
+                        ));
+                    }
+                    Ok(())
+                };
+                if let Some(rows) = owner.fallback.get(&member) {
+                    for &(_, index, alias) in rows {
+                        if let Some(alias) = alias {
+                            if let DataValue::Import { bindings, .. } =
+                                &owner.spec.data[alias].value
+                            {
+                                for b in bindings {
+                                    check(&b.path.name)?;
+                                }
+                            }
+                        } else if let DataValue::Definition {
+                            list: Some(list), ..
+                        } = &owner.spec.data[member].value
+                        {
+                            if let crate::compiler::parsing::InstanceListRow::Fields {
+                                bindings,
+                                ..
+                            } = &list.rows[index]
+                            {
+                                for b in bindings {
+                                    check(&b.path.name)?;
+                                }
+                            }
+                        }
+                    }
+                } else if let Some(rule) = member
+                    .checked_sub(owner.spec.data.len())
+                    .and_then(|l| owner.spec.rules.get(l))
+                {
+                    let expression = &rule.expression;
+                    let mut cursor = expression.root;
+                    while let crate::compiler::parsing::ExpressionKind::ListCommand {
+                        list,
+                        command,
+                    } = expression.table.kind(cursor)
+                    {
+                        cursor = *list;
+                        if let crate::compiler::parsing::ListCommand::With {
+                            rows: crate::compiler::parsing::ListWithRows::FieldPairs(pairs),
+                        } = command
+                        {
+                            for (field, _) in pairs {
+                                check(&field.name)?;
+                            }
+                        }
+                    }
+                }
+                scopes[child].forwarded_rows.insert(label, row);
+                continue;
+            }
+        }
         scopes[child].rows.insert(label, row);
     }
     Ok(())
+}
+
+/// The public root is an ordinary selected application. Resolve each consumer
+/// in its own interval before joining the scopes so its reads are checked
+/// against exactly the versions it can observe.
+pub(super) fn family<'a>(
+    catalog: &Catalog<'a>,
+    at: &Span,
+    request: Selection<'_>,
+    resources: &crate::compiler::ResourceLimits,
+    wrapper: &'a mut LemmaSpec,
+) -> Result<Vec<Scope<'a>>, Error> {
+    use super::parsing::{source::SourceType, LemmaData, Reference, SpecRef};
+    let name = request.name.to_ascii_lowercase();
+    let repo = request.repository.map(str::to_owned);
+    let Some(versions) = catalog
+        .get(&(repo.clone(), name.clone()))
+        .filter(|v| v.len() > 1)
+    else {
+        return resolve_catalog(catalog, at, request, resources, RootSelection::Declaration);
+    };
+    let active = select(
+        catalog,
+        request.repository,
+        &name,
+        request.instant,
+        at,
+        None,
+        None,
+    )?;
+    let first = *versions.first_key_value().expect("BUG: nonempty family").0;
+    wrapper.data.push(LemmaData {
+        reference: Reference::local("#root".into()),
+        value: DataValue::import(SpecRef::same_repository(name)),
+        source_location: Source::new(
+            active
+                .spec
+                .source_type
+                .clone()
+                .unwrap_or(SourceType::Volatile),
+            super::parsing::Span {
+                start: active.at.start,
+                end: active.at.end,
+                line: active.spec.start_line,
+                col: 1,
+            },
+        ),
+    });
+    let mut scopes = vec![Scope::new(
+        wrapper,
+        repo,
+        first,
+        &active.at,
+        None,
+        request.instant,
+    )?];
+    let mut alternatives = Vec::new();
+    for &start in versions.keys() {
+        let instant = if active.effective == start {
+            request.instant
+        } else {
+            start.unwrap_or(0)
+        };
+        let mut batch = resolve_catalog(
+            catalog,
+            at,
+            Selection { instant, ..request },
+            resources,
+            RootSelection::Declaration,
+        )?;
+        let offset = scopes.len();
+        if batch.len() > resources.max_dag_specs.saturating_sub(offset) {
+            return Err(error(at, "family exceeds configured size limits"));
+        }
+        for scope in &mut batch {
+            scope.shift(offset);
+            scope.follows = false;
+            scope.request_root = offset;
+        }
+        batch[0].parent = Some(0);
+        alternatives.push((if start == first { None } else { start }, offset));
+        scopes.extend(batch);
+    }
+    scopes[0].alternatives.insert(0, alternatives);
+    scopes[0].select_metadata();
+    Ok(scopes)
+}
+
+pub(super) fn public_root(scopes: &[Scope]) -> usize {
+    if scopes[0].spec.name == "#family" {
+        scopes[0].children[&0]
+    } else {
+        0
+    }
 }

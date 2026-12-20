@@ -532,7 +532,7 @@ fn deferred_nested_binding_in_explain_and_show() {
 }
 
 #[test]
-fn nested_named_rows_have_independent_price_inputs() {
+fn nested_named_rows_inherit_the_leaf_price_and_allow_independent_overrides() {
     let source = blend_order_source("share").replace("  -> with unit_price: 5", "");
     let engine = document::load_ok(source);
     let price = "mix.components.1.components.1.unit_price";
@@ -543,7 +543,9 @@ fn nested_named_rows_have_independent_price_inputs() {
         ])
     };
     let answer = evaluate(&engine, "blend_order", inputs());
-    assert_eq!(present_paths(&answer, "result_cost"), [price]);
+    assert_eq!(answer["result_cost"].format(), Some("765"));
+    let missing = evaluate(&engine, "blend_order", Data::new());
+    assert_eq!(present_paths(&missing, "result_cost"), ["leaf.unit_price"]);
     let mut supplied = inputs();
     supplied.insert(price, InputValue::Integer(5));
     let answer = evaluate(&engine, "blend_order", supplied);

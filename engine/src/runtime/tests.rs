@@ -434,6 +434,8 @@ fn tax_sources() -> Sources {
         program: annual(RETURN),
         messages: vec![],
         selection: 0,
+        selection_window: None,
+        inherited: Default::default(),
         definitions: vec![root, applied(), applied()],
         measures: vec![],
     }
@@ -594,6 +596,18 @@ fn portable_artifacts_require_compatibility_and_fresh_admission() {
     use serde_json::{json, Value};
     let bytes = taxes().into_bytes().expect("encode");
     let decode = |b: &[u8]| ExecutionPlan::from_bytes(b, bytes.len() * 2);
+    let fixed = decode(&bytes).expect("fixed-date artifact");
+    assert!(matches!(
+        fixed.evaluate_at(1, Input::default()),
+        Err(RequestError::Selection)
+    ));
+    let mut doc: Value = serde_json::from_slice(&bytes).expect("encoded program");
+    assert!(doc.get("selection_window").is_none());
+    doc["selection_window"] = json!([1, 2]);
+    assert!(matches!(
+        decode(&serde_json::to_vec(&doc).expect("invalid interval")),
+        Err(CodecError::Admission(LoadError::Representation(_)))
+    ));
     assert!(matches!(
         ExecutionPlan::from_bytes(&bytes, bytes.len() - 1),
         Err(CodecError::TooLarge)

@@ -44,17 +44,20 @@ def IntRep (z : I64) (n : Int) : Prop := z.val = n ∧ Exponent n
 /-- The values of the ids of a `Vec` of ids. -/
 def ids (v : alloc.vec.Vec Usize) : List Nat := v.val.map (·.val)
 
-/-- The set of definitions that a sorted `Vec` without duplicates stands for. -/
-def SetRep (v : alloc.vec.Vec Usize) (s : Finset Nat) : Prop :=
-  (ids v).Pairwise (· < ·) ∧ (∀ x ∈ ids v, x < nameLimit) ∧ s = (ids v).toFinset
+theorem wordLimit_usize : wordLimit = Usize.max + 1 := by
+  simp [wordLimit, Usize.max, Usize.numBits]
+
+theorem wordLimit_bits : wordLimit = 2 ^ Usize.numBits := by
+  simp [wordLimit, Usize.numBits]
 
 /-- The indices for the parts of an expression and for the binders around it: a sixteenth of those of
 the machine, since a place makes a cell for each of them. -/
 def partRoom : Nat := wordLimit / 16
 
-/-- The measures of a dimension are below this: below the limit of names and within a 128th of the
-indices. On a 64-bit machine it is the limit of names. A run stops before its first step when the
-program has more measures (`storage::measures_room`), so two dimensions merge in one vector. -/
+/-- The measures of a dimension are below this: below the limit of names
+and within a 128th of the indices. On a 64-bit machine it is the limit of names. `plan::room` stops
+when a type of the program names more, and a run stops before its first step when the program has more
+measures (`storage::measures_room`). -/
 def measureLimit : Nat := min nameLimit (measuresRoom + 1)
 
 theorem measureLimit_le : measureLimit ≤ nameLimit := Nat.min_le_left _ _
@@ -64,16 +67,21 @@ theorem lt_measureLimit {n : Nat} (h : n < nameLimit) (hr : n ≤ measuresRoom) 
   unfold measureLimit
   omega
 
-theorem measureLimit_of_platform64 (hp : Platform64) : measureLimit = nameLimit := by
-  have bits : System.Platform.numBits = 64 := hp
-  simp only [measureLimit, nameLimit, Usize.max, Usize.numBits, UScalarTy.numBits, bits]
-  omega
-
 /-- Two dimensions fit one vector. -/
 theorem measureLimit_twice : 2 * measureLimit < Usize.max := by
   have : 4294967295 ≤ Usize.max := by scalar_tac
   unfold measureLimit nameLimit
   omega
+
+theorem measureLimit_le_nodeLimit : measureLimit ≤ nodeLimit := by
+  unfold measureLimit nodeLimit nameLimit wordLimit
+  rcases System.Platform.numBits_eq with h | h <;>
+    simp [Usize.max, UScalarTy.numBits, Usize.numBits, h]
+
+/-- The set of definitions that a sorted `Vec` without duplicates stands for: definitions below
+`nodeLimit`, so that two sets fit one vector. -/
+def SetRep (v : alloc.vec.Vec Usize) (s : Finset Nat) : Prop :=
+  (ids v).Pairwise (· < ·) ∧ (∀ x ∈ ids v, x < nodeLimit) ∧ s = (ids v).toFinset
 
 /-- The dimension that a `Vec` of measures and exponents stands for: sorted by measure, no
 exponent zero, the exponents of an `i64`, the measures below `measureLimit`. -/
@@ -115,7 +123,7 @@ def ElemRep : ir.syntax.Elem → Elem → Prop
   | .Measure m, .measure n => MeasRep m n
   | .Range r, .range s => RangeOfRep r s
   | .Inst v, .inst s => SetRep v s
-  | .Row d, .row e => NatRep d e
+  | .Row d, .row e => d.val = e ∧ e < nodeLimit
   | _, _ => False
 
 def TyRep : ir.syntax.Ty → Ty → Prop

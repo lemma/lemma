@@ -450,7 +450,7 @@ mod tests {
             sizes: Vec::new(),
             unit_ranks: Vec::new(),
         };
-        Prepared::new(program, annotations)
+        Prepared::new(program, annotations).expect("BUG: the machine has room for the program")
     }
 
     /// The fold as it was: every step interns its accumulator.

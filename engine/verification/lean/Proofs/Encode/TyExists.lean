@@ -74,10 +74,12 @@ theorem encSet_ids {s : Finset ℕ} (hn : ∀ d ∈ s, d < nameLimit) (hc : s.ca
   intro a ha
   exact uz_val (hn a ((Finset.mem_sort _).mp ha))
 
-theorem setRep_enc {s : Finset ℕ} (hn : ∀ d ∈ s, d < nameLimit) (hc : s.card < nameLimit) :
-    SetRep (encSet s) s := by
+theorem setRep_enc {s : Finset ℕ} {B : ℕ} (hn : ∀ d ∈ s, d < nameLimit) (hc : s.card < nameLimit)
+    (hb : ∀ d ∈ s, d ≤ B) (hw : LabelRoom B) : SetRep (encSet s) s := by
   rw [SetRep, encSet_ids hn hc]
-  refine ⟨(Finset.sortedLT_sort s).pairwise, fun x hx => hn x ((Finset.mem_sort _).mp hx), ?_⟩
+  refine ⟨(Finset.sortedLT_sort s).pairwise, fun x hx => ?_, ?_⟩
+  · have hx := (Finset.mem_sort _).mp hx
+    exact (hw x (hb x hx) (hn x hx)).trans_le measureLimit_le_nodeLimit
   exact (Finset.sort_toFinset s _).symm
 
 /-- The dimension as a `Vec` of measures and exponents. -/
@@ -105,8 +107,9 @@ theorem find_enc (l : List ℕ) (hl : ∀ x ∈ l, x < nameLimit) (f : ℕ → I
     · subst h; simp [hx]
     · simp [hx, h, ih']
 
-theorem dimRep_enc {d : Dimension} (hn : ∀ m ∈ d.support, m < nameLimit) (hf : d.Fits64)
-    (hc : d.support.card < nameLimit) (hw : measureLimit = nameLimit) : DimRep (encDim d) d := by
+theorem dimRep_enc {d : Dimension} {B : ℕ} (hn : ∀ m ∈ d.support, m < nameLimit) (hf : d.Fits64)
+    (hc : d.support.card < nameLimit) (hb : ∀ m ∈ d.support, m ≤ B) (hw : LabelRoom B) :
+    DimRep (encDim d) d := by
   have hl : ((d.support.sort (· ≤ ·)).map fun m => (uz m, iz (d m))).length < nameLimit := by
     simpa using hc
   have hmem : ∀ m ∈ d.support.sort (· ≤ ·), m < nameLimit := fun m hm =>
@@ -125,7 +128,9 @@ theorem dimRep_enc {d : Dimension} (hn : ∀ m ∈ d.support, m < nameLimit) (hf
     exact (Finset.sortedLT_sort d.support).pairwise
   · intro p hp
     obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hp
-    refine ⟨by rw [uz_val (hmem m hm), hw]; exact hmem m hm, ?_⟩
+    refine ⟨by
+      rw [uz_val (hmem m hm)]
+      exact hw m (hb m ((Finset.mem_sort _).mp hm)) (hmem m hm), ?_⟩
     rw [iz_val (hf m)]
     exact Finsupp.mem_support_iff.mp ((Finset.mem_sort _).mp hm)
   · intro m
@@ -186,55 +191,55 @@ noncomputable def encTy : Ty → ir.syntax.Ty
   | .list e => .List (encElem e)
   | .keyed s ps => .Keyed (encSet s) (vecOf (ps.map encKeyPart))
 
-theorem measRep_enc {m : Meas} (hn : m.Named) (hc : m.Counted) (hw : measureLimit = nameLimit) :
+theorem measRep_enc {m : Meas} {B : ℕ} (hn : m.Named) (hc : m.Counted) (hb : m.Below B) (hw : LabelRoom B) :
     MeasRep (encMeas m) m := by
   cases m with
   | ratio => exact trivial
-  | dimension d => exact dimRep_enc hn.1 hn.2 hc hw
+  | dimension d => exact dimRep_enc hn.1 hn.2 hc hb hw
 
-theorem rangeOfRep_enc {r : RangeOf} (hn : r.Named) (hc : r.Counted)
-    (hw : measureLimit = nameLimit) :
+theorem rangeOfRep_enc {r : RangeOf} {B : ℕ} (hn : r.Named) (hc : r.Counted)
+    (hb : r.Below B) (hw : LabelRoom B) :
     RangeOfRep (encRangeOf r) r := by
   cases r with
   | number => exact trivial
-  | measure m => exact measRep_enc hn hc hw
+  | measure m => exact measRep_enc hn hc hb hw
 
-theorem partRep_enc {p : Part} (hn : p.Named) (hc : p.Counted) (hw : measureLimit = nameLimit) :
+theorem partRep_enc {p : Part} {B : ℕ} (hn : p.Named) (hc : p.Counted) (hb : p.Below B) (hw : LabelRoom B) :
     PartRep (encPart p) p := by
   cases p with
   | boolean => exact trivial
   | number => exact trivial
   | text => exact trivial
-  | measure m => exact measRep_enc hn hc hw
+  | measure m => exact measRep_enc hn hc hb hw
 
-theorem keyPartRep_enc {p : KeyPart} (hn : p.Named) (hc : p.Counted)
-    (hw : measureLimit = nameLimit) :
+theorem keyPartRep_enc {p : KeyPart} {B : ℕ} (hn : p.Named) (hc : p.Counted)
+    (hb : p.Below B) (hw : LabelRoom B) :
     KeyPartRep (encKeyPart p) p := by
   cases p with
-  | plain h => exact partRep_enc hn hc hw
-  | range h => exact partRep_enc hn hc hw
+  | plain h => exact partRep_enc hn hc hb hw
+  | range h => exact partRep_enc hn hc hb hw
 
-theorem elemRep_enc {e : Elem} (hn : e.Named) (hc : e.Counted) (hw : measureLimit = nameLimit) :
+theorem elemRep_enc {e : Elem} {B : ℕ} (hn : e.Named) (hc : e.Counted) (hb : e.Below B) (hw : LabelRoom B) :
     ElemRep (encElem e) e := by
   cases e with
   | boolean => exact trivial
   | number => exact trivial
   | text => exact trivial
-  | measure m => exact measRep_enc hn hc hw
-  | range r => exact rangeOfRep_enc hn hc hw
-  | inst s => exact setRep_enc hn hc
-  | row d => exact uz_natRep hn
+  | measure m => exact measRep_enc hn hc hb hw
+  | range r => exact rangeOfRep_enc hn hc hb hw
+  | inst s => exact setRep_enc hn hc hb hw
+  | row d => exact ⟨uz_val hn, (hw d hb hn).trans_le measureLimit_le_nodeLimit⟩
 
-theorem tyRep_enc {t : Ty} (hn : t.Named) (hc : t.Counted) (hw : measureLimit = nameLimit) :
+theorem tyRep_enc {t : Ty} {B : ℕ} (hn : t.Named) (hc : t.Counted) (hb : t.Below B) (hw : LabelRoom B) :
     TyRep (encTy t) t := by
   cases t with
-  | elem e => exact elemRep_enc hn hc hw
-  | list e => exact elemRep_enc hn hc hw
+  | elem e => exact elemRep_enc hn hc hb hw
+  | list e => exact elemRep_enc hn hc hb hw
   | keyed s ps =>
     obtain ⟨hn1, hn2⟩ := hn
     obtain ⟨hc1, hc2, hc3⟩ := hc
-    refine ⟨setRep_enc hn1 hc1, ?_⟩
+    refine ⟨setRep_enc hn1 hc1 hb.1 hw, ?_⟩
     rw [vecOf_val (by simpa using hc2)]
-    exact forall₂_enc fun p hp => keyPartRep_enc (hn2 p hp) (hc3 p hp) hw
+    exact forall₂_enc fun p hp => keyPartRep_enc (hn2 p hp) (hc3 p hp) (hb.2 p hp) hw
 
 end Lemma.Link.Encode

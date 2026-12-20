@@ -71,7 +71,7 @@ theorem no_instances_spec (A : At nodes c (wide c) R E id.val π pi W heap ps) {
   exact A.ok ⟨(Grew.refl A.known.wf).mono (by omega), .refl W, no_walk h hno hl⟩
 
 /-- **`World::app_step`**: the walk along the key `P` with the application `n` after it. -/
-theorem app_step_spec (hS : Setup c c.ann) (hrep : c.Representable)
+theorem app_step_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (hfit : Fit heap 64)
     (hnl : ¬ LeafW (c.widening c.ann) π) {k n : Usize} {nl : Nat} (hn : NatRep n nl) {P : Key}
     {wk : eval.query.world.Walk} (hk : W.walks.val[k.val]? = some wk)
@@ -293,7 +293,7 @@ def RowsTyped (c : Ctx) (K : Key) : Prop :=
 
 /-- **`World::walk_step`**: from the walk `k` along the key `P` of the path `before` the walk along
 the key with the part `g` after it. -/
-theorem walk_step_spec (hS : Setup c c.ann) (hrep : c.Representable)
+theorem walk_step_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (hfit : Fit heap 16)
     (hnl : ¬ LeafW (c.widening c.ann) π) {wps : List Usize}
     (HW : WalksRep nodes heap ps W.ways (c.widening c.ann) W.walk_index W.walks.val wps)

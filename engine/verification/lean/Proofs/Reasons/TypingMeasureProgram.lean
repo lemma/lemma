@@ -10,12 +10,13 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma Lemma.Ir Lemma.Proofs
 namespace Lemma.Link
 
 theorem programPiece_proof : ProgramPiece := by
-  intro dd P A rep hP hA out hout
+  intro dd P A rep hP hA dataRoom out hout
   have hin : PlanInputs dd.program dd.annotations P A :=
-    ⟨rep.1, rep.2.1, rep.2.2.1, rep.2.2.2.1, hP, hA⟩
-  have hmax := Lemma.Link.Meas.dim_usize_max hP.1
+    ⟨rep.1, rep.2.1, rep.2.2.1, rep.2.2.2.1, hP, hA, dataRoom⟩
+  have hmax := nodeLimit_room.1
+  have large := nodeLimit_large
   have hroom : out.val.length < Usize.max := by
-    unfold tyRoomIn at hout; rw [hmax]; omega
+    unfold tyRoomIn at hout; omega
   obtain ⟨b, hb, hbi⟩ := Decide.programRootOk_proof dd.program dd.annotations P A hin
   unfold plan.typing_reasons.program_reasons
   rw [hb]
@@ -43,5 +44,5 @@ theorem programPiece_proof : ProgramPiece := by
   · have := tyAre_cond plan.reports.Spot.Program (TyF P A .program) plan.reports.Reason.RootOutOfRange
       .rootOutOfRange trivial hF (!b) (¬ b = true) (by cases b <;> simp)
     exact this.congr (fun c => by rw [hQ c])
-  · unfold tyRoomNew; split <;> simp
+  · unfold tyRoomNew; split <;> simp; omega
 end Lemma.Link

@@ -58,10 +58,10 @@ def NTPost (P : Program) (dl : Nat) (e : Expr) (a : Ann)
 theorem noTypeSpec_proof : NoTypeSpec := by
   intro rp ra P A d root dl e a hI hd hdl hE hfit hsz hnot
   suffices h : Spec' (plan.typing_reasons.no_type_paths rp d root) (NTPost P dl e a) from h
-  have hp64 : Platform64 := hI.2.2.2.2.1.1
-  have hmax := Lemma.Link.Meas.dim_usize_max hp64
+  have hmax := nodeLimit_room.1
+  have large := nodeLimit_large
   have hW := walkTheory P
-  have hcl := (tyDec_tmNeeds hp64).types.cloneTy
+  have hcl := tyDec_tmNeeds.types.cloneTy
   let rootI : TItem := ⟨e, a, ⟨dl, []⟩, true⟩
   have hroot : TRootOk P rootI :=
     ⟨(fun T hT => nomatch hT), rfl, hfit, hnot⟩
@@ -73,7 +73,7 @@ theorem noTypeSpec_proof : NoTypeSpec := by
   refine Spec'.bind (Spec'.push (alloc.vec.Vec.new plan.typing_reasons.Pending)
     ({ expr := root, binders := alloc.vec.Vec.new ir.syntax.Ty,
        path := alloc.vec.Vec.new Usize, alive := true } : plan.typing_reasons.Pending)
-    (by simp [alloc.vec.Vec.new, hmax])) ?_
+    (by simp [alloc.vec.Vec.new]; omega)) ?_
   intro stack0 hstack0
   unfold plan.typing_reasons.no_type_paths_loop
   have hstk : List.Forall₂ (PendRep rp dl) stack0.val [(rootI, [])] := by
@@ -107,7 +107,7 @@ theorem noTypeSpec_proof : NoTypeSpec := by
       have hok := hW.ok rootI L next.val hroot hinv (it, ns) hmem
       have hF := itF_of_ok hok hsz (rfl : rootI.Γ.definition = dl)
       have hroomL := hW.room rootI L next.val (it, ns) hinv hit0
-      have hnl : a.size < Usize.max := by unfold nameLimit at hsz; omega
+      have hnl : a.size < Usize.max := by have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega
       have hroom : stack.val.length + (TItem.kidItems P (it, ns)).length < Usize.max := by
         have : rootI.a.size = a.size := rfl
         omega
@@ -151,7 +151,7 @@ theorem noTypeSpec_proof : NoTypeSpec := by
             (List.getElem?_eq_some_iff.mp hn).2
           rw [Lemma.Link.Meas.vindex_eq rp.exprs.nodes _ hexl, hn']
           simp only [bind_ok]
-          have hbl : it.Γ.binders.length < nameLimit := by have := hF.bl; omega
+          have hbl : it.Γ.binders.length < nodeLimit := by have := hF.bl; omega
           have hsec : Spec' (if stack.val[next.val].alive = true then (do
                 let b1 ← plan.typing_reasons.name_used rp d
                   (alloc.vec.Vec.deref stack.val[next.val].binders) n

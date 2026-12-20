@@ -68,7 +68,7 @@ variable {c : Ctx} {π : Place}
 
 /-- What bounds the sizes of `must` of the place of an entry. -/
 theorem cutEnv {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {es : List Entry} {e : Entry}
-    (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Representable) (hδ : c.δ = δRust)
+    (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Fits) (hδ : c.δ = δRust)
     (G : Place → Prop) :
     CutEnv nodes c c.rowDepth ⟨capsOf (bare c) (c.possible c.ann) e.place.frame.start, ctx, e.place.frame.start,
       c.possible c.ann, G⟩ ((c.possible c.ann).places c.ann e.place.frame.start)

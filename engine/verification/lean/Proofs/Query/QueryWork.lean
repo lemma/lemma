@@ -149,7 +149,7 @@ theorem queryWork_holds : QueryWork fun c _ π => queryCost c π := by
     wideEnv hS hin.representable hin.precision (seen_wide wide_table) (bounds (countable_wide hS π.frame))
       capsOf_caps (junctions_within _ _) fun k rv h => Ctx.le_values hfin ReqVal.cost h
   have hU : UnitsCap ctx U := fun d l =>
-    nameable_units_size (RoomUnit.vEnv_of_rep hctx hwf hin.representable) d l
+    nameable_units_size (RoomUnit.vEnv_of_rep hctx hwf hin.representable hS.planned.hshaped) d l
   have hm : Late.MadeP (wide c) c.ann S π := by
     obtain ⟨e, he, rfl⟩ := hin.entry
     exact ⟨wide_good (QueryDepthW.Rank.answer_good_widening hS _ hT e he),

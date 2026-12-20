@@ -188,8 +188,8 @@ theorem ac_bfs_loop {n : Nat} {S : Nat → List Nat} (successors : Slice (alloc.
     plan.scope.reached_loop1 successors seen stack next ⦃ r =>
       Lemma.Machine.History (reachBody successors) (fun q _ => ReachPending n S start q)
         (seen,stack,next) r ∧
-      r.val.length = n ∧
-      ∀ y, y < n → (r.val[y]? = some true ↔ Relation.TransGen (fun a b => b ∈ S a) start.val y) ⦄ := by
+      r.1.val.length = n ∧ r.2.val.length ≤ n ∧
+      ∀ y, y < n → (r.1.val[y]? = some true ↔ Relation.TransGen (fun a b => b ∈ S a) start.val y) ⦄ := by
   unfold plan.scope.reached_loop1
   apply QueryWorld.invariantHistory
     (measure := fun (q : alloc.vec.Vec Bool × alloc.vec.Vec Usize × Usize) => n - q.2.2.val)
@@ -249,14 +249,14 @@ theorem ac_bfs_loop {n : Nat} {S : Nat → List Nat} (successors : Slice (alloc.
           obtain ⟨i, hbi⟩ := List.mem_iff_getElem?.mp ih
           have hi' := (List.getElem?_eq_some_iff.mp hbi).1
           exact hC i (by rw [hjeq]; simpa using hi') b hbi c hz
-      refine ⟨hi.1, ?_⟩
+      refine ⟨hi.1, hlenstk, ?_⟩
       intro y hyn
       rw [(hi.2.2.2 y hyn)]
       exact ⟨hB y, hcomp y⟩
   · exact ⟨hnext, hinv, h1, h2, h3⟩
 
 def ReachTrace (successors : Slice (alloc.vec.Vec Usize)) (n : Nat) (S : Nat → List Nat)
-    (start : Usize) (out : alloc.vec.Vec Bool) : Prop :=
+    (start : Usize) (out : alloc.vec.Vec Bool × alloc.vec.Vec Usize) : Prop :=
   ∃ seen first stack,
     plan.scope.reached_loop0 successors (alloc.vec.Vec.new Bool) 0#usize = ok seen ∧
     seen.val.length = n ∧
@@ -269,10 +269,25 @@ theorem ac_reached_history {n : Nat} {S : Nat → List Nat} (successors : Slice 
     (hs : successors.val.length = n)
     (hSucc : ∀ d, d < n → ∃ w, successors.val[d]? = some w ∧ w.val.map (·.val) = S d)
     (hSn : ∀ d, d < n → ∀ y ∈ S d, y < n) (start : Usize) (hstart : start.val < n) :
-    plan.scope.reached successors start ⦃ r =>
-      ReachTrace successors n S start r ∧ r.val.length = n ∧
-      ∀ y, y < n → (r.val[y]? = some true ↔ Relation.TransGen (fun a b => b ∈ S a) start.val y) ⦄ := by
+    ∀ marks queue, plan.scope.reached successors start marks queue ⦃ r =>
+      ReachTrace successors n S start r ∧ r.1.val.length = n ∧ r.2.val.length ≤ n ∧
+      ∀ y, y < n → (r.1.val[y]? = some true ↔ Relation.TransGen (fun a b => b ∈ S a) start.val y) ⦄ := by
+  intro marks queue
   unfold plan.scope.reached
+  simp only [plan.scope.reset]
+  obtain ⟨empty,reset,eq⟩ := Lemma.Proofs.spec_imp_exists
+    (alloc.vec.Vec.resize_spec core.clone.CloneBool marks 0#usize false (by rfl))
+  obtain ⟨emptyQueue,resetQueue,eqQueue⟩ := Lemma.Proofs.spec_imp_exists
+    (alloc.vec.Vec.resize_spec core.clone.CloneUsize queue 0#usize 0#usize (by rfl))
+  have e : empty = alloc.vec.Vec.new Bool := by
+    apply alloc.vec.Vec.ext
+    apply List.eq_nil_of_length_eq_zero
+    simp [eq,List.resize_length]
+  have q : emptyQueue = alloc.vec.Vec.new Usize := by
+    apply alloc.vec.Vec.ext
+    apply List.eq_nil_of_length_eq_zero
+    simp [eqQueue,List.resize_length]
+  rw [reset,bind_ok,resetQueue,bind_ok,e,q]
   have hseen0 := ac_seen_loop successors (alloc.vec.Vec.new Bool) 0#usize (by simp)
     (by simp [alloc.vec.Vec.new])
   step with QueryWorld.with_call hseen0 as ⟨seen, initial, hseen⟩
@@ -299,9 +314,10 @@ theorem ac_reached {n : Nat} {S : Nat → List Nat} (successors : Slice (alloc.v
     (hs : successors.val.length = n)
     (hSucc : ∀ d, d < n → ∃ w, successors.val[d]? = some w ∧ w.val.map (·.val) = S d)
     (hSn : ∀ d, d < n → ∀ y ∈ S d, y < n) (start : Usize) (hstart : start.val < n) :
-    plan.scope.reached successors start ⦃ r =>
-      r.val.length = n ∧
-      ∀ y, y < n → (r.val[y]? = some true ↔ Relation.TransGen (fun a b => b ∈ S a) start.val y) ⦄ := by
-  exact spec_mono (ac_reached_history successors hs hSucc hSn start hstart) (fun _ h => h.2)
+    ∀ marks queue, plan.scope.reached successors start marks queue ⦃ r =>
+      r.1.val.length = n ∧ r.2.val.length ≤ n ∧
+      ∀ y, y < n → (r.1.val[y]? = some true ↔ Relation.TransGen (fun a b => b ∈ S a) start.val y) ⦄ := by
+  intro marks queue
+  exact spec_mono (ac_reached_history successors hs hSucc hSn start hstart marks queue) (fun _ h => h.2)
 
 end Lemma.Link

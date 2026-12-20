@@ -152,9 +152,8 @@ theorem size_mismatch_spec {rp : ir.program.Program} {ra : ir.annotations.Annota
     plan.typing_reasons.size_mismatch rp d want rows ⦃ b =>
       b = true ↔ ∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
         (Typed.Has P ⟨dl, []⟩ r.size ∧ ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml)) ⦄ := by
-  have hp64 : Platform64 := hI.2.2.2.2.1.1
-  have hNd := tyDec_tmNeeds hp64
-  have hA : Annotations.Representable P A := hI.2.2.2.2.2
+  have hNd := tyDec_tmNeeds
+  have hA : Annotations.Fits P A := hI.2.2.2.2.2.1
   unfold plan.typing_reasons.size_mismatch
   unfold plan.typing_reasons.size_mismatch_loop
   have hwf0 : Scope.WF P ⟨dl, []⟩ := fun T hT => nomatch hT
@@ -180,12 +179,12 @@ theorem size_mismatch_spec {rp : ir.program.Program} {ra : ir.annotations.Annota
       have hmem1 : t ∈ D.tables := List.mem_of_getElem? ht
       have hmem2 : r ∈ t.rows := List.mem_of_getElem? hr
       have hfitr := hfit t hmem1 hmm r hmem2 hn
-      have hszr : (A.size dl ml ul).size < nameLimit := by
+      have hszr : (A.size dl ml ul).size < nodeLimit := by
         have := size_tree_lt hA hD hmem1 hmem2
         rw [hmm, hn] at this; exact this
       have hE : ExprRep rp.exprs.nodes.val rr.size.val r.size := hrrp.2
       obtain ⟨o, ho, hnone, hsome⟩ := least_type_none hI _ _ hwf0 hs0 hE ⟨_, hfitr, hszr⟩
-        (by unfold nameLimit; simp)
+        (by have hnl := nodeLimit_large; simp; omega)
       rw [ho]
       simp only [bind_ok]
       rw [hmm] at *

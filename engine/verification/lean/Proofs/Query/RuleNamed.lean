@@ -28,7 +28,7 @@ variable {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {R E : Place 
 
 /-- Whether the value supplied for a `given` has the shape of the member, with what following its
 paths gives. -/
-theorem shape_at (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem shape_at (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (A : At nodes c w R E id.val π pi W heap ps) {frame : Usize} {Φ : Frame}
     (hf : FrameRep nodes heap frame.val Φ) {l : Usize} {D : Definition} {m : MemberDecl}
     (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l.val = some m)
@@ -39,7 +39,7 @@ theorem shape_at (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
       (b = true ↔ Shape c Φ.instance.definition l.val m.ty RV) := by
   obtain ⟨memo, -, hm0, hmi⟩ := spec_imp_exists MemoSpec.new_spec
   have hE : StepEnvCore W.ctx heap c memo [] :=
-    ⟨A.ctxRep hS, A.known.core.wfCtx, .of_representable hrep, hδ, hS.setup,
+    ⟨A.ctxRep hS, A.known.core.wfCtx, .of_fits hrep, hδ, hS.setup,
       ⟨by rw [hm0]; exact .nil, hmi⟩, by simp [MemoOk]⟩
   have hN := A.known.core.nodesEq
   refine Machine.shape_of_member_ok hE (by rw [hN]; exact hf) rfl hD hm hRV
@@ -66,7 +66,7 @@ theorem At.followed (A : At nodes c w R E id.val π pi W heap ps) {heap' : eval.
   exact ⟨M, A.next M (A.known.move M A.known.wanted fun _ h => Or.inl h)⟩
 
 /-- **`paths::follow_alone`** at a `given` that no argument binds and the request supplies. -/
-theorem At.follow (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust) {Φ : Frame} {u : Usize}
+theorem At.follow (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) {Φ : Frame} {u : Usize}
     {fb : Option Expr} (hπ : π = ⟨Φ, .given u.val fb⟩)
     (A : At nodes c w R E id.val π pi W heap ps)
     (hb : Φ.instance.argument u.val = none) {rv : Usize} {RV : ReqVal}
@@ -116,7 +116,7 @@ theorem named_by_other {n : ir.program.Node} (hn : W.ctx.program.exprs.nodes.val
 
 /-- **`World::named_by`**: what is known of the paths that the value supplied for a `given` names,
 and the ways of what reading its units reads (`SupRead`). -/
-theorem named_by_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem named_by_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit heap 0) :
     eval.query.world.World.named_by W heap pi ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2 fun t ps' =>

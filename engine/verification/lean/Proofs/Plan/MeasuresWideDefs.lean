@@ -47,13 +47,6 @@ theorem DimRoom.of_room {n : Nat} (h : n < Ir.nameLimit) (hr : n ≤ measuresRoo
     simp [wideLimbs, Usize.max, Usize.numBits, UScalarTy.numBits, bits]
     omega
 
-theorem DimRoom.of_wide {n : Nat} (hp : Ir.Platform64) (h : n < Ir.nameLimit) : DimRoom n := by
-  have bits : System.Platform.numBits = 64 := hp
-  have hm : n ≤ measureLimit := by rw [measureLimit_of_platform64 hp]; exact h.le
-  unfold Ir.nameLimit at h
-  refine ⟨?_, ?_, hm⟩ <;>
-    simp [wideLimbs, Usize.max, Usize.numBits, UScalarTy.numBits, bits] <;> omega
-
 /-- A well formed `WideDim` of measures below `n`: the measures strictly increase, every exponent has
 well formed limbs, is not zero, and has magnitude at most `B`. -/
 def WDimOk (n B : Nat) (l : List (Usize × plan.measures.Wide)) : Prop :=

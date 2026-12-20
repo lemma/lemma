@@ -50,8 +50,7 @@ noncomputable def onTotal {α β : Type} (work : Nat) (c : Ctx) (π : Place)
   | none => .broken
   | some d =>
     match runCtx d with
-    | none => .broken
-    | some ctx =>
+    | some (.Ok ctx) =>
       match okOpt (eval.total ctx d.heap) with
       | some (.Ok m, h1) =>
         open Classical in
@@ -59,6 +58,7 @@ noncomputable def onTotal {α β : Type} (work : Nat) (c : Ctx) (π : Place)
           runStop work (run ctx h1 m hp.choose.place) f
         else .broken
       | _ => .broken
+    | _ => .broken
 
 /-- `query` of the Rust: on the place of the answer of `total` that stands for the place, in the heap
 that `total` returns. -/
@@ -85,8 +85,8 @@ Rust decides, for the work of the calls. -/
 noncomputable def rustFunctions (W : Works) : Functions where
   precision := δRust
   machine := rustMachine
-  plan := rustPlan
-  lists := rustLists
+  plan := rustPlan W
+  lists := rustLists W
   intake := rustIntake W
   eval := fun c _ => rustAnswer W eval.eval EvalLaw c
   sweep := fun c _ => rustAnswer W eval.sweep SweepLaw c
@@ -104,7 +104,7 @@ def QueryRefines (W : Works) : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry)
     (place : eval.outcome.Place) (π : Place),
-    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap c heap → c.Representable → c.δ = δRust →
+    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap c heap → c.Fits → c.δ = δRust →
     Setup c c.ann →
     eval.total ctx heap = .ok (.Ok memo, heap1) → WfHeap ctx.program.exprs.nodes.val heap1 →
     MemoRep c ctx.program.exprs.nodes.val heap1 memo es →
@@ -121,7 +121,7 @@ def MustRefines (W : Works) : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry)
     (place : eval.outcome.Place) (π : Place),
-    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap c heap → c.Representable → c.δ = δRust →
+    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap c heap → c.Fits → c.δ = δRust →
     Setup c c.ann →
     eval.total ctx heap = .ok (.Ok memo, heap1) → WfHeap ctx.program.exprs.nodes.val heap1 →
     MemoRep c ctx.program.exprs.nodes.val heap1 memo es →

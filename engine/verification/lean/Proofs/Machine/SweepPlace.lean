@@ -58,11 +58,12 @@ theorem sweep_place_spec (named : NamedModel) {ctx : eval.context.Ctx}
     obtain ⟨e, he, hep⟩ := hEL π0 (Swept.mono hle0 hswept)
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
     exact ⟨i, e, hi, hep⟩
-  have hmax := usizeMax_of henv.2.2.1
+  have hmax : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   have hmem : ∀ D ∈ c.prog.definitions, D.members.length + 2 ≤ Usize.max / 2 := by
     intro D hD
-    have := (henv.2.2.1.1.2.2.1.2.2.2.1 D hD).1
-    unfold nameLimit at this
+    have space := henv.2.2.1.1.items
+    have members : D.members.length ≤ c.prog.memberCount :=
+      List.le_sum_of_mem (List.mem_map.mpr ⟨D, hD, rfl⟩)
     omega
   unfold eval.machine.sweep_place
   obtain ⟨⟨res, heap1, memo1, trail1⟩, call, post⟩ := spec_imp_exists

@@ -29,7 +29,7 @@ structure QueryInputs (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
   rep : CtxRep ctx heap c
   wf : WfCtx ctx heap
   small : CellsSmall heap
-  representable : c.Representable
+  representable : c.Fits
   precision : c.δ = δRust
   setup : Setup c c.ann
   memo : MemoRep c ctx.program.exprs.nodes.val heap memo es

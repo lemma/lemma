@@ -3,6 +3,7 @@
 //! the first entry of its key. A key with fewer parts has 0 in the parts it lacks.
 
 use crate::eval::heap::{empty_slot, mix};
+use crate::eval::storage::{reserve, Stop, Storage};
 
 /// An entry: a key and its value.
 #[derive(Clone, Copy)]
@@ -34,6 +35,21 @@ impl KeyTable {
             entries: Vec::new(),
             slots: vec![0; 16],
         }
+    }
+
+    /// Reserve once for a bounded sequence of insertions. The caller has
+    /// checked room for both the entries and the half-full index.
+    pub(crate) fn try_empty<M: Storage>(members: usize, host: &mut M) -> Result<Self, Stop> {
+        let mut entries = Vec::new();
+        let mut slots = Vec::new();
+        reserve(host, &mut entries, members)?;
+        // A nonempty index keeps lookup defined even for an empty table.
+        let count = 2 * members + 1;
+        reserve(host, &mut slots, count)?;
+        while slots.len() < count {
+            slots.push(0);
+        }
+        Ok(KeyTable { entries, slots })
     }
 
     /// The index of the entry of a key.

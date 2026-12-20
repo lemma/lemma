@@ -18,7 +18,7 @@ open Lemma.Ir Lemma.Proofs
 theorem rr_ranked_from_loop (hL : Decide.leastType) (hTy : Decide.typedAs)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) (Γ0 : Scope) (ops0 : List (Nat × Nat))
-    (e0 : Expr) (x0 : Ann) (N : Nat) (hN : N < nameLimit) (stack0 : alloc.vec.Vec plan.ranking.Item)
+    (e0 : Expr) (x0 : Ann) (N : Nat) (hN : N < nodeLimit) (stack0 : alloc.vec.Vec plan.ranking.Item)
     (next0 : Usize) (L0 : List RkI) (hnext0 : next0.val ≤ stack0.val.length)
     (hL0 : List.Forall₂ (RkItemRep P rp ra) (stack0.val.drop next0.val) L0)
     (hres0 : Ranked P A Γ0 ops0 e0 x0 ↔ ∀ p ∈ L0, Ranked P A p.Γ p.ops p.e p.a)
@@ -26,7 +26,7 @@ theorem rr_ranked_from_loop (hL : Decide.leastType) (hTy : Decide.typedAs)
     (hb0 : ∀ p ∈ L0, p.Γ.binders.length + p.t.size ≤ N ∧ p.ops.length + p.t.size ≤ N) :
     plan.ranking_reasons.ranked_from_loop rp ra stack0 next0 true ⦃ r =>
       r = true ↔ Ranked P A Γ0 ops0 e0 x0 ⦄ := by
-  have h2 := rk_two_nameLimit_lt hin
+  have h2 := nodeLimit_room.1
   unfold plan.ranking_reasons.ranked_from_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec plan.ranking.Item × Usize × Bool) =>
@@ -114,7 +114,7 @@ theorem rr_ranked_from (hL : Decide.leastType) (hTy : Decide.typedAs)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) {item : plan.ranking.Item} {L : RkI}
     (hit : RkItemRep P rp ra item L)
-    (hb : L.Γ.binders.length + L.t.size < nameLimit) (ho : L.ops.length + L.t.size < nameLimit) :
+    (hb : L.Γ.binders.length + L.t.size < nodeLimit) (ho : L.ops.length + L.t.size < nodeLimit) :
     plan.ranking_reasons.ranked_from rp ra item ⦃ r =>
       r = true ↔ Ranked P A L.Γ L.ops L.e L.a ⦄ := by
   unfold plan.ranking_reasons.ranked_from

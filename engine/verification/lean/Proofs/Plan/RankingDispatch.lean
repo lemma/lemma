@@ -27,8 +27,8 @@ theorem rk_check_other (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Progr
     (hpids : parts.val.map (·.val) = nodeParts node)
     (hplain : ¬ L.e.Plain) (hbody : L.e.bodyOp? = none)
     (stack : alloc.vec.Vec plan.ranking.Item)
-    (hS : stack.val.length + L.t.size ≤ Usize.max) (hbn : L.Γ.binders.length < nameLimit) :
-    plan.ranking.check_other rp ra item node parts stack ⦃ r => RkStep P A rp ra item L stack r ⦄ := by
+    (hS : stack.val.length + L.t.size ≤ Usize.max) (hbn : L.Γ.binders.length < nodeLimit) :
+    plan.ranking.check_other rp ra item node stack ⦃ r => RkStep P A rp ra item L stack r ⦄ := by
   have hwfn := hin.2.1.1.1
   have hlt : ∀ y ∈ parts.val, y.val < item.expr.val := by
     intro y hy
@@ -66,13 +66,13 @@ theorem rk_check_other (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Progr
   | self h' => exact absurd (by simp [Expr.Plain]) hplain
   | «name» h' hl =>
     rw [h'] at hn; cases hn
-    exact rk_check_name hAll hit _ _ hl hLe parts stack
+    exact rk_check_name hAll hit _ _ hl hLe stack
   | binder h' hk =>
     rw [h'] at hn; cases hn
-    exact rk_check_binder hit _ _ hk hLe parts stack
+    exact rk_check_binder hit _ _ hk hLe stack
   | project h' he hl hs ht =>
     rw [h'] at hn; cases hn
-    exact rk_check_project hTy hin hAll hit _ _ _ _ _ _ _ _ hLe he hl hs parts hparts hlt stack hcap hbn
+    exact rk_check_project hTy hin hAll hit _ _ _ _ _ _ _ _ hLe he hl hs parts hpids hparts hlt stack hcap hbn
   | @apply _ d n args dl nl ars h' hd hn' ha =>
     rw [h'] at hn; cases hn
     have hlt' : ∀ y ∈ args.val.map (·.expr), y.val < item.expr.val := by
@@ -83,10 +83,10 @@ theorem rk_check_other (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Progr
       have := congrArg List.length hpids
       simp [nodeParts] at this
       omega
-    exact rk_check_apply hin hAll hit d n args dl nl ars hLe hd ha parts hlt' stack hlen
+    exact rk_check_apply hin hAll hit d n args dl nl ars hLe hd ha hlt' stack hlen
   | unit h' hf =>
     rw [h'] at hn; cases hn
-    exact rk_check_unit hL hin hAll hit _ _ hLe hf parts hparts hlt stack hcap hbn
+    exact rk_check_unit hL hin hAll hit _ _ hLe hf parts hpids hparts hlt stack hcap hbn
   | prim h' he => exact absurd (by simp [Expr.Plain]) hplain
   | range h' hx hy => exact absurd (by simp [Expr.Plain]) hplain
   | lower h' hx => exact absurd (by simp [Expr.Plain]) hplain
@@ -115,14 +115,14 @@ theorem rk_check_other (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Progr
     obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
     rw [hi]
     simp only [bind_ok]
-    exact rk_check_keyed hL hin hAll hit _ _ (Or.inl hLe) hx parts hparts hlt stack hcap hbn
+    exact rk_check_keyed hL hin hAll hit _ _ (Or.inl hLe) hx _ parts hpids hparts hlt stack hcap hbn
   | index h' hx =>
     rw [h'] at hn; cases hn
     unfold plan.ranking.check_other
     obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
     rw [hi]
     simp only [bind_ok]
-    exact rk_check_keyed hL hin hAll hit _ _ (Or.inr hLe) hx parts hparts hlt stack hcap hbn
+    exact rk_check_keyed hL hin hAll hit _ _ (Or.inr hLe) hx _ parts hpids hparts hlt stack hcap hbn
   | lookup h' hx he => exact absurd (by simp [Expr.Plain]) hplain
   | sizeOf h' hm hu => exact absurd (by simp [Expr.Plain]) hplain
 
@@ -130,24 +130,22 @@ theorem rk_check (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Program} {A
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} (hin : PlanInputs rp ra P A)
     (hAll : AnnRepAll ra A) {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L)
     (stack : alloc.vec.Vec plan.ranking.Item) (hS : stack.val.length + L.t.size ≤ Usize.max)
-    (hbn : L.Γ.binders.length + L.t.size < nameLimit) (hon : L.ops.length + L.t.size < nameLimit) :
+    (hbn : L.Γ.binders.length + L.t.size < nodeLimit) (hon : L.ops.length + L.t.size < nodeLimit) :
     plan.ranking.check rp ra item stack ⦃ r => RkStep P A rp ra item L stack r ⦄ := by
-  have hbig := rk_nameLimit_lt hin
+  have hbig := nodeLimit_room.1
   unfold plan.ranking.check
   obtain ⟨node, hn⟩ := Lemma.Link.ExprRep.node hit.1
   rw [alloc.vec.Vec.index_slice_index, vec_idx item.expr hn]
   simp only [bind_ok]
   have hPR := ExprRep.parts_rep hit.1 hn
   obtain ⟨hf, hsz⟩ := hit.2.2.2.2.2
-  have hpl : (nodeParts node).length < nameLimit := by
+  have hpl : (nodeParts node).length < nodeLimit := by
     rw [hPR.length_eq]
     obtain ⟨htl, -⟩ := Lemma.Ir.fits_parts hf
     have h2 := rk_parts_size_le L.t
     have h3 := rk_length_le_sum L.t.parts (fun u _ => Lemma.Ir.Typing.Ann.size_pos u)
     omega
-  obtain ⟨v, hv, hids⟩ := node_parts_ids node (by omega)
-  rw [hv]
-  simp only [bind_ok]
+  obtain ⟨v, _, hids⟩ := operand_view node (by omega)
   have hparts : List.Forall₂ (fun (w : Usize) (e : Expr) => ExprRep rp.exprs.nodes.val w.val e)
       v.val L.e.parts := by
     have hPR' := hPR
@@ -169,7 +167,7 @@ theorem rk_check (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Program} {A
   by_cases hp : b = true
   · simp only [hp, ↓reduceIte]
     have hpush := rk_push_parts_below TypesCloneTy_proof hin.2.2.2.1 item L.a hit.2.2.2.1
-      (alloc.vec.Vec.deref v) stack (by simp; omega)
+      node (alloc.vec.Vec.deref v) (by simpa [Lemma.Proofs.deref_val, ids] using hids) stack (by simp; omega)
     step with hpush as ⟨r, hr1, hr2⟩
     refine rk_step_core hit True v.val v.property hparts hlt ⟨?_, ?_⟩ ?_
     · rw [hr1]; simp [hparts.length_eq]

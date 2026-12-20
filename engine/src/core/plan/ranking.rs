@@ -21,7 +21,7 @@ use crate::ir::annotations::Annotations;
 use crate::ir::program::{Argument, Factor, Node, Program};
 use crate::ir::syntax::{Elem, Ty};
 use crate::plan::measures::member_ty;
-use crate::plan::occurrences::{body_op, node_parts};
+use crate::plan::occurrences::{body_op, part, part_len};
 use crate::plan::scope::{copy_scope, push_scope};
 use crate::plan::types::{clone_elem, inst_defs};
 use crate::plan::typing::{least_type, typed_as, Scope};
@@ -137,19 +137,20 @@ pub(super) fn cons_op(
 fn push_parts_below(
     annotations: &Annotations,
     item: &Item,
-    parts: &[usize],
+    node: &Node,
     stack: &mut Vec<Item>,
 ) -> bool {
-    if parts.len() != ann_parts_len(annotations, item.ann) {
+    let count = part_len(node);
+    if count != ann_parts_len(annotations, item.ann) {
         return false;
     }
     let mut i = 0;
-    while i < parts.len() {
-        let part = ann_part(annotations, item.ann, i);
-        if !below(annotations, part, item.ann) {
+    while i < count {
+        let ann = ann_part(annotations, item.ann, i);
+        if !below(annotations, ann, item.ann) {
             return false;
         }
-        push_part(stack, item, parts[i], part);
+        push_part(stack, item, part(node, i), ann);
         i += 1;
     }
     true
@@ -313,11 +314,11 @@ fn check_keyed(
     annotations: &Annotations,
     item: &Item,
     x: usize,
-    parts: &[usize],
+    node: &Node,
     stack: &mut Vec<Item>,
 ) -> bool {
     if ann_parts_len(annotations, item.ann) != 1
-        || !push_parts_below(annotations, item, parts, stack)
+        || !push_parts_below(annotations, item, node, stack)
     {
         return false;
     }
@@ -366,7 +367,6 @@ fn check_other(
     annotations: &Annotations,
     item: &Item,
     node: &Node,
-    parts: &[usize],
     stack: &mut Vec<Item>,
 ) -> bool {
     let count = ann_parts_len(annotations, item.ann);
@@ -387,21 +387,21 @@ fn check_other(
                             && ann_layer(annotations, item.ann) < item.ops[*k].1)))
         }
         Node::Project(e, l, s, _) => {
-            if count != 1 || !push_parts_below(annotations, item, parts, stack) {
+            if count != 1 || !push_parts_below(annotations, item, node, stack) {
                 return false;
             }
             project_ranks_ok(program, annotations, item, (*e, *l), s)
         }
         Node::Apply(f, _, args) => apply_ranks_ok(annotations, item, *f, args, stack),
         Node::Unit(fs) => {
-            if !push_parts_below(annotations, item, parts, stack) {
+            if !push_parts_below(annotations, item, node, stack) {
                 return false;
             }
             unit_ranks_ok(program, annotations, item, fs)
         }
         Node::Given(l, fb) => check_given(program, annotations, item, *l, *fb, stack),
-        Node::Unique(x) => check_keyed(program, annotations, item, *x, parts, stack),
-        Node::Index(x) => check_keyed(program, annotations, item, *x, parts, stack),
+        Node::Unique(x) => check_keyed(program, annotations, item, *x, node, stack),
+        Node::Index(x) => check_keyed(program, annotations, item, *x, node, stack),
         _ => panic!("BUG: a form with no ranking rule"),
     }
 }
@@ -414,13 +414,12 @@ pub(super) fn check(
     stack: &mut Vec<Item>,
 ) -> bool {
     let node = &program.exprs.nodes[item.expr];
-    let parts = node_parts(node);
     if plain(node) {
-        return push_parts_below(annotations, item, &parts, stack);
+        return push_parts_below(annotations, item, node, stack);
     }
     match body_op(node) {
         Some((l, b)) => check_body(program, annotations, item, l, b, stack),
-        None => check_other(program, annotations, item, node, &parts, stack),
+        None => check_other(program, annotations, item, node, stack),
     }
 }
 

@@ -111,7 +111,7 @@ open Classical in
 /-- The table of annotation nodes that stands for the trees of a list of entries. -/
 theorem exists_annNodes (ents : List Ann) (hN : ∀ t ∈ ents, t.Named)
     (hfit : (allOccs ents).length < nameLimit) :
-    ∃ (nodes : List ir.annotations.AnnNode) (g : ℕ → Usize), nodes.length < nameLimit ∧
+    ∃ (nodes : List ir.annotations.AnnNode) (g : ℕ → Usize), nodes.length ≤ (allOccs ents).length ∧
       (∀ i n, nodes[i]? = some n → ∀ j ∈ ids n.parts, j < i) ∧
       (∀ k t, ents[k]? = some t → AnnTreeRep nodes (g k).val t ∧ (g k).val < nodes.length) ∧
       ∀ ks : List ℕ, ks.Nodup → (∀ k ∈ ks, k < ents.length) →
@@ -174,7 +174,7 @@ theorem exists_annNodes (ents : List Ann) (hN : ∀ t ∈ ents, t.Named)
             rwa [(hget y hym).2] at h2)
         rw [← List.forall₂_map_right_iff, hsn] at this
         exact this
-  refine ⟨nodes, g, by simpa [nodes] using hlen, ?_, ?_, ?_⟩
+  refine ⟨nodes, g, by simpa [nodes] using hlen0, ?_, ?_, ?_⟩
   · intro i n hn j hj
     have hi : i < es.length := by
       by_contra hcon

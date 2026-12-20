@@ -7,8 +7,8 @@ public import Proofs.CommonRust
 
 /-! The table of applications (`application_table` of `eval/context.rs`): the walks from the roots of
 each definition, in the order of `defRoots`, give the table that `ApplicationsRep` says
-(`application_table_spec`), and `Prepared::new` gives the tables that `TablesRep` says
-(`prepared_new_spec`). -/
+(`application_table_spec`), and `Prepared::make` gives the tables that `TablesRep` says
+(`prepared_make_spec`). -/
 
 @[expose] public section
 
@@ -78,8 +78,8 @@ theorem defRoots_length (D : ir.program.Definition) :
 theorem binv_zero_roots {rp : ir.program.Program} {d base : Nat}
     {R R' : List (Option Usize × Usize)} {S : eval.context.ApplicationSearch}
     (h : BInv rp d R 0 base S) : BInv rp d R' 0 base S := by
-  obtain ⟨⟨hw, hl, hsl, hfin, hgt, hc, hpart⟩, hcnt, hlen, hle, hiff, htop, hok, hits⟩ := h
-  refine ⟨⟨hw, hl, hsl, hfin, hgt, hc, fun n => ?_⟩, hcnt, hlen, hle, fun e => ?_, htop, hok, hits⟩
+  obtain ⟨⟨hw, hl, hsl, hfin, hgt, hc, hpart⟩, hcnt, hlen, hle, hiff, htop, hok⟩ := h
+  refine ⟨⟨hw, hl, hsl, hfin, hgt, hc, fun n => ?_⟩, hcnt, hlen, hle, fun e => ?_, htop, hok⟩
   · have := hpart n
     unfold KeyPartial at this ⊢
     split
@@ -102,19 +102,11 @@ theorem prefixCount_succ {rp : ir.program.Program} {d : Nat} {D : ir.program.Def
   rw [List.take_add_one, hD]
   simp
 
-theorem prefixCount_le {rp : ir.program.Program} {B : Nat}
-    (h : ∀ D ∈ rp.definitions.val, reachedCount rp.exprs.nodes.val (defRoots D) ≤ B) (d : Nat) :
-    prefixCount rp d ≤ d * B := by
+theorem prefixCount_mono (rp : ir.program.Program) {d n : Nat} (h : d ≤ n) :
+    prefixCount rp d ≤ prefixCount rp n := by
   unfold prefixCount
-  have := List.sum_le_length_nsmul
-    ((rp.definitions.val.take d).map fun D => reachedCount rp.exprs.nodes.val (defRoots D)) B
-    (by
-      intro x hx
-      obtain ⟨D, hD, rfl⟩ := List.mem_map.mp hx
-      exact h D (List.mem_of_mem_take hD))
-  simp only [List.length_map, List.length_take, smul_eq_mul] at this
-  have h2 : min d rp.definitions.val.length * B ≤ d * B := Nat.mul_le_mul_right _ (Nat.min_le_left _ _)
-  omega
+  rw [← Nat.add_sub_cancel' h, List.take_add, List.map_append, List.sum_append]
+  exact Nat.le_add_right _ _
 
 /-- After the walks from all the roots of the definition `d`, the search is before the walks of
 the definition `d + 1`. -/
@@ -122,7 +114,7 @@ theorem binv_next {rp : ir.program.Program} {d : Nat} {D : ir.program.Definition
     {S : eval.context.ApplicationSearch} (hD : rp.definitions.val[d]? = some D)
     (h : BInv rp d (defRoots D) (defRoots D).length (prefixCount rp d) S) :
     BInv rp (d + 1) [] 0 (prefixCount rp (d + 1)) S := by
-  obtain ⟨⟨hw, hl, hsl, hfin, hgt, hc, hpart⟩, hcnt, hlen, hle, hiff, htop, hok, hits⟩ := h
+  obtain ⟨⟨hw, hl, hsl, hfin, hgt, hc, hpart⟩, hcnt, hlen, hle, hiff, htop, hok⟩ := h
   have hC : stampW S.seen.val (d + 1) (fun _ => 1) ≤ reachedCount rp.exprs.nodes.val (defRoots D) :=
     stampW_le_count hlen fun e he => by
       obtain ⟨r, hr, hre⟩ := (hiff e).mp he
@@ -137,7 +129,7 @@ theorem binv_next {rp : ir.program.Program} {d : Nat} {D : ir.program.Definition
     | some x => rw [hx] at he; simp at he; have := hle e x hx; omega
   refine ⟨⟨hw, hl, hsl, fun a n c ha => ?_, fun a n c ha => hgt a n c (by omega),
     fun n c hc0 => hgt _ n c (by omega), fun n => ?_⟩, ?_, hlen,
-    fun e x hx => by have := hle e x hx; omega, fun e => ?_, htop, hok, hits⟩
+    fun e x hx => by have := hle e x hx; omega, fun e => ?_, htop, hok⟩
   · rcases Nat.lt_succ_iff_lt_or_eq.mp ha with ha | rfl
     · exact hfin a n c ha
     · have hp := hpart n
@@ -171,33 +163,15 @@ theorem binv_next {rp : ir.program.Program} {d : Nat} {D : ir.program.Definition
 
 /-! ## The loops of the search -/
 
-/-- The search keeps one stack and one entry per application. On narrow
-targets both bounds depend on the program being prepared. -/
+/-- The search keeps one stack, of the parts of the nodes that a definition reaches, and one entry for
+each application. -/
 def SearchRoom (rp : ir.program.Program) : Prop :=
-  Usize.max = 2 ^ 64 - 1 ∨
-    (1 + partsTotal rp.exprs.nodes.val ≤ Usize.max ∧
-     ∀ d D, rp.definitions.val[d]? = some D →
-       prefixCount rp d + reachedCount rp.exprs.nodes.val (defRoots D) + 2 ≤ Usize.max)
-
-theorem SearchRoom.of_counts {rp : ir.program.Program}
-    (parts : 1 + partsTotal rp.exprs.nodes.val ≤ Usize.max)
-    (count : prefixCount rp rp.definitions.val.length + 2 ≤ Usize.max) : SearchRoom rp := by
-  refine Or.inr ⟨parts, fun d D hD => ?_⟩
-  rw [← prefixCount_succ hD]
-  apply Nat.le_trans _ count
-  apply Nat.add_le_add_right
-  unfold prefixCount
-  rw [List.take_length]
-  conv_rhs => rw [← List.take_append_drop (d + 1) rp.definitions.val, List.map_append, List.sum_append]
-  exact Nat.le_add_right _ _
+  ∀ d D, rp.definitions.val[d]? = some D →
+    1 + reachedParts rp.exprs.nodes.val (defRoots D) ≤ Usize.max ∧
+      prefixCount rp d + reachedCount rp.exprs.nodes.val (defRoots D) + 2 ≤ Usize.max
 
 def SearchOk (rp : ir.program.Program) : Prop :=
-  SearchRoom rp ∧ rp.definitions.val.length < 2 ^ 32 ∧
-  (∀ D ∈ rp.definitions.val, reachedCount rp.exprs.nodes.val (defRoots D) ≤ 2 ^ 32 - 1) ∧
-  (∀ D ∈ rp.definitions.val, ∀ (e : Nat) (n : ir.program.Node),
-    Reached rp.exprs.nodes.val (defRoots D) e → rp.exprs.nodes.val[e]? = some n →
-    (partsOutside n).length ≤ 2 ^ 32 - 1) ∧
-  WfExprs rp.exprs.nodes.val ∧
+  SearchRoom rp ∧ WfExprs rp.exprs.nodes.val ∧
   (∀ D ∈ rp.definitions.val, ∀ r ∈ defRoots D, r.2.val < rp.exprs.nodes.val.length)
 
 /-- The walk from the root `k` of the definition `d`. -/
@@ -207,24 +181,13 @@ theorem walk_root_spec (rp : ir.program.Program) (hok : SearchOk rp) {d k : Nat}
     (S : eval.context.ApplicationSearch) (hB : BInv rp d (defRoots D) k (prefixCount rp d) S) :
     eval.context.ApplicationSearch.walk S (alloc.vec.Vec.deref rp.exprs.nodes) du owner ρ
       ⦃ S' => BInv rp d (defRoots D) (k + 1) (prefixCount rp d) S' ⦄ := by
-  obtain ⟨hmax, hlen, hcount, hpw, hwf, hroots⟩ := hok
+  obtain ⟨hroom, hwf, hroots⟩ := hok
   have hDm : D ∈ rp.definitions.val := List.mem_of_getElem? hD
   have hdl : d < rp.definitions.val.length := (List.getElem?_eq_some_iff.mp hD).1
-  have hpre := prefixCount_le hcount d
-  have hdB : d * (2 ^ 32 - 1) ≤ (2 ^ 32 - 2) * (2 ^ 32 - 1) := Nat.mul_le_mul_right _ (by omega)
   have hd : d < Usize.max := hdl.trans_le rp.definitions.property
-  have stackRoom : stackCap ≤ Usize.max ∨ 1 + partsTotal rp.exprs.nodes.val ≤ Usize.max := by
-    rcases hmax with h | h
-    · left; unfold stackCap; omega
-    · exact Or.inr h.1
-  have tableRoom : prefixCount rp d + reachedCount rp.exprs.nodes.val (defRoots D) + 2 ≤ Usize.max := by
-    rcases hmax with h | h
-    · have := hcount D hDm
-      omega
-    · exact h.2 d D hD
+  obtain ⟨stackRoom, tableRoom⟩ := hroom d D hD
   refine walk_spec rp S _ (Lemma.Proofs.deref_val _) du hdu hR (hroots D hDm _ (List.mem_of_getElem? hR))
-    (Encode.partsBelow_of_wf hwf) (prefixCount rp d) hd stackRoom tableRoom (hcount D hDm) (fun e n he hn => ⟨hpw D hDm e n he hn,
-      fun j hj => ?_⟩) hB
+    (Encode.partsBelow_of_wf hwf) (prefixCount rp d) hd stackRoom tableRoom (fun e n he hn j hj => ?_) hB
   have hlt := hwf.1 e n hn j (partsOutside_sub n j hj)
   have := (List.getElem?_eq_some_iff.mp hn).1
   omega
@@ -385,8 +348,7 @@ theorem binv_init (rp : ir.program.Program) (kt : eval.table.KeyTable)
     split at he <;> simp at he
   refine ⟨⟨hw, by simp [hkt], by rw [hsl, hkt]; simp, fun a n c ha => absurd ha (Nat.not_lt_zero _),
     fun a n c _ => hnone a n c, fun n c _ => hnone 0 n c, fun n => ?_⟩, by simp [hkt],
-    by simp [hseen], fun e x hx => ?_, fun e => ?_, rfl, by simp [StackOk],
-    by simp [alloc.vec.Vec.new, stackCap]⟩
+    by simp [hseen], fun e x hx => ?_, fun e => ?_, rfl, by simp [StackOk]⟩
   · unfold KeyPartial
     rw [hnone]
     intro e he
@@ -473,9 +435,9 @@ theorem tables_of_spec (annotations : ir.annotations.Annotations) (p1 : ir.progr
   step with unit_rank_table_spec annotations S hin hroom as ⟨t6, h6⟩
   exact ⟨h1, h2, h3, h4, hA _ rfl rfl, h5, h6⟩
 
-/-- `Prepared::new` keeps the program that `intern_sizes` gives and the annotations, and makes the
+/-- `Prepared::make` keeps the program that `intern_sizes` gives and the annotations, and makes the
 tables that `TablesRep` says. -/
-theorem prepared_new_spec (program : ir.program.Program) (annotations : ir.annotations.Annotations)
+theorem prepared_make_spec (program : ir.program.Program) (annotations : ir.annotations.Annotations)
     {p1 : ir.program.Program} (hint : eval.context.intern_sizes program = ok p1)
     (hok : SearchOk p1)
     (hmembers : (p1.definitions.val.map fun D => D.members.val.length).sum + 1 ≤ Usize.max)
@@ -486,9 +448,9 @@ theorem prepared_new_spec (program : ir.program.Program) (annotations : ir.annot
     (S : List (Nat × Nat × Nat))
     (hin : ∀ x ∈ annotations.unit_ranks.val, (x.definition.val, x.measure.val, x.unit.val) ∈ S)
     (hroom : S.length + 1 ≤ Usize.max) :
-    eval.context.Prepared.new program annotations ⦃ p =>
+    eval.context.Prepared.make program annotations ⦃ p =>
       p.program = p1 ∧ p.annotations = annotations ∧ TablesRep p1 annotations p.tables ⦄ := by
-  unfold eval.context.Prepared.new
+  unfold eval.context.Prepared.make
   rw [hint, bind_ok]
   step with tables_of_spec annotations p1 hok hmembers htables hrows hnodes hanns S hin hroom as
     ⟨t, ht⟩

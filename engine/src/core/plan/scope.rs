@@ -2,11 +2,14 @@
 //! `Program.Resolves` with `Program.InScope`, `Ann.Fits`, the names of the applications of a
 //! definition, and `Program.Acyclic`.
 
+use crate::eval::storage::{append, Stop, Storage};
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Argument, Factor, Node, Program};
 use crate::ir::syntax::Ty;
 use crate::plan::measures::{find_member, find_size, member_ty};
-use crate::plan::occurrences::{body_op, node_parts, Application, Occurrence};
+use crate::plan::occurrences::Direct;
+use crate::plan::occurrences::{body_op, part, part_len, Application, Occurrence};
+use crate::plan::premises::TableBuffer;
 use crate::plan::ranking::{instance_set, list_element};
 use crate::plan::types::clone_ty;
 use crate::plan::typing::{least_type, Scope};
@@ -49,13 +52,14 @@ pub fn fits(program: &Program, annotations: &Annotations, expr: usize, a: AnnRef
     while next < stack.len() {
         let (e, ae) = stack[next];
         next += 1;
-        let parts = node_parts(&program.exprs.nodes[e]);
-        if parts.len() != ann_parts_len(annotations, ae) {
+        let node = &program.exprs.nodes[e];
+        let count = part_len(node);
+        if count != ann_parts_len(annotations, ae) {
             return false;
         }
         let mut i = 0;
-        while i < parts.len() {
-            stack.push((parts[i], ann_part(annotations, ae, i)));
+        while i < count {
+            stack.push((part(node, i), ann_part(annotations, ae, i)));
             i += 1;
         }
     }
@@ -205,10 +209,10 @@ pub fn resolves(program: &Program, d: usize, expr: usize) -> bool {
                 stack.push((l, scope));
             }
             None => {
-                let parts = node_parts(node);
+                let length = part_len(node);
                 let mut i = 0;
-                while i < parts.len() {
-                    stack.push((parts[i], copy_scope(&scope)));
+                while i < length {
+                    stack.push((part(node, i), copy_scope(&scope)));
                     i += 1;
                 }
             }
@@ -331,11 +335,33 @@ fn visit_successors(
     (seen, stack)
 }
 
+pub(super) trait EdgeBuffer {
+    fn edge(&mut self, row: &mut Vec<usize>, target: usize) -> Result<(), Stop>;
+}
+
+impl EdgeBuffer for Direct {
+    fn edge(&mut self, row: &mut Vec<usize>, target: usize) -> Result<(), Stop> {
+        row.push(target);
+        Ok(())
+    }
+}
+
+impl<M: Storage> EdgeBuffer for M {
+    fn edge(&mut self, row: &mut Vec<usize>, target: usize) -> Result<(), Stop> {
+        append(self, row, target)?;
+        Ok(())
+    }
+}
+
 /// The definitions that each definition applies (`Program.Applies`), among the definitions of the
 /// program: a definition that is not in the program applies nothing.
-fn successors(program: &Program, apps: &[Application]) -> Vec<Vec<usize>> {
+fn successors<M: TableBuffer<Vec<usize>> + EdgeBuffer>(
+    program: &Program,
+    apps: &[Application],
+    host: &mut M,
+) -> Result<Vec<Vec<usize>>, Stop> {
     let n = program.definitions.len();
-    let mut successors: Vec<Vec<usize>> = Vec::new();
+    let mut successors = host.fresh(n)?;
     let mut d = 0;
     while d < n {
         successors.push(Vec::new());
@@ -344,23 +370,35 @@ fn successors(program: &Program, apps: &[Application]) -> Vec<Vec<usize>> {
     let mut i = 0;
     while i < apps.len() {
         if apps[i].applied < n {
-            successors[apps[i].definition].push(apps[i].applied);
+            host.edge(&mut successors[apps[i].definition], apps[i].applied)?;
         }
         i += 1;
     }
-    successors
+    Ok(successors)
+}
+
+/// Keep the allocation across starts. Aeneas models shrinking with
+/// `resize`. The fill value is never copied when shrinking to length zero.
+fn reset<T: Clone>(cells: &mut Vec<T>, fill: T) {
+    cells.resize(0, fill);
 }
 
 /// The definitions that the definition `start` applies, directly or through others, marked. They
 /// are marked when they are first reached, so that the stack holds a definition once.
-fn reached(successors: &[Vec<usize>], start: usize) -> Vec<bool> {
-    let mut seen: Vec<bool> = Vec::new();
+fn reached(
+    successors: &[Vec<usize>],
+    start: usize,
+    mut seen: Vec<bool>,
+    mut stack: Vec<usize>,
+) -> (Vec<bool>, Vec<usize>) {
+    reset(&mut seen, false);
+    reset(&mut stack, 0);
     let mut d = 0;
     while d < successors.len() {
         seen.push(false);
         d += 1;
     }
-    let (mut seen, mut stack) = visit_successors(successors, start, seen, Vec::new());
+    let (mut seen, mut stack) = visit_successors(successors, start, seen, stack);
     let mut next = 0;
     while next < stack.len() {
         let x = stack[next];
@@ -369,16 +407,19 @@ fn reached(successors: &[Vec<usize>], start: usize) -> Vec<bool> {
         seen = seen1;
         stack = stack1;
     }
-    seen
+    (seen, stack)
 }
 
 /// `Program.Acyclic`: no definition applies itself, directly or through others. A definition that
 /// is not in the program applies nothing, so it is on no cycle.
 pub fn acyclic(program: &Program, apps: &[Application]) -> bool {
-    let successors = successors(program, apps);
+    let successors = match successors(program, apps, &mut Direct) {
+        Ok(rows) => rows,
+        Err(_) => panic!("BUG: direct graph construction cannot refuse storage"),
+    };
     let mut start = 0;
     while start < successors.len() {
-        if reached(&successors, start)[start] {
+        if reached(&successors, start, Vec::new(), Vec::new()).0[start] {
             return false;
         }
         start += 1;
@@ -397,9 +438,31 @@ fn open_app(program: &Program, app: &Application) -> bool {
 /// `Program.Sealed` of every definition: every application in it, and in every definition that it
 /// applies, directly or through others, is closed. An application of a definition that is not in
 /// the program is closed (it has no member with a `given`).
-pub fn sealed(program: &Program, apps: &[Application]) -> Vec<bool> {
+pub(super) fn sealed<
+    M: TableBuffer<Vec<usize>> + TableBuffer<bool> + TableBuffer<usize> + EdgeBuffer,
+>(
+    program: &Program,
+    apps: &[Application],
+    host: &mut M,
+) -> Result<(Vec<bool>, bool), Stop> {
+    let graph = successors(program, apps, host)?;
+    let open = host.fresh(program.definitions.len())?;
+    let out = host.fresh(program.definitions.len())?;
+    let marks = host.fresh(program.definitions.len())?;
+    let queue = host.fresh(program.definitions.len())?;
+    Ok(seal_rows(program, apps, graph, open, out, marks, queue))
+}
+
+fn seal_rows(
+    program: &Program,
+    apps: &[Application],
+    successors: Vec<Vec<usize>>,
+    mut open: Vec<bool>,
+    mut out: Vec<bool>,
+    mut marks: Vec<bool>,
+    mut queue: Vec<usize>,
+) -> (Vec<bool>, bool) {
     let n = program.definitions.len();
-    let mut open: Vec<bool> = Vec::new();
     let mut d = 0;
     while d < n {
         open.push(false);
@@ -413,11 +476,13 @@ pub fn sealed(program: &Program, apps: &[Application]) -> Vec<bool> {
         }
         i += 1;
     }
-    let successors = successors(program, apps);
-    let mut out = Vec::new();
+    let mut acyclic = true;
     let mut f = 0;
     while f < n {
-        let seen = reached(&successors, f);
+        let (seen, stack) = reached(&successors, f, marks, queue);
+        if seen[f] {
+            acyclic = false;
+        }
         let mut ok = !open[f];
         let mut g = 0;
         while g < n {
@@ -427,7 +492,9 @@ pub fn sealed(program: &Program, apps: &[Application]) -> Vec<bool> {
             g += 1;
         }
         out.push(ok);
+        marks = seen;
+        queue = stack;
         f += 1;
     }
-    out
+    (out, acyclic)
 }

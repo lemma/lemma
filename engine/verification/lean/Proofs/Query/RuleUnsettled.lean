@@ -284,7 +284,7 @@ theorem unsettled_loop_spec (W : eval.query.world.World) (kn : eval.given.KnownP
 
 /-- **`World::unsettled`** at a `given` whose member is `m` (`World.Unsettled`), or a stop for the
 indices. Only the facts of the paths and the heap change. -/
-theorem unsettled_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem unsettled_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit heap 0) {frame : Usize} {Φ : Frame}
     (hf : FrameRep nodes heap frame.val Φ) {l : Usize} (hl : NatRep l l.val) {D : Definition}
     {m : MemberDecl} (hD : c.prog.definitions[Φ.instance.definition]? = some D)
@@ -355,7 +355,7 @@ theorem unsettled_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = �
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
         obtain ⟨memo, -, hm0, hmi⟩ := spec_imp_exists MemoSpec.new_spec
         have hE : StepEnvCore ({ W with paths := p1 } : eval.query.world.World).ctx heap2 c memo [] :=
-          ⟨A2.ctxRep hS, A2.known.core.wfCtx, .of_representable hrep, hδ, hS.setup,
+          ⟨A2.ctxRep hS, A2.known.core.wfCtx, .of_fits hrep, hδ, hS.setup,
             ⟨by rw [hm0]; exact .nil, hmi⟩, by simp [MemoOk]⟩
         have hN : ({ W with paths := p1 } : eval.query.world.World).ctx.program.exprs.nodes.val =
             nodes := A2.known.core.nodesEq

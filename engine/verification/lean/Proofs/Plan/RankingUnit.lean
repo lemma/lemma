@@ -24,8 +24,8 @@ theorem rk_unit_ranks_ok (hL : Decide.leastType) {rp : ir.program.Program}
     (item : plan.ranking.Item) (env : RkEnv rp ra P A item.scope Γ) (hAll : AnnRepAll ra A)
     (x : Ann) (hx : AnnRefRep ra item.ann x) (fs : Slice ir.program.Factor)
     (fl : List (Expr × Nat × Nat × Int)) (hF : FactorsRep rp.exprs.nodes.val fs.val fl)
-    (hfe : ∀ f ∈ fl, ∃ a : Ann, Ann.Fits a f.1 ∧ a.size < nameLimit)
-    (hbn : Γ.binders.length < nameLimit) :
+    (hfe : ∀ f ∈ fl, ∃ a : Ann, Ann.Fits a f.1 ∧ a.size < nodeLimit)
+    (hbn : Γ.binders.length < nodeLimit) :
     plan.ranking.unit_ranks_ok rp ra item fs ⦃ r =>
       r = true ↔ ∀ f ∈ fl, rkUnitCond P Γ A x.rank f ⦄ := by
   unfold plan.ranking.unit_ranks_ok

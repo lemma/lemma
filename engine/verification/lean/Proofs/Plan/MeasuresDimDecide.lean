@@ -96,9 +96,9 @@ theorem dimListRep_of {n : Nat} {B : Nat} {w : List (Usize × plan.measures.Wide
     rw [← hd m]
     exact wval_find hr hw.1 m
 
-theorem rep_parts {P : Program} (hP : P.Representable) :
-    Platform64 ∧ P.measures.length < nameLimit ∧ ∀ md ∈ P.measures, md.Counted :=
-  ⟨hP.1, hP.2.2.1.2.1, hP.2.2.1.2.2.1⟩
+theorem rep_parts {P : Program} (hP : P.Fits) :
+    DimRoom P.measures.length ∧ P.measures.length < nameLimit ∧ ∀ md ∈ P.measures, md.Counted :=
+  ⟨.of_room hP.2.2.1.2.1 (MeasureRoom.of_fits hP), hP.2.2.1.2.1, hP.2.2.1.2.2.1⟩
 
 theorem small_wide {n : Nat} (space : DimRoom n) {w : List (Usize × plan.measures.Wide)}
     (hw : WDimOk n (2 ^ (63 * n)) w) : ∀ p ∈ w, Small (Natural.value p.2.magnitude) := by
@@ -108,7 +108,7 @@ theorem small_wide {n : Nat} (space : DimRoom n) {w : List (Usize × plan.measur
   exact small_of_le this (by have := space.2.1; omega)
 
 theorem dim_spec_of_room {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hp : DimRoom P.measures.length) (hP : P.Encodable) (m : Usize) :
+    (hp : DimRoom P.measures.length) (hP : P.Representable) (m : Usize) :
     plan.measures.dim rp m ⦃ o => match o with
       | some v => DimRep v (P.dim m.val)
       | none => ¬ (P.dim m.val).Fits64 ⦄ := by
@@ -136,18 +136,18 @@ theorem dim_spec_of_room {rp : ir.program.Program} {P : Program} (h : ProgramRep
     exact hp2 this
 
 theorem dim_spec' {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hP : P.Representable) (m : Usize) :
+    (hP : P.Fits) (m : Usize) :
     plan.measures.dim rp m ⦃ o => match o with
       | some v => DimRep v (P.dim m.val)
       | none => ¬ (P.dim m.val).Fits64 ⦄ := by
-  exact dim_spec_of_room h (.of_wide hP.1 hP.2.2.1.2.1) hP.2 m
+  exact dim_spec_of_room h (.of_room hP.2.2.1.2.1 (MeasureRoom.of_fits hP)) hP.2 m
 
 /-- The sum of the first `i` terms of a combination of dimensions, at the measure `m`. -/
 noncomputable def csum (P : Program) (fl : List (Nat × Int)) (i : Nat) (m : Nat) : Int :=
   ((fl.take i).map fun f => f.2 * P.dim f.1 m).sum
 
 theorem comb_loop_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hP : P.Representable) (fs : Slice (Usize × I64)) (fl : List (Nat × Int))
+    (hP : P.Fits) (fs : Slice (Usize × I64)) (fl : List (Nat × Int))
     (hr : List.Forall₂ (fun (p : Usize × I64) (q : Nat × Int) => NatRep p.1 q.1 ∧ IntRep p.2 q.2)
       fs.val fl)
     (acc : alloc.vec.Vec (Usize × plan.measures.Wide)) (i : Usize) (hi : i.val ≤ fs.val.length)
@@ -156,11 +156,11 @@ theorem comb_loop_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep r
     plan.measures.comb_dim_wide_loop rp fs acc i ⦃ r =>
       WDimOk P.measures.length (fs.val.length * (2 ^ 31 * 2 ^ (63 * P.measures.length))) r.val ∧
         ∀ m, wval r.val m = csum P fl fs.val.length m ⦄ := by
-  obtain ⟨hp, hn, hC⟩ := rep_parts hP
+  obtain ⟨space, hn, hC⟩ := rep_parts hP
   have hlen : fs.val.length = fl.length := hr.length_eq
   have hmax : fs.val.length ≤ Usize.max := fs.property
-  have hmax64 := dim_usize_max hp
-  have space := DimRoom.of_wide hp hn
+  have hmax64 : Usize.max ≤ 2 ^ 64 - 1 := by
+    rcases System.Platform.numBits_eq with bits | bits <;> simp [Usize.max, Usize.numBits, UScalarTy.numBits, bits]
   have capacity := space.2.1
   have hnl : P.measures.length < 2 ^ 32 := by unfold nameLimit at hn; omega
   unfold plan.measures.comb_dim_wide_loop
@@ -242,17 +242,17 @@ theorem combDim_apply (P : Program) (fl : List (Nat × Int)) (m : Nat) :
   simp
 
 theorem comb_dim_spec' {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hP : P.Representable) (fs : Slice (Usize × I64)) (fl : List (Nat × Int))
+    (hP : P.Fits) (fs : Slice (Usize × I64)) (fl : List (Nat × Int))
     (hr : List.Forall₂ (fun (p : Usize × I64) (q : Nat × Int) => NatRep p.1 q.1 ∧ IntRep p.2 q.2)
       fs.val fl) :
     plan.measures.comb_dim rp fs ⦃ o => match o with
       | some v => DimRep v (P.combDim fl)
       | none => ¬ (P.combDim fl).Fits64 ⦄ := by
-  obtain ⟨hp, hn, hC⟩ := rep_parts hP
+  obtain ⟨space, hn, hC⟩ := rep_parts hP
   have hlen : fs.val.length = fl.length := hr.length_eq
   have hmax : fs.val.length ≤ Usize.max := fs.property
-  have hmax64 := dim_usize_max hp
-  have space := DimRoom.of_wide hp hn
+  have hmax64 : Usize.max ≤ 2 ^ 64 - 1 := by
+    rcases System.Platform.numBits_eq with bits | bits <;> simp [Usize.max, Usize.numBits, UScalarTy.numBits, bits]
   have capacity := space.2.1
   unfold plan.measures.comb_dim plan.measures.comb_dim_wide
   have hloop := comb_loop_spec h hP fs fl hr (alloc.vec.Vec.new (Usize × plan.measures.Wide)) 0#usize
@@ -263,7 +263,7 @@ theorem comb_dim_spec' {rp : ir.program.Program} {P : Program} (h : ProgramRep r
     simp only [deref_val] at hpm
     have := (hw1.2 p hpm).2.2.2
     rw [wint_natAbs] at this
-    refine small_of_le (this.trans ?_) (e := 64 + 31 + 63 * P.measures.length) (by unfold nameLimit at hn; omega)
+    refine small_of_le (this.trans ?_) (e := 64 + 31 + 63 * P.measures.length) (by omega)
     calc fs.val.length * (2 ^ 31 * 2 ^ (63 * P.measures.length))
         ≤ 2 ^ 64 * (2 ^ 31 * 2 ^ (63 * P.measures.length)) := Nat.mul_le_mul_right _ (by omega)
       _ = 2 ^ (64 + 31 + 63 * P.measures.length) := by rw [← pow_add, ← pow_add, Nat.add_assoc]

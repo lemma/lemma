@@ -58,36 +58,6 @@ theorem application_table_count_spec (rp : ir.program.Program) (hok : SearchOk r
     (binv_init rp kt hkte hktw seen hsv' (Lemma.Bytes.table_new_slots_of_eq hkt)) as ⟨S, hS⟩
   exact ⟨applicationsRep_of_binv hS, binv_end_count hS⟩
 
-/-- A definition whose roots reach nodes reaches fewer than `2^32` of them for each root. -/
-theorem reachedCount_le_roots {rp : ir.program.Program} (hok : SearchOk rp)
-    {D : ir.program.Definition} (hD : D ∈ rp.definitions.val) :
-    reachedCount rp.exprs.nodes.val (defRoots D) ≤ (2 ^ 32 - 1) * (defRoots D).length := by
-  cases h : defRoots D with
-  | nil =>
-    unfold reachedCount
-    apply le_of_eq
-    simp only [List.length_nil, Nat.mul_zero]
-    apply List.sum_eq_zero
-    intro y hy
-    obtain ⟨e, -, rfl⟩ := List.mem_map.mp hy
-    have : ¬ TableSpec.Reached rp.exprs.nodes.val [] e := by simp [TableSpec.Reached]
-    simp [this]
-  | cons r rs =>
-    have := hok.2.2.1 D hD
-    rw [h] at this
-    simp only [List.length_cons]
-    nlinarith
-
-/-- The nodes that the roots of the first `d` definitions reach, each, are fewer than `2^32` for each
-root. -/
-theorem prefixCount_le_roots {rp : ir.program.Program} (hok : SearchOk rp) (d : Nat) :
-    prefixCount rp d ≤ (2 ^ 32 - 1) * ((rp.definitions.val.take d).map fun D => (defRoots D).length).sum := by
-  unfold prefixCount
-  rw [← List.sum_map_mul_left]
-  apply List.sum_le_sum
-  intro D hD
-  exact reachedCount_le_roots hok (List.mem_of_mem_take hD)
-
 /-! ## The table of the ranks of the units -/
 
 /-- `insert_idx` for a table that may hold as many keys as a `usize` counts. -/
@@ -200,53 +170,14 @@ theorem tables_of_count_spec (annotations : ir.annotations.Annotations) (p1 : ir
   step with unit_rank_table_full_spec annotations as ⟨t6, h6⟩
   exact ⟨⟨h1, h2, h3, h4, hA _ rfl rfl, h5, h6⟩, hc⟩
 
-/-- The roots of a definition: a member or a unit of a table, one for each. -/
-theorem defRoots_length (D : ir.program.Definition) :
-    (defRoots D).length = D.members.val.length + rowsOf D := by
-  unfold defRoots rowsOf
-  simp [List.length_flatMap]
-
-/-- The roots of the definitions of a program, together, are fewer than the nodes of the trees of
-its annotations at its spots: every root has a tree of at least one node. -/
-theorem roots_le_spotNodes {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (A : Annotations) :
-    (rp.definitions.val.map fun D => (defRoots D).length).sum ≤ Annotations.spotNodes P A := by
-  have he : (rp.definitions.val.map fun D => (defRoots D).length).sum =
-      (P.definitions.map fun D => D.members.length +
-        (D.tables.map fun t => t.rows.length).sum).sum := by
-    refine sum_forall₂_length (f := fun D : ir.program.Definition => (defRoots D).length)
-      (g := fun D : Definition => D.members.length + (D.tables.map fun t => t.rows.length).sum)
-      (fun D Dl hD => ?_) h.1
-    rw [defRoots_length, hD.1.length_eq]
-    unfold rowsOf
-    congr 1
-    exact sum_forall₂_length (f := fun t : ir.program.Table => t.rows.val.length)
-      (g := fun t : Table => t.rows.length) (fun _ _ ht => ht.2.length_eq) hD.2.2
-  rw [he]
-  unfold Annotations.spotNodes
-  have hz : (P.definitions.map fun D => D.members.length +
-      (D.tables.map fun t => t.rows.length).sum) =
-      (P.definitions.zipIdx.map fun p => p.1.members.length +
-        (p.1.tables.map fun t => t.rows.length).sum) := by
-    conv_lhs => rw [← List.zipIdx_map_fst 0 P.definitions, List.map_map]
-    rfl
-  rw [hz]
-  apply List.sum_le_sum
-  intro p _
-  refine Nat.add_le_add ?_ ?_
-  · calc p.1.members.length = (p.1.members.map fun _ => 1).sum := by simp
-      _ ≤ _ := List.sum_le_sum fun m _ => Lemma.Ir.Typing.Ann.size_pos _
-  · apply List.sum_le_sum
-    intro t _
-    calc t.rows.length = (t.rows.map fun _ => 1).sum := by simp
-      _ ≤ _ := List.sum_le_sum fun r _ => Lemma.Ir.Typing.Ann.size_pos _
-
-theorem tables_of_budget {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : BudgetInputs rp ra P A) :
+/-- `tables_of` for the input of a plan whose evidence fits its expressions. -/
+theorem tables_of_plan {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
+    {A : Annotations} (hin : PlanInputs rp ra P A) (hshaped : Shaped P A) :
     ∃ t, eval.context.tables_of rp ra = ok t ∧ TablesRep rp ra t ∧
       t.application_of.entries.val.length ≤ prefixCount rp rp.definitions.val.length := by
-  obtain ⟨hprog, hwp, -, -, hP, -, space⟩ := hin
-  have hok := searchOk_of_room hprog hwp.1 hP.2.2.1 A space.search
+  have space := hin.workspace
+  obtain ⟨hprog, hwp, -, -, hP, hA, -⟩ := hin
+  have hok := searchOk_of hprog hwp.1 hshaped hA
   have hnodes : rp.exprs.nodes.val.length + 1 ≤ Usize.max := by
     have h1 := hwp.2.1
     have h2 : rp.exprs.slots.val.length ≤ Usize.max := rp.exprs.slots.property

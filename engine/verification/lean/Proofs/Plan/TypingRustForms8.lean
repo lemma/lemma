@@ -212,7 +212,7 @@ theorem typ_prim_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D
         have := Lemma.Link.QueryLists.mapM_some_length Typing.elemOf ks ts hts
         exact this
       simp at h2 ⊢; omega
-    obtain ⟨o, ho, hom⟩ := N.opType hI.2.2.2.2.1.1 op (alloc.vec.Vec.deref elems) (alloc.vec.Vec.deref lits) ts
+    obtain ⟨o, ho, hom⟩ := N.opType op (alloc.vec.Vec.deref elems) (alloc.vec.Vec.deref lits) ts
       (ees.map Expr.lit?) hr1 hr2 htl
     rw [ho]
     simp only [bind_tc_ok]

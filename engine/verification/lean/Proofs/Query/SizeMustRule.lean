@@ -236,7 +236,7 @@ theorem project_set_size (E : CutEnv nodes c dp z P b) (T : St (some z) nodes c 
 def needLen (n : ir.program.Node) : Nat := formLen n + (QueryMust.strictIds n).length
 
 /-- **`Musts::form_set`** -/
-theorem form_set_within (E : CutEnv nodes c dp z P b) (hrep : (bare c).Representable)
+theorem form_set_within (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
     (hδ : (bare c).δ = δRust) (T : St (some z) nodes c dp S ms W heap ps)
     (hroom : heap.cells.val.length ≤ heapRoom)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hg : Gd c dp π) (hm : z.G π)
@@ -277,7 +277,7 @@ theorem form_set_within (E : CutEnv nodes c dp z P b) (hrep : (bare c).Represent
       | Need q => obtain ⟨ps', -, h, -⟩ := hr; exact hstep_count h.world
 
 /-- **`Musts::compute`** -/
-theorem must_compute_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Representable)
+theorem must_compute_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
     (hδ : (bare c).δ = δRust) (T : St (some z) nodes c dp S ms W heap ps)
     (hroom : heap.cells.val.length ≤ heapRoom)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hg : Gd c dp π) (hm : z.G π)
@@ -332,7 +332,7 @@ theorem must_compute_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Represe
   · exact post_residual (post_ok.mpr ⟨w2.error.mono (by omega), h2⟩)
 
 /-- **`Musts::advance`** -/
-theorem must_advance_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Representable)
+theorem must_advance_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
     (hδ : (bare c).δ = δRust) {S0 : Place → Set Key} (I : Rnd (some z) nodes c dp S0 S ms W heap ps)
     (hroom : heap.cells.val.length ≤ heapRoom)
     {id : Usize} {π : Place} (hi : ps[id.val]? = some π) (hg : Gd c dp π) (hm : z.G π)
@@ -409,7 +409,7 @@ theorem must_rows {Z : Option Sizes} {S0 : Place → Set Key} {π₀ : Place} {s
 def mustStepAdds (e insts : Nat) : Nat := e + 4 * insts + 1
 
 /-- **`must_step`** adds at most `mustStepAdds` to what is owed, and at most `insts + 1` ids to the stack. -/
-theorem must_step_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Representable)
+theorem must_step_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
     (hδ : (bare c).δ = δRust) {S0 : Place → Set Key} {π₀ : Place} {stack : alloc.vec.Vec Usize}
     {st act : List Place} (I : RInv (some z) nodes c dp π₀ S0 S ms W heap ps stack st act) (hne : st ≠ [])
     {e : Nat} (he : NodesWithin nodes c.prog needLen e) :

@@ -89,7 +89,7 @@ theorem typ_all_have_unit {rp ra P A} (hI : PlanInputs rp ra P A)
     rw [typ_slice_index _ k _ hg]
     simp only [bind_ok]
     have hxN : NatRep sv.val[k.val] sv.val[k.val].val :=
-      ⟨rfl, hs.2.1 _ (by simp [ids]; exact ⟨_, List.getElem_mem hk, rfl⟩)⟩
+      ⟨rfl, lt_of_lt_of_le (hs.2.1 _ (by simp [ids]; exact ⟨_, List.getElem_mem hk, rfl⟩)) nodeLimit_room.2⟩
     have hgx : sv.val[k.val]? = some sv.val[k.val] := by simp [hk]
     generalize sv.val[k.val] = x at hxN hgx
     have hxiff : (∃ y, sv.val[k.val]? = some y ∧

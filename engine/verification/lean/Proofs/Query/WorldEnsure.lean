@@ -614,7 +614,7 @@ def Again (w : Late.World) : Prop :=
 
 /-- **`World::advance`** of a good place that is not finished: its record, or the places it needs
 first. -/
-theorem advance_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust) (hag : Again w)
+theorem advance_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldCore nodes c w W heap ps) (hwf : WfHeap nodes heap)
     (hwanted : W.wanted.val = []) (hmade : W.made.val.length ≤ ps.length)
@@ -827,7 +827,7 @@ structure Brings (c : Ctx) (w : Late.World) (W W' : eval.query.world.World) (top
 
 /-- **`World::round_step`**: the place on top of the stack finished and taken off, or the places it
 needs put on top. -/
-theorem round_step_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust) (hag : Again w)
+theorem round_step_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {top : Usize}
     {rest : List Nat} (R : RoundRep nodes c w C W heap ps (top.val :: rest))
     (hwf : WfHeap nodes heap) {τ : Place}
@@ -1101,7 +1101,7 @@ theorem round_step_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = 
             exact ⟨by rw [List.getElem?_eq_getElem hwl, hb], hwc, i0, ρ0, hi0, hρ0, hlt0⟩
 
 /-- **`World::round`** from a stack: every place on it finished. -/
-theorem round_loop_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust) (hag : Again w)
+theorem round_loop_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {st : List Nat}
     (R : RoundRep nodes c w C W heap ps st) (hwf : WfHeap nodes heap)
     {id0 : Nat} (h0 : id0 ∈ st) (hask : Asked nodes W heap ps st []) :
@@ -1201,7 +1201,7 @@ theorem round_loop_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = 
           exact hlt
 
 /-- **`World::round`** from no place under way, for a good place that is not finished. -/
-theorem round_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust) (hag : Again w)
+theorem round_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (R : RoundRep nodes c w C W heap ps []) (hask : Asked nodes W heap ps [] [])
     (hwf : WfHeap nodes heap)
@@ -1247,7 +1247,7 @@ theorem round_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRus
 
 /-- **`World::round_places`**: the record of every place that the round reads late, among them those
 that it finds on the way. -/
-theorem round_places_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust) (hag : Again w)
+theorem round_places_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (R : RoundRep nodes c w C W heap ps []) (hask : Asked nodes W heap ps [] [])
     (hwf : WfHeap nodes heap) :

@@ -18,7 +18,7 @@ theorem machineWork_total (c : Ctx) (E : List Entry) {cells roots : Nat}
     cells + c.requestPaths + (ratesOf c E).entry * E.length + (ratesOf c E).supplied +
       (ratesOf c E).push * E.length + 6 * E.length + 2 * (E.length * E.length) + roots ≤
         machineWork c E := by
-  simp only [ratesOf, machineWork, Nat.add_mul]
+  simp only [ratesOf, machineWork, answerWork, Nat.add_mul]
   omega
 
 /-- The first loop of `run_total`: the queue starts with the roots. -/

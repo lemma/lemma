@@ -14,7 +14,7 @@ namespace Lemma.Link
 open Classical
 
 /-- The parts of an expression with evidence that fits it have evidence that fits them. -/
-theorem parts_fit {a : Ann} {e : Expr} (hf : Ann.Fits a e) (hs : a.size < nameLimit) :
+theorem parts_fit {a : Ann} {e : Expr} (hf : Ann.Fits a e) (hs : a.size < nodeLimit) :
     ∀ e' ∈ e.parts, scopeA_FitE e' := by
   intro e' he'
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he'
@@ -42,11 +42,11 @@ theorem nameUsed_nonapply (P : Program) (Γ : Scope) (e : Expr) (h : ∀ f u a, 
 theorem name_used_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hI : PlanInputs rp ra P A) {d : Usize} {dl : Nat} (hd : NatRep d dl)
     {s : Slice ir.syntax.Ty} {Γ : Scope} (hwf : Scope.WF P Γ) (hdef : Γ.definition = dl)
-    (hs : List.Forall₂ TyRep s.val Γ.binders) (hbl : Γ.binders.length < nameLimit) {i : Nat}
+    (hs : List.Forall₂ TyRep s.val Γ.binders) (hbl : Γ.binders.length < nodeLimit) {i : Nat}
     {e : Expr} (hE : ExprRep rp.exprs.nodes.val i e) {n : ir.program.Node}
     (hn : rp.exprs.nodes.val[i]? = some n) (hfit : ∀ e' ∈ e.parts, scopeA_FitE e') :
     Spec' (plan.typing_reasons.name_used rp d s n) (fun r => r = true ↔ P.NameUsed Γ e) := by
-  have hcl := (tyDec_tmNeeds hI.2.2.2.2.1.1).types.cloneTy
+  have hcl := tyDec_tmNeeds.types.cloneTy
   by_cases hA : ∃ f nn args, n = ir.program.Node.Apply f nn args
   · obtain ⟨f, nn, args, rfl⟩ := hA
     have hP := hI.1

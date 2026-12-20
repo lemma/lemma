@@ -24,11 +24,11 @@ theorem rk_check_apply {P : Program} {A : Annotations} {rp : ir.program.Program}
     {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L) (f n : Usize)
     (args : alloc.vec.Vec ir.program.Argument) (dl nl : Nat) (ars : List (Nat × Expr))
     (hE : L.e = .apply dl nl ars) (hf : NatRep f dl)
-    (hargs : ArgsRep rp.exprs.nodes.val args.val ars) (parts : Slice Usize)
+    (hargs : ArgsRep rp.exprs.nodes.val args.val ars)
     (hlt : ∀ y ∈ args.val.map (·.expr), y.val < item.expr.val)
     (stack : alloc.vec.Vec plan.ranking.Item)
     (hcap : stack.val.length + args.val.length ≤ Usize.max) :
-    plan.ranking.check_other rp ra item (ir.program.Node.Apply f n args) parts stack ⦃ r =>
+    plan.ranking.check_other rp ra item (ir.program.Node.Apply f n args) stack ⦃ r =>
       RkStep P A rp ra item L stack r ⦄ := by
   unfold plan.ranking.check_other
   obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len

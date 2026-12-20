@@ -39,7 +39,7 @@ theorem rr_unsupported_arm (hL : Decide.leastType) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) {item : plan.ranking.Item} {Γ : Scope} {e : Expr} {a : Ann}
     (hS : ScopeRep item.scope Γ) (hΓ : Scope.WF P Γ) (hfit : Ann.Fits a e)
-    (hbl : Γ.binders.length + a.size < nameLimit)
+    (hbl : Γ.binders.length + a.size < nodeLimit)
     (o : Option (Usize × Usize)) :
     (match o, e.bodyOp? with
       | none, none => True
@@ -60,7 +60,7 @@ theorem rr_unsupported_arm (hL : Decide.leastType) {rp : ir.program.Program}
           ok (core.option.Option.is_none o3) : Result Bool) ⦃ r =>
       r = true ↔ BodyUnsupp P Γ e ⦄ := by
   intro hm
-  have hbig := rk_nameLimit_lt hin
+  have hbig := nodeLimit_room.1
   cases o with
   | none =>
     have hb : e.bodyOp? = none := by
@@ -237,8 +237,8 @@ theorem rr_unsup_loop1 (hL : Decide.leastType) {rp : ir.program.Program}
     (hin : PlanInputs rp ra P A) {s : plan.typing.Scope} {Γ : Scope} (hS : ScopeRep s Γ)
     (hΓ : Scope.WF P Γ) (fs : alloc.vec.Vec ir.program.Factor)
     (fl : List (Expr × Nat × Nat × Int)) (hF : FactorsRep rp.exprs.nodes.val fs.val fl)
-    (hfe : ∀ f ∈ fl, ∃ a : Ann, Ann.Fits a f.1 ∧ a.size < nameLimit)
-    (hbn : Γ.binders.length < nameLimit) (found : Bool) (i : Usize) (hi : i.val ≤ fs.val.length) :
+    (hfe : ∀ f ∈ fl, ∃ a : Ann, Ann.Fits a f.1 ∧ a.size < nodeLimit)
+    (hbn : Γ.binders.length < nodeLimit) (found : Bool) (i : Usize) (hi : i.val ≤ fs.val.length) :
     plan.ranking_reasons.unsupported_loop1 rp.exprs.nodes rp.exprs.slots rp.definitions rp.measures rp.root s fs
       found i ⦃ r =>
       (r = true ↔ found = true ∨ ∃ f ∈ fl.drop i.val, NoInst P Γ f) ⦄ := by
@@ -340,7 +340,7 @@ theorem rr_keyed_unsupported (hL : Decide.leastType) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) {item : plan.ranking.Item} {Γ : Scope} (hS : ScopeRep item.scope Γ)
     (hΓ : Scope.WF P Γ) (x : Usize) (e' : Expr) (hx : ExprRep rp.exprs.nodes.val x.val e')
-    (hfe : ∃ a : Ann, Ann.Fits a e' ∧ a.size < nameLimit) (hbn : Γ.binders.length < nameLimit) :
+    (hfe : ∃ a : Ann, Ann.Fits a e' ∧ a.size < nodeLimit) (hbn : Γ.binders.length < nodeLimit) :
     plan.ranking_reasons.keyed_unsupported rp item x ⦃ r =>
       r = true ↔ ¬ ∃ (E : Elem) (s : Finset Nat), Typed.LeastElem P Γ e' E ∧ E.instDefs = some s ⦄ := by
   unfold plan.ranking_reasons.keyed_unsupported
@@ -467,8 +467,8 @@ theorem rr_hm_conv {nodes : List ir.program.Node} {n : ir.program.Node} {e : Exp
   · exact fun hm => hm.2
 
 /-- A part of an expression has a tree of its shape that the one of the expression bounds. -/
-theorem rr_part_fit {t : Ann} {e e' : Expr} (hf : Ann.Fits t e) (hs : t.size < nameLimit)
-    (hm : e' ∈ e.parts) : ∃ t' : Ann, Ann.Fits t' e' ∧ t'.size < nameLimit := by
+theorem rr_part_fit {t : Ann} {e e' : Expr} (hf : Ann.Fits t e) (hs : t.size < nodeLimit)
+    (hm : e' ∈ e.parts) : ∃ t' : Ann, Ann.Fits t' e' ∧ t'.size < nodeLimit := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hm
   obtain ⟨t', ht', hft⟩ := fits_idx hf hi
   have := rk_child_size_le (List.mem_of_getElem? ht')
@@ -478,13 +478,13 @@ theorem rr_part_fit {t : Ann} {e e' : Expr} (hf : Ann.Fits t e) (hs : t.size < n
 theorem rr_unsupported (hL : Decide.leastType) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) {w : plan.ranking_reasons.Walked}
-    {p : RPos} (hw : WRep P rp ra w p) (S : Nat) (hS : p.Within S) (hSN : S < nameLimit) :
+    {p : RPos} (hw : WRep P rp ra w p) (S : Nat) (hS : p.Within S) (hSN : S < nodeLimit) :
     plan.ranking_reasons.unsupported rp ra w ⦃ r =>
       r = true ↔ Ranked.Unsupported P A p.Γ p.e p.a ⦄ := by
-  have hbig := rk_nameLimit_lt hin
-  have hbl : p.Γ.binders.length + p.t.size < nameLimit := by have := hS.1; omega
-  have hszp : p.t.size < nameLimit := by have := hS.1; omega
-  have hbn : p.Γ.binders.length < nameLimit := by omega
+  have hbig := nodeLimit_room.1
+  have hbl : p.Γ.binders.length + p.t.size < nodeLimit := by have := hS.1; omega
+  have hszp : p.t.size < nodeLimit := by have := hS.1; omega
+  have hbn : p.Γ.binders.length < nodeLimit := by omega
   unfold plan.ranking_reasons.unsupported
   obtain ⟨node, hn⟩ := Lemma.Link.ExprRep.node hw.1.1
   rw [alloc.vec.Vec.index_slice_index, vec_idx w.item.expr hn]
@@ -508,7 +508,7 @@ theorem rr_unsupported (hL : Decide.leastType) {rp : ir.program.Program}
     have hloop := rr_unsup_loop0 hAll u ds rk p.a.rank l hl hrkv false 0#usize (by simp)
     step with hloop as ⟨nb, hnb⟩
     rw [unsupported_project]
-    have hfl : ∃ a : Ann, Ann.Fits a e ∧ a.size < nameLimit :=
+    have hfl : ∃ a : Ann, Ann.Fits a e ∧ a.size < nodeLimit :=
       rr_part_fit hfit hszp (by simp [Expr.parts])
     obtain ⟨o1, ho1, hmatch⟩ := hL rp ra P A w.item.scope j p.Γ e hin hw.scopeWF hSc he hfl hbn
     have hnb' : nb = true ↔ ∃ d ∈ s, ¬ (A.member d l).rank < p.a.rank := by
@@ -542,7 +542,7 @@ theorem rr_unsupported (hL : Decide.leastType) {rp : ir.program.Program}
     have h3 := h2 _ h'
     subst h3
     rw [unsupported_unit, unit_choice_typed]
-    have hfe : ∀ f ∈ fl, ∃ a : Ann, Ann.Fits a f.1 ∧ a.size < nameLimit := by
+    have hfe : ∀ f ∈ fl, ∃ a : Ann, Ann.Fits a f.1 ∧ a.size < nodeLimit := by
       intro f hf'
       exact rr_part_fit hfit hszp (by simp [Expr.parts]; exact ⟨_, _, _, hf'⟩)
     have hloop := rr_unsup_loop1 hL hin hSc hw.scopeWF fs fl hf hfe hbn false 0#usize (by simp)
@@ -551,7 +551,7 @@ theorem rr_unsupported (hL : Decide.leastType) {rp : ir.program.Program}
   case unique a x hx h' =>
     have h3 := h2 _ h'
     subst h3
-    have hfe : ∃ a : Ann, Ann.Fits a x ∧ a.size < nameLimit :=
+    have hfe : ∃ a : Ann, Ann.Fits a x ∧ a.size < nodeLimit :=
       rr_part_fit hfit hszp (by simp [Expr.parts])
     have hk := rr_keyed_unsupported hL hin hSc hw.scopeWF a x hx hfe hbn
     unfold plan.ranking_reasons.keyed_unsupported at hk
@@ -561,7 +561,7 @@ theorem rr_unsupported (hL : Decide.leastType) {rp : ir.program.Program}
   case index a x hx h' =>
     have h3 := h2 _ h'
     subst h3
-    have hfe : ∃ a : Ann, Ann.Fits a x ∧ a.size < nameLimit :=
+    have hfe : ∃ a : Ann, Ann.Fits a x ∧ a.size < nodeLimit :=
       rr_part_fit hfit hszp (by simp [Expr.parts])
     have hk := rr_keyed_unsupported hL hin hSc hw.scopeWF a x hx hfe hbn
     unfold plan.ranking_reasons.keyed_unsupported at hk

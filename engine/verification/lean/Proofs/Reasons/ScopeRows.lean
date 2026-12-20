@@ -1,7 +1,7 @@
 module
 public import Proofs.Reasons.ScopeExpr
 public import Proofs.Reasons.ScopeCount
-public import Proofs.Plan.PremisesBasic
+public import Proofs.Plan.AnnotationRoots
 
 /-! The rows of the tables of a spot of a size: `sizes_fit` and `size_reasons_of` of
 `engine/src/core/plan/scope_reasons.rs`. -/
@@ -13,46 +13,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma Lemma.Ir Lemma.Link
 namespace Lemma.Link.SC
 
 open Classical
-
-/-- The annotation of a member that `member_ann` finds stands for that of the Lean, at a member of the
-program. -/
-theorem member_ann_rep {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : PlanInputs rp ra P A) {dl : Nat} {D : Definition}
-    (hD : P.definitions[dl]? = some D) {m : MemberDecl} (hm : m ∈ D.members) (d l : Usize)
-    (hd : d.val = dl) (hl : l.val = m.label) :
-    plan.member_ann ra d l ⦃ r => AnnRefRep ra r (A.member dl m.label) ⦄ := by
-  have h1 := (hin.2.2.1 dl D hD).1 m hm
-  refine spec_mono (PremMemberAnn_spec ra d l) ?_
-  intro r hr
-  unfold TreeRep at h1
-  revert hr
-  rw [hd, hl]
-  rcases hroot : memberRoot ra dl m.label with _ | u
-  · rw [hroot] at h1
-    intro hr; subst hr; exact h1
-  · rw [hroot] at h1
-    intro hr; subst hr; exact h1
-
-/-- The annotation of the size of a unit that `size_ann` finds stands for that of the Lean, at a unit
-of the program. -/
-theorem size_ann_rep {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : PlanInputs rp ra P A) {dl : Nat} {D : Definition}
-    (hD : P.definitions[dl]? = some D) {t : Table} (ht : t ∈ D.tables) {r : UnitRow}
-    (hr : r ∈ t.rows) (d m u : Usize) (hd : d.val = dl) (hm : m.val = t.measure)
-    (hu : u.val = r.name) :
-    plan.size_ann ra d m u ⦃ x => AnnRefRep ra x (A.size dl t.measure r.name) ⦄ := by
-  have h1 := ((hin.2.2.1 dl D hD).2 t ht r hr).1
-  refine spec_mono (PremSizeAnn_spec ra d m u) ?_
-  intro x hx
-  unfold TreeRep at h1
-  revert hx
-  rw [hd, hm, hu]
-  rcases hroot : sizeRoot ra dl t.measure r.name with _ | v
-  · rw [hroot] at h1
-    intro hx; subst hx; exact h1
-  · rw [hroot] at h1
-    intro hx; subst hx; exact h1
-
 
 theorem hasExpr_row {P : Program} {D : Definition} (hD : D ∈ P.definitions) {t : Table}
     (ht : t ∈ D.tables) {r : UnitRow} (hr : r ∈ t.rows) : P.HasExpr r.size :=
@@ -273,7 +233,7 @@ theorem sizes_fit_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
       exact ⟨rfl, fun i _ tb hi hmt rw' hrw' hn => h tb (List.mem_of_getElem? hi) hmt rw' hrw' hn⟩
   by_cases hex : ∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul
   · obtain ⟨tb, htb, hmt, rw', hrw', hn⟩ := hex
-    step with size_ann_rep hin hDl htb hrw' d m u hd.1 (by rw [hm.1, hmt]) (by rw [hu.1, hn])
+    step with size_ann_rep hin.2.2.1 hDl htb hrw' d m u hd.1 (by rw [hm.1, hmt]) (by rw [hu.1, hn])
       as ⟨ann, hann⟩
     rw [hmt, hn] at hann
     exact hmain ann (fun _ => hann)

@@ -151,7 +151,7 @@ theorem Sz.grow {w : Late.World} {W : eval.query.world.World} {heap heap' : eval
     R.held.mono he.1, R.outs, R.table⟩, hG⟩
 
 /-- **`World::record`** of a good place, with the sizes when they are counted. -/
-theorem record_sz {w : Late.World} (hS : Stage (bare c) w) (hc : w.cut) (hrep : (bare c).Representable)
+theorem record_sz {w : Late.World} (hS : Stage (bare c) w) (hc : w.cut) (hrep : (bare c).Fits)
     (hδ : (bare c).δ = δRust) (hZ : SzEnv Z nodes c dp)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes (bare c) w W heap ps) (hC : Calm (bare c) dp w (Done W ps)) (hwf : WfHeap nodes heap)

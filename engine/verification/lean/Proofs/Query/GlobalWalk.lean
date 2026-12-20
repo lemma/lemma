@@ -104,7 +104,7 @@ def Stepped (nodes : List ir.program.Node) (c : Ctx) (d l : Nat) (heap : eval.he
 
 /-- **`World::global_step`**: the children and the own places of a reached instance, or a stop for
 the indices. -/
-theorem global_step_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem global_step_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
     {id : Usize} {π : Place} {pi : eval.outcome.Place} (hπ : ps[id.val]? = some π)
     (hpi : PlaceRep nodes heap pi π) (hg : GoodP (c.widening c.ann) c.ann π)
@@ -381,7 +381,7 @@ structure WalkInv (nodes : List ir.program.Node) (c : Ctx) (d l : Nat) (heap : e
       ∃ y, gw.insts.val[e.2.1.val]? = some y ∧ InstanceRep nodes heap y.val J
 
 /-- **`World::global_walk`**: a walk with every instance done, or a stop for the indices. -/
-theorem global_walk_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem global_walk_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
     {id : Usize} {π : Place} {pi : eval.outcome.Place} (hπ : ps[id.val]? = some π)
     (hpi : PlaceRep nodes heap pi π) (hg : GoodP (c.widening c.ann) c.ann π)

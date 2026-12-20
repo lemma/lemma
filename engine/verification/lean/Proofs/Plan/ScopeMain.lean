@@ -47,8 +47,8 @@ theorem scopeA_scope_ok_decides (hL : Decide.leastType) {rp : ir.program.Program
     (hX : AnnRefRep ra a x)
     (hF : List.Forall₂ (OccurrenceRep rp ra) occs.val (Expr.occ x e)) :
     Decides (plan.scope.scope_ok rp ra sealed d expr a occs) (P.ScopeOk A dl e x) := by
-  have hmax := Lemma.Link.Meas.dim_usize_max hin.2.2.2.2.1.1
-  have hsz := AnnRefRep.size_lt hin.2.2.2.1 hX
+  have hmax := nodeLimit_room
+  have hsz := AnnRefRep.size_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hX
   unfold plan.scope.scope_ok
   obtain ⟨bf, hbf, hfiff⟩ := Decide.fits_proof rp ra P A expr a e x hin hHE hE hX
   rw [hbf]
@@ -64,7 +64,7 @@ theorem scopeA_scope_ok_decides (hL : Decide.leastType) {rp : ir.program.Program
     simp only [ite_true]
     have hfit : Ann.Fits x e := hfiff.mp rfl
     obtain ⟨br, hbr, hriff⟩ := scopeA_resolves hL scopeA_typedWF TypesCloneTy_proof hin d expr dl e
-      hd hE x.size (scopeA_cnt_of_fits hfit) (by omega) (by unfold nameLimit; omega)
+      hd hE x.size (scopeA_cnt_of_fits hfit) (by omega) (by have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega)
     rw [hbr]
     simp only [bind_ok]
     cases br with
@@ -93,10 +93,10 @@ theorem Decide.namesDistinct_proof : Decide.namesDistinct := by
 /-- `Decide.resolves`, from the least type. -/
 theorem Decide.resolves_proof_of (hL : Decide.leastType) : Decide.resolves := by
   intro rp ra P A d expr a dl e x hin hd _ hE hX hfit
-  have hmax := Lemma.Link.Meas.dim_usize_max hin.2.2.2.2.1.1
-  have hsz := AnnRefRep.size_lt hin.2.2.2.1 hX
+  have hmax := nodeLimit_room
+  have hsz := AnnRefRep.size_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hX
   exact scopeA_resolves hL scopeA_typedWF TypesCloneTy_proof hin d expr dl e hd hE x.size
-    (scopeA_cnt_of_fits hfit) (by omega) (by unfold nameLimit; omega)
+    (scopeA_cnt_of_fits hfit) (by omega) (by have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega)
 
 /-- `Decide.scopeOk`, from the least type. -/
 theorem Decide.scopeOk_proof_of (hL : Decide.leastType) : Decide.scopeOk := by

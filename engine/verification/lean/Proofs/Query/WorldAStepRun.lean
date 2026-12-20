@@ -117,7 +117,7 @@ theorem KnownOk.mono {w : Late.World} {heap' : eval.heap.Heap} {f : eval.paths.F
 /-! ## A run -/
 
 /-- The sets given of `gv`, of finished places, as the abstract step reads them. -/
-theorem repsAt_of (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem repsAt_of (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit heap 0) {rr : eval.query.astep.ReadReps}
     {gv : List Place} (hR : ReadRepsRep nodes heap rr gv R)
     (hgv : ∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ) ∧ Late.GoodP w c.ann ρ)
@@ -138,7 +138,7 @@ theorem repsAt_of (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust
     psLen := hlen }
 
 /-- The abstract step over the sets given of `gv`, of finished places. -/
-theorem astep_run (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem astep_run (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit heap 0) {rr : eval.query.astep.ReadReps}
     {gv : List Place} (hR : ReadRepsRep nodes heap rr gv R)
     (hgv : ∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ) ∧ Late.GoodP w c.ann ρ)
@@ -187,7 +187,7 @@ def left (ps : List Place) (rr : eval.query.astep.ReadReps) (out : Option eval.q
 
 set_option maxHeartbeats 1000000 in
 /-- One run of `World::run_astep`. -/
-theorem run_body_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem run_body_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (A : At nodes c w R E id.val π pi W heap ps) {known : eval.paths.Followed}
     (hcut : ∀ e l ds ty, π.expr = .project e l ds ty → ¬ w.CutAt π.frame e)
     (hk : KnownOk nodes heap w π known) {W1 : eval.query.world.World} {heap1 : eval.heap.Heap}
@@ -405,7 +405,7 @@ theorem run_body_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δ
 
 set_option maxHeartbeats 1000000 in
 /-- **`World::run_astep`**, from sets given of finished places. -/
-theorem run_astep_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem run_astep_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (A : At nodes c w R E id.val π pi W heap ps) {known : eval.paths.Followed}
     (hcut : ∀ e l ds ty, π.expr = .project e l ds ty → ¬ w.CutAt π.frame e)
     (hk : KnownOk nodes heap w π known) {W0 : eval.query.world.World}
@@ -480,7 +480,7 @@ theorem give_first_spec (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fi
     · exact h
 
 /-- **`World::astep`**: the rep and the reads of the abstract step (`StepHyp`). -/
-theorem world_astep_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem world_astep_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit heap 0) {known : eval.paths.Followed}
     (hcut : ∀ e l ds ty, π.expr = .project e l ds ty → ¬ w.CutAt π.frame e)
     (hk : KnownOk nodes heap w π known) :

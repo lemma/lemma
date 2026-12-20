@@ -12,7 +12,7 @@ namespace Lemma.Link.Meas
 open Lemma.Ir
 
 theorem measure_ok_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hP : P.Representable) (i : Usize) (hi : i.val < nameLimit) :
+    (hP : P.Fits) (i : Usize) :
     plan.measures.measure_ok rp i ⦃ b => b = true ↔ P.MeasureOk i.val ⦄ := by
   obtain ⟨hp, hn, hC⟩ := rep_parts hP
   unfold plan.measures.measure_ok
@@ -60,7 +60,7 @@ theorem measure_ok_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep 
         by_cases hbft : bf = true
         · simp only [hbft, ↓reduceIte]
           have hfo := hbf.mp hbft fs hpm
-          step with made_of_itself_proof h hp i hi as ⟨bm, hbm⟩
+          step with made_of_itself_proof h (by have := hp.1; omega) i hlt as ⟨bm, hbm⟩
           by_cases hbmt : bm = true
           · simp only [hbmt, ↓reduceIte, spec_ok]
             rw [hMO]

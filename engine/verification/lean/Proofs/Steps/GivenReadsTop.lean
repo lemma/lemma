@@ -217,7 +217,8 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
               simp only [bind_ok]
               have hlt : dd < nameLimit := by
                 have := hset.2.1 u.val (by simp [ids, hu])
-                rwa [hud] at this
+                rw [hud] at this
+                exact lt_of_lt_of_le this nodeLimit_room.2
               exact gvr_top_rows (gvInternAt_of hWP.1) hwf hcs hS ⟨hud, hlt⟩ hn' (hstep _ .refl) hroom
                 (ReadsSup.rowsInst rfl)
                 (fun M' rs' o' d => by
@@ -237,7 +238,7 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
             cases e with
             | Row d0 =>
               dsimp only
-              exact gvr_top_rows (gvInternAt_of hWP.1) hwf hcs hS hel hn' (hstep _ .refl) hroom
+              exact gvr_top_rows (gvInternAt_of hWP.1) hwf hcs hS ⟨hel.1, lt_of_lt_of_le hel.2 nodeLimit_room.2⟩ hn' (hstep _ .refl) hroom
                 ReadsSup.rowsRow
                 (fun M' rs' o' d => by
                   cases d with

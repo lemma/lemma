@@ -1,4 +1,5 @@
 module
+public import Proofs.PlanRoom
 public import Specification.Link.Plan
 public import Proofs.Plan.OccAnn
 
@@ -174,16 +175,20 @@ theorem annSize_le {ra : ir.annotations.Annotations} (hw : WfAnnotations ra) {i 
   simp at this
   omega
 
-theorem annSize_ref_le {ra : ir.annotations.Annotations} (hw : WfAnnotations ra) {a : plan.AnnRef}
-    {xa : Ann} (h : AnnRefRep ra a xa) : annSize xa ≤ 4294967295 := by
+theorem annSize_ref_lt {rp : ir.program.Program} {ra : ir.annotations.Annotations}
+    (hR : DataRoom rp ra) (hw : WfAnnotations ra) {a : plan.AnnRef}
+    {xa : Ann} (h : AnnRefRep ra a xa) : annSize xa < nodeLimit := by
   cases a with
   | Default =>
     have : xa = default := h
     subst this
+    have := nodeLimit_large
     simp [default, annSize, annSizes]
+    omega
   | Node i =>
     have := annSize_le hw h
     have := hw.2.2.2.2
-    omega
+    unfold DataRoom at hR
+    exact lt_nodeLimit (by unfold nameLimit; omega) (by omega)
 
 end Lemma.Link

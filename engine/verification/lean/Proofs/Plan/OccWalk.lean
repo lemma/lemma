@@ -1,7 +1,9 @@
 module
+public import Proofs.Plan.Pl2Roots
 public import Proofs.Plan.WidthInputs
 public import Proofs.Machine.History
 public import Proofs.Plan.OccChildren
+public import Proofs.Plan.WriteOccurrence
 public import Proofs.Plan.Pl2Base
 
 /-! `occurrences` of `engine/src/core/plan/occurrences.rs` is `Expr.occ`: a walk with a stack whose items
@@ -25,30 +27,40 @@ theorem take_set_succ {α : Type _} (l : List α) (k : Nat) (x : α) (h : k < l.
 
 /-- The loop that pushes the children, the last one first, over the stale items of the stack. -/
 theorem push_kids_spec (kids stack0 : alloc.vec.Vec plan.occurrences.Occurrence)
-    (top0 i0 : Usize) (htop : top0.val ≤ stack0.val.length) (hi : i0.val = kids.val.length)
-    (hcap : top0.val + i0.val < Usize.max) :
-    plan.occurrences.occurrences_loop0_loop0 stack0 top0 kids i0 ⦃ r =>
-      r.2.val = top0.val + i0.val ∧
+    {ra : ir.annotations.Annotations} {node : ir.program.Node} {o : plan.occurrences.Occurrence}
+    (top0 i0 : Usize) (htop : top0.val ≤ stack0.val.length) (hi : kids.val.length ≤ i0.val)
+    (view : ChildView node ra o i0 i0.val kids)
+    (hcap : top0.val + kids.val.length < Usize.max) :
+    plan.occurrences.push_children_loop directRoots node ra o.expr o.in_body o.ann stack0 top0 () i0 i0 ⦃ result =>
+      ∃ r : alloc.vec.Vec plan.occurrences.Occurrence × Usize, result = (.Ok r.2,r.1,()) ∧
+      r.2.val = top0.val + kids.val.length ∧
       r.1.val.take r.2.val = stack0.val.take top0.val ++ kids.val.reverse ∧
-      r.1.val.length = max stack0.val.length (top0.val + i0.val) ⦄ := by
-  unfold plan.occurrences.occurrences_loop0_loop0
+      r.1.val.length = max stack0.val.length (top0.val + kids.val.length) ⦄ := by
+  unfold plan.occurrences.push_children_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec plan.occurrences.Occurrence × Usize × Usize) => q.2.2.val)
-    (inv := fun q => q.2.1.val + q.2.2.val = top0.val + i0.val ∧ q.2.2.val ≤ kids.val.length ∧
+    (measure := fun (q : alloc.vec.Vec plan.occurrences.Occurrence × Usize × plan.occurrences.Direct × Usize) => q.2.2.2.val)
+    (inv := fun q => q.2.1.val + min q.2.2.2.val kids.val.length = top0.val + kids.val.length ∧ q.2.2.2.val ≤ i0.val ∧
       q.2.1.val ≤ q.1.val.length ∧
-      q.1.val.take q.2.1.val = stack0.val.take top0.val ++ (kids.val.drop q.2.2.val).reverse ∧
+      q.1.val.take q.2.1.val = stack0.val.take top0.val ++ (kids.val.drop q.2.2.2.val).reverse ∧
       q.1.val.length = max stack0.val.length q.2.1.val)
-  · rintro ⟨stack, top, i⟩ ⟨hsum, hik, htl, htake, hlen⟩
+  · rintro ⟨stack, top, ⟨⟩, i⟩ ⟨hsum, hik, htl, htake, hlen⟩
     simp only at hsum hik htl htake hlen ⊢
-    unfold plan.occurrences.occurrences_loop0_loop0.body
+    unfold plan.occurrences.push_children_loop.body
     simp only []
     split
     · rename_i hc
       have hi0 : 0 < i.val := by simpa [UScalar.lt_equiv] using hc
       step as ⟨i1, hi1⟩
-      have hkl : i1.val < kids.val.length := by omega
-      have hkget : kids.val[i1.val]? = some kids.val[i1.val] := List.getElem?_eq_getElem hkl
-      have hk2 : kids[i1.val]? = some kids.val[i1.val] := hkget
+      have atChild := view i1 (by omega)
+      by_cases hkl : i1.val < kids.val.length
+      case neg =>
+        rw [List.getElem?_eq_none (by omega)] at atChild
+        simp only [atChild,bind_ok,spec_ok]
+        refine ⟨by omega,by omega,htl,?_,hlen,by omega⟩
+        rw [htake,List.drop_eq_nil_of_le (by omega : kids.val.length ≤ i.val),
+          List.drop_eq_nil_of_le (by omega : kids.val.length ≤ i1.val)]
+      rw [List.getElem?_eq_getElem hkl] at atChild
+      simp only [atChild,bind_ok]
       have hdrop : kids.val.drop i1.val = kids.val[i1.val] :: kids.val.drop i.val := by
         rw [List.drop_eq_getElem_cons hkl]
         congr 2
@@ -56,8 +68,8 @@ theorem push_kids_spec (kids stack0 : alloc.vec.Vec plan.occurrences.Occurrence)
       by_cases hlt : top < alloc.vec.Vec.len stack
       · have hlt' : top.val < stack.val.length := by simpa [UScalar.lt_equiv] using hlt
         have hs2 : stack[top.val]? = some stack.val[top.val] := List.getElem?_eq_getElem hlt'
-        simp only [hlt, ite_true, alloc.vec.Vec.index_usize, alloc.vec.Vec.index_mut_usize, hk2,
-          hs2, bind_ok]
+        simp only [hlt, ite_true, alloc.vec.Vec.index_usize, alloc.vec.Vec.index_mut_usize,
+          hs2]
         step as ⟨t1, ht1⟩
         refine ⟨by omega, by omega, ?_, ?_, ?_, by omega⟩
         · simp only [alloc.vec.Vec.set_val_eq, List.length_set]
@@ -70,9 +82,10 @@ theorem push_kids_spec (kids stack0 : alloc.vec.Vec plan.occurrences.Occurrence)
           omega
       · have hlt' : ¬ top.val < stack.val.length := by simpa [UScalar.lt_equiv] using hlt
         have hst : top.val = stack.val.length := by omega
-        simp only [hlt, ite_false, alloc.vec.Vec.index_usize, hk2, bind_ok]
+        simp only [hlt, ite_false]
         have hcap2 : stack.val.length < Usize.max := by omega
-        step as ⟨stack1, hst1⟩
+        obtain ⟨stack1,wr,hst1⟩ := direct_write stack kids.val[i1.val] hcap2
+        simp only [wr,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
         step as ⟨t1, ht1⟩
         refine ⟨by omega, by omega, ?_, ?_, ?_, by omega⟩
         · rw [ht1, hst1]; simp; omega
@@ -87,12 +100,12 @@ theorem push_kids_spec (kids stack0 : alloc.vec.Vec plan.occurrences.Occurrence)
         have : ¬ 0 < i.val := by simpa [UScalar.lt_equiv] using hc
         omega
       simp only [spec_ok]
-      refine ⟨by omega, ?_, ?_⟩
+      refine ⟨(stack,top),rfl,by dsimp only; omega, ?_, ?_⟩
       · rw [htake, hi0]; simp
       · rw [hlen]; congr 1; omega
-  · refine ⟨rfl, by show i0.val ≤ _; omega, htop, ?_, ?_⟩
+  · refine ⟨by simp; omega, le_rfl, htop, ?_, ?_⟩
     · show stack0.val.take top0.val = stack0.val.take top0.val ++ (kids.val.drop i0.val).reverse
-      simp [hi]
+      simp [List.drop_eq_nil_of_le hi]
     · show stack0.val.length = max stack0.val.length top0.val
       omega
 
@@ -195,24 +208,24 @@ theorem children_ids_lt {rp : ir.program.Program} {ra : ir.annotations.Annotatio
   exact hwf.1 _ _ hn _ hj
 
 
-abbrev OccState := alloc.vec.Vec plan.occurrences.Occurrence ×
+abbrev OccState := alloc.vec.Vec plan.occurrences.Occurrence × plan.occurrences.Direct ×
   alloc.vec.Vec plan.occurrences.Occurrence × Usize
 
 abbrev occBody (rp : ir.program.Program) (ra : ir.annotations.Annotations) (q : OccState) :=
-  plan.occurrences.occurrences_loop0.body rp ra q.1 q.2.1 q.2.2
+  plan.occurrences.walk_stack_loop.body directRoots rp ra q.1 q.2.1 q.2.2.1 q.2.2.2
 
 /-- The allocated stack includes every stale slot above the cursor. -/
 def OccPending (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (T : List (Expr × Bool × Ann)) (q : OccState) : Prop :=
   ∃ O Lr : List (Expr × Bool × Ann),
     List.Forall₂ (OccurrenceRep rp ra) q.1.val O ∧
-    List.Forall₂ (OccurrenceRep rp ra) (q.2.1.val.take q.2.2.val) Lr ∧
-    T = O ++ Lr.reverse.flatMap occOf ∧ q.2.2.val ≤ q.2.1.val.length ∧
-    q.2.1.val.length ≤ T.length
+    List.Forall₂ (OccurrenceRep rp ra) (q.2.2.1.val.take q.2.2.2.val) Lr ∧
+    T = O ++ Lr.reverse.flatMap occOf ∧ q.2.2.2.val ≤ q.2.2.1.val.length ∧
+    q.2.2.1.val.length ≤ T.length
 
 /-- The stack of the walk stands for the occurrences that are left. -/
 theorem occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : BudgetInputs rp ra P A) (T : List (Expr × Bool × Ann))
+    {A : Annotations} (hin : WalkInputs rp ra P A) (T : List (Expr × Bool × Ann))
     (hTb : T.length ≤ Usize.max) (hH : ∀ it ∈ T, P.HasExpr it.1)
     (out stack : alloc.vec.Vec plan.occurrences.Occurrence) (top : Usize)
     (O Lr : List (Expr × Bool × Ann))
@@ -220,21 +233,19 @@ theorem occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
     (hS : List.Forall₂ (OccurrenceRep rp ra) (stack.val.take top.val) Lr)
     (hT : T = O ++ Lr.reverse.flatMap occOf) (htl : top.val ≤ stack.val.length)
     (hsl : stack.val.length ≤ T.length) :
-    plan.occurrences.occurrences_loop0 rp ra out stack top ⦃ r =>
+    plan.occurrences.walk_stack_loop directRoots rp ra out () stack top ⦃ r =>
       Lemma.Machine.History (occBody rp ra) (fun q _ => OccPending rp ra T q)
-        (out,stack,top) r ∧
-      List.Forall₂ (OccurrenceRep rp ra) r.val T ⦄ := by
+        (out,(),stack,top) r ∧
+      ∃ v, r = (.Ok (),v,()) ∧ List.Forall₂ (OccurrenceRep rp ra) v.val T ⦄ := by
   obtain ⟨hprog, hwf, hann, hwa, hrep, harep⟩ := hin
-  unfold plan.occurrences.occurrences_loop0
+  unfold plan.occurrences.walk_stack_loop
   apply QueryWorld.invariantHistory
-    (measure := fun (q : alloc.vec.Vec plan.occurrences.Occurrence ×
-        alloc.vec.Vec plan.occurrences.Occurrence × Usize) =>
-      ((q.2.1.val.take q.2.2.val).map (fun r => wt r.expr.val)).sum)
+    (measure := fun (q : OccState) =>
+      ((q.2.2.1.val.take q.2.2.2.val).map (fun r => wt r.expr.val)).sum)
     (inv := OccPending rp ra T)
-  · rintro ⟨out, stack, top⟩ ⟨O, Lr, hO, hS, hT, htl, hsl⟩
+  · rintro ⟨out, ⟨⟩, stack, top⟩ ⟨O, Lr, hO, hS, hT, htl, hsl⟩
     simp only [OccPending] at hO hS hT htl hsl ⊢
-    unfold plan.occurrences.occurrences_loop0.body
-    simp only []
+    unfold plan.occurrences.walk_stack_loop.body
     split
     · rename_i hc
       have htop0 : 0 < top.val := by simpa [UScalar.lt_equiv] using hc
@@ -273,11 +284,12 @@ theorem occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
         omega
       have hOl : out.val.length = O.length := hO.length_eq
       have hol : out.val.length < Usize.max := by omega
-      step as ⟨out1, hout1⟩
-      obtain ⟨kv, hkv, hkrel⟩ := children_of_annotations (rp := rp) hwa
+      obtain ⟨out1,write,hout1⟩ := direct_write out stack.val[top1.val] hol
+      simp only [write,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      obtain ⟨node,count,kv,get,cnt,_,hkrel,limit,view⟩ := children_view (rp := rp) hwa
         stack.val[top1.val] e' a' hE hX hpl
-      rw [hkv]
-      simp only [bind_ok]
+      have lookup : rp.exprs.nodes[stack.val[top1.val].expr.val]? = some node := get
+      simp only [lookup,plan.occurrences.push_children,cnt,bind_ok]
       rw [hb] at hkrel
       have hkl : kv.val.length = (kidsOf b' a' e').length := hkrel.length_eq
       have hkle : kv.val.length ≤ e'.parts.length := by
@@ -296,8 +308,10 @@ theorem occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
         omega
       have hlen : (alloc.vec.Vec.len kv).val = kv.val.length := alloc.vec.Vec.len_val kv
       have hcap : top1.val + (alloc.vec.Vec.len kv).val < Usize.max := by omega
-      step with push_kids_spec kv stack top1 (alloc.vec.Vec.len kv) (by omega) hlen hcap as
-        ⟨stack1, top2, h2, h3, h4⟩
+      obtain ⟨result,call,⟨stack1,top2⟩,rfl,h2,h3,h4⟩ := spec_imp_exists
+        (push_kids_spec kv stack top1 count (by omega) limit view (by omega))
+      dsimp only at h2 h3 h4
+      simp only [call,bind_ok,uncurry,spec_ok]
       refine ⟨⟨O ++ [(e', b', a')], Lr0 ++ (kidsOf b' a' e').reverse, ?_, ?_, hT', ?_, ?_⟩, ?_⟩
       · rw [hout1]
         exact List.rel_append hO (List.Forall₂.cons ⟨hE, hb, hX⟩ List.Forall₂.nil)
@@ -320,7 +334,7 @@ theorem occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
       simp only [spec_ok]
       rw [htop0, List.take_zero] at hS
       cases hS
-      simpa [hT] using hO
+      exact ⟨out,rfl,by simpa [hT] using hO⟩
   · exact ⟨O, Lr, hO, hS, hT, htl, hsl⟩
 
 
@@ -338,53 +352,76 @@ theorem hasExpr_of_sub {P : Program} {e e' : Expr} (h : P.HasExpr e) (hs : e'.Su
 
 /-- The occurrences that the stack holds are those of the evidence of the expression. -/
 theorem occ_list_bound {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : BudgetInputs rp ra P A) {a : plan.AnnRef} {x : Ann}
+    {A : Annotations} (hin : PlanInputs rp ra P A) {a : plan.AnnRef} {x : Ann}
     (hX : AnnRefRep ra a x) (e : Expr) :
     (Expr.occ x e).length ≤ Usize.max := by
   have hwa := hin.2.2.2.1
   have h1 := occ_length_le x e
-  have h2 := AnnRefRep.size_lt hwa hX
-  have h3 : 4294967295 ≤ Usize.max := by scalar_tac
+  have h2 := AnnRefRep.size_lt hin.2.2.2.2.2.2 hwa hX
+  have h3 := nodeLimit_room.1
   omega
 
+/-- A root extends the prefix already written for earlier roots. -/
+theorem walk_history {rp ra P A} {expr : Usize} {a e x}
+    (hin : WalkInputs rp ra P A) (hHE : P.HasExpr e)
+    (hE : ExprRep rp.exprs.nodes.val expr.val e) (hX : AnnRefRep ra a x)
+    (out : alloc.vec.Vec plan.occurrences.Occurrence) (O : List (Expr × Bool × Ann))
+    (prefixRep : List.Forall₂ (OccurrenceRep rp ra) out.val O)
+    (prefixHas : ∀ it ∈ O, P.HasExpr it.1)
+    (room : (O ++ Expr.occ x e).length ≤ Usize.max) :
+    ∃ v, plan.occurrences.walk directRoots rp ra expr a out () = ok (.Ok (),v,()) ∧
+      List.Forall₂ (OccurrenceRep rp ra) v.val (O ++ Expr.occ x e) ∧
+      ∃ stack, (alloc.vec.Vec.new plan.occurrences.Occurrence).push
+          ⟨expr,false,a⟩ = ok stack ∧
+        Lemma.Machine.History (occBody rp ra) (fun q _ => OccPending rp ra (O ++ Expr.occ x e) q)
+          (out,(),stack,1#usize) (.Ok (),v,()) := by
+  have hsub := occ_sub x e
+  have hH : ∀ it ∈ O ++ Expr.occ x e, P.HasExpr it.1 := by
+    intro it hit
+    exact (List.mem_append.mp hit).elim (prefixHas it) (fun h => hasExpr_of_sub hHE (hsub it h))
+  have hT : O ++ Expr.occ x e = O ++ [((e, false, x) : Expr × Bool × Ann)].reverse.flatMap occOf := by
+    simp [occOf,occB,Expr.occ]
+  have hlen1 : 1 ≤ (Expr.occ x e).length := by
+    rw [Expr.occ_eq, occB_unfold]; simp
+  obtain ⟨stack, init, hst⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.push_spec
+    (alloc.vec.Vec.new plan.occurrences.Occurrence) ⟨expr,false,a⟩ (by simp [alloc.vec.Vec.new]; scalar_tac))
+  obtain ⟨r, run, path, v, rfl, rep⟩ := Lemma.Proofs.spec_imp_exists (occ_loop_spec hin _ room hH out stack
+    1#usize O [(e, false, x)] prefixRep (by
+      rw [hst]
+      exact List.Forall₂.cons ⟨hE, rfl, hX⟩ List.Forall₂.nil)
+    hT (by simp [hst]) (by simp [hst]; omega))
+  refine ⟨v,?_,rep,stack,init,path⟩
+  simp only [plan.occurrences.walk,plan.occurrences.walk_stack,directRoots,
+    plan.occurrences.Direct.Insts.Lemma_irPlanOccurrencesRootBuffer.write,
+    init,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch] at run ⊢
+  exact run
+
 /-- Start the history with the push of this root into the empty stack. -/
-theorem occurrences_budget_history {rp ra P A} {expr : Usize} {a e x}
-    (hin : BudgetInputs rp ra P A) (hHE : P.HasExpr e)
+theorem occurrences_history {rp ra P A} {expr : Usize} {a e x}
+    (hin : PlanInputs rp ra P A) (hHE : P.HasExpr e)
     (hE : ExprRep rp.exprs.nodes.val expr.val e) (hX : AnnRefRep ra a x) :
     ∃ v, plan.occurrences.occurrences rp ra expr a = ok v ∧
       List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ x e) ∧
       ∃ stack, (alloc.vec.Vec.new plan.occurrences.Occurrence).push
           ⟨expr,false,a⟩ = ok stack ∧
         Lemma.Machine.History (occBody rp ra) (fun q _ => OccPending rp ra (Expr.occ x e) q)
-          (alloc.vec.Vec.new _,stack,1#usize) v := by
-  have hbound := occ_list_bound hin hX e
-  have hsub := occ_sub x e
-  have hH : ∀ it ∈ Expr.occ x e, P.HasExpr it.1 := fun it hit => hasExpr_of_sub hHE (hsub it hit)
-  have hT : Expr.occ x e = [] ++ [((e, false, x) : Expr × Bool × Ann)].reverse.flatMap occOf := by
-    simp [occOf, occB, Expr.occ]
-  have hlen1 : 1 ≤ (Expr.occ x e).length := by
-    rw [Expr.occ_eq, occB_unfold]; simp
-  obtain ⟨stack, init, hst⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.push_spec
-    (alloc.vec.Vec.new plan.occurrences.Occurrence) ⟨expr,false,a⟩ (by simp [alloc.vec.Vec.new]; scalar_tac))
-  obtain ⟨v, run, path, rep⟩ := Lemma.Proofs.spec_imp_exists (occ_loop_spec hin _ hbound hH (alloc.vec.Vec.new _) stack
-    1#usize [] [(e, false, x)] List.Forall₂.nil (by
-      rw [hst]
-      exact List.Forall₂.cons ⟨hE, rfl, hX⟩ List.Forall₂.nil)
-    hT (by simp [hst]) (by simp [hst]; omega))
-  exact ⟨v, by unfold plan.occurrences.occurrences; rw [init, bind_ok]; exact run,
-    rep, stack, init, path⟩
+          (alloc.vec.Vec.new _,(),stack,1#usize) (.Ok (),v,()) := by
+  obtain ⟨v,run,rep,stack,init,path⟩ :=
+    walk_history hin.walk hHE hE hX (alloc.vec.Vec.new _) [] List.Forall₂.nil
+      (by simp) (occ_list_bound hin hX e)
+  refine ⟨v,?_,rep,stack,init,path⟩
+  unfold plan.occurrences.occurrences
+  simp only [directRoots] at run
+  rw [run,bind_ok]
+  rfl
 
-theorem Produce.occurrences_budget : Produce.occurrences BudgetInputs := by
+theorem Produce.occurrences_proof : Produce.occurrences := by
   intro rp ra P A expr a e x hin hHE hE hX
-  obtain ⟨v, run, rep, -⟩ := occurrences_budget_history hin hHE hE hX
+  obtain ⟨v, run, rep, -⟩ := occurrences_history hin hHE hE hX
   exact ⟨v, run, rep⟩
 
-theorem hasExpr_parts_le {P : Program} (hrep : P.Representable) {e : Expr} (h : P.HasExpr e) :
+theorem hasExpr_parts_le {P : Program} (hrep : P.Fits) {e : Expr} (h : P.HasExpr e) :
     e.parts.length ≤ Usize.max :=
   hasExpr_parts_of_counted hrep.2.2.1 h
-
-theorem Produce.occurrences_proof : Produce.occurrences :=
-  fun rp ra P A e a E x hin =>
-    Produce.occurrences_budget rp ra P A e a E x hin.budget
 
 end Lemma.Link

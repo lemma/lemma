@@ -59,13 +59,13 @@ theorem scopeA_Cnt.exists_ann {e : Expr} {n : Nat} (h : scopeA_Cnt e n) :
           exact (hget i (by omega) (by simpa using h1)).2
       simp [this]
 
-theorem scopeA_fitE_of_cnt {e : Expr} {n : Nat} (h : scopeA_Cnt e n) (hn : n < nameLimit) :
-    ∃ a : Ann, Ann.Fits a e ∧ a.size < nameLimit := by
+theorem scopeA_fitE_of_cnt {e : Expr} {n : Nat} (h : scopeA_Cnt e n) (hn : n < nodeLimit) :
+    ∃ a : Ann, Ann.Fits a e ∧ a.size < nodeLimit := by
   obtain ⟨a, ha, hs⟩ := h.exists_ann
   exact ⟨a, ha, by omega⟩
 
 theorem scopeA_fitParts {es : List Expr} {ns : List Nat} (h : List.Forall₂ scopeA_Cnt es ns)
-    (hn : ∀ n ∈ ns, n < nameLimit) : ∀ e' ∈ es, ∃ a : Ann, Ann.Fits a e' ∧ a.size < nameLimit := by
+    (hn : ∀ n ∈ ns, n < nodeLimit) : ∀ e' ∈ es, ∃ a : Ann, Ann.Fits a e' ∧ a.size < nodeLimit := by
   induction h with
   | nil => simp
   | cons hc _ ih =>

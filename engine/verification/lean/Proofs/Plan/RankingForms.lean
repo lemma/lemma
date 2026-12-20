@@ -27,9 +27,9 @@ theorem rk_step_leaf {P : Program} {A : Annotations} {rp : ir.program.Program}
 theorem rk_check_name {P : Program} {A : Annotations} {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} (hAll : AnnRepAll ra A)
     {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L) (u : Usize) (ll : Nat)
-    (hul : NatRep u ll) (hE : L.e = .name ll) (parts : Slice Usize)
+    (hul : NatRep u ll) (hE : L.e = .name ll)
     (stack : alloc.vec.Vec plan.ranking.Item) :
-    plan.ranking.check_other rp ra item (ir.program.Node.Name u) parts stack ⦃ r =>
+    plan.ranking.check_other rp ra item (ir.program.Node.Name u) stack ⦃ r =>
       RkStep P A rp ra item L stack r ⦄ := by
   unfold plan.ranking.check_other
   obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
@@ -64,8 +64,8 @@ theorem rk_check_name {P : Program} {A : Annotations} {rp : ir.program.Program}
 theorem rk_check_binder {P : Program} {A : Annotations} {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {item : plan.ranking.Item} {L : RkI}
     (hit : RkItemRep P rp ra item L) (u : Usize) (kk : Nat) (huk : NatRep u kk)
-    (hE : L.e = .binder kk) (parts : Slice Usize) (stack : alloc.vec.Vec plan.ranking.Item) :
-    plan.ranking.check_other rp ra item (ir.program.Node.Binder u) parts stack ⦃ r =>
+    (hE : L.e = .binder kk) (stack : alloc.vec.Vec plan.ranking.Item) :
+    plan.ranking.check_other rp ra item (ir.program.Node.Binder u) stack ⦃ r =>
       RkStep P A rp ra item L stack r ⦄ := by
   unfold plan.ranking.check_other
   obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len

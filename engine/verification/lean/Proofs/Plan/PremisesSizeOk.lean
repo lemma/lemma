@@ -34,7 +34,7 @@ theorem PremSizeTyped_spec (hDim : Decide.dim) (hTyped : Decide.typedAs) {rp : i
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hI : PlanInputs rp ra P A) (d table row : Usize) (dl : Nat)
     (D : Definition) (t : Table) (r : UnitRow)
-    (hfit : ∃ a : Ann, Ann.Fits a r.size ∧ a.size < nameLimit) (hd : NatRep d dl)
+    (hfit : ∃ a : Ann, Ann.Fits a r.size ∧ a.size < nodeLimit) (hd : NatRep d dl)
     (hD : P.definitions[dl]? = some D) (ht : D.tables[table.val]? = some t)
     (hr : t.rows[row.val]? = some r) :
     plan.premises.size_typed rp d table row ⦃ b =>
@@ -67,7 +67,7 @@ theorem PremSizeTyped_spec (hDim : Decide.dim) (hTyped : Decide.typedAs) {rp : i
     hTyped rp ra P A ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩ rr.size ty ⟨dl, []⟩ r.size _ hI
       (by intro T hT; simp at hT) ⟨hd, by simp [alloc.vec.Vec.new]⟩ hrr'.2 hty
       hfit
-      (by simp [nameLimit])
+      (by have := nodeLimit_large; simp; omega)
   exact PremSpec_of_decides hTy
 
 
@@ -121,7 +121,7 @@ theorem PremSizeOkWith_spec (hDim : Decide.dim) (hTyped : Decide.typedAs)
     (hOcc : Produce.occurrences) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A)
     (d table row : Usize) (dl : Nat) (D : Definition) (t : Table) (r : UnitRow)
-    (hfit : ∃ a : Ann, Ann.Fits a r.size ∧ a.size < nameLimit) (hd : NatRep d dl) (hD : P.definitions[dl]? = some D) (ht : D.tables[table.val]? = some t)
+    (hfit : ∃ a : Ann, Ann.Fits a r.size ∧ a.size < nodeLimit) (hd : NatRep d dl) (hD : P.definitions[dl]? = some D) (ht : D.tables[table.val]? = some t)
     (hr : t.rows[row.val]? = some r) :
     plan.premises.size_ok rp ra d table row ⦃ b => b = true ↔ P.SizeOk A dl t r ⦄ := by
   obtain ⟨hP, hW, hA, _, _, _⟩ := id hI
@@ -223,7 +223,7 @@ theorem PremSizeOkWith_spec (hDim : Decide.dim) (hTyped : Decide.typedAs)
 
 
 /-- `plan.premises.size_ok` decides `Program.SizeOk`, for a unit whose evidence of the size fits it
-within `nameLimit` (`Decide.typedAs` asks it). -/
+within `nodeLimit` (`Decide.typedAs` asks it). -/
 theorem sizeOk_proof : Decide.typedAs → Decide.dim → Produce.occurrences → Decide.sizeOk := by
   intro hTyped hDim hOcc rp ra P A d table row dl D t r hI hd hD ht hr hfit
   exact PremDecides_of_spec

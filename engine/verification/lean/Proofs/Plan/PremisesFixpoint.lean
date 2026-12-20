@@ -60,10 +60,10 @@ theorem PremNewLoop2_spec (rp : ir.program.Program) (hw : PremWf rp) (Inv : Nat 
       Inv target t)
     (o : alloc.vec.Vec (alloc.vec.Vec Bool)) (hS : PremShape rp o.val)
     (hI : ∀ d i, PremOn o.val d i → Inv d i) :
-    plan.premises.Facts.new_loop2 rp.exprs rp.definitions rp.measures rp.root o true ⦃ r =>
+    plan.premises.Facts.from_tables_loop rp o true ⦃ r =>
       PremShape rp r.val ∧ (∀ d i, PremOn o.val d i → PremOn r.val d i) ∧
       (∀ d i, PremOn r.val d i → Inv d i) ∧ PremClBelow rp r.val rp.definitions.val.length ⦄ := by
-  unfold plan.premises.Facts.new_loop2 plan.premises.Facts.new_loop2.body
+  unfold plan.premises.Facts.from_tables_loop plan.premises.Facts.from_tables_loop.body
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec Bool) × Bool) =>
       2 * (rp.definitions.val.length * (Usize.max + 1) -
@@ -124,24 +124,31 @@ theorem PremFactsNew_core (rp : ir.program.Program) (ra : ir.annotations.Annotat
       (∀ k, PremLabelsAt rp apps.val labels k) → ∀ d i, PremGv rp d i →
       PremDirectMem rp apps.val labels d i → Inv d i)
     (hcl : ∀ d i target, Inv d i → PremRowsAt rp d i = some target → ∀ t, PremGv rp target t →
-      Inv target t) (Q : List Bool → Prop)
-    (hQ : plan.scope.sealed rp (alloc.vec.Vec.deref apps) ⦃ r => Q r.val ⦄) :
+      Inv target t) (Q : List Bool → Bool → Prop)
+    (hQ : plan.scope.sealed (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer _)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer _)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer _)
+      plan.occurrences.Direct.Insts.Lemma_irPlanScopeEdgeBuffer rp (alloc.vec.Vec.deref apps) () ⦃ r =>
+        ∃ out, r = (.Ok out,()) ∧ Q out.1.val out.2 ⦄) :
     plan.premises.Facts.new rp ra ⦃ F =>
       F.applications = apps ∧ F.labels.val.length = apps.val.length ∧
       (∀ k, PremLabelsAt rp apps.val F.labels.val k) ∧ PremShape rp F.open.val ∧
       (∀ d i, PremGv rp d i → PremDirectMem rp apps.val F.labels.val d i → PremOn F.open.val d i) ∧
       (∀ d i, PremOn F.open.val d i → Inv d i) ∧
-      PremClBelow rp F.open.val rp.definitions.val.length ∧ Q F.sealed.val ⦄ := by
+      PremClBelow rp F.open.val rp.definitions.val.length ∧ Q F.sealed.val F.acyclic ⦄ := by
   unfold plan.premises.Facts.new
-  rw [happs]
-  step with PremNewLoop0_spec rp apps hA as ⟨labels, hl1, hl2⟩
-  step with PremNewLoop1_spec rp hw apps labels hl1 as ⟨e, v, v1, i, op, hb1, hb2, hb3, hb4, hbS⟩
-  subst hb1 hb2 hb3 hb4
+  rw [happs,bind_ok]
+  obtain ⟨r,lr,labels,rfl,hl1,hl2⟩ := Lemma.Proofs.spec_imp_exists (PremNewLoop0_spec rp apps hA)
+  obtain ⟨r,opCall,op,rfl,hbS⟩ := Lemma.Proofs.spec_imp_exists (PremNewLoop1_spec rp hw apps labels hl1)
+  obtain ⟨r,sealing,⟨sealed,cycle⟩,rfl,hsealed⟩ := Lemma.Proofs.spec_imp_exists hQ
+  unfold directTables at lr opCall
+  simp only [plan.premises.Facts.from_applications,plan.premises.Facts.build,lr,opCall,sealing,
+    bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,Std.bind_assoc]
+  unfold plan.premises.Facts.from_tables
   have hI : ∀ d i, PremOn op.val d i → Inv d i := fun d i h =>
     let h' := (hbS.2 d i).mp h
     hbase labels.val hl1 hl2 d i h'.1 h'.2
   step with PremNewLoop2_spec rp hw Inv hcl op hbS.1 hI as ⟨F, hF1, hF2, hF3, hF4⟩
-  step with hQ as ⟨sealed, hsealed⟩
   refine ⟨hl1, hl2, hF1, fun d i hg hd => hF2 d i ((hbS.2 d i).mpr ⟨hg, hd⟩), hF3, hF4, hsealed⟩
 
 end Lemma.Link

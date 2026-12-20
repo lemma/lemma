@@ -28,7 +28,7 @@ theorem typing_shared_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
     (hsh : plan.Shared.new rp ra = .ok sh) : TypingShared rp ra P A sh := by
   obtain ⟨F, hF, hF1, hF2, hF3, hF4, hF5⟩ := PremFacts_lean Produce.applications_proof hin
   have hFO : PremFactsOk rp ra P A F := ⟨hF1, hF2, hF3, hF4, hF5⟩
-  obtain ⟨sh', hr, hFe, hocr⟩ := shared_occs rp ra P A hin hin.budget
+  obtain ⟨sh', hr, hFe, hocr⟩ := shared_occs rp ra P A hin
     Produce.definitionOccurrences_proof F hF
   rw [hsh] at hr
   obtain rfl := Result.ok_injective hr

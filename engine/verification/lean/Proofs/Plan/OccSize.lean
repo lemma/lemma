@@ -182,17 +182,22 @@ theorem AnnTreeRep.size_le {ra : ir.annotations.Annotations} (hw : WfAnnotations
         Finset.card_le_card (Finset.filter_subset _ _)
     _ = _ := Finset.card_range _
 
-/-- The tree of an annotation of the Rust has fewer nodes than `2^32`. -/
-theorem AnnRefRep.size_lt {ra : ir.annotations.Annotations} (hw : WfAnnotations ra)
-    {a : plan.AnnRef} {x : Ann} (h : AnnRefRep ra a x) : x.size < 2 ^ 32 := by
+/-- The tree of an annotation of the Rust that the machine has room for is below the limit of the
+nodes. -/
+theorem AnnRefRep.size_lt {rp : ir.program.Program} {ra : ir.annotations.Annotations}
+    (hR : DataRoom rp ra) (hw : WfAnnotations ra)
+    {a : plan.AnnRef} {x : Ann} (h : AnnRefRep ra a x) : x.size < nodeLimit := by
   cases a with
   | Default =>
     have : x = default := h
     subst this
+    have := nodeLimit_large
     simp [default, Lemma.Ir.Typing.Ann.size_node]
+    omega
   | Node i =>
     have := AnnTreeRep.size_le hw h
     have := hw.2.2.2.2
-    omega
+    unfold DataRoom at hR
+    exact lt_nodeLimit (by unfold nameLimit; omega) (by omega)
 
 end Lemma.Link

@@ -267,7 +267,7 @@ theorem nodeEnv (P : SearchAt w A look heap ps R place π mode fixedR F) {fs : L
   have hraw : TS.SideRaw w.ctx (Memo.ofEntries (nodeEntries F fs)) π := fun le hle =>
     P.keyed le hle _ (nodeLe fs) fun x hx => hW _ (hdom _ _ hx) _ hx
   obtain ⟨hEnv, hSide⟩ := TS.witnesses_stepReady P.env.fam P.env.ann E'.ctxRep E'.wf
-    (.of_representable P.env.rep) P.env.delta hME hroom.1 hk.2.2 hnd hW hdom P.allRecs P.allGood
+    (.of_fits P.env.rep) P.env.delta hME hroom.1 hk.2.2 hnd hW hdom P.allRecs P.allGood
     P.good P.step hcost hraw
   exact ⟨hEnv, hSide, hcost⟩
 

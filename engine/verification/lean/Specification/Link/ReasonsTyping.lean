@@ -21,10 +21,10 @@ expression alone (`Reason.WalksExpression`) are those of a spot whose evidence f
 (`Spot.RootFits`, a filter of `Reports`). -/
 def Decide.reasonsTyping : Prop :=
   ∀ (d : PlanData) (P : Program) (A : Annotations), PlanRep d P A →
-    P.Representable → Annotations.Representable P A →
+    P.Fits → Annotations.Fits P A → DataRoom d.program d.annotations →
     ∀ (sh : plan.Shared), plan.Shared.new d.program d.annotations = .ok sh →
     ∀ (s : plan.reports.Spot) (spot : Spot), SpotRep s spot →
-    ∀ (out : alloc.vec.Vec plan.reports.Report), out.val.length ≤ Usize.max / 4 →
+    ∀ (out : alloc.vec.Vec plan.reports.Report), out.val.length ≤ Usize.max / 2 →
     ∃ out', plan.reasons.typing_reasons d.program d.annotations sh s out = .ok out' ∧
       ∃ new, out'.val = out.val ++ new ∧
         (∀ r ∈ new, ∃ x ∈ Reports P A, x.kind = .typing ∧ x.spot = spot ∧ ReportRep r x) ∧

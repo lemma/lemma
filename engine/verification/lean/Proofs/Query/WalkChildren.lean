@@ -124,7 +124,7 @@ theorem PlacesOf.copy {s : eval.query.table.IdSet} {S : Place → Prop} (h : Pla
   exact spec_mono (idSet_copy_spec hs (by omega)) fun s' h' => ⟨xs, h', hl, hS⟩
 
 /-- `Ctx::application` against the evidence. -/
-theorem application_at_spec (hS : Setup c c.ann) (hrep : c.Representable)
+theorem application_at_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (d n : Usize) :
     eval.context.Ctx.application W.ctx d n ⦃ r => match r with
       | none => ∀ l x, c.evidence.application d.val n.val ≠ some (l, x)
@@ -241,7 +241,7 @@ theorem app_loop_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ heapRoom +
 
 /-- **`World::app_children`**: the instances at the application `n` of an instance at a key
 (`AInstanceAt.app`). -/
-theorem app_children_spec (hS : Setup c c.ann) (hrep : c.Representable)
+theorem app_children_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (hfit : Fit heap 64)
     (hnl : ¬ LeafW (c.widening c.ann) π) {P : Key} {I : Instance} {rs : List Place}
     (hi : AInstanceAt (c.widening c.ann) P I rs) {s : eval.query.world.Reached}

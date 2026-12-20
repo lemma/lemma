@@ -35,9 +35,6 @@ def Program.mostMembers (P : Program) : Nat := mostOf (·.members.length) P.defi
 /-- The most labels of the key of a definition. -/
 def Program.mostKeys (P : Program) : Nat := mostOf (·.key.length) P.definitions
 
-/-- The members of a program. -/
-def Program.memberCount (P : Program) : Nat := (P.definitions.map (·.members.length)).sum
-
 /-- The applications of a program: the pairs of a definition and a name that it applies something by. -/
 noncomputable def Program.applicationCount (P : Program) (A : Annotations) : Nat :=
   {p : Nat × Nat | P.application A p.1 p.2 ≠ none}.ncard

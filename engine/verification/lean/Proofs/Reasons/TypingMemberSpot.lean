@@ -50,12 +50,12 @@ theorem member_q_iff {P : Program} {A : Annotations} {dl ll : Nat} {D : Definiti
     · exact Or.inr ⟨hf, h⟩
     
 theorem memberPiece_proof : MemberPiece := by
-  intro hNT dd P A rep hP hA sh hshared d l dl ll hd hl out hroom
+  intro hNT dd P A rep hP hA dataRoom sh hshared d l dl ll hd hl out hroom
   have hin : PlanInputs dd.program dd.annotations P A :=
-    ⟨rep.1, rep.2.1, rep.2.2.1, rep.2.2.2.1, hP, hA⟩
-  have hmax := Lemma.Link.Meas.dim_usize_max hP.1
-  have hnl : nameLimit = 2 ^ 32 := rfl
-  have hroom' : out.val.length ≤ 2 ^ 63 + 2 ^ 40 := hroom
+    ⟨rep.1, rep.2.1, rep.2.2.1, rep.2.2.2.1, hP, hA, dataRoom⟩
+  have hmax := nodeLimit_room.1
+  have large := nodeLimit_large
+  unfold tyRoomIn at hroom
   suffices hS : Spec' (plan.typing_reasons.member_reasons dd.program dd.annotations sh
       (plan.reports.Spot.Member d l) d l out) (fun out' => ∃ new, out'.val = out.val ++ new ∧
         TyAre (plan.reports.Spot.Member d l) (TyF P A (.member dl ll)) new
@@ -63,7 +63,6 @@ theorem memberPiece_proof : MemberPiece := by
     obtain ⟨o, h1, new, h2, h3, h4⟩ := hS
     exact ⟨o, new, h1, h2, h3, h4⟩
   unfold plan.typing_reasons.member_reasons
-  have hNew : ∀ n : Nat, n ≤ 2 ^ 33 → n ≤ tyRoomNew := by intro n h; unfold tyRoomNew; omega
   have hQe : ∀ (hnone : ∀ c, ¬ TyQ P A (.member dl ll) c),
       Spec' (ok out) (fun out' => ∃ new, out'.val = out.val ++ new ∧
         TyAre (plan.reports.Spot.Member d l) (TyF P A (.member dl ll)) new
@@ -99,7 +98,6 @@ theorem memberPiece_proof : MemberPiece := by
       obtain ⟨rm, hrm, hmrep⟩ := forall₂_getElem?' hdr.1 hm'
       have E : MemEnv dd.program dd.annotations P A d mi dl ll D m' dd.program.definitions.val[d.val] rm :=
         ⟨hin, hd, hD, hrd', hdr, hm', hrm, hmrep, hmm', (Lemma.Ir.member_mem_label hmm').2⟩
-      have hb : out.val.length ≤ 2 ^ 63 + 2 ^ 40 := hroom
       refine Spec'.bind (declared_acc E _ out (by omega)) ?_
       intro out1 h1
       have l1 := h1.length
@@ -132,7 +130,8 @@ theorem memberPiece_proof : MemberPiece := by
       obtain ⟨new, hnew, hare, hlen⟩ := hh
       refine ⟨new, hnew, hare.congr (fun c => member_q_iff E.hD E.hmem c), ?_⟩
       unfold tyRoomNew
-      unfold nameLimit at hlen
+      have hnr := nodeLimit_room
+      have hnl := nodeLimit_large
       omega
   · simp only [hdlt, ↓reduceIte]
     refine hQe (fun c hq => ?_)

@@ -24,7 +24,7 @@ theorem Tt_kindRep_dim {k : plan.types.Kind} {K : Kind} {v : alloc.vec.Vec (Usiz
   | ratio => exact absurd h id
   | dim d => exact ⟨d, rfl, h⟩
 
-theorem Tt_mul_type (hP : Platform64) {a b : ir.syntax.Elem} {A B : Elem} (ha : ElemRep a A)
+theorem Tt_mul_type {a b : ir.syntax.Elem} {A B : Elem} (ha : ElemRep a A)
     (hb : ElemRep b B) : plan.types.mul_type a b ⦃ r => Tt_OpRes (mulType A B) r ⦄ := by
   unfold plan.types.mul_type
   step with Tt_kind_of a A ha as ⟨o, ho⟩
@@ -64,7 +64,7 @@ theorem Tt_mul_type (hP : Platform64) {a b : ir.syntax.Elem} {A B : Elem} (ha : 
       | Dim w =>
         obtain ⟨d', e2, hd'⟩ := Tt_kindRep_dim hrep1 rfl
         subst e2
-        refine spec_mono (Tt_comb_res hP v w d d' hd hd' 1#i128 false (by simp [sgn])) ?_
+        refine spec_mono (Tt_comb_res v w d d' hd hd' 1#i128 false (by simp [sgn])) ?_
         intro r hr
         simpa [Tt_sgn_false, mulType, hK, hK1] using hr
 

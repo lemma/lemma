@@ -20,8 +20,7 @@ public import Proofs.Reasons.TypingDecisions
 /-! Every decision of the Rust (`Decisions`), with no hypothesis (`PlanRefines` is `Decisions.lean`).
 
 The proofs of the families are those of `Proofs/Plan/*`; the hypotheses that they leave
-(`Platform64`, `Decide.opType`, `Typer.Combine`, `TMNeeds`) are discharged here: `Platform64` comes
-from `P.Representable` of the `PlanInputs` of each conjunct, `Decide.opType` from the bound that
+(`Decide.opType`, `Typer.Combine`, `TMNeeds`) are discharged here: `Decide.opType` from the bound that
 `LitRep.Whole` carries (`opType_of_bounded`), `Typer.Combine` from `combine_final`, `TMNeeds` from
 `tmNeeds_of`. -/
 
@@ -33,12 +32,12 @@ namespace Lemma.Link
 
 /-- `Decide.typedAs`, with no hypothesis. -/
 theorem typedAs_final : Decide.typedAs :=
-  fun rp ra P A s expr ty Γ e T hI => typedAs_proof (tyDec_tmNeeds (Lemma.Link.SC.scopeR_platform64 hI))
+  fun rp ra P A s expr ty Γ e T hI => typedAs_proof tyDec_tmNeeds
     rp ra P A s expr ty Γ e T hI
 
 /-- `Decide.ranked`, with no hypothesis. -/
 theorem ranked_final : Decide.ranked :=
-  fun rp ra P A d expr a dl e x hI => Decide.ranked_proof (tyDec_tmNeeds (Lemma.Link.SC.scopeR_platform64 hI))
+  fun rp ra P A d expr a dl e x hI => Decide.ranked_proof tyDec_tmNeeds
     rp ra P A d expr a dl e x hI
 
 /-- `Decide.facts`, from the decisions of the typing and the occurrences. -/
@@ -47,7 +46,8 @@ theorem facts_proof : Decide.typedAs → Decide.tyWf → Produce.occurrences →
   intro hTyped hTyWf hOcc hApps rp ra P A hI
   obtain ⟨F, hF, hF1, hF2, hF3, hF4, hF5⟩ := PremFacts_lean hApps hI
   have hFO : PremFactsOk rp ra P A F := ⟨hF1, hF2, hF3, hF4, hF5⟩
-  refine ⟨F, hF, hF1, PremFacts_sealed hApps hI F hF, fun d dl hd hdl => ?_,
+  obtain ⟨hseal, cycle⟩ := PremFacts_sealed hApps hI F hF
+  refine ⟨F, hF, hF1, hseal, cycle, fun d dl hd hdl => ?_,
     fun d mi dl D m hd hD hm hfit => ?_⟩
   · have hs := PremRequestRows_spec rp F hF4 d
     refine PremDecides_of_spec (spec_mono hs ?_)

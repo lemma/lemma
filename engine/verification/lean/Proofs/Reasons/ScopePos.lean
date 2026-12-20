@@ -97,10 +97,10 @@ theorem open_gate {rp : ir.program.Program} {P : Program} {A : Annotations} (hP 
 theorem position_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (e0 : Expr) (a0 : Ann) (hHE : P.HasExpr e0) (fit : Bool)
-    (hfit : fit = true → Ann.Fits a0 e0) (hsz : Ann.size a0 < nameLimit) (d expr : Usize)
+    (hfit : fit = true → Ann.Fits a0 e0) (hsz : Ann.size a0 < nodeLimit) (d expr : Usize)
     (dl : Nat) (hd : NatRep d dl) (hE : ExprRep rp.exprs.nodes.val expr.val e0)
     (pos : plan.scope_reasons.AnnPos) (it : Nd × List Nat) (hpos : PosRep rp ra pos it)
-    (hmem : follow kidsB it.2 (e0, a0, false) = some it.1) (hnl : it.2.length < nameLimit)
+    (hmem : follow kidsB it.2 (e0, a0, false) = some it.1) (hnl : it.2.length < nodeLimit)
     (spot : plan.reports.Spot) (start : Usize) (out : alloc.vec.Vec plan.reports.Report)
     (out0 new0 : List plan.reports.Report) (hout : out.val = out0 ++ new0)
     (hs : start.val = out0.length) (Q0 : Reason → Prop) (hnew0 : ScAre spot new0 Q0)
@@ -176,8 +176,8 @@ theorem position_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
         simp only [Option.some.injEq, Prod.mk.injEq] at hf'
         exact hf'.1.symm
       subst hx'
-      have hnl' : ns.length < nameLimit := hnl
-      have env : scopeA_Env rp ra P A scope Γ := ⟨hin, hwf, hrep, by unfold nameLimit at hnl' ⊢; omega⟩
+      have hnl' : ns.length < nodeLimit := hnl
+      have env : scopeA_Env rp ra P A scope Γ := ⟨hin, hwf, hrep, by have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega⟩
       have hsfit := fitE_of_follow hfit0 hsz hmem
       step with unresolved_name_spec hL env hpE hn hsfit as ⟨b4, hb4⟩
       step with path_vec_spec pos.path ns hpp as ⟨v4, hv4⟩

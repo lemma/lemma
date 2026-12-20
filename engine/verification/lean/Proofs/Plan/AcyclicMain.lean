@@ -40,7 +40,8 @@ theorem ac_start_loop {n : Nat} {S : Nat → List Nat}
         w.val.map (·.val) = S d := by
       intro d hd; rw [Lemma.Proofs.deref_val]; exact hSucc d hd
     have hr := ac_reached (S := S) (alloc.vec.Vec.deref successors) hsl hsucc' hSn i hi
-    step with hr as ⟨seen2, hl2, hseen2⟩
+      (alloc.vec.Vec.new Bool) (alloc.vec.Vec.new Usize)
+    step with hr as ⟨seen2,queue,hl2,_,hseen2⟩
     have hstart2 : i.val < seen2.val.length := by omega
     obtain ⟨b, hb⟩ : ∃ b, seen2.val[i.val]? = some b := ⟨_, List.getElem?_eq_getElem hstart2⟩
     rw [vec_idx i hb]
@@ -133,7 +134,9 @@ theorem Decide.acyclic_proof : Decide.acyclic := by
     unfold plan.scope.acyclic
     have hs := ac_successors rp apps (fun a ha => by
       have := hdef a ha; rwa [alloc.vec.Vec.len_val] at this)
-    step with hs as ⟨succ1, hrep1⟩
+    obtain ⟨r,run,succ1,rfl,hrep1⟩ := Lemma.Proofs.spec_imp_exists hs
+    simp only [directEdges] at run
+    simp only [run,bind_ok,uncurry]
     obtain ⟨hl1, hS1⟩ := hrep1
     have hnl : rp.definitions.val.length = P.definitions.length := hdefs.length_eq
     rw [hnl] at hl1 hS1

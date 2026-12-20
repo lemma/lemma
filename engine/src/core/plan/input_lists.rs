@@ -5,9 +5,11 @@ use crate::eval::heap::Seg;
 use crate::eval::intake::suppliable;
 use crate::eval::query::graph::{site_definitions, site_edges};
 use crate::eval::request::Request;
+use crate::eval::storage::{Stop, Storage};
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Member, Node, Program};
 use crate::ir::syntax::Ty;
+use crate::plan::room::{room, try_room};
 
 fn needs_fallback(program: &Program, member: &Member) -> bool {
     matches!(member.ty, Ty::List(_))
@@ -28,11 +30,28 @@ fn has_candidate(program: &Program, members: &[Member]) -> bool {
 
 /// Return the definition and label of the first list that a request can supply
 /// but that has no value when omitted. Bindings protect only the application
-/// that supplied them. A row is always a fresh input site.
+/// that supplied them. A row is always a fresh input site. It stops when the machine has no room
+/// for the program (`room`).
 pub fn missing_list_fallback(
     program: &Program,
     annotations: &Annotations,
-) -> Option<(usize, usize)> {
+) -> Result<Option<(usize, usize)>, Stop> {
+    room(program, annotations)?;
+    Ok(find_missing(program, annotations))
+}
+
+/// Check lists with checked allocation of the annotation counting buffers.
+pub fn try_missing_list_fallback<M: Storage>(
+    program: &Program,
+    annotations: &Annotations,
+    host: &mut M,
+) -> Result<Option<(usize, usize)>, Stop> {
+    try_room(program, annotations, host)?;
+    Ok(find_missing(program, annotations))
+}
+
+/// `missing_list_fallback` on a machine that has room for the program.
+fn find_missing(program: &Program, annotations: &Annotations) -> Option<(usize, usize)> {
     let mut d = 0;
     while d < program.definitions.len() {
         if has_candidate(program, &program.definitions[d].members) {

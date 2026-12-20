@@ -39,12 +39,12 @@ theorem tm_frame {rp : ir.program.Program} {P : Program} {D : Nat}
   have hnl : (nodeParts n').length ≤ Usize.max := by
     have := (he.parts_rep hn).length_eq
     omega
-  refine Spec'.bind (node_parts_spec' n' hnl) ?_
+  refine Spec'.bind (frame_arity n' hnl) ?_
   intro v hv
   refine Spec'.of_ok ⟨rfl, rfl, by simp, rfl, ?_⟩
-  refine ⟨he, hs, ?_, ⟨n', hn, hv⟩, by simp, fun _ => ⟨[], by simp, TMKidsPre.nil _ _ _⟩⟩
+  refine ⟨he, hs, ?_, ⟨n', hn⟩, by simp, fun _ => ⟨[], by simp, TMKidsPre.nil _ _ _⟩⟩
   rw [hv]
-  exact he.parts_rep hn
+  exact (he.parts_rep hn).length_eq
 
 theorem forall₂_tyRep_fun {l : List ir.syntax.Ty} {ks ks' : List Ty}
     (h : List.Forall₂ TyRep l ks) (h' : List.Forall₂ TyRep l ks') : ks = ks' := by
@@ -68,7 +68,7 @@ theorem tm_deliver {rp : ir.program.Program} {P : Program} {D : Nat}
   obtain ⟨ks', hk', hpre⟩ := hf.kids hnf
   have hks := forall₂_tyRep_fun hk hk'
   subst hks
-  have hR : tmR f = f.parts.val.length + 1 - f.kids.val.length := by
+  have hR : tmR f = f.parts.val + 1 - f.kids.val.length := by
     simp [tmR, hnf]
   cases r with
   | none =>
@@ -81,7 +81,7 @@ theorem tm_deliver {rp : ir.program.Program} {P : Program} {D : Nat}
   | some t =>
     obtain ⟨T, hT, hLeast⟩ := hr
     have hroom : f.kids.val.length < Usize.max := by
-      have := f.parts.property
+      have : f.parts.val ≤ Usize.max := by scalar_tac
       omega
     obtain ⟨v, hv, hvv⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.push_spec f.kids t hroom)
     refine ⟨{ f with kids := v }, by simp [plan.typing.deliver, hv], ?_, rfl, rfl, rfl, ?_⟩
@@ -92,7 +92,7 @@ theorem tm_deliver {rp : ir.program.Program} {P : Program} {D : Nat}
       exact List.rel_append hk (List.Forall₂.cons hT List.Forall₂.nil)
     · have hv2 : v.val.length = f.kids.val.length + 1 := by rw [hvv]; simp
       simp only [tmR, hnf, Bool.false_eq_true, ↓reduceIte]
-      show f.parts.val.length + 1 - v.val.length + 1 ≤ _
+      show f.parts.val + 1 - v.val.length + 1 ≤ _
       omega
 
 end Lemma.Link

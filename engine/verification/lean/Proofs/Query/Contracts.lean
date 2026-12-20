@@ -40,7 +40,7 @@ answer of its law (`Machine.total_from`, `Machine.memoRep_fun`). -/
 theorem inputs_of_total {ctx : eval.context.Ctx} {heap0 heap1 : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
     (hrep : CtxRep ctx heap0 c) (hwf : WfCtx ctx heap0) (hinit : InitialHeap c heap0)
-    (hrepr : c.Representable) (hδ : c.δ = δRust) (hS : Setup c c.ann)
+    (hrepr : c.Fits) (hδ : c.δ = δRust) (hS : Setup c c.ann)
     (htot : eval.total ctx heap0 = .ok (.Ok memo, heap1))
     (hmemo : MemoRep c ctx.program.exprs.nodes.val heap1 memo es)
     (hplace : PlaceRep ctx.program.exprs.nodes.val heap1 place π) (hent : HasEntry es π) :
@@ -311,12 +311,12 @@ open Classical in
 /-- The work of the answer for every place of the request, which bounds the heap that `total` leaves
 (`total_cells`). -/
 noncomputable def totalWork (c : Ctx) : Nat :=
-  if h : ∃ E, TotalLaw c E then Machine.machineWork c h.choose else 0
+  if h : ∃ E, TotalLaw c E then Machine.answerWork c h.choose else 0
 
 /-- `total` leaves at most the cells of the work of its answer. -/
 theorem total_cells {ctx : eval.context.Ctx} {heap heap1 : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap)
-    (hinit : InitialHeap c heap) (hrepr : c.Representable) (hδ : c.δ = δRust) (hS : Setup c c.ann)
+    (hinit : InitialHeap c heap) (hrepr : c.Fits) (hδ : c.δ = δRust) (hS : Setup c c.ann)
     (htot : eval.total ctx heap = .ok (.Ok memo, heap1)) :
     heap1.cells.val.length ≤ totalWork c := by
   have h : ∃ E, TotalLaw c E := hS.structural.total
@@ -335,7 +335,7 @@ theorem total_cells {ctx : eval.context.Ctx} {heap heap1 : eval.heap.Heap} {c : 
   have hs := Machine.supSum_le_ref (c := c) (E := E) hT.1.1
     (fun e he => ⟨e, hp.mem_iff.mp he, rfl⟩)
   rw [hl] at hcells
-  simp only [Machine.machineWork, Nat.add_mul]
+  simp only [Machine.answerWork, Nat.add_mul]
   omega
 
 /-- `query` meets its contract for every work that covers the cells `total` leaves and those of

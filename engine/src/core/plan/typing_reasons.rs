@@ -17,7 +17,7 @@ use crate::plan::measures::{
     dim_wide, distinct_labels, distinct_tables, factor_count, factor_exponent, factor_measure,
     find_member, is_own, key_parts, linked, made_of_itself, only_last_range, wide_within,
 };
-use crate::plan::occurrences::{body_op, node_parts, occurrences};
+use crate::plan::occurrences::{body_op, occurrences, part, part_len};
 use crate::plan::premises::{
     all_applications_bind, factor_size, is_given_node, literal_positive, program_root_ok,
     reads_no_given, row_fallback_ok, size_ty,
@@ -271,12 +271,13 @@ fn expand(program: &Program, typer: &Typer, d: usize, stack: &mut Vec<Pending>, 
             }
         },
         None => {
-            let parts = node_parts(node);
+            let length = part_len(node);
             let mut i = 0;
-            while i < parts.len() {
-                if least_type(program, &scope, parts[i]).is_none() {
+            while i < length {
+                let child = part(node, i);
+                if least_type(program, &scope, child).is_none() {
                     let binders = copy_binders(&stack[at].binders);
-                    push_child(stack, at, i, parts[i], binders, alive);
+                    push_child(stack, at, i, child, binders, alive);
                 }
                 i += 1;
             }

@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.OccParts
 public import Proofs.Plan.RankingBase
 public import Proofs.Plan.Pl2Base
 
@@ -68,14 +69,15 @@ theorem rk_push_part (hCT : TypesCloneTy) (stack : alloc.vec.Vec plan.ranking.It
 
 theorem rk_push_parts_loop (hCT : TypesCloneTy) {ra : ir.annotations.Annotations}
     (hw : WfAnnotations ra) (item : plan.ranking.Item) (x : Ann)
-    (hx : AnnRefRep ra item.ann x) (parts : Slice Usize) (hlen : x.parts.length = parts.val.length)
+    (hx : AnnRefRep ra item.ann x) (node : ir.program.Node) (parts : Slice Usize)
+    (view : parts.val.map (·.val) = nodeParts node) (hlen : x.parts.length = parts.val.length)
     (stack0 : alloc.vec.Vec plan.ranking.Item)
     (hcap : stack0.val.length + parts.val.length ≤ Usize.max) :
     ∀ (stack1 : alloc.vec.Vec plan.ranking.Item) (i1 : Usize), i1.val ≤ parts.val.length →
     ∀ (refs0 : List plan.AnnRef), List.Forall₂ (AnnRefRep ra) refs0 (x.parts.take i1.val) →
     (∀ q ∈ x.parts.take i1.val, Ann.Below q x) →
     stack1.val = stack0.val ++ ((parts.val.take i1.val).zip refs0).map (rkMk item) →
-    plan.ranking.push_parts_below_loop ra item.expr item.ann item.scope item.ops parts stack1 i1 ⦃ r =>
+    plan.ranking.push_parts_below_loop ra item.expr item.ann item.scope item.ops node stack1 (Slice.len parts) i1 ⦃ r =>
       (r.1 = true ↔ ∀ q ∈ x.parts, Ann.Below q x) ∧
       (r.1 = true → ∃ refs, List.Forall₂ (AnnRefRep ra) refs x.parts ∧
         r.2.val = stack0.val ++ (parts.val.zip refs).map (rkMk item)) ⦄ := by
@@ -108,7 +110,7 @@ theorem rk_push_parts_loop (hCT : TypesCloneTy) {ra : ir.annotations.Annotations
         simp only [↓reduceIte]
         obtain ⟨pj, hpj⟩ : ∃ pj, parts.val[j.val]? = some pj :=
           ⟨_, List.getElem?_eq_getElem hlt⟩
-        rw [slice_at j hpj]
+        rw [operand_at (xs := parts.val) view j hpj]
         simp only [bind_ok]
         have hbelowj : Ann.Below x.parts[j.val] x := hbb.mp rfl
         have hrl : refs.length = j.val := by
@@ -143,13 +145,23 @@ theorem rk_push_parts_loop (hCT : TypesCloneTy) {ra : ir.annotations.Annotations
 
 theorem rk_push_parts_below (hCT : TypesCloneTy) {ra : ir.annotations.Annotations}
     (hw : WfAnnotations ra) (item : plan.ranking.Item) (x : Ann)
-    (hx : AnnRefRep ra item.ann x) (parts : Slice Usize) (stack : alloc.vec.Vec plan.ranking.Item)
+    (hx : AnnRefRep ra item.ann x) (node : ir.program.Node) (parts : Slice Usize)
+    (view : parts.val.map (·.val) = nodeParts node) (stack : alloc.vec.Vec plan.ranking.Item)
     (hcap : stack.val.length + parts.val.length ≤ Usize.max) :
-    plan.ranking.push_parts_below ra item parts stack ⦃ r =>
+    plan.ranking.push_parts_below ra item node stack ⦃ r =>
       (r.1 = true ↔ x.parts.length = parts.val.length ∧ ∀ q ∈ x.parts, Ann.Below q x) ∧
       (r.1 = true → ∃ refs, List.Forall₂ (AnnRefRep ra) refs x.parts ∧
         r.2.val = stack.val ++ (parts.val.zip refs).map (rkMk item)) ⦄ := by
   unfold plan.ranking.push_parts_below
+  have length : (nodeParts node).length = parts.val.length := by rw [← view,List.length_map]
+  obtain ⟨v,call,eq⟩ := operand_view node (by rw [length]; exact parts.property)
+  have size : v.len = Slice.len parts := by
+    apply UScalar.eq_of_val_eq
+    rw [alloc.vec.Vec.len_val]
+    have same := congrArg List.length eq
+    simpa [ids,length] using same
+  rw [call,size]
+  simp only [bind_ok]
   obtain ⟨n1, hn1, hn1v⟩ := hx.parts_len
   rw [hn1]
   simp only [bind_ok]
@@ -158,8 +170,9 @@ theorem rk_push_parts_below (hCT : TypesCloneTy) {ra : ir.annotations.Annotation
       have : (Slice.len parts).val = parts.val.length := rfl
       rw [← hn1v, ← hne, this]
     simp only [hne, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-    have hloop := rk_push_parts_loop hCT hw item x hx parts hlen stack hcap stack 0#usize
+    have hloop := rk_push_parts_loop hCT hw item x hx node parts view hlen stack hcap stack 0#usize
       (by simp) [] (by simp) (by simp) (by simp)
+    rw [hne] at hloop
     refine spec_mono hloop ?_
     intro r hr
     exact ⟨⟨fun h => ⟨hlen, hr.1.mp h⟩, fun h => hr.1.mpr h.2⟩, hr.2⟩

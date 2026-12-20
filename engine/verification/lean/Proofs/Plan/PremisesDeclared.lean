@@ -52,7 +52,7 @@ theorem PremRowFallback_spec {rp : ir.program.Program} (ty : ir.syntax.Ty) (T : 
       obtain ⟨r1, hT, hr1⟩ : ∃ r1, T = .list (.row r1) ∧ r0.val = r1 := by
         cases T with
         | list f =>
-          cases f <;> simp_all [TyRep, ElemRep, NatRep]
+          cases f <;> simp_all [TyRep, ElemRep]
         | _ => simp_all [TyRep]
       subst hT
       obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node he
@@ -133,7 +133,7 @@ theorem PremRowFallback_list_other (rp : ir.program.Program) (a : ir.syntax.Elem
 
 theorem PremElemRep_row {r0 : Usize} {f : Elem} (h : ElemRep (.Row r0) f) :
     ∃ r1, f = .row r1 ∧ r0.val = r1 := by
-  cases f <;> simp_all [ElemRep, NatRep]
+  cases f <;> simp_all [ElemRep]
 
 theorem PremTyRep_keyed {a : alloc.vec.Vec Usize} {c : alloc.vec.Vec ir.syntax.KeyPart} {T : Ty}
     (h : TyRep (.Keyed a c) T) : ∃ S qs, T = .keyed S qs := by

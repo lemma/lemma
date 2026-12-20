@@ -3,8 +3,8 @@ public import Proofs.Plan.TypingRustCombine
 public import Proofs.Plan.TypingMachineNeeds
 public import Proofs.Math.LinkExact
 
-/-! The three theorems of the typer against the Rust, with the hypotheses that remain: the
-platform has 64 bit words and `Decide.opType` (`TypesOp*.lean`, in progress). -/
+/-! The three theorems of the typer against the Rust, with the hypothesis that remains,
+`Decide.opType` (`TypesOp*.lean`). -/
 
 @[expose] public section
 
@@ -15,7 +15,7 @@ namespace Lemma.Link
 /-- `fits` says whether a well formed number fits. -/
 theorem ratFits_proof : NeedRatFits := fun _ hq => rationals_fits_ok hq
 
-theorem combine_final (hp : Platform64) (hOp : Decide.opType) : Typer.Combine :=
-  combine_proof (typesNeeds_of hp hOp) ratFits_proof
+theorem combine_final (hOp : Decide.opType) : Typer.Combine :=
+  combine_proof (typesNeeds_of hOp) ratFits_proof
 
 end Lemma.Link

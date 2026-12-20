@@ -106,7 +106,7 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
     (hfit : ∀ t ∈ D.tables, t.measure = ml → ∀ r ∈ t.rows, r.name = ul →
       Ann.Fits (A.size dl ml ul) r.size)
     (out : alloc.vec.Vec plan.reports.Report) (start : Usize) (hstart : start.val = out.val.length)
-    (hroom : out.val.length + 2 * nameLimit + 1 < Usize.max) :
+    (hroom : out.val.length + 2 * nodeLimit + 1 < Usize.max) :
     Spec' (do
       let o ← plan.premises.size_ty rp m
       match o with
@@ -127,9 +127,8 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
             (Typed.Has P ⟨dl, []⟩ r.size ∧ ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml))) ∨
           (∃ ns, c = .sizeNoType ns ∧ ∃ t ∈ D.tables, t.measure = ml ∧
             ∃ r ∈ t.rows, r.name = ul ∧ Typed.NoTypeAt P ⟨dl, []⟩ r.size ns)) ∧
-        new.length ≤ 2 ^ 33) := by
-  have hp64 : Platform64 := hI.2.2.2.2.1.1
-  have hmax := Lemma.Link.Meas.dim_usize_max hp64
+        new.length ≤ 2 * nodeLimit) := by
+  have large := nodeLimit_large
   obtain ⟨o, ho, want, rfl, hwant⟩ := Lemma.Proofs.spec_imp_exists (PremSizeTy_spec Decide.dim_proof hI m ml hm)
   rw [ho]
   simp only [bind_ok]
@@ -137,7 +136,7 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
     hfit want hwant)
   rw [hb1]
   simp only [bind_ok]
-  have hroom1 : out.val.length < Usize.max := by unfold nameLimit at hroom; omega
+  have hroom1 : out.val.length < Usize.max := by have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega
   have hmis : Spec' (if b1 = true then (do
         let wf ← plan.types.ty_wf rp d want
         let r ← plan.typing_reasons.report sp plan.reports.Reason.SizeTypeMismatch (¬ wf)
@@ -180,8 +179,8 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
       · rintro ⟨-, h⟩; exact hb (hb1i.mpr h)
   refine Spec'.bind hmis ?_
   rintro out2 ⟨skip, hv2, hskipA, hskipl, hskipn⟩
-  have hroom2 : out2.val.length + 2 * nameLimit < Usize.max := by
-    rw [hv2]; simp only [List.length_append]; unfold nameLimit at hroom ⊢; omega
+  have hroom2 : out2.val.length + 2 * nodeLimit < Usize.max := by
+    rw [hv2]; simp only [List.length_append]; have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega
   refine Spec'.mono (size_outer_spec hNT hI sp d dl ml ul hd D hD rd hrd hdr rows hrows hfit
     out.val skip hskipn out2 (by rw [hv2]) start hstart hroom2) ?_
   rintro out' ⟨rest, Ls, ho', hrep, hnd, hlen, hsem⟩
@@ -205,11 +204,11 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
         · obtain ⟨q, hq, hqn⟩ := (hsem.1 ns).mpr h2
           exact Or.inr ⟨q, hq, by rw [hqn]⟩
   · have hrl := hrep.length_eq
-    have hszNL : Ls ≠ [] → (A.size dl ml ul).size < nameLimit := by
+    have hszNL : Ls ≠ [] → (A.size dl ml ul).size < nodeLimit := by
       intro hne
       obtain ⟨q, hq⟩ := List.exists_mem_of_ne_nil _ hne
       obtain ⟨t, ht, hmm, r, hr, hn, -⟩ := (hsem.1 q.1).mp ⟨q, hq, rfl⟩
-      have := size_tree_lt (hI.2.2.2.2.2) hD ht hr
+      have := size_tree_lt (hI.2.2.2.2.2.1) hD ht hr
       rw [hmm, hn] at this; exact this
     simp only [List.length_append]
     by_cases hL : Ls = []
@@ -217,7 +216,8 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
       simp only [List.length_nil] at hrl
       omega
     · have := hszNL hL
-      unfold nameLimit at this
+      have hnr := nodeLimit_room
+      have hnl := nodeLimit_large
       omega
 
 theorem size_tyF_not {P : Program} {A : Annotations} {dl ml ul : Nat} {c : Reason}
@@ -355,10 +355,10 @@ def sizeSpotBody (program : ir.program.Program) (annotations : ir.annotations.An
   else ok out
 
 theorem sizePiece_proof : SizePiece := by
-  intro hNT dd P A rep hP hA d m u dl ml ul hd hm hu out hout
+  intro hNT dd P A rep hP hA dataRoom d m u dl ml ul hd hm hu out hout
   have hin : PlanInputs dd.program dd.annotations P A :=
-    ⟨rep.1, rep.2.1, rep.2.2.1, rep.2.2.2.1, hP, hA⟩
-  have hmax := Lemma.Link.Meas.dim_usize_max hP.1
+    ⟨rep.1, rep.2.1, rep.2.2.1, rep.2.2.2.1, hP, hA, dataRoom⟩
+  have hmax := nodeLimit_room
   suffices hS : Spec' (plan.typing_reasons.size_spot_reasons dd.program dd.annotations
       (plan.reports.Spot.Size d m u) (d, m, u) out) (fun out' => ∃ new, out'.val = out.val ++ new ∧
         TyAre (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul)) new
@@ -367,8 +367,8 @@ theorem sizePiece_proof : SizePiece := by
     exact ⟨o, new, h1, h2, h3, h4⟩
   show Spec' (sizeSpotBody dd.program dd.annotations (plan.reports.Spot.Size d m u) d m u out) _
   unfold sizeSpotBody
-  have hroomN : out.val.length + 2 * nameLimit + 4 < Usize.max := by
-    unfold tyRoomIn at hout; unfold nameLimit; omega
+  have hroomN : out.val.length + 2 * nodeLimit + 4 < Usize.max := by
+    unfold tyRoomIn at hout; have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega
   by_cases hdlt : d < alloc.vec.Vec.len dd.program.definitions
   · simp only [hdlt, ↓reduceIte]
     have hdl' : d.val < dd.program.definitions.val.length := (vec_len_lt _ d).mp hdlt
@@ -379,12 +379,14 @@ theorem sizePiece_proof : SizePiece := by
     have hP' := hP.2.2.1
     have hsum := hP'.2.2.2.2.1
     have hDmem : D ∈ P.definitions := List.mem_of_getElem? hD
-    have hcap : (rowPairsIn D ml ul).length < nameLimit := by
+    have hcap : (rowPairsIn D ml ul).length < nodeLimit := by
       have h1 := rowPairsIn_length_le D ml ul
       have h2 := le_sum_of_mem' P.definitions (fun D => (D.tables.map fun t => t.rows.length).sum) hDmem
-      omega
+      have room := hP.items
+      unfold Program.rowCount at room
+      apply lt_nodeLimit <;> omega
     obtain ⟨rows, hrowsE, hrows⟩ := Lemma.Proofs.spec_imp_exists (matching_rows_spec dd.program d m u _ D hget hdr
-      (by rw [hm.1, hu.1]; unfold nameLimit at hcap; omega))
+      (by rw [hm.1, hu.1]; have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega))
     rw [hrowsE]
     simp only [bind_ok]
     rw [hm.1, hu.1] at hrows
@@ -404,12 +406,12 @@ theorem sizePiece_proof : SizePiece := by
             ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml))) ∨
           (∃ ns, c = .sizeNoType ns ∧ ∃ t ∈ D.tables,
             t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
-              Typed.NoTypeAt P ⟨dl, []⟩ r.size ns))) ∧ new1.length ≤ 2 ^ 33) ?_ ?_
+              Typed.NoTypeAt P ⟨dl, []⟩ r.size ns))) ∧ new1.length ≤ 2 * nodeLimit) ?_ ?_
     · by_cases hbT : b = true
       · simp only [hbT]
         refine Spec'.mono (size_fit_part hNT hin _ d m dl ml ul hd hm D hD _ hget hdr
           (alloc.vec.Vec.deref rows) hdrow (hbi.mp hbT) out (alloc.vec.Vec.len out) hstartv
-          (by unfold nameLimit; unfold nameLimit at hroomN; omega)) ?_
+          (by have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega)) ?_
         rintro out' ⟨new, hnew, hare, hlen⟩
         refine ⟨new, hnew, hare.congr (fun c => ?_), hlen⟩
         exact ⟨fun h => ⟨trivial, h⟩, fun h => h.2⟩
@@ -418,7 +420,7 @@ theorem sizePiece_proof : SizePiece := by
         exact ⟨fun h => h.elim, fun h => by simpa using h.1⟩
     · rintro out1 ⟨new1, hv1, hare1, hl1⟩
       have hroom1 : out1.val.length < Usize.max := by
-        rw [hv1]; simp only [List.length_append]; unfold nameLimit at hroomN; omega
+        rw [hv1]; simp only [List.length_append]; have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega
       obtain ⟨bP, hbP, hbPi⟩ := Lemma.Proofs.spec_imp_exists (size_not_positive_spec d hget hdr
         (alloc.vec.Vec.deref rows) hdrow)
       rw [hbP]
@@ -428,7 +430,7 @@ theorem sizePiece_proof : SizePiece := by
       rw [ho2]
       simp only [bind_ok]
       have hroom2 : o2.val.length < Usize.max := by
-        rw [hv2, hv1]; simp only [List.length_append]; unfold nameLimit at hroomN
+        rw [hv2, hv1]; simp only [List.length_append]
         split <;> simp <;> omega
       obtain ⟨bG, hbG, hbGi⟩ := Lemma.Proofs.spec_imp_exists (size_reads_given_spec hin d dl hd hD hdr
         (alloc.vec.Vec.deref rows) hdrow)
@@ -439,7 +441,7 @@ theorem sizePiece_proof : SizePiece := by
       rw [ho3]
       simp only [bind_ok]
       have hroom3 : o3.val.length < Usize.max := by
-        rw [hv3, hv2, hv1]; simp only [List.length_append]; unfold nameLimit at hroomN
+        rw [hv3, hv2, hv1]; simp only [List.length_append]
         split <;> split <;> simp <;> omega
       obtain ⟨bF, hbF, hbFi⟩ := Lemma.Proofs.spec_imp_exists (size_not_factor_form_spec hin d m ml hm hget hdr
         (alloc.vec.Vec.deref rows) hdrow)
@@ -497,6 +499,7 @@ theorem sizePiece_proof : SizePiece := by
         have := e1 bF (tyRep (plan.reports.Spot.Size d m u) plan.reports.Reason.SizeNotFactorForm false)
         simp only [List.length_append]
         unfold tyRoomNew
+        have large := nodeLimit_large
         omega
   · simp only [hdlt, ↓reduceIte]
     refine Spec'.of_ok ⟨[], by simp, (TyAre.nil _ _).congr (fun c => ?_), by simp⟩

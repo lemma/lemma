@@ -293,15 +293,17 @@ theorem requestRep_of {c : Ctx} {T : List Key} {V : List ReqVal} {Es : List Key}
 
 /-- The Rust data that stand for a context exist (`EncodeRequest`), from data of the plan whose index
 of expressions has at most 16 slots or four times its nodes. -/
-theorem encodeRequest_of_plan (hE : ∀ P A, P.Representable → Annotations.Representable P A →
-    ∃ d : PlanData, PlanRep d P A ∧ d.program.exprs.nodes.val.length < nameLimit ∧
+theorem encodeRequest_of_plan (hE : ∀ P A, P.Fits → Annotations.Fits P A →
+    ∃ d : PlanData, PlanRep d P A ∧ PlanSized d.program d.annotations P A ∧
+      d.program.exprs.nodes.val.length < nameLimit ∧
       d.program.exprs.slots.val.length ≤ max 16 (4 * d.program.exprs.nodes.val.length))
-    (c : Ctx) (hc : c.Representable) (hwork : 64 * c.requestWork < 2 ^ Usize.numBits) :
-    ∃ d : CtxData, CtxDataRep d c ∧ InitialHeap c d.heap := by
+    (c : Ctx) (hc : c.Fits) (hwork : 64 * c.requestWork < 2 ^ Usize.numBits) :
+    ∃ d : CtxData, CtxDataRep d c ∧ InitialHeap c d.heap ∧
+      PlanSized d.program d.annotations c.prog c.ann := by
   have hs : RequestSized c := requestSized_of hc.2.2 hwork
   obtain ⟨hP, hA, hR⟩ := hc
   obtain ⟨ps, hps, hpl'⟩ := hs.paths
-  obtain ⟨d0, hd0, hn0, hs0⟩ := hE c.prog c.ann hP hA
+  obtain ⟨d0, hd0, hz0, hn0, hs0⟩ := hE c.prog c.ann hP hA
   have hpl : ps.length ≤ Usize.max := hpl'.le
   obtain ⟨T, hT, hTm, hTl⟩ := exists_good_paths (reqPaths c) (reqPaths_nil c)
     (fun k hk => keyFits_of (reqPaths_named hR hk) (hs.positions k hk)) (fun k hk _ => reqPaths_parent hk) ps hps hpl
@@ -324,7 +326,7 @@ theorem encodeRequest_of_plan (hE : ∀ P A, P.Representable → Annotations.Rep
   obtain ⟨hr, hw⟩ := requestRep_of hT hV hEnd (fun k => hEm k) hk hv hl1 hl2 hl3
     (pathHeap_cells T hlT)
   refine ⟨⟨d0.program, d0.annotations, ⟨mkVec (valTable T V) hl1, mkVec (Es.map (entryOf c T V)) hl2,
-    mkVec (firstSlots (Es.map (entryOf c T V)) T.length) hl3⟩, pathHeap T hlT⟩, ⟨hd0.1, hd0.2.1, hd0.2.2.1, hd0.2.2.2.1, hd0.2.2.2.2, hr, hw, ?_, hn0, hs0⟩, ?_, ?_⟩
+    mkVec (firstSlots (Es.map (entryOf c T V)) T.length) hl3⟩, pathHeap T hlT⟩, ⟨hd0.1, hd0.2.1, hd0.2.2.1, hd0.2.2.2.1, hd0.2.2.2.2, hr, hw, ?_, hn0, hs0⟩, ⟨?_, ?_⟩, hz0⟩
   · exact wfHeap_pathHeap hT hlT _
   · show (pathHeap T hlT).cells.val.length ≤ c.requestCost + c.requestPaths
     rw [pathHeap_cells]

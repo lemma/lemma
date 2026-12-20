@@ -357,7 +357,7 @@ theorem self_family_spec (hS : Stage c w) {pi : eval.outcome.Place}
 
 set_option maxHeartbeats 4000000 in
 /-- **`World::compute`** at a good place in its known world: the exact record of the place. -/
-theorem compute_known (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {id : Usize}
     (K : Known nodes c w R E id.val W heap ps) (hπ : ps[id.val]? = some π)
     (hg : Late.GoodP w c.ann π) :
@@ -640,7 +640,7 @@ record of the place, with every place that it reads late in `World::later`, on a
 the places that it
 needs first, below it in the order of the demand, and the places asked for at it, each once; or a
 stop for the indices. -/
-theorem compute_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem compute_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldCore nodes c w W heap ps) (hwf : WfHeap nodes heap)
     (hwanted : W.wanted.val = []) {id : Usize}

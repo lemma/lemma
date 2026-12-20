@@ -66,7 +66,7 @@ between twice and four times as many slots as entries, and at least 16 (`MemoDou
 the machine only pushes). The machine runs every rule from the memo of an answer. -/
 def AnswerEnv (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) : Prop :=
-  CtxRep ctx heap c ∧ WfCtx ctx heap ∧ c.Representable ∧ c.δ = δRust ∧ Setup c c.ann ∧
+  CtxRep ctx heap c ∧ WfCtx ctx heap ∧ c.Fits ∧ c.δ = δRust ∧ Setup c c.ann ∧
     MemoRep c ctx.program.exprs.nodes.val heap memo es ∧ IsAnswer c es ∧
     CellsSmall heap ∧ Lemma.Bytes.MemoDoubled memo
 
@@ -74,7 +74,7 @@ def AnswerEnv (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
 theorem AnswerEnv.step {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (h : AnswerEnv ctx heap c memo es)
     (room : HeapStepRoom heap) : StepEnv ctx heap c memo es :=
-  ⟨h.1, h.2.1, .of_representable h.2.2.1, h.2.2.2.1, h.2.2.2.2.1,
+  ⟨h.1, h.2.1, .of_fits h.2.2.1, h.2.2.2.1, h.2.2.2.2.1,
     memoEntriesRep_of_memoRep h.2.2.2.2.2.1, memoOk_of_answer h.2.2.2.2.2.2.1, room,
     h.2.2.2.2.2.2.2.1⟩
 

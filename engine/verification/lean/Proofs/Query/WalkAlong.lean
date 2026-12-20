@@ -117,7 +117,7 @@ theorem wayRep_mono {heap heap' : eval.heap.Heap} (he : HeapExtends heap heap') 
     obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h.2 i st hi
     exact ⟨Lemma.Link.HeapSpec.pathRep_mono he h1, Lemma.Link.HeapSpec.pathRep_mono he h2, he.cell h3, h4, h5, h6⟩⟩
 
-theorem walk_loop_spec (hS : Setup c c.ann) (hrep : c.Representable)
+theorem walk_loop_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (hnl : ¬ LeafW (c.widening c.ann) π) {K : Key} (hT : ∀ n, RowsTyped c (K.take n))
     {steps : alloc.vec.Vec (Usize × Usize × eval.heap.Seg)} :
     ∀ (n : Nat) (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place)
@@ -234,7 +234,7 @@ theorem walk_loop_spec (hS : Setup c c.ann) (hrep : c.Representable)
       exact hr.after (M1.trans M2)
 
 /-- **`World::walk`**: the walk along a path whose lists of rows are typed. -/
-theorem walk_spec (hS : Setup c c.ann) (hrep : c.Representable)
+theorem walk_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (hnl : ¬ LeafW (c.widening c.ann) π) {K : Key}
     (hT : ∀ n, RowsTyped c (K.take n)) {path : Usize} (hpath : PathRep heap path.val K) :
     eval.query.world.World.walk W heap path ⦃ r =>

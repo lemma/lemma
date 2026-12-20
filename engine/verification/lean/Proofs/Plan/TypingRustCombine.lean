@@ -119,10 +119,9 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
   | self hn =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
-    obtain ⟨v, hv, hvr⟩ := N.single _ _ hD
+    obtain ⟨v, hv, hvr, b, hb, hbi⟩ := typ_single_wf (D := D) self hI hD
     rw [hv]
     simp only [bind_ok]
-    obtain ⟨b, hb, hbi⟩ := typ_wf N self (.Elem (.Inst v)) (T := .elem (.inst {D})) hI hD hvr
     rw [hb]
     simp only [bind_ok]
     by_cases hbt : b = true
@@ -130,7 +129,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
       refine ⟨some _, rfl, ?_⟩
       simp only [Typing.comb]
       split_ifs with hh
-      · exact hvr
+      · exact hvr (hbi.mp hbt)
       · exact absurd (hbi.mp hbt) hh
     · simp only [hbt, Bool.false_eq_true, ↓reduceIte]
       refine ⟨none, rfl, ?_⟩

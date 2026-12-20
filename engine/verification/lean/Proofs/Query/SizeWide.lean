@@ -69,7 +69,7 @@ theorem GStep.refl (R : Rest C ctx nodes c S wd heap ps) : GStep nodes wd heap p
 structure WideEnv (C : Caps) (ctx : eval.context.Ctx) (nodes : List ir.program.Node) (c : Ctx) (S : Start)
     (P : Nat) (rt : Rate) (b : Nat) : Prop where
   setup : Setup c c.ann
-  rep : c.Representable
+  rep : c.Fits
   step : c.δ = δRust
   table : Late.MadeTable (wide c) c.ann S
   places : ∀ {gs : List Place}, gs.Nodup → (∀ ρ ∈ gs, Late.MadeP (wide c) c.ann S ρ) → gs.length ≤ P
@@ -85,7 +85,7 @@ structure WideEnv (C : Caps) (ctx : eval.context.Ctx) (nodes : List ir.program.N
           r.2.1.finished.val[id.val]? = some true ∧
           wideDue c S P rt r.2.1 r.2.2 ps' ≤ wideDue c S P rt wd heap ps + 1
 
-theorem wideEnv {P I N W L K e t : Nat} (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem wideEnv {P I N W L K e t : Nat} (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hs : Seen (wide c) (c.widening c.ann) c.ann S) (B : Bounds (c.widening c.ann) c.ann S P I N W L K)
     (hC : CapsOf C P I ((c.widening c.ann).forms c.ann S) L
       ((c.widening c.ann).elems c.ann S)) (he : NodesWithin nodes c.prog junctionLen e)

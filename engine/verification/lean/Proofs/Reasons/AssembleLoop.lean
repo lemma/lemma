@@ -88,30 +88,32 @@ theorem forall₂_pairwise {l : List plan.reports.Report} {xs : List Report}
     exact hn.1 (e1.trans e2.symm ▸ hx')
 
 theorem reports_of_steps (hy : Hyps)
-    (hcap : ∀ (P : Program) (A : Annotations), P.Representable →
-      Annotations.Representable P A → ∀ ys : List Report, ys.Nodup →
-        (∀ y ∈ ys, y ∈ Reports P A) → ys.length < 2 ^ 40)
+    (hcap : ∀ (P : Program) (A : Annotations), P.Fits →
+      Annotations.Fits P A → ∀ ys : List Report, ys.Nodup →
+        (∀ y ∈ ys, y ∈ Reports P A) → ys.length ≤ Usize.max / 2)
     (hScope : Decide.reasonsScope) (hTyping : Decide.reasonsTyping)
     (hRank : Decide.reasonsRanking) : Decide.reports := by
   classical
-  intro d P A hrep hP hA
+  intro d P A hrep hP hA hR
   obtain ⟨hprog, hwp, hann, hwa, hats⟩ := hrep
   have hrep' : PlanRep d P A := ⟨hprog, hwp, hann, hwa, hats⟩
-  have hin : PlanInputs d.program d.annotations P A := ⟨hprog, hwp, hann, hwa, hP, hA⟩
+  have hin : PlanInputs d.program d.annotations P A := ⟨hprog, hwp, hann, hwa, hP, hA, hR⟩
   obtain ⟨sh, hsh, hshr⟩ := shared_new_spec d.program d.annotations P A hin
     hy.defOcc hy.facts
   have E : Env d.program d.annotations P A sh :=
     ⟨hy, hin, annRepAll_of hann hats hA.2.2, hshr⟩
   have X : AsmEnv d P A sh :=
-    ⟨hrep', hP, hA, hsh, E, hcap P A hP hA⟩
+    ⟨hrep', hP, hA, hR, hsh, E, hcap P A hP hA⟩
   obtain ⟨hb, hnm, hnd⟩ := spots_bounds P A hP hA
+  obtain ⟨members,hmembers,ht⟩ := Lemma.Proofs.spec_imp_exists
+    (TableSpec.member_table_spec d.program (Encode.members_room hprog hP))
   obtain ⟨all, hall, hallr⟩ := Lemma.Proofs.spec_imp_exists
-    (spots_spec d.program P hprog hP hb hnm hnd)
+    (spots_spec d.program P hprog members ht hb hnm hnd)
   have hlen : all.val.length = (spotsL P).length := hallr.length_eq
-  have hloop : plan.reports_loop d.program d.annotations sh all
+  have hloop : plan.reports_into_loop d.program d.annotations sh all
       (alloc.vec.Vec.new plan.reports.Report) 0#usize ⦃ r =>
         Found P A (fun x => x.spot ∈ (spotsL P).take (spotsL P).length) r ⦄ := by
-    unfold plan.reports_loop plan.reports_loop.body
+    unfold plan.reports_into_loop plan.reports_into_loop.body
     apply loop.spec_decr_nat
       (measure := fun (q : alloc.vec.Vec plan.reports.Report × Usize) =>
         (spotsL P).length - q.2.val)
@@ -169,10 +171,10 @@ theorem reports_of_steps (hy : Hyps)
     · exact ⟨by simp, ⟨[], by simp, List.nodup_nil, by simp⟩⟩
   obtain ⟨v, hv, hvF⟩ := Lemma.Proofs.spec_imp_exists hloop
   have hrep'' : plan.reports d.program d.annotations = ok v := by
-    unfold plan.reports
+    unfold plan.reports plan.reports_into
     rw [hsh]
     simp only [bind_ok]
-    rw [hall]
+    rw [hmembers,bind_ok,hall]
     simp only [bind_ok]
     exact hv
   obtain ⟨xs, hxs, hnd', hmem⟩ := hvF

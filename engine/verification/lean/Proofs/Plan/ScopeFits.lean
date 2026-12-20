@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.OccParts
 public import Proofs.Plan.ScopeNames
 
 /-! `fits` of `engine/src/core/plan/scope.rs` is `Ann.Fits`. The walk is a queue: it takes the parts of
@@ -34,11 +35,12 @@ theorem scopeA_Cnt.inv {e : Expr} {n : Nat} (h : scopeA_Cnt e n) :
 
 /-- The pushes of the parts of an expression and of its evidence, one after the other. -/
 theorem scopeA_fits_push {ra : ir.annotations.Annotations} (hw : WfAnnotations ra)
-    (ae : plan.AnnRef) (x : Ann) (hx : AnnRefRep ra ae x) (parts : alloc.vec.Vec Usize)
+    (ae : plan.AnnRef) (x : Ann) (hx : AnnRefRep ra ae x) (node : ir.program.Node) (parts : alloc.vec.Vec Usize)
+    (view : ids parts = nodeParts node)
     (hlen : parts.val.length = x.parts.length)
     (stack : alloc.vec.Vec (Usize × plan.AnnRef)) (i : Usize) (hi : i.val = 0)
     (hcap : stack.val.length + parts.val.length ≤ Usize.max) :
-    plan.scope.fits_loop0_loop0 ra stack ae parts i ⦃ r => ∃ ps : List plan.AnnRef,
+    plan.scope.fits_loop0_loop0 ra stack ae node parts.len i ⦃ r => ∃ ps : List plan.AnnRef,
       List.Forall₂ (AnnRefRep ra) ps x.parts ∧ r.val = stack.val ++ List.zip parts.val ps ⦄ := by
   unfold plan.scope.fits_loop0_loop0
   apply loop.spec_decr_nat
@@ -52,11 +54,12 @@ theorem scopeA_fits_push {ra : ir.annotations.Annotations} (hw : WfAnnotations r
   · rintro ⟨o, j⟩ ⟨hj, hl, ps, hpl, hps, ho⟩
     simp only at hj hl ps hpl hps ho ⊢
     unfold plan.scope.fits_loop0_loop0.body
-    simp only []
     split
     · rename_i hc
       have hj' : j.val < parts.val.length := by simpa using hc
-      step as ⟨p, hp⟩
+      have hp := operand_read view j (List.getElem?_eq_getElem hj')
+      rw [hp]
+      simp only [bind_ok]
       have hj2 : j.val < x.parts.length := by omega
       obtain ⟨ar, har, hrep⟩ := AnnRefRep.part hw hx j hj2
       rw [har]
@@ -69,7 +72,7 @@ theorem scopeA_fits_push {ra : ir.annotations.Annotations} (hw : WfAnnotations r
       · rw [hj1, List.take_add_one, List.getElem?_eq_getElem hj2]
         exact List.rel_append hps (List.Forall₂.cons hrep List.Forall₂.nil)
       · rw [ho1, ho, hj1, List.take_add_one, List.getElem?_eq_getElem hj']
-        simp only [Option.toList_some, hp]
+        simp only [Option.toList_some]
         rw [List.zip_append (by simp [hpl]; omega)]
         simp
     · rename_i hc

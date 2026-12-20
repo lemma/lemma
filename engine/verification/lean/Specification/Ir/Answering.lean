@@ -50,12 +50,14 @@ structure Functions where
   /-- `must`: every key, or the keys without which the place never has a value. -/
   must : Ctx → Annotations → Place → Run MustKeys
 
-/-- The work of the calls, as numbers of the call alone: of `intake`, by the request; of a call that
+/-- The work of the calls, as numbers of the call alone: of `plan` and the list check, by the program and
+its evidence; of `intake`, by the context; of a call that
 makes an answer, by the
 request and the answer, and of `query` and `must`, by the request, the annotations and the place.
 They are given with the functions and read with them (`Answering`): the work that the Rust does is
 `Link.works`. -/
 structure Works where
+  plan : Program → Annotations → Nat
   request : Ctx → Nat
   answer : Ctx → List Entry → Nat
   query : Ctx → Annotations → Place → Nat
@@ -66,9 +68,11 @@ working precision that the functions decide (`Faithful`), every run meets its co
 (`Run.Meets`): none is broken, and
 
 - `plan` returns, accepted exactly when the program is accepted (`Accepted`), and otherwise each
-  report of `Reports` once;
+  report of `Reports` once, when the machine has the indices that the work of planning asks, and it
+  stops only when it does not;
 - the list check returns, true exactly when no list is missing (`ListsNeverMissing`), so that the two
-  decide `Planned`;
+  decide `Planned`, when the machine has the indices of that same work, and it stops only when it does
+  not;
 - `intake` returns true exactly for the requests that belong to the plan (`Ctx.Intake`), when the
   machine has the indices that the work of the request asks, and it stops only when it does not;
 - `eval`, `sweep` and `total` return the answers of their laws when the machine has the indices
@@ -87,11 +91,11 @@ The reports are given in one order, which the statement leaves open. -/
 def Answering (F : Functions) (W : Works) : Prop :=
   Faithful F.precision ∧
   (∀ P A, P.Representable → Annotations.Representable P A →
-    (F.plan P A).Meets F.machine free (fun r =>
+    (F.plan P A).Meets F.machine (demand (W.plan P A)) (fun r =>
       (r = .ok () ↔ Accepted P A) ∧
       ∀ rs, r = .error rs → rs.Nodup ∧ rs ≠ [] ∧ ∀ x, x ∈ rs ↔ x ∈ Reports P A)) ∧
   (∀ P A, P.Representable → Annotations.Representable P A → Accepted P A →
-    (F.lists P A).Meets F.machine free (fun b => b = true ↔ ListsNeverMissing P A)) ∧
+    (F.lists P A).Meets F.machine (demand (W.plan P A)) (fun b => b = true ↔ ListsNeverMissing P A)) ∧
   (∀ c, c.Representable → Planned c.prog c.ann →
     (F.intake c).Meets F.machine (demand (W.request c)) (fun b => b = true ↔ c.Intake)) ∧
   (∀ c A, c.δ = F.precision → c.Representable → Setup c A →

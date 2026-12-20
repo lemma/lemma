@@ -119,93 +119,86 @@ theorem member_spots_spec (rp : ir.program.Program) (members : eval.table.KeyTab
       exact hcur
   · exact ⟨by simp, by simpa [memberSpotsL] using hout⟩
 
-/-- A pair of measure and name of the Rust stands for one of the Lean. -/
-def PairRep (a : Usize × Usize) (b : Nat × Nat) : Prop := NatRep a.1 b.1 ∧ NatRep a.2 b.2
-
-/-- `seen_size`. -/
-theorem seen_size_spec (seen : Slice (Usize × Usize)) (S : List (Nat × Nat))
-    (hS : List.Forall₂ PairRep seen.val S) (m u : Usize) (ml ul : Nat)
-    (hm : NatRep m ml) (hu : NatRep u ul) :
-    plan.seen_size seen m u ⦃ r => r = true ↔ (ml, ul) ∈ S ⦄ := by
-  unfold plan.seen_size plan.seen_size_loop plan.seen_size_loop.body
-  have hlen : seen.val.length = S.length := hS.length_eq
-  apply loop.spec_decr_nat
-    (measure := fun (k : Usize) => S.length - k.val)
-    (inv := fun k => k.val ≤ S.length ∧ (ml, ul) ∉ S.take k.val)
-  · intro k ⟨hk, hinv⟩
-    simp only at hk hinv ⊢
-    by_cases hlt : k < Slice.len seen
-    · simp only [hlt, ↓reduceIte]
-      have hk' : k.val < S.length := by
-        have := (slice_len_lt seen k).mp hlt; omega
-      obtain ⟨p, hp⟩ : ∃ p, S[k.val]? = some p := ⟨S[k.val], by simp [hk']⟩
-      obtain ⟨⟨q1, q2⟩, hq, hqr⟩ := forall₂_getElem?' hS hp
-      rw [slice_at k hq]
-      simp only [bind_ok]
-      have e1 := typ_natrep_eq hqr.1 hm
-      have e2 := typ_natrep_eq hqr.2 hu
-      have hmem : S.take (k.val + 1) = S.take k.val ++ [p] := by
-        rw [List.take_add_one, hp]; simp
-      change (if q1 = m then _ else _ : Result _) ⦃ _ ⦄
-      by_cases h1 : q1 = m
-      · simp only [h1, ↓reduceIte]
-        by_cases h2 : q2 = u
-        · simp only [h2, ↓reduceIte, spec_ok]
-          have hp1 : p.1 = ml := e1.mp h1
-          have hp2 : p.2 = ul := e2.mp h2
-          have hpe : p = (ml, ul) := Prod.ext hp1 hp2
-          exact ⟨fun _ => List.mem_of_getElem? (hpe ▸ hp), fun _ => trivial⟩
-        · simp only [h2, ↓reduceIte]
-          step as ⟨k1, hk1⟩
-          refine ⟨by omega, ?_, by omega⟩
-          rw [hk1, hmem]
-          simp only [List.mem_append, List.mem_singleton, not_or]
-          refine ⟨hinv, fun h => h2 (e2.mpr ?_)⟩
-          rw [← h]
-      · simp only [h1, ↓reduceIte]
-        step as ⟨k1, hk1⟩
-        refine ⟨by omega, ?_, by omega⟩
-        rw [hk1, hmem]
-        simp only [List.mem_append, List.mem_singleton, not_or]
-        refine ⟨hinv, fun h => h1 (e1.mpr ?_)⟩
-        rw [← h]
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have : k.val = S.length := by
-        have : ¬ k.val < seen.val.length := fun h => hlt ((slice_len_lt seen k).mpr h)
-        omega
-      rw [this, List.take_length] at hinv
-      exact ⟨fun h => absurd h (by simp), fun h => absurd h hinv⟩
-  · exact ⟨by simp, by simp⟩
-
 /-- The spots of the sizes of some pairs of measure and name. -/
 def sizeSpotsOf (dl : Nat) (S : List (Nat × Nat)) : List Spot :=
   S.map fun p => Spot.size dl p.1 p.2
+
+/-- The suffix after the member spots belongs to the current definition. -/
+theorem seen_size_spec (seen : Slice plan.reports.Spot) (first : Usize)
+    (dl : Nat) (L0 : List Spot) (S : List (Nat × Nat))
+    (base : first.val = L0.length)
+    (hS : List.Forall₂ SpotRep seen.val (L0 ++ sizeSpotsOf dl S)) (m u : Usize) (ml ul : Nat)
+    (hm : NatRep m ml) (hu : NatRep u ul) :
+    plan.seen_size seen first m u ⦃ r => r = true ↔ (ml, ul) ∈ S ⦄ := by
+  unfold plan.seen_size plan.seen_size_loop plan.seen_size_loop.body
+  have hlen := hS.length_eq
+  simp only [List.length_append,sizeSpotsOf,List.length_map] at hlen
+  apply loop.spec_decr_nat
+    (measure := fun (k : Usize) => seen.val.length - k.val)
+    (inv := fun k => L0.length ≤ k.val ∧ k.val ≤ seen.val.length ∧
+      (ml, ul) ∉ S.take (k.val - L0.length))
+  · intro k ⟨lo,hk,hinv⟩
+    simp only at lo hk hinv ⊢
+    by_cases hlt : k < Slice.len seen
+    · simp only [hlt, ↓reduceIte]
+      have hk' : k.val - L0.length < S.length := by
+        have := (slice_len_lt seen k).mp hlt; omega
+      obtain ⟨p,hp⟩ : ∃ p, S[k.val - L0.length]? = some p := ⟨_,List.getElem?_eq_getElem hk'⟩
+      have atSpot : (L0 ++ sizeSpotsOf dl S)[k.val]? = some (.size dl p.1 p.2) := by
+        rw [List.getElem?_append_right lo]
+        simp [sizeSpotsOf,hp]
+      obtain ⟨spot,hq,hqr⟩ := forall₂_getElem?' hS atSpot
+      cases spot <;> try contradiction
+      case Size d q1 q2 =>
+        rw [slice_at k hq]
+        simp only [bind_ok]
+        have e1 := typ_natrep_eq hqr.2.1 hm
+        have e2 := typ_natrep_eq hqr.2.2 hu
+        have more (i : Usize) (hi : i.val = k.val + 1) (ne : p ≠ (ml,ul)) :
+            (ml,ul) ∉ S.take (i.val - L0.length) := by
+          rw [show i.val - L0.length = k.val - L0.length + 1 by omega, List.take_add_one, hp]
+          simp [hinv,Ne.symm ne]
+        by_cases h1 : q1 = m
+        · simp only [h1, ↓reduceIte]
+          by_cases h2 : q2 = u
+          · simp only [h2, ↓reduceIte, spec_ok]
+            have hpe : p = (ml, ul) := Prod.ext (e1.mp h1) (e2.mp h2)
+            exact ⟨fun _ => List.mem_of_getElem? (hpe ▸ hp), fun _ => trivial⟩
+          · simp only [h2, ↓reduceIte]
+            step as ⟨k1, hk1⟩
+            exact ⟨by omega,by omega,more k1 hk1 (fun h => h2 (e2.mpr (by rw [h]))),by omega⟩
+        · simp only [h1, ↓reduceIte]
+          step as ⟨k1,hk1⟩
+          exact ⟨by omega,by omega,more k1 hk1 (fun h => h1 (e1.mpr (by rw [h]))),by omega⟩
+    · simp only [hlt, ↓reduceIte, spec_ok]
+      have : ¬ k.val < seen.val.length := fun h => hlt ((slice_len_lt seen k).mpr h)
+      rw [show k.val - L0.length = S.length by omega,List.take_length] at hinv
+      simp [hinv]
+  · simp [base,hlen]
 
 /-- The loop over the units of one table. -/
 theorem size_spots_rows_spec (rp : ir.program.Program) (d t : Usize) (dl : Nat)
     (rd : ir.program.Definition) (rt : ir.program.Table) (tl : Table) (hd : NatRep d dl)
     (hrd : rp.definitions.val[d.val]? = some rd) (hrt : rd.tables.val[t.val]? = some rt)
     (hrep : TableRep rp.exprs.nodes.val rt tl)
-    (out : alloc.vec.Vec plan.reports.Spot) (seen : alloc.vec.Vec (Usize × Usize))
+    (out : alloc.vec.Vec plan.reports.Spot) (first : Usize)
     (L0 : List Spot) (S : List (Nat × Nat))
     (hout : List.Forall₂ SpotRep out.val (L0 ++ sizeSpotsOf dl S))
-    (hseen : List.Forall₂ PairRep seen.val S)
+    (base : first.val = L0.length)
     (hb : L0.length + S.length + tl.rows.length ≤ Usize.max) :
-    plan.size_spots_loop0_loop0 rp.definitions d out seen t 0#usize ⦃ r =>
-      List.Forall₂ PairRep r.2.val ((tablePairs tl).foldl ddStep S) ∧
-      List.Forall₂ SpotRep r.1.val (L0 ++ sizeSpotsOf dl ((tablePairs tl).foldl ddStep S)) ⦄ := by
+    plan.size_spots_loop0_loop0 rp.definitions d out first t 0#usize ⦃ r =>
+      List.Forall₂ SpotRep r.val (L0 ++ sizeSpotsOf dl ((tablePairs tl).foldl ddStep S)) ⦄ := by
   unfold plan.size_spots_loop0_loop0 plan.size_spots_loop0_loop0.body
   have hrlen : rt.rows.val.length = tl.rows.length := hrep.2.length_eq
   have hpl : (tablePairs tl).length = tl.rows.length := by simp [tablePairs]
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec plan.reports.Spot × alloc.vec.Vec (Usize × Usize) × Usize) =>
-      tl.rows.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ tl.rows.length ∧
-      List.Forall₂ PairRep q.2.1.val (((tablePairs tl).take q.2.2.val).foldl ddStep S) ∧
+    (measure := fun (q : alloc.vec.Vec plan.reports.Spot × Usize) =>
+      tl.rows.length - q.2.val)
+    (inv := fun q => q.2.val ≤ tl.rows.length ∧
       List.Forall₂ SpotRep q.1.val
-        (L0 ++ sizeSpotsOf dl (((tablePairs tl).take q.2.2.val).foldl ddStep S)))
-  · rintro ⟨cur, sn, r⟩ ⟨hr, hsn, hcur⟩
-    simp only at hr hsn hcur ⊢
+        (L0 ++ sizeSpotsOf dl (((tablePairs tl).take q.2.val).foldl ddStep S)))
+  · rintro ⟨cur, r⟩ ⟨hr, hcur⟩
+    simp only at hr hcur ⊢
     simp only [alloc.vec.Vec.index_slice_index]
     rw [vec_idx d hrd]
     simp only [bind_ok]
@@ -224,7 +217,6 @@ theorem size_spots_rows_spec (rp : ir.program.Program) (d t : Usize) (dl : Nat)
       have hxv : x = (tl.measure, ur.name) := by
         simp [tablePairs, hur] at hx; exact hx.symm
       set Sf := ((tablePairs tl).take r.val).foldl ddStep S with hSf
-      have hsnl : sn.val.length = Sf.length := hsn.length_eq
       have hSfl : Sf.length ≤ S.length + r.val := by
         have h1 : Sf.length ≤ S.length + ((tablePairs tl).take r.val).length :=
           ddFold_length_le _ _
@@ -233,7 +225,7 @@ theorem size_spots_rows_spec (rp : ir.program.Program) (d t : Usize) (dl : Nat)
       have hstep : ((tablePairs tl).take (r.val + 1)).foldl ddStep S = ddStep Sf x := by
         rw [List.take_add_one, hx, hSf]
         simp [List.foldl_append]
-      step with seen_size_spec (alloc.vec.Vec.deref sn) Sf (by simpa using hsn) rt.measure rr.name
+      step with seen_size_spec (alloc.vec.Vec.deref cur) first dl L0 Sf base (by simpa using hcur) rt.measure rr.name
         tl.measure ur.name hrep.1 hrrep.1 as ⟨b, hb2⟩
       have hxmem : (tl.measure, ur.name) ∈ Sf ↔ b = true := hb2.symm
       by_cases hbt : b = true
@@ -243,25 +235,20 @@ theorem size_spots_rows_spec (rp : ir.program.Program) (d t : Usize) (dl : Nat)
         have hnew : ((tablePairs tl).take r1.val).foldl ddStep S = Sf := by
           rw [hr1, hstep]; unfold ddStep; simp only [hmem, ↓reduceIte]
         rw [hnew]
-        exact ⟨by omega, hsn, hcur, by omega⟩
+        exact ⟨by omega, hcur, by omega⟩
       · simp only [hbt, Bool.false_eq_true, ↓reduceIte]
         have hnm : x ∉ Sf := by rw [hxv]; exact fun h => hbt (hxmem.mp h)
-        have hp1 : sn.val.length < Usize.max := by omega
         have hp2 : cur.val.length < Usize.max := by
           have := hcur.length_eq
           simp only [List.length_append, sizeSpotsOf, List.length_map] at this
           omega
-        step with alloc.vec.Vec.push_spec sn (rt.measure, rr.name) hp1 as ⟨sn1, hsn1⟩
         step with alloc.vec.Vec.push_spec cur (plan.reports.Spot.Size d rt.measure rr.name) hp2
           as ⟨cur1, hcur1⟩
         step as ⟨r1, hr1⟩
         have hnew : ((tablePairs tl).take r1.val).foldl ddStep S = Sf ++ [x] := by
           rw [hr1, hstep]; unfold ddStep; simp only [hnm, ↓reduceIte]
         rw [hnew]
-        refine ⟨by omega, ?_, ?_, by omega⟩
-        · rw [hsn1]
-          refine List.rel_append hsn (List.Forall₂.cons ?_ List.Forall₂.nil)
-          rw [hxv]; exact ⟨hrep.1, hrrep.1⟩
+        refine ⟨by omega, ?_, by omega⟩
         · rw [hcur1]
           have : L0 ++ sizeSpotsOf dl (Sf ++ [x]) =
               (L0 ++ sizeSpotsOf dl Sf) ++ [Spot.size dl x.1 x.2] := by
@@ -273,36 +260,35 @@ theorem size_spots_rows_spec (rp : ir.program.Program) (d t : Usize) (dl : Nat)
       have : r.val = tl.rows.length := by
         have : ¬ r.val < rt.rows.val.length := fun h => hlt ((vec_len_lt rt.rows r).mpr h)
         omega
-      rw [this] at hsn hcur
+      rw [this] at hcur
       have h2 : (tablePairs tl).take tl.rows.length = tablePairs tl := by
         rw [← hpl]; exact List.take_length
-      rw [h2] at hsn hcur
-      exact ⟨hsn, hcur⟩
-  · exact ⟨by simp, by simpa using hseen, by simpa using hout⟩
+      rw [h2] at hcur
+      exact hcur
+  · exact ⟨by simp, by simpa using hout⟩
 
 /-- The loop over the tables of a definition. -/
 theorem size_spots_tables_spec (rp : ir.program.Program) (d : Usize) (dl : Nat)
     (rd : ir.program.Definition) (D : Definition) (hd : NatRep d dl)
     (hrd : rp.definitions.val[d.val]? = some rd) (hdr : DefRep rp.exprs.nodes.val rd D)
-    (out : alloc.vec.Vec plan.reports.Spot) (seen : alloc.vec.Vec (Usize × Usize))
+    (out : alloc.vec.Vec plan.reports.Spot) (first : Usize)
     (L0 : List Spot) (S0 : List (Nat × Nat))
     (hout : List.Forall₂ SpotRep out.val (L0 ++ sizeSpotsOf dl S0))
-    (hseen : List.Forall₂ PairRep seen.val S0)
+    (base : first.val = L0.length)
     (hb : L0.length + S0.length + (D.tables.flatMap tablePairs).length ≤ Usize.max) :
-    plan.size_spots_loop0 rp d out seen 0#usize ⦃ r =>
+    plan.size_spots_loop0 rp d out first 0#usize ⦃ r =>
       List.Forall₂ SpotRep r.val
         (L0 ++ sizeSpotsOf dl ((D.tables.flatMap tablePairs).foldl ddStep S0)) ⦄ := by
   unfold plan.size_spots_loop0 plan.size_spots_loop0.body
   have htlen : rd.tables.val.length = D.tables.length := hdr.2.2.length_eq
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec plan.reports.Spot × alloc.vec.Vec (Usize × Usize) × Usize) =>
-      D.tables.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ D.tables.length ∧
-      List.Forall₂ PairRep q.2.1.val (((D.tables.take q.2.2.val).flatMap tablePairs).foldl ddStep S0) ∧
+    (measure := fun (q : alloc.vec.Vec plan.reports.Spot × Usize) =>
+      D.tables.length - q.2.val)
+    (inv := fun q => q.2.val ≤ D.tables.length ∧
       List.Forall₂ SpotRep q.1.val
-        (L0 ++ sizeSpotsOf dl (((D.tables.take q.2.2.val).flatMap tablePairs).foldl ddStep S0)))
-  · rintro ⟨cur, sn, t⟩ ⟨ht, hsn, hcur⟩
-    simp only at ht hsn hcur ⊢
+        (L0 ++ sizeSpotsOf dl (((D.tables.take q.2.val).flatMap tablePairs).foldl ddStep S0)))
+  · rintro ⟨cur, t⟩ ⟨ht, hcur⟩
+    simp only at ht hcur ⊢
     simp only [alloc.vec.Vec.index_slice_index]
     rw [vec_idx d hrd]
     simp only [bind_ok]
@@ -326,14 +312,13 @@ theorem size_spots_tables_spec (rp : ir.program.Program) (d : Usize) (dl : Nat)
       have hSfl : Sf.length ≤ S0.length + ((D.tables.take t.val).flatMap tablePairs).length :=
         ddFold_length_le _ _
       have hpl : (tablePairs tl).length = tl.rows.length := by simp [tablePairs]
-      step with size_spots_rows_spec rp d t dl rd rt tl hd hrd hrt hrep cur sn L0 Sf hcur hsn
-        (by omega) as ⟨o2, s2, hres1, hres2⟩
+      step with size_spots_rows_spec rp d t dl rd rt tl hd hrd hrt hrep cur first L0 Sf hcur base
+        (by omega) as ⟨o2, hres2⟩
       step as ⟨t1, ht1⟩
       have hnew : (((D.tables.take t1.val).flatMap tablePairs).foldl ddStep S0) =
           (tablePairs tl).foldl ddStep Sf := by
         rw [ht1, hsub, hSf, List.foldl_append]
-      refine ⟨by omega, ?_, ?_, by omega⟩
-      · rw [hnew]; exact hres1
+      refine ⟨by omega, ?_, by omega⟩
       · rw [hnew]; exact hres2
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : t.val = D.tables.length := by
@@ -341,6 +326,6 @@ theorem size_spots_tables_spec (rp : ir.program.Program) (d : Usize) (dl : Nat)
         omega
       rw [this, List.take_length] at hcur
       exact hcur
-  · exact ⟨by simp, by simpa using hseen, by simpa using hout⟩
+  · exact ⟨by simp, by simpa using hout⟩
 
 end Lemma.Link

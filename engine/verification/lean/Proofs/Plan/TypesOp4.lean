@@ -11,7 +11,7 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-theorem Tt_div_type (hP : Platform64) {a b : ir.syntax.Elem} {A B : Elem} (ha : ElemRep a A)
+theorem Tt_div_type {a b : ir.syntax.Elem} {A B : Elem} (ha : ElemRep a A)
     (hb : ElemRep b B) : plan.types.div_type a b ⦃ r => Tt_OpRes (divType A B) r ⦄ := by
   unfold plan.types.div_type
   step with Tt_kind_of a A ha as ⟨o, ho⟩
@@ -58,7 +58,7 @@ theorem Tt_div_type (hP : Platform64) {a b : ir.syntax.Elem} {A B : Elem} (ha : 
       | Dim w =>
         obtain ⟨d', e2, hd'⟩ := Tt_kindRep_dim hrep1 rfl
         subst e2
-        refine spec_mono (Tt_comb_res hP v w d d' hd hd' (-1)#i128 true (by simp [sgn])) ?_
+        refine spec_mono (Tt_comb_res v w d d' hd hd' (-1)#i128 true (by simp [sgn])) ?_
         intro r hr
         have : d + sgn true • d' = d - d' := by simp [Tt_sgn_true, sub_eq_add_neg]
         rw [this] at hr

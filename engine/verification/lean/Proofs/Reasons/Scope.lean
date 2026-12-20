@@ -24,17 +24,16 @@ theorem scope_failures_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
     {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A) (sh : plan.Shared)
     (hSe : SealedRep sh.facts.sealed.val P A)
     (spot : plan.reports.Spot) (s : Spot) (hspot : SpotRep spot s)
-    (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ 2 ^ 62)
+    (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ Usize.max / 2)
     (hnH : ¬ Spot.Holds P A .scope s) :
     plan.scope_reasons.scope_failures rp ra sh spot out ⦃ out' =>
       ∃ new, out'.val = out.val ++ new ∧ ScOut spot new (QScope P A s) ⦄ := by
-  have hmax := Lemma.Link.Meas.dim_usize_max hin.2.2.2.2.1.1
   cases spot with
   | Program =>
     cases s <;> simp only [SpotRep] at hspot
     unfold plan.scope_reasons.scope_failures
     dsimp only
-    exact scope_failures_program P A out hout0 hmax hnH
+    exact scope_failures_program P A out hout0 hnH
   | Measure m =>
     cases s <;> simp only [SpotRep] at hspot
     simp [Spot.Holds] at hnH
@@ -43,7 +42,7 @@ theorem scope_failures_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
     rename_i dl
     unfold plan.scope_reasons.scope_failures
     dsimp only
-    exact scope_failures_definition P A d dl out hout0 hmax hnH
+    exact scope_failures_definition P A d dl out hout0 hnH
   | Member d l =>
     cases s <;> simp only [SpotRep] at hspot
     exact scope_failures_member Lemma.Link.tyDec_leastType TypesCloneTy_proof hin sh hSe d l _ _ hspot.1
@@ -101,8 +100,9 @@ open Lemma.Ir Classical
 /-- `Decide.reasonsScope`. -/
 theorem reasonsScope_proof : Decide.reasonsScope := by
   intro rp ra sh P A spot s out hin hocc hSe hspot hout0 hhold
-  have hout0 : out.val.length ≤ 2 ^ 62 := by
-    have := Lemma.Link.Meas.dim_usize_max hin.2.2.2.2.1.1
+  have hout0 : out.val.length ≤ Usize.max / 2 := by
+    have := nodeLimit_room.1
+    have := nodeLimit_large
     omega
   obtain ⟨b, hb, hiff⟩ := hhold
   unfold plan.reasons.scope_reasons

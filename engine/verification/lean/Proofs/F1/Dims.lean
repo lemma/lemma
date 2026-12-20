@@ -90,7 +90,7 @@ theorem dimWide_of_conv {v : List (Usize × I128)} {d : Dimension} (hs : KSorted
 /-- The measure of a dimension of the heap and the exponent of it are what `Program.dim` says: the
 dimension of a measure of a planned program. -/
 theorem dimension_of_measure_spec {ctx : eval.context.Ctx} {c : Ctx}
-    (hrep : ProgramRep ctx.program c.prog) (hP : c.prog.Encodable) (space : Meas.DimRoom c.prog.measures.length) (m : Usize) :
+    (hrep : ProgramRep ctx.program c.prog) (hP : c.prog.Representable) (space : Meas.DimRoom c.prog.measures.length) (m : Usize) :
     eval.context.Ctx.dimension_of_measure ctx m ⦃ r =>
       DimWide (r.val.map fun p => (p.1, p.2.val)) (c.prog.dim m.val) ⦄ := by
   unfold eval.context.Ctx.dimension_of_measure
@@ -188,7 +188,7 @@ theorem factor_prefix_support {P : Program} {m : Nat} (fl : List (Key × Nat × 
 
 /-- The loop of `factors_dimension`. -/
 theorem factors_loop_spec {ctx : eval.context.Ctx} {c : Ctx} (hrep : ProgramRep ctx.program c.prog)
-    (hP : c.prog.Encodable) (space : Meas.DimRoom c.prog.measures.length) (hM : ∀ i, c.prog.MeasureOk i) (fs : Slice (Usize × I64))
+    (hP : c.prog.Representable) (space : Meas.DimRoom c.prog.measures.length) (hM : ∀ i, c.prog.MeasureOk i) (fs : Slice (Usize × I64))
     (fl : List (Key × Nat × Nat × Int))
     (hfl : List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
       NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) fs.val fl)
@@ -317,7 +317,7 @@ theorem factors_loop_spec {ctx : eval.context.Ctx} {c : Ctx} (hrep : ProgramRep 
 
 /-- `Ctx::factors_dimension` is `Program.factorsDim`. -/
 theorem factors_dimension_spec {ctx : eval.context.Ctx} {c : Ctx}
-    (hrep : ProgramRep ctx.program c.prog) (hP : c.prog.Encodable) (space : Meas.DimRoom c.prog.measures.length)
+    (hrep : ProgramRep ctx.program c.prog) (hP : c.prog.Representable) (space : Meas.DimRoom c.prog.measures.length)
     (hM : ∀ i, c.prog.MeasureOk i) (fs : Slice (Usize × I64)) (fl : List (Key × Nat × Nat × Int))
     (hfl : List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
       NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) fs.val fl) :
@@ -367,7 +367,7 @@ theorem narrow_dimension_spec (s : Slice (Usize × I128)) (d : Dimension)
 
 theorem envParts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnvCore ctx heap c memo es) :
-    ProgramRep ctx.program c.prog ∧ c.prog.Encodable ∧
+    ProgramRep ctx.program c.prog ∧ c.prog.Representable ∧
       Meas.DimRoom c.prog.measures.length ∧ ∀ i, c.prog.MeasureOk i := by
   have plan := h.2.2.2.2.1.planned
   exact ⟨h.1.1, h.2.2.1.1, .of_room h.2.2.1.1.2.1.2.1 h.2.2.1.2.2.2.1, plan.htyped.2.1⟩

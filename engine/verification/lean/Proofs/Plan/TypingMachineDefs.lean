@@ -39,8 +39,8 @@ structure TMFrame (rp : ir.program.Program) (P : Program) (D : Nat)
     Prop where
   rep : ExprRep rp.exprs.nodes.val f.expr.val e
   scope : ScopeIdRep scopes f.scope.val bs
-  parts : List.Forall₂ (ExprRep rp.exprs.nodes.val) (ids f.parts) e.parts
-  node : ∃ n, rp.exprs.nodes.val[f.expr.val]? = some n ∧ ids f.parts = nodeParts n
+  parts : f.parts.val = e.parts.length
+  node : ∃ n, rp.exprs.nodes.val[f.expr.val]? = some n
   failed : f.failed = true → Typing.NoType P ⟨D, bs⟩ e
   kids : f.failed = false → ∃ ks, List.Forall₂ TyRep f.kids.val ks ∧ TMKidsPre P ⟨D, bs⟩ e ks
 
@@ -75,7 +75,7 @@ inductive TMStack (rp : ir.program.Program) (P : Program) (D : Nat)
 
 /-- What a frame still has to do: one if it failed, else its parts without its kids, and one. -/
 def tmR (f : plan.typing.Frame) : Nat :=
-  if f.failed then 1 else f.parts.val.length + 1 - f.kids.val.length
+  if f.failed then 1 else f.parts.val + 1 - f.kids.val.length
 
 /-- The base of the weights of the expressions. -/
 def tmB : Nat := Usize.max + 3
@@ -158,10 +158,8 @@ theorem TMStack.bottom {rp : ir.program.Program} {P : Program} {D : Nat}
 theorem TMFrame.kids_le {rp : ir.program.Program} {P : Program} {D : Nat}
     {s : List plan.typing.ScopeNode} {f : plan.typing.Frame} {e : Expr} {bs : List Ty}
     (h : TMFrame rp P D s f e bs) (hf : f.failed = false) :
-    f.kids.val.length ≤ f.parts.val.length := by
-  have hp : f.parts.val.length = e.parts.length := by
-    have := h.parts.length_eq
-    simpa [ids] using this
+    f.kids.val.length ≤ f.parts.val := by
+  have hp : f.parts.val = e.parts.length := h.parts
   obtain ⟨ks, hk, hpre⟩ := h.kids hf
   have hl : f.kids.val.length = ks.length := hk.length_eq
   rw [hp, hl]
@@ -186,11 +184,9 @@ theorem tmR_pos {rp : ir.program.Program} {P : Program} {D : Nat}
 theorem TMLink.lt {rp : ir.program.Program} {P : Program} {D : Nat}
     {s : List plan.typing.ScopeNode} {f : plan.typing.Frame} {e e' : Expr} {bs bs' : List Ty}
     (hf : TMFrame rp P D s f e bs) (hl : TMLink P D f e bs e' bs') :
-    f.kids.val.length < f.parts.val.length := by
+    f.kids.val.length < f.parts.val := by
   obtain ⟨hnf, ks, hk, hr⟩ := hl
-  have hp : f.parts.val.length = e.parts.length := by
-    have := hf.parts.length_eq
-    simpa [ids] using this
+  have hp : f.parts.val = e.parts.length := hf.parts
   have hl : f.kids.val.length = ks.length := hk.length_eq
   rw [hp, hl]
   unfold TMReq at hr

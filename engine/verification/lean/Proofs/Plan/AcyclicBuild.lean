@@ -65,17 +65,54 @@ theorem ac_length_acSucc_le (apps : List plan.occurrences.Application) (n d : Na
   unfold acSucc
   simpa using List.length_filter_le _ _
 
+open plan.occurrences plan.scope
+
+abbrev directEdges := Direct.Insts.Lemma_irPlanScopeEdgeBuffer
+
+theorem ac_insert {n : Nat} {apps : List Application} {a : Application}
+    {o : alloc.vec.Vec (alloc.vec.Vec Usize)} {w w1 : alloc.vec.Vec Usize}
+    (ho : AcSuccRep n (acSucc apps n) o)
+    (hd : a.definition.val < n) (hap : a.applied.val < n)
+    (hw : o.val[a.definition.val]? = some w) (hw1 : w1.val = w.val ++ [a.applied]) :
+    AcSuccRep n (acSucc (apps ++ [a]) n) (o.set a.definition w1) := by
+  obtain ⟨hol,hos⟩ := ho
+  refine ⟨by simp [hol],?_⟩
+  intro d hdn
+  obtain ⟨row,get,values⟩ := hos d hdn
+  rw [acSucc_snoc]
+  by_cases same : d = a.definition.val
+  · subst d
+    rw [hw] at get
+    cases get
+    refine ⟨w1,?_,by simp [hw1,values,hap]⟩
+    rw [alloc.vec.Vec.set_val_eq,List.getElem?_set_self]
+    rw [hol]; exact hd
+  refine ⟨row,?_,?_⟩
+  · rw [alloc.vec.Vec.set_val_eq,List.getElem?_set_ne (by omega)]
+    exact get
+  simp [values,Ne.symm same]
+
+theorem ac_skip {n : Nat} {apps : List Application} {a : Application}
+    {o : alloc.vec.Vec (alloc.vec.Vec Usize)}
+    (ho : AcSuccRep n (acSucc apps n) o) (hap : ¬ a.applied.val < n) :
+    AcSuccRep n (acSucc (apps ++ [a]) n) o := by
+  have eq : acSucc (apps ++ [a]) n = acSucc apps n := by
+    funext d
+    simp [acSucc_snoc,hap]
+  rwa [eq]
+
 theorem ac_loop1 (apps : Slice plan.occurrences.Application) (n : Usize)
     (hdef : ∀ a ∈ apps.val, a.definition.val < n.val) (succ : alloc.vec.Vec (alloc.vec.Vec Usize))
     (i : Usize) (hi : i.val ≤ apps.val.length)
     (hS : AcSuccRep n.val (acSucc (apps.val.take i.val) n.val) succ) :
-    plan.scope.successors_loop1 apps n succ i ⦃ r => AcSuccRep n.val (acSucc apps.val n.val) r ⦄ := by
+    plan.scope.successors_loop1 directEdges apps () n succ i ⦃ r => ∃ out, r = (.Ok out,()) ∧ AcSuccRep n.val (acSucc apps.val n.val) out ⦄ := by
   unfold plan.scope.successors_loop1
-  apply loop.spec_decr_nat (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec Usize) × Usize) =>
-      apps.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ apps.val.length ∧
-      AcSuccRep n.val (acSucc (apps.val.take q.2.val) n.val) q.1)
-  · rintro ⟨o, j⟩ ⟨hj, ho⟩
+  apply loop.spec_decr_nat (measure := fun (q : Direct × alloc.vec.Vec (alloc.vec.Vec Usize) × Usize) =>
+      apps.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ apps.val.length ∧
+      AcSuccRep n.val (acSucc (apps.val.take q.2.2.val) n.val) q.2.1)
+  · rintro ⟨u, o, j⟩ ⟨hj, ho⟩
+    cases u
     simp only at hj ho ⊢
     unfold plan.scope.successors_loop1.body
     by_cases hlt : j.val < apps.val.length
@@ -88,7 +125,7 @@ theorem ac_loop1 (apps : Slice plan.occurrences.Application) (n : Usize)
       have hd := hdef a hamem
       have htake : apps.val.take (j.val + 1) = apps.val.take j.val ++ [a] := by
         rw [List.take_add_one, ha]; rfl
-      obtain ⟨hol, hos⟩ := ho
+      have hos := ho.2
       by_cases hap : a.applied < n
       · simp only [hap, ↓reduceIte]
         obtain ⟨w, hw, hwv⟩ := hos a.definition.val hd
@@ -101,42 +138,24 @@ theorem ac_loop1 (apps : Slice plan.occurrences.Application) (n : Usize)
           have h3 : (apps.val.take j.val).length ≤ j.val := by simp
           have h4 := apps.property
           omega
-        step as ⟨w1, hw1⟩
+        obtain ⟨w1,push,hw1⟩ := spec_imp_exists (alloc.vec.Vec.push_spec w a.applied hwl)
+        simp only [
+          Direct.Insts.Lemma_irPlanScopeEdgeBuffer.edge,push,bind_ok,uncurry,
+          core.result.Result.Insts.CoreOpsTry.branch]
         step as ⟨j1, hj1⟩
-        refine ⟨by omega, ⟨?_, ?_⟩, by omega⟩
-        · simp [hol]
-        · intro d hdn
-          rw [hj1, htake, acSucc_snoc]
-          by_cases hdd : d = a.definition.val
-          · subst hdd
-            refine ⟨w1, ?_, ?_⟩
-            · simp only [alloc.vec.Vec.set_val_eq]
-              rw [List.getElem?_set_self]
-              rw [hol]; exact hd
-            · have hap' : a.applied.val < n.val := by scalar_tac
-              simp [hw1, hwv, hap']
-          · obtain ⟨w', hw', hw'v⟩ := hos d hdn
-            refine ⟨w', ?_, ?_⟩
-            · simp only [alloc.vec.Vec.set_val_eq]
-              rw [List.getElem?_set_ne (by omega)]
-              exact hw'
-            · rw [hw'v]
-              have : ¬ (a.definition.val = d ∧ a.applied.val < n.val) := fun h => hdd h.1.symm
-              simp [this]
+        refine ⟨by omega,?_,by omega⟩
+        rw [hj1,htake]
+        exact ac_insert ho hd (by scalar_tac) hw hw1
       · simp only [hap, ↓reduceIte]
-        step as ⟨j1, hj1⟩
-        refine ⟨by omega, ⟨hol, ?_⟩, by omega⟩
-        intro d hdn
-        obtain ⟨w', hw', hw'v⟩ := hos d hdn
-        refine ⟨w', hw', ?_⟩
-        rw [hj1, htake, acSucc_snoc, hw'v]
-        have : ¬ (a.definition.val = d ∧ a.applied.val < n.val) := fun h => hap (by scalar_tac)
-        simp [this]
+        step as ⟨j1,hj1⟩
+        refine ⟨by omega,?_,by omega⟩
+        rw [hj1,htake]
+        exact ac_skip ho (by scalar_tac)
     · have hlt' : ¬ j < Slice.len apps := fun h => hlt ((slice_len_lt apps j).mp h)
       simp only [hlt', ↓reduceIte, spec_ok]
       have : j.val = apps.val.length := by omega
       rw [this, List.take_length] at ho
-      exact ho
+      exact ⟨o,rfl,ho⟩
   · refine ⟨hi, hS⟩
 
 theorem ac_seen_loop (successors : Slice (alloc.vec.Vec Usize)) (seen : alloc.vec.Vec Bool)
@@ -171,9 +190,11 @@ theorem ac_seen_loop (successors : Slice (alloc.vec.Vec Usize)) (seen : alloc.ve
 /-- `successors`: the successors of every definition of the program, in order. -/
 theorem ac_successors (rp : ir.program.Program) (apps : Slice plan.occurrences.Application)
     (hdef : ∀ a ∈ apps.val, a.definition.val < rp.definitions.val.length) :
-    plan.scope.successors rp apps ⦃ r =>
-      AcSuccRep rp.definitions.val.length (acSucc apps.val rp.definitions.val.length) r ⦄ := by
-  unfold plan.scope.successors
+    plan.scope.successors (Direct.Insts.Lemma_irPlanPremisesTableBuffer _) directEdges rp apps () ⦃ r => ∃ out, r = (.Ok out,()) ∧
+      AcSuccRep rp.definitions.val.length (acSucc apps.val rp.definitions.val.length) out ⦄ := by
+  simp only [plan.scope.successors,
+    Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,bind_ok,uncurry,
+    core.result.Result.Insts.CoreOpsTry.branch]
   have h0 := ac_loop0 (alloc.vec.Vec.len rp.definitions)
     (alloc.vec.Vec.new (alloc.vec.Vec Usize)) 0#usize (by simp) (by simp) (by simp)
   step with h0 as ⟨succ0, hl0, he0⟩

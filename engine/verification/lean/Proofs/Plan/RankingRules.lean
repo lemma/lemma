@@ -198,8 +198,8 @@ theorem rk_project_ranks_ok (hTy : Decide.typedAs) {rp : ir.program.Program}
     (hAll : AnnRepAll ra A) (x : Ann) (hx : AnnRefRep ra item.ann x) (e : Expr)
     (target : Usize × Usize) (hte : ExprRep rp.exprs.nodes.val target.1.val e)
     (s : Slice Usize) (S : Finset Nat) (hS : ∀ d, d ∈ S ↔ ∃ y ∈ s.val, y.val = d)
-    (hlt : ∀ y ∈ s.val, y.val < nameLimit) (hfe : ∃ a : Ann, Ann.Fits a e ∧ a.size < nameLimit)
-    (hbn : Γ.binders.length < nameLimit) :
+    (hlt : ∀ y ∈ s.val, y.val < nodeLimit) (hfe : ∃ a : Ann, Ann.Fits a e ∧ a.size < nodeLimit)
+    (hbn : Γ.binders.length < nodeLimit) :
     plan.ranking.project_ranks_ok rp ra item target s ⦃ r =>
       r = true ↔ ∀ d ∈ S, (A.member d target.2.val).rank < x.rank ∨
         (Typed P Γ e (.elem (.row d)) ∧ (A.member d target.2.val).rank ≤ x.rank) ⦄ := by

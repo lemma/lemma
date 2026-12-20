@@ -26,7 +26,7 @@ theorem Decide.dim_proof : Decide.dim := by
 theorem Decide.measureOk_proof : Decide.measureOk := by
   intro rp ra P A i il hin hi
   obtain ⟨hrep, -, -, -, hP, -⟩ := hin
-  have h := Meas.measure_ok_spec hrep hP i (by rw [hi.1]; exact hi.2)
+  have h := Meas.measure_ok_spec hrep hP i
   obtain ⟨b, hb, hq⟩ := spec_imp_exists h
   rw [hi.1] at hq
   exact ⟨b, hb, hq⟩

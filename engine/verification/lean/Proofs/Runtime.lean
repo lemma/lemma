@@ -1,5 +1,6 @@
 module
 public import Proofs.Theorems
+public import Proofs.Plan.CheckedCalls
 public import Proofs.Machine.Eval
 public import Proofs.Machine.Extend
 public import Proofs.Machine.Response
@@ -25,14 +26,189 @@ theorem checkedRoots {M : Type} {host : eval.storage.Storage M}
     Lemma.Machine.CheckedRoots host machine initial :=
   Lemma.Machine.checked_roots stepRefines stepCursor_proof determinism physical width
 
+open Aeneas Aeneas.Std Result WP in
+/-- A pending frame consists of three machine words. If the work of evaluation fits,
+the checked stack can stop only for a growth denied by the host. -/
+theorem checkedRoots_growth {M : Type} {host : eval.storage.Storage M}
+    {machine : Execution.Machine} {initial : M}
+    (physical : Execution.StackHost host machine initial)
+    (width : machine.bits = Usize.numBits)
+    (stride : ∀ {state s events} {b : Execution.Buffer},
+      Execution.StackHistory host machine initial state s events →
+      b.At host state s.items s.top machine events → b.stride.val ≤ 24)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
+    (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap) (init : InitialHeap c heap)
+    (hc : c.Fits) (hd : c.δ = δRust) (setup : Setup c c.ann) (law : EvalLaw c E)
+    (work : 64 * Lemma.Machine.machineWork c E < 2 ^ machine.bits) :
+    eval.try_eval_with_roots host ctx heap initial ⦃ r => match r.1 with
+      | .Err reason => reason = .Refused ∧ ∃ state s events, ∃ b : Execution.Buffer,
+          Execution.StackHistory host machine initial state s events ∧
+          b.At host state s.items s.top machine events ∧
+          s.top.val < E.length ∧ b.capacity.val < s.top.val+1 ∧
+          machine.grants (events ++ [.index (s.top.val+1)]) ((s.top.val+1)*b.stride.val) = false
+      | .Ok (memo, roots) => ∃ es ps,
+          Lemma.Machine.AnswerEnv ctx r.2 c memo es ∧ EvalLaw c es ∧
+          List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) roots.val ps ∧
+          ∀ π, c.RootPlace π ↔ π ∈ ps ⦄ := by
+  refine spec_mono (checkedRoots physical width rep wf init hc hd setup law) ?_
+  rintro ⟨result,h⟩ post
+  cases result with
+  | Ok pair =>
+    obtain ⟨es,ps,-,-,facts⟩ := post
+    exact ⟨es,ps,facts⟩
+  | Err reason =>
+    rcases post with failed | indices
+    · have length : 64 * E.length < 2 ^ machine.bits := by
+        unfold Lemma.Machine.machineWork Lemma.Machine.answerWork at work
+        omega
+      refine failed.refused (by omega) ?_
+      intro state s events b hist observed
+      have small := Nat.mul_le_mul_left E.length (stride hist observed)
+      have half : 2 ^ machine.bits = 2 ^ (machine.bits - 1) * 2 := by
+        have positive := machine.positive
+        rw [← Nat.pow_succ]
+        congr 1
+        omega
+      omega
+    · rw [width] at work
+      exact absurd work (Lemma.Machine.stopFor_of_stopped indices).2
+
+section
+open Aeneas Aeneas.Std Result Execution PlanRoom
+
+variable {M : Type} {host : eval.storage.Storage M} {m : Execution.Machine}
+    {live : M → List Event → Prop} {word entry header root stride app spot : Usize} {g : Execution.WalkGrowth} {edges : Execution.Growth}
+    {initial : M} {prior : List Event} {d : PlanData} {P : Program} {A : Annotations}
+
+/-- The checked planner accepts exactly the same programs and preserves the
+complete report set. A stopped call identifies the first denied buffer or
+a work demand too large for the target. -/
+theorem checkedPlan (physical : PlannerHost host m live word entry header root stride app spot g edges)
+    (here : live initial prior) (passed : Passed m prior)
+    (rep : PlanRep d P A) (sized : PlanSized d.program d.annotations P A)
+    (hp : P.Representable) (ha : Annotations.Representable P A) :
+    let events := prior ++ roomEvents d.program d.annotations word entry ++
+      reportStorage d.program d.annotations P A word entry header root stride app spot g edges
+    (runChecked m events (planWork P A) (plan.try_plan host d.program d.annotations initial)).Meets
+      m (events ++ demand (planWork P A)) (fun verdict =>
+        (verdict = .Ok () ↔ Accepted P A) ∧
+        ∀ rs, verdict = .Err rs → (∃ xs, List.Forall₂ ReportRep rs.val xs) ∧
+          ∀ xs, List.Forall₂ ReportRep rs.val xs →
+            xs.Nodup ∧ xs ≠ [] ∧ ∀ x, x ∈ xs ↔ x ∈ Reports P A) := by
+  obtain ⟨r,old,post⟩ := planRefines d P A rep hp ha
+  apply (checked_calls physical here passed rep hp ha).1.meets physical.counting.width old
+  cases r with
+  | Err reason => exact ⟨post.1,post.2 sized⟩
+  | Ok verdict =>
+    cases verdict with
+    | Ok u =>
+      cases u
+      exact ⟨⟨fun _ => post.1,fun _ => rfl⟩,fun _ h => nomatch h⟩
+    | Err rs =>
+      exact ⟨iff_of_false (by simp) post.1,fun _ h => by cases h; exact post.2⟩
+
+theorem checkedLists (physical : PlannerHost host m live word entry header root stride app spot g edges)
+    (here : live initial prior) (passed : Passed m prior)
+    (rep : PlanRep d P A) (sized : PlanSized d.program d.annotations P A)
+    (hp : P.Representable) (ha : Annotations.Representable P A) (accepted : Accepted P A) :
+    let events := prior ++ roomEvents d.program d.annotations word entry
+    (runChecked m events (planWork P A)
+      (plan.input_lists.try_missing_list_fallback host d.program d.annotations initial)).Meets
+      m (events ++ demand (planWork P A)) (fun found => found = none ↔ ListsNeverMissing P A) := by
+  obtain ⟨r,old,post⟩ := listsRefines d P A rep hp ha accepted
+  apply (checked_calls physical here passed rep hp ha).2.1.meets physical.counting.width old
+  cases r with
+  | Err reason => exact ⟨post.1,post.2 sized⟩
+  | Ok => exact post
+
+theorem checkedPrepared {data : CtxData} {c : Ctx}
+    (physical : PlannerHost host m live word entry header root stride app spot g edges)
+    (here : live initial prior) (passed : Passed m prior)
+    (rep : CtxDataRep data c) (sized : PlanSized data.program data.annotations c.prog c.ann)
+    (hc : c.Representable) (accepted : Accepted c.prog c.ann) :
+    let events := prior ++ roomEvents data.program data.annotations word entry
+    (runChecked m events (planWork c.prog c.ann)
+      (eval.context.Prepared.try_new host data.program data.annotations initial)).Meets
+      m (events ++ demand (planWork c.prog c.ann)) (fun prepared => c.Fits ∧
+        ∃ ctx, eval.context.Ctx.new prepared data.request = ok ctx ∧
+          CtxRep ctx data.heap c ∧ WfCtx ctx data.heap) := by
+  have input : PlanRep ⟨data.program,data.annotations⟩ c.prog c.ann :=
+    ⟨rep.1,rep.2.1,rep.2.2.1,rep.2.2.2.1,rep.2.2.2.2.1⟩
+  obtain ⟨r,old,post⟩ := Encode.newRefines data c rep hc accepted
+  apply (checked_calls physical here passed input hc.1 hc.2.1).2.2.meets physical.counting.width old
+  cases r with
+  | Err reason => exact ⟨post.1,post.2 sized⟩
+  | Ok => exact post
+
+end
+
+open Aeneas Aeneas.Std Result Execution PlanRoom in
+/-- Each successful admission stage supplies the history for the next. The
+prepared value is exactly the one used by the context and evaluation proofs. -/
+theorem checkedPreparation {M : Type} {host : eval.storage.Storage M}
+    {m : Execution.Machine} {live : M → List Event → Prop} {word entry header root stride app spot : Usize} {g : Execution.WalkGrowth} {edges : Execution.Growth}
+    {initial planned listed ready : M} {prior : List Event} {d : CtxData} {c : Ctx}
+    {p : eval.context.Prepared}
+    (physical : PlannerHost host m live word entry header root stride app spot g edges)
+    (here : live initial prior) (passed : Passed m prior)
+    (rep : CtxDataRep d c) (hc : c.Representable)
+    (verdict : plan.try_plan host d.program d.annotations initial = ok (.Ok (.Ok ()),planned))
+    (lists : plan.input_lists.try_missing_list_fallback host d.program d.annotations planned =
+      ok (.Ok none,listed))
+    (prepared : eval.context.Prepared.try_new host d.program d.annotations listed =
+      ok (.Ok p,ready)) :
+    let events := roomEvents d.program d.annotations word entry
+    let history := prior ++ events ++ reportStorage d.program d.annotations c.prog c.ann word entry header root stride app spot g edges ++ events ++ events
+    live ready history ∧ Passed m history ∧
+    plan.plan d.program d.annotations = ok (.Ok (.Ok ())) ∧
+    plan.input_lists.missing_list_fallback d.program d.annotations = ok (.Ok none) ∧
+    eval.context.Prepared.new d.program d.annotations = ok (.Ok p) ∧
+    Accepted c.prog c.ann ∧ ListsNeverMissing c.prog c.ann ∧ c.Fits ∧
+    ∃ ctx, eval.context.Ctx.new p d.request = ok ctx ∧ CtxRep ctx d.heap c ∧ WfCtx ctx d.heap := by
+  let data : PlanData := ⟨d.program,d.annotations⟩
+  have input : PlanRep data c.prog c.ann :=
+    ⟨rep.1,rep.2.1,rep.2.2.1,rep.2.2.2.1,rep.2.2.2.2.1⟩
+  obtain ⟨r,old,valid⟩ := planRefines data c.prog c.ann input hc.1 hc.2.1
+  obtain ⟨first,live1,pass1⟩ :=
+    (checked_calls physical here passed input hc.1 hc.2.1).1.success old verdict
+  rw [first,ok.injEq] at old
+  subst r
+  have accepted : Accepted c.prog c.ann := valid.1
+  obtain ⟨q,priorList,found⟩ := listsRefines data c.prog c.ann input hc.1 hc.2.1 accepted
+  obtain ⟨second,live2,pass2⟩ :=
+    (checked_calls physical live1 pass1 input hc.1 hc.2.1).2.1.success priorList lists
+  rw [second,ok.injEq] at priorList
+  subst q
+  obtain ⟨r,make,post⟩ := Encode.newRefines d c rep hc accepted
+  obtain ⟨third,live3,pass3⟩ :=
+    (checked_calls physical live2 pass2 input hc.1 hc.2.1).2.2.success make prepared
+  change eval.context.Prepared.new d.program d.annotations = ok (.Ok p) at third
+  rw [third,ok.injEq] at make
+  subst r
+  exact ⟨live3,pass3,first,second,third,accepted,found.mp rfl,post⟩
+
+open Aeneas Aeneas.Std Result in
+/-- A successful planner call establishes room for the program and evidence
+used by the runtime. No bound on the width of the machine is needed. -/
+theorem admitted_fits {d : PlanData} {c : Ctx} (rep : PlanRep d c.prog c.ann)
+    (planned : plan.plan d.program d.annotations = ok (.Ok (.Ok ())))
+    (hc : c.Representable) : c.Fits := by
+  obtain ⟨r, call, post⟩ := roomRefines d.program d.annotations c.prog c.ann
+    rep.1 rep.2.1 rep.2.2.1 rep.2.2.2.1 hc.1 hc.2.1
+  cases r with
+  | Ok u => exact ⟨post.1, post.2.1, hc.2.2⟩
+  | Err s =>
+    simp [plan.plan, call, core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, ok.injEq] at planned
+
 open Aeneas Aeneas.Std Result in
 /-- What the runtime checks before it evaluates: `plan` accepts, no list is missing, and `intake`
 takes the request. Then no list is missing in the specification and the request is one of the
 plan. -/
 theorem admitted_setup {d : PlanData} {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (planRep : PlanRep d c.prog c.ann)
-    (planned : plan.plan d.program d.annotations = ok (.Ok ()))
-    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok none)
+    (planned : plan.plan d.program d.annotations = ok (.Ok (.Ok ())))
+    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok (.Ok none))
     (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap) (hc : c.Representable)
     (intake : eval.intake.intake ctx heap = ok true) :
     ListsNeverMissing c.prog c.ann ∧ Setup c c.ann := by
@@ -45,6 +221,7 @@ theorem admitted_setup {d : PlanData} {ctx : eval.context.Ctx} {heap : eval.heap
   obtain rfl := Result.ok_injective run
   have hl : ListsNeverMissing c.prog c.ann := iff.mp rfl
   have pl : Planned c.prog c.ann := { toAccepted := acc, hlists := hl }
+  have hc := admitted_fits planRep planned hc
   obtain ⟨b, ib, legal⟩ := Encode.intakeRefines ctx heap c rep wf hc pl
   rw [show eval.intake ctx heap = eval.intake.intake ctx heap from rfl, intake] at ib
   obtain rfl := Result.ok_injective ib
@@ -56,8 +233,8 @@ places, or stops for the work of an answer, or reports a refused or unrepresenta
 stack below the length of an answer. -/
 theorem admitted_runtime {d : PlanData} {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (planRep : PlanRep d c.prog c.ann)
-    (planned : plan.plan d.program d.annotations = ok (.Ok ()))
-    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok none)
+    (planned : plan.plan d.program d.annotations = ok (.Ok (.Ok ())))
+    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok (.Ok none))
     (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap) (init : InitialHeap c heap)
     (hc : c.Representable) (hd : c.δ = δRust)
     (intake : eval.intake.intake ctx heap = ok true)
@@ -74,6 +251,7 @@ theorem admitted_runtime {d : PlanData} {ctx : eval.context.Ctx} {heap : eval.he
         List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) roots.val ps ∧
         ∀ π, c.RootPlace π ↔ π ∈ ps ⦄ := by
   obtain ⟨-, setup⟩ := admitted_setup planRep planned lists rep wf hc intake
+  have hc := admitted_fits planRep planned hc
   obtain ⟨E, hE⟩ := setup.structural.evaluate
   refine ⟨E, hE, spec_mono (checkedRoots physical width rep wf init hc hd setup hE) ?_⟩
   rintro ⟨result, h⟩ post
@@ -90,8 +268,8 @@ every place of the request, which holds every entry of an evaluation, or stops f
 answer. -/
 theorem admitted_total {d : PlanData} {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (planRep : PlanRep d c.prog c.ann)
-    (planned : plan.plan d.program d.annotations = ok (.Ok ()))
-    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok none)
+    (planned : plan.plan d.program d.annotations = ok (.Ok (.Ok ())))
+    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok (.Ok none))
     (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap) (init : InitialHeap c heap)
     (hc : c.Representable) (hd : c.δ = δRust)
     (intake : eval.intake.intake ctx heap = ok true) :
@@ -101,6 +279,7 @@ theorem admitted_total {d : PlanData} {ctx : eval.context.Ctx} {heap : eval.heap
       | .Ok memo => ∃ es, MemoRep c ctx.program.exprs.nodes.val h memo es ∧ TotalLaw c es ∧
           ∀ roots, EvalLaw c roots → roots ⊆ es := by
   obtain ⟨-, setup⟩ := admitted_setup planRep planned lists rep wf hc intake
+  have hc := admitted_fits planRep planned hc
   obtain ⟨T, hT⟩ := setup.structural.total
   obtain ⟨r, h, run, post⟩ := Lemma.Machine.total_run stepRefines stepCursor_proof determinism
     rep wf init hc hd setup hT
@@ -141,7 +320,7 @@ place of the request, in any heap of the context whose cells are small: the heap
 keeps after an evaluation and an explanation. -/
 theorem rootDependencies : ∀ {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {total : eval.outcome.Memo} {all : List Entry},
-    CtxRep ctx heap c → WfCtx ctx heap → CellsSmall heap → c.Representable → c.δ = δRust →
+    CtxRep ctx heap c → WfCtx ctx heap → CellsSmall heap → c.Fits → c.δ = δRust →
     Setup c c.ann → MemoRep c ctx.program.exprs.nodes.val heap total all → TotalLaw c all →
     RootDependencies rustWorks ctx c heap total := by
   intro ctx heap c total all hrep hwf hsm hrepr hδ hS hmemo hT place π hplace hroot
@@ -196,8 +375,8 @@ it, it explains a root from it, and it completes the response in place, directly
 explanation. No size of the heap is a premise. -/
 theorem admitted_completion {d : PlanData} {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {c : Ctx} (planRep : PlanRep d c.prog c.ann)
-    (planned : plan.plan d.program d.annotations = ok (.Ok ()))
-    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok none)
+    (planned : plan.plan d.program d.annotations = ok (.Ok (.Ok ())))
+    (lists : plan.input_lists.missing_list_fallback d.program d.annotations = ok (.Ok none))
     (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap) (init : InitialHeap c heap)
     (hc : c.Representable) (hd : c.δ = δRust)
     (intake : eval.intake.intake ctx heap = ok true)
@@ -222,6 +401,7 @@ theorem admitted_completion {d : PlanData} {ctx : eval.context.Ctx} {heap : eval
             ExplainLaw c π entries ∧
             CompletesResponse rustWorks ctx c replay memo es roots.val ps := by
   obtain ⟨-, setup⟩ := admitted_setup planRep planned lists rep wf hc intake
+  have hc := admitted_fits planRep planned hc
   obtain ⟨E, hE⟩ := setup.structural.evaluate
   have check := checkedRoots physical width rep wf init hc hd setup hE
   rw [call, spec_ok] at check

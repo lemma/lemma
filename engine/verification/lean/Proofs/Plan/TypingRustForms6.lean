@@ -147,8 +147,8 @@ theorem typ_keys_loop (N : TypesNeeds) {rp ra P A} (hI : PlanInputs rp ra P A)
         step as ⟨i2, hi2⟩
         have hget : sv.val[i.val]? = some i2 := by
           rw [hi2]; simp [alloc.vec.Vec.deref, alloc.vec.Vec.val]
-        have hxN : NatRep i2 i2.val := ⟨rfl, hs.2.1 _ (by
-          simp only [ids, List.mem_map]; exact ⟨i2, List.mem_of_getElem? hget, rfl⟩)⟩
+        have hxN : NatRep i2 i2.val := ⟨rfl, lt_of_lt_of_le (hs.2.1 _ (by
+          simp only [ids, List.mem_map]; exact ⟨i2, List.mem_of_getElem? hget, rfl⟩)) nodeLimit_room.2⟩
         have fail : kpOf P i2.val = none → ¬ ∃ ps, ∀ j, j < i.val + 1 →
             ∃ x, sv.val[j]? = some x ∧ kpOf P x.val = some ps := by
           intro hk ⟨ps, hps⟩

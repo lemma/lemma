@@ -1,5 +1,8 @@
 module
 public import Proofs.Plan.TypingRustForms1
+public import Proofs.Plan.TypesWf1
+public import Proofs.Plan.MeasuresDimLoops
+public import Proofs.PlanRoom
 
 /-! The leaves and the forms with a table lookup of `Typer::combine`: `given`, `name`, `self`,
 `binder`, `project`, `apply`. -/
@@ -170,7 +173,7 @@ theorem typ_project_loop (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer)
     rw [typ_slice_index _ i _ hg]
     simp only [bind_ok]
     have hx : NatRep sv.val[i.val] sv.val[i.val].val :=
-      ⟨rfl, hs.2.1 _ (by simp [ids]; exact ⟨_, List.getElem_mem hi, rfl⟩)⟩
+      ⟨rfl, (hs.2.1 _ (by simp [ids]; exact ⟨_, List.getElem_mem hi, rfl⟩)).trans_le nodeLimit_room.2⟩
     refine spec_mono (PremSpec_of_decides (typ_member_below N self hI hx hl ht)) ?_
     intro b hb
     rw [hb]
@@ -427,6 +430,32 @@ theorem typ_apply_loop (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {
       subst this
       exact hq
 
+/-- A raw definition number may be out of range. Only a singleton accepted by the
+well-formedness check is used as a set in the inferred type. -/
+theorem typ_single_wf {rp ra P A} (self : plan.typing.Typer) {f : Usize} {fl D : Nat}
+    (hI : PlanInputs rp ra P A) (hf : NatRep f fl) :
+    ∃ v, plan.types.single f = ok v ∧
+      (Ty.WF P D (.elem (.inst {fl})) → SetRep v {fl}) ∧
+      Decides (plan.typing.Typer.wf self rp (.Elem (.Inst v))) (Ty.WF P D (.elem (.inst {fl}))) := by
+  obtain ⟨v, hv, hval⟩ := spec_imp_exists (Meas.single_spec f)
+  refine ⟨v, hv, ?_, ?_⟩
+  · intro valid
+    have inRange : fl < P.definitions.length := valid.2 fl (by simp)
+    have room := hI.2.2.2.2.1.items
+    have bound := lt_nodeLimit hf.2 (by omega)
+    simp [SetRep, ids, hval, hf.1, bound]
+  · have hcheck : plan.types.elem_wf rp self.definition (.Inst v) ⦃ r =>
+        r = true ↔ Ty.WF P D (.elem (.inst {fl})) ⦄ := by
+      unfold plan.types.elem_wf
+      step as ⟨b, hb⟩
+      have empty : b = false := by simpa [hval] using hb
+      simp only [empty, Bool.false_eq_true, ↓reduceIte]
+      refine spec_mono (Tt_all_defined rp (alloc.vec.Vec.deref v)) ?_
+      intro r hr
+      rw [hr]
+      simp [deref_val, hval, hf.1, hI.1.1.length_eq, Ty.WF, Elem.WF]
+    exact spec_imp_exists hcheck
+
 theorem typ_apply_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {f : Usize}
     {fl D : Nat} {bs : List Ty} {nm : Nat} (hI : PlanInputs rp ra P A)
     (hD : NatRep self.definition D) (hf : NatRep f fl)
@@ -440,10 +469,9 @@ theorem typ_apply_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {
   obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists (typ_apply_loop N self hI hD hf hargs hk hlen')
   rw [hb1]
   simp only [bind_ok]
-  obtain ⟨v, hv, hvr⟩ := N.single _ _ hf
+  obtain ⟨v, hv, hvr, b2, hb2, hb2i⟩ := typ_single_wf (D := D) self hI hf
   rw [hv]
   simp only [bind_ok]
-  obtain ⟨b2, hb2, hb2i⟩ := typ_wf N self (.Elem (.Inst v)) (T := .elem (.inst {fl})) hI hD hvr
   have hcond : (b1 = true ∧ b2 = true) ↔ (ars.length = ks.length ∧
       (∀ p ∈ ars.zip ks, ∃ T, P.memberTy fl p.1.1 = some T ∧
         ((((P.definitions[fl]?).bind (·.member p.1.1)).any (·.expr.IsGiven)) = true) ∧
@@ -461,7 +489,7 @@ theorem typ_apply_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {
       refine ⟨some (.Elem (.Inst v)), rfl, ?_⟩
       simp only [Typing.comb]
       split_ifs with hh
-      · exact hvr
+      · exact hvr (hb2i.mp h2)
       · exact absurd (hcond.mp ⟨h1, h2⟩) hh
     · simp only [h2, Bool.false_eq_true, ↓reduceIte]
       refine ⟨none, rfl, ?_⟩

@@ -4,7 +4,7 @@ public import Specification.Link.Typing
 
 /-! `plan` decomposed into the decisions of the Rust.
 
-`plan.plan` is the reports of the premises that fail, and the premises are decided by functions of
+`plan.plan` is the room of the program and the reports of the premises that fail, and the premises are decided by functions of
 the Rust that return a `Bool`. Each of them is stated as `Decide.<name>`: for Rust data that stand
 for the Lean data (`PlanInputs`), the function returns `ok b` (it ends and does not panic) with
 `b = true ↔` the Lean proposition. `Produce.<name>` are the functions that make the occurrences
@@ -21,17 +21,14 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-/-- The input relation used by planner components shared with request admission. -/
-abbrev PlanRelation := ir.program.Program → ir.annotations.Annotations → Program → Annotations → Prop
-
 /-- A function that returns a `Bool` decides a proposition. -/
 def Decides (r : Result Bool) (p : Prop) : Prop := ∃ b, r = .ok b ∧ (b = true ↔ p)
 
-/-- The Rust data of a plan stand for a program and its annotations, which are representable. -/
+/-- The Rust data of a plan stand for a program and its annotations, which the machine has room for. -/
 def PlanInputs (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
     (A : Annotations) : Prop :=
-  ProgramRep rp P ∧ WfProgram rp ∧ AnnRep ra P A ∧ WfAnnotations ra ∧ P.Representable ∧
-    Annotations.Representable P A
+  ProgramRep rp P ∧ WfProgram rp ∧ AnnRep ra P A ∧ WfAnnotations ra ∧ P.Fits ∧
+    Annotations.Fits P A ∧ DataRoom rp ra
 
 /-! ## The evidence and the scopes of the Rust -/
 
@@ -65,21 +62,21 @@ of an expression of the program are fewer than `2^32` (`Expr.Counted`), which a 
 that no member reaches does not need to be (a `choose` with `2^63` branches has `2^64 + 1` parts,
 more than a `Vec` of the Rust holds). -/
 
-def Produce.occurrences (I : PlanRelation := PlanInputs) : Prop :=
+def Produce.occurrences : Prop :=
   ∀ rp ra P A (expr : Usize) (a : plan.AnnRef) (e : Expr) (x : Ann),
-    I rp ra P A → P.HasExpr e →
+    PlanInputs rp ra P A → P.HasExpr e →
     ExprRep rp.exprs.nodes.val expr.val e → AnnRefRep ra a x →
     ∃ v, plan.occurrences.occurrences rp ra expr a = .ok v ∧
       List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ x e)
 
-def Produce.definitionOccurrences (I : PlanRelation := PlanInputs) : Prop :=
+def Produce.definitionOccurrences : Prop :=
   ∀ rp ra P A (d : Usize) (dl : Nat) (D : Definition),
-    I rp ra P A → NatRep d dl → P.definitions[dl]? = some D →
+    PlanInputs rp ra P A → NatRep d dl → P.definitions[dl]? = some D →
     ∃ v, plan.occurrences.definition_occurrences rp ra d = .ok v ∧
       List.Forall₂ (OccurrenceRep rp ra) v.val (D.occs A dl)
 
-def Produce.applications (I : PlanRelation := PlanInputs) : Prop :=
-  ∀ rp ra P A, I rp ra P A →
+def Produce.applications : Prop :=
+  ∀ rp ra P A, PlanInputs rp ra P A →
     ∃ v, plan.occurrences.applications rp ra = .ok v ∧
       List.Forall₂ (ApplicationRep rp ra) v.val (P.applications A)
 
@@ -141,7 +138,7 @@ premise on the tree, which the typer needs of the operands that it types). -/
 def Decide.ranked : Prop :=
   ∀ rp ra P A (d expr : Usize) (a : plan.AnnRef) (dl : Nat) (e : Expr) (x : Ann),
     PlanInputs rp ra P A → AnnRepAll ra A → NatRep d dl → ExprRep rp.exprs.nodes.val expr.val e →
-    AnnRefRep ra a x → (∃ t : Ann, Ann.Fits t e ∧ t.size < nameLimit) →
+    AnnRefRep ra a x → (∃ t : Ann, Ann.Fits t e ∧ t.size < nodeLimit) →
     Decides (plan.ranking.ranked rp ra d expr a) (Ranked P A ⟨dl, []⟩ [] e x)
 
 /-! ## Typing -/
@@ -160,7 +157,7 @@ def Decide.leastType : Prop :=
   ∀ rp ra P A (s : plan.typing.Scope) (expr : Usize) (Γ : Scope) (e : Expr),
     PlanInputs rp ra P A → Γ.WF P → ScopeRep s Γ →
     ExprRep rp.exprs.nodes.val expr.val e →
-    (∃ a : Ann, Ann.Fits a e ∧ a.size < nameLimit) → Γ.binders.length < nameLimit →
+    (∃ a : Ann, Ann.Fits a e ∧ a.size < nodeLimit) → Γ.binders.length < nodeLimit →
     ∃ o, plan.typing.least_type rp s expr = .ok o ∧
       match o with
       | some t => ∃ T, TyRep t T ∧ Typed.Least P Γ e T
@@ -171,7 +168,7 @@ def Decide.typedAs : Prop :=
     (T : Ty),
     PlanInputs rp ra P A → Γ.WF P → ScopeRep s Γ →
     ExprRep rp.exprs.nodes.val expr.val e → TyRep ty T →
-    (∃ a : Ann, Ann.Fits a e ∧ a.size < nameLimit) → Γ.binders.length < nameLimit →
+    (∃ a : Ann, Ann.Fits a e ∧ a.size < nodeLimit) → Γ.binders.length < nodeLimit →
     Decides (plan.typing.typed_as rp s expr ty) (Typed P Γ e T)
 
 /-! ### The pieces of the typer (`Specification/Link/Typing.lean`)
@@ -203,7 +200,7 @@ def Decide.elemWf : Prop :=
 /-- `op_type` is `opType`, but for a dimension with an exponent that no `i64` holds, which no well
 formed type has: the Rust gives none. -/
 def Decide.opType : Prop :=
-  Platform64 → ∀ (op : ir.syntax.Op) (elems : Slice ir.syntax.Elem) (lits : Slice plan.types.Literal)
+  ∀ (op : ir.syntax.Op) (elems : Slice ir.syntax.Elem) (lits : Slice plan.types.Literal)
     (Es : List Elem) (ls : List (Option ℚ)),
     List.Forall₂ ElemRep elems.val Es → List.Forall₂ LitRep lits.val ls → Es.length = ls.length →
     ∃ o, plan.types.op_type op elems lits = .ok o ∧
@@ -282,14 +279,14 @@ def Decide.programRootOk : Prop :=
 def Decide.memberOk : Prop :=
   ∀ rp ra P A (d mi : Usize) (dl : Nat) (D : Definition) (m : MemberDecl),
     PlanInputs rp ra P A → NatRep d dl → P.definitions[dl]? = some D →
-    D.members[mi.val]? = some m → (∃ a : Ann, Ann.Fits a m.expr ∧ a.size < nameLimit) →
+    D.members[mi.val]? = some m → (∃ a : Ann, Ann.Fits a m.expr ∧ a.size < nodeLimit) →
     Decides (plan.premises.member_ok rp ra d mi) (P.MemberOk A dl m)
 
 def Decide.sizeOk : Prop :=
   ∀ rp ra P A (d table row : Usize) (dl : Nat) (D : Definition) (t : Table) (r : UnitRow),
     PlanInputs rp ra P A → NatRep d dl → P.definitions[dl]? = some D →
     D.tables[table.val]? = some t → t.rows[row.val]? = some r →
-    (∃ a : Ann, Ann.Fits a r.size ∧ a.size < nameLimit) →
+    (∃ a : Ann, Ann.Fits a r.size ∧ a.size < nodeLimit) →
     Decides (plan.premises.size_ok rp ra d table row) (P.SizeOk A dl t r)
 
 /-! ## The members that an expression names -/
@@ -325,11 +322,12 @@ def Decide.facts : Prop :=
     ∃ F : plan.premises.Facts, plan.premises.Facts.new rp ra = .ok F ∧
       List.Forall₂ (ApplicationRep rp ra) F.applications.val (P.applications A) ∧
       SealedRep F.sealed.val P A ∧
+      (F.acyclic = true ↔ P.Acyclic A) ∧
       (∀ (d : Usize) (dl : Nat), NatRep d dl → dl < P.definitions.length →
         Decides (plan.premises.Facts.request_rows F rp d) (P.RequestRows A dl)) ∧
       (∀ (d mi : Usize) (dl : Nat) (D : Definition) (m : MemberDecl),
         NatRep d dl → P.definitions[dl]? = some D → D.members[mi.val]? = some m →
-        (∃ a : Ann, Ann.Fits a m.expr ∧ a.size < nameLimit) →
+        (∃ a : Ann, Ann.Fits a m.expr ∧ a.size < nodeLimit) →
         Decides (plan.premises.member_ok_with rp ra F d mi) (P.MemberOk A dl m))
 
 /-- Every decision of the Rust. -/
@@ -345,7 +343,7 @@ for a report of `Reports P A`, every report of `Reports P A` is stood for by a r
 and no two reports of the Rust stand for the same report. -/
 def Decide.reports : Prop :=
   ∀ (d : PlanData) (P : Program) (A : Annotations), PlanRep d P A →
-    P.Representable → Annotations.Representable P A →
+    P.Fits → Annotations.Fits P A → DataRoom d.program d.annotations →
     ∃ rs, plan.reports d.program d.annotations = .ok rs ∧
       (∀ r ∈ rs.val, ∃ x ∈ Reports P A, ReportRep r x) ∧
       (∀ x ∈ Reports P A, ∃ r ∈ rs.val, ReportRep r x) ∧
@@ -392,12 +390,18 @@ theorem forall₂_nodup {rs : List plan.reports.Report} {xs : List Report}
     obtain ⟨r', hr', hrr'⟩ := forall₂_mem_right hrest hx
     exact hp.1 r' hr' x hr hrr'
 
-/-- `plan.plan` is `Ok` when there are no reports and `Err` of them otherwise, so `PlanRefines`
-follows from the reports with `ReportsComplete`. -/
-theorem plan_of_reports (h : Decide.reports) (hc : ReportsComplete) : PlanRefines := by
+/-- `plan.verdict` is `Ok` when there are no reports and `Err` of them otherwise. -/
+theorem verdict_of_reports (h : Decide.reports) (hc : ReportsComplete) (d : PlanData) (P : Program)
+    (A : Annotations) (hrep : PlanRep d P A) (hP : P.Fits) (hA : Annotations.Fits P A)
+    (hR : DataRoom d.program d.annotations) :
+    ∃ r, plan.verdict d.program d.annotations = .ok r ∧
+      match r with
+      | .Ok () => Accepted P A ∧ Reports P A = ∅
+      | .Err rs => ¬ Accepted P A ∧ (∃ xs, List.Forall₂ ReportRep rs.val xs) ∧
+        ∀ xs, List.Forall₂ ReportRep rs.val xs →
+          xs.Nodup ∧ xs ≠ [] ∧ ∀ x, x ∈ xs ↔ x ∈ Reports P A := by
   classical
-  intro d P A hrep hP hA
-  obtain ⟨v, hv, h1, h2, h3⟩ := h d P A hrep hP hA
+  obtain ⟨v, hv, h1, h2, h3⟩ := h d P A hrep hP hA hR
   obtain ⟨xs0, hxs0⟩ := forall₂_choose v.val (fun r hr => by
     obtain ⟨x, -, hx⟩ := h1 r hr
     exact ⟨x, hx⟩)
@@ -420,9 +424,10 @@ theorem plan_of_reports (h : Decide.reports) (hc : ReportsComplete) : PlanRefine
   by_cases he : xs0 = []
   · subst he
     have hnil : v.val = [] := List.length_eq_zero_iff.mp (by simpa using hlen)
-    have hp : plan.plan d.program d.annotations = .ok (core.result.Result.Ok ()) := by
-      unfold plan.plan
-      rw [hv]
+    have hp : plan.verdict d.program d.annotations = .ok (core.result.Result.Ok ()) := by
+      unfold plan.verdict
+      rw [hv, bind_ok]
+      unfold plan.finish
       simp [alloc.vec.Vec.is_empty, alloc.vec.Vec.length, hnil]
     have hR : Reports P A = ∅ := by
       ext x
@@ -431,9 +436,10 @@ theorem plan_of_reports (h : Decide.reports) (hc : ReportsComplete) : PlanRefine
       exact absurd ((hmem [] hxs0 x).mpr hx) (by simp)
     exact ⟨_, hp, (hc P A).mpr hR, hR⟩
   · have hne : v.val ≠ [] := fun h0 => he (List.length_eq_zero_iff.mp (by simpa [h0] using hlen.symm))
-    have hp : plan.plan d.program d.annotations = .ok (core.result.Result.Err v) := by
-      unfold plan.plan
-      rw [hv]
+    have hp : plan.verdict d.program d.annotations = .ok (core.result.Result.Err v) := by
+      unfold plan.verdict
+      rw [hv, bind_ok]
+      unfold plan.finish
       simp [alloc.vec.Vec.is_empty, alloc.vec.Vec.length, hne]
     refine ⟨_, hp, ?_⟩
     show ¬ Accepted P A ∧ _
@@ -444,5 +450,25 @@ theorem plan_of_reports (h : Decide.reports) (hc : ReportsComplete) : PlanRefine
     have : x ∈ Reports P A := (hmem xs0 hxs0 x).mp hx
     rw [hR] at this
     exact this
+
+/-- `plan.plan` stops when the machine has no room for the program, and otherwise it is
+`plan.verdict`, so `PlanRefines` follows from the room and the reports with `ReportsComplete`. -/
+theorem plan_of_reports (hr : RoomRefines) (h : Decide.reports) (hc : ReportsComplete) :
+    PlanRefines := by
+  intro d P A hrep hP hA
+  obtain ⟨r, run, hroom⟩ := hr d.program d.annotations P A hrep.1 hrep.2.1 hrep.2.2.1 hrep.2.2.2.1
+    hP hA
+  unfold plan.plan
+  rw [run]
+  cases r with
+  | Err s =>
+    refine ⟨.Err s, ?_, hroom⟩
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
+  | Ok u =>
+    obtain ⟨v, hv, hcase⟩ := verdict_of_reports h hc d P A hrep hroom.1 hroom.2.1 hroom.2.2
+    refine ⟨.Ok v, ?_, ?_⟩
+    · simp [core.result.Result.Insts.CoreOpsTry.branch, hv]
+    · cases v <;> exact hcase
 
 end Lemma.Link

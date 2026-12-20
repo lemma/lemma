@@ -304,7 +304,7 @@ theorem unit_places_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
           GStep nodes wd heap ps r.2.1 r.2.2 ps' := by
   have hbig := usize_big
   have hctx : CtxRep wd.ctx heap c := R.rep.ctx
-  have hV := RoomUnit.vEnv_of_rep hctx R.rep.wfCtx V.rep
+  have hV := RoomUnit.vEnv_of_rep hctx R.rep.wfCtx V.rep V.setup.planned.hshaped
   have hwe : WfExprs nodes := by rw [← R.rep.nodesEq]; exact R.rep.wfCtx.1.1
   unfold eval.query.world.World.unit_places unitAdds
   obtain ⟨edges, t0, t1, leads, e1, e2, e3, e4, hL⟩ := unit_leads V.setup V.rep hctx R.rep.wfCtx hu
@@ -522,7 +522,7 @@ theorem global_reads_owed {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nod
           PlacesOf ps' s (GlobalRead (c.widening c.ann) d.val l.val) := by
   have hbg := hm.1
   have hW := R.rep
-  have hV := RoomUnit.vEnv_of_rep hW.ctx hW.wfCtx V.rep
+  have hV := RoomUnit.vEnv_of_rep hW.ctx hW.wfCtx V.rep V.setup.planned.hshaped
   have hrefl : HStep nodes wd heap ps wd heap ps := ⟨heapExtends_refl _, R.wf, rfl, rfl,
     List.prefix_refl _, List.prefix_refl _, fun _ h => h⟩
   unfold eval.query.world.World.global_reads

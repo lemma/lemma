@@ -45,6 +45,14 @@ theorem mem_sizeSpots {P : Program} {d m u : ℕ} :
   · rintro ⟨D, t, r, hD, ht, hr, rfl, rfl⟩
     exact ⟨⟨D, d⟩, List.mem_zipIdx_iff_getElem?.mpr hD, t, ht, r, hr, rfl, rfl, rfl⟩
 
+theorem memberSpots_length (P : Program) : (memberSpots P).length = P.memberCount := by
+  conv_rhs => rw [Program.memberCount, ← List.zipIdx_map_fst 0 P.definitions, List.map_map]
+  simp [memberSpots, Function.comp_def]
+
+theorem sizeSpots_length (P : Program) : (sizeSpots P).length = P.rowCount := by
+  conv_rhs => rw [Program.rowCount, ← List.zipIdx_map_fst 0 P.definitions, List.map_map]
+  simp [sizeSpots, Function.comp_def]
+
 /-- The trees of the spots of a program. -/
 def spotTrees (P : Program) (A : Annotations) : List Ann :=
   (memberSpots P).map (fun s => A.member s.1 s.2) ++
@@ -107,10 +115,10 @@ theorem spotNodes_eq (P : Program) (A : Annotations) :
   rw [List.map_append, List.sum_append, hM, hS, ← List.sum_map_add]
 
 /-- The Rust table of annotations fits. -/
-theorem annFit_of {P : Program} {A : Annotations} (h : Annotations.Representable P A) :
+theorem annFit_of {P : Program} {A : Annotations} (h : Annotations.Fits P A) :
     (allOccs (spotTrees P A)).length < nameLimit := by
   rw [allOccs_length_eq, ← spotNodes_eq]
-  exact h.2.1
+  exact lt_of_lt_of_le h.2.1 (Nat.min_le_left _ _)
 
 theorem find_mem_map {α β : Type} (ss : List α) (mk : α → β) (p : β → Bool) (s0 : α)
     (hs0 : s0 ∈ ss) (hp : p (mk s0) = true) :
@@ -137,8 +145,10 @@ theorem spotTrees_size {P : Program} {A : Annotations} {j : ℕ} {s : ℕ × ℕ
 
 /-- The annotations of a program are the annotations of Rust data. -/
 theorem exists_annotations (P : Program) (A : Annotations) (hN : P.Named) (hC : P.Counted)
-    (hA : Annotations.Representable P A) :
-    ∃ ra : ir.annotations.Annotations, AnnRep ra P A ∧ WfAnnotations ra ∧ AnnAtSpots ra P := by
+    (hA : Annotations.Fits P A) :
+    ∃ ra : ir.annotations.Annotations, AnnRep ra P A ∧ WfAnnotations ra ∧ AnnAtSpots ra P ∧
+      ra.nodes.val.length ≤ Annotations.spotNodes P A ∧ ra.members.val.length ≤ P.memberCount ∧
+      ra.sizes.val.length ≤ P.rowCount ∧ ra.unit_ranks.val.length ≤ P.rowCount := by
   have hfit := annFit_of hA
   have hdefs : ∀ d D, P.definitions[d]? = some D → d < nameLimit ∧ D ∈ P.definitions := by
     intro d D hD
@@ -163,7 +173,8 @@ theorem exists_annotations (P : Program) (A : Annotations) (hN : P.Named) (hC : 
     · obtain ⟨⟨d, m, u⟩, hs, rfl⟩ := List.mem_map.mp h
       obtain ⟨D, t, r, hD, ht, hr, rfl, rfl⟩ := mem_sizeSpots.mp hs
       exact ((hA.1 d D hD).2 t ht r hr).1
-  obtain ⟨nodes, g, hlenN, hparts, hrep, hnodup⟩ := exists_annNodes (spotTrees P A) hroots hfit
+  obtain ⟨nodes, g, hlen0, hparts, hrep, hnodup⟩ := exists_annNodes (spotTrees P A) hroots hfit
+  have hlenN : nodes.length < nameLimit := lt_of_le_of_lt hlen0 hfit
   let nM := (memberSpots P).length
   let nS := (sizeSpots P).length
   let mkM : (ℕ × ℕ) × ℕ → ir.annotations.MemberAnn := fun q => ⟨uz q.1.1, uz q.1.2, g q.2⟩
@@ -269,7 +280,7 @@ theorem exists_annotations (P : Program) (A : Annotations) (hN : P.Named) (hC : 
       · simpa [mkU, uz_val c1] using hD
       · simpa [mkU, uz_val c2] using h1
       · simpa [mkU, uz_val c3] using h2
-  refine ⟨ra, ?_, ⟨?_, ?_, ?_, ?_, ?_⟩, hspots⟩
+  refine ⟨ra, ?_, ⟨?_, ?_, ?_, ?_, ?_⟩, hspots, ?_, ?_, ?_, ?_⟩
   · intro d D hD
     refine ⟨fun m hm => ?_, fun t ht r hr => ?_⟩
     · have hs := mem_memberSpots.mpr ⟨D, m, hD, hm, rfl⟩
@@ -323,5 +334,16 @@ theorem exists_annotations (P : Program) (A : Annotations) (hN : P.Named) (hC : 
   · show ra.nodes.val.length < 2 ^ 32
     rw [hnodes]
     simpa [nameLimit] using hlenN
+  · rw [hnodes, spotNodes_eq, ← allOccs_length_eq]
+    exact hlen0
+  · show (vecOf ((memberSpots P).zipIdx.map mkM)).val.length ≤ _
+    rw [hmem', ← memberSpots_length]
+    simp
+  · show (vecOf ((sizeSpots P).zipIdx.map mkS)).val.length ≤ _
+    rw [hsem', ← sizeSpots_length]
+    simp
+  · show (vecOf ((sizeSpots P).map mkU)).val.length ≤ _
+    rw [hhuU, ← sizeSpots_length]
+    simp
 
 end Lemma.Link.Encode

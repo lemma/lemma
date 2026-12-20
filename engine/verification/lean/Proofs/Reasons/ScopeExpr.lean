@@ -23,9 +23,9 @@ theorem expression_loop_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (sealed : Slice Bool) (hSe : SealedRep sealed.val P A)
     (e0 : Expr) (a0 : Ann) (hHE : P.HasExpr e0) (fit : Bool)
-    (hfit : fit = true → Ann.Fits a0 e0) (hsz : Ann.size a0 < nameLimit) (d expr : Usize)
+    (hfit : fit = true → Ann.Fits a0 e0) (hsz : Ann.size a0 < nodeLimit) (d expr : Usize)
     (dl : Nat) (hd : NatRep d dl) (hE : ExprRep rp.exprs.nodes.val expr.val e0)
-    (hbig : annSize a0 ≤ 4294967295)
+    (hbig : annSize a0 < nodeLimit)
     (positions : alloc.vec.Vec plan.scope_reasons.AnnPos) (L : List (Nd × List Nat))
     (hpos : List.Forall₂ (PosRep rp ra) positions.val L)
     (hL1 : ∀ it ∈ L, follow kidsB it.2 (e0, a0, false) = some it.1)
@@ -57,11 +57,11 @@ theorem expression_loop_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
       rw [vec_idx k hap]
       simp only [bind_ok]
       have hmem := hL1 it (List.mem_of_getElem? hit)
-      have hnl : it.2.length < nameLimit := by
+      have hnl : it.2.length < nodeLimit := by
         have := follow_weight weigh_kidsB _ _ _ hmem
         have h2 := (weigh_kidsB).pos it.1
         simp only [wB] at this h2
-        unfold nameLimit; omega
+        have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega
       step with position_reasons_spec hL hCT hin e0 a0 hHE fit hfit hsz d expr dl hd hE ap it hreps
         hmem hnl spot start q out0 new hq hs _ hS (by omega) as ⟨out1, new1, hq1, hl1, hS1⟩
       obtain ⟨⟨x, xa, b⟩, ns⟩ := it
@@ -125,13 +125,13 @@ theorem expression_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
     (spot : plan.reports.Spot) (start : Usize) (out : alloc.vec.Vec plan.reports.Report)
     (out0 new0 : List plan.reports.Report) (hout : out.val = out0 ++ new0)
     (hs : start.val = out0.length) (Q0 : Reason → Prop) (hnew0 : ScAre spot new0 Q0)
-    (hroom : out0.length + new0.length + 6 * 4294967296 ≤ Usize.max) :
+    (hroom : out0.length + new0.length + 6 * nodeLimit ≤ Usize.max) :
     plan.scope_reasons.expression_reasons rp ra sealed (d, expr, ann) (spot, start) fit out ⦃ out' =>
-      ∃ new, out'.val = out0 ++ new ∧ new.length ≤ new0.length + 6 * 4294967296 ∧
+      ∃ new, out'.val = out0 ++ new ∧ new.length ≤ new0.length + 6 * nodeLimit ∧
         ScAre spot new (fun c => Q0 c ∨ ExprQ P A dl e0 a0 fit c) ⦄ := by
   unfold plan.scope_reasons.expression_reasons
-  have hsz : Ann.size a0 < nameLimit := AnnRefRep.size_lt hin.2.2.2.1 hA
-  have hbig : annSize a0 ≤ 4294967295 := annSize_ref_le hin.2.2.2.1 hA
+  have hsz : Ann.size a0 < nodeLimit := AnnRefRep.size_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hA
+  have hbig : annSize a0 < nodeLimit := annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hA
   step with ann_positions_spec hin e0 a0 hHE expr ann hE hA as ⟨positions, L, hpos, hfol, hpaths, hLlen⟩
   have hL1 : ∀ it ∈ L, follow kidsB it.2 (e0, a0, false) = some it.1 :=
     fun it hit => (hfol it.1 it.2).mpr hit

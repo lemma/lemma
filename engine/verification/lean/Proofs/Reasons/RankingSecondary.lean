@@ -18,9 +18,9 @@ open Classical
 theorem rr_secondary (hL : Decide.leastType) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) {w : plan.ranking_reasons.Walked}
-    {p : RPos} (hw : WRep P rp ra w p) (S : Nat) (hS : p.Within S) (hSN : S < nameLimit) :
+    {p : RPos} (hw : WRep P rp ra w p) (S : Nat) (hS : p.Within S) (hSN : S < nodeLimit) :
     plan.ranking_reasons.secondary rp ra w ⦃ r => r = true ↔ rkSec P A p ⦄ := by
-  have hbig := rk_nameLimit_lt hin
+  have hbig := nodeLimit_room.1
   unfold plan.ranking_reasons.secondary
   obtain ⟨node, hn⟩ := Lemma.Link.ExprRep.node hw.1.1
   rw [alloc.vec.Vec.index_slice_index, vec_idx w.item.expr hn]
@@ -30,13 +30,13 @@ theorem rr_secondary (hL : Decide.leastType) {rp : ir.program.Program}
   simp only [bind_ok]
   have hPR := ExprRep.parts_rep hw.1.1 hn
   have hpl : (nodeParts node).length = p.e.parts.length := hPR.length_eq
-  have hel : p.e.parts.length < nameLimit := by
+  have hel : p.e.parts.length < nodeLimit := by
     have h3 := rk_length_le_sum p.t.parts (fun u _ => Lemma.Ir.Typing.Ann.size_pos u)
     have h4 := rk_parts_size_le p.t
     have h5 := (Lemma.Ir.fits_parts hw.fits).1
     have h6 := hS.1
     omega
-  obtain ⟨v, hv, hids⟩ := node_parts_ids node (by omega)
+  obtain ⟨v, hv, hids⟩ := operand_view node (by omega)
   rw [hv]
   simp only [bind_ok]
   have hvl : v.val.length = p.e.parts.length := by

@@ -99,21 +99,20 @@ theorem member_upTo_succ {rp : ir.program.Program} {i : Nat} {iu : Usize} {D : i
   · rw [idxIn_none (by intro x h; simp [keyVal] at h; omega)]
     simp [upTo, show ¬ a < i by omega, show ¬ a < i + 1 by omega]
 
-/-- `member_table` holds the position of the first member of each label of each definition. -/
-theorem member_table_spec (rp : ir.program.Program)
+theorem index_declarations_spec (rp : ir.program.Program)
+    (t0 : eval.table.KeyTable) (ht0 : KeyTableRep t0 (fun _ _ _ => none))
+    (he0 : t0.entries.val.length = 0)
     (hroom : (rp.definitions.val.map fun D => D.members.val.length).sum + 1 ≤ Usize.max) :
-    eval.context.member_table rp ⦃ t => KeyTableRep t (onTwo (memberAt rp)) ⦄ := by
-  unfold eval.context.member_table
-  obtain ⟨t0, h0, ht0, he0⟩ := spec_imp_exists new_rep
-  rw [h0, bind_ok]
-  unfold eval.context.member_table_loop0
+    eval.context.index_declarations rp t0 ⦃ t => KeyTableRep t (onTwo (memberAt rp)) ⦄ := by
+  unfold eval.context.index_declarations
+  unfold eval.context.index_declarations_loop0
   have := outer_loop_spec rp.definitions
-    (fun t d D => eval.context.member_table_loop0_loop0 t d D.members 0#usize)
+    (fun t d D => eval.context.index_declarations_loop0_loop0 t d D.members 0#usize)
     (fun i t => KeyTableRep t (upTo (onTwo (memberAt rp)) i) ∧
       t.entries.val.length ≤ ((rp.definitions.val.take i).map fun D => D.members.val.length).sum)
     t0 0#usize (by simp) ⟨keyTableRep_congr ht0 (fun a b c => by simp [upTo]), by simp [he0]⟩ (by
       intro i D t iu hiu hD hP
-      unfold eval.context.member_table_loop0_loop0
+      unfold eval.context.index_declarations_loop0_loop0
       exact outer_step (fun D : ir.program.Definition => D.members)
         (fun d m => (d, m.label, 0#usize)) (onTwo (memberAt rp)) rp.definitions.val hroom
         (fun i iu D hiu hD a b c => member_upTo_succ hiu hD a b c) i D t iu hiu hD hP)
@@ -125,6 +124,15 @@ theorem member_table_spec (rp : ir.program.Program)
   · simp only [upTo, ha, ↓reduceIte]
     have : rp.definitions.val[a]? = none := List.getElem?_eq_none (by omega)
     simp [onTwo, memberAt, this]
+
+/-- `member_table` holds the position of the first member of each label of each definition. -/
+theorem member_table_spec (rp : ir.program.Program)
+    (hroom : (rp.definitions.val.map fun D => D.members.val.length).sum + 1 ≤ Usize.max) :
+    eval.context.member_table rp ⦃ t => KeyTableRep t (onTwo (memberAt rp)) ⦄ := by
+  unfold eval.context.member_table
+  obtain ⟨t0, h0, ht0, he0⟩ := spec_imp_exists new_rep
+  rw [h0, bind_ok]
+  exact index_declarations_spec rp t0 ht0 he0 hroom
 
 /-! ## Tables of measures -/
 

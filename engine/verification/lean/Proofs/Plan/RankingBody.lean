@@ -11,19 +11,12 @@ namespace Lemma.Link
 
 open Lemma.Ir Lemma.Proofs
 
-theorem rk_nameLimit_lt {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : PlanInputs rp ra P A) : nameLimit < Usize.max := by
-  have hp : Lemma.Ir.Platform64 := hin.2.2.2.2.1.1
-  rw [Lemma.Link.Meas.dim_usize_max hp]
-  unfold nameLimit
-  omega
-
 /-- The shape trees of an expression with two parts. -/
 theorem rk_two_fits {P : Program} {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L) {e0 e1 : Expr}
     (hp : L.e.parts = [e0, e1]) :
-    ∃ t0 t1, L.t.parts = [t0, t1] ∧ Ann.Fits t0 e0 ∧ t0.size < nameLimit ∧ Ann.Fits t1 e1 ∧
-      t1.size < nameLimit := by
+    ∃ t0 t1, L.t.parts = [t0, t1] ∧ Ann.Fits t0 e0 ∧ t0.size < nodeLimit ∧ Ann.Fits t1 e1 ∧
+      t1.size < nodeLimit := by
   obtain ⟨hf, hsz⟩ := hit.2.2.2.2.2
   have h := rk_fits_forall₂' hf hsz
   rw [hp] at h
@@ -59,10 +52,10 @@ theorem rk_check_body (hL : Decide.leastType) {P : Program} {A : Annotations}
     (l b : Usize) (el eb : Expr) (hbo : L.e.bodyOp? = some (el, eb)) (hel : ExprRep rp.exprs.nodes.val l.val el)
     (heb : ExprRep rp.exprs.nodes.val b.val eb) (hl : l.val < item.expr.val)
     (hb : b.val < item.expr.val) (stack : alloc.vec.Vec plan.ranking.Item)
-    (hS : stack.val.length + L.t.size ≤ Usize.max) (hbn : L.Γ.binders.length + 1 < nameLimit)
-    (hon : L.ops.length + 1 < nameLimit) :
+    (hS : stack.val.length + L.t.size ≤ Usize.max) (hbn : L.Γ.binders.length + 1 < nodeLimit)
+    (hon : L.ops.length + 1 < nodeLimit) :
     plan.ranking.check_body rp ra item l b stack ⦃ r => RkStep P A rp ra item L stack r ⦄ := by
-  have hbig := rk_nameLimit_lt hin
+  have hbig := nodeLimit_room.1
   unfold plan.ranking.check_body
   obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
   rw [hi]

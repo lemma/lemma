@@ -242,7 +242,7 @@ theorem mem_parts {Φ : Frame} {es : List Expr} {σ : Place} :
   simp [Parts, eq_comm]
 
 /-- **`Musts::project_set`**: `operand` and `member`. -/
-theorem project_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
+theorem project_set_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
     (hZ : SzEnv Z nodes c dp)
     (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max)
     {frame e l : Usize} {Φ : Frame} {x : Expr} {ln : Nat} {ds : Finset Nat} {ty : Ty}
@@ -434,7 +434,7 @@ theorem project_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δ
     exact ⟨ps4, T4, hs4', lack q (by rw [ho']; simp), lack⟩
 
 /-- **`Musts::form_set`**: the rule of the form of a place. -/
-theorem form_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
+theorem form_set_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
     (hZ : SzEnv Z nodes c dp)
     (T : St Z nodes c dp S ms W heap ps) (hroom : heap.cells.val.length ≤ heapRoom)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hg : Gd c dp π) (hm : InG Z π)
@@ -913,7 +913,7 @@ def CPost (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat)
   | .Err (.Stop s) => s = .Index
 
 /-- **`Musts::compute`**: the rule of a place. -/
-theorem compute_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
+theorem compute_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
     (hZ : SzEnv Z nodes c dp)
     (T : St Z nodes c dp S ms W heap ps) (hroom : heap.cells.val.length ≤ heapRoom)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hg : Gd c dp π) (hm : InG Z π)

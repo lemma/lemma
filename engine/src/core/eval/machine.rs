@@ -71,7 +71,7 @@ fn place_room(ctx: Ctx, heap: &Heap, memo: &Memo, key: usize, p: Place) -> Resul
 
 /// The length of the list of parts that a node holds, 0 when it holds none. The parts of a node are
 /// at most twice as many and one more: a branch has two, and a default or a table is one.
-fn listed_parts(node: &Node) -> usize {
+pub fn listed_parts(node: &Node) -> usize {
     match node {
         Node::Apply(_, _, args) => args.len(),
         Node::Unit(fs) => fs.len(),

@@ -17,9 +17,10 @@ theorem text_enc {ps : List ℕ} (hn : ∀ p ∈ ps, p < nameLimit) (hc : ps.len
   conv_rhs => rw [← List.map_id ps]
   exact List.map_congr_left fun a ha => uw_val (hn a ha)
 
-theorem rep_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (e : Expr)
+theorem rep_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (e : Expr) {B : ℕ}
     (hg : Good e) (hn : nodes[i]? = some (enc f e))
-    (hp : ∀ p ∈ e.parts, ExprRep nodes (f p).val p) (hw : measureLimit = nameLimit) :
+    (hp : ∀ p ∈ e.parts, ExprRep nodes (f p).val p) (hb : e.Below B)
+    (hw : LabelRoom B) :
     ExprRep nodes i e := by
   obtain ⟨hnm, ⟨-, hc⟩, hl⟩ := hg
   cases e with
@@ -38,8 +39,8 @@ theorem rep_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (
   | project e0 l ds t =>
     obtain ⟨h1, h2, h3⟩ := hnm
     obtain ⟨c1, c2⟩ := hc
-    exact .project hn (hp e0 (by simp [Expr.parts])) (uz_natRep h1) (setRep_enc h2 c1)
-      (tyRep_enc h3 c2 hw)
+    exact .project hn (hp e0 (by simp [Expr.parts])) (uz_natRep h1) (setRep_enc h2 c1 hb.2.1 hw)
+      (tyRep_enc h3 c2 hb.2.2 hw)
   | apply d n args =>
     obtain ⟨h1, h2, h3⟩ := hnm
     have hlen : args.length ≤ Usize.max := by simpa [Expr.parts] using hl
@@ -76,7 +77,7 @@ theorem rep_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (
     exact exprList_rep nodes f (by simpa [Expr.parts] using hp)
   | choose d bs t =>
     have hlen : bs.length ≤ Usize.max := by simp [Expr.parts] at hl; omega
-    refine .choose hn (hp d (by simp [Expr.parts])) ?_ (tyRep_enc hnm hc hw)
+    refine .choose hn (hp d (by simp [Expr.parts])) ?_ (tyRep_enc hnm hc hb.2 hw)
     rw [vecOf_val_le (by simpa using hlen)]
     exact branchesRep_enc nodes f fun b hb =>
       ⟨hp b.1 (by simp [Expr.parts]; exact Or.inr ⟨b.1, b.2, hb, Or.inl rfl⟩),
@@ -84,12 +85,12 @@ theorem rep_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (
   | violate g es t =>
     obtain ⟨h1, h2⟩ := hnm
     have hlen : es.length ≤ Usize.max := by simpa [Expr.parts] using hl
-    refine .violate hn (uz_natRep h1) ?_ (tyRep_enc h2 hc hw)
+    refine .violate hn (uz_natRep h1) ?_ (tyRep_enc h2 hc hb.2 hw)
     rw [ids_vecOf f hlen]
     exact exprList_rep nodes f (by simpa [Expr.parts] using hp)
   | list es t =>
     have hlen : es.length ≤ Usize.max := by simpa [Expr.parts] using hl
-    refine .list hn ?_ (elemRep_enc hnm hc hw)
+    refine .list hn ?_ (elemRep_enc hnm hc hb.2 hw)
     rw [ids_vecOf f hlen]
     exact exprList_rep nodes f (by simpa [Expr.parts] using hp)
   | append a b => exact .append hn (hp a (by simp [Expr.parts])) (hp b (by simp [Expr.parts]))
@@ -103,7 +104,7 @@ theorem rep_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (
   | any a b => exact .any hn (hp a (by simp [Expr.parts])) (hp b (by simp [Expr.parts]))
   | all a b => exact .all hn (hp a (by simp [Expr.parts])) (hp b (by simp [Expr.parts]))
   | sum a b t =>
-    exact .sum hn (hp a (by simp [Expr.parts])) (hp b (by simp [Expr.parts])) (elemRep_enc hnm hc hw)
+    exact .sum hn (hp a (by simp [Expr.parts])) (hp b (by simp [Expr.parts])) (elemRep_enc hnm hc hb.2 hw)
   | product a b =>
     exact .product hn (hp a (by simp [Expr.parts])) (hp b (by simp [Expr.parts]))
   | top a b => exact .top hn (hp a (by simp [Expr.parts])) (hp b (by simp [Expr.parts]))

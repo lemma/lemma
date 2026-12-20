@@ -261,7 +261,7 @@ theorem size_read_spec (A : At nodes c (wide c) R E id.val π pi W heap ps) {i e
   refine (hr1.after M1).mono fun _ ps' h => ⟨hg1, h⟩
 
 /-- **`World::unit_reads_of`**: the way of what reading a unit along a path reads. -/
-theorem unit_reads_of_spec (hS : Setup c c.ann) (hrep : c.Representable)
+theorem unit_reads_of_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (hnl : ¬ LeafW (wide c) π)
     {f : Key × Nat × Nat × Int} (hok : UnitOk nodes c f) {p m u : Usize}
     (hf : NamedRep heap (p, m, u) f) :
@@ -359,7 +359,7 @@ theorem unit_reads_of_spec (hS : Setup c c.ann) (hrep : c.Representable)
 
 /-! ## `unit_ways` -/
 
-theorem unit_loop_spec (hS : Setup c c.ann) (hrep : c.Representable)
+theorem unit_loop_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (hnl : ¬ LeafW (wide c) π) {fs : Slice (Usize × Usize × Usize)}
     {us : List (Key × Nat × Nat × Int)} (hok : ∀ f ∈ us, UnitOk nodes c f) :
     ∀ (n : Nat) (W : eval.query.world.World) (heap : eval.heap.Heap) (ps : List Place)
@@ -445,7 +445,7 @@ theorem unit_loop_spec (hS : Setup c c.ann) (hrep : c.Representable)
       exact hr.after M1
 
 /-- **`World::unit_ways`**: the ways of what reading the units reads. -/
-theorem unit_ways_spec (hS : Setup c c.ann) (hrep : c.Representable)
+theorem unit_ways_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (hnl : ¬ LeafW (wide c) π) {fs : Slice (Usize × Usize × Usize)}
     {us : List (Key × Nat × Nat × Int)} (hok : ∀ f ∈ us, UnitOk nodes c f)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (hfs : List.Forall₂ (NamedRep heap) fs.val us) :

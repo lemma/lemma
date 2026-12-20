@@ -50,15 +50,14 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
     {P : Program} {A : Annotations} {d mi : Usize} {dl ll : Nat} {D : Definition}
     {m : MemberDecl} {rd : ir.program.Definition} {rm : ir.program.Member}
     (E : MemEnv rp ra P A d mi dl ll D m rd rm) (sp : plan.reports.Spot)
-    (out : alloc.vec.Vec plan.reports.Report) (hroom : out.val.length + nameLimit + 1 < Usize.max) :
+    (out : alloc.vec.Vec plan.reports.Report) (hroom : out.val.length + nodeLimit + 1 < Usize.max) :
     Spec' (plan.typing_reasons.typed_reasons rp ra sp d mi out)
       (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
         (fun c => (c = .declaredTypeMismatch ∨ ∃ ns, c = .noType ns) ∧
-          TyQ P A (.member dl ll) c) (nameLimit + 1)) := by
+          TyQ P A (.member dl ll) c) (nodeLimit + 1)) := by
   have hF : ∀ c : Reason, (∀ ns, c ≠ .noType ns) → c ≠ .declaredTypeMismatch →
       (false = true ↔ TyF P A (.member dl ll) c) := fun c h1 h2 =>
     ⟨fun h => absurd h (by simp), fun h => absurd h (tyf_member_not h1 h2)⟩
-  have hp64 : Platform64 := E.hin.2.2.2.2.1.1
   have hmem := Lemma.Ir.member_mem_label E.hmem
   have hHE : P.HasExpr m.expr :=
     ⟨D, List.mem_of_getElem? E.hD, Or.inl ⟨m, hmem.1, Relation.ReflTransGen.refl⟩⟩
@@ -68,7 +67,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
   simp only [Std.bind_ok]
   rw [E.idx_mem]
   simp only [Std.bind_ok]
-  obtain ⟨ann, hann1, hann⟩ := spec_imp_exists (SC.member_ann_rep E.hin E.hD hmem.1 d rm.label
+  obtain ⟨ann, hann1, hann⟩ := spec_imp_exists (Lemma.Link.member_ann_rep E.hin.2.2.1 E.hD hmem.1 d rm.label
     E.hd.1 hlbl)
   rw [hann1]
   simp only [Std.bind_ok]
@@ -90,15 +89,15 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
   have hwf0 : Scope.WF P ⟨dl, []⟩ := fun T hT => nomatch hT
   have hs0 : ScopeRep { definition := d, binders := alloc.vec.Vec.new ir.syntax.Ty } ⟨dl, []⟩ :=
     ⟨E.hd, by simp [alloc.vec.Vec.new]⟩
-  have hszA : (A.member dl ll).size < nameLimit := by
-    rw [← E.hlab]; exact member_tree_lt E.hin.2.2.2.2.2 E.hD hmem.1
+  have hszA : (A.member dl ll).size < nodeLimit := by
+    rw [← E.hlab]; exact member_tree_lt E.hin.2.2.2.2.2.1 E.hD hmem.1
   have hdl : dl < P.definitions.length := (List.getElem?_eq_some_iff.mp E.hD).1
-  have hnoRoom : ∀ n : Nat, n ≤ nameLimit → out.val.length + n + 1 < Usize.max := by
+  have hnoRoom : ∀ n : Nat, n ≤ nodeLimit → out.val.length + n + 1 < Usize.max := by
     intro n hn; omega
   by_cases hfit : fit = true
   · simp only [hfit, ↓reduceIte]
     refine Spec'.bind (least_type_none E.hin _ _ hwf0 hs0 E.hmr.2.2.2
-      ⟨A.member dl ll, hfiti'.mp hfit, hszA⟩ (by unfold nameLimit; simp)) ?_
+      ⟨A.member dl ll, hfiti'.mp hfit, hszA⟩ (by have hnl := nodeLimit_large; simp; omega)) ?_
     rintro o ⟨hnone, hsome⟩
     cases o with
     | none =>
@@ -111,7 +110,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
         rw [hfound1]
         simp only [Std.bind_ok]
         have hroomL : out.val.length + Ls.length < Usize.max := by
-          have : Ls.length ≤ nameLimit := by omega
+          have : Ls.length ≤ nodeLimit := by omega
           omega
         refine Spec'.mono (push_no_type_loop_spec sp found Ls hforall out hroomL) ?_
         rintro out' ⟨new, hnew, hrep⟩
@@ -137,11 +136,11 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
             · obtain ⟨q, hq, rfl⟩ := hLs2 ns hq'.1
               exact ⟨q, hq, rfl⟩
         · have := hrep.length_eq
-          have : new.length ≤ nameLimit := by omega
+          have : new.length ≤ nodeLimit := by omega
           omega
     | some t =>
       obtain ⟨T, hTr, hLeast⟩ := hsome t rfl
-      obtain ⟨b1, hb1, hb1i⟩ := check_type_proof (tyDec_tmNeeds hp64).types d t rm.ty
+      obtain ⟨b1, hb1, hb1i⟩ := check_type_proof tyDec_tmNeeds.types d t rm.ty
         E.hin E.hd hTr E.hmr.2.1
       dsimp only
       rw [hb1]

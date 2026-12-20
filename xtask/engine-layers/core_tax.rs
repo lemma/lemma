@@ -50,8 +50,6 @@ fn main() {
             rank,
             parts,
             layer: 0,
-            length: 0,
-            total: 0,
         })
         .collect();
     let members = [0, 3]
@@ -69,8 +67,10 @@ fn main() {
         sizes: vec![],
         unit_ranks: vec![],
     };
-    assert!(plan(&program, &annotations).is_ok());
-    let prepared = Prepared::new(program, annotations);
+    assert!(matches!(plan(&program, &annotations), Ok(Ok(()))));
+    let Ok(prepared) = Prepared::new(program, annotations) else {
+        panic!("no room to prepare tax rules")
+    };
     for (income, expected) in [(100, 80), (50, 40), (100, 80)] {
         let mut heap = Heap::new();
         let key = path_of_prefix(&mut heap, &[Seg::Label(0)], 1);
@@ -79,7 +79,9 @@ fn main() {
         request.supply(key, value);
         let ctx = Ctx::new(&prepared, &request);
         assert!(eval::intake(ctx, &mut heap));
-        let (memo, roots) = eval::eval_with_roots(ctx, &mut heap);
+        let Ok((memo, roots)) = eval::eval_with_roots(ctx, &mut heap) else {
+            panic!("no room to evaluate tax rules")
+        };
         let Outcome::Val(id) = memo.entries[memo.index_of(roots[1]).unwrap()].outcome else {
             panic!("net income")
         };

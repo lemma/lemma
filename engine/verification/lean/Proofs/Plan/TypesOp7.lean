@@ -115,7 +115,7 @@ theorem Tt_round_arm (op : ir.syntax.Op) (elems : Slice ir.syntax.Elem)
   rw [this]
   exact Tt_round_type elems Es hF
 
-theorem Tt_op_type_shape (hP : Platform64) (op : ir.syntax.Op) (elems : Slice ir.syntax.Elem)
+theorem Tt_op_type_shape (op : ir.syntax.Op) (elems : Slice ir.syntax.Elem)
     (lits : Slice plan.types.Literal) (Es : List Elem) (ls : List (Option ℚ))
     (hF : List.Forall₂ ElemRep elems.val Es) (hL : List.Forall₂ LitRep lits.val ls)
     (hlen : Es.length = ls.length)
@@ -171,8 +171,8 @@ theorem Tt_op_type_shape (hP : Platform64) (op : ir.syntax.Op) (elems : Slice ir
     cases op <;> simp [hn, eI0, eI1, Tt_when, Tt_OpRes, opType, opIr] at hr ⊢
     all_goals try first
       | exact Tt_add_type hA hB
-      | exact Tt_mul_type hP hA hB
-      | exact Tt_div_type hP hA hB
+      | exact Tt_mul_type hA hB
+      | exact Tt_div_type hA hB
       | exact Tt_cmp_arm hA hB
       | exact Tt_is_arm hA hB
     case neg.cons.cons.nil.cons.cons.nil.Mod =>

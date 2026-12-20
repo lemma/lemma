@@ -81,7 +81,4 @@ structure Run.Meets {α : Type} (run : Run α) (m : Machine) (events : List Even
 /-- The indices that an amount of work asks of a machine: 64 for each unit of work. -/
 def demand (work : Nat) : List Event := [.index (64 * work)]
 
-/-- A call with no event: it returns on every machine. -/
-def free : List Event := []
-
 end Lemma.Ir.Execution

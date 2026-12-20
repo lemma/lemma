@@ -175,7 +175,7 @@ fn has(found: &[Report], spot: Spot, kind: Rejection) -> bool {
 #[test]
 fn a_planned_program_has_no_reports() {
     let (program, annotations) = base();
-    assert!(plan(&program, &annotations).is_ok());
+    assert!(matches!(plan(&program, &annotations), Ok(Ok(()))));
     assert!(reports(&program, &annotations).is_empty());
 }
 
@@ -183,10 +183,11 @@ fn a_planned_program_has_no_reports() {
 fn an_unresolved_name_is_a_scope_rejection() {
     let (mut program, annotations) = base();
     program.exprs.nodes[1] = Node::Name(7);
-    let found = match plan(&program, &annotations) {
-        Ok(()) => panic!("the program is planned"),
-        Err(found) => found,
-    };
+    let found =
+        match plan(&program, &annotations).expect("BUG: the machine has room for the program") {
+            Ok(()) => panic!("the program is planned"),
+            Err(found) => found,
+        };
     assert_reports(
         &found,
         vec![
@@ -367,7 +368,7 @@ fn an_application_of_another_definition_is_planned() {
         unit_ranks: Vec::new(),
     };
     assert!(acyclic(&program, &applications(&program, &annotations)));
-    assert!(plan(&program, &annotations).is_ok());
+    assert!(matches!(plan(&program, &annotations), Ok(Ok(()))));
 }
 
 /// The base program with `z = map [1] with the element` (label 2). Annotations 4 to 7: the
@@ -396,7 +397,7 @@ pub(super) fn mapping(element_rank: usize) -> (Program, Annotations) {
 #[test]
 fn the_element_of_a_list_operator_is_not_below_its_operand() {
     let (program, annotations) = mapping(1);
-    assert!(plan(&program, &annotations).is_ok());
+    assert!(matches!(plan(&program, &annotations), Ok(Ok(()))));
     let (program, annotations) = mapping(0);
     let found = reports(&program, &annotations);
     assert_reports(
@@ -441,7 +442,7 @@ fn sizing(unit_rank: usize) -> (Program, Annotations) {
 #[test]
 fn the_size_of_a_unit_is_below_the_unit() {
     let (program, annotations) = sizing(1);
-    assert!(plan(&program, &annotations).is_ok());
+    assert!(matches!(plan(&program, &annotations), Ok(Ok(()))));
     let (program, annotations) = sizing(0);
     let found = reports(&program, &annotations);
     assert_reports(
@@ -478,7 +479,7 @@ fn supplied() -> (Program, Annotations) {
 #[test]
 fn a_list_that_a_request_supplies_is_planned() {
     let (program, annotations) = supplied();
-    assert!(plan(&program, &annotations).is_ok());
+    assert!(matches!(plan(&program, &annotations), Ok(Ok(()))));
 }
 
 /// The base program with a row member `r` (label 2) and `z = unit(first(r), 0, 0, 1)` (label 3),

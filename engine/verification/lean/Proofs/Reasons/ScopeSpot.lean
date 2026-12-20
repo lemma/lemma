@@ -39,11 +39,13 @@ abbrev scopeReport (sp : plan.reports.Spot) (r : plan.reports.Reason) : plan.rep
   { spot := sp, rejection := plan.reports.Rejection.Scope, reason := r, secondary := false }
 
 theorem scope_failures_program (P : Program) (A : Annotations)
-    (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ 2 ^ 62)
-    (hmax : Usize.max = 2 ^ 64 - 1) (hnH : ¬ Spot.Holds P A .scope .program) :
+    (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ Usize.max / 2)
+    (hnH : ¬ Spot.Holds P A .scope .program) :
     alloc.vec.Vec.push out (scopeReport plan.reports.Spot.Program plan.reports.Reason.Cycle) ⦃ out' =>
       ∃ new, out'.val = out.val ++ new ∧ ScOut plan.reports.Spot.Program new
         (QScope P A .program) ⦄ := by
+  have limit := nodeLimit_room.1
+  have large := nodeLimit_large
   have hl : out.val.length < Usize.max := by omega
   step with alloc.vec.Vec.push_spec out (scopeReport plan.reports.Spot.Program plan.reports.Reason.Cycle) hl as ⟨out', hout'⟩
   refine ⟨[scopeReport plan.reports.Spot.Program plan.reports.Reason.Cycle], hout', ?_, ?_, ?_⟩
@@ -101,14 +103,14 @@ theorem scope_failures_member (hL : Decide.leastType) (hCT : TypesCloneTy)
     (hin : PlanInputs rp ra P A) (sh : plan.Shared)
     (hSe : SealedRep sh.facts.sealed.val P A)
     (d l : Usize) (dl ll : Nat) (hd : NatRep d dl) (hl : NatRep l ll)
-    (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ 2 ^ 62)
+    (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ Usize.max / 2)
     (hnH : ¬ Spot.Holds P A .scope (.member dl ll)) :
     plan.scope_reasons.scope_failures rp ra sh (plan.reports.Spot.Member d l) out ⦃ out' =>
       ∃ new, out'.val = out.val ++ new ∧
         ScOut (plan.reports.Spot.Member d l) new (QScope P A (.member dl ll)) ⦄ := by
   unfold plan.scope_reasons.scope_failures
   dsimp only
-  have hmax := Lemma.Link.Meas.dim_usize_max hin.2.2.2.2.1.1
+  have hmax := nodeLimit_room
   simp only [Spot.Holds, not_forall] at hnH
   obtain ⟨D, m, hDl, hmem, hnok⟩ := hnH
   · obtain ⟨rd, hrd, hdr⟩ := forall₂_getElem?' hin.1.1 hDl
@@ -130,7 +132,7 @@ theorem scope_failures_member (hL : Decide.leastType) (hCT : TypesCloneTy)
       rw [vec_idx mi hrm]
       simp only [bind_ok]
       have hmmem := (Lemma.Ir.member_mem_label hmem)
-      step with member_ann_rep hin hDl hmmem.1 d l hd.1 (by rw [hl.1]; exact hmmem.2.symm)
+      step with member_ann_rep hin.2.2.1 hDl hmmem.1 d l hd.1 (by rw [hl.1]; exact hmmem.2.symm)
         as ⟨ann, hann⟩
       rw [hmmem.2] at hann
       have hHE : P.HasExpr m.expr :=
@@ -161,7 +163,7 @@ theorem scope_failures_size (hL : Decide.leastType) (hCT : TypesCloneTy)
     (hin : PlanInputs rp ra P A) (sh : plan.Shared)
     (hSe : SealedRep sh.facts.sealed.val P A)
     (d m u : Usize) (dl ml ul : Nat) (hd : NatRep d dl) (hm : NatRep m ml) (hu : NatRep u ul)
-    (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ 2 ^ 62)
+    (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ Usize.max / 2)
     (hnH : ¬ Spot.Holds P A .scope (.size dl ml ul)) :
     plan.scope_reasons.scope_failures rp ra sh (plan.reports.Spot.Size d m u) out ⦃ out' =>
       ∃ new, out'.val = out.val ++ new ∧
@@ -178,12 +180,14 @@ theorem scope_failures_size (hL : Decide.leastType) (hCT : TypesCloneTy)
 
 theorem scope_failures_definition (P : Program) (A : Annotations) (d : Usize)
     (dl : Nat) (out : alloc.vec.Vec plan.reports.Report)
-    (hout0 : out.val.length ≤ 2 ^ 62) (hmax : Usize.max = 2 ^ 64 - 1)
+    (hout0 : out.val.length ≤ Usize.max / 2)
     (hnH : ¬ Spot.Holds P A .scope (.definition dl)) :
     alloc.vec.Vec.push out (scopeReport (plan.reports.Spot.Definition d)
       plan.reports.Reason.DuplicateName) ⦃ out' =>
       ∃ new, out'.val = out.val ++ new ∧ ScOut (plan.reports.Spot.Definition d) new
         (QScope P A (.definition dl)) ⦄ := by
+  have limit := nodeLimit_room.1
+  have large := nodeLimit_large
   have hl : out.val.length < Usize.max := by omega
   step with alloc.vec.Vec.push_spec out (scopeReport (plan.reports.Spot.Definition d)
     plan.reports.Reason.DuplicateName) hl as ⟨out', hout'⟩

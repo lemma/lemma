@@ -112,8 +112,8 @@ theorem PremLean_of_rust {rp : ir.program.Program} {P : Program} (hP : ProgramRe
   obtain ⟨m, hm, hmr⟩ := Tt_F2_get' hDr.1 i rm h2
   exact ⟨D, m, hD, hm, hmr⟩
 
-theorem PremFacts_from_apps {I : PlanRelation} (hApps : Produce.applications I) {rp : ir.program.Program}
-    {ra : ir.annotations.Annotations} {P : Program} {A : Annotations} (hI : I rp ra P A)
+theorem PremFacts_from_apps (hApps : Produce.applications) {rp : ir.program.Program}
+    {ra : ir.annotations.Annotations} {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A)
     (hP : ProgramRep rp P) :
     ∃ F : plan.premises.Facts, plan.premises.Facts.new rp ra = .ok F ∧
       List.Forall₂ (ApplicationRep rp ra) F.applications.val (P.applications A) ∧
@@ -134,9 +134,9 @@ theorem PremFacts_from_apps {I : PlanRelation} (hApps : Produce.applications I) 
       rcases (PremDirect_lean hP hrep hlab hD hm).mp hdir with hr | ⟨x, hx, hxd, hxn⟩
       · rw [← hr]; exact Program.OpenTo.root _
       · exact Program.OpenTo.applied d m.label x hx hxd hxn)
-    (PremInv_closed hP) (fun _ => True)
-    (spec_mono (sealed_spec hP (alloc.vec.Vec.deref apps) (by rw [Lemma.Proofs.deref_val]; exact hrep))
-      (fun _ _ => trivial))
+    (PremInv_closed hP) (fun _ _ => True)
+    (spec_mono (sealed_spec (A := A) (ra := ra) hP (alloc.vec.Vec.deref apps) (by rw [Lemma.Proofs.deref_val]; exact hrep))
+      (fun _ ⟨v,hv,_⟩ => ⟨v,hv,trivial⟩))
   obtain ⟨F, hF, hF1, hF2, hF3, hF4, hF5, hF6, hF7, -⟩ := Lemma.Proofs.spec_imp_exists hcore
   have hFa : F.applications = apps := hF1
   refine ⟨F, hF, ?_, ?_, ?_, hF4, ?_⟩
@@ -193,12 +193,12 @@ theorem PremFacts_lean (hApps : Produce.applications) {rp : ir.program.Program}
 theorem PremFacts_sealed (hApps : Produce.applications) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A)
     (F : plan.premises.Facts) (hF : plan.premises.Facts.new rp ra = .ok F) :
-    SealedRep F.sealed.val P A := by
+    SealedRep F.sealed.val P A ∧ (F.acyclic = true ↔ P.Acyclic A) := by
   obtain ⟨apps, happs, hrep⟩ := hApps rp ra P A hI
   have hP := hI.1
   have hcore := PremFactsNew_core rp ra (PremWf_of_rep hP) apps happs (PremAppsOk_of_rep hrep)
     (fun _ _ => True) (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => trivial)
-    (SealedRep · P A)
+    (fun out cycle => SealedRep out P A ∧ (cycle = true ↔ P.Acyclic A))
     (sealed_spec hP (alloc.vec.Vec.deref apps) (by rw [Lemma.Proofs.deref_val]; exact hrep))
   obtain ⟨F', hF', -, -, -, -, -, -, -, hS⟩ := Lemma.Proofs.spec_imp_exists hcore
   rw [hF] at hF'

@@ -56,7 +56,7 @@ def NeedUnionSets : Prop :=
       SetRep u (x ∪ y)
 
 def NeedSingle : Prop :=
-  ∀ (d : Usize) n, NatRep d n → ∃ v, plan.types.single d = .ok v ∧ SetRep v {n}
+  ∀ (d : Usize) n, d.val = n ∧ n < nodeLimit → ∃ v, plan.types.single d = .ok v ∧ SetRep v {n}
 
 def NeedIsOrdered : Prop :=
   ∀ e E, ElemRep e E → ∃ b, plan.types.is_ordered e = .ok b ∧ (b = true ↔ E.Ordered)

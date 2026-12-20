@@ -117,7 +117,7 @@ theorem typ_join_elems (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {
         subst hsx hsy
         dsimp only
         rename_i a1 dl1 a2 dl2
-        have hrow : a1 = a2 ↔ dl1 = dl2 := typ_natrep_eq hea heb
+        have hrow : a1 = a2 ↔ dl1 = dl2 := typ_natrep_eq ⟨hea.1, lt_of_lt_of_le hea.2 nodeLimit_room.2⟩ ⟨heb.1, lt_of_lt_of_le heb.2 nodeLimit_room.2⟩
         have hlift : (lift (core.cmp.impls.PartialEqUsize.eq a1 a2) : Result Bool) =
             ok (decide (a1 = a2)) := rfl
         rw [hlift]

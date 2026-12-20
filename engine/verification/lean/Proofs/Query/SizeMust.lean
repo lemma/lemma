@@ -100,7 +100,7 @@ theorem left_falls {i : Nat} {st st' : List Place} (hp : prog ms' ≤ 3 * P)
       first | omega | (split <;> split <;> omega)
 
 /-- **`must_round`** -/
-theorem must_round_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Representable)
+theorem must_round_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
     (hδ : (bare c).δ = δRust) (I : Rnd (some z) nodes c dp S0 S ms W heap ps)
     (hw : ∀ σ, ¬ Wait ms ps σ) (hf : ∀ σ, ¬ Fin ms ps σ)
     {id0 : Usize} (hi : ps[id0.val]? = some π₀) (hg : Gd c dp π₀) (hs : Sorted π₀.frame)
@@ -183,7 +183,7 @@ instances of an operand. -/
 def mustAdds (P e i : Nat) : Nat := 1 + (2 * P + 2) * mustRoundAdds P e i
 
 /-- **`must_loop`** -/
-theorem must_loop_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Representable)
+theorem must_loop_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
     (hδ : (bare c).δ = δRust) (I : REnd (some z) nodes c dp π₀ S0 S ms W heap ps)
     {id0 : Usize} (hi : ps[id0.val]? = some π₀) (hg : Gd c dp π₀) (hs : Sorted π₀.frame)
     (hm : z.G π₀) {e : Nat} (he : NodesWithin nodes c.prog needLen e) :
@@ -243,7 +243,7 @@ theorem must_loop_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Representa
 
 /-- **`must`** from a world whose table is settled, at a good place: the heap fills only beyond what the
 places owe and `mustAdds`. -/
-theorem must_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
+theorem must_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
     (hW : WState (some z) nodes c dp W heap ps) {place : eval.outcome.Place}
     (hp : PlaceRep nodes heap place π₀) (hg : Gd c dp π₀) (hs : Sorted π₀.frame) (hm : z.G π₀)
     {e : Nat} (he : NodesWithin nodes c.prog needLen e) :

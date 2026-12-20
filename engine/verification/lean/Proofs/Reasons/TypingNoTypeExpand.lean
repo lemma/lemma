@@ -18,8 +18,8 @@ type is the least one. -/
 theorem least_type_none {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hI : PlanInputs rp ra P A) (s : plan.typing.Scope) (expr : Usize)
     {Γ : Scope} {e : Expr} (hΓ : Scope.WF P Γ) (hs : ScopeRep s Γ)
-    (he : ExprRep rp.exprs.nodes.val expr.val e) (hfit : ∃ a : Ann, Ann.Fits a e ∧ a.size < nameLimit)
-    (hbl : Γ.binders.length < nameLimit) :
+    (he : ExprRep rp.exprs.nodes.val expr.val e) (hfit : ∃ a : Ann, Ann.Fits a e ∧ a.size < nodeLimit)
+    (hbl : Γ.binders.length < nodeLimit) :
     Spec' (plan.typing.least_type rp s expr) (fun o =>
       (core.option.Option.is_none o = true ↔ ¬ Typed.Has P Γ e) ∧
         ∀ t, o = some t → ∃ T, TyRep t T ∧ Typed.Least P Γ e T) := by
@@ -54,20 +54,20 @@ def mkPend (expr : Usize) (binders : alloc.vec.Vec ir.syntax.Ty) (path : alloc.v
 structure ItF (P : Program) (dl : Nat) (it : TItem) (ns : List Nat) : Prop where
   wf : Scope.WF P it.Γ
   def_ : it.Γ.definition = dl
-  bl : it.Γ.binders.length + 1 < nameLimit
+  bl : it.Γ.binders.length + 1 < nodeLimit
   fit : Ann.Fits it.a it.e
-  sz : it.a.size < nameLimit
-  nl : ns.length + 1 < nameLimit
+  sz : it.a.size < nodeLimit
+  nl : ns.length + 1 < nodeLimit
 
 theorem ItF.parts_lt {P : Program} {dl : Nat} {it : TItem} {ns : List Nat} (F : ItF P dl it ns) :
-    it.e.parts.length < nameLimit := by
+    it.e.parts.length < nodeLimit := by
   have h1 := Lemma.Ir.Typing.parts_length_lt it.a
   have h2 := F.sz
   cases F.fit with
   | node hl _ => omega
 
 theorem itF_of_ok {P : Program} {root : TItem} {it : TItem} {ns : List Nat} {dl : Nat}
-    (hok : TItemOk P root (it, ns)) (hsz : root.a.size < nameLimit) (hdef : root.Γ.definition = dl) :
+    (hok : TItemOk P root (it, ns)) (hsz : root.a.size < nodeLimit) (hdef : root.Γ.definition = dl) :
     ItF P dl it ns := by
   obtain ⟨hwf, hd, hbl, hlen, hfit, -, -⟩ := hok
   have h1 := Lemma.Ir.Typing.Ann.size_pos it.a
@@ -131,17 +131,18 @@ theorem expand_plain_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
     (stack0 : alloc.vec.Vec plan.typing_reasons.Pending) («at» : Usize)
     (pd : plan.typing_reasons.Pending) (hpd : stack0.val[«at».val]? = some pd)
     (hrep : PendRep rp dl pd (it, ns)) (v3 : alloc.vec.Vec ir.syntax.Ty)
-    (hv3 : List.Forall₂ TyRep v3.val it.Γ.binders) (parts : alloc.vec.Vec Usize)
+    (hv3 : List.Forall₂ TyRep v3.val it.Γ.binders) (node : ir.program.Node) (parts : alloc.vec.Vec Usize)
+    (view : ids parts = nodeParts node)
     (hparts : List.Forall₂ (ExprRep rp.exprs.nodes.val) (ids parts) it.e.parts)
     (hroom : stack0.val.length + (TItem.kidItems P (it, ns)).length < Usize.max) :
     Spec' (plan.typing_reasons.expand_loop0 rp.exprs.nodes rp.exprs.slots rp.definitions rp.measures rp.root
-        stack0 «at» pd.alive d v3 parts 0#usize) (fun s =>
+        stack0 «at» pd.alive node d v3 parts.len 0#usize) (fun s =>
       ∃ news, s.val = stack0.val ++ news ∧
         List.Forall₂ (PendRep rp dl) news (TItem.kidItems P (it, ns))) := by
   have hplen : parts.val.length = it.e.parts.length := by
     have := hparts.length_eq
     simpa [ids] using this
-  have hcl := (tyDec_tmNeeds hI.2.2.2.2.1.1).types.cloneTy
+  have hcl := tyDec_tmNeeds.types.cloneTy
   have hkid := kidItems_eq_upTo P it ns hb
   unfold plan.typing_reasons.expand_loop0
   apply loop_spec' (measure := fun (q : alloc.vec.Vec plan.typing_reasons.Pending × Usize) =>
@@ -163,11 +164,9 @@ theorem expand_plain_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
         (a := (parts.val[i1.val]).val) (by unfold ids; rw [List.getElem?_map, List.getElem?_eq_getElem hc']; rfl)
       rw [hp] at hp'
       cases hp'
-      have hidx : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Usize) parts i1 =
-          ok parts.val[i1.val] := Lemma.Link.Meas.vindex_eq parts i1 hc'
-      rw [hidx]
+      rw [operand_read view i1 (List.getElem?_eq_getElem hc')]
       simp only [bind_ok]
-      have hszp : a'.size < nameLimit := by
+      have hszp : a'.size < nodeLimit := by
         have := part_size_lt ha'
         have := F.sz
         omega
@@ -202,9 +201,8 @@ theorem expand_plain_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
           have : pd.path.val.length = ns.length :=
             (hrep.2.2.2.1 : List.Forall₂ NatRep pd.path.val ns).length_eq
           have h2 := F.nl
-          unfold nameLimit at h2
-          have h3 := hI.2.2.2.2.1.1
-          have h4 : Usize.max = 2 ^ 64 - 1 := Lemma.Link.Meas.dim_usize_max h3
+          have hnr := nodeLimit_room
+          have hnl := nodeLimit_large
           omega
         refine Spec'.bind (Spec'.bind (copy_binders_spec hcl (alloc.vec.Vec.deref pd.binders)
           it.Γ.binders (by rw [Lemma.Proofs.deref_val]; exact hrep.2.1)) (fun bs' hbs' =>
@@ -214,7 +212,7 @@ theorem expand_plain_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
                   ∃ path : alloc.vec.Vec Usize, path.val = pd.path.val ++ [i1] ∧
                     s'.val = stack.val ++ [mkPend parts.val[i1.val] bs'' path pd.alive])))) ?_
         rintro stack1 ⟨bs', hbs', path, hpath, hst1⟩
-        have hi1n : NatRep i1 i1.val := ⟨rfl, by have := F.parts_lt; omega⟩
+        have hi1n : NatRep i1 i1.val := ⟨rfl, by have := F.parts_lt; have bound := nodeLimit_room.2; omega⟩
         sstep i4 hi4
         have hi4' : i4.val = i1.val + 1 := by scalar_tac
         refine Spec'.of_ok ⟨⟨?_, news ++ [mkPend parts.val[i1.val] bs' path pd.alive], ?_, ?_⟩, ?_⟩

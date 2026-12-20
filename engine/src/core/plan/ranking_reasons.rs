@@ -14,7 +14,7 @@ use crate::ir::annotations::Annotations;
 use crate::ir::program::{Node, Program};
 use crate::ir::syntax::Ty;
 use crate::plan::measures::{find_member, member_ty};
-use crate::plan::occurrences::{body_op, node_parts};
+use crate::plan::occurrences::{body_op, part, part_len};
 use crate::plan::ranking::{check, cons_op, copy_item, copy_ops, instance_set, list_element, Item};
 use crate::plan::reports::{Reason, Rejection, Report, Spot};
 use crate::plan::scope::{copy_scope, fits, push_scope};
@@ -89,12 +89,12 @@ fn ranked_from(program: &Program, annotations: &Annotations, item: Item) -> bool
 /// both have; the body of a list operator only when the operand has a least element type.
 fn children(program: &Program, annotations: &Annotations, w: &Walked) -> Vec<Walked> {
     let node = &program.exprs.nodes[w.item.expr];
-    let parts = node_parts(node);
+    let length = part_len(node);
     let count = ann_parts_len(annotations, w.item.ann);
     let body = body_op(node);
     let mut out = Vec::new();
     let mut i = 0;
-    while i < parts.len() && i < count {
+    while i < length && i < count {
         let ann = ann_part(annotations, w.item.ann, i);
         let mut path = copy_path(&w.path);
         path.push(i);
@@ -112,7 +112,7 @@ fn children(program: &Program, annotations: &Annotations, w: &Walked) -> Vec<Wal
             if let Some(elem) = list_element(least) {
                 out.push(Walked {
                     item: Item {
-                        expr: parts[i],
+                        expr: part(node, i),
                         ann,
                         scope: push_scope(&w.item.scope, Ty::Elem(clone_elem(&elem))),
                         ops: cons_op(annotations, al, &w.item.ops),
@@ -124,7 +124,7 @@ fn children(program: &Program, annotations: &Annotations, w: &Walked) -> Vec<Wal
         } else {
             out.push(Walked {
                 item: Item {
-                    expr: parts[i],
+                    expr: part(node, i),
                     ann,
                     scope: copy_scope(&w.item.scope),
                     ops: copy_ops(&w.item.ops),
@@ -192,7 +192,7 @@ fn keyed_unsupported(program: &Program, item: &Item, x: usize) -> bool {
 /// the names reaching the node.
 fn secondary(program: &Program, annotations: &Annotations, w: &Walked) -> bool {
     let node = &program.exprs.nodes[w.item.expr];
-    if ann_parts_len(annotations, w.item.ann) != node_parts(node).len() {
+    if ann_parts_len(annotations, w.item.ann) != part_len(node) {
         return true;
     }
     if unsupported(program, annotations, w) {

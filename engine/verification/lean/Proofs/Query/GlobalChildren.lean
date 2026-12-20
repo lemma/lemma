@@ -96,7 +96,7 @@ theorem site_def_lt (hA : Accepted c.prog c.ann) {q : Key} {dd : Nat}
   | row _ hD hm hg ht _ => exact siteEdge_lt hA (Or.inr ⟨_, _, _, rfl, hD, hm, hg, ht⟩)
 
 /-- The name of an application is below `nameLimit`. -/
-theorem app_name_lt (hA : Shaped c.prog c.ann) (hrep : c.Representable) {d n f : Nat}
+theorem app_name_lt (hA : Shaped c.prog c.ann) (hrep : c.Fits) {d n f : Nat}
     {l : Option Nat} {args : List (Nat × Expr)}
     (h : c.evidence.application d n = some (l, .apply f n args)) : n < nameLimit := by
   have hx : (l, Expr.apply f n args) ∈ c.prog.applicationsAt c.ann d n := List.mem_of_mem_head? h
@@ -160,7 +160,7 @@ theorem rowLead_iff (hA : Accepted c.prog c.ann) {d l : Nat} {leads : List Bool}
 
 /-- **`World::site_sizes`**: the places of the sizes of the units of the definition of an
 instance. -/
-theorem site_sizes_spec (hS : Setup c c.ann) (hrep : c.Representable)
+theorem site_sizes_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) {i sd : Usize} {I : Instance}
     (hI : InstanceRep nodes heap i.val I) (hsd : sd.val = I.definition) {d l : Nat}
     {units : Slice (Usize × Usize × Usize)} (hu : UnitsOk c d l units.val)
@@ -263,7 +263,7 @@ abbrev KidsRoom (n : Nat) : Prop := n ≤ Usize.max / 4 + 2 ^ 21
 
 /-- **`World::global_apps`**: the instances at the applications of a reached instance that lead to
 a unit. -/
-theorem global_apps_spec (hS : Setup c c.ann) (hrep : c.Representable)
+theorem global_apps_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (hnl : ¬ LeafW (c.widening c.ann) π) {P : Key}
     {I : Instance} {rs : List Place} (hi : AInstanceAt (c.widening c.ann) P I rs)
     {s : eval.query.world.Reached} (hs : InstanceRep nodes heap s.«instance».val I)
@@ -277,7 +277,7 @@ theorem global_apps_spec (hS : Setup c c.ann) (hrep : c.Representable)
   have hbig := usize_big
   have hacc : Accepted c.prog c.ann := hS.planned.toAccepted
   have hctx : CtxRep W.ctx heap c := A.known.core.ctx
-  have hV := RoomUnit.vEnv_of_rep hctx A.known.core.wfCtx hrep
+  have hV := RoomUnit.vEnv_of_rep hctx A.known.core.wfCtx hrep hS.planned.hshaped
   have hentry := hV.app.entry
   unfold eval.query.world.World.global_apps
   simp only
@@ -456,7 +456,7 @@ def ListRead (w : World) (I : Instance) (D : Definition) (lab : Nat) (σ : Place
 
 /-- **`World::global_rows`**: the rows of the member at `mi`, when it is the first of its label and
 its rows lead to a unit, and its list. -/
-theorem global_rows_spec (hS : Setup c c.ann) (hrep : c.Representable)
+theorem global_rows_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (hfit : Fit heap 0)
     (hnl : ¬ LeafW (c.widening c.ann) π) {P : Key}
     {I : Instance} {rs : List Place} (hi : AInstanceAt (c.widening c.ann) P I rs) {i mi : Usize}
@@ -614,7 +614,7 @@ theorem global_rows_spec (hS : Setup c c.ann) (hrep : c.Representable)
 
 /-- **`World::global_member_rows`**: the rows of the members of a reached instance that lead to a
 unit, and their lists. -/
-theorem global_member_rows_spec (hS : Setup c c.ann) (hrep : c.Representable)
+theorem global_member_rows_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (hnl : ¬ LeafW (c.widening c.ann) π) {P : Key}
     {I : Instance} {rs : List Place} (hi : AInstanceAt (c.widening c.ann) P I rs) {i sd : Usize}
     (hI : InstanceRep nodes heap i.val I) (hsd : sd.val = I.definition) {D : Definition}
@@ -747,7 +747,7 @@ theorem global_member_rows_spec (hS : Setup c c.ann) (hrep : c.Representable)
 
 /-- **`World::global_children`**: the own places of a reached instance, and an entry for every
 child of it. -/
-theorem global_children_spec (hS : Setup c c.ann) (hrep : c.Representable)
+theorem global_children_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (hnl : ¬ LeafW (c.widening c.ann) π) {P : Key}
     {I : Instance} {rs : List Place} (hi : AInstanceAt (c.widening c.ann) P I rs) {i : Usize}
     (hI : InstanceRep nodes heap i.val I) {d l : Nat}

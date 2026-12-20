@@ -36,13 +36,37 @@ noncomputable def encMeasureDecl : MeasureDecl → ir.program.MeasureDecl
   | .own => .Own
   | .derived fs => .Derived (vecOf (fs.map fun p => (uz p.1, iz p.2)))
 
+/-- The nodes of a table that each stand for an expression of the program, no two for one, are no more
+than the expressions of the program. -/
+theorem nodes_le_expressions {P : Program} (hC : P.Counted) {nodes : List ir.program.Node}
+    (hinj : ∀ i j e, ExprRep nodes i e → ExprRep nodes j e → i = j)
+    (hall : ∀ i < nodes.length, ∃ e, ExprRep nodes i e ∧ P.HasExpr e) :
+    nodes.length ≤ P.expressions := by
+  classical
+  obtain ⟨es, hes, hlen⟩ := Program.expressions_spec hC
+  have : Nonempty Expr := ⟨.boolean false⟩
+  choose! f hf using hall
+  have hcard := Finset.card_le_card_of_injOn (s := Finset.range nodes.length) (t := es.toFinset) f
+    (fun i hi => by
+      have := hf i (Finset.mem_range.mp hi)
+      exact List.mem_toFinset.mpr (hes _ this.2))
+    (fun i hi j hj heq => by
+      have h1 := (hf i (Finset.mem_range.mp hi)).1
+      have h2 := (hf j (Finset.mem_range.mp hj)).1
+      exact hinj i j (f i) h1 (heq ▸ h2))
+  rw [Finset.card_range] at hcard
+  exact (hcard.trans (List.toFinset_card_le es)).trans hlen
+
 theorem exists_program (P : Program) (hN : P.Named) (hC : P.Counted)
-    (hw : measureLimit = nameLimit) :
+    (hw : LabelRoom P.largest) (nodesRoom : 64 * P.expressions ≤ Usize.max) :
     ∃ rp : ir.program.Program, ProgramRep rp P ∧ WfProgram rp ∧
       rp.exprs.nodes.val.length < nameLimit ∧
-      rp.exprs.slots.val.length ≤ max 16 (4 * rp.exprs.nodes.val.length) := by
-  obtain ⟨nodes, f, hlen, hwf, hrep⟩ := exists_exprTable P hN hC hw
+      rp.exprs.slots.val.length ≤ max 16 (4 * rp.exprs.nodes.val.length) ∧
+      ∀ i < rp.exprs.nodes.val.length, ∃ e, ExprRep rp.exprs.nodes.val i e ∧ P.HasExpr e := by
+  obtain ⟨nodes, f, hlen, hwf, hrep, hall⟩ := exists_exprTable P hN hC hw
   obtain ⟨hroot, hmeas, hdefs, -⟩ := hN
+  have hbelow := (Program.largest_spec hC).2.1
+  have hcount := nodes_le_expressions hC hwf.2.1 hall
   obtain ⟨cdefs, cmeas, cmeasC, cdefsC, -, -, -, -⟩ := hC
   have hle : ∀ {α : Type} (l : List α), l.length < nameLimit → l.length ≤ Usize.max :=
     fun l h => length_le_max h
@@ -51,14 +75,13 @@ theorem exists_program (P : Program) (hN : P.Named) (hC : P.Counted)
     rw [mkVec_val]
     exact hrep e he
   have hsz : nodes.length + 1 < 2 ^ UScalarTy.Usize.numBits := by
-    have room : nameLimit ≤ measuresRoom + 1 := hw ▸ Nat.min_le_right _ _
     have least : 4294967295 ≤ Usize.max := by scalar_tac
     have word : Usize.max + 1 = 2 ^ UScalarTy.Usize.numBits := by scalar_tac
     omega
   obtain ⟨s, hsl, hsf⟩ := exists_exprSlots (mkVec nodes (length_le_max hlen))
     (UScalar.ofNatCore (nodes.length + 1) hsz) (by simp)
   refine ⟨⟨⟨mkVec nodes (length_le_max hlen), s⟩, vecOf (P.definitions.map (encDef f)),
-    vecOf (P.measures.map encMeasureDecl), uz P.root⟩, ⟨?_, ?_, uz_natRep hroot, ?_⟩, ?_, ?_, ?_⟩
+    vecOf (P.measures.map encMeasureDecl), uz P.root⟩, ⟨?_, ?_, uz_natRep hroot, ?_⟩, ?_, ?_, ?_, ?_⟩
   · show List.Forall₂ _ (vecOf (P.definitions.map (encDef f))).val _
     refine vecOf_forall₂ (hle _ cdefs) fun D hD => ?_
     obtain ⟨hmem, hkey, htab⟩ := hdefs D hD
@@ -66,7 +89,7 @@ theorem exists_program (P : Program) (hN : P.Named) (hC : P.Counted)
     refine ⟨?_, ?_, ?_⟩
     · refine vecOf_forall₂ (hle _ cm) fun m hm => ?_
       obtain ⟨h1, h2, h3⟩ := hmem m hm
-      exact ⟨uz_natRep h1, tyRep_enc h3 (cty m hm) hw, uz_natRep h2,
+      exact ⟨uz_natRep h1, tyRep_enc h3 (cty m hm) (hbelow D hD m hm) hw, uz_natRep h2,
         hrep' m.expr ⟨D, hD, Or.inl ⟨m, hm, Relation.ReflTransGen.refl⟩⟩⟩
     · refine vecOf_forall₂ (R := NatRep) (hle _ ck) fun l hl => ?_
       exact uz_natRep (hkey l hl)
@@ -97,5 +120,8 @@ theorem exists_program (P : Program) (hN : P.Named) (hC : P.Counted)
     rw [hsl, mkVec_val]
     simp only [UScalar.ofNatCore_val_eq]
     omega
+  · intro i hi
+    rw [mkVec_val] at hi ⊢
+    exact hall i hi
 
 end Lemma.Link.Encode

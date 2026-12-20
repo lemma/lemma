@@ -118,7 +118,7 @@ theorem scopeA_resolves_cont {P : Program} {nodes : List ir.program.Node} {N : N
 theorem scopeA_resolves_loop (hL : Decide.leastType) (hW : scopeA_TypedWF)
     (hCT : TypesCloneTy) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A) (Γ0 : Scope) (e0 : Expr)
-    (N : Nat) (hN : N < Usize.max) (hNn : N < nameLimit)
+    (N : Nat) (hN : N < Usize.max) (hNn : N < nodeLimit)
     (stack0 : alloc.vec.Vec (Usize × plan.typing.Scope))
     (next0 : Usize) (L0 : List (Expr × Scope × Nat)) (hnext0 : next0.val ≤ stack0.val.length)
     (hL0 : List.Forall₂ (scopeA_RItem P rp.exprs.nodes.val N) (stack0.val.drop next0.val) L0)
@@ -171,8 +171,8 @@ theorem scopeA_resolves_loop (hL : Decide.leastType) (hW : scopeA_TypedWF)
           rw [hnode]; exact List.getElem?_eq_getElem hlt0
         have hPR := ExprRep.parts_rep hE' hn'
         have hnp : (nodeParts node).length = E.parts.length := hPR.length_eq
-        have hbl : Γ.binders.length < nameLimit := by omega
-        have hmemns : ∀ n ∈ ns, n < nameLimit := fun n hn => by
+        have hbl : Γ.binders.length < nodeLimit := by omega
+        have hmemns : ∀ n ∈ ns, n < nodeLimit := fun n hn => by
           have := List.le_sum_of_mem hn
           omega
         have henv : scopeA_Env rp ra P A sc Γ := ⟨hin, hWF, hS', hbl⟩
@@ -198,7 +198,7 @@ theorem scopeA_resolves_loop (hL : Decide.leastType) (hW : scopeA_TypedWF)
             have hbo : E.bodyOp? = none := by
               cases h : E.bodyOp? <;> simp_all
             have hbig : E.parts.length < Usize.max := by omega
-            obtain ⟨v, hv, hids⟩ := node_parts_ids node (by omega)
+            obtain ⟨v, hv, hids⟩ := operand_view node (by omega)
             rw [hv]
             simp only [bind_ok]
             have hvl : v.val.length = E.parts.length := by
@@ -207,7 +207,7 @@ theorem scopeA_resolves_loop (hL : Decide.leastType) (hW : scopeA_TypedWF)
             have hcap : stack.val.length + (v.val.length - (0#usize).val) ≤ Usize.max := by
               have h0 : (0#usize).val = 0 := by simp
               omega
-            have hpush := scopeA_resolves_push hCT sc v stack 0#usize (by simp) hcap
+            have hpush := scopeA_resolves_push hCT sc node v hids stack 0#usize (by simp) hcap
             step with hpush as ⟨stack1, hs1⟩
             have hrel : List.Forall₂ (fun (w : Usize) (e' : Expr) =>
                 ExprRep rp.exprs.nodes.val w.val e') v.val E.parts := by
@@ -332,7 +332,7 @@ theorem scopeA_resolves (hL : Decide.leastType) (hW : scopeA_TypedWF) (hCT : Typ
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (d expr : Usize) (dl : Nat) (e : Expr) (hd : NatRep d dl)
     (hE : ExprRep rp.exprs.nodes.val expr.val e) (N : Nat) (hC : scopeA_Cnt e N)
-    (hN : N < Usize.max) (hNn : N < nameLimit) :
+    (hN : N < Usize.max) (hNn : N < nodeLimit) :
     Decides (plan.scope.resolves rp d expr) (P.Resolves ⟨dl, []⟩ e) := by
   have h : plan.scope.resolves rp d expr ⦃ r => r = true ↔ P.Resolves ⟨dl, []⟩ e ⦄ := by
     unfold plan.scope.resolves

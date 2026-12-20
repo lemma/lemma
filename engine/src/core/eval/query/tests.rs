@@ -381,15 +381,15 @@ fn report_text(r: &Report) -> String {
 /// A program planned with its evidence.
 fn planned(program: Program, floors: &[(usize, usize, usize)]) -> Prepared {
     let a = evidence(&program, floors);
-    if let Err(reports) = plan(&program, &a) {
+    if let Err(reports) = plan(&program, &a).expect("BUG: the machine has room for the program") {
         let texts: Vec<String> = reports.iter().map(report_text).collect();
         panic!("the program is planned, not: {}", texts.join("; "));
     }
     assert!(
-        missing_list_fallback(&program, &a).is_none(),
+        matches!(missing_list_fallback(&program, &a), Ok(None)),
         "a list that a request may supply has a fallback"
     );
-    Prepared::new(program, a)
+    Prepared::new(program, a).expect("BUG: the machine has room for the program")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1861,7 +1861,7 @@ fn the_counterexamples_of_the_world() {
     {
         let p = self_loop_program();
         let ann = evidence(&p, &[]);
-        match plan(&p, &ann) {
+        match plan(&p, &ann).expect("BUG: the machine has room for the program") {
             Ok(()) => panic!("the self loop is not planned"),
             Err(reports) => {
                 let texts: Vec<String> = reports.iter().map(report_text).collect();
@@ -2535,7 +2535,7 @@ fn apply_chain_program(depth: usize, bound: bool) -> Program {
 /// The reports of the plan of a program that the plan rejects.
 fn rejected(program: &Program) -> Vec<Report> {
     let a = evidence(program, &[]);
-    match plan(program, &a) {
+    match plan(program, &a).expect("BUG: the machine has room for the program") {
         Ok(()) => panic!("the program is planned"),
         Err(reports) => reports,
     }
@@ -3168,12 +3168,13 @@ fn evidence_that_is_no_ranking_is_rejected() {
     };
     let ranked = program(false);
     let annotations = evidence(&ranked, &[]);
-    assert!(plan(&ranked, &annotations).is_ok());
+    assert!(matches!(plan(&ranked, &annotations), Ok(Ok(()))));
     let cyclic = program(true);
-    let texts: Vec<String> = match plan(&cyclic, &annotations) {
-        Ok(()) => Vec::new(),
-        Err(reports) => reports.iter().map(report_text).collect(),
-    };
+    let texts: Vec<String> =
+        match plan(&cyclic, &annotations).expect("BUG: the machine has room for the program") {
+            Ok(()) => Vec::new(),
+            Err(reports) => reports.iter().map(report_text).collect(),
+        };
     assert_eq!(texts, vec!["member 1 of 0: Rank".to_string()]);
 }
 
@@ -3664,7 +3665,9 @@ fn list_fallback_requires_a_reachable_unbound_site() {
             vec![],
         );
         let a = evidence(&p, &[]);
-        assert_eq!(missing_list_fallback(&p, &a), expected);
+        let found =
+            missing_list_fallback(&p, &a).expect("BUG: the machine has room for the program");
+        assert_eq!(found, expected);
     }
 }
 

@@ -74,7 +74,7 @@ theorem PremRowsOf_rep {t : ir.syntax.Ty} {T : Ty} (h : TyRep t T) (dd : Nat) :
       | Row r =>
         cases f with
         | row r' =>
-          simp only [TyRep, ElemRep, NatRep] at h
+          simp only [TyRep, ElemRep] at h
           obtain ⟨h1, _⟩ := h
           subst h1
           simp [PremRowsOf]

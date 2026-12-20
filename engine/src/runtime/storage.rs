@@ -59,6 +59,72 @@ mod tests {
     }
 
     #[test]
+    fn preparation_stops_at_the_first_refused_buffer() {
+        use super::super::tests::taxes;
+        use crate::verified::eval::context::Prepared;
+        use crate::verified::plan::{try_missing_list_fallback, try_plan};
+
+        // Exact growth for six root walks. Each writes to the definition's
+        // output and uses a separate stack, reusing slots after each pop.
+        let output = 5 + 4 + 4;
+        let stacks = 2 + 3 + 3;
+        let applications = 1;
+        // Only the second application has arguments. All three definitions have members.
+        let labels = 1 + 1;
+        let openness = 1 + 3;
+        // Both applications leave the root. One mark and one verdict per definition.
+        let graph = 1 + 2;
+        // Reuse the marks and queue for every start, including the cycle check.
+        let sealing = 2 + 2;
+        let spots = 1;
+        let member_index = 2;
+        let plan = 3
+            + 1
+            + 3
+            + output
+            + stacks
+            + applications
+            + labels
+            + openness
+            + graph
+            + sealing
+            + spots
+            + member_index;
+        let lists = plan + 3;
+        let preparation = lists + 3;
+        for remaining in 0..=preparation {
+            let artifact = taxes();
+            let program = artifact.program;
+            let annotations = artifact.annotations;
+            let mut host = RefuseAfter {
+                remaining,
+                calls: 0,
+            };
+            let verdict = try_plan(&program, &annotations, &mut host);
+            assert_eq!(host.calls, (remaining + 1).min(plan));
+            if remaining < plan {
+                assert!(matches!(verdict, Err(Stop::Refused)));
+                continue;
+            }
+            assert!(matches!(verdict, Ok(Ok(()))));
+            let missing = try_missing_list_fallback(&program, &annotations, &mut host);
+            assert_eq!(host.calls, (remaining + 1).min(lists));
+            if remaining < lists {
+                assert!(matches!(missing, Err(Stop::Refused)));
+                continue;
+            }
+            assert!(matches!(missing, Ok(None)));
+            let prepared = Prepared::try_new(program, annotations, &mut host);
+            assert_eq!(host.calls, (remaining + 1).min(preparation));
+            if remaining < preparation {
+                assert!(matches!(prepared, Err(Stop::Refused)));
+            } else {
+                assert!(prepared.is_ok());
+            }
+        }
+    }
+
+    #[test]
     fn root_and_nested_stack_refusals_return_no_partial_answer() {
         use super::super::tests::{earned, taxes};
         use crate::verified::eval::{self, context::Ctx, outcome::same_place, outcome::Outcome};

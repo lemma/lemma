@@ -306,7 +306,7 @@ def APost (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat)
   | .Err (.Stop s) => s = .Index
 
 /-- **`Musts::advance`**. -/
-theorem advance_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
+theorem advance_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
     (hZ : SzEnv Z nodes c dp)
     (I : Rnd Z nodes c dp S0 S ms W heap ps) (hroom : heap.cells.val.length ≤ heapRoom)
     {id : Usize} {π : Place} (hi : ps[id.val]? = some π) (hg : Gd c dp π) (hm : InG Z π) (hs : Sorted π.frame)

@@ -23,7 +23,7 @@ the work of the answer. -/
 theorem total_from (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
     (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hcs : CellsSmall heap)
-    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : TotalLaw c E) :
+    (hrepr : c.Fits) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : TotalLaw c E) :
     ∃ r heap', eval.total ctx heap = ok (r, heap') ∧
       match r with
       | .Err s => Stopped (heap.cells.val.length + machineWork c E) s

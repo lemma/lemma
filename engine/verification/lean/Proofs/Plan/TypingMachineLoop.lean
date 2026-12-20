@@ -72,7 +72,7 @@ theorem tm_tail_push {rp : ir.program.Program} {P : Program} {D : Nat} {e0 : Exp
       (by simp [htop1]),
     TMMeasure_of (q := (self, stack, top, answer)) (f :: rest) junk hold (by simp [htop])]
   refine tmMu_push hlt ?_ (tmR_pos hfTop)
-  have := g.parts.property
+  have : g.parts.val ≤ Usize.max := by scalar_tac
   simp only [tmR, hgf, hgk, Bool.false_eq_true, ↓reduceIte, List.length_nil, Nat.sub_zero, tmB]
   omega
 

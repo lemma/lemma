@@ -64,7 +64,7 @@ def namedLen (C : Caps) (q t P W K : Nat) : Nat :=
   1 + q + P + 2 * metLen W K + 2 * t + unitWays C
 
 /-- **`World::named_by`**. -/
-theorem named_by_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem named_by_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) {t : Nat}
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t)
     (A : At nodes c w R E id.val π pi wd heap ps) (hfit : WorldEnsure.Fit heap 0)

@@ -105,7 +105,7 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
     (pre skip : List plan.reports.Report)
     (hskip : ∀ r ∈ skip, ∀ p, r.reason ≠ plan.reports.Reason.SizeNoType p)
     (out : alloc.vec.Vec plan.reports.Report) (hout : out.val = pre ++ skip) (start : Usize)
-    (hstart : start.val = pre.length) (hroom : out.val.length + 2 * nameLimit < Usize.max) :
+    (hstart : start.val = pre.length) (hroom : out.val.length + 2 * nodeLimit < Usize.max) :
     Spec' (plan.typing_reasons.size_no_type rp sp d rows start out) (fun out' =>
       ∃ rest Ls, out'.val = pre ++ (skip ++ rest) ∧ SNRep sp rest Ls ∧ (Ls.map Prod.fst).Nodup ∧
         Ls.length ≤ (A.size dl ml ul).size ∧
@@ -113,8 +113,6 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
             ∃ r ∈ t.rows, r.name = ul ∧ Typed.NoTypeAt P ⟨dl, []⟩ r.size x)
           (fun x => ∃ t ∈ D.tables, t.measure = ml ∧
             ∃ r ∈ t.rows, r.name = ul ∧ Typed.SecondaryAt P ⟨dl, []⟩ r.size x) Ls) := by
-  have hp64 : Platform64 := hI.2.2.2.2.1.1
-  have hmax := Lemma.Link.Meas.dim_usize_max hp64
   have hdl : dl < P.definitions.length := (List.getElem?_eq_some_iff.mp hD).1
   unfold plan.typing_reasons.size_no_type plan.typing_reasons.size_no_type_loop0
   apply loop_spec' (measure := fun (q : alloc.vec.Vec plan.reports.Report × Usize) =>
@@ -150,12 +148,12 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
       simp only [bind_ok]
       rw [vecIndexOk _ _ hrr]
       simp only [bind_ok]
-      have hA : Annotations.Representable P A := hI.2.2.2.2.2
+      have hA : Annotations.Fits P A := hI.2.2.2.2.2.1
       have hE : ExprRep rp.exprs.nodes.val rr.size.val r.size := hrrp.2
       have hmem1 : t ∈ D.tables := List.mem_of_getElem? ht
       have hmem2 : r ∈ t.rows := List.mem_of_getElem? hr
       have hfitr := hfit t hmem1 hm r hmem2 hn
-      have hszr : (A.size dl ml ul).size < nameLimit := by
+      have hszr : (A.size dl ml ul).size < nodeLimit := by
         have := size_tree_lt hA hD hmem1 hmem2
         rw [hm, hn] at this; exact this
       have hwf0 : Scope.WF P ⟨dl, []⟩ := fun T hT => nomatch hT
@@ -166,7 +164,7 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
         have := rows.property; omega)
       have hmeas : rows.val.length - k1.val < rows.val.length - k.val := by omega
       refine Spec'.bind (least_type_none hI _ _ hwf0 hs0 hE ⟨_, hfitr, hszr⟩
-        (by unfold nameLimit; simp)) ?_
+        (by have hnl := nodeLimit_large; simp; omega)) ?_
       rintro o1 ⟨hnone, hsome⟩
       by_cases hnn : core.option.Option.is_none o1 = true
       · simp only [hnn, ↓reduceIte]
@@ -183,7 +181,8 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
             simp only [List.length_append]
             rw [hout] at hroom
             simp only [List.length_append] at hroom
-            unfold nameLimit at hszr hroom
+            have hnr := nodeLimit_room
+            have hnl := nodeLimit_large
             omega
           refine Spec'.bind (size_inner_spec sp start found Lr hforall pre skip rest Ls hrep hnd hskip
             o hoe hstart _ _ hsem hroomI) ?_

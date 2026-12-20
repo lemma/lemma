@@ -35,14 +35,14 @@ theorem ann_inner_spec (rp : ir.program.Program) (ra : ir.annotations.Annotation
     (L : List (Nd × List Nat)) (it : Nd × List Nat) (next : Usize)
     (hnext : L[next.val]? = some it) (kids : alloc.vec.Vec plan.occurrences.Occurrence)
     (hkids : List.Forall₂ (OccurrenceRep rp ra) kids.val (kidsOf it.1.2.2 it.1.2.1 it.1.1))
-    (hroom : L.length + (kidItems kidsB it).length ≤ 4294967295)
-    (hpl : it.2.length + 1 ≤ 4294967295)
+    (hroom : L.length + (kidItems kidsB it).length ≤ nodeLimit)
+    (hpl : it.2.length + 1 ≤ nodeLimit)
     (queue : alloc.vec.Vec plan.scope_reasons.AnnPos)
     (hq : List.Forall₂ (PosRep rp ra) queue.val L) :
     plan.scope_reasons.ann_positions_loop0_loop0 queue next kids 0#usize ⦃ q =>
       List.Forall₂ (PosRep rp ra) q.val (L ++ kidItems kidsB it) ⦄ := by
   unfold plan.scope_reasons.ann_positions_loop0_loop0 plan.scope_reasons.ann_positions_loop0_loop0.body
-  have hmax : 4294967295 ≤ Usize.max := by scalar_tac
+  have hmax := nodeLimit_room
   have hnext' : next.val < L.length := (List.getElem?_eq_some_iff.mp hnext).1
   have hlen : (kidItems kidsB it).length = kids.val.length := by
     rw [kidItems_eq_kidsOf_length, hkids.length_eq]
@@ -83,7 +83,7 @@ theorem ann_inner_spec (rp : ir.program.Program) (ra : ir.annotations.Annotation
       step with alloc.vec.Vec.push_spec q ({ expr := o.expr, ann := o.ann, in_body := o.in_body, path := path } : plan.scope_reasons.AnnPos) hpl2 as ⟨queue1, hqueue1⟩
       step as ⟨i1, hi1⟩
       have hin : i.val < nameLimit := by
-        unfold nameLimit; omega
+        have := nodeLimit_room.2; omega
       have htake : (kidItems kidsB it).take (i.val + 1) = (kidItems kidsB it).take i.val ++
           [((kk.1, kk.2.2, kk.2.1), it.2 ++ [i.val])] := by
         rw [List.take_add_one, hitem]; rfl
@@ -107,13 +107,13 @@ theorem ann_inner_spec (rp : ir.program.Program) (ra : ir.annotations.Annotation
 /-- The loop over the nodes of the queue. -/
 theorem ann_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hin : PlanInputs rp ra P A) (root : Nd) (hHE : P.HasExpr root.1)
-    (hbig : wB root ≤ 4294967295) (queue : alloc.vec.Vec plan.scope_reasons.AnnPos)
+    (hbig : wB root < nodeLimit) (queue : alloc.vec.Vec plan.scope_reasons.AnnPos)
     (next : Usize) (L : List (Nd × List Nat)) (hq : List.Forall₂ (PosRep rp ra) queue.val L)
     (hinv : BInv kidsB wB root L next.val) :
     plan.scope_reasons.ann_positions_loop0 rp ra queue next ⦃ r =>
       ∃ L', List.Forall₂ (PosRep rp ra) r.val L' ∧ BInv kidsB wB root L' L'.length ⦄ := by
   unfold plan.scope_reasons.ann_positions_loop0 plan.scope_reasons.ann_positions_loop0.body
-  have hmax : 4294967295 ≤ Usize.max := by scalar_tac
+  have hmax := nodeLimit_room
   have hw := weigh_kidsB
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec plan.scope_reasons.AnnPos × Usize) => wB root - q.2.val)
@@ -180,7 +180,7 @@ theorem ann_positions_spec {rp : ir.program.Program} {ra : ir.annotations.Annota
         (∀ (x : Nd) (ns : List Nat), follow kidsB ns (e, a, false) = some x ↔ (x, ns) ∈ L) ∧
         L.Pairwise (fun p q => p.2 ≠ q.2) ∧ L.length ≤ annSize a ⦄ := by
   unfold plan.scope_reasons.ann_positions
-  have hbig : wB (e, a, false) ≤ 4294967295 := annSize_ref_le hin.2.2.2.1 hA
+  have hbig : wB (e, a, false) < nodeLimit := annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hA
   step with alloc.vec.Vec.push_spec (alloc.vec.Vec.new plan.scope_reasons.AnnPos)
     ({ expr := expr, ann := ann, in_body := false, path := (alloc.vec.Vec.new Usize) } :
       plan.scope_reasons.AnnPos) (by simp; scalar_tac) as ⟨queue, hqueue⟩

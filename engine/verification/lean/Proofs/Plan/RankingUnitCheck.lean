@@ -62,13 +62,14 @@ theorem rk_check_unit (hL : Decide.leastType) {P : Program} {A : Annotations}
     (hAll : AnnRepAll ra A) {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L)
     (fs : alloc.vec.Vec ir.program.Factor) (fl : List (Expr × Nat × Nat × Int))
     (hE : L.e = .unit fl) (hF : FactorsRep rp.exprs.nodes.val fs.val fl) (parts : Slice Usize)
+    (view : parts.val.map (·.val) = nodeParts (ir.program.Node.Unit fs))
     (hparts : List.Forall₂ (fun (w : Usize) (e : Expr) => ExprRep rp.exprs.nodes.val w.val e)
       parts.val L.e.parts)
     (hlt : ∀ y ∈ parts.val, y.val < item.expr.val)
     (stack : alloc.vec.Vec plan.ranking.Item)
     (hcap : stack.val.length + parts.val.length ≤ Usize.max)
-    (hbn : L.Γ.binders.length < nameLimit) :
-    plan.ranking.check_other rp ra item (ir.program.Node.Unit fs) parts stack ⦃ r =>
+    (hbn : L.Γ.binders.length < nodeLimit) :
+    plan.ranking.check_other rp ra item (ir.program.Node.Unit fs) stack ⦃ r =>
       RkStep P A rp ra item L stack r ⦄ := by
   unfold plan.ranking.check_other
   obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
@@ -93,13 +94,13 @@ theorem rk_check_unit (hL : Decide.leastType) {P : Program} {A : Annotations}
     · rintro ⟨⟨hl, hb⟩, hu, hr⟩
       refine ⟨hl, ?_, hr, hu⟩
       exact (rk_zip_snd_forall (fun q => Ann.Below q L.a) fl L.a.parts hl.symm).mpr hb
-  have hfe : ∀ f ∈ fl, ∃ a : Ann, Ann.Fits a f.1 ∧ a.size < nameLimit := by
+  have hfe : ∀ f ∈ fl, ∃ a : Ann, Ann.Fits a f.1 ∧ a.size < nodeLimit := by
     intro f hf
     have h := rk_fits_forall₂' hit.2.2.2.2.2.1 hit.2.2.2.2.2.2
     rw [hep] at h
     obtain ⟨t, ht⟩ := rk_forall₂_map_mem h hf
     exact ⟨t, ht.1, ht.2⟩
-  have hpush := rk_push_parts_below TypesCloneTy_proof hin.2.2.2.1 item L.a hit.2.2.2.1 parts stack hcap
+  have hpush := rk_push_parts_below TypesCloneTy_proof hin.2.2.2.1 item L.a hit.2.2.2.1 (ir.program.Node.Unit fs) parts view stack hcap
   step with hpush as ⟨b, st1, hb1, hb2⟩
   by_cases hb : b = true
   · simp only [hb, ↓reduceIte]

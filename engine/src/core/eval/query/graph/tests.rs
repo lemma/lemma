@@ -128,6 +128,7 @@ fn prepared(
         },
         annotations,
     )
+    .expect("BUG: the machine has room for the program")
 }
 
 fn num(e: &mut Exprs, n: i64) -> usize {

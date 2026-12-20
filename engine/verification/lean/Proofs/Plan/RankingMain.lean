@@ -34,24 +34,17 @@ theorem rk_items_size_len {P : Program} {rp : ir.program.Program} {ra : ir.annot
   | nil => simp
   | @cons a b l' L' hc _ ih => have := Lemma.Ir.Typing.Ann.size_pos b.t; simp; omega
 
-theorem rk_two_nameLimit_lt {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A) : 2 * nameLimit < Usize.max := by
-  have hp : Lemma.Ir.Platform64 := hin.2.2.2.2.1.1
-  rw [Lemma.Link.Meas.dim_usize_max hp]
-  unfold nameLimit
-  omega
-
 theorem rk_ranked_loop (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) (Γ0 : Scope) (e0 : Expr) (x0 : Ann)
-    (N : Nat) (hN : N < nameLimit) (stack0 : alloc.vec.Vec plan.ranking.Item) (next0 : Usize)
+    (N : Nat) (hN : N < nodeLimit) (stack0 : alloc.vec.Vec plan.ranking.Item) (next0 : Usize)
     (L0 : List RkI) (hnext0 : next0.val ≤ stack0.val.length)
     (hL0 : List.Forall₂ (RkItemRep P rp ra) (stack0.val.drop next0.val) L0)
     (hres0 : Ranked P A Γ0 [] e0 x0 ↔ ∀ p ∈ L0, Ranked P A p.Γ p.ops p.e p.a)
     (hcnt0 : next0.val + (L0.map (·.t.size)).sum ≤ N)
     (hb0 : ∀ p ∈ L0, p.Γ.binders.length + p.t.size ≤ N ∧ p.ops.length + p.t.size ≤ N) :
     plan.ranking.ranked_loop rp ra stack0 next0 ⦃ r => r = true ↔ Ranked P A Γ0 [] e0 x0 ⦄ := by
-  have h2 := rk_two_nameLimit_lt hin
+  have h2 := nodeLimit_room.1
   unfold plan.ranking.ranked_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec plan.ranking.Item × Usize) => rkMsr q.1.val q.2.val)

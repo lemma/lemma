@@ -45,7 +45,7 @@ def TypesCloneKeyParts : Prop :=
     plan.types.clone_key_parts (alloc.vec.Vec.deref ps) = .ok ps
 
 def TypesSingle : Prop :=
-  ∀ (d : Usize) (n : Nat), NatRep d n → ∃ v, plan.types.single d = .ok v ∧ SetRep v {n}
+  ∀ (d : Usize) (n : Nat), d.val = n ∧ n < nodeLimit → ∃ v, plan.types.single d = .ok v ∧ SetRep v {n}
 
 def TypesContains : Prop :=
   ∀ (v : alloc.vec.Vec Usize) (S : Finset Nat) (x : Usize) (n : Nat), SetRep v S → NatRep x n →

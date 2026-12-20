@@ -23,7 +23,7 @@ theorem wide_good {π : Place} (h : GoodP (c.widening c.ann) c.ann π) : Late.Go
 
 /-- **`World::ensure`** of a good place: its id, with its record finished, or a stop for the
 indices. -/
-theorem ensure_wide_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem ensure_wide_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRust)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
     {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)
@@ -44,7 +44,7 @@ theorem ensure_wide_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.
 
 /-- **`World::record`** of a good place: its exact record, whose ways are ways of the world, or a stop
 for the indices. -/
-theorem record_wide_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem record_wide_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRust)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
     {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)

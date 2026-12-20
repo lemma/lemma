@@ -29,7 +29,8 @@ theorem definition_tyF (P : Program) (A : Annotations) (dl : Nat) (c : Reason) :
 
 theorem definitionPiece_proof : DefinitionPiece := by
   intro dd P A rep hP hA d dl hd out hout
-  have hmax := Lemma.Link.Meas.dim_usize_max hP.1
+  have hmax := nodeLimit_room.1
+  have large := nodeLimit_large
   have hprog : ProgramRep dd.program P := rep.1
   by_cases hlt : d < alloc.vec.Vec.len dd.program.definitions
   · have hdl' : d.val < dd.program.definitions.val.length := (vec_len_lt _ d).mp hlt
@@ -39,12 +40,17 @@ theorem definitionPiece_proof : DefinitionPiece := by
     have hD : P.definitions[dl]? = some D := by rw [← hd.1]; exact hD'
     have hnl : D.tables.length < nameLimit :=
       (hP.2.2.1.2.2.2.1 D (List.mem_of_getElem? hD)).2.2.1
+    have len : D.tables.length ≤ P.tableCount :=
+      List.le_sum_of_mem (List.mem_map_of_mem (f := fun x : Definition => x.tables.length)
+        (List.mem_of_getElem? hD))
+    have bounds := hP.items
+    have space := lt_nodeLimit hnl (by omega)
     obtain ⟨o, ho, new, hv, hare, hlen⟩ :=
       (definition_reasons_spec dd.program P hprog d D _ hdl' rfl hdr (TyF P A (.definition dl))
-        (definition_tyF P A dl) hnl out (by unfold tyRoomIn at hout; unfold nameLimit at hnl; omega))
+        (definition_tyF P A dl) hnl out (by unfold tyRoomIn at hout; omega))
     refine ⟨o, new, ho, hv, hare.congr (fun c => ?_) , ?_⟩
     · exact (definition_tyQ P A dl D hD c).symm
-    · unfold tyRoomNew; unfold nameLimit at hnl; omega
+    · unfold tyRoomNew; omega
   · unfold plan.typing_reasons.definition_reasons
     simp only [hlt, ↓reduceIte]
     refine ⟨out, [], rfl, by simp, (TyAre.nil _ _).congr (fun c => ?_), by simp⟩

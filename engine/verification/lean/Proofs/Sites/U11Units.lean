@@ -508,7 +508,7 @@ theorem siteRest_zero {rp : ir.program.Program} {P : Program} {A : Annotations}
     simp only [h1, hsd, ↓reduceIte]
 
 theorem defRowsFrom_zero {rp : ir.program.Program} {P : Program} (hprog : ProgramRep rp P)
-    (hP : P.Representable) : defRowsFrom rp.definitions.val 0 + 1 ≤ Usize.max := by
+    (hP : P.Fits) : defRowsFrom rp.definitions.val 0 + 1 ≤ Usize.max := by
   have := Encode.rows_room hprog hP
   unfold defRowsFrom
   rw [List.drop_zero]

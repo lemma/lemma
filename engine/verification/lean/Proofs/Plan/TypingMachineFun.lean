@@ -38,7 +38,6 @@ theorem elemRep_fun {m : ir.syntax.Elem} {n n' : Elem} (h : ElemRep m n) (h' : E
   · exact measRep_fun h h'
   · exact rangeOfRep_fun h h'
   · exact setRep_fun h h'
-  · exact natRep_fun h h'
 
 theorem keyPartsRep_fun {ps : List ir.syntax.KeyPart} {qs qs' : List KeyPart}
     (h : List.Forall₂ KeyPartRep ps qs) (h' : List.Forall₂ KeyPartRep ps qs') : qs = qs' := by

@@ -135,7 +135,7 @@ theorem walk_reads_spec {ctx : eval.context.Ctx} {c : Ctx} {memo : eval.outcome.
       ∃ N, Walk memo.entries.val es.length r.1 r.2 D (S0 ++ N) ∧
         (∀ ρ ∈ e.reads, ∃ i ∈ D ++ (S0 ++ N), ∃ e', es[i]? = some e' ∧ e'.place = ρ) ∧
         ∀ i ∈ N, ∀ e', es[i]? = some e' → Reached es π e'.place ⦄ := by
-  have hmax := usizeMax_of F.env.2.2.1
+  have hmax : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   have hn : WfExprs ctx.program.exprs.nodes.val := F.env.2.1.1.1
   have hm := walk_memo F hext
   have hA : IsAnswer c es := F.env.2.2.2.2.2.2.1
@@ -412,7 +412,7 @@ theorem walk_spec {named : NamedModel} {ctx : eval.context.Ctx} {c : Ctx}
     eval.machine.explain_place_loop0 ctx.program ctx.annotations ctx.tables ctx.request q.1
       memo.entries memo.slots q.2.1 q.2.2.1 q.2.2.2.1 q.2.2.2.2.1 q.2.2.2.2.2.1 q.2.2.2.2.2.2
       ⦃ r => WalkOut ctx c h0 π W r ⦄ := by
-  have hmax := usizeMax_of F.env.2.2.1
+  have hmax : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   have hn : WfExprs ctx.program.exprs.nodes.val := F.env.2.1.1.1
   have hA : IsAnswer c es := F.env.2.2.2.2.2.2.1
   have hroom := F.room
@@ -613,7 +613,7 @@ theorem explain_place_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ct
     (F : WalkFix named ctx c memo es h0 W) (root : eval.outcome.Place)
     (hroot : PlaceRep ctx.program.exprs.nodes.val h0 root π) (hπ : HasEntry es π) :
     eval.machine.explain_place ctx h0 memo root ⦃ r => WalkOut ctx c h0 π W r ⦄ := by
-  have hmax := usizeMax_of F.env.2.2.1
+  have hmax : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   have hn : WfExprs ctx.program.exprs.nodes.val := F.env.2.1.1.1
   have hw0 : WfHeap ctx.program.exprs.nodes.val h0 := F.env.2.1.2.2.1
   have hm0 : MemoRep c ctx.program.exprs.nodes.val h0 memo es := F.env.2.2.2.2.2.1

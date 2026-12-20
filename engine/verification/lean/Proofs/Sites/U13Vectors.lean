@@ -28,7 +28,7 @@ def DimCall (rp : ir.program.Program) (P : Program)
   plan.measures.dim_wide rp x.2.1 = ok w ∧ DimOk P w x
 
 theorem dims_loop_spec (ctx : eval.context.Ctx) {P : Program} (hrep : ProgramRep ctx.program P)
-    (hP : P.Encodable) (space : DimRoom P.measures.length) (out : alloc.vec.Vec (Usize × Usize × Usize))
+    (hP : P.Representable) (space : DimRoom P.measures.length) (out : alloc.vec.Vec (Usize × Usize × Usize))
     (dims : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.measures.Wide))) (i : Usize)
     (hi : i.val ≤ out.val.length) (hd : List.Forall₂ (DimCall ctx.program P) dims.val (out.val.take i.val)) :
     eval.query.graph.unit_vectors_loop0 ctx.program out dims i ⦃ ds =>

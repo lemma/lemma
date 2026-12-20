@@ -176,7 +176,7 @@ def Ran (C : Caps) (ctx : eval.context.Ctx) (q J id : Nat) (wd : eval.query.worl
     ((∀ s, r ≠ .Err (.Stop s)) → askedAt wd id + d ≤ askedAt wd' id)
 
 /-- One run of `World::run_astep`. -/
-theorem run_body (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem run_body (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (A : At nodes c w R E id.val π pi wd heap ps) (hm : Late.MadeP w c.ann S π)
@@ -297,7 +297,7 @@ theorem run_restart (A : At nodes c w R E id.val π pi wd heap ps) {known : eval
   exact ⟨ps1, A.next M1 K1, hk.mono M1.step.heap, ps1, 0, gv, v, Move.refl K1.core K1.wf _, K1, h⟩
 
 /-- **`World::run_astep`** adds what one run adds for each place more that it asks for, and once more. -/
-theorem run_astep_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem run_astep_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (A : At nodes c w R E id.val π pi wd heap ps) (hm : Late.MadeP w c.ann S π)
@@ -354,7 +354,7 @@ theorem reads_made (F : FamWorld w c.ann) (hs : Seen w w₀ c.ann S) (hm : Late.
   exact (Late.kept_of F.ranked hs.table).read hm (mayReadOwn_mayRead (.step h1 h2 h3))
 
 /-- **`World::astep`**. -/
-theorem astep_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem astep_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (A : At nodes c w R E id.val π pi wd heap ps) (hm : Late.MadeP w c.ann S π)
@@ -416,7 +416,7 @@ theorem astep_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRus
 def stepOfLen (C : Caps) (e P N : Nat) : Nat := P + runLen C e P N + 2 * C.insts + 2
 
 /-- **`World::step_of`**. -/
-theorem step_of_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem step_of_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (A : At nodes c w R E id.val π pi wd heap ps) (hm : Late.MadeP w c.ann S π)

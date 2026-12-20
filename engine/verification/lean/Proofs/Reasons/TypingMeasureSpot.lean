@@ -91,13 +91,14 @@ def mtail (program : ir.program.Program) (i : Usize) (out : alloc.vec.Vec plan.r
 
 theorem measurePiece_proof : MeasurePiece := by
   intro dd P A rep hP hA i il hi out hout
-  have hmax := Lemma.Link.Meas.dim_usize_max hP.1
+  have hmax := nodeLimit_room.1
+  have large := nodeLimit_large
   have hprog : ProgramRep dd.program P := rep.1
   obtain ⟨hp, hn, hC⟩ := rep_parts hP
   have hlen : (alloc.vec.Vec.len dd.program.measures).val = P.measures.length := by
     have := meas_len hprog; simpa using this
   have hroom0 : out.val.length + 5 < Usize.max := by
-    unfold tyRoomIn at hout; rw [hmax]; omega
+    unfold tyRoomIn at hout; omega
   have hNew : ∀ n : List plan.reports.Report, n.length ≤ 5 → n.length ≤ tyRoomNew := by
     intro n hn; unfold tyRoomNew; omega
   unfold plan.typing_reasons.measure_reasons
@@ -127,7 +128,7 @@ theorem measurePiece_proof : MeasurePiece := by
           plan.reports.Reason.OwnNotLinked .ownNotLinked trivial (measure_tyF P A il _) bl
           (¬ P.Linked il) (by rw [hbl]; exact not_not.symm)).congr (fun c => ?_)
         rw [measure_tyQ, mf_own hown]
-      · unfold tyRoomNew; split <;> simp
+      · unfold tyRoomNew; split <;> simp; omega
     · -- a derived measure
       simp only [hbot, Bool.false_eq_true, ↓reduceIte]
       obtain ⟨fs, hfs⟩ : ∃ fs, P.measures[il]? = some (.derived fs) := by
@@ -174,7 +175,7 @@ theorem measurePiece_proof : MeasurePiece := by
         plan.reports.Reason.FactorExponentZero zr
       rw [ho2]
       simp only [bind_ok]
-      obtain ⟨bm, hbm1, hbm⟩ := spec_imp_exists (made_of_itself_proof hprog hp i (by rw [hi.1]; exact hi.2))
+      obtain ⟨bm, hbm1, hbm⟩ := spec_imp_exists (made_of_itself_proof hprog (by have := hp.1; omega) i (by rw [hi.1]; exact hlt))
       rw [hbm1]
       simp only [bind_ok]
       rw [hi.1] at hbm
@@ -182,7 +183,7 @@ theorem measurePiece_proof : MeasurePiece := by
         plan.reports.Reason.MeasureCycle bm
       rw [ho3]
       simp only [bind_ok]
-      obtain ⟨w, hwEq, hw1, hw2⟩ := spec_imp_exists (dim_wide_proof hprog (.of_wide hp hn) hn hC i)
+      obtain ⟨w, hwEq, hw1, hw2⟩ := spec_imp_exists (dim_wide_proof hprog hp hn hC i)
       rw [hwEq]
       simp only [bind_ok]
       rw [hi.1] at hw2
@@ -209,7 +210,7 @@ theorem measurePiece_proof : MeasurePiece := by
       have hww : plan.measures.wide_within (alloc.vec.Vec.deref w) 1024#i64 ⦃ r =>
           r = true ↔ ∀ m, ((P.dim il) m).natAbs ≤ 1024 ⦄ := by
         have hs : ∀ p ∈ (alloc.vec.Vec.deref w).val, Small (Natural.value p.2.magnitude) := by
-          intro p hpm; exact small_wide (.of_wide hp hn) hw1 p (by simpa using hpm)
+          intro p hpm; exact small_wide hp hw1 p (by simpa using hpm)
         have hsp := wide_within_loop_spec (alloc.vec.Vec.deref w) 1024#i64 (by scalar_tac)
           (by intro p hpm; exact (hw1.2 p (by simpa using hpm)).2.1) hs
         unfold plan.measures.wide_within

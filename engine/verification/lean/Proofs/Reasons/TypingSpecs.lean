@@ -13,13 +13,13 @@ namespace Lemma.Link
 
 /-- `no_type_paths` of the root `root` (the expression `e`) of the definition `d`, which has no type
 in the scope of the definition: it ends, and gives the paths of `Typed.NoTypeAt`, each once, with the
-flag of `Typed.SecondaryAt`. The expression has fewer than `nameLimit` positions (the evidence of its
+flag of `Typed.SecondaryAt`. The expression has fewer than `nodeLimit` positions (the evidence of its
 shape, `Ann.Fits`), and the paths are positions of the evidence, so no more than its nodes. -/
 def NoTypeSpec : Prop :=
   ∀ (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
     (A : Annotations) (d root : Usize) (dl : Nat) (e : Expr) (a : Ann),
     PlanInputs rp ra P A → NatRep d dl → dl < P.definitions.length →
-    ExprRep rp.exprs.nodes.val root.val e → Ann.Fits a e → a.size < nameLimit →
+    ExprRep rp.exprs.nodes.val root.val e → Ann.Fits a e → a.size < nodeLimit →
     ¬ Typed.Has P ⟨dl, []⟩ e →
     ∃ found, plan.typing_reasons.no_type_paths rp d root = .ok found ∧
       ∃ Ls : List (List Nat × Bool),
@@ -34,14 +34,14 @@ def NoTypeSpec : Prop :=
 /-- The spot of the program. -/
 def ProgramPiece : Prop :=
   ∀ (dd : PlanData) (P : Program) (A : Annotations), PlanRep dd P A →
-    P.Representable → Annotations.Representable P A →
+    P.Fits → Annotations.Fits P A → DataRoom dd.program dd.annotations →
     Piece plan.reports.Spot.Program (TyF P A .program) (TyQ P A .program)
       (plan.typing_reasons.program_reasons dd.program)
 
 /-- The spot of a measure. -/
 def MeasurePiece : Prop :=
   ∀ (dd : PlanData) (P : Program) (A : Annotations), PlanRep dd P A →
-    P.Representable → Annotations.Representable P A →
+    P.Fits → Annotations.Fits P A →
     ∀ (i : Usize) (il : Nat), NatRep i il →
     Piece (plan.reports.Spot.Measure i) (TyF P A (.measure il)) (TyQ P A (.measure il))
       (plan.typing_reasons.measure_reasons dd.program i)
@@ -49,7 +49,7 @@ def MeasurePiece : Prop :=
 /-- The spot of a definition. -/
 def DefinitionPiece : Prop :=
   ∀ (dd : PlanData) (P : Program) (A : Annotations), PlanRep dd P A →
-    P.Representable → Annotations.Representable P A →
+    P.Fits → Annotations.Fits P A →
     ∀ (d : Usize) (dl : Nat), NatRep d dl →
     Piece (plan.reports.Spot.Definition d) (TyF P A (.definition dl))
       (TyQ P A (.definition dl)) (plan.typing_reasons.definition_reasons dd.program d)
@@ -57,7 +57,7 @@ def DefinitionPiece : Prop :=
 /-- The spot of the expression of a member. -/
 def MemberPiece : Prop :=
   NoTypeSpec → ∀ (dd : PlanData) (P : Program) (A : Annotations), PlanRep dd P A →
-    P.Representable → Annotations.Representable P A →
+    P.Fits → Annotations.Fits P A → DataRoom dd.program dd.annotations →
     ∀ (sh : plan.Shared), TypingShared dd.program dd.annotations P A sh →
     ∀ (d l : Usize) (dl ll : Nat), NatRep d dl → NatRep l ll →
     Piece (plan.reports.Spot.Member d l) (TyF P A (.member dl ll)) (TyQ P A (.member dl ll))
@@ -67,7 +67,7 @@ def MemberPiece : Prop :=
 /-- The spot of the size of a unit. -/
 def SizePiece : Prop :=
   NoTypeSpec → ∀ (dd : PlanData) (P : Program) (A : Annotations), PlanRep dd P A →
-    P.Representable → Annotations.Representable P A →
+    P.Fits → Annotations.Fits P A → DataRoom dd.program dd.annotations →
     ∀ (d m u : Usize) (dl ml ul : Nat), NatRep d dl → NatRep m ml → NatRep u ul →
     Piece (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul)) (TyQ P A (.size dl ml ul))
       (plan.typing_reasons.size_spot_reasons dd.program dd.annotations

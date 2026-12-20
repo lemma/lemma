@@ -35,7 +35,7 @@ use crate::verified::eval::{
     request::Request,
 };
 use crate::verified::ir::{annotations::Annotations, program::Program};
-use crate::verified::plan::plan;
+use crate::verified::plan::{try_missing_list_fallback, try_plan};
 pub use input::{Input, RequestError};
 
 /// A compiled program with source mappings. Use [`Artifact::load`] to admit it.
@@ -48,6 +48,7 @@ pub struct Artifact {
 /// Why a compiled artifact could not be admitted or prepared.
 pub enum LoadError {
     Platform,
+    Room(eval::storage::Stop),
     Representation(&'static str),
     Expression(usize),
     Annotation(usize),
@@ -63,6 +64,7 @@ impl std::fmt::Debug for LoadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Platform => f.write_str("Core requires a 32-bit or 64-bit target"),
+            Self::Room(_) => f.write_str("this machine has no room for the program"),
             Self::Representation(reason) => f.write_str(reason),
             Self::Expression(i) => write!(f, "invalid expression node {i}"),
             Self::Annotation(i) => write!(f, "invalid annotation node {i}"),
@@ -108,7 +110,10 @@ impl Artifact {
         }
         let sizes = representation::validate(&mut self)?;
         self.sources.check(&self.program, &sizes)?;
-        plan(&self.program, &self.annotations).map_err(|reports| {
+        let mut host = storage::Allocation::Growing;
+        let verdict =
+            try_plan(&self.program, &self.annotations, &mut host).map_err(LoadError::Room)?;
+        verdict.map_err(|reports| {
             LoadError::Rejected(
                 reports
                     .into_iter()
@@ -117,7 +122,8 @@ impl Artifact {
             )
         })?;
         if let Some((definition, label)) =
-            crate::verified::plan::missing_list_fallback(&self.program, &self.annotations)
+            try_missing_list_fallback(&self.program, &self.annotations, &mut host)
+                .map_err(LoadError::Room)?
         {
             let span = self.sources.definitions[definition].members[&label].occurrences[0].clone();
             return Err(LoadError::MissingListFallback {
@@ -133,6 +139,14 @@ impl Artifact {
     pub fn load(self) -> Result<ExecutionPlan, LoadError> {
         self.admit()?.prepare()
     }
+}
+
+pub(crate) fn prepare_core(
+    program: Program,
+    annotations: Annotations,
+) -> Result<Prepared, LoadError> {
+    Prepared::try_new(program, annotations, &mut storage::Allocation::Exact)
+        .map_err(LoadError::Room)
 }
 
 impl Admitted {
@@ -156,7 +170,7 @@ impl Admitted {
                 .map(source::Names::from)
                 .collect(),
             sources: artifact.sources,
-            prepared: Prepared::new(artifact.program, artifact.annotations),
+            prepared: prepare_core(artifact.program, artifact.annotations)?,
         })
     }
 }

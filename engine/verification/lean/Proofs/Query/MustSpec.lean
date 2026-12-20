@@ -17,12 +17,12 @@ namespace Lemma.Link.MustLoop
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.WorldEnsure
 
 /-- The encoded data of a context fits without its request. -/
-theorem representable_none {c : Ctx} (h : c.Representable) : (bare c).Representable := by
+theorem representable_none {c : Ctx} (h : c.Fits) : (bare c).Fits := by
   exact ⟨h.1, h.2.1, ⟨[], by simp⟩, by simp⟩
 
 /-- **`must`** of the place of an entry of an answer. -/
 theorem must_entry_spec {nodes : List ir.program.Node} {c : Ctx} {es : List Entry} {e : Entry}
-    (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Representable) (hδ : c.δ = δRust)
+    (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Fits) (hδ : c.δ = δRust)
     {W : eval.query.world.World} {heap : eval.heap.Heap}
     (hW : WorldRep nodes c (worldOf c .Accepting) W heap []) (hk : W.kind = .Accepting)
     (hwf : WfHeap nodes heap) {place : eval.outcome.Place} (hp : PlaceRep nodes heap place e.place) :

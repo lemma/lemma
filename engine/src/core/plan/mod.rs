@@ -6,7 +6,7 @@
 //! are earlier nodes of the table; a part that is not is a bug of whoever built the table.
 
 mod input_lists;
-pub use input_lists::missing_list_fallback;
+pub use input_lists::{missing_list_fallback, try_missing_list_fallback};
 pub mod measures;
 pub mod occurrences;
 pub mod premises;
@@ -14,21 +14,26 @@ pub mod ranking;
 mod ranking_reasons;
 pub mod reasons;
 pub mod reports;
+pub mod room;
 pub mod scope;
 mod scope_reasons;
 pub mod types;
 pub mod typing;
 mod typing_reasons;
 
+use crate::eval::storage::{reserve, Stop, Storage};
 use crate::ir::annotations::Annotations;
 use crate::ir::program::Program;
 use crate::plan::measures::{find_member, measure_ok, shape_ok};
-use crate::plan::occurrences::{definition_occurrences, occurrences, Occurrence};
+use crate::plan::occurrences::{
+    all_occurrences, application_count, applications_of, collect, occurrences, Application,
+    Occurrence,
+};
 use crate::plan::premises::{member_ok_with, program_root_ok, size_ok, Facts};
 use crate::plan::ranking::ranked;
 use crate::plan::reasons::{ranking_reasons, scope_reasons, typing_reasons};
 use crate::plan::reports::{Rejection, Report, Spot};
-use crate::plan::scope::{acyclic, names_distinct, scope_ok};
+use crate::plan::scope::{names_distinct, scope_ok};
 
 /// An annotation (`Ann`): a node of the table, or the one that the evidence gives no tree for,
 /// which has rank and layer zero and no parts.
@@ -126,15 +131,18 @@ struct Shared {
 
 impl Shared {
     fn new(program: &Program, annotations: &Annotations) -> Shared {
-        let mut occs = Vec::new();
-        let mut d = 0;
-        while d < program.definitions.len() {
-            occs.push(definition_occurrences(program, annotations, d));
-            d += 1;
-        }
+        Self::from_occurrences(program, all_occurrences(program, annotations), Vec::new())
+    }
+
+    fn from_occurrences(
+        program: &Program,
+        occs: Vec<Vec<Occurrence>>,
+        storage: Vec<Application>,
+    ) -> Shared {
+        let apps = applications_of(program, &occs, storage);
         Shared {
             occs,
-            facts: Facts::new(program, annotations),
+            facts: Facts::from_applications(program, apps),
         }
     }
 }
@@ -142,7 +150,7 @@ impl Shared {
 /// `Spot.Holds` of the program spot, for a kind.
 fn holds_program(program: &Program, shared: &Shared, kind: Rejection) -> bool {
     match kind {
-        Rejection::Scope => acyclic(program, &shared.facts.applications),
+        Rejection::Scope => shared.facts.acyclic,
         Rejection::Typing => program_root_ok(program),
         Rejection::Ranking => true,
     }
@@ -297,12 +305,14 @@ fn is_first_member(
     }
 }
 
-/// Whether a measure and a unit name are among those seen.
-fn seen_size(seen: &[(usize, usize)], measure: usize, name: usize) -> bool {
-    let mut k = 0;
-    while k < seen.len() {
-        if seen[k].0 == measure && seen[k].1 == name {
-            return true;
+/// Only sizes written for this definition can duplicate this unit.
+fn seen_size(out: &[Spot], first: usize, measure: usize, name: usize) -> bool {
+    let mut k = first;
+    while k < out.len() {
+        if let Spot::Size(_, m, u) = &out[k] {
+            if *m == measure && *u == name {
+                return true;
+            }
         }
         k += 1;
     }
@@ -329,15 +339,14 @@ fn member_spots(
 /// The spots of the sizes of a definition, by measure and unit name: a spot is of every row with
 /// them.
 fn size_spots(program: &Program, d: usize, out: &mut Vec<Spot>) {
-    let mut seen: Vec<(usize, usize)> = Vec::new();
+    let first = out.len();
     let mut t = 0;
     while t < program.definitions[d].tables.len() {
         let mut r = 0;
         while r < program.definitions[d].tables[t].rows.len() {
             let measure = program.definitions[d].tables[t].measure;
             let name = program.definitions[d].tables[t].rows[r].name;
-            if !seen_size(&seen, measure, name) {
-                seen.push((measure, name));
+            if !seen_size(out, first, measure, name) {
                 out.push(Spot::Size(d, measure, name));
             }
             r += 1;
@@ -348,19 +357,21 @@ fn size_spots(program: &Program, d: usize, out: &mut Vec<Spot>) {
 
 /// The spots of a program, each once: the program, the measures, and for each definition its
 /// spot, its members and its sizes.
-fn spots(program: &Program) -> Vec<Spot> {
-    let mut out = Vec::new();
+fn spots(
+    program: &Program,
+    members: &crate::eval::table::KeyTable,
+    mut out: Vec<Spot>,
+) -> Vec<Spot> {
     out.push(Spot::Program);
     let mut i = 0;
     while i < program.measures.len() {
         out.push(Spot::Measure(i));
         i += 1;
     }
-    let members = crate::eval::context::member_table(program);
     let mut d = 0;
     while d < program.definitions.len() {
         out.push(Spot::Definition(d));
-        member_spots(program, &members, d, &mut out);
+        member_spots(program, members, d, &mut out);
         size_spots(program, d, &mut out);
         d += 1;
     }
@@ -370,8 +381,24 @@ fn spots(program: &Program) -> Vec<Spot> {
 /// `Reports`: every reason of every kind that holds at every spot of the program, each with its
 /// secondary flag. Each kind lists its own reasons (`reasons.rs`).
 pub fn reports(program: &Program, annotations: &Annotations) -> Vec<Report> {
-    let shared = Shared::new(program, annotations);
-    let all = spots(program);
+    reports_into(
+        program,
+        annotations,
+        Shared::new(program, annotations),
+        spots(
+            program,
+            &crate::eval::context::member_table(program),
+            Vec::new(),
+        ),
+    )
+}
+
+fn reports_into(
+    program: &Program,
+    annotations: &Annotations,
+    shared: Shared,
+    all: Vec<Spot>,
+) -> Vec<Report> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < all.len() {
@@ -385,9 +412,57 @@ pub fn reports(program: &Program, annotations: &Annotations) -> Vec<Report> {
 
 /// `Functions.plan`: `Ok(())` exactly when the program is planned (`Structural P A`), and otherwise
 /// the reports, which are not empty (`ReportsComplete`: a program is planned exactly when it has
-/// no report).
-pub fn plan(program: &Program, annotations: &Annotations) -> Result<(), Vec<Report>> {
-    let found = reports(program, annotations);
+/// no report). It stops when the machine has no room for the program (`room`).
+pub fn plan(program: &Program, annotations: &Annotations) -> Result<Result<(), Vec<Report>>, Stop> {
+    room::room(program, annotations)?;
+    Ok(verdict(program, annotations))
+}
+
+/// Space for all report locations, including repeated member and size declarations.
+/// The program item check bounds the sum before this pass starts.
+fn spot_capacity(program: &Program) -> Result<usize, Stop> {
+    let mut total = 1 + program.measures.len() + program.definitions.len();
+    let mut d = 0;
+    while d < program.definitions.len() {
+        let definition = &program.definitions[d];
+        total += room::count_rows(definition.members.len(), &definition.tables)?;
+        d += 1;
+    }
+    Ok(total)
+}
+
+/// Check planner storage in the order it is used.
+pub fn try_plan<M: Storage>(
+    program: &Program,
+    annotations: &Annotations,
+    host: &mut M,
+) -> Result<Result<(), Vec<Report>>, Stop> {
+    let index = room::try_index(program, annotations, host)?;
+    let mut occs = Vec::new();
+    reserve(host, &mut occs, program.definitions.len())?;
+    let occs = collect(program, annotations, &index, occs, host)?;
+    let mut apps = Vec::new();
+    reserve(host, &mut apps, application_count(program, &occs))?;
+    let apps = applications_of(program, &occs, apps);
+    let facts = Facts::build(program, apps, host)?;
+    let shared = Shared { occs, facts };
+    let mut buffer = Vec::new();
+    reserve(host, &mut buffer, spot_capacity(program)?)?;
+    let table = crate::eval::table::KeyTable::try_empty(
+        crate::eval::context::declaration_count(program),
+        host,
+    )?;
+    let members = crate::eval::context::index_declarations(program, table);
+    let all = spots(program, &members, buffer);
+    Ok(finish(reports_into(program, annotations, shared, all)))
+}
+
+/// `plan` on a machine that has room for the program.
+fn verdict(program: &Program, annotations: &Annotations) -> Result<(), Vec<Report>> {
+    finish(reports(program, annotations))
+}
+
+fn finish(found: Vec<Report>) -> Result<(), Vec<Report>> {
     if found.is_empty() {
         Ok(())
     } else {

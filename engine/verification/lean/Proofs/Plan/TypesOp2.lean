@@ -56,13 +56,12 @@ theorem Tt_opres_ofDim {D : Dimension} {r : Option ir.syntax.Elem}
     exact ⟨D, hE.symm, h⟩
 
 /-- The sum or the difference of two dimensions as `op_type` makes it. -/
-theorem Tt_comb_res (hP : Platform64) (a b : alloc.vec.Vec (Usize × I64)) (dA dB : Dimension)
+theorem Tt_comb_res (a b : alloc.vec.Vec (Usize × I64)) (dA dB : Dimension)
     (ha : DimListRep a.val dA) (hb : DimListRep b.val dB) (sign : I128) (s : Bool)
     (hsign : sign.val = sgn s) :
     (do
       let o2 ← plan.types.dim_combine (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b) sign
       plan.types.of_dim_opt o2) ⦃ r => Tt_OpRes (some (Elem.ofDim (dA + sgn s • dB))) r ⦄ := by
-  have hm := Lemma.Link.Meas.dim_usize_max hP
   have h1 := Tt_dim_length ha
   have h2 := Tt_dim_length hb
   obtain ⟨hsa, hka, hda⟩ := Tt_dimRep_iff.mp ha
@@ -70,7 +69,7 @@ theorem Tt_comb_res (hP : Platform64) (a b : alloc.vec.Vec (Usize × I64)) (dA d
   have hdA : DimShape (alloc.vec.Vec.deref a).val := by simpa [alloc.vec.Vec.deref] using hsa
   have hdB : DimShape (alloc.vec.Vec.deref b).val := by simpa [alloc.vec.Vec.deref] using hsb
   have hlen : (alloc.vec.Vec.deref a).val.length + (alloc.vec.Vec.deref b).val.length < Usize.max := by
-    simp only [alloc.vec.Vec.deref, Slice.from_val]; rw [hm]; omega
+    simp only [alloc.vec.Vec.deref, Slice.from_val]; have := measureLimit_twice; omega
   step with Tt_dim_combine (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b) sign s hsign hdA hdB
     hlen as ⟨o2, ho⟩
   cases o2 with

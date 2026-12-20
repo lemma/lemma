@@ -68,6 +68,8 @@ public import Proofs.ExecutionSchedule
 public import Proofs.Query.Contracts
 public import Proofs.Query.MustWork
 public import Proofs.ListsRefines
+public import Proofs.Plan.Room64
+public import Proofs.Plan.Room
 public import Proofs.ConcreteDemand
 
 /-! The theorems of the core. The final theorem, theorem 0, is `answering`: the functions of the
@@ -102,21 +104,38 @@ lists them.
 
 open Lemma.Link Lemma.Ir
 
+namespace Lemma.Link
+
+theorem planRefines : PlanRefines := planRefines_of roomRefines
+
+theorem Encode.newRefines : NewRefines := Encode.newRefines_of roomRefines
+
+end Lemma.Link
+
 namespace Lemma.Proofs
 
 /-! ## Theorem 0 -/
 
-/-- The work of the calls of the Rust: of `intake`, the work of the request; of a call that makes an
+/-- The work of the calls of the Rust: of `intake`, the larger of planning and request work; of a call that makes an
 answer, `machineWork`; of `query` and `must`, the work of the answer of `total`, in whose heap they run,
 with `queryCost` and `mustCost`, which count what the two add in the places, the instances and the runs of
 the worlds that they follow. -/
 noncomputable def rustWorks : Works :=
-  ⟨Ctx.requestWork, Lemma.Machine.machineWork,
+  ⟨planWork, fun c => max c.requestWork (planWork c.prog c.ann), Lemma.Machine.machineWork,
     fun c _ π => Lemma.Link.QueryContract.totalWork c + Lemma.Size.queryCost c π,
     fun c _ π => Lemma.Link.QueryContract.totalWork c + Lemma.Size.mustCost c π⟩
 
-/-- The list check of the Rust returns, true exactly when no list is missing. -/
-theorem listsRefines : ListsRefines := listsRefines_holds
+/-- On 64 bits the room check for preparation cannot exclude any request
+or answer that fits the index budget for its own work. -/
+theorem preparation_room64 {c : Ctx} (hc : c.Representable) (es : List Entry) :
+    (64 * rustWorks.request c < 2 ^ 64 ↔ 64 * c.requestWork < 2 ^ 64) ∧
+    (64 * rustWorks.answer c es < 2 ^ 64 ↔ 64 * Lemma.Machine.answerWork c es < 2 ^ 64) := by
+  have room := planWork_room64 hc.1 hc.2.1
+  simp only [rustWorks, Lemma.Machine.machineWork]
+  constructor <;> omega
+
+/-- When the list check returns, it is true exactly when no list is missing. -/
+theorem listsRefines : ListsRefines := listsRefines_of roomRefines
 
 /-- `query` of the Rust returns the graphs of `Needed` and `Known`, or stops for the indices: from
 the contracts of the functions it calls (`Proofs/Query/Contracts.lean`). -/
@@ -152,8 +171,21 @@ theorem answering : Answering (rustFunctions rustWorks) rustWorks := by
   have h := machineOfStep stepRefines stepCursor_proof Encode.newRefines determinism
   exact answering_of_refines Encode.newRefines planRefines listsRefines
     Encode.intakeRefines h.1 h.2.1 h.2.2.1 h.2.2.2 queryRefines.1 queryRefines.2 Encode.encodeExists
-    (fun _ => rfl) (fun _ _ => Lemma.Machine.requestWork_le _ _) faithful_δRust
+    (fun _ _ => rfl) (fun _ => rfl) (by
+      intro c es
+      change max c.requestWork (planWork c.prog c.ann) ≤ Lemma.Machine.machineWork c es
+      exact max_le (Lemma.Machine.requestWork_le c es) (Nat.le_max_left _ _)) faithful_δRust
     determinism answersExist
+
+/-- All programs and annotations of the data format have room for planning
+and the list check on a 64-bit target. -/
+theorem plan_returns64 (bits : System.Platform.numBits = 64)
+    {P : Program} {A : Annotations} (hp : P.Representable) (ha : Annotations.Representable P A) :
+    (∃ result, (rustFunctions rustWorks).plan P A = .returned result) ∧
+    (Accepted P A → ∃ found, (rustFunctions rustWorks).lists P A = .returned found) :=
+  answering.plan_returns64 (by
+    change Aeneas.Std.Usize.numBits = 64
+    simp [Aeneas.Std.Usize.numBits, bits]) rfl hp ha
 
 /-! ## What functions that meet `Answering` give -/
 
@@ -259,7 +291,7 @@ theorem Answering.must_exact (h : Answering F W) (hδ : c.δ = F.precision)
   (h.2.2.2.2.2 c A ts π hδ hc hS ht hπ).2.2
 
 /-- The empty request needs no premise on the request that is discarded: it is representable and a
-request of the plan, `intake` takes it (of the Rust, on every machine: `intake_empty`), and what `total` returns for it has an entry for every root
+request of the plan, `intake` takes it (when preparation fits, by `intake_empty`), and what `total` returns for it has an entry for every root
 member and exactly for the places of the request. -/
 theorem Answering.empty_request (h : Answering F W) (hδ : c.δ = F.precision)
     (hp : c.prog.Representable) (ha : Annotations.Representable c.prog c.ann)
@@ -292,23 +324,35 @@ theorem requestWork_empty (c : Ctx) : c.empty.requestWork = 1 := by
     exact Nat.sInf_eq_zero.mpr (Or.inl (by simp))
   simp [Ctx.requestWork, Ctx.requestPaths, hv, hp, hi]
 
-/-- `intake` of the Rust takes the empty request on every machine: it never stops. -/
+/-- `intake` takes the empty request as soon as the program has room for preparation. -/
 theorem intake_empty (h : Answering (rustFunctions rustWorks) rustWorks) (hδ : c.δ = δRust)
     (hp : c.prog.Representable) (ha : Annotations.Representable c.prog c.ann)
-    (plan : Planned c.prog c.ann) :
+    (plan : Planned c.prog c.ann) (room : 64 * planWork c.prog c.ann < wordLimit) :
     (rustFunctions rustWorks).intake c.empty = .returned true := by
   have hm := (Answering.empty_request h hδ hp ha plan).2.2.1
   have fits : 64 * rustWorks.request c.empty < 2 ^ rustMachine.bits := by
-    show 64 * c.empty.requestWork < 2 ^ Aeneas.Std.Usize.numBits
-    rw [requestWork_empty]
-    rcases System.Platform.numBits_eq with hb | hb <;>
-      simp [Aeneas.Std.Usize.numBits, Aeneas.Std.UScalarTy.numBits, hb]
+    change 64 * max c.empty.requestWork (planWork c.prog c.ann) < 2 ^ Aeneas.Std.Usize.numBits
+    rw [requestWork_empty, ← wordLimit_bits]
+    have large : 64 < wordLimit := by
+      unfold wordLimit
+      rcases System.Platform.numBits_eq with hb | hb <;> rw [hb] <;> norm_num
+    omega
   obtain ⟨b, hb⟩ := hm.completes (by simp [Execution.InputFits, Execution.demand])
     ⟨⟨fun n hn => by
       obtain rfl : n = _ := by simpa [Execution.demand] using hn
       exact fits, by simp [Execution.demand]⟩, fun prior n rest he => by
       rcases prior with _ | ⟨a, _ | ⟨b, l⟩⟩ <;> simp [Execution.demand] at he⟩
   rw [hb, hm.sound b hb]
+
+/-- On 64 bits preparation always fits, including for an empty request. -/
+theorem intake_empty64 (bits : System.Platform.numBits = 64) (hδ : c.δ = δRust)
+    (hp : c.prog.Representable) (ha : Annotations.Representable c.prog c.ann)
+    (plan : Planned c.prog c.ann) :
+    (rustFunctions rustWorks).intake c.empty = .returned true :=
+  intake_empty answering hδ hp ha plan (by
+    unfold wordLimit
+    rw [bits]
+    exact planWork_room64 hp ha)
 
 /-- The two pairs of graphs at the same place. Under widening the needed graph of the empty
 request covers every later need and every present source. A key that is newly known is supplied

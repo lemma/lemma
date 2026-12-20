@@ -18,7 +18,7 @@ open Classical
 theorem rr_ranked_walked (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) {w : plan.ranking_reasons.Walked}
-    {p : RPos} (hw : WRep P rp ra w p) (S : Nat) (hS : p.Within S) (hSN : S < nameLimit) :
+    {p : RPos} (hw : WRep P rp ra w p) (S : Nat) (hS : p.Within S) (hSN : S < nodeLimit) :
     plan.ranking_reasons.ranked_from rp ra w.item ⦃ r => r = true ↔ RkR P A p ⦄ :=
   rr_ranked_from hL hTy hin hAll hw.1 (by have := hS.1; simp only; omega)
     (by have := hS.2.1; simp only; omega)
@@ -41,7 +41,7 @@ theorem rr_all_loop (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.prog
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) (kids : alloc.vec.Vec plan.ranking_reasons.Walked)
     {Ks : List RPos} (hK : List.Forall₂ (WRep P rp ra) kids.val Ks) (S : Nat)
-    (hS : ∀ q ∈ Ks, q.Within S) (hSN : S < nameLimit) (all : Bool) (k : Usize)
+    (hS : ∀ q ∈ Ks, q.Within S) (hSN : S < nodeLimit) (all : Bool) (k : Usize)
     (hk : k.val ≤ kids.val.length) :
     plan.ranking_reasons.rank_paths_loop0_loop0 rp ra kids all k ⦃ r =>
       r = true ↔ (all = true ∧ ∀ q ∈ Ks.drop k.val, RkR P A q) ⦄ := by
@@ -159,7 +159,7 @@ theorem rkFound_some {P : Program} {A : Annotations} {x : RPos}
 theorem rr_found_step (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) {w : plan.ranking_reasons.Walked}
-    {x : RPos} (hw : WRep P rp ra w x) (S : Nat) (hS : x.Within S) (hSN : S < nameLimit)
+    {x : RPos} (hw : WRep P rp ra w x) (S : Nat) (hS : x.Within S) (hSN : S < nodeLimit)
     (found : alloc.vec.Vec plan.ranking_reasons.Found) (all : Bool)
     (hall : all = true ↔ ∀ q ∈ rkKidList P x, RkR P A q) (hcap : found.val.length < Usize.max)
     (fs : List (List Nat × Bool)) (hf : FoundRep found.val fs) :
@@ -207,15 +207,15 @@ theorem rr_found_step (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.pr
 theorem rr_rank_loop (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) {root : RPos} (hr : RItemOk P root)
-    {S : Nat} (hSr : root.Within S) (hSN : S < nameLimit)
+    {S : Nat} (hSr : root.Within S) (hSN : S < nodeLimit)
     (found0 : alloc.vec.Vec plan.ranking_reasons.Found)
     (stack0 : alloc.vec.Vec plan.ranking_reasons.Walked) (next0 : Usize) (L0 : List RPos)
     (hinv0 : RBInv P root L0 next0.val) (hst0 : List.Forall₂ (WRep P rp ra) stack0.val L0)
     (hf0 : FoundRep found0.val ((L0.take next0.val).filterMap (rkFound P A))) :
     plan.ranking_reasons.rank_paths_loop0 rp ra found0 stack0 next0 ⦃ r =>
       ∃ L, RBInv P root L L.length ∧ FoundRep r.val (L.filterMap (rkFound P A)) ⦄ := by
-  have hbig := rk_nameLimit_lt hin
-  have hTN : root.t.size < nameLimit := by have := hSr.1; omega
+  have hbig := nodeLimit_room.1
+  have hTN : root.t.size < nodeLimit := by have := hSr.1; omega
   unfold plan.ranking_reasons.rank_paths_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec plan.ranking_reasons.Found ×
@@ -324,10 +324,10 @@ theorem rr_rank_paths (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.pr
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) {d expr : Usize} {a : plan.AnnRef}
     {dl : Nat} {e : Expr} {x t : Ann} (hd : NatRep d dl) (hE : ExprRep rp.exprs.nodes.val expr.val e)
-    (hA : AnnRefRep ra a x) (hHE : P.HasExpr e) (ht : Ann.Fits t e) (hts : t.size < nameLimit) :
+    (hA : AnnRefRep ra a x) (hHE : P.HasExpr e) (ht : Ann.Fits t e) (hts : t.size < nodeLimit) :
     plan.ranking_reasons.rank_paths rp ra d expr a ⦃ r => ∃ fs, FoundRep r.val fs ∧
-      RankOut P A dl e x fs ∧ (∀ f ∈ fs, ∀ i ∈ f.1, i < nameLimit) ∧ r.val.length < nameLimit ⦄ := by
-  have hbig := rk_nameLimit_lt hin
+      RankOut P A dl e x fs ∧ (∀ f ∈ fs, ∀ i ∈ f.1, i < nodeLimit) ∧ r.val.length < nodeLimit ⦄ := by
+  have hbig := nodeLimit_room.1
   unfold plan.ranking_reasons.rank_paths
   obtain ⟨fit, hfitc, hfiti⟩ := Decide.fits_proof rp ra P A expr a e x hin hHE hE hA
   rw [hfitc]

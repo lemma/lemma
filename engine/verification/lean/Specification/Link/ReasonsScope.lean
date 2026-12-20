@@ -25,7 +25,7 @@ def Decide.reasonsScope : Prop :=
     List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
       List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2)) sh.occs.val
       P.definitions.zipIdx →
-    SealedRep sh.facts.sealed.val P A → SpotRep spot s → out.val.length ≤ Usize.max / 4 →
+    SealedRep sh.facts.sealed.val P A → SpotRep spot s → out.val.length ≤ Usize.max / 2 →
     (∃ b, plan.holds rp ra sh spot plan.reports.Rejection.Scope = .ok b ∧
       (b = true ↔ Spot.Holds P A .scope s)) →
     ∃ out', plan.reasons.scope_reasons rp ra sh spot out = .ok out' ∧

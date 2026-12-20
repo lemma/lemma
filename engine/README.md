@@ -155,7 +155,9 @@ Use `compile_plan` to prepare a plan in the same process. For deployment, use `c
 
 Use `ExecutionPlan::from_bytes(bytes, max_bytes)` to load a saved artifact. `max_bytes` is the largest artifact that the host accepts. For an in-memory artifact use `Artifact::load()`.
 
-Loading supports 32-bit and 64-bit targets. The [end-to-end verification guarantee](verification/VERIFIED.md) currently applies to 64-bit targets. A plan that is admitted on one target is admitted on every target. On a 32-bit target, WebAssembly included, a request can run out of room earlier; it then stops without an answer. The reader checks the format and Core versions, numeric representations, table references, expression and evidence order, occurrence counts and caller mappings. Core checks the resulting program and annotations. A rejection includes the Core report and the relevant source location. The reader builds derived indexes only for the local plan. A saved program includes no request, memo, heap or admission decision.
+Loading supports 32-bit and 64-bit targets. The same rules determine whether a program is valid on either target. Preparing it also requires enough room for the program and its annotations. If the target lacks that room, loading returns `LoadError::Room`. A 32-bit target such as WebAssembly can reach this limit earlier. See [Core verification](verification/VERIFIED.md) for the guarantees and assumptions.
+
+The reader checks the format and Core versions, numeric representations, table references, expression and evidence order, occurrence counts and caller mappings. Core checks the resulting program and annotations. A rejection includes the Core report and the relevant source location. The reader builds derived indexes only for the local plan. A saved program includes no request, memo, heap or admission decision.
 
 Admission establishes properties of the IR. It cannot certify who supplied the artifact, whether a source map is authentic or whether the compiler preserved the author's intent. Use a trusted distribution channel for programs.
 

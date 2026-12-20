@@ -17,14 +17,11 @@ open Lemma.Link Lemma.Link.HeapSpec
 
 /-! ## Annotations -/
 
-/-- `member_ann_table` holds the position of the first annotation of each member. -/
-theorem member_ann_table_spec (ra : ir.annotations.Annotations)
+theorem index_members_spec (ra : ir.annotations.Annotations) (t0 : eval.table.KeyTable)
+    (ht0 : KeyTableRep t0 (fun _ _ _ => none)) (he0 : t0.entries.val.length = 0)
     (hroom : ra.members.val.length + 1 ≤ Usize.max) :
-    eval.context.member_ann_table ra ⦃ t => KeyTableRep t (onTwo (memberAnnAt ra)) ⦄ := by
-  unfold eval.context.member_ann_table
-  obtain ⟨t0, h0, ht0, he0⟩ := spec_imp_exists new_rep
-  rw [h0, bind_ok]
-  unfold eval.context.member_ann_table_loop
+    eval.context.index_members ra t0 ⦃ t => KeyTableRep t (onTwo (memberAnnAt ra)) ⦄ := by
+  unfold eval.context.index_members eval.context.index_members_loop
   have h0 : KeyTableRep t0 fun a b c => ((fun _ _ _ => none : Nat → Nat → Nat → Option Nat) a b c).or
       (idxIn ra.members.val (fun y => some (keyVal (y.definition, y.label, 0#usize)))
         (0#usize : Usize).val a b c) :=
@@ -42,6 +39,15 @@ theorem member_ann_table_spec (ra : ir.annotations.Annotations)
     simp [onTwo, memberAnnAt]
   · rw [idxIn_none (by intro x h; simp [keyVal] at h; omega)]
     simp [onTwo, hc]
+
+/-- `member_ann_table` holds the position of the first annotation of each member. -/
+theorem member_ann_table_spec (ra : ir.annotations.Annotations)
+    (hroom : ra.members.val.length + 1 ≤ Usize.max) :
+    eval.context.member_ann_table ra ⦃ t => KeyTableRep t (onTwo (memberAnnAt ra)) ⦄ := by
+  unfold eval.context.member_ann_table
+  obtain ⟨t0, h0, ht0, he0⟩ := spec_imp_exists new_rep
+  rw [h0, bind_ok]
+  exact index_members_spec ra t0 ht0 he0 hroom
 
 /-- `unit_rank_table` holds the position of the first rank of each unit, when the keys of the ranks
 are in a list `S` of distinct keys shorter than the largest `usize`. -/

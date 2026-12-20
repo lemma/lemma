@@ -22,6 +22,26 @@ noncomputable def reachedCount (nodes : List ir.program.Node) (R : List (Option 
     Nat :=
   ((List.range nodes.length).map fun e => if Reached nodes R e then 1 else 0).sum
 
+open Classical in
+/-- The parts of the nodes that the roots `R` reach, together. -/
+noncomputable def reachedParts (nodes : List ir.program.Node) (R : List (Option Usize × Usize)) :
+    Nat :=
+  ((List.range nodes.length).map fun e => if Reached nodes R e then partsW nodes e else 0).sum
+
+/-- The weights of the marked nodes, when the roots `R` reach them, are no more than those of the nodes
+those roots reach. -/
+theorem stampW_le_parts {nodes : List ir.program.Node} {R : List (Option Usize × Usize)}
+    {seen : List Usize} {st : Nat} (hl : seen.length = nodes.length)
+    (h : ∀ e, Stamped seen st e → Reached nodes R e) :
+    stampW seen st (partsW nodes) ≤ reachedParts nodes R := by
+  unfold stampW reachedParts
+  rw [hl]
+  apply List.sum_le_sum
+  intro e _
+  by_cases hs : Stamped seen st e
+  · simp [hs, h e hs]
+  · simp [hs]
+
 /-- The marked nodes, when the roots `R` reach them, are no more than the nodes those roots
 reach. -/
 theorem stampW_le_count {nodes : List ir.program.Node} {R : List (Option Usize × Usize)}
@@ -30,18 +50,6 @@ theorem stampW_le_count {nodes : List ir.program.Node} {R : List (Option Usize �
     stampW seen st (fun _ => 1) ≤ reachedCount nodes R := by
   unfold stampW reachedCount
   rw [hl]
-  apply List.sum_le_sum
-  intro e _
-  by_cases hs : Stamped seen st e
-  · simp [hs, h e hs]
-  · simp [hs]
-
-/-- The weights of the marked nodes, each at most `B`, sum to at most `B` times their number. -/
-theorem stampW_le_mul {seen : List Usize} {st : Nat} {w : Nat → Nat} {B : Nat}
-    (h : ∀ e, Stamped seen st e → w e ≤ B) :
-    stampW seen st w ≤ stampW seen st (fun _ => 1) * B := by
-  unfold stampW
-  rw [← List.sum_map_mul_right]
   apply List.sum_le_sum
   intro e _
   by_cases hs : Stamped seen st e
@@ -64,72 +72,8 @@ def WOrd (nodes : List ir.program.Node) (d ρ : Nat) (seen : List Usize) (S : Li
   ∃ V0 V : List Nat, (∀ e, Stamped seen (d + 1) e ↔ e ∈ V) ∧ V0 <+: V ∧
     Run nodes V S.reverse (V0 ++ dedupEx V0 (outsideOrder nodes ρ))
 
-/-- The high water of the stack of the search: every top a walk reaches is at most one root and the
-parts of the nodes it marked, fewer than `2 ^ 32` nodes of fewer than `2 ^ 32` parts each (`SearchOk`),
-and the buffer of the stack never shrinks. -/
-def stackCap : Nat := 1 + (2 ^ 32 - 1) * (2 ^ 32 - 1)
-
-/-- A push keeps the buffer of the stack within the larger of its length and the new top. -/
-theorem stack_push_items (s : eval.stacks.IdStack) (x : Usize) (hs : StackOk s)
-    (hb : s.top.val < Usize.max) :
-    eval.stacks.IdStack.push s x ⦃ r => StackOk r ∧ stackItems r = stackItems s ++ [x] ∧
-      r.top.val = s.top.val + 1 ∧ r.items.val.length ≤ max s.items.val.length (s.top.val + 1) ⦄ := by
-  have hs' : s.top.val ≤ s.items.val.length := hs
-  unfold eval.stacks.IdStack.push
-  by_cases hc : s.top < alloc.vec.Vec.len s.items
-  · have hc' : s.top.val < s.items.val.length := by simpa [alloc.vec.Vec.len] using hc
-    simp only [hc, ↓reduceIte]
-    rw [idx_mut_eq _ _ hc']
-    step as ⟨t, ht⟩
-    simp only [StackOk, stackItems, ht, alloc.vec.Vec.set, alloc.vec.Vec.from_val]
-    refine ⟨by simp; omega, ?_, trivial, by simp⟩
-    rw [List.take_add_one, List.getElem?_set_self (by omega)]
-    simp [List.take_set_of_le (le_refl _)]
-  · have hc' : s.top.val = s.items.val.length := by
-      simp [alloc.vec.Vec.len] at hc; omega
-    simp only [hc, ↓reduceIte]
-    step as ⟨v, hv⟩
-    step as ⟨t, ht⟩
-    simp only [StackOk, stackItems, hv, ht]
-    refine ⟨?_, ?_, trivial, ?_⟩
-    · simp; omega
-    · rw [hc']; simp
-    · simp; omega
-
-/-- The loop that pushes the parts of a node keeps the buffer of the stack within the larger of its
-length and the top after the pushes. -/
-theorem push_parts_items (stack : eval.stacks.IdStack) (parts : alloc.vec.Vec Usize) (i : Usize)
-    (hs : StackOk stack) (hi : i.val ≤ parts.val.length)
-    (hb : stack.top.val + i.val ≤ Usize.max) :
-    eval.context.ApplicationSearch.walk_loop0_loop0 stack parts i ⦃ r =>
-      r.items.val.length ≤ max stack.items.val.length (stack.top.val + i.val) ⦄ := by
-  unfold eval.context.ApplicationSearch.walk_loop0_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : eval.stacks.IdStack × Usize) => q.2.val)
-    (inv := fun q => StackOk q.1 ∧ q.2.val ≤ parts.val.length ∧
-      q.1.top.val + q.2.val = stack.top.val + i.val ∧
-      q.1.items.val.length ≤ max stack.items.val.length q.1.top.val)
-  · rintro ⟨st, j⟩ ⟨hst, hj, ht, hit⟩
-    simp only at hst hj ht hit ⊢
-    unfold eval.context.ApplicationSearch.walk_loop0_loop0.body
-    by_cases hc : j > 0#usize
-    · have hj0 : 0 < j.val := by simpa using hc
-      simp only [hc, ↓reduceIte]
-      step as ⟨j1, hj1⟩
-      step as ⟨x, hx⟩
-      refine spec_bind (stack_push_items st x hst (by omega)) ?_
-      intro st' hpp
-      obtain ⟨hst', -, htop, hit'⟩ := hpp
-      simp only [spec_ok]
-      refine ⟨hst', by omega, by omega, by omega, by omega⟩
-    · simp only [hc, ↓reduceIte, spec_ok]
-      have : j.val = 0 := by scalar_tac
-      omega
-  · dsimp only
-    exact ⟨hs, hi, rfl, by omega⟩
-
 /-- What a walk from the root `ρ`, the root `k` of `R`, of the definition `d` keeps, with at most
-`base` entries of the earlier definitions; the buffer of its stack is within `stackCap`. -/
+`base` entries of the earlier definitions. -/
 def WInv (rp : ir.program.Program) (d : Nat) (R : List (Option Usize × Usize)) (k ρ base : Nat)
     (kt : eval.table.KeyTable) (apps : List eval.context.Application) (seen : List Usize)
     (st : eval.stacks.IdStack) : Prop :=
@@ -137,7 +81,6 @@ def WInv (rp : ir.program.Program) (d : Nat) (R : List (Option Usize × Usize)) 
   kt.entries.val.length ≤ base + stampW seen (d + 1) (fun _ => 1) ∧
   WSeen rp.exprs.nodes.val d R k ρ seen ((stackItems st).map (·.val)) ∧
   StackOk st ∧ st.top.val ≤ 1 + stampW seen (d + 1) (partsW rp.exprs.nodes.val) ∧
-  st.items.val.length ≤ stackCap ∧
   WOrd rp.exprs.nodes.val d ρ seen ((stackItems st).map (·.val))
 
 /-- The measure of a walk: the nodes it has not marked, then the stack. -/
@@ -161,17 +104,15 @@ theorem count_le (seen : List Usize) (st : Nat) :
 theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize × Usize)}
     {owner : Option Usize} {ρ : Usize} (du stamp : Usize) (hdu : du.val = d)
     (hst : stamp.val = d + 1) (hR : R[k]? = some (owner, ρ)) (base : Nat)
-    (stackRoom : stackCap ≤ Usize.max ∨ 1 + partsTotal rp.exprs.nodes.val ≤ Usize.max)
+    (stackRoom : 1 + reachedParts rp.exprs.nodes.val R ≤ Usize.max)
     (tableRoom : base + reachedCount rp.exprs.nodes.val R + 2 ≤ Usize.max)
-    (hcap : reachedCount rp.exprs.nodes.val R ≤ 2 ^ 32 - 1)
     (hnodes : ∀ (e : Nat) (n : ir.program.Node), Reached rp.exprs.nodes.val R e →
-      rp.exprs.nodes.val[e]? = some n →
-      (partsOutside n).length ≤ 2 ^ 32 - 1 ∧ ∀ j ∈ partsOutside n, j < rp.exprs.nodes.val.length)
+      rp.exprs.nodes.val[e]? = some n → ∀ j ∈ partsOutside n, j < rp.exprs.nodes.val.length)
     (kt : eval.table.KeyTable) (v : alloc.vec.Vec eval.context.Application)
     (seen : alloc.vec.Vec Usize) (st st1 : eval.stacks.IdStack) (id : Usize)
     (node : ir.program.Node)
     (hI : WInv rp d R k ρ.val base kt v.val seen.val st)
-    (hok1 : StackOk st1) (hitems : st1.items = st.items)
+    (hok1 : StackOk st1)
     (hit : stackItems st = stackItems st1 ++ [id])
     (htop : st1.top.val + 1 = st.top.val)
     (hnode : rp.exprs.nodes.val[id.val]? = some node)
@@ -204,7 +145,7 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
         | cont q => WInv rp d R k ρ.val base q.1 q.2.1.val q.2.2.1.val q.2.2.2 ∧
             wMeasure rp d q.2.2.1.val q.2.2.2.top.val < wMeasure rp d seen.val st.top.val ⦄ := by
   dsimp only
-  obtain ⟨hT, hcnt, hW, hok, htopW, hits, V0, V, hVs, hV0, hrun⟩ := hI
+  obtain ⟨hT, hcnt, hW, hok, htopW, V0, V, hVs, hV0, hrun⟩ := hI
   rw [hit, List.map_append, List.map_singleton, List.reverse_append, List.reverse_singleton,
     List.singleton_append] at hrun
   have hidV : id.val ∉ V := fun h => hun ((hVs id.val).mpr h)
@@ -233,31 +174,18 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
   have hS : WSeen rp.exprs.nodes.val d R k ρ.val (seen.val.set id.val stamp)
       ((stackItems st1).map (·.val) ++ (partsOutside node).reverse) := by
     rw [hit, List.map_append] at hW
-    exact wseen_mark hW hnode hst hpn.2
+    exact wseen_mark hW hnode hst hpn
   -- the marks after the mark
   have hrS := reached_of_wseen rfl hR hS
   have hC := stampW_le_count (by simp [hN]) hrS
-  have hPW : stampW (seen.val.set id.val stamp) (d + 1) (partsW rp.exprs.nodes.val) ≤
-      stampW (seen.val.set id.val stamp) (d + 1) (fun _ => 1) * (2 ^ 32 - 1) := by
-    refine stampW_le_mul fun e he => ?_
-    unfold partsW
-    cases hn : rp.exprs.nodes.val[e]? with
-    | none => simp
-    | some n => simpa using (hnodes e n (hrS e he) hn).1
-  have hPW' : stampW (seen.val.set id.val stamp) (d + 1) (fun _ => 1) * (2 ^ 32 - 1) ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) :=
-    Nat.mul_le_mul_right _ (by omega)
-  have word : 2 ^ 32 - 1 ≤ Usize.max := by
-    rcases Usize.bounds_eq with h | h <;> rw [h] <;> simp [U32.max_eq, U64.max_eq]
-  unfold stackCap at stackRoom
+  have hPW := stampW_le_parts (by simp [hN]) hrS
   -- the parts
   obtain ⟨parts, hp, hpv⟩ := spec_imp_exists (parts_outside_bodies_spec node (by omega))
   rw [hp, bind_ok]
   have hpl : parts.val.length = (partsOutside node).length := by
     have := congrArg List.length hpv; simpa [ids] using this
   have htop1 : st1.top.val + parts.val.length ≤ Usize.max := by omega
-  have hpush := spec_and
-    (push_parts_spec st1 parts (alloc.vec.Vec.len parts) hok1 (by simp) (by simpa using htop1))
-    (push_parts_items st1 parts (alloc.vec.Vec.len parts) hok1 (by simp) (by simpa using htop1))
+  have hpush := push_parts_spec st1 parts (alloc.vec.Vec.len parts) hok1 (by simp) (by simpa using htop1)
   -- the table
   have hmatch : (match appName node with
         | none => ok (kt, v)
@@ -307,23 +235,18 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
         simp only [Bool.false_eq_true, ↓reduceIte, bind_ok, spec_ok]
         exact ⟨by simpa using hTi, hli⟩
   step with hmatch as ⟨kt1, v3, hT1, hl1⟩
-  step with hpush as ⟨st2, hok2, hit2, htop2, hits2⟩
+  step with hpush as ⟨st2, hok2, hit2, htop2⟩
   have hlenP : (alloc.vec.Vec.len parts).val = parts.val.length := alloc.vec.Vec.len_val _
   rw [hlenP, List.take_length] at hit2
-  rw [hlenP] at htop2 hits2
+  rw [hlenP] at htop2
   have hS2 : (stackItems st2).map (·.val) =
       (stackItems st1).map (·.val) ++ (partsOutside node).reverse := by
     rw [hit2, List.map_append, List.map_reverse]
     congr 2
-  refine ⟨⟨by rw [hset]; exact hT1, ?_, by rw [hset, hS2]; exact hS, hok2, ?_, ?_,
+  refine ⟨⟨by rw [hset]; exact hT1, ?_, by rw [hset, hS2]; exact hS, hok2, ?_,
     V0, V ++ [id.val], fun e => ?_, hV0.trans (List.prefix_append _ _), ?_⟩, ?_⟩
   · rw [hset, hc1]; omega
   · rw [hset, hw1, htop2, hpl, hpw]; omega
-  · have hcap' : st1.top.val + parts.val.length ≤ stackCap := by
-      unfold stackCap; rw [hpl, ← hpw]; omega
-    rw [hitems] at hits2
-    unfold stackCap at hits hcap' ⊢
-    omega
   · rw [hset]
     constructor
     · intro he

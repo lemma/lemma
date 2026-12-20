@@ -50,12 +50,10 @@ theorem measures_room_spec (i : Usize) :
 
 /-- `run_room` has room for the measures of a program that the functions take. -/
 theorem run_room_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    (hrep : CtxRep ctx heap c) (hrepr : c.Representable) :
+    (hrep : CtxRep ctx heap c) (hrepr : c.Fits) :
     eval.run_room ctx = ok (.Ok ()) := by
-  have hmax := usizeMax_of hrepr
   have hlen := List.Forall₂.length_eq hrep.1.2.1
-  have hn : c.prog.measures.length < nameLimit := hrepr.1.2.2.1.2.1
-  unfold nameLimit at hn
+  have hn : c.prog.measures.length ≤ measuresRoom := MeasureRoom.of_fits hrepr.1
   unfold eval.run_room
   obtain ⟨r, hr, hpost⟩ := spec_imp_exists
     (measures_room_spec (alloc.vec.Vec.len ctx.program.measures))
@@ -71,7 +69,7 @@ theorem run_room_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
 /-- `start_room`: the heap has room for the root places, or the request is more than the indices of
 the machine hold. -/
 theorem start_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    (hrep : CtxRep ctx heap c) (hrepr : c.Representable) :
+    (hrep : CtxRep ctx heap c) (hrepr : c.Fits) :
     ∃ r, eval.start_room ctx heap = ok r ∧
       match r with
       | .Ok _ => heap.cells.val.length ≤ heapRoom
@@ -91,7 +89,7 @@ law, with the root places. -/
 theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
     (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap c heap)
-    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : EvalLaw c E)
+    (hrepr : c.Fits) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : EvalLaw c E)
     {S : Type} {ops : eval.stacks.WorkStack S} (model : WorkModel ops) (stack : S)
     (fresh : eval.stacks.PlaceStack.new = ok (model.view stack)) (active : model.live stack) :
     eval.evaluate_roots ops ctx heap stack ⦃ r => match r.1 with
@@ -109,7 +107,7 @@ theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, 
   have hNum := numsFit_answer hset hE.1 hall
   have hHas := placesInProgram_answer hset hE.1 hall
   have valid := ratesOf_valid (hdet c) hE.1
-  have hmax := usizeMax_of hrepr
+  have hmax : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   unfold eval.evaluate_roots
   obtain ⟨r0, hr0, hpost0⟩ := start_room_spec hrep hrepr
   rw [hr0]
@@ -120,7 +118,7 @@ theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, 
       have h1 := hpost0.2
       have h2 := hinit.1
       have : c.requestCost + c.requestPaths ≤ machineWork c E := by
-        unfold machineWork; omega
+        unfold machineWork answerWork; omega
       omega
     simpa [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
@@ -209,7 +207,7 @@ theorem sweep_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determin
     have h1 := hpost0.2
     have h2 := hinit.1
     have : c.requestCost + c.requestPaths ≤ machineWork c E := by
-      unfold machineWork; omega
+      unfold machineWork answerWork; omega
     omega
   | Ok u =>
     obtain ⟨roots, heap1, psR, hrp, hext, hwf1, hcs1, hlen1, hpsR, ⟨D, hD, order⟩, hiff⟩ :=
@@ -247,7 +245,7 @@ request, of the root places, of the entries and of the places that their values 
 theorem total_run (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
     (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap c heap)
-    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : TotalLaw c E) :
+    (hrepr : c.Fits) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : TotalLaw c E) :
     ∃ r heap', eval.total ctx heap = ok (r, heap') ∧
       match r with
       | .Err s => Stopped (machineWork c E) s
@@ -272,7 +270,7 @@ theorem total_run (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinis
     have h1 := hpost0.2
     have h2 := hinit.1
     have : c.requestCost + c.requestPaths ≤ machineWork c E := by
-      unfold machineWork; omega
+      unfold machineWork answerWork; omega
     omega
   | Ok u =>
     obtain ⟨roots, heap1, psR, hrp, hext, hwf1, hcs1, hlen1, hpsR, ⟨D, hD, order⟩, hiff⟩ :=
@@ -326,7 +324,7 @@ def CheckedRoots {M : Type} (host : eval.storage.Storage M)
     (machine : Execution.Machine) (initial : M) : Prop :=
   ∀ {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry},
     CtxRep ctx heap c → WfCtx ctx heap → InitialHeap c heap →
-    c.Representable → c.δ = δRust → Setup c c.ann → EvalLaw c E →
+    c.Fits → c.δ = δRust → Setup c c.ann → EvalLaw c E →
     eval.try_eval_with_roots host ctx heap initial ⦃ r => match r.1 with
       | .Err reason => Execution.StackStop host machine initial E.length reason ∨
           Stopped (machineWork c E) reason
@@ -366,7 +364,7 @@ theorem CheckedRoots.completes {M : Type} {host : eval.storage.Storage M}
     (room : Execution.StackRoom host machine initial E.length)
     (work : 64 * machineWork c E < 2 ^ Usize.numBits)
     (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap c heap)
-    (hrepr : c.Representable) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : EvalLaw c E) :
+    (hrepr : c.Fits) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : EvalLaw c E) :
     ∃ memo roots h es ps,
       eval.try_eval_with_roots host ctx heap initial = ok (.Ok (memo, roots), h) ∧
       AnswerEnv ctx h c memo es ∧ EvalLaw c es ∧

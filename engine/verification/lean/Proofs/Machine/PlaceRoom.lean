@@ -163,21 +163,32 @@ theorem operand_len_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       | none => rw [hl] at ho1; exact ho1.elim
       | some ts => rw [hl] at ho1; simpa using ho1
 
-/-- The most parts of a key of a definition are fewer than `nameLimit`. -/
-theorem maxKey_lt {P : Program} (h : P.Counted) : P.maxKey < nameLimit := by
+/-- A valid key names distinct members, each counted in the program. -/
+theorem maxKey_lt {c : Ctx} (fit : c.prog.Fits) (setup : Setup c c.ann) :
+    c.prog.maxKey < Usize.max := by
+  have room := fit.items
+  have word := nodeLimit_large
+  have bound := nodeLimit_room.1
   unfold Program.maxKey
-  have key : ∀ l : List Definition, (∀ D ∈ l, D.key.length < nameLimit) →
-      (l.map (·.key.length)).foldr max 0 < nameLimit := by
-    intro l
-    induction l with
-    | nil => intro _; simp [nameLimit]
-    | cons D l ih =>
-      intro hl
-      simp only [List.map_cons, List.foldr_cons]
-      have h1 := hl D List.mem_cons_self
-      have h2 := ih (fun D' hD' => hl D' (List.mem_cons_of_mem _ hD'))
-      exact max_lt h1 h2
-  exact key _ (fun D hD => (h.2.2.2.1 D hD).2.1)
+  suffices ∀ ds : List Definition, ds ⊆ c.prog.definitions →
+      (ds.map (·.key.length)).foldr max 0 < Usize.max from this _ (by simp)
+  intro ds
+  induction ds with
+  | nil => simp; omega
+  | cons D ds ih =>
+    intro sub
+    have mem := sub (List.mem_cons_self (a := D) (l := ds))
+    obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp mem
+    have valid := (setup.planned.htyped.2.2 i D hi).1.2.2.2
+    have keys : D.key ⊆ D.members.map (·.label) := by
+      intro k hk
+      obtain ⟨m,hm⟩ := Option.isSome_iff_exists.mp (valid.2.1 k hk)
+      exact List.mem_map.mpr ⟨m,member_mem_label hm⟩
+    have len := List.Nodup.length_le_of_subset valid.1 keys
+    rw [List.length_map] at len
+    have members : D.members.length ≤ c.prog.memberCount :=
+      List.le_sum_of_mem (List.mem_map.mpr ⟨D,mem,rfl⟩)
+    exact max_lt (show D.key.length < Usize.max by omega) (ih (fun _ hx => sub (List.mem_cons_of_mem _ hx)))
 
 /-- What `rule_room` has checked when it returns. -/
 def RuleRoomOk (es : List Entry) (π : Place) (heap : eval.heap.Heap) : Prop :=
@@ -224,12 +235,10 @@ theorem listed_parts_spec {nodes : List ir.program.Node} {i : Nat} {e : Expr}
 
 /-- The parts of an expression of a program that the functions take are within the items that a step
 can go through. -/
-theorem parts_room {c : Ctx} (h : c.Representable) {e : Expr}
+theorem parts_room {c : Ctx} (h : c.Fits) {e : Expr}
     (hhas : c.prog.HasExpr e ∨ ∃ m u, e = .sizeOf m u) : e.parts.length ≤ stepRoom := by
-  have hmax := Lemma.Link.Meas.dim_usize_max h.1.1
   rcases hhas with h1 | ⟨m, u, rfl⟩
-  · have := (h.1.2.2.1.2.2.2.2.2.2.1 _ h1).1
-    unfold nameLimit at this
+  · have := h.1.parts h1
     omega
   · simp [Expr.parts]
 
@@ -353,8 +362,7 @@ theorem place_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
   have hw : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
   have hm : MemoRep c ctx.program.exprs.nodes.val heap memo es := henv.2.2.2.2.2.1
   have hdup : (es.map (·.place)).Nodup := henv.2.2.2.2.2.2.1.1
-  have hmax := Lemma.Link.Meas.dim_usize_max henv.2.2.1.1.1
-  have hkl : c.prog.maxKey < nameLimit := maxKey_lt henv.2.2.1.1.2.2.1
+  have hkl := maxKey_lt henv.2.2.1.1 henv.2.2.2.2.1
   unfold eval.machine.place_room
   refine spec_bind (rule_room_spec hn hw ⟨hm.1, hm.2.2⟩ hdup hp (parts_room henv.2.2.1 hhas)) ?_
   intro r hr
@@ -455,7 +463,6 @@ theorem place_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
           | some ts => rw [hlw] at ho1; simpa using ho1
         simp only
         have hk1 : key.val + 1 ≤ Usize.max := by
-          unfold nameLimit at hkl
           omega
         refine spec_bind (keys_room_spec n key hk1) ?_
         intro r1 hr1

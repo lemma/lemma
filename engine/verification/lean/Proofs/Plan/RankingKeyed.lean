@@ -75,14 +75,15 @@ theorem rk_check_keyed (hL : Decide.leastType) {P : Program} {A : Annotations}
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} (hin : PlanInputs rp ra P A)
     (hAll : AnnRepAll ra A) {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L)
     (x : Usize) (e' : Expr) (hE : L.e = .unique e' ∨ L.e = .index e')
-    (hx : ExprRep rp.exprs.nodes.val x.val e') (parts : Slice Usize)
+    (hx : ExprRep rp.exprs.nodes.val x.val e') (node : ir.program.Node) (parts : Slice Usize)
+    (view : parts.val.map (·.val) = nodeParts node)
     (hparts : List.Forall₂ (fun (w : Usize) (e : Expr) => ExprRep rp.exprs.nodes.val w.val e)
       parts.val L.e.parts)
     (hlt : ∀ y ∈ parts.val, y.val < item.expr.val)
     (stack : alloc.vec.Vec plan.ranking.Item)
     (hcap : stack.val.length + parts.val.length ≤ Usize.max)
-    (hbn : L.Γ.binders.length < nameLimit) :
-    plan.ranking.check_keyed rp ra item x parts stack ⦃ r =>
+    (hbn : L.Γ.binders.length < nodeLimit) :
+    plan.ranking.check_keyed rp ra item x node stack ⦃ r =>
       RkStep P A rp ra item L stack r ⦄ := by
   unfold plan.ranking.check_keyed
   obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
@@ -101,7 +102,7 @@ theorem rk_check_keyed (hL : Decide.leastType) {P : Program} {A : Annotations}
     have := hparts.length_eq; rw [hep] at this; simpa using this
   by_cases hc : i = 1#usize
   · simp only [hc, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-    have hpush := rk_push_parts_below TypesCloneTy_proof hin.2.2.2.1 item L.a hit.2.2.2.1 parts stack hcap
+    have hpush := rk_push_parts_below TypesCloneTy_proof hin.2.2.2.1 item L.a hit.2.2.2.1 node parts view stack hcap
     step with hpush as ⟨b, st1, hb1, hb2⟩
     by_cases hb : b = true
     · simp only [hb, ↓reduceIte]

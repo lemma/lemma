@@ -25,13 +25,13 @@ def Spot.InProgram (P : Program) : Spot → Prop
 `ranking_reasons` ends and appends reports that stand for exactly the reports of `Reports P A` of the
 kind ranking at the spot, each once. A `rank` report is made only where the evidence fits the root
 expression of the spot (`Spot.RootFits`: `Reason.WalksExpression`), which is also where the typer that
-the walk runs on the operands is bounded (`Annotations.Representable`); there is no premise on the
+the walk runs on the operands is bounded (`Annotations.Fits`); there is no premise on the
 expressions. The caller bounds the reports found so far (a quarter of the indices, so that no `push` overflows). -/
 def Decide.reasonsRanking : Prop :=
   ∀ (d : PlanData) (P : Program) (A : Annotations), PlanRep d P A →
-    P.Representable → Annotations.Representable P A →
+    P.Fits → Annotations.Fits P A → DataRoom d.program d.annotations →
     ∀ (spot : plan.reports.Spot) (s : Spot) (out : alloc.vec.Vec plan.reports.Report),
-      SpotRep spot s → Spot.InProgram P s → out.val.length ≤ Usize.max / 4 →
+      SpotRep spot s → Spot.InProgram P s → out.val.length ≤ Usize.max / 2 →
       ∃ out', plan.reasons.ranking_reasons d.program d.annotations spot out = .ok out' ∧
         ∃ new : List plan.reports.Report, out'.val = out.val ++ new ∧
           (∀ r ∈ new, ∃ x ∈ Reports P A, x.spot = s ∧ x.kind = .ranking ∧ ReportRep r x) ∧

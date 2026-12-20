@@ -238,7 +238,7 @@ structure Env (w : Late.World) (A : Annotations) (ctx : eval.context.Ctx) (heap 
     Prop where
   fam : FamWorld w A
   ann : w.ctx.ann = A
-  rep : w.ctx.Representable
+  rep : w.ctx.Fits
   delta : w.ctx.δ = δRust
   ctxRep : CtxRep ctx heap w.ctx
   wf : WfCtx ctx heap
@@ -259,7 +259,7 @@ theorem Env.core {ctx : eval.context.Ctx} {heap : eval.heap.Heap} (E : Env w A c
     {memo : eval.outcome.Memo} {es : List Entry}
     (h : MetMemo w A ctx.program.exprs.nodes.val heap memo es) :
     StepEnvCore ctx heap w.ctx memo es :=
-  ⟨E.ctxRep, E.wf, .of_representable E.rep, E.delta, E.ann ▸ E.fam.hyp.setup, h.rep, h.memoOk⟩
+  ⟨E.ctxRep, E.wf, .of_fits E.rep, E.delta, E.ann ▸ E.fam.hyp.setup, h.rep, h.memoOk⟩
 
 /-- A place met has no number and no size. -/
 theorem MetPlace.no_lit {c : Ctx} {ρ : Place} (h : MetPlace c ρ) :
@@ -300,7 +300,7 @@ theorem extend_le (c : Ctx) (N : Memo) : N.Le (extend c N) := fun _ _ h => exten
 /-! ## One round -/
 
 /-- The side conditions of the rule of a place met. -/
-theorem met_side (F : FamWorld w A) (hrep : w.ctx.Representable) {nodes : List ir.program.Node}
+theorem met_side (F : FamWorld w A) (hrep : w.ctx.Fits) {nodes : List ir.program.Node}
     {heap : eval.heap.Heap} {memo : eval.outcome.Memo} {es : List Entry}
     (h : MetMemo w A nodes heap memo es) (hcs : CellsSmall heap) {π : Place}
     (hm : MetPlace w.ctx π) (hg : Late.GoodP w A π) (hroom : RuleRoomOk es π heap)
@@ -313,7 +313,7 @@ theorem met_side (F : FamWorld w A) (hrep : w.ctx.Representable) {nodes : List i
     rcases hm with ⟨_, _, _, he⟩ | ⟨_, _, he, -⟩ <;> rw [he] <;> simp
   have hroom0 : RuleRoomOk [] π heap := ⟨hroom.1, Nat.zero_le _, fun a b hab => by
     rcases hm with ⟨_, _, _, he⟩ | ⟨_, _, he, -⟩ <;> rw [he] at hab <;> cases hab⟩
-  have S0 := stepSide_witnesses F (.of_representable hrep) (R := fun _ => ⟨ARep.empty, [], [], [], false⟩) (m := .pass)
+  have S0 := stepSide_witnesses F (.of_fits hrep) (R := fun _ => ⟨ARep.empty, [], [], [], false⟩) (m := .pass)
     (rs := []) (M := Memo.ofEntries []) (by intro ρ hρ; cases hρ) (by intro ρ x hx; cases hx)
     (by intro ρ hρ; cases hρ) (by intro ρ hρ; cases hρ) hg (fun h => by cases h)
     (cost_of_rule_room hr0 hcs hrep hroom0 hhas) (sideRaw_of_ne hnk)
@@ -476,7 +476,7 @@ theorem follow_round_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu 
   have E1 := E.mono hext1 hw1 hcs1
   have hM1 := hM.mono hext1
   have hN1 : NInv ctx w.ctx heap1 (Memo.ofEntries es) self1 :=
-    ⟨⟨ps1, hI1⟩, ⟨qs1, As1, hF1⟩, hF1.length_le hw1 (StepInput.of_representable E.rep).2.2.1⟩
+    ⟨⟨ps1, hI1⟩, ⟨qs1, As1, hF1⟩, hF1.length_le hw1 (StepInput.of_fits E.rep).2.2.1⟩
   rw [hkv, bind_ok]
   simp only [uncurry_apply_pair]
   cases r2 with

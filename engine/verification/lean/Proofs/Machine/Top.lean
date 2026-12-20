@@ -15,13 +15,6 @@ namespace Lemma.Machine
 
 open Lemma.Link Lemma.Link.Lists Lemma.Ir
 
-/-- On a 64-bit platform, which a representable program says it is. -/
-theorem usizeMax_of {c : Ctx} (hc : c.Representable) : Usize.max = 2 ^ 64 - 1 := by
-  have h64 : System.Platform.numBits = 64 := hc.1.1
-  have hb : Usize.max = 2 ^ System.Platform.numBits - 1 := by
-    simp [Usize.max, UScalarTy.numBits, Usize.numBits]
-  rw [hb, h64]
-
 /-- A memo stands for one list of entries: the places and the outcomes are those of the memo, and
 the reads of an entry are those that its rule gives on the entries before it (`Step.det`). -/
 theorem memoRep_fun {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap.Heap}

@@ -4,10 +4,9 @@ public import Proofs.Sites.U9SiteDefs
 public import Proofs.Encode.New
 
 /-! The table of applications of a context whose tables agree with the program (`ApplicationsRep`)
-has fewer than `2^64` entries (each entry is a pair of a definition and a node its roots reach, at
-most `2^28` per root by `SearchOk`, and the roots are at most the nodes of the annotations at their
-spots, `Annotations.Representable`), and the members of the program are at most those nodes; so a
-context of a representable program has what `unit_vectors` needs (`VEnv`, `vEnv_of_ctx`). -/
+has no more entries than the nodes of the evidence at its spots (each entry is a pair of a definition
+and a node its roots reach), and neither has the program more members; so a context of an accepted
+program that the machine has room for has what `unit_vectors` needs (`VEnv`, `vEnv_of_ctx`). -/
 
 @[expose] public section
 
@@ -99,40 +98,26 @@ theorem app_entries_le (rp : ir.program.Program) (t : eval.context.Tables)
   have := (List.subperm_of_subset hnd hsub).length_le
   simpa using this
 
-/-- The pairs reached are fewer than `2^32` for each root (`SearchOk`). -/
-theorem reachPairs_le {rp : ir.program.Program} (hok : SearchOk rp) :
-    (reachPairs rp).length ≤ (2 ^ 32 - 1) * (rp.definitions.val.map fun D => (defRoots D).length).sum := by
-  unfold reachPairs
-  rw [List.length_flatMap]
-  have h1 : ∀ d ∈ List.range rp.definitions.val.length,
-      (((List.range rp.exprs.nodes.val.length).filter fun e =>
-        decide (Reached rp.exprs.nodes.val (rootsAt rp d) e)).map fun e => (d, e)).length ≤
-      (2 ^ 32 - 1) * (((rp.definitions.val[d]?).map fun D => (defRoots D).length).getD 0) := by
-    intro d hd
-    have hdl : d < rp.definitions.val.length := List.mem_range.mp hd
-    rw [List.length_map, length_filter_sum]
-    have hr : rootsAt rp d = defRoots rp.definitions.val[d] := by
-      simp [rootsAt, List.getElem?_eq_getElem hdl]
-    rw [hr, List.getElem?_eq_getElem hdl]
-    exact reachedCount_le_roots hok (List.getElem_mem hdl)
-  have h2 := List.sum_le_sum h1
-  rw [List.sum_map_mul_left, sum_map_range_getD] at h2
-  simpa using h2
+/-- The pairs are the nodes that the roots of each definition reach, summed. -/
+theorem reachPairs_length (rp : ir.program.Program) :
+    (reachPairs rp).length = prefixCount rp rp.definitions.val.length := by
+  unfold reachPairs prefixCount
+  rw [List.length_flatMap, List.take_length]
+  congr 1
+  apply List.ext_getElem (by simp)
+  intro d h1 h2
+  have hd : d < rp.definitions.val.length := by simpa using h1
+  simp only [List.getElem_map, List.getElem_range, List.length_map, length_filter_sum]
+  simp [rootsAt, List.getElem?_eq_getElem hd, reachedCount]
 
-/-- **The table of applications of a context of a plan has fewer than `2^64` entries.** -/
-theorem app_entries_lt {rp : ir.program.Program} {t : eval.context.Tables} {P : Program}
-    {A : Annotations} (hprog : ProgramRep rp P) (hw : WfExprs rp.exprs.nodes.val)
-    (hP : P.Representable) (hA : Annotations.Representable P A) (h : ApplicationsRep rp t) :
-    t.application_of.entries.val.length ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) := by
-  have hok := Encode.searchOk_of hprog hw hP A
+/-- **The table of applications of a context of a plan has no more entries than the nodes of its
+evidence.** -/
+theorem app_entries_le_spotNodes {rp : ir.program.Program} {t : eval.context.Tables} {P : Program}
+    {A : Annotations} (hprog : ProgramRep rp P) (hshaped : Shaped P A) (h : ApplicationsRep rp t) :
+    t.application_of.entries.val.length ≤ Annotations.spotNodes P A := by
   have h1 := app_entries_le rp t h
-  have h2 := reachPairs_le hok
-  have h3 := roots_le_spotNodes hprog A
-  have h4 := hA.2.1
-  unfold nameLimit at h4
-  have : (2 ^ 32 - 1) * (rp.definitions.val.map fun D => (defRoots D).length).sum ≤
-      (2 ^ 32 - 1) * 4294967295 := Nat.mul_le_mul_left _ (by omega)
-  omega
+  rw [reachPairs_length] at h1
+  exact h1.trans (prefixCount_le_spotNodes hprog hshaped)
 
 /-- The members of the definitions together are fewer than the nodes of the trees of the
 annotations at the spots: every member has a tree of at least one node. -/
@@ -157,19 +142,18 @@ theorem memBefore_le_spotNodes (P : Program) (A : Annotations) :
 theorem vEnv_of_ctx {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
     (hprog : ProgramRep ctx.program P) (hwp : WfProgram ctx.program) (hann : AnnRep ctx.annotations P A)
     (hwa : WfAnnotations ctx.annotations) (hT : TablesRep ctx.program ctx.annotations ctx.tables)
-    (hP : P.Representable) (hA : Annotations.Representable P A) : VEnv ctx P A := by
-  have hn := app_entries_lt hprog hwp.1 hP hA hT.2.2.2.2.1
+    (hP : P.Fits) (hA : Annotations.Fits P A) (hshaped : Shaped P A) : VEnv ctx P A := by
+  have hn := app_entries_le_spotNodes hprog hshaped hT.2.2.2.2.1
   have hm := memBefore_le_spotNodes P A
   have hs := hA.2.1
-  have hmax := Lemma.Link.Meas.dim_usize_max hP.1
-  unfold nameLimit at hs
+  have hroom := nodeLimit_room.1
   exact ⟨hprog, hP, hann, hwa, hT, appAgree_of ctx hprog hwp.1 hT, by omega⟩
 
 /-- **The context of a heap that stands for `c` has what `unit_vectors` needs** (`VEnv`) when `c`
 is representable. -/
 theorem vEnv_of_rep {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    (hctx : CtxRep ctx heap c) (hwc : WfCtx ctx heap) (hrep : c.Representable) :
-    VEnv ctx c.prog c.ann :=
-  vEnv_of_ctx hctx.1 hwc.1 hctx.2.1 hwc.2.1 hwc.2.2.2.2 hrep.1 hrep.2.1
+    (hctx : CtxRep ctx heap c) (hwc : WfCtx ctx heap) (hrep : c.Fits)
+    (hshaped : Shaped c.prog c.ann) : VEnv ctx c.prog c.ann :=
+  vEnv_of_ctx hctx.1 hwc.1 hctx.2.1 hwc.2.1 hwc.2.2.2.2 hrep.1 hrep.2.1 hshaped
 
 end Lemma.Link.RoomUnit

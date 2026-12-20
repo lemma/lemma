@@ -16,7 +16,7 @@
 
 use crate::ir::program::Program;
 use crate::ir::syntax::{same_ty, Elem, Ty};
-use crate::plan::occurrences::{body_op, node_parts};
+use crate::plan::occurrences::{body_op, part, part_len};
 use crate::plan::types::{clone_elem, clone_ty, elem_wf, ty_sub, ty_wf};
 
 /// A scope (`Scope`): the current definition and the types of the binders in scope, the nearest
@@ -33,12 +33,12 @@ struct ScopeNode {
     ty: Ty,
 }
 
-/// An expression that is being typed: its scope, its parts, and the least types found for its
+/// An expression that is being typed: its scope, its operand count, and the least types found for its
 /// parts so far.
 struct Frame {
     expr: usize,
     scope: usize,
-    parts: Vec<usize>,
+    parts: usize,
     kids: Vec<Ty>,
     failed: bool,
 }
@@ -163,7 +163,7 @@ impl Typer {
         Frame {
             expr,
             scope,
-            parts: node_parts(&program.exprs.nodes[expr]),
+            parts: part_len(&program.exprs.nodes[expr]),
             kids: Vec::new(),
             failed: false,
         }
@@ -263,7 +263,8 @@ impl Typer {
             return Step::Done(None);
         }
         let stage = f.kids.len();
-        match body_op(&program.exprs.nodes[f.expr]) {
+        let node = &program.exprs.nodes[f.expr];
+        match body_op(node) {
             Some((l, b)) => {
                 if stage == 0 {
                     Step::Eval(l, f.scope)
@@ -280,8 +281,8 @@ impl Typer {
                 }
             }
             None => {
-                if stage < f.parts.len() {
-                    Step::Eval(f.parts[stage], f.scope)
+                if stage < f.parts {
+                    Step::Eval(part(node, stage), f.scope)
                 } else {
                     Step::Done(self.combine(program, f.expr, f.scope, &f.kids))
                 }

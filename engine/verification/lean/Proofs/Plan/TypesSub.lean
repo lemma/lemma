@@ -85,7 +85,7 @@ theorem Tt_elem_sub {a b : ir.syntax.Elem} {E F : Elem} (ha : ElemRep a E) (hb :
     cases E <;> simp only [ElemRep] at ha
     cases F <;> simp only [ElemRep] at hb
     simp only [plan.types.elem_sub]
-    exact PremSpec_of_decides (TypesContains_proof y _ d _ hb ha)
+    exact PremSpec_of_decides (TypesContains_proof y _ d _ hb ⟨ha.1, lt_of_lt_of_le ha.2 nodeLimit_room.2⟩)
   push Not at hi hr
   rw [Tt_elem_sub_same a b (fun x y h => hi x y h.1 h.2) (fun d y h => hr d y h.1 h.2)]
   refine spec_mono (Tt_same_elem a b) ?_

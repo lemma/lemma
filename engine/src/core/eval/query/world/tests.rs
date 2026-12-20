@@ -112,6 +112,7 @@ fn prepared(exprs: Exprs, definitions: Vec<Definition>, annotations: Annotations
         },
         annotations,
     )
+    .expect("BUG: the machine has room for the program")
 }
 
 fn num(e: &mut Exprs, n: i64) -> usize {

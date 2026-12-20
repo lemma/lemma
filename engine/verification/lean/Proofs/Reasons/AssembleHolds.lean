@@ -56,9 +56,7 @@ theorem holds_program_spec {rp ra P A sh} (E : Env rp ra P A sh)
   cases k with
   | Scope =>
     simp only [plan.holds_program]
-    obtain ⟨b, hb, hbi⟩ := E.hy.acyclic rp ra P A (alloc.vec.Vec.deref sh.facts.applications) E.hin
-      (by simpa using E.hsh.apps)
-    exact ⟨b, hb, by simpa [rejectionIr, Spot.Holds] using hbi⟩
+    exact ⟨sh.facts.acyclic, rfl, by simpa [rejectionIr, Spot.Holds] using E.hsh.acyclic⟩
   | Ranking =>
     simp only [plan.holds_program]
     exact ⟨true, rfl, by simp [rejectionIr, Spot.Holds]⟩

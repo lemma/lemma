@@ -27,7 +27,7 @@ theorem gvCtxAgree {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   exact ⟨hprog, hT, hplan.hshaped, hplan.hscope.1, Encode.partsBelow_of_wf hwp.1⟩
 
 /-- The label of a member of the program is a name. -/
-theorem gvOwner_name {c : Ctx} (hP : c.prog.Encodable) {d : Nat} {l : Nat} {D : Definition}
+theorem gvOwner_name {c : Ctx} (hP : c.prog.Representable) {d : Nat} {l : Nat} {D : Definition}
     (hD : c.prog.definitions[d]? = some D) {r : Option Nat × Expr × Ann}
     (hr : r ∈ D.rootsOf c.ann d) (hl : r.1 = some l) : l < nameLimit := by
   have hDm : D ∈ c.prog.definitions := List.mem_of_getElem? hD
@@ -53,7 +53,7 @@ theorem gvApplication_proof : GvApplication := by
     obtain ⟨o, e⟩ := p
     obtain ⟨l, x, hx, hev, hl⟩ := hs o e rfl
     refine ⟨l, x, ?_, hx, hev⟩
-    have hP : c.prog.Encodable := h.2.2.1.1
+    have hP : c.prog.Representable := h.2.2.1.1
     cases o with
     | none => simp only [Option.map_none] at hl; subst hl; trivial
     | some u =>

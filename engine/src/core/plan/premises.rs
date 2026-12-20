@@ -2,13 +2,16 @@
 //! `Program.SizeOk`, and what they read of the applications of a program (`Program.OpenTo`,
 //! `Program.RequestRows`, `Program.RequestMakes`).
 
+use crate::eval::storage::{reserve, Stop, Storage};
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{MeasureDecl, Node, Program};
 use crate::ir::syntax::{Elem, Meas, Op, Ty};
 use crate::math::rationals;
 use crate::plan::measures::{dim, find_member};
-use crate::plan::occurrences::{applications, argument_labels, occurrences, Application};
-use crate::plan::scope::sealed;
+use crate::plan::occurrences::{
+    applications, arguments_of, labels_of_arguments, occurrences, Application, Direct,
+};
+use crate::plan::scope::{sealed, EdgeBuffer};
 use crate::plan::types::{contains, inst_defs, ty_wf};
 use crate::plan::typing::{Scope, Typer};
 use crate::plan::{member_ann, size_ann};
@@ -25,6 +28,7 @@ pub fn program_root_ok(program: &Program) -> bool {
 pub struct Facts {
     pub applications: Vec<Application>,
     pub sealed: Vec<bool>,
+    pub acyclic: bool,
     labels: Vec<Vec<usize>>,
     open: Vec<Vec<bool>>,
 }
@@ -113,42 +117,134 @@ fn open_pass(program: &Program, open: &mut [Vec<bool>]) -> bool {
     changed
 }
 
+/// A fresh table or row. An empty row never requests storage.
+pub(super) trait TableBuffer<T> {
+    fn fresh(&mut self, count: usize) -> Result<Vec<T>, Stop>;
+}
+
+impl<T> TableBuffer<T> for Direct {
+    fn fresh(&mut self, _: usize) -> Result<Vec<T>, Stop> {
+        Ok(Vec::new())
+    }
+}
+
+impl<T, M: Storage> TableBuffer<T> for M {
+    fn fresh(&mut self, count: usize) -> Result<Vec<T>, Stop> {
+        let mut row = Vec::new();
+        reserve(self, &mut row, count)?;
+        Ok(row)
+    }
+}
+
+fn label_table<M: TableBuffer<Vec<usize>> + TableBuffer<usize>>(
+    program: &Program,
+    apps: &[Application],
+    host: &mut M,
+) -> Result<Vec<Vec<usize>>, Stop> {
+    let labels = host.fresh(apps.len())?;
+    label_rows(program, apps, labels, host)
+}
+
+fn label_rows<M: TableBuffer<usize>>(
+    program: &Program,
+    apps: &[Application],
+    mut labels: Vec<Vec<usize>>,
+    host: &mut M,
+) -> Result<Vec<Vec<usize>>, Stop> {
+    let mut a = 0;
+    while a < apps.len() {
+        let args = arguments_of(program, &apps[a]);
+        let row = host.fresh(args.len())?;
+        labels.push(labels_of_arguments(args, row));
+        a += 1;
+    }
+    Ok(labels)
+}
+
+fn open_table<M: TableBuffer<Vec<bool>> + TableBuffer<bool>>(
+    program: &Program,
+    apps: &[Application],
+    labels: &[Vec<usize>],
+    host: &mut M,
+) -> Result<Vec<Vec<bool>>, Stop> {
+    let open = host.fresh(program.definitions.len())?;
+    open_rows(program, apps, labels, open, host)
+}
+
+fn open_rows<M: TableBuffer<bool>>(
+    program: &Program,
+    apps: &[Application],
+    labels: &[Vec<usize>],
+    mut open: Vec<Vec<bool>>,
+    host: &mut M,
+) -> Result<Vec<Vec<bool>>, Stop> {
+    let mut d = 0;
+    while d < program.definitions.len() {
+        let mut flags = host.fresh(program.definitions[d].members.len())?;
+        let mut m = 0;
+        while m < program.definitions[d].members.len() {
+            let label = program.definitions[d].members[m].label;
+            flags.push(
+                is_given_member(program, d, m) && open_directly(program, apps, labels, d, label),
+            );
+            m += 1;
+        }
+        open.push(flags);
+        d += 1;
+    }
+    Ok(open)
+}
+
 impl Facts {
     /// `Program.applications`, `Program.Sealed` of every definition (`sealed`) and `Program.OpenTo`,
     /// the latter as the least fixed point of its three constructors over the members with a
     /// `given`, the only members it is asked of.
     pub fn new(program: &Program, annotations: &Annotations) -> Facts {
-        let apps = applications(program, annotations);
-        let mut labels = Vec::new();
-        let mut a = 0;
-        while a < apps.len() {
-            labels.push(argument_labels(program, &apps[a]));
-            a += 1;
+        Self::from_applications(program, applications(program, annotations))
+    }
+
+    pub(super) fn from_applications(program: &Program, apps: Vec<Application>) -> Facts {
+        match Self::build(program, apps, &mut Direct) {
+            Ok(facts) => facts,
+            Err(_) => panic!("BUG: direct table construction cannot refuse storage"),
         }
-        let mut open: Vec<Vec<bool>> = Vec::new();
-        let mut d = 0;
-        while d < program.definitions.len() {
-            let mut flags = Vec::new();
-            let mut m = 0;
-            while m < program.definitions[d].members.len() {
-                let label = program.definitions[d].members[m].label;
-                flags.push(
-                    is_given_member(program, d, m)
-                        && open_directly(program, &apps, &labels, d, label),
-                );
-                m += 1;
-            }
-            open.push(flags);
-            d += 1;
-        }
+    }
+
+    pub(super) fn build<
+        M: TableBuffer<Vec<usize>>
+            + TableBuffer<usize>
+            + TableBuffer<Vec<bool>>
+            + TableBuffer<bool>
+            + EdgeBuffer,
+    >(
+        program: &Program,
+        apps: Vec<Application>,
+        host: &mut M,
+    ) -> Result<Facts, Stop> {
+        let labels = label_table(program, &apps, host)?;
+        let open = open_table(program, &apps, &labels, host)?;
+        let (sealed, acyclic) = sealed(program, &apps, host)?;
+        Ok(Self::from_tables(
+            program, apps, labels, open, sealed, acyclic,
+        ))
+    }
+
+    fn from_tables(
+        program: &Program,
+        apps: Vec<Application>,
+        labels: Vec<Vec<usize>>,
+        mut open: Vec<Vec<bool>>,
+        sealed: Vec<bool>,
+        acyclic: bool,
+    ) -> Facts {
         let mut changed = true;
         while changed {
             changed = open_pass(program, &mut open);
         }
-        let sealed = sealed(program, &apps);
         Facts {
             applications: apps,
             sealed,
+            acyclic,
             labels,
             open,
         }

@@ -320,7 +320,7 @@ theorem innermost_misfit_spec {rp : ir.program.Program} {ra : ir.annotations.Ann
   have hpl : e.parts.length ≤ Usize.max := hasExpr_parts_le hin.2.2.2.2.1 hHE
   have hPR := ExprRep.parts_rep hE hn
   have hnl : (nodeParts n).length ≤ Usize.max := by rw [hPR.length_eq]; exact hpl
-  obtain ⟨vp, hvp, hids⟩ := node_parts_ids n hnl
+  obtain ⟨vp, hvp, hids⟩ := operand_view n hnl
   have hrel := forall₂_ids_parts hids hPR
   have hvl : vp.val.length = e.parts.length := hrel.length_eq
   rw [hvp]

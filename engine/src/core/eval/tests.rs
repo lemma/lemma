@@ -285,7 +285,7 @@ fn agrees_with_search(prepared: &Prepared) {
 /// What the contexts of a program share, whose lookups are checked against the searches they
 /// replace.
 fn prepare(p: Program, a: Annotations) -> Prepared {
-    let prepared = Prepared::new(p, a);
+    let prepared = Prepared::new(p, a).expect("BUG: the machine has room for the program");
     agrees_with_search(&prepared);
     prepared
 }
@@ -1445,13 +1445,14 @@ fn an_index_whose_keys_all_conflict_over_many_rows_plans_and_runs() {
         sizes: Vec::new(),
         unit_ranks: Vec::new(),
     };
-    match plan(&p, &annotations) {
+    match plan(&p, &annotations).expect("BUG: the machine has room for the program") {
         Ok(()) => {}
         Err(found) => panic!("not planned: {} reports", found.len()),
     }
     // the tables of the context are not checked against the searches they replace, which take
     // time cubic in the number of rows
-    let prepared = Prepared::new(p, annotations);
+    let prepared =
+        Prepared::new(p, annotations).expect("BUG: the machine has room for the program");
     let request = Request::new();
     let ctx = Ctx::new(&prepared, &request);
     let (mut heap, memo) = run(ctx);

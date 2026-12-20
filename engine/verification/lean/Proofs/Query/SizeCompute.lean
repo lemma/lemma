@@ -59,7 +59,7 @@ macro "compute_err" g:term:max hg:term:max d:term:max hd:term:max z:term:max y:t
 
 set_option maxHeartbeats 8000000 in
 /-- **`World::compute`** at a made place whose finished places are made. -/
-theorem compute_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t)

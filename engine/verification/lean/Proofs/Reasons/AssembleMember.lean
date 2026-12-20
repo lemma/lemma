@@ -74,7 +74,7 @@ theorem holds_member_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
     ∃ b, plan.holds_member rp ra sh d l k = ok b ∧
       (b = true ↔ Spot.Holds P A (rejectionIr k) (Spot.member dl ll)) := by
   have hin := E.hin
-  obtain ⟨hprog, hwp, hann, hwa, hrep, harep⟩ := hin
+  obtain ⟨hprog, hwp, hann, hwa, hrep, harep, -⟩ := hin
   obtain ⟨hml, hmmem⟩ := member_label D ll m hm
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hprog hd hD
   unfold plan.holds_member

@@ -272,7 +272,7 @@ theorem supplied_outcomes_spec {ctx : eval.context.Ctx} {w : Late.World} (hE : R
               ok d0 := Lemma.Machine.scan_vec_index_ok _ _ _ (by rw [hd0]; rfl)
           simp only [h1, ↓reduceIte, hidx, bind_ok]
           have hids : ids ds = [d0.val] := by simp [ids, hd0]
-          refine some_case d0 d0.val ⟨rfl, hsr.2.1 _ (by rw [hids]; simp)⟩ (Or.inl ?_)
+          refine some_case d0 d0.val ⟨rfl, (hsr.2.1 d0.val (by rw [hids]; simp)).trans_le nodeLimit_room.2⟩ (Or.inl ?_)
           rw [hs, (setRep_singleton hsr d0.val).mpr hids]
         · simp only [h1, ↓reduceIte, bind_ok]
           refine none_case (notRows (fun e h => ?_) (fun e h => by rw [hs] at h; cases h))
@@ -288,7 +288,7 @@ theorem supplied_outcomes_spec {ctx : eval.context.Ctx} {w : Late.World} (hE : R
         obtain ⟨e, hs, hde⟩ : ∃ e, m.ty = .list (.row e) ∧ NatRep d e := by
           rcases hmt : m.ty with f | f | f <;> rw [hmt] at hty <;> try exact hty.elim
           cases f <;> try exact hty.elim
-          exact ⟨_, rfl, hty⟩
+          exact ⟨_, rfl, hty.1, hty.2.trans_le nodeLimit_room.2⟩
         exact some_case d e hde (Or.inr hs)
       | _ =>
         simp only [bind_ok]

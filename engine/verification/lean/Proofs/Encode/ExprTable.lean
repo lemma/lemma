@@ -44,17 +44,21 @@ theorem exists_exprs (P : Program) (hC : P.Counted) :
       exact List.mem_filter.mpr ⟨h0 e h, by simpa using h⟩
 
 open Classical in
-/-- The table of the expressions of a program: well formed, and it represents each of them. -/
+/-- The table of the expressions of a program: well formed, it represents each of them, and
+each of its nodes represents one of them. -/
 theorem exists_exprTable (P : Program) (hN : P.Named) (hC : P.Counted)
-    (hw : measureLimit = nameLimit) :
+    (hw : LabelRoom P.largest) :
     ∃ (nodes : List ir.program.Node) (f : Expr → Usize), nodes.length < nameLimit ∧ WfExprs nodes ∧
-      ∀ e, P.HasExpr e → ExprRep nodes (f e).val e := by
+      (∀ e, P.HasExpr e → ExprRep nodes (f e).val e) ∧
+      ∀ i < nodes.length, ∃ e, ExprRep nodes i e ∧ P.HasExpr e := by
   obtain ⟨es, idx, hnd, hlen, hmem, hget, hix, hord⟩ := exists_exprs P hC
   let f : Expr → Usize := fun p => uz (idx p)
   let nodes : List ir.program.Node := es.map (enc f)
   have hgood : ∀ e ∈ es, Good e := fun e he =>
     ⟨hN.2.2.2 e ((hmem e).mp he), hC.2.2.2.2.2.2.1 e ((hmem e).mp he),
       length_le_max (hC.2.2.2.2.2.2.1 e ((hmem e).mp he)).1⟩
+  have hbelow : ∀ e ∈ es, e.Below P.largest := fun e he =>
+    (Program.largest_spec hC).2.2 e ((hmem e).mp he)
   have hidx : ∀ p ∈ es, idx p < es.length := fun p hp => (hget p hp).1
   have hfval : ∀ p ∈ es, (f p).val = idx p := fun p hp =>
     uz_val (lt_trans (hidx p hp) hlen)
@@ -72,7 +76,8 @@ theorem exists_exprTable (P : Program) (hN : P.Named) (hC : P.Counted)
     induction i using Nat.strong_induction_on with
     | _ i ih =>
       intro hi
-      refine rep_case nodes f i es[i] (hgood _ (List.getElem_mem hi)) (hnode i hi) ?_ hw
+      refine rep_case nodes f i es[i] (hgood _ (List.getElem_mem hi)) (hnode i hi) ?_
+        (hbelow _ (List.getElem_mem hi)) hw
       intro p hp
       obtain ⟨hpm, hlt⟩ := hord' i hi p hp
       rw [hfval p hpm]
@@ -83,13 +88,14 @@ theorem exists_exprTable (P : Program) (hN : P.Named) (hC : P.Counted)
     induction i using Nat.strong_induction_on with
     | _ i ih =>
       intro hi e' hr
-      refine fun_case nodes f i es[i] e' (hgood _ (List.getElem_mem hi)) (hnode i hi) ?_ hr hw
+      refine fun_case nodes f i es[i] e' (hgood _ (List.getElem_mem hi)) (hnode i hi) ?_ hr
+        (hbelow _ (List.getElem_mem hi)) hw
       intro p hp y hy
       obtain ⟨hpm, hlt⟩ := hord' i hi p hp
       rw [hfval p hpm] at hy
       have h2 := ih (idx p) hlt (hidx p hpm) y hy
       rwa [(hget p hpm).2] at h2
-  refine ⟨nodes, f, by simpa [nodes] using hlen, ⟨?_, ?_, ?_⟩, ?_⟩
+  refine ⟨nodes, f, by simpa [nodes] using hlen, ⟨?_, ?_, ?_⟩, ?_, ?_⟩
   · intro i n hn j hj
     have hi : i < es.length := by
       by_contra hcon
@@ -134,5 +140,8 @@ theorem exists_exprTable (P : Program) (hN : P.Named) (hC : P.Counted)
     rw [hfval e hm]
     have h2 := hR (idx e) (hidx e hm)
     rwa [(hget e hm).2] at h2
+  · intro i hi
+    have hi' : i < es.length := by simpa [nodes] using hi
+    exact ⟨es[i], hR i hi', (hmem _).mp (List.getElem_mem hi')⟩
 
 end Lemma.Link.Encode

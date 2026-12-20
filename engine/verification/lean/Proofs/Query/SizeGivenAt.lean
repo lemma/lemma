@@ -229,7 +229,7 @@ theorem given_tail_size (hS : Stage c w) (hs : Seen w w₀ c.ann S)
   all_goals size_end
 
 /-- **`World::given_rules`**. -/
-theorem given_rules_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem given_rules_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S))
     (A : At nodes c w R E id.val π pi wd heap ps) (hmd : Late.MadeP w c.ann S π)
     (hfit : WorldEnsure.Fit heap 0) {step rep : eval.query.table.Rep} {D0 B0 : ARep}

@@ -66,7 +66,7 @@ theorem holds_row_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
     ∃ b, plan.holds_row rp ra sealed (d, m, u, t, r) k = ok b ∧
       (b = true ↔ RowHolds P A dl ml ul T R (rejectionIr k)) := by
   have hin := E.hin
-  obtain ⟨hprog, hwp, hann, hwa, hrep, harep⟩ := hin
+  obtain ⟨hprog, hwp, hann, hwa, hrep, harep, -⟩ := hin
   have hTmem : T ∈ D.tables := List.mem_of_getElem? hT
   have hRmem : R ∈ T.rows := List.mem_of_getElem? hR
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hprog hd hD

@@ -158,7 +158,7 @@ theorem Ids.pop {stack stack' : alloc.vec.Vec Usize} {π : Place} {st : List Pla
   | cons _ h => exact h
 
 /-- **`must_step`**: the round goes on, and is further or has a shorter stack. -/
-theorem must_step_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
+theorem must_step_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
     (hZ : SzEnv Z nodes c dp)
     {stack : alloc.vec.Vec Usize} {st act : List Place}
     (I : RInv Z nodes c dp π₀ S0 S ms W heap ps stack st act) (hne : st ≠ []) :
@@ -423,7 +423,7 @@ structure REnd (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp :
   made : ∀ σ, S σ ≠ Set.univ → InG Z σ
 
 /-- **`must_round`** from a state in which no place has its set or is under way. -/
-theorem must_round_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
+theorem must_round_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
     (hZ : SzEnv Z nodes c dp)
     (I : Rnd Z nodes c dp S0 S ms W heap ps) (hw : ∀ σ, ¬ Wait ms ps σ) (hf : ∀ σ, ¬ Fin ms ps σ)
     {id0 : Usize} (hi : ps[id0.val]? = some π₀) (hg : Gd c dp π₀) (hs : Sorted π₀.frame)
@@ -633,7 +633,7 @@ theorem known_le (M : MState ms heap ps S) :
     _ ≤ ps.length := ps.toFinset_card_le
 
 /-- **The rounds of `must`**, after the first: at their end the entry place has the keys of `Must`. -/
-theorem must_loop_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
+theorem must_loop_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
     (hZ : SzEnv Z nodes c dp)
     (I : REnd Z nodes c dp π₀ S0 S ms W heap ps) {id0 : Usize} (hi : ps[id0.val]? = some π₀)
     (hg : Gd c dp π₀) (hs : Sorted π₀.frame) (hm : InG Z π₀) :
@@ -708,7 +708,7 @@ theorem must_loop_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRu
       exact mustGood_keys hK (by rw [hv]; simp [alloc.vec.Vec.deref])
 
 /-- **`must`** from a world whose table is settled, at a good place. -/
-theorem must_core (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
+theorem must_core (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
     (hZ : SzEnv Z nodes c dp) (hm : InG Z π₀)
     (hW : WState Z nodes c dp W heap ps) (hk : W.kind = .Accepting) {place : eval.outcome.Place}
     (hp : PlaceRep nodes heap place π₀) (hg : Gd c dp π₀) (hs : Sorted π₀.frame) :

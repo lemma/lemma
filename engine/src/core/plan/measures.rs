@@ -421,7 +421,8 @@ pub fn comb_dim(program: &Program, fs: &[(usize, i64)]) -> Option<Vec<(usize, i6
     narrow_dim(&comb_dim_wide(program, fs))
 }
 
-/// `Relation.TransGen P.MadeOf i i`: a measure is declared from itself through others.
+/// `Relation.TransGen P.MadeOf i i`: a measure is declared from itself through others. A name that no
+/// measure of the program has is made of nothing, so the queue holds measures of the program only.
 pub(super) fn made_of_itself(program: &Program, i: usize) -> bool {
     let mut seen: Vec<usize> = Vec::new();
     let mut queue = single(i);
@@ -433,7 +434,7 @@ pub(super) fn made_of_itself(program: &Program, i: usize) -> bool {
             let f = factor_measure(program, queue[q], j);
             if f == i {
                 found = true;
-            } else if !contains(&seen, f) {
+            } else if f < program.measures.len() && !contains(&seen, f) {
                 seen.push(f);
                 queue.push(f);
             }

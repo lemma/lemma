@@ -51,7 +51,7 @@ theorem tm_least (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.A
     rintro f ⟨hfe, hfs, hfk, hff, hf⟩
     have hnew : (alloc.vec.Vec.new plan.typing.Frame).val = [] := by simp
     refine Spec'.bind (Spec'.push (alloc.vec.Vec.new plan.typing.Frame) f
-      (by rw [hnew]; have := hctx.big; simp; omega)) ?_
+      (by rw [hnew]; simp; scalar_tac)) ?_
     intro stack hstack
     rw [hnew] at hstack
     simp only [List.nil_append] at hstack
@@ -190,7 +190,7 @@ theorem tm_scope_of (N : TypesNeeds) {rp : ir.program.Program} {P : Program} {D 
 /-- The typer of a scope: a new typer and the id of the binders. -/
 theorem tm_start (N : TypesNeeds) {rp : ir.program.Program} {P : Program} {e0 : Expr}
     (s : plan.typing.Scope) {Γ : Scope} (hΓ : Scope.WF P Γ) (hs : ScopeRep s Γ)
-    (hblen : Γ.binders.length < nameLimit) (hbig : 2 ^ 34 ≤ Usize.max) :
+    (hblen : Γ.binders.length < nodeLimit) :
     ∃ typer, plan.typing.Typer.new rp s.definition = ok typer ∧
       Spec' (plan.typing.Typer.scope_of typer (alloc.vec.Vec.deref s.binders)) (fun r =>
         TyperOk rp P Γ.definition r.2 ∧ TMScCnt P Γ.definition e0 Γ.binders r.2.scopes.val ∧
@@ -211,7 +211,8 @@ theorem tm_start (N : TypesNeeds) {rp : ir.program.Program} {P : Program} {e0 : 
      fun i n hn => by rw [hsc] at hn; simp at hn⟩
   have hroom : typer.scopes.val.length + Γ.binders.length + 2 < Usize.max := by
     rw [hsc]
-    unfold nameLimit at hblen
+    have hnr := nodeLimit_room
+    have hnl := nodeLimit_large
     simp
     omega
   refine Spec'.mono (tm_scope_of N typer (alloc.vec.Vec.deref s.binders) hT hcnt
@@ -228,17 +229,15 @@ theorem tm_start (N : TypesNeeds) {rp : ir.program.Program} {P : Program} {e0 : 
 theorem tm_least_type (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A) (s : plan.typing.Scope)
     (expr : Usize) {Γ : Scope} {e : Expr} (hΓ : Scope.WF P Γ) (hs : ScopeRep s Γ)
-    (he : ExprRep rp.exprs.nodes.val expr.val e) (hsize : ∃ a : Ann, Ann.Fits a e ∧ a.size < nameLimit)
-    (hblen : Γ.binders.length < nameLimit) :
+    (he : ExprRep rp.exprs.nodes.val expr.val e) (hsize : ∃ a : Ann, Ann.Fits a e ∧ a.size < nodeLimit)
+    (hblen : Γ.binders.length < nodeLimit) :
     Spec' (plan.typing.least_type rp s expr) (fun o =>
       match o with
       | some t => ∃ T, TyRep t T ∧ Typed.Least P Γ e T
       | none => ∀ T, ¬ Typed P Γ e T) := by
   obtain ⟨a, hfit, hasz⟩ := hsize
-  have hp64 : Lemma.Ir.Platform64 := hI.2.2.2.2.1.1
-  have hbig : 2 ^ 34 ≤ Usize.max := by rw [Lemma.Link.Meas.dim_usize_max hp64]; omega
-  have hctx : TMCtx e Γ.binders a := ⟨hfit, hasz, hblen, hbig⟩
-  obtain ⟨typer, hnew, hso⟩ := tm_start Nd.types (rp := rp) (e0 := e) s hΓ hs hblen hbig
+  have hctx : TMCtx e Γ.binders a := ⟨hfit, hasz, hblen⟩
+  obtain ⟨typer, hnew, hso⟩ := tm_start Nd.types (rp := rp) (e0 := e) s hΓ hs hblen
   unfold plan.typing.least_type
   rw [hnew]
   simp only [Std.bind_ok]
@@ -256,13 +255,11 @@ theorem tm_typed_as (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotation
     {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A) (s : plan.typing.Scope)
     (expr : Usize) (ty : ir.syntax.Ty) {Γ : Scope} {e : Expr} {T : Ty} (hΓ : Scope.WF P Γ)
     (hs : ScopeRep s Γ) (he : ExprRep rp.exprs.nodes.val expr.val e) (hty : TyRep ty T)
-    (hsize : ∃ a : Ann, Ann.Fits a e ∧ a.size < nameLimit) (hblen : Γ.binders.length < nameLimit) :
+    (hsize : ∃ a : Ann, Ann.Fits a e ∧ a.size < nodeLimit) (hblen : Γ.binders.length < nodeLimit) :
     Spec' (plan.typing.typed_as rp s expr ty) (fun b => b = true ↔ Typed P Γ e T) := by
   obtain ⟨a, hfit, hasz⟩ := hsize
-  have hp64 : Lemma.Ir.Platform64 := hI.2.2.2.2.1.1
-  have hbig : 2 ^ 34 ≤ Usize.max := by rw [Lemma.Link.Meas.dim_usize_max hp64]; omega
-  have hctx : TMCtx e Γ.binders a := ⟨hfit, hasz, hblen, hbig⟩
-  obtain ⟨typer, hnew, hso⟩ := tm_start Nd.types (rp := rp) (e0 := e) s hΓ hs hblen hbig
+  have hctx : TMCtx e Γ.binders a := ⟨hfit, hasz, hblen⟩
+  obtain ⟨typer, hnew, hso⟩ := tm_start Nd.types (rp := rp) (e0 := e) s hΓ hs hblen
   unfold plan.typing.typed_as
   rw [hnew]
   simp only [Std.bind_ok]

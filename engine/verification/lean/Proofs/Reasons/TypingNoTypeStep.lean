@@ -48,9 +48,9 @@ theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
       ∃ news, r.2.val = stack.val ++ news ∧
         List.Forall₂ (PendRep rp dl) news (TItem.kidItems P (it, ns)) ∧
         (r.1 = true ↔ TItem.kidItems P (it, ns) ≠ [])) := by
-  have hp64 : Platform64 := hI.2.2.2.2.1.1
-  have hmax := Lemma.Link.Meas.dim_usize_max hp64
-  have hNd := tyDec_tmNeeds hp64
+  have hmax := nodeLimit_room.1
+  have large := nodeLimit_large
+  have hNd := tyDec_tmNeeds
   have hcl := hNd.types.cloneTy
   have hatl : «at».val < stack.val.length := (List.getElem?_eq_some_iff.mp hpd).1
   have hpd' : stack.val[«at».val] = pd := (List.getElem?_eq_some_iff.mp hpd).2
@@ -63,7 +63,8 @@ theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
     have : pd.path.val.length = ns.length :=
       (hrep.2.2.2.1 : List.Forall₂ NatRep pd.path.val ns).length_eq
     have h2 := F.nl
-    unfold nameLimit at h2
+    have hnr := nodeLimit_room
+    have hnl := nodeLimit_large
     omega
   unfold plan.typing_reasons.expand
   rw [Lemma.Link.Meas.vindex_eq stack «at» hatl, hpd']
@@ -84,13 +85,14 @@ theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
     have hnl : (nodeParts n).length ≤ Usize.max := by
       have h1 : (nodeParts n).length = it.e.parts.length := hprts.length_eq
       have h2 := F.parts_lt
-      unfold nameLimit at h2
+      have hnr := nodeLimit_room
+      have hnl := nodeLimit_large
       omega
-    obtain ⟨parts, hparts, hids⟩ := node_parts_ids n hnl
+    obtain ⟨parts, hparts, hids⟩ := operand_view n hnl
     rw [hparts]
     simp only [bind_ok]
     have hroom' : stack.val.length + (TItem.kidItems P (it, ns)).length < Usize.max := hroom
-    refine Spec'.bind (expand_plain_loop hI d hd it ns F hb stack «at» pd hpd hrep v hv parts
+    refine Spec'.bind (expand_plain_loop hI d hd it ns F hb stack «at» pd hpd hrep v hv n parts hids
       (by rw [hids]; exact hprts) hroom') ?_
     rintro stack1 ⟨news, hs1, hnews⟩
     refine Spec'.of_ok ⟨news, hs1, hnews, ?_⟩
@@ -107,11 +109,11 @@ theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
     obtain ⟨hnp, hxa, hyb⟩ := hmatch
     have hpe := Lemma.Ir.Expr.parts_of_bodyOp hb
     obtain ⟨a0, a1, ha, hfa0, hfa1⟩ := fits_two F.fit hpe
-    have hsz0 : a0.size < nameLimit := by
+    have hsz0 : a0.size < nodeLimit := by
       have := part_size_lt (a := it.a) (a' := a0) (i := 0) (by rw [ha]; rfl)
       have := F.sz
       omega
-    have hsz1 : a1.size < nameLimit := by
+    have hsz1 : a1.size < nodeLimit := by
       have := part_size_lt (a := it.a) (a' := a1) (i := 1) (by rw [ha]; rfl)
       have := F.sz
       omega
@@ -165,14 +167,15 @@ theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
         have hEwf : Elem.WF P it.Γ.definition E :=
           listBase_wf (Typing.Typed.wf hLeast.1 F.wf) hlb'
         refine Spec'.bind (Spec'.push (alloc.vec.Vec.new ir.syntax.Ty) (ir.syntax.Ty.Elem base)
-          (by simp [alloc.vec.Vec.new, hmax])) ?_
+          (by simp [alloc.vec.Vec.new]; omega)) ?_
         intro inner hinner
         have hin : List.Forall₂ TyRep inner.val [Ty.elem E] := by
           rw [hinner]; exact List.Forall₂.cons hEr List.Forall₂.nil
         have hbl1 : inner.val.length + it.Γ.binders.length < Usize.max := by
           have := F.bl
           have h1 : inner.val.length = 1 := by rw [hinner]; simp [alloc.vec.Vec.new]
-          unfold nameLimit at this
+          have hnr := nodeLimit_room
+          have hnl := nodeLimit_large
           omega
         refine Spec'.bind (expand_loop1_spec hcl stack «at» pd hpd it.Γ.binders hrep.2.1 inner
           [Ty.elem E] hin hbl1) ?_

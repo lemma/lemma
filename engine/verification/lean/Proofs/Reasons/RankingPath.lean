@@ -51,7 +51,7 @@ theorem rr_copy_path (s : Slice Usize) :
 
 /-- The node of the walk stands for the position of the Lean: its item for the expression, the
 evidence, and a tree of its shape, the scope and the operands; its path and its bit of the names. The positions
-have at most `nameLimit` nodes and binders and operands and path together. -/
+have at most `nodeLimit` nodes and binders and operands and path together. -/
 def WRep (P : Program) (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (w : plan.ranking_reasons.Walked) (p : RPos) : Prop :=
   RkItemRep P rp ra w.item ⟨p.e, p.Γ, p.ops, p.a, p.t⟩ ∧ w.path.val.map (·.val) = p.path ∧

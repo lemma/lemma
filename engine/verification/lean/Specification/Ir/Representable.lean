@@ -172,15 +172,9 @@ def Program.Counted (P : Program) : Prop :=
 /-- The dimension of every measure of a program has exponents of an `i64`. -/
 def Program.DimsFit (P : Program) : Prop := ∀ m, (P.dim m).Fits64
 
-/-- Static input representation is independent of planner workspace. -/
-def Program.Encodable (P : Program) : Prop := P.Named ∧ P.Counted ∧ P.DimsFit
-
-def Platform64 : Prop := System.Platform.numBits = 64
-
-/-- The programs that `plan` takes: those that the Rust can hold, on a machine of 64 bits (the
-counts of `Program.Counted` are below `2^32`, and the planner is proven for words that hold them
-with room; the rules of evaluation need `Program.Encodable` alone). -/
-def Program.Representable (P : Program) : Prop := Platform64 ∧ P.Encodable
+/-- The programs that `plan` takes: those that the data format holds, the same on every machine. A
+machine without the room for a program stops (`Program.Fits`). -/
+def Program.Representable (P : Program) : Prop := P.Named ∧ P.Counted ∧ P.DimsFit
 
 /-- The numbers of a tree of annotations fit the target word and its parts fit the data format. -/
 inductive Ann.Named : Ann → Prop where
@@ -328,12 +322,117 @@ def Ctx.RequestRepresentable (c : Ctx) : Prop :=
   (∃ ks : List Key, ∀ k, c.req k ≠ none → k ∈ ks) ∧
     ∀ k rv, c.req k = some rv → k.Named ∧ rv.Named
 
-/-- The input tables and limits can be encoded before allocating execution workspace. -/
-def Ctx.Encodable (c : Ctx) : Prop :=
-  c.prog.Encodable ∧ Annotations.Representable c.prog c.ann ∧ c.RequestRepresentable
-
 /-- A context that the functions take: its program, the annotations of its plan and its request. -/
 def Ctx.Representable (c : Ctx) : Prop :=
   c.prog.Representable ∧ Annotations.Representable c.prog c.ann ∧ c.RequestRepresentable
+
+/-! ## The work of planning
+
+`plan`, the list check and the preparation of a run hold each item of a program and its evidence in
+vectors, and count the items before they start. The work of planning is that count. It is linear in the
+items; no product of two counts is in it. -/
+
+/-- The measures and the definitions that a dimension or a set of a type names are at most `n`. -/
+def Meas.Below (n : Nat) : Meas → Prop
+  | .ratio => True
+  | .dimension d => ∀ m ∈ d.support, m ≤ n
+
+def RangeOf.Below (n : Nat) : RangeOf → Prop
+  | .number => True
+  | .measure m => m.Below n
+
+def Part.Below (n : Nat) : Part → Prop
+  | .measure m => m.Below n
+  | _ => True
+
+def KeyPart.Below (n : Nat) : KeyPart → Prop
+  | .plain h => h.Below n
+  | .range h => h.Below n
+
+def Elem.Below (n : Nat) : Elem → Prop
+  | .measure m => m.Below n
+  | .range r => r.Below n
+  | .inst s => ∀ d ∈ s, d ≤ n
+  | .row d => d ≤ n
+  | _ => True
+
+def Ty.Below (n : Nat) : Ty → Prop
+  | .elem e => e.Below n
+  | .list e => e.Below n
+  | .keyed s ps => (∀ d ∈ s, d ≤ n) ∧ ∀ p ∈ ps, p.Below n
+
+/-- The measures and the definitions that the types of an expression itself name, and the definitions
+that its operand may be an instance of, are at most `n`, and so are its parts. -/
+def Expr.Below (n : Nat) (e : Expr) : Prop :=
+  e.parts.length ≤ n ∧
+    match e with
+    | .project _ _ ds t => (∀ d ∈ ds, d ≤ n) ∧ t.Below n
+    | .choose _ _ t => t.Below n
+    | .violate _ _ t => t.Below n
+    | .list _ t => t.Below n
+    | .sum _ _ t => t.Below n
+    | _ => True
+
+/-- The number of expressions of a program, each once: the length of the shortest list that has them
+all (`0` for a program with no finite list of them, which none of the data format is). -/
+noncomputable def Program.expressions (P : Program) : Nat :=
+  sInf {n | ∃ es : List Expr, (∀ e, P.HasExpr e → e ∈ es) ∧ es.length ≤ n}
+
+/-- The least number that bounds what the types of a program name and the parts of each of its
+expressions (`Expr.Below`), and at least 2, the parts of an expression that holds no list of them. Two
+sets of definitions or two dimensions of types that a program names are together at most twice this. -/
+noncomputable def Program.largest (P : Program) : Nat :=
+  sInf {n | 2 ≤ n ∧ (∀ D ∈ P.definitions, ∀ m ∈ D.members, m.ty.Below n) ∧ ∀ e, P.HasExpr e → e.Below n}
+
+/-- The members of the definitions of a program together. -/
+def Program.memberCount (P : Program) : Nat := (P.definitions.map fun D => D.members.length).sum
+
+/-- The tables of units of the definitions of a program together. -/
+def Program.tableCount (P : Program) : Nat := (P.definitions.map fun D => D.tables.length).sum
+
+/-- The rows of the tables of units of a program together. -/
+def Program.rowCount (P : Program) : Nat :=
+  (P.definitions.map fun D => (D.tables.map fun t => t.rows.length).sum).sum
+
+/-- The items of a program. Two dimensions or two sets merge in one vector, so the measures and
+`Program.largest` count twice. -/
+noncomputable def Program.size (P : Program) : Nat :=
+  P.definitions.length + 2 * P.measures.length + P.memberCount + P.tableCount +
+    P.rowCount + P.expressions + 2 * P.largest
+
+/-- The work of planning a program with its evidence: its items, an entry of the evidence for each
+member, two for each row (its tree and its rank), and twice the nodes of the trees at its spots, which
+the table of the evidence holds and the planner walks. -/
+noncomputable def planWork (P : Program) (A : Annotations) : Nat :=
+  P.size + P.memberCount + 2 * P.rowCount + 2 * Annotations.spotNodes P A
+
+/-- The nodes of the evidence are fewer than this when the machine has room for it: fewer than the
+data format holds, and within a 64th of the indices. -/
+def nodeLimit : Nat := min nameLimit (wordLimit / 64)
+
+/-- The machine has room for a program of the data format: the indices that its items ask. -/
+def Program.Fits (P : Program) : Prop := 64 * P.size < wordLimit ∧ P.Representable
+
+/-- The machine has room for evidence of the data format (`Annotations.Representable`). -/
+def Annotations.Fits (P : Program) (A : Annotations) : Prop :=
+  Annotations.SpotsNamed P A ∧ Annotations.spotNodes P A < nodeLimit ∧ Annotations.OnSpots P A
+
+/-- A machine with the indices that the work of planning asks has room for the program and its
+evidence. -/
+theorem fits_of_planWork {P : Program} {A : Annotations} (hP : P.Representable)
+    (hA : Annotations.Representable P A) (h : 64 * planWork P A < wordLimit) :
+    P.Fits ∧ Annotations.Fits P A := by
+  unfold planWork at h
+  have := hA.2.1
+  have hword : 64 ≤ wordLimit := by
+    unfold wordLimit
+    rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> norm_num
+  refine ⟨⟨by omega, hP⟩, hA.1, ?_, hA.2.2⟩
+  unfold nodeLimit
+  omega
+
+/-- The machine has room for the program and the evidence of a context that the functions take. -/
+def Ctx.Fits (c : Ctx) : Prop :=
+  c.prog.Fits ∧ Annotations.Fits c.prog c.ann ∧ c.RequestRepresentable
 
 end Lemma.Ir

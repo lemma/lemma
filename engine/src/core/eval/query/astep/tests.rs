@@ -57,7 +57,7 @@ fn prepared(exprs: Exprs, definitions: Vec<Definition>, measures: Vec<MeasureDec
         sizes: Vec::new(),
         unit_ranks: Vec::new(),
     };
-    Prepared::new(program, annotations)
+    Prepared::new(program, annotations).expect("BUG: the machine has room for the program")
 }
 
 fn plain(members: Vec<Member>) -> Definition {

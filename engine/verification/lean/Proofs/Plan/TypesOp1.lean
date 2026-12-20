@@ -29,13 +29,13 @@ def Tt_OpRes (l : Option Elem) (r : Option ir.syntax.Elem) : Prop :=
   | none => l = none ∨ ∀ E, l = some E → ∃ d, E = .measure (.dimension d) ∧ ¬ d.Fits64
 
 theorem Tt_dim_length {l : List (Usize × I64)} {d : Dimension} (h : DimListRep l d) :
-    l.length ≤ 2 ^ 32 := by
+    l.length ≤ measureLimit := by
   have hnd : (l.map (·.1.val)).Nodup := h.1.imp (fun x => ne_of_lt x)
-  have hsub : (l.map (·.1.val)).toFinset ⊆ Finset.range (2 ^ 32) := by
+  have hsub : (l.map (·.1.val)).toFinset ⊆ Finset.range measureLimit := by
     intro x hx
     simp only [List.mem_toFinset, List.mem_map] at hx
     obtain ⟨p, hp, rfl⟩ := hx
-    exact Finset.mem_range.mpr (lt_of_lt_of_le (h.2.1 p hp).1 (Nat.min_le_left _ _))
+    exact Finset.mem_range.mpr (h.2.1 p hp).1
   have := Finset.card_le_card hsub
   rw [List.toFinset_card_of_nodup hnd] at this
   simpa using this

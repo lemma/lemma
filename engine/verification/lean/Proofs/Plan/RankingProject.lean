@@ -14,7 +14,7 @@ open Lemma.Ir Lemma.Proofs
 /-- The shape tree of an expression that has one part gives one for the part. -/
 theorem rk_part_fit {P : Program} {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L) {e' : Expr}
-    (hp : L.e.parts = [e']) : ∃ t0, Ann.Fits t0 e' ∧ t0.size < nameLimit := by
+    (hp : L.e.parts = [e']) : ∃ t0, Ann.Fits t0 e' ∧ t0.size < nodeLimit := by
   obtain ⟨hf, hsz⟩ := hit.2.2.2.2.2
   have h := rk_fits_forall₂' hf hsz
   rw [hp] at h
@@ -45,13 +45,14 @@ theorem rk_check_project (hTy : Decide.typedAs) {P : Program} {A : Annotations}
     (S : Finset Nat) (T : Ty) (hE : L.e = .project e' ll S T)
     (hj : ExprRep rp.exprs.nodes.val j.val e') (hul : NatRep u ll) (hS : SetRep ds S)
     (parts : Slice Usize)
+    (view : parts.val.map (·.val) = nodeParts (ir.program.Node.Project j u ds ty))
     (hparts : List.Forall₂ (fun (w : Usize) (e : Expr) => ExprRep rp.exprs.nodes.val w.val e)
       parts.val L.e.parts)
     (hlt : ∀ y ∈ parts.val, y.val < item.expr.val)
     (stack : alloc.vec.Vec plan.ranking.Item)
     (hcap : stack.val.length + parts.val.length ≤ Usize.max)
-    (hbn : L.Γ.binders.length < nameLimit) :
-    plan.ranking.check_other rp ra item (ir.program.Node.Project j u ds ty) parts stack ⦃ r =>
+    (hbn : L.Γ.binders.length < nodeLimit) :
+    plan.ranking.check_other rp ra item (ir.program.Node.Project j u ds ty) stack ⦃ r =>
       RkStep P A rp ra item L stack r ⦄ := by
   unfold plan.ranking.check_other
   obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
@@ -70,7 +71,7 @@ theorem rk_check_project (hTy : Decide.typedAs) {P : Program} {A : Annotations}
   have hlen1 : parts.val.length = 1 := by have := hparts.length_eq; rw [hep] at this; simpa using this
   by_cases hc : i = 1#usize
   · simp only [hc, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-    have hpush := rk_push_parts_below TypesCloneTy_proof hin.2.2.2.1 item L.a hit.2.2.2.1 parts stack hcap
+    have hpush := rk_push_parts_below TypesCloneTy_proof hin.2.2.2.1 item L.a hit.2.2.2.1 (ir.program.Node.Project j u ds ty) parts view stack hcap
     step with hpush as ⟨b, st1, hb1, hb2⟩
     by_cases hb : b = true
     · simp only [hb, ↓reduceIte]

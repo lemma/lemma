@@ -32,11 +32,11 @@ theorem tyDec_opType : Decide.opType :=
     obtain ⟨q, _, _, _, hb⟩ := hrep
     exact hb)
 
-theorem tyDec_tmNeeds (hp : Platform64) : TMNeeds :=
-  tmNeeds_of hp tyDec_opType (combine_final hp tyDec_opType)
+theorem tyDec_tmNeeds : TMNeeds :=
+  tmNeeds_of tyDec_opType (combine_final tyDec_opType)
 
 theorem tyDec_leastType : Decide.leastType :=
-  fun rp ra P A s expr Γ e hI => leastType_proof (tyDec_tmNeeds hI.2.2.2.2.1.1)
+  fun rp ra P A s expr Γ e hI => leastType_proof tyDec_tmNeeds
     rp ra P A s expr Γ e hI
 
 end Lemma.Link

@@ -139,7 +139,7 @@ theorem marked_iff {w : World} {d l : Nat} {Is : List Instance} {steps : List St
       exact .step he ih
 
 /-- The marks of the definitions that lead to a unit (`unit_places`). -/
-theorem unit_leads (hS : Setup c c.ann) (hrep : c.Representable) (hctx : CtxRep W.ctx heap c)
+theorem unit_leads (hS : Setup c c.ann) (hrep : c.Fits) (hctx : CtxRep W.ctx heap c)
     (hwc : WfCtx W.ctx heap) {d l : Nat} {units : Slice (Usize × Usize × Usize)}
     (hu : UnitsOk c d l units.val) :
     ∃ edges t0 t1 leads, eval.query.graph.site_edges W.ctx = .ok edges ∧
@@ -149,7 +149,7 @@ theorem unit_leads (hS : Setup c c.ann) (hrep : c.Representable) (hctx : CtxRep 
       LeadsOk c d l (alloc.vec.Vec.deref leads).val := by
   have hbig := usize_big
   have hacc : Accepted c.prog c.ann := hS.planned.toAccepted
-  have hV := RoomUnit.vEnv_of_rep hctx hwc hrep
+  have hV := RoomUnit.vEnv_of_rep hctx hwc hrep hS.planned.hshaped
   have hdl : W.ctx.program.definitions.val.length = c.prog.definitions.length :=
     hV.prog.1.length_eq
   obtain ⟨edges, e1, hel, hok, hall, -, -⟩ := spec_imp_exists (site_edges_spec W.ctx c.prog c.ann
@@ -212,7 +212,7 @@ theorem unit_leads (hS : Setup c c.ann) (hrep : c.Representable) (hctx : CtxRep 
 
 /-- **`World::unit_places`** of the units of a member, when it has any: the places of
 `GlobalRead`, or a stop for the indices. -/
-theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
     {id : Usize} {π : Place} {pi : eval.outcome.Place} (hπ : ps[id.val]? = some π)
     (hpi : PlaceRep nodes heap pi π) (hg : GoodP (c.widening c.ann) c.ann π)
@@ -226,7 +226,7 @@ theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.
   have hbig := usize_big
   have hacc : Accepted c.prog c.ann := hS.planned.toAccepted
   have hctx : CtxRep W.ctx heap c := hW.ctx
-  have hV := RoomUnit.vEnv_of_rep hctx hW.wfCtx hrep
+  have hV := RoomUnit.vEnv_of_rep hctx hW.wfCtx hrep hS.planned.hshaped
   have hwe : WfExprs nodes := by rw [← hW.nodesEq]; exact hW.wfCtx.1.1
   have hdl : W.ctx.program.definitions.val.length = c.prog.definitions.length :=
     hV.prog.1.length_eq
@@ -456,7 +456,7 @@ theorem gate_no_leaf {d l : Nat} (hgate : NUGate c.prog c.ann d l) {Φ : Frame} 
 
 /-- **`World::global_reads`** of the member `l` of the definition `d`, with a good place of the table
 that is no leaf: the places of `GlobalRead`, or a stop for the indices. -/
-theorem global_reads_at_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem global_reads_at_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
     {i : Nat} {Φ : Frame} {d l : Usize} {fb : Option Expr}
     (hπ : ps[i]? = some ⟨Φ, .given l.val fb⟩)
@@ -468,7 +468,7 @@ theorem global_reads_at_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ 
           PlacesOf ps' s (GlobalRead (c.widening c.ann) d.val l.val)
       | .Err s => s = .Index ⦄ := by
   have hctx : CtxRep W.ctx heap c := hW.ctx
-  have hV := RoomUnit.vEnv_of_rep hctx hW.wfCtx hrep
+  have hV := RoomUnit.vEnv_of_rep hctx hW.wfCtx hrep hS.planned.hshaped
   have hrefl : HStep nodes W heap ps W heap ps := ⟨heapExtends_refl _, hwf, rfl, rfl,
     List.prefix_refl _, List.prefix_refl _, fun _ h => h⟩
   unfold eval.query.world.World.global_reads

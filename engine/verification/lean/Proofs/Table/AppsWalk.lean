@@ -16,12 +16,10 @@ theorem walk_loop_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option U
     {owner : Option Usize} {ρ : Usize} (s : Slice ir.program.Node)
     (hs : s.val = rp.exprs.nodes.val) (du stamp : Usize) (hdu : du.val = d)
     (hst : stamp.val = d + 1) (hR : R[k]? = some (owner, ρ)) (base : Nat)
-    (stackRoom : stackCap ≤ Usize.max ∨ 1 + partsTotal rp.exprs.nodes.val ≤ Usize.max)
+    (stackRoom : 1 + reachedParts rp.exprs.nodes.val R ≤ Usize.max)
     (tableRoom : base + reachedCount rp.exprs.nodes.val R + 2 ≤ Usize.max)
-    (hcap : reachedCount rp.exprs.nodes.val R ≤ 2 ^ 32 - 1)
     (hnodes : ∀ (e : Nat) (n : ir.program.Node), Reached rp.exprs.nodes.val R e →
-      rp.exprs.nodes.val[e]? = some n →
-      (partsOutside n).length ≤ 2 ^ 32 - 1 ∧ ∀ j ∈ partsOutside n, j < rp.exprs.nodes.val.length)
+      rp.exprs.nodes.val[e]? = some n → ∀ j ∈ partsOutside n, j < rp.exprs.nodes.val.length)
     (kt : eval.table.KeyTable) (v : alloc.vec.Vec eval.context.Application)
     (seen : alloc.vec.Vec Usize) (st : eval.stacks.IdStack)
     (hI : WInv rp d R k ρ.val base kt v.val seen.val st) :
@@ -44,7 +42,7 @@ theorem walk_loop_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option U
         apply eq_false; intro h; apply h0; rw [h]; rfl
       simp only [this, decide_false, Bool.false_eq_true, ↓reduceIte]
       step with stack_pop_spec st hI.2.2.2.1 (by omega) as ⟨id, st1, hok1, hitems, hit, htop⟩
-      obtain ⟨hT, hcnt, hW, hok, htopW, hits, hO⟩ := hI
+      obtain ⟨hT, hcnt, hW, hok, htopW, hO⟩ := hI
       have hidN : id.val < rp.exprs.nodes.val.length :=
         (hW.2.2.2.2.2.2 id.val (by rw [hit]; simp)).1
       have hidl : id.val < seen.val.length := by rw [hW.1]; exact hidN
@@ -59,7 +57,7 @@ theorem walk_loop_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option U
         rw [hit, List.map_append, List.reverse_append] at hrun
         have hO' : WOrd rp.exprs.nodes.val d ρ.val seen.val ((stackItems st1).map (·.val)) :=
           ⟨V0, V, hVs, hV0, run_seen_inv (by simpa using hrun) ((hVs id.val).mp hsx)⟩
-        refine ⟨⟨hT, hcnt, wseen_skip hW hsx, hok1, by omega, by rw [hitems]; exact hits, hO'⟩, ?_⟩
+        refine ⟨⟨hT, hcnt, wseen_skip hW hsx, hok1, by omega, hO'⟩, ?_⟩
         unfold wMeasure
         omega
       · have hb : (x != stamp) = true := by simpa using hxs
@@ -72,8 +70,8 @@ theorem walk_loop_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option U
         have hun : ¬ Stamped seen.val (d + 1) id.val := by
           simp only [Stamped, hx, Option.map_some, Option.some.injEq]
           intro h; apply hxs; exact usize_ext (by omega)
-        have ht := tail_spec rp du stamp hdu hst hR base stackRoom tableRoom hcap hnodes kt v seen st st1 id
-          node ⟨hT, hcnt, hW, hok, htopW, hits, hO⟩ hok1 hitems hit htop hnode hun
+        have ht := tail_spec rp du stamp hdu hst hR base stackRoom tableRoom hnodes kt v seen st st1 id
+          node ⟨hT, hcnt, hW, hok, htopW, hO⟩ hok1 hit htop hnode hun
         cases node
         all_goals
           refine spec_mono ht ?_
@@ -83,8 +81,7 @@ theorem walk_loop_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option U
   · exact hI
 
 /-- The search after the walks from the roots of `R` before the position `k`, of the definition
-`d`: the marks of the definition are the nodes those roots reach, and the stack is empty, its
-buffer within `stackCap`. -/
+`d`: the marks of the definition are the nodes those roots reach, and the stack is empty. -/
 def BInv (rp : ir.program.Program) (d : Nat) (R : List (Option Usize × Usize)) (k base : Nat)
     (S : eval.context.ApplicationSearch) : Prop :=
   TabInv rp d R k S.table S.applications.val S.seen.val ∧
@@ -92,7 +89,7 @@ def BInv (rp : ir.program.Program) (d : Nat) (R : List (Option Usize × Usize)) 
   S.seen.val.length = rp.exprs.nodes.val.length ∧
   (∀ (e : Nat) (x : Usize), S.seen.val[e]? = some x → x.val ≤ d + 1) ∧
   (∀ e, Stamped S.seen.val (d + 1) e ↔ Reached rp.exprs.nodes.val (R.take k) e) ∧
-  S.stack.top.val = 0 ∧ StackOk S.stack ∧ S.stack.items.val.length ≤ stackCap
+  S.stack.top.val = 0 ∧ StackOk S.stack
 
 /-- `TabInv` holds after more walks when no mark changed. -/
 theorem tabInv_succ {rp : ir.program.Program} {d : Nat} {R : List (Option Usize × Usize)}
@@ -120,20 +117,18 @@ theorem walk_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
     (hR : R[k]? = some (owner, ρ)) (hρ : ρ.val < rp.exprs.nodes.val.length)
     (hb : PartsBelow rp.exprs.nodes.val) (base : Nat)
     (hd : d < Usize.max)
-    (stackRoom : stackCap ≤ Usize.max ∨ 1 + partsTotal rp.exprs.nodes.val ≤ Usize.max)
+    (stackRoom : 1 + reachedParts rp.exprs.nodes.val R ≤ Usize.max)
     (tableRoom : base + reachedCount rp.exprs.nodes.val R + 2 ≤ Usize.max)
-    (hcap : reachedCount rp.exprs.nodes.val R ≤ 2 ^ 32 - 1)
     (hnodes : ∀ (e : Nat) (n : ir.program.Node), Reached rp.exprs.nodes.val R e →
-      rp.exprs.nodes.val[e]? = some n →
-      (partsOutside n).length ≤ 2 ^ 32 - 1 ∧ ∀ j ∈ partsOutside n, j < rp.exprs.nodes.val.length)
+      rp.exprs.nodes.val[e]? = some n → ∀ j ∈ partsOutside n, j < rp.exprs.nodes.val.length)
     (hB : BInv rp d R k base S) :
     eval.context.ApplicationSearch.walk S s du owner ρ ⦃ S' => BInv rp d R (k + 1) base S' ⦄ := by
-  obtain ⟨hT, hcnt, hl, hle, hiff, htop, hok, hits⟩ := hB
+  obtain ⟨hT, hcnt, hl, hle, hiff, htop, hok⟩ := hB
   unfold eval.context.ApplicationSearch.walk
   obtain ⟨stamp, hst, hstv⟩ := usize_add_ok (x := du) (y := 1#usize) (by simp; omega)
   have hstv' : stamp.val = d + 1 := by simp at hstv; omega
   rw [hst, bind_ok]
-  step with stack_push_items S.stack ρ hok (by omega) as ⟨st, hok1, hit1, htop1, hits1⟩
+  step with stack_push_spec S.stack ρ hok (by omega) as ⟨st, hok1, hit1, htop1⟩
   have hit : stackItems st = [ρ] := by rw [hit1, stackItems_zero htop]; rfl
   have hW : WSeen rp.exprs.nodes.val d R k ρ.val S.seen.val ((stackItems st).map (·.val)) := by
     rw [hit]
@@ -169,11 +164,11 @@ theorem walk_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
       | none => rw [hx] at hzs; simp at hzs
       | some x => exact (List.getElem?_eq_some_iff.mp hx).1
   have hI : WInv rp d R k ρ.val base S.table S.applications.val S.seen.val st :=
-    ⟨tabInv_succ hT, hcnt, hW, hok1, by omega, by unfold stackCap at hits ⊢; omega, hO⟩
-  step with walk_loop_spec rp s hs du stamp hdu hstv' hR base stackRoom tableRoom hcap hnodes S.table
+    ⟨tabInv_succ hT, hcnt, hW, hok1, by omega, hO⟩
+  step with walk_loop_spec rp s hs du stamp hdu hstv' hR base stackRoom tableRoom hnodes S.table
     S.applications S.seen st hI as ⟨kt, v, seen, st2, hI2, htop2⟩
-  obtain ⟨hT2, hcnt2, hW2, hok2, -, hits2, -⟩ := hI2
+  obtain ⟨hT2, hcnt2, hW2, hok2, -⟩ := hI2
   rw [stackItems_zero htop2] at hW2
-  exact ⟨hT2, hcnt2, hW2.1, hW2.2.1, wseen_end (r := (owner, ρ)) hR hW2, htop2, hok2, hits2⟩
+  exact ⟨hT2, hcnt2, hW2.1, hW2.2.1, wseen_end (r := (owner, ρ)) hR hW2, htop2, hok2⟩
 
 end Lemma.Link.TableSpec

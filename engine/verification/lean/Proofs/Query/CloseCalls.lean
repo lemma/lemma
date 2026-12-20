@@ -69,7 +69,7 @@ theorem id_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.W
 its exact record, whose ways are ways of the world, in a world with more places, or a stop for the
 indices. -/
 theorem record_spec {nodes : List ir.program.Node} {c : Ctx} {es : List Entry} {e : Entry}
-    (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Representable)
+    (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Fits)
     (hδ : c.δ = δRust) {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
     {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)
@@ -126,7 +126,7 @@ theorem supplies_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.w
 of the table that the answer for the place of an entry of `total` may read and that reads them: the places of
 `GlobalRead`, by their ids, or a stop for the indices. -/
 theorem global_reads_spec {nodes : List ir.program.Node} {c : Ctx} {es : List Entry} {e : Entry}
-    (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Representable)
+    (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Fits)
     (hδ : c.δ = δRust) {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
     {d l : Usize} {Φ : Frame} {fb : Option Expr} {i : Nat}
@@ -156,7 +156,7 @@ theorem global_reads_spec {nodes : List ir.program.Node} {c : Ctx} {es : List En
 /-- **`World::changes`** of a place that the answer for the place of an entry of `total` may read:
 whether it may have a `present` source (`MayBePresent`), or a stop for the indices. -/
 theorem changes_spec {nodes : List ir.program.Node} {c : Ctx} {es : List Entry} {e : Entry}
-    (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Representable)
+    (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Fits)
     (hδ : c.δ = δRust) {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
     {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)

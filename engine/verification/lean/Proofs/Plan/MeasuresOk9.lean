@@ -144,12 +144,12 @@ theorem within_iff_dim {P : Program} {w : alloc.vec.Vec (Usize × plan.measures.
     omega
 
 theorem dimension_ok_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hP : P.Representable) (i : Usize) :
+    (hP : P.Fits) (i : Usize) :
     plan.measures.dimension_ok rp i ⦃ b =>
       b = true ↔ (P.dim i.val ≠ 0 ∧ ∀ m, ((P.dim i.val) m).natAbs ≤ 1024) ⦄ := by
   obtain ⟨hp, hn, hC⟩ := rep_parts hP
   unfold plan.measures.dimension_ok
-  step with dim_wide_proof h (.of_wide hp hn) hn hC i as ⟨w, hw1, hw2⟩
+  step with dim_wide_proof h hp hn hC i as ⟨w, hw1, hw2⟩
   step as ⟨be, hbe0⟩
   have hbe : be = true ↔ w.val.length = 0 := by simpa using Iff.of_eq hbe0
   have hdim : P.dim i.val ≠ 0 ↔ ¬ be = true := by
@@ -178,7 +178,7 @@ theorem dimension_ok_spec {rp : ir.program.Program} {P : Program} (h : ProgramRe
     · rintro ⟨hd, -⟩; exact absurd hb (hdim.mp hd)
   · simp only [hb, Bool.false_eq_true, ↓reduceIte]
     have hs : ∀ p ∈ (alloc.vec.Vec.deref w).val, Small (Natural.value p.2.magnitude) := by
-      intro p hpm; exact small_wide (.of_wide hp hn) hw1 p (by simpa using hpm)
+      intro p hpm; exact small_wide hp hw1 p (by simpa using hpm)
     have hsp := wide_within_loop_spec (alloc.vec.Vec.deref w) 1024#i64 (by scalar_tac)
       (by intro p hpm; exact (hw1.2 p (by simpa using hpm)).2.1) hs
     unfold plan.measures.wide_within

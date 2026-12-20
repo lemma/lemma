@@ -727,7 +727,7 @@ theorem MInv.closed {c : Ctx} {π0 : Place} {k : eval.query.machine.Closure}
 section Calls
 
 variable {nodes : List ir.program.Node} {c : Ctx} {es : List Entry} {e : Entry}
-  (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Representable)
+  (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es) (hrep : c.Fits)
   (hδ : c.δ = δRust)
 
 include hS hT he hrep hδ

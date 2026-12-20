@@ -22,10 +22,10 @@ structure scopeA_Env (rp : ir.program.Program) (ra : ir.annotations.Annotations)
   inp : PlanInputs rp ra P A
   scopeWF : Γ.WF P
   rep : ScopeRep s Γ
-  bl : Γ.binders.length < nameLimit
+  bl : Γ.binders.length < nodeLimit
 
 /-- An expression has evidence of its shape with fewer than `2^32` nodes. -/
-def scopeA_FitE (e : Expr) : Prop := ∃ a : Ann, Ann.Fits a e ∧ a.size < nameLimit
+def scopeA_FitE (e : Expr) : Prop := ∃ a : Ann, Ann.Fits a e ∧ a.size < nodeLimit
 
 /-- What `factor_ok` decides: the measure is the program's, and the sizes exist in the definitions
 of the instance when the instance has a least type with definitions (`Elem.instDefs`). -/

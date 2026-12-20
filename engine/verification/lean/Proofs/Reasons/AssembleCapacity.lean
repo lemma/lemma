@@ -493,13 +493,14 @@ open Lemma.Link.Cap Classical
 
 /-! ## The capacity -/
 
-/-- The reports of a representable program with representable evidence are fewer than 2^40. -/
-theorem reports_capacity (P : Program) (A : Annotations) (hP : P.Representable)
-    (hA : Annotations.Representable P A) (ys : List Report) (hnd : ys.Nodup)
-    (hy : ∀ y ∈ ys, y ∈ Reports P A) : ys.length < 2 ^ 40 := by
-  obtain ⟨-, -, hc, -⟩ := hP
-  obtain ⟨hDn, hMs, -, -, -, hT, -⟩ := hc
+/-- The reports of a program that the machine has room for are fewer than half of the indices. -/
+theorem reports_capacity (P : Program) (A : Annotations) (hP : P.Fits)
+    (hA : Annotations.Fits P A) (ys : List Report) (hnd : ys.Nodup)
+    (hy : ∀ y ∈ ys, y ∈ Reports P A) : ys.length ≤ Aeneas.Std.Usize.max / 2 := by
+  have items := hP.items
+  have large := (Program.largest_spec hP.2.2.1).1
   have hN := hA.2.1
+  have hroom := nodeLimit_room.1
   have hknd : (ys.map reportKey).Nodup :=
     hnd.map_on (fun y hy' y' hy'' h => key_inj P A y y' (hy y hy') (hy y' hy'') h)
   have hsub : ys.map reportKey ⊆ cands P A := by
@@ -509,7 +510,7 @@ theorem reports_capacity (P : Program) (A : Annotations) (hP : P.Representable)
   have hle := (List.subperm_of_subset hknd hsub).length_le
   have hcl := cands_length P A
   rw [List.length_map] at hle
-  unfold nameLimit at hDn hMs hT hN
+  unfold Program.tableCount at items
   omega
 
 end Lemma.Link

@@ -41,7 +41,7 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
   simp only [Std.bind_ok]
   rw [E.idx_mem]
   simp only [Std.bind_ok]
-  obtain ⟨ann, hann1, hann⟩ := spec_imp_exists (SC.member_ann_rep E.hin E.hD hmem.1 d rm.label
+  obtain ⟨ann, hann1, hann⟩ := spec_imp_exists (Lemma.Link.member_ann_rep E.hin.2.2.1 E.hD hmem.1 d rm.label
     E.hd.1 hlbl)
   rw [hann1]
   simp only [Std.bind_ok]

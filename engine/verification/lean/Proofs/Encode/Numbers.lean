@@ -141,13 +141,6 @@ theorem exists_rational_wf {q : ℚ} {k : ℕ} (hk : k ≤ Usize.max) (hn : Nat.
   · simp only [hav, hbv]
     exact hs
 
-theorem usize_max_of_platform (h : Platform64) : 2 ^ 33 ≤ Usize.max := by
-  have : System.Platform.numBits = 64 := h
-  rw [Usize.max_def]
-  have hn : Usize.numBits = 64 := by simp [Usize.numBits, UScalarTy.numBits, this]
-  rw [hn]
-  norm_num
-
 theorem usize_max_word : Usize.max = wordLimit - 1 := by
   rw [Usize.max_def]
   simp [Usize.numBits, UScalarTy.numBits, wordLimit]

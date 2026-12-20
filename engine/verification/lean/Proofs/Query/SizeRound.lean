@@ -337,7 +337,7 @@ theorem MadeAll.room (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W
 def advanceLen (C : Caps) (e q t P N W K : Nat) : Nat := computeLen C e q t P N W K + 1
 
 /-- **`World::advance`** of a made place that is not finished. -/
-theorem advance_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust) (hag : Again w)
+theorem advance_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t)
@@ -494,7 +494,7 @@ theorem needs_length (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W
 def stepAdds (C : Caps) (e q t P N W K : Nat) : Nat := advanceLen C e q t P N W K + P
 
 /-- **`World::round_step`** at a made place that is not finished. -/
-theorem round_step_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust) (hag : Again w)
+theorem round_step_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t)
@@ -699,7 +699,7 @@ theorem stepsLeft_lt {rest : List Nat} {i : Nat} {τ : Place}
       omega
 
 /-- **`World::round`** from a stack: what it adds was due. -/
-theorem round_loop_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust) (hag : Again w)
+theorem round_loop_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t) (Z : Sized C ctx nodes c w w₀ S D wd heap ps st) :

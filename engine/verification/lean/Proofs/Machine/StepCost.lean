@@ -48,12 +48,12 @@ theorem operandLen_of {es : List Entry} {x : Place} {w : Value} {ts : List Thunk
 /-- The room of the rule of a place, from what `rule_room` has checked, over any memo of entries. -/
 theorem cost_of_rule_room {nodes : List ir.program.Node} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (hm : MemoEntriesRep nodes heap memo es)
-    (hcs : CellsSmall heap) (henc : c.Representable) {π : Place} (hroom : RuleRoomOk es π heap)
+    (hcs : CellsSmall heap) (henc : c.Fits) {π : Place} (hroom : RuleRoomOk es π heap)
     (hhas : c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u) :
     ∀ rs o, Step c (Memo.ofEntries es) π rs o →
       rs.dedup.length ≤ stepRoom ∧ (π.expr.GivesRows → o.listLen ≤ stepRoom) := by
   intro rs o hst
-  have hmax := Lemma.Link.Meas.dim_usize_max henc.1.1
+  have hmax : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   refine ⟨?_, ?_⟩
   · have hsub : rs.dedup ⊆ es.map (·.place) := by
       intro r hr
@@ -71,8 +71,8 @@ theorem cost_of_rule_room {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       cases hst
       simp only [Outcome.listLen, List.length_map]
       rcases hhas with h | ⟨m, u, h⟩
-      · have := (henc.1.2.2.1.2.2.2.2.2.2.1 _ h).1
-        simp only [Expr.parts, nameLimit] at this
+      · have := henc.1.parts h
+        simp only [Expr.parts] at this
         omega
       · cases h
     case append a b =>

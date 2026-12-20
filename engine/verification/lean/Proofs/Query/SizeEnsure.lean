@@ -238,7 +238,7 @@ theorem open_round_size (hw : Held C ctx wd heap) (hE : ElemsIn nodes w₀ c.ann
 /-! ## A round over the places read late -/
 
 /-- **`World::round_places`** -/
-theorem round_places_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust) (hag : Again w)
+theorem round_places_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t) (Z : Sized C ctx nodes c w w₀ S D wd heap ps []) :
@@ -397,7 +397,7 @@ theorem spare_le {A : Annotations} {K0 M J : Nat} (wd : eval.query.world.World) 
   omega
 
 /-- **`World::ensure_round`** -/
-theorem ensure_round_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust) (hag : Again w)
+theorem ensure_round_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t)
@@ -498,7 +498,7 @@ theorem id_spare {K0 M J : Nat} {A : Annotations} (hW : WorldCore nodes c w wd h
   simp
 
 /-- **`World::ensure`** of a made place. -/
-theorem ensure_size {n : Nat} (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem ensure_size {n : Nat} (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t)

@@ -12,10 +12,12 @@ use crate::eval::heap::{Cell, Heap, Seg};
 use crate::eval::outcome::Place;
 use crate::eval::request::Request;
 use crate::eval::stacks::IdStack;
+use crate::eval::storage::{Stop, Storage};
 use crate::eval::table::KeyTable;
 use crate::ir::annotations::Annotations;
-use crate::ir::program::{Definition, Member, Node, Program};
+use crate::ir::program::{Definition, Exprs, Member, Node, Program, Table};
 use crate::ir::syntax::{Elem, Ty};
+use crate::plan::room::{room, try_room};
 
 /// The application with a name in a definition: the label of the member whose expression holds
 /// it (none for the size of a unit), and the expression.
@@ -67,34 +69,50 @@ pub struct Ctx<'a> {
     pub request: &'a Request,
 }
 
-/// The places of the sizes of units have an expression of their own, `sizeOf`, which is no part
-/// of a program: the table of expressions gets one for every unit of every table.
+fn intern_rows(exprs: &mut Exprs, table: &Table) {
+    let mut r = 0;
+    while r < table.rows.len() {
+        let name = table.rows[r].name;
+        exprs.intern(Node::SizeOf(table.measure, name));
+        r += 1;
+    }
+}
+
+fn intern_tables(exprs: &mut Exprs, definition: &Definition) {
+    let mut t = 0;
+    while t < definition.tables.len() {
+        intern_rows(exprs, &definition.tables[t]);
+        t += 1;
+    }
+}
+
+/// Each unit has a `sizeOf` expression. Intern in declaration order so that
+/// repeated measure and unit pairs keep their first id.
 fn intern_sizes(program: &mut Program) {
     let mut d = 0;
     while d < program.definitions.len() {
-        let mut sizes = Vec::new();
-        let mut t = 0;
-        while t < program.definitions[d].tables.len() {
-            let table = &program.definitions[d].tables[t];
-            let mut r = 0;
-            while r < table.rows.len() {
-                sizes.push((table.measure, table.rows[r].name));
-                r += 1;
-            }
-            t += 1;
-        }
-        let mut s = 0;
-        while s < sizes.len() {
-            program.exprs.intern(Node::SizeOf(sizes[s].0, sizes[s].1));
-            s += 1;
-        }
+        intern_tables(&mut program.exprs, &program.definitions[d]);
         d += 1;
     }
 }
 
 /// The first member of each label of each definition.
 pub(crate) fn member_table(program: &Program) -> KeyTable {
-    let mut table = KeyTable::new();
+    index_declarations(program, KeyTable::new())
+}
+
+/// Count each declaration before repeated labels are merged.
+pub(crate) fn declaration_count(program: &Program) -> usize {
+    let mut count = 0;
+    let mut d = 0;
+    while d < program.definitions.len() {
+        count += program.definitions[d].members.len();
+        d += 1;
+    }
+    count
+}
+
+pub(crate) fn index_declarations(program: &Program, mut table: KeyTable) -> KeyTable {
     let mut d = 0;
     while d < program.definitions.len() {
         let members = &program.definitions[d].members;
@@ -160,7 +178,10 @@ fn size_of_table(program: &Program) -> KeyTable {
 
 /// The first annotation of each member.
 pub(crate) fn member_ann_table(annotations: &Annotations) -> KeyTable {
-    let mut table = KeyTable::new();
+    index_members(annotations, KeyTable::new())
+}
+
+pub(crate) fn index_members(annotations: &Annotations, mut table: KeyTable) -> KeyTable {
     let mut i = 0;
     while i < annotations.members.len() {
         let m = &annotations.members[i];
@@ -261,7 +282,7 @@ fn application_table(program: &Program) -> (KeyTable, Vec<Application>) {
 }
 
 /// The tables of the lookups of a program and its annotations. The planner makes them of the
-/// program it plans (`plan::room`), which has no `sizeOf` expressions; `Prepared::new` of the program
+/// program it plans (`plan::missing_list_fallback`), which has no `sizeOf` expressions; `Prepared::new` of the program
 /// with them.
 pub fn tables_of(program: &Program, annotations: &Annotations) -> Tables {
     let (application_of, applications) = application_table(program);
@@ -279,8 +300,25 @@ pub fn tables_of(program: &Program, annotations: &Annotations) -> Tables {
 
 impl Prepared {
     /// What the contexts of a program share: the `sizeOf` expressions are added to its table of
-    /// expressions, and the tables of its lookups are made.
-    pub fn new(program: Program, annotations: Annotations) -> Prepared {
+    /// expressions, and the tables of its lookups are made. It stops when the machine has no room
+    /// for the program (`room`).
+    pub fn new(program: Program, annotations: Annotations) -> Result<Prepared, Stop> {
+        room(&program, &annotations)?;
+        Ok(Prepared::make(program, annotations))
+    }
+
+    /// Prepare a program after the host grants the scratch space for counting its evidence.
+    pub fn try_new<M: Storage>(
+        program: Program,
+        annotations: Annotations,
+        host: &mut M,
+    ) -> Result<Prepared, Stop> {
+        try_room(&program, &annotations, host)?;
+        Ok(Prepared::make(program, annotations))
+    }
+
+    /// `new` on a machine that has room for the program.
+    fn make(program: Program, annotations: Annotations) -> Prepared {
         let mut program = program;
         intern_sizes(&mut program);
         let tables = tables_of(&program, &annotations);

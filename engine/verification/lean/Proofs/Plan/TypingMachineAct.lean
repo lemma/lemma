@@ -141,13 +141,12 @@ theorem TMStack.lt_nodes {rp : ir.program.Program} {P : Program} {D : Nat}
 
 /-! ## The size of the tables -/
 
-/-- The request: its expression has fewer than `2^32` positions, so have its binders, and the
-`usize` is wide. -/
+/-- The request: its expression has fewer positions than the machine has room for, and so has its
+list of binders. -/
 structure TMCtx (e0 : Expr) (bs0 : List Ty) (a : Ann) : Prop where
   fit : Ann.Fits a e0
-  size : a.size < nameLimit
-  blen : bs0.length < nameLimit
-  big : 2 ^ 34 ≤ Usize.max
+  size : a.size < nodeLimit
+  blen : bs0.length < nodeLimit
 
 theorem room_scopes {P : Program} {D : Nat} {e0 : Expr} {bs0 : List Ty} {a : Ann}
     {nodes : List plan.typing.ScopeNode} (hctx : TMCtx e0 bs0 a) (hc : TMScCnt P D e0 bs0 nodes) :
@@ -155,8 +154,8 @@ theorem room_scopes {P : Program} {D : Nat} {e0 : Expr} {bs0 : List Ty} {a : Ann
   have := scopes_len_le hc hctx.fit
   have h1 := hctx.size
   have h2 := hctx.blen
-  have h3 := hctx.big
-  unfold nameLimit at h1 h2
+  have hnr := nodeLimit_room
+  have hnl := nodeLimit_large
   omega
 
 theorem room_row {rp : ir.program.Program} {P : Program} {D : Nat} {e0 : Expr} {bs0 : List Ty}
@@ -187,8 +186,8 @@ theorem room_parts {P : Program} {D : Nat} {e0 : Expr} {bs0 : List Ty} {a : Ann}
   have h2 := parts_length_lt a'
   have h3 : a'.parts.length = e'.parts.length := by cases hf with | node hl _ => exact hl
   have h4 := hctx.size
-  have h5 := hctx.big
-  unfold nameLimit at h4
+  have hnr := nodeLimit_room
+  have hnl := nodeLimit_large
   omega
 
 theorem pairwise_len_le (L : List plan.typing.Frame) (N : Nat)

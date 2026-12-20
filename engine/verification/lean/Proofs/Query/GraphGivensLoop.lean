@@ -396,7 +396,7 @@ for the indices; the world gets path facts only. -/
 theorem supplied_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hW : WorldRep nodes c (wide c) W heap ps)
     (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
-    (hrep : c.Representable) (hδ : c.δ = δRust) (hcells : heap.cells.val.length ≤ heapRoom)
+    (hrep : c.Fits) (hδ : c.δ = δRust) (hcells : heap.cells.val.length ≤ heapRoom)
     (g : eval.query.machine.GivenAt) {Φ : Frame} {fb : Option Expr}
     (hp : ps[g.place.val]? = some ⟨Φ, .given g.label.val fb⟩) {D : Definition} {mm : MemberDecl}
     (hD : c.prog.definitions[Φ.instance.definition]? = some D)
@@ -412,7 +412,7 @@ theorem supplied_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.qu
       SuppliedOut c heap ends Φ g.label.val b m cnt ms r.1 r.2.2.1 r.2.2.2 ⦄ := by
   have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
   have hctx := worldRep_ctx hW
-  have hin := StepInput.of_representable hrep
+  have hin := StepInput.of_fits hrep
   have hnamed : RV.Named := (hrep.2.2.2 _ _ hreq).2
   unfold eval.query.graph.supplied_rows
   refine spec_bind (place_of_table hW.table hp) ?_
@@ -743,7 +743,7 @@ world, the row keys of the value that the request supplies at its key and the ta
 walk when it is open, or a stop for the indices. -/
 theorem consults_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hkind : W0.kind = .Widening)
-    (hwf : WfHeap nodes heap) (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
+    (hwf : WfHeap nodes heap) (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hcells : heap.cells.val.length ≤ heapRoom) {G : List eval.query.machine.GivenAt}
     (hGl : G.length + 1 ≤ heapRoom) (g : eval.query.machine.GivenAt)
     (hg : GivenRep c W0.ctx.request.values.val heap ps (c.widening c.ann) g)
@@ -807,7 +807,7 @@ theorem consults_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.q
     · obtain ⟨⟨D, m', dim, hD', hm', -⟩, -⟩ := hu
       rw [hd] at hD'; rw [hnm D hD'] at hm'; cases hm'
   simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte]
-  have V := RoomUnit.vEnv_of_rep hctx hW.wfCtx hrep
+  have V := RoomUnit.vEnv_of_rep hctx hW.wfCtx hrep hS.planned.hshaped
   have hmD : ∃ D m, c.prog.definitions[g.definition.val]? = some D ∧
       D.member g.label.val = some m := ⟨D, mm, by rw [hd]; exact hD, hm⟩
   have hroomk : met.members.entries.val.length + 2 ≤ Usize.max := by
@@ -879,7 +879,7 @@ theorem consults_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.q
 for a place of the world, or a stop for the indices. -/
 theorem given_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hkind : W0.kind = .Widening)
-    (hwf : WfHeap nodes heap) (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
+    (hwf : WfHeap nodes heap) (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hcells : heap.cells.val.length ≤ heapRoom) {G : List eval.query.machine.GivenAt}
     (hGl : G.length + 1 ≤ heapRoom) (g : eval.query.machine.GivenAt)
     (hg : GivenRep c W0.ctx.request.values.val heap ps (c.widening c.ann) g)
@@ -934,7 +934,7 @@ theorem given_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.quer
 that stand for places of the world, or a stop for the indices. -/
 theorem givens_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hkind : W0.kind = .Widening)
-    (hwf : WfHeap nodes heap) (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
+    (hwf : WfHeap nodes heap) (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hcells : heap.cells.val.length ≤ heapRoom) (closed : eval.query.machine.Closed)
     (hgl : closed.givens.val.length ≤ heapRoom)
     (hgs : ∀ g ∈ closed.givens.val,

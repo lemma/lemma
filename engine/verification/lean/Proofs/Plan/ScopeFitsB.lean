@@ -105,7 +105,7 @@ theorem scopeA_fitsB_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
         have hLl : L'.length ≤ (L'.map (·.2.size)).sum := scopeA_itemsB_len htail
         simp only [List.length_cons, List.length_drop] at hLlen
         simp only [List.map_cons, List.sum_cons] at hcnt
-        obtain ⟨v, hv, hids⟩ := node_parts_ids n (by omega)
+        obtain ⟨v, hv, hids⟩ := operand_view n (by omega)
         rw [hv]
         simp only [bind_ok]
         obtain ⟨r, hr, hrv⟩ := AnnRefRep.parts_len hX'
@@ -127,7 +127,7 @@ theorem scopeA_fitsB_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
           simp only [hbne, Bool.false_eq_true, ite_false]
           have hXl := length_le_sizeSum X.parts
           have hcap : stack.val.length + v.val.length ≤ Usize.max := by omega
-          have hpush := scopeA_fits_push hwa hit X hX' v (by omega) stack 0#usize (by simp) hcap
+          have hpush := scopeA_fits_push hwa hit X hX' n v hids (by omega) stack 0#usize (by simp) hcap
           step with hpush as ⟨stack1, ps, hps, hs1⟩
           have hpl' : ps.length = X.parts.length := hps.length_eq
           have hnew := scopeA_itemsB v.val ps E.parts X.parts hrel hps
@@ -201,8 +201,8 @@ theorem scopeA_fitsB_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
 theorem Decide.fits_proof : Decide.fits := by
   intro rp ra P A expr a e x hin hHE hE hX
   have hwa := hin.2.2.2.1
-  have hmax := Lemma.Link.Meas.dim_usize_max hin.2.2.2.2.1.1
-  have hsz := AnnRefRep.size_lt hwa hX
+  have hmax := nodeLimit_room
+  have hsz := AnnRefRep.size_lt hin.2.2.2.2.2.2 hwa hX
   have h : plan.scope.fits rp ra expr a ⦃ r => r = true ↔ Ann.Fits x e ⦄ := by
     unfold plan.scope.fits
     have hcap : (alloc.vec.Vec.new (Usize × plan.AnnRef)).val.length < Usize.max := by

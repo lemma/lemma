@@ -18,7 +18,7 @@ namespace Lemma.Link
 open Lemma.Ir
 
 def TypesOpType : Prop :=
-  Platform64 → ∀ (op : ir.syntax.Op) (elems : Slice ir.syntax.Elem)
+  ∀ (op : ir.syntax.Op) (elems : Slice ir.syntax.Elem)
     (lits : Slice plan.types.Literal) (Es : List Elem) (ls : List (Option ℚ)),
     List.Forall₂ ElemRep elems.val Es → List.Forall₂ LitRep lits.val ls → Es.length = ls.length →
     (∀ lit ∈ lits.val, ∀ k, lit = .Whole k → k.val.natAbs < 2 ^ 64) →
@@ -30,8 +30,8 @@ def TypesOpType : Prop :=
             ∃ d, E = .measure (.dimension d) ∧ ¬ d.Fits64
 
 theorem TypesOpType_proof : TypesOpType := by
-  intro hP op elems lits Es ls hF hL hlen hk
-  obtain ⟨o, ho, hr⟩ := Lemma.Proofs.spec_imp_exists (Tt_op_type_shape hP op elems lits Es ls hF hL hlen hk)
+  intro op elems lits Es ls hF hL hlen hk
+  obtain ⟨o, ho, hr⟩ := Lemma.Proofs.spec_imp_exists (Tt_op_type_shape op elems lits Es ls hF hL hlen hk)
   exact ⟨o, ho, hr⟩
 
 /-- `Decide.opType` follows when every literal of `LitRep` is bounded, as the ones of
@@ -39,8 +39,8 @@ theorem TypesOpType_proof : TypesOpType := by
 theorem opType_of_bounded
     (hb : ∀ (lit : plan.types.Literal) (l : Option ℚ), LitRep lit l →
       ∀ k, lit = .Whole k → k.val.natAbs < 2 ^ 64) : Decide.opType := by
-  intro hP op elems lits Es ls hF hL hlen
-  refine TypesOpType_proof hP op elems lits Es ls hF hL hlen ?_
+  intro op elems lits Es ls hF hL hlen
+  refine TypesOpType_proof op elems lits Es ls hF hL hlen ?_
   intro lit hlit k hk
   obtain ⟨i, hi⟩ := List.getElem_of_mem hlit
   obtain ⟨l, _, hrep⟩ := Tt_F2_get' hL i lit (by rw [List.getElem?_eq_getElem hi.1, hi.2])

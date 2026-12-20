@@ -22,7 +22,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Ir
 namespace Lemma.Link
 
 /-- The helpers of `types.rs`, from their proofs. -/
-theorem typesNeeds_of (hp : Platform64) (hOp : Decide.opType) : TypesNeeds where
+theorem typesNeeds_of (hOp : Decide.opType) : TypesNeeds where
   cloneMeas := fun m M h => ⟨m, Tt_clone_meas m, h⟩
   cloneElem := fun e E h => ⟨e, TypesCloneElem_proof e, h⟩
   cloneTy := fun t T h => ⟨t, TypesCloneTy_proof t, h⟩
@@ -48,7 +48,7 @@ theorem typesNeeds_of (hp : Platform64) (hOp : Decide.opType) : TypesNeeds where
   unionSets := by
     intro a b A B ha hb
     refine TypesUnionSets_proof a b A B ha hb ?_
-    have hsub : A ∪ B ⊆ Finset.range nameLimit := by
+    have hsub : A ∪ B ⊆ Finset.range nodeLimit := by
       intro x hx
       simp only [Finset.mem_range]
       rcases Finset.mem_union.mp hx with h | h
@@ -58,8 +58,8 @@ theorem typesNeeds_of (hp : Platform64) (hOp : Decide.opType) : TypesNeeds where
         exact hb.2.1 x (List.mem_toFinset.mp h)
     have := Finset.card_le_card hsub
     rw [Finset.card_range] at this
-    rw [Lemma.Link.Meas.dim_usize_max hp]
-    unfold nameLimit at this
+    have := nodeLimit_room.1
+    have := nodeLimit_large
     omega
   single := TypesSingle_proof
   isOrdered := by
@@ -94,10 +94,10 @@ theorem typesNeeds_of (hp : Platform64) (hOp : Decide.opType) : TypesNeeds where
   combDim := Decide.combDim_proof
 
 /-- `TMNeeds` from the proofs of the tree and the two hypotheses that remain. -/
-theorem tmNeeds_of (hp : Platform64) (hOp : Decide.opType) (hComb : Typer.Combine) : TMNeeds where
-  types := typesNeeds_of hp hOp
+theorem tmNeeds_of (hOp : Decide.opType) (hComb : Typer.Combine) : TMNeeds where
+  types := typesNeeds_of hOp
   combine := hComb
-  listBase := listBase_proof (typesNeeds_of hp hOp)
-  check := check_proof (typesNeeds_of hp hOp)
+  listBase := listBase_proof (typesNeeds_of hOp)
+  check := check_proof (typesNeeds_of hOp)
 
 end Lemma.Link

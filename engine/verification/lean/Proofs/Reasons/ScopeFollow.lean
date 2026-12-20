@@ -95,7 +95,7 @@ theorem step_scope_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.pr
     (hfit : ∀ e' ∈ e.parts, scopeA_FitE e') (k : Usize) :
     plan.scope_reasons.step_scope rp s n k ⦃ r => StepPost P Γ e k.val r ⦄ := by
   unfold plan.scope_reasons.step_scope
-  have hmax := Lemma.Link.Meas.dim_usize_max env.inp.2.2.2.2.1.1
+  have hmax := nodeLimit_room
   obtain ⟨o, ho, hmatch⟩ := ExprRep.body_op_rep hE hn
   rw [ho]
   simp only [bind_ok]
@@ -150,7 +150,7 @@ theorem step_scope_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.pr
           have hwfE0 : Elem.WF P Γ.definition E0 := scopeA_typedWF P Γ Le (.list E0) env.scopeWF hLE.1
           have hbl := env.rep.2.length_eq
           have hbc : s.binders.val.length + 1 ≤ Usize.max := by
-            have := env.bl; unfold nameLimit at this; omega
+            have := env.bl; have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega
           obtain ⟨s1, hs1, hs1d, hs1b⟩ := Lemma.Link.rkB_push_scope hCT s (ir.syntax.Ty.Elem elem) hbc
           simp only [core.option.Option.map_some,
             plan.scope_reasons.step_scope.closure.Insts.CoreOpsFunctionFnOnceTupleElemScope,
@@ -178,7 +178,7 @@ theorem step_scope_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.pr
       exact hplain hs
 
 
-theorem fitE_of_follow {a0 : Ann} {e0 : Expr} (hf : Ann.Fits a0 e0) (hsz : Ann.size a0 < nameLimit)
+theorem fitE_of_follow {a0 : Ann} {e0 : Expr} (hf : Ann.Fits a0 e0) (hsz : Ann.size a0 < nodeLimit)
     {ns : List Nat} {x : Expr} {xa : Ann} {b : Bool}
     (h : follow kidsB ns (e0, a0, false) = some (x, xa, b)) :
     ∀ e' ∈ x.parts, scopeA_FitE e' := by
@@ -199,7 +199,7 @@ theorem scope_at_loop_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (e0 : Expr) (hHE : P.HasExpr e0) (a0 : Ann) (dl : Nat)
     (ns : List Nat) (path : Slice Usize) (hpath : List.Forall₂ NatRep path.val ns)
-    (hfit0 : Ann.Fits a0 e0) (hsz : Ann.size a0 < nameLimit) (hnl : ns.length < nameLimit)
+    (hfit0 : Ann.Fits a0 e0) (hsz : Ann.size a0 < nodeLimit) (hnl : ns.length < nodeLimit)
     (xe : Nd) (hfull : follow kidsB ns (e0, a0, false) = some xe)
     (sc : Option plan.typing.Scope) (cur i : Usize) (hi : i.val ≤ ns.length)
     (hinv : ∃ x xa b, follow kidsB (ns.take i.val) (e0, a0, false) = some (x, xa, b) ∧
@@ -251,7 +251,7 @@ theorem scope_at_loop_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir
       have hpl : x.parts.length ≤ Usize.max := hasExpr_parts_le hin.2.2.2.2.1 hHEx
       have hPR := ExprRep.parts_rep hEx hn
       have hnlen : (nodeParts n).length ≤ Usize.max := by rw [hPR.length_eq]; exact hpl
-      obtain ⟨vp, hvp, hids⟩ := node_parts_ids n hnlen
+      obtain ⟨vp, _, hids⟩ := node_parts_ids n hnlen
       have hrel := forall₂_ids_parts hids hPR
       obtain ⟨w, hw, hwrep⟩ := forall₂_getElem?' hrel hx1
       have hsfit : ∀ e' ∈ x.parts, scopeA_FitE e' := fitE_of_follow hfit0 hsz hfx
@@ -268,11 +268,9 @@ theorem scope_at_loop_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir
       cases sc1 with
       | none =>
         simp only [bind_ok]
-        rw [hvp]
-        simp only [bind_ok]
         rw [hslice]
         simp only [bind_ok]
-        rw [vec_idx pi hw']
+        rw [operand_read hids pi hw']
         simp only [bind_ok]
         step as ⟨i3, hi3'⟩
         rw [hi3']
@@ -282,11 +280,9 @@ theorem scope_at_loop_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir
         dsimp only
         rw [hslice]
         obtain ⟨Γ, hΓ, hrep, hwf, hbl⟩ := hsc
-        have env : scopeA_Env rp ra P A s1 Γ := ⟨hin, hwf, hrep, by unfold nameLimit at hnl ⊢; omega⟩
+        have env : scopeA_Env rp ra P A s1 Γ := ⟨hin, hwf, hrep, by have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega⟩
         step with step_scope_spec hL hCT env hEx hn hsfit pi as ⟨r1, hr1⟩
-        rw [hvp]
-        simp only [bind_ok]
-        rw [vec_idx pi hw']
+        rw [operand_read hids pi hw']
         simp only [bind_ok]
         step as ⟨i3, hi3'⟩
         rw [hi3']
@@ -323,7 +319,7 @@ theorem scope_at_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.prog
     (hin : PlanInputs rp ra P A) (e0 : Expr) (hHE : P.HasExpr e0) (a0 : Ann) (d : Usize)
     (dl : Nat) (hd : NatRep d dl) (expr : Usize) (hE : ExprRep rp.exprs.nodes.val expr.val e0)
     (ns : List Nat) (path : Slice Usize) (hpath : List.Forall₂ NatRep path.val ns)
-    (hfit0 : Ann.Fits a0 e0) (hsz : Ann.size a0 < nameLimit) (hnl : ns.length < nameLimit)
+    (hfit0 : Ann.Fits a0 e0) (hsz : Ann.size a0 < nodeLimit) (hnl : ns.length < nodeLimit)
     (xe : Nd) (hfull : follow kidsB ns (e0, a0, false) = some xe) :
     plan.scope_reasons.scope_at rp d expr path ⦃ r =>
       match r with

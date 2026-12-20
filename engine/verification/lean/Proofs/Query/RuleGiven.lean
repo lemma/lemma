@@ -483,7 +483,7 @@ theorem given_tail_spec (hS : Stage c w) {Φ : Frame} {l : Usize} {fb : Option E
 
 /-- **`World::given_rules`**: what a request that may yet change the place may supply, the rows that
 the request gives, the fallback, and whether the place has global reads (`OpenGiven`). -/
-theorem given_rules_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem given_rules_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit heap 0) {step rep : eval.query.table.Rep}
     {C B : ARep} {sr : List Place} (hC : RepRep nodes heap step C)
     (hst : StepHyp w π C sr) (hB : RepOf nodes heap rep B)

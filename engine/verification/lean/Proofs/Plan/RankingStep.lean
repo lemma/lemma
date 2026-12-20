@@ -27,7 +27,7 @@ def RkItemRep (P : Program) (rp : ir.program.Program) (ra : ir.annotations.Annot
     (it : plan.ranking.Item) (L : RkI) : Prop :=
   ExprRep rp.exprs.nodes.val it.expr.val L.e ∧ ScopeRep it.scope L.Γ ∧
     it.ops.val.map (fun p => (p.1.val, p.2.val)) = L.ops ∧ AnnRefRep ra it.ann L.a ∧
-    L.Γ.WF P ∧ Ann.Fits L.t L.e ∧ L.t.size < nameLimit
+    L.Γ.WF P ∧ Ann.Fits L.t L.e ∧ L.t.size < nodeLimit
 
 /-- The items that a step pushes for the parts `es` of an expression, each with its evidence and
 the number of nodes of its tree. -/
@@ -87,7 +87,7 @@ theorem rkNew_rep {P : Program} {rp : ir.program.Program} {ra : ir.annotations.A
     {ps : List Usize} {es : List Expr}
     (hws : List.Forall₂ (fun (w : Usize) (e : Expr) => ExprRep rp.exprs.nodes.val w.val e) ps es) :
     ∀ (ts : List Ann) (refs : List plan.AnnRef) (aps : List Ann),
-      List.Forall₂ (fun (e : Expr) (t : Ann) => Ann.Fits t e ∧ t.size < nameLimit) es ts →
+      List.Forall₂ (fun (e : Expr) (t : Ann) => Ann.Fits t e ∧ t.size < nodeLimit) es ts →
       List.Forall₂ (AnnRefRep ra) refs aps →
       List.Forall₂ (RkItemRep P rp ra) ((ps.zip refs).map (rkMk it)) (rkNew L es ts aps) := by
   induction hws with
@@ -115,10 +115,10 @@ theorem rk_fits_forall₂ {t : Ann} {e : Expr} (h : Ann.Fits t e) :
     List.mem_iff_getElem.mpr ⟨i, by simp; omega, by simp⟩
   exact hf _ hm
 
-theorem rk_fits_forall₂' {t : Ann} {e : Expr} (h : Ann.Fits t e) (hs : t.size < nameLimit) :
-    List.Forall₂ (fun (p : Expr) (u : Ann) => Ann.Fits u p ∧ u.size < nameLimit) e.parts t.parts := by
+theorem rk_fits_forall₂' {t : Ann} {e : Expr} (h : Ann.Fits t e) (hs : t.size < nodeLimit) :
+    List.Forall₂ (fun (p : Expr) (u : Ann) => Ann.Fits u p ∧ u.size < nodeLimit) e.parts t.parts := by
   have h1 := rk_fits_forall₂ h
-  have h2 : ∀ u ∈ t.parts, u.size < nameLimit := by
+  have h2 : ∀ u ∈ t.parts, u.size < nodeLimit := by
     intro u hu
     have h3 := Lemma.Ir.Typing.Ann.size_eq t
     have h4 := List.le_sum_of_mem (List.mem_map_of_mem (f := Ann.size) hu)

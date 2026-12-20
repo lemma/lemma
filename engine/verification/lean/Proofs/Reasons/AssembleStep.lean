@@ -80,8 +80,8 @@ theorem found_step {P : Program} {A : Annotations} {Done : Report → Prop}
 /-- What is found is no more than the capacity of the reports. -/
 theorem found_length {P : Program} {A : Annotations} {Done : Report → Prop}
     {out : alloc.vec.Vec plan.reports.Report} (hF : Found P A Done out)
-    (hcap : ∀ ys : List Report, ys.Nodup → (∀ y ∈ ys, y ∈ Reports P A) → ys.length < 2 ^ 40) :
-    out.val.length < 2 ^ 40 := by
+    (hcap : ∀ ys : List Report, ys.Nodup → (∀ y ∈ ys, y ∈ Reports P A) → ys.length ≤ Usize.max / 2) :
+    out.val.length ≤ Usize.max / 2 := by
   obtain ⟨xs, hxs, hnd, hmem⟩ := hF
   rw [hxs.length_eq]
   exact hcap xs hnd (fun y hy => ((hmem y).mp hy).1)

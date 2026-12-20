@@ -1,5 +1,5 @@
 module
-public import Specification.Ir.Execution
+public import Specification.Ir.Preparation
 
 @[expose] public section
 
@@ -86,13 +86,6 @@ theorem Passed.push {history : List Event} {e : Event}
     rw [← List.cons_append, ← List.append_assoc] at he
     have same := List.append_inj_left he (by simpa [← Nat.add_assoc] using congrArg List.length he)
     exact h pre a tail same
-
-/-- Resource checks in execution order, stopping at the first refusal. -/
-def checkFrom (m : Machine) (history : List Event) : List Event → Option ResourceFailure
-  | [] => none
-  | e :: tail => match e.check m history with
-    | some cause => some cause
-    | none => checkFrom m (history ++ [e]) tail
 
 theorem checkFrom_spec {history : List Event} (hp : Passed m history) (tail : List Event) :
     match checkFrom m history tail with

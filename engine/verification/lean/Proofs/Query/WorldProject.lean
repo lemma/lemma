@@ -412,7 +412,7 @@ theorem late_project_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W 
     · rw [hs2 ρ]; exact or_congr Iff.rfl (hidx fun J => MemberRead w ln J ρ)
 
 /-- **`World::step_of`**: the rep and the reads of the abstract step (`StepHyp`). -/
-theorem step_of_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem step_of_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit heap 0) {known : eval.paths.Followed}
     (hk : KnownOk nodes heap w π known) :
     eval.query.world.World.step_of W heap id pi known ⦃ r =>

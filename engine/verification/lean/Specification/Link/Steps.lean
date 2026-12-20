@@ -231,27 +231,11 @@ which a run checks before it starts): the Rust computes them with exponents of a
 bits for each measure, so the measures are at most a 128th of the indices there are. -/
 def MeasureRoom (P : Program) : Prop := P.measures.length ≤ measuresRoom
 
-/-- On a machine of 64 bits every program whose measures are counted has the room. -/
-theorem MeasureRoom.of_platform64 {P : Program} (hp : Platform64) (h : P.Counted) :
-    MeasureRoom P := by
-  have bits : System.Platform.numBits = 64 := hp
-  have hn : P.measures.length < nameLimit := h.2.1
-  unfold nameLimit at hn
-  simp only [MeasureRoom, Usize.max, Usize.numBits, UScalarTy.numBits, bits]
-  omega
-
 /-- A run has indices for the parts of an expression and for the binders around it
 (`machine::rule_room`, which a run checks before a rule). -/
 def ExprRoom (P : Program) : Prop :=
   (∀ e, P.HasExpr e → e.parts.length ≤ partRoom) ∧
     ∃ es : List Expr, (∀ e, P.HasExpr e → e ∈ es) ∧ es.length ≤ partRoom
-
-/-- On a machine of 64 bits every program whose expressions are counted has the room. -/
-theorem ExprRoom.of_platform64 {P : Program} (hp : Platform64) (h : P.Counted) : ExprRoom P := by
-  have bits : System.Platform.numBits = 64 := hp
-  have small : nameLimit ≤ partRoom := by simp [nameLimit, partRoom, wordLimit, bits]
-  obtain ⟨es, all, count⟩ := h.2.2.2.2.2.2.2
-  exact ⟨fun e he => (h.2.2.2.2.2.2.1 e he).1.le.trans small, es, all, count.le.trans small⟩
 
 /-- The room of an expression is a sixteenth of the indices. -/
 theorem partRoom_eq : 16 * partRoom = Usize.max + 1 := by
@@ -261,16 +245,8 @@ theorem partRoom_eq : 16 * partRoom = Usize.max + 1 := by
 /-- The input tables and limits used by a step, independently of the machine word width, and the
 room for the dimensions and the expressions of the program. -/
 def StepInput (c : Ctx) : Prop :=
-  c.prog.Encodable ∧ Annotations.Representable c.prog c.ann ∧ c.RequestRepresentable ∧
+  c.prog.Representable ∧ Annotations.Fits c.prog c.ann ∧ c.RequestRepresentable ∧
     MeasureRoom c.prog ∧ ExprRoom c.prog
-
-theorem StepInput.of_representable {c : Ctx} (h : c.Representable) : StepInput c :=
-  ⟨h.1.2, h.2.1, h.2.2, MeasureRoom.of_platform64 h.1.1 h.1.2.2.1,
-    ExprRoom.of_platform64 h.1.1 h.1.2.2.1⟩
-
-theorem StepInput.of_encodable {c : Ctx} (h : c.Encodable) (hm : MeasureRoom c.prog)
-    (he : ExprRoom c.prog) : StepInput c :=
-  ⟨h.1, h.2.1, h.2.2, hm, he⟩
 
 /-- What a rule starts from: a context of the Lean and of the Rust, a plan and an accepted request,
 the working precision of the Rust, and a memo of the Rust for the entries `es` (`MemoOk`). -/

@@ -114,13 +114,13 @@ theorem open_app_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
 false. -/
 theorem sealed_loop0_spec (n : Usize) (o : alloc.vec.Vec Bool) (d : Usize) (hd : d.val ≤ n.val)
     (hs : o.val = List.replicate d.val false) :
-    plan.scope.sealed_loop0 n o d ⦃ r => r.val = List.replicate n.val false ⦄ := by
-  unfold plan.scope.sealed_loop0
+    plan.scope.seal_rows_loop0 o n d ⦃ r => r.val = List.replicate n.val false ⦄ := by
+  unfold plan.scope.seal_rows_loop0
   apply loop.spec_decr_nat (measure := fun (q : alloc.vec.Vec Bool × Usize) => n.val - q.2.val)
     (inv := fun q => q.2.val ≤ n.val ∧ q.1.val = List.replicate q.2.val false)
   · rintro ⟨o, j⟩ ⟨hj, ho⟩
     simp only at hj ho ⊢
-    unfold plan.scope.sealed_loop0.body
+    unfold plan.scope.seal_rows_loop0.body
     by_cases hlt : j < n
     · simp only [hlt, ↓reduceIte]
       have hlt' : j.val < n.val := by scalar_tac
@@ -151,17 +151,17 @@ theorem sealed_loop1_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
     (happs : List.Forall₂ (ApplicationRep rp ra) apps.val (P.applications A))
     (o : alloc.vec.Vec Bool) (i : Usize) (hi : i.val ≤ apps.val.length)
     (ho : OpenMarks P P.definitions.length ((P.applications A).take i.val) o.val) :
-    plan.scope.sealed_loop1 rp.exprs rp.definitions rp.measures rp.root apps o i ⦃ r =>
+    plan.scope.seal_rows_loop1 rp.exprs rp.definitions rp.measures rp.root apps o i ⦃ r =>
       OpenMarks P P.definitions.length (P.applications A) r.val ⦄ := by
   have hlA := happs.length_eq
-  unfold plan.scope.sealed_loop1
+  unfold plan.scope.seal_rows_loop1
   apply loop.spec_decr_nat (measure := fun (q : alloc.vec.Vec Bool × Usize) =>
       apps.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ apps.val.length ∧
       OpenMarks P P.definitions.length ((P.applications A).take q.2.val) q.1.val)
   · rintro ⟨o, j⟩ ⟨hj, hol, hom⟩
     simp only at hj hol hom ⊢
-    unfold plan.scope.sealed_loop1.body
+    unfold plan.scope.seal_rows_loop1.body
     by_cases hlt : j.val < apps.val.length
     · have hlt' : j < Slice.len apps := by simpa [Slice.len, UScalar.lt_equiv] using hlt
       simp only [hlt', ↓reduceIte]
@@ -222,16 +222,16 @@ theorem sealed_loop1_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
 that is not closed, and `ok1` holds. -/
 theorem sealed_loop2_loop0_spec (n : Usize) (o seen : alloc.vec.Vec Bool)
     (ho : o.val.length = n.val) (hs : seen.val.length = n.val) (ok1 : Bool) :
-    plan.scope.sealed_loop2_loop0 n o seen ok1 0#usize ⦃ r =>
+    plan.scope.seal_rows_loop2_loop0 o n seen ok1 0#usize ⦃ r =>
       r = true ↔ ok1 = true ∧
         ∀ k, k < n.val → seen.val[k]? = some true → o.val[k]? = some false ⦄ := by
-  unfold plan.scope.sealed_loop2_loop0
+  unfold plan.scope.seal_rows_loop2_loop0
   apply loop.spec_decr_nat (measure := fun (q : Bool × Usize) => n.val - q.2.val)
     (inv := fun q => q.2.val ≤ n.val ∧ (q.1 = true ↔ ok1 = true ∧
         ∀ k, k < q.2.val → seen.val[k]? = some true → o.val[k]? = some false))
   · rintro ⟨c, j⟩ ⟨hj, hc⟩
     simp only at hj hc ⊢
-    unfold plan.scope.sealed_loop2_loop0.body
+    unfold plan.scope.seal_rows_loop2_loop0.body
     by_cases hlt : j < n
     · simp only [hlt, ↓reduceIte]
       have hlt' : j.val < n.val := by scalar_tac
@@ -294,18 +294,26 @@ theorem sealed_loop2_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
     (hS : AcSuccRep P.definitions.length (acSucc apps.val P.definitions.length) successors)
     (hSn : ∀ d, d < P.definitions.length → ∀ y ∈ acSucc apps.val P.definitions.length d,
       y < P.definitions.length)
-    (out : alloc.vec.Vec Bool) (f : Usize) (hf : f.val ≤ n.val) (hl : out.val.length = f.val)
-    (hout : ∀ k b, out.val[k]? = some b → (b = true ↔ P.Sealed A k)) :
-    plan.scope.sealed_loop2 n o successors out f ⦃ r => SealedRep r.val P A ⦄ := by
+    (out marks : alloc.vec.Vec Bool) (queue : alloc.vec.Vec Usize) (cycle : Bool)
+    (f : Usize) (hf : f.val ≤ n.val) (hl : out.val.length = f.val)
+    (hout : ∀ k b, out.val[k]? = some b → (b = true ↔ P.Sealed A k))
+    (hcycle : cycle = true ↔ ∀ k, k < f.val →
+      ¬ Relation.TransGen (fun a b => b ∈ acSucc apps.val P.definitions.length a) k k) :
+    plan.scope.seal_rows_loop2 successors o out marks queue n cycle f ⦃ r =>
+      SealedRep r.1.val P A ∧ (r.2 = true ↔ P.Acyclic A) ⦄ := by
   obtain ⟨hol, hom⟩ := ho
   obtain ⟨hsl, hsucc⟩ := hS
-  unfold plan.scope.sealed_loop2
-  apply loop.spec_decr_nat (measure := fun (q : alloc.vec.Vec Bool × Usize) => n.val - q.2.val)
-    (inv := fun q => q.2.val ≤ n.val ∧ q.1.val.length = q.2.val ∧
-      ∀ k b, q.1.val[k]? = some b → (b = true ↔ P.Sealed A k))
-  · rintro ⟨out, j⟩ ⟨hj, hl, hout⟩
-    simp only at hj hl hout ⊢
-    unfold plan.scope.sealed_loop2.body
+  unfold plan.scope.seal_rows_loop2
+  apply loop.spec_decr_nat
+    (measure := fun (q : alloc.vec.Vec Bool × alloc.vec.Vec Bool × alloc.vec.Vec Usize × Bool × Usize) =>
+      n.val - q.2.2.2.2.val)
+    (inv := fun (out, _, _, cycle, j) => j.val ≤ n.val ∧ out.val.length = j.val ∧
+      (∀ k b, out.val[k]? = some b → (b = true ↔ P.Sealed A k)) ∧
+      (cycle = true ↔ ∀ k, k < j.val →
+        ¬ Relation.TransGen (fun a b => b ∈ acSucc apps.val P.definitions.length a) k k))
+  · rintro ⟨out, marks, queue, cycle, j⟩ ⟨hj, hl, hout, hcy⟩
+    simp only at hj hl hout hcy ⊢
+    unfold plan.scope.seal_rows_loop2.body
     by_cases hlt : j < n
     · simp only [hlt, ↓reduceIte]
       have hlt' : j.val < n.val := by scalar_tac
@@ -316,8 +324,19 @@ theorem sealed_loop2_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
           ∃ w, (alloc.vec.Vec.deref successors).val[d]? = some w ∧
             w.val.map (·.val) = acSucc apps.val P.definitions.length d := by
         intro d hd; rw [Lemma.Proofs.deref_val]; exact hsucc d hd
-      have hr := ac_reached (alloc.vec.Vec.deref successors) hsl' hsucc' hSn j hjN
-      step with hr as ⟨seen, hseenl, hseen⟩
+      have hr := ac_reached (alloc.vec.Vec.deref successors) hsl' hsucc' hSn j hjN marks queue
+      step with hr as ⟨seen, stack, hseenl, _, hseen⟩
+      obtain ⟨back, hbck⟩ : ∃ b, seen.val[j.val]? = some b :=
+        ⟨_, List.getElem?_eq_getElem (by omega)⟩
+      rw [vec_idx j hbck,bind_ok]
+      have next : (if back then false else cycle) = true ↔ ∀ k, k < j.val + 1 →
+          ¬ Relation.TransGen (fun a b => b ∈ acSucc apps.val P.definitions.length a) k k := by
+        have atStart := hseen j.val hjN
+        rw [hbck,Option.some.injEq] at atStart
+        rw [Nat.forall_lt_succ_right, ← hcy, ← atStart]
+        cases back <;> simp
+      rw [show (if back then ok false else ok cycle) = ok (if back then false else cycle) by
+        split <;> rfl,bind_ok]
       obtain ⟨b, hb⟩ : ∃ b, o.val[j.val]? = some b := ⟨_, List.getElem?_eq_getElem (by omega)⟩
       rw [vec_idx j hb]
       simp only [bind_ok]
@@ -353,7 +372,7 @@ theorem sealed_loop2_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
             exact (hopen k hk').mpr (h1 k hk'
               ((ac_trans_iff apps P.definitions.length rfl happs j.val k hk').mp
                 ((hseen k hk').mp hsk)))
-      refine ⟨by omega, by simp [hout1, hl, hj1], ?_, by omega⟩
+      refine ⟨by omega, by simp [hout1, hl, hj1], ?_, by simpa [hj1] using next, by omega⟩
       intro k e hk
       rw [hout1] at hk
       rcases Nat.lt_or_ge k out.val.length with hkl | hkl
@@ -371,16 +390,18 @@ theorem sealed_loop2_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
         rw [this]; exact hcS
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : j.val = n.val := by scalar_tac
-      refine ⟨by omega, ?_⟩
-      intro k e hk
-      exact hout k e hk
-  · exact ⟨hf, hl, hout⟩
+      rw [this, hn] at hcy
+      exact ⟨⟨by omega, hout⟩, hcy.trans (ac_iff apps _ rfl happs)⟩
+  · exact ⟨hf, hl, hout, hcycle⟩
 
 /-- `sealed` decides `Program.Sealed` of every definition of the program. -/
 theorem sealed_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hP : ProgramRep rp P) (apps : Slice plan.occurrences.Application)
     (happs : List.Forall₂ (ApplicationRep rp ra) apps.val (P.applications A)) :
-    plan.scope.sealed rp apps ⦃ r => SealedRep r.val P A ⦄ := by
+    plan.scope.sealed (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer _)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer _)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer _) directEdges rp apps () ⦃ r =>
+        ∃ out, r = (.Ok out,()) ∧ SealedRep out.1.val P A ∧ (out.2 = true ↔ P.Acyclic A) ⦄ := by
   have hlen : rp.definitions.val.length = P.definitions.length := hP.1.length_eq
   have hdef : ∀ a ∈ apps.val, a.definition.val < rp.definitions.val.length := by
     intro a ha
@@ -389,15 +410,16 @@ theorem sealed_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
     exact ac_app_def_lt hx
   have hnl : (alloc.vec.Vec.len rp.definitions).val = P.definitions.length := by
     simpa using hlen
-  unfold plan.scope.sealed
+  obtain ⟨r,run,succ,rfl,hsucc⟩ := Lemma.Proofs.spec_imp_exists (ac_successors rp apps hdef)
+  simp only [plan.scope.sealed,run,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+  simp only [plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,bind_ok,uncurry]
+  unfold plan.scope.seal_rows
   have h0 := sealed_loop0_spec (alloc.vec.Vec.len rp.definitions) (alloc.vec.Vec.new Bool) 0#usize
     (by simp) (by simp [alloc.vec.Vec.new])
   step with h0 as ⟨o0, ho0⟩
   have h1 := sealed_loop1_spec hP apps happs o0 0#usize (by simp) ⟨by simp [ho0, hnl],
     fun g hg => by simp [ho0, List.getElem?_replicate]⟩
   step with h1 as ⟨o1, ho1⟩
-  have hs := ac_successors rp apps hdef
-  step with hs as ⟨succ, hsucc⟩
   rw [hlen] at hsucc
   have hSn : ∀ d, d < P.definitions.length → ∀ y ∈ acSucc apps.val P.definitions.length d,
       y < P.definitions.length := by
@@ -406,9 +428,11 @@ theorem sealed_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
     obtain ⟨app, ⟨-, -, hlt⟩, rfl⟩ := hy
     exact hlt
   have h2 := sealed_loop2_spec apps happs (alloc.vec.Vec.len rp.definitions) hnl o1 ho1 succ
-    hsucc hSn (alloc.vec.Vec.new Bool) 0#usize (by simp) (by simp [alloc.vec.Vec.new])
-    (fun k b hk => by simp [alloc.vec.Vec.new] at hk)
-  exact h2
+    hsucc hSn (alloc.vec.Vec.new Bool) (alloc.vec.Vec.new Bool) (alloc.vec.Vec.new Usize) true
+    0#usize (by simp) (by simp [alloc.vec.Vec.new])
+    (fun k b hk => by simp [alloc.vec.Vec.new] at hk) (by simp)
+  step with h2 as ⟨out,hout,hcycle⟩
+  exact ⟨out,rfl,hout,hcycle⟩
 
 /-- A definition that is not in the program applies nothing, so it is sealed. -/
 theorem sealed_of_ge {P : Program} {A : Annotations} {d : Nat} (hd : P.definitions.length ≤ d) :

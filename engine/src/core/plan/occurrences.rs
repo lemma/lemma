@@ -7,105 +7,108 @@
 //! walk with a stack, parts in the order of `Expr.parts`, as `Expr.occFuel` lists them.
 
 use crate::eval::context::member_ann_table;
+use crate::eval::storage::{append, reserve, Stop, Storage};
 use crate::eval::table::KeyTable;
 use crate::ir::annotations::Annotations;
-use crate::ir::program::{Argument, Branch, Factor, Node, Program};
+use crate::ir::program::{Argument, Branch, Definition, Node, Program};
 use crate::plan::{ann_part, ann_parts_len, size_ann, AnnRef};
 
-/// The list of one id.
-fn one(a: usize) -> Vec<usize> {
-    let mut out = Vec::new();
-    out.extend_from_slice(&[a]);
-    out
-}
-
-/// The list of two ids.
-fn two(a: usize, b: usize) -> Vec<usize> {
-    let mut out = Vec::new();
-    out.extend_from_slice(&[a, b]);
-    out
-}
-
-/// The expressions of the arguments of an application.
-fn argument_parts(args: &[Argument]) -> Vec<usize> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        out.push(args[i].expr);
-        i += 1;
+fn pair_part(a: usize, b: usize, i: usize) -> Option<usize> {
+    match i {
+        0 => Some(a),
+        1 => Some(b),
+        _ => None,
     }
-    out
 }
 
-/// The instance expressions of the factors of a unit.
-fn factor_parts(fs: &[Factor]) -> Vec<usize> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < fs.len() {
-        out.push(fs[i].instance);
-        i += 1;
+fn listed_part(ids: &[usize], i: usize) -> Option<usize> {
+    if i < ids.len() {
+        Some(ids[i])
+    } else {
+        None
     }
-    out
 }
 
-/// The default and then the condition and the value of each branch of a `choose`.
-fn choose_parts(d: usize, bs: &[Branch]) -> Vec<usize> {
-    let mut out = one(d);
-    let mut i = 0;
-    while i < bs.len() {
-        out.push(bs[i].condition);
-        out.push(bs[i].value);
-        i += 1;
+/// The default is first, followed by each condition and its value.
+fn branch_part(default: usize, branches: &[Branch], i: usize) -> Option<usize> {
+    if i == 0 {
+        return Some(default);
     }
-    out
+    let j = (i - 1) / 2;
+    if j >= branches.len() {
+        None
+    } else if i % 2 == 1 {
+        Some(branches[j].condition)
+    } else {
+        Some(branches[j].value)
+    }
 }
 
-/// The table and then the keys of a lookup.
-fn lookup_parts(t: usize, ks: &[usize]) -> Vec<usize> {
-    let mut out = one(t);
-    let mut i = 0;
-    while i < ks.len() {
-        out.push(ks[i]);
-        i += 1;
+/// The operand at a position in `Expr.parts`, including on unvalidated nodes.
+fn part_at(node: &Node, i: usize) -> Option<usize> {
+    match node {
+        Node::Given(_, fallback) if i == 0 => *fallback,
+        Node::Project(e, _, _, _)
+        | Node::Lower(e)
+        | Node::Upper(e)
+        | Node::First(e)
+        | Node::Last(e)
+        | Node::Unique(e)
+        | Node::Index(e)
+            if i == 0 =>
+        {
+            Some(*e)
+        }
+        Node::Apply(_, _, args) if i < args.len() => Some(args[i].expr),
+        Node::Unit(fs) if i < fs.len() => Some(fs[i].instance),
+        Node::Prim(_, es)
+        | Node::Violate(_, es, _)
+        | Node::And(es)
+        | Node::Or(es)
+        | Node::List(es, _) => listed_part(es, i),
+        Node::Range(a, b)
+        | Node::Member(a, b)
+        | Node::Append(a, b)
+        | Node::Map(a, b)
+        | Node::Filter(a, b)
+        | Node::Sort(a, b, _)
+        | Node::Find(a, b)
+        | Node::Any(a, b)
+        | Node::All(a, b)
+        | Node::Sum(a, b, _)
+        | Node::Product(a, b)
+        | Node::Top(a, b) => pair_part(*a, *b, i),
+        Node::Choose(d, bs, _) => branch_part(*d, bs, i),
+        Node::Lookup(t, _) if i == 0 => Some(*t),
+        Node::Lookup(_, ks) => listed_part(ks, i - 1),
+        _ => None,
     }
-    out
+}
+
+/// Number of immediate operands, including on nodes awaiting validation.
+pub fn part_len(node: &Node) -> usize {
+    let mut count = 0;
+    while part_at(node, count).is_some() {
+        count += 1;
+    }
+    count
+}
+
+/// Operand at a checked position in the expression.
+pub fn part(node: &Node, i: usize) -> usize {
+    match part_at(node, i) {
+        Some(id) => id,
+        None => panic!("BUG: operand index outside expression"),
+    }
 }
 
 /// `Expr.parts`: the ids of the immediate parts of an expression, in order.
 pub fn node_parts(node: &Node) -> Vec<usize> {
-    match node {
-        Node::Given(_, Some(f)) => one(*f),
-        Node::Given(_, None) => Vec::new(),
-        Node::Project(e, _, _, _) => one(*e),
-        Node::Apply(_, _, args) => argument_parts(args),
-        Node::Unit(fs) => factor_parts(fs),
-        Node::Prim(_, es) => es.to_vec(),
-        Node::Violate(_, es, _) => es.to_vec(),
-        Node::Range(a, b) => two(*a, *b),
-        Node::Lower(e) => one(*e),
-        Node::Upper(e) => one(*e),
-        Node::Member(x, r) => two(*x, *r),
-        Node::And(es) => es.to_vec(),
-        Node::Or(es) => es.to_vec(),
-        Node::Choose(d, bs, _) => choose_parts(*d, bs),
-        Node::List(es, _) => es.to_vec(),
-        Node::Append(a, b) => two(*a, *b),
-        Node::Map(l, b) => two(*l, *b),
-        Node::Filter(l, c) => two(*l, *c),
-        Node::Sort(l, k, _) => two(*l, *k),
-        Node::Find(l, c) => two(*l, *c),
-        Node::Any(l, c) => two(*l, *c),
-        Node::All(l, c) => two(*l, *c),
-        Node::Sum(l, b, _) => two(*l, *b),
-        Node::Product(l, b) => two(*l, *b),
-        Node::Top(l, c) => two(*l, *c),
-        Node::First(l) => one(*l),
-        Node::Last(l) => one(*l),
-        Node::Unique(l) => one(*l),
-        Node::Index(l) => one(*l),
-        Node::Lookup(t, ks) => lookup_parts(*t, ks),
-        _ => Vec::new(),
+    let mut parts = Vec::new();
+    while let Some(part) = part_at(node, parts.len()) {
+        parts.push(part);
     }
+    parts
 }
 
 /// `Expr.bodyOp?`: the operand and the body of a list operator with a body.
@@ -132,39 +135,36 @@ pub struct Occurrence {
     pub ann: AnnRef,
 }
 
-/// `Expr.children`: the parts of an occurrence with their evidence, the frames and whether they
-/// are in the body of a list operator. A body has as many frames as the operand has elements in
-/// all the frames of the scope together, its total, and one more for each frame of the scope. A
-/// part that the evidence has no tree for is not one (the `zip` of the Lean stops at the shorter
-/// list).
+/// The caller visits positions in the annotation. Only operands with
+/// corresponding evidence are children. A body operator has two operands.
+fn child_at(
+    node: &Node,
+    annotations: &Annotations,
+    o: Occurrence,
+    count: usize,
+    i: usize,
+) -> Option<Occurrence> {
+    if let Some(expr) = part_at(node, i) {
+        return Some(Occurrence {
+            expr,
+            in_body: o.in_body || (i == 1 && count == 2 && body_op(node).is_some()),
+            ann: ann_part(annotations, o.ann, i),
+        });
+    }
+    None
+}
+
+/// The children in expression order, paired with their evidence.
 pub fn children(program: &Program, annotations: &Annotations, o: Occurrence) -> Vec<Occurrence> {
-    let parts = node_parts(&program.exprs.nodes[o.expr]);
-    let is_body = body_op(&program.exprs.nodes[o.expr]).is_some();
+    let node = &program.exprs.nodes[o.expr];
     let count = ann_parts_len(annotations, o.ann);
     let mut out = Vec::new();
-    if is_body && parts.len() == 2 && count == 2 {
-        let al = ann_part(annotations, o.ann, 0);
-        let ab = ann_part(annotations, o.ann, 1);
-        out.push(Occurrence {
-            expr: parts[0],
-            in_body: o.in_body,
-            ann: al,
-        });
-        out.push(Occurrence {
-            expr: parts[1],
-            in_body: true,
-            ann: ab,
-        });
-    } else {
-        let mut i = 0;
-        while i < parts.len() && i < count {
-            out.push(Occurrence {
-                expr: parts[i],
-                in_body: o.in_body,
-                ann: ann_part(annotations, o.ann, i),
-            });
-            i += 1;
+    let mut i = 0;
+    while i < count {
+        if let Some(child) = child_at(node, annotations, o, count, i) {
+            out.push(child);
         }
+        i += 1;
     }
     out
 }
@@ -179,31 +179,73 @@ pub fn occurrences(
     ann: AnnRef,
 ) -> Vec<Occurrence> {
     let mut out = Vec::new();
+    match walk(program, annotations, expr, ann, &mut out, &mut Direct) {
+        Ok(()) => out,
+        Err(_) => panic!("BUG: direct occurrence writes cannot refuse storage"),
+    }
+}
+
+fn push_children<M: RootBuffer>(
+    node: &Node,
+    annotations: &Annotations,
+    o: Occurrence,
+    stack: &mut Vec<Occurrence>,
+    mut top: usize,
+    host: &mut M,
+) -> Result<usize, Stop> {
+    let count = ann_parts_len(annotations, o.ann);
+    let mut i = count;
+    while i > 0 {
+        i -= 1;
+        if let Some(child) = child_at(node, annotations, o, count, i) {
+            if top < stack.len() {
+                stack[top] = child;
+            } else {
+                host.write(stack, child)?;
+            }
+            top += 1;
+        }
+    }
+    Ok(top)
+}
+
+fn walk<M: RootBuffer>(
+    program: &Program,
+    annotations: &Annotations,
+    expr: usize,
+    ann: AnnRef,
+    out: &mut Vec<Occurrence>,
+    host: &mut M,
+) -> Result<(), Stop> {
     let mut stack = Vec::new();
-    stack.push(Occurrence {
-        expr,
-        in_body: false,
-        ann,
-    });
+    host.write(
+        &mut stack,
+        Occurrence {
+            expr,
+            in_body: false,
+            ann,
+        },
+    )?;
+    walk_stack(program, annotations, out, host, stack)
+}
+
+fn walk_stack<M: RootBuffer>(
+    program: &Program,
+    annotations: &Annotations,
+    out: &mut Vec<Occurrence>,
+    host: &mut M,
+    mut stack: Vec<Occurrence>,
+) -> Result<(), Stop> {
     // the stack is the first `top` items; an item above is stale and is overwritten by a push
     let mut top = 1;
     while top > 0 {
         top -= 1;
         let o = stack[top];
-        out.push(o);
-        let kids = children(program, annotations, o);
-        let mut i = kids.len();
-        while i > 0 {
-            i -= 1;
-            if top < stack.len() {
-                stack[top] = kids[i];
-            } else {
-                stack.push(kids[i]);
-            }
-            top += 1;
-        }
+        host.write(out, o)?;
+        let node = &program.exprs.nodes[o.expr];
+        top = push_children(node, annotations, o, &mut stack, top, host)?;
     }
-    out
+    Ok(())
 }
 
 /// A root expression of a definition with its evidence, and the member it is the expression of
@@ -252,15 +294,29 @@ pub(super) fn root_annotation(
 
 /// `Definition.rootsOf`: the expression of each member, then the size of each unit of each table.
 pub fn roots_of(program: &Program, annotations: &Annotations, d: usize) -> Vec<Root> {
-    let index = member_ann_table(annotations);
-    let mut out = Vec::new();
+    indexed_roots(
+        program,
+        annotations,
+        d,
+        &member_ann_table(annotations),
+        Vec::new(),
+    )
+}
+
+fn indexed_roots(
+    program: &Program,
+    annotations: &Annotations,
+    d: usize,
+    index: &KeyTable,
+    mut out: Vec<Root>,
+) -> Vec<Root> {
     let mut i = 0;
     while i < program.definitions[d].members.len() {
         let label = program.definitions[d].members[i].label;
         out.push(Root {
             label: Some(label),
             expr: program.definitions[d].members[i].expr,
-            ann: root_annotation(annotations, &index, d, label),
+            ann: root_annotation(annotations, index, d, label),
         });
         i += 1;
     }
@@ -278,19 +334,104 @@ pub fn definition_occurrences(
     annotations: &Annotations,
     d: usize,
 ) -> Vec<Occurrence> {
-    let roots = roots_of(program, annotations, d);
+    let index = member_ann_table(annotations);
+    match indexed_occurrences(program, annotations, d, &index, Vec::new(), &mut Direct) {
+        Ok(out) => out,
+        Err(_) => panic!("BUG: direct occurrence writes cannot refuse storage"),
+    }
+}
+
+fn indexed_occurrences<M: RootBuffer>(
+    program: &Program,
+    annotations: &Annotations,
+    d: usize,
+    index: &KeyTable,
+    storage: Vec<Root>,
+    host: &mut M,
+) -> Result<Vec<Occurrence>, Stop> {
+    let roots = indexed_roots(program, annotations, d, index, storage);
     let mut out = Vec::new();
     let mut i = 0;
     while i < roots.len() {
-        let occ = occurrences(program, annotations, roots[i].expr, roots[i].ann);
-        let mut k = 0;
-        while k < occ.len() {
-            out.push(occ[k]);
-            k += 1;
-        }
+        walk(
+            program,
+            annotations,
+            roots[i].expr,
+            roots[i].ann,
+            &mut out,
+            host,
+        )?;
         i += 1;
     }
-    out
+    Ok(out)
+}
+
+/// The walk starts each definition with an empty root vector. A checked host
+/// must grant all member and unit-row slots before the walk writes to it.
+pub(super) trait RootBuffer {
+    fn write(&mut self, out: &mut Vec<Occurrence>, value: Occurrence) -> Result<(), Stop>;
+    fn roots(&mut self, definition: &Definition) -> Result<Vec<Root>, Stop>;
+}
+
+pub(super) struct Direct;
+
+impl RootBuffer for Direct {
+    fn write(&mut self, out: &mut Vec<Occurrence>, value: Occurrence) -> Result<(), Stop> {
+        out.push(value);
+        Ok(())
+    }
+
+    fn roots(&mut self, _: &Definition) -> Result<Vec<Root>, Stop> {
+        Ok(Vec::new())
+    }
+}
+
+impl<M: Storage> RootBuffer for M {
+    fn write(&mut self, out: &mut Vec<Occurrence>, value: Occurrence) -> Result<(), Stop> {
+        append(self, out, value)?;
+        Ok(())
+    }
+
+    fn roots(&mut self, definition: &Definition) -> Result<Vec<Root>, Stop> {
+        let n = super::room::count_rows(definition.members.len(), &definition.tables)?;
+        let mut roots = Vec::new();
+        reserve(self, &mut roots, n)?;
+        Ok(roots)
+    }
+}
+
+pub(super) fn collect<M: RootBuffer>(
+    program: &Program,
+    annotations: &Annotations,
+    index: &KeyTable,
+    mut occs: Vec<Vec<Occurrence>>,
+    host: &mut M,
+) -> Result<Vec<Vec<Occurrence>>, Stop> {
+    let mut d = 0;
+    while d < program.definitions.len() {
+        let storage = host.roots(&program.definitions[d])?;
+        occs.push(indexed_occurrences(
+            program,
+            annotations,
+            d,
+            index,
+            storage,
+            host,
+        )?);
+        d += 1;
+    }
+    Ok(occs)
+}
+
+pub(super) fn all_occurrences(
+    program: &Program,
+    annotations: &Annotations,
+) -> Vec<Vec<Occurrence>> {
+    let index = member_ann_table(annotations);
+    match collect(program, annotations, &index, Vec::new(), &mut Direct) {
+        Ok(occs) => occs,
+        Err(_) => panic!("BUG: direct root buffers cannot refuse storage"),
+    }
 }
 
 /// An application in the expressions of a program (an element of `Program.applications`): the
@@ -317,10 +458,35 @@ fn applied_definition(program: &Program, e: usize) -> Option<usize> {
 /// `Program.applications`: for each definition in order, the applications among its occurrences
 /// with no frames.
 pub fn applications(program: &Program, annotations: &Annotations) -> Vec<Application> {
-    let mut out = Vec::new();
+    applications_of(program, &all_occurrences(program, annotations), Vec::new())
+}
+
+/// Count only the application entries needed by the shared facts.
+pub(super) fn application_count(program: &Program, occs: &[Vec<Occurrence>]) -> usize {
+    let mut count = 0;
     let mut d = 0;
     while d < program.definitions.len() {
-        let occ = definition_occurrences(program, annotations, d);
+        let occ = &occs[d];
+        let mut i = 0;
+        while i < occ.len() {
+            if applied_definition(program, occ[i].expr).is_some() {
+                count += 1;
+            }
+            i += 1;
+        }
+        d += 1;
+    }
+    count
+}
+
+pub(super) fn applications_of(
+    program: &Program,
+    occs: &[Vec<Occurrence>],
+    mut out: Vec<Application>,
+) -> Vec<Application> {
+    let mut d = 0;
+    while d < program.definitions.len() {
+        let occ = &occs[d];
         let mut i = 0;
         while i < occ.len() {
             if let Some(f) = applied_definition(program, occ[i].expr) {
@@ -340,8 +506,7 @@ pub fn applications(program: &Program, annotations: &Annotations) -> Vec<Applica
 }
 
 /// The labels of the arguments of an application.
-fn labels_of_arguments(args: &[Argument]) -> Vec<usize> {
-    let mut out = Vec::new();
+pub(super) fn labels_of_arguments(args: &[Argument], mut out: Vec<usize>) -> Vec<usize> {
     let mut i = 0;
     while i < args.len() {
         out.push(args[i].label);
@@ -352,8 +517,12 @@ fn labels_of_arguments(args: &[Argument]) -> Vec<usize> {
 
 /// The labels of the members that an application binds.
 pub fn argument_labels(program: &Program, application: &Application) -> Vec<usize> {
+    labels_of_arguments(arguments_of(program, application), Vec::new())
+}
+
+pub(super) fn arguments_of<'a>(program: &'a Program, application: &Application) -> &'a [Argument] {
     match &program.exprs.nodes[application.expr] {
-        Node::Apply(_, _, args) => labels_of_arguments(args),
+        Node::Apply(_, _, args) => args,
         _ => panic!("BUG: an application is not an application node"),
     }
 }

@@ -6,12 +6,15 @@ without the rule `row`, and the fixed point of the passes. -/
 
 @[expose] public section
 
-open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Ir
+open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Ir Lemma.Proofs
 
 namespace Lemma.Link
+open plan.premises plan.occurrences
+
+abbrev directTables {T : Type} := Direct.Insts.Lemma_irPlanPremisesTableBuffer T
 
 theorem PremLabelsOfArguments_spec (args : Slice ir.program.Argument) :
-    plan.occurrences.labels_of_arguments args ⦃ r => r.val = args.val.map (·.label) ⦄ := by
+    plan.occurrences.labels_of_arguments args (alloc.vec.Vec.new Usize) ⦃ r => r.val = args.val.map (·.label) ⦄ := by
   unfold plan.occurrences.labels_of_arguments plan.occurrences.labels_of_arguments_loop
     plan.occurrences.labels_of_arguments_loop.body
   apply loop.spec_decr_nat
@@ -41,11 +44,11 @@ theorem PremArgumentLabels_spec (program : ir.program.Program) (a : plan.occurre
     (h : program.exprs.nodes.val[a.expr.val]? = some (.Apply f n args)) :
     plan.occurrences.argument_labels program a ⦃ r => r.val = args.val.map (·.label) ⦄ := by
   obtain ⟨hb, hn⟩ := PremIndex_of_getElem? h
-  unfold plan.occurrences.argument_labels
+  unfold plan.occurrences.argument_labels plan.occurrences.arguments_of
   step as ⟨nd, hnd⟩
   have : nd = .Apply f n args := by rw [hnd]; exact hn
   subst this
-  simp only
+  simp only [bind_ok]
   refine spec_mono (PremLabelsOfArguments_spec _) ?_
   intro r hr
   simpa [alloc.vec.Vec.deref] using hr
@@ -64,21 +67,32 @@ def PremLabelsAt (program : ir.program.Program) (apps : List plan.occurrences.Ap
 
 theorem PremNewLoop0_spec (program : ir.program.Program) (apps : alloc.vec.Vec plan.occurrences.Application)
     (hA : PremAppsOk program apps.val) :
-    plan.premises.Facts.new_loop0 program apps (alloc.vec.Vec.new (alloc.vec.Vec Usize)) 0#usize ⦃ r =>
-      r.val.length = apps.val.length ∧ ∀ k, PremLabelsAt program apps.val r.val k ⦄ := by
-  unfold plan.premises.Facts.new_loop0 plan.premises.Facts.new_loop0.body
+    label_table directTables directTables program (alloc.vec.Vec.deref apps) () ⦃ r =>
+      ∃ labels, r = (.Ok labels,()) ∧ labels.val.length = apps.val.length ∧
+        ∀ k, PremLabelsAt program apps.val labels.val k ⦄ := by
+  simp only [label_table,directTables,Direct.Insts.Lemma_irPlanPremisesTableBuffer,Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,
+    bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+  unfold label_rows label_rows_loop label_rows_loop.body
   unfold PremAppsOk at hA
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec Usize) × Usize) => apps.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ apps.val.length ∧ q.1.val.length = q.2.val ∧
-      ∀ k, k < q.2.val → PremLabelsAt program apps.val q.1.val k)
-  · rintro ⟨labels, a⟩ ⟨ha, hlen, h⟩
+    (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec Usize) × Direct × Usize) => apps.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ apps.val.length ∧ q.1.val.length = q.2.2.val ∧
+      ∀ k, k < q.2.2.val → PremLabelsAt program apps.val q.1.val k)
+  · rintro ⟨labels,_,a⟩ ⟨ha, hlen, h⟩
     simp only at ha hlen h ⊢
     split_ifs with hl
-    · have hs : a.val < apps.val.length := hl
-      step as ⟨a1, ha1⟩
+    · have hs : a.val < apps.val.length := by simpa using (show a.val < (alloc.vec.Vec.deref apps).val.length from hl)
+      have get : (alloc.vec.Vec.deref apps).val[a.val]? = some apps.val[a.val] := by
+        rw [deref_val,List.getElem?_eq_getElem hs]
+      simp only [slice_at a get,bind_ok]
+      let a1 := apps.val[a.val]
+      have ha1 : a1 = apps.val[a.val] := rfl
       obtain ⟨f, n, args, hn⟩ := hA a.val a1 (by rw [ha1, List.getElem?_eq_getElem hs])
-      step with PremArgumentLabels_spec program a1 f n args hn as ⟨v, hv⟩
+      simp only [arguments_of,ha1.symm,vec_at a1.expr hn,
+        bind_ok,Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch]
+      step with PremLabelsOfArguments_spec (alloc.vec.Vec.deref args) as ⟨v,hv⟩
+      rw [deref_val] at hv
       have hlt : labels.val.length < Usize.max := by
         have := apps.property; omega
       step as ⟨labels1, hl1⟩
@@ -96,8 +110,10 @@ theorem PremNewLoop0_spec (program : ir.program.Program) (apps : alloc.vec.Vec p
         subst this
         exact ⟨f, n, args, hn, v, by rw [hl1, ← hlen]; simp, by rw [hv]⟩
     · simp only [spec_ok]
-      have : a.val = apps.val.length := by scalar_tac
-      exact ⟨by omega, fun k a' hk' => by
+      have : a.val = apps.val.length := by
+        have endAt : ¬ a.val < apps.val.length := by simpa using (show ¬ a.val < (alloc.vec.Vec.deref apps).val.length from hl)
+        omega
+      exact ⟨labels,rfl,by omega, fun k a' hk' => by
         have hk'' : k < apps.val.length := (PremIndex_of_getElem? hk').1
         exact h k (by omega) a' hk'⟩
   · simp
@@ -137,11 +153,11 @@ theorem PremNewLoop1Inner_spec (rp : ir.program.Program) (hw : PremWf rp)
     (apps : alloc.vec.Vec plan.occurrences.Application) (labels : alloc.vec.Vec (alloc.vec.Vec Usize))
     (hl : labels.val.length = apps.val.length) (d : Usize) (rd : ir.program.Definition)
     (hrd : rp.definitions.val[d.val]? = some rd) :
-    plan.premises.Facts.new_loop1_loop0 rp.exprs rp.definitions rp.measures rp.root apps labels d
+    open_rows_loop0_loop0 rp.exprs rp.definitions rp.measures rp.root (alloc.vec.Vec.deref apps) (alloc.vec.Vec.deref labels) d
       (alloc.vec.Vec.new Bool) 0#usize ⦃ r =>
       r.val.length = rd.members.val.length ∧ ∀ j rm, rd.members.val[j]? = some rm →
         ∃ b, r.val[j]? = some b ∧ (b = true ↔ PremGv rp d.val j ∧ PremDirectN rp apps.val labels.val d.val rm.label) ⦄ := by
-  unfold plan.premises.Facts.new_loop1_loop0 plan.premises.Facts.new_loop1_loop0.body
+  unfold open_rows_loop0_loop0 open_rows_loop0_loop0.body
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec Bool × Usize) => rd.members.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ rd.members.val.length ∧ q.1.val.length = q.2.val ∧
@@ -229,25 +245,28 @@ def PremBase (rp : ir.program.Program) (apps : List plan.occurrences.Application
 theorem PremNewLoop1_spec (rp : ir.program.Program) (hw : PremWf rp)
     (apps : alloc.vec.Vec plan.occurrences.Application) (labels : alloc.vec.Vec (alloc.vec.Vec Usize))
     (hl : labels.val.length = apps.val.length) :
-    plan.premises.Facts.new_loop1 rp apps labels (alloc.vec.Vec.new (alloc.vec.Vec Bool)) 0#usize ⦃ r =>
-      r.1 = rp.exprs ∧ r.2.1 = rp.definitions ∧ r.2.2.1 = rp.measures ∧ r.2.2.2.1 = rp.root ∧
-      PremBase rp apps.val labels.val r.2.2.2.2.val ⦄ := by
-  unfold plan.premises.Facts.new_loop1 plan.premises.Facts.new_loop1.body
+    open_table directTables directTables rp (alloc.vec.Vec.deref apps) (alloc.vec.Vec.deref labels) () ⦃ r =>
+      ∃ op, r = (.Ok op,()) ∧ PremBase rp apps.val labels.val op.val ⦄ := by
+  simp only [open_table,directTables,Direct.Insts.Lemma_irPlanPremisesTableBuffer,Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,
+    bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+  unfold open_rows open_rows_loop0 open_rows_loop0.body
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec Bool) × Usize) =>
-      rp.definitions.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ rp.definitions.val.length ∧ q.1.val.length = q.2.val ∧
-      ∀ d rd, d < q.2.val → rp.definitions.val[d]? = some rd →
+    (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec Bool) × Direct × Usize) =>
+      rp.definitions.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ rp.definitions.val.length ∧ q.1.val.length = q.2.2.val ∧
+      ∀ d rd, d < q.2.2.val → rp.definitions.val[d]? = some rd →
         ∃ v : alloc.vec.Vec Bool, q.1.val[d]? = some v ∧ v.val.length = rd.members.val.length ∧
           ∀ j rm, rd.members.val[j]? = some rm → ∃ b, v.val[j]? = some b ∧
             (b = true ↔ PremGv rp d j ∧ PremDirectN rp apps.val labels.val d rm.label))
-  · rintro ⟨op, d⟩ ⟨hd, hlen, h⟩
+  · rintro ⟨op,_,d⟩ ⟨hd, hlen, h⟩
     simp only at hd hlen h ⊢
     by_cases hlt : d < alloc.vec.Vec.len rp.definitions
     · have hds : d.val < rp.definitions.val.length := hlt
       obtain ⟨rd, hrd⟩ : ∃ rd, rp.definitions.val[d.val]? = some rd :=
         ⟨_, List.getElem?_eq_getElem hds⟩
-      simp only [hlt, ↓reduceIte]
+      simp only [hlt,↓reduceIte,vec_at d hrd,
+        bind_ok,Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch]
       step with PremNewLoop1Inner_spec rp hw apps labels hl d rd hrd as ⟨flags, hf1, hf2⟩
       have hlo : op.val.length < Usize.max := by have := rp.definitions.property; omega
       step as ⟨open1, ho1⟩
@@ -266,7 +285,7 @@ theorem PremNewLoop1_spec (rp : ir.program.Program) (hw : PremWf rp)
       have : d.val = rp.definitions.val.length := by
         have : ¬ d.val < rp.definitions.val.length := hlt
         omega
-      refine ⟨trivial, trivial, trivial, trivial, ⟨by omega, fun d' rd hrd => ?_⟩, fun d' i => ?_⟩
+      refine ⟨op,rfl,⟨by omega, fun d' rd hrd => ?_⟩, fun d' i => ?_⟩
       · have := (PremIndex_of_getElem? hrd).1
         obtain ⟨v, hv, hv2, _⟩ := h d' rd (by omega) hrd
         exact ⟨v, hv, hv2⟩

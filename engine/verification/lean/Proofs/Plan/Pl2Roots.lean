@@ -70,10 +70,10 @@ theorem roots_members_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
     (out : alloc.vec.Vec plan.occurrences.Root) (L0 : List (Option Nat × Expr × Ann))
     (hout : List.Forall₂ (RootEntryRep rp ra) out.val L0)
     (hb : out.val.length + D.members.length ≤ Usize.max) :
-    plan.occurrences.roots_of_loop0 rp ra d index out 0#usize ⦃ r =>
+    plan.occurrences.indexed_roots_loop0 rp ra d index out 0#usize ⦃ r =>
       r.1 = rp.exprs ∧ r.2.1 = rp.definitions ∧ r.2.2.1 = rp.measures ∧ r.2.2.2.1 = rp.root ∧
         List.Forall₂ (RootEntryRep rp ra) r.2.2.2.2.val (L0 ++ memberRoots A dl D) ⦄ := by
-  unfold plan.occurrences.roots_of_loop0 plan.occurrences.roots_of_loop0.body
+  unfold plan.occurrences.indexed_roots_loop0 plan.occurrences.indexed_roots_loop0.body
   have hmlen : rd.members.val.length = D.members.length := hdr.1.length_eq
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec plan.occurrences.Root × Usize) => D.members.length - q.2.val)
@@ -193,9 +193,9 @@ theorem roots_tables_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
     (out : alloc.vec.Vec plan.occurrences.Root) (L0 : List (Option Nat × Expr × Ann))
     (hout : List.Forall₂ (RootEntryRep rp ra) out.val L0)
     (hb : out.val.length + (D.tables.flatMap (tableRoots A dl)).length ≤ Usize.max) :
-    plan.occurrences.roots_of_loop1 rp.exprs rp.definitions rp.measures rp.root ra d out 0#usize ⦃ r =>
+    plan.occurrences.indexed_roots_loop1 rp.exprs rp.definitions rp.measures rp.root ra d out 0#usize ⦃ r =>
       List.Forall₂ (RootEntryRep rp ra) r.val (L0 ++ D.tables.flatMap (tableRoots A dl)) ⦄ := by
-  unfold plan.occurrences.roots_of_loop1 plan.occurrences.roots_of_loop1.body
+  unfold plan.occurrences.indexed_roots_loop1 plan.occurrences.indexed_roots_loop1.body
   have htlen : rd.tables.val.length = D.tables.length := hdr.2.2.length_eq
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec plan.occurrences.Root × Usize) => D.tables.length - q.2.val)
@@ -265,9 +265,9 @@ theorem rootsOf_size_le_spot {P : Program} {A : Annotations} {dl : Nat} {D : Def
   simp [List.map_map, Function.comp_def]
 
 /-- Each root has at least one node of evidence at its declaration. -/
-theorem roots_count_le (A : Annotations) (dl : Nat) (P : Program)
-    (ha : Annotations.Representable P A) (D : Definition) (hD : P.definitions[dl]? = some D) :
-    D.members.length + (D.tables.flatMap (tableRoots A dl)).length ≤ Usize.max := by
+theorem roots_length_le_spot {P : Program} {A : Annotations} {dl : Nat} {D : Definition}
+    (hD : P.definitions[dl]? = some D) :
+    (D.rootsOf A dl).length ≤ Annotations.spotNodes P A := by
   have count : ∀ xs : List (Option Nat × Expr × Ann),
       xs.length ≤ (xs.map fun x => x.2.2.size).sum := by
     intro xs
@@ -277,25 +277,46 @@ theorem roots_count_le (A : Annotations) (dl : Nat) (P : Program)
       have hx : 0 < x.2.2.size := by cases x.2.2; simp [Ann.size]
       simp only [List.length_cons, List.map_cons, List.sum_cons]
       omega
-  have hs := (count (D.rootsOf A dl)).trans (rootsOf_size_le_spot hD)
+  exact (count (D.rootsOf A dl)).trans (rootsOf_size_le_spot hD)
+
+def WalkInputs (rp : ir.program.Program) (ra : ir.annotations.Annotations)
+    (P : Program) (A : Annotations) : Prop :=
+  ProgramRep rp P ∧ WfProgram rp ∧ AnnRep ra P A ∧ WfAnnotations ra ∧ P.Fits ∧
+    64 * Annotations.spotNodes P A ≤ Usize.max ∧ DataRoom rp ra
+
+theorem PlanInputs.walk {rp ra P A} (h : PlanInputs rp ra P A) : WalkInputs rp ra P A := by
+  obtain ⟨p,w,a,wa,fit,ann,data⟩ := h
+  have := nodeLimit_room.1
+  have bound := ann.2.1
+  exact ⟨p,w,a,wa,fit,by omega,data⟩
+
+theorem roots_count_le (A : Annotations) (dl : Nat) (P : Program)
+    (ha : 64 * Annotations.spotNodes P A ≤ Usize.max) (D : Definition) (hD : P.definitions[dl]? = some D) :
+    D.members.length + (D.tables.flatMap (tableRoots A dl)).length ≤ Usize.max := by
+  have hs := roots_length_le_spot (A := A) hD
   rw [rootsOf_eq, List.length_append, memberRoots, memberRootsL, List.length_map] at hs
-  have hb := ha.2.1
-  unfold nameLimit at hb
-  have : 4294967295 ≤ Usize.max := by scalar_tac
+  have := nodeLimit_room.1
   omega
 
 /-- `roots_of` gives the roots of the definition. -/
-theorem roots_budget_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
-    (A : Annotations) (hin : BudgetInputs rp ra P A) (d : Usize) (dl : Nat) (D : Definition)
+theorem roots_walk_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
+    (A : Annotations) (hin' : WalkInputs rp ra P A) (d : Usize) (dl : Nat) (D : Definition)
     (hd : NatRep d dl) (hD : P.definitions[dl]? = some D) :
     plan.occurrences.roots_of rp ra d ⦃ r => List.Forall₂ (RootEntryRep rp ra) r.val (D.rootsOf A dl) ⦄ := by
-  obtain ⟨hprog, hwp, hann, hwa, hrep, harep, room⟩ := hin
+  have space : ra.members.val.length + 1 ≤ Usize.max := by
+    have bounds := hin'.2.2.2.2.2.2
+    unfold DataRoom at bounds
+    have := nodeLimit_room.1
+    have := nodeLimit_large
+    omega
+  obtain ⟨hprog, hwp, hann, hwa, hrep, harep, -⟩ := hin'
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hprog hd hD
   have hcount := roots_count_le A dl P harep D hD
   unfold plan.occurrences.roots_of
   obtain ⟨index, hindex, ht⟩ := Lemma.Proofs.spec_imp_exists
-    (TableSpec.member_ann_table_spec ra room.annotations)
+    (TableSpec.member_ann_table_spec ra space)
   rw [hindex, bind_ok]
+  unfold plan.occurrences.indexed_roots
   have hm := roots_members_spec rp ra P A hann d dl D rd hd hD hrd hdr index ht (alloc.vec.Vec.new _) []
     List.Forall₂.nil (by simp; omega)
   obtain ⟨res, hres0, h⟩ := Lemma.Proofs.spec_imp_exists hm
@@ -311,5 +332,11 @@ theorem roots_budget_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
     (memberRoots A dl D) h5 (by omega) as ⟨res, hres⟩
   rw [rootsOf_eq]
   simpa using hres
+
+theorem roots_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
+    (A : Annotations) (hin' : PlanInputs rp ra P A) (d : Usize) (dl : Nat) (D : Definition)
+    (hd : NatRep d dl) (hD : P.definitions[dl]? = some D) :
+    plan.occurrences.roots_of rp ra d ⦃ r => List.Forall₂ (RootEntryRep rp ra) r.val (D.rootsOf A dl) ⦄ :=
+  roots_walk_spec rp ra P A hin'.walk d dl D hd hD
 
 end Lemma.Link

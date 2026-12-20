@@ -70,7 +70,7 @@ of the supplied values, the places that the values of the entries give (a queue 
 entries for each entry), the cells of the entries and of the supplied values once more for an
 explanation, which steps the rules of the entries again, and the rows and the reads of the largest
 step. -/
-noncomputable def machineWork (c : Ctx) (E : List Entry) : Nat :=
+noncomputable def answerWork (c : Ctx) (E : List Entry) : Nat :=
   c.requestWork + c.requestCost + 4 * c.requestPaths + 2 * rootMembers c + 1 +
     (entryRate c E + pushRate c E) * E.length + supSum c E +
     (entryRate c E * E.length + supSum c E) +
@@ -78,24 +78,29 @@ noncomputable def machineWork (c : Ctx) (E : List Entry) : Nat :=
     maxOf (E.map fun e => e.outcome.listLen * (c.prog.maxKey + 1)) +
     maxOf (E.map fun e => e.reads.length + suppliedCost c e.place)
 
+/-- Preparation and evaluation can reuse the same indices. Only the work of
+the answer bounds the heap inherited by a subsequent graph traversal. -/
+noncomputable def machineWork (c : Ctx) (E : List Entry) : Nat :=
+  max (planWork c.prog c.ann) (answerWork c E)
+
 /-- The work of a request is part of the work of every call for it. -/
 theorem requestWork_le (c : Ctx) (E : List Entry) : c.requestWork ≤ machineWork c E := by
-  unfold machineWork
+  unfold machineWork answerWork
   omega
 
 theorem machineWork_for (c : Ctx) (E : List Entry) : WorkFor c E (machineWork c E) := by
   refine ⟨?_, ?_, ?_⟩
   · have h : 1 ≤ pushRate c E := by unfold pushRate; omega
     have := Nat.mul_le_mul_right E.length (h.trans (Nat.le_add_left _ (entryRate c E)))
-    unfold machineWork
+    unfold machineWork answerWork
     omega
   · intro e he
     have := le_maxOf_map (f := fun e : Entry => e.outcome.listLen * (c.prog.maxKey + 1)) he
-    unfold machineWork
+    unfold machineWork answerWork
     omega
   · intro e he
     have := le_maxOf_map (f := fun e : Entry => e.reads.length + suppliedCost c e.place) he
-    unfold machineWork
+    unfold machineWork answerWork
     omega
 
 /-- The cells that a run from the root places may hold are within the work. -/
@@ -103,7 +108,7 @@ theorem machineWork_budget (c : Ctx) (E : List Entry) {cells : Nat}
     (h : cells ≤ c.requestCost + c.requestPaths + rootMembers c + 1) :
     cells + c.requestPaths + (ratesOf c E).entry * E.length + (ratesOf c E).push * E.length +
       (ratesOf c E).supplied ≤ machineWork c E := by
-  simp only [ratesOf, machineWork, Nat.add_mul]
+  simp only [ratesOf, machineWork, answerWork, Nat.add_mul]
   omega
 
 /-- The cells and the queue of a run with the sweep are within the work. -/
@@ -112,7 +117,7 @@ theorem machineWork_sweep (c : Ctx) (E : List Entry) {cells roots : Nat}
     cells + 2 * c.requestPaths + (ratesOf c E).entry * E.length + (ratesOf c E).supplied +
       (ratesOf c E).push * E.length + E.length + E.length * E.length + roots ≤
         machineWork c E := by
-  simp only [ratesOf, machineWork, Nat.add_mul]
+  simp only [ratesOf, machineWork, answerWork, Nat.add_mul]
   omega
 
 /-- The cells of an explanation after `total` are within the work. -/
@@ -120,7 +125,7 @@ theorem machineWork_explain (c : Ctx) (E : List Entry) {cells : Nat}
     (h : cells ≤ c.requestCost + 3 * c.requestPaths + rootMembers c + 1 +
       entryRate c E * E.length + supSum c E + 3 * E.length + 2 * (E.length * E.length)) :
     cells + c.requestPaths + (entryRate c E * E.length + supSum c E) ≤ machineWork c E := by
-  simp only [machineWork, Nat.add_mul]
+  simp only [machineWork, answerWork, Nat.add_mul]
   omega
 
 /-- A stop for the work of the machine is a stop of the contract. -/

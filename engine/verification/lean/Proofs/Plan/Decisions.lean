@@ -14,7 +14,7 @@ open Lemma.Ir
 namespace Lemma.Link
 
 /-- The Rust plan refines the laws of the plan. -/
-theorem planRefines : PlanRefines :=
-  plan_of_reports reports_proof (reportsComplete_of failsComplete)
+theorem planRefines_of (hr : RoomRefines) : PlanRefines :=
+  plan_of_reports hr reports_proof (reportsComplete_of failsComplete)
 
 end Lemma.Link

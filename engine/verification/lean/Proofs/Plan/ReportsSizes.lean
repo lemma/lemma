@@ -31,18 +31,18 @@ theorem spotNodes_ge {P : Program} {A : Annotations} {dl : Nat} {D : Definition}
     (p.1.members.map fun m => (A.member p.2 m.label).size).sum +
       (p.1.tables.map fun t => (t.rows.map fun r => (A.size p.2 t.measure r.name).size).sum).sum) hz
 
-theorem member_tree_lt {P : Program} {A : Annotations} (hA : Annotations.Representable P A)
+theorem member_tree_lt {P : Program} {A : Annotations} (hA : Annotations.Fits P A)
     {dl : Nat} {D : Definition} (hD : P.definitions[dl]? = some D) {m : MemberDecl}
-    (hm : m ∈ D.members) : (A.member dl m.label).size < nameLimit := by
+    (hm : m ∈ D.members) : (A.member dl m.label).size < nodeLimit := by
   have h1 := spotNodes_ge (A := A) hD
   have h2 := le_sum_of_mem' D.members (fun m => (A.member dl m.label).size) hm
   have := hA.2
   omega
 
-theorem size_tree_lt {P : Program} {A : Annotations} (hA : Annotations.Representable P A)
+theorem size_tree_lt {P : Program} {A : Annotations} (hA : Annotations.Fits P A)
     {dl : Nat} {D : Definition} (hD : P.definitions[dl]? = some D) {t : Table}
     (ht : t ∈ D.tables) {r : UnitRow} (hr : r ∈ t.rows) :
-    (A.size dl t.measure r.name).size < nameLimit := by
+    (A.size dl t.measure r.name).size < nodeLimit := by
   have h1 := spotNodes_ge (A := A) hD
   have h2 := le_sum_of_mem' t.rows (fun r => (A.size dl t.measure r.name).size) hr
   have h3 := le_sum_of_mem' D.tables

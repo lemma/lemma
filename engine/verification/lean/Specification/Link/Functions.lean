@@ -8,8 +8,11 @@ Each function of the Rust is stated to refine the law of the Lean function: for 
 stand for the Lean data and are well formed, the Rust function returns `ok` (it ends and does not
 panic), and what it returns stands for what the law says, or it is a stop (`Stop`) for the indices
 of the machine: a stop is only for work that asks more indices than the machine has, and work that
-asks no more returns (`StopFor`). The work is a number of the call alone (`Works`); the work that
-the Rust does is `rustWorks` (`Proofs/Theorems.lean`).
+asks no more returns (`StopFor`). The work is a number of the call alone (`Works`); the work that the Rust does is `rustWorks` (`Proofs/Theorems.lean`).
+
+The planner counts the items of a program before it starts (`plan::room`), and so does
+`Prepared::new`. When the machine has room for them (`Program.Fits`) the planner returns; otherwise it
+stops, and then the work of planning asks more indices than the machine has (`RoomStop`).
 
 An allocation of the Rust that the host refuses aborts the process. The extraction has no such
 event: a `Vec` of the model grows to `usize::MAX` items. The statements are of runs whose
@@ -68,11 +71,22 @@ def CtxDataRep (d : CtxData) (c : Ctx) : Prop :=
     d.program.exprs.nodes.val.length < nameLimit ∧
     d.program.exprs.slots.val.length ≤ max 16 (4 * d.program.exprs.nodes.val.length)
 
-/-- For every program and annotations that `plan` takes there are Rust data that stand for them:
-the table of expressions and the table of annotations are built by `intern`. -/
+/-- The data of a program and its evidence hold nothing but what stands for it: every node of the
+table is an expression of the program, and the evidence has no more nodes and entries than the spots of
+the program ask. -/
+def PlanSized (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
+    (A : Annotations) : Prop :=
+  (∀ i < rp.exprs.nodes.val.length, ∃ e, ExprRep rp.exprs.nodes.val i e ∧ P.HasExpr e) ∧
+    ra.nodes.val.length ≤ Annotations.spotNodes P A ∧ ra.members.val.length ≤ P.memberCount ∧
+    ra.sizes.val.length ≤ P.rowCount ∧ ra.unit_ranks.val.length ≤ P.rowCount
+
+/-- For every program and annotations that the machine has room for there are Rust data that stand for
+them and hold nothing else: the table of expressions and the table of annotations are built by
+`intern`. -/
 def EncodePlan : Prop :=
-  ∀ P A, P.Representable → Annotations.Representable P A →
-    ∃ d : PlanData, PlanRep d P A ∧ d.program.exprs.nodes.val.length < nameLimit
+  ∀ P A, P.Fits → Annotations.Fits P A →
+    ∃ d : PlanData, PlanRep d P A ∧ PlanSized d.program d.annotations P A ∧
+      d.program.exprs.nodes.val.length < nameLimit
 
 /-- A cell of a heap of `n` cells is small: a list has no more items than a step can index (a 64th
 of the indices, `outcome_room`), and a table no more rows, and its values are within an eighth of the
@@ -103,23 +117,52 @@ request and a cell for each part of a path of it, and no list or table of it is 
 def InitialHeap (c : Ctx) (heap : eval.heap.Heap) : Prop :=
   heap.cells.val.length ≤ c.requestCost + c.requestPaths ∧ CellsSmall heap
 
-/-- For every request whose work the machine has the indices for there are Rust data that stand for
+/-- For every request whose work the machine has the indices for, of a program that it has room for,
+there are Rust data that stand for
 the context: the heap holds the keys of the request, which are interned in it, and is small. -/
 def EncodeRequest : Prop :=
-  ∀ c : Ctx, c.Representable → 64 * c.requestWork < 2 ^ Usize.numBits →
-    ∃ d : CtxData, CtxDataRep d c ∧ InitialHeap c d.heap
+  ∀ c : Ctx, c.Fits → 64 * c.requestWork < 2 ^ Usize.numBits →
+    ∃ d : CtxData, CtxDataRep d c ∧ InitialHeap c d.heap ∧
+      PlanSized d.program d.annotations c.prog c.ann
 
 /-- The Rust data exist for the representable data. -/
 def EncodeExists : Prop := EncodePlan ∧ EncodeRequest
 
 /-! ## The refinements -/
 
-/-- `Prepared::new` returns what the contexts of the program share, and `Ctx::new` returns a context
-of it and the request that stands for the context of the data and is well formed. -/
+/-- A stop of the count of the items of a program (`plan::room`): it is for the indices, and the work
+of planning asks more indices than the machine has, when the data hold nothing but what stands for the
+program. -/
+def RoomStop (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
+    (A : Annotations) (s : eval.storage.Stop) : Prop :=
+  s = .Index ∧ (PlanSized rp ra P A → ¬ 64 * planWork P A < 2 ^ Usize.numBits)
+
+/-- The vectors of the data of a program and its evidence are within a 64th of the indices. -/
+def DataRoom (rp : ir.program.Program) (ra : ir.annotations.Annotations) : Prop :=
+  64 * (rp.exprs.nodes.val.length + ra.nodes.val.length + ra.members.val.length +
+    ra.sizes.val.length + ra.unit_ranks.val.length) ≤ Usize.max
+
+/-- `plan::room` returns only when the machine has room for the program, its evidence and the data, and
+otherwise it is a stop for the work of planning. -/
+def RoomRefines : Prop :=
+  ∀ (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program) (A : Annotations),
+    ProgramRep rp P → WfProgram rp → AnnRep ra P A → WfAnnotations ra →
+    P.Representable → Annotations.Representable P A →
+    ∃ r, plan.room.room rp ra = .ok r ∧
+      match r with
+      | .Ok () => P.Fits ∧ Annotations.Fits P A ∧ DataRoom rp ra
+      | .Err s => RoomStop rp ra P A s
+
+/-- `Prepared::new` returns what the contexts of a planned program share, and `Ctx::new` returns a
+context of it and the request that stands for the context of the data and is well formed; or
+`Prepared::new` stops for the room of the program. -/
 def NewRefines : Prop :=
-  ∀ (d : CtxData) (c : Ctx), CtxDataRep d c → c.Representable →
-    ∃ p ctx, eval.context.Prepared.new d.program d.annotations = .ok p ∧
-      eval.context.Ctx.new p d.request = .ok ctx ∧ CtxRep ctx d.heap c ∧ WfCtx ctx d.heap
+  ∀ (d : CtxData) (c : Ctx), CtxDataRep d c → c.Representable → Accepted c.prog c.ann →
+    ∃ r, eval.context.Prepared.new d.program d.annotations = .ok r ∧
+      match r with
+      | .Ok p => c.Fits ∧ ∃ ctx, eval.context.Ctx.new p d.request = .ok ctx ∧
+          CtxRep ctx d.heap c ∧ WfCtx ctx d.heap
+      | .Err s => RoomStop d.program d.annotations c.prog c.ann s
 
 /-- A stop of a function of the Rust for an amount of work: it is for the indices, and the work asks
 more indices than the machine has. -/
@@ -136,31 +179,35 @@ def Returns {α : Type} (work : Nat) (r : core.result.Result α eval.storage.Sto
   (64 * work < 2 ^ Usize.numBits → ∃ a, r = .Ok a)
 
 /-- `plan` returns the plan when the program is accepted, and otherwise the reports of the Lean, each
-once and none when the program is accepted (`Reports`). -/
+once and none when the program is accepted (`Reports`); or it stops for the room of the program. -/
 def PlanRefines : Prop :=
   ∀ (d : PlanData) (P : Program) (A : Annotations), PlanRep d P A →
     P.Representable → Annotations.Representable P A →
     ∃ r, plan.plan d.program d.annotations = .ok r ∧
       match r with
-      | .Ok () => Accepted P A ∧ Reports P A = ∅
-      | .Err rs => ¬ Accepted P A ∧ (∃ xs, List.Forall₂ ReportRep rs.val xs) ∧
+      | .Err s => RoomStop d.program d.annotations P A s
+      | .Ok (.Ok ()) => Accepted P A ∧ Reports P A = ∅
+      | .Ok (.Err rs) => ¬ Accepted P A ∧ (∃ xs, List.Forall₂ ReportRep rs.val xs) ∧
         ∀ xs, List.Forall₂ ReportRep rs.val xs →
           xs.Nodup ∧ xs ≠ [] ∧ ∀ x, x ∈ xs ↔ x ∈ Reports P A
 
 /-- `missing_list_fallback` finds a list that a request can supply and that has no fallback, for an
-accepted program: it finds none exactly when no list is missing (`ListsNeverMissing`). -/
+accepted program: it finds none exactly when no list is missing (`ListsNeverMissing`); or it stops for
+the room of the program. -/
 def ListsRefines : Prop :=
   ∀ (d : PlanData) (P : Program) (A : Annotations), PlanRep d P A →
     P.Representable → Annotations.Representable P A → Accepted P A →
     ∃ r, plan.input_lists.missing_list_fallback d.program d.annotations = .ok r ∧
-      (r = none ↔ ListsNeverMissing P A)
+      match r with
+      | .Ok found => found = none ↔ ListsNeverMissing P A
+      | .Err s => RoomStop d.program d.annotations P A s
 
 /-- `intake` accepts exactly the requests that the Lean accepts, for a program that is planned (the
 evidence of the sites is that of the plan: without it the Lean `Evidence.ofPlan` reads the
 annotations of a program they do not fit). -/
 def IntakeRefines : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx),
-    CtxRep ctx heap c → WfCtx ctx heap → c.Representable → Planned c.prog c.ann →
+    CtxRep ctx heap c → WfCtx ctx heap → c.Fits → Planned c.prog c.ann →
     ∃ b, eval.intake ctx heap = .ok b ∧ (b = true ↔ c.Intake)
 
 /-- A function of the Rust that makes a memo (`eval`, `sweep`, `total`) returns the memo of an answer
@@ -171,7 +218,7 @@ def AnswerRefines (W : Works)
       Result (core.result.Result eval.outcome.Memo eval.storage.Stop × eval.heap.Heap))
     (law : Ctx → List Entry → Prop) : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : List Entry),
-    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap c heap → c.Representable → c.δ = δRust →
+    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap c heap → c.Fits → c.δ = δRust →
     Setup c c.ann → law c es →
     ∃ r heap', run ctx heap = .ok (r, heap') ∧
       Returns (W.answer c es) r fun memo =>
@@ -194,7 +241,7 @@ returns), returns the entries of the explanation of that place, each with its re
 def ExplainRefines (W : Works) : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (π : Place),
-    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap c heap → c.Representable → c.δ = δRust →
+    CtxRep ctx heap c → WfCtx ctx heap → InitialHeap c heap → c.Fits → c.δ = δRust →
     Setup c c.ann →
     eval.total ctx heap = .ok (.Ok memo, heap1) →
     WfHeap ctx.program.exprs.nodes.val heap1 →
@@ -210,15 +257,16 @@ def ExplainRefines (W : Works) : Prop :=
 
 /-! ## The functions of the Rust -/
 
-/-- The data of a plan that stand for the program, if there are some. -/
+/-- The data of a plan that stand for the program and hold nothing else, if there are some. -/
 noncomputable def encodePlan (P : Program) (A : Annotations) : Option PlanData :=
   open Classical in
-  if h : ∃ d, PlanRep d P A then some h.choose else none
+  if h : ∃ d : PlanData, PlanRep d P A ∧ PlanSized d.program d.annotations P A then some h.choose else none
 
-/-- The data of a context, if there are some. -/
+/-- The data of a context that stand for it and hold nothing else, if there are some. -/
 noncomputable def encodeCtx (c : Ctx) : Option CtxData :=
   open Classical in
-  if h : ∃ d, CtxDataRep d c ∧ InitialHeap c d.heap then some h.choose else none
+  if h : ∃ d : CtxData, CtxDataRep d c ∧ InitialHeap c d.heap ∧
+      PlanSized d.program d.annotations c.prog c.ann then some h.choose else none
 
 /-- The reports that stand for the reports of the Rust, if there are some. -/
 noncomputable def decodeReports (rs : alloc.vec.Vec plan.reports.Report) : List Report :=
@@ -238,10 +286,11 @@ noncomputable def decodeExplained (nodes : List ir.program.Node) (heap : eval.he
   if h : ∃ es, List.Forall₂ (ExplainedRep nodes heap) xs.val es then h.choose else []
 
 /-- The context that `Ctx::new` makes of the request of the data, with what `Prepared::new` makes of
-its program and annotations. -/
-def runCtx (d : CtxData) : Option eval.context.Ctx :=
+its program and annotations, or the stop of `Prepared::new`. -/
+def runCtx (d : CtxData) : Option (core.result.Result eval.context.Ctx eval.storage.Stop) :=
   match okOpt (eval.context.Prepared.new d.program d.annotations) with
-  | some p => okOpt (eval.context.Ctx.new p d.request)
+  | some (.Ok p) => (okOpt (eval.context.Ctx.new p d.request)).map .Ok
+  | some (.Err s) => some (.Err s)
   | none => none
 
 /-- The machine of the Rust: its indices are a `usize`, and its host grants what is asked (an
@@ -258,43 +307,61 @@ def runOk {α β : Type} (r : Result α) (f : α → β) : Execution.Run β :=
   | some a => .returned (f a)
   | none => .broken
 
-/-- The run of a function of the Rust that may stop, for an amount of work: a stop is of the indices
-that the work asks. -/
+/-- The run that a stop of the Rust is, for an amount of work: a stop is of the indices that the work
+asks. -/
+def stopped {β : Type} (work : Nat) : eval.storage.Stop → Execution.Run β
+  | .Index => .stopped (.index (64 * work))
+  | .Layout => .stopped (.layout (64 * work))
+  | .Refused => .stopped (.refused (64 * work))
+
+/-- The run of a function of the Rust that may stop and has no heap, for an amount of work. -/
+def runPlan {α β : Type} (work : Nat) (r : Result (core.result.Result α eval.storage.Stop))
+    (f : α → β) : Execution.Run β :=
+  match okOpt r with
+  | some (.Ok a) => .returned (f a)
+  | some (.Err s) => stopped work s
+  | none => .broken
+
+/-- The run of a function of the Rust that may stop, for an amount of work. -/
 def runStop {α β : Type} (work : Nat)
     (r : Result (core.result.Result α eval.storage.Stop × eval.heap.Heap))
     (f : α → eval.heap.Heap → β) : Execution.Run β :=
   match okOpt r with
   | some (.Ok a, h) => .returned (f a h)
-  | some (.Err .Index, _) => .stopped (.index (64 * work))
-  | some (.Err .Layout, _) => .stopped (.layout (64 * work))
-  | some (.Err .Refused, _) => .stopped (.refused (64 * work))
+  | some (.Err s, _) => stopped work s
   | none => .broken
 
-/-- `plan` of the Rust, on the data that stand for the program. Data that no Rust data stand for,
-a panic and reports that stand for nothing give a broken run. -/
-noncomputable def rustPlan (P : Program) (A : Annotations) : Execution.Run (Except (List Report) Unit) :=
+/-- `plan` of the Rust, on the data that stand for the program. A program that no Rust data stand for is
+a stop for the indices of its work: a vector of it has no room, or a type names a measure or a
+definition beyond `measureLimit`. The contract asks that its work is then more than the machine has. A
+panic and reports that stand for nothing give a broken run. -/
+noncomputable def rustPlan (W : Works) (P : Program) (A : Annotations) :
+    Execution.Run (Except (List Report) Unit) :=
   match encodePlan P A with
-  | none => .broken
+  | none => .stopped (.index (64 * W.plan P A))
   | some d =>
-    runOk (plan.plan d.program d.annotations) fun
+    runPlan (W.plan P A) (plan.plan d.program d.annotations) fun
       | .Ok () => .ok ()
       | .Err rs => .error (decodeReports rs)
 
-/-- The list check of the Rust. -/
-noncomputable def rustLists (P : Program) (A : Annotations) : Execution.Run Bool :=
+/-- The list check of the Rust, as `rustPlan`. -/
+noncomputable def rustLists (W : Works) (P : Program) (A : Annotations) : Execution.Run Bool :=
   match encodePlan P A with
-  | none => .broken
-  | some d => runOk (plan.input_lists.missing_list_fallback d.program d.annotations) (·.isNone)
+  | none => .stopped (.index (64 * W.plan P A))
+  | some d =>
+    runPlan (W.plan P A) (plan.input_lists.missing_list_fallback d.program d.annotations) (·.isNone)
 
-/-- `intake` of the Rust. A request that no Rust data stand for is a stop for the indices of its work:
-it has a table, a text or a position that a `usize` does not count. The contract asks that its work
+/-- `intake` of the Rust. It stops when `Prepared::new` does. A context that no Rust data stand for is a stop for the indices of its work:
+it has a table, a text or a position that a `usize` does not count, or the machine has no room for its
+program. The contract asks that its work
 is then more than the machine has. -/
 noncomputable def rustIntake (W : Works) (c : Ctx) : Execution.Run Bool :=
   match encodeCtx c with
   | none => .stopped (.index (64 * W.request c))
   | some d =>
     match runCtx d with
-    | some ctx => runOk (eval.intake ctx d.heap) id
+    | some (.Ok ctx) => runOk (eval.intake ctx d.heap) id
+    | some (.Err s) => stopped (W.request c) s
     | none => .broken
 
 /-- The work of the answer of a law: of an answer that the law has, which is one. -/
@@ -302,8 +369,9 @@ noncomputable def answerWork (W : Works) (c : Ctx) (law : Ctx → List Entry →
   open Classical in
   if h : ∃ es, law c es then W.answer c h.choose else 0
 
-/-- The answer of a function of the Rust that makes a memo and a heap from a context. A request that
-no Rust data stand for is a stop, as for `rustIntake`, for the work of the answer. -/
+/-- The answer of a function of the Rust that makes a memo and a heap from a context. A stop of
+`Prepared::new` and a context that no Rust data stand for are a stop, as for `rustIntake`, for the work
+of the answer. -/
 noncomputable def rustAnswer (W : Works)
     (run : eval.context.Ctx → eval.heap.Heap →
       Result (core.result.Result eval.outcome.Memo eval.storage.Stop × eval.heap.Heap))
@@ -313,7 +381,8 @@ noncomputable def rustAnswer (W : Works)
   | some d =>
     match runCtx d with
     | none => .broken
-    | some ctx =>
+    | some (.Err s) => stopped (answerWork W c law) s
+    | some (.Ok ctx) =>
       runStop (answerWork W c law) (run ctx d.heap) fun m h =>
         decodeMemo c ctx.program.exprs.nodes.val h m
 
@@ -324,8 +393,7 @@ noncomputable def rustExplain (W : Works) (c : Ctx) (π : Place) : Execution.Run
   | none => .broken
   | some d =>
     match runCtx d with
-    | none => .broken
-    | some ctx =>
+    | some (.Ok ctx) =>
       match okOpt (eval.total ctx d.heap) with
       | some (.Ok m, h1) =>
         open Classical in
@@ -336,5 +404,6 @@ noncomputable def rustExplain (W : Works) (c : Ctx) (π : Place) : Execution.Run
             decodeExplained ctx.program.exprs.nodes.val h2 xs
         else .broken
       | _ => .broken
+    | _ => .broken
 
 end Lemma.Link

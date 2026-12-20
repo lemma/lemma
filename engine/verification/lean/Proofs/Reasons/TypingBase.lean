@@ -77,9 +77,9 @@ theorem TyAre.append {sp : plan.reports.Spot} {F : Reason → Prop} {n₁ n₂ :
 The reports that one function appends to the vector it is given stand for the reasons of a predicate. The
 vector may hold up to `tyRoomIn` reports before, and the function appends up to `tyRoomNew`. -/
 
-def tyRoomIn : Nat := 2 ^ 63 + 2 ^ 40
+def tyRoomIn : Nat := Usize.max / 2 + 16 * nodeLimit
 
-def tyRoomNew : Nat := 2 ^ 34
+def tyRoomNew : Nat := 4 * nodeLimit
 
 /-- `f` pushes reports for the reasons that `Q` holds of at the spot `sp`, flagged by `F`. -/
 def Piece (sp : plan.reports.Spot) (F : Reason → Prop) (Q : Reason → Prop)

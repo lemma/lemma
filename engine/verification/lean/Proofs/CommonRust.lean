@@ -15,6 +15,7 @@ import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 public import Generated.Funs
+public import Proofs.PlanRoom
 public import Specification.Ir.Representable
 public import Specification.Link.Dimensions
 public import Specification.Link.Numbers
@@ -211,10 +212,6 @@ end Lemma.Proofs
 namespace Lemma.Link.Meas
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 open Lemma.Ir
-
-theorem dim_usize_max (hp : Platform64) : Usize.max = 2 ^ 64 - 1 := by
-  unfold Platform64 at hp
-  simp [Usize.max, Usize.numBits, hp]
 
 theorem vindex_eq {T : Type} (v : alloc.vec.Vec T) (i : Usize) (h : i.val < v.val.length) :
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice T) v i = ok v.val[i.val] := by
@@ -713,15 +710,6 @@ theorem rr_ids_inj {l1 l2 : List Usize} (h : l1.map (·.val) = l2.map (·.val)) 
   (List.map_injective_iff.mpr (fun _ _ hab => UScalar.eq_of_val_eq hab)) h
 
 end Lemma.Link
-
-namespace Lemma.Link.SC
-open Aeneas Aeneas.Std Result ControlFlow WP Lemma Lemma.Ir Lemma.Link
-open Classical
-
-theorem scopeR_platform64 {rp ra P A} (hI : PlanInputs rp ra P A) : Platform64 :=
-  hI.2.2.2.2.1.1
-
-end Lemma.Link.SC
 
 namespace Lemma.Link
 open Lemma.Ir

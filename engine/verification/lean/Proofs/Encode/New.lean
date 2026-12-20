@@ -4,6 +4,7 @@ public import Proofs.Encode.ExprSlots
 public import Proofs.Encode.TyExists
 public import Proofs.Encode.IntakeLink
 public import Proofs.Table.AppsTable
+public import Proofs.Table.AppsReach
 public import Proofs.Table.BuildAnn
 public import Proofs.Table.BuildRows
 public import Proofs.Heap.Parts
@@ -192,37 +193,58 @@ theorem sizeOf_unique {nodes : List ir.program.Node} (hw : WfExprs nodes) {m u :
       nodes[j]? = some (ir.program.Node.SizeOf m u) → i = j :=
   fun i j hi hj => hw.2.1 i j _ (.sizeOf hi ⟨rfl, hm⟩ ⟨rfl, hu⟩) (.sizeOf hj ⟨rfl, hm⟩ ⟨rfl, hu⟩)
 
+/-! ## The pairs of a measure and a unit -/
+
+/-- The measure and the unit of each row of a table. -/
+def rowPairs (t : ir.program.Table) : List (Usize × Usize) :=
+  t.rows.val.map fun r => (t.measure, r.name)
+
+/-- The pairs of the tables of a definition. -/
+def tablesPairs (ts : List ir.program.Table) : List (Usize × Usize) := ts.flatMap rowPairs
+
+/-- The pairs of the tables of the definitions. -/
+def defsPairs (ds : List ir.program.Definition) : List (Usize × Usize) :=
+  ds.flatMap fun D => tablesPairs D.tables.val
+
+theorem rowPairs_length (t : ir.program.Table) : (rowPairs t).length = t.rows.val.length := by
+  simp [rowPairs]
+
 /-- What the loop that interns the `sizeOf` nodes of a list of pairs gives. -/
-theorem new_loop1_spec (E0 : ir.program.Exprs) (sizes : alloc.vec.Vec (Usize × Usize))
+theorem intern_rows_spec (E0 : ir.program.Exprs) (table : ir.program.Table)
     (h0 : WfExprs E0.nodes.val)
-    (hb : ∀ p ∈ sizes.val, p.1.val < nameLimit ∧ p.2.val < nameLimit) :
-    ∀ (E : ir.program.Exprs) (s : Usize), s.val ≤ sizes.val.length → NewInv E0 E →
+    (hb : ∀ p ∈ (rowPairs table), p.1.val < nameLimit ∧ p.2.val < nameLimit) :
+    ∀ (E : ir.program.Exprs) (s : Usize), s.val ≤ table.rows.val.length → NewInv E0 E →
       (∀ n ∈ E.nodes.val, NodeValid n) →
-      E.nodes.val.length + (sizes.val.length - s.val) + 1 ≤ Usize.max →
-      eval.context.intern_sizes_loop0_loop1 E sizes s ⦃ E' =>
+      E.nodes.val.length + (table.rows.val.length - s.val) + 1 ≤ Usize.max →
+      eval.context.intern_rows_loop E table s ⦃ E' =>
         NewInv E0 E' ∧ (∀ n ∈ E'.nodes.val, NodeValid n) ∧ E.nodes.val <+: E'.nodes.val ∧
-        E'.nodes.val.length ≤ E.nodes.val.length + (sizes.val.length - s.val) ∧
-        (∀ p ∈ sizes.val.drop s.val, ∃ i : Nat, E'.nodes.val[i]? = some (ir.program.Node.SizeOf p.1 p.2)) ⦄ := by
+        E'.nodes.val.length ≤ E.nodes.val.length + (table.rows.val.length - s.val) ∧
+        (∀ p ∈ (rowPairs table).drop s.val, ∃ i : Nat, E'.nodes.val[i]? = some (ir.program.Node.SizeOf p.1 p.2)) ⦄ := by
   intro E s hs hinv hv hcap
-  unfold eval.context.intern_sizes_loop0_loop1
+  unfold eval.context.intern_rows_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : ir.program.Exprs × Usize) => sizes.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ sizes.val.length ∧ s.val ≤ q.2.val ∧ NewInv E0 q.1 ∧
+    (measure := fun (q : ir.program.Exprs × Usize) => table.rows.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ table.rows.val.length ∧ s.val ≤ q.2.val ∧ NewInv E0 q.1 ∧
       (∀ n ∈ q.1.nodes.val, NodeValid n) ∧ E.nodes.val <+: q.1.nodes.val ∧
-      q.1.nodes.val.length + (sizes.val.length - q.2.val) + 1 ≤ Usize.max ∧
+      q.1.nodes.val.length + (table.rows.val.length - q.2.val) + 1 ≤ Usize.max ∧
       q.1.nodes.val.length ≤ E.nodes.val.length + (q.2.val - s.val) ∧
-      (∀ k, s.val ≤ k → k < q.2.val → ∀ p, sizes.val[k]? = some p →
+      (∀ k, s.val ≤ k → k < q.2.val → ∀ p, (rowPairs table)[k]? = some p →
         ∃ i : Nat, q.1.nodes.val[i]? = some (ir.program.Node.SizeOf p.1 p.2)))
   · rintro ⟨e, i⟩ ⟨hi, his, hin, hvv, hpre, hc, hlen0, hpres⟩
     simp only at hi his hin hvv hpre hc hlen0 hpres ⊢
-    unfold eval.context.intern_sizes_loop0_loop1.body
+    unfold eval.context.intern_rows_loop.body
     dsimp only
     split_ifs with h
-    · have hlt : i.val < sizes.val.length := by scalar_tac
-      step as ⟨x1, x2, hx⟩
+    · have hlt : i.val < table.rows.val.length := by scalar_tac
+      step as ⟨row, hrow⟩
+      let x1 := table.measure
+      let x2 := row.name
+      have idx : (rowPairs table)[i.val]? = some (x1,x2) := by
+        rw [rowPairs,List.getElem?_map,List.getElem?_eq_getElem hlt,← hrow]
+        rfl
       have hcap' : e.nodes.val.length + 2 ≤ Usize.max := by omega
       have hbx : x1.val < nameLimit ∧ x2.val < nameLimit :=
-        hb (x1, x2) (by rw [hx]; exact List.getElem_mem hlt)
+        hb (x1, x2) (List.mem_of_getElem? idx)
       have hu := sizeOf_unique (wfExprs_new h0 hin hvv) hbx.1 hbx.2
       step with spec_and
         (exprs_intern_spec e (ir.program.Node.SizeOf x1 x2) hvv trivial hin.index hu hcap')
@@ -245,144 +267,82 @@ theorem new_loop1_spec (E0 : ir.program.Exprs) (sizes : alloc.vec.Vec (Usize × 
             exact hj⟩
         · have hk : k = i.val := by omega
           subst hk
-          have hsp : p = (x1, x2) := by
-            have := List.getElem?_eq_getElem (l := sizes.val) hlt
-            rw [hp] at this
-            exact (Option.some.inj this).trans hx.symm
-          subst hsp
+          rw [idx,Option.some.injEq] at hp
+          subst p
           exact hI.has
     · simp only [spec_ok]
-      have hl : i.val = sizes.val.length := by scalar_tac
+      have hl : i.val = table.rows.val.length := by scalar_tac
       refine ⟨hin, hvv, hpre, by omega, ?_⟩
       intro p hp
       obtain ⟨k, hkp⟩ := List.mem_iff_getElem?.mp hp
       rw [List.getElem?_drop] at hkp
       exact hpres (s.val + k) (by omega) (by
-        have := (List.getElem?_eq_some_iff.mp hkp).1
+        have lt := (List.getElem?_eq_some_iff.mp hkp).1
+        rw [rowPairs_length] at lt
         omega) p hkp
   · exact ⟨hs, le_rfl, hinv, hv, List.prefix_refl _, hcap, by simp, fun k h1 h2 => by dsimp only at h1 h2; omega⟩
-
-/-! ## The pairs of a measure and a unit -/
-
-/-- The measure and the unit of each row of a table. -/
-def rowPairs (t : ir.program.Table) : List (Usize × Usize) :=
-  t.rows.val.map fun r => (t.measure, r.name)
-
-/-- The pairs of the tables of a definition. -/
-def tablesPairs (ts : List ir.program.Table) : List (Usize × Usize) := ts.flatMap rowPairs
-
-/-- The pairs of the tables of the definitions. -/
-def defsPairs (ds : List ir.program.Definition) : List (Usize × Usize) :=
-  ds.flatMap fun D => tablesPairs D.tables.val
-
-theorem rowPairs_length (t : ir.program.Table) : (rowPairs t).length = t.rows.val.length := by
-  simp [rowPairs]
-
-theorem new_loop000_spec (table : ir.program.Table) :
-    ∀ (sizes : alloc.vec.Vec (Usize × Usize)) (r : Usize), r.val ≤ table.rows.val.length →
-      sizes.val.length + (table.rows.val.length - r.val) ≤ Usize.max →
-      eval.context.intern_sizes_loop0_loop0_loop0 sizes table r ⦃ res =>
-        res.val = sizes.val ++ (rowPairs table).drop r.val ⦄ := by
-  intro sizes r hr hcap
-  unfold eval.context.intern_sizes_loop0_loop0_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec (Usize × Usize) × Usize) => table.rows.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ table.rows.val.length ∧
-      q.1.val ++ (rowPairs table).drop q.2.val = sizes.val ++ (rowPairs table).drop r.val ∧
-      q.1.val.length + (table.rows.val.length - q.2.val) ≤ Usize.max)
-  · rintro ⟨sz, i⟩ ⟨hi, heq, hc⟩
-    simp only at hi heq hc ⊢
-    unfold eval.context.intern_sizes_loop0_loop0_loop0.body
-    dsimp only
-    split_ifs with h
-    · have hlt : i.val < table.rows.val.length := by scalar_tac
-      step as ⟨ur, hur⟩
-      have hcap' : sz.val.length < Usize.max := by omega
-      step as ⟨sz1, hsz1⟩
-      step as ⟨i1, hi1⟩
-      refine ⟨by omega, ?_, by simp [hsz1]; omega, by omega⟩
-      rw [hsz1, hi1]
-      have hp : (rowPairs table)[i.val]? = some (table.measure, ur.name) := by
-        simp only [rowPairs, List.getElem?_map]
-        rw [List.getElem?_eq_getElem hlt, hur]; rfl
-      have hd : (rowPairs table).drop i.val = (table.measure, ur.name) :: (rowPairs table).drop (i.val + 1) := by
-        have hl : i.val < (rowPairs table).length := by rw [rowPairs_length]; exact hlt
-        rw [List.drop_eq_getElem_cons hl]
-        have := (List.getElem?_eq_some_iff.mp hp).2
-        rw [this]
-      rw [hd] at heq
-      simpa using heq
-    · simp only [spec_ok]
-      have hl : i.val = table.rows.val.length := by scalar_tac
-      rw [hl] at heq
-      have : (rowPairs table).drop table.rows.val.length = [] := by
-        apply List.drop_of_length_le; rw [rowPairs_length]
-      rw [this] at heq
-      simpa using heq
-  · exact ⟨hr, rfl, hcap⟩
 
 theorem tablesPairs_drop (ts : List ir.program.Table) (t : Nat) (h : t < ts.length) :
     tablesPairs (ts.drop t) = rowPairs ts[t] ++ tablesPairs (ts.drop (t + 1)) := by
   unfold tablesPairs
   rw [List.drop_eq_getElem_cons h, List.flatMap_cons]
 
-theorem new_loop00_spec (v : alloc.vec.Vec ir.program.Definition) (d : Usize) (D : ir.program.Definition)
-    (hd : v.val[d.val]? = some D) :
-    ∀ (sizes : alloc.vec.Vec (Usize × Usize)) (t : Usize), t.val ≤ D.tables.val.length →
-      sizes.val.length + (tablesPairs (D.tables.val.drop t.val)).length ≤ Usize.max →
-      eval.context.intern_sizes_loop0_loop0 v d sizes t ⦃ res =>
-        res.val = sizes.val ++ tablesPairs (D.tables.val.drop t.val) ⦄ := by
-  intro sizes t ht hcap
-  unfold eval.context.intern_sizes_loop0_loop0
+/-- Intern a definition in table order. Each row extends the same expression table,
+including when a size was already interned by an earlier definition. -/
+theorem intern_tables_spec (E0 : ir.program.Exprs) (D : ir.program.Definition)
+    (h0 : WfExprs E0.nodes.val)
+    (hb : ∀ p ∈ tablesPairs D.tables.val, p.1.val < nameLimit ∧ p.2.val < nameLimit)
+    (E : ir.program.Exprs) (hinv : NewInv E0 E) (hv : ∀ n ∈ E.nodes.val, NodeValid n)
+    (hcap : E.nodes.val.length + (tablesPairs D.tables.val).length + 1 ≤ Usize.max) :
+    eval.context.intern_tables E D ⦃ E' =>
+      NewInv E0 E' ∧ (∀ n ∈ E'.nodes.val, NodeValid n) ∧ E.nodes.val <+: E'.nodes.val ∧
+      E'.nodes.val.length ≤ E.nodes.val.length + (tablesPairs D.tables.val).length ∧
+      ∀ p ∈ tablesPairs D.tables.val, ∃ i : Nat, E'.nodes.val[i]? =
+        some (ir.program.Node.SizeOf p.1 p.2) ⦄ := by
+  unfold eval.context.intern_tables eval.context.intern_tables_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec (Usize × Usize) × Usize) => D.tables.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ D.tables.val.length ∧
-      q.1.val ++ tablesPairs (D.tables.val.drop q.2.val) =
-        sizes.val ++ tablesPairs (D.tables.val.drop t.val) ∧
-      q.1.val.length + (tablesPairs (D.tables.val.drop q.2.val)).length ≤ Usize.max)
-  · rintro ⟨sz, i⟩ ⟨hi, heq, hc⟩
-    simp only at hi heq hc ⊢
-    unfold eval.context.intern_sizes_loop0_loop0.body
-    have hlt0 : d.val < v.val.length := (List.getElem?_eq_some_iff.mp hd).1
-    step as ⟨d1, hd1⟩
-    have hd1' : d1 = D := by
-      have := List.getElem?_eq_getElem hlt0
-      rw [hd] at this
-      exact hd1.trans (Option.some.inj this).symm
-    subst hd1'
+    (measure := fun (q : ir.program.Exprs × Usize) => D.tables.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ D.tables.val.length ∧ NewInv E0 q.1 ∧
+      (∀ n ∈ q.1.nodes.val, NodeValid n) ∧ E.nodes.val <+: q.1.nodes.val ∧
+      q.1.nodes.val.length + (tablesPairs (D.tables.val.drop q.2.val)).length ≤
+        E.nodes.val.length + (tablesPairs D.tables.val).length ∧
+      ∀ p ∈ tablesPairs (D.tables.val.take q.2.val),
+        ∃ i : Nat, q.1.nodes.val[i]? = some (ir.program.Node.SizeOf p.1 p.2))
+  · rintro ⟨es, i⟩ ⟨hi, hin, valid, pre, space, seen⟩
+    dsimp only at hi hin valid pre space seen ⊢
+    unfold eval.context.intern_tables_loop.body
+    dsimp only
     split_ifs with h
-    · have hlt : i.val < d1.tables.val.length := by scalar_tac
-      step as ⟨table, htab⟩
-      have hdr := tablesPairs_drop d1.tables.val i.val hlt
-      have htab' : d1.tables.val[i.val] = table := htab.symm
-      rw [htab'] at hdr
-      have hrl : 0 ≤ table.rows.val.length := Nat.zero_le _
-      have hl := rowPairs_length table
-      have hcap2 : sz.val.length + (table.rows.val.length - (0#usize).val) ≤ Usize.max := by
-        rw [hdr] at hc
-        simp only [List.length_append] at hc
-        simp
+    · have lt : i.val < D.tables.val.length := by scalar_tac
+      step as ⟨table,eq⟩
+      have tail := tablesPairs_drop D.tables.val i.val lt
+      rw [← eq] at tail
+      rw [tail,List.length_append,rowPairs_length] at space
+      have names : ∀ p ∈ rowPairs table, p.1.val < nameLimit ∧ p.2.val < nameLimit :=
+        fun p hp => hb p (List.mem_flatMap.mpr ⟨table,by rw [eq]; exact List.getElem_mem lt,hp⟩)
+      unfold eval.context.intern_rows
+      step with intern_rows_spec E0 table h0 names es 0#usize (by simp) hin valid
+        (by simp; omega) as ⟨next,inv,valid',pre',len,rows⟩
+      step as ⟨j,hj⟩
+      refine ⟨by omega,inv,valid',pre.trans pre',?_,?_,by omega⟩
+      · simp only [hj]
+        simp at len
         omega
-      step with new_loop000_spec table sz 0#usize (by simp) hcap2 as ⟨sz1, hsz1⟩
-      step as ⟨i1, hi1⟩
-      refine ⟨by omega, ?_, ?_, by omega⟩
-      · rw [hi1, hsz1]
-        simp only [List.drop_zero]
-        rw [hdr] at heq
-        simpa [List.append_assoc] using heq
-      · rw [hi1]
-        have : sz1.val.length = sz.val.length + (rowPairs table).length := by
-          rw [hsz1]; simp
-        rw [hdr] at hc
-        simp only [List.length_append] at hc
-        omega
-    · simp only [spec_ok]
-      have hl : i.val = d1.tables.val.length := by scalar_tac
-      rw [hl] at heq
-      have : d1.tables.val.drop d1.tables.val.length = [] := List.drop_of_length_le (le_refl _)
-      rw [this] at heq
-      simpa [tablesPairs] using heq
-  · exact ⟨ht, rfl, hcap⟩
+      · intro p hp
+        rw [hj,List.take_add_one,List.getElem?_eq_getElem lt,← eq] at hp
+        simp only [tablesPairs,Option.toList_some,List.flatMap_append,List.flatMap_cons,
+          List.flatMap_nil,List.append_nil,List.mem_append] at hp
+        rcases hp with earlier | current
+        · obtain ⟨k,hk⟩ := seen p earlier
+          obtain ⟨more,he⟩ := pre'
+          exact ⟨k,by rw [← he,List.getElem?_append_left (List.getElem?_eq_some_iff.mp hk).1]; exact hk⟩
+        · exact rows p (by simpa using current)
+    · have last : i.val = D.tables.val.length := by scalar_tac
+      simp only [spec_ok]
+      rw [last,List.drop_length] at space
+      rw [last,List.take_length] at seen
+      exact ⟨hin,valid,pre,by simpa [tablesPairs] using space,seen⟩
+  · simpa [hinv,tablesPairs] using hv
 
 theorem defsPairs_drop (ds : List ir.program.Definition) (d : Nat) (h : d < ds.length) :
     defsPairs (ds.drop d) = tablesPairs ds[d].tables.val ++ defsPairs (ds.drop (d + 1)) := by
@@ -400,7 +360,7 @@ theorem new_loop0_spec (E0 : ir.program.Exprs) (defs : alloc.vec.Vec ir.program.
       d.val ≤ defs.val.length → NewInv E0 program.exprs →
       (∀ n ∈ program.exprs.nodes.val, NodeValid n) →
       program.exprs.nodes.val.length + (defsPairs (defs.val.drop d.val)).length + 1 ≤ Usize.max →
-      eval.context.intern_sizes_loop0 program d ⦃ res =>
+      eval.context.intern_sizes_loop program d ⦃ res =>
         ∃ E : ir.program.Exprs, res = (E, program.definitions, program.measures, program.root) ∧
           NewInv E0 E ∧ (∀ n ∈ E.nodes.val, NodeValid n) ∧
           program.exprs.nodes.val <+: E.nodes.val ∧
@@ -409,7 +369,7 @@ theorem new_loop0_spec (E0 : ir.program.Exprs) (defs : alloc.vec.Vec ir.program.
           ∀ p ∈ defsPairs (defs.val.drop d.val), ∃ i : Nat, E.nodes.val[i]? =
             some (ir.program.Node.SizeOf p.1 p.2) ⦄ := by
   intro program d hdefs hd hinv hv hcap
-  unfold eval.context.intern_sizes_loop0
+  unfold eval.context.intern_sizes_loop
   apply loop.spec_decr_nat
     (measure := fun (q : ir.program.Program × Usize) => defs.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ defs.val.length ∧ d.val ≤ q.2.val ∧ q.1.definitions = defs ∧
@@ -422,48 +382,35 @@ theorem new_loop0_spec (E0 : ir.program.Exprs) (defs : alloc.vec.Vec ir.program.
         ∃ i : Nat, q.1.exprs.nodes.val[i]? = some (ir.program.Node.SizeOf p.1 p.2)))
   · rintro ⟨pr, i⟩ ⟨hi, hdi, hpd, hpm, hpr, hin, hvv, hpre, hc, hcl, hpres⟩
     simp only at hi hdi hpd hpm hpr hin hvv hpre hc hcl hpres ⊢
-    unfold eval.context.intern_sizes_loop0.body
+    unfold eval.context.intern_sizes_loop.body
     dsimp only
     split_ifs with h
     · have hlt : i.val < defs.val.length := by
         have : i.val < pr.definitions.val.length := by scalar_tac
         rw [hpd] at this; exact this
-      have hD : pr.definitions.val[i.val]? = some (defs.val[i.val]) := by
-        rw [hpd]; exact List.getElem?_eq_getElem hlt
       have hdr := defsPairs_drop defs.val i.val hlt
       have hl0 : (tablesPairs defs.val[i.val].tables.val).length +
           (defsPairs (defs.val.drop (i.val + 1))).length + 1 ≤
             Usize.max - pr.exprs.nodes.val.length := by
         rw [hdr] at hc; simp only [List.length_append] at hc; omega
-      have hcap1 : (alloc.vec.Vec.new (Usize × Usize)).val.length +
-          (tablesPairs (defs.val[i.val].tables.val.drop (0#usize).val)).length ≤ Usize.max := by
-        simp [alloc.vec.Vec.new]; omega
-      step with new_loop00_spec pr.definitions i _ hD (alloc.vec.Vec.new (Usize × Usize)) 0#usize
-        (by simp) hcap1 as ⟨sizes, hsizes⟩
-      have hsz : sizes.val = tablesPairs defs.val[i.val].tables.val := by
-        rw [hsizes]; simp [alloc.vec.Vec.new]
-      have hcap2 : pr.exprs.nodes.val.length + (sizes.val.length - (0#usize).val) + 1 ≤ Usize.max := by
-        rw [hsz]; simp; omega
-      have hbs : ∀ p ∈ sizes.val, p.1.val < nameLimit ∧ p.2.val < nameLimit := by
-        intro p hp
-        apply hb p
-        rw [hsz] at hp
-        exact List.mem_flatMap.mpr ⟨_, List.getElem_mem hlt, hp⟩
-      step with new_loop1_spec E0 sizes h0 hbs pr.exprs 0#usize (by simp) hin hvv hcap2 as ⟨E1, hn1, hv1, hp1, hl1, hpr1⟩
+      rw [hpd,Lemma.Link.Meas.vindex_eq defs i hlt]
+      simp only [bind_ok]
+      have hbs : ∀ p ∈ tablesPairs defs.val[i.val].tables.val, p.1.val < nameLimit ∧ p.2.val < nameLimit :=
+        fun p hp => hb p (List.mem_flatMap.mpr ⟨_,List.getElem_mem hlt,hp⟩)
+      step with intern_tables_spec E0 _ h0 hbs pr.exprs hin hvv (by omega) as
+        ⟨E1, hn1, hv1, hp1, hl1, hpr1⟩
       step as ⟨i1, hi1⟩
       have hdr1 : (defsPairs (defs.val.drop (i.val + 1))).length =
           (defsPairs (defs.val.drop (i1.val))).length := by
         rw [hi1]
-      refine ⟨by omega, by omega, hpd, hpm, hpr, hn1, hv1, hpre.trans hp1, ?_, ?_, ?_, by omega⟩
+      refine ⟨by omega, by omega, hpm, hpr, hn1, hv1, hpre.trans hp1, ?_, ?_, ?_, by omega⟩
       · rw [hdr] at hc
         simp only [List.length_append] at hc
         rw [← hdr1]
-        simp only [hsz] at hl1
         omega
       · rw [hdr] at hcl
         simp only [List.length_append] at hcl
         rw [← hdr1]
-        simp only [hsz] at hl1
         omega
       · intro p hp
         have hsplit : (defs.val.take i1.val).drop d.val =
@@ -480,8 +427,7 @@ theorem new_loop0_spec (E0 : ir.program.Exprs) (defs : alloc.vec.Vec ir.program.
             exact hj⟩
         · apply hpr1 p
           simp only [defsPairs, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hp
-          rw [hsz]
-          simpa using hp
+          exact hp
     · simp only [spec_ok]
       have hl : i.val = defs.val.length := by
         have : ¬ i.val < pr.definitions.val.length := by scalar_tac
@@ -582,166 +528,63 @@ theorem defsPairs_lt {rp : ir.program.Program} {P : Program} (h : ProgramRep rp 
   exact hc
 
 /-- The sizes of units that `intern_sizes` has to hold: the Rust table can hold them. -/
-def NewBound : Prop :=
-  ∀ (d : CtxData) (c : Ctx), CtxDataRep d c → c.Representable →
-    d.program.exprs.nodes.val.length + (defsPairs d.program.definitions.val).length + 1 ≤ Usize.max
-
-theorem newBound : NewBound := by
-  intro d c hrep hc
-  have hp : Platform64 := hc.1.1
-  have h1 := usize_max_of_platform hp
-  have h2 : d.program.exprs.nodes.val.length < nameLimit := hrep.2.2.2.2.2.2.2.2.1
-  have h3 := defsPairs_lt hrep.1 hc.1.2.2.1.2.2.2.2.1
-  simp only [nameLimit] at h2 h3
+theorem new_bound {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
+    (h : ProgramRep rp P) (hP : P.Fits) (hR : DataRoom rp ra) :
+    rp.exprs.nodes.val.length + (defsPairs rp.definitions.val).length + 1 ≤ Usize.max := by
+  have items := hP.items
+  have large := (Program.largest_spec hP.2.2.1).1
+  have rows := defsPairs_count h
+  unfold DataRoom at hR
+  unfold Program.rowCount at items
   omega
 
 /-! ## The room of the tables of `Prepared::new` -/
 
-/-- A sum of fewer than `N` numbers, each below `N`, is at most `(N - 1) * (N - 1)`. -/
-theorem sum_le_sq {l : List Nat} {N : Nat} (hl : l.length < N) (hx : ∀ x ∈ l, x < N) :
-    l.sum ≤ (N - 1) * (N - 1) := by
-  have h1 : l.sum ≤ l.length * (N - 1) := by
-    simpa using List.sum_le_length_nsmul l (N - 1) (fun x hx' => by have := hx x hx'; omega)
-  calc l.sum ≤ l.length * (N - 1) := h1
-    _ ≤ (N - 1) * (N - 1) := Nat.mul_le_mul_right _ (by omega)
-
 /-- The members of all the definitions of a representable program are fewer than a `usize` counts. -/
 theorem members_room {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hP : P.Representable) :
+    (hP : P.Fits) :
     (rp.definitions.val.map fun D => D.members.val.length).sum + 1 ≤ Usize.max := by
   have he := sum_forall₂_length (f := fun D : ir.program.Definition => D.members.val.length)
     (g := fun D : Definition => D.members.length) (fun _ _ hab => hab.1.length_eq) h.1
   rw [he]
-  have hc := hP.2.2.1
-  have hs := sum_le_sq (N := nameLimit) (l := P.definitions.map fun D => D.members.length)
-    (by simpa using hc.1) (fun x hx => by
-      obtain ⟨D, hD, rfl⟩ := List.mem_map.mp hx
-      exact (hc.2.2.2.1 D hD).1)
-  have hmax := Lemma.Link.Meas.dim_usize_max hP.1
-  have hN : (nameLimit - 1) * (nameLimit - 1) + 1 ≤ 2 ^ 64 - 1 := by norm_num [nameLimit]
+  have items := hP.items
+  have large := (Program.largest_spec hP.2.2.1).1
+  unfold Program.memberCount at items
   omega
 
 /-- The tables of all the definitions of a representable program are fewer than a `usize` counts. -/
 theorem tables_room {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hP : P.Representable) :
+    (hP : P.Fits) :
     (rp.definitions.val.map fun D => D.tables.val.length).sum + 1 ≤ Usize.max := by
   have he := sum_forall₂_length (f := fun D : ir.program.Definition => D.tables.val.length)
     (g := fun D : Definition => D.tables.length) (fun _ _ hab => hab.2.2.length_eq) h.1
   rw [he]
-  have hc := hP.2.2.1.2.2.2.2.2.1
-  have hmax := usize_max_of_platform hP.1
-  simp only [nameLimit] at hc
+  have items := hP.items
+  have large := (Program.largest_spec hP.2.2.1).1
+  unfold Program.tableCount at items
   omega
 
 /-- The rows of all the tables of a representable program are fewer than a `usize` counts. -/
 theorem rows_room {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hP : P.Representable) :
+    (hP : P.Fits) :
     (rp.definitions.val.map fun D => (D.tables.val.map fun t => t.rows.val.length).sum).sum + 1 ≤
       Usize.max := by
-  rw [← defsPairs_length]
-  have hc := defsPairs_lt h hP.2.2.1.2.2.2.2.1
-  have hmax := usize_max_of_platform hP.1
-  simp only [nameLimit] at hc
+  rw [← defsPairs_length, defsPairs_count h]
+  have items := hP.items
+  have large := (Program.largest_spec hP.2.2.1).1
+  unfold Program.rowCount at items
   omega
 
-/-- The entries of the members of well formed annotations are fewer than a `usize` counts: their
-roots are distinct nodes, fewer than 2^32. -/
-theorem ann_members_room {ra : ir.annotations.Annotations} (hw : WfAnnotations ra)
-    (hp : Platform64) : ra.members.val.length + 1 ≤ Usize.max := by
-  have hnd : (ra.members.val.map (·.root.val)).Nodup :=
-    hw.2.2.2.1.sublist ((List.sublist_append_right _ _).trans (List.sublist_append_left _ _))
-  have hsub : (ra.members.val.map (·.root.val)).toFinset ⊆ Finset.range (2 ^ 32) := by
-    intro x hx
-    obtain ⟨m, hm, rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp hx)
-    have := hw.2.1 m hm
-    have := hw.2.2.2.2
-    exact Finset.mem_range.mpr (by omega)
-  have hcard := Finset.card_le_card hsub
-  rw [List.toFinset_card_of_nodup hnd, Finset.card_range, List.length_map] at hcard
-  have hmax := usize_max_of_platform hp
-  omega
-
-open Classical in
-/-- The nodes that roots reach, when each stands for an expression of a list and no two stand for
-one expression, are no more than the expressions of the list. -/
-theorem reached_count_le {nodes : List ir.program.Node} {R : List (Option Usize × Usize)}
-    {es : List Expr} (hinj : ∀ i j e, ExprRep nodes i e → ExprRep nodes j e → i = j)
-    (hcov : ∀ k, TableSpec.Reached nodes R k → ∃ x, ExprRep nodes k x ∧ x ∈ es) :
-    ((List.range nodes.length).map fun e => if TableSpec.Reached nodes R e then 1 else 0).sum ≤
-      es.length := by
-  have hsum : ((List.range nodes.length).map fun e =>
-      if TableSpec.Reached nodes R e then 1 else 0).sum =
-      ((Finset.range nodes.length).filter (TableSpec.Reached nodes R)).card := by
-    rw [Finset.card_filter, Finset.sum_range, ← List.sum_ofFn]
-    congr 1
-    apply List.ext_getElem (by simp)
-    intro i h1 h2
-    simp
-  rw [hsum]
-  let f : Nat → Expr := fun k =>
-    if h : ∃ x, ExprRep nodes k x ∧ x ∈ es then h.choose else Expr.boolean true
-  have hf : ∀ k, TableSpec.Reached nodes R k → ExprRep nodes k (f k) ∧ f k ∈ es := by
-    intro k hk
-    have h := hcov k hk
-    simp only [f, h, ↓reduceDIte]
-    exact h.choose_spec
-  calc ((Finset.range nodes.length).filter (TableSpec.Reached nodes R)).card
-      ≤ es.toFinset.card := by
-        apply Finset.card_le_card_of_injOn f
-        · intro k hk
-          exact List.mem_toFinset.mpr (hf k (Finset.mem_filter.mp hk).2).2
-        · intro k hk k' hk' heq
-          have h1 := (hf k (Finset.mem_filter.mp hk).2).1
-          have h2 := (hf k' (Finset.mem_filter.mp hk').2).1
-          exact hinj k k' (f k) h1 (heq ▸ h2)
-    _ ≤ es.length := List.toFinset_card_le es
-
-/-- The parts outside bodies of the node of an expression are no more than its parts. -/
-theorem partsOutside_le_parts {nodes : List ir.program.Node} {i : Nat} {e : Expr}
-    {n : ir.program.Node} (h : ExprRep nodes i e) (hn : nodes[i]? = some n) :
-    (partsOutside n).length ≤ e.parts.length := by
-  obtain ⟨n', hn', hnone, hsome⟩ := exprRep_partsOutside h
-  rw [hn] at hn'
-  obtain rfl := Option.some.inj hn'
-  cases hb : e.bodyOp? with
-  | none => exact (hnone hb).length_eq.le
-  | some lb =>
-    obtain ⟨l, b⟩ := lb
-    obtain ⟨j, hj, _⟩ := hsome l b hb
-    rw [hj, Lemma.Ir.Expr.parts_of_bodyOp hb]
-    simp
-
-/-- The search for the applications of a representable program, whose table of expressions is well
-formed, is within its bounds. -/
-theorem searchOk_of_room {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hw : WfExprs rp.exprs.nodes.val) (hc : P.Counted) (A : Annotations)
-    (room : TableSpec.SearchRoom rp) :
+/-- The search for the applications of an accepted program that the machine has room for is within
+its bounds. -/
+theorem searchOk_of {rp : ir.program.Program} {P : Program} {A : Annotations} (h : ProgramRep rp P)
+    (hw : WfExprs rp.exprs.nodes.val) (hshaped : Shaped P A) (hA : Annotations.Fits P A) :
     TableSpec.SearchOk rp := by
-  obtain ⟨es, hes, hlt⟩ := hc.2.2.2.2.2.2.2
-  have hreach : ∀ D ∈ rp.definitions.val, ∀ e, TableSpec.Reached rp.exprs.nodes.val (defRoots D) e →
-      ∃ x, ExprRep rp.exprs.nodes.val e x ∧ P.HasExpr x := by
-    rintro D hD e ⟨r, hr, hre⟩
-    exact reached_hasExpr A h hD hr hre
-  refine ⟨room, ?_, ?_, ?_, hw, ?_⟩
-  · rw [h.1.length_eq]
-    simpa [nameLimit] using hc.1
-  · intro D hD
-    unfold TableSpec.reachedCount
-    refine le_trans (reached_count_le (es := es) hw.2.1 fun k hk => ?_) (Nat.le_pred_of_lt hlt)
-    obtain ⟨x, hx, hxe⟩ := hreach D hD k hk
-    exact ⟨x, hx, hes x hxe⟩
-  · intro D hD e n he hn
-    obtain ⟨x, hx, hxe⟩ := hreach D hD e he
-    exact (partsOutside_le_parts hx hn).trans (Nat.le_pred_of_lt (hc.2.2.2.2.2.2.1 x hxe).1)
-  · intro D hD r hr
-    obtain ⟨Dl, hDl, h1⟩ := Lemma.Link.QuerySearch.forall₂_mem_left h.1 hD
-    obtain ⟨rl, -, hex, -⟩ := defRoots_rep (A := A) (d := 0) h1 hr
-    exact Lemma.Link.ExprRep.lt hex
-
-theorem searchOk_of {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hw : WfExprs rp.exprs.nodes.val) (hP : P.Representable) (A : Annotations) :
-    TableSpec.SearchOk rp :=
-  searchOk_of_room h hw hP.2.2.1 A (Or.inl (Lemma.Link.Meas.dim_usize_max hP.1))
+  refine ⟨TableSpec.searchRoom_of_shaped h hshaped hA, hw, ?_⟩
+  intro D hD r hr
+  obtain ⟨Dl, hDl, h1⟩ := Lemma.Link.QuerySearch.forall₂_mem_left h.1 hD
+  obtain ⟨rl, -, hex, -⟩ := defRoots_rep (A := A) (d := 0) h1 hr
+  exact Lemma.Link.ExprRep.lt hex
 
 /-- The spots of the units of the tables of a program: the definition, the measure and the unit. -/
 def spotKeys (P : Program) : List (Nat × Nat × Nat) :=
@@ -784,21 +627,16 @@ theorem defsPairs_names {rp : ir.program.Program} {P : Program} (h : ProgramRep 
   obtain ⟨R, -, hR⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hT.2 hr
   exact ⟨hT.1.1 ▸ hT.1.2, hR.1.1 ▸ hR.1.2⟩
 
-/-- The extra workspace used when preparing the encoded program and its application table. -/
-structure PreparedRoom (d : CtxData) : Prop where
-  nodes : d.program.exprs.nodes.val.length + (defsPairs d.program.definitions.val).length + 1 ≤
-    Usize.max
-  members : (d.program.definitions.val.map fun D => D.members.val.length).sum + 1 ≤ Usize.max
-  tables : (d.program.definitions.val.map fun D => D.tables.val.length).sum + 1 ≤ Usize.max
-  annotations : d.annotations.members.val.length + 1 ≤ Usize.max
-  search : ∀ p, eval.context.intern_sizes d.program = ok p → TableSpec.SearchRoom p
-
-theorem new_of_room {d : CtxData} {c : Ctx} (hrep : CtxDataRep d c) (hc : c.prog.Counted)
-    (room : PreparedRoom d) :
-    ∃ p ctx, eval.context.Prepared.new d.program d.annotations = .ok p ∧
+/-- `Prepared::make` and `Ctx::new` give a context that stands for that of the data, when the machine
+has room for the program. -/
+theorem new_of_room {d : CtxData} {c : Ctx} (hrep : CtxDataRep d c) (hP : c.prog.Fits)
+    (hA : Annotations.Fits c.prog c.ann) (hR : DataRoom d.program d.annotations)
+    (hshaped : Shaped c.prog c.ann) :
+    ∃ p ctx, eval.context.Prepared.make d.program d.annotations = .ok p ∧
       eval.context.Ctx.new p d.request = .ok ctx ∧ CtxRep ctx d.heap c ∧ WfCtx ctx d.heap := by
-  have hcap := room.nodes
   obtain ⟨hpr, hwp, hann, hwa, hspots, hreq, hwr, hwh, hnl, hsl⟩ := hrep
+  have hcap := new_bound hpr hP hR
+  have hanns : d.annotations.members.val.length + 1 ≤ Usize.max := by unfold DataRoom at hR; omega
   have hv : ∀ n ∈ d.program.exprs.nodes.val, NodeValid n := fun n hn => by
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hn
     exact hwp.1.2.2 i n hi
@@ -811,9 +649,9 @@ theorem new_of_room {d : CtxData} {c : Ctx} (hrep : CtxDataRep d c) (hc : c.prog
     rw [spotKeys_length, ← defsPairs_count hpr]
     exact hrows
   rw [defsPairs_length] at hrows
-  obtain ⟨p, hp, hpp, hpa, hT⟩ := spec_imp_exists (TableSpec.prepared_new_spec d.program
-    d.annotations hp1 (searchOk_of_room hprE hwE hc c.ann (room.search _ hp1)) room.members
-    room.tables hrows (by simp only; omega) room.annotations
+  obtain ⟨p, hp, hpp, hpa, hT⟩ := spec_imp_exists (TableSpec.prepared_make_spec d.program
+    d.annotations hp1 (searchOk_of hprE hwE hshaped hA) (members_room hprE hP)
+    (tables_room hprE hP) hrows (by simp only; omega) hanns
     (spotKeys c.prog) (unitRanks_in_spots hspots) hS)
   refine ⟨p, _, hp, rfl, ?_, ?_⟩
   · simp only [hpp, hpa]
@@ -821,12 +659,22 @@ theorem new_of_room {d : CtxData} {c : Ctx} (hrep : CtxDataRep d c) (hc : c.prog
   · simp only [hpp, hpa]
     exact ⟨⟨hwE, hinv.index⟩, hwa, HeapSpec.wfHeap_extend_nodes hwh hpre hwE, hwr, hT⟩
 
-theorem newRefines_of (hb : NewBound) : NewRefines := by
-  intro d c hrep hc
-  exact new_of_room hrep hc.1.2.2.1
-    ⟨hb d c hrep hc, members_room hrep.1 hc.1, tables_room hrep.1 hc.1,
-      ann_members_room hrep.2.2.2.1 hc.1.1, fun _ _ => Or.inl (Lemma.Link.Meas.dim_usize_max hc.1.1)⟩
-
-theorem newRefines : NewRefines := newRefines_of newBound
+/-- `Prepared::new` gives the context, or it stops for the room of the program. -/
+theorem newRefines_of (hr : RoomRefines) : NewRefines := by
+  intro d c hrep hc hacc
+  obtain ⟨r, run, hroom⟩ := hr d.program d.annotations c.prog c.ann hrep.1 hrep.2.1 hrep.2.2.1
+    hrep.2.2.2.1 hc.1 hc.2.1
+  unfold eval.context.Prepared.new
+  rw [run]
+  cases r with
+  | Err s =>
+    refine ⟨.Err s, ?_, hroom⟩
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
+  | Ok u =>
+    obtain ⟨p, ctx, hp, hnew, hctx, hwf⟩ :=
+      new_of_room hrep hroom.1 hroom.2.1 hroom.2.2 hacc.hshaped
+    refine ⟨.Ok p, ?_, ⟨hroom.1, hroom.2.1, hc.2.2⟩, ctx, hnew, hctx, hwf⟩
+    simp [core.result.Result.Insts.CoreOpsTry.branch, hp]
 
 end Lemma.Link.Encode

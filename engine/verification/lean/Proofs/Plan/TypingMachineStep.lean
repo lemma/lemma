@@ -96,7 +96,7 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
     exact Spec'.of_ok ⟨TMGrow.refl _, rfl, hT, hcnt, hf.failed hfail⟩
   · have hnf : f.failed = false := by simpa using hfail
     simp only [hfail, Bool.false_eq_true, ↓reduceIte]
-    obtain ⟨n, hn, hids⟩ := hf.node
+    obtain ⟨n, hn⟩ := hf.node
     have hl := hf.rep.lt
     rw [Lemma.Link.Meas.vindex_eq _ _ hl]
     simp only [Std.bind_ok]
@@ -110,9 +110,7 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
     simp only [Std.bind_ok]
     obtain ⟨ks, hk, hpre⟩ := hf.kids hnf
     have hkl : f.kids.val.length = ks.length := hk.length_eq
-    have hpl : f.parts.val.length = e.parts.length := by
-      have := hf.parts.length_eq
-      simpa [ids] using this
+    have hpl : f.parts.val = e.parts.length := hf.parts
     have hstage : (alloc.vec.Vec.len f.kids).val = ks.length := by
       rw [Aeneas.Std.alloc.vec.Vec.len_val]; exact hkl
     have hparts_lt : ∀ j ∈ nodeParts n, j < f.expr.val := hwfE.1 _ n hn
@@ -127,44 +125,38 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
         rw [hb] at hpre
         exact hpre
       by_cases hlt : ks.length < e.parts.length
-      · have hc : f.kids.len < f.parts.len := by
-          have h1 : f.kids.len.val < f.parts.len.val := by
-            rw [Aeneas.Std.alloc.vec.Vec.len_val, Aeneas.Std.alloc.vec.Vec.len_val]
-            show f.kids.val.length < f.parts.val.length
+      · have hc : f.kids.len < f.parts := by
+          have h1 : f.kids.len.val < f.parts.val := by
+            rw [Aeneas.Std.alloc.vec.Vec.len_val]
+            show f.kids.val.length < f.parts.val
             omega
           exact h1
         simp only [hc, ↓reduceIte]
-        have hidx : f.kids.len.val < f.parts.val.length := by omega
-        rw [Lemma.Link.Meas.vindex_eq _ _ hidx]
-        simp only [Std.bind_ok]
+        obtain ⟨w,call,item⟩ := part_at_spec n f.kids.len
+        rw [hstage] at item
+        have rel := hf.rep.parts_rep hn
+        have hil : ks.length < (nodeParts n).length := by rw [rel.length_eq]; exact hlt
+        rw [List.getElem?_eq_getElem hil] at item
+        obtain ⟨id, rfl, eq⟩ := Option.map_eq_some_iff.mp item
+        simp only [plan.occurrences.part, call, Std.bind_ok]
         refine Spec'.of_ok ⟨TMGrow.refl _, rfl, hT, hcnt, ?_⟩
-        have hil : ks.length < (ids f.parts).length := by simp [ids]; omega
-        have hrel := forall₂_getElem hf.parts hil hlt
         refine ⟨e.parts[ks.length], bs, ?_, hf.scope, ⟨hnf, ks, hk, ?_⟩, ?_, ?_⟩
-        · have : f.parts.val[f.kids.len.val].val = (ids f.parts)[ks.length] := by
-            simp [ids, hstage]
-          show ExprRep _ (f.parts.val[f.kids.len.val]).val _
-          rw [this]
-          exact hrel
+        · rw [eq]
+          exact forall₂_getElem rel hil hlt
         · unfold TMReq
           rw [hb]
           exact ⟨hlt, List.getElem?_eq_getElem hlt, rfl⟩
-        · have : f.parts.val[f.kids.len.val].val = (ids f.parts)[ks.length] := by
-            simp [ids, hstage]
-          show (f.parts.val[f.kids.len.val]).val < f.expr.val
-          rw [this]
-          apply hparts_lt
-          rw [← hids]
-          exact List.getElem_mem hil
+        · rw [eq]
+          exact hparts_lt _ (List.getElem_mem hil)
         · refine walk_step_of hreach (j := ks.length) ?_
           unfold stepAt
           rw [hb]
           simp only [List.getElem?_eq_getElem hlt, Option.bind_some]
-      · have hc : ¬ f.kids.len < f.parts.len := by
+      · have hc : ¬ f.kids.len < f.parts := by
           intro h1
-          have h2 : f.kids.len.val < f.parts.len.val := h1
-          rw [Aeneas.Std.alloc.vec.Vec.len_val, Aeneas.Std.alloc.vec.Vec.len_val] at h2
-          change f.kids.val.length < f.parts.val.length at h2
+          have h2 : f.kids.len.val < f.parts.val := h1
+          rw [Aeneas.Std.alloc.vec.Vec.len_val] at h2
+          change f.kids.val.length < f.parts.val at h2
           omega
         simp only [hc, ↓reduceIte]
         have hlen : ks.length = e.parts.length := by omega

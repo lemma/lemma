@@ -18,12 +18,13 @@ open Classical
 
 /-- `Decide.reasonsRanking`. -/
 theorem reasonsRanking_proof : Decide.reasonsRanking := by
-  intro d P A hPlan hP hAr spot s out hspot hInP hout
-  have hout : out.val.length ≤ 2 ^ 62 := by
-    have := Lemma.Link.Meas.dim_usize_max hP.1
+  intro d P A hPlan hP hAr dataRoom spot s out hspot hInP hout
+  have hout : out.val.length ≤ Usize.max / 2 := by
+    have := nodeLimit_room.1
+    have := nodeLimit_large
     omega
   have hin : PlanInputs d.program d.annotations P A :=
-    ⟨hPlan.1, hPlan.2.1, hPlan.2.2.1, hPlan.2.2.2.1, hP, hAr⟩
+    ⟨hPlan.1, hPlan.2.1, hPlan.2.2.1, hPlan.2.2.2.1, hP, hAr, dataRoom⟩
   have hAll : AnnRepAll d.annotations A := annRepAll_of hPlan.2.2.1 hPlan.2.2.2.2 hAr.2.2
   have hLt : Decide.leastType := tyDec_leastType
   have hTy : Decide.typedAs := typedAs_final
@@ -72,14 +73,8 @@ theorem reasonsRanking_proof : Decide.reasonsRanking := by
       obtain ⟨hd, hm, hu⟩ := hspot
       have hdl : dl < P.definitions.length := hInP
       obtain ⟨D, hDl⟩ : ∃ D, P.definitions[dl]? = some D := ⟨P.definitions[dl], by simp [hdl]⟩
-      have hRD : (D.tables.map fun tb => tb.rows.length).sum < nameLimit := by
-        have h1 := hP.2.2.1.2.2.2.2.1
-        have h2 : (D.tables.map fun tb => tb.rows.length).sum ≤
-            (P.definitions.map fun D => (D.tables.map fun t => t.rows.length).sum).sum :=
-          List.le_sum_of_mem (List.mem_map.mpr ⟨D, List.mem_of_getElem? hDl, rfl⟩)
-        omega
       obtain ⟨out', hout', new, hq, U, fs, hRk, hU, hAgg⟩ := Lemma.Proofs.spec_imp_exists
-        (rr_size_reasons_of hLt hTy hin hAll dd m u dl ml ul hd hm hu D hDl hRD out hout)
+        (rr_size_reasons_of hLt hTy hin hAll dd m u dl ml ul hd hm hu D hDl out hout)
       have hfin := rk_final (P := P) (A := A) (sp := plan.reports.Spot.Size dd m u) (s := Spot.size dl ml ul) ⟨hd, hm, hu⟩ hRk
         hAgg.1 (fun x => rk_size_char hDl hU hAgg x)
       exact ⟨out', hout', new, hq, hfin⟩

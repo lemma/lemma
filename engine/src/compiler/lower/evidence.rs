@@ -2698,11 +2698,12 @@ pub(crate) fn build(
     {
         // Unit reads in the validation expressions need Core's synthetic
         // size nodes. Only the original expression table belongs in the artifact.
-        use crate::runtime::eval::context::{Ctx, Prepared};
+        use crate::runtime::eval::context::Ctx;
         let mut source = artifact.into_artifact();
         let count = source.program.exprs.nodes.len();
         let slots = source.program.exprs.slots.clone();
-        let prepared = Prepared::new(source.program, source.annotations);
+        let prepared = crate::runtime::prepare_core(source.program, source.annotations)
+            .map_err(Error::Admission)?;
         check_constants(
             Ctx::new(&prepared, &Default::default()),
             &graph,

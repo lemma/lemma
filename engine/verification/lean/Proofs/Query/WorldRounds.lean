@@ -427,7 +427,7 @@ theorem round_start {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : L
 
 /-- **`World::ensure_round`**: the record of every place read late, and the world of the next round when
 the round found something new. -/
-theorem ensure_round_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem ensure_round_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes c w W heap ps) (hC : Calm c n w C)
     (hfl : ∀ (i : Nat) (ρ : Place), ps[i]? = some ρ → (W.finished.val[i]? = some true ↔ C ρ))
@@ -551,7 +551,7 @@ theorem world_id_rep {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : 
 /-- **`World::ensure`** of a good place: its id, with its record finished, or a stop for the indices.
 The world `w'` after it is the same one when nothing is read late, and otherwise that of the last
 round, whose table holds what the round finds of every finished place (`Calm`). -/
-theorem ensure_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem ensure_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes c w W heap ps) (hC : Calm c n w (Done W ps)) (hwf : WfHeap nodes heap)
     {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ) (hg : Late.GoodP w c.ann ρ) :
@@ -655,7 +655,7 @@ theorem ensure_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRu
 
 /-- **`World::record`** of a good place: its exact record in the world `w'` after it (`ensure_spec`), or
 a stop for the indices. -/
-theorem record_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
+theorem record_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes c w W heap ps) (hC : Calm c n w (Done W ps)) (hwf : WfHeap nodes heap)
     {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ) (hg : Late.GoodP w c.ann ρ) :

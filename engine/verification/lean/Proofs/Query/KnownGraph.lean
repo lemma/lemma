@@ -231,7 +231,7 @@ what some `given` consults, or stops for the indices; the world gets path facts 
 theorem reach_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hW : WorldRep nodes c (wide c) W heap ps)
     (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
-    (hrep : c.Representable) (hδ : c.δ = δRust)
+    (hrep : c.Fits) (hδ : c.δ = δRust)
     {cl : eval.query.machine.Closed} (hk : cl.closure = .Reaches)
     (hgs : ∀ g ∈ cl.givens.val,
       GivenRep c W.ctx.request.values.val heap ps (c.widening c.ann) g) :
@@ -331,7 +331,7 @@ supplies, or stops for the indices; the world gets path facts only. -/
 theorem known_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hW : WorldRep nodes c (wide c) W heap ps)
     (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
-    (hrep : c.Representable) (hδ : c.δ = δRust)
+    (hrep : c.Fits) (hδ : c.δ = δRust)
     {cl : eval.query.machine.Closed} (hk : cl.closure = .Reaches)
     (hgs : ∀ g ∈ cl.givens.val,
       GivenRep c W.ctx.request.values.val heap ps (c.widening c.ann) g) :

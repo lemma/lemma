@@ -88,7 +88,7 @@ theorem PremMemberOkWith_spec (hTyWf : Decide.tyWf) (hTyped : Decide.typedAs)
     (hOcc : Produce.occurrences) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A)
     {F : plan.premises.Facts} (hF : PremFactsOk rp ra P A F) (d mi : Usize) (dl : Nat)
-    (D : Definition) (m : MemberDecl) (hfit : ∃ a : Ann, Ann.Fits a m.expr ∧ a.size < nameLimit) (hd : NatRep d dl) (hD : P.definitions[dl]? = some D)
+    (D : Definition) (m : MemberDecl) (hfit : ∃ a : Ann, Ann.Fits a m.expr ∧ a.size < nodeLimit) (hd : NatRep d dl) (hD : P.definitions[dl]? = some D)
     (hm : D.members[mi.val]? = some m) :
     plan.premises.member_ok_with rp ra F d mi ⦃ r => r = true ↔ P.MemberOk A dl m ⦄ := by
   obtain ⟨hP, hW, hA, _, _, _⟩ := id hI
@@ -109,7 +109,7 @@ theorem PremMemberOkWith_spec (hTyWf : Decide.tyWf) (hTyped : Decide.typedAs)
       (Typed P ⟨dl, []⟩ m.expr m.ty) :=
     hTyped rp ra P A ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩ rm.expr rm.ty ⟨dl, []⟩ m.expr m.ty hI
       (by intro T hT; simp at hT) ⟨hd, by simp [alloc.vec.Vec.new]⟩ hmr.2.2.2 hmr.2.1
-      hfit (by simp [nameLimit])
+      hfit (by have := nodeLimit_large; simp; omega)
   have hGP := PremGivenPlacement_spec hOcc hI d mi dl D m hd hD hm
   have hIG := PremInstanceGiven_spec hI hF d mi dl D m hd hD hm
   have hFM := PremFindMember_lean hdr rm.about m.about hmr.2.2.1.1
@@ -180,7 +180,7 @@ theorem PremMemberOkWith_spec (hTyWf : Decide.tyWf) (hTyped : Decide.typedAs)
 
 
 /-- `plan.premises.member_ok` decides `Program.MemberOk`, for a member whose evidence of the
-expression fits it within `nameLimit` (`Decide.typedAs` asks it). The premises are the decisions of
+expression fits it within `nodeLimit` (`Decide.typedAs` asks it). The premises are the decisions of
 the typing (`Decide.tyWf`, `Decide.typedAs`) and the occurrences and applications that the Rust
 makes (`Produce.occurrences`, `Produce.applications`). -/
 theorem memberOk_proof : Decide.typedAs → Decide.tyWf → Produce.occurrences →

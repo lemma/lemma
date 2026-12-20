@@ -14,7 +14,7 @@ use crate::ir::annotations::Annotations;
 use crate::ir::program::{Node, Program};
 use crate::ir::syntax::Ty;
 use crate::plan::measures::find_member;
-use crate::plan::occurrences::{body_op, children, node_parts, Occurrence};
+use crate::plan::occurrences::{body_op, children, part, part_len, Occurrence};
 use crate::plan::ranking::list_element;
 use crate::plan::reports::{Reason, Rejection, Report, Spot};
 use crate::plan::scope::{
@@ -170,7 +170,7 @@ fn scope_at(program: &Program, d: usize, expr: usize, path: &[usize]) -> Option<
             Some(s) => step_scope(program, s, node, path[i]),
             None => None,
         };
-        e = node_parts(node)[path[i]];
+        e = part(node, path[i]);
         i += 1;
     }
     scope
@@ -195,7 +195,7 @@ fn step_scope(program: &Program, scope: &Scope, node: &Node, k: usize) -> Option
 /// part that both have (`Walk.Innermost` of `Ann.Fits`): the number of its parts is not that of the
 /// expression, and every part that both have fits.
 fn innermost_misfit(program: &Program, annotations: &Annotations, p: &AnnPos) -> bool {
-    if node_parts(&program.exprs.nodes[p.expr]).len() == ann_parts_len(annotations, p.ann) {
+    if part_len(&program.exprs.nodes[p.expr]) == ann_parts_len(annotations, p.ann) {
         return false;
     }
     let kids = children(
